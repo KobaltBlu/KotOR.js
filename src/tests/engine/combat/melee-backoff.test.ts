@@ -114,3 +114,50 @@ describe('resolveMeleeTooCloseHysteresis', () => {
     expect(latch.active).toBe(false);
   });
 });
+
+describe('resolveMeleeTooClose', () => {
+  const target = { position: new Vector3(0, 0, 0), id: 2 } as any;
+  const desired = 3;
+
+  it('is not too close outside desired²−0.2 and does not look for a back-off point', () => {
+    const attacker = { position: new Vector3(2.99, 0, 0), id: 1, area: undefined } as any;
+    const r = ActionPhysicalAttacks.resolveMeleeTooClose(attacker, target, 2.99 * 2.99, desired);
+    expect(r.tooClose).toBe(false);
+    expect(r.backoff).toBeUndefined();
+  });
+
+  it('backs off when the walk to the back-off point is clear', () => {
+    const attacker = { position: new Vector3(2, 0, 0), id: 1, area: { getNearestWalkablePoint: (p: Vector3) => p.clone() } } as any;
+    const r = ActionPhysicalAttacks.resolveMeleeTooClose(attacker, target, 4, desired);
+    expect(r.tooClose).toBe(true);
+    expect(r.backoff?.position.x).toBeCloseTo(3, 5);
+  });
+
+  it('attacks from where it stands when a wall right behind blocks the back-off', () => {
+    // Retail shrinks the desired range to the blocked point's distance and
+    // re-tests; a zero-length back-off is in range, not a step every frame.
+    (hasWalkLineClear as jest.Mock).mockReturnValueOnce({
+      ok: false,
+      code: -1,
+      clearPoint: new Vector3(2.5, 0, 0),
+      clearT: 0,
+    });
+    const attacker = { position: new Vector3(2.5, 0, 0), id: 1, area: { getNearestWalkablePoint: (p: Vector3) => p.clone() } } as any;
+    const r = ActionPhysicalAttacks.resolveMeleeTooClose(attacker, target, 2.5 * 2.5, desired);
+    expect(r.backoff?.clippedDesired).toBeCloseTo(2.5, 5);
+    expect(r.tooClose).toBe(false);
+  });
+
+  it('still backs off part of the way when some room is left behind', () => {
+    (hasWalkLineClear as jest.Mock).mockReturnValueOnce({
+      ok: false,
+      code: -1,
+      clearPoint: new Vector3(2.8, 0, 0),
+      clearT: 0.5,
+    });
+    const attacker = { position: new Vector3(2, 0, 0), id: 1, area: { getNearestWalkablePoint: (p: Vector3) => p.clone() } } as any;
+    const r = ActionPhysicalAttacks.resolveMeleeTooClose(attacker, target, 4, desired);
+    expect(r.tooClose).toBe(true);
+    expect(r.backoff?.position.x).toBeCloseTo(2.8, 5);
+  });
+});

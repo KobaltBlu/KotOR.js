@@ -115,7 +115,9 @@ export class ActionDialogObject extends Action {
         actionMoveToTarget.setParameter(5, ActionParameterType.INT, 1);
         actionMoveToTarget.setParameter(6, ActionParameterType.FLOAT, 4.5 );
         actionMoveToTarget.setParameter(7, ActionParameterType.INT, 0);
-        actionMoveToTarget.setParameter(8, ActionParameterType.FLOAT, 30.0);
+        // Untimed: a walk-up that cannot reach the speaker gives up instead
+        // of placing the walker on the speaker's spot.
+        actionMoveToTarget.setParameter(8, ActionParameterType.FLOAT, 0);
         this.owner.actionQueue.addFront(actionMoveToTarget);
 
         return ActionStatus.IN_PROGRESS;

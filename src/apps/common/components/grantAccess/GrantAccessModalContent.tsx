@@ -1,16 +1,19 @@
 import React from "react";
 import { GameEngineType } from "@core/enums/engine/GameEngineType";
-import GrantAccessInfo from "@apps/common/components/grantAccess/GrantAccessInfo";
+import GrantAccessInfo, { GrantAccessInfoProps } from "@apps/common/components/grantAccess/GrantAccessInfo";
 import { NeedKotorCollapsibleSection } from "@apps/common/components/needKotor/NeedKotorCollapsibleSection";
 
-export interface GrantAccessModalContentProps {
+export interface GrantAccessModalContentProps extends GrantAccessInfoProps {
   gameKey?: GameEngineType;
+  /** Shown between the explanation and the store links (status, help). */
+  children?: React.ReactNode;
 }
 
-export const GrantAccessModalContent: React.FC<GrantAccessModalContentProps> = ({ gameKey }) => {
+export const GrantAccessModalContent: React.FC<GrantAccessModalContentProps> = ({ gameKey, children, ...info }) => {
   return (
     <>
-      <GrantAccessInfo />
+      <GrantAccessInfo {...info} />
+      {children}
       <NeedKotorCollapsibleSection gameKey={gameKey} />
     </>
   );

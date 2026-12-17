@@ -11,6 +11,9 @@
 
 import { get, set, del } from "idb-keyval";
 import { ConfigClient } from "@core/filesystem/ConfigClient";
+import { GameDirectoryAccess, GameDirectoryHandle, isVirtualGameHandle } from "@core/filesystem/handles/GameHandles";
+import type { OverlayGameDirectoryHandle } from "@core/filesystem/adapters/OverlayGameDirectoryHandle";
+import { createReadOnlyGameRoot } from "@core/filesystem/adapters/OpfsRuntimeStorage";
 
 export function gameDirectoryHandleIdbKey(gameKey: string): string {
   return `game_directory_handle_${String(gameKey || "").toLowerCase()}`;
@@ -29,13 +32,124 @@ export function isUsableDirectoryHandle(handle: unknown): handle is FileSystemDi
   return typeof dir.getDirectoryHandle === "function" && typeof dir.getFileHandle === "function";
 }
 
+/**
+ * Store a native directory handle for the profile. Handles KotOR.js built
+ * itself (the webkitdirectory tree, the read-only overlay) are refused: they
+ * can't be restored as live handles, and cloning the webkitdirectory tree would
+ * copy every game file reference into IndexedDB.
+ */
 export async function persistGameDirectoryHandle(
   gameKey: string,
   handle: FileSystemDirectoryHandle,
-): Promise<void> {
+): Promise<boolean> {
+  if (isVirtualGameHandle(handle)) {
+    console.warn("persistGameDirectoryHandle: refusing to store an in-memory folder handle");
+    return false;
+  }
   const key = String(gameKey || "").toLowerCase();
   ConfigClient.set(`Profiles.${key}.directory_handle`, handle);
   await set(gameDirectoryHandleIdbKey(key), handle);
+  return true;
+}
+
+/** The profile's folder access mode; anything but an explicit read-only is read-write. */
+export function getGameDirectoryAccess(profile: { directory_access?: unknown } | null | undefined): GameDirectoryAccess {
+  return profile?.directory_access === "readonly" ? "readonly" : "readwrite";
+}
+
+/**
+ * Remember the access mode, and for read-only mode the picked folder's name
+ * (shown when Firefox users pick it again) and a native handle if there is one.
+ * A webkitdirectory pick leaves no stored handle behind.
+ */
+export async function persistGameDirectoryBinding(
+  gameKey: string,
+  access: GameDirectoryAccess,
+  handle: FileSystemDirectoryHandle,
+): Promise<void> {
+  const key = String(gameKey || "").toLowerCase();
+  ConfigClient.set(`Profiles.${key}.directory_access`, access);
+  ConfigClient.set(`Profiles.${key}.directory_name`, String(handle?.name || ""));
+  if (isVirtualGameHandle(handle)) {
+    const slot = ConfigClient.options?.Profiles?.[key];
+    if (slot && typeof slot === "object") {
+      delete slot.directory_handle;
+    }
+    ConfigClient.save();
+    await del(gameDirectoryHandleIdbKey(key));
+    return;
+  }
+  await persistGameDirectoryHandle(key, handle);
+}
+
+/**
+ * The handle the game should read from. Read-write: the stored handle as is.
+ * Read-only: the install handle wrapped with the profile's browser storage on
+ * top. Already-wrapped handles pass through.
+ */
+export async function resolveRuntimeDirectoryHandle(
+  handle: FileSystemDirectoryHandle | undefined,
+  access: GameDirectoryAccess,
+  profileKey: string,
+): Promise<FileSystemDirectoryHandle | undefined> {
+  if (!isUsableDirectoryHandle(handle)) {
+    return undefined;
+  }
+  // Shape check, not instanceof: bundles carry their own copies of the overlay class.
+  if (access !== "readonly" || typeof (handle as unknown as Partial<OverlayGameDirectoryHandle>).existsInInstall === "function") {
+    return handle;
+  }
+  const overlay = await createReadOnlyGameRoot(handle as unknown as GameDirectoryHandle, profileKey);
+  return overlay as unknown as FileSystemDirectoryHandle;
+}
+
+/** A stored folder whose permission lapsed: one click asks the browser again, no picker needed. */
+export interface ReconnectableGameDirectory {
+  handle: FileSystemDirectoryHandle;
+  access: GameDirectoryAccess;
+  name: string;
+}
+
+function permissionMode(access: GameDirectoryAccess): 'read' | 'readwrite' {
+  return access === 'readonly' ? 'read' : 'readwrite';
+}
+
+/**
+ * The profile's stored native folder when the browser needs to be asked again
+ * (permission state `prompt`, e.g. after a restart without "Allow on every
+ * visit"). Undefined when there is no stored folder, it was a Firefox / Safari
+ * pick, access is still granted, or the browser denied it for good.
+ */
+export async function getReconnectableGameDirectory(
+  profile: { directory_handle?: unknown; directory_access?: unknown } | null | undefined,
+): Promise<ReconnectableGameDirectory | undefined> {
+  const handle = profile?.directory_handle;
+  if (!isUsableDirectoryHandle(handle) || isVirtualGameHandle(handle)) {
+    return undefined;
+  }
+  if (typeof handle.queryPermission !== "function" || typeof handle.requestPermission !== "function") {
+    return undefined;
+  }
+  const access = getGameDirectoryAccess(profile);
+  try {
+    const state = await handle.queryPermission({ mode: permissionMode(access) });
+    if (state !== "prompt") {
+      return undefined;
+    }
+  } catch {
+    return undefined;
+  }
+  return { handle, access, name: String(handle.name || "") };
+}
+
+/** Ask the browser to restore access to a stored folder. Must run inside a click. */
+export async function requestGameDirectoryReconnect(target: ReconnectableGameDirectory): Promise<PermissionState> {
+  try {
+    return await target.handle.requestPermission({ mode: permissionMode(target.access) });
+  } catch (e) {
+    console.warn("requestGameDirectoryReconnect", e);
+    return "denied";
+  }
 }
 
 export function persistGameDirectoryPath(gameKey: string, directory: string): void {
@@ -71,6 +185,8 @@ export async function clearGameDirectoryBinding(gameKey: string): Promise<void> 
   if (slot && typeof slot === "object") {
     delete slot.directory;
     delete slot.directory_handle;
+    delete slot.directory_access;
+    delete slot.directory_name;
   }
   ConfigClient.save();
   await del(gameDirectoryHandleIdbKey(key));

@@ -36,6 +36,7 @@ export const ModalEULA = () => {
       title="Before You Begin"
       show={showEULAModal} 
       className="forge-style-modal eula-modal"
+      step="notice"
       onCancel={onCancel} 
       onOk={onOk}
       cancelText="EXIT"

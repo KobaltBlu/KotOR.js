@@ -4104,8 +4104,8 @@ export class Creature extends GameObject {
     return this.statsService.getClassSpells();
   }
 
-  getRandomTalent(category = 0, category2 = 0){
-    return this.statsService.getRandomTalent(category, category2);
+  getRandomTalent(category = 0, inclusion = 0){
+    return this.statsService.getRandomTalent(category, inclusion);
   }
 
   getTalentBest(nCategory = 0, nCRMax = 0, nInclusion = 0, nExcludeType = -1, nExcludeId = -1){

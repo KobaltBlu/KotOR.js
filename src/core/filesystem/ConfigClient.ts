@@ -97,12 +97,14 @@ export class ConfigClient {
     }
   }
 
-  static save(onSave?: Function, silent?: boolean){
-    set('app_settings', ConfigClient.options);
+  /** Returns the storage write, for callers that reload the page right after. */
+  static save(onSave?: Function, silent?: boolean): Promise<void> {
+    const written = set('app_settings', ConfigClient.options);
     localStorage.setItem('client-config-updated', JSON.stringify({
       time: Date.now(),
       id: ConfigClient.UUID
     }));
+    return written;
   }
 
   static uuidv4() {

@@ -210,29 +210,105 @@ export async function checkWebGPU(browser: BrowserInfo, nav: any, desktopApp = f
   return { gpu, result: { id: 'webgpu', state: 'pass', detail: `WebGPU device started on ${name}.` } };
 }
 
-export function checkFolderAccess(browser: BrowserInfo, win: any, desktopApp = false): CompatResult {
+function hasWebKitDirectory(win: any): boolean {
+  try{
+    const input = win.document?.createElement?.('input');
+    return !!input && 'webkitdirectory' in input;
+  }catch{
+    return false;
+  }
+}
+
+/** What happened when the browser's private file storage (where read-only mode keeps saves) was tried for real. */
+export type SaveStorageProbe =
+  | { ok: true }
+  /** Parts of the storage API this browser doesn't expose (turned off, or too old). */
+  | { ok: false; missing: string[] }
+  /** The browser has the API but refused to use it (private window, site data blocked…). */
+  | { ok: false; error: string; message?: string };
+
+/**
+ * Open the private file storage, write a file and delete it again. Looking for
+ * the functions isn't enough: Firefox private windows have them all and still
+ * refuse, and hardened profiles can hide them.
+ */
+export async function probeSaveStorage(win: any): Promise<SaveStorageProbe> {
+  const missing: string[] = [];
+  if(typeof win.navigator?.storage?.getDirectory !== 'function') missing.push('navigator.storage.getDirectory');
+  if(typeof win.FileSystemFileHandle?.prototype?.createWritable !== 'function') missing.push('FileSystemFileHandle.createWritable');
+  if(missing.length) return { ok: false, missing };
+  const dirName = 'kotorjs-browser-check';
+  try{
+    const root = await withTimeout<any>(win.navigator.storage.getDirectory(), 5000);
+    const dir = await root.getDirectoryHandle(dirName, { create: true });
+    const file = await dir.getFileHandle('probe.txt', { create: true });
+    const writable = await file.createWritable();
+    await writable.write('ok');
+    await writable.close();
+    await root.removeEntry(dirName, { recursive: true });
+    return { ok: true };
+  }catch(e){
+    const error = e as { name?: string; message?: string };
+    return { ok: false, error: String(error?.name || 'Error'), message: error?.message };
+  }
+}
+
+export function checkFolderAccess(browser: BrowserInfo, win: any, desktopApp = false, saveStorage?: SaveStorageProbe): CompatResult {
   if(desktopApp){
     return { id: 'folder', state: 'pass', detail: 'The desktop app opens your game folder through the system folder dialog.' };
   }
   const picker = typeof win.showDirectoryPicker === 'function';
   const permission = typeof win.FileSystemHandle?.prototype?.requestPermission === 'function';
   if(picker && permission){
-    return { id: 'folder', state: 'pass', detail: 'The folder picker is available, with read and write permission.' };
-  }
-  if(browser.name === 'Brave'){
-    return { id: 'folder', state: 'fail', detail: 'Brave turns the folder picker off by default.', fix: 'Open brave://flags, enable “File System Access API”, and relaunch Brave. Or use Chrome or Edge.' };
+    return { id: 'folder', state: 'pass', detail: 'The folder picker is available, with read and write permission. You can also choose read-only access.' };
   }
   if(browser.mobile){
-    return { id: 'folder', state: 'fail', detail: 'Phone and tablet browsers don’t offer a folder picker.', fix: 'Play on a Windows, macOS or Linux computer with Chrome or Edge.' };
+    return { id: 'folder', state: 'fail', detail: 'Phone and tablet browsers don’t offer a folder picker.', fix: 'Play on a Windows, macOS or Linux computer with Firefox, Chrome or Edge.' };
+  }
+  // Read-only mode: <input webkitdirectory> for the game files, OPFS for saves.
+  const webkitDirectory = hasWebKitDirectory(win);
+  // Without a probe (tests, older callers), judge by the functions alone.
+  const storage: SaveStorageProbe = saveStorage ?? (
+    typeof win.navigator?.storage?.getDirectory === 'function' && typeof win.FileSystemFileHandle?.prototype?.createWritable === 'function'
+      ? { ok: true }
+      : { ok: false, missing: ['navigator.storage.getDirectory or FileSystemFileHandle.createWritable'] }
+  );
+  if(webkitDirectory && storage.ok){
+    return { id: 'folder', state: 'pass', detail: 'Read-only mode: the game reads your install folder and keeps saves in this browser’s storage. You choose the folder again each session.' };
+  }
+  if(webkitDirectory && storage.ok === false){
+    const who = browser.name === 'Unknown' ? 'This browser' : browser.name;
+    if('missing' in storage){
+      return {
+        id: 'folder', state: 'fail',
+        detail: `${who} can open your game folder, but its private file storage (OPFS), where saves are kept, is turned off or missing (${storage.missing.join(', ')}).`,
+        fix: 'A privacy setting, extension or hardened browser profile may have turned it off; try a fresh profile with extensions disabled. Or update the browser, or use Chrome or Edge.',
+      };
+    }
+    if(storage.error === 'SecurityError'){
+      return {
+        id: 'folder', state: 'fail',
+        detail: `${who} can open your game folder, but refused to open its private file storage (OPFS), where saves are kept. Browsers do this in private windows and when site data is blocked.`,
+        fix: 'Use a normal (not private) window, and allow cookies and site data for this site.',
+      };
+    }
+    return {
+      id: 'folder', state: 'fail',
+      detail: `${who} can open your game folder, but its private file storage (OPFS), where saves are kept, failed: ${storage.error}${storage.message ? ` (${storage.message})` : ''}.`,
+      fix: 'Check that the disk isn’t full and site data is allowed for this site, then reload. If it keeps happening, copy the report and open a GitHub issue.',
+    };
+  }
+  if(browser.name === 'Brave'){
+    return { id: 'folder', state: 'fail', detail: 'Brave turns the folder picker off by default.', fix: 'Open brave://flags, enable “File System Access API”, and relaunch Brave. Or use Firefox, Chrome or Edge.' };
   }
   return {
     id: 'folder', state: 'fail',
     detail: picker
       ? 'The folder picker is here, but the browser can’t grant read and write permission on a folder.'
-      : `${browser.name === 'Unknown' ? 'This browser' : browser.name} doesn’t offer the folder picker (showDirectoryPicker).`,
+      : `${browser.name === 'Unknown' ? 'This browser' : browser.name} doesn’t offer a folder picker.`,
     fix: browser.name === 'Chrome' || browser.name === 'Edge'
       ? 'Update the browser. If it’s up to date, a work or school policy or an extension may have turned the folder picker off; try a personal profile with extensions disabled.'
-      : 'Use Chrome or Edge on desktop.',
+      : 'Use Firefox, Chrome or Edge on desktop.',
   };
 }
 
@@ -311,14 +387,20 @@ async function systemInfo(nav: any, win: any, options: CompatOptions): Promise<R
 export async function runCompatibilityCheck(options: CompatOptions = {}, win: any = globalThis, nav: any = (globalThis as any).navigator ?? {}): Promise<CompatReport> {
   const browser = detectBrowser(nav.userAgent ?? '', nav);
   await detectBrave(browser, nav);
-  const [webgpu, storage, system] = await Promise.all([
+  // Read-only mode keeps saves in the private file storage; browsers without the full native
+  // picker (picker plus permission calls, as checkFolderAccess requires) rely on it.
+  const fullPicker = typeof win.showDirectoryPicker === 'function' &&
+    typeof win.FileSystemHandle?.prototype?.requestPermission === 'function';
+  const needsSaveStorage = !options.desktopApp && !fullPicker;
+  const [webgpu, storage, system, saveStorage] = await Promise.all([
     checkWebGPU(browser, nav, !!options.desktopApp),
     checkStorage(win, !!options.desktopApp),
     systemInfo(nav, win, options),
+    needsSaveStorage ? probeSaveStorage(win) : Promise.resolve(undefined),
   ]);
   const byId: Record<CompatCheckId, CompatResult> = {
     webgpu: webgpu.result,
-    folder: checkFolderAccess(browser, win, options.desktopApp),
+    folder: checkFolderAccess(browser, win, options.desktopApp, saveStorage),
     storage,
     audio: checkOptional('audio', win, nav),
     pointer: checkOptional('pointer', win, nav),

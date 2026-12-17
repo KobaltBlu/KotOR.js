@@ -335,6 +335,11 @@ export class DLGObject {
     let e_count = entryLinkList.length;
     for(let i = 0; i < e_count; i++){
       let entryLink = entryLinkList[i];
+      // A line whose speaker is not here is skipped, whatever its condition:
+      // a Star Map comment from a companion left on the ship never plays.
+      if(!this.isEntrySpeakerPresent(this.entryList[entryLink.index])){
+        continue;
+      }
       let isActive = entryLink.runActiveScripts();
       if(isActive){
         return entryLink.index;
@@ -342,6 +347,33 @@ export class DLGObject {
     }
 
     return undefined;
+  }
+
+  /** Speakers further than this from the conversation owner cannot take part. */
+  static readonly SPEAKER_RANGE = 1000;
+
+  /**
+   * Whether an entry's speaker can say it: the speaker field is blank, names
+   * the conversation owner, or names an object in the owner's area within
+   * SPEAKER_RANGE of it.
+   */
+  isEntrySpeakerPresent(entry?: DLGNode): boolean {
+    const tag = (entry?.speakerTag || '').trim().toLowerCase();
+    if(!tag) return true;
+    const owner = this.owner;
+    if(owner && (owner.getTag?.() || '').toLowerCase() === tag) return true;
+
+    const maxDistSq = DLGObject.SPEAKER_RANGE * DLGObject.SPEAKER_RANGE;
+    for(let n = 0; n < 64; n++){
+      const candidate = GameState.GameObjectManager.GetObjectByTag(tag, n);
+      if(!candidate) return false;
+      if(candidate.destroyed) continue;
+      if(!owner?.position) return true;
+      if(owner.area && candidate.area && candidate.area !== owner.area) continue;
+      if(candidate.position && candidate.position.distanceToSquared(owner.position) > maxDistSq) continue;
+      return true;
+    }
+    return false;
   }
 
   getAvailableReplies( entry: DLGNode ){

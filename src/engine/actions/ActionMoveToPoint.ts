@@ -33,7 +33,7 @@ import { findOpeningDoorOnLine, isDoorAboutToOpen } from "@engine/pathfinding/do
 import type { Door } from "@engine/module/Door";
 import { findOpenWalkLocation } from "@engine/pathfinding/open-walk-location";
 import { isSafeWalkPoint } from "@engine/pathfinding/safe-walk-point";
-import { isStrandedWalkGoal, isWalkIslandFace } from "@engine/pathfinding/walk-islands";
+import { isStrandedWalkGoal, isWalkIslandFace, nearestPointOnWalkerPart } from "@engine/pathfinding/walk-islands";
 import { ensureSafeStandingPosition } from "@engine/pathfinding/ensure-safe-standing";
 import {
   CreatureLocoState,
@@ -104,7 +104,8 @@ function snapLiveChaseDest(
  * capsule overlaps NonWalk. Ring-search a capsule-safe dest nearby.
  *
  * A dest on a walkmesh island the walker is not on (the walkable top of a
- * morgue slab a corpse lies on) cannot be planned to: look for one off it.
+ * morgue slab a corpse lies on) cannot be planned to: look for one off it,
+ * or failing that the closest point the walker can reach.
  */
 function snapCapsuleSafeDest(
   owner: Creature,
@@ -112,19 +113,28 @@ function snapCapsuleSafeDest(
 ): void {
   const area = owner.area;
   if(!area) return;
+  const walkerFace = typeof area.findWalkFaceAt === 'function' ? area.findWalkFaceAt(owner.position) : undefined;
   const stranded = typeof area.findWalkFaceAt === 'function'
-    && isStrandedWalkGoal(area.findWalkFaceAt(dest), area.findWalkFaceAt(owner.position));
+    && isStrandedWalkGoal(area.findWalkFaceAt(dest), walkerFace);
   if(!stranded && isSafeWalkPoint(area, dest, owner)) return;
   const perspace = getPathPersonalSpace(owner) || 0.5;
-  if(
-    findOpenWalkLocation(area, dest, _safeDest, {
-      radius: Math.max(2, perspace * 2),
-      personalSpace: perspace,
-      owner,
-      accept: stranded ? (p) => !isWalkIslandFace(area.findWalkFaceAt(p)) : undefined,
-    })
-  ){
+  const accept = stranded ? (p: Vector3) => !isWalkIslandFace(area.findWalkFaceAt(p)) : undefined;
+  const findOpen = () => findOpenWalkLocation(area, dest, _safeDest, {
+    radius: Math.max(2, perspace * 2),
+    personalSpace: perspace,
+    owner,
+    accept,
+  });
+  if(findOpen()){
     dest.copy(_safeDest);
+    return;
+  }
+  // Nothing open beside a stranded goal (Greeta stands in the middle of the
+  // pit behind the Czerka counter): end the walk as close to it as the walker
+  // can get, the way the game's path search settles for its closest result.
+  if(stranded && nearestPointOnWalkerPart(walkerFace, dest, _safeDest)){
+    dest.copy(_safeDest);
+    if(findOpen()) dest.copy(_safeDest);
   }
 }
 
@@ -302,6 +312,21 @@ export class ActionMoveToPoint extends Action {
       }
     }
 
+    // A goal under 0.1 m away is not walked to: the mover is placed on it
+    // when that spot is safe to stand on, and the move ends either way. A
+    // melee back-off of a few centimetres relies on this to actually reach
+    // its range; stopping short left it backing off again every frame.
+    if(!useRangeTarget && this.owner.position.distanceToSquared(this.target_position) < 0.01){
+      if(isSafeWalkPoint(this.owner.area, this.target_position, this.owner)){
+        teleportObject(this.owner, this.target_position, 0, 0, {
+          caller: 'ActionMoveToPoint.nearGoal',
+        });
+      }
+      this.stopMoving(this.owner);
+      this.setComputedPath(undefined);
+      return ActionStatus.COMPLETE;
+    }
+
     if(this.waitingForDoor){
       if(isDoorAboutToOpen(this.waitingForDoor)){
         this.pauseWalkInPlace(this.owner);
@@ -364,8 +389,13 @@ export class ActionMoveToPoint extends Action {
       }
     }
 
+    // A path with points still ahead keeps walking until within 0.5 m, even
+    // inside a larger range. That cap must never loosen a smaller range: a
+    // 0.47 m melee back-off with range 0 used to count as arrived without a
+    // single step, so the attacker backed off again every frame.
     const distance = Utility.Distance2D(this.owner.position, this.target_position);
-    if(distance > (this.computedPath.points.length > 1 ? 0.5 : range)){
+    const arrive = this.computedPath.points.length > 1 ? Math.min(range, 0.5) : range;
+    if(distance > arrive){
       let walkResult: CreatureWalkResult | undefined;
       let stepGoal: Vector3 | undefined;
       const stepFromX = this.owner.position.x;

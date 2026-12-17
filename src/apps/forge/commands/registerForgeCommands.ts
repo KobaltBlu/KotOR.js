@@ -62,6 +62,7 @@ import { PerformanceBaseline } from "@apps/forge/module-editor/kernel/Performanc
 import { ModuleRecovery } from "@apps/forge/module-editor/recovery/ModuleRecovery";
 import { buildAssetIndexInBackground } from "@apps/forge/module-editor/workers/moduleEditorWorkers";
 import { WebAppWindow } from "@core/utility/WebAppWindow";
+import { describeGameFolderProblem } from "@core/filesystem/gameFolderCheck";
 
 function currentTab(): TabState | undefined {
   return ForgeState.tabManager?.currentTab;
@@ -303,6 +304,11 @@ export function registerForgeCommands(): void {
     run: async () => {
     const bound = await ForgeState.promptAndBindGameDirectory();
     if (bound === "cancelled") {
+      return;
+    }
+    if (bound === "wrong-game" && ForgeState.lastGameFolderProblem) {
+      // Forge is opened for one game; the other game is a separate Forge launch.
+      window.alert(describeGameFolderProblem(ForgeState.lastGameFolderProblem));
       return;
     }
     if (bound !== "ok") {

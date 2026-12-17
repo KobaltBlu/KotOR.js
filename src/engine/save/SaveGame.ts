@@ -104,6 +104,8 @@ export class SaveGame {
   inventory: GFFObject;
   /** The full directory path to the save game folder */
   directory: string;
+  /** Read-only folder access: this save is in the install folder, so it can be loaded but not deleted. */
+  readOnly: boolean = false;
   /** The player character name */
   PCNAME: string;
   /** Whether this is a new save game being created */
@@ -1458,10 +1460,17 @@ export class SaveGame {
       const savegamesRAW = await GameFileSystem.readdir('Saves', {list_dirs: false, recursive: true});
       const savegames = savegamesRAW.filter((path) => path.includes('SAVEGAME.sav'));
 
+      const added: SaveGame[] = [];
       for(let i = 0; i < savegames.length; i++){
         const saveFolder = savegames[i].replace(path.sep+'SAVEGAME.sav', '');
-        SaveGame.AddSaveGame( new SaveGame(saveFolder, { loadNFO: !deferNFO }) );
+        const save = new SaveGame(saveFolder, { loadNFO: !deferNFO });
+        SaveGame.AddSaveGame( save );
+        added.push(save);
       }
+      // Read-only folder access: saves that live in the install can be loaded but not deleted.
+      await Promise.all(added.map(async (save) => {
+        save.readOnly = await GameFileSystem.isInReadOnlyInstall(save.directory);
+      }));
     }catch(e){
       try{
         //Make the default savegame directory
@@ -1477,11 +1486,15 @@ export class SaveGame {
    *
    * Used by the Save/Load UI (and any other systems) to implement KotOR-style delete.
    */
-  static async DeleteSave(save: SaveGame): Promise<void> {
-    if (!(save instanceof SaveGame)) return;
-    if (!save.directory) return;
-    await GameFileSystem.rmdir(save.directory, { recursive: true });
+  static async DeleteSave(save: SaveGame): Promise<boolean> {
+    if (!(save instanceof SaveGame)) return false;
+    if (!save.directory) return false;
+    if (save.readOnly) return false;
+    const removed = await GameFileSystem.rmdir(save.directory, { recursive: true });
+    // A save that is still there (read-only install, permission error) stays in the list.
+    if (!removed && await GameFileSystem.exists(save.directory)) return false;
     SaveGame.saves = SaveGame.saves.filter(s => s !== save);
+    return true;
   }
 
   /**

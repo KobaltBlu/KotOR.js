@@ -568,7 +568,20 @@ NWScriptDefK1.Actions = {
     type: NWScriptDataType.OBJECT,
     args: [NWScriptDataType.OBJECT, NWScriptDataType.STRING],
     action: function(this: NWScriptInstance, args: [GameObject, string]){
-      if(isGameObject(args[0])){
+      if(isCreature(args[0])){
+        // Creatures: the backpack first, then every equipped slot. The Tusken
+        // Chieftain holds his gaffi in his weapon hand and gives it away.
+        const creature = args[0] as Creature;
+        const found = creature.getItemByTag(args[1]);
+        if(found) return found;
+        const tag = (args[1] || '').toLowerCase();
+        const slotCount = GameState.GameKey === GameEngineType.TSL ? 20 : 18;
+        for(let i = 0; i < slotCount; i++){
+          const equipped = creature.getItemInSlot(1 << i);
+          if(equipped && (equipped.getTag() || '').toLowerCase() == tag) return equipped;
+        }
+        return undefined;
+      }else if(isGameObject(args[0])){
         return args[0].getItemByTag( args[1] );
       }else{
         return undefined;
@@ -3673,6 +3686,13 @@ NWScriptDefK1.Actions = {
     args: [NWScriptDataType.INTEGER, NWScriptDataType.STRING, NWScriptDataType.LOCATION, NWScriptDataType.INTEGER],
     defaults: [null, null, null, 0],
     action: function(this: NWScriptInstance, args: [number, string, EngineLocation, number]){
+      // The object always goes into the module's current area; the location
+      // only supplies position and facing. A location built from an invalid
+      // object (a missing waypoint) has no area and must still work.
+      const area = GameState.module?.area;
+      if(!area) return undefined;
+      const location = args[2];
+      const facing = location?.getFacing?.() ?? 0;
       let buffer: Uint8Array;
       switch(args[0]){
         case 1:
@@ -3681,9 +3701,9 @@ NWScriptDefK1.Actions = {
             const creature = new GameState.Module.Area.Creature(new GFFObject(buffer));
             creature.load();
             creature.clearAllActions();
-            creature.position.copy(args[2].position);
-            creature.setFacing(args[2].getFacing(), true);
-            args[2].area.attachObject(creature);
+            if(location?.position) creature.position.copy(location.position);
+            creature.setFacing(facing, true);
+            area.attachObject(creature);
             
             creature.loadModel().then( (model: GpuOdysseyModel) => {
               if(model){
@@ -3706,12 +3726,12 @@ NWScriptDefK1.Actions = {
           if(buffer){
             const plc = new GameState.Module.Area.Placeable(new GFFObject(buffer));
             plc.load();
-            plc.position.copy(args[2].position);
-            plc.rotation.set(0, 0, args[2].getFacing());
+            if(location?.position) plc.position.copy(location.position);
+            plc.rotation.set(0, 0, facing);
 
             plc.loadModel().then( (model: GpuOdysseyModel) => {
               if(!model){
-                args[2].area.attachObject(plc);
+                area.attachObject(plc);
                 plc.getCurrentRoom();
                 plc.onSpawn();
                 return;
@@ -3722,7 +3742,7 @@ NWScriptDefK1.Actions = {
                 model.hasCollision = true;
                 model.name = plc.getTag();
                 GameState.group.placeables.add( model );
-                args[2].area.attachObject(plc);
+                area.attachObject(plc);
 
                 try{
                   model.userData.walkmesh = pwk;
@@ -3747,9 +3767,9 @@ NWScriptDefK1.Actions = {
           if(buffer){
             const store = new GameState.Module.Area.Store(new GFFObject(buffer));
             store.load();
-            store.position.copy(args[2].position);
-            store.setFacing(args[2].getFacing(), true);
-            args[2].area.attachObject(store);
+            if(location?.position) store.position.copy(location.position);
+            store.setFacing(facing, true);
+            area.attachObject(store);
             return store;
           }else{
             console.error('Failed to load store template', args);
