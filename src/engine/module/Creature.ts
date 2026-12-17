@@ -261,6 +261,36 @@ export class Creature extends GameObject {
   }
 
   /**
+   * SetAnimation — leaving the looping DEAD/DEAD1 pose (or the DIE/DIE1 fall
+   * into it) for any other
+   * animation plays GET_UP_DEAD/GET_UP_DEAD1 first (a revived party member
+   * stands up instead of blending from the corpse pose to idle).
+   */
+  static resolveLeaveDeadTransition(
+    requested: ModuleCreatureAnimState,
+    current: ModuleCreatureAnimState | undefined | null,
+  ): ModuleCreatureAnimState {
+    if(
+      requested === ModuleCreatureAnimState.DEAD ||
+      requested === ModuleCreatureAnimState.DEAD1 ||
+      requested === ModuleCreatureAnimState.DIE ||
+      requested === ModuleCreatureAnimState.DIE1 ||
+      requested === ModuleCreatureAnimState.GET_UP_DEAD ||
+      requested === ModuleCreatureAnimState.GET_UP_DEAD1
+    ){
+      return requested;
+    }
+    // DIE/DIE1 play over a looping DEAD/DEAD1, so a fall cut short gets up too.
+    if(current === ModuleCreatureAnimState.DEAD || current === ModuleCreatureAnimState.DIE){
+      return ModuleCreatureAnimState.GET_UP_DEAD;
+    }
+    if(current === ModuleCreatureAnimState.DEAD1 || current === ModuleCreatureAnimState.DIE1){
+      return ModuleCreatureAnimState.GET_UP_DEAD1;
+    }
+    return requested;
+  }
+
+  /**
    * SurrenderToEnemies walks area game objects. Party members are
    * removed from area.creatures on join, so merge them in without duplicates.
    */

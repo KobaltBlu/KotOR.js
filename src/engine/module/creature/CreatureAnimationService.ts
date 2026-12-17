@@ -543,7 +543,12 @@ export class CreatureAnimationService {
     if(!animState){ return; }
 
     // SetAnimation — insert DIE/DIE1 before looping DEAD.
-    animState = (this.host.constructor as typeof import("@engine/module/Creature").Creature).resolveEnterDeadTransition(animState, this.host.animationState?.index);
+    const CreatureClass = this.host.constructor as typeof import("@engine/module/Creature").Creature;
+    animState = CreatureClass.resolveEnterDeadTransition(animState, this.host.animationState?.index);
+    // SetAnimation — a living creature leaving the corpse pose gets up first.
+    if(!this.host.isDead()){
+      animState = CreatureClass.resolveLeaveDeadTransition(animState, this.host.animationState?.index);
+    }
 
     const previousAnim = this.host.animationState?.animation;
     this.host.animationState.index = animState;
