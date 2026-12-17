@@ -1118,13 +1118,39 @@ export class CreatureStatsService {
     return spells;
   }
 
-  getRandomTalent(category = 0, category2 = 0){
+  /**
+   * A random feat or Force power whose category fits `category`. A coin flip
+   * picks which kind is tried first and the other is the fallback. Skills are
+   * never returned: AI scripts hand the result straight to
+   * ActionUseTalentOnObject, and a skill there does nothing, so the creature
+   * stood idle instead of attacking.
+   */
+  getRandomTalent(category = 0, _inclusion = 0){
+    const fits = (talent: TalentObject) =>
+      typeof talent?.category === 'number' && talent.category >= 0 &&
+      CreatureStatsService.talentCategoryFits(talent.category, category);
 
-    let talents = this.host.getTalents().filter( (talent: TalentObject) => talent.category == category || talent.category == category2 );
-    let talent = talents[Math.floor(Math.random()*talents.length)];
-    //console.log('getRandomTalent', talent);
-    return talent;
+    const pick = (talents: TalentObject[]) => {
+      const matches = talents.filter(fits);
+      return matches.length ? matches[Math.floor(Math.random() * matches.length)] : undefined;
+    };
 
+    const powers = () => pick(this.getSpells());
+    const feats = () => pick(this.host.feats);
+
+    return Math.random() < 0.5 ? (powers() ?? feats()) : (feats() ?? powers());
+  }
+
+  /**
+   * Talent category match, one hex digit at a time: an F digit in the wanted
+   * category accepts any value there, every other digit must be equal.
+   */
+  static talentCategoryFits(talentCategory: number, wanted: number): boolean {
+    for(let shift = 0; shift < 16; shift += 4){
+      const want = (wanted >>> shift) & 0xf;
+      if(want !== 0xf && want !== ((talentCategory >>> shift) & 0xf)) return false;
+    }
+    return true;
   }
 
   getTalentBest(nCategory = 0, nCRMax = 0, nInclusion = 0, nExcludeType = -1, nExcludeId = -1){
