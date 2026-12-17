@@ -72,6 +72,7 @@ export const ModalCompatibility = () => {
       title="Compatibility"
       show={true}
       className="forge-style-modal compat-modal"
+      step="compatibility"
       onCancel={onCancel}
       onOk={onOk}
       enableOk={!unsupported}

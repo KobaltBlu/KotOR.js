@@ -3,7 +3,7 @@
  */
 import { describe, expect, it } from '@jest/globals';
 import {
-  checkFolderAccess, checkWebGPU, detectBrowser, formatCompatReport,
+  checkFolderAccess, checkWebGPU, detectBrowser, formatCompatReport, probeSaveStorage,
   runCompatibilityCheck, verdictFor, CompatResult,
 } from '@apps/common/compat/browserCompatibility';
 
@@ -80,9 +80,85 @@ describe('checks', () => {
   });
 
   it('explains a missing folder picker per browser', () => {
-    expect(checkFolderAccess(detectBrowser(FIREFOX_LINUX), {}).detail).toMatch(/Firefox doesn’t offer the folder picker/);
+    expect(checkFolderAccess(detectBrowser(FIREFOX_LINUX), {}).detail).toMatch(/Firefox doesn’t offer a folder picker/);
     expect(checkFolderAccess({ ...chrome, name: 'Brave' }, {}).fix).toMatch(/brave:\/\/flags/);
     expect(checkFolderAccess(chrome, chromeWindow()).state).toBe('pass');
+  });
+
+  const firefoxWindow = (opfs = true) => ({
+    document: { createElement: () => ({ webkitdirectory: false }) },
+    navigator: opfs ? { storage: { getDirectory(){} } } : {},
+    FileSystemFileHandle: opfs ? { prototype: { createWritable(){} } } : undefined,
+  });
+
+  it('passes read-only folder access with webkitdirectory and writable OPFS', () => {
+    const result = checkFolderAccess(detectBrowser(FIREFOX_LINUX), firefoxWindow());
+    expect(result.state).toBe('pass');
+    expect(result.detail).toMatch(/Read-only mode/);
+  });
+
+  it('fails folder access when OPFS cannot hold the saves', () => {
+    const result = checkFolderAccess(detectBrowser(FIREFOX_LINUX), firefoxWindow(false));
+    expect(result.state).toBe('fail');
+    expect(result.detail).toMatch(/turned off or missing/);
+  });
+
+  it('says a private window refused the storage, from a real probe', () => {
+    const result = checkFolderAccess(detectBrowser(FIREFOX_LINUX), firefoxWindow(), false, { ok: false, error: 'SecurityError' });
+    expect(result.state).toBe('fail');
+    expect(result.fix).toMatch(/normal \(not private\) window/);
+  });
+
+  it('probes the storage when showDirectoryPicker is a stand-in without permission calls', async () => {
+    // Seen in Firefox: an extension adds showDirectoryPicker, but nothing else of the API.
+    const nav = { userAgent: FIREFOX_LINUX };
+    const win = {
+      ...firefoxWindow(),
+      showDirectoryPicker: () => {},
+      indexedDB: fakeIDB(),
+      navigator: { storage: { getDirectory: async () => { throw Object.assign(new Error('no'), { name: 'SecurityError' }); } } },
+    };
+    const report = await runCompatibilityCheck({}, win, nav);
+    const folder = report.results.find((r) => r.id === 'folder')!;
+    expect(folder.state).toBe('fail');
+    expect(folder.fix).toMatch(/normal \(not private\) window/);
+  });
+
+  it('names the missing parts of the storage API', () => {
+    const result = checkFolderAccess(detectBrowser(FIREFOX_LINUX), firefoxWindow(), false, { ok: false, missing: ['FileSystemFileHandle.createWritable'] });
+    expect(result.detail).toMatch(/FileSystemFileHandle\.createWritable/);
+  });
+
+  describe('probeSaveStorage', () => {
+    const storageWindow = (fail?: Error) => {
+      const calls: string[] = [];
+      const file = { createWritable: async () => ({ write: async (s: string) => { calls.push('write ' + s); }, close: async () => { calls.push('close'); } }) };
+      const dir = { getFileHandle: async () => file };
+      const root = {
+        getDirectoryHandle: async () => { if(fail) throw fail; return dir; },
+        removeEntry: async (name: string) => { calls.push('remove ' + name); },
+      };
+      return { calls, win: { navigator: { storage: { getDirectory: async () => root } }, FileSystemFileHandle: { prototype: { createWritable(){} } } } };
+    };
+
+    it('writes, then cleans up', async () => {
+      const { win, calls } = storageWindow();
+      expect(await probeSaveStorage(win)).toEqual({ ok: true });
+      expect(calls).toEqual(['write ok', 'close', 'remove kotorjs-browser-check']);
+    });
+
+    it('reports a refusal by name', async () => {
+      const { win } = storageWindow(Object.assign(new Error('Security error when calling GetDirectory'), { name: 'SecurityError' }));
+      expect(await probeSaveStorage(win)).toMatchObject({ ok: false, error: 'SecurityError' });
+    });
+
+    it('reports missing functions without calling anything', async () => {
+      expect(await probeSaveStorage({ navigator: {} })).toEqual({ ok: false, missing: ['navigator.storage.getDirectory', 'FileSystemFileHandle.createWritable'] });
+    });
+  });
+
+  it('passes Brave in read-only mode when its folder picker is off', () => {
+    expect(checkFolderAccess({ ...chrome, name: 'Brave' }, firefoxWindow()).state).toBe('pass');
   });
 
   it('passes folder access in the desktop app without showDirectoryPicker', () => {

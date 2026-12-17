@@ -37,6 +37,7 @@ export const ModalClickToBegin = () => {
       title="Click to Begin"
       show={showClickToBeginModal}
       className="forge-style-modal click-to-begin-modal"
+      step="begin"
       enableCancel={false}
       okText="BEGIN"
       onOk={onOk}
