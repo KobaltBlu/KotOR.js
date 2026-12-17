@@ -216,6 +216,19 @@ function notifyModuleItemLost(item: Item, owner: GameObject){
   }
 }
 
+/** The equipped slot bit holding item on a creature, or 0. */
+function equippedSlotOf(owner: GameObject, item: Item): number {
+  if (!isCreature(owner) || typeof (owner as any).getItemInSlot !== "function") {
+    return 0;
+  }
+  for (let i = 0; i < 20; i++) {
+    if ((owner as any).getItemInSlot(1 << i) === item) {
+      return 1 << i;
+    }
+  }
+  return 0;
+}
+
 /**
  * Detach item from current possessor / party inventory before AcquireItem.
  * Credits: RemoveGold. Pazaak: RemovePazaakCard. Else removeItem / InventoryManager.
@@ -243,6 +256,21 @@ export function releaseItemFromOwner(
   }
 
   const count = nCount > 0 ? nCount : (item.getStackSize?.() ?? 1);
+
+  // An equipped item leaves its slot (the Tusken Chieftain hands over the
+  // gaffi he holds).
+  const slot = equippedSlotOf(owner, item);
+  if (slot) {
+    // Flagged so unequipping does not drop it back into the giver's backpack.
+    item.removingFromPossessor = true;
+    try {
+      (owner as any).unequipSlot(slot);
+    } finally {
+      item.removingFromPossessor = false;
+    }
+    notifyModuleItemLost(item, owner);
+    return item;
+  }
 
   if (isPartyCreature(owner)) {
     const split = nCount > 0 ? splitItemStack(item, nCount) : item;
