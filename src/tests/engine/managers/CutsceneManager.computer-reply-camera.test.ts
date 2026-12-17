@@ -161,3 +161,36 @@ describe('CutsceneManager.showReplies camera', () => {
     expect(setReplyCamera).toHaveBeenCalledWith(entry, replies[0]);
   });
 });
+
+describe('CutsceneManager.showReplies listen pose', () => {
+  const G = GameState as any;
+  const panel = () => ({ setReplies: jest.fn(), setDialogMode: jest.fn() });
+
+  beforeEach(() => {
+    G.Mode = EngineMode.DIALOG;
+    G.MenuManager = { InGameComputer: panel(), InGameDialog: panel() };
+  });
+
+  afterEach(() => {
+    G.Mode = 0;
+    CutsceneManager.dialog = undefined as any;
+    jest.restoreAllMocks();
+  });
+
+  test('an injured owner and listener use the injured listen pose while replies are listed', () => {
+    const creature = (injured: boolean) => ({ objectType: 1 << 3, isInjured: () => injured }) as any;
+    const owner = creature(true);
+    const listener = creature(false);
+    CutsceneManager.dialog = {
+      getConversationType: () => DLGConversationType.CONVERSATION,
+      getAvailableReplies: () => [reply(6)],
+    } as any;
+    jest.spyOn(CutsceneManager, 'setReplyCamera').mockImplementation(() => {});
+    jest.spyOn(CutsceneManager, 'getCurrentOwner').mockReturnValue(owner);
+    jest.spyOn(CutsceneManager, 'getCurrentListener').mockReturnValue(listener);
+    const play = jest.spyOn(CutsceneManager, 'playDialogCreatureAnimation').mockImplementation(() => {});
+    CutsceneManager.showReplies({ cameraAngle: 6, cameraID: 7 } as any);
+    expect(play).toHaveBeenCalledWith(owner, ModuleCreatureAnimState.LISTEN_INJURED);
+    expect(play).toHaveBeenCalledWith(listener, ModuleCreatureAnimState.LISTEN);
+  });
+});
