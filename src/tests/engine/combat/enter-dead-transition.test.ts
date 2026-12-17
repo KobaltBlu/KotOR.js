@@ -58,6 +58,45 @@ describe('resolveEnterDeadTransition', () => {
   });
 });
 
+describe('resolveLeaveDeadTransition', () => {
+  it('gets up from DEAD before any other animation', () => {
+    expect(Creature.resolveLeaveDeadTransition(
+      ModuleCreatureAnimState.PAUSE,
+      ModuleCreatureAnimState.DEAD,
+    )).toBe(ModuleCreatureAnimState.GET_UP_DEAD);
+    expect(Creature.resolveLeaveDeadTransition(
+      ModuleCreatureAnimState.READY,
+      ModuleCreatureAnimState.DEAD1,
+    )).toBe(ModuleCreatureAnimState.GET_UP_DEAD1);
+  });
+
+  it('gets up from a fall revived before it finished', () => {
+    expect(Creature.resolveLeaveDeadTransition(
+      ModuleCreatureAnimState.PAUSE_INJ,
+      ModuleCreatureAnimState.DIE,
+    )).toBe(ModuleCreatureAnimState.GET_UP_DEAD);
+    expect(Creature.resolveLeaveDeadTransition(
+      ModuleCreatureAnimState.PAUSE,
+      ModuleCreatureAnimState.DIE1,
+    )).toBe(ModuleCreatureAnimState.GET_UP_DEAD1);
+  });
+
+  it('keeps death-family requests and non-dead poses as asked', () => {
+    expect(Creature.resolveLeaveDeadTransition(
+      ModuleCreatureAnimState.DEAD,
+      ModuleCreatureAnimState.DEAD,
+    )).toBe(ModuleCreatureAnimState.DEAD);
+    expect(Creature.resolveLeaveDeadTransition(
+      ModuleCreatureAnimState.GET_UP_DEAD,
+      ModuleCreatureAnimState.DEAD,
+    )).toBe(ModuleCreatureAnimState.GET_UP_DEAD);
+    expect(Creature.resolveLeaveDeadTransition(
+      ModuleCreatureAnimState.PAUSE,
+      ModuleCreatureAnimState.READY,
+    )).toBe(ModuleCreatureAnimState.PAUSE);
+  });
+});
+
 describe('shouldSnapCombatReady during enter-DEAD', () => {
   it('does not READY-snap living DIE or DEAD poses', () => {
     expect(shouldSnapCombatReady({
