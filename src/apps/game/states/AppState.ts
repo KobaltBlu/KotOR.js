@@ -6,19 +6,37 @@ import { GameInitializer } from "@apps/game/GameInitializer";
 import { applyProfileSeo } from "@apps/common/seo/applyProfileSeo";
 import { buildProfileSeo } from "@apps/common/seo/profileSeo";
 import {
-  getGameDirectoryAccess, isUsableDirectoryHandle, persistGameDirectoryBinding, persistGameDirectoryPath,
+  clearGameDirectoryBinding, getGameDirectoryAccess, isUsableDirectoryHandle, persistGameDirectoryBinding, persistGameDirectoryPath,
   resolveRuntimeDirectoryHandle, restoreGameDirectoryHandlesToProfiles,
 } from "@core/filesystem/gameDirectoryAccess";
 import { GameDirectoryAccess, isVirtualGameHandle } from "@core/filesystem/handles/GameHandles";
 import { requestPersistentStorage } from "@core/filesystem/adapters/OpfsRuntimeStorage";
-import { checkGameFolder, GameFolderProblem, problemForFolderName } from "@core/filesystem/gameFolderCheck";
+import { checkGameFolder, GameFolderProblem, problemForDetection, problemForFolderName } from "@core/filesystem/gameFolderCheck";
+import { detectGameFromKey, KotorGame, kotorGameFromKey } from "@core/filesystem/gameDetection";
 import { WebAppWindow } from "@core/utility/WebAppWindow";
 import { EULA_VERSION } from "@apps/game/eula";
 import { CompatReport, formatCompatReport, runCompatibilityCheck } from "@apps/common/compat/browserCompatibility";
 
 const STATS_MODE_KEY = 'kotor.statsMode';
 
+/** A folder holding the other game, to be saved under that game before opening it. */
+export interface PendingGameSwitch {
+  game: KotorGame;
+  access: GameDirectoryAccess;
+  /** Browser: the install's handle. */
+  handle?: FileSystemDirectoryHandle;
+  /** Desktop: the install's path. */
+  path?: string;
+  /** The folder was saved under this page's game by mistake; forget it here when switching. */
+  clearHere?: boolean;
+}
+
+/** One of the modals a player may pass through before the game loads. */
+export type StartupStep = 'notice' | 'compatibility' | 'folder' | 'begin';
+
 export class AppState {
+  /** The startup modals this visit needs, in order; shown as steps in their headers. */
+  static startupSteps: StartupStep[] = [];
   static eulaAccepted: boolean = false;
   static directoryLocated: boolean = false;
   /** Startup compatibility check; the compatibility modal shows unless it's "ready". */
@@ -29,6 +47,8 @@ export class AppState {
   static audioUnlocked: boolean = false;
   /** Why the remembered game folder couldn't be used at startup; the grant modal shows it. */
   static folderProblem: GameFolderProblem | undefined;
+  /** The other game's install the player picked (or had saved here), ready to open in that game. */
+  static pendingGameSwitch: PendingGameSwitch | undefined;
   static gameKey: KotOR.GameEngineType = KotOR.GameEngineType.KOTOR;
   static appProfile: any;
   static env: ApplicationEnvironment;
@@ -102,10 +122,36 @@ export class AppState {
       AppState.runCompatibilityCheck(),
     ]);
     AppState.directoryLocated = directoryLocated;
+    AppState.startupSteps = AppState.planStartupSteps();
     AppState.processEventListener('on-ready', [AppState.eulaAccepted]);
     if(AppState.eulaAccepted && !AppState.needsCompatModal() && !AppState.shouldDeferForAudioUnlock()){
       await AppState.loadGameDirectory();
     }
+  }
+
+  /**
+   * The startup modals this visit will show, in order. BEGIN only counts when
+   * nothing comes before it: any earlier modal's button is the click that
+   * unlocks audio.
+   */
+  static planStartupSteps(): StartupStep[] {
+    const steps: StartupStep[] = [];
+    if(!AppState.eulaAccepted) steps.push('notice');
+    if(AppState.needsCompatModal()) steps.push('compatibility');
+    if(!AppState.directoryLocated) steps.push('folder');
+    if(!steps.length && AppState.shouldDeferForAudioUnlock()) steps.push('begin');
+    return steps;
+  }
+
+  /**
+   * Where a startup modal sits in this visit's steps. A modal that wasn't
+   * planned (a browser that still wants a click after the notice) joins the end.
+   */
+  static startupStepPosition(step: StartupStep): { steps: StartupStep[]; index: number } {
+    if(!AppState.startupSteps.includes(step)){
+      AppState.startupSteps = [...AppState.startupSteps, step];
+    }
+    return { steps: AppState.startupSteps, index: AppState.startupSteps.indexOf(step) };
   }
 
   /**
@@ -227,6 +273,11 @@ export class AppState {
       // Nothing bound yet (first run): fall through to the grant modal quietly.
       if(KotOR.ApplicationProfile.directory){
         if(await KotOR.GameFileSystem.exists('chitin.key')){
+          if(!(await AppState.boundFolderIsThisGame())){
+            AppState.directoryLocated = false;
+            AppState.processEventListener('on-preload', []);
+            return;
+          }
           AppState.directoryLocated = true;
           AppState.processEventListener('on-preload', []);
           AppState.beginGame();
@@ -239,6 +290,11 @@ export class AppState {
       if(KotOR.ApplicationProfile.directoryHandle){
         const validated = await AppState.validateDirectoryHandle(KotOR.ApplicationProfile.directoryHandle);
         if(validated && await KotOR.GameFileSystem.exists('chitin.key')){
+          if(!(await AppState.boundFolderIsThisGame())){
+            AppState.directoryLocated = false;
+            AppState.processEventListener('on-preload', []);
+            return;
+          }
           AppState.directoryLocated = true;
           AppState.processEventListener('on-preload', []);
           AppState.beginGame();
@@ -265,17 +321,77 @@ export class AppState {
   static async checkGameDirectory(){
     if(AppState.env == ApplicationEnvironment.ELECTRON){
       if(await KotOR.GameFileSystem.exists('chitin.key')){
-        return true;
+        return AppState.boundFolderIsThisGame();
       }
     }else{
       if(KotOR.ApplicationProfile.directoryHandle){
         const validated = await AppState.validateDirectoryHandle(KotOR.ApplicationProfile.directoryHandle);
         if(validated && await KotOR.GameFileSystem.exists('chitin.key')){
-          return true;
+          return AppState.boundFolderIsThisGame();
         }
       }
     }
     return false;
+  }
+
+  /** This page's game: 'kotor' or 'tsl'. */
+  static pageGame(): KotorGame {
+    return kotorGameFromKey(AppState.appProfile?.key);
+  }
+
+  /**
+   * Whether the saved folder (already bound) holds this page's game. If not,
+   * the grant modal gets the reason, and for the other game a way to open it
+   * there. Folders saved before detection existed are caught here.
+   */
+  static async boundFolderIsThisGame(): Promise<boolean> {
+    let bytes: Uint8Array;
+    try{
+      bytes = await KotOR.GameFileSystem.readFile('chitin.key');
+    }catch(e){
+      console.warn('AppState: could not read chitin.key to check the game', e);
+      return true;
+    }
+    const detection = detectGameFromKey(bytes);
+    const desktop = AppState.env == ApplicationEnvironment.ELECTRON;
+    const folder = desktop
+      ? String(KotOR.ApplicationProfile.directory || '').split(/[\\/]/).filter(Boolean).pop() || ''
+      : String(AppState.appProfile?.directory_name || KotOR.ApplicationProfile.directoryHandle?.name || '');
+    const problem = problemForDetection(detection, AppState.pageGame(), folder);
+    if(!problem) return true;
+    console.warn(`AppState: the saved game folder "${folder}" doesn't hold this game (${detection.game})`);
+    AppState.folderProblem = problem;
+    if(problem.kind === 'other-game'){
+      AppState.pendingGameSwitch = desktop
+        ? { game: problem.game, access: 'readwrite', path: KotOR.ApplicationProfile.directory, clearHere: true }
+        : isUsableDirectoryHandle(AppState.appProfile?.directory_handle)
+          ? { game: problem.game, access: AppState.directoryAccess(), handle: AppState.appProfile.directory_handle, clearHere: true }
+          : undefined;
+    }
+    return false;
+  }
+
+  /**
+   * Save the pending folder under the other game and open that game. The
+   * engine fixes its game at boot, so this reloads the page with the other key.
+   */
+  static async switchToOtherGame(){
+    const target = AppState.pendingGameSwitch;
+    if(!target) return;
+    KotOR.EventManager.FireEvent('grant-access.switch-game');
+    if(target.clearHere){
+      await clearGameDirectoryBinding(AppState.appProfile.key);
+    }
+    if(target.path){
+      persistGameDirectoryPath(target.game, target.path);
+    }else if(target.handle){
+      await persistGameDirectoryBinding(target.game, target.access, target.handle);
+    }
+    // The settings write is async; finish it before the page goes away.
+    await KotOR.ConfigClient.save();
+    const url = new URL(window.location.href);
+    url.searchParams.set('key', target.game);
+    window.location.assign(url.toString());
   }
 
   /**
@@ -376,10 +492,26 @@ export class AppState {
     // there before saving it.
     const previous = KotOR.ApplicationProfile.directory;
     KotOR.ApplicationProfile.directory = path;
+    const folder = String(path || '').split(/[\\/]/).filter(Boolean).pop() || '';
     if(!path || !(await KotOR.GameFileSystem.exists('chitin.key'))){
       KotOR.ApplicationProfile.directory = previous;
-      return problemForFolderName(String(path || '').split(/[\\/]/).filter(Boolean).pop() || '');
+      return problemForFolderName(folder);
     }
+    // The right game, not just any install (TSL picked for K1, or Jade Empire).
+    let gameProblem: GameFolderProblem | undefined;
+    try{
+      gameProblem = problemForDetection(detectGameFromKey(await KotOR.GameFileSystem.readFile('chitin.key')), AppState.pageGame(), folder);
+    }catch(e){
+      gameProblem = { kind: 'damaged', folder };
+    }
+    if(gameProblem){
+      KotOR.ApplicationProfile.directory = previous;
+      AppState.pendingGameSwitch = gameProblem.kind === 'other-game'
+        ? { game: gameProblem.game, access: 'readwrite', path }
+        : undefined;
+      return gameProblem;
+    }
+    AppState.pendingGameSwitch = undefined;
     persistGameDirectoryPath(AppState.appProfile.key, path);
     AppState.appProfile.directory = path;
     AppState.directoryLocated = true;
@@ -396,7 +528,11 @@ export class AppState {
   static async attachDirectoryHandle(picked: FileSystemDirectoryHandle, access: GameDirectoryAccess = 'readwrite'): Promise<GameFolderProblem | undefined> {
     // Check for chitin.key before saving, so a wrong folder is never persisted.
     // A pick one level above the install resolves to the install inside it.
-    const check = await checkGameFolder(picked as any);
+    // A folder holding both games resolves to this page's game; the other game's install can be opened there.
+    const check = await checkGameFolder(picked as any, AppState.pageGame());
+    AppState.pendingGameSwitch = check.problem?.kind === 'other-game' && check.otherGameRoot
+      ? { game: check.problem.game, access, handle: check.otherGameRoot as unknown as FileSystemDirectoryHandle }
+      : undefined;
     if(check.problem) return check.problem;
     const handle = check.root as unknown as FileSystemDirectoryHandle;
     const previous = KotOR.ApplicationProfile.directoryHandle;

@@ -12,6 +12,11 @@ import ReconnectGameFolderInfo from "@apps/common/components/grantAccess/Reconne
 import GameFolderStatus, { FolderStatus } from "@apps/common/components/grantAccess/GameFolderStatus";
 import GameFolderHelp from "@apps/common/components/grantAccess/GameFolderHelp";
 import type { GameFolderProblem } from "@core/filesystem/gameFolderCheck";
+import { KOTOR_GAME_NAMES } from "@core/filesystem/gameDetection";
+import { isVirtualGameHandle } from "@core/filesystem/handles/GameHandles";
+
+/** Problems where "Where is my game folder?" helps, so it opens by itself. */
+const FOLDER_HELP_PROBLEMS = new Set<GameFolderProblem['kind']>(['not-install', 'inside-install', 'several-installs', 'not-kotor', 'unavailable']);
 
 export const ModalGrantAccess = () => {
   const appContext = useApp();
@@ -128,7 +133,16 @@ export const ModalGrantAccess = () => {
     }
   }
 
-  const statusView = <GameFolderStatus status={status} />;
+  // The folder holds the other game: open that game with it instead.
+  const switchTarget = status?.problem?.kind === 'other-game' ? appState.pendingGameSwitch : undefined;
+  const switchAction = switchTarget && {
+    // A Firefox / Safari pick can't survive the reload, so the player chooses it again there.
+    label: isVirtualGameHandle(switchTarget.handle)
+      ? `Open ${KOTOR_GAME_NAMES[switchTarget.game].short}`
+      : `Open ${KOTOR_GAME_NAMES[switchTarget.game].short} with this folder`,
+    onClick: () => { void appState.switchToOtherGame(); },
+  };
+  const statusView = <GameFolderStatus status={status} action={switchAction || undefined} />;
 
   const browserNoPicker = appState.env == ApplicationEnvironment.BROWSER && !accessModes.length;
 
@@ -141,10 +155,12 @@ export const ModalGrantAccess = () => {
         title="Reconnect Your Game"
         show={true}
         className="forge-style-modal grant-access-modal"
+        step="folder"
         onCancel={onCancel}
         onOk={onReconnect}
         cancelText="QUIT"
         okText={busy ? "CHECKING…" : "RECONNECT"}
+        okBusy={busy}
       >
         <ReconnectGameFolderInfo
           folderName={reconnect.name}
@@ -161,13 +177,15 @@ export const ModalGrantAccess = () => {
 
   return (
     <KotORModal 
-      title="Grant Access" 
-      show={true} 
+      title="Connect Your Game"
+      show={true}
       className="forge-style-modal grant-access-modal"
-      onCancel={onCancel} 
-      onOk={onOk} 
-      cancelText="QUIT" 
-      okText={busy ? "CHECKING…" : access === 'readonly' ? "CHOOSE FOLDER" : "GRANT ACCESS"}
+      step="folder"
+      onCancel={onCancel}
+      onOk={onOk}
+      cancelText="QUIT"
+      okText={busy ? "CHECKING…" : "SELECT GAME FOLDER"}
+      okBusy={busy}
       enableOk={!browserNoPicker}
     >
       <GrantAccessModalContent
@@ -178,7 +196,7 @@ export const ModalGrantAccess = () => {
         reselectName={reselectName}
       >
         {statusView}
-        {!browserNoPicker && <GameFolderHelp gameKey={gameKey} defaultExpanded={!!status?.problem && status.problem.kind !== 'denied' && status.problem.kind !== 'storage'} />}
+        {!browserNoPicker && <GameFolderHelp gameKey={gameKey} defaultExpanded={!!status?.problem && FOLDER_HELP_PROBLEMS.has(status.problem.kind)} />}
       </GrantAccessModalContent>
     </KotORModal>
   );

@@ -10,6 +10,24 @@ export interface GrantAccessInfoProps {
   reselectName?: string;
 }
 
+/** A folder with a pencil (full access) or a padlock (read-only). */
+const FolderIcon = ({ kind }: { kind: GameDirectoryAccess }) => (
+  <svg className="grant-access-mode__icon" viewBox="0 0 32 32" width="32" height="32" aria-hidden="true">
+    <path
+      d="M3 8.5A2.5 2.5 0 0 1 5.5 6h6.2l2.6 2.8h12.2A2.5 2.5 0 0 1 29 11.3v12.2a2.5 2.5 0 0 1-2.5 2.5h-21A2.5 2.5 0 0 1 3 23.5z"
+      fill="currentColor" opacity="0.18" stroke="currentColor" strokeWidth="1.4" strokeLinejoin="round"
+    />
+    {kind === 'readwrite' ? (
+      <path d="M13 22.5l1-3.6 6.4-6.4a1.5 1.5 0 0 1 2.1 2.1L16.1 21z" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" />
+    ) : (
+      <>
+        <rect x="12" y="17" width="8" height="6" rx="1.2" fill="currentColor" />
+        <path d="M13.8 17v-2a2.2 2.2 0 0 1 4.4 0v2" fill="none" stroke="currentColor" strokeWidth="1.5" />
+      </>
+    )}
+  </svg>
+);
+
 export const GrantAccessInfo = ({ accessModes = ['readwrite'], access = 'readwrite', onAccessChange, reselectName }: GrantAccessInfoProps) => {
   const canChoose = accessModes.length > 1 && !!onAccessChange;
   const onlyReadOnly = accessModes.length === 1 && accessModes[0] === 'readonly';
@@ -39,20 +57,21 @@ export const GrantAccessInfo = ({ accessModes = ['readwrite'], access = 'readwri
         <div className="grant-access-modes" role="radiogroup" aria-label="Folder access">
           <label className={`grant-access-mode ${access === 'readwrite' ? 'selected' : ''}`}>
             <input type="radio" name="grant-access-mode" checked={access === 'readwrite'} onChange={() => onAccessChange!('readwrite')} />
-            <span>
-              <strong>Full access (recommended)</strong>
-              <br />
-              The game reads and writes your install folder, like the original. Saves and screenshots go in the
-              game folder.
+            <FolderIcon kind="readwrite" />
+            <span className="grant-access-mode__text">
+              <span className="grant-access-mode__title">
+                <strong>Full access</strong>
+                <span className="grant-access-badge">Recommended</span>
+              </span>
+              Works like the original game. Saves go in your game folder.
             </span>
           </label>
           <label className={`grant-access-mode ${access === 'readonly' ? 'selected' : ''}`}>
             <input type="radio" name="grant-access-mode" checked={access === 'readonly'} onChange={() => onAccessChange!('readonly')} />
-            <span>
-              <strong>Read-only</strong>
-              <br />
-              The game only reads your install folder and never changes it. Saves and screenshots stay in this
-              browser’s storage instead.
+            <FolderIcon kind="readonly" />
+            <span className="grant-access-mode__text">
+              <span className="grant-access-mode__title"><strong>Read-only</strong></span>
+              Never changes your install. Saves stay in this browser.
             </span>
           </label>
         </div>
@@ -87,11 +106,6 @@ export const GrantAccessInfo = ({ accessModes = ['readwrite'], access = 'readwri
         <p>
           The browser asks for permission to the folder you choose. The game reads its resources there and writes
           saves and screenshots back into it. Nothing is uploaded.
-          {" "}
-          <a href="https://developer.mozilla.org/en-US/docs/Web/API/File_System_Access_API" target="_blank" rel="noreferrer noopener">
-            Learn more about the File System Access API
-          </a>
-          .
         </p>
       )}
     </div>

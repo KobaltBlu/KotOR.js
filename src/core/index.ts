@@ -34,6 +34,8 @@ export * from "@core/enums/loaders";
 export * from "@core/filesystem/ConfigClient";
 export * from "@core/filesystem/GameFileSystem";
 export * from "@core/filesystem/gameDirectoryAccess";
+export * from "@core/filesystem/gameFolderCheck";
+export * from "@core/filesystem/gameDetection";
 
 // Format / data interfaces
 export * from "@core/interface/area";

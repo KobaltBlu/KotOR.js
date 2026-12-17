@@ -926,9 +926,17 @@ export class GameFileSystem {
     }
   }
 
-  /** `showDirectoryPicker` is there (Chromium desktop). */
+  /**
+   * The real File System Access picker (Chromium desktop): `showDirectoryPicker`
+   * and the permission calls that come with it. A `showDirectoryPicker` alone
+   * (an extension's or a library's stand-in, as seen in Firefox) can't keep or
+   * restore access, so it gets the webkitdirectory path instead.
+   */
   static supportsNativeDirectoryPicker(win: any = globalThis): boolean {
-    return typeof win?.showDirectoryPicker === 'function';
+    const handle = win?.FileSystemHandle?.prototype;
+    return typeof win?.showDirectoryPicker === 'function' &&
+      typeof handle?.queryPermission === 'function' &&
+      typeof handle?.requestPermission === 'function';
   }
 
   /** `<input type=file webkitdirectory>` is there (Firefox, Safari, Chromium). */

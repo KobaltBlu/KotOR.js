@@ -35,6 +35,8 @@ import {
   persistGameDirectoryHandle,
   persistGameDirectoryPath,
 } from "@core/filesystem/gameDirectoryAccess";
+import { GameFolderProblem, problemForDetection } from "@core/filesystem/gameFolderCheck";
+import { detectGameFromKey, kotorGameFromKey } from "@core/filesystem/gameDetection";
 import { getSessionSettings, shouldRestoreOpenTabs } from "@apps/forge/settings/forgeSessionSettings";
 import { forgeAudioSettings } from "@apps/forge/settings/forgeEditorsSettings";
 
@@ -161,6 +163,23 @@ export class ForgeState {
     return String(KotOR.ApplicationProfile.profile?.key || KotOR.ApplicationProfile.key || "").toLowerCase();
   }
 
+  /** Why the last folder bind was refused for holding the wrong game. */
+  static lastGameFolderProblem: GameFolderProblem | undefined;
+
+  /**
+   * Whether the bound folder holds the game Forge was opened for. Undefined
+   * when it does (or the KEY can't be read here: loading reports that).
+   */
+  static async boundFolderGameProblem(folder: string): Promise<GameFolderProblem | undefined> {
+    try{
+      const bytes = await KotOR.GameFileSystem.readFile('chitin.key');
+      return problemForDetection(detectGameFromKey(bytes), kotorGameFromKey(ForgeState.gameProfileKey()), folder);
+    }catch(e){
+      console.warn('ForgeState: could not read chitin.key to check the game', e);
+      return undefined;
+    }
+  }
+
   static getBoundGameDirectoryLabel(): string {
     const env = KotOR.ApplicationProfile.ENV == KotOR.ApplicationEnvironment.ELECTRON ? "electron" : "browser";
     return boundGameDirectoryLabel({
@@ -176,7 +195,8 @@ export class ForgeState {
     return !!(KotOR.ApplicationProfile.directoryHandle || KotOR.ApplicationProfile.profile?.directory_handle);
   }
 
-  static async promptAndBindGameDirectory(): Promise<"ok" | "cancelled" | "invalid"> {
+  static async promptAndBindGameDirectory(): Promise<"ok" | "cancelled" | "invalid" | "wrong-game"> {
+    ForgeState.lastGameFolderProblem = undefined;
     const profileKey = ForgeState.gameProfileKey();
     if(!KotOR.ApplicationProfile.profile){
       KotOR.ApplicationProfile.profile = { key: profileKey };
@@ -205,6 +225,12 @@ export class ForgeState {
           restorePrevious();
           return "invalid";
         }
+        const problem = await ForgeState.boundFolderGameProblem(String(dir).split(/[\\/]/).filter(Boolean).pop() || '');
+        if(problem){
+          restorePrevious();
+          ForgeState.lastGameFolderProblem = problem;
+          return "wrong-game";
+        }
         persistGameDirectoryPath(profileKey, dir);
       }catch(e){
         console.error(e);
@@ -221,6 +247,12 @@ export class ForgeState {
       if(!(await ForgeState.hasChitinKey())){
         restorePrevious();
         return "invalid";
+      }
+      const problem = await ForgeState.boundFolderGameProblem(handle.name);
+      if(problem){
+        restorePrevious();
+        ForgeState.lastGameFolderProblem = problem;
+        return "wrong-game";
       }
       await persistGameDirectoryHandle(profileKey, handle);
     }
