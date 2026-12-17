@@ -379,8 +379,13 @@ export class ActionMoveToPoint extends Action {
       }
     }
 
+    // A path with points still ahead keeps walking until within 0.5 m, even
+    // inside a larger range. That cap must never loosen a smaller range: a
+    // 0.47 m melee back-off with range 0 used to count as arrived without a
+    // single step, so the attacker backed off again every frame.
     const distance = Utility.Distance2D(this.owner.position, this.target_position);
-    if(distance > (this.computedPath.points.length > 1 ? 0.5 : range)){
+    const arrive = this.computedPath.points.length > 1 ? Math.min(range, 0.5) : range;
+    if(distance > arrive){
       let walkResult: CreatureWalkResult | undefined;
       let stepGoal: Vector3 | undefined;
       const stepFromX = this.owner.position.x;

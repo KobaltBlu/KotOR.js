@@ -172,6 +172,19 @@ describe("ActionMoveToPoint with a goal under 0.1 m away", () => {
     expect(owner.position.distanceTo(start)).toBeLessThan(1e-6);
   });
 
+  it("walks a short back-off planned as a two-point path instead of calling it arrived", () => {
+    const owner = jolee();
+    owner.position.set(75.484, 232.073, 6.03);
+    const goal = new Vector3(75.436, 231.604, 6.03);
+    mockPlotPath.mockImplementation(() => ({
+      code: WalkPathCode.Ready,
+      path: makePath([owner.position.clone(), goal]),
+    }));
+
+    expect(moveTo(owner, goal).update(1 / 60)).toBe(ActionStatus.IN_PROGRESS);
+    expect(mockWalkUpdate).toHaveBeenCalled();
+  });
+
   it("still walks to a goal 0.1 m or further away", () => {
     const owner = jolee();
     const start = owner.position.clone();
