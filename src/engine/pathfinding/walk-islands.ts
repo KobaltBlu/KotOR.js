@@ -1,3 +1,4 @@
+import { Vector3 } from "@math";
 import type { OdysseyWalkMesh } from "@engine/odyssey/OdysseyWalkMesh";
 import type { OdysseyFace3 } from "@engine/render/odyssey/OdysseyFace3";
 
@@ -103,4 +104,38 @@ export function isStrandedWalkGoal(
   if(!goal?.island) return false;
   const walker = componentOf(walkerFace);
   return !(walker && walker.walkmesh === goal.walkmesh && walker.id === goal.id);
+}
+
+const _closest = new Vector3();
+
+/**
+ * Closest point to `point` on the walkable faces joined to `walkerFace` (the
+ * part of its room walkmesh the walker can plan across). Used when a goal is
+ * stranded on an island and no open spot lies close beside it: the walk then
+ * ends as near to the goal as the walker can get. Returns false when the
+ * walker's face is unknown.
+ */
+export function nearestPointOnWalkerPart(
+  walkerFace: OdysseyFace3 | undefined,
+  point: Vector3,
+  out: Vector3
+): boolean {
+  const walker = componentOf(walkerFace);
+  if(!walker) return false;
+  const info = getComponents(walker.walkmesh);
+  const faces = walker.walkmesh.walkableFaces || [];
+  let best = Infinity;
+  for(let i = 0; i < faces.length; i++){
+    if(info.component[i] !== walker.id) continue;
+    const triangle = (faces[i] as any)?.triangle;
+    if(!triangle) continue;
+    triangle.closestPointToPoint(point, _closest);
+    const dx = _closest.x - point.x, dy = _closest.y - point.y;
+    const d = dx * dx + dy * dy;
+    if(d < best){
+      best = d;
+      out.copy(_closest);
+    }
+  }
+  return best !== Infinity;
 }
