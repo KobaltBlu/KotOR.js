@@ -33,3 +33,5 @@ exports/
 .gemini/
 .windsurf/
 .aider*
+
+.playtest/
