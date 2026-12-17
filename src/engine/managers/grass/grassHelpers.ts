@@ -42,21 +42,22 @@ export interface GrassFaceResolveResult {
 }
 
 /**
- * Prefer walkmesh grass faces; fall back to AABB grass faces.
+ * Prefer the room model's AABB grass faces: they carry the lightmap UVs grass
+ * is lit with, as in both games. Fall back to walkmesh grass faces (unlit).
  */
 export function resolveGrassFaces(
   walkmesh: OdysseyWalkMesh | undefined | null,
   aabb: OdysseyModelNodeAABB | undefined | null
 ): GrassFaceResolveResult {
-  if(walkmesh?.grassFaces?.length){
-    return { faces: walkmesh.grassFaces, source: "wok", walkmesh };
-  }
   if(aabb?.grassFaces?.length){
     return {
       faces: aabb.grassFaces,
       source: "aabb",
       aabbVertices: aabb.vertices,
     };
+  }
+  if(walkmesh?.grassFaces?.length){
+    return { faces: walkmesh.grassFaces, source: "wok", walkmesh };
   }
   return { faces: [], source: "none" };
 }
