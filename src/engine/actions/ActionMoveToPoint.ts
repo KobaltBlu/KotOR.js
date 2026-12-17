@@ -302,6 +302,21 @@ export class ActionMoveToPoint extends Action {
       }
     }
 
+    // A goal under 0.1 m away is not walked to: the mover is placed on it
+    // when that spot is safe to stand on, and the move ends either way. A
+    // melee back-off of a few centimetres relies on this to actually reach
+    // its range; stopping short left it backing off again every frame.
+    if(!useRangeTarget && this.owner.position.distanceToSquared(this.target_position) < 0.01){
+      if(isSafeWalkPoint(this.owner.area, this.target_position, this.owner)){
+        teleportObject(this.owner, this.target_position, 0, 0, {
+          caller: 'ActionMoveToPoint.nearGoal',
+        });
+      }
+      this.stopMoving(this.owner);
+      this.setComputedPath(undefined);
+      return ActionStatus.COMPLETE;
+    }
+
     if(this.waitingForDoor){
       if(isDoorAboutToOpen(this.waitingForDoor)){
         this.pauseWalkInPlace(this.owner);
