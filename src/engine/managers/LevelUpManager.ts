@@ -238,7 +238,12 @@ export class LevelUpManager {
     return perLevelHitPointBonus(creature.getCON(), (id) => creature.getHasFeat(id), GameState.GameKey);
   }
 
-  /** Feats `cls` grants by `classLevel` that the creature does not have yet. */
+  /**
+   * Feats `cls` grants at exactly `classLevel` that the creature does not have
+   * yet. Feats from earlier levels are never back-filled: a companion whose
+   * template leaves out a low-level class feat (Zaalbar's armor
+   * proficiencies) does not pick it up on a later level-up.
+   */
   static grantedFeatIds(creature: Creature, cls: CreatureClass, classLevel: number): number[] {
     const out: number[] = [];
     const feats = GameState.SWRuleSet?.feats;
@@ -249,7 +254,7 @@ export class LevelUpManager {
       if(!cls.isFeatAvailable?.(feat)) continue;
       if(cls.getFeatStatus(feat) != 3) continue;
       const granted = cls.getFeatGrantedLevel(feat);
-      if(granted < 0 || granted > classLevel) continue;
+      if(granted !== classLevel) continue;
       if(creature.getHasFeat(i)) continue;
       out.push(i);
     }
