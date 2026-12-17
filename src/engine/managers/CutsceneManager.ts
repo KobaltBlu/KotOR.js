@@ -1218,7 +1218,7 @@ export class CutsceneManager {
     //Update Speaker Animation State
     try {
       if(isCreature(this.getCurrentOwner())){
-        this.playDialogCreatureAnimation(this.getCurrentOwner(), ModuleCreatureAnimState.LISTEN);
+        this.playDialogCreatureAnimation(this.getCurrentOwner(), this.getDialogListenAnimation(this.getCurrentOwner()));
       }
     } catch (e: any) {
       console.error(e);
@@ -1227,7 +1227,7 @@ export class CutsceneManager {
     //Update Listener Animation State
     try {
       if(isCreature(this.getCurrentListener())){
-        this.playDialogCreatureAnimation(this.getCurrentListener(), ModuleCreatureAnimState.LISTEN);
+        this.playDialogCreatureAnimation(this.getCurrentListener(), this.getDialogListenAnimation(this.getCurrentListener()));
       }
     } catch (e: any) {
       console.error(e);
