@@ -102,12 +102,13 @@ describe('grassHelpers', () => {
     }
   });
 
-  test('resolveGrassFaces prefers WOK over AABB', () => {
+  test('resolveGrassFaces prefers AABB (lightmapped) over WOK', () => {
     const wokFace = { a: 0 } as any;
     const aabbFace = { a: 1 } as any;
     const wok = { grassFaces: [wokFace] } as any;
     const aabb = { grassFaces: [aabbFace], vertices: [] } as any;
-    expect(resolveGrassFaces(wok, aabb).source).toBe('wok');
+    expect(resolveGrassFaces(wok, aabb).source).toBe('aabb');
+    expect(resolveGrassFaces(wok, undefined).source).toBe('wok');
     expect(resolveGrassFaces(undefined, aabb).source).toBe('aabb');
     expect(resolveGrassFaces(undefined, undefined).source).toBe('none');
   });
