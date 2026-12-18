@@ -1911,8 +1911,13 @@ export class PartyManager {
         oldPC.destroy();
       }
       partyMember.loadModel().then( (model: GpuOdysseyModel) => {
-        model.userData.gameObject = partyMember;
-        model.hasCollision = true;
+        // The same script may already have changed the new character's gear,
+        // starting a newer model load; this one then resolves empty.
+        const current = model ?? partyMember.model;
+        if(current){
+          current.userData.gameObject = partyMember;
+          current.hasCollision = true;
+        }
         partyMember.onSpawn();
         PartyManager.resetFollowPath(partyMember);
       });

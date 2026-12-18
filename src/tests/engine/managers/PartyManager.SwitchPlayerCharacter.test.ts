@@ -60,4 +60,32 @@ describe('PartyManager.SwitchPlayerCharacter', () => {
     expect(PartyManager.Player).toBe(mission);
     expect(destroy).toHaveBeenCalled();
   });
+
+  test('a model load that resolves empty still finishes the spawn', async () => {
+    const { Creature } = require('@engine/module/Creature');
+    const clone = () => ({ clone: () => ({}) });
+    const area = { assignArea: jest.fn() };
+    const old = { area, position: clone(), quaternion: clone(), isPlayer: false, destroy: () => {} } as any;
+    PartyManager.NPCS[6] = { template: {} } as any;
+    PartyManager.Player = old;
+    const later = { userData: {} as any, hasCollision: false };
+    const spawn = jest.fn();
+    const proto = Creature.prototype as any;
+    const before = { loadModel: proto.loadModel, onSpawn: proto.onSpawn };
+    proto.loadModel = function(){ this.model = later; return Promise.resolve(null); };
+    proto.onSpawn = spawn;
+    const reset = jest.spyOn(PartyManager, 'resetFollowPath').mockImplementation(() => {});
+    try {
+      const mission = PartyManager.SwitchPlayerCharacter(6) as any;
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(spawn).toHaveBeenCalled();
+      expect(later.userData.gameObject).toBe(mission);
+      expect(later.hasCollision).toBe(true);
+    } finally {
+      proto.loadModel = before.loadModel;
+      proto.onSpawn = before.onSpawn;
+      reset.mockRestore();
+    }
+  });
 });
