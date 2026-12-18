@@ -210,6 +210,10 @@ export class TalentSpell extends TalentObject {
    * @param options.isUserAction — player HUD/input (CombatRoundAction.isUserAction)
    */
   useTalentOnObject(oTarget: GameObject, oCaster: GameObject, options?: { isUserAction?: boolean }){
+    // A power the caster knows can't be queued without the Force points to pay for it (both games).
+    if((oCaster as any)?.canAffordSpell && !(oCaster as any).canAffordSpell(this)){
+      return;
+    }
     // GetSelfForcePowers / range P — never cast personal/friendly HUD
     // powers at the look-at party member.
     if(oCaster){

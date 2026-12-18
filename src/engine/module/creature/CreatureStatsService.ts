@@ -195,6 +195,32 @@ export class CreatureStatsService {
     return Math.max(0, Math.floor(base * mult));
   }
 
+  /**
+   * Whether the creature can pay for a Force power it knows through a class:
+   * current Force points must cover the cost (both games). Powers from items
+   * are not limited this way. Force Body pays from vitality, so it is left alone.
+   */
+  canAffordSpell(spell: TalentSpell | null | undefined): boolean {
+    if(!spell) return false;
+    if(!this.isClassSpell(spell.id)) return true;
+    return this.hasForcePointsFor(spell);
+  }
+
+  /** Current Force points cover the power's cost; Force Body pays from vitality instead. */
+  hasForcePointsFor(spell: TalentSpell | null | undefined): boolean {
+    if(!spell) return false;
+    if(this.getForceBodyLevel() >= 0) return true;
+    return this.host.getFP() >= this.host.getAdjustedForcePointCost(spell);
+  }
+
+  /** True when one of the creature's classes knows the power. */
+  isClassSpell(id = 0): boolean {
+    for(let i = 0; i < this.host.classes.length; i++){
+      if(this.host.classes[i].getSpells().some((s: TalentSpell) => s.id == id)) return true;
+    }
+    return false;
+  }
+
   getForceMenuResource(): number {
     if(this.host.bodyFuel){
       return this.host.getHP();
@@ -1061,7 +1087,8 @@ export class CreatureStatsService {
   hasTalent(talent: TalentObject){
     if(typeof talent == 'undefined') return false;
     if((talent.objectType & TalentObjectType.TalentSpell) !== 0){
-      return this.host.getHasSpell(talent.id) ? true : false;
+      const spell = this.host.getSpell(talent.id);
+      return spell instanceof TalentSpell && this.canAffordSpell(spell);
     }
     if((talent.objectType & TalentObjectType.TalentFeat) !== 0){
       return this.host.getHasFeat(talent.id) ? true : false;
@@ -1135,7 +1162,7 @@ export class CreatureStatsService {
       return matches.length ? matches[Math.floor(Math.random() * matches.length)] : undefined;
     };
 
-    const powers = () => pick(this.getSpells());
+    const powers = () => pick(this.getSpells().filter((s) => this.canAffordSpell(s)));
     const feats = () => pick(this.host.feats);
 
     return Math.random() < 0.5 ? (powers() ?? feats()) : (feats() ?? powers());
@@ -1155,6 +1182,8 @@ export class CreatureStatsService {
 
   getTalentBest(nCategory = 0, nCRMax = 0, nInclusion = 0, nExcludeType = -1, nExcludeId = -1){
     let talents = this.host.getTalents().filter( (talent: TalentObject) => ( talent.category > -1 && ( (talent.category & nCategory) == nCategory ) && talent.maxCR <= nCRMax ) );
+    // Powers the creature cannot pay for right now are skipped (both games).
+    talents = talents.filter((talent: TalentObject) => !(talent instanceof TalentSpell) || this.canAffordSpell(talent));
     talents.sort((a: TalentObject, b: TalentObject) => (a.maxCR > b.maxCR) ? 1 : -1);
     //console.log('getTalentBest', talents);
     if(talents.length){
