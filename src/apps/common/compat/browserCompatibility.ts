@@ -1,9 +1,11 @@
+import { classifyGpu, GpuClassification, probeRenderer, RendererProbe, rendererModel } from "@apps/common/compat/gpuClassify";
+
 /**
  * Startup compatibility check: the same checks as the swkotor.net browser
  * support page, plus a system report the player can copy into a bug report.
  */
 
-export type CompatCheckId = 'webgpu' | 'folder' | 'storage' | 'audio' | 'pointer' | 'gamepad';
+export type CompatCheckId = 'webgpu' | 'folder' | 'storage' | 'gpu' | 'audio' | 'pointer' | 'gamepad';
 export type CompatState = 'pass' | 'warn' | 'fail';
 export type CompatVerdict = 'ready' | 'slow' | 'unsupported';
 
@@ -37,6 +39,10 @@ export interface GpuInfo {
   fallback: boolean;
   features: string[];
   limits: Record<string, number>;
+  /** Model from WebGL's renderer string; Chromium leaves WebGPU's model fields empty. */
+  model?: string;
+  renderer?: string;
+  classification?: GpuClassification;
 }
 
 export interface CompatOptions {
@@ -53,6 +59,9 @@ export interface CompatReport {
   verdict: CompatVerdict;
   /** Checked inside the desktop app rather than a browser. */
   desktopApp: boolean;
+  desktopShell?: 'electron' | 'tauri';
+  /** The game is drawing on integrated graphics: the modal offers the switch-GPU guide. */
+  integratedGpu: boolean;
   system: Record<string, string>;
   checkedAt: Date;
 }
@@ -61,6 +70,7 @@ export const COMPAT_CHECKS: CompatCheckDef[] = [
   { id: 'webgpu', label: 'WebGPU graphics', required: true, why: 'Every frame is drawn by the engine’s own WebGPU renderer. There is no WebGL fallback.' },
   { id: 'folder', label: 'Game folder access', required: true, why: 'The game reads KotOR from your own install through the browser’s folder picker. Nothing is uploaded.' },
   { id: 'storage', label: 'Saved settings', required: true, why: 'IndexedDB remembers which folder you picked, so you only choose it once.' },
+  { id: 'gpu', label: 'Graphics card', required: false, why: 'Integrated graphics run the game, but a dedicated graphics card runs it much more smoothly.' },
   { id: 'audio', label: 'Environmental audio', required: false, why: 'AudioWorklet runs the EAX-style reverb. Without it, sound plays dry.' },
   { id: 'pointer', label: 'Mouse-look', required: false, why: 'Pointer Lock keeps the cursor inside the game while you turn the camera.' },
   { id: 'gamepad', label: 'Controllers', required: false, why: 'The Gamepad API lets you play with an Xbox, PlayStation or other controller.' },
@@ -158,7 +168,7 @@ function webgpuFix(browser: BrowserInfo, desktopApp = false): string {
   return 'Use the latest Chrome or Edge on Windows or macOS.';
 }
 
-export async function checkWebGPU(browser: BrowserInfo, nav: any, desktopApp = false): Promise<{ result: CompatResult; gpu?: GpuInfo }> {
+export async function checkWebGPU(browser: BrowserInfo, nav: any, desktopApp = false, probe?: RendererProbe): Promise<{ result: CompatResult; gpu?: GpuInfo }> {
   const fix = webgpuFix(browser, desktopApp);
   if(!nav.gpu){
     return { result: {
@@ -195,6 +205,9 @@ export async function checkWebGPU(browser: BrowserInfo, nav: any, desktopApp = f
     features: adapter.features ? [...adapter.features].map(String).sort() : [],
     limits,
   };
+  gpu.model = rendererModel(probe?.renderer) ?? (info.description || undefined);
+  gpu.renderer = probe?.renderer || undefined;
+  gpu.classification = classifyGpu({ vendor: info.vendor, architecture: info.architecture, fallback: gpu.fallback }, probe);
 
   try{
     const device = await withTimeout<any>(adapter.requestDevice(), 8000);
@@ -203,7 +216,7 @@ export async function checkWebGPU(browser: BrowserInfo, nav: any, desktopApp = f
     return { gpu, result: { id: 'webgpu', state: 'fail', detail: 'A graphics adapter was found, but it wouldn’t start a WebGPU device.', fix } };
   }
 
-  const name = [gpu.vendor, gpu.architecture].filter(Boolean).join(' · ') || 'your GPU';
+  const name = gpu.model || [gpu.vendor, gpu.architecture].filter(Boolean).join(' · ') || 'your GPU';
   if(gpu.fallback){
     return { gpu, result: { id: 'webgpu', state: 'warn', detail: `WebGPU works, but on a software renderer (${name}), not your graphics card. Expect it to be very slow.`, fix } };
   }
@@ -348,6 +361,27 @@ export function checkOptional(id: 'audio' | 'pointer' | 'gamepad', win: any, nav
     : { id, state: 'warn', detail: 'No Gamepad API: keyboard and mouse only.' };
 }
 
+const KIND_LABEL: Record<string, string> = {
+  discrete: 'dedicated graphics card',
+  integrated: 'integrated graphics',
+  unified: 'Apple’s built-in GPU',
+  software: 'software renderer',
+};
+
+/** Which GPU the game is drawing on; only integrated graphics warns. */
+export function checkGpuKind(gpu?: GpuInfo): CompatResult {
+  const c = gpu?.classification;
+  const name = gpu?.model || [gpu?.vendor, gpu?.architecture].filter(Boolean).join(' · ');
+  if(!gpu || !c || c.kind === 'unknown'){
+    return { id: 'gpu', state: 'pass', detail: name ? `Drawing on ${name}. The browser didn’t say whether it is integrated or dedicated.` : 'The browser didn’t say which GPU is in use.' };
+  }
+  const likely = c.confidence === 'likely' ? 'probably ' : '';
+  const detail = `Drawing on ${name || 'your GPU'}, ${likely}${c.kind === 'software' ? 'a' : 'the'} ${KIND_LABEL[c.kind]}.`;
+  if(c.kind === 'integrated') return { id: 'gpu', state: 'warn', detail, fix: 'If this computer also has a graphics card, follow the steps below to switch to it.' };
+  if(c.kind === 'software') return { id: 'gpu', state: 'warn', detail: `${detail} See WebGPU graphics above.` };
+  return { id: 'gpu', state: 'pass', detail };
+}
+
 /** Only the required checks decide the verdict; optional ones are reported. */
 export function verdictFor(results: CompatResult[]): CompatVerdict {
   const required = COMPAT_CHECKS.filter((c) => c.required).map((c) => results.find((r) => r.id === c.id));
@@ -387,13 +421,14 @@ async function systemInfo(nav: any, win: any, options: CompatOptions): Promise<R
 export async function runCompatibilityCheck(options: CompatOptions = {}, win: any = globalThis, nav: any = (globalThis as any).navigator ?? {}): Promise<CompatReport> {
   const browser = detectBrowser(nav.userAgent ?? '', nav);
   await detectBrave(browser, nav);
+  const probe = probeRenderer(win);
   // Read-only mode keeps saves in the private file storage; browsers without the full native
   // picker (picker plus permission calls, as checkFolderAccess requires) rely on it.
   const fullPicker = typeof win.showDirectoryPicker === 'function' &&
     typeof win.FileSystemHandle?.prototype?.requestPermission === 'function';
   const needsSaveStorage = !options.desktopApp && !fullPicker;
   const [webgpu, storage, system, saveStorage] = await Promise.all([
-    checkWebGPU(browser, nav, !!options.desktopApp),
+    checkWebGPU(browser, nav, !!options.desktopApp, probe),
     checkStorage(win, !!options.desktopApp),
     systemInfo(nav, win, options),
     needsSaveStorage ? probeSaveStorage(win) : Promise.resolve(undefined),
@@ -402,12 +437,19 @@ export async function runCompatibilityCheck(options: CompatOptions = {}, win: an
     webgpu: webgpu.result,
     folder: checkFolderAccess(browser, win, options.desktopApp, saveStorage),
     storage,
+    gpu: checkGpuKind(webgpu.gpu),
     audio: checkOptional('audio', win, nav),
     pointer: checkOptional('pointer', win, nav),
     gamepad: checkOptional('gamepad', win, nav),
   };
   const results = COMPAT_CHECKS.map((c) => byId[c.id]);
-  return { browser, gpu: webgpu.gpu, results, verdict: verdictFor(results), desktopApp: !!options.desktopApp, system, checkedAt: new Date() };
+  const desktopShell = options.desktopApp ? (win?.__KOTOR_DESKTOP__?.shell === 'tauri' ? 'tauri' : 'electron') : undefined;
+  return {
+    browser, gpu: webgpu.gpu, results, verdict: verdictFor(results),
+    desktopApp: !!options.desktopApp, desktopShell,
+    integratedGpu: webgpu.gpu?.classification?.kind === 'integrated',
+    system, checkedAt: new Date(),
+  };
 }
 
 export function describeBrowser(b: BrowserInfo): string {
@@ -417,8 +459,13 @@ export function describeBrowser(b: BrowserInfo): string {
 
 export function describeGpu(gpu?: GpuInfo): string {
   if(!gpu) return 'No WebGPU adapter';
-  const name = [gpu.vendor, gpu.architecture, gpu.description].filter(Boolean).join(' / ') || 'Unnamed adapter';
-  return gpu.fallback ? `${name} (software fallback)` : name;
+  const name = gpu.model || [gpu.vendor, gpu.architecture, gpu.description].filter(Boolean).join(' / ') || 'Unnamed adapter';
+  if(gpu.fallback) return `${name} (software fallback)`;
+  const c = gpu.classification;
+  if(c && c.kind !== 'unknown' && c.kind !== 'software'){
+    return `${name} (${c.confidence === 'likely' ? 'probably ' : ''}${KIND_LABEL[c.kind]})`;
+  }
+  return name;
 }
 
 /** Plain-text report for bug reports and the console. */
@@ -439,6 +486,9 @@ export function formatCompatReport(report: CompatReport): string {
   ];
   if(report.gpu){
     if(report.gpu.device) lines.push(`GPU device: ${report.gpu.device}`);
+    if(report.gpu.renderer) lines.push(`WebGL renderer: ${report.gpu.renderer}`);
+    const c = report.gpu.classification;
+    if(c) lines.push(`GPU type: ${c.kind} (${c.confidence}, from ${c.source})`);
     const limits = Object.entries(report.gpu.limits).map(([k, v]) => `${k}=${v}`).join(', ');
     if(limits) lines.push(`GPU limits: ${limits}`);
     if(report.gpu.features.length) lines.push(`GPU features: ${report.gpu.features.join(', ')}`);

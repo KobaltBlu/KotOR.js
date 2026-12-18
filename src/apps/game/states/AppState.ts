@@ -178,15 +178,50 @@ export class AppState {
    */
   static needsCompatModal(): boolean {
     const report = AppState.compatReport;
-    return !!report && report.verdict !== 'ready' && !AppState.compatAcknowledged;
+    if(!report || AppState.compatAcknowledged) return false;
+    return report.verdict !== 'ready' || AppState.needsGpuWarning();
+  }
+
+  /** localStorage key for the GPUs the player chose to keep using. */
+  static readonly GPU_DISMISSED_KEY = 'compatGpuDismissed';
+
+  /** What identifies this GPU for the once-per-GPU warning. */
+  static gpuDismissKey(): string | undefined {
+    const gpu = AppState.compatReport?.gpu;
+    return gpu?.renderer || gpu?.model || [gpu?.vendor, gpu?.architecture].filter(Boolean).join(' ') || undefined;
   }
 
   /**
-   * The player chose to continue past a "slow" compatibility result.
+   * The game is on integrated graphics and the player hasn't said to keep
+   * using this GPU. A different GPU later warns again.
+   */
+  static needsGpuWarning(): boolean {
+    if(!AppState.compatReport?.integratedGpu) return false;
+    const key = AppState.gpuDismissKey();
+    if(!key) return true;
+    try{
+      const dismissed: string[] = JSON.parse(window.localStorage.getItem(AppState.GPU_DISMISSED_KEY) || '[]');
+      return !dismissed.includes(key);
+    }catch{
+      return true;
+    }
+  }
+
+  /**
+   * The player chose to continue past a "slow" result or the integrated-GPU
+   * warning. Continuing past the GPU warning silences it for this GPU.
    */
   static async acknowledgeCompat(){
     if(AppState.compatReport?.verdict === 'unsupported') return;
     AppState.compatAcknowledged = true;
+    const key = AppState.gpuDismissKey();
+    if(AppState.compatReport?.integratedGpu && key){
+      try{
+        const dismissed: string[] = JSON.parse(window.localStorage.getItem(AppState.GPU_DISMISSED_KEY) || '[]');
+        if(!dismissed.includes(key)) dismissed.push(key);
+        window.localStorage.setItem(AppState.GPU_DISMISSED_KEY, JSON.stringify(dismissed));
+      }catch{ /* storage blocked: the warning just shows again next time */ }
+    }
     if(AppState.shouldDeferForAudioUnlock()){
       AppState.processEventListener('on-preload', []);
       return;
