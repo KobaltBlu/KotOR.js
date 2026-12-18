@@ -3,7 +3,7 @@
  * in its area, so it can find its room as it moves (TSL prologue: T3-M4).
  * @jest-environment node
  */
-import { describe, expect, test, jest } from '@jest/globals';
+import { describe, expect, test, jest, beforeEach } from '@jest/globals';
 
 jest.mock('@engine/runtime/GameState', () => ({
   GameState: { module: undefined as any, group: { party: { add: () => {} } } },
@@ -17,7 +17,13 @@ jest.mock('@engine/module/Creature', () => ({
   },
   createDefaultPartyFollowInfo: () => ({}),
 }));
-jest.mock('@engine/module/PlayerCharacter', () => ({ PlayerCharacter: class {} }));
+jest.mock('@engine/module/PlayerCharacter', () => ({
+  PlayerCharacter: class {
+    area: any; position = { copy: () => {} }; quaternion = { copy: () => {} };
+    load(){} clearAllActions(){} loadScripts(){}
+    loadModel(){ return new Promise(() => {}); }
+  },
+}));
 jest.mock('@engine/module/guards/isCreature', () => ({ isCreature: () => false }));
 jest.mock('@engine/loaders', () => ({ ResourceLoader: {} }));
 jest.mock('@core/filesystem/GameFileSystem', () => ({ GameFileSystem: {} }));
@@ -27,8 +33,11 @@ jest.mock('@engine/pathfinding/open-walk-location', () => ({ findOpenWalkLocatio
 jest.mock('@engine/combat/attack-range', () => ({ getPathPersonalSpace: () => 0.5 }));
 
 import { PartyManager } from '@engine/managers/PartyManager';
+import { GFFObject } from '@core/resource/GFFObject';
 
 describe('PartyManager.SwitchPlayerCharacter', () => {
+  beforeEach(() => { PartyManager.SwitchedPlayerNPC = -1; });
+
   test("the new character joins the old character's area", () => {
     const area = { assignArea: jest.fn((o: any) => { o.area = area; }) };
     const clone = () => ({ clone: () => ({}) });
@@ -87,5 +96,50 @@ describe('PartyManager.SwitchPlayerCharacter', () => {
       proto.onSpawn = before.onSpawn;
       reset.mockRestore();
     }
+  });
+
+  const character = (saved: any) => {
+    const clone = () => ({ clone: () => ({}) });
+    return { position: clone(), quaternion: clone(), save: jest.fn(() => saved), destroy: jest.fn() } as any;
+  };
+
+  test('leaving the real player keeps it as it is now, for switching back', () => {
+    const stripped = new GFFObject();
+    PartyManager.SwitchedPlayerNPC = -1;
+    PartyManager.ActualPlayerTemplate = new GFFObject();
+    PartyManager.NPCS[1] = { template: new GFFObject() } as any;
+    const pc = character(stripped);
+    PartyManager.Player = pc;
+
+    PartyManager.SwitchPlayerCharacter(1);
+
+    expect(pc.save).toHaveBeenCalled();
+    expect(PartyManager.ActualPlayerTemplate).toBe(stripped);
+  });
+
+  test('switching back stores the NPC that was played in its slot', () => {
+    const missionNow = new GFFObject();
+    const export_ = jest.spyOn(PartyManager, 'ExportPartyMemberTemplate').mockResolvedValue(undefined as any);
+    PartyManager.SwitchedPlayerNPC = 1;
+    PartyManager.ActualPlayerTemplate = new GFFObject();
+    PartyManager.NPCS[1] = { template: new GFFObject() } as any;
+    PartyManager.Player = character(missionNow);
+
+    PartyManager.SwitchPlayerCharacter(-1);
+
+    expect(PartyManager.NPCS[1].template).toBe(missionNow);
+    expect(export_).toHaveBeenCalledWith(1, missionNow);
+    expect(PartyManager.SwitchedPlayerNPC).toBe(-1);
+    export_.mockRestore();
+  });
+
+  test('switching to the character already played changes nothing', () => {
+    PartyManager.SwitchedPlayerNPC = -1;
+    const pc = character(new GFFObject());
+    PartyManager.Player = pc;
+
+    expect(PartyManager.SwitchPlayerCharacter(-1)).toBe(pc);
+    expect(pc.save).not.toHaveBeenCalled();
+    expect(pc.destroy).not.toHaveBeenCalled();
   });
 });

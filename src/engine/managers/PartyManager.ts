@@ -1861,11 +1861,40 @@ export class PartyManager {
   }
 
   /**
+   * Keep the character being switched away from as it is right now. Leaving
+   * the real player stores it as the player template (switching back rebuilds
+   * it from that, so anything taken off it meanwhile stays off, e.g. the
+   * Leviathan capture). Leaving an NPC stores it in its NPC slot.
+   */
+  static SaveSwitchedOutCharacter(current: Creature | undefined, controlledNPC: number){
+    if(!current || typeof (current as any).save !== 'function'){ return; }
+    const saved = current.save();
+    if(!(saved instanceof GFFObject)){ return; }
+    if(controlledNPC < 0){
+      PartyManager.ActualPlayerTemplate = saved;
+      CurrentGame.WriteFile?.('pc.utc', saved.getExportBuffer());
+      return;
+    }
+    const npc = PartyManager.NPCS[controlledNPC];
+    if(!npc){ return; }
+    npc.template = saved;
+    void PartyManager.ExportPartyMemberTemplate(controlledNPC, saved);
+  }
+
+  /**
    * Switch the player character
    * @param npcId - The ID of the NPC to switch the player character to
    * @returns Creature
    */
   static SwitchPlayerCharacter(npcId = 0){
+    const previousNPC = PartyManager.SwitchedPlayerNPC >= 0 ? PartyManager.SwitchedPlayerNPC : -1;
+    const targetNPC = npcId >= 0 ? npcId : -1;
+    // Already playing that character: both games leave everything as it is.
+    if(targetNPC === previousNPC && PartyManager.Player){
+      return PartyManager.Player;
+    }
+    PartyManager.SaveSwitchedOutCharacter(PartyManager.Player, previousNPC);
+
     let partyMember: Creature;
     if(npcId == -1){
       partyMember = new PlayerCharacter(PartyManager.ActualPlayerTemplate);
@@ -1876,12 +1905,7 @@ export class PartyManager {
      
     const oldPC = PartyManager.Player;
     PartyManager.Player = partyMember;
-    PartyManager.SwitchedPlayerNPC = npcId >= 0 ? npcId : -1;
-
-    if(PartyManager.Player.isPlayer && npcId >= 0){
-      PartyManager.ActualPlayerTemplate = PartyManager.Player.save();
-      CurrentGame.WriteFile('pc.utc', PartyManager.ActualPlayerTemplate.getExportBuffer());
-    }
+    PartyManager.SwitchedPlayerNPC = targetNPC;
 
     try{
       const spawn = oldPC.position.clone();
