@@ -9,6 +9,7 @@ import { resolveCreatureAnimation } from "@engine/module/animation/resolveCreatu
 import type { CreatureAnimationContext } from "@engine/module/animation/CreatureAnimationContext";
 import { GFFDataType } from "@core/enums/resource/GFFDataType";
 import { GameState } from "@engine/runtime/GameState";
+import { findKeyForLock, removeUsedKey } from "@engine/module/lock-key";
 import { getDefaultRuntimeContext } from "@engine/runtime/context";
 import { SSFType } from "@core/enums/resource/SSFType";
 import type { SWAnimation } from "@engine/rules/SWAnimation";
@@ -696,18 +697,17 @@ export class Placeable extends GameObject {
   }
 
   attemptUnlockWithKey(object: GameObject){
-    if(this.keyRequired){
-      if(this.keyName.length){
-        const keyItem = GameState.InventoryManager.getItemByTag(this.keyName);
-        if(keyItem && BitWise.InstanceOf(keyItem?.objectType, GameObjectType.Item)){
-          this.unlock(object);
-          if(this.autoRemoveKey){
-            object.removeItem(keyItem);
-          }
-          object.playSoundSet(SSFType.UNLOCK_SUCCESS);
-        }
+    // A key tag opens the lock for whoever carries the key, Key Required or
+    // not (both games).
+    if(!this.keyName.length){ return; }
+    const keyItem = findKeyForLock(object, this.keyName);
+    if(keyItem){
+      this.unlock(object);
+      if(this.autoRemoveKey){
+        removeUsedKey(object, keyItem);
       }
-
+      object.playSoundSet(SSFType.UNLOCK_SUCCESS);
+    }else if(this.keyRequired){
       object.playSoundSet(SSFType.UNLOCK_FAIL);
     }
   }
