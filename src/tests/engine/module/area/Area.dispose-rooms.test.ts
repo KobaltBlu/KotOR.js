@@ -62,4 +62,27 @@ describe('Area.dispose rooms', () => {
     expect(area.rooms).toHaveLength(0);
     expect(destroyCalls).toEqual(['r0', 'r1', 'r2']);
   });
+
+  test('finishes when a creature stays in its list after destroy, and flags the unload', () => {
+    const stubborn = { destroy: jest.fn() };
+    const area = Object.create(Area.prototype) as Area;
+    area.areaMap = { dispose: jest.fn() } as any;
+    area.corpseCache = { clear: jest.fn() } as any;
+    area.miniGame = undefined;
+    area.rooms = [];
+    area.areaOfEffects = [];
+    area.creatures = [stubborn, stubborn] as any;
+    area.items = [];
+    area.placeables = [];
+    area.doors = [];
+    area.triggers = [];
+    area.waypoints = [];
+    area.sounds = [];
+    area.weather = { destroy: jest.fn() } as any;
+
+    area.dispose();
+    expect(area.unloading).toBe(true);
+    expect(area.creatures).toHaveLength(0);
+    expect(stubborn.destroy).toHaveBeenCalledTimes(2);
+  });
 });
