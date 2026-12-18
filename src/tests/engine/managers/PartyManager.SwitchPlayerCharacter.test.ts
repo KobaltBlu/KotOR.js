@@ -33,7 +33,7 @@ describe('PartyManager.SwitchPlayerCharacter', () => {
     const area = { assignArea: jest.fn((o: any) => { o.area = area; }) };
     const clone = () => ({ clone: () => ({}) });
     PartyManager.NPCS[8] = { template: {} } as any;
-    PartyManager.Player = { area, position: clone(), quaternion: clone(), isPlayer: false } as any;
+    PartyManager.Player = { area, position: clone(), quaternion: clone(), isPlayer: false, destroy: () => {} } as any;
 
     const t3 = PartyManager.SwitchPlayerCharacter(8) as any;
 
@@ -41,5 +41,23 @@ describe('PartyManager.SwitchPlayerCharacter', () => {
     expect(t3.area).toBe(area);
     expect(t3.npcId).toBe(8);
     expect(PartyManager.SwitchedPlayerNPC).toBe(8);
+  });
+
+  test('the new character is the player before its model has loaded', () => {
+    const area = { assignArea: jest.fn() };
+    const clone = () => ({ clone: () => ({}) });
+    const destroy = jest.fn();
+    const old = { area, position: clone(), quaternion: clone(), isPlayer: false, destroy } as any;
+    PartyManager.NPCS[6] = { template: {} } as any;
+    PartyManager.Player = old;
+    PartyManager.party = [old];
+
+    const mission = PartyManager.SwitchPlayerCharacter(6) as any;
+
+    // The model promise never resolves in this test: everything below has
+    // to be in place without it (the same script goes on to GetFirstPC).
+    expect(PartyManager.party[0]).toBe(mission);
+    expect(PartyManager.Player).toBe(mission);
+    expect(destroy).toHaveBeenCalled();
   });
 });

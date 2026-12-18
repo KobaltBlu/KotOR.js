@@ -1901,16 +1901,18 @@ export class PartyManager {
         area.assignArea(partyMember);
       }
       partyMember.loadScripts();
-      partyMember.loadModel().then( (model: GpuOdysseyModel) => {
-        PartyManager.party[0] = partyMember;
-        
-        model.userData.gameObject = partyMember;
-        partyMember.position.copy(spawn);
-        partyMember.quaternion.copy(quaternion);
-        model.hasCollision = true;
-        
-        GameState.group.party.add( partyMember.container );
+      // Both games make the new character the player at once, so the rest of
+      // the calling script (GetFirstPC, jumps, item hand-offs) already acts on
+      // it. The model finishes loading afterwards and keeps wherever the
+      // character has been moved to by then.
+      PartyManager.party[0] = partyMember;
+      GameState.group.party.add( partyMember.container );
+      if(oldPC && oldPC !== partyMember){
         oldPC.destroy();
+      }
+      partyMember.loadModel().then( (model: GpuOdysseyModel) => {
+        model.userData.gameObject = partyMember;
+        model.hasCollision = true;
         partyMember.onSpawn();
         PartyManager.resetFollowPath(partyMember);
       });
