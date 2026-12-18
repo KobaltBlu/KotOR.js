@@ -4,6 +4,7 @@ import { DebugDraw, DebugDrawChannel } from "@engine/debug/DebugDraw";
 import type { AreaRoom } from "@engine/module/area/AreaRoom";
 import { AudioEmitter } from "@engine/audio/AudioEmitter";
 import { GameState } from "@engine/runtime/GameState";
+import { findKeyForLock, removeUsedKey } from "@engine/module/lock-key";
 import { getDefaultRuntimeContext } from "@engine/runtime/context";
 import { SSFType } from "@core/enums/resource/SSFType";
 import { NWScriptInstance } from "@engine/nwscript/NWScriptInstance";
@@ -578,20 +579,19 @@ export class Door extends GameObject {
       return;
     }
 
-    // If the door is locked and a key is required, try to unlock it
-    if(this.isLocked() && this.keyRequired){
-      if(this.keyName.length){
-        const keyItem = GameState.InventoryManager.getItemByTag(this.keyName);
-        if(keyItem && BitWise.InstanceOf(keyItem?.objectType, GameObjectType.Item)){
-          this.unlock(object);
-          if(this.autoRemoveKey){
-            object.removeItem(keyItem);
-          }
-          object.playSoundSet(SSFType.UNLOCK_SUCCESS);
+    // A locked door with a key tag opens for whoever carries the key, Key
+    // Required or not (both games).
+    if(this.isLocked() && this.keyName.length){
+      const keyItem = findKeyForLock(object, this.keyName);
+      if(keyItem){
+        this.unlock(object);
+        if(this.autoRemoveKey){
+          removeUsedKey(object, keyItem);
         }
+        object.playSoundSet(SSFType.UNLOCK_SUCCESS);
+      }else if(this.keyRequired){
+        object.playSoundSet(SSFType.UNLOCK_FAIL);
       }
-
-      object.playSoundSet(SSFType.UNLOCK_FAIL);
     }
 
     // If the door is still locked, run the on fail to open script
