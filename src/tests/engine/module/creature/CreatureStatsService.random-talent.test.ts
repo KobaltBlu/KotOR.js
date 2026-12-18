@@ -26,6 +26,8 @@ function service(feats: any[], spells: any[] = [], skills: any[] = [skill(0), sk
     classes: [{ getSpells: () => spells }],
     equipment: {},
     getTalents(){ return [...spells, ...feats, ...skills]; },
+    getFP: () => 100,
+    getAdjustedForcePointCost: () => 0,
   };
   return new CreatureStatsService(host as any, createTestRuntimeContext());
 }

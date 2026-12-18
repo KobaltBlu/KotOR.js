@@ -980,6 +980,10 @@ NWScriptDefK1.Actions = {
         : (typeof (this.caller as Creature).getForceSpellClassIndex === 'function'
           ? (this.caller as Creature).getForceSpellClassIndex()
           : 0);
+      // Without bCheat the caster has to be able to pay for the power (both games).
+      if(!bCheat && isCreature(this.caller) && !(this.caller as Creature).hasForcePointsFor(new GameState.TalentSpell(args[0]))){
+        return;
+      }
       const action = new GameState.ActionFactory.ActionCastSpell();
       action.setParameter(0, ActionParameterType.INT, args[0]); //Spell Id
       action.setParameter(1, ActionParameterType.INT, classIndex);
@@ -3516,6 +3520,10 @@ NWScriptDefK1.Actions = {
         : (typeof (this.caller as Creature).getForceSpellClassIndex === 'function'
           ? (this.caller as Creature).getForceSpellClassIndex()
           : 0);
+      // Without bCheat the caster has to be able to pay for the power (both games).
+      if(!bCheat && isCreature(this.caller) && !(this.caller as Creature).hasForcePointsFor(new GameState.TalentSpell(args[0]))){
+        return;
+      }
       const action = new GameState.ActionFactory.ActionCastSpell();
       action.setParameter(0, ActionParameterType.INT, args[0]); //Spell Id
       action.setParameter(1, ActionParameterType.INT, classIndex);

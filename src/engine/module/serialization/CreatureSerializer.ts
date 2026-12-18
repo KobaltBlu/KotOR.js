@@ -249,6 +249,13 @@ export class CreatureSerializer implements GameObjectSerializer<Creature, GFFObj
     if (root.hasField('Wis')) target.wis = readByte(root, 'Wis');
     if (root.hasField('Int')) target.int = readByte(root, 'Int');
 
+    // A template (no stored maximum) gets its Force points from level and
+    // abilities, as both games do for creatures other than the player.
+    if (!root.hasField('MaxForcePoints') && !target.isPC && typeof target.initTemplateForcePoints === 'function') {
+      const current = root.hasField('CurrentForce') ? readShort(root, 'CurrentForce') : (target.forcePoints | 0);
+      target.initTemplateForcePoints(current);
+    }
+
     PositionOrientationTransform.deserialize(target, root);
 
     if (root.hasField('FortSaveThrow')) target.fortitudeSaveThrow = readByte(root, 'FortSaveThrow');

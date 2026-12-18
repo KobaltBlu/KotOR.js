@@ -32,6 +32,7 @@ import { TalentSpell } from '@engine/talents/TalentSpell';
 import { TalentObjectType } from '@engine/enums/engine/TalentObjectType';
 import { CombatRound } from '@engine/combat';
 import { GameState } from '@engine/runtime/GameState';
+import { GameEngineType } from '@core/enums/engine/GameEngineType';
 import type { Creature } from '@engine/module/Creature';
 import { GameObject } from '@engine/module/GameObject';
 import { isCreature } from '@engine/module/guards/isCreature';
@@ -142,7 +143,52 @@ export class CreatureStatsService {
   }
 
   getMaxFP(){
-    return this.host.maxForcePoints;
+    const stored = this.host.maxForcePoints;
+    if(typeof stored === 'number' && isFinite(stored)) return stored;
+    return this.getTemplateMaxFP();
+  }
+
+  /** Force ability bonus per level: Wisdom + Charisma in K1, Wisdom in TSL. */
+  getForceAbilityBonus(): number {
+    const wis = getAbilityModifier(this.host.getWIS());
+    if(GameState.GameKey === GameEngineType.TSL) return wis;
+    return wis + getAbilityModifier(this.host.getCHA());
+  }
+
+  /**
+   * Max Force points of a creature with no stored maximum (spawned from a
+   * template): template Force points plus the Force ability bonus for each
+   * level, +40 with feat 116, plus TSL bonus Force points. Jedi get at least
+   * their level; droids and non-Jedi get none.
+   */
+  getTemplateMaxFP(includeFeats = true): number {
+    if((this.host.race | 0) === 5) return 0;
+    if(!this.host.classes?.some((c: any) => c?.isJedi?.())) return 0;
+    const level = this.host.getTotalClassLevel();
+    let max = (this.host.forcePoints | 0) + level * this.getForceAbilityBonus();
+    if(includeFeats && this.host.getHasFeat(116)) max += 40;
+    if(GameState.GameKey === GameEngineType.TSL) max += (this.host.bonusForcePoints | 0);
+    return Math.max(level, max);
+  }
+
+  /**
+   * Current Force points of a creature spawned from a template: the template's
+   * current Force points get the same per-level ability bonus as the maximum
+   * (never below the level), then any feat bonus to the maximum.
+   */
+  initTemplateForcePoints(current: number){
+    const level = this.host.getTotalClassLevel();
+    const base = this.host.forcePoints | 0;
+    const bonus = level * this.getForceAbilityBonus();
+    let fp: number;
+    if(base + bonus > level){
+      fp = current + bonus;
+    }else{
+      fp = current < base ? level - (base - current) : level;
+    }
+    fp += this.getTemplateMaxFP(true) - this.getTemplateMaxFP(false);
+    this.host.temporaryForce = 0;
+    this.host.currentForce = Math.max(0, fp);
   }
 
   setFP(nAmount = 0){
@@ -193,6 +239,32 @@ export class CreatureStatsService {
     const mult = alignment === 'G' ? row.goodcost : row.evilcost;
     if(!isFinite(mult) || mult <= 0) return base;
     return Math.max(0, Math.floor(base * mult));
+  }
+
+  /**
+   * Whether the creature can pay for a Force power it knows through a class:
+   * current Force points must cover the cost (both games). Powers from items
+   * are not limited this way. Force Body pays from vitality, so it is left alone.
+   */
+  canAffordSpell(spell: TalentSpell | null | undefined): boolean {
+    if(!spell) return false;
+    if(!this.isClassSpell(spell.id)) return true;
+    return this.hasForcePointsFor(spell);
+  }
+
+  /** Current Force points cover the power's cost; Force Body pays from vitality instead. */
+  hasForcePointsFor(spell: TalentSpell | null | undefined): boolean {
+    if(!spell) return false;
+    if(this.getForceBodyLevel() >= 0) return true;
+    return this.host.getFP() >= this.host.getAdjustedForcePointCost(spell);
+  }
+
+  /** True when one of the creature's classes knows the power. */
+  isClassSpell(id = 0): boolean {
+    for(let i = 0; i < this.host.classes.length; i++){
+      if(this.host.classes[i].getSpells().some((s: TalentSpell) => s.id == id)) return true;
+    }
+    return false;
   }
 
   getForceMenuResource(): number {
@@ -1061,7 +1133,8 @@ export class CreatureStatsService {
   hasTalent(talent: TalentObject){
     if(typeof talent == 'undefined') return false;
     if((talent.objectType & TalentObjectType.TalentSpell) !== 0){
-      return this.host.getHasSpell(talent.id) ? true : false;
+      const spell = this.host.getSpell(talent.id);
+      return spell instanceof TalentSpell && this.canAffordSpell(spell);
     }
     if((talent.objectType & TalentObjectType.TalentFeat) !== 0){
       return this.host.getHasFeat(talent.id) ? true : false;
@@ -1135,7 +1208,7 @@ export class CreatureStatsService {
       return matches.length ? matches[Math.floor(Math.random() * matches.length)] : undefined;
     };
 
-    const powers = () => pick(this.getSpells());
+    const powers = () => pick(this.getSpells().filter((s) => this.canAffordSpell(s)));
     const feats = () => pick(this.host.feats);
 
     return Math.random() < 0.5 ? (powers() ?? feats()) : (feats() ?? powers());
@@ -1155,6 +1228,8 @@ export class CreatureStatsService {
 
   getTalentBest(nCategory = 0, nCRMax = 0, nInclusion = 0, nExcludeType = -1, nExcludeId = -1){
     let talents = this.host.getTalents().filter( (talent: TalentObject) => ( talent.category > -1 && ( (talent.category & nCategory) == nCategory ) && talent.maxCR <= nCRMax ) );
+    // Powers the creature cannot pay for right now are skipped (both games).
+    talents = talents.filter((talent: TalentObject) => !(talent instanceof TalentSpell) || this.canAffordSpell(talent));
     talents.sort((a: TalentObject, b: TalentObject) => (a.maxCR > b.maxCR) ? 1 : -1);
     //console.log('getTalentBest', talents);
     if(talents.length){
