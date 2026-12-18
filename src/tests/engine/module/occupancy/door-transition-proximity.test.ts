@@ -23,7 +23,7 @@ function makeDoor(transitionDistance: number, linkedOpen: boolean): any {
     transitionDistance,
     testTransitionLine: jest.fn(),
     getLinkedToModule: jest.fn(() => linkedOpen ? "module" : ""),
-    isOpen: jest.fn(() => linkedOpen),
+    isPassable: jest.fn(() => linkedOpen),
     onEnter: jest.fn(),
     onExit: jest.fn(),
   };
