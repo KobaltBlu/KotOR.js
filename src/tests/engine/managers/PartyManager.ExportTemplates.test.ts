@@ -82,4 +82,23 @@ describe('PartyManager.SavePartyMember', () => {
     expect((PartyManager.NPCS as any)[7].template).toBe(fresh);
     expect(exp).toHaveBeenCalledWith(7, fresh);
   });
+
+  test('saves an NPC spawned outside the party (the healed Ebon Hawk crew)', async () => {
+    const { GFFObject } = require('@core/resource/GFFObject');
+    const { GameState } = require('@engine/runtime/GameState');
+    const stale = new GFFObject();
+    const healed = new GFFObject();
+    const mission: any = { npcId: 6, save: () => healed };
+    const gone: any = { npcId: 6, destroyed: true, save: () => stale };
+    (PartyManager.NPCS as any)[6] = { available: true, canSelect: true, template: stale };
+    (PartyManager as any).party = [];
+    GameState.module = { area: { creatures: [gone, mission] } };
+    const exp = jest.spyOn(PartyManager, 'ExportPartyMemberTemplate').mockResolvedValue(undefined as any);
+
+    await PartyManager.SavePartyMember(6);
+
+    expect((PartyManager.NPCS as any)[6].template).toBe(healed);
+    expect(exp).toHaveBeenCalledWith(6, healed);
+    GameState.module = undefined;
+  });
 });
