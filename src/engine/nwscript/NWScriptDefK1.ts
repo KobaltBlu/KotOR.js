@@ -48,7 +48,7 @@ import {
 import { NWScriptDef } from "@core/nwscript/NWScriptDef";
 import { prepareStartConversation, isConversationActive } from "@engine/nwscript/start-conversation-clear";
 import { queueAssignCommand } from "@engine/nwscript/assign-command";
-import { isModuleSignalTarget } from "@engine/nwscript/module-signal";
+import { isModuleSignalTarget, moduleLocalTarget } from "@engine/nwscript/module-signal";
 import { NWScriptDataType } from "@core/enums/nwscript/NWScriptDataType";
 import { EngineMode } from "@engine/enums/engine/EngineMode";
 import { GameEngineType } from "@core/enums/engine/GameEngineType";
@@ -9682,7 +9682,7 @@ NWScriptDefK1.Actions = {
     type: NWScriptDataType.INTEGER,
     args: [NWScriptDataType.OBJECT, NWScriptDataType.INTEGER],
     action: function(this: NWScriptInstance, args: [GameObject, number]){
-      const target: any = args[0];
+      const target: any = moduleLocalTarget(this, args[0], GameState.module);
       if(target && typeof target.getLocalBoolean === 'function'){
         return target.getLocalBoolean( args[1] ) ? NW_TRUE : NW_FALSE;
       }
@@ -9695,7 +9695,7 @@ NWScriptDefK1.Actions = {
     type: NWScriptDataType.VOID,
     args: [NWScriptDataType.OBJECT, NWScriptDataType.INTEGER, NWScriptDataType.INTEGER],
     action: function(this: NWScriptInstance, args: [GameObject, number, number]){
-      const target: any = args[0];
+      const target: any = moduleLocalTarget(this, args[0], GameState.module);
       if(target && typeof target.setLocalBoolean === 'function'){
         target.setLocalBoolean( args[1], !!args[2] );
       }
@@ -9707,7 +9707,7 @@ NWScriptDefK1.Actions = {
     type: NWScriptDataType.INTEGER,
     args: [NWScriptDataType.OBJECT, NWScriptDataType.INTEGER],
     action: function(this: NWScriptInstance, args: [GameObject, number]){
-      const target: any = args[0];
+      const target: any = moduleLocalTarget(this, args[0], GameState.module);
       if(target && typeof target.getLocalNumber === 'function'){
         return target.getLocalNumber( args[1] );
       }
@@ -9720,7 +9720,7 @@ NWScriptDefK1.Actions = {
     type: NWScriptDataType.VOID,
     args: [NWScriptDataType.OBJECT, NWScriptDataType.INTEGER, NWScriptDataType.INTEGER],
     action: function(this: NWScriptInstance, args: [GameObject, number, number]){
-      const target: any = args[0];
+      const target: any = moduleLocalTarget(this, args[0], GameState.module);
       if(target && typeof target.setLocalNumber === 'function'){
         target.setLocalNumber( args[1], args[2] );
       }
