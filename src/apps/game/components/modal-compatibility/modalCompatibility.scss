@@ -13,6 +13,7 @@
     &--unsupported { border-color: #d9534f; }
     &--slow { border-color: #e0a526; }
     &--ready { border-color: #4caf50; }
+    &--integrated { border-color: #e0a526; }
   }
 
   .compat-facts {
@@ -106,5 +107,55 @@
     font-size: 0.9rem;
 
     &:hover { color: #90ceff; text-decoration: underline; }
+  }
+
+  .compat-gpu {
+    margin-bottom: 8px;
+
+    &__drawbacks,
+    &__guide ol,
+    &__more ul {
+      margin: 4px 0 8px;
+      padding-left: 20px;
+    }
+
+    li + li { margin-top: 4px; }
+
+    &__only,
+    &__restart,
+    &__verify {
+      margin: 8px 0;
+      color: #bbb;
+    }
+
+    summary {
+      cursor: pointer;
+      color: #e8e8e8;
+      font-weight: 600;
+      margin: 8px 0 4px;
+    }
+
+    &__more summary {
+      font-weight: normal;
+      color: #62b3f9;
+    }
+  }
+
+  .compat-copy {
+    display: inline-flex;
+    align-items: baseline;
+    gap: 8px;
+    margin-left: 2px;
+
+    code {
+      background: #161616;
+      border: 1px solid #333;
+      border-radius: 3px;
+      padding: 1px 5px;
+      font-size: 0.8rem;
+      color: #ddd;
+      user-select: text;
+      word-break: break-all;
+    }
   }
 }
