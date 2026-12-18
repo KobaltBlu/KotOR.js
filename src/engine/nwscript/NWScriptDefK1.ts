@@ -65,6 +65,7 @@ import { ModuleDoorOpenState } from "@core/enums/module/ModuleDoorOpenState";
 import { DLGObject } from "@engine/dialog/DLGObject";
 import { ResourceLoader } from "@engine/loaders";
 import { resolveBeginConversationDialog, resolveDialogStartOwner } from "@engine/actions/dialog-start";
+import { giveItemNow } from "@engine/actions/item-transfer";
 import { NW_FALSE, NW_TRUE } from "@core/nwscript/NWScriptConstants";
 import { formatNWScriptFloat } from "@core/nwscript/format-nwscript-float";
 import { CombatRound } from "@engine/combat/CombatRound";
@@ -4142,11 +4143,8 @@ NWScriptDefK1.Actions = {
         return;
       }
 
-      if(GameState.PartyManager.party.indexOf(args[1] as any) >= 0){
-        GameState.InventoryManager.acquireItem(args[0] as Item);
-      }else{
-        args[1].addItem(args[0] as Item);
-      }
+      // Both games take the item off whoever holds it before handing it over.
+      giveItemNow(args[0] as Item, args[1]);
     }
   },
   272:{
