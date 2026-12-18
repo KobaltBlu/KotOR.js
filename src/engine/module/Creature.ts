@@ -3375,6 +3375,11 @@ export class Creature extends GameObject {
     return this.statsService.unreadySpell(spell);
   }
 
+  /** Sets current Force points for a creature spawned from a template. */
+  initTemplateForcePoints(current: number){
+    return this.statsService.initTemplateForcePoints(current);
+  }
+
   /** Current Force points cover this class power's cost (both games). */
   canAffordSpell(spell: TalentSpell | null | undefined): boolean {
     return this.statsService.canAffordSpell(spell);

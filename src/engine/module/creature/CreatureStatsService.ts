@@ -32,6 +32,7 @@ import { TalentSpell } from '@engine/talents/TalentSpell';
 import { TalentObjectType } from '@engine/enums/engine/TalentObjectType';
 import { CombatRound } from '@engine/combat';
 import { GameState } from '@engine/runtime/GameState';
+import { GameEngineType } from '@core/enums/engine/GameEngineType';
 import type { Creature } from '@engine/module/Creature';
 import { GameObject } from '@engine/module/GameObject';
 import { isCreature } from '@engine/module/guards/isCreature';
@@ -142,7 +143,52 @@ export class CreatureStatsService {
   }
 
   getMaxFP(){
-    return this.host.maxForcePoints;
+    const stored = this.host.maxForcePoints;
+    if(typeof stored === 'number' && isFinite(stored)) return stored;
+    return this.getTemplateMaxFP();
+  }
+
+  /** Force ability bonus per level: Wisdom + Charisma in K1, Wisdom in TSL. */
+  getForceAbilityBonus(): number {
+    const wis = getAbilityModifier(this.host.getWIS());
+    if(GameState.GameKey === GameEngineType.TSL) return wis;
+    return wis + getAbilityModifier(this.host.getCHA());
+  }
+
+  /**
+   * Max Force points of a creature with no stored maximum (spawned from a
+   * template): template Force points plus the Force ability bonus for each
+   * level, +40 with feat 116, plus TSL bonus Force points. Jedi get at least
+   * their level; droids and non-Jedi get none.
+   */
+  getTemplateMaxFP(includeFeats = true): number {
+    if((this.host.race | 0) === 5) return 0;
+    if(!this.host.classes?.some((c: any) => c?.isJedi?.())) return 0;
+    const level = this.host.getTotalClassLevel();
+    let max = (this.host.forcePoints | 0) + level * this.getForceAbilityBonus();
+    if(includeFeats && this.host.getHasFeat(116)) max += 40;
+    if(GameState.GameKey === GameEngineType.TSL) max += (this.host.bonusForcePoints | 0);
+    return Math.max(level, max);
+  }
+
+  /**
+   * Current Force points of a creature spawned from a template: the template's
+   * current Force points get the same per-level ability bonus as the maximum
+   * (never below the level), then any feat bonus to the maximum.
+   */
+  initTemplateForcePoints(current: number){
+    const level = this.host.getTotalClassLevel();
+    const base = this.host.forcePoints | 0;
+    const bonus = level * this.getForceAbilityBonus();
+    let fp: number;
+    if(base + bonus > level){
+      fp = current + bonus;
+    }else{
+      fp = current < base ? level - (base - current) : level;
+    }
+    fp += this.getTemplateMaxFP(true) - this.getTemplateMaxFP(false);
+    this.host.temporaryForce = 0;
+    this.host.currentForce = Math.max(0, fp);
   }
 
   setFP(nAmount = 0){
