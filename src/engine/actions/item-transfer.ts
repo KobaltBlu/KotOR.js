@@ -294,3 +294,73 @@ export function releaseItemFromOwner(
   notifyModuleItemLost(lost, owner);
   return lost;
 }
+
+function holds(obj: any, item: Item): boolean {
+  if (!obj) {
+    return false;
+  }
+  if (Array.isArray(obj.inventory) && obj.inventory.indexOf(item) >= 0) {
+    return true;
+  }
+  return equippedSlotOf(obj, item) !== 0;
+}
+
+/**
+ * Whoever holds item right now: its recorded possessor, the party (for the
+ * shared inventory), or a creature / placeable / store in the area that has it
+ * in its inventory or an equip slot. Undefined for an item lying loose.
+ */
+export function findItemHolder(item: Item): GameObject | undefined {
+  if (!item) {
+    return undefined;
+  }
+  const possessor = (item as any).possessor as GameObject | undefined;
+  if (possessor && holds(possessor, item)) {
+    return possessor;
+  }
+  const party = GameState.PartyManager?.party ?? [];
+  if (GameState.InventoryManager?.inventory?.indexOf(item) >= 0) {
+    return GameState.PartyManager?.Player ?? party[0];
+  }
+  for (const member of party) {
+    if (holds(member, item)) {
+      return member;
+    }
+  }
+  const area: any = GameState.module?.area;
+  const lists = [area?.creatures, area?.placeables, area?.stores];
+  for (const list of lists) {
+    for (const obj of (list ?? [])) {
+      if (holds(obj, item)) {
+        return obj;
+      }
+    }
+  }
+  return undefined;
+}
+
+/**
+ * Instant give (both games): the item leaves whoever holds it (backpack or
+ * equip slot) and goes to the target in one step. A target that cannot hold
+ * items leaves it where it was.
+ */
+export function giveItemNow(item: Item, target: GameObject): boolean {
+  if (!item || !target) {
+    return false;
+  }
+  const canHold = isCreature(target) || isPlaceable(target) || isStore(target)
+    || (isItem(target) && !!target.baseItem?.container);
+  if (!canHold || (target as any) === item) {
+    return false;
+  }
+  const holder = findItemHolder(item);
+  if (holder === target && !isPartyCreature(target)) {
+    return true;
+  }
+  if (holder && isPartyCreature(holder) && isPartyCreature(target)
+    && GameState.InventoryManager?.inventory?.indexOf(item) >= 0) {
+    return true;
+  }
+  const moved = holder ? (releaseItemFromOwner(holder, item, -1) ?? item) : item;
+  return acquireItem(target, moved, { from: holder });
+}
