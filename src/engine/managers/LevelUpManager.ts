@@ -153,6 +153,7 @@ export class LevelUpManager {
 
     const levelBefore = LevelUpManager.totalLevel(creature);
     const bonusBefore = LevelUpManager.perLevelHitPointBonus(creature);
+    const maxForceBefore = LevelUpManager.maxForcePoints(creature);
 
     const cls = creature.classes[classIdx];
     cls.level = draft.newClassLevel;
@@ -225,9 +226,21 @@ export class LevelUpManager {
       }
     }catch(_e){ /* ignore */ }
 
+    // Current Force points grow by however much the maximum grew; unlike
+    // vitality they are not refilled.
+    const maxForceGain = LevelUpManager.maxForcePoints(creature) - maxForceBefore;
+    if(maxForceGain > 0){
+      creature.currentForce = (creature.currentForce | 0) + maxForceGain;
+    }
+
     LevelUpManager.fireOnPlayerLevelUp(creature);
     creature.levelStats.push(levelStatRecordFromDraft(draft));
     return true;
+  }
+
+  static maxForcePoints(creature: Creature): number {
+    const max = typeof creature.getMaxFP === 'function' ? creature.getMaxFP() : creature.maxForcePoints;
+    return Number(max) || 0;
   }
 
   static totalLevel(creature: Creature): number {
