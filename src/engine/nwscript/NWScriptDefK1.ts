@@ -65,6 +65,7 @@ import { ModuleDoorOpenState } from "@core/enums/module/ModuleDoorOpenState";
 import { DLGObject } from "@engine/dialog/DLGObject";
 import { ResourceLoader } from "@engine/loaders";
 import { resolveBeginConversationDialog, resolveDialogStartOwner } from "@engine/actions/dialog-start";
+import { giveItemNow } from "@engine/actions/item-transfer";
 import { NW_FALSE, NW_TRUE } from "@core/nwscript/NWScriptConstants";
 import { formatNWScriptFloat } from "@core/nwscript/format-nwscript-float";
 import { CombatRound } from "@engine/combat/CombatRound";
@@ -979,6 +980,10 @@ NWScriptDefK1.Actions = {
         : (typeof (this.caller as Creature).getForceSpellClassIndex === 'function'
           ? (this.caller as Creature).getForceSpellClassIndex()
           : 0);
+      // Without bCheat the caster has to be able to pay for the power (both games).
+      if(!bCheat && isCreature(this.caller) && !(this.caller as Creature).hasForcePointsFor(new GameState.TalentSpell(args[0]))){
+        return;
+      }
       const action = new GameState.ActionFactory.ActionCastSpell();
       action.setParameter(0, ActionParameterType.INT, args[0]); //Spell Id
       action.setParameter(1, ActionParameterType.INT, classIndex);
@@ -3515,6 +3520,10 @@ NWScriptDefK1.Actions = {
         : (typeof (this.caller as Creature).getForceSpellClassIndex === 'function'
           ? (this.caller as Creature).getForceSpellClassIndex()
           : 0);
+      // Without bCheat the caster has to be able to pay for the power (both games).
+      if(!bCheat && isCreature(this.caller) && !(this.caller as Creature).hasForcePointsFor(new GameState.TalentSpell(args[0]))){
+        return;
+      }
       const action = new GameState.ActionFactory.ActionCastSpell();
       action.setParameter(0, ActionParameterType.INT, args[0]); //Spell Id
       action.setParameter(1, ActionParameterType.INT, classIndex);
@@ -4142,11 +4151,8 @@ NWScriptDefK1.Actions = {
         return;
       }
 
-      if(GameState.PartyManager.party.indexOf(args[1] as any) >= 0){
-        GameState.InventoryManager.acquireItem(args[0] as Item);
-      }else{
-        args[1].addItem(args[0] as Item);
-      }
+      // Both games take the item off whoever holds it before handing it over.
+      giveItemNow(args[0] as Item, args[1]);
     }
   },
   272:{
@@ -5178,13 +5184,12 @@ NWScriptDefK1.Actions = {
     args: [NWScriptDataType.INTEGER, NWScriptDataType.OBJECT],
     defaults: [null, 0],
     action: function(this: NWScriptInstance, args: [number, Creature]){
+      // Not a creature: 0 in both games (CLASS_TYPE_INVALID only for a missing position).
+      if(!isCreature(args[1])) return 0;
       const creature = args[1] as Creature;
-      switch(args[0]){
-        case 1: return creature.classes[0]?.id || CreatureClassType.INVALID;
-        case 2: return creature.classes[1]?.id || CreatureClassType.INVALID;
-        case 3: return creature.classes[2]?.id || CreatureClassType.INVALID;
-      }
-      return CreatureClassType.INVALID;
+      // Positions 1..class count; class 0 (Soldier) is a real class, not invalid.
+      const id = (args[0] >= 1 && args[0] <= 3) ? creature.classes[args[0] - 1]?.id : undefined;
+      return (typeof id === 'number' && id >= 0 && id < 0x21) ? id : CreatureClassType.INVALID;
     }
   },
   342:{
@@ -5194,6 +5199,7 @@ NWScriptDefK1.Actions = {
     args: [NWScriptDataType.INTEGER, NWScriptDataType.OBJECT],
     defaults: [null, 0],
     action: function(this: NWScriptInstance, args: [number, Creature]){
+      if(!isCreature(args[1])) return 0;
       const creature = args[1] as Creature;
       switch(args[0]){
         case 1: return creature.classes[0]?.level || 0;
@@ -5210,6 +5216,7 @@ NWScriptDefK1.Actions = {
     args: [NWScriptDataType.INTEGER, NWScriptDataType.OBJECT],
     defaults: [null, 0],
     action: function(this: NWScriptInstance, args: [number, Creature]){
+      if(!isCreature(args[1])) return 0;
       return args[1].getClassLevel( args[0] );
     }
   },

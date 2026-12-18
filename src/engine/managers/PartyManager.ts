@@ -1925,16 +1925,23 @@ export class PartyManager {
         area.assignArea(partyMember);
       }
       partyMember.loadScripts();
-      partyMember.loadModel().then( (model: GpuOdysseyModel) => {
-        PartyManager.party[0] = partyMember;
-        
-        model.userData.gameObject = partyMember;
-        partyMember.position.copy(spawn);
-        partyMember.quaternion.copy(quaternion);
-        model.hasCollision = true;
-        
-        GameState.group.party.add( partyMember.container );
+      // Both games make the new character the player at once, so the rest of
+      // the calling script (GetFirstPC, jumps, item hand-offs) already acts on
+      // it. The model finishes loading afterwards and keeps wherever the
+      // character has been moved to by then.
+      PartyManager.party[0] = partyMember;
+      GameState.group.party.add( partyMember.container );
+      if(oldPC && oldPC !== partyMember){
         oldPC.destroy();
+      }
+      partyMember.loadModel().then( (model: GpuOdysseyModel) => {
+        // The same script may already have changed the new character's gear,
+        // starting a newer model load; this one then resolves empty.
+        const current = model ?? partyMember.model;
+        if(current){
+          current.userData.gameObject = partyMember;
+          current.hasCollision = true;
+        }
         partyMember.onSpawn();
         PartyManager.resetFollowPath(partyMember);
       });
@@ -2734,8 +2741,20 @@ export class PartyManager {
    * @param npcId - The NPC ID
    * @returns void
    */
+  /** The live creature spawned for an NPC slot in the current area, if any. */
+  static findSpawnedNPC(npcId: number): Creature | undefined {
+    const creatures: Creature[] = GameState.module?.area?.creatures ?? [];
+    return creatures.find((c) =>
+      c?.npcId === npcId && !(c as { destroyed?: boolean }).destroyed
+    );
+  }
+
   public static async SavePartyMember(npcId: number = 0){
-    const pm = PartyManager.party.find( (pm) => pm.npcId == npcId );
+    // Both games save the creature spawned for that NPC slot, in the party or
+    // not: the Ebon Hawk heals the crew it spawns, then saves them, so a
+    // member picked later (the Leviathan rescuer) comes back healed.
+    const pm = PartyManager.party.find( (pm) => pm.npcId == npcId )
+      ?? PartyManager.findSpawnedNPC(npcId);
     // save() builds a fresh template; keep it, or the save holds the member as
     // they were when last loaded (old level, items, position).
     const saved = pm ? pm.save() : undefined;
