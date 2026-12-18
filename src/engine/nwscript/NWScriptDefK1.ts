@@ -5184,13 +5184,12 @@ NWScriptDefK1.Actions = {
     args: [NWScriptDataType.INTEGER, NWScriptDataType.OBJECT],
     defaults: [null, 0],
     action: function(this: NWScriptInstance, args: [number, Creature]){
+      // Not a creature: 0 in both games (CLASS_TYPE_INVALID only for a missing position).
+      if(!isCreature(args[1])) return 0;
       const creature = args[1] as Creature;
-      switch(args[0]){
-        case 1: return creature.classes[0]?.id || CreatureClassType.INVALID;
-        case 2: return creature.classes[1]?.id || CreatureClassType.INVALID;
-        case 3: return creature.classes[2]?.id || CreatureClassType.INVALID;
-      }
-      return CreatureClassType.INVALID;
+      // Positions 1..class count; class 0 (Soldier) is a real class, not invalid.
+      const id = (args[0] >= 1 && args[0] <= 3) ? creature.classes[args[0] - 1]?.id : undefined;
+      return (typeof id === 'number' && id >= 0 && id < 0x21) ? id : CreatureClassType.INVALID;
     }
   },
   342:{
@@ -5200,6 +5199,7 @@ NWScriptDefK1.Actions = {
     args: [NWScriptDataType.INTEGER, NWScriptDataType.OBJECT],
     defaults: [null, 0],
     action: function(this: NWScriptInstance, args: [number, Creature]){
+      if(!isCreature(args[1])) return 0;
       const creature = args[1] as Creature;
       switch(args[0]){
         case 1: return creature.classes[0]?.level || 0;
@@ -5216,6 +5216,7 @@ NWScriptDefK1.Actions = {
     args: [NWScriptDataType.INTEGER, NWScriptDataType.OBJECT],
     defaults: [null, 0],
     action: function(this: NWScriptInstance, args: [number, Creature]){
+      if(!isCreature(args[1])) return 0;
       return args[1].getClassLevel( args[0] );
     }
   },
