@@ -238,11 +238,17 @@ export class ItemProperty {
     if(this.template.RootNode.hasField('ChanceAppear'))
       this.chanceAppear = this.template.RootNode.getFieldByLabel('ChanceAppear').getValue();
 
-    if(this.template.RootNode.hasField('UsesPerDay'))
-      this.usesPerDay = this.template.RootNode.getFieldByLabel('UsesPerDay').getValue();
+    // Both games default a missing UsesPerDay to 255 (unlimited), and a missing
+    // Useable to 1 on active properties and 0 on passive ones. Stock medpacs
+    // ship CastSpell rows without these fields; leaving them unset let a later
+    // save write 0 and drop the item from the personal action bar.
+    this.usesPerDay = this.template.RootNode.hasField('UsesPerDay')
+      ? this.template.RootNode.getFieldByLabel('UsesPerDay').getValue()
+      : 255;
 
-    if(this.template.RootNode.hasField('Useable'))
-      this.useable = this.template.RootNode.getFieldByLabel('Useable').getValue();
+    this.useable = this.template.RootNode.hasField('Useable')
+      ? this.template.RootNode.getFieldByLabel('Useable').getValue()
+      : (ACTIVE_PROPERTY_TYPES.has(this.propertyName) ? 1 : 0);
 
     if(this.template.RootNode.hasField('UpgradeType')){
       const v = this.template.RootNode.getFieldByLabel('UpgradeType').getValue();
