@@ -219,7 +219,7 @@ export class SWCreatureAppearance {
     maxBodyIndex: number = APPEARANCE_BODY_MAX_K2,
     goodEvil: number = 50,
     hasBodyVariation: boolean = false,
-  ): { model: string, texture: string } {
+  ): { model: string, texture: string, texturePrefix: string } {
     textureVariation = Math.max(1, textureVariation | 0);
     const defaultModel = SWCreatureAppearance.cleanResRef(this.modela);
     const defaultTexture = SWCreatureAppearance.cleanResRef(this.texa);
@@ -228,6 +228,7 @@ export class SWCreatureAppearance {
       return {
         model: SWCreatureAppearance.cleanResRef(this.race).toLowerCase(),
         texture: SWCreatureAppearance.cleanResRef(this.racetex).toLowerCase(),
+        texturePrefix: '',
       };
     }
 
@@ -253,10 +254,12 @@ export class SWCreatureAppearance {
         return {
           model: bodyModel.toLowerCase(),
           texture: bodyTexture.toLowerCase(),
+          texturePrefix: '',
         };
       }
     }
 
+    const texturePrefix = bodyTexture;
     if(bodyTexture){
       bodyTexture += Utility.PadInt(textureVariation, 2);
     }
@@ -264,7 +267,26 @@ export class SWCreatureAppearance {
     return {
       model: bodyModel.toLowerCase(),
       texture: bodyTexture.toLowerCase(),
+      texturePrefix: texturePrefix.toLowerCase(),
     };
+  }
+
+  /**
+   * Both games build a B-type body texture as the TEX column plus the
+   * two-digit texture variation, and use variation 01 when that texture
+   * doesn't exist. Bodies whose clothing asks for a variation the body
+   * has no texture for (Twi'lek bodies only ship 01) keep their own skin.
+   */
+  static async resolveBodyTexture(
+    info: { texture: string, texturePrefix?: string },
+    exists: (resRef: string) => Promise<boolean>,
+  ): Promise<string> {
+    const texture = info.texture;
+    const prefix = info.texturePrefix;
+    if(!texture || !prefix) return texture;
+    const fallback = prefix + '01';
+    if(texture === fallback) return texture;
+    return (await exists(texture)) ? texture : fallback;
   }
 
   static From2DA (row: any = {}): SWCreatureAppearance {

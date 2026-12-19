@@ -430,12 +430,17 @@ export class ForgeCreature extends ForgeGameObject {
     const maxBodyIndex = KotOR.SWCreatureAppearance.maxBodyVariationIndex(
       KotOR.GameState.GameKey === KotOR.GameEngineType.TSL
     );
-    const { model: bodyModel, texture: bodyTexture } = appearance.getBodyModelInfo(
+    const bodyInfo = appearance.getBodyModelInfo(
       bodyVariation || '',
       textureVariation || 1,
       maxBodyIndex,
       this.goodEvil ?? 50,
       hasBodyVariation,
+    );
+    const bodyModel = bodyInfo.model;
+    const bodyTexture = await KotOR.SWCreatureAppearance.resolveBodyTexture(
+      bodyInfo,
+      async (resRef: string) => !!(await KotOR.TextureLoader.Load(resRef)),
     );
 
     let model: KotOR.GpuOdysseyModel | null = null;

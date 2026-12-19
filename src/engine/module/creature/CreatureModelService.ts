@@ -2,7 +2,7 @@ import { GpuOdysseyModel } from "@engine/render/gpu/GpuOdysseyModel";
 import { GameEngineType } from '@core/enums/engine/GameEngineType';
 import { GameEffectDurationType } from '@core/enums/effects/GameEffectDurationType';
 import { ModuleCreatureArmorSlot } from '@core/enums/module/ModuleCreatureArmorSlot';
-import { MDLLoader } from '@engine/loaders';
+import { MDLLoader, TextureLoader } from '@engine/loaders';
 import type { Item } from '@engine/module/Item';
 import { OdysseyModel } from '@engine/odyssey';
 import { GameModels } from '@engine/render/gpu/GameModels';
@@ -83,12 +83,17 @@ export class CreatureModelService {
     const maxBodyIndex = SWCreatureAppearance.maxBodyVariationIndex(
       GameState.GameKey === GameEngineType.TSL
     );
-    const { model: bodyModel, texture: bodyTexture } = appearance.getBodyModelInfo(
+    const bodyInfo = appearance.getBodyModelInfo(
       bodyVariation,
       textureVariation,
       maxBodyIndex,
       this.host.getGoodEvil(),
       hasBodyVariation,
+    );
+    const bodyModel = bodyInfo.model;
+    const bodyTexture = await SWCreatureAppearance.resolveBodyTexture(
+      bodyInfo,
+      async (resRef) => !!(await TextureLoader.Load(resRef)),
     );
     this.host.bodyModel = bodyModel;
     this.host.bodyTexture = bodyTexture;

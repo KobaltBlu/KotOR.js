@@ -107,11 +107,11 @@ describe("SWCreatureAppearance.getBodyModelInfo", () => {
   it("selects ModelA–N by letter with K2 clamp N", () => {
     const a = makeAppearance();
     expect(a.getBodyModelInfo("A", 1, APPEARANCE_BODY_MAX_K2).model).toBe("p_malea");
-    expect(a.getBodyModelInfo("J", 2, APPEARANCE_BODY_MAX_K2)).toEqual({
+    expect(a.getBodyModelInfo("J", 2, APPEARANCE_BODY_MAX_K2)).toMatchObject({
       model: "p_malej",
       texture: "pmhj02",
     });
-    expect(a.getBodyModelInfo("N", 1, APPEARANCE_BODY_MAX_K2)).toEqual({
+    expect(a.getBodyModelInfo("N", 1, APPEARANCE_BODY_MAX_K2)).toMatchObject({
       model: "p_malen",
       texture: "pmhn01",
     });
@@ -171,12 +171,12 @@ describe("SWCreatureAppearance.getBodyModelInfo", () => {
       texbevil: "P_AttonBAD",
     });
     // GetBType: empty TEXB → no ReplaceTexture (MDL default), not TEXA
-    expect(a.getBodyModelInfo("B", 1, APPEARANCE_BODY_MAX_K2, 50, true)).toEqual({
+    expect(a.getBodyModelInfo("B", 1, APPEARANCE_BODY_MAX_K2, 50, true)).toMatchObject({
       model: "p_attonbb",
       texture: "",
     });
     // Evil still uses TEXBEvil when GoodEvil < 0x29
-    expect(a.getBodyModelInfo("B", 1, APPEARANCE_BODY_MAX_K2, 40, true)).toEqual({
+    expect(a.getBodyModelInfo("B", 1, APPEARANCE_BODY_MAX_K2, 40, true)).toMatchObject({
       model: "p_attonbb",
       texture: "p_attonbad01",
     });
@@ -191,7 +191,7 @@ describe("SWCreatureAppearance.getBodyModelInfo", () => {
       modela: "ignored",
       texa: "ignored",
     });
-    expect(a.getBodyModelInfo("B", 1)).toEqual({
+    expect(a.getBodyModelInfo("B", 1)).toMatchObject({
       model: "n_rakghoul",
       texture: "n_rakghoul01",
     });
@@ -202,5 +202,39 @@ describe("SWCreatureAppearance.maxBodyVariationIndex", () => {
   it("returns J clamp for K1 and N clamp for TSL", () => {
     expect(SWCreatureAppearance.maxBodyVariationIndex(false)).toBe(APPEARANCE_BODY_MAX_K1);
     expect(SWCreatureAppearance.maxBodyVariationIndex(true)).toBe(APPEARANCE_BODY_MAX_K2);
+  });
+});
+
+describe("SWCreatureAppearance.resolveBodyTexture", () => {
+  // Alien_Twilek_Female_03: modela/modelb n_twilekf, texa/texb N_TwilekFC.
+  // Only n_twilekfc01 ships, so clothing with texture variation 4 must keep the 01 skin.
+  const twilek = () => SWCreatureAppearance.From2DA({
+    __index: "366",
+    modeltype: "B",
+    race: "N_TwilekF",
+    modela: "N_TwilekF",
+    texa: "N_TwilekFC",
+    modelb: "N_TwilekF",
+    texb: "N_TwilekFC",
+  });
+  const shipped = new Set(["n_twilekfc01", "pmhb04"]);
+  const exists = async (resRef: string) => shipped.has(resRef);
+
+  it("falls back to variation 01 when the variation texture is missing", async () => {
+    const info = twilek().getBodyModelInfo("B", 4, APPEARANCE_BODY_MAX_K1, 50, true);
+    expect(info.texture).toBe("n_twilekfc04");
+    expect(info.texturePrefix).toBe("n_twilekfc");
+    await expect(SWCreatureAppearance.resolveBodyTexture(info, exists)).resolves.toBe("n_twilekfc01");
+  });
+
+  it("keeps a variation texture that exists", async () => {
+    await expect(SWCreatureAppearance.resolveBodyTexture({ texture: "pmhb04", texturePrefix: "pmhb" }, exists)).resolves.toBe("pmhb04");
+  });
+
+  it("leaves evil, simple and empty textures alone", async () => {
+    const never = async () => { throw new Error("should not look up"); };
+    await expect(SWCreatureAppearance.resolveBodyTexture({ texture: "pmhae01", texturePrefix: "" }, never)).resolves.toBe("pmhae01");
+    await expect(SWCreatureAppearance.resolveBodyTexture({ texture: "", texturePrefix: "" }, never)).resolves.toBe("");
+    await expect(SWCreatureAppearance.resolveBodyTexture({ texture: "n_twilekfc01", texturePrefix: "n_twilekfc" }, never)).resolves.toBe("n_twilekfc01");
   });
 });
