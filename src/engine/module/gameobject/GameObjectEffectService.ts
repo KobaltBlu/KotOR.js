@@ -43,8 +43,14 @@ export class GameObjectEffectService {
     }
     if(effect.type == GameEffectType.EffectLink){
       const linked = effect as EffectLink;
+      // Linked effects share one id, so removing any of them by id takes the
+      // whole link with it (a poison wearing off lifts the slow linked to it).
+      if(!linked.id && this.runtime.getModule()){
+        linked.setId(this.runtime.nextEffectId());
+      }
       for(const child of [linked.effect1, linked.effect2]){
         if(!child) continue;
+        if(linked.id) child.setId(linked.id);
         child.setDurationType(type);
         child.setDuration(duration);
         // Children share the link's expiry; without it a temporary child never counts down.
@@ -139,6 +145,16 @@ export class GameObjectEffectService {
       const index = this.host.effects.indexOf(effect);
       if(index >= 0) this.host.effects.splice(index, 1)[0].onRemove();
       effect = this.host.getEffect(type);
+    }
+  }
+
+  /** Removes every effect carrying this id: an effect and everything linked to it. */
+  removeEffectsById(id: number){
+    if(!id) return;
+    for(let i = this.host.effects.length - 1; i >= 0; i--){
+      if(this.host.effects[i]?.id === id){
+        this.host.effects.splice(i, 1)[0].onRemove();
+      }
     }
   }
 

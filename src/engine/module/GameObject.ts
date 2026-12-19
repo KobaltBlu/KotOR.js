@@ -1845,6 +1845,11 @@ export class GameObject {
     return this.effectService.removeEffectsByType(type);
   }
 
+  /** Remove an effect and everything linked to it (they share its id). */
+  removeEffectsById(id: number){
+    return this.effectService.removeEffectsById(id);
+  }
+
   /**
    * Remove an effect by type or GameEffect
    * @param type
