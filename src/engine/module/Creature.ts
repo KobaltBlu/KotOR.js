@@ -223,6 +223,7 @@ import { isEncounter } from "@engine/module/guards/isEncounter";
 import { isGameObject } from "@engine/module/guards/isGameObject";
 import { isPlaceable } from "@engine/module/guards/isPlaceable";
 import { isCombatMovementBlocked } from "@engine/controls/gameplayOptions";
+import { canFaceToward } from "@engine/module/facing-min-distance";
 
 
 /**
@@ -2410,6 +2411,10 @@ export class Creature extends GameObject {
 
   setFacingObject( target: GameObject ){
     if(target instanceof GameObject){
+      // Self (or a target on top of us) has no direction — keep facing.
+      if(!canFaceToward(this.position.x, this.position.y, target.position.x, target.position.y)){
+        return;
+      }
       this.setFacing(
         Math.atan2(
           this.position.y - target.position.y,
