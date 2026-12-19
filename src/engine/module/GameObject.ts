@@ -66,7 +66,6 @@ import { TalkVolume } from "@engine/enums/engine";
 import type { SWPortrait } from "@engine/rules/SWPortrait";
 import type { IHeardString } from "@engine/interface/dialog/IHeardString";
 import type { SWRange } from "@engine/rules/SWRange";
-import { TURN_SPEED_SLOW } from "@engine/movement/TurnSpeeds";
 import type { SWAnimation } from "@engine/rules/SWAnimation";
 import type { Trigger } from "@engine/module/Trigger";
 
@@ -129,7 +128,8 @@ export class GameObject {
     return resolveDialogModelVisibility(input);
   }
 
-  facingSpeed: number = TURN_SPEED_SLOW;
+  /** Fixed turn speed in rad/s for this turn, or 0 for the creature turn rate. */
+  facingSpeed: number = 0;
   helperColor: Color = new Color(0xFFFFFF);
   /** Drawn as a screen distortion instead of its model (the stealth distortion visual). */
   distortion: boolean = false;
@@ -946,11 +946,13 @@ export class GameObject {
   }
 
   /**
-   * Set the facing
-   * @param facing
-   * @param instant
+   * Set the facing. Creatures turn toward a non-instant facing over the next
+   * frames; other objects have no turn and should pass instant.
+   * @param facing model yaw in radians
+   * @param instant snap now instead of turning
+   * @param speed fixed turn speed in rad/s; 0 uses the creature turn rate
    */
-  setFacing(facing = 0, instant = false, speed = TURN_SPEED_SLOW){
+  setFacing(facing = 0, instant = false, speed = 0){
     this.wasFacing = Utility.NormalizeRadian(this.rotation.z);
     this.facing = Utility.NormalizeRadian(facing);
     this.facingAnim = !instant;

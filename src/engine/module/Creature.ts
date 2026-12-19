@@ -224,6 +224,7 @@ import { isGameObject } from "@engine/module/guards/isGameObject";
 import { isPlaceable } from "@engine/module/guards/isPlaceable";
 import { isCombatMovementBlocked } from "@engine/controls/gameplayOptions";
 import { canFaceToward } from "@engine/module/facing-min-distance";
+import { creatureTurnStep } from "@engine/movement/facing";
 
 
 /**
@@ -1297,7 +1298,9 @@ export class Creature extends GameObject {
         const current = Utility.NormalizeRadian(this.rotation.z);
         const target = this.facing;
         const remaining = Utility.NormalizeRadian(target - current);
-        const step = this.facingSpeed * delta;
+        const step = this.facingSpeed > 0
+          ? this.facingSpeed * delta
+          : creatureTurnStep(remaining, delta);
         if(Math.abs(remaining) <= step){
           this.rotation.z = target;
           this.wasFacing = target;
@@ -3786,7 +3789,7 @@ export class Creature extends GameObject {
           delta
         );
         // SetOrientation applies the rate-limited yaw immediately.
-        // Do not route through facingAnim (TURN_SPEED_SLOW) — that overrides Min/MaxTurnRate.
+        // Do not route through facingAnim — its turn rate would override Min/MaxTurnRate.
         this.setFacing(nextFacing, true);
       }
     }else if(

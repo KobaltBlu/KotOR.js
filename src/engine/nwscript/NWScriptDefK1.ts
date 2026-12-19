@@ -102,6 +102,7 @@ import { isMGObstacle } from "@engine/module/guards/isMGObstacle";
 import { isMGPlayer } from "@engine/module/guards/isMGPlayer";
 import { resolveScriptAnimationConstant } from "@engine/module/animation/resolveScriptAnimationConstant";
 import { isGameObject } from "@engine/module/guards/isGameObject";
+import { degreesFromYaw, yawFromDegrees } from "@engine/movement/facing";
 import { isPlaceable } from "@engine/module/guards/isPlaceable";
 import { isSaveCapable } from "@engine/module/guards/isSaveCapable";
 import { isSound } from "@engine/module/guards/isSound";
@@ -314,7 +315,9 @@ NWScriptDefK1.Actions = {
     type: NWScriptDataType.VOID,
     args: [NWScriptDataType.FLOAT],
     action: function(this: NWScriptInstance, args: [number]){
-      this.caller.setFacing(args[0]);   
+      if(!isGameObject(this.caller)) return;
+      // Degrees from east; creatures turn toward it, other objects snap.
+      this.caller.setFacing(yawFromDegrees(args[0]), !isCreature(this.caller));
     }
   },
   11:{
@@ -540,10 +543,9 @@ NWScriptDefK1.Actions = {
     args: [NWScriptDataType.OBJECT],
     action: function(this: NWScriptInstance, args: [GameObject]){
       if(isGameObject(args[0])){
-        return args[0].rotation.z;
-      }else{
-        return 0.0;
+        return degreesFromYaw(args[0].rotation.z);
       }
+      return -1.0;
     }
   },
   29:{
@@ -3417,8 +3419,9 @@ NWScriptDefK1.Actions = {
     type: NWScriptDataType.FLOAT,
     args: [NWScriptDataType.LOCATION],
     action: function(this: NWScriptInstance, args: [EngineLocation]){
+      const location = args[0];
       if(location instanceof EngineLocation){
-        return location.getFacing();
+        return degreesFromYaw(location.getFacing());
       }
       return 0;
     }

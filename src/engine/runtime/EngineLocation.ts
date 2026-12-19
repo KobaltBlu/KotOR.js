@@ -1,5 +1,6 @@
 import { Vector3 } from "@math";
 import type { Area } from "@engine/module/Area";
+import { degreesFromYaw, yawFromDegrees } from "@engine/movement/facing";
 
 /**
  * EngineLocation class.
@@ -40,15 +41,14 @@ export default class EngineLocation {
     this.updateFacing();
   }
 
-  //Set rotation from bearing in degrees
+  //Set rotation from bearing in degrees counter-clockwise from east
   setBearing( bearing = 0 ){
-    let facing = bearing / 180;
-    this.setFacing(facing);
+    this.setFacing(yawFromDegrees(bearing));
   }
 
-  //Bearing is facing in degrees
+  //Bearing is facing in degrees counter-clockwise from east, [0, 360)
   getBearing(){
-    return this.facing * 180;
+    return degreesFromYaw(this.facing);
   }
 
   //Set the facing value and then update the rotation values
