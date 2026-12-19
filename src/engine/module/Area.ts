@@ -148,6 +148,20 @@ export type OdysseyInitAreaObjectStep = (typeof ODYSSEY_INIT_AREA_OBJECT_ORDER)[
  * @author KobaltBlu <https://github.com/KobaltBlu>
  * @license {@link https://www.gnu.org/licenses/gpl-3.0.txt|GPLv3}
  */
+/**
+ * Destroy every object in an area list. An object normally leaves its list when
+ * destroyed; one that does not is dropped here so unloading always finishes.
+ */
+function drainDestroy(list: { destroy(): void }[]){
+  while(list.length){
+    const head = list[0];
+    head.destroy();
+    if(list[0] === head){
+      list.shift();
+    }
+  }
+}
+
 export class Area extends GameObject {
   /** Render backend hooks; installed by GameRuntimeBootstrap. */
   static presentation: IAreaPresentation | undefined;
@@ -255,6 +269,8 @@ export class Area extends GameObject {
   creatures: Creature[] = [];
   /** KeepCorpse shell cache (max 3). */
   corpseCache: CorpseCache = new CorpseCache();
+  /** Set by dispose(): objects are torn down for good, with no kept corpses or body bags. */
+  unloading: boolean = false;
   doorhooks: any[] = [];
   doors: Door[] = [];
   encounters: Encounter[] = [];
@@ -546,6 +562,9 @@ export class Area extends GameObject {
   }
 
   dispose(){
+    // While unloading, every object is torn down for good: a dead creature must
+    // not turn into a kept corpse (or drop a body bag) and stay in its list.
+    this.unloading = true;
     this.areaMap.dispose();
     this.corpseCache.clear();
 
@@ -570,44 +589,28 @@ export class Area extends GameObject {
     }
 
     //clear area areaOfEffect objects
-    while (this.areaOfEffects.length){
-      this.areaOfEffects[0].destroy();
-    }
+    drainDestroy(this.areaOfEffects);
 
     //clear area creature objects
-    while (this.creatures.length){
-      this.creatures[0].destroy();
-    }
+    drainDestroy(this.creatures);
 
     //clear area item objects
-    while (this.items.length){
-      this.items[0].destroy();
-    }
+    drainDestroy(this.items);
 
     //clear area placeable objects
-    while (this.placeables.length){
-      this.placeables[0].destroy();
-    }
+    drainDestroy(this.placeables);
 
     //clear area door objects
-    while (this.doors.length){
-      this.doors[0].destroy();
-    }
+    drainDestroy(this.doors);
 
     //clear area trigger objects
-    while (this.triggers.length){
-      this.triggers[0].destroy();
-    }
+    drainDestroy(this.triggers);
 
     //clear area waypoint objects
-    while (this.waypoints.length){
-      this.waypoints[0].destroy();
-    }
+    drainDestroy(this.waypoints);
 
     //clear area sound objects
-    while (this.sounds.length){
-      this.sounds[0].destroy();
-    }
+    drainDestroy(this.sounds);
 
     while (GameState.PartyManager.party.length){
       const pm = GameState.PartyManager.party.shift();

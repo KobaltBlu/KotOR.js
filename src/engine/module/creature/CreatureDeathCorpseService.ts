@@ -469,6 +469,14 @@ export class CreatureDeathCorpseService {
   destroy(): void {
     if(this.host.destroyed) return;
 
+    // The area is unloading: tear the creature down now. Turning it into a kept
+    // corpse (or dropping a body bag) would leave it in the area's creature list.
+    if(this.host.area?.unloading){
+      this.host.unlinkFromEncounter(false);
+      this.disposeRetainedCorpse();
+      return;
+    }
+
     // KeepCorpse shell — only disposeRetainedCorpse / cache eviction tears it down
     if(this.host.isRetainedCorpse){
       return;
