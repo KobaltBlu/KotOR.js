@@ -1,0 +1,124 @@
+name: Release
+
+# Publishing a release on the GitHub Releases page ships everything at once:
+#   - deploys the web build of the release tag to production
+#   - builds the Electron and Tauri desktop apps for every platform
+#   - attaches all desktop packages to that release
+# Pre-releases build and attach the desktop apps but skip the production
+# deploy. Running it by hand with a tag does the same for an existing
+# release, for example to retry a failed run.
+#
+# The individual workflows (Webpack PROD, Electron, Tauri) still run on
+# their own from the Actions tab.
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag to build and attach to (e.g. v3.3.0)
+        required: true
+        type: string
+      deploy_web:
+        description: Deploy the web build to production
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.event.release.tag_name || inputs.tag }}
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.tag.outputs.tag }}
+      deploy_web: ${{ steps.tag.outputs.deploy_web }}
+    steps:
+      - name: Resolve tag
+        id: tag
+        env:
+          EVENT_TAG: ${{ github.event.release.tag_name }}
+          INPUT_TAG: ${{ inputs.tag }}
+          PRERELEASE: ${{ github.event.release.prerelease }}
+          INPUT_DEPLOY: ${{ inputs.deploy_web }}
+        run: |
+          if [ "${{ github.event_name }}" = "release" ]; then
+            echo "tag=$EVENT_TAG" >> "$GITHUB_OUTPUT"
+            [ "$PRERELEASE" = "true" ] && deploy=false || deploy=true
+          else
+            echo "tag=$INPUT_TAG" >> "$GITHUB_OUTPUT"
+            deploy="$INPUT_DEPLOY"
+          fi
+          echo "deploy_web=$deploy" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.tag.outputs.tag }}
+
+      # Package file names come from package.json, so a tag that disagrees
+      # with it would attach mislabelled builds.
+      - name: Tag matches package.json version
+        env:
+          TAG: ${{ steps.tag.outputs.tag }}
+        run: |
+          version=$(node -p "require('./package.json').version")
+          if [ "${TAG#v}" != "$version" ]; then
+            echo "::error::Tag $TAG does not match package.json version $version"
+            exit 1
+          fi
+
+  web:
+    needs: check
+    if: needs.check.outputs.deploy_web == 'true'
+    uses: ./.github/workflows/webpack-prod.yml
+    with:
+      ref: ${{ needs.check.outputs.tag }}
+    secrets: inherit
+
+  electron:
+    needs: check
+    uses: ./.github/workflows/electron-release.yml
+    with:
+      ref: ${{ needs.check.outputs.tag }}
+
+  tauri:
+    needs: check
+    uses: ./.github/workflows/tauri-release.yml
+    with:
+      ref: ${{ needs.check.outputs.tag }}
+
+  attach:
+    needs: [check, electron, tauri]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download packages
+        uses: actions/download-artifact@v4
+        with:
+          pattern: kotor-js-*
+          path: packages
+
+      # Tauri's bare Windows binary is always KotOR.js.exe; give it a
+      # versioned name so it sits clearly beside the installers.
+      - name: Collect files
+        env:
+          TAG: ${{ needs.check.outputs.tag }}
+        run: |
+          mkdir upload
+          find packages -type f \( -name '*.exe' -o -name '*.dmg' -o -name '*.AppImage' \) | while read -r f; do
+            name=$(basename "$f")
+            [ "$name" = "KotOR.js.exe" ] && name="KotOR.js_${TAG#v}_x64-tauri-portable.exe"
+            cp "$f" "upload/$name"
+          done
+          ls -l upload
+
+      - name: Attach to release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.check.outputs.tag }}
+        run: gh release upload "$TAG" upload/* --clobber --repo "${{ github.repository }}"

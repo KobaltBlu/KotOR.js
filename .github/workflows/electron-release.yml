@@ -1,16 +1,19 @@
-name: Electron - Desktop Release
+name: Electron - Desktop Build
 
-# Pushing a version tag (v3.1.0) builds the desktop app for every platform
-# and attaches it to a draft GitHub release for review before publishing.
-# Running it by hand builds the same packages as workflow artifacts only.
+# Builds the Electron desktop app for every platform as workflow artifacts.
+# Run it by hand for a standalone build; the Release workflow calls it and
+# attaches the packages to the GitHub release.
 on:
-  push:
-    tags:
-      - 'v*'
   workflow_dispatch:
+  workflow_call:
+    inputs:
+      ref:
+        description: Git ref to build (defaults to the triggering ref)
+        type: string
+        default: ''
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   build:
@@ -23,6 +26,8 @@ jobs:
 
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
 
       - name: Use Node.js 26.x
         uses: actions/setup-node@v4
@@ -43,9 +48,8 @@ jobs:
       # Packages are unsigned. macOS builds get an ad-hoc signature so they
       # still launch on Apple Silicon.
       - name: Package
-        run: npx electron-builder build --publish ${{ startsWith(github.ref, 'refs/tags/v') && 'always' || 'never' }}
+        run: npx electron-builder build --publish never
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
 
       - name: Upload packages

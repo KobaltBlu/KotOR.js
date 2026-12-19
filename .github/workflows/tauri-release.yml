@@ -1,14 +1,16 @@
 name: Tauri - Desktop Build
 
-# Builds the Tauri desktop app (src-tauri) for every platform alongside the
-# Electron release. Pushing a version tag (v3.1.0) or running it by hand
-# produces the installers as workflow artifacts; the Electron workflow still
-# owns the GitHub release.
+# Builds the Tauri desktop app (src-tauri) for every platform as workflow
+# artifacts. Run it by hand for a standalone build; the Release workflow
+# calls it and attaches the installers to the GitHub release.
 on:
-  push:
-    tags:
-      - 'v*'
   workflow_dispatch:
+  workflow_call:
+    inputs:
+      ref:
+        description: Git ref to build (defaults to the triggering ref)
+        type: string
+        default: ''
 
 permissions:
   contents: read
@@ -32,6 +34,8 @@ jobs:
 
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
 
       - name: Use Node.js 26.x
         uses: actions/setup-node@v4
