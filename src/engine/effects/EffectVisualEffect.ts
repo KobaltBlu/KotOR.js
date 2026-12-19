@@ -100,10 +100,10 @@ export class EffectVisualEffect extends GameEffect {
     if(this.impact_model){
       if(this.impactTimer == undefined){
         this.impactTimer = 3000;
-        if(this.visualEffect?.type_fd == 'D'){
-          this.impact_model.playAnimation('duration', true);
-        }else if(this.visualEffect?.type_fd == 'F'){
+        if(this.isOneShot()){
           this.impact_model.playAnimation('impact');
+        }else if(this.visualEffect?.type_fd == 'D'){
+          this.impact_model.playAnimation('duration', true);
         }
       }
 
@@ -120,10 +120,10 @@ export class EffectVisualEffect extends GameEffect {
     if(this.impact_root_model){
       if(this.impactRootTimer == undefined){
         this.impactRootTimer = 3000;
-        if(this.visualEffect?.type_fd == 'D'){
-          this.impact_root_model.playAnimation('duration', true);
-        }else if(this.visualEffect?.type_fd == 'F'){
+        if(this.isOneShot()){
           this.impact_root_model.playAnimation('impact');
+        }else if(this.visualEffect?.type_fd == 'D'){
+          this.impact_root_model.playAnimation('duration', true);
         }
       }
 
@@ -140,10 +140,10 @@ export class EffectVisualEffect extends GameEffect {
     if(this.impact_head_model){
       if(this.impactHeadTimer == undefined){
         this.impactHeadTimer = 3000;
-        if(this.visualEffect?.type_fd == 'D'){
-          this.impact_head_model.playAnimation('duration', true);
-        }else if(this.visualEffect?.type_fd == 'F'){
+        if(this.isOneShot()){
           this.impact_head_model.playAnimation('impact');
+        }else if(this.visualEffect?.type_fd == 'D'){
+          this.impact_head_model.playAnimation('duration', true);
         }
       }
 
@@ -199,10 +199,20 @@ export class EffectVisualEffect extends GameEffect {
     this[key] = undefined;
   }
 
-  /** Fire-and-forget (type_fd 'F'): remove effect once all impact models / impact progFX finish. */
+  /**
+   * Plays its impact once and goes: a fire-and-forget row, or any row applied
+   * as an instant effect (both games only loop a visual that has a duration).
+   */
+  isOneShot(){
+    if(this.visualEffect?.type_fd == 'F') return true;
+    if(this.visualEffect?.type_fd == 'B') return false;
+    return this.getDurationType() == GameEffectDurationType.INSTANT;
+  }
+
+  /** One-shot: remove effect once all impact models / impact progFX finish. */
   private tryFinishFireAndForget(){
     if(this.disposed) return;
-    if(this.visualEffect?.type_fd != 'F') return;
+    if(!this.isOneShot()) return;
     if(this.pendingImpactLoads > 0) return;
     if(this.impactProgFXTimerMs != null && this.impactProgFXTimerMs >= 0) return;
     if(this.impact_model || this.impact_root_model || this.impact_head_model || this.model) return;
@@ -236,8 +246,9 @@ export class EffectVisualEffect extends GameEffect {
 
     if(BitWise.InstanceOf(this.object?.objectType, GameObjectType.Creature)){
 
+      const oneShot = this.isOneShot();
       //FireAndForget
-      if(this.visualEffect.type_fd == 'F'){
+      if(oneShot){
         //Handle progfx_Impact
         this.progFX_Impact();
       }
@@ -245,7 +256,7 @@ export class EffectVisualEffect extends GameEffect {
       this.impact();
 
       //Duration
-      if(this.visualEffect.type_fd == 'D'){
+      if(!oneShot && this.visualEffect.type_fd == 'D'){
         //Handle progfx_Duration
         this.progFX_Duration();
       }
