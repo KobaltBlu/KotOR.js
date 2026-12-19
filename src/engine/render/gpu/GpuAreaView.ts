@@ -467,6 +467,8 @@ export class GpuAreaView {
     this.distortionMap = entry?.uploaded.texture ?? null;
     if (!this.distortionMap) this.ringDistortion = new RingDistortionTexture(this.gpu.device);
     this.renderer.environment.distortion.texture = this.distortionMap ?? this.ringDistortion!.texture;
+    const rings = this.ringDistortion;
+    this.renderer.environment.distortion.prepare = rings ? () => rings.flush() : undefined;
   }
 
   /**

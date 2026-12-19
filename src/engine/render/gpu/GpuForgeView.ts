@@ -144,6 +144,8 @@ export class GpuForgeView {
     if (this.disposed) return;
     if (!entry) this.ringDistortion = new RingDistortionTexture(this.gpu.device);
     this.view.renderer.environment.distortion.texture = entry?.uploaded.texture ?? this.ringDistortion!.texture;
+    const rings = this.ringDistortion;
+    this.view.renderer.environment.distortion.prepare = rings ? () => rings.flush() : undefined;
   }
 
   /** Lay a GPU canvas over the viewport and start drawing it. */

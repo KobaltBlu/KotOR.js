@@ -99,30 +99,33 @@ export function isCreatureCapsuleClear(
   const skipBumpable = options.skipBumpable === true;
   const softClearStart = options.softClearStartOverlap !== false;
 
-  const candidates: Creature[] = [];
-  if(area.creatures?.length){
-    for(let i = 0; i < area.creatures.length; i++){
-      const c = area.creatures[i];
-      if(c) candidates.push(c);
-    }
-  }
-  const party = GameState.PartyManager?.party;
-  if(party?.length){
-    for(let i = 0; i < party.length; i++){
-      const c = party[i];
-      if(c && candidates.indexOf(c) < 0) candidates.push(c);
-    }
-  }
-
   // Broad-phase AABB pad (±6 world units)
   const minX = Math.min(from.x, to.x) - 6;
   const maxX = Math.max(from.x, to.x) + 6;
   const minY = Math.min(from.y, to.y) - 6;
   const maxY = Math.max(from.y, to.y) + 6;
 
-  for(let i = 0; i < candidates.length; i++){
-    const creature = candidates[i];
+  // The area's creatures, then party members the area doesn't list. Walks
+  // call this several times per creature per frame, so no list is built and
+  // the position test comes before the costlier ones.
+  const creatures = area.creatures;
+  const areaCount = creatures?.length ?? 0;
+  const party = GameState.PartyManager?.party;
+  const total = areaCount + (party?.length ?? 0);
+  for(let i = 0; i < total; i++){
+    let creature: Creature | undefined;
+    if(i < areaCount){
+      creature = creatures[i];
+    }else{
+      creature = party![i - areaCount] as Creature | undefined;
+      if(creature && areaCount && creatures.indexOf(creature) >= 0) continue;
+    }
     if(!creature || creature.id === ownerId) continue;
+    const position = creature.position;
+    if(!position) continue;
+    const px = position.x;
+    const py = position.y;
+    if(px < minX || px > maxX || py < minY || py > maxY) continue;
     if(ignore?.length && ignore.indexOf(creature.id) >= 0) continue;
     if(!isCreature(creature)) continue;
     if(creature.isDead?.()) continue;
@@ -134,10 +137,6 @@ export function isCreatureCapsuleClear(
     ){
       continue;
     }
-
-    const px = creature.position.x;
-    const py = creature.position.y;
-    if(px < minX || px > maxX || py < minY || py > maxY) continue;
 
     const radius = getCreaturePersonalSpace(creature) + selfSpace;
     const dist = distPointToSegment2D(px, py, from.x, from.y, to.x, to.y);

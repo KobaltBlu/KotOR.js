@@ -446,6 +446,16 @@ export class GameObject {
 
   linkedToObject: GameObject;
 
+  /**
+   * Values a serializer reads for initProperties to apply, then cleared to
+   * undefined. They are declared here, never added or deleted on the
+   * instance, so every object of a class keeps one property layout: a
+   * deleted or conditionally added property gives each object its own shape
+   * in some engines, which makes every later property read on it slow.
+   */
+  _conversationResRef: string | undefined = undefined;
+  _pendingInventoryEntries: any[] | undefined = undefined;
+
   readonly actionService: GameObjectActionService;
   readonly inventoryService: GameObjectInventoryService;
   readonly trapService: GameObjectTrapService;

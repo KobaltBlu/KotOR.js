@@ -41,7 +41,10 @@ export class PerfStats {
 
   /** Show one panel by index (none for an index out of range). */
   showPanel(id: number | undefined): void {
-    this.panels.forEach((panel, i) => { panel.dom.style.display = i === id ? 'block' : 'none'; });
+    this.panels.forEach((panel, i) => {
+      panel.shown = i === id;
+      panel.dom.style.display = panel.shown ? 'block' : 'none';
+    });
     this.mode = id ?? 0;
   }
 
@@ -75,6 +78,8 @@ export class PerfStatsPanel {
   private min = Infinity;
   private max = 0;
   private readonly pr = Math.round(window.devicePixelRatio || 1);
+  /** Hidden panels keep their min and max but skip drawing: the panel is usually off, and update runs every frame. */
+  shown = true;
 
   constructor(private readonly name: string, private readonly fg: string, private readonly bg: string) {
     const pr = this.pr;
@@ -100,10 +105,11 @@ export class PerfStatsPanel {
   update(value: number, maxValue: number): void {
     const context = this.context;
     if (!context) return;
-    const pr = this.pr, round = Math.round;
-    const gx = 3 * pr, gy = 15 * pr, gw = 74 * pr, gh = 30 * pr;
     this.min = Math.min(this.min, value);
     this.max = Math.max(this.max, value);
+    if (!this.shown) return;
+    const pr = this.pr, round = Math.round;
+    const gx = 3 * pr, gy = 15 * pr, gw = 74 * pr, gh = 30 * pr;
     context.fillStyle = this.bg;
     context.globalAlpha = 1;
     context.fillRect(0, 0, this.dom.width, gy);

@@ -46,10 +46,17 @@ export function advanceRingPhase(phase: number, delta: number): number {
   return next;
 }
 
-/** The screen distortion map where the install's distortiontex is the procedural one: redrawn each frame. */
+/**
+ * The screen distortion map where the install's distortiontex is the
+ * procedural one. The phase moves every frame, but the texels are drawn and
+ * uploaded only by {@link flush}, which the renderer calls on frames that draw
+ * a distortion mask: most frames have none.
+ */
 export class RingDistortionTexture {
   readonly texture: Texture;
   private phase = 0;
+  /** The phase the next flush draws, or NaN when the texture already shows it. */
+  private pendingPhase = NaN;
   private readonly texels = new Uint8Array(RING_DISTORTION_SIZE * RING_DISTORTION_SIZE * 4);
 
   constructor(private readonly device: GPUDevice) {
@@ -59,18 +66,25 @@ export class RingDistortionTexture {
       format: 'rgba8unorm',
       usage: TextureUsage.TEXTURE_BINDING | TextureUsage.COPY_DST,
     });
-    this.upload();
+    this.upload(this.phase);
   }
 
-  /** Draw the rings at the current phase, then move the phase on by `delta` seconds. */
+  /** Queue the rings at the current phase for this frame, then move the phase on by `delta` seconds. */
   update(delta: number): void {
     if (!(delta > 0)) return;
-    this.upload();
+    this.pendingPhase = this.phase;
     this.phase = advanceRingPhase(this.phase, delta);
   }
 
-  private upload(): void {
-    ringDistortionTexels(this.phase, RING_DISTORTION_SIZE, this.texels);
+  /** Draw and upload this frame's rings if they changed since the last flush. */
+  flush(): void {
+    if (Number.isNaN(this.pendingPhase)) return;
+    this.upload(this.pendingPhase);
+    this.pendingPhase = NaN;
+  }
+
+  private upload(phase: number): void {
+    ringDistortionTexels(phase, RING_DISTORTION_SIZE, this.texels);
     this.device.queue.writeTexture({ texture: this.texture.handle }, this.texels, { bytesPerRow: RING_DISTORTION_SIZE * 4 }, [RING_DISTORTION_SIZE, RING_DISTORTION_SIZE]);
   }
 }

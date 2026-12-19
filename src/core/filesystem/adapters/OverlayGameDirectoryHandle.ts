@@ -12,6 +12,10 @@
  * - `Saves/**` (install saves are listed and can be loaded, but not deleted)
  * - screenshots at the root: `KotOR0001.tga`, `K2_00001.tga`
  *
+ * Given a scratch folder, `gameinprogress/` lives there instead of in the upper
+ * layer: it is rebuilt on every load, so keeping it in memory saves a storage
+ * round trip per file (slow in Firefox) and nothing of it outlives the tab.
+ *
  * @file OverlayGameDirectoryHandle.ts
  * @author KobaltBlu <https://github.com/KobaltBlu>
  * @license {@link https://www.gnu.org/licenses/gpl-3.0.txt|GPLv3}
@@ -70,6 +74,8 @@ export class OverlayGameDirectoryHandle {
   readonly kind = 'directory' as const;
   readonly [VIRTUAL_GAME_HANDLE] = true;
   private readonly children = new Map<string, OverlayGameDirectoryHandle>();
+  /** File handles handed out, by lower-case name, and whether each is in a writable layer. */
+  private readonly files = new Map<string, { handle: GameFileHandle; upper: boolean }>();
 
   private constructor(
     readonly name: string,
@@ -77,11 +83,29 @@ export class OverlayGameDirectoryHandle {
     private lower: AnyDir | undefined,
     private upper: AnyDir | undefined,
     private readonly parent: OverlayGameDirectoryHandle | undefined,
+    private readonly scratch?: AnyDir,
   ) {}
 
-  /** The overlay root over an install folder and a writable storage folder. */
-  static create(install: AnyDir, storage: AnyDir): OverlayGameDirectoryHandle {
-    return new OverlayGameDirectoryHandle(install.name, [], install, storage, undefined);
+  /**
+   * The overlay root over an install folder and a writable storage folder.
+   * With `scratch`, the upper-only folders (`gameinprogress`) live there instead.
+   */
+  static create(install: AnyDir, storage: AnyDir, scratch?: AnyDir): OverlayGameDirectoryHandle {
+    return new OverlayGameDirectoryHandle(install.name, [], install, storage, undefined, scratch);
+  }
+
+  /** True for a root folder kept in the scratch folder rather than in storage. */
+  private inScratch(segments: string[]): boolean {
+    return !!this.scratch && segments.length === 1 && isUpperOnlyPath(segments);
+  }
+
+  /** The writable layer a child of this folder lives in. */
+  private upperFor(segments: string[]): AnyDir | undefined {
+    return this.inScratch(segments) ? this.scratch : this.upper;
+  }
+
+  private async ensureUpperFor(segments: string[]): Promise<AnyDir> {
+    return this.inScratch(segments) ? this.scratch as AnyDir : this.ensureUpper();
   }
 
   /** The read-only install layer this overlay was built on. */
@@ -108,7 +132,7 @@ export class OverlayGameDirectoryHandle {
     if(cached) return cached;
 
     const segments = this.childSegments(name);
-    const upper = await findEntry(this.upper, name, 'directory') as AnyDir | undefined;
+    const upper = await findEntry(this.upperFor(segments), name, 'directory') as AnyDir | undefined;
     const lower = isUpperOnlyPath(segments) ? undefined : await findEntry(this.lower, name, 'directory') as AnyDir | undefined;
 
     let resolvedUpper = upper;
@@ -119,7 +143,7 @@ export class OverlayGameDirectoryHandle {
       if(!isOverlayWritablePath(segments, 'directory')){
         throw domError('NotAllowedError', `Read-only game folder: ${segments.join('/')}`);
       }
-      const parentUpper = await this.ensureUpper();
+      const parentUpper = await this.ensureUpperFor(segments);
       resolvedUpper = await parentUpper.getDirectoryHandle(name, { create: true });
     }
 
@@ -130,12 +154,16 @@ export class OverlayGameDirectoryHandle {
   }
 
   async getFileHandle(name: string, options?: { create?: boolean }): Promise<GameFileHandle> {
+    const key = String(name).toLowerCase();
+    const known = this.files.get(key);
+    if(known && (known.upper || !options?.create)) return known.handle;
+
     const segments = this.childSegments(name);
-    const upper = await findEntry(this.upper, name, 'file') as GameFileHandle | undefined;
-    if(upper) return upper;
+    const upper = await findEntry(this.upperFor(segments), name, 'file') as GameFileHandle | undefined;
+    if(upper) return this.rememberFile(key, upper, true);
 
     const lower = isUpperOnlyPath(segments) ? undefined : await findEntry(this.lower, name, 'file') as GameFileHandle | undefined;
-    if(lower && !options?.create) return lower;
+    if(lower && !options?.create) return this.rememberFile(key, lower, false);
 
     if(!options?.create){
       throw domError('NotFoundError', `Not found in the game folder: ${segments.join('/')}`);
@@ -144,21 +172,33 @@ export class OverlayGameDirectoryHandle {
       throw domError('NotAllowedError', `Read-only game folder: ${segments.join('/')}`);
     }
     // New file, or a writable copy over an install file of the same name.
-    const parentUpper = await this.ensureUpper();
-    return await parentUpper.getFileHandle(lower?.name ?? name, { create: true });
+    const parentUpper = await this.ensureUpperFor(segments);
+    return this.rememberFile(key, await parentUpper.getFileHandle(lower?.name ?? name, { create: true }), true);
+  }
+
+  /**
+   * Keep a file's handle so later lookups return the same object: browser
+   * storage hands out a new handle per lookup, and the read caches key on the
+   * handle, so without this every read of a save archive re-read all of it.
+   */
+  private rememberFile(key: string, handle: GameFileHandle, upper: boolean): GameFileHandle {
+    this.files.set(key, { handle, upper });
+    return handle;
   }
 
   async removeEntry(name: string, options?: { recursive?: boolean }): Promise<void> {
     const segments = this.childSegments(name);
     const key = String(name).toLowerCase();
     const upperOnly = isUpperOnlyPath(segments);
-    const upper = (await findEntry(this.upper, name, 'file')) ?? (await findEntry(this.upper, name, 'directory'));
+    const layer = this.upperFor(segments);
+    const upper = (await findEntry(layer, name, 'file')) ?? (await findEntry(layer, name, 'directory'));
     const lower = upperOnly ? undefined :
       ((await findEntry(this.lower, name, 'file')) ?? (await findEntry(this.lower, name, 'directory')));
 
-    if(upper && this.upper?.removeEntry){
-      await this.upper.removeEntry(upper.name, options);
+    if(upper && layer?.removeEntry){
+      await layer.removeEntry(upper.name, options);
       this.children.delete(key);
+      this.files.delete(key);
     }
     if(lower){
       throw domError('NotAllowedError', `Can't remove ${segments.join('/')}: it is in the read-only game folder`);
@@ -171,10 +211,10 @@ export class OverlayGameDirectoryHandle {
   async *values(): AsyncIterableIterator<OverlayGameDirectoryHandle | GameFileHandle> {
     const seen = new Set<string>();
     const layers: AnyDir[] = [];
+    if(this.scratch) layers.push(this.scratch);
     if(this.upper) layers.push(this.upper);
     if(this.lower) layers.push(this.lower);
     for(const layer of layers){
-      const hideUpperOnly = layer === this.lower;
       const entries: AnyEntry[] = [];
       try{
         for await (const entry of layer.values()) entries.push(entry);
@@ -184,12 +224,18 @@ export class OverlayGameDirectoryHandle {
       for(const entry of entries){
         const key = entry.kind + ':' + entry.name.toLowerCase();
         if(seen.has(key)) continue;
-        if(hideUpperOnly && isUpperOnlyPath(this.childSegments(entry.name))) continue;
+        // Each root scratch folder shows from one layer only: the scratch folder
+        // when there is one, otherwise the upper layer (never the install).
+        const segments = this.childSegments(entry.name);
+        if(isUpperOnlyPath(segments) && layer !== this.upperFor(segments)) continue;
+        if(layer === this.scratch && !this.inScratch(segments)) continue;
         seen.add(key);
         if(entry.kind === 'directory'){
           yield await this.getDirectoryHandle(entry.name);
         }else{
-          yield entry as GameFileHandle;
+          // The first layer listing a name is the one lookups resolve to.
+          const name = entry.name.toLowerCase();
+          yield this.files.get(name)?.handle ?? this.rememberFile(name, entry as GameFileHandle, layer !== this.lower);
         }
       }
     }

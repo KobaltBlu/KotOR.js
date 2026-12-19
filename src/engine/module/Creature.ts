@@ -721,6 +721,19 @@ export class Creature extends GameObject {
    */
   modelLoadGeneration: number = 0;
 
+  /**
+   * Template values the serializer hands to initProperties, which applies
+   * them and clears each back to undefined. Declared rather than added and
+   * deleted so all creatures share one property layout (see GameObject).
+   */
+  _pendingAppearance: number | undefined = undefined;
+  _pendingStealthMode: boolean | undefined = undefined;
+  _pendingPerceptionRangeId: number | undefined = undefined;
+  _pendingListeningPatterns: any[] | undefined = undefined;
+  _pendingAnimation: number | undefined = undefined;
+  _pendingEquipmentEntries: any[] | undefined = undefined;
+  _pendingCombatRoundStarted: boolean | undefined = undefined;
+
   constructor ( gff = new GFFObject() ) {
     super(gff);
     this.creaturePerceptionService = new CreaturePerceptionService(this);
@@ -2885,9 +2898,14 @@ export class Creature extends GameObject {
   }
 
   hasSetState(state: number){
-    return !!(this.effects || []).find(
-      e => e?.applied && e.type === GameEffectType.EffectSetState && e.getInt(0) === state
-    );
+    // Asked many times a frame per creature (the isStunned family): a plain loop, no closure.
+    const effects = this.effects;
+    if(!effects) return false;
+    for(let i = 0; i < effects.length; i++){
+      const e = effects[i];
+      if(e?.applied && e.type === GameEffectType.EffectSetState && e.getInt(0) === state) return true;
+    }
+    return false;
   }
 
   isConfused(){
@@ -4360,13 +4378,13 @@ export class Creature extends GameObject {
       const pendingAppearance = (this as any)._pendingAppearance;
       if(pendingAppearance !== undefined){
         this.setAppearance(pendingAppearance);
-        delete (this as any)._pendingAppearance;
+        (this as any)._pendingAppearance = undefined;
       }
 
       const conversationResRef = (this as any)._conversationResRef;
       if(conversationResRef !== undefined){
         this.deferConversation(conversationResRef);
-        delete (this as any)._conversationResRef;
+        (this as any)._conversationResRef = undefined;
       }
 
       // LoadCreature / LoadCreatureData / LoadCharacterFromIFO:
@@ -4381,7 +4399,7 @@ export class Creature extends GameObject {
       const pendingStealthMode = (this as any)._pendingStealthMode;
       if(pendingStealthMode !== undefined){
         this.setActivity(1, pendingStealthMode, 0);
-        delete (this as any)._pendingStealthMode;
+        (this as any)._pendingStealthMode = undefined;
       }
 
       const pendingListeningPatterns = (this as any)._pendingListeningPatterns;
@@ -4392,7 +4410,7 @@ export class Creature extends GameObject {
             pendingListeningPatterns[i].number,
           );
         }
-        delete (this as any)._pendingListeningPatterns;
+        (this as any)._pendingListeningPatterns = undefined;
       }
           
       this.faction = GameState.FactionManager.factions.get(this.factionId);
@@ -4400,7 +4418,7 @@ export class Creature extends GameObject {
       const pendingPerceptionRangeId = (this as any)._pendingPerceptionRangeId;
       if(pendingPerceptionRangeId !== undefined){
         this.perceptionRange = rules?.ranges?.[pendingPerceptionRangeId];
-        delete (this as any)._pendingPerceptionRangeId;
+        (this as any)._pendingPerceptionRangeId = undefined;
       }else{
         //https://forum.neverwintervault.org/t/perception-range/3191/9
         //It appears that PerceptionRange isn't saved inside the GIT file.
@@ -4486,7 +4504,7 @@ export class Creature extends GameObject {
             equipped_item.setPossessor(this);
             equipped_item.applyEquippedEffects(this);
           }
-          delete (this as any)._pendingEquipmentEntries;
+          (this as any)._pendingEquipmentEntries = undefined;
         }
       }catch(e: any){
         console.error(e);
@@ -4499,7 +4517,7 @@ export class Creature extends GameObject {
         for(let i = 0; i < pendingInventoryEntries.length; i++){
           this.loadItem(GFFObject.FromStruct(pendingInventoryEntries[i].struct));
         }
-        delete (this as any)._pendingInventoryEntries;
+        (this as any)._pendingInventoryEntries = undefined;
       }
       this.loadSoundSet();
 
@@ -4509,7 +4527,7 @@ export class Creature extends GameObject {
         // combat after registration so its timers and end-round hooks resume.
         this.setCombatState(true, ExcitedDurationRow.Damage);
         this.setExcitedState(ExcitedDurationRow.Damage);
-        delete (this as any)._pendingCombatRoundStarted;
+        (this as any)._pendingCombatRoundStarted = undefined;
       }
 
       // After CombatInfo fromStruct: rebind equip DWORDs to live item objects.
@@ -4525,7 +4543,7 @@ export class Creature extends GameObject {
     const pendingAnimation = (this as any)._pendingAnimation;
     if(pendingAnimation !== undefined){
       anim = pendingAnimation;
-      delete (this as any)._pendingAnimation;
+      (this as any)._pendingAnimation = undefined;
     }
     if(!anim || anim === ModuleCreatureAnimState.INVALID){
       anim = ModuleCreatureAnimState.PAUSE;

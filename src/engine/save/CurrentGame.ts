@@ -128,6 +128,12 @@ export class CurrentGame {
 
   static async ExtractERFToGameInProgress( erf: ERFObject ){
     if(!(erf instanceof ERFObject)) return;
+    // Read every resource before writing any: each write drops the read caches,
+    // so interleaving them re-read the whole archive once per resource.
+    await Promise.all(erf.keyList.map((erf_key) => {
+      const resource = erf.getResourceInfo(erf_key.resRef, erf_key.resType);
+      return resource ? erf.getResourceBuffer(resource) : undefined;
+    }));
     await Promise.all(erf.keyList.map(async (erf_key) => {
       await erf.exportRawResource( CurrentGame.gameinprogress_dir, erf_key.resRef, erf_key.resType);
     }));

@@ -106,7 +106,8 @@ export class RenderEnvironment {
    * offset map (rg, 0.5 = none) laid over the screen; `scale` is the largest
    * offset in UV units. No texture, or not `enabled`, no warp.
    */
-  readonly distortion: { texture: Texture | null; scale: number; enabled: boolean } = { texture: null, scale: 0.1, enabled: true };
+  /** `prepare` runs before the map is sampled, on frames that draw a distortion mask (for maps redrawn per frame). */
+  readonly distortion: { texture: Texture | null; scale: number; enabled: boolean; prepare?: () => void } = { texture: null, scale: 0.1, enabled: true };
   /**
    * Scene-wide light sets (indices into the frame's LightBuffer, up to three
    * each) for surfaces that don't take their own lights: `global` for lit
@@ -819,17 +820,19 @@ export class Renderer {
     this.lastTime = now;
     this.elapsed += delta;
     this.camera = camera;
-    if (this.autoUpdateMatrices) {
-      if (this.visibleMatricesOnly) {
-        scene.updateVisibleMatrixWorld();
-        if (roots) for (const root of roots) root.updateVisibleMatrixWorld();
-      } else {
+    if (this.autoUpdateMatrices && this.visibleMatricesOnly) {
+      // Both walks cover the same visible nodes: make one.
+      this.beginCollect();
+      scene.updateVisibleMatrixWorldAndVisit(this.collectNode);
+      if (roots) for (const root of roots) root.updateVisibleMatrixWorldAndVisit(this.collectNode);
+      this.endCollect();
+    } else {
+      if (this.autoUpdateMatrices) {
         scene.updateMatrixWorld();
         if (roots) for (const root of roots) root.updateMatrixWorld();
       }
+      this.collect(scene, roots);
     }
-
-    this.collect(scene, roots);
     // Light lists follow the staged lights: the scene sets first, then each object's.
     const lights = this.lights;
     lights.beginLists();
@@ -1115,10 +1118,18 @@ export class Renderer {
   // --- frame preparation ---------------------------------------------------
 
   private collect(scene: Node, roots?: readonly Node[]): void {
-    for (const list of this.staticLists.values()) list.length = 0;
-    this.dynamic.length = 0;
+    this.beginCollect();
     scene.traverseVisible(this.collectNode);
     if (roots) for (const root of roots) root.traverseVisible(this.collectNode);
+    this.endCollect();
+  }
+
+  private beginCollect(): void {
+    for (const list of this.staticLists.values()) list.length = 0;
+    this.dynamic.length = 0;
+  }
+
+  private endCollect(): void {
     for (const [key, list] of this.staticLists) if (list.length === 0) this.staticLists.delete(key);
   }
 
@@ -2214,6 +2225,8 @@ export class Renderer {
       execute: ({ encoder, camera }) => {
         const map = this.environment.distortion.texture;
         if (!this.environment.distortion.enabled || !this.distortionMasks.length || !map) return;
+        // A queue write lands before this frame's commands run, so the map is current for the pass.
+        this.environment.distortion.prepare?.();
         const color = this.targets.get('sceneColor', { format: this.sceneFormat, usage: SCENE_COLOR_USAGE });
         const depth = this.sceneDepthAttachment();
         const mask = this.targets.get('distortionMask', { format: DISTORTION_MASK_FORMAT, usage: TextureUsage.RENDER_ATTACHMENT | TextureUsage.TEXTURE_BINDING });

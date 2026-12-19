@@ -9,6 +9,7 @@
 import { beforeAll, beforeEach, describe, expect, test } from '@jest/globals';
 import { MemoryDirectoryHandle } from '@apps/forge/virtual/MemoryDirectoryHandle';
 import { buildWebKitGameDirectory, WebKitDirectoryHandle } from '@core/filesystem/adapters/WebKitDirectoryHandle';
+import { MemoryGameDirectoryHandle } from '@core/filesystem/adapters/MemoryGameDirectoryHandle';
 import { isOverlayWritablePath, OverlayGameDirectoryHandle } from '@core/filesystem/adapters/OverlayGameDirectoryHandle';
 
 class FakeFile {
@@ -176,5 +177,122 @@ describe('read-only overlay through GameFileSystem', () => {
 
   test('asks the install for read permission only', async () => {
     expect(await GameFileSystem.validateDirectoryHandle(overlay as any)).toBe(true);
+  });
+});
+
+describe('gameinprogress in a scratch folder', () => {
+  let scratch: MemoryGameDirectoryHandle;
+
+  beforeEach(async () => {
+    scratch = new MemoryGameDirectoryHandle('');
+    // A copy an earlier version left in storage.
+    const old = await storage.getDirectoryHandle('gameinprogress', { create: true });
+    const stale = await old.getFileHandle('old.sav', { create: true });
+    const w = await stale.createWritable();
+    await w.write(text('old'));
+    await w.close();
+    overlay = OverlayGameDirectoryHandle.create(install as any, storage as any, scratch as any);
+    GameFileSystem.bindRootDirectory(overlay as any);
+  });
+
+  test('writes, reads and lists gameinprogress in the scratch folder, not storage', async () => {
+    expect(await GameFileSystem.mkdir('gameinprogress')).toBe(true);
+    expect(await GameFileSystem.writeFile('gameinprogress/end_m01aa.sav', text('module'))).toBe(true);
+    expect(await storageHas('gameinprogress/end_m01aa.sav')).toBe(false);
+    const inScratch = await (await scratch.getDirectoryHandle('gameinprogress')).getFileHandle('END_M01AA.sav');
+    expect(str(new Uint8Array(await (await inScratch.getFile()).arrayBuffer()))).toBe('module');
+
+    expect(str(await GameFileSystem.readFile('gameinprogress/END_M01AA.SAV'))).toBe('module');
+    const handle = await GameFileSystem.open('gameinprogress/end_m01aa.sav');
+    const out = new Uint8Array(3);
+    await GameFileSystem.read(handle, out, 0, 3, 2);
+    expect(str(out)).toBe('dul');
+    const listed = await GameFileSystem.readdir('gameinprogress');
+    expect(listed.map((p) => p.replace(/\\/g, '/'))).toEqual(['gameinprogress/end_m01aa.sav']);
+  });
+
+  test("hides both storage's and the install's gameinprogress", async () => {
+    expect(await GameFileSystem.exists('gameinprogress/old.sav')).toBe(false);
+    expect(await GameFileSystem.exists('gameinprogress/stale.res')).toBe(false);
+    expect(await GameFileSystem.exists('gameinprogress')).toBe(false);
+    const root = await GameFileSystem.readdir('', { list_dirs: true } as any);
+    expect(root.map((p) => p.toLowerCase())).not.toContain('gameinprogress');
+  });
+
+  test('clearing gameinprogress (as a new load does) empties the scratch folder only', async () => {
+    await GameFileSystem.mkdir('gameinprogress');
+    await GameFileSystem.writeFile('gameinprogress/pc.utc', text('pc'));
+    await GameFileSystem.writeFile('gameinprogress/end_m01aa.sav', text('m'));
+    const dir = await GameFileSystem.opendir_web('gameinprogress');
+    for await (const entry of dir.values()) {
+      if (entry.kind === 'file') await dir.removeEntry(entry.name);
+    }
+    GameFileSystem.invalidateReadCaches();
+    expect(await GameFileSystem.exists('gameinprogress/pc.utc')).toBe(false);
+    expect(await GameFileSystem.readdir('gameinprogress')).toEqual([]);
+    expect(await storageHas('gameinprogress/old.sav')).toBe(true);
+  });
+
+  test('the same file comes back as the same handle, until it is removed', async () => {
+    await GameFileSystem.mkdir('Saves');
+    await GameFileSystem.mkdir('Saves/000002 - Game1');
+    await GameFileSystem.writeFile('Saves/000002 - Game1/SAVEGAME.sav', text('v1'));
+    const slot = await (await overlay.getDirectoryHandle('saves')).getDirectoryHandle('000002 - game1');
+    const a = await slot.getFileHandle('SAVEGAME.sav');
+    expect(await slot.getFileHandle('savegame.SAV')).toBe(a);
+    const listed: any[] = [];
+    for await (const entry of slot.values()) listed.push(entry);
+    expect(listed).toContain(a);
+    await GameFileSystem.writeFile('Saves/000002 - Game1/SAVEGAME.sav', text('v2'));
+    expect(await slot.getFileHandle('SAVEGAME.sav')).toBe(a);
+    expect(str(await GameFileSystem.readFile('Saves/000002 - Game1/SAVEGAME.sav'))).toBe('v2');
+    await slot.removeEntry('SAVEGAME.sav');
+    await expect(slot.getFileHandle('SAVEGAME.sav')).rejects.toMatchObject({ name: 'NotFoundError' });
+  });
+
+  test('writing over an install file switches lookups to the writable copy', async () => {
+    const slot = await (await overlay.getDirectoryHandle('saves')).getDirectoryHandle('000001 - Retail');
+    const installCopy = await slot.getFileHandle('SAVEGAME.sav');
+    await GameFileSystem.writeFile('Saves/000001 - Retail/SAVEGAME.sav', text('mine'));
+    const after = await slot.getFileHandle('SAVEGAME.sav');
+    expect(after).not.toBe(installCopy);
+    expect(str(new Uint8Array(await (await after.getFile()).arrayBuffer()))).toBe('mine');
+  });
+
+  test('saves still go to storage', async () => {
+    await GameFileSystem.mkdir('Saves');
+    await GameFileSystem.mkdir('Saves/000002 - Game1');
+    expect(await GameFileSystem.writeFile('Saves/000002 - Game1/SAVEGAME.sav', text('mine'))).toBe(true);
+    expect(await storageHas('Saves/000002 - Game1/SAVEGAME.sav')).toBe(true);
+  });
+});
+
+describe('MemoryGameDirectoryHandle', () => {
+  test('files are real Files, written on close, found case-insensitively', async () => {
+    const dir = new MemoryGameDirectoryHandle('');
+    const file = await dir.getFileHandle('Inventory.res', { create: true });
+    const w = await file.createWritable();
+    await w.write(text('ab'));
+    await w.write(new Uint8Array([99]));
+    expect((await file.getFile()).size).toBe(0);
+    await w.close();
+    const got = await (await dir.getFileHandle('INVENTORY.RES')).getFile();
+    expect(got).toBeInstanceOf(File);
+    expect(got.name).toBe('Inventory.res');
+    expect(str(new Uint8Array(await got.slice(1, 3).arrayBuffer()))).toBe('bc');
+    expect(await dir.getFileHandle('inventory.res')).toBe(file);
+  });
+
+  test('missing entries, kind clashes and non-recursive removal', async () => {
+    const dir = new MemoryGameDirectoryHandle('');
+    await expect(dir.getFileHandle('nope')).rejects.toMatchObject({ name: 'NotFoundError' });
+    const sub = await dir.getDirectoryHandle('Sub', { create: true });
+    await sub.getFileHandle('x', { create: true });
+    await expect(dir.getFileHandle('sub')).rejects.toMatchObject({ name: 'TypeMismatchError' });
+    await expect(dir.removeEntry('sub')).rejects.toMatchObject({ name: 'InvalidModificationError' });
+    await dir.removeEntry('SUB', { recursive: true });
+    const names: string[] = [];
+    for await (const name of dir.keys()) names.push(name);
+    expect(names).toEqual([]);
   });
 });

@@ -94,7 +94,13 @@ export class GameObjectEffectService {
   }
 
   getEffect(type = -1){
-    return this.host.effects.find((effect) => effect.type == type);
+    // Called every frame per object (hasEffect, isPoisoned...): a plain loop, no closure.
+    const effects = this.host.effects;
+    for(let i = 0; i < effects.length; i++){
+      const effect = effects[i];
+      if(effect.type == type) return effect;
+    }
+    return undefined;
   }
 
   hasEffect(type = -1){
