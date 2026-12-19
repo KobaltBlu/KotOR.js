@@ -73,7 +73,7 @@ describe("commitMovement door transition", () => {
     const door = {
       id: 42,
       getLinkedToModule: () => "m02aa",
-      isOpen: () => true,
+      isPassable: () => true,
       transitNPC: transitNPCMock,
     } as unknown as Door;
 
@@ -111,7 +111,7 @@ describe("commitMovement door transition", () => {
     const door = {
       id: 44,
       getLinkedToModule: () => "102per",
-      isOpen: () => true,
+      isPassable: () => true,
       transitNPC: transitNPCMock,
     } as unknown as Door;
 
@@ -145,7 +145,7 @@ describe("commitMovement door transition", () => {
     const door = {
       id: 43,
       getLinkedToModule: () => "",
-      isOpen: () => true,
+      isPassable: () => true,
       transitNPC: transitNPCMock,
     } as unknown as Door;
 
@@ -171,5 +171,41 @@ describe("commitMovement door transition", () => {
 
     expect(transitNPCMock).not.toHaveBeenCalled();
     expect(addEventMock).toHaveBeenCalled();
+  });
+});
+
+describe("commitMovement through a bashed linked door", () => {
+  beforeEach(() => transitNPCMock.mockReset());
+
+  it("signals the transition for a destroyed door, which is passable but not open", () => {
+    const door = {
+      id: 45,
+      getLinkedToModule: () => "lev_m40ad",
+      isOpen: () => false,
+      isPassable: () => true,
+      transitNPC: transitNPCMock,
+    } as unknown as Door;
+
+    const creature = {
+      id: 1,
+      position: new Vector3(123, 75, 0),
+      speed: 0,
+      force: 0,
+      blockingTimer: 0,
+      collisionTimer: 0,
+      area: { creatures: [] },
+    } as unknown as Creature;
+
+    commitMovement(creature, {
+      source: MovementSource.Walk,
+      status: MovementStatus.Moving,
+      origin: creature.position.clone(),
+      finalPosition: new Vector3(123, 75.5, 0),
+      acceptedDisplacement: new Vector3(0, 0.5, 0),
+      actualDistance: 0.5,
+      crossedTransition: door,
+    }, { delta: 0.1 });
+
+    expect(transitNPCMock).toHaveBeenCalledWith(creature);
   });
 });

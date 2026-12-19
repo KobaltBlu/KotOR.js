@@ -27,7 +27,7 @@ export class DoorTransitionProximity {
     }
 
     door.testTransitionLine(leader);
-    const linkedOpen = !!(door.getLinkedToModule() && door.isOpen());
+    const linkedOpen = !!(door.getLinkedToModule() && door.isPassable());
     if(door.transitionDistance < TRANSITION_PROXIMITY){
       if(linkedOpen){
         transitionMenu.setTransitionObject(door);

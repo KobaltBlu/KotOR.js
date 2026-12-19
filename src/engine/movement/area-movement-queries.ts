@@ -210,7 +210,7 @@ export function queryDoorCrossing(
     const linked = !!(linkedModule || flags === 1 || flags === 2);
     return {
       door,
-      linkedOpen: !!(linked && door.isOpen?.()),
+      linkedOpen: !!(linked && door.isPassable?.()),
     };
   }
   return undefined;
