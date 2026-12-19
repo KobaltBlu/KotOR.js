@@ -1,6 +1,7 @@
 name: Electron - Desktop Build
 
-# Builds the Electron desktop app for every platform as workflow artifacts.
+# Builds the Electron desktop app for Windows as a workflow artifact. Only
+# Windows binaries are shipped; macOS and Linux users build from source.
 # Run it by hand for a standalone build; the Release workflow calls it and
 # attaches the packages to the GitHub release.
 on:
@@ -17,12 +18,7 @@ permissions:
 
 jobs:
   build:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [windows-latest, macos-latest, ubuntu-latest]
-
-    runs-on: ${{ matrix.os }}
+    runs-on: windows-latest
 
     steps:
       - uses: actions/checkout@v4
@@ -45,8 +41,7 @@ jobs:
       - name: Build
         run: npm run build:electron
 
-      # Packages are unsigned. macOS builds get an ad-hoc signature so they
-      # still launch on Apple Silicon.
+      # Packages are unsigned.
       - name: Package
         run: npx electron-builder build --publish never
         env:
@@ -55,9 +50,6 @@ jobs:
       - name: Upload packages
         uses: actions/upload-artifact@v4
         with:
-          name: kotor-js-${{ matrix.os }}
-          path: |
-            release/*/*.exe
-            release/*/*.dmg
-            release/*/*.AppImage
+          name: kotor-js-electron-windows
+          path: release/*/*.exe
           if-no-files-found: error

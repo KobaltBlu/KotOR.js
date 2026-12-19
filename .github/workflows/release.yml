@@ -2,8 +2,9 @@ name: Release
 
 # Publishing a release on the GitHub Releases page ships everything at once:
 #   - deploys the web build of the release tag to production
-#   - builds the Electron and Tauri desktop apps for every platform
-#   - attaches all desktop packages to that release
+#   - builds the Electron and Tauri desktop apps for Windows
+#   - attaches the Windows binaries to that release
+# Only Windows binaries are shipped; macOS and Linux users build from source.
 # Pre-releases build and attach the desktop apps but skip the production
 # deploy. Running it by hand with a tag does the same for an existing
 # release, for example to retry a failed run.
@@ -110,7 +111,7 @@ jobs:
           TAG: ${{ needs.check.outputs.tag }}
         run: |
           mkdir upload
-          find packages -type f \( -name '*.exe' -o -name '*.dmg' -o -name '*.AppImage' \) | while read -r f; do
+          find packages -type f -name '*.exe' | while read -r f; do
             name=$(basename "$f")
             [ "$name" = "KotOR.js.exe" ] && name="KotOR.js_${TAG#v}_x64-tauri-portable.exe"
             cp "$f" "upload/$name"
