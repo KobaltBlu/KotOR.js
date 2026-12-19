@@ -669,6 +669,15 @@ export class GameObject {
       if(this.actionQueue && this.actionQueue.length > 0){
         this.actionQueue.clear();
       }
+      // Both games keep running the effect list until the object is gone, so
+      // timed effects kept through death (beams) still run out on a corpse.
+      if(this.willDestroy && !this.destroyed){
+        const effects = this.effects.slice();
+        for(let i = 0, len = effects.length; i < len; i++){
+          const effect = effects[i];
+          if(effect && this.effects.indexOf(effect) >= 0) effect.update(delta);
+        }
+      }
       return;
     }
 
