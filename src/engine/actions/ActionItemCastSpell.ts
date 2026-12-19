@@ -25,6 +25,7 @@ import { isGrenadeItemType } from "@engine/combat/item-cast-grenade";
 import { Vector3 } from "@math";
 
 import { isCreature } from "@engine/module/guards/isCreature";
+import { canFaceToward } from "@engine/module/facing-min-distance";
 
 /** item-cast action SendFeedbackMessage when uses left == 0. */
 const FEEDBACK_ITEM_NO_USES = 0x17;
@@ -559,9 +560,20 @@ export class ActionItemCastSpell extends Action {
 
     // Scripted item casts often face first; combat-round dispatch skips that —
     // animate the turn here (instant face would snap every tick).
+    // Self-use (medpac, stims, shields) keeps the current facing: the user
+    // has no direction to itself, so only other targets turn the user.
     if(this.target){
-      this.owner.setFacingObject(this.target);
-    }else{
+      if(this.target !== this.owner){
+        this.owner.setFacingObject(this.target);
+      }
+    }else if(
+      canFaceToward(
+        this.owner.position.x,
+        this.owner.position.y,
+        targetPosition.x,
+        targetPosition.y
+      )
+    ){
       this.owner.setFacing(
         Math.atan2(
           this.owner.position.y - targetPosition.y,

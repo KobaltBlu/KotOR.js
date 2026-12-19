@@ -2,6 +2,7 @@ import { Action } from "@engine/actions/Action";
 import { ActionStatus } from "@core/enums/actions/ActionStatus";
 import { ActionType } from "@core/enums/actions/ActionType";
 import { isCreature } from "@engine/module/guards/isCreature";
+import { canFaceToward } from "@engine/module/facing-min-distance";
 
 /**
  * ActionChangeFacingPoint class.
@@ -33,6 +34,11 @@ export class ActionChangeFacingPoint extends Action {
     const y = this.getParameter<number>(1);
     if(typeof x !== 'number' || typeof y !== 'number'){
       return ActionStatus.FAILED;
+    }
+
+    // A point on top of the creature has no direction — keep facing.
+    if(!canFaceToward(this.owner.position.x, this.owner.position.y, x, y)){
+      return ActionStatus.COMPLETE;
     }
 
     const facing = Math.atan2(
