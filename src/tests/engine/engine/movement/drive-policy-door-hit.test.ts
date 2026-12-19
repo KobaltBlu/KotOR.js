@@ -55,6 +55,7 @@ const linkedDoor = {
   linkedToFlags: 1,
   getLinkedToModule: () => "102per",
   isOpen: () => false,
+  isPassable: () => false,
   transitNPC,
 };
 const placeable = { id: PLACEABLE_ID, objectType: GameObjectType.GameObject | GameObjectType.Placeable };

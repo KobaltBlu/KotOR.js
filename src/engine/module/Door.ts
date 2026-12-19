@@ -1175,7 +1175,7 @@ export class Door extends GameObject {
   transitNPC(object: GameObject){
     if(!(object instanceof GameObject)) return;
     if(object != GameState.PartyManager.getCurrentPlayer()) return;
-    if(this.getLinkedToModule() && !(GameState.Mode == EngineMode.DIALOG) && this.isOpen()){
+    if(this.getLinkedToModule() && !(GameState.Mode == EngineMode.DIALOG) && this.isPassable()){
       // Align with Trigger / tryUseInterAreaTransition: party leader loads
       // even when click-to-move left `controlled` unset for the frame.
       ModuleLoadCoordinator.LoadModuleWithAreaTransitionFade(this.getLinkedToModule().toLowerCase(), this.getLinkedTo().toLowerCase());
@@ -1184,7 +1184,7 @@ export class Door extends GameObject {
 
   onEnter(object: GameObject){
     object.lastDoorEntered = this;
-    if(this.getLinkedToModule() && this.isOpen()){
+    if(this.getLinkedToModule() && this.isPassable()){
       GameState.MenuManager.InGameAreaTransition.setTransitionObject(this);
     }
   }

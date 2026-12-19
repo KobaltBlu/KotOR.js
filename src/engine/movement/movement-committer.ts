@@ -52,7 +52,7 @@ export function commitMovement(
   // Also queue OnClicked so DoorOnClick scripts still run.
   if(result.blockAfterDoorSignal && result.crossedTransition){
     const door = result.crossedTransition;
-    if(isDoor(door) && door.getLinkedToModule?.() && door.isOpen?.()){
+    if(isDoor(door) && door.getLinkedToModule?.() && door.isPassable?.()){
       door.transitNPC(creature);
     }
     signalDoorClicked(creature, door);
@@ -132,7 +132,7 @@ export function commitMovement(
   // transition (refused during dialog) without stopping the walk.
   if(result.crossedTransition && !result.blockAfterDoorSignal){
     const door = result.crossedTransition;
-    if(isDoor(door) && door.getLinkedToModule?.() && door.isOpen?.()){
+    if(isDoor(door) && door.getLinkedToModule?.() && door.isPassable?.()){
       door.transitNPC(creature);
     }
   }

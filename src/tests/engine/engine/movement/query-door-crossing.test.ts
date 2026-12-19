@@ -69,7 +69,7 @@ function makeDoorwayAxisDoor(): Door {
       return (d0 > 0) !== (d1 > 0);
     },
     getLinkedToModule: () => "end_m01ab",
-    isOpen: () => true,
+    isPassable: () => true,
   } as unknown as Door;
 
   return door;
@@ -110,7 +110,7 @@ describe("queryDoorCrossing transition-line plane", () => {
 
   it("returns linkedOpen false when door is closed", () => {
     const door = makeDoorwayAxisDoor();
-    (door as { isOpen: () => boolean }).isOpen = () => false;
+    (door as { isPassable: () => boolean }).isPassable = () => false;
     const area = { doors: [door] } as unknown as Area;
     const from = new Vector3(46.92, 120.09, 0);
     const to = new Vector3(47.92, 120.09, 0);
