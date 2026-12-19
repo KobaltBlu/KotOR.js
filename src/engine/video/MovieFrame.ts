@@ -24,3 +24,15 @@ export interface MovieFrame {
   uvScale: number;
   revision: number;
 }
+
+/**
+ * Picture rows ÷ plane rows, for luma and chroma. The planes are padded below
+ * the picture (chroma to a whole 8-row block: 184 rows for a 360-row movie),
+ * so stretching a plane over the picture would push its colour upward,
+ * worst at the bottom of the frame.
+ */
+export function movieRowScales(frame: Pick<MovieFrame, 'height' | 'yHeight' | 'cHeight'>): [number, number] {
+  const luma = frame.yHeight > 0 ? Math.min(1, frame.height / frame.yHeight) : 1;
+  const chroma = frame.cHeight > 0 ? Math.min(1, ((frame.height + 1) >> 1) / frame.cHeight) : 1;
+  return [luma, chroma];
+}

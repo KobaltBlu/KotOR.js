@@ -1,5 +1,5 @@
 import { ShaderStage, TextureUsage, Texture, type PostEffect, type PostEffectTarget } from "@gpu";
-import type { MovieFrame } from "@engine/video/MovieFrame";
+import { movieRowScales, type MovieFrame } from "@engine/video/MovieFrame";
 import { GpuTextureUpscaler, TextureUpscaleMode, type UpscaleNetwork } from "@engine/render/gpu/GpuTextureUpscaler";
 import movieSource from "@engine/render/gpu/shaders/odysseyMovie.wgsl";
 
@@ -157,7 +157,8 @@ export class GpuMovie implements PostEffect {
 
   private frameUniform(frame: MovieFrame, sx: number, sy: number, sharpness: number): Float32Array<ArrayBuffer> {
     const u = this.uniformData;
-    u.set([sx, sy, 0, 0, frame.yWidth, frame.yHeight, frame.yScale, frame.uvScale, sharpness, 0, 0, 0]);
+    const [lumaRows, chromaRows] = movieRowScales(frame);
+    u.set([sx, sy, 0, 0, frame.yWidth, frame.yHeight, frame.yScale, frame.uvScale, sharpness, lumaRows, chromaRows, 0]);
     return u;
   }
 
