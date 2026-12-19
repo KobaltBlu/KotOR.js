@@ -8,6 +8,8 @@ import { EngineDebugType } from '@engine/enums/engine';
 import { resolveScriptAnimationConstant } from '@engine/module/animation/resolveScriptAnimationConstant';
 import type { GameObject } from '@engine/module/GameObject';
 import { isCreature } from '@engine/module/guards/isCreature';
+import { canFaceToward } from '@engine/module/facing-min-distance';
+import { yawToward } from '@engine/movement/facing';
 import { ActionListSerializer } from '@engine/module/serialization/ActionListSerializer';
 import type { NWScriptInstance } from '@engine/nwscript/NWScriptInstance';
 import type { ComputedPath } from '@engine/pathfinding';
@@ -195,9 +197,14 @@ export class GameObjectActionService {
     this.host.collisionManager.lastGroundFace = undefined;
   }
 
+  /**
+   * Face a point. Creatures turn toward it; other objects snap. A point on
+   * top of the object has no direction, so the facing is kept.
+   */
   FacePoint(point = new Vector3()){
-    const tangent = point.clone().sub(this.host.position);
-    this.host.setFacing(Math.atan2(-tangent.y, -tangent.x) + Math.PI / 2, true);
+    const { x, y } = this.host.position;
+    if(!canFaceToward(x, y, point.x, point.y)) return;
+    this.host.setFacing(yawToward(x, y, point.x, point.y), !isCreature(this.host));
   }
 
   loadActionList(){

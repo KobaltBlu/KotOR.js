@@ -3,6 +3,7 @@ import { ActionStatus } from "@core/enums/actions/ActionStatus";
 import { ActionType } from "@core/enums/actions/ActionType";
 import { isCreature } from "@engine/module/guards/isCreature";
 import { canFaceToward } from "@engine/module/facing-min-distance";
+import { yawToward } from "@engine/movement/facing";
 
 /**
  * ActionChangeFacingPoint class.
@@ -41,11 +42,7 @@ export class ActionChangeFacingPoint extends Action {
       return ActionStatus.COMPLETE;
     }
 
-    const facing = Math.atan2(
-      y - this.owner.position.y,
-      x - this.owner.position.x
-    );
-    this.owner.setFacing(facing);
+    this.owner.setFacing(yawToward(this.owner.position.x, this.owner.position.y, x, y));
     return ActionStatus.COMPLETE;
   }
 
