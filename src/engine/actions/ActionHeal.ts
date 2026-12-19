@@ -117,7 +117,9 @@ export class ActionHeal extends Action {
     if (poisonOrDisease) {
       dc = resolvePoisonDiseaseDC(poisonOrDisease);
       if (roll + skillRank >= dc) {
-        this.target.removeEffect(poisonOrDisease);
+        // Curing it lifts everything linked to it too (they share its id).
+        if (poisonOrDisease.id) this.target.removeEffectsById(poisonOrDisease.id);
+        if (this.target.effects.includes(poisonOrDisease)) this.target.removeEffect(poisonOrDisease);
       }
     } else {
       // Feedback 0x37 before full-HP gate
