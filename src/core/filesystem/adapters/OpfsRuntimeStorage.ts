@@ -8,6 +8,7 @@
  * @license {@link https://www.gnu.org/licenses/gpl-3.0.txt|GPLv3}
  */
 
+import { MemoryGameDirectoryHandle } from "@core/filesystem/adapters/MemoryGameDirectoryHandle";
 import { OverlayGameDirectoryHandle } from "@core/filesystem/adapters/OverlayGameDirectoryHandle";
 import { GameDirectoryHandle } from "@core/filesystem/handles/GameHandles";
 
@@ -31,9 +32,24 @@ export async function getOpfsRuntimeDirectory(profileKey: string): Promise<GameD
   return await runtime.getDirectoryHandle(sanitizeProfileKey(profileKey), { create: true }) as unknown as GameDirectoryHandle;
 }
 
-/** Wrap a read-only install folder with the profile's OPFS folder on top. */
+/**
+ * Wrap a read-only install folder with the profile's OPFS folder on top.
+ * `gameinprogress/` is kept in memory: every load and new game rebuilds it, and
+ * each OPFS file operation costs tens of milliseconds in Firefox.
+ */
 export async function createReadOnlyGameRoot(install: GameDirectoryHandle, profileKey: string): Promise<OverlayGameDirectoryHandle> {
-  return OverlayGameDirectoryHandle.create(install, await getOpfsRuntimeDirectory(profileKey));
+  const storage = await getOpfsRuntimeDirectory(profileKey);
+  void removeStoredGameInProgress(storage);
+  return OverlayGameDirectoryHandle.create(install, storage, new MemoryGameDirectoryHandle(''));
+}
+
+/** Free the `gameinprogress/` copy earlier versions kept in OPFS. Never throws. */
+async function removeStoredGameInProgress(storage: GameDirectoryHandle): Promise<void> {
+  try{
+    await storage.removeEntry?.('gameinprogress', { recursive: true });
+  }catch{
+    // Not there, or in use by another tab of an older version.
+  }
 }
 
 /**
