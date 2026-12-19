@@ -314,10 +314,13 @@ export class GameObjectPerceptionService {
       const b = this.tmpPositionB.clone();
       a.z += eyeHeight;
       b.z += eyeHeight;
+      // Only collision faces that reach the line's height can block it, so a
+      // low crate beside a locker's use point does not hide the locker.
       return isStaticWalkClearDetailed(this.host.area, a, b, {
         personalSpace: 0.001,
         ignoreObjectIds: ignoreIds,
         skipMesh: true,
+        zBand: { min: Math.min(a.z, b.z), max: Math.max(a.z, b.z) },
       }).clear;
     }
 
