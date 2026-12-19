@@ -247,9 +247,11 @@ export class MenuContainer extends GameMenu {
     GameState.InventoryManager.removeItem(item, count);
     const donated = item.clone();
     donated.setStackSize(count);
-    this.container.addItem(donated);
+    // A donation that merges into a stack already in the container leaves
+    // only that stack behind, so report the item the container now holds.
+    const stored = this.container.addItem(donated) || donated;
     if(this.container instanceof GameState.Module.Area.Placeable){
-      this.container.signalInventoryDisturbed(InventoryDisturbType.ADDED, donated, GameState.PartyManager.party[0]);
+      this.container.signalInventoryDisturbed(InventoryDisturbType.ADDED, stored, GameState.PartyManager.party[0]);
     }
     // Update bit flags → SetupGiveMode(1) refresh
     this.refreshItemList(true);

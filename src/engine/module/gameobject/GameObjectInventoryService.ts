@@ -19,6 +19,11 @@ export class GameObjectInventoryService {
     return !!this.host.getItemByTag(sTag);
   }
 
+  /**
+   * Store an item, merging into matching stacks first. Returns the item that
+   * now holds it (an existing stack after a full merge) and marks this object
+   * as its possessor, so a later destroy takes it out of this inventory.
+   */
   addItem(item: Item){
     item.load();
     const tag = (item.getTag() || '').toLowerCase();
@@ -38,10 +43,13 @@ export class GameObjectInventoryService {
     }
     if(remaining <= 0){
       item.setStackSize(0);
-      return lastMerged || item;
+      const stored = lastMerged || item;
+      stored.setPossessor?.(this.host);
+      return stored;
     }
     item.setStackSize(remaining);
     this.host.inventory.push(item);
+    item.setPossessor?.(this.host);
     return item;
   }
 
