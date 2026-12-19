@@ -6,7 +6,8 @@ struct Movie {
   rect: vec4<f32>,
   // xy: luma plane size in texels; zw: picture share of luma and chroma widths.
   sizeScale: vec4<f32>,
-  // x: sharpness.
+  // x: sharpness; y, z: picture share of luma and chroma heights (the planes
+  // are padded below the picture).
   params: vec4<f32>,
 };
 
@@ -37,8 +38,8 @@ fn vs_main(@builtin(vertex_index) index: u32) -> VsOut {
 
 @fragment
 fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
-  let yCoord = vec2<f32>(in.uv.x * movie.sizeScale.z, in.uv.y);
-  let uvCoord = vec2<f32>(in.uv.x * movie.sizeScale.w, in.uv.y);
+  let yCoord = vec2<f32>(in.uv.x * movie.sizeScale.z, in.uv.y * movie.params.y);
+  let uvCoord = vec2<f32>(in.uv.x * movie.sizeScale.w, in.uv.y * movie.params.z);
   let texel = 1.0 / movie.sizeScale.xy;
   let yC = textureSample(yTex, movieSampler, yCoord).r;
   let yL = textureSample(yTex, movieSampler, yCoord - vec2<f32>(texel.x, 0.0)).r;
