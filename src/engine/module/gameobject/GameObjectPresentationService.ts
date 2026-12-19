@@ -1,6 +1,6 @@
 import { Frustum, Matrix3, Quaternion, Vector3 } from "@math";
 import { GpuOdysseyModel } from "@engine/render/gpu/GpuOdysseyModel";
-import type { Node } from "@gpu/scene/Node";
+import { Node } from "@gpu/scene/Node";
 import { CutsceneMode } from '@core/enums/dialog/CutsceneMode';
 import type { SWAnimation } from '@engine/rules/SWAnimation';
 import { EngineMode } from '@engine/enums/engine/EngineMode';
@@ -13,6 +13,10 @@ import {
   type GameObjectRuntimeContext,
 } from '@engine/runtime/context';
 import { resolveDialogModelVisibility } from './dialogModelVisibility';
+import { meshBoxCentre } from './meshBoxCentre';
+
+/** Per model instance: a node at the centre of its mesh bounds (reticle fallback). */
+const meshBoxCentreNodes = new WeakMap<object, Node>();
 
 export class GameObjectPresentationService {
   private readonly cameraHookPosition = new Vector3();
@@ -192,7 +196,27 @@ export class GameObjectPresentationService {
     const model = this.host.model;
     if(!model) return undefined;
     return model.lookathook || model.talkdummy || model.headhook ||
-      model.rootdummy || model.camerahook || model;
+      model.rootdummy || model.camerahook || this.getMeshBoxCentreNode(model);
+  }
+
+  /**
+   * With no hook to aim at, both games put the reticle at the centre of the
+   * model's mesh bounds (built once at load, hidden meshes included), not at
+   * the model's origin. An invisible placeable such as the Ebon Hawk galaxy
+   * map has only a hidden box mesh, so its reticle sits in that box.
+   */
+  private getMeshBoxCentreNode(model: NonNullable<GameObject['model']>): Node {
+    const cached = meshBoxCentreNodes.get(model);
+    if(cached) return cached;
+    const root = (model as { sourceModel?: { rootNode?: unknown } }).sourceModel?.rootNode;
+    const centre = meshBoxCentre(root as Parameters<typeof meshBoxCentre>[0]);
+    if(!centre) return model;
+    const node = new Node();
+    node.name = 'reticle_mesh_centre';
+    node.position.copy(centre);
+    model.add(node);
+    meshBoxCentreNodes.set(model, node);
+    return node;
   }
 
   getModelNodeByName(name: string){
