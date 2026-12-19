@@ -50,6 +50,7 @@ import { AudioPriorityGroup } from "@core/enums/audio/AudioPriorityGroup";
 import { AudioEmitterType } from "@core/enums/audio/AudioEmitterType";
 import { SWBodyBag } from "@engine/rules/SWBodyBag";
 import { ScriptHook } from "@core/enums/module/ScriptHook";
+import { applyPlaceableDeath } from "@engine/module/placeable-death";
 import { InventoryDisturbType } from "@core/enums/nwscript/InventoryDisturbType";
 import { GameObjectConstant } from "@core/enums/module/GameObjectConstant";
 import { CombatActionType } from "@core/enums/combat/CombatActionType";
@@ -272,6 +273,14 @@ export class Placeable extends GameObject {
     if(onDamaged){
       onDamaged.run(this);
     }
+  }
+
+  /** True once the death sequence has run for this placeable. */
+  deathApplied: boolean = false;
+
+  /** Death from a death effect (see applyPlaceableDeath). */
+  applyDeath(){
+    applyPlaceableDeath(this);
   }
 
   /**
