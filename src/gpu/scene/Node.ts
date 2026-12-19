@@ -364,6 +364,23 @@ export class Node {
     for (let i = 0, l = children.length; i < l; i++) children[i].updateVisibleMatrixWorld(force);
   }
 
+  /**
+   * updateVisibleMatrixWorld that also passes each visible node to `visit`
+   * once its world matrix is current, in traverseVisible order: one walk of
+   * the graph where a renderer would otherwise make two each frame.
+   */
+  updateVisibleMatrixWorldAndVisit(visit: (node: Node) => void, force?: boolean): void {
+    if (this.visible === false) return;
+    if (this.matrixAutoUpdate) this.autoUpdateMatrix();
+    if (this.worldStale(force)) {
+      this.composeWorld();
+      force = true;
+    }
+    visit(this);
+    const children = this.children;
+    for (let i = 0, l = children.length; i < l; i++) children[i].updateVisibleMatrixWorldAndVisit(visit, force);
+  }
+
   updateWorldMatrix(updateParents?: boolean, updateChildren?: boolean, force = false): void {
     const parent = this.parent;
     if (updateParents === true && parent !== null) parent.updateWorldMatrix(true, false);

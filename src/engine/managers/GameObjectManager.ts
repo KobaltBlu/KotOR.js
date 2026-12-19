@@ -1171,7 +1171,8 @@ export class GameObjectManager {
   static playerSelectableObjects: GameObject[] = [];
   static playerHoverableObjects: GameObject[] = [];
   /** Hostile flags parallel to playerSelectableObjects (GetNearestObjects arg2). */
-  static #nearestHostileFlags = new WeakMap<GameObject, boolean>();
+  /** Rebuilt by every getNearestObjects (each frame): a Map cleared in place, not a new WeakMap per frame. */
+  static #nearestHostileFlags = new Map<GameObject, boolean>();
   static #currentVisibleObject: GameObject;
   static #currentVisibleObjectIndex: number = 0;
   /** Sticky LOS grace timer. */
@@ -1291,13 +1292,15 @@ export class GameObjectManager {
       return { around: [], front: [] };
     }
 
-    const candidates: GameObject[] = [
-      ...GameState.PartyManager.party,
-      ...area.placeables,
-      ...area.doors,
-      ...area.creatures,
-      ...area.triggers.filter((t) => t.type === ModuleTriggerType.TRAP),
+    // Party, placeables, doors, creatures, then traps: walked in place, as this runs every frame.
+    const lists: readonly (readonly GameObject[])[] = [
+      GameState.PartyManager.party,
+      area.placeables,
+      area.doors,
+      area.creatures,
+      area.triggers,
     ];
+    const trapList = lists.length - 1;
 
     // Match Creature locomotion forward (rotation.z + π/2)
     const facing = player.getFacing();
@@ -1311,35 +1314,40 @@ export class GameObjectManager {
     type FrontEntry = { obj: GameObject; distSq: number; hostile: boolean };
     const aroundEntries: AroundEntry[] = [];
     const frontEntries: FrontEntry[] = [];
-    this.#nearestHostileFlags = new WeakMap();
+    this.#nearestHostileFlags.clear();
     const shortFriendlyRange = GameState.GameKey == GameEngineType.TSL || isPadInputActive();
 
-    for(let i = 0; i < candidates.length; i++){
-      const obj = candidates[i];
-      const valid = this.validNearestObjectType(player, obj);
-      if(!valid.ok) continue;
+    for(let l = 0; l < lists.length; l++){
+      const list = lists[l];
+      if(!list) continue;
+      for(let i = 0; i < list.length; i++){
+        const obj = list[i];
+        if(l === trapList && (obj as Trigger).type !== ModuleTriggerType.TRAP) continue;
+        const valid = this.validNearestObjectType(player, obj);
+        if(!valid.ok) continue;
 
-      this.#tmpDelta.copy(obj.position).sub(player.position);
-      const distSq = this.#tmpDelta.lengthSq();
-      const range = nearestObjectRange(valid.hostile, shortFriendlyRange);
-      if(distSq > range * range) continue;
+        this.#tmpDelta.copy(obj.position).sub(player.position);
+        const distSq = this.#tmpDelta.lengthSq();
+        const range = nearestObjectRange(valid.hostile, shortFriendlyRange);
+        if(distSq > range * range) continue;
 
-      const yaw = this.#relativeYawDeg(forwardAngle, this.#tmpDelta.x, this.#tmpDelta.y);
-      aroundEntries.push({ obj, yaw, hostile: valid.hostile });
-      this.#nearestHostileFlags.set(obj, valid.hostile);
+        const yaw = this.#relativeYawDeg(forwardAngle, this.#tmpDelta.x, this.#tmpDelta.y);
+        aroundEntries.push({ obj, yaw, hostile: valid.hostile });
+        this.#nearestHostileFlags.set(obj, valid.hostile);
 
-      // Front hemisphere relative to player
-      const frontDot = this.#tmpDelta.x * this.#tmpForward.x + this.#tmpDelta.y * this.#tmpForward.y;
-      if(frontDot < 0) continue;
+        // Front hemisphere relative to player
+        const frontDot = this.#tmpDelta.x * this.#tmpForward.x + this.#tmpDelta.y * this.#tmpForward.y;
+        if(frontDot < 0) continue;
 
-      // Cone from point 4u behind player
-      this.#tmpDelta.copy(obj.position).sub(this.#tmpBehind).normalize();
-      const coneDot =
-        this.#tmpDelta.x * this.#tmpForward.x +
-        this.#tmpDelta.y * this.#tmpForward.y +
-        this.#tmpDelta.z * this.#tmpForward.z;
-      if(coneDot > FRONT_CONE_DOT){
-        frontEntries.push({ obj, distSq, hostile: valid.hostile });
+        // Cone from point 4u behind player
+        this.#tmpDelta.copy(obj.position).sub(this.#tmpBehind).normalize();
+        const coneDot =
+          this.#tmpDelta.x * this.#tmpForward.x +
+          this.#tmpDelta.y * this.#tmpForward.y +
+          this.#tmpDelta.z * this.#tmpForward.z;
+        if(coneDot > FRONT_CONE_DOT){
+          frontEntries.push({ obj, distSq, hostile: valid.hostile });
+        }
       }
     }
 

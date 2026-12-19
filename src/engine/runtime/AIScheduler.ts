@@ -194,11 +194,14 @@ export class AIScheduler {
       let wrapped = false;
       let budgetExhausted = false;
       let ranThisLevel = 0;
+      // One clock read per object: the end of one aiUpdate is the start of the
+      // next unless events ran in between (the clock is slow to read in some browsers).
+      let now = levelStart;
 
       while(!budgetExhausted && !wrapped){
-        this.drainDueEvents();
+        if(this.drainDueEvents()) now = performance.now();
 
-        const elapsedUs = (performance.now() - levelStart) * 1000;
+        const elapsedUs = (now - levelStart) * 1000;
         if(ranThisLevel > 0 && elapsedUs >= levelBudgetUs){
           budgetExhausted = true;
           break;
@@ -220,14 +223,15 @@ export class AIScheduler {
         this.frameRan.add(obj);
 
         ranThisLevel++;
-        const aiStart = performance.now();
+        const aiStart = now;
         try{
           const aiDelta = this.computeObjectAIDelta(obj, delta);
           obj.aiUpdate(aiDelta);
         }catch(e){
           console.error('AIScheduler.aiUpdate', obj, e);
         }
-        const aiElapsedUs = (performance.now() - aiStart) * 1000;
+        now = performance.now();
+        const aiElapsedUs = (now - aiStart) * 1000;
         if(aiElapsedUs > AI_OVERFLOW_US){
           console.warn(
             `AIScheduler: AIUpdate overflow ${aiElapsedUs.toFixed(0)}us > ${AI_OVERFLOW_US}us`,
@@ -236,7 +240,7 @@ export class AIScheduler {
         }
       }
 
-      const levelElapsedUs = (performance.now() - levelStart) * 1000;
+      const levelElapsedUs = (now - levelStart) * 1000;
       remainingUs = Math.max(0, remainingUs - levelElapsedUs);
     }
 
@@ -303,12 +307,13 @@ export class AIScheduler {
   /**
    * Drain all due module events.
    * Called before each aiUpdate so AssignCommand side-effects land first.
+   * True when any event was due (and so time may have passed).
    */
-  drainDueEvents(){
+  drainDueEvents(): boolean {
     const module = GameState.module;
-    if(!module?.eventQueue?.length) return;
+    if(!module?.eventQueue?.length) return false;
     const tm = module.timeManager;
-    if(!tm) return;
+    if(!tm) return false;
 
     // Due events run oldest first, so commands assigned one after another
     // reach their subject's queue in the order the script gave them. Events
@@ -334,6 +339,7 @@ export class AIScheduler {
         console.error('AIScheduler.drainDueEvents', e);
       }
     }
+    return due.length > 0;
   }
 
   /**

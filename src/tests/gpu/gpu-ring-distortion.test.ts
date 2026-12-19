@@ -46,13 +46,32 @@ describe("ring distortion texture", () => {
       queue: { writeTexture: (_dst: unknown, data: Uint8Array) => { writes.push(Uint8Array.from(data)); } },
     } as unknown as GPUDevice;
     const ring = new RingDistortionTexture(device);
-    ring.update(1 / 30);
-    ring.update(1 / 30);
+    ring.update(1 / 30); ring.flush();
+    ring.update(1 / 30); ring.flush();
     const drawn = writes.length;
-    ring.update(0);
-    ring.update(0);
+    ring.update(0); ring.flush();
+    ring.update(0); ring.flush();
     expect(writes.length).toBe(drawn);
-    ring.update(1 / 30);
+    ring.update(1 / 30); ring.flush();
     expect(Array.from(writes[writes.length - 1])).toEqual(Array.from(ringDistortionTexels(advanceRingPhase(advanceRingPhase(0, 1 / 30), 1 / 30))));
+  });
+
+  it("uploads only when flushed: frames without a distortion mask skip the redraw", () => {
+    const writes: Uint8Array[] = [];
+    const device = {
+      createTexture: () => ({}),
+      queue: { writeTexture: (_dst: unknown, data: Uint8Array) => { writes.push(Uint8Array.from(data)); } },
+    } as unknown as GPUDevice;
+    const ring = new RingDistortionTexture(device);
+    const initial = writes.length;
+    for (let i = 0; i < 5; i++) ring.update(1 / 30);
+    expect(writes.length).toBe(initial);
+    ring.flush();
+    ring.flush();
+    expect(writes.length).toBe(initial + 1);
+    // The flush draws the phase the last update queued, as drawing every frame would have.
+    let phase = 0;
+    for (let i = 0; i < 4; i++) phase = advanceRingPhase(phase, 1 / 30);
+    expect(Array.from(writes[writes.length - 1])).toEqual(Array.from(ringDistortionTexels(phase)));
   });
 });

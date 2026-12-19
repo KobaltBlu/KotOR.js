@@ -216,8 +216,8 @@ interface BakedMesh {
 interface PlaceableState {
   model: GpuOdysseyModel;
   baked: BakedMesh[];
-  /** Static parts baked for the current placement and lighting. */
-  bakedKey: string;
+  /** The placement and lighting the static parts were baked for (see {@link writeBakeKey}); null before the first bake. */
+  bakedKey: Float64Array | null;
   idle: number;
   poseFrozen: boolean;
   /** Counting idle time towards a pose freeze. */
@@ -249,6 +249,8 @@ const _normalMatrix = new Matrix3();
 export class GpuPlaceableLightmaps {
   private readonly states = new Map<object, PlaceableState>();
   private readonly animatedMeshes = new WeakMap<GpuOdysseyModel, Set<Mesh>>();
+  private readonly live = new Set<object>();
+  private readonly key = new Float64Array(BAKE_KEY_LENGTH);
 
   constructor(private readonly device: GPUDevice) {}
 
@@ -258,8 +260,11 @@ export class GpuPlaceableLightmaps {
    * thaw them on activity. `lights` are the scene's static lights.
    */
   update(placeables: Iterable<[BakePlaceable, GpuOdysseyModel]>, env: BakeEnvironment, lights: () => readonly BakeLight[], dt: number): void {
-    const envKey = environmentKey(env);
-    const live = new Set<object>();
+    // Runs every frame: compare numbers in place rather than building key strings.
+    const key = this.key;
+    writeEnvironmentKey(key, env);
+    const live = this.live;
+    live.clear();
     let budget = BAKES_PER_FRAME;
     let bakeLights: readonly BakeLight[] | null = null;
     const getLights = () => bakeLights ??= lights();
@@ -271,20 +276,20 @@ export class GpuPlaceableLightmaps {
         state = undefined;
       }
       if (!state) {
-        state = { model, baked: [], bakedKey: '', idle: 0, poseFrozen: false, tracking: false, animState: undefined };
+        state = { model, baked: [], bakedKey: null, idle: 0, poseFrozen: false, tracking: false, animState: undefined };
         this.states.set(placeable, state);
       }
-      const key = `${envKey}|${placementKey(model.matrixWorld)}`;
+      writePlacementKey(key, model.matrixWorld);
       // Active while an open/close clip plays (the state keeps its value after the clip ends) or when the state changes.
       const anim = placeable.animStateInfo?.currentAnimState;
       const changed = state.animState !== undefined && anim !== state.animState;
       state.animState = anim;
       const transitioning = changed || ((anim === ModulePlaceableAnimState.OPEN_CLOSE || anim === ModulePlaceableAnimState.CLOSE_OPEN) && clipPlaying(model));
-      if (state.bakedKey !== key) {
+      if (!sameBakeKey(state.bakedKey, key)) {
         if (budget <= 0) continue;
         budget--;
         this.bake(state, env, getLights(), false);
-        state.bakedKey = key;
+        (state.bakedKey ??= new Float64Array(BAKE_KEY_LENGTH)).set(key);
         state.idle = 0;
         state.tracking = true;
         continue;
@@ -476,14 +481,31 @@ function modelExtent(model: GpuOdysseyModel): number {
   return Number.isFinite(minX) ? Math.max(maxX - minX, maxY - minY, maxZ - minZ) : 0.25;
 }
 
-function placementKey(m: Matrix4): string {
-  const e = m.elements;
-  return [e[0], e[1], e[4], e[5], e[12], e[13], e[14]].map((x) => x.toFixed(3)).join(',');
+/**
+ * A bake is keyed by the lighting (ambient, sun colour and direction) and the
+ * placeable's placement (its yaw columns and position), each rounded to
+ * thousandths so float noise doesn't force a rebake.
+ */
+const BAKE_KEY_LENGTH = 16;
+const quantize = (x: number): number => Math.round(x * 1000);
+
+function writeEnvironmentKey(out: Float64Array, env: BakeEnvironment): void {
+  const { ambient: a, sunColor: s, sunDirection: d } = env;
+  out[0] = quantize(a.r); out[1] = quantize(a.g); out[2] = quantize(a.b);
+  out[3] = quantize(s.r); out[4] = quantize(s.g); out[5] = quantize(s.b);
+  out[6] = quantize(d.x); out[7] = quantize(d.y); out[8] = quantize(d.z);
 }
 
-function environmentKey(env: BakeEnvironment): string {
-  const { ambient: a, sunColor: s, sunDirection: d } = env;
-  return [a.r, a.g, a.b, s.r, s.g, s.b, d.x, d.y, d.z].map((x) => x.toFixed(3)).join(',');
+function writePlacementKey(out: Float64Array, m: Matrix4): void {
+  const e = m.elements;
+  out[9] = quantize(e[0]); out[10] = quantize(e[1]); out[11] = quantize(e[4]); out[12] = quantize(e[5]);
+  out[13] = quantize(e[12]); out[14] = quantize(e[13]); out[15] = quantize(e[14]);
+}
+
+function sameBakeKey(baked: Float64Array | null, key: Float64Array): boolean {
+  if (!baked) return false;
+  for (let i = 0; i < BAKE_KEY_LENGTH; i++) if (baked[i] !== key[i]) return false;
+  return true;
 }
 
 /** Static (type 0) lights that only static geometry would otherwise get, as bake lights. */

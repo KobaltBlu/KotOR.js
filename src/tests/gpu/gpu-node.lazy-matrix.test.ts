@@ -90,4 +90,23 @@ describe("Node lazy matrix updates", () => {
     scene.updateMatrixWorld();
     expect(worldX(child)).toBe(101);
   });
+
+  it("updates and visits visible nodes in one walk, in traverseVisible order", () => {
+    const { scene, root, child } = chain();
+    const hidden = new Group();
+    const under = new Node();
+    hidden.add(under);
+    hidden.visible = false;
+    scene.add(hidden);
+    root.position.x = 10;
+    const order: Node[] = [];
+    const worlds: number[] = [];
+    scene.updateVisibleMatrixWorldAndVisit((node) => { order.push(node); worlds.push(worldX(node)); });
+    const expected: Node[] = [];
+    scene.traverseVisible((node) => expected.push(node));
+    expect(order).toEqual(expected);
+    expect(order).not.toContain(under);
+    // Each node is visited with its world matrix already current.
+    expect(worlds[order.indexOf(child)]).toBe(11);
+  });
 });
