@@ -1,5 +1,5 @@
 import { Box3, Matrix4, Vector3 } from "@math";
-import { GPUCamera, Mesh, Texture, TextureUsage, type Node, type ReflectionUndersides, type Renderer } from "@gpu";
+import { GPUCamera, Mesh, Texture, TextureUsage, type Node, type OcclusionQueryPool, type ReflectionUndersides, type Renderer } from "@gpu";
 import { ReflectionViews } from "@engine/render/ReflectionViews";
 
 /** The reflection renders at this share of the screen size. */
@@ -29,6 +29,8 @@ export const GLASS_REFLECTION_PLANES = [0, 1, MAX_GLASS_PLANES] as const;
 const GLASS_CLIP_OFFSET = 0.02;
 /** How far a glass mesh's vertices may stray from its plane and still mirror. */
 const GLASS_FLATNESS = 0.02;
+/** Frames glass keeps its reflection after it was last seen, so it does not flicker at a wall's edge. */
+export const GLASS_LINGER_FRAMES = 15;
 
 const REFLECTION_SAMPLER: GPUSamplerDescriptor = { magFilter: 'linear', minFilter: 'linear', addressModeU: 'clamp-to-edge', addressModeV: 'clamp-to-edge' };
 
@@ -197,6 +199,23 @@ interface WaterSurface {
   material: Mesh['material'];
   box: Box3;
   plane: WaterPlane;
+  /** Glass: the mesh, whose drawn samples say whether it shows. */
+  mesh?: Mesh;
+}
+
+/**
+ * Whether glass shows this frame: some of it passed the depth test (nothing
+ * opaque hid all of it) in a frame read back within GLASS_LINGER_FRAMES
+ * (`seen` holds the frame it last did, by mesh). Occlusion queries only tell
+ * none from some, not how much. Before any frame is read back, all glass
+ * counts as showing.
+ */
+export function glassShows(mesh: Mesh, occlusion: Pick<OcclusionQueryPool, 'samples'> | null, seen: Map<Mesh, number>, frame: number): boolean {
+  const samples = occlusion?.samples(mesh);
+  if (samples === undefined) return true;
+  if (samples > 0) seen.set(mesh, frame);
+  const last = seen.get(mesh);
+  return last !== undefined && frame - last <= GLASS_LINGER_FRAMES;
 }
 
 /**
@@ -252,6 +271,11 @@ export class GpuPlanarReflections {
   private readonly glass: WaterSurface[] = [];
   /** Each glass material's plane, or null when its meshes are curved or lie in more than one. */
   private readonly glassPlane = new Map<Mesh['material'], WaterPlane | null>();
+  /** The frame each glass mesh last drew enough to reflect. */
+  private readonly glassSeen = new Map<Mesh, number>();
+  private frame = 0;
+  /** Glass planes reflected last frame. */
+  glassPlanesDrawn = 0;
   private readonly camera = new GPUCamera(55, 1, 0.1, 1000, true);
   private readonly matrix = new Matrix4();
   private readonly projection = new Matrix4();
@@ -304,7 +328,9 @@ export class GpuPlanarReflections {
       return;
     }
     if (!known) this.glassPlane.set(material, plane);
-    this.glass.push({ room, material, box, plane });
+    // Only glass that draws (nothing opaque hides it) is worth a reflection.
+    mesh.queryOcclusion = true;
+    this.glass.push({ room, material, box, plane, mesh });
   }
 
   clear(): void {
@@ -312,8 +338,11 @@ export class GpuPlanarReflections {
     for (const material of this.active) this.setReflection(material, null, null);
     this.active.clear();
     this.surfaces.length = 0;
+    for (const surface of this.glass) if (surface.mesh) surface.mesh.queryOcclusion = false;
     this.glass.length = 0;
     this.glassPlane.clear();
+    this.glassSeen.clear();
+    this.glassPlanesDrawn = 0;
     this.planes = [];
   }
 
@@ -333,8 +362,10 @@ export class GpuPlanarReflections {
   update(renderer: Renderer, camera: GPUCamera, visible: ReadonlySet<string | number> | undefined, width: number, height: number): void {
     const planes = this.enabled ? pickWaterPlanes(this.surfaces, camera, visible) : [];
     this.planes = planes;
-    const glass = this.glassSurfaces();
+    this.frame++;
+    const glass = this.glassPlanes > 0 ? this.glassSurfaces().filter((surface) => glassShows(surface.mesh!, renderer.occlusion, this.glassSeen, this.frame)) : [];
     const glassPlanes = glass.length ? pickGlassPlanes(glass, camera, visible, this.glassPlanes) : [];
+    this.glassPlanesDrawn = glassPlanes.length;
     const eye = camera.position;
     const want = new Map<Mesh['material'], { plane: WaterPlane | null; target: Texture }>();
     let index = 0;
