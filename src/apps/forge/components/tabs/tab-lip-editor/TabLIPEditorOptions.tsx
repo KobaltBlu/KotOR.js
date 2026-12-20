@@ -250,8 +250,9 @@ export const TabLIPEditorOptions = function (props: TabLIPEditorOptionsProps) {
               onChange={onPreviewHeadChange}
               value={headSelectValue}
             >
-              {headList.map((head: string) => (
-                <option key={head} value={head}>{head}</option>
+              {headList.map((head: string, index: number) => (
+                // heads.2da repeats some names, so the name alone isn't a unique key.
+                <option key={`${index}:${head}`} value={head}>{head}</option>
               ))}
             </ForgeSelect>
           ) : (

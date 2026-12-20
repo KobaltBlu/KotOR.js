@@ -387,24 +387,7 @@ export class GameInitializer {
   static async LoadGameAudioResources( folder: string ){
     KotOR.PerformanceMonitor.start(`GameInitializer.LoadGameAudioResources[${folder}]`);
     try{
-      const files = await KotOR.GameFileSystem.readdir(folder, {recursive: true})
-      for(let i = 0, len = files.length; i < len; i++){
-        let f = files[i];
-        let _parsed = path.parse(f);
-        let ext = _parsed.ext.substr(1,  _parsed.ext.length);
-
-        if(typeof KotOR.ResourceTypes[ext] != 'undefined'){
-          KotOR.ResourceLoader.setResource(KotOR.ResourceTypes[ext], _parsed.name.toLowerCase(), {
-            inArchive: false,
-            file: f,
-            resref: _parsed.name,
-            resid: KotOR.ResourceTypes[ext],
-            ext: ext,
-            offset: 0,
-            length: 0
-          });
-        }
-      }
+      await KotOR.GameFolderLoader.indexStreamAudio(folder);
     }catch(e){
       console.warn(`GameInitializer.LoadGameAudioResources[${folder}]: Failed to load game audio resources`);
       console.error(e);
@@ -415,28 +398,7 @@ export class GameInitializer {
   static async LoadOverride(){
     KotOR.PerformanceMonitor.start('GameInitializer.LoadOverride');
     try{
-      const files = await KotOR.GameFileSystem.readdir('Override', {recursive: false});
-      const validOverrideFiles = files
-        .map(f => {
-          const _parsed = path.parse(f);
-          const ext = _parsed.ext.substr(1, _parsed.ext.length)?.toLocaleLowerCase();
-          return { f, _parsed, resId: KotOR.ResourceTypes[ext] };
-        })
-        .filter(({ resId }) => typeof resId !== 'undefined');
-
-      // Templates, scripts and 2DAs are looked up synchronously, so read those now.
-      // Everything else is only registered and read the first time it's requested.
-      const readNow = new Set<number>([...KotOR.ResourceLoader.TemplateTypes, KotOR.ResourceTypes['2da']]);
-      for(const { f, _parsed, resId } of validOverrideFiles){
-        if(!readNow.has(resId)){
-          KotOR.ResourceLoader.registerOverrideFile(resId, _parsed.name, f);
-        }
-      }
-      await Promise.all(validOverrideFiles.filter(({ resId }) => readNow.has(resId)).map(({ f, _parsed, resId }) => fsLimit(async () => {
-        const buffer = await KotOR.GameFileSystem.readFile(f);
-        if(!buffer || !buffer.length) return;
-        KotOR.ResourceLoader.setCache(KotOR.CacheScope.OVERRIDE, resId, _parsed.name.toLocaleLowerCase(), buffer);
-      })));
+      await KotOR.GameFolderLoader.loadOverride();
     }catch(e){
       console.warn('GameInitializer.LoadOverride: Failed to load override');
       console.error(e);

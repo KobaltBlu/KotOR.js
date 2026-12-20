@@ -152,6 +152,7 @@ export class ForgeInitializer {
     KotOR.PerformanceMonitor.start('configclient');
     await KotOR.ConfigClient.Init(KotOR.configClientDefaults);
     KotOR.PerformanceMonitor.stop('configclient');
+    KotOR.BootTimeline.mark('forge config');
 
     if(options?.loadGameData === false){
       return false;
@@ -161,6 +162,8 @@ export class ForgeInitializer {
   }
 
   static async LoadGameData(): Promise<boolean> {
+    KotOR.GameFolderLoader.clearKeptListings();
+    ForgeInitializer.#streamAudioStarted = false;
 
     ForgeInitializer.SetLoadingMessage("Loading Keys");
     KotOR.PerformanceMonitor.start('keys');
@@ -169,25 +172,24 @@ export class ForgeInitializer {
     if(!keysLoaded){
       return false;
     }
+    KotOR.BootTimeline.mark('keys');
 
     await ForgeInitializer.tryStep('globalcache', async () => {
       await KotOR.ResourceLoader.InitGlobalCache();
     });
+    KotOR.BootTimeline.mark('global cache');
 
     ForgeInitializer.SetLoadingMessage("Loading Game Resources");
     await ForgeInitializer.tryStep('gameresources', async () => {
       await ForgeInitializer.LoadGameResources();
     });
-
-    ForgeInitializer.SetLoadingMessage("Loading JRL File");
-    await ForgeInitializer.tryStep('journal', async () => {
-      await KotOR.JournalManager.LoadJournal();
-    });
+    KotOR.BootTimeline.mark('game resources');
 
     ForgeInitializer.SetLoadingMessage("Loading TLK File");
     await ForgeInitializer.tryStep('tlk', async () => {
-      await KotOR.TLKManager.LoadTalkTable();
+      await KotOR.TLKManager.LoadTalkTable(true);
     });
+    KotOR.BootTimeline.mark('tlk');
 
     ForgeInitializer.SetLoadingMessage("Initializing Controls");
     try{
@@ -212,15 +214,7 @@ export class ForgeInitializer {
       KotOR.GameState.AutoPauseManager.Init();
       KotOR.GameState.GlobalVariableManager.Init();
     });
-
-    await ForgeInitializer.tryStep('planetary', async () => {
-      await KotOR.GameState.Planetary.Init();
-    });
-
-    ForgeInitializer.SetLoadingMessage("Initializing SaveGame Folder");
-    await ForgeInitializer.tryStep('saves', async () => {
-      await KotOR.SaveGame.GetSaveGames();
-    });
+    KotOR.BootTimeline.mark('rules, ini');
 
     try{
       KotOR.VideoEffectManager.Init2DA(KotOR.TwoDAManager.datatables.get('videoeffects') as any);
@@ -229,6 +223,56 @@ export class ForgeInitializer {
     }
 
     return true;
+  }
+
+  static #streamAudioStarted = false;
+
+  /**
+   * Index the stream audio folders. They are large, and walking them while the
+   * archives load only slows the archives down, so this starts once the shell
+   * is up. Voice-over lookups wait for it, and the explorer's stream groups
+   * reuse the same walk.
+   */
+  static StartStreamAudioIndexing(): void {
+    if(ForgeInitializer.#streamAudioStarted) return;
+    ForgeInitializer.#streamAudioStarted = true;
+    Promise.all([
+      ForgeInitializer.LoadGameAudioResources('StreamMusic'), 
+      ForgeInitializer.LoadGameAudioResources('StreamSounds'), 
+      ForgeInitializer.LoadGameAudioResources(KotOR.GameState.GameKey != KotOR.GameEngineType.TSL ? 'StreamWaves' : 'StreamVoice'),
+    ]).then(() => KotOR.BootTimeline.mark('stream audio indexed'));
+  }
+
+  /**
+   * Game state no editor reads at startup: the journal, the galaxy map and the
+   * save list. Loaded once the browser is idle after the shell is up.
+   */
+  static ScheduleDeferredData(): Promise<void> {
+    return new Promise<void>((resolve) => {
+      const run = () => {
+        ForgeInitializer.LoadDeferredData().finally(resolve);
+      };
+      if(typeof (window as any).requestIdleCallback === 'function'){
+        (window as any).requestIdleCallback(run, { timeout: 3000 });
+      }else{
+        setTimeout(run, 1000);
+      }
+    });
+  }
+
+  static async LoadDeferredData(): Promise<void> {
+    await Promise.all([
+      ForgeInitializer.tryStep('journal', async () => {
+        await KotOR.JournalManager.LoadJournal();
+      }),
+      ForgeInitializer.tryStep('planetary', async () => {
+        await KotOR.GameState.Planetary.Init();
+      }),
+      ForgeInitializer.tryStep('saves', async () => {
+        await KotOR.SaveGame.GetSaveGames(true);
+      }),
+    ]);
+    KotOR.BootTimeline.mark('deferred data');
   }
 
   private static async tryStep(label: string, fn: () => Promise<void>): Promise<void> {
@@ -248,9 +292,6 @@ export class ForgeInitializer {
       ForgeInitializer.LoadLips(), 
       ForgeInitializer.Load2DAs(), 
       ForgeInitializer.LoadTexturePacks(), 
-      ForgeInitializer.LoadGameAudioResources('streammusic'), 
-      ForgeInitializer.LoadGameAudioResources('streamsounds'), 
-      ForgeInitializer.LoadGameAudioResources(KotOR.GameState.GameKey != KotOR.GameEngineType.TSL ? 'streamwaves' : 'streamvoice')
     ];
     await Promise.all(promises);
   }
@@ -387,24 +428,8 @@ export class ForgeInitializer {
   static async LoadGameAudioResources( folder: string ){
     KotOR.PerformanceMonitor.start(`ForgeInitializer.LoadGameAudioResources[${folder}]`);
     try{
-      const files = await KotOR.GameFileSystem.readdir(folder, {recursive: true})
-      for(let i = 0, len = files.length; i < len; i++){
-        let f = files[i];
-        let _parsed = path.parse(f);
-        let ext = _parsed.ext.substr(1,  _parsed.ext.length);
-
-        if(typeof KotOR.ResourceTypes[ext] != 'undefined'){
-          KotOR.ResourceLoader.setResource(KotOR.ResourceTypes[ext], _parsed.name.toLowerCase(), {
-            inArchive: false,
-            file: f,
-            resref: _parsed.name,
-            resid: KotOR.ResourceTypes[ext],
-            ext: ext,
-            offset: 0,
-            length: 0
-          });
-        }
-      }
+      // The resource explorer lists these folders next; keep the listing so they're walked once.
+      await KotOR.GameFolderLoader.indexStreamAudio(folder, { keepListing: true });
     }catch(e){
       console.warn(`ForgeInitializer.LoadGameAudioResources[${folder}]: Failed to load game audio resources`);
       console.error(e);
@@ -415,25 +440,13 @@ export class ForgeInitializer {
   static async LoadOverride(){
     KotOR.PerformanceMonitor.start('ForgeInitializer.LoadOverride');
     try{
-      const files = await KotOR.GameFileSystem.readdir('Override', {recursive: false});
-      const validOverrideFiles = files
-        .map(f => {
-          const _parsed = path.parse(f);
-          const ext = _parsed.ext.substr(1, _parsed.ext.length)?.toLocaleLowerCase();
-          return { f, _parsed, resId: KotOR.ResourceTypes[ext] };
-        })
-        .filter(({ resId }) => typeof resId !== 'undefined');
-
-      await Promise.all(validOverrideFiles.map(async ({ f, _parsed, resId }) => {
-        const buffer = await KotOR.GameFileSystem.readFile(f);
-        if(!buffer || !buffer.length) return;
-        KotOR.ResourceLoader.setCache(KotOR.CacheScope.OVERRIDE, resId, _parsed.name.toLocaleLowerCase(), buffer);
-      }));
+      await KotOR.GameFolderLoader.loadOverride();
     }catch(e){
       console.warn('ForgeInitializer.LoadOverride: Failed to load override');
       console.error(e);
     }
     KotOR.PerformanceMonitor.stop('ForgeInitializer.LoadOverride');
   }
+
 
 }

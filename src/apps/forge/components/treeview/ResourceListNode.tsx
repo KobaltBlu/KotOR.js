@@ -18,7 +18,7 @@ export const ResourceListNode = memo(function ResourceListNode(props: ResourceLi
   const [openState, setOpenState] = useState<boolean>(node.open);
   const [loadingChildren, setLoadingChildren] = useState<boolean>(false);
 
-  const hasLazyChildren = !!node.data?.lazyArchive && !node.data?.lazyLoaded;
+  const hasLazyChildren = node.hasPendingChildren || (!!node.data?.lazyArchive && !node.data?.lazyLoaded);
   const isFolder = hasLazyChildren || (node.nodes && node.nodes.length > 0);
   const hasChildren = isFolder;
 

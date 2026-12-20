@@ -2,10 +2,28 @@ import { EditorFile } from "@apps/forge/EditorFile";
 import { EventListenerModel } from "@apps/forge/EventListenerModel";
 import { TabStoreState } from "@apps/forge/interfaces/TabStoreState";
 import { 
-  TabBIKPlayerState, TabGFFEditorState, TabHexEditorState, TabImageViewerState, TabModelViewerState, 
-  TabModuleEditorState, TabQuickStartState, TabSSFEditorState, TabTLKEditorState, TabTwoDAEditorState, 
-  TabDLGEditorState, TabUTCEditorState, TabUTDEditorState, TabUTPEditorState, TabSaveGameEditorState, TabState
+  TabAREEditorState, TabBIKPlayerState, TabDLGEditorState, TabERFEditorState, TabGFFEditorState, TabGUIEditorState,
+  TabHexEditorState, TabIFOEditorState, TabImageViewerState, TabJRLEditorState, TabLIPEditorState, TabLYTEditorState,
+  TabModelViewerState, TabPTHEditorState, TabQuickStartState, TabSaveGameEditorState, TabSSFEditorState, TabTextEditorState,
+  TabTLKEditorState, TabTwoDAEditorState, TabUTCEditorState, TabUTDEditorState, TabUTEEditorState, TabUTIEditorState,
+  TabUTMEditorState, TabUTPEditorState, TabUTSEditorState, TabUTTEditorState, TabUTWEditorState, TabWOKEditorState, TabState
 } from "@apps/forge/states/tabs";
+
+type RestorableTab = new (options: { editorFile?: EditorFile }) => TabState;
+
+/**
+ * The tabs that reopen after a reload, by saved type. The module editor is
+ * left out: it's restored with its project, never from the saved tabs.
+ * Built on first use: the tab modules import this one, so they aren't ready yet
+ * when it loads.
+ */
+const restorableTab = (type: string): RestorableTab | undefined => ({
+  TabAREEditorState, TabBIKPlayerState, TabDLGEditorState, TabERFEditorState, TabGFFEditorState, TabGUIEditorState,
+  TabHexEditorState, TabIFOEditorState, TabImageViewerState, TabJRLEditorState, TabLIPEditorState, TabLYTEditorState,
+  TabModelViewerState, TabPTHEditorState, TabQuickStartState, TabSaveGameEditorState, TabSSFEditorState, TabTextEditorState,
+  TabTLKEditorState, TabTwoDAEditorState, TabUTCEditorState, TabUTDEditorState, TabUTEEditorState, TabUTIEditorState,
+  TabUTMEditorState, TabUTPEditorState, TabUTSEditorState, TabUTTEditorState, TabUTWEditorState, TabWOKEditorState,
+} as Record<string, RestorableTab>)[type];
 
 export type TabManagerEventListenerTypes =
   'onTabAdded'|'onTabRemoved'|'onTabShow'|'onTabHide'|'onTabsReordered';
@@ -190,81 +208,9 @@ export class EditorTabManager extends EventListenerModel {
       tabState.file = EditorFile.revive(tabState.file as Partial<EditorFile>);
       console.log('file', tabState.file);
     }
-    switch(tabState.type){
-      case 'TabQuickStartState':
-        this.addTab(
-          new TabQuickStartState({editorFile: tabState.file})
-        );
-      break;
-      case 'TabImageViewerState':
-        this.addTab(
-          new TabImageViewerState({editorFile: tabState.file})
-        );
-      break;
-      case 'TabModelViewerState':
-        this.addTab(
-          new TabModelViewerState({editorFile: tabState.file})
-        );
-      break;
-      case 'TabGFFEditorState':
-        this.addTab(
-          new TabGFFEditorState({editorFile: tabState.file})
-        );
-      break;
-      case 'TabModuleEditorState':
-        // Restored via project settings.module_editor.open when a project is opened.
-        // Never restore from global open_tabs.
-      break;
-      case 'TabTwoDAEditorState':
-        this.addTab(
-          new TabTwoDAEditorState({editorFile: tabState.file})
-        );
-      break;
-      case 'TabSSFEditorState':
-        this.addTab(
-          new TabSSFEditorState({editorFile: tabState.file})
-        );
-      break;
-      case 'TabTLKEditorState':
-        this.addTab(
-          new TabTLKEditorState({editorFile: tabState.file})
-        );
-      break;
-      case 'TabHexEditorState':
-        this.addTab(
-          new TabHexEditorState({editorFile: tabState.file})
-        );
-      break;
-      case 'TabUTCEditorState':
-        this.addTab(
-          new TabUTCEditorState({editorFile: tabState.file})
-        );
-      break;
-      case 'TabDLGEditorState':
-        this.addTab(
-          new TabDLGEditorState({editorFile: tabState.file})
-        );
-      break;
-      case 'TabUTDEditorState':
-        this.addTab(
-          new TabUTDEditorState({editorFile: tabState.file})
-        );
-      break;
-      case 'TabUTPEditorState':
-        this.addTab(
-          new TabUTPEditorState({editorFile: tabState.file})
-        );
-      break;
-      case 'TabSaveGameEditorState':
-        this.addTab(
-          new TabSaveGameEditorState({editorFile: tabState.file})
-        );
-      break;
-      case 'TabBIKPlayerState':
-        this.addTab(
-          new TabBIKPlayerState({editorFile: tabState.file})
-        );
-      break;
+    const Tab = restorableTab(tabState.type);
+    if(Tab){
+      this.addTab(new Tab({editorFile: tabState.file}));
     }
   }
 

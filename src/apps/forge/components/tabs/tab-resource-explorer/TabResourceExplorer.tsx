@@ -42,7 +42,8 @@ export const TabResourceExplorer = function(props: TabResourceExplorerProps){
       .replace(/^\/+|\/+$/g, '');
   };
 
-  const collectNodeResources = useCallback((node: FileBrowserNode, basePath = ''): Array<{ relativePath: string; path: string }> => {
+  const collectNodeResources = useCallback(async (node: FileBrowserNode, basePath = ''): Promise<Array<{ relativePath: string; path: string }>> => {
+    await node.ensureChildren();
     if (node.type === 'resource' && node.data?.path) {
       return [{
         relativePath: joinRelativePath(basePath, node.name),
@@ -53,7 +54,7 @@ export const TabResourceExplorer = function(props: TabResourceExplorerProps){
     const nextBase = node.type === 'group' ? joinRelativePath(basePath, node.name) : basePath;
     let results: Array<{ relativePath: string; path: string }> = [];
     for (const child of node.nodes || []) {
-      results = results.concat(collectNodeResources(child, nextBase));
+      results = results.concat(await collectNodeResources(child, nextBase));
     }
     return results;
   }, []);
@@ -137,13 +138,13 @@ export const TabResourceExplorer = function(props: TabResourceExplorerProps){
       await exportEntries([{ relativePath: node.name, path: node.data?.path }], baseName);
       return;
     }
-    await exportEntries(collectNodeResources(node), baseName);
+    await exportEntries(await collectNodeResources(node), baseName);
   }, [collectNodeResources, exportEntries]);
 
   const handleExportAllFromNode = useCallback(async (node: FileBrowserNode) => {
     const exportRoot = node.type === 'resource' && node.parent ? node.parent : node;
     const baseName = (exportRoot.name || 'resource-export').replace(/[\\/:*?"<>|]/g, '_');
-    await exportEntries(collectNodeResources(exportRoot), baseName);
+    await exportEntries(await collectNodeResources(exportRoot), baseName);
   }, [collectNodeResources, exportEntries]);
 
   const onNodeContextMenu = useCallback((event: React.MouseEvent, node: FileBrowserNode) => {
@@ -270,6 +271,7 @@ export const TabResourceExplorer = function(props: TabResourceExplorerProps){
   }, [handleExportNode, handleExportAllFromNode, showContextMenu]);
 
   const onNodeToggle = useCallback(async (node: FileBrowserNode) => {
+    await node.ensureChildren();
     if (node.data?.lazyArchive && !node.data?.lazyLoaded) {
       await TabResourceExplorerState.ExpandLazyArchiveNode(node);
     }

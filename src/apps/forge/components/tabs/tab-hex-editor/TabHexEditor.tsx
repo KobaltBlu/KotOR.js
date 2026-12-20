@@ -18,6 +18,7 @@ import {
 } from "@apps/forge/components/tabs/tab-hex-editor/hexEditorFormat";
 
 import { forgeHexSettings } from "@apps/forge/settings/forgeEditorsSettings";
+import "@/apps/forge/components/tabs/tab-hex-editor/TabHexEditor.scss";
 
 const ROW_HEIGHT = 22;
 const OVERSCAN_ROWS = 6;

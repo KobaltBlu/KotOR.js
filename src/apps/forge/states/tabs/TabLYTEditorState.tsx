@@ -282,12 +282,13 @@ export class TabLYTEditorState extends TabState {
   }
 
   selectRoom(index: number): void {
-    this.ui3DRenderer.transformControls.detach();
+    // A tab restored in the background loads before its canvas, and its transform controls, exist.
+    this.ui3DRenderer.transformControls?.detach();
     this.selectedRoomIndex = index;
 
     const entry = this.roomEntries[index];
     if (entry?.model) {
-      this.ui3DRenderer.transformControls.attach(entry.model);
+      this.ui3DRenderer.transformControls?.attach(entry.model);
     }
 
     this.processEventListener('onRoomSelected', [index]);
@@ -423,7 +424,7 @@ export class TabLYTEditorState extends TabState {
   animate(delta: number = 0): void {
     if (this.selectedRoomIndex >= 0) {
       const entry = this.roomEntries[this.selectedRoomIndex];
-      if (entry?.model && this.ui3DRenderer.transformControls.object === entry.model) {
+      if (entry?.model && this.ui3DRenderer.transformControls?.object === entry.model) {
         const p = entry.lytRoom.position, m = entry.model.position;
         if (p.x !== m.x || p.y !== m.y || p.z !== m.z) {
           setLytPosition(p, m);
