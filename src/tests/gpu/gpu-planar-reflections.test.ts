@@ -9,7 +9,7 @@
 import { describe, expect, it } from "@jest/globals";
 import { Box3, Matrix4, Vector3, Vector4 } from "@math";
 import { GPUCamera, Geometry, Material, Mesh, Node, createShaderComposer } from "@gpu";
-import { GLASS_REFLECTION_PLANES, GpuPlanarReflections, MAX_WATER_PLANES, flatPlane, horizontalPlane, mirroredCameraMatrix, obliqueProjection, pickGlassPlanes, pickWaterPlane, pickWaterPlanes, planeFacing, viewSpacePlane, waterLevel, waterPlane } from "@engine/render/gpu/GpuPlanarReflections";
+import { GLASS_REFLECTION_PLANES, GpuPlanarReflections, MAX_WATER_PLANES, flatPlane, glassPanes, horizontalPlane, mirroredCameraMatrix, obliqueProjection, pickGlassPlanes, pickWaterPlane, pickWaterPlanes, planeFacing, viewSpacePlane, waterLevel, waterPlane } from "@engine/render/gpu/GpuPlanarReflections";
 import odysseyStaticSource from "@engine/render/gpu/shaders/odysseyStatic.wgsl";
 
 function project(camera: GPUCamera, p: Vector3, matrix = camera.viewProjectionMatrix): Vector3 {
@@ -180,6 +180,53 @@ describe("planar reflections", () => {
     expect(reflections.surfaceCount).toBe(0);
     reflections.clear();
     expect(reflections.glassSurfaceCount).toBe(0);
+  });
+
+  it("find the flat panes of a bay window, and give up on a curved one", () => {
+    // Three panes, the outer two turned 30 degrees: two triangles each.
+    const c = Math.cos(Math.PI / 6), s = Math.sin(Math.PI / 6);
+    const points = [
+      [-2, 0, 0], [0, 0, 0], [0, 0, 2], [-2, 0, 2],
+      [-2 - 2 * c, -2 * s, 0], [-2 - 2 * c, -2 * s, 2],
+      [2, 0, 0], [2, 0, 2], [2 + 2 * c, -2 * s, 0], [2 + 2 * c, -2 * s, 2],
+    ].map(([x, y, z]) => new Vector3(x, y, z));
+    // Middle pane split between the first and last triangles, plus a sliver.
+    const index = [0, 1, 2, 4, 0, 3, 1, 6, 7, 4, 3, 5, 6, 8, 9, 0, 2, 3, 1, 1, 2];
+    const panes = glassPanes(points, index, 0, index.length)!;
+    expect(panes.map((pane) => pane.triangles)).toEqual([[0, 2, 5, 6], [1, 3], [4]]);
+    expect(Math.abs(panes[0].plane.normal.y)).toBeCloseTo(1);
+    expect(glassPanes(points, index, 0, index.length, 2)).toBeNull();
+    expect(glassPanes(points, [0, 0, 0], 0, 3)).toBeNull();
+  });
+
+  it("split a bay window into a mesh and material per pane, and put it back on clear", () => {
+    const geometry = new Geometry();
+    geometry.setAttribute('position', new Float32Array([0, 0, 0, 2, 0, 0, 2, 0, 2, 2, 0, 0, 3, -1, 0, 3, -1, 2, 2, 0, 2, 0, 0, 2]), 3);
+    // Triangles: front, side, side, front.
+    geometry.setIndex([0, 1, 2, 3, 4, 5, 3, 5, 6, 0, 2, 7]);
+    const source = new Material(); source.transparent = true; source.defines.USE_ENVMAP = true; source.params[3] = 0.5;
+    const window = new Mesh(geometry, source);
+    const room = new Node();
+    room.add(window);
+    const reflections = new GpuPlanarReflections({} as GPUDevice);
+    reflections.addRoom("room", room);
+    expect(reflections.glassSurfaceCount).toBe(2);
+    expect(Array.from(geometry.index!)).toEqual([0, 1, 2, 0, 2, 7, 3, 4, 5, 3, 5, 6]);
+    expect(window.drawRange).toEqual({ start: 0, count: 6 });
+    expect(window.material).not.toBe(source);
+    expect(window.material.params[3]).toBe(0.5);
+    const pane = window.children[0] as Mesh;
+    expect(pane.geometry).toBe(geometry);
+    expect(pane.drawRange).toEqual({ start: 6, count: 6 });
+    expect(pane.queryOcclusion).toBe(true);
+    // The model changes the original material: the panes follow.
+    source.params[3] = 0.25; source.markDataChanged();
+    reflections.update({ occlusion: null } as never, new GPUCamera(55, 1, 0.1, 100, true), undefined, 4, 4);
+    expect(pane.material.params[3]).toBe(0.25);
+    reflections.clear();
+    expect(window.material).toBe(source);
+    expect(window.drawRange).toBeNull();
+    expect(window.children.length).toBe(0);
   });
 
   it("read glass reflections unrippled, without the water plane test", () => {

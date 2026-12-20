@@ -1,5 +1,5 @@
 import { Box3, Matrix4, Vector3 } from "@math";
-import { GPUCamera, Mesh, Texture, TextureUsage, type Node, type OcclusionQueryPool, type ReflectionUndersides, type Renderer } from "@gpu";
+import { GPUCamera, Material, Mesh, Texture, TextureUsage, type Node, type OcclusionQueryPool, type ReflectionUndersides, type Renderer } from "@gpu";
 import { ReflectionViews } from "@engine/render/ReflectionViews";
 
 /** The reflection renders at this share of the screen size. */
@@ -31,6 +31,8 @@ const GLASS_CLIP_OFFSET = 0.02;
 const GLASS_FLATNESS = 0.02;
 /** Frames glass keeps its reflection after it was last seen, so it does not flicker at a wall's edge. */
 export const GLASS_LINGER_FRAMES = 15;
+/** A window mesh of more flat panes than this (a curved one) does not mirror. */
+export const MAX_GLASS_PANES = 8;
 
 const REFLECTION_SAMPLER: GPUSamplerDescriptor = { magFilter: 'linear', minFilter: 'linear', addressModeU: 'clamp-to-edge', addressModeV: 'clamp-to-edge' };
 
@@ -133,6 +135,96 @@ export function flatPlane(points: readonly Vector3[]): WaterPlane | null {
   const constant = -normal.dot(a);
   for (const p of points) if (Math.abs(normal.dot(p) + constant) > GLASS_FLATNESS) return null;
   return { normal, constant };
+}
+
+/** A flat pane of a window mesh: its plane and the triangles in it. */
+export interface GlassPane {
+  plane: WaterPlane;
+  /** Triangle numbers within the indices read. */
+  triangles: number[];
+}
+
+function onPlane(plane: WaterPlane, point: Vector3): boolean {
+  return Math.abs(plane.normal.dot(point) + plane.constant) <= GLASS_FLATNESS;
+}
+
+/**
+ * The flat panes the indexed triangles `index[start .. start + count)` of
+ * `points` make (a bay window of panes at slight angles to each other), or
+ * null when there are more than `max` (a curved window) or none.
+ */
+export function glassPanes(points: readonly Vector3[], index: ArrayLike<number>, start: number, count: number, max = MAX_GLASS_PANES): GlassPane[] | null {
+  const panes: GlassPane[] = [];
+  const slivers: number[] = [];
+  const edge = new Vector3();
+  for (let t = 0; t * 3 + 2 < count; t++) {
+    const a = points[index[start + t * 3]], b = points[index[start + t * 3 + 1]], c = points[index[start + t * 3 + 2]];
+    if (!a || !b || !c) return null;
+    const normal = new Vector3().subVectors(b, a).cross(edge.subVectors(c, a));
+    if (normal.lengthSq() < 1e-12) { slivers.push(t); continue; }
+    normal.normalize();
+    const pane = panes.find((p) => Math.abs(p.plane.normal.dot(normal)) > SAME_NORMAL && onPlane(p.plane, a) && onPlane(p.plane, b) && onPlane(p.plane, c));
+    if (pane) { pane.triangles.push(t); continue; }
+    if (panes.length === max) return null;
+    panes.push({ plane: { normal, constant: -normal.dot(a) }, triangles: [t] });
+  }
+  if (!panes.length) return null;
+  // Triangles with no area draw nothing: any pane will do.
+  panes[0].triangles.push(...slivers);
+  return panes;
+}
+
+/** Copy of `source` (render state, values and textures) for one pane of its glass. */
+export function copyMaterial(source: Material, target = new Material()): Material {
+  target.name = source.name;
+  target.shader = source.shader;
+  // The pane's own reflection stays on.
+  const planar = target.defines.USE_PLANAR_REFLECTION;
+  target.defines = { ...source.defines };
+  if (planar) target.defines.USE_PLANAR_REFLECTION = planar;
+  else delete target.defines.USE_PLANAR_REFLECTION;
+  target.constants = { ...source.constants };
+  target.transparent = source.transparent;
+  target.blending = source.blending;
+  target.depthTest = source.depthTest;
+  target.depthWrite = source.depthWrite;
+  target.colorWrite = source.colorWrite;
+  target.side = source.side;
+  target.visible = source.visible;
+  target.readsSceneDepth = source.readsSceneDepth;
+  target.readsSceneColor = source.readsSceneColor;
+  target.distortionMask = source.distortionMask;
+  target.reflectedGlow = source.reflectedGlow;
+  target.backdrop = source.backdrop;
+  target.markStateChanged();
+  copyMaterialData(source, target);
+  copyMaterialTextures(source, target);
+  return target;
+}
+
+function copyMaterialData(source: Material, target: Material): void {
+  target.color.copy(source.color);
+  target.opacity = source.opacity;
+  target.alphaTest = source.alphaTest;
+  target.params.set(source.params);
+  target.markDataChanged();
+}
+
+/** Every texture but the pane's own reflection. */
+function copyMaterialTextures(source: Material, target: Material): void {
+  for (const slot of [...target.textures.keys()]) if (slot !== 'reflectionMap' && !source.textures.has(slot)) target.textures.delete(slot);
+  for (const [slot, texture] of source.textures) if (slot !== 'reflectionMap') target.textures.set(slot, texture);
+  target.textureVersion++;
+}
+
+/** A window mesh split into one mesh per pane, each with its own copy of the material. */
+interface GlassSplit {
+  mesh: Mesh;
+  source: Material;
+  drawRange: Mesh['drawRange'];
+  panes: { mesh: Mesh; material: Material }[];
+  /** The source's versions last copied (data, textures, state). */
+  versions: [number, number, number];
 }
 
 /** `plane` turned so that `point` is on its front side. */
@@ -273,6 +365,8 @@ export class GpuPlanarReflections {
   private readonly glassPlane = new Map<Mesh['material'], WaterPlane | null>();
   /** The frame each glass mesh last drew enough to reflect. */
   private readonly glassSeen = new Map<Mesh, number>();
+  /** Window meshes split into panes, put back on clear. */
+  private readonly splits: GlassSplit[] = [];
   private frame = 0;
   /** Glass planes reflected last frame. */
   glassPlanesDrawn = 0;
@@ -292,8 +386,10 @@ export class GpuPlanarReflections {
    */
   addRoom(name: string, group: Node): void {
     group.updateMatrixWorld(true);
-    group.traverse((node) => {
-      if (!(node instanceof Mesh)) return;
+    // Gathered first: splitting glass adds pane meshes to the tree.
+    const meshes: Mesh[] = [];
+    group.traverse((node) => { if (node instanceof Mesh) meshes.push(node); });
+    meshes.forEach((node) => {
       const material = node.material;
       if (!material.defines.USE_ENVMAP) return;
       if (!material.defines.USE_WATER) {
@@ -320,10 +416,23 @@ export class GpuPlanarReflections {
     const points: Vector3[] = [];
     geometry.forEachPosition((v) => { points.push(v.clone().applyMatrix4(mesh.matrixWorld)); });
     const plane = flatPlane(points);
+    if (!plane) {
+      // A window of flat panes at angles to each other: each pane gets a
+      // mesh and a material of its own, to mirror in its own plane.
+      const panes = geometry.index ? glassPanes(points, geometry.index, mesh.drawStart, mesh.drawCount) : null;
+      if (panes && panes.length > 1) this.splitGlass(room, mesh, panes, box);
+      else this.glassPlane.set(material, null);
+      return;
+    }
+    this.addPane(room, mesh, plane, box);
+  }
+
+  private addPane(room: string, mesh: Mesh, plane: WaterPlane, box: Box3): void {
+    const material = mesh.material;
     // Glass mirrors only where all of its material lies in one plane: the
     // reflection is the whole view mirrored in that plane.
     const known = this.glassPlane.get(material);
-    if (!plane || known === null || (known && !samePlaneEitherSide(known, plane))) {
+    if (known === null || (known && !samePlaneEitherSide(known, plane))) {
       this.glassPlane.set(material, null);
       return;
     }
@@ -333,6 +442,64 @@ export class GpuPlanarReflections {
     this.glass.push({ room, material, box, plane, mesh });
   }
 
+  /**
+   * Draw `mesh` as one mesh per pane: its indices are put in pane order,
+   * it draws the first pane and a child mesh each other one, each with a
+   * copy of the material that update() keeps in step with the original.
+   */
+  private splitGlass(room: string, mesh: Mesh, panes: GlassPane[], box: Box3): void {
+    const geometry = mesh.geometry;
+    const index = geometry.index!;
+    const start = mesh.drawStart;
+    const ordered: number[] = [];
+    for (const pane of panes) for (const t of pane.triangles) ordered.push(index[start + t * 3], index[start + t * 3 + 1], index[start + t * 3 + 2]);
+    index.set(ordered, start);
+    geometry.markDataChanged();
+    const source = mesh.material;
+    const split: GlassSplit = { mesh, source, drawRange: mesh.drawRange, panes: [], versions: [source.version, source.textureVersion, source.stateVersion] };
+    let offset = start;
+    panes.forEach((pane, i) => {
+      const material = copyMaterial(source);
+      const count = pane.triangles.length * 3;
+      let target = mesh;
+      if (i === 0) {
+        mesh.material = material;
+      } else {
+        target = new Mesh(geometry, material);
+        target.name = `${mesh.name}_pane${i}`;
+        target.bundleGroup = mesh.bundleGroup;
+        target.pickable = mesh.pickable;
+        target.renderOrder = mesh.renderOrder;
+        target.layers.mask = mesh.layers.mask;
+        target.lights = mesh.lights;
+        mesh.add(target);
+        target.updateMatrixWorld(true);
+      }
+      target.drawRange = { start: offset, count };
+      offset += count;
+      split.panes.push({ mesh: target, material });
+      this.addPane(room, target, pane.plane, box);
+    });
+    this.splits.push(split);
+  }
+
+  /** Keep each pane's material as its window's: the model and probes change the original. */
+  private syncSplits(): void {
+    for (const split of this.splits) {
+      const { source, versions } = split;
+      const data = source.version !== versions[0], textures = source.textureVersion !== versions[1], state = source.stateVersion !== versions[2];
+      for (const { mesh, material } of split.panes) {
+        if (state) copyMaterial(source, material);
+        else {
+          if (data) copyMaterialData(source, material);
+          if (textures) copyMaterialTextures(source, material);
+        }
+        if (mesh !== split.mesh) mesh.lights = split.mesh.lights;
+      }
+      split.versions = [source.version, source.textureVersion, source.stateVersion];
+    }
+  }
+
   clear(): void {
     ReflectionViews.clear();
     for (const material of this.active) this.setReflection(material, null, null);
@@ -340,6 +507,12 @@ export class GpuPlanarReflections {
     this.surfaces.length = 0;
     for (const surface of this.glass) if (surface.mesh) surface.mesh.queryOcclusion = false;
     this.glass.length = 0;
+    for (const { mesh, source, drawRange, panes } of this.splits) {
+      for (const pane of panes) if (pane.mesh !== mesh) mesh.remove(pane.mesh);
+      mesh.material = source;
+      mesh.drawRange = drawRange;
+    }
+    this.splits.length = 0;
     this.glassPlane.clear();
     this.glassSeen.clear();
     this.glassPlanesDrawn = 0;
@@ -363,6 +536,7 @@ export class GpuPlanarReflections {
     const planes = this.enabled ? pickWaterPlanes(this.surfaces, camera, visible) : [];
     this.planes = planes;
     this.frame++;
+    this.syncSplits();
     const glass = this.glassPlanes > 0 ? this.glassSurfaces().filter((surface) => glassShows(surface.mesh!, renderer.occlusion, this.glassSeen, this.frame)) : [];
     const glassPlanes = glass.length ? pickGlassPlanes(glass, camera, visible, this.glassPlanes) : [];
     this.glassPlanesDrawn = glassPlanes.length;
