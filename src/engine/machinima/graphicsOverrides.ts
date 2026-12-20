@@ -1,7 +1,7 @@
 import {
   INI_AMBIENT_OCCLUSION, INI_AUTO_EXPOSURE, INI_BLOOM, INI_CONTACT_SHADOWS, INI_GRASS, INI_GRASS_DISTANCE,
   INI_GRASS_QUALITY, INI_LENS_FLARES, INI_LIGHT_COUNT, INI_REFLECTION_PROBES, INI_SCREEN_SPACE_REFLECTIONS, INI_TEMPORAL_AA,
-  INI_TONE_MAPPING, INI_WATER_REFLECTIONS, INI_REFLECTION_UNDERSIDES,
+  INI_TONE_MAPPING, INI_WATER_REFLECTIONS, INI_REFLECTION_UNDERSIDES, INI_GLASS_REFLECTIONS,
 } from "@engine/render/gpu/enhancedGraphicsOptions";
 import { INI_VOLUMETRIC_FOG } from "@engine/render/gpu/volumetricFogOption";
 import { INI_ENHANCED_WATER, INI_WATER_FOAM, INI_WATER_REFRACTION, INI_WATER_RIPPLES } from "@engine/render/gpu/enhancedWaterOption";
@@ -17,7 +17,7 @@ import { INI_ENHANCED_WATER, INI_WATER_FOAM, INI_WATER_REFRACTION, INI_WATER_RIP
 
 /**
  * Track `graphics` names and the INI keys they set. Values are what the INI
- * stores: 0 = off, 1 = on, tone mapping 0–2, and light count 3, 6, 9 or 0 for
+ * stores: 0 = off, 1 = on, tone mapping and glass reflections 0–2, and light count 3, 6, 9 or 0 for
  * every light in reach.
  */
 export const GRAPHICS_KEYS = {
@@ -29,6 +29,7 @@ export const GRAPHICS_KEYS = {
   roomReflections: INI_REFLECTION_PROBES,
   waterReflections: INI_WATER_REFLECTIONS,
   reflectionUndersides: INI_REFLECTION_UNDERSIDES,
+  glassReflections: INI_GLASS_REFLECTIONS,
   enhancedWater: INI_ENHANCED_WATER,
   waterRefraction: INI_WATER_REFRACTION,
   waterRipples: INI_WATER_RIPPLES,
@@ -56,6 +57,7 @@ export const ALL_ENHANCED: Readonly<GraphicsOverrides> = Object.freeze({
   roomReflections: 1,
   waterReflections: 1,
   reflectionUndersides: 2,
+  glassReflections: 2,
   enhancedWater: 1,
   waterRefraction: 1,
   waterRipples: 1,
@@ -84,6 +86,7 @@ export const ORIGINAL_GRAPHICS: Readonly<GraphicsOverrides> = Object.freeze({
   roomReflections: 0,
   waterReflections: 0,
   reflectionUndersides: 0,
+  glassReflections: 0,
   enhancedWater: 0,
   waterRefraction: 0,
   waterRipples: 0,

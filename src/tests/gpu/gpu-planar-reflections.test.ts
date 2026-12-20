@@ -8,8 +8,8 @@
  */
 import { describe, expect, it } from "@jest/globals";
 import { Box3, Matrix4, Vector3, Vector4 } from "@math";
-import { GPUCamera, createShaderComposer } from "@gpu";
-import { MAX_WATER_PLANES, horizontalPlane, mirroredCameraMatrix, obliqueProjection, pickWaterPlane, pickWaterPlanes, viewSpacePlane, waterLevel, waterPlane } from "@engine/render/gpu/GpuPlanarReflections";
+import { GPUCamera, Geometry, Material, Mesh, Node, createShaderComposer } from "@gpu";
+import { GLASS_REFLECTION_PLANES, GpuPlanarReflections, MAX_WATER_PLANES, flatPlane, horizontalPlane, mirroredCameraMatrix, obliqueProjection, pickGlassPlanes, pickWaterPlane, pickWaterPlanes, planeFacing, viewSpacePlane, waterLevel, waterPlane } from "@engine/render/gpu/GpuPlanarReflections";
 import odysseyStaticSource from "@engine/render/gpu/shaders/odysseyStatic.wgsl";
 
 function project(camera: GPUCamera, p: Vector3, matrix = camera.viewProjectionMatrix): Vector3 {
@@ -125,5 +125,67 @@ describe("planar reflections", () => {
     expect(pickWaterPlanes([pool, sea, seaEdge], main)).toEqual([pool.plane, sea.plane]);
     expect(pickWaterPlanes([pool, sea], main, undefined, 1)).toEqual([pool.plane]);
     expect(MAX_WATER_PLANES).toBeGreaterThanOrEqual(2);
+  });
+
+  it("fit a window at any angle and refuse curved glass", () => {
+    const window = [new Vector3(3, 10, 0), new Vector3(7, 10, 0), new Vector3(7, 10, 3), new Vector3(3, 10, 3)];
+    const plane = flatPlane(window)!;
+    expect(plane).not.toBeNull();
+    expect(Math.abs(plane.normal.y)).toBeCloseTo(1, 6);
+    for (const p of window) expect(Math.abs(plane.normal.dot(p) + plane.constant)).toBeLessThan(1e-6);
+    const curved = [...window, new Vector3(5, 10.5, 1.5)];
+    expect(flatPlane(curved)).toBeNull();
+    expect(flatPlane([new Vector3(), new Vector3(1, 0, 0), new Vector3(2, 0, 0)])).toBeNull();
+  });
+
+  it("turn glass toward the eye on either side", () => {
+    const glass = { normal: new Vector3(0, 1, 0), constant: -10 };
+    expect(planeFacing(glass, new Vector3(0, 12, 0))).toBe(glass);
+    const flipped = planeFacing(glass, new Vector3(0, 4, 0));
+    expect(flipped.normal.y).toBe(-1);
+    expect(flipped.constant).toBe(10);
+  });
+
+  it("reflect the glass in view, nearest first, up to the option's count", () => {
+    const wall = (y: number, x0: number, x1: number) => ({ room: "room", box: new Box3(new Vector3(x0, y, 0), new Vector3(x1, y, 6)), plane: { normal: new Vector3(0, 1, 0), constant: -y } });
+    // The camera at (0, 0, 8) looks toward (10, 14): both windows face away from it, and still reflect.
+    const near = wall(10, 4, 12), far = wall(20, 8, 20);
+    const planes = pickGlassPlanes([far, near], main);
+    expect(planes.length).toBe(2);
+    expect(planes[0].normal.y).toBe(-1);
+    expect(planes[0].constant).toBe(10);
+    expect(pickGlassPlanes([far, near], main, undefined, 1).length).toBe(1);
+    expect(pickGlassPlanes([far, near], main, undefined, 0)).toEqual([]);
+    expect(GLASS_REFLECTION_PLANES).toEqual([0, 1, 3]);
+  });
+
+  it("mirror only glass that lies in one plane, and only with Glass Reflections on", () => {
+    const glass = (material: Material, points: number[][]) => {
+      const geometry = new Geometry();
+      geometry.setAttribute('position', new Float32Array(points.flat()), 3);
+      return new Mesh(geometry, material);
+    };
+    const pane = new Material(); pane.transparent = true; pane.defines.USE_ENVMAP = true;
+    const bent = new Material(); bent.transparent = true; bent.defines.USE_ENVMAP = true;
+    const solid = new Material(); solid.defines.USE_ENVMAP = true;
+    const room = new Node();
+    room.add(glass(pane, [[3, 10, 0], [7, 10, 0], [7, 10, 3]]));
+    room.add(glass(pane, [[8, 10, 0], [9, 10, 0], [9, 10, 3]]));
+    room.add(glass(bent, [[3, 12, 0], [7, 12, 0], [7, 12, 3]]));
+    room.add(glass(bent, [[3, 14, 0], [3, 18, 0], [3, 18, 3]]));
+    room.add(glass(solid, [[3, 10, 0], [7, 10, 0], [7, 10, 3]]));
+    const reflections = new GpuPlanarReflections({} as GPUDevice);
+    reflections.addRoom("room", room);
+    expect(reflections.glassSurfaceCount).toBe(2);
+    expect(reflections.surfaceCount).toBe(0);
+    reflections.clear();
+    expect(reflections.glassSurfaceCount).toBe(0);
+  });
+
+  it("read glass reflections unrippled, without the water plane test", () => {
+    const defines = { USE_NORMAL: true, USE_UV: true, USE_MAP: true, MAP_BINDING: 0, USE_ENVMAP: true, ENVMAP_BINDING: 2, USE_PLANAR_REFLECTION: true, REFLECTIONMAP_BINDING: 4 };
+    const glass = createShaderComposer().compose(odysseyStaticSource, defines);
+    expect(glass).toContain("env = planar_reflection(input.position.xy, vec3<f32>(0.0));");
+    expect(glass).not.toContain("planar_weight(input.worldPosition");
   });
 });

@@ -71,6 +71,8 @@ export const INI_CONTACT_SHADOWS = 'Graphics Options.Contact Shadows';
 export const INI_SCREEN_SPACE_REFLECTIONS = 'Graphics Options.Screen Space Reflections';
 export const INI_REFLECTION_PROBES = 'Graphics Options.Reflection Probes';
 export const INI_WATER_REFLECTIONS = 'Graphics Options.Water Reflections';
+/** Windows mirror the scene: 0 off, 1 the nearest window, 2 every window in view (up to three). */
+export const INI_GLASS_REFLECTIONS = 'Graphics Options.Glass Reflections';
 /**
  * How water reflections fill the gaps under level meshes made to be seen
  * from one side: 0 off (the sky shows through), 1 two-sided, 2 shadow fill.
@@ -164,6 +166,15 @@ export const ENHANCED_GRAPHICS_OPTIONS: EnhancedGraphicsOption[] = [
     description: 'Water mirrors the scene above it, characters included, rippling with the waves, instead of a generic reflection.',
     category: CATEGORY_REFLECTIONS,
     values: OFF_ON,
+    defaultValue: 0,
+    cost: 'High',
+  },
+  {
+    key: INI_GLASS_REFLECTIONS,
+    label: 'Glass Reflections',
+    description: 'Windows and other flat glass mirror the scene in front of them, characters included, instead of a generic reflection. Nearest mirrors the closest window in view; All mirrors up to three, each drawing the scene once more.',
+    category: CATEGORY_REFLECTIONS,
+    values: ['Off', 'Nearest', 'All'],
     defaultValue: 0,
     cost: 'High',
   },
