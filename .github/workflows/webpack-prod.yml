@@ -1,7 +1,19 @@
 name: NodeJS with Webpack - PROD
 
+# Run by hand to deploy master, or from the Release workflow, which deploys
+# the released tag.
 on:
-  workflow_dispatch
+  workflow_dispatch:
+  workflow_call:
+    inputs:
+      ref:
+        description: Git ref to build (defaults to the triggering ref)
+        type: string
+        default: ''
+
+concurrency:
+  group: webpack-prod
+  cancel-in-progress: false
 
 jobs:
   build:
@@ -13,6 +25,8 @@ jobs:
 
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
 
       - name: Use Node.js ${{ matrix.node-version }}
         uses: actions/setup-node@v4

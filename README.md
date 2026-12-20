@@ -49,11 +49,9 @@ The recent transition to TypeScript has brought many improvements to the codebas
 
 ## Desktop App
 
-Desktop builds for Windows, macOS and Linux are attached to the [GitHub releases](https://github.com/KobaltBlu/KotOR.js/releases). They are not code-signed, so each system asks for confirmation the first time:
+Windows builds are attached to the [GitHub releases](https://github.com/KobaltBlu/KotOR.js/releases): a portable Electron `.exe`, and a Tauri installer plus portable `.exe`. They are not code-signed, so if SmartScreen shows "Windows protected your PC", choose **More info**, then **Run anyway**.
 
-- **Windows:** if SmartScreen shows "Windows protected your PC", choose **More info**, then **Run anyway**.
-- **macOS:** open the app once, then go to **System Settings > Privacy & Security** and choose **Open Anyway**. If macOS says the app "is damaged", run `xattr -dr com.apple.quarantine /Applications/kotor-js.app` and open it again.
-- **Linux:** make the AppImage executable (`chmod +x kotor-js-*.AppImage`) and run it. Some distributions need `libfuse2` installed first.
+macOS and Linux builds are not provided. Build the app from source instead: follow [Getting Started](#getting-started-developer), then run `npm run electron:build` (Electron) or `npm run tauri:build` (Tauri, needs [Rust](https://rustup.rs) and the [Tauri prerequisites](https://tauri.app/start/prerequisites/)).
 
 ## Getting Started (Developer)
 
