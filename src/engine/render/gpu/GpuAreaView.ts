@@ -18,6 +18,7 @@ import { INI_AMBIENT_OCCLUSION, INI_CONTACT_SHADOWS, INI_SCREEN_SPACE_REFLECTION
 import { GpuTextureCache } from "@engine/render/gpu/GpuTextureCache";
 import { GameModels } from "@engine/render/gpu/GameModels";
 import { GpuOdysseyModel, type GpuOdysseyLight } from "@engine/render/gpu/GpuOdysseyModel";
+import { isTrapModelShown } from "@engine/render/gpu/trap-model-visibility";
 import { applyShadowTuning, GpuShadowSelector, stageShadows } from "@engine/render/gpu/GpuShadowLights";
 import { collectStaticModelLights, selectObjectLights, stageLights, stagePooledLights, type StagedLight } from "@engine/render/gpu/GpuSceneLights";
 import { GpuLightPool } from "@engine/render/gpu/GpuLightPool";
@@ -1201,7 +1202,24 @@ export class GpuAreaView {
         if (model.distortion !== !!object.distortion) model.setDistortion(!!object.distortion);
       }
     }
+    this.syncTrapModels(area);
     this.syncLooseModels(area);
+  }
+
+  /** Mines the party knows about (detected, or set by the party) show their trap model. */
+  private syncTrapModels(area: Area): void {
+    const party = GameState.PartyManager?.party ?? [];
+    for (const trigger of area.triggers ?? []) {
+      const model = trigger?.trapModel;
+      if (!(model instanceof GpuOdysseyModel) || !model.sourceModel || this.objects.has(trigger)) continue;
+      if (!isTrapModelShown(trigger, party)) continue;
+      this.objects.set(trigger, model);
+      this.objectRoots.push(trigger.container ?? model);
+      if (!this.adopted.has(model)) {
+        this.adopted.add(model);
+        void model.ready.then(() => this.readyModels.add(model));
+      }
+    }
   }
 
   /**
