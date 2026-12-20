@@ -56,6 +56,19 @@ jobs:
           fi
           echo "deploy_web=$deploy" >> "$GITHUB_OUTPUT"
 
+      # A manual run builds an existing release; it does not create the tag.
+      # Without this, checkout retries a fetch of the missing ref three times
+      # and fails with a bare git exit code.
+      - name: Tag exists
+        env:
+          TAG: ${{ steps.tag.outputs.tag }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if ! gh api "repos/${{ github.repository }}/git/ref/tags/$TAG" --silent 2>/dev/null; then
+            echo "::error::Tag $TAG does not exist. Publish a release for it on the Releases page first; that creates the tag and starts this workflow."
+            exit 1
+          fi
+
       - uses: actions/checkout@v4
         with:
           ref: ${{ steps.tag.outputs.tag }}
