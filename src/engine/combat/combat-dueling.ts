@@ -171,6 +171,21 @@ export function resolveMasterState(
   return master;
 }
 
+/**
+ * An engaged slave's swing also holds its master's round for the swing's
+ * length, in both games. Without it the master's round can run out and
+ * restart the slave's round before the slave's hit lands, losing the hit.
+ */
+export function pauseDuelMasterForSlaveSwing(
+  slave: GameObject,
+  master: GameObject,
+  pauseMs: number
+): void {
+  const round = asCreature(master)?.combatRound;
+  if(!round) return;
+  round.pauseRound(slave, pauseMs);
+}
+
 export type DuelRoundFlags = {
   choreographed: boolean;
   engaged: boolean;

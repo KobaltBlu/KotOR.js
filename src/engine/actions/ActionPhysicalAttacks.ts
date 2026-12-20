@@ -7,7 +7,7 @@ import {
   hasCombatLineOfSight,
   maxAttackRange,
 } from "@engine/combat/attack-range";
-import { resolveDuelRoundFlags } from "@engine/combat/combat-dueling";
+import { pauseDuelMasterForSlaveSwing, resolveDuelRoundFlags } from "@engine/combat/combat-dueling";
 import { resolveAttackPauseMs } from "@engine/combat/combat-round-pause";
 import { duelLog, duelWho } from "@engine/combat/duel-debug";
 import { hasTargetBeenDetected } from "@engine/combat/nearest-enemy";
@@ -466,6 +466,7 @@ export class ActionPhysicalAttacks extends Action {
       }
       duelLog(this.owner, 'branch:slave-resolve', { master: duelWho(this.target) });
       combatRound.pauseRound(this.owner, pauseMs);
+      pauseDuelMasterForSlaveSwing(this.owner, this.target, pauseMs);
     }
 
     if(combatRound.roundStarted){
