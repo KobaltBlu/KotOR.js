@@ -9,6 +9,7 @@ import { GameObject } from "@engine/module/GameObject";
 import { Utility } from "@core/utility/Utility";
 import { Action } from "@engine/actions/Action";
 import { MineSkillResult, resolveMineSetCheck, signalTrapTriggered } from "@engine/actions/mine-skill";
+import { holdsMineItem, takePlantedMine, type MineInventory } from "@engine/actions/mine-item";
 
 import { isCreature } from "@engine/module/guards/isCreature";
 import { isDoor } from "@engine/module/guards/isDoor";
@@ -57,7 +58,8 @@ export class ActionSetMine extends Action {
       GameState.GuiTimingBarManager?.stopFor?.(this.owner);
       return ActionStatus.FAILED;
     }
-    if(!isItem(this.oItem)){
+    // A mine already used up (or handed away) can't be planted.
+    if(!isItem(this.oItem) || (!this.usedItem && !holdsMineItem(this.mineInventory(), this.oItem))){
       GameState.GuiTimingBarManager?.stopFor?.(this.owner);
       return ActionStatus.FAILED;
     }
@@ -154,18 +156,26 @@ export class ActionSetMine extends Action {
 
     this.usedItem = true;
     if(!GameState.infiniteUses){
-      const stack = this.oItem.getStackSize() | 0;
-      if(stack > 1){
-        this.oItem.setStackSize(stack - 1);
-      }else if((this.oItem.charges | 0) > 1){
-        this.oItem.charges -= 1;
-      }else{
-        this.owner.removeItem(this.oItem, 1);
-      }
+      takePlantedMine(this.mineInventory(), this.oItem);
     }
 
     stopBar();
     return ActionStatus.COMPLETE;
+  }
+
+  /** The planter's inventory: the shared party inventory for a party member. */
+  private mineInventory(): MineInventory<Item> {
+    const owner = this.owner as any;
+    if(GameState.PartyManager?.party?.includes(owner)){
+      return {
+        items: GameState.InventoryManager.inventory,
+        remove: (item) => { GameState.InventoryManager.removeItem(item, item.getStackSize() | 0); },
+      };
+    }
+    return {
+      items: owner?.inventory ?? [],
+      remove: (item) => { owner?.removeItem?.(item, item.getStackSize() | 0); },
+    };
   }
 
 }
