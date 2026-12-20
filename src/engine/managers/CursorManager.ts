@@ -23,6 +23,7 @@ import { isCreature } from "@engine/module/guards/isCreature";
 import { isDoor } from "@engine/module/guards/isDoor";
 import { isPlaceable } from "@engine/module/guards/isPlaceable";
 import { isTrigger } from "@engine/module/guards/isTrigger";
+import { rayHitFloorPolygon } from "@engine/module/trigger-pick";
 import { GuiNode } from "@engine/gui/GuiNode";
 
 
@@ -791,6 +792,24 @@ export class CursorManager {
 				continue;
 			}
 
+			// A trigger (a detected trap) is hit on its floor polygon, as in both
+			// games. Its box is stretched far up and down for containment tests and
+			// would hide everything behind it on screen.
+			if(isTrigger(obj) && obj.worldVertices.length >= 3){
+				if(!rayHitFloorPolygon(ray, obj.worldVertices, obj.pickTriangles, CursorManager.#tmpHit)){
+					continue;
+				}
+				const dist = ray.origin.distanceTo(CursorManager.#tmpHit);
+				if(occluder && dist > occluder.distance){
+					continue;
+				}
+				if(dist < bestDist){
+					bestDist = dist;
+					bestObj = obj;
+				}
+				continue;
+			}
+
 			// Prefer cached model AABB (Gob bounding volume). Rebuild only if empty.
 			let box = obj.box;
 			if(!box || box.isEmpty()){
@@ -817,9 +836,8 @@ export class CursorManager {
 			}
 			// The game tests the ray against the model's own mesh. A camera inside a
 			// box (a follower standing where the camera sits) is outside the mesh,
-			// so that object can't catch the click. Trap triggers are floor polygons
-			// with a tall box, so standing over one still picks it.
-			if(!isTrigger(obj) && box.containsPoint(ray.origin)){
+			// so that object can't catch the click.
+			if(box.containsPoint(ray.origin)){
 				continue;
 			}
 			if(!ray.intersectBox(box, CursorManager.#tmpHit)){
