@@ -824,11 +824,9 @@ export class AudioPlayerState {
     if(AudioPlayerState.buffer == null){
       AudioPlayerState.audioFile.getPlayableByteStream().then((data: Uint8Array) => {
         try{
-          const ab = (
-            data.byteOffset === 0 && data.byteLength === data.buffer.byteLength
-              ? data.buffer
-              : data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength)
-          ) as ArrayBuffer;
+          // decodeAudioData detaches what it's given, and these bytes can be the
+          // open file's own buffer (saved with the open tabs), so decode a copy.
+          const ab = data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength) as ArrayBuffer;
           KotOR.AudioEngine.GetAudioEngine().audioCtx.decodeAudioData(ab, (buffer: any) => {
             AudioPlayerState.buffer = buffer;
             if(typeof onBuffered === 'function')

@@ -89,6 +89,28 @@ export class TabState extends EventListenerModel {
    */
   #historyLabels = new WeakMap<object, string>();
 
+  /** Arguments of the last onEditorFileLoad, replayed to views that subscribe later. */
+  #lastFileLoadArgs?: any[];
+
+  processEventListener<T>(type: T, args: any[] = []): void {
+    if(type === 'onEditorFileLoad'){
+      this.#lastFileLoadArgs = args;
+    }
+    super.processEventListener(type, args);
+  }
+
+  /**
+   * A view that subscribes to onEditorFileLoad after its file has already loaded
+   * (a tab restored at startup whose file reads before the view mounts) is told
+   * straight away, so it doesn't sit waiting for an event that already fired.
+   */
+  addEventListener<T>(type: T, cb: Function): void {
+    super.addEventListener(type, cb);
+    if(type === 'onEditorFileLoad' && this.#lastFileLoadArgs && typeof cb === 'function'){
+      cb(...this.#lastFileLoadArgs);
+    }
+  }
+
   /**
    * Push the current state onto the undo stack before making a change.
    * Subclasses must override `captureUndoState` to return the current
