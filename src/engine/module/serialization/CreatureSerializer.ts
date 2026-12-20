@@ -6,7 +6,7 @@ import { CExoLocString } from '@core/resource/CExoLocString';
 import { ScriptHook } from '@core/enums/module/ScriptHook';
 import type { Creature } from '@engine/module/Creature';
 import type { DeserializeContext, GameObjectSerializer, SerializeContext } from '@engine/module/serialization/types';
-import { gffRootOf } from '@engine/module/serialization/types';
+import { gffRootOf, type GffRoot } from '@engine/module/serialization/types';
 import {
   addByte,
   addChar,
@@ -49,6 +49,34 @@ import {
 } from '@engine/module/serialization/PartyFollowInfoSerializer';
 import { LevelStatListSerializer } from '@engine/module/serialization/LevelStatListSerializer';
 import { NestedItemListSerializer } from '@engine/module/serialization/NestedItemListSerializer';
+import { blueprintMaxHitPoints } from '@engine/rules/hit-point-bonus';
+import { GameEngineType } from '@core/enums/engine';
+
+/**
+ * A creature fresh from its blueprint (no saved object id) gets its maximum
+ * vitality worked out from its base vitality, level, Constitution and
+ * toughness feats, as both games do; the blueprint's stored maximum is not
+ * used. Saved creatures and the player keep the maximum they were saved with.
+ */
+export function applyBlueprintMaxHitPoints(
+  target: Creature,
+  root: GffRoot | GFFStruct,
+  context?: DeserializeContext,
+): void {
+  if (root.hasField('ObjectId') || target.isPC) return;
+  if (!root.hasField('HitPoints')) return;
+  const level = (target.classes || []).reduce((sum, cls: any) => sum + ((cls?.level | 0) || 0), 0);
+  if (level <= 0) return;
+  const featIds = new Set((target.feats || []).map((feat: any) => feat?.id));
+  const gameKey = context?.gameKey === 'k2' ? GameEngineType.TSL : GameEngineType.KOTOR;
+  target.maxHitPoints = blueprintMaxHitPoints(
+    target.hitPoints,
+    level,
+    target.con,
+    (featId) => featIds.has(featId),
+    gameKey,
+  );
+}
 
 export const CREATURE_SCRIPT_KEYS = [
   ScriptHook.CreatureOnAttacked,
@@ -320,6 +348,8 @@ export class CreatureSerializer implements GameObjectSerializer<Creature, GFFObj
         (target as any)._pendingCombatRoundStarted = true;
       }
     }
+
+    applyBlueprintMaxHitPoints(target, root, context);
   }
 
   serialize(source: Creature, context?: SerializeContext): GFFObject {
