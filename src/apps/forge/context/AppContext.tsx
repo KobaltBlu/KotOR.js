@@ -12,8 +12,6 @@ export interface AppProviderValues {
   showGrantModal: [boolean, React.Dispatch<any>];
   showLoadingScreen: [boolean, React.Dispatch<any>];
   loadingScreenMessage: [string, React.Dispatch<any>];
-  loadingScreenBackgroundURL: [string, React.Dispatch<any>];
-  loadingScreenLogoURL: [string, React.Dispatch<any>];
 }
 export const AppContext = createContext<AppProviderValues>({} as any);
 
@@ -27,8 +25,6 @@ export const AppProvider = (props: any) => {
   const [showGrantModal, setShowGrantModal] = useState<boolean>(false);
   const [showLoadingScreen, setShowLoadingScreen] = useState<boolean>(false);
   const [loadingScreenMessage, setLoadingScreenMessage] = useState<string>('');
-  const [loadingScreenBackgroundURL, setLoadingScreenBackgroundURL] = useState<string>('');
-  const [loadingScreenLogoURL, setLoadingScreenLogoURL] = useState<string>('');
 
   const onLoadingScreenMessage = (message: string) => {
     setLoadingScreenMessage(message);
@@ -39,22 +35,16 @@ export const AppProvider = (props: any) => {
   const onLoadingScreenHide = () => {
     setShowLoadingScreen(false);
   }
-  const onLoadingScreenInit = (backgroundURL: string, logoURL: string) => {
-    setLoadingScreenBackgroundURL(backgroundURL);
-    setLoadingScreenLogoURL(logoURL);
-  }
 
   useEffect(() => { 
     // ForgeState.tabManager = tabManager;
     ForgeState.addEventListener('on-loader-message', onLoadingScreenMessage);
     ForgeState.addEventListener('on-loader-show', onLoadingScreenShow);
     ForgeState.addEventListener('on-loader-hide', onLoadingScreenHide);
-    ForgeState.addEventListener('on-loader-init', onLoadingScreenInit);
     return () => {
       ForgeState.removeEventListener('on-loader-message', onLoadingScreenMessage);
       ForgeState.removeEventListener('on-loader-show', onLoadingScreenShow);
       ForgeState.removeEventListener('on-loader-hide', onLoadingScreenHide);
-      ForgeState.removeEventListener('on-loader-init', onLoadingScreenInit);
     };
   }, []);
 
@@ -64,8 +54,6 @@ export const AppProvider = (props: any) => {
     showGrantModal: [showGrantModal, setShowGrantModal],
     showLoadingScreen: [showLoadingScreen, setShowLoadingScreen],
     loadingScreenMessage: [loadingScreenMessage, setLoadingScreenMessage],
-    loadingScreenBackgroundURL: [loadingScreenBackgroundURL, setLoadingScreenBackgroundURL],
-    loadingScreenLogoURL: [loadingScreenLogoURL, setLoadingScreenLogoURL],
   };
 
   return (

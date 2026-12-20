@@ -7,7 +7,6 @@ import { ModalClickToBegin } from "@apps/game/components/modal-click-to-begin/mo
 import { CheatConsole } from "@apps/game/components/cheat-console/cheatConsole";
 import { ModuleInspectorHost } from "@apps/game/components/module-inspector/ModuleInspectorHost";
 import { MachinimaPanel } from "@apps/game/components/machinima/MachinimaPanel";
-import { LoadingScreen } from "@apps/common/components/loadingScreen/LoadingScreen";
 import * as KotOR from "@apps/game/KotOR";
 
 export const GameApp = () => {
@@ -18,10 +17,6 @@ export const GameApp = () => {
   const [showClickToBeginModal] = appContext.showClickToBeginModal;
   const [gameLoaded] = appContext.gameLoaded;
   const [showCheatConsole] = appContext.showCheatConsole;
-  const [showLoadingScreen] = appContext.showLoadingScreen;
-  const [loadingScreenMessage] = appContext.loadingScreenMessage;
-  const [loadingScreenBackgroundURL] = appContext.loadingScreenBackgroundURL;
-  const [loadingScreenLogoURL] = appContext.loadingScreenLogoURL;
   const [showModuleInspector, setShowModuleInspector] = useState(false);
 
   useEffect(() => {
@@ -70,7 +65,6 @@ export const GameApp = () => {
       {gameLoaded && (
         <MachinimaPanel />
       )}
-      <LoadingScreen active={showLoadingScreen} message={loadingScreenMessage} backgroundURL={loadingScreenBackgroundURL} logoURL={loadingScreenLogoURL} />
     </>
   )
 }
