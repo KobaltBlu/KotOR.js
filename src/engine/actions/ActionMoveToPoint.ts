@@ -8,7 +8,8 @@ import { ActionParameterType } from "@core/enums/actions/ActionParameterType";
 import type { GameObject } from "@engine/module/GameObject";
 import { TURN_SPEED_FAST } from "@engine/movement/TurnSpeeds";
 import { getPathPersonalSpace } from "@engine/combat/attack-range";
-import { isInUseRange } from "@engine/actions/use-range";
+import { getUseRange, isInUseRange } from "@engine/actions/use-range";
+import { snapLiveChaseDest } from "@engine/actions/live-chase-dest";
 import { beginInterAreaPath } from "@engine/pathfinding/inter-area-path";
 import { WALK_BACK_DOT } from "@engine/pathfinding/locomotion";
 import {
@@ -73,31 +74,6 @@ export const BLOCKED_REPLOT_INTERVAL_S = 1 / 30;
 /** A failed plan waits this long, plus up to the jitter, before moving on. */
 const PLAN_FAILED_WAIT_S = 2.0;
 const PLAN_FAILED_WAIT_JITTER_S = 2.0;
-
-/**
- * Live-chase dest snap: safe location around target (r=20, require LOS).
- * On failure leave dest at the live target position.
- */
-function snapLiveChaseDest(
-  owner: Creature,
-  live: Vector3
-): Vector3 {
-  const area = owner.area;
-  _safeDest.copy(live);
-  if(!area){
-    return _safeDest.clone();
-  }
-  const ok = findOpenWalkLocation(area, live, _safeDest, {
-    radius: 20,
-    requireLineOfSight: true,
-    personalSpace: getPathPersonalSpace(owner),
-    owner,
-  });
-  if(!ok){
-    _safeDest.copy(live);
-  }
-  return _safeDest.clone();
-}
 
 /**
  * PreferWalkable / tiny 0.05 snaps can leave a dest on a walk face whose
@@ -465,8 +441,10 @@ export class ActionMoveToPoint extends Action {
         if(!isInUseRange(this.owner, this.target)){
           const liveDist = Utility.Distance2D(this.owner.position, this.target.position);
           if(liveDist > range){
-            // Arrived at stale path end but live target still out — repath in place
-            this.repathToLiveTargetInPlace();
+            // Arrived at the planned spot but the live target is still out of
+            // range: head for the target itself, as both games do. Planning
+            // the open spot again would pick the spot just reached.
+            this.repathToLiveTargetInPlace(true);
             if(this.computedPath?.points?.length){
               const next = this.computedPath.points[0];
               if(next){
@@ -1066,13 +1044,28 @@ export class ActionMoveToPoint extends Action {
   }
 
   /**
+   * How close to the live target the walker has to stand: the move's own
+   * range or the use range, whichever is larger.
+   */
+  liveChaseReach(): number {
+    const range = this.getParameter<number>(6) || 0.1;
+    if(!isCreature(this.owner) || !this.target || !isGameObject(this.target)){
+      return range;
+    }
+    const use = getUseRange(this.owner, this.target);
+    return Math.max(range, use.ok ? use.range : 0);
+  }
+
+  /**
    * Update dest + replot on the same action — preserves walkSpeedFactor.
    * Used instead of COMPLETE → enqueueMoveToLiveTarget for ordinary chase drift.
    */
-  repathToLiveTargetInPlace(){
+  repathToLiveTargetInPlace(direct: boolean = false){
     if(!this.target || !isCreature(this.owner) || !this.owner.area) return;
 
-    const dest = snapLiveChaseDest(this.owner, this.real_target_position);
+    const dest = direct
+      ? this.real_target_position.clone()
+      : snapLiveChaseDest(this.owner, this.real_target_position, this.liveChaseReach());
 
     this.target_position.copy(dest);
     this.setParameter(0, ActionParameterType.FLOAT, dest.x);
@@ -1096,7 +1089,7 @@ export class ActionMoveToPoint extends Action {
   enqueueMoveToLiveTarget(range: number, moveFlags: number){
     if(!this.target || !isCreature(this.owner) || !this.owner.area) return;
 
-    const dest = snapLiveChaseDest(this.owner, this.real_target_position);
+    const dest = snapLiveChaseDest(this.owner, this.real_target_position, this.liveChaseReach());
 
     const timeout = this.getParameter<number>(8);
     const move = new GameState.ActionFactory.ActionMoveToPoint(undefined, this.groupId);

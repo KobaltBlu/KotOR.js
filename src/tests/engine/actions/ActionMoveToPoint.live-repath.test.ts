@@ -113,6 +113,7 @@ const mockIsInUseRange = jest.fn(() => false);
 
 jest.mock("@engine/actions/use-range", () => ({
   isInUseRange: (...args: unknown[]) => mockIsInUseRange(...(args as Parameters<typeof mockIsInUseRange>)),
+  getUseRange: () => ({ ok: true, range: 1.1, point: { x: 0, y: 0, z: 0 } }),
 }));
 
 import { ActionMoveToPoint } from "@engine/actions/ActionMoveToPoint";
@@ -231,10 +232,15 @@ describe("ActionMoveToPoint live-chase repath", () => {
     expect(owner.clearLocomotionState).not.toHaveBeenCalled();
     expect(action.target_position.x).toBeCloseTo(8, 4);
     expect(mockFindSafeLocation).toHaveBeenCalled();
+    // Only spots within reach of the target count: the move's range (2.0)
+    // beats the use range (1.1) here.
     expect(mockFindSafeLocation.mock.calls[0][3]).toMatchObject({
-      radius: 20,
+      radius: 2,
       requireLineOfSight: true,
     });
+    const accept = (mockFindSafeLocation.mock.calls[0][3] as { accept: (p: Vector3) => boolean }).accept;
+    expect(accept(new Vector3(6.5, 0, 0))).toBe(true);
+    expect(accept(new Vector3(5.5, 0, 0))).toBe(false);
     expect(mockPlotPath).toHaveBeenCalled();
   });
 
@@ -1555,5 +1561,61 @@ describe("ActionMoveToPoint waypoint arrival", () => {
     const { owner, action } = makeAction(new Vector3(0.05, 0, 0), [last]);
     action.target_position.set(5, 0, 0);
     expect(action.isPathPointReached(owner, 0.05, 1)).toBe(true);
+  });
+
+  it("heads for the live target once the planned spot is reached but the target is still out of range", () => {
+    // A walk-up whose open spot sits short of the target (the spot the walker
+    // is already standing on) must not plan that spot again forever: the
+    // conversation waiting on this move would never resume.
+    mockFindSafeLocation.mockImplementation((_area: unknown, _center: Vector3, out: Vector3) => {
+      out.set(0.3, 0, 0);
+      return true;
+    });
+    mockPlotPath.mockImplementation((...args: unknown[]) => {
+      const dest = (args as Array<{ dest?: Vector3 }>).find((a) => a && a.dest)?.dest;
+      return { code: WalkPathCode.Ready, path: makeMockPath([dest ? dest.clone() : new Vector3(0.3, 0, 0)]) };
+    });
+    mockWalkUpdate.mockReturnValue(1);
+    const owner = {
+      id: 1,
+      position: new Vector3(0, 0, 0),
+      rotation: { z: 0 },
+      area: {
+        id: 1,
+        getNearestWalkablePoint: (p: Vector3) => p.clone(),
+        isPointWalkable: () => true,
+      },
+      walkSpeedFactor: 1,
+      locomotionScale: 1,
+      movementSpeed: 1,
+      helperColor: 0,
+      setComputedPath: jest.fn(),
+      getComputedPath: jest.fn(),
+      clearLocomotionState: jest.fn(),
+      setFacing: jest.fn(),
+      setAnimationState: jest.fn(),
+      getWalkSpeed: () => 1.7,
+      getRunSpeed: () => 5.4,
+      openSpot: undefined,
+      force: 0,
+      speed: 0,
+      animState: 0,
+      collisionTimer: 0,
+      blockingTimer: 0,
+    } as unknown as Creature;
+
+    const action = new ActionMoveToPoint();
+    action.setOwner(owner);
+    action.setParameter(0, ActionParameterType.FLOAT, 0.3);
+    action.setParameter(1, ActionParameterType.FLOAT, 0);
+    action.setParameter(2, ActionParameterType.FLOAT, 0);
+    action.setParameter(3, ActionParameterType.DWORD, 1);
+    action.setParameter(4, ActionParameterType.DWORD, 2);
+    action.setParameter(5, ActionParameterType.INT, 0);
+    action.setParameter(6, ActionParameterType.FLOAT, 1.1);
+
+    expect(action.update(1 / 60)).toBe(ActionStatus.IN_PROGRESS);
+    // Live target (id 2) stands at x 1.174, out of the 1.1 range.
+    expect(action.target_position.x).toBeCloseTo(1.174, 3);
   });
 });
