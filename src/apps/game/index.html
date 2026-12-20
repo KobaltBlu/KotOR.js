@@ -76,6 +76,12 @@
         background: radial-gradient(circle at 50% 44%, #0d1b27 0%, #070d14 42%, #03070b 100%);
       }
 
+      .page-pre-loader.is-leaving {
+        opacity: 0;
+        pointer-events: none;
+        transition: opacity 0.6s ease-in-out;
+      }
+
       html[data-game="tsl"] .page-pre-loader {
         --accent: #91c2b2;
         --ring: #8db8aa70;
@@ -135,6 +141,7 @@
 
       @media (prefers-reduced-motion: reduce) {
         .pre-emblem * { animation: none !important; }
+        .page-pre-loader.is-leaving { transition: none; }
       }
 
       .seo-fallback {
@@ -163,22 +170,22 @@
       </main>
     </noscript>
     <!-- web-only:end -->
+    <!-- Outside #root so it can fade out over the app's own loader instead of being replaced at once. -->
+    <div class="page-pre-loader" role="progressbar" aria-label="Loading">
+      <div class="pre-emblem" aria-hidden="true">
+        <div class="pre-sphere"></div>
+        <div class="pre-ring" style="--az:12deg;--tilt:67deg"></div>
+        <div class="pre-ring" style="--az:109deg;--tilt:61deg;opacity:.76"></div>
+        <div class="pre-ring" style="--az:218deg;--tilt:76deg;opacity:.64"></div>
+        <div class="pre-ring" style="--az:0deg;--tilt:9deg;opacity:.48"></div>
+        <div class="pre-core"></div>
+        <div class="pre-rim"></div>
+      </div>
+      <div class="pre-status"></div>
+    </div>
     <div class="viewport-wrapper">
       <div id="renderer-container"></div>
-      <div id="root">
-        <div class="page-pre-loader" role="progressbar" aria-label="Loading">
-          <div class="pre-emblem" aria-hidden="true">
-            <div class="pre-sphere"></div>
-            <div class="pre-ring" style="--az:12deg;--tilt:67deg"></div>
-            <div class="pre-ring" style="--az:109deg;--tilt:61deg;opacity:.76"></div>
-            <div class="pre-ring" style="--az:218deg;--tilt:76deg;opacity:.64"></div>
-            <div class="pre-ring" style="--az:0deg;--tilt:9deg;opacity:.48"></div>
-            <div class="pre-core"></div>
-            <div class="pre-rim"></div>
-          </div>
-          <div class="pre-status"></div>
-        </div>
-      </div>
+      <div id="root"></div>
     </div>
     <script type="text/javascript" src="../KotOR.js"></script>
   </body>

@@ -278,6 +278,16 @@
 }
 
 // TSL's broken world: rock plates that drift apart, with light running along the cracks.
+// Fades the world in once its images are ready, so its pieces never pop in one at a time.
+.astral-planet-reveal {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  transition: opacity 0.45s ease-out;
+
+  &--ready { opacity: 1; }
+}
+
 .astral-planet {
   position: absolute;
   left: 50%;

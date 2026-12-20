@@ -48,6 +48,22 @@ const LoadingStatus = ({ message }: { message: string }) => {
   );
 };
 
+const PRE_LOADER_FADE_MS = 600;
+
+/**
+ * Fades out the page's own pre-loader (game page only) once this loader has painted beneath it,
+ * so the two emblems crossfade instead of swapping in a single frame.
+ */
+const releasePagePreLoader = () => {
+  const preLoader = document.querySelector<HTMLElement>('body > .page-pre-loader');
+  if (!preLoader || preLoader.classList.contains('is-leaving')) return;
+  // Two frames: one for this loader to paint, one for the fade to start from a painted state.
+  requestAnimationFrame(() => requestAnimationFrame(() => {
+    preLoader.classList.add('is-leaving');
+    setTimeout(() => preLoader.remove(), PRE_LOADER_FADE_MS);
+  }));
+};
+
 export const LoadingScreen = (props: ILoadingScreenProps) => {
   // Up from the first frame when mounted active: it takes over from the page's pre-loader.
   const [visible, setVisible] = useState<boolean>(!!props.active);
@@ -71,7 +87,10 @@ export const LoadingScreen = (props: ILoadingScreenProps) => {
     }
   }, [props.active]);
 
-  useEffect(() => () => clearTimeout(fadeOutTimeout.current), []);
+  useEffect(() => {
+    releasePagePreLoader();
+    return () => clearTimeout(fadeOutTimeout.current);
+  }, []);
 
   const known = props.progress !== undefined && props.progress !== null;
   // Close the ring as the screen fades out on finished work.

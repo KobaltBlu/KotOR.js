@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useEffect, useState } from "react";
 import "@/apps/common/components/loadingScreen/AstralEmblem.scss";
 
 interface Ring {
@@ -71,6 +71,43 @@ const Gimbal = ({ side }: { side: 'back' | 'front' }) => (
   </div>
 );
 
+// The TSL world's images. The crack masks are fetched in CORS mode, so they're loaded that way too.
+const PLANET_IMAGES: [string, boolean][] = [
+  ['loader/tsl/energy.webp', false],
+  ['loader/tsl/energy.webp', true],
+  ...[1, 2, 3, 4, 5, 6, 7].flatMap((i): [string, boolean][] => [
+    [`loader/tsl/plate-${i}.webp`, false],
+    [`loader/tsl/plate-${i}-fissure.png`, true],
+  ]),
+];
+
+let planetImages: Promise<void> | undefined;
+let planetImagesReady = false;
+
+/** Loads the world's images once; the page's pre-loader usually has them cached already. */
+const loadPlanetImages = (): Promise<void> => {
+  planetImages ??= Promise.all(PLANET_IMAGES.map(([src, cors]) => {
+    const img = new Image();
+    if (cors) img.crossOrigin = 'anonymous';
+    img.src = src;
+    // A missing image shouldn't keep the world hidden.
+    return img.decode().catch((): void => undefined);
+  })).then(() => { planetImagesReady = true; });
+  return planetImages;
+};
+
+/** Hides the world until all of its pieces can be drawn, so they appear together. */
+const usePlanetImages = (): boolean => {
+  const [ready, setReady] = useState(planetImagesReady);
+  useEffect(() => {
+    if (ready) return;
+    let live = true;
+    loadPlanetImages().then(() => { if (live) setReady(true); });
+    return () => { live = false; };
+  }, []);
+  return ready;
+};
+
 const Planet = () => (
   <div className="astral-planet">
     <div className="astral-planet-aura" />
@@ -105,6 +142,15 @@ export interface IAstralEmblemProps {
  * The loader's emblem: a glass globe of orbits around a galaxy (K1) or a broken world (TSL).
  * The globe's rim doubles as the progress ring.
  */
+const PlanetReveal = () => {
+  const ready = usePlanetImages();
+  return (
+    <div className={`astral-planet-reveal${ready ? ' astral-planet-reveal--ready' : ''}`}>
+      <Planet />
+    </div>
+  );
+};
+
 export const AstralEmblem = ({ tsl = false, progress }: IAstralEmblemProps) => {
   const known = progress !== null;
   const percent = known ? Math.round(Math.min(Math.max(progress, 0), 1) * 100) : 0;
@@ -130,7 +176,7 @@ export const AstralEmblem = ({ tsl = false, progress }: IAstralEmblemProps) => {
         <div className="astral-galaxy-halo" />
         <div className="astral-galaxy-disk" />
         <div className="astral-galaxy-band" />
-        {tsl ? <Planet /> : <div className="astral-galaxy-core" />}
+        {tsl ? <PlanetReveal /> : <div className="astral-galaxy-core" />}
       </div>
       <Gimbal side="front" />
       <div className="astral-progress">
