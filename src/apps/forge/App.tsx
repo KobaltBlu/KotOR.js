@@ -35,8 +35,6 @@ export const App = (props: any) => {
   const [appReady, setAppReady] = appContext.appReady;
   const [showLoadingScreen] = appContext.showLoadingScreen;
   const [loadingScreenMessage] = appContext.loadingScreenMessage;
-  const [loadingScreenBackgroundURL] = appContext.loadingScreenBackgroundURL;
-  const [loadingScreenLogoURL] = appContext.loadingScreenLogoURL;
   const [isDragOver, setIsDragOver] = useState(false);
   const [westOpen, setWestOpen] = useState(ForgeState.explorerPaneOpen);
   const dragCounter = useRef(0);
@@ -65,9 +63,7 @@ export const App = (props: any) => {
   };
 
   useEffectOnce( () => {
-    const profile = KotOR.ApplicationProfile.profile;
-    if (profile) {
-      ForgeState.loaderInit(profile.background, profile.logo);
+    if (KotOR.ApplicationProfile.profile) {
       ForgeState.loaderShow();
     }
 
@@ -412,7 +408,7 @@ export const App = (props: any) => {
         )}
       </div>
       <ModalManager manager={ForgeState.modalManager}></ModalManager>
-      <LoadingScreen active={showLoadingScreen} message={loadingScreenMessage} backgroundURL={loadingScreenBackgroundURL} logoURL={loadingScreenLogoURL} />
+      <LoadingScreen active={showLoadingScreen} message={loadingScreenMessage} tsl={KotOR.ApplicationProfile.GameKey === KotOR.GameEngineType.TSL} />
     </>
   );
 

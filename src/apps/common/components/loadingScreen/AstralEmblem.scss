@@ -1,0 +1,606 @@
+// The loader emblem. Every size is in emblem units (--u), so the whole
+// emblem scales with --astral-size; 1u is 1px at the 252px design size.
+@function u($n) {
+  @return calc(#{$n} * var(--u));
+}
+
+.astral {
+  --astral-size: clamp(180px, 32vmin, 420px);
+  --u: calc(var(--astral-size) / 252);
+  position: relative;
+  width: var(--astral-size);
+  height: var(--astral-size);
+  perspective: u(720);
+  isolation: isolate;
+  flex: none;
+
+  // K1: cyan orbits around a gold-cored galaxy.
+  --accent: #64cdd7;
+  --accent-hi: #d3fcff;
+  --star: #d8f6f7;
+  --track: #599cac3d;
+  --tick: #78e2e7;
+
+  &[data-game='tsl'] {
+    // TSL: muted orbits around a broken world, flickering like a failing hologram.
+    --accent: #91c2b2;
+    --accent-hi: #d8e3dd;
+    --star: #dce9e4;
+    --track: #8db8aa38;
+    --tick: #779d90;
+    --fault-cycle: 3.6s;
+    --fissure-cycle: 4.8s;
+    animation: astral-holo-fail var(--fault-cycle) linear infinite;
+  }
+}
+
+.astral-sphere {
+  position: absolute;
+  inset: u(18);
+  z-index: 0;
+  border-radius: 50%;
+  background: radial-gradient(circle, #163e4940 0%, #12313b26 58%, #1a667d25 92%, #428ba733 99%);
+  box-shadow: inset 0 0 u(24) #4c9eae15;
+
+  [data-game='tsl'] & {
+    background: radial-gradient(circle, #071011 0%, #0b1a1938 54%, #33584e29 87%, #81aa9d26 100%);
+    box-shadow: inset 0 0 u(28) #9fc9bb10;
+  }
+}
+
+.astral-starfield {
+  position: absolute;
+  inset: u(26);
+  z-index: 0;
+  overflow: hidden;
+  border-radius: 50%;
+}
+
+.astral-star {
+  position: absolute;
+  left: var(--x);
+  top: var(--y);
+  width: u(var(--s));
+  height: u(var(--s));
+  border-radius: 50%;
+  background: var(--star);
+  animation: astral-twinkle 3.4s ease-in-out infinite;
+  animation-delay: var(--d);
+
+  [data-game='tsl'] & {
+    animation: astral-twinkle-dim 4.8s steps(4, end) infinite;
+    animation-delay: var(--d);
+  }
+}
+
+// ---------------------------------------------------------------- orbits
+
+.astral-gimbal {
+  position: absolute;
+  inset: u(18);
+  transform-style: preserve-3d;
+  transform: rotateX(8deg) rotateY(-6deg);
+  pointer-events: none;
+}
+
+.astral-gimbal--back {
+  z-index: 1;
+  .astral-meridian { clip-path: inset(-12% -12% 49.5% -12%); }
+}
+
+.astral-gimbal--front {
+  z-index: 3;
+  .astral-meridian { clip-path: inset(49.5% -12% -12% -12%); }
+}
+
+.astral-meridian {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  transform: rotateZ(var(--az)) rotateX(var(--tilt));
+  transform-style: preserve-3d;
+
+  [data-game='tsl'] & {
+    animation: astral-ring-fault var(--fault-cycle) linear infinite;
+    animation-delay: var(--fault-phase);
+  }
+}
+
+.astral-rotor {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  transform-style: preserve-3d;
+  // Rasterise the ring once and let the compositor spin it.
+  will-change: transform;
+  animation: astral-ring-spin var(--period) linear infinite;
+  animation-delay: var(--phase);
+
+  &--reverse { animation-direction: reverse; }
+
+  [data-game='tsl'] & {
+    animation: astral-ring-spin var(--period) linear infinite, astral-phase-slip var(--fault-cycle) linear infinite;
+    animation-delay: var(--phase), var(--fault-phase);
+  }
+  [data-game='tsl'] &--reverse { animation-direction: reverse, normal; }
+}
+
+.astral-orbit-line {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  border: 1px solid #64cdd780;
+  box-shadow: 0 0 u(5) #64cdd725;
+
+  [data-game='tsl'] & {
+    border: 0;
+    box-shadow: none;
+    background: conic-gradient(from 3deg, #a8d0c2a3 0 34deg, transparent 34deg 47deg, #72998c80 47deg 126deg, transparent 126deg 151deg, #a8d0c290 151deg 216deg, transparent 216deg 239deg, #72998c73 239deg 319deg, transparent 319deg 337deg, #a8d0c299 337deg);
+    mask: radial-gradient(farthest-side, transparent calc(100% - 2px), #000 calc(100% - 1px));
+    filter: drop-shadow(0 0 u(4) #7cae9d45);
+  }
+}
+
+.astral-orbit-ticks {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  opacity: var(--ring-opacity);
+  background: repeating-conic-gradient(from 0deg, var(--tick) 0deg 2.8deg, transparent 2.8deg 7.5deg);
+  mask: radial-gradient(farthest-side, transparent calc(100% - #{u(5)}), #000 calc(100% - #{u(4)}) calc(100% - #{u(1)}), transparent);
+
+  [data-game='tsl'] & {
+    background: repeating-conic-gradient(from 0deg, var(--tick) 0deg 1.8deg, transparent 1.8deg 8.4deg);
+  }
+}
+
+.astral-orbit-packets {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  opacity: var(--ring-opacity);
+  background: conic-gradient(from 11deg, #c4fbff 0 9deg, transparent 9deg 73deg, #64cdd7 73deg 96deg, transparent 96deg 201deg, #9ce9ed 201deg 216deg, transparent 216deg 318deg, #64cdd7 318deg 331deg, transparent 331deg);
+  mask: radial-gradient(farthest-side, transparent calc(100% - #{u(9)}), #000 calc(100% - #{u(8)}) calc(100% - #{u(2)}), transparent);
+  filter: drop-shadow(0 0 u(3) #64cdd788);
+
+  [data-game='tsl'] & {
+    background: conic-gradient(from 14deg, #dce8e2 0 6deg, transparent 6deg 81deg, #86b8a7 81deg 103deg, transparent 103deg 189deg, #c7d9d1 189deg 201deg, transparent 201deg 286deg, #789f92 286deg 313deg, transparent 313deg);
+    filter: drop-shadow(0 0 u(3) #91c2b288);
+  }
+}
+
+.astral-orbit-marker {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  transform: rotate(var(--marker));
+
+  &::after {
+    content: "";
+    position: absolute;
+    top: u(-2);
+    left: calc(50% - #{u(3)});
+    width: u(6);
+    height: u(6);
+    background: var(--accent-hi);
+    border: 1px solid #a6e3e4;
+    border-radius: 1px;
+    box-shadow: 0 0 u(9) var(--accent);
+  }
+
+  [data-game='tsl'] &::after {
+    border-color: #9fc2b5;
+    border-radius: 0;
+    transform: rotate(45deg);
+    box-shadow: 0 0 u(8) var(--accent);
+  }
+}
+
+// ---------------------------------------------------------------- core
+
+.astral-galaxy {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  z-index: 2;
+  width: u(138);
+  height: u(63);
+  transform: translate(-50%, -50%) rotate(-22deg);
+  border-radius: 50%;
+
+  [data-game='tsl'] & {
+    width: u(166);
+    height: u(76);
+    transform: translate(-50%, -50%) rotate(-17deg);
+    filter: drop-shadow(0 0 u(10) #759b8c25);
+  }
+}
+
+.astral-galaxy-halo {
+  position: absolute;
+  inset: u(-15) u(-10);
+  border-radius: 50%;
+  background: radial-gradient(ellipse, #d4af6155 0%, #b58a3828 42%, #3ebba52a 63%, transparent 73%);
+  animation: astral-breathe 4s ease-in-out infinite;
+
+  [data-game='tsl'] & {
+    inset: u(-18) u(-13);
+    background: radial-gradient(ellipse, #c9d7cf20 0%, #8bb4a348 21%, #476e6033 43%, #162b2830 59%, transparent 76%);
+    animation: astral-wound-pulse var(--fault-cycle) ease-in-out infinite;
+  }
+}
+
+.astral-galaxy-disk {
+  position: absolute;
+  inset: u(7) 0;
+  border-radius: 50%;
+  background:
+    radial-gradient(ellipse, #f1d48b77 0%, #ad77413b 26%, #d4b37547 39%, #659b9c33 52%, #385d7426 64%, transparent 73%),
+    repeating-radial-gradient(ellipse, #b9d4cb10 0 1px, transparent 2px 6px);
+  transform: rotate(3deg);
+
+  [data-game='tsl'] & {
+    inset: u(7) u(-2);
+    background:
+      radial-gradient(ellipse, transparent 0 13%, #b4d9c18c 20%, #7eae9860 32%, #426f5c48 48%, #1b433239 59%, transparent 73%),
+      repeating-radial-gradient(ellipse, #cfddd518 0 1px, transparent 2px 7px);
+    transform: rotate(4deg);
+    opacity: 0.84;
+  }
+}
+
+.astral-galaxy-band {
+  position: absolute;
+  inset: 0;
+  border: 1px solid #b6d5c52b;
+  border-radius: 50%;
+  transform: rotate(-5deg);
+  mask: linear-gradient(90deg, transparent, #000 20% 80%, transparent);
+
+  [data-game='tsl'] & {
+    border-color: #bdcdc544;
+    transform: rotate(-7deg);
+    mask: linear-gradient(90deg, transparent, #000 17% 43%, transparent 48% 55%, #000 62% 84%, transparent);
+  }
+}
+
+.astral-galaxy-core {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: u(30);
+  height: u(30);
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  background: radial-gradient(circle, #fffdec 0%, #ffe6ad 14%, #e6be7166 34%, #b98a3c22 55%, transparent 73%);
+  box-shadow: 0 0 u(17) #eac27833;
+  animation: astral-breathe 2.7s ease-in-out infinite;
+}
+
+// TSL's broken world: rock plates that drift apart, with light running along the cracks.
+// Fades the world in once its images are ready, so its pieces never pop in one at a time.
+.astral-planet-reveal {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  transition: opacity 0.45s ease-out;
+
+  &--ready { opacity: 1; }
+}
+
+.astral-planet {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: u(90);
+  height: u(90);
+  transform: translate(-50%, -50%);
+  isolation: isolate;
+  animation: astral-core-fault var(--fault-cycle) linear infinite;
+}
+
+.astral-planet-aura {
+  position: absolute;
+  inset: u(-15);
+  border-radius: 50%;
+  background: radial-gradient(circle, #5fedac00 32%, #32bb7914 44%, #28ad7535 50%, #249d6526 56%, #12452f16 65%, transparent 74%);
+  animation: astral-planet-aura var(--fault-cycle) ease-in-out infinite;
+}
+
+.astral-planet-energy,
+.astral-planet-plate {
+  position: absolute;
+  inset: 0;
+  background-size: 100% 100%;
+  background-repeat: no-repeat;
+}
+
+.astral-planet-energy {
+  --fissure-mask: url("loader/tsl/energy.webp");
+  background-image: var(--fissure-mask);
+  animation: astral-fissure-energy var(--fault-cycle) ease-in-out infinite;
+}
+
+.astral-planet-plate {
+  translate: u(var(--dx)) u(var(--dy));
+  animation: astral-plate-drift 4.8s ease-in-out infinite alternate;
+  animation-delay: var(--drift);
+}
+
+@for $i from 1 through 7 {
+  .astral-planet-plate--#{$i} {
+    background-image: url("loader/tsl/plate-#{$i}.webp");
+    --fissure-mask: url("loader/tsl/plate-#{$i}-fissure.png");
+  }
+}
+
+// Two fronts of light travel over the cracks; the masks keep the rock itself dark.
+.astral-planet-energy::before,
+.astral-planet-plate::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  mask-image: var(--fissure-mask);
+  mask-size: 100% 100%;
+  mask-repeat: no-repeat;
+  background-image: linear-gradient(115deg, transparent 24%, #228e5528 31%, #4ce58070 36%, #bafc9fc9 41%, #69e5a397 44%, transparent 49%, #329d5633 52%, #75c75f78 56%, #4bda753d 59%, transparent 66%);
+  background-repeat: no-repeat;
+  background-size: 300% 100%;
+  background-position: 100% 50%;
+  mix-blend-mode: screen;
+  animation: astral-fissure-ripple var(--fissure-cycle) linear infinite;
+}
+.astral-planet-energy::before { opacity: 0.9; }
+.astral-planet-plate::after { opacity: 0.67; }
+
+.astral-planet-debris {
+  position: absolute;
+  left: var(--x);
+  top: var(--y);
+  width: u(var(--w));
+  height: u(var(--h));
+  background: radial-gradient(ellipse at 25% 18%, #70857870, transparent 55%), linear-gradient(143deg, #4d5e53, #26392f 29%, #0a1710 75%, #050c09);
+  clip-path: polygon(9% 28%, 37% 1%, 79% 13%, 100% 48%, 72% 92%, 25% 100%, 0 66%);
+  transform: rotate(var(--r));
+  opacity: 0.85;
+  animation: astral-debris-drift var(--speed) ease-in-out infinite alternate;
+  animation-delay: var(--delay);
+}
+
+// ---------------------------------------------------------------- progress ring
+
+.astral-progress {
+  position: absolute;
+  inset: u(18);
+  z-index: 4;
+  pointer-events: none;
+
+  svg {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    overflow: visible;
+    // Start at twelve o'clock.
+    transform: rotate(-90deg);
+  }
+
+  circle {
+    fill: none;
+    vector-effect: non-scaling-stroke;
+  }
+}
+
+.astral-progress-track circle {
+  stroke: var(--track);
+  stroke-width: 1px;
+
+  [data-game='tsl'] & {
+    // A broken rim, like the TSL orbits.
+    stroke-dasharray: 8.6 6.1 17.5 8.6 15 6.4 22.5 6.9 8.4;
+  }
+}
+
+.astral-progress-sweep {
+  position: absolute;
+  inset: 0;
+}
+
+.astral-progress-arc,
+.astral-progress-glow {
+  stroke-linecap: round;
+  stroke-dasharray: calc(var(--p) * 1) 100;
+  transition: stroke-dasharray 0.7s cubic-bezier(0.3, 0.7, 0.2, 1);
+}
+
+// Brighter and heavier than the orbit lines so it reads as the rim, not another ring.
+.astral-progress-arc {
+  stroke: var(--accent-hi);
+  stroke-width: u(2.2);
+}
+
+.astral-progress-glow {
+  stroke: var(--accent);
+  stroke-width: u(7);
+  opacity: 0.28;
+}
+
+// The arc's leading end: a bright point that flares as each step lands.
+.astral-progress-head {
+  position: absolute;
+  inset: 0;
+  transform: rotate(calc(var(--p) * 3.6deg));
+  transition: transform 0.7s cubic-bezier(0.3, 0.7, 0.2, 1);
+
+  &::after {
+    content: "";
+    position: absolute;
+    top: u(-2.5);
+    left: calc(50% - #{u(2.5)});
+    width: u(5);
+    height: u(5);
+    border-radius: 50%;
+    background: var(--accent-hi);
+    box-shadow: 0 0 u(6) var(--accent), 0 0 u(14) var(--accent);
+    animation: astral-head-flare 0.9s ease-out;
+  }
+}
+
+.astral--indeterminate .astral-progress-sweep {
+  animation: astral-ring-spin 1.8s linear infinite;
+}
+
+.astral--indeterminate .astral-progress-head::after {
+  animation: none;
+}
+
+// ---------------------------------------------------------------- TSL signal faults
+
+.astral-noise {
+  position: absolute;
+  inset: u(18);
+  z-index: 5;
+  border-radius: 50%;
+  pointer-events: none;
+  opacity: 0;
+  background: repeating-linear-gradient(to bottom, transparent 0 #{u(4)}, #b6d6ca22 #{u(5)}, transparent #{u(6)} #{u(9)});
+  mix-blend-mode: screen;
+  animation: astral-noise-burst var(--fault-cycle) linear infinite;
+}
+
+.astral-tear {
+  position: absolute;
+  left: u(30);
+  right: u(30);
+  top: 50%;
+  z-index: 6;
+  height: 2px;
+  pointer-events: none;
+  opacity: 0;
+  background: linear-gradient(90deg, transparent, #c7dfd5 18% 36%, transparent 36% 49%, #779e90 49% 78%, transparent);
+  box-shadow: u(8) u(4) 0 #8db6a733, u(-10) u(-3) 0 #d1e0da1f;
+  animation: astral-tear-jump var(--fault-cycle) linear infinite;
+  animation-delay: var(--tear-delay);
+
+  &--one { --tear-y: #{u(-53)}; --tear-delay: 0s; }
+  &--two { --tear-y: #{u(41)}; --tear-delay: 0.12s; }
+}
+
+// ---------------------------------------------------------------- reduced motion
+
+@media (prefers-reduced-motion: reduce) {
+  .astral,
+  .astral *,
+  .astral *::before,
+  .astral *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+  .astral-planet-energy::before,
+  .astral-planet-plate::after {
+    opacity: 0;
+  }
+}
+
+// ---------------------------------------------------------------- keyframes
+
+@keyframes astral-ring-spin { to { transform: rotate(360deg); } }
+@keyframes astral-breathe { 0%, 100% { opacity: 0.74; } 50% { opacity: 1; } }
+@keyframes astral-twinkle { 0%, 100% { opacity: 0.18; } 50% { opacity: 0.85; } }
+@keyframes astral-twinkle-dim { 0%, 100% { opacity: 0.12; } 50% { opacity: 0.58; } }
+
+@keyframes astral-head-flare {
+  0% { transform: scale(2.2); opacity: 0.4; }
+  35% { transform: scale(1.5); opacity: 1; }
+  100% { transform: scale(1); opacity: 1; }
+}
+
+@keyframes astral-phase-slip {
+  0%, 37%, 47%, 51%, 73%, 100% { rotate: 0deg; }
+  39% { rotate: -3deg; }
+  43% { rotate: 2deg; }
+  53% { rotate: -6deg; }
+  59% { rotate: -4deg; }
+  64% { rotate: 2deg; }
+  69% { rotate: -1deg; }
+}
+
+@keyframes astral-holo-fail {
+  0%, 37%, 47%, 51%, 75%, 100% { opacity: 1; transform: translateX(0); }
+  39% { opacity: 0.46; transform: translateX(-1px); }
+  43% { opacity: 0.58; transform: translateX(1px); }
+  53% { opacity: 0.23; transform: translateX(2px); }
+  59% { opacity: 0.3; transform: translateX(-1px); }
+  64% { opacity: 0.62; transform: translateX(0); }
+  69% { opacity: 0.86; transform: translateX(0); }
+}
+
+@keyframes astral-ring-fault {
+  0%, 36%, 48%, 51%, 76%, 100% { opacity: 1; }
+  40%, 43% { opacity: 0.52; }
+  54%, 60% { opacity: 0.35; }
+  65% { opacity: 0.68; }
+  71% { opacity: 0.91; }
+}
+
+@keyframes astral-noise-burst {
+  0%, 37%, 47%, 51%, 72%, 100% { opacity: 0; transform: translateY(0); }
+  39%, 43% { opacity: 0.35; transform: translateY(-1px); }
+  53%, 59% { opacity: 0.6; transform: translateY(2px); }
+  64% { opacity: 0.23; transform: translateY(1px); }
+}
+
+@keyframes astral-tear-jump {
+  0%, 37%, 46%, 51%, 68%, 100% { opacity: 0; transform: translate(0, var(--tear-y)) scaleX(0.7); }
+  39%, 43% { opacity: 0.56; transform: translate(5px, var(--tear-y)) scaleX(0.9); }
+  53%, 59% { opacity: 0.78; transform: translate(-6px, var(--tear-y)) scaleX(1); }
+  63% { opacity: 0.22; transform: translate(1px, var(--tear-y)) scaleX(0.75); }
+}
+
+@keyframes astral-core-fault {
+  0%, 36%, 48%, 51%, 80%, 100% { opacity: 1; }
+  39%, 43% { opacity: 0.45; }
+  53%, 60% { opacity: 0.22; }
+  66% { opacity: 0.58; }
+  73% { opacity: 0.87; }
+}
+
+@keyframes astral-wound-pulse {
+  0%, 36%, 100% { opacity: 0.72; transform: scale(1); }
+  43% { opacity: 0.38; transform: scale(0.97); }
+  49% { opacity: 0.76; transform: scale(1.01); }
+  59% { opacity: 0.25; transform: scale(0.95); }
+  76% { opacity: 0.83; transform: scale(1.02); }
+}
+
+@keyframes astral-planet-aura {
+  0%, 36%, 100% { opacity: 0.82; transform: scale(1); }
+  43% { opacity: 0.42; transform: scale(0.96); }
+  48% { opacity: 0.8; transform: scale(1.02); }
+  59% { opacity: 0.3; transform: scale(0.93); }
+  78% { opacity: 1; transform: scale(1.03); }
+}
+
+@keyframes astral-fissure-energy {
+  0%, 35%, 100% { filter: brightness(0.94); }
+  43% { filter: brightness(0.64); }
+  49% { filter: brightness(1.05); }
+  59% { filter: brightness(0.55); }
+  78% { filter: brightness(1); }
+}
+
+@keyframes astral-fissure-ripple {
+  from { background-position: 100% 50%; }
+  to { background-position: 0% 50%; }
+}
+
+@keyframes astral-plate-drift {
+  from { translate: u(var(--dx)) u(var(--dy)); }
+  to { translate: u(calc(var(--dx) * 1.65)) u(calc(var(--dy) * 1.65)); }
+}
+
+@keyframes astral-debris-drift {
+  from { transform: translate(0, 0) rotate(var(--r)); }
+  to { transform: translate(u(var(--mx)), u(var(--my))) rotate(calc(var(--r) + 12deg)); }
+}

@@ -294,13 +294,6 @@ export class ForgeState {
   }
 
   /**
-   * Initializes the loading screen
-   */
-  static loaderInit(backgroundURL: string, logoURL: string): void {
-    ForgeState.processEventListener('on-loader-init', [backgroundURL, logoURL]);
-  }
-
-  /**
    * Shows the loading screen
    */
   static loaderShow(): void {
@@ -336,7 +329,6 @@ export class ForgeState {
         }
       }
       console.log('loading game...')
-      ForgeState.loaderInit(KotOR.ApplicationProfile.profile.background, KotOR.ApplicationProfile.profile.logo);
       ForgeState.loaderShow();
       KotOR.GameState.GameKey = KotOR.ApplicationProfile.GameKey;
       ForgeInitializer.AddEventListener('on-loader-message', (message: string) => {
@@ -468,7 +460,6 @@ export class ForgeState {
   }
 
   static async attachGameData(): Promise<boolean> {
-    ForgeState.loaderInit(KotOR.ApplicationProfile.profile.background, KotOR.ApplicationProfile.profile.logo);
     ForgeState.loaderShow();
     ForgeState.loaderMessage('Loading game data...');
     try{

@@ -65,6 +65,8 @@ module.exports = (barName, color) => ({
       patterns: [
         { from: "src/assets/game", to: "", globOptions: copyGlobOptions },
         { from: "src/assets/icons/icon.ico", to: "favicon.ico" },
+        // Images for the startup loader (shared with the other app).
+        { from: "src/assets/loader", to: "loader" },
       ],
     }),
     ...(isProd ? [new MiniCssExtractPlugin({

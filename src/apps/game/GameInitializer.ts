@@ -4,6 +4,12 @@ import pLimit from "p-limit";
 
 const fsLimit = pLimit(16);
 
+/** The boot steps that move the loader's progress ring, in the order they run. */
+export const GameLoadingSteps = [
+  'keys', 'ini', 'game-state', 'game-resources', 'assets', 'journal', 'tlk', 'saves',
+] as const;
+export type GameLoadingStep = typeof GameLoadingSteps[number];
+
 /**
  * GameInitializer class.
  * 
@@ -90,8 +96,13 @@ export class GameInitializer {
     }
   }
 
-  static SetLoadingMessage(message: string){
+  static SetLoadingMessage(message: string, step?: GameLoadingStep){
     GameInitializer.ProcessEventListener('on-loader-message', [message]);
+    if(step){
+      // The last step stops short of a full ring; the loader closes it when it hides.
+      const progress = (GameLoadingSteps.indexOf(step) + 1) / (GameLoadingSteps.length + 1);
+      GameInitializer.ProcessEventListener('on-loader-progress', [progress]);
+    }
   }
 
   static async Init(game: KotOR.GameEngineType){
@@ -166,7 +177,7 @@ export class GameInitializer {
     await KotOR.ConfigClient.Init(KotOR.configClientDefaults);
     KotOR.PerformanceMonitor.stop('configclient');
     
-    GameInitializer.SetLoadingMessage("Loading Keys");
+    GameInitializer.SetLoadingMessage("Loading Keys", 'keys');
     KotOR.PerformanceMonitor.start('keys');
     const keysLoaded = await KotOR.KEYManager.Load('chitin.key', { lazyBIFs: true });
     KotOR.PerformanceMonitor.stop('keys');
@@ -179,7 +190,7 @@ export class GameInitializer {
      * The INI: movie volume, Skip Intro and the other startup options the
      * intro movies need. Everything else loads in LoadGameData, behind them.
      */
-    GameInitializer.SetLoadingMessage("Loading INI File");
+    GameInitializer.SetLoadingMessage("Loading INI File", 'ini');
     if(KotOR.GameState.GameKey == KotOR.GameEngineType.TSL){
       KotOR.GameState.iniConfig = new KotOR.INIConfig('swkotor2.ini', KotOR.INIConfig.defaultConfigs.swKotOR2);
     }else{
@@ -208,7 +219,7 @@ export class GameInitializer {
     KotOR.PerformanceMonitor.stop('globalcache');
     KotOR.BootTimeline.mark('global cache');
 
-    GameInitializer.SetLoadingMessage("Loading Game Resources");
+    GameInitializer.SetLoadingMessage("Loading Game Resources", 'game-resources');
     KotOR.PerformanceMonitor.start('gameresources');
     await GameInitializer.LoadGameResources();
     KotOR.PerformanceMonitor.stop('gameresources');
@@ -217,7 +228,7 @@ export class GameInitializer {
     /**
      * Initialize Journal
      */
-    GameInitializer.SetLoadingMessage("Loading JRL File");
+    GameInitializer.SetLoadingMessage("Loading JRL File", 'journal');
     KotOR.PerformanceMonitor.start('journal');
     await KotOR.JournalManager.LoadJournal();
     KotOR.PerformanceMonitor.stop('journal');
@@ -226,7 +237,7 @@ export class GameInitializer {
     /**
      * Initialize TLK
      */
-    GameInitializer.SetLoadingMessage("Loading TLK File");
+    GameInitializer.SetLoadingMessage("Loading TLK File", 'tlk');
     KotOR.PerformanceMonitor.start('tlk');
     await KotOR.TLKManager.LoadTalkTable(true);
     KotOR.PerformanceMonitor.stop('tlk');
@@ -260,7 +271,7 @@ export class GameInitializer {
      */
     await KotOR.GameState.Planetary.Init()
 
-    GameInitializer.SetLoadingMessage("Initializing SaveGame Folder");
+    GameInitializer.SetLoadingMessage("Initializing SaveGame Folder", 'saves');
     /**
      * Initialize SaveGame Folder
      */
@@ -275,7 +286,7 @@ export class GameInitializer {
   }
 
   static async LoadGameResources(){
-    GameInitializer.SetLoadingMessage("Loading Assets");
+    GameInitializer.SetLoadingMessage("Loading Assets", 'assets');
     const promises = [
       GameInitializer.LoadOverride(), 
       GameInitializer.LoadRIMs(), 

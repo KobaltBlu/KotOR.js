@@ -1,6 +1,7 @@
 <!DOCTYPE HTML>
 <html lang="en">
   <head>
+    <script src="pre-loader-theme.js"></script>
     <meta charset="utf-8" />
     <meta http-equiv="Content-Type" content="text/html; charset=utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
@@ -56,55 +57,91 @@
         margin: 0;
       }
 
+      /* A lightweight copy of the loader emblem, shown until the app takes over. */
       .page-pre-loader {
+        --size: clamp(180px, 32vmin, 420px);
+        --u: calc(var(--size) / 252);
+        --accent: #64cdd7;
+        --ring: #64cdd780;
+        --core: radial-gradient(circle, #fffdec 0%, #ffe6ad 14%, #e6be7166 34%, #b98a3c22 55%, transparent 73%);
+        position: fixed;
+        inset: 0;
+        z-index: 99999;
         display: flex;
         flex-direction: column;
         align-items: center;
         justify-content: center;
-        gap: 12px;
+        gap: clamp(20px, 4vmin, 40px);
+        padding-bottom: clamp(24px, 5vmin, 56px);
+        background: radial-gradient(circle at 50% 44%, #0d1b27 0%, #070d14 42%, #03070b 100%);
+      }
+
+      .page-pre-loader.is-leaving {
+        opacity: 0;
+        pointer-events: none;
+        transition: opacity 0.6s ease-in-out;
+      }
+
+      html[data-game="tsl"] .page-pre-loader {
+        --accent: #91c2b2;
+        --ring: #8db8aa70;
+        --core: radial-gradient(circle, #b4d9c1aa 0%, #426f5c66 38%, #1b433233 58%, transparent 72%);
+        background: radial-gradient(circle at 50% 44%, #12201e 0%, #05090b 40%, #030608 100%);
+      }
+
+      .pre-emblem {
+        position: relative;
+        width: var(--size);
+        height: var(--size);
+        perspective: calc(720 * var(--u));
+      }
+
+      .pre-emblem > * {
         position: absolute;
-        top: 0;
-        bottom: 0;
-        left: 0;
-        right: 0;
-        z-index: 99999999999999;
-        background: rgba(0, 0, 0, 0.6) !important;
-        font-family: "Roboto", sans-serif !important;
-        color: #ccc !important;
+        inset: calc(18 * var(--u));
+        border-radius: 50%;
       }
 
-      .page-pre-loader .pre-loader-card {
-        min-width: 280px;
-        max-width: 420px;
-        padding: 20px 24px;
-        border: 1px solid #464646;
-        border-radius: 5px;
-        box-shadow: 2px 2px 10px #1d1d1d;
-        background: #212121;
-        text-align: center;
+      .pre-emblem .pre-sphere {
+        background: radial-gradient(circle, #163e4940 0%, #12313b26 58%, #1a667d25 92%, #428ba733 99%);
+        box-shadow: inset 0 0 1px 1px #599cac2a;
       }
 
-      .page-pre-loader h1 {
-        margin: 0 0 6px !important;
-        font-weight: 600 !important;
-        line-height: 1.2 !important;
-        font-size: 1.35rem !important;
-        color: #c9dde6 !important;
+      .pre-emblem .pre-ring {
+        border: 1px solid var(--ring);
+        transform: rotateX(8deg) rotateY(-6deg) rotateZ(var(--az)) rotateX(var(--tilt));
       }
 
-      .page-pre-loader p {
-        margin: 0 !important;
-        font-size: 0.9rem !important;
-        color: #9d9d9d !important;
+      .pre-emblem .pre-core {
+        inset: calc(50% - 15 * var(--u));
+        background: var(--core);
+        animation: pre-breathe 2.7s ease-in-out infinite;
       }
 
-      .page-pre-loader .loading-accent {
-        width: 120px;
-        height: 3px;
-        border-radius: 999px;
-        margin: 10px auto 0;
-        background: linear-gradient(90deg, #0c3d5a 0%, #337ab7 50%, #0c3d5a 100%);
-        animation: loading-accent 1.5s ease-in-out infinite;
+      .pre-emblem .pre-rim {
+        border: 1.5px solid transparent;
+        border-top-color: var(--accent);
+        filter: drop-shadow(0 0 calc(4 * var(--u)) var(--accent));
+        animation: pre-spin 1.8s linear infinite;
+      }
+
+      .pre-status {
+        height: 1.6em;
+        font-size: clamp(11px, 1.5vmin, 14px);
+      }
+
+      @keyframes pre-spin {
+        to { transform: rotate(360deg); }
+      }
+
+      @keyframes pre-breathe {
+        0%, 100% { opacity: 0.74; }
+        50% { opacity: 1; }
+      }
+
+      @media (prefers-reduced-motion: reduce) {
+        .pre-emblem * { animation: none !important; }
+        .page-pre-loader.is-leaving { transition: none; }
       }
 
       .seo-fallback {
@@ -120,11 +157,6 @@
         color: #c9dde6;
       }
 
-      @keyframes loading-accent {
-        0% { opacity: 0.45; transform: scaleX(0.9); }
-        50% { opacity: 1; transform: scaleX(1); }
-        100% { opacity: 0.45; transform: scaleX(0.9); }
-      }
     </style>
   </head>
   <body>
@@ -138,17 +170,22 @@
       </main>
     </noscript>
     <!-- web-only:end -->
+    <!-- Outside #root so it can fade out over the app's own loader instead of being replaced at once. -->
+    <div class="page-pre-loader" role="progressbar" aria-label="Loading">
+      <div class="pre-emblem" aria-hidden="true">
+        <div class="pre-sphere"></div>
+        <div class="pre-ring" style="--az:12deg;--tilt:67deg"></div>
+        <div class="pre-ring" style="--az:109deg;--tilt:61deg;opacity:.76"></div>
+        <div class="pre-ring" style="--az:218deg;--tilt:76deg;opacity:.64"></div>
+        <div class="pre-ring" style="--az:0deg;--tilt:9deg;opacity:.48"></div>
+        <div class="pre-core"></div>
+        <div class="pre-rim"></div>
+      </div>
+      <div class="pre-status"></div>
+    </div>
     <div class="viewport-wrapper">
       <div id="renderer-container"></div>
-      <div id="root">
-        <div class="page-pre-loader">
-          <div class="pre-loader-card">
-            <h1>Initializing...</h1>
-            <p>Loading engine libraries</p>
-            <div class="loading-accent"></div>
-          </div>
-        </div>
-      </div>
+      <div id="root"></div>
     </div>
     <script type="text/javascript" src="../KotOR.js"></script>
   </body>

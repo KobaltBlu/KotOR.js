@@ -4,150 +4,90 @@
   inset: 0;
   // Above menubar dropdowns (--forge-z-dropdown: 4000); match modal tier so chrome isn't z-fighting.
   z-index: var(--forge-z-modal, 9999);
-  background-color: #000;
+  background: radial-gradient(circle at 50% 44%, #0d1b27 0%, #070d14 42%, #03070b 100%);
+  color: #8298a5;
+  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+
+  &--tsl {
+    background: radial-gradient(circle at 50% 44%, #12201e 0%, #05090b 40%, #030608 100%);
+    color: #718780;
+  }
 
   &.active {
     display: block;
   }
 
   &.fade-in {
-    animation: fade-in 1s ease-in-out;
-    animation-fill-mode: forwards;
+    animation: app-loader-fade-in 1s ease-in-out forwards;
   }
 
   &.fade-out {
-    animation: fade-out 1s ease-in-out;
-    animation-fill-mode: forwards;
-  }
-
-  &.se-pre-con {
-    position: fixed;
-    inset: 0;
-    z-index: var(--forge-z-modal, 9999);
-    background: #212121;
-  }
-
-  .loading-container {
-    left: 0;
-    right: 0;
-    position: fixed;
-    bottom: 100px;
-    font-size: 24pt;
-    font-family: sans-serif;
-    text-align: center;
-    z-index: 1;
-  }
-  
-  .background {
-    display: block;
-    position: absolute;
-    inset: 0;
-    z-index: 0;
-    background-color: #000;
-    background-position: center;
-    background-size: cover;
-    animation: loader-bg 5s infinite ease-in-out;
-  }
-
-  .logo-wrapper {
-    position: absolute;
-    inset: 0;
-    z-index: 1;
-    display: flex;
-    justify-content: center;
-    align-items: center;
-    img {
-      animation: pulse 5s infinite ease-in-out;
-    }
-  }
-
-  .spinner-wrapper {
-    .ball {
-      background-color: rgba(0,0,0,0);
-      border: 5px solid rgba(0,183,229,0.9);
-      opacity: .9;
-      border-top: 5px solid rgba(0,0,0,0);
-      border-left: 5px solid rgba(0,0,0,0);
-      border-radius: 50px;
-      box-shadow: 0 0 35px #2187e7;
-      width: 60px;
-      height: 60px;
-      margin: 0 auto;
-      animation: spin .5s infinite linear;
-      box-sizing: border-box;
-    }
-    
-    .ball1 {
-      background-color: rgba(0,0,0,0);
-      border: 5px solid rgba(0,183,229,0.9);
-      opacity: .9;
-      border-top: 5px solid rgba(0,0,0,0);
-      border-left: 5px solid rgba(0,0,0,0);
-      border-radius: 50px;
-      box-shadow: 0 0 15px #2187e7;
-      width: 40px;
-      height: 40px;
-      margin: 0 auto;
-      position: relative;
-      top: -50px;
-      animation: spinoff .5s infinite linear;
-      box-sizing: border-box;
-    }
+    animation: app-loader-fade-out 1s ease-in-out forwards;
   }
 }
 
-@keyframes pulse {
-  0% { transform: scale(1); opacity: 0.7; }
-  50% { transform: scale(1.05); opacity: 1; }
-  100% { transform: scale(1); opacity: 0.7; }
+.app-loader-content {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: clamp(20px, 4vmin, 40px);
+  // Optically centre the emblem: the status line hangs below it.
+  padding-bottom: clamp(24px, 5vmin, 56px);
 }
 
-@keyframes loader-bg {
-  0% { opacity: 0.5; }
-  50% { opacity: 0.4; }
-  100% { opacity: 0.5; }
+.app-loader-status {
+  position: relative;
+  width: min(80vw, 520px);
+  height: 1.6em;
+  font-size: clamp(11px, 1.5vmin, 14px);
+  font-weight: 500;
+  letter-spacing: 0.24em;
+  text-transform: uppercase;
+  text-align: center;
 }
 
-@keyframes fade-in {
-  0% { transform: scale(1); opacity: 0; }
-  /* 50% { transform: scale(1); opacity: 0.5; } */
-  100% { transform: scale(1); opacity: 1; }
-}
+.app-loader-status-line {
+  position: absolute;
+  inset: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  // The old line clears before the new one arrives, so quick steps never overlap much.
+  animation: app-loader-status-in 0.3s ease-out 0.12s both;
 
-@keyframes fade-out {
-  0% { transform: scale(1); opacity: 1; }
-  /* 50% { transform: scale(1); opacity: 0.5; } */
-  100% { transform: scale(1); opacity: 0; }
-}
-
-@keyframes pulse {
-  0% { transform: scale(1); opacity: 0.7; }
-  50% { transform: scale(1.05); opacity: 1; }
-  100% { transform: scale(1); opacity: 0.7; }
-}
-
-@keyframes loader-bg {
-  0% { opacity: 0.5; }
-  50% { opacity: 0.4; }
-  100% { opacity: 0.5; }
-}
-
-@keyframes spin {
-  0% {
-    -webkit-transform: rotate(0deg);
+  &--leave {
+    animation: app-loader-status-out 0.14s ease-in both;
   }
-
-  100% {
-    -webkit-transform: rotate(360deg);
-  };
 }
 
-@keyframes spinoff {
-  0% {
-    -webkit-transform: rotate(0deg);
+@media (prefers-reduced-motion: reduce) {
+  .app-loader-status-line {
+    animation: none;
   }
+  .app-loader-status-line--leave {
+    display: none;
+  }
+}
 
-  100% {
-    -webkit-transform: rotate(-360deg);
-  };
+@keyframes app-loader-fade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes app-loader-fade-out {
+  from { opacity: 1; }
+  to { opacity: 0; }
+}
+
+@keyframes app-loader-status-in {
+  from { opacity: 0; transform: translateY(0.6em); letter-spacing: 0.32em; }
+  to { opacity: 1; transform: none; }
+}
+
+@keyframes app-loader-status-out {
+  from { opacity: 1; transform: none; }
+  to { opacity: 0; transform: translateY(-0.6em); }
 }

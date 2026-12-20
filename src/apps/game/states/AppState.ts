@@ -72,10 +72,34 @@ export class AppState {
     return Launcher.GetProfileByKey(key);
   }
 
+  static #forwardingLoaderEvents = false;
+
+  /**
+   * Passes the initializer's loading screen updates on to the loading screen.
+   * Runs once at startup so messages sent before the game begins loading still show.
+   */
+  static forwardLoaderEvents(){
+    if(AppState.#forwardingLoaderEvents) return;
+    AppState.#forwardingLoaderEvents = true;
+    GameInitializer.AddEventListener('on-loader-message', (message: string) => {
+      AppState.loaderMessage(message);
+    });
+    GameInitializer.AddEventListener('on-loader-progress', (progress: number) => {
+      AppState.loaderProgress(progress);
+    });
+    GameInitializer.AddEventListener('on-loader-show', () => {
+      AppState.loaderShow();
+    });
+    GameInitializer.AddEventListener('on-loader-hide', () => {
+      AppState.loaderHide();
+    });
+  }
+
   /**
    * initApp
    */
   static async initApp(){
+    AppState.forwardLoaderEvents();
     if(isDesktopShell()){
       AppState.env = ApplicationEnvironment.ELECTRON;
     }else{
@@ -111,8 +135,7 @@ export class AppState {
     AppState.eulaAccepted = !!gameEULAConfig.accepted && gameEULAConfig.version === EULA_VERSION;
     window.localStorage.setItem('acceptEULA', JSON.stringify(eulaState));
 
-    // Show the profile's art behind the startup modals instead of a blank loader.
-    AppState.loaderInit(AppState.appProfile.background, AppState.appProfile.logo);
+    // Keep the loader up behind the startup modals.
     AppState.loaderShow();
 
     console.log('gameEULAConfig', gameEULAConfig);
@@ -430,10 +453,11 @@ export class AppState {
   }
 
   /**
-   * Initializes the loading screen
+   * Sets how far the loading screen's progress ring is filled (0 to 1),
+   * or null while the amount of work left isn't known.
    */
-  static loaderInit(backgroundURL: string, logoURL: string): void {
-    AppState.processEventListener('on-loader-init', [backgroundURL, logoURL]);
+  static loaderProgress(progress: number|null): void {
+    AppState.processEventListener('on-loader-progress', [progress]);
   }
 
   /**
@@ -477,20 +501,9 @@ export class AppState {
     KotOR.BootTimeline.reset();
     KotOR.BootTimeline.mark('loading game');
     console.log('loading game...');
-    AppState.loaderInit(AppState.appProfile.background, AppState.appProfile.logo);
     AppState.loaderShow();
     KotOR.GameState.GameKey = AppState.gameKey;
     KotOR.TextureLoader.GameKey = KotOR.GameState.GameKey;
-    GameInitializer.AddEventListener('on-loader-message', (message: string) => {
-      AppState.loaderMessage(message);
-    });
-    GameInitializer.AddEventListener('on-loader-show', () => {
-      AppState.loaderShow();
-    });
-    GameInitializer.AddEventListener('on-loader-hide', () => {
-      AppState.loaderHide();
-    });
-
     await GameInitializer.Init(AppState.gameKey);
 
     console.log('loaded')
@@ -506,7 +519,7 @@ export class AppState {
 
     AppState.processEventListener('on-game-loaded', []);
     
-    AppState.loaderMessage('GameState: Initializing...');
+    GameInitializer.SetLoadingMessage('Initializing Game State', 'game-state');
     // Resolves once the intro movies are playing; the data loads behind them.
     await KotOR.GameState.Init(() => GameInitializer.LoadGameData());
     // Things the main menu doesn't need: load them once boot has settled.
