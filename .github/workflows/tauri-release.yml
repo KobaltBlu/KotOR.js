@@ -49,12 +49,15 @@ jobs:
 
       # The desktop shell's own guards; the full suite needs local game exports.
       - name: Test
-        run: |
-          npx jest --coverage=false src/tests/apps/electron src/tests/apps/tauri
-          cargo test --manifest-path src-tauri/Cargo.toml
+        run: npx jest --coverage=false src/tests/apps/electron src/tests/apps/tauri
 
       - name: Build pages
         run: npm run build:tauri
+
+      # After the page build: compiling the crate (tests included) needs
+      # frontendDist (dist-tauri) to exist, and a fresh checkout has none.
+      - name: Test Rust
+        run: cargo test --manifest-path src-tauri/Cargo.toml
 
       # Packages are unsigned.
       - name: Package
