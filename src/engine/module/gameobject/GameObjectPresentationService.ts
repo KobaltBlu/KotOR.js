@@ -13,6 +13,7 @@ import {
   type GameObjectRuntimeContext,
 } from '@engine/runtime/context';
 import { resolveDialogModelVisibility } from './dialogModelVisibility';
+import { ReflectionViews } from '@engine/render/ReflectionViews';
 import { meshBoxCentre } from './meshBoxCentre';
 
 /** Per model instance: a node at the centre of its mesh bounds (reticle fallback). */
@@ -86,7 +87,8 @@ export class GameObjectPresentationService {
         model.visible = false;
         return;
       }
-      model.visible = this.host.isOnScreen();
+      // On screen, or in a water or glass reflection of the scene.
+      model.visible = this.host.isOnScreen() || this.isReflected();
       return;
     }
     if(mode == EngineMode.DIALOG || mode == EngineMode.MINIGAME){
@@ -260,6 +262,16 @@ export class GameObjectPresentationService {
     this.host.collisionBoundsDirty = false;
     this.host.collisionMatrixDirty = false;
     return this.host.box;
+  }
+
+  /**
+   * Whether a planar reflection sees the object (a door behind the camera in
+   * the window ahead). Runs after isOnScreen, which refreshes the bounds.
+   */
+  isReflected(){
+    if(!ReflectionViews.count) return false;
+    if(this.host.area?.renderSettings.fog.isBeyondFar(this.host.distanceToCamera)) return false;
+    return ReflectionViews.intersectsSphere(this.host.sphere);
   }
 
   isOnScreen(frustum: Frustum){

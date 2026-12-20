@@ -1,5 +1,6 @@
 import { Box3, Matrix4, Vector3 } from "@math";
 import { GPUCamera, Mesh, Texture, TextureUsage, type Node, type ReflectionUndersides, type Renderer } from "@gpu";
+import { ReflectionViews } from "@engine/render/ReflectionViews";
 
 /** The reflection renders at this share of the screen size. */
 export const PLANAR_REFLECTION_SCALE = 0.5;
@@ -307,6 +308,7 @@ export class GpuPlanarReflections {
   }
 
   clear(): void {
+    ReflectionViews.clear();
     for (const material of this.active) this.setReflection(material, null, null);
     this.active.clear();
     this.surfaces.length = 0;
@@ -336,6 +338,8 @@ export class GpuPlanarReflections {
     const eye = camera.position;
     const want = new Map<Mesh['material'], { plane: WaterPlane | null; target: Texture }>();
     let index = 0;
+    // The views drawn now keep what they see drawn next frame, on screen or not.
+    ReflectionViews.clear();
     const reflect = (surfaces: readonly WaterSurface[], plane: WaterPlane, isGlass: boolean): void => {
       const materials: Mesh['material'][] = [];
       for (const surface of surfaces) {
@@ -368,6 +372,7 @@ export class GpuPlanarReflections {
     camera.fov = main.fov; camera.aspect = main.aspect; camera.near = main.near; camera.far = main.far;
     camera.updateProjectionMatrix();
     camera.setWorldMatrix(mirroredCameraMatrix(main.matrixWorld, plane, this.matrix));
+    ReflectionViews.add(camera.frustum);
     // Cull with the full frustum; draw with the near plane on the water or glass.
     const clip: WaterPlane = { normal: plane.normal, constant: plane.constant + (isGlass ? GLASS_CLIP_OFFSET : PLANAR_CLIP_OFFSET) };
     const oblique = obliqueProjection(camera.projectionMatrix, viewSpacePlane(camera.matrixWorld, clip), this.projection);
