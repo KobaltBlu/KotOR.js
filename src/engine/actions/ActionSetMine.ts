@@ -138,9 +138,10 @@ export class ActionSetMine extends Action {
         plantedTrigger = this.target;
         planted = true;
       }else{
-        // Free-ground: area trigger at plantPos (not hosted on the creature).
+        // Free-ground: both games place the mine where the setter stands
+        // (they walk to within reach of the chosen point first).
         const area = this.owner.area;
-        plantedTrigger = GameObject.plantGroundTrap(area, trapSubtype, plantPos as any, this.owner);
+        plantedTrigger = GameObject.plantGroundTrap(area, trapSubtype, this.owner.position, this.owner);
         planted = !!plantedTrigger;
       }
       if(shouldTrigger && plantedTrigger){

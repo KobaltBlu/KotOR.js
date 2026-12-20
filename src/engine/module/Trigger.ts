@@ -31,6 +31,9 @@ import {
 
 const OBJECTS_INSIDE_UPDATE_THRESHOLD = 15; // 15 frame ticks
 
+/** How close (3D, metres) a creature must be to a trap trigger's position to set it off, in both games. */
+export const TRAP_TRIGGER_RADIUS = 1.0;
+
 /**
 * Trigger class.
 *
@@ -337,11 +340,19 @@ export class Trigger extends GameObject {
   }
 
   /**
-   * Whether a point is inside the trigger: its bounding box first, then the
-   * polygon itself. The polygon test is a standard even-odd test, not the
-   * game's own routine, so the game's loading-zone quirk is not reproduced.
+   * Whether a point is inside the trigger. Both games treat a trap trigger
+   * as a sphere of TRAP_TRIGGER_RADIUS around its position, whatever its
+   * polygon; other triggers test the bounding box first, then the polygon.
+   * The polygon test is a standard even-odd test, not the game's own
+   * routine, so the game's loading-zone quirk is not reproduced.
    */
-  containsPoint(point: { x: number; y: number }): boolean {
+  containsPoint(point: { x: number; y: number; z?: number }): boolean {
+    if(this.type == ModuleTriggerType.TRAP){
+      const dx = point.x - this.position.x;
+      const dy = point.y - this.position.y;
+      const dz = typeof point.z === 'number' ? point.z - this.position.z : 0;
+      return dx * dx + dy * dy + dz * dz <= TRAP_TRIGGER_RADIUS * TRAP_TRIGGER_RADIUS;
+    }
     if(!containsXYAabb(point, this.box.min, this.box.max)) return false;
     return this.worldVertices.length < 3 || containsXYPolygon(point, this.worldVertices);
   }
