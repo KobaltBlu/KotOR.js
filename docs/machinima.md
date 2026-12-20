@@ -94,7 +94,7 @@ World units are metres with Z up. Times are seconds from the start of the take, 
 
 **Graphics**
 - `graphics` turns renderer options on for the take, and for preview and scrub too. When the take ends the player's own settings come back, and options they never set are removed again.
-- Names: `ambientOcclusion`, `lightCount` (3, 6, 9, or 0 for every light in reach), `contactShadows`, `volumetricFog`, `screenSpaceReflections`, `roomReflections`, `waterReflections`, `enhancedWater`, `toneMapping` (0–2), `autoExposure`, `temporalAA`, `bloom`, `lensFlares`, `grass`, `grassQuality`, `grassDistance`.
+- Names: `ambientOcclusion`, `lightCount` (3, 6, 9, or 0 for every light in reach), `contactShadows`, `volumetricFog`, `screenSpaceReflections`, `roomReflections`, `waterReflections`, `glassReflections` (0 off, 1 the nearest window, 2 up to three), `enhancedWater`, `toneMapping` (0–2), `autoExposure`, `temporalAA`, `bloom`, `lensFlares`, `grass`, `grassQuality`, `grassDistance`.
 - `KotOR.ALL_ENHANCED` is the full set the presets use.
 
 **Output resolution**

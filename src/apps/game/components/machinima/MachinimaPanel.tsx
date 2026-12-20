@@ -43,6 +43,7 @@ const GRAPHICS: Array<{ id: GraphicsName; label: string }> = [
   { id: 'waterFoam', label: 'Shoreline foam' },
   { id: 'screenSpaceReflections', label: 'Screen-space reflections' },
   { id: 'roomReflections', label: 'Reflection probes' },
+  { id: 'glassReflections', label: 'Glass reflections' },
   { id: 'ambientOcclusion', label: 'Ambient occlusion' },
   { id: 'contactShadows', label: 'Contact shadows' },
   { id: 'volumetricFog', label: 'Volumetric fog' },

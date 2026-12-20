@@ -33,6 +33,11 @@ export class Mesh extends Node {
   /** False leaves it out of Renderer.pick (overlays that must not catch clicks). */
   pickable = true;
   /**
+   * Query whether this transparent mesh draws any samples in the forward
+   * pass (Renderer.occlusion), to tell whether something opaque hides it.
+   */
+  queryOcclusion = false;
+  /**
    * Draw in the renderer's overlay pass (Renderer.overlay) instead of the
    * forward pass: over the scene with its own depth, wherever that effect
    * sits among the post effects (a HUD that speed blur must not smear).

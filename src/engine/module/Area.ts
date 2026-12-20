@@ -82,6 +82,7 @@ import { AreaPostLoadRevealService } from "@engine/module/area/AreaPostLoadRevea
 import { AreaResourceBootstrap } from "@engine/module/area/AreaResourceBootstrap";
 import { AreaSceneBootstrap } from "@engine/module/area/AreaSceneBootstrap";
 import { getWalkFaceGrid } from "@engine/pathfinding/walk-face-grid";
+import { ReflectionViews } from "@engine/render/ReflectionViews";
 
 export type AreaScriptKeys = 'OnEnter'|'OnExit'|'OnHeartbeat'|'OnUserDefined';
 
@@ -1652,7 +1653,8 @@ export class Area extends GameObject {
       Area._frustumBox.max.y += pad;
       Area._frustumBox.max.z += pad;
 
-      const onScreen = Area._viewFrustum.intersectsBox(Area._frustumBox);
+      // Rooms a water or glass reflection sees stay drawn too.
+      const onScreen = Area._viewFrustum.intersectsBox(Area._frustumBox) || ReflectionViews.intersectsBox(Area._frustumBox);
       model.visible = onScreen;
     }
   }

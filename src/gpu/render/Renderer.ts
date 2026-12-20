@@ -4,7 +4,7 @@ import { Buffer } from '../core/Buffer';
 import { BufferUsage, DEPTH_FORMAT, ShaderStage, TextureUsage } from '../core/constants';
 import type { GPUContext } from '../core/GPUContext';
 import { PipelineCache } from '../core/PipelineCache';
-import { TimestampQueryPool } from '../core/QueryPool';
+import { OcclusionQueryPool, TimestampQueryPool } from '../core/QueryPool';
 import { SamplerCache } from '../core/SamplerCache';
 import { Shader } from '../core/Shader';
 import type { Texture } from '../core/Texture';
@@ -442,6 +442,8 @@ export class Renderer {
   readonly skinner: GpuSkinner;
   readonly volumetric: VolumetricFog;
   readonly timestamps: TimestampQueryPool | null;
+  /** Whether transparent meshes with queryOcclusion drew, read back a few frames late (null without query sets). */
+  readonly occlusion: OcclusionQueryPool | null;
   readonly sceneFormat: GPUTextureFormat;
   readonly stats: RenderStats;
   /** MSAA samples for the scene colour and depth: 1 (off) or 4. */
@@ -757,6 +759,7 @@ export class Renderer {
     this.skinner = new GpuSkinner(device, this.shaders.composer, gpu.logger);
     this.volumetric = new VolumetricFog(device, this.shaders.composer, gpu.logger);
     this.timestamps = (options.timestamps ?? true) && caps.timestampQuery ? new TimestampQueryPool(device, 16) : null;
+    this.occlusion = typeof device.createQuerySet === 'function' ? new OcclusionQueryPool(device) : null;
 
     this.stats = {
       frame: 0, drawCalls: 0, bundles: 0, bundleDraws: 0, culled: 0, gpuCulled: 0,
@@ -869,8 +872,10 @@ export class Renderer {
     this.previousFrame = this.frame;
     this.previousElapsed = this.elapsed;
     this.timestamps?.resolve(encoder);
+    this.occlusion?.resolve(encoder);
     gpu.submit(encoder.finish());
     this.timestamps?.readBack();
+    this.occlusion?.readBack();
 
     const stats = this.stats;
     stats.frame = this.frame++;
@@ -1097,6 +1102,7 @@ export class Renderer {
     this.skinner.dispose();
     this.volumetric.dispose();
     this.timestamps?.dispose();
+    this.occlusion?.dispose();
     this.motionModels?.dispose();
     this.motionUniforms?.dispose();
     this.frameBuffer.dispose();
@@ -2089,6 +2095,7 @@ export class Renderer {
         const motion = this.forwardMotion ? this.motionTarget() : null;
         const motionView = motion ? (multisampled ? this.motionMS() : motion).createView() : null;
         const motionResolveView = motion && multisampled ? motion.createView() : undefined;
+        const queries = this.occlusion?.available && this.transparent.some((item) => item.mesh.queryOcclusion) ? this.occlusion : null;
         const colorAttachment = (load: boolean): GPURenderPassColorAttachment => ({
           view: colorView,
           resolveTarget: resolveView,
@@ -2111,6 +2118,7 @@ export class Renderer {
             motionView && !load ? { view: motionView, resolveTarget: motionResolveView, clearValue: { r: 0, g: 0, b: 0, a: 0 }, loadOp: 'clear', storeOp: 'store' } : null,
           ),
           depthStencilAttachment: { view: depthView, depthClearValue: camera.depthClearValue, depthLoadOp: load ? 'load' : 'clear', depthStoreOp: 'store' },
+          occlusionQuerySet: queries?.querySet,
           timestampWrites: load ? undefined : this.timestamps?.timestampWrites('forward'),
         });
         let pass = begin('forward', false);
@@ -2147,7 +2155,12 @@ export class Renderer {
           }
           pass.setBindGroup(0, this.frameBindGroup!);
         }
-        for (const item of this.transparent) this.drawItem(pass, item, args);
+        for (const item of this.transparent) {
+          const query = queries && item.mesh.queryOcclusion ? queries.index(item.mesh) : undefined;
+          if (query !== undefined) pass.beginOcclusionQuery(query);
+          this.drawItem(pass, item, args);
+          if (query !== undefined) pass.endOcclusionQuery();
+        }
         pass.end();
       },
     };

@@ -20,7 +20,9 @@
 // reflection from 'reflectionMap', the scene rendered from the camera
 // mirrored in the water plane (params5: normal xyz, constant w), at this
 // pixel mirrored left to right and rippled by the water normal, in place of
-// the envmap, where the water lies in that plane.
+// the envmap, where the water lies in that plane. Glass (not water, the Glass
+// Reflections option) takes it the same way, unrippled and all over: it gets
+// the reflection only when all of it lies in the mirrored plane.
 // USE_HOLOGRAM replaces the result with a blue-tinted, scanlined, flickering
 // grey of the diffuse at half opacity (creature Hologram flag).
 // USE_FORCE_SHIELD pushes vertices 0.02 out along their normals (the
@@ -365,8 +367,12 @@ fn shade_fragment(input: VertexOutput) -> vec4<f32> {
     surfaceReflectivity = surfaceReflectivity * min(material.params5.w, 1.0);
   }
 #ifdef USE_PLANAR_REFLECTION
+#ifdef USE_WATER
   let planar = planar_reflection(input.position.xy, n);
   env = mix(env, planar, planar_weight(input.worldPosition, normalize(input.normal), material.params5));
+#else
+  env = planar_reflection(input.position.xy, vec3<f32>(0.0));
+#endif
 #endif
 #endif
 #ifdef USE_LIGHTMAP
