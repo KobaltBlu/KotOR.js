@@ -4,6 +4,7 @@ import { AudioFile } from "@engine/audio/AudioFile";
 import * as path from "path";
 import { GameFileSystem } from "@core/filesystem/GameFileSystem";
 import { KEYManager } from "@core/managers/KEYManager";
+import { GameFolderLoader } from "@core/loaders/GameFolderLoader";
 
 /**
  * AudioLoader class.
@@ -107,7 +108,12 @@ export class AudioLoader {
   }
 
   static async LoadStreamWave (resRef: string) {
-    const snd = ResourceLoader.getResource(ResourceTypes['wav'], resRef);
+    let snd = ResourceLoader.getResource(ResourceTypes['wav'], resRef);
+    if(!snd && GameFolderLoader.isIndexingStreamAudio){
+      // The stream folders are indexed in the background; wait rather than miss the line.
+      await GameFolderLoader.whenStreamAudioIndexed();
+      snd = ResourceLoader.getResource(ResourceTypes['wav'], resRef);
+    }
     if(!!snd){
       try{
         const buffer = await GameFileSystem.readFile(snd.file);

@@ -11,6 +11,13 @@ export class FileBrowserNode {
   open: boolean = false;
   parent: FileBrowserNode;
 
+  /**
+   * Builds this group's children the first time they are needed (expanding the
+   * node, searching or exporting it). Cleared once the children are in place.
+   */
+  childLoader?: () => Promise<FileBrowserNode[]>;
+  #childLoad?: Promise<void>;
+
   constructor(options: any = {}){
     options = Object.assign({
       name: '',
@@ -24,7 +31,32 @@ export class FileBrowserNode {
     this.nodes = options.nodes;
     this.type = options.type;
     this.data = options.data;
+    this.childLoader = options.childLoader;
     this.id = FileBrowserNode.NODE_ID++;
+  }
+
+  /** True while this group has children that have not been built yet. */
+  get hasPendingChildren(): boolean {
+    return typeof this.childLoader === 'function';
+  }
+
+  /** Build this group's children if they have not been built yet. */
+  async ensureChildren(): Promise<void> {
+    if(!this.#childLoad){
+      const loader = this.childLoader;
+      if(!loader) return;
+      this.#childLoad = loader().then((nodes) => {
+        this.nodes = [];
+        for(const node of nodes){
+          this.addChildNode(node);
+        }
+      }, (e) => {
+        console.error('FileBrowserNode: failed to load children of', this.name, e);
+      }).finally(() => {
+        this.childLoader = undefined;
+      });
+    }
+    await this.#childLoad;
   }
 
   addChildNode(node: FileBrowserNode): number{
@@ -38,6 +70,9 @@ export class FileBrowserNode {
         return [...results, this];
       }
     }else{
+      // Unbuilt groups are built first so search covers everything, as it did
+      // when the whole tree was built at startup.
+      await this.ensureChildren();
       // Optimize chunk size based on query complexity
       const optimizedChunkSize = this.getOptimizedChunkSize(query, chunkSize);
       

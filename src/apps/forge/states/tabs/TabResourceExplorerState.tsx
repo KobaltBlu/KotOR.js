@@ -3,7 +3,6 @@ import { TabState } from "@apps/forge/states/tabs/TabState";
 import { TabResourceExplorer } from "@apps/forge/components/tabs/tab-resource-explorer/TabResourceExplorer";
 import * as path from "path";
 import BaseTabStateOptions from "@apps/forge/interfaces/BaseTabStateOptions";
-import { AsyncLoop } from "@core/utility/AsyncLoop";
 import * as KotOR from "@apps/forge/KotOR";
 import { EditorFile } from "@apps/forge/EditorFile";
 import { ForgeState } from "@apps/forge/states/ForgeState";
@@ -58,47 +57,37 @@ export class TabResourceExplorerState extends TabState {
   static async GenerateResourceList( state: TabResourceExplorerState ){
     TabResourceExplorerState.Resources.length = 0;
 
-    ForgeState.loaderMessage('Loading [BIFs]...');
-    const bifs      = await TabResourceExplorerState.LoadBifs();
-    ForgeState.loaderMessage('Loading [RIMs]...');
-    const rims      = await TabResourceExplorerState.LoadRims();
-    ForgeState.loaderMessage('Loading [Modules]...');
-    const modules   = await TabResourceExplorerState.LoadModules();
-    ForgeState.loaderMessage('Loading [LIPs]...');
-    const lips      = await TabResourceExplorerState.LoadLips();
-    ForgeState.loaderMessage('Loading [Textures]...');
-    const textures  = await TabResourceExplorerState.LoadTextures();
-    ForgeState.loaderMessage('Loading [Talk Tables]...');
-    const talkTables = await TabResourceExplorerState.LoadTalkTables();
-    ForgeState.loaderMessage('Loading [StreamWaves]...');
-    const waves     = await TabResourceExplorerState.LoadFolderForFileBrowser('StreamWaves');   //KOTOR
-    ForgeState.loaderMessage('Loading [StreamSounds]...');
-    const sounds    = await TabResourceExplorerState.LoadFolderForFileBrowser('StreamSounds');  //KOTOR & TSL
-    ForgeState.loaderMessage('Loading [StreamMusic]...');
-    const music     = await TabResourceExplorerState.LoadFolderForFileBrowser('StreamMusic');   //KOTOR & TSL
-    ForgeState.loaderMessage('Loading [StreamVoice]...');
-    const voice     = await TabResourceExplorerState.LoadFolderForFileBrowser('StreamVoice');   //TSL
-    ForgeState.loaderMessage('Loading [Override]...');
-    const override  = await TabResourceExplorerState.LoadFolderForFileBrowser('Override');      //KOTOR & TSL
-    ForgeState.loaderMessage('Loading [Saves]...');
-    const saves     = await TabResourceExplorerState.LoadSaves();                                //KOTOR & TSL
-
-    bifs.sort();
-    rims.sort();
-    modules.sort();
-    lips.sort();
-    textures.sort();
-    // waves.sort;
-    // sounds.sort;
-    // music.sort;
-    // voice.sort;
+    // The groups don't depend on each other, so build them all at once.
+    const timed = <T,>(label: string, load: () => Promise<T>): Promise<T> =>
+      load().then((result) => {
+        KotOR.BootTimeline.mark(`explorer: ${label}`);
+        return result;
+      });
+    ForgeState.loaderMessage('Loading resources...');
+    const [
+      bifs, rims, modules, lips, textures, talkTables,
+      waves, sounds, music, voice, override, saves,
+    ] = await Promise.all([
+      timed('bifs', () => TabResourceExplorerState.LoadBifs()),
+      timed('rims', () => TabResourceExplorerState.LoadRims()),
+      timed('modules', () => TabResourceExplorerState.LoadModules()),
+      timed('lips', () => TabResourceExplorerState.LoadLips()),
+      timed('textures', () => TabResourceExplorerState.LoadTextures()),
+      timed('talk tables', () => TabResourceExplorerState.LoadTalkTables()),
+      timed('streamwaves', () => TabResourceExplorerState.LoadFolderForFileBrowser('StreamWaves')),   //KOTOR
+      timed('streamsounds', () => TabResourceExplorerState.LoadFolderForFileBrowser('StreamSounds')), //KOTOR & TSL
+      timed('streammusic', () => TabResourceExplorerState.LoadFolderForFileBrowser('StreamMusic')),   //KOTOR & TSL
+      timed('streamvoice', () => TabResourceExplorerState.LoadFolderForFileBrowser('StreamVoice')),   //TSL
+      timed('override', () => TabResourceExplorerState.LoadFolderForFileBrowser('Override')),         //KOTOR & TSL
+      timed('saves', () => TabResourceExplorerState.LoadSaves()),                                     //KOTOR & TSL
+    ]);
 
     TabResourceExplorerState.Resources.push( 
       ...talkTables,
       ...[
         bifs, rims, modules, lips, textures, waves, sounds, music, voice, override
         , saves
-      ].filter((node: FileBrowserNode) => (node instanceof FileBrowserNode && node.nodes.length)),
+      ].filter((node: FileBrowserNode) => (node instanceof FileBrowserNode && (node.nodes.length || node.hasPendingChildren))),
     );
     state.reload();
     ForgeState.loaderHide();
@@ -122,502 +111,311 @@ export class TabResourceExplorerState extends TabState {
     return [];
   }
 
-  static LoadBifs() {
-    return new Promise<FileBrowserNode>( (resolve, reject) => {
-      let bifs: KotOR.BIFObject[] = [];
-      KotOR.BIFManager.bifs.forEach( (bif: KotOR.BIFObject) => {
-        bifs.push(bif);
-      })
-
-      const bifList: FileBrowserNode = new FileBrowserNode({
-        name: 'BIFs',
-        type: 'group',
-        nodes: [],
-        canOrphan: false,
-      });
-
-      let bifLoader = new AsyncLoop({
-        array: bifs,
-        onLoop: (bif: KotOR.BIFObject, asyncLoop: AsyncLoop) => {
-          let name = bif.file.split(path.sep).pop()?.split('.')[0];
-          let subTypes: {[key: string]: FileBrowserNode} = {};
-
-          let node: FileBrowserNode = new FileBrowserNode({
-            name: name,
-            type: 'group',
-            nodes: [],
-            canOrphan: false,
-          });
-
-          bifList.addChildNode(node);
-
-          for (let i = 0; i < bif.resources.length; i++) {
-            let resource = bif.resources[i];
-            let resref = KotOR.KEYManager.Key.getFileLabel(resource.Id);
-
-            if (subTypes[resource.resType] == undefined) {
-              subTypes[resource.resType] = new FileBrowserNode({
-                name: KotOR.ResourceTypes.getKeyByValue(resource.resType),
-                type: 'group',
-                canOrphan: true,
-              });
-              node.addChildNode(subTypes[resource.resType]);
-            }
-
-            subTypes[resource.resType].addChildNode(
-              new FileBrowserNode({
-                name: (`${resref}.${KotOR.ResourceTypes.getKeyByValue(resource.resType)}`),
-                type: 'resource',
-                data: {
-                  path: EditorFile.referenceURIForArchiveResource(
-                    'bif',
-                    bif.file,
-                    resref,
-                    KotOR.ResourceTypes.getKeyByValue(resource.resType) as string,
-                  )
-                },
-              })
-            );
-          }
-
-          asyncLoop.next();
-        },
-      });
-      bifLoader.iterate(() => {
-        for(let i = 0; i < bifList.nodes.length; i++){
-          const bif = bifList.nodes[i];
-          if(bif.nodes.length == 1 && bif.nodes[0].type == 'group'){
-            bif.nodes = bif.nodes[0].nodes;
-          }
+  /**
+   * A group whose children are built the first time it is expanded, searched
+   * or exported. build fills the given holder node.
+   */
+  static LazyGroup(
+    name: string,
+    build: (holder: FileBrowserNode) => Promise<void> | void,
+    options: { collapseSingleGroup?: boolean, sort?: boolean, data?: any } = {}
+  ): FileBrowserNode {
+    return new FileBrowserNode({
+      name,
+      type: 'group',
+      nodes: [],
+      canOrphan: false,
+      data: options.data || {},
+      childLoader: async () => {
+        const holder = new FileBrowserNode({ name, type: 'group', nodes: [] });
+        await build(holder);
+        if(options.collapseSingleGroup && holder.nodes.length == 1 && holder.nodes[0].type == 'group'){
+          holder.nodes = holder.nodes[0].nodes;
         }
-        resolve(bifList);
-      });
+        if(options.sort){
+          holder.sort();
+        }
+        return holder.nodes;
+      },
     });
   }
 
-  static LoadRims() {
-		return new Promise<FileBrowserNode>( (resolve, reject) => {
-      let rims: KotOR.RIMObject[] = [];
-      KotOR.RIMManager.RIMs.forEach( (rim: KotOR.RIMObject) => {
-        if(rim.group == "RIMs"){
-          rims.push(rim);
-        }
-      })
-
-      const rimList: FileBrowserNode = new FileBrowserNode({
-        name: 'RIMs',
-        type: 'group',
-        nodes: [],
-        canOrphan: false,
-      });
-
-      let rimLoader = new AsyncLoop({
-        array: rims,
-        onLoop: (rim: KotOR.RIMObject, asyncLoop: AsyncLoop) => {
-          let name = rim.resource_path.split(path.sep).pop()?.split('.')[0];
-          let subTypes: {[key: string]: FileBrowserNode} = {};
-
-          let node: FileBrowserNode = new FileBrowserNode({
-            name: name,
-            type: 'group',
-            nodes: [],
-            canOrphan: false,
-          });
-
-          rimList.addChildNode(node);
-
-          for (let i = 0; i < rim.resources.length; i++) {
-            let resource = rim.resources[i];
-            let resref = resource.resRef;
-
-            if (subTypes[resource.resType] == undefined) {
-              subTypes[resource.resType] = new FileBrowserNode({
-                name: KotOR.ResourceTypes.getKeyByValue(resource.resType),
-                type: 'group',
-                canOrphan: false,
-              });
-              node.addChildNode(subTypes[resource.resType]);
-            }
-
-            subTypes[resource.resType].addChildNode(new FileBrowserNode({
-              name: `${resref}.${KotOR.ResourceTypes.getKeyByValue(resource.resType)}`,
-              type: 'resource',
-              data: {
-                path: EditorFile.referenceURIForArchiveResource(
-                  'rim',
-                  rim.resource_path,
-                  resref,
-                  KotOR.ResourceTypes.getKeyByValue(resource.resType) as string,
-                ),
-              },
-            }));
-          }
-
-          asyncLoop.next();
-        },
-      });
-      rimLoader.iterate(() => {
-        for(let i = 0; i < rimList.nodes.length; i++){
-          const rim = rimList.nodes[i];
-          if(rim.nodes.length == 1 && rim.nodes[0].type == 'group'){
-            rim.nodes = rim.nodes[0].nodes;
-          }
-        }
-        resolve(rimList);
-      });
-    });
-	}
-	
-  static LoadModules() {
-		return new Promise<FileBrowserNode>( (resolve, reject) => {
-      let modules: any[] = [];
-
-      KotOR.RIMManager.RIMs.forEach( (rim: KotOR.RIMObject) => {
-        if(rim.group == "Module"){
-          modules.push(rim);
-        }
-      });
-
-      KotOR.ERFManager.ERFs.forEach( (erf: KotOR.ERFObject) => {
-        if(erf.group == "Module"){
-          modules.push(erf);
-        }
-      });
-      
-      //Sort the array by filename
-      modules = modules.sort( (a: KotOR.ERFObject|KotOR.RIMObject, b: KotOR.ERFObject|KotOR.RIMObject) => {
-        let nameA = a.resource_path.split(path.sep).pop() || '';
-        let nameB = b.resource_path.split(path.sep).pop() || '';
-        
-        if (nameA < nameB) { return -1; }
-        if (nameA > nameB) { return 1; }
-        return 0;
-      });
-
-      const rimList: FileBrowserNode = new FileBrowserNode({
-        name: 'Modules',
-        type: 'group',
-        nodes: [],
-        canOrphan: false,
-      });
-
-      let rimLoader = new AsyncLoop({
-        array: modules,
-        onLoop: (rim: KotOR.RIMObject|KotOR.ERFObject, asyncLoop: AsyncLoop) => {
-          let name = rim.resource_path.split(path.sep).pop();
-          let subTypes: {[key: string]: FileBrowserNode} = {};
-
-          let node: FileBrowserNode = new FileBrowserNode({
-            name: name,
-            type: 'group',
-            nodes: [],
-            canOrphan: false,
-          });
-
-          rimList.addChildNode(node);
-
-          let files = ((rim as any)?.keyList ? (rim as any).keyList : rim.resources as any);
-
-          for (let i = 0; i < files.length; i++) {
-            let resource = files[i];
-            let resref = resource.resRef;
-
-            if (subTypes[resource.resType] == undefined) {
-              subTypes[resource.resType] = new FileBrowserNode({
-                name: KotOR.ResourceTypes.getKeyByValue(resource.resType),
-                type: 'group',
-                canOrphan: true,
-              });
-              node.addChildNode(subTypes[resource.resType]);
-            }
-
-            subTypes[resource.resType].addChildNode(new FileBrowserNode({
-              name: `${resref}.${KotOR.ResourceTypes.getKeyByValue(resource.resType)}`,
-              type: 'resource',
-              data: {
-                path: EditorFile.referenceURIForArchiveResource(
-                  rim instanceof KotOR.RIMObject ? 'rim' : 'erf',
-                  rim.resource_path,
-                  resref,
-                  KotOR.ResourceTypes.getKeyByValue(resource.resType) as string,
-                ),
-              }
-            }));
-          }
-
-          asyncLoop.next();
-        },
-      });
-      rimLoader.iterate(() => {
-        for(let i = 0; i < rimList.nodes.length; i++){
-          const rim = rimList.nodes[i];
-          if(rim.nodes.length == 1 && rim.nodes[0].type == 'group'){
-            rim.nodes = rim.nodes[0].nodes;
-          }
-        }
-        resolve(rimList);
-      });
-    });
-  }
-	
-  static LoadLips() {
-		return new Promise<FileBrowserNode>( (resolve, reject) => {
-			let modules: any[] = [];
-
-			KotOR.RIMManager.RIMs.forEach( (rim: KotOR.RIMObject) => {
-				if(rim.group == "Lips"){
-					modules.push(rim);
-				}
-			});
-
-			KotOR.ERFManager.ERFs.forEach( (erf: KotOR.ERFObject) => {
-				if(erf.group == "Lips"){
-					modules.push(erf);
-				}
-			});
-			
-			//Sort the array by filename
-			modules = modules.sort( (a: KotOR.ERFObject|KotOR.RIMObject, b: KotOR.ERFObject|KotOR.RIMObject) => {
-				let nameA = a.resource_path.split(path.sep).pop() || '';
-				let nameB = b.resource_path.split(path.sep).pop() || '';
-				
-				if (nameA < nameB) { return -1; }
-				if (nameA > nameB) { return 1; }
-				return 0;
-			});
-
-			const rimList: FileBrowserNode = new FileBrowserNode({
-				name: 'LIPs',
-				type: 'group',
-				nodes: [],
-				canOrphan: false,
-			});
-
-			let rimLoader = new AsyncLoop({
-				array: modules,
-				onLoop: (rim: KotOR.RIMObject|KotOR.ERFObject, asyncLoop: AsyncLoop) => {
-					let name = rim.resource_path.split(path.sep).pop();
-					let subTypes: {[key: string]: FileBrowserNode} = {};
-
-					let node: FileBrowserNode = new FileBrowserNode({
-						name: name,
-						type: 'group',
-						nodes: [],
-						canOrphan: false,
-					});
-
-					rimList.addChildNode(node);
-
-					let files = ((rim as any)?.keyList ? (rim as any).keyList : rim.resources as any);
-
-					for (let i = 0; i < files.length; i++) {
-						let resource = files[i];
-						let resRef = resource.resRef;
-
-						if (subTypes[resource.resType] == undefined) {
-							subTypes[resource.resType] = new FileBrowserNode({
-								name: KotOR.ResourceTypes.getKeyByValue(resource.resType),
-								type: 'group',
-							});
-							node.addChildNode(subTypes[resource.resType]);
-						}
-
-						subTypes[resource.resType].addChildNode(new FileBrowserNode({
-							name: `${resRef}.${KotOR.ResourceTypes.getKeyByValue(resource.resType)}`,
-							type: 'resource',
-							data: {
-								path: EditorFile.referenceURIForArchiveResource(
-                  rim instanceof KotOR.RIMObject ? 'rim' : 'erf',
-                  rim.resource_path,
-                  resRef,
-                  KotOR.ResourceTypes.getKeyByValue(resource.resType) as string,
-                ),
-							}
-						}));
-					}
-
-					asyncLoop.next();
-				},
-			});
-			rimLoader.iterate(() => {
-        for(let i = 0; i < rimList.nodes.length; i++){
-          const rim = rimList.nodes[i];
-          if(rim.nodes.length == 1 && rim.nodes[0].type == 'group'){
-            rim.nodes = rim.nodes[0].nodes;
-          }
-        }
-				resolve(rimList);
-			});
-		});
-  }
-	
-  static LoadTextures() {
-    return new Promise<FileBrowserNode>( (resolve, reject) => {
-      let texture_packs: any[] = [];
-
-      KotOR.ERFManager.ERFs.forEach( (erf: KotOR.ERFObject) => {
-        if(erf.group == "Textures"){
-          texture_packs.push(erf);
-        }
-      });
-
-      const erfList: FileBrowserNode = new FileBrowserNode({
-        name: 'Texture Packs',
-        type: 'group',
-        nodes: [],
-        canOrphan: false,
-      });
-
-      let erfLoader = new AsyncLoop({
-        array: texture_packs,
-        onLoop: (erf: KotOR.ERFObject, asyncLoop: AsyncLoop) => {
-          let name = erf.resource_path.split(path.sep).pop();
-          let subTypes: {[key: string]: FileBrowserNode} = {};
-
-          let node: FileBrowserNode = new FileBrowserNode({
-            name: name,
-            type: 'group',
-            nodes: [],
-            canOrphan: false,
-          });
-
-          erfList.addChildNode(node);
-
-          let files = erf.keyList;
-
-          for (let i = 0; i < files.length; i++) {
-            let resource = files[i];
-            let resref = resource.resRef;
-            let letter = resref[0].toLowerCase();
-
-            if (subTypes[letter] == undefined) {
-              subTypes[letter] = new FileBrowserNode({
-                name: letter.toUpperCase(),
-                type: 'group',
-                nodes: [],
-              });
-              node.addChildNode(subTypes[letter]);
-            }
-
-            subTypes[letter].addChildNode(new FileBrowserNode({
-              name: `${resref}.${KotOR.ResourceTypes.getKeyByValue(resource.resType)}`,
-              type: 'resource',
-              data: {
-                path: EditorFile.referenceURIForArchiveResource(
-                  'erf',
-                  erf.resource_path,
-                  resref,
-                  KotOR.ResourceTypes.getKeyByValue(resource.resType) as string,
-                ),
-              },
-            }));
-          }
-
-          asyncLoop.next();
-        },
-      });
-      erfLoader.iterate(() => {
-        resolve(erfList);
-      });
-    });
-  }
-
-	static LoadFolderForFileBrowser(folder_name = '') {
-    return new Promise<FileBrowserNode>( (resolve, reject) => {
-      //Load StreamWaves
-      let folder: FileBrowserNode =  new FileBrowserNode({ 
-        name: folder_name, 
-        type: 'group', 
-        nodes: [] 
-      });
-      KotOR.GameFileSystem.exists(folder_name).then((exists: boolean) => {
-        if(!exists){
-          resolve(folder);
-          return;
-        }
-        return KotOR.GameFileSystem.readdir(folder_name, { recursive: true });
-      }).then((files: string[] | void) => {
-        if(!Array.isArray(files)){
-          return;
-        }
-        (folder.nodes as any)._indexes = {};
-
-        for (let i = 0; i < files.length; i++) {
-          let file = files[i];
-          let parts = file.split(path.sep);
-          parts.shift();
-
-          let newfile = parts.pop() || '';
-          let targetFolder = folder;
-
-          for (let i = 0; i < parts.length; i++) {
-            if (
-              typeof (targetFolder.nodes as any)._indexes[parts[i]] ===
-              'undefined'
-            ) {
-              //Push the new folder and get the index
-              let index =
-                targetFolder.addChildNode( new FileBrowserNode({
-                  name: parts[i].trim(),
-                  type: 'group',
-                  nodes: [],
-                })) - 1;
-              (targetFolder.nodes as any)._indexes[parts[i]] = index;
-              targetFolder = targetFolder.nodes[index];
-              (targetFolder.nodes as any)._indexes = {};
-            } else {
-              let index = (targetFolder.nodes as any)._indexes[parts[i]];
-              targetFolder = targetFolder.nodes[index];
-            }
-          }
-
-          targetFolder.addChildNode( 
-            new FileBrowserNode({
-              name: newfile.trim(),
-              type: 'resource',
-              data: { path: EditorFile.referenceURIForGameRelative(files[i]) },
-              nodes: [],
-            })
-          );
-
-          /*targetFolder.nodeList.sort((a, b) => {
-            return a.type == 'group' ? 0 : 1;
-          });*/
-        }
-
-        folder.nodes.sort((a: any, b: any) => {
-          let compareType =
-            a.type == 'group' && b.type != 'group' ? -1 : 1;
-          let compareName = a.name.localeCompare(b.name);
-
-          return compareType || compareName;
+  /** Add an archive's resources to holder, one sub-group per resource type. */
+  static AddArchiveResourcesByType(
+    holder: FileBrowserNode,
+    archiveKind: 'bif' | 'rim' | 'erf',
+    archivePath: string,
+    files: { resRef: string, resType: number }[],
+  ){
+    const subTypes: {[key: string]: FileBrowserNode} = {};
+    for (let i = 0; i < files.length; i++) {
+      const resource = files[i];
+      const ext = KotOR.ResourceTypes.getKeyByValue(resource.resType) as string;
+      if (subTypes[resource.resType] == undefined) {
+        subTypes[resource.resType] = new FileBrowserNode({
+          name: ext,
+          type: 'group',
+          canOrphan: true,
         });
+        holder.addChildNode(subTypes[resource.resType]);
+      }
+      subTypes[resource.resType].addChildNode(new FileBrowserNode({
+        name: `${resource.resRef}.${ext}`,
+        type: 'resource',
+        data: {
+          path: EditorFile.referenceURIForArchiveResource(archiveKind, archivePath, resource.resRef, ext),
+        },
+      }));
+    }
+  }
 
-        resolve(folder);
-      }).catch( (err: any) => {
-        // Optional folders (e.g. StreamVoice on K1) may not exist in some installs.
-        // Keep explorer loading resilient and skip missing folders quietly.
-        const errMsg = String(err?.message || err || '');
-        const isMissingDir =
-          errMsg.toLowerCase().includes('failed to resolve directory inside game folder') ||
-          errMsg.toLowerCase().includes('failed to resolve file path directory handle');
-        if(!isMissingDir){
-          console.error(err);
-        }
-        resolve(folder)
-      }); 
+  static SortArchivesByFilename<T extends KotOR.ERFObject|KotOR.RIMObject>(archives: T[]): T[] {
+    return archives.sort((a, b) => {
+      const nameA = a.resource_path.split(path.sep).pop() || '';
+      const nameB = b.resource_path.split(path.sep).pop() || '';
+      if (nameA < nameB) { return -1; }
+      if (nameA > nameB) { return 1; }
+      return 0;
     });
-	}
+  }
 
-  static LoadSaves() {
-    return new Promise<FileBrowserNode>(async (resolve) => {
-      const savesRoot: FileBrowserNode = new FileBrowserNode({
-        name: 'Saves',
-        type: 'group',
-        nodes: [],
-        canOrphan: false,
-      });
+  static async LoadBifs(): Promise<FileBrowserNode> {
+    const bifList: FileBrowserNode = new FileBrowserNode({
+      name: 'BIFs',
+      type: 'group',
+      nodes: [],
+      canOrphan: false,
+    });
 
+    KotOR.BIFManager.bifs.forEach( (bif: KotOR.BIFObject) => {
+      const name = bif.file.split(path.sep).pop()?.split('.')[0] as string;
+      bifList.addChildNode(TabResourceExplorerState.LazyGroup(name, (holder) => {
+        TabResourceExplorerState.AddArchiveResourcesByType(
+          holder, 'bif', bif.file,
+          bif.resources.map((resource) => ({
+            resRef: KotOR.KEYManager.Key.getFileLabel(resource.Id),
+            resType: resource.resType,
+          })),
+        );
+      }, { collapseSingleGroup: true, sort: true }));
+    });
+
+    bifList.sort();
+    return bifList;
+  }
+
+  static async LoadRims(): Promise<FileBrowserNode> {
+    const rimList: FileBrowserNode = new FileBrowserNode({
+      name: 'RIMs',
+      type: 'group',
+      nodes: [],
+      canOrphan: false,
+    });
+
+    KotOR.RIMManager.RIMs.forEach( (rim: KotOR.RIMObject) => {
+      if(rim.group != "RIMs") return;
+      const name = rim.resource_path.split(path.sep).pop()?.split('.')[0] as string;
+      rimList.addChildNode(TabResourceExplorerState.LazyGroup(name, (holder) => {
+        TabResourceExplorerState.AddArchiveResourcesByType(holder, 'rim', rim.resource_path, rim.resources);
+      }, { collapseSingleGroup: true, sort: true }));
+    });
+
+    rimList.sort();
+    return rimList;
+  }
+
+  /** Modules and LIPs: the RIMs and ERFs opened at startup in the given group. */
+  static LoadArchiveGroup(title: string, group: string): FileBrowserNode {
+    let archives: (KotOR.RIMObject|KotOR.ERFObject)[] = [];
+    KotOR.RIMManager.RIMs.forEach( (rim: KotOR.RIMObject) => {
+      if(rim.group == group){
+        archives.push(rim);
+      }
+    });
+    KotOR.ERFManager.ERFs.forEach( (erf: KotOR.ERFObject) => {
+      if(erf.group == group){
+        archives.push(erf);
+      }
+    });
+    archives = TabResourceExplorerState.SortArchivesByFilename(archives);
+
+    const list: FileBrowserNode = new FileBrowserNode({
+      name: title,
+      type: 'group',
+      nodes: [],
+      canOrphan: false,
+    });
+
+    for(const archive of archives){
+      const name = archive.resource_path.split(path.sep).pop() as string;
+      list.addChildNode(TabResourceExplorerState.LazyGroup(name, (holder) => {
+        const files = ((archive as any)?.keyList ? (archive as any).keyList : archive.resources as any);
+        TabResourceExplorerState.AddArchiveResourcesByType(
+          holder,
+          archive instanceof KotOR.RIMObject ? 'rim' : 'erf',
+          archive.resource_path,
+          files,
+        );
+      }, { collapseSingleGroup: true, sort: true }));
+    }
+
+    list.sort();
+    return list;
+  }
+
+  static async LoadModules(): Promise<FileBrowserNode> {
+    return TabResourceExplorerState.LoadArchiveGroup('Modules', 'Module');
+  }
+
+  static async LoadLips(): Promise<FileBrowserNode> {
+    return TabResourceExplorerState.LoadArchiveGroup('LIPs', 'Lips');
+  }
+
+  static async LoadTextures(): Promise<FileBrowserNode> {
+    const erfList: FileBrowserNode = new FileBrowserNode({
+      name: 'Texture Packs',
+      type: 'group',
+      nodes: [],
+      canOrphan: false,
+    });
+
+    KotOR.ERFManager.ERFs.forEach( (erf: KotOR.ERFObject) => {
+      if(erf.group != "Textures") return;
+      const name = erf.resource_path.split(path.sep).pop() as string;
+      erfList.addChildNode(TabResourceExplorerState.LazyGroup(name, (holder) => {
+        // Texture packs are grouped by first letter rather than by type.
+        const subTypes: {[key: string]: FileBrowserNode} = {};
+        const files = erf.keyList;
+        for (let i = 0; i < files.length; i++) {
+          const resource = files[i];
+          const resref = resource.resRef;
+          const letter = resref[0].toLowerCase();
+          if (subTypes[letter] == undefined) {
+            subTypes[letter] = new FileBrowserNode({
+              name: letter.toUpperCase(),
+              type: 'group',
+              nodes: [],
+            });
+            holder.addChildNode(subTypes[letter]);
+          }
+          subTypes[letter].addChildNode(new FileBrowserNode({
+            name: `${resref}.${KotOR.ResourceTypes.getKeyByValue(resource.resType)}`,
+            type: 'resource',
+            data: {
+              path: EditorFile.referenceURIForArchiveResource(
+                'erf',
+                erf.resource_path,
+                resref,
+                KotOR.ResourceTypes.getKeyByValue(resource.resType) as string,
+              ),
+            },
+          }));
+        }
+      }, { sort: true }));
+    });
+
+    erfList.sort();
+    return erfList;
+  }
+
+  static IsMissingDirectoryError(err: any): boolean {
+    const errMsg = String(err?.message || err || '').toLowerCase();
+    return errMsg.includes('failed to resolve directory inside game folder') ||
+      errMsg.includes('failed to resolve file path directory handle');
+  }
+
+  /**
+   * A loose game folder (stream audio, Override). Its listing is read when the
+   * group is first expanded; stream folders reuse the walk made to index audio.
+   */
+  static async LoadFolderForFileBrowser(folder_name = ''): Promise<FileBrowserNode> {
+    let exists = false;
+    try{
+      exists = await KotOR.GameFileSystem.exists(folder_name);
+    }catch(err){
+      if(!TabResourceExplorerState.IsMissingDirectoryError(err)) console.error(err);
+    }
+    if(!exists){
+      // Optional folders (e.g. StreamVoice on K1) may not exist in some installs.
+      return new FileBrowserNode({ name: folder_name, type: 'group', nodes: [] });
+    }
+
+    const folder = TabResourceExplorerState.LazyGroup(folder_name, async (holder) => {
+      let files: string[] = [];
+      try{
+        files = await KotOR.GameFolderLoader.takeListing(folder_name);
+      }catch(err){
+        if(!TabResourceExplorerState.IsMissingDirectoryError(err)) console.error(err);
+        return;
+      }
+      TabResourceExplorerState.AddFolderListing(holder, files);
+    });
+    folder.canOrphan = true;
+    return folder;
+  }
+
+  /** Build a folder tree from a recursive listing whose paths start with the folder name. */
+  static AddFolderListing(folder: FileBrowserNode, files: string[]){
+    (folder.nodes as any)._indexes = {};
+
+    for (let i = 0; i < files.length; i++) {
+      const file = files[i];
+      const parts = file.split(path.sep);
+      parts.shift();
+
+      const newfile = parts.pop() || '';
+      let targetFolder = folder;
+
+      for (let j = 0; j < parts.length; j++) {
+        if (typeof (targetFolder.nodes as any)._indexes[parts[j]] === 'undefined') {
+          //Push the new folder and get the index
+          const index = targetFolder.addChildNode( new FileBrowserNode({
+            name: parts[j].trim(),
+            type: 'group',
+            nodes: [],
+          })) - 1;
+          (targetFolder.nodes as any)._indexes[parts[j]] = index;
+          targetFolder = targetFolder.nodes[index];
+          (targetFolder.nodes as any)._indexes = {};
+        } else {
+          const index = (targetFolder.nodes as any)._indexes[parts[j]];
+          targetFolder = targetFolder.nodes[index];
+        }
+      }
+
+      targetFolder.addChildNode(
+        new FileBrowserNode({
+          name: newfile.trim(),
+          type: 'resource',
+          data: { path: EditorFile.referenceURIForGameRelative(files[i]) },
+          nodes: [],
+        })
+      );
+    }
+
+    folder.nodes.sort((a: any, b: any) => {
+      const compareType = a.type == 'group' && b.type != 'group' ? -1 : 1;
+      const compareName = a.name.localeCompare(b.name);
+      return compareType || compareName;
+    });
+  }
+
+  /**
+   * The Saves folder: save folders are listed when the group is first expanded,
+   * and each SAVEGAME.sav is opened only when it is expanded.
+   */
+  static async LoadSaves(): Promise<FileBrowserNode> {
+    let exists = false;
+    try{
+      exists = await KotOR.GameFileSystem.exists('Saves');
+    }catch(err){
+      if(!TabResourceExplorerState.IsMissingDirectoryError(err)) console.error(err);
+    }
+    if(!exists){
+      return new FileBrowserNode({ name: 'Saves', type: 'group', nodes: [], canOrphan: false });
+    }
+
+    return TabResourceExplorerState.LazyGroup('Saves', async (savesRoot) => {
       try {
         const files = await KotOR.GameFileSystem.readdir('Saves', { recursive: true });
         const groups = groupGameSaveFolderFiles(Array.isArray(files) ? files : []);
@@ -631,32 +429,27 @@ export class TabResourceExplorerState extends TabState {
           });
 
           for (const entry of group.files) {
+            const fileName = entry.fileName.split('/').pop() || 'SAVEGAME.sav';
             if (isSaveGameSavFileName(entry.fileName)) {
-              let archiveNode: FileBrowserNode;
-              try {
-                const erf = new KotOR.ERFObject(entry.relPath);
-                await erf.load();
-                archiveNode = await TabResourceExplorerState.BuildArchiveBrowserNode(
-                  erf,
-                  entry.fileName.split('/').pop() || 'SAVEGAME.sav',
-                  entry.relPath,
-                  undefined
-                );
-              } catch (e) {
-                console.error('LoadSaves: failed to load save archive', entry.relPath, e);
-                archiveNode = new FileBrowserNode({
-                  name: entry.fileName.split('/').pop() || 'SAVEGAME.sav',
-                  type: 'group',
-                  nodes: [],
-                  canOrphan: false,
-                });
-              }
-              archiveNode.data = {
-                ...(archiveNode.data || {}),
-                path: EditorFile.referenceURIForGameRelative(entry.relPath),
-                saveGameFolder: true,
-              };
-              saveFolderNode.addChildNode(archiveNode);
+              saveFolderNode.addChildNode(TabResourceExplorerState.LazyGroup(fileName, async (holder) => {
+                try {
+                  const erf = new KotOR.ERFObject(entry.relPath);
+                  await erf.load();
+                  const archiveNode = await TabResourceExplorerState.BuildArchiveBrowserNode(
+                    erf, fileName, entry.relPath, undefined
+                  );
+                  for(const child of archiveNode.nodes){
+                    holder.addChildNode(child);
+                  }
+                } catch (e) {
+                  console.error('LoadSaves: failed to load save archive', entry.relPath, e);
+                }
+              }, {
+                data: {
+                  path: EditorFile.referenceURIForGameRelative(entry.relPath),
+                  saveGameFolder: true,
+                },
+              }));
               continue;
             }
 
@@ -675,10 +468,8 @@ export class TabResourceExplorerState extends TabState {
         }
 
         savesRoot.sort();
-        resolve(savesRoot);
       } catch (e) {
         console.error('LoadSaves: failed to enumerate saves', e);
-        resolve(savesRoot);
       }
     });
   }

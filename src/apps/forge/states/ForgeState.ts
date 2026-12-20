@@ -337,6 +337,7 @@ export class ForgeState {
 
       const finish = async () => {
         await this.initNWScriptParser();
+        KotOR.BootTimeline.mark('nwscript parser');
         try{
           KotOR.OdysseyWalkMesh.Init();
         }catch(e){
@@ -380,6 +381,7 @@ export class ForgeState {
         this.processEventListener('onRecentProjectsUpdated', []);
         this.processEventListener('onRecentFilesUpdated', []);
 
+        let restoreOpenTabs: (() => void) | undefined;
         if(!ForgeState.#shellInitialized){
           ForgeState.tabManager.clearAllTabs();
           ForgeState.explorerTabManager.clearAllTabs();
@@ -392,32 +394,36 @@ export class ForgeState {
             AudioPlayerState.showFloatingMiniPlayer();
           }
 
-          const tabStates: TabStoreState[] = (KotOR.ConfigClient.get('open_tabs', []) as TabStoreState[])
-            // Module editor is project-scoped and must not be restored without a project.
-            .filter((t) => t?.type !== 'TabModuleEditorState')
-            // Nor are project files: no project is open at launch, so they would open empty.
-            .filter((t) => !t?.file?.useProjectFileSystem);
-          if(shouldRestoreOpenTabs(session.restoreOpenTabs, tabStates)){
-            for(let i = 0; i < tabStates.length; i++){
-              const tabState = tabStates[i];
-              this.tabManager.restoreTabState(tabState);
-            }
-            if(!ForgeState.tabManager.tabs.length){
+          // Reopened once the loading screen is down: every restored tab reads
+          // its file straight away, and those reads would hold up the startup ones.
+          restoreOpenTabs = () => {
+            const tabStates: TabStoreState[] = (KotOR.ConfigClient.get('open_tabs', []) as TabStoreState[])
+              // Module editor is project-scoped and must not be restored without a project.
+              .filter((t) => t?.type !== 'TabModuleEditorState')
+              // Nor are project files: no project is open at launch, so they would open empty.
+              .filter((t) => !t?.file?.useProjectFileSystem);
+            if(shouldRestoreOpenTabs(session.restoreOpenTabs, tabStates)){
+              for(let i = 0; i < tabStates.length; i++){
+                const tabState = tabStates[i];
+                this.tabManager.restoreTabState(tabState);
+              }
+              if(!ForgeState.tabManager.tabs.length){
+                ForgeState.tabManager.addTab(new TabQuickStartState());
+              }
+            }else{
               ForgeState.tabManager.addTab(new TabQuickStartState());
             }
-          }else{
-            ForgeState.tabManager.addTab(new TabQuickStartState());
-          }
 
-          const persistOpenTabs = ForgeState.#persistOpenTabs;
-          ForgeState.tabManager.removeEventListener('onTabAdded', persistOpenTabs);
-          ForgeState.tabManager.removeEventListener('onTabRemoved', persistOpenTabs);
-          ForgeState.tabManager.removeEventListener('onTabsReordered', persistOpenTabs);
-          ForgeState.tabManager.addEventListener('onTabAdded', persistOpenTabs);
-          ForgeState.tabManager.addEventListener('onTabRemoved', persistOpenTabs);
-          ForgeState.tabManager.addEventListener('onTabsReordered', persistOpenTabs);
+            const persistOpenTabs = ForgeState.#persistOpenTabs;
+            ForgeState.tabManager.removeEventListener('onTabAdded', persistOpenTabs);
+            ForgeState.tabManager.removeEventListener('onTabRemoved', persistOpenTabs);
+            ForgeState.tabManager.removeEventListener('onTabsReordered', persistOpenTabs);
+            ForgeState.tabManager.addEventListener('onTabAdded', persistOpenTabs);
+            ForgeState.tabManager.addEventListener('onTabRemoved', persistOpenTabs);
+            ForgeState.tabManager.addEventListener('onTabsReordered', persistOpenTabs);
 
-          ForgeState.saveOpenTabsState();
+            ForgeState.saveOpenTabsState();
+          };
 
           ForgeState.explorerTabManager.addTab(ForgeState.resourceExplorerTab);
           ForgeState.explorerTabManager.addTab(ForgeState.projectExplorerTab);
@@ -431,11 +437,18 @@ export class ForgeState {
           }catch(e){
             console.warn('GenerateResourceList failed', e);
           }
+          KotOR.BootTimeline.mark('resource explorer');
         }else{
           TabResourceExplorerState.Resources.length = 0;
           ForgeState.resourceExplorerTab.reload();
         }
+        KotOR.BootTimeline.finish('forge ready');
         ForgeState.loaderHide();
+        restoreOpenTabs?.();
+        if(ForgeState.hasGameData){
+          ForgeInitializer.StartStreamAudioIndexing();
+          ForgeInitializer.ScheduleDeferredData();
+        }
         if(KotOR.ApplicationProfile.ENV == KotOR.ApplicationEnvironment.BROWSER){
           ForgeState.listenForLaunchedFiles();
         }
@@ -474,6 +487,8 @@ export class ForgeState {
           console.warn('GenerateResourceList failed', e);
         }
         MenuTopState.rebuild();
+        ForgeInitializer.StartStreamAudioIndexing();
+        ForgeInitializer.ScheduleDeferredData();
       }
       return !!loaded;
     }catch(e){
