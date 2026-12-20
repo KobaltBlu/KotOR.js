@@ -3,6 +3,7 @@ import { GpuOdysseyModel } from "@engine/render/gpu/GpuOdysseyModel";
 import { GFFObject } from "@core/resource/GFFObject";
 import { Box3, Matrix4, Vector3 } from "@math";
 import { DebugDraw, DebugDrawChannel } from "@engine/debug/DebugDraw";
+import { floorPolygonTriangles } from "@engine/module/trigger-pick";
 import { Node } from "@gpu/scene/Node";
 import { GameModels } from "@engine/render/gpu/GameModels";
 import { GameState } from "@engine/runtime/GameState";
@@ -200,12 +201,16 @@ export class Trigger extends GameObject {
         this.worldVertices.push(new Vector3().copy(this.vertices[i]).applyMatrix4(world));
       }
     }
+    this.pickTriangles = floorPolygonTriangles(this.worldVertices);
     this.box.min.z -= 100;
     this.box.max.z += 100;
   }
 
   /** The polygon in world space, filled with the bounds. */
   worldVertices: Vector3[] = [];
+
+  /** {@link worldVertices} as floor triangles; the mouse picks the trigger on these. */
+  pickTriangles: number[][] = [];
 
   /**
    * The point on the polygon's edges closest to `from`, as the game picks a
