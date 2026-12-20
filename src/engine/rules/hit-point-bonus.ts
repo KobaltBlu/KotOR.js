@@ -36,3 +36,27 @@ export function perLevelHitPointBonus(
 
   return bonus;
 }
+
+/**
+ * Maximum vitality of a creature spawned from its blueprint. Both games
+ * ignore the blueprint's stored maximum and work it out from the base
+ * vitality: base + level x (Constitution modifier + toughness feats). When
+ * Constitution would drag that below one point per level, the creature gets
+ * one point per level plus the feat bonus instead.
+ */
+export function blueprintMaxHitPoints(
+  baseHitPoints: number,
+  level: number,
+  constitution: number,
+  hasFeat: (featId: number) => boolean,
+  gameKey: GameEngineType,
+): number {
+  const lvl = Math.max(0, level | 0);
+  const conMod = Math.floor(((constitution | 0) - 10) / 2);
+  const perLevel = perLevelHitPointBonus(constitution, hasFeat, gameKey);
+  const base = baseHitPoints | 0;
+  if(base + conMod * lvl < lvl){
+    return lvl + lvl * (perLevel - conMod);
+  }
+  return base + perLevel * lvl;
+}
