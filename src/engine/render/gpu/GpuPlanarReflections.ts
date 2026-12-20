@@ -377,14 +377,20 @@ export class GpuPlanarReflections {
   private readonly active = new Set<Mesh['material']>();
   /** The water planes reflected last frame, nearest first. */
   planes: WaterPlane[] = [];
+  /** Each room's VIS: the rooms it sees. */
+  private readonly linked = new Map<string, () => readonly string[]>();
+  /** The rooms each reflection pass draws, by target. */
+  private readonly groups: Set<string | number>[] = [];
 
   constructor(private readonly device: GPUDevice) {}
 
   /**
    * Track a built room's water and glass (with an envmap; the rest has
-   * nothing to reflect into). Glass is see-through and not water.
+   * nothing to reflect into). Glass is see-through and not water. `linked`
+   * gives the rooms its VIS says it sees: what its glass and water reflect.
    */
-  addRoom(name: string, group: Node): void {
+  addRoom(name: string, group: Node, linked: () => readonly string[] = () => []): void {
+    this.linked.set(name, linked);
     group.updateMatrixWorld(true);
     // Gathered first: splitting glass adds pane meshes to the tree.
     const meshes: Mesh[] = [];
@@ -513,6 +519,7 @@ export class GpuPlanarReflections {
       mesh.drawRange = drawRange;
     }
     this.splits.length = 0;
+    this.linked.clear();
     this.glassPlane.clear();
     this.glassSeen.clear();
     this.glassPlanesDrawn = 0;
@@ -547,14 +554,26 @@ export class GpuPlanarReflections {
     ReflectionViews.clear();
     const reflect = (surfaces: readonly WaterSurface[], plane: WaterPlane, isGlass: boolean): void => {
       const materials: Mesh['material'][] = [];
+      // The reflection shows what the glass or water sees, not the player's
+      // room: its rooms' VIS on top of what is drawn on screen (rooms round
+      // a curved walkway that the player's room does not see).
+      const groups = (this.groups[index] ??= new Set());
+      groups.clear();
+      if (visible) for (const room of visible) groups.add(room);
+      const seen = new Set<string>();
       for (const surface of surfaces) {
         if (want.has(surface.material)) continue;
         if (!samePlane(isGlass ? planeFacing(surface.plane, eye) : surface.plane, plane)) continue;
-        if (!visible || visible.has(surface.room)) materials.push(surface.material);
+        if (visible && !visible.has(surface.room)) continue;
+        materials.push(surface.material);
+        if (seen.has(surface.room)) continue;
+        seen.add(surface.room);
+        for (const room of this.linked.get(surface.room)?.() ?? []) groups.add(room);
       }
       if (!materials.length) return;
       const target = this.ensureTarget(index++, renderer, width, height);
-      this.render(renderer, camera, plane, target, visible, isGlass);
+      this.render(renderer, camera, plane, target, visible ? groups : undefined, isGlass);
+      ReflectionViews.addRooms(groups);
       // Glass lies in its plane throughout, so it needs no plane to test against.
       for (const material of materials) want.set(material, { plane: isGlass ? null : plane, target });
     };

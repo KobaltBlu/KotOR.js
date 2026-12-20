@@ -1053,8 +1053,9 @@ export class GpuAreaView {
     this.scene.add(group);
     group.updateMatrixWorld(true);
     this.rooms.set(name, group);
-    this.probes.addRoom(name, group, () => room.linkedRoomsArray.map((linked) => linked.roomName), () => roomFloor(room));
-    this.planar.addRoom(name, group);
+    const linked = () => room.linkedRoomsArray.map((linked) => linked.roomName);
+    this.probes.addRoom(name, group, linked, () => roomFloor(room));
+    this.planar.addRoom(name, group, linked);
     this.waterSurfaces.addRoom(group);
     this.waterUnderlays.addRoom(group);
     this.roomLights.set(name, collectStaticModelLights(room.model.sourceModel, room.position));

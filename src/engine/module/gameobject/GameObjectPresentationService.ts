@@ -84,7 +84,13 @@ export class GameObjectPresentationService {
       // A room the VIS pass hid hides its objects outright: no bounds refresh
       // or frustum test (moving creatures would otherwise rebuild bounds every tick).
       if(this.host.room && !this.host.room.model?.userData?.visActive){
-        model.visible = false;
+        // Unless a reflection draws the room (one the window's room sees).
+        if(!ReflectionViews.drawsRoom(this.host.room.roomName)){
+          model.visible = false;
+          return;
+        }
+        this.host.isOnScreen(); // Refreshes the bounds isReflected tests.
+        model.visible = this.isReflected();
         return;
       }
       // On screen, or in a water or glass reflection of the scene.

@@ -10,6 +10,7 @@ import { describe, expect, it } from "@jest/globals";
 import { Box3, Matrix4, Vector3, Vector4 } from "@math";
 import { GPUCamera, Geometry, Material, Mesh, Node, createShaderComposer } from "@gpu";
 import { GLASS_REFLECTION_PLANES, GpuPlanarReflections, MAX_WATER_PLANES, flatPlane, glassPanes, horizontalPlane, mirroredCameraMatrix, obliqueProjection, pickGlassPlanes, pickWaterPlane, pickWaterPlanes, planeFacing, viewSpacePlane, waterLevel, waterPlane } from "@engine/render/gpu/GpuPlanarReflections";
+import { ReflectionViews } from "@engine/render/ReflectionViews";
 import odysseyStaticSource from "@engine/render/gpu/shaders/odysseyStatic.wgsl";
 
 function project(camera: GPUCamera, p: Vector3, matrix = camera.viewProjectionMatrix): Vector3 {
@@ -227,6 +228,28 @@ describe("planar reflections", () => {
     expect(window.material).toBe(source);
     expect(window.drawRange).toBeNull();
     expect(window.children.length).toBe(0);
+  });
+
+  it("draw what the window's room sees in its reflection, not only the player's rooms", () => {
+    const geometry = new Geometry();
+    geometry.setAttribute('position', new Float32Array([-2, 5, 0, 2, 5, 0, 2, 5, 3]), 3);
+    const material = new Material(); material.transparent = true; material.defines.USE_ENVMAP = true;
+    const room = new Node();
+    room.add(new Mesh(geometry, material));
+    const device = { createTexture: () => ({ createView: () => ({}), destroy() {} }) } as unknown as GPUDevice;
+    const reflections = new GpuPlanarReflections(device);
+    reflections.addRoom("walkway", room, () => ["far"]);
+    reflections.glassPlanes = 1;
+    const drawn: string[][] = [];
+    const renderer = { occlusion: null as null, sceneFormat: 'rgba16float', renderStatic: (_c: unknown, _t: unknown, groups: Set<string>) => { drawn.push([...groups]); } };
+    const camera = new GPUCamera(55, 1, 0.1, 100, true);
+    camera.setWorldMatrix(new Matrix4().lookAt(new Vector3(0, 0, 1.5), new Vector3(0, 5, 1.5), new Vector3(0, 0, 1)).setPosition(0, 0, 1.5));
+    reflections.update(renderer as never, camera, new Set(["walkway", "hall"]), 8, 8);
+    expect(drawn).toEqual([["walkway", "hall", "far"]]);
+    expect(ReflectionViews.drawsRoom("far")).toBe(true);
+    expect(ReflectionViews.drawsRoom("cellar")).toBe(false);
+    reflections.clear();
+    expect(ReflectionViews.drawsRoom("far")).toBe(false);
   });
 
   it("read glass reflections unrippled, without the water plane test", () => {
