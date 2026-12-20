@@ -72,10 +72,34 @@ export class AppState {
     return Launcher.GetProfileByKey(key);
   }
 
+  static #forwardingLoaderEvents = false;
+
+  /**
+   * Passes the initializer's loading screen updates on to the loading screen.
+   * Runs once at startup so messages sent before the game begins loading still show.
+   */
+  static forwardLoaderEvents(){
+    if(AppState.#forwardingLoaderEvents) return;
+    AppState.#forwardingLoaderEvents = true;
+    GameInitializer.AddEventListener('on-loader-message', (message: string) => {
+      AppState.loaderMessage(message);
+    });
+    GameInitializer.AddEventListener('on-loader-progress', (progress: number) => {
+      AppState.loaderProgress(progress);
+    });
+    GameInitializer.AddEventListener('on-loader-show', () => {
+      AppState.loaderShow();
+    });
+    GameInitializer.AddEventListener('on-loader-hide', () => {
+      AppState.loaderHide();
+    });
+  }
+
   /**
    * initApp
    */
   static async initApp(){
+    AppState.forwardLoaderEvents();
     if(isDesktopShell()){
       AppState.env = ApplicationEnvironment.ELECTRON;
     }else{
@@ -480,19 +504,6 @@ export class AppState {
     AppState.loaderShow();
     KotOR.GameState.GameKey = AppState.gameKey;
     KotOR.TextureLoader.GameKey = KotOR.GameState.GameKey;
-    GameInitializer.AddEventListener('on-loader-message', (message: string) => {
-      AppState.loaderMessage(message);
-    });
-    GameInitializer.AddEventListener('on-loader-progress', (progress: number) => {
-      AppState.loaderProgress(progress);
-    });
-    GameInitializer.AddEventListener('on-loader-show', () => {
-      AppState.loaderShow();
-    });
-    GameInitializer.AddEventListener('on-loader-hide', () => {
-      AppState.loaderHide();
-    });
-
     await GameInitializer.Init(AppState.gameKey);
 
     console.log('loaded')
