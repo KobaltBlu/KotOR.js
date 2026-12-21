@@ -8,6 +8,7 @@ import { EngineState } from "@engine/enums/engine/EngineState";
 import { ClientCameraMode } from "@engine/enums/engine/ClientCameraMode";
 import { EngineModeController } from "@engine/runtime/EngineModeController";
 import { FollowerCamera } from "@engine/render/FollowerCamera";
+import { flySpeedAfterWheel } from "@engine/render/FlyCamera";
 import { GpuAreaView } from "@engine/render/gpu/GpuAreaView";
 import { ActionParameterType } from "@core/enums/actions/ActionParameterType";
 import { GameObjectConstant } from "@core/enums/module/GameObjectConstant";
@@ -84,6 +85,9 @@ export type DirectorCameraMode = 'player' | 'fly' | 'track';
 export interface DirectorStatus {
   state: DirectorState;
   cameraMode: DirectorCameraMode;
+  /** Track edits that undo() / redo() can step through. */
+  canUndo: boolean;
+  canRedo: boolean;
   trackName: string | null;
   t: number;
   duration: number;
@@ -101,6 +105,11 @@ const STORE_KEY = 'machinima_tracks';
 export const TAG_AIM_HEIGHT = 1.5;
 
 type Listener = (status: DirectorStatus) => void;
+
+/** Edits kept for undo; older ones drop off. */
+const UNDO_LIMIT = 100;
+/** Edits in the same group this close together (a drag, a slider) undo as one. */
+const UNDO_MERGE_MS = 600;
 
 interface Ramp { from: number; to: number; time: number; length: number }
 
@@ -140,6 +149,10 @@ export class MachinimaDirector {
   private static graphicsApplied: GraphicsOverrides | null = null;
   private static beepCtx: AudioContext | null = null;
   private static notifyTimer = 0;
+  /** Track snapshots (JSON) before each edit, and the ones undone since. */
+  private static readonly undoStack: string[] = [];
+  private static readonly redoStack: string[] = [];
+  private static lastEdit: { group: string; at: number } | null = null;
 
   // --- tracks ---------------------------------------------------------------
 
@@ -151,6 +164,7 @@ export class MachinimaDirector {
     MachinimaDirector.stop();
     MachinimaDirector.track = valid;
     MachinimaDirector.t = 0;
+    MachinimaDirector.clearHistory();
     MachinimaDirector.notify();
     return valid;
   }
@@ -162,14 +176,21 @@ export class MachinimaDirector {
     track.module = GameState.module?.filename;
     MachinimaDirector.track = track;
     MachinimaDirector.t = 0;
+    MachinimaDirector.clearHistory();
     MachinimaDirector.notify();
     return track;
   }
 
-  /** Change the loaded track in place (for the panel's editors); it is validated when played or saved. */
-  static edit(mutate: (track: MachinimaTrack) => void): void {
+  /**
+   * Change the loaded track in place (for the panel's editors); it is
+   * validated when played or saved. Edits sharing a `group` within a moment
+   * of each other (a drag, a slider) undo as one step.
+   */
+  static edit(mutate: (track: MachinimaTrack) => void, group?: string): void {
     if (!MachinimaDirector.track) MachinimaDirector.create();
+    MachinimaDirector.checkpoint(group);
     mutate(MachinimaDirector.track!);
+    MachinimaDirector.keepHoldOnTrack();
     MachinimaDirector.notify();
   }
 
@@ -182,6 +203,7 @@ export class MachinimaDirector {
     const quat = new Quaternion();
     camera.matrixWorld.decompose(new Vector3(), quat, new Vector3());
     if (!MachinimaDirector.track) MachinimaDirector.create();
+    MachinimaDirector.checkpoint();
     const keys = MachinimaDirector.track!.cameraKeys;
     const time = t ?? (keys.length ? keys[keys.length - 1].t + 2 : 0);
     const key: CameraKey = {
@@ -202,6 +224,7 @@ export class MachinimaDirector {
     const pc = GameState.PartyManager?.getCurrentPlayer();
     if (!pc) throw new Error('Machinima: no player character');
     if (!MachinimaDirector.track) MachinimaDirector.create();
+    MachinimaDirector.checkpoint();
     MachinimaDirector.track!.mark = {
       pos: [round(pc.position.x), round(pc.position.y), round(pc.position.z)],
       facing: round(pc.rotation.z, 5),
@@ -533,6 +556,66 @@ export class MachinimaDirector {
     MachinimaDirector.notify();
   }
 
+  // --- undo -----------------------------------------------------------------
+
+  /** Remember the track as it is now, before an edit (merged with the last edit in the same group). */
+  static checkpoint(group?: string): void {
+    const track = MachinimaDirector.track;
+    if (!track) return;
+    const now = Date.now();
+    const last = MachinimaDirector.lastEdit;
+    const merge = !!group && !!last && last.group === group && now - last.at < UNDO_MERGE_MS;
+    MachinimaDirector.lastEdit = group ? { group, at: now } : null;
+    if (merge) return;
+    MachinimaDirector.undoStack.push(JSON.stringify(track));
+    if (MachinimaDirector.undoStack.length > UNDO_LIMIT) MachinimaDirector.undoStack.shift();
+    MachinimaDirector.redoStack.length = 0;
+  }
+
+  /** Step the track back one edit. Nothing changes while a take or preview runs. */
+  static undo(): boolean {
+    return MachinimaDirector.stepHistory(MachinimaDirector.undoStack, MachinimaDirector.redoStack);
+  }
+
+  /** Put back the last edit undone. */
+  static redo(): boolean {
+    return MachinimaDirector.stepHistory(MachinimaDirector.redoStack, MachinimaDirector.undoStack);
+  }
+
+  private static stepHistory(from: string[], to: string[]): boolean {
+    const state = MachinimaDirector.state;
+    if (!MachinimaDirector.track || !from.length || (state !== 'idle' && state !== 'scrub')) return false;
+    to.push(JSON.stringify(MachinimaDirector.track));
+    MachinimaDirector.track = JSON.parse(from.pop()!) as MachinimaTrack;
+    MachinimaDirector.lastEdit = null;
+    MachinimaDirector.keepHoldOnTrack();
+    MachinimaDirector.notify();
+    return true;
+  }
+
+  /** After a track change while the camera is held: stay inside the track, or let go when no key is left. */
+  private static keepHoldOnTrack(): void {
+    const track = MachinimaDirector.track;
+    if (MachinimaDirector.state !== 'scrub' || !track) return;
+    if (track.cameraKeys.length) MachinimaDirector.t = Math.min(MachinimaDirector.t, trackDuration(track));
+    else MachinimaDirector.release();
+  }
+
+  private static clearHistory(): void {
+    MachinimaDirector.undoStack.length = 0;
+    MachinimaDirector.redoStack.length = 0;
+    MachinimaDirector.lastEdit = null;
+  }
+
+  /** The fly camera's base speed (world units a second); the mouse wheel changes it while flying. */
+  static get flySpeed(): number {
+    return FollowerCamera.navigateBaseSpeed;
+  }
+
+  static set flySpeed(speed: number) {
+    if (Number.isFinite(speed)) FollowerCamera.navigateBaseSpeed = flySpeedAfterWheel(speed, 0);
+  }
+
   /** Who drives the camera now (see DirectorCameraMode). */
   static get cameraMode(): DirectorCameraMode {
     if (MachinimaDirector.state !== 'idle') return 'track';
@@ -585,6 +668,8 @@ export class MachinimaDirector {
     return {
       state: MachinimaDirector.state,
       cameraMode: MachinimaDirector.cameraMode,
+      canUndo: MachinimaDirector.undoStack.length > 0,
+      canRedo: MachinimaDirector.redoStack.length > 0,
       trackName: track?.name ?? null,
       t: MachinimaDirector.t,
       duration: track && (track.cameraKeys.length || track.camera === 'game') ? trackDuration(track) : 0,

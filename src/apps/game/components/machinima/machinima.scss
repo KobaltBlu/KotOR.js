@@ -1260,6 +1260,12 @@ $gap: 12px;
 }
 .mflyhelp-title { flex: 1; color: $text; font-weight: 600; }
 .mflyhelp-toggle { color: $text-3; font-size: 11px; }
+.mflyhelp-speed {
+  color: $text-2;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  margin-right: 8px;
+}
 .mflyhelp-list {
   display: grid;
   grid-template-columns: auto 1fr;

@@ -50,3 +50,5 @@ export const IconSpark = svg(<path d="M8 2v3M8 11v3M2 8h3M11 8h3M4 4l1.8 1.8M10.
 export const IconChevron = svg(<path d="m6 4 4 4-4 4" />);
 export const IconEye = svg(<><path d="M1.5 8S4 3.5 8 3.5 14.5 8 14.5 8 12 12.5 8 12.5 1.5 8 1.5 8Z" /><circle cx="8" cy="8" r="2" /></>);
 export const IconKeyframe = svg(<path d="M8 2.5 13.5 8 8 13.5 2.5 8Z" />, true);
+export const IconUndo = svg(<><path d="M5.5 4 2.5 7l3 3" /><path d="M2.5 7h7a3.5 3.5 0 0 1 0 7H7" /></>);
+export const IconRedo = svg(<><path d="M10.5 4l3 3-3 3" /><path d="M13.5 7h-7a3.5 3.5 0 0 0 0 7H9" /></>);
