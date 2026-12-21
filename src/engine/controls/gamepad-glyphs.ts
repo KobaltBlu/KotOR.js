@@ -4,16 +4,18 @@
  * Works out which button family a pad belongs to from its `Gamepad.id` and
  * draws matching symbols: lettered face buttons and LB/RB/LT/RT for
  * Xbox-style pads, shape face buttons and L1/R1/L2/R2 for PlayStation-style
- * pads. Pads that match neither use the Xbox-style set. Button names follow
- * the browser's standard layout, where the bottom face button is index 0.
+ * pads, and A/B/X/Y with L/R/ZL/ZR for Switch-style pads. Pads that match
+ * none use the Xbox-style set. Button names follow the game's actions, where
+ * `a` confirms: on Switch-style pads that is the right face button, labelled
+ * A (see padLayout.ts).
  *
  * @file gamepad-glyphs.ts
  */
 
-export type PadFamily = 'xbox' | 'playstation';
+export type PadFamily = 'xbox' | 'playstation' | 'nintendo';
 
-/** Glyph override setting: 0 = follow the connected pad, 1 = Xbox, 2 = PlayStation. */
-export type PadGlyphOverride = 0 | 1 | 2;
+/** Glyph override setting: 0 = follow the connected pad, 1 = Xbox, 2 = PlayStation, 3 = Nintendo. */
+export type PadGlyphOverride = 0 | 1 | 2 | 3;
 
 export type PadButton =
   | 'a' | 'b' | 'x' | 'y'
@@ -24,6 +26,11 @@ export type PadButton =
 
 const PLAYSTATION_ID = /054c|playstation|dualshock|dualsense|\bps[345]\b|sony/i;
 const XBOX_ID = /045e|xbox|xinput|microsoft/i;
+/**
+ * Switch-style pads: Nintendo's own (vendor 057e), and licensed wired pads
+ * such as PowerA's (vendor 20d6, products a7xx) and HORI's HORIPAD / Pokken pads.
+ */
+const NINTENDO_ID = /057e|nintendo|\bswitch\b|joy-?con|pro controller|20d6\D{0,12}a7[0-9a-f]{2}|0f0d\D{0,12}(00c1|0092)/i;
 /** DualShock 4 by name or by Sony product id (05c4, 09cc, and 0ba0 for the USB wireless adapter). */
 const DUALSHOCK4_ID = /dualshock\s*4|\bps4\b|054c\D{0,12}(05c4|09cc|0ba0)/i;
 
@@ -36,6 +43,7 @@ export function isDualShock4(id: string | undefined | null): boolean {
 export function detectPadFamily(id: string | undefined | null): PadFamily {
   const text = String(id || '');
   if(PLAYSTATION_ID.test(text)) return 'playstation';
+  if(NINTENDO_ID.test(text)) return 'nintendo';
   if(XBOX_ID.test(text)) return 'xbox';
   return 'xbox';
 }
@@ -44,6 +52,7 @@ export function detectPadFamily(id: string | undefined | null): PadFamily {
 export function resolvePadFamily(id: string | undefined | null, override: number = 0): PadFamily {
   if(override === 1) return 'xbox';
   if(override === 2) return 'playstation';
+  if(override === 3) return 'nintendo';
   return detectPadFamily(id);
 }
 
@@ -61,6 +70,14 @@ const NAMES: Record<PadFamily, Record<PadButton, string>> = {
     lb: 'L1', rb: 'R1', lt: 'L2', rt: 'R2',
     back: 'Create', start: 'Options',
     ls: 'L3', rs: 'R3',
+    dpad: 'D-pad', dpad_up: 'D-pad Up', dpad_down: 'D-pad Down', dpad_left: 'D-pad Left', dpad_right: 'D-pad Right',
+    dpad_vertical: 'D-pad Up/Down', dpad_horizontal: 'D-pad Left/Right',
+  },
+  nintendo: {
+    a: 'A', b: 'B', x: 'X', y: 'Y',
+    lb: 'L', rb: 'R', lt: 'ZL', rt: 'ZR',
+    back: 'Minus', start: 'Plus',
+    ls: 'LS', rs: 'RS',
     dpad: 'D-pad', dpad_up: 'D-pad Up', dpad_down: 'D-pad Down', dpad_left: 'D-pad Left', dpad_right: 'D-pad Right',
     dpad_vertical: 'D-pad Up/Down', dpad_horizontal: 'D-pad Left/Right',
   },
@@ -130,7 +147,8 @@ export function glyphSvg(button: PadButton, family: PadFamily, size: number = 24
       if(family === 'playstation'){
         return svg(size, `<circle cx="12" cy="12" r="11" fill="${DARK}"/>` + psShape(button, PS_FACE_COLORS[button]!), title);
       }
-      return svg(size, `<circle cx="12" cy="12" r="11" fill="${DARK}"/>` + textAt(title, 13, XBOX_FACE_COLORS[button]!), title);
+      const letterColor = family === 'nintendo' ? LIGHT : XBOX_FACE_COLORS[button]!;
+      return svg(size, `<circle cx="12" cy="12" r="11" fill="${DARK}"/>` + textAt(title, 13, letterColor), title);
     }
     case 'lb': case 'rb': case 'lt': case 'rt': {
       const trigger = button === 'lt' || button === 'rt';
@@ -141,6 +159,12 @@ export function glyphSvg(button: PadButton, family: PadFamily, size: number = 24
     }
     case 'back': case 'start': {
       let icon: string;
+      if(family === 'nintendo'){
+        icon = button === 'start'
+          ? `<path d="M7.5 12h9M12 7.5v9" stroke="${LIGHT}" stroke-width="2.2" stroke-linecap="round"/>`
+          : `<path d="M7.5 12h9" stroke="${LIGHT}" stroke-width="2.2" stroke-linecap="round"/>`;
+        return svg(size, `<circle cx="12" cy="12" r="11" fill="${DARK}"/>` + icon, title);
+      }
       if(family === 'playstation'){
         icon = button === 'start'
           ? `<path d="M8 8.5h8M8 12h8M8 15.5h8" stroke="${LIGHT}" stroke-width="1.8" stroke-linecap="round"/>`

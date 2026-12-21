@@ -31,6 +31,7 @@ import {
   getPromptsEnabled,
   setSimulatedPad,
 } from "@engine/controls/gamepad-debug";
+import type { PadFamily } from "@engine/controls/gamepad-glyphs";
 
 /**
  * CheatConsoleManager class.
@@ -417,16 +418,16 @@ export class CheatConsoleManager {
     CheatConsoleManager.printLines([ok ? `padselect: pad ${index} active` : `padselect: no connected pad ${raw ?? ''}`]);
   }
 
-  /** padglyphs <auto|xbox|ps> — force which button symbols are drawn. */
+  /** padglyphs <auto|xbox|ps|switch> — force which button symbols are drawn. */
   static padGlyphs(raw: string | undefined){
-    const map: Record<string, number> = { '0': 0, auto: 0, '1': 1, xbox: 1, '2': 2, ps: 2, playstation: 2 };
+    const map: Record<string, number> = { '0': 0, auto: 0, '1': 1, xbox: 1, '2': 2, ps: 2, playstation: 2, '3': 3, switch: 3, nintendo: 3 };
     const value = map[(raw || '').toLowerCase()];
     if(value === undefined){
-      CheatConsoleManager.printLines(['padglyphs: usage padglyphs <auto|xbox|ps>']);
+      CheatConsoleManager.printLines(['padglyphs: usage padglyphs <auto|xbox|ps|switch>']);
       return;
     }
     setGlyphOverride(value);
-    CheatConsoleManager.printLines([`padglyphs: ${['auto', 'xbox', 'playstation'][value]}`]);
+    CheatConsoleManager.printLines([`padglyphs: ${['auto', 'xbox', 'playstation', 'nintendo'][value]}`]);
   }
 
   /** padprompts [on|off] — toggle or set the on-screen pad prompts. */
@@ -437,12 +438,15 @@ export class CheatConsoleManager {
     CheatConsoleManager.printLines([`padprompts: ${next ? 'on' : 'off'}`]);
   }
 
-  /** padsim <off|xbox|ps> — pretend a pad is plugged in so its prompts and symbols show. */
+  /** padsim <off|xbox|ps|switch> — pretend a pad is plugged in so its prompts and symbols show. */
   static padSim(raw: string | undefined){
-    const map: Record<string, 'xbox' | 'playstation' | null> = { off: null, '0': null, xbox: 'xbox', '1': 'xbox', ps: 'playstation', playstation: 'playstation', '2': 'playstation' };
+    const map: Record<string, PadFamily | null> = {
+      off: null, '0': null, xbox: 'xbox', '1': 'xbox', ps: 'playstation', playstation: 'playstation', '2': 'playstation',
+      switch: 'nintendo', nintendo: 'nintendo', '3': 'nintendo',
+    };
     const value = map[(raw || '').toLowerCase()];
     if(value === undefined){
-      CheatConsoleManager.printLines(['padsim: usage padsim <off|xbox|ps>']);
+      CheatConsoleManager.printLines(['padsim: usage padsim <off|xbox|ps|switch>']);
       return;
     }
     setSimulatedPad(value ?? undefined);
