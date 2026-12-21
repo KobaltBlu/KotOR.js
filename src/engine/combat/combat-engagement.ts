@@ -52,8 +52,15 @@ export type ClientCombatModeCreature = {
   };
 };
 
-function isLivingCombatOid(target: { isDead?: () => boolean } | null | undefined): boolean {
+function isLivingCombatOid(
+  target: { isDead?: () => boolean; destroyed?: boolean; serverDestroyed?: boolean } | null | undefined
+): boolean {
   if(!target){
+    return false;
+  }
+  // Both games look the target up by object id: one that has left the game
+  // (destroyed, or walked out of the module) no longer counts.
+  if(target.destroyed || target.serverDestroyed){
     return false;
   }
   if(typeof target.isDead === 'function' && target.isDead()){
