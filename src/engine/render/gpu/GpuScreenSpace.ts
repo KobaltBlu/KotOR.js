@@ -56,12 +56,31 @@ export function occlusionDistanceFade(radius: number, projectionYY: number, heig
 /** How far contact shadows march toward the light, and how thick an occluder is assumed. */
 export const CONTACT_LENGTH = 0.35;
 export const CONTACT_THICKNESS = 0.25;
-/**
- * How far reflection rays travel, and how thick a surface they hit is
- * assumed beyond the depth a march step covers (thin, or the hit smears).
- */
+/** How far reflection rays travel. */
 export const REFLECTION_DISTANCE = 18;
-export const REFLECTION_THICKNESS = 0.1;
+/**
+ * How thick a surface a reflection ray hits is taken to be, beyond the depth
+ * a march step covers: REFLECTION_THICKNESS_PIXELS screen pixels' worth where
+ * the ray is, and at least REFLECTION_THICKNESS metres. Thin, or hits smear
+ * behind things; a fixed depth was too thick close up and too thin far away.
+ * Hits fade out from one to two thicknesses.
+ */
+export const REFLECTION_THICKNESS = 0.03;
+export const REFLECTION_THICKNESS_PIXELS = 8;
+/** Screen pixels a reflection ray starts off its surface, so it cannot hit itself. */
+export const REFLECTION_OFFSET_PIXELS = 2;
+
+/** How deep a surface a ray is taken to hit, `footprint` metres a pixel away. */
+export function reflectionThickness(footprint: number): number {
+  return Math.max(footprint * REFLECTION_THICKNESS_PIXELS, REFLECTION_THICKNESS);
+}
+
+/** How sure a hit `gap` metres behind the surface in front is, for a surface `thickness` deep (plus the depth the step covered). */
+export function reflectionHitFade(gap: number, thickness: number): number {
+  if (gap <= 0 || gap >= 2 * thickness) return 0;
+  const t = Math.min(Math.max((gap - thickness) / thickness, 0), 1);
+  return 1 - t * t * (3 - 2 * t);
+}
 /**
  * How many screen pixels across one reflection pixel covers. Under temporal
  * AA the reflections trace at half size, their noise averaged over frames;

@@ -7,7 +7,7 @@
 import { describe, expect, it } from "@jest/globals";
 import { clearScreenBounds, createShaderComposer, expandScreenBounds, glowBlend, GPUCamera, writesSceneNormals } from "@gpu";
 import { Sphere, Vector3 } from "@math";
-import { OCCLUSION_FADE_PIXELS, OCCLUSION_HISTORY_SHARE, OCCLUSION_RADIUS, occlusionDistanceFade, occlusionHistoryShare, ENV_LIGHT_LEVEL, heldToEnvmap, REFLECTION_CONE, REFLECTION_HISTORY_SHARE, REFLECTION_PYRAMID_LEVELS, reflectionBlurLevel, reflectionHistoryShare, reflectionScale, screenSpaceNoiseFrame } from "@engine/render/gpu/GpuScreenSpace";
+import { OCCLUSION_FADE_PIXELS, OCCLUSION_HISTORY_SHARE, OCCLUSION_RADIUS, occlusionDistanceFade, occlusionHistoryShare, ENV_LIGHT_LEVEL, heldToEnvmap, REFLECTION_CONE, REFLECTION_OFFSET_PIXELS, REFLECTION_THICKNESS, REFLECTION_THICKNESS_PIXELS, reflectionHitFade, reflectionThickness, REFLECTION_HISTORY_SHARE, REFLECTION_PYRAMID_LEVELS, reflectionBlurLevel, reflectionHistoryShare, reflectionScale, screenSpaceNoiseFrame } from "@engine/render/gpu/GpuScreenSpace";
 import odysseyStaticSource from "@engine/render/gpu/shaders/odysseyStatic.wgsl";
 import screenSpaceSource from "@engine/render/gpu/shaders/odysseyScreenSpace.wgsl";
 
@@ -146,7 +146,7 @@ describe("glow layer", () => {
     // Glow counts only where the ray passes through it between two samples.
     expect(body).toContain("before * after <= 0.0");
     // A surface counts only when the ray got behind it within the step (no smearing).
-    expect(body).toContain("gap < thickness + span");
+    expect(body).toContain("gap > 0.0 && gap < 2.0 * thickness");
     // Glow found with no surface hit still shows, without darkening what is there.
     expect(body).toContain("return ReflectionOutput(vec4<f32>(glowAdd, 0.0), vec4<f32>(-1.0));");
     // Steps whose stretch of screen misses the glow bounds take no glow samples.
@@ -333,5 +333,33 @@ describe("reflections that look like the envmap they replace", () => {
     for (const read of screenSpaceSource.matchAll(/\(u\.view \* vec4<f32>\(stored\.xyz, 0\.0\)\)\.xyz/g)) {
       expect(screenSpaceSource.slice(read.index! - 10, read.index!)).toContain("normalize(");
     }
+  });
+});
+
+describe("reflection hits", () => {
+  const start = screenSpaceSource.indexOf("fn fs_reflection(");
+  const body = screenSpaceSource.slice(start, screenSpaceSource.indexOf("\n}\n", start));
+
+  it("start a couple of the surface's own pixels off it, not a fixed distance", () => {
+    expect(screenSpaceSource).toContain(`const REFLECTION_OFFSET_PIXELS = ${REFLECTION_OFFSET_PIXELS.toFixed(1)};`);
+    expect(body).toContain("let start = p + n * (pixel_footprint(p) * REFLECTION_OFFSET_PIXELS * u.depth.z);");
+    expect(body).not.toContain("p + n * 0.02");
+  });
+
+  it("take a surface to be a few pixels deep where the ray is, never under the minimum", () => {
+    expect(screenSpaceSource).toContain(`const REFLECTION_THICKNESS_PIXELS = ${REFLECTION_THICKNESS_PIXELS.toFixed(1)};`);
+    // Close up (1 mm a pixel) the minimum holds; far away (2 cm a pixel) it grows.
+    expect(reflectionThickness(0.001)).toBe(REFLECTION_THICKNESS);
+    expect(reflectionThickness(0.02)).toBeCloseTo(0.02 * REFLECTION_THICKNESS_PIXELS, 6);
+    expect(body).toContain("let thickness = reflection_thickness(q) + span;");
+  });
+
+  it("fade out between one and two thicknesses behind, instead of dropping", () => {
+    expect(reflectionHitFade(-0.01, 0.1)).toBe(0);
+    expect(reflectionHitFade(0.05, 0.1)).toBe(1);
+    expect(reflectionHitFade(0.15, 0.1)).toBeCloseTo(0.5, 6);
+    expect(reflectionHitFade(0.2, 0.1)).toBe(0);
+    expect(body).toContain("hitFade = 1.0 - smoothstep(thickness, 2.0 * thickness, gap);");
+    expect(body).toContain("let confidence = hitFade * facing");
   });
 });
