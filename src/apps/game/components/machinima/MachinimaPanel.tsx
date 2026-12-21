@@ -5,10 +5,11 @@ import type {
 } from "@apps/game/KotOR";
 import { Timeline, shotsOf, timecode, type Selection } from "./Timeline";
 import { PathGlyph } from "./PathGlyph";
+import { PathMap } from "./PathMap";
 import {
-  IconCamera, IconClose, IconCode, IconDownload, IconEye, IconFilm, IconKeyframe, IconLibrary,
-  IconNextKey, IconPin, IconPlay, IconPlus, IconPrevKey, IconRecord, IconSave, IconSliders,
-  IconSpark, IconStop, IconTarget, IconToEnd, IconToStart, IconTrash, IconTravel, IconUpload,
+  IconCamera, IconClose, IconCode, IconDownload, IconEye, IconFilm, IconKeyframe, IconLibrary, IconMap, IconExpand,
+  IconNextKey, IconPin, IconPlay, IconPlus, IconPrevKey, IconRecord, IconRedo, IconSave, IconSliders,
+  IconSpark, IconStop, IconTarget, IconToEnd, IconToStart, IconTrash, IconTravel, IconUndo, IconUpload,
 } from "./icons";
 import "./machinima.scss";
 
@@ -22,7 +23,9 @@ import "./machinima.scss";
  *
  * Ctrl+Shift+M shows / hides it (or open the game with ?machinima=1).
  * While it is open: F9 records, Shift+F9 previews, Esc stops (or, with
- * nothing running, takes the camera back from the fly camera).
+ * nothing running, takes the camera back from the fly camera). K adds a key,
+ * Delete removes the selected one, [ and ] step between keys, and Ctrl+Z /
+ * Ctrl+Y undo and redo track edits (outside text fields).
  */
 
 const Director = () => KotOR.Machinima;
@@ -64,8 +67,15 @@ interface StudioPrefs {
   afterKey: AfterKey;
   /** The fly controls card is open (it stays as left between sessions). */
   flyHelp: boolean;
+  /** The fly camera's base speed, kept between sessions (null: the game's default). */
+  flySpeed: number | null;
+  /** The top-down map of the camera path is shown, and at its large size. */
+  map: boolean;
+  mapLarge: boolean;
 }
-const DEFAULT_PREFS: StudioPrefs = { library: true, inspector: true, tab: 'shot', libraryTab: 'presets', afterKey: 'fly', flyHelp: true };
+const DEFAULT_PREFS: StudioPrefs = {
+  library: true, inspector: true, tab: 'shot', libraryTab: 'presets', afterKey: 'fly', flyHelp: true, flySpeed: null, map: true, mapLarge: false,
+};
 
 const CAMERA_MODES: Array<{ id: DirectorCameraMode; label: string; hint: string }> = [
   { id: 'player', label: 'Player', hint: 'The game\'s own camera, following your character (Esc from the fly camera)' },
@@ -81,6 +91,7 @@ const FLY_CONTROLS: Array<{ keys: string[]; action: string }> = [
   { keys: ['Shift'], action: 'Fast' },
   { keys: ['Alt'], action: 'Slow' },
   { keys: ['Wheel'], action: 'Flying speed' },
+  { keys: ['K'], action: 'Add a key here' },
   { keys: ['Esc'], action: 'Back to player camera' },
 ];
 
@@ -101,6 +112,16 @@ function aimLabel(key: CameraKey): { kind: string; detail: string } {
   if ('tag' in look) return { kind: look.tag === 'pc' || look.tag === 'player' ? 'Character' : 'Object', detail: String(look.tag) };
   if ('point' in look) return { kind: 'Point', detail: (look.point as number[]).map((n) => n.toFixed(1)).join(', ') };
   return { kind: 'Fixed', detail: 'rotation from view' };
+}
+
+/** Focus is somewhere typing goes (a text field), so studio shortcuts stay out of the way. */
+function typingTarget(target: EventTarget | null): boolean {
+  const el = target as HTMLElement | null;
+  if (!el?.tagName) return false;
+  if (el.isContentEditable || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT') return true;
+  if (el.tagName !== 'INPUT') return false;
+  const type = (el as HTMLInputElement).type;
+  return type !== 'range' && type !== 'checkbox' && type !== 'radio' && type !== 'button';
 }
 
 /** Keys typed in the studio must not reach the game's controls. */
@@ -183,7 +204,7 @@ const Section: React.FC<{ title: string; aside?: React.ReactNode; children: Reac
 export const MachinimaPanel: React.FC = () => {
   const [open, setOpen] = useState<boolean>(openOnLoad);
   const [status, setStatus] = useState<DirectorStatus>(() => Director().status());
-  const [, setTick] = useState(0);
+  const [tick, setTick] = useState(0);
   const [prefs, setPrefs] = useState<StudioPrefs>(loadPrefs);
   const [saved, setSaved] = useState<string[]>([]);
   const [mode, setMode] = useState<CaptureMode>('builtin');
@@ -194,6 +215,7 @@ export const MachinimaPanel: React.FC = () => {
   const [travelling, setTravelling] = useState<string | null>(null);
   const [liveT, setLiveT] = useState(0);
   const [keyGap, setKeyGap] = useState(2);
+  const [flySpeed, setFlySpeed] = useState(() => Director().flySpeed);
   const toastId = useRef(0);
 
   const track: MachinimaTrack | null = Director().track;
@@ -223,9 +245,22 @@ export const MachinimaPanel: React.FC = () => {
     const id = window.setInterval(() => {
       const mode = Director().cameraMode;
       setStatus((s) => (s.cameraMode === mode ? s : { ...s, cameraMode: mode }));
+      // The wheel changes the fly speed inside the game; show it and keep it for next time.
+      const speed = Director().flySpeed;
+      setFlySpeed((old) => {
+        if (old !== speed) setPref('flySpeed', speed);
+        return speed;
+      });
     }, 250);
     return () => window.clearInterval(id);
   }, [open]);
+  // The fly speed from last time, once per session.
+  const speedRestored = useRef(false);
+  useEffect(() => {
+    if (!open || speedRestored.current) return;
+    speedRestored.current = true;
+    if (prefs.flySpeed != null) { Director().flySpeed = prefs.flySpeed; setFlySpeed(Director().flySpeed); }
+  }, [open, prefs.flySpeed]);
   // The studio needs the browser's cursor: while it is open the game only
   // locks the mouse for camera drags (so the fly camera never hits an edge).
   useEffect(() => {
@@ -308,7 +343,8 @@ export const MachinimaPanel: React.FC = () => {
     scrub(to);
   };
 
-  const editTrack = (mutate: (t: MachinimaTrack) => void) => { guard(() => { Director().edit(mutate); refresh(); }); };
+  /** Edits sharing a `group` (a drag, a slider, typing) undo as one step. */
+  const editTrack = (mutate: (t: MachinimaTrack) => void, group?: string) => { guard(() => { Director().edit(mutate, group); refresh(); }); };
 
   const editKey = (index: number, patch: Partial<CameraKey>) => {
     editTrack((t) => {
@@ -318,13 +354,60 @@ export const MachinimaPanel: React.FC = () => {
         t.cameraKeys.sort((a, b) => a.t - b.t);
         setSelection({ kind: 'key', index: t.cameraKeys.indexOf(key) });
       }
-    });
+    }, `key:${index}:${Object.keys(patch).join(',')}`);
   };
 
-  const retime = (index: number, t: number) => editTrack((tr) => { tr.cameraKeys[index].t = t; });
+  const retime = (index: number, t: number) => editTrack((tr) => { tr.cameraKeys[index].t = t; }, `retime:${index}`);
 
   const removeKey = (index: number) => { editTrack((t) => { t.cameraKeys.splice(index, 1); }); setSelection(null); };
   const removeCue = (index: number) => { editTrack((t) => { t.cues?.splice(index, 1); }); setSelection(null); };
+
+  const removeSelected = () => {
+    if (selection?.kind === 'key' && keys[selection.index]) {
+      const n = selection.index + 1;
+      removeKey(selection.index);
+      toast(`Key ${n} deleted (Ctrl+Z to undo)`);
+    } else if (selection?.kind === 'cue' && cues[selection.index]) {
+      removeCue(selection.index);
+      toast('Cue deleted (Ctrl+Z to undo)');
+    }
+  };
+
+  const undo = () => {
+    if (!Director().undo()) return;
+    setSelection(null);
+    refresh();
+  };
+  const redo = () => {
+    if (!Director().redo()) return;
+    setSelection(null);
+    refresh();
+  };
+
+  /** From the map: select a key and hold the camera on it. */
+  const selectKeyOnMap = (index: number) => {
+    const key = keys[index];
+    if (!key) return;
+    setSelection({ kind: 'key', index });
+    setPref('tab', 'shot');
+    if (!busy) scrub(key.t);
+  };
+
+  /** From the map: a key dragged to a new spot (its height stays). */
+  const moveKeyOnMap = (index: number, x: number, y: number) => {
+    if (busy) return;
+    editTrack((t) => {
+      const key = t.cameraKeys[index];
+      if (!key) return;
+      key.pos = [Math.round(x * 1000) / 1000, Math.round(y * 1000) / 1000, key.pos[2]];
+    }, `move:${index}`);
+  };
+
+  /** From the map: the key's turn handle dragged round (tilt and roll stay). */
+  const turnKeyOnMap = (index: number, heading: number) => {
+    if (busy) return;
+    editTrack((t) => { const key = t.cameraKeys[index]; if (key) KotOR.turnKeyTo(key, heading); }, `turn:${index}`);
+  };
 
   const setCameraMode = (next: DirectorCameraMode) => guard(() => {
     blurUi();
@@ -413,6 +496,10 @@ export const MachinimaPanel: React.FC = () => {
 
   // --- hotkeys ----------------------------------------------------------------
 
+  // The latest handlers, for the window listener below (it is added once per open).
+  const editKeys = useRef({ addKey, removeSelected, jumpKey, undo, redo });
+  editKeys.current = { addKey, removeSelected, jumpKey, undo, redo };
+
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.ctrlKey && e.shiftKey && (e.key === 'M' || e.key === 'm')) {
@@ -432,6 +519,21 @@ export const MachinimaPanel: React.FC = () => {
         // Out of the fly camera before the game sees Esc (it would open the menu).
         e.preventDefault();
         e.stopPropagation();
+      } else if (!typingTarget(e.target)) {
+        // Editing shortcuts; only while nothing plays, and never while typing in a field.
+        const editable = Director().state === 'idle' || Director().state === 'scrub';
+        const plain = !e.ctrlKey && !e.metaKey && !e.altKey;
+        const z = e.code === 'KeyZ';
+        let handled = true;
+        if (!editable) handled = false;
+        else if ((e.ctrlKey || e.metaKey) && !e.altKey && (z || e.code === 'KeyY')) {
+          if (e.code === 'KeyY' || e.shiftKey) editKeys.current.redo(); else editKeys.current.undo();
+        } else if (plain && !e.shiftKey && e.code === 'KeyK') editKeys.current.addKey();
+        else if (plain && (e.code === 'Delete' || e.code === 'Backspace')) editKeys.current.removeSelected();
+        else if (plain && e.code === 'BracketLeft') editKeys.current.jumpKey(-1);
+        else if (plain && e.code === 'BracketRight') editKeys.current.jumpKey(1);
+        else handled = false;
+        if (handled) { e.preventDefault(); e.stopPropagation(); }
       }
     };
     window.addEventListener('keydown', onKeyDown, true);
@@ -635,7 +737,7 @@ export const MachinimaPanel: React.FC = () => {
                   title="Fly the camera to a new spot, then take its position and aim">
                   <IconCamera size={12} /> Update from view
                 </button>
-                <button type="button" className="mbtn mbtn-danger mbtn-sm" onClick={() => removeKey(selection.index)}>
+                <button type="button" className="mbtn mbtn-danger mbtn-sm" title="Delete key (Delete)" onClick={() => removeKey(selection.index)}>
                   <IconTrash size={12} /> Delete
                 </button>
               </div>
@@ -659,7 +761,7 @@ export const MachinimaPanel: React.FC = () => {
               <button type="button" className="mbtn mbtn-ghost mbtn-sm mgrow" onClick={() => setJson({ text: Director().exportJson() ?? '', error: null })}>
                 <IconCode size={12} /> Edit in JSON
               </button>
-              <button type="button" className="mbtn mbtn-danger mbtn-sm" onClick={() => removeCue(selection.index)}><IconTrash size={12} /> Delete</button>
+              <button type="button" className="mbtn mbtn-danger mbtn-sm" title="Delete cue (Delete)" onClick={() => removeCue(selection.index)}><IconTrash size={12} /> Delete</button>
             </div>
           </Section>
         </>
@@ -703,12 +805,12 @@ export const MachinimaPanel: React.FC = () => {
       <Section title="Track">
         <label className="mfield mfield-wide">
           <span className="mfield-label">Name</span>
-          <span className="mfield-box"><input value={track.name} onChange={(e) => { const v = e.target.value; editTrack((t) => { t.name = v; }); }} /></span>
+          <span className="mfield-box"><input value={track.name} onChange={(e) => { const v = e.target.value; editTrack((t) => { t.name = v; }, 'name'); }} /></span>
         </label>
         <label className="mfield mfield-wide">
           <span className="mfield-label">Description</span>
           <span className="mfield-box"><textarea rows={3} value={track.description ?? ''} placeholder="What the shot shows"
-            onChange={(e) => { const v = e.target.value; editTrack((t) => { if (v) t.description = v; else delete t.description; }); }} /></span>
+            onChange={(e) => { const v = e.target.value; editTrack((t) => { if (v) t.description = v; else delete t.description; }, 'description'); }} /></span>
         </label>
         <div className="mrow mrow-between">
           <span className="mfield-label">Module <span className="mmono">{track.module ?? 'any'}</span></span>
@@ -866,16 +968,18 @@ export const MachinimaPanel: React.FC = () => {
             <span className={`mstate is-${state} is-cam-${status.cameraMode}`}>{stateLabel}</span>
           </div>
           <IconButton title="Save track" onClick={save} disabled={!track}><IconSave size={14} /></IconButton>
+          <IconButton title="Undo (Ctrl+Z)" onClick={undo} disabled={!status.canUndo || busy}><IconUndo size={14} /></IconButton>
+          <IconButton title="Redo (Ctrl+Y)" onClick={redo} disabled={!status.canRedo || busy}><IconRedo size={14} /></IconButton>
         </div>
 
         <div className="mtransport-center">
           <IconButton title="Go to start" onClick={() => scrub(0)} disabled={!keys.length}><IconToStart /></IconButton>
-          <IconButton title="Previous key" onClick={() => jumpKey(-1)} disabled={!keys.length}><IconPrevKey /></IconButton>
+          <IconButton title="Previous key ([)" onClick={() => jumpKey(-1)} disabled={!keys.length}><IconPrevKey /></IconButton>
           <button type="button" className={`mplay${previewing ? ' is-playing' : ''}`} onClick={togglePreview} disabled={!keys.length}
             title={previewing ? 'Stop preview (Shift+F9)' : 'Preview (Shift+F9)'}>
             {previewing ? <IconStop size={15} /> : <IconPlay size={15} />}
           </button>
-          <IconButton title="Next key" onClick={() => jumpKey(1)} disabled={!keys.length}><IconNextKey /></IconButton>
+          <IconButton title="Next key (])" onClick={() => jumpKey(1)} disabled={!keys.length}><IconNextKey /></IconButton>
           <IconButton title="Go to end" onClick={() => scrub(duration)} disabled={!keys.length}><IconToEnd /></IconButton>
           <div className="mtimecode">
             <span className="mtimecode-now">{timecode(liveT, true)}</span>
@@ -886,7 +990,7 @@ export const MachinimaPanel: React.FC = () => {
         </div>
 
         <div className="mtransport-right">
-          <button type="button" className="mbtn mbtn-ghost" onClick={addKey} title="Add a key from the current view">
+          <button type="button" className="mbtn mbtn-ghost" onClick={addKey} title="Add a key from the current view (K)">
             <IconKeyframe size={11} /> Key
           </button>
           <button type="button" className="mrec" onClick={record} disabled={!keys.length || previewing}
@@ -895,6 +999,9 @@ export const MachinimaPanel: React.FC = () => {
             <span>{mode === 'builtin' ? 'Record' : 'Take'}</span>
             <em>{countdownSeconds}s</em>
           </button>
+          <IconButton title={prefs.map ? 'Hide map' : 'Show map of the camera path'} active={prefs.map} onClick={() => setPref('map', !prefs.map)}>
+            <IconMap size={15} />
+          </IconButton>
           <IconButton title={prefs.inspector ? 'Hide inspector' : 'Show inspector'} active={prefs.inspector} onClick={() => setPref('inspector', !prefs.inspector)}>
             <IconSliders size={15} />
           </IconButton>
@@ -920,6 +1027,9 @@ export const MachinimaPanel: React.FC = () => {
           ? <span><kbd>Esc</kbd> Player camera</span>
           : <span><kbd>Esc</kbd> Stop</span>}
         <span><kbd>F8</kbd> Fly camera</span>
+        <span><kbd>K</kbd> Add key</span>
+        <span><kbd>[</kbd><kbd>]</kbd> Prev / next key</span>
+        <span><kbd>Ctrl</kbd><kbd>Z</kbd> Undo</span>
         <span className="mgrow" />
         {currentModule && <span className="mmono">{currentModule}</span>}
         {graphicsOn && <span className="mbadge is-accent">Enhanced graphics</span>}
@@ -933,6 +1043,9 @@ export const MachinimaPanel: React.FC = () => {
       <button type="button" className="mflyhelp-head" aria-expanded={prefs.flyHelp} onClick={() => { setPref('flyHelp', !prefs.flyHelp); blurUi(); }}>
         <IconCamera size={13} />
         <span className="mflyhelp-title">Fly camera</span>
+        <span className="mflyhelp-speed" title="Flying speed in metres a second; the mouse wheel changes it">
+          {flySpeed < 10 ? flySpeed.toFixed(1) : Math.round(flySpeed)} m/s
+        </span>
         <span className="mflyhelp-toggle">{prefs.flyHelp ? 'Hide controls' : 'Controls'}</span>
       </button>
       {prefs.flyHelp && (
@@ -948,6 +1061,37 @@ export const MachinimaPanel: React.FC = () => {
     </div>
   );
 
+  const mapCard = prefs.map && (
+    <div className={`mmap${prefs.mapLarge ? ' is-large' : ''}`} onKeyDown={stopKeys} onKeyUp={stopKeys}>
+      <header className="mmap-head">
+        <IconMap size={13} />
+        <span className="mmap-title">Map</span>
+        <span className="mmap-legend">
+          <i className="is-path" />Path <i className="is-head" />Playhead
+          {status.cameraMode !== 'track' && <><i className="is-view" />View</>}
+        </span>
+        <IconButton title={prefs.mapLarge ? 'Smaller' : 'Larger'} active={prefs.mapLarge} onClick={() => setPref('mapLarge', !prefs.mapLarge)}>
+          <IconExpand size={12} />
+        </IconButton>
+        <IconButton title="Hide map" onClick={() => setPref('map', false)}><IconClose size={11} /></IconButton>
+      </header>
+      <div className="mmap-body">
+        <PathMap
+          track={track}
+          revision={tick}
+          time={liveT}
+          selection={selection}
+          holding={state !== 'idle'}
+          onSelectKey={selectKeyOnMap}
+          onMoveKey={moveKeyOnMap}
+          onTurnKey={turnKeyOnMap}
+        />
+        {!keys.length && <p className="mmap-empty">Add keys to see the camera path</p>}
+      </div>
+      <footer className="mmap-foot">Drag a key to move it, its white handle to turn it · Wheel zooms · Drag to pan · Double-click to fit</footer>
+    </div>
+  );
+
   return (
     <>
       {countdownOverlay}
@@ -955,6 +1099,7 @@ export const MachinimaPanel: React.FC = () => {
         {library}
         {inspector}
         {flyCard}
+        {mapCard}
         {dock}
       </div>
       {toastStack}

@@ -15,9 +15,9 @@ jest.mock('@engine/runtime/GameState', () => ({
     Mode: 0,
     State: 0,
     clientCameraMode: 0,
-    currentCamera: undefined,
-    camera: undefined,
-    module: undefined,
+    currentCamera: undefined as any,
+    camera: undefined as any,
+    module: undefined as any,
   },
 }));
 
