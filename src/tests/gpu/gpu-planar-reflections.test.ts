@@ -9,7 +9,7 @@
 import { describe, expect, it } from "@jest/globals";
 import { Box3, Matrix4, Vector3, Vector4 } from "@math";
 import { GPUCamera, Geometry, Material, Mesh, Node, createShaderComposer } from "@gpu";
-import { GLASS_REFLECTION_PLANES, GpuPlanarReflections, MAX_WATER_PLANES, flatPlane, glassPanes, horizontalPlane, mirroredCameraMatrix, obliqueProjection, pickGlassPlanes, pickWaterPlane, pickWaterPlanes, planeFacing, viewSpacePlane, waterLevel, waterPlane } from "@engine/render/gpu/GpuPlanarReflections";
+import { GLASS_REFLECTION_PLANES, GpuPlanarReflections, MAX_WATER_PLANES, PARAM_GLASS_ENVMAP_MEAN, flatPlane, glassEnvmapMean, glassPanes, horizontalPlane, mirroredCameraMatrix, obliqueProjection, pickGlassPlanes, pickWaterPlane, pickWaterPlanes, planeFacing, viewSpacePlane, waterLevel, waterPlane } from "@engine/render/gpu/GpuPlanarReflections";
 import { ReflectionViews } from "@engine/render/ReflectionViews";
 import odysseyStaticSource from "@engine/render/gpu/shaders/odysseyStatic.wgsl";
 
@@ -252,10 +252,61 @@ describe("planar reflections", () => {
     expect(ReflectionViews.drawsRoom("far")).toBe(false);
   });
 
+  it("pick the envmap brightness of the side of the glass being seen", () => {
+    const envmap = { normal: new Vector3(0, 1, 0), means: [0.3, 0.6] as [number, number] };
+    expect(glassEnvmapMean(envmap, new Vector3(0, 1, 0))).toBe(0.3);
+    expect(glassEnvmapMean(envmap, new Vector3(0, -1, 0))).toBe(0.6);
+    expect(glassEnvmapMean({ ...envmap, means: null }, new Vector3(0, 1, 0))).toBe(-1);
+    expect(glassEnvmapMean(undefined, new Vector3(0, 1, 0))).toBe(-1);
+  });
+
+  it("scale glass to its envmap's brightness once measured, on a mipped reflection", async () => {
+    const points = [[-2, 5, 0], [2, 5, 0], [2, 5, 3]];
+    const geometry = new Geometry();
+    geometry.setAttribute('position', new Float32Array(points.flat()), 3);
+    const material = new Material(); material.transparent = true; material.defines.USE_ENVMAP = true;
+    material.setTexture('envMap', { texture: { createView: () => ({}) } as never, dimension: 'cube' });
+    const room = new Node();
+    room.add(new Mesh(geometry, material));
+    // Envmap luminance sums and weights: 0.3 on the side the plane normal points to, 0.6 on the other.
+    const sums = new Float32Array([0.3, 1, 0.6, 1]);
+    let mapped!: () => void;
+    const mappedPromise = new Promise<void>((resolve) => { mapped = resolve; });
+    const targets: GPUTextureDescriptor[] = [];
+    const device = {
+      createTexture: (descriptor: GPUTextureDescriptor) => { targets.push(descriptor); return { createView: () => ({}), destroy() {} }; },
+      createShaderModule: () => ({}),
+      createComputePipeline: () => ({ getBindGroupLayout: () => ({}) }),
+      createSampler: () => ({}),
+      createBindGroup: () => ({}),
+      createBuffer: () => ({ destroy() {}, unmap() {}, getMappedRange: () => sums.buffer, mapAsync: () => { mapped(); return Promise.resolve(); } }),
+      createCommandEncoder: () => ({ beginComputePass: () => ({ setPipeline() {}, setBindGroup() {}, dispatchWorkgroups() {}, end() {} }), copyBufferToBuffer() {}, finish: () => ({}) }),
+      queue: { writeBuffer() {}, submit() {} },
+    } as unknown as GPUDevice;
+    (globalThis as { GPUMapMode?: unknown }).GPUMapMode ??= { READ: 1 };
+    const reflections = new GpuPlanarReflections(device);
+    reflections.addRoom("walkway", room);
+    reflections.glassPlanes = 1;
+    const renderer = { occlusion: null as null, sceneFormat: 'rgba16float', renderStatic() {} };
+    const camera = new GPUCamera(55, 1, 0.1, 100, true);
+    camera.setWorldMatrix(new Matrix4().lookAt(new Vector3(0, 0, 1.5), new Vector3(0, 5, 1.5), new Vector3(0, 0, 1)).setPosition(0, 0, 1.5));
+    reflections.update(renderer as never, camera, undefined, 8, 8);
+    // Not measured yet: the reflection shows as drawn.
+    expect(material.params[PARAM_GLASS_ENVMAP_MEAN]).toBe(-1);
+    expect(targets[0].mipLevelCount).toBe(3);
+    await mappedPromise;
+    await Promise.resolve();
+    reflections.update(renderer as never, camera, undefined, 8, 8);
+    // The eye is on the -y side of the glass.
+    const front = flatPlane(points.map(([x, y, z]) => new Vector3(x, y, z)))!.normal.y < 0;
+    expect(material.params[PARAM_GLASS_ENVMAP_MEAN]).toBeCloseTo(front ? 0.3 : 0.6);
+    reflections.clear();
+  });
+
   it("read glass reflections unrippled, without the water plane test", () => {
     const defines = { USE_NORMAL: true, USE_UV: true, USE_MAP: true, MAP_BINDING: 0, USE_ENVMAP: true, ENVMAP_BINDING: 2, USE_PLANAR_REFLECTION: true, REFLECTIONMAP_BINDING: 4 };
     const glass = createShaderComposer().compose(odysseyStaticSource, defines);
-    expect(glass).toContain("env = planar_reflection(input.position.xy, vec3<f32>(0.0));");
+    expect(glass).toContain("env = glass_reflection(planar_reflection(input.position.xy, vec3<f32>(0.0)), env, material.params3.y);");
     expect(glass).not.toContain("planar_weight(input.worldPosition");
   });
 });

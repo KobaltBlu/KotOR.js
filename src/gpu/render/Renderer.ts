@@ -911,9 +911,11 @@ export class Renderer {
     this.sceneNormals = this.bundleNormals;
     const encoder = this.device.createCommandEncoder({ label: 'static-view' });
     // Attachments as the bundles were recorded with (motion is discarded).
+    // Into the top level only: a target may carry mips (filled afterwards).
+    const top: GPUTextureViewDescriptor = { baseMipLevel: 0, mipLevelCount: 1 };
     const colors = forwardTargets<GPURenderPassColorAttachment>({
-      view: samples > 1 ? scratch.color!.createView() : target.createView(),
-      resolveTarget: samples > 1 ? target.createView() : undefined,
+      view: samples > 1 ? scratch.color!.createView() : target.createView(top),
+      resolveTarget: samples > 1 ? target.createView(top) : undefined,
       clearValue: { r: this.environment.clearColor.r, g: this.environment.clearColor.g, b: this.environment.clearColor.b, a: 1 },
       loadOp: 'clear',
       storeOp: samples > 1 ? 'discard' : 'store',
