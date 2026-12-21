@@ -7,7 +7,7 @@
 import { describe, expect, it } from "@jest/globals";
 import { clearScreenBounds, createShaderComposer, expandScreenBounds, glowBlend, GPUCamera, writesSceneNormals } from "@gpu";
 import { Sphere, Vector3 } from "@math";
-import { OCCLUSION_FADE_PIXELS, OCCLUSION_HISTORY_SHARE, OCCLUSION_RADIUS, occlusionDistanceFade, occlusionHistoryShare, reflectionScale, screenSpaceNoiseFrame } from "@engine/render/gpu/GpuScreenSpace";
+import { OCCLUSION_FADE_PIXELS, OCCLUSION_HISTORY_SHARE, OCCLUSION_RADIUS, occlusionDistanceFade, occlusionHistoryShare, REFLECTION_HISTORY_SHARE, reflectionHistoryShare, reflectionScale, screenSpaceNoiseFrame } from "@engine/render/gpu/GpuScreenSpace";
 import odysseyStaticSource from "@engine/render/gpu/shaders/odysseyStatic.wgsl";
 import screenSpaceSource from "@engine/render/gpu/shaders/odysseyScreenSpace.wgsl";
 
@@ -40,7 +40,7 @@ describe("scene normals", () => {
 
 describe("screen-space shader", () => {
   it("has every entry point the effect pipelines use", () => {
-    for (const entry of ["vs_main", "fs_occlusion", "fs_occlusion_resolve", "fs_reflection", "fs_composite"]) {
+    for (const entry of ["vs_main", "fs_occlusion", "fs_occlusion_resolve", "fs_reflection", "fs_reflection_resolve", "fs_composite"]) {
       expect(screenSpaceSource).toContain(`fn ${entry}(`);
     }
   });
@@ -86,6 +86,40 @@ describe("reflection resolution", () => {
     expect(body).toContain("smoothed_reflection(pixel, depth)");
     expect(screenSpaceSource).toContain("let pixel = vec2<i32>(position.xy * u.depth.z);");
   });
+
+  it("brings the half-size reflection up by surface, not by a plain bilinear filter", () => {
+    const start = screenSpaceSource.indexOf("fn fs_composite(");
+    const body = screenSpaceSource.slice(start, screenSpaceSource.indexOf("\n}\n", start));
+    expect(body).toContain("upsampled_reflection(pixel, depth)");
+    const up = screenSpaceSource.slice(screenSpaceSource.indexOf("fn upsampled_reflection("));
+    const upBody = up.slice(0, up.indexOf("\n}\n"));
+    // Weighted by view distance and by normal, from the guide the resolve writes.
+    expect(upBody).toContain("textureLoad(guideTexture, q, 0)");
+    expect(upBody).toContain("abs(guide.r + p.z) / tolerance");
+    expect(upBody).toContain("dot(guide.yzw, n)");
+  });
+});
+
+describe("reflection history", () => {
+  const start = screenSpaceSource.indexOf("fn fs_reflection_resolve(");
+  const body = screenSpaceSource.slice(start, screenSpaceSource.indexOf("\n}\n", start));
+
+  it("settles over frames under TAA, and takes each frame whole without", () => {
+    expect(reflectionHistoryShare(true)).toBe(REFLECTION_HISTORY_SHARE);
+    expect(REFLECTION_HISTORY_SHARE).toBeLessThan(0.5);
+    expect(reflectionHistoryShare(false)).toBe(1);
+  });
+
+  it("is reprojected through the reflected point, where the ray hit", () => {
+    expect(screenSpaceSource).toContain("vec4<f32>(select(-1.0, hi, share > 0.0))");
+    expect(body).toContain("previous_uv(p + normalize(p) * hit)");
+  });
+
+  it("is kept only for the same surface, clipped to this frame's neighbourhood", () => {
+    expect(body).toContain("abs(guideHistory.r - surface.z) < tolerance");
+    expect(body).toContain("mix(clamp(history, lo, hi), current, share)");
+    expect(body).toContain("u.temporal.w > 0.5");
+  });
 });
 
 describe("glow layer", () => {
@@ -114,7 +148,7 @@ describe("glow layer", () => {
     // A surface counts only when the ray got behind it within the step (no smearing).
     expect(body).toContain("gap < thickness + span");
     // Glow found with no surface hit still shows, without darkening what is there.
-    expect(body).toContain("return vec4<f32>(glowAdd, 0.0);");
+    expect(body).toContain("return ReflectionOutput(vec4<f32>(glowAdd, 0.0), vec4<f32>(-1.0));");
     // Steps whose stretch of screen misses the glow bounds take no glow samples.
     expect(body).toMatch(/all\(hi >= u\.glowBounds\.xy\) && all\(lo <= u\.glowBounds\.zw\)/);
   });

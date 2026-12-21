@@ -87,6 +87,17 @@ export function occlusionHistoryShare(temporal: boolean): number {
   return temporal ? OCCLUSION_HISTORY_SHARE : 1;
 }
 
+/**
+ * This frame's share of the settled reflection under temporal AA. The march
+ * noise changes every frame, so the history averages it out; without TAA the
+ * noise stays put and the reflection is drawn as it is.
+ */
+export const REFLECTION_HISTORY_SHARE = 0.15;
+
+export function reflectionHistoryShare(temporal: boolean): number {
+  return temporal ? REFLECTION_HISTORY_SHARE : 1;
+}
+
 /** Uniform floats: 3 matrices + 6 vec4, then 2 matrices + 2 vec4. */
 const UNIFORM_FLOATS = 16 * 3 + 4 * 6 + 16 * 2 + 4 * 2;
 
@@ -123,11 +134,20 @@ export class GpuScreenSpace implements OpaqueEffect {
   private readonly _inverseProjection = new Matrix4();
   private readonly _inverseViewProjection = new Matrix4();
   private reflection: Texture | null = null;
+  /** How far each reflection ray travelled to its hit, for reprojection. */
+  private reflectionHit: Texture | null = null;
+  /** The settled reflection and its guide (view distance, normal), and last frame's copies. */
+  private reflectionResolved: Texture | null = null;
+  private reflectionHistory: Texture | null = null;
+  private guide: Texture | null = null;
+  private guideHistory: Texture | null = null;
+  private hasReflectionHistory = false;
+  private reflectionResolvePipeline: GPURenderPipeline | null = null;
   private occlusionPipeline: GPURenderPipeline | null = null;
   private reflectionPipeline: GPURenderPipeline | null = null;
   private readonly compositePipelines = new Map<string, GPURenderPipeline>();
   private glowFallback: Texture | null = null;
-  private groups: { key: string; occlusion: GPUBindGroup; resolve: GPUBindGroup; reflection: GPUBindGroup; composite: Map<GPURenderPipeline, GPUBindGroup> } | null = null;
+  private groups: { key: string; occlusion: GPUBindGroup; resolve: GPUBindGroup; reflection: GPUBindGroup; reflectionResolve: GPUBindGroup; composite: Map<GPURenderPipeline, GPUBindGroup> } | null = null;
   private inputs: OpaqueEffectInputs | null = null;
   private frame = 0;
   private readonly _view = new Vector3();
@@ -180,12 +200,32 @@ export class GpuScreenSpace implements OpaqueEffect {
     if (reflectionOn) {
       const pass = encoder.beginRenderPass({
         label: 'screen-space-reflection',
-        colorAttachments: [{ view: this.reflection!.createView(), loadOp: 'clear', clearValue: { r: 0, g: 0, b: 0, a: 0 }, storeOp: 'store' }],
+        colorAttachments: [
+          { view: this.reflection!.createView(), loadOp: 'clear', clearValue: { r: 0, g: 0, b: 0, a: 0 }, storeOp: 'store' },
+          { view: this.reflectionHit!.createView(), loadOp: 'clear', clearValue: { r: -1, g: -1, b: -1, a: -1 }, storeOp: 'store' },
+        ],
       });
       pass.setPipeline(this.reflectionPipeline!);
       pass.setBindGroup(0, this.groups!.reflection);
       pass.draw(3);
       pass.end();
+      const resolve = encoder.beginRenderPass({
+        label: 'screen-space-reflection-resolve',
+        colorAttachments: [
+          { view: this.reflectionResolved!.createView(), loadOp: 'clear', clearValue: { r: 0, g: 0, b: 0, a: 0 }, storeOp: 'store' },
+          { view: this.guide!.createView(), loadOp: 'clear', clearValue: { r: 0, g: 0, b: 0, a: 0 }, storeOp: 'store' },
+        ],
+      });
+      resolve.setPipeline(this.reflectionResolvePipeline!);
+      resolve.setBindGroup(0, this.groups!.reflectionResolve);
+      resolve.draw(3);
+      resolve.end();
+      const size = [this.reflection!.width, this.reflection!.height];
+      encoder.copyTextureToTexture({ texture: this.reflectionResolved!.handle }, { texture: this.reflectionHistory!.handle }, size);
+      encoder.copyTextureToTexture({ texture: this.guide!.handle }, { texture: this.guideHistory!.handle }, size);
+      this.hasReflectionHistory = true;
+    } else {
+      this.hasReflectionHistory = false;
     }
   }
 
@@ -201,8 +241,9 @@ export class GpuScreenSpace implements OpaqueEffect {
           { binding: 0, resource: { buffer: this.uniforms } },
           { binding: 1, resource: this.inputs.depth.createView() },
           { binding: 4, resource: this.resolved!.createView() },
-          { binding: 5, resource: this.reflection!.createView() },
+          { binding: 5, resource: this.reflectionResolved!.createView() },
           { binding: 6, resource: this.sampler },
+          { binding: 12, resource: this.guide!.createView() },
         ],
       });
       this.groups.composite.set(pipeline, group);
@@ -216,7 +257,7 @@ export class GpuScreenSpace implements OpaqueEffect {
     this.occlusion?.dispose();
     this.resolved?.dispose();
     this.history?.dispose();
-    this.reflection?.dispose();
+    this.disposeReflectionTargets();
     this.glowFallback?.dispose();
     this.uniforms.destroy();
   }
@@ -243,7 +284,7 @@ export class GpuScreenSpace implements OpaqueEffect {
     this.occlusion?.dispose();
     this.resolved?.dispose();
     this.history?.dispose();
-    this.reflection?.dispose();
+    this.disposeReflectionTargets();
     this.occlusion = new Texture(this.device, {
       label: 'screen-space-occlusion', size: [width, height], format: 'r8unorm',
       usage: TextureUsage.RENDER_ATTACHMENT | TextureUsage.TEXTURE_BINDING,
@@ -258,10 +299,21 @@ export class GpuScreenSpace implements OpaqueEffect {
     });
     this.hasHistory = false;
     // Reflections at half size under temporal AA: the march is the costly part.
-    this.reflection = new Texture(this.device, {
-      label: 'screen-space-reflection', size: [Math.max(1, Math.floor(width / scale)), Math.max(1, Math.floor(height / scale))], format: 'rgba16float',
-      usage: TextureUsage.RENDER_ATTACHMENT | TextureUsage.TEXTURE_BINDING,
+    const reflectionSize: [number, number] = [Math.max(1, Math.floor(width / scale)), Math.max(1, Math.floor(height / scale))];
+    const target = (label: string, format: GPUTextureFormat, copySource: boolean) => new Texture(this.device, {
+      label, size: reflectionSize, format,
+      usage: TextureUsage.RENDER_ATTACHMENT | TextureUsage.TEXTURE_BINDING | (copySource ? TextureUsage.COPY_SRC : 0),
     });
+    const copy = (label: string) => new Texture(this.device, {
+      label, size: reflectionSize, format: 'rgba16float', usage: TextureUsage.TEXTURE_BINDING | TextureUsage.COPY_DST,
+    });
+    this.reflection = target('screen-space-reflection', 'rgba16float', false);
+    this.reflectionHit = target('screen-space-reflection-hit', 'r16float', false);
+    this.reflectionResolved = target('screen-space-reflection-resolved', 'rgba16float', true);
+    this.guide = target('screen-space-reflection-guide', 'rgba16float', true);
+    this.reflectionHistory = copy('screen-space-reflection-history');
+    this.guideHistory = copy('screen-space-reflection-guide-history');
+    this.hasReflectionHistory = false;
     this.groups = null;
     this.occlusionPipeline ??= this.device.createRenderPipeline({
       label: 'screen-space-occlusion',
@@ -281,9 +333,25 @@ export class GpuScreenSpace implements OpaqueEffect {
       label: 'screen-space-reflection',
       layout: 'auto',
       vertex: { module: this.module, entryPoint: 'vs_main' },
-      fragment: { module: this.module, entryPoint: 'fs_reflection', targets: [{ format: 'rgba16float' }] },
+      fragment: { module: this.module, entryPoint: 'fs_reflection', targets: [{ format: 'rgba16float' }, { format: 'r16float' }] },
       primitive: { topology: 'triangle-list' },
     });
+    this.reflectionResolvePipeline ??= this.device.createRenderPipeline({
+      label: 'screen-space-reflection-resolve',
+      layout: 'auto',
+      vertex: { module: this.module, entryPoint: 'vs_main' },
+      fragment: { module: this.module, entryPoint: 'fs_reflection_resolve', targets: [{ format: 'rgba16float' }, { format: 'rgba16float' }] },
+      primitive: { topology: 'triangle-list' },
+    });
+  }
+
+  private disposeReflectionTargets(): void {
+    this.reflection?.dispose();
+    this.reflectionHit?.dispose();
+    this.reflectionResolved?.dispose();
+    this.reflectionHistory?.dispose();
+    this.guide?.dispose();
+    this.guideHistory?.dispose();
   }
 
   private ensureGroups(inputs: OpaqueEffectInputs): void {
@@ -324,6 +392,19 @@ export class GpuScreenSpace implements OpaqueEffect {
           { binding: 2, resource: normals },
           { binding: 3, resource: inputs.color.createView() },
           { binding: 8, resource: glow.createView() },
+        ],
+      }),
+      reflectionResolve: this.device.createBindGroup({
+        label: 'screen-space-reflection-resolve',
+        layout: this.reflectionResolvePipeline!.getBindGroupLayout(0),
+        entries: [
+          { binding: 0, resource: { buffer: this.uniforms } },
+          { binding: 1, resource: depth },
+          { binding: 5, resource: this.reflection!.createView() },
+          { binding: 6, resource: this.sampler },
+          { binding: 9, resource: this.reflectionHit!.createView() },
+          { binding: 10, resource: this.reflectionHistory!.createView() },
+          { binding: 11, resource: this.guideHistory!.createView() },
         ],
       }),
       composite: new Map(),
@@ -384,9 +465,11 @@ export class GpuScreenSpace implements OpaqueEffect {
     const cut = isCameraCut(this.previousCamera, camera.matrixWorld);
     this.previousCamera.copy(camera.matrixWorld);
     const fresh = !this.hasHistory || cut;
+    const freshReflection = !this.hasReflectionHistory || cut || !temporal;
     data.set(this._inverseViewProjection.copy(camera.viewProjectionMatrix).invert().elements, o); o += 16;
-    data.set((fresh ? camera.viewProjectionMatrix : this.previousViewProjection).elements, o); o += 16;
-    data.set([occlusionHistoryShare(temporal), fresh ? 1 : 0, 0, 0], o); o += 4;
+    // Each effect ignores it when its own history is not usable (the flags).
+    data.set(this.previousViewProjection.elements, o); o += 16;
+    data.set([occlusionHistoryShare(temporal), fresh ? 1 : 0, reflectionHistoryShare(temporal), freshReflection ? 1 : 0], o); o += 4;
     // Where reflection rays look for glow; empty (min > max) when nothing glows.
     const bounds = inputs.glowBounds;
     if (inputs.glow && bounds && bounds[0] <= bounds[2] && bounds[1] <= bounds[3]) {
