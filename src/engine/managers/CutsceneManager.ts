@@ -1388,6 +1388,7 @@ export class CutsceneManager {
           c.stopOverlayAnimation();
         }
         c.dialogAnimation = null;
+        c.dialogWorldSpaceHold = false;
       }
     };
     stopOverlayOn(this.owner);
@@ -1414,6 +1415,7 @@ export class CutsceneManager {
   static resetDialogIdleAnimations(actors: GameObject[]) {
     for(let i = 0; i < actors.length; i++){
       const actor = actors[i];
+      if(actor){ actor.dialogWorldSpaceHold = false; }
       if(!isCreature(actor) || !this.canPlayDialogAnimations(actor)){ continue; }
       const creature = actor as Creature;
       creature.dialogAnimation = null;
@@ -1453,6 +1455,8 @@ export class CutsceneManager {
         }
         continue;
       }
+      // An AnimList animation releases a held world-space clip.
+      actor.dialogWorldSpaceHold = false;
       if (participant.animation >= 10000) {
         if (actor.animationConstantToAnimation(participant.animation)) {
           this.playDialogCreatureAnimation(actor, participant.animation);
@@ -1503,6 +1507,7 @@ export class CutsceneManager {
         (a) => a.name.toLocaleLowerCase() == animationName.toLocaleLowerCase()
       );
       if(odysseyAnimation){
+        creature.dialogWorldSpaceHold = false;
         this.registerDialogAnimParticipant(creature);
         creature.dialogPlayOdysseyAnimation(odysseyAnimation, participant.animation);
       }
@@ -1518,6 +1523,9 @@ export class CutsceneManager {
    * animationState or CutsceneAttack playTwoDAAnimation is blocked.
    */
   static playDialogCreatureAnimation(actor: GameObject, animationConstant: number) {
+    // A creature holding a world-space clip ignores every dialog animation
+    // until an AnimList entry releases it or the conversation ends.
+    if(actor.dialogWorldSpaceHold){ return; }
     this.registerDialogAnimParticipant(actor);
     if(!isCreature(actor)){
       const anim = actor.animationConstantToAnimation(animationConstant);

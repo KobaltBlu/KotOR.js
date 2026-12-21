@@ -224,6 +224,15 @@ export class GameObject {
   /** Set while a world-space dialog CUT clip draws the model from the origin. */
   worldSpaceAnimationPose?: WorldSpaceAnimationPose;
 
+  /**
+   * Set when a world-space dialog CUT clip starts. Until a later entry's
+   * AnimList gives this object a new animation, or the conversation ends, it
+   * ignores the default talk and listen animations and holds the clip's last
+   * frame where the clip left it, since the clip's world coordinates stay on
+   * nodes that talk and listen don't key.
+   */
+  dialogWorldSpaceHold = false;
+
   dialogAnimationState: IDialogAnimationState = {
     animationIndex: -1,
     animation: undefined,

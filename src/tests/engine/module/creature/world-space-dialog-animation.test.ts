@@ -99,11 +99,61 @@ describe("world-space dialog CUT animations", () => {
     service.updateWorldSpaceAnimationPose();
     expect(toWorld(container, model, new Vector3(1, 2, 3)).x).toBeCloseTo(1, 4);
 
-    model.animationManager.currentAnimation = undefined;
+    // Another animation takes over: the model gets its own pose back.
+    model.animationManager.currentAnimation = Object.create(OdysseyModelAnimation.prototype);
     service.updateWorldSpaceAnimationPose();
     expect(model.position.length()).toBe(0);
     expect(model.quaternion.w).toBe(1);
     expect(host.worldSpaceAnimationPose).toBeUndefined();
+  });
+
+  it("holds a finished w clip in world space until the hold is released", () => {
+    const { container, model } = stuntman();
+    const clip = Object.create(OdysseyModelAnimation.prototype) as OdysseyModelAnimation;
+    const host: any = {
+      model, container, speed: 0, action: undefined,
+      dialogAnimation: undefined, dialogWorldSpaceHold: false,
+    };
+    setDefaultRuntimeContext(createTestRuntimeContext({ getMode: () => EngineMode.DIALOG } as any));
+    const service = new CreatureAnimationService(host);
+    service.dialogPlayOdysseyAnimation(clip, 1201);
+    service.updateDialogAnimation();
+    expect(host.dialogWorldSpaceHold).toBe(true);
+
+    // The clip ends with nothing after it: the last frame stays put.
+    model.animationManager.currentAnimation = undefined;
+    service.updateDialogAnimation();
+    service.updateWorldSpaceAnimationPose();
+    expect(host.dialogAnimation).toBeTruthy();
+    expect(toWorld(container, model, new Vector3(1, 2, 3)).x).toBeCloseTo(1, 4);
+
+    host.dialogWorldSpaceHold = false;
+    service.updateWorldSpaceAnimationPose();
+    expect(model.position.length()).toBe(0);
+    expect(host.worldSpaceAnimationPose).toBeUndefined();
+  });
+
+  it("keeps the hold through the rest of the conversation", () => {
+    const { container, model } = stuntman();
+    const host: any = {
+      model, container, speed: 0, action: undefined,
+      dialogAnimation: null, dialogWorldSpaceHold: true,
+    };
+    setDefaultRuntimeContext(createTestRuntimeContext({ getMode: () => EngineMode.DIALOG } as any));
+    new CreatureAnimationService(host).updateDialogAnimation();
+    expect(host.dialogWorldSpaceHold).toBe(true);
+  });
+
+  it("releases the hold when the conversation is over", () => {
+    const { container, model } = stuntman();
+    const host: any = {
+      model, container, speed: 0, action: undefined,
+      dialogAnimation: { animation: {}, data: {}, started: true }, dialogWorldSpaceHold: true,
+    };
+    setDefaultRuntimeContext(createTestRuntimeContext({ getMode: () => EngineMode.GUI } as any));
+    new CreatureAnimationService(host).updateDialogAnimation();
+    expect(host.dialogAnimation).toBeNull();
+    expect(host.dialogWorldSpaceHold).toBe(false);
   });
 
   it("leaves a local CUT clip in the creature's own frame", () => {

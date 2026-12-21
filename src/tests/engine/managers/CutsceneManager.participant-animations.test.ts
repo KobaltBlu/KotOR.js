@@ -127,6 +127,7 @@ function makeCreature(tag: string) {
     dialogPlayAnimation: jest.fn(),
     animationConstantToAnimation: jest.fn(() => ({})),
     setAnimationState: jest.fn(),
+    dialogWorldSpaceHold: false,
   };
 }
 
@@ -178,5 +179,65 @@ describe('CutsceneManager.playParticipantAnimations', () => {
     CutsceneManager.setAnimatedEntryAnimations(entryWith('PLAYER', 10038));
     expect(player.setAnimationState).toHaveBeenCalledWith(10038);
     expect((GameState as any).GameObjectManager.GetObjectByTag).not.toHaveBeenCalled();
+  });
+});
+
+/**
+ * Taris apartment wake-up: the PC's stunt clip CUT002W keys cutscenedummy at
+ * the apartment's world coordinates. Listen doesn't key that node, so playing
+ * the default listen on the next line drew the PC far off screen.
+ */
+describe('CutsceneManager world-space clip hold', () => {
+  let owner: ReturnType<typeof makeCreature>;
+  let player: ReturnType<typeof makeCreature>;
+
+  beforeEach(() => {
+    owner = makeCreature('carth');
+    player = makeCreature('player');
+    (GameState as any).PartyManager.party = [player];
+    (GameState as any).GameObjectManager = { GetObjectByTag: jest.fn(() => undefined) };
+    (CutsceneManager as any).owner = owner;
+    (CutsceneManager as any).dialogAnimParticipants = [];
+    (CutsceneManager as any).dialogNonDependantNames = new Set();
+    (CutsceneManager as any).dialog = { owner, stuntActors: new Map() };
+    (CutsceneManager as any).cutsceneMode = CutsceneMode.DIALOG;
+    (CutsceneManager as any).currentEntry = { speaker: owner, listener: player };
+  });
+
+  afterEach(() => {
+    (CutsceneManager as any).dialog = undefined;
+    (CutsceneManager as any).owner = undefined;
+    (CutsceneManager as any).cutsceneMode = undefined;
+  });
+
+  test('a listener holding a world-space clip skips the default listen', () => {
+    player.dialogWorldSpaceHold = true;
+    const entry = new DLGNode() as any;
+    entry.animations = [];
+    CutsceneManager.setEntryAnimations(entry);
+    expect(player.setAnimationState).not.toHaveBeenCalled();
+    expect(owner.setAnimationState).toHaveBeenCalledWith(ModuleCreatureAnimState.TALK_NORMAL);
+    expect(player.dialogWorldSpaceHold).toBe(true);
+  });
+
+  test('listing the replies does not play listen on a held creature', () => {
+    player.dialogWorldSpaceHold = true;
+    CutsceneManager.playDialogCreatureAnimation(player as any, ModuleCreatureAnimState.LISTEN);
+    expect(player.setAnimationState).not.toHaveBeenCalled();
+    expect(player.dialogWorldSpaceHold).toBe(true);
+  });
+
+  test('an AnimList animation for the held creature releases it and plays', () => {
+    player.dialogWorldSpaceHold = true;
+    CutsceneManager.setEntryAnimations(entryWith('PLAYER', 10038));
+    expect(player.dialogWorldSpaceHold).toBe(false);
+    expect(player.setAnimationState).toHaveBeenCalledWith(10038);
+  });
+
+  test('ending the conversation releases the hold', () => {
+    player.dialogWorldSpaceHold = true;
+    (player as any).isDead = () => true;
+    CutsceneManager.resetDialogIdleAnimations([player as any]);
+    expect(player.dialogWorldSpaceHold).toBe(false);
   });
 });

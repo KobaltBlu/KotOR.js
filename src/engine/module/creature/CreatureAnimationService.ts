@@ -291,6 +291,7 @@ export class CreatureAnimationService {
                 this.host.model.playAnimation( _newAnim, isAnimation2DAFlagSet(this.host.dialogAnimation.data.looping) );
                 this.host.dialogAnimation.started = true;
                 if((this.host.dialogAnimation.data as { worldSpace?: boolean }).worldSpace){
+                  this.host.dialogWorldSpaceHold = true;
                   this.beginWorldSpaceAnimation(_newAnim);
                 }
               }else{
@@ -298,8 +299,12 @@ export class CreatureAnimationService {
                 this.host.dialogAnimation = null;
               }
             }else if(!_animIsPlaying && this.host.dialogAnimation.started){
-              //Kill the dialogAnimation if it has already played
-              this.host.dialogAnimation = null;
+              // A world-space clip that has played holds its last frame until
+              // the hold is released; anything else is done.
+              const worldSpace = (this.host.dialogAnimation.data as { worldSpace?: boolean }).worldSpace;
+              if(!(worldSpace && this.host.dialogWorldSpaceHold)){
+                this.host.dialogAnimation = null;
+              }
             }
           }else{
             //Kill the dialogAnimation if the animation isn't valid
@@ -314,6 +319,10 @@ export class CreatureAnimationService {
       }
     }else{
       this.host.dialogAnimation = null;
+      // The conversation is over: nothing holds a world-space clip any more.
+      if(getDefaultRuntimeContext().getMode() != EngineMode.DIALOG){
+        this.host.dialogWorldSpaceHold = false;
+      }
     }
   }
 
@@ -758,7 +767,9 @@ export class CreatureAnimationService {
       this.host.worldSpaceAnimationPose = undefined;
       return;
     }
-    if(model.animationManager?.currentAnimation === pose.animation){
+    const current = model.animationManager?.currentAnimation;
+    // A held clip has finished, so nothing is playing: keep it in world space.
+    if(current === pose.animation || (!current && this.host.dialogWorldSpaceHold)){
       applyWorldOriginPose(model, this.host.container);
       return;
     }
