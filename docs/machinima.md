@@ -12,8 +12,13 @@ For how to direct, shoot, edit and review footage with these tools, see the prod
 - While it is open:
   - **F9** records
   - **Shift+F9** previews
-  - **Esc** stops
-- **F8** (engine) toggles the fly camera, for framing shots. Fly to a spot, then click **+ Key from current view**.
+  - **Esc** stops, or with nothing running, leaves the fly camera
+- The **Player / Fly / Track** switch in the transport bar says who has the camera:
+  - **Player** is the game's chase camera, following your character.
+  - **Fly** frames shots: W/A/S/D move, E/Q go up and down, hold the right mouse button to look, the arrows pan and tilt, Shift is fast, Alt is slow, and the mouse wheel sets the flying speed. A card over the game view lists these; it can be collapsed.
+  - **Track** holds the camera on the track at the playhead. Fly from Track starts where the track camera was.
+- **F8** (engine) also toggles the fly camera. Fly to a spot, then click **Add key from view**. The **Then** setting under it either keeps you flying for the next key or hands the camera back to your character.
+- Every room is drawn while flying, not just the ones the player's room can see, so the fly camera can leave the player behind.
 - **Set mark here** stores where the player character stands and which way the chase camera faces. Every take puts the character back on that mark before the countdown.
 - During a take the panel shrinks to a strip. In OBS mode it hides completely.
 - The countdown number and beeps are HTML and WebAudio, so they never end up in a built-in recording.
@@ -134,6 +139,7 @@ When a take ends, the time scale, HUD, letterbox and output size go back to how 
 | `setMarkFromPlayer()` / `placeOnMark()` | Store or restore the start mark |
 | `preview({from?, cues?, hideHud?})` | Play now with no countdown or recording. Resolves at the end |
 | `scrub(t)` / `release()` | Hold the camera at a time / give it back |
+| `cameraMode` / `setCameraMode('player'\|'fly'\|'track', t?)` | Who has the camera, and hand it over. Returns `false` while a take or preview runs, outside the open world, or for Track with no keys |
 | `play({mode:'builtin'\|'external', record?, countdown?, audio?, placeOnMark?})` | Countdown, then the take. Resolves with the recorded take (or `null`) |
 | `stop()` | Abort. A recording in progress is kept as an `-aborted` take |
 | `save()` / `list()` / `open(name)` / `remove(name)` | Saved tracks, kept in IndexedDB (`machinima_tracks`) |

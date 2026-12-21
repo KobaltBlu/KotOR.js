@@ -1,13 +1,13 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import * as KotOR from "@apps/game/KotOR";
 import type {
-  CameraKey, CaptureMode, DirectorStatus, GraphicsName, MachinimaPreset, MachinimaTake, MachinimaTrack,
+  CameraKey, CaptureMode, DirectorCameraMode, DirectorStatus, GraphicsName, MachinimaPreset, MachinimaTake, MachinimaTrack,
 } from "@apps/game/KotOR";
 import { Timeline, shotsOf, timecode, type Selection } from "./Timeline";
 import { PathGlyph } from "./PathGlyph";
 import {
   IconCamera, IconClose, IconCode, IconDownload, IconEye, IconFilm, IconKeyframe, IconLibrary,
-  IconNextKey, IconPin, IconPlay, IconPlus, IconPrevKey, IconRecord, IconRelease, IconSave, IconSliders,
+  IconNextKey, IconPin, IconPlay, IconPlus, IconPrevKey, IconRecord, IconSave, IconSliders,
   IconSpark, IconStop, IconTarget, IconToEnd, IconToStart, IconTrash, IconTravel, IconUpload,
 } from "./icons";
 import "./machinima.scss";
@@ -21,7 +21,8 @@ import "./machinima.scss";
  * built-in recording, which reads the game canvas only.
  *
  * Ctrl+Shift+M shows / hides it (or open the game with ?machinima=1).
- * While it is open: F9 records, Shift+F9 previews, Esc stops.
+ * While it is open: F9 records, Shift+F9 previews, Esc stops (or, with
+ * nothing running, takes the camera back from the fly camera).
  */
 
 const Director = () => KotOR.Machinima;
@@ -56,8 +57,32 @@ const GRAPHICS: Array<{ id: GraphicsName; label: string }> = [
 
 const PREFS_KEY = 'machinima.studio';
 type InspectorTab = 'shot' | 'track' | 'output';
-interface StudioPrefs { library: boolean; inspector: boolean; tab: InspectorTab; libraryTab: 'presets' | 'saved' }
-const DEFAULT_PREFS: StudioPrefs = { library: true, inspector: true, tab: 'shot', libraryTab: 'presets' };
+/** Where the camera goes after "Add key from view": keep flying, or back to the character. */
+type AfterKey = 'fly' | 'player';
+interface StudioPrefs {
+  library: boolean; inspector: boolean; tab: InspectorTab; libraryTab: 'presets' | 'saved';
+  afterKey: AfterKey;
+  /** The fly controls card is open (it stays as left between sessions). */
+  flyHelp: boolean;
+}
+const DEFAULT_PREFS: StudioPrefs = { library: true, inspector: true, tab: 'shot', libraryTab: 'presets', afterKey: 'fly', flyHelp: true };
+
+const CAMERA_MODES: Array<{ id: DirectorCameraMode; label: string; hint: string }> = [
+  { id: 'player', label: 'Player', hint: 'The game\'s own camera, following your character (Esc from the fly camera)' },
+  { id: 'fly', label: 'Fly', hint: 'Fly the camera freely to frame a shot (F8)' },
+  { id: 'track', label: 'Track', hint: 'Hold the camera on the track at the playhead' },
+];
+
+const FLY_CONTROLS: Array<{ keys: string[]; action: string }> = [
+  { keys: ['W', 'A', 'S', 'D'], action: 'Move' },
+  { keys: ['E', 'Q'], action: 'Up / down' },
+  { keys: ['Right mouse'], action: 'Hold and drag to look' },
+  { keys: ['\u2190', '\u2191', '\u2192', '\u2193'], action: 'Pan and tilt' },
+  { keys: ['Shift'], action: 'Fast' },
+  { keys: ['Alt'], action: 'Slow' },
+  { keys: ['Wheel'], action: 'Flying speed' },
+  { keys: ['Esc'], action: 'Back to player camera' },
+];
 
 function loadPrefs(): StudioPrefs {
   try { return { ...DEFAULT_PREFS, ...JSON.parse(localStorage.getItem(PREFS_KEY) || '{}') }; } catch { return DEFAULT_PREFS; }
@@ -93,12 +118,13 @@ const IconButton: React.FC<{
   </button>
 );
 
-const Segmented = <T extends string | number>({ value, options, onChange, size = 'md' }: {
-  value: T; options: Array<{ id: T; label: React.ReactNode; hint?: string }>; onChange: (v: T) => void; size?: 'sm' | 'md';
+const Segmented = <T extends string | number>({ value, options, onChange, size = 'md', label, className = '' }: {
+  value: T; options: Array<{ id: T; label: React.ReactNode; hint?: string; disabled?: boolean }>; onChange: (v: T) => void;
+  size?: 'sm' | 'md'; label?: string; className?: string;
 }) => (
-  <div className={`mseg mseg-${size}`} role="radiogroup">
+  <div className={`mseg mseg-${size} ${className}`} role="radiogroup" aria-label={label}>
     {options.map((o) => (
-      <button key={String(o.id)} type="button" role="radio" aria-checked={o.id === value} title={o.hint}
+      <button key={String(o.id)} type="button" role="radio" aria-checked={o.id === value} title={o.hint} disabled={o.disabled}
         className={o.id === value ? 'is-on' : ''} onClick={() => onChange(o.id)}>
         {o.label}
       </button>
@@ -191,6 +217,15 @@ export const MachinimaPanel: React.FC = () => {
   const reloadSaved = useCallback(() => { Director().list().then(setSaved).catch(report); }, [report]);
 
   useEffect(() => Director().onChange((s) => setStatus(s)), []);
+  // F8, a dialog or a load can change the camera without the director: check a few times a second.
+  useEffect(() => {
+    if (!open) return;
+    const id = window.setInterval(() => {
+      const mode = Director().cameraMode;
+      setStatus((s) => (s.cameraMode === mode ? s : { ...s, cameraMode: mode }));
+    }, 250);
+    return () => window.clearInterval(id);
+  }, [open]);
   // The studio needs the browser's cursor: while it is open the game only
   // locks the mouse for camera drags (so the fly camera never hits an edge).
   useEffect(() => {
@@ -205,6 +240,9 @@ export const MachinimaPanel: React.FC = () => {
   const previewing = state === 'preview';
   const busy = taking || previewing;
   const duration = status.duration;
+  const stateLabel = state === 'scrub' ? 'Holding track'
+    : state !== 'idle' ? state
+    : status.cameraMode === 'fly' ? 'Fly camera' : 'Player camera';
 
   // The director reports ten times a second; follow it every frame while the camera moves.
   useEffect(() => {
@@ -223,7 +261,12 @@ export const MachinimaPanel: React.FC = () => {
     if (selection.kind === 'key' && !keys[selection.index]) setSelection(null);
     if (selection.kind === 'cue' && !cues[selection.index]) setSelection(null);
   });
-  useEffect(() => { setSelection(null); }, [status.trackName]);
+  // A different track drops the selection; the first key making a new track keeps it.
+  const lastTrackName = useRef(status.trackName);
+  useEffect(() => {
+    if (lastTrackName.current !== null) setSelection(null);
+    lastTrackName.current = status.trackName;
+  }, [status.trackName]);
 
   // --- actions ----------------------------------------------------------------
 
@@ -283,14 +326,27 @@ export const MachinimaPanel: React.FC = () => {
   const removeKey = (index: number) => { editTrack((t) => { t.cameraKeys.splice(index, 1); }); setSelection(null); };
   const removeCue = (index: number) => { editTrack((t) => { t.cues?.splice(index, 1); }); setSelection(null); };
 
+  const setCameraMode = (next: DirectorCameraMode) => guard(() => {
+    blurUi();
+    if (!Director().setCameraMode(next, liveT)) {
+      toast(next === 'track' ? 'Add a key first: the track has nowhere to hold the camera'
+        : 'The camera can only be moved in the open world (not in a menu, conversation or load)', 'error');
+    }
+  });
+
   const addKey = () => guard(() => {
     if (Director().state === 'scrub') Director().release();
     const list = Director().track?.cameraKeys ?? [];
     const t = list.length ? list[list.length - 1].t + Math.max(0, keyGap) : 0;
     const key = Director().keyFromView(t);
-    setSelection({ kind: 'key', index: Director().track!.cameraKeys.indexOf(key) });
+    const index = Director().track!.cameraKeys.indexOf(key);
+    setSelection({ kind: 'key', index });
     setPref('tab', 'shot');
     refresh();
+    const label = `Key ${index + 1} added at ${key.t.toFixed(1)} s`;
+    if (Director().cameraMode !== 'fly') toast(label, 'success');
+    else if (prefs.afterKey === 'player') { Director().setCameraMode('player'); toast(`${label}. Back on the player camera`, 'success'); }
+    else toast(`${label}. Still flying: Esc or Player returns to your character`, 'success');
   });
 
   /** Replace a key's position and aim with what the screen shows now, keeping its time and easing. */
@@ -372,6 +428,10 @@ export const MachinimaPanel: React.FC = () => {
         e.preventDefault();
         e.stopPropagation();
         Director().stop();
+      } else if (e.code === 'Escape' && Director().cameraMode === 'fly' && Director().setCameraMode('player')) {
+        // Out of the fly camera before the game sees Esc (it would open the menu).
+        e.preventDefault();
+        e.stopPropagation();
       }
     };
     window.addEventListener('keydown', onKeyDown, true);
@@ -572,7 +632,7 @@ export const MachinimaPanel: React.FC = () => {
               </dl>
               <div className="mrow">
                 <button type="button" className="mbtn mbtn-ghost mbtn-sm mgrow" onClick={() => updateKeyFromView(selection.index)}
-                  title="Fly the camera (F8) to a new spot, then take its position and aim">
+                  title="Fly the camera to a new spot, then take its position and aim">
                   <IconCamera size={12} /> Update from view
                 </button>
                 <button type="button" className="mbtn mbtn-danger mbtn-sm" onClick={() => removeKey(selection.index)}>
@@ -609,7 +669,15 @@ export const MachinimaPanel: React.FC = () => {
         <div className="mhint">
           <div className="mhint-art"><IconKeyframe size={22} /></div>
           <div className="mhint-title">{keys.length ? 'Select a key on the timeline' : 'Start a shot'}</div>
-          <p>Fly the camera with <kbd>F8</kbd>, frame the shot, then add a key. Keys join into a smooth move; drag them on the timeline to retime.</p>
+          {keys.length ? (
+            <p>Keys join into a smooth move; drag them on the timeline to retime.</p>
+          ) : (
+            <ol className="msteps">
+              <li>Press <strong>Fly</strong> (or <kbd>F8</kbd>) and frame the shot: <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> to move, hold right mouse to look.</li>
+              <li>Press <strong>Add key from view</strong>. Move, then add the next key.</li>
+              <li>Press <strong>Player</strong> (or <kbd>Esc</kbd>) to get your character back.</li>
+            </ol>
+          )}
         </div>
       )}
 
@@ -617,6 +685,14 @@ export const MachinimaPanel: React.FC = () => {
         <div className="mrow">
           <button type="button" className="mbtn mbtn-primary mgrow" onClick={addKey}><IconCamera size={13} /> Add key from view</button>
           <NumberField label="After" unit="s" step={0.5} min={0} value={keyGap} onChange={setKeyGap} />
+        </div>
+        <div className="mrow mafterkey">
+          <span className="mfield-label">Then</span>
+          <Segmented size="sm" label="Camera after adding a key" value={prefs.afterKey} onChange={(v) => setPref('afterKey', v)}
+            options={[
+              { id: 'fly', label: 'Stay in fly cam', hint: 'Keep flying to frame the next key' },
+              { id: 'player', label: 'Return to player', hint: 'Hand the camera back to your character' },
+            ]} />
         </div>
       </Section>
     </>
@@ -787,7 +863,7 @@ export const MachinimaPanel: React.FC = () => {
           </IconButton>
           <div className="mtrackname">
             <span className="mtrackname-label">{track ? track.name : 'No track'}</span>
-            <span className={`mstate is-${state}`}>{state === 'idle' ? (track ? 'Ready' : 'Idle') : state === 'scrub' ? 'Holding' : state}</span>
+            <span className={`mstate is-${state} is-cam-${status.cameraMode}`}>{stateLabel}</span>
           </div>
           <IconButton title="Save track" onClick={save} disabled={!track}><IconSave size={14} /></IconButton>
         </div>
@@ -805,7 +881,8 @@ export const MachinimaPanel: React.FC = () => {
             <span className="mtimecode-now">{timecode(liveT, true)}</span>
             <span className="mtimecode-total">{timecode(duration, true)}</span>
           </div>
-          <IconButton title="Give the camera back to the game" onClick={() => Director().release()} disabled={state !== 'scrub'}><IconRelease size={15} /></IconButton>
+          <Segmented size="sm" label="Camera" className="mcammode" value={status.cameraMode} onChange={setCameraMode}
+            options={CAMERA_MODES.map((m) => ({ ...m, disabled: busy || (m.id === 'track' && !keys.length) }))} />
         </div>
 
         <div className="mtransport-right">
@@ -839,7 +916,9 @@ export const MachinimaPanel: React.FC = () => {
       <div className="mstatusbar">
         <span><kbd>F9</kbd> Record</span>
         <span><kbd>Shift</kbd><kbd>F9</kbd> Preview</span>
-        <span><kbd>Esc</kbd> Stop</span>
+        {status.cameraMode === 'fly' && state === 'idle'
+          ? <span><kbd>Esc</kbd> Player camera</span>
+          : <span><kbd>Esc</kbd> Stop</span>}
         <span><kbd>F8</kbd> Fly camera</span>
         <span className="mgrow" />
         {currentModule && <span className="mmono">{currentModule}</span>}
@@ -849,12 +928,33 @@ export const MachinimaPanel: React.FC = () => {
     </div>
   );
 
+  const flyCard = status.cameraMode === 'fly' && !busy && (
+    <div className={`mflyhelp${prefs.flyHelp ? '' : ' is-collapsed'}`} onKeyDown={stopKeys} onKeyUp={stopKeys}>
+      <button type="button" className="mflyhelp-head" aria-expanded={prefs.flyHelp} onClick={() => { setPref('flyHelp', !prefs.flyHelp); blurUi(); }}>
+        <IconCamera size={13} />
+        <span className="mflyhelp-title">Fly camera</span>
+        <span className="mflyhelp-toggle">{prefs.flyHelp ? 'Hide controls' : 'Controls'}</span>
+      </button>
+      {prefs.flyHelp && (
+        <dl className="mflyhelp-list">
+          {FLY_CONTROLS.map((c) => (
+            <React.Fragment key={c.action}>
+              <dt>{c.keys.map((k) => <kbd key={k}>{k}</kbd>)}</dt>
+              <dd>{c.action}</dd>
+            </React.Fragment>
+          ))}
+        </dl>
+      )}
+    </div>
+  );
+
   return (
     <>
       {countdownOverlay}
       <div className={`mstudio${previewing ? ' is-previewing' : ''}${prefs.library ? ' has-library' : ''}${prefs.inspector ? ' has-inspector' : ''}`}>
         {library}
         {inspector}
+        {flyCard}
         {dock}
       </div>
       {toastStack}

@@ -1225,6 +1225,18 @@ export class FollowerCamera {
     FollowerCamera.navigateTiltRate = 0;
   }
 
+  /** Put the fly camera at a pose (a machinima key, say): it carries on flying from there. */
+  static placeNavigate(position: Vector3, quaternion: Quaternion){
+    const euler = new Euler().setFromQuaternion(quaternion, 'YZX');
+    FollowerCamera.navigateYaw = Utility.NormalizeRadian(euler.z);
+    FollowerCamera.navigatePitch = clampFlyPitch(euler.x);
+    FollowerCamera.navigateVelocity.set(0, 0, 0);
+    FollowerCamera.camera.position.copy(position);
+    FollowerCamera.camera.rotation.order = 'YZX';
+    FollowerCamera.camera.rotation.set(FollowerCamera.navigatePitch, 0, FollowerCamera.navigateYaw);
+    FollowerCamera.camera.updateMatrixWorld();
+  }
+
   /** Feed fly-cam look from mouse movement (pixels, after the invert-Y option). */
   static addNavigateLook(dx: number, dy: number){
     FollowerCamera.navigateLookX += dx;
