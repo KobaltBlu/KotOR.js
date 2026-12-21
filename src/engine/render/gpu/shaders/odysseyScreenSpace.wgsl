@@ -100,6 +100,12 @@ const REFINE_STEPS = 5u;
 // (REFLECTION_PYRAMID_LEVELS).
 const REFLECTION_CONE = 0.05;
 const REFLECTION_PYRAMID_LEVELS = 4.0;
+// Screen pixels the ray starts off the surface by, and how many pixels deep
+// a surface it hits is taken to be (at least u.reflection.w metres), so both
+// hold the same on screen near and far, and at any resolution
+// (GpuScreenSpace.ts: REFLECTION_OFFSET_PIXELS, REFLECTION_THICKNESS_PIXELS).
+const REFLECTION_OFFSET_PIXELS = 2.0;
+const REFLECTION_THICKNESS_PIXELS = 8.0;
 // Glow is thin (a blade is a few pixels across on screen): it is looked for
 // at points along each march step no more than GLOW_PIXEL_STEP pixels apart,
 // at least GLOW_SUBSTEPS and at most GLOW_MAX_SUBSTEPS of them. A fixed count
@@ -345,6 +351,12 @@ fn fs_downsample(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f3
   return textureSampleLevel(downsampleSource, linearSampler, uv, 0.0);
 }
 
+// How deep a surface a ray reaching q is taken to be: a few screen pixels'
+// worth there, never under the uniform's minimum.
+fn reflection_thickness(q: vec3<f32>) -> f32 {
+  return max(pixel_footprint(q) * REFLECTION_THICKNESS_PIXELS, u.reflection.w);
+}
+
 // Pyramid level (full size 0) whose texels are as wide as the reflected
 // cone where a ray travelled `travelled` to the point p.
 fn reflection_blur_level(travelled: f32, p: vec3<f32>) -> f32 {
@@ -386,12 +398,14 @@ fn fs_reflection(@builtin(position) position: vec4<f32>) -> ReflectionOutput {
   let facing = 1.0 - smoothstep(0.2, 0.7, r.z);
   if (facing <= 0.0) { return no_reflection(); }
   let maxDistance = u.reflection.z;
-  let thickness = u.reflection.w;
   let noise = pixel_noise(pixel, u.occlusion.w);
-  let start = p + n * 0.02;
+  // Clear of the surface by a couple of its own pixels (reflection pixels
+  // are u.depth.z screen pixels wide), so it cannot hit itself.
+  let start = p + n * (pixel_footprint(p) * REFLECTION_OFFSET_PIXELS * u.depth.z);
   var step = maxDistance / f32(REFLECTION_STEPS);
   var previous = 0.0;
   var hitAt = -1.0;
+  var hitFade = 0.0;
   var glow = vec3<f32>(0.0);
   let glowSize = vec2<i32>(textureDimensions(glowTexture));
   for (var i = 1u; i <= REFLECTION_STEPS; i++) {
@@ -437,8 +451,12 @@ fn fs_reflection(@builtin(position) position: vec4<f32>) -> ReflectionOutput {
     if (!is_background(sceneDepth)) {
       let scene = view_position_at(projected.xy, sceneDepth);
       let gap = scene.z - q.z;
-      if (gap > 0.0 && gap < thickness + span) {
+      // Within the surface's depth a hit is sure; up to twice it, fading,
+      // so a pixel does not flip between a hit and a miss as the noise moves.
+      let thickness = reflection_thickness(q) + span;
+      if (gap > 0.0 && gap < 2.0 * thickness) {
         hitAt = travelled;
+        hitFade = 1.0 - smoothstep(thickness, 2.0 * thickness, gap);
         break;
       }
     }
@@ -469,7 +487,7 @@ fn fs_reflection(@builtin(position) position: vec4<f32>) -> ReflectionOutput {
   let envLight = max(length(stored.xyz) - 1.0, 0.0);
   let color = held_to_envmap(mix(sharp, soft, min(level, 1.0)), envLight);
   let edge = min(min(hit.x, 1.0 - hit.x), min(hit.y, 1.0 - hit.y));
-  let confidence = facing * backFace * smoothstep(0.0, 0.08, edge) * (1.0 - smoothstep(0.6, 1.0, hi / maxDistance));
+  let confidence = hitFade * facing * backFace * smoothstep(0.0, 0.08, edge) * (1.0 - smoothstep(0.6, 1.0, hi / maxDistance));
   let share = clamp(confidence * stored.a * u.reflection.y, 0.0, 1.0);
   return ReflectionOutput(vec4<f32>(color * share + glowAdd, share), vec4<f32>(select(-1.0, hi, share > 0.0)));
 }
