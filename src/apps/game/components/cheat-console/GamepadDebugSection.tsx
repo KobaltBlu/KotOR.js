@@ -5,12 +5,14 @@ const GLYPH_CHOICES: { value: number; label: string }[] = [
   { value: 0, label: 'Auto' },
   { value: 1, label: 'Xbox' },
   { value: 2, label: 'PlayStation' },
+  { value: 3, label: 'Switch' },
 ];
 
 const SIM_CHOICES: { value: KotOR.PadFamily | undefined; label: string }[] = [
   { value: undefined, label: 'Off' },
   { value: 'xbox', label: 'Xbox' },
   { value: 'playstation', label: 'PlayStation' },
+  { value: 'nintendo', label: 'Switch' },
 ];
 
 const STICK_SIZE = 56;
@@ -90,8 +92,9 @@ const PadInputInspector: React.FC<{ active: KotOR.ActivePadDebugState }> = ({ ac
       </div>
       <div className="console-pad-meta">
         D-pad read from <b>{active.dpadSourceText}</b> · held {held.length ? held.join(', ') : 'none'}
+        <br />Button layout: {active.layoutText}
       </div>
-      {nonStandard && (
+      {nonStandard && active.layoutText === 'standard' && (
         <div className="console-pad-warn">
           The browser has no standard layout for this pad, so button and axis numbers are the pad's own
           and may not match the game actions listed. A D-pad on an axis shows up in the axis table.
@@ -194,8 +197,9 @@ export const GamepadDebugSection: React.FC = () => {
   }
 
   const active = snapshot.active;
-  const lf = active?.shownFamily === 'playstation' ? 'L2' : 'LT';
-  const rf = active?.shownFamily === 'playstation' ? 'R2' : 'RT';
+  const family = active?.shownFamily ?? 'xbox';
+  const lf = KotOR.glyphName('lt', family);
+  const rf = KotOR.glyphName('rt', family);
 
   const onRumble = () => {
     setRumbleNote('');

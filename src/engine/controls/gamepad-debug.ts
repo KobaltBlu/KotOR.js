@@ -4,6 +4,7 @@ import { GameState } from "@engine/runtime/GameState";
 import { AnalogInput } from "@engine/controls/AnalogInput";
 import { KeyInput } from "@engine/controls/KeyInput";
 import { describeDpadSource, DpadReader, hatStepName, type DpadSource, type DpadState } from "@engine/controls/padDpad";
+import { describePadLayout, padLayout, slotOfButton } from "@engine/controls/padLayout";
 
 /**
  * Debug helpers for game controllers: what the browser reports, what the
@@ -179,6 +180,8 @@ export interface ActivePadDebugState extends PadDebugInfo {
   /** Where the game reads the D-pad from on this pad. */
   dpadSource: DpadSource;
   dpadSourceText: string;
+  /** How the pad's buttons are laid out (standard or Switch-style). */
+  layoutText: string;
   /** D-pad directions the game currently sees as held. */
   dpadHeld: DpadState;
 }
@@ -213,7 +216,7 @@ function canRumble(pad: Gamepad): boolean {
 
 export function getGlyphOverride(): number {
   const raw = Number(GameState.iniConfig?.getProperty?.(INI_CONTROLLER_GLYPHS));
-  return raw === 1 || raw === 2 ? raw : 0;
+  return raw === 1 || raw === 2 || raw === 3 ? raw : 0;
 }
 
 export function getPromptsEnabled(): boolean {
@@ -225,7 +228,7 @@ export function getPromptsEnabled(): boolean {
 export function padButtonName(index: number, family: PadFamily, padId?: string): string {
   const key = STANDARD_BUTTONS[index];
   if(!key) return `Button ${index}`;
-  if(key === 'home') return family === 'playstation' ? 'PS' : 'Guide';
+  if(key === 'home') return family === 'playstation' ? 'PS' : family === 'nintendo' ? 'Home' : 'Guide';
   return glyphName(key, family, padId);
 }
 
@@ -267,19 +270,29 @@ export function getGamepadDebugSnapshot(): GamepadDebugSnapshot {
       ? controls.gamePad
       : undefined;
     const gamePad = live ?? (debugGamePad ??= new GamePad());
+    if(!live) gamePad.setGamePad(pad);
+    const layout = padLayout(pad);
     const dpad = live ? { source: live.dpadSource, state: {
       up: live.button_d_up.down, down: live.button_d_down.down,
       left: live.button_d_left.down, right: live.button_d_right.down,
-    } } : debugDpadReader.read(pad);
+    } } : debugDpadReader.read(pad, gamePad.dpadButtons);
+    // A button's name is known when the pad is standard or its layout is.
+    const knownLayout = pad.mapping === 'standard' || layout.kind !== 'standard';
+    const buttonName = (i: number) => {
+      const slot = slotOfButton(layout, i);
+      if(!knownLayout) return `Button ${i}`;
+      if(slot < 0) return layout.kind === 'nintendo-raw' && i === 13 ? 'Capture' : `Button ${i}`;
+      return padButtonName(slot, shownFamily, pad.id);
+    };
     const actions = padInputActions(gamePad, dpad.source);
     snapshot.active = {
       ...describePad(pad, activeIndex),
       shownFamily,
       buttons: pad.buttons.map((b, i) => ({
         index: i,
-        // Without the standard mapping the browser keeps the pad's own
-        // numbering, so a standard name could be wrong.
-        name: pad.mapping === 'standard' ? padButtonName(i, shownFamily, pad.id) : `Button ${i}`,
+        // Without a known layout the browser keeps the pad's own numbering,
+        // so a standard name could be wrong.
+        name: buttonName(i),
         pressed: !!b?.pressed,
         value: b?.value ?? 0,
         action: actions.buttons.get(i) ?? '',
@@ -292,11 +305,12 @@ export function getGamepadDebugSnapshot(): GamepadDebugSnapshot {
       }),
       dpadSource: dpad.source,
       dpadSourceText: describeDpadSource(dpad.source),
+      layoutText: describePadLayout(layout),
       dpadHeld: dpad.state,
       leftStick: radialDeadZone(axis(0), axis(1)),
       rightStick: radialDeadZone(axis(2), axis(3)),
-      leftTrigger: pad.buttons[6]?.value ?? 0,
-      rightTrigger: pad.buttons[7]?.value ?? 0,
+      leftTrigger: pad.buttons[gamePad.trigger_l.buttonIndex]?.value ?? 0,
+      rightTrigger: pad.buttons[gamePad.trigger_r.buttonIndex]?.value ?? 0,
     };
   }
   return snapshot;
@@ -321,9 +335,9 @@ export function setSimulatedPad(family: PadFamily | undefined){
   GamePad.setSimulatedFamily(family);
 }
 
-/** 0 = follow the pad, 1 = Xbox, 2 = PlayStation. Saved to the ini. */
+/** 0 = follow the pad, 1 = Xbox, 2 = PlayStation, 3 = Nintendo. Saved to the ini. */
 export function setGlyphOverride(value: number){
-  const v = value === 1 || value === 2 ? value : 0;
+  const v = value === 1 || value === 2 || value === 3 ? value : 0;
   GameState.iniConfig?.setProperty?.(INI_CONTROLLER_GLYPHS, v);
   GameState.iniConfig?.save?.();
 }
@@ -359,7 +373,7 @@ export async function rumbleActivePad(durationMs: number = 400, strong: number =
 /** Text lines describing the pads, for the console. */
 export function describeGamepadsForConsole(snapshot: GamepadDebugSnapshot = getGamepadDebugSnapshot()): string[] {
   if(!snapshot.supported) return ['Gamepad: not supported by this browser'];
-  const glyphs = ['auto', 'xbox', 'playstation'][snapshot.glyphOverride] ?? 'auto';
+  const glyphs = ['auto', 'xbox', 'playstation', 'nintendo'][snapshot.glyphOverride] ?? 'auto';
   const sim = snapshot.simulatedFamily ? `, simulating ${snapshot.simulatedFamily}` : '';
   const lines = [
     `Gamepads: ${snapshot.pads.length} connected${sim}, glyphs ${glyphs}, prompts ${snapshot.promptsEnabled ? 'on' : 'off'}, pad input ${snapshot.padIsActiveInput ? 'active' : 'idle'}`,

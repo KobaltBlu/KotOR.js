@@ -174,14 +174,18 @@ describe('input inspector', () => {
   });
 
   it('shows a hat D-pad with its raw value and direction', () => {
-    const p = pad(0, 'Core (Plus) Wired Controller', { mapping: '', axes: [0, 0, 0, 0, 0, 0, 0, 0, 0, 3.2857141494750977] });
+    const p = pad(0, 'Core (Plus) Wired Controller (Vendor: 20d6 Product: a711)', { mapping: '', axes: [0, 0, 0, 0, 0, 0, 0, 0, 0, 3.2857141494750977] });
     pads = [p];
     GamePad.CurrentGamePadIndex = 0;
     let snap = getGamepadDebugSnapshot();
     expect(snap.active?.dpadSourceText).toBe('hat on axis 9');
     expect(snap.active?.axisStates[9]).toEqual({ index: 9, value: 3.2857141494750977, action: 'D-pad (hat)', hat: 'neutral' });
     expect(snap.active?.buttons[12].action).toBe('');
-    expect(snap.active?.buttons[0].name).toBe('Button 0');
+    // The Core (Plus) is a Switch-style pad, so its buttons are named by label.
+    expect(snap.active?.buttons.map((b) => b.name)).toEqual(
+      ['Y', 'B', 'A', 'X', 'L', 'R', 'ZL', 'ZR', 'Minus', 'Plus', 'LS', 'RS', 'Home', 'Capture', 'Button 14', 'Button 15', 'Button 16']);
+    expect(snap.active?.buttons[2].action).toMatch(/Confirm/);
+    expect(snap.active?.layoutText).toMatch(/Switch-style/);
     p.axes[9] = 0.7142857;
     snap = getGamepadDebugSnapshot();
     expect(snap.active?.axisStates[9].hat).toBe('left');
@@ -214,5 +218,15 @@ describe('input inspector', () => {
     buttons[0] = { ...buttons[0], pressed: false, value: 0 };
     r = diffPadInputs([true, false], r.axes, buttons, axisStates);
     expect(r.events).toEqual([{ kind: 'release', index: 0, value: 0, action: 'Confirm' }]);
+  });
+});
+
+describe('unknown non-standard pad', () => {
+  it('names buttons by number', () => {
+    pads = [pad(0, 'Generic USB Joystick (Vendor: 1234)', { mapping: '' })];
+    GamePad.CurrentGamePadIndex = 0;
+    const snap = getGamepadDebugSnapshot();
+    expect(snap.active?.buttons[0].name).toBe('Button 0');
+    expect(snap.active?.layoutText).toBe('standard');
   });
 });

@@ -15,3 +15,4 @@ export * from "@engine/controls/gamepad-glyphs";
 export * from "@engine/controls/GamepadButtonGlyphs";
 export * from "@engine/controls/gamepad-debug";
 export * from "@engine/controls/padDpad";
+export * from "@engine/controls/padLayout";

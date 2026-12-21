@@ -1,7 +1,8 @@
 import { AnalogInput } from "@engine/controls/AnalogInput";
 import { KeyInput } from "@engine/controls/KeyInput";
 import { detectPadFamily, type PadFamily } from "@engine/controls/gamepad-glyphs";
-import { DpadReader, type DpadSource } from "@engine/controls/padDpad";
+import { DpadReader, type DpadButtons, type DpadSource } from "@engine/controls/padDpad";
+import { padLayout, type PadLayout } from "@engine/controls/padLayout";
 
 /** Radial dead zone for both sticks (fraction of full deflection). */
 export const STICK_DEADZONE = 0.15;
@@ -72,6 +73,14 @@ export class GamePad {
   /** Where the D-pad was read from on the last update. */
   dpadSource: DpadSource = { kind: 'buttons' };
 
+  /** Button layout of the current pad. */
+  layout: PadLayout = padLayout({ id: '', mapping: 'standard', buttons: [] });
+  /** Raw button index of each D-pad direction under `layout`. */
+  dpadButtons: DpadButtons = { up: 12, down: 13, left: 14, right: 15 };
+  /** Standard slot of each button input, from mapKeys. */
+  #slots = new Map<KeyInput | AnalogInput, number>();
+  #layoutKey = '';
+
   constructor(){
     this.gamePad = undefined;
     this.controlsMapped = false;
@@ -106,7 +115,22 @@ export class GamePad {
     this.gamePad = gamePad;
     if(gamePad){
       this.family = detectPadFamily(gamePad.id);
+      const key = `${gamePad.id}|${gamePad.mapping}|${gamePad.buttons.length}`;
+      if(key !== this.#layoutKey){
+        this.#layoutKey = key;
+        this.applyLayout(padLayout(gamePad));
+      }
     }
+  }
+
+  /** Point each button input at the raw index the pad sends it on. */
+  applyLayout(layout: PadLayout){
+    this.layout = layout;
+    for(const [input, slot] of this.#slots){
+      input.buttonIndex = layout.slots[slot] ?? slot;
+    }
+    const at = (slot: number) => layout.slots[slot] ?? slot;
+    this.dpadButtons = { up: at(12), down: at(13), left: at(14), right: at(15) };
   }
 
   /** Release every input, so nothing stays held after the pad goes away. */
@@ -132,7 +156,7 @@ export class GamePad {
       this.button_back.update(this.gamePad, delta);
       this.button_start.update(this.gamePad, delta);
 
-      const dpad = this.dpad.read(this.gamePad);
+      const dpad = this.dpad.read(this.gamePad, this.dpadButtons);
       this.dpadSource = dpad.source;
       this.button_d_up.updateDown(dpad.state.up, delta);
       this.button_d_down.updateDown(dpad.state.down, delta);
@@ -189,6 +213,13 @@ export class GamePad {
 
     //16 //home_button
     //17 //dualshock4 trackpad button
+
+    // Remember each button's standard slot so a pad's own layout can move it.
+    this.#slots.clear();
+    for(const input of this.allInputs()){
+      if(input instanceof AnalogInput && input.axes) continue;
+      if(input.buttonIndex >= 0) this.#slots.set(input, input.buttonIndex);
+    }
 
     this.controlsMapped = true;
   }
@@ -275,7 +306,9 @@ export class GamePad {
     const family = GamePad.simulatedFamily || 'xbox';
     const id = family === 'playstation'
       ? 'Simulated DualSense Wireless Controller (Vendor: 054c)'
-      : 'Simulated Xbox Wireless Controller (Vendor: 045e)';
+      : family === 'nintendo'
+        ? 'Simulated Pro Controller (Vendor: 057e)'
+        : 'Simulated Xbox Wireless Controller (Vendor: 045e)';
     if(GamePad.#simulatedPad?.id === id) return GamePad.#simulatedPad;
     const fields = {
       id,

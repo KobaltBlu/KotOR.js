@@ -29,8 +29,11 @@ export type DpadSource =
   | { kind: 'hat'; axis: number }
   | { kind: 'axes'; xAxis: number; yAxis: number };
 
+/** Raw button index of each D-pad direction; -1 when the pad has none. */
+export interface DpadButtons { up: number; down: number; left: number; right: number; }
+
 /** Standard-mapping D-pad button indices. */
-export const DPAD_BUTTONS = { up: 12, down: 13, left: 14, right: 15 } as const;
+export const DPAD_BUTTONS: DpadButtons = { up: 12, down: 13, left: 14, right: 15 };
 
 /** Axes before this index are sticks and triggers, never a hat. */
 const FIRST_HAT_AXIS = 4;
@@ -144,23 +147,23 @@ export class DpadReader {
   }
 
   /** Find the D-pad source for this frame and read which directions are held. */
-  read(pad: Gamepad): { source: DpadSource; state: DpadState } {
+  read(pad: Gamepad, buttons: DpadButtons = DPAD_BUTTONS): { source: DpadSource; state: DpadState } {
     const source = this.observe(pad);
-    return { source, state: readDpad(pad, source) };
+    return { source, state: readDpad(pad, source, buttons) };
   }
 }
 
 /** Directions held on `pad` when its D-pad is at `source`. */
-export function readDpad(pad: Gamepad, source: DpadSource): DpadState {
+export function readDpad(pad: Gamepad, source: DpadSource, dpadButtons: DpadButtons = DPAD_BUTTONS): DpadState {
   if(source.kind === 'hat'){
     return hatDirection(pad.axes[source.axis]);
   }
-  const held = (i: number) => !!pad.buttons[i]?.pressed;
+  const held = (i: number) => i >= 0 && !!pad.buttons[i]?.pressed;
   const buttons: DpadState = {
-    up: held(DPAD_BUTTONS.up),
-    down: held(DPAD_BUTTONS.down),
-    left: held(DPAD_BUTTONS.left),
-    right: held(DPAD_BUTTONS.right),
+    up: held(dpadButtons.up),
+    down: held(dpadButtons.down),
+    left: held(dpadButtons.left),
+    right: held(dpadButtons.right),
   };
   if(source.kind === 'axes'){
     // An idle axis pair also looks like this, so buttons 12-15 still count.
