@@ -28,6 +28,13 @@ describe("flourish-wield-dispatch", () => {
     expect(meleeCombatWieldAnimationRow(3)).toBe(flourishAnimationRow(3));
     expect(meleeCombatWieldAnimationRow(4)).toBe(flourishAnimationRow(4));
   });
+
+  it("gives ranged weapons their own g*w1 rows (g5w1, g6w1, g7w1)", () => {
+    expect(flourishAnimationRow(5)).toBe(222);
+    expect(flourishAnimationRow(6)).toBe(236);
+    expect(flourishAnimationRow(7)).toBe(244);
+    expect(flourishAnimationRow(9)).toBe(244);
+  });
 });
 
 describe("isAnimation2DAFlagSet", () => {

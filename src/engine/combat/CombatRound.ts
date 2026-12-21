@@ -26,7 +26,7 @@ import type { CombatRoundAction } from "@engine/combat/CombatRoundAction";
 import { CombatRoundAction as CombatRoundActionClass } from "@engine/combat/CombatRoundAction";
 import { queueAttackActions } from "@engine/combat/queue-attack-actions";
 import { duelLog, duelWho } from "@engine/combat/duel-debug";
-import { resolveCreatureCombatMeleeAnimation } from "@engine/combat/combat-dueling";
+import { resolveChoreographedState, resolveCreatureCombatMeleeAnimation } from "@engine/combat/combat-dueling";
 import { shouldEndRoundOnPauseExpiry, shouldSnapCombatReady } from "@engine/combat/combat-round-pause";
 import { getProjectileImpactPosition, spawnCombatProjectile } from "@engine/combat/combat-projectile";
 import { getPathPersonalSpace } from "@engine/combat/attack-range";
@@ -2779,7 +2779,10 @@ export class CombatRound {
         hasAnimation: (name) => !!creature.getModelAnimationByName?.(name),
       })
       : undefined;
-    if(!creatureCombatAnim && attackKey == 'm' && this.engaged){
+    // An engaged round only swaps to the duel set when both sides wield
+    // choreographed melee weapons (no stun baton, no blaster); otherwise the
+    // reactions still sync but each side swings its normal attack.
+    if(!creatureCombatAnim && attackKey == 'm' && this.engaged && resolveChoreographedState(creature, combatAction.target)){
       attackKey = 'c';
       attackType = Math.floor(Math.random()*5)+1;
     }
