@@ -1277,3 +1277,89 @@ $gap: 12px;
   dt { display: flex; gap: 3px; flex-wrap: wrap; }
   dd { margin: 0; color: $text-2; align-self: center; }
 }
+
+// --- map of the camera path -------------------------------------------------------
+
+.mmap {
+  @include glass;
+  position: absolute;
+  right: $gap;
+  bottom: $dock-h + $gap * 2;
+  width: 340px;
+  height: 300px;
+  border-radius: 12px;
+  display: flex;
+  flex-direction: column;
+  pointer-events: auto;
+  overflow: hidden;
+  animation: mstudio-in 0.22s cubic-bezier(0.2, 0.8, 0.2, 1);
+  .has-inspector & { right: $pane-w + $gap * 2; }
+  &.is-large { width: 620px; height: 480px; }
+  .mstudio.is-previewing & { opacity: 0.92; }
+}
+.mmap-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 34px;
+  flex: none;
+  padding: 0 6px 0 12px;
+  border-bottom: 1px solid $line;
+  color: $text-2;
+  .mib { width: 24px; height: 24px; }
+}
+.mmap-title { color: $text; font-weight: 600; }
+.mmap-legend {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  font-size: 10.5px;
+  color: $text-3;
+  i {
+    display: inline-block;
+    width: 10px;
+    height: 3px;
+    margin-left: 6px;
+    border-radius: 2px;
+    &.is-path { background: $accent; }
+    &.is-head { background: $play; }
+    &.is-view { background: $ok; }
+  }
+}
+.mmap-body {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  background: $bg-inset;
+}
+.mmap-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+}
+.mmap-empty {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 10px;
+  margin: 0;
+  text-align: center;
+  font-size: 11px;
+  color: $text-3;
+  pointer-events: none;
+}
+.mmap-foot {
+  flex: none;
+  padding: 5px 12px 6px;
+  border-top: 1px solid $line;
+  font-size: 10.5px;
+  color: $text-3;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}

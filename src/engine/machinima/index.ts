@@ -1,5 +1,6 @@
 export * from "@engine/machinima/MachinimaTrack";
 export * from "@engine/machinima/trackEval";
+export * from "@engine/machinima/pathPlan";
 export * from "@engine/machinima/MachinimaSession";
 export * from "@engine/machinima/MachinimaRecorder";
 export * from "@engine/machinima/MachinimaAudioCapture";

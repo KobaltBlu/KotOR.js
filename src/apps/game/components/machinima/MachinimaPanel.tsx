@@ -5,8 +5,9 @@ import type {
 } from "@apps/game/KotOR";
 import { Timeline, shotsOf, timecode, type Selection } from "./Timeline";
 import { PathGlyph } from "./PathGlyph";
+import { PathMap } from "./PathMap";
 import {
-  IconCamera, IconClose, IconCode, IconDownload, IconEye, IconFilm, IconKeyframe, IconLibrary,
+  IconCamera, IconClose, IconCode, IconDownload, IconEye, IconFilm, IconKeyframe, IconLibrary, IconMap, IconExpand,
   IconNextKey, IconPin, IconPlay, IconPlus, IconPrevKey, IconRecord, IconRedo, IconSave, IconSliders,
   IconSpark, IconStop, IconTarget, IconToEnd, IconToStart, IconTrash, IconTravel, IconUndo, IconUpload,
 } from "./icons";
@@ -68,9 +69,12 @@ interface StudioPrefs {
   flyHelp: boolean;
   /** The fly camera's base speed, kept between sessions (null: the game's default). */
   flySpeed: number | null;
+  /** The top-down map of the camera path is shown, and at its large size. */
+  map: boolean;
+  mapLarge: boolean;
 }
 const DEFAULT_PREFS: StudioPrefs = {
-  library: true, inspector: true, tab: 'shot', libraryTab: 'presets', afterKey: 'fly', flyHelp: true, flySpeed: null,
+  library: true, inspector: true, tab: 'shot', libraryTab: 'presets', afterKey: 'fly', flyHelp: true, flySpeed: null, map: true, mapLarge: false,
 };
 
 const CAMERA_MODES: Array<{ id: DirectorCameraMode; label: string; hint: string }> = [
@@ -200,7 +204,7 @@ const Section: React.FC<{ title: string; aside?: React.ReactNode; children: Reac
 export const MachinimaPanel: React.FC = () => {
   const [open, setOpen] = useState<boolean>(openOnLoad);
   const [status, setStatus] = useState<DirectorStatus>(() => Director().status());
-  const [, setTick] = useState(0);
+  const [tick, setTick] = useState(0);
   const [prefs, setPrefs] = useState<StudioPrefs>(loadPrefs);
   const [saved, setSaved] = useState<string[]>([]);
   const [mode, setMode] = useState<CaptureMode>('builtin');
@@ -378,6 +382,25 @@ export const MachinimaPanel: React.FC = () => {
     if (!Director().redo()) return;
     setSelection(null);
     refresh();
+  };
+
+  /** From the map: select a key and hold the camera on it. */
+  const selectKeyOnMap = (index: number) => {
+    const key = keys[index];
+    if (!key) return;
+    setSelection({ kind: 'key', index });
+    setPref('tab', 'shot');
+    if (!busy) scrub(key.t);
+  };
+
+  /** From the map: a key dragged to a new spot (its height stays). */
+  const moveKeyOnMap = (index: number, x: number, y: number) => {
+    if (busy) return;
+    editTrack((t) => {
+      const key = t.cameraKeys[index];
+      if (!key) return;
+      key.pos = [Math.round(x * 1000) / 1000, Math.round(y * 1000) / 1000, key.pos[2]];
+    }, `move:${index}`);
   };
 
   const setCameraMode = (next: DirectorCameraMode) => guard(() => {
@@ -970,6 +993,9 @@ export const MachinimaPanel: React.FC = () => {
             <span>{mode === 'builtin' ? 'Record' : 'Take'}</span>
             <em>{countdownSeconds}s</em>
           </button>
+          <IconButton title={prefs.map ? 'Hide map' : 'Show map of the camera path'} active={prefs.map} onClick={() => setPref('map', !prefs.map)}>
+            <IconMap size={15} />
+          </IconButton>
           <IconButton title={prefs.inspector ? 'Hide inspector' : 'Show inspector'} active={prefs.inspector} onClick={() => setPref('inspector', !prefs.inspector)}>
             <IconSliders size={15} />
           </IconButton>
@@ -1029,6 +1055,36 @@ export const MachinimaPanel: React.FC = () => {
     </div>
   );
 
+  const mapCard = prefs.map && (
+    <div className={`mmap${prefs.mapLarge ? ' is-large' : ''}`} onKeyDown={stopKeys} onKeyUp={stopKeys}>
+      <header className="mmap-head">
+        <IconMap size={13} />
+        <span className="mmap-title">Map</span>
+        <span className="mmap-legend">
+          <i className="is-path" />Path <i className="is-head" />Playhead
+          {status.cameraMode !== 'track' && <><i className="is-view" />View</>}
+        </span>
+        <IconButton title={prefs.mapLarge ? 'Smaller' : 'Larger'} active={prefs.mapLarge} onClick={() => setPref('mapLarge', !prefs.mapLarge)}>
+          <IconExpand size={12} />
+        </IconButton>
+        <IconButton title="Hide map" onClick={() => setPref('map', false)}><IconClose size={11} /></IconButton>
+      </header>
+      <div className="mmap-body">
+        <PathMap
+          track={track}
+          revision={tick}
+          time={liveT}
+          selection={selection}
+          holding={state !== 'idle'}
+          onSelectKey={selectKeyOnMap}
+          onMoveKey={moveKeyOnMap}
+        />
+        {!keys.length && <p className="mmap-empty">Add keys to see the camera path</p>}
+      </div>
+      <footer className="mmap-foot">Drag a key to move it · Wheel zooms · Drag to pan · Double-click to fit</footer>
+    </div>
+  );
+
   return (
     <>
       {countdownOverlay}
@@ -1036,6 +1092,7 @@ export const MachinimaPanel: React.FC = () => {
         {library}
         {inspector}
         {flyCard}
+        {mapCard}
         {dock}
       </div>
       {toastStack}

@@ -19,6 +19,7 @@ import {
 } from "@engine/machinima/MachinimaTrack";
 import { resolveBeginConversationDialog } from "@engine/actions/dialog-start";
 import { evaluateCamera, type CameraPose, type LookOverride } from "@engine/machinima/trackEval";
+import { floorTriangles, headingOf, horizontalFov, type PlanView } from "@engine/machinima/pathPlan";
 import { MachinimaSession } from "@engine/machinima/MachinimaSession";
 import { MachinimaRecorder, saveTake, type MachinimaTake } from "@engine/machinima/MachinimaRecorder";
 import { MachinimaFrameRecorder } from "@engine/machinima/MachinimaFrameRecorder";
@@ -614,6 +615,72 @@ export class MachinimaDirector {
 
   static set flySpeed(speed: number) {
     if (Number.isFinite(speed)) FollowerCamera.navigateBaseSpeed = flySpeedAfterWheel(speed, 0);
+  }
+
+  // --- map ------------------------------------------------------------------
+
+  private static floorCache: { area: unknown; faces: number; triangles: Float32Array } | null = null;
+
+  /** The loaded area's walkable floor from above (see floorTriangles), kept until the area changes. */
+  static planFloor(): Float32Array {
+    const area = GameState.module?.area as { rooms?: any[] } | undefined;
+    const rooms = area?.rooms ?? [];
+    const cache = MachinimaDirector.floorCache;
+    // Rooms and their walkmeshes load in over a few frames: build again when the face count changes.
+    let faces = 0;
+    for (const room of rooms) faces += room?.collisionManager?.walkmesh?.faces?.length ?? 0;
+    if (cache && cache.area === area && cache.faces === faces) return cache.triangles;
+    const triangles = floorTriangles(rooms);
+    MachinimaDirector.floorCache = { area, faces, triangles };
+    return triangles;
+  }
+
+  private static readonly planPose: CameraPose = { position: new Vector3(), quaternion: new Quaternion(), fov: DEFAULT_FOV, segment: 0 };
+
+  /** Horizontal view angle (radians) on the output screen for a key's vertical field of view. */
+  static planFov(verticalDeg: number = DEFAULT_FOV): number {
+    return horizontalFov(verticalDeg, MachinimaDirector.screenAspect());
+  }
+
+  /** Where the track puts the camera at time `t`, from above. */
+  static planPlayhead(t: number = MachinimaDirector.t): PlanView | null {
+    const track = MachinimaDirector.track;
+    if (!track?.cameraKeys.length) return null;
+    const pose = evaluateCamera(track, t, MachinimaDirector.resolveTag, undefined, MachinimaDirector.planPose);
+    return {
+      x: pose.position.x, y: pose.position.y,
+      heading: headingOf(pose.quaternion),
+      fov: horizontalFov(pose.fov, MachinimaDirector.screenAspect()),
+    };
+  }
+
+  /** The camera the screen shows now (chase, fly or track), from above. */
+  static planView(): PlanView | null {
+    const camera = GameState.currentCamera as PerspectiveCamera | undefined;
+    if (!GameState.module?.area || !camera?.matrixWorld) return null;
+    camera.updateMatrixWorld();
+    const position = new Vector3();
+    const quaternion = new Quaternion();
+    camera.matrixWorld.decompose(position, quaternion, new Vector3());
+    return {
+      x: position.x, y: position.y,
+      heading: headingOf(quaternion),
+      fov: horizontalFov(camera.fov ?? DEFAULT_FOV, MachinimaDirector.screenAspect()),
+    };
+  }
+
+  /** Where the party stands, the controlled character first. */
+  static planParty(): Array<{ x: number; y: number; heading: number; leader: boolean }> {
+    if (!GameState.module?.area) return [];
+    const leader = GameState.PartyManager?.getCurrentPlayer?.();
+    const party = (GameState.PartyManager as any)?.party as any[] | undefined;
+    const members = [leader, ...(party ?? []).filter((m) => m && m !== leader)].filter(Boolean);
+    return members.map((m: any) => ({
+      x: m.position.x, y: m.position.y,
+      // Creatures face along +y at rotation 0.
+      heading: (m.rotation?.z ?? 0) + Math.PI / 2,
+      leader: m === leader,
+    }));
   }
 
   /** Who drives the camera now (see DirectorCameraMode). */

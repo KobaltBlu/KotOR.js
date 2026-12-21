@@ -23,6 +23,13 @@ For how to direct, shoot, edit and review footage with these tools, see the prod
   - **Fly** frames shots: W/A/S/D move, E/Q go up and down, hold the right mouse button to look, the arrows pan and tilt, Shift is fast, Alt is slow, and the mouse wheel sets the flying speed. A card over the game view lists these and shows the speed; it can be collapsed. The speed is kept for next time.
   - **Track** holds the camera on the track at the playhead. Fly from Track starts where the track camera was.
 - **F8** (engine) also toggles the fly camera. Fly to a spot, then click **Add key from view**. The **Then** setting under it either keeps you flying for the next key or hands the camera back to your character.
+- The **Map** (the map button in the transport bar) shows the track from above:
+  - the walkable floor
+  - the camera path, dashed where it cuts
+  - each key with where it looks
+  - the camera at the playhead (blue) and the camera on screen now (green)
+  - the party, with the controlled character in white
+  Click a key to hold the camera on it, or drag it to move it; its height stays. The wheel zooms, dragging pans and a double-click fits the view. A drag undoes as one step.
 - Every room is drawn while flying, not just the ones the player's room can see, so the fly camera can leave the player behind.
 - **Set mark here** stores where the player character stands and which way the chase camera faces. Every take puts the character back on that mark before the countdown.
 - During a take the panel shrinks to a strip. In OBS mode it hides completely.
@@ -147,6 +154,7 @@ When a take ends, the time scale, HUD, letterbox and output size go back to how 
 | `cameraMode` / `setCameraMode('player'\|'fly'\|'track', t?)` | Who has the camera, and hand it over. Returns `false` while a take or preview runs, outside the open world, or for Track with no keys |
 | `undo()` / `redo()` | Step track edits back or forward; `status()` has `canUndo` / `canRedo`. `edit(fn, group)` merges edits in the same group made within a moment of each other |
 | `flySpeed` | The fly camera's base speed in metres a second (read or set) |
+| `planFloor()` / `planPlayhead(t?)` / `planView()` / `planParty()` | The map's data: walkable floor triangles, and the playhead camera, screen camera and party seen from above |
 | `play({mode:'builtin'\|'external', record?, countdown?, audio?, placeOnMark?})` | Countdown, then the take. Resolves with the recorded take (or `null`) |
 | `stop()` | Abort. A recording in progress is kept as an `-aborted` take |
 | `save()` / `list()` / `open(name)` / `remove(name)` | Saved tracks, kept in IndexedDB (`machinima_tracks`) |
