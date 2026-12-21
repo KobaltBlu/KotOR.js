@@ -6,11 +6,11 @@ import type {
 import { Timeline, shotsOf, timecode, type Selection } from "./Timeline";
 import { PathGlyph } from "./PathGlyph";
 import { PathMap } from "./PathMap";
-import { IconButton, NumberField, Section, Segmented, Switch } from "./controls";
+import { CommitInput, IconButton, NumberField, Section, Segmented, Switch } from "./controls";
 import { CueEditor, NewCue, TagList } from "./CueEditor";
 import {
   IconCamera, IconClose, IconCode, IconDownload, IconEye, IconFilm, IconKeyframe, IconLibrary, IconMap, IconExpand,
-  IconNextKey, IconPin, IconPlay, IconPlus, IconPrevKey, IconRecord, IconRedo, IconSave, IconSliders,
+  IconNextKey, IconPin, IconPlay, IconPlus, IconPrevKey, IconRecord, IconRedo, IconRename, IconSave, IconSliders,
   IconSpark, IconStop, IconTarget, IconToEnd, IconToStart, IconTrash, IconTravel, IconUndo, IconUpload,
 } from "./icons";
 import "./machinima.scss";
@@ -166,6 +166,10 @@ export const MachinimaPanel: React.FC = () => {
   const [liveT, setLiveT] = useState(0);
   const [keyGap, setKeyGap] = useState(2);
   const [flySpeed, setFlySpeed] = useState(() => Director().flySpeed);
+  /** The transport bar's track name is being edited. */
+  const [namingTrack, setNamingTrack] = useState(false);
+  /** The saved track being renamed in the library. */
+  const [renaming, setRenaming] = useState<string | null>(null);
   const toastId = useRef(0);
 
   const track: MachinimaTrack | null = Director().track;
@@ -422,8 +426,42 @@ export const MachinimaPanel: React.FC = () => {
     toast(`Key ${index + 1} updated from the view`, 'success');
   });
 
+  /** Set when Save asked for a name first: committing the name then saves. */
+  const saveAfterName = useRef(false);
+
   const save = async () => {
-    try { await Director().save(); reloadSaved(); toast(`Saved "${Director().track?.name}"`, 'success'); } catch (error) { report(error); }
+    const t = Director().track;
+    if (!t) return;
+    // A track that was never named gets a name before its first save.
+    if (!Director().savedName && (!t.name.trim() || t.name === 'Untitled')) {
+      saveAfterName.current = true;
+      setNamingTrack(true);
+      toast('Name the track, then press Enter to save it');
+      return;
+    }
+    try {
+      if (Director().savedName !== t.name && await Director().isSaved(t.name)
+        && !window.confirm(`A saved track is already called "${t.name}". Replace it?`)) return;
+      await Director().save();
+      reloadSaved();
+      toast(`Saved "${Director().track?.name}"`, 'success');
+    } catch (error) { report(error); }
+  };
+
+  /** Name the loaded track (a saved one is renamed in the library too). */
+  const nameTrack = async (name: string) => {
+    setNamingTrack(false);
+    try {
+      await Director().renameTrack(name);
+      refresh();
+      reloadSaved();
+      if (saveAfterName.current) { saveAfterName.current = false; await save(); }
+    } catch (error) { saveAfterName.current = false; report(error); }
+  };
+
+  const renameSaved = async (from: string, to: string) => {
+    setRenaming(null);
+    try { await Director().rename(from, to); reloadSaved(); refresh(); toast(`Renamed to "${to}"`, 'success'); } catch (error) { report(error); }
   };
 
   const openSaved = async (name: string) => {
@@ -641,10 +679,17 @@ export const MachinimaPanel: React.FC = () => {
           <div className="mlist">
             {saved.length === 0 && <div className="mempty">Saved tracks live in this browser. Build one and press Save.</div>}
             {saved.map((name) => (
-              <div key={name} className={`mlist-row${track?.name === name ? ' is-loaded' : ''}`}>
-                <button type="button" className="mlist-main" onClick={() => openSaved(name)}>
-                  <IconFilm size={14} /><span>{name}</span>
-                </button>
+              <div key={name} className={`mlist-row${Director().savedName === name ? ' is-loaded' : ''}`}>
+                {renaming === name ? (
+                  <span className="mlist-rename"><IconFilm size={14} />
+                    <CommitInput value={name} label={`New name for "${name}"`} autoFocus onCommit={(to) => renameSaved(name, to)} onCancel={() => setRenaming(null)} />
+                  </span>
+                ) : (
+                  <button type="button" className="mlist-main" onClick={() => openSaved(name)} onDoubleClick={() => setRenaming(name)}>
+                    <IconFilm size={14} /><span>{name}</span>
+                  </button>
+                )}
+                <IconButton title={`Rename "${name}"`} onClick={() => setRenaming(name)}><IconRename size={13} /></IconButton>
                 <IconButton title={`Delete "${name}"`} className="mib-danger" onClick={() => deleteSaved(name)}><IconTrash size={13} /></IconButton>
               </div>
             ))}
@@ -781,7 +826,7 @@ export const MachinimaPanel: React.FC = () => {
       <Section title="Track">
         <label className="mfield mfield-wide">
           <span className="mfield-label">Name</span>
-          <span className="mfield-box"><input value={track.name} onChange={(e) => { const v = e.target.value; editTrack((t) => { t.name = v; }, 'name'); }} /></span>
+          <span className="mfield-box"><CommitInput value={track.name} label="Track name" onCommit={nameTrack} /></span>
         </label>
         <label className="mfield mfield-wide">
           <span className="mfield-label">Description</span>
@@ -940,7 +985,14 @@ export const MachinimaPanel: React.FC = () => {
             <IconLibrary size={15} />
           </IconButton>
           <div className="mtrackname">
-            <span className="mtrackname-label">{track ? track.name : 'No track'}</span>
+            {track && namingTrack ? (
+              <CommitInput className="mtrackname-input" value={track.name} label="Track name" autoFocus onCommit={nameTrack}
+                onCancel={() => { setNamingTrack(false); saveAfterName.current = false; }} />
+            ) : track ? (
+              <button type="button" className="mtrackname-label" title="Rename the track" onClick={() => setNamingTrack(true)}>
+                {track.name}<IconRename size={12} />
+              </button>
+            ) : <span className="mtrackname-label">No track</span>}
             <span className={`mstate is-${state} is-cam-${status.cameraMode}`}>{stateLabel}</span>
           </div>
           <IconButton title="Save track" onClick={save} disabled={!track}><IconSave size={14} /></IconButton>

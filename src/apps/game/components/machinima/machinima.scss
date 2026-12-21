@@ -692,7 +692,56 @@ $gap: 12px;
 .mtransport-center { display: flex; align-items: center; gap: 2px; }
 
 .mtrackname { display: flex; align-items: center; gap: 8px; min-width: 0; margin-left: 4px; }
-.mtrackname-label { font-size: 13px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 220px; }
+.mtrackname-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  max-width: 220px;
+  padding: 2px 6px;
+  margin-left: -6px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  font-size: 13px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  svg { flex: none; color: $text-3; opacity: 0; transition: opacity 0.12s; }
+}
+button.mtrackname-label { cursor: text; &:hover, &:focus-visible { background: $bg-raised; svg { opacity: 1; } } }
+.mtrackname-input {
+  width: 200px;
+  height: 26px;
+  padding: 0 8px;
+  border: 1px solid rgba($accent, 0.6);
+  border-radius: 6px;
+  outline: 0;
+  background: $bg-inset;
+  box-shadow: 0 0 0 3px rgba($accent, 0.12);
+  font-size: 13px;
+  font-weight: 600;
+}
+.mlist-rename {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 8px;
+  svg { flex: none; color: $text-3; }
+  input {
+    flex: 1;
+    min-width: 0;
+    height: 26px;
+    padding: 0 7px;
+    border: 1px solid rgba($accent, 0.6);
+    border-radius: 6px;
+    outline: 0;
+    background: $bg-inset;
+  }
+}
 
 .mstate {
   flex: none;

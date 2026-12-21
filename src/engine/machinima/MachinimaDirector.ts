@@ -155,6 +155,7 @@ export class MachinimaDirector {
   private static readonly undoStack: string[] = [];
   private static readonly redoStack: string[] = [];
   private static lastEdit: { group: string; at: number } | null = null;
+  private static savedAs: string | null = null;
 
   // --- tracks ---------------------------------------------------------------
 
@@ -165,6 +166,7 @@ export class MachinimaDirector {
     if (!valid) throw new Error(`Machinima track is not valid:\n- ${errors.join('\n- ')}`);
     MachinimaDirector.stop();
     MachinimaDirector.track = valid;
+    MachinimaDirector.savedAs = null;
     MachinimaDirector.t = 0;
     MachinimaDirector.clearHistory();
     MachinimaDirector.notify();
@@ -177,6 +179,7 @@ export class MachinimaDirector {
     const track = newTrack(name);
     track.module = GameState.module?.filename;
     MachinimaDirector.track = track;
+    MachinimaDirector.savedAs = null;
     MachinimaDirector.t = 0;
     MachinimaDirector.clearHistory();
     MachinimaDirector.notify();
@@ -419,20 +422,73 @@ export class MachinimaDirector {
     const store = await MachinimaDirector.store();
     store[valid.name] = valid;
     await idbSet(STORE_KEY, store);
+    if (track === MachinimaDirector.track) MachinimaDirector.savedAs = valid.name;
     MachinimaDirector.storeRevision++;
     MachinimaDirector.notify();
+  }
+
+  /** Is there a saved track with this name. */
+  static async isSaved(name: string): Promise<boolean> {
+    return name in await MachinimaDirector.store();
+  }
+
+  /**
+   * The name the loaded track was last opened or saved under, or null when
+   * it has not been saved (a new track, a preset, an import).
+   */
+  static get savedName(): string | null {
+    return MachinimaDirector.savedAs;
+  }
+
+  /**
+   * Rename a saved track. The loaded track follows when it is that one.
+   * Throws when the new name is empty or already taken.
+   */
+  static async rename(from: string, to: string): Promise<void> {
+    const name = to.trim();
+    if (!name) throw new Error('Machinima: a track needs a name');
+    if (name === from) return;
+    const store = await MachinimaDirector.store();
+    if (!store[from]) throw new Error(`Machinima: no saved track "${from}"`);
+    if (store[name]) throw new Error(`A saved track is already called "${name}"`);
+    store[name] = { ...store[from], name };
+    delete store[from];
+    await idbSet(STORE_KEY, store);
+    if (MachinimaDirector.track && MachinimaDirector.savedAs === from) {
+      MachinimaDirector.track.name = name;
+      MachinimaDirector.savedAs = name;
+    }
+    MachinimaDirector.storeRevision++;
+    MachinimaDirector.notify();
+  }
+
+  /**
+   * Name the loaded track. One that is saved is renamed in the library too,
+   * so it never leaves a copy under the old name.
+   */
+  static async renameTrack(to: string): Promise<void> {
+    const name = to.trim();
+    if (!name) throw new Error('Machinima: a track needs a name');
+    const track = MachinimaDirector.track;
+    if (!track || track.name === name) return;
+    const from = MachinimaDirector.savedAs;
+    if (from && await MachinimaDirector.isSaved(from)) { await MachinimaDirector.rename(from, name); return; }
+    MachinimaDirector.edit((t) => { t.name = name; }, 'name');
   }
 
   static async open(name: string): Promise<MachinimaTrack> {
     const track = (await MachinimaDirector.store())[name];
     if (!track) throw new Error(`Machinima: no saved track "${name}"`);
-    return MachinimaDirector.load(track);
+    const loaded = MachinimaDirector.load(track);
+    MachinimaDirector.savedAs = name;
+    return loaded;
   }
 
   static async remove(name: string): Promise<void> {
     const store = await MachinimaDirector.store();
     delete store[name];
     await idbSet(STORE_KEY, store);
+    if (MachinimaDirector.savedAs === name) MachinimaDirector.savedAs = null;
     MachinimaDirector.storeRevision++;
     MachinimaDirector.notify();
   }

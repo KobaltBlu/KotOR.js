@@ -23,6 +23,7 @@ For how to direct, shoot, edit and review footage with these tools, see the prod
   - **Fly** frames shots: W/A/S/D move, E/Q go up and down, hold the right mouse button to look, the arrows pan and tilt, Shift is fast, Alt is slow, and the mouse wheel sets the flying speed. A card over the game view lists these and shows the speed; it can be collapsed. The speed is kept for next time.
   - **Track** holds the camera on the track at the playhead. Fly from Track starts where the track camera was.
 - **F8** (engine) also toggles the fly camera. Fly to a spot, then click **Add key from view**. The **Then** setting under it either keeps you flying for the next key or hands the camera back to your character.
+- **Naming:** click the track name in the transport bar to rename it (Enter keeps it, Esc goes back). Saving a track that is still "Untitled" asks for a name first. In the library's Saved list, the pencil (or a double-click) renames a saved track. Renaming a saved track never leaves a copy under the old name; saving under a name another saved track already has asks before replacing it.
 - **Cues** are added under **New cue** in the Shot tab: pick a type and press **Add at**, and the cue lands at the playhead, set up for your character where it stands. Click a cue on the timeline to edit it:
   - Each type has its own form: the object's tag (suggested from the area: `pc`, `party1`, then creatures, doors and placeables), points with a **Character's spot** button, the animation by name, fade colour, bar shape, and so on.
   - The play button runs the cue now, to try it.
@@ -166,6 +167,7 @@ When a take ends, the time scale, HUD, letterbox and output size go back to how 
 | `play({mode:'builtin'\|'external', record?, countdown?, audio?, placeOnMark?})` | Countdown, then the take. Resolves with the recorded take (or `null`) |
 | `stop()` | Abort. A recording in progress is kept as an `-aborted` take |
 | `save()` / `list()` / `open(name)` / `remove(name)` | Saved tracks, kept in IndexedDB (`machinima_tracks`) |
+| `rename(from, to)` / `renameTrack(name)` / `savedName` | Rename a saved track (the loaded one follows), name the loaded track (renaming its saved copy too), and the name it was last opened or saved under |
 | `exportJson()` / `importJson(json)` | JSON in and out |
 | `takes`, `download(take?)`, `discardTake(id)` | Recorded takes (Blob, object URL, seconds) |
 | `presets()` / `loadPreset(name, {travel?})` | Built-in tracks for this game. `travel` goes to the preset's module first |

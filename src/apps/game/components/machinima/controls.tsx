@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useEffect, useRef, useState } from "react";
 
 /** Small controls shared by the machinima studio's panes. */
 
@@ -51,3 +51,37 @@ export const Section: React.FC<{ title: string; aside?: React.ReactNode; childre
     {children}
   </section>
 );
+
+/**
+ * A text field that keeps its edit to itself until Enter or leaving the
+ * field commits it; Esc puts the old value back. An empty value is never
+ * committed.
+ */
+export const CommitInput: React.FC<{
+  value: string; onCommit: (v: string) => void; onCancel?: () => void; autoFocus?: boolean;
+  placeholder?: string; className?: string; maxLength?: number; label?: string;
+}> = ({ value, onCommit, onCancel, autoFocus, placeholder, className, maxLength = 80, label }) => {
+  const [draft, setDraft] = useState(value);
+  const ref = useRef<HTMLInputElement>(null);
+  const done = useRef(false);
+  useEffect(() => { setDraft(value); }, [value]);
+  useEffect(() => { if (autoFocus) { ref.current?.focus(); ref.current?.select(); } }, [autoFocus]);
+  const commit = () => {
+    if (done.current) return;
+    const next = draft.trim();
+    if (next && next !== value) onCommit(next);
+    else { setDraft(value); onCancel?.(); }
+  };
+  return (
+    <input ref={ref} className={className} value={draft} placeholder={placeholder} maxLength={maxLength} aria-label={label}
+      spellCheck={false}
+      onFocus={() => { done.current = false; }}
+      onChange={(e) => setDraft(e.target.value)}
+      onBlur={commit}
+      onKeyDown={(e) => {
+        e.stopPropagation();
+        if (e.key === 'Enter') { commit(); done.current = true; (e.target as HTMLInputElement).blur(); }
+        else if (e.key === 'Escape') { done.current = true; setDraft(value); onCancel?.(); (e.target as HTMLInputElement).blur(); }
+      }} />
+  );
+};
