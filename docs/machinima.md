@@ -11,7 +11,7 @@ For how to direct, shoot, edit and review footage with these tools, see the prod
 - **Ctrl+Shift+M** shows or hides it, or open the game with `?machinima=1`.
 - While it is open:
   - **F9** records
-  - **Shift+F9** previews
+  - **Shift+F9** previews from the playhead (from the start when the playhead is at the end). A cue exactly on the playhead fires; earlier ones do not.
   - **Esc** stops, or with nothing running, leaves the fly camera
   - **K** adds a key from the current view
   - **Delete** removes the selected key or cue
@@ -23,6 +23,12 @@ For how to direct, shoot, edit and review footage with these tools, see the prod
   - **Fly** frames shots: W/A/S/D move, E/Q go up and down, hold the right mouse button to look, the arrows pan and tilt, Shift is fast, Alt is slow, and the mouse wheel sets the flying speed. A card over the game view lists these and shows the speed; it can be collapsed. The speed is kept for next time.
   - **Track** holds the camera on the track at the playhead. Fly from Track starts where the track camera was.
 - **F8** (engine) also toggles the fly camera. Fly to a spot, then click **Add key from view**. The **Then** setting under it either keeps you flying for the next key or hands the camera back to your character.
+- **Naming:** click the track name in the transport bar to rename it (Enter keeps it, Esc goes back). Saving a track that is still "Untitled" asks for a name first. In the library's Saved list, the pencil (or a double-click) renames a saved track. Renaming a saved track never leaves a copy under the old name; saving under a name another saved track already has asks before replacing it.
+- **Cues** are added under **New cue** in the Shot tab: pick a type and press **Add at**, and the cue lands at the playhead, set up for your character where it stands. Click a cue on the timeline to edit it:
+  - Each type has its own form: the object's tag (suggested from the area: `pc`, `party1`, then creatures, doors and placeables), points with a **Character's spot** button, the animation by name, fade colour, bar shape, and so on.
+  - The play button runs the cue now, to try it.
+  - A cue that cannot play yet (a Use cue with no door, a Script cue with no script) is drawn dashed red on the timeline, and its form says what is missing.
+  - Edits undo like any other track edit.
 - The **Map** (the map button in the transport bar) shows the track from above:
   - the walkable floor
   - the camera path, dashed where it cuts
@@ -91,7 +97,7 @@ World units are metres with Z up. Times are seconds from the start of the take, 
 - Each cue fires once, when the take reaches its time.
 - `walkTo`, `move`, `anim` and `face` act on any tag, or on `pc`. When several objects share a tag, `tag#n` picks the nth one, counting from 0 (`"SithPatrol023#1"` is the second guard of a patrol pair).
 - Background extras: a `move` cue at `t: 0` followed by a `walkTo` puts each walker on a start mark and sends it to an end mark. Both passes of a before/after then show the same crowd, which the module's own wandering would not.
-- **`anim`** takes NWScript `ANIMATION_*` numbers, or engine ids from 10000 up.
+- **`anim`** takes NWScript `ANIMATION_*` numbers, or engine ids from 10000 up. A looping animation plays for `duration` seconds (default one cycle), then the object goes back to standing. Stopping or ending a preview or take stops it at once, and a second `anim` cue on the same object replaces the first.
 - **`flourish`** draws the creature's weapons with their flourish, which ignites a lightsaber. `hold` keeps them drawn for that many seconds; without it the blade powers down after the game's own short combat stance.
 - **`facing`** values are radians in the engine's yaw (`rotation.z`). `face` can instead take `toward`, a point or a tag.
 - **`timeScale`** is the world speed: 1 is normal, 0.3 is slow motion. The camera itself always runs in real time.
@@ -149,6 +155,9 @@ When a take ends, the time scale, HUD, letterbox and output size go back to how 
 | `edit(t => { ... })` | Change the loaded track in place |
 | `keyFromView(t?, ease?)` | Add a key from the current camera |
 | `setMarkFromPlayer()` / `placeOnMark()` | Store or restore the start mark |
+| `addCue(type, t?)` | Add a cue at a time (default the playhead), set up for the controlled character. Returns its index |
+| `runCue(cue)` | Run one cue now |
+| `sceneTags()` / `playerSpot()` | Tags a cue can name in this area, and where the controlled character stands |
 | `preview({from?, cues?, hideHud?})` | Play now with no countdown or recording. Resolves at the end |
 | `scrub(t)` / `release()` | Hold the camera at a time / give it back |
 | `cameraMode` / `setCameraMode('player'\|'fly'\|'track', t?)` | Who has the camera, and hand it over. Returns `false` while a take or preview runs, outside the open world, or for Track with no keys |
@@ -158,6 +167,7 @@ When a take ends, the time scale, HUD, letterbox and output size go back to how 
 | `play({mode:'builtin'\|'external', record?, countdown?, audio?, placeOnMark?})` | Countdown, then the take. Resolves with the recorded take (or `null`) |
 | `stop()` | Abort. A recording in progress is kept as an `-aborted` take |
 | `save()` / `list()` / `open(name)` / `remove(name)` | Saved tracks, kept in IndexedDB (`machinima_tracks`) |
+| `rename(from, to)` / `renameTrack(name)` / `savedName` | Rename a saved track (the loaded one follows), name the loaded track (renaming its saved copy too), and the name it was last opened or saved under |
 | `exportJson()` / `importJson(json)` | JSON in and out |
 | `takes`, `download(take?)`, `discardTake(id)` | Recorded takes (Blob, object URL, seconds) |
 | `presets()` / `loadPreset(name, {travel?})` | Built-in tracks for this game. `travel` goes to the preset's module first |

@@ -13,10 +13,12 @@ import { GpuAreaView } from "@engine/render/gpu/GpuAreaView";
 import { ActionParameterType } from "@core/enums/actions/ActionParameterType";
 import { GameObjectConstant } from "@core/enums/module/GameObjectConstant";
 import { resolveScriptAnimationConstant } from "@engine/module/animation/resolveScriptAnimationConstant";
+import { ModuleCreatureAnimState } from "@core/enums/module/ModuleCreatureAnimState";
 import {
   DEFAULT_FOV, newTrack, trackDuration, trackOptions, validateTrack,
-  type CameraKey, type MachinimaCue, type MachinimaTrack, type MarkEquipment, type Vec3Tuple,
+  type CameraKey, type MachinimaCue, type MachinimaCueType, type MachinimaTrack, type MarkEquipment, type Vec3Tuple,
 } from "@engine/machinima/MachinimaTrack";
+import { defaultCue } from "@engine/machinima/cueEdit";
 import { resolveBeginConversationDialog } from "@engine/actions/dialog-start";
 import { evaluateCamera, type CameraPose, type LookOverride } from "@engine/machinima/trackEval";
 import { floorTriangles, headingOf, horizontalFov, type PlanView } from "@engine/machinima/pathPlan";
@@ -154,6 +156,9 @@ export class MachinimaDirector {
   private static readonly undoStack: string[] = [];
   private static readonly redoStack: string[] = [];
   private static lastEdit: { group: string; at: number } | null = null;
+  private static savedAs: string | null = null;
+  /** Animations started by cues, until their action ends (see updateCueAnims). */
+  private static readonly cueAnims: Array<{ object: any; action: any; anim: number }> = [];
 
   // --- tracks ---------------------------------------------------------------
 
@@ -164,6 +169,7 @@ export class MachinimaDirector {
     if (!valid) throw new Error(`Machinima track is not valid:\n- ${errors.join('\n- ')}`);
     MachinimaDirector.stop();
     MachinimaDirector.track = valid;
+    MachinimaDirector.savedAs = null;
     MachinimaDirector.t = 0;
     MachinimaDirector.clearHistory();
     MachinimaDirector.notify();
@@ -176,6 +182,7 @@ export class MachinimaDirector {
     const track = newTrack(name);
     track.module = GameState.module?.filename;
     MachinimaDirector.track = track;
+    MachinimaDirector.savedAs = null;
     MachinimaDirector.t = 0;
     MachinimaDirector.clearHistory();
     MachinimaDirector.notify();
@@ -232,6 +239,61 @@ export class MachinimaDirector {
       cameraFacing: round(FollowerCamera.facing, 5),
     };
     MachinimaDirector.notify();
+  }
+
+  /**
+   * Add a cue of a type at `t` (default: the playhead), set up for the
+   * controlled character where it stands. Returns its index in the sorted cues.
+   */
+  static addCue(type: MachinimaCueType, t: number = MachinimaDirector.t): number {
+    if (!MachinimaDirector.track) MachinimaDirector.create();
+    MachinimaDirector.checkpoint();
+    const cue = defaultCue(type, t, MachinimaDirector.playerSpot() ?? {});
+    const cues = (MachinimaDirector.track!.cues ??= []);
+    // After any cue at the same time, so cues added in a row run in that order.
+    let index = cues.findIndex((c) => c.t > cue.t);
+    if (index < 0) index = cues.length;
+    cues.splice(index, 0, cue);
+    MachinimaDirector.notify();
+    return index;
+  }
+
+  /** Where the controlled character stands and which way it faces (rotation.z), or null with no character. */
+  static playerSpot(): { pos: Vec3Tuple; facing: number } | null {
+    const pc = GameState.PartyManager?.getCurrentPlayer?.();
+    if (!pc?.position) return null;
+    return {
+      pos: [round(pc.position.x), round(pc.position.y), round(pc.position.z)],
+      facing: round(pc.rotation?.z ?? 0, 5),
+    };
+  }
+
+  /**
+   * Tags a cue can name in this area: the controlled character and party
+   * first (pc, party1, party2), then creatures, doors and placeables. A tag
+   * shared by several objects is listed once with its count.
+   */
+  static sceneTags(): Array<{ tag: string; kind: 'party' | 'creature' | 'door' | 'placeable'; name: string; count: number }> {
+    const out: Array<{ tag: string; kind: 'party' | 'creature' | 'door' | 'placeable'; name: string; count: number }> = [];
+    const pc = GameState.PartyManager?.getCurrentPlayer?.();
+    if (pc) out.push({ tag: 'pc', kind: 'party', name: objectName(pc) || 'Your character', count: 1 });
+    const others = ((GameState.PartyManager as any)?.party ?? []).filter((c: any) => c && c !== pc);
+    others.forEach((c: any, i: number) => out.push({ tag: `party${i + 1}`, kind: 'party', name: objectName(c) || `Party member ${i + 1}`, count: 1 }));
+    const area = GameState.module?.area as any;
+    if (!area) return out;
+    const seen = new Map<string, number>();
+    const lists: Array<[any[] | undefined, 'creature' | 'door' | 'placeable']> = [[area.creatures, 'creature'], [area.doors, 'door'], [area.placeables, 'placeable']];
+    for (const [list, kind] of lists) {
+      for (const object of list ?? []) {
+        const tag = String(object?.getTag?.() ?? object?.tag ?? '').trim();
+        if (!tag) continue;
+        const at = seen.get(tag.toLowerCase());
+        if (at !== undefined) { out[at].count++; continue; }
+        seen.set(tag.toLowerCase(), out.length);
+        out.push({ tag, kind, name: objectName(object), count: 1 });
+      }
+    }
+    return out;
   }
 
   /** Put the controlled character back on the mark, with the chase camera behind them as when it was set. */
@@ -363,20 +425,73 @@ export class MachinimaDirector {
     const store = await MachinimaDirector.store();
     store[valid.name] = valid;
     await idbSet(STORE_KEY, store);
+    if (track === MachinimaDirector.track) MachinimaDirector.savedAs = valid.name;
     MachinimaDirector.storeRevision++;
     MachinimaDirector.notify();
+  }
+
+  /** Is there a saved track with this name. */
+  static async isSaved(name: string): Promise<boolean> {
+    return name in await MachinimaDirector.store();
+  }
+
+  /**
+   * The name the loaded track was last opened or saved under, or null when
+   * it has not been saved (a new track, a preset, an import).
+   */
+  static get savedName(): string | null {
+    return MachinimaDirector.savedAs;
+  }
+
+  /**
+   * Rename a saved track. The loaded track follows when it is that one.
+   * Throws when the new name is empty or already taken.
+   */
+  static async rename(from: string, to: string): Promise<void> {
+    const name = to.trim();
+    if (!name) throw new Error('Machinima: a track needs a name');
+    if (name === from) return;
+    const store = await MachinimaDirector.store();
+    if (!store[from]) throw new Error(`Machinima: no saved track "${from}"`);
+    if (store[name]) throw new Error(`A saved track is already called "${name}"`);
+    store[name] = { ...store[from], name };
+    delete store[from];
+    await idbSet(STORE_KEY, store);
+    if (MachinimaDirector.track && MachinimaDirector.savedAs === from) {
+      MachinimaDirector.track.name = name;
+      MachinimaDirector.savedAs = name;
+    }
+    MachinimaDirector.storeRevision++;
+    MachinimaDirector.notify();
+  }
+
+  /**
+   * Name the loaded track. One that is saved is renamed in the library too,
+   * so it never leaves a copy under the old name.
+   */
+  static async renameTrack(to: string): Promise<void> {
+    const name = to.trim();
+    if (!name) throw new Error('Machinima: a track needs a name');
+    const track = MachinimaDirector.track;
+    if (!track || track.name === name) return;
+    const from = MachinimaDirector.savedAs;
+    if (from && await MachinimaDirector.isSaved(from)) { await MachinimaDirector.rename(from, name); return; }
+    MachinimaDirector.edit((t) => { t.name = name; }, 'name');
   }
 
   static async open(name: string): Promise<MachinimaTrack> {
     const track = (await MachinimaDirector.store())[name];
     if (!track) throw new Error(`Machinima: no saved track "${name}"`);
-    return MachinimaDirector.load(track);
+    const loaded = MachinimaDirector.load(track);
+    MachinimaDirector.savedAs = name;
+    return loaded;
   }
 
   static async remove(name: string): Promise<void> {
     const store = await MachinimaDirector.store();
     delete store[name];
     await idbSet(STORE_KEY, store);
+    if (MachinimaDirector.savedAs === name) MachinimaDirector.savedAs = null;
     MachinimaDirector.storeRevision++;
     MachinimaDirector.notify();
   }
@@ -769,6 +884,7 @@ export class MachinimaDirector {
     MachinimaDirector.keepWorldRunning();
     MachinimaDirector.session?.tick(real);
     MachinimaDirector.updateRamps(real);
+    MachinimaDirector.updateCueAnims();
     if (MachinimaDirector.drivesCamera()) {
       if (MachinimaDirector.placedThisTick) {
         // The area culled against this camera already; keep it for the draw.
@@ -913,6 +1029,7 @@ export class MachinimaDirector {
       GpuAreaView.hideCursor = saved.hideCursor;
     }
     MachinimaDirector.saved = null;
+    MachinimaDirector.endCueAnims();
     MachinimaDirector.timeScaleRamp = null;
     MachinimaDirector.letterboxRamp = null;
     MachinimaDirector.lookOverride = null;
@@ -976,6 +1093,33 @@ export class MachinimaDirector {
     if (snapshot && GameState.iniConfig) restoreGraphics(GameState.iniConfig, snapshot);
   }
 
+  /**
+   * An animation a cue started ends with its action: one cycle, or the cue's
+   * hold. A looping one would otherwise go on playing, so put the object back
+   * to standing (or its combat stance) once the action is gone.
+   */
+  private static updateCueAnims(): void {
+    const list = MachinimaDirector.cueAnims;
+    for (let i = list.length - 1; i >= 0; i--) {
+      const entry = list[i];
+      if (entry.object?.actionQueue?.includes?.(entry.action)) continue;
+      list.splice(i, 1);
+      stopCueAnim(entry.object, entry.anim);
+    }
+  }
+
+  /** Stop animations that cues started (on one object, or all of them), now. */
+  static endCueAnims(object?: any): void {
+    const list = MachinimaDirector.cueAnims;
+    for (let i = list.length - 1; i >= 0; i--) {
+      const entry = list[i];
+      if (object && entry.object !== object) continue;
+      list.splice(i, 1);
+      if (entry.object?.actionQueue?.includes?.(entry.action)) entry.object.actionQueue.clearAction?.(entry.action);
+      stopCueAnim(entry.object, entry.anim);
+    }
+  }
+
   private static updateRamps(dt: number): void {
     const ts = MachinimaDirector.timeScaleRamp;
     if (ts) {
@@ -1031,11 +1175,17 @@ export class MachinimaDirector {
         case 'anim': {
           const object = MachinimaDirector.findObject(cue.tag);
           if (!object || typeof object.actionQueue?.addFront !== 'function') return warnMissing(cue);
+          const anim = resolveScriptAnimationConstant(cue.anim);
+          // A new animation on the same object takes over from one a cue left running.
+          MachinimaDirector.endCueAnims(object);
           const action = new GameState.ActionFactory.ActionPlayAnimation();
-          action.setParameter(0, ActionParameterType.INT, resolveScriptAnimationConstant(cue.anim));
+          action.setParameter(0, ActionParameterType.INT, anim);
           action.setParameter(1, ActionParameterType.FLOAT, cue.speed ?? 1);
           action.setParameter(2, ActionParameterType.FLOAT, cue.duration ?? 0);
           object.actionQueue.addFront(action);
+          // A looping animation keeps playing after its action ends; watch it so it can stop.
+          MachinimaDirector.cueAnims.push({ object, action, anim });
+          MachinimaDirector.hook();
           return;
         }
         case 'flourish': {
@@ -1249,6 +1399,26 @@ function round(n: number, digits = 3): number {
 
 function slug(name: string): string {
   return (name || 'take').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'take';
+}
+
+/** An object's display name, or '' when it has none (a name can be a localized string object). */
+function objectName(object: any): string {
+  try {
+    const name = object?.getName?.();
+    const text = typeof name === 'string' ? name : name?.getValue?.() ?? name?.toString?.();
+    return typeof text === 'string' && text !== '[object Object]' ? text.trim() : '';
+  } catch {
+    return '';
+  }
+}
+
+/** Put an object back to standing if it is still in an animation a cue started. */
+function stopCueAnim(object: any, anim: number): void {
+  if (!object) return;
+  if (object.overlayAnimationState?.animationIndex === anim) object.resetOverlayAnimationState?.();
+  if (object.animationState?.index === anim && typeof object.setAnimationState === 'function') {
+    object.setAnimationState(object.combatData?.combatState ? ModuleCreatureAnimState.READY : ModuleCreatureAnimState.PAUSE);
+  }
 }
 
 function warnMissing(cue: MachinimaCue): void {
