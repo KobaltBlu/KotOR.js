@@ -289,6 +289,7 @@ export class GpuAreaView {
     this.renderer.opaqueEffects.push(this.screenSpace);
     this.probes = new GpuReflectionProbes(gpu.device);
     this.planar = new GpuPlanarReflections(gpu.device);
+    this.planar.probes = this.probes;
     registerGrassShader(this.renderer.shaders);
     this.grassCuller = new GpuGrassCuller(gpu.device);
     this.renderer.computeJobs.add(this.grassCuller);

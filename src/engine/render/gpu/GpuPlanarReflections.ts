@@ -2,6 +2,8 @@ import { Box3, Matrix4, Vector3 } from "@math";
 import { BufferUsage, GPUCamera, Material, Mesh, MipmapGenerator, Texture, TextureUsage, fullMipCount, type MaterialTexture, type Node, type OcclusionQueryPool, type ReflectionUndersides, type Renderer } from "@gpu";
 import { ReflectionViews } from "@engine/render/ReflectionViews";
 import probeMeasureSource from "@engine/render/gpu/shaders/odysseyProbeMeasure.wgsl";
+import glassMeasureSource from "@engine/render/gpu/shaders/odysseyGlassMeasure.wgsl";
+import { easeGain, glassGain, glassMeasureLevel } from "@engine/render/gpu/glassBrightness";
 
 /** The reflection renders at this share of the screen size. */
 export const PLANAR_REFLECTION_SCALE = 0.5;
@@ -20,10 +22,12 @@ const SAME_NORMAL = 0.999;
 const PARAM_PLANE = 19;
 /**
  * Material param (MaterialData params3.y, the water alpha, unused by glass)
- * glass reads: its envmap's mean luminance over the side being reflected,
- * the brightness its reflection is scaled to; below 0 until measured.
+ * glass reads: the gain its reflection is drawn at, to show as much light as
+ * its envmap (see glassBrightness); below 0 until known.
  */
-export const PARAM_GLASS_ENVMAP_MEAN = 12;
+export const PARAM_GLASS_GAIN = 12;
+/** Fallback brightness measurements in flight at once; more frames skip measuring. */
+const MAX_GLASS_MEASURES = 2;
 /** Oblique depth scale: keeps everything above the water inside [0, 1] depth. */
 const OBLIQUE_SCALE = 0.5;
 /** At most this many water planes reflect at once (each is a scene pass). */
@@ -293,6 +297,18 @@ export function viewSpacePlane(matrixWorld: Matrix4, plane: WaterPlane): [number
   return out;
 }
 
+/** A room's probe capture, as the probes hand it out. */
+export interface GlassProbeCapture {
+  cube: Pick<Texture, 'createView'>;
+  /** Changes with each new capture. */
+  serial: number;
+}
+
+/** Where glass finds its room's probe capture: the scene it reflects, from a fixed point. */
+export interface GlassProbeSource {
+  roomCapture(room: string): GlassProbeCapture | null;
+}
+
 /** A glass material's envmap and how bright it is over either side of the glass. */
 interface GlassEnvmap {
   texture: MaterialTexture;
@@ -300,13 +316,20 @@ interface GlassEnvmap {
   normal: Vector3;
   means: [number, number] | null;
   requested: boolean;
+  room: string;
+  /** The room probe's capture measured over each side, for that capture; null without one. */
+  scene: { capture: GlassProbeCapture; serial: number; means: [number, number] | null } | null;
+  /** The reflection's own brightness (no probe), as last measured; -1 before. */
+  fallback: number;
+  /** The gain as drawn, eased toward the latest; -1 before there is one. */
+  gain: number;
 }
 
 /**
- * The envmap brightness glass shows on the side `facing` (a plane normal
- * toward the eye): the mean over that hemisphere, or -1 before it is measured.
+ * The mean of `means` (over the side `normal` points to, then the other) on
+ * the side `facing` (a plane normal toward the eye), or -1 without them.
  */
-export function glassEnvmapMean(envmap: Pick<GlassEnvmap, 'normal' | 'means'> | undefined, facing: Vector3): number {
+export function glassSideMean(envmap: { normal: Vector3; means: [number, number] | null } | undefined | null, facing: Vector3): number {
   if (!envmap?.means) return -1;
   return envmap.normal.dot(facing) >= 0 ? envmap.means[0] : envmap.means[1];
 }
@@ -413,6 +436,12 @@ export class GpuPlanarReflections {
   private mipmaps: MipmapGenerator | null = null;
   private measurePipeline: GPUComputePipeline | null = null;
   private measureSampler: GPUSampler | null = null;
+  private glassMeasurePipeline: GPUComputePipeline | null = null;
+  private glassMeasuresInFlight = 0;
+  /** When update last ran (seconds), for easing; below 0 before the first. */
+  private lastTime = -1;
+  /** The room probes, which give glass a steady scene brightness to match. */
+  probes: GlassProbeSource | null = null;
 
   constructor(private readonly device: GPUDevice) {}
 
@@ -478,7 +507,7 @@ export class GpuPlanarReflections {
     // The envmap as built: probes later put their capture in its place.
     const envmap = material.textures.get('envMap');
     if (envmap && !this.glassEnvmaps.has(material)) {
-      this.glassEnvmaps.set(material, { texture: envmap, normal: plane.normal.clone(), means: null, requested: false });
+      this.glassEnvmaps.set(material, { texture: envmap, normal: plane.normal.clone(), means: null, requested: false, room, scene: null, fallback: -1, gain: -1 });
     }
     // Only glass that draws (nothing opaque hides it) is worth a reflection.
     mesh.queryOcclusion = true;
@@ -559,6 +588,7 @@ export class GpuPlanarReflections {
     this.linked.clear();
     this.glassEnvmaps.clear();
     this.serial++;
+    this.lastTime = -1;
     this.glassPlane.clear();
     this.glassSeen.clear();
     this.glassPlanesDrawn = 0;
@@ -586,9 +616,14 @@ export class GpuPlanarReflections {
     const glass = this.glassPlanes > 0 ? this.glassSurfaces().filter((surface) => glassShows(surface.mesh!, renderer.occlusion, this.glassSeen, this.frame)) : [];
     const glassPlanes = glass.length ? pickGlassPlanes(glass, camera, visible, this.glassPlanes) : [];
     this.glassPlanesDrawn = glassPlanes.length;
-    if (glassPlanes.length) this.measureGlassEnvmaps();
+    const now = (typeof performance !== 'undefined' ? performance.now() : Date.now()) / 1000;
+    const elapsed = this.lastTime < 0 ? 0 : now - this.lastTime;
+    this.lastTime = now;
+    if (glassPlanes.length) { this.measureGlassEnvmaps(); this.measureGlassScenes(); }
     const eye = camera.position;
-    const want = new Map<Mesh['material'], { plane: WaterPlane | null; target: Texture; envmapMean?: number }>();
+    const want = new Map<Mesh['material'], { plane: WaterPlane | null; target: Texture; gain?: number }>();
+    /** Glass reflections with no probe to match: measured from the reflection itself. */
+    const unmatched: { target: Texture; materials: Mesh['material'][] }[] = [];
     let index = 0;
     // The views drawn now keep what they see drawn next frame, on screen or not.
     ReflectionViews.clear();
@@ -613,20 +648,25 @@ export class GpuPlanarReflections {
       if (!materials.length) return;
       const target = this.ensureTarget(index++, renderer, width, height);
       this.render(renderer, camera, plane, target, visible ? groups : undefined, isGlass);
-      // Glass reads its reflection's brightness from the smallest mips.
-      if (isGlass && (target.handle.mipLevelCount ?? 1) > 1) (this.mipmaps ??= new MipmapGenerator(this.device)).generate(target);
       ReflectionViews.addRooms(groups);
-      // Glass lies in its plane throughout, so it needs no plane to test against.
-      for (const material of materials) {
-        want.set(material, isGlass
-          ? { plane: null, target, envmapMean: glassEnvmapMean(this.glassEnvmaps.get(material), plane.normal) }
-          : { plane, target });
+      if (!isGlass) {
+        for (const material of materials) want.set(material, { plane, target });
+        return;
       }
+      // Glass lies in its plane throughout, so it needs no plane to test against.
+      const noProbe: Mesh['material'][] = [];
+      for (const material of materials) {
+        const envmap = this.glassEnvmaps.get(material);
+        want.set(material, { plane: null, target, gain: this.glassGainFor(envmap, plane.normal, elapsed) });
+        if (envmap && !envmap.scene?.means) noProbe.push(material);
+      }
+      if (noProbe.length) unmatched.push({ target, materials: noProbe });
     };
     for (const plane of planes) reflect(this.surfaces, plane, false);
     for (const plane of glassPlanes) reflect(glass, plane, true);
+    if (unmatched.length) this.measureGlassReflections(unmatched);
     for (const material of this.active) if (!want.has(material)) this.setReflection(material, null, null);
-    for (const [material, { plane, target, envmapMean }] of want) this.setReflection(material, plane, target, envmapMean);
+    for (const [material, { plane, target, gain }] of want) this.setReflection(material, plane, target, gain);
     this.active.clear();
     for (const material of want.keys()) this.active.add(material);
   }
@@ -665,6 +705,19 @@ export class GpuPlanarReflections {
   }
 
   /**
+   * The gain glass is drawn at this frame, seen from the side `facing`:
+   * its envmap's brightness over its scene's (the room probe's, steady, or
+   * else the reflection's own), eased toward from last frame's.
+   */
+  private glassGainFor(envmap: GlassEnvmap | undefined, facing: Vector3, elapsed: number): number {
+    if (!envmap) return -1;
+    const scene = envmap.scene?.means ? glassSideMean({ normal: envmap.normal, means: envmap.scene.means }, facing) : envmap.fallback;
+    const target = glassGain(glassSideMean(envmap, facing), scene);
+    envmap.gain = target === null ? -1 : easeGain(envmap.gain, target, elapsed);
+    return envmap.gain;
+  }
+
+  /**
    * Measure each glass envmap not yet measured, over both sides of its glass
    * (the probes' measure), for its reflection to be scaled to.
    */
@@ -672,6 +725,37 @@ export class GpuPlanarReflections {
     const pending = [...this.glassEnvmaps.values()].filter((envmap) => !envmap.requested);
     if (!pending.length) return;
     for (const envmap of pending) envmap.requested = true;
+    this.measureCubes(pending.map((envmap) => ({
+      cube: envmap.texture.texture, normal: envmap.normal,
+      done: (means) => { envmap.means = means; },
+    })));
+  }
+
+  /**
+   * Measure each glass room's probe capture over both sides of the glass,
+   * again whenever the probe is captured again (day and night, fog): the
+   * steady scene brightness glass matches its envmap to.
+   */
+  private measureGlassScenes(): void {
+    const jobs: Parameters<GpuPlanarReflections['measureCubes']>[0] = [];
+    for (const envmap of this.glassEnvmaps.values()) {
+      const capture = this.probes?.roomCapture(envmap.room) ?? null;
+      if (!capture) { envmap.scene = null; continue; }
+      if (envmap.scene && envmap.scene.capture.cube === capture.cube && envmap.scene.serial === capture.serial) continue;
+      // The last capture's means stay until the new one's arrive.
+      const scene = { capture, serial: capture.serial, means: envmap.scene?.means ?? null };
+      envmap.scene = scene;
+      jobs.push({ cube: capture.cube, normal: envmap.normal, done: (means) => { if (envmap.scene === scene) scene.means = means; } });
+    }
+    if (jobs.length) this.measureCubes(jobs);
+  }
+
+  /**
+   * Measure cube maps over both sides of a plane (the probes' measure):
+   * `done` gets the mean luminance over the side `normal` points to, then
+   * the other. Answers for an area since cleared are dropped.
+   */
+  private measureCubes(jobs: { cube: Pick<Texture, 'createView'>; normal: Vector3; done: (means: [number, number]) => void }[]): void {
     const device = this.device;
     const pipeline = this.measurePipeline ??= device.createComputePipeline({
       label: 'glass-envmap-measure',
@@ -679,19 +763,19 @@ export class GpuPlanarReflections {
       compute: { module: device.createShaderModule({ label: 'glass-envmap-measure', code: probeMeasureSource }), entryPoint: 'main' },
     });
     const sampler = this.measureSampler ??= device.createSampler({ label: 'glass-envmap-measure', magFilter: 'linear', minFilter: 'linear', mipmapFilter: 'linear' });
-    const bytes = pending.length * 2 * 8;
+    const bytes = jobs.length * 2 * 8;
     const results = device.createBuffer({ label: 'glass-envmap-measure', size: bytes, usage: BufferUsage.STORAGE | BufferUsage.COPY_SRC });
     const readback = device.createBuffer({ label: 'glass-envmap-measure-read', size: bytes, usage: BufferUsage.MAP_READ | BufferUsage.COPY_DST });
     const uniforms: GPUBuffer[] = [];
     const encoder = device.createCommandEncoder({ label: 'glass-envmap-measure' });
     const pass = encoder.beginComputePass({ label: 'glass-envmap-measure' });
     pass.setPipeline(pipeline);
-    pending.forEach((envmap, k) => {
+    jobs.forEach((job, k) => {
       for (let side = 0; side < 2; side++) {
         const sign = side === 0 ? 1 : -1;
         const uniform = device.createBuffer({ label: 'glass-envmap-measure-job', size: 32, usage: BufferUsage.UNIFORM | BufferUsage.COPY_DST });
         const data = new ArrayBuffer(32);
-        new Float32Array(data, 0, 4).set([envmap.normal.x * sign, envmap.normal.y * sign, envmap.normal.z * sign, 1]);
+        new Float32Array(data, 0, 4).set([job.normal.x * sign, job.normal.y * sign, job.normal.z * sign, 1]);
         new Uint32Array(data, 16, 4).set([k * 2 + side, 0, 0, 0]);
         device.queue.writeBuffer(uniform, 0, data);
         uniforms.push(uniform);
@@ -699,7 +783,7 @@ export class GpuPlanarReflections {
           label: 'glass-envmap-measure',
           layout: pipeline.getBindGroupLayout(0),
           entries: [
-            { binding: 0, resource: envmap.texture.texture.createView({ dimension: 'cube' }) },
+            { binding: 0, resource: job.cube.createView({ dimension: 'cube' }) },
             { binding: 1, resource: sampler },
             { binding: 2, resource: { buffer: uniform } },
             { binding: 3, resource: { buffer: results } },
@@ -720,21 +804,80 @@ export class GpuPlanarReflections {
       done();
       if (serial !== this.serial) return;
       const mean = (at: number): number => sums[at + 1] > 0 ? sums[at] / sums[at + 1] : 0;
-      pending.forEach((envmap, k) => { envmap.means = [mean(k * 4), mean(k * 4 + 2)]; });
+      jobs.forEach((job, k) => job.done([mean(k * 4), mean(k * 4 + 2)]));
+    }, () => { readback.destroy(); done(); });
+  }
+
+  /**
+   * Measure glass reflections whose room has no probe capture: each one's
+   * mean over what it drew, from a small mip, for the gain next frames.
+   */
+  private measureGlassReflections(jobs: { target: Texture; materials: Mesh['material'][] }[]): void {
+    if (this.glassMeasuresInFlight >= MAX_GLASS_MEASURES) return;
+    const device = this.device;
+    const pipeline = this.glassMeasurePipeline ??= device.createComputePipeline({
+      label: 'glass-reflection-measure',
+      layout: 'auto',
+      compute: { module: device.createShaderModule({ label: 'glass-reflection-measure', code: glassMeasureSource }), entryPoint: 'main' },
+    });
+    const bytes = jobs.length * 8;
+    const results = device.createBuffer({ label: 'glass-reflection-measure', size: bytes, usage: BufferUsage.STORAGE | BufferUsage.COPY_SRC });
+    const readback = device.createBuffer({ label: 'glass-reflection-measure-read', size: bytes, usage: BufferUsage.MAP_READ | BufferUsage.COPY_DST });
+    const uniforms: GPUBuffer[] = [];
+    // The measure reads a small mip of each reflection.
+    for (const { target } of jobs) if ((target.handle.mipLevelCount ?? 1) > 1) (this.mipmaps ??= new MipmapGenerator(device)).generate(target);
+    const encoder = device.createCommandEncoder({ label: 'glass-reflection-measure' });
+    const pass = encoder.beginComputePass({ label: 'glass-reflection-measure' });
+    pass.setPipeline(pipeline);
+    jobs.forEach(({ target }, k) => {
+      const uniform = device.createBuffer({ label: 'glass-reflection-measure-job', size: 16, usage: BufferUsage.UNIFORM | BufferUsage.COPY_DST });
+      device.queue.writeBuffer(uniform, 0, new Uint32Array([k, glassMeasureLevel(target.width, target.height, target.handle.mipLevelCount ?? 1), 0, 0]));
+      uniforms.push(uniform);
+      pass.setBindGroup(0, device.createBindGroup({
+        label: 'glass-reflection-measure',
+        layout: pipeline.getBindGroupLayout(0),
+        entries: [
+          { binding: 0, resource: target.createView() },
+          { binding: 1, resource: { buffer: uniform } },
+          { binding: 2, resource: { buffer: results } },
+        ],
+      }));
+      pass.dispatchWorkgroups(1);
+    });
+    pass.end();
+    encoder.copyBufferToBuffer(results, 0, readback, 0, bytes);
+    device.queue.submit([encoder.finish()]);
+    this.glassMeasuresInFlight++;
+    const serial = this.serial;
+    const done = (): void => { this.glassMeasuresInFlight--; results.destroy(); for (const uniform of uniforms) uniform.destroy(); };
+    readback.mapAsync(GPUMapMode.READ).then(() => {
+      const sums = new Float32Array(readback.getMappedRange().slice(0));
+      readback.unmap();
+      readback.destroy();
+      done();
+      if (serial !== this.serial) return;
+      jobs.forEach(({ materials }, k) => {
+        // Nothing drawn at all reads as black: the envmap shows.
+        const mean = sums[k * 2 + 1] > 0 ? sums[k * 2] / sums[k * 2 + 1] : 0;
+        for (const material of materials) {
+          const envmap = this.glassEnvmaps.get(material);
+          if (envmap) envmap.fallback = mean;
+        }
+      });
     }, () => { readback.destroy(); done(); });
   }
 
   /**
    * Point `material` to a reflection (`plane` for water, null for glass,
-   * with its envmap's brightness), or off it with no target.
+   * with the gain it is drawn at), or off it with no target.
    */
-  private setReflection(material: Mesh['material'], plane: WaterPlane | null, target: Texture | null, envmapMean?: number): void {
+  private setReflection(material: Mesh['material'], plane: WaterPlane | null, target: Texture | null, gain?: number): void {
     if (target) {
       if (material.textures.get('reflectionMap')?.texture !== target) {
         material.setTexture('reflectionMap', { texture: target, sampler: REFLECTION_SAMPLER });
       }
-      if (envmapMean !== undefined && material.params[PARAM_GLASS_ENVMAP_MEAN] !== Math.fround(envmapMean)) {
-        material.params[PARAM_GLASS_ENVMAP_MEAN] = envmapMean;
+      if (gain !== undefined && material.params[PARAM_GLASS_GAIN] !== Math.fround(gain)) {
+        material.params[PARAM_GLASS_GAIN] = gain;
         material.markDataChanged();
       }
       if (plane) {

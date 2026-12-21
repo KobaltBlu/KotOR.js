@@ -323,6 +323,17 @@ export class GpuReflectionProbes {
   get count(): number { return this.probes.size; }
   get capturedCount(): number { let n = 0; for (const p of this.probes.values()) if (p.captured && p.measured) n++; return n; }
 
+  /**
+   * A room's capture once taken (null while probes are off or it has none):
+   * the scene from a fixed point, which glass in the room matches its
+   * reflection's brightness to. The serial changes with each new capture.
+   */
+  roomCapture(room: string): { cube: Texture; serial: number } | null {
+    if (!this.enabled) return null;
+    const probe = this.probes.get(room);
+    return probe?.captured ? { cube: probe.cube, serial: probe.serial } : null;
+  }
+
   /** Each room's reflective materials and the brightness scale they took (debugging). */
   get gains(): ProbeGainReport[] {
     const out: ProbeGainReport[] = [];

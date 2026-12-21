@@ -6,12 +6,13 @@
  * an oblique near plane on the water. The water then reads the reflection at
  * its own pixel mirrored left to right.
  */
-import { describe, expect, it } from "@jest/globals";
+import { afterEach, describe, expect, it, jest } from "@jest/globals";
 import { Box3, Matrix4, Vector3, Vector4 } from "@math";
 import { GPUCamera, Geometry, Material, Mesh, Node, createShaderComposer } from "@gpu";
-import { GLASS_REFLECTION_PLANES, GpuPlanarReflections, MAX_WATER_PLANES, PARAM_GLASS_ENVMAP_MEAN, flatPlane, glassEnvmapMean, glassPanes, horizontalPlane, mirroredCameraMatrix, obliqueProjection, pickGlassPlanes, pickWaterPlane, pickWaterPlanes, planeFacing, viewSpacePlane, waterLevel, waterPlane } from "@engine/render/gpu/GpuPlanarReflections";
+import { GLASS_REFLECTION_PLANES, GpuPlanarReflections, MAX_WATER_PLANES, PARAM_GLASS_GAIN, flatPlane, glassSideMean, glassPanes, horizontalPlane, mirroredCameraMatrix, obliqueProjection, pickGlassPlanes, pickWaterPlane, pickWaterPlanes, planeFacing, viewSpacePlane, waterLevel, waterPlane } from "@engine/render/gpu/GpuPlanarReflections";
 import { ReflectionViews } from "@engine/render/ReflectionViews";
 import odysseyStaticSource from "@engine/render/gpu/shaders/odysseyStatic.wgsl";
+import { GLASS_FULL_GAIN, GLASS_MAX_GAIN, easeGain, glassGain, glassMeasureLevel } from "@engine/render/gpu/glassBrightness";
 
 function project(camera: GPUCamera, p: Vector3, matrix = camera.viewProjectionMatrix): Vector3 {
   const v = new Vector4(p.x, p.y, p.z, 1).applyMatrix4(matrix);
@@ -252,15 +253,19 @@ describe("planar reflections", () => {
     expect(ReflectionViews.drawsRoom("far")).toBe(false);
   });
 
-  it("pick the envmap brightness of the side of the glass being seen", () => {
+  it("pick the brightness of the side of the glass being seen", () => {
     const envmap = { normal: new Vector3(0, 1, 0), means: [0.3, 0.6] as [number, number] };
-    expect(glassEnvmapMean(envmap, new Vector3(0, 1, 0))).toBe(0.3);
-    expect(glassEnvmapMean(envmap, new Vector3(0, -1, 0))).toBe(0.6);
-    expect(glassEnvmapMean({ ...envmap, means: null }, new Vector3(0, 1, 0))).toBe(-1);
-    expect(glassEnvmapMean(undefined, new Vector3(0, 1, 0))).toBe(-1);
+    expect(glassSideMean(envmap, new Vector3(0, 1, 0))).toBe(0.3);
+    expect(glassSideMean(envmap, new Vector3(0, -1, 0))).toBe(0.6);
+    expect(glassSideMean({ ...envmap, means: null }, new Vector3(0, 1, 0))).toBe(-1);
+    expect(glassSideMean(undefined, new Vector3(0, 1, 0))).toBe(-1);
   });
 
-  it("scale glass to its envmap's brightness once measured, on a mipped reflection", async () => {
+  /**
+   * A window at y = 5 seen from the origin, on a device whose measurements
+   * answer from `answers` by readback label, in the order they are made.
+   */
+  function glassScene(answers: Record<string, number[][]>) {
     const points = [[-2, 5, 0], [2, 5, 0], [2, 5, 3]];
     const geometry = new Geometry();
     geometry.setAttribute('position', new Float32Array(points.flat()), 3);
@@ -268,18 +273,17 @@ describe("planar reflections", () => {
     material.setTexture('envMap', { texture: { createView: () => ({}) } as never, dimension: 'cube' });
     const room = new Node();
     room.add(new Mesh(geometry, material));
-    // Envmap luminance sums and weights: 0.3 on the side the plane normal points to, 0.6 on the other.
-    const sums = new Float32Array([0.3, 1, 0.6, 1]);
-    let mapped!: () => void;
-    const mappedPromise = new Promise<void>((resolve) => { mapped = resolve; });
-    const targets: GPUTextureDescriptor[] = [];
+    const pending: Promise<void>[] = [];
     const device = {
-      createTexture: (descriptor: GPUTextureDescriptor) => { targets.push(descriptor); return { createView: () => ({}), destroy() {} }; },
+      createTexture: () => ({ createView: () => ({}), destroy() {} }),
       createShaderModule: () => ({}),
       createComputePipeline: () => ({ getBindGroupLayout: () => ({}) }),
       createSampler: () => ({}),
       createBindGroup: () => ({}),
-      createBuffer: () => ({ destroy() {}, unmap() {}, getMappedRange: () => sums.buffer, mapAsync: () => { mapped(); return Promise.resolve(); } }),
+      createBuffer: ({ label }: { label: string }) => {
+        const sums = new Float32Array(label.endsWith('-read') ? answers[label]?.shift() ?? [] : []);
+        return { destroy() {}, unmap() {}, getMappedRange: () => sums.buffer, mapAsync: () => { const p = Promise.resolve(); pending.push(p); return p; } };
+      },
       createCommandEncoder: () => ({ beginComputePass: () => ({ setPipeline() {}, setBindGroup() {}, dispatchWorkgroups() {}, end() {} }), copyBufferToBuffer() {}, finish: () => ({}) }),
       queue: { writeBuffer() {}, submit() {} },
     } as unknown as GPUDevice;
@@ -290,17 +294,99 @@ describe("planar reflections", () => {
     const renderer = { occlusion: null as null, sceneFormat: 'rgba16float', renderStatic() {} };
     const camera = new GPUCamera(55, 1, 0.1, 100, true);
     camera.setWorldMatrix(new Matrix4().lookAt(new Vector3(0, 0, 1.5), new Vector3(0, 5, 1.5), new Vector3(0, 0, 1)).setPosition(0, 0, 1.5));
-    reflections.update(renderer as never, camera, undefined, 8, 8);
-    // Not measured yet: the reflection shows as drawn.
-    expect(material.params[PARAM_GLASS_ENVMAP_MEAN]).toBe(-1);
-    expect(targets[0].mipLevelCount).toBe(3);
-    await mappedPromise;
-    await Promise.resolve();
-    reflections.update(renderer as never, camera, undefined, 8, 8);
-    // The eye is on the -y side of the glass.
+    let clock = 0;
+    jest.spyOn(performance, 'now').mockImplementation(() => clock);
+    // Each frame is 50 ms; the GPU answers between frames.
+    const frame = async (): Promise<number> => {
+      await Promise.all(pending.splice(0));
+      await Promise.resolve();
+      clock += 50;
+      reflections.update(renderer as never, camera, undefined, 8, 8);
+      return material.params[PARAM_GLASS_GAIN];
+    };
+    // The eye is on the -y side of the glass: which side is "the normal's" depends on the fit.
     const front = flatPlane(points.map(([x, y, z]) => new Vector3(x, y, z)))!.normal.y < 0;
-    expect(material.params[PARAM_GLASS_ENVMAP_MEAN]).toBeCloseTo(front ? 0.3 : 0.6);
+    return { reflections, material, frame, front };
+  }
+
+  afterEach(() => { jest.restoreAllMocks(); });
+
+  it("match glass to its envmap through the room probe, steady as the eye moves", async () => {
+    // Envmap 0.3 / 0.6 by side; the probe capture 0.15 / 0.3: a gain of 2 either way.
+    const answers: Record<string, number[][]> = {
+      'glass-envmap-measure-read': [[0.3, 1, 0.6, 1], [0.15, 1, 0.3, 1]],
+      'glass-reflection-measure-read': [[0.5, 1]],
+    };
+    const { reflections, frame } = glassScene(answers);
+    const capture = { cube: { createView: () => ({}) } as never, serial: 1 };
+    reflections.probes = { roomCapture: (room) => room === "walkway" ? capture : null };
+    // Nothing measured yet: the reflection shows as drawn.
+    expect(await frame()).toBe(-1);
+    expect(await frame()).toBeCloseTo(2);
+    // The probe is the scene: the reflection's own brightness is not read again.
+    expect(answers['glass-reflection-measure-read']).toHaveLength(0);
+    expect(await frame()).toBeCloseTo(2);
     reflections.clear();
+  });
+
+  it("ease to a new gain when the probe is captured again, not jump", async () => {
+    const answers: Record<string, number[][]> = {
+      'glass-envmap-measure-read': [[0.3, 1, 0.6, 1], [0.15, 1, 0.3, 1], [0.6, 1, 1.2, 1]],
+    };
+    const { reflections, frame } = glassScene(answers);
+    const capture = { cube: { createView: () => ({}) } as never, serial: 1 };
+    reflections.probes = { roomCapture: () => capture };
+    await frame();
+    expect(await frame()).toBeCloseTo(2);
+    capture.serial = 2;
+    await frame();
+    const eased = await frame();
+    expect(eased).toBeLessThan(2);
+    expect(eased).toBeGreaterThan(0.5);
+    let gain = eased;
+    for (let i = 0; i < 60; i++) gain = await frame();
+    expect(gain).toBeCloseTo(0.5, 2);
+    reflections.clear();
+  });
+
+  it("without a probe, match glass to what its reflection drew", async () => {
+    const answers: Record<string, number[][]> = {
+      'glass-envmap-measure-read': [[0.3, 1, 0.6, 1]],
+      // Luminance sum 1.5 over 10 drawn texels: 0.15.
+      'glass-reflection-measure-read': [[1.5, 10], [1.5, 10], [1.5, 10]],
+    };
+    const { reflections, frame, front } = glassScene(answers);
+    expect(await frame()).toBe(-1);
+    expect(await frame()).toBeCloseTo(front ? 2 : 4);
+    reflections.clear();
+  });
+
+  it("work out the glass gain, its easing and the measured mip", () => {
+    expect(glassGain(0.3, 0.15)).toBeCloseTo(2);
+    expect(glassGain(-1, 0.15)).toBeNull();
+    expect(glassGain(0.3, -1)).toBeNull();
+    // A black scene keeps the envmap, unless that is black too.
+    expect(glassGain(0.3, 0)).toBe(GLASS_MAX_GAIN);
+    expect(glassGain(0, 0)).toBe(1);
+    expect(glassGain(1, 0.01)).toBe(GLASS_MAX_GAIN);
+    expect(easeGain(-1, 2, 0)).toBe(2);
+    expect(easeGain(1, 4, 0)).toBe(1);
+    const half = easeGain(1, 4, 10);
+    expect(half).toBeGreaterThan(1);
+    expect(half).toBeLessThan(4);
+    // Even in brightness ratio: up and down by the same factor take the same share.
+    expect(Math.log(easeGain(1, 4, 0.1))).toBeCloseTo(-Math.log(easeGain(1, 0.25, 0.1)));
+    expect(glassMeasureLevel(960, 477, 10)).toBe(4);
+    expect(glassMeasureLevel(40, 20, 6)).toBe(0);
+    expect(glassMeasureLevel(4096, 4096, 3)).toBe(2);
+  });
+
+  it("fade glass to its envmap past the full gain, with the same limits as the CPU", () => {
+    const glassSource = odysseyStaticSource as string;
+    expect(glassSource).not.toContain('planar_mean');
+    expect(glassSource).toContain(`const GLASS_FULL_GAIN = ${GLASS_FULL_GAIN.toFixed(1)};`);
+    expect(glassSource).toContain(`const GLASS_MAX_GAIN = ${GLASS_MAX_GAIN.toFixed(1)};`);
+    expect(glassSource).toContain('mix(shown, envmap, smoothstep(GLASS_FULL_GAIN, GLASS_MAX_GAIN, gain))');
   });
 
   it("read glass reflections unrippled, without the water plane test", () => {

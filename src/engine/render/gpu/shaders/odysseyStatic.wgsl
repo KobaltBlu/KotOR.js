@@ -22,8 +22,8 @@
 // pixel mirrored left to right and rippled by the water normal, in place of
 // the envmap, where the water lies in that plane. Glass (not water, the Glass
 // Reflections option) takes it the same way, unrippled and all over: it gets
-// the reflection only when all of it lies in the mirrored plane, scaled to
-// the brightness of the envmap it stands in for (params3.y, unused by glass).
+// the reflection only when all of it lies in the mirrored plane, scaled by
+// params3.y (unused by glass) to the brightness of the envmap it stands in for.
 // USE_HOLOGRAM replaces the result with a blue-tinted, scanlined, flickering
 // grey of the diffuse at half opacity (creature Hologram flag).
 // USE_FORCE_SHIELD pushes vertices 0.02 out along their normals (the
@@ -117,39 +117,20 @@ fn planar_reflection(fragment: vec2<f32>, n: vec3<f32>) -> vec3<f32> {
 }
 
 #ifndef USE_WATER
-// The most the reflection is brightened to match the envmap, as probes are.
-const PLANAR_MAX_GAIN = 8.0;
-// Below this mean luminance the reflection counts as black.
-const PLANAR_BLACK = 1e-3;
+// From this gain glass fades to its envmap; at GLASS_MAX_GAIN only the
+// envmap shows (glassBrightness.ts: GLASS_FULL_GAIN, GLASS_MAX_GAIN).
+const GLASS_FULL_GAIN = 4.0;
+const GLASS_MAX_GAIN = 8.0;
 
-// How bright the reflection is: the mean luminance of a 4x4 grid read from
-// the mip about 4 texels across, each texel counting at most 1, as an 8-bit
-// envmap holds.
-fn planar_mean() -> f32 {
-  let size = vec2<f32>(textureDimensions(reflectionTexture));
-  let level = clamp(log2(max(size.x, size.y) / 4.0), 0.0, f32(textureNumLevels(reflectionTexture) - 1u));
-  var sum = 0.0;
-  for (var y = 0; y < 4; y++) {
-    for (var x = 0; x < 4; x++) {
-      let uv = (vec2<f32>(f32(x), f32(y)) + 0.5) / 4.0;
-      let c = min(textureSampleLevel(reflectionTexture, reflectionSampler, uv, level).rgb, vec3<f32>(1.0));
-      sum = sum + dot(c, vec3<f32>(0.2126, 0.7152, 0.0722));
-    }
-  }
-  return sum / 16.0;
-}
-
-// Glass reflects the room as brightly as its envmap did (params3.y: the
-// envmap's mean luminance over the side seen, below 0 before it is known),
-// never past a white envmap texel. A reflection too dark to be brought up to
-// the envmap leaves the envmap (or probe) showing.
-fn glass_reflection(reflection: vec3<f32>, envmap: vec3<f32>, envmapMean: f32) -> vec3<f32> {
-  if (envmapMean < 0.0) { return reflection; }
-  let mean = planar_mean();
-  if (mean < PLANAR_BLACK) { return select(envmap, reflection, envmapMean < PLANAR_BLACK); }
-  let gain = envmapMean / mean;
-  if (gain > PLANAR_MAX_GAIN) { return envmap; }
-  return min(reflection * gain, vec3<f32>(1.0));
+// Glass reflects the room as brightly as its envmap did: params3.y is the
+// gain for that, worked out on the CPU from steady measurements and eased
+// (below 0 before it is known: the reflection shows as drawn). Never past a
+// white envmap texel; a reflection too dark to be brought up to the envmap
+// fades to the envmap (or probe).
+fn glass_reflection(reflection: vec3<f32>, envmap: vec3<f32>, gain: f32) -> vec3<f32> {
+  if (gain < 0.0) { return reflection; }
+  let shown = min(reflection * gain, vec3<f32>(1.0));
+  return mix(shown, envmap, smoothstep(GLASS_FULL_GAIN, GLASS_MAX_GAIN, gain));
 }
 #endif
 
