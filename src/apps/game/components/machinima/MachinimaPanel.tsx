@@ -9,7 +9,7 @@ import { PathMap } from "./PathMap";
 import { CommitInput, IconButton, NumberField, Section, Segmented, Switch } from "./controls";
 import { CueEditor, NewCue, TagList } from "./CueEditor";
 import {
-  IconCamera, IconClose, IconCode, IconDownload, IconEye, IconFilm, IconKeyframe, IconLibrary, IconMap, IconExpand,
+  IconCamera, IconClose, IconCode, IconCopy, IconDownload, IconEye, IconFilm, IconKeyframe, IconLibrary, IconMap, IconExpand,
   IconNextKey, IconPin, IconPlay, IconPlus, IconPrevKey, IconRecord, IconRedo, IconRename, IconSave, IconSliders,
   IconSpark, IconStop, IconTarget, IconToEnd, IconToStart, IconTrash, IconTravel, IconUndo, IconUpload,
 } from "./icons";
@@ -181,6 +181,14 @@ export const MachinimaPanel: React.FC = () => {
     if (kind !== 'error') setTimeout(() => setToasts((list) => list.filter((t) => t.id !== id)), 4500);
   }, []);
   const report = useCallback((error: unknown) => toast(String((error as Error)?.message ?? error), 'error'), [toast]);
+  const copyFfmpegCommand = useCallback((take: MachinimaTake) => {
+    const command = KotOR.takeFfmpegCommand(take);
+    if (!command) return;
+    navigator.clipboard.writeText(command).then(
+      () => toast('ffmpeg command copied: run it in the folder you saved the take to', 'success'),
+      () => toast(`Could not copy; the command is: ${command}`, 'error'),
+    );
+  }, [toast]);
 
   const setPref = <K extends keyof StudioPrefs>(key: K, value: StudioPrefs[K]) => {
     setPrefs((p) => {
@@ -950,6 +958,10 @@ export const MachinimaPanel: React.FC = () => {
                 <div className="mtake-name">{take.name}</div>
                 <div className="mtake-meta">{take.seconds.toFixed(1)} s · {megabytes(take.blob.size)}{take.wallSeconds ? ` · took ${take.wallSeconds.toFixed(0)} s` : ''}{take.mimeType.includes('ivf') ? (take.audio ? ' · with sound' : ' · silent') : ''}</div>
               </div>
+              {take.mimeType.includes('ivf') && (
+                <IconButton title={take.audio ? 'Copy the ffmpeg command that joins the video and sound into a WebM' : 'Copy the ffmpeg command that turns the video into a WebM'}
+                  onClick={() => copyFfmpegCommand(take)}><IconCopy size={14} /></IconButton>
+              )}
               <IconButton title="Save to disk" onClick={() => Director().download(take).catch(report)}><IconDownload size={14} /></IconButton>
               <IconButton title="Discard" className="mib-danger" onClick={() => { Director().discardTake(take.id); refresh(); }}><IconTrash size={13} /></IconButton>
             </div>

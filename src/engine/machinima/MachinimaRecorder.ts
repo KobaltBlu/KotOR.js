@@ -30,6 +30,21 @@ export function takeExtension(take: Pick<MachinimaTake, 'mimeType'>): string {
   return take.mimeType.includes('ivf') ? 'ivf' : 'webm';
 }
 
+/**
+ * The ffmpeg command that turns a saved frame-by-frame take into one WebM:
+ * the VP8/VP9 video copied as it is, the WAV beside it (when the take has
+ * sound) encoded to Opus. Run it in the folder the take was saved to, with
+ * the names Save to disk gives. Null for a WebM take, which is one file
+ * already.
+ */
+export function takeFfmpegCommand(take: Pick<MachinimaTake, 'name' | 'mimeType' | 'audio'>): string | null {
+  if (takeExtension(take) !== 'ivf') return null;
+  const video = `"${take.name}.ivf"`;
+  const out = `"${take.name}.webm"`;
+  if (!take.audio) return `ffmpeg -i ${video} -c:v copy ${out}`;
+  return `ffmpeg -i ${video} -i "${take.name}.wav" -map 0:v -map 1:a -c:v copy -c:a libopus -b:a 192k ${out}`;
+}
+
 const MIME_TYPES = [
   'video/webm;codecs=vp9,opus',
   'video/webm;codecs=vp9',
