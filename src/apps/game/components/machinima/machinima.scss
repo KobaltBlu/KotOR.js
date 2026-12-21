@@ -269,6 +269,19 @@ $gap: 12px;
   input[type="number"]::-webkit-inner-spin-button { opacity: 0.35; }
   textarea { resize: vertical; line-height: 1.45; }
   input:disabled { opacity: 0.4; }
+  input.mmono { font-family: $mono; font-size: 11.5px; }
+  input::placeholder { color: $text-3; }
+  select {
+    flex: 1;
+    min-width: 0;
+    width: 100%;
+    border: 0;
+    outline: 0;
+    background: transparent;
+    padding: 6px 6px;
+    option, optgroup { background: #15181d; color: $text; }
+  }
+  input[type="color"] { padding: 3px 5px; height: 28px; cursor: pointer; }
 }
 
 .mfield-unit { padding-right: 9px; color: $text-3; font-size: 11px; }
@@ -488,6 +501,19 @@ $gap: 12px;
   background: rgba($accent, 0.12);
   color: $accent;
   &[class*="cue-"] { background: rgba($play, 0.12); color: $play; }
+}
+.mcue-hint { margin: 10px 2px 0; }
+.mcue-problems {
+  margin: 10px 0 0;
+  padding: 8px 10px;
+  border: 1px solid rgba($rec, 0.4);
+  border-radius: 7px;
+  background: rgba($rec, 0.08);
+  color: $text;
+  font-size: 11.5px;
+  strong { display: block; margin-bottom: 4px; color: $rec; font-weight: 600; }
+  ul { margin: 0; padding-left: 16px; }
+  li { line-height: 1.5; }
 }
 .mkeyhead-title { font-size: 13px; font-weight: 600; em { font-style: normal; color: $text-3; font-weight: 400; } }
 .mkeyhead-sub { font-family: $mono; font-size: 10.5px; color: $text-3; }
@@ -931,6 +957,7 @@ $gap: 12px;
     &.cue-#{$name} { border-color: rgba($c, 0.35); border-left-color: $c; background: rgba($c, 0.1); }
   }
 }
+.mtl-cue.is-invalid { border-style: dashed; border-color: rgba($rec, 0.7); border-left: 2px solid $rec; background: rgba($rec, 0.1); }
 .mtl-cue-name { font-weight: 600; }
 .mtl-cue-detail { color: $text-2; font-family: $mono; font-size: 10px; }
 

@@ -1,4 +1,5 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import * as KotOR from "@apps/game/KotOR";
 import type { CameraKey, MachinimaCue, MachinimaTrack } from "@apps/game/KotOR";
 
 /**
@@ -49,15 +50,6 @@ const CUE_LABEL: Record<MachinimaCue['type'], string> = {
   script: 'Script', cast: 'Cast', attack: 'Attack', use: 'Use', conversation: 'Scene',
 };
 
-function cueDetail(cue: MachinimaCue): string {
-  switch (cue.type) {
-    case 'timeScale': return `×${cue.value}`;
-    case 'fade': return cue.dir;
-    case 'letterbox': return cue.aspect ? `${cue.aspect}:1` : 'off';
-    case 'lookAtTag': return cue.tag ?? 'keys';
-    default: return 'tag' in cue ? String(cue.tag) : '';
-  }
-}
 
 interface TimelineProps {
   track: MachinimaTrack | null;
@@ -219,17 +211,18 @@ export const Timeline: React.FC<TimelineProps> = ({ track, time, duration, selec
         <div className="mtl-lane cue">
           {cues.map((cue, i) => {
             const selected = selection?.kind === 'cue' && selection.index === i;
+            const problems = KotOR.cueProblems(cue);
             return (
               <button
                 type="button"
                 key={i}
-                className={`mtl-cue cue-${cue.type}${selected ? ' is-selected' : ''}`}
+                className={`mtl-cue cue-${cue.type}${selected ? ' is-selected' : ''}${problems.length ? ' is-invalid' : ''}`}
                 style={{ left: x(cue.t) }}
-                title={JSON.stringify(cue)}
+                title={`${KotOR.CUE_INFO[cue.type].label} at ${cue.t.toFixed(2)} s${problems.length ? ` \u00b7 needs fixing: ${problems.join('; ')}` : ''}`}
                 onPointerDown={(e) => { e.stopPropagation(); onSelect({ kind: 'cue', index: i }); if (!locked) onScrub(cue.t); }}
               >
                 <span className="mtl-cue-name">{CUE_LABEL[cue.type]}</span>
-                <span className="mtl-cue-detail">{cueDetail(cue)}</span>
+                <span className="mtl-cue-detail">{KotOR.cueSummary(cue)}</span>
               </button>
             );
           })}

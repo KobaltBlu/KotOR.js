@@ -285,6 +285,13 @@ function checkCue(cue: unknown, where: string, errors: string[]): void {
   }
 }
 
+/** What is wrong with one cue (empty when it can play), worded for the cue's own form. */
+export function cueProblems(cue: unknown): string[] {
+  const errors: string[] = [];
+  checkCue(cue, 'cue', errors);
+  return errors.map((e) => e.replace(/^cue\.?/, '').trim());
+}
+
 /** Check a track (e.g. parsed JSON) and return a sorted copy, or the list of problems. */
 export function validateTrack(input: unknown): TrackValidation {
   const errors: string[] = [];

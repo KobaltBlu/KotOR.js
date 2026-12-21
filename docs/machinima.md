@@ -23,6 +23,11 @@ For how to direct, shoot, edit and review footage with these tools, see the prod
   - **Fly** frames shots: W/A/S/D move, E/Q go up and down, hold the right mouse button to look, the arrows pan and tilt, Shift is fast, Alt is slow, and the mouse wheel sets the flying speed. A card over the game view lists these and shows the speed; it can be collapsed. The speed is kept for next time.
   - **Track** holds the camera on the track at the playhead. Fly from Track starts where the track camera was.
 - **F8** (engine) also toggles the fly camera. Fly to a spot, then click **Add key from view**. The **Then** setting under it either keeps you flying for the next key or hands the camera back to your character.
+- **Cues** are added under **New cue** in the Shot tab: pick a type and press **Add at**, and the cue lands at the playhead, set up for your character where it stands. Click a cue on the timeline to edit it:
+  - Each type has its own form: the object's tag (suggested from the area: `pc`, `party1`, then creatures, doors and placeables), points with a **Character's spot** button, the animation by name, fade colour, bar shape, and so on.
+  - The play button runs the cue now, to try it.
+  - A cue that cannot play yet (a Use cue with no door, a Script cue with no script) is drawn dashed red on the timeline, and its form says what is missing.
+  - Edits undo like any other track edit.
 - The **Map** (the map button in the transport bar) shows the track from above:
   - the walkable floor
   - the camera path, dashed where it cuts
@@ -149,6 +154,9 @@ When a take ends, the time scale, HUD, letterbox and output size go back to how 
 | `edit(t => { ... })` | Change the loaded track in place |
 | `keyFromView(t?, ease?)` | Add a key from the current camera |
 | `setMarkFromPlayer()` / `placeOnMark()` | Store or restore the start mark |
+| `addCue(type, t?)` | Add a cue at a time (default the playhead), set up for the controlled character. Returns its index |
+| `runCue(cue)` | Run one cue now |
+| `sceneTags()` / `playerSpot()` | Tags a cue can name in this area, and where the controlled character stands |
 | `preview({from?, cues?, hideHud?})` | Play now with no countdown or recording. Resolves at the end |
 | `scrub(t)` / `release()` | Hold the camera at a time / give it back |
 | `cameraMode` / `setCameraMode('player'\|'fly'\|'track', t?)` | Who has the camera, and hand it over. Returns `false` while a take or preview runs, outside the open world, or for Track with no keys |

@@ -10,3 +10,4 @@ export { MachinimaDirector as Machinima } from "@engine/machinima/MachinimaDirec
 export * from "@engine/machinima/graphicsOverrides";
 export * from "@engine/machinima/presets";
 export * as MachinimaShots from "@engine/machinima/shots";
+export * from "@engine/machinima/cueEdit";

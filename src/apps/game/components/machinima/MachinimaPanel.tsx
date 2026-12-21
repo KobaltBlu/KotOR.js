@@ -1,11 +1,13 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import * as KotOR from "@apps/game/KotOR";
 import type {
-  CameraKey, CaptureMode, DirectorCameraMode, DirectorStatus, GraphicsName, MachinimaPreset, MachinimaTake, MachinimaTrack,
+  CameraKey, CaptureMode, DirectorCameraMode, DirectorStatus, GraphicsName, MachinimaCue, MachinimaCueType, MachinimaPreset, MachinimaTake, MachinimaTrack,
 } from "@apps/game/KotOR";
 import { Timeline, shotsOf, timecode, type Selection } from "./Timeline";
 import { PathGlyph } from "./PathGlyph";
 import { PathMap } from "./PathMap";
+import { IconButton, NumberField, Section, Segmented, Switch } from "./controls";
+import { CueEditor, NewCue, TagList } from "./CueEditor";
 import {
   IconCamera, IconClose, IconCode, IconDownload, IconEye, IconFilm, IconKeyframe, IconLibrary, IconMap, IconExpand,
   IconNextKey, IconPin, IconPlay, IconPlus, IconPrevKey, IconRecord, IconRedo, IconSave, IconSliders,
@@ -129,51 +131,6 @@ const stopKeys = (e: React.KeyboardEvent) => e.stopPropagation();
 
 type Toast = { id: number; text: string; kind: 'info' | 'success' | 'error' };
 
-// --- small controls -----------------------------------------------------------
-
-const IconButton: React.FC<{
-  title: string; onClick?: () => void; disabled?: boolean; active?: boolean; className?: string; children: React.ReactNode;
-}> = ({ title, onClick, disabled, active, className = '', children }) => (
-  <button type="button" className={`mib${active ? ' is-active' : ''} ${className}`} title={title} aria-label={title} onClick={onClick} disabled={disabled}>
-    {children}
-  </button>
-);
-
-const Segmented = <T extends string | number>({ value, options, onChange, size = 'md', label, className = '' }: {
-  value: T; options: Array<{ id: T; label: React.ReactNode; hint?: string; disabled?: boolean }>; onChange: (v: T) => void;
-  size?: 'sm' | 'md'; label?: string; className?: string;
-}) => (
-  <div className={`mseg mseg-${size} ${className}`} role="radiogroup" aria-label={label}>
-    {options.map((o) => (
-      <button key={String(o.id)} type="button" role="radio" aria-checked={o.id === value} title={o.hint} disabled={o.disabled}
-        className={o.id === value ? 'is-on' : ''} onClick={() => onChange(o.id)}>
-        {o.label}
-      </button>
-    ))}
-  </div>
-);
-
-const Switch: React.FC<{ checked: boolean; onChange: (v: boolean) => void; disabled?: boolean; label: string; hint?: string }> = ({ checked, onChange, disabled, label, hint }) => (
-  <label className={`mswitch${disabled ? ' is-disabled' : ''}`}>
-    <span className="mswitch-text">{label}{hint && <em>{hint}</em>}</span>
-    <input type="checkbox" checked={checked} disabled={disabled} onChange={(e) => onChange(e.target.checked)} />
-    <span className="mswitch-track"><span className="mswitch-thumb" /></span>
-  </label>
-);
-
-const NumberField: React.FC<{
-  label: string; value: number; onChange: (v: number) => void; step?: number; min?: number; max?: number; unit?: string; disabled?: boolean;
-}> = ({ label, value, onChange, step = 1, min, max, unit, disabled }) => (
-  <label className="mfield">
-    <span className="mfield-label">{label}</span>
-    <span className="mfield-box">
-      <input type="number" value={Number.isFinite(value) ? value : 0} step={step} min={min} max={max} disabled={disabled}
-        onChange={(e) => { const n = Number(e.target.value); if (Number.isFinite(n)) onChange(n); }} />
-      {unit && <span className="mfield-unit">{unit}</span>}
-    </span>
-  </label>
-);
-
 /** Output sizes offered in the Output tab; any other size shows as Custom. */
 const RESOLUTIONS: Array<{ id: string; label: string; size: [number, number] | null; hint: string }> = [
   { id: 'window', label: 'Window', size: null, hint: 'Render at the size of the game window' },
@@ -191,13 +148,6 @@ const resolutionId = (size: [number, number] | null | undefined): string => {
   if (!size) return 'window';
   return RESOLUTIONS.find((r) => r.size && r.size[0] === size[0] && r.size[1] === size[1])?.id ?? 'custom';
 };
-
-const Section: React.FC<{ title: string; aside?: React.ReactNode; children: React.ReactNode }> =({ title, aside, children }) => (
-  <section className="msec">
-    <header className="msec-head"><h3>{title}</h3>{aside}</header>
-    {children}
-  </section>
-);
 
 // --- the studio ---------------------------------------------------------------
 
@@ -362,6 +312,33 @@ export const MachinimaPanel: React.FC = () => {
   const removeKey = (index: number) => { editTrack((t) => { t.cameraKeys.splice(index, 1); }); setSelection(null); };
   const removeCue = (index: number) => { editTrack((t) => { t.cues?.splice(index, 1); }); setSelection(null); };
 
+  /** Change cue `index`; edits to one field in a row undo as one step, and a new time re-sorts the cues. */
+  const editCue = (index: number, mutate: (cue: any) => void, field: string) => {
+    editTrack((t) => {
+      const cue = t.cues?.[index];
+      if (!cue) return;
+      mutate(cue);
+      if (field === 't') {
+        t.cues!.sort((a, b) => a.t - b.t);
+        setSelection({ kind: 'cue', index: t.cues!.indexOf(cue) });
+      }
+    }, `cue:${index}:${field}`);
+  };
+
+  const addCue = (type: MachinimaCueType) => guard(() => {
+    const index = Director().addCue(type, liveT);
+    setSelection({ kind: 'cue', index });
+    setPref('tab', 'shot');
+    refresh();
+  });
+
+  const runCue = (cue: MachinimaCue) => guard(() => {
+    const problems = KotOR.cueProblems(cue);
+    if (problems.length) { toast(`This cue ${problems[0]}`, 'error'); return; }
+    blurUi();
+    Director().runCue(cue);
+  });
+
   const removeSelected = () => {
     if (selection?.kind === 'key' && keys[selection.index]) {
       const n = selection.index + 1;
@@ -482,6 +459,9 @@ export const MachinimaPanel: React.FC = () => {
 
   const catalog: MachinimaPreset[] = useMemo(() => (open ? Director().presetCatalog() : []), [open]);
   const currentModule = open ? Director().currentModule() : null;
+  // Tags a cue can name here; looked up again when the area changes or a cue is picked.
+  const cueSelected = selection?.kind === 'cue';
+  const sceneTags = useMemo(() => (open ? Director().sceneTags() : []), [open, currentModule, cueSelected, selection?.index]);
 
   const usePreset = async (preset: MachinimaPreset, travel: boolean) => {
     const name = preset.track.name;
@@ -747,32 +727,23 @@ export const MachinimaPanel: React.FC = () => {
       })()}
 
       {selectedCue && selection && (
-        <>
-          <div className="mkeyhead">
-            <span className={`mkeyhead-icon cue-${selectedCue.type}`}><IconSpark size={12} /></span>
-            <div>
-              <div className="mkeyhead-title">{selectedCue.type.charAt(0).toUpperCase() + selectedCue.type.slice(1)} cue</div>
-              <div className="mkeyhead-sub">at {selectedCue.t.toFixed(2)} s</div>
-            </div>
-          </div>
-          <Section title="Details">
-            <pre className="mcode">{JSON.stringify(selectedCue, null, 2)}</pre>
-            <div className="mrow">
-              <button type="button" className="mbtn mbtn-ghost mbtn-sm mgrow" onClick={() => setJson({ text: Director().exportJson() ?? '', error: null })}>
-                <IconCode size={12} /> Edit in JSON
-              </button>
-              <button type="button" className="mbtn mbtn-danger mbtn-sm" title="Delete cue (Delete)" onClick={() => removeCue(selection.index)}><IconTrash size={12} /> Delete</button>
-            </div>
-          </Section>
-        </>
+        <CueEditor
+          cue={selectedCue}
+          edit={(mutate, field) => editCue(selection.index, mutate, field)}
+          onView={() => scrub(selectedCue.t)}
+          onRun={() => runCue(selectedCue)}
+          onJson={() => setJson({ text: Director().exportJson() ?? '', error: null })}
+          onDelete={() => removeCue(selection.index)}
+          playerSpot={() => Director().playerSpot()}
+        />
       )}
 
       {!selectedKey && !selectedCue && (
         <div className="mhint">
           <div className="mhint-art"><IconKeyframe size={22} /></div>
-          <div className="mhint-title">{keys.length ? 'Select a key on the timeline' : 'Start a shot'}</div>
+          <div className="mhint-title">{keys.length ? 'Select a key or cue on the timeline' : 'Start a shot'}</div>
           {keys.length ? (
-            <p>Keys join into a smooth move; drag them on the timeline to retime.</p>
+            <p>Keys join into a smooth move; drag them on the timeline to retime. Cues make things happen in the scene: add one under New cue.</p>
           ) : (
             <ol className="msteps">
               <li>Press <strong>Fly</strong> (or <kbd>F8</kbd>) and frame the shot: <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> to move, hold right mouse to look.</li>
@@ -797,6 +768,11 @@ export const MachinimaPanel: React.FC = () => {
             ]} />
         </div>
       </Section>
+
+      <Section title="New cue">
+        <NewCue at={liveT} onAdd={addCue} disabled={busy} />
+      </Section>
+      <TagList tags={sceneTags} />
     </>
   );
 

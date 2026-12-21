@@ -15,8 +15,9 @@ import { GameObjectConstant } from "@core/enums/module/GameObjectConstant";
 import { resolveScriptAnimationConstant } from "@engine/module/animation/resolveScriptAnimationConstant";
 import {
   DEFAULT_FOV, newTrack, trackDuration, trackOptions, validateTrack,
-  type CameraKey, type MachinimaCue, type MachinimaTrack, type MarkEquipment, type Vec3Tuple,
+  type CameraKey, type MachinimaCue, type MachinimaCueType, type MachinimaTrack, type MarkEquipment, type Vec3Tuple,
 } from "@engine/machinima/MachinimaTrack";
+import { defaultCue } from "@engine/machinima/cueEdit";
 import { resolveBeginConversationDialog } from "@engine/actions/dialog-start";
 import { evaluateCamera, type CameraPose, type LookOverride } from "@engine/machinima/trackEval";
 import { floorTriangles, headingOf, horizontalFov, type PlanView } from "@engine/machinima/pathPlan";
@@ -232,6 +233,61 @@ export class MachinimaDirector {
       cameraFacing: round(FollowerCamera.facing, 5),
     };
     MachinimaDirector.notify();
+  }
+
+  /**
+   * Add a cue of a type at `t` (default: the playhead), set up for the
+   * controlled character where it stands. Returns its index in the sorted cues.
+   */
+  static addCue(type: MachinimaCueType, t: number = MachinimaDirector.t): number {
+    if (!MachinimaDirector.track) MachinimaDirector.create();
+    MachinimaDirector.checkpoint();
+    const cue = defaultCue(type, t, MachinimaDirector.playerSpot() ?? {});
+    const cues = (MachinimaDirector.track!.cues ??= []);
+    // After any cue at the same time, so cues added in a row run in that order.
+    let index = cues.findIndex((c) => c.t > cue.t);
+    if (index < 0) index = cues.length;
+    cues.splice(index, 0, cue);
+    MachinimaDirector.notify();
+    return index;
+  }
+
+  /** Where the controlled character stands and which way it faces (rotation.z), or null with no character. */
+  static playerSpot(): { pos: Vec3Tuple; facing: number } | null {
+    const pc = GameState.PartyManager?.getCurrentPlayer?.();
+    if (!pc?.position) return null;
+    return {
+      pos: [round(pc.position.x), round(pc.position.y), round(pc.position.z)],
+      facing: round(pc.rotation?.z ?? 0, 5),
+    };
+  }
+
+  /**
+   * Tags a cue can name in this area: the controlled character and party
+   * first (pc, party1, party2), then creatures, doors and placeables. A tag
+   * shared by several objects is listed once with its count.
+   */
+  static sceneTags(): Array<{ tag: string; kind: 'party' | 'creature' | 'door' | 'placeable'; name: string; count: number }> {
+    const out: Array<{ tag: string; kind: 'party' | 'creature' | 'door' | 'placeable'; name: string; count: number }> = [];
+    const pc = GameState.PartyManager?.getCurrentPlayer?.();
+    if (pc) out.push({ tag: 'pc', kind: 'party', name: objectName(pc) || 'Your character', count: 1 });
+    const others = ((GameState.PartyManager as any)?.party ?? []).filter((c: any) => c && c !== pc);
+    others.forEach((c: any, i: number) => out.push({ tag: `party${i + 1}`, kind: 'party', name: objectName(c) || `Party member ${i + 1}`, count: 1 }));
+    const area = GameState.module?.area as any;
+    if (!area) return out;
+    const seen = new Map<string, number>();
+    const lists: Array<[any[] | undefined, 'creature' | 'door' | 'placeable']> = [[area.creatures, 'creature'], [area.doors, 'door'], [area.placeables, 'placeable']];
+    for (const [list, kind] of lists) {
+      for (const object of list ?? []) {
+        const tag = String(object?.getTag?.() ?? object?.tag ?? '').trim();
+        if (!tag) continue;
+        const at = seen.get(tag.toLowerCase());
+        if (at !== undefined) { out[at].count++; continue; }
+        seen.set(tag.toLowerCase(), out.length);
+        out.push({ tag, kind, name: objectName(object), count: 1 });
+      }
+    }
+    return out;
   }
 
   /** Put the controlled character back on the mark, with the chase camera behind them as when it was set. */
@@ -1249,6 +1305,17 @@ function round(n: number, digits = 3): number {
 
 function slug(name: string): string {
   return (name || 'take').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'take';
+}
+
+/** An object's display name, or '' when it has none (a name can be a localized string object). */
+function objectName(object: any): string {
+  try {
+    const name = object?.getName?.();
+    const text = typeof name === 'string' ? name : name?.getValue?.() ?? name?.toString?.();
+    return typeof text === 'string' && text !== '[object Object]' ? text.trim() : '';
+  } catch {
+    return '';
+  }
 }
 
 function warnMissing(cue: MachinimaCue): void {
