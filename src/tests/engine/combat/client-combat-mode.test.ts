@@ -126,4 +126,26 @@ describe('client combat mode', () => {
     updateClientCombatMode(self);
     expect(self.clientCombatMode).toBe(false);
   });
+
+  it('a spell aimed at yourself does not turn combat mode on', () => {
+    const self = makeCreature(1);
+    self.combatData.lastSpellTarget = self; // medpac / self buff out of combat
+    updateClientCombatMode(self);
+    expect(self.clientCombatMode).toBe(false);
+  });
+
+  it('a spell aimed at yourself keeps combat mode on once it is on', () => {
+    const self = makeCreature(1);
+    self.clientCombatMode = true;
+    self.combatData.lastSpellTarget = self; // medpac mid-fight
+    updateClientCombatMode(self);
+    expect(self.clientCombatMode).toBe(true);
+  });
+
+  it('a spell aimed at a living foe turns combat mode on', () => {
+    const self = makeCreature(1);
+    self.combatData.lastSpellTarget = makeCreature(2);
+    updateClientCombatMode(self);
+    expect(self.clientCombatMode).toBe(true);
+  });
 });
