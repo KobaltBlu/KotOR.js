@@ -21,6 +21,7 @@ import type { StaticBlockerGrid } from "@engine/pathfinding/static-blocker-grid"
 import { invalidateStaticBlockerGrid } from "@engine/pathfinding/static-blocker-grid";
 import { AudioLoader } from "@engine/audio/AudioLoader";
 import { EngineMode } from "@engine/enums/engine/EngineMode";
+import { ClientCameraMode } from "@engine/enums/engine/ClientCameraMode";
 import { CExoLocString } from "@core/resource/CExoLocString";
 import { VISObject } from "@core/resource/VISObject";
 import { ITextureLoaderQueuedRef } from "@engine/interface/loaders/ITextureLoaderQueuedRef";
@@ -1501,13 +1502,17 @@ export class Area extends GameObject {
 
   updateRoomVisibility(delta: number = 0){
     const free = GameState.Mode === EngineMode.INGAME || GameState.Mode === EngineMode.FREELOOK;
-    if(this.allRoomsShown && !(this.showAllRooms && free)){
+    // The fly camera leaves the player behind: show every room and let the
+    // frustum cull keep what the camera sees, as a machinima shot does.
+    const flying = (GameState.clientCameraMode | 0) === ClientCameraMode.NAVIGATE;
+    const showAll = (this.showAllRooms || flying) && free;
+    if(this.allRoomsShown && !showAll){
       // Back to the player's VIS set.
       this.allRoomsShown = false;
       this.lastRoom = undefined;
     }
     this.updateVisRooms(delta);
-    if(this.showAllRooms && free){
+    if(showAll){
       for(let i = 0, len = this.rooms.length; i < len; i++){
         const model = this.rooms[i]?.model;
         if(model) model.userData.visActive = true;

@@ -1206,3 +1206,68 @@ $gap: 12px;
 @keyframes mrec-blink { to { opacity: 0.25; } }
 @keyframes mcount-arc { from { stroke-dashoffset: 0; } to { stroke-dashoffset: 339.3; } }
 @keyframes mcount-pop { from { transform: scale(1.25); opacity: 0; } 30% { opacity: 1; } to { transform: scale(1); opacity: 1; } }
+
+// --- camera mode + fly controls -------------------------------------------------
+
+.mcammode { margin-left: 10px; }
+.mseg button:disabled { opacity: 0.4; cursor: default; &:hover { color: $text-2; } }
+
+.mstate.is-idle.is-cam-fly { color: $play; background: rgba($play, 0.12); }
+
+.mafterkey {
+  align-items: center;
+  margin-top: 8px;
+  .mfield-label { flex: none; margin-right: 4px; }
+  .mseg { flex: 1; }
+}
+
+.msteps {
+  margin: 10px 0 14px;
+  padding: 0 0 0 18px;
+  text-align: left;
+  line-height: 1.55;
+  li + li { margin-top: 6px; }
+  strong { color: $text; font-weight: 600; }
+}
+
+// Over the game view, beside the library, while the fly camera is in use.
+.mflyhelp {
+  @include glass;
+  position: absolute;
+  top: $gap;
+  left: $gap;
+  width: 236px;
+  border-radius: 12px;
+  pointer-events: auto;
+  overflow: hidden;
+  animation: mstudio-in 0.22s cubic-bezier(0.2, 0.8, 0.2, 1);
+  .has-library & { left: $pane-w + $gap * 2; }
+}
+.mflyhelp-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  height: 36px;
+  padding: 0 12px;
+  border: 0;
+  background: transparent;
+  color: $play;
+  cursor: pointer;
+  text-align: left;
+  @include focus-ring;
+  &:hover .mflyhelp-toggle { color: $text; }
+}
+.mflyhelp-title { flex: 1; color: $text; font-weight: 600; }
+.mflyhelp-toggle { color: $text-3; font-size: 11px; }
+.mflyhelp-list {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 6px 10px;
+  margin: 0;
+  padding: 4px 12px 12px;
+  border-top: 1px solid $line;
+  padding-top: 10px;
+  dt { display: flex; gap: 3px; flex-wrap: wrap; }
+  dd { margin: 0; color: $text-2; align-self: center; }
+}

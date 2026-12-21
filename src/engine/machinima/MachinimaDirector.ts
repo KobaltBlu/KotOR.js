@@ -5,6 +5,8 @@ import { GameState } from "@engine/runtime/GameState";
 import { GameStateEvents } from "@engine/runtime/GameStateEvents";
 import { EngineMode } from "@engine/enums/engine/EngineMode";
 import { EngineState } from "@engine/enums/engine/EngineState";
+import { ClientCameraMode } from "@engine/enums/engine/ClientCameraMode";
+import { EngineModeController } from "@engine/runtime/EngineModeController";
 import { FollowerCamera } from "@engine/render/FollowerCamera";
 import { GpuAreaView } from "@engine/render/gpu/GpuAreaView";
 import { ActionParameterType } from "@core/enums/actions/ActionParameterType";
@@ -73,8 +75,15 @@ export interface PreviewOptions {
   graphics?: GraphicsOverrides;
 }
 
+/**
+ * Who drives the camera while editing: the game's own chase camera, the fly
+ * camera, or the track (held at a time, previewing or recording).
+ */
+export type DirectorCameraMode = 'player' | 'fly' | 'track';
+
 export interface DirectorStatus {
   state: DirectorState;
+  cameraMode: DirectorCameraMode;
   trackName: string | null;
   t: number;
   duration: number;
@@ -524,10 +533,58 @@ export class MachinimaDirector {
     MachinimaDirector.notify();
   }
 
+  /** Who drives the camera now (see DirectorCameraMode). */
+  static get cameraMode(): DirectorCameraMode {
+    if (MachinimaDirector.state !== 'idle') return 'track';
+    return (GameState.clientCameraMode | 0) === ClientCameraMode.NAVIGATE ? 'fly' : 'player';
+  }
+
+  /**
+   * Hand the camera to the player, the fly camera or the track.
+   * Fly from a held track starts where the track camera was, so a key can be
+   * nudged from its own view. Nothing changes while a take or preview runs.
+   */
+  static setCameraMode(mode: DirectorCameraMode, t: number = MachinimaDirector.t): boolean {
+    const state = MachinimaDirector.state;
+    if (state !== 'idle' && state !== 'scrub') return false;
+    if (mode === 'track') {
+      if (!MachinimaDirector.track?.cameraKeys.length) return false;
+      if ((GameState.clientCameraMode | 0) === ClientCameraMode.NAVIGATE) FollowerCamera.endNavigate();
+      MachinimaDirector.scrub(t);
+      return true;
+    }
+    if (!MachinimaDirector.canDriveCamera()) return false;
+    let pose: { pos: Vector3; quat: Quaternion } | undefined;
+    if (state === 'scrub') {
+      const camera = MachinimaDirector.camera;
+      camera.updateMatrixWorld();
+      pose = { pos: new Vector3(), quat: new Quaternion() };
+      camera.matrixWorld.decompose(pose.pos, pose.quat, new Vector3());
+      MachinimaDirector.release();
+    }
+    const flying = (GameState.clientCameraMode | 0) === ClientCameraMode.NAVIGATE;
+    if (mode === 'player') {
+      if (flying) FollowerCamera.endNavigate();
+      if (GameState.Mode === EngineMode.FREELOOK) EngineModeController.SetEngineMode(EngineMode.INGAME);
+    } else {
+      if (GameState.Mode === EngineMode.FREELOOK) EngineModeController.SetEngineMode(EngineMode.INGAME);
+      if (!flying) FollowerCamera.beginNavigate(false);
+      if (pose) FollowerCamera.placeNavigate(pose.pos, pose.quat);
+    }
+    MachinimaDirector.notify();
+    return true;
+  }
+
+  /** Player and fly cameras only exist in the open world (not menus, dialogs or loads). */
+  private static canDriveCamera(): boolean {
+    return GameState.Mode === EngineMode.INGAME || GameState.Mode === EngineMode.FREELOOK;
+  }
+
   static status(): DirectorStatus {
     const track = MachinimaDirector.track;
     return {
       state: MachinimaDirector.state,
+      cameraMode: MachinimaDirector.cameraMode,
       trackName: track?.name ?? null,
       t: MachinimaDirector.t,
       duration: track && (track.cameraKeys.length || track.camera === 'game') ? trackDuration(track) : 0,
