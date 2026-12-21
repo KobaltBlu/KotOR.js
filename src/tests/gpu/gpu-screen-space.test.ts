@@ -7,7 +7,7 @@
 import { describe, expect, it } from "@jest/globals";
 import { clearScreenBounds, createShaderComposer, expandScreenBounds, glowBlend, GPUCamera, writesSceneNormals } from "@gpu";
 import { Sphere, Vector3 } from "@math";
-import { OCCLUSION_FADE_PIXELS, OCCLUSION_HISTORY_SHARE, OCCLUSION_RADIUS, occlusionDistanceFade, occlusionHistoryShare, REFLECTION_HISTORY_SHARE, reflectionHistoryShare, reflectionScale, screenSpaceNoiseFrame } from "@engine/render/gpu/GpuScreenSpace";
+import { OCCLUSION_FADE_PIXELS, OCCLUSION_HISTORY_SHARE, OCCLUSION_RADIUS, occlusionDistanceFade, occlusionHistoryShare, ENV_LIGHT_LEVEL, heldToEnvmap, REFLECTION_CONE, REFLECTION_HISTORY_SHARE, REFLECTION_PYRAMID_LEVELS, reflectionBlurLevel, reflectionHistoryShare, reflectionScale, screenSpaceNoiseFrame } from "@engine/render/gpu/GpuScreenSpace";
 import odysseyStaticSource from "@engine/render/gpu/shaders/odysseyStatic.wgsl";
 import screenSpaceSource from "@engine/render/gpu/shaders/odysseyScreenSpace.wgsl";
 
@@ -33,14 +33,14 @@ describe("scene normals", () => {
 
     const normals = createShaderComposer().compose(odysseyStaticSource, { ...defines, WRITE_NORMALS: true });
     expect(normals).toContain("@location(1) normals: vec4<f32>");
-    expect(normals).toContain("out.normals = vec4<f32>(surfaceNormal, surfaceReflectivity)");
+    expect(normals).toContain("out.normals = vec4<f32>(normalize(surfaceNormal) * (1.0 + surfaceEnvLight), surfaceReflectivity)");
     expect(normals.match(/@fragment/g)?.length).toBe(1);
   });
 });
 
 describe("screen-space shader", () => {
   it("has every entry point the effect pipelines use", () => {
-    for (const entry of ["vs_main", "fs_occlusion", "fs_occlusion_resolve", "fs_reflection", "fs_reflection_resolve", "fs_composite"]) {
+    for (const entry of ["vs_main", "fs_occlusion", "fs_occlusion_resolve", "fs_downsample", "fs_reflection", "fs_reflection_resolve", "fs_composite"]) {
       expect(screenSpaceSource).toContain(`fn ${entry}(`);
     }
   });
@@ -297,5 +297,41 @@ describe("occlusion floors", () => {
     expect(occlusion).toContain("mix(OCCLUSION_FLOOR, 1.0, occlusion(pixel, p, n))");
     expect(occlusion).toContain("mix(CONTACT_FLOOR, 1.0, contact_shadow(pixel, p, n))");
     expect(constant("OCCLUSION_FLOOR") * constant("CONTACT_FLOOR")).toBeGreaterThanOrEqual(0.3);
+  });
+});
+
+describe("reflections that look like the envmap they replace", () => {
+  it("blur with distance: a hit is read from the pyramid level as wide as the cone", () => {
+    expect(reflectionBlurLevel(0.05, 0.01)).toBe(0);
+    // A 1 m reach at 1 cm a pixel: a 10 cm cone, about 3.3 levels.
+    expect(reflectionBlurLevel(1, 0.01)).toBeCloseTo(Math.log2(10), 5);
+    expect(reflectionBlurLevel(1000, 0.001)).toBe(REFLECTION_PYRAMID_LEVELS);
+    expect(screenSpaceSource).toContain(`const REFLECTION_CONE = ${REFLECTION_CONE};`);
+    expect(screenSpaceSource).toContain(`const REFLECTION_PYRAMID_LEVELS = ${REFLECTION_PYRAMID_LEVELS.toFixed(1)};`);
+    const start = screenSpaceSource.indexOf("fn fs_reflection(");
+    const body = screenSpaceSource.slice(start, screenSpaceSource.indexOf("\n}\n", start));
+    expect(body).toContain("reflection_blur_level(hi, start + r * hi)");
+    expect(body).toContain("textureSampleLevel(colorPyramid, linearSampler, hit.xy, max(level - 1.0, 0.0))");
+  });
+
+  it("are never brighter than the envmap, and keep their colour", () => {
+    const held = heldToEnvmap([4, 2, 1], 0.5);
+    const light = held[0] * 0.2126 + held[1] * 0.7152 + held[2] * 0.0722;
+    expect(light).toBeCloseTo(0.5, 5);
+    expect(held[0] / held[1]).toBeCloseTo(2, 5);
+    // Dimmer than the envmap: left as it is.
+    expect(heldToEnvmap([0.1, 0.1, 0.1], 0.5)).toEqual([0.1, 0.1, 0.1]);
+    expect(heldToEnvmap([1, 1, 1], 0)).toEqual([0, 0, 0]);
+    expect(screenSpaceSource).toContain("held_to_envmap(mix(sharp, soft, min(level, 1.0)), envLight)");
+  });
+
+  it("read the envmap's brightness from the stored normal's length", () => {
+    expect(screenSpaceSource).toContain("let envLight = max(length(stored.xyz) - 1.0, 0.0);");
+    expect(odysseyStaticSource).toContain(`const ENV_LIGHT_LEVEL = ${ENV_LIGHT_LEVEL.toFixed(1)};`);
+    expect(odysseyStaticSource).toContain("textureSampleLevel(envTexture, envSampler, reflected, ENV_LIGHT_LEVEL)");
+    // Every reader normalises the stored normal, so its length is free to carry it.
+    for (const read of screenSpaceSource.matchAll(/\(u\.view \* vec4<f32>\(stored\.xyz, 0\.0\)\)\.xyz/g)) {
+      expect(screenSpaceSource.slice(read.index! - 10, read.index!)).toContain("normalize(");
+    }
   });
 });

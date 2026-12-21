@@ -338,8 +338,16 @@ fn vs_main(input: VertexInput) -> VertexOutput {
 
 // The surface normal and reflectivity shade_fragment settles on, for the
 // scene normals target (WRITE_NORMALS).
+// Envmap mip the brightness screen-space reflections are held to is read
+// from: soft enough to follow the envmap's light, not its texels
+// (GpuScreenSpace.ts: ENV_LIGHT_LEVEL).
+const ENV_LIGHT_LEVEL = 4.0;
+
 var<private> surfaceNormal: vec3<f32>;
 var<private> surfaceReflectivity: f32;
+// How bright the envmap is around the reflected direction (luminance of a
+// soft mip): screen-space reflections are held to it.
+var<private> surfaceEnvLight: f32;
 
 fn shade_fragment(input: VertexOutput) -> vec4<f32> {
   let material = materials[input.materialIndex];
@@ -373,6 +381,7 @@ fn shade_fragment(input: VertexOutput) -> vec4<f32> {
 #endif
   surfaceNormal = n;
   surfaceReflectivity = 0.0;
+  surfaceEnvLight = 0.0;
 #ifdef USE_ENVMAP
   // The envmap mask: how much of the surface is a reflection.
   surfaceReflectivity = 1.0 - textureAlpha;
@@ -385,6 +394,9 @@ fn shade_fragment(input: VertexOutput) -> vec4<f32> {
     env = min(env * material.params5.w, vec3<f32>(1.0));
     surfaceReflectivity = surfaceReflectivity * min(material.params5.w, 1.0);
   }
+  var envLight = textureSampleLevel(envTexture, envSampler, reflected, ENV_LIGHT_LEVEL).rgb;
+  if (material.params7.w > 0.5) { envLight = min(envLight * material.params5.w, vec3<f32>(1.0)); }
+  surfaceEnvLight = clamp(dot(envLight, vec3<f32>(0.2126, 0.7152, 0.0722)), 0.0, 1.0);
 #ifdef USE_PLANAR_REFLECTION
 #ifdef USE_WATER
   let planar = planar_reflection(input.position.xy, n);
@@ -538,7 +550,8 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
 #ifdef WRITE_NORMALS
 struct FragmentOutput {
   @location(0) color: vec4<f32>,
-  // World normal, reflectivity (the opaque effects read these).
+  // World normal, its length 1 + the envmap's brightness (readers normalise
+  // it); a the reflectivity. The opaque effects read these.
   @location(1) normals: vec4<f32>,
 };
 
@@ -546,7 +559,7 @@ struct FragmentOutput {
 fn fs_main(input: VertexOutput) -> FragmentOutput {
   var out: FragmentOutput;
   out.color = shade_fragment(input);
-  out.normals = vec4<f32>(surfaceNormal, surfaceReflectivity);
+  out.normals = vec4<f32>(normalize(surfaceNormal) * (1.0 + surfaceEnvLight), surfaceReflectivity);
   return out;
 }
 #else
