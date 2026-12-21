@@ -133,3 +133,38 @@ export function floorTriangles(rooms: ReadonlyArray<{ collisionManager?: { walkm
   }
   return Float32Array.from(out);
 }
+
+const turnAxis = new Vector3(0, 0, 1);
+const turnQuat = new Quaternion();
+
+/**
+ * Turn a key to face `heading` from above (radians from +x), keeping its
+ * tilt and roll. A fixed rotation turns about the vertical; an aim point
+ * swings round the key at the same distance. A key aimed at a tag follows
+ * the object, so it cannot be turned (returns false).
+ */
+export function turnKeyTo(key: CameraKey, heading: number): boolean {
+  const current = keyHeading(key);
+  if (current === undefined) return false;
+  const delta = heading - current;
+  const look = key.look as Record<string, unknown>;
+  if ('quat' in look) {
+    const q = look.quat as number[];
+    turnQuat.setFromAxisAngle(turnAxis, delta).multiply(scratchQuat.set(q[0], q[1], q[2], q[3]).normalize());
+    look.quat = [round5(turnQuat.x), round5(turnQuat.y), round5(turnQuat.z), round5(turnQuat.w)];
+    return true;
+  }
+  if ('point' in look) {
+    const p = look.point as number[];
+    const dx = p[0] - key.pos[0];
+    const dy = p[1] - key.pos[1];
+    const cos = Math.cos(delta);
+    const sin = Math.sin(delta);
+    look.point = [round3(key.pos[0] + dx * cos - dy * sin), round3(key.pos[1] + dx * sin + dy * cos), p[2]];
+    return true;
+  }
+  return false;
+}
+
+const round3 = (n: number) => Math.round(n * 1000) / 1000;
+const round5 = (n: number) => Math.round(n * 100000) / 100000;

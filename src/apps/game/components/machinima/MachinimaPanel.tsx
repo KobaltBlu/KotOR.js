@@ -403,6 +403,12 @@ export const MachinimaPanel: React.FC = () => {
     }, `move:${index}`);
   };
 
+  /** From the map: the key's turn handle dragged round (tilt and roll stay). */
+  const turnKeyOnMap = (index: number, heading: number) => {
+    if (busy) return;
+    editTrack((t) => { const key = t.cameraKeys[index]; if (key) KotOR.turnKeyTo(key, heading); }, `turn:${index}`);
+  };
+
   const setCameraMode = (next: DirectorCameraMode) => guard(() => {
     blurUi();
     if (!Director().setCameraMode(next, liveT)) {
@@ -1078,10 +1084,11 @@ export const MachinimaPanel: React.FC = () => {
           holding={state !== 'idle'}
           onSelectKey={selectKeyOnMap}
           onMoveKey={moveKeyOnMap}
+          onTurnKey={turnKeyOnMap}
         />
         {!keys.length && <p className="mmap-empty">Add keys to see the camera path</p>}
       </div>
-      <footer className="mmap-foot">Drag a key to move it · Wheel zooms · Drag to pan · Double-click to fit</footer>
+      <footer className="mmap-foot">Drag a key to move it, its white handle to turn it · Wheel zooms · Drag to pan · Double-click to fit</footer>
     </div>
   );
 

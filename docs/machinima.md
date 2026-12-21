@@ -29,7 +29,7 @@ For how to direct, shoot, edit and review footage with these tools, see the prod
   - each key with where it looks
   - the camera at the playhead (blue) and the camera on screen now (green)
   - the party, with the controlled character in white
-  Click a key to hold the camera on it, or drag it to move it; its height stays. The wheel zooms, dragging pans and a double-click fits the view. A drag undoes as one step.
+  Click a key to hold the camera on it, or drag it to move it; its height stays. Drag the white handle at the tip of the selected key's view to turn it; its tilt and roll stay, and a key aimed at an object can't be turned. The game view follows while you drag. The wheel zooms, dragging pans and a double-click fits the view. A drag undoes as one step.
 - Every room is drawn while flying, not just the ones the player's room can see, so the fly camera can leave the player behind.
 - **Set mark here** stores where the player character stands and which way the chase camera faces. Every take puts the character back on that mark before the countdown.
 - During a take the panel shrinks to a strip. In OBS mode it hides completely.

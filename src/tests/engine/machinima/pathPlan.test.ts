@@ -5,7 +5,7 @@
  */
 import { describe, expect, it } from '@jest/globals';
 import { Quaternion, Vector3 } from '@math';
-import { boundsOf, floorTriangles, headingOf, horizontalFov, keyHeading, samplePath } from '@engine/machinima/pathPlan';
+import { boundsOf, floorTriangles, headingOf, horizontalFov, keyHeading, samplePath, turnKeyTo } from '@engine/machinima/pathPlan';
 
 const level = (yawDeg: number): [number, number, number, number] => {
   // A level camera turned yawDeg from facing +x: it looks down its -z, so start from a look along +x.
@@ -89,5 +89,32 @@ describe('floor and bounds', () => {
     expect(b).toEqual({ minX: -3, minY: 2, maxX: 1, maxY: 5 });
     expect(boundsOf([10, -1], b)).toEqual({ minX: -3, minY: -1, maxX: 10, maxY: 5 });
     expect(boundsOf([])).toBeUndefined();
+  });
+});
+
+describe('turnKeyTo', () => {
+  it('turns a fixed rotation about the vertical, keeping its tilt', () => {
+    const tilted = new Quaternion(...level(0)).multiply(new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), -0.3));
+    const k = key(0, 0, 0, { look: { quat: [tilted.x, tilted.y, tilted.z, tilted.w] } });
+    const before = new Vector3(0, 0, -1).applyQuaternion(tilted);
+    expect(turnKeyTo(k, Math.PI / 2)).toBe(true);
+    expect(keyHeading(k)).toBeCloseTo(Math.PI / 2, 3);
+    const q = k.look.quat as number[];
+    const after = new Vector3(0, 0, -1).applyQuaternion(new Quaternion(q[0], q[1], q[2], q[3]));
+    expect(after.z).toBeCloseTo(before.z, 3);
+  });
+
+  it('swings an aim point round the key at the same distance and height', () => {
+    const k = key(0, 1, 1, { look: { point: [4, 1, 3] } });
+    expect(turnKeyTo(k, Math.PI)).toBe(true);
+    expect(k.look.point[0]).toBeCloseTo(-2, 3);
+    expect(k.look.point[1]).toBeCloseTo(1, 3);
+    expect(k.look.point[2]).toBe(3);
+  });
+
+  it('leaves a key aimed at a tag alone', () => {
+    const k = key(0, 0, 0, { look: { tag: 'bastila' } });
+    expect(turnKeyTo(k, 1)).toBe(false);
+    expect(k.look).toEqual({ tag: 'bastila' });
   });
 });
