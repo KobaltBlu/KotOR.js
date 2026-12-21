@@ -34,6 +34,7 @@ import {
   applyWorldOriginPose,
   beginWorldSpaceAnimationPose,
   endWorldSpaceAnimationPose,
+  type WorldSpaceAnimationPose,
   isWorldDialogStuntAnimation,
 } from '@engine/module/animation/world-space-dialog-animation';
 import { resolveDebilitatedCreatureAnimation } from '@engine/module/animation/resolveDebilitatedCreatureAnimation';
@@ -739,7 +740,7 @@ export class CreatureAnimationService {
     const model = this.host.model;
     if(!model) return;
     if(this.host.worldSpaceAnimationPose){
-      endWorldSpaceAnimationPose(model, this.host.worldSpaceAnimationPose);
+      this.endWorldSpaceAnimation(this.host.worldSpaceAnimationPose);
     }
     this.host.worldSpaceAnimationPose = beginWorldSpaceAnimationPose(model, animation);
     this.updateWorldSpaceAnimationPose();
@@ -762,8 +763,28 @@ export class CreatureAnimationService {
       applyWorldOriginPose(model, this.host.container);
       return;
     }
-    endWorldSpaceAnimationPose(model, pose);
+    this.endWorldSpaceAnimation(pose);
     this.host.worldSpaceAnimationPose = undefined;
+  }
+
+  /**
+   * Give the model its own pose back after a world-space clip. The clip's
+   * nodes still hold its area coordinates, and talk, listen and pause don't
+   * key all of them (`cutscenedummy` above all), so they go back to the rest
+   * pose too; left as they were, the body is drawn the creature's own
+   * position away from where it stands.
+   */
+  private endWorldSpaceAnimation(pose: WorldSpaceAnimationPose){
+    const model = this.host.model;
+    if(!model) return;
+    endWorldSpaceAnimationPose(model, pose);
+    if(pose.animation instanceof OdysseyModelAnimation){
+      const current = model.animationManager?.currentAnimation;
+      model.animationManager?.resetNodesKeyedBy(
+        pose.animation,
+        current instanceof OdysseyModelAnimation ? current : undefined,
+      );
+    }
   }
 
   dialogPlayAnimation(data: SWAnimation = {} as SWAnimation){

@@ -41,7 +41,7 @@ function stuntman() {
   const model: any = {
     position: new Vector3(),
     quaternion: new Quaternion(),
-    animationManager: { currentAnimation: undefined as unknown },
+    animationManager: { currentAnimation: undefined as unknown, resetNodesKeyedBy: jest.fn() },
     playAnimation: jest.fn((anim: unknown) => { model.animationManager.currentAnimation = anim; }),
   };
   return { container, model };
@@ -103,6 +103,25 @@ describe("world-space dialog CUT animations", () => {
     service.updateWorldSpaceAnimationPose();
     expect(model.position.length()).toBe(0);
     expect(model.quaternion.w).toBe(1);
+    expect(host.worldSpaceAnimationPose).toBeUndefined();
+    // The clip's nodes go back to rest too: its area coordinates stay on
+    // nodes the next animation doesn't key.
+    expect(model.animationManager.resetNodesKeyedBy).toHaveBeenCalledWith(clip, undefined);
+  });
+
+  it("hands the next animation its own nodes when it takes over from a w clip", () => {
+    const { container, model } = stuntman();
+    const clip = Object.create(OdysseyModelAnimation.prototype) as OdysseyModelAnimation;
+    const listen = Object.create(OdysseyModelAnimation.prototype) as OdysseyModelAnimation;
+    const host: any = { model, container, speed: 0, action: undefined, dialogAnimation: undefined };
+    setDefaultRuntimeContext(createTestRuntimeContext({ getMode: () => EngineMode.DIALOG } as any));
+    const service = new CreatureAnimationService(host);
+    service.dialogPlayOdysseyAnimation(clip, 1201);
+    service.updateDialogAnimation();
+
+    model.animationManager.currentAnimation = listen;
+    service.updateWorldSpaceAnimationPose();
+    expect(model.animationManager.resetNodesKeyedBy).toHaveBeenCalledWith(clip, listen);
     expect(host.worldSpaceAnimationPose).toBeUndefined();
   });
 

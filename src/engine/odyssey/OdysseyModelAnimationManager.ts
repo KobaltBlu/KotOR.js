@@ -760,6 +760,46 @@ export class OdysseyModelAnimationManager {
     this._boundAnimations = new WeakMap();
   }
 
+  /**
+   * Put each node that `anim` moves or turns back to the pose the model file
+   * gives it. A clip leaves its last keys on its nodes, and a later clip
+   * that doesn't key a node never moves it back. Channels that `keep` keys
+   * are left alone, since that clip poses them itself.
+   */
+  resetNodesKeyedBy(anim: OdysseyModelAnimation, keep?: OdysseyModelAnimation): void {
+    if(!anim || !this.model) return;
+    const kept = new Set<string>();
+    if(keep && keep !== anim){
+      for(const boundNode of this.getBoundAnimation(keep).nodes){
+        if(!boundNode.target) continue;
+        for(const bc of boundNode.controllers){
+          kept.add(boundNode.target.uuid + ':' + bc.controller?.type);
+        }
+      }
+    }
+    const bound = this.getBoundAnimation(anim);
+    for(const boundNode of bound.nodes){
+      const node = boundNode.target;
+      const rest = node?.odysseyModelNode;
+      if(!node || !rest) continue;
+      let moved = false;
+      for(const bc of boundNode.controllers){
+        const type = bc.controller?.type;
+        if(kept.has(node.uuid + ':' + type)) continue;
+        if(type === OdysseyModelControllerType.Position){
+          node.position.set(rest.position.x, rest.position.y, rest.position.z);
+          moved = true;
+        }else if(type === OdysseyModelControllerType.Orientation){
+          node.quaternion.set(rest.quaternion.x, rest.quaternion.y, rest.quaternion.z, rest.quaternion.w);
+          moved = true;
+        }
+      }
+      if(moved){
+        this.markNodeTransformDirty(node);
+      }
+    }
+  }
+
   private getBoundAnimation(anim: OdysseyModelAnimation): BoundAnimation {
     if(!this._boundAnimations){
       this._boundAnimations = new WeakMap();
