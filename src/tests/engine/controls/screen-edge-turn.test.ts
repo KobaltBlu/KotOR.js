@@ -38,7 +38,7 @@ describe('screen-edge camera turn wiring', () => {
   const { srcPath } = require('@/tests/helpers/paths');
   it('returns before turning unless the game holds pointer lock', () => {
     const src: string = fs.readFileSync(srcPath('engine', 'controls', 'IngameControls.ts'), 'utf8');
-    const body = src.match(/\n {2}updateScreenEdgeCameraTurn\(\)\{[\s\S]*?\n {2}\}\n/)?.[0] ?? '';
+    const body = src.match(/\r?\n {2}updateScreenEdgeCameraTurn\(\)\{[\s\S]*?\r?\n {2}\}\r?\n/)?.[0] ?? '';
     const gate = body.indexOf('if(!Mouse.lockedForGame()){');
     expect(gate).toBeGreaterThan(-1);
     expect(gate).toBeLessThan(body.indexOf('FollowerCamera.turning = true'));
