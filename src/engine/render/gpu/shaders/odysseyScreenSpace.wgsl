@@ -14,6 +14,12 @@
 //   blades and other additive light, which write no depth) on the way; rgb
 //   the light to add, already scaled, a the share of the surface the
 //   reflection replaces.
+// - fs_reflection_resolve (under temporal AA): blends the half-size
+//   reflection into its own history, reprojected through the reflected point
+//   (where the ray hit) so the reflection stays put as the camera moves, kept
+//   only where the surface is the same distance away and clipped to this
+//   frame's neighbourhood; also writes the guide (view distance and a normal
+//   from the depth) the composite upsamples by.
 // - fs_composite: drawn into the forward pass with blending
 //   src * 1 + dst * src.a: rgb adds the reflection, alpha scales what is
 //   there by the occlusion and by the share the reflection replaces (glow
@@ -43,7 +49,9 @@ struct ScreenUniforms {
   inverseViewProjection: mat4x4<f32>,
   // Last frame's view-projection.
   previousViewProjection: mat4x4<f32>,
-  // x share of this frame in the occlusion history, y 1 = no usable history.
+  // x share of this frame in the occlusion history, y 1 = no usable
+  // occlusion history, z share of this frame in the reflection history,
+  // w 1 = no usable reflection history.
   temporal: vec4<f32>,
   // uv min (xy) and max (zw) of where the glow layer can hold light; empty
   // (min > max) when nothing glows. March steps outside it skip the glow.
@@ -60,6 +68,13 @@ struct ScreenUniforms {
 @group(0) @binding(7) var historyTexture: texture_2d<f32>;
 // rgb additive light, a the nearest one's depth (the clear value where none).
 @group(0) @binding(8) var glowTexture: texture_2d<f32>;
+// Each reflection pixel's hit distance along its ray (< 0: no hit).
+@group(0) @binding(9) var reflectionHitTexture: texture_2d<f32>;
+// Last frame's resolved reflection and guide.
+@group(0) @binding(10) var reflectionHistoryTexture: texture_2d<f32>;
+@group(0) @binding(11) var guideHistoryTexture: texture_2d<f32>;
+// This frame's guide: r view distance (0 for the sky), gba view normal.
+@group(0) @binding(12) var guideTexture: texture_2d<f32>;
 
 const OCCLUSION_SAMPLES = 12u;
 const CONTACT_STEPS = 12u;
@@ -135,6 +150,12 @@ fn view_normal(pixel: vec2<i32>, p: vec3<f32>) -> vec3<f32> {
   if (dot(stored.xyz, stored.xyz) > 0.01) {
     return normalize((u.view * vec4<f32>(stored.xyz, 0.0)).xyz);
   }
+  return depth_normal(pixel, p);
+}
+
+// A view-space normal from the depth around the pixel (the smaller step on
+// each axis, so an edge next door does not bend it).
+fn depth_normal(pixel: vec2<i32>, p: vec3<f32>) -> vec3<f32> {
   let px = view_position(pixel + vec2<i32>(1, 0)) - p;
   let nx = p - view_position(pixel - vec2<i32>(1, 0));
   let py = view_position(pixel + vec2<i32>(0, 1)) - p;
@@ -304,21 +325,32 @@ fn fs_occlusion_resolve(@builtin(position) position: vec4<f32>) -> @location(0) 
   return vec4<f32>(mix(history.r, current, share), distance, 0.0, 1.0);
 }
 
+struct ReflectionOutput {
+  // rgb the light to add, a the share of the surface it replaces.
+  @location(0) reflection: vec4<f32>,
+  // How far along the ray it hit (< 0: no hit), for reprojecting it.
+  @location(1) hit: vec4<f32>,
+};
+
+fn no_reflection() -> ReflectionOutput {
+  return ReflectionOutput(vec4<f32>(0.0), vec4<f32>(-1.0));
+}
+
 @fragment
-fn fs_reflection(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
+fn fs_reflection(@builtin(position) position: vec4<f32>) -> ReflectionOutput {
   // The reflection target may be smaller: work at the matching full-size pixel.
   let pixel = vec2<i32>(position.xy * u.depth.z);
   let stored = textureLoad(normalsTexture, clamp(pixel, vec2<i32>(0), depth_size() - 1), 0);
-  if (stored.a < 0.01) { return vec4<f32>(0.0); }
+  if (stored.a < 0.01) { return no_reflection(); }
   let depth = load_depth(pixel);
-  if (is_background(depth)) { return vec4<f32>(0.0); }
+  if (is_background(depth)) { return no_reflection(); }
   let p = view_position_at(pixel_uv(pixel), depth);
   let n = view_normal(pixel, p);
   let v = normalize(p);
   let r = reflect(v, n);
   // Rays back toward the camera find nothing on screen.
   let facing = 1.0 - smoothstep(0.2, 0.7, r.z);
-  if (facing <= 0.0) { return vec4<f32>(0.0); }
+  if (facing <= 0.0) { return no_reflection(); }
   let maxDistance = u.reflection.z;
   let thickness = u.reflection.w;
   let noise = pixel_noise(pixel, u.occlusion.w);
@@ -380,7 +412,7 @@ fn fs_reflection(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f3
   }
   // Glow is seen directly (it has no back faces or sky to doubt).
   let glowAdd = glow * facing * stored.a * u.reflection.y;
-  if (hitAt < 0.0) { return vec4<f32>(glowAdd, 0.0); }
+  if (hitAt < 0.0) { return ReflectionOutput(vec4<f32>(glowAdd, 0.0), vec4<f32>(-1.0)); }
   // Narrow the hit down between the last miss and the hit.
   var lo = previous;
   var hi = hitAt;
@@ -400,7 +432,70 @@ fn fs_reflection(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f3
   let edge = min(min(hit.x, 1.0 - hit.x), min(hit.y, 1.0 - hit.y));
   let confidence = facing * backFace * smoothstep(0.0, 0.08, edge) * (1.0 - smoothstep(0.6, 1.0, hi / maxDistance));
   let share = clamp(confidence * stored.a * u.reflection.y, 0.0, 1.0);
-  return vec4<f32>(color * share + glowAdd, share);
+  return ReflectionOutput(vec4<f32>(color * share + glowAdd, share), vec4<f32>(select(-1.0, hi, share > 0.0)));
+}
+
+// uv (xy) and view distance (z) a view-space point had last frame.
+fn previous_uv(p: vec3<f32>) -> vec3<f32> {
+  let world = u.inverseViewProjection * (u.projection * vec4<f32>(p, 1.0));
+  let previous = u.previousViewProjection * vec4<f32>(world.xyz / world.w, 1.0);
+  return vec3<f32>(previous.x / previous.w * 0.5 + 0.5, 0.5 - previous.y / previous.w * 0.5, previous.w);
+}
+
+struct ResolveOutput {
+  @location(0) reflection: vec4<f32>,
+  // r view distance (0 for the sky), gba view normal from the depth.
+  @location(1) guide: vec4<f32>,
+};
+
+@fragment
+fn fs_reflection_resolve(@builtin(position) position: vec4<f32>) -> ResolveOutput {
+  let q = vec2<i32>(position.xy);
+  let size = vec2<i32>(textureDimensions(reflectionTexture));
+  let pixel = clamp(vec2<i32>(position.xy * u.depth.z), vec2<i32>(0), depth_size() - 1);
+  let current = textureLoad(reflectionTexture, q, 0);
+  let hit = textureLoad(reflectionHitTexture, q, 0).r;
+  let depth = load_depth(pixel);
+  let uv = pixel_uv(pixel);
+  let p = view_position_at(uv, depth);
+  // Where the surface was last frame, and where what it reflects appeared:
+  // the reflection sits as far behind the surface, along the view ray, as
+  // the ray travelled to its hit.
+  let surface = previous_uv(p);
+  var reflected = surface;
+  if (hit > 0.0) { reflected = previous_uv(p + normalize(p) * hit); }
+  let history = textureSampleLevel(reflectionHistoryTexture, linearSampler, reflected.xy, 0.0);
+  // The nearest guide texel: distances must not blend across an edge.
+  let guideHistory = textureLoad(guideHistoryTexture, clamp(vec2<i32>(floor(surface.xy * vec2<f32>(size))), vec2<i32>(0), size - 1), 0);
+  var out: ResolveOutput;
+  out.reflection = current;
+  if (is_background(depth)) {
+    out.guide = vec4<f32>(0.0);
+    return out;
+  }
+  out.guide = vec4<f32>(-p.z, depth_normal(pixel, p));
+  // This frame's spread around the pixel bounds what the history may hold.
+  var lo = current;
+  var hi = current;
+  for (var y = -1; y <= 1; y++) {
+    for (var x = -1; x <= 1; x++) {
+      let c = textureLoad(reflectionTexture, clamp(q + vec2<i32>(x, y), vec2<i32>(0), size - 1), 0);
+      lo = min(lo, c);
+      hi = max(hi, c);
+    }
+  }
+  // The same surface: as far away as it was, give or take the slope across
+  // a pixel or two. Anything else (uncovered, moved) starts over.
+  let tolerance = 0.02 * surface.z + pixel_footprint(p) * 4.0 * u.depth.z;
+  let onScreen = all(reflected.xy >= vec2<f32>(0.0)) && all(reflected.xy <= vec2<f32>(1.0))
+    && all(surface.xy >= vec2<f32>(0.0)) && all(surface.xy <= vec2<f32>(1.0));
+  let same = guideHistory.r > 0.0 && abs(guideHistory.r - surface.z) < tolerance;
+  if (u.temporal.w > 0.5 || !onScreen || !same) { return out; }
+  // Moving reflections lean on the current frame (less lag).
+  let motion = length((reflected.xy - uv) * u.viewport.xy);
+  let share = clamp(u.temporal.z + motion * 0.02, u.temporal.z, 0.5);
+  out.reflection = mix(clamp(history, lo, hi), current, share);
+  return out;
 }
 
 // Occlusion averaged over a 3x3 block of the pixels at a similar depth.
@@ -444,6 +539,37 @@ fn smoothed_reflection(pixel: vec2<i32>, depth: f32) -> vec4<f32> {
   return sum / max(weight, 1e-4);
 }
 
+// The half-size reflection brought up to this pixel: the four nearest
+// reflection pixels, weighted by distance as a bilinear filter would and by
+// how alike their surface is (view distance and normal), so a reflection
+// does not bleed onto the surface in front of it or the one behind.
+fn upsampled_reflection(pixel: vec2<i32>, depth: f32) -> vec4<f32> {
+  let size = vec2<i32>(textureDimensions(reflectionTexture));
+  let uv = (vec2<f32>(pixel) + 0.5) * u.viewport.zw;
+  let p = view_position_at(pixel_uv(pixel), depth);
+  let n = depth_normal(pixel, p);
+  let texel = uv * vec2<f32>(size) - 0.5;
+  let base = vec2<i32>(floor(texel));
+  let f = texel - floor(texel);
+  let tolerance = 0.05 + pixel_footprint(p) * 4.0 * u.depth.z;
+  var sum = vec4<f32>(0.0);
+  var weight = 0.0;
+  for (var y = 0; y <= 1; y++) {
+    for (var x = 0; x <= 1; x++) {
+      let q = clamp(base + vec2<i32>(x, y), vec2<i32>(0), size - 1);
+      let bilinear = select(1.0 - f.x, f.x, x == 1) * select(1.0 - f.y, f.y, y == 1);
+      let guide = textureLoad(guideTexture, q, 0);
+      let near = 1.0 / (1.0 + abs(guide.r + p.z) / tolerance);
+      let facing = pow(max(dot(guide.yzw, n), 0.0), 8.0);
+      let w = bilinear * near * facing;
+      sum += textureLoad(reflectionTexture, q, 0) * w;
+      weight += w;
+    }
+  }
+  if (weight < 1e-4) { return textureSampleLevel(reflectionTexture, linearSampler, uv, 0.0); }
+  return sum / weight;
+}
+
 @fragment
 fn fs_composite(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
   let pixel = vec2<i32>(position.xy);
@@ -459,8 +585,7 @@ fn fs_composite(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32
     if (u.depth.w > 0.5) {
       reflection = smoothed_reflection(pixel, depth);
     } else {
-      let uv = (vec2<f32>(pixel) + 0.5) * u.viewport.zw;
-      reflection = textureSampleLevel(reflectionTexture, linearSampler, uv, 0.0);
+      reflection = upsampled_reflection(pixel, depth);
     }
     add = reflection.rgb;
     keep = keep * (1.0 - clamp(reflection.a, 0.0, 1.0));
