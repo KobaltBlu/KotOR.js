@@ -923,12 +923,12 @@ export const MachinimaPanel: React.FC = () => {
         <div className="mswitches">
           <Switch label="Hide HUD" hint="Clean frames" checked={options.hideHud ?? true} disabled={!track}
             onChange={(v) => editTrack((t) => { t.options = { ...(t.options ?? {}), hideHud: v }; })} />
-          <Switch label="Game audio" hint="Mixed into the WebM" checked={audio && !options.frameStep} disabled={mode !== 'builtin' || !!options.frameStep} onChange={setAudio} />
-          <Switch label="Frame by frame" hint="Smooth at any size; slower, no audio" checked={!!options.frameStep} disabled={!track || mode !== 'builtin'}
+          <Switch label="Game audio" hint={options.frameStep ? 'Saved beside the video as a WAV' : 'Mixed into the WebM'} checked={audio} disabled={mode !== 'builtin'} onChange={setAudio} />
+          <Switch label="Frame by frame" hint="Smooth at any size; slower" checked={!!options.frameStep} disabled={!track || mode !== 'builtin'}
             onChange={(v) => editTrack((t) => { t.options = { ...(t.options ?? {}), frameStep: v }; })} />
         </div>
         {options.frameStep && mode === 'builtin' && (
-          <p className="mnote">The game steps exactly one frame at a time while recording, however long each takes to draw, and saves an IVF video (open it in VLC or convert it with ffmpeg). The game's sound is rendered in step and saved beside it as a WAV that starts on the first frame.</p>
+          <p className="mnote">The game steps exactly one frame at a time while recording, however long each takes to draw, and saves an IVF video (open it in VLC or convert it with ffmpeg).{audio ? " The game's sound is rendered in step and saved beside it as a WAV that starts on the first frame." : ' Game audio is off, so the take is silent.'}</p>
         )}
       </Section>
 
