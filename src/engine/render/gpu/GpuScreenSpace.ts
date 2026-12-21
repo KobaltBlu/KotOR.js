@@ -94,6 +94,33 @@ export function occlusionHistoryShare(temporal: boolean): number {
  */
 export const REFLECTION_HISTORY_SHARE = 0.15;
 
+/**
+ * Half-width of a reflected cone per metre the ray travelled. The stock
+ * envmaps are soft, so a reflection standing in for one blurs with
+ * distance: a hit is read from the colour pyramid level as wide as the cone.
+ */
+export const REFLECTION_CONE = 0.05;
+/** Half-size levels in the colour pyramid reflections are read from. */
+export const REFLECTION_PYRAMID_LEVELS = 4;
+/**
+ * Envmap mip the surface shader reads the brightness screen-space
+ * reflections are held to from (soft: the envmap's light, not its texels).
+ */
+export const ENV_LIGHT_LEVEL = 4;
+
+/** Pyramid level (0 full size) whose texels are as wide as the cone at a hit `footprint` metres per pixel away. */
+export function reflectionBlurLevel(travelled: number, footprint: number): number {
+  const width = 2 * REFLECTION_CONE * travelled;
+  return Math.min(Math.max(Math.log2(Math.max(width / footprint, 1)), 0), REFLECTION_PYRAMID_LEVELS);
+}
+
+/** A hit's colour held to the envmap brightness (luminance) it stands in for. */
+export function heldToEnvmap(color: [number, number, number], envLight: number): [number, number, number] {
+  const light = color[0] * 0.2126 + color[1] * 0.7152 + color[2] * 0.0722;
+  const scale = Math.min(1, envLight / Math.max(light, 1e-4));
+  return [color[0] * scale, color[1] * scale, color[2] * scale];
+}
+
 export function reflectionHistoryShare(temporal: boolean): number {
   return temporal ? REFLECTION_HISTORY_SHARE : 1;
 }
@@ -143,11 +170,14 @@ export class GpuScreenSpace implements OpaqueEffect {
   private guideHistory: Texture | null = null;
   private hasReflectionHistory = false;
   private reflectionResolvePipeline: GPURenderPipeline | null = null;
+  /** The opaque colour at half size and below, for soft reflections. */
+  private pyramid: Texture | null = null;
+  private downsamplePipeline: GPURenderPipeline | null = null;
   private occlusionPipeline: GPURenderPipeline | null = null;
   private reflectionPipeline: GPURenderPipeline | null = null;
   private readonly compositePipelines = new Map<string, GPURenderPipeline>();
   private glowFallback: Texture | null = null;
-  private groups: { key: string; occlusion: GPUBindGroup; resolve: GPUBindGroup; reflection: GPUBindGroup; reflectionResolve: GPUBindGroup; composite: Map<GPURenderPipeline, GPUBindGroup> } | null = null;
+  private groups: { key: string; occlusion: GPUBindGroup; resolve: GPUBindGroup; reflection: GPUBindGroup; reflectionResolve: GPUBindGroup; downsample: GPUBindGroup[]; composite: Map<GPURenderPipeline, GPUBindGroup> } | null = null;
   private inputs: OpaqueEffectInputs | null = null;
   private frame = 0;
   private readonly _view = new Vector3();
@@ -198,6 +228,16 @@ export class GpuScreenSpace implements OpaqueEffect {
     }
     this.previousViewProjection.copy(inputs.camera.viewProjectionMatrix);
     if (reflectionOn) {
+      for (let level = 0; level < this.pyramid!.handle.mipLevelCount; level++) {
+        const down = encoder.beginRenderPass({
+          label: 'screen-space-reflection-pyramid',
+          colorAttachments: [{ view: this.pyramid!.createView({ baseMipLevel: level, mipLevelCount: 1 }), loadOp: 'clear', clearValue: { r: 0, g: 0, b: 0, a: 0 }, storeOp: 'store' }],
+        });
+        down.setPipeline(this.downsamplePipeline!);
+        down.setBindGroup(0, this.groups!.downsample[level]);
+        down.draw(3);
+        down.end();
+      }
       const pass = encoder.beginRenderPass({
         label: 'screen-space-reflection',
         colorAttachments: [
@@ -314,6 +354,13 @@ export class GpuScreenSpace implements OpaqueEffect {
     this.reflectionHistory = copy('screen-space-reflection-history');
     this.guideHistory = copy('screen-space-reflection-guide-history');
     this.hasReflectionHistory = false;
+    this.pyramid = new Texture(this.device, {
+      label: 'screen-space-reflection-pyramid',
+      size: [Math.max(1, width >> 1), Math.max(1, height >> 1)],
+      mipLevelCount: Math.min(REFLECTION_PYRAMID_LEVELS, Math.floor(Math.log2(Math.max(1, Math.min(width, height) >> 1))) + 1),
+      format: 'rgba16float',
+      usage: TextureUsage.RENDER_ATTACHMENT | TextureUsage.TEXTURE_BINDING,
+    });
     this.groups = null;
     this.occlusionPipeline ??= this.device.createRenderPipeline({
       label: 'screen-space-occlusion',
@@ -336,6 +383,13 @@ export class GpuScreenSpace implements OpaqueEffect {
       fragment: { module: this.module, entryPoint: 'fs_reflection', targets: [{ format: 'rgba16float' }, { format: 'r16float' }] },
       primitive: { topology: 'triangle-list' },
     });
+    this.downsamplePipeline ??= this.device.createRenderPipeline({
+      label: 'screen-space-reflection-pyramid',
+      layout: 'auto',
+      vertex: { module: this.module, entryPoint: 'vs_main' },
+      fragment: { module: this.module, entryPoint: 'fs_downsample', targets: [{ format: 'rgba16float' }] },
+      primitive: { topology: 'triangle-list' },
+    });
     this.reflectionResolvePipeline ??= this.device.createRenderPipeline({
       label: 'screen-space-reflection-resolve',
       layout: 'auto',
@@ -352,6 +406,7 @@ export class GpuScreenSpace implements OpaqueEffect {
     this.reflectionHistory?.dispose();
     this.guide?.dispose();
     this.guideHistory?.dispose();
+    this.pyramid?.dispose();
   }
 
   private ensureGroups(inputs: OpaqueEffectInputs): void {
@@ -392,8 +447,18 @@ export class GpuScreenSpace implements OpaqueEffect {
           { binding: 2, resource: normals },
           { binding: 3, resource: inputs.color.createView() },
           { binding: 8, resource: glow.createView() },
+          { binding: 6, resource: this.sampler },
+          { binding: 13, resource: this.pyramid!.createView() },
         ],
       }),
+      downsample: Array.from({ length: this.pyramid!.handle.mipLevelCount }, (_, level) => this.device.createBindGroup({
+        label: 'screen-space-reflection-pyramid',
+        layout: this.downsamplePipeline!.getBindGroupLayout(0),
+        entries: [
+          { binding: 6, resource: this.sampler },
+          { binding: 14, resource: level === 0 ? inputs.color.createView() : this.pyramid!.createView({ baseMipLevel: level - 1, mipLevelCount: 1 }) },
+        ],
+      })),
       reflectionResolve: this.device.createBindGroup({
         label: 'screen-space-reflection-resolve',
         layout: this.reflectionResolvePipeline!.getBindGroupLayout(0),

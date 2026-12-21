@@ -14,6 +14,9 @@
 //   blades and other additive light, which write no depth) on the way; rgb
 //   the light to add, already scaled, a the share of the surface the
 //   reflection replaces.
+// - fs_downsample: halves the opaque colour into a short mip pyramid, which
+//   reflection hits are read from at a level that matches the width of the
+//   reflected cone there (a far hit is softer, as the envmaps are).
 // - fs_reflection_resolve (under temporal AA): blends the half-size
 //   reflection into its own history, reprojected through the reflected point
 //   (where the ray hit) so the reflection stays put as the camera moves, kept
@@ -75,6 +78,10 @@ struct ScreenUniforms {
 @group(0) @binding(11) var guideHistoryTexture: texture_2d<f32>;
 // This frame's guide: r view distance (0 for the sky), gba view normal.
 @group(0) @binding(12) var guideTexture: texture_2d<f32>;
+// The opaque colour at half size and below (REFLECTION_PYRAMID_LEVELS mips).
+@group(0) @binding(13) var colorPyramid: texture_2d<f32>;
+// What fs_downsample halves.
+@group(0) @binding(14) var downsampleSource: texture_2d<f32>;
 
 const OCCLUSION_SAMPLES = 12u;
 const CONTACT_STEPS = 12u;
@@ -88,6 +95,11 @@ const OCCLUSION_FLOOR = 0.5;
 const CONTACT_FLOOR = 0.6;
 const REFLECTION_STEPS = 40u;
 const REFINE_STEPS = 5u;
+// Half-width of the reflected cone per metre travelled (GpuScreenSpace.ts:
+// REFLECTION_CONE), and how many half-size levels the colour pyramid has
+// (REFLECTION_PYRAMID_LEVELS).
+const REFLECTION_CONE = 0.05;
+const REFLECTION_PYRAMID_LEVELS = 4.0;
 // Glow is thin (a blade is a few pixels across on screen): it is looked for
 // at points along each march step no more than GLOW_PIXEL_STEP pixels apart,
 // at least GLOW_SUBSTEPS and at most GLOW_MAX_SUBSTEPS of them. A fixed count
@@ -325,6 +337,28 @@ fn fs_occlusion_resolve(@builtin(position) position: vec4<f32>) -> @location(0) 
   return vec4<f32>(mix(history.r, current, share), distance, 0.0, 1.0);
 }
 
+// Each texel the average of the four below it.
+@fragment
+fn fs_downsample(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
+  // A texel's centre lands between the four source texels it covers.
+  let uv = position.xy * 2.0 / vec2<f32>(textureDimensions(downsampleSource));
+  return textureSampleLevel(downsampleSource, linearSampler, uv, 0.0);
+}
+
+// Pyramid level (full size 0) whose texels are as wide as the reflected
+// cone where a ray travelled `travelled` to the point p.
+fn reflection_blur_level(travelled: f32, p: vec3<f32>) -> f32 {
+  let width = 2.0 * REFLECTION_CONE * travelled;
+  return clamp(log2(max(width / pixel_footprint(p), 1.0)), 0.0, REFLECTION_PYRAMID_LEVELS);
+}
+
+// The hit's colour held to the surface's envmap brightness: a reflection
+// may be as bright as the envmap it stands in for, never brighter.
+fn held_to_envmap(color: vec3<f32>, envLight: f32) -> vec3<f32> {
+  let light = dot(color, vec3<f32>(0.2126, 0.7152, 0.0722));
+  return color * min(1.0, envLight / max(light, 1e-4));
+}
+
 struct ReflectionOutput {
   // rgb the light to add, a the share of the surface it replaces.
   @location(0) reflection: vec4<f32>,
@@ -428,7 +462,12 @@ fn fs_reflection(@builtin(position) position: vec4<f32>) -> ReflectionOutput {
   // A hit on a back face or the sky shows nothing true.
   let hitNormal = view_normal(hitPixel, view_position(hitPixel));
   let backFace = select(1.0, 0.0, dot(hitNormal, r) > 0.3);
-  let color = textureLoad(colorTexture, clamp(hitPixel, vec2<i32>(0), vec2<i32>(textureDimensions(colorTexture)) - 1), 0).rgb;
+  let sharp = textureLoad(colorTexture, clamp(hitPixel, vec2<i32>(0), vec2<i32>(textureDimensions(colorTexture)) - 1), 0).rgb;
+  let level = reflection_blur_level(hi, start + r * hi);
+  let soft = textureSampleLevel(colorPyramid, linearSampler, hit.xy, max(level - 1.0, 0.0)).rgb;
+  // The surface's envmap brightness rides in the stored normal's length.
+  let envLight = max(length(stored.xyz) - 1.0, 0.0);
+  let color = held_to_envmap(mix(sharp, soft, min(level, 1.0)), envLight);
   let edge = min(min(hit.x, 1.0 - hit.x), min(hit.y, 1.0 - hit.y));
   let confidence = facing * backFace * smoothstep(0.0, 0.08, edge) * (1.0 - smoothstep(0.6, 1.0, hi / maxDistance));
   let share = clamp(confidence * stored.a * u.reflection.y, 0.0, 1.0);
