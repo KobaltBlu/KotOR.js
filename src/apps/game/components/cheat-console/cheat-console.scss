@@ -548,12 +548,59 @@
     margin-top: 2px;
   }
 
-  .console-pad-axes {
-    font-family: monospace;
-    font-size: 0.7rem;
+  .console-pad-item-meta {
+    display: block;
     color: var(--panel-dim);
-    word-break: break-all;
+    font-size: 0.65rem;
   }
+
+  .console-pad-warn {
+    font-size: 0.7rem;
+    margin: 4px 0 6px;
+    padding: 4px 6px;
+    border-left: 2px solid rgba(var(--panel-accent-rgb), 0.8);
+  }
+
+  .console-pad-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.7rem;
+    margin: 4px 0 8px;
+
+    th, td {
+      text-align: left;
+      padding: 1px 4px;
+      border-bottom: 1px solid rgba(var(--panel-accent-rgb), 0.15);
+    }
+
+    th {
+      color: var(--panel-dim);
+      font-weight: normal;
+    }
+
+    td:nth-child(1), td:nth-child(3), td:nth-child(4) {
+      font-variant-numeric: tabular-nums;
+    }
+
+    tr.held td {
+      background: rgba(var(--panel-accent-rgb), 0.25);
+    }
+  }
+
+  .console-pad-log {
+    font-family: monospace;
+    font-size: 0.68rem;
+    max-height: 160px;
+    overflow-y: auto;
+    border: 1px solid rgba(var(--panel-accent-rgb), 0.3);
+    padding: 3px 5px;
+    margin-bottom: 8px;
+
+    .time {
+      color: var(--panel-dim);
+    }
+  }
+
 
   // —— TSL theme ——
   &.TSL {

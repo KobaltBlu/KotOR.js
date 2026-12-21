@@ -47,38 +47,48 @@ export class KeyInput {
   }
 
   update(gamePad: Gamepad, delta = 0){
+    if( gamePad instanceof Gamepad && gamePad.buttons[this.buttonIndex] ){
+      this.updateDown(!!gamePad.buttons[this.buttonIndex].pressed, delta);
+      return;
+    }
     this.pressed = false;
     this.repeating = false;
     this.pDown = this.down;
-    if( gamePad instanceof Gamepad ){
-      if( gamePad.buttons[this.buttonIndex] ){
-        this.down = gamePad.buttons[this.buttonIndex].pressed;
+  }
 
-        //If the key is pressed, but was previously not pressed then set the pressed value to true
-        if( !this.pDown && this.down ){
+  /**
+   * Run press / repeat detection on a held state worked out elsewhere (for
+   * example a D-pad read from a hat axis).
+   */
+  updateDown(down: boolean, delta = 0){
+    this.pressed = false;
+    this.repeating = false;
+    this.pDown = this.down;
+    this.down = down;
+
+    //If the key is pressed, but was previously not pressed then set the pressed value to true
+    if( !this.pDown && this.down ){
+      this.pressed = true;
+    }
+
+    if( this.down && this.repeatEnabled ){
+      this.repeatTimer += delta;
+      this.reapeatSpeed = Math.floor(this.repeatTimer / AnalogInput.RepeatThreshold) < 5 ? 1 : 2;
+      if( this.repeatTimer >= KeyInput.RepeatThreshold ){
+        if( !this.repeatPulseTimer ){
           this.pressed = true;
-        }
-
-        if( this.down && this.repeatEnabled ){
-          this.repeatTimer += delta;
-          this.reapeatSpeed = Math.floor(this.repeatTimer / AnalogInput.RepeatThreshold) < 5 ? 1 : 2;
-          if( this.repeatTimer >= KeyInput.RepeatThreshold ){
-            if( !this.repeatPulseTimer ){
-              this.pressed = true;
-              this.repeating = true;
-              this.repeatPulseTimer += delta;
-            }else{
-              this.repeatPulseTimer += delta;
-              if( this.repeatPulseTimer >= (0.1 / this.reapeatSpeed) ){
-                this.repeatPulseTimer = 0;
-              }
-            }
-          }
+          this.repeating = true;
+          this.repeatPulseTimer += delta;
         }else{
-          this.repeatTimer = 0;
-          this.repeatPulseTimer = 0;
+          this.repeatPulseTimer += delta;
+          if( this.repeatPulseTimer >= (0.1 / this.reapeatSpeed) ){
+            this.repeatPulseTimer = 0;
+          }
         }
       }
+    }else{
+      this.repeatTimer = 0;
+      this.repeatPulseTimer = 0;
     }
   }
 

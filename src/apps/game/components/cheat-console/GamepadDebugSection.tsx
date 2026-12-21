@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import * as KotOR from "@apps/game/KotOR";
 
 const GLYPH_CHOICES: { value: number; label: string }[] = [
@@ -38,6 +38,109 @@ const Trigger: React.FC<{ label: string; value: number }> = ({ label, value }) =
     <div className="console-pad-caption">{label}</div>
   </div>
 );
+
+const LOG_LIMIT = 40;
+
+interface LogEntry {
+  id: number;
+  time: string;
+  text: string;
+}
+
+function describeEvent(e: KotOR.PadInputEvent): string {
+  const action = e.action ? ` (${e.action})` : '';
+  if(e.kind === 'axis'){
+    const hat = e.hat ? ` = ${e.hat}` : '';
+    return `axis ${e.index} → ${e.value.toFixed(3)}${hat}${action}`;
+  }
+  return `button ${e.index} ${e.kind === 'press' ? 'pressed' : 'released'} (value ${e.value.toFixed(2)})${action}`;
+}
+
+/**
+ * Every raw button and axis of the active pad with its index, value and the
+ * game action it drives, plus a log of changes. Shows whether the D-pad comes
+ * in as buttons 12-15 or as an axis.
+ */
+const PadInputInspector: React.FC<{ active: KotOR.ActivePadDebugState }> = ({ active }) => {
+  const [log, setLog] = useState<LogEntry[]>([]);
+  const prev = useRef<{ key: string; pressed?: boolean[]; axes?: number[] }>({ key: '' });
+  const nextId = useRef(0);
+
+  useEffect(() => {
+    const key = `${active.index}|${active.id}`;
+    if(prev.current.key !== key){
+      prev.current = { key };
+    }
+    const { events, axes } = KotOR.diffPadInputs(prev.current.pressed, prev.current.axes, active.buttons, active.axisStates);
+    prev.current.pressed = active.buttons.map((b) => b.pressed);
+    prev.current.axes = axes;
+    if(!events.length) return;
+    const time = new Date().toLocaleTimeString(undefined, { hour12: false });
+    const added = events.map((e) => ({ id: nextId.current++, time, text: describeEvent(e) }));
+    setLog((old) => [...added.reverse(), ...old].slice(0, LOG_LIMIT));
+  }, [active]);
+
+  const held = (['up', 'down', 'left', 'right'] as const).filter((d) => active.dpadHeld[d]);
+  const nonStandard = active.mapping !== 'standard';
+
+  return (
+    <div className="console-pad-inspector">
+      <div className="console-submenu-row">
+        <span className="console-submenu-label">Input Inspector</span>
+      </div>
+      <div className="console-pad-meta">
+        D-pad read from <b>{active.dpadSourceText}</b> · held {held.length ? held.join(', ') : 'none'}
+      </div>
+      {nonStandard && (
+        <div className="console-pad-warn">
+          The browser has no standard layout for this pad, so button and axis numbers are the pad's own
+          and may not match the game actions listed. A D-pad on an axis shows up in the axis table.
+        </div>
+      )}
+      <table className="console-pad-table">
+        <thead>
+          <tr><th>Btn</th><th>Name</th><th>Held</th><th>Value</th><th>Game action</th></tr>
+        </thead>
+        <tbody>
+          {active.buttons.map((b) => (
+            <tr key={b.index} className={b.pressed ? 'held' : ''}>
+              <td>{b.index}</td>
+              <td>{b.name}</td>
+              <td>{b.pressed ? 'yes' : ''}</td>
+              <td>{b.value.toFixed(2)}</td>
+              <td>{b.action || '—'}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <table className="console-pad-table">
+        <thead>
+          <tr><th>Axis</th><th>Raw value</th><th>Game action</th></tr>
+        </thead>
+        <tbody>
+          {active.axisStates.map((a) => (
+            <tr key={a.index} className={Math.abs(a.value) > 0.2 && Math.abs(a.value) <= 1.01 ? 'held' : ''}>
+              <td>{a.index}</td>
+              <td>{a.value.toFixed(4)}{a.hat !== undefined ? ` (${a.hat})` : ''}</td>
+              <td>{a.action || '—'}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <div className="console-submenu-row">
+        <span className="console-submenu-label">Input Log</span>
+        <button type="button" className="console-btn console-btn-small" onClick={() => setLog([])} disabled={!log.length}>
+          Clear
+        </button>
+      </div>
+      <div className="console-pad-log" role="log" aria-live="off">
+        {log.length === 0
+          ? <div className="console-warp-empty">Press buttons or move sticks to log them.</div>
+          : log.map((l) => <div key={l.id}><span className="time">{l.time}</span> {l.text}</div>)}
+      </div>
+    </div>
+  );
+};
 
 /**
  * Live controller readout for the debug console: connected pads, which one
@@ -118,6 +221,9 @@ export const GamepadDebugSection: React.FC = () => {
               aria-pressed={p.active}
             >
               [{p.index}] {p.id}
+              <span className="console-pad-item-meta">
+                mapping {p.mapping === 'standard' ? 'standard' : `${p.mapping} (not standard)`} · {p.buttonCount} buttons · {p.axisCount} axes
+              </span>
             </button>
           ))}
         </div>
@@ -145,9 +251,7 @@ export const GamepadDebugSection: React.FC = () => {
               </span>
             ))}
           </div>
-          <div className="console-pad-axes">
-            axes {active.axes.map((v) => v.toFixed(2)).join(' ')}
-          </div>
+          <PadInputInspector active={active} />
         </>
       )}
 

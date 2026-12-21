@@ -1,6 +1,7 @@
 import { AnalogInput } from "@engine/controls/AnalogInput";
 import { KeyInput } from "@engine/controls/KeyInput";
 import { detectPadFamily, type PadFamily } from "@engine/controls/gamepad-glyphs";
+import { DpadReader, type DpadSource } from "@engine/controls/padDpad";
 
 /** Radial dead zone for both sticks (fraction of full deflection). */
 export const STICK_DEADZONE = 0.15;
@@ -66,6 +67,11 @@ export class GamePad {
   /** Button family of the current pad (drives on-screen button symbols). */
   family: PadFamily = 'xbox';
 
+  /** Finds the D-pad on pads that report it on an axis instead of buttons 12-15. */
+  dpad = new DpadReader();
+  /** Where the D-pad was read from on the last update. */
+  dpadSource: DpadSource = { kind: 'buttons' };
+
   constructor(){
     this.gamePad = undefined;
     this.controlsMapped = false;
@@ -126,10 +132,12 @@ export class GamePad {
       this.button_back.update(this.gamePad, delta);
       this.button_start.update(this.gamePad, delta);
 
-      this.button_d_up.update(this.gamePad, delta);
-      this.button_d_down.update(this.gamePad, delta);
-      this.button_d_left.update(this.gamePad, delta);
-      this.button_d_right.update(this.gamePad, delta);
+      const dpad = this.dpad.read(this.gamePad);
+      this.dpadSource = dpad.source;
+      this.button_d_up.updateDown(dpad.state.up, delta);
+      this.button_d_down.updateDown(dpad.state.down, delta);
+      this.button_d_left.updateDown(dpad.state.left, delta);
+      this.button_d_right.updateDown(dpad.state.right, delta);
 
       this.stick_l.update(this.gamePad, delta);
       const left = radialDeadZone(this.stick_l_x.readRaw(this.gamePad), this.stick_l_y.readRaw(this.gamePad));
