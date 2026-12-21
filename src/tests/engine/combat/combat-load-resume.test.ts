@@ -226,4 +226,36 @@ describe('CombatRound mid-load duel / schedule recovery', () => {
 
     expect(round.roundStarted).toBe(false);
   });
+  it('does not make a creature its own target when the save names it as the dodge target', () => {
+    const owner = makeCreature(7001);
+    const round = owner.combatRound as CombatRound;
+    round.roundStarted = true;
+    round.scheduledActionList = [];
+    round.dodgeTargetObjectId = 7001;
+    round.masterIDObjectId = 7001;
+
+    round.resolveObjectReferences();
+    round.recoverEmptyOrInvalidScheduleAfterLoad();
+
+    expect(owner.combatData.lastAttackTarget).toBeUndefined();
+    expect(owner.combatData.lastAttemptedAttackTarget).toBeUndefined();
+    expect(round.attackTarget).not.toBe(owner);
+    expect(round.roundStarted).toBe(false);
+  });
+
+  it('skips a dead saved target and ends the round', () => {
+    const owner = makeCreature(7101);
+    const corpse = makeCreature(7102);
+    corpse.isDead = () => true;
+    const round = owner.combatRound as CombatRound;
+    round.roundStarted = true;
+    round.scheduledActionList = [];
+    round.dodgeTarget = corpse;
+
+    round.recoverEmptyOrInvalidScheduleAfterLoad();
+
+    expect(owner.combatData.lastAttackTarget).toBeUndefined();
+    expect(round.roundStarted).toBe(false);
+  });
+
 });

@@ -734,7 +734,6 @@ export class Creature extends GameObject {
   _pendingListeningPatterns: any[] | undefined = undefined;
   _pendingAnimation: number | undefined = undefined;
   _pendingEquipmentEntries: any[] | undefined = undefined;
-  _pendingCombatRoundStarted: boolean | undefined = undefined;
 
   constructor ( gff = new GFFObject() ) {
     super(gff);
@@ -4529,14 +4528,6 @@ export class Creature extends GameObject {
       }
       this.loadSoundSet();
 
-
-      if((this as any)._pendingCombatRoundStarted){
-        // CombatState is not persisted; a restored active round must re-enter
-        // combat after registration so its timers and end-round hooks resume.
-        this.setCombatState(true, ExcitedDurationRow.Damage);
-        this.setExcitedState(ExcitedDurationRow.Damage);
-        (this as any)._pendingCombatRoundStarted = undefined;
-      }
 
       // After CombatInfo fromStruct: rebind equip DWORDs to live item objects.
       this.rebindCombatInfoEquipIds();
