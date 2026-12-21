@@ -37,6 +37,9 @@ export interface SessionOptions {
 /** Longest step a single tick may take, so a hitch does not skip a chunk of the move. */
 export const MAX_TICK = 0.25;
 
+/** How far before the start point a cue still counts as on it (cue times are kept to the millisecond). */
+const CUE_START_EPSILON = 1e-4;
+
 export class MachinimaSession {
   phase: SessionPhase = 'idle';
   /** Seconds into the take. */
@@ -75,8 +78,8 @@ export class MachinimaSession {
   private go(): void {
     this.phase = 'playing';
     this.t = Math.max(0, Math.min(this.options.startAt ?? 0, this.duration));
-    // Cues before the start point were "already" fired; one exactly at 0 fires on the first frame.
-    this.lastCueT = this.t > 0 ? this.t : -Infinity;
+    // Cues before the start point were "already" fired; one exactly on it fires on the first frame.
+    this.lastCueT = this.t > 0 ? this.t - CUE_START_EPSILON : -Infinity;
     this.handlers.onGo?.();
     this.frame();
   }

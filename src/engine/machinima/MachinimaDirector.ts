@@ -13,6 +13,7 @@ import { GpuAreaView } from "@engine/render/gpu/GpuAreaView";
 import { ActionParameterType } from "@core/enums/actions/ActionParameterType";
 import { GameObjectConstant } from "@core/enums/module/GameObjectConstant";
 import { resolveScriptAnimationConstant } from "@engine/module/animation/resolveScriptAnimationConstant";
+import { ModuleCreatureAnimState } from "@core/enums/module/ModuleCreatureAnimState";
 import {
   DEFAULT_FOV, newTrack, trackDuration, trackOptions, validateTrack,
   type CameraKey, type MachinimaCue, type MachinimaCueType, type MachinimaTrack, type MarkEquipment, type Vec3Tuple,
@@ -156,6 +157,8 @@ export class MachinimaDirector {
   private static readonly redoStack: string[] = [];
   private static lastEdit: { group: string; at: number } | null = null;
   private static savedAs: string | null = null;
+  /** Animations started by cues, until their action ends (see updateCueAnims). */
+  private static readonly cueAnims: Array<{ object: any; action: any; anim: number }> = [];
 
   // --- tracks ---------------------------------------------------------------
 
@@ -881,6 +884,7 @@ export class MachinimaDirector {
     MachinimaDirector.keepWorldRunning();
     MachinimaDirector.session?.tick(real);
     MachinimaDirector.updateRamps(real);
+    MachinimaDirector.updateCueAnims();
     if (MachinimaDirector.drivesCamera()) {
       if (MachinimaDirector.placedThisTick) {
         // The area culled against this camera already; keep it for the draw.
@@ -1025,6 +1029,7 @@ export class MachinimaDirector {
       GpuAreaView.hideCursor = saved.hideCursor;
     }
     MachinimaDirector.saved = null;
+    MachinimaDirector.endCueAnims();
     MachinimaDirector.timeScaleRamp = null;
     MachinimaDirector.letterboxRamp = null;
     MachinimaDirector.lookOverride = null;
@@ -1088,6 +1093,33 @@ export class MachinimaDirector {
     if (snapshot && GameState.iniConfig) restoreGraphics(GameState.iniConfig, snapshot);
   }
 
+  /**
+   * An animation a cue started ends with its action: one cycle, or the cue's
+   * hold. A looping one would otherwise go on playing, so put the object back
+   * to standing (or its combat stance) once the action is gone.
+   */
+  private static updateCueAnims(): void {
+    const list = MachinimaDirector.cueAnims;
+    for (let i = list.length - 1; i >= 0; i--) {
+      const entry = list[i];
+      if (entry.object?.actionQueue?.includes?.(entry.action)) continue;
+      list.splice(i, 1);
+      stopCueAnim(entry.object, entry.anim);
+    }
+  }
+
+  /** Stop animations that cues started (on one object, or all of them), now. */
+  static endCueAnims(object?: any): void {
+    const list = MachinimaDirector.cueAnims;
+    for (let i = list.length - 1; i >= 0; i--) {
+      const entry = list[i];
+      if (object && entry.object !== object) continue;
+      list.splice(i, 1);
+      if (entry.object?.actionQueue?.includes?.(entry.action)) entry.object.actionQueue.clearAction?.(entry.action);
+      stopCueAnim(entry.object, entry.anim);
+    }
+  }
+
   private static updateRamps(dt: number): void {
     const ts = MachinimaDirector.timeScaleRamp;
     if (ts) {
@@ -1143,11 +1175,17 @@ export class MachinimaDirector {
         case 'anim': {
           const object = MachinimaDirector.findObject(cue.tag);
           if (!object || typeof object.actionQueue?.addFront !== 'function') return warnMissing(cue);
+          const anim = resolveScriptAnimationConstant(cue.anim);
+          // A new animation on the same object takes over from one a cue left running.
+          MachinimaDirector.endCueAnims(object);
           const action = new GameState.ActionFactory.ActionPlayAnimation();
-          action.setParameter(0, ActionParameterType.INT, resolveScriptAnimationConstant(cue.anim));
+          action.setParameter(0, ActionParameterType.INT, anim);
           action.setParameter(1, ActionParameterType.FLOAT, cue.speed ?? 1);
           action.setParameter(2, ActionParameterType.FLOAT, cue.duration ?? 0);
           object.actionQueue.addFront(action);
+          // A looping animation keeps playing after its action ends; watch it so it can stop.
+          MachinimaDirector.cueAnims.push({ object, action, anim });
+          MachinimaDirector.hook();
           return;
         }
         case 'flourish': {
@@ -1371,6 +1409,15 @@ function objectName(object: any): string {
     return typeof text === 'string' && text !== '[object Object]' ? text.trim() : '';
   } catch {
     return '';
+  }
+}
+
+/** Put an object back to standing if it is still in an animation a cue started. */
+function stopCueAnim(object: any, anim: number): void {
+  if (!object) return;
+  if (object.overlayAnimationState?.animationIndex === anim) object.resetOverlayAnimationState?.();
+  if (object.animationState?.index === anim && typeof object.setAnimationState === 'function') {
+    object.setAnimationState(object.combatData?.combatState ? ModuleCreatureAnimState.READY : ModuleCreatureAnimState.PAUSE);
   }
 }
 

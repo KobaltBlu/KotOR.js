@@ -401,4 +401,13 @@ describe('MachinimaSession', () => {
     run(s, 1.5);
     expect(cues).toEqual([3]);
   });
+
+  it('a preview from a cue\'s own time fires that cue', () => {
+    const cues: number[] = [];
+    const s = new MachinimaSession(track({ cues: [{ t: 1, type: 'fade', dir: 'out' }, { t: 2, type: 'fade', dir: 'in' }, { t: 3, type: 'fade', dir: 'out' }] }), { onCue: (c) => cues.push(c.t) }, { startAt: 2 });
+    s.start();
+    expect(cues).toEqual([2]);
+    run(s, 1.5);
+    expect(cues).toEqual([2, 3]);
+  });
 });

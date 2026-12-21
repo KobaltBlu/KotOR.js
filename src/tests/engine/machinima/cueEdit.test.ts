@@ -113,3 +113,67 @@ describe('MachinimaDirector.sceneTags', () => {
     (GameState as any).module = undefined;
   });
 });
+
+describe('animation cues stop when their action ends', () => {
+  const makeCreature = () => {
+    const queue: any[] = [];
+    (queue as any).addFront = (a: any) => queue.unshift(a);
+    (queue as any).clearAction = (a: any) => { const i = queue.indexOf(a); if (i >= 0) queue.splice(i, 1); };
+    const creature: any = {
+      actionQueue: queue,
+      animationState: { index: 0 },
+      overlayAnimationState: { animationIndex: -1 },
+      combatData: { combatState: false },
+      setAnimationState: jest.fn((index: number) => { creature.animationState = { index }; }),
+      resetOverlayAnimationState: jest.fn(() => { creature.overlayAnimationState = { animationIndex: -1 }; }),
+    };
+    return creature;
+  };
+
+  beforeEach(() => {
+    class ActionPlayAnimation { params: any[] = []; setParameter(i: number, _t: number, v: any) { this.params[i] = v; } }
+    (GameState as any).ActionFactory = { ActionPlayAnimation };
+    (GameState as any).GameObjectManager = { GetObjectByTag: (tag: string) => (tag === 'dancer' ? dancer : undefined) };
+    dancer = makeCreature();
+    MachinimaDirector.endCueAnims();
+  });
+  let dancer: any;
+
+  it('puts a looping animation back to standing once the action is done', () => {
+    MachinimaDirector.runCue({ t: 0, type: 'anim', tag: 'dancer', anim: 16 });
+    const action = dancer.actionQueue[0];
+    const dance = action.params[0];
+    dancer.animationState = { index: dance };
+    MachinimaDirector.update(0.016);
+    expect(dancer.setAnimationState).not.toHaveBeenCalled();
+
+    dancer.actionQueue.clearAction(action);
+    MachinimaDirector.update(0.016);
+    expect(dancer.animationState.index).not.toBe(dance);
+    expect(dancer.setAnimationState).toHaveBeenCalledTimes(1);
+  });
+
+  it('leaves the object alone if something else has taken over', () => {
+    MachinimaDirector.runCue({ t: 0, type: 'anim', tag: 'dancer', anim: 16 });
+    dancer.animationState = { index: 12345 };
+    dancer.actionQueue.length = 0;
+    MachinimaDirector.update(0.016);
+    expect(dancer.setAnimationState).not.toHaveBeenCalled();
+  });
+
+  it('stops at once when the take ends, clearing the action and an overlay', () => {
+    MachinimaDirector.runCue({ t: 0, type: 'anim', tag: 'dancer', anim: 5 });
+    const talk = dancer.actionQueue[0].params[0];
+    dancer.overlayAnimationState = { animationIndex: talk };
+    MachinimaDirector.endCueAnims();
+    expect(dancer.actionQueue).toHaveLength(0);
+    expect(dancer.resetOverlayAnimationState).toHaveBeenCalled();
+  });
+
+  it('a second animation on the same object replaces the first', () => {
+    MachinimaDirector.runCue({ t: 0, type: 'anim', tag: 'dancer', anim: 16 });
+    MachinimaDirector.runCue({ t: 1, type: 'anim', tag: 'dancer', anim: 105 });
+    expect(dancer.actionQueue).toHaveLength(1);
+    expect(dancer.actionQueue[0].params[0]).not.toBe(16);
+  });
+});

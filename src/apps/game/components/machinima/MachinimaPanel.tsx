@@ -275,9 +275,12 @@ export const MachinimaPanel: React.FC = () => {
     });
   }, [mode, audio, refresh, report, toast]);
 
+  /** Preview from the playhead; from the start when it is at (or past) the end. */
   const preview = useCallback(() => {
     if (!playable(Director().track)) return;
-    guard(() => { blurUi(); Director().preview().catch(report); });
+    const at = Director().t;
+    const from = at > 0 && at < Director().status().duration - 0.05 ? at : 0;
+    guard(() => { blurUi(); Director().preview({ from }).catch(report); });
   }, [report]);
 
   const togglePreview = useCallback(() => {
@@ -1004,7 +1007,7 @@ export const MachinimaPanel: React.FC = () => {
           <IconButton title="Go to start" onClick={() => scrub(0)} disabled={!keys.length}><IconToStart /></IconButton>
           <IconButton title="Previous key ([)" onClick={() => jumpKey(-1)} disabled={!keys.length}><IconPrevKey /></IconButton>
           <button type="button" className={`mplay${previewing ? ' is-playing' : ''}`} onClick={togglePreview} disabled={!keys.length}
-            title={previewing ? 'Stop preview (Shift+F9)' : 'Preview (Shift+F9)'}>
+            title={previewing ? 'Stop preview (Shift+F9)' : 'Preview from the playhead (Shift+F9)'}>
             {previewing ? <IconStop size={15} /> : <IconPlay size={15} />}
           </button>
           <IconButton title="Next key (])" onClick={() => jumpKey(1)} disabled={!keys.length}><IconNextKey /></IconButton>

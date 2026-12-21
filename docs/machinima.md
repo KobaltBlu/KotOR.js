@@ -11,7 +11,7 @@ For how to direct, shoot, edit and review footage with these tools, see the prod
 - **Ctrl+Shift+M** shows or hides it, or open the game with `?machinima=1`.
 - While it is open:
   - **F9** records
-  - **Shift+F9** previews
+  - **Shift+F9** previews from the playhead (from the start when the playhead is at the end). A cue exactly on the playhead fires; earlier ones do not.
   - **Esc** stops, or with nothing running, leaves the fly camera
   - **K** adds a key from the current view
   - **Delete** removes the selected key or cue
@@ -97,7 +97,7 @@ World units are metres with Z up. Times are seconds from the start of the take, 
 - Each cue fires once, when the take reaches its time.
 - `walkTo`, `move`, `anim` and `face` act on any tag, or on `pc`. When several objects share a tag, `tag#n` picks the nth one, counting from 0 (`"SithPatrol023#1"` is the second guard of a patrol pair).
 - Background extras: a `move` cue at `t: 0` followed by a `walkTo` puts each walker on a start mark and sends it to an end mark. Both passes of a before/after then show the same crowd, which the module's own wandering would not.
-- **`anim`** takes NWScript `ANIMATION_*` numbers, or engine ids from 10000 up.
+- **`anim`** takes NWScript `ANIMATION_*` numbers, or engine ids from 10000 up. A looping animation plays for `duration` seconds (default one cycle), then the object goes back to standing. Stopping or ending a preview or take stops it at once, and a second `anim` cue on the same object replaces the first.
 - **`flourish`** draws the creature's weapons with their flourish, which ignites a lightsaber. `hold` keeps them drawn for that many seconds; without it the blade powers down after the game's own short combat stance.
 - **`facing`** values are radians in the engine's yaw (`rotation.z`). `face` can instead take `toward`, a point or a tag.
 - **`timeScale`** is the world speed: 1 is normal, 0.3 is slow motion. The camera itself always runs in real time.
