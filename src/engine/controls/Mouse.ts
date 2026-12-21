@@ -399,6 +399,11 @@ export class Mouse {
     }
   }
 
+  /** The game holds pointer lock for play (not only for a camera drag): the cursor is the game's own. */
+  static lockedForGame(): boolean {
+    return Mouse.pointerLock && Mouse.pointerLockMode === 'game';
+  }
+
   /** The software cursor hides while the mouse is locked for a camera drag only. */
   static lockedForLook(): boolean {
     return Mouse.pointerLock && Mouse.pointerLockMode === 'look';

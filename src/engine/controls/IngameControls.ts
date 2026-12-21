@@ -1994,8 +1994,16 @@ export class IngameControls {
    * Turn when the cursor is within screenFramePercentage of the left/right
    * viewport edge (min 2px). Skip while over GUI so floating target-menu
    * clicks are not invalidated by camera motion.
+   *
+   * Only while the game holds pointer lock: the cursor is then the game's and
+   * stops at the frame. Without it the browser's cursor reaches the edge on
+   * its way out of the window or onto a page panel, and should not turn the
+   * camera.
    */
   updateScreenEdgeCameraTurn(){
+    if(!Mouse.lockedForGame()){
+      return;
+    }
     // No pointer seen yet: the cursor waits in the middle, not at 0,0 on the left edge.
     if(!Mouse.placed){
       Mouse.centre();
