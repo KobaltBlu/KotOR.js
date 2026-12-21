@@ -1,6 +1,6 @@
 /**
- * A bashed door plays its dead animation, and two seconds later is removed
- * from the area unless it leads to another area.
+ * A bashed door swings open (or plays a dead animation if its model has one),
+ * and two seconds later is removed from the area unless it leads to another area.
  * @jest-environment node
  */
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
@@ -8,6 +8,7 @@ import { GameState } from '@engine/runtime/GameState';
 import { DOOR_DESTROY_DELAY_SEC, Door } from '@engine/module/Door';
 import { ModuleDoorOpenState } from '@core/enums/module/ModuleDoorOpenState';
 import { ModuleDoorAnimState } from '@core/enums/module/ModuleDoorAnimState';
+import { GpuOdysseyModel } from '@engine/render/gpu/GpuOdysseyModel';
 
 const addEvent = jest.fn();
 const getFutureTimeFromSeconds = jest.fn((s: number) => ({ pauseDay: 1, pauseTime: s * 1000 }));
@@ -44,6 +45,46 @@ describe('bashed door', () => {
     door.setOpenState(ModuleDoorOpenState.DESTROYED, true);
     expect(door.setAnimationState).toHaveBeenCalledWith(ModuleDoorAnimState.DEAD);
     expect(door.alsoOpenState).toBe(ModuleDoorOpenState.DESTROYED);
+  });
+
+  it('keeps swinging open when its model has no dead animation', () => {
+    const door = makeDoor();
+    const model = Object.create(GpuOdysseyModel.prototype);
+    Object.defineProperty(model, 'odysseyAnimations', {
+      value: ['opening1', 'opened1', 'closed'].map((name) => ({ name })),
+    });
+    door.model = model;
+    door.setOpenState(ModuleDoorOpenState.DESTROYED, true);
+    expect(door.setAnimationState).not.toHaveBeenCalled();
+    expect(door.alsoOpenState).toBe(ModuleDoorOpenState.DESTROYED);
+  });
+
+  it('unlocks, stops taking damage and opens away from the basher at 0 HP', () => {
+    const door = makeDoor();
+    const basher = {};
+    door.combatData = { lastDamager: basher };
+    door.plot = false;
+    door.locked = true;
+    door.getHP = () => 0;
+    door.setLocked = jest.fn((value: boolean) => { door.locked = value; });
+    door.openDoor = jest.fn();
+    door.onDamaged();
+    expect(door.plot).toBe(true);
+    expect(door.locked).toBe(false);
+    expect(door.openDoor).toHaveBeenCalledWith(basher);
+    door.onDamaged();
+    expect(door.openDoor).toHaveBeenCalledTimes(1);
+  });
+
+  it('stays shut while it still has HP', () => {
+    const door = makeDoor();
+    door.combatData = { lastDamager: {} };
+    door.plot = false;
+    door.getHP = () => 5;
+    door.openDoor = jest.fn();
+    door.onDamaged();
+    expect(door.openDoor).not.toHaveBeenCalled();
+    expect(door.plot).toBe(false);
   });
 
   it('is removed from the area two seconds after it dies', () => {

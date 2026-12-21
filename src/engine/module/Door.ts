@@ -510,11 +510,22 @@ export class Door extends GameObject {
     }
 
     if(openState == ModuleDoorOpenState.DESTROYED){
-      this.setAnimationState(ModuleDoorAnimState.DEAD);
+      // Door models have no dead animation, so the swing a bash started keeps
+      // playing until the door is removed.
+      if(!animate || this.hasDeadAnimation()){
+        this.setAnimationState(ModuleDoorAnimState.DEAD);
+      }
       return;
     }
 
     this.setAnimationState(ModuleDoorAnimState.DEFAULT);
+  }
+
+  /** Whether the loaded model has an animation for the destroyed state (no model: assume it does). */
+  private hasDeadAnimation(): boolean {
+    if(!(this.model instanceof GpuOdysseyModel)) return true;
+    const names = new Set(this.model.odysseyAnimations.map((animation) => animation.name.toLowerCase()));
+    return names.has('dead') || names.has('default');
   }
 
   /**
@@ -883,6 +894,14 @@ export class Door extends GameObject {
       damager.broadcastCombatStateToParty();
     }
 
+    // Bashed down: the door stops taking damage, unlocks and swings open away
+    // from whoever broke it.
+    if(this.isDead() && !this.plot){
+      this.plot = true;
+      this.setLocked(false);
+      this.openDoor(damager);
+    }
+
     const instance = this.scripts[ScriptHook.DoorOnDamaged];
     if(!instance){ return false; }
     instance.run(this);
@@ -953,10 +972,6 @@ export class Door extends GameObject {
     // Action queue processed in aiUpdate
 
     this.updateAnimationState(delta);
-
-    if(this.isDead() && !this.isOpen() && this.alsoOpenState !== ModuleDoorOpenState.DESTROYED && this.openState !== ModuleDoorOpenState.DESTROYED){
-      this.openDoor(this);
-    }
 
     DoorTransitionProximity.update(this);
 
