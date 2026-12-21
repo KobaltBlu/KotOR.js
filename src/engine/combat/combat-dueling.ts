@@ -1,5 +1,6 @@
 import { WeaponWield } from "@core/enums/combat/WeaponWield";
 import { GameState } from "@engine/runtime/GameState";
+import { GameEngineType } from "@core/enums/engine/GameEngineType";
 import type { Creature } from "@engine/module/Creature";
 import type { GameObject } from "@engine/module/GameObject";
 
@@ -47,10 +48,24 @@ export function resolveChoreographedState(
   attacker: Creature,
   target: GameObject
 ): boolean {
-  if(!isChoreographedMeleeWeapon(attacker)) return false;
   const targetCreature = asCreature(target);
   if(!targetCreature) return false;
+  if(isUnarmedDuelist(attacker)) return isUnarmedDuelist(targetCreature);
+  if(!isChoreographedMeleeWeapon(attacker)) return false;
   return isChoreographedMeleeWeapon(targetCreature);
+}
+
+/** TSL feat that lets two empty-handed fighters trade duel blows. */
+export const FEAT_UNARMED_DUEL = 207;
+
+/**
+ * TSL only: no MainHand weapon and the unarmed duel feat. K1 never duels
+ * unarmed.
+ */
+export function isUnarmedDuelist(creature: Creature | undefined): boolean {
+  if(!creature || GameState.GameKey != GameEngineType.TSL) return false;
+  if(creature.equipment?.RIGHTHAND) return false;
+  return !!creature.getHasFeat?.(FEAT_UNARMED_DUEL);
 }
 
 /**

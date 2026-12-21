@@ -183,7 +183,7 @@ export function flourishAnimationRow(weaponType: number): number {
     case 3: return 173;
     case 4: return 214;
     case 5: return 222;
-    case 6: return 136;
+    case 6: return 236;
     case 7:
     case 9: return 244;
     case 8:

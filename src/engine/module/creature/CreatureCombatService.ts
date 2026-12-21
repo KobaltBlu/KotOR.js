@@ -54,6 +54,7 @@ import type { Creature } from '@engine/module/Creature';
 import { GameObject } from '@engine/module/GameObject';
 import { isCreature } from '@engine/module/guards/isCreature';
 import type { Item } from '@engine/module/Item';
+import { findItemForPower } from '@engine/combat/item-for-power';
 import {
   getDefaultRuntimeContext,
   type GameObjectRuntimeContext,
@@ -615,6 +616,15 @@ export class CreatureCombatService {
     }
 
     if((talent.objectType & TalentObjectType.TalentSpell) !== 0){
+      // A power the creature carries as an item (a grenade, a medpac) is
+      // used from that item; only otherwise is it cast as a spell.
+      const carried = findItemForPower(this.host, talent.id);
+      if(carried){
+        carried.item.scheduleItemCastSpell(this.host, oTarget, talent.id, {
+          activePropertyIndex: carried.propertyIndex,
+        });
+        return action;
+      }
       (talent as TalentSpell).useTalentOnObject(oTarget, this.host);
       return action;
     }

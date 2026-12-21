@@ -241,8 +241,9 @@ describe('killingBlow does not gate duel anims or reactions', () => {
   // predicted killingBlow must not force m-set or skip the reaction block.
   const usesDuelAttackSet = (
     attackKey: string,
-    engaged: boolean
-  ) => attackKey === 'm' && engaged;
+    engaged: boolean,
+    choreographed = true
+  ) => attackKey === 'm' && engaged && choreographed;
 
   const entersReactionBlock = (
     hasTarget: boolean,
@@ -256,6 +257,10 @@ describe('killingBlow does not gate duel anims or reactions', () => {
 
   it('non-engaged melee swing keeps m-set', () => {
     expect(usesDuelAttackSet('m', false)).toBe(false);
+  });
+
+  it('engaged swing keeps m-set when either side is not a choreographed weapon', () => {
+    expect(usesDuelAttackSet('m', true, false)).toBe(false);
   });
 
   it('reaction block entered for a live target regardless of killingBlow', () => {
