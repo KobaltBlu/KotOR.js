@@ -1,4 +1,5 @@
 import type { IOdysseyModelFlare } from "@core/interface/odyssey/IOdysseyModelFlare";
+import { NO_SCREEN_REFLECTIONS_FLAG } from "@engine/render/gpu/screenReflectivity";
 import { Box3, Color, Matrix4, Quaternion, Sphere, Vector3 } from "@math";
 import { TwoDAManager } from "@core/managers/TwoDAManager";
 import type { ModelNodeName, IModelHandle } from "@engine/interface/odyssey/IModelHandle";
@@ -399,6 +400,12 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel, I
   private readonly forceGlowColor = new Float32Array(4);
   /** Force Sight draws this model blended at 0.75 alpha (creatures, when not glowing). */
   private nonForceBlending = false;
+  /**
+   * Whether screen-space reflections may replace this model's envmap.
+   * Creatures turn it off: their small, curved, moving parts turn a
+   * screen-space reflection into grain.
+   */
+  private screenReflections = true;
   /** Force Sight state the meshes were last written with (null = never). */
   private forceSightApplied: boolean | null = null;
   private forceSightDirty = false;
@@ -507,6 +514,7 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel, I
       this.attachments.push(child);
       this.references.push(child);
       child.mountedOn = this;
+      child.setScreenReflections(this.screenReflections);
       pending.push(child.ready);
       const clip = child.playAnimation('default', true);
       const state = child.animationManager.currentAnimationState as { speed?: number; elapsed?: number; lastTime?: number } | undefined;
@@ -648,6 +656,18 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel, I
   }
 
   /**
+   * Let screen-space reflections replace this model's envmap or not; its
+   * attachments (equipment, references) follow.
+   */
+  setScreenReflections(enabled: boolean): void {
+    if (this.screenReflections !== enabled) {
+      this.screenReflections = enabled;
+      this.forceSightDirty = true;
+    }
+    for (const child of this.attachments) child.setScreenReflections(enabled);
+  }
+
+  /**
    * Write the Force Sight flags and glow into every mesh material, and while
    * it is on move glowing / blended meshes into the pass drawn after the
    * scene (premultiplied for the glow, normal blending otherwise).
@@ -656,8 +676,9 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel, I
     const active = GpuOdysseyModel.forceSightActive;
     this.forceSightApplied = active;
     this.forceSightDirty = false;
-    const flags = (this.forceGlow ? 1 : 0) | (this.nonForceBlending ? 2 : 0);
-    const after = active && flags !== 0;
+    const sight = (this.forceGlow ? 1 : 0) | (this.nonForceBlending ? 2 : 0);
+    const after = active && sight !== 0;
+    const flags = sight | (this.screenReflections ? 0 : NO_SCREEN_REFLECTIONS_FLAG);
     const blending = this.forceGlow ? 'premultiplied' : 'normal';
     const c = this.forceGlowColor;
     for (const mesh of this.meshes) {
@@ -842,6 +863,7 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel, I
     node.add(child);
     if (!this.attachments.includes(child)) this.attachments.push(child);
     child.mountedOn = this;
+    child.setScreenReflections(this.screenReflections);
     return true;
   }
 
