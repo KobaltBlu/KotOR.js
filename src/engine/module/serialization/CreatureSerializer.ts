@@ -341,11 +341,10 @@ export class CreatureSerializer implements GameObjectSerializer<Creature, GFFObj
 
     if (root.hasField('CombatRoundData')) {
       const combatRound = root.getFieldByLabel('CombatRoundData').getChildStructs?.()[0];
-      if (
-        combatRound &&
-        CombatRoundSerializer.deserialize(target.combatRound, combatRound)
-      ) {
-        (target as any)._pendingCombatRoundStarted = true;
+      // Only the round itself is restored. Loading a save never puts a
+      // creature into combat; that waits for a new attack or sighting.
+      if (combatRound) {
+        CombatRoundSerializer.deserialize(target.combatRound, combatRound);
       }
     }
 

@@ -3267,6 +3267,19 @@ export class CombatRound {
    * missing, retarget from DodgeTarget/NewAttackTarget or end the round so
    * OnEndRound / QueueAttackActions can requeue.
    */
+  /**
+   * First usable target among saved round references. A save can store the
+   * creature's own id in these fields; a creature is never its own attack
+   * target, and neither is a corpse.
+   */
+  private firstLoadedCombatTarget(candidates: (GameObject | undefined)[]): GameObject | undefined {
+    return candidates.find((candidate) =>
+      !!candidate &&
+      candidate !== this.owner &&
+      !(typeof candidate.isDead === 'function' && candidate.isDead())
+    );
+  }
+
   recoverEmptyOrInvalidScheduleAfterLoad(){
     if(!this.roundStarted){
       return;
@@ -3294,13 +3307,14 @@ export class CombatRound {
     }
 
     // Empty schedule, or attack entries with no resolvable targets.
-    const fallback =
-      this.newAttackTarget ||
-      this.attackTarget ||
-      this.dodgeTarget ||
-      (this.owner as Creature)?.combatData?.lastAttackTarget ||
-      this.duelPartner ||
-      (!this.master ? this.masterID : undefined);
+    const fallback = this.firstLoadedCombatTarget([
+      this.newAttackTarget,
+      this.attackTarget,
+      this.dodgeTarget,
+      (this.owner as Creature)?.combatData?.lastAttackTarget,
+      this.duelPartner,
+      !this.master ? this.masterID : undefined,
+    ]);
 
     if(fallback && fallback.id && fallback.id !== GameObjectConstant.OBJECT_INVALID){
       for(let i = sched.length - 1; i >= 0; i--){
@@ -3338,14 +3352,15 @@ export class CombatRound {
     if(!cd){
       return;
     }
-    const target =
-      this.newAttackTarget ||
-      this.attackTarget ||
-      this.dodgeTarget ||
-      this.action?.target ||
-      this.scheduledActionList[0]?.target ||
-      (!this.master ? this.masterID : undefined) ||
-      this.duelPartner;
+    const target = this.firstLoadedCombatTarget([
+      this.newAttackTarget,
+      this.attackTarget,
+      this.dodgeTarget,
+      this.action?.target,
+      this.scheduledActionList[0]?.target,
+      !this.master ? this.masterID : undefined,
+      this.duelPartner,
+    ]);
     if(!target){
       return;
     }
