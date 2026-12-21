@@ -338,16 +338,14 @@ fn vs_main(input: VertexInput) -> VertexOutput {
 
 // The surface normal and reflectivity shade_fragment settles on, for the
 // scene normals target (WRITE_NORMALS).
-// Envmap mip the brightness screen-space reflections are held to is read
-// from: soft enough to follow the envmap's light, not its texels
-// (GpuScreenSpace.ts: ENV_LIGHT_LEVEL).
-const ENV_LIGHT_LEVEL = 4.0;
-
 var<private> surfaceNormal: vec3<f32>;
 var<private> surfaceReflectivity: f32;
 // How bright the envmap is around the reflected direction (luminance of a
 // soft mip): screen-space reflections are held to it.
 var<private> surfaceEnvLight: f32;
+// The envmap mip it is read from: soft enough to follow the envmap's light,
+// not its texels (GpuScreenSpace.ts: ENV_LIGHT_LEVEL).
+const ENV_LIGHT_LEVEL = 4.0;
 
 fn shade_fragment(input: VertexOutput) -> vec4<f32> {
   let material = materials[input.materialIndex];
