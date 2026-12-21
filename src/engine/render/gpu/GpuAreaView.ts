@@ -1195,6 +1195,9 @@ export class GpuAreaView {
         if (!(model instanceof GpuOdysseyModel) || !model.sourceModel || objects.has(object)) continue;
         objects.set(object, model);
         roots.push(object.container ?? model);
+        // Creatures keep their envmaps: screen-space reflections on their
+        // small, curved, moving parts come out as grain.
+        model.setScreenReflections(!BitWise.InstanceOf(object.objectType, GameObjectType.Creature));
         if (!this.adopted.has(model)) {
           this.adopted.add(model);
           model.wind = (position, dt) => GameState.windManager?.getGlobalWind(position, dt) ?? { x: 0, y: 0, z: 0 };

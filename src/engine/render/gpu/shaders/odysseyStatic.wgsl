@@ -338,6 +338,10 @@ fn vs_main(input: VertexInput) -> VertexOutput {
 
 // The surface normal and reflectivity shade_fragment settles on, for the
 // scene normals target (WRITE_NORMALS).
+// Normal change per pixel (radians, roughly) over which screen-space
+// reflections fade out (screenReflectivity.ts: SSR_CURVATURE_START, _END).
+const SSR_CURVATURE_START = 0.03;
+const SSR_CURVATURE_END = 0.12;
 var<private> surfaceNormal: vec3<f32>;
 var<private> surfaceReflectivity: f32;
 
@@ -374,8 +378,16 @@ fn shade_fragment(input: VertexOutput) -> vec4<f32> {
   surfaceNormal = n;
   surfaceReflectivity = 0.0;
 #ifdef USE_ENVMAP
+  // How fast the surface turns across a pixel, from the mesh normal (bumps
+  // left out): measured before any discard (derivatives need uniform control flow).
+  let curvature = length(fwidth(normalize(input.normal)));
   // The envmap mask: how much of the surface is a reflection.
   surfaceReflectivity = 1.0 - textureAlpha;
+  // Screen-space reflections only where they can hold still: not on models
+  // that opt out (creatures), and fading out on tightly curved surfaces,
+  // whose rays scatter across the screen from one pixel to the next.
+  if ((u32(material.params0.w + 0.5) & 4u) != 0u) { surfaceReflectivity = 0.0; }
+  surfaceReflectivity = surfaceReflectivity * (1.0 - smoothstep(SSR_CURVATURE_START, SSR_CURVATURE_END, curvature));
   let viewRay = normalize(input.worldPosition - frame.cameraPosition.xyz);
   let reflected = probe_direction(input.worldPosition, reflect(viewRay, n), material.params5, material.params6, material.params7);
   var env = textureSampleBias(envTexture, envSampler, reflected, material.params6.w).rgb;
