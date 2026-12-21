@@ -4,7 +4,7 @@
  * @jest-environment node
  */
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
-import { Quaternion, Vector3 } from '@math';
+import { Matrix4, Quaternion, Vector3 } from '@math';
 import { ClientCameraMode } from '@engine/enums/engine/ClientCameraMode';
 import { EngineMode } from '@engine/enums/engine/EngineMode';
 
@@ -147,5 +147,62 @@ describe('MachinimaDirector.setCameraMode', () => {
     expect(fly.endNavigate).toHaveBeenCalled();
     expect(scrub).toHaveBeenCalledWith(1.5);
     expect(MachinimaDirector.cameraMode).toBe('track');
+  });
+});
+
+describe('adding a key at the playhead', () => {
+  const at = (x: number) => {
+    game.currentCamera = {
+      fov: 55,
+      matrixWorld: new Matrix4().makeTranslation(x, 0, 2),
+      updateMatrixWorld: () => {},
+    };
+  };
+  const times = () => MachinimaDirector.track!.cameraKeys.map((k) => k.t);
+
+  beforeEach(() => {
+    trackWithKeys();
+    MachinimaDirector.track!.cameraKeys[0].ease = 'in';
+    MachinimaDirector.t = 0;
+    at(9);
+  });
+
+  it('adds between keys at the playhead and moves the playhead to it', () => {
+    MachinimaDirector.t = 1.25;
+    const { key, replaced } = MachinimaDirector.addKeyAtPlayhead(2);
+    expect(replaced).toBe(false);
+    expect(key.t).toBe(1.25);
+    expect(times()).toEqual([0, 1.25, 2]);
+    expect(MachinimaDirector.t).toBe(1.25);
+  });
+
+  it('adds past the last key at the playhead', () => {
+    MachinimaDirector.t = 3.5;
+    MachinimaDirector.addKeyAtPlayhead(2);
+    expect(times()).toEqual([0, 2, 3.5]);
+  });
+
+  it('on the last key, adds the gap after it, so keys can be laid one after another', () => {
+    MachinimaDirector.t = 2;
+    MachinimaDirector.addKeyAtPlayhead(1.5);
+    expect(times()).toEqual([0, 2, 3.5]);
+    MachinimaDirector.addKeyAtPlayhead(1.5);
+    expect(times()).toEqual([0, 2, 3.5, 5]);
+  });
+
+  it('on another key, replaces its view and keeps its easing', () => {
+    MachinimaDirector.t = 0;
+    const { key, replaced } = MachinimaDirector.addKeyAtPlayhead(2);
+    expect(replaced).toBe(true);
+    expect(times()).toEqual([0, 2]);
+    expect(key.pos[0]).toBe(9);
+    expect(key.ease).toBe('in');
+  });
+
+  it('the first key of a new track goes at the playhead', () => {
+    MachinimaDirector.track!.cameraKeys.length = 0;
+    MachinimaDirector.t = 0;
+    MachinimaDirector.addKeyAtPlayhead(2);
+    expect(times()).toEqual([0]);
   });
 });

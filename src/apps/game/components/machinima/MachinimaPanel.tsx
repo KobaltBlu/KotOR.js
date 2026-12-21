@@ -403,14 +403,12 @@ export const MachinimaPanel: React.FC = () => {
 
   const addKey = () => guard(() => {
     if (Director().state === 'scrub') Director().release();
-    const list = Director().track?.cameraKeys ?? [];
-    const t = list.length ? list[list.length - 1].t + Math.max(0, keyGap) : 0;
-    const key = Director().keyFromView(t);
+    const { key, replaced } = Director().addKeyAtPlayhead(keyGap);
     const index = Director().track!.cameraKeys.indexOf(key);
     setSelection({ kind: 'key', index });
     setPref('tab', 'shot');
     refresh();
-    const label = `Key ${index + 1} added at ${key.t.toFixed(1)} s`;
+    const label = `Key ${index + 1} ${replaced ? 'replaced' : 'added'} at ${key.t.toFixed(1)} s`;
     if (Director().cameraMode !== 'fly') toast(label, 'success');
     else if (prefs.afterKey === 'player') { Director().setCameraMode('player'); toast(`${label}. Back on the player camera`, 'success'); }
     else toast(`${label}. Still flying: Esc or Player returns to your character`, 'success');
@@ -807,6 +805,7 @@ export const MachinimaPanel: React.FC = () => {
           <button type="button" className="mbtn mbtn-primary mgrow" onClick={addKey}><IconCamera size={13} /> Add key from view</button>
           <NumberField label="After" unit="s" step={0.5} min={0} value={keyGap} onChange={setKeyGap} />
         </div>
+        <p className="mcue-hint">Adds at the playhead. On the last key it adds “After” seconds later; on another key it replaces that key’s view.</p>
         <div className="mrow mafterkey">
           <span className="mfield-label">Then</span>
           <Segmented size="sm" label="Camera after adding a key" value={prefs.afterKey} onChange={(v) => setPref('afterKey', v)}

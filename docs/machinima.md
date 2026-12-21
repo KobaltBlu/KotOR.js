@@ -13,7 +13,7 @@ For how to direct, shoot, edit and review footage with these tools, see the prod
   - **F9** records
   - **Shift+F9** previews from the playhead (from the start when the playhead is at the end). A cue exactly on the playhead fires; earlier ones do not.
   - **Esc** stops, or with nothing running, leaves the fly camera
-  - **K** adds a key from the current view
+  - **K** adds a key from the current view at the playhead. With the playhead on the last key it goes **After** seconds later; on another key it replaces that key's view (easing and roll kept). The playhead moves to the new key.
   - **Delete** removes the selected key or cue
   - **[** and **]** jump to the previous or next key and hold the camera there
   - **Ctrl+Z** undoes a track edit, **Ctrl+Y** (or Ctrl+Shift+Z) redoes it. A drag or slider undoes as one step, and opening or starting a track clears the history.
@@ -154,6 +154,7 @@ When a take ends, the time scale, HUD, letterbox and output size go back to how 
 | `load(trackOrJson)` | Validate and load. Throws with every problem listed |
 | `edit(t => { ... })` | Change the loaded track in place |
 | `keyFromView(t?, ease?)` | Add a key from the current camera |
+| `addKeyAtPlayhead(gap?)` | Add a key from the current camera at the playhead (as **K** does); returns `{ key, replaced }` |
 | `setMarkFromPlayer()` / `placeOnMark()` | Store or restore the start mark |
 | `addCue(type, t?)` | Add a cue at a time (default the playhead), set up for the controlled character. Returns its index |
 | `runCue(cue)` | Run one cue now |

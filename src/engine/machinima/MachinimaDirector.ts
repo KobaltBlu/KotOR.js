@@ -227,6 +227,34 @@ export class MachinimaDirector {
     return key;
   }
 
+  /**
+   * Add a key from the view at the playhead, and move the playhead to it.
+   * With the playhead on the last key the new key goes `gap` seconds after it
+   * (so keys can be laid down one after another); on any other key it
+   * replaces that key's view, keeping its easing and roll.
+   */
+  static addKeyAtPlayhead(gap = 2): { key: CameraKey; replaced: boolean } {
+    const keys = MachinimaDirector.track?.cameraKeys ?? [];
+    const at = round(Math.max(0, MachinimaDirector.t));
+    const on = keys.find((k) => Math.abs(k.t - at) < KEY_TIME_EPSILON);
+    let key: CameraKey;
+    let replaced = false;
+    if (on && on === keys[keys.length - 1]) {
+      key = MachinimaDirector.keyFromView(on.t + Math.max(0, gap));
+    } else if (on) {
+      key = MachinimaDirector.keyFromView(on.t, on.ease);
+      if (on.roll !== undefined) key.roll = on.roll;
+      const list = MachinimaDirector.track!.cameraKeys;
+      list.splice(list.indexOf(on), 1);
+      replaced = true;
+    } else {
+      key = MachinimaDirector.keyFromView(at);
+    }
+    MachinimaDirector.t = key.t;
+    MachinimaDirector.notify();
+    return { key, replaced };
+  }
+
   /** Remember where the controlled character stands (and the chase camera looks) as the start mark. */
   static setMarkFromPlayer(): void {
     const pc = GameState.PartyManager?.getCurrentPlayer();
@@ -1391,6 +1419,9 @@ function rampValue(r: Ramp): number {
   const e = u * u * (3 - 2 * u);
   return r.from + (r.to - r.from) * e;
 }
+
+/** Two key times closer than this are the same time (times are kept to the millisecond). */
+const KEY_TIME_EPSILON = 0.0005;
 
 function round(n: number, digits = 3): number {
   const m = 10 ** digits;
