@@ -44,6 +44,14 @@ $gap: 12px;
 
 // --- shell ----------------------------------------------------------------------
 
+// The game hides the system cursor on html and body (it draws its own in the
+// canvas). The studio is a browser tool, so give its panes the normal cursor
+// back; .mstudio itself ignores the pointer, so the game view keeps its own.
+.mstudio, .mtakebar, .mtoasts, .mmodal-backdrop {
+  cursor: default;
+  :where(input:not([type="range"], [type="checkbox"], [type="radio"], [type="color"]), textarea) { cursor: text; }
+}
+
 .mstudio {
   position: fixed;
   inset: 0;
