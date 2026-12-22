@@ -1,6 +1,6 @@
 import React, { ChangeEvent, useCallback, useEffect, useRef, useState } from "react";
 import { BaseTabProps } from "@apps/forge/interfaces/BaseTabProps";
-import { useEffectOnce } from "@apps/forge/helpers/UseEffectOnce";
+import { useEffectOnce } from "@apps/forge/helpers/useEffectOnce";
 import { TabGFFEditorState, TabGFFEditorStateEventListenerTypes } from "@apps/forge/states/tabs";
 import * as KotOR from "@apps/forge/KotOR";
 import { ForgeButton, ForgeInput } from "@apps/forge/components/ui";

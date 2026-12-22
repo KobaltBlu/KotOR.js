@@ -3,7 +3,7 @@ import type { NWScriptBasicBlock } from "@core/nwscript/decompiler/NWScriptBasic
 import type { NWScriptInstruction } from "@core/nwscript/NWScriptInstruction";
 import { NWScriptDataType } from "@core/enums/nwscript/NWScriptDataType";
 import { EdgeType } from "@core/nwscript/decompiler/NWScriptEdge";
-import { OP_JZ, OP_JNZ, OP_JMP, OP_RETN, OP_RESTOREBP, OP_NOP, OP_INCISP, OP_DECIBP, OP_INCIBP, OP_DECISP, OP_CPTOPSP, OP_CPDOWNSP, OP_CPTOPBP, OP_CPDOWNBP, OP_EQUAL, OP_CONST, OP_MOVSP, OP_ACTION, OP_JSR, OP_RSADD, OP_STORE_STATE, OP_STORE_STATEALL } from "@core/nwscript/NWScriptOPCodes";
+import { OP_JZ, OP_JNZ, OP_JMP, OP_RETN, OP_RESTOREBP, OP_NOP, OP_INCISP, OP_DECIBP, OP_INCIBP, OP_DECISP, OP_CPTOPSP, OP_CPDOWNSP, OP_CPTOPBP, OP_CPDOWNBP, OP_EQUAL, OP_CONST, OP_MOVSP, OP_ACTION, OP_JSR, OP_RSADD, OP_STORE_STATE, OP_STORE_STATEALL } from "@core/nwscript/nwscriptOpcodes";
 import { nwscriptDecompilerDebug } from "@core/nwscript/decompiler/NWScriptDecompilerDebug";
 import { toSignedInt32 } from "@core/nwscript/decompiler/NWScriptOpcodeSemantics";
 import {

@@ -8,7 +8,7 @@
 
 import React, { KeyboardEvent, useMemo, useState } from "react";
 import { ForgeButton, ForgeDialog, ForgeInput } from "@apps/forge/components/ui";
-import { useEffectOnce } from "@apps/forge/helpers/UseEffectOnce";
+import { useEffectOnce } from "@apps/forge/helpers/useEffectOnce";
 import { ModalSettingsState } from "@apps/forge/components/modal/ModalSettingsState";
 import {
   SettingsSearchContext,

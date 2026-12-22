@@ -29,7 +29,7 @@ import {
   OP_RSADD,
   OP_STORE_STATE,
   OP_T,
-} from '@core/nwscript/NWScriptOPCodes';
+} from '@core/nwscript/nwscriptOpcodes';
 
 interface AsmInstr {
   address: number;

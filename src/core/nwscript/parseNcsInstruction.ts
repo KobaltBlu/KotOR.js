@@ -33,7 +33,7 @@ import {
   OP_NEQUAL,
   OP_STORE_STATE,
   OP_T,
-} from "@core/nwscript/NWScriptOPCodes";
+} from "@core/nwscript/nwscriptOpcodes";
 import type { BinaryReader } from "@core/binary/BinaryReader";
 
 export function parseNcsInstruction(

@@ -10,7 +10,7 @@ import {
   type GffTreeNode,
   type InspectorSection,
   type LiveObjectSnapshot,
-} from "./object-overview-utils";
+} from "./objectOverview";
 
 export interface ObjectInspectorProps {
   object: GameObject | null;

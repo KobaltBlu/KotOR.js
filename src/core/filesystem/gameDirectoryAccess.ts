@@ -13,7 +13,7 @@ import { get, set, del } from "idb-keyval";
 import { ConfigClient } from "@core/filesystem/ConfigClient";
 import { GameDirectoryAccess, GameDirectoryHandle, isVirtualGameHandle } from "@core/filesystem/handles/GameHandles";
 import type { OverlayGameDirectoryHandle } from "@core/filesystem/adapters/OverlayGameDirectoryHandle";
-import { createReadOnlyGameRoot } from "@core/filesystem/adapters/OpfsRuntimeStorage";
+import { createReadOnlyGameRoot } from "@core/filesystem/adapters/opfsRuntimeStorage";
 
 export function gameDirectoryHandleIdbKey(gameKey: string): string {
   return `game_directory_handle_${String(gameKey || "").toLowerCase()}`;

@@ -1,7 +1,7 @@
 import React, { useEffect, useLayoutEffect, useCallback, useRef, useState } from "react";
 import { BaseTabProps } from "@apps/forge/interfaces/BaseTabProps";
 import { LayoutContainerProvider } from "@apps/forge/context/LayoutContainerContext";
-import { LayoutContainer } from "@apps/forge/components/LayoutContainer/LayoutContainer";
+import { LayoutContainer } from "@apps/forge/components/layout-container/LayoutContainer";
 import { TabModuleEditorState } from "@apps/forge/states/tabs/TabModuleEditorState";
 import { GameObjectType, TabModuleEditorControlMode } from "@apps/forge/states/tabs/TabModuleEditorTypes";
 import { ModuleEditorTabMode } from "@apps/forge/enum/ModuleEditorTabMode";

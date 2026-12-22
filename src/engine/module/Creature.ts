@@ -47,7 +47,7 @@ import { OdysseyModel, OdysseyModelAnimation } from "@engine/odyssey";
 import { ModuleCreatureArmorSlot } from "@core/enums/module/ModuleCreatureArmorSlot";
 import { LIPObject } from "@core/resource/LIPObject";
 import { Utility } from "@core/utility/Utility";
-import { testStringAgainstPattern } from "@core/utility/listen-pattern";
+import { testStringAgainstPattern } from "@core/utility/listenPattern";
 import { drainHeardStringHead } from "@engine/combat/speakStringBroadcast";
 import { EngineMode } from "@engine/enums/engine/EngineMode";
 import { GameEngineType } from "@core/enums/engine/GameEngineType";

@@ -26,7 +26,7 @@ import {
   OP_MOVSP, OP_DESTRUCT, OP_RSADD,
   OP_DECISP, OP_INCISP, OP_DECIBP, OP_INCIBP,
   OP_JSR, OP_JZ, OP_JNZ,
-} from "@core/nwscript/NWScriptOPCodes";
+} from "@core/nwscript/nwscriptOpcodes";
 /**
  * Represents an item on the stack
  */

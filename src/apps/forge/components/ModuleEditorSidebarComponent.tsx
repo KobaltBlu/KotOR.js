@@ -15,7 +15,7 @@ import {
   OverridesSection,
   useBlueprintInfo,
 } from "@apps/forge/components/ModuleEditorInspectorParts";
-import { CExoLocStringEditor } from "@apps/forge/components/CExoLocStringEditor/CExoLocStringEditor";
+import { CExoLocStringEditor } from "@apps/forge/components/cexolocstring-editor/CExoLocStringEditor";
 import { ForgeColorField, ForgeNumberField, ForgeScrubLabel, ForgeTwoDAIndexField, ForgeVector3Field } from "@apps/forge/components/ui";
 import { ForgeCreature } from "@apps/forge/module-editor/ForgeCreature";
 import { ForgeCamera } from "@apps/forge/module-editor/ForgeCamera";

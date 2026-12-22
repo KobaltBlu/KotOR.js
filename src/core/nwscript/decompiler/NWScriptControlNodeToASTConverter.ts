@@ -15,7 +15,7 @@ import {
 } from "@core/nwscript/decompiler/NWScriptStackSimulator";
 import { NWScriptExpression, NWScriptExpressionType } from "@core/nwscript/decompiler/NWScriptExpression";
 import { NWScriptDataType } from "@core/enums/nwscript/NWScriptDataType";
-import { OP_RETN, OP_JMP, OP_CPDOWNSP, OP_CPDOWNBP, OP_MOVSP, OP_RSADD, OP_CPTOPSP, OP_CPTOPBP, OP_EQUAL, OP_NEQUAL, OP_GT, OP_GEQ, OP_LT, OP_LEQ, OP_ADD, OP_SUB, OP_MUL, OP_DIV, OP_LOGANDII, OP_LOGORII, OP_JSR, OP_JZ, OP_JNZ, OP_CONST, OP_ACTION, OP_STORE_STATE, OP_STORE_STATEALL, OP_RESTOREBP, OP_NOP, OP_INCISP, OP_DECISP, OP_INCIBP, OP_DECIBP } from "@core/nwscript/NWScriptOPCodes";
+import { OP_RETN, OP_JMP, OP_CPDOWNSP, OP_CPDOWNBP, OP_MOVSP, OP_RSADD, OP_CPTOPSP, OP_CPTOPBP, OP_EQUAL, OP_NEQUAL, OP_GT, OP_GEQ, OP_LT, OP_LEQ, OP_ADD, OP_SUB, OP_MUL, OP_DIV, OP_LOGANDII, OP_LOGORII, OP_JSR, OP_JZ, OP_JNZ, OP_CONST, OP_ACTION, OP_STORE_STATE, OP_STORE_STATEALL, OP_RESTOREBP, OP_NOP, OP_INCISP, OP_DECISP, OP_INCIBP, OP_DECIBP } from "@core/nwscript/nwscriptOpcodes";
 import type { NWScriptInstruction } from "@core/nwscript/NWScriptInstruction";
 import { NWScriptANDChainDetector } from "@core/nwscript/decompiler/NWScriptANDChainDetector";
 import { NWScriptORChainDetector } from "@core/nwscript/decompiler/NWScriptORChainDetector";

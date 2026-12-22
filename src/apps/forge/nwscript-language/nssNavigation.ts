@@ -19,7 +19,7 @@ import {
   type NssPosition,
   type NssRange,
 } from "./engineApiModel";
-import { nssEditorApi } from "./nssEditorApi";
+import { nssEditorApi } from "./NssEditorApi";
 import { documentResref, modelForEditor } from "./nssIntelliSense";
 import type { NssEditorTabLike, NssLanguageHost } from "./nssLanguageHost";
 import { identifierOffsets, includeFromLine, resolveLocalIdentifier, type LocalIdentifier } from "./nssScan";

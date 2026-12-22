@@ -1,6 +1,6 @@
 import React, { useState } from "react";
 import { Container, Nav, Navbar } from 'react-bootstrap';
-import { useEffectOnce } from "@apps/debugger/helpers/UseEffectOnce";
+import { useEffectOnce } from "@apps/debugger/helpers/useEffectOnce";
 import { MenuItem } from "@apps/debugger/components/MenuItem";
 import { MenuTopState } from "@apps/debugger/states/MenuTopState";
 import { MenuTopItem } from "@apps/debugger/MenuTopItem";

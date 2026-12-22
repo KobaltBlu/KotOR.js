@@ -33,7 +33,7 @@ import {
   OP_JSR, OP_RETN, OP_RSADD, OP_JMP,
   OP_SAVEBP, OP_RESTOREBP, OP_MOVSP, OP_CPTOPBP, OP_CPTOPSP,
   OP_CPDOWNSP, OP_CPDOWNBP, OP_NOP, OP_CONST, OP_JZ, OP_JNZ, OP_DESTRUCT,
-} from "@core/nwscript/NWScriptOPCodes";
+} from "@core/nwscript/nwscriptOpcodes";
 
 /**
  * Represents a function/subroutine in the decompiled code.

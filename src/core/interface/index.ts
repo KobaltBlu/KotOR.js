@@ -7,5 +7,5 @@ export * from "@core/interface/nwscript";
 export * from "@core/interface/odyssey";
 export * from "@core/interface/resource";
 export * from "@core/interface/talents";
-export * from "@core/interface/twoDA";
+export * from "@core/interface/two-da";
 export * from "@core/interface/utility";

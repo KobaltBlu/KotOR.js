@@ -19,9 +19,9 @@ import {
   collectCalleeEntryPcsFromStoreStateThunks,
   collectCalleeEntryPcsReachableFromBlock,
   collectCalleeEntryPcsTransitiveFromMainFamily,
-} from "@core/nwscript/decompiler/NWScriptCallGraphReachability";
-import { refineNwscriptAstFunctionParameterTypes } from "@core/nwscript/decompiler/NWScriptDecompilerTypeRefinementPass";
-import { applyNwscriptNameInference } from "@core/nwscript/decompiler/NWScriptNameInferencePass";
+} from "@core/nwscript/decompiler/nwscriptCallGraphReachability";
+import { refineNwscriptAstFunctionParameterTypes } from "@core/nwscript/decompiler/nwscriptDecompilerTypeRefinementPass";
+import { applyNwscriptNameInference } from "@core/nwscript/decompiler/nwscriptNameInferencePass";
 
 export interface NwscriptDecompilerCleanupContext {
   cfg: NWScriptControlFlowGraph;

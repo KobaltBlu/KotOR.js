@@ -17,7 +17,7 @@ import {
   OP_RETN,
   OP_RSADD,
   OP_SAVEBP,
-} from "@core/nwscript/NWScriptOPCodes";
+} from "@core/nwscript/nwscriptOpcodes";
 import { inferActionReturnFromStoreCleanup } from "@core/nwscript/decompiler/NWScriptArgumentStackLayout";
 import {
   getUnaryDataType,

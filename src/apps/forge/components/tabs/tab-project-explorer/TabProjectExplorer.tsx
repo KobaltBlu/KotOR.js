@@ -1,6 +1,6 @@
 import React, { useCallback, useState } from "react";
 import { BaseTabProps } from "@apps/forge/interfaces/BaseTabProps";
-import { useEffectOnce } from "@apps/forge/helpers/UseEffectOnce";
+import { useEffectOnce } from "@apps/forge/helpers/useEffectOnce";
 import { TabGFFEditorState, TabProjectExplorerState } from "@apps/forge/states/tabs";
 import { FileTypeManager } from "@apps/forge/FileTypeManager";
 import { EditorFile } from "@apps/forge/EditorFile";

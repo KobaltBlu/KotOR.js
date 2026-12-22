@@ -16,7 +16,7 @@ import type { Area } from "@engine/module/Area";
 import type { Waypoint } from "@engine/module/Waypoint";
 import type { Door } from "@engine/module/Door";
 import type { GameEffect } from "@engine/effects/GameEffect";
-import { NW_FALSE, NW_TRUE } from "@core/nwscript/NWScriptConstants";
+import { NW_FALSE, NW_TRUE } from "@core/nwscript/nwscriptConstants";
 import { NWScriptDef } from "@core/nwscript/NWScriptDef";
 import { prepareStartConversation } from "@engine/nwscript/startConversation";
 import { NWScriptDefK1 } from "@engine/nwscript/NWScriptDefK1";

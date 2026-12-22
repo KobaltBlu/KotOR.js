@@ -1,6 +1,6 @@
 import React, { useState } from "react";
 import { ForgeButton, ForgeDialog } from "@apps/forge/components/ui";
-import { useEffectOnce } from "@apps/forge/helpers/UseEffectOnce";
+import { useEffectOnce } from "@apps/forge/helpers/useEffectOnce";
 import { Launcher } from "@apps/launcher/context/Launcher";
 
 import * as KotOR from "@apps/forge/KotOR";

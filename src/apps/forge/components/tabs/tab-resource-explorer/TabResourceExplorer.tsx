@@ -1,6 +1,6 @@
 import React, {forwardRef, useImperativeHandle, useState, useMemo, useCallback, memo} from "react";
 import { TabResourceExplorerState } from "@apps/forge/states/tabs";
-import { useEffectOnce } from "@apps/forge/helpers/UseEffectOnce";
+import { useEffectOnce } from "@apps/forge/helpers/useEffectOnce";
 import { BaseTabProps } from "@apps/forge/interfaces/BaseTabProps";
 import { FileTypeManager } from "@apps/forge/FileTypeManager";
 import { EditorFile } from "@apps/forge/EditorFile";

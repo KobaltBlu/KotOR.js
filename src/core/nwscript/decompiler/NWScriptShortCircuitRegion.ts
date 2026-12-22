@@ -10,7 +10,7 @@ import {
   OP_LOGANDII,
   OP_LOGORII,
   OP_NOP,
-} from "@core/nwscript/NWScriptOPCodes";
+} from "@core/nwscript/nwscriptOpcodes";
 import { toSignedInt32 } from "@core/nwscript/decompiler/NWScriptOpcodeSemantics";
 
 /** Compiler `&&` / `||` diamonds join within this many intra-procedural hops. */

@@ -2,11 +2,11 @@ import React, { useRef, useState, useEffect, useCallback } from "react"
 import { BaseTabProps } from "@apps/forge/interfaces/BaseTabProps"
 import { TabUTWEditorState } from "@apps/forge/states/tabs";
 import "@/apps/forge/components/tabs/tab-uts-editor/tab-uts-editor.scss";
-import { CExoLocStringEditor } from "@apps/forge/components/CExoLocStringEditor/CExoLocStringEditor";
+import { CExoLocStringEditor } from "@apps/forge/components/cexolocstring-editor/CExoLocStringEditor";
 import { FormField } from "@apps/forge/components/form-field/FormField";
 import * as KotOR from "@apps/forge/KotOR";
-import { ForgeCheckbox } from "@apps/forge/components/forge-checkbox/forge-checkbox";
-import { InfoBubble } from "@apps/forge/components/info-bubble/info-bubble";
+import { ForgeCheckbox } from "@apps/forge/components/forge-checkbox/ForgeCheckbox";
+import { InfoBubble } from "@apps/forge/components/info-bubble/InfoBubble";
 import { ForgeWaypoint } from "@apps/forge/module-editor/ForgeWaypoint";
 
 export const TabUTWEditor = function(props: BaseTabProps){

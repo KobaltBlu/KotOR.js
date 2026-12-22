@@ -49,7 +49,7 @@ import {
   OP_INCISP,
   OP_DECIBP,
   OP_INCIBP,
-} from "@core/nwscript/NWScriptOPCodes";
+} from "@core/nwscript/nwscriptOpcodes";
 import {
   actionArgumentStackSlots,
   getArithmeticTypeSignature,

@@ -5,7 +5,7 @@ import { ModuleTriggerType } from '@core/enums/module/ModuleTriggerType';
 import { SkillType } from '@core/enums/nwscript/SkillType';
 import { MineSkillResult, resolvePassiveMineDetect } from '@engine/actions/mineSkill';
 import { drainHeardStringHead } from '@engine/combat/speakStringBroadcast';
-import { testStringAgainstPattern } from '@core/utility/listen-pattern';
+import { testStringAgainstPattern } from '@core/utility/listenPattern';
 import { Dice } from '@core/utility/Dice';
 import { DiceType } from '@core/enums/combat/DiceType';
 import {

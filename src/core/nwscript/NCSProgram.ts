@@ -2,7 +2,7 @@ import { BinaryReader } from "@core/binary/BinaryReader";
 import { Endians } from "@core/enums/resource/Endians";
 import type { INWScriptDefAction } from "@core/interface/nwscript/INWScriptDefAction";
 import { NWScriptInstruction } from "@core/nwscript/NWScriptInstruction";
-import { OP_T } from "@core/nwscript/NWScriptOPCodes";
+import { OP_T } from "@core/nwscript/nwscriptOpcodes";
 import { parseNcsInstruction } from "@core/nwscript/parseNcsInstruction";
 
 export interface NCSProgramOptions {

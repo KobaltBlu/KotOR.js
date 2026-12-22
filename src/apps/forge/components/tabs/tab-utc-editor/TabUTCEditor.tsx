@@ -3,12 +3,12 @@ import { BaseTabProps } from "@apps/forge/interfaces/BaseTabProps"
 import { TabUTCEditorState } from "@apps/forge/states/tabs";
 import type{ CreatureClassEntry, ForgeCreature, KnownSpellEntry, SpecialAbilityEntry } from "@apps/forge/module-editor/ForgeCreature";
 import { UI3DRendererView } from "@apps/forge/components/UI3DRendererView";
-import { SubTabHost, SubTab } from "@apps/forge/components/SubTabHost";
+import { SubTabHost, SubTab } from "@apps/forge/components/sub-tab-host";
 import * as KotOR from "@apps/forge/KotOR";
-import { CExoLocStringEditor } from "@apps/forge/components/CExoLocStringEditor";
-import { ForgeCheckbox } from "@apps/forge/components/forge-checkbox/forge-checkbox";
-import { TextureCanvas } from "@apps/forge/components/TextureCanvas/TextureCanvas";
-import { InfoBubble } from "@apps/forge/components/info-bubble/info-bubble";
+import { CExoLocStringEditor } from "@apps/forge/components/cexolocstring-editor";
+import { ForgeCheckbox } from "@apps/forge/components/forge-checkbox/ForgeCheckbox";
+import { TextureCanvas } from "@apps/forge/components/texture-canvas/TextureCanvas";
+import { InfoBubble } from "@apps/forge/components/info-bubble/InfoBubble";
 import { faArrowRight } from "@fortawesome/free-solid-svg-icons/faArrowRight";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { UtcEquipmentTab } from "@apps/forge/components/tabs/tab-utc-editor/UtcEquipmentTab";

@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { BaseTabProps } from "@apps/forge/interfaces/BaseTabProps";
-import { useEffectOnce } from "@apps/forge/helpers/UseEffectOnce";
+import { useEffectOnce } from "@apps/forge/helpers/useEffectOnce";
 import { useAudioPlayerTransport } from "@apps/forge/helpers/useAudioPlayerTransport";
 import { useTabStatusBar } from "@apps/forge/helpers/useForgeStatusBarItems";
 import { TabAudioPlayerState } from "@apps/forge/states/tabs/TabAudioPlayerState";

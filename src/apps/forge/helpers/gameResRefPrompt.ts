@@ -6,7 +6,7 @@
  * @license {@link https://www.gnu.org/licenses/gpl-3.0.txt|GPLv3}
  */
 
-import { sanitizeResRef } from "@apps/forge/helpers/UTxEditorHelpers";
+import { sanitizeResRef } from "@apps/forge/helpers/utxEditorHelpers";
 import type { BlueprintType, BlueprintItem } from "@apps/forge/states/modal/ModalBlueprintBrowserState";
 import type { UTIItem } from "@apps/forge/states/modal/ModalItemBrowserState";
 

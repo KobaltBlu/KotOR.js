@@ -7,7 +7,7 @@
  */
 
 import { useState } from "react";
-import { useEffectOnce } from "@apps/forge/helpers/UseEffectOnce";
+import { useEffectOnce } from "@apps/forge/helpers/useEffectOnce";
 import { TraskTourState } from "@apps/forge/tutorial/TraskTourState";
 import type { TraskTourStep } from "@apps/forge/tutorial/traskTourSteps";
 

@@ -1,5 +1,5 @@
 import { useEffect, useRef } from "react";
-import { useEffectOnce } from "@apps/forge/helpers/UseEffectOnce";
+import { useEffectOnce } from "@apps/forge/helpers/useEffectOnce";
 import {
   ForgeStatusBarItem,
   ForgeStatusBarState,

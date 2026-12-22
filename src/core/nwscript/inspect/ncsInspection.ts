@@ -39,7 +39,7 @@ import {
   OP_NEQUAL,
   OP_STORE_STATE,
   OP_T,
-} from "@core/nwscript/NWScriptOPCodes";
+} from "@core/nwscript/nwscriptOpcodes";
 import { BinaryReader } from "@core/binary/BinaryReader";
 
 export const NCS_HEADER_MAGIC = "NCS V1.0";

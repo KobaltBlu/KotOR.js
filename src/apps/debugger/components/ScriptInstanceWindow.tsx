@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from "react"
 import { useApp } from "@apps/debugger/context/AppContext";
 import * as KotOR from "@apps/debugger/KotOR";
-import { OP_CONST, OP_CPDOWNBP, OP_CPDOWNSP, OP_CPTOPBP, OP_CPTOPSP, OP_JMP, OP_JNZ, OP_JSR, OP_JZ, OP_MOVSP, OP_RSADD } from "@core/nwscript/NWScriptOPCodes";
+import { OP_CONST, OP_CPDOWNBP, OP_CPDOWNSP, OP_CPTOPBP, OP_CPTOPSP, OP_JMP, OP_JNZ, OP_JSR, OP_JZ, OP_MOVSP, OP_RSADD } from "@core/nwscript/nwscriptOpcodes";
 import { IPCMessageType } from "@apps/debugger/KotOR";
 import {
   nearestNssLineForCodeOffset,

@@ -1,6 +1,6 @@
 import React, { useState } from "react";
 import { TabScriptCompileLogState, TabTextEditorState } from "@apps/forge/states/tabs";
-import { useEffectOnce } from "@apps/forge/helpers/UseEffectOnce";
+import { useEffectOnce } from "@apps/forge/helpers/useEffectOnce";
 
 export const TabScriptCompileLog = function(props: any){
   const tab: TabScriptCompileLogState = props.tab;

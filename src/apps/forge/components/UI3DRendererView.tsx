@@ -1,5 +1,5 @@
 import React, { useLayoutEffect, useRef } from "react";
-import { useEffectOnce } from "@apps/forge/helpers/UseEffectOnce";
+import { useEffectOnce } from "@apps/forge/helpers/useEffectOnce";
 import { CAMERA_VIEW_PRESETS, UI3DRenderer } from "@apps/forge/UI3DRenderer";
 import { MenuBar, MenuItem } from "@apps/forge/components/common/MenuBar";
 

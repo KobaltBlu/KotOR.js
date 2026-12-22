@@ -2,7 +2,7 @@ import { describe, expect, test } from '@jest/globals';
 import { NWScriptDataType } from '@core/enums/nwscript/NWScriptDataType';
 import type { NWScript } from '@engine/nwscript/NWScript';
 import type { NWScriptInstruction } from '@core/nwscript/NWScriptInstruction';
-import { OP_CONST, OP_CPDOWNSP, OP_MOVSP, OP_NOP, OP_RSADD } from '@core/nwscript/NWScriptOPCodes';
+import { OP_CONST, OP_CPDOWNSP, OP_MOVSP, OP_NOP, OP_RSADD } from '@core/nwscript/nwscriptOpcodes';
 import { NWScriptLocalVariableAnalyzer } from '@core/nwscript/decompiler/NWScriptLocalVariableAnalyzer';
 
 function linkedScript(instructions: NWScriptInstruction[]): NWScript {

@@ -1,4 +1,4 @@
-import { digitByDigitFloat } from "@core/nwscript/NWScriptFloatLiteral";
+import { digitByDigitFloat } from "@core/nwscript/nwscriptFloatLiteral";
 import { NWScriptDataType } from "@core/enums/nwscript/NWScriptDataType";
 
 /**

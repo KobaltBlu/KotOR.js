@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { LayoutContainerProvider } from "@apps/forge/context/LayoutContainerContext";
-import { LayoutContainer } from "@apps/forge/components/LayoutContainer/LayoutContainer";
+import { LayoutContainer } from "@apps/forge/components/layout-container/LayoutContainer";
 import {
   TabModelViewerControlMode,
   TabModelViewerState,

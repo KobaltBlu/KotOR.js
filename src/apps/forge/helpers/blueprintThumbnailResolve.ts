@@ -8,7 +8,7 @@
 
 import * as KotOR from "@apps/forge/KotOR";
 import { ProjectFileSystem } from "@apps/forge/ProjectFileSystem";
-import { sanitizeResRef } from "@apps/forge/helpers/UTxEditorHelpers";
+import { sanitizeResRef } from "@apps/forge/helpers/utxEditorHelpers";
 import type { BlueprintItem, BlueprintType } from "@apps/forge/states/modal/ModalBlueprintBrowserState";
 import { readModuleArchiveBlueprint } from "@apps/forge/module-editor/blueprints/blueprintClone";
 

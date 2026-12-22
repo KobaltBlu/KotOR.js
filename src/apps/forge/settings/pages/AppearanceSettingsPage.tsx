@@ -37,7 +37,7 @@ import {
   setThemeForGame,
   uninstallForgeTheme,
 } from "@apps/forge/settings/forgeTheme";
-import { useEffectOnce } from "@apps/forge/helpers/UseEffectOnce";
+import { useEffectOnce } from "@apps/forge/helpers/useEffectOnce";
 
 const GROUPS: ForgeThemeColorGroup[] = ["Background", "Text", "Borders", "Accent", "Status"];
 

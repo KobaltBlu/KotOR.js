@@ -69,7 +69,7 @@ import {
   OP_INCISP,
   OP_NOP,
   OP_STORE_STATE,
-} from "@core/nwscript/NWScriptOPCodes";
+} from "@core/nwscript/nwscriptOpcodes";
 
 // Minimal IR types: label-based, linear instruction list.
 export type IRProgram = {

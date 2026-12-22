@@ -9,7 +9,7 @@ import {
   OP_CPTOPSP,
   OP_MOVSP,
   OP_RSADD,
-} from '@core/nwscript/NWScriptOPCodes';
+} from '@core/nwscript/nwscriptOpcodes';
 import { NWScriptGlobalVariableAnalyzer } from '@core/nwscript/decompiler/NWScriptGlobalVariableAnalyzer';
 
 test('global analysis preserves explicit object constants', () => {

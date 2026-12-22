@@ -5,7 +5,7 @@
 import { afterEach, describe, expect, it } from '@jest/globals';
 import * as M from '@math';
 import { golden } from '../helpers/golden';
-import { expectClose, makeRng, range, vec3 } from './parity-helpers';
+import { expectClose, makeRng, range, vec3 } from './parityHelpers';
 
 const N = 200;
 const G = golden('geometry');

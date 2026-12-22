@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { BaseTabProps } from "@apps/forge/interfaces/BaseTabProps";
-import { useEffectOnce } from "@apps/forge/helpers/UseEffectOnce";
-import { LayoutContainer } from "@apps/forge/components/LayoutContainer/LayoutContainer";
+import { useEffectOnce } from "@apps/forge/helpers/useEffectOnce";
+import { LayoutContainer } from "@apps/forge/components/layout-container/LayoutContainer";
 import { LayoutContainerProvider } from "@apps/forge/context/LayoutContainerContext";
 import { MenuBar, type MenuItem } from "@apps/forge/components/common/MenuBar";
 import { useContextMenu } from "@apps/forge/components/common/ContextMenu";

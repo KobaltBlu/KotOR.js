@@ -9,7 +9,7 @@
 import React, { useEffect, useState } from "react";
 import { BaseModalProps } from "@apps/forge/interfaces/modal/BaseModalProps";
 import { ForgeButton, ForgeDialog, ForgeInput } from "@apps/forge/components/ui";
-import { useEffectOnce } from "@apps/forge/helpers/UseEffectOnce";
+import { useEffectOnce } from "@apps/forge/helpers/useEffectOnce";
 import { ModalResRefBrowserState } from "@apps/forge/states/modal/ModalResRefBrowserState";
 import type { ResRefCatalogSource } from "@apps/forge/helpers/resRefCatalog";
 import "@/apps/forge/components/modal/ModalScriptBrowser.scss";

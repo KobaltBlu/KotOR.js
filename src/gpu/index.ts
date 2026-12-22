@@ -15,7 +15,7 @@ export * from './core/QueryPool';
 export * from './core/ResourceUploader';
 
 export * from './render/UniformBufferLayout';
-export * from './render/StandardLayouts';
+export * from './render/standardLayouts';
 export * from './render/VertexLayout';
 export * from './render/RenderList';
 export * from './render/Culling';

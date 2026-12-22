@@ -7,7 +7,7 @@
  */
 
 import React from "react";
-import { ForgeCheckbox } from "@apps/forge/components/forge-checkbox/forge-checkbox";
+import { ForgeCheckbox } from "@apps/forge/components/forge-checkbox/ForgeCheckbox";
 import { ForgeSelect } from "@apps/forge/components/ui";
 import { SettingRow } from "@apps/forge/settings/SettingRow";
 import { registerSettingsPage } from "@apps/forge/settings/settingsRegistry";

@@ -1,7 +1,7 @@
 import { describe, expect, test } from '@jest/globals';
 import type { NWScript } from '@engine/nwscript/NWScript';
 import type { NWScriptInstruction } from '@core/nwscript/NWScriptInstruction';
-import { OP_CONST, OP_JMP, OP_JSR, OP_JZ, OP_RETN } from '@core/nwscript/NWScriptOPCodes';
+import { OP_CONST, OP_JMP, OP_JSR, OP_JZ, OP_RETN } from '@core/nwscript/nwscriptOpcodes';
 import { NWScriptControlFlowGraph } from '@core/nwscript/decompiler/NWScriptControlFlowGraph';
 
 function makeInstruction(

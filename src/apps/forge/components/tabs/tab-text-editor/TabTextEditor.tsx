@@ -1,8 +1,8 @@
 import React, { useState, useRef, useEffect } from "react";
 import MonacoEditor from "react-monaco-editor";
-import { useEffectOnce } from "@apps/forge/helpers/UseEffectOnce";
+import { useEffectOnce } from "@apps/forge/helpers/useEffectOnce";
 import { TabTextEditorState } from "@apps/forge/states/tabs";
-import { LayoutContainer } from "@apps/forge/components/LayoutContainer/LayoutContainer";
+import { LayoutContainer } from "@apps/forge/components/layout-container/LayoutContainer";
 import { LayoutContainerProvider } from "@apps/forge/context/LayoutContainerContext";
 import { TabManagerProvider } from "@apps/forge/context/TabManagerContext";
 import TabManager from "@apps/forge/components/tabs/TabManager";

@@ -6,7 +6,7 @@ import {
   TabLIPEditorOptionsState,
   LIP_EDITOR_DEFAULT_HEAD,
 } from "@apps/forge/states/tabs";
-import { useEffectOnce } from "@apps/forge/helpers/UseEffectOnce";
+import { useEffectOnce } from "@apps/forge/helpers/useEffectOnce";
 import { ForgeButton, ForgeInput, ForgeSelect, ForgeTextArea } from "@apps/forge/components/ui";
 import { SectionContainer } from "@apps/forge/components/SectionContainer";
 

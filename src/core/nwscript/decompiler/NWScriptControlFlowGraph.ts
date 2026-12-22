@@ -4,7 +4,7 @@ import { NWScriptBasicBlock } from "@core/nwscript/decompiler/NWScriptBasicBlock
 import { NWScriptEdge, EdgeType } from "@core/nwscript/decompiler/NWScriptEdge";
 import {
   OP_JMP, OP_JSR, OP_JZ, OP_JNZ, OP_RETN, OP_STORE_STATE, OP_STORE_STATEALL
-} from "@core/nwscript/NWScriptOPCodes";
+} from "@core/nwscript/nwscriptOpcodes";
 import { toSignedInt32 } from "@core/nwscript/decompiler/NWScriptOpcodeSemantics";
 import { nwscriptDecompilerNowMs } from "@core/nwscript/decompiler/NWScriptDecompilerDebug";
 

@@ -8,7 +8,7 @@ import { NWScriptExpressionBuilder } from "@core/nwscript/decompiler/NWScriptExp
 import { NWScriptORChainDetector } from "@core/nwscript/decompiler/NWScriptORChainDetector";
 import { NWScriptANDChainDetector } from "@core/nwscript/decompiler/NWScriptANDChainDetector";
 import type { NWScriptGlobalInit } from "@core/nwscript/decompiler/NWScriptGlobalVariableAnalyzer";
-import { OP_STORE_STATE, OP_STORE_STATEALL, OP_JMP, OP_RETN, OP_ACTION, OP_JZ, OP_JNZ, OP_CPDOWNSP, OP_RSADD, OP_MOVSP } from "@core/nwscript/NWScriptOPCodes";
+import { OP_STORE_STATE, OP_STORE_STATEALL, OP_JMP, OP_RETN, OP_ACTION, OP_JZ, OP_JNZ, OP_CPDOWNSP, OP_RSADD, OP_MOVSP } from "@core/nwscript/nwscriptOpcodes";
 import { NWScriptDataType } from "@core/enums/nwscript/NWScriptDataType";
 import { toSignedInt32 } from "@core/nwscript/decompiler/NWScriptOpcodeSemantics";
 import type { NWScriptLocalInit } from "@core/nwscript/decompiler/NWScriptLocalVariableAnalyzer";

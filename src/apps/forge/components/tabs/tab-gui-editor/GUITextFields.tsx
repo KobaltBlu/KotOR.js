@@ -7,8 +7,8 @@
  */
 
 import React from "react";
-import { InfoBubble } from "@apps/forge/components/info-bubble/info-bubble";
-import { ForgeCheckbox } from "@apps/forge/components/forge-checkbox/forge-checkbox";
+import { InfoBubble } from "@apps/forge/components/info-bubble/InfoBubble";
+import { ForgeCheckbox } from "@apps/forge/components/forge-checkbox/ForgeCheckbox";
 import { ForgeColorField, ForgeInput, ForgeSelect } from "@apps/forge/components/ui";
 import { TabGUIEditorState } from "@apps/forge/states/tabs/TabGUIEditorState";
 import { GUIControlAlignment } from "@core/enums/gui/GUIControlAlignment";

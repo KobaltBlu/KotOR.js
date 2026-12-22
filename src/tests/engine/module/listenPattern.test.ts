@@ -4,7 +4,7 @@
  * listen pattern semantics (ParseString / TestString).
  */
 import { describe, expect, test } from '@jest/globals';
-import { parsePattern, testStringAgainstPattern } from '@core/utility/listen-pattern';
+import { parsePattern, testStringAgainstPattern } from '@core/utility/listenPattern';
 
 describe('parsePattern', () => {
   test('rejects invalid escapes and unbalanced groups', () => {

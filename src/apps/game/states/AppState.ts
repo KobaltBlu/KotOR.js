@@ -10,7 +10,7 @@ import {
   resolveRuntimeDirectoryHandle, restoreGameDirectoryHandlesToProfiles,
 } from "@core/filesystem/gameDirectoryAccess";
 import { GameDirectoryAccess, isVirtualGameHandle } from "@core/filesystem/handles/GameHandles";
-import { requestPersistentStorage } from "@core/filesystem/adapters/OpfsRuntimeStorage";
+import { requestPersistentStorage } from "@core/filesystem/adapters/opfsRuntimeStorage";
 import { checkGameFolder, GameFolderProblem, problemForDetection, problemForFolderName } from "@core/filesystem/gameFolderCheck";
 import { detectGameFromKey, KotorGame, kotorGameFromKey } from "@core/filesystem/gameDetection";
 import { WebAppWindow } from "@core/utility/WebAppWindow";

@@ -2,7 +2,7 @@ import { BinaryReader } from "@core/binary/BinaryReader";
 import { BinaryWriter } from "@core/binary/BinaryWriter";
 import { TLKString } from "@core/resource/TLKString";
 import { TLKStringFlags } from "@core/enums/resource/TLKStringFlags";
-import { encodeWindows1252 } from "@core/binary/Windows1252";
+import { encodeWindows1252 } from "@core/binary/windows1252";
 
 export interface TLKStringUpdate {
   Value?: string;

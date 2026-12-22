@@ -15,7 +15,7 @@ import {
   mergeResRefCatalog,
   resRefFromPath,
 } from "@apps/forge/helpers/resRefCatalog";
-import { sanitizeResRef } from "@apps/forge/helpers/UTxEditorHelpers";
+import { sanitizeResRef } from "@apps/forge/helpers/utxEditorHelpers";
 import * as KotORNs from "@apps/forge/KotOR";
 
 export type ResRefKind = "wav" | "mdl" | "audio" | "texture";

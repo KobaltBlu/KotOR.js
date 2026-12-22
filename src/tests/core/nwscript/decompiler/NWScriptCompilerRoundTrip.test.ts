@@ -26,7 +26,7 @@ import {
   OP_NEQUAL,
   OP_STORE_STATE,
   OP_T,
-} from '@core/nwscript/NWScriptOPCodes';
+} from '@core/nwscript/nwscriptOpcodes';
 import { NWScriptDecompiler } from '@core/nwscript/decompiler/NWScriptDecompiler';
 import { NWScriptControlFlowGraph } from '@core/nwscript/decompiler/NWScriptControlFlowGraph';
 import { NWScriptFunctionAnalyzer } from '@core/nwscript/decompiler/NWScriptFunctionAnalyzer';

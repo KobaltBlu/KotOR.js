@@ -1,7 +1,7 @@
 import type { Matrix4, Sphere } from '@math';
 import { Buffer } from '../core/Buffer';
 import { BufferUsage } from '../core/constants';
-import { createObjectDataLayout } from './StandardLayouts';
+import { createObjectDataLayout } from './standardLayouts';
 
 const LAYOUT = createObjectDataLayout();
 /** Bytes per ObjectData element. */

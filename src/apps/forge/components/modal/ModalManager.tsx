@@ -1,6 +1,6 @@
 import React, { useState } from "react";
 import { ModalManagerState } from "@apps/forge/states/modal/ModalManagerState";
-import { useEffectOnce } from "@apps/forge/helpers/UseEffectOnce";
+import { useEffectOnce } from "@apps/forge/helpers/useEffectOnce";
 import { ModalState } from "@apps/forge/states/modal/ModalState";
 
 export const ModalManager = function(props: any){

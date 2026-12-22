@@ -1,6 +1,6 @@
 import React, { useState } from "react";
 import { TabModelViewerState, TabModelViewerStateEventListenerTypes } from "@apps/forge/states/tabs";
-import { useEffectOnce } from "@apps/forge/helpers/UseEffectOnce";
+import { useEffectOnce } from "@apps/forge/helpers/useEffectOnce";
 
 import { SceneGraphTreeView } from "@apps/forge/components/SceneGraphTreeView";
 import type { SceneGraphNode } from "@apps/forge/SceneGraphNode";

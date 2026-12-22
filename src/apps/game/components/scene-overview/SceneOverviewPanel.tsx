@@ -14,8 +14,8 @@ import {
   type OverviewEntry,
   type OverviewObjectKind,
   type SceneMapPin,
-} from "./object-overview-utils";
-import { clearWorldMarkers, syncWorldMarkers } from "./world-markers";
+} from "./objectOverview";
+import { clearWorldMarkers, syncWorldMarkers } from "./worldMarkers";
 import "./scene-overview.scss";
 
 function InfoChip({ label, value, mono }: { label: string; value: string | number; mono?: boolean }) {

@@ -6,7 +6,7 @@ import { TabSaveGameEditor } from "@apps/forge/components/tabs/tab-savegame-edit
 import {
   SaveGameDocument,
   SaveGameDocumentSnapshot,
-} from "@apps/forge/savegame/saveGameDocument";
+} from "@apps/forge/savegame/SaveGameDocument";
 import { ResourceTypes } from "@core/resource/ResourceTypes";
 
 export class TabSaveGameEditorState extends TabState {

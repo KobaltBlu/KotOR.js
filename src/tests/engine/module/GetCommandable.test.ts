@@ -1,5 +1,5 @@
 import { GameObjectType } from "@core/enums/module/GameObjectType";
-import { NW_FALSE, NW_TRUE } from "@core/nwscript/NWScriptConstants";
+import { NW_FALSE, NW_TRUE } from "@core/nwscript/nwscriptConstants";
 
 /**
  * Mirrors NWScript GetCommandable — must accept placeables/doors, not only creatures.

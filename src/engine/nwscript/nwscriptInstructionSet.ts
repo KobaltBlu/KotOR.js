@@ -6,7 +6,7 @@ import type { NWScriptInstance } from "@engine/nwscript/NWScriptInstance";
 import { NWScriptTypes } from "@core/enums/nwscript/NWScriptTypes";
 import { NWScriptSubroutine } from "@engine/nwscript/NWScriptSubroutine";
 import { NWScriptStack } from "@engine/nwscript/NWScriptStack";
-import { NW_FALSE, NW_TRUE } from "@core/nwscript/NWScriptConstants";
+import { NW_FALSE, NW_TRUE } from "@core/nwscript/nwscriptConstants";
 import type { INWScriptStoreState } from "@engine/interface/nwscript/INWScriptStoreState";
 import type { NWScriptInstruction } from "@core/nwscript/NWScriptInstruction";
 import { GameState } from "@engine/runtime/GameState";

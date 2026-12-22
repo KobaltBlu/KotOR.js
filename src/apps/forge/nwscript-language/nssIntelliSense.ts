@@ -20,7 +20,7 @@ import {
   type EngineParameter,
   type EngineSymbol,
 } from "./engineApiModel";
-import { nssEditorApi } from "./nssEditorApi";
+import { nssEditorApi } from "./NssEditorApi";
 import type { NssLanguageHost } from "./nssLanguageHost";
 import { NSS_CONTROL_SNIPPETS, NSS_KEYWORDS } from "./nssSnippets";
 

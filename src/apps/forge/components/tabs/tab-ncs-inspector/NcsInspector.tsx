@@ -5,7 +5,7 @@ import { ForgeButton, ForgeDropdown } from "@apps/forge/components/ui";
 import { FileTypeManager } from "@apps/forge/FileTypeManager";
 import { ForgeFileSystem } from "@apps/forge/ForgeFileSystem";
 import type { EditorFile } from "@apps/forge/EditorFile";
-import { nssEditorApi } from "@apps/forge/nwscript-language/nssEditorApi";
+import { nssEditorApi } from "@apps/forge/nwscript-language/NssEditorApi";
 import { compareNcsInspections, type NcsCompareRow } from "@core/nwscript/inspect/ncsCompare";
 import {
   formatNcsDisassembly,
@@ -22,7 +22,7 @@ import {
   type NssCodeLineMap,
 } from "@core/nwscript/inspect/nssCodeLineMap";
 import type { NWScript } from "@engine/nwscript/NWScript";
-import { OP_JSR } from "@core/nwscript/NWScriptOPCodes";
+import { OP_JSR } from "@core/nwscript/nwscriptOpcodes";
 import {
   getNcsInspectorLayoutMode,
   getNcsInspectorShowDetails,

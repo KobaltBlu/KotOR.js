@@ -13,7 +13,7 @@ import {
   OP_MUL,
   OP_NEQUAL,
   OP_SUB,
-} from "@core/nwscript/NWScriptOPCodes";
+} from "@core/nwscript/nwscriptOpcodes";
 
 /**
  * Canonical stack/type facts used by NCS analysis.

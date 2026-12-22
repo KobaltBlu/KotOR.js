@@ -8,7 +8,7 @@
 
 import React, { useState } from "react";
 import { ForgeButton, ForgeDialog } from "@apps/forge/components/ui";
-import { useEffectOnce } from "@apps/forge/helpers/UseEffectOnce";
+import { useEffectOnce } from "@apps/forge/helpers/useEffectOnce";
 import { ModalAboutState } from "@apps/forge/components/modal/ModalAboutState";
 import forgeIcon from "@assets/icons/icon.png";
 import * as KotOR from "@apps/forge/KotOR";

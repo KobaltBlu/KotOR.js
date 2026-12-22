@@ -8,13 +8,13 @@
 
 import React, { useState } from "react";
 import { ForgeButton } from "@apps/forge/components/ui";
-import { ForgeCheckbox } from "@apps/forge/components/forge-checkbox/forge-checkbox";
+import { ForgeCheckbox } from "@apps/forge/components/forge-checkbox/ForgeCheckbox";
 import { executeCommand } from "@apps/forge/commands/forgeCommands";
 import { ModalChangeGameState } from "@apps/forge/components/modal/ModalChangeGame";
 import { ModalSettingsState } from "@apps/forge/components/modal/ModalSettingsState";
 import { SettingRow } from "@apps/forge/settings/SettingRow";
 import { registerSettingsPage } from "@apps/forge/settings/settingsRegistry";
-import { useEffectOnce } from "@apps/forge/helpers/UseEffectOnce";
+import { useEffectOnce } from "@apps/forge/helpers/useEffectOnce";
 import { ForgeState } from "@apps/forge/states/ForgeState";
 import { AudioPlayerState } from "@apps/forge/states/AudioPlayerState";
 import { useForgeSettings } from "@apps/forge/settings/useForgeSettings";

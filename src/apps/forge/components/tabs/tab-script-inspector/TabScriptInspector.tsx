@@ -1,6 +1,6 @@
 import React, { useState } from "react";
 import { TabTextEditorState } from "@apps/forge/states/tabs";
-import { useEffectOnce } from "@apps/forge/helpers/UseEffectOnce";
+import { useEffectOnce } from "@apps/forge/helpers/useEffectOnce";
 import { NcsInspector } from "@apps/forge/components/tabs/tab-ncs-inspector/NcsInspector";
 
 export const TabScriptInspector = function(props: any){
