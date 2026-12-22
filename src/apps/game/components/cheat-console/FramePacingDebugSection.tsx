@@ -18,6 +18,10 @@ const TASK_LABELS: Record<KotOR.TickTaskSource, { label: string; title: string }
   'timeout': { label: 'setTimeout', title: 'setTimeout(0); browsers clamp nested timers to about 4 ms.' },
 };
 
+/** Distances past which creatures pose at the distant rate (Infinity: never). */
+const DISTANT_POSE_DISTANCES = [Infinity, 50, 30, 20] as const;
+const DISTANT_POSE_RATES = [30, 20, 15] as const;
+
 interface Rates {
   ticks: number;
   frames: number;
@@ -152,6 +156,38 @@ export const FramePacingDebugSection: React.FC = () => {
       <div className="console-pad-meta">
         {rates.waits.toFixed(0)} GPU waits/s ({rates.waitMs.toFixed(1)} ms each) · {rates.starved.toFixed(0)} starved/s
         {rates.timeouts ? ` · ${rates.timeouts} fence timeouts` : ''}
+      </div>
+      <div className="console-submenu-row">
+        <span className="console-submenu-label" title="Creatures further than this from the camera pose at the rate below. Their animations, events and sounds still run every tick; only the drawn pose updates less often.">Distant creatures pose past</span>
+      </div>
+      <div className="debug-tools-btn-row">
+        {DISTANT_POSE_DISTANCES.map((distance) => (
+          <button
+            key={distance}
+            type="button"
+            className={`console-btn console-btn-small console-choice ${KotOR.CreatureAnimationService.distantPoseDistance === distance ? 'on' : 'off'}`}
+            onClick={() => apply(() => { KotOR.CreatureAnimationService.distantPoseDistance = distance; })}
+            aria-pressed={KotOR.CreatureAnimationService.distantPoseDistance === distance}
+          >
+            {distance === Infinity ? 'Never' : `${distance} m`}
+          </button>
+        ))}
+      </div>
+      <div className="console-submenu-row">
+        <span className="console-submenu-label" title="Poses a second for distant creatures and those in the fog's near band">Distant pose rate</span>
+      </div>
+      <div className="debug-tools-btn-row">
+        {DISTANT_POSE_RATES.map((rate) => (
+          <button
+            key={rate}
+            type="button"
+            className={`console-btn console-btn-small console-choice ${KotOR.CreatureAnimationService.distantPoseRate === rate ? 'on' : 'off'}`}
+            onClick={() => apply(() => { KotOR.CreatureAnimationService.distantPoseRate = rate; })}
+            aria-pressed={KotOR.CreatureAnimationService.distantPoseRate === rate}
+          >
+            {rate}/s
+          </button>
+        ))}
       </div>
       <div className="console-submenu-row">
         <span className="console-submenu-label" title="CPU time spent drawing each frame (GameLoop.present), averaged over the last second">Frame cost (CPU)</span>

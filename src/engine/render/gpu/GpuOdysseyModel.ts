@@ -393,6 +393,17 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel, I
   private poseOwed = false;
   /** Time the world loops have to catch up on at the owed pose. */
   private owedLoopDelta = 0;
+  /**
+   * Least seconds between deferred poses (0: every drawn frame). A distant
+   * creature poses at a lower rate; its clips, events and sounds still
+   * advance every update, only the drawn pose updates less often.
+   * Attachments follow their parent's.
+   */
+  poseInterval = 0;
+  /** Seconds of drawn frames since this model last posed while it waited on {@link poseInterval}. */
+  private poseWait = 0;
+  /** Frame time prepareFrame held back while the pose waited, for the danglies and trails to catch up on. */
+  private heldPrepareDelta = 0;
   /** Force Sight is on this frame (the area view sets it before drawing). */
   static forceSightActive = false;
   /** Force Sight glow (creatures): colour, and whether it draws at all. */
@@ -600,6 +611,7 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel, I
     if (this.posedThisFrame) this.posedSinceFrame = true;
     for (const child of this.attachments) {
       child.wind ??= this.wind;
+      child.poseInterval = this.poseInterval;
       child.animateFrame = posing;
       child.update(delta);
     }
@@ -709,10 +721,21 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel, I
     }
   }
 
-  /** Pose every model whose updates deferred it, before a frame is drawn. */
-  static flushPoses(): void {
-    for (const model of GpuOdysseyModel.owed) model.flushPose();
-    GpuOdysseyModel.owed.clear();
+  /**
+   * Pose every model whose updates deferred it, before a frame is drawn.
+   * `elapsed` is the frame's time in seconds since the last: a model with a
+   * {@link poseInterval} stays owed until that much has passed.
+   */
+  static flushPoses(elapsed = 0): void {
+    for (const model of GpuOdysseyModel.owed) {
+      if (model.poseInterval > 0) {
+        model.poseWait += elapsed;
+        // A little slack, so a 1/30 s interval poses every other 60 Hz frame.
+        if (model.poseWait + 1e-3 < model.poseInterval) continue;
+        model.poseWait = 0;
+      }
+      model.flushPose();
+    }
   }
 
   /**
@@ -724,12 +747,19 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel, I
     if (this.forceSightDirty || this.forceSightApplied !== GpuOdysseyModel.forceSightActive) this.applyForceSight();
     if (this.buildOptions.bones) this.placeEditorBones();
     if (this.saberTrailsStale) this.resetSaberTrails();
-    if (this.animateFrame || this.posedSinceFrame) {
+    // A pose held back by poseInterval leaves the matrices, skins, sway and
+    // trails as they were until it lands; the time is made up then.
+    const held = this.poseOwed && !this.posedSinceFrame;
+    if (held) {
+      this.heldPrepareDelta += delta;
+    } else if (this.animateFrame || this.posedSinceFrame) {
+      const step = delta + this.heldPrepareDelta;
+      this.heldPrepareDelta = 0;
       this.posedSinceFrame = false;
       this.updateMatrixWorld();
       if (this.skinsDirty) this.updateSkins();
-      if (this.danglies.length) this.updateDanglies(delta);
-      if (this.saberTrails.length) this.updateSaberTrails(delta);
+      if (this.danglies.length) this.updateDanglies(step);
+      if (this.saberTrails.length) this.updateSaberTrails(step);
     }
     this.syncMeshDistortion();
     if (this.emitters.length) {

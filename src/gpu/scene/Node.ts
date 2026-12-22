@@ -80,7 +80,10 @@ export class Node {
     const rotation = this.rotation;
     const quaternion = this.quaternion;
     rotation._onChange(() => { quaternion.setFromEuler(rotation, false); });
-    quaternion._onChange(() => { rotation.setFromQuaternion(quaternion, undefined, false); });
+    // The Euler angles follow the quaternion when read: posing writes every
+    // bone's quaternion, and next to nothing reads the angles back.
+    rotation._onResolve(() => { rotation.setFromQuaternion(quaternion, undefined, false); });
+    quaternion._onChange(() => { rotation._stale = true; });
   }
 
   // --- events (three EventDispatcher compatible) -------------------------

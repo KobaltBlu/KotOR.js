@@ -33,6 +33,13 @@ import {
   resolveFrameCursor,
 } from "@engine/odyssey/resolveFrameCursor";
 
+/** The last controller sample's interpolation, reused (one object, not one per sample); read at once. */
+const _interp: { last: IOdysseyControllerFrameGeneric; next: IOdysseyControllerFrameGeneric; fl: number } = {
+  last: undefined as unknown as IOdysseyControllerFrameGeneric,
+  next: undefined as unknown as IOdysseyControllerFrameGeneric,
+  fl: 0,
+};
+
 /**
  * OdysseyModelAnimationManager — multi-clip AnimRun stack.
  *
@@ -1214,7 +1221,11 @@ export class OdysseyModelAnimationManager {
     if(isNaN(fl)) fl = 0;
     if(fl > 1) fl = 1;
     if(fl < 0) fl = 0;
-    return { last: useLast, next: useNext, fl };
+    const out = _interp;
+    out.last = useLast;
+    out.next = useNext;
+    out.fl = fl;
+    return out;
   }
 
   /**

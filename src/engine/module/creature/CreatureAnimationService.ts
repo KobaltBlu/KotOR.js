@@ -61,13 +61,17 @@ import {
 export class CreatureAnimationService {
   /**
    * Opt-in coarser skeletal pose LOD (disabled by default). When false, only
-   * the existing visibility / 50m oddFrame / fog policy applies.
+   * the existing visibility / distance / fog policy applies.
    */
   static skeletalEvalLodEnabled = false;
   /** Distance (m) before optional stride-based pose skip may apply. */
   static skeletalEvalLodDistance = 80;
   /** Pose every N rendered opportunities when skeletalEvalLodEnabled. */
   static skeletalEvalLodStride = 3;
+  /** Distance (m) past which a creature poses at {@link distantPoseRate}. */
+  static distantPoseDistance = 50;
+  /** Poses a second for distant creatures and those in the fog's near band. */
+  static distantPoseRate = 30;
 
   constructor(
     private readonly host: Creature,
@@ -385,6 +389,11 @@ export class CreatureAnimationService {
     // Default distance/fog/visibility LOD (always on). Optional skeletalEvalLod*
     // adds a coarser skip and stays disabled until measured.
     this.host.model.animateFrame = true;
+    // Seconds between drawn poses; 0 poses every frame. The model applies it
+    // when it poses once per drawn frame (the game's loop); clips advance
+    // every update regardless.
+    let poseInterval = 0;
+    const distantInterval = 1 / Math.max(1, CreatureAnimationService.distantPoseRate);
     const runtime = getDefaultRuntimeContext();
     const inParty = (runtime.getParty?.() ?? []).indexOf(this.host) != -1;
     // Last-frame cull (visibility sync runs after creature ticks). Party,
@@ -398,9 +407,9 @@ export class CreatureAnimationService {
     ){
       this.host.model.animateFrame = false;
     }
-    //If the object is further than 50 meters, animate every other frame
-    if(this.host.model.animateFrame && this.host.distanceToCamera > 50){
-      this.host.model.animateFrame = this.host.model.oddFrame;
+    // Far creatures pose at a lower rate (every other frame at 60 Hz).
+    if(this.host.model.animateFrame && this.host.distanceToCamera > CreatureAnimationService.distantPoseDistance){
+      poseInterval = distantInterval;
     }
 
     if(this.host.model.animateFrame){
@@ -411,7 +420,7 @@ export class CreatureAnimationService {
           this.host.model.animateFrame = false;
           //If the object is past the near point, and the near point is greater than zero, animate every other frame
         }else if(fog.near && this.host.distanceToCamera >= fog.near){
-          this.host.model.animateFrame = this.host.model.oddFrame;
+          poseInterval = Math.max(poseInterval, distantInterval);
         }
       }
     }
@@ -426,13 +435,11 @@ export class CreatureAnimationService {
       runtime.getMode() != EngineMode.DIALOG &&
       this.host.distanceToCamera > CreatureAnimationService.skeletalEvalLodDistance
     ){
+      // Every Nth frame at 60 Hz.
       const stride = Math.max(2, CreatureAnimationService.skeletalEvalLodStride | 0);
-      const modelAny = this.host.model as GpuOdysseyModel & { _skeletalLodTick?: number };
-      modelAny._skeletalLodTick = ((modelAny._skeletalLodTick | 0) + 1) % stride;
-      if(modelAny._skeletalLodTick !== 0){
-        this.host.model.animateFrame = false;
-      }
+      poseInterval = Math.max(poseInterval, stride / 60);
     }
+    this.host.model.poseInterval = this.host.model.animateFrame ? poseInterval : 0;
     //END: Animation Optimization
 
     // Strip look before anim so blend does not start from a looked pose.
