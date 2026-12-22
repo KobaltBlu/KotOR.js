@@ -329,7 +329,7 @@ export const DebugToolsPanel: React.FC = () => {
           <ConsoleToggle
             active={cheats}
             onClick={onToggleCheats}
-            title="EnableCheats in the INI. On: the console key also opens the command line, and warping, Ship Build and the damage scale work. Using a cheat marks the save."
+            title="EnableCheats in the INI. On: the console key (left of 1) opens the command line, and warping, Ship Build and the damage scale work. Using a cheat marks the save."
           >
             Cheats
           </ConsoleToggle>

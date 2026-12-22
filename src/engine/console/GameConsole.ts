@@ -8,12 +8,14 @@ import { GameState } from "@engine/runtime/GameState";
 /**
  * The cheat console, drawn in the game canvas like the game's own.
  *
- * The console key (the key left of 1) opens the debug menu at any time. When
- * cheats are on (`EnableCheats=1` under Game Options in the INI, or the
- * debug menu's Cheats switch) it also opens the command line, which then
- * takes every key: Enter runs the line, Escape drops it, Tab completes it,
- * Up and Down step through the history. Running or dropping a line closes
- * the console and the debug menu with it.
+ * The console key (the key left of 1) opens the command line while cheats
+ * are on (`EnableCheats=1` under Game Options in the INI, or the debug
+ * menu's Cheats switch), and does nothing while they are off. The line takes
+ * every key: Enter runs it, Escape drops it, Tab completes it, Up and Down
+ * step through the history. Running or dropping a line closes it.
+ *
+ * Shift with the console key opens and closes the debug menu, cheats on or
+ * off. The menu and the line open and close on their own.
  *
  * The line and anything commands post are drawn on the game's text grid
  * (10 × 14 pixel cells from the top-left) in its console font.
@@ -53,14 +55,21 @@ export function parseEnableCheats(raw: unknown, devBuild: boolean = isDevBuild()
 }
 
 /** Whether a key press opens or closes the console (by the language of the game's text). */
-export function isConsoleToggleKey(e: Pick<KeyboardEvent, 'code' | 'key' | 'ctrlKey' | 'altKey' | 'metaKey'>, languageId: number = 0): boolean {
+export function isConsoleToggleKey(e: Pick<KeyboardEvent, 'code' | 'key' | 'ctrlKey' | 'altKey' | 'metaKey' | 'shiftKey'>, languageId: number = 0): boolean {
+  if(e.shiftKey) return false;
   // Polish copies of the game use Ctrl+C; every other language the key left of 1.
   if(languageId === 5) return e.ctrlKey && !e.altKey && !e.metaKey && e.code === 'KeyC';
   return e.code === 'Backquote' && !e.ctrlKey && !e.altKey && !e.metaKey;
 }
 
+/** Whether a key press opens or closes the debug menu: Shift and the key left of 1, in every language. */
+export function isDebugMenuKey(e: Pick<KeyboardEvent, 'code' | 'ctrlKey' | 'altKey' | 'metaKey' | 'shiftKey'>): boolean {
+  return e.code === 'Backquote' && e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey;
+}
+
 export class GameConsoleController {
-  private openState = false;
+  private menuState = false;
+  private lineState = false;
   private readonly listeners = new Set<(open: boolean) => void>();
   readonly line: ConsoleLine;
   private completionOffset = 0;
@@ -70,14 +79,14 @@ export class GameConsoleController {
     this.line = new ConsoleLine(CheatConsoleManager.interpreter.history);
   }
 
-  /** Whether the debug menu (and, with cheats on, the command line) is open. */
+  /** Whether the debug menu is open. */
   get open(): boolean {
-    return this.openState;
+    return this.menuState;
   }
 
-  /** Whether the command line is taking keys. */
+  /** Whether the command line is open and taking keys. */
   get lineActive(): boolean {
-    return this.openState && this.cheatsEnabled;
+    return this.lineState && this.cheatsEnabled;
   }
 
   get cheatsEnabled(): boolean {
@@ -88,32 +97,41 @@ export class GameConsoleController {
   setCheatsEnabled(on: boolean){
     GameState.iniConfig?.setProperty?.(INI_ENABLE_CHEATS, on ? 1 : 0);
     void GameState.iniConfig?.save?.();
-    if(!on) this.line.clear();
+    if(!on) this.setLineOpen(false);
     this.emit();
   }
 
-  /** Listen for the console opening and closing. Returns an unsubscribe. */
+  /** Listen for the debug menu opening and closing. Returns an unsubscribe. */
   onChange(listener: (open: boolean) => void): () => void {
     this.listeners.add(listener);
     return () => this.listeners.delete(listener);
   }
 
+  /** Open or close the debug menu. */
   setOpen(open: boolean){
-    if(this.openState === open) return;
-    this.openState = open;
-    if(!open){
-      this.line.clear();
-      this.completionOffset = 0;
-    }
+    if(this.menuState === open) return;
+    this.menuState = open;
     this.emit();
   }
 
+  /** Open or close the debug menu. */
   toggle(){
-    this.setOpen(!this.openState);
+    this.setOpen(!this.menuState);
+  }
+
+  /** Open or close the command line (it only opens while cheats are on). */
+  setLineOpen(open: boolean){
+    const next = open && this.cheatsEnabled;
+    if(this.lineState === next) return;
+    this.lineState = next;
+    if(!next){
+      this.line.clear();
+      this.completionOffset = 0;
+    }
   }
 
   private emit(){
-    for(const listener of [...this.listeners]) listener(this.openState);
+    for(const listener of [...this.listeners]) listener(this.menuState);
   }
 
   /**
@@ -121,22 +139,25 @@ export class GameConsoleController {
    * ignores it).
    */
   handleKeyDown(e: KeyboardEvent): boolean {
-    const languageId = GameState.TLKManager?.TLKObject?.LanguageID ?? 0;
-    if(!e.repeat && isConsoleToggleKey(e, languageId)){
+    if(!e.repeat && isDebugMenuKey(e)){
       this.toggle();
       return true;
     }
-    if(!this.openState) return false;
+    const languageId = GameState.TLKManager?.TLKObject?.LanguageID ?? 0;
+    if(!e.repeat && isConsoleToggleKey(e, languageId) && (this.lineState || this.cheatsEnabled)){
+      this.setLineOpen(!this.lineState);
+      return true;
+    }
     if(!this.lineActive){
       // The debug menu alone: Escape closes it; the game keeps every other key.
-      if(e.key === 'Escape'){
+      if(this.menuState && e.key === 'Escape'){
         this.setOpen(false);
         return true;
       }
       return false;
     }
     switch(e.key){
-      case 'Escape': this.setOpen(false); break;
+      case 'Escape': this.setLineOpen(false); break;
       case 'Enter': this.submit(); break;
       case 'Backspace': this.line.backspace(); break;
       case 'Tab': this.complete(); break;
@@ -150,12 +171,12 @@ export class GameConsoleController {
     return true;
   }
 
-  /** Run the line, show it and its result, and close the console. */
+  /** Run the line, show it and its result, and close the line. */
   submit(){
     const text = this.line.text;
     consolePosts.post('* ', 0, 0, 5);
     consolePosts.post(text, 2, 0, 5);
-    this.setOpen(false);
+    this.setLineOpen(false);
     const result = CheatConsoleManager.processCommand(text);
     consolePosts.post(result.text, 0, 1, 5);
   }
