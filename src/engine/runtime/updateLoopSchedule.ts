@@ -12,6 +12,10 @@
  *  3. GPU fences: never queue more than MAX_GPU_FRAMES_IN_FLIGHT unfinished
  *     frames. A tick that finds the GPU that far behind skips its draw rather
  *     than waiting, so simulation keeps running while the GPU catches up.
+ *
+ * The experimental gpu-completion scheduler keeps layer 1 and the input
+ * breath, drops the adaptive yield, and replaces layer 3's skipped draws with
+ * waiting: a full GPU arms the next tick from the oldest frame's completion.
  */
 
 /**
@@ -68,6 +72,51 @@ export const MAX_GPU_FRAMES_IN_FLIGHT = 2;
 /** Give up waiting on a GPU fence after this long (driver stall / lost context). */
 export const MAX_GPU_FENCE_WAIT_MS = 100;
 
+/**
+ * How uncapped ticks are paced.
+ *  - adaptive: a tick every time the thread yields; ticks that find the GPU
+ *    full simulate without drawing.
+ *  - gpu-completion: a tick only when the GPU can take another frame, so every
+ *    tick draws; when the GPU is full, the oldest frame's completion arms the
+ *    next tick (no polling, and no simulation-only ticks).
+ */
+export type UncappedScheduler = 'adaptive' | 'gpu-completion';
+export const UNCAPPED_SCHEDULERS: readonly UncappedScheduler[] = ['adaptive', 'gpu-completion'];
+
+/** The task that runs the next busy gpu-completion tick. */
+export type TickTaskSource = 'message-channel' | 'post-task' | 'timeout';
+export const TICK_TASK_SOURCES: readonly TickTaskSource[] = ['message-channel', 'post-task', 'timeout'];
+
+export const MIN_FRAMES_IN_FLIGHT = 1;
+export const MAX_FRAMES_IN_FLIGHT = 4;
+
+/** Counters since the last reset, for comparing schedulers. */
+export interface UpdateLoopStats {
+  /** Ticks armed. */
+  ticks: number;
+  /** Ticks that waited for the GPU to finish a frame first. */
+  gpuWaits: number;
+  /** Total time spent waiting on the GPU, ms. */
+  gpuWaitMs: number;
+  /** Waits the fence timeout ended (the completion never came). */
+  gpuWaitTimeouts: number;
+  /** Ticks moved onto requestAnimationFrame because the browser missed rendering. */
+  starvedTicks: number;
+  /** performance.now() at the last reset. */
+  since: number;
+}
+
+function emptyStats(now: number): UpdateLoopStats {
+  return { ticks: 0, gpuWaits: 0, gpuWaitMs: 0, gpuWaitTimeouts: 0, starvedTicks: 0, since: now };
+}
+
+type PostTask = (callback: () => void, options?: { priority?: 'user-blocking' | 'user-visible' | 'background' }) => Promise<unknown>;
+
+function postTaskFn(): PostTask | null {
+  const scheduler = (globalThis as { scheduler?: { postTask?: PostTask } }).scheduler;
+  return typeof scheduler?.postTask === 'function' ? scheduler.postTask.bind(scheduler) : null;
+}
+
 /** Smoothing for the work-time EWMA (weight of the newest sample). */
 const WORK_EWMA_ALPHA = 0.2;
 /** Smoothing for the display frame interval EWMA. */
@@ -103,8 +152,12 @@ export function backoffYieldMs(workMs: number, ratio: number): number {
  * only while fewer than MAX_GPU_FRAMES_IN_FLIGHT of those are still pending.
  */
 export class GpuFrameFence {
+  /** Frames that may be unfinished at once before another draw waits. */
+  limit = MAX_GPU_FRAMES_IN_FLIGHT;
   private queue: GPUQueue | null = null;
-  private pending = 0;
+  private pendingCount = 0;
+  /** One promise a tracked frame, oldest first; each settles when that frame's GPU work is done. */
+  private readonly frames: Promise<void>[] = [];
   private epoch = 0;
   private waitStartedAt = 0;
 
@@ -114,20 +167,43 @@ export class GpuFrameFence {
     this.queue = queue;
   }
 
+  /** Drawn frames whose GPU work has not finished yet. */
+  get pending(): number {
+    return this.pendingCount;
+  }
+
   /** Record the end of this frame's GPU work. */
   insert(): void {
     const queue = this.queue;
-    if(!queue || this.pending > MAX_GPU_FRAMES_IN_FLIGHT) return;
+    if(!queue || this.pendingCount > this.limit) return;
     const epoch = this.epoch;
-    this.pending++;
-    const done = () => { if(epoch === this.epoch) this.pending = Math.max(0, this.pending - 1); };
-    queue.onSubmittedWorkDone().then(done, done);
+    this.pendingCount++;
+    // The queue finishes work in submission order, so the oldest frame settles first.
+    const settled = queue.onSubmittedWorkDone().then(() => {}, () => {}).then(() => {
+      if(epoch !== this.epoch) return;
+      this.pendingCount = Math.max(0, this.pendingCount - 1);
+      this.frames.shift();
+    });
+    this.frames.push(settled);
+  }
+
+  /** True while `limit` frames are unfinished. */
+  get full(): boolean {
+    return !!this.queue && this.pendingCount >= this.limit;
+  }
+
+  /**
+   * Settles once the oldest unfinished frame is done (at once when none is
+   * tracked). Waiting on it does not poll: the GPU's completion wakes the caller.
+   */
+  oldest(): Promise<void> {
+    return this.frames[0] ?? Promise.resolve();
   }
 
   /** True when another frame may be queued. */
   isReady(now: number): boolean {
     if(!this.queue) return true;
-    if(this.pending < MAX_GPU_FRAMES_IN_FLIGHT){
+    if(this.pendingCount < this.limit){
       this.waitStartedAt = 0;
       return true;
     }
@@ -145,7 +221,8 @@ export class GpuFrameFence {
 
   reset(): void {
     this.epoch++;
-    this.pending = 0;
+    this.pendingCount = 0;
+    this.frames.length = 0;
     this.waitStartedAt = 0;
   }
 }
@@ -171,12 +248,26 @@ export class UpdateLoopArm {
 
   /** Optional GPU back-pressure gate, consulted before each uncapped draw. */
   gpuFence: GpuFrameFence | null = null;
+  /** How uncapped ticks are paced (V-Sync on always follows the display). */
+  scheduler: UncappedScheduler = 'adaptive';
+  /** The task gpu-completion arms for a busy tick. */
+  taskSource: TickTaskSource = 'message-channel';
+  /** Frames the CPU may run ahead of the GPU while uncapped. */
+  framesInFlight = MAX_GPU_FRAMES_IN_FLIGHT;
+  stats: UpdateLoopStats = emptyStats(0);
   /** performance.now() of last setTimeout input breath (idle or interval). */
   private lastInputBreathAt = 0;
 
   private channel: MessageChannel | undefined;
   private channelToken = 0;
   private heartbeatId = 0;
+  /** True while a tick waits on the GPU (a completion promise, which cannot be cancelled). */
+  gpuWaitPending = false;
+  private gpuWaitToken = 0;
+  private gpuWaitGuardId = 0;
+  /** True while a scheduler.postTask task is outstanding. */
+  postTaskPending = false;
+  private postTaskToken = 0;
 
   private ensureChannel(): MessageChannel {
     if(!this.channel){
@@ -199,10 +290,29 @@ export class UpdateLoopArm {
       this.channelToken++;
       this.channelPending = false;
     }
+    // Neither can a posted task or a GPU completion.
+    if(this.postTaskPending){
+      this.postTaskToken++;
+      this.postTaskPending = false;
+    }
+    if(this.gpuWaitPending){
+      this.gpuWaitToken++;
+      this.gpuWaitPending = false;
+    }
+    if(this.gpuWaitGuardId){
+      clearTimeout(this.gpuWaitGuardId);
+      this.gpuWaitGuardId = 0;
+    }
   }
 
   get armedCount(): number {
-    return (this.rafId ? 1 : 0) + (this.timeoutId ? 1 : 0) + (this.channelPending ? 1 : 0);
+    return (this.rafId ? 1 : 0) + (this.timeoutId ? 1 : 0) + (this.channelPending ? 1 : 0)
+      + (this.postTaskPending ? 1 : 0) + (this.gpuWaitPending ? 1 : 0);
+  }
+
+  /** Start the counters again (the debug menu's rates read them). */
+  resetStats(now: number = performance.now()): void {
+    this.stats = emptyStats(now);
   }
 
   get heartbeatRunning(): boolean {
@@ -246,10 +356,13 @@ export class UpdateLoopArm {
 
   /**
    * V-Sync off draws on every tick the GPU can take: a draw is skipped only
-   * while MAX_GPU_FRAMES_IN_FLIGHT drawn frames are still unfinished.
+   * while `framesInFlight` drawn frames are still unfinished. gpu-completion
+   * arms a tick only once the GPU has room, so its ticks always draw.
    */
   shouldPresentFrame(vsync: boolean, now: number): boolean {
     if(vsync || !this.gpuFence) return true;
+    if(this.scheduler === 'gpu-completion') return true;
+    this.gpuFence.limit = this.framesInFlight;
     return this.gpuFence.isReady(now);
   }
 
@@ -282,6 +395,76 @@ export class UpdateLoopArm {
       onTick();
     };
     channel.port2.postMessage(null);
+  }
+
+  private armPostTask(generation: number, onTick: () => void): boolean {
+    const postTask = postTaskFn();
+    if(!postTask) return false;
+    const token = this.postTaskToken;
+    this.postTaskPending = true;
+    postTask(() => {
+      if(token !== this.postTaskToken) return;
+      this.postTaskPending = false;
+      if(generation !== this.generation) return;
+      onTick();
+    }, { priority: 'user-visible' }).catch(() => { /* aborted */ });
+    return true;
+  }
+
+  /**
+   * gpu-completion: wait for the oldest unfinished frame, then arm the tick.
+   * A completion that never comes (a hung or lost device) ends the wait after
+   * MAX_GPU_FENCE_WAIT_MS and the fence stops tracking those frames.
+   */
+  private armGpuWait(generation: number, fence: GpuFrameFence, onTick: () => void): void {
+    const token = this.gpuWaitToken;
+    const startedAt = performance.now();
+    this.gpuWaitPending = true;
+    const resume = (timedOut: boolean) => {
+      if(token !== this.gpuWaitToken) return;
+      this.gpuWaitPending = false;
+      if(this.gpuWaitGuardId){
+        clearTimeout(this.gpuWaitGuardId);
+        this.gpuWaitGuardId = 0;
+      }
+      if(generation !== this.generation) return;
+      this.stats.gpuWaits++;
+      this.stats.gpuWaitMs += performance.now() - startedAt;
+      if(timedOut){
+        this.stats.gpuWaitTimeouts++;
+        fence.reset();
+      }
+      this.armGpuTick(generation, onTick, performance.now(), 1);
+    };
+    fence.oldest().then(() => resume(false));
+    this.gpuWaitGuardId = setTimeout(() => {
+      this.gpuWaitGuardId = 0;
+      resume(true);
+    }, MAX_GPU_FENCE_WAIT_MS) as unknown as number;
+  }
+
+  /**
+   * gpu-completion with room on the GPU: ride the next frame when the browser
+   * has missed rendering, breathe through a timer now and then so input is
+   * not stuck behind a chain of tasks, and otherwise post the tick at once.
+   */
+  private armGpuTick(generation: number, onTick: () => void, now: number, workMs: number): void {
+    if(this.isRenderStarved(now)){
+      this.stats.starvedTicks++;
+      this.lastInputBreathAt = now;
+      this.armRaf(generation, onTick);
+      return;
+    }
+    if(workMs < IDLE_WORK_MS || this.lastInputBreathAt === 0 || now - this.lastInputBreathAt >= INPUT_BREATH_INTERVAL_MS){
+      this.armTimeout(generation, 0, onTick);
+      return;
+    }
+    if(this.taskSource === 'timeout'){
+      this.armTimeout(generation, 0, onTick);
+      return;
+    }
+    if(this.taskSource === 'post-task' && this.armPostTask(generation, onTick)) return;
+    this.armMessageChannel(generation, onTick);
   }
 
   private armTimeout(generation: number, delayMs: number, onTick: () => void): void {
@@ -319,6 +502,21 @@ export class UpdateLoopArm {
     const now = performance.now();
     if(measured) this.recordWork(workMs);
     this.startHeartbeat(now);
+    this.stats.ticks++;
+    if(this.stats.since === 0) this.stats.since = now;
+
+    if(this.scheduler === 'gpu-completion'){
+      const fence = this.gpuFence;
+      if(fence){
+        fence.limit = this.framesInFlight;
+        if(fence.full){
+          this.armGpuWait(generation, fence, onTick);
+          return;
+        }
+      }
+      this.armGpuTick(generation, onTick, now, workMs);
+      return;
+    }
 
     // The browser has missed rendering opportunities (and with them rAF-aligned
     // input). Back off harder and let this tick ride the next frame.

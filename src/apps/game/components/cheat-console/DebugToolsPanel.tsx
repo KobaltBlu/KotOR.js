@@ -3,11 +3,12 @@ import { useApp } from "@apps/game/context/AppContext";
 import * as KotOR from "@apps/game/KotOR";
 import { GamepadDebugSection } from "./GamepadDebugSection";
 import { TouchHudDebugSection } from "./TouchHudDebugSection";
+import { FramePacingDebugSection } from "./FramePacingDebugSection";
 
 const EngineDebugType = KotOR.EngineDebugType;
 type EngineDebugType = KotOR.EngineDebugType;
 
-type SectionId = 'tools' | 'warp' | 'general' | 'walkmesh' | 'combat' | 'lighting' | 'gamepad' | 'touch';
+type SectionId = 'tools' | 'warp' | 'general' | 'walkmesh' | 'combat' | 'lighting' | 'gamepad' | 'touch' | 'pacing';
 
 const DEBUG_GROUPS: { id: SectionId; label: string; types: EngineDebugType[] }[] = [
   {
@@ -51,6 +52,7 @@ const DEFAULT_OPEN: Record<SectionId, boolean> = {
   lighting: false,
   gamepad: false,
   touch: false,
+  pacing: false,
 };
 
 /** Sections left open when the menu last closed, kept until the page reloads. */
@@ -527,6 +529,15 @@ export const DebugToolsPanel: React.FC = () => {
           onToggle={onToggleSection}
         >
           <TouchHudDebugSection />
+        </CollapsibleSection>
+
+        <CollapsibleSection
+          id="pacing"
+          title="Frame Pacing"
+          open={openSections.pacing}
+          onToggle={onToggleSection}
+        >
+          <FramePacingDebugSection />
         </CollapsibleSection>
       </div>
     </div>
