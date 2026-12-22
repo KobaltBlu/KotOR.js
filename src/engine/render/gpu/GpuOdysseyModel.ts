@@ -402,6 +402,8 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel, I
   poseInterval = 0;
   /** Seconds of drawn frames since this model last posed while it waited on {@link poseInterval}. */
   private poseWait = 0;
+  /** Frame time prepareFrame held back while the pose waited, for the danglies and trails to catch up on. */
+  private heldPrepareDelta = 0;
   /** Force Sight is on this frame (the area view sets it before drawing). */
   static forceSightActive = false;
   /** Force Sight glow (creatures): colour, and whether it draws at all. */
@@ -745,12 +747,19 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel, I
     if (this.forceSightDirty || this.forceSightApplied !== GpuOdysseyModel.forceSightActive) this.applyForceSight();
     if (this.buildOptions.bones) this.placeEditorBones();
     if (this.saberTrailsStale) this.resetSaberTrails();
-    if (this.animateFrame || this.posedSinceFrame) {
+    // A pose held back by poseInterval leaves the matrices, skins, sway and
+    // trails as they were until it lands; the time is made up then.
+    const held = this.poseOwed && !this.posedSinceFrame;
+    if (held) {
+      this.heldPrepareDelta += delta;
+    } else if (this.animateFrame || this.posedSinceFrame) {
+      const step = delta + this.heldPrepareDelta;
+      this.heldPrepareDelta = 0;
       this.posedSinceFrame = false;
       this.updateMatrixWorld();
       if (this.skinsDirty) this.updateSkins();
-      if (this.danglies.length) this.updateDanglies(delta);
-      if (this.saberTrails.length) this.updateSaberTrails(delta);
+      if (this.danglies.length) this.updateDanglies(step);
+      if (this.saberTrails.length) this.updateSaberTrails(step);
     }
     this.syncMeshDistortion();
     if (this.emitters.length) {

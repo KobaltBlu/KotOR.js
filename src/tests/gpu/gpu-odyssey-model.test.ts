@@ -383,14 +383,20 @@ describe("GpuOdysseyModel", () => {
     const bone = model.nodes.get("bone")!;
     GpuOdysseyModel.deferPoses = true;
     try {
+      model.prepareFrame(0);
+      const restWorld = bone.matrixWorld.clone();
       model.update(0.005);
-      // One 60 Hz frame: not yet.
+      // One 60 Hz frame: not yet, and its matrices stay as they were.
       GpuOdysseyModel.flushPoses(1 / 60);
       expect(bone.quaternion.angleTo(turn)).toBeGreaterThan(1);
-      // The next one: 1/30 s has passed, so it poses.
+      model.prepareFrame(1 / 60);
+      expect(bone.matrixWorld.equals(restWorld)).toBe(true);
+      // The next one: 1/30 s has passed, so it poses and its matrices follow.
       model.update(0.005);
       GpuOdysseyModel.flushPoses(1 / 60);
       expect(bone.quaternion.angleTo(turn)).toBeLessThan(1e-6);
+      model.prepareFrame(1 / 60);
+      expect(bone.matrixWorld.equals(restWorld)).toBe(false);
       // Without an interval it poses on every frame.
       model.poseInterval = 0;
       bone.quaternion.identity();
