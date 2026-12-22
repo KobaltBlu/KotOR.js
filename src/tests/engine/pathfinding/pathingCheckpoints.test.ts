@@ -163,7 +163,7 @@ import {
   simulateFollowFrames,
   totalDisplacement,
   uniqueStates,
-} from "@/tests/engine/engine/pathfinding/pathingHarness";
+} from "@/tests/engine/pathfinding/pathingHarness";
 
 const buildWalkPathMock = jest.fn();
 jest.mock("@engine/pathfinding/walkPath", () => ({

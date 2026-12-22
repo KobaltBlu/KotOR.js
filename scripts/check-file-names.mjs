@@ -6,6 +6,8 @@
  *   folders        → lowercase, kebab-case when more than one word
  *   tests          → <subject>[.<behaviour>].test.ts, with a PascalCase or
  *                    camelCase subject
+ *                    a test named after the module it imports sits in the
+ *                    same folder under src/tests/ as that module does in src/
  *   siblings       → a file and a folder may not differ only by letter case
  *
  * Only files tracked by git are checked.
@@ -115,9 +117,31 @@ const tracked = execFileSync('git', ['ls-files', '-z', '--', 'src'], { cwd: ROOT
 const violations = new Map();
 const folders = new Set();
 
+/** Module name → the test folders that mirror where modules of that name live. */
+const mirrors = new Map();
+for (const file of tracked) {
+  if (file.startsWith('src/tests/')) continue;
+  const name = path.posix.basename(file).replace(/\.tsx?$/, '');
+  mirrors.set(name, (mirrors.get(name) ?? new Set()).add(`src/tests/${path.posix.dirname(file).slice('src/'.length)}`));
+}
+/** The release workflows run these folders as a whole, so they stay together. */
+const GROUPED_TESTS = /^src\/tests\/apps\/(electron|tauri|webpack)\//;
+
+/** @returns {string | null} the folder a test belongs in, if it is elsewhere */
+function misplacedTest(file) {
+  if (!file.startsWith('src/tests/') || !/\.test\.tsx?$/.test(file) || GROUPED_TESTS.test(file)) return null;
+  const subject = path.posix.basename(file).split('.')[0];
+  const homes = mirrors.get(subject);
+  if (homes?.size !== 1 || homes.has(path.posix.dirname(file))) return null;
+  const importsSubject = new RegExp(`/${subject}(\\.tsx?)?['"]`).test(fs.readFileSync(path.join(ROOT, file), 'utf8'));
+  return importsSubject ? [...homes][0] : null;
+}
+
 for (const file of tracked) {
   const reason = checkFile(file);
   if (reason) violations.set(file, reason);
+  const home = misplacedTest(file);
+  if (home) violations.set(file, `tests ${path.posix.basename(file).split('.')[0]}, so it belongs in ${home}/`);
   for (let dir = path.posix.dirname(file); dir !== 'src' && dir !== '.'; dir = path.posix.dirname(dir)) folders.add(dir);
 }
 for (const dir of folders) {

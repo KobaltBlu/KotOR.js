@@ -15,27 +15,27 @@ import {
 } from "@engine/module/area/Area";
 
 const AREA_SOURCE = fs.readFileSync(
-  path.resolve(__dirname, "../../../engine/module/area/Area.ts"),
+  path.resolve(__dirname, "../../../../engine/module/area/Area.ts"),
   "utf8",
 );
 
 const AREA_DATA_BOOTSTRAP_SOURCE = fs.readFileSync(
-  path.resolve(__dirname, "../../../engine/module/area/AreaDataBootstrap.ts"),
+  path.resolve(__dirname, "../../../../engine/module/area/AreaDataBootstrap.ts"),
   "utf8",
 );
 
 const AREA_GIT_DESERIALIZER_SOURCE = fs.readFileSync(
-  path.resolve(__dirname, "../../../engine/module/area/AreaGITDeserializer.ts"),
+  path.resolve(__dirname, "../../../../engine/module/area/AreaGITDeserializer.ts"),
   "utf8",
 );
 
 const AREA_RESOURCE_BOOTSTRAP_SOURCE = fs.readFileSync(
-  path.resolve(__dirname, "../../../engine/module/area/AreaResourceBootstrap.ts"),
+  path.resolve(__dirname, "../../../../engine/module/area/AreaResourceBootstrap.ts"),
   "utf8",
 );
 
 const AREA_SCENE_BOOTSTRAP_SOURCE = fs.readFileSync(
-  path.resolve(__dirname, "../../../engine/module/area/AreaSceneBootstrap.ts"),
+  path.resolve(__dirname, "../../../../engine/module/area/AreaSceneBootstrap.ts"),
   "utf8",
 );
 

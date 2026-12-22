@@ -7,7 +7,7 @@ import { afterAll, beforeAll, describe, expect, it } from "@jest/globals";
 import { OdysseyWalkMesh } from "@engine/odyssey/OdysseyWalkMesh";
 import { OdysseyModelUtility } from "@engine/odyssey/OdysseyModelUtility";
 import { SurfaceMaterial } from "@engine/movement/SurfaceMaterial";
-import { makeGridWalkmesh } from "../../helpers/gridWalkmesh";
+import { makeGridWalkmesh } from "../../../../helpers/gridWalkmesh";
 import { doorwayKey, doorwaySnap, linkRooms, walkmeshDoorways } from "@apps/forge/module-editor/room/roomLinks";
 
 const material = (label: string, walk: boolean) => Object.assign(new SurfaceMaterial(), { label, walk, lineOfSight: true });

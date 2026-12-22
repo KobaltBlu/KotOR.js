@@ -7,7 +7,7 @@ import { ForgeButton, ForgeDialog, ForgeInput, ForgeSpinner, ForgeTextArea } fro
 import * as KotOR from "@apps/forge/KotOR";
 import type { TLKSearchResult } from "@core/managers/TLKManager";
 import type { TLKStringUpdate } from "@core/resource/TLKObject";
-import { normalizeSoundResRef } from "@apps/forge/states/tabs/normalizeSoundResRef";
+import { normalizeSoundResRef } from "@apps/forge/states/tabs/soundResRef";
 import { forgeTlkSettings } from "@apps/forge/settings/forgeEditorsSettings";
 import { TLKEditorResultRow } from "./TLKEditorResultRow";
 

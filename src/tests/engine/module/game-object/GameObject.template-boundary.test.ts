@@ -8,8 +8,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from '@jest/globals';
 
-const MODULE_DIR = path.resolve(__dirname, '../../../engine/module');
-const MANAGER_DIR = path.resolve(__dirname, '../../../engine/managers');
+const MODULE_DIR = path.resolve(__dirname, '../../../../engine/module');
+const MANAGER_DIR = path.resolve(__dirname, '../../../../engine/managers');
 
 /** Methods / helpers that may touch this.template (init + save only). */
 const ALLOWED_METHOD_RE =

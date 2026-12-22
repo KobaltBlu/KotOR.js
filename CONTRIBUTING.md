@@ -23,6 +23,8 @@ A file's name says what kind of thing it exports:
 | Tests | `<subject>.test.ts` or `<subject>.<behaviour>.test.ts` | `nearestEnemy.cleave.test.ts` |
 | Folders | lowercase, kebab-case for more than one word | `mobile-hud/` |
 
+Game acronyms are upper case in PascalCase names: `GFFObject`, `GpuGUIRenderer`. A test sits in the same folder under `src/tests/` as the file it tests does under `src/`.
+
 A file that exports a class is PascalCase even if it also exports functions, unless the class is just an error those functions throw. A file and a folder next to each other can't differ only by letter case: a class with its own folder goes inside it, like `creature/Creature.ts`.
 
 `npm run check:names` enforces this.

@@ -11,8 +11,8 @@ import { GFFDataType } from '@core/enums/resource/GFFDataType';
 import { GFFField } from '@core/resource/GFFField';
 import { GFFObject } from '@core/resource/GFFObject';
 
-const MODULE_DIR = path.resolve(__dirname, '../../../engine/module');
-const MANAGER_DIR = path.resolve(__dirname, '../../../engine/managers');
+const MODULE_DIR = path.resolve(__dirname, '../../../../engine/module');
+const MANAGER_DIR = path.resolve(__dirname, '../../../../engine/managers');
 
 function readModule(name: string){
   return fs.readFileSync(path.join(MODULE_DIR, name), 'utf8');
