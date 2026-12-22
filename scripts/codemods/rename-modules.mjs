@@ -26,7 +26,7 @@ if (!mappingFile) throw new Error('Usage: rename-modules.mjs <mapping.json> [--d
 const ALIASES = { '@core': 'src/core', '@math': 'src/math', '@gpu': 'src/gpu', '@engine': 'src/engine', '@apps': 'src/apps', '@assets': 'src/assets', '@': 'src' };
 const EXT = /\.(tsx?|mjs|js)$/;
 const TEXT = /\.(tsx?|mjs|js|json|md)$/;
-const SKIP_MENTIONS = /^(scripts\/(codemods|restructure)\/|scripts\/file-name-exceptions\.json|package-lock\.json|wiki)/;
+const SKIP_MENTIONS = /^(scripts\/(codemods|restructure)\/|package-lock\.json|wiki)/;
 const git = (...args) => execFileSync('git', args, { cwd: ROOT, encoding: 'utf8', maxBuffer: 1 << 26 });
 
 const mapping = new Map(Object.entries(JSON.parse(fs.readFileSync(mappingFile, 'utf8'))));
