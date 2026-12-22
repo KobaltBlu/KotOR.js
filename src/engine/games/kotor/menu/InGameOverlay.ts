@@ -29,6 +29,7 @@ import {
   positionTargetMenu as positionTargetMenuUtil,
   type MenuPointScratch,
   type TargetMenuBounds,
+  type TargetMenuGutters,
   type TargetMenuPoint,
 } from "@engine/games/ingame-overlay-utils";
 import { MobileHud } from "@engine/games/mobile-hud/MobileHud";
@@ -881,15 +882,26 @@ export class InGameOverlay extends GameMenu {
   }
 
   /**
-   * Full viewport clamp for floating target menu.
-   * Diverges from MainInterface ctor (ARROW_MARGIN / MENUBG / PAUSE gutters):
-   * single mipc28x6 + dock/scale needs the whole ResolutionManager viewport.
+   * The area the floating target menu stays inside: LBL_ARROW_MARGIN's side
+   * inset, below LBL_MENUBG and above TB_PAUSE, read from where those docked
+   * controls sit on screen.
    */
   getTargetMenuBounds(): TargetMenuBounds {
-    return getTargetMenuBoundsUtil(
-      GameState.ResolutionManager.getViewportWidth(),
-      GameState.ResolutionManager.getViewportHeight(),
-    );
+    const vpW = GameState.ResolutionManager.getViewportWidth();
+    const vpH = GameState.ResolutionManager.getViewportHeight();
+    const margin = this.LBL_ARROW_MARGIN, menuBar = this.LBL_MENUBG, pause = this.TB_PAUSE;
+    let gutters: TargetMenuGutters | null = null;
+    if (margin && menuBar && pause) {
+      menuBar.updateBounds();
+      pause.updateBounds();
+      const halfH = truncDiv(asExtentInt(vpH), 2);
+      gutters = {
+        sideInset: margin.extent.left,
+        menuBarBottom: halfH - menuBar.box.min.y,
+        pauseTop: halfH - pause.box.max.y,
+      };
+    }
+    return getTargetMenuBoundsUtil(vpW, vpH, gutters);
   }
 
   /**
@@ -904,6 +916,7 @@ export class InGameOverlay extends GameMenu {
       GameState.ResolutionManager.getViewportWidth(),
       GameState.ResolutionManager.getViewportHeight(),
       TARGET_MENU_EDGE,
+      this.getTargetMenuBounds(),
     );
   }
 

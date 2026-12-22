@@ -41,18 +41,31 @@ const defaultScratch = (): MenuPointScratch => ({
   camForward: new Vector3(),
 });
 
+/** Where the HUD controls that fence the target menu sit on screen (top-left pixels). */
+export type TargetMenuGutters = {
+  /** LBL_ARROW_MARGIN's inset from the left edge; the same inset is kept on the right. */
+  sideInset: number;
+  /** Bottom edge of LBL_MENUBG (the menu-button strip). */
+  menuBarBottom: number;
+  /** Top edge of TB_PAUSE (sits above the party portraits). */
+  pauseTop: number;
+};
+
 /**
- * Full viewport clamp for floating target menu.
- * Diverges from MainInterface ctor (ARROW_MARGIN / MENUBG / PAUSE gutters):
- * single mipc28x6 + dock/scale needs the whole ResolutionManager viewport.
+ * The area the floating target menu is kept inside: between the side margins,
+ * below the menu-button strip and above the pause button, so the bar never
+ * covers the menu buttons or the party portraits. Without the HUD controls
+ * (or if they leave no room) the whole viewport is used.
  */
-export function getTargetMenuBounds(vpW: number, vpH: number): TargetMenuBounds {
-  return {
-    left: 0,
-    top: 0,
-    width: asExtentInt(vpW),
-    height: asExtentInt(vpH),
-  };
+export function getTargetMenuBounds(vpW: number, vpH: number, gutters?: TargetMenuGutters | null): TargetMenuBounds {
+  const width = asExtentInt(vpW), height = asExtentInt(vpH);
+  if (gutters) {
+    const left = asExtentInt(gutters.sideInset);
+    const top = asExtentInt(gutters.menuBarBottom);
+    const bounds = { left, top, width: width - left * 2, height: asExtentInt(gutters.pauseTop) - top };
+    if (bounds.width > 0 && bounds.height > 0) return bounds;
+  }
+  return { left: 0, top: 0, width, height };
 }
 
 /**
@@ -165,8 +178,8 @@ export function positionTargetMenu(
   vpW: number,
   vpH: number,
   edge: number = TARGET_MENU_EDGE,
+  bounds: TargetMenuBounds = getTargetMenuBounds(vpW, vpH),
 ): { x: number; y: number } {
-  const bounds = getTargetMenuBounds(vpW, vpH);
   const halfW = truncDiv(menuWidth, 2);
   let menuX = 0;
   let menuY = 0;
@@ -178,8 +191,10 @@ export function positionTargetMenu(
   const vpHi = asExtentInt(vpH);
 
   if (point.status === 2) {
+    // Behind the camera the projection is mirrored: a point that lands on the
+    // right half is really off to the left, so the menu goes to the left side.
     menuX =
-      screenX <= vpWi / 2 ? bounds.left : bounds.left + bounds.width - menuWidth;
+      screenX >= truncDiv(vpWi, 2) ? bounds.left : bounds.left + bounds.width - menuWidth;
 
     if (screenY < bounds.top + edge) {
       menuY = bounds.top + bounds.height - menuHeight - edge;
