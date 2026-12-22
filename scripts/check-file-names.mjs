@@ -1,7 +1,8 @@
 /**
  * Enforces the KotOR.js file naming rules (see CONTRIBUTING.md):
  *   PascalCase.ts  → the file exports a class, enum, interface, type or component
- *   camelCase.ts   → the file exports functions and constants, never a class
+ *   camelCase.ts   → the file exports functions and constants. An error class
+ *                    beside them is fine; any other class needs PascalCase
  *   folders        → lowercase, kebab-case when more than one word
  *   tests          → <subject>[.<behaviour>].test.ts, with a PascalCase or
  *                    camelCase subject
@@ -33,18 +34,22 @@ const SPECIAL_FOLDER = /^__[a-z0-9]+__$/;
 
 const hasModifier = (node, kind) => !!node.modifiers?.some((m) => m.kind === kind);
 
-/** What a module exports: every name, plus whether any of them is a class. */
+/** An error thrown by the functions in a file does not make it a class file. */
+const isMainClass = (name) => !name?.endsWith('Error');
+
+/** What a module exports: names, declared types, and whether one is a class. */
 function readExports(file) {
   const kind = file.endsWith('x') ? ts.ScriptKind.TSX : ts.ScriptKind.TS;
   const source = ts.createSourceFile(file, fs.readFileSync(path.join(ROOT, file), 'utf8'), ts.ScriptTarget.Latest, false, kind);
   const classes = new Set();
   const names = new Set();
+  const types = new Set();
   let hasDefault = false;
   let hasStar = false;
   let hasClass = false;
 
   for (const node of source.statements) {
-    if (ts.isClassDeclaration(node) && node.name) classes.add(node.name.text);
+    if (ts.isClassDeclaration(node) && node.name && isMainClass(node.name.text)) classes.add(node.name.text);
   }
   for (const node of source.statements) {
     if (ts.isExportAssignment(node)) {
@@ -63,7 +68,10 @@ function readExports(file) {
       } else names.add(node.exportClause.name.text);
     } else if (hasModifier(node, ts.SyntaxKind.ExportKeyword)) {
       if (hasModifier(node, ts.SyntaxKind.DefaultKeyword)) hasDefault = true;
-      if (ts.isClassDeclaration(node)) hasClass = true;
+      if (ts.isClassDeclaration(node) && isMainClass(node.name?.text)) hasClass = true;
+      if (ts.isClassDeclaration(node) || ts.isEnumDeclaration(node) || ts.isInterfaceDeclaration(node) || ts.isTypeAliasDeclaration(node)) {
+        if (node.name) types.add(node.name.text);
+      }
       if (ts.isVariableStatement(node)) {
         for (const d of node.declarationList.declarations) {
           if (ts.isIdentifier(d.name)) names.add(d.name.text);
@@ -71,7 +79,7 @@ function readExports(file) {
       } else if (node.name) names.add(node.name.text);
     }
   }
-  return { names, hasClass, hasDefault, hasStar };
+  return { names, types, hasClass, hasDefault, hasStar };
 }
 
 /** @returns {string | null} why the file name breaks a rule */
@@ -86,16 +94,18 @@ function checkFile(file) {
       : 'test names start with a PascalCase or camelCase subject';
   }
 
-  const base = name.replace(/\.tsx?$/, '');
+  const base = name.replace(/(\.worklet)?\.tsx?$/, '');
   if (file.startsWith('src/tests/')) {
     return base.split('.').every((s) => PASCAL.test(s) || CAMEL.test(s)) ? null : 'use PascalCase or camelCase';
   }
+  const { names, types, hasClass, hasDefault, hasStar } = readExports(file);
+  // Classes named after a GUI control, such as LBL_MapView, keep that name.
+  if (types.has(base)) return null;
   if (!PASCAL.test(base) && !CAMEL.test(base)) {
     return 'use PascalCase for a type or component, camelCase for functions';
   }
-  const { names, hasClass, hasDefault, hasStar } = readExports(file);
   if (CAMEL.test(base)) return hasClass ? 'exports a class, so use PascalCase' : null;
-  const exportsType = [...names].some((n) => PASCAL.test(n) && n !== n.toUpperCase());
+  const exportsType = types.size > 0 || [...names].some((n) => PASCAL.test(n) && n !== n.toUpperCase());
   if (names.size > 0 && !exportsType && !hasDefault && !hasStar && !names.has(base)) {
     return 'exports only functions or constants, so use camelCase';
   }

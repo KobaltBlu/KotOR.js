@@ -23,7 +23,7 @@ A file's name says what kind of thing it exports:
 | Tests | `<subject>.test.ts` or `<subject>.<behaviour>.test.ts` | `nearestEnemy.cleave.test.ts` |
 | Folders | lowercase, kebab-case for more than one word | `mobile-hud/` |
 
-A file that exports a class is PascalCase even if it also exports functions. A file and a folder next to each other can't differ only by letter case.
+A file that exports a class is PascalCase even if it also exports functions, unless the class is just an error those functions throw. A file and a folder next to each other can't differ only by letter case.
 
 `npm run check:names` enforces this. Files that predate the rules are listed in `scripts/file-name-exceptions.json`. Don't add to that list. When you rename a listed file, run `node scripts/check-file-names.mjs --prune` to take it off.
 
