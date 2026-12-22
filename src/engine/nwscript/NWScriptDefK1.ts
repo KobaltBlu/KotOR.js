@@ -3667,11 +3667,13 @@ NWScriptDefK1.Actions = {
         args[0].setDelayUntilDestroy(fDelay);
         return;
       }
-      // An item goes when the destroy event runs, after this script: a
+      // Anything else goes when the destroy event runs, after this script. A
       // GetFirst/NextItemInInventory loop that destroys as it goes (TSL's
-      // a_clear_inv) must still reach every item.
+      // a_clear_inv) must still reach every item, and a trigger that destroys
+      // itself (k_ptat_jorul in the Anchorhead docking bay) must still finish
+      // the script it is running.
       const timeManager = GameState.module?.timeManager;
-      if(isItem(args[0]) && timeManager){
+      if(timeManager){
         const fDelay = typeof args[1] === 'number' && args[1] > 0 ? args[1] : 0;
         const when = timeManager.getFutureTimeFromSeconds(fDelay);
         const event = new GameState.GameEventFactory.EventDestroyObject();
