@@ -84,7 +84,8 @@ let edited = 0;
 for (const file of tracked) {
   if (!TEXT.test(file) || !fs.existsSync(path.join(ROOT, file))) continue;
   const abs = path.join(ROOT, file);
-  const before = fs.readFileSync(abs, 'utf8');
+  // latin1 keeps every byte as it was, even in a file that is not valid UTF-8.
+  const before = fs.readFileSync(abs, 'latin1');
   const folderMoved = mapping.has(file) && path.posix.dirname(mapping.get(file)) !== path.posix.dirname(file);
   let after = before.replace(/(['"`])([.@][^'"`\s$]*)\1/g, (match, quote, spec) => {
     const target = resolve(spec, file);
@@ -96,7 +97,7 @@ for (const file of tracked) {
   if (!SKIP_MENTIONS.test(file)) after = after.replace(FILE_NAME, (name) => mentions.get(name) ?? name);
   if (after !== before) {
     edited++;
-    if (!DRY) fs.writeFileSync(abs, after);
+    if (!DRY) fs.writeFileSync(abs, after, 'latin1');
   }
 }
 
