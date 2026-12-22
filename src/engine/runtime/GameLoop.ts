@@ -33,6 +33,7 @@ export class GameLoop {
 
   /** Frames drawn since load (the debug menu's frame pacing rates read it). */
   static framesDrawn = 0;
+  private static lastPresentAt = 0;
 
   /**
    * When set, every tick advances the game by exactly this many seconds and
@@ -263,7 +264,12 @@ export class GameLoop {
     GameLoop.drewThisTick = true;
     GameLoop.framesDrawn++;
     const start = performance.now();
-    GpuOdysseyModel.flushPoses();
+    // The frame's time, for models posing at a lower rate: the fixed step
+    // while recording frame by frame, else the wall clock (capped, so a long
+    // stall does not count as many frames).
+    const elapsed = GameLoop.fixedDelta ?? Math.min(0.1, GameLoop.lastPresentAt ? (start - GameLoop.lastPresentAt) / 1000 : 0);
+    GameLoop.lastPresentAt = start;
+    GpuOdysseyModel.flushPoses(elapsed);
     const posed = performance.now();
     let settled = posed;
     // Models the view advances while drawing pose at once.

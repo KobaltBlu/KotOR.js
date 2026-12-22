@@ -3,7 +3,7 @@
  *
  * A creature's model stops posing (clips still advance) when it was not drawn
  * last frame, unless it is in the party, in a cutscene or dialog, or TSL's
- * forceAlwaysUpdate is set; far creatures pose every other frame.
+ * forceAlwaysUpdate is set; far creatures pose at a lower rate.
  */
 import { describe, expect, it, jest } from "@jest/globals";
 
@@ -24,7 +24,7 @@ import { createTestRuntimeContext } from "@engine/runtime/context/createTestRunt
 import { EngineMode } from "@engine/enums/engine/EngineMode";
 import { LIPObject } from "@core/resource/LIPObject";
 
-type Opts = { lip?: LIPObject; visible?: boolean; inParty?: boolean; cutscene?: boolean; dialog?: boolean; forceAlwaysUpdate?: boolean; distance?: number; oddFrame?: boolean };
+type Opts = { lip?: LIPObject; visible?: boolean; inParty?: boolean; cutscene?: boolean; dialog?: boolean; forceAlwaysUpdate?: boolean; distance?: number; oddFrame?: boolean; fog?: { near: number; far: number } };
 
 function playback(opts: Opts){
   const model = Object.assign(Object.create(GpuOdysseyModel.prototype), {
@@ -34,7 +34,8 @@ function playback(opts: Opts){
   Object.defineProperty(model, "hturn_g", { value: undefined });
   const host: any = {
     model, forceAlwaysUpdate: !!opts.forceAlwaysUpdate, cutsceneMode: !!opts.cutscene,
-    distanceToCamera: opts.distance ?? 5, area: undefined,
+    distanceToCamera: opts.distance ?? 5,
+    area: opts.fog ? { renderSettings: { fog: { enabled: true, ...opts.fog } } } : undefined,
     animationState: { index: -1 }, animSpeed: 1, movementSpeed: 1, lipObject: opts.lip,
     updateHeadTracking: jest.fn(),
   };
@@ -64,10 +65,36 @@ describe("CreatureAnimationService animateFrame gate", () => {
     expect(playback({ visible: false, ...opts }).animateFrame).toBe(true);
   });
 
-  it("poses creatures past 50m on odd frames only", () => {
-    expect(playback({ distance: 60, oddFrame: false }).animateFrame).toBe(false);
-    expect(playback({ distance: 60, oddFrame: true }).animateFrame).toBe(true);
-    expect(playback({ distance: 40, oddFrame: false }).animateFrame).toBe(true);
+  it("poses creatures past 50m at 30 a second, on whichever tick", () => {
+    for (const oddFrame of [false, true]) {
+      const far = playback({ distance: 60, oddFrame });
+      expect(far.animateFrame).toBe(true);
+      expect(far.poseInterval).toBeCloseTo(1 / 30);
+    }
+    expect(playback({ distance: 40 }).poseInterval).toBe(0);
+  });
+
+  it("poses a creature in the fog's near band at the distant rate", () => {
+    const fog = { near: 20, far: 40 };
+    expect(playback({ distance: 10, fog }).poseInterval).toBe(0);
+    expect(playback({ distance: 30, fog }).poseInterval).toBeCloseTo(1 / 30);
+    expect(playback({ distance: 45, fog }).animateFrame).toBe(false);
+  });
+
+  it("follows the distant pose settings", () => {
+    const distance = CreatureAnimationService.distantPoseDistance, rate = CreatureAnimationService.distantPoseRate;
+    try {
+      CreatureAnimationService.distantPoseDistance = 20;
+      CreatureAnimationService.distantPoseRate = 20;
+      expect(playback({ distance: 25 }).poseInterval).toBeCloseTo(1 / 20);
+    } finally {
+      CreatureAnimationService.distantPoseDistance = distance;
+      CreatureAnimationService.distantPoseRate = rate;
+    }
+  });
+
+  it("does not hold back the pose of a creature it stops posing", () => {
+    expect(playback({ visible: false, distance: 60 }).poseInterval).toBe(0);
   });
 
   it("hands the creature's LIP to its model before posing and advances the clock", () => {

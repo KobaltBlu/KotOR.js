@@ -393,6 +393,15 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel, I
   private poseOwed = false;
   /** Time the world loops have to catch up on at the owed pose. */
   private owedLoopDelta = 0;
+  /**
+   * Least seconds between deferred poses (0: every drawn frame). A distant
+   * creature poses at a lower rate; its clips, events and sounds still
+   * advance every update, only the drawn pose updates less often.
+   * Attachments follow their parent's.
+   */
+  poseInterval = 0;
+  /** Seconds of drawn frames since this model last posed while it waited on {@link poseInterval}. */
+  private poseWait = 0;
   /** Force Sight is on this frame (the area view sets it before drawing). */
   static forceSightActive = false;
   /** Force Sight glow (creatures): colour, and whether it draws at all. */
@@ -600,6 +609,7 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel, I
     if (this.posedThisFrame) this.posedSinceFrame = true;
     for (const child of this.attachments) {
       child.wind ??= this.wind;
+      child.poseInterval = this.poseInterval;
       child.animateFrame = posing;
       child.update(delta);
     }
@@ -709,10 +719,21 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel, I
     }
   }
 
-  /** Pose every model whose updates deferred it, before a frame is drawn. */
-  static flushPoses(): void {
-    for (const model of GpuOdysseyModel.owed) model.flushPose();
-    GpuOdysseyModel.owed.clear();
+  /**
+   * Pose every model whose updates deferred it, before a frame is drawn.
+   * `elapsed` is the frame's time in seconds since the last: a model with a
+   * {@link poseInterval} stays owed until that much has passed.
+   */
+  static flushPoses(elapsed = 0): void {
+    for (const model of GpuOdysseyModel.owed) {
+      if (model.poseInterval > 0) {
+        model.poseWait += elapsed;
+        // A little slack, so a 1/30 s interval poses every other 60 Hz frame.
+        if (model.poseWait + 1e-3 < model.poseInterval) continue;
+        model.poseWait = 0;
+      }
+      model.flushPose();
+    }
   }
 
   /**

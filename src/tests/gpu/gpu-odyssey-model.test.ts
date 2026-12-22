@@ -357,6 +357,51 @@ describe("GpuOdysseyModel", () => {
     }
   });
 
+  it("holds a deferred pose until its pose interval has passed in drawn frames", async () => {
+    const turn = new Quaternion().setFromAxisAngle(new Vector3(0, 0, 1), Math.PI / 2);
+    const controller = {
+      type: OdysseyModelControllerType.Orientation,
+      frameCount: 1,
+      data: [{ time: 0, x: turn.x, y: turn.y, z: turn.z, w: turn.w, value: 1 }],
+      setFrame: jest.fn((manager: any, _anim: any, data: any) => {
+        manager.modelNode.quaternion.set(data.x, data.y, data.z, data.w);
+        manager.markNodeTransformDirty();
+      }),
+      animate: jest.fn(),
+    };
+    const clip = {
+      type: "OdysseyModelAnimation", name: "turn", length: 1, transition: 0, events: [],
+      nodes: [{ name: "bone", nodeNumber: 1, controllers: new Map([[OdysseyModelControllerType.Orientation, controller]]) }],
+      _position: new Vector3(), _quaternion: new Quaternion(),
+    } as unknown as OdysseyModelAnimation;
+    const model = await GpuOdysseyModel.create(skinnedModel(), textures);
+    model.bonesInitialized = true;
+    model.animations.push(clip);
+    model.animationMap.set("turn", clip);
+    model.playAnimation("turn", true);
+    model.poseInterval = 1 / 30;
+    const bone = model.nodes.get("bone")!;
+    GpuOdysseyModel.deferPoses = true;
+    try {
+      model.update(0.005);
+      // One 60 Hz frame: not yet.
+      GpuOdysseyModel.flushPoses(1 / 60);
+      expect(bone.quaternion.angleTo(turn)).toBeGreaterThan(1);
+      // The next one: 1/30 s has passed, so it poses.
+      model.update(0.005);
+      GpuOdysseyModel.flushPoses(1 / 60);
+      expect(bone.quaternion.angleTo(turn)).toBeLessThan(1e-6);
+      // Without an interval it poses on every frame.
+      model.poseInterval = 0;
+      bone.quaternion.identity();
+      model.update(0.005);
+      GpuOdysseyModel.flushPoses(1 / 240);
+      expect(bone.quaternion.angleTo(turn)).toBeLessThan(1e-6);
+    } finally {
+      GpuOdysseyModel.deferPoses = false;
+    }
+  });
+
   it("skins vertices with their GatherBones slot", async () => {
     const model = await GpuOdysseyModel.create(skinnedModel(), textures);
     const bone = model.nodes.get("bone")!;
