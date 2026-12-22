@@ -80,27 +80,20 @@ export const AppProvider = (props: any) => {
 
   useEffect(() => {
     ConfigClient.set(['Launcher', 'selected_profile'], selectedProfileValue?.key || 'kotor');
-    if(selectedProfileValue){
-      try{
-        // if(img.src == selectedProfileValue.background){
-        // img.src = selectedProfileValue.background_fallback;
-        // }else{
-        // setBackgroundImage(selectedProfileValue.background);
-        // }
-        beautifyBackgroundImage(selectedProfileValue?.background).then( (background: string) => {
-          setBackgroundImage(background);
-        }).catch( () => {
-          beautifyBackgroundImage(selectedProfileValue?.background_fallback).then( (background: string) => {
-            setBackgroundImage(background);
-          }).catch( () => {
-            setBackgroundImage(selectedProfileValue?.background);
-          })
-        })
-      }catch(e){
-        console.error(e);
-        setBackgroundImage(selectedProfileValue?.background);
-      }
+    if(!selectedProfileValue) return;
+
+    // Pictures load at their own pace: ignore one that arrives after the
+    // selection has moved on.
+    let current = true;
+    const background = selectedProfileValue.background;
+    if(!background){
+      setBackgroundImage('');
+      return;
     }
+    beautifyBackgroundImage(background).catch(() => background).then((url) => {
+      if(current) setBackgroundImage(url);
+    });
+    return () => { current = false; };
   }, [selectedProfileValue]);
 
   useEffect( () => {
