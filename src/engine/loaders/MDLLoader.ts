@@ -224,4 +224,17 @@ export class MDLLoader {
     this.missing.clear();
   }
 
+  /**
+   * Drop these models from the cache, so the next load reads their files
+   * again (files that changed since, like a module's own room models).
+   */
+  forget(resrefs: Iterable<string>){
+    for(const resref of resrefs){
+      const key = String(resref ?? '').toLocaleLowerCase();
+      if(!key) continue;
+      ModelCache.models.delete(key);
+      this.missing.delete(key);
+    }
+  }
+
 }

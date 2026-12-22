@@ -53,6 +53,18 @@ describe('MDLLoader', () => {
     expect(parse).toHaveBeenCalledTimes(2);
   });
 
+  test('forget drops models so the next load reads their files again', async () => {
+    jest.spyOn(ResourceLoader, 'loadResource').mockResolvedValue(new Uint8Array(4));
+    const parse = jest.spyOn(OdysseyModel, 'FromBuffers').mockImplementation(() => ({}) as OdysseyModel);
+    const first = await MDLLoader.loader.load('m01aa_01a');
+    await MDLLoader.loader.load('m01aa_02a');
+    MDLLoader.loader.forget(['M01AA_01A', '']);
+    const again = await MDLLoader.loader.load('m01aa_01a');
+    expect(again).not.toBe(first);
+    await MDLLoader.loader.load('m01aa_02a');
+    expect(parse).toHaveBeenCalledTimes(3);
+  });
+
   test('a failed load is not cached and can be retried', async () => {
     const read = jest.spyOn(ResourceLoader, 'loadResource')
       .mockRejectedValueOnce(new Error('missing'))

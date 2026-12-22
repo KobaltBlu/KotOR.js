@@ -132,6 +132,15 @@ export class ModulePreviewSession {
     if(buffers.map){
       overrides[`${tab.areaMapResRef()}.tga`] = buffers.map;
     }
+    // Rooms copied, turned or reskinned here, and walkmeshes moved or
+    // painted, as they are now: the project's files may not have them yet.
+    for(const [name, files] of Object.entries(buffers.models ?? {})){
+      overrides[`${name}.mdl`] = files.mdl;
+      overrides[`${name}.mdx`] = files.mdx;
+    }
+    for(const [name, wok] of Object.entries(buffers.woks ?? {})){
+      overrides[`${name}.wok`] = wok;
+    }
 
     this.emitProgress(tab, "packing", "Packing module ERF…");
     const files = await ProjectFileSystem.readdir("", { recursive: true });
@@ -146,6 +155,18 @@ export class ModulePreviewSession {
       return { ok: false, reason: built.reason || "Failed to pack module for preview.", skippedNss: built.skippedNss, areaResRef };
     }
     return { ok: true, erf: built.erf, skippedNss: built.skippedNss, areaResRef };
+  }
+
+  /**
+   * The engine keeps every model it has read; the module's own models may
+   * have changed since an earlier preview (a room turned under the same
+   * name), so those are read again.
+   */
+  private static forgetPackedModels(erf: KotOR.ERFObject): void {
+    const names = (erf.keyList ?? [])
+      .filter((key) => key.resType === KotOR.ResourceTypes.mdl)
+      .map((key) => String(key.resRef ?? ''));
+    KotOR.MDLLoader.loader.forget(names);
   }
 
   static async start(tab: TabModuleEditorState, host: HTMLElement): Promise<ModulePreviewSessionResult> {
@@ -190,6 +211,7 @@ export class ModulePreviewSession {
       const exportBuffer = packed.erf.getExportBuffer();
       const playErf = new KotOR.ERFObject(exportBuffer);
       await playErf.load();
+      this.forgetPackedModels(playErf);
 
       this.emitProgress(tab, "loading", "Loading module into GameState…");
       const modName = (tab.module.tag || packed.areaResRef || "preview").slice(0, 16);
@@ -268,6 +290,7 @@ export class ModulePreviewSession {
       const exportBuffer = packed.erf.getExportBuffer();
       const playErf = new KotOR.ERFObject(exportBuffer);
       await playErf.load();
+      this.forgetPackedModels(playErf);
 
       const modName = (tab.module.tag || packed.areaResRef || "preview").slice(0, 16);
       const waypoint = tab.previewSpawnMode === "waypoint" ? tab.getPreviewSpawnWaypointTag() : null;
