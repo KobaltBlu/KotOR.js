@@ -39,6 +39,7 @@ export class GameObjectTrapService {
     this.host.trapType = nTrapId;
     this.host.trapCreator = owner;
     this.host.trapFlag = true;
+    this.host.trapOneShot = true;
     this.host.ownerDemolitions = owner.getSkillLevel(SkillType.DEMOLITIONS);
     const d20 = 20;
     this.host.trapDetectDC = trap.detectdcmod + d20 + this.host.ownerDemolitions;

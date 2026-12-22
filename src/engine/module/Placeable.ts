@@ -54,6 +54,7 @@ import { applyPlaceableDeath } from "@engine/module/placeable-death";
 import { InventoryDisturbType } from "@core/enums/nwscript/InventoryDisturbType";
 import { GameObjectConstant } from "@core/enums/module/GameObjectConstant";
 import { CombatActionType } from "@core/enums/combat/CombatActionType";
+import { setOffMineByAttack } from "@engine/actions/mined-object";
 import { Vector3 } from "@math";
 
 import { isCreature } from "@engine/module/guards/isCreature";
@@ -108,6 +109,9 @@ export class Placeable extends GameObject {
   lockable: boolean;
   locked: boolean;
   openLockDC: number;
+  /** TSL lock preset; {@link openLockDC} applies only to the custom one. */
+  openLockDiff: number | undefined;
+  openLockDiffMod: number | undefined;
   paletteID: number;
   partyInteract: boolean;
   ref: number;
@@ -299,6 +303,7 @@ export class Placeable extends GameObject {
     if(onAttacked){
       onAttacked.run(this);
     }
+    setOffMineByAttack(this, attackType);
   }
 
   override triggerHeartbeat(){

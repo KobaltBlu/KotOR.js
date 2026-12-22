@@ -6,6 +6,7 @@ import { GameState } from "@engine/runtime/GameState";
 import { SSFType } from "@core/enums/resource/SSFType";
 import { Action } from "@engine/actions/Action";
 import { queueMoveIntoUseRange } from "@engine/actions/use-range";
+import { setOffMineByUse } from "@engine/actions/mined-object";
 import type { Item } from "@engine/module/Item";
 import type { GameObject } from "@engine/module/GameObject";
 import type { Door } from "@engine/module/Door";
@@ -158,6 +159,10 @@ export class ActionUnlockObject extends Action {
         GameState.GuiTimingBarManager?.startMs?.(0x5dc, 'Unlock', this.owner, 8);
       }
       return ActionStatus.IN_PROGRESS;
+    }
+
+    if(setOffMineByUse(this.target, this.owner)){
+      return this.finishFailed();
     }
 
     const unlocked = (this.target as any).attemptUnlock(this.owner);

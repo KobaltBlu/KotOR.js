@@ -9,6 +9,8 @@ import { Dice } from "@core/utility/Dice";
 
 import { isTrigger } from "@engine/module/guards/isTrigger";
 
+export { signalTrapTriggered } from "@engine/actions/mined-object";
+
 export enum MineSkillResult {
   SUCCESS = 0,
   FAIL = 1,
@@ -141,19 +143,6 @@ export function signalTrapDisarm(target: GameObject, disarmer: GameObject){
   event.setDay(GameState.module.timeManager.pauseDay);
   event.setTime(GameState.module.timeManager.pauseTime);
   event.eventType = SignalEventType.OnDisarm;
-  GameState.module.addEvent(event);
-}
-
-export function signalTrapTriggered(target: GameObject, triggerer: GameObject){
-  if(isTrigger(target)){
-    (target as any).trapTriggered = true;
-  }
-  const event = new GameState.GameEventFactory.EventSignalEvent();
-  event.setCaller(triggerer);
-  event.setObject(target);
-  event.setDay(GameState.module.timeManager.pauseDay);
-  event.setTime(GameState.module.timeManager.pauseTime);
-  event.eventType = SignalEventType.OnTrapTriggered;
   GameState.module.addEvent(event);
 }
 

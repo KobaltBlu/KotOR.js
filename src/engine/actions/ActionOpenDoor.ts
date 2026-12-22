@@ -4,6 +4,7 @@ import { ModuleCreatureAnimState } from "@core/enums/module/ModuleCreatureAnimSt
 import type { GameObject } from "@engine/module/GameObject";
 import { Action } from "@engine/actions/Action";
 import { queueMoveIntoUseRange } from "@engine/actions/use-range";
+import { setOffMineByUse } from "@engine/actions/mined-object";
 
 import { isCreature } from "@engine/module/guards/isCreature";
 import { isDoor } from "@engine/module/guards/isDoor";
@@ -48,6 +49,9 @@ export class ActionOpenDoor extends Action {
       this.owner.setAnimationState(ModuleCreatureAnimState.IDLE);
       this.owner.force = 0;
       this.owner.speed = 0;
+      if(setOffMineByUse(this.target, this.owner)){
+        return ActionStatus.FAILED;
+      }
       this.owner.setFacingObject(this.target);
       this.target.use(this.owner);
       return ActionStatus.COMPLETE;

@@ -10,6 +10,7 @@ import type { DeserializeContext, GameObjectSerializer, SerializeContext } from 
 import { gffRootOf } from '@engine/module/serialization/types';
 import {
   addByte,
+  addChar,
   addDword,
   addFloat,
   addInt,
@@ -20,6 +21,7 @@ import {
   addWord,
   readBoolByte,
   readByte,
+  readChar,
   readDword,
   readFloat,
   readInt,
@@ -146,6 +148,8 @@ export class PlaceableSerializer implements GameObjectSerializer<Placeable, GFFO
     if (root.hasField('Locked')) target.locked = readBoolByte(root, 'Locked');
     if (root.hasField('Min1HP')) target.min1HP = readBoolByte(root, 'Min1HP');
     if (root.hasField('OpenLockDC')) target.openLockDC = readByte(root, 'OpenLockDC');
+    if (root.hasField('OpenLockDiff')) target.openLockDiff = readByte(root, 'OpenLockDiff');
+    if (root.hasField('OpenLockDiffMod')) target.openLockDiffMod = readChar(root, 'OpenLockDiffMod');
     if (root.hasField('PaletteID')) target.paletteID = readByte(root, 'PaletteID');
 
     if (root.hasField('Invulnerable')) {
@@ -278,6 +282,10 @@ export class PlaceableSerializer implements GameObjectSerializer<Placeable, GFFO
 
     addByte(gff.RootNode, 'Open', source.isOpen() ? 1 : 0);
     addByte(gff.RootNode, 'OpenLockDC', source.openLockDC);
+    if (source.openLockDiff !== undefined) {
+      addByte(gff.RootNode, 'OpenLockDiff', source.openLockDiff);
+      addChar(gff.RootNode, 'OpenLockDiffMod', source.openLockDiffMod | 0);
+    }
     addByte(gff.RootNode, 'PartyInteract', source.partyInteract);
     addByte(gff.RootNode, 'Plot', source.plot);
 

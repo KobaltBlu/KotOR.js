@@ -1032,7 +1032,7 @@ export class GameObjectManager {
         let isTrap = false;
         if(BitWise.InstanceOf(t, GameObjectType.Trigger)){
           const trig = obj as Trigger;
-          isTrap = trig.type == ModuleTriggerType.TRAP || !!trig.trapFlag;
+          isTrap = !trig.detonating && (trig.type == ModuleTriggerType.TRAP || !!trig.trapFlag);
         }else if(BitWise.InstanceOf(t, GameObjectType.Door)){
           isTrap = !!(obj as Door).trapFlag;
         }else if(BitWise.InstanceOf(t, GameObjectType.Placeable)){

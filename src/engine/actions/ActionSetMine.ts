@@ -10,6 +10,7 @@ import { Utility } from "@core/utility/Utility";
 import { Action } from "@engine/actions/Action";
 import { MineSkillResult, resolveMineSetCheck, signalTrapTriggered } from "@engine/actions/mine-skill";
 import { queueMoveIntoUseRange } from "@engine/actions/use-range";
+import { startMineFuse } from "@engine/actions/mined-object";
 import { holdsMineItem, takePlantedMine, type MineInventory } from "@engine/actions/mine-item";
 
 import { isCreature } from "@engine/module/guards/isCreature";
@@ -142,6 +143,9 @@ export class ActionSetMine extends Action {
         this.target.addTrap(trapSubtype, this.owner);
         plantedTrigger = this.target;
         planted = true;
+        if(!shouldTrigger){
+          startMineFuse(this.target, this.owner, trapSubtype);
+        }
       }else{
         // Free-ground: both games place the mine where the setter stands
         // (they walk to within reach of the chosen point first).
