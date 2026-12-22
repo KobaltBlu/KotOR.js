@@ -12,7 +12,7 @@ import type { Geometry } from '../scene/Geometry';
 import type { Material, MaterialBlending } from '../scene/Material';
 import type { Mesh } from '../scene/Mesh';
 import type { Instances } from '../scene/Instances';
-import type { Node } from '../scene/Node';
+import { Node } from '../scene/Node';
 import { shaderSources } from '../shaders';
 import type { ShaderDefineValue } from '../shaders/ShaderComposer';
 import { BoundState } from './BoundState';
@@ -844,7 +844,9 @@ export class Renderer {
     if (this.autoUpdateMatrices && this.visibleMatricesOnly) {
       // Both walks cover the same visible nodes: make one.
       this.beginCollect();
-      scene.updateVisibleMatrixWorldAndVisit(this.collectNode);
+      // The scene's children (rooms) replay their last walk while unchanged.
+      Node.changeEpoch++;
+      scene.updateVisibleMatrixWorldAndVisitChildrenCached(this.collectNode, this.replayNode);
       if (roots) for (const root of roots) root.updateVisibleMatrixWorldAndVisit(this.collectNode);
       this.endCollect();
     } else {
@@ -1170,6 +1172,17 @@ export class Renderer {
   private endCollect(): void {
     for (const [key, list] of this.staticLists) if (list.length === 0) this.staticLists.delete(key);
   }
+
+  /**
+   * What a cached scene walk keeps for a node: static meshes (which do not
+   * move: their bundles hold their matrices) are collected again, other nodes
+   * are not drawn, and a dynamic mesh keeps its subtree walking every frame.
+   */
+  private readonly replayNode = (node: Node): boolean | null => {
+    const mesh = node as Mesh;
+    if (!mesh.isMesh) return false;
+    return mesh.static ? true : null;
+  };
 
   private readonly collectNode = (node: Node): void => {
     const mesh = node as Mesh;

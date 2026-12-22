@@ -48,7 +48,7 @@ export class Node {
   matrixWorld = new Matrix4();
   matrixAutoUpdate = Node.DEFAULT_MATRIX_AUTO_UPDATE;
   matrixWorldAutoUpdate = Node.DEFAULT_MATRIX_WORLD_AUTO_UPDATE;
-  matrixWorldNeedsUpdate = false;
+  private _matrixWorldNeedsUpdate = false;
   /** Optional pivot (three r186): rotation/scale happen about this local point. */
   pivot: Vector3 | null = null;
   /**
@@ -65,7 +65,16 @@ export class Node {
   private _sx = NaN; private _sy = NaN; private _sz = NaN;
 
   layers = new Layers();
-  visible = true;
+  private _visible = true;
+  /**
+   * The {@link Node.changeEpoch} this node or something under it last changed
+   * in (shown or hidden, children added or removed, matrix recomposed or
+   * flagged): what a cached walk of a subtree checks before replaying.
+   */
+  private _changedIn = -1;
+  private _visitCache: { epoch: number; nodes: Node[] } | null = null;
+  /** Advanced once a frame by whoever caches walks (the renderer). */
+  static changeEpoch = 0;
   castShadow = false;
   receiveShadow = false;
   frustumCulled = true;
@@ -170,6 +179,30 @@ export class Node {
     }
   }
 
+  get visible(): boolean { return this._visible; }
+  set visible(value: boolean) {
+    if (value === this._visible) return;
+    this._visible = value;
+    this.markChanged();
+  }
+
+  /** True when the world matrix must be recomposed; setting it also marks the node changed. */
+  get matrixWorldNeedsUpdate(): boolean { return this._matrixWorldNeedsUpdate; }
+  set matrixWorldNeedsUpdate(value: boolean) {
+    this._matrixWorldNeedsUpdate = value;
+    if (value) this.markChanged();
+  }
+
+  /**
+   * Stamp this node and its ancestors with this frame's change epoch, so a
+   * cached walk above it walks again. Stops at an ancestor stamped this
+   * epoch already: its own ancestors were stamped with it.
+   */
+  markChanged(): void {
+    const epoch = Node.changeEpoch;
+    for (let node: Node | null = this; node !== null && node._changedIn !== epoch; node = node.parent) node._changedIn = epoch;
+  }
+
   // --- hierarchy -------------------------------------------------------------
 
   add(...objects: Node[]): this {
@@ -179,6 +212,7 @@ export class Node {
       object.removeFromParent();
       object.parent = this;
       this.children.push(object);
+      this.markChanged();
       object.dispatchEvent({ type: 'added' });
       this.dispatchEvent({ type: 'childadded', child: object });
     }
@@ -191,6 +225,7 @@ export class Node {
       if (index === -1) continue;
       object.parent = null;
       this.children.splice(index, 1);
+      this.markChanged();
       object.dispatchEvent({ type: 'removed' });
       this.dispatchEvent({ type: 'childremoved', child: object });
     }
@@ -218,6 +253,7 @@ export class Node {
     object.removeFromParent();
     object.parent = this;
     this.children.push(object);
+    this.markChanged();
     object.updateWorldMatrix(false, true);
     object.dispatchEvent({ type: 'added' });
     this.dispatchEvent({ type: 'childadded', child: object });
@@ -321,7 +357,7 @@ export class Node {
 
   /** Whether matrixWorld is stale: flagged, forced, or its parent moved since it was composed. */
   private worldStale(force: boolean | undefined): boolean {
-    if (this.matrixWorldNeedsUpdate || force) return true;
+    if (this._matrixWorldNeedsUpdate || force) return true;
     const parent = this.parent;
     if (parent !== this._parentWorldOf) return true;
     if (parent === null) return false;
@@ -338,7 +374,7 @@ export class Node {
     }
     this._parentWorldOf = this.parent;
     this._parentWorldVersion = this.parent ? this.parent.worldVersion : -1;
-    this.matrixWorldNeedsUpdate = false;
+    this._matrixWorldNeedsUpdate = false;
   }
 
   updateMatrixWorld(force?: boolean): void {
@@ -382,6 +418,53 @@ export class Node {
     visit(this);
     const children = this.children;
     for (let i = 0, l = children.length; i < l; i++) children[i].updateVisibleMatrixWorldAndVisit(visit, force);
+  }
+
+  /**
+   * updateVisibleMatrixWorldAndVisit for a subtree that seldom changes (a
+   * room): while nothing in it changed and its parent has not moved, its
+   * last walk is replayed instead, passing `visit` only the nodes `replay`
+   * kept. `replay` says per visited node whether a replay passes it again
+   * (true), may skip it (false), or must walk to visit it (null: the subtree
+   * is not cached). Nothing may move a node of a cached subtree without
+   * updateMatrix or matrixWorldNeedsUpdate.
+   */
+  updateVisibleMatrixWorldAndVisitCached(visit: (node: Node) => void, replay: (node: Node) => boolean | null): void {
+    if (this._visible === false) return;
+    if (this.matrixAutoUpdate) this.autoUpdateMatrix();
+    const cache = this._visitCache;
+    if (cache !== null && this._changedIn < cache.epoch && !this.worldStale(undefined)) {
+      const nodes = cache.nodes;
+      for (let i = 0, l = nodes.length; i < l; i++) visit(nodes[i]);
+      return;
+    }
+    const epoch = Node.changeEpoch;
+    const kept: Node[] = [];
+    let cacheable = true;
+    this.updateVisibleMatrixWorldAndVisit((node) => {
+      visit(node);
+      if (!cacheable) return;
+      const again = replay(node);
+      if (again === null) cacheable = false;
+      else if (again) kept.push(node);
+    });
+    // Valid while nothing is stamped with this epoch or later: a change made
+    // during this walk (a first compose) or after it walks again next time.
+    this._visitCache = cacheable ? { epoch, nodes: kept } : null;
+  }
+
+  /**
+   * updateVisibleMatrixWorldAndVisit for this node, then each child's subtree
+   * through {@link updateVisibleMatrixWorldAndVisitCached}: a scene whose
+   * children are its rooms.
+   */
+  updateVisibleMatrixWorldAndVisitChildrenCached(visit: (node: Node) => void, replay: (node: Node) => boolean | null): void {
+    if (this._visible === false) return;
+    if (this.matrixAutoUpdate) this.autoUpdateMatrix();
+    if (this.worldStale(undefined)) this.composeWorld();
+    visit(this);
+    const children = this.children;
+    for (let i = 0, l = children.length; i < l; i++) children[i].updateVisibleMatrixWorldAndVisitCached(visit, replay);
   }
 
   updateWorldMatrix(updateParents?: boolean, updateChildren?: boolean, force = false): void {
