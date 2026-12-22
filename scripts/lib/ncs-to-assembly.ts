@@ -6,7 +6,7 @@
 import { BinaryReader } from '@core/binary/BinaryReader';
 import { Endians } from '@core/enums/resource/Endians';
 import { NWScriptDataType } from '@core/enums/nwscript/NWScriptDataType';
-import { NWScriptInstructionInfo } from '@engine/nwscript/NWScriptInstructionInfo';
+import { NWScriptInstructionInfo } from '@core/nwscript/NWScriptInstructionInfo';
 import {
   OP_ACTION,
   OP_CONST,
@@ -29,7 +29,7 @@ import {
   OP_RSADD,
   OP_STORE_STATE,
   OP_T,
-} from '@engine/nwscript/NWScriptOPCodes';
+} from '@core/nwscript/NWScriptOPCodes';
 
 interface AsmInstr {
   address: number;
