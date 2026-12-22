@@ -1,8 +1,11 @@
 /**
  * The frame-time panel the game shows in its corner (FPS, milliseconds per
  * frame, and heap MB where the browser reports it); click cycles the panels.
- * Same API as stats.js: `begin` / `end` around a frame,
- * `showPanel(index)`, and `domElement` to mount.
+ * `begin` / `end` go around a frame, `showPanel(index)` picks a panel, and
+ * `domElement` is what to mount.
+ *
+ * Adapted from stats.js (MIT License, Copyright 2009-2016 stats.js authors).
+ * See LICENSE-STATS.md in this directory.
  */
 export class PerfStats {
   readonly domElement: HTMLDivElement;
@@ -14,6 +17,7 @@ export class PerfStats {
   private beginTime = performance.now();
   private prevTime = this.beginTime;
   private frames = 0;
+  private concealed = false;
 
   constructor() {
     const container = document.createElement('div');
@@ -46,6 +50,13 @@ export class PerfStats {
       panel.dom.style.display = panel.shown ? 'block' : 'none';
     });
     this.mode = id ?? 0;
+  }
+
+  /** Hide the whole panel for a while, keeping which graph is picked. */
+  setConcealed(concealed: boolean): void {
+    if (this.concealed === concealed) return;
+    this.concealed = concealed;
+    this.domElement.style.visibility = concealed ? 'hidden' : '';
   }
 
   begin(): void {

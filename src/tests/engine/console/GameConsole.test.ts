@@ -81,6 +81,37 @@ describe('GameConsole', () => {
     expect(c.open).toBe(false);
   });
 
+  it('hides the stats panel while the line is open and until its reply clears', () => {
+    ini(1);
+    jest.spyOn(CheatConsoleManager, 'processCommand').mockReturnValue({ text: 'done' });
+    const { stats, scene_gui } = GameState;
+    let concealed = false;
+    (GameState as any).stats = { setConcealed: (v: boolean) => { concealed = v; } };
+    (GameState as any).scene_gui = undefined;
+    try{
+      const c = new GameConsoleController();
+      c.update(0.1);
+      expect(concealed).toBe(false);
+      c.handleKeyDown(consoleKey());
+      c.update(0.1);
+      expect(concealed).toBe(true);
+      typeText(c, 'heal');
+      c.handleKeyDown(press('Enter'));
+      c.update(0.1);
+      expect(c.lineActive).toBe(false);
+      expect(concealed).toBe(true);
+      c.update(6);
+      expect(concealed).toBe(false);
+      c.handleKeyDown(consoleKey());
+      c.update(0.1);
+      c.handleKeyDown(press('Escape'));
+      c.update(0.1);
+      expect(concealed).toBe(false);
+    }finally{
+      Object.assign(GameState, { stats, scene_gui });
+    }
+  });
+
   it('closes the line when cheats are turned off', () => {
     ini(1);
     const c = new GameConsoleController();

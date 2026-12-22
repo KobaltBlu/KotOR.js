@@ -198,9 +198,12 @@ export class GameConsoleController {
   /** Age posted text and draw the console for this frame. */
   update(delta: number){
     consolePosts.tick(delta);
-    if(!GameState.scene_gui) return;
     const active = this.lineActive;
-    if(!consolePosts.posts.length && !active){
+    const showing = active || consolePosts.posts.length > 0;
+    // The stats panel sits over the corner the console draws in.
+    GameState.stats?.setConcealed(showing);
+    if(!GameState.scene_gui) return;
+    if(!showing){
       this.layer?.hide();
       return;
     }
