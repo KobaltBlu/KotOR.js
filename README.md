@@ -185,7 +185,7 @@ Notes:
 | `npm run test` | Run the full Jest suite under `src/tests/` |
 | `npm run test:pathing` | Pathfinding / follow-leader suite |
 | `npm run test:audio` | Audio / minigame audio suite |
-| `npm run test:compiler` | NWScript compiler oracle suite |
+| `npm run nwscript:refresh-oracle` | Re-record the compiler tests' expected bytes with nwnnsscomp; needs `nwnnsscomp.exe` and both games' `nwscript.nss` under `exports/` |
 | `npm run typedoc` | Generate API docs into the `wiki/` folder |
 
 ## Screenshots
