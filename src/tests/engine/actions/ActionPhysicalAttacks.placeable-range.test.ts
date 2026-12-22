@@ -6,7 +6,7 @@
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { Vector3 } from "@math";
 
-jest.mock('@engine/pathfinding/walk-line-clear', () => ({
+jest.mock('@engine/pathfinding/walkLineClear', () => ({
   WalkLineHitCode: { Fail: 0, Ok: 1, NonWalk: -1, DetailedBlock: -2, Creature: -3 },
   hasWalkLineClear: jest.fn(() => ({
     ok: true,

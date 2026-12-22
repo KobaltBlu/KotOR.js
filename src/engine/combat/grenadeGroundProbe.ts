@@ -1,6 +1,6 @@
 import { Vector3 } from "@math";
 import type { Area } from "@engine/module/Area";
-import { findWalkableAttachmentAt } from "@engine/movement/area-movement-queries";
+import { findWalkableAttachmentAt } from "@engine/movement/areaMovementQueries";
 import type { GrenadeGroundProbe } from "@engine/combat/spellProjectileMotion";
 
 const _probePoint = new Vector3();

@@ -8,9 +8,9 @@ import {
   computeForceJumpDestination,
   computeForceJumpTargetShoveDestination,
   installForceJumpPath,
-} from "@engine/pathfinding/force-jump-loco";
-import { isSafeWalkPoint } from "@engine/pathfinding/safe-walk-point";
-import { CreatureLocoState } from "@engine/pathfinding/creature-loco";
+} from "@engine/pathfinding/forceJumpLoco";
+import { isSafeWalkPoint } from "@engine/pathfinding/safeWalkPoint";
+import { CreatureLocoState } from "@engine/pathfinding/creatureLoco";
 import type { Creature } from "@engine/module/Creature";
 import { isCreature } from "@engine/module/guards/isCreature";
 

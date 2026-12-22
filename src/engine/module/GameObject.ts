@@ -1,7 +1,7 @@
 import { Box3, Color, Euler, Line3, Quaternion, Sphere, Triangle, Vector2, Vector3, isVector3 } from "@math";
 import type { WorldSpaceAnimationPose } from "@engine/module/animation/world-space-dialog-animation";
 import { GpuOdysseyModel } from "@engine/render/gpu/GpuOdysseyModel";
-import { invalidateStaticBlockerGrid } from "@engine/pathfinding/static-blocker-grid";
+import { invalidateStaticBlockerGrid } from "@engine/pathfinding/staticBlockerGrid";
 import type { Action } from "@engine/actions/Action";
 import { ActionQueue } from "@engine/actions/ActionQueue";
 import { AudioEmitter } from "@engine/audio/AudioEmitter";
@@ -9,7 +9,7 @@ import { CollisionContext } from "@engine/movement/CollisionContext";
 import {
   createCreatureMovementState,
   type CreatureMovementState,
-} from "@engine/movement/creature-movement-state";
+} from "@engine/movement/creatureMovementState";
 import { teleportObject } from "@engine/movement/teleport";
 import { CombatData } from "@engine/combat/CombatData";
 import type { EffectLink } from "@engine/effects";

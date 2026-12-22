@@ -3,7 +3,7 @@ import { ActionParameterType } from "@core/enums";
 import { ActionStatus } from "@core/enums/actions/ActionStatus";
 import { ActionType } from "@core/enums/actions/ActionType";
 import { getPathPersonalSpace } from "@engine/combat/attackRange";
-import { partyFollowPath } from "@engine/pathfinding/party-follow-path";
+import { partyFollowPath } from "@engine/pathfinding/PartyFollowPath";
 import type { Creature } from "@engine/module/Creature";
 import type { GameObject } from "@engine/module/GameObject";
 import { Utility } from "@core/utility/Utility";

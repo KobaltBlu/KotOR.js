@@ -9,7 +9,7 @@ import { CombatRound } from "@engine/combat/CombatRound";
 import { resolveSpellCastTarget, parseForceMenuIndex } from "@engine/combat/spellSelfTarget";
 import { isCreature } from "@engine/module/guards/isCreature";
 import { isGameObject } from "@engine/module/guards/isGameObject";
-import { isForcePushRecovering } from "@engine/pathfinding/force-push-loco";
+import { isForcePushRecovering } from "@engine/pathfinding/forcePushLoco";
 
 /**
  * ActionCombat class.

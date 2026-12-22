@@ -69,20 +69,20 @@ import {
   type LevelStatRecord,
 } from "@engine/rules/level-up";
 import { SkillType } from "@core/enums/nwscript/SkillType";
-import type { InterAreaWaypoint } from "@engine/pathfinding/inter-area-path";
-import { buildPathAroundCreature } from "@engine/pathfinding/build-path-around-creature";
-import { nudgeFriendlyCreatures } from "@engine/pathfinding/nudge-friendlies";
-import { resolvePlayerControlStep } from "@engine/movement/player-control-policy";
-import { tickExternalForceStep } from "@engine/movement/external-force-policy";
-import { commitMovement } from "@engine/movement/movement-committer";
+import type { InterAreaWaypoint } from "@engine/pathfinding/interAreaPath";
+import { buildPathAroundCreature } from "@engine/pathfinding/pathAroundCreature";
+import { nudgeFriendlyCreatures } from "@engine/pathfinding/friendlyNudge";
+import { resolvePlayerControlStep } from "@engine/movement/playerControlPolicy";
+import { tickExternalForceStep } from "@engine/movement/externalForcePolicy";
+import { commitMovement } from "@engine/movement/movementCommitter";
 import {
   setMovementAuthority,
   ensureMovementState,
-} from "@engine/movement/creature-movement-state";
+} from "@engine/movement/creatureMovementState";
 import { MovementAuthority } from "@engine/movement/types";
-import { findWalkableAttachmentAt } from "@engine/movement/area-movement-queries";
-import { applyWalkableAttachment } from "@engine/movement/apply-walkable-attachment";
-import { getUseRange } from "@engine/actions/use-range";
+import { findWalkableAttachmentAt } from "@engine/movement/areaMovementQueries";
+import { applyWalkableAttachment } from "@engine/movement/walkableAttachment";
+import { getUseRange } from "@engine/actions/useRange";
 import { getAttackApproachPoint } from "@engine/combat/nearestActionPoint";
 import { Placeable } from "@engine/module/Placeable";
 import type { Encounter } from "@engine/module/Encounter";
@@ -139,7 +139,7 @@ import { TextSprite3D } from "@engine/render/TextSprite3D";
 import { UIIconTimerType } from "@engine/enums/engine/UIIconTimerType";
 import { ExperienceType } from "@engine/enums/engine/ExperienceType";
 import { ScriptHook } from "@core/enums/module/ScriptHook";
-import { MineSkillResult, resolvePassiveMineDetect } from "@engine/actions/mine-skill";
+import { MineSkillResult, resolvePassiveMineDetect } from "@engine/actions/mineSkill";
 import { PerceptionMask } from "@engine/enums/engine/PerceptionMask";
 import {
   ExcitedDurationRow,
@@ -177,19 +177,19 @@ import {
   coalesceDriveAnimRun,
   coalesceDriveAnimWalk,
   coalesceDriveMaxSpeed,
-} from "@engine/pathfinding/movement-rate";
-import { resetWalkSpeedFactor } from "@engine/pathfinding/tick-creature-walk";
+} from "@engine/pathfinding/movementRate";
+import { resetWalkSpeedFactor } from "@engine/pathfinding/creatureWalk";
 import {
   tickForcePushLoco,
   isForcePushLocoActive,
   tickForcePushSequence,
-} from "@engine/pathfinding/force-push-loco";
+} from "@engine/pathfinding/forcePushLoco";
 import {
   CreatureLocoState,
   isPartyFollowLocoActive,
   setCreatureLocoState,
   tryWakePausedCreatureLoco,
-} from "@engine/pathfinding/creature-loco";
+} from "@engine/pathfinding/creatureLoco";
 import {
   cameraRelativeDesired,
   createPlayerCamRelativeState,

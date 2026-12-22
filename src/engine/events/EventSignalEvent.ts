@@ -11,7 +11,7 @@ import EngineLocation from "@engine/runtime/EngineLocation";
 import { GameState } from "@engine/runtime/GameState";
 import type { Creature } from "@engine/module/Creature";
 import type { Item } from "@engine/module/Item";
-import { runMineEvent } from "@engine/actions/mined-object";
+import { runMineEvent } from "@engine/actions/minedObject";
 
 import { isCreature } from "@engine/module/guards/isCreature";
 import { isAreaEffect } from "@engine/module/guards/isAreaEffect";

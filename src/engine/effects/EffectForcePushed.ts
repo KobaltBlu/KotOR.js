@@ -14,7 +14,7 @@ import {
   resolveForcePushDistance,
   resolveForcePushOrigin,
   startForcePushSequence,
-} from "@engine/pathfinding/force-push-loco";
+} from "@engine/pathfinding/forcePushLoco";
 import {
   FORCE_PUSH_RECOVERY_AI_STATE,
   FORCE_PUSH_RECOVERY_DURATION,

@@ -62,7 +62,7 @@ jest.mock('@engine/actions/Action', () => ({
   },
 }));
 
-jest.mock('@engine/actions/use-range', () => ({
+jest.mock('@engine/actions/useRange', () => ({
   isInUseRange: (...args: unknown[]) => mockIsInUseRange(...(args as Parameters<typeof mockIsInUseRange>)),
   getUseRange: (...args: unknown[]) => mockGetUseRange(...(args as Parameters<typeof mockGetUseRange>)),
 }));
@@ -71,18 +71,18 @@ jest.mock('@engine/combat/attackRange', () => ({
   getPathPersonalSpace: () => 0.35,
 }));
 
-jest.mock('@engine/pathfinding/inter-area-path', () => ({
+jest.mock('@engine/pathfinding/interAreaPath', () => ({
   advanceInterAreaWaypoint: () => {},
   beginInterAreaPath: () => false,
   excludeFailedInterAreaPortal: () => {},
   tryUseInterAreaTransition: () => false,
 }));
 
-jest.mock('@engine/pathfinding/find-away-vector', () => ({
+jest.mock('@engine/pathfinding/awayVector', () => ({
   findAwayVector: () => new Vector3(),
 }));
 
-jest.mock('@engine/pathfinding/can-path-to', () => ({
+jest.mock('@engine/pathfinding/pathReachability', () => ({
   canPathToPoint: () => true,
 }));
 

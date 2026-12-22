@@ -34,7 +34,7 @@ import {
   spawnWorldImpactVfx,
   VFX_COM_BLASTER_IMPACT_GROUND,
 } from "@engine/combat/rangedImpactVfx";
-import { hasVisualLos } from "@engine/pathfinding/visual-los";
+import { hasVisualLos } from "@engine/pathfinding/visualLos";
 import { GameState } from "@engine/runtime/GameState";
 import { getAttackEffectBonus } from "@engine/effects/effect-bonuses";
 import { AutoPauseState } from "@engine/enums/engine/AutoPauseState";

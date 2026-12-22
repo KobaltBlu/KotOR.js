@@ -18,7 +18,7 @@ jest.mock('@engine/module/guards/isCreature', () => ({
 jest.mock('@engine/effects/haste-slow', () => ({
   hasImmunityType: () => false,
 }));
-jest.mock('@engine/pathfinding/force-push-loco', () => ({
+jest.mock('@engine/pathfinding/forcePushLoco', () => ({
   isForcePushRecovering: () => false,
   stampForcePushAttackSummary: () => {},
 }));

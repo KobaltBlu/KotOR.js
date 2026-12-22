@@ -41,12 +41,12 @@ jest.mock("@engine/runtime/GameState", () => ({
   },
 }));
 
-jest.mock("@engine/pathfinding/build-walk-path", () => ({
+jest.mock("@engine/pathfinding/walkPath", () => ({
   WalkPathCode: { Ready: 0, Incomplete: 1, Fail: 3 },
   buildWalkPath: (...args: unknown[]) => mockPlotPath(...args),
 }));
 
-jest.mock("@engine/pathfinding/tick-creature-walk", () => ({
+jest.mock("@engine/pathfinding/creatureWalk", () => ({
   CreatureWalkResult: { OK: 1, ARRIVED: 2, BLOCKED: 3 },
   tickCreatureWalk: (...args: unknown[]) => mockWalkUpdate(...args),
 }));
@@ -58,7 +58,7 @@ const mockPathHopsAreWalkClear = jest.fn(() => true);
 const mockIsWalkmeshEdgeWalkClear = jest.fn(() => true);
 const mockIsWalkmeshLegClear = jest.fn((..._args: any[]) => true);
 
-jest.mock("@engine/pathfinding/path-hops-clear", () => ({
+jest.mock("@engine/pathfinding/pathHopsClear", () => ({
   WALKMESH_BLOCK_REPATH_FRAMES: 3,
   isWalkmeshHopBlocked: (...args: unknown[]) => mockIsWalkmeshHopBlocked(...(args as Parameters<typeof mockIsWalkmeshHopBlocked>)),
   dropWalkmeshBlockedPathPrefix: (...args: unknown[]) =>
@@ -69,7 +69,7 @@ jest.mock("@engine/pathfinding/path-hops-clear", () => ({
   isWalkmeshLegClear: (...args: unknown[]) => mockIsWalkmeshLegClear(...(args as Parameters<typeof mockIsWalkmeshLegClear>)),
 }));
 
-jest.mock("@engine/pathfinding/inter-area-path", () => ({
+jest.mock("@engine/pathfinding/interAreaPath", () => ({
   beginInterAreaPath: () => {},
 }));
 
@@ -95,23 +95,23 @@ jest.mock("@engine/combat/attackRange", () => ({
 
 const mockFindSafeLocation = jest.fn<(...args: any[]) => any>();
 
-jest.mock("@engine/pathfinding/open-walk-location", () => ({
+jest.mock("@engine/pathfinding/openWalkLocation", () => ({
   findOpenWalkLocation: (...args: unknown[]) => mockFindSafeLocation(...args),
 }));
 
 const mockEnsureSafeStanding = jest.fn((..._args: any[]) => false);
 
-jest.mock("@engine/pathfinding/ensure-safe-standing", () => ({
+jest.mock("@engine/pathfinding/safeStanding", () => ({
   ensureSafeStandingPosition: (...args: unknown[]) => mockEnsureSafeStanding(...(args as Parameters<typeof mockEnsureSafeStanding>)),
 }));
 
-jest.mock("@engine/pathfinding/safe-walk-point", () => ({
+jest.mock("@engine/pathfinding/safeWalkPoint", () => ({
   isSafeWalkPoint: () => true,
 }));
 
 const mockIsInUseRange = jest.fn(() => false);
 
-jest.mock("@engine/actions/use-range", () => ({
+jest.mock("@engine/actions/useRange", () => ({
   isInUseRange: (...args: unknown[]) => mockIsInUseRange(...(args as Parameters<typeof mockIsInUseRange>)),
   getUseRange: () => ({ ok: true, range: 1.1, point: { x: 0, y: 0, z: 0 } }),
 }));
@@ -119,7 +119,7 @@ jest.mock("@engine/actions/use-range", () => ({
 import { ActionMoveToPoint } from "@engine/actions/ActionMoveToPoint";
 import { ActionParameterType } from "@core/enums/actions/ActionParameterType";
 import { ActionStatus } from "@core/enums/actions/ActionStatus";
-import { WalkPathCode } from "@engine/pathfinding/build-walk-path";
+import { WalkPathCode } from "@engine/pathfinding/walkPath";
 import type { Creature } from "@engine/module/Creature";
 import { GameState } from "@engine/runtime/GameState";
 

@@ -14,7 +14,7 @@ jest.mock("@engine/render/FollowerCamera", () => ({ FollowerCamera: {} }));
 jest.mock("@engine/managers/ResolutionManager", () => ({
   ResolutionManager: { addResolution: () => {} },
 }));
-jest.mock("@engine/pathfinding/visual-los", () => ({
+jest.mock("@engine/pathfinding/visualLos", () => ({
   hasVisualLos: () => true,
 }));
 jest.mock("@engine/save/CurrentGame", () => ({ CurrentGame: {} }));

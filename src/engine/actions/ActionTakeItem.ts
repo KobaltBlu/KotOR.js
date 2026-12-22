@@ -7,7 +7,7 @@ import {
   releaseItemFromOwner,
   showGiveTakeStatus,
   UPDATE_STATUS_ITEM_TAKEN,
-} from "@engine/actions/item-transfer";
+} from "@engine/actions/itemTransfer";
 import type { Item } from "@engine/module/Item";
 import type { GameObject } from "@engine/module/GameObject";
 

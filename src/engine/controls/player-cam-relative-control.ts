@@ -23,7 +23,7 @@ import {
   coalesceDriveMaxSpeed,
   DEFAULT_DRIVE_ACCL,
   DEFAULT_DRIVE_MAX_SPEED,
-} from "@engine/pathfinding/movement-rate";
+} from "@engine/pathfinding/movementRate";
 import { GameState } from "@engine/runtime/GameState";
 
 /** turbo GetMaxSpeed when turbo is enabled. */

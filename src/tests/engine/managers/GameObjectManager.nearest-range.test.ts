@@ -20,7 +20,7 @@ jest.mock('@engine/render/FollowerCamera', () => ({
   FollowerCamera: { setFocusObject: jest.fn(), clearFocusObject: jest.fn() },
 }));
 jest.mock('@engine/managers/ResolutionManager', () => ({ ResolutionManager: { addResolution: () => {} } }));
-jest.mock('@engine/pathfinding/visual-los', () => ({ hasVisualLos: () => true }));
+jest.mock('@engine/pathfinding/visualLos', () => ({ hasVisualLos: () => true }));
 
 import { Vector3 } from '@math';
 import { GameObjectManager, nearestObjectRange } from '@engine/managers/GameObjectManager';

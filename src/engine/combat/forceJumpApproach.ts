@@ -12,7 +12,7 @@ import {
 import {
   hasWalkLineClear,
   WalkLineHitCode,
-} from "@engine/pathfinding/walk-line-clear";
+} from "@engine/pathfinding/walkLineClear";
 import type { Creature } from "@engine/module/Creature";
 import type { GameObject } from "@engine/module/GameObject";
 import { isCreature } from "@engine/module/guards/isCreature";

@@ -13,10 +13,10 @@ import {
   beginInterAreaPath,
   excludeFailedInterAreaPortal,
   tryUseInterAreaTransition,
-} from "@engine/pathfinding/inter-area-path";
-import { findAwayVector } from "@engine/pathfinding/find-away-vector";
-import { canPathToPoint } from "@engine/pathfinding/can-path-to";
-import { isInUseRange, getUseRange } from "@engine/actions/use-range";
+} from "@engine/pathfinding/interAreaPath";
+import { findAwayVector } from "@engine/pathfinding/awayVector";
+import { canPathToPoint } from "@engine/pathfinding/pathReachability";
+import { isInUseRange, getUseRange } from "@engine/actions/useRange";
 import { isCreature } from "@engine/module/guards/isCreature";
 import { isGameObject } from "@engine/module/guards/isGameObject";
 

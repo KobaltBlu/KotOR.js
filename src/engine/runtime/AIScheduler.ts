@@ -13,9 +13,9 @@ import { isTrigger } from "@engine/module/guards/isTrigger";
 import {
   isForcePushLocoActive,
   isPartyFollowLocoActive,
-} from "@engine/pathfinding/creature-loco";
-import { advanceMovementFrame } from "@engine/movement/creature-movement-state";
-import { resetPathPlanBudget } from "@engine/pathfinding/path-plan-budget";
+} from "@engine/pathfinding/creatureLoco";
+import { advanceMovementFrame } from "@engine/movement/creatureMovementState";
+import { resetPathPlanBudget } from "@engine/pathfinding/pathPlanBudget";
 
 /** Per-frame AI budget (microseconds). */
 const AI_BUDGET_US = 10000;

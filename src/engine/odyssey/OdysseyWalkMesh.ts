@@ -12,8 +12,8 @@ import { TileColor } from "@engine/movement/TileColor";
 import { BinaryWriter } from "@core/binary/BinaryWriter";
 import { IPerimeter } from "@core/interface/odyssey";
 import { OdysseyModelUtility } from "@engine/odyssey/OdysseyModelUtility";
-import { clearWalkCheckMaterialMaskCache } from "@engine/pathfinding/walk-check-material-mask";
-import { noteWalkmeshGeometryChanged } from "@engine/pathfinding/walk-face-grid";
+import { clearWalkCheckMaterialMaskCache } from "@engine/pathfinding/walkCheckMaterialMask";
+import { noteWalkmeshGeometryChanged } from "@engine/pathfinding/WalkFaceGrid";
 
 const _identityMatrix4 = new Matrix4();
 const _raycastInverseMatrix = new Matrix4();

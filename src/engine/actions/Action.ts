@@ -16,7 +16,7 @@ import { ComputedPath } from "@engine/pathfinding/ComputedPath";
 import {
   CreatureLocoState,
   setCreatureLocoState,
-} from "@engine/pathfinding/creature-loco";
+} from "@engine/pathfinding/creatureLoco";
 import { isCreature } from "@engine/module/guards/isCreature";
 import { isGameObject } from "@engine/module/guards/isGameObject";
 

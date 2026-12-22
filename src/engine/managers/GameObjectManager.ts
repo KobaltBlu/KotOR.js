@@ -19,7 +19,7 @@ import { PerceptionMask } from "@engine/enums/engine/PerceptionMask";
 import { GameState } from "@engine/runtime/GameState";
 import { ModuleTriggerType } from "@core/enums/module/ModuleTriggerType";
 import { ModuleDoorOpenState } from "@core/enums/module/ModuleDoorOpenState";
-import { hasVisualLos } from "@engine/pathfinding/visual-los";
+import { hasVisualLos } from "@engine/pathfinding/visualLos";
 import { FollowerCamera } from "@engine/render/FollowerCamera";
 import { AutoPauseState } from "@engine/enums/engine/AutoPauseState";
 import { EngineState } from "@engine/enums/engine/EngineState";

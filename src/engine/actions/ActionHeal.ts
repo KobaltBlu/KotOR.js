@@ -1,5 +1,5 @@
 import { Action } from "@engine/actions/Action";
-import { isInUseRange, queueMoveIntoUseRange } from "@engine/actions/use-range";
+import { isInUseRange, queueMoveIntoUseRange } from "@engine/actions/useRange";
 import { ActionParameterType } from "@core/enums/actions/ActionParameterType";
 import { ActionStatus } from "@core/enums/actions/ActionStatus";
 import { ActionType } from "@core/enums/actions/ActionType";

@@ -6,7 +6,7 @@ import { CurrentGame } from "@engine/save/CurrentGame";
 import type { Creature } from "@engine/module/Creature";
 import type { Item } from "@engine/module/Item";
 import type { GameObject } from "@engine/module/GameObject";
-import { notifyModuleItemAcquired } from "@engine/actions/item-transfer";
+import { notifyModuleItemAcquired } from "@engine/actions/itemTransfer";
 import { GameState } from "@engine/runtime/GameState";
 import { BaseItemType } from "@core/enums/combat/BaseItemType";
 import { UIIconTimerType } from "@engine/enums/engine/UIIconTimerType";

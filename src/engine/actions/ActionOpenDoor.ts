@@ -3,8 +3,8 @@ import { ActionType } from "@core/enums/actions/ActionType";
 import { ModuleCreatureAnimState } from "@core/enums/module/ModuleCreatureAnimState";
 import type { GameObject } from "@engine/module/GameObject";
 import { Action } from "@engine/actions/Action";
-import { queueMoveIntoUseRange } from "@engine/actions/use-range";
-import { setOffMineByUse } from "@engine/actions/mined-object";
+import { queueMoveIntoUseRange } from "@engine/actions/useRange";
+import { setOffMineByUse } from "@engine/actions/minedObject";
 
 import { isCreature } from "@engine/module/guards/isCreature";
 import { isDoor } from "@engine/module/guards/isDoor";

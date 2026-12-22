@@ -22,7 +22,7 @@ jest.mock('@engine/runtime/GameState', () => ({
 jest.mock('@engine/module/guards/isCreature', () => ({ isCreature: () => true }));
 jest.mock('@engine/module/guards/isGameObject', () => ({ isGameObject: () => false }));
 jest.mock('@engine/dialog/DLGObject', () => ({ DLGObject: { FromResRef: () => undefined } }));
-jest.mock('@engine/actions/dialog-start', () => ({
+jest.mock('@engine/actions/dialogStart', () => ({
   resolveBeginConversationDialog: () => undefined,
   resolveDialogStartOwner: () => undefined,
 }));

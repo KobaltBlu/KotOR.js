@@ -50,7 +50,7 @@ jest.mock("@core/utility/BitWise", () => ({
   },
 }));
 
-jest.mock("@engine/pathfinding/party-follow-path", () => ({
+jest.mock("@engine/pathfinding/PartyFollowPath", () => ({
   partyFollowPath: { getFollowRange: () => 5.0 },
 }));
 

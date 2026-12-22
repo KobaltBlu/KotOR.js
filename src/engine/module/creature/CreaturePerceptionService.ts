@@ -3,7 +3,7 @@ import { AutoPauseState } from '@engine/enums/engine/AutoPauseState';
 import { GameEffectType } from '@core/enums/effects/GameEffectType';
 import { ModuleTriggerType } from '@core/enums/module/ModuleTriggerType';
 import { SkillType } from '@core/enums/nwscript/SkillType';
-import { MineSkillResult, resolvePassiveMineDetect } from '@engine/actions/mine-skill';
+import { MineSkillResult, resolvePassiveMineDetect } from '@engine/actions/mineSkill';
 import { drainHeardStringHead } from '@engine/combat/speakStringBroadcast';
 import { testStringAgainstPattern } from '@core/utility/listen-pattern';
 import { Dice } from '@core/utility/Dice';

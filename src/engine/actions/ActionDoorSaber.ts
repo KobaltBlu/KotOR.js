@@ -7,7 +7,7 @@ import { GameState } from "@engine/runtime/GameState";
 import type { Creature } from "@engine/module/Creature";
 import type { Door } from "@engine/module/Door";
 import type { GameObject } from "@engine/module/GameObject";
-import { queueMoveIntoUseRange } from "@engine/actions/use-range";
+import { queueMoveIntoUseRange } from "@engine/actions/useRange";
 import { isCreature } from "@engine/module/guards/isCreature";
 import { isDoor } from "@engine/module/guards/isDoor";
 

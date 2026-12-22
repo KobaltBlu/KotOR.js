@@ -8,10 +8,10 @@ import type { Item } from "@engine/module/Item";
 import { GameObject } from "@engine/module/GameObject";
 import { Utility } from "@core/utility/Utility";
 import { Action } from "@engine/actions/Action";
-import { MineSkillResult, resolveMineSetCheck, signalTrapTriggered } from "@engine/actions/mine-skill";
-import { queueMoveIntoUseRange } from "@engine/actions/use-range";
-import { startMineFuse } from "@engine/actions/mined-object";
-import { holdsMineItem, takePlantedMine, type MineInventory } from "@engine/actions/mine-item";
+import { MineSkillResult, resolveMineSetCheck, signalTrapTriggered } from "@engine/actions/mineSkill";
+import { queueMoveIntoUseRange } from "@engine/actions/useRange";
+import { startMineFuse } from "@engine/actions/minedObject";
+import { holdsMineItem, takePlantedMine, type MineInventory } from "@engine/actions/mineItem";
 
 import { isCreature } from "@engine/module/guards/isCreature";
 import { isDoor } from "@engine/module/guards/isDoor";

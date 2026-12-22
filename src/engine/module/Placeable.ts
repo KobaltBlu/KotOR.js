@@ -28,7 +28,7 @@ import { ResourceTypes } from "@core/resource/ResourceTypes";
 import { GameModels } from "@engine/render/gpu/GameModels";
 import { freezeWorldContainer } from "@engine/render/worldMatrix";
 import { SWPlaceableAppearance } from "@engine/rules/SWPlaceableAppearance";
-import { composeObjectWalkmeshLocalToWorld } from "@engine/pathfinding/door-walkmesh-matrix";
+import { composeObjectWalkmeshLocalToWorld } from "@engine/pathfinding/doorWalkmeshMatrix";
 // import { TwoDAManager, InventoryManager, AppearanceManager, MenuManager, GameObjectManager, FactionManager } from "@engine/managers";
 import { AudioEngine } from "@engine/audio/AudioEngine";
 import { GameObjectType } from "@core/enums/module/GameObjectType";
@@ -54,7 +54,7 @@ import { applyPlaceableDeath } from "@engine/module/placeable-death";
 import { InventoryDisturbType } from "@core/enums/nwscript/InventoryDisturbType";
 import { GameObjectConstant } from "@core/enums/module/GameObjectConstant";
 import { CombatActionType } from "@core/enums/combat/CombatActionType";
-import { setOffMineByAttack } from "@engine/actions/mined-object";
+import { setOffMineByAttack } from "@engine/actions/minedObject";
 import { Vector3 } from "@math";
 
 import { isCreature } from "@engine/module/guards/isCreature";

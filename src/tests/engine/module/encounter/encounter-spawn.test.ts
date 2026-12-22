@@ -14,7 +14,7 @@ jest.mock("@engine/runtime/GameState", () => ({
   },
 }));
 
-jest.mock("@engine/pathfinding/open-walk-location", () => ({
+jest.mock("@engine/pathfinding/openWalkLocation", () => ({
   findOpenWalkLocation: (...args: unknown[]) => safeMock(...args),
   findHiddenWalkLocation: (...args: unknown[]) => nonVisMock(...args),
 }));

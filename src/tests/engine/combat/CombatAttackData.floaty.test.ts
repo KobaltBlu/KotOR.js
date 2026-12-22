@@ -24,7 +24,7 @@ jest.mock('@engine/combat/CombatAttackData', () => ({
   CombatAttackData: class {},
 }));
 
-jest.mock('@engine/pathfinding/visual-los', () => ({
+jest.mock('@engine/pathfinding/visualLos', () => ({
   hasVisualLos: () => true,
 }));
 

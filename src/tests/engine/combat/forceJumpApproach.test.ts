@@ -20,7 +20,7 @@ jest.mock('@engine/runtime/GameState', () => ({
   },
 }));
 
-jest.mock('@engine/pathfinding/walk-line-clear', () => ({
+jest.mock('@engine/pathfinding/walkLineClear', () => ({
   WalkLineHitCode: { Fail: 0, Ok: 1, NonWalk: -1, DetailedBlock: -2, Creature: -3 },
   getWalkHeightAt: jest.fn(() => NaN),
   hasWalkLineClear: jest.fn(() => ({
@@ -48,7 +48,7 @@ jest.mock('@engine/pathfinding/ComputedPath', () => ({
   },
 }));
 
-jest.mock('@engine/pathfinding/tick-creature-drive', () => ({
+jest.mock('@engine/pathfinding/creatureDrive', () => ({
   DriveUpdateResult: { OK: 0, ARRIVED: 1, BLOCKED: 2 },
   tickCreatureDrive: jest.fn(() => 1),
 }));
@@ -68,10 +68,10 @@ import {
   computeForceJumpDestination,
   computeForceJumpTargetShoveDestination,
   installForceJumpPath,
-} from '@engine/pathfinding/force-jump-loco';
-import { CreatureLocoState, getCreatureLocoState } from '@engine/pathfinding/creature-loco';
+} from '@engine/pathfinding/forceJumpLoco';
+import { CreatureLocoState, getCreatureLocoState } from '@engine/pathfinding/creatureLoco';
 import { CombatFeatType } from '@core/enums/combat/CombatFeatType';
-import { hasWalkLineClear } from '@engine/pathfinding/walk-line-clear';
+import { hasWalkLineClear } from '@engine/pathfinding/walkLineClear';
 
 function makeAttacker(overrides: Record<string, unknown> = {}) {
   return {

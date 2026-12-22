@@ -46,8 +46,8 @@ import {
 import { appliedHeadLookPitch, applyHeadTrackingToHturn, headLookPitch, headWorldPitch, stripHeadTrackingFromHturn } from '@engine/module/creature/applyHeadTrackingToHturn';
 import type { Item } from '@engine/module/Item';
 import { OdysseyModelAnimation } from '@engine/odyssey';
-import { coalesceDriveAnimRun, coalesceDriveAnimWalk } from '@engine/pathfinding/movement-rate';
-import { finishForcePushSequence, isForcePushRecovering } from '@engine/pathfinding/force-push-loco';
+import { coalesceDriveAnimRun, coalesceDriveAnimWalk } from '@engine/pathfinding/movementRate';
+import { finishForcePushSequence, isForcePushRecovering } from '@engine/pathfinding/forcePushLoco';
 import type { SWAnimation } from '@engine/rules/SWAnimation';
 import { EngineMode } from '@engine/enums/engine/EngineMode';
 import { GameState } from '@engine/runtime/GameState';

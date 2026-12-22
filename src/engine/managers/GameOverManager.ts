@@ -10,7 +10,7 @@ import { NWScript } from "@engine/nwscript/NWScript";
 import { SaveGame } from "@engine/save/SaveGame";
 import { FactionManager } from "@engine/managers/FactionManager";
 import { FollowerCamera } from "@engine/render/FollowerCamera";
-import { findOpenWalkLocation } from "@engine/pathfinding/open-walk-location";
+import { findOpenWalkLocation } from "@engine/pathfinding/openWalkLocation";
 import type { Creature } from "@engine/module/Creature";
 import type { GameObject } from "@engine/module/GameObject";
 import { BitWise } from "@core/utility/BitWise";

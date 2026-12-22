@@ -21,7 +21,7 @@ import { EncounterSpawnPointEntry } from "@engine/module/encounter/EncounterSpaw
 import { EncounterSpawnEntry } from "@engine/module/encounter/EncounterSpawnEntry";
 import { ScriptHook } from "@core/enums/module/ScriptHook";
 import type { Creature } from "@engine/module/Creature";
-import { findHiddenWalkLocation, findOpenWalkLocation } from "@engine/pathfinding/open-walk-location";
+import { findHiddenWalkLocation, findOpenWalkLocation } from "@engine/pathfinding/openWalkLocation";
 import { GameObjectLoadPipeline } from "@engine/module/serialization/GameObjectLoadPipeline";
 import { encounterSerializer } from "@engine/module/serialization/EncounterSerializer";
 import {

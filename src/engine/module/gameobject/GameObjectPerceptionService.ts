@@ -7,8 +7,8 @@ import type { Creature } from '@engine/module/Creature';
 import type { GameObject } from '@engine/module/GameObject';
 import { isCreature } from '@engine/module/guards/isCreature';
 import type { NWScriptInstance } from '@engine/nwscript/NWScriptInstance';
-import { hasVisualLos } from '@engine/pathfinding/visual-los';
-import { isStaticWalkClearDetailed } from '@engine/pathfinding/static-walk-blockers';
+import { hasVisualLos } from '@engine/pathfinding/visualLos';
+import { isStaticWalkClearDetailed } from '@engine/pathfinding/staticWalkBlockers';
 import {
   getDefaultRuntimeContext,
   type GameObjectRuntimeContext,

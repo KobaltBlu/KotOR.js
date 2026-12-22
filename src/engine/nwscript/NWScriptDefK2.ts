@@ -22,7 +22,7 @@ import { prepareStartConversation } from "@engine/nwscript/start-conversation-cl
 import { NWScriptDefK1 } from "@engine/nwscript/NWScriptDefK1";
 import { NWScriptInstance } from "@engine/nwscript/NWScriptInstance";
 import EngineLocation from "@engine/runtime/EngineLocation";
-import { hasVisualLos } from "@engine/pathfinding/visual-los";
+import { hasVisualLos } from "@engine/pathfinding/visualLos";
 import { playVisualAreaEffect } from "@engine/effects/play-visual-area-effect";
 import { SaveGame } from "@engine/save/SaveGame";
 import { Vector3, isVector3 } from "@math";

@@ -13,7 +13,7 @@ jest.mock('@engine/runtime/GameState', () => ({
 }));
 jest.mock('@engine/render/FollowerCamera', () => ({ FollowerCamera: {} }));
 jest.mock('@engine/managers/ResolutionManager', () => ({ ResolutionManager: { addResolution: () => {} } }));
-jest.mock('@engine/pathfinding/visual-los', () => ({ hasVisualLos: () => true }));
+jest.mock('@engine/pathfinding/visualLos', () => ({ hasVisualLos: () => true }));
 
 import { SWGrenadeSound } from '@engine/rules/SWGrenadeSound';
 import {

@@ -19,7 +19,7 @@ import {
   type CameraKey, type MachinimaCue, type MachinimaCueType, type MachinimaTrack, type MarkEquipment, type Vec3Tuple,
 } from "@engine/machinima/MachinimaTrack";
 import { defaultCue } from "@engine/machinima/cueEdit";
-import { resolveBeginConversationDialog } from "@engine/actions/dialog-start";
+import { resolveBeginConversationDialog } from "@engine/actions/dialogStart";
 import { evaluateCamera, type CameraPose, type LookOverride } from "@engine/machinima/trackEval";
 import { floorTriangles, headingOf, horizontalFov, type PlanView } from "@engine/machinima/pathPlan";
 import { MachinimaSession } from "@engine/machinima/MachinimaSession";

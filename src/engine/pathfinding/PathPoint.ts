@@ -2,7 +2,7 @@ import type { Area } from "@engine/module/Area";
 import type { GameObject } from "@engine/module/GameObject";
 import type { GFFStruct } from "@core/resource/GFFStruct";
 import type { WalkmeshEdge } from "@engine/odyssey/WalkmeshEdge";
-import { isPthThinLineClear } from "@engine/pathfinding/pth-edge-clear";
+import { isPthThinLineClear } from "@engine/pathfinding/pthEdgeClear";
 import { Line3, Vector3 } from "@math";
 import { IPathPointOptions } from "@engine/interface/engine/pathfinding/IPathPointOptions";
 
@@ -77,7 +77,7 @@ export class PathPoint {
 
   /**
    * Thin PTH / fan-out LOS (creatures + static door/placeable).
-   * Not locomotion hasWalkLineClear — see pth-edge-clear.ts.
+   * Not locomotion hasWalkLineClear — see pthEdgeClear.ts.
    */
   hasLOS(point_b: PathPoint, owner?: GameObject): boolean {
     if(!this.area) return true;

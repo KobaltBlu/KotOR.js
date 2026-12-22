@@ -7,7 +7,7 @@ import { GameState } from "@engine/runtime/GameState";
 import type { Creature } from "@engine/module/Creature";
 import type { Area } from "@engine/module/Area";
 import { Vector3 } from "@math";
-import { findOpenWalkLocation } from "@engine/pathfinding/open-walk-location";
+import { findOpenWalkLocation } from "@engine/pathfinding/openWalkLocation";
 
 import { isArea } from "@engine/module/guards/isArea";
 import { isCreature } from "@engine/module/guards/isCreature";

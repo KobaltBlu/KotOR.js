@@ -41,7 +41,7 @@ jest.mock('@engine/runtime/GameState', () => ({
   },
 }));
 
-jest.mock('@engine/actions/use-range', () => ({
+jest.mock('@engine/actions/useRange', () => ({
   queueMoveIntoUseRange: () => false,
 }));
 

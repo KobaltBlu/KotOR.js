@@ -10,10 +10,10 @@ import { Vector3 } from '@math';
 
 const detailedMock = jest.fn((..._args: any[]) => ({ clear: true }));
 
-jest.mock('@engine/pathfinding/static-walk-blockers', () => ({
+jest.mock('@engine/pathfinding/staticWalkBlockers', () => ({
   isStaticWalkClearDetailed: (...args: unknown[]) => detailedMock(...args),
 }));
-jest.mock('@engine/pathfinding/visual-los', () => ({
+jest.mock('@engine/pathfinding/visualLos', () => ({
   hasVisualLos: () => true,
 }));
 jest.mock('@engine/module/guards/isCreature', () => ({

@@ -6,7 +6,7 @@ import { GameObjectType } from "@core/enums/module/GameObjectType";
 import {
   resolveBeginConversationDialog,
   resolveDialogStartOwner,
-} from "@engine/actions/dialog-start";
+} from "@engine/actions/dialogStart";
 
 const CREATURE = GameObjectType.GameObject | GameObjectType.Creature;
 const DOOR = GameObjectType.GameObject | GameObjectType.Door;

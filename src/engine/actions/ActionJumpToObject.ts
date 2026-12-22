@@ -5,9 +5,9 @@ import { Action } from "@engine/actions/Action";
 import { GameState } from "@engine/runtime/GameState";
 import {
   classifyJumpDestination,
-} from "@engine/movement/jump-to-location";
+} from "@engine/movement/jumpDestination";
 import { applyAddToArea, applyLocalJump } from "@engine/actions/ActionJumpToPoint";
-import { findOpenWalkLocation } from "@engine/pathfinding/open-walk-location";
+import { findOpenWalkLocation } from "@engine/pathfinding/openWalkLocation";
 import { getPathPersonalSpace } from "@engine/combat/attackRange";
 
 import { isCreature } from "@engine/module/guards/isCreature";

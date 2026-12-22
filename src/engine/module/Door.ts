@@ -51,14 +51,14 @@ export const DOOR_DESTROY_DELAY_SEC = 2;
 import { GameEffectDurationType } from "@core/enums/effects/GameEffectDurationType";
 import { ModulePlaceableObjectSound, SkillType } from "@core/enums";
 import { CombatActionType } from "@core/enums/combat/CombatActionType";
-import { setOffMineByAttack } from "@engine/actions/mined-object";
+import { setOffMineByAttack } from "@engine/actions/minedObject";
 import { ScriptHook } from "@core/enums/module/ScriptHook";
 import { GameObjectLoadPipeline } from "@engine/module/serialization/GameObjectLoadPipeline";
 import { doorSerializer } from "@engine/module/serialization/DoorSerializer";
 import { GameObjectInitFinalizer } from "@engine/module/serialization/GameObjectInitFinalizer";
-import { composeDoorWalkmeshLocalToWorld } from "@engine/pathfinding/door-walkmesh-matrix";
-import { invalidateStaticBlockerGrid } from "@engine/pathfinding/static-blocker-grid";
-import { invalidatePthStaticEdgeTable } from "@engine/pathfinding/pth-static-edge-table";
+import { composeDoorWalkmeshLocalToWorld } from "@engine/pathfinding/doorWalkmeshMatrix";
+import { invalidateStaticBlockerGrid } from "@engine/pathfinding/staticBlockerGrid";
+import { invalidatePthStaticEdgeTable } from "@engine/pathfinding/pthStaticEdgeTable";
 import type { Creature } from "@engine/module/Creature";
 
 import { isCreature } from "@engine/module/guards/isCreature";

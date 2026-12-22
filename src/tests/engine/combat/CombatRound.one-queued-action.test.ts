@@ -28,7 +28,7 @@ jest.mock('@engine/combat/spellSelfTarget', () => ({
 }));
 jest.mock('@engine/module/guards/isCreature', () => ({ isCreature: () => true }));
 jest.mock('@engine/module/guards/isGameObject', () => ({ isGameObject: () => true }));
-jest.mock('@engine/pathfinding/force-push-loco', () => ({ isForcePushRecovering: () => false }));
+jest.mock('@engine/pathfinding/forcePushLoco', () => ({ isForcePushRecovering: () => false }));
 
 import { ActionCombat } from '@engine/actions/ActionCombat';
 import { ActionStatus } from '@core/enums/actions/ActionStatus';

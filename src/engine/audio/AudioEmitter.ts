@@ -11,7 +11,7 @@ import {
   obstructionVolumeScale,
   OBSTRUCTION_REUSE_AGE_MS,
   OBSTRUCTION_REUSE_DIST,
-} from "@engine/pathfinding/path-blockage-weight";
+} from "@engine/pathfinding/pathBlockageWeight";
 
 const GAIN_RAMP_TIME = 0.25;
 const PRIORITY_GROUP_DEFAULT = 23;

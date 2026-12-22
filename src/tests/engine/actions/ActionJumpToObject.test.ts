@@ -37,7 +37,7 @@ jest.mock('@engine/runtime/ModuleLoadCoordinator', () => ({
   },
 }));
 
-jest.mock('@engine/movement/jump-to-location', () => ({
+jest.mock('@engine/movement/jumpDestination', () => ({
   classifyJumpDestination: (...args: unknown[]) => classifyJumpDestination(...(args as Parameters<typeof classifyJumpDestination>)),
 }));
 
@@ -46,7 +46,7 @@ jest.mock('@engine/actions/ActionJumpToPoint', () => ({
   applyAddToArea: (...args: unknown[]) => applyAddToArea(...args),
 }));
 
-jest.mock('@engine/pathfinding/open-walk-location', () => ({
+jest.mock('@engine/pathfinding/openWalkLocation', () => ({
   findOpenWalkLocation: (...args: unknown[]) => findOpenWalkLocation(...args),
 }));
 

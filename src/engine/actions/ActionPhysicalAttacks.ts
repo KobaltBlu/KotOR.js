@@ -26,7 +26,7 @@ import type { GameObject } from "@engine/module/GameObject";
 import { Utility } from "@core/utility/Utility";
 import { Action } from "@engine/actions/Action";
 import { MathUtils, Vector3 } from "@math";
-import { TURN_SPEED_FAST } from "@engine/movement/TurnSpeeds";
+import { TURN_SPEED_FAST } from "@engine/movement/turnSpeeds";
 import { isCreature } from "@engine/module/guards/isCreature";
 import { isGameObject } from "@engine/module/guards/isGameObject";
 import { isDoor } from "@engine/module/guards/isDoor";
@@ -34,7 +34,7 @@ import { isPlaceable } from "@engine/module/guards/isPlaceable";
 import {
   hasWalkLineClear,
   WalkLineHitCode,
-} from "@engine/pathfinding/walk-line-clear";
+} from "@engine/pathfinding/walkLineClear";
 import { tryForceJumpApproach } from "@engine/combat/forceJumpApproach";
 
 export type MeleeBackoffResult = {

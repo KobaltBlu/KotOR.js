@@ -20,7 +20,7 @@ import { isCreature } from "@engine/module/guards/isCreature";
 import {
   isForcePushRecovering,
   stampForcePushAttackSummary,
-} from "@engine/pathfinding/force-push-loco";
+} from "@engine/pathfinding/forcePushLoco";
 
 /**
  * EffectSetStateInternal — type 0x09 (onApply / onRemove).

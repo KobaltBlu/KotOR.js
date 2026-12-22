@@ -4,8 +4,8 @@ import { ActionStatus } from "@core/enums/actions/ActionStatus";
 import { ActionType } from "@core/enums/actions/ActionType";
 import type { GameObject } from "@engine/module/GameObject";
 import { Action } from "@engine/actions/Action";
-import { markTrapDetected, MineSkillResult, resolveMineSkillCheck } from "@engine/actions/mine-skill";
-import { queueMoveIntoUseRange } from "@engine/actions/use-range";
+import { markTrapDetected, MineSkillResult, resolveMineSkillCheck } from "@engine/actions/mineSkill";
+import { queueMoveIntoUseRange } from "@engine/actions/useRange";
 
 import { isCreature } from "@engine/module/guards/isCreature";
 

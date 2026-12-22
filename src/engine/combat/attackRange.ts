@@ -74,7 +74,7 @@ export function desiredAttackRange(
   }
 
   // Door / placeable / other: falls through GetUseRange.
-  // Importing use-range here would be circular; caller may prefer getUseRange.
+  // Importing useRange here would be circular; caller may prefer getUseRange.
   // Minimal fallback matches Default branch (~1.5) when GetUseRange fails.
   if(
     isDoor(target) ||

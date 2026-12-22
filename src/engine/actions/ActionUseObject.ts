@@ -5,8 +5,8 @@ import { ModuleCreatureAnimState } from "@core/enums/module/ModuleCreatureAnimSt
 import { GameState } from "@engine/runtime/GameState";
 import type { GameObject } from "@engine/module/GameObject";
 import { Action } from "@engine/actions/Action";
-import { queueMoveIntoUseRange } from "@engine/actions/use-range";
-import { setOffMineByUse } from "@engine/actions/mined-object";
+import { queueMoveIntoUseRange } from "@engine/actions/useRange";
+import { setOffMineByUse } from "@engine/actions/minedObject";
 import { isCreature } from "@engine/module/guards/isCreature";
 import { isGameObject } from "@engine/module/guards/isGameObject";
 import { isPlaceable } from "@engine/module/guards/isPlaceable";

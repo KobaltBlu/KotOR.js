@@ -53,8 +53,8 @@ jest.mock('@engine/runtime/EngineModeController', () => ({
   EngineModeController: { setMode: () => {}, getMode: () => 0 },
 }));
 jest.mock('@engine/audio', () => ({}));
-jest.mock('@engine/pathfinding/static-walk-blockers', () => ({}));
-jest.mock('@engine/pathfinding/static-walk-blockers-mesh', () => ({}));
+jest.mock('@engine/pathfinding/staticWalkBlockers', () => ({}));
+jest.mock('@engine/pathfinding/staticWalkBlockersMesh', () => ({}));
 
 import { GameMenu } from '@engine/gui/GameMenu';
 

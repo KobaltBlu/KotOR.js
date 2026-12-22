@@ -17,8 +17,8 @@ import { LYTObject } from "@core/resource/LYTObject";
 import EngineLocation from "@engine/runtime/EngineLocation";
 import { OdysseyWalkMesh } from "@engine/odyssey/OdysseyWalkMesh";
 import type { WalkmeshEdge } from "@engine/odyssey/WalkmeshEdge";
-import type { StaticBlockerGrid } from "@engine/pathfinding/static-blocker-grid";
-import { invalidateStaticBlockerGrid } from "@engine/pathfinding/static-blocker-grid";
+import type { StaticBlockerGrid } from "@engine/pathfinding/staticBlockerGrid";
+import { invalidateStaticBlockerGrid } from "@engine/pathfinding/staticBlockerGrid";
 import { AudioLoader } from "@engine/audio/AudioLoader";
 import { EngineMode } from "@engine/enums/engine/EngineMode";
 import { ClientCameraMode } from "@engine/enums/engine/ClientCameraMode";
@@ -82,7 +82,7 @@ import { AreaPartyBootstrap } from "@engine/module/area/AreaPartyBootstrap";
 import { AreaPostLoadRevealService } from "@engine/module/area/AreaPostLoadRevealService";
 import { AreaResourceBootstrap } from "@engine/module/area/AreaResourceBootstrap";
 import { AreaSceneBootstrap } from "@engine/module/area/AreaSceneBootstrap";
-import { getWalkFaceGrid } from "@engine/pathfinding/walk-face-grid";
+import { getWalkFaceGrid } from "@engine/pathfinding/WalkFaceGrid";
 import { ReflectionViews } from "@engine/render/ReflectionViews";
 
 export type AreaScriptKeys = 'OnEnter'|'OnExit'|'OnHeartbeat'|'OnUserDefined';
@@ -220,7 +220,7 @@ export class Area extends GameObject {
     rooms: AreaRoom[];
     edgesPopulated: boolean;
   }> = new Map();
-  /** XY cell hash for door/placeable static-blocker queries (see static-blocker-grid). */
+  /** XY cell hash for door/placeable static-blocker queries (see staticBlockerGrid). */
   staticBlockerGrid?: StaticBlockerGrid;
   staticBlockerGridDirty: boolean = true;
   /** Players currently in this area — drives Increase/DecreaseAILevelPriority. */

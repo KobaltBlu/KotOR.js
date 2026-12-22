@@ -29,7 +29,7 @@ jest.mock("@engine/runtime/GameState", () => ({
 }));
 jest.mock("@engine/save/CurrentGame", () => ({ CurrentGame: {} }));
 const notifyModuleItemAcquired = jest.fn();
-jest.mock("@engine/actions/item-transfer", () => ({
+jest.mock("@engine/actions/itemTransfer", () => ({
   notifyModuleItemAcquired: (...args: any[]) => notifyModuleItemAcquired(...args),
 }));
 

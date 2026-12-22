@@ -5,8 +5,8 @@ import { ModuleCreatureAnimState } from "@core/enums/module/ModuleCreatureAnimSt
 import { GameState } from "@engine/runtime/GameState";
 import { SSFType } from "@core/enums/resource/SSFType";
 import { Action } from "@engine/actions/Action";
-import { queueMoveIntoUseRange } from "@engine/actions/use-range";
-import { setOffMineByUse } from "@engine/actions/mined-object";
+import { queueMoveIntoUseRange } from "@engine/actions/useRange";
+import { setOffMineByUse } from "@engine/actions/minedObject";
 import type { Item } from "@engine/module/Item";
 import type { GameObject } from "@engine/module/GameObject";
 import type { Door } from "@engine/module/Door";

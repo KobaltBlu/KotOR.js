@@ -8,7 +8,7 @@ import type { GameObject } from "@engine/module/GameObject";
 import { GFFObject } from "@core/resource/GFFObject";
 import { ResourceTypes } from "@core/resource/ResourceTypes";
 import { Action } from "@engine/actions/Action";
-import { queueMoveIntoUseRange } from "@engine/actions/use-range";
+import { queueMoveIntoUseRange } from "@engine/actions/useRange";
 import { isCreature } from "@engine/module/guards/isCreature";
 import { isDoor } from "@engine/module/guards/isDoor";
 import { isPlaceable } from "@engine/module/guards/isPlaceable";
@@ -20,7 +20,7 @@ import {
   runTriggerOnDisarmScript,
   signalTrapDisarm,
   signalTrapTriggered,
-} from "@engine/actions/mine-skill";
+} from "@engine/actions/mineSkill";
 
 /**
  * ActionRecoverMine class.

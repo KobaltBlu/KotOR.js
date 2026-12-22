@@ -2,18 +2,18 @@ import { CatmullRomCurve3, Color, Vector3 } from "@math";
 import { PathPoint } from "@engine/pathfinding/PathPoint";
 import type { GameObject } from "@engine/module/GameObject";
 import { GameState } from "@engine/runtime/GameState";
-import { smoothCornerOptimizeRestartable, type SmoothCornerResume } from "@engine/pathfinding/smooth-corner-optimize";
+import { smoothCornerOptimizeRestartable, type SmoothCornerResume } from "@engine/pathfinding/cornerSmoothing";
 import { DebugDraw, DebugDrawChannel } from "@engine/debug/DebugDraw";
 import {
   smoothSelectionRestartable,
   SMOOTH_SELECTION_BUDGET_MS,
   type SmoothSelectionResume,
-} from "@engine/pathfinding/smooth-select-nodes";
-import { computeCreatureEdgeDetour } from "@engine/pathfinding/path-point-creature-detour";
-import { pathPointDfsSearch } from "@engine/pathfinding/path-point-dfs";
-import type { PathPointDfsTransTable } from "@engine/pathfinding/path-point-dfs-trans-table";
-import { isCreatureCapsuleClear } from "@engine/pathfinding/creature-capsule-clear";
-import { isPthStaticEdgeBlocked } from "@engine/pathfinding/pth-edge-clear";
+} from "@engine/pathfinding/smoothNodeSelection";
+import { computeCreatureEdgeDetour } from "@engine/pathfinding/pathPointCreatureDetour";
+import { pathPointDfsSearch } from "@engine/pathfinding/pathPointDfs";
+import type { PathPointDfsTransTable } from "@engine/pathfinding/PathPointDfsTransTable";
+import { isCreatureCapsuleClear } from "@engine/pathfinding/creatureCapsuleClear";
+import { isPthStaticEdgeBlocked } from "@engine/pathfinding/pthEdgeClear";
 
 /** Resume state for path-point DFS state / state across timed-out searches. */
 export type PathPointDfsResume = {
@@ -175,7 +175,7 @@ export class ComputedPath {
    * Edge cost for PTH expansion (GenerateSuccessors).
    * Thin clearance only — creatures + precomputed/live static door/placeable bits.
    * Do not call hasWalkLineClear here (clip/samples/room BFS are for direct-line,
-   * smooth, and drive/hop validation — see walk-line-clear.ts).
+   * smooth, and drive/hop validation — see walkLineClear.ts).
    * cost < 0 = blocked (static door / placeable). Non-static doors keep the edge.
    * Creature on line → detour length + splice waypoint.
    */

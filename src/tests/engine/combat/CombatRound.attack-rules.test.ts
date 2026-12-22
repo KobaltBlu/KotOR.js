@@ -48,7 +48,7 @@ jest.mock('@engine/combat/CombatProjectile', () => ({
   spawnCombatProjectile: jest.fn(),
 }));
 
-jest.mock('@engine/pathfinding/visual-los', () => ({ hasVisualLos: () => true }));
+jest.mock('@engine/pathfinding/visualLos', () => ({ hasVisualLos: () => true }));
 
 jest.mock('@engine/combat/attackSummaryFeedback', () => ({
   formatAttackSummaryFeedback: () => ({ message: '', color: 0 }),

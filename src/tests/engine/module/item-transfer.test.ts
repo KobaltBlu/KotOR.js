@@ -5,7 +5,7 @@ import { describe, expect, it } from "@jest/globals";
 import { BaseItemType } from "@core/enums/combat/BaseItemType";
 import { SkillType } from "@core/enums/nwscript/SkillType";
 
-/** Mirror item-transfer constants (avoid importing GameState via that module). */
+/** Mirror itemTransfer constants (avoid importing GameState via that module). */
 const ITEM_TYPE_CREDITS = 0x17;
 const ITEM_TYPE_PAZAAK_CARD = 0x2a;
 
@@ -45,7 +45,7 @@ function splitItemStack(item: any, nCount: number): any {
   return clone;
 }
 
-describe("item-transfer helpers (Give/Take)", () => {
+describe("itemTransfer helpers (Give/Take)", () => {
   it("classifies credits via itemType 0x17 or BaseItemType.CREDITS", () => {
     expect(isCreditsItem({ baseItem: { itemType: ITEM_TYPE_CREDITS }, baseItemId: 0 })).toBe(true);
     expect(isCreditsItem({ baseItem: { itemType: -1 }, baseItemId: BaseItemType.CREDITS })).toBe(true);

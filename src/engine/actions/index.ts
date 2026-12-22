@@ -61,5 +61,5 @@ export * from "@engine/actions/ActionStanceTotalDefense";
 export * from "@engine/actions/ActionStanceMeditative";
 export * from "@engine/actions/ActionCheckPath";
 export * from "@engine/actions/ActionFactory";
-export * from "@engine/actions/use-range";
-export * from "@engine/actions/item-transfer";
+export * from "@engine/actions/useRange";
+export * from "@engine/actions/itemTransfer";

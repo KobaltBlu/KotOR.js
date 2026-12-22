@@ -5,7 +5,7 @@ import { ActionStatus } from "@core/enums/actions/ActionStatus";
 import { ActionType } from "@core/enums/actions/ActionType";
 import type { GameObject } from "@engine/module/GameObject";
 import { Action } from "@engine/actions/Action";
-import { queueMoveIntoUseRange } from "@engine/actions/use-range";
+import { queueMoveIntoUseRange } from "@engine/actions/useRange";
 import { isCreature } from "@engine/module/guards/isCreature";
 import { isDoor } from "@engine/module/guards/isDoor";
 import { isPlaceable } from "@engine/module/guards/isPlaceable";
@@ -17,7 +17,7 @@ import {
   runTriggerOnDisarmScript,
   signalTrapDisarm,
   signalTrapTriggered,
-} from "@engine/actions/mine-skill";
+} from "@engine/actions/mineSkill";
 
 /**
  * ActionDisarmMine class.

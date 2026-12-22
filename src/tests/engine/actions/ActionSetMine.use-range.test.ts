@@ -44,12 +44,12 @@ jest.mock('@engine/combat/attackRange', () => ({
 jest.mock('@engine/combat/nearestActionPoint', () => ({
   getNearestActionPoint: () => ({ x: 0, y: -2.5, z: 0 }),
 }));
-jest.mock('@engine/actions/mine-skill', () => ({
+jest.mock('@engine/actions/mineSkill', () => ({
   MineSkillResult: { SUCCESS: 0, FAIL: 1, FAIL_TRIGGER: 2, OWNED: 3 },
   resolveMineSetCheck: () => ({ result: 0 }),
   signalTrapTriggered: () => {},
 }));
-jest.mock('@engine/actions/mine-item', () => ({ holdsMineItem: () => true, takePlantedMine: jest.fn() }));
+jest.mock('@engine/actions/mineItem', () => ({ holdsMineItem: () => true, takePlantedMine: jest.fn() }));
 
 import { ActionSetMine } from '@engine/actions/ActionSetMine';
 import { ActionStatus } from '@core/enums/actions/ActionStatus';

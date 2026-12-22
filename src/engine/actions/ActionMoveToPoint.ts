@@ -6,21 +6,21 @@ import { Utility } from "@core/utility/Utility";
 import { GameState } from "@engine/runtime/GameState";
 import { ActionParameterType } from "@core/enums/actions/ActionParameterType";
 import type { GameObject } from "@engine/module/GameObject";
-import { TURN_SPEED_FAST } from "@engine/movement/TurnSpeeds";
+import { TURN_SPEED_FAST } from "@engine/movement/turnSpeeds";
 import { getPathPersonalSpace } from "@engine/combat/attackRange";
-import { getUseRange, isInUseRange } from "@engine/actions/use-range";
-import { snapLiveChaseDest } from "@engine/actions/live-chase-dest";
-import { beginInterAreaPath } from "@engine/pathfinding/inter-area-path";
+import { getUseRange, isInUseRange } from "@engine/actions/useRange";
+import { snapLiveChaseDest } from "@engine/actions/liveChaseDestination";
+import { beginInterAreaPath } from "@engine/pathfinding/interAreaPath";
 import { WALK_BACK_DOT } from "@engine/pathfinding/locomotion";
 import {
   CreatureWalkResult,
   tickCreatureWalk,
-} from "@engine/pathfinding/tick-creature-walk";
+} from "@engine/pathfinding/creatureWalk";
 import {
   buildWalkPath,
   WalkPathCode,
   type PathFindInfoLite,
-} from "@engine/pathfinding/build-walk-path";
+} from "@engine/pathfinding/walkPath";
 import {
   dropWalkmeshBlockedPathPrefix,
   findWalkClearDetour,
@@ -28,18 +28,18 @@ import {
   isWalkmeshHopBlocked,
   isWalkmeshLegClear,
   pathHopsAreWalkClear,
-} from "@engine/pathfinding/path-hops-clear";
+} from "@engine/pathfinding/pathHopsClear";
 import { ComputedPath } from "@engine/pathfinding/ComputedPath";
-import { findOpeningDoorOnLine, isDoorAboutToOpen } from "@engine/pathfinding/door-opening";
+import { findOpeningDoorOnLine, isDoorAboutToOpen } from "@engine/pathfinding/doorOpening";
 import type { Door } from "@engine/module/Door";
-import { findOpenWalkLocation } from "@engine/pathfinding/open-walk-location";
-import { isSafeWalkPoint } from "@engine/pathfinding/safe-walk-point";
-import { isStrandedWalkGoal, isWalkIslandFace, nearestPointOnWalkerPart } from "@engine/pathfinding/walk-islands";
-import { ensureSafeStandingPosition } from "@engine/pathfinding/ensure-safe-standing";
+import { findOpenWalkLocation } from "@engine/pathfinding/openWalkLocation";
+import { isSafeWalkPoint } from "@engine/pathfinding/safeWalkPoint";
+import { isStrandedWalkGoal, isWalkIslandFace, nearestPointOnWalkerPart } from "@engine/pathfinding/walkIslands";
+import { ensureSafeStandingPosition } from "@engine/pathfinding/safeStanding";
 import {
   CreatureLocoState,
   setCreatureLocoState,
-} from "@engine/pathfinding/creature-loco";
+} from "@engine/pathfinding/creatureLoco";
 import { ModuleCreatureAnimState } from "@core/enums/module/ModuleCreatureAnimState";
 import type { Creature } from "@engine/module/Creature";
 

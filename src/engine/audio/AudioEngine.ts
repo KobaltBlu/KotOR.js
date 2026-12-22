@@ -13,7 +13,7 @@ import { AudioPriorityGroup } from "@core/enums/audio/AudioPriorityGroup";
 import {
   OBSTRUCTION_REUSE_AGE_MS,
   OBSTRUCTION_REUSE_DIST,
-} from "@engine/pathfinding/path-blockage-weight";
+} from "@engine/pathfinding/pathBlockageWeight";
 import { GameEngineType } from "@core/enums/engine/GameEngineType";
 import { GameState } from "@engine/runtime/GameState";
 import { resolveLibraryAssetUrl } from "@engine/audio/LibraryAssetUrl";

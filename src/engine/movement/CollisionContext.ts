@@ -7,8 +7,8 @@ import { Box3, Matrix4, Vector3 } from "@math";
 import { OdysseyFace3 } from "@engine/render/odyssey";
 import {
   findWalkableAttachmentAt,
-} from "@engine/movement/area-movement-queries";
-import { applyWalkableAttachment } from "@engine/movement/apply-walkable-attachment";
+} from "@engine/movement/areaMovementQueries";
+import { applyWalkableAttachment } from "@engine/movement/walkableAttachment";
 
 /**
  * Collision / walkmesh geometry context for a GameObject or AreaRoom.

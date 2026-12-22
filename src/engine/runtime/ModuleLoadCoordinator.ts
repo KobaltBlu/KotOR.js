@@ -7,7 +7,7 @@ import { EngineMode } from "@engine/enums/engine";
 import { EventManager } from "@engine/managers";
 import { ResourceLoader, TextureLoader } from "@engine/loaders";
 import { SaveGame } from "@engine/save/SaveGame";
-import { consumeAreaTransitionLoadBackground } from "@engine/movement/area-transition-bmp";
+import { consumeAreaTransitionLoadBackground } from "@engine/movement/areaTransitionBmp";
 import { ModuleSaveTable } from "@engine/save/ModuleSaveTable";
 import { planPostLoadRevealFade } from "@engine/runtime/post-load-reveal-fade";
 import { EngineModeController } from "@engine/runtime/EngineModeController";

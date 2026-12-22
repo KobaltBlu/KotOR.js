@@ -1,4 +1,4 @@
-import { composeObjectWalkmeshLocalToWorld } from "@engine/pathfinding/door-walkmesh-matrix";
+import { composeObjectWalkmeshLocalToWorld } from "@engine/pathfinding/doorWalkmeshMatrix";
 import { Vector3 } from "@math";
 import { getPathPersonalSpace } from "@engine/combat/attackRange";
 import type { Door } from "@engine/module/Door";
