@@ -8,6 +8,7 @@ import { AppProvider, useApp } from "@apps/launcher/context/AppContext";
 import { ApplicationEnvironment } from "@core/enums/ApplicationEnvironment";
 import { ConfigClient } from "@core/filesystem/ConfigClient";
 import { CategoryMenuItem } from "@apps/launcher/components/CategoryMenuItem";
+import { PlanetScene } from "@apps/launcher/components/PlanetScene";
 import { ProfileTabContent } from "@apps/launcher/components/ProfileTabContent";
 import { ApplicationProfile } from "@core/utility/ApplicationProfile";
 import { WebAppOffline } from "@core/utility/WebAppOffline";
@@ -172,7 +173,8 @@ const App = function() {
 
   return (
     <>
-      <div id="container" className={`${appReady ? 'ready': ''} ${discordWidgetOpen ? 'discord_widget_open' : ''} ${profilesDrawerOpen ? 'profiles_drawer_open' : ''}`} style={{'backgroundImage': `url("${backgroundImageValue}")`}}>
+      <div id="container" className={`${appReady ? 'ready': ''} ${discordWidgetOpen ? 'discord_widget_open' : ''} ${profilesDrawerOpen ? 'profiles_drawer_open' : ''}`} style={{'backgroundImage': backgroundImageValue ? `url("${backgroundImageValue}")` : 'none'}}>
+        {selectedProfileValue?.scene && <PlanetScene scene={selectedProfileValue.scene} />}
         <div className="launcher-menu">
           <h1 className="sr-only">KotOR.js Web Launcher</h1>
           <div className="launcher-menu-background"></div>

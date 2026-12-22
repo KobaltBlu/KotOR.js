@@ -66,6 +66,28 @@ html, body {
   transition: background-image 0.2s ease-in-out;
 }
 
+/* The planet sits behind everything else in the launcher, the fade included. */
+#container {
+  isolation: isolate;
+}
+
+.planet-scene {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: -1;
+  pointer-events: none;
+}
+
+.planet-scene.taris {
+  background: radial-gradient(circle at 85% 30%, #2f5f58 0%, #0b1a20 45%, #000 75%);
+}
+
+.planet-scene.malachor {
+  background: radial-gradient(circle at 85% 30%, #24452e 0%, #0b140e 45%, #000 75%);
+}
+
 div#container:before {
   content: '';
   position: absolute;

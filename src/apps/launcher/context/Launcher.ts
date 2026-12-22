@@ -5,6 +5,22 @@ import * as swForge from "@apps/launcher/profiles/forge";
 import { ConfigClient } from "@core/filesystem/ConfigClient";
 import { configClientDefaults } from "@apps/common/config/configClientDefaults";
 
+/**
+ * Artwork always comes from the build. A saved profile keeps the paths of the
+ * version that saved it, and those images may no longer exist.
+ */
+function shippedArtwork(profileKey: string){
+  const configs: Record<string, any> = {
+    kotor: swKotOR.LauncherConfig,
+    tsl: swKotOR2.LauncherConfig,
+    forge: swForge.LauncherConfig,
+  };
+  const config = configs[profileKey];
+  if(!config) return {};
+  const { icon, logo, background, scene } = config;
+  return { icon, logo, background, scene, background_fallback: undefined as string | undefined };
+}
+
 export class Launcher {
 
   static PROFILE_ID: number = 0;
@@ -77,6 +93,7 @@ export class Launcher {
         {},
         defaults,
         stored && typeof stored === 'object' ? stored : {},
+        shippedArtwork(profile_key),
       );
       cached_profile.key = profile_key;
       cached_profile.sort = i;
