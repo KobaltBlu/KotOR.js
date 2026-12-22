@@ -135,6 +135,13 @@ export class ActionMoveToPoint extends Action {
 
   target_position: Vector3 = new Vector3();
   real_target_position: Vector3 = new Vector3();
+  /**
+   * Where the live chase target stood when the current dest was planned. The
+   * dest itself is an open spot near the target, which for a big creature can
+   * sit further from it than the drift threshold, so drift is measured from
+   * here instead.
+   */
+  liveChasePlannedFrom: Vector3 | undefined;
 
   /** Lite pathfind info — lastCode / endpoints for early-out. */
   pathFindInfo: PathFindInfoLite | undefined;
@@ -1001,7 +1008,8 @@ export class ActionMoveToPoint extends Action {
     if(!this.target || !isCreature(this.target)){
       return false;
     }
-    const storedToLive = Utility.Distance2D(this.target_position, this.real_target_position);
+    const plannedFrom = this.liveChasePlannedFrom ?? this.target_position;
+    const storedToLive = Utility.Distance2D(plannedFrom, this.real_target_position);
     if(storedToLive < 0.001) return false;
     const threshold = Math.max(2.0, distanceToLive * 0.4);
     return storedToLive > threshold;
@@ -1066,6 +1074,8 @@ export class ActionMoveToPoint extends Action {
     const dest = direct
       ? this.real_target_position.clone()
       : snapLiveChaseDest(this.owner, this.real_target_position, this.liveChaseReach());
+    if(!this.liveChasePlannedFrom) this.liveChasePlannedFrom = new Vector3();
+    this.liveChasePlannedFrom.copy(this.real_target_position);
 
     this.target_position.copy(dest);
     this.setParameter(0, ActionParameterType.FLOAT, dest.x);
@@ -1102,6 +1112,7 @@ export class ActionMoveToPoint extends Action {
     move.setParameter(6, ActionParameterType.FLOAT, range);
     move.setParameter(7, ActionParameterType.INT, this.getParameter<number>(7) || 0);
     move.setParameter(8, ActionParameterType.FLOAT, typeof timeout === 'number' ? timeout : 0);
+    move.liveChasePlannedFrom = this.real_target_position.clone();
     this.owner.actionQueue.addFront(move);
   }
 

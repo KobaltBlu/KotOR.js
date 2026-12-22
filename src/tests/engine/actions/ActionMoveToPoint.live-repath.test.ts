@@ -289,6 +289,51 @@ describe("ActionMoveToPoint live-chase repath", () => {
     expect(action.target_position.y).toBeCloseTo(0, 4);
   });
 
+  it("measures chase drift from where the target was planned, not from the open spot beside it", () => {
+    // A big target leaves no room on its own spot: the open spot is 2.5 m short
+    // of it, further than the 2 m drift threshold.
+    mockFindSafeLocation.mockImplementation((_area: unknown, center: Vector3, out: Vector3) => {
+      out.copy(center).setX(center.x - 2.5);
+      return true;
+    });
+    const owner = {
+      id: 1,
+      position: new Vector3(2.2, 0, 0),
+      area: {
+        id: 1,
+        getNearestWalkablePoint: (p: Vector3) => p.clone(),
+        isPointWalkable: () => true,
+      },
+      walkSpeedFactor: 1,
+      setComputedPath: () => {},
+      getComputedPath: (): undefined => undefined,
+      clearLocomotionState: jest.fn(),
+    } as unknown as Creature;
+    const target = {
+      id: 2,
+      position: new Vector3(8, 0, 0),
+      area: { id: 1 },
+      isDead: () => false,
+    };
+
+    const action = new ActionMoveToPoint();
+    action.setOwner(owner);
+    action.setParameter(3, ActionParameterType.DWORD, 1);
+    action.setParameter(4, ActionParameterType.DWORD, target.id);
+    (action as { target: unknown }).target = target;
+    action.real_target_position.copy(target.position);
+
+    action.repathToLiveTargetInPlace();
+    expect(action.target_position.x).toBeCloseTo(5.5, 4);
+    // The target has not moved: no repath, however far the open spot is.
+    expect(action.shouldRepathToMovingTarget(5.8)).toBe(false);
+
+    // Once the target itself moves past the threshold (0.4 of the distance
+    // to it, here 4.32 m), chase it again.
+    action.real_target_position.set(13, 0, 0);
+    expect(action.shouldRepathToMovingTarget(10.8)).toBe(true);
+  });
+
   it("calculatePath plots in the owner area, not the module singleton area", () => {
     const ownerArea = {
       id: 99,
