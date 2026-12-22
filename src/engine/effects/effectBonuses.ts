@@ -1,6 +1,6 @@
 import { GameEffectType } from "@core/enums/effects/GameEffectType";
 import type { GameEffect } from "@engine/effects/GameEffect";
-import type { GameObject } from "@engine/module/gameobject/GameObject";
+import type { GameObject } from "@engine/module/game-object/GameObject";
 import { GameState } from "@engine/runtime/GameState";
 import {
   damageTypeFlagToChannel,

@@ -51,7 +51,7 @@ const REQUIRED_DOMAIN_FOLDERS = [
   "encounter",
   "creature",
   "door",
-  "gameobject",
+  "game-object",
   "occupancy",
   "serialization",
   "guards",
@@ -67,7 +67,7 @@ const REQUIRED_FOLDER_CLASSES = [
   ["creature", "Creature.ts"],
   ["door", "Door.ts"],
   ["encounter", "Encounter.ts"],
-  ["gameobject", "GameObject.ts"],
+  ["game-object", "GameObject.ts"],
 ] as const;
 
 /** Creature domain services extracted under creature/. */
@@ -148,7 +148,7 @@ describe("module folder structure", () => {
   });
 
   test("gameobject services live under gameobject/, not at root", () => {
-    expectDomainFiles("gameobject", REQUIRED_GAMEOBJECT_SERVICES);
+    expectDomainFiles("game-object", REQUIRED_GAMEOBJECT_SERVICES);
     const rootFiles = new Set(listRootTsFiles());
     for(const name of REQUIRED_GAMEOBJECT_SERVICES){
       expect(rootFiles.has(name)).toBe(false);

@@ -3,7 +3,7 @@ import { OdysseyModelClass } from "@core/enums/odyssey/OdysseyModelClass";
 import { OdysseyModelControllerType } from "@core/enums/odyssey/OdysseyModelControllerType";
 import { OdysseyModelNodeType } from "@core/enums/odyssey/OdysseyModelNodeType";
 
-/** Inverse of `classificationToAscii` in odysseyModelAsciiHelpers. */
+/** Inverse of `classificationToAscii` in odysseyModelAsciiValues. */
 export function asciiClassificationToEnum(word: string): OdysseyModelClass {
   const w = word.toLowerCase().trim();
   switch (w) {

@@ -8,7 +8,7 @@ import { ScriptHook } from "@core/enums/module/ScriptHook";
 import { GameState } from "@engine/runtime/GameState";
 import { getDefaultRuntimeContext } from "@engine/runtime/context";
 import { MiniGameObjectArray } from "@engine/module/minigame/MiniGameObjectArray";
-import { GameObject } from "@engine/module/gameobject/GameObject";
+import { GameObject } from "@engine/module/game-object/GameObject";
 import type { MiniGamePlayer } from "@engine/module/minigame/MiniGamePlayer";
 
 import { OdysseyModel, OdysseyModelAnimationManager } from "@engine/odyssey";

@@ -26,7 +26,7 @@ import {
   readString,
   readTag,
   readWord,
-} from '@engine/module/serialization/gffHelpers';
+} from '@engine/module/serialization/gffFields';
 import { SwVarTableSerializer } from '@engine/module/serialization/SwVarTableSerializer';
 import { NamedVarTableSerializer } from '@engine/module/serialization/NamedVarTableSerializer';
 import { ScriptResRefSerializer } from '@engine/module/serialization/ScriptResRefSerializer';

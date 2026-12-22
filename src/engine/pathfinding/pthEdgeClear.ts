@@ -1,6 +1,6 @@
 import type { Area } from "@engine/module/area/Area";
 import type { Creature } from "@engine/module/creature/Creature";
-import type { GameObject } from "@engine/module/gameobject/GameObject";
+import type { GameObject } from "@engine/module/game-object/GameObject";
 import type { PathPoint } from "@engine/pathfinding/PathPoint";
 import { GameState } from "@engine/runtime/GameState";
 import { isCreature } from "@engine/module/guards/isCreature";
@@ -11,7 +11,7 @@ import {
   getPthStaticEdgeTable,
   setPthStaticEdgeTable,
   invalidatePthStaticEdgeTable,
-  type PthStaticEdgeTable,
+  type PTHStaticEdgeTable,
 } from "@engine/pathfinding/pthStaticEdgeTable";
 import type { Vector3 } from "@math";
 
@@ -60,7 +60,7 @@ export function isPthStaticEdgeBlockedLive(
 export function ensurePthStaticEdgeTable(
   area: Area,
   points: PathPoint[] | undefined
-): PthStaticEdgeTable {
+): PTHStaticEdgeTable {
   let table = getPthStaticEdgeTable(area);
   if(table) return table;
 

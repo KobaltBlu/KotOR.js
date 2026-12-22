@@ -1,6 +1,6 @@
 import { GameObjectConstant } from "@core/enums/module/GameObjectConstant";
 import { GameState } from "@engine/runtime/GameState";
-import type { GameObject } from "@engine/module/gameobject/GameObject";
+import type { GameObject } from "@engine/module/game-object/GameObject";
 
 /**
  * Resolve a saved CombatRound / AttackList object id.

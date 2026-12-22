@@ -8,13 +8,13 @@
  * @file gitFacing.ts
  */
 
-export interface GitFacingXY {
+export interface GITFacingXY {
   x: number;
   y: number;
 }
 
 /** Convert editor yaw (rotation.z radians) to GIT facing vector. */
-export function facingFromYaw(yaw: number): GitFacingXY {
+export function facingFromYaw(yaw: number): GITFacingXY {
   return {
     x: Math.cos(yaw + Math.PI / 2),
     y: Math.sin(yaw + Math.PI / 2),

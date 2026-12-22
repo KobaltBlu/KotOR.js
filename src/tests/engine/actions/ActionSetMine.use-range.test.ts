@@ -30,7 +30,7 @@ jest.mock('@engine/runtime/GameState', () => ({
     GUITimingBarManager: { stopFor: () => {}, start: () => {} },
   },
 }));
-jest.mock('@engine/module/gameobject/GameObject', () => ({ GameObject: { plantGroundTrap: jest.fn() } }));
+jest.mock('@engine/module/game-object/GameObject', () => ({ GameObject: { plantGroundTrap: jest.fn() } }));
 jest.mock('@engine/module/guards/isCreature', () => ({ isCreature: (o: any) => o?.kind === 'creature' }));
 jest.mock('@engine/module/guards/isDoor', () => ({ isDoor: (o: any) => o?.kind === 'door' }));
 jest.mock('@engine/module/guards/isPlaceable', () => ({ isPlaceable: () => false }));

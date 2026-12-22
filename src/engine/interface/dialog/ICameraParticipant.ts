@@ -1,4 +1,4 @@
-import type { GameObject } from "@engine/module/gameobject/GameObject";
+import type { GameObject } from "@engine/module/game-object/GameObject";
 import type { Vector3 } from "@math";
 
 /**

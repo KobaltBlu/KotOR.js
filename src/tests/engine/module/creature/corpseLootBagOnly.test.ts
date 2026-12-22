@@ -15,7 +15,7 @@ jest.mock('@engine/render/sceneNode', () => ({ isSceneNode: () => false }));
 jest.mock('@engine/render/gpu/GpuOdysseyModel', () => ({ GpuOdysseyModel: class {} }));
 jest.mock('@engine/rules/SWBodyBag', () => ({ SWBodyBag: class {} }));
 jest.mock('@engine/module/Placeable', () => ({ Placeable: class {} }));
-jest.mock('@engine/module/gameobject/GameObject', () => ({ GameObject: class {} }));
+jest.mock('@engine/module/game-object/GameObject', () => ({ GameObject: class {} }));
 jest.mock('@engine/module/guards/isEncounter', () => ({ isEncounter: () => false }));
 jest.mock('@engine/module/guards/isPlaceable', () => ({ isPlaceable: () => false }));
 jest.mock('@engine/runtime/GameState', () => ({ GameState: {} }));
@@ -60,7 +60,7 @@ describe('corpse looting', () => {
   });
 
   it('a new object is not selectable when dead (templates never set it)', () => {
-    const src = fs.readFileSync(srcPath('engine', 'module', 'gameobject', 'GameObject.ts'), 'utf8');
+    const src = fs.readFileSync(srcPath('engine', 'module', 'game-object', 'GameObject.ts'), 'utf8');
     expect(src).toMatch(/isDeadSelectable: boolean = false;/);
   });
 

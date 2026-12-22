@@ -8,7 +8,7 @@ import { ModuleDoorOpenState } from "@core/enums/module/ModuleDoorOpenState";
 import { AILevel } from "@core/enums/module/AILevel";
 import { NWScriptDataType } from "@core/enums/nwscript/NWScriptDataType";
 import { GameState } from "@engine/runtime/GameState";
-import { GameObject } from "@engine/module/gameobject/GameObject";
+import { GameObject } from "@engine/module/game-object/GameObject";
 import type { AreaEffect } from "@engine/module/AreaEffect";
 import type { Creature } from "@engine/module/creature/Creature";
 import type { Item } from "@engine/module/Item";

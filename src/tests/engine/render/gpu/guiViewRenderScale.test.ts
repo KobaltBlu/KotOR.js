@@ -7,8 +7,8 @@
  * now render at the pixels their quad covers.
  */
 import { describe, expect, it } from "@jest/globals";
-import { batchPixelSize, guiViewRenderScale } from "@engine/render/gpu/GpuGuiTargets";
-import { GUI_VERTEX_FLOATS } from "@engine/render/gpu/GpuGuiDrawList";
+import { batchPixelSize, guiViewRenderScale } from "@engine/render/gpu/GpuGUITargets";
+import { GUI_VERTEX_FLOATS } from "@engine/render/gpu/GpuGUIDrawList";
 
 /** Two triangles over the clip rectangle (x0, y0)-(x1, y1). */
 function quad(x0: number, y0: number, x1: number, y1: number): Float32Array {

@@ -3,7 +3,7 @@ import { NWScriptInstance } from "@engine/nwscript/NWScriptInstance";
 import { NWScriptEvent } from "@engine/nwscript/events";
 import { GFFField } from "@core/resource/GFFField";
 import { GFFObject } from "@core/resource/GFFObject";
-import { GameObject } from "@engine/module/gameobject/GameObject";
+import { GameObject } from "@engine/module/game-object/GameObject";
 import { AreaOfEffectShape } from "@core/enums/module/AreaOfEffectShape";
 import { GameObjectType } from "@core/enums/module/GameObjectType";
 import { GameObjectConstant } from "@core/enums/module/GameObjectConstant";

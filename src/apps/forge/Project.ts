@@ -18,7 +18,7 @@ import {
   formatBulkNssCompileFailure,
 } from "@apps/forge/helpers/ForgeNWScriptCompile";
 import { packProjectZip } from "@apps/forge/helpers/projectZip";
-import { ModalBulkNssCompileResultsState } from "@apps/forge/states/modal/ModalBulkNssCompileResultsState";
+import { ModalBulkNSSCompileResultsState } from "@apps/forge/states/modal/ModalBulkNSSCompileResultsState";
 import * as fs from "fs";
 declare const dialog: any;
 import { ProjectFileSystem } from "@apps/forge/ProjectFileSystem";
@@ -506,7 +506,7 @@ export class Project {
 
     const compile = await compileAllNssBeforeModulePack();
     if(!compile.ok){
-      const modal = new ModalBulkNssCompileResultsState(compile.outcome);
+      const modal = new ModalBulkNSSCompileResultsState(compile.outcome);
       modal.attachToModalManager(ForgeState.modalManager);
       modal.open();
       window.alert(formatBulkNssCompileFailure(compile.outcome));

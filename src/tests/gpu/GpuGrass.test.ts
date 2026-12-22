@@ -7,7 +7,7 @@
 import { describe, expect, it } from "@jest/globals";
 import { Box3, Frustum, Matrix4, Sphere, Vector2, Vector3, WebGPUCoordinateSystem } from "@math";
 import { Instances, createShaderComposer, reflectBindings } from "@gpu";
-import { GRASS_BLADE_SEGMENTS, GRASS_CLUMP_CARDS } from "@engine/managers/grass/grassHelpers";
+import { GRASS_BLADE_SEGMENTS, GRASS_CLUMP_CARDS } from "@engine/managers/grass/grassDistribution";
 import { binGrassPlacements, type GrassBladePlacement } from "@engine/managers/grass/grassPlacement";
 import { GRASS_INSTANCE_FLOATS, GpuGrass, GpuGrassCuller, createGrassClumpGeometry, grassTint, packGrassInstances, toHalf } from "@engine/render/gpu/GpuGrass";
 import { GRASS_CULL_RANGE_U32S, GRASS_CULL_REACH, collectGrassCullRanges, grassClumpExtent, type GrassCullBin } from "@engine/render/gpu/grassCulling";

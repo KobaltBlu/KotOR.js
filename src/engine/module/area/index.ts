@@ -1,6 +1,6 @@
 export * from "@engine/module/area/AreaLoadContext";
 export * from "@engine/module/area/AreaAreBootstrap";
-export * from "@engine/module/area/AreaGitDeserializer";
+export * from "@engine/module/area/AreaGITDeserializer";
 export * from "@engine/module/area/AreaResourceBootstrap";
 export * from "@engine/module/area/AreaDataBootstrap";
 export * from "@engine/module/area/AreaObjectSceneLoader";

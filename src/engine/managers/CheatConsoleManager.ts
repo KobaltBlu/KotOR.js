@@ -21,7 +21,7 @@ import {
   setTouchHudMode,
   touchHudWanted,
   TOUCH_HUD_MODE_NAMES,
-} from '@engine/games/mobile-hud/touchHudSetting';
+} from '@engine/games/mobile-hud/touchHudOption';
 import {
   describeGamepadsForConsole,
   rumbleActivePad,

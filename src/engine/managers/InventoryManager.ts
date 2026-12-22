@@ -5,7 +5,7 @@ import * as path from "path";
 import { CurrentGame } from "@engine/save/CurrentGame";
 import type { Creature } from "@engine/module/creature/Creature";
 import type { Item } from "@engine/module/Item";
-import type { GameObject } from "@engine/module/gameobject/GameObject";
+import type { GameObject } from "@engine/module/game-object/GameObject";
 import { notifyModuleItemAcquired } from "@engine/actions/itemTransfer";
 import { GameState } from "@engine/runtime/GameState";
 import { BaseItemType } from "@core/enums/combat/BaseItemType";

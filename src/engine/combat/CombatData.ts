@@ -1,5 +1,5 @@
 import type { Creature } from "@engine/module/creature/Creature";
-import type { GameObject } from "@engine/module/gameobject/GameObject";
+import type { GameObject } from "@engine/module/game-object/GameObject";
 import type { TalentFeat, TalentSpell } from "@engine/talents";
 import { ICombatAction } from "@engine/interface/combat/ICombatAction";
 import { AttackResult } from "@core/enums/combat/AttackResult";

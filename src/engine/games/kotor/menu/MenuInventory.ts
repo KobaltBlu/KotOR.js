@@ -1,7 +1,7 @@
 import { GameMenu } from "@engine/gui";
 import type { GUIListBox, GUILabel, GUIButton } from "@engine/gui";
 import { Item } from "@engine/module/Item";
-import { GUIInventoryItem } from "@engine/gui/protoitem/GUIInventoryItem";
+import { GUIInventoryItem } from "@engine/gui/proto-item/GUIInventoryItem";
 import { GameState } from "@engine/runtime/GameState";
 import {
   clearInventoryItemNewFlag,

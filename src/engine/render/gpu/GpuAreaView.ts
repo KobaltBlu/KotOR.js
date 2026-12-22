@@ -6,7 +6,7 @@ import { GameState } from "@engine/runtime/GameState";
 import { GameEngineType } from "@core/enums/engine/GameEngineType";
 import type { Area } from "@engine/module/area/Area";
 import type { AreaRoom } from "@engine/module/area/AreaRoom";
-import type { GameObject } from "@engine/module/gameobject/GameObject";
+import type { GameObject } from "@engine/module/game-object/GameObject";
 import { ODYSSEY_STATIC_SHADER, buildGpuModel, registerOdysseyShaders } from "@engine/render/gpu/GpuModelBuilder";
 import { GpuScreenSpace } from "@engine/render/gpu/GpuScreenSpace";
 import { GpuReflectionProbes, probeLightingChanged } from "@engine/render/gpu/GpuReflectionProbes";
@@ -44,11 +44,11 @@ import { FORCE_SIGHT_DESATURATION, FORCE_SIGHT_NO_GLOW_RACE, forceGlowColor, for
 import { GameObjectType } from "@core/enums/module/GameObjectType";
 import { BitWise } from "@core/utility/BitWise";
 import { sceneHitCheckSegment } from "@engine/render/sceneHitCheck";
-import { GpuGuiRenderer } from "@engine/render/gpu/GpuGuiRenderer";
-import { GpuGui3DView } from "@engine/render/gpu/GpuGui3DView";
+import { GpuGUIRenderer } from "@engine/render/gpu/GpuGUIRenderer";
+import { GpuGUI3DView } from "@engine/render/gpu/GpuGUI3DView";
 import { GUI_MASK_PREFIX, GUI_RENDER_TARGETS, GUI_RENDER_TARGET_PREFIX } from "@engine/gui/GUIDrawState";
-import { GpuGuiTargets } from "@engine/render/gpu/GpuGuiTargets";
-import { GpuGuiDrawList, type GUISceneNode, type GUIWorldSprites } from "@engine/render/gpu/GpuGuiDrawList";
+import { GpuGUITargets } from "@engine/render/gpu/GpuGUITargets";
+import { GpuGUIDrawList, type GUISceneNode, type GUIWorldSprites } from "@engine/render/gpu/GpuGUIDrawList";
 import { GpuAspectMask } from "@engine/render/gpu/GpuAspectMask";
 import { GpuMovie } from "@engine/render/gpu/GpuMovie";
 import { setOverlay } from "@engine/render/gpu/GpuMiniGameVisuals";
@@ -251,8 +251,8 @@ export class GpuAreaView {
   /** Swoop / turret 4:3 bars (last before the GUI). */
   private readonly aspectMask: GpuAspectMask;
   /** The game GUI, drawn last over the frame. */
-  private readonly gui: GpuGuiRenderer;
-  private readonly guiTargets: GpuGuiTargets;
+  private readonly gui: GpuGUIRenderer;
+  private readonly guiTargets: GpuGUITargets;
   /** GUI 3D views drawn natively, by texture name, with the frame each was last shown. */
   /** GUI alpha masks (map fog) uploaded as r8 textures, with the revision uploaded. */
   private readonly guiProjection = new Matrix4();
@@ -354,7 +354,7 @@ export class GpuAreaView {
     this.renderer.postEffects.push(this.toneMapping);
     this.aspectMask = new GpuAspectMask(gpu.device);
     this.renderer.postEffects.push(this.aspectMask);
-    this.gui = new GpuGuiRenderer(gpu.device);
+    this.gui = new GpuGUIRenderer(gpu.device);
     this.gui.textureFor = (name) => this.guiTargets.texture(name);
     this.gui.additiveFor = (texture) => this.textures.isAdditive(texture);
     this.renderer.postEffects.push(this.gui);
@@ -370,10 +370,10 @@ export class GpuAreaView {
     GameModels.particlesFor = (context) => {
       const name = (context as { textureName?: unknown } | null)?.textureName;
       return typeof name === 'string' && GUI_RENDER_TARGETS.get(name) === context
-        ? GpuGui3DView.particlesFor(context as object, gpu.device)
+        ? GpuGUI3DView.particlesFor(context as object, gpu.device)
         : null;
     };
-    this.guiTargets = new GpuGuiTargets(this.gpu, this.textures, (name) => this.screenTexture(name));
+    this.guiTargets = new GpuGUITargets(this.gpu, this.textures, (name) => this.screenTexture(name));
     this.debugLines = new GpuDebugLines(this.scene);
     this.debugSolids = new GpuMarkers(this.scene, (geometry) => this.renderer.geometries.delete(geometry));
     this.debugWalkmeshes = new GpuWalkmeshes(this.scene);
@@ -470,7 +470,7 @@ export class GpuAreaView {
   async preloadGui(root: GUISceneNode): Promise<void> {
     const viewProjection = this.guiViewProjection();
     if (!viewProjection) return;
-    const list = new GpuGuiDrawList();
+    const list = new GpuGUIDrawList();
     list.build(root, viewProjection.elements);
     const names = new Set<string>();
     for (const batch of list.batches) {

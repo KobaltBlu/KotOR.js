@@ -3,7 +3,7 @@
  */
 import { describe, expect, it, jest } from "@jest/globals";
 import { OdysseyTexture } from "@engine/render/odyssey/OdysseyTexture";
-import { applyProtoTemplateSkin } from "@engine/gui/listrow/applyProtoTemplateSkin";
+import { applyProtoTemplateSkin } from "@engine/gui/list-row/applyProtoTemplateSkin";
 
 describe("applyProtoTemplateSkin font bind", () => {
   it("sets uniforms.map and USE_MAP so glyph alpha is available immediately", () => {

@@ -9,7 +9,7 @@ import type { EventTimedEvent } from "@engine/events";
 import { GameState } from "@engine/runtime/GameState";
 import type { IPerceptionInfo } from "@engine/interface/engine/IPerceptionInfo";
 import type { INWScriptStoreState } from "@engine/interface/nwscript/INWScriptStoreState";
-import type { GameObject } from "@engine/module/gameobject/GameObject";
+import type { GameObject } from "@engine/module/game-object/GameObject";
 import type { DLGObject } from "@engine/dialog/DLGObject";
 import { GFFField } from "@core/resource/GFFField";
 import { GFFStruct } from "@core/resource/GFFStruct";

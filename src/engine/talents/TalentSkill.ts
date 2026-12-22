@@ -9,7 +9,7 @@ import { SubSkillType } from "@core/enums/nwscript/SubSkillType";
 import { GFFDataType } from "@core/enums/resource/GFFDataType";
 import type { Creature } from "@engine/module/creature/Creature";
 import type { Item } from "@engine/module/Item";
-import type { GameObject } from "@engine/module/gameobject/GameObject";
+import type { GameObject } from "@engine/module/game-object/GameObject";
 import { GFFField } from "@core/resource/GFFField";
 import { GFFStruct } from "@core/resource/GFFStruct";
 import { TwoDAObject } from "@core/resource/TwoDAObject";

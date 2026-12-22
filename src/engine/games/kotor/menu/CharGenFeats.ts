@@ -17,7 +17,7 @@ import {
 import {
   SkillFlowStatus,
   getFeatId as resolveFeatId,
-} from "@engine/gui/protoitem/protoItemHelpers";
+} from "@engine/gui/proto-item/protoItemVisuals";
 import { guiTextPalette, rgbArgs } from "@engine/gui/guiTextPalette";
 import { applyLevelUpTitle } from "@engine/games/kotor/menu/levelUpTitle";
 

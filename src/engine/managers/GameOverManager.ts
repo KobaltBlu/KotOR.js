@@ -12,7 +12,7 @@ import { FactionManager } from "@engine/managers/FactionManager";
 import { FollowerCamera } from "@engine/render/FollowerCamera";
 import { findOpenWalkLocation } from "@engine/pathfinding/openWalkLocation";
 import type { Creature } from "@engine/module/creature/Creature";
-import type { GameObject } from "@engine/module/gameobject/GameObject";
+import type { GameObject } from "@engine/module/game-object/GameObject";
 import { BitWise } from "@core/utility/BitWise";
 import { Vector3 } from "@math";
 import { ModuleLoadCoordinator } from '@engine/runtime/ModuleLoadCoordinator';

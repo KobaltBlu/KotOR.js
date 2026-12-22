@@ -1,7 +1,7 @@
 import type { MiniGameGunBullet } from '@engine/module/minigame/MiniGameGunBullet';
 import type { DeserializeContext, GameObjectSerializer, SerializeContext } from '@engine/module/serialization/types';
 import { gffRootOf } from '@engine/module/serialization/types';
-import { readFloat, readResRef, readString } from '@engine/module/serialization/gffHelpers';
+import { readFloat, readResRef, readString } from '@engine/module/serialization/gffFields';
 
 /**
  * MiniGame gun bullet — deserialize-only (no save evidence in module GIT dumps).

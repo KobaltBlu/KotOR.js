@@ -10,7 +10,7 @@
 
 import type * as monacoEditor from "monaco-editor/esm/vs/editor/editor.api";
 
-export interface NssEditorTabLike {
+export interface NSSEditorTabLike {
   file?: { resref?: string; ext?: string; path?: string };
   code: string;
   resolvedIncludes: Map<string, string>;
@@ -18,17 +18,17 @@ export interface NssEditorTabLike {
   show(): void;
 }
 
-export interface ProjectNssFile {
+export interface ProjectNSSFile {
   path: string;
   resref: string;
   text: string;
 }
 
-export interface NssLanguageHost {
+export interface NSSLanguageHost {
   getEngineTypes(): Array<{ name: string; index: number }>;
-  findTabForModel(model: monacoEditor.editor.ITextModel): NssEditorTabLike | undefined;
-  listNssTabs(): NssEditorTabLike[];
-  listProjectNss(): Promise<ProjectNssFile[]>;
+  findTabForModel(model: monacoEditor.editor.ITextModel): NSSEditorTabLike | undefined;
+  listNssTabs(): NSSEditorTabLike[];
+  listProjectNss(): Promise<ProjectNSSFile[]>;
   openNss(resref: string, buffer?: Uint8Array): void;
   getNwscriptBuffer(): Uint8Array | undefined;
   loadNssBuffer?(resref: string): Promise<Uint8Array | undefined>;

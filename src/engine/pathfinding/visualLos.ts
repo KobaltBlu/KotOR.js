@@ -1,6 +1,6 @@
 import { Box3, Vector3 } from "@math";
 import type { Area } from "@engine/module/area/Area";
-import type { GameObject } from "@engine/module/gameobject/GameObject";
+import type { GameObject } from "@engine/module/game-object/GameObject";
 import { GameState } from "@engine/runtime/GameState";
 import { isLineOfSightBlockingFace } from "@engine/pathfinding/walkCheckMaterialMask";
 import { isStaticWalkClearDetailed } from "@engine/pathfinding/staticWalkBlockers";

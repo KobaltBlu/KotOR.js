@@ -11,7 +11,7 @@ import { GFFDataType } from "@core/enums/resource/GFFDataType";
 import { GameState } from "@engine/runtime/GameState";
 import { TwoDAManager } from "@core/managers/TwoDAManager";
 import type { Creature } from "@engine/module/creature/Creature";
-import type { GameObject } from "@engine/module/gameobject/GameObject";
+import type { GameObject } from "@engine/module/game-object/GameObject";
 import { GFFField } from "@core/resource/GFFField";
 import { GFFStruct } from "@core/resource/GFFStruct";
 import { TwoDAObject } from "@core/resource/TwoDAObject";

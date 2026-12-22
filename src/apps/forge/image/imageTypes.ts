@@ -23,10 +23,10 @@ export interface ImageRgba {
   a: number;
 }
 
-export type ImageTpcFormat = "auto" | "dxt1" | "dxt5" | "rgb" | "rgba" | "gray" | "bgra";
+export type ImageTPCFormat = "auto" | "dxt1" | "dxt5" | "rgb" | "rgba" | "gray" | "bgra";
 
 export interface ImageEncodePolicy {
-  format: ImageTpcFormat;
+  format: ImageTPCFormat;
   alphaTest: number;
   isCubemap: boolean;
   alphaPolicy: "opaque-threshold" | "strict-alpha";
@@ -94,7 +94,7 @@ export const DEFAULT_ENCODE_POLICY: ImageEncodePolicy = {
   mipPolicy: "full-chain",
 };
 
-export const IMAGE_TPC_FORMATS: { id: ImageTpcFormat; label: string }[] = [
+export const IMAGE_TPC_FORMATS: { id: ImageTPCFormat; label: string }[] = [
   { id: "auto", label: "Auto (DXT1 / DXT5)" },
   { id: "dxt1", label: "DXT1 (compressed RGB)" },
   { id: "dxt5", label: "DXT5 (compressed RGBA)" },

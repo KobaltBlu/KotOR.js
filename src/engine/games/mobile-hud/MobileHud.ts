@@ -32,7 +32,7 @@ import {
   centerIn,
   type HudRect,
 } from "@engine/games/mobile-hud/mobileHudLayout";
-import { touchHudWanted } from "@engine/games/mobile-hud/touchHudSetting";
+import { touchHudWanted } from "@engine/games/mobile-hud/touchHudOption";
 
 /** IDs for controls the HUD adds; they set draw order, so they sit above the layout's own. */
 const ID_EXTRAS = 400;

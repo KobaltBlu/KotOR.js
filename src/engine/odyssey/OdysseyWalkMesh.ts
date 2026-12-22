@@ -4,7 +4,7 @@ import { BinaryReader } from "@core/binary/BinaryReader";
 import { OdysseyWalkMeshType } from "@core/enums/odyssey/OdysseyWalkMeshType";
 import { IOdysseyModelAABBNode } from "@engine/interface/odyssey/IOdysseyModelAABBNode";
 import { TwoDAManager } from "@core/managers/TwoDAManager";
-import type { GameObject } from "@engine/module/gameobject/GameObject";
+import type { GameObject } from "@engine/module/game-object/GameObject";
 import type { AreaRoom } from "@engine/module/area/AreaRoom";
 import { OdysseyFace3 } from "@engine/render/odyssey/OdysseyFace3";
 import { SurfaceMaterial } from "@engine/movement/SurfaceMaterial";
@@ -32,7 +32,7 @@ const _edgeBvhStack = new Int32Array(64);
 /** Scratch ints for sector snap (minIx,minIy,minIz,maxIx,maxIy,maxIz). */
 const _sectorCoords = new Int32Array(6);
 
-type WokSectorCacheEntry<T> = {
+type WOKSectorCacheEntry<T> = {
   /** Packed numeric sector key (see snapBoxToSector). */
   sectorKey: number;
   /** Exact sector cell ints for collision-safe Map lookup. */
@@ -111,9 +111,9 @@ export class OdysseyWalkMesh {
   aabbRoot: IOdysseyModelAABBNode;
   uuid: string = crypto.randomUUID();
   /** Bounded LRU of sector-snapped face AABB queries. */
-  private _faceSectorCache = new Map<number, WokSectorCacheEntry<OdysseyFace3>>();
+  private _faceSectorCache = new Map<number, WOKSectorCacheEntry<OdysseyFace3>>();
   /** Bounded LRU of sector-snapped edge AABB queries. */
-  private _edgeSectorCache = new Map<number, WokSectorCacheEntry<WalkmeshEdge>>();
+  private _edgeSectorCache = new Map<number, WOKSectorCacheEntry<WalkmeshEdge>>();
 
   /** True when a flat edge BVH has been built. */
   get hasEdgeBvh(): boolean {
@@ -172,7 +172,7 @@ export class OdysseyWalkMesh {
     return h;
   }
 
-  private static sectorCoordsMatch(entry: WokSectorCacheEntry<unknown>): boolean {
+  private static sectorCoordsMatch(entry: WOKSectorCacheEntry<unknown>): boolean {
     return (
       entry.minIx === _sectorCoords[0] &&
       entry.minIy === _sectorCoords[1] &&
@@ -184,9 +184,9 @@ export class OdysseyWalkMesh {
   }
 
   private touchSectorEntry<T>(
-    cache: Map<number, WokSectorCacheEntry<T>>,
+    cache: Map<number, WOKSectorCacheEntry<T>>,
     key: number,
-    entry: WokSectorCacheEntry<T>
+    entry: WOKSectorCacheEntry<T>
   ): void {
     // Map insertion order = LRU: delete+re-set moves to newest.
     cache.delete(key);
@@ -194,8 +194,8 @@ export class OdysseyWalkMesh {
   }
 
   private putSectorEntry<T>(
-    cache: Map<number, WokSectorCacheEntry<T>>,
-    entry: WokSectorCacheEntry<T>
+    cache: Map<number, WOKSectorCacheEntry<T>>,
+    entry: WOKSectorCacheEntry<T>
   ): void {
     cache.set(entry.sectorKey, entry);
     while(cache.size > WOK_SECTOR_CACHE_LIMIT){

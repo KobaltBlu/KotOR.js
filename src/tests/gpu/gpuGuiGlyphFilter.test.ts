@@ -16,7 +16,7 @@ import { describe, expect, it } from "@jest/globals";
 import { TXI } from "@core/resource/TXI";
 import { GUIFont } from "@engine/gui/GUIFont";
 import { GUIControlAlignment } from "@core/enums/gui/GUIControlAlignment";
-import { GUI_MODE_GLYPH, GUI_VERTEX_FLOATS, GpuGuiDrawList, type GUISceneNode } from "@engine/render/gpu/GpuGuiDrawList";
+import { GUI_MODE_GLYPH, GUI_VERTEX_FLOATS, GpuGUIDrawList, type GUISceneNode } from "@engine/render/gpu/GpuGUIDrawList";
 import guiSource from "@engine/render/gpu/shaders/odysseyGui.wgsl";
 
 /** A packed atlas: `cols` glyphs a row, glyph widths varying, rows `rowHeight` texels apart with no gap. */
@@ -52,7 +52,7 @@ function emit(guiFont: GUIFont, text: string, scale: number, offset: number, wid
   // GUI units to NDC: x right, y up from the text's line origin near the top-left.
   const sx = (2 * scale) / width, sy = (2 * scale) / height;
   const projection = [sx, 0, 0, 0, 0, sy, 0, 0, 0, 0, 1, 0, -1 + (2 * (4 + offset)) / width, 1 - (2 * (4 + offset)) / height, 0, 1];
-  const list = new GpuGuiDrawList();
+  const list = new GpuGUIDrawList();
   if (snap) list.pixelGrid = { width, height };
   list.build({ children: [node] }, projection);
   return list.vertices.slice(0, list.vertexCount * GUI_VERTEX_FLOATS);

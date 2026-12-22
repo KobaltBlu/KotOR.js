@@ -1,7 +1,7 @@
 import { Box3, Triangle, Vector3 } from "@math";
 import type { Area } from "@engine/module/area/Area";
 import type { Creature } from "@engine/module/creature/Creature";
-import type { GameObject } from "@engine/module/gameobject/GameObject";
+import type { GameObject } from "@engine/module/game-object/GameObject";
 import type { AreaRoom } from "@engine/module/area/AreaRoom";
 import { getCreaturePersonalSpace, getPathPersonalSpace } from "@engine/combat/attackRange";
 import { Utility } from "@core/utility/Utility";

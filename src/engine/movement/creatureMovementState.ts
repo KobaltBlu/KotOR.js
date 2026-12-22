@@ -1,5 +1,5 @@
 import type { Creature } from "@engine/module/creature/Creature";
-import type { GameObject } from "@engine/module/gameobject/GameObject";
+import type { GameObject } from "@engine/module/game-object/GameObject";
 import { Vector3 } from "@math";
 import {
   MovementAuthority,

@@ -8,17 +8,17 @@
  * @license {@link https://www.gnu.org/licenses/gpl-3.0.txt|GPLv3}
  */
 
-import type { NcsInspectedInstruction, NcsInspection } from "@core/nwscript/inspect/ncsInspection";
+import type { NCSInspectedInstruction, NCSInspection } from "@core/nwscript/inspect/ncsInspection";
 
-export type NcsCompareChangeKind = "equal" | "added" | "removed" | "changed";
+export type NCSCompareChangeKind = "equal" | "added" | "removed" | "changed";
 
-export interface NcsCompareRow {
-  kind: NcsCompareChangeKind;
-  left?: NcsInspectedInstruction;
-  right?: NcsInspectedInstruction;
+export interface NCSCompareRow {
+  kind: NCSCompareChangeKind;
+  left?: NCSInspectedInstruction;
+  right?: NCSInspectedInstruction;
 }
 
-function instructionSignature(instr: NcsInspectedInstruction): string {
+function instructionSignature(instr: NCSInspectedInstruction): string {
   return [
     instr.opcode.toString(16),
     instr.aux.toString(16),
@@ -59,10 +59,10 @@ function lcsIndexPairs(a: string[], b: string[]): Array<{ a: number; b: number }
 }
 
 function zipCompare(
-  left: NcsInspectedInstruction[],
-  right: NcsInspectedInstruction[],
-): NcsCompareRow[] {
-  const rows: NcsCompareRow[] = [];
+  left: NCSInspectedInstruction[],
+  right: NCSInspectedInstruction[],
+): NCSCompareRow[] {
+  const rows: NCSCompareRow[] = [];
   const n = Math.max(left.length, right.length);
   for (let i = 0; i < n; i++) {
     const l = left[i];
@@ -82,8 +82,8 @@ function zipCompare(
   return rows;
 }
 
-function coalesceChanged(rows: NcsCompareRow[]): NcsCompareRow[] {
-  const out: NcsCompareRow[] = [];
+function coalesceChanged(rows: NCSCompareRow[]): NCSCompareRow[] {
+  const out: NCSCompareRow[] = [];
   for (let i = 0; i < rows.length; i++) {
     const cur = rows[i];
     const next = rows[i + 1];
@@ -98,7 +98,7 @@ function coalesceChanged(rows: NcsCompareRow[]): NcsCompareRow[] {
 }
 
 /** Compare two inspections at instruction granularity. */
-export function compareNcsInspections(left: NcsInspection, right: NcsInspection): NcsCompareRow[] {
+export function compareNcsInspections(left: NCSInspection, right: NCSInspection): NCSCompareRow[] {
   const a = left.instructions;
   const b = right.instructions;
   if (!a.length && !b.length) {
@@ -109,7 +109,7 @@ export function compareNcsInspections(left: NcsInspection, right: NcsInspection)
   }
 
   const matched = lcsIndexPairs(a.map(instructionSignature), b.map(instructionSignature));
-  const rows: NcsCompareRow[] = [];
+  const rows: NCSCompareRow[] = [];
   let i = 0;
   let j = 0;
   for (const pair of matched) {
@@ -130,7 +130,7 @@ export function compareNcsInspections(left: NcsInspection, right: NcsInspection)
   return coalesceChanged(rows);
 }
 
-export function compareNcsCounts(rows: NcsCompareRow[]): { added: number; removed: number; changed: number; equal: number } {
+export function compareNcsCounts(rows: NCSCompareRow[]): { added: number; removed: number; changed: number; equal: number } {
   const counts = { added: 0, removed: 0, changed: 0, equal: 0 };
   for (const row of rows) {
     counts[row.kind]++;

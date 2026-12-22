@@ -1,6 +1,6 @@
 import { GUIOptions as K1_GUIOptions } from "@engine/games/kotor/menu/GUIOptions";
 import type { GUICheckBox } from "@engine/gui";
-import { MENU_EDGE_FADE_DEFAULT, getMenuEdgeFade, setMenuEdgeFade } from "@engine/gui/menuEdgeFadeSetting";
+import { MENU_EDGE_FADE_DEFAULT, getMenuEdgeFade, setMenuEdgeFade } from "@engine/gui/menuEdgeFadeOption";
 
 const EDGE_FADE_TEXT = 'Fade Menu Edges';
 const DESC_EDGE_FADE = 'Fades the sides of the 4:3 main menu and loading screen into the background. '

@@ -5,7 +5,7 @@ import { Action } from "@engine/actions/Action";
 import { Utility } from "@core/utility/Utility";
 import { GameState } from "@engine/runtime/GameState";
 import { ActionParameterType } from "@core/enums/actions/ActionParameterType";
-import type { GameObject } from "@engine/module/gameobject/GameObject";
+import type { GameObject } from "@engine/module/game-object/GameObject";
 import { TURN_SPEED_FAST } from "@engine/movement/turnSpeeds";
 import { getPathPersonalSpace } from "@engine/combat/attackRange";
 import { getUseRange, isInUseRange } from "@engine/actions/useRange";

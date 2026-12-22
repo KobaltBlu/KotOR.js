@@ -1,5 +1,5 @@
 import { Camera, OrthographicCamera, PerspectiveCamera } from "@gpu/scene/Camera";
-import { getSkipIntro } from "@engine/runtime/skipIntroSetting";
+import { getSkipIntro } from "@engine/runtime/skipIntroOption";
 import { Group, Scene } from "@gpu/scene/Node";
 import { Frustum, Matrix4, Timer, Vector3 } from "@math";
 import { PerfStats } from "@engine/debug/PerfStats";

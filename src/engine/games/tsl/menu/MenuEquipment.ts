@@ -4,7 +4,7 @@ import type { Creature } from "@engine/module/creature/Creature";
 import type { Item } from "@engine/module/Item";
 import { MenuEquipment as K1_MenuEquipment } from "@engine/games/kotor/menu/MenuEquipment";
 import { GameState } from "@engine/runtime/GameState";
-import { GUIInventoryItem } from "@engine/gui/protoitem/GUIInventoryItem";
+import { GUIInventoryItem } from "@engine/gui/proto-item/GUIInventoryItem";
 import {
   equipStandardColor,
   formatAttackBonus,

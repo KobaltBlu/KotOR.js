@@ -16,7 +16,7 @@ import { displayRgbaToTpc, hasMeaningfulAlpha } from "@apps/forge/image/imageIo"
 import {
   DEFAULT_ENCODE_POLICY,
   type ImageEncodePolicy,
-  type ImageTpcFormat,
+  type ImageTPCFormat,
 } from "@apps/forge/image/imageTypes";
 
 const CUBE_FACE_ROTATIONS_CW = [3, 1, 0, 2, 0, 0];
@@ -57,7 +57,7 @@ export function encodePolicyFromTpc(tpc: TPCObject): ImageEncodePolicy {
   };
 }
 
-export function formatFromTpcHeader(tpc: TPCObject): ImageTpcFormat {
+export function formatFromTpcHeader(tpc: TPCObject): ImageTPCFormat {
   if (tpc.header.compressed) {
     return tpc.header.encoding == ENCODING.RGBA ? "dxt5" : "dxt1";
   }

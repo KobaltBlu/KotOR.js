@@ -6,7 +6,7 @@
  * @license {@link https://www.gnu.org/licenses/gpl-3.0.txt|GPLv3}
  */
 
-import { sanitizeResRef } from "@apps/forge/helpers/utxEditorHelpers";
+import { sanitizeResRef } from "@apps/forge/helpers/utxFieldHandlers";
 
 export type ScriptCatalogSource = "project" | "override" | "game";
 

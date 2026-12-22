@@ -5,12 +5,12 @@ import { OP_CONST, OP_CPDOWNBP, OP_CPDOWNSP, OP_CPTOPBP, OP_CPTOPSP, OP_JMP, OP_
 import { IPCMessageType } from "@apps/debugger/KotOR";
 import {
   nearestNssLineForCodeOffset,
-  type NssCodeLineMap,
+  type NSSCodeLineMap,
 } from "@core/nwscript/inspect/nssCodeLineMap";
 import { decompileScriptWithLineMap } from "@core/nwscript/inspect/decompileScriptWithLineMap";
 import {
   highlightNssDocument,
-  type NssTokenSpan,
+  type NSSTokenSpan,
 } from "@apps/debugger/nss/highlightNssDocument";
 
 /**
@@ -22,8 +22,8 @@ type SourceViewMode = 'decompiled' | 'assembly';
 type CachedDecompile = {
   nss: string;
   lines: string[];
-  highlightedLines: NssTokenSpan[][];
-  lineMap: NssCodeLineMap;
+  highlightedLines: NSSTokenSpan[][];
+  lineMap: NSSCodeLineMap;
   functions: Array<{ codeOffset: number; name: string }>;
 };
 
@@ -168,11 +168,11 @@ const InstructionNode = (props: {
   )
 }
 
-const NssSourceLine = (props: {
+const NSSSourceLine = (props: {
   instance: KotOR.NWScriptInstance;
   lineNumber: number;
   text: string;
-  spans?: NssTokenSpan[];
+  spans?: NSSTokenSpan[];
   codeOffset?: number;
   isSeeked: boolean;
   bpVersion: number;
@@ -425,7 +425,7 @@ export const ScriptInstanceWindow = () => {
                     const lineNumber = index + 1;
                     const codeOffset = decompile.lineMap.nssLineToCodeOffset.get(lineNumber);
                     return (
-                      <NssSourceLine
+                      <NSSSourceLine
                         key={`${instance.uuid}-nss-${lineNumber}`}
                         instance={instance}
                         lineNumber={lineNumber}

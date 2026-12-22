@@ -6,38 +6,38 @@
  * @license {@link https://www.gnu.org/licenses/gpl-3.0.txt|GPLv3}
  */
 
-export interface UtcGffFeatRow {
+export interface UTCGFFFeatRow {
   Feat: number;
 }
 
-export interface UtcGffSkillRankRow {
+export interface UTCGFFSkillRankRow {
   Rank: number;
 }
 
-export interface UtcFeatLike {
+export interface UTCFeatLike {
   label?: string;
   prereqFeat1?: number;
   prereqFeat2?: number;
 }
 
-export interface UtcSpellLike {
+export interface UTCSpellLike {
   userType?: number;
   prerequisites?: number[];
 }
 
-export interface UtcClassLike {
+export interface UTCClassLike {
   label?: string;
 }
 
-export function utcRuleSetHasFeatGrid(feats: UtcFeatLike[] | undefined): boolean {
+export function utcRuleSetHasFeatGrid(feats: UTCFeatLike[] | undefined): boolean {
   return (feats || []).some((feat) => feat?.label != '' && feat.prereqFeat2 == -1 && feat.prereqFeat1 == -1);
 }
 
-export function utcRuleSetHasSpellGrid(spells: UtcSpellLike[] | undefined, userType: 1 | 2): boolean {
+export function utcRuleSetHasSpellGrid(spells: UTCSpellLike[] | undefined, userType: 1 | 2): boolean {
   return (spells || []).some((spell) => spell?.userType == userType && (spell.prerequisites || []).length == 0);
 }
 
-export function utcRuleSetHasClassOptions(classes: UtcClassLike[] | undefined): boolean {
+export function utcRuleSetHasClassOptions(classes: UTCClassLike[] | undefined): boolean {
   return (classes || []).some((cls) => !!cls?.label);
 }
 
@@ -45,19 +45,19 @@ export function utcRuleSetHasSkillGrid(skills: unknown[] | undefined): boolean {
   return (skills || []).length > 0;
 }
 
-export function featIdsToGffRows(ids: number[] | undefined): UtcGffFeatRow[] {
+export function featIdsToGffRows(ids: number[] | undefined): UTCGFFFeatRow[] {
   return (ids || []).map((Feat) => ({ Feat: Feat || 0 }));
 }
 
-export function featGffRowsToIds(rows: UtcGffFeatRow[] | undefined): number[] {
+export function featGffRowsToIds(rows: UTCGFFFeatRow[] | undefined): number[] {
   return (rows || []).map((row) => row.Feat || 0);
 }
 
-export function skillRanksToGffRows(ranks: number[] | undefined): UtcGffSkillRankRow[] {
+export function skillRanksToGffRows(ranks: number[] | undefined): UTCGFFSkillRankRow[] {
   return (ranks || []).map((Rank) => ({ Rank: Rank || 0 }));
 }
 
-export function skillGffRowsToRanks(rows: UtcGffSkillRankRow[] | undefined): number[] {
+export function skillGffRowsToRanks(rows: UTCGFFSkillRankRow[] | undefined): number[] {
   return (rows || []).map((row) => row.Rank || 0);
 }
 

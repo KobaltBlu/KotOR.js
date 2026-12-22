@@ -11,13 +11,13 @@ import { isOnScreenKeyboardWanted } from "@engine/controls/padActiveInput";
 import { ResolutionManager } from "@engine/managers/ResolutionManager";
 import { ResourceLoader, TextureLoader } from "@engine/loaders";
 import { GUIControl } from "@engine/gui/GUIControl";
-import { getMenuEdgeFade } from "@engine/gui/menuEdgeFadeSetting";
+import { getMenuEdgeFade } from "@engine/gui/menuEdgeFadeOption";
 import { GUIControlFactory } from "@engine/gui/GUIControlFactory";
 import { commitGuiTransform, freezeGuiTree } from "@engine/gui/guiMatrix";
 import { BitWise } from "@core/utility/BitWise";
 import { GUIControlTypeMask } from "@core/enums/gui/GUIControlTypeMask";
 import { KeyMapper } from "@engine/controls";
-import { shouldSuppressGameMenuHoverForListRow } from "@engine/gui/listrow/listRowHover";
+import { shouldSuppressGameMenuHoverForListRow } from "@engine/gui/list-row/listRowHover";
 import { GUIPanelCoordFlags } from "@engine/gui/GUICoord";
 import type { GUIListBox } from "@engine/gui/GUIListBox";
 import type { GUISlider } from "@engine/gui/GUISlider";
@@ -33,7 +33,7 @@ import {
 import {
   GUI_FOG_VOLUME, GUI_VOID_PALETTE, fogScrollOffsets, moteOffsets, starOffsets,
 } from "@engine/gui/guiVoid";
-import { getSpaceMenus } from "@engine/gui/spaceMenuSetting";
+import { getSpaceMenus } from "@engine/gui/spaceMenuOption";
 import { keyTokenText } from "@engine/controls/padKeyName";
 import { Color, Vector2 } from "@math";
 import { EngineModeController } from '@engine/runtime/EngineModeController';

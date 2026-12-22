@@ -12,7 +12,7 @@ import { GameObjectType } from '@core/enums/module/GameObjectType';
 describe('ClearAllActions vs attack targets', () => {
   it('does not call combatData.reset (ClearAllActions keeps attack targets)', () => {
     const src = fs.readFileSync(
-      srcPath('engine', 'module', 'gameobject', 'GameObjectActionService.ts'),
+      srcPath('engine', 'module', 'game-object', 'GameObjectActionService.ts'),
       'utf8',
     );
     const fn = src.match(

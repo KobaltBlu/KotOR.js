@@ -1,6 +1,6 @@
 import { ActionStatus } from "@core/enums/actions/ActionStatus";
 import { ActionType } from "@core/enums/actions/ActionType";
-import type { GameObject } from "@engine/module/gameobject/GameObject";
+import type { GameObject } from "@engine/module/game-object/GameObject";
 import { Action } from "@engine/actions/Action";
 import { GameState } from "@engine/runtime/GameState";
 import {

@@ -24,7 +24,7 @@ import {
   controllerTypeToAscii,
   prepareFloat,
   quaternionToAxisAngleFromXYZW,
-} from "./odysseyModelAsciiHelpers";
+} from "./odysseyModelAsciiValues";
 
 export {
   classificationToAscii,
@@ -33,7 +33,7 @@ export {
   quaternionToAxisAngleFromXYZW,
   roundDec,
   truncateDec,
-} from "./odysseyModelAsciiHelpers";
+} from "./odysseyModelAsciiValues";
 
 const NL = "\r\n";
 

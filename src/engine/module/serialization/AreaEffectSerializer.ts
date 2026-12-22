@@ -2,7 +2,7 @@ import { GFFObject } from '@core/resource/GFFObject';
 import { GameObjectConstant } from '@core/enums/module/GameObjectConstant';
 import { AreaOfEffectShape } from '@core/enums/module/AreaOfEffectShape';
 import type { AreaEffect } from '@engine/module/AreaEffect';
-import type { GameObject } from '@engine/module/gameobject/GameObject';
+import type { GameObject } from '@engine/module/game-object/GameObject';
 import type { DeserializeContext, GameObjectSerializer, SerializeContext } from '@engine/module/serialization/types';
 import { gffRootOf } from '@engine/module/serialization/types';
 import {
@@ -20,7 +20,7 @@ import {
   readResRef,
   readString,
   readTag,
-} from '@engine/module/serialization/gffHelpers';
+} from '@engine/module/serialization/gffFields';
 import { SwVarTableSerializer } from '@engine/module/serialization/SwVarTableSerializer';
 import { ActionListSerializer } from '@engine/module/serialization/ActionListSerializer';
 import { EffectListSerializer } from '@engine/module/serialization/EffectListSerializer';

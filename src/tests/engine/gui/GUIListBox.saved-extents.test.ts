@@ -10,8 +10,8 @@ import {
   snapshotListBoxExtent,
 } from "@engine/gui/listBoxSavedExtents";
 import { createDefaultListBoxBitFlags } from "@engine/gui/ListBoxBitFlags";
-import { customProtoRowExtentFromTemplate } from "@engine/gui/listrow/applyProtoTemplateSkin";
-import { resolveProtoItemHeight } from "@engine/gui/listrow/protoItemHeight";
+import { customProtoRowExtentFromTemplate } from "@engine/gui/list-row/applyProtoTemplateSkin";
+import { resolveProtoItemHeight } from "@engine/gui/list-row/protoItemHeight";
 import { borderInnerExtent } from "@engine/gui/borderInnerExtent";
 
 describe("listbox saved extents", () => {

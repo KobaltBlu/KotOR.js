@@ -4,7 +4,7 @@ import { GameState } from "@engine/runtime/GameState";
 import { MDLLoader } from "@engine/loaders";
 import type { Creature } from "@engine/module/creature/Creature";
 import type { Item } from "@engine/module/Item";
-import type { GameObject } from "@engine/module/gameobject/GameObject";
+import type { GameObject } from "@engine/module/game-object/GameObject";
 import { OdysseyModel } from "@engine/odyssey";
 import { GpuOdysseyModel } from "@engine/render/gpu/GpuOdysseyModel";
 import { GameModels } from "@engine/render/gpu/GameModels";

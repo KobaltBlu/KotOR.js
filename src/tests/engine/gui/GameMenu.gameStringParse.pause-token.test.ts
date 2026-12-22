@@ -35,7 +35,7 @@ jest.mock('@engine/managers/ResolutionManager', () => ({
 jest.mock('@engine/loaders', () => ({ ResourceLoader: {}, TextureLoader: {} }));
 jest.mock('@engine/gui/GUIControl', () => ({ GUIControl: class {} }));
 jest.mock('@engine/gui/GUIControlFactory', () => ({ GUIControlFactory: {} }));
-jest.mock('@engine/gui/listrow/listRowHover', () => ({ shouldSuppressGameMenuHoverForListRow: () => false }));
+jest.mock('@engine/gui/list-row/listRowHover', () => ({ shouldSuppressGameMenuHoverForListRow: () => false }));
 jest.mock('@engine/gui/GUICoord', () => ({ GUIPanelCoordFlags: {} }));
 jest.mock('@engine/gui/guiVoid', () => ({
   getGodRayPixels: (): Uint8Array => new Uint8Array(0),

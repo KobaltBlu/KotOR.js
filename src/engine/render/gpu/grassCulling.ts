@@ -1,5 +1,5 @@
 import { Box3, Sphere, Vector3, type Frustum } from "@math";
-import { computeGrassLodFraction, grassVisibleInstanceCount } from "@engine/managers/grass/grassHelpers";
+import { computeGrassLodFraction, grassVisibleInstanceCount } from "@engine/managers/grass/grassDistribution";
 import { GRASS_DETAIL_HIGH, type GrassDetail } from "@engine/render/gpu/grassDetail";
 
 /**

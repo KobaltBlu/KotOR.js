@@ -1,7 +1,7 @@
 import { GFFDataType } from '@core/enums/resource/GFFDataType';
 import { GFFField } from '@core/resource/GFFField';
 import { GFFStruct } from '@core/resource/GFFStruct';
-import type { GffRoot } from '@engine/module/serialization/types';
+import type { GFFRoot } from '@engine/module/serialization/types';
 
 export interface ListeningPatternDto {
   pattern: string;
@@ -12,7 +12,7 @@ export interface ListeningPatternDto {
  * Creature ExpressionList ↔ listening-pattern DTOs.
  */
 export class ExpressionListSerializer {
-  static read(root: GffRoot): ListeningPatternDto[] {
+  static read(root: GFFRoot): ListeningPatternDto[] {
     if (!root.hasField('ExpressionList')) return [];
     const structs = root.getFieldByLabel('ExpressionList').getChildStructs?.() || [];
     const out: ListeningPatternDto[] = [];

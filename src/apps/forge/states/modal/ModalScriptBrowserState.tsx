@@ -15,7 +15,7 @@ import {
   mergeScriptCatalog,
   scriptResRefFromPath,
 } from "@apps/forge/helpers/scriptResRefCatalog";
-import { sanitizeResRef } from "@apps/forge/helpers/utxEditorHelpers";
+import { sanitizeResRef } from "@apps/forge/helpers/utxFieldHandlers";
 import * as KotOR from "@apps/forge/KotOR";
 
 export class ModalScriptBrowserState extends ModalState {

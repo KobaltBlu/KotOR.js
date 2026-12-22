@@ -1,4 +1,4 @@
-import { GameObject } from "@engine/module/gameobject/GameObject";
+import { GameObject } from "@engine/module/game-object/GameObject";
 import type { Area } from "@engine/module/area/Area";
 import type { Creature } from "@engine/module/creature/Creature";
 import type { Door } from "@engine/module/door/Door";

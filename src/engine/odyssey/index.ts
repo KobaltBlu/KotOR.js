@@ -1,7 +1,7 @@
 export * from "@engine/odyssey/OdysseyModel";
 export * from "@engine/odyssey/export/odysseyModelAscii";
 export { parseOdysseyModelAscii } from "@engine/odyssey/export/odysseyModelAsciiParser";
-export { preprocessMdlAscii, tokenizeMdlAscii, MdlAsciiTokenStream, MdlAsciiParseError } from "@engine/odyssey/export/OdysseyModelAsciiTokenizer";
+export { preprocessMdlAscii, tokenizeMdlAscii, MDLAsciiTokenStream, MDLAsciiParseError } from "@engine/odyssey/export/OdysseyModelAsciiTokenizer";
 export * from "@engine/odyssey/OdysseyModelNode";
 export * from "@engine/odyssey/OdysseyModelNodeMesh";
 export * from "@engine/odyssey/OdysseyModelAnimation";
@@ -29,7 +29,7 @@ export * from "@engine/odyssey/OdysseyNodeIdSync";
 export * from "@engine/odyssey/binary/OdysseyModelBinaryLayout";
 export * from "@engine/odyssey/binary/OdysseyModelBinaryReader";
 export * from "@engine/odyssey/binary/OdysseyModelBinaryWriter";
-export * from "@engine/odyssey/binary/OdysseyModelBinaryMdxWriter";
+export * from "@engine/odyssey/binary/OdysseyModelBinaryMDXWriter";
 export * from "@engine/odyssey/binary/OdysseyModelControllerDecoder";
 export * from "@engine/odyssey/binary/packedQuaternion";
 export * from "@engine/odyssey/edit/editRoomModel";

@@ -6,7 +6,7 @@ import { GameEngineType } from "@core/enums/engine/GameEngineType";
 import { DLGObject } from "@engine/dialog/DLGObject";
 import { DLGNode } from "@engine/dialog/DLGNode";
 import type { Creature } from "@engine/module/creature/Creature";
-import type { GameObject } from "@engine/module/gameobject/GameObject";
+import type { GameObject } from "@engine/module/game-object/GameObject";
 import { ConversationState } from "@core/enums/dialog/ConversationState";
 import { GameState } from "@engine/runtime/GameState";
 import { DLGConversationType } from "@core/enums/dialog/DLGConversationType";

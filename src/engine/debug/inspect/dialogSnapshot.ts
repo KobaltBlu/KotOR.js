@@ -3,7 +3,7 @@ import { CutsceneMode } from "@core/enums/dialog/CutsceneMode";
 import { IPCMessageType } from "@engine/enums/server/ipc/IPCMessageType";
 import { GameState } from "@engine/runtime/GameState";
 import { getObjectKind, type OverviewObjectKind } from "@engine/debug/inspect/runtimeSnapshots";
-import type { GameObject } from "@engine/module/gameobject/GameObject";
+import type { GameObject } from "@engine/module/game-object/GameObject";
 import type { DLGNode } from "@engine/dialog/DLGNode";
 import { GameDebuggerBridge } from '@engine/debug/GameDebuggerBridge';
 

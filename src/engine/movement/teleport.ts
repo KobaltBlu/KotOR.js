@@ -1,5 +1,5 @@
 import { Vector3, isVector3 } from "@math";
-import type { GameObject } from "@engine/module/gameobject/GameObject";
+import type { GameObject } from "@engine/module/game-object/GameObject";
 import type { Creature } from "@engine/module/creature/Creature";
 import { recordMovementWrite } from "@engine/movement/instrumentation";
 import { ensureMovementState } from "@engine/movement/creatureMovementState";

@@ -1,7 +1,7 @@
 import { NWScriptLexer } from "@core/nwscript/compiler/NWScriptLexer";
 import type { SourceSpan, Token, TokenType } from "@core/nwscript/compiler/NWScriptToken";
 
-export type NssTokenSpan = {
+export type NSSTokenSpan = {
   className: string;
   text: string;
 };
@@ -52,9 +52,9 @@ function sliceSpan(lines: string[], span: SourceSpan): string {
 function buildLineSpans(
   lineText: string,
   pieces: Array<{ start: number; end: number; className: string }>,
-): NssTokenSpan[] {
+): NSSTokenSpan[] {
   pieces.sort((a, b) => a.start - b.start || a.end - b.end);
-  const spans: NssTokenSpan[] = [];
+  const spans: NSSTokenSpan[] = [];
   let cursor = 0;
   for(const piece of pieces){
     const start = Math.max(0, Math.min(piece.start, lineText.length));
@@ -80,7 +80,7 @@ function buildLineSpans(
  * Lex full NSS once and produce per-line highlighted spans (preserves whitespace /
  * multi-line block comments via original source slices).
  */
-export function highlightNssDocument(nss: string): NssTokenSpan[][] {
+export function highlightNssDocument(nss: string): NSSTokenSpan[][] {
   const lines = nss.length ? nss.split('\n') : [''];
   const piecesPerLine: Array<Array<{ start: number; end: number; className: string }>> =
     lines.map((): Array<{ start: number; end: number; className: string }> => []);

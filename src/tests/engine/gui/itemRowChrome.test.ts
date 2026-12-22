@@ -8,7 +8,7 @@
 import { describe, expect, it } from "@jest/globals";
 import {
   getItemRowChrome, getItemRowList, ITEM_ROW_COLOR_PURPLE, ITEM_ROW_COLOR_RED, ITEM_ROW_NEW_BORDER_ALPHA,
-} from "@engine/gui/protoitem/itemRowChrome";
+} from "@engine/gui/proto-item/itemRowChrome";
 
 describe("item row chrome", () => {
   it("names the list from the menu's GUI", () => {

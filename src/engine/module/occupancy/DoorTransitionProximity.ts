@@ -1,5 +1,5 @@
 import type { Door } from "@engine/module/door/Door";
-import type { GameObject } from "@engine/module/gameobject/GameObject";
+import type { GameObject } from "@engine/module/game-object/GameObject";
 import {
   getDefaultRuntimeContext,
   type GameObjectRuntimeContext,

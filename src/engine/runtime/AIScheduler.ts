@@ -2,7 +2,7 @@ import { AILevel } from "@core/enums/module/AILevel";
 import { ActionType } from "@core/enums/actions/ActionType";
 import { ModuleCreatureAnimState } from "@core/enums/module/ModuleCreatureAnimState";
 import { GameState } from "@engine/runtime/GameState";
-import type { GameObject } from "@engine/module/gameobject/GameObject";
+import type { GameObject } from "@engine/module/game-object/GameObject";
 import type { GameEvent } from "@engine/events/GameEvent";
 import type { Creature } from "@engine/module/creature/Creature";
 import { isAreaOfEffect } from "@engine/module/guards/isAreaOfEffect";

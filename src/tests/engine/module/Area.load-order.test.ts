@@ -25,7 +25,7 @@ const AREA_DATA_BOOTSTRAP_SOURCE = fs.readFileSync(
 );
 
 const AREA_GIT_DESERIALIZER_SOURCE = fs.readFileSync(
-  path.resolve(__dirname, "../../../engine/module/area/AreaGitDeserializer.ts"),
+  path.resolve(__dirname, "../../../engine/module/area/AreaGITDeserializer.ts"),
   "utf8",
 );
 
@@ -145,7 +145,7 @@ describe("area load order (engine GIT load)", () => {
 
     expectInOrder(AREA_DATA_BOOTSTRAP_SOURCE, [
       "AreaAreBootstrap.hydrate(",
-      "AreaGitDeserializer.deserialize(",
+      "AreaGITDeserializer.deserialize(",
       "AreaResourceBootstrap.bootstrap(",
     ]);
   });

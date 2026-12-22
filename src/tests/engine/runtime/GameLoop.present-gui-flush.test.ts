@@ -18,7 +18,7 @@ jest.mock("@engine/debug/GameDebuggerBridge", () => ({ GameDebuggerBridge: {} })
 jest.mock("@engine/managers", () => ({ AutoPauseManager: {} }));
 jest.mock("@engine/runtime/EngineModeController", () => ({ EngineModeController: {} }));
 jest.mock("@engine/runtime/GameStateEvents", () => ({ GameStateEvents: {} }));
-jest.mock("@engine/runtime/skipIntroSetting", () => ({ getSkipIntro: () => false }));
+jest.mock("@engine/runtime/skipIntroOption", () => ({ getSkipIntro: () => false }));
 jest.mock("@engine/render/gpu/GpuOdysseyModel", () => ({ GpuOdysseyModel: { flushPoses: () => {}, deferPoses: true } }));
 jest.mock("@engine/render/worldMatrix", () => ({ flushWorldMatrices: () => order.push('world') }));
 jest.mock("@engine/gui/guiMatrix", () => ({ flushGuiMatrices: () => order.push('gui') }));

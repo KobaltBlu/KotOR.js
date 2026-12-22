@@ -7,8 +7,8 @@
  */
 
 import React, { useMemo, useState } from "react";
-import { ForgeTreeView } from "@apps/forge/components/treeview/ForgeTreeView";
-import { ListItemNode } from "@apps/forge/components/treeview/ListItemNode";
+import { ForgeTreeView } from "@apps/forge/components/tree-view/ForgeTreeView";
+import { ListItemNode } from "@apps/forge/components/tree-view/ListItemNode";
 import { ForgeButton, ForgeInput, ForgeSelect } from "@apps/forge/components/ui";
 import { TabGUIEditorState } from "@apps/forge/states/tabs/TabGUIEditorState";
 import {

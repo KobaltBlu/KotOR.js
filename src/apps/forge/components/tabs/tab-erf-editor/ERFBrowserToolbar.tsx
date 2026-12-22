@@ -10,16 +10,16 @@ import React, { ChangeEvent } from "react";
 import { ForgeButton, ForgeButtonGroup, ForgeInput, ForgeSelect } from "@apps/forge/components/ui";
 import type { TabERFEditorState } from "@apps/forge/states/tabs/TabERFEditorState";
 import type {
-  ErfBrowserSortDir,
-  ErfBrowserSortKey,
-  ErfBrowserViewMode,
+  ERFBrowserSortDir,
+  ERFBrowserSortKey,
+  ERFBrowserViewMode,
 } from "@apps/forge/components/tabs/tab-erf-editor/ERFBrowserTypes";
 
 export interface ERFBrowserToolbarProps {
   tab: TabERFEditorState;
 }
 
-const VIEW_MODES: { id: ErfBrowserViewMode; icon: string; title: string }[] = [
+const VIEW_MODES: { id: ERFBrowserViewMode; icon: string; title: string }[] = [
   { id: "details", icon: "fa-list", title: "Details" },
   { id: "list", icon: "fa-bars", title: "List" },
   { id: "icons", icon: "fa-th-large", title: "Icons" },
@@ -44,7 +44,7 @@ export function ERFBrowserToolbar(props: ERFBrowserToolbarProps) {
         <ForgeSelect
           size="sm"
           value={tab.sortKey}
-          onChange={(e) => tab.setSort(e.target.value as ErfBrowserSortKey, tab.sortDir)}
+          onChange={(e) => tab.setSort(e.target.value as ERFBrowserSortKey, tab.sortDir)}
           aria-label="Sort by"
         >
           <option value="name">Name</option>
@@ -59,7 +59,7 @@ export function ERFBrowserToolbar(props: ERFBrowserToolbarProps) {
         variant="outline-secondary"
         title={tab.sortDir === "asc" ? "Ascending" : "Descending"}
         onClick={() =>
-          tab.setSort(tab.sortKey, (tab.sortDir === "asc" ? "desc" : "asc") as ErfBrowserSortDir)
+          tab.setSort(tab.sortKey, (tab.sortDir === "asc" ? "desc" : "asc") as ERFBrowserSortDir)
         }
       >
         <i className={`fas ${tab.sortDir === "asc" ? "fa-arrow-up" : "fa-arrow-down"}`} />

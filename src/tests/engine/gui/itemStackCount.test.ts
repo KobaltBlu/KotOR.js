@@ -14,7 +14,7 @@ jest.mock('@engine/loaders/textureSize', () => ({ textureSize: jest.fn() }));
 jest.mock('@engine/gui/guiSpriteNode', () => ({ setGuiSpriteTexture: jest.fn() }));
 jest.mock('@engine/gui/guiMatrix', () => ({ commitGuiTransform: jest.fn() }));
 
-import { getStackCountLayout, getStackCountStyle, getStackCountText } from '@engine/gui/protoitem/protoItemHelpers';
+import { getStackCountLayout, getStackCountStyle, getStackCountText } from '@engine/gui/proto-item/protoItemVisuals';
 
 const CENTRE_BOTTOM = GUIControlAlignment.HorizontalCenter | GUIControlAlignment.VerticalBottom;
 const RIGHT_BOTTOM = GUIControlAlignment.HorizontalRight | GUIControlAlignment.VerticalBottom;
@@ -67,7 +67,7 @@ describe('getStackCountStyle', () => {
 });
 
 describe('GUIInventoryItem wiring', () => {
-  const src = fs.readFileSync(srcPath('engine', 'gui', 'protoitem', 'GUIInventoryItem.ts'), 'utf8');
+  const src = fs.readFileSync(srcPath('engine', 'gui', 'proto-item', 'GUIInventoryItem.ts'), 'utf8');
 
   it('draws no count inside the icon button', () => {
     expect(src).toMatch(/this\.buttonIcon\.setText\(''\)/);

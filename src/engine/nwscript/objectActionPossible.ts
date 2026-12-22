@@ -1,7 +1,7 @@
 import { ModuleDoorOpenState } from "@core/enums/module/ModuleDoorOpenState";
 import { ModulePlaceableState } from "@core/enums/module/ModulePlaceableState";
 import { SkillType } from "@core/enums/nwscript/SkillType";
-import type { GameObject } from "@engine/module/gameobject/GameObject";
+import type { GameObject } from "@engine/module/game-object/GameObject";
 import type { Creature } from "@engine/module/creature/Creature";
 import type { Door } from "@engine/module/door/Door";
 import type { Placeable } from "@engine/module/Placeable";

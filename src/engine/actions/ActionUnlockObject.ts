@@ -8,7 +8,7 @@ import { Action } from "@engine/actions/Action";
 import { queueMoveIntoUseRange } from "@engine/actions/useRange";
 import { setOffMineByUse } from "@engine/actions/minedObject";
 import type { Item } from "@engine/module/Item";
-import type { GameObject } from "@engine/module/gameobject/GameObject";
+import type { GameObject } from "@engine/module/game-object/GameObject";
 import type { Door } from "@engine/module/door/Door";
 import type { Placeable } from "@engine/module/Placeable";
 import { SkillType } from "@core/enums/nwscript/SkillType";

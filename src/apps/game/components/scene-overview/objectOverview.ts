@@ -25,7 +25,7 @@ export {
 } from "@apps/game/KotOR";
 
 export type {
-  GffTreeNode,
+  GFFTreeNode,
   GlobalsSnapshotEntry,
   GlobalsSnapshotValue,
   InspectorRow,

@@ -4,7 +4,7 @@ import type { GUISprite } from "@engine/gui/GUIDrawState";
 
 import { Box3, Raycaster, Vector3 } from "@math";
 import { Mouse } from "@engine/controls/Mouse";
-import type { GameObject } from "@engine/module/gameobject/GameObject";
+import type { GameObject } from "@engine/module/game-object/GameObject";
 import type { Creature } from "@engine/module/creature/Creature";
 import type { Door } from "@engine/module/door/Door";
 import type { Placeable } from "@engine/module/Placeable";

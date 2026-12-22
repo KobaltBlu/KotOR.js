@@ -6,7 +6,7 @@ import { GameState } from "@engine/runtime/GameState";
 import type { ItemProperty } from "@engine/items/ItemProperty";
 import { GameMenu, LBL_3DView } from "@engine/gui";
 import type { GUIListBox, GUILabel, GUIButton } from "@engine/gui";
-import { GUIInventoryItem } from "@engine/gui/protoitem/GUIInventoryItem";
+import { GUIInventoryItem } from "@engine/gui/proto-item/GUIInventoryItem";
 import { MDLLoader, TextureLoader } from "@engine/loaders";
 import type { Item } from "@engine/module/Item";
 import { OdysseyModel } from "@engine/odyssey";

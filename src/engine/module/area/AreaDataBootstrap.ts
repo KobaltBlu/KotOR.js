@@ -1,6 +1,6 @@
 import type { Area } from "@engine/module/area/Area";
 import { AreaAreBootstrap } from "@engine/module/area/AreaAreBootstrap";
-import { AreaGitDeserializer } from "@engine/module/area/AreaGitDeserializer";
+import { AreaGITDeserializer } from "@engine/module/area/AreaGITDeserializer";
 import {
   getDefaultAreaLoadContext,
   type AreaLoadContext,
@@ -18,7 +18,7 @@ export class AreaDataBootstrap {
   ): Promise<void> {
     //BEGIN AREA LOAD
     AreaAreBootstrap.hydrate(area, context);
-    AreaGitDeserializer.deserialize(area, context);
+    AreaGITDeserializer.deserialize(area, context);
     await AreaResourceBootstrap.bootstrap(area, context);
   }
 }

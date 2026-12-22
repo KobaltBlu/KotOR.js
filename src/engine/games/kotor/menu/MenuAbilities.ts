@@ -4,13 +4,13 @@ import { GameMenu } from "@engine/gui";
 import type { GUIListBox, GUILabel, GUIButton } from "@engine/gui";
 import type { Creature } from "@engine/module/creature/Creature";
 import { GUIFeatItem } from "@engine/games/kotor/gui/GUIFeatItem";
-import { GUISpellItem } from "@engine/gui/protoitem/GUISpellItem";
-import { GUICreatureSkill } from "@engine/gui/protoitem/GUICreatureSkill";
+import { GUISpellItem } from "@engine/gui/proto-item/GUISpellItem";
+import { GUICreatureSkill } from "@engine/gui/proto-item/GUICreatureSkill";
 import { type TalentFeat } from "@engine/talents/TalentFeat";
 import type { TalentSpell } from "@engine/talents/TalentSpell";
 import type { TalentSkill } from "@engine/talents/TalentSkill";
 import { SWRuleSet } from "@engine/rules/SWRuleSet";
-import { SkillFlowStatus } from "@engine/gui/protoitem/protoItemHelpers";
+import { SkillFlowStatus } from "@engine/gui/proto-item/protoItemVisuals";
 import {
   buildSortedFeatIds,
   buildSortedPowerIds,

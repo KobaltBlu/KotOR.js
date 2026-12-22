@@ -1,4 +1,4 @@
-import { GameObjectInventoryService } from '@engine/module/gameobject/GameObjectInventoryService';
+import { GameObjectInventoryService } from '@engine/module/game-object/GameObjectInventoryService';
 
 class FakeItem {
   possessor: any = undefined;

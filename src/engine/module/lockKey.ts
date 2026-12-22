@@ -1,5 +1,5 @@
 import { GameState } from "@engine/runtime/GameState";
-import type { GameObject } from "@engine/module/gameobject/GameObject";
+import type { GameObject } from "@engine/module/game-object/GameObject";
 import type { Item } from "@engine/module/Item";
 
 function isPartyMember(obj: any): boolean {

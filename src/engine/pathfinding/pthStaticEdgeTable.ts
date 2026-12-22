@@ -8,15 +8,15 @@ import type { Area } from "@engine/module/area/Area";
  * @file pthStaticEdgeTable.ts
  */
 
-export type PthStaticEdgeTable = Map<string, boolean>;
+export type PTHStaticEdgeTable = Map<string, boolean>;
 
-const _tables = new WeakMap<Area, PthStaticEdgeTable>();
+const _tables = new WeakMap<Area, PTHStaticEdgeTable>();
 
-export function getPthStaticEdgeTable(area: Area): PthStaticEdgeTable | undefined {
+export function getPthStaticEdgeTable(area: Area): PTHStaticEdgeTable | undefined {
   return _tables.get(area);
 }
 
-export function setPthStaticEdgeTable(area: Area, table: PthStaticEdgeTable): void {
+export function setPthStaticEdgeTable(area: Area, table: PTHStaticEdgeTable): void {
   _tables.set(area, table);
 }
 

@@ -8,8 +8,8 @@ import { ForgeProgress, ForgeInput, ForgeInputGroup, ForgeButton } from "@apps/f
 import { executeCommand } from "@apps/forge/commands/forgeCommands";
 import  "@/apps/forge/components/tabs/tab-resource-explorer/TabResourceExplorer.scss";
 import { FileBrowserNode } from "@apps/forge/FileBrowserNode";
-import { ForgeTreeView } from "@apps/forge/components/treeview/ForgeTreeView";
-import { ResourceListNode } from "@apps/forge/components/treeview/ResourceListNode";
+import { ForgeTreeView } from "@apps/forge/components/tree-view/ForgeTreeView";
+import { ResourceListNode } from "@apps/forge/components/tree-view/ResourceListNode";
 import { useContextMenu, ContextMenuItem } from "@apps/forge/components/common/ContextMenu";
 import { promptForDirectory, fileExists, writeFile, ArchiveReadCache, createThrottledProgress, createConcurrencyGate, WRITE_CONCURRENCY } from "@apps/forge/helpers/AssetExtraction";
 import { createProgressModal, showExtractionResults } from "@apps/forge/helpers/AssetExtraction";

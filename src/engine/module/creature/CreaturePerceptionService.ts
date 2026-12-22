@@ -19,7 +19,7 @@ import type { EffectSanctuary } from '@engine/effects/EffectSanctuary';
 import { PerceptionMask } from '@engine/enums/engine/PerceptionMask';
 import { GameState } from '@engine/runtime/GameState';
 import type { Creature } from '@engine/module/creature/Creature';
-import type { GameObject } from '@engine/module/gameobject/GameObject';
+import type { GameObject } from '@engine/module/game-object/GameObject';
 import {
   getDefaultRuntimeContext,
   type GameObjectRuntimeContext,

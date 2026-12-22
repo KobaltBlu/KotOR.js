@@ -1,4 +1,4 @@
-import { GameObject } from "@engine/module/gameobject/GameObject";
+import { GameObject } from "@engine/module/game-object/GameObject";
 import { GpuOdysseyModel } from "@engine/render/gpu/GpuOdysseyModel";
 import type { Creature } from "@engine/module/creature/Creature";
 import { BaseItem } from "@engine/items/BaseItem";

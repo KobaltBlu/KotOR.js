@@ -13,7 +13,7 @@ import { scanCallSites, skipTrivia } from "./callSites";
 import { parseScriptSymbols } from "./engineApiModel";
 import { foldNss } from "./nssFolding";
 import { modelForEditor } from "./nssIntelliSense";
-import type { NssLanguageHost } from "./nssLanguageHost";
+import type { NSSLanguageHost } from "./nssLanguageHost";
 import { nextArgEnd } from "./nssScan";
 
 const LANGUAGE_ID = "nwscript";
@@ -86,7 +86,7 @@ function startingConditionalActions(model: monacoEditor.editor.ITextModel): mona
 async function addIncludeAction(
   model: monacoEditor.editor.ITextModel,
   position: monacoEditor.Position,
-  host: NssLanguageHost,
+  host: NSSLanguageHost,
 ): Promise<monacoEditor.languages.CodeAction | undefined> {
   const word = model.getWordAtPosition(position);
   if (!word) return undefined;
@@ -131,7 +131,7 @@ async function addIncludeAction(
   return undefined;
 }
 
-export function registerNssEditorExtras(host: NssLanguageHost): void {
+export function registerNssEditorExtras(host: NSSLanguageHost): void {
   monacoEditor.languages.registerInlayHintsProvider(LANGUAGE_ID, {
     provideInlayHints: (model, range) => {
       const api = modelForEditor(model, host);

@@ -1,4 +1,4 @@
-import { GameObject } from "@engine/module/gameobject/GameObject";
+import { GameObject } from "@engine/module/game-object/GameObject";
 import { GpuOdysseyModel } from "@engine/render/gpu/GpuOdysseyModel";
 import { DebugDraw, DebugDrawChannel } from "@engine/debug/DebugDraw";
 import type { AreaRoom } from "@engine/module/area/AreaRoom";

@@ -9,8 +9,8 @@ import { describe, expect, it } from "@jest/globals";
 
 (globalThis as any).GPUTextureUsage ??= { COPY_SRC: 1, COPY_DST: 2, TEXTURE_BINDING: 4, STORAGE_BINDING: 8, RENDER_ATTACHMENT: 16 };
 
-import { GUI_VERTEX_FLOATS } from "@engine/render/gpu/GpuGuiDrawList";
-import { GpuGuiRenderer } from "@engine/render/gpu/GpuGuiRenderer";
+import { GUI_VERTEX_FLOATS } from "@engine/render/gpu/GpuGUIDrawList";
+import { GpuGUIRenderer } from "@engine/render/gpu/GpuGUIRenderer";
 
 interface FakeTexture { label: string; pixel?: Uint8Array; createView(): { texture: FakeTexture } }
 
@@ -45,7 +45,7 @@ function fakeDevice() {
   return { device: device as unknown as GPUDevice, groups, encoder };
 }
 
-function drawOne(renderer: GpuGuiRenderer, encoder: GPUCommandEncoder, border: string | null, highlight: string | null): void {
+function drawOne(renderer: GpuGUIRenderer, encoder: GPUCommandEncoder, border: string | null, highlight: string | null): void {
   const list = renderer.list as any;
   list.vertexCount = 6;
   list.vertices = new Float32Array(6 * GUI_VERTEX_FLOATS);
@@ -58,7 +58,7 @@ function drawOne(renderer: GpuGuiRenderer, encoder: GPUCommandEncoder, border: s
 describe("GUI highlight map still loading", () => {
   it("binds a transparent highlight over a ready border, then the real map once loaded", () => {
     const { device, groups, encoder } = fakeDevice();
-    const renderer = new GpuGuiRenderer(device);
+    const renderer = new GpuGUIRenderer(device);
     const borderTexture = { createView: () => ({ name: "border" }) };
     const highlightTexture = { createView: () => ({ name: "hilight" }) };
     const loaded = new Map<string, unknown>([["border", borderTexture]]);
@@ -75,7 +75,7 @@ describe("GUI highlight map still loading", () => {
 
   it("still skips a quad whose only map is loading", () => {
     const { device, groups, encoder } = fakeDevice();
-    const renderer = new GpuGuiRenderer(device);
+    const renderer = new GpuGUIRenderer(device);
     renderer.textureFor = () => null;
     drawOne(renderer, encoder, null, "hilight");
     drawOne(renderer, encoder, "border", null);
@@ -86,7 +86,7 @@ describe("GUI highlight map still loading", () => {
 describe("GUI font atlas sampling", () => {
   it("samples a font atlas filtered, like other GUI art (the shader keeps taps inside each glyph)", () => {
     const { device, groups, encoder } = fakeDevice();
-    const renderer = new GpuGuiRenderer(device);
+    const renderer = new GpuGUIRenderer(device);
     const font = { createView: () => ({ name: "font" }) };
     renderer.textureFor = () => font as any;
 

@@ -1,6 +1,6 @@
 import { GameMenu } from "@engine/gui";
 import type { GUIListBox, GUILabel, GUIButton } from "@engine/gui";
-import { GUICreatureSkill } from "@engine/gui/protoitem/GUICreatureSkill";
+import { GUICreatureSkill } from "@engine/gui/proto-item/GUICreatureSkill";
 import type { TalentFeat } from "@engine/talents/TalentFeat";
 
 /**

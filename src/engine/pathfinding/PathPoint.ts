@@ -1,5 +1,5 @@
 import type { Area } from "@engine/module/area/Area";
-import type { GameObject } from "@engine/module/gameobject/GameObject";
+import type { GameObject } from "@engine/module/game-object/GameObject";
 import type { GFFStruct } from "@core/resource/GFFStruct";
 import type { WalkmeshEdge } from "@engine/odyssey/WalkmeshEdge";
 import { isPthThinLineClear } from "@engine/pathfinding/pthEdgeClear";

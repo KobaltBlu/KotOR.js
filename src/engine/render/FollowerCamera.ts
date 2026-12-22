@@ -7,7 +7,7 @@ import { ClientCameraMode } from "@engine/enums/engine/ClientCameraMode";
 import { Utility } from "@core/utility/Utility";
 import type { Area } from "@engine/module/area/Area";
 import type { MiniGamePlayer } from "@engine/module/minigame/MiniGamePlayer";
-import type { GameObject } from "@engine/module/gameobject/GameObject";
+import type { GameObject } from "@engine/module/game-object/GameObject";
 import { BitWise } from "@core/utility/BitWise";
 import { GameObjectType } from "@core/enums/module/GameObjectType";
 import { ResolutionManager } from "@engine/managers/ResolutionManager";

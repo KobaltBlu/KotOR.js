@@ -13,7 +13,7 @@ import { NWModuleObjectType } from "@core/enums/nwscript/NWModuleObjectType";
 import { GameState } from "@engine/runtime/GameState";
 import { ensureMovementState } from "@engine/movement/creatureMovementState";
 import type { Creature } from "@engine/module/creature/Creature";
-import type { GameObject } from "@engine/module/gameobject/GameObject";
+import type { GameObject } from "@engine/module/game-object/GameObject";
 import type { Area } from "@engine/module/area/Area";
 import type { AreaEffect } from "@engine/module/AreaEffect";
 import type { Door } from "@engine/module/door/Door";

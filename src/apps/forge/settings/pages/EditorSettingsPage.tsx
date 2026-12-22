@@ -24,7 +24,7 @@ import {
   getEditorSettings,
   removeForgeEditorSettingsListener,
   setEditorSettings,
-} from "@apps/forge/settings/forgeEditorSettings";
+} from "@apps/forge/settings/forgeCodeEditorSettings";
 
 export function EditorSettingsPage() {
   const [, setRevision] = useState(0);

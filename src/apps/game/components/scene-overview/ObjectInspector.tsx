@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from "react";
-import type { GameObject } from "@engine/module/gameobject/GameObject";
+import type { GameObject } from "@engine/module/game-object/GameObject";
 import {
   dumpLiveGff,
   flattenGffTemplate,
@@ -7,7 +7,7 @@ import {
   OVERVIEW_KIND_COLORS,
   OVERVIEW_PC_COLOR,
   snapshotLiveObject,
-  type GffTreeNode,
+  type GFFTreeNode,
   type InspectorSection,
   type LiveObjectSnapshot,
 } from "./objectOverview";
@@ -16,7 +16,7 @@ export interface ObjectInspectorProps {
   object: GameObject | null;
 }
 
-const GffNodeView: React.FC<{ node: GffTreeNode; depth?: number }> = ({ node, depth = 0 }) => {
+const GFFNodeView: React.FC<{ node: GFFTreeNode; depth?: number }> = ({ node, depth = 0 }) => {
   const [open, setOpen] = useState(depth < 1);
   const hasChildren = !!(node.children && node.children.length);
   return (
@@ -33,7 +33,7 @@ const GffNodeView: React.FC<{ node: GffTreeNode; depth?: number }> = ({ node, de
         )}
       </div>
       {hasChildren && open && node.children!.map((c) => (
-        <GffNodeView key={c.key} node={c} depth={depth + 1} />
+        <GFFNodeView key={c.key} node={c} depth={depth + 1} />
       ))}
     </div>
   );
@@ -100,8 +100,8 @@ const SectionRows: React.FC<{ section: InspectorSection }> = ({ section }) => (
 
 export const ObjectInspector: React.FC<ObjectInspectorProps> = ({ object }) => {
   const [live, setLive] = useState<LiveObjectSnapshot | null>(null);
-  const [gffTemplate, setGffTemplate] = useState<GffTreeNode[]>([]);
-  const [gffLive, setGffLive] = useState<GffTreeNode[]>([]);
+  const [gffTemplate, setGffTemplate] = useState<GFFTreeNode[]>([]);
+  const [gffLive, setGffLive] = useState<GFFTreeNode[]>([]);
   const [liveGffError, setLiveGffError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -177,7 +177,7 @@ export const ObjectInspector: React.FC<ObjectInspectorProps> = ({ object }) => {
           <div className="scene-overview-empty">No template GFF on object</div>
         ) : (
           <div className="scene-overview-gff-tree">
-            {gffTemplate.map((n) => <GffNodeView key={n.key} node={n} />)}
+            {gffTemplate.map((n) => <GFFNodeView key={n.key} node={n} />)}
           </div>
         )}
       </CollapsibleSection>
@@ -205,7 +205,7 @@ export const ObjectInspector: React.FC<ObjectInspectorProps> = ({ object }) => {
         )}
         {gffLive.length > 0 && (
           <div className="scene-overview-gff-tree">
-            {gffLive.map((n) => <GffNodeView key={n.key} node={n} />)}
+            {gffLive.map((n) => <GFFNodeView key={n.key} node={n} />)}
           </div>
         )}
       </CollapsibleSection>

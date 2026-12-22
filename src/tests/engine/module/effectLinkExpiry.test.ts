@@ -10,7 +10,7 @@ jest.mock('@engine/runtime/context', () => ({
   getDefaultRuntimeContext: () => ({ getModule: (): undefined => undefined, nextEffectId: () => 1 }),
 }));
 
-import { GameObjectEffectService } from '@engine/module/gameobject/GameObjectEffectService';
+import { GameObjectEffectService } from '@engine/module/game-object/GameObjectEffectService';
 import { GameEffectType } from '@core/enums/effects/GameEffectType';
 
 function child(type: number){

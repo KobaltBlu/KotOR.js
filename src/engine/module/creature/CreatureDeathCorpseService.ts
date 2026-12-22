@@ -13,7 +13,7 @@ import type { Encounter } from '@engine/module/encounter/Encounter';
 import { GameState } from '@engine/runtime/GameState';
 import type { Creature } from '@engine/module/creature/Creature';
 import type { Item } from '@engine/module/Item';
-import { GameObject } from '@engine/module/gameobject/GameObject';
+import { GameObject } from '@engine/module/game-object/GameObject';
 import { isEncounter } from '@engine/module/guards/isEncounter';
 import { isPlaceable } from '@engine/module/guards/isPlaceable';
 import { applyDeathExperience } from '@engine/module/creature/deathExperience';

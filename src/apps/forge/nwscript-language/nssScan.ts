@@ -8,11 +8,11 @@
  * @license {@link https://www.gnu.org/licenses/gpl-3.0.txt|GPLv3}
  */
 
-import { escapeRegExp, type NssPosition, type NssRange } from "./engineApiModel";
+import { escapeRegExp, type NSSPosition, type NSSRange } from "./engineApiModel";
 
 export interface IncludeTarget {
   resource: string;
-  range: NssRange;
+  range: NSSRange;
 }
 
 export function maskNonCode(text: string): string {
@@ -133,13 +133,13 @@ export function includeFromLine(
     return undefined;
   }
 
-  const range: NssRange = {
+  const range: NSSRange = {
     start: { line: lineNumber1Based, column: start + 1 },
     end: { line: lineNumber1Based, column: start + value.length + 1 },
   };
 
   if (column1Based != null) {
-    const position: NssPosition = { line: lineNumber1Based, column: column1Based };
+    const position: NSSPosition = { line: lineNumber1Based, column: column1Based };
     if (position.column < range.start.column || position.column > range.end.column) {
       return undefined;
     }
@@ -167,15 +167,15 @@ export function containingBlockEnd(text: string, functionBrace: number, offset: 
 }
 
 export interface LocalIdentifier {
-  definition: NssRange;
-  scope: NssRange;
+  definition: NSSRange;
+  scope: NSSRange;
 }
 
 export function resolveLocalIdentifier(
   text: string,
   offset: number,
   name: string,
-  positionFromOffset: (o: number) => NssPosition,
+  positionFromOffset: (o: number) => NSSPosition,
 ): LocalIdentifier | undefined {
   const masked = maskNonCode(text);
   const functionPattern = /\b[A-Za-z_]\w*\s+[A-Za-z_]\w*\s*\(([^;{}]*)\)\s*\{/g;

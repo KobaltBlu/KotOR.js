@@ -3,7 +3,7 @@ import { GameState } from "@engine/runtime/GameState";
 import { GameMenu } from "@engine/gui";
 import type { GUILabel, GUIButton, GUIListBox } from "@engine/gui";
 import { MenuInventory as K1_MenuInventory } from "@engine/games/kotor/menu/MenuInventory";
-import { GUIInventoryItem } from "@engine/gui/protoitem/GUIInventoryItem";
+import { GUIInventoryItem } from "@engine/gui/proto-item/GUIInventoryItem";
 import {
   InventoryFilter,
   getCurrentInventoryFilter,

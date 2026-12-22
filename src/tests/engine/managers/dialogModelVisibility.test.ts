@@ -10,7 +10,7 @@ jest.mock("@engine/render/odyssey", () => ({ OdysseyFace3: class {}, OdysseyMode
 jest.mock("@engine/nwscript/NWScript", () => ({ NWScript: {} }));
 jest.mock("@engine/nwscript/NWScriptInstance", () => ({ NWScriptInstance: class {} }));
 
-import { GameObject } from "@engine/module/gameobject/GameObject";
+import { GameObject } from "@engine/module/game-object/GameObject";
 
 describe('resolveDialogModelVisibility', () => {
   test('DIALOG follows room visibility', () => {

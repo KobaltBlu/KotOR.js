@@ -38,7 +38,7 @@ export interface EnhancedGraphicsOption {
 
 export type EnhancedGraphicsCost = 'Low' | 'Medium' | 'High';
 
-export interface IniReader {
+export interface INIReader {
   getProperty(key: string): unknown;
 }
 
@@ -383,7 +383,7 @@ export const ENHANCED_GRAPHICS_OPTIONS: EnhancedGraphicsOption[] = [
  * An original-game on/off INI switch: on unless it is set to 0 or false
  * (unset is on, as the game ships).
  */
-export function iniSwitch(ini: IniReader | null | undefined, key: string): boolean {
+export function iniSwitch(ini: INIReader | null | undefined, key: string): boolean {
   const raw = ini?.getProperty(key);
   if (raw === undefined || raw === null || raw === '') return true;
   const text = String(raw).toLowerCase();
@@ -405,7 +405,7 @@ export interface ScreenEffectSwitches {
   lensFlares: boolean;
 }
 
-export function screenEffectSwitches(ini: IniReader | null | undefined, frameBuffer: boolean): ScreenEffectSwitches {
+export function screenEffectSwitches(ini: INIReader | null | undefined, frameBuffer: boolean): ScreenEffectSwitches {
   const on = (key: string) => frameBuffer && enhancedGraphicsValue(ini, key) > 0;
   return {
     bloom: on(INI_BLOOM),
@@ -464,7 +464,7 @@ export function unsetEnhancedGraphicsValue(option: EnhancedGraphicsOption): numb
 }
 
 /** The option's stored value, clamped to its values; the default when unset or unreadable. */
-export function readEnhancedGraphicsValue(ini: IniReader | null | undefined, option: EnhancedGraphicsOption): number {
+export function readEnhancedGraphicsValue(ini: INIReader | null | undefined, option: EnhancedGraphicsOption): number {
   const raw = ini?.getProperty(option.key);
   if (raw === undefined || raw === null || raw === '') return unsetEnhancedGraphicsValue(option);
   if (option.stored) {
@@ -484,12 +484,12 @@ export function storedEnhancedGraphicsValue(option: EnhancedGraphicsOption, valu
 }
 
 /** The Light Count option's per-surface light limit (Infinity for Unlimited). */
-export function lightCountLimit(ini: IniReader | null | undefined): number {
+export function lightCountLimit(ini: INIReader | null | undefined): number {
   return LIGHT_COUNT_LIMITS[enhancedGraphicsValue(ini, INI_LIGHT_COUNT)] ?? LIGHT_COUNT_LIMITS[0];
 }
 
 /** The value of the option stored under `key` (0 for a key no option has). */
-export function enhancedGraphicsValue(ini: IniReader | null | undefined, key: string): number {
+export function enhancedGraphicsValue(ini: INIReader | null | undefined, key: string): number {
   const option = findEnhancedGraphicsOption(key);
   return option ? readEnhancedGraphicsValue(ini, option) : 0;
 }

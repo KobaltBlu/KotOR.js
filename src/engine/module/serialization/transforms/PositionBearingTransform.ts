@@ -1,7 +1,7 @@
 import { GFFDataType } from '@core/enums/resource/GFFDataType';
 import { GFFField } from '@core/resource/GFFField';
-import type { GffRoot } from '@engine/module/serialization/types';
-import { readFloat } from '@engine/module/serialization/gffHelpers';
+import type { GFFRoot } from '@engine/module/serialization/types';
+import { readFloat } from '@engine/module/serialization/gffFields';
 
 /** Door / Placeable style — X/Y/Z + Bearing. */
 export interface PositionBearingHost {
@@ -10,7 +10,7 @@ export interface PositionBearingHost {
 }
 
 export class PositionBearingTransform {
-  static deserialize(target: PositionBearingHost, root: GffRoot): void {
+  static deserialize(target: PositionBearingHost, root: GFFRoot): void {
     if (root.hasField('X')) target.position.x = readFloat(root, 'X');
     if (root.hasField('Y')) target.position.y = readFloat(root, 'Y');
     if (root.hasField('Z')) target.position.z = readFloat(root, 'Z');

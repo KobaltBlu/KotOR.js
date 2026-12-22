@@ -1,6 +1,6 @@
 import { Vector3 } from "@math";
 import type { Area } from "@engine/module/area/Area";
-import type { GameObject } from "@engine/module/gameobject/GameObject";
+import type { GameObject } from "@engine/module/game-object/GameObject";
 import type { ComputedPath } from "@engine/pathfinding/ComputedPath";
 import {
   hasWalkLineClear,

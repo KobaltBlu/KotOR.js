@@ -14,7 +14,7 @@ import {
   WalkLineHitCode,
 } from "@engine/pathfinding/walkLineClear";
 import type { Creature } from "@engine/module/creature/Creature";
-import type { GameObject } from "@engine/module/gameobject/GameObject";
+import type { GameObject } from "@engine/module/game-object/GameObject";
 import { isCreature } from "@engine/module/guards/isCreature";
 
 /** Minimum distance² gate (≥ 10 units). */

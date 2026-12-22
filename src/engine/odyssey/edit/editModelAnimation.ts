@@ -23,7 +23,7 @@ import { OdysseyModelAnimationNode } from "@engine/odyssey/OdysseyModelAnimation
 import type { OdysseyModelNode } from "@engine/odyssey/OdysseyModelNode";
 import { OdysseyControllerFactory } from "@engine/odyssey/controllers/OdysseyControllerFactory";
 import { OdysseyModelBinaryWriter } from "@engine/odyssey/binary/OdysseyModelBinaryWriter";
-import { controllerTypeToAscii } from "@engine/odyssey/export/odysseyModelAsciiHelpers";
+import { controllerTypeToAscii } from "@engine/odyssey/export/odysseyModelAsciiValues";
 
 /** Animation names: one word, up to 32 characters, as the file holds them. */
 export function isAnimationName(name: string): boolean {

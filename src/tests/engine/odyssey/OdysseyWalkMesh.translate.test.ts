@@ -10,7 +10,7 @@ import { OdysseyWalkMesh } from "@engine/odyssey/OdysseyWalkMesh";
 import { OdysseyModelUtility } from "@engine/odyssey/OdysseyModelUtility";
 import { SurfaceMaterial } from "@engine/movement/SurfaceMaterial";
 import { Vector3 } from "@math";
-import { makeGridWalkmesh as makeGrid } from "./walkmeshTestUtils";
+import { makeGridWalkmesh as makeGrid } from "../../helpers/gridWalkmesh";
 
 function makeWalkableGrid(n: number): OdysseyWalkMesh {
   const wok = makeGrid(n, 0, 0, (x, y) => 0.1 * x + 0.05 * y);

@@ -30,7 +30,7 @@ jest.mock("@core/utility/BitWise", () => ({
 
 import { AILevel } from "@core/enums/module/AILevel";
 import { AIScheduler } from "@engine/runtime/AIScheduler";
-import type { GameObject } from "@engine/module/gameobject/GameObject";
+import type { GameObject } from "@engine/module/game-object/GameObject";
 
 function makeObj(id: number): GameObject {
   return {

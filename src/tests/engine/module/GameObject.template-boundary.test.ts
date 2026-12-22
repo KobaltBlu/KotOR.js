@@ -69,7 +69,7 @@ function listTsFiles(dir: string): string[] {
 }
 
 /** Game object classes that live in a folder with their services. */
-const FOLDER_CLASSES = ['area/Area.ts', 'creature/Creature.ts', 'door/Door.ts', 'encounter/Encounter.ts', 'gameobject/GameObject.ts'];
+const FOLDER_CLASSES = ['area/Area.ts', 'creature/Creature.ts', 'door/Door.ts', 'encounter/Encounter.ts', 'game-object/GameObject.ts'];
 
 /** Every game object class: the ones at the module root plus those in folders. */
 function listGameObjectClasses(): string[] {
@@ -95,7 +95,7 @@ describe('GameObject template access boundary', () => {
   });
 
   it('runtime getters do not read orientation/tag/resref/portrait/key from GFF', () => {
-    const gameObjectSrc = fs.readFileSync(path.join(MODULE_DIR, 'gameobject', 'GameObject.ts'), 'utf8');
+    const gameObjectSrc = fs.readFileSync(path.join(MODULE_DIR, 'game-object', 'GameObject.ts'), 'utf8');
     const methods = extractMethods(stripNoise(gameObjectSrc));
     const banned = [
       'getXOrientation',

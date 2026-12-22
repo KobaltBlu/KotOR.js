@@ -1,7 +1,7 @@
 import { Vector3 } from "@math";
 import type { Area } from "@engine/module/area/Area";
 import type { Creature } from "@engine/module/creature/Creature";
-import type { GameObject } from "@engine/module/gameobject/GameObject";
+import type { GameObject } from "@engine/module/game-object/GameObject";
 import { getCreaturePersonalSpace, getPathPersonalSpace } from "@engine/combat/attackRange";
 import { isPthStaticEdgeBlockedLive } from "@engine/pathfinding/pthEdgeClear";
 

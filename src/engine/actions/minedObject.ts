@@ -7,7 +7,7 @@ import { GameState } from "@engine/runtime/GameState";
 import { tlkText, formatTlkWithCustoms } from "@engine/world/tlkTokens";
 import type { Creature } from "@engine/module/creature/Creature";
 import type { Door } from "@engine/module/door/Door";
-import type { GameObject } from "@engine/module/gameobject/GameObject";
+import type { GameObject } from "@engine/module/game-object/GameObject";
 import type { Placeable } from "@engine/module/Placeable";
 
 import { isCreature } from "@engine/module/guards/isCreature";

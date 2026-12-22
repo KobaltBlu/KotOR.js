@@ -15,7 +15,7 @@ import { ConfigClient } from "@core/filesystem/ConfigClient";
 import { ResourceLoader } from "@engine/loaders";
 // import { GameObjectManager, PartyManager, FactionManager } from "@engine/managers";
 import { GameObjectType } from "@core/enums/module/GameObjectType";
-import { GameObject } from "@engine/module/gameobject/GameObject";
+import { GameObject } from "@engine/module/game-object/GameObject";
 import { EncounterCreatureEntry } from "@engine/module/encounter/EncounterCreatureEntry";
 import { EncounterSpawnPointEntry } from "@engine/module/encounter/EncounterSpawnPointEntry";
 import { EncounterSpawnEntry } from "@engine/module/encounter/EncounterSpawnEntry";

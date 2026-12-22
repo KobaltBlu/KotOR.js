@@ -2,7 +2,7 @@ import { WeaponWield } from "@core/enums/combat/WeaponWield";
 import { GameState } from "@engine/runtime/GameState";
 import { GameEngineType } from "@core/enums/engine/GameEngineType";
 import type { Creature } from "@engine/module/creature/Creature";
-import type { GameObject } from "@engine/module/gameobject/GameObject";
+import type { GameObject } from "@engine/module/game-object/GameObject";
 
 import { isCreature } from "@engine/module/guards/isCreature";
 

@@ -52,7 +52,7 @@ import type { SWAnimation } from '@engine/rules/SWAnimation';
 import { EngineMode } from '@engine/enums/engine/EngineMode';
 import { GameState } from '@engine/runtime/GameState';
 import type { Creature } from '@engine/module/creature/Creature';
-import { GameObject } from '@engine/module/gameobject/GameObject';
+import { GameObject } from '@engine/module/game-object/GameObject';
 import {
   getDefaultRuntimeContext,
   type GameObjectRuntimeContext,

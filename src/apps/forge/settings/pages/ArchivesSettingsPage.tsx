@@ -14,9 +14,9 @@ import { registerSettingsPage } from "@apps/forge/settings/settingsRegistry";
 import { useForgeSettings } from "@apps/forge/settings/useForgeSettings";
 import {
   forgeArchivesSettings,
-  type ErfBrowserSortDir,
-  type ErfBrowserSortKey,
-  type ErfBrowserViewMode,
+  type ERFBrowserSortDir,
+  type ERFBrowserSortKey,
+  type ERFBrowserViewMode,
 } from "@apps/forge/settings/forgeEditorsSettings";
 
 export function ArchivesSettingsPage() {
@@ -35,7 +35,7 @@ export function ArchivesSettingsPage() {
       >
         <ForgeSelect
           value={settings.defaultView}
-          onChange={(e) => setSettings({ defaultView: e.target.value as ErfBrowserViewMode })}
+          onChange={(e) => setSettings({ defaultView: e.target.value as ERFBrowserViewMode })}
           aria-label="Default archive view"
         >
           <option value="details">Details</option>
@@ -51,7 +51,7 @@ export function ArchivesSettingsPage() {
       >
         <ForgeSelect
           value={settings.sortKey}
-          onChange={(e) => setSettings({ sortKey: e.target.value as ErfBrowserSortKey })}
+          onChange={(e) => setSettings({ sortKey: e.target.value as ERFBrowserSortKey })}
           aria-label="Default sort column"
         >
           <option value="name">Name</option>
@@ -68,7 +68,7 @@ export function ArchivesSettingsPage() {
       >
         <ForgeSelect
           value={settings.sortDir}
-          onChange={(e) => setSettings({ sortDir: e.target.value as ErfBrowserSortDir })}
+          onChange={(e) => setSettings({ sortDir: e.target.value as ERFBrowserSortDir })}
           aria-label="Default sort direction"
         >
           <option value="asc">Ascending</option>

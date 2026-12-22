@@ -9,7 +9,7 @@
 import React, { useEffect, useState } from "react";
 import MonacoEditor from "react-monaco-editor";
 import * as monacoEditor from "monaco-editor/esm/vs/editor/editor.api";
-import { IMAGE_TPC_FORMATS, type ImageEastPane, type ImageTpcFormat } from "@apps/forge/image";
+import { IMAGE_TPC_FORMATS, type ImageEastPane, type ImageTPCFormat } from "@apps/forge/image";
 import { ImageLayerPanel } from "@apps/forge/components/tabs/tab-image-viewer/ImageLayerPanel";
 import { validateTxi } from "@apps/forge/txi/txiSchema";
 import {
@@ -60,7 +60,7 @@ function ImageEncodePanel(props: { tab: TabImageViewerState }) {
           value={encode.format}
           onChange={(e) => {
             props.tab.mutate((doc) => {
-              doc.encode.format = e.target.value as ImageTpcFormat;
+              doc.encode.format = e.target.value as ImageTPCFormat;
             });
           }}
         >

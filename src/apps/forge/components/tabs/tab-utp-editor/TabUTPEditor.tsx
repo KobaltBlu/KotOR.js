@@ -17,7 +17,7 @@ import {
   createCExoStringFieldHandler,
   createCExoLocStringFieldHandler,
   createForgeCheckboxFieldHandler
-} from "@apps/forge/helpers/utxEditorHelpers";
+} from "@apps/forge/helpers/utxFieldHandlers";
 import { ScriptResRefInput } from "@apps/forge/components/script-resref-input/ScriptResRefInput";
 import { ForgeCheckbox } from "@apps/forge/components/forge-checkbox/ForgeCheckbox";
 import { SubTab, SubTabHost } from "@apps/forge/components/sub-tab-host";

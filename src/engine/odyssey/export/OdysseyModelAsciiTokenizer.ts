@@ -50,7 +50,7 @@ export function tokenizeMdlAscii(source: string): AsciiToken[] {
   return out;
 }
 
-export class MdlAsciiTokenStream {
+export class MDLAsciiTokenStream {
   readonly tokens: AsciiToken[];
   pos = 0;
 
@@ -68,7 +68,7 @@ export class MdlAsciiTokenStream {
 
   take(): AsciiToken {
     const t = this.tokens[this.pos++];
-    if (!t) throw new MdlAsciiParseError("Unexpected end of file", 0);
+    if (!t) throw new MDLAsciiParseError("Unexpected end of file", 0);
     return t;
   }
 
@@ -81,7 +81,7 @@ export class MdlAsciiTokenStream {
   expectWord(expectedLower: string): AsciiToken {
     const t = this.take();
     if (t.text.toLowerCase() !== expectedLower) {
-      throw new MdlAsciiParseError(`Expected '${expectedLower}', got '${t.text}'`, t.line);
+      throw new MDLAsciiParseError(`Expected '${expectedLower}', got '${t.text}'`, t.line);
     }
     return t;
   }
@@ -90,7 +90,7 @@ export class MdlAsciiTokenStream {
     const t = this.take();
     const n = Number(t.text);
     if (!Number.isFinite(n)) {
-      throw new MdlAsciiParseError(`Expected number, got '${t.text}'`, t.line);
+      throw new MDLAsciiParseError(`Expected number, got '${t.text}'`, t.line);
     }
     return n;
   }
@@ -110,12 +110,12 @@ export class MdlAsciiTokenStream {
   }
 }
 
-export class MdlAsciiParseError extends Error {
+export class MDLAsciiParseError extends Error {
   constructor(
     message: string,
     readonly line: number,
   ) {
     super(message + (line > 0 ? ` (line ${line})` : ""));
-    this.name = "MdlAsciiParseError";
+    this.name = "MDLAsciiParseError";
   }
 }

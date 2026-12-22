@@ -1,5 +1,5 @@
 import { ModuleItemProperty } from "@core/enums/module/ModuleItemProperty";
-import type { GameObject } from "@engine/module/gameobject/GameObject";
+import type { GameObject } from "@engine/module/game-object/GameObject";
 import { isDoor } from "@engine/module/guards/isDoor";
 import { isPlaceable } from "@engine/module/guards/isPlaceable";
 

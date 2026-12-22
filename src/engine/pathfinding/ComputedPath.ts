@@ -1,6 +1,6 @@
 import { CatmullRomCurve3, Color, Vector3 } from "@math";
 import { PathPoint } from "@engine/pathfinding/PathPoint";
-import type { GameObject } from "@engine/module/gameobject/GameObject";
+import type { GameObject } from "@engine/module/game-object/GameObject";
 import { GameState } from "@engine/runtime/GameState";
 import { smoothCornerOptimizeRestartable, type SmoothCornerResume } from "@engine/pathfinding/cornerSmoothing";
 import { DebugDraw, DebugDrawChannel } from "@engine/debug/DebugDraw";

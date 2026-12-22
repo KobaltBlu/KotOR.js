@@ -12,7 +12,7 @@ import {
 } from '@engine/rules/SWCreatureAppearance';
 import { GameState } from '@engine/runtime/GameState';
 import type { Creature } from '@engine/module/creature/Creature';
-import { GameObject } from '@engine/module/gameobject/GameObject';
+import { GameObject } from '@engine/module/game-object/GameObject';
 import {
   getDefaultRuntimeContext,
   type GameObjectRuntimeContext,

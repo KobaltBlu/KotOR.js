@@ -1,4 +1,4 @@
-import { GameObject } from "@engine/module/gameobject/GameObject";
+import { GameObject } from "@engine/module/game-object/GameObject";
 import { AudioEmitter } from "@engine/audio/AudioEmitter";
 import { AudioEngine } from "@engine/audio/AudioEngine";
 import { GFFObject } from "@core/resource/GFFObject";

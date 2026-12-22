@@ -7,7 +7,7 @@
 import { describe, expect, it } from '@jest/globals';
 import { Quaternion, Vector3 } from '@math';
 import { OdysseyModelNodeType } from '@core/enums/odyssey/OdysseyModelNodeType';
-import { meshBoxCentre, type MeshBoxSourceNode } from '@engine/module/gameobject/meshBoxCentre';
+import { meshBoxCentre, type MeshBoxSourceNode } from '@engine/module/game-object/meshBoxCentre';
 
 const MESH = OdysseyModelNodeType.Header | OdysseyModelNodeType.Mesh;
 

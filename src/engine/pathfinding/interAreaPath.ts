@@ -5,7 +5,7 @@ import { ActionParameterType } from "@core/enums/actions/ActionParameterType";
 import type { Area } from "@engine/module/area/Area";
 import type { Creature } from "@engine/module/creature/Creature";
 import type { Door } from "@engine/module/door/Door";
-import type { GameObject } from "@engine/module/gameobject/GameObject";
+import type { GameObject } from "@engine/module/game-object/GameObject";
 import type { Trigger } from "@engine/module/Trigger";
 import { GameState } from "@engine/runtime/GameState";
 import { getNearestActionPoint } from "@engine/combat/nearestActionPoint";

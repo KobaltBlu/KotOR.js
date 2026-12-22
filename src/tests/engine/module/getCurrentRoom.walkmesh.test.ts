@@ -26,7 +26,7 @@ jest.mock("@core/filesystem/ConfigClient", () => ({
 import "@engine/module/Trigger";
 import { Door } from "@engine/module/door/Door";
 import { MiniGamePlayer } from "@engine/module/minigame/MiniGamePlayer";
-import { makeGridWalkmesh } from "../odyssey/walkmeshTestUtils";
+import { makeGridWalkmesh } from "../../helpers/gridWalkmesh";
 
 /** Two rooms whose boxes both contain (5, 5); only the second has floor there. */
 function makeRooms(){

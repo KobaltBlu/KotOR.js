@@ -16,25 +16,25 @@ export const PTH_MAP_GRID_TARGET_PX = 50;
 export const PTH_MAP_LABEL_MIN_SCALE = 18;
 export const PTH_MAP_GRID_MAJOR_EVERY = 5;
 
-export interface PthMapViewport {
+export interface PTHMapViewport {
   centerX: number;
   centerY: number;
   scale: number;
 }
 
-export interface PthMapPoint {
+export interface PTHMapPoint {
   x: number;
   y: number;
 }
 
-export interface PthMapBounds {
+export interface PTHMapBounds {
   minX: number;
   minY: number;
   maxX: number;
   maxY: number;
 }
 
-export interface PthMapGridLines {
+export interface PTHMapGridLines {
   /** World X positions for vertical lines. */
   vertical: number[];
   /** World Y positions for horizontal lines. */
@@ -66,11 +66,11 @@ export function niceGridStep(scale: number, targetPx: number = PTH_MAP_GRID_TARG
  * World-space X and Y grid lines that intersect the visible viewport.
  */
 export function gridLinesInView(
-  viewport: PthMapViewport,
+  viewport: PTHMapViewport,
   width: number,
   height: number,
   step: number
-): PthMapGridLines {
+): PTHMapGridLines {
   const safeStep = Math.max(1e-9, step);
   const corners = [
     screenToWorld(0, 0, viewport, width, height),
@@ -119,7 +119,7 @@ export function pthCanLoadRoomModels(hasGameData: boolean): boolean {
 export function worldToScreen(
   worldX: number,
   worldY: number,
-  viewport: PthMapViewport,
+  viewport: PTHMapViewport,
   width: number,
   height: number
 ): { x: number; y: number } {
@@ -132,7 +132,7 @@ export function worldToScreen(
 export function screenToWorld(
   screenX: number,
   screenY: number,
-  viewport: PthMapViewport,
+  viewport: PTHMapViewport,
   width: number,
   height: number
 ): { x: number; y: number } {
@@ -142,7 +142,7 @@ export function screenToWorld(
   };
 }
 
-export function boundsFromPoints(points: PthMapPoint[]): PthMapBounds | undefined {
+export function boundsFromPoints(points: PTHMapPoint[]): PTHMapBounds | undefined {
   if (!points.length) {
     return undefined;
   }
@@ -161,11 +161,11 @@ export function boundsFromPoints(points: PthMapPoint[]): PthMapBounds | undefine
 }
 
 export function fitViewportToBounds(
-  bounds: PthMapBounds | undefined,
+  bounds: PTHMapBounds | undefined,
   width: number,
   height: number,
   paddingPx: number = PTH_MAP_FIT_PADDING_PX
-): PthMapViewport {
+): PTHMapViewport {
   const w = Math.max(1, width);
   const h = Math.max(1, height);
   if (!bounds) {
@@ -191,13 +191,13 @@ export function fitViewportToBounds(
 }
 
 export function zoomViewportAtScreen(
-  viewport: PthMapViewport,
+  viewport: PTHMapViewport,
   screenX: number,
   screenY: number,
   width: number,
   height: number,
   factor: number
-): PthMapViewport {
+): PTHMapViewport {
   const world = screenToWorld(screenX, screenY, viewport, width, height);
   const scale = Math.min(PTH_MAP_MAX_SCALE, Math.max(PTH_MAP_MIN_SCALE, viewport.scale * factor));
   return {

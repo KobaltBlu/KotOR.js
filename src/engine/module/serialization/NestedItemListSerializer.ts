@@ -1,5 +1,5 @@
 import type { GFFStruct } from '@core/resource/GFFStruct';
-import type { GffRoot } from '@engine/module/serialization/types';
+import type { GFFRoot } from '@engine/module/serialization/types';
 
 export interface NestedItemEntry {
   /** Nested item GFF struct (UTI-shaped). */
@@ -14,7 +14,7 @@ export interface NestedItemEntry {
  * Read nested ItemList / Equip_ItemList child structs without constructing Items.
  */
 export class NestedItemListSerializer {
-  static read(root: GffRoot, label: string): NestedItemEntry[] {
+  static read(root: GFFRoot, label: string): NestedItemEntry[] {
     if (!root.hasField(label)) return [];
     const structs = root.getFieldByLabel(label).getChildStructs?.() || [];
     const out: NestedItemEntry[] = [];
@@ -31,11 +31,11 @@ export class NestedItemListSerializer {
     return out;
   }
 
-  static readInventory(root: GffRoot): NestedItemEntry[] {
+  static readInventory(root: GFFRoot): NestedItemEntry[] {
     return NestedItemListSerializer.read(root, 'ItemList');
   }
 
-  static readEquipment(root: GffRoot): NestedItemEntry[] {
+  static readEquipment(root: GFFRoot): NestedItemEntry[] {
     return NestedItemListSerializer.read(root, 'Equip_ItemList');
   }
 }

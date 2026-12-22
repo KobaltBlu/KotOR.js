@@ -4,7 +4,7 @@ import { ActionStatus } from "@core/enums/actions/ActionStatus";
 import { ActionType } from "@core/enums/actions/ActionType";
 import { ModuleTriggerType } from "@core/enums/module/ModuleTriggerType";
 import { ResourceLoader } from "@core/loaders/ResourceLoader";
-import type { GameObject } from "@engine/module/gameobject/GameObject";
+import type { GameObject } from "@engine/module/game-object/GameObject";
 import { GFFObject } from "@core/resource/GFFObject";
 import { ResourceTypes } from "@core/resource/ResourceTypes";
 import { Action } from "@engine/actions/Action";

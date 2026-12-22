@@ -36,7 +36,7 @@ import { BitWise } from "@core/utility/BitWise";
 import { GameEffectFactory } from "@engine/effects/GameEffectFactory";
 import { GameEffectType } from "@core/enums/effects/GameEffectType";
 import { GameEffectDurationType } from "@core/enums/effects/GameEffectDurationType";
-import { GameObject } from "@engine/module/gameobject/GameObject";
+import { GameObject } from "@engine/module/game-object/GameObject";
 import { GameObjectLoadPipeline } from "@engine/module/serialization/GameObjectLoadPipeline";
 import { placeableSerializer } from "@engine/module/serialization/PlaceableSerializer";
 import type { NestedItemEntry } from "@engine/module/serialization/NestedItemListSerializer";

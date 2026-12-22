@@ -16,7 +16,7 @@ export function utxShouldShow3DPreview(): boolean {
   return ForgeState.hasGameData && forgeBlueprintsSettings.get().show3DPreview;
 }
 
-export interface UtxPreviewObject {
+export interface UTXPreviewObject {
   setContext: (context: UI3DRenderer) => void;
   load: () => Promise<void> | void;
   container: KotOR.Gpu.Node;
@@ -24,7 +24,7 @@ export interface UtxPreviewObject {
 
 export async function attachUtxModelPreview(
   renderer: UI3DRenderer,
-  object: UtxPreviewObject
+  object: UTXPreviewObject
 ): Promise<void> {
   object.setContext(renderer);
   if (!utxShouldShow3DPreview()) {

@@ -11,12 +11,12 @@ import { TextureCanvas } from "@apps/forge/components/texture-canvas/TextureCanv
 import { InfoBubble } from "@apps/forge/components/info-bubble/InfoBubble";
 import { faArrowRight } from "@fortawesome/free-solid-svg-icons/faArrowRight";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
-import { UtcEquipmentTab } from "@apps/forge/components/tabs/tab-utc-editor/UtcEquipmentTab";
+import { UTCEquipmentTab } from "@apps/forge/components/tabs/tab-utc-editor/UTCEquipmentTab";
 import { ScriptResRefInput } from "@apps/forge/components/script-resref-input/ScriptResRefInput";
 import { ForgeState } from "@apps/forge/states/ForgeState";
 import { useForgeHasGameData } from "@apps/forge/helpers/useForgeHasGameData";
-import { UtcGffStructList } from "@apps/forge/components/tabs/tab-utc-editor/UtcGffStructList";
-import { UtcRuleIndexField } from "@apps/forge/components/tabs/tab-utc-editor/UtcRuleIndexField";
+import { UTCGFFStructList } from "@apps/forge/components/tabs/tab-utc-editor/UTCGFFStructList";
+import { UTCRuleIndexField } from "@apps/forge/components/tabs/tab-utc-editor/UTCRuleIndexField";
 import {
   UTC_CLASS_GFF_COLUMNS,
   UTC_FEAT_GFF_COLUMNS,
@@ -545,7 +545,7 @@ export const TabUTCEditor = function(props: BaseTabProps){
                   <tr>
                     <td><label>Race</label></td>
                     <td>
-                      <UtcRuleIndexField
+                      <UTCRuleIndexField
                         value={race}
                         onChange={onUpdateNumberField(setRace, 'race')}
                         emptyTitle="racialtypes.2da not loaded"
@@ -570,7 +570,7 @@ export const TabUTCEditor = function(props: BaseTabProps){
                   <tr>
                     <td><label>Phenotype</label></td>
                     <td>
-                      <UtcRuleIndexField
+                      <UTCRuleIndexField
                         value={phenotype}
                         onChange={onUpdateNumberField(setPhenotype, 'phenotype')}
                         emptyTitle="phenotype.2da not loaded"
@@ -581,7 +581,7 @@ export const TabUTCEditor = function(props: BaseTabProps){
                   <tr>
                     <td><label>Gender</label></td>
                     <td>
-                      <UtcRuleIndexField
+                      <UTCRuleIndexField
                         value={gender}
                         onChange={onUpdateNumberField(setGender, 'gender')}
                         emptyTitle="gender.2da not loaded"
@@ -599,7 +599,7 @@ export const TabUTCEditor = function(props: BaseTabProps){
                   <tr>
                     <td><label>BodyBag</label></td>
                     <td>
-                      <UtcRuleIndexField
+                      <UTCRuleIndexField
                         value={bodyBag}
                         onChange={onUpdateNumberField(setBodyBag, 'bodyBag')}
                         emptyTitle="bodybag.2da not loaded"
@@ -733,7 +733,7 @@ export const TabUTCEditor = function(props: BaseTabProps){
                   <fieldset>
                     <legend>Speed</legend>
                     <label>Movement Rate</label>
-                    <UtcRuleIndexField
+                    <UTCRuleIndexField
                       value={walkRate}
                       onChange={onUpdateNumberField(setWalkRate, 'walkRate')}
                       emptyTitle="creaturespeed.2da not loaded"
@@ -782,7 +782,7 @@ export const TabUTCEditor = function(props: BaseTabProps){
           ))}
         </div>
         ) : (
-          <UtcGffStructList
+          <UTCGFFStructList
             listLabel="SkillList"
             addLabel="Add Rank"
             columns={UTC_SKILL_GFF_COLUMNS}
@@ -836,7 +836,7 @@ export const TabUTCEditor = function(props: BaseTabProps){
                 <tr>
                   <td><label>Subrace</label></td>
                   <td>
-                    <UtcRuleIndexField
+                    <UTCRuleIndexField
                       value={subraceIndex}
                       onChange={onUpdateNumberField(setSubraceIndex, 'subraceIndex')}
                       emptyTitle="subrace.2da not loaded"
@@ -860,7 +860,7 @@ export const TabUTCEditor = function(props: BaseTabProps){
                 <td>
                   <fieldset>
                     <legend>Sound Set</legend>
-                    <UtcRuleIndexField
+                    <UTCRuleIndexField
                       value={soundSetFile}
                       onChange={onUpdateNumberField(setSoundSetFile, 'soundSetFile')}
                       emptyTitle="soundset.2da not loaded"
@@ -873,7 +873,7 @@ export const TabUTCEditor = function(props: BaseTabProps){
                 <td>
                   <fieldset>
                     <legend>Faction</legend>
-                    <UtcRuleIndexField
+                    <UTCRuleIndexField
                       value={factionID}
                       onChange={onUpdateNumberField(setFactionID, 'factionID')}
                       emptyTitle="repute.2da not loaded"
@@ -884,7 +884,7 @@ export const TabUTCEditor = function(props: BaseTabProps){
                 <td>
                   <fieldset>
                     <legend>Perception Range</legend>
-                    <UtcRuleIndexField
+                    <UTCRuleIndexField
                       value={perceptionRange}
                       onChange={onUpdateNumberField(setPerceptionRange, 'perceptionRange')}
                       emptyTitle="ranges.2da not loaded"
@@ -967,7 +967,7 @@ export const TabUTCEditor = function(props: BaseTabProps){
           </div>
         </>
         ) : (
-          <UtcGffStructList
+          <UTCGFFStructList
             listLabel="FeatList"
             addLabel="Add Feat"
             columns={UTC_FEAT_GFF_COLUMNS}
@@ -1064,7 +1064,7 @@ export const TabUTCEditor = function(props: BaseTabProps){
                 />
               </label>
             ) : null}
-            <UtcGffStructList
+            <UTCGFFStructList
               listLabel="KnownList0"
               addLabel="Add Spell"
               columns={UTC_KNOWN_SPELL_GFF_COLUMNS}
@@ -1121,7 +1121,7 @@ export const TabUTCEditor = function(props: BaseTabProps){
               <input type="range" min="0" max="100" value={goodEvil} onChange={onUpdateNumberField(setGoodEvil, 'goodEvil')} />
               <span>{goodEvil}</span>
             </div>
-            <UtcGffStructList
+            <UTCGFFStructList
               listLabel="ClassList"
               addLabel="Add Class"
               columns={UTC_CLASS_GFF_COLUMNS}
@@ -1202,7 +1202,7 @@ export const TabUTCEditor = function(props: BaseTabProps){
           </div>
         </>
         ) : (
-          <UtcGffStructList
+          <UTCGFFStructList
             listLabel="SpecAbilityList"
             addLabel="Add Ability"
             columns={UTC_SPEC_ABILITY_GFF_COLUMNS}
@@ -1289,7 +1289,7 @@ export const TabUTCEditor = function(props: BaseTabProps){
       headerIcon: 'fa-suitcase',
       headerTitle: 'Equipment',
       content: (
-        <UtcEquipmentTab tab={tab} race={race} />
+        <UTCEquipmentTab tab={tab} race={race} />
       )
     },
     {

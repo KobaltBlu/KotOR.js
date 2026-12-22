@@ -12,7 +12,7 @@ jest.mock('@engine/effects/effectBonuses', () => ({ getForceResistanceBonus: () 
 jest.mock('@engine/module/guards/isCreature', () => ({ isCreature: () => false }));
 jest.mock('@engine/runtime/context', () => ({ getDefaultRuntimeContext: () => ({}) }));
 
-import { GameObjectEffectService } from '@engine/module/gameobject/GameObjectEffectService';
+import { GameObjectEffectService } from '@engine/module/game-object/GameObjectEffectService';
 import { GameEffectDurationType } from '@core/enums/effects/GameEffectDurationType';
 
 function makeRuntime(loading = false){

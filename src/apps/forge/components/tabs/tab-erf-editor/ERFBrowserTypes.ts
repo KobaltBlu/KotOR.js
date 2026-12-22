@@ -8,12 +8,12 @@
 
 import { FileBrowserNode } from "@apps/forge/FileBrowserNode";
 import type {
-  ErfBrowserSortDir,
-  ErfBrowserSortKey,
-  ErfBrowserViewMode,
+  ERFBrowserSortDir,
+  ERFBrowserSortKey,
+  ERFBrowserViewMode,
 } from "@apps/forge/settings/forgeEditorsSettings";
 
-export type { ErfBrowserSortDir, ErfBrowserSortKey, ErfBrowserViewMode };
+export type { ERFBrowserSortDir, ERFBrowserSortKey, ERFBrowserViewMode };
 
 export interface ERFBrowserNodeData {
   archive: any;
@@ -81,8 +81,8 @@ export function formatERFOffset(offset: number): string {
 export function compareERFBrowserNodes(
   a: FileBrowserNode,
   b: FileBrowserNode,
-  sortKey: ErfBrowserSortKey,
-  sortDir: ErfBrowserSortDir,
+  sortKey: ERFBrowserSortKey,
+  sortDir: ERFBrowserSortDir,
 ): number {
   const aFolder = isERFFolderNode(a);
   const bFolder = isERFFolderNode(b);

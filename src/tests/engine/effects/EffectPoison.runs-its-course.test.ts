@@ -53,7 +53,7 @@ import { EffectPoison } from '@engine/effects/EffectPoison';
 import { GameEffectType } from '@core/enums/effects/GameEffectType';
 import { GameEffectDurationType } from '@core/enums/effects/GameEffectDurationType';
 import { GameObjectType } from '@core/enums/module/GameObjectType';
-import { GameObjectEffectService } from '@engine/module/gameobject/GameObjectEffectService';
+import { GameObjectEffectService } from '@engine/module/game-object/GameObjectEffectService';
 
 let nextId = 1;
 

@@ -119,7 +119,7 @@ export class TabSaveGameEditorState extends TabState {
       }
       return ok;
     };
-    class TabPackedModuleGffEditorState extends TabGFFEditorState {
+    class TabPackedModuleGFFEditorState extends TabGFFEditorState {
       async save(): Promise<boolean> {
         const exported = await this.getExportBuffer();
         const ok = await writeBack(exported);
@@ -130,7 +130,7 @@ export class TabSaveGameEditorState extends TabState {
         return ok;
       }
     }
-    ForgeState.tabManager.addTab(new TabPackedModuleGffEditorState({ editorFile }));
+    ForgeState.tabManager.addTab(new TabPackedModuleGFFEditorState({ editorFile }));
   }
 
   async save(): Promise<boolean> {

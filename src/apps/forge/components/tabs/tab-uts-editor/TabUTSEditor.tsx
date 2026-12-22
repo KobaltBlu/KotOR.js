@@ -9,7 +9,7 @@ import { FormField } from "@apps/forge/components/form-field/FormField";
 import { ForgeSound } from "@apps/forge/module-editor/ForgeSound";
 import { openResRefBrowser } from "@apps/forge/helpers/openGameResRefPicker";
 import { useForgeHasGameData } from "@apps/forge/helpers/useForgeHasGameData";
-import { clampByte } from "@apps/forge/helpers/utxEditorHelpers";
+import { clampByte } from "@apps/forge/helpers/utxFieldHandlers";
 
 export const TabUTSEditor = function(props: BaseTabProps){
 

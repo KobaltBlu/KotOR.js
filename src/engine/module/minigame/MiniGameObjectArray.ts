@@ -9,7 +9,7 @@
  * @file MiniGameObjectArray.ts
  */
 
-import type { GameObject } from '@engine/module/gameobject/GameObject';
+import type { GameObject } from '@engine/module/game-object/GameObject';
 
 export class MiniGameObjectArray {
   /** loop bound — 0xff slots (indices 0..254). */

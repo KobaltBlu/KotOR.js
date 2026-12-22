@@ -9,7 +9,7 @@ import {
   UPDATE_STATUS_ITEM_TAKEN,
 } from "@engine/actions/itemTransfer";
 import type { Item } from "@engine/module/Item";
-import type { GameObject } from "@engine/module/gameobject/GameObject";
+import type { GameObject } from "@engine/module/game-object/GameObject";
 
 import { isCreature } from "@engine/module/guards/isCreature";
 import { isItem } from "@engine/module/guards/isItem";

@@ -83,7 +83,7 @@ describe('EffectResurrection', () => {
 
   it('addEffect frees Instant Resurrection and Heal (on-apply return 1)', () => {
     const src = fs.readFileSync(
-      srcPath('engine', 'module', 'gameobject', 'GameObjectEffectService.ts'),
+      srcPath('engine', 'module', 'game-object', 'GameObjectEffectService.ts'),
       'utf8',
     );
     const fn = src.match(

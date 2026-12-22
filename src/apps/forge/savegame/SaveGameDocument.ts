@@ -33,7 +33,7 @@ import {
   parseGlobalVars,
   parsePartyTable,
   readNfoFields,
-  type SaveErfKey,
+  type SaveERFKey,
   type SaveFsKind,
   type SaveGameDocumentSnapshot,
   type SaveGlobals,
@@ -46,8 +46,8 @@ import {
 
 export * from "@apps/forge/savegame/saveGameCodecs";
 
-export function listErfKeys(erf: ERFObject): SaveErfKey[] {
-  const keys: SaveErfKey[] = [];
+export function listErfKeys(erf: ERFObject): SaveERFKey[] {
+  const keys: SaveERFKey[] = [];
   const list = erf?.keyList || [];
   for (let i = 0; i < list.length; i++) {
     const key = list[i];
@@ -216,7 +216,7 @@ export class SaveGameDocument {
   nfoFields: SaveNfoFields = emptyNfo();
   globals: SaveGlobals = emptyGlobals();
   party: SavePartyTable = emptyParty();
-  erfKeys: SaveErfKey[] = [];
+  erfKeys: SaveERFKey[] = [];
   looseFiles: SaveLooseFile[] = [];
   packedModules: SavePackedModule[] = [];
   thumbnail?: SaveThumbnail;
@@ -269,7 +269,7 @@ export class SaveGameDocument {
     return rel;
   }
 
-  findErfKey(resRef: string, ext: string): SaveErfKey | undefined {
+  findErfKey(resRef: string, ext: string): SaveERFKey | undefined {
     const want = `${resRef}.${ext}`.toLowerCase();
     return this.erfKeys.find((key) => key.name.toLowerCase() === want);
   }
@@ -332,7 +332,7 @@ export class SaveGameDocument {
     return true;
   }
 
-  packedModuleGffKeys(moduleResRef: string): SaveErfKey[] {
+  packedModuleGffKeys(moduleResRef: string): SaveERFKey[] {
     const packed = this.packedModules.find((row) => row.resRef.toLowerCase() === moduleResRef.toLowerCase());
     if (!packed) {
       return [];

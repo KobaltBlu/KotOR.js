@@ -51,7 +51,7 @@ import { UIIconTimerType } from '@engine/enums/engine/UIIconTimerType';
 import { OdysseyModelAnimation } from '@engine/odyssey';
 import { GameState } from '@engine/runtime/GameState';
 import type { Creature } from '@engine/module/creature/Creature';
-import { GameObject } from '@engine/module/gameobject/GameObject';
+import { GameObject } from '@engine/module/game-object/GameObject';
 import { isCreature } from '@engine/module/guards/isCreature';
 import type { Item } from '@engine/module/Item';
 import { findItemForPower } from '@engine/combat/itemForPower';

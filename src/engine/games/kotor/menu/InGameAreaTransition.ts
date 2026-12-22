@@ -1,7 +1,7 @@
 import { EngineMode } from "@engine/enums/engine/EngineMode";
 import { GameMenu, GUIPanelCoordFlags } from "@engine/gui";
 import type { GUILabel } from "@engine/gui";
-import type { GameObject } from "@engine/module/gameobject/GameObject";
+import type { GameObject } from "@engine/module/game-object/GameObject";
 import { GameState } from "@engine/runtime/GameState";
 
 import { isDoor } from "@engine/module/guards/isDoor";

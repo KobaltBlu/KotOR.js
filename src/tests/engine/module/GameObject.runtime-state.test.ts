@@ -60,7 +60,7 @@ function saveOrientationsFromRuntime(obj: {
 
 describe('GameObject runtime state decoupling', () => {
   it('GameObject orientation/tag/resref getters return runtime fields', () => {
-    const src = readModule('gameobject/GameObject.ts');
+    const src = readModule('game-object/GameObject.ts');
     expect(methodBody(src, 'getXOrientation')).toMatch(/return this\.xOrientation/);
     expect(methodBody(src, 'getYOrientation')).toMatch(/return this\.yOrientation/);
     expect(methodBody(src, 'getZOrientation')).toMatch(/return this\.zOrientation/);

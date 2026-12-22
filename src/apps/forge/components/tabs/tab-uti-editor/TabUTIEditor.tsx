@@ -8,7 +8,7 @@ import { ForgeCheckbox } from "@apps/forge/components/forge-checkbox/ForgeCheckb
 import { SubTab, SubTabHost } from "@apps/forge/components/sub-tab-host";
 import { UI3DRendererView } from "@apps/forge/components/UI3DRendererView";
 import { ForgeItem } from "@apps/forge/module-editor/ForgeItem";
-import { clampByte } from "@apps/forge/helpers/utxEditorHelpers";
+import { clampByte } from "@apps/forge/helpers/utxFieldHandlers";
 import { useForgeHasGameData } from "@apps/forge/helpers/useForgeHasGameData";
 import { ForgeTwoDAIndexField } from "@apps/forge/components/ui";
 

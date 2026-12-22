@@ -20,7 +20,7 @@ jest.mock('@engine/runtime/GameState', () => ({
 }));
 jest.mock('@engine/nwscript/NWScript', () => ({ NWScript: {} }));
 
-import { GameObject } from '@engine/module/gameobject/GameObject';
+import { GameObject } from '@engine/module/game-object/GameObject';
 import { GameEffect } from '@engine/effects/GameEffect';
 import { GameEffectDurationType } from '@core/enums/effects/GameEffectDurationType';
 

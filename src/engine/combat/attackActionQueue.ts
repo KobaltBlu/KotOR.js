@@ -8,7 +8,7 @@ import { ensureCombatDispatcher } from "@engine/combat/combatDispatcher";
 import { ModuleCreatureAnimState } from "@core/enums/module/ModuleCreatureAnimState";
 import { GameState } from "@engine/runtime/GameState";
 import type { Creature } from "@engine/module/creature/Creature";
-import type { GameObject } from "@engine/module/gameobject/GameObject";
+import type { GameObject } from "@engine/module/game-object/GameObject";
 
 import { isGameObject } from "@engine/module/guards/isGameObject";
 

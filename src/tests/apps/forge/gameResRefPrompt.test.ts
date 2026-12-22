@@ -1,5 +1,5 @@
 import { describe, expect, test } from "@jest/globals";
-import { sanitizeResRef } from "@apps/forge/helpers/utxEditorHelpers";
+import { sanitizeResRef } from "@apps/forge/helpers/utxFieldHandlers";
 import {
   blueprintFromTypedResRef,
   blueprintResRefTitle,

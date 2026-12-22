@@ -12,7 +12,7 @@ jest.mock('@engine/render/sceneNode', () => ({ isSceneNode: () => false }));
 jest.mock('@engine/render/gpu/GpuOdysseyModel', () => ({ GpuOdysseyModel: class {} }));
 jest.mock('@engine/rules/SWBodyBag', () => ({ SWBodyBag: class {} }));
 jest.mock('@engine/module/Placeable', () => ({ Placeable: class {} }));
-jest.mock('@engine/module/gameobject/GameObject', () => ({ GameObject: class {} }));
+jest.mock('@engine/module/game-object/GameObject', () => ({ GameObject: class {} }));
 jest.mock('@engine/module/guards/isEncounter', () => ({ isEncounter: () => false }));
 jest.mock('@engine/module/guards/isPlaceable', () => ({ isPlaceable: () => false }));
 jest.mock('@engine/runtime/GameState', () => ({

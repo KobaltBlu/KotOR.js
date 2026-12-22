@@ -3,7 +3,7 @@ import * as KotOR from "@apps/forge/KotOR";
 import React from "react";
 import { EditorFile } from "@apps/forge/EditorFile";
 import { snapshotGff } from "@apps/forge/helpers/gffUndoSnapshot";
-import { beginUtxFileUpdate, finishUtxUndoApply } from "@apps/forge/helpers/utxEditorHelpers";
+import { beginUtxFileUpdate, finishUtxUndoApply } from "@apps/forge/helpers/utxFieldHandlers";
 import { TabUTEEditor } from "@apps/forge/components/tabs/tab-ute-editor/TabUTEEditor";
 import BaseTabStateOptions from "@apps/forge/interfaces/BaseTabStateOptions";
 import { EncounterDifficulty } from "@apps/forge/interfaces/EncounterDifficulty";

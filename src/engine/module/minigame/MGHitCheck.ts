@@ -144,7 +144,7 @@ interface HitSurface {
 }
 
 /** The MDL mesh data a model node keeps, whether or not it is drawn. */
-interface MdlMeshData {
+interface MDLMeshData {
   vertices?: ArrayLike<number>;
   faceIndices?: ArrayLike<number>;
 }
@@ -156,7 +156,7 @@ interface MdlMeshData {
  */
 function collectSurfaces(root: MGHitNode): HitSurface[] {
   const surfaces: HitSurface[] = [];
-  root.traverse((obj: Partial<HitMesh> & { odysseyModelNode?: MdlMeshData }) => {
+  root.traverse((obj: Partial<HitMesh> & { odysseyModelNode?: MDLMeshData }) => {
     const geometry = obj.geometry as (HitGeometry & { isOdysseyNodeGeometry?: boolean }) | undefined;
     if(geometry?.isOdysseyNodeGeometry){
       const position = geometry.attributes.position;

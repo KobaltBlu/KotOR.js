@@ -4,7 +4,7 @@ export * from "@engine/module/ModuleTimeManager";
 
 export * from "@engine/module/Module";
 
-export * from "@engine/module/gameobject/GameObject";
+export * from "@engine/module/game-object/GameObject";
 export * from "@engine/module/guards/isArea";
 export * from "@engine/module/guards/isAreaOfEffect";
 export * from "@engine/module/guards/isCreature";

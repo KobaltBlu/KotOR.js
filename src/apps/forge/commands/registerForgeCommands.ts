@@ -21,7 +21,7 @@ import { openImportProjectZipWizard } from "@apps/forge/helpers/openImportProjec
 import { exportForgeThemeToFile, installForgeThemeFromFile } from "@apps/forge/settings/forgeTheme";
 import { AudioPlayerState } from "@apps/forge/states/AudioPlayerState";
 import { ForgeState } from "@apps/forge/states/ForgeState";
-import { ModalBulkNssCompileResultsState } from "@apps/forge/states/modal/ModalBulkNssCompileResultsState";
+import { ModalBulkNSSCompileResultsState } from "@apps/forge/states/modal/ModalBulkNSSCompileResultsState";
 import { ModalNewProjectState } from "@apps/forge/states/modal/ModalNewProjectState";
 import { TabQuickStartState } from "@apps/forge/states/tabs/TabQuickStartState";
 import { TabSSFEditorState } from "@apps/forge/states/tabs/TabSSFEditorState";
@@ -56,7 +56,7 @@ import { ModuleEditorTabMode } from "@apps/forge/enum/ModuleEditorTabMode";
 import { tabCanCompile, tabCanOpenAsGff, tabCanSave, tabIsGffEditor } from "@apps/forge/commands/editorCommandGuards";
 import * as KotOR from "@apps/forge/KotOR";
 import { openTabAsGffEditor } from "@apps/forge/helpers/openTabAsGff";
-import { formatVisAdjacency } from "@apps/forge/module-editor/room/RoomVisEditing";
+import { formatVisAdjacency } from "@apps/forge/module-editor/room/RoomVISEditing";
 import { ModulePreviewSession } from "@apps/forge/module-editor/ModulePreviewSession";
 import { PerformanceBaseline } from "@apps/forge/module-editor/kernel/PerformanceBaseline";
 import { ModuleRecovery } from "@apps/forge/module-editor/recovery/ModuleRecovery";
@@ -1102,7 +1102,7 @@ export function registerForgeCommands(): void {
       ForgeState.loaderShow();
       try {
         const outcome = await compileAllNssInProject();
-        const modal = new ModalBulkNssCompileResultsState(outcome);
+        const modal = new ModalBulkNSSCompileResultsState(outcome);
         modal.attachToModalManager(ForgeState.modalManager);
         modal.open();
       } finally {

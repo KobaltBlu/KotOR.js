@@ -29,20 +29,20 @@ export function isGffStruct(node: unknown): node is GFFStruct {
     && Array.isArray((node as GFFStruct).fields);
 }
 
-export type GffPathKind = "struct" | "field";
+export type GFFPathKind = "struct" | "field";
 
-export interface GffPathSegment {
+export interface GFFPathSegment {
   label: string;
   index?: number;
 }
 
 const SEGMENT_RE = /([^.\[]+)(?:\[(\d+)\])?/g;
 
-export function splitGffPath(path: string): GffPathSegment[] {
+export function splitGffPath(path: string): GFFPathSegment[] {
   if (!path) {
     return [];
   }
-  const parts: GffPathSegment[] = [];
+  const parts: GFFPathSegment[] = [];
   SEGMENT_RE.lastIndex = 0;
   let match: RegExpExecArray | null;
   while ((match = SEGMENT_RE.exec(path)) !== null) {
@@ -62,7 +62,7 @@ export function gffChildStructPath(parentFieldPath: string, index: number): stri
   return `${parentFieldPath}[${index}]`;
 }
 
-export function gffPathKind(path: string): GffPathKind {
+export function gffPathKind(path: string): GFFPathKind {
   if (!path) {
     return "struct";
   }

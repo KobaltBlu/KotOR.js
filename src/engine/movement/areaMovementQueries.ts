@@ -2,7 +2,7 @@ import { Box3, Vector3 } from "@math";
 import type { Area } from "@engine/module/area/Area";
 import type { Creature } from "@engine/module/creature/Creature";
 import type { Door } from "@engine/module/door/Door";
-import type { GameObject } from "@engine/module/gameobject/GameObject";
+import type { GameObject } from "@engine/module/game-object/GameObject";
 import type { AreaRoom } from "@engine/module/area/AreaRoom";
 import type { OdysseyFace3 } from "@engine/render/odyssey";
 import { getPathPersonalSpace, getCreaturePersonalSpace } from "@engine/combat/attackRange";

@@ -7,9 +7,9 @@ import { FileBrowserNode } from "@apps/forge/FileBrowserNode";
 import {
   compareERFBrowserNodes,
   filterERFBrowserNodes,
-  type ErfBrowserSortDir,
-  type ErfBrowserSortKey,
-  type ErfBrowserViewMode,
+  type ERFBrowserSortDir,
+  type ERFBrowserSortKey,
+  type ERFBrowserViewMode,
 } from "@apps/forge/components/tabs/tab-erf-editor/ERFBrowserTypes";
 import { forgeArchivesSettings } from "@apps/forge/settings/forgeEditorsSettings";
 
@@ -31,9 +31,9 @@ export class TabERFEditorState extends TabState {
 
   /** Breadcrumb path from root (inclusive) to the current folder. */
   cwdPath: FileBrowserNode[] = [];
-  viewMode: ErfBrowserViewMode = "details";
-  sortKey: ErfBrowserSortKey = "name";
-  sortDir: ErfBrowserSortDir = "asc";
+  viewMode: ERFBrowserViewMode = "details";
+  sortKey: ERFBrowserSortKey = "name";
+  sortDir: ERFBrowserSortDir = "asc";
   filterQuery: string = "";
   selectedNode: FileBrowserNode | undefined;
   browserGeneration: number = 0;
@@ -202,7 +202,7 @@ export class TabERFEditorState extends TabState {
     return cwd?.data?.archive || this.erf;
   }
 
-  setViewMode(mode: ErfBrowserViewMode) {
+  setViewMode(mode: ERFBrowserViewMode) {
     if (this.viewMode === mode) {
       return;
     }
@@ -211,7 +211,7 @@ export class TabERFEditorState extends TabState {
     this.notifyBrowserChanged();
   }
 
-  setSort(key: ErfBrowserSortKey, dir?: ErfBrowserSortDir) {
+  setSort(key: ERFBrowserSortKey, dir?: ERFBrowserSortDir) {
     const nextDir =
       dir ??
       (this.sortKey === key ? (this.sortDir === "asc" ? "desc" : "asc") : "asc");

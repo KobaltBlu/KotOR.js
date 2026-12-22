@@ -10,7 +10,7 @@ import { ForgeTrigger } from "@apps/forge/module-editor/ForgeTrigger";
 import { ScriptResRefInput } from "@apps/forge/components/script-resref-input/ScriptResRefInput";
 import { ForgeTwoDAIndexField } from "@apps/forge/components/ui";
 import { useForgeHasGameData } from "@apps/forge/helpers/useForgeHasGameData";
-import { clampByte } from "@apps/forge/helpers/utxEditorHelpers";
+import { clampByte } from "@apps/forge/helpers/utxFieldHandlers";
 
 export const TabUTTEditor = function(props: BaseTabProps){
 

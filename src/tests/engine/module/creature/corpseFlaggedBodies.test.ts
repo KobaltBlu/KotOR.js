@@ -9,7 +9,7 @@ import { describe, expect, it, jest } from '@jest/globals';
 jest.mock('@engine/render/gpu/GpuOdysseyModel', () => ({ GpuOdysseyModel: class {} }));
 jest.mock('@engine/render/sceneNode', () => ({ isSceneNode: () => false }));
 jest.mock('@engine/module/Placeable', () => ({ Placeable: class {} }));
-jest.mock('@engine/module/gameobject/GameObject', () => ({ GameObject: class {} }));
+jest.mock('@engine/module/game-object/GameObject', () => ({ GameObject: class {} }));
 jest.mock('@engine/runtime/GameState', () => ({ GameState: {} }));
 jest.mock('@engine/runtime/context', () => ({ getDefaultRuntimeContext: () => ({}) }));
 jest.mock('@engine/module/creature/deathExperience', () => ({ applyDeathExperience: jest.fn() }));

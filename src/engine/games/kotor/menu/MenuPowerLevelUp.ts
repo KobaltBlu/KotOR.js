@@ -12,7 +12,7 @@ import {
   type ForcePowerChooser,
 } from "@engine/rules/forcePowerChart";
 import type { TalentSpell } from "@engine/talents/TalentSpell";
-import { SkillFlowStatus } from "@engine/gui/protoitem/protoItemHelpers";
+import { SkillFlowStatus } from "@engine/gui/proto-item/protoItemVisuals";
 import { guiTextPalette, rgbArgs } from "@engine/gui/guiTextPalette";
 
 /**

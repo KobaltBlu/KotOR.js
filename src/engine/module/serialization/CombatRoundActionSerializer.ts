@@ -1,6 +1,6 @@
 import type { GFFStruct } from '@core/resource/GFFStruct';
 import type { CombatRoundAction } from '@engine/combat/CombatRoundAction';
-import type { GameObject } from '@engine/module/gameobject/GameObject';
+import type { GameObject } from '@engine/module/game-object/GameObject';
 
 /** GFF adapter for actions scheduled within a combat round. */
 export class CombatRoundActionSerializer {

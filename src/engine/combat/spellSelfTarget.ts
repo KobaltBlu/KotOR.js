@@ -1,4 +1,4 @@
-import type { GameObject } from '@engine/module/gameobject/GameObject';
+import type { GameObject } from '@engine/module/game-object/GameObject';
 
 /**
  * Parse spells.2da FORCEHOSTILE / FORCEFRIENDLY cell.

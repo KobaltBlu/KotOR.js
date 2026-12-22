@@ -2,7 +2,7 @@ import { composeObjectWalkmeshLocalToWorld } from "@engine/pathfinding/doorWalkm
 import { Vector3 } from "@math";
 import { getPathPersonalSpace } from "@engine/combat/attackRange";
 import type { Door } from "@engine/module/door/Door";
-import type { GameObject } from "@engine/module/gameobject/GameObject";
+import type { GameObject } from "@engine/module/game-object/GameObject";
 import type { Placeable } from "@engine/module/Placeable";
 import type { OdysseyWalkMesh } from "@engine/odyssey/OdysseyWalkMesh";
 

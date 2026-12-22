@@ -1,5 +1,5 @@
 import { GameState } from "@engine/runtime/GameState";
-import type { GameObject } from "@engine/module/gameobject/GameObject";
+import type { GameObject } from "@engine/module/game-object/GameObject";
 import { DLGObject } from "@engine/dialog/DLGObject";
 import { isCreature } from "@engine/module/guards/isCreature";
 import { isGameObject } from "@engine/module/guards/isGameObject";

@@ -10,7 +10,7 @@ import { EditorFile } from "@apps/forge/EditorFile";
 import { DefaultEditorKind } from "@apps/forge/settings/forgeSettings";
 import {
   SaveAvailNpc,
-  SaveErfKey,
+  SaveERFKey,
   SaveGlobalBoolean,
   SaveGlobalLocation,
   SaveGlobalNumber,
@@ -612,7 +612,7 @@ export const TabSaveGameEditor = function (props: BaseTabProps) {
           <span>Type</span>
           <span className="text-end">Open</span>
         </div>
-        {(doc.erfKeys as SaveErfKey[]).map((key) => (
+        {(doc.erfKeys as SaveERFKey[]).map((key) => (
           <div className="tab-savegame-editor__grid-row tab-savegame-editor__files" key={key.name}>
             <span>{key.name}</span>
             <span className="tab-savegame-editor__muted">{key.ext}</span>

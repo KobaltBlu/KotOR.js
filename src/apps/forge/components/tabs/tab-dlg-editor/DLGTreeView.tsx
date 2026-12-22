@@ -1,7 +1,7 @@
 import React, { memo } from "react";
 import type { ContextMenuItem } from "@apps/forge/components/common/ContextMenu";
-import { ForgeTreeView } from "@apps/forge/components/treeview/ForgeTreeView";
-import { ListItemNode } from "@apps/forge/components/treeview/ListItemNode";
+import { ForgeTreeView } from "@apps/forge/components/tree-view/ForgeTreeView";
+import { ListItemNode } from "@apps/forge/components/tree-view/ListItemNode";
 import { ForgeButton } from "@apps/forge/components/ui";
 import type { ForgeDLG } from "@apps/forge/dlg/ForgeDLG";
 import {

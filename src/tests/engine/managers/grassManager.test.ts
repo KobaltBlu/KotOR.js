@@ -17,7 +17,7 @@ import {
   normalizeGrassProbability,
   pickGrassTextureQuad,
   resolveGrassFaces,
-} from '@engine/managers/grass/grassHelpers';
+} from '@engine/managers/grass/grassDistribution';
 
 jest.mock('@engine/runtime/GameState', () => ({
   GameState: {},
@@ -26,7 +26,7 @@ jest.mock('@engine/runtime/GameState', () => ({
 import { GrassManager } from '@engine/managers/GrassManager';
 import { GrassTrampleField } from '@engine/managers/grass/GrassTrampleField';
 
-describe('grassHelpers', () => {
+describe('grassDistribution', () => {
   test('computeFaceGrassCount scales and stochastically rounds', () => {
     expect(computeFaceGrassCount(2.4, 1, 1, () => 0.5)).toBe(2);
     expect(computeFaceGrassCount(2.4, 1, 1, () => 0.3)).toBe(3);

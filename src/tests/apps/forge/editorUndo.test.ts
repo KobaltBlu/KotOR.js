@@ -28,7 +28,7 @@ jest.mock("@apps/forge/ForgeFileSystem", () => ({
 }));
 
 import { TabState } from "@apps/forge/states/tabs/TabState";
-import { beginUtxFileUpdate } from "@apps/forge/helpers/utxEditorHelpers";
+import { beginUtxFileUpdate } from "@apps/forge/helpers/utxFieldHandlers";
 import { gffFromSnapshot, snapshotGff } from "@apps/forge/helpers/gffUndoSnapshot";
 import { GFFDataType } from "@core/enums/resource/GFFDataType";
 import { GFFField } from "@core/resource/GFFField";

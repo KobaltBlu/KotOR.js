@@ -20,7 +20,7 @@ import {
   readObjectId,
   readResRef,
   readTag,
-} from '@engine/module/serialization/gffHelpers';
+} from '@engine/module/serialization/gffFields';
 import { SwVarTableSerializer } from '@engine/module/serialization/SwVarTableSerializer';
 import { ActionListSerializer } from '@engine/module/serialization/ActionListSerializer';
 import { itemSerializer } from '@engine/module/serialization/ItemSerializer';

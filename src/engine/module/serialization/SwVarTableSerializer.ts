@@ -1,7 +1,7 @@
 import { GFFDataType } from '@core/enums/resource/GFFDataType';
 import { GFFField } from '@core/resource/GFFField';
 import { GFFStruct } from '@core/resource/GFFStruct';
-import type { GffRoot } from '@engine/module/serialization/types';
+import type { GFFRoot } from '@engine/module/serialization/types';
 import { getDefaultRuntimeContext } from '@engine/runtime/context/defaultRuntimeContext';
 
 /** The local variable slots each game keeps: K1 3 boolean words and 8 numbers, TSL 5 and 32. */
@@ -24,7 +24,7 @@ export interface SwVarTableHost {
  * SWVarTable BitArray (DWORDs) + ByteArray (BYTEs), K1 3 + 8 and TSL 5 + 32 — shared by most GIT objects.
  */
 export class SwVarTableSerializer {
-  static deserialize(target: SwVarTableHost, root: GffRoot, options?: { loadByteArray?: boolean }): void {
+  static deserialize(target: SwVarTableHost, root: GFFRoot, options?: { loadByteArray?: boolean }): void {
     if (!root.hasField('SWVarTable')) return;
     const swVarTableStruct = root.getFieldByLabel('SWVarTable').getChildStructs?.()?.[0];
     if (!swVarTableStruct) return;

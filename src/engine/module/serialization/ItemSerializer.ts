@@ -21,7 +21,7 @@ import {
   readResRef,
   readTag,
   readWord,
-} from '@engine/module/serialization/gffHelpers';
+} from '@engine/module/serialization/gffFields';
 import { PositionOrientationTransform } from '@engine/module/serialization/transforms/PositionOrientationTransform';
 import { ItemPropertySerializer } from '@engine/module/serialization/ItemPropertySerializer';
 

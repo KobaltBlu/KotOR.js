@@ -16,7 +16,7 @@ import {
   shuffleInPlace,
   triangleR2Barycentric,
   type GrassFaceSource,
-} from "@engine/managers/grass/grassHelpers";
+} from "@engine/managers/grass/grassDistribution";
 
 /** One grass clump: its basis (right*width, up*height, forward*width, root) and look. */
 export type GrassBladePlacement = {

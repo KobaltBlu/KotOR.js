@@ -13,7 +13,7 @@ import { IClosestPathPointData } from "@engine/interface/engine/pathfinding/IClo
 import type { Area } from "@engine/module/area/Area";
 import { Utility } from "@core/utility/Utility";
 import type { WalkmeshEdge } from "@engine/odyssey/WalkmeshEdge";
-import type { GameObject } from "@engine/module/gameobject/GameObject";
+import type { GameObject } from "@engine/module/game-object/GameObject";
 import { EngineDebugType } from "@engine/enums/engine";
 import { EngineDebugController } from "@engine/runtime/EngineDebugController";
 import { DebugDraw, DebugDrawChannel } from "@engine/debug/DebugDraw";

@@ -5,7 +5,7 @@ import { GameState } from "@engine/runtime/GameState";
 import { IDLGNodeScriptParams } from "@engine/interface/dialog/IDLGNodeScriptParams";
 // import { DialogMessageEntry, DialogMessageManager, FadeOverlayManager, JournalManager, GameObjectManager } from "@engine/managers";
 import type { Creature } from "@engine/module/creature/Creature";
-import type { GameObject } from "@engine/module/gameobject/GameObject";
+import type { GameObject } from "@engine/module/game-object/GameObject";
 // import { NWScript } from "@engine/nwscript/NWScript";
 import { NWScriptInstance } from "@engine/nwscript/NWScriptInstance";
 import { LIPObject } from "@core/resource/LIPObject";

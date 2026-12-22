@@ -41,7 +41,7 @@ import {
   touchHudWanted,
   TouchHudMode,
   INI_TOUCH_HUD,
-} from '@engine/games/mobile-hud/touchHudSetting';
+} from '@engine/games/mobile-hud/touchHudOption';
 
 const inside = (r: { left: number; top: number; width: number; height: number }, w: number, h: number) =>
   r.left >= 0 && r.top >= 0 && r.left + r.width <= w && r.top + r.height <= h;

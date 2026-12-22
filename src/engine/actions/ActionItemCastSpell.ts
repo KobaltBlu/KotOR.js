@@ -9,7 +9,7 @@ import { GameState } from "@engine/runtime/GameState";
 import { GameEngineType } from "@core/enums/engine";
 import type { Item } from "@engine/module/Item";
 import type { Creature } from "@engine/module/creature/Creature";
-import type { GameObject } from "@engine/module/gameobject/GameObject";
+import type { GameObject } from "@engine/module/game-object/GameObject";
 import {
   resolveItemCastTiming,
   resolveDroidUtilityGateMs,

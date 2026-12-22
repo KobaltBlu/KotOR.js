@@ -33,7 +33,7 @@ export * from "@engine/rules";
 export * from "@engine/pathfinding";
 export * from "@engine/talents";
 export * from "@engine/menu/ActionMenuManager";
-export * from "@engine/games/mobile-hud/touchHudSetting";
+export * from "@engine/games/mobile-hud/touchHudOption";
 export * from "@engine/actions/ActionFactory";
 export * from "@engine/effects/GameEffectFactory";
 export * from "@engine/events/GameEventFactory";

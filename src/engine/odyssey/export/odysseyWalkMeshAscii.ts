@@ -1,7 +1,7 @@
 import { OdysseyWalkMeshType } from "@core/enums/odyssey/OdysseyWalkMeshType";
 import type { OdysseyWalkMesh } from "@engine/odyssey/OdysseyWalkMesh";
 import { BinaryReader } from "@core/binary/BinaryReader";
-import { prepareFloat } from "./odysseyModelAsciiHelpers";
+import { prepareFloat } from "./odysseyModelAsciiValues";
 
 /**
  * Odyssey WalkMesh ASCII format (KotOR.js).

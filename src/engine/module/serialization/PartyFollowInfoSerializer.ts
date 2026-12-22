@@ -2,7 +2,7 @@ import { GFFDataType } from '@core/enums/resource/GFFDataType';
 import { GFFField } from '@core/resource/GFFField';
 import { GFFStruct } from '@core/resource/GFFStruct';
 import { GameObjectConstant } from '@core/enums/module/GameObjectConstant';
-import type { GffRoot } from '@engine/module/serialization/types';
+import type { GFFRoot } from '@engine/module/serialization/types';
 import { Vector3 } from "@math";
 
 export interface PartyFollowInfoDto {
@@ -35,7 +35,7 @@ export function createDefaultPartyFollowInfoDto(): PartyFollowInfoDto {
  * Party-member FollowInfo struct ↔ DTO.
  */
 export class PartyFollowInfoSerializer {
-  static read(root: GffRoot): PartyFollowInfoDto | undefined {
+  static read(root: GFFRoot): PartyFollowInfoDto | undefined {
     if (!root.hasField('FollowInfo')) return undefined;
     const followStruct = root.getFieldByLabel('FollowInfo').getChildStructs?.()?.[0];
     if (!followStruct) return undefined;

@@ -45,7 +45,7 @@ import { IAreaDirtLayer, IAreaDirtProperties } from "@core/interface/area/IAreaD
 import { SpellCastInstance } from "@engine/combat/SpellCastInstance";
 import { CombatProjectile } from "@engine/combat/CombatProjectile";
 import { TextSprite3D } from "@engine/render/TextSprite3D";
-import { GameObject } from "@engine/module/gameobject/GameObject";
+import { GameObject } from "@engine/module/game-object/GameObject";
 import { AreaEffect } from "@engine/module/AreaEffect";
 import { AreaCamera } from "@engine/module/area/AreaCamera";
 import { Creature } from "@engine/module/creature/Creature";
@@ -73,7 +73,7 @@ import { ModuleCalendar } from "@engine/module/ModuleCalendar";
 import { ModuleTimeManager } from "@engine/module/ModuleTimeManager";
 import { CorpseCache } from "@engine/module/creature/CorpseCache";
 import { GameLoop } from '@engine/runtime/GameLoop';
-import { AreaGitSerializer } from "@engine/module/serialization/AreaGitSerializer";
+import { AreaGITSerializer } from "@engine/module/serialization/AreaGITSerializer";
 import { AreaMapSerializer } from "@engine/module/serialization/AreaMapSerializer";
 import { AreaDataBootstrap } from "@engine/module/area/AreaDataBootstrap";
 import { AreaInitPipeline } from "@engine/module/area/AreaInitPipeline";
@@ -103,7 +103,7 @@ export const ODYSSEY_LOAD_GIT_OBJECT_ORDER = [
   'cameras',
 ] as const;
 
-export type OdysseyLoadGitObjectStep = (typeof ODYSSEY_LOAD_GIT_OBJECT_ORDER)[number];
+export type OdysseyLoadGITObjectStep = (typeof ODYSSEY_LOAD_GIT_OBJECT_ORDER)[number];
 
 export const ODYSSEY_LOAD_SCENE_OBJECT_ORDER = [
   'creatures',
@@ -2580,7 +2580,7 @@ export class Area extends GameObject {
     gameKey: 'k1' | 'k2' =
       GameState.GameKey == GameEngineType.TSL ? 'k2' : 'k1',
   ): { git: GFFObject, are: GFFObject }{
-    const git = AreaGitSerializer.serialize(this, { gameKey });
+    const git = AreaGITSerializer.serialize(this, { gameKey });
     this.git = git;
     this.are.FileType = 'ARE ';
 

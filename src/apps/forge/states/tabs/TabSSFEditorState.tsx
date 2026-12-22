@@ -5,9 +5,9 @@ import { TabState } from "@apps/forge/states/tabs/TabState";
 import { EditorFile } from "@apps/forge/EditorFile";
 import * as KotOR from "@apps/forge/KotOR";
 import { SSFType } from "@core/enums/resource/SSFType";
-import { normalizeSoundResRef } from "@apps/forge/states/tabs/ssfEditorTlkHelpers";
+import { normalizeSoundResRef } from "@apps/forge/states/tabs/normalizeSoundResRef";
 
-export { normalizeSoundResRef } from "@apps/forge/states/tabs/ssfEditorTlkHelpers";
+export { normalizeSoundResRef } from "@apps/forge/states/tabs/normalizeSoundResRef";
 
 interface SSFUndoSnapshot {
   sound_refs: number[];

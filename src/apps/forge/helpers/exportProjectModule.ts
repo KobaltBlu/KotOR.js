@@ -29,7 +29,7 @@ export interface PackProjectModuleResult {
   erf?: ERFObject;
 }
 
-export interface BuildProjectModuleErfResult {
+export interface BuildProjectModuleERFResult {
   ok: boolean;
   reason?: string;
   filename: string;
@@ -78,7 +78,7 @@ export function shouldPackProjectFile(filepath: string): boolean {
  * Build an in-memory ERF from project files + optional live editor overrides.
  * Used by export and by module editor playable preview.
  */
-export async function buildProjectModuleErf(options: PackProjectModuleOptions): Promise<BuildProjectModuleErfResult> {
+export async function buildProjectModuleErf(options: PackProjectModuleOptions): Promise<BuildProjectModuleERFResult> {
   const filename = modulePackFilename(options.moduleTag, options.projectName);
   const erf = new ERFObject();
   erf.header.fileType = "MOD ";

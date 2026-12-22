@@ -6,7 +6,7 @@ import { CombatMode } from "@core/enums/combat/CombatMode";
 import { ModuleCreatureAnimState } from "@core/enums/module/ModuleCreatureAnimState";
 import { GameState } from "@engine/runtime/GameState";
 import type { Creature } from "@engine/module/creature/Creature";
-import type { GameObject } from "@engine/module/gameobject/GameObject";
+import type { GameObject } from "@engine/module/game-object/GameObject";
 import { getCounterSpellRange } from "@engine/combat/spellRange";
 import { Utility } from "@core/utility/Utility";
 import { isCreature } from "@engine/module/guards/isCreature";

@@ -6,7 +6,7 @@ import { describe, expect, it } from "@jest/globals";
 import { ActionType } from "@core/enums/actions/ActionType";
 import { ActionPauseDialog } from "@engine/actions/ActionPauseDialog";
 import { ActionResumeDialog } from "@engine/actions/ActionResumeDialog";
-import { GameObjectActionService } from "@engine/module/gameobject/GameObjectActionService";
+import { GameObjectActionService } from "@engine/module/game-object/GameObjectActionService";
 
 function makeHost(queue: any[]): any {
   const actionQueue: any = queue;

@@ -1,7 +1,7 @@
 import { GFFDataType } from '@core/enums/resource/GFFDataType';
 import { GFFField } from '@core/resource/GFFField';
 import type { GFFStruct } from '@core/resource/GFFStruct';
-import type { DeserializeContext, GffRoot } from '@engine/module/serialization/types';
+import type { DeserializeContext, GFFRoot } from '@engine/module/serialization/types';
 
 export interface ActionListHost {
   actionQueue: {
@@ -18,7 +18,7 @@ export interface ActionListHost {
 export class ActionListSerializer {
   static deserialize(
     target: ActionListHost,
-    root: GffRoot,
+    root: GFFRoot,
     fromStruct: (struct: GFFStruct) => any | undefined,
   ): void {
     if (target.actionQueue.length) return;
@@ -33,7 +33,7 @@ export class ActionListSerializer {
   /** Hydrate ActionList when DeserializeContext.actionFromStruct is provided. */
   static deserializeFromContext(
     target: ActionListHost,
-    root: GffRoot,
+    root: GFFRoot,
     context?: DeserializeContext,
   ): void {
     if (!context?.actionFromStruct) return;

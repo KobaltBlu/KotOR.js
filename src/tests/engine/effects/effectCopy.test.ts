@@ -23,7 +23,7 @@ import { GameEffect } from '@engine/effects/GameEffect';
 import { EffectLink } from '@engine/effects/EffectLink';
 import { EffectBeam } from '@engine/effects/EffectBeam';
 import { GameEffectDurationType } from '@core/enums/effects/GameEffectDurationType';
-import { GameObjectEffectService } from '@engine/module/gameobject/GameObjectEffectService';
+import { GameObjectEffectService } from '@engine/module/game-object/GameObjectEffectService';
 import { GpuOdysseyModel } from '@engine/render/gpu/GpuOdysseyModel';
 
 function makeHost() {

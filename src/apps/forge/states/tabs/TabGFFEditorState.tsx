@@ -27,8 +27,8 @@ import {
   getGffMemoryClipboard,
   gffFromDocumentJson,
   gffToDocumentJson,
-  GffClipboardPayload,
-  GffDocumentJson,
+  GFFClipboardPayload,
+  GFFDocumentJson,
   insertChildStructAfter,
   insertFieldAfter,
   parseGffClipboardPayload,
@@ -401,7 +401,7 @@ export class TabGFFEditorState extends TabState {
     return true;
   }
 
-  copyPath(path: string): GffClipboardPayload | undefined {
+  copyPath(path: string): GFFClipboardPayload | undefined {
     const node = findGffNode(this.gff?.RootNode, path);
     if (!node) {
       return undefined;
@@ -409,7 +409,7 @@ export class TabGFFEditorState extends TabState {
     if (!isGffField(node) && !isGffStruct(node)) {
       return undefined;
     }
-    const payload: GffClipboardPayload = isGffField(node)
+    const payload: GFFClipboardPayload = isGffField(node)
       ? { kind: "field", field: serializeGffField(node) }
       : { kind: "struct", struct: serializeGffStruct(node) };
     setGffMemoryClipboard(payload);
@@ -555,7 +555,7 @@ export class TabGFFEditorState extends TabState {
     }
   }
 
-  applyDocumentJson(doc: GffDocumentJson): void {
+  applyDocumentJson(doc: GFFDocumentJson): void {
     this.beginMutation();
     this.gff = gffFromDocumentJson(doc);
     this.selectedPath = GFF_ROOT_PATH;

@@ -1,5 +1,5 @@
 import { Vector3 } from "@math";
-import { getSkipIntro } from "@engine/runtime/skipIntroSetting";
+import { getSkipIntro } from "@engine/runtime/skipIntroOption";
 
 import { GameState } from "@engine/runtime/GameState";
 import { AudioEngine } from "@engine/audio";

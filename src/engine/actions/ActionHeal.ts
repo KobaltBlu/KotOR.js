@@ -8,7 +8,7 @@ import { GameEffectType } from "@core/enums/effects/GameEffectType";
 import { SkillType } from "@core/enums/nwscript/SkillType";
 import { GameState } from "@engine/runtime/GameState";
 import type { Item } from "@engine/module/Item";
-import type { GameObject } from "@engine/module/gameobject/GameObject";
+import type { GameObject } from "@engine/module/game-object/GameObject";
 import { Dice } from "@core/utility/Dice";
 
 import { isCreature } from "@engine/module/guards/isCreature";

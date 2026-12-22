@@ -1,5 +1,5 @@
 import type { Area } from "@engine/module/area/Area";
-import { GameObject } from "@engine/module/gameobject/GameObject";
+import { GameObject } from "@engine/module/game-object/GameObject";
 import {
   getDefaultAreaLoadContext,
   type AreaLoadContext,

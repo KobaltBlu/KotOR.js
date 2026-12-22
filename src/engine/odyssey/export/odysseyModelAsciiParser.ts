@@ -38,7 +38,7 @@ import {
   axisAngleToQuaternion,
   parseControllerKeyHeader,
 } from "./odysseyModelAsciiParseMaps";
-import { MdlAsciiParseError, MdlAsciiTokenStream, tokenizeMdlAscii, type AsciiToken } from "./OdysseyModelAsciiTokenizer";
+import { MDLAsciiParseError, MDLAsciiTokenStream, tokenizeMdlAscii, type AsciiToken } from "./OdysseyModelAsciiTokenizer";
 
 const FN_PTR_PC_K1_MODEL = 4273776;
 
@@ -203,7 +203,7 @@ function putStaticController(
 function applyGeometryController(
   node: OdysseyModelNode,
   word: string,
-  s: MdlAsciiTokenStream,
+  s: MDLAsciiTokenStream,
 ): boolean {
   const w = word.toLowerCase();
   if (w === "position") {
@@ -293,7 +293,7 @@ function applyGeometryController(
  * of that line skipped, and missing values left 0. So a "u v 0" texture row
  * or a short row can't shift the rows after it.
  */
-function takeRow(s: MdlAsciiTokenStream, width: number): number[] {
+function takeRow(s: MDLAsciiTokenStream, width: number): number[] {
   const out = new Array<number>(width).fill(0);
   const line = s.peek()?.line;
   let i = 0;
@@ -301,7 +301,7 @@ function takeRow(s: MdlAsciiTokenStream, width: number): number[] {
     const t = s.take();
     if (i < width) {
       const n = Number(t.text);
-      if (!Number.isFinite(n)) throw new MdlAsciiParseError(`Expected number, got '${t.text}'`, t.line);
+      if (!Number.isFinite(n)) throw new MDLAsciiParseError(`Expected number, got '${t.text}'`, t.line);
       out[i++] = n;
     }
   }
@@ -312,7 +312,7 @@ function takeRow(s: MdlAsciiTokenStream, width: number): number[] {
  * The rows of a list keyword: a count on the keyword's line and that many
  * rows, or, with no count, rows up to "endlist".
  */
-function takeRows(s: MdlAsciiTokenStream, keywordLine: number, width: number): number[][] {
+function takeRows(s: MDLAsciiTokenStream, keywordLine: number, width: number): number[][] {
   const rows: number[][] = [];
   const next = s.peek();
   if (next && next.line === keywordLine && Number.isFinite(Number(next.text))) {
@@ -333,7 +333,7 @@ function flatRows(rows: number[][], width: number): Float32Array {
   return out;
 }
 
-function parseSkinWeights(model: OdysseyModel, skin: OdysseyModelNodeSkin, s: MdlAsciiTokenStream, nVerts: number): void {
+function parseSkinWeights(model: OdysseyModel, skin: OdysseyModelNodeSkin, s: MDLAsciiTokenStream, nVerts: number): void {
   skin.weights = new Array(nVerts * 4).fill(0);
   skin.boneIdx = new Array(nVerts * 4).fill(0);
   skin.bone_parts = new Array(17).fill(0);
@@ -383,7 +383,7 @@ export function aabbSplitFlags(node: IOdysseyModelAABBNode): number {
   return dz > 0 ? 4 : 32;
 }
 
-function parseAabbPreorder(s: MdlAsciiTokenStream, faces: OdysseyFace3[]): IOdysseyModelAABBNode | undefined {
+function parseAabbPreorder(s: MDLAsciiTokenStream, faces: OdysseyFace3[]): IOdysseyModelAABBNode | undefined {
   const p = s.peek();
   if (!p || p.text.toLowerCase() === "roomlinks") return undefined;
 
@@ -431,7 +431,7 @@ function parseAabbPreorder(s: MdlAsciiTokenStream, faces: OdysseyFace3[]): IOdys
   return node;
 }
 
-function parseMeshBody(model: OdysseyModel, mesh: OdysseyModelNodeMesh, s: MdlAsciiTokenStream): void {
+function parseMeshBody(model: OdysseyModel, mesh: OdysseyModelNodeMesh, s: MDLAsciiTokenStream): void {
   // Same empty typed buffers as binary mesh read before tverts/faces.
   initMeshGeometryDefaults(mesh);
 
@@ -628,7 +628,7 @@ function syncEmitterFlagsFromNFlags(em: OdysseyModelNodeEmitter): void {
   em.flags.isDepthTexture = !!(nf & F.DEPTH_TEXTURE);
 }
 
-function parseEmitterBody(em: OdysseyModelNodeEmitter, s: MdlAsciiTokenStream): void {
+function parseEmitterBody(em: OdysseyModelNodeEmitter, s: MDLAsciiTokenStream): void {
   em.nFlags = em.nFlags | 0;
   while (!s.eof) {
     const p = s.peek();
@@ -703,7 +703,7 @@ function parseEmitterBody(em: OdysseyModelNodeEmitter, s: MdlAsciiTokenStream): 
   }
 }
 
-function parseLightBody(light: OdysseyModelNodeLight, s: MdlAsciiTokenStream): void {
+function parseLightBody(light: OdysseyModelNodeLight, s: MDLAsciiTokenStream): void {
   while (!s.eof) {
     const p = s.peek();
     if (!p) break;
@@ -744,7 +744,7 @@ function parseLightBody(light: OdysseyModelNodeLight, s: MdlAsciiTokenStream): v
   }
 }
 
-function parseReferenceBody(ref: OdysseyModelNodeReference, s: MdlAsciiTokenStream): void {
+function parseReferenceBody(ref: OdysseyModelNodeReference, s: MDLAsciiTokenStream): void {
   while (!s.eof) {
     const p = s.peek();
     if (!p) break;
@@ -760,7 +760,7 @@ function parseReferenceBody(ref: OdysseyModelNodeReference, s: MdlAsciiTokenStre
   }
 }
 
-function parseDummyBody(node: OdysseyModelNode, s: MdlAsciiTokenStream): void {
+function parseDummyBody(node: OdysseyModelNode, s: MDLAsciiTokenStream): void {
   while (!s.eof) {
     const p = s.peek();
     if (!p) break;
@@ -775,7 +775,7 @@ function parseDummyBody(node: OdysseyModelNode, s: MdlAsciiTokenStream): void {
 }
 
 function parseKeyedList(
-  s: MdlAsciiTokenStream,
+  s: MDLAsciiTokenStream,
   geoNode: OdysseyModelNode | undefined,
   nodeType: number,
   ctrlWord: string,
@@ -880,7 +880,7 @@ function parseKeyedList(
 function parseAnimationNode(
   model: OdysseyModel,
   anim: OdysseyModelAnimation,
-  s: MdlAsciiTokenStream,
+  s: MDLAsciiTokenStream,
   parentAnim: OdysseyModelAnimationNode | undefined,
 ): OdysseyModelAnimationNode {
   s.expectWord("node");
@@ -917,7 +917,7 @@ function parseAnimationNode(
   return an;
 }
 
-function parseAnimation(model: OdysseyModel, s: MdlAsciiTokenStream): void {
+function parseAnimation(model: OdysseyModel, s: MDLAsciiTokenStream): void {
   s.expectWord("newanim");
   const animName = cleanName(s.take().text);
   const geomName = cleanName(s.take().text);
@@ -968,7 +968,7 @@ function flattenAnimNodes(root: OdysseyModelAnimationNode): OdysseyModelAnimatio
   return out;
 }
 
-function parseGeometry(model: OdysseyModel, s: MdlAsciiTokenStream): void {
+function parseGeometry(model: OdysseyModel, s: MDLAsciiTokenStream): void {
   s.expectWord("beginmodelgeom");
   const gn = cleanName(s.take().text);
   model.geometryHeader.modelName = gn;
@@ -1080,7 +1080,7 @@ function parseGeometry(model: OdysseyModel, s: MdlAsciiTokenStream): void {
   }
   if (!root && pending.length) root = pending[0].node;
   if (!root) {
-    throw new MdlAsciiParseError("No root geometry node (no node with parent NULL)", 0);
+    throw new MDLAsciiParseError("No root geometry node (no node with parent NULL)", 0);
   }
   model.rootNode = root;
 }
@@ -1114,13 +1114,13 @@ export function parseOdysseyModelAscii(source: string): OdysseyModel {
   model.names = names;
   model.namesArrayDefinition = { offset: 0, count: names.length, count2: 0 };
 
-  const s = new MdlAsciiTokenStream(tokens);
+  const s = new MDLAsciiTokenStream(tokens);
 
   while (!s.eof && s.peek()!.text.toLowerCase() !== "newmodel") {
     s.pos++;
   }
   if (s.eof) {
-    throw new MdlAsciiParseError("newmodel not found", 0);
+    throw new MDLAsciiParseError("newmodel not found", 0);
   }
 
   while (!s.eof && s.peek()!.text.toLowerCase() !== "beginmodelgeom") {

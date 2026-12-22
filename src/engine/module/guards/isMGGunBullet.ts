@@ -1,4 +1,4 @@
-import type { GameObject } from "@engine/module/gameobject/GameObject";
+import type { GameObject } from "@engine/module/game-object/GameObject";
 import type { MiniGameGunBullet } from "@engine/module/minigame/MiniGameGunBullet";
 import { BitWise } from "@core/utility/BitWise";
 import { GameObjectType } from "@core/enums/module/GameObjectType";

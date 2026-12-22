@@ -2,7 +2,7 @@ import { Node } from "@gpu/scene/Node";
 import { commitWorldTransform } from "@engine/render/worldMatrix";
 import { Box3, Color, Sphere, Vector3 } from "@math";
 import type { Area } from "@engine/module/area/Area";
-import type { GameObject } from "@engine/module/gameobject/GameObject";
+import type { GameObject } from "@engine/module/game-object/GameObject";
 import { IGUIControlText } from "@engine/interface/gui/IGUIControlText";
 import { GUIMaterial } from "@engine/gui/GUIMaterial";
 import { createGuiMesh } from "@engine/gui/guiChrome";

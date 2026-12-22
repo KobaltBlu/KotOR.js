@@ -103,7 +103,7 @@ export const configClientDefaults: Record<string, any> = {
         },
       }
     },
-    NcsInspector: {
+    NCSInspector: {
       layoutMode: 'assembly',
       showFunctions: false,
       showDetails: false,

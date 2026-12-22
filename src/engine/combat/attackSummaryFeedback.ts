@@ -1,7 +1,7 @@
 import { AttackResult } from "@core/enums/combat/AttackResult";
 import { FeebackMessageColor } from "@engine/enums/engine/FeedbackMessageColor";
 import type { Creature } from "@engine/module/creature/Creature";
-import type { GameObject } from "@engine/module/gameobject/GameObject";
+import type { GameObject } from "@engine/module/game-object/GameObject";
 import type { TalentFeat } from "@engine/talents";
 import { formatTlkWithCustoms, tlkText } from "@engine/world/tlkTokens";
 

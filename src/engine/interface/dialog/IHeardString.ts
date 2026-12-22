@@ -1,5 +1,5 @@
 import type { TalkVolume } from "@engine/enums/engine/TalkVolume";
-import type { GameObject } from "@engine/module/gameobject/GameObject";
+import type { GameObject } from "@engine/module/game-object/GameObject";
 
 /**
  * IHeardString interface.

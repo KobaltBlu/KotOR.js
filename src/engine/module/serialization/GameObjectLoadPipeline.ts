@@ -2,7 +2,7 @@ import { GFFObject } from '@core/resource/GFFObject';
 import { ResourceLoader } from '@engine/loaders';
 import { ResourceTypes } from '@core/resource/ResourceTypes';
 import { gffRootOf } from '@engine/module/serialization/types';
-import { readResRef } from '@engine/module/serialization/gffHelpers';
+import { readResRef } from '@engine/module/serialization/gffFields';
 
 export type BlueprintResourceKey =
   | 'utc'
