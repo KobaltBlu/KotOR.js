@@ -116,4 +116,14 @@ describe('client combat mode', () => {
     expect(companion.clientCombatMode).toBe(true);
     expect(FollowerCamera.setCombatCameraActive).not.toHaveBeenCalled();
   });
+
+  it('a target that has left the game does not keep combat mode on', () => {
+    const self = makeCreature(1);
+    const foe = makeCreature(2);
+    self.clientCombatMode = true;
+    self.combatRound.attackTarget = foe;
+    foe.destroyed = true; // walked out of the module after yielding
+    updateClientCombatMode(self);
+    expect(self.clientCombatMode).toBe(false);
+  });
 });
