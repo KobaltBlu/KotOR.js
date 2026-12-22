@@ -101,7 +101,17 @@ async function loadMdl(resref: string | undefined): Promise<OdysseyModel | undef
 export interface AreaViewCpuTimes {
   sync: number;
   objects: number;
-  scene: number;
+  /** Minigame parts, room animators, weather. */
+  animators: number;
+  /** Area and object lights, placeable lightmaps, lens flares. */
+  lights: number;
+  grass: number;
+  /** Animated textures, ring distortion, lightmap bindings. */
+  textures: number;
+  /** Debug lines and the GUI (menus, HUD and their render targets). */
+  gui: number;
+  /** Water ripples and shore foam. */
+  ripples: number;
   planar: number;
   render: number;
   probes: number;
@@ -270,11 +280,13 @@ export class GpuAreaView {
   /**
    * CPU time of the last frame() by stage, in ms. `sync` mirrors the area
    * (rooms, objects added or removed, camera, environment, effects), `objects`
-   * updates the game objects' models, `scene` the rest the frame draws
-   * (room animators, weather, lights, grass, textures, GUI), then planar
-   * reflections, the renderer and the reflection probes.
+   * updates the game objects' models, then the rest the frame draws (room
+   * animators and weather, lights, grass, textures, GUI, water ripples),
+   * planar reflections, the renderer and the reflection probes.
    */
-  readonly cpuTimes: AreaViewCpuTimes = { sync: 0, objects: 0, scene: 0, planar: 0, render: 0, probes: 0 };
+  readonly cpuTimes: AreaViewCpuTimes = {
+    sync: 0, objects: 0, animators: 0, lights: 0, grass: 0, textures: 0, gui: 0, ripples: 0, planar: 0, render: 0, probes: 0,
+  };
   private frameDelta = 0;
   /** Seconds the world advanced this frame: the frame's time, or 0 while the game is paused. */
   private worldDelta = 0;
@@ -740,7 +752,8 @@ export class GpuAreaView {
   /** Draw one frame now (also driven by requestAnimationFrame). */
   frame(): void {
     const cpu = this.cpuTimes;
-    cpu.sync = cpu.objects = cpu.scene = cpu.planar = cpu.render = cpu.probes = 0;
+    cpu.sync = cpu.objects = cpu.animators = cpu.lights = cpu.grass = cpu.textures = cpu.gui = cpu.ripples = 0;
+    cpu.planar = cpu.render = cpu.probes = 0;
     let mark = performance.now();
     // The graphics options' anisotropy, on world and lightmap textures.
     this.renderer.anisotropy = TextureLoader.Anisotropy;
@@ -799,18 +812,33 @@ export class GpuAreaView {
     this.syncMiniGame(area);
     this.updateRoomAnimators(area);
     this.weather.update(area.weather?.visual, this.worldDelta);
+    next = performance.now();
+    cpu.animators = next - mark;
+    mark = next;
     this.updateLights(area);
     this.updatePlaceableLightmaps(area);
     this.updateLensFlares(area);
+    next = performance.now();
+    cpu.lights = next - mark;
+    mark = next;
     this.updateGrass(area);
+    next = performance.now();
+    cpu.grass = next - mark;
+    mark = next;
     this.textures.updateAnimations(this.worldDelta);
     this.ringDistortion?.update(this.worldDelta);
     this.textures.refreshLightmapBindings();
+    next = performance.now();
+    cpu.textures = next - mark;
+    mark = next;
     this.syncDebugLines();
     this.syncGui(true);
+    next = performance.now();
+    cpu.gui = next - mark;
+    mark = next;
     this.updateRipples(area);
     next = performance.now();
-    cpu.scene = next - mark;
+    cpu.ripples = next - mark;
     mark = next;
     this.planar.update(this.renderer, this.camera, this.renderer.visibleBundleGroups, this.canvas.width, this.canvas.height);
     next = performance.now();

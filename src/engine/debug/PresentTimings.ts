@@ -5,12 +5,13 @@ import type { AreaViewCpuTimes } from "@engine/render/gpu/GpuAreaView";
  * The stages of drawing a frame (GameLoop.present), in the order they run.
  *  - poses: animated models pose for the frame (deferred from the ticks)
  *  - matrices: the game's dirty scene roots and GUI settle their matrices
- *  - sync, objects, scene, planar, probes: the area view's stages
+ *  - sync, objects, animators, lights, grass, textures, gui, ripples,
+ *    planar, probes: the area view's stages
  *  - walk, prepare, upload, encode, submit: the renderer's stages
  *  - other: whatever the stages above leave out
  */
 export const PRESENT_STAGES = [
-  'poses', 'matrices', 'sync', 'objects', 'scene', 'planar',
+  'poses', 'matrices', 'sync', 'objects', 'animators', 'lights', 'grass', 'textures', 'gui', 'ripples', 'planar',
   'walk', 'prepare', 'upload', 'encode', 'submit', 'probes', 'other',
 ] as const;
 export type PresentStage = typeof PRESENT_STAGES[number];
@@ -47,10 +48,16 @@ export class PresentTimings {
     if (view && view.render > 0) {
       sums[STAGE_INDEX.sync] += view.sync;
       sums[STAGE_INDEX.objects] += view.objects;
-      sums[STAGE_INDEX.scene] += view.scene;
+      sums[STAGE_INDEX.animators] += view.animators;
+      sums[STAGE_INDEX.lights] += view.lights;
+      sums[STAGE_INDEX.grass] += view.grass;
+      sums[STAGE_INDEX.textures] += view.textures;
+      sums[STAGE_INDEX.gui] += view.gui;
+      sums[STAGE_INDEX.ripples] += view.ripples;
       sums[STAGE_INDEX.planar] += view.planar;
       sums[STAGE_INDEX.probes] += view.probes;
-      known += view.sync + view.objects + view.scene + view.planar + view.probes;
+      known += view.sync + view.objects + view.animators + view.lights + view.grass + view.textures
+        + view.gui + view.ripples + view.planar + view.probes;
       if (render) {
         sums[STAGE_INDEX.walk] += render.walk;
         sums[STAGE_INDEX.prepare] += render.prepare;
