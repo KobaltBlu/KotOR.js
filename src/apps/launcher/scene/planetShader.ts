@@ -1,22 +1,13 @@
 /**
- * The launcher's planet scenes, drawn entirely by a fragment shader.
+ * The launcher's planet scenes, drawn entirely by fragment shaders.
  *
- * uArrival runs from 0 (in hyperspace) to 1 (arrived); at 1 the picture is a
- * still. uScene picks the planet: 0 Taris, 1 Malachor V.
+ * PLANET_FRAGMENT_SHADER is the whole picture. uArrival runs from 0 (in
+ * hyperspace) to 1 (arrived). uScene picks the planet: 0 Taris, 1 Malachor V.
+ * It is too heavy to run all the time, so once arrived it is drawn once more
+ * into two pictures, with and without the parts that glow, and
+ * LIVING_FRAGMENT_SHADER moves gently between those.
  */
-export const PLANET_VERTEX_SHADER = `#version 300 es
-void main(){
-  vec2 p = vec2((gl_VertexID << 1) & 2, gl_VertexID & 2);
-  gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0);
-}`;
-
-export const PLANET_FRAGMENT_SHADER = `#version 300 es
-precision highp float;
-uniform vec2 uResolution;
-uniform float uArrival;
-uniform int uScene;
-out vec4 outColor;
-
+export const NOISE = `
 float hash1(vec3 p){
   p = fract(p * vec3(0.1031, 0.1030, 0.0973));
   p += dot(p, p.yxz + 33.33);
@@ -35,6 +26,72 @@ float noise(vec3 p){
     mix(mix(hash1(i + vec3(0,0,1)), hash1(i + vec3(1,0,1)), f.x), mix(hash1(i + vec3(0,1,1)), hash1(i + vec3(1,1,1)), f.x), f.y),
     f.z);
 }
+`;
+
+export const PLACEMENT = `
+/** Where the arrived planet sits: centre and radius in picture heights. */
+void place(float aspect, out vec2 c, out float r){
+  r = min(0.50, aspect * 0.60);
+  c = vec2(0.5 * aspect - 0.80 * r, aspect < 1.0 ? 0.16 : -0.10);
+}
+vec3 sunlight(bool isTaris){
+  return normalize(isTaris ? vec3(-0.68, 0.56, 0.24) : vec3(-0.62, 0.74, -0.10));
+}
+vec3 tone(vec3 col){
+  return pow(1.0 - exp(-col * 1.25), vec3(0.92));
+}
+`;
+
+const RUBBLE = `
+/** Rubble in a slanted band around Malachor, drifting and tumbling. a is coverage. */
+vec4 rubble(vec2 p, vec2 c, float r, vec3 L, float seconds){
+  vec4 result = vec4(0.0);
+  for(int k = 0; k < 3; k++){
+    float scale = (15.0 - 4.0 * float(k)) / r * 0.52;
+    // Each layer slides along the band at its own pace.
+    vec2 slide = vec2(0.93, -0.37) * r * 0.05 * (1.0 + 0.5 * float(k)) * sin(seconds * 0.06);
+    vec2 q = (p - slide) * scale + 13.0 * float(k);
+    vec2 i = floor(q);
+    vec3 h = hash3(vec3(i, 40.0 + float(k)));
+    vec2 centre = 0.3 + 0.4 * h.xy;
+    vec2 world = (i + centre - 13.0 * float(k)) / scale - c;
+    vec2 band = mat2(0.93, 0.37, -0.37, 0.93) * world / r;
+    float near = exp(-band.y * band.y * 9.0) * exp(-0.22 * dot(band, band));
+    if(h.z > near * 0.55) continue;
+    vec2 d = fract(q) - centre;
+    float size = 0.05 + 0.20 * pow(h.x, 2.5);
+    float turn = seconds * (h.y - 0.5) * 0.22;
+    vec2 own = mat2(cos(turn), sin(turn), -sin(turn), cos(turn)) * d;
+    float ang = atan(own.y, own.x);
+    float edge = size * (0.72 + 0.5 * noise(vec3(cos(ang), sin(ang), h.y * 40.0) * 1.7));
+    float len = length(d);
+    float cover = 1.0 - smoothstep(edge * 0.9, edge, len);
+    if(cover <= 0.0) continue;
+    vec3 n = normalize(vec3(d / edge, sqrt(max(0.0, 1.0 - dot(d, d) / (edge * edge))) + 0.25));
+    n = normalize(n + 1.5 * (vec3(noise(vec3(own / edge * 2.2, h.y * 90.0)), noise(vec3(own / edge * 2.2, h.y * 90.0 + 9.0)), 0.5) - 0.5));
+    vec3 col = vec3(0.34, 0.36, 0.30) * (max(dot(n, L), 0.0) * 1.5 + 0.02) + vec3(0.006, 0.018, 0.009);
+    result = mix(result, vec4(col, 1.0), cover);
+  }
+  return result;
+}
+
+`;
+
+export const PLANET_VERTEX_SHADER = `#version 300 es
+void main(){
+  vec2 p = vec2((gl_VertexID << 1) & 2, gl_VertexID & 2);
+  gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0);
+}`;
+
+export const PLANET_FRAGMENT_SHADER = `#version 300 es
+precision highp float;
+uniform vec2 uResolution;
+uniform float uArrival;
+uniform int uScene;
+uniform bool uKeep; // drawing the pictures to keep, not the screen
+layout(location = 0) out vec4 outColor;
+layout(location = 1) out vec4 outUnlit;
+${NOISE}${PLACEMENT}${RUBBLE}
 float fbm(vec3 p){
   float sum = 0.0, amp = 0.5;
   for(int i = 0; i < 5; i++){ sum += amp * noise(p); p = p * 2.03 + 17.1; amp *= 0.5; }
@@ -96,7 +153,8 @@ vec3 twist(vec3 n, vec3 axis, float reach, float turns){
   return n * cos(a) + cross(axis, n) * sin(a) + axis * dot(axis, n) * (1.0 - cos(a));
 }
 
-vec3 taris(vec3 n, float lit){
+/** glow gets the light that lives: city lights, or the wounds of Malachor. */
+vec3 taris(vec3 n, float lit, out vec3 glow){
   vec3 warp = vec3(fbm(n * 2.4), fbm(n * 2.4 + 5.0), fbm(n * 2.4 + 11.0)) - 0.5;
   float broad = fbm(n * 1.9 + 1.2 * warp + 3.0);
   float mottled = fbm(n * 8.0 + 2.0 * warp);
@@ -127,12 +185,12 @@ vec3 taris(vec3 n, float lit){
   float points = smoothstep(0.64, 0.92, noise(n * 270.0)) + smoothstep(0.66, 0.94, noise(n * 430.0 + 5.0));
   float density = web * (0.35 + 0.65 * sprawl) + 0.42 * sprawl * mottled;
   float dark = 1.0 - smoothstep(-0.10, 0.20, lit);
-  vec3 night = (vec3(1.0, 0.80, 0.52) * points * density * 2.3 + vec3(0.62, 0.40, 0.20) * density * grain * 0.42) * dark * (1.0 - 0.75 * cloud);
+  glow = (vec3(1.0, 0.80, 0.52) * points * density * 2.3 + vec3(0.62, 0.40, 0.20) * density * grain * 0.42) * dark * (1.0 - 0.75 * cloud);
 
-  return land * vec3(1.75, 1.80, 1.75) * smoothstep(-0.12, 0.80, lit) + night + vec3(0.003, 0.007, 0.009);
+  return land * vec3(1.75, 1.80, 1.75) * smoothstep(-0.12, 0.80, lit) + vec3(0.003, 0.007, 0.009);
 }
 
-vec3 malachor(vec3 n, float lit){
+vec3 malachor(vec3 n, float lit, out vec3 glow){
   vec3 warp = vec3(fbm(n * 3.0), fbm(n * 3.0 + 5.0), fbm(n * 3.0 + 11.0)) - 0.5;
   vec3 plate = cells(n * 1.9 + 1.5 * warp + 2.0);
   vec3 shard = cells(n * 6.5 + 2.2 * warp);
@@ -147,7 +205,7 @@ vec3 malachor(vec3 n, float lit){
   float wound = line(plate.x, 0.012 + 0.11 * torn * rough);
   float hair = line(shard.x, 0.018 + 0.02 * torn) * torn * (1.0 - smoothstep(0.05, 0.42, plate.x));
   float heat = pow(wound, 1.6) * (0.25 + 0.95 * torn);
-  vec3 glow = vec3(0.16, 0.62, 0.24) * heat + vec3(0.70, 0.98, 0.58) * pow(wound, 6.0) * torn;
+  glow = vec3(0.16, 0.62, 0.24) * heat + vec3(0.70, 0.98, 0.58) * pow(wound, 6.0) * torn;
   glow += vec3(0.12, 0.42, 0.17) * hair * 0.7;
   glow += vec3(0.018, 0.075, 0.03) * line(plate.x, 0.5) * torn;
 
@@ -155,50 +213,23 @@ vec3 malachor(vec3 n, float lit){
   float storm = smoothstep(0.42, 0.72, swirl) * (1.0 - 0.55 * torn);
   float light = smoothstep(-0.06, 0.8, lit);
   vec3 body = mix(rock, vec3(0.40, 0.47, 0.36) * (0.5 + 0.9 * swirl), storm * 0.8) * light * vec3(1.9, 2.1, 1.7);
-  return body + glow * (1.0 - 0.8 * storm) * (0.45 + 0.8 * fine) + vec3(0.003, 0.008, 0.005);
-}
-
-/** Rubble in a slanted band around Malachor. a is coverage. */
-vec4 rubble(vec2 p, vec2 c, float r, vec3 L){
-  vec4 result = vec4(0.0);
-  for(int k = 0; k < 3; k++){
-    float scale = (15.0 - 4.0 * float(k)) / r * 0.52;
-    vec2 q = p * scale + 13.0 * float(k);
-    vec2 i = floor(q);
-    vec3 h = hash3(vec3(i, 40.0 + float(k)));
-    vec2 centre = 0.3 + 0.4 * h.xy;
-    vec2 world = (i + centre - 13.0 * float(k)) / scale - c;
-    vec2 band = mat2(0.93, 0.37, -0.37, 0.93) * world / r;
-    float near = exp(-band.y * band.y * 9.0) * exp(-0.22 * dot(band, band));
-    if(h.z > near * 0.55) continue;
-    vec2 d = fract(q) - centre;
-    float size = 0.05 + 0.20 * pow(h.x, 2.5);
-    float ang = atan(d.y, d.x);
-    float edge = size * (0.72 + 0.5 * noise(vec3(cos(ang), sin(ang), h.y * 40.0) * 1.7));
-    float len = length(d);
-    float cover = 1.0 - smoothstep(edge * 0.9, edge, len);
-    if(cover <= 0.0) continue;
-    vec3 n = normalize(vec3(d / edge, sqrt(max(0.0, 1.0 - dot(d, d) / (edge * edge))) + 0.25));
-    n = normalize(n + 1.5 * (vec3(noise(vec3(d / edge * 2.2, h.y * 90.0)), noise(vec3(d / edge * 2.2, h.y * 90.0 + 9.0)), 0.5) - 0.5));
-    vec3 col = vec3(0.34, 0.36, 0.30) * (max(dot(n, L), 0.0) * 1.5 + 0.02) + vec3(0.006, 0.018, 0.009);
-    result = mix(result, vec4(col, 1.0), cover);
-  }
-  return result;
+  glow *= (1.0 - 0.8 * storm) * (0.45 + 0.8 * fine);
+  return body + vec3(0.003, 0.008, 0.005);
 }
 
 void main(){
   float aspect = uResolution.x / uResolution.y;
   vec2 p = (gl_FragCoord.xy - 0.5 * uResolution) / uResolution.y;
 
-  float full = min(0.50, aspect * 0.60);
-  vec2 c = vec2(0.5 * aspect - 0.80 * full, aspect < 1.0 ? 0.16 : -0.10);
+  vec2 c; float full;
+  place(aspect, c, full);
   float speed = pow(1.0 - uArrival, 1.6);
   float r = full * mix(0.015, 1.0, pow(uArrival, 3.0));
   bool isTaris = uScene == 0;
-  vec3 L = normalize(isTaris ? vec3(-0.68, 0.56, 0.24) : vec3(-0.62, 0.74, -0.10));
+  vec3 L = sunlight(isTaris);
   vec3 air = isTaris ? vec3(0.46, 0.44, 0.88) : vec3(0.50, 0.80, 0.50);
 
-  vec3 col = stars(p - c, speed);
+  vec3 col = vec3(0.0), light = stars(p - c, speed);
   float haze = fbm(vec3(p * 1.7, isTaris ? 2.0 : 8.0));
   col += (isTaris ? vec3(0.040, 0.038, 0.085) : vec3(0.025, 0.075, 0.045)) * smoothstep(0.35, 0.8, haze) * (1.0 - speed);
 
@@ -216,19 +247,54 @@ void main(){
     float tilt = isTaris ? 0.25 : 0.45;
     vec3 n = vec3(view.x * cos(tilt) - view.y * sin(tilt), view.x * sin(tilt) + view.y * cos(tilt), view.z);
     float lit = dot(view, L);
-    vec3 body = isTaris ? taris(n, lit) : malachor(n, lit);
+    vec3 glow;
+    vec3 body = isTaris ? taris(n, lit, glow) : malachor(n, lit, glow);
     float rim = pow(1.0 - view.z, 3.2);
     vec3 rimColor = isTaris ? vec3(0.34, 0.58, 0.72) : air;
     body += rimColor * rim * ((isTaris ? 0.14 : 0.03) + 0.86 * smoothstep(-0.25, 0.7, lit));
     col = mix(col, body, disc);
+    light = mix(light, glow, disc);
   }
-  if(!isTaris){
-    vec4 rocks = rubble(p, c, r, L);
-    col = mix(col, rocks.rgb, rocks.a * (1.0 - speed));
+  vec3 all = col + light;
+  if(!isTaris && !uKeep){
+    vec4 rocks = rubble(p, c, r, L, 0.0);
+    all = mix(all, rocks.rgb, rocks.a * (1.0 - speed));
   }
 
-  col = 1.0 - exp(-col * 1.25);
-  col = pow(col, vec3(0.92));
-  col += (hash1(vec3(gl_FragCoord.xy, 1.0)) - 0.5) / 255.0;
+  float grain = (hash1(vec3(gl_FragCoord.xy, 1.0)) - 0.5) / 255.0;
+  outColor = vec4(tone(all) + grain, 1.0);
+  outUnlit = vec4(tone(col) + grain, 1.0);
+}`;
+
+export const LIVING_FRAGMENT_SHADER = `#version 300 es
+precision highp float;
+uniform vec2 uResolution;
+uniform float uSeconds;
+uniform int uScene;
+uniform sampler2D uLit;
+uniform sampler2D uUnlit;
+out vec4 outColor;
+${NOISE}${PLACEMENT}${RUBBLE}
+void main(){
+  ivec2 at = ivec2(gl_FragCoord.xy);
+  vec3 lit = texelFetch(uLit, at, 0).rgb, unlit = texelFetch(uUnlit, at, 0).rgb;
+  float aspect = uResolution.x / uResolution.y;
+  vec2 p = (gl_FragCoord.xy - 0.5 * uResolution) / uResolution.y;
+  vec2 c; float r;
+  place(aspect, c, r);
+  vec2 d = (p - c) / r;
+  bool isTaris = uScene == 0;
+
+  // Swings around the still picture, and starts from it.
+  float swing;
+  if(dot(d, d) > 1.0) swing = 0.9 * (noise(vec3(p * 45.0, uSeconds * 0.7)) - 0.5);
+  else if(isTaris) swing = 0.8 * (noise(vec3(d * 55.0, uSeconds * 0.6)) - 0.5);
+  else swing = 0.22 * sin(uSeconds * 0.7) + 1.2 * (noise(vec3(d * 2.6, uSeconds * 0.22)) - 0.5);
+  vec3 col = lit + (lit - unlit) * swing * smoothstep(0.0, 3.0, uSeconds);
+
+  if(!isTaris){
+    vec4 rocks = rubble(p, c, r, sunlight(false), uSeconds);
+    col = mix(col, tone(rocks.rgb), rocks.a);
+  }
   outColor = vec4(col, 1.0);
 }`;

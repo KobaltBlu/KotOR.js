@@ -80,12 +80,69 @@ html, body {
   pointer-events: none;
 }
 
+.planet-scene[hidden] {
+  display: none;
+}
+
 .planet-scene.taris {
   background: radial-gradient(circle at 85% 30%, #2f5f58 0%, #0b1a20 45%, #000 75%);
 }
 
 .planet-scene.malachor {
   background: radial-gradient(circle at 85% 30%, #24452e 0%, #0b140e 45%, #000 75%);
+}
+
+// Sized and placed from the planet's radius, which the scene shader sets the same way.
+.orbiting-ship {
+  --radius: min(50vh, 60vw);
+  position: fixed;
+  // Kept clear of the menu on the left and the trailer above.
+  top: max(48vh, 465px);
+  left: max(245px, calc(100vw - var(--radius) * 2.42));
+  width: calc(var(--radius) * 1.3);
+  height: auto;
+  z-index: -1;
+  pointer-events: none;
+  // Makes up for the page fading to black towards the bottom.
+  filter: brightness(1.05) contrast(1.05) saturate(0.9);
+  visibility: hidden;
+}
+
+// Drops out of hyperspace once the planet has arrived, then floats.
+.orbiting-ship.arriving {
+  visibility: visible;
+  animation:
+    ship-arrival 0.45s cubic-bezier(0.1, 0.8, 0.2, 1) 1.15s backwards,
+    ship-float 16s ease-in-out 1.6s infinite alternate;
+}
+
+// Upright screens have no room beside the planet, so the ship sits below it.
+@media (max-aspect-ratio: 1/1) {
+  .orbiting-ship {
+    top: 60vh;
+    left: 12vw;
+    width: 76vw;
+  }
+}
+
+@keyframes ship-arrival {
+  from {
+    opacity: 0;
+    transform: translate(-70%, 28%) scale(1.8, 1.2);
+  }
+}
+
+@keyframes ship-float {
+  to {
+    translate: 1.4% -3%;
+    rotate: -0.5deg;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .orbiting-ship.arriving {
+    animation: none;
+  }
 }
 
 div#container:before {

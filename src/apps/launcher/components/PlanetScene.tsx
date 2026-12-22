@@ -1,90 +1,134 @@
-import React, { useEffect, useRef } from "react";
-import { PLANET_FRAGMENT_SHADER, PLANET_VERTEX_SHADER } from "@apps/launcher/scene/planetShader";
+import React, { useEffect, useRef, useState } from "react";
+import { PlanetRenderer, ShipBox } from "@apps/launcher/scene/PlanetRenderer";
 
 export type PlanetSceneName = 'taris' | 'malachor';
 
 const SCENE_INDEX: Record<PlanetSceneName, number> = { taris: 0, malachor: 1 };
 const ARRIVAL_MS = 1300;
+/** What moves after the arrival is slow, so it needs few frames. */
+const LIVING_FRAME_MS = 1000 / 30;
+/** The ship is in place this long after the planet, and then opens fire. */
+const FIRST_SHOT_SECONDS = 0.8;
+/** A moment of the attack to show people who want no movement. */
+const STILL_ATTACK_SECONDS = 21.2;
 
-function createProgram(gl: WebGL2RenderingContext): WebGLProgram | undefined {
-  const program = gl.createProgram();
-  if(!program) return undefined;
-  for(const [type, source] of [[gl.VERTEX_SHADER, PLANET_VERTEX_SHADER], [gl.FRAGMENT_SHADER, PLANET_FRAGMENT_SHADER]] as const){
-    const shader = gl.createShader(type);
-    if(!shader) return undefined;
-    gl.shaderSource(shader, source);
-    gl.compileShader(shader);
-    gl.attachShader(program, shader);
-    gl.deleteShader(shader);
+/** Building the shaders takes a moment, so a canvas keeps its renderer between scenes. */
+const renderers = new WeakMap<WebGL2RenderingContext, PlanetRenderer>();
+
+function getRenderer(gl: WebGL2RenderingContext): PlanetRenderer {
+  let renderer = renderers.get(gl);
+  if(!renderer){
+    renderer = new PlanetRenderer(gl);
+    renderers.set(gl, renderer);
   }
-  gl.linkProgram(program);
-  if(!gl.getProgramParameter(program, gl.LINK_STATUS)){
-    if(!gl.isContextLost()) console.error('PlanetScene', gl.getProgramInfoLog(program));
-    return undefined;
-  }
-  return program;
-}
-
-/** Compiling takes a moment, so a canvas keeps its program between scenes. */
-const programs = new WeakMap<WebGL2RenderingContext, WebGLProgram>();
-
-function getProgram(gl: WebGL2RenderingContext): WebGLProgram | undefined {
-  const existing = programs.get(gl);
-  if(existing) return existing;
-  const program = createProgram(gl);
-  if(program) programs.set(gl, program);
-  return program;
+  return renderer;
 }
 
 /**
- * A game's backdrop: the stars streak past, the planet arrives, and the picture
- * then holds still, so nothing is drawn while the launcher sits open. Without
- * WebGL the canvas stays empty and the gradient behind it shows.
+ * A game's backdrop: the stars streak past, the planet arrives, and from then on
+ * only its glow and what floats around it move, slowly. Over Taris a ship then
+ * opens fire. Without WebGL the canvas
+ * stays empty and the gradient behind it shows.
+ *
+ * Keep it mounted for apps without a scene: it hides, and is ready when needed.
  */
-export const PlanetScene = function({ scene }: { scene: PlanetSceneName }){
+export const PlanetScene = function({ scene }: { scene?: PlanetSceneName }){
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const shipRef = useRef<HTMLImageElement>(null);
+  const [arriving, setArriving] = useState(false);
 
   useEffect(() => {
     const canvas = canvasRef.current;
     const gl = canvas?.getContext('webgl2', { alpha: true, antialias: false, depth: false });
-    if(!canvas || !gl) return;
+    if(!scene || !canvas || !gl) return;
 
-    let program = getProgram(gl);
+    const index = SCENE_INDEX[scene];
+    const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    let renderer = getRenderer(gl);
     let frame = 0;
     let arrived = false;
+    let seconds = 0;
+    let ship: ShipBox | undefined;
 
-    const draw = (arrival: number) => {
-      if(!program || gl.isContextLost()) return;
-      // The moving frames are drawn at normal density, the still at full.
-      const density = arrival < 1 ? 1 : Math.min(window.devicePixelRatio || 1, 2);
+    const resize = (density: number) => {
       const width = Math.max(1, Math.round(canvas.clientWidth * density));
       const height = Math.max(1, Math.round(canvas.clientHeight * density));
       if(canvas.width !== width || canvas.height !== height){
         canvas.width = width;
         canvas.height = height;
       }
-      gl.viewport(0, 0, width, height);
-      gl.useProgram(program);
-      gl.uniform2f(gl.getUniformLocation(program, 'uResolution'), width, height);
-      gl.uniform1f(gl.getUniformLocation(program, 'uArrival'), arrival);
-      gl.uniform1i(gl.getUniformLocation(program, 'uScene'), SCENE_INDEX[scene]);
-      gl.drawArrays(gl.TRIANGLES, 0, 3);
+    };
+
+    const drawLiving = () => {
+      renderer.live(index, seconds);
+      if(ship) renderer.bombard(ship, still ? STILL_ATTACK_SECONDS : seconds - FIRST_SHOT_SECONDS);
+    };
+
+    // The guns are found from where the layout puts the ship, not where it has floated to.
+    const findShip = () => {
+      const image = shipRef.current;
+      const density = canvas.width / canvas.clientWidth;
+      ship = image ? {
+        left: image.offsetLeft * density,
+        top: image.offsetTop * density,
+        width: image.offsetWidth * density,
+        height: image.offsetHeight * density,
+      } : undefined;
+    };
+
+    // The moving frames of the arrival are drawn at normal density, the rest at full.
+    const settle = () => {
+      if(gl.isContextLost()) return;
+      resize(Math.min(window.devicePixelRatio || 1, 2));
+      findShip();
+      renderer.keep(index);
+      drawLiving();
     };
 
     let start: number | undefined;
-    const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    const tick = (now: number) => {
-      start ??= now;
+    const arrive = (now: number) => {
+      if(!renderer.isReady()){
+        frame = requestAnimationFrame(arrive);
+        return;
+      }
+      if(start === undefined){
+        start = now;
+        setArriving(true);
+      }
       const t = still ? 1 : Math.min(1, (now - start) / ARRIVAL_MS);
-      arrived = t >= 1;
-      draw(1 - Math.pow(1 - t, 3));
-      if(!arrived) frame = requestAnimationFrame(tick);
+      if(t < 1){
+        resize(1);
+        renderer.arrive(index, 1 - Math.pow(1 - t, 3));
+        frame = requestAnimationFrame(arrive);
+        return;
+      }
+      arrived = true;
+      settle();
+      if(!still) frame = requestAnimationFrame(live);
     };
-    frame = requestAnimationFrame(tick);
 
-    const redraw = () => { if(arrived) draw(1); };
+    let last: number | undefined;
+    const live = (now: number) => {
+      frame = requestAnimationFrame(live);
+      last ??= now;
+      if(now - last < LIVING_FRAME_MS - 2) return;
+      // A hidden tab stops drawing; carry on from where it was.
+      seconds += Math.min(now - last, 100) / 1000;
+      last = now;
+      if(!gl.isContextLost()) drawLiving();
+    };
+    frame = requestAnimationFrame(arrive);
+
+    const redraw = () => { if(arrived) settle(); };
     const onLost = (e: Event) => e.preventDefault();
-    const onRestored = () => { programs.delete(gl); program = getProgram(gl); redraw(); };
+    const onRestored = () => {
+      renderers.delete(gl);
+      renderer = getRenderer(gl);
+      cancelAnimationFrame(frame);
+      arrived = false;
+      start = undefined;
+      frame = requestAnimationFrame(arrive);
+    };
     const resizeObserver = new ResizeObserver(redraw);
     resizeObserver.observe(canvas);
     canvas.addEventListener('webglcontextlost', onLost);
@@ -92,11 +136,16 @@ export const PlanetScene = function({ scene }: { scene: PlanetSceneName }){
 
     return () => {
       cancelAnimationFrame(frame);
+      setArriving(false);
+      renderer.forget();
       resizeObserver.disconnect();
       canvas.removeEventListener('webglcontextlost', onLost);
       canvas.removeEventListener('webglcontextrestored', onRestored);
     };
   }, [scene]);
 
-  return <canvas ref={canvasRef} className={`planet-scene ${scene}`} aria-hidden="true"></canvas>;
+  return <>
+    <canvas ref={canvasRef} className={`planet-scene ${scene ?? ''}`} hidden={!scene} aria-hidden="true"></canvas>
+    {scene === 'taris' && <img ref={shipRef} className={`orbiting-ship ${arriving ? 'arriving' : ''}`} src="./images/sith-capital-ship.webp" width={1400} height={497} alt="" />}
+  </>;
 };

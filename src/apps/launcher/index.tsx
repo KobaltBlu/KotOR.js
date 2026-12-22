@@ -174,7 +174,7 @@ const App = function() {
   return (
     <>
       <div id="container" className={`${appReady ? 'ready': ''} ${discordWidgetOpen ? 'discord_widget_open' : ''} ${profilesDrawerOpen ? 'profiles_drawer_open' : ''}`} style={{'backgroundImage': backgroundImageValue ? `url("${backgroundImageValue}")` : 'none'}}>
-        {selectedProfileValue?.scene && <PlanetScene scene={selectedProfileValue.scene} />}
+        <PlanetScene scene={selectedProfileValue?.scene} />
         <div className="launcher-menu">
           <h1 className="sr-only">KotOR.js Web Launcher</h1>
           <div className="launcher-menu-background"></div>
