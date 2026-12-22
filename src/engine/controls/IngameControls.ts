@@ -48,7 +48,7 @@ import { EngineModeController } from '@engine/runtime/EngineModeController';
 import { GameplayCapture } from '@engine/render/GameplayCapture';
 import { ingameMouseLookY, isCombatMovementBlocked } from "@engine/controls/gameplayOptions";
 import { isGameKeyTarget } from "@engine/controls/gameKeyTarget";
-import { gameConsole, isConsoleToggleKey } from "@engine/console/GameConsole";
+import { gameConsole, isConsoleToggleKey, isDebugMenuKey } from "@engine/console/GameConsole";
 
 function ensurePlayerControl(creature: { playerControl?: ReturnType<typeof createPlayerCamRelativeState> }){
   if(!creature.playerControl){
@@ -275,9 +275,9 @@ export class IngameControls {
     });
 
     window.addEventListener('keydown', (e: KeyboardEvent) => {
-      // The console key works from anywhere, the debug menu's own fields included.
+      // The console and debug menu keys work from anywhere, the debug menu's own fields included.
       const languageId = GameState.TLKManager?.TLKObject?.LanguageID ?? 0;
-      if(!isGameKeyTarget(e.target, this.element) && !isConsoleToggleKey(e, languageId)) return;
+      if(!isGameKeyTarget(e.target, this.element) && !isConsoleToggleKey(e, languageId) && !isDebugMenuKey(e)) return;
       // The console takes its own keys (all of them while its command line is open).
       if(gameConsole().handleKeyDown(e)){
         e.preventDefault();

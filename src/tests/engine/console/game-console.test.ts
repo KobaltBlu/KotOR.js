@@ -1,8 +1,9 @@
 /**
  * @jest-environment node
  *
- * The console key opens the debug menu at any time; with cheats on it also
- * opens the command line, which takes every key until Enter or Escape.
+ * Shift and the console key open the debug menu at any time. The console key
+ * alone opens the command line while cheats are on, which takes every key
+ * until Enter or Escape. The two open and close on their own.
  */
 import { afterEach, describe, expect, it, jest } from '@jest/globals';
 import { GameConsoleController, INI_ENABLE_CHEATS } from '@engine/console/GameConsole';
@@ -20,8 +21,10 @@ function ini(enableCheats: number){
   return values;
 }
 
-const press = (key: string, code = '') =>
-  ({ key, code, repeat: false, ctrlKey: false, altKey: false, metaKey: false }) as KeyboardEvent;
+const press = (key: string, code = '', shiftKey = false) =>
+  ({ key, code, repeat: false, ctrlKey: false, altKey: false, metaKey: false, shiftKey }) as KeyboardEvent;
+const consoleKey = () => press('`', 'Backquote');
+const menuKey = () => press('~', 'Backquote', true);
 const typeText = (c: GameConsoleController, text: string) => { for(const ch of text) expect(c.handleKeyDown(press(ch))).toBe(true); };
 
 afterEach(() => {
@@ -30,12 +33,15 @@ afterEach(() => {
 });
 
 describe('GameConsole', () => {
-  it('opens only the debug menu while cheats are off, and leaves the game its keys', () => {
+  it('leaves the console key to the game while cheats are off; Shift opens the debug menu', () => {
     ini(0);
     const c = new GameConsoleController();
     const seen: boolean[] = [];
     c.onChange((open) => seen.push(open));
-    expect(c.handleKeyDown(press('`', 'Backquote'))).toBe(true);
+    expect(c.handleKeyDown(consoleKey())).toBe(false);
+    expect(c.lineActive).toBe(false);
+    expect(c.open).toBe(false);
+    expect(c.handleKeyDown(menuKey())).toBe(true);
     expect(c.open).toBe(true);
     expect(c.lineActive).toBe(false);
     expect(c.handleKeyDown(press('w'))).toBe(false);
@@ -43,17 +49,61 @@ describe('GameConsole', () => {
     expect(seen).toEqual([true, false]);
   });
 
+  it('opens the command line without the debug menu', () => {
+    ini(1);
+    const c = new GameConsoleController();
+    const seen: boolean[] = [];
+    c.onChange((open) => seen.push(open));
+    expect(c.handleKeyDown(consoleKey())).toBe(true);
+    expect(c.lineActive).toBe(true);
+    expect(c.open).toBe(false);
+    expect(c.handleKeyDown(consoleKey())).toBe(true);
+    expect(c.lineActive).toBe(false);
+    expect(seen).toEqual([]);
+  });
+
+  it('keeps the menu and the line apart: Escape closes the line first, then the menu', () => {
+    ini(1);
+    const c = new GameConsoleController();
+    c.handleKeyDown(menuKey());
+    c.handleKeyDown(consoleKey());
+    expect(c.open).toBe(true);
+    expect(c.lineActive).toBe(true);
+    // Shift with the console key works the menu from the line instead of typing a tilde.
+    c.handleKeyDown(menuKey());
+    expect(c.open).toBe(false);
+    expect(c.line.text).toBe('');
+    c.handleKeyDown(menuKey());
+    c.handleKeyDown(press('Escape'));
+    expect(c.lineActive).toBe(false);
+    expect(c.open).toBe(true);
+    c.handleKeyDown(press('Escape'));
+    expect(c.open).toBe(false);
+  });
+
+  it('closes the line when cheats are turned off', () => {
+    ini(1);
+    const c = new GameConsoleController();
+    c.handleKeyDown(consoleKey());
+    typeText(c, 'heal');
+    c.setCheatsEnabled(false);
+    expect(c.lineActive).toBe(false);
+    expect(c.line.text).toBe('');
+    c.setCheatsEnabled(true);
+    expect(c.lineActive).toBe(false);
+  });
+
   it('runs a typed line on Enter, shows it, and closes', () => {
     ini(1);
     const run = jest.spyOn(CheatConsoleManager, 'processCommand').mockReturnValue({ text: 'done' });
     const c = new GameConsoleController();
-    c.handleKeyDown(press('`', 'Backquote'));
+    c.handleKeyDown(consoleKey());
     expect(c.lineActive).toBe(true);
     typeText(c, 'heal');
     expect(c.line.text).toBe('heal');
     c.handleKeyDown(press('Enter'));
     expect(run).toHaveBeenCalledWith('heal');
-    expect(c.open).toBe(false);
+    expect(c.lineActive).toBe(false);
     // As in the game, the line posted at column 2 touches the "* " before it and takes its place.
     expect(consolePosts.posts.map((p) => [p.text, p.column, p.row])).toEqual([['heal', 2, 0], ['done', 0, 1]]);
   });
@@ -62,18 +112,18 @@ describe('GameConsole', () => {
     ini(1);
     const run = jest.spyOn(CheatConsoleManager, 'processCommand');
     const c = new GameConsoleController();
-    c.handleKeyDown(press('`', 'Backquote'));
+    c.handleKeyDown(consoleKey());
     typeText(c, 'turbo');
     c.handleKeyDown(press('Escape'));
     expect(run).not.toHaveBeenCalled();
-    expect(c.open).toBe(false);
+    expect(c.lineActive).toBe(false);
     expect(c.line.text).toBe('');
   });
 
   it('completes on Tab and lists the matches', () => {
     ini(1);
     const c = new GameConsoleController();
-    c.handleKeyDown(press('`', 'Backquote'));
+    c.handleKeyDown(consoleKey());
     typeText(c, 'givec');
     c.handleKeyDown(press('Tab'));
     expect(c.line.text).toBe('givec');

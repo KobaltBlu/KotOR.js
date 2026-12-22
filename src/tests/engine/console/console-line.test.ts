@@ -7,7 +7,7 @@
 import { describe, expect, it } from '@jest/globals';
 import { ConsoleLine, CONSOLE_LINE_MAX } from '@engine/console/ConsoleLine';
 import { PostedStrings } from '@engine/console/PostedStrings';
-import { isConsoleToggleKey, parseEnableCheats } from '@engine/console/GameConsole';
+import { isConsoleToggleKey, isDebugMenuKey, parseEnableCheats } from '@engine/console/GameConsole';
 
 describe('ConsoleLine', () => {
   it('types at the caret and backspaces before it', () => {
@@ -73,7 +73,7 @@ describe('PostedStrings', () => {
 
 describe('isConsoleToggleKey', () => {
   const key = (code: string, mods: Partial<KeyboardEvent> = {}) =>
-    ({ code, key: '', ctrlKey: false, altKey: false, metaKey: false, ...mods }) as KeyboardEvent;
+    ({ code, key: '', ctrlKey: false, altKey: false, metaKey: false, shiftKey: false, ...mods }) as KeyboardEvent;
 
   it('is the key left of 1, whatever the layout prints on it', () => {
     expect(isConsoleToggleKey(key('Backquote'))).toBe(true);
@@ -85,6 +85,23 @@ describe('isConsoleToggleKey', () => {
   it('is Ctrl+C for Polish text', () => {
     expect(isConsoleToggleKey(key('KeyC', { ctrlKey: true }), 5)).toBe(true);
     expect(isConsoleToggleKey(key('Backquote'), 5)).toBe(false);
+  });
+
+  it('leaves Shift to the debug menu', () => {
+    expect(isConsoleToggleKey(key('Backquote', { shiftKey: true }))).toBe(false);
+    expect(isConsoleToggleKey(key('KeyC', { ctrlKey: true, shiftKey: true }), 5)).toBe(false);
+  });
+});
+
+describe('isDebugMenuKey', () => {
+  const key = (code: string, mods: Partial<KeyboardEvent> = {}) =>
+    ({ code, key: '', ctrlKey: false, altKey: false, metaKey: false, shiftKey: false, ...mods }) as KeyboardEvent;
+
+  it('is Shift and the key left of 1, and nothing else', () => {
+    expect(isDebugMenuKey(key('Backquote', { shiftKey: true }))).toBe(true);
+    expect(isDebugMenuKey(key('Backquote'))).toBe(false);
+    expect(isDebugMenuKey(key('Backquote', { shiftKey: true, ctrlKey: true }))).toBe(false);
+    expect(isDebugMenuKey(key('KeyC', { shiftKey: true }))).toBe(false);
   });
 });
 
