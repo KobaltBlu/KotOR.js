@@ -91,8 +91,9 @@ interface Item {
   highlight: string | null;
   clip: readonly number[] | null;
   pixelated: boolean;
-  /** Vertex floats (triangle list). */
-  vertices: number[];
+  /** Where its vertex floats (triangle list) start in the staging buffer, and how many. */
+  start: number;
+  length: number;
   /** A portal's own items, sorted, drawn in its place. */
   children: Item[] | null;
 }
@@ -116,6 +117,12 @@ export class GpuGuiDrawList {
   private readonly pool: Item[] = [];
   private readonly mvp = new Float64Array(16);
   private out: Item[] = this.items;
+  /**
+   * Every item's vertices this build, written in place as they are emitted
+   * (an item's are contiguous: each is finished before the next begins).
+   */
+  private staging = new Float32Array(1024);
+  private staged = 0;
   private clip: readonly number[] | null = null;
   private seq = 0;
 
@@ -132,13 +139,14 @@ export class GpuGuiDrawList {
     this.out = this.items;
     this.clip = null;
     this.seq = 0;
+    this.staged = 0;
     if (world) this.collectWorld(world);
     if (root && root.visible !== false) this.collect(root, viewProjection);
     if (!this.items.length) return;
     let floats = 0;
     const count = (items: Item[]): void => {
       for (const item of items) {
-        floats += item.vertices.length;
+        floats += item.length;
         if (item.children) count(item.children);
       }
     };
@@ -152,10 +160,11 @@ export class GpuGuiDrawList {
           flatten(item.children);
           continue;
         }
-        this.vertices.set(item.vertices, offset);
+        if (item.length === 0) continue;
+        this.vertices.set(this.staging.subarray(item.start, item.start + item.length), offset);
         const first = offset / GUI_VERTEX_FLOATS;
-        const n = item.vertices.length / GUI_VERTEX_FLOATS;
-        offset += item.vertices.length;
+        const n = item.length / GUI_VERTEX_FLOATS;
+        offset += item.length;
         if (batch && batch.border === item.border && batch.highlight === item.highlight && batch.clip === item.clip && batch.pixelated === item.pixelated) {
           batch.count += n;
         } else {
@@ -258,12 +267,13 @@ export class GpuGuiDrawList {
   }
 
   private item(order: number, z: number, seq: number, border: string | null, highlight: string | null): Item {
-    const item = this.pool.pop() ?? { order: 0, z: 0, seq: 0, border: null, highlight: null, clip: null, pixelated: false, vertices: [], children: null };
+    const item = this.pool.pop() ?? { order: 0, z: 0, seq: 0, border: null, highlight: null, clip: null, pixelated: false, start: 0, length: 0, children: null };
     item.order = order; item.z = z; item.seq = seq; item.border = border; item.highlight = highlight;
     item.pixelated = false;
     item.clip = this.clip;
     item.children = null;
-    item.vertices.length = 0;
+    item.start = this.staged;
+    item.length = 0;
     return item;
   }
 
@@ -299,7 +309,7 @@ export class GpuGuiDrawList {
       const tint = frame ? s.diffuse.value : s.fillDiffuse.value;
       const highlightTint = frame ? s.highlightDiffuse.value : s.fillDiffuse.value;
       const item = this.item(order, z, seq, border, highlight);
-      const corners = chromeWorldQuadCorners(quad);
+      const corners = quadCorners(quad);
       const positions = corners.positions;
       const uvs = quads.length === 1 && chrome.uvs ? chrome.uvs : corners.uvs;
       // A renderer-drawn texture is top-down: flip it as well.
@@ -409,18 +419,19 @@ export class GpuGuiDrawList {
       }
       this.vertex(item, positions[v * 2], positions[v * 2 + 1], uvs[v * 2], uvs[v * 2 + 1], tint, alpha, rect, rectV1, GUI_MODE_GLYPH, 1);
     }
-    this.snapToPixels(item.vertices);
+    this.snapToPixels(item);
     this.out.push(item);
   }
 
   /** Move a text item's vertices (clip xy) so its first corner lands on a pixel corner. */
-  private snapToPixels(vertices: number[]): void {
+  private snapToPixels(item: Item): void {
     const grid = this.pixelGrid;
-    if (!grid || !vertices.length || !(grid.width > 0) || !(grid.height > 0)) return;
-    const x = (vertices[0] + 1) * 0.5 * grid.width, y = (1 - vertices[1]) * 0.5 * grid.height;
+    if (!grid || !item.length || !(grid.width > 0) || !(grid.height > 0)) return;
+    const vertices = this.staging, start = item.start, end = start + item.length;
+    const x = (vertices[start] + 1) * 0.5 * grid.width, y = (1 - vertices[start + 1]) * 0.5 * grid.height;
     const dx = ((Math.round(x) - x) * 2) / grid.width, dy = (-(Math.round(y) - y) * 2) / grid.height;
     if (!dx && !dy) return;
-    for (let i = 0; i < vertices.length; i += GUI_VERTEX_FLOATS) {
+    for (let i = start; i < end; i += GUI_VERTEX_FLOATS) {
       vertices[i] += dx;
       vertices[i + 1] += dy;
     }
@@ -429,25 +440,65 @@ export class GpuGuiDrawList {
   private vertex(item: Item, x: number, y: number, u: number, v: number, tint: GuiRgb, alpha: number, highlightTint: GuiRgb, highlightAlpha: number, mode: number, opacity: number): void {
     const m = this.mvp;
     const cw = m[3] * x + m[7] * y + m[15] || 1;
-    item.vertices.push(
-      (m[0] * x + m[4] * y + m[12]) / cw, (m[1] * x + m[5] * y + m[13]) / cw,
-      u, v,
-      tint.r, tint.g, tint.b, alpha,
-      highlightTint.r, highlightTint.g, highlightTint.b, highlightAlpha,
-      mode, opacity,
-    );
+    let at = this.staged;
+    if (at + GUI_VERTEX_FLOATS > this.staging.length) {
+      const grown = new Float32Array(this.staging.length * 2);
+      grown.set(this.staging.subarray(0, at));
+      this.staging = grown;
+    }
+    const out = this.staging;
+    out[at++] = (m[0] * x + m[4] * y + m[12]) / cw;
+    out[at++] = (m[1] * x + m[5] * y + m[13]) / cw;
+    out[at++] = u; out[at++] = v;
+    out[at++] = tint.r; out[at++] = tint.g; out[at++] = tint.b; out[at++] = alpha;
+    out[at++] = highlightTint.r; out[at++] = highlightTint.g; out[at++] = highlightTint.b; out[at++] = highlightAlpha;
+    out[at++] = mode; out[at++] = opacity;
+    this.staged = at;
+    item.length += GUI_VERTEX_FLOATS;
   }
 }
 
 const QUAD_ORDER = [0, 2, 1, 2, 3, 1] as const;
 
+/** Lower-cased texture names: the GUI draws the same few every frame. */
+const lowerNames = new Map<string, string>();
+
 function textureName(ref: GuiValue<GuiTextureRef | null> | undefined): string | null {
   const name = ref?.value?.name;
-  return name ? name.toLowerCase() : null;
+  if (!name) return null;
+  let lower = lowerNames.get(name);
+  if (lower === undefined) {
+    lower = name.toLowerCase();
+    if (lowerNames.size < 4096) lowerNames.set(name, lower);
+  }
+  return lower;
 }
 
-function chromeMaps(s: GuiChromeState, region: number) {
-  if (region < 0.5 || region === GUI_CHROME_REGION_EDGE) return { map: s.edgeMap, has: s.hasEdgeMap, highlightMap: s.highlightEdgeMap, hasHighlight: s.hasHighlightEdgeMap };
-  if (region < 1.5 || region === GUI_CHROME_REGION_CORNER) return { map: s.cornerMap, has: s.hasCornerMap, highlightMap: s.highlightCornerMap, hasHighlight: s.hasHighlightCornerMap };
-  return { map: s.fillMap, has: s.hasFillMap, highlightMap: s.highlightFillMap, hasHighlight: s.hasHighlightFillMap };
+type ChromeCorners = ReturnType<typeof chromeWorldQuadCorners>;
+interface CachedCorners { minX: number; maxX: number; minY: number; maxY: number; rotateZ: number; corners: ChromeCorners }
+const cornerCache = new WeakMap<ChromeWorldQuad, CachedCorners>();
+
+/** chromeWorldQuadCorners, kept per quad while its rectangle and rotation stay the same. */
+function quadCorners(quad: ChromeWorldQuad): ChromeCorners {
+  const cached = cornerCache.get(quad);
+  if (cached && cached.minX === quad.minX && cached.maxX === quad.maxX && cached.minY === quad.minY
+    && cached.maxY === quad.maxY && cached.rotateZ === quad.rotateZ) return cached.corners;
+  const corners = chromeWorldQuadCorners(quad);
+  cornerCache.set(quad, { minX: quad.minX, maxX: quad.maxX, minY: quad.minY, maxY: quad.maxY, rotateZ: quad.rotateZ, corners });
+  return corners;
+}
+
+/** A chrome region's maps (one reused record: read before the next call). */
+const regionMaps = { map: undefined as GuiChromeState['edgeMap'] | undefined, has: undefined as unknown as GuiChromeState['hasEdgeMap'], highlightMap: undefined as GuiChromeState['edgeMap'] | undefined, hasHighlight: undefined as unknown as GuiChromeState['hasEdgeMap'] };
+
+function chromeMaps(s: GuiChromeState, region: number): typeof regionMaps {
+  const out = regionMaps;
+  if (region < 0.5 || region === GUI_CHROME_REGION_EDGE) {
+    out.map = s.edgeMap; out.has = s.hasEdgeMap; out.highlightMap = s.highlightEdgeMap; out.hasHighlight = s.hasHighlightEdgeMap;
+  } else if (region < 1.5 || region === GUI_CHROME_REGION_CORNER) {
+    out.map = s.cornerMap; out.has = s.hasCornerMap; out.highlightMap = s.highlightCornerMap; out.hasHighlight = s.hasHighlightCornerMap;
+  } else {
+    out.map = s.fillMap; out.has = s.hasFillMap; out.highlightMap = s.highlightFillMap; out.hasHighlight = s.hasHighlightFillMap;
+  }
+  return out;
 }

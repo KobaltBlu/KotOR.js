@@ -61,6 +61,11 @@ export class GpuGuiTargets {
   private readonly views = new Map<string, { view: GuiView; seen: number }>();
   private readonly masks = new Map<string, { texture: Texture; revision: number }>();
   private frame = 0;
+  /**
+   * Bumped whenever a texture the GUI samples changes content (a mask
+   * uploaded, a view drawn): a 2D view redraws only while it is unchanged.
+   */
+  private contentVersion = 0;
 
   /** `loadTexture` resolves any other name (a resref), null until it is in. */
   constructor(
@@ -115,15 +120,17 @@ export class GpuGuiTargets {
         const entry = this.entryFor(name, source);
         entry.seen = frame;
         if (entry.view instanceof GpuGuiVoid) {
+          this.contentVersion++;
           entry.view.render(source as unknown as GuiVoidSource);
         } else if (entry.view instanceof GpuGui2DView) {
           if (!entry.view.prepare(source)) continue;
           const texture = entry.view.texture;
           this.renderFor(entry.view.gui, frame, delta, texture?.width ?? source.width, texture?.height ?? source.height);
-          entry.view.draw();
+          if (entry.view.draw(this.contentVersion)) entry.view.drewAt(++this.contentVersion);
         } else {
           const screen = batchPixelSize(gui.list.vertices, batch, width, height);
           const scale = guiViewRenderScale(screen.width, screen.height, source.width, source.height, this.gpu.capabilities.maxTextureDimension2D);
+          this.contentVersion++;
           entry.view.render(source, delta, scale);
         }
       }
@@ -177,6 +184,7 @@ export class GpuGuiTargets {
     }
     if (entry.revision === mask.revision) return;
     entry.revision = mask.revision;
+    this.contentVersion++;
     // Uploaded as stored; the draw list samples it with v flipped.
     const bytesPerRow = mask.width;
     const rows = mask.data.subarray(0, mask.width * mask.height);

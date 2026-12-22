@@ -47,6 +47,10 @@ export class GpuGuiRenderer implements PostEffect {
   private readonly nearestGroups = new Map<GPUTexture | Texture, Map<GPUTexture | Texture, GPUBindGroup>>();
   private readonly views = new WeakMap<object, GPUTextureView>();
   private buffer: GPUBuffer | null = null;
+  /** The last encode drew every batch with its own textures (none skipped or still loading). */
+  complete = false;
+  /** The border and highlight each batch of the last encode resolved to, in order. */
+  private readonly encodedTextures: (Texture | null)[] = [];
 
   constructor(private readonly device: GPUDevice) {
     this.layout = device.createBindGroupLayout({
@@ -92,6 +96,8 @@ export class GpuGuiRenderer implements PostEffect {
         colorAttachments: [{ view: target.color.createView(), loadOp: 'clear', clearValue: this.clearColor, storeOp: 'store' }],
       }).end();
     };
+    this.complete = true;
+    this.encodedTextures.length = 0;
     if (!list.vertexCount) {
       clearOnly();
       return;
@@ -100,6 +106,8 @@ export class GpuGuiRenderer implements PostEffect {
     for (const batch of list.batches) {
       const border = batch.border ? this.textureFor(batch.border) : null;
       const highlight = batch.highlight ? this.textureFor(batch.highlight) : null;
+      this.encodedTextures.push(border, highlight);
+      if ((batch.border && !border) || (batch.highlight && !highlight)) this.complete = false;
       // A map still loading: skip rather than draw it white; a highlight still
       // loading over a ready border adds nothing until it arrives.
       if ((batch.border && !border) || (batch.highlight && !highlight && !border)) continue;
@@ -138,6 +146,18 @@ export class GpuGuiRenderer implements PostEffect {
       pass.draw(draw.count, 1, draw.first);
     }
     pass.end();
+  }
+
+  /** Whether every batch's textures still resolve to those the last encode drew with. */
+  texturesUnchanged(): boolean {
+    const encoded = this.encodedTextures;
+    let i = 0;
+    for (const batch of this.list.batches) {
+      if (i + 2 > encoded.length) return false;
+      if (encoded[i++] !== (batch.border ? this.textureFor(batch.border) : null)) return false;
+      if (encoded[i++] !== (batch.highlight ? this.textureFor(batch.highlight) : null)) return false;
+    }
+    return i === encoded.length;
   }
 
   dispose(): void {
