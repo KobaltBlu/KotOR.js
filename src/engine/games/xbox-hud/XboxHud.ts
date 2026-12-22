@@ -7,7 +7,7 @@ import { FollowerCamera } from "@engine/render/FollowerCamera";
 import { GameMenu, LBL_MapView, GUIPanelCoordFlags, commitGuiTransform } from "@engine/gui";
 import { ResolutionManager } from "@engine/managers/ResolutionManager";
 import type { GUIControl, GUIProgressBar } from "@engine/gui";
-import { getClientCombatMode } from "@engine/combat/combat-engagement";
+import { getClientCombatMode } from "@engine/combat/combatEngagement";
 import { ActionMenuPanel } from "@engine/menu/ActionMenuPanel";
 import { isCreature } from "@engine/module/guards/isCreature";
 import { isDoor } from "@engine/module/guards/isDoor";

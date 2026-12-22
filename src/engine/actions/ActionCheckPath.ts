@@ -7,7 +7,7 @@ import { GameObjectConstant } from "@core/enums/module/GameObjectConstant";
 import { GameState } from "@engine/runtime/GameState";
 import type { Creature } from "@engine/module/Creature";
 import type { GameObject } from "@engine/module/GameObject";
-import { getPathPersonalSpace } from "@engine/combat/attack-range";
+import { getPathPersonalSpace } from "@engine/combat/attackRange";
 import {
   advanceInterAreaWaypoint,
   beginInterAreaPath,

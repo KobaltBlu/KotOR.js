@@ -8,16 +8,16 @@ const mockGetNearestEnemy = jest.fn();
 const mockShowObject = jest.fn();
 let mockPlayer: any = { id: 1 };
 
-jest.mock('@engine/combat/nearest-enemy', () => ({
+jest.mock('@engine/combat/nearestEnemy', () => ({
   getNearestEnemy: (...args: unknown[]) => mockGetNearestEnemy(...args),
   explainNearestEnemyMiss: () => ({}),
 }));
 
-jest.mock('@engine/combat/attack-range', () => ({
+jest.mock('@engine/combat/attackRange', () => ({
   maxCleaveRange: () => 10,
 }));
 
-jest.mock('@engine/combat/duel-debug', () => ({
+jest.mock('@engine/combat/duelDebug', () => ({
   duelLog: () => {},
   duelWho: (o: { id?: number } | undefined) => o?.id ?? 'none',
 }));
@@ -40,7 +40,7 @@ jest.mock('@core/utility/BitWise', () => ({
   },
 }));
 
-import { queueAttackActions } from '@engine/combat/queue-attack-actions';
+import { queueAttackActions } from '@engine/combat/attackActionQueue';
 import { ModuleCreatureAnimState } from '@core/enums/module/ModuleCreatureAnimState';
 
 function makeCreature(overrides: Record<string, unknown> = {}) {

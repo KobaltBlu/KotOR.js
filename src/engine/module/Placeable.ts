@@ -16,7 +16,7 @@ import type { SWAnimation } from "@engine/rules/SWAnimation";
 import { NWScript } from "@engine/nwscript/NWScript";
 import { NWScriptInstance } from "@engine/nwscript/NWScriptInstance";
 import { NWScriptEvent } from "@engine/nwscript/events";
-import { ExcitedDurationRow } from "@engine/combat/combat-engagement";
+import { ExcitedDurationRow } from "@engine/combat/combatEngagement";
 import { OdysseyModel, OdysseyWalkMesh } from "@engine/odyssey";
 import { CExoLocString } from "@core/resource/CExoLocString";
 import { DLGObject } from "@engine/dialog/DLGObject";

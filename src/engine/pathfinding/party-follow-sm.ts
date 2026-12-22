@@ -1,6 +1,6 @@
 import { Vector3 } from "@math";
 import { GameState } from "@engine/runtime/GameState";
-import { getPathPersonalSpace } from "@engine/combat/attack-range";
+import { getPathPersonalSpace } from "@engine/combat/attackRange";
 import {
   FOLLOW_COMFORT,
   FOLLOW_REPATH,

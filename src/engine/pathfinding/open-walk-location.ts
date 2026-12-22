@@ -1,7 +1,7 @@
 import { Vector3 } from "@math";
 import type { Area } from "@engine/module/Area";
 import type { GameObject } from "@engine/module/GameObject";
-import { getPathPersonalSpace } from "@engine/combat/attack-range";
+import { getPathPersonalSpace } from "@engine/combat/attackRange";
 import { isSafeWalkPoint } from "@engine/pathfinding/safe-walk-point";
 import {
   getWalkHeightAt,

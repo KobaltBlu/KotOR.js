@@ -2,7 +2,7 @@ import { Vector3 } from "@math";
 import type { Area } from "@engine/module/Area";
 import type { Creature } from "@engine/module/Creature";
 import type { GameObject } from "@engine/module/GameObject";
-import { getPathPersonalSpace } from "@engine/combat/attack-range";
+import { getPathPersonalSpace } from "@engine/combat/attackRange";
 import { hasClearWalkLine, hasWalkLineClear } from "@engine/pathfinding/walk-line-clear";
 import { smoothSelection } from "@engine/pathfinding/smooth-select-nodes";
 import { getPathStepTolerance } from "@engine/pathfinding/path-point-creature-detour";

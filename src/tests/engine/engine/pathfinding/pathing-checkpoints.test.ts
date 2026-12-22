@@ -125,7 +125,7 @@ jest.mock("@engine/pathfinding/tick-creature-walk", () => ({
   CreatureWalkResult: { OK: 1, ARRIVED: 2, BLOCKED: 3 },
 }));
 
-jest.mock("@engine/combat/attack-range", () => ({
+jest.mock("@engine/combat/attackRange", () => ({
   getPathPersonalSpace: () => 0.5,
   getCreaturePersonalSpace: () => 0.5,
 }));

@@ -7,7 +7,7 @@ import { GameState } from "@engine/runtime/GameState";
 import { ActionParameterType } from "@core/enums/actions/ActionParameterType";
 import type { GameObject } from "@engine/module/GameObject";
 import { TURN_SPEED_FAST } from "@engine/movement/TurnSpeeds";
-import { getPathPersonalSpace } from "@engine/combat/attack-range";
+import { getPathPersonalSpace } from "@engine/combat/attackRange";
 import { getUseRange, isInUseRange } from "@engine/actions/use-range";
 import { snapLiveChaseDest } from "@engine/actions/live-chase-dest";
 import { beginInterAreaPath } from "@engine/pathfinding/inter-area-path";

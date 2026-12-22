@@ -54,7 +54,7 @@ jest.mock("@engine/pathfinding/party-follow-path", () => ({
   partyFollowPath: { getFollowRange: () => 5.0 },
 }));
 
-jest.mock("@engine/combat/attack-range", () => ({
+jest.mock("@engine/combat/attackRange", () => ({
   getPathPersonalSpace: () => 0.5,
 }));
 

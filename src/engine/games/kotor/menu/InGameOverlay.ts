@@ -16,7 +16,7 @@ import { KeyMapAction } from "@core/enums/controls/KeyMapAction";
 import type { GameObject } from "@engine/module/GameObject";
 import { isCreature } from "@engine/module/guards/isCreature";
 import { isGameObject } from "@engine/module/guards/isGameObject";
-import { getClientCombatMode } from "@engine/combat/combat-engagement";
+import { getClientCombatMode } from "@engine/combat/combatEngagement";
 import {
   TARGET_MENU_EDGE,
   applyActionIconEnabled as applyActionIconEnabledUtil,

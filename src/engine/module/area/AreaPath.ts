@@ -19,7 +19,7 @@ import { EngineDebugController } from "@engine/runtime/EngineDebugController";
 import { DebugDraw, DebugDrawChannel } from "@engine/debug/DebugDraw";
 import { hasClearWalkLine, farthestClearPoint } from "@engine/pathfinding/walk-line-clear";
 import { buildGridPath } from "@engine/pathfinding/build-grid-path";
-import { getPathPersonalSpace } from "@engine/combat/attack-range";
+import { getPathPersonalSpace } from "@engine/combat/attackRange";
 import type { Creature } from "@engine/module/Creature";
 import {
   isPathPlanBudgetExhausted,

@@ -50,7 +50,7 @@ import {
   getDifficultyOptMultiplier,
   getWeightedDamageAmount,
   weightWeaponDiceRoll,
-} from '@engine/combat/diff-settings';
+} from '@engine/combat/difficultySettings';
 
 describe('getDifficultyOption', () => {
   beforeEach(() => {

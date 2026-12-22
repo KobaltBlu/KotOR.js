@@ -16,7 +16,7 @@ jest.mock("@engine/runtime/GameState", () => ({
   },
 }));
 
-jest.mock("@engine/combat/attack-range", () => ({
+jest.mock("@engine/combat/attackRange", () => ({
   getCreaturePersonalSpace: () => 0.4,
 }));
 

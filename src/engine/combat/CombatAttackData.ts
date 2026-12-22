@@ -20,8 +20,8 @@ import { DiceType } from "@core/enums/combat/DiceType";
 import {
   mitigateDamageAmount,
   scaleDamageChannels,
-} from "@engine/combat/damage-mitigation";
-import { getDoorCuttingDamage } from "@engine/combat/door-cutting";
+} from "@engine/combat/damageMitigation";
+import { getDoorCuttingDamage } from "@engine/combat/doorCutting";
 import { getDamageIncreaseBonusesByChannel } from "@engine/effects/effect-bonuses";
 import type { EffectDamageShield } from "@engine/effects/EffectDamageShield";
 import { GameEffectType } from "@core/enums/effects/GameEffectType";
@@ -30,16 +30,16 @@ import { CombatMode } from "@core/enums/combat/CombatMode";
 import {
   damageTypeFlagToChannel,
   resolveDamageBonusCode,
-} from "@engine/combat/damage-bonus";
+} from "@engine/combat/damageBonus";
 import {
   getWeaponMaxDice,
   weightWeaponDiceRoll,
-} from "@engine/combat/diff-settings";
+} from "@engine/combat/difficultySettings";
 import { GameState } from "@engine/runtime/GameState";
 import {
   lookupCombatObjectById,
   normalizeCombatObjectId,
-} from "@engine/combat/resolve-combat-object-id";
+} from "@engine/combat/combatObjectId";
 
 /**
  * CombatAttackData class.

@@ -17,7 +17,7 @@ jest.mock("@engine/pathfinding/walk-line-clear", () => ({
   hasWalkLineClear: (...args: unknown[]) => mockHasWalkLineClear(...args),
 }));
 
-jest.mock("@engine/combat/attack-range", () => ({
+jest.mock("@engine/combat/attackRange", () => ({
   getPathPersonalSpace: () => 0.35,
   getCreaturePersonalSpace: () => 0.35,
 }));

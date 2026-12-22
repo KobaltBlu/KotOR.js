@@ -18,7 +18,7 @@ import { BitWise } from "@core/utility/BitWise";
 import { GUIControlTypeMask } from "@core/enums/gui/GUIControlTypeMask";
 import { commitGuiTransform } from "@engine/gui/guiMatrix";
 import { isSceneNode } from "@engine/render/sceneNode";
-import { getClientCombatMode } from "@engine/combat/combat-engagement";
+import { getClientCombatMode } from "@engine/combat/combatEngagement";
 import { isCreature } from "@engine/module/guards/isCreature";
 import { isDoor } from "@engine/module/guards/isDoor";
 import { isPlaceable } from "@engine/module/guards/isPlaceable";

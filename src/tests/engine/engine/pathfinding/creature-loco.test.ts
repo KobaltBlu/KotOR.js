@@ -23,7 +23,7 @@ jest.mock("@engine/pathfinding/safe-walk-point", () => ({
   isSafeWalkPoint: () => true,
 }));
 
-jest.mock("@engine/combat/attack-range", () => ({
+jest.mock("@engine/combat/attackRange", () => ({
   getPathPersonalSpace: () => 0.5,
 }));
 

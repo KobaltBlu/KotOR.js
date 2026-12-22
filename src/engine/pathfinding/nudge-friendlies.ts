@@ -1,6 +1,6 @@
 import { Vector3 } from "@math";
 import type { Creature } from "@engine/module/Creature";
-import { getCreaturePersonalSpace } from "@engine/combat/attack-range";
+import { getCreaturePersonalSpace } from "@engine/combat/attackRange";
 import { isCreatureNudgeable } from "@engine/pathfinding/is-creature-nudgeable";
 import { teleportObject } from "@engine/movement/teleport";
 import { setMovementAuthority } from "@engine/movement/creature-movement-state";

@@ -1,6 +1,6 @@
 import type { Creature } from "@engine/module/Creature";
 import { GameState } from "@engine/runtime/GameState";
-import { getCreaturePersonalSpace } from "@engine/combat/attack-range";
+import { getCreaturePersonalSpace } from "@engine/combat/attackRange";
 import { Vector3 } from "@math";
 import { teleportObject } from "@engine/movement/teleport";
 import {

@@ -4,7 +4,7 @@ import { GameEffectType } from '@core/enums/effects/GameEffectType';
 import { ModuleTriggerType } from '@core/enums/module/ModuleTriggerType';
 import { SkillType } from '@core/enums/nwscript/SkillType';
 import { MineSkillResult, resolvePassiveMineDetect } from '@engine/actions/mine-skill';
-import { drainHeardStringHead } from '@engine/combat/speak-string-broadcast';
+import { drainHeardStringHead } from '@engine/combat/speakStringBroadcast';
 import { testStringAgainstPattern } from '@core/utility/listen-pattern';
 import { Dice } from '@core/utility/Dice';
 import { DiceType } from '@core/enums/combat/DiceType';

@@ -1,6 +1,6 @@
 import type { Creature } from "@engine/module/Creature";
 import type { GameObject } from "@engine/module/GameObject";
-import { getCreaturePersonalSpace } from "@engine/combat/attack-range";
+import { getCreaturePersonalSpace } from "@engine/combat/attackRange";
 
 /**
  * Approximate resolveStartOverlapCreatures.

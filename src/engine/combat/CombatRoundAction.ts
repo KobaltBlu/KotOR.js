@@ -8,7 +8,7 @@ import { ProjectilePath } from "@core/enums/combat/ProjectilePath";
 import { OdysseyModelAnimation } from "@engine/odyssey";
 import type { SWAnimation } from "@engine/rules/SWAnimation";
 import { SpellCastInstance } from "@engine/combat/SpellCastInstance";
-import { resolveSpellProjectilePathType } from "@engine/combat/spell-projectile-time";
+import { resolveSpellProjectilePathType } from "@engine/combat/spellProjectileTime";
 import { CombatFeatType } from "@core/enums/combat/CombatFeatType";
 import { GFFStruct } from "@core/resource/GFFStruct";
 import { GFFField } from "@core/resource/GFFField";
@@ -19,7 +19,7 @@ import { isCreature } from "@engine/module/guards/isCreature";
 import {
   lookupCombatObjectById,
   normalizeCombatObjectId,
-} from "@engine/combat/resolve-combat-object-id";
+} from "@engine/combat/combatObjectId";
 
 export class CombatRoundAction {
   owner: GameObject;

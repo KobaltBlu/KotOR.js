@@ -37,11 +37,11 @@ jest.mock('@engine/module/guards/isPlaceable', () => ({ isPlaceable: () => false
 jest.mock('@engine/module/guards/isTrigger', () => ({ isTrigger: () => false }));
 jest.mock('@engine/module/guards/isItem', () => ({ isItem: (o: any) => o?.kind === 'item' }));
 jest.mock('@engine/module/guards/isGameObject', () => ({ isGameObject: (o: any) => !!o?.kind }));
-jest.mock('@engine/combat/attack-range', () => ({
+jest.mock('@engine/combat/attackRange', () => ({
   getPathPersonalSpace: () => 0.35,
   getCreaturePersonalSpace: () => 0.4,
 }));
-jest.mock('@engine/combat/nearest-action-point', () => ({
+jest.mock('@engine/combat/nearestActionPoint', () => ({
   getNearestActionPoint: () => ({ x: 0, y: -2.5, z: 0 }),
 }));
 jest.mock('@engine/actions/mine-skill', () => ({

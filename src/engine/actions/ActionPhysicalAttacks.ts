@@ -6,13 +6,13 @@ import {
   getPathPersonalSpace,
   hasCombatLineOfSight,
   maxAttackRange,
-} from "@engine/combat/attack-range";
-import { pauseDuelMasterForSlaveSwing, resolveDuelRoundFlags } from "@engine/combat/combat-dueling";
-import { resolveAttackPauseMs } from "@engine/combat/combat-round-pause";
-import { duelLog, duelWho } from "@engine/combat/duel-debug";
-import { hasTargetBeenDetected } from "@engine/combat/nearest-enemy";
-import { initializeNewAttackTarget, tryStuckLosRetarget } from "@engine/combat/initialize-new-attack-target";
-import { getNearestActionPoint } from "@engine/combat/nearest-action-point";
+} from "@engine/combat/attackRange";
+import { pauseDuelMasterForSlaveSwing, resolveDuelRoundFlags } from "@engine/combat/combatDueling";
+import { resolveAttackPauseMs } from "@engine/combat/combatRoundPause";
+import { duelLog, duelWho } from "@engine/combat/duelDebug";
+import { hasTargetBeenDetected } from "@engine/combat/nearestEnemy";
+import { initializeNewAttackTarget, tryStuckLosRetarget } from "@engine/combat/newAttackTarget";
+import { getNearestActionPoint } from "@engine/combat/nearestActionPoint";
 import { GameObjectConstant, SSFType } from "@core/enums";
 import { ActionParameterType } from "@core/enums/actions/ActionParameterType";
 import { ActionStatus } from "@core/enums/actions/ActionStatus";
@@ -35,7 +35,7 @@ import {
   hasWalkLineClear,
   WalkLineHitCode,
 } from "@engine/pathfinding/walk-line-clear";
-import { tryForceJumpApproach } from "@engine/combat/try-force-jump-approach";
+import { tryForceJumpApproach } from "@engine/combat/forceJumpApproach";
 
 export type MeleeBackoffResult = {
   position: Vector3;

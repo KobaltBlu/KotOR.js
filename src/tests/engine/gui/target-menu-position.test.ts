@@ -5,7 +5,7 @@
  * @jest-environment node
  */
 import { describe, expect, it, jest } from '@jest/globals';
-jest.mock('@engine/combat/combat-engagement', () => ({ setClientCombatMode: jest.fn() }));
+jest.mock('@engine/combat/combatEngagement', () => ({ setClientCombatMode: jest.fn() }));
 jest.mock('@engine/gui', () => ({ asExtentInt: (n: number) => Math.trunc(n), truncDiv: (a: number, b: number) => Math.trunc(a / b) }));
 jest.mock('@gpu/scene/Camera', () => ({ Camera: class {} }));
 jest.mock('@engine/module/guards/isCreature', () => ({ isCreature: () => true }));

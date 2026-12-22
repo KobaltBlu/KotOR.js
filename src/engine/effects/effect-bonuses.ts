@@ -5,7 +5,7 @@ import { GameState } from "@engine/runtime/GameState";
 import {
   damageTypeFlagToChannel,
   resolveDamageBonusCode,
-} from "@engine/combat/damage-bonus";
+} from "@engine/combat/damageBonus";
 
 /**
  * Query helpers for effect lists. Most buff effects store values in ints

@@ -10,7 +10,7 @@ import { ModuleCreatureAnimState, isTransientCombatAnimIndex } from '@core/enums
 import { LIPObject } from '@core/resource/LIPObject';
 import { Utility } from '@core/utility/Utility';
 import { LipSyncPlayer } from '@engine/audio/LipSyncPlayer';
-import { spawnWorldImpactVfx } from '@engine/combat/ranged-impact-vfx';
+import { spawnWorldImpactVfx } from '@engine/combat/rangedImpactVfx';
 import { animForSetState, getActiveSetStateType } from '@engine/effects/set-state';
 import {
   isAnimation2DAFlagSet,

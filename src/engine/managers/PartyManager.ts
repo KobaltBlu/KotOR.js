@@ -28,7 +28,7 @@ import { type SWPortrait } from "@engine/rules/SWPortrait";
 import { resolveCharGenAppearanceHead } from "@engine/rules/chargen-appearance";
 import { GameObjectConstant } from "@core/enums/module/GameObjectConstant";
 import { AILevel } from "@core/enums/module/AILevel";
-import { getPathPersonalSpace } from "@engine/combat/attack-range";
+import { getPathPersonalSpace } from "@engine/combat/attackRange";
 import { partyFollowPath } from "@engine/pathfinding/party-follow-path";
 import { findOpenWalkLocation } from "@engine/pathfinding/open-walk-location";
 import { hasWalkLineClear } from "@engine/pathfinding/walk-line-clear";

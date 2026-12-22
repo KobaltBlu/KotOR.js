@@ -1,5 +1,5 @@
 import { ActionType } from "@core/enums/actions/ActionType";
-import { clearAllCombatActions } from "@engine/combat/clear-combat-orders";
+import { clearAllCombatActions } from "@engine/combat/combatOrders";
 import type { Creature } from "@engine/module/Creature";
 
 /** Seconds the movement input must be held before it cancels the character's orders. */

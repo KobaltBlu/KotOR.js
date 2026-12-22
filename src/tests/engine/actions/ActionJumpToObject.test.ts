@@ -50,7 +50,7 @@ jest.mock('@engine/pathfinding/open-walk-location', () => ({
   findOpenWalkLocation: (...args: unknown[]) => findOpenWalkLocation(...args),
 }));
 
-jest.mock('@engine/combat/attack-range', () => ({
+jest.mock('@engine/combat/attackRange', () => ({
   getPathPersonalSpace: () => 0.5,
 }));
 

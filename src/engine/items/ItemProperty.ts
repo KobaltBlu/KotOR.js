@@ -1,6 +1,6 @@
 import { GameState } from "@engine/runtime/GameState";
 import { ModuleItemCostTable } from "@core/enums/module/ModuleItemCostTable";
-import { resolveDamageBonusFromRow } from "@engine/combat/damage-bonus";
+import { resolveDamageBonusFromRow } from "@engine/combat/damageBonus";
 import { SWItemPropsDef } from "@engine/rules/SWItemPropsDef";
 import { SWCostTable } from "@engine/rules/SWCostTable";
 import { TwoDAObject } from "@core/resource/TwoDAObject";

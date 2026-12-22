@@ -2,7 +2,7 @@ import { Vector3 } from "@math";
 import type { Area } from "@engine/module/Area";
 import type { Creature } from "@engine/module/Creature";
 import type { GameObject } from "@engine/module/GameObject";
-import { getCreaturePersonalSpace } from "@engine/combat/attack-range";
+import { getCreaturePersonalSpace } from "@engine/combat/attackRange";
 import { GameState } from "@engine/runtime/GameState";
 import { resolveStartOverlapCreatures } from "@engine/pathfinding/start-overlap-creatures";
 import { isCreatureNudgeable } from "@engine/pathfinding/is-creature-nudgeable";

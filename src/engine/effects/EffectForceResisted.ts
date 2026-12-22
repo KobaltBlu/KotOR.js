@@ -3,7 +3,7 @@ import { GameEffectType } from "@core/enums/effects/GameEffectType";
 import { ModuleCreatureAnimState } from "@core/enums/module/ModuleCreatureAnimState";
 import { GameEffectDurationType } from "@core/enums/effects/GameEffectDurationType";
 import { GameState } from "@engine/runtime/GameState";
-import { AttackSummaryStrRef } from "@engine/combat/attack-summary-feedback";
+import { AttackSummaryStrRef } from "@engine/combat/attackSummaryFeedback";
 import { FeebackMessageColor } from "@engine/enums/engine/FeedbackMessageColor";
 
 import { isCreature } from "@engine/module/guards/isCreature";

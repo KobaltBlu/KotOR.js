@@ -9,15 +9,15 @@ import { Vector3 } from "@math";
 import { MDLLoader } from "@engine/loaders";
 import { GpuOdysseyModel } from "@engine/render/gpu/GpuOdysseyModel";
 import { GameModels } from "@engine/render/gpu/GameModels";
-import { playSpellProjectileTravelAnimation } from "@engine/combat/combat-projectile";
-import { resolveSpellProjectileModelResRef } from "@engine/combat/spell-projectile-model";
+import { playSpellProjectileTravelAnimation } from "@engine/combat/CombatProjectile";
+import { resolveSpellProjectileModelResRef } from "@engine/combat/spellProjectileModel";
 import {
   planGrenadeFlight,
   sampleSpellProjectilePosition,
   spellProjectileFacesFlight,
-} from "@engine/combat/spell-projectile-motion";
-import { areaGrenadeGroundProbe } from "@engine/combat/grenade-ground-probe";
-import { resolveSpellProjectilePathType } from "@engine/combat/spell-projectile-time";
+} from "@engine/combat/spellProjectileMotion";
+import { areaGrenadeGroundProbe } from "@engine/combat/grenadeGroundProbe";
+import { resolveSpellProjectilePathType } from "@engine/combat/spellProjectileTime";
 import { ProjectilePath } from "@core/enums/combat/ProjectilePath";
 import type { Item } from "@engine/module/Item";
 import type { GameObject } from "@engine/module/GameObject";

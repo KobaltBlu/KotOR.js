@@ -6,7 +6,7 @@ import type { GameObject } from "@engine/module/GameObject";
 import { isCreature } from "@engine/module/guards/isCreature";
 import type { Creature } from "@engine/module/Creature";
 
-export { clearAllCombatActions } from "@engine/combat/clear-combat-orders";
+export { clearAllCombatActions } from "@engine/combat/combatOrders";
 
 /** PositionMenu / UpdateIndicator edge inset (0x20). */
 export const TARGET_MENU_EDGE = 0x20;

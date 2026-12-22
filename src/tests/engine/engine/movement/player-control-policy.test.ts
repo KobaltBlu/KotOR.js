@@ -34,7 +34,7 @@ jest.mock("@engine/module/guards/isCreature", () => ({
   isCreature: (o: unknown) => !!(o as { objectType?: number })?.objectType,
 }));
 
-jest.mock("@engine/combat/attack-range", () => ({
+jest.mock("@engine/combat/attackRange", () => ({
   getCreaturePersonalSpace: () => 0.4,
   getPathPersonalSpace: () => 0.5,
 }));

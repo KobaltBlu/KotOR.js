@@ -3,7 +3,7 @@ import type { Creature } from "@engine/module/Creature";
 import { PathPoint } from "@engine/pathfinding/PathPoint";
 import { hasWalkLineClear } from "@engine/pathfinding/walk-line-clear";
 import { computeHeightAtPoint } from "@engine/pathfinding/open-walk-location";
-import { getCreaturePersonalSpace } from "@engine/combat/attack-range";
+import { getCreaturePersonalSpace } from "@engine/combat/attackRange";
 
 /**
  * Approximate buildPathAroundCreature.

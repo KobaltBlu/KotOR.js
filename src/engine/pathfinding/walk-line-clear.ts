@@ -3,7 +3,7 @@ import type { Area } from "@engine/module/Area";
 import type { Creature } from "@engine/module/Creature";
 import type { GameObject } from "@engine/module/GameObject";
 import type { AreaRoom } from "@engine/module/area/AreaRoom";
-import { getCreaturePersonalSpace, getPathPersonalSpace } from "@engine/combat/attack-range";
+import { getCreaturePersonalSpace, getPathPersonalSpace } from "@engine/combat/attackRange";
 import { Utility } from "@core/utility/Utility";
 import { isCreatureCapsuleClear } from "@engine/pathfinding/creature-capsule-clear";
 import { clippedLineSegmentWalkable } from "@engine/pathfinding/clipped-line-segment";

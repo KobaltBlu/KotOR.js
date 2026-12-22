@@ -5,7 +5,7 @@
 import { describe, expect, it, jest } from "@jest/globals";
 import { Vector3 } from "@math";
 
-jest.mock("@engine/combat/attack-range", () => ({
+jest.mock("@engine/combat/attackRange", () => ({
   getPathPersonalSpace: () => 0.5,
 }));
 

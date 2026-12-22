@@ -1,6 +1,6 @@
 import { Vector3 } from "@math";
 import type { Creature } from "@engine/module/Creature";
-import { getPathPersonalSpace } from "@engine/combat/attack-range";
+import { getPathPersonalSpace } from "@engine/combat/attackRange";
 import {
   buildWalkPath,
   WalkPathCode,

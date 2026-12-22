@@ -2,7 +2,7 @@ import { Vector3 } from "@math";
 import type { Area } from "@engine/module/Area";
 import type { Creature } from "@engine/module/Creature";
 import type { GameObject } from "@engine/module/GameObject";
-import { getCreaturePersonalSpace, getPathPersonalSpace } from "@engine/combat/attack-range";
+import { getCreaturePersonalSpace, getPathPersonalSpace } from "@engine/combat/attackRange";
 import { isPthStaticEdgeBlockedLive } from "@engine/pathfinding/pth-edge-clear";
 
 /**

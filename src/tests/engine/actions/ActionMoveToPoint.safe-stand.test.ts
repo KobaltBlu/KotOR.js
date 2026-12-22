@@ -58,7 +58,7 @@ jest.mock("@core/utility/BitWise", () => ({
   },
 }));
 
-jest.mock("@engine/combat/attack-range", () => ({
+jest.mock("@engine/combat/attackRange", () => ({
   getPathPersonalSpace: () => 1.0,
 }));
 

@@ -16,12 +16,12 @@ jest.mock('@engine/pathfinding/visual-los', () => ({
   hasVisualLos: () => true,
 }));
 
-jest.mock('@engine/combat/combat-projectile', () => ({
+jest.mock('@engine/combat/CombatProjectile', () => ({
   getProjectileImpactPosition: (): undefined => undefined,
   spawnCombatProjectile: () => {},
 }));
 
-jest.mock('@engine/combat/ranged-impact-vfx', () => ({
+jest.mock('@engine/combat/rangedImpactVfx', () => ({
   spawnWorldImpactVfx: () => {},
   VFX_COM_BLASTER_IMPACT_GROUND: 0,
 }));
@@ -30,7 +30,7 @@ import {
   drainHeardStringHead,
   getSpeakStringNotifyPlan,
   listenerHearsSpeaker,
-} from '@engine/combat/speak-string-broadcast';
+} from '@engine/combat/speakStringBroadcast';
 import { CombatRound } from '@engine/combat/CombatRound';
 import { TalkVolume } from '@engine/enums/engine/TalkVolume';
 import { CombatActionType } from '@core/enums/combat/CombatActionType';

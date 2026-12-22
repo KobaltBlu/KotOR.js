@@ -8,7 +8,7 @@ import {
 } from "@engine/movement/jump-to-location";
 import { applyAddToArea, applyLocalJump } from "@engine/actions/ActionJumpToPoint";
 import { findOpenWalkLocation } from "@engine/pathfinding/open-walk-location";
-import { getPathPersonalSpace } from "@engine/combat/attack-range";
+import { getPathPersonalSpace } from "@engine/combat/attackRange";
 
 import { isCreature } from "@engine/module/guards/isCreature";
 import { Vector3 } from "@math";

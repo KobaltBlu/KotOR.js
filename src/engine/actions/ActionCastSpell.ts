@@ -7,10 +7,10 @@ import {
   getSpellConjureAnimState,
   INSTANT_CAST_ANIM,
   INSTANT_CAST_PAUSE_MS,
-} from "@engine/combat/spell-cast-anims";
-import { passesSpellKnownGate, canTargetSpellCastByPerception } from "@engine/combat/spell-cast-gates";
-import { shouldBindSpellCastToCaster } from "@engine/combat/spell-self-target";
-import { ExcitedDurationRow } from "@engine/combat/combat-engagement";
+} from "@engine/combat/spellCastAnims";
+import { passesSpellKnownGate, canTargetSpellCastByPerception } from "@engine/combat/spellCastGates";
+import { shouldBindSpellCastToCaster } from "@engine/combat/spellSelfTarget";
+import { ExcitedDurationRow } from "@engine/combat/combatEngagement";
 import { ActionParameterType } from "@core/enums/actions/ActionParameterType";
 import { ActionStatus } from "@core/enums/actions/ActionStatus";
 import { ActionType } from "@core/enums/actions/ActionType";

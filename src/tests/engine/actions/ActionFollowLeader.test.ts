@@ -61,7 +61,7 @@ jest.mock("@engine/pathfinding/party-soft-separate", () => ({
   partySoftSeparate: () => {},
 }));
 
-jest.mock("@engine/combat/attack-range", () => ({
+jest.mock("@engine/combat/attackRange", () => ({
   getPathPersonalSpace: () => 0.5,
   getCreaturePersonalSpace: () => 0.5,
 }));

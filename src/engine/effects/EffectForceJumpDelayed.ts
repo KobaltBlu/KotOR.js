@@ -3,7 +3,7 @@ import { GameEffectDurationType } from "@core/enums/effects/GameEffectDurationTy
 import { GameEffectSetStateType } from "@core/enums/effects/GameEffectSetStateType";
 import { GameEffectType } from "@core/enums/effects/GameEffectType";
 import { GameState } from "@engine/runtime/GameState";
-import { desiredAttackRange } from "@engine/combat/attack-range";
+import { desiredAttackRange } from "@engine/combat/attackRange";
 import {
   computeForceJumpDestination,
   computeForceJumpTargetShoveDestination,

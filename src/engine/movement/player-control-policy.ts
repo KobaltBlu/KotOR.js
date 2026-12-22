@@ -22,7 +22,7 @@ import {
 } from "@engine/movement/wall-slide";
 import { solveCollideAndSlide } from "@engine/movement/collide-and-slide";
 import { makeStaticSlideProbe } from "@engine/movement/static-slide-probe";
-import { getCreaturePersonalSpace } from "@engine/combat/attack-range";
+import { getCreaturePersonalSpace } from "@engine/combat/attackRange";
 import { nudgeFriendlyCreatures } from "@engine/pathfinding/nudge-friendlies";
 import { isCreature } from "@engine/module/guards/isCreature";
 import { GameState } from "@engine/runtime/GameState";

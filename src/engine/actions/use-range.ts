@@ -1,6 +1,6 @@
 import { Vector3 } from "@math";
-import { getCreaturePersonalSpace, getPathPersonalSpace } from "@engine/combat/attack-range";
-import { getNearestActionPoint } from "@engine/combat/nearest-action-point";
+import { getCreaturePersonalSpace, getPathPersonalSpace } from "@engine/combat/attackRange";
+import { getNearestActionPoint } from "@engine/combat/nearestActionPoint";
 import { ActionParameterType } from "@core/enums/actions/ActionParameterType";
 import { GameState } from "@engine/runtime/GameState";
 import type { Creature } from "@engine/module/Creature";

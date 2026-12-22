@@ -5,7 +5,7 @@ import { probeDriveStepClear } from "@engine/pathfinding/drive-step-clear";
 import { isCreatureCapsuleClear } from "@engine/pathfinding/creature-capsule-clear";
 import { isSafeWalkPoint } from "@engine/pathfinding/safe-walk-point";
 import { GameState } from "@engine/runtime/GameState";
-import { getPathPersonalSpace } from "@engine/combat/attack-range";
+import { getPathPersonalSpace } from "@engine/combat/attackRange";
 
 /**
  * Party leader trail ring — samples used by follow-leader state machine

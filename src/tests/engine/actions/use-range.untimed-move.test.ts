@@ -16,11 +16,11 @@ class FakeMove {
 jest.mock('@engine/runtime/GameState', () => ({
   GameState: { ActionFactory: { ActionMoveToPoint: FakeMove } },
 }));
-jest.mock('@engine/combat/attack-range', () => ({
+jest.mock('@engine/combat/attackRange', () => ({
   getCreaturePersonalSpace: () => 0.5,
   getPathPersonalSpace: () => 0.5,
 }));
-jest.mock('@engine/combat/nearest-action-point', () => ({ getNearestActionPoint: () => new Vector3() }));
+jest.mock('@engine/combat/nearestActionPoint', () => ({ getNearestActionPoint: () => new Vector3() }));
 jest.mock('@engine/module/guards/isCreature', () => ({ isCreature: (o: any) => !!o?.isCreature }));
 jest.mock('@engine/module/guards/isDoor', () => ({ isDoor: () => false }));
 jest.mock('@engine/module/guards/isPlaceable', () => ({ isPlaceable: () => false }));

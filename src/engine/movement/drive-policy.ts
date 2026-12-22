@@ -1,7 +1,7 @@
 import { Vector3 } from "@math";
 import type { Area } from "@engine/module/Area";
 import type { Creature } from "@engine/module/Creature";
-import { getPathPersonalSpace } from "@engine/combat/attack-range";
+import { getPathPersonalSpace } from "@engine/combat/attackRange";
 import { GameState } from "@engine/runtime/GameState";
 import { nudgeFriendlyCreatures } from "@engine/pathfinding/nudge-friendlies";
 import { isCreature } from "@engine/module/guards/isCreature";

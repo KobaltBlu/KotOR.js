@@ -9,7 +9,7 @@ import { getDefaultRuntimeContext } from "@engine/runtime/context";
 import { SSFType } from "@core/enums/resource/SSFType";
 import { NWScriptInstance } from "@engine/nwscript/NWScriptInstance";
 import { NWScriptEvent } from "@engine/nwscript/events";
-import { ExcitedDurationRow } from "@engine/combat/combat-engagement";
+import { ExcitedDurationRow } from "@engine/combat/combatEngagement";
 import { CExoLocString } from "@core/resource/CExoLocString";
 import { GFFObject } from "@core/resource/GFFObject";
 import { GameModels } from "@engine/render/gpu/GameModels";

@@ -48,7 +48,7 @@ import { ModuleCreatureArmorSlot } from "@core/enums/module/ModuleCreatureArmorS
 import { LIPObject } from "@core/resource/LIPObject";
 import { Utility } from "@core/utility/Utility";
 import { testStringAgainstPattern } from "@core/utility/listen-pattern";
-import { drainHeardStringHead } from "@engine/combat/speak-string-broadcast";
+import { drainHeardStringHead } from "@engine/combat/speakStringBroadcast";
 import { EngineMode } from "@engine/enums/engine/EngineMode";
 import { GameEngineType } from "@core/enums/engine/GameEngineType";
 import { getDefaultRuntimeContext } from "@engine/runtime/context";
@@ -83,7 +83,7 @@ import { MovementAuthority } from "@engine/movement/types";
 import { findWalkableAttachmentAt } from "@engine/movement/area-movement-queries";
 import { applyWalkableAttachment } from "@engine/movement/apply-walkable-attachment";
 import { getUseRange } from "@engine/actions/use-range";
-import { getAttackApproachPoint } from "@engine/combat/nearest-action-point";
+import { getAttackApproachPoint } from "@engine/combat/nearestActionPoint";
 import { Placeable } from "@engine/module/Placeable";
 import type { Encounter } from "@engine/module/Encounter";
 import { BaseItemType } from "@core/enums/combat/BaseItemType";
@@ -128,8 +128,8 @@ import {
   COMBAT_MODE_ACTIVITY_MASK,
 } from "@core/enums/combat/CombatMode";
 import { CombatRound, CombatRoundAction, resolveAnimations2DARow } from "@engine/combat";
-import { spawnWorldImpactVfx } from "@engine/combat/ranged-impact-vfx";
-import { isGrenadeItemType } from "@engine/combat/item-cast-grenade";
+import { spawnWorldImpactVfx } from "@engine/combat/rangedImpactVfx";
+import { isGrenadeItemType } from "@engine/combat/itemCastGrenade";
 import { CombatInformation } from "@engine/combat/CombatInformation";
 import type { Action } from "@engine/actions/Action";
 import { ModuleTriggerType } from "@core/enums/module/ModuleTriggerType";
@@ -143,14 +143,14 @@ import { MineSkillResult, resolvePassiveMineDetect } from "@engine/actions/mine-
 import { PerceptionMask } from "@engine/enums/engine/PerceptionMask";
 import {
   ExcitedDurationRow,
-} from "@engine/combat/combat-engagement";
-import { queueAttackActions } from "@engine/combat/queue-attack-actions";
-import { ensureCombatDispatcher } from "@engine/combat/ensure-combat-dispatcher";
-import { getNearestEnemy } from "@engine/combat/nearest-enemy";
+} from "@engine/combat/combatEngagement";
+import { queueAttackActions } from "@engine/combat/attackActionQueue";
+import { ensureCombatDispatcher } from "@engine/combat/combatDispatcher";
+import { getNearestEnemy } from "@engine/combat/nearestEnemy";
 import {
   isChoreographedMeleeWeapon,
   resolveChoreographedState,
-} from "@engine/combat/combat-dueling";
+} from "@engine/combat/combatDueling";
 import {
   DETECT_FLAG_SEE_INVISIBLE,
   DETECT_FLAG_TRUE_SEEING,

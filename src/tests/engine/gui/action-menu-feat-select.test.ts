@@ -61,7 +61,7 @@ jest.mock('@engine/menu/action-menu-usable', () => ({
   isUsableItemActive: () => false,
 }));
 
-jest.mock('@engine/combat/spell-cast-gates', () => ({
+jest.mock('@engine/combat/spellCastGates', () => ({
   shouldShowCounterSpellAction: () => false,
 }));
 

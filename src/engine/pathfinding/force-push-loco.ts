@@ -11,7 +11,7 @@ import {
   tickCreatureDrive,
 } from "@engine/pathfinding/tick-creature-drive";
 import { MovementSource } from "@engine/movement/types";
-import { getPathPersonalSpace } from "@engine/combat/attack-range";
+import { getPathPersonalSpace } from "@engine/combat/attackRange";
 import { isCreature } from "@engine/module/guards/isCreature";
 import { ModuleCreatureAmbientState } from "@core/enums/module/ModuleCreatureAmbientState";
 import { ModuleCreatureAnimState } from "@core/enums/module/ModuleCreatureAnimState";

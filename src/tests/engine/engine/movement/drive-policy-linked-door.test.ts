@@ -27,7 +27,7 @@ jest.mock("@engine/movement/collide-and-slide", () => ({
   }),
 }));
 
-jest.mock("@engine/combat/attack-range", () => ({
+jest.mock("@engine/combat/attackRange", () => ({
   getPathPersonalSpace: () => 0.35,
   getCreaturePersonalSpace: () => 0.4,
 }));

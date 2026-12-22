@@ -34,7 +34,7 @@ jest.mock("@engine/pathfinding/creature-capsule-clear", () => ({
   isCreatureCapsuleClear: () => ({ clear: true }),
 }));
 
-jest.mock("@engine/combat/attack-range", () => ({
+jest.mock("@engine/combat/attackRange", () => ({
   getPathPersonalSpace: () => 0.5,
   getCreaturePersonalSpace: () => 0.5,
 }));

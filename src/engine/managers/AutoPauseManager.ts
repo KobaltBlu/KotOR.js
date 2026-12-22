@@ -1,5 +1,5 @@
 import { GameState } from "@engine/runtime/GameState";
-import { getClientCombatMode } from "@engine/combat/combat-engagement";
+import { getClientCombatMode } from "@engine/combat/combatEngagement";
 import type { INIConfig } from "@engine/runtime/INIConfig";
 import { AutoPauseState } from "@engine/enums/engine/AutoPauseState";
 import { EngineMode } from "@engine/enums/engine/EngineMode";

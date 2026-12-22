@@ -5,7 +5,7 @@ import type { Door } from "@engine/module/Door";
 import type { GameObject } from "@engine/module/GameObject";
 import type { AreaRoom } from "@engine/module/area/AreaRoom";
 import type { OdysseyFace3 } from "@engine/render/odyssey";
-import { getPathPersonalSpace, getCreaturePersonalSpace } from "@engine/combat/attack-range";
+import { getPathPersonalSpace, getCreaturePersonalSpace } from "@engine/combat/attackRange";
 import {
   hasWalkLineClear,
   WalkLineHitCode,

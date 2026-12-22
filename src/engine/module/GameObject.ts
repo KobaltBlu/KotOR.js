@@ -42,7 +42,7 @@ import type { AreaRoom } from "@engine/module/area/AreaRoom";
 import {
   assignHostileActor as assignHostileActorHelper,
   getLastHostileActor as getLastHostileActorHelper,
-} from "@engine/combat/last-hostile-actor";
+} from "@engine/combat/lastHostileActor";
 import { EngineMode } from "@engine/enums/engine/EngineMode";
 import { DLGObject } from "@engine/dialog/DLGObject";
 import { Faction } from "@engine/world/Faction";

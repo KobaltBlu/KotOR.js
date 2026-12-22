@@ -45,7 +45,7 @@ import {
   getSpellConjureAnimState,
   parseSpellCastAnim,
   SpellCastAnimCode,
-} from '@engine/combat/spell-cast-anims';
+} from '@engine/combat/spellCastAnims';
 import { canAttackByAIState, canUseForcePowersByAIState } from '@engine/module/creature/ai-state';
 import { resolveCreatureAnimation } from '@engine/module/animation/resolveCreatureAnimation';
 

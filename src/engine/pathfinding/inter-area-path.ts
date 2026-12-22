@@ -8,8 +8,8 @@ import type { Door } from "@engine/module/Door";
 import type { GameObject } from "@engine/module/GameObject";
 import type { Trigger } from "@engine/module/Trigger";
 import { GameState } from "@engine/runtime/GameState";
-import { getNearestActionPoint } from "@engine/combat/nearest-action-point";
-import { getPathPersonalSpace } from "@engine/combat/attack-range";
+import { getNearestActionPoint } from "@engine/combat/nearestActionPoint";
+import { getPathPersonalSpace } from "@engine/combat/attackRange";
 
 import { isDoor } from "@engine/module/guards/isDoor";
 import { isTrigger } from "@engine/module/guards/isTrigger";

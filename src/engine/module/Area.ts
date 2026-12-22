@@ -43,7 +43,7 @@ import { IAmbientSource } from "@core/interface/area/IAmbientSource";
 import { IGrassProperties } from "@core/interface/area/IGrassProperties";
 import { IAreaDirtLayer, IAreaDirtProperties } from "@core/interface/area/IAreaDirtProperties";
 import { SpellCastInstance } from "@engine/combat/SpellCastInstance";
-import { CombatProjectile } from "@engine/combat/combat-projectile";
+import { CombatProjectile } from "@engine/combat/CombatProjectile";
 import { TextSprite3D } from "@engine/render/TextSprite3D";
 import { GameObject } from "@engine/module/GameObject";
 import { AreaEffect } from "@engine/module/AreaEffect";

@@ -1,6 +1,6 @@
 import { Vector3 } from "@math";
 import { ScriptHook } from '@core/enums';
-import { getSpeakStringNotifyPlan, listenerHearsSpeaker } from '@engine/combat/speak-string-broadcast';
+import { getSpeakStringNotifyPlan, listenerHearsSpeaker } from '@engine/combat/speakStringBroadcast';
 import { PerceptionMask } from '@engine/enums/engine/PerceptionMask';
 import { TalkVolume } from '@engine/enums/engine';
 import type { Creature } from '@engine/module/Creature';

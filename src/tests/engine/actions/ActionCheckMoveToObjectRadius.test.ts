@@ -67,7 +67,7 @@ jest.mock('@engine/actions/use-range', () => ({
   getUseRange: (...args: unknown[]) => mockGetUseRange(...(args as Parameters<typeof mockGetUseRange>)),
 }));
 
-jest.mock('@engine/combat/attack-range', () => ({
+jest.mock('@engine/combat/attackRange', () => ({
   getPathPersonalSpace: () => 0.35,
 }));
 

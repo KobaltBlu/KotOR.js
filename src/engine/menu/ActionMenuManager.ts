@@ -24,7 +24,7 @@ import {
   isSecuritySpikeItem,
   isUsableItemActive,
 } from "@engine/menu/action-menu-usable";
-import { shouldShowCounterSpellAction } from "@engine/combat/spell-cast-gates";
+import { shouldShowCounterSpellAction } from "@engine/combat/spellCastGates";
 import { isCreature } from "@engine/module/guards/isCreature";
 
 /** Appearance racialtype 5 (droid) — global. */

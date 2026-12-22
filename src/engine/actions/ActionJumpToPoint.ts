@@ -12,7 +12,7 @@ import {
   jumpFacingFromOrientation,
 } from "@engine/movement/jump-to-location";
 import { findOpenWalkLocation } from "@engine/pathfinding/open-walk-location";
-import { getPathPersonalSpace } from "@engine/combat/attack-range";
+import { getPathPersonalSpace } from "@engine/combat/attackRange";
 import { applyLocalTeleport } from "@engine/movement/teleport";
 import { ModuleLoadCoordinator } from '@engine/runtime/ModuleLoadCoordinator';
 

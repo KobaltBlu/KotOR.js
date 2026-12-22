@@ -1,6 +1,6 @@
 import { Vector3 } from "@math";
 import type { Creature } from "@engine/module/Creature";
-import { getPathPersonalSpace } from "@engine/combat/attack-range";
+import { getPathPersonalSpace } from "@engine/combat/attackRange";
 import { isSafeWalkPoint } from "@engine/pathfinding/safe-walk-point";
 import { findOpenWalkLocation } from "@engine/pathfinding/open-walk-location";
 import { teleportObject } from "@engine/movement/teleport";

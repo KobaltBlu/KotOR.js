@@ -21,7 +21,7 @@ jest.mock("@engine/movement/teleport", () => ({
   teleportObject: (...args: unknown[]) => mockTeleportObject(...args),
 }));
 
-jest.mock("@engine/combat/attack-range", () => ({
+jest.mock("@engine/combat/attackRange", () => ({
   getPathPersonalSpace: () => 1.0,
 }));
 

@@ -6,7 +6,7 @@ import { ActionParameterType } from "@core/enums/actions/ActionParameterType";
 import { GameObjectConstant } from "@core/enums";
 import { GameState } from "@engine/runtime/GameState";
 import { CombatRound } from "@engine/combat/CombatRound";
-import { resolveSpellCastTarget, parseForceMenuIndex } from "@engine/combat/spell-self-target";
+import { resolveSpellCastTarget, parseForceMenuIndex } from "@engine/combat/spellSelfTarget";
 import { isCreature } from "@engine/module/guards/isCreature";
 import { isGameObject } from "@engine/module/guards/isGameObject";
 import { isForcePushRecovering } from "@engine/pathfinding/force-push-loco";

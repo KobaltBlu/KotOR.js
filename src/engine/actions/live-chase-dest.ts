@@ -1,6 +1,6 @@
 import { Vector3 } from "@math";
 import { Utility } from "@core/utility/Utility";
-import { getPathPersonalSpace } from "@engine/combat/attack-range";
+import { getPathPersonalSpace } from "@engine/combat/attackRange";
 import { findOpenWalkLocation } from "@engine/pathfinding/open-walk-location";
 import type { Creature } from "@engine/module/Creature";
 

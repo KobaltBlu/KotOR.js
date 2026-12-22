@@ -6,7 +6,7 @@
 import { describe, expect, it, jest } from '@jest/globals';
 
 const clearAllCombatActions = jest.fn();
-jest.mock('@engine/combat/clear-combat-orders', () => ({
+jest.mock('@engine/combat/combatOrders', () => ({
   clearAllCombatActions: (c: any) => { clearAllCombatActions(c); c.clearAllActions(true); },
 }));
 
