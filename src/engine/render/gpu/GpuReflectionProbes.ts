@@ -321,6 +321,12 @@ export class GpuReflectionProbes {
   }
 
   get count(): number { return this.probes.size; }
+  /** A probe still to capture the scene as it stands (it may capture this frame). */
+  get capturing(): boolean {
+    if (!this.enabled) return false;
+    for (const p of this.probes.values()) if (!p.captured) return true;
+    return false;
+  }
   get capturedCount(): number { let n = 0; for (const p of this.probes.values()) if (p.captured && p.measured) n++; return n; }
 
   /**

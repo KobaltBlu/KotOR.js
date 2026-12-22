@@ -307,6 +307,12 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel, I
   readonly animationMap = new Map<string, OdysseyModelAnimation>();
   animLoops: OdysseyModelAnimation[] = [];
   bonesInitialized = false;
+  /**
+   * Update world matrices for visible subtrees only (room animators whose
+   * out-of-view parts are hidden): nothing reads a hidden part's matrices,
+   * and it catches up when shown.
+   */
+  worldVisibleOnly = false;
   animateFrame = true;
   wasOffscreen = false;
   rootdummy?: GpuOdysseyNode;
@@ -756,7 +762,8 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel, I
       const step = delta + this.heldPrepareDelta;
       this.heldPrepareDelta = 0;
       this.posedSinceFrame = false;
-      this.updateMatrixWorld();
+      if (this.worldVisibleOnly) this.updateVisibleMatrixWorld();
+      else this.updateMatrixWorld();
       if (this.skinsDirty) this.updateSkins();
       if (this.danglies.length) this.updateDanglies(step);
       if (this.saberTrails.length) this.updateSaberTrails(step);

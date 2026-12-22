@@ -807,6 +807,18 @@ export class OdysseyModelAnimationManager {
     }
   }
 
+  /**
+   * Nodes of one bound animation to leave unsampled at a given time: set by
+   * the renderer for parts it has shown cannot be seen. A skipped node keeps
+   * its last pose; its frame cursor catches up when it is sampled again.
+   */
+  poseSkip: { bound: BoundAnimation; skip(index: number, elapsed: number): boolean } | null = null;
+
+  /** The animation's nodes bound to this model (what {@link poseSkip} indexes). */
+  boundAnimation(anim: OdysseyModelAnimation): BoundAnimation {
+    return this.getBoundAnimation(anim);
+  }
+
   private getBoundAnimation(anim: OdysseyModelAnimation): BoundAnimation {
     if(!this._boundAnimations){
       this._boundAnimations = new WeakMap();
@@ -930,7 +942,13 @@ export class OdysseyModelAnimationManager {
         ensureStateFrameCursorArray(state, bound);
         const rate = typeof state.speed === "number" ? state.speed : 1;
         const discontinuity = isPlaybackDiscontinuity(state.elapsed, state.lastTime, rate);
+        const skip = this.poseSkip !== null && this.poseSkip.bound === bound ? this.poseSkip : null;
         for(let i = 0, nl = bound.nodes.length; i < nl; i++){
+          if(skip !== null && skip.skip(i, state.elapsed)){
+            // Out of view: on a loop wrap or seek its cursor is stale, so search afresh when it is next sampled.
+            if(discontinuity) invalidateCursors(bound.nodes[i], state.frameCursorArray);
+            continue;
+          }
           this.updateAnimationNodeBound(bound.nodes[i], anim, state, 1, discontinuity, state.frameCursorArray);
         }
       }
@@ -1368,4 +1386,10 @@ export class OdysseyModelAnimationManager {
     }
     return false;
   }
+}
+
+/** Mark a bound node's frame cursors unknown, so its next sample searches rather than walks. */
+function invalidateCursors(node: BoundAnimation["nodes"][number], cursors: Int32Array | undefined): void {
+  if(!cursors) return;
+  for(const bc of node.controllers) cursors[bc.cursorIndex] = -1;
 }

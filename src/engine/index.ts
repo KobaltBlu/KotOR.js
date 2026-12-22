@@ -44,6 +44,7 @@ export * from "@engine/preview/ForgePreviewHost";
 export * from "@engine/debug/DebugDraw";
 export * from "@engine/debug/WalkmeshDebugView";
 export * from "@engine/debug/PresentTimings";
+export { AnimatorPathCulling } from "@engine/render/gpu/AnimatorPathCulling";
 export * from "@engine/debug/inspect/runtimeSnapshots";
 export * from "@engine/debug/inspect/areaMapOverlay";
 export * from "@engine/debug/inspect/worldMarkers";
