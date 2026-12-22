@@ -1,5 +1,5 @@
 import { Box3, Vector3 } from "@math";
-import type { Area } from "@engine/module/Area";
+import type { Area } from "@engine/module/area/Area";
 import type { Placeable } from "@engine/module/Placeable";
 import type { WalkmeshEdge } from "@engine/odyssey/WalkmeshEdge";
 import type { OdysseyFace3 } from "@engine/render/odyssey";

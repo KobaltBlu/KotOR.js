@@ -1,6 +1,6 @@
 import type { Vector3 } from "@math";
 import type { PathPoint } from "@engine/pathfinding/PathPoint";
-import type { Area } from "@engine/module/Area";
+import type { Area } from "@engine/module/area/Area";
 
 /**
  * IPathPointOptions interface.

@@ -1,7 +1,7 @@
 import { GameEffect } from "@engine/effects/GameEffect";
 import { GameEffectType } from "@core/enums/effects/GameEffectType";
 import { GameEffectSetStateType } from "@core/enums/effects/GameEffectSetStateType";
-import type { Creature } from "@engine/module/Creature";
+import type { Creature } from "@engine/module/creature/Creature";
 import {
   applySetAIStateChild,
   isSetStateImmune,

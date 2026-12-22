@@ -1,7 +1,7 @@
 import { CombatAttackDamage } from "@engine/combat/CombatAttackDamage";
-import type { Creature } from "@engine/module/Creature";
+import type { Creature } from "@engine/module/creature/Creature";
 import type { Item } from "@engine/module/Item";
-import type { GameObject } from "@engine/module/GameObject";
+import type { GameObject } from "@engine/module/gameobject/GameObject";
 import { CExoLocString } from "@core/resource/CExoLocString";
 import { GFFStruct } from "@core/resource/GFFStruct";
 import { GFFField } from "@core/resource/GFFField";

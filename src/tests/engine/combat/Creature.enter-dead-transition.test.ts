@@ -11,7 +11,7 @@ jest.mock("@engine/nwscript/NWScript", () => ({ NWScript: {} }));
 jest.mock("@engine/nwscript/NWScriptInstance", () => ({ NWScriptInstance: class {} }));
 jest.mock("@engine/render/FollowerCamera", () => ({ FollowerCamera: {} }));
 
-import { Creature } from "@engine/module/Creature";
+import { Creature } from "@engine/module/creature/Creature";
 import { shouldSnapCombatReady } from '@engine/combat/combatRoundPause';
 
 describe('resolveEnterDeadTransition', () => {

@@ -1,6 +1,6 @@
 import { Vector3 } from "@math";
-import type { Area } from "@engine/module/Area";
-import type { Creature } from "@engine/module/Creature";
+import type { Area } from "@engine/module/area/Area";
+import type { Creature } from "@engine/module/creature/Creature";
 import { probeDriveStepClear } from "@engine/pathfinding/driveStepClear";
 import { isCreatureCapsuleClear } from "@engine/pathfinding/creatureCapsuleClear";
 import { isSafeWalkPoint } from "@engine/pathfinding/safeWalkPoint";

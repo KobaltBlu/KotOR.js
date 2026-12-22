@@ -2,9 +2,9 @@ import { Camera } from "@gpu/scene/Camera";
 import { Vector3 } from "@math";
 import { asExtentInt, truncDiv } from "@engine/gui";
 import type { GUIButton } from "@engine/gui";
-import type { GameObject } from "@engine/module/GameObject";
+import type { GameObject } from "@engine/module/gameobject/GameObject";
 import { isCreature } from "@engine/module/guards/isCreature";
-import type { Creature } from "@engine/module/Creature";
+import type { Creature } from "@engine/module/creature/Creature";
 
 export { clearAllCombatActions } from "@engine/combat/combatOrders";
 

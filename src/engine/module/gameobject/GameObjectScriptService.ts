@@ -1,6 +1,6 @@
 import { ScriptHook } from '@core/enums';
 import { NWScriptEventType } from '@core/enums/nwscript/NWScriptEventType';
-import type { GameObject } from '@engine/module/GameObject';
+import type { GameObject } from '@engine/module/gameobject/GameObject';
 import { NWScriptEvent } from '@engine/nwscript/events';
 import type { NWScriptInstance } from '@engine/nwscript/NWScriptInstance';
 import {

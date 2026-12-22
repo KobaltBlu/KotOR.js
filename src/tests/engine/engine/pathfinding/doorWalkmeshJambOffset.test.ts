@@ -6,8 +6,8 @@ import { Box3, Euler, Matrix4, Vector3 } from "@math";
 import { composeDoorWalkmeshLocalToWorld } from "@engine/pathfinding/doorWalkmeshMatrix";
 import { isStaticWalkClearOnWalkMesh } from "@engine/pathfinding/staticWalkBlockersMesh";
 import { isStaticWalkClearDetailed } from "@engine/pathfinding/staticWalkBlockers";
-import type { Area } from "@engine/module/Area";
-import type { Door } from "@engine/module/Door";
+import type { Area } from "@engine/module/area/Area";
+import type { Door } from "@engine/module/door/Door";
 import type { OdysseyWalkMesh } from "@engine/odyssey/OdysseyWalkMesh";
 import type { OdysseyFace3 } from "@engine/render/odyssey";
 

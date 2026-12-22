@@ -8,7 +8,7 @@ import { Triangle, Vector3 } from "@math";
 jest.mock("@engine/runtime/GameState", () => ({ GameState: {} }));
 
 import { findWalkableAttachmentAt } from "@engine/movement/areaMovementQueries";
-import type { Area } from "@engine/module/Area";
+import type { Area } from "@engine/module/area/Area";
 import type { AreaRoom } from "@engine/module/area/AreaRoom";
 import type { OdysseyFace3 } from "@engine/render/odyssey";
 

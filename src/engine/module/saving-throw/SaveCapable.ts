@@ -1,4 +1,4 @@
-import type { GameObject } from "@engine/module/GameObject";
+import type { GameObject } from "@engine/module/gameobject/GameObject";
 
 /**
  * Objects that support GetFortitude/Reflex/WillSavingThrow and Fortitude/Reflex/WillSave.

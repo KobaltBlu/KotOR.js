@@ -45,12 +45,12 @@ import { IAreaDirtLayer, IAreaDirtProperties } from "@core/interface/area/IAreaD
 import { SpellCastInstance } from "@engine/combat/SpellCastInstance";
 import { CombatProjectile } from "@engine/combat/CombatProjectile";
 import { TextSprite3D } from "@engine/render/TextSprite3D";
-import { GameObject } from "@engine/module/GameObject";
+import { GameObject } from "@engine/module/gameobject/GameObject";
 import { AreaEffect } from "@engine/module/AreaEffect";
 import { AreaCamera } from "@engine/module/area/AreaCamera";
-import { Creature } from "@engine/module/Creature";
-import { Door } from "@engine/module/Door";
-import { Encounter } from "@engine/module/Encounter";
+import { Creature } from "@engine/module/creature/Creature";
+import { Door } from "@engine/module/door/Door";
+import { Encounter } from "@engine/module/encounter/Encounter";
 import { Item } from "@engine/module/Item";
 import { MiniGameEnemy } from "@engine/module/minigame/MiniGameEnemy";
 import { MiniGameObstacle } from "@engine/module/minigame/MiniGameObstacle";

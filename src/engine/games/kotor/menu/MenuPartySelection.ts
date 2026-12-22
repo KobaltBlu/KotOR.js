@@ -4,7 +4,7 @@ import { GameMenu, GUIControl } from "@engine/gui";
 import type { GUILabel, GUIButton, GUICheckBox } from "@engine/gui";
 import { KEYManager } from "@core/managers/KEYManager";
 import { TextureLoader } from "@engine/loaders";
-import { Creature } from "@engine/module/Creature";
+import { Creature } from "@engine/module/creature/Creature";
 import { NWScript } from "@engine/nwscript/NWScript";
 import { NWScriptInstance } from "@engine/nwscript/NWScriptInstance";
 import { ResourceTypes } from "@core/resource/ResourceTypes";

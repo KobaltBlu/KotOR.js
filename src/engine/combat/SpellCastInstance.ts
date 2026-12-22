@@ -1,5 +1,5 @@
-import type { GameObject } from "@engine/module/GameObject";
-import type { Creature } from "@engine/module/Creature";
+import type { GameObject } from "@engine/module/gameobject/GameObject";
+import type { Creature } from "@engine/module/creature/Creature";
 import type { TalentSpell } from "@engine/talents";
 import { Group } from "@gpu/scene/Node";
 import { Vector3 } from "@math";

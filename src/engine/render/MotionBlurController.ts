@@ -1,5 +1,5 @@
 import { GameState } from "@engine/runtime/GameState";
-import type { Creature } from "@engine/module/Creature";
+import type { Creature } from "@engine/module/creature/Creature";
 
 /**
  * SWMG_SetSpeedBlurEffect / Force Speed ApplyMotionBlur —

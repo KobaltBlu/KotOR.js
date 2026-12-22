@@ -71,8 +71,8 @@ jest.mock("@engine/movement/creatureMovementState", () => ({
 
 import { resolveDriveStep } from "@engine/movement/drivePolicy";
 import { MovementStatus } from "@engine/movement/types";
-import type { Creature } from "@engine/module/Creature";
-import type { Area } from "@engine/module/Area";
+import type { Creature } from "@engine/module/creature/Creature";
+import type { Area } from "@engine/module/area/Area";
 
 describe("resolveDriveStep room attachment", () => {
   beforeEach(() => {

@@ -5,8 +5,8 @@ import { ActionStatus } from "@core/enums/actions/ActionStatus";
 import { ActionType } from "@core/enums/actions/ActionType";
 import { GameObjectConstant } from "@core/enums/module/GameObjectConstant";
 import { GameState } from "@engine/runtime/GameState";
-import type { Creature } from "@engine/module/Creature";
-import type { GameObject } from "@engine/module/GameObject";
+import type { Creature } from "@engine/module/creature/Creature";
+import type { GameObject } from "@engine/module/gameobject/GameObject";
 import { getPathPersonalSpace } from "@engine/combat/attackRange";
 import {
   advanceInterAreaWaypoint,

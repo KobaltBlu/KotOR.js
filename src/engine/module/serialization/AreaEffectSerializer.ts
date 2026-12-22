@@ -2,7 +2,7 @@ import { GFFObject } from '@core/resource/GFFObject';
 import { GameObjectConstant } from '@core/enums/module/GameObjectConstant';
 import { AreaOfEffectShape } from '@core/enums/module/AreaOfEffectShape';
 import type { AreaEffect } from '@engine/module/AreaEffect';
-import type { GameObject } from '@engine/module/GameObject';
+import type { GameObject } from '@engine/module/gameobject/GameObject';
 import type { DeserializeContext, GameObjectSerializer, SerializeContext } from '@engine/module/serialization/types';
 import { gffRootOf } from '@engine/module/serialization/types';
 import {

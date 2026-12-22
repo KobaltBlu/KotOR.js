@@ -92,7 +92,7 @@ describe('Whirlwind / Crush / Wave port wiring', () => {
 
   it('Creature isCrushed and isDebilitated include Crush', () => {
     const facade = fs.readFileSync(
-      srcPath('engine', 'module', 'Creature.ts'),
+      srcPath('engine', 'module', 'creature', 'Creature.ts'),
       'utf8'
     );
     expect(facade).toMatch(/isCrushed\(\)[\s\S]*?hasSetState\(15\)/);

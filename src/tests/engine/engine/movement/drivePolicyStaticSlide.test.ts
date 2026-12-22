@@ -34,8 +34,8 @@ jest.mock("@engine/pathfinding/driveStepClear", () => ({
 
 import { drivePrepareDestination, resolveDriveStep } from "@engine/movement/drivePolicy";
 import { MovementStatus } from "@engine/movement/types";
-import type { Area } from "@engine/module/Area";
-import type { Creature } from "@engine/module/Creature";
+import type { Area } from "@engine/module/area/Area";
+import type { Creature } from "@engine/module/creature/Creature";
 
 /** Placeable face at x = 1: capsule centre must stay at x <= 1 - 0.35. */
 const FACE_X = 1;

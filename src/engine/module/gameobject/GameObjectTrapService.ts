@@ -1,8 +1,8 @@
 import { Vector3 } from "@math";
 import { ModuleTriggerType, ScriptHook, SkillType } from '@core/enums';
-import type { Area } from '@engine/module/Area';
-import type { Creature } from '@engine/module/Creature';
-import type { GameObject } from '@engine/module/GameObject';
+import type { Area } from '@engine/module/area/Area';
+import type { Creature } from '@engine/module/creature/Creature';
+import type { GameObject } from '@engine/module/gameobject/GameObject';
 import { isCreature } from '@engine/module/guards/isCreature';
 import { NWScript } from '@engine/nwscript/NWScript';
 import type { NWScriptInstance } from '@engine/nwscript/NWScriptInstance';

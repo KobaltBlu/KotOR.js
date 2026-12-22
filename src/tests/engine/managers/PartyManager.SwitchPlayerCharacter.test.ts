@@ -9,7 +9,7 @@ jest.mock('@engine/runtime/GameState', () => ({
   GameState: { module: undefined as any, group: { party: { add: () => {} } } },
 }));
 
-jest.mock('@engine/module/Creature', () => ({
+jest.mock('@engine/module/creature/Creature', () => ({
   Creature: class {
     area: any; position = { copy: () => {} }; quaternion = { copy: () => {} };
     load(){} clearAllActions(){} loadScripts(){}
@@ -71,7 +71,7 @@ describe('PartyManager.SwitchPlayerCharacter', () => {
   });
 
   test('a model load that resolves empty still finishes the spawn', async () => {
-    const { Creature } = require('@engine/module/Creature');
+    const { Creature } = require('@engine/module/creature/Creature');
     const clone = () => ({ clone: () => ({}) });
     const area = { assignArea: jest.fn() };
     const old = { area, position: clone(), quaternion: clone(), isPlayer: false, destroy: () => {} } as any;

@@ -68,7 +68,7 @@ describe('findKeyForLock', () => {
 
 describe('doors and placeables', () => {
   it('try the key whenever a key tag is set, not only when it is required', () => {
-    const door = fs.readFileSync(srcPath('engine', 'module', 'Door.ts'), 'utf8');
+    const door = fs.readFileSync(srcPath('engine', 'module', 'door', 'Door.ts'), 'utf8');
     const plc = fs.readFileSync(srcPath('engine', 'module', 'Placeable.ts'), 'utf8');
     expect(door).toMatch(/if\(this\.isLocked\(\) && this\.keyName\.length\)\{\s*const keyItem = findKeyForLock\(object, this\.keyName\)/);
     expect(plc).toMatch(/attemptUnlockWithKey\(object: GameObject\)\{[\s\S]*?if\(!this\.keyName\.length\)\{ return; \}\s*const keyItem = findKeyForLock\(object, this\.keyName\)/);

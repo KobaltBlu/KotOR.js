@@ -1,4 +1,4 @@
-import type { GameObject } from "@engine/module/GameObject";
+import type { GameObject } from "@engine/module/gameobject/GameObject";
 import type { AreaRoom } from "@engine/module/area/AreaRoom";
 import { OdysseyWalkMesh, WalkmeshEdge } from "@engine/odyssey";
 import { isSceneNode } from "@engine/render/sceneNode";

@@ -19,7 +19,7 @@ jest.mock("@engine/pathfinding/walkPath", () => ({
 }));
 
 import { canPathToPoint } from "@engine/pathfinding/pathReachability";
-import type { Creature } from "@engine/module/Creature";
+import type { Creature } from "@engine/module/creature/Creature";
 
 function makeCreature(): Creature {
   return {

@@ -7,7 +7,7 @@ import { ResourceLoader } from "@core/loaders/ResourceLoader";
 import { ResourceTypes } from "@core/resource/ResourceTypes";
 import { TwoDAObject } from "@core/resource/TwoDAObject";
 import { isLeaderUsableItem } from "@engine/menu/actionMenuUsable";
-import type { Creature } from "@engine/module/Creature";
+import type { Creature } from "@engine/module/creature/Creature";
 import type { Item } from "@engine/module/Item";
 import {
   COMPONENT_CREATE_GROUPS,

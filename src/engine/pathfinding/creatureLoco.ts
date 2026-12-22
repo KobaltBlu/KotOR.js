@@ -12,7 +12,7 @@
  * @file creatureLoco.ts
  */
 
-import type { Creature } from "@engine/module/Creature";
+import type { Creature } from "@engine/module/creature/Creature";
 import { ActionType } from "@core/enums/actions/ActionType";
 
 /** Creature locomotion modes (internal field). */

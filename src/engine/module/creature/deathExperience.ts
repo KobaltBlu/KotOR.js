@@ -3,7 +3,7 @@ import { FeedbackOption } from '@engine/enums/engine/FeedbackOption';
 import { TextSprite3DType } from '@engine/enums/engine/TextSprite3DType';
 import { TextSprite3D } from '@engine/render/TextSprite3D';
 import { GameState } from '@engine/runtime/GameState';
-import type { Creature } from '@engine/module/Creature';
+import type { Creature } from '@engine/module/creature/Creature';
 
 /** Floating "XP" label shown over a killed creature. */
 export const STRREF_FLYTEXT_XP = 0x9697;

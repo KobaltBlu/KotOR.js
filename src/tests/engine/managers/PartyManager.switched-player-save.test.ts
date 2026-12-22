@@ -24,7 +24,7 @@ jest.mock('@engine/runtime/GameState', () => ({
   },
 }));
 
-jest.mock('@engine/module/Creature', () => ({
+jest.mock('@engine/module/creature/Creature', () => ({
   Creature: class {},
   createDefaultPartyFollowInfo: () => ({}),
 }));
@@ -56,7 +56,7 @@ jest.mock('@engine/runtime/GameState', () => ({
   },
 }));
 
-jest.mock('@engine/module/Creature', () => ({
+jest.mock('@engine/module/creature/Creature', () => ({
   Creature: class {},
   createDefaultPartyFollowInfo: () => ({}),
 }));

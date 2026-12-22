@@ -1,6 +1,6 @@
-import type { Creature } from "@engine/module/Creature";
+import type { Creature } from "@engine/module/creature/Creature";
 import type { Item } from "@engine/module/Item";
-import type { GameObject } from "@engine/module/GameObject";
+import type { GameObject } from "@engine/module/gameobject/GameObject";
 import { GFFStruct } from "@core/resource/GFFStruct";
 import { Dice } from "@core/utility/Dice";
 import { OdysseyModelAnimation } from "@engine/odyssey";

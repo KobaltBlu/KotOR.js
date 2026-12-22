@@ -6,7 +6,7 @@
  */
 import { describe, expect, test, jest } from '@jest/globals';
 
-jest.mock('@engine/module/Creature', () => ({ Creature: class {} }));
+jest.mock('@engine/module/creature/Creature', () => ({ Creature: class {} }));
 jest.mock('@engine/module/PlayerCharacter', () => ({
   PlayerCharacter: jest.fn(() => { throw new Error('player character spawned'); }),
 }));
@@ -16,7 +16,7 @@ jest.mock('@core/resource/GFFObject', () => ({ GFFObject: class {} }));
 
 import { AreaPartyBootstrap } from '@engine/module/area/AreaPartyBootstrap';
 import { PlayerCharacter } from '@engine/module/PlayerCharacter';
-import { Creature } from '@engine/module/Creature';
+import { Creature } from '@engine/module/creature/Creature';
 
 function makeContext(switchedNPC: number){
   const partyManager: any = {

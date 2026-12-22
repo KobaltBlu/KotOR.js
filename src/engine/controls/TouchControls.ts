@@ -10,7 +10,7 @@ import {
   setPlayerAxes,
 } from "@engine/controls/playerCamRelativeControl";
 import { hasCancellableOrders } from "@engine/controls/heldMovement";
-import type { Creature } from "@engine/module/Creature";
+import type { Creature } from "@engine/module/creature/Creature";
 import {
   clamp01,
   exceedsDragThreshold,

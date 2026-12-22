@@ -11,8 +11,8 @@ import {
   SWCreatureAppearance,
 } from '@engine/rules/SWCreatureAppearance';
 import { GameState } from '@engine/runtime/GameState';
-import type { Creature } from '@engine/module/Creature';
-import { GameObject } from '@engine/module/GameObject';
+import type { Creature } from '@engine/module/creature/Creature';
+import { GameObject } from '@engine/module/gameobject/GameObject';
 import {
   getDefaultRuntimeContext,
   type GameObjectRuntimeContext,

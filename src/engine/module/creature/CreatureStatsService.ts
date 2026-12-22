@@ -33,12 +33,12 @@ import { TalentObjectType } from '@engine/enums/engine/TalentObjectType';
 import { CombatRound } from '@engine/combat';
 import { GameState } from '@engine/runtime/GameState';
 import { GameEngineType } from '@core/enums/engine/GameEngineType';
-import type { Creature } from '@engine/module/Creature';
-import { GameObject } from '@engine/module/GameObject';
+import type { Creature } from '@engine/module/creature/Creature';
+import { GameObject } from '@engine/module/gameobject/GameObject';
 import { isCreature } from '@engine/module/guards/isCreature';
 import { isDoor } from '@engine/module/guards/isDoor';
 import { isPlaceable } from '@engine/module/guards/isPlaceable';
-import type { GameObject as GameObjectType } from '@engine/module/GameObject';
+import type { GameObject as GameObjectType } from '@engine/module/gameobject/GameObject';
 import {
   getDefaultRuntimeContext,
   type GameObjectRuntimeContext,

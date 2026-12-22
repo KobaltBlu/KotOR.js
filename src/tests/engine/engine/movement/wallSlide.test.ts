@@ -13,7 +13,7 @@ import {
   mostOpposingNormal,
   projectDesiredOntoNormals,
 } from "@engine/movement/wallSlide";
-import type { Area } from "@engine/module/Area";
+import type { Area } from "@engine/module/area/Area";
 import type { WalkmeshEdge } from "@engine/odyssey/WalkmeshEdge";
 
 function makeWallEdge(

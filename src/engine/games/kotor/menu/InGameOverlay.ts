@@ -13,7 +13,7 @@ import { SSFType } from "@core/enums/resource/SSFType";
 import { TalentObject } from "@engine/talents";
 import { AutoPauseState } from "@engine/enums/engine/AutoPauseState";
 import { KeyMapAction } from "@core/enums/controls/KeyMapAction";
-import type { GameObject } from "@engine/module/GameObject";
+import type { GameObject } from "@engine/module/gameobject/GameObject";
 import { isCreature } from "@engine/module/guards/isCreature";
 import { isGameObject } from "@engine/module/guards/isGameObject";
 import { getClientCombatMode } from "@engine/combat/combatEngagement";

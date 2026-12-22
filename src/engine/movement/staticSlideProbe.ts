@@ -1,6 +1,6 @@
 import type { Vector3 } from "@math";
-import type { Area } from "@engine/module/Area";
-import type { Creature } from "@engine/module/Creature";
+import type { Area } from "@engine/module/area/Area";
+import type { Creature } from "@engine/module/creature/Creature";
 import { WalkLineHitCode } from "@engine/pathfinding/walkLineClear";
 import type { DriveStepClearResult } from "@engine/pathfinding/driveStepClear";
 import { testDriveStepClear } from "@engine/movement/areaMovementQueries";

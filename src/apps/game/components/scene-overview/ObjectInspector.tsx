@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from "react";
-import type { GameObject } from "@engine/module/GameObject";
+import type { GameObject } from "@engine/module/gameobject/GameObject";
 import {
   dumpLiveGff,
   flattenGffTemplate,

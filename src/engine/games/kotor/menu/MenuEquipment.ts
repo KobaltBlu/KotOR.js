@@ -7,7 +7,7 @@ import { GUIInventoryItem } from "@engine/gui/protoitem/GUIInventoryItem";
 import { GUIItemNone } from "@engine/gui/protoitem/GUIItemNone";
 import { ModuleCreatureArmorSlot } from "@core/enums/module/ModuleCreatureArmorSlot";
 import { Item } from "@engine/module/Item";
-import type { Creature } from "@engine/module/Creature";
+import type { Creature } from "@engine/module/creature/Creature";
 import {
   equipStandardColor,
   EQUIP_COLOR_GREEN,

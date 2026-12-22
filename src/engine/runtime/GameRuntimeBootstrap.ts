@@ -3,7 +3,7 @@ import { getSkipIntro } from "@engine/runtime/skipIntroSetting";
 import { Group, Scene } from "@gpu/scene/Node";
 import { Frustum, Matrix4, Timer, Vector3 } from "@math";
 import { PerfStats } from "@engine/debug/PerfStats";
-import { Area } from "@engine/module/Area";
+import { Area } from "@engine/module/area/Area";
 import { AreaPresentation } from "@engine/render/AreaPresentation";
 import { OdysseyLightSettings } from "@engine/render/OdysseyLightSettings";
 

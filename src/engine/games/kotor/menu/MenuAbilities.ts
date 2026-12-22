@@ -2,7 +2,7 @@ import type { PadControlGlyph } from "@engine/gui/GameMenu";
 import { GameState } from "@engine/runtime/GameState";
 import { GameMenu } from "@engine/gui";
 import type { GUIListBox, GUILabel, GUIButton } from "@engine/gui";
-import type { Creature } from "@engine/module/Creature";
+import type { Creature } from "@engine/module/creature/Creature";
 import { GUIFeatItem } from "@engine/games/kotor/gui/GUIFeatItem";
 import { GUISpellItem } from "@engine/gui/protoitem/GUISpellItem";
 import { GUICreatureSkill } from "@engine/gui/protoitem/GUICreatureSkill";

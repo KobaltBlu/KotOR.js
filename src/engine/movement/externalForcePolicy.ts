@@ -1,5 +1,5 @@
 import { Vector3 } from "@math";
-import type { Creature } from "@engine/module/Creature";
+import type { Creature } from "@engine/module/creature/Creature";
 import { getCreaturePersonalSpace } from "@engine/combat/attackRange";
 import {
   findWalkableAttachmentAt,

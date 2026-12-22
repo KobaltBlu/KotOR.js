@@ -88,8 +88,8 @@ import {
 } from "@engine/movement/playerControlPolicy";
 import { MovementHitKind, MovementStatus } from "@engine/movement/types";
 import { GameObjectType } from "@core/enums/module/GameObjectType";
-import type { Creature } from "@engine/module/Creature";
-import type { Area } from "@engine/module/Area";
+import type { Creature } from "@engine/module/creature/Creature";
+import type { Area } from "@engine/module/area/Area";
 
 function mockCreature(
   id: number,

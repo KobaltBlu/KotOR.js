@@ -40,8 +40,8 @@ jest.mock("@engine/pathfinding/driveStepClear", () => ({
 
 import { resolveDriveStep, tickCreatureDrive } from "@engine/movement/drivePolicy";
 import { MovementHitKind, MovementSource, MovementStatus } from "@engine/movement/types";
-import type { Area } from "@engine/module/Area";
-import type { Creature } from "@engine/module/Creature";
+import type { Area } from "@engine/module/area/Area";
+import type { Creature } from "@engine/module/creature/Creature";
 
 const DOOR_ID = 388;
 const PLACEABLE_ID = 77;

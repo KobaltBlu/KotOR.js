@@ -1,5 +1,5 @@
 import { setClientCombatMode } from "@engine/combat/combatEngagement";
-import type { Creature } from "@engine/module/Creature";
+import type { Creature } from "@engine/module/creature/Creature";
 
 /**
  * The player disengages: leave combat mode, clear every queued action and the

@@ -11,9 +11,9 @@ jest.mock("@engine/runtime/GameState", () => ({
 
 import { isPthEdgeBlockedByObject } from "@engine/pathfinding/pthEdgeBlock";
 import { GameObjectType } from "@core/enums/module/GameObjectType";
-import type { Door } from "@engine/module/Door";
+import type { Door } from "@engine/module/door/Door";
 import type { Placeable } from "@engine/module/Placeable";
-import type { GameObject } from "@engine/module/GameObject";
+import type { GameObject } from "@engine/module/gameobject/GameObject";
 
 function makeDoor(staticFlag: boolean, id = 1, locked = false, open = false): Door {
   return {

@@ -85,7 +85,7 @@ import { ActionMoveToPoint } from "@engine/actions/ActionMoveToPoint";
 import { ActionParameterType } from "@core/enums/actions/ActionParameterType";
 import { ActionStatus } from "@core/enums/actions/ActionStatus";
 import { WalkPathCode } from "@engine/pathfinding/walkPath";
-import type { Creature } from "@engine/module/Creature";
+import type { Creature } from "@engine/module/creature/Creature";
 
 function makePath(points: Vector3[]) {
   return {

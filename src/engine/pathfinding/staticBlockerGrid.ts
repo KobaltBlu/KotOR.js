@@ -1,7 +1,7 @@
-import type { Area } from "@engine/module/Area";
-import type { Door } from "@engine/module/Door";
+import type { Area } from "@engine/module/area/Area";
+import type { Door } from "@engine/module/door/Door";
 import type { Placeable } from "@engine/module/Placeable";
-import type { GameObject } from "@engine/module/GameObject";
+import type { GameObject } from "@engine/module/gameobject/GameObject";
 import { Euler, Matrix4 } from "@math";
 import {
   composeDoorWalkmeshLocalToWorld,

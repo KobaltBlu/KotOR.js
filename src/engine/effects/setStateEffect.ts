@@ -9,7 +9,7 @@ import { CombatFeatType } from "@core/enums/combat/CombatFeatType";
 import { GameState } from "@engine/runtime/GameState";
 import { hasImmunityType } from "@engine/effects/hasteSlow";
 import type { GameEffect } from "@engine/effects/GameEffect";
-import type { Creature } from "@engine/module/Creature";
+import type { Creature } from "@engine/module/creature/Creature";
 
 import { isCreature } from "@engine/module/guards/isCreature";
 

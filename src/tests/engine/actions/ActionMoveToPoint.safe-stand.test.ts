@@ -81,7 +81,7 @@ jest.mock("@engine/actions/useRange", () => ({
 import { ActionMoveToPoint } from "@engine/actions/ActionMoveToPoint";
 import { ActionParameterType } from "@core/enums/actions/ActionParameterType";
 import { WalkPathCode } from "@engine/pathfinding/walkPath";
-import type { Creature } from "@engine/module/Creature";
+import type { Creature } from "@engine/module/creature/Creature";
 
 describe("ActionMoveToPoint capsule-safe dest snap", () => {
   beforeEach(() => {

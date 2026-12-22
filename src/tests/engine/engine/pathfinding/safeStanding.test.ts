@@ -26,7 +26,7 @@ jest.mock("@engine/combat/attackRange", () => ({
 }));
 
 import { ensureSafeStandingPosition } from "@engine/pathfinding/safeStanding";
-import type { Creature } from "@engine/module/Creature";
+import type { Creature } from "@engine/module/creature/Creature";
 
 describe("ensureSafeStandingPosition", () => {
   beforeEach(() => {

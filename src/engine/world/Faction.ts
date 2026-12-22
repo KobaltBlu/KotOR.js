@@ -1,6 +1,6 @@
 // import { FactionManager } from "@engine/managers";
-import type { Creature } from "@engine/module/Creature";
-import type { GameObject } from "@engine/module/GameObject";
+import type { Creature } from "@engine/module/creature/Creature";
+import type { GameObject } from "@engine/module/gameobject/GameObject";
 import { Reputation } from "@engine/world/Reputation";
 import { GFFStruct } from "@core/resource/GFFStruct";
 import { GFFField } from "@core/resource/GFFField";

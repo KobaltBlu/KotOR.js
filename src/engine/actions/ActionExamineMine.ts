@@ -2,7 +2,7 @@ import { GameState } from "@engine/runtime/GameState";
 import { ActionParameterType } from "@core/enums/actions/ActionParameterType";
 import { ActionStatus } from "@core/enums/actions/ActionStatus";
 import { ActionType } from "@core/enums/actions/ActionType";
-import type { GameObject } from "@engine/module/GameObject";
+import type { GameObject } from "@engine/module/gameobject/GameObject";
 import { Action } from "@engine/actions/Action";
 import { markTrapDetected, MineSkillResult, resolveMineSkillCheck } from "@engine/actions/mineSkill";
 import { queueMoveIntoUseRange } from "@engine/actions/useRange";

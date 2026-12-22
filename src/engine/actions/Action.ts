@@ -5,7 +5,7 @@ import { GameObjectConstant } from "@core/enums/module/GameObjectConstant";
 import { GameState } from "@engine/runtime/GameState";
 import { ICombatAction } from "@engine/interface/combat/ICombatAction";
 // import { GameObjectManager, PartyManager } from "@engine/managers";
-import { type GameObject } from "@engine/module/GameObject";
+import { type GameObject } from "@engine/module/gameobject/GameObject";
 // import type { NWScriptInstance } from "@engine/nwscript/NWScriptInstance";
 import { GFFDataType } from "@core/enums/resource/GFFDataType";
 import { GFFField } from "@core/resource/GFFField";

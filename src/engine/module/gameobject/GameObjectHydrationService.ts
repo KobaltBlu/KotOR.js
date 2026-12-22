@@ -1,5 +1,5 @@
 import { GFFDataType } from '@core/enums/resource/GFFDataType';
-import type { GameObject } from '@engine/module/GameObject';
+import type { GameObject } from '@engine/module/gameobject/GameObject';
 import { SwVarTableSerializer } from '@engine/module/serialization/SwVarTableSerializer';
 import { NWScript } from '@engine/nwscript/NWScript';
 import { GFFField } from '@core/resource/GFFField';

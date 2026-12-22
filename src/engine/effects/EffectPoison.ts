@@ -5,7 +5,7 @@ import { SSFType } from "@core/enums/resource/SSFType";
 import { GameEffect } from "@engine/effects/GameEffect";
 import { hasImmunityType } from "@engine/effects/hasteSlow";
 import { isCreature } from "@engine/module/guards/isCreature";
-import type { Creature } from "@engine/module/Creature";
+import type { Creature } from "@engine/module/creature/Creature";
 import type { SWPoison } from "@engine/rules/SWPoison";
 
 /** IMMUNITY_TYPE_POISON */

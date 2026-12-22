@@ -22,7 +22,7 @@ import {
   CreatureLocoState,
   setCreatureLocoState,
 } from "@engine/pathfinding/creatureLoco";
-import type { Creature } from "@engine/module/Creature";
+import type { Creature } from "@engine/module/creature/Creature";
 import { Action } from "@engine/actions/Action";
 import { Vector3 } from "@math";
 import { TURN_SPEED_FAST } from "@engine/movement/turnSpeeds";

@@ -1,7 +1,1 @@
-[
-  "src/engine/module/Area.ts",
-  "src/engine/module/Creature.ts",
-  "src/engine/module/Door.ts",
-  "src/engine/module/Encounter.ts",
-  "src/engine/module/GameObject.ts"
-]
+[]

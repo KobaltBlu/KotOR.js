@@ -22,8 +22,8 @@ import {
   countPlayerVisibility,
 } from "@engine/pathfinding/playerVisibility";
 import { GameState } from "@engine/runtime/GameState";
-import type { Area } from "@engine/module/Area";
-import type { Creature } from "@engine/module/Creature";
+import type { Area } from "@engine/module/area/Area";
+import type { Creature } from "@engine/module/creature/Creature";
 
 function makePlayer(x: number, y: number, z = 0): Creature {
   return {

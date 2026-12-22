@@ -1,5 +1,5 @@
 import type { InGameOverlay } from "@engine/games/kotor/menu/InGameOverlay";
-import type { GameObject } from "@engine/module/GameObject";
+import type { GameObject } from "@engine/module/gameobject/GameObject";
 
 /**
  * GUITimingBarManager — StartGuiTimingBar / StopGuiTimingBar host.

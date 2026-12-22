@@ -27,7 +27,7 @@ jest.mock("@engine/pathfinding/creatureCapsuleClear", () => ({
 }));
 
 import { hasWalkLineClear, WalkLineHitCode } from "@engine/pathfinding/walkLineClear";
-import type { Area } from "@engine/module/Area";
+import type { Area } from "@engine/module/area/Area";
 
 /** A flat walk face over an XY rectangle at height z. */
 function face(minX: number, maxX: number, z: number){

@@ -22,7 +22,7 @@ import { getMovementFrameId } from "@engine/movement/creatureMovementState";
 import { isSafeWalkPoint } from "@engine/pathfinding/safeWalkPoint";
 import { ModuleCreatureAnimState } from "@core/enums/module/ModuleCreatureAnimState";
 import { CombatFeatType } from "@core/enums/combat/CombatFeatType";
-import type { Creature } from "@engine/module/Creature";
+import type { Creature } from "@engine/module/creature/Creature";
 import { TURN_SPEED_FAST } from "@engine/movement/turnSpeeds";
 import { Utility } from "@core/utility/Utility";
 import { commitMovement } from "@engine/movement/movementCommitter";

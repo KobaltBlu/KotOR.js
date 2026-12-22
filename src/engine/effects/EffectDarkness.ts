@@ -3,7 +3,7 @@ import { GameEffectType } from "@core/enums/effects/GameEffectType";
 import { GameEffectDurationType } from "@core/enums/effects/GameEffectDurationType";
 import { GameEffectSubType } from "@core/enums/effects/GameEffectSubType";
 import { GameState } from "@engine/runtime/GameState";
-import type { Creature } from "@engine/module/Creature";
+import type { Creature } from "@engine/module/creature/Creature";
 import { VISION_FLAG_DARKNESS_BLIND } from "@engine/effects/EffectBlindness";
 import { isCreature } from "@engine/module/guards/isCreature";
 

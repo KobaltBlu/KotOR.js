@@ -4,7 +4,7 @@ import { GameModels } from "@engine/render/gpu/GameModels";
 import { LBL_3DView } from "@engine/gui";
 import type { GUILabel, GUICheckBox, GUIButton } from "@engine/gui";
 import { MDLLoader } from "@engine/loaders";
-import { Creature } from "@engine/module/Creature";
+import { Creature } from "@engine/module/creature/Creature";
 import { OdysseyModel } from "@engine/odyssey";
 import { MenuPartySelection as K1_MenuPartySelection, type PartySelectionColours } from "@engine/games/kotor/menu/MenuPartySelection";
 import { TSL_TEXT_PALETTE } from "@engine/gui/guiTextPalette";

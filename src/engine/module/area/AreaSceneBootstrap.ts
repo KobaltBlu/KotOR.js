@@ -1,6 +1,6 @@
 import { AILevel } from "@core/enums/module/AILevel";
 import { Utility } from "@core/utility/Utility";
-import type { Area } from "@engine/module/Area";
+import type { Area } from "@engine/module/area/Area";
 import { AreaObjectSceneLoader } from "@engine/module/area/AreaObjectSceneLoader";
 import { AreaPartyBootstrap } from "@engine/module/area/AreaPartyBootstrap";
 import {

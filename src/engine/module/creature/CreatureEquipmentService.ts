@@ -12,7 +12,7 @@ import { getForceResistanceBonus } from '@engine/effects/effectBonuses';
 import { Item } from '@engine/module/Item';
 import { canCreatureEquipItem } from '@engine/menu/actionMenuUsable';
 import { GameState } from '@engine/runtime/GameState';
-import type { Creature } from '@engine/module/Creature';
+import type { Creature } from '@engine/module/creature/Creature';
 import {
   getDefaultRuntimeContext,
   type GameObjectRuntimeContext,

@@ -84,7 +84,7 @@ import { ActionParameterType } from "@core/enums/actions/ActionParameterType";
 import { ModuleCreatureAnimState } from "@core/enums/module/ModuleCreatureAnimState";
 import { ModuleDoorOpenState } from "@core/enums/module/ModuleDoorOpenState";
 import { WalkPathCode } from "@engine/pathfinding/walkPath";
-import type { Creature } from "@engine/module/Creature";
+import type { Creature } from "@engine/module/creature/Creature";
 
 const BLOCKED = 3;
 

@@ -39,7 +39,7 @@ import {
   MovementSource,
   MovementStatus,
 } from "@engine/movement/types";
-import type { Creature } from "@engine/module/Creature";
+import type { Creature } from "@engine/module/creature/Creature";
 
 describe("movement commit cull bounds", () => {
   it("refreshes box so isOnScreen uses live position, not spawn AABB", () => {

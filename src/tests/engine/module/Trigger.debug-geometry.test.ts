@@ -19,7 +19,7 @@ jest.mock("@core/filesystem/ConfigClient", () => ({
 }));
 
 import { Trigger } from "@engine/module/Trigger";
-import { Encounter } from "@engine/module/Encounter";
+import { Encounter } from "@engine/module/encounter/Encounter";
 import { DebugDraw, DebugDrawChannel } from "@engine/debug/DebugDraw";
 import { ModuleTriggerType } from "@core/enums/module/ModuleTriggerType";
 

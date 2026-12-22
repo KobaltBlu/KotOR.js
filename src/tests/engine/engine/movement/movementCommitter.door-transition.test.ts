@@ -60,8 +60,8 @@ import {
   MovementSource,
   MovementStatus,
 } from "@engine/movement/types";
-import type { Creature } from "@engine/module/Creature";
-import type { Door } from "@engine/module/Door";
+import type { Creature } from "@engine/module/creature/Creature";
+import type { Door } from "@engine/module/door/Door";
 
 describe("commitMovement door transition", () => {
   beforeEach(() => {

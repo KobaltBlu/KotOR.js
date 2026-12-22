@@ -10,7 +10,7 @@ import { CombatActionType } from "@core/enums/combat/CombatActionType";
 import { ScriptHook } from "@core/enums/module/ScriptHook";
 import { GameObjectType } from "@core/enums/module/GameObjectType";
 import { isCreature } from "@engine/module/guards/isCreature";
-import type { Creature } from "@engine/module/Creature";
+import type { Creature } from "@engine/module/creature/Creature";
 
 /** Mirrors Placeable.onDamaged after the GameObject branch move. */
 function placeableOnDamaged(self: {

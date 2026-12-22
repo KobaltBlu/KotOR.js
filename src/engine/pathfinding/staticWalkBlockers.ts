@@ -1,6 +1,6 @@
 import { Box3, Euler, Matrix4, Vector3 } from "@math";
-import type { Area } from "@engine/module/Area";
-import type { Door } from "@engine/module/Door";
+import type { Area } from "@engine/module/area/Area";
+import type { Door } from "@engine/module/door/Door";
 import type { Placeable } from "@engine/module/Placeable";
 import type { OdysseyFace3 } from "@engine/render/odyssey";
 import {

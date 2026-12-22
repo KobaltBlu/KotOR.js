@@ -12,7 +12,7 @@ jest.mock('@engine/runtime/GameState', () => ({
 }));
 jest.mock('@engine/nwscript/NWScript', () => ({ NWScript: {} }));
 
-import { GameObject } from '@engine/module/GameObject';
+import { GameObject } from '@engine/module/gameobject/GameObject';
 import type { Item } from '@engine/module/Item';
 
 function makeItem(tag: string, stack: number, maxStack = 10): Item {

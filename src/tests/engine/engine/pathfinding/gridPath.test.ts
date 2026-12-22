@@ -60,7 +60,7 @@ jest.mock("@engine/pathfinding/pathPointCreatureDetour", () => ({
 }));
 
 import { buildGridPath } from "@engine/pathfinding/gridPath";
-import type { Area } from "@engine/module/Area";
+import type { Area } from "@engine/module/area/Area";
 
 /** L-corridor: blocked strip at y≈0 for x in (1.5, 3.5); go around via y=2. */
 function makeLCorridorArea(): Area {

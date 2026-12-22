@@ -1,5 +1,5 @@
 import { Vector3 } from "@math";
-import type { Area } from "@engine/module/Area";
+import type { Area } from "@engine/module/area/Area";
 import { GameState } from "@engine/runtime/GameState";
 import { isLineOfSightBlockingFace } from "@engine/pathfinding/walkCheckMaterialMask";
 import { isStaticWalkClearDetailed } from "@engine/pathfinding/staticWalkBlockers";

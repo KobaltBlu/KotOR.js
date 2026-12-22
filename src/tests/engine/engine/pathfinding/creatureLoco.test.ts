@@ -44,7 +44,7 @@ import {
 } from "@engine/pathfinding/partyFollowStateMachine";
 import { CombatFeatType } from "@core/enums/combat/CombatFeatType";
 import { ActionType } from "@core/enums/actions/ActionType";
-import type { Creature } from "@engine/module/Creature";
+import type { Creature } from "@engine/module/creature/Creature";
 
 function makeCreature(partial: Record<string, unknown> = {}): Creature {
   return {

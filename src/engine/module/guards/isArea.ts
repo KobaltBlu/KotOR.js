@@ -1,5 +1,5 @@
-import type { GameObject } from "@engine/module/GameObject";
-import type { Area } from "@engine/module/Area";
+import type { GameObject } from "@engine/module/gameobject/GameObject";
+import type { Area } from "@engine/module/area/Area";
 import { BitWise } from "@core/utility/BitWise";
 import { GameObjectType } from "@core/enums/module/GameObjectType";
 

@@ -53,8 +53,8 @@ jest.mock("@engine/movement/areaMovementQueries", () => {
 
 import { resolveDriveStep } from "@engine/movement/drivePolicy";
 import { MovementHitKind, MovementStatus } from "@engine/movement/types";
-import type { Area } from "@engine/module/Area";
-import type { Creature } from "@engine/module/Creature";
+import type { Area } from "@engine/module/area/Area";
+import type { Creature } from "@engine/module/creature/Creature";
 
 const liftDoor = { id: 7, tag: "TO102PER" };
 

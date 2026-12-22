@@ -1,6 +1,6 @@
-import type { GameObject } from "@engine/module/GameObject";
-import type { Creature } from "@engine/module/Creature";
-import type { Door } from "@engine/module/Door";
+import type { GameObject } from "@engine/module/gameobject/GameObject";
+import type { Creature } from "@engine/module/creature/Creature";
+import type { Door } from "@engine/module/door/Door";
 import type { Placeable } from "@engine/module/Placeable";
 import { isCreature } from "@engine/module/guards/isCreature";
 import { isDoor } from "@engine/module/guards/isDoor";

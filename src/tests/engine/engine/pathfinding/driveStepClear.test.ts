@@ -36,7 +36,7 @@ import {
   resetDriveProbeCount,
   getDriveProbeCount,
 } from "@engine/pathfinding/driveStepClear";
-import type { Area } from "@engine/module/Area";
+import type { Area } from "@engine/module/area/Area";
 
 describe("probeDriveStepClear", () => {
   const area = {

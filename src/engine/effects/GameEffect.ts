@@ -5,7 +5,7 @@ import { GameEffectType } from "@core/enums/effects/GameEffectType";
 import { GameObjectConstant } from "@core/enums/module/GameObjectConstant";
 // import { GameObjectManager } from "@engine/managers/GameObjectManager";
 import type { Module } from "@engine/module/Module";
-import type { GameObject } from "@engine/module/GameObject";
+import type { GameObject } from "@engine/module/gameobject/GameObject";
 import { GameEffectSerializer } from "@engine/module/serialization/GameEffectSerializer";
 
 /**

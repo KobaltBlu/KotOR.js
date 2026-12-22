@@ -1,5 +1,5 @@
 import { GameState } from '@engine/runtime/GameState';
-import type { GameObject } from '@engine/module/GameObject';
+import type { GameObject } from '@engine/module/gameobject/GameObject';
 
 export type AlertzelkOnOpenDiagnostic = {
   doorTag: string;

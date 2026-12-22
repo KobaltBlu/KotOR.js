@@ -15,7 +15,7 @@ jest.mock('@engine/runtime/GameState', () => ({
 
 jest.mock('@engine/nwscript/NWScript', () => ({ NWScript: {} }));
 
-import { Door } from '@engine/module/Door';
+import { Door } from '@engine/module/door/Door';
 import { GFFObject } from '@core/resource/GFFObject';
 import { GFFField } from '@core/resource/GFFField';
 import { GFFDataType } from '@core/enums/resource/GFFDataType';

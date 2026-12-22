@@ -248,7 +248,7 @@ assert(creatureSave.includes("'PerceptionList'"), 'Creature save writes Percepti
   // SaveCreature persists every visibility node; unresolved
   // objectIds (PLAYER_ID / stale) must not be spliced out of perceptionList.
   const perceptionSrc = read('src/engine/module/gameobject/GameObjectPerceptionService.ts');
-  const gameObjectSrc = read('src/engine/module/GameObject.ts');
+  const gameObjectSrc = read('src/engine/module/gameobject/GameObject.ts');
   const initIdx = perceptionSrc.indexOf('initPerceptionList()');
   assert(
     initIdx >= 0 || gameObjectSrc.includes('initPerceptionList()'),
@@ -431,7 +431,7 @@ assert(moduleSrc.includes('areaList[0]?.objectId'), 'Module.Load applies Mod_Are
 assert(moduleSrc.includes('AddObjectById(module.area)'), 'Module.Load registers area with GameObjectManager');
 {
   const hydrationSrc = read('src/engine/module/gameobject/GameObjectHydrationService.ts');
-  const gameObjectSrc = read('src/engine/module/GameObject.ts');
+  const gameObjectSrc = read('src/engine/module/gameobject/GameObject.ts');
   assert(
     hydrationSrc.includes('getSaveAreaId()') || gameObjectSrc.includes('getSaveAreaId()'),
     'GameObject / GameObjectHydrationService has getSaveAreaId()',

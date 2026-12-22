@@ -19,7 +19,7 @@ jest.mock('@engine/runtime/GameState', () => ({
 jest.mock('@engine/runtime/context', () => ({
   getDefaultRuntimeContext: () => ({ getModule: () => ({ area: { miniGame: mockMiniGame } }) }),
 }));
-jest.mock('@engine/module/GameObject', () => ({
+jest.mock('@engine/module/gameobject/GameObject', () => ({
   GameObject: class {
     scripts: Record<string, any> = {};
     container: any;

@@ -5,7 +5,7 @@
  */
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { GameState } from '@engine/runtime/GameState';
-import { DOOR_DESTROY_DELAY_SEC, Door } from '@engine/module/Door';
+import { DOOR_DESTROY_DELAY_SEC, Door } from '@engine/module/door/Door';
 import { ModuleDoorOpenState } from '@core/enums/module/ModuleDoorOpenState';
 import { ModuleDoorAnimState } from '@core/enums/module/ModuleDoorAnimState';
 import { GpuOdysseyModel } from '@engine/render/gpu/GpuOdysseyModel';

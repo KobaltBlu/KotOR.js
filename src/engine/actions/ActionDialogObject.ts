@@ -6,7 +6,7 @@ import { ModuleCreatureAnimState } from "@core/enums/module/ModuleCreatureAnimSt
 import { GameObjectConstant } from "@core/enums/module/GameObjectConstant";
 import { GameState } from "@engine/runtime/GameState";
 import { resolveBeginConversationDialog, resolveDialogStartOwner } from "@engine/actions/dialogStart";
-import type { GameObject } from "@engine/module/GameObject";
+import type { GameObject } from "@engine/module/gameobject/GameObject";
 import { DLGObject } from "@engine/dialog/DLGObject";
 import { Utility } from "@core/utility/Utility";
 import { Action } from "@engine/actions/Action";

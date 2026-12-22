@@ -37,7 +37,7 @@ import {
   getCharGenSlotSoundSet,
   resolveCharGenAppearanceHead,
 } from "@engine/rules/chargenAppearance";
-import { createDefaultPartyFollowInfo } from "@engine/module/Creature";
+import { createDefaultPartyFollowInfo } from "@engine/module/creature/Creature";
 import { ModuleLoadCoordinator } from '@engine/runtime/ModuleLoadCoordinator';
 
 /** step indices. */

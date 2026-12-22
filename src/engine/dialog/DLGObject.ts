@@ -1,6 +1,6 @@
 import { GameState } from "@engine/runtime/GameState";
-import type { Creature } from "@engine/module/Creature";
-import type { GameObject } from "@engine/module/GameObject";
+import type { Creature } from "@engine/module/creature/Creature";
+import type { GameObject } from "@engine/module/gameobject/GameObject";
 import { GpuOdysseyModel } from "@engine/render/gpu/GpuOdysseyModel";
 import { GameModels } from "@engine/render/gpu/GameModels";
 import { DLGNode } from "@engine/dialog/DLGNode";

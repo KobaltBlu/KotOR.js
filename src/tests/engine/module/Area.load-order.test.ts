@@ -12,10 +12,10 @@ import {
   ODYSSEY_INIT_AREA_OBJECT_ORDER,
   ODYSSEY_LOAD_GIT_OBJECT_ORDER,
   ODYSSEY_LOAD_SCENE_OBJECT_ORDER,
-} from "@engine/module/Area";
+} from "@engine/module/area/Area";
 
 const AREA_SOURCE = fs.readFileSync(
-  path.resolve(__dirname, "../../../engine/module/Area.ts"),
+  path.resolve(__dirname, "../../../engine/module/area/Area.ts"),
   "utf8",
 );
 

@@ -1,5 +1,5 @@
 import { Vector3 } from "@math";
-import type { GameObject } from "@engine/module/GameObject";
+import type { GameObject } from "@engine/module/gameobject/GameObject";
 import { PathPoint } from "@engine/pathfinding/PathPoint";
 import { PathPointDfsTransTable } from "@engine/pathfinding/PathPointDfsTransTable";
 

@@ -82,7 +82,7 @@ describe('Force Push port wiring', () => {
 
   it('setFacingVector writes xOrientation/yOrientation, not props', () => {
     const src = fs.readFileSync(
-      srcPath('engine', 'module', 'Creature.ts'),
+      srcPath('engine', 'module', 'creature', 'Creature.ts'),
       'utf8'
     );
     expect(src).toMatch(
@@ -94,7 +94,7 @@ describe('Force Push port wiring', () => {
 
   it('player cam control is gated while force-pushed', () => {
     const src = fs.readFileSync(
-      srcPath('engine', 'module', 'Creature.ts'),
+      srcPath('engine', 'module', 'creature', 'Creature.ts'),
       'utf8'
     );
     expect(src).toMatch(/forcePushLocked/);

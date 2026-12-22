@@ -3,7 +3,7 @@ import { GFFObject } from "@core/resource/GFFObject";
 import { GpuOdysseyModel } from "@engine/render/gpu/GpuOdysseyModel";
 import type { ModelPlayEvent } from "@engine/render/sceneNode";
 import { Vector3 } from "@math";
-import { GameObject } from "@engine/module/GameObject";
+import { GameObject } from "@engine/module/gameobject/GameObject";
 import type { Item } from "@engine/module/Item";
 import type { AreaRoom } from "@engine/module/area/AreaRoom";
 
@@ -85,7 +85,7 @@ import { applyWalkableAttachment } from "@engine/movement/walkableAttachment";
 import { getUseRange } from "@engine/actions/useRange";
 import { getAttackApproachPoint } from "@engine/combat/nearestActionPoint";
 import { Placeable } from "@engine/module/Placeable";
-import type { Encounter } from "@engine/module/Encounter";
+import type { Encounter } from "@engine/module/encounter/Encounter";
 import { BaseItemType } from "@core/enums/combat/BaseItemType";
 import { AreaSubAreaPositionFanout } from "@engine/module/occupancy";
 
@@ -217,7 +217,7 @@ import type { SWAnimation } from "@engine/rules/SWAnimation";
 
 import { isCreature } from "@engine/module/guards/isCreature";
 import { isDoor } from "@engine/module/guards/isDoor";
-import type { Door } from "@engine/module/Door";
+import type { Door } from "@engine/module/door/Door";
 import { ModuleDoorAnimState } from "@core/enums/module/ModuleDoorAnimState";
 import { isEncounter } from "@engine/module/guards/isEncounter";
 import { isGameObject } from "@engine/module/guards/isGameObject";

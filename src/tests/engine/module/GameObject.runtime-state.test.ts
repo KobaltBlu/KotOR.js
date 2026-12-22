@@ -60,7 +60,7 @@ function saveOrientationsFromRuntime(obj: {
 
 describe('GameObject runtime state decoupling', () => {
   it('GameObject orientation/tag/resref getters return runtime fields', () => {
-    const src = readModule('GameObject.ts');
+    const src = readModule('gameobject/GameObject.ts');
     expect(methodBody(src, 'getXOrientation')).toMatch(/return this\.xOrientation/);
     expect(methodBody(src, 'getYOrientation')).toMatch(/return this\.yOrientation/);
     expect(methodBody(src, 'getZOrientation')).toMatch(/return this\.zOrientation/);
@@ -132,7 +132,7 @@ describe('GameObject runtime state decoupling', () => {
   });
 
   it('load paths seed resrefs before merge decisions', () => {
-    for(const file of ['Creature.ts', 'Door.ts', 'Placeable.ts', 'Trigger.ts', 'Waypoint.ts', 'Sound.ts', 'Encounter.ts', 'Store.ts']){
+    for(const file of ['creature/Creature.ts', 'door/Door.ts', 'Placeable.ts', 'Trigger.ts', 'Waypoint.ts', 'Sound.ts', 'encounter/Encounter.ts', 'Store.ts']){
       const src = readModule(file);
       expect(src).toMatch(/seedResRefsFromTemplate\(\)/);
     }

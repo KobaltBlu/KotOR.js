@@ -6,7 +6,7 @@ import * as path from "path";
 import { Box3, Vector3 } from "@math";
 import EngineLocation from "@engine/runtime/EngineLocation";
 import { CurrentGame } from "@engine/save/CurrentGame";
-import { Creature, createDefaultPartyFollowInfo } from "@engine/module/Creature";
+import { Creature, createDefaultPartyFollowInfo } from "@engine/module/creature/Creature";
 import { GFFDataType } from "@core/enums/resource/GFFDataType";
 import { GFFField } from "@core/resource/GFFField";
 import { GFFStruct } from "@core/resource/GFFStruct";

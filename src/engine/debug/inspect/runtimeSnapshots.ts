@@ -6,7 +6,7 @@ import { GameObjectType } from "@core/enums/module/GameObjectType";
 import { WeatherCondition } from "@core/enums/module/WeatherCondition";
 import { GFFDataType } from "@core/enums/resource/GFFDataType";
 import { ModuleCalendar } from "@engine/module/ModuleCalendar";
-import type { GameObject } from "@engine/module/GameObject";
+import type { GameObject } from "@engine/module/gameobject/GameObject";
 import type { GFFField } from "@core/resource/GFFField";
 import type { GFFStruct } from "@core/resource/GFFStruct";
 import { BitWise } from "@core/utility/BitWise";

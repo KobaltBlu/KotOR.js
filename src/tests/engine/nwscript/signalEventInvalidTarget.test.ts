@@ -10,7 +10,7 @@ import { GameState } from '@engine/runtime/GameState';
 import { NWScriptDefK1 } from '@engine/nwscript/NWScriptDefK1';
 import { NWScriptDefK2 } from '@engine/nwscript/NWScriptDefK2';
 import { NWScriptEvent } from '@engine/nwscript/events/NWScriptEvent';
-import { GameObject } from '@engine/module/GameObject';
+import { GameObject } from '@engine/module/gameobject/GameObject';
 import { GameObjectType } from '@core/enums/module/GameObjectType';
 
 const live = () => { const o = Object.create(GameObject.prototype); o.objectType = GameObjectType.GameObject; o.destroyed = false; return o; };

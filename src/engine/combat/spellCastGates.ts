@@ -1,4 +1,4 @@
-import type { Creature } from "@engine/module/Creature";
+import type { Creature } from "@engine/module/creature/Creature";
 import { canTargetItemCastByPerception } from "@engine/combat/itemPropertyUses";
 
 /**

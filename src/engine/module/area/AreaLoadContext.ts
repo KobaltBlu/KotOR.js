@@ -1,6 +1,6 @@
 import { Camera } from "@gpu/scene/Camera";
 import { Group, Node, Scene } from "@gpu/scene/Node";
-import type { Area } from "@engine/module/Area";
+import type { Area } from "@engine/module/area/Area";
 import { AudioEngine } from "@engine/audio";
 import { FollowerCamera } from "@engine/render/FollowerCamera";
 import { GameState } from "@engine/runtime/GameState";

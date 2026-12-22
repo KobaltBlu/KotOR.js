@@ -15,7 +15,7 @@ jest.mock("@engine/runtime/GameState", () => ({
 }));
 
 import { isCreatureNudgeable } from "@engine/pathfinding/nudgeableCreature";
-import type { Creature } from "@engine/module/Creature";
+import type { Creature } from "@engine/module/creature/Creature";
 
 function creature(options: {
   id: number;

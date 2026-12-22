@@ -10,7 +10,7 @@ import { describe, expect, it } from "@jest/globals";
 import { Line3, Vector3 } from "@math";
 import { GameObjectType } from "@core/enums/module/GameObjectType";
 import { getDoorNearestActionPoint } from "@engine/combat/nearestActionPoint";
-import type { Door } from "@engine/module/Door";
+import type { Door } from "@engine/module/door/Door";
 
 function makeDoor(usePositions: Vector3[]): Door {
   const door: any = {

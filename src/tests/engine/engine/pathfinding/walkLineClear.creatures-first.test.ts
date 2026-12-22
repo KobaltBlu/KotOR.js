@@ -21,7 +21,7 @@ jest.mock("@engine/pathfinding/creatureCapsuleClear", () => ({
 }));
 
 import { hasClearWalkLine } from "@engine/pathfinding/walkLineClear";
-import type { Area } from "@engine/module/Area";
+import type { Area } from "@engine/module/area/Area";
 
 function makeArea(walkable: (p: Vector3) => boolean) {
   const isPointWalkable = jest.fn(walkable);

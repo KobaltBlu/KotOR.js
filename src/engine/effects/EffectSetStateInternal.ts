@@ -7,7 +7,7 @@ import { ModuleCreatureAnimState } from "@core/enums/module/ModuleCreatureAnimSt
 import { ModuleCreatureAmbientState } from "@core/enums/module/ModuleCreatureAmbientState";
 import { ScriptHook } from "@core/enums/module/ScriptHook";
 import { GameState } from "@engine/runtime/GameState";
-import type { Creature } from "@engine/module/Creature";
+import type { Creature } from "@engine/module/creature/Creature";
 import {
   aiStateMaskForSetState,
   ambientForSetState,

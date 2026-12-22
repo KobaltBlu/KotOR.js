@@ -13,7 +13,7 @@ jest.mock("@engine/nwscript/NWScript", () => ({ NWScript: {} }));
 jest.mock("@engine/nwscript/NWScriptInstance", () => ({ NWScriptInstance: class {} }));
 jest.mock("@engine/render/FollowerCamera", () => ({ FollowerCamera: {} }));
 
-import { Area } from "@engine/module/Area";
+import { Area } from "@engine/module/area/Area";
 import { isStaticWalkClearOnAreaMesh } from "@engine/pathfinding/staticWalkBlockersMesh";
 import type { OdysseyFace3 } from "@engine/render/odyssey/OdysseyFace3";
 

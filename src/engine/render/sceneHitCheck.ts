@@ -1,6 +1,6 @@
 import { Raycaster, Vector3 } from "@math";
-import type { Area } from "@engine/module/Area";
-import type { Door } from "@engine/module/Door";
+import type { Area } from "@engine/module/area/Area";
+import type { Door } from "@engine/module/door/Door";
 import type { OdysseyFace3 } from "@engine/render/odyssey/OdysseyFace3";
 import { BitWise } from "@core/utility/BitWise";
 import { GameObjectType } from "@core/enums/module/GameObjectType";

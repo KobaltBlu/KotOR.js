@@ -99,7 +99,7 @@ import {
   stepPartyFollowState,
 } from "@engine/pathfinding/partyFollowStateMachine";
 import { ModuleCreatureAnimState } from "@core/enums/module/ModuleCreatureAnimState";
-import type { Creature } from "@engine/module/Creature";
+import type { Creature } from "@engine/module/creature/Creature";
 
 function makeCreature(x: number, y: number, z = 0): Creature {
   const creature = {

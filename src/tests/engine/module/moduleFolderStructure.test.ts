@@ -1,6 +1,7 @@
 /**
- * Module folder layout regression: facades stay at `src/engine/module` root;
- * companions and helpers live in domain folders (area/, minigame/, …).
+ * Module folder layout: a class with companions or helpers lives in its domain
+ * folder beside them (area/, creature/, minigame/, …). Classes without a folder
+ * stay at the `src/engine/module` root.
  *
  * @jest-environment node
  */
@@ -21,6 +22,12 @@ const FORBIDDEN_ROOT_FILES = [
   "MiniGamePlayer.ts",
   "MiniGameTrack.ts",
   "MiniGameObjectArray.ts",
+  // Classes that live with their companions
+  "Area.ts",
+  "Creature.ts",
+  "Door.ts",
+  "Encounter.ts",
+  "GameObject.ts",
   // Area companions
   "AreaCamera.ts",
   "AreaMap.ts",
@@ -50,14 +57,17 @@ const REQUIRED_DOMAIN_FOLDERS = [
   "guards",
 ] as const;
 
-const REQUIRED_ROOT_FACADES = [
-  "Area.ts",
-  "GameObject.ts",
-  "Creature.ts",
-  "Door.ts",
-  "Encounter.ts",
+const REQUIRED_ROOT_CLASSES = [
   "Module.ts",
   "AreaEffect.ts",
+] as const;
+
+const REQUIRED_FOLDER_CLASSES = [
+  ["area", "Area.ts"],
+  ["creature", "Creature.ts"],
+  ["door", "Door.ts"],
+  ["encounter", "Encounter.ts"],
+  ["gameobject", "GameObject.ts"],
 ] as const;
 
 /** Creature domain services extracted under creature/. */
@@ -116,28 +126,32 @@ describe("module folder structure", () => {
     }
   });
 
-  test("primary facades remain at module root", () => {
-    for(const facade of REQUIRED_ROOT_FACADES){
-      const file = path.join(MODULE_ROOT, facade);
+  test("classes without a domain folder stay at module root", () => {
+    for(const name of REQUIRED_ROOT_CLASSES){
+      const file = path.join(MODULE_ROOT, name);
       expect(fs.existsSync(file) && fs.statSync(file).isFile()).toBe(true);
     }
   });
 
-  test("creature services live under creature/ while Creature facade stays at root", () => {
+  test("classes with a domain folder live in it", () => {
+    for(const [folder, name] of REQUIRED_FOLDER_CLASSES){
+      expectDomainFiles(folder, [name]);
+    }
+  });
+
+  test("creature services live under creature/, not at root", () => {
     expectDomainFiles("creature", REQUIRED_CREATURE_SERVICES);
     const rootFiles = new Set(listRootTsFiles());
     for(const name of REQUIRED_CREATURE_SERVICES){
       expect(rootFiles.has(name)).toBe(false);
     }
-    expect(rootFiles.has("Creature.ts")).toBe(true);
   });
 
-  test("gameobject services live under gameobject/ while GameObject facade stays at root", () => {
+  test("gameobject services live under gameobject/, not at root", () => {
     expectDomainFiles("gameobject", REQUIRED_GAMEOBJECT_SERVICES);
     const rootFiles = new Set(listRootTsFiles());
     for(const name of REQUIRED_GAMEOBJECT_SERVICES){
       expect(rootFiles.has(name)).toBe(false);
     }
-    expect(rootFiles.has("GameObject.ts")).toBe(true);
   });
 });

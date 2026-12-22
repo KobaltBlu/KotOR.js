@@ -15,7 +15,7 @@ jest.mock('@engine/nwscript/NWScriptInstance', () => ({ NWScriptInstance: class 
 jest.mock('@engine/render/FollowerCamera', () => ({ FollowerCamera: {} }));
 
 import { GameState } from '@engine/runtime/GameState';
-import { Area } from '@engine/module/Area';
+import { Area } from '@engine/module/area/Area';
 
 const game = GameState as any;
 

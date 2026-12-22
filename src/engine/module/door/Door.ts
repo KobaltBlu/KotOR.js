@@ -1,4 +1,4 @@
-import { GameObject } from "@engine/module/GameObject";
+import { GameObject } from "@engine/module/gameobject/GameObject";
 import { GpuOdysseyModel } from "@engine/render/gpu/GpuOdysseyModel";
 import { DebugDraw, DebugDrawChannel } from "@engine/debug/DebugDraw";
 import type { AreaRoom } from "@engine/module/area/AreaRoom";
@@ -59,7 +59,7 @@ import { GameObjectInitFinalizer } from "@engine/module/serialization/GameObject
 import { composeDoorWalkmeshLocalToWorld } from "@engine/pathfinding/doorWalkmeshMatrix";
 import { invalidateStaticBlockerGrid } from "@engine/pathfinding/staticBlockerGrid";
 import { invalidatePthStaticEdgeTable } from "@engine/pathfinding/pthStaticEdgeTable";
-import type { Creature } from "@engine/module/Creature";
+import type { Creature } from "@engine/module/creature/Creature";
 
 import { isCreature } from "@engine/module/guards/isCreature";
 import { getSavingThrowEffectBonus } from "@engine/effects/effectBonuses";

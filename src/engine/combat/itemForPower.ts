@@ -1,5 +1,5 @@
 import { ModuleItemProperty } from "@core/enums/module/ModuleItemProperty";
-import type { Creature } from "@engine/module/Creature";
+import type { Creature } from "@engine/module/creature/Creature";
 import type { Item } from "@engine/module/Item";
 
 /**

@@ -50,8 +50,8 @@ import { TalentObjectType } from '@engine/enums/engine/TalentObjectType';
 import { UIIconTimerType } from '@engine/enums/engine/UIIconTimerType';
 import { OdysseyModelAnimation } from '@engine/odyssey';
 import { GameState } from '@engine/runtime/GameState';
-import type { Creature } from '@engine/module/Creature';
-import { GameObject } from '@engine/module/GameObject';
+import type { Creature } from '@engine/module/creature/Creature';
+import { GameObject } from '@engine/module/gameobject/GameObject';
 import { isCreature } from '@engine/module/guards/isCreature';
 import type { Item } from '@engine/module/Item';
 import { findItemForPower } from '@engine/combat/itemForPower';
@@ -682,7 +682,7 @@ export class CreatureCombatService {
 
     // walks area game_objects (GetCreatureByGameObjectID). Party members
     // are removed from area.creatures on join — include them like GetObjectsInShape.
-    const nearby = (this.host.constructor as typeof import("@engine/module/Creature").Creature).collectSurrenderNearbyCreatures(
+    const nearby = (this.host.constructor as typeof import("@engine/module/creature/Creature").Creature).collectSurrenderNearbyCreatures(
       this.host.area?.creatures,
       (this.runtime.getParty?.() ?? []),
     );

@@ -41,7 +41,7 @@ import {
 } from "@engine/controls/playerCamRelativeControl";
 import { hasCancellableOrders } from "@engine/controls/heldMovement";
 import { EventManager } from "@engine/managers/EventManager";
-import type { Creature } from "@engine/module/Creature";
+import type { Creature } from "@engine/module/creature/Creature";
 import { ActionType } from "@core/enums/actions/ActionType";
 import { ActionParameterType } from "@core/enums/actions/ActionParameterType";
 import { GameEngineType } from "@core/enums/engine/GameEngineType";

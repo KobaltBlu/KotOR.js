@@ -1,6 +1,6 @@
-import { GameObject } from "@engine/module/GameObject";
+import { GameObject } from "@engine/module/gameobject/GameObject";
 import { GpuOdysseyModel } from "@engine/render/gpu/GpuOdysseyModel";
-import type { Creature } from "@engine/module/Creature";
+import type { Creature } from "@engine/module/creature/Creature";
 import { BaseItem } from "@engine/items/BaseItem";
 import { EffectDisguise } from "@engine/effects/EffectDisguise";
 import { WeaponWield } from "@core/enums/combat/WeaponWield";

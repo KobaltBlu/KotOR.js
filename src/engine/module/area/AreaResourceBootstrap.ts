@@ -5,7 +5,7 @@ import { ResourceLoader } from "@engine/loaders";
 import { MiniGame } from "@engine/module/minigame/MiniGame";
 import { MiniGameObstacle } from "@engine/module/minigame/MiniGameObstacle";
 import { MiniGameTrack } from "@engine/module/minigame/MiniGameTrack";
-import type { Area } from "@engine/module/Area";
+import type { Area } from "@engine/module/area/Area";
 import {
   getDefaultAreaLoadContext,
   type AreaLoadContext,

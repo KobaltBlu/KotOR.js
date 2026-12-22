@@ -5,7 +5,7 @@ import { Action } from "@engine/actions/Action";
 import { Utility } from "@core/utility/Utility";
 import { GameState } from "@engine/runtime/GameState";
 import { ActionParameterType } from "@core/enums/actions/ActionParameterType";
-import type { GameObject } from "@engine/module/GameObject";
+import type { GameObject } from "@engine/module/gameobject/GameObject";
 import { TURN_SPEED_FAST } from "@engine/movement/turnSpeeds";
 import { getPathPersonalSpace } from "@engine/combat/attackRange";
 import { getUseRange, isInUseRange } from "@engine/actions/useRange";
@@ -31,7 +31,7 @@ import {
 } from "@engine/pathfinding/pathHopsClear";
 import { ComputedPath } from "@engine/pathfinding/ComputedPath";
 import { findOpeningDoorOnLine, isDoorAboutToOpen } from "@engine/pathfinding/doorOpening";
-import type { Door } from "@engine/module/Door";
+import type { Door } from "@engine/module/door/Door";
 import { findOpenWalkLocation } from "@engine/pathfinding/openWalkLocation";
 import { isSafeWalkPoint } from "@engine/pathfinding/safeWalkPoint";
 import { isStrandedWalkGoal, isWalkIslandFace, nearestPointOnWalkerPart } from "@engine/pathfinding/walkIslands";
@@ -41,7 +41,7 @@ import {
   setCreatureLocoState,
 } from "@engine/pathfinding/creatureLoco";
 import { ModuleCreatureAnimState } from "@core/enums/module/ModuleCreatureAnimState";
-import type { Creature } from "@engine/module/Creature";
+import type { Creature } from "@engine/module/creature/Creature";
 
 import { isCreature } from "@engine/module/guards/isCreature";
 import { isGameObject } from "@engine/module/guards/isGameObject";

@@ -6,7 +6,7 @@ import { ActionType } from "@core/enums/actions/ActionType";
 import { GameEffectDurationType } from "@core/enums/effects/GameEffectDurationType";
 import { SkillType } from "@core/enums/nwscript/SkillType";
 import { GameState } from "@engine/runtime/GameState";
-import type { GameObject } from "@engine/module/GameObject";
+import type { GameObject } from "@engine/module/gameobject/GameObject";
 import { Dice } from "@core/utility/Dice";
 import { Utility } from "@core/utility/Utility";
 

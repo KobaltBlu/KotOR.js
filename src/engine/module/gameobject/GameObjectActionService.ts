@@ -6,7 +6,7 @@ import { GFFField } from '@core/resource/GFFField';
 import type { CombatRoundAction } from '@engine/combat';
 import { EngineDebugType } from '@engine/enums/engine';
 import { resolveScriptAnimationConstant } from '@engine/module/animation/resolveScriptAnimationConstant';
-import type { GameObject } from '@engine/module/GameObject';
+import type { GameObject } from '@engine/module/gameobject/GameObject';
 import { isCreature } from '@engine/module/guards/isCreature';
 import { canFaceToward } from '@engine/module/facingMinDistance';
 import { yawToward } from '@engine/movement/facing';

@@ -9,7 +9,7 @@ import { srcPath } from "@/tests/helpers/paths";
 describe("Creature.primeAnimationPose", () => {
   it("defines primeAnimationPose and loadModel calls it before return", () => {
     const facade = fs.readFileSync(
-      srcPath("engine", "module", "Creature.ts"),
+      srcPath("engine", "module", "creature", "Creature.ts"),
       "utf8"
     );
     expect(facade).toMatch(/primeAnimationPose\s*\(/);

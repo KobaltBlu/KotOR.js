@@ -1,7 +1,7 @@
 import { GameEffect } from "@engine/effects/GameEffect";
 import { GameEffectType } from "@core/enums/effects/GameEffectType";
 import { GameState } from "@engine/runtime/GameState";
-import type { Creature } from "@engine/module/Creature";
+import type { Creature } from "@engine/module/creature/Creature";
 import type { AreaEffect } from "@engine/module/AreaEffect";
 import type EngineLocation from "@engine/runtime/EngineLocation";
 

@@ -6,8 +6,8 @@
  */
 import { jest } from "@jest/globals";
 import { Vector3 } from "@math";
-import type { Creature } from "@engine/module/Creature";
-import type { Area } from "@engine/module/Area";
+import type { Creature } from "@engine/module/creature/Creature";
+import type { Area } from "@engine/module/area/Area";
 import {
   PartyFollowPath,
   partyFollowPath,

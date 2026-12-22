@@ -20,8 +20,8 @@ jest.mock("@engine/combat/attackRange", () => ({
 }));
 
 import { queryDoorCrossing } from "@engine/movement/areaMovementQueries";
-import type { Area } from "@engine/module/Area";
-import type { Door } from "@engine/module/Door";
+import type { Area } from "@engine/module/area/Area";
+import type { Door } from "@engine/module/door/Door";
 
 /**
  * Door like end_door10: facing −π/2 (normal N/S), transition line along Y

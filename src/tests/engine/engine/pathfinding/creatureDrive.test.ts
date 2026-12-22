@@ -55,8 +55,8 @@ jest.mock("@engine/movement/wallSlide", () => ({
 }));
 
 import { driveResolveMoveTarget } from "@engine/pathfinding/creatureDrive";
-import type { Area } from "@engine/module/Area";
-import type { Creature } from "@engine/module/Creature";
+import type { Area } from "@engine/module/area/Area";
+import type { Creature } from "@engine/module/creature/Creature";
 
 describe("driveResolveMoveTarget creature bump gate", () => {
   const blocker = { id: 9, position: new Vector3(1, 0, 0) };

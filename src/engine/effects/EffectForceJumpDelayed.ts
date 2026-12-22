@@ -11,7 +11,7 @@ import {
 } from "@engine/pathfinding/forceJumpLoco";
 import { isSafeWalkPoint } from "@engine/pathfinding/safeWalkPoint";
 import { CreatureLocoState } from "@engine/pathfinding/creatureLoco";
-import type { Creature } from "@engine/module/Creature";
+import type { Creature } from "@engine/module/creature/Creature";
 import { isCreature } from "@engine/module/guards/isCreature";
 
 /**

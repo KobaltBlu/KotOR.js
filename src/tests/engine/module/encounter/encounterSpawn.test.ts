@@ -36,7 +36,7 @@ jest.mock("@engine/module/encounter/EncounterSpawnEntry", () => ({
   },
 }));
 
-import { Encounter } from "@engine/module/Encounter";
+import { Encounter } from "@engine/module/encounter/Encounter";
 const { pickSpawnPosition, spawnIfAppropriate } = Encounter;
 
 function makeEncounter(partial: Partial<Encounter> = {}): Encounter {

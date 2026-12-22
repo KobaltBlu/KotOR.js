@@ -10,7 +10,7 @@ import {
   isSquadMedicalItemType,
 } from "@engine/menu/actionMenuUsable";
 import { GUIItemEquipped } from "@engine/gui/protoitem/GUIItemEquipped";
-import type { Creature } from "@engine/module/Creature";
+import type { Creature } from "@engine/module/creature/Creature";
 import type { Item } from "@engine/module/Item";
 
 /**

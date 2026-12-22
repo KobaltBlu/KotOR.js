@@ -17,8 +17,8 @@ jest.mock("@engine/pathfinding/visualLos", () => ({ hasVisualLos: () => true }))
 
 import { Vector3 } from "@math";
 import { GameObjectManager, type NearestCandidate } from "@engine/managers/GameObjectManager";
-import type { Area } from "@engine/module/Area";
-import type { GameObject } from "@engine/module/GameObject";
+import type { Area } from "@engine/module/area/Area";
+import type { GameObject } from "@engine/module/gameobject/GameObject";
 
 type FakeObj = {
   id: number;

@@ -23,8 +23,8 @@ jest.mock("@engine/pathfinding/staticWalkBlockersMesh", () => ({
 }));
 
 import { isStaticWalkClearDetailed } from "@engine/pathfinding/staticWalkBlockers";
-import type { Area } from "@engine/module/Area";
-import type { Door } from "@engine/module/Door";
+import type { Area } from "@engine/module/area/Area";
+import type { Door } from "@engine/module/door/Door";
 
 function makeDoor(opts: {
   open: boolean;

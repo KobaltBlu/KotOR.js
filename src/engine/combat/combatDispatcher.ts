@@ -1,6 +1,6 @@
 import { ActionType } from "@core/enums/actions/ActionType";
 import { GameState } from "@engine/runtime/GameState";
-import type { Creature } from "@engine/module/Creature";
+import type { Creature } from "@engine/module/creature/Creature";
 
 /**
  * Ensure ActionCombat is on the action queue while the combat-round schedule

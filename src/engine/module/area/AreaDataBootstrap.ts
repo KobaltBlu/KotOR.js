@@ -1,4 +1,4 @@
-import type { Area } from "@engine/module/Area";
+import type { Area } from "@engine/module/area/Area";
 import { AreaAreBootstrap } from "@engine/module/area/AreaAreBootstrap";
 import { AreaGitDeserializer } from "@engine/module/area/AreaGitDeserializer";
 import {

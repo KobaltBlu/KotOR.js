@@ -79,7 +79,7 @@ jest.mock('@engine/loaders', () => ({
 jest.mock('@engine/render/odyssey', () => ({
   OdysseyModel3D: { FromMDL: async (): Promise<undefined> => undefined },
 }));
-jest.mock('@engine/module/GameObject', () => ({
+jest.mock('@engine/module/gameobject/GameObject', () => ({
   GameObject: class GameObject {
     id = 0;
     position = { x: 0, y: 0, z: 0, distanceToSquared: () => 0, copy: () => {} };

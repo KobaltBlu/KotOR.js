@@ -8,8 +8,8 @@ import { GameObjectConstant } from "@core/enums/module/GameObjectConstant";
 import { GameState } from "@engine/runtime/GameState";
 import { GameEngineType } from "@core/enums/engine";
 import type { Item } from "@engine/module/Item";
-import type { Creature } from "@engine/module/Creature";
-import type { GameObject } from "@engine/module/GameObject";
+import type { Creature } from "@engine/module/creature/Creature";
+import type { GameObject } from "@engine/module/gameobject/GameObject";
 import {
   resolveItemCastTiming,
   resolveDroidUtilityGateMs,

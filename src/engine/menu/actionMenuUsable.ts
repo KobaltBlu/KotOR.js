@@ -3,7 +3,7 @@ import { BaseItemType } from "@core/enums/combat/BaseItemType";
 import { CombatFeatType } from "@core/enums/combat/CombatFeatType";
 import { SkillType } from "@core/enums/nwscript/SkillType";
 import { GameState } from "@engine/runtime/GameState";
-import type { Creature } from "@engine/module/Creature";
+import type { Creature } from "@engine/module/creature/Creature";
 import type { Item } from "@engine/module/Item";
 import type { UseLimitationProp } from "@engine/menu/actionMenuItemRules";
 import {

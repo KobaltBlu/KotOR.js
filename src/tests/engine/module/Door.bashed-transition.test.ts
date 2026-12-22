@@ -7,8 +7,8 @@
 import { afterEach, describe, expect, it, jest } from '@jest/globals';
 import { GameState } from '@engine/runtime/GameState';
 import { ModuleLoadCoordinator } from '@engine/runtime/ModuleLoadCoordinator';
-import { Door } from '@engine/module/Door';
-import { GameObject } from '@engine/module/GameObject';
+import { Door } from '@engine/module/door/Door';
+import { GameObject } from '@engine/module/gameobject/GameObject';
 import { ModuleDoorOpenState } from '@core/enums/module/ModuleDoorOpenState';
 import { EngineMode } from '@engine/enums/engine/EngineMode';
 

@@ -1,5 +1,5 @@
 import type { Item } from '@engine/module/Item';
-import type { GameObject } from '@engine/module/GameObject';
+import type { GameObject } from '@engine/module/gameobject/GameObject';
 import {
   getDefaultRuntimeContext,
   type GameObjectRuntimeContext,

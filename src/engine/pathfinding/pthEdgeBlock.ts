@@ -1,5 +1,5 @@
-import type { GameObject } from "@engine/module/GameObject";
-import type { Door } from "@engine/module/Door";
+import type { GameObject } from "@engine/module/gameobject/GameObject";
+import type { Door } from "@engine/module/door/Door";
 import { isDoor } from "@engine/module/guards/isDoor";
 import { isPlaceable } from "@engine/module/guards/isPlaceable";
 

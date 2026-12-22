@@ -1,4 +1,4 @@
-import type { Area } from "@engine/module/Area";
+import type { Area } from "@engine/module/area/Area";
 
 /**
  * Render-side work an {@link Area} needs each frame, supplied by the active

@@ -20,7 +20,7 @@ jest.mock('@engine/runtime/GameState', () => ({
 }));
 jest.mock('@engine/nwscript/NWScript', () => ({ NWScript: {} }));
 
-import { GameObject } from '@engine/module/GameObject';
+import { GameObject } from '@engine/module/gameobject/GameObject';
 import { GameEffect } from '@engine/effects/GameEffect';
 import { GameEffectDurationType } from '@core/enums/effects/GameEffectDurationType';
 
@@ -64,7 +64,7 @@ describe('ClearAllEffects', () => {
   });
 
   it('Creature gives its racial type effect the innate duration', () => {
-    const creature = fs.readFileSync(srcPath('engine', 'module', 'Creature.ts'), 'utf8');
+    const creature = fs.readFileSync(srcPath('engine', 'module', 'creature', 'Creature.ts'), 'utf8');
     expect(creature).toMatch(/eRacialType\.setDurationType\(GameEffectDurationType\.INNATE\)/);
   });
 });

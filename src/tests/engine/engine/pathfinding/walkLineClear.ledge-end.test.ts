@@ -28,7 +28,7 @@ jest.mock("@engine/pathfinding/creatureCapsuleClear", () => ({
 }));
 
 import { hasWalkLineClear } from "@engine/pathfinding/walkLineClear";
-import type { Area } from "@engine/module/Area";
+import type { Area } from "@engine/module/area/Area";
 
 /** A wall edge along y=0 from x=0 to x=4, facing +y. */
 function edge(){

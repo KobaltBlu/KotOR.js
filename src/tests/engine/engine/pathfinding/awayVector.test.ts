@@ -19,7 +19,7 @@ jest.mock("@engine/pathfinding/walkLineClear", () => ({
 }));
 
 import { findAwayVector } from "@engine/pathfinding/awayVector";
-import type { Creature } from "@engine/module/Creature";
+import type { Creature } from "@engine/module/creature/Creature";
 
 describe("findAwayVector (G8)", () => {
   it("clips candidates via walk-line clear / hasWalkLineClear / farthestClearPoint", () => {

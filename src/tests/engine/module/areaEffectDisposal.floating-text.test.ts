@@ -27,7 +27,7 @@ describe("disposeAreaEffects", () => {
   });
 
   it("runs when the area unloads", () => {
-    const src = fs.readFileSync(srcPath("engine", "module", "Area.ts"), "utf8");
+    const src = fs.readFileSync(srcPath("engine", "module", "area", "Area.ts"), "utf8");
     const body = src.match(/\n  dispose\(\)\{[\s\S]*?\n  \}/)?.[0] ?? "";
     expect(body).toMatch(/disposeAreaEffects\(this\);/);
   });

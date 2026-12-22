@@ -5,7 +5,7 @@
  */
 
 import { Vector3 } from "@math";
-import type { Creature } from "@engine/module/Creature";
+import type { Creature } from "@engine/module/creature/Creature";
 import { ComputedPath } from "@engine/pathfinding/ComputedPath";
 import { getWalkHeightAt } from "@engine/pathfinding/walkLineClear";
 import {

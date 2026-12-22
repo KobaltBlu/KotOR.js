@@ -7,7 +7,7 @@ import { Vector3 } from "@math";
 import { ComputedPath } from "@engine/pathfinding/ComputedPath";
 import { PathPoint } from "@engine/pathfinding/PathPoint";
 import { buildPathAroundCreature } from "@engine/pathfinding/pathAroundCreature";
-import type { Creature } from "@engine/module/Creature";
+import type { Creature } from "@engine/module/creature/Creature";
 
 jest.mock("@engine/runtime/GameState", () => ({
   GameState: {

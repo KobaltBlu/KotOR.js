@@ -1,4 +1,4 @@
-import type { Creature } from "@engine/module/Creature";
+import type { Creature } from "@engine/module/creature/Creature";
 import { GameState } from "@engine/runtime/GameState";
 import { getCreaturePersonalSpace } from "@engine/combat/attackRange";
 import { Vector3 } from "@math";

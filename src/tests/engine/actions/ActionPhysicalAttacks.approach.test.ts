@@ -137,7 +137,7 @@ import {
   getCreatureLocoState,
   tryWakePausedCreatureLoco,
 } from '@engine/pathfinding/creatureLoco';
-import type { Creature } from '@engine/module/Creature';
+import type { Creature } from '@engine/module/creature/Creature';
 
 describe('ActionPhysicalAttacks approach queue', () => {
   beforeEach(() => {

@@ -4,7 +4,7 @@ import { BinaryReader } from "@core/binary/BinaryReader";
 import { OdysseyWalkMeshType } from "@core/enums/odyssey/OdysseyWalkMeshType";
 import { IOdysseyModelAABBNode } from "@engine/interface/odyssey/IOdysseyModelAABBNode";
 import { TwoDAManager } from "@core/managers/TwoDAManager";
-import type { GameObject } from "@engine/module/GameObject";
+import type { GameObject } from "@engine/module/gameobject/GameObject";
 import type { AreaRoom } from "@engine/module/area/AreaRoom";
 import { OdysseyFace3 } from "@engine/render/odyssey/OdysseyFace3";
 import { SurfaceMaterial } from "@engine/movement/SurfaceMaterial";

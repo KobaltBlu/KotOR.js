@@ -1,7 +1,7 @@
 import { Vector3 } from "@math";
-import type { Area } from "@engine/module/Area";
-import type { Creature } from "@engine/module/Creature";
-import type { GameObject } from "@engine/module/GameObject";
+import type { Area } from "@engine/module/area/Area";
+import type { Creature } from "@engine/module/creature/Creature";
+import type { GameObject } from "@engine/module/gameobject/GameObject";
 import { getCreaturePersonalSpace } from "@engine/combat/attackRange";
 import { GameState } from "@engine/runtime/GameState";
 import { resolveStartOverlapCreatures } from "@engine/pathfinding/startOverlapCreatures";

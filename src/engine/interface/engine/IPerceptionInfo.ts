@@ -1,4 +1,4 @@
-import type { GameObject } from "@engine/module/GameObject";
+import type { GameObject } from "@engine/module/gameobject/GameObject";
 import type { PerceptionType } from "@engine/enums/engine/PerceptionType";
 
 /**

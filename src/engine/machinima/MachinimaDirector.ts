@@ -32,7 +32,7 @@ import { GameLoop } from "@engine/runtime/GameLoop";
 import { ViewportController } from "@engine/runtime/ViewportController";
 import type { IScreenResolution } from "@core/interface/graphics/IScreenResolution";
 import { AreaPresentation } from "@engine/render/AreaPresentation";
-import type { Area } from "@engine/module/Area";
+import type { Area } from "@engine/module/area/Area";
 import { GFFObject } from "@core/resource/GFFObject";
 import { ResourceTypes } from "@core/resource/ResourceTypes";
 import { ResourceLoader } from "@engine/loaders";

@@ -5,11 +5,11 @@
  */
 import { afterEach, describe, expect, it, jest } from '@jest/globals';
 import '@engine/runtime/GameState';
-import { Area } from '@engine/module/Area';
+import { Area } from '@engine/module/area/Area';
 import { Waypoint } from '@engine/module/Waypoint';
 import { Store } from '@engine/module/Store';
 import { Sound } from '@engine/module/Sound';
-import { Encounter } from '@engine/module/Encounter';
+import { Encounter } from '@engine/module/encounter/Encounter';
 import { CExoLocString } from '@core/resource/CExoLocString';
 
 afterEach(() => jest.restoreAllMocks());

@@ -2,7 +2,7 @@ import { GFFDataType } from "@core/enums/resource/GFFDataType";
 import { GFFField } from "@core/resource/GFFField";
 import { GFFStruct } from "@core/resource/GFFStruct";
 import { TalentObject } from "@engine/talents/TalentObject";
-import type { GameObject } from "@engine/module/GameObject";
+import type { GameObject } from "@engine/module/gameobject/GameObject";
 import { TwoDAManager } from "@core/managers/TwoDAManager";
 import { ActionType } from "@core/enums/actions/ActionType";
 import { ActionCombat } from "@engine/actions/ActionCombat";

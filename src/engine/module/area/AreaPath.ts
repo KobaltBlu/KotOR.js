@@ -10,17 +10,17 @@ import { SMOOTH_SELECTION_BUDGET_MS } from "@engine/pathfinding/smoothNodeSelect
 import type { SmoothSelectionResume } from "@engine/pathfinding/smoothNodeSelection";
 import type { SmoothCornerResume } from "@engine/pathfinding/cornerSmoothing";
 import { IClosestPathPointData } from "@engine/interface/engine/pathfinding/IClosestPathPointData";
-import type { Area } from "@engine/module/Area";
+import type { Area } from "@engine/module/area/Area";
 import { Utility } from "@core/utility/Utility";
 import type { WalkmeshEdge } from "@engine/odyssey/WalkmeshEdge";
-import type { GameObject } from "@engine/module/GameObject";
+import type { GameObject } from "@engine/module/gameobject/GameObject";
 import { EngineDebugType } from "@engine/enums/engine";
 import { EngineDebugController } from "@engine/runtime/EngineDebugController";
 import { DebugDraw, DebugDrawChannel } from "@engine/debug/DebugDraw";
 import { hasClearWalkLine, farthestClearPoint } from "@engine/pathfinding/walkLineClear";
 import { buildGridPath } from "@engine/pathfinding/gridPath";
 import { getPathPersonalSpace } from "@engine/combat/attackRange";
-import type { Creature } from "@engine/module/Creature";
+import type { Creature } from "@engine/module/creature/Creature";
 import {
   isPathPlanBudgetExhausted,
   pathPlanBudgetRemainingMs,

@@ -197,7 +197,7 @@ describe('Creature.jumpToObject default flag', () => {
     const fs = require('fs') as typeof import('fs');
     const path = require('path') as typeof import('path');
     const src = fs.readFileSync(
-      path.join(process.cwd(), 'src/engine/module/Creature.ts'),
+      path.join(process.cwd(), 'src/engine/module/creature/Creature.ts'),
       'utf8',
     );
     expect(src).toMatch(

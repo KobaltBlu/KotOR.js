@@ -1,5 +1,5 @@
 import { Vector3 } from "@math";
-import type { Creature } from "@engine/module/Creature";
+import type { Creature } from "@engine/module/creature/Creature";
 import { getPathPersonalSpace } from "@engine/combat/attackRange";
 import { isSafeWalkPoint } from "@engine/pathfinding/safeWalkPoint";
 import { findOpenWalkLocation } from "@engine/pathfinding/openWalkLocation";

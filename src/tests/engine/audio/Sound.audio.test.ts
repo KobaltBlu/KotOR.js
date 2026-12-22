@@ -58,7 +58,7 @@ jest.mock('@engine/audio/AudioEmitter', () => ({
   },
 }));
 
-jest.mock('@engine/module/GameObject', () => ({
+jest.mock('@engine/module/gameobject/GameObject', () => ({
   GameObject: class {
     objectType = 0;
     template: unknown;

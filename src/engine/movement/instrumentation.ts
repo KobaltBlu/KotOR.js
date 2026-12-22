@@ -1,6 +1,6 @@
 import { GameState } from "@engine/runtime/GameState";
 import { EngineDebugType } from "@engine/enums/engine/EngineDebugType";
-import type { GameObject } from "@engine/module/GameObject";
+import type { GameObject } from "@engine/module/gameobject/GameObject";
 import { getMovementFrameId } from "@engine/movement/creatureMovementState";
 import type { MovementAuthority, MovementSource } from "@engine/movement/types";
 

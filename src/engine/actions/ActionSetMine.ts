@@ -5,7 +5,7 @@ import { ActionStatus } from "@core/enums/actions/ActionStatus";
 import { ActionType } from "@core/enums/actions/ActionType";
 import { GameObjectConstant } from "@core/enums/module/GameObjectConstant";
 import type { Item } from "@engine/module/Item";
-import { GameObject } from "@engine/module/GameObject";
+import { GameObject } from "@engine/module/gameobject/GameObject";
 import { Utility } from "@core/utility/Utility";
 import { Action } from "@engine/actions/Action";
 import { MineSkillResult, resolveMineSetCheck, signalTrapTriggered } from "@engine/actions/mineSkill";

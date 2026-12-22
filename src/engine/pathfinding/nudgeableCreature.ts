@@ -1,4 +1,4 @@
-import type { Creature } from "@engine/module/Creature";
+import type { Creature } from "@engine/module/creature/Creature";
 import { ActionType } from "@core/enums/actions/ActionType";
 import { GameState } from "@engine/runtime/GameState";
 

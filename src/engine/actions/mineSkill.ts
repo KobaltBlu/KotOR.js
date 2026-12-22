@@ -3,8 +3,8 @@ import { SignalEventType } from "@core/enums";
 import { ScriptHook } from "@core/enums/module/ScriptHook";
 import { SkillType } from "@core/enums/nwscript/SkillType";
 import { GameState } from "@engine/runtime/GameState";
-import type { Creature } from "@engine/module/Creature";
-import type { GameObject } from "@engine/module/GameObject";
+import type { Creature } from "@engine/module/creature/Creature";
+import type { GameObject } from "@engine/module/gameobject/GameObject";
 import { Dice } from "@core/utility/Dice";
 
 import { isTrigger } from "@engine/module/guards/isTrigger";

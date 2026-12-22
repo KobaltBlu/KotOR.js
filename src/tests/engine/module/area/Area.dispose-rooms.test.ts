@@ -28,7 +28,7 @@ jest.mock('@engine/nwscript/NWScript', () => ({ NWScript: {} }));
 jest.mock('@engine/nwscript/NWScriptInstance', () => ({ NWScriptInstance: class {} }));
 jest.mock('@engine/render/FollowerCamera', () => ({ FollowerCamera: {} }));
 
-import { Area } from '@engine/module/Area';
+import { Area } from '@engine/module/area/Area';
 
 describe('Area.dispose rooms', () => {
   test('clears rooms even when destroy does not remove from the array', () => {

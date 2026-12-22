@@ -2,7 +2,7 @@ import { ModuleCreatureArmorSlot } from "@core/enums/module/ModuleCreatureArmorS
 import { WeaponSize } from "@core/enums/combat/WeaponSize";
 import { WeaponWield } from "@core/enums/combat/WeaponWield";
 import { getAttackEffectBonus } from "@engine/effects/effectBonuses";
-import type { Creature } from "@engine/module/Creature";
+import type { Creature } from "@engine/module/creature/Creature";
 import type { Item } from "@engine/module/Item";
 import { canCreatureEquipItem } from "@engine/menu/actionMenuUsable";
 import { guiTextPalette, type GUIRGB } from "@engine/gui/guiTextPalette";

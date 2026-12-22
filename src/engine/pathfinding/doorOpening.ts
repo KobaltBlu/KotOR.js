@@ -1,8 +1,8 @@
 import { Line3, Vector3 } from "@math";
 import { ActionType } from "@core/enums/actions/ActionType";
 import { ModuleDoorOpenState } from "@core/enums/module/ModuleDoorOpenState";
-import type { Area } from "@engine/module/Area";
-import type { Door } from "@engine/module/Door";
+import type { Area } from "@engine/module/area/Area";
+import type { Door } from "@engine/module/door/Door";
 
 /**
  * Doors that are about to stop blocking a walk.

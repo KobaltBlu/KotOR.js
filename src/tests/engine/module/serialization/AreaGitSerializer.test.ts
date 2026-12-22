@@ -11,7 +11,7 @@ describe('AreaGitSerializer / ModuleIfoSerializer aggregation', () => {
   const MODULE_DIR = path.resolve(__dirname, '../../../../engine/module');
 
   it('Area.save delegates GIT assembly to AreaGitSerializer', () => {
-    const areaSrc = fs.readFileSync(path.join(MODULE_DIR, 'Area.ts'), 'utf8');
+    const areaSrc = fs.readFileSync(path.join(MODULE_DIR, 'area', 'Area.ts'), 'utf8');
     expect(areaSrc).toMatch(/AreaGitSerializer\.serialize\(this,\s*\{\s*gameKey\s*\}\)/);
   });
 

@@ -2,7 +2,7 @@ import { GameEffect } from "@engine/effects/GameEffect";
 import { GameEffectType } from "@core/enums/effects/GameEffectType";
 import { GameObjectType } from "@core/enums/module/GameObjectType";
 import { AppearanceManager } from "@engine/managers/AppearanceManager";
-import type { Creature } from "@engine/module/Creature";
+import type { Creature } from "@engine/module/creature/Creature";
 import { BitWise } from "@core/utility/BitWise";
 
 /**

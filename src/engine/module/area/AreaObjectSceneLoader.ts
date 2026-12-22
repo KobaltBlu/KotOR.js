@@ -2,7 +2,7 @@ import { Node } from "@gpu/scene/Node";
 import { Vector3 } from "@math";
 import { GameObjectConstant } from "@core/enums/module/GameObjectConstant";
 import { invalidateStaticBlockerGrid } from "@engine/pathfinding/staticBlockerGrid";
-import type { Area } from "@engine/module/Area";
+import type { Area } from "@engine/module/area/Area";
 import { AreaRoom } from "@engine/module/area/AreaRoom";
 import { GpuOdysseyModel } from "@engine/render/gpu/GpuOdysseyModel";
 import { OdysseyWalkMesh } from "@engine/odyssey/OdysseyWalkMesh";

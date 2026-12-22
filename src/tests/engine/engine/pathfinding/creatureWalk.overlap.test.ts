@@ -44,7 +44,7 @@ jest.mock("@engine/pathfinding/creatureDrive", () => ({
 
 import { tickCreatureWalk } from "@engine/pathfinding/creatureWalk";
 import { DriveUpdateResult } from "@engine/pathfinding/creatureDrive";
-import type { Creature } from "@engine/module/Creature";
+import type { Creature } from "@engine/module/creature/Creature";
 
 function makeCreature(
   id: number,

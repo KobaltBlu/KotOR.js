@@ -4,7 +4,7 @@ import { EngineMode } from "@engine/enums/engine/EngineMode";
 import { GameEngineType } from "@core/enums/engine/GameEngineType";
 import { GameMenu, GUILabel, GUIListBox, GUIButton } from "@engine/gui";
 import type { Item } from "@engine/module/Item";
-import type { GameObject } from "@engine/module/GameObject";
+import type { GameObject } from "@engine/module/gameobject/GameObject";
 import { MenuContainerMode } from "@core/enums/gui/MenuContainerMode";
 import { GUIInventoryItem } from "@engine/gui/protoitem/GUIInventoryItem";
 import { Mouse } from "@engine/controls/Mouse";

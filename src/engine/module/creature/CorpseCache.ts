@@ -1,4 +1,4 @@
-import type { Creature } from "@engine/module/Creature";
+import type { Creature } from "@engine/module/creature/Creature";
 import type { Placeable } from "@engine/module/Placeable";
 
 import { isPlaceable } from "@engine/module/guards/isPlaceable";

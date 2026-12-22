@@ -51,8 +51,8 @@ import { finishForcePushSequence, isForcePushRecovering } from '@engine/pathfind
 import type { SWAnimation } from '@engine/rules/SWAnimation';
 import { EngineMode } from '@engine/enums/engine/EngineMode';
 import { GameState } from '@engine/runtime/GameState';
-import type { Creature } from '@engine/module/Creature';
-import { GameObject } from '@engine/module/GameObject';
+import type { Creature } from '@engine/module/creature/Creature';
+import { GameObject } from '@engine/module/gameobject/GameObject';
 import {
   getDefaultRuntimeContext,
   type GameObjectRuntimeContext,
@@ -551,7 +551,7 @@ export class CreatureAnimationService {
     if(!animState){ return; }
 
     // SetAnimation — insert DIE/DIE1 before looping DEAD.
-    const CreatureClass = this.host.constructor as typeof import("@engine/module/Creature").Creature;
+    const CreatureClass = this.host.constructor as typeof import("@engine/module/creature/Creature").Creature;
     animState = CreatureClass.resolveEnterDeadTransition(animState, this.host.animationState?.index);
     // SetAnimation — a living creature leaving the corpse pose gets up first.
     if(!this.host.isDead()){

@@ -4,9 +4,9 @@ import type { GUISprite } from "@engine/gui/GUIDrawState";
 
 import { Box3, Raycaster, Vector3 } from "@math";
 import { Mouse } from "@engine/controls/Mouse";
-import type { GameObject } from "@engine/module/GameObject";
-import type { Creature } from "@engine/module/Creature";
-import type { Door } from "@engine/module/Door";
+import type { GameObject } from "@engine/module/gameobject/GameObject";
+import type { Creature } from "@engine/module/creature/Creature";
+import type { Door } from "@engine/module/door/Door";
 import type { Placeable } from "@engine/module/Placeable";
 import { ApplicationProfile } from "@core/utility/ApplicationProfile";
 import { GameEngineType } from "@core/enums/engine";

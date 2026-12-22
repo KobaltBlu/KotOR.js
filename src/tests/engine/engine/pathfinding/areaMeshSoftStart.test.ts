@@ -6,7 +6,7 @@ import { describe, expect, it } from "@jest/globals";
 import { Vector3 } from "@math";
 import { isStaticWalkClearOnAreaMesh } from "@engine/pathfinding/staticWalkBlockersMesh";
 import { createWalkHitInfo, WalkHitKind } from "@engine/pathfinding/walkHitInfo";
-import type { Area } from "@engine/module/Area";
+import type { Area } from "@engine/module/area/Area";
 import type { OdysseyFace3 } from "@engine/render/odyssey";
 import type { OdysseyWalkMesh } from "@engine/odyssey/OdysseyWalkMesh";
 

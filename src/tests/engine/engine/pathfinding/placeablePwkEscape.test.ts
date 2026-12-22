@@ -8,7 +8,7 @@ import { composeObjectWalkmeshLocalToWorld } from "@engine/pathfinding/doorWalkm
 import { isStaticWalkClearOnWalkMesh } from "@engine/pathfinding/staticWalkBlockersMesh";
 import { isStaticWalkClearDetailed } from "@engine/pathfinding/staticWalkBlockers";
 import { createWalkHitInfo, WalkHitKind } from "@engine/pathfinding/walkHitInfo";
-import type { Area } from "@engine/module/Area";
+import type { Area } from "@engine/module/area/Area";
 import type { Placeable } from "@engine/module/Placeable";
 import type { OdysseyWalkMesh } from "@engine/odyssey/OdysseyWalkMesh";
 import type { OdysseyFace3 } from "@engine/render/odyssey";

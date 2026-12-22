@@ -1,6 +1,6 @@
 import { GameState } from "@engine/runtime/GameState";
 import { perLevelHitPointBonus } from "@engine/rules/hitPointBonus";
-import type { Creature } from "@engine/module/Creature";
+import type { Creature } from "@engine/module/creature/Creature";
 import {
   beginLevelUpDraft,
   validateLevelUpDraft,

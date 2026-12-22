@@ -2,7 +2,7 @@ import { Vector3 } from "@math";
 import { Utility } from "@core/utility/Utility";
 import { getPathPersonalSpace } from "@engine/combat/attackRange";
 import { findOpenWalkLocation } from "@engine/pathfinding/openWalkLocation";
-import type { Creature } from "@engine/module/Creature";
+import type { Creature } from "@engine/module/creature/Creature";
 
 const _dest = new Vector3();
 

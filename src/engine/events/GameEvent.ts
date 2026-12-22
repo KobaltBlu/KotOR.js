@@ -1,6 +1,6 @@
 
 import { GameState } from "@engine/runtime/GameState";
-import type { GameObject } from "@engine/module/GameObject";
+import type { GameObject } from "@engine/module/gameobject/GameObject";
 import type { NWScriptInstance } from "@engine/nwscript/NWScriptInstance";
 import { GFFStruct } from "@core/resource/GFFStruct";
 

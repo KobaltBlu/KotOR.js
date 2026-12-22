@@ -6,7 +6,7 @@ import { TextureLoader } from "@engine/loaders";
 import { OdysseyTexture } from "@engine/render/odyssey/OdysseyTexture";
 import { charGenClasses } from "@engine/games/CharGenClasses";
 import { GameState } from "@engine/runtime/GameState";
-import type { Creature } from "@engine/module/Creature";
+import type { Creature } from "@engine/module/creature/Creature";
 import { LevelUpManager } from "@engine/managers/LevelUpManager";
 import { chargenVitality } from "@engine/rules/chargenVitality";
 import { chargenSaves } from "@engine/rules/chargenSaves";

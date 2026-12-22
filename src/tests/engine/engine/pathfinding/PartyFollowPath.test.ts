@@ -44,7 +44,7 @@ jest.mock("@engine/pathfinding/safeWalkPoint", () => ({
 }));
 
 import { PartyFollowPath } from "@engine/pathfinding/PartyFollowPath";
-import type { Creature } from "@engine/module/Creature";
+import type { Creature } from "@engine/module/creature/Creature";
 
 describe("ProcessPoint formation laterals", () => {
   it("stamps offset1/2 on writeHead−2 after count≥3 via formation locals", () => {

@@ -1,7 +1,7 @@
 import { Vector3 } from "@math";
-import type { Area } from "@engine/module/Area";
-import type { GameObject } from "@engine/module/GameObject";
-import type { Creature } from "@engine/module/Creature";
+import type { Area } from "@engine/module/area/Area";
+import type { GameObject } from "@engine/module/gameobject/GameObject";
+import type { Creature } from "@engine/module/creature/Creature";
 import type { ComputedPath } from "@engine/pathfinding/ComputedPath";
 import { beginInterAreaPath } from "@engine/pathfinding/interAreaPath";
 import { pathHopsAreWalkClear } from "@engine/pathfinding/pathHopsClear";

@@ -1,7 +1,7 @@
 import type EngineLocation from "@engine/runtime/EngineLocation";
 import { GameEffectDurationType } from "@core/enums/effects/GameEffectDurationType";
 import { GameState } from "@engine/runtime/GameState";
-import type { GameObject } from "@engine/module/GameObject";
+import type { GameObject } from "@engine/module/gameobject/GameObject";
 
 /**
  * PlayVisualEffect (NWScript PlayVisualAreaEffect) — fire a

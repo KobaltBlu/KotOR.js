@@ -6,8 +6,8 @@
  * module filename, LoadModule + pending spawn coords (door/trigger pattern).
  */
 
-import type { Area } from "@engine/module/Area";
-import type { Creature } from "@engine/module/Creature";
+import type { Area } from "@engine/module/area/Area";
+import type { Creature } from "@engine/module/creature/Creature";
 
 export type JumpDestinationKind = 'same' | 'reattach' | 'loadModule' | 'fail';
 

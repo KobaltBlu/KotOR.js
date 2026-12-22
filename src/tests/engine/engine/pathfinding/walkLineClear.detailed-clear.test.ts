@@ -34,7 +34,7 @@ import {
   WalkLineHitCode,
   hasWalkLineClear,
 } from "@engine/pathfinding/walkLineClear";
-import type { Area } from "@engine/module/Area";
+import type { Area } from "@engine/module/area/Area";
 
 describe("hasWalkLineClear DetailedBlock clearT", () => {
   beforeEach(() => {

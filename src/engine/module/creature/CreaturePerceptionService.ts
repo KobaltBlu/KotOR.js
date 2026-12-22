@@ -18,8 +18,8 @@ import { isCreatureBlind } from '@engine/effects/EffectBlindness';
 import type { EffectSanctuary } from '@engine/effects/EffectSanctuary';
 import { PerceptionMask } from '@engine/enums/engine/PerceptionMask';
 import { GameState } from '@engine/runtime/GameState';
-import type { Creature } from '@engine/module/Creature';
-import type { GameObject } from '@engine/module/GameObject';
+import type { Creature } from '@engine/module/creature/Creature';
+import type { GameObject } from '@engine/module/gameobject/GameObject';
 import {
   getDefaultRuntimeContext,
   type GameObjectRuntimeContext,

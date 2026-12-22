@@ -2,8 +2,8 @@
  * / get hostile actor helpers.
  * @file lastHostileActor.ts
  */
-import type { GameObject } from "@engine/module/GameObject";
-import type { Creature } from "@engine/module/Creature";
+import type { GameObject } from "@engine/module/gameobject/GameObject";
+import type { Creature } from "@engine/module/creature/Creature";
 
 import { isAreaOfEffect } from "@engine/module/guards/isAreaOfEffect";
 import { isCreature } from "@engine/module/guards/isCreature";

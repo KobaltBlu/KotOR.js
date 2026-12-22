@@ -76,7 +76,7 @@ describe('K2 SetState subtypes 0x0E / 0x10–0x13', () => {
 
   it('Creature helpers and isDebilitated exclude DroidConfused', () => {
     const facade = fs.readFileSync(
-      srcPath('engine', 'module', 'Creature.ts'),
+      srcPath('engine', 'module', 'creature', 'Creature.ts'),
       'utf8'
     );
     expect(facade).toMatch(/isDroidConfused\(\)[\s\S]*?hasSetState\(16\)/);

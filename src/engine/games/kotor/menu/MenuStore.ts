@@ -4,7 +4,7 @@ import { ModuleCreatureArmorSlot } from "@core/enums/module/ModuleCreatureArmorS
 import { GameMenu } from "@engine/gui";
 import type { GUIListBox, GUILabel, GUIButton } from "@engine/gui";
 import { GUIInventoryItem } from "@engine/gui/protoitem/GUIInventoryItem";
-import type { Creature, } from "@engine/module/Creature";
+import type { Creature, } from "@engine/module/creature/Creature";
 import type { Item } from "@engine/module/Item";
 import type { Store } from "@engine/module/Store";
 

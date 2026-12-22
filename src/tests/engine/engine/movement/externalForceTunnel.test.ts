@@ -85,8 +85,8 @@ jest.mock("@engine/movement/wallSlide", () => ({
 
 import { resolveExternalForceStep, tickExternalForceStep } from "@engine/movement/externalForcePolicy";
 import { MovementStatus } from "@engine/movement/types";
-import type { Creature } from "@engine/module/Creature";
-import type { Area } from "@engine/module/Area";
+import type { Creature } from "@engine/module/creature/Creature";
+import type { Area } from "@engine/module/area/Area";
 
 describe("ExternalForce wall tunnel guard", () => {
   beforeEach(() => {

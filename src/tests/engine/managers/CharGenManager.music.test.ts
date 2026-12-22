@@ -69,7 +69,7 @@ jest.mock("@engine/talents", () => ({ TalentFeat: class {} }));
 jest.mock("@core/resource/CExoLocString", () => ({ CExoLocString: class {} }));
 jest.mock("@engine/rules/levelUp", () => ({}));
 jest.mock("@engine/rules/chargenAppearance", () => ({}));
-jest.mock("@engine/module/Creature", () => ({ createDefaultPartyFollowInfo: jest.fn() }));
+jest.mock("@engine/module/creature/Creature", () => ({ createDefaultPartyFollowInfo: jest.fn() }));
 jest.mock("@engine/runtime/ModuleLoadCoordinator", () => ({ ModuleLoadCoordinator: {} }));
 
 import { CharGenManager } from "@engine/managers/CharGenManager";

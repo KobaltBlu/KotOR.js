@@ -5,7 +5,7 @@ import { Dice } from '@core/utility/Dice';
 import type { EffectLink } from '@engine/effects';
 import { getForceResistanceBonus } from '@engine/effects/effectBonuses';
 import type { GameEffect } from '@engine/effects/GameEffect';
-import type { GameObject } from '@engine/module/GameObject';
+import type { GameObject } from '@engine/module/gameobject/GameObject';
 import { isCreature } from '@engine/module/guards/isCreature';
 import {
   getDefaultRuntimeContext,

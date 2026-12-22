@@ -68,12 +68,34 @@ function listTsFiles(dir: string): string[] {
     .map((f) => path.join(dir, f));
 }
 
+/** Game object classes that live in a folder with their services. */
+const FOLDER_CLASSES = ['area/Area.ts', 'creature/Creature.ts', 'door/Door.ts', 'encounter/Encounter.ts', 'gameobject/GameObject.ts'];
+
+/** Every game object class: the ones at the module root plus those in folders. */
+function listGameObjectClasses(): string[] {
+  return [...listTsFiles(MODULE_DIR), ...FOLDER_CLASSES.map((f) => path.join(MODULE_DIR, f))];
+}
+
 const TEMPLATE_TOUCH_RE =
   /this\.template(?:\?\.|\.)(?:RootNode|getFieldByLabel|hasField|FileType|merge)|this\.template\s*=/;
 
 describe('GameObject template access boundary', () => {
+  it('scans every class that extends GameObject', () => {
+    const scanned = listGameObjectClasses()
+      .filter((f) => fs.readFileSync(f, 'utf8').includes('extends GameObject'))
+      .map((f) => path.basename(f, '.ts'));
+    const folders = fs.readdirSync(MODULE_DIR, { withFileTypes: true })
+      .filter((d) => d.isDirectory() && d.name !== 'minigame')
+      .flatMap((d) => listTsFiles(path.join(MODULE_DIR, d.name)));
+    const inFolders = folders
+      .filter((f) => /class \w+ extends GameObject\b/.test(fs.readFileSync(f, 'utf8')))
+      .map((f) => path.basename(f, '.ts'));
+    expect(scanned).toEqual(expect.arrayContaining(['Area', 'Creature', 'Door', 'Encounter', 'Placeable', 'Trigger']));
+    expect(scanned).toEqual(expect.arrayContaining(inFolders));
+  });
+
   it('runtime getters do not read orientation/tag/resref/portrait/key from GFF', () => {
-    const gameObjectSrc = fs.readFileSync(path.join(MODULE_DIR, 'GameObject.ts'), 'utf8');
+    const gameObjectSrc = fs.readFileSync(path.join(MODULE_DIR, 'gameobject', 'GameObject.ts'), 'utf8');
     const methods = extractMethods(stripNoise(gameObjectSrc));
     const banned = [
       'getXOrientation',
@@ -119,12 +141,12 @@ describe('GameObject template access boundary', () => {
       ['Trigger.ts', /triggerSerializer\.serialize/],
       ['Sound.ts', /soundSerializer\.serialize/],
       ['Store.ts', /storeSerializer\.serialize/],
-      ['Encounter.ts', /encounterSerializer\.serialize/],
-      ['Door.ts', /doorSerializer\.serialize/],
+      ['encounter/Encounter.ts', /encounterSerializer\.serialize/],
+      ['door/Door.ts', /doorSerializer\.serialize/],
       ['Placeable.ts', /placeableSerializer\.serialize/],
       ['Item.ts', /itemSerializer\.serialize/],
       ['AreaEffect.ts', /areaEffectSerializer\.serialize/],
-      ['Creature.ts', /creatureSerializer\.serialize/],
+      ['creature/Creature.ts', /creatureSerializer\.serialize/],
       ['area/AreaCamera.ts', /areaCameraSerializer\.serialize/],
     ];
     for (const [file, re] of expectations) {
@@ -140,7 +162,7 @@ describe('GameObject template access boundary', () => {
 
   it('runtime GameObject classes keep GFF API use inside allowed lifecycle methods', () => {
     const GFF_API_RE = /\b(?:getFieldByLabel|hasField|new GFFField|new GFFStruct|new GFFObject)\b/;
-    const files = listTsFiles(MODULE_DIR).filter((f) => {
+    const files = listGameObjectClasses().filter((f) => {
       const base = path.basename(f);
       return ![
         'Area.ts',
@@ -179,9 +201,7 @@ describe('GameObject template access boundary', () => {
   });
 
   it('flags new runtime methods that touch this.template outside allowed lifecycle names', () => {
-    const files = [
-      ...listTsFiles(MODULE_DIR),
-    ].filter((f) => {
+    const files = listGameObjectClasses().filter((f) => {
       const base = path.basename(f);
       return ![
         'Area.ts', // area ARE/GIT orchestration — separate boundary
@@ -226,7 +246,7 @@ describe('GameObject template access boundary', () => {
     );
     const violations: string[] = [];
 
-    for (const file of listTsFiles(MODULE_DIR)) {
+    for (const file of listGameObjectClasses()) {
       const raw = fs.readFileSync(file, 'utf8');
       if (!raw.includes('extends GameObject') && path.basename(file) !== 'GameObject.ts') continue;
       for (const method of extractMethods(stripNoise(raw))) {
@@ -247,7 +267,7 @@ describe('GameObject template access boundary', () => {
   it('facades do not walk serializer-owned hydration labels', () => {
     const checks: Array<[string, string, string[]]> = [
       [
-        'Creature.ts',
+        'creature/Creature.ts',
         'initProperties',
         ['ExpressionList', 'FollowInfo', 'LvlStatList', 'Equip_ItemList', 'ItemList', 'Animation'],
       ],

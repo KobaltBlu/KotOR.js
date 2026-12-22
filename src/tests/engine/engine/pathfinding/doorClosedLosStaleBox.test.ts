@@ -20,8 +20,8 @@ import { composeDoorWalkmeshLocalToWorld } from "@engine/pathfinding/doorWalkmes
 import { isStaticWalkClearDetailed } from "@engine/pathfinding/staticWalkBlockers";
 import { isStaticWalkClearOnWalkMesh } from "@engine/pathfinding/staticWalkBlockersMesh";
 import { hasVisualLos } from "@engine/pathfinding/visualLos";
-import type { Area } from "@engine/module/Area";
-import type { Door } from "@engine/module/Door";
+import type { Area } from "@engine/module/area/Area";
+import type { Door } from "@engine/module/door/Door";
 import type { OdysseyWalkMesh } from "@engine/odyssey/OdysseyWalkMesh";
 import type { OdysseyFace3 } from "@engine/render/odyssey";
 

@@ -1,5 +1,5 @@
-import type { GameObject } from "@engine/module/GameObject";
-import type { Encounter } from "@engine/module/Encounter";
+import type { GameObject } from "@engine/module/gameobject/GameObject";
+import type { Encounter } from "@engine/module/encounter/Encounter";
 import { BitWise } from "@core/utility/BitWise";
 import { GameObjectType } from "@core/enums/module/GameObjectType";
 

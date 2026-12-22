@@ -3,7 +3,7 @@ import { GameMenu } from "@engine/gui";
 import type { GUIListBox, GUILabel, GUIButton } from "@engine/gui";
 import type { GUIProtoItem } from "@engine/gui/GUIProtoItem";
 import { GUIFeatItem } from "@engine/games/kotor/gui/GUIFeatItem";
-import type { Creature } from "@engine/module/Creature";
+import type { Creature } from "@engine/module/creature/Creature";
 import { TalentFeat } from "@engine/talents";
 import { GameState } from "@engine/runtime/GameState";
 import { getBonusFeatPicksForLevel, getFeatPicksForLevel } from "@engine/rules/levelUp";

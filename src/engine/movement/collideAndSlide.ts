@@ -1,5 +1,5 @@
 import { Vector3 } from "@math";
-import type { Area } from "@engine/module/Area";
+import type { Area } from "@engine/module/area/Area";
 import type { MovementHit } from "@engine/movement/types";
 import {
   collectBlockingWalkEdgeNormals,

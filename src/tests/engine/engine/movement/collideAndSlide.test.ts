@@ -11,7 +11,7 @@ import {
   solveCollideAndSlide,
   type CollideAndSlideProbe,
 } from "@engine/movement/collideAndSlide";
-import type { Area } from "@engine/module/Area";
+import type { Area } from "@engine/module/area/Area";
 import type { WalkmeshEdge } from "@engine/odyssey/WalkmeshEdge";
 import { MovementHitKind } from "@engine/movement/types";
 

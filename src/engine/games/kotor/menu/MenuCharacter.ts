@@ -5,7 +5,7 @@ import { GameState } from "@engine/runtime/GameState";
 import { GameMenu, LBL_3DView } from "@engine/gui";
 import type { GUILabel, GUIButton, GUISlider, GUIControl } from "@engine/gui";
 import { MDLLoader, TextureLoader } from "@engine/loaders";
-import type { Creature } from "@engine/module/Creature";
+import type { Creature } from "@engine/module/creature/Creature";
 import { Box3 } from "@math";
 import { OdysseyModel } from "@engine/odyssey";
 import { GameEffectType } from "@core/enums/effects/GameEffectType";

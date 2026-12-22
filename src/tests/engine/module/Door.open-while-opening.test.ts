@@ -6,7 +6,7 @@
  */
 import { describe, expect, it, jest } from '@jest/globals';
 import '@engine/runtime/GameState';
-import { Door } from '@engine/module/Door';
+import { Door } from '@engine/module/door/Door';
 import { ModuleDoorOpenState } from '@core/enums/module/ModuleDoorOpenState';
 import { ModuleDoorAnimState } from '@core/enums/module/ModuleDoorAnimState';
 

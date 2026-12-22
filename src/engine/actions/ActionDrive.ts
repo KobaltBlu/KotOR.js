@@ -11,7 +11,7 @@ import {
   tickCreatureDrive,
 } from "@engine/pathfinding/creatureDrive";
 import { DRIVE_STRAFE_RATE } from "@engine/pathfinding/locomotion";
-import type { Creature } from "@engine/module/Creature";
+import type { Creature } from "@engine/module/creature/Creature";
 import { isCreature } from "@engine/module/guards/isCreature";
 
 /** Control flag bits from drive action */

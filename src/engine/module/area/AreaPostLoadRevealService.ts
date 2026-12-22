@@ -1,4 +1,4 @@
-import type { Area } from "@engine/module/Area";
+import type { Area } from "@engine/module/area/Area";
 import { FollowerCamera } from "@engine/render/FollowerCamera";
 import { GameLoop } from "@engine/runtime/GameLoop";
 import {

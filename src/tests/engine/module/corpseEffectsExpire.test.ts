@@ -10,7 +10,7 @@ jest.mock('@engine/nwscript/NWScript', () => ({ NWScript: {} }));
 jest.mock('@engine/runtime/ModuleLoadCoordinator', () => ({ ModuleLoadCoordinator: {} }));
 jest.mock('@core/filesystem/ConfigClient', () => ({ ConfigClient: { get: jest.fn(() => false) } }));
 
-import { GameObject } from '@engine/module/GameObject';
+import { GameObject } from '@engine/module/gameobject/GameObject';
 
 function fakeObject(state: { willDestroy?: boolean, destroyed?: boolean }){
   const self: any = {

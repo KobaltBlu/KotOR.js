@@ -1,6 +1,6 @@
 import { Vector3 } from "@math";
-import type { Creature } from "@engine/module/Creature";
-import type { GameObject } from "@engine/module/GameObject";
+import type { Creature } from "@engine/module/creature/Creature";
+import type { GameObject } from "@engine/module/gameobject/GameObject";
 import { GameState } from "@engine/runtime/GameState";
 import { SignalEventType } from "@core/enums/events/SignalEventType";
 import {

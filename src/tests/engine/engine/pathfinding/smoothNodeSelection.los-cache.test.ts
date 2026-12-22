@@ -15,7 +15,7 @@ jest.mock("@engine/pathfinding/walkLineClear", () => ({
 }));
 
 import { smoothSelectNodes, smoothSelectionRestartable } from "@engine/pathfinding/smoothNodeSelection";
-import type { Area } from "@engine/module/Area";
+import type { Area } from "@engine/module/area/Area";
 
 /** A U-shaped route around a wall at x = 5, y < 8: sight lines may not cross it. */
 function uRoute(): Vector3[] {

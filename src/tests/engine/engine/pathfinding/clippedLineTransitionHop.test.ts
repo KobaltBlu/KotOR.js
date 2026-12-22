@@ -5,7 +5,7 @@
 import { describe, expect, it } from "@jest/globals";
 import { Line3, Triangle, Vector3 } from "@math";
 import { clippedLineSegmentWalkable } from "@engine/pathfinding/clippedLineSegment";
-import type { Area } from "@engine/module/Area";
+import type { Area } from "@engine/module/area/Area";
 import type { OdysseyWalkMesh } from "@engine/odyssey/OdysseyWalkMesh";
 import type { OdysseyFace3 } from "@engine/render/odyssey";
 

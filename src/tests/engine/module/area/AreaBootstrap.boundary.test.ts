@@ -85,7 +85,10 @@ describe("Area bootstrap / module GameState source boundaries", () => {
   });
 
   test("gameobject services do not import GameState", () => {
-    const offenders = filesImportingGameState(GAMEOBJECT_DIR, listTsFiles(GAMEOBJECT_DIR));
+    // The GameObject class itself may use GameState; its services may not.
+    const services = listTsFiles(GAMEOBJECT_DIR).filter((file) => file !== "GameObject.ts");
+    expect(services).toContain("GameObjectActionService.ts");
+    const offenders = filesImportingGameState(GAMEOBJECT_DIR, services);
     expect(offenders).toEqual([]);
   });
 

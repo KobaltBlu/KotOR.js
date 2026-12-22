@@ -35,8 +35,8 @@ import { Node as SceneNode } from "@gpu/scene/Node";
 import { markWorldMatrixDirty } from "@engine/render/worldMatrix";
 import { Utility } from "@core/utility/Utility";
 import { ComputedPath } from "@engine/pathfinding";
-import type { Area } from "@engine/module/Area";
-import type { Door } from "@engine/module/Door";
+import type { Area } from "@engine/module/area/Area";
+import type { Door } from "@engine/module/door/Door";
 import type { Item } from "@engine/module/Item";
 import type { AreaRoom } from "@engine/module/area/AreaRoom";
 import {
@@ -72,23 +72,23 @@ import type { Trigger } from "@engine/module/Trigger";
 import {
   type DialogModelVisibilityInput,
   resolveDialogModelVisibility,
-} from "./gameobject/dialogModelVisibility";
+} from "./dialogModelVisibility";
 import {
   applyTrapGroundGeometry,
   TRAP_GROUND_HALF_EXTENT,
   trapKitResRefFromRow,
-} from "./gameobject/trapGroundGeometry";
-import { GameObjectActionService } from "./gameobject/GameObjectActionService";
-import { GameObjectDestructionService } from "./gameobject/GameObjectDestructionService";
-import { GameObjectEffectService } from "./gameobject/GameObjectEffectService";
-import { GameObjectHydrationService } from "./gameobject/GameObjectHydrationService";
-import { GameObjectInventoryService } from "./gameobject/GameObjectInventoryService";
-import { GameObjectPerceptionService } from "./gameobject/GameObjectPerceptionService";
-import { GameObjectPresentationService } from "./gameobject/GameObjectPresentationService";
-import { GameObjectScriptService } from "./gameobject/GameObjectScriptService";
-import { GameObjectTrapService } from "./gameobject/GameObjectTrapService";
+} from "./trapGroundGeometry";
+import { GameObjectActionService } from "./GameObjectActionService";
+import { GameObjectDestructionService } from "./GameObjectDestructionService";
+import { GameObjectEffectService } from "./GameObjectEffectService";
+import { GameObjectHydrationService } from "./GameObjectHydrationService";
+import { GameObjectInventoryService } from "./GameObjectInventoryService";
+import { GameObjectPerceptionService } from "./GameObjectPerceptionService";
+import { GameObjectPresentationService } from "./GameObjectPresentationService";
+import { GameObjectScriptService } from "./GameObjectScriptService";
+import { GameObjectTrapService } from "./GameObjectTrapService";
 
-export type { DialogModelVisibilityInput } from "./gameobject/dialogModelVisibility";
+export type { DialogModelVisibilityInput } from "./dialogModelVisibility";
 
 /**
 * GameObject class.

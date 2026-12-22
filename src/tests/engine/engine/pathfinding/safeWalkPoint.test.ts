@@ -26,8 +26,8 @@ jest.mock("@engine/pathfinding/walkLineClear", () => ({
 }));
 
 import { isSafeWalkPoint } from "@engine/pathfinding/safeWalkPoint";
-import type { Area } from "@engine/module/Area";
-import type { Creature } from "@engine/module/Creature";
+import type { Area } from "@engine/module/area/Area";
+import type { Creature } from "@engine/module/creature/Creature";
 
 function creature(id: number, x: number, y: number): Creature {
   return {

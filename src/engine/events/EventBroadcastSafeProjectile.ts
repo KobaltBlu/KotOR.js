@@ -20,7 +20,7 @@ import { areaGrenadeGroundProbe } from "@engine/combat/grenadeGroundProbe";
 import { resolveSpellProjectilePathType } from "@engine/combat/spellProjectileTime";
 import { ProjectilePath } from "@core/enums/combat/ProjectilePath";
 import type { Item } from "@engine/module/Item";
-import type { GameObject } from "@engine/module/GameObject";
+import type { GameObject } from "@engine/module/gameobject/GameObject";
 
 /**
  * EventBroadcastSafeProjectile — SpellCastAndImpact →

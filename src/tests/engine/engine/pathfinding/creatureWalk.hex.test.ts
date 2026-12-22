@@ -55,7 +55,7 @@ jest.mock("@engine/pathfinding/creatureDrive", () => ({
 }));
 
 import { tickCreatureWalk } from "@engine/pathfinding/creatureWalk";
-import type { Creature } from "@engine/module/Creature";
+import type { Creature } from "@engine/module/creature/Creature";
 
 describe("tickCreatureWalk mid-step hex (G2)", () => {
   let owner: Creature & {

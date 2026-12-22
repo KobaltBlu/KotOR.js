@@ -1,5 +1,5 @@
 import { Vector3 } from "@math";
-import type { Creature } from "@engine/module/Creature";
+import type { Creature } from "@engine/module/creature/Creature";
 import { PathPoint } from "@engine/pathfinding/PathPoint";
 import { hasWalkLineClear } from "@engine/pathfinding/walkLineClear";
 import { computeHeightAtPoint } from "@engine/pathfinding/openWalkLocation";

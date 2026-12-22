@@ -9,7 +9,7 @@
  */
 import { afterEach, describe, expect, it, jest } from '@jest/globals';
 import { GameState } from '@engine/runtime/GameState';
-import { Creature } from '@engine/module/Creature';
+import { Creature } from '@engine/module/creature/Creature';
 import { ScriptHook } from '@core/enums/module/ScriptHook';
 import { GameObjectType } from '@core/enums/module/GameObjectType';
 import { ModuleDoorAnimState } from '@core/enums/module/ModuleDoorAnimState';

@@ -8,7 +8,7 @@ import { PazaakTurnMode } from "@core/enums/minigames/PazaakTurnMode";
 import { PazaakTurnState } from "@core/enums/minigames/PazaakTurnState";
 import { IPTPazaakCard } from "@core/interface/minigames/IPTPazaakCard";
 import { IPazaakTable } from "@core/interface/minigames/IPazaakTable";
-import { Creature } from "@engine/module/Creature";
+import { Creature } from "@engine/module/creature/Creature";
 import type { NWScriptInstance } from "@engine/nwscript/NWScriptInstance";
 import { PazaakConfig as PazaakConfig_TSL } from "@engine/games/tsl/minigames/pazaakConfig";
 import { PazaakConfig as PazaakConfig_KOTOR } from "@engine/games/kotor/minigames/pazaakConfig";
