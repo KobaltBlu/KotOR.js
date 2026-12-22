@@ -409,6 +409,10 @@ export class GpuPlanarReflections {
   undersides: ReflectionUndersides = 'off';
   private readonly surfaces: WaterSurface[] = [];
   private readonly glass: WaterSurface[] = [];
+  /** Whether the area has any surface that may reflect the scene from another viewpoint. */
+  get reflects(): boolean {
+    return this.surfaces.length > 0 || this.glass.length > 0;
+  }
   /** Each glass material's plane, or null when its meshes are curved or lie in more than one. */
   private readonly glassPlane = new Map<Mesh['material'], WaterPlane | null>();
   /** The frame each glass mesh last drew enough to reflect. */

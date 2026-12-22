@@ -1,6 +1,6 @@
 import { PerspectiveCamera } from "@gpu/scene/Camera";
 import { Mesh } from "@gpu/scene/Mesh";
-import { Matrix4, Quaternion, Raycaster, Vector3 } from "@math";
+import { Matrix4, Quaternion, Raycaster, Vector3, type Frustum } from "@math";
 import { GPUCamera, GPUContext, Group, Renderer, Scene, Texture, TextureUsage, type Node, type RenderStats } from "@gpu";
 import { GameState } from "@engine/runtime/GameState";
 import { GameEngineType } from "@core/enums/engine/GameEngineType";
@@ -18,6 +18,7 @@ import { INI_AMBIENT_OCCLUSION, INI_CONTACT_SHADOWS, INI_SCREEN_SPACE_REFLECTION
 import { GpuTextureCache } from "@engine/render/gpu/GpuTextureCache";
 import { GameModels } from "@engine/render/gpu/GameModels";
 import { GpuOdysseyModel, type GpuOdysseyLight } from "@engine/render/gpu/GpuOdysseyModel";
+import { AnimatorPathCulling } from "@engine/render/gpu/AnimatorPathCulling";
 import { isTrapModelShown } from "@engine/render/gpu/trap-model-visibility";
 import { applyShadowTuning, GpuShadowSelector, stageShadows } from "@engine/render/gpu/GpuShadowLights";
 import { collectStaticModelLights, selectObjectLights, stageLights, stagePooledLights, type StagedLight } from "@engine/render/gpu/GpuSceneLights";
@@ -277,6 +278,9 @@ export class GpuAreaView {
   private readonly particleChunks = new Map<string, Promise<ParticleChunk | null>>();
   /** Each room's live model (loop clips, dangly meshes, emitters), when it has moving parts. */
   private readonly roomAnimators = new Map<string, GpuOdysseyModel>();
+  /** Each room animator's out-of-view culling, built on its first posed frame. */
+  private readonly animatorCulling = new WeakMap<GpuOdysseyModel, AnimatorPathCulling>();
+  private readonly animatorsPosed = new WeakSet<GpuOdysseyModel>();
   /**
    * CPU time of the last frame() by stage, in ms. `sync` mirrors the area
    * (rooms, objects added or removed, camera, environment, effects), `objects`
@@ -1175,6 +1179,8 @@ export class GpuAreaView {
   /** Animate rooms VIS shows (hidden rooms pause), with any PlayRoomAnimation loop. */
   private updateRoomAnimators(area: Area): void {
     if (!this.roomAnimators.size) return;
+    // Parts seen only from the camera: no reflection, capture or probe may see the rest.
+    const frustum = AnimatorPathCulling.enabled && !this.captureTarget && !this.planar.reflects && !this.probes.capturing ? this.camera.frustum : null;
     for (const room of area.rooms ?? []) {
       const model = room.roomName ? this.roomAnimators.get(room.roomName) : undefined;
       if (!model) continue;
@@ -1182,9 +1188,38 @@ export class GpuAreaView {
       if (!model.visible) continue;
       const script = room.scriptAnimation;
       if (script && model.getOverlayName()?.toLowerCase() !== script) model.playOverlay(script, true);
+      this.cullAnimatorPaths(model, frustum);
       model.update(this.worldDelta);
       model.prepareFrame(this.worldDelta);
     }
+  }
+
+  /** Skip sampling the parts of a room animator's loop whose whole path is out of view. */
+  private cullAnimatorPaths(model: GpuOdysseyModel, frustum: Frustum | null): void {
+    const manager = model.animationManager;
+    const loop = model.animLoops.length === 1 ? model.animLoops[0] : undefined;
+    if (!manager || !loop || !model.bonesInitialized) {
+      if (manager) manager.poseSkip = null;
+      this.animatorCulling.get(model)?.release();
+      model.worldVisibleOnly = false;
+      return;
+    }
+    let cull = this.animatorCulling.get(model);
+    if (cull && cull.bound !== manager.boundAnimation(loop)) {
+      cull.release();
+      cull = undefined;
+    }
+    if (!cull) {
+      // Built once the model has been posed, so its world matrices are in place.
+      if (!this.animatorsPosed.has(model)) { this.animatorsPosed.add(model); manager.poseSkip = null; return; }
+      cull = new AnimatorPathCulling(model, manager.boundAnimation(loop));
+      this.animatorCulling.set(model, cull);
+    }
+    if (!cull.cullable) { manager.poseSkip = null; return; }
+    cull.prepare(frustum);
+    manager.poseSkip = cull;
+    // Parts the culling hid are passed by in the world update until they are shown.
+    model.worldVisibleOnly = true;
   }
 
   private syncParticleEnvironment(): void {
