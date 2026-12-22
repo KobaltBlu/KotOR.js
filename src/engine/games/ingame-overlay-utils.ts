@@ -41,18 +41,31 @@ const defaultScratch = (): MenuPointScratch => ({
   camForward: new Vector3(),
 });
 
+/** Where the HUD controls that fence the target menu sit on screen (top-left pixels). */
+export type TargetMenuGutters = {
+  /** LBL_ARROW_MARGIN's inset from the left edge; the same inset is kept on the right. */
+  sideInset: number;
+  /** Bottom edge of LBL_MENUBG (the menu-button strip). */
+  menuBarBottom: number;
+  /** Top edge of TB_PAUSE (sits above the party portraits). */
+  pauseTop: number;
+};
+
 /**
- * Full viewport clamp for floating target menu.
- * Diverges from MainInterface ctor (ARROW_MARGIN / MENUBG / PAUSE gutters):
- * single mipc28x6 + dock/scale needs the whole ResolutionManager viewport.
+ * The area the floating target menu is kept inside: between the side margins,
+ * below the menu-button strip and above the pause button, so the bar never
+ * covers the menu buttons or the party portraits. Without the HUD controls
+ * (or if they leave no room) the whole viewport is used.
  */
-export function getTargetMenuBounds(vpW: number, vpH: number): TargetMenuBounds {
-  return {
-    left: 0,
-    top: 0,
-    width: asExtentInt(vpW),
-    height: asExtentInt(vpH),
-  };
+export function getTargetMenuBounds(vpW: number, vpH: number, gutters?: TargetMenuGutters | null): TargetMenuBounds {
+  const width = asExtentInt(vpW), height = asExtentInt(vpH);
+  if (gutters) {
+    const left = asExtentInt(gutters.sideInset);
+    const top = asExtentInt(gutters.menuBarBottom);
+    const bounds = { left, top, width: width - left * 2, height: asExtentInt(gutters.pauseTop) - top };
+    if (bounds.width > 0 && bounds.height > 0) return bounds;
+  }
+  return { left: 0, top: 0, width, height };
 }
 
 /**
@@ -165,8 +178,8 @@ export function positionTargetMenu(
   vpW: number,
   vpH: number,
   edge: number = TARGET_MENU_EDGE,
+  bounds: TargetMenuBounds = getTargetMenuBounds(vpW, vpH),
 ): { x: number; y: number } {
-  const bounds = getTargetMenuBounds(vpW, vpH);
   const halfW = truncDiv(menuWidth, 2);
   let menuX = 0;
   let menuY = 0;
@@ -178,8 +191,10 @@ export function positionTargetMenu(
   const vpHi = asExtentInt(vpH);
 
   if (point.status === 2) {
+    // Behind the camera the projection is mirrored: a point that lands on the
+    // right half is really off to the left, so the menu goes to the left side.
     menuX =
-      screenX <= vpWi / 2 ? bounds.left : bounds.left + bounds.width - menuWidth;
+      screenX >= truncDiv(vpWi, 2) ? bounds.left : bounds.left + bounds.width - menuWidth;
 
     if (screenY < bounds.top + edge) {
       menuY = bounds.top + bounds.height - menuHeight - edge;
@@ -226,6 +241,71 @@ export function positionTargetMenu(
   menuX = Math.min(Math.max(menuX, bounds.left), maxX);
   menuY = Math.min(Math.max(menuY, bounds.top), maxY);
   return { x: menuX, y: menuY };
+}
+
+/** Edge-arrow rotations (radians): the arrow texture points left at 0. */
+export const EDGE_ARROW_LEFT = 0;
+export const EDGE_ARROW_DOWN = Math.PI / 2;
+export const EDGE_ARROW_RIGHT = Math.PI;
+export const EDGE_ARROW_UP = -Math.PI / 2;
+/** Edge-arrow size in pixels. */
+export const EDGE_ARROW_SIZE = 32;
+
+/** Where the off-screen target arrow goes (top-left pixels), or null when the reticle is drawn instead. */
+export type EdgeArrowPlacement = { left: number; top: number; size: number; rotation: number };
+
+/**
+ * Place the edge arrow that points at a target outside the arrow box.
+ * In front of the camera it sits on the box edge the target lies past.
+ * Behind the camera the projection is mirrored, so it always sits on the
+ * left or right side opposite the mirrored point, at a height mirrored
+ * about the middle of the screen, pointing sideways.
+ */
+export function placeEdgeArrow(
+  point: TargetMenuPoint,
+  box: TargetMenuBounds,
+  vpW: number,
+  vpH: number,
+  edge: number = TARGET_MENU_EDGE,
+): EdgeArrowPlacement | null {
+  if (point.status === 0) return null;
+  const size = EDGE_ARROW_SIZE;
+  const sx = point.x, sy = point.y;
+  const boxRight = box.left + box.width, boxBottom = box.top + box.height;
+  const nearTop = sy < box.top + edge;
+  const nearBottom = sy > boxBottom - edge;
+  let left: number, top: number, rotation: number;
+
+  if (point.status === 2) {
+    if (sx >= truncDiv(asExtentInt(vpW), 2)) {
+      left = box.left;
+      rotation = EDGE_ARROW_LEFT;
+    } else {
+      left = boxRight - size;
+      rotation = EDGE_ARROW_RIGHT;
+    }
+    if (nearTop) top = boxBottom - size;
+    else if (nearBottom) top = box.top;
+    else if (sy >= truncDiv(asExtentInt(vpH), 2)) top = asExtentInt(sy - size / 2);
+    else top = asExtentInt(vpH) - asExtentInt(sy + size / 2);
+  } else {
+    const edgeTop = nearTop ? box.top : nearBottom ? boxBottom - size : asExtentInt(sy - size / 2);
+    if (sx < box.left + edge) {
+      left = box.left; top = edgeTop; rotation = EDGE_ARROW_LEFT;
+    } else if (sx > boxRight - edge) {
+      left = boxRight - size; top = edgeTop; rotation = EDGE_ARROW_RIGHT;
+    } else if (nearTop) {
+      left = asExtentInt(sx - size / 2); top = box.top; rotation = EDGE_ARROW_UP;
+    } else if (nearBottom) {
+      left = asExtentInt(sx - size / 2); top = boxBottom - size; rotation = EDGE_ARROW_DOWN;
+    } else {
+      return null; // inside the box: the world reticle shows instead
+    }
+  }
+
+  left = Math.min(Math.max(left, box.left), boxRight - size);
+  top = Math.min(Math.max(top, box.top), boxBottom - size);
+  return { left, top, size, rotation };
 }
 
 /**
