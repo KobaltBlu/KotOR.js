@@ -9,11 +9,13 @@ export function applyTrapGroundGeometry(
 ): void {
   if(!trigger) return;
   const h = Math.max(0.1, Number(halfExtent) || TRAP_GROUND_HALF_EXTENT);
+  // Corners go round the square in order; a crossed order makes a bow-tie
+  // polygon whose top and bottom quarters read as outside.
   trigger.vertices = [
     new Vector3(-h,  h, 0),
     new Vector3(-h, -h, 0),
-    new Vector3( h,  h, 0),
     new Vector3( h, -h, 0),
+    new Vector3( h,  h, 0),
   ];
 }
 
