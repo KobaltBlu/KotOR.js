@@ -103,6 +103,9 @@ export class GameObjectTrapService {
     trigger.trapResRef = trapKitResRefFromRow(trap);
     applyTrapGroundGeometry(trigger);
     trigger.load();
+    // A planted mine is a new game object in both games: it gets its own object
+    // id, so actions aimed at it (recover, disarm, examine) can find it.
+    runtime.register(trigger);
     area.attachObject(trigger);
     return trigger;
   }
