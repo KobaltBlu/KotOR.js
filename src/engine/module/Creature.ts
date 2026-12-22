@@ -223,6 +223,7 @@ import { isEncounter } from "@engine/module/guards/isEncounter";
 import { isGameObject } from "@engine/module/guards/isGameObject";
 import { isPlaceable } from "@engine/module/guards/isPlaceable";
 import { isCombatMovementBlocked } from "@engine/controls/gameplayOptions";
+import { tickHeldMovement } from "@engine/controls/held-movement";
 import { canFaceToward } from "@engine/module/facing-min-distance";
 import { creatureTurnStep } from "@engine/movement/facing";
 
@@ -1380,7 +1381,7 @@ export class Creature extends GameObject {
     const playerControlMoving =
       !!this.playerControl &&
       Math.hypot(this.playerControl.velX, this.playerControl.velY) > 0;
-    // Direct WASD/stick overrides path actions while axes are held. Keep
+    // Held WASD/stick overrides path actions (see tickHeldMovement). Keep
     // running the controller after release so drag can decelerate.
     // Dialog mode still ticks creatures; sticky axes must not keep coasting.
     // Force Push: force-push loco only SetPosition — no cam turn.
@@ -1388,11 +1389,20 @@ export class Creature extends GameObject {
       this.isForcePushed() ||
       isForcePushLocoActive(this);
     const runtime = getDefaultRuntimeContext();
-    const usePlayerControl =
+    const mayPlayerControl =
       !forcePushLocked &&
       runtime.getMode() != EngineMode.DIALOG &&
-      (!!this.playerControl?.active || playerControlMoving) &&
       (this.controlled || this === runtime.getCurrentPlayer?.());
+    // Queued orders carry on until the movement input is held long enough to cancel them.
+    const inputHeld =
+      mayPlayerControl &&
+      !!this.playerControl?.active &&
+      !isCombatMovementBlocked(this, GameState.iniConfig);
+    const inputIgnored = tickHeldMovement(this, inputHeld, delta);
+    const usePlayerControl =
+      mayPlayerControl &&
+      !inputIgnored &&
+      (!!this.playerControl?.active || playerControlMoving);
 
     let playerControlCommitted = false;
     if(usePlayerControl){
@@ -3576,7 +3586,7 @@ export class Creature extends GameObject {
   }
 
   isWalking(){
-    if(this.playerControl?.active){
+    if(this.playerControl?.active && !this.playerControl.inputIgnored){
       return !!this.playerControl.walking;
     }
     if(this.action && this.action.type == ActionType.ActionMoveToPoint){

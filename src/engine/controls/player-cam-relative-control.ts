@@ -85,6 +85,10 @@ export interface PlayerCamRelativeState {
   /** Discrete server replication bits derived independently from float axes. */
   driveFlags: number;
   active: boolean;
+  /** Seconds the movement input has been held against queued orders. */
+  holdTime: number;
+  /** The input is not held long enough yet to cancel the queued orders. */
+  inputIgnored: boolean;
 }
 
 export function createPlayerCamRelativeState(): PlayerCamRelativeState {
@@ -102,6 +106,8 @@ export function createPlayerCamRelativeState(): PlayerCamRelativeState {
     lastAnimMoveSpeed: 0,
     driveFlags: 0,
     active: false,
+    holdTime: 0,
+    inputIgnored: false,
   };
 }
 

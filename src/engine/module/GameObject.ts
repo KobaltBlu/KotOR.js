@@ -784,8 +784,7 @@ export class GameObject {
   }
 
   /**
-   * Cancel path/drive locomotion only. Used by direct WASD/stick so combat
-   * and unclearable dialog actions stay intact.
+   * Cancel path/drive locomotion only, leaving every other action queued.
    */
   cancelLocomotionActions(){
     return this.actionService.cancelLocomotionActions();

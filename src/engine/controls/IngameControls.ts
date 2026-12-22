@@ -39,6 +39,7 @@ import {
   setPlayerAxes,
   applyStickAxes,
 } from "@engine/controls/player-cam-relative-control";
+import { hasCancellableOrders } from "@engine/controls/held-movement";
 import { EventManager } from "@engine/managers/EventManager";
 import type { Creature } from "@engine/module/Creature";
 import { ActionType } from "@core/enums/actions/ActionType";
@@ -945,7 +946,7 @@ export class IngameControls {
       setPlayerAxes(ctrl, forward, ctrl.axisRight || 0, walking);
       if(isCombatMovementBlocked(followee, GameState.iniConfig)) return;
 
-      followee.cancelLocomotionActions();
+      if(!hasCancellableOrders(followee)) followee.cancelLocomotionActions();
       setPlayerAxes(ctrl, forward, ctrl.axisRight || 0, walking);
       followee.controlled = true;
       GameState.scene_cursor_holder.visible = true;
@@ -1799,7 +1800,7 @@ export class IngameControls {
                 const ly = this.gamePad.stick_l_y.value;
                 const ctrl = ensurePlayerControl(followee);
                 // Combat Movement off: the stick does nothing while in combat mode.
-                if(!isCombatMovementBlocked(followee, GameState.iniConfig)){
+                if(!isCombatMovementBlocked(followee, GameState.iniConfig) && !hasCancellableOrders(followee)){
                   followee.cancelLocomotionActions();
                 }
                 // stick: -y forward, x right (left_right / up_down)

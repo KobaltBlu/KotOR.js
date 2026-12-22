@@ -4,8 +4,9 @@ import { asExtentInt, truncDiv } from "@engine/gui";
 import type { GUIButton } from "@engine/gui";
 import type { GameObject } from "@engine/module/GameObject";
 import { isCreature } from "@engine/module/guards/isCreature";
-import { setClientCombatMode } from "@engine/combat/combat-engagement";
 import type { Creature } from "@engine/module/Creature";
+
+export { clearAllCombatActions } from "@engine/combat/clear-combat-orders";
 
 /** PositionMenu / UpdateIndicator edge inset (0x20). */
 export const TARGET_MENU_EDGE = 0x20;
@@ -306,32 +307,6 @@ export function placeEdgeArrow(
   left = Math.min(Math.max(left, box.left), boxRight - size);
   top = Math.min(Math.max(top, box.top), boxBottom - size);
   return { left, top, size, rotation };
-}
-
-/**
- * Disengage (BTN_CLEARALL): SetCombatMode(0), ClearAllActions(1), clear the
- * combat-round schedule, then drop the round's sticky target and the attack /
- * spell targets. Unlike the script ClearAllActions, the player's disengage
- * forgets who they were fighting, so nothing re-queues an attack on the old
- * target once the queue is empty.
- */
-export function clearAllCombatActions(oPC: Creature | undefined): void {
-  if (!oPC) return;
-  setClientCombatMode(oPC, false);
-  oPC.clearAllActions(true);
-  const round = oPC.combatRound;
-  round?.clearActions?.();
-  if (round) {
-    round.attackTarget = undefined;
-    round.disengaged = true;
-  }
-  const data = oPC.combatData;
-  if (data) {
-    data.lastAttackTarget = undefined;
-    data.lastAttemptedAttackTarget = undefined;
-    data.lastSpellTarget = undefined;
-    data.lastAttemptedSpellTarget = undefined;
-  }
 }
 
 /**
