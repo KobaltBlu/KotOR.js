@@ -30,6 +30,9 @@ export class GameLoop {
   /** This tick submitted a frame to the GPU. */
   private static drewThisTick = false;
 
+  /** Frames drawn since load (the debug menu's frame pacing rates read it). */
+  static framesDrawn = 0;
+
   /**
    * When set, every tick advances the game by exactly this many seconds and
    * draws, whatever the wall clock did (frame-by-frame recording).
@@ -257,6 +260,7 @@ export class GameLoop {
   /** Draw the frame: settle the scene's world matrices, then the WebGPU view. */
   static present(): void {
     GameLoop.drewThisTick = true;
+    GameLoop.framesDrawn++;
     GpuOdysseyModel.flushPoses();
     // Models the view advances while drawing pose at once.
     GpuOdysseyModel.deferPoses = false;

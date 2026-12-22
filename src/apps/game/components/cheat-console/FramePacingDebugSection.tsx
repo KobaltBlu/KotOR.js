@@ -1,0 +1,139 @@
+import React, { useEffect, useState } from "react";
+import * as KotOR from "@apps/game/KotOR";
+
+const SCHEDULER_LABELS: Record<KotOR.UncappedScheduler, { label: string; title: string }> = {
+  'adaptive': {
+    label: 'Adaptive',
+    title: 'A tick whenever the thread yields; ticks that find the GPU full simulate without drawing.',
+  },
+  'gpu-completion': {
+    label: 'GPU completion',
+    title: 'Experimental. A tick only when the GPU can take another frame, armed by the oldest frame finishing; every tick draws.',
+  },
+};
+
+const TASK_LABELS: Record<KotOR.TickTaskSource, { label: string; title: string }> = {
+  'message-channel': { label: 'MessageChannel', title: 'Post the next tick as a port message.' },
+  'post-task': { label: 'postTask', title: 'scheduler.postTask at user-visible priority (MessageChannel where the browser lacks it).' },
+  'timeout': { label: 'setTimeout', title: 'setTimeout(0); browsers clamp nested timers to about 4 ms.' },
+};
+
+interface Rates {
+  ticks: number;
+  frames: number;
+  waits: number;
+  waitMs: number;
+  timeouts: number;
+  starved: number;
+  pending: number;
+}
+
+const EMPTY_RATES: Rates = { ticks: 0, frames: 0, waits: 0, waitMs: 0, timeouts: 0, starved: 0, pending: 0 };
+
+/**
+ * How the uncapped (V-Sync off) loop is paced, for comparing schedulers under
+ * the same conditions. Changes last until the page reloads.
+ */
+export const FramePacingDebugSection: React.FC = () => {
+  const loop = KotOR.GameState.updateLoop;
+  const [, setTick] = useState(0);
+  const [rates, setRates] = useState<Rates>(EMPTY_RATES);
+
+  useEffect(() => {
+    let last = { at: performance.now(), frames: KotOR.GameLoop.framesDrawn };
+    loop.resetStats(last.at);
+    const timer = window.setInterval(() => {
+      const now = performance.now();
+      const secs = Math.max(0.001, (now - last.at) / 1000);
+      const s = loop.stats;
+      setRates({
+        ticks: s.ticks / secs,
+        frames: (KotOR.GameLoop.framesDrawn - last.frames) / secs,
+        waits: s.gpuWaits / secs,
+        waitMs: s.gpuWaits ? s.gpuWaitMs / s.gpuWaits : 0,
+        timeouts: s.gpuWaitTimeouts,
+        starved: s.starvedTicks / secs,
+        pending: loop.gpuFence?.pending ?? 0,
+      });
+      last = { at: now, frames: KotOR.GameLoop.framesDrawn };
+      loop.resetStats(now);
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [loop]);
+
+  /** Apply a change and re-arm the loop, dropping any tick armed under the old settings. */
+  const apply = (change: () => void) => {
+    change();
+    KotOR.GameLoop.applyVSyncOption();
+    setTick((t) => t + 1);
+  };
+
+  const uncapped = !KotOR.GameLoop.isDisplayPaced();
+  const gpuDriven = loop.scheduler === 'gpu-completion';
+
+  return (
+    <>
+      <div className="console-pad-meta">
+        {uncapped ? 'V-Sync off: these settings pace the loop.' : 'V-Sync on (or no module loaded): the loop follows the display; these apply once uncapped.'}
+      </div>
+      <div className="console-submenu-row">
+        <span className="console-submenu-label">Scheduler</span>
+      </div>
+      <div className="debug-tools-btn-row">
+        {KotOR.UNCAPPED_SCHEDULERS.map((value) => (
+          <button
+            key={value}
+            type="button"
+            className={`console-btn console-btn-small console-choice ${loop.scheduler === value ? 'on' : 'off'}`}
+            onClick={() => apply(() => { loop.scheduler = value; })}
+            aria-pressed={loop.scheduler === value}
+            title={SCHEDULER_LABELS[value].title}
+          >
+            {SCHEDULER_LABELS[value].label}
+          </button>
+        ))}
+      </div>
+      <div className="console-submenu-row">
+        <span className="console-submenu-label" title="Drawn frames the CPU may queue ahead of the GPU">Frames in flight</span>
+      </div>
+      <div className="debug-tools-btn-row">
+        {Array.from({ length: KotOR.MAX_FRAMES_IN_FLIGHT - KotOR.MIN_FRAMES_IN_FLIGHT + 1 }, (_, i) => KotOR.MIN_FRAMES_IN_FLIGHT + i).map((n) => (
+          <button
+            key={n}
+            type="button"
+            className={`console-btn console-btn-small console-choice ${loop.framesInFlight === n ? 'on' : 'off'}`}
+            onClick={() => apply(() => { loop.framesInFlight = n; })}
+            aria-pressed={loop.framesInFlight === n}
+          >
+            {n}
+          </button>
+        ))}
+      </div>
+      <div className="console-submenu-row">
+        <span className="console-submenu-label" title="GPU completion only">Tick task</span>
+      </div>
+      <div className="debug-tools-btn-row">
+        {KotOR.TICK_TASK_SOURCES.map((value) => (
+          <button
+            key={value}
+            type="button"
+            className={`console-btn console-btn-small console-choice ${loop.taskSource === value ? 'on' : 'off'}`}
+            onClick={() => apply(() => { loop.taskSource = value; })}
+            aria-pressed={loop.taskSource === value}
+            disabled={!gpuDriven}
+            title={TASK_LABELS[value].title}
+          >
+            {TASK_LABELS[value].label}
+          </button>
+        ))}
+      </div>
+      <div className="console-pad-meta">
+        {rates.frames.toFixed(0)} frames/s · {rates.ticks.toFixed(0)} ticks/s · {rates.pending} in flight
+      </div>
+      <div className="console-pad-meta">
+        {rates.waits.toFixed(0)} GPU waits/s ({rates.waitMs.toFixed(1)} ms each) · {rates.starved.toFixed(0)} starved/s
+        {rates.timeouts ? ` · ${rates.timeouts} fence timeouts` : ''}
+      </div>
+    </>
+  );
+};
