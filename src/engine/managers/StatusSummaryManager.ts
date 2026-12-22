@@ -5,6 +5,7 @@ import { UIIconTimerType } from "@engine/enums/engine/UIIconTimerType";
 import { StatusRow, StatusSummaryState, StatusUpdate } from "@engine/rules/statusSummary";
 import { isCreature } from "@engine/module/guards/isCreature";
 import type { GameObject } from "@engine/module/GameObject";
+import { GameEngineType } from "@core/enums/engine";
 
 /** Seconds the game must be free (no conversation, menu or popup) before the summary opens. */
 const SHOW_DELAY = 0.25;
@@ -167,6 +168,10 @@ export class StatusSummaryManager {
 
   private static playPendingSounds(){
     const state = this.state;
+    // Only TSL marks an alignment shift with a sound and a visual on the
+    // player; KotOR plays just the level up and quest sounds.
+    const tsl = GameState.GameKey == GameEngineType.TSL;
+    if(!tsl) state.clearAlignmentSounds();
     const sounds = GameState.TwoDAManager?.datatables?.get('guisounds');
     for(const row of state.pendingSounds()){
       const resref = sounds?.rows?.[row]?.soundresref;
