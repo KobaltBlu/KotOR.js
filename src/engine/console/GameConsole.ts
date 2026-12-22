@@ -1,4 +1,4 @@
-import type { GuiRgb } from "@engine/gui/GuiDrawState";
+import type { GUIRgb } from "@engine/gui/GUIDrawState";
 import { PadOverlayLayer, PAD_OVERLAY_RENDER_ORDER } from "@engine/controls/PadOverlayLayer";
 import { ConsoleLine } from "@engine/console/ConsoleLine";
 import { consolePosts, POST_CELL_HEIGHT, POST_CELL_WIDTH } from "@engine/console/PostedStrings";
@@ -29,8 +29,8 @@ export const INI_ENABLE_CHEATS = 'Game Options.EnableCheats';
 /** Font the console draws in (both games ship it). */
 export const CONSOLE_FONT = 'fnt_console';
 
-const WHITE: GuiRgb = { r: 1, g: 1, b: 1 };
-const CARET: GuiRgb = { r: 0.7, g: 0.7, b: 0.3 };
+const WHITE: GUIRgb = { r: 1, g: 1, b: 1 };
+const CARET: GUIRgb = { r: 0.7, g: 0.7, b: 0.3 };
 
 /** Most completions listed at once, and how far each Tab moves the list on. */
 const COMPLETION_ROWS = 15;
@@ -220,7 +220,7 @@ export class GameConsoleController {
     layer.end();
   }
 
-  private drawAt(layer: PadOverlayLayer, text: string, column: number, row: number, color: GuiRgb){
+  private drawAt(layer: PadOverlayLayer, text: string, column: number, row: number, color: GUIRgb){
     if(!text) return;
     layer.text(text, column * POST_CELL_WIDTH, row * POST_CELL_HEIGHT + POST_CELL_HEIGHT / 2, color);
   }

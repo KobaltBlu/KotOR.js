@@ -3,7 +3,7 @@ import { GameEffectType } from "@core/enums/effects/GameEffectType";
 import { GameEffectSetStateType } from "@core/enums/effects/GameEffectSetStateType";
 import { GameState } from "@engine/runtime/GameState";
 import { GameEffect } from "@engine/effects/GameEffect";
-import type { Creature } from "@engine/module/Creature";
+import type { Creature } from "@engine/module/creature/Creature";
 import { isCreature } from "@engine/module/guards/isCreature";
 import { isGameObject } from "@engine/module/guards/isGameObject";
 import {
@@ -14,11 +14,11 @@ import {
   resolveForcePushDistance,
   resolveForcePushOrigin,
   startForcePushSequence,
-} from "@engine/pathfinding/force-push-loco";
+} from "@engine/pathfinding/forcePushLoco";
 import {
   FORCE_PUSH_RECOVERY_AI_STATE,
   FORCE_PUSH_RECOVERY_DURATION,
-} from "@engine/module/creature/ai-state";
+} from "@engine/module/creature/aiState";
 
 /**
  * EffectForcePushed — onApply (K2).

@@ -1,8 +1,8 @@
 import { GameEffect } from "@engine/effects/GameEffect";
-import { resetAIStateMask } from "@engine/module/creature/ai-state";
+import { resetAIStateMask } from "@engine/module/creature/aiState";
 import { GameEffectType } from "@core/enums/effects/GameEffectType";
 import { ModuleCreatureAnimState } from "@core/enums/module/ModuleCreatureAnimState";
-import type { Creature } from "@engine/module/Creature";
+import type { Creature } from "@engine/module/creature/Creature";
 
 import { isCreature } from "@engine/module/guards/isCreature";
 

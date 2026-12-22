@@ -10,27 +10,27 @@ import {
   FOLLOW_TELEPORT_DIST,
   isFollowWaitState,
   type PartyFollowRuntime,
-} from "@engine/pathfinding/party-follow";
+} from "@engine/pathfinding/partyFollow";
 import {
   isActivelyApproaching,
   followStepAnimMin,
   stepPartyFollowState,
   takeFollowStepGait,
-} from "@engine/pathfinding/party-follow-sm";
-import { partySoftSeparate } from "@engine/pathfinding/party-soft-separate";
+} from "@engine/pathfinding/partyFollowStateMachine";
+import { partySoftSeparate } from "@engine/pathfinding/partySeparation";
 import {
   CreatureLocoState,
   setCreatureLocoState,
-} from "@engine/pathfinding/creature-loco";
-import type { Creature } from "@engine/module/Creature";
+} from "@engine/pathfinding/creatureLoco";
+import type { Creature } from "@engine/module/creature/Creature";
 import { Action } from "@engine/actions/Action";
 import { Vector3 } from "@math";
-import { TURN_SPEED_FAST } from "@engine/movement/TurnSpeeds";
+import { TURN_SPEED_FAST } from "@engine/movement/turnSpeeds";
 import { ModuleCreatureAnimState } from "@core/enums/module/ModuleCreatureAnimState";
 
 import { isCreature } from "@engine/module/guards/isCreature";
 import { teleportObject } from "@engine/movement/teleport";
-import { setMovementAuthority } from "@engine/movement/creature-movement-state";
+import { setMovementAuthority } from "@engine/movement/creatureMovementState";
 import { MovementAuthority } from "@engine/movement/types";
 
 const _followOffset = new Vector3();

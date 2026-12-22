@@ -19,7 +19,7 @@ import { BIFManager } from '@core/managers/BIFManager';
 import { KEYManager } from '@core/managers/KEYManager';
 import { ResourceTypes } from '@core/resource/ResourceTypes';
 import { OdysseyModel } from '@engine/odyssey/OdysseyModel';
-import { OdysseyModelBinaryMdxWriter } from '@engine/odyssey/binary/OdysseyModelBinaryMdxWriter';
+import { OdysseyModelBinaryMDXWriter } from '@engine/odyssey/binary/OdysseyModelBinaryMDXWriter';
 import { OdysseyModelBinaryWriter } from '@engine/odyssey/binary/OdysseyModelBinaryWriter';
 import { exportOdysseyModelAscii } from '@engine/odyssey/export/odysseyModelAscii';
 import { parseOdysseyModelAscii } from '@engine/odyssey/export/odysseyModelAsciiParser';
@@ -223,14 +223,14 @@ describe('OdysseyModel ingest characterization', () => {
     }
   });
 
-  it('OdysseyModelBinaryMdxWriter regenerates MDX; toBinaryBuffers uses MDL passthrough', () => {
+  it('OdysseyModelBinaryMDXWriter regenerates MDX; toBinaryBuffers uses MDL passthrough', () => {
     const { mdl, mdx } = QUAD;
     expect(mdx.length).toBeGreaterThan(0);
 
     const model = OdysseyModel.FromBuffers(mdl, mdx, { preserveSourceBinary: true });
     expect(model.sourceMdx?.length).toBe(mdx.length);
 
-    const regenerated = OdysseyModelBinaryMdxWriter.write(model);
+    const regenerated = OdysseyModelBinaryMDXWriter.write(model);
     expect(regenerated.length).toBeGreaterThan(0);
     expect(regenerated.length).toBe(mdx.length);
 

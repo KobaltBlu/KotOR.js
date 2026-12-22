@@ -7,7 +7,7 @@
 import { describe, expect, it } from "@jest/globals";
 import { Box3, Euler, Matrix4, Quaternion, Raycaster, Vector3 } from "@math";
 import { OdysseyWalkMesh } from "@engine/odyssey/OdysseyWalkMesh";
-import { makeGridWalkmesh } from "./walkmesh-test-utils";
+import { makeGridWalkmesh } from "../../helpers/gridWalkmesh";
 
 function rng(seed: number): () => number {
   let a = seed >>> 0;

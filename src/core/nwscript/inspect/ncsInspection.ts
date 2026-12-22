@@ -39,13 +39,13 @@ import {
   OP_NEQUAL,
   OP_STORE_STATE,
   OP_T,
-} from "@core/nwscript/NWScriptOPCodes";
+} from "@core/nwscript/nwscriptOpcodes";
 import { BinaryReader } from "@core/binary/BinaryReader";
 
 export const NCS_HEADER_MAGIC = "NCS V1.0";
 export const NCS_HEADER_SIZE = 13;
 
-export type NcsPartKind =
+export type NCSPartKind =
   | "opcode"
   | "aux"
   | "integer"
@@ -66,8 +66,8 @@ export type NcsPartKind =
   | "sizeOfStructure"
   | "bytes";
 
-export interface NcsInstructionPart {
-  kind: NcsPartKind;
+export interface NCSInstructionPart {
+  kind: NCSPartKind;
   label: string;
   /** Offset from the start of the file (includes header). */
   fileOffset: number;
@@ -77,7 +77,7 @@ export interface NcsInstructionPart {
   value?: number | string;
 }
 
-export interface NcsInspectedInstruction {
+export interface NCSInspectedInstruction {
   index: number;
   codeOffset: number;
   fileOffset: number;
@@ -86,14 +86,14 @@ export interface NcsInspectedInstruction {
   aux: number;
   mnemonic: string;
   assembly: string;
-  parts: NcsInstructionPart[];
+  parts: NCSInstructionPart[];
   jumpTarget?: number;
   actionId?: number;
   actionName?: string;
   argCount?: number;
 }
 
-export interface NcsInspectionHeader {
+export interface NCSInspectionHeader {
   magic: string;
   hasHeader: boolean;
   headerSize: number;
@@ -103,23 +103,23 @@ export interface NcsInspectionHeader {
   declaredSize?: number;
 }
 
-export interface NcsFunctionEntry {
+export interface NCSFunctionEntry {
   codeOffset: number;
   fileOffset: number;
   name: string;
   kind: "jsr" | "decompiled";
 }
 
-export interface NcsInspection {
+export interface NCSInspection {
   fileBytes: Uint8Array;
-  header: NcsInspectionHeader;
-  instructions: NcsInspectedInstruction[];
-  functions: NcsFunctionEntry[];
+  header: NCSInspectionHeader;
+  instructions: NCSInspectedInstruction[];
+  functions: NCSFunctionEntry[];
   inspectError?: string;
   script?: NCSProgram;
 }
 
-export interface InspectNcsOptions {
+export interface InspectNCSOptions {
   /** Reuse an already-parsed script (must match `bytes`). */
   script?: NCSProgram;
   actionsMap?: { [key: number]: INWScriptDefAction };
@@ -134,7 +134,7 @@ export function hasNcsHeader(bytes: Uint8Array): boolean {
   return new TextDecoder("latin1").decode(bytes.subarray(0, 8)) === NCS_HEADER_MAGIC;
 }
 
-export function parseNcsHeader(bytes: Uint8Array): NcsInspectionHeader {
+export function parseNcsHeader(bytes: Uint8Array): NCSInspectionHeader {
   if (!hasNcsHeader(bytes)) {
     return {
       magic: "",
@@ -219,20 +219,20 @@ function expectedInstructionSize(instruction: NWScriptInstruction): number {
 }
 
 function part(
-  kind: NcsPartKind,
+  kind: NCSPartKind,
   label: string,
   fileOffset: number,
   codeOffset: number,
   size: number,
   value?: number | string,
-): NcsInstructionPart {
+): NCSInstructionPart {
   return { kind, label, fileOffset, codeOffset, size, value };
 }
 
-function buildParts(instruction: NWScriptInstruction, headerSize: number): NcsInstructionPart[] {
+function buildParts(instruction: NWScriptInstruction, headerSize: number): NCSInstructionPart[] {
   const code = instruction.address;
   const file = code + headerSize;
-  const parts: NcsInstructionPart[] = [
+  const parts: NCSInstructionPart[] = [
     part("opcode", "Opcode", file, code, 1, instruction.code),
   ];
   let cursor = 1;
@@ -315,7 +315,7 @@ function buildParts(instruction: NWScriptInstruction, headerSize: number): NcsIn
   return parts;
 }
 
-function inspectInstruction(instruction: NWScriptInstruction, headerSize: number): NcsInspectedInstruction {
+function inspectInstruction(instruction: NWScriptInstruction, headerSize: number): NCSInspectedInstruction {
   const actionName = instruction.actionDefinition?.name;
   const jumpTarget = isJumpOpcode(instruction.code) && instruction.offset != null
     ? instruction.address + instruction.offset
@@ -338,8 +338,8 @@ function inspectInstruction(instruction: NWScriptInstruction, headerSize: number
   };
 }
 
-function collectJsrFunctions(instructions: NcsInspectedInstruction[], headerSize: number): NcsFunctionEntry[] {
-  const seen = new Map<number, NcsFunctionEntry>();
+function collectJsrFunctions(instructions: NCSInspectedInstruction[], headerSize: number): NCSFunctionEntry[] {
+  const seen = new Map<number, NCSFunctionEntry>();
   for (const instr of instructions) {
     if (instr.opcode !== OP_JSR || instr.jumpTarget == null) {
       continue;
@@ -359,14 +359,14 @@ function collectJsrFunctions(instructions: NcsInspectedInstruction[], headerSize
 }
 
 function mergeRecoveredFunctions(
-  jsrFunctions: NcsFunctionEntry[],
+  jsrFunctions: NCSFunctionEntry[],
   recovered: ReadonlyArray<{ codeOffset: number; name: string }> | undefined,
   headerSize: number,
-): NcsFunctionEntry[] {
+): NCSFunctionEntry[] {
   if (!recovered?.length) {
     return jsrFunctions;
   }
-  const byOffset = new Map<number, NcsFunctionEntry>();
+  const byOffset = new Map<number, NCSFunctionEntry>();
   for (const entry of jsrFunctions) {
     byOffset.set(entry.codeOffset, entry);
   }
@@ -383,7 +383,7 @@ function mergeRecoveredFunctions(
 
 function parseInstructionsTolerant(
   bytes: Uint8Array,
-  header: NcsInspectionHeader,
+  header: NCSInspectionHeader,
   actionsMap?: { [key: number]: INWScriptDefAction },
 ): { instructions: Map<number, NWScriptInstruction>; inspectError?: string; code: Uint8Array } {
   const reader = new BinaryReader(bytes, Endians.BIG);
@@ -443,9 +443,9 @@ function parseInstructionsTolerant(
 
 /**
  * Inspect NCS bytes using the engine decoder. Truncated files keep instructions
- * that decoded successfully and set {@link NcsInspection.inspectError}.
+ * that decoded successfully and set {@link NCSInspection.inspectError}.
  */
-export function inspectNcs(bytes: Uint8Array, options: InspectNcsOptions = {}): NcsInspection {
+export function inspectNcs(bytes: Uint8Array, options: InspectNCSOptions = {}): NCSInspection {
   const header = parseNcsHeader(bytes);
   const script = options.script;
   const parsed = parseInstructionsTolerant(bytes, header, options.actionsMap ?? script?.actionsMap);
@@ -473,18 +473,18 @@ export function inspectNcs(bytes: Uint8Array, options: InspectNcsOptions = {}): 
 }
 
 export function instructionAtFileOffset(
-  inspection: NcsInspection,
+  inspection: NCSInspection,
   fileOffset: number,
-): NcsInspectedInstruction | undefined {
+): NCSInspectedInstruction | undefined {
   return inspection.instructions.find(
     (instr) => fileOffset >= instr.fileOffset && fileOffset < instr.fileOffset + instr.size,
   );
 }
 
 export function instructionAtCodeOffset(
-  inspection: NcsInspection,
+  inspection: NCSInspection,
   codeOffset: number,
-): NcsInspectedInstruction | undefined {
+): NCSInspectedInstruction | undefined {
   return inspection.instructions.find((instr) => instr.codeOffset === codeOffset)
     ?? inspection.instructions.find(
       (instr) => codeOffset >= instr.codeOffset && codeOffset < instr.codeOffset + instr.size,
@@ -492,15 +492,15 @@ export function instructionAtCodeOffset(
 }
 
 export function partAtFileOffset(
-  instruction: NcsInspectedInstruction,
+  instruction: NCSInspectedInstruction,
   fileOffset: number,
-): NcsInstructionPart | undefined {
+): NCSInstructionPart | undefined {
   return instruction.parts.find(
     (item) => fileOffset >= item.fileOffset && fileOffset < item.fileOffset + Math.max(item.size, 1),
   );
 }
 
-export function formatNcsDisassembly(inspection: NcsInspection): string {
+export function formatNcsDisassembly(inspection: NCSInspection): string {
   const lines: string[] = [];
   if (inspection.header.hasHeader) {
     lines.push(`; ${inspection.header.magic}`);
@@ -551,7 +551,7 @@ function parseOffsetQuery(query: string): number | undefined {
   return undefined;
 }
 
-export function searchNcsInstructions(inspection: NcsInspection, rawQuery: string): number[] {
+export function searchNcsInstructions(inspection: NCSInspection, rawQuery: string): number[] {
   const query = tokenizeSearchQuery(rawQuery);
   if (!query) {
     return [];
@@ -603,10 +603,10 @@ export function searchNcsInstructions(inspection: NcsInspection, rawQuery: strin
   return matches;
 }
 
-export function isJumpPart(kind: NcsPartKind): boolean {
+export function isJumpPart(kind: NCSPartKind): boolean {
   return kind === "relativeAddress";
 }
 
-export function isStackOperandPart(kind: NcsPartKind): boolean {
+export function isStackOperandPart(kind: NCSPartKind): boolean {
   return kind === "stackOffset" || isJumpPart(kind);
 }

@@ -62,9 +62,9 @@ import {
   odysseyBorderDim,
   createGuiMesh,
 } from "@engine/gui/guiChrome";
-import { GuiMaterial, isUniformMaterial, type IUniformMaterial } from "@engine/gui/GuiMaterial";
+import { GUIMaterial, isUniformMaterial, type IUniformMaterial } from "@engine/gui/GUIMaterial";
 import { OdysseyTexture, isOdysseyTexture } from "@engine/render/odyssey/OdysseyTexture";
-import { GuiGroup, GuiMesh, GuiNode, GuiTextGeometry } from "@engine/gui/GuiNode";
+import { GUIGroup, GUIMesh, GUINode, GUITextGeometry } from "@engine/gui/GUINode";
 
 const itemSize = 2
 const box = { min: [0, 0], max: [0, 0] }
@@ -132,7 +132,7 @@ export class GUIControl {
 
   offset: Vector2;
   worldPosition: Vector3;
-  widget: GuiGroup;
+  widget: GUIGroup;
   box: Box2;
   children: GUIControl[] = [];
   zOffset: number = 1;
@@ -282,7 +282,7 @@ export class GUIControl {
 
     this.offset = new Vector2();
 
-    this.widget = new GuiGroup();
+    this.widget = new GUIGroup();
     this.widget.userData.control = this;
     freezeGuiObject(this.widget);
 
@@ -390,13 +390,13 @@ export class GUIControl {
       text: '',
       alignment: 9, //9 //18 //17
       pulsing: 0,
-      geometry: new GuiTextGeometry(),
-      mesh: undefined as unknown as GuiMesh<GuiMaterial>,
-      material: undefined as unknown as GuiMaterial,
+      geometry: new GUITextGeometry(),
+      mesh: undefined as unknown as GUIMesh<GUIMaterial>,
+      material: undefined as unknown as GUIMaterial,
       texture: {} as OdysseyTexture,
     };
 
-    this.text.material = new GuiMaterial();
+    this.text.material = new GUIMaterial();
     this.text.material.name = 'GUIText';
     this.text.material.uniforms.diffuse.value = this.text.color;
     this.text.mesh = createGuiMesh( this.text.material );
@@ -491,7 +491,7 @@ export class GUIControl {
     }
   }
 
-  attachEventListenters( object: GuiNode ){
+  attachEventListenters( object: GUINode ){
     if( object ){
       object.userData.isClickable = (e: any) => {
         return this.isClickable();
@@ -1317,7 +1317,7 @@ export class GUIControl {
    * setFillOpaque / setChromeBlending / markChromeNeedsUpdate. Still returns chrome.mesh
    * for legacy mesh-transform callers (e.g. timing bar).
    */
-  getFill(): GuiMesh<GuiMaterial> {
+  getFill(): GUIMesh<GUIMaterial> {
     return this.chrome.mesh;
   }
 
@@ -1833,7 +1833,7 @@ export class GUIControl {
     if(this.list){
       worldPosition.copy(this.parent.widget.position.clone());
       // RTT content is drawn on list.targetMesh, which may be shifted for the scrollbar
-      const rtt = (this.list as any).targetMesh as GuiNode | undefined;
+      const rtt = (this.list as any).targetMesh as GUINode | undefined;
       const ox = asExtentInt(rtt?.position?.x ?? 0);
       const oy = asExtentInt(rtt?.position?.y ?? 0);
       const wx = asExtentInt(this.widget.position.x);

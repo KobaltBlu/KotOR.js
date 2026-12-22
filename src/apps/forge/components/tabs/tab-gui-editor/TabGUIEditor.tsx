@@ -8,9 +8,9 @@
 
 import React, { useCallback, useState } from "react";
 import { BaseTabProps } from "@apps/forge/interfaces/BaseTabProps";
-import { useEffectOnce } from "@apps/forge/helpers/UseEffectOnce";
+import { useEffectOnce } from "@apps/forge/helpers/useEffectOnce";
 import { TabGUIEditorState, TabGUIEditorStateEventListenerTypes } from "@apps/forge/states/tabs";
-import { LayoutContainer } from "@apps/forge/components/LayoutContainer/LayoutContainer";
+import { LayoutContainer } from "@apps/forge/components/layout-container/LayoutContainer";
 import { LayoutContainerProvider } from "@apps/forge/context/LayoutContainerContext";
 import { UI3DRendererView } from "@apps/forge/components/UI3DRendererView";
 import { UI3DRendererEventListenerTypes } from "@apps/forge/UI3DRenderer";

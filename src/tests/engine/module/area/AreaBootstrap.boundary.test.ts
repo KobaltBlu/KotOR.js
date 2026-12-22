@@ -14,7 +14,7 @@ import { describe, expect, test } from "@jest/globals";
 
 const ENGINE_MODULE = path.resolve(__dirname, "../../../../engine/module");
 const AREA_DIR = path.join(ENGINE_MODULE, "area");
-const GAMEOBJECT_DIR = path.join(ENGINE_MODULE, "gameobject");
+const GAMEOBJECT_DIR = path.join(ENGINE_MODULE, "game-object");
 const OCCUPANCY_DIR = path.join(ENGINE_MODULE, "occupancy");
 const SERIALIZATION_DIR = path.join(ENGINE_MODULE, "serialization");
 const RUNTIME_DIR = path.resolve(__dirname, "../../../../engine/runtime");
@@ -25,7 +25,7 @@ const GAMESTATE_IMPORT =
 /** Area bootstrap services that must stay free of direct GameState imports. */
 const AREA_BOOTSTRAP_FILES = [
   "AreaAreBootstrap.ts",
-  "AreaGitDeserializer.ts",
+  "AreaGITDeserializer.ts",
   "AreaResourceBootstrap.ts",
   "AreaDataBootstrap.ts",
   "AreaSceneBootstrap.ts",
@@ -85,7 +85,10 @@ describe("Area bootstrap / module GameState source boundaries", () => {
   });
 
   test("gameobject services do not import GameState", () => {
-    const offenders = filesImportingGameState(GAMEOBJECT_DIR, listTsFiles(GAMEOBJECT_DIR));
+    // The GameObject class itself may use GameState; its services may not.
+    const services = listTsFiles(GAMEOBJECT_DIR).filter((file) => file !== "GameObject.ts");
+    expect(services).toContain("GameObjectActionService.ts");
+    const offenders = filesImportingGameState(GAMEOBJECT_DIR, services);
     expect(offenders).toEqual([]);
   });
 

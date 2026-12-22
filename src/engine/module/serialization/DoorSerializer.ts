@@ -1,7 +1,7 @@
 import { GFFObject } from '@core/resource/GFFObject';
 import { CExoLocString } from '@core/resource/CExoLocString';
 import { ScriptHook } from '@core/enums/module/ScriptHook';
-import type { Door } from '@engine/module/Door';
+import type { Door } from '@engine/module/door/Door';
 import type { DeserializeContext, GameObjectSerializer, SerializeContext } from '@engine/module/serialization/types';
 import { gffRootOf } from '@engine/module/serialization/types';
 import {
@@ -26,7 +26,7 @@ import {
   readString,
   readTag,
   readWord,
-} from '@engine/module/serialization/gffHelpers';
+} from '@engine/module/serialization/gffFields';
 import { SwVarTableSerializer } from '@engine/module/serialization/SwVarTableSerializer';
 import { NamedVarTableSerializer } from '@engine/module/serialization/NamedVarTableSerializer';
 import { ScriptResRefSerializer } from '@engine/module/serialization/ScriptResRefSerializer';

@@ -4,10 +4,10 @@
 import { validateTrack, type MachinimaTrack } from '@engine/machinima/MachinimaTrack';
 import { evaluateCamera, isCut } from '@engine/machinima/trackEval';
 import { MACHINIMA_PRESETS } from '@engine/machinima/presets';
-import { ALL_ENHANCED, GRAPHICS_KEYS, applyGraphics, restoreGraphics, type IniStore } from '@engine/machinima/graphicsOverrides';
+import { ALL_ENHANCED, GRAPHICS_KEYS, applyGraphics, restoreGraphics, type INIStore } from '@engine/machinima/graphicsOverrides';
 import { buildTrack, dolly, dollyZoom, fovFor, orbit, sequence, around } from '@engine/machinima/shots';
 
-class MemoryIni implements IniStore {
+class MemoryINI implements INIStore {
   values = new Map<string, unknown>();
   getProperty(key: string) { return this.values.get(key); }
   setProperty(key: string, value: unknown) { this.values.set(key, value); }
@@ -109,7 +109,7 @@ describe('shots', () => {
 
 describe('graphics overrides', () => {
   it('applies and restores, removing keys that were unset', () => {
-    const ini = new MemoryIni();
+    const ini = new MemoryINI();
     ini.setProperty(GRAPHICS_KEYS.bloom, 0);
     const snapshot = applyGraphics(ini, { bloom: 1, temporalAA: 1 });
     expect(ini.getProperty(GRAPHICS_KEYS.bloom)).toBe(1);
@@ -120,7 +120,7 @@ describe('graphics overrides', () => {
   });
 
   it('ignores unknown names and does nothing without overrides', () => {
-    const ini = new MemoryIni();
+    const ini = new MemoryINI();
     expect(applyGraphics(ini, undefined)).toEqual([]);
     expect(applyGraphics(ini, { nope: 1 } as any)).toEqual([]);
     expect(ini.values.size).toBe(0);

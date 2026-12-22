@@ -1,7 +1,7 @@
 import { GFFDataType } from '@core/enums/resource/GFFDataType';
 import { GFFField } from '@core/resource/GFFField';
-import type { GffRoot } from '@engine/module/serialization/types';
-import { readResRef } from '@engine/module/serialization/gffHelpers';
+import type { GFFRoot } from '@engine/module/serialization/types';
+import { readResRef } from '@engine/module/serialization/gffFields';
 
 export interface ScriptResRefHost {
   scriptResRefs: Partial<Record<string, string>>;
@@ -14,7 +14,7 @@ export interface ScriptResRefHost {
 export class ScriptResRefSerializer {
   static deserialize(
     target: ScriptResRefHost,
-    root: GffRoot | undefined,
+    root: GFFRoot | undefined,
     scriptKeys: string[],
     defaultResRef?: string,
   ): void {

@@ -5,14 +5,14 @@ import { GameObjectConstant } from '@core/enums/module/GameObjectConstant';
 import { WeaponType } from '@core/enums/combat/WeaponType';
 import { WeaponWield } from '@core/enums/combat/WeaponWield';
 import { GFFObject } from '@core/resource/GFFObject';
-import { ExcitedDurationRow } from '@engine/combat/combat-engagement';
+import { ExcitedDurationRow } from '@engine/combat/combatEngagement';
 import { CombatInformation } from '@engine/combat/CombatInformation';
-import { isGrenadeItemType } from '@engine/combat/item-cast-grenade';
-import { getForceResistanceBonus } from '@engine/effects/effect-bonuses';
+import { isGrenadeItemType } from '@engine/combat/itemCastGrenade';
+import { getForceResistanceBonus } from '@engine/effects/effectBonuses';
 import { Item } from '@engine/module/Item';
-import { canCreatureEquipItem } from '@engine/menu/action-menu-usable';
+import { canCreatureEquipItem } from '@engine/menu/actionMenuUsable';
 import { GameState } from '@engine/runtime/GameState';
-import type { Creature } from '@engine/module/Creature';
+import type { Creature } from '@engine/module/creature/Creature';
 import {
   getDefaultRuntimeContext,
   type GameObjectRuntimeContext,

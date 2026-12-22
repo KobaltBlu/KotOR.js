@@ -10,7 +10,7 @@ import { GUIButton, createGuiControlStruct, commitGuiTransform, isTslGuiGame } f
 import type { GUIControl, GameMenu } from "@engine/gui";
 import { TextureLoader } from "@engine/loaders";
 import { SaveGame } from "@engine/save/SaveGame";
-import { hudArt, type HudArtKind, type HudTint } from "@engine/games/mobile-hud/mobile-hud-art";
+import { hudArt, type HudArtKind, type HudTint } from "@engine/games/mobile-hud/mobileHudArt";
 import type { OdysseyTexture } from "@engine/render/odyssey/OdysseyTexture";
 import {
   combatCluster,
@@ -31,8 +31,8 @@ import {
   HUD_LEFT_BLOCK,
   centerIn,
   type HudRect,
-} from "@engine/games/mobile-hud/mobile-hud-layout";
-import { touchHudWanted } from "@engine/games/mobile-hud/touch-hud-setting";
+} from "@engine/games/mobile-hud/mobileHudLayout";
+import { touchHudWanted } from "@engine/games/mobile-hud/touchHudOption";
 
 /** IDs for controls the HUD adds; they set draw order, so they sit above the layout's own. */
 const ID_EXTRAS = 400;

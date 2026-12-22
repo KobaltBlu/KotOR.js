@@ -2,9 +2,9 @@ import { AILevel } from "@core/enums/module/AILevel";
 import { ActionType } from "@core/enums/actions/ActionType";
 import { ModuleCreatureAnimState } from "@core/enums/module/ModuleCreatureAnimState";
 import { GameState } from "@engine/runtime/GameState";
-import type { GameObject } from "@engine/module/GameObject";
+import type { GameObject } from "@engine/module/game-object/GameObject";
 import type { GameEvent } from "@engine/events/GameEvent";
-import type { Creature } from "@engine/module/Creature";
+import type { Creature } from "@engine/module/creature/Creature";
 import { isAreaOfEffect } from "@engine/module/guards/isAreaOfEffect";
 import { isCreature } from "@engine/module/guards/isCreature";
 import { isDoor } from "@engine/module/guards/isDoor";
@@ -13,9 +13,9 @@ import { isTrigger } from "@engine/module/guards/isTrigger";
 import {
   isForcePushLocoActive,
   isPartyFollowLocoActive,
-} from "@engine/pathfinding/creature-loco";
-import { advanceMovementFrame } from "@engine/movement/creature-movement-state";
-import { resetPathPlanBudget } from "@engine/pathfinding/path-plan-budget";
+} from "@engine/pathfinding/creatureLoco";
+import { advanceMovementFrame } from "@engine/movement/creatureMovementState";
+import { resetPathPlanBudget } from "@engine/pathfinding/pathPlanBudget";
 
 /** Per-frame AI budget (microseconds). */
 const AI_BUDGET_US = 10000;

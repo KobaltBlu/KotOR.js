@@ -10,10 +10,10 @@
 
 import { registerNssEditorExtras } from "./nssEditorExtras";
 import { registerNssIntelliSense } from "./nssIntelliSense";
-import type { NssLanguageHost } from "./nssLanguageHost";
+import type { NSSLanguageHost } from "./nssLanguageHost";
 import { registerNssNavigation } from "./nssNavigation";
 
-export function registerNssLanguageFeatures(host: NssLanguageHost): void {
+export function registerNssLanguageFeatures(host: NSSLanguageHost): void {
   registerNssIntelliSense(host);
   registerNssNavigation(host);
   registerNssEditorExtras(host);

@@ -1,10 +1,10 @@
 import { ModuleCreatureArmorSlot } from "@core/enums/module/ModuleCreatureArmorSlot";
 import type { GUILabel, GUIButton, GUIListBox } from "@engine/gui";
-import type { Creature } from "@engine/module/Creature";
+import type { Creature } from "@engine/module/creature/Creature";
 import type { Item } from "@engine/module/Item";
 import { MenuEquipment as K1_MenuEquipment } from "@engine/games/kotor/menu/MenuEquipment";
 import { GameState } from "@engine/runtime/GameState";
-import { GUIInventoryItem } from "@engine/gui/protoitem/GUIInventoryItem";
+import { GUIInventoryItem } from "@engine/gui/proto-item/GUIInventoryItem";
 import {
   equipStandardColor,
   formatAttackBonus,
@@ -13,7 +13,7 @@ import {
   getEquipScreenAttackBonus,
   getEquipScreenDamageRange,
   isTwoHandedWeapon,
-} from "@engine/games/equipment-menu-utils";
+} from "@engine/games/equipmentMenu";
 import { rgbArgs } from "@engine/gui/guiTextPalette";
 
 const STR_SLOT_DISABLED = 125554; // You cannot equip or remove an item from this slot.

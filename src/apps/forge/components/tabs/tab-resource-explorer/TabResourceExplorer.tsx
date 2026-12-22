@@ -1,6 +1,6 @@
 import React, {forwardRef, useImperativeHandle, useState, useMemo, useCallback, memo} from "react";
 import { TabResourceExplorerState } from "@apps/forge/states/tabs";
-import { useEffectOnce } from "@apps/forge/helpers/UseEffectOnce";
+import { useEffectOnce } from "@apps/forge/helpers/useEffectOnce";
 import { BaseTabProps } from "@apps/forge/interfaces/BaseTabProps";
 import { FileTypeManager } from "@apps/forge/FileTypeManager";
 import { EditorFile } from "@apps/forge/EditorFile";
@@ -8,8 +8,8 @@ import { ForgeProgress, ForgeInput, ForgeInputGroup, ForgeButton } from "@apps/f
 import { executeCommand } from "@apps/forge/commands/forgeCommands";
 import  "@/apps/forge/components/tabs/tab-resource-explorer/TabResourceExplorer.scss";
 import { FileBrowserNode } from "@apps/forge/FileBrowserNode";
-import { ForgeTreeView } from "@apps/forge/components/treeview/ForgeTreeView";
-import { ResourceListNode } from "@apps/forge/components/treeview/ResourceListNode";
+import { ForgeTreeView } from "@apps/forge/components/tree-view/ForgeTreeView";
+import { ResourceListNode } from "@apps/forge/components/tree-view/ResourceListNode";
 import { useContextMenu, ContextMenuItem } from "@apps/forge/components/common/ContextMenu";
 import { promptForDirectory, fileExists, writeFile, ArchiveReadCache, createThrottledProgress, createConcurrencyGate, WRITE_CONCURRENCY } from "@apps/forge/helpers/AssetExtraction";
 import { createProgressModal, showExtractionResults } from "@apps/forge/helpers/AssetExtraction";

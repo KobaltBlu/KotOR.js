@@ -7,7 +7,7 @@ import { ModuleCreatureAnimState } from "@core/enums/module/ModuleCreatureAnimSt
 import { ModuleCreatureAmbientState } from "@core/enums/module/ModuleCreatureAmbientState";
 import { ScriptHook } from "@core/enums/module/ScriptHook";
 import { GameState } from "@engine/runtime/GameState";
-import type { Creature } from "@engine/module/Creature";
+import type { Creature } from "@engine/module/creature/Creature";
 import {
   aiStateMaskForSetState,
   ambientForSetState,
@@ -15,12 +15,12 @@ import {
   applySetAIStateChild,
   VFX_DROID_STUN,
   VFX_STUN,
-} from "@engine/effects/set-state";
+} from "@engine/effects/setStateEffect";
 import { isCreature } from "@engine/module/guards/isCreature";
 import {
   isForcePushRecovering,
   stampForcePushAttackSummary,
-} from "@engine/pathfinding/force-push-loco";
+} from "@engine/pathfinding/forcePushLoco";
 
 /**
  * EffectSetStateInternal — type 0x09 (onApply / onRemove).

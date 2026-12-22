@@ -9,7 +9,12 @@ module.exports = {
     '<rootDir>/src/tests/engine/module/minigame/MiniGame.swoop-steer.test.ts',
     '<rootDir>/src/tests/engine/module/minigame/MiniGame.swoop-render.test.ts',
     '<rootDir>/src/tests/engine/module/minigame/MiniGame.turret-m12ab.test.ts',
-    '<rootDir>/src/tests/engine/engine/pathfinding/get-obstruction-factor.test.ts',
     '<rootDir>/src/tests/core/nwscript/compiler/NWScriptVectorStack.test.ts',
+    '<rootDir>/src/tests/engine/minigames/pazaakSfx.test.ts',
+    '<rootDir>/src/tests/engine/module/Sound.audio.test.ts',
+    '<rootDir>/src/tests/engine/module/animation/resolvePlaybackMode.test.ts',
+    '<rootDir>/src/tests/engine/module/minigame/MGTrackFollowerAudio.test.ts',
+    '<rootDir>/src/tests/engine/module/minigame/MGTrackFollowerSounds.test.ts',
+    '<rootDir>/src/tests/engine/module/minigame/MiniGame.music.test.ts',
   ],
 };

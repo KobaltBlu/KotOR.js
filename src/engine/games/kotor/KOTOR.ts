@@ -64,6 +64,6 @@ export * from "@engine/games/kotor/menu/MenuTop";
 export * from "@engine/games/kotor/menu/MenuUpgrade";
 export * from "@engine/games/kotor/menu/MenuUpgradeItems";
 export * from "@engine/games/kotor/menu/MenuUpgradeSelect";
-export * from "@engine/games/kotor/minigames/mg-pazaak-config";
+export * from "@engine/games/kotor/minigames/pazaakConfig";
 
 // export as namespace KOTOR;

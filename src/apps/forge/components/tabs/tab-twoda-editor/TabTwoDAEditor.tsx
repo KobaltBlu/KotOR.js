@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { BaseTabProps } from "@apps/forge/interfaces/BaseTabProps";
 
-import { useEffectOnce } from "@apps/forge/helpers/UseEffectOnce";
+import { useEffectOnce } from "@apps/forge/helpers/useEffectOnce";
 import { TabTwoDAEditorState } from "@apps/forge/states/tabs";
 import {
   ForgeButton,
@@ -11,7 +11,7 @@ import {
   ForgeInput,
   ForgeProgress,
 } from "@apps/forge/components/ui";
-import { ForgeCheckbox } from "@apps/forge/components/forge-checkbox/forge-checkbox";
+import { ForgeCheckbox } from "@apps/forge/components/forge-checkbox/ForgeCheckbox";
 import { TwoDAEditorRow } from "@apps/forge/components/TwoDAEditorRow";
 import { TwoDAEditorColumnHeader } from "@apps/forge/components/TwoDAEditorColumnHeader";
 import { MenuBar, MenuItem } from "@apps/forge/components/common/MenuBar";

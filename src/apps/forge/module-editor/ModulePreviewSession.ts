@@ -14,9 +14,9 @@ import { buildProjectModuleErf } from "@apps/forge/helpers/exportProjectModule";
 import {
   compileAllNssBeforeModulePack,
   formatBulkNssCompileFailure,
-  type BulkProjectNssCompileOutcome,
+  type BulkProjectNSSCompileOutcome,
 } from "@apps/forge/helpers/ForgeNWScriptCompile";
-import { ModalBulkNssCompileResultsState } from "@apps/forge/states/modal/ModalBulkNssCompileResultsState";
+import { ModalBulkNSSCompileResultsState } from "@apps/forge/states/modal/ModalBulkNSSCompileResultsState";
 import type { TabModuleEditorState } from "@apps/forge/states/tabs/TabModuleEditorState";
 import { ModuleEditorTabMode } from "@apps/forge/enum/ModuleEditorTabMode";
 import { CacheScope } from "@core/enums/resource/CacheScope";
@@ -80,9 +80,9 @@ export class ModulePreviewSession {
     }
   }
 
-  private static presentCompileFailure(outcome: BulkProjectNssCompileOutcome): void {
+  private static presentCompileFailure(outcome: BulkProjectNSSCompileOutcome): void {
     try {
-      const modal = new ModalBulkNssCompileResultsState(outcome);
+      const modal = new ModalBulkNSSCompileResultsState(outcome);
       modal.attachToModalManager(ForgeState.modalManager);
       modal.open();
     } catch (e) {

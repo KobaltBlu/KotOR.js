@@ -42,7 +42,7 @@ export const LIP_VISEMES: LipViseme[] = VISEME_TOKENS.map((token, shape) => ({
   label: (LIPShapeLabels[shape] ?? "").trim(),
 }));
 
-export type LipKeyFrameLike = {
+export type LIPKeyFrameLike = {
   uuid?: string;
   time: number;
   shape: number;
@@ -55,10 +55,10 @@ export type LipVisemeSpan = {
   end: number;
 };
 
-export type LipSnapMode = "off" | "grid" | "phoneme";
+export type LIPSnapMode = "off" | "grid" | "phoneme";
 
-export type LipSnapOptions = {
-  mode: LipSnapMode;
+export type LIPSnapOptions = {
+  mode: LIPSnapMode;
   duration: number;
   grid?: number;
   phonemeStarts?: number[];
@@ -78,7 +78,7 @@ export function formatLipClock(t: number): string {
 }
 
 export function visemeSpansFromKeys(
-  keys: LipKeyFrameLike[],
+  keys: LIPKeyFrameLike[],
   duration: number,
 ): LipVisemeSpan[] {
   if (!keys.length) return [];
@@ -98,7 +98,7 @@ function clampTime(t: number, duration: number): number {
   return Math.max(0, Math.min(max, t));
 }
 
-export function snapLipTime(t: number, options: LipSnapOptions): number {
+export function snapLipTime(t: number, options: LIPSnapOptions): number {
   const clamped = clampTime(t, options.duration);
   if (options.mode === "off") {
     return clamped;
@@ -123,12 +123,12 @@ export function snapLipTime(t: number, options: LipSnapOptions): number {
 }
 
 export function mergeLipKeyframes(
-  existing: LipKeyFrameLike[],
-  incoming: LipKeyFrameLike[],
+  existing: LIPKeyFrameLike[],
+  incoming: LIPKeyFrameLike[],
   collisionTolerance = LIP_SNAP_GRID_SEC,
-): LipKeyFrameLike[] {
+): LIPKeyFrameLike[] {
   const tol = Number.isFinite(collisionTolerance) ? Math.max(0, collisionTolerance) : 0;
-  const merged: LipKeyFrameLike[] = existing.map((k) => ({ ...k }));
+  const merged: LIPKeyFrameLike[] = existing.map((k) => ({ ...k }));
   for (const next of incoming) {
     const collides = merged.some((k) => Math.abs(k.time - next.time) <= tol);
     if (!collides) {

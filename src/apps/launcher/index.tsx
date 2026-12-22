@@ -16,7 +16,7 @@ import { Launcher } from "@apps/launcher/context/Launcher";
 import { CommunityTabContent } from "@apps/launcher/components/CommunityTabContent";
 import DiscordWidget from "@apps/launcher/components/DiscordWidget";
 import { InstallAppButton, UpdateNotice } from "@apps/launcher/components/WebAppStatus";
-import { NeedKotorPanel } from "@apps/common/components/needKotor/NeedKotorPanel";
+import { NeedKotorPanel } from "@apps/common/components/need-kotor/NeedKotorPanel";
 
 (window as any).Launcher = Launcher;
 

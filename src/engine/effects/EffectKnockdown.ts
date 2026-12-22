@@ -4,9 +4,9 @@ import { GameEffectSetStateType } from "@core/enums/effects/GameEffectSetStateTy
 import { GameEffectSubType } from "@core/enums/effects/GameEffectSubType";
 import { ModuleCreatureAnimState } from "@core/enums/module/ModuleCreatureAnimState";
 import { GameState } from "@engine/runtime/GameState";
-import type { Creature } from "@engine/module/Creature";
-import { hasImmunityType } from "@engine/effects/haste-slow";
-import { IMMUNITY_KNOCKDOWN } from "@engine/effects/set-state";
+import type { Creature } from "@engine/module/creature/Creature";
+import { hasImmunityType } from "@engine/effects/hasteSlow";
+import { IMMUNITY_KNOCKDOWN } from "@engine/effects/setStateEffect";
 import { Vector3 } from "@math";
 
 import { isCreature } from "@engine/module/guards/isCreature";

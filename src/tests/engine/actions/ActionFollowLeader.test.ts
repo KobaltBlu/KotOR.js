@@ -43,7 +43,7 @@ jest.mock("@engine/render/odyssey", () => ({
   OdysseyLight3D: class {},
 }));
 
-jest.mock("@engine/pathfinding/walk-line-clear", () => ({
+jest.mock("@engine/pathfinding/walkLineClear", () => ({
   hasWalkLineClear: () => ({
     ok: true,
     code: 1,
@@ -53,15 +53,15 @@ jest.mock("@engine/pathfinding/walk-line-clear", () => ({
   WalkLineHitCode: { Ok: 1, Fail: 0, NonWalk: -1, DetailedBlock: -2, Creature: -3 },
 }));
 
-jest.mock("@engine/pathfinding/safe-walk-point", () => ({
+jest.mock("@engine/pathfinding/safeWalkPoint", () => ({
   isSafeWalkPoint: () => true,
 }));
 
-jest.mock("@engine/pathfinding/party-soft-separate", () => ({
+jest.mock("@engine/pathfinding/partySeparation", () => ({
   partySoftSeparate: () => {},
 }));
 
-jest.mock("@engine/combat/attack-range", () => ({
+jest.mock("@engine/combat/attackRange", () => ({
   getPathPersonalSpace: () => 0.5,
   getCreaturePersonalSpace: () => 0.5,
 }));
@@ -70,8 +70,8 @@ import { ActionFollowLeader } from "@engine/actions/ActionFollowLeader";
 import { ActionStatus } from "@core/enums/actions/ActionStatus";
 import { ModuleCreatureAnimState } from "@core/enums/module/ModuleCreatureAnimState";
 import { GameObjectType } from "@core/enums/module/GameObjectType";
-import { PartyFollowState } from "@engine/pathfinding/party-follow";
-import { partyFollowPath } from "@engine/pathfinding/party-follow-path";
+import { PartyFollowState } from "@engine/pathfinding/partyFollow";
+import { partyFollowPath } from "@engine/pathfinding/PartyFollowPath";
 
 function angleDelta(a: number, b: number): number {
   return Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b)));

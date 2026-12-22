@@ -1,4 +1,4 @@
-import type { Area } from "@engine/module/Area";
+import type { Area } from "@engine/module/area/Area";
 import type { IAreaPresentation } from "@engine/interface/module/IAreaPresentation";
 import { FollowerCamera } from "@engine/render/FollowerCamera";
 import { flushWorldMatrices } from "@engine/render/worldMatrix";

@@ -1,4 +1,4 @@
-import type { GameObject } from "@engine/module/GameObject";
+import type { GameObject } from "@engine/module/game-object/GameObject";
 import type { Placeable } from "@engine/module/Placeable";
 import { BitWise } from "@core/utility/BitWise";
 import { GameObjectType } from "@core/enums/module/GameObjectType";

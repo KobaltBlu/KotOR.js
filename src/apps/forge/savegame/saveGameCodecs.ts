@@ -90,7 +90,7 @@ export interface SavePartyTable {
   componentCount: number | undefined;
 }
 
-export interface SaveErfKey {
+export interface SaveERFKey {
   resRef: string;
   resType: number;
   ext: string;
@@ -105,7 +105,7 @@ export interface SaveLooseFile {
 export interface SavePackedModule {
   resRef: string;
   name: string;
-  resources: SaveErfKey[];
+  resources: SaveERFKey[];
 }
 
 export interface SaveThumbnail {

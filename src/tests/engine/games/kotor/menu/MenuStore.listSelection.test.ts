@@ -8,7 +8,7 @@ import { describe, expect, it, jest } from '@jest/globals';
 jest.mock('@engine/gui', () => ({
   GameMenu: class GameMenu { show(){} hide(){} },
 }));
-jest.mock('@engine/gui/protoitem/GUIInventoryItem', () => ({ GUIInventoryItem: class {} }));
+jest.mock('@engine/gui/proto-item/GUIInventoryItem', () => ({ GUIInventoryItem: class {} }));
 jest.mock('@engine/runtime/GameState', () => ({ GameState: {} }));
 
 import { MenuStore } from '@engine/games/kotor/menu/MenuStore';

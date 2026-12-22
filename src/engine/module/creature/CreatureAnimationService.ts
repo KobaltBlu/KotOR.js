@@ -10,8 +10,8 @@ import { ModuleCreatureAnimState, isTransientCombatAnimIndex } from '@core/enums
 import { LIPObject } from '@core/resource/LIPObject';
 import { Utility } from '@core/utility/Utility';
 import { LipSyncPlayer } from '@engine/audio/LipSyncPlayer';
-import { spawnWorldImpactVfx } from '@engine/combat/ranged-impact-vfx';
-import { animForSetState, getActiveSetStateType } from '@engine/effects/set-state';
+import { spawnWorldImpactVfx } from '@engine/combat/rangedImpactVfx';
+import { animForSetState, getActiveSetStateType } from '@engine/effects/setStateEffect';
 import {
   isAnimation2DAFlagSet,
   isStationaryAnimation,
@@ -27,7 +27,7 @@ import {
   combatAnimationAttackKey,
   combatAnimationWeaponDigit,
   combatReactionClipDigit,
-} from '@engine/module/animation/combat-wield-digit';
+} from '@engine/module/animation/combatWieldDigit';
 import type { CreatureAnimationContext } from '@engine/module/animation/CreatureAnimationContext';
 import { resolveCreatureAnimation } from '@engine/module/animation/resolveCreatureAnimation';
 import {
@@ -36,7 +36,7 @@ import {
   endWorldSpaceAnimationPose,
   type WorldSpaceAnimationPose,
   isWorldDialogStuntAnimation,
-} from '@engine/module/animation/world-space-dialog-animation';
+} from '@engine/module/animation/worldSpaceDialogAnimation';
 import { resolveDebilitatedCreatureAnimation } from '@engine/module/animation/resolveDebilitatedCreatureAnimation';
 import {
   resolvePlaybackMode,
@@ -46,13 +46,13 @@ import {
 import { appliedHeadLookPitch, applyHeadTrackingToHturn, headLookPitch, headWorldPitch, stripHeadTrackingFromHturn } from '@engine/module/creature/applyHeadTrackingToHturn';
 import type { Item } from '@engine/module/Item';
 import { OdysseyModelAnimation } from '@engine/odyssey';
-import { coalesceDriveAnimRun, coalesceDriveAnimWalk } from '@engine/pathfinding/movement-rate';
-import { finishForcePushSequence, isForcePushRecovering } from '@engine/pathfinding/force-push-loco';
+import { coalesceDriveAnimRun, coalesceDriveAnimWalk } from '@engine/pathfinding/movementRate';
+import { finishForcePushSequence, isForcePushRecovering } from '@engine/pathfinding/forcePushLoco';
 import type { SWAnimation } from '@engine/rules/SWAnimation';
 import { EngineMode } from '@engine/enums/engine/EngineMode';
 import { GameState } from '@engine/runtime/GameState';
-import type { Creature } from '@engine/module/Creature';
-import { GameObject } from '@engine/module/GameObject';
+import type { Creature } from '@engine/module/creature/Creature';
+import { GameObject } from '@engine/module/game-object/GameObject';
 import {
   getDefaultRuntimeContext,
   type GameObjectRuntimeContext,
@@ -551,7 +551,7 @@ export class CreatureAnimationService {
     if(!animState){ return; }
 
     // SetAnimation — insert DIE/DIE1 before looping DEAD.
-    const CreatureClass = this.host.constructor as typeof import("@engine/module/Creature").Creature;
+    const CreatureClass = this.host.constructor as typeof import("@engine/module/creature/Creature").Creature;
     animState = CreatureClass.resolveEnterDeadTransition(animState, this.host.animationState?.index);
     // SetAnimation — a living creature leaving the corpse pose gets up first.
     if(!this.host.isDead()){

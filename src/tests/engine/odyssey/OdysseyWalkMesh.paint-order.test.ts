@@ -10,7 +10,7 @@ import { OdysseyWalkMesh } from "@engine/odyssey/OdysseyWalkMesh";
 import { OdysseyModelUtility } from "@engine/odyssey/OdysseyModelUtility";
 import { SurfaceMaterial } from "@engine/movement/SurfaceMaterial";
 import { Vector3 } from "@math";
-import { makeGridWalkmesh as makeGrid } from "./walkmesh-test-utils";
+import { makeGridWalkmesh as makeGrid } from "../../helpers/gridWalkmesh";
 
 /** A grid walkmesh with the header a file read gives it, so it can be written. */
 function makeGridWalkmesh(n: number): OdysseyWalkMesh {

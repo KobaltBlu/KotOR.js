@@ -1,6 +1,6 @@
 import React, { createContext, useContext, useEffect, useState } from "react";
 import { AppState } from "@apps/game/states/AppState";
-import { LoadingScreen } from "@apps/common/components/loadingScreen/LoadingScreen";
+import { LoadingScreen } from "@apps/common/components/loading-screen/LoadingScreen";
 import * as KotOR from "@apps/game/KotOR";
 
 export interface AppProviderValues {

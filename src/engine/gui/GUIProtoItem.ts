@@ -8,8 +8,8 @@ import { ResolutionManager } from "@engine/managers/ResolutionManager";
 import type { GUIListBox } from "@engine/gui/GUIListBox";
 import { asExtentInt, truncDiv } from "@engine/gui/GUICoord";
 import { commitGuiTransform } from "@engine/gui/guiMatrix";
-import { resolveProtoItemHeight } from "@engine/gui/listrow/protoItemHeight";
-import { applyProtoTemplateSkin } from "@engine/gui/listrow/applyProtoTemplateSkin";
+import { resolveProtoItemHeight } from "@engine/gui/list-row/protoItemHeight";
+import { applyProtoTemplateSkin } from "@engine/gui/list-row/applyProtoTemplateSkin";
 
 /** GUI extent supplied to a row by menu/entry-class code (never the PROTOITEM GFF). */
 export type ProtoRowExtent = {

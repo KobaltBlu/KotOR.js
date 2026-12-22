@@ -3,9 +3,9 @@ import { EngineMode } from "@engine/enums/engine/EngineMode";
 import { AutoPauseState } from "@engine/enums/engine/AutoPauseState";
 import { GameMenu, commitGuiTransform } from "@engine/gui";
 import type { GUILabel, GUIButton } from "@engine/gui";
-import { belowTopRightButtons } from "@engine/games/mobile-hud/mobile-hud-layout";
+import { belowTopRightButtons } from "@engine/games/mobile-hud/mobileHudLayout";
 import { XboxPause } from "@engine/games/xbox-hud/XboxPause";
-import { xboxPauseAnchor, xboxPausePlacement, TSL_PAUSE_X_RECT } from "@engine/games/xbox-hud/xbox-pause-layout";
+import { xboxPauseAnchor, xboxPausePlacement, TSL_PAUSE_X_RECT } from "@engine/games/xbox-hud/xboxPauseLayout";
 
 /** SetPauseReason TLK ids (K1). */
 const TLK_PAUSE_GENERIC = 0x5e4;

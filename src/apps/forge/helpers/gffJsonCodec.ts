@@ -22,46 +22,46 @@ import {
   setInt64Value,
 } from "@apps/forge/helpers/gffFieldValue";
 
-export interface GffSerializedLocString {
+export interface GFFSerializedLocString {
   resref: number;
   strings: Array<{ language: number; gender: number; str: string }>;
 }
 
-export interface GffSerializedField {
+export interface GFFSerializedField {
   label: string;
   type: number;
   value?: unknown;
-  structs?: GffSerializedStruct[];
+  structs?: GFFSerializedStruct[];
 }
 
-export interface GffSerializedStruct {
+export interface GFFSerializedStruct {
   type: number;
-  fields: GffSerializedField[];
+  fields: GFFSerializedField[];
 }
 
-export interface GffDocumentJson {
+export interface GFFDocumentJson {
   fileType: string;
   fileVersion: string;
-  root: GffSerializedStruct;
+  root: GFFSerializedStruct;
 }
 
-export type GffClipboardPayload =
-  | { kind: "field"; field: GffSerializedField }
-  | { kind: "struct"; struct: GffSerializedStruct };
+export type GFFClipboardPayload =
+  | { kind: "field"; field: GFFSerializedField }
+  | { kind: "struct"; struct: GFFSerializedStruct };
 
 export const GFF_CLIPBOARD_MIME = "application/x-kotor-gff-node";
 
-let memoryClipboard: GffClipboardPayload | null = null;
+let memoryClipboard: GFFClipboardPayload | null = null;
 
-export function setGffMemoryClipboard(payload: GffClipboardPayload | null): void {
+export function setGffMemoryClipboard(payload: GFFClipboardPayload | null): void {
   memoryClipboard = payload;
 }
 
-export function getGffMemoryClipboard(): GffClipboardPayload | null {
+export function getGffMemoryClipboard(): GFFClipboardPayload | null {
   return memoryClipboard;
 }
 
-export function serializeLocString(loc: CExoLocString | undefined): GffSerializedLocString {
+export function serializeLocString(loc: CExoLocString | undefined): GFFSerializedLocString {
   const strings = loc?.getStrings() || [];
   return {
     resref: loc?.getRESREF() ?? -1,
@@ -73,7 +73,7 @@ export function serializeLocString(loc: CExoLocString | undefined): GffSerialize
   };
 }
 
-export function locStringFromSerialized(data: GffSerializedLocString | undefined): CExoLocString {
+export function locStringFromSerialized(data: GFFSerializedLocString | undefined): CExoLocString {
   const loc = new CExoLocString(data?.resref ?? -1);
   const strings = data?.strings || [];
   for (let i = 0; i < strings.length; i++) {
@@ -106,9 +106,9 @@ function serializeFieldValue(field: GFFField): unknown {
   }
 }
 
-export function serializeGffField(field: GFFField): GffSerializedField {
+export function serializeGffField(field: GFFField): GFFSerializedField {
   const children = field.getChildStructs();
-  const serialized: GffSerializedField = {
+  const serialized: GFFSerializedField = {
     label: field.getLabel(),
     type: field.getType(),
     value: serializeFieldValue(field),
@@ -119,14 +119,14 @@ export function serializeGffField(field: GFFField): GffSerializedField {
   return serialized;
 }
 
-export function serializeGffStruct(struct: GFFStruct): GffSerializedStruct {
+export function serializeGffStruct(struct: GFFStruct): GFFSerializedStruct {
   return {
     type: struct.getType(),
     fields: struct.getFields().map((field) => serializeGffField(field)),
   };
 }
 
-export function gffToDocumentJson(gff: GFFObject): GffDocumentJson {
+export function gffToDocumentJson(gff: GFFObject): GFFDocumentJson {
   return {
     fileType: gff.FileType || "GFF ",
     fileVersion: gff.FileVersion || "V3.2",
@@ -191,7 +191,7 @@ function applySerializedValue(field: GFFField, value: unknown): void {
       setInt64Value(field, typeof value === "string" || typeof value === "bigint" ? BigInt(value as string | bigint) : 0n);
       break;
     case GFFDataType.CEXOLOCSTRING:
-      field.setCExoLocString(locStringFromSerialized(value as GffSerializedLocString));
+      field.setCExoLocString(locStringFromSerialized(value as GFFSerializedLocString));
       break;
     case GFFDataType.VECTOR: {
       const v = (value || {}) as { x?: number; y?: number; z?: number };
@@ -219,7 +219,7 @@ function applySerializedValue(field: GFFField, value: unknown): void {
   }
 }
 
-export function fieldFromSerialized(data: GffSerializedField): GFFField {
+export function fieldFromSerialized(data: GFFSerializedField): GFFField {
   const field = createDefaultField(Number(data.type), data.label);
   applySerializedValue(field, data.value);
   const structs = data.structs || [];
@@ -231,7 +231,7 @@ export function fieldFromSerialized(data: GffSerializedField): GFFField {
   return field;
 }
 
-export function structFromSerialized(data: GffSerializedStruct): GFFStruct {
+export function structFromSerialized(data: GFFSerializedStruct): GFFStruct {
   const struct = new GFFStruct(Number(data.type) || 0);
   const fields = data.fields || [];
   for (let i = 0; i < fields.length; i++) {
@@ -240,7 +240,7 @@ export function structFromSerialized(data: GffSerializedStruct): GFFStruct {
   return struct;
 }
 
-export function gffFromDocumentJson(doc: GffDocumentJson): GFFObject {
+export function gffFromDocumentJson(doc: GFFDocumentJson): GFFObject {
   const gff = new GFFObject();
   gff.FileType = String(doc.fileType || "GFF ").slice(0, 4).padEnd(4, " ");
   gff.FileVersion = String(doc.fileVersion || "V3.2").slice(0, 4);
@@ -248,17 +248,17 @@ export function gffFromDocumentJson(doc: GffDocumentJson): GFFObject {
   return gff;
 }
 
-export function parseGffDocumentJson(text: string): GffDocumentJson {
-  const parsed = JSON.parse(text) as GffDocumentJson;
+export function parseGffDocumentJson(text: string): GFFDocumentJson {
+  const parsed = JSON.parse(text) as GFFDocumentJson;
   if (!parsed || typeof parsed !== "object" || !parsed.root) {
     throw new Error("Not a GFF JSON document");
   }
   return parsed;
 }
 
-export function parseGffClipboardPayload(text: string): GffClipboardPayload | undefined {
+export function parseGffClipboardPayload(text: string): GFFClipboardPayload | undefined {
   try {
-    const parsed = JSON.parse(text) as GffClipboardPayload & { mime?: string };
+    const parsed = JSON.parse(text) as GFFClipboardPayload & { mime?: string };
     if (!parsed || typeof parsed !== "object") {
       return undefined;
     }
@@ -274,7 +274,7 @@ export function parseGffClipboardPayload(text: string): GffClipboardPayload | un
   return undefined;
 }
 
-export function clipboardToJson(payload: GffClipboardPayload): string {
+export function clipboardToJson(payload: GFFClipboardPayload): string {
   return JSON.stringify({ mime: GFF_CLIPBOARD_MIME, ...payload }, null, 2);
 }
 

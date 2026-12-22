@@ -2,7 +2,7 @@ import { GameEffect } from "@engine/effects/GameEffect";
 import { GameEffectType } from "@core/enums/effects/GameEffectType";
 import { Dice } from "@core/utility/Dice";
 import { DiceType } from "@core/enums/combat/DiceType";
-import type { Creature } from "@engine/module/Creature";
+import type { Creature } from "@engine/module/creature/Creature";
 import { isDispelEligible } from "@engine/effects/EffectDispelMagicAll";
 
 import { isGameObject } from "@engine/module/guards/isGameObject";

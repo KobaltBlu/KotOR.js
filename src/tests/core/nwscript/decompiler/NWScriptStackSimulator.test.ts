@@ -13,7 +13,7 @@ import {
   OP_JZ,
   OP_MOVSP,
   OP_RSADD,
-} from "@core/nwscript/NWScriptOPCodes";
+} from "@core/nwscript/nwscriptOpcodes";
 import { NWScriptExpressionBuilder } from "@core/nwscript/decompiler/NWScriptExpressionBuilder";
 import {
   NWScriptStackAnalysisError,

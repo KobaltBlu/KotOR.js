@@ -105,7 +105,7 @@ export function isGraphicsName(name: string): name is GraphicsName {
   return Object.prototype.hasOwnProperty.call(GRAPHICS_KEYS, name);
 }
 
-export interface IniStore {
+export interface INIStore {
   getProperty(key: string): unknown;
   setProperty(key: string, value: unknown): void;
   deleteProperty?(key: string): void;
@@ -115,7 +115,7 @@ export interface IniStore {
 export type GraphicsSnapshot = Array<[string, unknown]>;
 
 /** Set the overrides on `ini` and return what they replaced. */
-export function applyGraphics(ini: IniStore, overrides: GraphicsOverrides | undefined): GraphicsSnapshot {
+export function applyGraphics(ini: INIStore, overrides: GraphicsOverrides | undefined): GraphicsSnapshot {
   const snapshot: GraphicsSnapshot = [];
   if (!overrides) return snapshot;
   for (const [name, value] of Object.entries(overrides)) {
@@ -128,7 +128,7 @@ export function applyGraphics(ini: IniStore, overrides: GraphicsOverrides | unde
 }
 
 /** Put back what `applyGraphics` replaced (latest first, so a key set twice ends at its first value). */
-export function restoreGraphics(ini: IniStore, snapshot: GraphicsSnapshot): void {
+export function restoreGraphics(ini: INIStore, snapshot: GraphicsSnapshot): void {
   for (let i = snapshot.length - 1; i >= 0; i--) {
     const [key, value] = snapshot[i];
     if (value === undefined && ini.deleteProperty) ini.deleteProperty(key);

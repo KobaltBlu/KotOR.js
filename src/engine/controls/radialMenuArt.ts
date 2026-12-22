@@ -1,5 +1,5 @@
-import type { GuiRgb } from "@engine/gui/GuiDrawState";
-import { GUI_IMAGES } from "@engine/gui/GuiDrawState";
+import type { GUIRgb } from "@engine/gui/GUIDrawState";
+import { GUI_IMAGES } from "@engine/gui/GUIDrawState";
 
 /**
  * Art for the pad's radial menu: the ring, the lit wedge for each slot and
@@ -20,8 +20,8 @@ export const RADIAL_INNER = 0.46;
 /** Icons the radial menu can show. */
 export type RadialIcon = 'eye' | 'close' | 'solo' | 'party' | 'stealth' | 'save' | 'menu' | 'swap';
 
-const css = (c: GuiRgb, a = 1) => `rgba(${Math.round(c.r * 255)},${Math.round(c.g * 255)},${Math.round(c.b * 255)},${a})`;
-const key = (c: GuiRgb) => `${c.r.toFixed(3)},${c.g.toFixed(3)},${c.b.toFixed(3)}`;
+const css = (c: GUIRgb, a = 1) => `rgba(${Math.round(c.r * 255)},${Math.round(c.g * 255)},${Math.round(c.b * 255)},${a})`;
+const key = (c: GUIRgb) => `${c.r.toFixed(3)},${c.g.toFixed(3)},${c.b.toFixed(3)}`;
 
 /** Canvas angle (radians, 0 = +x, clockwise on screen) of a clockwise-from-up angle. */
 const toCanvas = (a: number) => a - Math.PI / 2;
@@ -48,7 +48,7 @@ function sector(ctx: CanvasRenderingContext2D, c: number, r0: number, r1: number
 }
 
 /** The ring with `count` slots, rimmed and divided in `tint`. */
-export function radialRingTexture(count: number, tint: GuiRgb): string | undefined {
+export function radialRingTexture(count: number, tint: GUIRgb): string | undefined {
   return paint(`radial_ring_${count}_${key(tint)}`, RADIAL_ART_SIZE, (ctx) => {
     const s = RADIAL_ART_SIZE, c = s / 2, r1 = c - 6, r0 = r1 * RADIAL_INNER;
     const step = (Math.PI * 2) / count;
@@ -88,7 +88,7 @@ export function radialRingTexture(count: number, tint: GuiRgb): string | undefin
 }
 
 /** The lit wedge of slot `index` of `count`, in the ring's square. */
-export function radialWedgeTexture(count: number, index: number, tint: GuiRgb): string | undefined {
+export function radialWedgeTexture(count: number, index: number, tint: GUIRgb): string | undefined {
   return paint(`radial_wedge_${count}_${index}_${key(tint)}`, RADIAL_ART_SIZE, (ctx) => {
     const s = RADIAL_ART_SIZE, c = s / 2, r1 = c - 6, r0 = r1 * RADIAL_INNER;
     const step = (Math.PI * 2) / count;

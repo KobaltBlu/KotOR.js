@@ -2,7 +2,7 @@ export * from "@engine/world/Faction";
 export * from "@engine/world/Reputation";
 export * from "@engine/world/Planetary";
 export * from "@engine/world/ScriptVarTable";
-export * from "@engine/world/tlk-tokens";
+export * from "@engine/world/tlkTokens";
 export * from "@engine/world/JournalEntry";
 export * from "@engine/world/JournalCategory";
 export * from "@engine/world/JournalCategoryEntry";

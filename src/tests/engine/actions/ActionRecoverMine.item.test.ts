@@ -18,7 +18,7 @@ jest.mock('@engine/runtime/GameState', () => ({
       GetObjectById: (id: number) => objects.get(id),
     },
     InventoryManager: { acquireItem: (i: unknown) => { acquired.push(i); } },
-    GuiTimingBarManager: { stopFor: () => {}, startMs: () => {} },
+    GUITimingBarManager: { stopFor: () => {}, startMs: () => {} },
     Module: {
       Area: {
         Item: class {
@@ -44,13 +44,13 @@ jest.mock('@core/resource/GFFObject', () => ({
   GFFObject: class { constructor(public buffer: unknown){} },
 }));
 
-jest.mock('@engine/actions/use-range', () => ({ queueMoveIntoUseRange: () => false }));
+jest.mock('@engine/actions/useRange', () => ({ queueMoveIntoUseRange: () => false }));
 jest.mock('@engine/module/guards/isCreature', () => ({ isCreature: () => true }));
 jest.mock('@engine/module/guards/isTrigger', () => ({ isTrigger: () => true }));
 jest.mock('@engine/module/guards/isDoor', () => ({ isDoor: () => false }));
 jest.mock('@engine/module/guards/isPlaceable', () => ({ isPlaceable: () => false }));
 
-jest.mock('@engine/actions/mine-skill', () => ({
+jest.mock('@engine/actions/mineSkill', () => ({
   MineSkillResult: { SUCCESS: 0, FAIL: 1, FAIL_TRIGGER: 2, OWNED: 3 },
   resolveMineSkillCheck: () => ({ result: 0 }),
   signalTrapDisarm: () => {},

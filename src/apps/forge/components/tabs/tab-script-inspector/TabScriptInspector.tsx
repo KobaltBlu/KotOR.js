@@ -1,7 +1,7 @@
 import React, { useState } from "react";
 import { TabTextEditorState } from "@apps/forge/states/tabs";
-import { useEffectOnce } from "@apps/forge/helpers/UseEffectOnce";
-import { NcsInspector } from "@apps/forge/components/tabs/tab-ncs-inspector/NcsInspector";
+import { useEffectOnce } from "@apps/forge/helpers/useEffectOnce";
+import { NCSInspector } from "@apps/forge/components/tabs/tab-ncs-inspector/NCSInspector";
 
 export const TabScriptInspector = function(props: any){
   const parentTab: TabTextEditorState = props.parentTab;
@@ -21,7 +21,7 @@ export const TabScriptInspector = function(props: any){
   });
 
   return (
-    <NcsInspector
+    <NCSInspector
       bytes={parentTab.ncs || new Uint8Array(0)}
       script={parentTab.nwScript}
       recoveredFunctions={parentTab.recoveredFunctions}

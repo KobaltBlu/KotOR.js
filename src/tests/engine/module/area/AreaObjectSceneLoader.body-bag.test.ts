@@ -5,7 +5,7 @@
  */
 import { describe, expect, it, jest } from '@jest/globals';
 
-jest.mock('@engine/pathfinding/static-blocker-grid', () => ({
+jest.mock('@engine/pathfinding/staticBlockerGrid', () => ({
   invalidateStaticBlockerGrid: jest.fn(),
 }));
 jest.mock('@engine/render/gpu/GpuOdysseyModel', () => ({ GpuOdysseyModel: class {} }));

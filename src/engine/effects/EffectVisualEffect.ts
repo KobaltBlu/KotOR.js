@@ -5,7 +5,7 @@ import { GameObjectType } from "@core/enums/module/GameObjectType";
 import { GameState } from "@engine/runtime/GameState";
 import { MDLLoader } from "@engine/loaders";
 // import { TwoDAManager } from "@engine/managers";
-import type { Creature } from "@engine/module/Creature";
+import type { Creature } from "@engine/module/creature/Creature";
 import { OdysseyModel } from "@engine/odyssey";
 import { GpuOdysseyModel } from "@engine/render/gpu/GpuOdysseyModel";
 import { GameModels } from "@engine/render/gpu/GameModels";

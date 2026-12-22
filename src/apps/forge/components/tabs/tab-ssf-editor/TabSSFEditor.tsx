@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { BaseTabProps } from "@apps/forge/interfaces/BaseTabProps";
-import { useEffectOnce } from "@apps/forge/helpers/UseEffectOnce";
+import { useEffectOnce } from "@apps/forge/helpers/useEffectOnce";
 import { TabSSFEditorState } from "@apps/forge/states/tabs/TabSSFEditorState";
 import { MenuBar, MenuItem } from "@apps/forge/components/common/MenuBar";
 import { ForgeButton, ForgeSpinner, ForgeInput } from "@apps/forge/components/ui";

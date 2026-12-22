@@ -4,7 +4,7 @@ export * from "@engine/module/ModuleTimeManager";
 
 export * from "@engine/module/Module";
 
-export * from "@engine/module/GameObject";
+export * from "@engine/module/game-object/GameObject";
 export * from "@engine/module/guards/isArea";
 export * from "@engine/module/guards/isAreaOfEffect";
 export * from "@engine/module/guards/isCreature";
@@ -26,16 +26,16 @@ export * from "@engine/module/guards/isStore";
 export * from "@engine/module/guards/isTrigger";
 export * from "@engine/module/guards/isWaypoint";
 
-export * from "@engine/module/savingThrow/SaveCapable";
-export * from "@engine/module/savingThrow/savingThrowMath";
+export * from "@engine/module/saving-throw/SaveCapable";
+export * from "@engine/module/saving-throw/savingThrowMath";
 
-export * from "@engine/module/Area";
+export * from "@engine/module/area/Area";
 export * from "@engine/module/AreaEffect";
 export * from "@engine/module/ModuleCalendar";
 export * from "@engine/module/area/AreaCamera";
-export * from "@engine/module/Creature";
-export * from "@engine/module/Door";
-export * from "@engine/module/Encounter";
+export * from "@engine/module/creature/Creature";
+export * from "@engine/module/door/Door";
+export * from "@engine/module/encounter/Encounter";
 export * from "@engine/module/Item";
 export * from "@engine/module/area/AreaPath";
 export * from "@engine/module/Placeable";

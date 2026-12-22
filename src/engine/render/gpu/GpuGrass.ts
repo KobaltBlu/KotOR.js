@@ -6,7 +6,7 @@ import {
   GRASS_CLUMP_CARDS,
   colorFromAreDword,
   grassInstanceRank,
-} from "@engine/managers/grass/grassHelpers";
+} from "@engine/managers/grass/grassDistribution";
 import type { GrassBladePlacement, GrassRoomLayout } from "@engine/managers/grass/grassPlacement";
 import {
   GRASS_CULL_JITTER_SLACK,

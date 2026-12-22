@@ -5,8 +5,8 @@ import { GFFDataType } from "@core/enums/resource/GFFDataType";
 import { GFFField } from "@core/resource/GFFField";
 import { GFFStruct } from "@core/resource/GFFStruct";
 import { GameObjectConstant } from "@core/enums/module/GameObjectConstant";
-import type { Creature } from "@engine/module/Creature";
-import type { GameObject } from "@engine/module/GameObject";
+import type { Creature } from "@engine/module/creature/Creature";
+import type { GameObject } from "@engine/module/game-object/GameObject";
 import type { TalentSpell } from "@engine/talents/TalentSpell";
 import { Vector3 } from "@math";
 

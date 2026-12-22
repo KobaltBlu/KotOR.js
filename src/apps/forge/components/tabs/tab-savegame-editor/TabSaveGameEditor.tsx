@@ -3,14 +3,14 @@ import { BaseTabProps } from "@apps/forge/interfaces/BaseTabProps";
 import { TabSaveGameEditorState } from "@apps/forge/states/tabs/TabSaveGameEditorState";
 import { MenuBar, MenuItem } from "@apps/forge/components/common/MenuBar";
 import { ForgeButton, ForgeInput } from "@apps/forge/components/ui";
-import { ForgeCheckbox } from "@apps/forge/components/forge-checkbox/forge-checkbox";
-import { SubTabHost } from "@apps/forge/components/SubTabHost";
-import type { SubTab } from "@apps/forge/components/SubTabHost";
+import { ForgeCheckbox } from "@apps/forge/components/forge-checkbox/ForgeCheckbox";
+import { SubTabHost } from "@apps/forge/components/sub-tab-host";
+import type { SubTab } from "@apps/forge/components/sub-tab-host";
 import { EditorFile } from "@apps/forge/EditorFile";
 import { DefaultEditorKind } from "@apps/forge/settings/forgeSettings";
 import {
   SaveAvailNpc,
-  SaveErfKey,
+  SaveERFKey,
   SaveGlobalBoolean,
   SaveGlobalLocation,
   SaveGlobalNumber,
@@ -18,7 +18,7 @@ import {
   SaveJournalEntry,
   SavePackedModule,
   SavePartyMember,
-} from "@apps/forge/savegame/saveGameDocument";
+} from "@apps/forge/savegame/SaveGameDocument";
 import { compareSaveModuleGffKeys, isSaveModuleGffExt } from "@apps/forge/savegame/saveGamePaths";
 import "@/apps/forge/components/tabs/tab-savegame-editor/TabSaveGameEditor.scss";
 
@@ -612,7 +612,7 @@ export const TabSaveGameEditor = function (props: BaseTabProps) {
           <span>Type</span>
           <span className="text-end">Open</span>
         </div>
-        {(doc.erfKeys as SaveErfKey[]).map((key) => (
+        {(doc.erfKeys as SaveERFKey[]).map((key) => (
           <div className="tab-savegame-editor__grid-row tab-savegame-editor__files" key={key.name}>
             <span>{key.name}</span>
             <span className="tab-savegame-editor__muted">{key.ext}</span>

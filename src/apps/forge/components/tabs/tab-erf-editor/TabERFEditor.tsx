@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { BaseTabProps } from "@apps/forge/interfaces/BaseTabProps";
-import { useEffectOnce } from "@apps/forge/helpers/UseEffectOnce";
+import { useEffectOnce } from "@apps/forge/helpers/useEffectOnce";
 import { TabERFEditorState } from "@apps/forge/states/tabs";
 import * as KotOR from "@apps/forge/KotOR";
 import { FileTypeManager } from "@apps/forge/FileTypeManager";

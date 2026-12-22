@@ -1,9 +1,9 @@
-import { GameObject } from "@engine/module/GameObject";
+import { GameObject } from "@engine/module/game-object/GameObject";
 import { GpuOdysseyModel } from "@engine/render/gpu/GpuOdysseyModel";
 import { GFFObject } from "@core/resource/GFFObject";
 import { Box3, Matrix4, Vector3 } from "@math";
 import { DebugDraw, DebugDrawChannel } from "@engine/debug/DebugDraw";
-import { floorPolygonTriangles } from "@engine/module/trigger-pick";
+import { floorPolygonTriangles } from "@engine/module/triggerPick";
 import { Node } from "@gpu/scene/Node";
 import { GameModels } from "@engine/render/gpu/GameModels";
 import { GameState } from "@engine/runtime/GameState";

@@ -9,7 +9,7 @@ jest.mock('@engine/runtime/GameState', () => ({
   GameState: { module: undefined as any, group: { party: { add: () => {} } } },
 }));
 
-jest.mock('@engine/module/Creature', () => ({
+jest.mock('@engine/module/creature/Creature', () => ({
   Creature: class {
     area: any; position = { copy: () => {} }; quaternion = { copy: () => {} };
     load(){} clearAllActions(){} loadScripts(){}
@@ -28,9 +28,9 @@ jest.mock('@engine/module/guards/isCreature', () => ({ isCreature: () => false }
 jest.mock('@engine/loaders', () => ({ ResourceLoader: {} }));
 jest.mock('@core/filesystem/GameFileSystem', () => ({ GameFileSystem: {} }));
 jest.mock('@engine/save/CurrentGame', () => ({ CurrentGame: {} }));
-jest.mock('@engine/pathfinding/party-follow-path', () => ({ partyFollowPath: () => {} }));
-jest.mock('@engine/pathfinding/open-walk-location', () => ({ findOpenWalkLocation: (): null => null }));
-jest.mock('@engine/combat/attack-range', () => ({ getPathPersonalSpace: () => 0.5 }));
+jest.mock('@engine/pathfinding/PartyFollowPath', () => ({ partyFollowPath: () => {} }));
+jest.mock('@engine/pathfinding/openWalkLocation', () => ({ findOpenWalkLocation: (): null => null }));
+jest.mock('@engine/combat/attackRange', () => ({ getPathPersonalSpace: () => 0.5 }));
 
 import { PartyManager } from '@engine/managers/PartyManager';
 import { GFFObject } from '@core/resource/GFFObject';
@@ -71,7 +71,7 @@ describe('PartyManager.SwitchPlayerCharacter', () => {
   });
 
   test('a model load that resolves empty still finishes the spawn', async () => {
-    const { Creature } = require('@engine/module/Creature');
+    const { Creature } = require('@engine/module/creature/Creature');
     const clone = () => ({ clone: () => ({}) });
     const area = { assignArea: jest.fn() };
     const old = { area, position: clone(), quaternion: clone(), isPlayer: false, destroy: () => {} } as any;

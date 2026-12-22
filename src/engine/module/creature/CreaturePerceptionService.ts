@@ -3,9 +3,9 @@ import { AutoPauseState } from '@engine/enums/engine/AutoPauseState';
 import { GameEffectType } from '@core/enums/effects/GameEffectType';
 import { ModuleTriggerType } from '@core/enums/module/ModuleTriggerType';
 import { SkillType } from '@core/enums/nwscript/SkillType';
-import { MineSkillResult, resolvePassiveMineDetect } from '@engine/actions/mine-skill';
-import { drainHeardStringHead } from '@engine/combat/speak-string-broadcast';
-import { testStringAgainstPattern } from '@core/utility/listen-pattern';
+import { MineSkillResult, resolvePassiveMineDetect } from '@engine/actions/mineSkill';
+import { drainHeardStringHead } from '@engine/combat/speakStringBroadcast';
+import { testStringAgainstPattern } from '@core/utility/listenPattern';
 import { Dice } from '@core/utility/Dice';
 import { DiceType } from '@core/enums/combat/DiceType';
 import {
@@ -13,13 +13,13 @@ import {
   DETECT_FLAG_TRUE_SEEING,
   DETECT_FLAG_ULTRA_VISION,
   getDetectFlags,
-} from '@engine/effects/effect-bonuses';
+} from '@engine/effects/effectBonuses';
 import { isCreatureBlind } from '@engine/effects/EffectBlindness';
 import type { EffectSanctuary } from '@engine/effects/EffectSanctuary';
 import { PerceptionMask } from '@engine/enums/engine/PerceptionMask';
 import { GameState } from '@engine/runtime/GameState';
-import type { Creature } from '@engine/module/Creature';
-import type { GameObject } from '@engine/module/GameObject';
+import type { Creature } from '@engine/module/creature/Creature';
+import type { GameObject } from '@engine/module/game-object/GameObject';
 import {
   getDefaultRuntimeContext,
   type GameObjectRuntimeContext,

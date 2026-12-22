@@ -3,7 +3,7 @@ import { NWScriptDataType } from "@core/enums/nwscript/NWScriptDataType";
 import {
   OP_CPDOWNBP, OP_CPTOPBP, OP_CPDOWNSP, OP_CPTOPSP, OP_MOVSP,
   OP_DECIBP, OP_INCIBP, OP_DECISP, OP_INCISP
-} from "@core/nwscript/NWScriptOPCodes";
+} from "@core/nwscript/nwscriptOpcodes";
 
 /**
  * Tracks variable usage in NWScript decompilation.

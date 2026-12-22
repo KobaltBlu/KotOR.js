@@ -13,7 +13,7 @@ import { ForgeState } from "@apps/forge/states/ForgeState";
 import { ForgeCreature } from "@apps/forge/module-editor/ForgeCreature";
 import { ForgeDoor } from "@apps/forge/module-editor/ForgeDoor";
 import { ForgePlaceable } from "@apps/forge/module-editor/ForgePlaceable";
-import type { UtxPreviewObject } from "@apps/forge/helpers/utxPreview3D";
+import type { UTXPreviewObject } from "@apps/forge/helpers/utxPreview3D";
 import {
   computeBlueprintThumbnailFingerprint,
   isBlueprintThumbnailType,
@@ -96,7 +96,7 @@ async function getSharedRenderer(): Promise<UI3DRenderer | null> {
   return sharedRenderer;
 }
 
-function createPreviewObject(type: BlueprintType, buffer: Uint8Array, resref: string): UtxPreviewObject {
+function createPreviewObject(type: BlueprintType, buffer: Uint8Array, resref: string): UTXPreviewObject {
   if (type === "utc") {
     return new ForgeCreature(buffer, resref);
   }
@@ -106,7 +106,7 @@ function createPreviewObject(type: BlueprintType, buffer: Uint8Array, resref: st
   return new ForgePlaceable(buffer, resref);
 }
 
-function getPreviewModel(object: UtxPreviewObject): KotOR.Gpu.Node | undefined {
+function getPreviewModel(object: UTXPreviewObject): KotOR.Gpu.Node | undefined {
   const anyObj = object as ForgeCreature | ForgeDoor | ForgePlaceable;
   return anyObj.model ? anyObj.model : object.container;
 }
@@ -178,7 +178,7 @@ async function renderWithGpu(ui: UI3DRenderer): Promise<Blob | null> {
   return canvas.convertToBlob({ type: "image/webp", quality: 0.85 });
 }
 
-function disposePreviewObject(object: UtxPreviewObject, ui: UI3DRenderer): void {
+function disposePreviewObject(object: UTXPreviewObject, ui: UI3DRenderer): void {
   ui.detachObject(object.container);
   const anyObj = object as ForgeCreature | ForgeDoor | ForgePlaceable;
   if (anyObj.model) {

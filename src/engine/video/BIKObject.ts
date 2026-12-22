@@ -1,9 +1,9 @@
 import { AudioEngine } from "@engine/audio/AudioEngine";
 import { AudioEngineChannel } from "@core/enums/audio/AudioEngineChannel";
-import { BinkWorkerHeader, WorkerRequest, WorkerResponse } from "@engine/workers/bink-worker";
-import { YUVFrame } from "@engine/video/binkvideo";
+import { BinkWorkerHeader, WorkerRequest, WorkerResponse } from "@engine/workers/binkWorker";
+import { YUVFrame } from "@engine/video/BinkVideoDecoder";
 import { GameFileSystem } from "@core/filesystem/GameFileSystem";
-import { moveSource, startSource } from "@engine/audio/AudioSourceTiming";
+import { moveSource, startSource } from "@engine/audio/audioSourceTiming";
 
 type DecodedAudioPacket = {
   pcm: ArrayBuffer[];

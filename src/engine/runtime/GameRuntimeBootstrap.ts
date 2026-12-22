@@ -1,9 +1,9 @@
 import { Camera, OrthographicCamera, PerspectiveCamera } from "@gpu/scene/Camera";
-import { getSkipIntro } from "@engine/runtime/skipIntroSetting";
+import { getSkipIntro } from "@engine/runtime/skipIntroOption";
 import { Group, Scene } from "@gpu/scene/Node";
 import { Frustum, Matrix4, Timer, Vector3 } from "@math";
 import { PerfStats } from "@engine/debug/PerfStats";
-import { Area } from "@engine/module/Area";
+import { Area } from "@engine/module/area/Area";
 import { AreaPresentation } from "@engine/render/AreaPresentation";
 import { OdysseyLightSettings } from "@engine/render/OdysseyLightSettings";
 
@@ -14,7 +14,7 @@ import { IngameControls } from "@engine/controls/IngameControls";
 import { TouchControls } from "@engine/controls/TouchControls";
 import { ViewportController } from "@engine/runtime/ViewportController";
 import { FollowerCamera } from "@engine/render/FollowerCamera";
-import { DIALOG_CAMERA_NEAR } from "@engine/managers/cutscene/dialog-camera";
+import { DIALOG_CAMERA_NEAR } from "@engine/managers/cutscene/dialogCamera";
 import { EngineDebugType } from "@engine/enums/engine";
 import { freezeGuiObject } from "@engine/gui/guiMatrix";
 import { orthoFrustumInt } from "@engine/gui/GUICoord";
@@ -30,7 +30,7 @@ import { PerformanceMonitor } from "@core/utility/PerformanceMonitor";
 import { TextureLoader } from "@engine/loaders";
 import { TextureType } from "@core/enums/loaders/TextureType";
 import { GameEngineType } from "@core/enums/engine";
-import { GuiGroup, GuiScene } from "@engine/gui/GuiNode";
+import { GUIGroup, GUIScene } from "@engine/gui/GUINode";
 
 const namedGroup = (name: string = 'na'): Group => {
   const group = new Group();
@@ -196,7 +196,7 @@ export class GameRuntimeBootstrap {
      */
 
     GameState.scene = new Scene();
-    GameState.scene_gui = new GuiScene();
+    GameState.scene_gui = new GUIScene();
     // Scene roots never move; freezing avoids a force-flagged walk of every
     // object when Object3D.updateMatrix unconditionally dirties matrixWorld.
     GameState.scene.matrixAutoUpdate = false;
@@ -317,7 +317,7 @@ export class GameRuntimeBootstrap {
       GameState.group.room_walkmeshes
     ];
 
-    GameState.scene_cursor_holder = new GuiGroup();
+    GameState.scene_cursor_holder = new GUIGroup();
     freezeGuiObject(GameState.scene_cursor_holder);
     GameState.scene_gui.add(GameState.scene_cursor_holder);
 

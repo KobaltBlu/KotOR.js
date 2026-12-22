@@ -21,7 +21,7 @@ import {
   setTouchHudMode,
   touchHudWanted,
   TOUCH_HUD_MODE_NAMES,
-} from '@engine/games/mobile-hud/touch-hud-setting';
+} from '@engine/games/mobile-hud/touchHudOption';
 import {
   describeGamepadsForConsole,
   rumbleActivePad,
@@ -30,8 +30,8 @@ import {
   setPromptsEnabled,
   getPromptsEnabled,
   setSimulatedPad,
-} from "@engine/controls/gamepad-debug";
-import type { PadFamily } from "@engine/controls/gamepad-glyphs";
+} from "@engine/controls/gamepadDebug";
+import type { PadFamily } from "@engine/controls/gamepadGlyphs";
 
 /**
  * CheatConsoleManager class.

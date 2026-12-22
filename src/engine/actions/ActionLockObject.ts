@@ -3,10 +3,10 @@ import { ActionStatus } from "@core/enums/actions/ActionStatus";
 import { ActionType } from "@core/enums/actions/ActionType";
 import { SkillType } from "@core/enums/nwscript/SkillType";
 import { GameState } from "@engine/runtime/GameState";
-import type { Creature } from "@engine/module/Creature";
-import type { GameObject } from "@engine/module/GameObject";
+import type { Creature } from "@engine/module/creature/Creature";
+import type { GameObject } from "@engine/module/game-object/GameObject";
 import { Action } from "@engine/actions/Action";
-import { queueMoveIntoUseRange } from "@engine/actions/use-range";
+import { queueMoveIntoUseRange } from "@engine/actions/useRange";
 
 import { isCreature } from "@engine/module/guards/isCreature";
 import { isDoor } from "@engine/module/guards/isDoor";
@@ -51,12 +51,12 @@ export class ActionLockObject extends Action {
 
     if(!isDoor(this.target) &&
        !isPlaceable(this.target)){
-      GameState.GuiTimingBarManager?.stopFor?.(this.owner);
+      GameState.GUITimingBarManager?.stopFor?.(this.owner);
       return ActionStatus.FAILED;
     }
 
     if(!isCreature(this.owner)){
-      GameState.GuiTimingBarManager?.stopFor?.(this.owner);
+      GameState.GUITimingBarManager?.stopFor?.(this.owner);
       return ActionStatus.FAILED;
     }
 
@@ -67,13 +67,13 @@ export class ActionLockObject extends Action {
     // Already locked — SendFeedbackMessage 0x0d (needs object context;
     // full CC payload TBD — fail closed like).
     if(this.target.isLocked?.() || this.target.locked){
-      GameState.GuiTimingBarManager?.stopFor?.(this.owner);
+      GameState.GUITimingBarManager?.stopFor?.(this.owner);
       return ActionStatus.FAILED;
     }
 
     // KeyRequired blocks ActionLockObject (door/placeable path)
     if(this.target.keyRequired){
-      GameState.GuiTimingBarManager?.stopFor?.(this.owner);
+      GameState.GUITimingBarManager?.stopFor?.(this.owner);
       return ActionStatus.FAILED;
     }
 
@@ -92,14 +92,14 @@ export class ActionLockObject extends Action {
 
       // StartGuiTimingBar(this, 0x5dc, 8) — 1500 ms, type 8
       if(this.owner === GameState.PartyManager.getCurrentPlayer()){
-        GameState.GuiTimingBarManager?.startMs?.(0x5dc, 'Lock', this.owner, 8);
+        GameState.GUITimingBarManager?.startMs?.(0x5dc, 'Lock', this.owner, 8);
       }
       return ActionStatus.IN_PROGRESS;
     }
 
     // EvaluateLock(target, 1): key can lock without a skill check
     if(this.tryLockWithKey(this.owner, this.target)){
-      GameState.GuiTimingBarManager?.stopFor?.(this.owner);
+      GameState.GUITimingBarManager?.stopFor?.(this.owner);
       return ActionStatus.COMPLETE;
     }
 
@@ -111,7 +111,7 @@ export class ActionLockObject extends Action {
       this.target.lock?.(this.owner);
     }
 
-    GameState.GuiTimingBarManager?.stopFor?.(this.owner);
+    GameState.GUITimingBarManager?.stopFor?.(this.owner);
     return ActionStatus.COMPLETE;
   }
 

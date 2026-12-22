@@ -6,7 +6,7 @@ import { AudioEngineChannel } from "@core/enums/audio/AudioEngineChannel";
 import { EngineModeController } from '@engine/runtime/EngineModeController';
 import { textureSize } from "@engine/loaders/textureSize";
 import { BootTimeline } from "@core/utility/BootTimeline";
-import type { GuiSolidQuad, GuiSprite } from "@engine/gui/GuiDrawState";
+import type { GUISolidQuad, GUISprite } from "@engine/gui/GUIDrawState";
 
 /**
  * LegalScreenManager — TSL legal screen.
@@ -32,7 +32,7 @@ export interface LegalScreenNode {
   visible: boolean;
   renderOrder: number;
   matrixWorld: { elements: number[] };
-  userData: { guiSolid?: GuiSolidQuad; guiSprite?: GuiSprite };
+  userData: { guiSolid?: GUISolidQuad; guiSprite?: GUISprite };
 }
 
 function scaleMatrix(sx: number, sy: number, z: number): number[] {

@@ -1,1 +1,1 @@
-export * from "@engine/module/door/door-onopen-diagnostics";
+export * from "@engine/module/door/doorOnOpenDiagnostics";

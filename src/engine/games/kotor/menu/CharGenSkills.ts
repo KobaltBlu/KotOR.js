@@ -11,17 +11,17 @@ import {
   isSkillBlockedForCreature,
   STRREF_CLASS_SKILL,
   STRREF_CROSS_CLASS_SKILL,
-} from "@engine/rules/skill-points";
+} from "@engine/rules/skillPoints";
 import { SkillType } from "@core/enums/nwscript/SkillType";
 import { applyLevelUpTitle } from "@engine/games/kotor/menu/levelUpTitle";
-import { guiTextPalette, rgbArgs, type GuiRGB } from "@engine/gui/guiTextPalette";
+import { guiTextPalette, rgbArgs, type GUIRGB } from "@engine/gui/guiTextPalette";
 
 /** "You have not spent all of your skill points. ... Do you wish to continue?" */
 const TLK_UNSPENT_SKILL_POINTS = 41815;
 /** "You do not have enough skill points to increase that skill." */
 const TLK_NOT_ENOUGH_SKILL_POINTS = 42464;
 /** KotOR's dark blue for skills the character cannot train. */
-const K1_BLOCKED_SKILL: GuiRGB = Object.freeze({ r: 0, g: 0.33, b: 0.49 });
+const K1_BLOCKED_SKILL: GUIRGB = Object.freeze({ r: 0, g: 0.33, b: 0.49 });
 
 /**
  * CharGenSkills class.
@@ -347,7 +347,7 @@ export class CharGenSkills extends GameMenu {
   }
 
   /** The colour of a skill's name and rank. */
-  protected skillRowColour(focused: boolean, blocked: boolean, _classSkill: boolean): GuiRGB {
+  protected skillRowColour(focused: boolean, blocked: boolean, _classSkill: boolean): GUIRGB {
     if(blocked) return K1_BLOCKED_SKILL;
     const palette = guiTextPalette();
     return focused ? palette.highlight : palette.standard;

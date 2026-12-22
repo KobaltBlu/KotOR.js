@@ -9,7 +9,7 @@ import { describe, expect, test } from "@jest/globals";
 
 const AREA_DIR = path.resolve(__dirname, "../../../../engine/module/area");
 const AREA_SOURCE = fs.readFileSync(
-  path.resolve(__dirname, "../../../../engine/module/Area.ts"),
+  path.resolve(__dirname, "../../../../engine/module/area/Area.ts"),
   "utf8",
 );
 const INIT_PIPELINE_SOURCE = fs.readFileSync(

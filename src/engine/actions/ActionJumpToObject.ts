@@ -1,14 +1,14 @@
 import { ActionStatus } from "@core/enums/actions/ActionStatus";
 import { ActionType } from "@core/enums/actions/ActionType";
-import type { GameObject } from "@engine/module/GameObject";
+import type { GameObject } from "@engine/module/game-object/GameObject";
 import { Action } from "@engine/actions/Action";
 import { GameState } from "@engine/runtime/GameState";
 import {
   classifyJumpDestination,
-} from "@engine/movement/jump-to-location";
+} from "@engine/movement/jumpDestination";
 import { applyAddToArea, applyLocalJump } from "@engine/actions/ActionJumpToPoint";
-import { findOpenWalkLocation } from "@engine/pathfinding/open-walk-location";
-import { getPathPersonalSpace } from "@engine/combat/attack-range";
+import { findOpenWalkLocation } from "@engine/pathfinding/openWalkLocation";
+import { getPathPersonalSpace } from "@engine/combat/attackRange";
 
 import { isCreature } from "@engine/module/guards/isCreature";
 import { Vector3 } from "@math";

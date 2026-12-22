@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useState } from "react";
 import { BaseTabProps } from "@apps/forge/interfaces/BaseTabProps";
 import { ModelViewerLayerKey, TabPTHEditorState } from "@apps/forge/states/tabs";
 import { LayoutContainerProvider } from "@apps/forge/context/LayoutContainerContext";
-import { LayoutContainer } from "@apps/forge/components/LayoutContainer/LayoutContainer";
+import { LayoutContainer } from "@apps/forge/components/layout-container/LayoutContainer";
 import { UI3DRendererView, MenuItem } from "@apps/forge/components/UI3DRendererView";
 import { UI3DOverlayComponent } from "@apps/forge/components/UI3DOverlayComponent";
 import { MenuBar } from "@apps/forge/components/common/MenuBar";

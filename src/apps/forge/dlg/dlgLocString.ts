@@ -12,19 +12,19 @@ import type { ForgeDLG } from "@apps/forge/dlg/ForgeDLG";
 import type { ForgeDLGNode } from "@apps/forge/dlg/ForgeDLGTypes";
 import { getLocalizationSettings, pickLocStringOverride } from "@apps/forge/settings/forgeLocalizationSettings";
 
-export type DlgTlkLookup = (strRef: number) => string | undefined;
+export type DLGTLKLookup = (strRef: number) => string | undefined;
 
-type ForgeTlkRuntime = {
+type ForgeTLKRuntime = {
   TLKManager?: {
     TLKStrings?: Array<{ Value?: string; getDisplayText?: () => string }>;
   };
 };
 
-function forgeKotORTlk(): ForgeTlkRuntime | undefined {
+function forgeKotORTlk(): ForgeTLKRuntime | undefined {
   if (typeof globalThis === "undefined") {
     return undefined;
   }
-  return (globalThis as { KotOR?: ForgeTlkRuntime }).KotOR;
+  return (globalThis as { KotOR?: ForgeTLKRuntime }).KotOR;
 }
 
 /** Live talk table from the webpack-external KotOR singleton (not a bundled copy). */
@@ -74,7 +74,7 @@ export function locStringPreview(text?: CExoLocString): string {
 /** Prefer embedded override, then a talk-table lookup, then a StrRef placeholder. */
 export function resolveDlgLineText(
   text?: CExoLocString,
-  lookup: DlgTlkLookup = forgeTlkLookup,
+  lookup: DLGTLKLookup = forgeTlkLookup,
 ): string {
   if (!text) {
     return "";
@@ -113,7 +113,7 @@ export function formatDlgNodeLine(
 /** Resolve every node line once (open / mutate / undo) so the graph does not hit TLK per card. */
 export function prefetchDlgNodeTexts(
   dlg: ForgeDLG,
-  lookup: DlgTlkLookup = forgeTlkLookup,
+  lookup: DLGTLKLookup = forgeTlkLookup,
 ): Map<string, string> {
   const texts = new Map<string, string>();
   const nodes = dlg.allNodes();

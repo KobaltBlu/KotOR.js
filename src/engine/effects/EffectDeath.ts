@@ -1,9 +1,9 @@
 import { GameEffect } from "@engine/effects/GameEffect";
-import { clearAIStateMask } from "@engine/module/creature/ai-state";
+import { clearAIStateMask } from "@engine/module/creature/aiState";
 import { GameEffectType } from "@core/enums/effects/GameEffectType";
 import { ModuleCreatureAnimState } from "@core/enums/module/ModuleCreatureAnimState";
 import { SSFType } from "@core/enums/resource/SSFType";
-import type { Creature } from "@engine/module/Creature";
+import type { Creature } from "@engine/module/creature/Creature";
 
 import { isCreature } from "@engine/module/guards/isCreature";
 import { isPlaceable } from "@engine/module/guards/isPlaceable";

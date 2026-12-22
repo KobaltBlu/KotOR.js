@@ -1,5 +1,5 @@
 import { GameState } from "@engine/runtime/GameState";
-import type { GuiSolidQuad } from "@engine/gui/GuiDrawState";
+import type { GUISolidQuad } from "@engine/gui/GUIDrawState";
 import { GameMenu, commitGuiTransform } from "@engine/gui";
 import type { GUIListBox, GUILabel } from "@engine/gui";
 import { Box2, Vector2 } from "@math";
@@ -9,7 +9,7 @@ import { ConversationState } from "@core/enums/dialog/ConversationState";
 import { EngineMode } from "@engine/enums/engine/EngineMode";
 import { FeedbackOption } from "@engine/enums/engine/FeedbackOption";
 import { EngineModeController } from '@engine/runtime/EngineModeController';
-import { GuiNode } from "@engine/gui/GuiNode";
+import { GUINode } from "@engine/gui/GUINode";
 import { replyNumbersHidden, replyRowText } from "@engine/gui/dialogReplyText";
 
 const LETTERBOX_HEIGHT = 100;
@@ -25,7 +25,7 @@ const LETTERBOX_HEIGHT = 100;
  */
 
 /** The letterbox bars as plain draw data. */
-const LETTERBOX_SOLID: GuiSolidQuad = { color: { r: 0, g: 0, b: 0 }, opacity: 1, minX: -0.5, maxX: 0.5, minY: -0.5, maxY: 0.5 };
+const LETTERBOX_SOLID: GUISolidQuad = { color: { r: 0, g: 0, b: 0 }, opacity: 1, minX: -0.5, maxX: 0.5, minY: -0.5, maxY: 0.5 };
 
 export class InGameDialog extends GameMenu {
 
@@ -35,8 +35,8 @@ export class InGameDialog extends GameMenu {
   //letterbox
   canLetterbox: boolean;
   letterBoxed: boolean;
-  topBar: GuiNode;
-  bottomBar: GuiNode;
+  topBar: GUINode;
+  bottomBar: GUINode;
 
   // GameMenu.show applies this.engineMode — must be DIALOG, not GUI default
   engineMode: EngineMode = EngineMode.DIALOG;
@@ -66,8 +66,8 @@ export class InGameDialog extends GameMenu {
         GameState.CutsceneManager.selectReplyAtIndex(index);
       }
 
-      this.topBar = new GuiNode();
-      this.bottomBar = new GuiNode();
+      this.topBar = new GUINode();
+      this.bottomBar = new GUINode();
 
       // Renderer-neutral: a solid black unit quad (scaled to the bar).
       this.topBar.userData.guiSolid = this.bottomBar.userData.guiSolid = LETTERBOX_SOLID;

@@ -3,9 +3,9 @@ import MonacoEditor from "react-monaco-editor";
 import { BaseTabProps } from "@apps/forge/interfaces/BaseTabProps";
 import { TabLYTEditorState, LYTRoomEntry } from "@apps/forge/states/tabs/TabLYTEditorState";
 import { ModelViewerLayerKey } from "@apps/forge/states/tabs";
-import { useEffectOnce } from "@apps/forge/helpers/UseEffectOnce";
+import { useEffectOnce } from "@apps/forge/helpers/useEffectOnce";
 import { LayoutContainerProvider } from "@apps/forge/context/LayoutContainerContext";
-import { LayoutContainer } from "@apps/forge/components/LayoutContainer/LayoutContainer";
+import { LayoutContainer } from "@apps/forge/components/layout-container/LayoutContainer";
 import { UI3DRendererView, MenuItem } from "@apps/forge/components/UI3DRendererView";
 import { CameraView } from "@apps/forge/UI3DRenderer";
 

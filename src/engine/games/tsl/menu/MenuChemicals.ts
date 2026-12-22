@@ -1,9 +1,9 @@
 import { GameMenu } from "@engine/gui";
 import type { GUILabel, GUIListBox, GUIButton, GUIControl } from "@engine/gui";
-import { GUIInventoryItem } from "@engine/gui/protoitem/GUIInventoryItem";
+import { GUIInventoryItem } from "@engine/gui/proto-item/GUIInventoryItem";
 import { GameState } from "@engine/runtime/GameState";
 import { InventoryManager } from "@engine/managers/InventoryManager";
-import type { Creature } from "@engine/module/Creature";
+import type { Creature } from "@engine/module/creature/Creature";
 import type { Item } from "@engine/module/Item";
 import {
   CHEMICAL_CREATE_GROUPS,
@@ -16,7 +16,7 @@ import {
   readChemicalCreateRows,
   treatInjuryDiscountFactor,
   type CraftRecipeRow,
-} from "@engine/games/tsl-crafting";
+} from "@engine/games/tslCrafting";
 
 /** "Chemical Cost" / "Create New Items" / "Create Item" / "View Breakdown Items" */
 const TLK_BUY_COST = 0xbd32;

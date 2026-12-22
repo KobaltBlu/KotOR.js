@@ -13,7 +13,7 @@ import {
   formatERFOffset,
   getERFFileIconClass,
   isERFFolderNode,
-  type ErfBrowserSortKey,
+  type ERFBrowserSortKey,
 } from "@apps/forge/components/tabs/tab-erf-editor/ERFBrowserTypes";
 import type { TabERFEditorState } from "@apps/forge/states/tabs/TabERFEditorState";
 
@@ -24,7 +24,7 @@ export interface ERFBrowserListingProps {
   onOpenResource: (archive: KotOR.ERFObject, key: KotOR.IERFKeyEntry) => void;
 }
 
-const DETAIL_COLUMNS: { key: ErfBrowserSortKey; label: string; className: string }[] = [
+const DETAIL_COLUMNS: { key: ERFBrowserSortKey; label: string; className: string }[] = [
   { key: "name", label: "Name", className: "erf-col-name" },
   { key: "type", label: "Type", className: "erf-col-type" },
   { key: "size", label: "Size", className: "erf-col-size" },

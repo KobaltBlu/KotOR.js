@@ -62,7 +62,7 @@ export const LIP_EDITOR_FALLBACK_HEAD = "p_bastilah";
 export type HexOffsetDisplay = "hex" | "dec";
 export type HexBytesPerRow = 8 | 16 | 32;
 export type TwoDACellWrap = "clip" | "wrap";
-export type DlgGraphLayout = "horizontal" | "vertical";
+export type DLGGraphLayout = "horizontal" | "vertical";
 export type ImageFilterMode = "nearest" | "linear";
 export type ImageDefaultZoom = "fit" | "100";
 
@@ -73,7 +73,7 @@ export interface ForgeHexSettings {
   uppercase: boolean;
 }
 
-export interface ForgeGffSettings {
+export interface ForgeGFFSettings {
   showType: boolean;
   showPreview: boolean;
   previewMaxLength: number;
@@ -88,12 +88,12 @@ export interface ForgeTwoDASettings {
   csvHasHeader: boolean;
 }
 
-export interface ForgeTlkSettings {
+export interface ForgeTLKSettings {
   searchResultCap: number;
   autoplayVo: boolean;
 }
 
-export interface ForgeSsfSettings {
+export interface ForgeSSFSettings {
   autoplayOnSelect: boolean;
 }
 
@@ -151,11 +151,11 @@ export interface ForgeBlueprintsSettings {
   autoExpandLocString: boolean;
 }
 
-export interface ForgeDlgSettings {
-  graphLayout: DlgGraphLayout;
+export interface ForgeDLGSettings {
+  graphLayout: DLGGraphLayout;
 }
 
-export interface ForgeLipSettings {
+export interface ForgeLIPSettings {
   head: string;
   /** Enabled extended Rhubarb shapes, subset of GHX. */
   extendedShapes: string;
@@ -184,25 +184,25 @@ export interface ForgeAudioSettings {
   visualization: TabAudioVisualId;
 }
 
-export interface ForgeGuiSettings {
+export interface ForgeGUISettings {
   zoomStep: number;
   zoomMin: number;
   zoomMax: number;
 }
 
-export type ErfBrowserViewMode = "details" | "list" | "icons" | "tiles";
-export type ErfBrowserSortKey = "name" | "type" | "size" | "offset" | "resId";
-export type ErfBrowserSortDir = "asc" | "desc";
+export type ERFBrowserViewMode = "details" | "list" | "icons" | "tiles";
+export type ERFBrowserSortKey = "name" | "type" | "size" | "offset" | "resId";
+export type ERFBrowserSortDir = "asc" | "desc";
 
-export const ERF_BROWSER_VIEW_MODES: ErfBrowserViewMode[] = ["details", "list", "icons", "tiles"];
-export const ERF_BROWSER_SORT_KEYS: ErfBrowserSortKey[] = ["name", "type", "size", "offset", "resId"];
-export const ERF_BROWSER_SORT_DIRS: ErfBrowserSortDir[] = ["asc", "desc"];
+export const ERF_BROWSER_VIEW_MODES: ERFBrowserViewMode[] = ["details", "list", "icons", "tiles"];
+export const ERF_BROWSER_SORT_KEYS: ERFBrowserSortKey[] = ["name", "type", "size", "offset", "resId"];
+export const ERF_BROWSER_SORT_DIRS: ERFBrowserSortDir[] = ["asc", "desc"];
 
 export interface ForgeArchivesSettings {
   confirmExtractOverwrite: boolean;
-  defaultView: ErfBrowserViewMode;
-  sortKey: ErfBrowserSortKey;
-  sortDir: ErfBrowserSortDir;
+  defaultView: ERFBrowserViewMode;
+  sortKey: ERFBrowserSortKey;
+  sortDir: ERFBrowserSortDir;
 }
 
 export const DEFAULT_FORGE_HEX_SETTINGS: ForgeHexSettings = {
@@ -212,7 +212,7 @@ export const DEFAULT_FORGE_HEX_SETTINGS: ForgeHexSettings = {
   uppercase: true,
 };
 
-export const DEFAULT_FORGE_GFF_SETTINGS: ForgeGffSettings = {
+export const DEFAULT_FORGE_GFF_SETTINGS: ForgeGFFSettings = {
   showType: true,
   showPreview: true,
   previewMaxLength: 48,
@@ -225,12 +225,12 @@ export const DEFAULT_FORGE_TWODA_SETTINGS: ForgeTwoDASettings = {
   csvHasHeader: true,
 };
 
-export const DEFAULT_FORGE_TLK_SETTINGS: ForgeTlkSettings = {
+export const DEFAULT_FORGE_TLK_SETTINGS: ForgeTLKSettings = {
   searchResultCap: 500,
   autoplayVo: false,
 };
 
-export const DEFAULT_FORGE_SSF_SETTINGS: ForgeSsfSettings = {
+export const DEFAULT_FORGE_SSF_SETTINGS: ForgeSSFSettings = {
   autoplayOnSelect: false,
 };
 
@@ -286,11 +286,11 @@ export const DEFAULT_FORGE_BLUEPRINTS_SETTINGS: ForgeBlueprintsSettings = {
   autoExpandLocString: false,
 };
 
-export const DEFAULT_FORGE_DLG_SETTINGS: ForgeDlgSettings = {
+export const DEFAULT_FORGE_DLG_SETTINGS: ForgeDLGSettings = {
   graphLayout: "vertical",
 };
 
-export const DEFAULT_FORGE_LIP_SETTINGS: ForgeLipSettings = {
+export const DEFAULT_FORGE_LIP_SETTINGS: ForgeLIPSettings = {
   head: LIP_EDITOR_FALLBACK_HEAD,
   extendedShapes: "GHX",
   includeRestKeys: false,
@@ -315,7 +315,7 @@ export const DEFAULT_FORGE_AUDIO_SETTINGS: ForgeAudioSettings = {
   visualization: "spectrum",
 };
 
-export const DEFAULT_FORGE_GUI_SETTINGS: ForgeGuiSettings = {
+export const DEFAULT_FORGE_GUI_SETTINGS: ForgeGUISettings = {
   zoomStep: 0.25,
   zoomMin: 0.1,
   zoomMax: 5,
@@ -414,7 +414,7 @@ export function sanitizeHexSettings(value: unknown): ForgeHexSettings {
   };
 }
 
-export function sanitizeGffSettings(value: unknown): ForgeGffSettings {
+export function sanitizeGffSettings(value: unknown): ForgeGFFSettings {
   const raw = asSettingsRecord(value);
   return {
     showType: sanitizeBoolean(raw.showType, DEFAULT_FORGE_GFF_SETTINGS.showType),
@@ -437,7 +437,7 @@ export function sanitizeTwoDASettings(value: unknown): ForgeTwoDASettings {
   };
 }
 
-export function sanitizeTlkSettings(value: unknown): ForgeTlkSettings {
+export function sanitizeTlkSettings(value: unknown): ForgeTLKSettings {
   const raw = asSettingsRecord(value);
   return {
     searchResultCap: sanitizeInteger(raw.searchResultCap, DEFAULT_FORGE_TLK_SETTINGS.searchResultCap, 50, 5000),
@@ -445,7 +445,7 @@ export function sanitizeTlkSettings(value: unknown): ForgeTlkSettings {
   };
 }
 
-export function sanitizeSsfSettings(value: unknown): ForgeSsfSettings {
+export function sanitizeSsfSettings(value: unknown): ForgeSSFSettings {
   const raw = asSettingsRecord(value);
   return {
     autoplayOnSelect: sanitizeBoolean(raw.autoplayOnSelect, DEFAULT_FORGE_SSF_SETTINGS.autoplayOnSelect),
@@ -524,14 +524,14 @@ export function sanitizeBlueprintsSettings(value: unknown): ForgeBlueprintsSetti
   };
 }
 
-export function sanitizeDlgSettings(value: unknown): ForgeDlgSettings {
+export function sanitizeDlgSettings(value: unknown): ForgeDLGSettings {
   const raw = asSettingsRecord(value);
   return {
     graphLayout: sanitizeEnum(raw.graphLayout, ["horizontal", "vertical"] as const, DEFAULT_FORGE_DLG_SETTINGS.graphLayout),
   };
 }
 
-export function sanitizeLipSettings(value: unknown): ForgeLipSettings {
+export function sanitizeLipSettings(value: unknown): ForgeLIPSettings {
   const raw = asSettingsRecord(value);
   const extendedRaw = String(raw.extendedShapes ?? DEFAULT_FORGE_LIP_SETTINGS.extendedShapes).toUpperCase();
   const extendedShapes = ["G", "H", "X"].filter((c) => extendedRaw.includes(c)).join("") || "";
@@ -571,7 +571,7 @@ export function sanitizeAudioSettings(value: unknown): ForgeAudioSettings {
   };
 }
 
-export function sanitizeGuiSettings(value: unknown): ForgeGuiSettings {
+export function sanitizeGuiSettings(value: unknown): ForgeGUISettings {
   const raw = asSettingsRecord(value);
   const zoomMin = sanitizeNumber(raw.zoomMin, DEFAULT_FORGE_GUI_SETTINGS.zoomMin, 0.05, 4);
   const zoomMax = sanitizeNumber(raw.zoomMax, DEFAULT_FORGE_GUI_SETTINGS.zoomMax, zoomMin, 16);

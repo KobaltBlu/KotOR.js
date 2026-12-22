@@ -15,7 +15,7 @@ import { ResourceLoader } from "@core/loaders/ResourceLoader";
 import { TextureLoader } from "@engine/loaders/TextureLoader";
 import type { IAreaDirtProperties } from "@core/interface/area/IAreaDirtProperties";
 import { DIRT_TEXTURE_NAMES, generateDirtVolume } from "@engine/managers/dirt/proceduralDirt";
-import { GUI_IMAGES } from "@engine/gui/GuiDrawState";
+import { GUI_IMAGES } from "@engine/gui/GUIDrawState";
 import { GpuTextureUpscaler, TextureUpscaleMode } from "@engine/render/gpu/GpuTextureUpscaler";
 
 /** How a texture should affect the material that samples it (TextureLoader's TPC header + TXI rules). */

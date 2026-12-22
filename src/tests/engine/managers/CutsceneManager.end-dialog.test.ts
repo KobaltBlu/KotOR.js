@@ -97,7 +97,7 @@ jest.mock('@engine/controls/Mouse', () => ({ Mouse: {} }));
 jest.mock('@engine/managers/ResolutionManager', () => ({
   ResolutionManager: { addResolution: () => {} },
 }));
-jest.mock('@engine/managers/cutscene/dialog-camera', () => ({
+jest.mock('@engine/managers/cutscene/dialogCamera', () => ({
   computeDialogCameraShot: jest.fn(),
   dlgAngleToShotType: jest.fn(),
   DIALOG_CAMERA_FOV: 55,
@@ -114,12 +114,12 @@ jest.mock('@engine/managers/cutscene/dialog-camera', () => ({
   isAspyrCarthDialogCameraHack: jest.fn(() => false),
   applyAspyrPlaceableCameraHack: jest.fn(),
 }));
-jest.mock('@engine/managers/cutscene/dialog-alien-vo', () => ({
+jest.mock('@engine/managers/cutscene/dialogAlienVo', () => ({
   createDialogAlienVOPrngState: jest.fn(),
   advanceAlienVOTake: jest.fn(() => 1),
   DIALOG_ALIEN_VO_TAKES: [1, 1, 2, 3, 1, 2, 1, 2, 2, 3, 3, 3, 1, 3, 2, 1, 3, 2, 2],
 }));
-jest.mock('@engine/render/aurora-camera-orientation', () => ({
+jest.mock('@engine/render/auroraCameraOrientation', () => ({
   auroraCameraLookOrientation: jest.fn(),
 }));
 jest.mock('@engine/dialog/DLGObject', () => ({

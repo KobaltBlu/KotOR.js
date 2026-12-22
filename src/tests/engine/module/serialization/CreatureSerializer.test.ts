@@ -15,7 +15,7 @@ import { GFFObject } from '@core/resource/GFFObject';
 import { GFFStruct } from '@core/resource/GFFStruct';
 import { creatureSerializer } from '@engine/module/serialization/CreatureSerializer';
 import { createDefaultPartyFollowInfoDto } from '@engine/module/serialization/PartyFollowInfoSerializer';
-import { createEmptyLevelStatRecord } from '@engine/rules/level-up';
+import { createEmptyLevelStatRecord } from '@engine/rules/levelUp';
 
 function addListEntry(gff: GFFObject, label: string, entry: GFFStruct): void {
   gff.RootNode.addField(new GFFField(GFFDataType.LIST, label)).addChildStruct(entry);

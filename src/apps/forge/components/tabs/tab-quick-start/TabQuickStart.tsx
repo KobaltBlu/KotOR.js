@@ -1,7 +1,7 @@
 import React, { useState, useCallback, memo } from "react";
 import { BaseTabProps } from "@apps/forge/interfaces/BaseTabProps";
 import { Project } from "@apps/forge/Project";
-import { useEffectOnce } from "@apps/forge/helpers/UseEffectOnce";
+import { useEffectOnce } from "@apps/forge/helpers/useEffectOnce";
 import { ForgeState } from "@apps/forge/states/ForgeState";
 import { EditorFile } from "@apps/forge/EditorFile";
 import { RecentProject } from "@apps/forge/RecentProject";

@@ -6,7 +6,7 @@ import { EngineMode } from "@engine/enums/engine";
 import type { GUIControl, GameMenu } from "@engine/gui";
 import { MenuVirtualKeyboard } from "@engine/gui/keyboard/MenuVirtualKeyboard";
 import { auditGuiMatrices, flushGuiMatrices } from "@engine/gui/guiMatrix";
-import { applyGUIScale } from "@engine/gui/guiScaleSetting";
+import { applyGUIScale } from "@engine/gui/guiScaleOption";
 import { ActionMenuManager } from "@engine/menu/ActionMenuManager";
 import { EngineState } from "@engine/enums/engine/EngineState";
 import { PerformanceMonitor } from "@core/utility/PerformanceMonitor";

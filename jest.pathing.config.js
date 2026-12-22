@@ -13,11 +13,12 @@ module.exports = {
     "!src/tests/**",
   ],
   testMatch: [
-    "<rootDir>/src/tests/engine/engine/pathfinding/**/*.test.ts",
-    "<rootDir>/src/tests/engine/engine/movement/**/*.test.ts",
-    "<rootDir>/src/tests/engine/module/Area.walk-candidates.cache.test.ts",
+    "<rootDir>/src/tests/engine/pathfinding/**/*.test.ts",
+    "<rootDir>/src/tests/engine/movement/**/*.test.ts",
+    "<rootDir>/src/tests/engine/module/area/Area.walk-candidates.cache.test.ts",
     "<rootDir>/src/tests/engine/actions/ActionFollowLeader.test.ts",
     "<rootDir>/src/tests/engine/actions/ActionForceFollowObject.test.ts",
     "<rootDir>/src/tests/engine/actions/ActionMoveToPoint*.test.ts",
+    "<rootDir>/src/tests/engine/controls/playerCamRelativeControl.test.ts",
   ],
 };

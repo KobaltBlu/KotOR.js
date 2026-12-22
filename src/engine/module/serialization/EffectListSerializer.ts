@@ -4,7 +4,7 @@ import { GFFField } from '@core/resource/GFFField';
 import type { GFFStruct } from '@core/resource/GFFStruct';
 import type { GameEffect } from '@engine/effects/GameEffect';
 import { GameEffectSerializer } from '@engine/module/serialization/GameEffectSerializer';
-import type { DeserializeContext, GffRoot } from '@engine/module/serialization/types';
+import type { DeserializeContext, GFFRoot } from '@engine/module/serialization/types';
 
 export interface EffectListHost {
   effects: GameEffect[];
@@ -29,7 +29,7 @@ export class EffectListSerializer {
 
   static deserialize(
     target: EffectListHost,
-    root: GffRoot,
+    root: GFFRoot,
     effectFromStruct: (struct: GFFStruct) => GameEffect | undefined,
   ): void {
     if (!root.hasField('EffectList')) return;
@@ -46,7 +46,7 @@ export class EffectListSerializer {
 
   static deserializeFromContext(
     target: EffectListHost,
-    root: GffRoot,
+    root: GFFRoot,
     context?: DeserializeContext,
   ): void {
     if (!context?.effectFromStruct) return;

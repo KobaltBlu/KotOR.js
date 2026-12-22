@@ -1,8 +1,8 @@
 import { GameState } from "@engine/runtime/GameState";
 import { GameMenu } from "@engine/gui";
 import type { GUIListBox, GUILabel, GUIButton } from "@engine/gui";
-import { GUIInventoryItem } from "@engine/gui/protoitem/GUIInventoryItem";
-import type { Creature } from "@engine/module/Creature";
+import { GUIInventoryItem } from "@engine/gui/proto-item/GUIInventoryItem";
+import type { Creature } from "@engine/module/creature/Creature";
 import type { Item } from "@engine/module/Item";
 import {
   UpgradeCategory,
@@ -10,7 +10,7 @@ import {
   keyToCategory,
   type UpgradeCategoryKey,
   type UpgradeItemSource,
-} from "@engine/games/item-upgrade-utils";
+} from "@engine/games/itemUpgrade";
 
 /**
  * MenuUpgradeItems class.

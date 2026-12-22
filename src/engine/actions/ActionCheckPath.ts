@@ -5,18 +5,18 @@ import { ActionStatus } from "@core/enums/actions/ActionStatus";
 import { ActionType } from "@core/enums/actions/ActionType";
 import { GameObjectConstant } from "@core/enums/module/GameObjectConstant";
 import { GameState } from "@engine/runtime/GameState";
-import type { Creature } from "@engine/module/Creature";
-import type { GameObject } from "@engine/module/GameObject";
-import { getPathPersonalSpace } from "@engine/combat/attack-range";
+import type { Creature } from "@engine/module/creature/Creature";
+import type { GameObject } from "@engine/module/game-object/GameObject";
+import { getPathPersonalSpace } from "@engine/combat/attackRange";
 import {
   advanceInterAreaWaypoint,
   beginInterAreaPath,
   excludeFailedInterAreaPortal,
   tryUseInterAreaTransition,
-} from "@engine/pathfinding/inter-area-path";
-import { findAwayVector } from "@engine/pathfinding/find-away-vector";
-import { canPathToPoint } from "@engine/pathfinding/can-path-to";
-import { isInUseRange, getUseRange } from "@engine/actions/use-range";
+} from "@engine/pathfinding/interAreaPath";
+import { findAwayVector } from "@engine/pathfinding/awayVector";
+import { canPathToPoint } from "@engine/pathfinding/pathReachability";
+import { isInUseRange, getUseRange } from "@engine/actions/useRange";
 import { isCreature } from "@engine/module/guards/isCreature";
 import { isGameObject } from "@engine/module/guards/isGameObject";
 

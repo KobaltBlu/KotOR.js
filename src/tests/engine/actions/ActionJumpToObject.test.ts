@@ -37,7 +37,7 @@ jest.mock('@engine/runtime/ModuleLoadCoordinator', () => ({
   },
 }));
 
-jest.mock('@engine/movement/jump-to-location', () => ({
+jest.mock('@engine/movement/jumpDestination', () => ({
   classifyJumpDestination: (...args: unknown[]) => classifyJumpDestination(...(args as Parameters<typeof classifyJumpDestination>)),
 }));
 
@@ -46,11 +46,11 @@ jest.mock('@engine/actions/ActionJumpToPoint', () => ({
   applyAddToArea: (...args: unknown[]) => applyAddToArea(...args),
 }));
 
-jest.mock('@engine/pathfinding/open-walk-location', () => ({
+jest.mock('@engine/pathfinding/openWalkLocation', () => ({
   findOpenWalkLocation: (...args: unknown[]) => findOpenWalkLocation(...args),
 }));
 
-jest.mock('@engine/combat/attack-range', () => ({
+jest.mock('@engine/combat/attackRange', () => ({
   getPathPersonalSpace: () => 0.5,
 }));
 
@@ -197,7 +197,7 @@ describe('Creature.jumpToObject default flag', () => {
     const fs = require('fs') as typeof import('fs');
     const path = require('path') as typeof import('path');
     const src = fs.readFileSync(
-      path.join(process.cwd(), 'src/engine/module/Creature.ts'),
+      path.join(process.cwd(), 'src/engine/module/creature/Creature.ts'),
       'utf8',
     );
     expect(src).toMatch(

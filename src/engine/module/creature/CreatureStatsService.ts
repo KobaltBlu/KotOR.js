@@ -1,5 +1,5 @@
 import { GameEffectType } from '@core/enums/effects/GameEffectType';
-import { isFlatFootedByAIState } from "@engine/module/creature/ai-state";
+import { isFlatFootedByAIState } from "@engine/module/creature/aiState";
 import { WeaponType } from '@core/enums/combat/WeaponType';
 import { WeaponWield } from '@core/enums/combat/WeaponWield';
 import { CombatFeatType } from '@core/enums/combat/CombatFeatType';
@@ -14,16 +14,16 @@ import {
   getAttackEffectBonus,
   getForceResistanceBonus,
   getSavingThrowEffectBonus,
-} from '@engine/effects/effect-bonuses';
+} from '@engine/effects/effectBonuses';
 import { isCreatureBlind } from '@engine/effects/EffectBlindness';
 import { getForceBodyCostSplit } from "@engine/effects/EffectForceBody";
-import { hasImmunityType } from '@engine/effects/haste-slow';
-import { getAbilityModifier } from '@engine/rules/skill-points';
+import { hasImmunityType } from '@engine/effects/hasteSlow';
+import { getAbilityModifier } from '@engine/rules/skillPoints';
 import {
   combineSavingThrow,
   rollSavingThrow,
   savingThrowTypeToImmunity,
-} from '@engine/module/savingThrow/savingThrowMath';
+} from '@engine/module/saving-throw/savingThrowMath';
 import type { SWCreatureAppearance } from '@engine/rules/SWCreatureAppearance';
 import { TalentFeat } from '@engine/talents/TalentFeat';
 import { TalentObject } from '@engine/talents/TalentObject';
@@ -33,12 +33,12 @@ import { TalentObjectType } from '@engine/enums/engine/TalentObjectType';
 import { CombatRound } from '@engine/combat';
 import { GameState } from '@engine/runtime/GameState';
 import { GameEngineType } from '@core/enums/engine/GameEngineType';
-import type { Creature } from '@engine/module/Creature';
-import { GameObject } from '@engine/module/GameObject';
+import type { Creature } from '@engine/module/creature/Creature';
+import { GameObject } from '@engine/module/game-object/GameObject';
 import { isCreature } from '@engine/module/guards/isCreature';
 import { isDoor } from '@engine/module/guards/isDoor';
 import { isPlaceable } from '@engine/module/guards/isPlaceable';
-import type { GameObject as GameObjectType } from '@engine/module/GameObject';
+import type { GameObject as GameObjectType } from '@engine/module/game-object/GameObject';
 import {
   getDefaultRuntimeContext,
   type GameObjectRuntimeContext,

@@ -17,13 +17,13 @@ import {
   getFeatId,
   isUnsetFeatPrereq,
   showProtoIconAtTextureSize,
-} from "@engine/gui/protoitem/protoItemHelpers";
-import { createGuiSpriteNode, type TintedGuiSprite } from "@engine/gui/guiSpriteNode";
+} from "@engine/gui/proto-item/protoItemVisuals";
+import { createGuiSpriteNode, type TintedGUISprite } from "@engine/gui/guiSpriteNode";
 
 type FeatSlot = {
   feat: any;
   button: GUIButton;
-  iconSprite: TintedGuiSprite;
+  iconSprite: TintedGUISprite;
   arrowButton?: GUIButton;
   slotIndex: number;
 };

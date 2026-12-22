@@ -4,10 +4,10 @@ import { ActionStatus } from "@core/enums/actions/ActionStatus";
 import { ActionType } from "@core/enums/actions/ActionType";
 import { ModuleCreatureAnimState } from "@core/enums/module/ModuleCreatureAnimState";
 import { GameState } from "@engine/runtime/GameState";
-import type { Creature } from "@engine/module/Creature";
-import type { Door } from "@engine/module/Door";
-import type { GameObject } from "@engine/module/GameObject";
-import { queueMoveIntoUseRange } from "@engine/actions/use-range";
+import type { Creature } from "@engine/module/creature/Creature";
+import type { Door } from "@engine/module/door/Door";
+import type { GameObject } from "@engine/module/game-object/GameObject";
+import { queueMoveIntoUseRange } from "@engine/actions/useRange";
 import { isCreature } from "@engine/module/guards/isCreature";
 import { isDoor } from "@engine/module/guards/isDoor";
 
@@ -42,7 +42,7 @@ export class ActionDoorSaber extends Action {
   }
 
   private stopBar(owner: Creature){
-    GameState.GuiTimingBarManager?.stopFor?.(owner);
+    GameState.GUITimingBarManager?.stopFor?.(owner);
   }
 
   private powerSabers(owner: Creature){
@@ -111,7 +111,7 @@ export class ActionDoorSaber extends Action {
       this.requeueSelf(this.owner, this.target, 1, 1);
       this.owner.actionQueue.addFront(anim);
 
-      GameState.GuiTimingBarManager?.startMs?.(
+      GameState.GUITimingBarManager?.startMs?.(
         DOOR_SABER_BAR_MS,
         '',
         this.owner,

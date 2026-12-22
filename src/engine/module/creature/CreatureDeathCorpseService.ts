@@ -9,14 +9,14 @@ import { SSFType } from '@core/enums/resource/SSFType';
 import { BitWise } from '@core/utility/BitWise';
 import { SWBodyBag } from '@engine/rules/SWBodyBag';
 import { Placeable } from '@engine/module/Placeable';
-import type { Encounter } from '@engine/module/Encounter';
+import type { Encounter } from '@engine/module/encounter/Encounter';
 import { GameState } from '@engine/runtime/GameState';
-import type { Creature } from '@engine/module/Creature';
+import type { Creature } from '@engine/module/creature/Creature';
 import type { Item } from '@engine/module/Item';
-import { GameObject } from '@engine/module/GameObject';
+import { GameObject } from '@engine/module/game-object/GameObject';
 import { isEncounter } from '@engine/module/guards/isEncounter';
 import { isPlaceable } from '@engine/module/guards/isPlaceable';
-import { applyDeathExperience } from '@engine/module/creature/death-experience';
+import { applyDeathExperience } from '@engine/module/creature/deathExperience';
 import {
   getDefaultRuntimeContext,
   type GameObjectRuntimeContext,

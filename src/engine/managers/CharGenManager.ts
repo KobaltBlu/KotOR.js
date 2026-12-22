@@ -8,7 +8,7 @@ import {
   getCreatureSkillPointBase,
   getSkillPointCost,
   isSkillBlockedForCreature,
-} from "@engine/rules/skill-points";
+} from "@engine/rules/skillPoints";
 import { ModuleCreatureArmorSlot } from "@core/enums/module/ModuleCreatureArmorSlot";
 import { GFFDataType } from "@core/enums/resource/GFFDataType";
 import { charGenClasses, type CharGenClassInterface } from "@engine/games/CharGenClasses";
@@ -31,13 +31,13 @@ import { CExoLocString } from "@core/resource/CExoLocString";
 import {
   createEmptyLevelStatRecord,
   LevelUpAbilityIndex,
-} from "@engine/rules/level-up";
+} from "@engine/rules/levelUp";
 import {
   buildCharGenPortraitList,
   getCharGenSlotSoundSet,
   resolveCharGenAppearanceHead,
-} from "@engine/rules/chargen-appearance";
-import { createDefaultPartyFollowInfo } from "@engine/module/Creature";
+} from "@engine/rules/chargenAppearance";
+import { createDefaultPartyFollowInfo } from "@engine/module/creature/Creature";
 import { ModuleLoadCoordinator } from '@engine/runtime/ModuleLoadCoordinator';
 
 /** step indices. */

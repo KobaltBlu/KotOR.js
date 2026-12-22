@@ -1,7 +1,7 @@
 import { Node } from "@gpu/scene/Node";
 import { GpuOdysseyModel } from "@engine/render/gpu/GpuOdysseyModel";
 import { GameModels } from "@engine/render/gpu/GameModels";
-import { GameObject } from "@engine/module/GameObject";
+import { GameObject } from "@engine/module/game-object/GameObject";
 import { DebugDraw, DebugDrawChannel } from "@engine/debug/DebugDraw";
 import { GFFObject } from "@core/resource/GFFObject";
 import { Box3, Vector3 } from "@math";

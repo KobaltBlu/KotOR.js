@@ -1,13 +1,13 @@
 import { GameMenu } from "@engine/gui";
 import type { GUILabel, GUIListBox, GUIButton, GUIControl } from "@engine/gui";
-import { GUIInventoryItem } from "@engine/gui/protoitem/GUIInventoryItem";
+import { GUIInventoryItem } from "@engine/gui/proto-item/GUIInventoryItem";
 import { GameState } from "@engine/runtime/GameState";
 import { InventoryManager } from "@engine/managers/InventoryManager";
 import { ResourceLoader } from "@core/loaders/ResourceLoader";
 import { ResourceTypes } from "@core/resource/ResourceTypes";
 import { TwoDAObject } from "@core/resource/TwoDAObject";
-import { isLeaderUsableItem } from "@engine/menu/action-menu-usable";
-import type { Creature } from "@engine/module/Creature";
+import { isLeaderUsableItem } from "@engine/menu/actionMenuUsable";
+import type { Creature } from "@engine/module/creature/Creature";
 import type { Item } from "@engine/module/Item";
 import {
   COMPONENT_CREATE_GROUPS,
@@ -21,7 +21,7 @@ import {
   itemCreateRecipeVisible,
   readItemCreateRows,
   type CraftRecipeRow,
-} from "@engine/games/tsl-crafting";
+} from "@engine/games/tslCrafting";
 
 /** "Component Cost" / "Create New Items" / "Create Item" / "View Breakdown Items" */
 const TLK_BUY_COST = 0xbcf8;

@@ -3,8 +3,8 @@ import { GameEffectType } from "@core/enums/effects/GameEffectType";
 import { GameEffectDurationType } from "@core/enums/effects/GameEffectDurationType";
 import { GameEffectSubType } from "@core/enums/effects/GameEffectSubType";
 import { GameState } from "@engine/runtime/GameState";
-import type { Creature } from "@engine/module/Creature";
-import { hasImmunityType } from "@engine/effects/haste-slow";
+import type { Creature } from "@engine/module/creature/Creature";
+import { hasImmunityType } from "@engine/effects/hasteSlow";
 
 import { isCreature } from "@engine/module/guards/isCreature";
 

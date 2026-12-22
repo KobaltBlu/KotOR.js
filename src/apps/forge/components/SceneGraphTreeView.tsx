@@ -2,8 +2,8 @@ import React, { useState, useCallback, memo, useMemo, useEffect, CSSProperties }
 import { createPortal } from "react-dom";
 import { SceneGraphNode, SceneGraphNodeEventListenerTypes } from "@apps/forge/SceneGraphNode";
 import { SceneGraphTreeViewManager } from "@apps/forge/managers/SceneGraphTreeViewManager";
-import { ForgeTreeView } from "@apps/forge/components/treeview/ForgeTreeView";
-import { ListItemNode } from "@apps/forge/components/treeview/ListItemNode";
+import { ForgeTreeView } from "@apps/forge/components/tree-view/ForgeTreeView";
+import { ListItemNode } from "@apps/forge/components/tree-view/ListItemNode";
 import type { TabModuleEditorState } from "@apps/forge/states/tabs/TabModuleEditorState";
 import { ForgeGameObject } from "@apps/forge/module-editor/ForgeGameObject";
 import { useContextMenu, type ContextMenuItem } from "@apps/forge/components/common/ContextMenu";

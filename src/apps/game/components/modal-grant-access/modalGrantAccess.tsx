@@ -2,15 +2,15 @@ import React from "react";
 import { KotORModal } from "@apps/game/components/modal/modal";
 import { useApp } from "@apps/game/context/AppContext";
 import { ApplicationEnvironment } from "@apps/game/KotOR";
-import GrantAccessModalContent from "@apps/common/components/grantAccess/GrantAccessModalContent";
+import GrantAccessModalContent from "@apps/common/components/grant-access/GrantAccessModalContent";
 import * as KotOR from "@apps/game/KotOR";
 import type { GameDirectoryAccess } from "@core/filesystem/handles/GameHandles";
 import {
   getGameDirectoryAccess, getReconnectableGameDirectory, requestGameDirectoryReconnect, ReconnectableGameDirectory,
 } from "@core/filesystem/gameDirectoryAccess";
-import ReconnectGameFolderInfo from "@apps/common/components/grantAccess/ReconnectGameFolderInfo";
-import GameFolderStatus, { FolderStatus } from "@apps/common/components/grantAccess/GameFolderStatus";
-import GameFolderHelp from "@apps/common/components/grantAccess/GameFolderHelp";
+import ReconnectGameFolderInfo from "@apps/common/components/grant-access/ReconnectGameFolderInfo";
+import GameFolderStatus, { FolderStatus } from "@apps/common/components/grant-access/GameFolderStatus";
+import GameFolderHelp from "@apps/common/components/grant-access/GameFolderHelp";
 import type { GameFolderProblem } from "@core/filesystem/gameFolderCheck";
 import { KOTOR_GAME_NAMES } from "@core/filesystem/gameDetection";
 import { isVirtualGameHandle } from "@core/filesystem/handles/GameHandles";

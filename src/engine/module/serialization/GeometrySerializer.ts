@@ -2,7 +2,7 @@ import { GFFDataType } from '@core/enums/resource/GFFDataType';
 import { GFFField } from '@core/resource/GFFField';
 import { GFFStruct } from '@core/resource/GFFStruct';
 import { Vector3 } from "@math";
-import type { GffRoot } from '@engine/module/serialization/types';
+import type { GFFRoot } from '@engine/module/serialization/types';
 
 export type GeometryVertexLabels = 'PointXYZ' | 'XYZ';
 
@@ -15,7 +15,7 @@ export interface GeometryHost {
  * Polygon vertex lists — Trigger uses PointX/Y/Z; Encounter uses X/Y/Z.
  */
 export class GeometrySerializer {
-  static deserialize(target: GeometryHost, root: GffRoot, labels: GeometryVertexLabels): void {
+  static deserialize(target: GeometryHost, root: GFFRoot, labels: GeometryVertexLabels): void {
     if (!root.hasField('Geometry')) return;
     const structs = root.getFieldByLabel('Geometry').getChildStructs?.() || [];
     target.geometry = structs as GFFStruct[];

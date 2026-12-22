@@ -8,7 +8,7 @@
  * @license {@link https://www.gnu.org/licenses/gpl-3.0.txt|GPLv3}
  */
 
-export interface NssSnippet {
+export interface NSSSnippet {
   label: string;
   insertText: string;
   documentation: string;
@@ -16,7 +16,7 @@ export interface NssSnippet {
   sortText?: string;
 }
 
-export const NSS_CONTROL_SNIPPETS: readonly NssSnippet[] = [
+export const NSS_CONTROL_SNIPPETS: readonly NSSSnippet[] = [
   {
     label: "void main()",
     insertText: "void main()\n{\n\t$0\n}",

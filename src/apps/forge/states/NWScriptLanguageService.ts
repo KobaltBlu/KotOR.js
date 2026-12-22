@@ -1,6 +1,6 @@
 import { createForgeNssLanguageHost } from "@apps/forge/nwscript-language/nssForgeHost";
 import { registerNssLanguageFeatures } from "@apps/forge/nwscript-language/nssLanguageFeatures";
-import { nssEditorApi } from "@apps/forge/nwscript-language/nssEditorApi";
+import { nssEditorApi } from "@apps/forge/nwscript-language/NSSEditorApi";
 import { NWScriptParser } from "@core/nwscript/compiler/NWScriptParser";
 import { NWScriptASTCodeGen } from "@core/nwscript/compiler/NWScriptASTCodeGen";
 import { ForgeState } from "@apps/forge/states/ForgeState";

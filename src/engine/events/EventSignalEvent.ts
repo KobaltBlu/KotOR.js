@@ -4,14 +4,14 @@ import { GFFDataType } from "@core/enums/resource/GFFDataType";
 import type { NWScriptEvent } from "@engine/nwscript/events/NWScriptEvent";
 import { GFFField } from "@core/resource/GFFField";
 import { GFFStruct } from "@core/resource/GFFStruct";
-import type { GameObject } from "@engine/module/GameObject";
+import type { GameObject } from "@engine/module/game-object/GameObject";
 import { ScriptHook, SignalEventType } from "@core/enums";
 import { NWScriptEventType } from "@core/enums/nwscript/NWScriptEventType";
 import EngineLocation from "@engine/runtime/EngineLocation";
 import { GameState } from "@engine/runtime/GameState";
-import type { Creature } from "@engine/module/Creature";
+import type { Creature } from "@engine/module/creature/Creature";
 import type { Item } from "@engine/module/Item";
-import { runMineEvent } from "@engine/actions/mined-object";
+import { runMineEvent } from "@engine/actions/minedObject";
 
 import { isCreature } from "@engine/module/guards/isCreature";
 import { isAreaEffect } from "@engine/module/guards/isAreaEffect";

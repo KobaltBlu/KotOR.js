@@ -1,4 +1,4 @@
-import type { Creature } from "@engine/module/Creature";
+import type { Creature } from "@engine/module/creature/Creature";
 
 export class AreaSubAreaPositionFanout {
   static update(creature: Creature): void {

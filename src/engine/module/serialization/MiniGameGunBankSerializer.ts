@@ -1,7 +1,7 @@
 import type { MiniGameGunBank } from '@engine/module/minigame/MiniGameGunBank';
 import type { DeserializeContext, GameObjectSerializer, SerializeContext } from '@engine/module/serialization/types';
 import { gffRootOf } from '@engine/module/serialization/types';
-import { readFloat, readInt, readResRef } from '@engine/module/serialization/gffHelpers';
+import { readFloat, readInt, readResRef } from '@engine/module/serialization/gffFields';
 
 /**
  * MiniGame gun bank — deserialize-only.

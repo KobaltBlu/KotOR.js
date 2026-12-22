@@ -1,9 +1,9 @@
 import { ActionStatus } from "@core/enums/actions/ActionStatus";
 import { ActionType } from "@core/enums/actions/ActionType";
 import { ModuleCreatureAnimState } from "@core/enums/module/ModuleCreatureAnimState";
-import type { GameObject } from "@engine/module/GameObject";
+import type { GameObject } from "@engine/module/game-object/GameObject";
 import { Action } from "@engine/actions/Action";
-import { queueMoveIntoUseRange } from "@engine/actions/use-range";
+import { queueMoveIntoUseRange } from "@engine/actions/useRange";
 import { isDoor } from "@engine/module/guards/isDoor";
 import { isCreature } from "@engine/module/guards/isCreature";
 

@@ -34,14 +34,14 @@ import {
   hasLivingCombatTarget,
   setClientCombatMode,
   updateClientCombatMode,
-} from '@engine/combat/combat-engagement';
+} from '@engine/combat/combatEngagement';
 import {
   isChoreographedMeleeWeapon,
   resolveChoreographedState,
-} from '@engine/combat/combat-dueling';
-import { ensureCombatDispatcher } from '@engine/combat/ensure-combat-dispatcher';
-import { getNearestEnemy } from '@engine/combat/nearest-enemy';
-import { getActiveSetStateType } from '@engine/effects/set-state';
+} from '@engine/combat/combatDueling';
+import { ensureCombatDispatcher } from '@engine/combat/combatDispatcher';
+import { getNearestEnemy } from '@engine/combat/nearestEnemy';
+import { getActiveSetStateType } from '@engine/effects/setStateEffect';
 import { resolveOverlayStopFlags } from '@engine/module/animation/resolvePlaybackMode';
 import { TalentFeat } from '@engine/talents/TalentFeat';
 import { TalentObject } from '@engine/talents/TalentObject';
@@ -50,11 +50,11 @@ import { TalentObjectType } from '@engine/enums/engine/TalentObjectType';
 import { UIIconTimerType } from '@engine/enums/engine/UIIconTimerType';
 import { OdysseyModelAnimation } from '@engine/odyssey';
 import { GameState } from '@engine/runtime/GameState';
-import type { Creature } from '@engine/module/Creature';
-import { GameObject } from '@engine/module/GameObject';
+import type { Creature } from '@engine/module/creature/Creature';
+import { GameObject } from '@engine/module/game-object/GameObject';
 import { isCreature } from '@engine/module/guards/isCreature';
 import type { Item } from '@engine/module/Item';
-import { findItemForPower } from '@engine/combat/item-for-power';
+import { findItemForPower } from '@engine/combat/itemForPower';
 import {
   getDefaultRuntimeContext,
   type GameObjectRuntimeContext,
@@ -682,7 +682,7 @@ export class CreatureCombatService {
 
     // walks area game_objects (GetCreatureByGameObjectID). Party members
     // are removed from area.creatures on join — include them like GetObjectsInShape.
-    const nearby = (this.host.constructor as typeof import("@engine/module/Creature").Creature).collectSurrenderNearbyCreatures(
+    const nearby = (this.host.constructor as typeof import("@engine/module/creature/Creature").Creature).collectSurrenderNearbyCreatures(
       this.host.area?.creatures,
       (this.runtime.getParty?.() ?? []),
     );

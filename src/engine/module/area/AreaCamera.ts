@@ -1,7 +1,7 @@
 import { Camera, PerspectiveCamera } from "@gpu/scene/Camera";
 import { GameState } from "@engine/runtime/GameState";
 import { GFFObject } from "@core/resource/GFFObject";
-import { placeableCameraOrientation } from "@engine/render/aurora-camera-orientation";
+import { placeableCameraOrientation } from "@engine/render/auroraCameraOrientation";
 import { Quaternion, Vector3 } from "@math";
 import { areaCameraSerializer } from "@engine/module/serialization/AreaCameraSerializer";
 

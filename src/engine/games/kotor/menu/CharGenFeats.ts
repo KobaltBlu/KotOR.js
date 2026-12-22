@@ -3,21 +3,21 @@ import { GameMenu } from "@engine/gui";
 import type { GUIListBox, GUILabel, GUIButton } from "@engine/gui";
 import type { GUIProtoItem } from "@engine/gui/GUIProtoItem";
 import { GUIFeatItem } from "@engine/games/kotor/gui/GUIFeatItem";
-import type { Creature } from "@engine/module/Creature";
+import type { Creature } from "@engine/module/creature/Creature";
 import { TalentFeat } from "@engine/talents";
 import { GameState } from "@engine/runtime/GameState";
-import { getBonusFeatPicksForLevel, getFeatPicksForLevel } from "@engine/rules/level-up";
+import { getBonusFeatPicksForLevel, getFeatPicksForLevel } from "@engine/rules/levelUp";
 import {
   type FeatChooser,
   featPickSlots,
   featPicksFit,
   featRequirementsMet,
   hasFeatPrereqs,
-} from "@engine/rules/feat-choice";
+} from "@engine/rules/featChoice";
 import {
   SkillFlowStatus,
   getFeatId as resolveFeatId,
-} from "@engine/gui/protoitem/protoItemHelpers";
+} from "@engine/gui/proto-item/protoItemVisuals";
 import { guiTextPalette, rgbArgs } from "@engine/gui/guiTextPalette";
 import { applyLevelUpTitle } from "@engine/games/kotor/menu/levelUpTitle";
 

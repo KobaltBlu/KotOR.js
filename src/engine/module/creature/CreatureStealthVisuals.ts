@@ -4,7 +4,7 @@ import { SSFType } from "@core/enums/resource/SSFType";
 import type { GameEffect } from "@engine/effects/GameEffect";
 import { frameBufferEffectsEnabled } from "@engine/render/shaders/pass/FrameBufferEffectGates";
 import { GameState } from "@engine/runtime/GameState";
-import type { Creature } from "@engine/module/Creature";
+import type { Creature } from "@engine/module/creature/Creature";
 
 /** visualeffects.2da: the creature drawn as a screen distortion (frame buffer effects on). */
 export const VFX_DUR_DISTORTION = 8000;

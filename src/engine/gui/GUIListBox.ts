@@ -1,5 +1,5 @@
 import { borderInnerOrigin } from "@engine/gui/borderInnerExtent";
-import { GuiGroup, GuiNode } from "@engine/gui/GuiNode";
+import { GUIGroup, GUINode } from "@engine/gui/GUINode";
 import type { GameMenu } from "@engine/gui/GameMenu";
 import { GUIControl } from "@engine/gui/GUIControl";
 import type { GFFStruct } from "@core/resource/GFFStruct";
@@ -11,13 +11,13 @@ import { GameEngineType } from "@core/enums/engine";
 import { GUIControlTypeMask } from "@core/enums/gui/GUIControlTypeMask";
 import { GUIProtoItem } from "@engine/gui/GUIProtoItem";
 import type { GUIScrollBar } from "@engine/gui/GUIScrollBar";
-import { getExistingListRowIndex } from "@engine/gui/listrow/listRowAddItem";
-import { measureListRowHeight } from "@engine/gui/listrow/listRowMeasure";
+import { getExistingListRowIndex } from "@engine/gui/list-row/listRowAddItem";
+import { measureListRowHeight } from "@engine/gui/list-row/listRowMeasure";
 import { unequalBottomVisibleIndex } from "@engine/gui/listBoxUnequalLayout";
 import {
   createDefaultListRowByProtoType,
   type GUIListItemCallbacks,
-} from "@engine/gui/listrow/defaultListRows";
+} from "@engine/gui/list-row/defaultListRows";
 import {
   createDefaultListBoxBitFlags,
   type ListBoxBitFlags,
@@ -91,16 +91,16 @@ export class GUIListBox extends GUIControl {
   protoItem: GUIControl;
   hasScrollBar: boolean;
   _scrollbar: GFFStruct;
-  itemGroup: GuiGroup;
+  itemGroup: GUIGroup;
   /** The items' draw tree, shown through {@link targetMesh}'s portal. */
-  scene: GuiNode;
+  scene: GUINode;
   scrollbar: GUIScrollBar;
-  scrollWrapper: GuiGroup;
+  scrollWrapper: GUIGroup;
   width: number;
   height: number;
   clearColor: Color;
   /** The content viewport: a node carrying the portal that clips the item tree to it. */
-  targetMesh: GuiNode;
+  targetMesh: GUINode;
   selectedItem: GUIControl | undefined;
 
   /** bit flags / organize state */
@@ -146,7 +146,7 @@ export class GUIListBox extends GUIControl {
 
     this.listItems = [];
     this.offset = new Vector2(0, 0);
-    this.scene = new GuiNode();
+    this.scene = new GUINode();
     freezeGuiObject(this.scene);
     this.scene.matrixWorldAutoUpdate = false;
     this.bitFlags = createDefaultListBoxBitFlags();
@@ -184,13 +184,13 @@ export class GUIListBox extends GUIControl {
     if(this.hasScrollBar){
       this.scrollbar = new this.menu.factory.GUIScrollBar(this.menu, this._scrollbar, this, this.scale);
       // Draw: scrollbar is outside AurGUISetupViewport — parent beside border, not inside RTT
-      this.scrollWrapper = new GuiGroup();
+      this.scrollWrapper = new GUIGroup();
       this.scrollWrapper.add(this.scrollbar.createControl());
       this.widget.add(this.scrollWrapper);
       this.scrollbar.setList(this);
     }
 
-    this.itemGroup = new GuiGroup();
+    this.itemGroup = new GUIGroup();
     this.itemGroup.name = 'ListItems';
     this.itemGroup.position.set(0, 0, 0);
     commitGuiTransform(this.itemGroup);
@@ -201,7 +201,7 @@ export class GUIListBox extends GUIControl {
     const rttFrustum = orthoFrustumInt(this.width, this.height);
     this.clearColor = new Color(0x000000);
 
-    this.targetMesh = new GuiNode();
+    this.targetMesh = new GUINode();
     this.targetMesh.position.z = 4;
     this.targetMesh.renderOrder = this.getRenderOrder(5);
     this.layoutRttQuad();

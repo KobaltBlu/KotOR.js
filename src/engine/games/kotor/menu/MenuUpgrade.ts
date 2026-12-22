@@ -6,7 +6,7 @@ import { GameState } from "@engine/runtime/GameState";
 import type { ItemProperty } from "@engine/items/ItemProperty";
 import { GameMenu, LBL_3DView } from "@engine/gui";
 import type { GUIListBox, GUILabel, GUIButton } from "@engine/gui";
-import { GUIInventoryItem } from "@engine/gui/protoitem/GUIInventoryItem";
+import { GUIInventoryItem } from "@engine/gui/proto-item/GUIInventoryItem";
 import { MDLLoader, TextureLoader } from "@engine/loaders";
 import type { Item } from "@engine/module/Item";
 import { OdysseyModel } from "@engine/odyssey";
@@ -30,8 +30,8 @@ import {
   reserveInventoryUnit,
   returnInventoryUnit,
   tlk,
-} from "@engine/games/item-upgrade-utils";
-import { canCreatureEquipItem } from "@engine/menu/action-menu-usable";
+} from "@engine/games/itemUpgrade";
+import { canCreatureEquipItem } from "@engine/menu/actionMenuUsable";
 
 /**
  * MenuUpgrade class.
@@ -191,7 +191,7 @@ export class MenuUpgrade extends GameMenu {
     await TextureLoader.LoadQueue().catch(() => {});
   }
 
-  /** Point the shared GuiScene at the visible 3D_MODEL / 3D_MODEL_LS label. */
+  /** Point the shared GUIScene at the visible 3D_MODEL / 3D_MODEL_LS label. */
   bind3DViewControl(){
     if(!this._3dView){ return; }
     const isLS = this.category === UpgradeCategory.LIGHTSABER;

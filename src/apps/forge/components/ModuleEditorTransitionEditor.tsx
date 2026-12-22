@@ -2,7 +2,7 @@ import React, { useEffect, useId, useState } from "react";
 import type { TabModuleEditorState } from "@apps/forge/states/tabs";
 import type { ForgeDoor } from "@apps/forge/module-editor/ForgeDoor";
 import type { ForgeTrigger } from "@apps/forge/module-editor/ForgeTrigger";
-import { CExoLocStringEditor } from "@apps/forge/components/CExoLocStringEditor/CExoLocStringEditor";
+import { CExoLocStringEditor } from "@apps/forge/components/cexolocstring-editor/CExoLocStringEditor";
 import { modulePackFilename } from "@apps/forge/helpers/exportProjectModule";
 import {
   listGameModules,

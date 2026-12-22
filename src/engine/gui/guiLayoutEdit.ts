@@ -98,14 +98,14 @@ export function setGuiControlText(control: GFFStruct, text: string): void {
   }
 }
 
-export type GuiMoveToDir = 'UP' | 'DOWN' | 'LEFT' | 'RIGHT';
+export type GUIMoveToDir = 'UP' | 'DOWN' | 'LEFT' | 'RIGHT';
 
-export function getGuiMoveTo(control: GFFStruct, dir: GuiMoveToDir): number {
+export function getGuiMoveTo(control: GFFStruct, dir: GUIMoveToDir): number {
   const value = control.getFieldByLabel('MOVETO')?.getChildStructs()[0]?.getFieldByLabel(dir)?.getValue();
   return typeof value === 'number' ? value : GUI_MOVETO_NONE_ID;
 }
 
-export function setGuiMoveTo(control: GFFStruct, dir: GuiMoveToDir, id: number): void {
+export function setGuiMoveTo(control: GFFStruct, dir: GUIMoveToDir, id: number): void {
   control.getFieldByLabel('MOVETO')?.getChildStructs()[0]?.getFieldByLabel(dir)?.setValue(id);
 }
 

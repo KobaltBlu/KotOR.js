@@ -1,8 +1,8 @@
 import { GameState } from "@engine/runtime/GameState";
 import { ActionMenuPanel } from "@engine/menu/ActionMenuPanel";
 import { ActionMenuItem, ActionMenuDisabledReason, ACTION_MENU_DISABLED_REASON_STRREF } from "@engine/menu/ActionMenuItem";
-import type { GameObject } from "@engine/module/GameObject";
-import type { Creature } from "@engine/module/Creature";
+import type { GameObject } from "@engine/module/game-object/GameObject";
+import type { Creature } from "@engine/module/creature/Creature";
 import type { Item } from "@engine/module/Item";
 import { IActionPanelLists } from "@engine/interface/gui/IActionPanelLists";
 import { GameEngineType } from "@core/enums/engine/GameEngineType";
@@ -23,8 +23,8 @@ import {
   isPlaceableTargetUseItem,
   isSecuritySpikeItem,
   isUsableItemActive,
-} from "@engine/menu/action-menu-usable";
-import { shouldShowCounterSpellAction } from "@engine/combat/spell-cast-gates";
+} from "@engine/menu/actionMenuUsable";
+import { shouldShowCounterSpellAction } from "@engine/combat/spellCastGates";
 import { isCreature } from "@engine/module/guards/isCreature";
 
 /** Appearance racialtype 5 (droid) — global. */

@@ -10,19 +10,19 @@
  * @license {@link https://www.gnu.org/licenses/gpl-3.0.txt|GPLv3}
  */
 
-export interface NssCodeLineMap {
+export interface NSSCodeLineMap {
   nssLineToCodeOffset: Map<number, number>;
   codeOffsetToNssLine: Map<number, number>;
 }
 
-export function createEmptyNssCodeLineMap(): NssCodeLineMap {
+export function createEmptyNssCodeLineMap(): NSSCodeLineMap {
   return {
     nssLineToCodeOffset: new Map(),
     codeOffsetToNssLine: new Map(),
   };
 }
 
-export function stampNssCodeLine(map: NssCodeLineMap, nssLine: number, codeOffset: number | undefined): void {
+export function stampNssCodeLine(map: NSSCodeLineMap, nssLine: number, codeOffset: number | undefined): void {
   if (nssLine < 1 || codeOffset == null || !Number.isFinite(codeOffset)) {
     return;
   }
@@ -33,7 +33,7 @@ export function stampNssCodeLine(map: NssCodeLineMap, nssLine: number, codeOffse
 }
 
 /** Shift 1-based generator lines so they match a file that prepends a header. */
-export function shiftNssCodeLineMap(map: NssCodeLineMap, lineDelta: number): NssCodeLineMap {
+export function shiftNssCodeLineMap(map: NSSCodeLineMap, lineDelta: number): NSSCodeLineMap {
   if (!lineDelta) {
     return map;
   }
@@ -44,7 +44,7 @@ export function shiftNssCodeLineMap(map: NssCodeLineMap, lineDelta: number): Nss
   return shifted;
 }
 
-export function nearestNssLineForCodeOffset(map: NssCodeLineMap, codeOffset: number): number | undefined {
+export function nearestNssLineForCodeOffset(map: NSSCodeLineMap, codeOffset: number): number | undefined {
   const exact = map.codeOffsetToNssLine.get(codeOffset);
   if (exact != null) {
     return exact;
@@ -60,7 +60,7 @@ export function nearestNssLineForCodeOffset(map: NssCodeLineMap, codeOffset: num
   return bestLine;
 }
 
-export function codeOffsetForNssLine(map: NssCodeLineMap, nssLine: number): number | undefined {
+export function codeOffsetForNssLine(map: NSSCodeLineMap, nssLine: number): number | undefined {
   const exact = map.nssLineToCodeOffset.get(nssLine);
   if (exact != null) {
     return exact;

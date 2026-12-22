@@ -3,7 +3,7 @@ import { replyNumbersHidden, replyRowText } from "@engine/gui/dialogReplyText";
 import { EngineMode } from "@engine/enums/engine/EngineMode";
 import { GameMenu } from "@engine/gui";
 import type { GUIListBox, GUILabel } from "@engine/gui";
-import type { GameObject } from "@engine/module/GameObject";
+import type { GameObject } from "@engine/module/game-object/GameObject";
 import { DLGObject } from "@engine/dialog/DLGObject";
 import { DLGNode } from "@engine/dialog/DLGNode";
 import { ConversationState } from "@core/enums/dialog/ConversationState";

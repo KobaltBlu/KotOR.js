@@ -1,5 +1,5 @@
-import type { GameObject } from "@engine/module/GameObject";
-import type { Creature } from "@engine/module/Creature";
+import type { GameObject } from "@engine/module/game-object/GameObject";
+import type { Creature } from "@engine/module/creature/Creature";
 import type { TalentSpell } from "@engine/talents";
 import { Group } from "@gpu/scene/Node";
 import { Vector3 } from "@math";
@@ -10,22 +10,22 @@ import { GameEngineType } from "@core/enums/engine";
 import { MDLLoader } from "@engine/loaders";
 import { ActionType } from "@core/enums/actions/ActionType";
 import { Utility } from "@core/utility/Utility";
-import { getCounterSpellRange } from "@engine/combat/spell-range";
+import { getCounterSpellRange } from "@engine/combat/spellRange";
 import {
   calculateLastSpellProjectileTimeMs,
   resolveSpellProjectilePathType,
   shouldDelaySpellImpactToLanding,
-} from "@engine/combat/spell-projectile-time";
-import { resolveSpellProjectileModelCandidates } from "@engine/combat/spell-projectile-model";
+} from "@engine/combat/spellProjectileTime";
+import { resolveSpellProjectileModelCandidates } from "@engine/combat/spellProjectileModel";
 import {
   planGrenadeFlight,
   sampleGrenadeFlight,
   sampleSpellProjectilePosition,
   spellProjectileFacesFlight,
   type GrenadeWaypoint,
-} from "@engine/combat/spell-projectile-motion";
-import { areaGrenadeGroundProbe } from "@engine/combat/grenade-ground-probe";
-import { playSpellProjectileTravelAnimation } from "@engine/combat/combat-projectile";
+} from "@engine/combat/spellProjectileMotion";
+import { areaGrenadeGroundProbe } from "@engine/combat/grenadeGroundProbe";
+import { playSpellProjectileTravelAnimation } from "@engine/combat/CombatProjectile";
 import type { Item } from "@engine/module/Item";
 import { EventBroadcastSafeProjectile } from "@engine/events/EventBroadcastSafeProjectile";
 import { ProjectilePath } from "@core/enums/combat/ProjectilePath";

@@ -5,10 +5,10 @@ import { NWScriptDataType } from "@core/enums/nwscript/NWScriptDataType";
 import {
   createEmptyNssCodeLineMap,
   stampNssCodeLine,
-  type NssCodeLineMap,
+  type NSSCodeLineMap,
 } from "@core/nwscript/inspect/nssCodeLineMap";
 
-interface MappedNssLine {
+interface MappedNSSLine {
   text: string;
   address?: number;
 }
@@ -28,13 +28,13 @@ export class NWScriptASTCodeGenerator {
   private indentString: string = '    '; // 4 spaces
 
   /** 1-based NSS lines from the last {@link generate} call (body only, no decompiler header). */
-  lastLineMap: NssCodeLineMap = createEmptyNssCodeLineMap();
+  lastLineMap: NSSCodeLineMap = createEmptyNssCodeLineMap();
 
   /**
    * Generate NSS source code from an AST
    */
   generate(ast: NWScriptProgramNode): string {
-    const lines: MappedNssLine[] = [];
+    const lines: MappedNSSLine[] = [];
     this.lastLineMap = createEmptyNssCodeLineMap();
 
     for (const struct of ast.structs) {
@@ -107,8 +107,8 @@ export class NWScriptASTCodeGenerator {
   /**
    * Generate function definition
    */
-  private generateFunction(func: NWScriptFunctionNode): MappedNssLine[] {
-    const lines: MappedNssLine[] = [];
+  private generateFunction(func: NWScriptFunctionNode): MappedNSSLine[] {
+    const lines: MappedNSSLine[] = [];
 
     lines.push({
       text: this.generateFunctionSignature(func),
@@ -169,8 +169,8 @@ export class NWScriptASTCodeGenerator {
   /**
    * Generate block
    */
-  private generateBlock(block: NWScriptBlockNode): MappedNssLine[] {
-    const lines: MappedNssLine[] = [];
+  private generateBlock(block: NWScriptBlockNode): MappedNSSLine[] {
+    const lines: MappedNSSLine[] = [];
 
     if (block.statements.length === 0) {
       return lines;
@@ -186,8 +186,8 @@ export class NWScriptASTCodeGenerator {
   /**
    * Generate statement
    */
-  private generateStatement(node: NWScriptASTNode): MappedNssLine[] {
-    const stamp = (textLines: string[], address?: number): MappedNssLine[] =>
+  private generateStatement(node: NWScriptASTNode): MappedNSSLine[] {
+    const stamp = (textLines: string[], address?: number): MappedNSSLine[] =>
       textLines.map((text, index) => ({
         text,
         address: index === 0 ? address : undefined,
@@ -254,7 +254,7 @@ export class NWScriptASTCodeGenerator {
     }
   }
 
-  private withLeadingAddress(lines: MappedNssLine[], address?: number): MappedNssLine[] {
+  private withLeadingAddress(lines: MappedNSSLine[], address?: number): MappedNSSLine[] {
     if (!lines.length || address == null) {
       return lines;
     }
@@ -293,7 +293,7 @@ export class NWScriptASTCodeGenerator {
   /**
    * Generate if statement
    */
-  private generateIf(ifNode: NWScriptIfNode): MappedNssLine[] {
+  private generateIf(ifNode: NWScriptIfNode): MappedNSSLine[] {
     const condition = ifNode.condition.toNSS();
     return [
       { text: `if (${condition})`, address: ifNode.location?.startAddress },
@@ -306,7 +306,7 @@ export class NWScriptASTCodeGenerator {
   /**
    * Generate if-else statement
    */
-  private generateIfElse(ifElseNode: NWScriptIfElseNode): MappedNssLine[] {
+  private generateIfElse(ifElseNode: NWScriptIfElseNode): MappedNSSLine[] {
     const condition = ifElseNode.condition.toNSS();
     return [
       { text: `if (${condition})`, address: ifElseNode.location?.startAddress },
@@ -323,7 +323,7 @@ export class NWScriptASTCodeGenerator {
   /**
    * Generate while loop
    */
-  private generateWhile(whileNode: NWScriptWhileNode): MappedNssLine[] {
+  private generateWhile(whileNode: NWScriptWhileNode): MappedNSSLine[] {
     const condition = whileNode.condition.toNSS();
     return [
       { text: `while (${condition})`, address: whileNode.location?.startAddress },
@@ -336,7 +336,7 @@ export class NWScriptASTCodeGenerator {
   /**
    * Generate do-while loop
    */
-  private generateDoWhile(doWhileNode: NWScriptDoWhileNode): MappedNssLine[] {
+  private generateDoWhile(doWhileNode: NWScriptDoWhileNode): MappedNSSLine[] {
     const condition = doWhileNode.condition.toNSS();
     return [
       { text: 'do', address: doWhileNode.location?.startAddress },
@@ -349,7 +349,7 @@ export class NWScriptASTCodeGenerator {
   /**
    * Generate for loop
    */
-  private generateFor(forNode: NWScriptForNode): MappedNssLine[] {
+  private generateFor(forNode: NWScriptForNode): MappedNSSLine[] {
     let init = '';
     if (forNode.init) {
       const initLines = this.generateStatement(forNode.init);
@@ -376,8 +376,8 @@ export class NWScriptASTCodeGenerator {
     ];
   }
 
-  private generateSwitch(switchNode: NWScriptSwitchNode): MappedNssLine[] {
-    const lines: MappedNssLine[] = [
+  private generateSwitch(switchNode: NWScriptSwitchNode): MappedNSSLine[] {
+    const lines: MappedNSSLine[] = [
       { text: `switch (${switchNode.expression.toNSS()})`, address: switchNode.location?.startAddress },
       { text: '{' },
     ];
@@ -411,7 +411,7 @@ export class NWScriptASTCodeGenerator {
    * A case that declares locals needs its own scope: the locals are released at the end of the
    * braces, before the case's closing break.
    */
-  private generateCaseBody(body: NWScriptBlockNode): MappedNssLine[] {
+  private generateCaseBody(body: NWScriptBlockNode): MappedNSSLine[] {
     const declares = body.statements.some(statement => statement.type === NWScriptASTNodeType.VARIABLE_DECLARATION);
     if (!declares) return this.nestMapped(this.nestMapped(this.generateBlock(body)));
     // The scope ends at the case's break; anything written after it is dead code outside the braces.
@@ -420,7 +420,7 @@ export class NWScriptASTCodeGenerator {
     const statements = breakIndex < 0 ? [...body.statements] : body.statements.slice(0, breakIndex);
     const afterScope = breakIndex < 0 ? [] : body.statements.slice(breakIndex);
     const scoped: NWScriptBlockNode = { ...body, statements, children: statements };
-    const lines: MappedNssLine[] = [
+    const lines: MappedNSSLine[] = [
       { text: '{' },
       ...this.nestMapped(this.generateBlock(scoped)),
       { text: '}' },
@@ -465,7 +465,7 @@ export class NWScriptASTCodeGenerator {
    * Prefix nested block lines by one indent. Nested control structures return
    * unindented lines, so a global indent counter would double-space them.
    */
-  private nestMapped(bodyLines: MappedNssLine[], emptyComment = false): MappedNssLine[] {
+  private nestMapped(bodyLines: MappedNSSLine[], emptyComment = false): MappedNSSLine[] {
     if (bodyLines.length > 0) {
       return bodyLines.map((line) => ({ ...line, text: this.indentString + line.text }));
     }

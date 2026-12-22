@@ -3,15 +3,15 @@ import { GameEffectDurationType } from "@core/enums/effects/GameEffectDurationTy
 import { GameEffectSetStateType } from "@core/enums/effects/GameEffectSetStateType";
 import { GameEffectType } from "@core/enums/effects/GameEffectType";
 import { GameState } from "@engine/runtime/GameState";
-import { desiredAttackRange } from "@engine/combat/attack-range";
+import { desiredAttackRange } from "@engine/combat/attackRange";
 import {
   computeForceJumpDestination,
   computeForceJumpTargetShoveDestination,
   installForceJumpPath,
-} from "@engine/pathfinding/force-jump-loco";
-import { isSafeWalkPoint } from "@engine/pathfinding/safe-walk-point";
-import { CreatureLocoState } from "@engine/pathfinding/creature-loco";
-import type { Creature } from "@engine/module/Creature";
+} from "@engine/pathfinding/forceJumpLoco";
+import { isSafeWalkPoint } from "@engine/pathfinding/safeWalkPoint";
+import { CreatureLocoState } from "@engine/pathfinding/creatureLoco";
+import type { Creature } from "@engine/module/creature/Creature";
 import { isCreature } from "@engine/module/guards/isCreature";
 
 /**

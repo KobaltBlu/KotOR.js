@@ -1,5 +1,5 @@
 import { GPUContext } from "@gpu";
-import { GpuGui3DView, type Gui3DViewSource } from "@engine/render/gpu/GpuGui3DView";
+import { GpuGUI3DView, type GUI3DViewSource } from "@engine/render/gpu/GpuGUI3DView";
 import { GpuTextureCache } from "@engine/render/gpu/GpuTextureCache";
 import { GpuOdysseyModel } from "@engine/render/gpu/GpuOdysseyModel";
 import type { GameModelOptions } from "@engine/render/gpu/GameModels";
@@ -9,8 +9,8 @@ type RGB = { r: number; g: number; b: number };
 
 /** A scene to photograph: its models, camera and preview lighting. */
 export interface ThumbnailSource {
-  scene: Gui3DViewSource['scene'];
-  currentCamera: Gui3DViewSource['currentCamera'];
+  scene: GUI3DViewSource['scene'];
+  currentCamera: GUI3DViewSource['currentCamera'];
   clearColor: RGB;
   ambient: RGB;
   sun: RGB;
@@ -24,7 +24,7 @@ export class GpuSceneThumbnailer {
   private static instance: Promise<GpuSceneThumbnailer | null> | null = null;
   private queue: Promise<unknown> = Promise.resolve();
 
-  private constructor(private readonly view: GpuGui3DView, private readonly textures: GpuTextureCache) {}
+  private constructor(private readonly view: GpuGUI3DView, private readonly textures: GpuTextureCache) {}
 
   /** The shared thumbnailer, or null without WebGPU. */
   static shared(): Promise<GpuSceneThumbnailer | null> {
@@ -35,7 +35,7 @@ export class GpuSceneThumbnailer {
           onDeviceLost: () => { GpuSceneThumbnailer.instance = null; },
         }).then((gpu): GpuSceneThumbnailer => {
           const textures = new GpuTextureCache(gpu.device, gpu.capabilities.textureCompressionBC);
-          return new GpuSceneThumbnailer(new GpuGui3DView(gpu, textures), textures);
+          return new GpuSceneThumbnailer(new GpuGUI3DView(gpu, textures), textures);
         })
           .catch((error): null => { console.warn('GpuSceneThumbnailer: no WebGPU device', error); return null; })
         : Promise.resolve(null);

@@ -1,4 +1,4 @@
-import type { GameObject } from "@engine/module/GameObject";
+import type { GameObject } from "@engine/module/game-object/GameObject";
 import type { AreaRoom } from "@engine/module/area/AreaRoom";
 import { OdysseyWalkMesh, WalkmeshEdge } from "@engine/odyssey";
 import { isSceneNode } from "@engine/render/sceneNode";
@@ -7,8 +7,8 @@ import { Box3, Matrix4, Vector3 } from "@math";
 import { OdysseyFace3 } from "@engine/render/odyssey";
 import {
   findWalkableAttachmentAt,
-} from "@engine/movement/area-movement-queries";
-import { applyWalkableAttachment } from "@engine/movement/apply-walkable-attachment";
+} from "@engine/movement/areaMovementQueries";
+import { applyWalkableAttachment } from "@engine/movement/walkableAttachment";
 
 /**
  * Collision / walkmesh geometry context for a GameObject or AreaRoom.

@@ -1,7 +1,7 @@
 import type { PadControlGlyph } from "@engine/gui/GameMenu";
 import { PazaakCards } from "@core/enums/minigames/PazaakCards";
 import { PazaakSideDeckSlots } from "@core/enums/minigames/PazaakSideDeckSlots";
-import { PazaakTutorial } from "@engine/minigames/pazaak-tutorial";
+import { PazaakTutorial } from "@engine/minigames/PazaakTutorial";
 import { GameState } from "@engine/runtime/GameState";
 import { GameMenu } from "@engine/gui";
 import type { GUIControl } from "@engine/gui";

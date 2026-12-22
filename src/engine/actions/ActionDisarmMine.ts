@@ -3,9 +3,9 @@ import { ModuleTriggerType } from "@core/enums";
 import { ActionParameterType } from "@core/enums/actions/ActionParameterType";
 import { ActionStatus } from "@core/enums/actions/ActionStatus";
 import { ActionType } from "@core/enums/actions/ActionType";
-import type { GameObject } from "@engine/module/GameObject";
+import type { GameObject } from "@engine/module/game-object/GameObject";
 import { Action } from "@engine/actions/Action";
-import { queueMoveIntoUseRange } from "@engine/actions/use-range";
+import { queueMoveIntoUseRange } from "@engine/actions/useRange";
 import { isCreature } from "@engine/module/guards/isCreature";
 import { isDoor } from "@engine/module/guards/isDoor";
 import { isPlaceable } from "@engine/module/guards/isPlaceable";
@@ -17,7 +17,7 @@ import {
   runTriggerOnDisarmScript,
   signalTrapDisarm,
   signalTrapTriggered,
-} from "@engine/actions/mine-skill";
+} from "@engine/actions/mineSkill";
 
 /**
  * ActionDisarmMine class.
@@ -45,12 +45,12 @@ export class ActionDisarmMine extends Action {
 
     this.target = this.getParameter<GameObject>(0);
     if(!this.target){
-      GameState.GuiTimingBarManager?.stopFor?.(this.owner);
+      GameState.GUITimingBarManager?.stopFor?.(this.owner);
       return ActionStatus.FAILED;
     }
 
     if(!isCreature(this.owner)){
-      GameState.GuiTimingBarManager?.stopFor?.(this.owner);
+      GameState.GUITimingBarManager?.stopFor?.(this.owner);
       return ActionStatus.FAILED;
     }
 
@@ -69,12 +69,12 @@ export class ActionDisarmMine extends Action {
       playAnim.setParameter(2, ActionParameterType.FLOAT, 4.5);
       this.owner.actionQueue.addFront(playAnim);
       if(this.owner === GameState.PartyManager.getCurrentPlayer()){
-        GameState.GuiTimingBarManager?.startMs?.(0x1194, 'Disarm Mine', this.owner, 1);
+        GameState.GUITimingBarManager?.startMs?.(0x1194, 'Disarm Mine', this.owner, 1);
       }
       return ActionStatus.IN_PROGRESS;
     }
 
-    const stopBar = () => GameState.GuiTimingBarManager?.stopFor?.(this.owner);
+    const stopBar = () => GameState.GUITimingBarManager?.stopFor?.(this.owner);
 
     if(isTrigger(this.target)){
       if(this.target.type != ModuleTriggerType.TRAP){

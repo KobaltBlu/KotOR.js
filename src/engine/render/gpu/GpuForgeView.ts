@@ -1,9 +1,9 @@
 import { GPUContext, type Material, type Mesh, type Texture } from "@gpu";
-import { GpuGuiRenderer } from "@engine/render/gpu/GpuGuiRenderer";
-import { GpuGuiTargets } from "@engine/render/gpu/GpuGuiTargets";
-import type { GuiSceneNode } from "@engine/render/gpu/GpuGuiDrawList";
+import { GpuGUIRenderer } from "@engine/render/gpu/GpuGUIRenderer";
+import { GpuGUITargets } from "@engine/render/gpu/GpuGUITargets";
+import type { GUISceneNode } from "@engine/render/gpu/GpuGUIDrawList";
 import { MathUtils, Matrix4, Sphere, Vector3 } from "@math";
-import { GpuGui3DView, type Gui3DViewShadows, type Gui3DViewSource } from "@engine/render/gpu/GpuGui3DView";
+import { GpuGUI3DView, type GUI3DViewShadows, type GUI3DViewSource } from "@engine/render/gpu/GpuGUI3DView";
 import type { LightGizmoOptions } from "@engine/render/gpu/GpuLightGizmos";
 import { GpuTextureCache } from "@engine/render/gpu/GpuTextureCache";
 import { RingDistortionTexture } from "@engine/render/gpu/GpuDistortionTexture";
@@ -49,7 +49,7 @@ export interface ForgeViewportSource {
   /** The viewport's own canvas; the GPU canvas sits exactly over it. */
   canvas?: HTMLCanvasElement | null;
   scene: MiniGameSceneNode;
-  currentCamera?: Gui3DViewSource['currentCamera'];
+  currentCamera?: GUI3DViewSource['currentCamera'];
   clearColor: { r: number; g: number; b: number };
   /** Preview lighting: flat ambient and a sun. */
   ambient: { r: number; g: number; b: number };
@@ -62,7 +62,7 @@ export interface ForgeViewportSource {
   /** The area's DefaultEnvMap, which TXI envmaps named "DEFAULT" resolve to (module editor). */
   defaultEnvMap?: string;
   /** Shadows from the scene's lights, as the game draws them (none when absent). */
-  shadows?: Gui3DViewShadows | null;
+  shadows?: GUI3DViewShadows | null;
   /** Where scene lights are prioritized around (the camera when absent). */
   lightFocus?: { x: number; y: number; z: number } | null;
   /** Light / shadow-light gizmos (the light helper toggles); none when absent. */
@@ -79,7 +79,7 @@ export interface ForgeViewportSource {
    * A GUI scene to draw instead of the 3D view (the GUI editor): its root and
    * its orthographic camera's projection and inverse world matrix.
    */
-  gui?: { root: GuiSceneNode; projection: ArrayLike<number>; viewInverse: ArrayLike<number> } | null;
+  gui?: { root: GUISceneNode; projection: ArrayLike<number>; viewInverse: ArrayLike<number> } | null;
   /** Walkmeshes the editor shows. */
   walkmeshes?: Iterable<WalkmeshView>;
   /** Editor markers (path points, placement previews), pickable. */
@@ -100,7 +100,7 @@ export interface ForgeViewportSource {
  * over the viewport's own.
  */
 export class GpuForgeView {
-  private readonly view: GpuGui3DView;
+  private readonly view: GpuGUI3DView;
   private readonly textures: GpuTextureCache;
   private readonly lines: GpuDebugLines;
   private readonly walkmeshes: GpuWalkmeshes;
@@ -108,8 +108,8 @@ export class GpuForgeView {
   private readonly highlights = new GpuHighlights();
   /** Meshes made unpickable for `source.unpickable`, restored when their object is unlocked. */
   private unpickableMeshes = new Set<Mesh>();
-  private gui: GpuGuiRenderer | null = null;
-  private guiTargets: GpuGuiTargets | null = null;
+  private gui: GpuGUIRenderer | null = null;
+  private guiTargets: GpuGUITargets | null = null;
   private readonly guiTextures = new Map<string, Texture | null>();
   private readonly guiViewProjection = new Float64Array(16);
   /** The corner orientation gizmo, over the scene. */
@@ -126,7 +126,7 @@ export class GpuForgeView {
 
   private constructor(private readonly source: ForgeViewportSource, private readonly canvas: HTMLCanvasElement, private readonly gpu: GPUContext) {
     this.textures = new GpuTextureCache(gpu.device, gpu.capabilities.textureCompressionBC);
-    this.view = new GpuGui3DView(gpu, this.textures);
+    this.view = new GpuGUI3DView(gpu, this.textures);
     this.view.models.shadowOptions = true;
     this.view.models.mirrorVisibility = true;
     // Models nothing else advances (rooms, placed objects) animate with the viewport.
@@ -430,8 +430,8 @@ export class GpuForgeView {
   private frameGui(gui: NonNullable<ForgeViewportSource['gui']>, clear: { r: number; g: number; b: number }, delta: number): void {
     const device = this.gpu.device;
     if (!this.gui) {
-      this.gui = new GpuGuiRenderer(device);
-      this.guiTargets = new GpuGuiTargets(this.gpu, this.textures, (name) => this.guiTexture(name));
+      this.gui = new GpuGUIRenderer(device);
+      this.guiTargets = new GpuGUITargets(this.gpu, this.textures, (name) => this.guiTexture(name));
       this.gui.textureFor = (name) => this.guiTargets!.texture(name);
       this.gui.additiveFor = (texture) => this.textures.isAdditive(texture);
     }

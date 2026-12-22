@@ -1,12 +1,12 @@
 import { Camera, PerspectiveCamera } from "@gpu/scene/Camera";
 import { Node, Scene } from "@gpu/scene/Node";
-import type { GuiSprite } from "@engine/gui/GuiDrawState";
+import type { GUISprite } from "@engine/gui/GUIDrawState";
 
 import { Box3, Raycaster, Vector3 } from "@math";
 import { Mouse } from "@engine/controls/Mouse";
-import type { GameObject } from "@engine/module/GameObject";
-import type { Creature } from "@engine/module/Creature";
-import type { Door } from "@engine/module/Door";
+import type { GameObject } from "@engine/module/game-object/GameObject";
+import type { Creature } from "@engine/module/creature/Creature";
+import type { Door } from "@engine/module/door/Door";
 import type { Placeable } from "@engine/module/Placeable";
 import { ApplicationProfile } from "@core/utility/ApplicationProfile";
 import { GameEngineType } from "@core/enums/engine";
@@ -18,13 +18,13 @@ import { BitWise } from "@core/utility/BitWise";
 import { GUIControlTypeMask } from "@core/enums/gui/GUIControlTypeMask";
 import { commitGuiTransform } from "@engine/gui/guiMatrix";
 import { isSceneNode } from "@engine/render/sceneNode";
-import { getClientCombatMode } from "@engine/combat/combat-engagement";
+import { getClientCombatMode } from "@engine/combat/combatEngagement";
 import { isCreature } from "@engine/module/guards/isCreature";
 import { isDoor } from "@engine/module/guards/isDoor";
 import { isPlaceable } from "@engine/module/guards/isPlaceable";
 import { isTrigger } from "@engine/module/guards/isTrigger";
-import { rayHitFloorPolygon } from "@engine/module/trigger-pick";
-import { GuiNode } from "@engine/gui/GuiNode";
+import { rayHitFloorPolygon } from "@engine/module/triggerPick";
+import { GUINode } from "@engine/gui/GUINode";
 
 
 /** ProcessInput pick range (√900) — XY distance player↔object. */
@@ -109,16 +109,16 @@ export class CursorManager {
 	/** Texture resref for each named cursor or reticle look (e.g., "default", "attack"). */
 	static cursorTextures: Map<string, string> = new Map();
 
-	/** Main cursor shown in the UI layer: a plain node carrying a {@link GuiSprite}. */
-	static cursor: GuiNode;
+	/** Main cursor shown in the UI layer: a plain node carrying a {@link GUISprite}. */
+	static cursor: GUINode;
 	/** Primary reticle shown over hovered objects */
-	static reticle: GuiNode;
+	static reticle: GUINode;
 	/** Secondary reticle shown over selected objects */
-	static reticle2: GuiNode;
+	static reticle2: GUINode;
 	/** Set by the in-game overlay while its off-screen edge arrow stands in for the selected reticle. */
 	static edgeArrowShown = false;
 	/** Directional arrow (friendly/hostile) */
-	static arrow: GuiNode;
+	static arrow: GUINode;
 
 	/** Scene node for the currently selected object (reticle anchor) */
 	static selected: Node;
@@ -318,7 +318,7 @@ export class CursorManager {
 
 		CursorManager.cursor = CursorManager.createSprite('default');
 		// Unfiltered, texel for pixel, as the games draw their cursor.
-		(CursorManager.cursor.userData.guiSprite as GuiSprite).pixelated = true;
+		(CursorManager.cursor.userData.guiSprite as GUISprite).pixelated = true;
 		CursorManager.cursor.scale.set( 32, 32, 1.0 );
 		CursorManager.cursor.position.z = 1;
 		commitGuiTransform(CursorManager.cursor);
@@ -344,21 +344,21 @@ export class CursorManager {
 	}
 
 	/** A node drawing one of the named looks as a unit quad. */
-	private static createSprite(look: string): GuiNode {
-		const node = new GuiNode();
+	private static createSprite(look: string): GUINode {
+		const node = new GUINode();
 		node.userData.guiSprite = {
 			texture: CursorManager.cursorTextures.get(look) ?? null,
 			color: { r: 1, g: 1, b: 1 },
 			opacity: 1,
 			minX: -0.5, maxX: 0.5, minY: -0.5, maxY: 0.5,
-		} satisfies GuiSprite;
+		} satisfies GUISprite;
 		return node;
 	}
 
 	/** Switch a cursor or reticle node to a named look. */
-	private static setLook(node: GuiNode | undefined, look: string): void {
+	private static setLook(node: GUINode | undefined, look: string): void {
 		const texture = CursorManager.cursorTextures.get(look);
-		const sprite = node?.userData.guiSprite as GuiSprite | undefined;
+		const sprite = node?.userData.guiSprite as GUISprite | undefined;
 		if(texture && sprite) sprite.texture = texture;
 	}
 
@@ -405,7 +405,7 @@ export class CursorManager {
 		CursorManager.setLook(CursorManager.reticle2, reticle);
 	}
 
-	static applyReticleScale(sprite: GuiNode, object: GameObject | undefined, pulseExtraPx = 0){
+	static applyReticleScale(sprite: GUINode, object: GameObject | undefined, pulseExtraPx = 0){
 		const player = GameState.PartyManager.getCurrentPlayer();
 		if(!object || !player || !sprite){
 			return;

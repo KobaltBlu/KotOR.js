@@ -6,7 +6,7 @@ import { Action } from "@engine/actions/Action";
 
 import { isCreature } from "@engine/module/guards/isCreature";
 import { isItem } from "@engine/module/guards/isItem";
-import { canCreatureEquipItem } from "@engine/menu/action-menu-usable";
+import { canCreatureEquipItem } from "@engine/menu/actionMenuUsable";
 
 /**
  * ActionEquipItem class.

@@ -2,7 +2,7 @@ import type { AudioEngine } from "@engine/audio/AudioEngine";
 import { EventListener } from "@core/utility/EventListener";
 import { GameState } from "@engine/runtime/GameState";
 import { AudioClock } from "@engine/audio/AudioClock";
-import { moveSource, onOtherContext, startSource } from "@engine/audio/AudioSourceTiming";
+import { moveSource, onOtherContext, startSource } from "@engine/audio/audioSourceTiming";
 
 /**
  * AmbientAudioEmitter class.

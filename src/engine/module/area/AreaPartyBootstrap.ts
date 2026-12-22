@@ -1,6 +1,6 @@
 import { GFFObject } from "@core/resource/GFFObject";
-import type { Area } from "@engine/module/Area";
-import { Creature } from "@engine/module/Creature";
+import type { Area } from "@engine/module/area/Area";
+import { Creature } from "@engine/module/creature/Creature";
 import { PlayerCharacter } from "@engine/module/PlayerCharacter";
 import EngineLocation from "@engine/runtime/EngineLocation";
 import {

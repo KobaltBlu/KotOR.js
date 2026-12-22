@@ -1,4 +1,4 @@
-import { Creature, createDefaultPartyFollowInfo } from "@engine/module/Creature";
+import { Creature, createDefaultPartyFollowInfo } from "@engine/module/creature/Creature";
 import { GameObjectType } from "@core/enums/module/GameObjectType";
 // import { PartyManager } from "@engine/managers/PartyManager";
 import { GFFObject } from "@core/resource/GFFObject";

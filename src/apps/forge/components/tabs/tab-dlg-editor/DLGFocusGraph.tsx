@@ -3,6 +3,7 @@ import { formatDlgNodeLine, locStringIsEmpty } from "@apps/forge/dlg/dlgLocStrin
 import { buildFocusNeighborhood, type DLGNeighborhoodEdge } from "@apps/forge/dlg/dlgNeighborhood";
 import type { ForgeDLG } from "@apps/forge/dlg/ForgeDLG";
 import { DLG_NEIGHBOR_CAP, type ForgeDLGLink, type ForgeDLGNode } from "@apps/forge/dlg/ForgeDLGTypes";
+import type { DLGGraphLayout } from "@apps/forge/settings/forgeEditorsSettings";
 
 /**
  * Focus-graph: selected node plus inbound/outbound neighbors only.
@@ -16,8 +17,6 @@ const CARD_W = 280;
 const CARD_H = 220;
 const COL_GAP = 88;
 const ROW_GAP = 24;
-
-export type DLGGraphLayout = "horizontal" | "vertical";
 
 export interface DLGFocusGraphProps {
   dlg: ForgeDLG;

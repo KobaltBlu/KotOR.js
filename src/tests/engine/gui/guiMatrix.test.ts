@@ -2,7 +2,7 @@
  * @jest-environment node
  */
 import { afterEach, describe, expect, it, jest } from "@jest/globals";
-import { GuiGroup, GuiNode } from "@engine/gui/GuiNode";
+import { GUIGroup, GUINode } from "@engine/gui/GUINode";
 import {
   auditGuiMatrices,
   clearGuiMatrixDirty,
@@ -20,18 +20,18 @@ describe("guiMatrix", () => {
   });
 
   it("freezes a tree and newly added children via childadded", () => {
-    const root = new GuiGroup();
+    const root = new GUIGroup();
     freezeGuiTree(root);
     expect(root.matrixAutoUpdate).toBe(false);
 
-    const child = new GuiNode();
+    const child = new GUINode();
     expect(child.matrixAutoUpdate).toBe(true);
     root.add(child);
     expect(child.matrixAutoUpdate).toBe(false);
   });
 
   it("leaves matrixWorld stale until commit + flush", () => {
-    const root = new GuiGroup();
+    const root = new GUIGroup();
     freezeGuiObject(root);
     clearGuiMatrixDirty();
 
@@ -50,8 +50,8 @@ describe("guiMatrix", () => {
   });
 
   it("parent commit updates child world matrix on flush", () => {
-    const parent = new GuiGroup();
-    const child = new GuiGroup();
+    const parent = new GUIGroup();
+    const child = new GUIGroup();
     freezeGuiObject(parent);
     parent.add(child);
     clearGuiMatrixDirty();
@@ -66,7 +66,7 @@ describe("guiMatrix", () => {
   });
 
   it("audit warns on uncommitted transform writes", () => {
-    const root = new GuiGroup();
+    const root = new GUIGroup();
     freezeGuiObject(root);
     root.name = "audit-target";
     clearGuiMatrixDirty();
@@ -80,7 +80,7 @@ describe("guiMatrix", () => {
   });
 
   it("markGuiWorldDirty alone is cleared by flush", () => {
-    const obj = new GuiGroup();
+    const obj = new GUIGroup();
     freezeGuiObject(obj);
     clearGuiMatrixDirty();
     markGuiWorldDirty(obj);

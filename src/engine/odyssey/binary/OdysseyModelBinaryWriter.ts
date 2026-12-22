@@ -2,18 +2,18 @@
  * Binary save path for Odyssey models (MDL + MDX).
  *
  * - MDX: regenerated from parsed mesh vertex data via
- *   {@link OdysseyModelBinaryMdxWriter} (default), unless `preferSourceMdx`
+ *   {@link OdysseyModelBinaryMDXWriter} (default), unless `preferSourceMdx`
  *   returns the preserved `sourceMdx` bytes.
  * - MDL: with `preferSourceMdl` (the default) and the model's source bytes
  *   kept, those bytes are returned with their MDX sizes patched. Otherwise,
  *   or with no source, the MDL is written from the node graph by
- *   {@link OdysseyModelBinaryMdlWriter}.
+ *   {@link OdysseyModelBinaryMDLWriter}.
  */
 import type { OdysseyModelEngine } from "@core/enums/odyssey/OdysseyModelEngine";
 import type { OdysseyModel } from "@engine/odyssey/OdysseyModel";
 import { MDL_WRAPPER_SIZE } from "@engine/odyssey/binary/OdysseyModelBinaryLayout";
-import { OdysseyModelBinaryMdxWriter } from "@engine/odyssey/binary/OdysseyModelBinaryMdxWriter";
-import { OdysseyModelBinaryMdlWriter } from "@engine/odyssey/binary/OdysseyModelBinaryMdlWriter";
+import { OdysseyModelBinaryMDXWriter } from "@engine/odyssey/binary/OdysseyModelBinaryMDXWriter";
+import { OdysseyModelBinaryMDLWriter } from "@engine/odyssey/binary/OdysseyModelBinaryMDLWriter";
 import { prepareModelForBinary } from "@engine/odyssey/binary/prepareModelForBinary";
 
 export interface OdysseyModelBinaryBuffers {
@@ -59,7 +59,7 @@ export class OdysseyModelBinaryWriter {
     if (preferSourceMdx && model.sourceMdx?.length) {
       mdx = model.sourceMdx.slice();
     } else if (regenerateMdx || !useSourceMdl) {
-      mdx = OdysseyModelBinaryMdxWriter.write(model);
+      mdx = OdysseyModelBinaryMDXWriter.write(model);
     } else {
       mdx = new Uint8Array(0);
     }
@@ -71,7 +71,7 @@ export class OdysseyModelBinaryWriter {
         mdl = OdysseyModelBinaryWriter.patchWrapperMdxSize(mdl, mdx.length);
       }
     } else {
-      mdl = OdysseyModelBinaryMdlWriter.write(model, mdx.length);
+      mdl = OdysseyModelBinaryMDLWriter.write(model, mdx.length);
     }
     if (model.modelHeader && !preferSourceMdx) {
       model.modelHeader.mdxSize = mdx.length;

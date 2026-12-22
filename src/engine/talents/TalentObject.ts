@@ -1,5 +1,5 @@
 import { TalentObjectType } from "@engine/enums/engine/TalentObjectType";
-import type { GameObject } from "@engine/module/GameObject";
+import type { GameObject } from "@engine/module/game-object/GameObject";
 
 /**
  * TalentObject class.

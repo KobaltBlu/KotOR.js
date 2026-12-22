@@ -17,7 +17,7 @@ jest.mock('@engine/runtime/GameState', () => ({
 
 jest.mock('@engine/nwscript/NWScript', () => ({ NWScript: {} }));
 
-import { Door } from '@engine/module/Door';
+import { Door } from '@engine/module/door/Door';
 import { Waypoint } from '@engine/module/Waypoint';
 import { GFFObject } from '@core/resource/GFFObject';
 import { GFFField } from '@core/resource/GFFField';
@@ -25,7 +25,7 @@ import { GFFDataType } from '@core/enums/resource/GFFDataType';
 import { doorSerializer } from '@engine/module/serialization/DoorSerializer';
 import { waypointSerializer } from '@engine/module/serialization/WaypointSerializer';
 import { itemSerializer } from '@engine/module/serialization/ItemSerializer';
-import { readTag } from '@engine/module/serialization/gffHelpers';
+import { readTag } from '@engine/module/serialization/gffFields';
 
 function gffWithTag(tag: string, objectId: number): GFFObject {
   const gff = new GFFObject();

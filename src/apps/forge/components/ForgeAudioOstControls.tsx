@@ -1,6 +1,6 @@
 import React, { useState } from "react";
 import { ForgeDropdown } from "@apps/forge/components/ui";
-import { useEffectOnce } from "@apps/forge/helpers/UseEffectOnce";
+import { useEffectOnce } from "@apps/forge/helpers/useEffectOnce";
 import {
   AmbientMusicOstEntry,
   AudioPlayerOstStatePayload,

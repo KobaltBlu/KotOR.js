@@ -19,7 +19,7 @@ jest.mock('@engine/runtime/GameState', () => ({
   },
 }));
 
-jest.mock('@engine/module/GameObject', () => {
+jest.mock('@engine/module/game-object/GameObject', () => {
   // eslint-disable-next-line @typescript-eslint/no-require-imports
   const Gpu = require('@gpu');
   return {

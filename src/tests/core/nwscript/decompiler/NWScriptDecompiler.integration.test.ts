@@ -16,7 +16,7 @@ import {
   OP_MOVSP,
   OP_RETN,
   OP_RSADD,
-} from '@core/nwscript/NWScriptOPCodes';
+} from '@core/nwscript/nwscriptOpcodes';
 import { NWScriptDecompiler } from '@core/nwscript/decompiler/NWScriptDecompiler';
 
 function instruction(

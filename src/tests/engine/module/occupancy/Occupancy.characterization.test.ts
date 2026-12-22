@@ -29,7 +29,7 @@ jest.mock('@core/filesystem/ConfigClient', () => ({
 import { ModuleTriggerType } from '@core/enums/module/ModuleTriggerType';
 import { Trigger } from '@engine/module/Trigger';
 import { AreaEffect } from '@engine/module/AreaEffect';
-import { Encounter } from '@engine/module/Encounter';
+import { Encounter } from '@engine/module/encounter/Encounter';
 
 describe('occupancy characterization', () => {
   beforeEach(() => {

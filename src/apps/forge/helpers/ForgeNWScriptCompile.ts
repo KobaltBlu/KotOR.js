@@ -198,7 +198,7 @@ export async function resolveIncludesForNss(
   return resolved;
 }
 
-export type CompileNssSourceResult = {
+export type CompileNSSSourceResult = {
   ok: boolean;
   ncs?: Uint8Array;
   errors: any[];
@@ -213,7 +213,7 @@ export async function compileNssSource(
   rootSource: string,
   includeMapSeed: Map<string, string> = new Map(),
   target: NWScriptCompileTarget = getForgeScriptCompileTarget()
-): Promise<CompileNssSourceResult> {
+): Promise<CompileNSSSourceResult> {
   try {
     const includeMap = await resolveIncludesForNss(rootSource, includeMapSeed);
     const mergedCode = [[...includeMap.values()].join("\n"), rootSource].join("\n");
@@ -266,17 +266,17 @@ export async function compileNssSource(
   }
 }
 
-export interface BulkProjectNssFailure {
+export interface BulkProjectNSSFailure {
   relativePath: string;
   messages: string[];
 }
 
-export interface BulkProjectNssCompileOutcome {
+export interface BulkProjectNSSCompileOutcome {
   total: number;
   succeeded: number;
   failed: number;
   abortedReason?: string;
-  failures: BulkProjectNssFailure[];
+  failures: BulkProjectNSSFailure[];
   written: string[];
 }
 
@@ -308,7 +308,7 @@ async function mkdirParentOfProjectRelativeFile(projectRelTargetPath: string): P
 }
 
 /** Recursively enumerate `.nss`, compile with `{COMPILED_DIR}/` mirrored output. */
-export async function compileAllNssInProject(): Promise<BulkProjectNssCompileOutcome> {
+export async function compileAllNssInProject(): Promise<BulkProjectNSSCompileOutcome> {
   if (!ProjectFileSystem.hasRoot()) {
     return {
       total: 0,
@@ -339,7 +339,7 @@ export async function compileAllNssInProject(): Promise<BulkProjectNssCompileOut
   );
   nssPaths.sort();
 
-  const failures: BulkProjectNssFailure[] = [];
+  const failures: BulkProjectNSSFailure[] = [];
   const written: string[] = [];
   let succeeded = 0;
 
@@ -422,7 +422,7 @@ export async function compileAllNssInProject(): Promise<BulkProjectNssCompileOut
  */
 export async function compileAllNssBeforeModulePack(): Promise<{
   ok: boolean;
-  outcome: BulkProjectNssCompileOutcome;
+  outcome: BulkProjectNSSCompileOutcome;
 }> {
   try {
     await ForgeState.saveAllEditorTabs();
@@ -436,7 +436,7 @@ export async function compileAllNssBeforeModulePack(): Promise<{
 }
 
 /** Summarize a bulk compile failure for alerts / preview progress. */
-export function formatBulkNssCompileFailure(outcome: BulkProjectNssCompileOutcome): string {
+export function formatBulkNssCompileFailure(outcome: BulkProjectNSSCompileOutcome): string {
   if (outcome.abortedReason) {
     return outcome.abortedReason;
   }

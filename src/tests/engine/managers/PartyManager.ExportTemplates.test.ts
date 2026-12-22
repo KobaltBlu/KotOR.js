@@ -22,7 +22,7 @@ jest.mock('@engine/runtime/GameState', () => ({
   },
 }));
 
-jest.mock('@engine/module/Creature', () => ({
+jest.mock('@engine/module/creature/Creature', () => ({
   Creature: class {},
   createDefaultPartyFollowInfo: () => ({}),
 }));
@@ -31,11 +31,11 @@ jest.mock('@engine/module/guards/isCreature', () => ({ isCreature: () => false }
 jest.mock('@engine/loaders', () => ({ ResourceLoader: {} }));
 jest.mock('@core/filesystem/GameFileSystem', () => ({ GameFileSystem: {} }));
 jest.mock('@engine/save/CurrentGame', () => ({ CurrentGame: {} }));
-jest.mock('@engine/pathfinding/party-follow-path', () => ({
+jest.mock('@engine/pathfinding/PartyFollowPath', () => ({
   partyFollowPath: Object.assign(() => {}, { reset: jest.fn() }),
 }));
-jest.mock('@engine/pathfinding/open-walk-location', () => ({ findOpenWalkLocation: (): null => null }));
-jest.mock('@engine/combat/attack-range', () => ({ getPathPersonalSpace: () => 0.5 }));
+jest.mock('@engine/pathfinding/openWalkLocation', () => ({ findOpenWalkLocation: (): null => null }));
+jest.mock('@engine/combat/attackRange', () => ({ getPathPersonalSpace: () => 0.5 }));
 
 import { PartyManager } from '@engine/managers/PartyManager';
 

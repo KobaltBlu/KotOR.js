@@ -6,14 +6,14 @@ import {
   LevelUpAbilityIndex,
   createEmptyLevelStatRecord,
   type LevelStatRecord,
-} from '@engine/rules/level-up';
-import type { GffRoot } from '@engine/module/serialization/types';
+} from '@engine/rules/levelUp';
+import type { GFFRoot } from '@engine/module/serialization/types';
 
 /**
  * PC LvlStatList ↔ LevelStatRecord[].
  */
 export class LevelStatListSerializer {
-  static read(root: GffRoot): LevelStatRecord[] {
+  static read(root: GFFRoot): LevelStatRecord[] {
     if (!root.hasField('LvlStatList')) return [];
     const lvlList = root.getFieldByLabel('LvlStatList').getChildStructs?.() || [];
     const out: LevelStatRecord[] = [];

@@ -10,7 +10,7 @@ import {
   OP_MOVSP,
   OP_RETN,
   OP_RSADD,
-} from '@core/nwscript/NWScriptOPCodes';
+} from '@core/nwscript/nwscriptOpcodes';
 import { NWScriptControlFlowGraph } from '@core/nwscript/decompiler/NWScriptControlFlowGraph';
 import { NWScriptFunctionAnalyzer } from '@core/nwscript/decompiler/NWScriptFunctionAnalyzer';
 

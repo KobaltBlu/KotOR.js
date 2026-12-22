@@ -5,9 +5,9 @@ import { ActionStatus } from "@core/enums/actions/ActionStatus";
 import { ActionType } from "@core/enums/actions/ActionType";
 import { SkillType } from "@core/enums/nwscript/SkillType";
 import { GameState } from "@engine/runtime/GameState";
-import type { GameObject } from "@engine/module/GameObject";
+import type { GameObject } from "@engine/module/game-object/GameObject";
 import { Dice } from "@core/utility/Dice";
-import { queueMoveIntoUseRange } from "@engine/actions/use-range";
+import { queueMoveIntoUseRange } from "@engine/actions/useRange";
 
 import { isCreature } from "@engine/module/guards/isCreature";
 

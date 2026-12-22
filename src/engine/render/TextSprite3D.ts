@@ -1,12 +1,12 @@
 import { Node } from "@gpu/scene/Node";
 import { commitWorldTransform } from "@engine/render/worldMatrix";
 import { Box3, Color, Sphere, Vector3 } from "@math";
-import type { Area } from "@engine/module/Area";
-import type { GameObject } from "@engine/module/GameObject";
+import type { Area } from "@engine/module/area/Area";
+import type { GameObject } from "@engine/module/game-object/GameObject";
 import { IGUIControlText } from "@engine/interface/gui/IGUIControlText";
-import { GuiMaterial } from "@engine/gui/GuiMaterial";
+import { GUIMaterial } from "@engine/gui/GUIMaterial";
 import { createGuiMesh } from "@engine/gui/guiChrome";
-// import { createQuadElements as createIndicies } from "@engine/render/QuadIndices";
+// import { createQuadElements as createIndicies } from "@engine/render/quadIndices";
 import { TLKManager } from "@core/managers/TLKManager";
 import { TextureLoader } from "@engine/loaders/TextureLoader";
 import { TextureType } from "@core/enums/loaders/TextureType";
@@ -14,7 +14,7 @@ import { TextSprite3DType } from "@engine/enums/engine/TextSprite3DType";
 import { GUIFont } from "@engine/gui/GUIFont";
 import { GUIControlAlignment } from "@core/enums/gui/GUIControlAlignment";
 import { OdysseyTexture, isOdysseyTexture } from "@engine/render/odyssey/OdysseyTexture";
-import { GuiMesh, GuiTextGeometry } from "@engine/gui/GuiNode";
+import { GUIMesh, GUITextGeometry } from "@engine/gui/GUINode";
 
 const itemSize = 2
 const box = { min: [0, 0], max: [0, 0] }
@@ -102,13 +102,13 @@ export class TextSprite3D {
       text: text,
       alignment: GUIControlAlignment.HorizontalCenter | GUIControlAlignment.VerticalCenter, //9 //18 //17
       pulsing: 0,
-      geometry: new GuiTextGeometry(),
-      mesh: undefined as unknown as GuiMesh<GuiMaterial>,
-      material: undefined as unknown as GuiMaterial,
+      geometry: new GUITextGeometry(),
+      mesh: undefined as unknown as GUIMesh<GUIMaterial>,
+      material: undefined as unknown as GUIMaterial,
       texture: {} as OdysseyTexture,
     };
 
-    this.text.material = new GuiMaterial();
+    this.text.material = new GUIMaterial();
     this.text.material.name = 'TextSprite3D';
     this.text.material.defines = { BILLBOARD: '' };
     this.text.material.uniforms.diffuse.value = this.text.color;

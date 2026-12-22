@@ -15,7 +15,7 @@ import {
   OP_CPTOPSP,
   OP_CPTOPBP,
   OP_CONST,
-} from "@core/nwscript/NWScriptOPCodes";
+} from "@core/nwscript/nwscriptOpcodes";
 
 /**
  * STORE_STATE + following JMP: the linear span (JMP.next .. JMP target) is the **action thunk** —

@@ -8,7 +8,7 @@ import { TGALoader } from "@engine/loaders/TGALoader";
 import { OdysseyTexture, isOdysseyTexture } from "@engine/render/odyssey/OdysseyTexture";
 import { GameFileSystem } from "@core/filesystem/GameFileSystem";
 import { GameEngineType } from "@core/enums/engine";
-import { isUniformMaterial, type IUniformMaterial } from "@engine/gui/GuiMaterial";
+import { isUniformMaterial, type IUniformMaterial } from "@engine/gui/GUIMaterial";
 
 type onProgressCallback = (ref: ITextureLoaderQueuedRef, index: number, total: number) => void;
 

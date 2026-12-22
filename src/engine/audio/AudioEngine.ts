@@ -13,10 +13,10 @@ import { AudioPriorityGroup } from "@core/enums/audio/AudioPriorityGroup";
 import {
   OBSTRUCTION_REUSE_AGE_MS,
   OBSTRUCTION_REUSE_DIST,
-} from "@engine/pathfinding/path-blockage-weight";
+} from "@engine/pathfinding/pathBlockageWeight";
 import { GameEngineType } from "@core/enums/engine/GameEngineType";
 import { GameState } from "@engine/runtime/GameState";
-import { resolveLibraryAssetUrl } from "@engine/audio/LibraryAssetUrl";
+import { resolveLibraryAssetUrl } from "@engine/audio/libraryAssetUrl";
 import { AudioClock } from "@engine/audio/AudioClock";
 
 /** Set by webpack: the folder the KotOR.js library was loaded from. */

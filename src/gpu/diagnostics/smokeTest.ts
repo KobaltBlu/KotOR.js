@@ -5,7 +5,7 @@ import type { GPUContext } from '../core/GPUContext';
 import { Shader } from '../core/Shader';
 import { Texture } from '../core/Texture';
 import { GPUCamera } from '../render/GPUCamera';
-import { createFrameUniformsLayout, createObjectUniformsLayout } from '../render/StandardLayouts';
+import { createFrameUniformsLayout, createObjectUniformsLayout } from '../render/standardLayouts';
 import { resolveVertexLayout, type VertexAttributeSource } from '../render/VertexLayout';
 import { createShaderComposer, shaderSources } from '../shaders';
 

@@ -16,13 +16,13 @@ import { GFFStruct } from "@core/resource/GFFStruct";
 /** Stable path for the root panel (GFF RootNode). */
 export const GUI_ROOT_PATH = "root";
 
-export interface GuiOutlineNode {
+export interface GUIOutlineNode {
   path: string;
   tag: string;
   type: number;
   struct: GFFStruct;
   isRoot: boolean;
-  children: GuiOutlineNode[];
+  children: GUIOutlineNode[];
 }
 
 const CONTROL_TYPE_LABELS: Record<number, string> = {
@@ -192,32 +192,32 @@ function controlPathForIndex(index: number): string {
 /**
  * Build a parent/child tree from the flat CONTROLS list using Obj_Parent tags.
  */
-export function buildGuiOutline(gff: GFFObject | undefined): GuiOutlineNode | undefined {
+export function buildGuiOutline(gff: GFFObject | undefined): GUIOutlineNode | undefined {
   if (!gff?.RootNode) {
     return undefined;
   }
   const rootStruct = gff.RootNode;
   const rootTag = readGuiTag(rootStruct) || "ROOT";
-  const root: GuiOutlineNode = {
+  const root: GUIOutlineNode = {
     path: GUI_ROOT_PATH,
     tag: rootTag,
     type: readGuiControlType(rootStruct),
     struct: rootStruct,
     isRoot: true,
-    children: [] as GuiOutlineNode[],
+    children: [] as GUIOutlineNode[],
   };
 
   const controls = getGuiControlsList(rootStruct);
-  const nodes: GuiOutlineNode[] = controls.map((struct, index) => ({
+  const nodes: GUIOutlineNode[] = controls.map((struct, index) => ({
     path: controlPathForIndex(index),
     tag: readGuiTag(struct) || `control_${index}`,
     type: readGuiControlType(struct),
     struct,
     isRoot: false,
-    children: [] as GuiOutlineNode[],
+    children: [] as GUIOutlineNode[],
   }));
 
-  const byTag = new Map<string, GuiOutlineNode>();
+  const byTag = new Map<string, GUIOutlineNode>();
   byTag.set(rootTag.toLowerCase(), root);
   for (const node of nodes) {
     if (node.tag) {
@@ -240,9 +240,9 @@ export function buildGuiOutline(gff: GFFObject | undefined): GuiOutlineNode | un
 }
 
 export function findGuiOutlineNode(
-  root: GuiOutlineNode | undefined,
+  root: GUIOutlineNode | undefined,
   path: string | undefined,
-): GuiOutlineNode | undefined {
+): GUIOutlineNode | undefined {
   if (!root || path == null || path === "") {
     return undefined;
   }
@@ -263,7 +263,7 @@ export function findGuiOutlineNode(
 }
 
 export function findGuiOutlinePathByStruct(
-  root: GuiOutlineNode | undefined,
+  root: GUIOutlineNode | undefined,
   struct: GFFStruct | undefined,
 ): string | undefined {
   if (!root || !struct) {
@@ -298,12 +298,12 @@ export function canvasToGuiUiPoint(
   };
 }
 
-export function collectExpandedGuiPaths(root: GuiOutlineNode | undefined, selectedPath?: string): Set<string> {
+export function collectExpandedGuiPaths(root: GUIOutlineNode | undefined, selectedPath?: string): Set<string> {
   const expanded = new Set<string>([GUI_ROOT_PATH]);
   if (!root || !selectedPath || selectedPath === GUI_ROOT_PATH) {
     return expanded;
   }
-  const walk = (node: GuiOutlineNode, trail: string[]): boolean => {
+  const walk = (node: GUIOutlineNode, trail: string[]): boolean => {
     if (node.path === selectedPath) {
       for (const p of trail) {
         expanded.add(p);
@@ -401,7 +401,7 @@ export function nextGuiControlId(gff: GFFObject): number {
 /** / KotOR.js sentinel: no d-pad navigation target in this direction. */
 export const GUI_MOVETO_NONE = -1;
 
-export interface GuiMoveToTargetOption {
+export interface GUIMoveToTargetOption {
   id: number;
   tag: string;
   label: string;
@@ -422,8 +422,8 @@ export function readGuiControlId(struct: GFFStruct | undefined): number {
 export function listGuiMoveToTargets(
   gff: GFFObject | undefined,
   extraIds: number | number[] = [],
-): GuiMoveToTargetOption[] {
-  const options: GuiMoveToTargetOption[] = [
+): GUIMoveToTargetOption[] {
+  const options: GUIMoveToTargetOption[] = [
     { id: GUI_MOVETO_NONE, tag: "", label: "-1 · None" },
   ];
   const seen = new Set<number>([GUI_MOVETO_NONE]);
@@ -458,4 +458,4 @@ export function listGuiMoveToTargets(
 }
 
 export const GUI_MOVETO_DIRS = ["UP", "DOWN", "LEFT", "RIGHT"] as const;
-export type GuiMoveToDir = (typeof GUI_MOVETO_DIRS)[number];
+export type GUIMoveToDir = (typeof GUI_MOVETO_DIRS)[number];

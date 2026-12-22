@@ -1,5 +1,5 @@
-import type { GffRoot } from '@engine/module/serialization/types';
-import { readByte } from '@engine/module/serialization/gffHelpers';
+import type { GFFRoot } from '@engine/module/serialization/types';
+import { readByte } from '@engine/module/serialization/gffFields';
 
 export interface ItemInstanceOverlayFlags {
   hadDropable: boolean;
@@ -13,7 +13,7 @@ export interface ItemInstanceOverlayFlags {
  * structs. Captured before UTI merge so instance flags can be re-applied.
  */
 export class ItemInstanceOverlay {
-  static capture(root: GffRoot): ItemInstanceOverlayFlags {
+  static capture(root: GFFRoot): ItemInstanceOverlayFlags {
     const hadDropable = root.hasField('Dropable');
     const hadPickpocketable = root.hasField('Pickpocketable');
     return {

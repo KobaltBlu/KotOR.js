@@ -24,9 +24,9 @@ jest.mock("@core/filesystem/ConfigClient", () => ({
 
 // Load order matters: Trigger pulls in the GameObject graph before Door does.
 import "@engine/module/Trigger";
-import { Door } from "@engine/module/Door";
+import { Door } from "@engine/module/door/Door";
 import { MiniGamePlayer } from "@engine/module/minigame/MiniGamePlayer";
-import { makeGridWalkmesh } from "../odyssey/walkmesh-test-utils";
+import { makeGridWalkmesh } from "../../helpers/gridWalkmesh";
 
 /** Two rooms whose boxes both contain (5, 5); only the second has floor there. */
 function makeRooms(){

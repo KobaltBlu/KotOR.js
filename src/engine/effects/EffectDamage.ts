@@ -5,8 +5,8 @@ import {
   damageFlagsFromChannels,
   mitigateDamageAmount,
   sumDamageChannels,
-} from "@engine/combat/damage-mitigation";
-import { applyPartyDifficultyDamage } from "@engine/combat/diff-settings";
+} from "@engine/combat/damageMitigation";
+import { applyPartyDifficultyDamage } from "@engine/combat/difficultySettings";
 import { GameState } from "@engine/runtime/GameState";
 import { BitWise } from "@core/utility/BitWise";
 

@@ -1,6 +1,6 @@
 import React from "react";
 import { SectionContainer } from "@apps/forge/components/SectionContainer";
-import { TextureCanvas } from "@apps/forge/components/TextureCanvas/TextureCanvas";
+import { TextureCanvas } from "@apps/forge/components/texture-canvas/TextureCanvas";
 import * as KotOR from "@apps/forge/KotOR";
 import type { TabModelViewerState } from "@apps/forge/states/tabs";
 import { PropRow, TextProp } from "./ModelFields";

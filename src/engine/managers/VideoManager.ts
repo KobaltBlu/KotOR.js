@@ -2,7 +2,7 @@ import { BIKObject } from "@engine/video/BIKObject";
 import { GameState } from "@engine/runtime/GameState";
 import { EngineMode } from "@engine/enums/engine/EngineMode";
 import { AudioEngine } from "@engine/audio/AudioEngine";
-import { YUVFrame, computeBinkFrameLayout, binkChromaVisibleWidth } from "@engine/video/binkvideo";
+import { YUVFrame, computeBinkFrameLayout, binkChromaVisibleWidth } from "@engine/video/BinkVideoDecoder";
 import { MainMovies } from "@engine/games/kotor/menu/MainMovies";
 import { SoundMode } from "@core/enums/audio/SoundMode";
 import { EngineModeController } from '@engine/runtime/EngineModeController';

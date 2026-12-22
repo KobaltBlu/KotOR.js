@@ -1,7 +1,7 @@
 import type { ChromeWorldQuad } from "@engine/gui/chromeGeometry";
-import type { GuiChromeState } from "@engine/gui/GuiDrawState";
-import type { GuiMaterial } from "@engine/gui/GuiMaterial";
-import type { GuiMesh } from "@engine/gui/GuiNode";
+import type { GUIChromeState } from "@engine/gui/GUIDrawState";
+import type { GUIMaterial } from "@engine/gui/GUIMaterial";
+import type { GUIMesh } from "@engine/gui/GUINode";
 /**
  * IGUIControlChrome interface.
  *
@@ -26,7 +26,7 @@ export interface IGUIControlChrome {
   /** The nine frame / fill pieces in widget space (renderer-neutral; absent for custom fills). */
   quads?: ChromeWorldQuad[];
   /** Renderer-neutral chrome state (the material's uniform record). */
-  state?: GuiChromeState;
+  state?: GUIChromeState;
   /** Per-corner uv override for a single piece (TL, TR, BL, BR u/v pairs). */
   uvs?: ArrayLike<number>;
   /**
@@ -36,6 +36,6 @@ export interface IGUIControlChrome {
   edgeFade?: number;
   /** Seconds driving the edge noise. */
   time?: number;
-  material: GuiMaterial;
-  mesh: GuiMesh<GuiMaterial>;
+  material: GUIMaterial;
+  mesh: GUIMesh<GUIMaterial>;
 }

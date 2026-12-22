@@ -1,11 +1,13 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { useApp } from "@apps/debugger/context/AppContext";
-import { TopDownMap } from "@engine/debug/inspect/TopDownMap";
+import { TopDownMap } from "@apps/common/components/top-down-map/TopDownMap";
 import {
   DEFAULT_KIND_FILTERS,
   INSPECTOR_DEFAULT_OPEN,
   OVERVIEW_KIND_COLORS,
   OVERVIEW_KIND_LABELS,
+  OVERVIEW_PARTY_RING,
+  OVERVIEW_PC_COLOR,
   computeOverviewBounds,
   objectListToMapPins,
   worldToOverlayMapPoint,
@@ -304,6 +306,8 @@ export const SceneActivity: React.FC = () => {
             selectedId={selectedMapId}
             onSelect={onSelectPin}
             mapImage={mapImage}
+            playerColor={OVERVIEW_PC_COLOR}
+            partyRingColor={OVERVIEW_PARTY_RING}
           />
           <div className="scene-activity-count">{visibleMapPins.length} objects</div>
         </div>

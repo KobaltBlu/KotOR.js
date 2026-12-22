@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { BaseTabProps } from "@apps/forge/interfaces/BaseTabProps";
-import { useEffectOnce } from "@apps/forge/helpers/UseEffectOnce";
+import { useEffectOnce } from "@apps/forge/helpers/useEffectOnce";
 import { TabHexEditorState } from "@apps/forge/states/tabs/tab-hex-editor/TabHexEditorState";
 import { MenuBar, MenuItem } from "@apps/forge/components/common/MenuBar";
 import { ForgeButton, ForgeDialog, ForgeInput } from "@apps/forge/components/ui";

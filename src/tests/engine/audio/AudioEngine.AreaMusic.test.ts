@@ -15,7 +15,7 @@ jest.mock('@engine/runtime/GameState', () => ({
   },
 }));
 
-jest.mock('@engine/pathfinding/path-blockage-weight', () => ({
+jest.mock('@engine/pathfinding/pathBlockageWeight', () => ({
   OBSTRUCTION_REUSE_AGE_MS: 0xaf,
   OBSTRUCTION_REUSE_DIST: 0.5,
   getPathBlockageWeight: () => 0,

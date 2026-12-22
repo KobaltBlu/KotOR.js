@@ -1,8 +1,8 @@
 import { GameState } from "@engine/runtime/GameState";
-import type { GuiSolidQuad } from "@engine/gui/GuiDrawState";
+import type { GUISolidQuad } from "@engine/gui/GUIDrawState";
 import type { GUILabel, GUIListBox } from "@engine/gui";
 import { InGameDialog as K1_InGameDialog } from "@engine/games/kotor/menu/InGameDialog";
-import { GuiNode } from "@engine/gui/GuiNode";
+import { GUINode } from "@engine/gui/GUINode";
 
 /**
  * InGameDialog class.
@@ -15,7 +15,7 @@ import { GuiNode } from "@engine/gui/GuiNode";
  */
 
 /** The letterbox bars as plain draw data. */
-const LETTERBOX_SOLID: GuiSolidQuad = { color: { r: 0, g: 0, b: 0 }, opacity: 1, minX: -0.5, maxX: 0.5, minY: -0.5, maxY: 0.5 };
+const LETTERBOX_SOLID: GUISolidQuad = { color: { r: 0, g: 0, b: 0 }, opacity: 1, minX: -0.5, maxX: 0.5, minY: -0.5, maxY: 0.5 };
 
 export class InGameDialog extends K1_InGameDialog {
 
@@ -46,8 +46,8 @@ export class InGameDialog extends K1_InGameDialog {
         GameState.CutsceneManager.selectReplyAtIndex(index);
       }
 
-      this.topBar = new GuiNode();
-      this.bottomBar = new GuiNode();
+      this.topBar = new GUINode();
+      this.bottomBar = new GUINode();
 
       // Renderer-neutral: a solid black unit quad (scaled to the bar).
       this.topBar.userData.guiSolid = this.bottomBar.userData.guiSolid = LETTERBOX_SOLID;

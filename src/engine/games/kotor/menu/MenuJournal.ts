@@ -3,7 +3,7 @@ import { GameState } from "@engine/runtime/GameState";
 import { JournalEntry } from "@engine/world/JournalEntry";
 import { GameMenu } from "@engine/gui";
 import type { GUIListBox, GUILabel, GUIButton, GUIControl } from "@engine/gui";
-import type { GuiRGB } from "@engine/gui/guiTextPalette";
+import type { GUIRGB } from "@engine/gui/guiTextPalette";
 
 enum JournalSort {
   RECIEVED = 0,
@@ -27,7 +27,7 @@ const STRREF_MODE_COMPLETED = 32177;
 const STRREF_SORT           = 42566;
 
 /** KotOR marks quests added or updated since the player last looked in purple. */
-const NEW_QUEST_COLOUR: GuiRGB = { r: 0.95, g: 0, b: 0.85 };
+const NEW_QUEST_COLOUR: GUIRGB = { r: 0.95, g: 0, b: 0.85 };
 const NEW_QUEST_BORDER_ALPHA = 0.5;
 
 /**
@@ -159,7 +159,7 @@ export class MenuJournal extends GameMenu {
   }
 
   /** Border and highlight of a quest added or updated since the player last looked. */
-  protected newQuestColour(): GuiRGB {
+  protected newQuestColour(): GUIRGB {
     return NEW_QUEST_COLOUR;
   }
 

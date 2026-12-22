@@ -1,5 +1,5 @@
 import { Vector3 } from "@math";
-import { canUseForcePowersByAIState } from "@engine/module/creature/ai-state";
+import { canUseForcePowersByAIState } from "@engine/module/creature/aiState";
 import { Action } from "@engine/actions/Action";
 import { SpellCastInstance } from "@engine/combat";
 import {
@@ -7,17 +7,17 @@ import {
   getSpellConjureAnimState,
   INSTANT_CAST_ANIM,
   INSTANT_CAST_PAUSE_MS,
-} from "@engine/combat/spell-cast-anims";
-import { passesSpellKnownGate, canTargetSpellCastByPerception } from "@engine/combat/spell-cast-gates";
-import { shouldBindSpellCastToCaster } from "@engine/combat/spell-self-target";
-import { ExcitedDurationRow } from "@engine/combat/combat-engagement";
+} from "@engine/combat/spellCastAnims";
+import { passesSpellKnownGate, canTargetSpellCastByPerception } from "@engine/combat/spellCastGates";
+import { shouldBindSpellCastToCaster } from "@engine/combat/spellSelfTarget";
+import { ExcitedDurationRow } from "@engine/combat/combatEngagement";
 import { ActionParameterType } from "@core/enums/actions/ActionParameterType";
 import { ActionStatus } from "@core/enums/actions/ActionStatus";
 import { ActionType } from "@core/enums/actions/ActionType";
 import { GameObjectConstant } from "@core/enums/module/GameObjectConstant";
 import { GameState } from "@engine/runtime/GameState";
-import type { Creature } from "@engine/module/Creature";
-import type { GameObject } from "@engine/module/GameObject";
+import type { Creature } from "@engine/module/creature/Creature";
+import type { GameObject } from "@engine/module/game-object/GameObject";
 import { isCreature } from "@engine/module/guards/isCreature";
 import { isGameObject } from "@engine/module/guards/isGameObject";
 

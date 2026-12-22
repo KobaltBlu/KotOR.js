@@ -10,9 +10,9 @@ import { describe, expect, it, jest } from '@jest/globals';
 jest.mock('@engine/runtime/GameState', () => ({ GameState: {} }));
 
 import { CreatureEquipmentService } from '@engine/module/creature/CreatureEquipmentService';
-import { checkProficienciesPure } from '@engine/menu/action-menu-usable-pure';
+import { checkProficienciesPure } from '@engine/menu/actionMenuItemRules';
 import { createTestRuntimeContext } from '@engine/runtime/context';
-import { getItemEquipCanUse } from '@engine/games/equipment-menu-utils';
+import { getItemEquipCanUse } from '@engine/games/equipmentMenu';
 import { ActionEquipItem } from '@engine/actions/ActionEquipItem';
 import { ActionParameterType } from '@core/enums/actions/ActionParameterType';
 import { ActionStatus } from '@core/enums/actions/ActionStatus';

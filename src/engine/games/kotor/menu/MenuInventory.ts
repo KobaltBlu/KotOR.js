@@ -1,7 +1,7 @@
 import { GameMenu } from "@engine/gui";
 import type { GUIListBox, GUILabel, GUIButton } from "@engine/gui";
 import { Item } from "@engine/module/Item";
-import { GUIInventoryItem } from "@engine/gui/protoitem/GUIInventoryItem";
+import { GUIInventoryItem } from "@engine/gui/proto-item/GUIInventoryItem";
 import { GameState } from "@engine/runtime/GameState";
 import {
   clearInventoryItemNewFlag,
@@ -14,7 +14,7 @@ import {
   setCurrentInventoryFilter,
   type InventoryListNode,
   unwrapInventoryListNode,
-} from "@engine/games/inventory-menu-utils";
+} from "@engine/games/inventoryMenu";
 import { TLK_ITEM_USE_COMBAT_ROUND } from "@engine/module/Item";
 
 /** Tutorial window shown when the inventory opens. */

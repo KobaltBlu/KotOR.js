@@ -7,16 +7,16 @@ import type { GUILabel, GUIButton, GUICheckBox, GUIProgressBar } from "@engine/g
 import { TextureLoader } from "@engine/loaders";
 import { OdysseyTexture } from "@engine/render/odyssey/OdysseyTexture";
 import { Vector3 } from "@math";
-import type { GuiSprite } from "@engine/gui/GuiDrawState";
+import type { GUISprite } from "@engine/gui/GUIDrawState";
 import { Anchor } from "@core/enums/gui/Anchor";
 import { SSFType } from "@core/enums/resource/SSFType";
 import { TalentObject } from "@engine/talents";
 import { AutoPauseState } from "@engine/enums/engine/AutoPauseState";
 import { KeyMapAction } from "@core/enums/controls/KeyMapAction";
-import type { GameObject } from "@engine/module/GameObject";
+import type { GameObject } from "@engine/module/game-object/GameObject";
 import { isCreature } from "@engine/module/guards/isCreature";
 import { isGameObject } from "@engine/module/guards/isGameObject";
-import { getClientCombatMode } from "@engine/combat/combat-engagement";
+import { getClientCombatMode } from "@engine/combat/combatEngagement";
 import {
   TARGET_MENU_EDGE,
   applyActionIconEnabled as applyActionIconEnabledUtil,
@@ -32,10 +32,10 @@ import {
   type TargetMenuBounds,
   type TargetMenuGutters,
   type TargetMenuPoint,
-} from "@engine/games/ingame-overlay-utils";
+} from "@engine/games/ingameOverlay";
 import { MobileHud } from "@engine/games/mobile-hud/MobileHud";
 import { XboxHud } from "@engine/games/xbox-hud/XboxHud";
-import { GuiNode } from "@engine/gui/GuiNode";
+import { GUINode } from "@engine/gui/GUINode";
 import { partyVitalityFill } from "@engine/gui/partyVitalityFill";
 
 const TLK_TOOLTIP_FULL_HEALTH = 42498;
@@ -212,9 +212,9 @@ export class InGameOverlay extends GameMenu {
   miniMap: LBL_MapView;
 
   /** The target name plate's direction arrow: a plain node carrying {@link namePlateArrowSprite}. */
-  namePlateArrow: GuiNode;
+  namePlateArrow: GUINode;
   /** Its draw data; the texture flips between the friendly and hostile arrow. */
-  readonly namePlateArrowSprite: GuiSprite = { texture: 'friendlyarrow', color: { r: 1, g: 1, b: 1 }, opacity: 1, minX: -0.5, maxX: 0.5, minY: -0.5, maxY: 0.5 };
+  readonly namePlateArrowSprite: GUISprite = { texture: 'friendlyarrow', color: { r: 1, g: 1, b: 1 }, opacity: 1, minX: -0.5, maxX: 0.5, minY: -0.5, maxY: 0.5 };
 
   /** GUI layout gaps / width from GUI init. */
   targetMenuLayout: TargetMenuLayout;
@@ -548,7 +548,7 @@ export class InGameOverlay extends GameMenu {
         preloadTexturesMap.set(texture, tex);
       }
 
-      this.namePlateArrow = new GuiNode();
+      this.namePlateArrow = new GUINode();
       this.namePlateArrow.userData.guiSprite = this.namePlateArrowSprite;
       this.namePlateArrow.scale.x = 32;
       this.namePlateArrow.scale.y = 32;
@@ -1317,7 +1317,7 @@ export class InGameOverlay extends GameMenu {
     this.UpdateTargetUIPanels();
     this.UpdateSelfUIPanels(delta);
     this.UpdateHUDNotificationIcons(delta);
-    const timingBar = GameState.GuiTimingBarManager;
+    const timingBar = GameState.GUITimingBarManager;
     if(timingBar?.isActive()){
       // only shows the bar for the client-controlled creature.
       const ownerId = timingBar.ownerId;

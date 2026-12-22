@@ -1,6 +1,6 @@
-import { GameObject } from "@engine/module/GameObject";
+import { GameObject } from "@engine/module/game-object/GameObject";
 import { GpuOdysseyModel } from "@engine/render/gpu/GpuOdysseyModel";
-import type { Creature } from "@engine/module/Creature";
+import type { Creature } from "@engine/module/creature/Creature";
 import { BaseItem } from "@engine/items/BaseItem";
 import { EffectDisguise } from "@engine/effects/EffectDisguise";
 import { WeaponWield } from "@core/enums/combat/WeaponWield";
@@ -32,20 +32,20 @@ import { GameEngineType } from "@core/enums/engine/GameEngineType";
 import { ActionParameterType, ActionType, GameEffectDurationType, ModuleCreatureAnimState, SkillType } from "@core/enums";
 import { CombatActionType } from "@core/enums/combat/CombatActionType";
 import { CombatRoundAction, SpellCastInstance } from "@engine/combat";
-import { castAmmunitionProjectile } from "@engine/combat/combat-projectile";
-import { isGrenadeItemType } from "@engine/combat/item-cast-grenade";
-import { resolveItemCastTiming } from "@engine/combat/item-cast-timing";
-import { setClientCombatMode } from "@engine/combat/combat-engagement";
+import { castAmmunitionProjectile } from "@engine/combat/CombatProjectile";
+import { isGrenadeItemType } from "@engine/combat/itemCastGrenade";
+import { resolveItemCastTiming } from "@engine/combat/itemCastTiming";
+import { setClientCombatMode } from "@engine/combat/combatEngagement";
 import {
   calculateLastSpellProjectileTimeMs,
   resolveSpellProjectilePathType,
   shouldDelaySpellImpactToLanding,
-} from "@engine/combat/spell-projectile-time";
+} from "@engine/combat/spellProjectileTime";
 import {
   applyDecrementUses,
   getUsedActivePropertyUsesLeft,
   canTargetItemCastByPerception,
-} from "@engine/combat/item-property-uses";
+} from "@engine/combat/itemPropertyUses";
 import type { SWWeaponSound } from "@engine/rules/SWWeaponSound";
 
 import { isCreature } from "@engine/module/guards/isCreature";

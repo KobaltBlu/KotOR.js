@@ -19,7 +19,7 @@ jest.mock('@engine/nwscript/NWScript', () => ({ NWScript: {} }));
 
 import { Vector3 } from '@math';
 import { Trigger } from '@engine/module/Trigger';
-import { getUseRange } from '@engine/actions/use-range';
+import { getUseRange } from '@engine/actions/useRange';
 
 /** A 2 m square mine centred on (10, 0). */
 function makeMine(): Trigger {

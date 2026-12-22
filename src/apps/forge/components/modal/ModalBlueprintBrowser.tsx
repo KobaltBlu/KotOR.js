@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef, useCallback } from "react";
 import { BaseModalProps } from "@apps/forge/interfaces/modal/BaseModalProps";
 import { ForgeButton, ForgeDialog } from "@apps/forge/components/ui";
-import { useEffectOnce } from "@apps/forge/helpers/UseEffectOnce";
+import { useEffectOnce } from "@apps/forge/helpers/useEffectOnce";
 import {
   BLUEPRINT_TYPE_LABELS,
   BlueprintDetails,

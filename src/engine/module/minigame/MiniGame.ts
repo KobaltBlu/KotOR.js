@@ -9,7 +9,7 @@ import type { MiniGameObstacle } from "@engine/module/minigame/MiniGameObstacle"
 import type { MiniGamePlayer } from "@engine/module/minigame/MiniGamePlayer";
 import { getDefaultRuntimeContext } from "@engine/runtime/context";
 import { MiniGameTrack } from "@engine/module/minigame/MiniGameTrack";
-import type { GameObject } from "@engine/module/GameObject";
+import type { GameObject } from "@engine/module/game-object/GameObject";
 import { AudioEngine } from "@engine/audio/AudioEngine";
 import { AudioLoader } from "@engine/audio/AudioLoader";
 import { AmbientAudioEmitter } from "@engine/audio/AmbientAudioEmitter";

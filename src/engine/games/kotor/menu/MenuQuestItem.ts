@@ -1,14 +1,14 @@
 import { GameState } from "@engine/runtime/GameState";
 import { GameMenu } from "@engine/gui";
 import type { GUIListBox, GUILabel, GUIButton } from "@engine/gui";
-import { GUIInventoryItem } from "@engine/gui/protoitem/GUIInventoryItem";
+import { GUIInventoryItem } from "@engine/gui/proto-item/GUIInventoryItem";
 import { Item } from "@engine/module/Item";
 import {
   InventoryFilter,
   checkInventoryFilter,
   type InventoryListNode,
   unwrapInventoryListNode,
-} from "@engine/games/inventory-menu-utils";
+} from "@engine/games/inventoryMenu";
 
 /**
  * MenuQuestItem class.

@@ -2,7 +2,7 @@ import { GFFDataType } from '@core/enums/resource/GFFDataType';
 import { GFFField } from '@core/resource/GFFField';
 import type { GFFStruct } from '@core/resource/GFFStruct';
 import type { GameEvent } from '@engine/events/GameEvent';
-import type { GffRoot } from '@engine/module/serialization/types';
+import type { GFFRoot } from '@engine/module/serialization/types';
 
 export interface EventQueueHost {
   eventQueue: GameEvent[];
@@ -28,7 +28,7 @@ export class EventQueueSerializer {
 
   static deserialize(
     target: EventQueueHost | GameEvent[],
-    root: GffRoot,
+    root: GFFRoot,
     eventFromStruct: EventFromStruct,
   ): void {
     const eventQueue = Array.isArray(target) ? target : target.eventQueue;

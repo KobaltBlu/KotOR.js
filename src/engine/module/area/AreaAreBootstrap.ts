@@ -2,7 +2,7 @@ import { ScriptHook } from "@core/enums/module/ScriptHook";
 import { AreaMapSerializer } from "@engine/module/serialization/AreaMapSerializer";
 import { AreaRoom } from "@engine/module/area/AreaRoom";
 import { MiniGame } from "@engine/module/minigame/MiniGame";
-import type { Area, AreaScriptKeys } from "@engine/module/Area";
+import type { Area, AreaScriptKeys } from "@engine/module/area/Area";
 import {
   getDefaultAreaLoadContext,
   type AreaLoadContext,

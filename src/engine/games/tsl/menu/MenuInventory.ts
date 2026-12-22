@@ -3,13 +3,13 @@ import { GameState } from "@engine/runtime/GameState";
 import { GameMenu } from "@engine/gui";
 import type { GUILabel, GUIButton, GUIListBox } from "@engine/gui";
 import { MenuInventory as K1_MenuInventory } from "@engine/games/kotor/menu/MenuInventory";
-import { GUIInventoryItem } from "@engine/gui/protoitem/GUIInventoryItem";
+import { GUIInventoryItem } from "@engine/gui/proto-item/GUIInventoryItem";
 import {
   InventoryFilter,
   getCurrentInventoryFilter,
   setCurrentInventoryFilter,
   type InventoryListNode,
-} from "@engine/games/inventory-menu-utils";
+} from "@engine/games/inventoryMenu";
 
 /** COLOR_YELLOW for active K2 filter buttons. */
 const FILTER_COLOR_YELLOW = { r: 1, g: 1, b: 0 };

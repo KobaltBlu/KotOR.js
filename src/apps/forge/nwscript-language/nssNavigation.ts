@@ -16,12 +16,12 @@ import {
   uniqueDefinitions,
   type EngineApiModel,
   type EngineSymbol,
-  type NssPosition,
-  type NssRange,
+  type NSSPosition,
+  type NSSRange,
 } from "./engineApiModel";
-import { nssEditorApi } from "./nssEditorApi";
+import { nssEditorApi } from "./NSSEditorApi";
 import { documentResref, modelForEditor } from "./nssIntelliSense";
-import type { NssEditorTabLike, NssLanguageHost } from "./nssLanguageHost";
+import type { NSSEditorTabLike, NSSLanguageHost } from "./nssLanguageHost";
 import { identifierOffsets, includeFromLine, resolveLocalIdentifier, type LocalIdentifier } from "./nssScan";
 
 const LANGUAGE_ID = "nwscript";
@@ -29,7 +29,7 @@ const NSS_SCHEME = "forge-nss";
 
 interface IdentifierTarget {
   name: string;
-  range: NssRange;
+  range: NSSRange;
   symbols: EngineSymbol[];
   local?: LocalIdentifier;
 }
@@ -45,7 +45,7 @@ export function resrefFromUri(uri: monacoEditor.Uri): string | undefined {
   return base.replace(/\.nss$/i, "") || undefined;
 }
 
-function toMonacoRange(range: NssRange): monacoEditor.Range {
+function toMonacoRange(range: NSSRange): monacoEditor.Range {
   return new monacoEditor.Range(
     range.start.line,
     range.start.column,
@@ -54,11 +54,11 @@ function toMonacoRange(range: NssRange): monacoEditor.Range {
   );
 }
 
-function toNssPosition(position: monacoEditor.Position): NssPosition {
+function toNssPosition(position: monacoEditor.Position): NSSPosition {
   return { line: position.lineNumber, column: position.column };
 }
 
-function offsetToNssPosition(model: monacoEditor.editor.ITextModel, offset: number): NssPosition {
+function offsetToNssPosition(model: monacoEditor.editor.ITextModel, offset: number): NSSPosition {
   const pos = model.getPositionAt(offset);
   return { line: pos.lineNumber, column: pos.column };
 }
@@ -81,12 +81,12 @@ function includeAtPosition(
 function resolveIdentifierTarget(
   model: monacoEditor.editor.ITextModel,
   position: monacoEditor.Position,
-  host: NssLanguageHost,
+  host: NSSLanguageHost,
 ): IdentifierTarget | undefined {
   const word = model.getWordAtPosition(position);
   if (!word) return undefined;
 
-  const range: NssRange = {
+  const range: NSSRange = {
     start: { line: position.lineNumber, column: word.startColumn },
     end: { line: position.lineNumber, column: word.endColumn },
   };
@@ -118,7 +118,7 @@ function resolveIdentifierTarget(
 function locationForSymbol(
   model: monacoEditor.editor.ITextModel,
   symbol: EngineSymbol,
-  host: NssLanguageHost,
+  host: NSSLanguageHost,
 ): monacoEditor.languages.Location | undefined {
   if (!symbol.definition) return undefined;
   const current = documentResref(model, host);
@@ -131,7 +131,7 @@ function locationForSymbol(
   };
 }
 
-function revealInTab(tab: NssEditorTabLike, range: NssRange): void {
+function revealInTab(tab: NSSEditorTabLike, range: NSSRange): void {
   tab.show();
   if (tab.editor) {
     tab.editor.revealLineInCenter(range.start.line);
@@ -140,17 +140,17 @@ function revealInTab(tab: NssEditorTabLike, range: NssRange): void {
   }
 }
 
-function isNssFileTab(tab: NssEditorTabLike, resref: string): boolean {
+function isNssFileTab(tab: NSSEditorTabLike, resref: string): boolean {
   const tabResref = String(tab.file?.resref || "").toLowerCase();
   const tabExt = String(tab.file?.ext || "nss").toLowerCase();
   return tabResref === resref.toLowerCase() && tabExt === "nss";
 }
 
-function findNssTab(host: NssLanguageHost, resref: string): NssEditorTabLike | undefined {
+function findNssTab(host: NSSLanguageHost, resref: string): NSSEditorTabLike | undefined {
   return host.listNssTabs().find((tab) => isNssFileTab(tab, resref));
 }
 
-function waitForTab(host: NssLanguageHost, resref: string, timeoutMs = 4000): Promise<NssEditorTabLike | undefined> {
+function waitForTab(host: NSSLanguageHost, resref: string, timeoutMs = 4000): Promise<NSSEditorTabLike | undefined> {
   const existing = findNssTab(host, resref);
   if (existing?.editor) return Promise.resolve(existing);
 
@@ -172,7 +172,7 @@ function waitForTab(host: NssLanguageHost, resref: string, timeoutMs = 4000): Pr
   });
 }
 
-async function openNssAt(host: NssLanguageHost, resref: string, range: NssRange): Promise<void> {
+async function openNssAt(host: NSSLanguageHost, resref: string, range: NSSRange): Promise<void> {
   const existing = findNssTab(host, resref);
   if (existing) {
     revealInTab(existing, range);
@@ -198,7 +198,7 @@ function modelForText(
   return nssEditorApi.getModel(text, resref, includes ?? new Map(), `ref|${resref}|${text.length}|${[...(includes?.keys() ?? [])].join(",")}`);
 }
 
-function offsetToPosition(text: string, offset: number): NssPosition {
+function offsetToPosition(text: string, offset: number): NSSPosition {
   let line = 1;
   let column = 1;
   for (let i = 0; i < offset && i < text.length; i += 1) {
@@ -213,7 +213,7 @@ function offsetToPosition(text: string, offset: number): NssPosition {
 }
 
 async function collectReferenceFiles(
-  host: NssLanguageHost,
+  host: NSSLanguageHost,
   sourceModel: monacoEditor.editor.ITextModel,
 ): Promise<Array<{ text: string; resref: string; path?: string; model?: monacoEditor.editor.ITextModel }>> {
   const files = new Map<string, { text: string; resref: string; path?: string; model?: monacoEditor.editor.ITextModel }>();
@@ -249,7 +249,7 @@ async function collectReferenceFiles(
 async function collectReferences(
   target: IdentifierTarget,
   sourceModel: monacoEditor.editor.ITextModel,
-  host: NssLanguageHost,
+  host: NSSLanguageHost,
   includeDeclaration: boolean,
 ): Promise<monacoEditor.languages.Location[]> {
   if (target.local) {
@@ -311,12 +311,12 @@ async function collectReferences(
   return references;
 }
 
-export function registerNssNavigation(host: NssLanguageHost): void {
+export function registerNssNavigation(host: NSSLanguageHost): void {
   monacoEditor.editor.registerEditorOpener({
     openCodeEditor: async (_source, resource, selection) => {
       const resref = resrefFromUri(resource);
       if (!resref) return false;
-      const range: NssRange = !selection
+      const range: NSSRange = !selection
         ? { start: { line: 1, column: 1 }, end: { line: 1, column: 1 } }
         : "startLineNumber" in selection
           ? {
@@ -415,7 +415,7 @@ export function registerNssNavigation(host: NssLanguageHost): void {
 
       const locations = await collectReferences(target, model, host, true);
       const edits: monacoEditor.languages.IWorkspaceTextEdit[] = [];
-      const projectPatches = new Map<string, { replacements: NssRange[] }>();
+      const projectPatches = new Map<string, { replacements: NSSRange[] }>();
       const projectFiles = await host.listProjectNss();
 
       for (const location of locations) {

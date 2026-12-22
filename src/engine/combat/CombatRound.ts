@@ -1,6 +1,6 @@
-import type { Creature } from "@engine/module/Creature";
+import type { Creature } from "@engine/module/creature/Creature";
 import type { Item } from "@engine/module/Item";
-import type { GameObject } from "@engine/module/GameObject";
+import type { GameObject } from "@engine/module/game-object/GameObject";
 import { GFFStruct } from "@core/resource/GFFStruct";
 import { Dice } from "@core/utility/Dice";
 import { OdysseyModelAnimation } from "@engine/odyssey";
@@ -24,29 +24,29 @@ import { TextSprite3D } from "@engine/render/TextSprite3D";
 import { CombatAttackData } from "@engine/combat/CombatAttackData";
 import type { CombatRoundAction } from "@engine/combat/CombatRoundAction";
 import { CombatRoundAction as CombatRoundActionClass } from "@engine/combat/CombatRoundAction";
-import { queueAttackActions } from "@engine/combat/queue-attack-actions";
-import { duelLog, duelWho } from "@engine/combat/duel-debug";
-import { resolveChoreographedState, resolveCreatureCombatMeleeAnimation } from "@engine/combat/combat-dueling";
-import { shouldEndRoundOnPauseExpiry, shouldSnapCombatReady } from "@engine/combat/combat-round-pause";
-import { getProjectileImpactPosition, spawnCombatProjectile } from "@engine/combat/combat-projectile";
-import { getPathPersonalSpace } from "@engine/combat/attack-range";
+import { queueAttackActions } from "@engine/combat/attackActionQueue";
+import { duelLog, duelWho } from "@engine/combat/duelDebug";
+import { resolveChoreographedState, resolveCreatureCombatMeleeAnimation } from "@engine/combat/combatDueling";
+import { shouldEndRoundOnPauseExpiry, shouldSnapCombatReady } from "@engine/combat/combatRoundPause";
+import { getProjectileImpactPosition, spawnCombatProjectile } from "@engine/combat/CombatProjectile";
+import { getPathPersonalSpace } from "@engine/combat/attackRange";
 import {
   spawnWorldImpactVfx,
   VFX_COM_BLASTER_IMPACT_GROUND,
-} from "@engine/combat/ranged-impact-vfx";
-import { hasVisualLos } from "@engine/pathfinding/visual-los";
+} from "@engine/combat/rangedImpactVfx";
+import { hasVisualLos } from "@engine/pathfinding/visualLos";
 import { GameState } from "@engine/runtime/GameState";
-import { getAttackEffectBonus } from "@engine/effects/effect-bonuses";
+import { getAttackEffectBonus } from "@engine/effects/effectBonuses";
 import { AutoPauseState } from "@engine/enums/engine/AutoPauseState";
 import { GFFField } from "@core/resource/GFFField";
 import { GFFDataType } from "@core/enums/resource/GFFDataType";
 import { GameObjectConstant } from "@core/enums/module/GameObjectConstant";
 import type { TalentFeat } from "@engine/talents";
-import { formatAttackSummaryFeedback, AttackSummaryStrRef } from "@engine/combat/attack-summary-feedback";
+import { formatAttackSummaryFeedback, AttackSummaryStrRef } from "@engine/combat/attackSummaryFeedback";
 import {
   lookupCombatObjectById,
   normalizeCombatObjectId,
-} from "@engine/combat/resolve-combat-object-id";
+} from "@engine/combat/combatObjectId";
 import { Vector3 } from "@math";
 
 import { isCreature } from "@engine/module/guards/isCreature";

@@ -1,4 +1,4 @@
-import type { PadButton, PadFamily } from "@engine/controls/gamepad-glyphs";
+import type { PadButton, PadFamily } from "@engine/controls/gamepadGlyphs";
 import { PAD_OVERLAY_RENDER_ORDER, PadOverlayLayer } from "@engine/controls/PadOverlayLayer";
 import { guiTextPalette } from "@engine/gui/guiTextPalette";
 

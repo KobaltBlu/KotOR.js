@@ -20,15 +20,15 @@ import {
   type EngineParameter,
   type EngineSymbol,
 } from "./engineApiModel";
-import { nssEditorApi } from "./nssEditorApi";
-import type { NssLanguageHost } from "./nssLanguageHost";
+import { nssEditorApi } from "./NSSEditorApi";
+import type { NSSLanguageHost } from "./nssLanguageHost";
 import { NSS_CONTROL_SNIPPETS, NSS_KEYWORDS } from "./nssSnippets";
 
 const LANGUAGE_ID = "nwscript";
 
 export function documentResref(
   model: monacoEditor.editor.ITextModel,
-  host: NssLanguageHost,
+  host: NSSLanguageHost,
 ): string {
   const tab = host.findTabForModel(model);
   const resref = tab?.file?.resref;
@@ -40,7 +40,7 @@ export function documentResref(
 
 export function modelForEditor(
   model: monacoEditor.editor.ITextModel,
-  host: NssLanguageHost,
+  host: NSSLanguageHost,
 ): EngineApiModel {
   const tab = host.findTabForModel(model);
   const resref = documentResref(model, host);
@@ -164,7 +164,7 @@ function canAcceptArgument(fn: EngineFunction, argumentIndex: number): boolean {
     : argumentIndex < fn.parameters.length;
 }
 
-export function registerNssIntelliSense(host: NssLanguageHost): void {
+export function registerNssIntelliSense(host: NSSLanguageHost): void {
   monacoEditor.languages.registerCompletionItemProvider(LANGUAGE_ID, {
     triggerCharacters: ["."],
     provideCompletionItems: (model) => {

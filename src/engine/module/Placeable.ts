@@ -9,14 +9,14 @@ import { resolveCreatureAnimation } from "@engine/module/animation/resolveCreatu
 import type { CreatureAnimationContext } from "@engine/module/animation/CreatureAnimationContext";
 import { GFFDataType } from "@core/enums/resource/GFFDataType";
 import { GameState } from "@engine/runtime/GameState";
-import { findKeyForLock, removeUsedKey } from "@engine/module/lock-key";
+import { findKeyForLock, removeUsedKey } from "@engine/module/lockKey";
 import { getDefaultRuntimeContext } from "@engine/runtime/context";
 import { SSFType } from "@core/enums/resource/SSFType";
 import type { SWAnimation } from "@engine/rules/SWAnimation";
 import { NWScript } from "@engine/nwscript/NWScript";
 import { NWScriptInstance } from "@engine/nwscript/NWScriptInstance";
 import { NWScriptEvent } from "@engine/nwscript/events";
-import { ExcitedDurationRow } from "@engine/combat/combat-engagement";
+import { ExcitedDurationRow } from "@engine/combat/combatEngagement";
 import { OdysseyModel, OdysseyWalkMesh } from "@engine/odyssey";
 import { CExoLocString } from "@core/resource/CExoLocString";
 import { DLGObject } from "@engine/dialog/DLGObject";
@@ -28,7 +28,7 @@ import { ResourceTypes } from "@core/resource/ResourceTypes";
 import { GameModels } from "@engine/render/gpu/GameModels";
 import { freezeWorldContainer } from "@engine/render/worldMatrix";
 import { SWPlaceableAppearance } from "@engine/rules/SWPlaceableAppearance";
-import { composeObjectWalkmeshLocalToWorld } from "@engine/pathfinding/door-walkmesh-matrix";
+import { composeObjectWalkmeshLocalToWorld } from "@engine/pathfinding/doorWalkmeshMatrix";
 // import { TwoDAManager, InventoryManager, AppearanceManager, MenuManager, GameObjectManager, FactionManager } from "@engine/managers";
 import { AudioEngine } from "@engine/audio/AudioEngine";
 import { GameObjectType } from "@core/enums/module/GameObjectType";
@@ -36,13 +36,13 @@ import { BitWise } from "@core/utility/BitWise";
 import { GameEffectFactory } from "@engine/effects/GameEffectFactory";
 import { GameEffectType } from "@core/enums/effects/GameEffectType";
 import { GameEffectDurationType } from "@core/enums/effects/GameEffectDurationType";
-import { GameObject } from "@engine/module/GameObject";
+import { GameObject } from "@engine/module/game-object/GameObject";
 import { GameObjectLoadPipeline } from "@engine/module/serialization/GameObjectLoadPipeline";
 import { placeableSerializer } from "@engine/module/serialization/PlaceableSerializer";
 import type { NestedItemEntry } from "@engine/module/serialization/NestedItemListSerializer";
 import { Item } from "@engine/module/Item";
-import type { Area } from "@engine/module/Area";
-import type { Creature } from "@engine/module/Creature";
+import type { Area } from "@engine/module/area/Area";
+import type { Creature } from "@engine/module/creature/Creature";
 import { DLGConversationType } from "@core/enums/dialog/DLGConversationType";
 import { SkillType } from "@core/enums/nwscript/SkillType";
 import { ModulePlaceableObjectSound } from "@core/enums/module/ModulePlaceableObjectSound";
@@ -50,21 +50,21 @@ import { AudioPriorityGroup } from "@core/enums/audio/AudioPriorityGroup";
 import { AudioEmitterType } from "@core/enums/audio/AudioEmitterType";
 import { SWBodyBag } from "@engine/rules/SWBodyBag";
 import { ScriptHook } from "@core/enums/module/ScriptHook";
-import { applyPlaceableDeath } from "@engine/module/placeable-death";
+import { applyPlaceableDeath } from "@engine/module/placeableDeath";
 import { InventoryDisturbType } from "@core/enums/nwscript/InventoryDisturbType";
 import { GameObjectConstant } from "@core/enums/module/GameObjectConstant";
 import { CombatActionType } from "@core/enums/combat/CombatActionType";
-import { setOffMineByAttack } from "@engine/actions/mined-object";
+import { setOffMineByAttack } from "@engine/actions/minedObject";
 import { Vector3 } from "@math";
 
 import { isCreature } from "@engine/module/guards/isCreature";
-import { getSavingThrowEffectBonus } from "@engine/effects/effect-bonuses";
+import { getSavingThrowEffectBonus } from "@engine/effects/effectBonuses";
 import { Dice } from "@core/utility/Dice";
 import { DiceType } from "@core/enums/combat/DiceType";
 import {
   combineSavingThrow,
   rollSavingThrow,
-} from "@engine/module/savingThrow/savingThrowMath";
+} from "@engine/module/saving-throw/savingThrowMath";
 
 interface AnimStateInfo {
   lastAnimState: ModulePlaceableAnimState;

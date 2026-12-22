@@ -4,14 +4,14 @@ import { ActionParameterType } from "@core/enums/actions/ActionParameterType";
 import { ActionStatus } from "@core/enums/actions/ActionStatus";
 import { ActionType } from "@core/enums/actions/ActionType";
 import { ModuleCreatureAnimState } from "@core/enums/module/ModuleCreatureAnimState";
-import { TURN_SPEED_FAST } from "@engine/movement/TurnSpeeds";
+import { TURN_SPEED_FAST } from "@engine/movement/turnSpeeds";
 import {
   DriveUpdateResult,
   driveResolveMoveTarget,
   tickCreatureDrive,
-} from "@engine/pathfinding/tick-creature-drive";
+} from "@engine/pathfinding/creatureDrive";
 import { DRIVE_STRAFE_RATE } from "@engine/pathfinding/locomotion";
-import type { Creature } from "@engine/module/Creature";
+import type { Creature } from "@engine/module/creature/Creature";
 import { isCreature } from "@engine/module/guards/isCreature";
 
 /** Control flag bits from drive action */

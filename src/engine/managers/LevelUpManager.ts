@@ -1,6 +1,6 @@
 import { GameState } from "@engine/runtime/GameState";
-import { perLevelHitPointBonus } from "@engine/rules/hit-point-bonus";
-import type { Creature } from "@engine/module/Creature";
+import { perLevelHitPointBonus } from "@engine/rules/hitPointBonus";
+import type { Creature } from "@engine/module/creature/Creature";
 import {
   beginLevelUpDraft,
   validateLevelUpDraft,
@@ -10,14 +10,14 @@ import {
   autoSpendSkillPoints,
   addFeatToDraft,
   addSpellToDraft,
-} from "@engine/rules/level-up";
+} from "@engine/rules/levelUp";
 import { CharGenAttribute } from "@core/enums/chargen/CharGenAttribute";
 import { TalentFeat } from "@engine/talents/TalentFeat";
 import { TalentSpell } from "@engine/talents/TalentSpell";
 import type { CreatureClass } from "@engine/combat/CreatureClass";
-import { recommendedForcePowers } from "@engine/rules/force-power-chart";
+import { recommendedForcePowers } from "@engine/rules/forcePowerChart";
 import { ScriptHook } from "@core/enums/module/ScriptHook";
-import { type FeatChooser, featPickSlots, featPicksFit, featRequirementsMet } from "@engine/rules/feat-choice";
+import { type FeatChooser, featPickSlots, featPicksFit, featRequirementsMet } from "@engine/rules/featChoice";
 
 /**
  * Session state for the in-game level-up wizard (GUI).

@@ -29,7 +29,7 @@ jest.mock("@engine/runtime/GameState", () => ({
 }));
 jest.mock("@engine/save/CurrentGame", () => ({ CurrentGame: {} }));
 const notifyModuleItemAcquired = jest.fn();
-jest.mock("@engine/actions/item-transfer", () => ({
+jest.mock("@engine/actions/itemTransfer", () => ({
   notifyModuleItemAcquired: (...args: any[]) => notifyModuleItemAcquired(...args),
 }));
 
@@ -95,7 +95,7 @@ describe("container loot wiring", () => {
   // Placeable/Creature have window-dependent import graphs; check they loot via acquireItems.
   const fs = require("fs") as typeof import("fs");
   const { srcPath } = require("@/tests/helpers/paths");
-  it.each(["Placeable.ts", "Creature.ts"])("%s retrieveInventory loots via acquireItems as the source", (file) => {
+  it.each(["Placeable.ts", "creature/Creature.ts"])("%s retrieveInventory loots via acquireItems as the source", (file) => {
     const src: string = fs.readFileSync(srcPath("engine", "module", file), "utf8");
     const body = src.match(/\n {2}retrieveInventory\(\)\{[\s\S]*?\n {2}\}/)?.[0] ?? "";
     expect(body).toMatch(/InventoryManager\.acquireItems\(this\.inventory, this\)/);

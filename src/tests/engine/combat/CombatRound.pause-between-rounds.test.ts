@@ -33,7 +33,7 @@ jest.mock('@engine/effects', () => ({
   EffectDamage: class {},
 }));
 
-jest.mock('@engine/effects/effect-bonuses', () => ({
+jest.mock('@engine/effects/effectBonuses', () => ({
   getAttackEffectBonus: () => 0,
   getDamageIncreaseBonusesByChannel: (): any[] => [],
 }));
@@ -42,40 +42,40 @@ jest.mock('@engine/render/TextSprite3D', () => ({
   TextSprite3D: { CreateOnObject: jest.fn() },
 }));
 
-jest.mock('@engine/combat/combat-projectile', () => ({
+jest.mock('@engine/combat/CombatProjectile', () => ({
   getProjectileImpactPosition: () => ({ x: 0, y: 0, z: 0, clone: () => ({ x: 0, y: 0, z: 0 }) }),
   spawnCombatProjectile: jest.fn(),
 }));
 
-jest.mock('@engine/pathfinding/visual-los', () => ({
+jest.mock('@engine/pathfinding/visualLos', () => ({
   hasVisualLos: () => true,
 }));
 
-jest.mock('@engine/combat/ranged-impact-vfx', () => ({
+jest.mock('@engine/combat/rangedImpactVfx', () => ({
   signalRangedImpactVfx: jest.fn(),
   spawnWorldImpactVfx: jest.fn(),
 }));
 
-jest.mock('@engine/combat/attack-summary-feedback', () => ({
+jest.mock('@engine/combat/attackSummaryFeedback', () => ({
   formatAttackSummaryFeedback: () => ({ message: '', color: 0 }),
   AttackSummaryStrRef: {},
 }));
 
-jest.mock('@engine/combat/duel-debug', () => ({
+jest.mock('@engine/combat/duelDebug', () => ({
   duelLog: () => {},
   duelWho: () => '',
 }));
 
-jest.mock('@engine/combat/combat-round-pause', () => ({
+jest.mock('@engine/combat/combatRoundPause', () => ({
   shouldEndRoundOnPauseExpiry: () => false,
   shouldSnapCombatReady: () => false,
 }));
 
-jest.mock('@engine/combat/queue-attack-actions', () => ({
+jest.mock('@engine/combat/attackActionQueue', () => ({
   queueAttackActions: jest.fn(() => false),
 }));
 
-jest.mock('@engine/combat/damage-mitigation', () => ({
+jest.mock('@engine/combat/damageMitigation', () => ({
   damageFlagsFromChannels: () => 0,
   mitigateDamageAmount: (n: number) => n,
   scaleDamageChannels: (c: unknown) => c,

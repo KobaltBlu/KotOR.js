@@ -1,7 +1,7 @@
 import { GFFDataType } from '@core/enums/resource/GFFDataType';
 import { GFFField } from '@core/resource/GFFField';
-import type { GffRoot } from '@engine/module/serialization/types';
-import { readFloat } from '@engine/module/serialization/gffHelpers';
+import type { GFFRoot } from '@engine/module/serialization/types';
+import { readFloat } from '@engine/module/serialization/gffFields';
 
 /** Creature / Trigger / Waypoint / Sound / Item / Encounter style. */
 export interface PositionOrientationHost {
@@ -12,7 +12,7 @@ export interface PositionOrientationHost {
 }
 
 export class PositionOrientationTransform {
-  static deserialize(target: PositionOrientationHost, root: GffRoot): void {
+  static deserialize(target: PositionOrientationHost, root: GFFRoot): void {
     if (root.hasField('XPosition')) target.position.x = readFloat(root, 'XPosition');
     if (root.hasField('YPosition')) target.position.y = readFloat(root, 'YPosition');
     if (root.hasField('ZPosition')) target.position.z = readFloat(root, 'ZPosition');

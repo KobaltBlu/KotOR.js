@@ -1,5 +1,5 @@
 import { GameState } from "@engine/runtime/GameState";
-import { Area } from "@engine/module/Area";
+import { Area } from "@engine/module/area/Area";
 import { WeatherCondition } from "@core/enums/module/WeatherCondition";
 import { Vector3 } from "@math";
 import { MDLLoader } from "@engine/loaders";

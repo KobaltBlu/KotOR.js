@@ -161,7 +161,7 @@ export class GameStateRuntimeAdapter implements GameObjectRuntimeContext {
   }
 
   cancelTimingBarFor(object: any): void {
-    GameState.GuiTimingBarManager?.cancelFor?.(object);
+    GameState.GUITimingBarManager?.cancelFor?.(object);
   }
 
   getAreaTransitionController(): any | undefined {

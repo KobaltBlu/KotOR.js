@@ -20,7 +20,7 @@ import { Vector3 } from '@math';
 import { Trigger, TRAP_TRIGGER_RADIUS } from '@engine/module/Trigger';
 import { ModuleTriggerType } from '@core/enums/module/ModuleTriggerType';
 import { containsXYPolygon } from '@engine/module/occupancy';
-import { applyTrapGroundGeometry } from '@engine/module/gameobject/trapGroundGeometry';
+import { applyTrapGroundGeometry } from '@engine/module/game-object/trapGroundGeometry';
 
 function makeTrap(at: Vector3): Trigger {
   const trigger = new Trigger();

@@ -47,7 +47,7 @@ export * from "@core/interface/nwscript";
 export * from "@core/interface/odyssey";
 export * from "@core/interface/resource";
 export * from "@core/interface/talents";
-export * from "@core/interface/twoDA";
+export * from "@core/interface/two-da";
 export * from "@core/interface/utility";
 
 // Resource loading + archive managers
@@ -56,12 +56,12 @@ export * from "@core/managers";
 
 // NWScript toolchain (VM stays in @engine)
 export * from "@core/nwscript/NCSProgram";
-export * from "@core/nwscript/NWScriptConstants";
+export * from "@core/nwscript/nwscriptConstants";
 export * from "@core/nwscript/NWScriptDef";
 export * from "@core/nwscript/NWScriptInstruction";
 export * from "@core/nwscript/NWScriptInstructionInfo";
-export * from "@core/nwscript/NWScriptOPCodes";
-export * from "@core/nwscript/format-nwscript-float";
+export * from "@core/nwscript/nwscriptOpcodes";
+export * from "@core/nwscript/formatNWScriptFloat";
 export * from "@core/nwscript/parseNcsInstruction";
 export * from "@core/nwscript/compiler/NWScriptCompiler";
 export * from "@core/nwscript/compiler/NWScriptCompileTarget";
@@ -112,7 +112,7 @@ export * from "@core/utility/PerformanceMonitor";
 export * from "@core/utility/BootTimeline";
 export * from "@core/utility/PixelManager";
 export * from "@core/utility/Utility";
-export * from "@core/utility/listen-pattern";
+export * from "@core/utility/listenPattern";
 export * from "@core/utility/mergeConfigDefaults";
 export * from "@core/utility/polyfills";
 export * from "@core/utility/WebAppWindow";

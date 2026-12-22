@@ -44,7 +44,7 @@ import {
   readGuiTag,
   setScalarField,
   setVectorFieldRgb,
-  type GuiOutlineNode,
+  type GUIOutlineNode,
 } from "@apps/forge/gui/guiOutline";
 import { Vector2, Vector3 } from "@math";
 
@@ -80,7 +80,7 @@ export class TabGUIEditorState extends TabState {
   inspectorSubPath: string | null = null;
   canvasScale: number = 1;
   /** Editor-only outline drawn around the selected control in the preview. */
-  private selectionRect: KotOR.GuiNode | undefined;
+  private selectionRect: KotOR.GUINode | undefined;
 
   constructor(options: BaseTabStateOptions = {}) {
     super(options);
@@ -137,11 +137,11 @@ export class TabGUIEditorState extends TabState {
     this.processEventListener("onAnimate", [delta]);
   }
 
-  getOutline(): GuiOutlineNode | undefined {
+  getOutline(): GUIOutlineNode | undefined {
     return buildGuiOutline(this.gff);
   }
 
-  getSelectedOutlineNode(): GuiOutlineNode | undefined {
+  getSelectedOutlineNode(): GUIOutlineNode | undefined {
     return findGuiOutlineNode(this.getOutline(), this.selectedPath);
   }
 
@@ -287,18 +287,18 @@ export class TabGUIEditorState extends TabState {
     this.updateSelectionRect();
   }
 
-  private ensureSelectionRect(): KotOR.GuiNode {
+  private ensureSelectionRect(): KotOR.GUINode {
     if (this.selectionRect) {
       return this.selectionRect;
     }
-    this.selectionRect = new KotOR.GuiNode();
+    this.selectionRect = new KotOR.GUINode();
     this.selectionRect.name = "GUIEditorSelectionRect";
     this.selectionRect.renderOrder = 9999;
     this.selectionRect.visible = false;
     this.selectionRect.userData.guiSolid = {
       color: { r: 0x4f / 255, g: 0xc3 / 255, b: 0xf7 / 255 }, opacity: 0.95,
       minX: -0.5, maxX: 0.5, minY: -0.5, maxY: 0.5, outline: 1,
-    } satisfies KotOR.GuiSolidQuad;
+    } satisfies KotOR.GUISolidQuad;
     this.ui3DRenderer.scene.add(this.selectionRect);
     return this.selectionRect;
   }

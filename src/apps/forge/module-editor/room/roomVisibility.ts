@@ -25,7 +25,7 @@
  * @license {@link https://www.gnu.org/licenses/gpl-3.0.txt|GPLv3}
  */
 
-import { boundsGap, RoomSightlines, soupBounds, type TriangleSoup } from "@apps/forge/module-editor/room/roomSightlines";
+import { boundsGap, RoomSightlines, soupBounds, type TriangleSoup } from "@apps/forge/module-editor/room/RoomSightlines";
 
 export interface Point2 { x: number; y: number }
 

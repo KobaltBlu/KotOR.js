@@ -1,11 +1,11 @@
 import { Color } from "@math";
-import type { GuiChromeState } from "@engine/gui/GuiDrawState";
+import type { GUIChromeState } from "@engine/gui/GUIDrawState";
 import type { GUIChromeMapSlot, IGUIControlChrome } from "@engine/interface/gui/IGUIControlChrome";
-import { GuiMaterial, type IUniformMaterial } from "@engine/gui/GuiMaterial";
+import { GUIMaterial, type IUniformMaterial } from "@engine/gui/GUIMaterial";
 import { TextureLoader } from "@engine/loaders";
 import { asGuiSize } from "@engine/gui/GUICoord";
 import { OdysseyTexture, isOdysseyTexture } from "@engine/render/odyssey/OdysseyTexture";
-import { GuiMesh } from "@engine/gui/GuiNode";
+import { GUIMesh } from "@engine/gui/GUINode";
 export {
   GUI_CHROME_REGION_CORNER,
   GUI_CHROME_REGION_EDGE,
@@ -91,16 +91,16 @@ const HAS_UNIFORM: Record<GUIChromeMapSlot, string> = {
 };
 
 /** A GUI mesh node carrying the GUI material the renderer reads. */
-export function createGuiMesh(material: GuiMaterial): GuiMesh<GuiMaterial> {
-  return new GuiMesh(material);
+export function createGuiMesh(material: GUIMaterial): GUIMesh<GUIMaterial> {
+  return new GUIMesh(material);
 }
 
 /** Create a chrome material: border and highlight tints, everything else at its default. */
 export function createGuiChromeMaterial(
   borderColor: Color,
   highlightColor: Color,
-): GuiMaterial {
-  const material = new GuiMaterial();
+): GUIMaterial {
+  const material = new GUIMaterial();
   material.name = 'GUIChrome';
   material.defines.GUI_CHROME = '';
   material.uniforms.diffuse.value = borderColor.clone();
@@ -125,7 +125,7 @@ export function createGuiChrome(): IGUIControlChrome {
   const mesh = createGuiMesh(material);
   mesh.name = 'GUIChrome';
   mesh.frustumCulled = false;
-  const chrome: IGUIControlChrome = { material, mesh, state: material.uniforms as unknown as GuiChromeState };
+  const chrome: IGUIControlChrome = { material, mesh, state: material.uniforms as unknown as GUIChromeState };
   mesh.userData.guiChrome = chrome;
   return chrome;
 }

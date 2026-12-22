@@ -77,11 +77,10 @@ module.exports = (barName, color) => ({
       '@/apps/debugger/KotOR': 'KotOR',
     },
     // Engine modules come from the KotOR library the page already loads, as
-    // in Forge, rather than a second bundled copy (5 MB). The map component
-    // is React, so the debugger bundles it with its own React.
+    // in Forge, rather than a second bundled copy (5 MB).
     // src/tests/apps/forge/forgeEngineImports.test.ts checks the exports.
     ({ request }, callback) => {
-      if (/^@(core|engine)\//.test(request) && request !== '@engine/debug/inspect/TopDownMap') {
+      if (/^@(core|engine)\//.test(request)) {
         return callback(null, 'KotOR');
       }
       return callback();

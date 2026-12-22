@@ -1,15 +1,15 @@
 import React, { useState, useRef, useEffect } from "react";
 import MonacoEditor from "react-monaco-editor";
-import { useEffectOnce } from "@apps/forge/helpers/UseEffectOnce";
+import { useEffectOnce } from "@apps/forge/helpers/useEffectOnce";
 import { TabTextEditorState } from "@apps/forge/states/tabs";
-import { LayoutContainer } from "@apps/forge/components/LayoutContainer/LayoutContainer";
+import { LayoutContainer } from "@apps/forge/components/layout-container/LayoutContainer";
 import { LayoutContainerProvider } from "@apps/forge/context/LayoutContainerContext";
 import { TabManagerProvider } from "@apps/forge/context/TabManagerContext";
 import TabManager from "@apps/forge/components/tabs/TabManager";
 import * as monacoEditor from "monaco-editor/esm/vs/editor/editor.api";
 import { MenuBar, MenuItem } from "@apps/forge/components/common/MenuBar";
 import { ForgeButton } from "@apps/forge/components/ui";
-import { NcsInspector } from "@apps/forge/components/tabs/tab-ncs-inspector/NcsInspector";
+import { NCSInspector } from "@apps/forge/components/tabs/tab-ncs-inspector/NCSInspector";
 import {
   getNcsInspectorDrawerOpen,
   getNcsInspectorDrawerWidth,
@@ -21,7 +21,7 @@ import {
   addForgeEditorSettingsListener,
   removeForgeEditorSettingsListener,
   toMonacoEditorOptions,
-} from "@apps/forge/settings/forgeEditorSettings";
+} from "@apps/forge/settings/forgeCodeEditorSettings";
 import { formatKeybinding } from "@apps/forge/commands/forgeKeybindings";
 
 export const TabTextEditor = function(props: any){
@@ -444,7 +444,7 @@ export const TabTextEditor = function(props: any){
   );
 
   const inspectorPane = (
-    <NcsInspector
+    <NCSInspector
       key={`${ncsEpoch}-${tab.ncs?.length || 0}`}
       bytes={tab.ncs || new Uint8Array(0)}
       script={tab.nwScript}

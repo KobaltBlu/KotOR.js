@@ -8,24 +8,24 @@ import { GameObjectConstant } from "@core/enums/module/GameObjectConstant";
 import { GameState } from "@engine/runtime/GameState";
 import { GameEngineType } from "@core/enums/engine";
 import type { Item } from "@engine/module/Item";
-import type { Creature } from "@engine/module/Creature";
-import type { GameObject } from "@engine/module/GameObject";
+import type { Creature } from "@engine/module/creature/Creature";
+import type { GameObject } from "@engine/module/game-object/GameObject";
 import {
   resolveItemCastTiming,
   resolveDroidUtilityGateMs,
   type ItemCastTimingResolved,
-} from "@engine/combat/item-cast-timing";
+} from "@engine/combat/itemCastTiming";
 import {
   calculateSpellProjectileImpactDelayMs,
-} from "@engine/combat/spell-projectile-time";
-import { ExcitedDurationRow } from "@engine/combat/combat-engagement";
-import { isWithinSpellCastRange } from "@engine/combat/spell-range";
-import { shouldFailItemCastForNoUses } from "@engine/combat/item-property-uses";
-import { isGrenadeItemType } from "@engine/combat/item-cast-grenade";
+} from "@engine/combat/spellProjectileTime";
+import { ExcitedDurationRow } from "@engine/combat/combatEngagement";
+import { isWithinSpellCastRange } from "@engine/combat/spellRange";
+import { shouldFailItemCastForNoUses } from "@engine/combat/itemPropertyUses";
+import { isGrenadeItemType } from "@engine/combat/itemCastGrenade";
 import { Vector3 } from "@math";
 
 import { isCreature } from "@engine/module/guards/isCreature";
-import { canFaceToward } from "@engine/module/facing-min-distance";
+import { canFaceToward } from "@engine/module/facingMinDistance";
 
 /** item-cast action SendFeedbackMessage when uses left == 0. */
 const FEEDBACK_ITEM_NO_USES = 0x17;

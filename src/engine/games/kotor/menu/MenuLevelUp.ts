@@ -3,8 +3,8 @@ import type { GUILabel, GUIButton, GUIControl } from "@engine/gui";
 import { GameState } from "@engine/runtime/GameState";
 import { GameEngineType } from "@core/enums/engine/GameEngineType";
 import { LevelUpManager } from "@engine/managers/LevelUpManager";
-import type { Creature } from "@engine/module/Creature";
-import { LevelUpAbilityIndex, LevelUpStep, clearLevelUpStep } from "@engine/rules/level-up";
+import type { Creature } from "@engine/module/creature/Creature";
+import { LevelUpAbilityIndex, LevelUpStep, clearLevelUpStep } from "@engine/rules/levelUp";
 import { guiTextPalette, rgbArgs } from "@engine/gui/guiTextPalette";
 
 /** "You have been granted the following feats:" */

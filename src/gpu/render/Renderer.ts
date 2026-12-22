@@ -27,7 +27,7 @@ import { boundsSortDepth, compareOpaque, compareTransparent, hashString } from '
 import { RenderTargets } from './RenderTargets';
 import { ShaderLibrary } from './ShaderLibrary';
 import { StaticBundles, type BundleRecorder } from './StaticBundles';
-import { createFrameUniformsLayout } from './StandardLayouts';
+import { createFrameUniformsLayout } from './standardLayouts';
 import { resolveVertexLayout, type VertexAttributeSource } from './VertexLayout';
 import { GpuSkinner, SKINNED_VERTEX_STRIDE, isSkinnable } from './GpuSkinner';
 import { VOLUMETRIC_GRID, VolumetricFog, createVolumetricFogSettings, volumetricRange } from './VolumetricFog';

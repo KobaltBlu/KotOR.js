@@ -1,6 +1,6 @@
 import { GameEngineType } from "@core/enums/engine/GameEngineType";
 import type { GUIButton, GUIControl, GUILabel } from "@engine/gui";
-import { guiTextPalette, rgbArgs, type GuiRGB } from "@engine/gui/guiTextPalette";
+import { guiTextPalette, rgbArgs, type GUIRGB } from "@engine/gui/guiTextPalette";
 import { GameState } from "@engine/runtime/GameState";
 
 /** One numbered step on the Quick or Custom character panel. */
@@ -11,9 +11,9 @@ export interface CharGenStepSlot {
 }
 
 /** TSL's dimmed grey: the border of steps not reached yet, and a disabled Back. */
-const TSL_GREY: GuiRGB = Object.freeze({ r: 0.4, g: 0.4, b: 0.3 });
+const TSL_GREY: GUIRGB = Object.freeze({ r: 0.4, g: 0.4, b: 0.3 });
 
-function setButtonText(btn: GUIButton | undefined, c: GuiRGB) {
+function setButtonText(btn: GUIButton | undefined, c: GUIRGB) {
   if(!btn) return;
   const rgb = rgbArgs(c);
   btn.defaultColor?.setRGB(...rgb);
@@ -36,7 +36,7 @@ export function styleCharGenSteps(slots: CharGenStepSlot[], current: number) {
     const isCurrent = i === current;
     if(btn) btn.disableSelection = !isCurrent;
     let text = palette.standard;
-    let border: GuiRGB | undefined;
+    let border: GUIRGB | undefined;
     if(isCurrent){
       text = palette.highlight;
       border = tsl ? palette.highlight : undefined;
@@ -73,4 +73,4 @@ export function styleCharGenBack(btn: GUIButton | undefined, current: number, di
 }
 
 /** KotOR's dark blue for disabled text. */
-const K1_DISABLED_TEXT: GuiRGB = Object.freeze({ r: 0, g: 0.33, b: 0.49 });
+const K1_DISABLED_TEXT: GUIRGB = Object.freeze({ r: 0, g: 0.33, b: 0.49 });

@@ -24,16 +24,16 @@ import { decompileScriptWithLineMap } from "@core/nwscript/inspect/decompileScri
 import {
   codeOffsetForNssLine,
   createEmptyNssCodeLineMap,
-  type NssCodeLineMap,
+  type NSSCodeLineMap,
 } from "@core/nwscript/inspect/nssCodeLineMap";
 import { getMonacoThemeForLanguage } from "@apps/forge/settings/forgeTheme";
-import { getEditorSettings, setEditorSettings, toMonacoEditorOptions, toMonacoModelOptions, type ForgeEditorTabSize } from "@apps/forge/settings/forgeEditorSettings";
+import { getEditorSettings, setEditorSettings, toMonacoEditorOptions, toMonacoModelOptions, type ForgeEditorTabSize } from "@apps/forge/settings/forgeCodeEditorSettings";
 
 /** Monaco's text model keeps its undo history; its public typings leave these out. */
 type ModelWithHistory = monacoEditor.editor.ITextModel & { canUndo(): boolean; canRedo(): boolean };
 
 /** What the NWScript parser throws on a syntax error. */
-interface NssParseError {
+interface NSSParseError {
   name?: string;
   message?: string;
   lineNumber?: number;
@@ -49,7 +49,7 @@ export class TabTextEditorState extends TabState {
   nwScriptParser: NWScriptParser;
   ncs: Uint8Array = new Uint8Array(0);
   nwScript: KotOR.NWScript;
-  nssLineMap: NssCodeLineMap = createEmptyNssCodeLineMap();
+  nssLineMap: NSSCodeLineMap = createEmptyNssCodeLineMap();
   recoveredFunctions: Array<{ codeOffset: number; name: string }> = [];
   revealNcsCodeOffset?: number;
 
@@ -564,7 +564,7 @@ export class TabTextEditorState extends TabState {
         }catch(caught){
           console.log(caught);
           // The NWScript parser throws its position in `hash.loc`.
-          const e = caught as NssParseError;
+          const e = caught as NSSParseError;
           if(e?.hash){
             console.log('err', e.lineNumber, e.columnNumber, e.name, e.message, e.hash);
             console.log(JSON.stringify(e));

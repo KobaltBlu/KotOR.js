@@ -6,27 +6,27 @@ import {
   getPathPersonalSpace,
   hasCombatLineOfSight,
   maxAttackRange,
-} from "@engine/combat/attack-range";
-import { pauseDuelMasterForSlaveSwing, resolveDuelRoundFlags } from "@engine/combat/combat-dueling";
-import { resolveAttackPauseMs } from "@engine/combat/combat-round-pause";
-import { duelLog, duelWho } from "@engine/combat/duel-debug";
-import { hasTargetBeenDetected } from "@engine/combat/nearest-enemy";
-import { initializeNewAttackTarget, tryStuckLosRetarget } from "@engine/combat/initialize-new-attack-target";
-import { getNearestActionPoint } from "@engine/combat/nearest-action-point";
+} from "@engine/combat/attackRange";
+import { pauseDuelMasterForSlaveSwing, resolveDuelRoundFlags } from "@engine/combat/combatDueling";
+import { resolveAttackPauseMs } from "@engine/combat/combatRoundPause";
+import { duelLog, duelWho } from "@engine/combat/duelDebug";
+import { hasTargetBeenDetected } from "@engine/combat/nearestEnemy";
+import { initializeNewAttackTarget, tryStuckLosRetarget } from "@engine/combat/newAttackTarget";
+import { getNearestActionPoint } from "@engine/combat/nearestActionPoint";
 import { GameObjectConstant, SSFType } from "@core/enums";
 import { ActionParameterType } from "@core/enums/actions/ActionParameterType";
 import { ActionStatus } from "@core/enums/actions/ActionStatus";
 import { ActionType } from "@core/enums/actions/ActionType";
-import { canAttackByAIState } from "@engine/module/creature/ai-state";
+import { canAttackByAIState } from "@engine/module/creature/aiState";
 import { CombatFeatType } from "@core/enums/combat/CombatFeatType";
 import { ModuleCreatureAnimState } from "@core/enums/module/ModuleCreatureAnimState";
 import { GameState } from "@engine/runtime/GameState";
-import type { Creature } from "@engine/module/Creature";
-import type { GameObject } from "@engine/module/GameObject";
+import type { Creature } from "@engine/module/creature/Creature";
+import type { GameObject } from "@engine/module/game-object/GameObject";
 import { Utility } from "@core/utility/Utility";
 import { Action } from "@engine/actions/Action";
 import { MathUtils, Vector3 } from "@math";
-import { TURN_SPEED_FAST } from "@engine/movement/TurnSpeeds";
+import { TURN_SPEED_FAST } from "@engine/movement/turnSpeeds";
 import { isCreature } from "@engine/module/guards/isCreature";
 import { isGameObject } from "@engine/module/guards/isGameObject";
 import { isDoor } from "@engine/module/guards/isDoor";
@@ -34,8 +34,8 @@ import { isPlaceable } from "@engine/module/guards/isPlaceable";
 import {
   hasWalkLineClear,
   WalkLineHitCode,
-} from "@engine/pathfinding/walk-line-clear";
-import { tryForceJumpApproach } from "@engine/combat/try-force-jump-approach";
+} from "@engine/pathfinding/walkLineClear";
+import { tryForceJumpApproach } from "@engine/combat/forceJumpApproach";
 
 export type MeleeBackoffResult = {
   position: Vector3;

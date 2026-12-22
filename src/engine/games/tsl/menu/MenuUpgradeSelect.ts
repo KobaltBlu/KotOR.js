@@ -1,6 +1,6 @@
 import { GameMenu } from "@engine/gui";
 import type { GUIButton, GUILabel, GUIListBox } from "@engine/gui";
-import { GUIInventoryItem } from "@engine/gui/protoitem/GUIInventoryItem";
+import { GUIInventoryItem } from "@engine/gui/proto-item/GUIInventoryItem";
 import { GameState } from "@engine/runtime/GameState";
 import type { Item } from "@engine/module/Item";
 import { MenuUpgradeSelect as K1_MenuUpgradeSelect } from "@engine/games/kotor/menu/MenuUpgradeSelect";
@@ -12,7 +12,7 @@ import {
   keyToCategory,
   type UpgradeCategoryKey,
   type UpgradeItemSource,
-} from "@engine/games/item-upgrade-utils";
+} from "@engine/games/itemUpgrade";
 
 /**
  * MenuUpgradeSelect class — TSL upgradesel_p combined filter/item selector.

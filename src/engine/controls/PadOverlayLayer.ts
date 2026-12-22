@@ -1,9 +1,9 @@
 import { GUIControlAlignment } from "@core/enums/gui/GUIControlAlignment";
-import type { PadButton, PadFamily } from "@engine/controls/gamepad-glyphs";
+import type { PadButton, PadFamily } from "@engine/controls/gamepadGlyphs";
 import { padGlyphTexture } from "@engine/controls/padGlyphArt";
-import type { GuiRgb, GuiSolidQuad, GuiSprite, GuiTextLayout } from "@engine/gui/GuiDrawState";
+import type { GUIRgb, GUISolidQuad, GUISprite, GUITextLayout } from "@engine/gui/GUIDrawState";
 import { GUIFont } from "@engine/gui/GUIFont";
-import { GuiGroup, GuiNode } from "@engine/gui/GuiNode";
+import { GUIGroup, GUINode } from "@engine/gui/GUINode";
 import { commitGuiTransform } from "@engine/gui/guiMatrix";
 import { TextureLoader } from "@engine/loaders/TextureLoader";
 import { GameState } from "@engine/runtime/GameState";
@@ -25,7 +25,7 @@ export const PAD_OVERLAY_FONT = 'dialogfont16x16';
 /** Above every menu layer, below the screen fade. */
 export const PAD_OVERLAY_RENDER_ORDER = 99980;
 
-const WHITE: GuiRgb = { r: 1, g: 1, b: 1 };
+const WHITE: GUIRgb = { r: 1, g: 1, b: 1 };
 
 const TEXT_ALIGN = GUIControlAlignment.HorizontalLeft | GUIControlAlignment.VerticalTop;
 
@@ -53,23 +53,23 @@ export function padOverlayFont(): GUIFont | undefined {
 }
 
 interface TextEntry {
-  node: GuiNode;
+  node: GUINode;
   source: {
-    layout: GuiTextLayout;
-    material: { visible: boolean; uniforms: { map: { value: { name: string } }; diffuse: { value: GuiRgb }; opacity: { value: number } } };
+    layout: GUITextLayout;
+    material: { visible: boolean; uniforms: { map: { value: { name: string } }; diffuse: { value: GUIRgb }; opacity: { value: number } } };
   };
   text: string;
   minX: number; minY: number; maxX: number; maxY: number;
 }
 
 interface QuadEntry {
-  node: GuiNode;
-  solid: GuiSolidQuad;
+  node: GUINode;
+  solid: GUISolidQuad;
 }
 
 interface SpriteEntry {
-  node: GuiNode;
-  sprite: GuiSprite;
+  node: GUINode;
+  sprite: GUISprite;
 }
 
 /** Text size and bounds of a laid-out string, in font pixels. */
@@ -79,7 +79,7 @@ export interface PadTextMetrics {
 }
 
 export class PadOverlayLayer {
-  readonly root = new GuiGroup();
+  readonly root = new GUIGroup();
   private quads: QuadEntry[] = [];
   private sprites: SpriteEntry[] = [];
   private texts: TextEntry[] = [];
@@ -125,12 +125,12 @@ export class PadOverlayLayer {
   }
 
   /** A filled (or `outline`-thick) rectangle. */
-  rect(x: number, y: number, w: number, h: number, color: GuiRgb, opacity: number, outline?: number){
+  rect(x: number, y: number, w: number, h: number, color: GUIRgb, opacity: number, outline?: number){
     if(!(w > 0) || !(h > 0)) return;
     let entry = this.quads[this.quadCount];
     if(!entry){
-      const node = new GuiNode();
-      const solid: GuiSolidQuad = { color: { r: 0, g: 0, b: 0 }, opacity: 1, minX: -0.5, maxX: 0.5, minY: -0.5, maxY: 0.5 };
+      const node = new GUINode();
+      const solid: GUISolidQuad = { color: { r: 0, g: 0, b: 0 }, opacity: 1, minX: -0.5, maxX: 0.5, minY: -0.5, maxY: 0.5 };
       node.userData.guiSolid = solid;
       this.root.add(node);
       entry = { node, solid };
@@ -152,12 +152,12 @@ export class PadOverlayLayer {
   }
 
   /** A textured `w` × `h` rectangle, tinted by `color`. */
-  sprite(texture: string, x: number, y: number, w: number, h: number, color: GuiRgb = WHITE, opacity = 1){
+  sprite(texture: string, x: number, y: number, w: number, h: number, color: GUIRgb = WHITE, opacity = 1){
     if(!(w > 0) || !(h > 0)) return;
     let entry = this.sprites[this.spriteCount];
     if(!entry){
-      const node = new GuiNode();
-      const sprite: GuiSprite = { texture: null, color: { r: 1, g: 1, b: 1 }, opacity: 1, minX: -0.5, maxX: 0.5, minY: -0.5, maxY: 0.5 };
+      const node = new GUINode();
+      const sprite: GUISprite = { texture: null, color: { r: 1, g: 1, b: 1 }, opacity: 1, minX: -0.5, maxX: 0.5, minY: -0.5, maxY: 0.5 };
       node.userData.guiSprite = sprite;
       this.root.add(node);
       entry = { node, sprite };
@@ -171,7 +171,7 @@ export class PadOverlayLayer {
   }
 
   /** `text` centred on (`centerX`, `centerY`). Returns its width. */
-  textCentered(text: string, centerX: number, centerY: number, color: GuiRgb, opacity = 1): number {
+  textCentered(text: string, centerX: number, centerY: number, color: GUIRgb, opacity = 1): number {
     const width = this.measure(text).width;
     return this.text(text, centerX - width / 2, centerY, color, opacity);
   }
@@ -189,12 +189,12 @@ export class PadOverlayLayer {
    * `text` with its left edge at `x`, centred on `centerY`. Returns its
    * width (0 until the font has loaded).
    */
-  text(text: string, x: number, centerY: number, color: GuiRgb, opacity = 1): number {
+  text(text: string, x: number, centerY: number, color: GUIRgb, opacity = 1): number {
     const font = overlayFont(this.fontName);
     if(!font || !text) return 0;
     let entry = this.texts[this.textCount];
     if(!entry){
-      const node = new GuiNode();
+      const node = new GUINode();
       const source: TextEntry['source'] = {
         layout: { positions: new Float32Array(0), uvs: new Float32Array(0), indices: new Uint16Array(0) },
         material: { visible: true, uniforms: { map: { value: { name: this.fontName } }, diffuse: { value: { r: 1, g: 1, b: 1 } }, opacity: { value: 1 } } },
@@ -228,7 +228,7 @@ export class PadOverlayLayer {
   }
 
   /** Centre a unit-square node at (cx, cy) top-left GUI pixels, `w` × `h` big. */
-  private place(node: GuiNode, cx: number, cy: number, w: number, h: number){
+  private place(node: GUINode, cx: number, cy: number, w: number, h: number){
     node.visible = true;
     node.renderOrder = this.order;
     const gx = cx - this.viewWidth / 2;
@@ -247,7 +247,7 @@ export class PadOverlayLayer {
   }
 }
 
-function layoutBounds(layout: GuiTextLayout){
+function layoutBounds(layout: GUITextLayout){
   const p = layout.positions;
   if(p.length < 2) return { minX: 0, minY: 0, maxX: 0, maxY: 0 };
   let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;

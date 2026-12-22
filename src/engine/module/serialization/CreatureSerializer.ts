@@ -4,9 +4,9 @@ import { GFFObject } from '@core/resource/GFFObject';
 import { GFFStruct } from '@core/resource/GFFStruct';
 import { CExoLocString } from '@core/resource/CExoLocString';
 import { ScriptHook } from '@core/enums/module/ScriptHook';
-import type { Creature } from '@engine/module/Creature';
+import type { Creature } from '@engine/module/creature/Creature';
 import type { DeserializeContext, GameObjectSerializer, SerializeContext } from '@engine/module/serialization/types';
-import { gffRootOf, type GffRoot } from '@engine/module/serialization/types';
+import { gffRootOf, type GFFRoot } from '@engine/module/serialization/types';
 import {
   addByte,
   addChar,
@@ -30,7 +30,7 @@ import {
   readString,
   readTag,
   readWord,
-} from '@engine/module/serialization/gffHelpers';
+} from '@engine/module/serialization/gffFields';
 import { SwVarTableSerializer } from '@engine/module/serialization/SwVarTableSerializer';
 import { NamedVarTableSerializer } from '@engine/module/serialization/NamedVarTableSerializer';
 import { PositionOrientationTransform } from '@engine/module/serialization/transforms/PositionOrientationTransform';
@@ -49,7 +49,7 @@ import {
 } from '@engine/module/serialization/PartyFollowInfoSerializer';
 import { LevelStatListSerializer } from '@engine/module/serialization/LevelStatListSerializer';
 import { NestedItemListSerializer } from '@engine/module/serialization/NestedItemListSerializer';
-import { blueprintMaxHitPoints } from '@engine/rules/hit-point-bonus';
+import { blueprintMaxHitPoints } from '@engine/rules/hitPointBonus';
 import { GameEngineType } from '@core/enums/engine';
 
 /**
@@ -60,7 +60,7 @@ import { GameEngineType } from '@core/enums/engine';
  */
 export function applyBlueprintMaxHitPoints(
   target: Creature,
-  root: GffRoot | GFFStruct,
+  root: GFFRoot | GFFStruct,
   context?: DeserializeContext,
 ): void {
   if (root.hasField('ObjectId') || target.isPC) return;

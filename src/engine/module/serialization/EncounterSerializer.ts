@@ -3,7 +3,7 @@ import { GFFField } from '@core/resource/GFFField';
 import { GFFObject } from '@core/resource/GFFObject';
 import { CExoLocString } from '@core/resource/CExoLocString';
 import { ScriptHook } from '@core/enums/module/ScriptHook';
-import type { Encounter } from '@engine/module/Encounter';
+import type { Encounter } from '@engine/module/encounter/Encounter';
 import type { DeserializeContext, GameObjectSerializer, SerializeContext } from '@engine/module/serialization/types';
 import { gffRootOf } from '@engine/module/serialization/types';
 import {
@@ -21,7 +21,7 @@ import {
   readObjectId,
   readResRef,
   readTag,
-} from '@engine/module/serialization/gffHelpers';
+} from '@engine/module/serialization/gffFields';
 import { SwVarTableSerializer } from '@engine/module/serialization/SwVarTableSerializer';
 import { NamedVarTableSerializer } from '@engine/module/serialization/NamedVarTableSerializer';
 import { GeometrySerializer } from '@engine/module/serialization/GeometrySerializer';

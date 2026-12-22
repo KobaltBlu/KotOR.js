@@ -2,7 +2,7 @@
  * @jest-environment node
  *
  * Opt-in microbench for getEdgesInBox. Run with:
- *   KOTOR_PERF=1 npx jest src/tests/odyssey/OdysseyWalkMesh.edge-query.perf.test.ts
+ *   KOTOR_PERF=1 npx jest src/tests/engine/odyssey/OdysseyWalkMesh.edge-query.perf.test.ts
  */
 import { describe, expect, it } from "@jest/globals";
 import { Box3, Vector3 } from "@math";

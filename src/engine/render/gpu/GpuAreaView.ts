@@ -4,9 +4,9 @@ import { Matrix4, Quaternion, Raycaster, Vector3, type Frustum } from "@math";
 import { GPUCamera, GPUContext, Group, Renderer, Scene, Texture, TextureUsage, type Node, type RenderStats } from "@gpu";
 import { GameState } from "@engine/runtime/GameState";
 import { GameEngineType } from "@core/enums/engine/GameEngineType";
-import type { Area } from "@engine/module/Area";
+import type { Area } from "@engine/module/area/Area";
 import type { AreaRoom } from "@engine/module/area/AreaRoom";
-import type { GameObject } from "@engine/module/GameObject";
+import type { GameObject } from "@engine/module/game-object/GameObject";
 import { ODYSSEY_STATIC_SHADER, buildGpuModel, registerOdysseyShaders } from "@engine/render/gpu/GpuModelBuilder";
 import { GpuScreenSpace } from "@engine/render/gpu/GpuScreenSpace";
 import { GpuReflectionProbes, probeLightingChanged } from "@engine/render/gpu/GpuReflectionProbes";
@@ -19,7 +19,7 @@ import { GpuTextureCache } from "@engine/render/gpu/GpuTextureCache";
 import { GameModels } from "@engine/render/gpu/GameModels";
 import { GpuOdysseyModel, type GpuOdysseyLight } from "@engine/render/gpu/GpuOdysseyModel";
 import { AnimatorPathCulling } from "@engine/render/gpu/AnimatorPathCulling";
-import { isTrapModelShown } from "@engine/render/gpu/trap-model-visibility";
+import { isTrapModelShown } from "@engine/render/gpu/trapModelVisibility";
 import { applyShadowTuning, GpuShadowSelector, stageShadows } from "@engine/render/gpu/GpuShadowLights";
 import { collectStaticModelLights, selectObjectLights, stageLights, stagePooledLights, type StagedLight } from "@engine/render/gpu/GpuSceneLights";
 import { GpuLightPool } from "@engine/render/gpu/GpuLightPool";
@@ -43,12 +43,12 @@ import { GpuLensFlares, computeFlareElements, type FlareLight } from "@engine/re
 import { FORCE_SIGHT_DESATURATION, FORCE_SIGHT_NO_GLOW_RACE, forceGlowColor, forceSightGrey, forceSightPulse } from "@engine/render/gpu/GpuForceSight";
 import { GameObjectType } from "@core/enums/module/GameObjectType";
 import { BitWise } from "@core/utility/BitWise";
-import { sceneHitCheckSegment } from "@engine/render/scene-hit-check";
-import { GpuGuiRenderer } from "@engine/render/gpu/GpuGuiRenderer";
-import { GpuGui3DView } from "@engine/render/gpu/GpuGui3DView";
-import { GUI_MASK_PREFIX, GUI_RENDER_TARGETS, GUI_RENDER_TARGET_PREFIX } from "@engine/gui/GuiDrawState";
-import { GpuGuiTargets } from "@engine/render/gpu/GpuGuiTargets";
-import { GpuGuiDrawList, type GuiSceneNode, type GuiWorldSprites } from "@engine/render/gpu/GpuGuiDrawList";
+import { sceneHitCheckSegment } from "@engine/render/sceneHitCheck";
+import { GpuGUIRenderer } from "@engine/render/gpu/GpuGUIRenderer";
+import { GpuGUI3DView } from "@engine/render/gpu/GpuGUI3DView";
+import { GUI_MASK_PREFIX, GUI_RENDER_TARGETS, GUI_RENDER_TARGET_PREFIX } from "@engine/gui/GUIDrawState";
+import { GpuGUITargets } from "@engine/render/gpu/GpuGUITargets";
+import { GpuGUIDrawList, type GUISceneNode, type GUIWorldSprites } from "@engine/render/gpu/GpuGUIDrawList";
 import { GpuAspectMask } from "@engine/render/gpu/GpuAspectMask";
 import { GpuMovie } from "@engine/render/gpu/GpuMovie";
 import { setOverlay } from "@engine/render/gpu/GpuMiniGameVisuals";
@@ -62,13 +62,13 @@ import { brightnessGamma, readBrightness } from "@engine/render/gpu/brightnessOp
 import { enhancedWaterEnabled, waterFoamEnabled, waterRefractionEnabled, waterRipplesEnabled } from "@engine/render/gpu/enhancedWaterOption";
 import { WaterRipples, WaterSurfaces, type RippleSource } from "@engine/render/gpu/GpuWaterRipples";
 import { buildShoreMap, type ShoreMap } from "@engine/render/gpu/GpuWaterShore";
-import { enhancedWaterActive, setEnhancedWater, setWaterFoam, setWaterRefraction } from "@engine/render/gpu/GpuWater";
+import { enhancedWaterActive, setEnhancedWater, setWaterFoam, setWaterRefraction } from "@engine/render/gpu/gpuWater";
 import { gpuDebugFlag, gpuDebugFlags } from "@engine/render/gpu/gpuDebugFlags";
 import { formatDeviceLossReport, recentPipelineUses, retryWithBackoff, type DeviceLossState } from "@engine/render/gpu/deviceLoss";
-import { animatedRoomNodes, roomHasEmitters, roomHasReferences } from "@engine/render/gpu/GpuRoomAnimation";
+import { animatedRoomNodes, roomHasEmitters, roomHasReferences } from "@engine/render/gpu/gpuRoomAnimation";
 import { GpuDebugLines } from "@engine/render/gpu/GpuDebugLines";
 import { GpuMarkers } from "@engine/render/gpu/GpuMarkers";
-import { debugSolidMarkers, isDebugSolid } from "@engine/render/gpu/GpuDebugSolids";
+import { debugSolidMarkers, isDebugSolid } from "@engine/render/gpu/gpuDebugSolids";
 import { readTexturePixels } from "@engine/render/gpu/readTexturePixels";
 import { DebugDraw, DebugDrawChannel } from "@engine/debug/DebugDraw";
 import { WalkmeshDebugView } from "@engine/debug/WalkmeshDebugView";
@@ -251,8 +251,8 @@ export class GpuAreaView {
   /** Swoop / turret 4:3 bars (last before the GUI). */
   private readonly aspectMask: GpuAspectMask;
   /** The game GUI, drawn last over the frame. */
-  private readonly gui: GpuGuiRenderer;
-  private readonly guiTargets: GpuGuiTargets;
+  private readonly gui: GpuGUIRenderer;
+  private readonly guiTargets: GpuGUITargets;
   /** GUI 3D views drawn natively, by texture name, with the frame each was last shown. */
   /** GUI alpha masks (map fog) uploaded as r8 textures, with the revision uploaded. */
   private readonly guiProjection = new Matrix4();
@@ -354,7 +354,7 @@ export class GpuAreaView {
     this.renderer.postEffects.push(this.toneMapping);
     this.aspectMask = new GpuAspectMask(gpu.device);
     this.renderer.postEffects.push(this.aspectMask);
-    this.gui = new GpuGuiRenderer(gpu.device);
+    this.gui = new GpuGUIRenderer(gpu.device);
     this.gui.textureFor = (name) => this.guiTargets.texture(name);
     this.gui.additiveFor = (texture) => this.textures.isAdditive(texture);
     this.renderer.postEffects.push(this.gui);
@@ -370,10 +370,10 @@ export class GpuAreaView {
     GameModels.particlesFor = (context) => {
       const name = (context as { textureName?: unknown } | null)?.textureName;
       return typeof name === 'string' && GUI_RENDER_TARGETS.get(name) === context
-        ? GpuGui3DView.particlesFor(context as object, gpu.device)
+        ? GpuGUI3DView.particlesFor(context as object, gpu.device)
         : null;
     };
-    this.guiTargets = new GpuGuiTargets(this.gpu, this.textures, (name) => this.screenTexture(name));
+    this.guiTargets = new GpuGUITargets(this.gpu, this.textures, (name) => this.screenTexture(name));
     this.debugLines = new GpuDebugLines(this.scene);
     this.debugSolids = new GpuMarkers(this.scene, (geometry) => this.renderer.geometries.delete(geometry));
     this.debugWalkmeshes = new GpuWalkmeshes(this.scene);
@@ -400,22 +400,22 @@ export class GpuAreaView {
     const legal = GameState.LegalScreenManager;
     if (GpuAreaView.hideHud && !legal?.active) {
       // Machinima takes: no menus, HUD, cursor or floating text; screen fades still show.
-      this.gui.update(GameState.FadeOverlayManager?.plane as unknown as GuiSceneNode | undefined, viewProjection.elements);
+      this.gui.update(GameState.FadeOverlayManager?.plane as unknown as GUISceneNode | undefined, viewProjection.elements);
       this.guiTargets.render(this.gui, this.frameDelta, this.canvas.width, this.canvas.height);
       return;
     }
-    let world: GuiWorldSprites | undefined;
+    let world: GUIWorldSprites | undefined;
     if (withWorldSprites) {
       // Floating combat text and object labels, then the target reticles over them.
-      const nodes = TextSprite3D.visibleTextMeshes(GameState.scene) as unknown as GuiSceneNode[];
-      if (cursor?.reticle) nodes.push(cursor.reticle as unknown as GuiSceneNode, cursor.reticle2 as unknown as GuiSceneNode);
+      const nodes = TextSprite3D.visibleTextMeshes(GameState.scene) as unknown as GUISceneNode[];
+      if (cursor?.reticle) nodes.push(cursor.reticle as unknown as GUISceneNode, cursor.reticle2 as unknown as GUISceneNode);
       if (nodes.length) world = { nodes, view: this.camera.viewMatrix.elements, projection: this.camera.projectionMatrix.elements };
     }
     const root = legal?.active ? legal.scene : GameState.scene_gui;
     const holder = GpuAreaView.hideCursor && !legal?.active ? GameState.scene_cursor_holder : undefined;
     const cursorShown = holder?.visible ?? false;
     if (holder) holder.visible = false;
-    this.gui.update(root as unknown as GuiSceneNode, viewProjection.elements, world);
+    this.gui.update(root as unknown as GUISceneNode, viewProjection.elements, world);
     if (holder) holder.visible = cursorShown;
     this.guiTargets.render(this.gui, this.frameDelta, this.canvas.width, this.canvas.height);
   }
@@ -467,10 +467,10 @@ export class GpuAreaView {
    * Load every texture a GUI subtree draws with (as it stands now), so it can
    * show whole on its first frame instead of popping in as each one uploads.
    */
-  async preloadGui(root: GuiSceneNode): Promise<void> {
+  async preloadGui(root: GUISceneNode): Promise<void> {
     const viewProjection = this.guiViewProjection();
     if (!viewProjection) return;
-    const list = new GpuGuiDrawList();
+    const list = new GpuGUIDrawList();
     list.build(root, viewProjection.elements);
     const names = new Set<string>();
     for (const batch of list.batches) {

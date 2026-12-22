@@ -14,7 +14,7 @@ import { OdysseyModelEmitterFlag } from "@core/enums/odyssey/OdysseyModelEmitter
 import type { OdysseyModel } from "@engine/odyssey/OdysseyModel";
 import type { OdysseyModelNode } from "@engine/odyssey/OdysseyModelNode";
 import type { OdysseyModelNodeEmitter } from "@engine/odyssey/OdysseyModelNodeEmitter";
-import { controllerTypeToAscii } from "@engine/odyssey/export/odysseyModelAsciiHelpers";
+import { controllerTypeToAscii } from "@engine/odyssey/export/odysseyModelAsciiValues";
 
 export interface RestPosition { x: number; y: number; z: number }
 export interface RestOrientation { x: number; y: number; z: number; w: number }

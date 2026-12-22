@@ -2,11 +2,11 @@ export type {
   DeserializeContext,
   SerializeContext,
   GameObjectSerializer,
-  GffRoot,
+  GFFRoot,
 } from '@engine/module/serialization/types';
 export { gffRootOf } from '@engine/module/serialization/types';
 
-export * from '@engine/module/serialization/gffHelpers';
+export * from '@engine/module/serialization/gffFields';
 export { GameObjectLoadPipeline } from '@engine/module/serialization/GameObjectLoadPipeline';
 export type { BlueprintMergeOptions, BlueprintRefField, BlueprintResourceKey } from '@engine/module/serialization/GameObjectLoadPipeline';
 export { GameObjectInitFinalizer } from '@engine/module/serialization/GameObjectInitFinalizer';
@@ -70,6 +70,6 @@ export { MiniGameObstacleSerializer, miniGameObstacleSerializer } from '@engine/
 export { MiniGameGunBankSerializer, miniGameGunBankSerializer } from '@engine/module/serialization/MiniGameGunBankSerializer';
 export { MiniGameGunBulletSerializer, miniGameGunBulletSerializer } from '@engine/module/serialization/MiniGameGunBulletSerializer';
 
-export { AreaGitSerializer } from '@engine/module/serialization/AreaGitSerializer';
-export type { AreaGitListName } from '@engine/module/serialization/AreaGitSerializer';
-export { ModuleIfoSerializer } from '@engine/module/serialization/ModuleIfoSerializer';
+export { AreaGITSerializer } from '@engine/module/serialization/AreaGITSerializer';
+export type { AreaGITListName } from '@engine/module/serialization/AreaGITSerializer';
+export { ModuleIFOSerializer } from '@engine/module/serialization/ModuleIFOSerializer';

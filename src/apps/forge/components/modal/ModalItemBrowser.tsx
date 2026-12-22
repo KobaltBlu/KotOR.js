@@ -1,9 +1,9 @@
 import React, { useState, useEffect } from "react";
 import { BaseModalProps } from "@apps/forge/interfaces/modal/BaseModalProps";
 import { ForgeButton, ForgeDialog } from "@apps/forge/components/ui";
-import { useEffectOnce } from "@apps/forge/helpers/UseEffectOnce";
+import { useEffectOnce } from "@apps/forge/helpers/useEffectOnce";
 import { ModalItemBrowserState } from "@apps/forge/states/modal/ModalItemBrowserState";
-import { LazyTextureCanvas } from "@apps/forge/components/LazyTextureCanvas/LazyTextureCanvas";
+import { LazyTextureCanvas } from "@apps/forge/components/lazy-texture-canvas/LazyTextureCanvas";
 import "@/apps/forge/components/modal/ModalItemBrowser.scss";
 
 export const ModalItemBrowser = (props: BaseModalProps) => {

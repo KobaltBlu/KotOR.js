@@ -1,5 +1,5 @@
 import { GameState } from "@engine/runtime/GameState";
-import { StatusUpdate } from "@engine/rules/statusSummary";
+import { StatusUpdate } from "@engine/rules/StatusSummary";
 import { PazaakCards } from "@core/enums/minigames/PazaakCards";
 import { PazaakHandSlots } from "@core/enums/minigames/PazaakHandSlots";
 import { PazaakSideDeckSlots } from "@core/enums/minigames/PazaakSideDeckSlots";
@@ -8,32 +8,32 @@ import { PazaakTurnMode } from "@core/enums/minigames/PazaakTurnMode";
 import { PazaakTurnState } from "@core/enums/minigames/PazaakTurnState";
 import { IPTPazaakCard } from "@core/interface/minigames/IPTPazaakCard";
 import { IPazaakTable } from "@core/interface/minigames/IPazaakTable";
-import { Creature } from "@engine/module/Creature";
+import { Creature } from "@engine/module/creature/Creature";
 import type { NWScriptInstance } from "@engine/nwscript/NWScriptInstance";
-import { PazaakConfig as PazaakConfig_TSL } from "@engine/games/tsl/minigames/mg-pazaak-config";
-import { PazaakConfig as PazaakConfig_KOTOR } from "@engine/games/kotor/minigames/mg-pazaak-config";
+import { PazaakConfig as PazaakConfig_TSL } from "@engine/games/tsl/minigames/pazaakConfig";
+import { PazaakConfig as PazaakConfig_KOTOR } from "@engine/games/kotor/minigames/pazaakConfig";
 import { GameEngineType } from "@core/enums/engine/GameEngineType";
 import { IPazaakCard } from "@core/interface/minigames/IPazaakCard";
 import { ActionStatus } from "@core/enums/actions/ActionStatus";
 import type { PazaakDeck } from "@engine/minigames/PazaakDeck";
-import { pazaakSetOrMatchSfx } from "@engine/minigames/pazaak-sfx";
+import { pazaakSetOrMatchSfx } from "@engine/minigames/pazaakSfx";
 import {
   applyBoardFlip,
   lastPlayedValue,
   previewBoardFlip,
   resolveSideCardDelta,
   sideCardDisplayLabel,
-} from "@engine/minigames/pazaak-side-card";
+} from "@engine/minigames/pazaakSideCard";
 import {
   clampPazaakMaxWager,
   isPazaakSideDeckComplete,
   pazaakSetResultMessage,
   pazaakWinnings,
-} from "@engine/minigames/pazaak-rules";
+} from "@engine/minigames/pazaakRules";
 import {
   PazaakTutorial,
   PazaakTutorialAction,
-} from "@engine/minigames/pazaak-tutorial";
+} from "@engine/minigames/PazaakTutorial";
 
 /** Sentinel score for a busted total. */
 const BUST = -1000000;

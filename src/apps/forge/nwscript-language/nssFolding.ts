@@ -10,13 +10,13 @@
  * @license {@link https://www.gnu.org/licenses/gpl-3.0.txt|GPLv3}
  */
 
-export interface NssFoldRange {
+export interface NSSFoldRange {
   start: number;
   end: number;
 }
 
-export function foldNss(text: string): NssFoldRange[] {
-  const ranges: NssFoldRange[] = [];
+export function foldNss(text: string): NSSFoldRange[] {
+  const ranges: NSSFoldRange[] = [];
   const braceStack: number[] = [];
   let includeStart = -1;
   let includeEnd = -1;

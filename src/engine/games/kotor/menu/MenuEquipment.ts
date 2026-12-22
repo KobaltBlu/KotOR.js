@@ -2,12 +2,12 @@ import type { PadControlGlyph } from "@engine/gui/GameMenu";
 import { GameState } from "@engine/runtime/GameState";
 import { GameMenu } from "@engine/gui";
 import type { GUIListBox, GUILabel, GUIButton, GUIControl } from "@engine/gui";
-import { GUIItemEquipped } from "@engine/gui/protoitem/GUIItemEquipped";
-import { GUIInventoryItem } from "@engine/gui/protoitem/GUIInventoryItem";
-import { GUIItemNone } from "@engine/gui/protoitem/GUIItemNone";
+import { GUIItemEquipped } from "@engine/gui/proto-item/GUIItemEquipped";
+import { GUIInventoryItem } from "@engine/gui/proto-item/GUIInventoryItem";
+import { GUIItemNone } from "@engine/gui/proto-item/GUIItemNone";
 import { ModuleCreatureArmorSlot } from "@core/enums/module/ModuleCreatureArmorSlot";
 import { Item } from "@engine/module/Item";
-import type { Creature } from "@engine/module/Creature";
+import type { Creature } from "@engine/module/creature/Creature";
 import {
   equipStandardColor,
   EQUIP_COLOR_GREEN,
@@ -36,7 +36,7 @@ import {
   isMainHandSlot,
   isOffHandSlot,
   isTwoHandedWeapon,
-} from "@engine/games/equipment-menu-utils";
+} from "@engine/games/equipmentMenu";
 import { rgbArgs } from "@engine/gui/guiTextPalette";
 
 type EquipListNode = Item | GUIItemEquipped | GUIItemNone;

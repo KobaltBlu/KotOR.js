@@ -3,7 +3,7 @@ import { EngineMode } from "@engine/enums/engine/EngineMode";
 import { ResolutionManager } from "@engine/managers/ResolutionManager";
 import { GameMenu, commitGuiTransform } from "@engine/gui";
 import type { GUILabel } from "@engine/gui";
-import { xboxPausePlacement, type XboxPauseRect } from "@engine/games/xbox-hud/xbox-pause-layout";
+import { xboxPausePlacement, type XboxPauseRect } from "@engine/games/xbox-hud/xboxPauseLayout";
 
 /**
  * XboxPause class.

@@ -1,8 +1,8 @@
 import { Matrix4 } from "@math";
-import { GuiNode } from "@engine/gui/GuiNode";
+import { GUINode } from "@engine/gui/GUINode";
 
-const _frozen = new WeakSet<GuiNode>();
-const _dirty = new Set<GuiNode>();
+const _frozen = new WeakSet<GUINode>();
+const _dirty = new Set<GUINode>();
 let _auditCompose: Matrix4 | undefined;
 
 function getAuditCompose(): Matrix4 {
@@ -12,14 +12,14 @@ function getAuditCompose(): Matrix4 {
   return _auditCompose;
 }
 
-function onChildAdded(this: GuiNode, event: { child?: GuiNode }): void {
+function onChildAdded(this: GUINode, event: { child?: GUINode }): void {
   const child = event.child;
   if (child) {
     freezeGuiTree(child);
   }
 }
 
-function onAdded(this: GuiNode): void {
+function onAdded(this: GUINode): void {
   markGuiWorldDirty(this);
 }
 
@@ -27,7 +27,7 @@ function onAdded(this: GuiNode): void {
  * Freeze a single GUI Object3D: stop auto local-matrix updates and install
  * attach hooks so newly added children freeze too.
  */
-export function freezeGuiObject(obj: GuiNode): void {
+export function freezeGuiObject(obj: GUINode): void {
   if (!obj || _frozen.has(obj)) {
     return;
   }
@@ -41,7 +41,7 @@ export function freezeGuiObject(obj: GuiNode): void {
 /**
  * Freeze an entire GUI subtree (depth-first).
  */
-export function freezeGuiTree(root: GuiNode): void {
+export function freezeGuiTree(root: GUINode): void {
   if (!root) {
     return;
   }
@@ -54,7 +54,7 @@ export function freezeGuiTree(root: GuiNode): void {
  * Mark a node so the next {@link flushGuiMatrices} refreshes its world matrix
  * (and descendants).
  */
-export function markGuiWorldDirty(obj: GuiNode): void {
+export function markGuiWorldDirty(obj: GUINode): void {
   if (obj) {
     _dirty.add(obj);
   }
@@ -64,7 +64,7 @@ export function markGuiWorldDirty(obj: GuiNode): void {
  * Recompute local matrix from position/quaternion/scale and queue a world flush.
  * Call after any write to position, scale, or rotation on a frozen GUI node.
  */
-export function commitGuiTransform(obj: GuiNode): void {
+export function commitGuiTransform(obj: GUINode): void {
   if (!obj) {
     return;
   }
@@ -93,7 +93,7 @@ export function flushGuiMatrices(): void {
  * Debug: warn when a node's stored local matrix no longer matches its
  * position / quaternion / scale (missed {@link commitGuiTransform}).
  */
-export function auditGuiMatrices(root: GuiNode): void {
+export function auditGuiMatrices(root: GUINode): void {
   if (!root) {
     return;
   }

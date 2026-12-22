@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { useApp } from "@apps/game/context/AppContext";
-import { TopDownMap } from "./TopDownMap";
+import { TopDownMap } from "@apps/common/components/top-down-map/TopDownMap";
 import { ObjectInspector } from "./ObjectInspector";
 import {
   collectOverviewEntries,
@@ -8,14 +8,16 @@ import {
   DEFAULT_KIND_FILTERS,
   OVERVIEW_KIND_COLORS,
   OVERVIEW_KIND_LABELS,
+  OVERVIEW_PARTY_RING,
+  OVERVIEW_PC_COLOR,
   overviewEntryToMapPin,
   snapshotModuleAreaInfo,
   type ModuleAreaSnapshot,
   type OverviewEntry,
   type OverviewObjectKind,
   type SceneMapPin,
-} from "./object-overview-utils";
-import { clearWorldMarkers, syncWorldMarkers } from "./world-markers";
+} from "./objectOverview";
+import { clearWorldMarkers, syncWorldMarkers } from "./worldMarkers";
 import "./scene-overview.scss";
 
 function InfoChip({ label, value, mono }: { label: string; value: string | number; mono?: boolean }) {
@@ -205,6 +207,8 @@ export const SceneOverviewPanel: React.FC<{ onClose?: () => void }> = ({ onClose
             bounds={bounds}
             selectedId={selectedId}
             onSelect={onSelect}
+            playerColor={OVERVIEW_PC_COLOR}
+            partyRingColor={OVERVIEW_PARTY_RING}
           />
           <div className="scene-overview-count">{visibleEntries.length} objects</div>
         </div>

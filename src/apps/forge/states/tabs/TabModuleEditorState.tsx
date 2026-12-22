@@ -5,7 +5,7 @@ import { TabState, UpdateFileOptions } from "@apps/forge/states/tabs";
 import { EditorFile } from "@apps/forge/EditorFile";
 import { Box3, Color, type Intersection, MathUtils, Plane, Raycaster, Vector2, Vector3 } from "@math";
 import { entryCameraDistance } from "@apps/forge/helpers/entryCameraDistance";
-import { FloorFollower, floorBelow } from "@apps/forge/module-editor/floorFollow";
+import { FloorFollower, floorBelow } from "@apps/forge/module-editor/FloorFollower";
 import { cameraFacing, type PreviewSpawnPoint } from "@apps/forge/module-editor/previewSpawn";
 import { wrapAngle } from "@apps/forge/module-editor/angles";
 import { humanizeKey, objectsLabel } from "@apps/forge/helpers/historyLabels";

@@ -281,7 +281,7 @@ export enum GameObjUpdateMessageMinor {
 export enum GameObjUpdateCategory {
   Add = 0x41, // 'A'
   Delete = 0x44, // 'D'
-  GuiElements = 0x47, // 'G'
+  GUIElements = 0x47, // 'G'
   PlayerInfo = 0x49, // 'I'
   Appearance = 0x50, // 'P'
   Update = 0x55, // 'U'

@@ -1,4 +1,4 @@
-import { GRASS_BLADE_SEGMENTS } from "@engine/managers/grass/grassHelpers";
+import { GRASS_BLADE_SEGMENTS } from "@engine/managers/grass/grassDistribution";
 
 /**
  * Grass detail levels for weaker GPUs. Grass costs fill: overlapping cards

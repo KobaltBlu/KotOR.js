@@ -11,7 +11,7 @@ import {
   readInt,
   readOrientation,
   readVector,
-} from '@engine/module/serialization/gffHelpers';
+} from '@engine/module/serialization/gffFields';
 
 /**
  * Area camera GIT serializer (struct type 14).

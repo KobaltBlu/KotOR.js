@@ -1,7 +1,7 @@
 import { ActionStatus } from "@core/enums/actions/ActionStatus";
 import { ActionType } from "@core/enums/actions/ActionType";
-import type { Area } from "@engine/module/Area";
-import type { Creature } from "@engine/module/Creature";
+import type { Area } from "@engine/module/area/Area";
+import type { Creature } from "@engine/module/creature/Creature";
 import { Action } from "@engine/actions/Action";
 import { Vector3 } from "@math";
 import { GameState } from "@engine/runtime/GameState";
@@ -10,9 +10,9 @@ import {
   classifyJumpDestination,
   isAreaLike,
   jumpFacingFromOrientation,
-} from "@engine/movement/jump-to-location";
-import { findOpenWalkLocation } from "@engine/pathfinding/open-walk-location";
-import { getPathPersonalSpace } from "@engine/combat/attack-range";
+} from "@engine/movement/jumpDestination";
+import { findOpenWalkLocation } from "@engine/pathfinding/openWalkLocation";
+import { getPathPersonalSpace } from "@engine/combat/attackRange";
 import { applyLocalTeleport } from "@engine/movement/teleport";
 import { ModuleLoadCoordinator } from '@engine/runtime/ModuleLoadCoordinator';
 

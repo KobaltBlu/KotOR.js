@@ -9,7 +9,7 @@
 import React from "react";
 import { ModalResRefPrompt } from "@apps/forge/components/modal/ModalResRefPrompt";
 import { ModalState } from "@apps/forge/states/modal/ModalState";
-import { sanitizeResRef } from "@apps/forge/helpers/UTxEditorHelpers";
+import { sanitizeResRef } from "@apps/forge/helpers/utxFieldHandlers";
 import { confirmTypedResRef, NO_GAME_RESREF_HINT } from "@apps/forge/helpers/gameResRefPrompt";
 
 export interface ModalResRefPromptOptions {

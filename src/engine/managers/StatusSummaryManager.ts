@@ -2,9 +2,9 @@ import { GameState } from "@engine/runtime/GameState";
 import { EngineMode } from "@engine/enums/engine/EngineMode";
 import { FeedbackOption } from "@engine/enums/engine/FeedbackOption";
 import { UIIconTimerType } from "@engine/enums/engine/UIIconTimerType";
-import { StatusRow, StatusSummaryState, StatusUpdate } from "@engine/rules/statusSummary";
+import { StatusRow, StatusSummaryState, StatusUpdate } from "@engine/rules/StatusSummary";
 import { isCreature } from "@engine/module/guards/isCreature";
-import type { GameObject } from "@engine/module/GameObject";
+import type { GameObject } from "@engine/module/game-object/GameObject";
 import { GameEngineType } from "@core/enums/engine";
 
 /** Seconds the game must be free (no conversation, menu or popup) before the summary opens. */

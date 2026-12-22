@@ -8,9 +8,9 @@ import { IngameControls } from "@engine/controls/IngameControls";
 import {
   createPlayerCamRelativeState,
   setPlayerAxes,
-} from "@engine/controls/player-cam-relative-control";
-import { hasCancellableOrders } from "@engine/controls/held-movement";
-import type { Creature } from "@engine/module/Creature";
+} from "@engine/controls/playerCamRelativeControl";
+import { hasCancellableOrders } from "@engine/controls/heldMovement";
+import type { Creature } from "@engine/module/creature/Creature";
 import {
   clamp01,
   exceedsDragThreshold,
@@ -22,7 +22,7 @@ import {
   takeSmoothedDelta,
   TOUCH_DEFAULT_SENSITIVITY,
   TOUCH_REFERENCE_HEIGHT,
-} from "@engine/controls/touch-gesture";
+} from "@engine/controls/touchGesture";
 
 const INI_TOUCH_SENSITIVITY = 'Game Options.Touch Sensitivity';
 const INI_AUTO_RUN = 'Game Options.Auto Run';

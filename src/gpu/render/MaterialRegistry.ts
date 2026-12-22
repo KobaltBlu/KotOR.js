@@ -1,7 +1,7 @@
 import { Buffer } from '../core/Buffer';
 import { BufferUsage } from '../core/constants';
 import type { Material } from '../scene/Material';
-import { createMaterialDataLayout } from './StandardLayouts';
+import { createMaterialDataLayout } from './standardLayouts';
 
 const LAYOUT = createMaterialDataLayout();
 export const MATERIAL_DATA_STRIDE = LAYOUT.size;

@@ -1,7 +1,7 @@
 import { ModuleTriggerType } from "@core/enums/module/ModuleTriggerType";
-import type { GameObject } from "@engine/module/GameObject";
+import type { GameObject } from "@engine/module/game-object/GameObject";
 import type { AreaEffect } from "@engine/module/AreaEffect";
-import type { Encounter } from "@engine/module/Encounter";
+import type { Encounter } from "@engine/module/encounter/Encounter";
 import type { Trigger } from "@engine/module/Trigger";
 import type { OccupancyTransitionHooks } from "@engine/module/occupancy/PersistentZoneOccupancy";
 

@@ -1,7 +1,7 @@
 import { Node } from "@gpu/scene/Node";
 import { GpuOdysseyModel } from "@engine/render/gpu/GpuOdysseyModel";
 import { GameModels } from "@engine/render/gpu/GameModels";
-import { GameObject } from "@engine/module/GameObject";
+import { GameObject } from "@engine/module/game-object/GameObject";
 import { miniGameGunBankSerializer } from "@engine/module/serialization/MiniGameGunBankSerializer";
 import { GameState } from "@engine/runtime/GameState";
 import { getDefaultRuntimeContext } from "@engine/runtime/context";

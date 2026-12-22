@@ -1,7 +1,7 @@
 ﻿import React, { useState } from "react";
-import { CExoLocStringEditor } from "@apps/forge/components/CExoLocStringEditor";
-import { ForgeCheckbox } from "@apps/forge/components/forge-checkbox/forge-checkbox";
-import { InfoBubble } from "@apps/forge/components/info-bubble/info-bubble";
+import { CExoLocStringEditor } from "@apps/forge/components/cexolocstring-editor";
+import { ForgeCheckbox } from "@apps/forge/components/forge-checkbox/ForgeCheckbox";
+import { InfoBubble } from "@apps/forge/components/info-bubble/InfoBubble";
 import { ResRefInput } from "@apps/forge/components/resref-input/ResRefInput";
 import { ScriptResRefInput } from "@apps/forge/components/script-resref-input/ScriptResRefInput";
 import { ForgeButton, ForgeColorField, ForgeInput, ForgeSelect, ForgeTwoDAIndexField } from "@apps/forge/components/ui";

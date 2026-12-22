@@ -2,15 +2,15 @@ import type { PadControlGlyph } from "@engine/gui/GameMenu";
 import { GameState } from "@engine/runtime/GameState";
 import { GameMenu } from "@engine/gui";
 import type { GUIListBox, GUILabel, GUIButton } from "@engine/gui";
-import type { Creature } from "@engine/module/Creature";
+import type { Creature } from "@engine/module/creature/Creature";
 import { GUIFeatItem } from "@engine/games/kotor/gui/GUIFeatItem";
-import { GUISpellItem } from "@engine/gui/protoitem/GUISpellItem";
-import { GUICreatureSkill } from "@engine/gui/protoitem/GUICreatureSkill";
+import { GUISpellItem } from "@engine/gui/proto-item/GUISpellItem";
+import { GUICreatureSkill } from "@engine/gui/proto-item/GUICreatureSkill";
 import { type TalentFeat } from "@engine/talents/TalentFeat";
 import type { TalentSpell } from "@engine/talents/TalentSpell";
 import type { TalentSkill } from "@engine/talents/TalentSkill";
 import { SWRuleSet } from "@engine/rules/SWRuleSet";
-import { SkillFlowStatus } from "@engine/gui/protoitem/protoItemHelpers";
+import { SkillFlowStatus } from "@engine/gui/proto-item/protoItemVisuals";
 import {
   buildSortedFeatIds,
   buildSortedPowerIds,
@@ -24,9 +24,9 @@ import {
   spellSubRadialSlot,
   type SkillFlowCreature,
   type SpellSubRadialFields,
-} from "@engine/games/abilities-menu-utils";
+} from "@engine/games/abilitiesMenu";
 import { guiTextPalette, K1_TEXT_PALETTE } from "@engine/gui/guiTextPalette";
-import { statBonusColour } from "@engine/games/character-menu-utils";
+import { statBonusColour } from "@engine/games/characterMenu";
 
 export type { SkillFlowCreature, SpellSubRadialFields };
 
@@ -61,7 +61,7 @@ const TUTORIAL_POWERS = 38;
  * @license {@link https://www.gnu.org/licenses/gpl-3.0.txt|GPLv3}
  */
 export class MenuAbilities extends GameMenu {
-  /** @deprecated Prefer abilities-menu-utils; kept for call-site compatibility. */
+  /** @deprecated Prefer abilitiesMenu; kept for call-site compatibility. */
   static featChainDepth = featChainDepth;
   static buildSortedFeatIds = buildSortedFeatIds;
   static createInGameFeatChart = createInGameFeatChart;

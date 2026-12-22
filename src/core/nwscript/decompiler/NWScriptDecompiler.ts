@@ -20,7 +20,7 @@ import { collectJsrReturnReservationAddresses } from "@core/nwscript/decompiler/
 import {
   createEmptyNssCodeLineMap,
   shiftNssCodeLineMap,
-  type NssCodeLineMap,
+  type NSSCodeLineMap,
 } from "@core/nwscript/inspect/nssCodeLineMap";
 
 /** Result of {@link NWScriptDecompiler.buildProgramAst} (phases through AST + cleanup, no NSS emit). */
@@ -31,7 +31,7 @@ export type NWScriptBuildProgramAstResult =
 /** Result of {@link NWScriptDecompiler.decompileWithLineMap}. */
 export type NWScriptDecompileResult = {
   nss: string;
-  lineMap: NssCodeLineMap;
+  lineMap: NSSCodeLineMap;
   functions: Array<{ codeOffset: number; name: string }>;
 };
 

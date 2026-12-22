@@ -1,12 +1,12 @@
 import { Camera, PerspectiveCamera } from "@gpu/scene/Camera";
-import { isWorldDialogStuntAnimation } from "@engine/module/animation/world-space-dialog-animation";
+import { isWorldDialogStuntAnimation } from "@engine/module/animation/worldSpaceDialogAnimation";
 import { AuroraAnimationFlag } from "@core/enums/animation/AuroraAnimationFlag";
 import { EngineMode } from "@engine/enums/engine/EngineMode";
 import { GameEngineType } from "@core/enums/engine/GameEngineType";
 import { DLGObject } from "@engine/dialog/DLGObject";
 import { DLGNode } from "@engine/dialog/DLGNode";
-import type { Creature } from "@engine/module/Creature";
-import type { GameObject } from "@engine/module/GameObject";
+import type { Creature } from "@engine/module/creature/Creature";
+import type { GameObject } from "@engine/module/game-object/GameObject";
 import { ConversationState } from "@core/enums/dialog/ConversationState";
 import { GameState } from "@engine/runtime/GameState";
 import { DLGConversationType } from "@core/enums/dialog/DLGConversationType";
@@ -41,15 +41,15 @@ import {
   isAspyrCarthDialogCameraHack,
   applyAspyrPlaceableCameraHack,
   type DialogPseudoRandomState,
-} from "@engine/managers/cutscene/dialog-camera";
+} from "@engine/managers/cutscene/dialogCamera";
 import {
   advanceAlienVOTake,
   createDialogAlienVOPrngState,
   type DialogAlienVOPrngState,
-} from "@engine/managers/cutscene/dialog-alien-vo";
+} from "@engine/managers/cutscene/dialogAlienVo";
 import {
   auroraCameraLookOrientation,
-} from "@engine/render/aurora-camera-orientation";
+} from "@engine/render/auroraCameraOrientation";
 import { ConfigClient } from "@core/filesystem/ConfigClient";
 import { Mouse } from "@engine/controls/Mouse";
 
@@ -139,7 +139,7 @@ export class CutsceneManager {
   static dialogUnequippedCreatures: Creature[] = [];
   /**
    * K2 SetKeepStealthInDialog — when true, skip UnstealthParty on dialog start
-   * (GuiInGame check in LoadDialog).
+   * (GUIInGame check in LoadDialog).
    */
   static keepStealthInDialog: boolean = false;
   static isListening: boolean;

@@ -17,7 +17,7 @@ import { convertTimedPhonemesToKeyframes, mapPhonemeToShape, PHN_INVALID, TimedP
 import * as KotOR from "@apps/forge/KotOR";
 import { Box3, Vector3 } from "@math";
 import { utxShouldShow3DPreview } from "@apps/forge/helpers/utxPreview3D";
-import { forgeLipSettings, resolvePersistedLipHead, ForgeLipSettings } from "@apps/forge/settings/forgeEditorsSettings";
+import { forgeLipSettings, resolvePersistedLipHead, ForgeLIPSettings } from "@apps/forge/settings/forgeEditorsSettings";
 
 /** Default LIP preview head resref; persisted under Forge.editors.lip. */
 export const LIP_EDITOR_DEFAULT_HEAD = 'p_bastilah';
@@ -467,7 +467,7 @@ export class TabLIPEditorState extends TabState {
     this.phoneme_dialog_text = String(value ?? "");
   }
 
-  setRhubarbConfig(partial: Partial<ForgeLipSettings>): void {
+  setRhubarbConfig(partial: Partial<ForgeLIPSettings>): void {
     if (partial.extendedShapes !== undefined) {
       const raw = String(partial.extendedShapes).toUpperCase();
       this.rhubarb_extended_shapes = ["G", "H", "X"].filter((c) => raw.includes(c)).join("");

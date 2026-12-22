@@ -1,1 +1,0 @@
-export * from "@core/interface/twoDA/ITwoDAAnimation";

@@ -11,7 +11,7 @@ import * as KotOR from "@apps/forge/KotOR";
 import { createForgeModel } from "@apps/forge/helpers/forgeModels";
 import { GameObjectType } from "@apps/forge/states/tabs/TabModuleEditorTypes";
 import { ProjectFileSystem } from "@apps/forge/ProjectFileSystem";
-import { sanitizeResRef } from "@apps/forge/helpers/UTxEditorHelpers";
+import { sanitizeResRef } from "@apps/forge/helpers/utxFieldHandlers";
 
 function cleanModelName(str: string = ""): string {
   return String(str || "")

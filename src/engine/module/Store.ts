@@ -1,4 +1,4 @@
-import { GameObject } from "@engine/module/GameObject";
+import { GameObject } from "@engine/module/game-object/GameObject";
 import { Item } from "@engine/module/Item";
 import { GFFObject } from "@core/resource/GFFObject";
 import { GameObjectType } from "@core/enums/module/GameObjectType";

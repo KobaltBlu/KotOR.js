@@ -2,7 +2,7 @@ import { GFFDataType } from '@core/enums/resource/GFFDataType';
 import { GFFField } from '@core/resource/GFFField';
 import type { GFFStruct } from '@core/resource/GFFStruct';
 import { AreaMap } from '@engine/module/area/AreaMap';
-import type { GffRoot } from '@engine/module/serialization/types';
+import type { GFFRoot } from '@engine/module/serialization/types';
 
 /** ARE map definition and GIT exploration-data boundary. */
 export class AreaMapSerializer {
@@ -23,7 +23,7 @@ export class AreaMapSerializer {
     return field;
   }
 
-  static deserialize(areaMap: AreaMap, root: GffRoot): void {
+  static deserialize(areaMap: AreaMap, root: GFFRoot): void {
     if (!root.hasField('AreaMap')) return;
     const data = root.getFieldByLabel('AreaMap').getChildStructs?.()?.[0];
     if (data) {

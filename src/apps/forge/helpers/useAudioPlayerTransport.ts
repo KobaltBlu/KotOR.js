@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { useEffectOnce } from "@apps/forge/helpers/UseEffectOnce";
+import { useEffectOnce } from "@apps/forge/helpers/useEffectOnce";
 import { AudioPlayerState } from "@apps/forge/states/AudioPlayerState";
 import { forgeAudioSettings } from "@apps/forge/settings/forgeEditorsSettings";
 

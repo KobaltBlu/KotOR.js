@@ -1,13 +1,13 @@
 import { GameEffect } from "@engine/effects/GameEffect";
 import { GameEffectType } from "@core/enums/effects/GameEffectType";
 import { GameEffectSetStateType } from "@core/enums/effects/GameEffectSetStateType";
-import type { Creature } from "@engine/module/Creature";
+import type { Creature } from "@engine/module/creature/Creature";
 import {
   applySetAIStateChild,
   isSetStateImmune,
   rebalanceSetState,
   SET_STATE_OUTER_AI_STATE_MASK,
-} from "@engine/effects/set-state";
+} from "@engine/effects/setStateEffect";
 
 import { isCreature } from "@engine/module/guards/isCreature";
 

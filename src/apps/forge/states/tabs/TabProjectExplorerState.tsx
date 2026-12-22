@@ -5,7 +5,7 @@ import BaseTabStateOptions from "@apps/forge/interfaces/BaseTabStateOptions";
 import { ProjectFileSystem } from "@apps/forge/ProjectFileSystem";
 import { ForgeState } from "@apps/forge/states/ForgeState";
 import { FileBrowserNode } from "@apps/forge/FileBrowserNode";
-import { buildProjectExplorerTree } from "@apps/forge/helpers/ProjectExplorerTree";
+import { buildProjectExplorerTree } from "@apps/forge/helpers/projectExplorerTree";
 
 export class TabProjectExplorerState extends TabState {
 

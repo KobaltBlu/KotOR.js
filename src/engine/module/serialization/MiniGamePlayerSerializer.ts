@@ -1,7 +1,7 @@
 import type { MiniGamePlayer } from '@engine/module/minigame/MiniGamePlayer';
 import type { DeserializeContext, GameObjectSerializer, SerializeContext } from '@engine/module/serialization/types';
 import { gffRootOf } from '@engine/module/serialization/types';
-import { readFloat, readInt, readString } from '@engine/module/serialization/gffHelpers';
+import { readFloat, readInt, readString } from '@engine/module/serialization/gffFields';
 import { MiniGameTrack } from '@engine/module/minigame/MiniGameTrack';
 
 /**

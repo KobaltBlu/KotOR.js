@@ -20,20 +20,20 @@ export interface EngineParameter {
 }
 
 /** 1-based positions, matching Monaco. */
-export interface NssPosition {
+export interface NSSPosition {
   line: number;
   column: number;
 }
 
-export interface NssRange {
-  start: NssPosition;
-  end: NssPosition;
+export interface NSSRange {
+  start: NSSPosition;
+  end: NSSPosition;
 }
 
 export interface SymbolDefinition {
   resref: string;
-  range: NssRange;
-  selectionRange: NssRange;
+  range: NSSRange;
+  selectionRange: NSSRange;
 }
 
 interface SymbolSourceMetadata {
@@ -510,7 +510,7 @@ function buildLineStarts(text: string): number[] {
   return starts;
 }
 
-function positionAtOffset(lineStarts: number[], offset: number): NssPosition {
+function positionAtOffset(lineStarts: number[], offset: number): NSSPosition {
   let low = 0;
   let high = lineStarts.length - 1;
 
@@ -961,7 +961,7 @@ export function preferredSymbols(
   model: EngineApiModel,
   name: string,
   documentResref?: string,
-  position?: NssPosition,
+  position?: NSSPosition,
 ): EngineSymbol[] {
   const symbols = [...(model.symbolsByName.get(name) ?? [])];
   if (symbols.length === 0) {
@@ -983,7 +983,7 @@ export function preferredSymbols(
   return symbols.filter((symbol) => sourceRank(symbol.sourceKind) === rank);
 }
 
-export function rangeContains(range: NssRange, position: NssPosition): boolean {
+export function rangeContains(range: NSSRange, position: NSSPosition): boolean {
   if (position.line < range.start.line || position.line > range.end.line) {
     return false;
   }
@@ -996,7 +996,7 @@ export function rangeContains(range: NssRange, position: NssPosition): boolean {
   return true;
 }
 
-export function rangeKey(range: NssRange): string {
+export function rangeKey(range: NSSRange): string {
   return `${range.start.line}:${range.start.column}-${range.end.line}:${range.end.column}`;
 }
 

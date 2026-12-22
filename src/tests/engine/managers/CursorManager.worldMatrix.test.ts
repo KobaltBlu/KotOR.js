@@ -20,7 +20,7 @@ describe('world-scene sprites commit their transforms', () => {
   });
 
   it('commits text sprites when attached and when their mesh is built', () => {
-    expect(read('engine', 'module', 'Area.ts')).toMatch(/effects\.add\(sprite\.container\);\s*commitWorldTransform\(sprite\.container\)/);
+    expect(read('engine', 'module', 'area', 'Area.ts')).toMatch(/effects\.add\(sprite\.container\);\s*commitWorldTransform\(sprite\.container\)/);
     expect(read('engine', 'render', 'TextSprite3D.ts')).toMatch(/this\.buildText\(\);[\s\S]{0,200}commitWorldTransform\(this\.container\)/);
   });
 });

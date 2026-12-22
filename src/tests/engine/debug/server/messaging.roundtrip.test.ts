@@ -5,13 +5,13 @@ import { describe, expect, it } from "@jest/globals";
 import { OdysseyServerMessage } from "@engine/debug/server/message/OdysseyServerMessage";
 import { OdysseyClientMessage } from "@engine/debug/server/message/OdysseyClientMessage";
 import { OdysseyMessage } from "@engine/debug/server/message/OdysseyMessage";
-import { MemoryMessageTransport } from "@engine/debug/server/message/transport";
-import { writeLocString, readLocString } from "@engine/debug/server/message/loc-string";
+import { MemoryMessageTransport } from "@engine/debug/server/message/MessageTransport";
+import { writeLocString, readLocString } from "@engine/debug/server/message/locString";
 import {
   writeWorkRemainingCategory,
   writeCreatureDeleteCategory,
   writeObjectId,
-} from "@engine/debug/server/message/payload/game-obj-update";
+} from "@engine/debug/server/message/payload/gameObjUpdate";
 import { PlayerServerMessageId } from "@engine/enums/server/message/PlayerServerMessageId";
 import {
   AmbientMessageMinor,

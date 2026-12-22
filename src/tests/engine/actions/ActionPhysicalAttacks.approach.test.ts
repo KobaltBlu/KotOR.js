@@ -5,7 +5,7 @@
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { Vector3 } from "@math";
 
-jest.mock('@engine/pathfinding/walk-line-clear', () => ({
+jest.mock('@engine/pathfinding/walkLineClear', () => ({
   WalkLineHitCode: { Fail: 0, Ok: 1, NonWalk: -1, DetailedBlock: -2, Creature: -3 },
   hasWalkLineClear: jest.fn(() => ({
     ok: true,
@@ -73,7 +73,7 @@ jest.mock('@engine/actions/Action', () => ({
   },
 }));
 
-jest.mock('@engine/combat/attack-range', () => ({
+jest.mock('@engine/combat/attackRange', () => ({
   desiredAttackRange: () => 2.0,
   maxAttackRange: () => 2.5,
   getAttackMoveArriveRange: () => 2.0,
@@ -82,7 +82,7 @@ jest.mock('@engine/combat/attack-range', () => ({
   hasCombatLineOfSight: jest.fn(() => true),
 }));
 
-jest.mock('@engine/combat/combat-dueling', () => ({
+jest.mock('@engine/combat/combatDueling', () => ({
   resolveDuelRoundFlags: () => ({
     choreographed: false,
     engaged: false,
@@ -91,28 +91,28 @@ jest.mock('@engine/combat/combat-dueling', () => ({
   }),
 }));
 
-jest.mock('@engine/combat/nearest-enemy', () => ({
+jest.mock('@engine/combat/nearestEnemy', () => ({
   hasTargetBeenDetected: () => true,
 }));
 
-jest.mock('@engine/combat/initialize-new-attack-target', () => ({
+jest.mock('@engine/combat/newAttackTarget', () => ({
   tryStuckLosRetarget: jest.fn(() => 'waiting'),
 }));
 
-jest.mock('@engine/combat/nearest-action-point', () => ({
+jest.mock('@engine/combat/nearestActionPoint', () => ({
   getNearestActionPoint: (_t: { position: Vector3 }, _from: Vector3) =>
     new Vector3(10, 0, 0),
 }));
 
-jest.mock('@engine/combat/combat-round-pause', () => ({
+jest.mock('@engine/combat/combatRoundPause', () => ({
   resolveAttackPauseMs: () => 1500,
 }));
 
-jest.mock('@engine/combat/try-force-jump-approach', () => ({
+jest.mock('@engine/combat/forceJumpApproach', () => ({
   tryForceJumpApproach: jest.fn((..._args: any[]) => false),
 }));
 
-jest.mock('@engine/combat/duel-debug', () => ({
+jest.mock('@engine/combat/duelDebug', () => ({
   duelLog: () => {},
   duelWho: () => 'x',
 }));
@@ -128,16 +128,16 @@ jest.mock('@engine/module/guards/isGameObject', () => ({
 import { ActionPhysicalAttacks } from '@engine/actions/ActionPhysicalAttacks';
 import { ActionStatus } from '@core/enums/actions/ActionStatus';
 import { ActionParameterType } from '@core/enums/actions/ActionParameterType';
-import { hasCombatLineOfSight } from '@engine/combat/attack-range';
+import { hasCombatLineOfSight } from '@engine/combat/attackRange';
 import { ActionType } from '@core/enums/actions/ActionType';
-import { tryForceJumpApproach } from '@engine/combat/try-force-jump-approach';
+import { tryForceJumpApproach } from '@engine/combat/forceJumpApproach';
 import { CombatFeatType } from '@core/enums/combat/CombatFeatType';
 import {
   CreatureLocoState,
   getCreatureLocoState,
   tryWakePausedCreatureLoco,
-} from '@engine/pathfinding/creature-loco';
-import type { Creature } from '@engine/module/Creature';
+} from '@engine/pathfinding/creatureLoco';
+import type { Creature } from '@engine/module/creature/Creature';
 
 describe('ActionPhysicalAttacks approach queue', () => {
   beforeEach(() => {

@@ -7,7 +7,7 @@ import {
   readInt,
   readResRef,
   readString,
-} from '@engine/module/serialization/gffHelpers';
+} from '@engine/module/serialization/gffFields';
 import { MiniGameTrack } from '@engine/module/minigame/MiniGameTrack';
 
 /**

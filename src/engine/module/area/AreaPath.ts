@@ -6,29 +6,29 @@ import { GameState } from "@engine/runtime/GameState";
 import { PathPoint } from "@engine/pathfinding/PathPoint";
 import { ComputedPath } from "@engine/pathfinding/ComputedPath";
 import type { PathPointDfsResume } from "@engine/pathfinding/ComputedPath";
-import { SMOOTH_SELECTION_BUDGET_MS } from "@engine/pathfinding/smooth-select-nodes";
-import type { SmoothSelectionResume } from "@engine/pathfinding/smooth-select-nodes";
-import type { SmoothCornerResume } from "@engine/pathfinding/smooth-corner-optimize";
+import { SMOOTH_SELECTION_BUDGET_MS } from "@engine/pathfinding/smoothNodeSelection";
+import type { SmoothSelectionResume } from "@engine/pathfinding/smoothNodeSelection";
+import type { SmoothCornerResume } from "@engine/pathfinding/cornerSmoothing";
 import { IClosestPathPointData } from "@engine/interface/engine/pathfinding/IClosestPathPointData";
-import type { Area } from "@engine/module/Area";
+import type { Area } from "@engine/module/area/Area";
 import { Utility } from "@core/utility/Utility";
 import type { WalkmeshEdge } from "@engine/odyssey/WalkmeshEdge";
-import type { GameObject } from "@engine/module/GameObject";
+import type { GameObject } from "@engine/module/game-object/GameObject";
 import { EngineDebugType } from "@engine/enums/engine";
 import { EngineDebugController } from "@engine/runtime/EngineDebugController";
 import { DebugDraw, DebugDrawChannel } from "@engine/debug/DebugDraw";
-import { hasClearWalkLine, farthestClearPoint } from "@engine/pathfinding/walk-line-clear";
-import { buildGridPath } from "@engine/pathfinding/build-grid-path";
-import { getPathPersonalSpace } from "@engine/combat/attack-range";
-import type { Creature } from "@engine/module/Creature";
+import { hasClearWalkLine, farthestClearPoint } from "@engine/pathfinding/walkLineClear";
+import { buildGridPath } from "@engine/pathfinding/gridPath";
+import { getPathPersonalSpace } from "@engine/combat/attackRange";
+import type { Creature } from "@engine/module/creature/Creature";
 import {
   isPathPlanBudgetExhausted,
   pathPlanBudgetRemainingMs,
   PATH_PLAN_SEARCH_SLICE_MS,
   takePathPlanSearchBudgetMs,
-} from "@engine/pathfinding/path-plan-budget";
-import { ensurePthStaticEdgeTable } from "@engine/pathfinding/pth-edge-clear";
-import { isWalkmeshEdgeWalkClear } from "@engine/pathfinding/path-hops-clear";
+} from "@engine/pathfinding/pathPlanBudget";
+import { ensurePthStaticEdgeTable } from "@engine/pathfinding/pthEdgeClear";
+import { isWalkmeshEdgeWalkClear } from "@engine/pathfinding/pathHopsClear";
 
 /**
  * Max PTH nodes walk-line tested per endpoint in getClosestReachablePathPoint

@@ -1,12 +1,12 @@
 import { Vector3, isVector3 } from "@math";
-import type { GameObject } from "@engine/module/GameObject";
-import type { Creature } from "@engine/module/Creature";
+import type { GameObject } from "@engine/module/game-object/GameObject";
+import type { Creature } from "@engine/module/creature/Creature";
 import { recordMovementWrite } from "@engine/movement/instrumentation";
-import { ensureMovementState } from "@engine/movement/creature-movement-state";
+import { ensureMovementState } from "@engine/movement/creatureMovementState";
 import { MovementSource } from "@engine/movement/types";
 import { isCreature } from "@engine/module/guards/isCreature";
-import { findWalkableAttachmentAt } from "@engine/movement/area-movement-queries";
-import { applyWalkableAttachment } from "@engine/movement/apply-walkable-attachment";
+import { findWalkableAttachmentAt } from "@engine/movement/areaMovementQueries";
+import { applyWalkableAttachment } from "@engine/movement/walkableAttachment";
 
 /**
  * Authoritative placement / teleport.

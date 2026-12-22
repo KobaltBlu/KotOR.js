@@ -10,7 +10,7 @@
 
 import { ConfigClient } from "@core/filesystem/ConfigClient";
 
-export type NcsInspectorLayoutMode = "split" | "assembly" | "bytecode";
+export type NCSInspectorLayoutMode = "split" | "assembly" | "bytecode";
 
 const LAYOUT_KEY = "Editor.NcsInspector.layoutMode";
 const FUNCTIONS_KEY = "Editor.NcsInspector.showFunctions";
@@ -50,7 +50,7 @@ function hasCurrentExperience(): boolean {
   return ConfigClient.get("Editor.NcsInspector.experienceVersion") === EXPERIENCE_VERSION;
 }
 
-export function getNcsInspectorLayoutMode(): NcsInspectorLayoutMode {
+export function getNcsInspectorLayoutMode(): NCSInspectorLayoutMode {
   if (!hasCurrentExperience()) return "assembly";
   const mode = ConfigClient.get(LAYOUT_KEY, "assembly") as string;
   if (mode === "assembly" || mode === "bytecode" || mode === "split") {
@@ -59,7 +59,7 @@ export function getNcsInspectorLayoutMode(): NcsInspectorLayoutMode {
   return "split";
 }
 
-export function setNcsInspectorLayoutMode(mode: NcsInspectorLayoutMode): void {
+export function setNcsInspectorLayoutMode(mode: NCSInspectorLayoutMode): void {
   writeInspector({ layoutMode: mode });
 }
 

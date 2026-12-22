@@ -1,5 +1,5 @@
 import { Endians } from "@core/enums/resource/Endians";
-import { encodeWindows1252 } from "@core/binary/Windows1252";
+import { encodeWindows1252 } from "@core/binary/windows1252";
 
 const utf8Encoder = new TextEncoder();
 

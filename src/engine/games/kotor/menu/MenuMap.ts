@@ -11,7 +11,7 @@ import { Mouse } from "@engine/controls";
 import type { Waypoint } from "@engine/module/Waypoint";
 import { CExoLocString } from "@core/resource/CExoLocString";
 import { guiTextPalette } from "@engine/gui/guiTextPalette";
-import type { Creature } from "@engine/module/Creature";
+import type { Creature } from "@engine/module/creature/Creature";
 
 /** "Map Note", put before the selected note's text. */
 const TLK_MAP_NOTE = 349;

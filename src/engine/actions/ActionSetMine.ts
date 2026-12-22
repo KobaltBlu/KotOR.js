@@ -5,13 +5,13 @@ import { ActionStatus } from "@core/enums/actions/ActionStatus";
 import { ActionType } from "@core/enums/actions/ActionType";
 import { GameObjectConstant } from "@core/enums/module/GameObjectConstant";
 import type { Item } from "@engine/module/Item";
-import { GameObject } from "@engine/module/GameObject";
+import { GameObject } from "@engine/module/game-object/GameObject";
 import { Utility } from "@core/utility/Utility";
 import { Action } from "@engine/actions/Action";
-import { MineSkillResult, resolveMineSetCheck, signalTrapTriggered } from "@engine/actions/mine-skill";
-import { queueMoveIntoUseRange } from "@engine/actions/use-range";
-import { startMineFuse } from "@engine/actions/mined-object";
-import { holdsMineItem, takePlantedMine, type MineInventory } from "@engine/actions/mine-item";
+import { MineSkillResult, resolveMineSetCheck, signalTrapTriggered } from "@engine/actions/mineSkill";
+import { queueMoveIntoUseRange } from "@engine/actions/useRange";
+import { startMineFuse } from "@engine/actions/minedObject";
+import { holdsMineItem, takePlantedMine, type MineInventory } from "@engine/actions/mineItem";
 
 import { isCreature } from "@engine/module/guards/isCreature";
 import { isDoor } from "@engine/module/guards/isDoor";
@@ -57,16 +57,16 @@ export class ActionSetMine extends Action {
     const z = this.getParameter<number>(4);
 
     if(!isCreature(this.owner)){
-      GameState.GuiTimingBarManager?.stopFor?.(this.owner);
+      GameState.GUITimingBarManager?.stopFor?.(this.owner);
       return ActionStatus.FAILED;
     }
     // A mine already used up (or handed away) can't be planted.
     if(!isItem(this.oItem) || (!this.usedItem && !holdsMineItem(this.mineInventory(), this.oItem))){
-      GameState.GuiTimingBarManager?.stopFor?.(this.owner);
+      GameState.GUITimingBarManager?.stopFor?.(this.owner);
       return ActionStatus.FAILED;
     }
 
-    const stopBar = () => GameState.GuiTimingBarManager?.stopFor?.(this.owner);
+    const stopBar = () => GameState.GUITimingBarManager?.stopFor?.(this.owner);
     const hasTarget = isGameObject(this.target);
     // A door or placeable is mined from where it is used, not from its centre:
     // the use point of a wide door can be further than arm's reach from it.
@@ -104,7 +104,7 @@ export class ActionSetMine extends Action {
       this.owner.actionQueue.addFront(action);
       // SetMine uses a shorter bar (~2s) vs Flag/Disarm 4500 ms
       if(this.owner === GameState.PartyManager.getCurrentPlayer()){
-        GameState.GuiTimingBarManager?.start?.(2.0, 'Set Mine', this.owner, 1);
+        GameState.GUITimingBarManager?.start?.(2.0, 'Set Mine', this.owner, 1);
       }
       return ActionStatus.IN_PROGRESS;
     }

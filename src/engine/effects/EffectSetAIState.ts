@@ -1,7 +1,7 @@
 import { GameEffect } from "@engine/effects/GameEffect";
 import { GameEffectType } from "@core/enums/effects/GameEffectType";
 import { isCreature } from "@engine/module/guards/isCreature";
-import { applyAIStateMask, recomputeAIStateMask } from "@engine/module/creature/ai-state";
+import { applyAIStateMask, recomputeAIStateMask } from "@engine/module/creature/aiState";
 
 /**
  * EffectSetAIState — type 0x17.

@@ -8,7 +8,7 @@
 
 import React, { ChangeEvent, useEffect, useState } from "react";
 import * as KotOR from "@apps/forge/KotOR";
-import { CExoLocStringEditor } from "@apps/forge/components/CExoLocStringEditor";
+import { CExoLocStringEditor } from "@apps/forge/components/cexolocstring-editor";
 import { ForgeInput, ForgeInputGroup } from "@apps/forge/components/ui";
 import { TabGFFEditorState } from "@apps/forge/states/tabs";
 import {

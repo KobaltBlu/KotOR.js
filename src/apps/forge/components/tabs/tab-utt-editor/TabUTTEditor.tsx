@@ -3,14 +3,14 @@ import { BaseTabProps } from "@apps/forge/interfaces/BaseTabProps"
 import { TabUTTEditorState } from "@apps/forge/states/tabs";
 import * as KotOR from "@apps/forge/KotOR";
 import { FormField } from "@apps/forge/components/form-field/FormField";
-import { CExoLocStringEditor } from "@apps/forge/components/CExoLocStringEditor/CExoLocStringEditor";
-import { ForgeCheckbox } from "@apps/forge/components/forge-checkbox/forge-checkbox";
-import { SubTab, SubTabHost } from "@apps/forge/components/SubTabHost";
+import { CExoLocStringEditor } from "@apps/forge/components/cexolocstring-editor/CExoLocStringEditor";
+import { ForgeCheckbox } from "@apps/forge/components/forge-checkbox/ForgeCheckbox";
+import { SubTab, SubTabHost } from "@apps/forge/components/sub-tab-host";
 import { ForgeTrigger } from "@apps/forge/module-editor/ForgeTrigger";
 import { ScriptResRefInput } from "@apps/forge/components/script-resref-input/ScriptResRefInput";
 import { ForgeTwoDAIndexField } from "@apps/forge/components/ui";
 import { useForgeHasGameData } from "@apps/forge/helpers/useForgeHasGameData";
-import { clampByte } from "@apps/forge/helpers/UTxEditorHelpers";
+import { clampByte } from "@apps/forge/helpers/utxFieldHandlers";
 
 export const TabUTTEditor = function(props: BaseTabProps){
 

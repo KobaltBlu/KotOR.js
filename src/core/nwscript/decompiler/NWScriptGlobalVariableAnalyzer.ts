@@ -4,7 +4,7 @@ import type { NWScriptControlFlowGraph } from "@core/nwscript/decompiler/NWScrip
 import type { NWScriptBasicBlock } from "@core/nwscript/decompiler/NWScriptBasicBlock";
 import type { NWScriptFunction } from "@core/nwscript/decompiler/NWScriptFunctionAnalyzer";
 import { NWScriptDataType } from "@core/enums/nwscript/NWScriptDataType";
-import { OP_RSADD, OP_CONST, OP_CPTOPSP, OP_CPDOWNSP, OP_MOVSP, OP_NEG, OP_SAVEBP, OP_JSR, OP_RESTOREBP, OP_RETN, OP_NOP } from "@core/nwscript/NWScriptOPCodes";
+import { OP_RSADD, OP_CONST, OP_CPTOPSP, OP_CPDOWNSP, OP_MOVSP, OP_NEG, OP_SAVEBP, OP_JSR, OP_RESTOREBP, OP_RETN, OP_NOP } from "@core/nwscript/nwscriptOpcodes";
 import {
   getUnaryDataType,
   stackBytesForDataType,

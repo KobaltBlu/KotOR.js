@@ -18,7 +18,7 @@ beforeAll(() => {
 });
 
 import { GamePad } from '@engine/controls/GamePad';
-import { detectPadFamily, glyphName, glyphSvg, resolvePadFamily } from '@engine/controls/gamepad-glyphs';
+import { detectPadFamily, glyphName, glyphSvg, resolvePadFamily } from '@engine/controls/gamepadGlyphs';
 import { padLayout, slotOfButton } from '@engine/controls/padLayout';
 
 /** Raw button order the Core (Plus) pad was seen to send, by label. */

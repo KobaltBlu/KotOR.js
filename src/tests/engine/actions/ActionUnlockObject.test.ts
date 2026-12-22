@@ -20,7 +20,7 @@ jest.mock('@engine/runtime/GameState', () => ({
     PartyManager: {
       getCurrentPlayer: () => mockOwner,
     },
-    GuiTimingBarManager: { startMs: (...a: unknown[]) => startMs(...a), stopFor: (...a: unknown[]) => stopFor(...a) },
+    GUITimingBarManager: { startMs: (...a: unknown[]) => startMs(...a), stopFor: (...a: unknown[]) => stopFor(...a) },
     ActionFactory: {
       ActionPlayAnimation: class {
         params: Record<number, unknown> = {};
@@ -41,7 +41,7 @@ jest.mock('@engine/runtime/GameState', () => ({
   },
 }));
 
-jest.mock('@engine/actions/use-range', () => ({
+jest.mock('@engine/actions/useRange', () => ({
   queueMoveIntoUseRange: () => false,
 }));
 

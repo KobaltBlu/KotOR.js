@@ -20,12 +20,12 @@ export const GUI_MOVETO_NONE_ID = -1;
 export const GUI_DEFAULT_ALIGNMENT =
   GUIControlAlignment.HorizontalCenter | GUIControlAlignment.VerticalCenter;
 
-export interface GuiBorderSchemaOptions {
+export interface GUIBorderSchemaOptions {
   color?: { x: number; y: number; z: number };
   includeInnerOffsetY?: boolean;
 }
 
-export interface GuiTextSchemaOptions {
+export interface GUITextSchemaOptions {
   color?: { x: number; y: number; z: number };
   strref?: number;
   text?: string;
@@ -33,7 +33,7 @@ export interface GuiTextSchemaOptions {
   alignment?: number;
 }
 
-export interface GuiControlSchemaOptions {
+export interface GUIControlSchemaOptions {
   type?: number;
   tag?: string;
   id?: number;
@@ -64,7 +64,7 @@ export function isTslGuiGame(gameKey?: GameEngineType | string): boolean {
 }
 
 /** Border-like nest: BORDER, HILIGHT, SELECTED, HILIGHTSELECTED, PROGRESS. */
-export function createGuiBorderStruct(options: GuiBorderSchemaOptions = {}): GFFStruct {
+export function createGuiBorderStruct(options: GUIBorderSchemaOptions = {}): GFFStruct {
   const border = new GFFStruct();
   const color = options.color ?? { x: 1, y: 1, z: 1 };
   border.addField(new GFFField(GFFDataType.VECTOR, "COLOR", color));
@@ -81,7 +81,7 @@ export function createGuiBorderStruct(options: GuiBorderSchemaOptions = {}): GFF
   return border;
 }
 
-export function createGuiTextStruct(options: GuiTextSchemaOptions = {}): GFFStruct {
+export function createGuiTextStruct(options: GUITextSchemaOptions = {}): GFFStruct {
   const text = new GFFStruct();
   text.addField(new GFFField(GFFDataType.RESREF, "FONT", options.font ?? ""));
   text.addField(new GFFField(GFFDataType.DWORD, "STRREF", options.strref ?? GUI_STRREF_NONE));
@@ -142,7 +142,7 @@ export function createGuiCaretStruct(): GFFStruct {
 export function ensureGuiBorderNest(
   parent: GFFStruct,
   label: string,
-  options: GuiBorderSchemaOptions = {},
+  options: GUIBorderSchemaOptions = {},
 ): GFFStruct {
   let nest: GFFStruct | undefined;
   if (parent.hasField(label)) {
@@ -274,7 +274,7 @@ export function ensureGuiTypeNests(
 /**
  * Create a -shaped GUI control GFFStruct (common nests + optional type nests).
  */
-export function createGuiControlStruct(options: GuiControlSchemaOptions = {}): GFFStruct {
+export function createGuiControlStruct(options: GUIControlSchemaOptions = {}): GFFStruct {
   const includeY = !!options.includeInnerOffsetY;
   const type = options.type ?? GUIControlType.Button;
   const control = new GFFStruct();

@@ -27,29 +27,29 @@ jest.mock('@engine/runtime/GameState', () => ({
       GetClientObjectById: (id: number) => objects.get(id),
       GetObjectById: (id: number) => objects.get(id),
     },
-    GuiTimingBarManager: { stopFor: () => {}, start: () => {} },
+    GUITimingBarManager: { stopFor: () => {}, start: () => {} },
   },
 }));
-jest.mock('@engine/module/GameObject', () => ({ GameObject: { plantGroundTrap: jest.fn() } }));
+jest.mock('@engine/module/game-object/GameObject', () => ({ GameObject: { plantGroundTrap: jest.fn() } }));
 jest.mock('@engine/module/guards/isCreature', () => ({ isCreature: (o: any) => o?.kind === 'creature' }));
 jest.mock('@engine/module/guards/isDoor', () => ({ isDoor: (o: any) => o?.kind === 'door' }));
 jest.mock('@engine/module/guards/isPlaceable', () => ({ isPlaceable: () => false }));
 jest.mock('@engine/module/guards/isTrigger', () => ({ isTrigger: () => false }));
 jest.mock('@engine/module/guards/isItem', () => ({ isItem: (o: any) => o?.kind === 'item' }));
 jest.mock('@engine/module/guards/isGameObject', () => ({ isGameObject: (o: any) => !!o?.kind }));
-jest.mock('@engine/combat/attack-range', () => ({
+jest.mock('@engine/combat/attackRange', () => ({
   getPathPersonalSpace: () => 0.35,
   getCreaturePersonalSpace: () => 0.4,
 }));
-jest.mock('@engine/combat/nearest-action-point', () => ({
+jest.mock('@engine/combat/nearestActionPoint', () => ({
   getNearestActionPoint: () => ({ x: 0, y: -2.5, z: 0 }),
 }));
-jest.mock('@engine/actions/mine-skill', () => ({
+jest.mock('@engine/actions/mineSkill', () => ({
   MineSkillResult: { SUCCESS: 0, FAIL: 1, FAIL_TRIGGER: 2, OWNED: 3 },
   resolveMineSetCheck: () => ({ result: 0 }),
   signalTrapTriggered: () => {},
 }));
-jest.mock('@engine/actions/mine-item', () => ({ holdsMineItem: () => true, takePlantedMine: jest.fn() }));
+jest.mock('@engine/actions/mineItem', () => ({ holdsMineItem: () => true, takePlantedMine: jest.fn() }));
 
 import { ActionSetMine } from '@engine/actions/ActionSetMine';
 import { ActionStatus } from '@core/enums/actions/ActionStatus';

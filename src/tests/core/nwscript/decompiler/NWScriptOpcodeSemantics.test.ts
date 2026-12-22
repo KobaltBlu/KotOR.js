@@ -3,7 +3,7 @@ import { NWScriptDataType } from "@core/enums/nwscript/NWScriptDataType";
 import type { INWScriptDefAction } from "@core/interface/nwscript/INWScriptDefAction";
 import type { NWScript } from "@engine/nwscript/NWScript";
 import type { NWScriptInstruction } from "@core/nwscript/NWScriptInstruction";
-import { OP_ACTION, OP_ADD, OP_CONST, OP_CPTOPSP, OP_DESTRUCT, OP_JSR, OP_MOVSP, OP_MUL, OP_RSADD } from "@core/nwscript/NWScriptOPCodes";
+import { OP_ACTION, OP_ADD, OP_CONST, OP_CPTOPSP, OP_DESTRUCT, OP_JSR, OP_MOVSP, OP_MUL, OP_RSADD } from "@core/nwscript/nwscriptOpcodes";
 import {
   inferSubroutineCallAbiFromCallSites,
   inferSubroutineReturnTypeFromCallSites,
@@ -19,7 +19,7 @@ import {
 import { NWScriptStackSimulator } from "@core/nwscript/decompiler/NWScriptStackSimulator";
 import { NWScriptAST } from "@core/nwscript/decompiler/NWScriptAST";
 import { NWScriptExpression } from "@core/nwscript/decompiler/NWScriptExpression";
-import { refineNwscriptAstFunctionParameterTypes } from "@core/nwscript/decompiler/NWScriptDecompilerTypeRefinementPass";
+import { refineNwscriptAstFunctionParameterTypes } from "@core/nwscript/decompiler/nwscriptDecompilerTypeRefinementPass";
 import type { NWScriptFunction } from "@core/nwscript/decompiler/NWScriptFunctionAnalyzer";
 
 describe('canonical NCS opcode semantics', () => {

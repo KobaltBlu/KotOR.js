@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from "react"
 import * as monacoEditor from "monaco-editor/esm/vs/editor/editor.api"
-import { useEffectOnce } from "@apps/forge/helpers/UseEffectOnce"
+import { useEffectOnce } from "@apps/forge/helpers/useEffectOnce"
 import { TabScriptErrorLogState, TabTextEditorState } from "@apps/forge/states/tabs";
 
 import "@/apps/forge/components/tabs/tab-script-error-log/TabScriptErrorLog.scss";

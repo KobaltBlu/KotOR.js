@@ -1,6 +1,6 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react"
-import { LayoutContainer } from "@apps/forge/components/LayoutContainer/LayoutContainer";
-import { useEffectOnce } from "@apps/forge/helpers/UseEffectOnce";
+import { LayoutContainer } from "@apps/forge/components/layout-container/LayoutContainer";
+import { useEffectOnce } from "@apps/forge/helpers/useEffectOnce";
 import { TabLIPEditorState, TabLIPEditorStateEventListenerTypes } from "@apps/forge/states/tabs";
 import { BaseTabProps } from "@apps/forge/interfaces/BaseTabProps";
 import { LayoutContainerProvider } from "@apps/forge/context/LayoutContainerContext";

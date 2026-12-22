@@ -3,8 +3,8 @@ import { GameEngineType } from "@core/enums/engine/GameEngineType";
 import { ModuleCreatureArmorSlot } from "@core/enums/module/ModuleCreatureArmorSlot";
 import { GameMenu } from "@engine/gui";
 import type { GUIListBox, GUILabel, GUIButton } from "@engine/gui";
-import { GUIInventoryItem } from "@engine/gui/protoitem/GUIInventoryItem";
-import type { Creature, } from "@engine/module/Creature";
+import { GUIInventoryItem } from "@engine/gui/proto-item/GUIInventoryItem";
+import type { Creature, } from "@engine/module/creature/Creature";
 import type { Item } from "@engine/module/Item";
 import type { Store } from "@engine/module/Store";
 

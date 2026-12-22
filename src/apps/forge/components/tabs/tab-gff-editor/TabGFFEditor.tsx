@@ -1,11 +1,11 @@
 import React, { ChangeEvent, useCallback, useEffect, useRef, useState } from "react";
 import { BaseTabProps } from "@apps/forge/interfaces/BaseTabProps";
-import { useEffectOnce } from "@apps/forge/helpers/UseEffectOnce";
+import { useEffectOnce } from "@apps/forge/helpers/useEffectOnce";
 import { TabGFFEditorState, TabGFFEditorStateEventListenerTypes } from "@apps/forge/states/tabs";
 import * as KotOR from "@apps/forge/KotOR";
 import { ForgeButton, ForgeInput } from "@apps/forge/components/ui";
-import { ForgeTreeView } from "@apps/forge/components/treeview/ForgeTreeView";
-import { ListItemNode } from "@apps/forge/components/treeview/ListItemNode";
+import { ForgeTreeView } from "@apps/forge/components/tree-view/ForgeTreeView";
+import { ListItemNode } from "@apps/forge/components/tree-view/ListItemNode";
 import { useContextMenu } from "@apps/forge/components/common/ContextMenu";
 import {
   createGFFFieldContextMenuItems,

@@ -52,7 +52,7 @@ export interface GameObjectSerializer<
 }
 
 /** Source root: GFFObject.RootNode or a list child GFFStruct. */
-export type GffRoot = {
+export type GFFRoot = {
   hasField: (label: string) => boolean;
   getFieldByLabel: (label: string) => {
     getValue: () => any;
@@ -64,10 +64,10 @@ export type GffRoot = {
   type?: number;
 };
 
-export function gffRootOf(source: GFFObject | GFFStruct): GffRoot {
+export function gffRootOf(source: GFFObject | GFFStruct): GFFRoot {
   const anySource = source as any;
   if (anySource?.RootNode) {
-    return anySource.RootNode as GffRoot;
+    return anySource.RootNode as GFFRoot;
   }
-  return source as GffRoot;
+  return source as GFFRoot;
 }

@@ -8,7 +8,7 @@ import {
   isMajorGridLine,
   niceGridStep,
   PTH_MAP_LABEL_MIN_SCALE,
-  PthMapViewport,
+  PTHMapViewport,
   screenToWorld,
   worldToScreen,
   zoomViewportAtScreen,
@@ -31,7 +31,7 @@ export function TabPTHMap2D(props: { tab: TabPTHEditorState }) {
   const tab = props.tab;
   const wrapRef = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState({ width: 1, height: 1 });
-  const [viewport, setViewport] = useState<PthMapViewport>({ centerX: 0, centerY: 0, scale: 20 });
+  const [viewport, setViewport] = useState<PTHMapViewport>({ centerX: 0, centerY: 0, scale: 20 });
   const [tick, setTick] = useState(0);
   const [cursorWorld, setCursorWorld] = useState<{ x: number; y: number } | null>(null);
   const panRef = useRef<{ lastX: number; lastY: number } | null>(null);

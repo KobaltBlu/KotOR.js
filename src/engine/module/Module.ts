@@ -26,10 +26,10 @@ import { AudioPriorityGroup } from "@core/enums/audio/AudioPriorityGroup";
 import { IModuleScripts } from "@engine/interface/module/IModuleScripts";
 import { IAreaListItem } from "@core/interface/area/IAreaListItem";
 import type { GameEvent } from "@engine/events/GameEvent";
-import { Area } from "@engine/module/Area";
-import { Creature } from "@engine/module/Creature";
+import { Area } from "@engine/module/area/Area";
+import { Creature } from "@engine/module/creature/Creature";
 import type { Item } from "@engine/module/Item";
-import type { GameObject } from "@engine/module/GameObject";
+import type { GameObject } from "@engine/module/game-object/GameObject";
 import { ModuleTimeManager } from "@engine/module/ModuleTimeManager";
 import { ScriptHook } from "@core/enums/module/ScriptHook";
 import { IPCMessageType } from "@engine/enums/server/ipc/IPCMessageType";
@@ -40,7 +40,7 @@ import { ModuleSaveTable } from "@engine/save/ModuleSaveTable";
 import { AIScheduler } from "@engine/runtime/AIScheduler";
 import { getDefaultRuntimeContext } from "@engine/runtime/context";
 import type { EffectAreaOfEffect } from "@engine/effects/EffectAreaOfEffect";
-import { ModuleIfoSerializer } from "@engine/module/serialization/ModuleIfoSerializer";
+import { ModuleIFOSerializer } from "@engine/module/serialization/ModuleIFOSerializer";
 import { EventQueueSerializer } from "@engine/module/serialization/EventQueueSerializer";
 import { SwVarTableSerializer } from "@engine/module/serialization/SwVarTableSerializer";
 
@@ -812,7 +812,7 @@ export class Module {
     GameState.PartyManager.Save();
 
     const runtime = getDefaultRuntimeContext();
-    const ifo = ModuleIfoSerializer.serialize(this, {
+    const ifo = ModuleIFOSerializer.serialize(this, {
       isSaveGame,
       gameKey: runtime.getGameKey(),
       controlledNpcIndex: runtime.getControlledNpcIndex?.() ?? -1,

@@ -4,7 +4,7 @@ import { GameState } from "@engine/runtime/GameState";
 import {
   getUpgradableType,
   type UpgradeItemSource,
-} from "@engine/games/item-upgrade-utils";
+} from "@engine/games/itemUpgrade";
 
 /**
  * MenuUpgradeItems class — TSL upgradeitems_p.

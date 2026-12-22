@@ -27,7 +27,7 @@ export class EffectDamageResistance extends GameEffect {
       return;
 
     super.onApply();
-    // Mitigated in combat/damage-mitigation when damage is applied
+    // Mitigated in combat/damageMitigation when damage is applied
   }
 
 }

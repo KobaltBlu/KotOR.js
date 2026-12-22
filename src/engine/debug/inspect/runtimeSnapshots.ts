@@ -6,7 +6,7 @@ import { GameObjectType } from "@core/enums/module/GameObjectType";
 import { WeatherCondition } from "@core/enums/module/WeatherCondition";
 import { GFFDataType } from "@core/enums/resource/GFFDataType";
 import { ModuleCalendar } from "@engine/module/ModuleCalendar";
-import type { GameObject } from "@engine/module/GameObject";
+import type { GameObject } from "@engine/module/game-object/GameObject";
 import type { GFFField } from "@core/resource/GFFField";
 import type { GFFStruct } from "@core/resource/GFFStruct";
 import { BitWise } from "@core/utility/BitWise";
@@ -49,12 +49,12 @@ export interface OverviewBounds {
   height: number;
 }
 
-export interface GffTreeNode {
+export interface GFFTreeNode {
   key: string;
   label: string;
   typeName: string;
   valueText?: string;
-  children?: GffTreeNode[];
+  children?: GFFTreeNode[];
 }
 
 export const OVERVIEW_KIND_COLORS: Record<OverviewObjectKind, string> = {
@@ -289,10 +289,10 @@ function formatFieldValue(field: GFFField): string {
   }
 }
 
-function flattenStruct(struct: GFFStruct, path: string, depth: number, maxDepth: number): GffTreeNode[] {
+function flattenStruct(struct: GFFStruct, path: string, depth: number, maxDepth: number): GFFTreeNode[] {
   if(depth > maxDepth){ return []; }
   const fields = struct.getFields?.() || [];
-  const nodes: GffTreeNode[] = [];
+  const nodes: GFFTreeNode[] = [];
   for(let i = 0; i < fields.length; i++){
     const field = fields[i] as GFFField;
     const label = field.getLabel?.() || `field_${i}`;
@@ -300,7 +300,7 @@ function flattenStruct(struct: GFFStruct, path: string, depth: number, maxDepth:
     const typeName = GFF_TYPE_NAMES[type] || String(type);
     const key = `${path}.${label}[${i}]`;
     if(type === GFFDataType.LIST || type === GFFDataType.STRUCT){
-      const children: GffTreeNode[] = [];
+      const children: GFFTreeNode[] = [];
       const structs = field.getChildStructs?.() || [];
       for(let s = 0; s < structs.length; s++){
         children.push({
@@ -318,14 +318,14 @@ function flattenStruct(struct: GFFStruct, path: string, depth: number, maxDepth:
   return nodes;
 }
 
-export function flattenGffTemplate(obj: GameObject, maxDepth: number = 4): GffTreeNode[] {
+export function flattenGffTemplate(obj: GameObject, maxDepth: number = 4): GFFTreeNode[] {
   const template = (obj as any).template;
   if(!template?.RootNode){ return []; }
   return flattenStruct(template.RootNode, 'root', 0, maxDepth);
 }
 
 /** Flatten a GFF root (e.g. from obj.save). */
-export function flattenGffFromRoot(root: GFFStruct | undefined | null, maxDepth: number = 4): GffTreeNode[] {
+export function flattenGffFromRoot(root: GFFStruct | undefined | null, maxDepth: number = 4): GFFTreeNode[] {
   if(!root){ return []; }
   return flattenStruct(root, 'root', 0, maxDepth);
 }
@@ -334,7 +334,7 @@ export function flattenGffFromRoot(root: GFFStruct | undefined | null, maxDepth:
  * Call obj.save once and flatten the returned GFF.
  * Side effect: most GameObject.save implementations also assign this.template.
  */
-export function dumpLiveGff(obj: GameObject, maxDepth: number = 4): GffTreeNode[] {
+export function dumpLiveGff(obj: GameObject, maxDepth: number = 4): GFFTreeNode[] {
   const save = (obj as any).save;
   if(typeof save !== 'function'){ return []; }
   try{

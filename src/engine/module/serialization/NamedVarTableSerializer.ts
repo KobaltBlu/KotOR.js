@@ -1,7 +1,7 @@
 import { GFFDataType } from '@core/enums/resource/GFFDataType';
 import { GFFField } from '@core/resource/GFFField';
 import type { ScriptVarTable } from '@engine/world/ScriptVarTable';
-import type { GffRoot } from '@engine/module/serialization/types';
+import type { GFFRoot } from '@engine/module/serialization/types';
 
 export interface NamedVarTableHost {
   scriptVarTable: ScriptVarTable;
@@ -11,7 +11,7 @@ export interface NamedVarTableHost {
  * Named VarTable LIST (not SWVarTable).
  */
 export class NamedVarTableSerializer {
-  static deserialize(target: NamedVarTableHost, root: GffRoot): void {
+  static deserialize(target: NamedVarTableHost, root: GFFRoot): void {
     if (!root.hasField('VarTable')) return;
     const field = root.getFieldByLabel('VarTable') as unknown as GFFField;
     target.scriptVarTable.loadFromListField(field);

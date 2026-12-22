@@ -17,7 +17,7 @@ jest.mock('@engine/audio/AudioEngine', () => ({
   },
 }));
 
-jest.mock('@engine/combat/combat-engagement', () => ({
+jest.mock('@engine/combat/combatEngagement', () => ({
   getClientCombatMode: () => clientCombatMode,
 }));
 

@@ -1,4 +1,4 @@
-import { detectPadFamily } from "@engine/controls/gamepad-glyphs";
+import { detectPadFamily } from "@engine/controls/gamepadGlyphs";
 
 /**
  * Which raw button index a pad sends each game button on.
@@ -12,7 +12,7 @@ import { detectPadFamily } from "@engine/controls/gamepad-glyphs";
  *   B on a Switch pad), so A and B, and X and Y, swap places.
  * - Switch-style pads with no standard mapping send the order their own
  *   controller reports: Y, B, A, X, L, R, ZL, ZR, -, +, LS, RS, Home,
- *   Capture. Their D-pad comes in on a hat axis (see padDpad.ts).
+ *   Capture. Their D-pad comes in on a hat axis (see DpadReader.ts).
  * - Any other pad is read as if it were standard.
  *
  * @file padLayout.ts

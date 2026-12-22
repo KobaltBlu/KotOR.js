@@ -3,7 +3,7 @@ import type { NWScriptInstruction } from "@core/nwscript/NWScriptInstruction";
 import { NWScriptExpression, NWScriptExpressionType } from "@core/nwscript/decompiler/NWScriptExpression";
 import { NWScriptExpressionBuilder } from "@core/nwscript/decompiler/NWScriptExpressionBuilder";
 import { NWScriptDataType } from "@core/enums/nwscript/NWScriptDataType";
-import { OP_EQUAL, OP_LOGORII, OP_JZ, OP_JNZ } from "@core/nwscript/NWScriptOPCodes";
+import { OP_EQUAL, OP_LOGORII, OP_JZ, OP_JNZ } from "@core/nwscript/nwscriptOpcodes";
 import type { NWScriptFunctionParameter } from "@core/nwscript/decompiler/NWScriptFunctionAnalyzer";
 
 /**

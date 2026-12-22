@@ -8,11 +8,11 @@ import {
   isPartyCreature,
   releaseItemFromOwner,
   UPDATE_STATUS_ITEM_GIVEN,
-} from "@engine/actions/item-transfer";
-import { getUseRange, isInUseRange, queueMoveIntoUseRange } from "@engine/actions/use-range";
+} from "@engine/actions/itemTransfer";
+import { getUseRange, isInUseRange, queueMoveIntoUseRange } from "@engine/actions/useRange";
 import { GameState } from "@engine/runtime/GameState";
 import type { Item } from "@engine/module/Item";
-import type { GameObject } from "@engine/module/GameObject";
+import type { GameObject } from "@engine/module/game-object/GameObject";
 
 import { isCreature } from "@engine/module/guards/isCreature";
 import { isItem } from "@engine/module/guards/isItem";

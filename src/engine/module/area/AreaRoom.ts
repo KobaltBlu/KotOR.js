@@ -1,8 +1,8 @@
-import { GameObject } from "@engine/module/GameObject";
-import type { Area } from "@engine/module/Area";
-import type { Creature } from "@engine/module/Creature";
-import type { Door } from "@engine/module/Door";
-import type { Encounter } from "@engine/module/Encounter";
+import { GameObject } from "@engine/module/game-object/GameObject";
+import type { Area } from "@engine/module/area/Area";
+import type { Creature } from "@engine/module/creature/Creature";
+import type { Door } from "@engine/module/door/Door";
+import type { Encounter } from "@engine/module/encounter/Encounter";
 import type { Placeable } from "@engine/module/Placeable";
 import type { Sound } from "@engine/module/Sound";
 import type { Trigger } from "@engine/module/Trigger";

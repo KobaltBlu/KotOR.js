@@ -1,7 +1,7 @@
 import { CombatAttackDamage } from "@engine/combat/CombatAttackDamage";
-import type { Creature } from "@engine/module/Creature";
+import type { Creature } from "@engine/module/creature/Creature";
 import type { Item } from "@engine/module/Item";
-import type { GameObject } from "@engine/module/GameObject";
+import type { GameObject } from "@engine/module/game-object/GameObject";
 import { CExoLocString } from "@core/resource/CExoLocString";
 import { GFFStruct } from "@core/resource/GFFStruct";
 import { GFFField } from "@core/resource/GFFField";
@@ -20,9 +20,9 @@ import { DiceType } from "@core/enums/combat/DiceType";
 import {
   mitigateDamageAmount,
   scaleDamageChannels,
-} from "@engine/combat/damage-mitigation";
-import { getDoorCuttingDamage } from "@engine/combat/door-cutting";
-import { getDamageIncreaseBonusesByChannel } from "@engine/effects/effect-bonuses";
+} from "@engine/combat/damageMitigation";
+import { getDoorCuttingDamage } from "@engine/combat/doorCutting";
+import { getDamageIncreaseBonusesByChannel } from "@engine/effects/effectBonuses";
 import type { EffectDamageShield } from "@engine/effects/EffectDamageShield";
 import { GameEffectType } from "@core/enums/effects/GameEffectType";
 import { ModuleItemProperty } from "@core/enums/module/ModuleItemProperty";
@@ -30,16 +30,16 @@ import { CombatMode } from "@core/enums/combat/CombatMode";
 import {
   damageTypeFlagToChannel,
   resolveDamageBonusCode,
-} from "@engine/combat/damage-bonus";
+} from "@engine/combat/damageBonus";
 import {
   getWeaponMaxDice,
   weightWeaponDiceRoll,
-} from "@engine/combat/diff-settings";
+} from "@engine/combat/difficultySettings";
 import { GameState } from "@engine/runtime/GameState";
 import {
   lookupCombatObjectById,
   normalizeCombatObjectId,
-} from "@engine/combat/resolve-combat-object-id";
+} from "@engine/combat/combatObjectId";
 
 /**
  * CombatAttackData class.
