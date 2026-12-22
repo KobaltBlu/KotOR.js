@@ -4,7 +4,10 @@
 import { beforeEach, describe, expect, it } from '@jest/globals';
 import { PRESENT_STAGES, PresentTimings } from '@engine/debug/PresentTimings';
 
-const view = { sync: 0.3, objects: 0.5, scene: 0.4, planar: 0.1, render: 2, probes: 0.05 };
+const view = {
+  sync: 0.3, objects: 0.5, animators: 0.05, lights: 0.15, grass: 0.1, textures: 0.05, gui: 0.03, ripples: 0.02,
+  planar: 0.1, render: 2, probes: 0.05,
+};
 const render = { walk: 0.6, prepare: 0.45, upload: 0.1, encode: 0.25, submit: 0.02 };
 
 describe('PresentTimings', () => {
