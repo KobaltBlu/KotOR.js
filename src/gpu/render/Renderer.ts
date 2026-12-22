@@ -135,6 +135,22 @@ export interface RenderStats {
   materials: number;
   /** GPU pass times in ms (a few frames old). */
   gpuTimes: ReadonlyMap<string, number>;
+  /** CPU time of the last render() by stage, in ms. */
+  cpuTimes: RenderCpuTimes;
+}
+
+/** Where render() spends CPU time, in ms, for one frame. */
+export interface RenderCpuTimes {
+  /** Walking the visible scene: world matrices brought up to date and draws collected. */
+  walk: number;
+  /** Light lists and per-object data (culling, draw state, object uniforms). */
+  prepare: number;
+  /** Frame uniforms, lights and shadows written to the GPU. */
+  upload: number;
+  /** Recording the render graph's passes into the command encoder. */
+  encode: number;
+  /** Finishing the command buffer and submitting it, with the queries' read-back. */
+  submit: number;
 }
 
 /** What render-graph passes receive each frame. */
@@ -765,6 +781,7 @@ export class Renderer {
       frame: 0, drawCalls: 0, bundles: 0, bundleDraws: 0, culled: 0, gpuCulled: 0,
       pendingDraws: 0, pendingPipelines: 0, objects: 0, materials: 0,
       gpuTimes: this.timestamps?.durations ?? new Map(),
+      cpuTimes: { walk: 0, prepare: 0, upload: 0, encode: 0, submit: 0 },
     };
 
     this.overlay = this.createOverlayEffect();
@@ -819,6 +836,7 @@ export class Renderer {
     if (this.targets.resize(width, height)) this.graph.resize(width, height);
 
     const now = performance.now();
+    const cpu = this.stats.cpuTimes;
     const delta = (this.fixedDelta ?? (now - this.lastTime) / 1000) * this.timeScale;
     this.lastTime = now;
     this.elapsed += delta;
@@ -836,6 +854,8 @@ export class Renderer {
       }
       this.collect(scene, roots);
     }
+    let mark = performance.now();
+    cpu.walk = mark - now;
     // Light lists follow the staged lights: the scene sets first, then each object's.
     const lights = this.lights;
     lights.beginLists();
@@ -855,9 +875,15 @@ export class Renderer {
       projection[9] += (2 * jitter[1]) / height;
       camera.viewProjectionMatrix.multiplyMatrices(camera.projectionMatrix, camera.viewMatrix);
     }
+    let next = performance.now();
+    cpu.prepare = next - mark;
+    mark = next;
     this.writeFrameUniforms(camera, width, height, this.elapsed, delta);
     this.lights.upload();
     this.shadows.upload();
+    next = performance.now();
+    cpu.upload = next - mark;
+    mark = next;
 
     this.sceneDepthWritten = false;
     this.motionWritten = false;
@@ -873,9 +899,13 @@ export class Renderer {
     this.previousElapsed = this.elapsed;
     this.timestamps?.resolve(encoder);
     this.occlusion?.resolve(encoder);
+    next = performance.now();
+    cpu.encode = next - mark;
+    mark = next;
     gpu.submit(encoder.finish());
     this.timestamps?.readBack();
     this.occlusion?.readBack();
+    cpu.submit = performance.now() - mark;
 
     const stats = this.stats;
     stats.frame = this.frame++;
