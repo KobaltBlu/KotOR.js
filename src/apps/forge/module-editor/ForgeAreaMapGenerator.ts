@@ -50,6 +50,35 @@ export interface AreaMapOptions {
   /** Space kept clear round the floor (logical map pixels). */
   margin?: number;
   markers?: AreaMapMarker[];
+  /**
+   * A top-down picture of the rooms, taken as {@link areaMapShot} says
+   * (its size, top row first, 4 bytes a pixel). The floor plan is laid
+   * over it: the walkable floor washed light, the rest a little darker.
+   */
+  backdrop?: AreaMapBackdrop;
+}
+
+export interface AreaMapBackdrop {
+  width: number;
+  height: number;
+  rgba: ArrayLike<number>;
+}
+
+/**
+ * Where to take the rooms' picture for the map: straight down over
+ * `center`, `right` and `up` the world directions of the picture's right
+ * and top, covering `widthMetres` by `heightMetres`, at `pixelWidth` by
+ * `pixelHeight`.
+ */
+export interface AreaMapShot {
+  northAxis: number;
+  center: { x: number; y: number };
+  right: { x: number; y: number };
+  up: { x: number; y: number };
+  widthMetres: number;
+  heightMetres: number;
+  pixelWidth: number;
+  pixelHeight: number;
 }
 
 export interface AreaMapResult {
@@ -68,6 +97,9 @@ const LOGICAL: Record<AreaMapGame, { width: number; height: number }> = {
 };
 /** Supersampling per texture pixel side, for smooth edges. */
 const SUPER = 4;
+/** Over a picture of the rooms: how far the walkable floor is lifted toward white, and how bright the rest stays. */
+const FLOOR_WASH = 0.45;
+const OFF_FLOOR = 0.7;
 
 /** A world point turned by the North Axis, as the game turns it before placing it on the map. */
 export function turnByNorthAxis(x: number, y: number, northAxis: number): { x: number; y: number } {
@@ -90,6 +122,21 @@ function unturn(x: number, y: number, northAxis: number): { x: number; y: number
 }
 
 /**
+ * A world point as the map lays it out: turned by the North Axis, then, for
+ * axes 2 and 3, half a turn more. The shipped maps run that way round and the
+ * game's minimap arrow expects it.
+ */
+function place(x: number, y: number, northAxis: number): { x: number; y: number } {
+  const q = turnByNorthAxis(x, y, northAxis);
+  return northAxis >= 2 ? { x: -q.x, y: -q.y } : q;
+}
+
+/** The world point that {@link place} lays out at (x, y). */
+function unplace(x: number, y: number, northAxis: number): { x: number; y: number } {
+  return northAxis >= 2 ? unturn(-x, -y, northAxis) : unturn(x, y, northAxis);
+}
+
+/**
  * Where a world point lands on the logical map grid, the way the game works
  * it out (calibration points truncated to whole pixels, result rounded).
  */
@@ -108,9 +155,8 @@ export function worldToMapPixel(calibration: AreaMapCalibration, x: number, y: n
   };
 }
 
-/** Draw the area map for these floor triangles. */
-export function generateAreaMap(triangles: PathFloorTriangle[], options: AreaMapOptions = {}): AreaMapResult | null {
-  if(!triangles.length) return null;
+/** How the floor sits on the map: the turn, the scale and where it is placed. */
+function mapLayout(triangles: PathFloorTriangle[], options: AreaMapOptions) {
   const game = options.game ?? 'kotor';
   const logical = LOGICAL[game];
   const margin = options.margin ?? 8;
@@ -123,7 +169,7 @@ export function generateAreaMap(triangles: PathFloorTriangle[], options: AreaMap
     let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
     for(const t of triangles){
       for(const p of [t.a, t.b, t.c]){
-        const q = turnByNorthAxis(p.x, p.y, axis);
+        const q = place(p.x, p.y, axis);
         minX = Math.min(minX, q.x); maxX = Math.max(maxX, q.x);
         minY = Math.min(minY, q.y); maxY = Math.max(maxY, q.y);
       }
@@ -144,7 +190,34 @@ export function generateAreaMap(triangles: PathFloorTriangle[], options: AreaMap
   const left = (logical.width - b.rangeX / s) / 2;
   const top = (logical.height - b.rangeY / s) / 2;
   const toLogical = (lx: number, ly: number) => ({ x: left + (lx - b.minX) / s, y: top + (b.maxY - ly) / s });
-  const fromLogical = (px: number, py: number) => unturn(b.minX + (px - left) * s, b.maxY - (py - top) * s, northAxis);
+  const fromLogical = (px: number, py: number) => unplace(b.minX + (px - left) * s, b.maxY - (py - top) * s, northAxis);
+  // Supersamples per logical pixel.
+  const sub = SUPER / texPerLogical;
+  return { game, logical, texPerLogical, contentWidth, contentHeight, northAxis, b, s, left, top, toLogical, fromLogical, sub };
+}
+
+/** Where to take the picture of the rooms that {@link generateAreaMap} lays the floor plan over. */
+export function areaMapShot(triangles: PathFloorTriangle[], options: AreaMapOptions = {}): AreaMapShot | null {
+  if(!triangles.length) return null;
+  const { northAxis, fromLogical, sub, s } = mapLayout(triangles, options);
+  const W = TEXTURE.width * SUPER, H = TEXTURE.height * SUPER;
+  const center = fromLogical(W / sub / 2, H / sub / 2);
+  return {
+    northAxis,
+    center,
+    right: unplace(1, 0, northAxis),
+    up: unplace(0, 1, northAxis),
+    widthMetres: (W / sub) * s,
+    heightMetres: (H / sub) * s,
+    pixelWidth: W,
+    pixelHeight: H,
+  };
+}
+
+/** Draw the area map for these floor triangles. */
+export function generateAreaMap(triangles: PathFloorTriangle[], options: AreaMapOptions = {}): AreaMapResult | null {
+  if(!triangles.length) return null;
+  const { logical, texPerLogical, contentWidth, contentHeight, northAxis, b, s, left, top, toLogical, fromLogical, sub } = mapLayout(triangles, options);
 
   // Two whole-pixel calibration points at opposite corners of the floor.
   const p1x = Math.round(left), p1y = Math.round(top);
@@ -166,10 +239,9 @@ export function generateAreaMap(triangles: PathFloorTriangle[], options: AreaMap
   // Rasterise the floor at SUPER samples per texture pixel side.
   const W = TEXTURE.width * SUPER, H = TEXTURE.height * SUPER;
   const inside = new Uint8Array(W * H);
-  const sub = SUPER / texPerLogical; // supersamples per logical pixel
   for(const t of triangles){
     const pts = [t.a, t.b, t.c].map((p) => {
-      const q = turnByNorthAxis(p.x, p.y, northAxis);
+      const q = place(p.x, p.y, northAxis);
       const l = toLogical(q.x, q.y);
       return { x: l.x * sub, y: l.y * sub };
     });
@@ -222,7 +294,7 @@ export function generateAreaMap(triangles: PathFloorTriangle[], options: AreaMap
   for(const m of options.markers ?? []){
     const dx = Math.cos(m.angle) * m.length / 2, dy = Math.sin(m.angle) * m.length / 2;
     const ends = [[m.x - dx, m.y - dy], [m.x + dx, m.y + dy]].map(([x, y]) => {
-      const q = turnByNorthAxis(x, y, northAxis);
+      const q = place(x, y, northAxis);
       const l = toLogical(q.x, q.y);
       return { x: l.x * sub, y: l.y * sub };
     });
@@ -244,6 +316,7 @@ export function generateAreaMap(triangles: PathFloorTriangle[], options: AreaMap
   const rim = 1.2 * SUPER * 3; // about a texture pixel, in chamfer units
   const fade = Math.max(rim * 2, 1.5 / s * sub * 3); // the edge shading runs about 1.5 m in
   const rgba = new Uint8Array(TEXTURE.width * TEXTURE.height * 4);
+  const backdrop = options.backdrop && options.backdrop.width === W && options.backdrop.height === H ? options.backdrop.rgba : null;
   for(let ty = 0; ty < TEXTURE.height; ty++){
     for(let tx = 0; tx < TEXTURE.width; tx++){
       let r = 0, g = 0, bl = 0;
@@ -256,6 +329,17 @@ export function generateAreaMap(triangles: PathFloorTriangle[], options: AreaMap
               continue;
             }
             const d = dist[i];
+            if(backdrop){
+              const pr = backdrop[i * 4], pg = backdrop[i * 4 + 1], pb = backdrop[i * 4 + 2];
+              if(d){
+                // The walkable floor: the picture washed toward white, a light rim at its edge.
+                const wash = d <= rim ? 0.75 : FLOOR_WASH;
+                r += pr + (255 - pr) * wash; g += pg + (255 - pg) * wash; bl += pb + (255 - pb) * wash;
+              }else{
+                r += pr * OFF_FLOOR; g += pg * OFF_FLOOR; bl += pb * OFF_FLOOR;
+              }
+              continue;
+            }
             if(!d) continue;
             if(d <= rim){
               r += 222; g += 226; bl += 232;

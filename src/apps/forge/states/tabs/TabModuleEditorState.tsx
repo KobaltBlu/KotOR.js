@@ -34,7 +34,7 @@ import { openBlueprintBrowser, openResRefBrowser } from "@apps/forge/helpers/ope
 import { ForgeRoom } from "@apps/forge/module-editor/ForgeRoom";
 import { ForgeAreaPath, type AreaPathPoint } from "@apps/forge/module-editor/ForgeAreaPath";
 import { generateAreaPath, type PathFloorTriangle } from "@apps/forge/module-editor/ForgeAreaPathGenerator";
-import { encodeTga, generateAreaMap } from "@apps/forge/module-editor/ForgeAreaMapGenerator";
+import { areaMapShot, encodeTga, generateAreaMap, type AreaMapBackdrop, type AreaMapShot } from "@apps/forge/module-editor/ForgeAreaMapGenerator";
 import {
   forgeModuleSettings,
   MODULE_HELPER_TYPES,
@@ -621,7 +621,7 @@ export class TabModuleEditorState extends TabState {
         this.generateAreaPathFromWalkmesh();
         break;
       case 'generate-map':
-        this.generateAreaMapFromWalkmesh();
+        await this.generateAreaMapFromWalkmesh();
         break;
       case 'copy-blueprint': {
         if(!isBlueprintExt(fix.ext)) break;
@@ -3570,7 +3570,77 @@ export class TabModuleEditorState extends TabState {
    * match. `northAxis` turns the map (0: +Y up, 1: -Y, 2: -X, 3: +X); omitted, the
    * area is turned on its side when that shows it larger.
    */
-  generateAreaMapFromWalkmesh(northAxis?: number): boolean {
+  /** How far above the highest floor the map's picture of the rooms is cut: ceilings and roofs go, walls stay. */
+  static readonly MAP_CUT_ABOVE_FLOOR = 2;
+
+  /**
+   * A picture of the area's rooms straight down, for the map to lay its
+   * floor plan over: only the rooms, all of them (whatever the viewport
+   * hides), cut above the floor. Null without the GPU view.
+   */
+  private async captureRoomsForMap(shot: AreaMapShot, triangles: PathFloorTriangle[]): Promise<AreaMapBackdrop | null> {
+    const renderer = this.ui3DRenderer;
+    const view = renderer?.gpuView;
+    const rooms = this.module?.area?.rooms ?? [];
+    if(!renderer || !view || !rooms.length) return null;
+    let top = -Infinity, bottom = Infinity;
+    for(const t of triangles){
+      for(const p of [t.a, t.b, t.c]){
+        top = Math.max(top, p.z);
+        bottom = Math.min(bottom, p.z);
+      }
+    }
+    const shown: { node: { visible: boolean }; visible: boolean }[] = [];
+    const show = (node: { visible: boolean } | undefined | null, visible: boolean) => {
+      if(!node || node.visible === visible) return;
+      shown.push({ node, visible: node.visible });
+      node.visible = visible;
+    };
+    // Down the line of groups from the scene to the rooms, everything beside it is hidden.
+    const roomGroup = renderer.group.rooms;
+    const line = new Set<unknown>();
+    for(let node: { parent?: unknown } | null | undefined = roomGroup; node; node = node.parent as { parent?: unknown } | null) line.add(node);
+    const hideBeside = (parent: { children: { visible: boolean; children: unknown[] }[] }) => {
+      for(const child of parent.children){
+        if(child === (roomGroup as unknown)) continue;
+        if(line.has(child)){
+          show(child, true);
+          hideBeside(child as unknown as Parameters<typeof hideBeside>[0]);
+        }else{
+          show(child, false);
+        }
+      }
+    };
+    hideBeside(renderer.scene as unknown as Parameters<typeof hideBeside>[0]);
+    show(roomGroup, true);
+    for(const room of rooms){
+      show(room.container, true);
+      room.applyEditorWalkmeshVisibility(false);
+    }
+    try{
+      const pixels = await view.captureTopDown({
+        center: shot.center,
+        right: shot.right,
+        up: shot.up,
+        widthMetres: shot.widthMetres,
+        heightMetres: shot.heightMetres,
+        cutZ: top + TabModuleEditorState.MAP_CUT_ABOVE_FLOOR,
+        bottomZ: bottom - 20,
+        pixelWidth: shot.pixelWidth,
+        pixelHeight: shot.pixelHeight,
+      });
+      return pixels ? { width: shot.pixelWidth, height: shot.pixelHeight, rgba: pixels } : null;
+    }catch(e){
+      console.warn("Couldn't take the rooms' picture for the map", e);
+      return null;
+    }finally{
+      for(let i = shown.length - 1; i >= 0; i--) shown[i].node.visible = shown[i].visible;
+      for(const room of rooms) room.applyEditorWalkmeshVisibility();
+      renderer.noteInteraction?.();
+    }
+  }
+
+  async generateAreaMapFromWalkmesh(northAxis?: number): Promise<boolean> {
     const area = this.module?.area;
     if(!area) return false;
     const triangles = this.walkableFloorTriangles();
@@ -3584,7 +3654,10 @@ export class TabModuleEditorState extends TabState {
       .filter((door) => !!door.linkedTo || !!door.linkedToFlags)
       .map((door) => ({ x: door.position.x, y: door.position.y, angle: door.rotation.z, length: 2.5 }));
     const game = KotOR.ApplicationProfile.GameKey === KotOR.GameEngineType.TSL ? 'tsl' : 'kotor';
-    const result = generateAreaMap(triangles, { game, northAxis, markers });
+    const shot = areaMapShot(triangles, { game, northAxis, markers });
+    const backdrop = shot ? await this.captureRoomsForMap(shot, triangles) : null;
+    if(this.module?.area !== area) return false;
+    const result = generateAreaMap(triangles, { game, northAxis: shot?.northAxis ?? northAxis, markers, backdrop: backdrop ?? undefined });
     if(!result) return false;
     const map = area.areaMap;
     Object.assign(map, result.calibration);
@@ -3593,7 +3666,7 @@ export class TabModuleEditorState extends TabState {
     area.mapImage = encodeTga(result.width, result.height, result.rgba);
     this.updateFile({ label: 'Generate Map' });
     const axis = ['+Y', '−Y', '−X', '+X'][result.calibration.northAxis];
-    this.mapNotice = `Drew ${this.areaMapResRef()}.tga from ${triangles.length} floor triangles, ${axis} up${markers.length ? `, with ${markers.length} exit${markers.length === 1 ? '' : 's'} marked` : ''}. Save to write it to the project.`;
+    this.mapNotice = `Drew ${this.areaMapResRef()}.tga from ${backdrop ? 'a picture of the rooms under ' : ''}${triangles.length} floor triangles, ${axis} up${markers.length ? `, with ${markers.length} exit${markers.length === 1 ? '' : 's'} marked` : ''}. Save to write it to the project.`;
     return true;
   }
 

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "@jest/globals";
-import { decodeTga, encodeTga, generateAreaMap, worldToMapPixel } from "@apps/forge/module-editor/ForgeAreaMapGenerator";
+import { areaMapShot, decodeTga, encodeTga, generateAreaMap, worldToMapPixel } from "@apps/forge/module-editor/ForgeAreaMapGenerator";
 import { AreaMap } from "@engine/module/area/AreaMap";
 import type { PathFloorTriangle } from "@apps/forge/module-editor/ForgeAreaPathGenerator";
 
@@ -88,6 +88,17 @@ describe("area map generation", () => {
     }
   });
 
+  test("each north axis turns the map the way the shipped maps do, so the minimap arrow agrees", () => {
+    // Where world +Y points on the map: up for axis 0, down for 1, left for 2, right for 3.
+    const expected = [[0, -1], [0, 1], [-1, 0], [1, 0]];
+    for(const northAxis of [0, 1, 2, 3]){
+      const result = generateAreaMap(rect(0, 0, 40, 40), { northAxis })!;
+      const a = worldToMapPixel(result.calibration, 20, 10);
+      const b = worldToMapPixel(result.calibration, 20, 30);
+      expect([Math.sign(b.x - a.x), Math.sign(b.y - a.y)]).toEqual(expected[northAxis]);
+    }
+  });
+
   test("exits are drawn in blue", () => {
     const result = generateAreaMap(rect(0, 0, 40, 20), { northAxis: 0, markers: [{ x: 40, y: 10, angle: Math.PI / 2, length: 4 }] })!;
     const p = worldToMapPixel(result.calibration, 40, 10);
@@ -112,5 +123,38 @@ describe("area map generation", () => {
     expect(back.width).toBe(512);
     expect(back.height).toBe(256);
     expect(Buffer.from(back.rgba).equals(Buffer.from(result.rgba))).toBe(true);
+  });
+
+  test("frames the rooms' picture on the map: the floor at the same pixels", () => {
+    const floor = rect(10, 20, 50, 40);
+    const shot = areaMapShot(floor)!;
+    expect(shot.pixelWidth).toBe(2048);
+    expect(shot.pixelHeight).toBe(1024);
+    expect(shot.right).toEqual({ x: 1, y: 0 });
+    expect(shot.up).toEqual({ x: 0, y: 1 });
+    // A world point maps to the same place on the picture as on the map.
+    const map = generateAreaMap(floor)!;
+    const at = worldToMapPixel(map.calibration, 30, 30);
+    const px = (shot.pixelWidth / 2) + ((30 - shot.center.x) / shot.widthMetres) * shot.pixelWidth;
+    const py = (shot.pixelHeight / 2) - ((30 - shot.center.y) / shot.heightMetres) * shot.pixelHeight;
+    expect(Math.abs(px / 4 - at.x)).toBeLessThan(1.5);
+    expect(Math.abs(py / 4 - at.y)).toBeLessThan(1.5);
+  });
+
+  test("lays the floor over the rooms' picture: floor washed light, the rest darker", () => {
+    const floor = rect(10, 20, 50, 40);
+    const shot = areaMapShot(floor)!;
+    const rgba = new Uint8Array(shot.pixelWidth * shot.pixelHeight * 4);
+    for(let i = 0; i < rgba.length; i += 4){ rgba[i] = 100; rgba[i + 1] = 80; rgba[i + 2] = 60; rgba[i + 3] = 255; }
+    const map = generateAreaMap(floor, { backdrop: { width: shot.pixelWidth, height: shot.pixelHeight, rgba } })!;
+    const middle = worldToMapPixel(map.calibration, 30, 30);
+    const [r, g, b] = pixel(map, middle.x, middle.y);
+    expect(r).toBeGreaterThan(100);
+    expect(r).toBeGreaterThan(g);
+    expect(g).toBeGreaterThan(b);
+    const [or, og, ob] = pixel(map, 2, 2);
+    expect(or).toBe(70);
+    expect(og).toBe(56);
+    expect(ob).toBe(42);
   });
 });

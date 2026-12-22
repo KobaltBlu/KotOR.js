@@ -886,7 +886,7 @@ export function registerForgeCommands(): void {
     keywords: ["module", "map", "minimap", "lbl_map", "generate", "walkmesh", "calibrate"],
     when: () => !!currentModuleEditor()?.module?.area,
     run: () => {
-      currentModuleEditor()?.generateAreaMapFromWalkmesh();
+      void currentModuleEditor()?.generateAreaMapFromWalkmesh();
     },
   });
 
