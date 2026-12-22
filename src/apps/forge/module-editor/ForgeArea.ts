@@ -18,6 +18,7 @@ import { ForgeStore } from "@apps/forge/module-editor/ForgeStore";
 import { ForgeTrigger } from "@apps/forge/module-editor/ForgeTrigger";
 import { ForgeWaypoint } from "@apps/forge/module-editor/ForgeWaypoint";
 import type { ForgeAreaPath } from "@apps/forge/module-editor/ForgeAreaPath";
+import { matchAreaRoomList } from "@apps/forge/module-editor/room/areaRoomList";
 import { linkRooms, type RoomLinkResult } from "@apps/forge/module-editor/room/roomLinks";
 import { computeRoomVisibility, type RoomVisibilityOptions, type VisDoorway } from "@apps/forge/module-editor/room/roomVisibility";
 import type { Box3, Intersection, Raycaster } from "@math";
@@ -704,24 +705,42 @@ export class ForgeArea extends ForgeGameObject{
     return undefined;
   }
 
-  /** Apply LYT room order + positions (walkmesh transition indices). */
+  /**
+   * Apply LYT room order + positions (walkmesh transition indices).
+   *
+   * The ARE's room list and the layout name the same rooms in every shipped
+   * area. Where they don't agree, the layout wins: a room only it names is
+   * kept (with the usual sound settings), and a room only the ARE names has
+   * nowhere to stand and is left out. Saving writes the ARE's list from the
+   * rooms kept, so the two agree again.
+   */
   private applyLayoutRoomOrderAndPositions(): void {
+    this.roomListRepairs = { added: [], dropped: [] };
     if(!this.layout){
       return;
     }
-    const sortedRooms: ForgeRoom[] = [];
-    for(let i = 0; i < this.layout.rooms.length; i++){
-      const roomLYT = this.layout.rooms[i];
-      for(let r = 0; r != this.rooms.length; r++ ){
-        const room = this.rooms[r];
-        if(room.roomName.toLowerCase() == roomLYT.name.toLowerCase()){
-          room.position.copy(roomLYT.position);
-          sortedRooms.push(room);
-        }
+    const layoutRooms = this.layout.rooms;
+    const match = matchAreaRoomList(this.rooms, (room) => room.roomName, layoutRooms.map((room) => room.name));
+    this.rooms = match.rooms.map(({ name, layoutIndex, room }) => {
+      if(!room){
+        room = new ForgeRoom(name);
+        room.setAmbientScale(1);
+        room.setEnvAudio(0);
       }
-    }
-    this.rooms = sortedRooms;
+      room.position.copy(layoutRooms[layoutIndex].position);
+      return room;
+    });
+    this.roomListRepairs = {
+      added: match.added,
+      dropped: match.dropped.map((room) => room.roomName.toLowerCase()),
+    };
   }
+
+  /**
+   * How the ARE's room list disagreed with the layout when the area loaded:
+   * rooms only the layout named (added) and only the ARE named (dropped).
+   */
+  roomListRepairs: { added: string[]; dropped: string[] } = { added: [], dropped: [] };
 
   /** Per room (lower-case name), the rooms its doorways open into. */
   roomJoins(): Map<string, Set<string>> {

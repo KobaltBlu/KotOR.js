@@ -16,6 +16,9 @@ export interface CatalogRoom {
   module: string;
   /** Where the module's layout puts it. */
   position: { x: number; y: number; z: number };
+  /** The room's sound settings in its area (ARE), when the area lists it. */
+  envAudio?: number;
+  ambientScale?: number;
 }
 
 export interface RoomOutline {
@@ -79,11 +82,38 @@ async function readModuleRooms(module: string): Promise<CatalogRoom[]> {
     ?? await KotOR.ResourceLoader.loadResource(KotOR.ResourceTypes.lyt, area);
   if(!lytBuffer?.length) return [];
   const layout = new KotOR.LYTObject(lytBuffer);
-  return layout.rooms.map((room) => ({
-    name: String(room.name).toLowerCase(),
-    module,
-    position: { x: room.position.x, y: room.position.y, z: room.position.z },
-  }));
+  const sound = await areaRoomSound(archive, area);
+  return layout.rooms.map((room) => {
+    const name = String(room.name).toLowerCase();
+    return {
+      name,
+      module,
+      position: { x: room.position.x, y: room.position.y, z: room.position.z },
+      ...sound.get(name),
+    };
+  });
+}
+
+/** Each room's reverb and ambient volume, from the area's room list. */
+async function areaRoomSound(archive: ModuleArchive, area: string): Promise<Map<string, { envAudio: number; ambientScale: number }>> {
+  const out = new Map<string, { envAudio: number; ambientScale: number }>();
+  try{
+    const buffer = (await archive.getResourceBufferByResRef(area, KotOR.ResourceTypes.are))
+      ?? await KotOR.ResourceLoader.loadResource(KotOR.ResourceTypes.are, area);
+    if(!buffer?.length) return out;
+    const are = new KotOR.GFFObject(buffer);
+    for(const struct of are.RootNode.getFieldByLabel('Rooms')?.getChildStructs() ?? []){
+      const name = String(struct.getFieldByLabel('RoomName')?.getValue() ?? '').toLowerCase();
+      if(!name) continue;
+      out.set(name, {
+        envAudio: Number(struct.getFieldByLabel('EnvAudio')?.getValue() ?? 0),
+        ambientScale: Number(struct.getFieldByLabel('AmbientScale')?.getValue() ?? 1),
+      });
+    }
+  }catch(e){
+    console.warn(`Couldn't read the room list of ${area}`, e);
+  }
+  return out;
 }
 
 const outlines = new Map<string, Promise<RoomOutline | null>>();
