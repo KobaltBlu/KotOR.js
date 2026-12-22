@@ -53,6 +53,7 @@ describe("device loss report", () => {
       frame: 1200, drawCalls: 840, bundles: 4, bundleDraws: 106, culled: 76, gpuCulled: 378,
       pendingDraws: 0, pendingPipelines: 2, objects: 749, materials: 668,
       gpuTimes: new Map([["forward", 41.25], ["skin", 3.5]]),
+      cpuTimes: { walk: 0, prepare: 0, upload: 0, encode: 0, submit: 0 },
     };
     const report = formatDeviceLossReport({
       reason: "unknown",

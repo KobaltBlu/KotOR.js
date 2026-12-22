@@ -97,6 +97,16 @@ async function loadMdl(resref: string | undefined): Promise<OdysseyModel | undef
   return MDLLoader.loader.load(resref).catch((): undefined => undefined);
 }
 
+/** Where GpuAreaView.frame() spends CPU time, in ms, for one frame (see {@link GpuAreaView.cpuTimes}). */
+export interface AreaViewCpuTimes {
+  sync: number;
+  objects: number;
+  scene: number;
+  planar: number;
+  render: number;
+  probes: number;
+}
+
 /**
  * Debug view of the WebGPU backend, drawn with the game camera into a canvas
  * laid over the game's: the area's rooms (static bundles, lightmaps, fog, VIS)
@@ -257,6 +267,14 @@ export class GpuAreaView {
   private readonly particleChunks = new Map<string, Promise<ParticleChunk | null>>();
   /** Each room's live model (loop clips, dangly meshes, emitters), when it has moving parts. */
   private readonly roomAnimators = new Map<string, GpuOdysseyModel>();
+  /**
+   * CPU time of the last frame() by stage, in ms. `sync` mirrors the area
+   * (rooms, objects added or removed, camera, environment, effects), `objects`
+   * updates the game objects' models, `scene` the rest the frame draws
+   * (room animators, weather, lights, grass, textures, GUI), then planar
+   * reflections, the renderer and the reflection probes.
+   */
+  readonly cpuTimes: AreaViewCpuTimes = { sync: 0, objects: 0, scene: 0, planar: 0, render: 0, probes: 0 };
   private frameDelta = 0;
   /** Seconds the world advanced this frame: the frame's time, or 0 while the game is paused. */
   private worldDelta = 0;
@@ -721,6 +739,9 @@ export class GpuAreaView {
 
   /** Draw one frame now (also driven by requestAnimationFrame). */
   frame(): void {
+    const cpu = this.cpuTimes;
+    cpu.sync = cpu.objects = cpu.scene = cpu.planar = cpu.render = cpu.probes = 0;
+    let mark = performance.now();
     // The graphics options' anisotropy, on world and lightmap textures.
     this.renderer.anisotropy = TextureLoader.Anisotropy;
     // The Brightness option on everything shown (scene, GUI, movies), not on captures.
@@ -768,7 +789,13 @@ export class GpuAreaView {
     this.syncVideoEffects();
     this.syncForceSight(now);
     this.syncParticleEnvironment();
+    let next = performance.now();
+    cpu.sync = next - mark;
+    mark = next;
     this.updateObjects();
+    next = performance.now();
+    cpu.objects = next - mark;
+    mark = next;
     this.syncMiniGame(area);
     this.updateRoomAnimators(area);
     this.weather.update(area.weather?.visual, this.worldDelta);
@@ -782,12 +809,22 @@ export class GpuAreaView {
     this.syncDebugLines();
     this.syncGui(true);
     this.updateRipples(area);
+    next = performance.now();
+    cpu.scene = next - mark;
+    mark = next;
     this.planar.update(this.renderer, this.camera, this.renderer.visibleBundleGroups, this.canvas.width, this.canvas.height);
+    next = performance.now();
+    cpu.planar = next - mark;
+    mark = next;
     this.temporalAA.beginFrame(this.renderer, this.camera);
     this.renderer.render(this.scene, this.camera, this.captureTarget ?? undefined, this.objectRoots);
+    next = performance.now();
+    cpu.render = next - mark;
+    mark = next;
     // Captures draw the static bundles as recorded: a draw whose pipeline is
     // still compiling is missing from them, so wait for those too.
     if (!this.captureTarget) this.probes.update(this.renderer, this.building.size === 0 && this.renderer.bundles.pendingDraws === 0);
+    cpu.probes = performance.now() - mark;
   }
 
   /**

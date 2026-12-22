@@ -18,6 +18,7 @@ import { AutoPauseManager } from "@engine/managers";
 import { flushGuiMatrices } from "@engine/gui/guiMatrix";
 import { EngineModeController } from '@engine/runtime/EngineModeController';
 import { BootTimeline } from "@core/utility/BootTimeline";
+import { PresentTimings } from "@engine/debug/PresentTimings";
 
 /**
  * Main update loop, mode ticks, and viewport/shadow prep before render.
@@ -261,7 +262,10 @@ export class GameLoop {
   static present(): void {
     GameLoop.drewThisTick = true;
     GameLoop.framesDrawn++;
+    const start = performance.now();
     GpuOdysseyModel.flushPoses();
+    const posed = performance.now();
+    let settled = posed;
     // Models the view advances while drawing pose at once.
     GpuOdysseyModel.deferPoses = false;
     try{
@@ -270,10 +274,13 @@ export class GameLoop {
       // Menus moved after the GUI update (a bark started by a script, say)
       // draw where they now are, not where they were last frame.
       flushGuiMatrices();
+      settled = performance.now();
       GpuAreaView.fixedFrameDelta = GameLoop.fixedDelta;
       GpuAreaView.present();
     }finally{
       GpuOdysseyModel.deferPoses = true;
+      const view = GpuAreaView.instance;
+      PresentTimings.record(performance.now() - start, posed - start, settled - posed, view?.cpuTimes ?? null, view?.stats.cpuTimes ?? null);
     }
   }
 

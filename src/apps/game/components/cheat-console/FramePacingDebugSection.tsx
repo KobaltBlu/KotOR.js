@@ -28,6 +28,22 @@ interface Rates {
   pending: number;
 }
 
+const STAGE_LABELS: Record<KotOR.PresentStage, string> = {
+  poses: 'Pose animated models',
+  matrices: 'Settle scene and GUI matrices',
+  sync: 'Sync area (rooms, objects, camera, effects)',
+  objects: 'Update object models',
+  scene: 'Lights, grass, weather, textures, GUI',
+  planar: 'Planar reflections',
+  walk: 'Renderer: walk visible scene',
+  prepare: 'Renderer: per-object prep',
+  upload: 'Renderer: uniforms, lights, shadows',
+  encode: 'Renderer: encode passes',
+  submit: 'Renderer: finish and submit',
+  probes: 'Reflection probes',
+  other: 'Other',
+};
+
 const EMPTY_RATES: Rates = { ticks: 0, frames: 0, waits: 0, waitMs: 0, timeouts: 0, starved: 0, pending: 0 };
 
 /**
@@ -38,10 +54,12 @@ export const FramePacingDebugSection: React.FC = () => {
   const loop = KotOR.GameState.updateLoop;
   const [, setTick] = useState(0);
   const [rates, setRates] = useState<Rates>(EMPTY_RATES);
+  const [cost, setCost] = useState<KotOR.PresentTimingSummary | null>(null);
 
   useEffect(() => {
     let last = { at: performance.now(), frames: KotOR.GameLoop.framesDrawn };
     loop.resetStats(last.at);
+    KotOR.PresentTimings.reset();
     const timer = window.setInterval(() => {
       const now = performance.now();
       const secs = Math.max(0.001, (now - last.at) / 1000);
@@ -57,6 +75,7 @@ export const FramePacingDebugSection: React.FC = () => {
       });
       last = { at: now, frames: KotOR.GameLoop.framesDrawn };
       loop.resetStats(now);
+      setCost(KotOR.PresentTimings.take());
     }, 1000);
     return () => window.clearInterval(timer);
   }, [loop]);
@@ -134,6 +153,30 @@ export const FramePacingDebugSection: React.FC = () => {
         {rates.waits.toFixed(0)} GPU waits/s ({rates.waitMs.toFixed(1)} ms each) · {rates.starved.toFixed(0)} starved/s
         {rates.timeouts ? ` · ${rates.timeouts} fence timeouts` : ''}
       </div>
+      <div className="console-submenu-row">
+        <span className="console-submenu-label" title="CPU time spent drawing each frame (GameLoop.present), averaged over the last second">Frame cost (CPU)</span>
+      </div>
+      {cost && cost.frames > 0 ? (
+        <table className="console-pad-table">
+          <thead>
+            <tr><th>Stage</th><th>ms</th></tr>
+          </thead>
+          <tbody>
+            {KotOR.PRESENT_STAGES.map((stage) => (
+              <tr key={stage}>
+                <td>{STAGE_LABELS[stage]}</td>
+                <td>{cost.stages[stage].toFixed(2)}</td>
+              </tr>
+            ))}
+            <tr className="held">
+              <td>Total (worst {cost.max.toFixed(1)})</td>
+              <td>{cost.avg.toFixed(2)}</td>
+            </tr>
+          </tbody>
+        </table>
+      ) : (
+        <div className="console-pad-meta">No frames drawn yet.</div>
+      )}
     </>
   );
 };
