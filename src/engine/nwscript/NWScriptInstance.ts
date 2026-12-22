@@ -21,6 +21,7 @@ import type { NWScriptStackVariable } from "@engine/nwscript/NWScriptStackVariab
 import type { NWScriptSubroutine } from "@engine/nwscript/NWScriptSubroutine";
 import { BitWise } from "@core/utility/BitWise";
 import { getInstructionHandler } from "@engine/nwscript/instructionHandlers";
+import { NWScriptVMError } from "@engine/nwscript/NWScriptVMError";
 
 /**
  * NWScriptInstance class.
@@ -32,8 +33,15 @@ import { getInstructionHandler } from "@engine/nwscript/instructionHandlers";
  * @license {@link https://www.gnu.org/licenses/gpl-3.0.txt|GPLv3}
  */
 export class NWScriptInstance {
-  /** Instructions one run may execute before it is treated as a runaway loop. */
-  static maxInstructionsPerRun = 4_000_000;
+  /**
+   * The retail limit: a script stops (TOO_MANY_INSTRUCTIONS) on its 131072nd instruction. The
+   * count is shared with any script it runs through ExecuteScript, and starts again for each
+   * outermost script and each deferred command.
+   */
+  static maxInstructionsPerRun = 0x1ffff;
+  static instructionsRan = 0;
+  /** How many scripts are running inside one another right now. */
+  static runDepth = 0;
   uuid: string = crypto.randomUUID();
   parentUUID: string;
   name: string;
@@ -640,19 +648,28 @@ export class NWScriptInstance {
       this.delayCommands = [];
     }
 
-    let instructionBudget = NWScriptInstance.maxInstructionsPerRun;
+    const resuming = this.suspended || ignoreBreakPoint;
+    if(NWScriptInstance.runDepth === 0 && !resuming){
+      NWScriptInstance.instructionsRan = 0;
+    }
+    NWScriptInstance.runDepth++;
+    let failed = false;
+    // Errors that stop the script as the retail interpreter does; it leaves no return value.
+    const stopWithError = (error: NWScriptVMError) => {
+      console.warn('[NWScript VM] script stopped', {
+        script: this.name,
+        address: this.currentInstruction?.address,
+        caller: (this.caller as any)?.tag,
+        error: error.message,
+      });
+      failed = true;
+      this.running = false;
+    };
+    try{
     while(this.running && !this._disposed){
 
-      // A script that never terminates would freeze the whole game; abort it
-      // instead and report where it was spinning.
-      if(--instructionBudget < 0){
-        console.error('[NWScript VM] instruction limit exceeded, aborting script', {
-          script: this.name,
-          address: this.currentInstruction?.address,
-          caller: (this.caller as any)?.tag,
-          limit: NWScriptInstance.maxInstructionsPerRun,
-        });
-        this.running = false;
+      if(++NWScriptInstance.instructionsRan > NWScriptInstance.maxInstructionsPerRun){
+        stopWithError(new NWScriptVMError('TOO_MANY_INSTRUCTIONS'));
         break;
       }
 
@@ -697,6 +714,10 @@ export class NWScriptInstance {
       try{
         getInstructionHandler(this.currentInstruction.code).call(this, this.currentInstruction);
       }catch(error){
+        if(error instanceof NWScriptVMError){
+          stopWithError(error);
+          break;
+        }
         console.error('[NWScript VM] instruction failed', {
           script: this.name,
           address: this.currentInstruction.address,
@@ -755,13 +776,16 @@ export class NWScriptInstance {
       this.currentInstruction = this.currentInstruction.nextInstr;
       ignoreBreakPoint = false;
     }
+    }finally{
+      NWScriptInstance.runDepth--;
+    }
 
     //Stop early if disposed or execution was halted
     if(this._disposed || executionHalted)
       return;
 
     this.suspended = false;
-    const returnValue = this.getReturnValue();
+    const returnValue = failed ? 0 : this.getReturnValue();
 
     /**
      * Add DelayCommand actions to the module's EventQueue

@@ -10,24 +10,120 @@ import { NW_FALSE, NW_TRUE } from "@core/nwscript/NWScriptConstants";
 import type { INWScriptStoreState } from "@engine/interface/nwscript/INWScriptStoreState";
 import type { NWScriptInstruction } from "@core/nwscript/NWScriptInstruction";
 import { GameState } from "@engine/runtime/GameState";
-
-/**
- * Vector operands sit on the stack as three floats, x first, so z is on top.
- * The two values the arithmetic handlers already popped are the right-hand
- * vector's z and y; this pops the rest and returns [left, right] as x,y,z.
- */
-function popVectorPair(script: NWScriptInstance, rightY: number, rightZ: number): [number[], number[]] {
-  const rightX = script.stack.pop()?.value;
-  const leftZ = script.stack.pop()?.value;
-  const leftY = script.stack.pop()?.value;
-  const leftX = script.stack.pop()?.value;
-  return [[leftX, leftY, leftZ], [rightX, rightY, rightZ]];
-}
+import { NWScriptVMError } from "@engine/nwscript/NWScriptVMError";
 
 function pushVector(script: NWScriptInstance, x: number, y: number, z: number){
-  script.stack.push(x, NWScriptDataType.FLOAT);
-  script.stack.push(y, NWScriptDataType.FLOAT);
-  script.stack.push(z, NWScriptDataType.FLOAT);
+  script.stack.push(Math.fround(x), NWScriptDataType.FLOAT);
+  script.stack.push(Math.fround(y), NWScriptDataType.FLOAT);
+  script.stack.push(Math.fround(z), NWScriptDataType.FLOAT);
+}
+
+const f32 = new Float32Array(1);
+const f32Bits = new Int32Array(f32.buffer);
+
+/** A float's 32-bit pattern; the retail interpreter compares floats this way, so 0.0 != -0.0. */
+function floatBits(value: number): number {
+  f32[0] = value;
+  return f32Bits[0];
+}
+
+/** Whether two stack cells hold equal values, compared the way the retail interpreter does. */
+function cellsEqual(a: any, b: any): boolean {
+  if(a?.type === NWScriptDataType.FLOAT) return floatBits(a.value) === floatBits(b?.value);
+  if(a?.type === NWScriptDataType.STRING) return String(a.value).toLowerCase() === String(b?.value).toLowerCase();
+  return a?.value === b?.value;
+}
+
+/**
+ * INC and DEC change a cell only for type byte 3 and only when it holds an int, wrapping at
+ * 32 bits; anything else is left as it is.
+ */
+function stepInteger(cell: any, instruction: NWScriptInstruction, delta: number){
+  if(instruction.type !== NWScriptTypes.I || cell?.type !== NWScriptDataType.INTEGER) return;
+  cell.value = (cell.value + delta) | 0;
+}
+
+const popFloats = (script: NWScriptInstance, count: number): number[] => {
+  const values: number[] = [];
+  for(let i = 0; i < count; i++) values.unshift(script.stack.pop()?.value);
+  return values;
+};
+
+/**
+ * ADD, SUB, MUL and DIV with the retail interpreter's rules: ints wrap at 32 bits and divide
+ * toward zero, float results are 32-bit, and dividing by zero stops the script. Strings only
+ * join; vectors only add and subtract each other, and a vector and a float only multiply or
+ * divide (the vector, whichever side it is on). The other pairings pop both operands and push
+ * nothing.
+ */
+function arithmetic(script: NWScriptInstance, instruction: NWScriptInstruction, op: 'add' | 'sub' | 'mul' | 'div'){
+  const type = instruction.type;
+  switch(type){
+    case NWScriptTypes.II: {
+      const r = script.stack.pop()?.value | 0;
+      const l = script.stack.pop()?.value | 0;
+      let result: number;
+      if(op === 'add') result = (l + r) | 0;
+      else if(op === 'sub') result = (l - r) | 0;
+      else if(op === 'mul') result = Math.imul(l, r);
+      else {
+        if(r === 0) throw new NWScriptVMError('ZERO_DIVISION_ERROR');
+        if(l === -0x80000000 && r === -1) throw new NWScriptVMError('INTEGER_DIVIDE_FAULT');
+        result = Math.trunc(l / r) | 0;
+      }
+      script.stack.push(result, NWScriptDataType.INTEGER);
+      return;
+    }
+    case NWScriptTypes.FF:
+    case NWScriptTypes.IF:
+    case NWScriptTypes.FI: {
+      const r = Math.fround(script.stack.pop()?.value);
+      const l = Math.fround(script.stack.pop()?.value);
+      let result: number;
+      if(op === 'add') result = l + r;
+      else if(op === 'sub') result = l - r;
+      else if(op === 'mul') result = l * r;
+      else {
+        if(r === 0) throw new NWScriptVMError('ZERO_DIVISION_ERROR');
+        result = l / r;
+      }
+      script.stack.push(Math.fround(result), NWScriptDataType.FLOAT);
+      return;
+    }
+    case NWScriptTypes.SS: {
+      const r = script.stack.pop()?.value;
+      const l = script.stack.pop()?.value;
+      if(op === 'add') script.stack.push(`${l}${r}`, NWScriptDataType.STRING);
+      return;
+    }
+    case NWScriptTypes.VV: {
+      const r = popFloats(script, 3);
+      const l = popFloats(script, 3);
+      if(op === 'add') pushVector(script, l[0] + r[0], l[1] + r[1], l[2] + r[2]);
+      else if(op === 'sub') pushVector(script, l[0] - r[0], l[1] - r[1], l[2] - r[2]);
+      return;
+    }
+    case NWScriptTypes.VF:
+    case NWScriptTypes.FV: {
+      let v: number[];
+      let f: number;
+      if(type === NWScriptTypes.VF){
+        f = script.stack.pop()?.value;
+        v = popFloats(script, 3);
+      }else{
+        v = popFloats(script, 3);
+        f = script.stack.pop()?.value;
+      }
+      if(op === 'mul') pushVector(script, v[0] * f, v[1] * f, v[2] * f);
+      else if(op === 'div'){
+        if(Math.fround(f) === 0) throw new NWScriptVMError('ZERO_DIVISION_ERROR');
+        pushVector(script, v[0] / f, v[1] / f, v[2] / f);
+      }
+      return;
+    }
+    default:
+      throw new NWScriptVMError('INVALID_INSTRUCTION_TYPE', `${op} type ${type}`);
+  }
 }
 
 /**
@@ -330,17 +426,17 @@ export const CALL_EQUAL= function( this: NWScriptInstance, instruction: NWScript
     const count = instruction.sizeOfStructure / 4;
     //populate structure2's variables
     for(let i = 0; i < count; i++){
-      this.struct2.push(this.stack.pop()?.value);
+      this.struct2.push(this.stack.pop());
     }
     //populate structure1's variables
     for(let i = 0; i < count; i++){
-      this.struct1.push(this.stack.pop()?.value);
+      this.struct1.push(this.stack.pop());
     }
 
     let areStructuresEqual = true;
     //Check for equality between the structures variables
     for(let i = 0; i < count; i++){
-      if(this.struct1[i] != this.struct2[i]){
+      if(!cellsEqual(this.struct1[i], this.struct2[i])){
         areStructuresEqual = false;
       }
     }
@@ -364,7 +460,7 @@ export const CALL_EQUAL= function( this: NWScriptInstance, instruction: NWScript
           this.stack.push( NW_FALSE, NWScriptDataType.INTEGER )//FALSE
       break;
       case NWScriptTypes.FF:
-        if(this.var1 == this.var2)
+        if(floatBits(this.var1) === floatBits(this.var2))
           this.stack.push( NW_TRUE, NWScriptDataType.INTEGER )//TRUE
         else
           this.stack.push( NW_FALSE, NWScriptDataType.INTEGER )//FALSE
@@ -414,17 +510,17 @@ export const CALL_NEQUAL = function( this: NWScriptInstance, instruction: NWScri
 
     //populate structure2's variables
     for(let i = 0; i < count; i++){
-      this.struct2.push(this.stack.pop()?.value);
+      this.struct2.push(this.stack.pop());
     }
     //populate structure1's variables
     for(let i = 0; i < count; i++){
-      this.struct1.push(this.stack.pop()?.value);
+      this.struct1.push(this.stack.pop());
     }
 
     let areStructuresEqual = true;
     //Check for equality between the structures variables
     for(let i = 0; i < count; i++){
-      if(this.struct1[i] != this.struct2[i]){
+      if(!cellsEqual(this.struct1[i], this.struct2[i])){
         areStructuresEqual = false;
       }
     }
@@ -448,7 +544,7 @@ export const CALL_NEQUAL = function( this: NWScriptInstance, instruction: NWScri
           this.stack.push( NW_FALSE, NWScriptDataType.INTEGER )//FALSE
       break;
       case NWScriptTypes.FF:
-        if(this.var1 != this.var2)
+        if(floatBits(this.var1) !== floatBits(this.var2))
           this.stack.push( NW_TRUE, NWScriptDataType.INTEGER )//TRUE
         else
           this.stack.push( NW_FALSE, NWScriptDataType.INTEGER )//FALSE
@@ -622,9 +718,9 @@ export const CALL_LEQ = function( this: NWScriptInstance, instruction: NWScriptI
  * @license {@link https://www.gnu.org/licenses/gpl-3.0.txt|GPLv3}
  */
 export const CALL_SHLEFTII = function( this: NWScriptInstance, instruction: NWScriptInstruction ){
-  this.var2 = this.stack.pop()?.value;
-  this.var1 = this.stack.pop()?.value;
-  this.stack.push( this.var1 << this.var2, NWScriptDataType.INTEGER );
+  this.var2 = this.stack.pop()?.value | 0;
+  this.var1 = this.stack.pop()?.value | 0;
+  this.stack.push( this.var1 << (this.var2 & 31), NWScriptDataType.INTEGER );
 }
 
 /**
@@ -636,9 +732,11 @@ export const CALL_SHLEFTII = function( this: NWScriptInstance, instruction: NWSc
  * @license {@link https://www.gnu.org/licenses/gpl-3.0.txt|GPLv3}
  */
 export const CALL_SHRIGHTII = function( this: NWScriptInstance, instruction: NWScriptInstruction ){
-  this.var2 = this.stack.pop()?.value;
-  this.var1 = this.stack.pop()?.value;
-  this.stack.push( this.var1 >> this.var2, NWScriptDataType.INTEGER );
+  this.var2 = this.stack.pop()?.value | 0;
+  this.var1 = this.stack.pop()?.value | 0;
+  // Negative numbers shift as their magnitude, so the result rounds toward zero: -5 >> 1 is -2.
+  const n = this.var2 & 31;
+  this.stack.push( this.var1 < 0 ? (-((-this.var1 | 0) >>> n) | 0) : this.var1 >> n, NWScriptDataType.INTEGER );
 }
 
 /**
@@ -650,9 +748,10 @@ export const CALL_SHRIGHTII = function( this: NWScriptInstance, instruction: NWS
  * @license {@link https://www.gnu.org/licenses/gpl-3.0.txt|GPLv3}
  */
 export const CALL_USHRIGHTII = function( this: NWScriptInstance, instruction: NWScriptInstruction ){
-  this.var2 = this.stack.pop()?.value;
-  this.var1 = this.stack.pop()?.value;
-  this.stack.push( this.var1 >>> this.var2, NWScriptDataType.INTEGER );
+  this.var2 = this.stack.pop()?.value | 0;
+  this.var1 = this.stack.pop()?.value | 0;
+  // The retail interpreter shifts with the sign kept, despite the name: -8 >>> 1 is -4.
+  this.stack.push( this.var1 >> (this.var2 & 31), NWScriptDataType.INTEGER );
 }
 
 /**
@@ -664,33 +763,7 @@ export const CALL_USHRIGHTII = function( this: NWScriptInstance, instruction: NW
  * @license {@link https://www.gnu.org/licenses/gpl-3.0.txt|GPLv3}
  */
 export const CALL_ADD = function( this: NWScriptInstance, instruction: NWScriptInstruction ){
-  this.var2 = (this.stack.pop()?.value);
-  this.var1 = (this.stack.pop()?.value);
-
-  switch(instruction.type){
-    case NWScriptTypes.II:
-      this.stack.push( this.var1 + this.var2, NWScriptDataType.INTEGER );
-    break;
-    case NWScriptTypes.IF:
-      this.stack.push( this.var1 + this.var2, NWScriptDataType.FLOAT );
-    break;
-    case NWScriptTypes.FI:
-      this.stack.push( this.var1 + this.var2, NWScriptDataType.FLOAT );
-    break;
-    case NWScriptTypes.FF:
-      this.stack.push( this.var1 + this.var2, NWScriptDataType.FLOAT );
-    break;
-    case NWScriptTypes.SS:
-      this.stack.push( this.var1 + this.var2, NWScriptDataType.STRING );
-    break;
-    case NWScriptTypes.VV: {
-      const [a, b] = popVectorPair(this, this.var1, this.var2);
-      pushVector(this, a[0] + b[0], a[1] + b[1], a[2] + b[2]);
-    } break;
-    default:
-      console.warn('ADD: Missing Type', instruction.type);
-    break;
-  }
+  arithmetic(this, instruction, 'add');
 }
 
 /**
@@ -702,30 +775,7 @@ export const CALL_ADD = function( this: NWScriptInstance, instruction: NWScriptI
  * @license {@link https://www.gnu.org/licenses/gpl-3.0.txt|GPLv3}
  */
 export const CALL_SUB = function( this: NWScriptInstance, instruction: NWScriptInstruction ){
-  this.var2 = this.stack.pop()?.value;
-  this.var1 = this.stack.pop()?.value;
-
-  switch(instruction.type){
-    case NWScriptTypes.II:
-      this.stack.push( this.var1 - this.var2, NWScriptDataType.INTEGER );
-    break;
-    case NWScriptTypes.IF:
-      this.stack.push( this.var1 - this.var2, NWScriptDataType.FLOAT );
-    break;
-    case NWScriptTypes.FI:
-      this.stack.push( this.var1 - this.var2, NWScriptDataType.FLOAT );
-    break;
-    case NWScriptTypes.FF:
-      this.stack.push( this.var1 - this.var2, NWScriptDataType.FLOAT );
-    break;
-    case NWScriptTypes.VV: {
-      const [a, b] = popVectorPair(this, this.var1, this.var2);
-      pushVector(this, a[0] - b[0], a[1] - b[1], a[2] - b[2]);
-    } break;
-    default:
-      console.warn('SUB: Missing Type', instruction.type);
-    break;
-  }
+  arithmetic(this, instruction, 'sub');
 }
 
 /**
@@ -737,36 +787,7 @@ export const CALL_SUB = function( this: NWScriptInstance, instruction: NWScriptI
  * @license {@link https://www.gnu.org/licenses/gpl-3.0.txt|GPLv3}
  */
 export const CALL_MUL = function( this: NWScriptInstance, instruction: NWScriptInstruction ){
-  this.var2 = this.stack.pop()?.value;
-  this.var1 = this.stack.pop()?.value;
-
-  switch(instruction.type){
-    case NWScriptTypes.II:
-      this.stack.push( this.var1 * this.var2, NWScriptDataType.INTEGER );
-    break;
-    case NWScriptTypes.IF:
-      this.stack.push( this.var1 * this.var2, NWScriptDataType.FLOAT );
-    break;
-    case NWScriptTypes.FI:
-      this.stack.push( this.var1 * this.var2, NWScriptDataType.FLOAT );
-    break;
-    case NWScriptTypes.FF:
-      this.stack.push( this.var1 * this.var2, NWScriptDataType.FLOAT );
-    break;
-    case NWScriptTypes.VF: {
-      // Stack: v.x v.y v.z f
-      const f = this.var2, z = this.var1, y = this.stack.pop()?.value, x = this.stack.pop()?.value;
-      pushVector(this, x * f, y * f, z * f);
-    } break;
-    case NWScriptTypes.FV: {
-      // Stack: f v.x v.y v.z
-      const z = this.var2, y = this.var1, x = this.stack.pop()?.value, f = this.stack.pop()?.value;
-      pushVector(this, f * x, f * y, f * z);
-    } break;
-    default:
-      console.warn('MUL: Missing Type', instruction.type);
-    break;
-  }
+  arithmetic(this, instruction, 'mul');
 }
 
 /**
@@ -778,28 +799,7 @@ export const CALL_MUL = function( this: NWScriptInstance, instruction: NWScriptI
  * @license {@link https://www.gnu.org/licenses/gpl-3.0.txt|GPLv3}
  */
 export const CALL_DIV = function( this: NWScriptInstance, instruction: NWScriptInstruction ){
-  this.var2 = this.stack.pop()?.value;
-  this.var1 = this.stack.pop()?.value;
-
-  switch(instruction.type){
-    case NWScriptTypes.II:
-      this.stack.push( (this.var1 / this.var2) | 0, NWScriptDataType.INTEGER );
-    break;
-    case NWScriptTypes.IF:
-      this.stack.push( this.var1 / this.var2, NWScriptDataType.FLOAT );
-    break;
-    case NWScriptTypes.FI:
-      this.stack.push( this.var1 / this.var2, NWScriptDataType.FLOAT );
-    break;
-    case NWScriptTypes.FF:
-      this.stack.push( this.var1 / this.var2, NWScriptDataType.FLOAT );
-    break;
-    case NWScriptTypes.VF: {
-      // Stack: v.x v.y v.z f
-      const f = this.var2, z = this.var1, y = this.stack.pop()?.value, x = this.stack.pop()?.value;
-      pushVector(this, x / f, y / f, z / f);
-    } break;
-  }
+  arithmetic(this, instruction, 'div');
 }
 
 /**
@@ -811,28 +811,13 @@ export const CALL_DIV = function( this: NWScriptInstance, instruction: NWScriptI
  * @license {@link https://www.gnu.org/licenses/gpl-3.0.txt|GPLv3}
  */
 export const CALL_MOD = function( this: NWScriptInstance, instruction: NWScriptInstruction ){
-  this.var2 = this.stack.pop()?.value;
-  this.var1 = this.stack.pop()?.value;
-
-  switch(instruction.type){
-    case NWScriptTypes.II:
-      this.stack.push( this.var1 % this.var2, NWScriptDataType.INTEGER );
-    break;
-    case NWScriptTypes.IF:
-      this.stack.push( this.var1 % this.var2, NWScriptDataType.FLOAT );
-    break;
-    case NWScriptTypes.FI:
-      this.stack.push( this.var1 % this.var2, NWScriptDataType.FLOAT );
-    break;
-    case NWScriptTypes.FF:
-      this.stack.push( this.var1 % this.var2, NWScriptDataType.FLOAT );
-    break;
-    case NWScriptTypes.VF:
-      this.stack.push( this.var1 % this.var2, NWScriptDataType.FLOAT ); //Z
-      this.stack.push( this.stack.pop()?.value % this.var2, NWScriptDataType.FLOAT ); //Y
-      this.stack.push( this.stack.pop()?.value % this.var2, NWScriptDataType.FLOAT ); //X
-    break;
-  }
+  if(instruction.type !== NWScriptTypes.II) throw new NWScriptVMError('INVALID_INSTRUCTION_TYPE', `mod type ${instruction.type}`);
+  const r = this.stack.pop()?.value | 0;
+  const l = this.stack.pop()?.value | 0;
+  if(r === 0) throw new NWScriptVMError('ZERO_DIVISION_ERROR');
+  // INT_MIN % -1 is 0 here; the retail game faults on it, as on INT_MIN / -1.
+  if(l === -0x80000000 && r === -1) throw new NWScriptVMError('INTEGER_DIVIDE_FAULT');
+  this.stack.push( (l % r) | 0, NWScriptDataType.INTEGER );
 }
 
 /**
@@ -846,11 +831,13 @@ export const CALL_MOD = function( this: NWScriptInstance, instruction: NWScriptI
 export const CALL_NEG = function( this: NWScriptInstance, instruction: NWScriptInstruction ){
   switch(instruction.type){
     case NWScriptTypes.I:
-      this.stack.push( -this.stack.pop()?.value, NWScriptDataType.INTEGER );
+      this.stack.push( (-this.stack.pop()?.value) | 0, NWScriptDataType.INTEGER );
     break;
     case NWScriptTypes.F:
-      this.stack.push( -this.stack.pop()?.value, NWScriptDataType.FLOAT );
+      this.stack.push( Math.fround(-this.stack.pop()?.value), NWScriptDataType.FLOAT );
     break;
+    default:
+      throw new NWScriptVMError('INVALID_INSTRUCTION_TYPE', `neg type ${instruction.type}`);
   }
 }
 
@@ -891,7 +878,8 @@ export const CALL_MOVSP = function( this: NWScriptInstance, instruction: NWScrip
  * @deprecated
  */
 export const CALL_STORE_STATEALL = function( this: NWScriptInstance, instruction: NWScriptInstruction ){
-  //OBSOLETE NOT SURE IF USED IN KOTOR
+  // Saves a deferred command that resumes `type` bytes on, with no globals and no locals.
+  storeDeferredState(this, instruction, instruction.address + instruction.type, 0, 0);
 }
 
 /**
@@ -1025,7 +1013,7 @@ export const CALL_NOTI = function( this: NWScriptInstance, instruction: NWScript
  */
 export const CALL_DECISP = function( this: NWScriptInstance, instruction: NWScriptInstruction ){
   this.var1 = (this.stack.getAtPointer( instruction.offset));
-  this.var1.value -= 1;
+  stepInteger(this.var1, instruction, -1);
 }
 
 /**
@@ -1038,7 +1026,7 @@ export const CALL_DECISP = function( this: NWScriptInstance, instruction: NWScri
  */
 export const CALL_INCISP = function( this: NWScriptInstance, instruction: NWScriptInstruction ){
   this.var1 = (this.stack.getAtPointer( instruction.offset));
-  this.var1.value += 1;
+  stepInteger(this.var1, instruction, +1);
 }
 
 /**
@@ -1101,7 +1089,7 @@ export const CALL_CPTOPBP = function( this: NWScriptInstance, instruction: NWScr
  */
 export const CALL_DECIBP = function( this: NWScriptInstance, instruction: NWScriptInstruction ){
   this.var1 = (this.stack.getAtBasePointer( instruction.offset));
-  this.var1.value -= 1;
+  stepInteger(this.var1, instruction, -1);
 }
 
 /**
@@ -1114,7 +1102,7 @@ export const CALL_DECIBP = function( this: NWScriptInstance, instruction: NWScri
  */
 export const CALL_INCIBP = function( this: NWScriptInstance, instruction: NWScriptInstruction ){
   this.var1 = (this.stack.getAtBasePointer( instruction.offset));
-  this.var1.value += 1;
+  stepInteger(this.var1, instruction, +1);
 }
 
 /**
@@ -1149,23 +1137,28 @@ export const CALL_RESTOREBP = function( this: NWScriptInstance, instruction: NWS
  * @author KobaltBlu <https://github.com/KobaltBlu>
  * @license {@link https://www.gnu.org/licenses/gpl-3.0.txt|GPLv3}
  */
-export const CALL_STORE_STATE = function( this: NWScriptInstance, instruction: NWScriptInstruction ){
+/**
+ * Saves the code after a STORE_STATE or STORE_STATEALL as a deferred command for the next
+ * action argument (DelayCommand, AssignCommand, ActionDoCommand), with `globalBytes` of
+ * globals and `localBytes` of locals.
+ */
+function storeDeferredState(script: NWScriptInstance, instruction: NWScriptInstruction, resumeAddress: number, globalBytes: number, localBytes: number){
   const state: INWScriptStoreState = {
-    offset: instruction.nextInstr.nextInstr.address,
-    base:   [], //this.stack.stack.slice(0, (instr.bpOffset/4)),
-    local:  [], //this.stack.stack.slice(this.stack.stack.length-(instr.spOffset/4), this.stack.stack.length)
+    offset: resumeAddress,
+    base:   [], //script.stack.stack.slice(0, (instr.bpOffset/4)),
+    local:  [], //script.stack.stack.slice(script.stack.stack.length-(instr.spOffset/4), script.stack.stack.length)
     instr:  instruction,
-    script: this.nwscript.newInstance()
+    script: script.nwscript.newInstance()
   };
 
-  //console.log('STORE_STATE', this.stack.stack.length, this.stack.basePointer);
+  //console.log('STORE_STATE', script.stack.stack.length, script.stack.basePointer);
   state.script.address = state.offset;
   state.script.offset = state.offset;
-  state.script.nwscript = this.nwscript;
+  state.script.nwscript = script.nwscript;
   state.script.isStoreState = true;
-  state.script.name = this.name;
+  state.script.name = script.name;
   state.script.prevByteCode = 0;
-  //state.script.Definition = this.Definition;
+  //state.script.Definition = script.Definition;
   state.script.subRoutines = [];
 
   // The deferred block sees only what the instruction saves: bpOffset bytes of
@@ -1173,12 +1166,12 @@ export const CALL_STORE_STATE = function( this: NWScriptInstance, instruction: N
   // on top of the globals. Copying the whole stack let a self-requeueing
   // ActionDoCommand / DelayCommand loop inherit every earlier iteration's
   // stack, growing without bound.
-  const stack = this.stack;
-  if(Number.isFinite(instruction.bpOffset) && Number.isFinite(instruction.spOffset)){
+  const stack = script.stack;
+  if(Number.isFinite(globalBytes) && Number.isFinite(localBytes)){
     const bpIndex = stack.basePointer / 4;
     const spIndex = stack.pointer / 4;
-    const globals = stack.stack.slice(Math.max(0, bpIndex - Math.max(0, instruction.bpOffset / 4)), bpIndex);
-    const locals = stack.stack.slice(Math.max(bpIndex, spIndex - Math.max(0, instruction.spOffset / 4)), spIndex);
+    const globals = stack.stack.slice(Math.max(0, bpIndex - Math.max(0, globalBytes / 4)), bpIndex);
+    const locals = stack.stack.slice(Math.max(bpIndex, spIndex - Math.max(0, localBytes / 4)), spIndex);
     state.script.stack.stack = globals.concat(locals);
     state.script.stack.basePointer = globals.length * 4;
     state.script.stack.pointer = (globals.length + locals.length) * 4;
@@ -1187,25 +1180,29 @@ export const CALL_STORE_STATE = function( this: NWScriptInstance, instruction: N
     state.script.stack.basePointer = stack.basePointer;
     state.script.stack.pointer = stack.pointer;
   }
-  state.script.caller = this.caller;
-  state.script.moduleSelf = this.moduleSelf;
-  state.script.copyOwnerFrom(this);
-  state.script.enteringObject = this.enteringObject;
-  state.script.listenPatternNumber = this.listenPatternNumber;
-  state.script.listenPatternSpeaker = this.listenPatternSpeaker;
-  state.script.scriptVar = this.scriptVar;
+  state.script.caller = script.caller;
+  state.script.moduleSelf = script.moduleSelf;
+  state.script.copyOwnerFrom(script);
+  state.script.enteringObject = script.enteringObject;
+  state.script.listenPatternNumber = script.listenPatternNumber;
+  state.script.listenPatternSpeaker = script.listenPatternSpeaker;
+  state.script.scriptVar = script.scriptVar;
   // DelayCommand / ActionDoCommand must keep GetSpellId / talent context
-  state.script.talent = this.talent;
-  state.script.lastSpell = this.lastSpell;
-  state.script.lastSpellCaster = this.lastSpellCaster;
-  state.script.lastSpellAttacker = this.lastSpellAttacker;
-  state.script.lastSpellHarmful = this.lastSpellHarmful;
-  state.script.objectInShapeResults = this.objectInShapeResults;
-  this.state.push(state);
+  state.script.talent = script.talent;
+  state.script.lastSpell = script.lastSpell;
+  state.script.lastSpellCaster = script.lastSpellCaster;
+  state.script.lastSpellAttacker = script.lastSpellAttacker;
+  state.script.lastSpellHarmful = script.lastSpellHarmful;
+  state.script.objectInShapeResults = script.objectInShapeResults;
+  script.state.push(state);
   // The deferred block consumes only the states it stores itself.
   state.script.state = [];
 
 
+}
+
+export const CALL_STORE_STATE = function( this: NWScriptInstance, instruction: NWScriptInstruction ){
+  storeDeferredState(this, instruction, instruction.nextInstr.nextInstr.address, instruction.bpOffset, instruction.spOffset);
 }
 
 /**
@@ -1217,5 +1214,6 @@ export const CALL_STORE_STATE = function( this: NWScriptInstance, instruction: N
  * @license {@link https://www.gnu.org/licenses/gpl-3.0.txt|GPLv3}
  */
 export const CALL_NOP = function( this: NWScriptInstance, instruction: NWScriptInstruction ){
-  //NO Operation
+  // Neither game's interpreter handles opcode 0x2D: it stops the script like any unknown opcode.
+  throw new NWScriptVMError('UNKNOWN_INSTRUCTION', 'NOP');
 }
