@@ -181,12 +181,28 @@ export class GameObjectEffectService {
     }
   }
 
-  resistForce(caster: GameObject){
-    if(isCreature(this.host) && isCreature(caster)){
-      const bonus = getForceResistanceBonus(this.host);
-      const roll = Dice.roll(1, DiceType.d20, (this.host as any).getTotalClassLevel() + bonus);
-      return roll > 10 + (caster as any).getTotalClassLevel();
+  /**
+   * ResistForce as both games run it. Only a Force power (spells.2da UserType 1)
+   * can be resisted, and only by a creature that has Force resistance: it resists
+   * when d20 + the caster's level is below that resistance. A creature with none
+   * never resists. For any other UserType, K1 returns -1; TSL returns 0 for
+   * UserType 2 and -1 for the rest. No spell, or a target that is not a creature,
+   * gives 0.
+   */
+  resistForce(caster: GameObject, spell?: { userType?: number; inate?: number } | null): number {
+    if(!caster || !spell) return 0;
+    if(!isCreature(this.host)) return 0;
+    const userType = spell.userType | 0;
+    if(userType !== 1){
+      if(this.runtime.getGameKey() === 'k2' && userType === 2) return 0;
+      return -1;
     }
-    return 0;
+    const resistance = getForceResistanceBonus(this.host);
+    if(resistance <= 0) return 0;
+    const casterLevel = isCreature(caster)
+      ? ((caster as any).getTotalClassLevel?.() | 0)
+      : (spell.inate | 0) * 2 - 1;
+    const roll = Dice.roll(1, DiceType.d20);
+    return roll + casterLevel < resistance ? 1 : 0;
   }
 }

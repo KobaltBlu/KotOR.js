@@ -2603,7 +2603,9 @@ NWScriptDefK1.Actions = {
     type: NWScriptDataType.INTEGER,
     args: [NWScriptDataType.OBJECT, NWScriptDataType.OBJECT],
     action: function(this: NWScriptInstance, args: [GameObject, GameObject]){
-      return args[1].resistForce(args[0]);
+      if(!args[0] || !args[1]) return 0;
+      // The spell being resisted is the one this script runs for.
+      return args[1].resistForce(args[0], this.talent as { userType?: number; inate?: number } | undefined);
     }
   },
   170:{
