@@ -20,6 +20,12 @@ export class Euler {
   _y: number;
   _z: number;
   _order: EulerOrder;
+  /**
+   * The angles are behind their source (see {@link _onResolve}): reading them
+   * recomputes them first. A node marks its rotation stale when its
+   * quaternion changes rather than converting on every write.
+   */
+  _stale = false;
 
   constructor(x = 0, y = 0, z = 0, order: EulerOrder = Euler.DEFAULT_ORDER) {
     this.isEuler = true;
@@ -29,16 +35,17 @@ export class Euler {
     this._order = order;
   }
 
-  get x(): number { return this._x; }
-  set x(value: number) { this._x = value; this._onChangeCallback(); }
-  get y(): number { return this._y; }
-  set y(value: number) { this._y = value; this._onChangeCallback(); }
-  get z(): number { return this._z; }
-  set z(value: number) { this._z = value; this._onChangeCallback(); }
+  get x(): number { if (this._stale) this._resolve(); return this._x; }
+  set x(value: number) { if (this._stale) this._resolve(); this._x = value; this._onChangeCallback(); }
+  get y(): number { if (this._stale) this._resolve(); return this._y; }
+  set y(value: number) { if (this._stale) this._resolve(); this._y = value; this._onChangeCallback(); }
+  get z(): number { if (this._stale) this._resolve(); return this._z; }
+  set z(value: number) { if (this._stale) this._resolve(); this._z = value; this._onChangeCallback(); }
   get order(): EulerOrder { return this._order; }
-  set order(value: EulerOrder) { this._order = value; this._onChangeCallback(); }
+  set order(value: EulerOrder) { if (this._stale) this._resolve(); this._order = value; this._onChangeCallback(); }
 
   set(x: number, y: number, z: number, order: EulerOrder = this._order): this {
+    this._stale = false;
     this._x = x;
     this._y = y;
     this._z = z;
@@ -48,10 +55,12 @@ export class Euler {
   }
 
   clone(): this {
+    if (this._stale) this._resolve();
     return new (this.constructor as any)(this._x, this._y, this._z, this._order);
   }
 
   copy(euler: EulerLike): this {
+    this._stale = false;
     this._x = euler.x;
     this._y = euler.y;
     this._z = euler.z;
@@ -65,6 +74,7 @@ export class Euler {
     order: EulerOrder = this._order,
     update = true,
   ): this {
+    this._stale = false;
     const te = m.elements;
     const m11 = te[0], m12 = te[4], m13 = te[8];
     const m21 = te[1], m22 = te[5], m23 = te[9];
@@ -150,15 +160,18 @@ export class Euler {
   }
 
   reorder(newOrder: EulerOrder): this {
+    if (this._stale) this._resolve();
     _quaternion.setFromEuler(this);
     return this.setFromQuaternion(_quaternion, newOrder);
   }
 
   equals(euler: EulerLike): boolean {
+    if (this._stale) this._resolve();
     return euler.x === this._x && euler.y === this._y && euler.z === this._z && euler.order === this._order;
   }
 
   fromArray(array: EulerTuple | ArrayLike<any>): this {
+    this._stale = false;
     this._x = array[0];
     this._y = array[1];
     this._z = array[2];
@@ -168,6 +181,7 @@ export class Euler {
   }
 
   toArray(array: Partial<EulerTuple> | Array<number | string | undefined> = [], offset = 0): EulerTuple {
+    if (this._stale) this._resolve();
     const out = array as any[];
     out[offset] = this._x;
     out[offset + 1] = this._y;
@@ -183,7 +197,21 @@ export class Euler {
 
   _onChangeCallback(): void {}
 
+  /** How stale angles are brought up to date (see {@link _stale}). */
+  _onResolve(callback: () => void): this {
+    this._resolveCallback = callback;
+    return this;
+  }
+
+  _resolveCallback(): void {}
+
+  _resolve(): void {
+    this._stale = false;
+    this._resolveCallback();
+  }
+
   *[Symbol.iterator](): Generator<string | number, void> {
+    if (this._stale) this._resolve();
     yield this._x;
     yield this._y;
     yield this._z;
