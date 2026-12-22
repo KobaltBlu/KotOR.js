@@ -11,6 +11,7 @@ import EngineLocation from "@engine/runtime/EngineLocation";
 import { GameState } from "@engine/runtime/GameState";
 import type { Creature } from "@engine/module/Creature";
 import type { Item } from "@engine/module/Item";
+import { runMineEvent } from "@engine/actions/mined-object";
 
 import { isCreature } from "@engine/module/guards/isCreature";
 import { isAreaEffect } from "@engine/module/guards/isAreaEffect";
@@ -34,6 +35,8 @@ import { isTrigger } from "@engine/module/guards/isTrigger";
 export class EventSignalEvent extends GameEvent {
   event: NWScriptEvent;
   eventType: number;
+  /** Integer data of an engine event, saved with it. */
+  ints: number[] = [];
   constructor(){
     super();
 
@@ -53,6 +56,10 @@ export class EventSignalEvent extends GameEvent {
   eventDataFromStruct(struct: GFFStruct){
     if(struct instanceof GFFStruct){
       this.eventType = struct.getFieldByLabel('EventType').getValue();
+      const intList = struct.getFieldByLabel('IntList');
+      this.ints = (intList?.getChildStructs() ?? []).map(
+        (entry) => entry.getFieldByLabel('Parameter')?.getValue() | 0
+      );
     }
   }
 
@@ -250,36 +257,15 @@ export class EventSignalEvent extends GameEvent {
         }
       break;
       case SignalEventType.OnTrapTriggered:
-        if(isPlaceable(obj)){
-          const instance = obj.getScriptInstance(ScriptHook.PlaceableOnTrapTriggered);
-          if(instance){
-            instance.run(obj);
-          }
-        }else if(isDoor(obj)){
-          const instance = obj.getScriptInstance(ScriptHook.DoorOnTrapTriggered);
-          if(instance){
-            instance.run(obj);
-          }
+        if(isDoor(obj) || isPlaceable(obj)){
+          runMineEvent(obj, this.getCaller(), this.ints);
         }else if(isTrigger(obj)){
           const instance = obj.getScriptInstance(ScriptHook.TriggerOnTrapTriggered);
           if(instance){
+            instance.enteringObject = this.getCaller();
             instance.run(obj);
           }
-        }
-        if(isDoor(obj) || isPlaceable(obj)){
-          obj.setHP(-11);
-          obj.onDamaged();
-          if(obj.linkedToObject){
-            if(obj.linkedToObject.audioEmitter){
-              obj.linkedToObject.audioEmitter.playSound((obj.linkedToObject as any).trapExplosionSound);
-            }
-            obj.linkedToObject.destroy();
-          }
-        }else if (isTrigger(obj)){
-          if(obj.audioEmitter){
-            obj.audioEmitter.playSound((obj as any).trapExplosionSound);
-          }
-          obj.destroy();
+          obj.detonate();
         }
       break;
     }
@@ -294,6 +280,16 @@ export class EventSignalEvent extends GameEvent {
     if(this.event){
       let eStruct = this.event.save();
       eStruct.setType(0x4444);
+      eventData.addChildStruct( eStruct );
+    }else if(this.ints.length){
+      const eStruct = new GFFStruct( 0x4444 );
+      eStruct.addField( new GFFField(GFFDataType.WORD, 'EventType') ).setValue(this.eventType);
+      const intList = eStruct.addField( new GFFField(GFFDataType.LIST, 'IntList') );
+      for(let i = 0; i < this.ints.length; i++){
+        const entry = new GFFStruct( 0x69 );
+        entry.addField( new GFFField(GFFDataType.INT, 'Parameter') ).setValue(this.ints[i] | 0);
+        intList.addChildStruct(entry);
+      }
       eventData.addChildStruct( eStruct );
     }
     struct.addField( new GFFField(GFFDataType.DWORD, 'EventId') ).setValue(this.id);

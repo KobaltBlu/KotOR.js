@@ -99,6 +99,7 @@ export class AreaGitSerializer {
 
     const triggerList = git.RootNode.addField(new GFFField(GFFDataType.LIST, 'TriggerList'));
     for (let i = 0; i < area.triggers.length; i++) {
+      if (area.triggers[i].detonating) continue;
       triggerList.addChildStruct(this.serializeObject('TriggerList', area.triggers[i]).RootNode);
     }
 

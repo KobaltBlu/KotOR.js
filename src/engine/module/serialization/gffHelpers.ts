@@ -8,6 +8,11 @@ export function readByte(root: GffRoot, label: string, fallback = 0): number {
   return root.getFieldByLabel(label).getValue() | 0;
 }
 
+/** Signed byte. */
+export function readChar(root: GffRoot, label: string, fallback = 0): number {
+  return (readByte(root, label, fallback) << 24) >> 24;
+}
+
 export function readInt(root: GffRoot, label: string, fallback = 0): number {
   if (!root.hasField(label)) return fallback;
   return root.getFieldByLabel(label).getValue() | 0;

@@ -7065,8 +7065,8 @@ NWScriptDefK2.Actions = {
       if(!isGameObject(args[0])){
         return;
       }
-      // Immediate destroy (detonation VFX is visual-only; damage is via script)
-      args[0].destroy();
+      // The explosion is only shown; the mine's script does the damage.
+      if(isTrigger(args[0])) args[0].detonate();
     }
   },
   858: {

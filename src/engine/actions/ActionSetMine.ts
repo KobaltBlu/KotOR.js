@@ -9,6 +9,8 @@ import { GameObject } from "@engine/module/GameObject";
 import { Utility } from "@core/utility/Utility";
 import { Action } from "@engine/actions/Action";
 import { MineSkillResult, resolveMineSetCheck, signalTrapTriggered } from "@engine/actions/mine-skill";
+import { queueMoveIntoUseRange } from "@engine/actions/use-range";
+import { startMineFuse } from "@engine/actions/mined-object";
 import { holdsMineItem, takePlantedMine, type MineInventory } from "@engine/actions/mine-item";
 
 import { isCreature } from "@engine/module/guards/isCreature";
@@ -66,20 +68,24 @@ export class ActionSetMine extends Action {
 
     const stopBar = () => GameState.GuiTimingBarManager?.stopFor?.(this.owner);
     const hasTarget = isGameObject(this.target);
-    const plantPos = hasTarget
-      ? this.target.position
-      : { x: typeof x === 'number' ? x : this.owner.position.x, y: typeof y === 'number' ? y : this.owner.position.y, z: typeof z === 'number' ? z : this.owner.position.z };
+    // A door or placeable is mined from where it is used, not from its centre:
+    // the use point of a wide door can be further than arm's reach from it.
+    if(hasTarget && queueMoveIntoUseRange(this.owner, this.target, this.groupId, { extraRange: 0.5 })){
+      return ActionStatus.IN_PROGRESS;
+    }
+
+    const plantPos = { x: typeof x === 'number' ? x : this.owner.position.x, y: typeof y === 'number' ? y : this.owner.position.y, z: typeof z === 'number' ? z : this.owner.position.z };
 
     const distance = Utility.Distance2D(this.owner.position, plantPos as any);
-    if(distance > 1.5){
-      const actionMoveToTarget = new GameState.ActionFactory.ActionMoveToPoint();
+    if(!hasTarget && distance > 1.5){
+      const actionMoveToTarget = new GameState.ActionFactory.ActionMoveToPoint(undefined, this.groupId);
       actionMoveToTarget.setParameter(0, ActionParameterType.FLOAT, plantPos.x);
       actionMoveToTarget.setParameter(1, ActionParameterType.FLOAT, plantPos.y);
       actionMoveToTarget.setParameter(2, ActionParameterType.FLOAT, plantPos.z);
       actionMoveToTarget.setParameter(3, ActionParameterType.DWORD, this.owner.area?.id ?? 0);
-      actionMoveToTarget.setParameter(4, ActionParameterType.DWORD, hasTarget ? this.target.id : GameObjectConstant.OBJECT_INVALID);
+      actionMoveToTarget.setParameter(4, ActionParameterType.DWORD, GameObjectConstant.OBJECT_INVALID);
       actionMoveToTarget.setParameter(5, ActionParameterType.INT, 1);
-      actionMoveToTarget.setParameter(6, ActionParameterType.FLOAT, hasTarget ? 0.5 : 1.0);
+      actionMoveToTarget.setParameter(6, ActionParameterType.FLOAT, 1.0);
       actionMoveToTarget.setParameter(7, ActionParameterType.INT, 0);
       actionMoveToTarget.setParameter(8, ActionParameterType.FLOAT, 30.0);
       this.owner.actionQueue.addFront(actionMoveToTarget);
@@ -137,6 +143,9 @@ export class ActionSetMine extends Action {
         this.target.addTrap(trapSubtype, this.owner);
         plantedTrigger = this.target;
         planted = true;
+        if(!shouldTrigger){
+          startMineFuse(this.target, this.owner, trapSubtype);
+        }
       }else{
         // Free-ground: both games place the mine where the setter stands
         // (they walk to within reach of the chosen point first).

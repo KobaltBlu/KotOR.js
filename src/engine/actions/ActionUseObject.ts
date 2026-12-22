@@ -6,8 +6,10 @@ import { GameState } from "@engine/runtime/GameState";
 import type { GameObject } from "@engine/module/GameObject";
 import { Action } from "@engine/actions/Action";
 import { queueMoveIntoUseRange } from "@engine/actions/use-range";
+import { setOffMineByUse } from "@engine/actions/mined-object";
 import { isCreature } from "@engine/module/guards/isCreature";
 import { isGameObject } from "@engine/module/guards/isGameObject";
+import { isPlaceable } from "@engine/module/guards/isPlaceable";
 
 /**
  * ActionUseObject class.
@@ -86,6 +88,9 @@ export class ActionUseObject extends Action {
     this.owner.setAnimationState(ModuleCreatureAnimState.IDLE);
     this.owner.force = 0;
     this.owner.speed = 0;
+    if(isPlaceable(this.target) && this.target.useable && setOffMineByUse(this.target, this.owner)){
+      return ActionStatus.FAILED;
+    }
     this.owner.setFacingObject(this.target);
 
     if(this.target != GameState.PartyManager.Player){

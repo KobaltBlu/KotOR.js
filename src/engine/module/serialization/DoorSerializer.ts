@@ -6,6 +6,7 @@ import type { DeserializeContext, GameObjectSerializer, SerializeContext } from 
 import { gffRootOf } from '@engine/module/serialization/types';
 import {
   addByte,
+  addChar,
   addDword,
   addFloat,
   addLocString,
@@ -15,6 +16,7 @@ import {
   addWord,
   readBoolByte,
   readByte,
+  readChar,
   readDword,
   readFloat,
   readLocString,
@@ -100,6 +102,8 @@ export class DoorSerializer implements GameObjectSerializer<Door, GFFObject, GFF
     if (root.hasField('Locked')) target.locked = readBoolByte(root, 'Locked');
     if (root.hasField('Min1HP')) target.min1HP = readBoolByte(root, 'Min1HP');
     if (root.hasField('OpenLockDC')) target.openLockDC = readByte(root, 'OpenLockDC');
+    if (root.hasField('OpenLockDiff')) target.openLockDiff = readByte(root, 'OpenLockDiff');
+    if (root.hasField('OpenLockDiffMod')) target.openLockDiffMod = readChar(root, 'OpenLockDiffMod');
 
     if (root.hasField('OpenState')) {
       target.openState = readByte(root, 'OpenState');
@@ -215,6 +219,10 @@ export class DoorSerializer implements GameObjectSerializer<Door, GFFObject, GFF
     });
 
     addByte(gff.RootNode, 'OpenLockDC', source.openLockDC);
+    if (source.openLockDiff !== undefined) {
+      addByte(gff.RootNode, 'OpenLockDiff', source.openLockDiff);
+      addChar(gff.RootNode, 'OpenLockDiffMod', source.openLockDiffMod | 0);
+    }
     addByte(gff.RootNode, 'OpenState', source.openState);
     addByte(gff.RootNode, 'Plot', source.plot);
 

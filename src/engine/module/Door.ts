@@ -51,6 +51,7 @@ export const DOOR_DESTROY_DELAY_SEC = 2;
 import { GameEffectDurationType } from "@core/enums/effects/GameEffectDurationType";
 import { ModulePlaceableObjectSound, SkillType } from "@core/enums";
 import { CombatActionType } from "@core/enums/combat/CombatActionType";
+import { setOffMineByAttack } from "@engine/actions/mined-object";
 import { ScriptHook } from "@core/enums/module/ScriptHook";
 import { GameObjectLoadPipeline } from "@engine/module/serialization/GameObjectLoadPipeline";
 import { doorSerializer } from "@engine/module/serialization/DoorSerializer";
@@ -118,6 +119,9 @@ export class Door extends GameObject {
   lockable: boolean;
   locked: boolean;
   openLockDC: number;
+  /** TSL lock preset; {@link openLockDC} applies only to the custom one. */
+  openLockDiff: number | undefined;
+  openLockDiffMod: number | undefined;
   paletteID: number;
   ref: number;
   secretDoorDC: number;
@@ -883,8 +887,8 @@ export class Door extends GameObject {
 
     const isSpellAttack = attackType == CombatActionType.CAST_SPELL || attackType == CombatActionType.ITEM_CAST_SPELL;
     const instance = this.scripts[!isSpellAttack ? ScriptHook.DoorOnMeleeAttacked : ScriptHook.DoorOnSpellCastAt];
-    if(!instance){ return; }
-    instance.run(this);
+    instance?.run(this);
+    setOffMineByAttack(this, attackType);
   }
 
   override onDamaged(): boolean{

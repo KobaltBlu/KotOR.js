@@ -185,6 +185,22 @@ export class Trigger extends GameObject {
     }
   }
 
+  /** The mine is going off: it is only a visual until its explosion ends. */
+  detonating: boolean = false;
+
+  /** Blow the mine up: explosion sound and animation, then it is gone. */
+  detonate(){
+    if(this.detonating || this.destroyed) return;
+    this.detonating = true;
+    this.trapTriggered = true;
+    this.audioEmitter?.playSound(this.trapExplosionSound);
+    const explosion = this.trapModel?.playAnimation('activate', false);
+    const seconds = explosion?.length ?? 0;
+    this.setFadeOutTime(seconds);
+    this.setDelayUntilDestroy(seconds);
+    this.setWillDestroy(true);
+  }
+
   /** Id of this trigger's polygon in {@link DebugDraw}. */
   readonly debugDrawId = DebugDraw.newId('trigger');
 
@@ -374,7 +390,7 @@ export class Trigger extends GameObject {
   }
 
   isUseable(): boolean {
-    return this.type == ModuleTriggerType.TRAP;
+    return this.type == ModuleTriggerType.TRAP && !this.detonating;
   }
 
   canTrigger(object: GameObject): boolean {
@@ -415,7 +431,9 @@ export class Trigger extends GameObject {
 
     if(this.trapModel){
       this.trapModel.update(delta);
-      if(this.trapDetected && this.trapModel.animationManager.currentAnimation?.name != 'detect'){
+      if(this.detonating){
+        // The explosion plays out by itself.
+      }else if(this.trapDetected && this.trapModel.animationManager.currentAnimation?.name != 'detect'){
         this.trapModel.playAnimation('detect', false);
       }else if(!this.trapDetected && this.trapModel.animationManager.currentAnimation?.name != 'default'){
         this.trapModel.playAnimation('default', false);
@@ -474,7 +492,7 @@ export class Trigger extends GameObject {
   }
 
   onEnter(object?: GameObject){
-    if(!object){ return; }
+    if(!object || this.detonating){ return; }
     console.log('Trigger.onEnter', this.type,  this.getTag());
     const runtime = getDefaultRuntimeContext();
     if(this.type == ModuleTriggerType.TRAP && !this.trapTriggered){

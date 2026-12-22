@@ -9,6 +9,7 @@ import {
   createPlayerCamRelativeState,
   setPlayerAxes,
 } from "@engine/controls/player-cam-relative-control";
+import { hasCancellableOrders } from "@engine/controls/held-movement";
 import type { Creature } from "@engine/module/Creature";
 import {
   clamp01,
@@ -285,7 +286,7 @@ export class TouchControls {
 
     const ctrl = ensurePlayerControl(followee);
     if(forward){
-      followee.cancelLocomotionActions();
+      if(!hasCancellableOrders(followee)) followee.cancelLocomotionActions();
       followee.controlled = true;
       FollowerCamera.clearFocusObject();
     }
