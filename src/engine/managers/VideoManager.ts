@@ -237,8 +237,9 @@ export class VideoManager {
     AudioEngine.SetSoundMode(SoundMode.POP, 0);
 
     // Between queued movies stay in movie mode: the gap while the next one
-    // loads is black, not a GUI frame with the cursor on it.
-    if (GameState.Mode === EngineMode.MOVIE && !this.movieQueue.length) {
+    // loads is black, not a GUI frame with the cursor on it. Likewise when the
+    // intro ends (or is skipped) before the menus and cursor have loaded.
+    if (GameState.Mode === EngineMode.MOVIE && !this.movieQueue.length && !GameState.loadingBehindIntro) {
       EngineModeController.RestoreEnginePlayMode();
     }
   }

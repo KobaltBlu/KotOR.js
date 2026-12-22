@@ -375,6 +375,12 @@ export class GameState implements EngineContext {
   static bootReady: Promise<void> = Promise.resolve();
 
   /**
+   * True from the intro starting until the data, cursor and menus behind it
+   * have loaded. The game stays in movie mode meanwhile, even with no movie left.
+   */
+  static loadingBehindIntro: boolean = false;
+
+  /**
    * Initialize the GameState.
    *
    * `loadGameData` is the data the menus need (2DAs, TLK, rules, saves...).
@@ -414,7 +420,10 @@ export class GameState implements EngineContext {
         // Black movie frames until the first movie decodes; no GUI tick runs
         // against menus that are still loading.
         EngineModeController.SetEngineMode(EngineMode.MOVIE);
-        GameState.bootReady = loadRest().catch((e) => {
+        GameState.loadingBehindIntro = true;
+        GameState.bootReady = loadRest().then(() => {
+          GameState.loadingBehindIntro = false;
+        }).catch((e) => {
           console.error(e);
         });
       }else{
