@@ -8,9 +8,11 @@ export { Node as GuiNode, Group as GuiGroup, Scene as GuiScene } from "@gpu/scen
 /**
  * A GUI node that draws something (chrome, text): its material holds the
  * uniforms the GUI renderer reads, and hiding the material hides the draw.
+ *
+ * It is not a 3D mesh (no `isMesh`): an object label hangs one under a
+ * creature, and the 3D pass collects every `isMesh` node it walks.
  */
 export class GuiMesh<M extends IUniformMaterial = IUniformMaterial> extends Node {
-  readonly isMesh = true;
   type = 'GuiMesh';
   material: M;
 

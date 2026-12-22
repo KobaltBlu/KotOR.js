@@ -735,11 +735,7 @@ export class AppState {
   }
 
   static reloadLastSave(){
-    const gameKey = KotOR.GameState.GameKey;
-    const lastSaveId = parseInt(localStorage.getItem(`${gameKey}_last_save_id`) || '-1');
-    const saveGame = KotOR.SaveGame.saves[lastSaveId];
-    if(!saveGame){ return; }
-    saveGame.load();
+    KotOR.SaveGame.lastLoaded()?.load();
   }
 
   /**
