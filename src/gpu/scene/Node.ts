@@ -200,7 +200,7 @@ export class Node {
    */
   markChanged(): void {
     const epoch = Node.changeEpoch;
-    for (let node: Node | null = this; node !== null && node._changedIn !== epoch; node = node.parent) node._changedIn = epoch;
+    for (let node: Node | null = this; node != null && node._changedIn !== epoch; node = node.parent) node._changedIn = epoch;
   }
 
   // --- hierarchy -------------------------------------------------------------
