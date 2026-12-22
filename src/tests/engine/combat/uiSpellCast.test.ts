@@ -6,7 +6,7 @@ import { describe, expect, it, jest } from '@jest/globals';
 
 jest.mock('@engine/runtime/GameState', () => ({
   GameState: {
-    GuiTimingBarManager: undefined as any,
+    GUITimingBarManager: undefined as any,
     TwoDAManager: { datatables: new Map() },
     ActionFactory: {
       ActionCombat: class ActionCombat {

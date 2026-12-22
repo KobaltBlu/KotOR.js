@@ -191,7 +191,7 @@ export class MenuUpgrade extends GameMenu {
     await TextureLoader.LoadQueue().catch(() => {});
   }
 
-  /** Point the shared GuiScene at the visible 3D_MODEL / 3D_MODEL_LS label. */
+  /** Point the shared GUIScene at the visible 3D_MODEL / 3D_MODEL_LS label. */
   bind3DViewControl(){
     if(!this._3dView){ return; }
     const isLS = this.category === UpgradeCategory.LIGHTSABER;

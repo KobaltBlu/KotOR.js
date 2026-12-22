@@ -3,7 +3,7 @@ import { MenuJournal as K1_MenuJournal } from "@engine/games/kotor/menu/MenuJour
 import { GUIJournalItem } from "@engine/games/tsl/gui/GUIJournalItem";
 import { GameState } from "@engine/runtime/GameState";
 import type { JournalEntry } from "@engine/world/JournalEntry";
-import type { GuiRGB } from "@engine/gui/guiTextPalette";
+import type { GUIRGB } from "@engine/gui/guiTextPalette";
 
 enum JournalQuestMode {
   ACTIVE = 0,
@@ -17,7 +17,7 @@ const STRREF_COMPLETED_QUESTS_BY = 49146;
 const SORT_COLOR_SELECTED = { r: 1, g: 1, b: 0 };
 
 /** TSL marks quests added or updated since the player last looked in orange. */
-const NEW_QUEST_COLOUR: GuiRGB = { r: 0.95, g: 0.66, b: 0.3 };
+const NEW_QUEST_COLOUR: GUIRGB = { r: 0.95, g: 0.66, b: 0.3 };
 
 enum JournalSort {
   RECIEVED = 0,
@@ -123,7 +123,7 @@ export class MenuJournal extends K1_MenuJournal {
     }
   }
 
-  protected newQuestColour(): GuiRGB {
+  protected newQuestColour(): GUIRGB {
     return NEW_QUEST_COLOUR;
   }
 

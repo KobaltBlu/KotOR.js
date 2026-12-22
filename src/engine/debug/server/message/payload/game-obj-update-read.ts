@@ -167,7 +167,7 @@ export function readGameObjUpdateStream(msg: OdysseyMessage): GameObjUpdateEvent
         events.push({ category: "I", remainingHint: msg.readBufferSize - msg.readIndex });
         while (msg.messageMoreDataToRead() && !msg.messageReadOverflow()) msg.readBYTE();
         break;
-      case GameObjUpdateCategory.GuiElements:
+      case GameObjUpdateCategory.GUIElements:
         events.push({ category: "G", remainingHint: msg.readBufferSize - msg.readIndex });
         while (msg.messageMoreDataToRead() && !msg.messageReadOverflow()) msg.readBYTE();
         break;

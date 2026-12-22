@@ -19,8 +19,8 @@ import {
   getStackCountStyle,
   getStackCountText,
 } from "@engine/gui/protoitem/protoItemHelpers";
-import { createGuiSpriteNode, type GuiSpriteNode } from "@engine/gui/guiSpriteNode";
-import { GuiGroup } from "@engine/gui/GuiNode";
+import { createGuiSpriteNode, type GUISpriteNode } from "@engine/gui/guiSpriteNode";
+import { GUIGroup } from "@engine/gui/GUINode";
 import { getItemRowChrome, getItemRowList, type ItemRowChrome } from "@engine/gui/protoitem/itemRowChrome";
 
 /**
@@ -37,9 +37,9 @@ export class GUIInventoryItem extends GUIProtoItem {
   /** The stack count, a text box of its own over the icon's corner. */
   stackLabel: GUILabel;
 
-  spriteGroup: GuiGroup;
-  hexSprite: GuiSpriteNode;
-  iconSprite: GuiSpriteNode;
+  spriteGroup: GUIGroup;
+  hexSprite: GUISpriteNode;
+  iconSprite: GUISpriteNode;
 
   private _iconLoadStarted = false;
   /** Red (can't equip) / purple (new item) row colours; null keeps the defaults. */
@@ -133,7 +133,7 @@ export class GUIInventoryItem extends GUIProtoItem {
       this.widget.add(_buttonIconWidget);
 
       this.iconSprite = createGuiSpriteNode();
-      this.spriteGroup = new GuiGroup();
+      this.spriteGroup = new GUIGroup();
       this.iconSprite.node.scale.x = asExtentInt(iconWidth * 0.9);
       this.iconSprite.node.scale.y = asExtentInt(iconHeight * 0.9);
       this.iconSprite.node.position.z = 2;

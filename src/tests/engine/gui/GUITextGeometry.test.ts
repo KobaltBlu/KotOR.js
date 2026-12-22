@@ -2,11 +2,11 @@
  * @jest-environment node
  */
 import { describe, expect, it } from '@jest/globals';
-import { GuiTextGeometry } from '@engine/gui/GuiNode';
+import { GUITextGeometry } from '@engine/gui/GUINode';
 
-describe('GuiTextGeometry', () => {
+describe('GUITextGeometry', () => {
   it('bounds the xy glyph positions with z at 0', () => {
-    const geo = new GuiTextGeometry();
+    const geo = new GUITextGeometry();
     geo.setLayout({
       positions: new Float32Array([0, 0, 10, 0, 10, -5, 0, -5]),
       uvs: new Float32Array(8),
@@ -18,7 +18,7 @@ describe('GuiTextGeometry', () => {
   });
 
   it('is empty with no glyphs', () => {
-    const geo = new GuiTextGeometry();
+    const geo = new GUITextGeometry();
     geo.setLayout({ positions: new Float32Array(0), uvs: new Float32Array(0), indices: new Uint16Array(0) });
     expect(geo.boundingBox.isEmpty()).toBe(true);
     expect(geo.indexCount).toBe(0);

@@ -97,10 +97,10 @@ describe("chromeFrameDimension", () => {
   });
 });
 
-describe("GuiMaterial chrome uniforms", () => {
+describe("GUIMaterial chrome uniforms", () => {
   it("exposes chrome map and hover uniforms by default", async () => {
-    const { GuiMaterial } = await import("@engine/gui/GuiMaterial");
-    const material = new GuiMaterial();
+    const { GUIMaterial } = await import("@engine/gui/GUIMaterial");
+    const material = new GUIMaterial();
     const uniforms = material.uniforms;
     expect(uniforms.edgeMap).toBeDefined();
     expect(uniforms.highlightFillMap).toBeDefined();

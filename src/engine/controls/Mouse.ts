@@ -90,7 +90,7 @@ export class Mouse {
   static positionUI: Vector2 = new Vector2();
 
   /**
-   * GuiManager mouse_x / mouse_y — top-left viewport pixel ints.
+   * GUIManager mouse_x / mouse_y — top-left viewport pixel ints.
    * Drive GUI HitCheckMouse / GetLocalMouseCoords from these.
    */
   static positionViewportInt: { x: number; y: number } = { x: 0, y: 0 };

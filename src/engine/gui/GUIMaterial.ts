@@ -1,7 +1,7 @@
 import { Color, Vector4 } from "@math";
 
 /** A material uniform: a value the GUI renderer reads each frame. */
-export interface GuiUniform<T = any> {
+export interface GUIUniform<T = any> {
   value: T;
 }
 
@@ -10,7 +10,7 @@ export interface GuiUniform<T = any> {
  * assigns textures into its uniforms by slot; the WebGPU GUI reads them.
  */
 export interface IUniformMaterial {
-  uniforms: Record<string, GuiUniform>;
+  uniforms: Record<string, GUIUniform>;
   defines?: Record<string, string>;
   visible?: boolean;
   transparent?: boolean;
@@ -28,7 +28,7 @@ export function isUniformMaterial(material: unknown): material is IUniformMateri
 }
 
 /** The uniforms of GUI chrome and text: border, corner and fill maps, their highlight maps, tints and opacities. */
-export function createGuiUniforms(): Record<string, GuiUniform> {
+export function createGuiUniforms(): Record<string, GUIUniform> {
   return {
     diffuse: { value: new Color(1, 1, 1) },
     opacity: { value: 1 },
@@ -66,10 +66,10 @@ export function createGuiUniforms(): Record<string, GuiUniform> {
  * opacities, hover) and visibility. The WebGPU GUI draws from it; nothing
  * here is renderer-specific.
  */
-export class GuiMaterial implements IUniformMaterial {
+export class GUIMaterial implements IUniformMaterial {
   readonly isGuiMaterial = true;
   name = '';
-  uniforms: Record<string, GuiUniform> = createGuiUniforms();
+  uniforms: Record<string, GUIUniform> = createGuiUniforms();
   /** GUI_SORT marks GUI materials for TextureLoader (no depth, always blended). */
   defines: Record<string, string> = { GUI_SORT: '' };
   visible = true;

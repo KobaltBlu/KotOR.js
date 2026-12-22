@@ -16,7 +16,7 @@ import { describe, expect, it } from "@jest/globals";
 import { TXI } from "@core/resource/TXI";
 import { GUIFont } from "@engine/gui/GUIFont";
 import { GUIControlAlignment } from "@core/enums/gui/GUIControlAlignment";
-import { GUI_MODE_GLYPH, GUI_VERTEX_FLOATS, GpuGuiDrawList, type GuiSceneNode } from "@engine/render/gpu/GpuGuiDrawList";
+import { GUI_MODE_GLYPH, GUI_VERTEX_FLOATS, GpuGuiDrawList, type GUISceneNode } from "@engine/render/gpu/GpuGuiDrawList";
 import guiSource from "@engine/render/gpu/shaders/odysseyGui.wgsl";
 
 /** A packed atlas: `cols` glyphs a row, glyph widths varying, rows `rowHeight` texels apart with no gap. */
@@ -47,7 +47,7 @@ const v = <T>(value: T) => ({ value });
 /** Draw list vertices for `text` drawn at `scale` screen pixels per GUI unit, offset by a fraction of a pixel. */
 function emit(guiFont: GUIFont, text: string, scale: number, offset: number, width: number, height: number, snap = false): Float32Array {
   const layout = guiFont.buildGeometry(null, text, GUIControlAlignment.HorizontalLeft);
-  const node: GuiSceneNode = { renderOrder: 0, matrixWorld: { elements: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1] } };
+  const node: GUISceneNode = { renderOrder: 0, matrixWorld: { elements: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1] } };
   node.userData = { guiText: { layout, material: { uniforms: { map: v({ name: "fnt_test" }), diffuse: v({ r: 1, g: 1, b: 1 }), opacity: v(1) } } } };
   // GUI units to NDC: x right, y up from the text's line origin near the top-left.
   const sx = (2 * scale) / width, sy = (2 * scale) / height;

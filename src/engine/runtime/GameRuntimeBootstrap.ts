@@ -30,7 +30,7 @@ import { PerformanceMonitor } from "@core/utility/PerformanceMonitor";
 import { TextureLoader } from "@engine/loaders";
 import { TextureType } from "@core/enums/loaders/TextureType";
 import { GameEngineType } from "@core/enums/engine";
-import { GuiGroup, GuiScene } from "@engine/gui/GuiNode";
+import { GUIGroup, GUIScene } from "@engine/gui/GUINode";
 
 const namedGroup = (name: string = 'na'): Group => {
   const group = new Group();
@@ -196,7 +196,7 @@ export class GameRuntimeBootstrap {
      */
 
     GameState.scene = new Scene();
-    GameState.scene_gui = new GuiScene();
+    GameState.scene_gui = new GUIScene();
     // Scene roots never move; freezing avoids a force-flagged walk of every
     // object when Object3D.updateMatrix unconditionally dirties matrixWorld.
     GameState.scene.matrixAutoUpdate = false;
@@ -317,7 +317,7 @@ export class GameRuntimeBootstrap {
       GameState.group.room_walkmeshes
     ];
 
-    GameState.scene_cursor_holder = new GuiGroup();
+    GameState.scene_cursor_holder = new GUIGroup();
     freezeGuiObject(GameState.scene_cursor_holder);
     GameState.scene_gui.add(GameState.scene_cursor_holder);
 

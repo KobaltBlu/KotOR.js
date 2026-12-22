@@ -1,5 +1,5 @@
 import { BufferUsage, ShaderStage, Texture, TextureUsage } from "@gpu";
-import type { GuiVoidSource } from "@engine/gui/GuiDrawState";
+import type { GUIVoidSource } from "@engine/gui/GUIDrawState";
 import { GUI_EDGE_NOISE_SIZE, GUI_FOG_VOLUME, GUI_GOD_RAY_SIZE } from "@engine/gui/guiVoid";
 import periodicNoiseSource from "@engine/render/gpu/shaders/periodicNoise.wgsl";
 import bakeSource from "@engine/render/gpu/shaders/odysseyGuiVoidBake.wgsl";
@@ -115,7 +115,7 @@ export class GpuGuiVoid {
     return this.color;
   }
 
-  render(source: GuiVoidSource): void {
+  render(source: GUIVoidSource): void {
     const device = this.device;
     const width = Math.max(1, Math.floor(source.width)), height = Math.max(1, Math.floor(source.height));
     if (!this.color || this.color.width !== width || this.color.height !== height) {

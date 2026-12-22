@@ -16,7 +16,7 @@ import {
   collectExpandedGuiPaths,
   guiAddableControlTypes,
   guiControlTypeLabel,
-  type GuiOutlineNode,
+  type GUIOutlineNode,
 } from "@apps/forge/gui/guiOutline";
 import { GUIControlType } from "@core/enums/gui/GUIControlType";
 
@@ -53,7 +53,7 @@ function typeIcon(type: number): string {
 }
 
 function TreeNode(props: {
-  node: GuiOutlineNode;
+  node: GUIOutlineNode;
   depth: number;
   selectedPath: string;
   expanded: Set<string>;

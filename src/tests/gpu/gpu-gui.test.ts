@@ -2,7 +2,7 @@ import { describe, expect, it } from '@jest/globals';
 import { scissorRect } from '@engine/render/gpu/GpuGuiRenderer';
 import { orthoViewProjection } from '@engine/render/gpu/GpuGui2DView';
 import { movieRect } from '@engine/render/gpu/GpuMovie';
-import { GUI_VERTEX_FLOATS, GpuGuiDrawList, type GuiTextSource, type GuiSceneNode } from '@engine/render/gpu/GpuGuiDrawList';
+import { GUI_VERTEX_FLOATS, GpuGuiDrawList, type GUITextSource, type GUISceneNode } from '@engine/render/gpu/GpuGuiDrawList';
 
 const v = <T>(value: T) => ({ value });
 const white = { r: 1, g: 1, b: 1 };
@@ -25,9 +25,9 @@ function chromeState(over: Record<string, unknown> = {}): any {
   };
 }
 
-function control(order: number, state: any, z = 0, text?: { mesh: GuiSceneNode } & GuiTextSource, quads?: any[], uvs?: number[]): GuiSceneNode {
-  const widget: GuiSceneNode = { children: [] };
-  const mesh: GuiSceneNode = { renderOrder: order, matrixWorld: translate(0, 0, z) };
+function control(order: number, state: any, z = 0, text?: { mesh: GUISceneNode } & GUITextSource, quads?: any[], uvs?: number[]): GUISceneNode {
+  const widget: GUISceneNode = { children: [] };
+  const mesh: GUISceneNode = { renderOrder: order, matrixWorld: translate(0, 0, z) };
   mesh.userData = { guiChrome: { state, uvs, quads: quads ?? [
     { minX: -10, maxX: 10, minY: -5, maxY: 5, rotateZ: 0, region: 2 },
     { minX: -10, maxX: -8, minY: -5, maxY: 5, rotateZ: 0, region: 0 },
@@ -72,7 +72,7 @@ describe('GpuGuiDrawList', () => {
   it('emits text glyphs through the GUI camera and skips hidden subtrees', () => {
     const list = new GpuGuiDrawList();
     const text = {
-      mesh: { renderOrder: 5, matrixWorld: translate(4, 2) } as GuiSceneNode,
+      mesh: { renderOrder: 5, matrixWorld: translate(4, 2) } as GUISceneNode,
       layout: { positions: new Float32Array([0, 0, 0, -8, 8, -8, 8, 0]), uvs: new Float32Array([0, 1, 0, 0.9, 0.1, 0.9, 0.1, 1]), indices: new Uint16Array([0, 1, 2, 0, 2, 3]) },
       material: { uniforms: { map: v({ name: 'fnt_d16x16' }), diffuse: v({ r: 0.5, g: 0.5, b: 1 }), opacity: v(0.75) } },
     };
@@ -101,8 +101,8 @@ describe('GpuGuiDrawList', () => {
   it('draws a portal scene through its quad, clipped and in the quad slot', () => {
     const list = new GpuGuiDrawList();
     const fillOnly = (name: string) => chromeState({ fillMap: v({ name }), enableFrame: v(0) });
-    const inner: GuiSceneNode = { children: [control(50, fillOnly('row'))] };
-    const quad: GuiSceneNode = { renderOrder: 3, matrixWorld: translate(20, 0), userData: { guiPortal: { root: inner, left: -5, right: 5, top: 4, bottom: -4 } } };
+    const inner: GUISceneNode = { children: [control(50, fillOnly('row'))] };
+    const quad: GUISceneNode = { renderOrder: 3, matrixWorld: translate(20, 0), userData: { guiPortal: { root: inner, left: -5, right: 5, top: 4, bottom: -4 } } };
     const projection = [0.01, 0, 0, 0, 0, 0.02, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
     list.build({ children: [control(1, fillOnly('under')), quad, control(9, fillOnly('over'))] }, projection);
     expect(list.batches.map((b) => b.border)).toEqual(['under', 'row', 'over']);
@@ -158,7 +158,7 @@ describe('GpuGuiDrawList sprites', () => {
     const list = new GpuGuiDrawList();
     const mask = { name: '__gui_mask_fog', data: new Uint8Array(4), width: 2, height: 2, revision: 0 };
     const sprite = { texture: 'blackdot', color: white, opacity: 1, minX: -1, maxX: 1, minY: -1, maxY: 1, mask, tileX: 8, tileY: 4 };
-    const node: GuiSceneNode = { matrixWorld: translate(0, 0), userData: { guiSprite: sprite } as any };
+    const node: GUISceneNode = { matrixWorld: translate(0, 0), userData: { guiSprite: sprite } as any };
     list.build({ children: [node] }, identity);
     expect(list.batches).toEqual([{ border: 'blackdot', highlight: '__gui_mask_fog', first: 0, count: 6, clip: null, pixelated: false }]);
     const d = list.vertices;
@@ -168,7 +168,7 @@ describe('GpuGuiDrawList sprites', () => {
 
   it('keeps a pixelated sprite (the cursor) in a batch of its own', () => {
     const list = new GpuGuiDrawList();
-    const quad = (pixelated: boolean): GuiSceneNode => ({
+    const quad = (pixelated: boolean): GUISceneNode => ({
       matrixWorld: translate(0, 0),
       userData: { guiSprite: { texture: 'gui_mp_defaultu', color: white, opacity: 1, minX: -1, maxX: 1, minY: -1, maxY: 1, pixelated } } as any,
     });
@@ -195,7 +195,7 @@ describe('scissorRect', () => {
 });
 
 describe('GpuGuiDrawList world sprites', () => {
-  const sprite = (x: number, y: number, z: number, s: number): GuiSceneNode => ({
+  const sprite = (x: number, y: number, z: number, s: number): GUISceneNode => ({
     matrixWorld: { elements: [s, 0, 0, 0, 0, s, 0, 0, 0, 0, s, 0, x, y, z, 1] },
     userData: { guiSprite: { texture: 'Reticle', color: { r: 1, g: 1, b: 1 }, opacity: 1, minX: -0.5, maxX: 0.5, minY: -0.5, maxY: 0.5 } },
   });

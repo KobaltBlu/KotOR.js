@@ -1,22 +1,22 @@
 import { GUI_CHROME_REGION_CORNER, GUI_CHROME_REGION_EDGE, chromeWorldQuadCorners, type ChromeWorldQuad } from "@engine/gui/chromeGeometry";
-import { GUI_RENDER_TARGET_PREFIX } from "@engine/gui/GuiDrawState";
-import type { GuiChromeState, GuiRgb, GuiSolidQuad, GuiSprite, GuiTextLayout, GuiTextState, GuiTextureRef, GuiValue } from "@engine/gui/GuiDrawState";
+import { GUI_RENDER_TARGET_PREFIX } from "@engine/gui/GUIDrawState";
+import type { GUIChromeState, GUIRgb, GUISolidQuad, GUISprite, GUITextLayout, GUITextState, GUITextureRef, GUIValue } from "@engine/gui/GUIDrawState";
 
 /** A node of the game's GUI scene tree (menus, controls, their chrome and text meshes). */
-export interface GuiSceneNode {
+export interface GUISceneNode {
   visible?: boolean;
   renderOrder?: number;
   matrixWorld?: { elements: ArrayLike<number> };
   material?: { visible?: boolean };
-  children?: GuiSceneNode[];
+  children?: GUISceneNode[];
   /** Chrome, text and portal meshes carry their draw records. */
-  userData?: { guiChrome?: GuiChromeSource; guiText?: GuiTextSource; guiPortal?: GuiPortalSource; guiSolid?: GuiSolidQuad; guiSprite?: GuiSprite };
+  userData?: { guiChrome?: GUIChromeSource; guiText?: GUITextSource; guiPortal?: GUIPortalSource; guiSolid?: GUISolidQuad; guiSprite?: GUISprite };
 }
 
 /** A chrome mesh's pieces and state. */
-export interface GuiChromeSource {
+export interface GUIChromeSource {
   quads?: ChromeWorldQuad[];
-  state?: GuiChromeState;
+  state?: GUIChromeState;
   /** Corner uvs (TL, TR, BL, BR) replacing a single piece's. */
   uvs?: ArrayLike<number>;
   /** The fill's edges fade over the void across this band (fraction of the fill); 0 or absent for none. */
@@ -26,9 +26,9 @@ export interface GuiChromeSource {
 }
 
 /** A text mesh's glyph layout and material state. */
-export interface GuiTextSource {
-  layout?: GuiTextLayout;
-  material?: { visible?: boolean; uniforms?: GuiTextState };
+export interface GUITextSource {
+  layout?: GUITextLayout;
+  material?: { visible?: boolean; uniforms?: GUITextState };
 }
 
 /**
@@ -36,8 +36,8 @@ export interface GuiTextSource {
  * its nodes are drawn through the quad's transform, clipped to the quad's
  * local rectangle, at the quad's place in the draw order.
  */
-export interface GuiPortalSource {
-  root: GuiSceneNode;
+export interface GUIPortalSource {
+  root: GUISceneNode;
   left: number;
   right: number;
   top: number;
@@ -51,8 +51,8 @@ export interface GuiPortalSource {
  * (floating combat text, object labels) keep a constant size on screen, their
  * world scale giving clip units per glyph unit.
  */
-export interface GuiWorldSprites {
-  nodes: readonly GuiSceneNode[];
+export interface GUIWorldSprites {
+  nodes: readonly GUISceneNode[];
   /** World camera view matrix (column-major). */
   view: ArrayLike<number>;
   /** World camera projection (column-major). */
@@ -72,7 +72,7 @@ export const GUI_VERTEX_FLOATS = 14;
 export const GUI_MODE_GLYPH = 5;
 
 /** A run of triangles sharing one texture pair and clip. */
-export interface GuiBatch {
+export interface GUIBatch {
   border: string | null;
   highlight: string | null;
   first: number;
@@ -106,7 +106,7 @@ interface Item {
 export class GpuGuiDrawList {
   vertices = new Float32Array(0);
   vertexCount = 0;
-  readonly batches: GuiBatch[] = [];
+  readonly batches: GUIBatch[] = [];
   /**
    * The target's size in pixels, when known: each text item is moved by under
    * half a pixel so its glyphs start on whole pixels, as the games draw text.
@@ -131,7 +131,7 @@ export class GpuGuiDrawList {
    * @param viewProjection the GUI camera's projection × view (column-major)
    * @param world sprites in the 3D world, drawn beneath the GUI
    */
-  build(root: GuiSceneNode | undefined, viewProjection: ArrayLike<number>, world?: GuiWorldSprites): void {
+  build(root: GUISceneNode | undefined, viewProjection: ArrayLike<number>, world?: GUIWorldSprites): void {
     this.release(this.items);
     this.items.length = 0;
     this.batches.length = 0;
@@ -153,7 +153,7 @@ export class GpuGuiDrawList {
     count(this.items);
     if (this.vertices.length < floats) this.vertices = new Float32Array(Math.max(floats, this.vertices.length * 2, 1024));
     let offset = 0;
-    let batch: GuiBatch | null = null;
+    let batch: GUIBatch | null = null;
     const flatten = (items: Item[]): void => {
       for (const item of items) {
         if (item.children) {
@@ -178,8 +178,8 @@ export class GpuGuiDrawList {
   }
 
   /** Gather a visible subtree's items into the current output, sorted. */
-  private collect(root: GuiSceneNode, viewProjection: ArrayLike<number>): void {
-    const visit = (node: GuiSceneNode): void => {
+  private collect(root: GUISceneNode, viewProjection: ArrayLike<number>): void {
+    const visit = (node: GUISceneNode): void => {
       if (node.visible === false) return;
       const data = node.userData;
       if (data?.guiChrome) this.emitChrome(node, data.guiChrome, viewProjection, this.seq++);
@@ -194,7 +194,7 @@ export class GpuGuiDrawList {
   }
 
   /** World sprites as billboards: view-space quads around each node's position. */
-  private collectWorld(world: GuiWorldSprites): void {
+  private collectWorld(world: GUIWorldSprites): void {
     const v = world.view, p = world.projection, m = this.mvp;
     for (const node of world.nodes) {
       const sprite = node.userData?.guiSprite, text = node.userData?.guiText, w = node.matrixWorld?.elements;
@@ -228,7 +228,7 @@ export class GpuGuiDrawList {
     }
   }
 
-  private emitPortal(node: GuiSceneNode, portal: GuiPortalSource, viewProjection: ArrayLike<number>, seq: number): void {
+  private emitPortal(node: GUISceneNode, portal: GUIPortalSource, viewProjection: ArrayLike<number>, seq: number): void {
     if (node.material?.visible === false || !portal.root || portal.root.visible === false) return;
     if (!this.prepare(node, viewProjection)) return;
     const m = Float64Array.from(this.mvp);
@@ -278,7 +278,7 @@ export class GpuGuiDrawList {
   }
 
   /** mvp = viewProjection × the mesh's world matrix; false when the mesh has none. */
-  private prepare(node: GuiSceneNode, viewProjection: ArrayLike<number>): boolean {
+  private prepare(node: GUISceneNode, viewProjection: ArrayLike<number>): boolean {
     const w = node.matrixWorld?.elements;
     if (!w) return false;
     const p = viewProjection, m = this.mvp;
@@ -290,7 +290,7 @@ export class GpuGuiDrawList {
     return true;
   }
 
-  private emitChrome(node: GuiSceneNode, chrome: GuiChromeSource, viewProjection: ArrayLike<number>, seq: number): void {
+  private emitChrome(node: GUISceneNode, chrome: GUIChromeSource, viewProjection: ArrayLike<number>, seq: number): void {
     const s = chrome.state, quads = chrome.quads;
     if (!s || !quads?.length || node.material?.visible === false) return;
     if (!this.prepare(node, viewProjection)) return;
@@ -331,7 +331,7 @@ export class GpuGuiDrawList {
     }
   }
 
-  private emitSolid(node: GuiSceneNode, solid: GuiSolidQuad, viewProjection: ArrayLike<number>, seq: number): void {
+  private emitSolid(node: GUISceneNode, solid: GUISolidQuad, viewProjection: ArrayLike<number>, seq: number): void {
     if (node.material?.visible === false || !this.prepare(node, viewProjection)) return;
     const item = this.item(node.renderOrder ?? 0, node.matrixWorld!.elements[14], seq, null, null);
     const quad = (x0: number, x1: number, y0: number, y1: number): void => {
@@ -354,7 +354,7 @@ export class GpuGuiDrawList {
     this.out.push(item);
   }
 
-  private emitSprite(node: GuiSceneNode, sprite: GuiSprite, viewProjection: ArrayLike<number>, seq: number): void {
+  private emitSprite(node: GUISceneNode, sprite: GUISprite, viewProjection: ArrayLike<number>, seq: number): void {
     if (node.material?.visible === false || !this.prepare(node, viewProjection)) return;
     const texture = sprite.texture ? sprite.texture.toLowerCase() : null;
     const mask = sprite.mask ?? null;
@@ -380,7 +380,7 @@ export class GpuGuiDrawList {
     this.out.push(item);
   }
 
-  private emitText(node: GuiSceneNode, text: GuiTextSource, viewProjection: ArrayLike<number>, seq: number): void {
+  private emitText(node: GUISceneNode, text: GUITextSource, viewProjection: ArrayLike<number>, seq: number): void {
     const layout = text.layout, uniforms = text.material?.uniforms;
     if (!layout?.indices.length || !uniforms || text.material?.visible === false) return;
     const font = textureName(uniforms.map);
@@ -389,7 +389,7 @@ export class GpuGuiDrawList {
   }
 
   /** A text mesh's glyphs through the current mvp. */
-  private textItem(text: GuiTextSource, order: number, z: number, seq: number): void {
+  private textItem(text: GUITextSource, order: number, z: number, seq: number): void {
     const layout = text.layout, uniforms = text.material?.uniforms;
     if (!layout?.indices.length || !uniforms || text.material?.visible === false) return;
     const font = textureName(uniforms.map);
@@ -437,7 +437,7 @@ export class GpuGuiDrawList {
     }
   }
 
-  private vertex(item: Item, x: number, y: number, u: number, v: number, tint: GuiRgb, alpha: number, highlightTint: GuiRgb, highlightAlpha: number, mode: number, opacity: number): void {
+  private vertex(item: Item, x: number, y: number, u: number, v: number, tint: GUIRgb, alpha: number, highlightTint: GUIRgb, highlightAlpha: number, mode: number, opacity: number): void {
     const m = this.mvp;
     const cw = m[3] * x + m[7] * y + m[15] || 1;
     let at = this.staged;
@@ -463,7 +463,7 @@ const QUAD_ORDER = [0, 2, 1, 2, 3, 1] as const;
 /** Lower-cased texture names: the GUI draws the same few every frame. */
 const lowerNames = new Map<string, string>();
 
-function textureName(ref: GuiValue<GuiTextureRef | null> | undefined): string | null {
+function textureName(ref: GUIValue<GUITextureRef | null> | undefined): string | null {
   const name = ref?.value?.name;
   if (!name) return null;
   let lower = lowerNames.get(name);
@@ -489,9 +489,9 @@ function quadCorners(quad: ChromeWorldQuad): ChromeCorners {
 }
 
 /** A chrome region's maps (one reused record: read before the next call). */
-const regionMaps = { map: undefined as GuiChromeState['edgeMap'] | undefined, has: undefined as unknown as GuiChromeState['hasEdgeMap'], highlightMap: undefined as GuiChromeState['edgeMap'] | undefined, hasHighlight: undefined as unknown as GuiChromeState['hasEdgeMap'] };
+const regionMaps = { map: undefined as GUIChromeState['edgeMap'] | undefined, has: undefined as unknown as GUIChromeState['hasEdgeMap'], highlightMap: undefined as GUIChromeState['edgeMap'] | undefined, hasHighlight: undefined as unknown as GUIChromeState['hasEdgeMap'] };
 
-function chromeMaps(s: GuiChromeState, region: number): typeof regionMaps {
+function chromeMaps(s: GUIChromeState, region: number): typeof regionMaps {
   const out = regionMaps;
   if (region < 0.5 || region === GUI_CHROME_REGION_EDGE) {
     out.map = s.edgeMap; out.has = s.hasEdgeMap; out.highlightMap = s.highlightEdgeMap; out.hasHighlight = s.hasHighlightEdgeMap;

@@ -1,4 +1,4 @@
-import { GUI_RENDER_TARGETS, GUI_RENDER_TARGET_PREFIX, type GuiSprite, type GuiVoidSource } from "@engine/gui/GuiDrawState";
+import { GUI_RENDER_TARGETS, GUI_RENDER_TARGET_PREFIX, type GUISprite, type GUIVoidSource } from "@engine/gui/GUIDrawState";
 import { GFFObject } from "@core/resource/GFFObject";
 import type { OdysseyTexture } from "@engine/render/odyssey/OdysseyTexture";
 import { ResourceTypes } from "@core/resource/ResourceTypes";
@@ -37,7 +37,7 @@ import { getSpaceMenus } from "@engine/gui/spaceMenuSetting";
 import { keyTokenText } from "@engine/controls/padKeyName";
 import { Color, Vector2 } from "@math";
 import { EngineModeController } from '@engine/runtime/EngineModeController';
-import { GuiGroup, GuiNode } from "@engine/gui/GuiNode";
+import { GUIGroup, GUINode } from "@engine/gui/GUINode";
 import { GameEngineType } from "@core/enums/engine";
 import { getMenuViewportScale } from "@engine/gui/menuViewportScale";
 import { GpuAreaView } from "@engine/render/gpu/GpuAreaView";
@@ -144,7 +144,7 @@ export class GameMenu {
 
   /** Background art (a texture name), shown edge-faded over the void when there is one. */
   background: string;
-  backgroundSprite: GuiNode;
+  backgroundSprite: GUINode;
 
   voidFill: boolean = false;
   /**
@@ -154,7 +154,7 @@ export class GameMenu {
    */
   panelEdgeFade: number = 0;
   /** Full-screen quad showing the menu void's render target. */
-  backgroundVoidSprite: GuiNode;
+  backgroundVoidSprite: GUINode;
   /** The void's look: fog loop position, tint, strengths and god ray turn. */
   readonly voidState = {
     fogTime: 0,
@@ -183,7 +183,7 @@ export class GameMenu {
   eventListenters: Map<String, Function[]> = new Map<String, Function[]>();
   context: any = GameState;
 
-  menuGroup: GuiGroup = new GuiGroup();
+  menuGroup: GUIGroup = new GUIGroup();
 
   constructor(){
     this._button_a = undefined;
@@ -370,14 +370,14 @@ export class GameMenu {
   async loadBackground(){
     const menu = this;
     if(this.voidFill){
-      this.backgroundVoidSprite = new GuiNode();
+      this.backgroundVoidSprite = new GUINode();
       this.backgroundVoidSprite.position.z = -6;
       this.backgroundVoidSprite.renderOrder = this.renderOrderBias - 6;
       commitGuiTransform(this.backgroundVoidSprite);
 
       const voidName = `${GUI_RENDER_TARGET_PREFIX}void_${voidTargetCount++}`;
       const state = this.voidState;
-      const voidSource: GuiVoidSource = {
+      const voidSource: GUIVoidSource = {
         guiTargetKind: 'void',
         get visible() { return menu.bVisible; },
         get width() { return Math.ceil(ResolutionManager.getViewportWidth()); },
@@ -400,11 +400,11 @@ export class GameMenu {
       this.backgroundVoidSprite.userData.guiSprite = {
         texture: voidName, color: { r: 1, g: 1, b: 1 }, opacity: 1,
         minX: -0.5, maxX: 0.5, minY: -0.5, maxY: 0.5,
-      } satisfies GuiSprite;
+      } satisfies GUISprite;
     }
 
     if(this.background){
-      this.backgroundSprite = new GuiNode();
+      this.backgroundSprite = new GUINode();
       // The background art, faded at the edges over the void; follows `background` when it changes.
       this.backgroundSprite.userData.guiSprite = {
         get texture() { return menu.background; },
@@ -412,7 +412,7 @@ export class GameMenu {
         minX: -800, maxX: 800, minY: -600, maxY: 600,
         get edgeFade() { return menu.voidFill; },
         get time() { return menu.context.deltaTimeFixed; },
-      } satisfies GuiSprite;
+      } satisfies GUISprite;
       this.backgroundSprite.position.z = -5;
       this.backgroundSprite.renderOrder = this.renderOrderBias - 5;
       commitGuiTransform(this.backgroundSprite);

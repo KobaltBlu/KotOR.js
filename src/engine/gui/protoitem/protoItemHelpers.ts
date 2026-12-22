@@ -1,6 +1,6 @@
 import { GameEngineType } from "@core/enums/engine";
 import { GUIControlAlignment } from "@core/enums/gui/GUIControlAlignment";
-import type { IUniformMaterial } from "@engine/gui/GuiMaterial";
+import type { IUniformMaterial } from "@engine/gui/GUIMaterial";
 import { GameState } from "@engine/runtime/GameState";
 import type { GUIControl } from "@engine/gui/GUIControl";
 import type { GUIButton } from "@engine/gui/GUIButton";
@@ -8,7 +8,7 @@ import { TextureType } from "@core/enums/loaders/TextureType";
 import { TextureLoader } from "@engine/loaders";
 import type { OdysseyTexture } from "@engine/render/odyssey/OdysseyTexture";
 import { textureSize } from "@engine/loaders/textureSize";
-import { setGuiSpriteTexture, type GuiSpriteNode, type TintedGuiSprite } from "@engine/gui/guiSpriteNode";
+import { setGuiSpriteTexture, type GUISpriteNode, type TintedGuiSprite } from "@engine/gui/guiSpriteNode";
 import { commitGuiTransform } from "@engine/gui/guiMatrix";
 
 /**
@@ -88,7 +88,7 @@ export function getStackCountText(stackSize: number): string {
 }
 
 export function applyProtoItemHexMap(
-  hex: GuiSpriteNode | undefined,
+  hex: GUISpriteNode | undefined,
   stackSize: number,
 ): void {
   if(!hex) return;
@@ -405,7 +405,7 @@ export function isUnsetFeatPrereq(id: number | string | null | undefined): boole
 export function enqueueProtoIconLoad(
   ctrl: TextureGateControl,
   iconName: string | undefined,
-  icon: GuiSpriteNode,
+  icon: GUISpriteNode,
   startedFlag: { value: boolean },
 ): boolean {
   if(startedFlag.value){
@@ -428,7 +428,7 @@ export function enqueueProtoIconLoad(
 export function showProtoIconAtTextureSize(
   ctrl: TextureGateControl,
   iconName: string | undefined,
-  icon: GuiSpriteNode,
+  icon: GUISpriteNode,
   onSized?: () => void,
 ): void {
   setGuiSpriteTexture(icon, iconName);

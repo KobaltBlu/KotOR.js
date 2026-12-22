@@ -9,10 +9,10 @@ import { TextureLoader } from "@engine/loaders";
 import { asExtentInt, truncDiv } from "@engine/gui/GUICoord";
 import { commitGuiTransform, flushGuiMatrices, freezeGuiObject } from "@engine/gui/guiMatrix";
 import { RenderPerfStats } from "@engine/render/RenderPerfStats";
-import { GUI_MASK_PREFIX, GUI_RENDER_TARGETS, GUI_RENDER_TARGET_PREFIX, type GuiMask, type GuiSprite } from "@engine/gui/GuiDrawState";
+import { GUI_MASK_PREFIX, GUI_RENDER_TARGETS, GUI_RENDER_TARGET_PREFIX, type GUIMask, type GUISprite } from "@engine/gui/GUIDrawState";
 import { GameEngineType } from "@core/enums/engine/GameEngineType";
 import { ApplicationProfile } from "@core/utility/ApplicationProfile";
-import { GuiGroup, GuiNode } from "@engine/gui/GuiNode";
+import { GUIGroup, GUINode } from "@engine/gui/GUINode";
 
 const FOG_SIZE = 64;
 const FOG_SIZE_HALF = FOG_SIZE/2;
@@ -35,10 +35,10 @@ export class LBL_MapView {
   readonly textureName: string = `${GUI_RENDER_TARGET_PREFIX}mapview_${LBL_MapView.nextId}`;
   readonly guiTargetKind = '2d';
   /** Renderer-neutral draw records for the map art, fog, arrow and markers. */
-  private readonly mapSprite: GuiSprite = { texture: null, color: { r: 1, g: 1, b: 1 }, opacity: 1, ...UNIT_RECT };
-  private readonly fogSprite: GuiSprite = { texture: 'blackdot', color: { r: 1, g: 1, b: 1 }, opacity: 1, ...UNIT_RECT, mask: null, tileX: 1, tileY: 1 };
-  private readonly arrowSprite: GuiSprite = { texture: 'mm_barrow', color: { r: 1, g: 1, b: 1 }, opacity: 1, ...UNIT_RECT };
-  private readonly fogMask: GuiMask;
+  private readonly mapSprite: GUISprite = { texture: null, color: { r: 1, g: 1, b: 1 }, opacity: 1, ...UNIT_RECT };
+  private readonly fogSprite: GUISprite = { texture: 'blackdot', color: { r: 1, g: 1, b: 1 }, opacity: 1, ...UNIT_RECT, mask: null, tileX: 1, tileY: 1 };
+  private readonly arrowSprite: GUISprite = { texture: 'mm_barrow', color: { r: 1, g: 1, b: 1 }, opacity: 1, ...UNIT_RECT };
+  private readonly fogMask: GUIMask;
 
   LBL_MAPVIEW: GUILabel;
   control: GUIControl;
@@ -50,20 +50,20 @@ export class LBL_MapView {
 
   mode: MapMode = MapMode.MINIMAP;
 
-  /** The view's draw tree: plain nodes carrying {@link GuiSprite} records. */
-  scene: GuiNode;
+  /** The view's draw tree: plain nodes carrying {@link GUISprite} records. */
+  scene: GUINode;
   /** An orthographic view: extents around a pan position, in map pixels. */
   camera: { left: number; right: number; top: number; bottom: number; position: Vector3 };
   clearColor: Color;
   currentCamera: LBL_MapView['camera'];
 
-  mapGroup: GuiGroup = new GuiGroup();
-  mapPlane: GuiNode;
-  fogPlane: GuiNode;
-  arrowPlane: GuiNode;
-  mapNotes: GuiNode[] = [];
-  fogGroup: GuiGroup = new GuiGroup();
-  partyGroup: GuiGroup = new GuiGroup();
+  mapGroup: GUIGroup = new GUIGroup();
+  mapPlane: GUINode;
+  fogPlane: GUINode;
+  arrowPlane: GUINode;
+  mapNotes: GUINode[] = [];
+  fogGroup: GUIGroup = new GUIGroup();
+  partyGroup: GUIGroup = new GUIGroup();
 
   mapTexture: OdysseyTexture;
   fogTexture: OdysseyTexture;
@@ -107,7 +107,7 @@ export class LBL_MapView {
 
     this.visible = true;
 
-    this.scene = new GuiNode();
+    this.scene = new GUINode();
     freezeGuiObject(this.scene);
     this.scene.matrixWorldAutoUpdate = false;
     const halfW = truncDiv(asExtentInt(this.width), 2);
@@ -129,30 +129,30 @@ export class LBL_MapView {
     this.currentCamera = this.camera;
 
     //MAP
-    this.mapPlane = new GuiNode();
+    this.mapPlane = new GUINode();
     this.mapPlane.userData.guiSprite = this.mapSprite;
     this.mapPlane.position.set(0, 0, 0);
     commitGuiTransform(this.mapPlane);
     this.mapGroup.add(this.mapPlane);
 
     //FOG: blackdot tiles masked by the area's explored-cell alpha.
-    this.fogPlane = new GuiNode();
+    this.fogPlane = new GUINode();
     this.fogPlane.userData.guiSprite = this.fogSprite;
     this.fogPlane.position.set(0, 0, 0);
     commitGuiTransform(this.fogPlane);
     this.scene.add(this.fogPlane);
 
     //ARROW
-    this.arrowPlane = new GuiNode();
+    this.arrowPlane = new GUINode();
     this.arrowPlane.userData.guiSprite = this.arrowSprite;
     this.arrowPlane.position.set(0, 0, 0);
     this.arrowPlane.scale.set(this.arrowSize, this.arrowSize, 0);
     commitGuiTransform(this.arrowPlane);
     this.scene.add(this.arrowPlane);
 
-    const pmSprite: GuiSprite = { texture: 'lbl_mapcircle', color: new Color(0xFF7F50), opacity: 1, ...UNIT_RECT };
+    const pmSprite: GUISprite = { texture: 'lbl_mapcircle', color: new Color(0xFF7F50), opacity: 1, ...UNIT_RECT };
     for(let i = 0; i < 2; i++){
-      const pmCircle = new GuiNode();
+      const pmCircle = new GUINode();
       pmCircle.userData.guiSprite = pmSprite;
       pmCircle.scale.set(16, 16, 1);
       commitGuiTransform(pmCircle);
@@ -284,8 +284,8 @@ export class LBL_MapView {
 
     if(this.mode == MapMode.FULLMAP){
       this.areaMap.addEventListener('mapNoteAdded', (note: Waypoint) => {
-        const noteMesh = new GuiNode();
-        noteMesh.userData.guiSprite = { texture: 'whitetarget', color: new Color().copy(this.LBL_MAPVIEW.defaultColor), opacity: 1, ...UNIT_RECT } satisfies GuiSprite;
+        const noteMesh = new GUINode();
+        noteMesh.userData.guiSprite = { texture: 'whitetarget', color: new Color().copy(this.LBL_MAPVIEW.defaultColor), opacity: 1, ...UNIT_RECT } satisfies GUISprite;
         this.mapNotes.push(noteMesh);
         this.scene.add(noteMesh);
         noteMesh.userData.gameObject = note;
@@ -443,7 +443,7 @@ export class LBL_MapView {
     if(this.mode == MapMode.FULLMAP){
       for(let i = 0, len = this.mapNotes.length; i < len; i++){
         const mesh = this.mapNotes[i];
-        const color = (mesh.userData.guiSprite as GuiSprite).color as Color;
+        const color = (mesh.userData.guiSprite as GUISprite).color as Color;
         const note = mesh.userData.gameObject;
         mesh.visible = note.mapNoteEnabled;
         if(this.areaMap.isMapPositionExplored(note.position.x, note.position.y)){

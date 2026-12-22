@@ -8,7 +8,7 @@ import { Creature } from "@engine/module/Creature";
 import { NWScript } from "@engine/nwscript/NWScript";
 import { NWScriptInstance } from "@engine/nwscript/NWScriptInstance";
 import { ResourceTypes } from "@core/resource/ResourceTypes";
-import { guiTextPalette, type GuiRGB } from "@engine/gui/guiTextPalette";
+import { guiTextPalette, type GUIRGB } from "@engine/gui/guiTextPalette";
 
 const TLK_REMOVE = 38456;
 const TLK_ADD = 38455;
@@ -24,22 +24,22 @@ const TLK_MUST_CHOOSE_PARTY = 42405;
 /** The colours of the portrait slots and the Add / Remove button. */
 export interface PartySelectionColours {
   /** Border and highlight of a portrait picked for the party. */
-  selectedBorder: GuiRGB;
-  selectedHighlight: GuiRGB;
+  selectedBorder: GUIRGB;
+  selectedHighlight: GUIRGB;
   /** Border and highlight of a portrait not picked. */
-  unselectedBorder: GuiRGB;
-  unselectedHighlight: GuiRGB;
+  unselectedBorder: GUIRGB;
+  unselectedHighlight: GUIRGB;
   /** Add / Remove when it can be pressed. */
-  acceptText: GuiRGB;
-  acceptBorder: GuiRGB;
+  acceptText: GUIRGB;
+  acceptBorder: GUIRGB;
   /** Add when the party is already full or the slot can't change. */
-  disabledText: GuiRGB;
-  disabledBorder: GuiRGB;
+  disabledText: GUIRGB;
+  disabledBorder: GUIRGB;
 }
 
-const GREEN: GuiRGB = { r: 0, g: 1, b: 0 };
-const GREY: GuiRGB = { r: 0.5, g: 0.5, b: 0.5 };
-const WHITE: GuiRGB = { r: 1, g: 1, b: 1 };
+const GREEN: GUIRGB = { r: 0, g: 1, b: 0 };
+const GREY: GUIRGB = { r: 0.5, g: 0.5, b: 0.5 };
+const WHITE: GUIRGB = { r: 1, g: 1, b: 1 };
 
 interface PartySlotState {
   pendingSelected: boolean;

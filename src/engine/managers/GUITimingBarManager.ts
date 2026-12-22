@@ -2,7 +2,7 @@ import type { InGameOverlay } from "@engine/games/kotor/menu/InGameOverlay";
 import type { GameObject } from "@engine/module/GameObject";
 
 /**
- * GuiTimingBarManager — StartGuiTimingBar / StopGuiTimingBar host.
+ * GUITimingBarManager — StartGuiTimingBar / StopGuiTimingBar host.
  *
  * : StartGuiTimingBar → SendServerToPlayerGuiTimingEvent
  * (duration ms + type byte); StopGuiTimingBar; client cancel → ClearAllActions
@@ -12,9 +12,9 @@ import type { GameObject } from "@engine/module/GameObject";
  * (no dedicated PB_TIMING control in the overlay GUI). Callers should only start for the
  * client-controlled creature (== 1).
  *
- * @file GuiTimingBarManager.ts
+ * @file GUITimingBarManager.ts
  */
-export class GuiTimingBarManager {
+export class GUITimingBarManager {
   static active = false;
   static duration = 0;
   static elapsed = 0;

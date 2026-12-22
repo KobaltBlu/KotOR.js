@@ -1,9 +1,9 @@
-import { GuiMesh } from "@engine/gui/GuiNode";
+import { GUIMesh } from "@engine/gui/GUINode";
 import { findLastLoadedSave, lastLoadedSaveKey } from "@engine/save/lastLoadedSave";
 
 describe('object label text', () => {
   it('is not taken for a 3D mesh by passes that collect isMesh nodes', () => {
-    const mesh = new GuiMesh({ uniforms: {}, visible: true } as any);
+    const mesh = new GUIMesh({ uniforms: {}, visible: true } as any);
     expect((mesh as unknown as { isMesh?: boolean }).isMesh).toBeUndefined();
   });
 });

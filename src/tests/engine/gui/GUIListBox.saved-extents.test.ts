@@ -14,7 +14,7 @@ import { customProtoRowExtentFromTemplate } from "@engine/gui/listrow/applyProto
 import { resolveProtoItemHeight } from "@engine/gui/listrow/protoItemHeight";
 import { borderInnerExtent } from "@engine/gui/borderInnerExtent";
 
-describe("Pass AN listbox saved extents", () => {
+describe("listbox saved extents", () => {
   it("snapshots extent fields for control_extents", () => {
     const snap = snapshotListBoxExtent({
       left: 4,
@@ -57,14 +57,14 @@ describe("Pass AN listbox saved extents", () => {
   });
 });
 
-describe("Pass AN listbox pitch", () => {
+describe("listbox pitch", () => {
   it("pitch is padding + itemHeight (engine OrganizeControls)", () => {
     expect(listBoxRowPitch(0, 52)).toBe(52);
     expect(listBoxRowPitch(2, 48)).toBe(50);
   });
 });
 
-describe("Pass AN selectOnLeftClick default", () => {
+describe("selectOnLeftClick default", () => {
   it("matches engine ctor (false)", () => {
     expect(createDefaultListBoxBitFlags().selectOnLeftClick).toBe(false);
   });

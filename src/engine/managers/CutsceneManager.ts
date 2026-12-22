@@ -139,7 +139,7 @@ export class CutsceneManager {
   static dialogUnequippedCreatures: Creature[] = [];
   /**
    * K2 SetKeepStealthInDialog — when true, skip UnstealthParty on dialog start
-   * (GuiInGame check in LoadDialog).
+   * (GUIInGame check in LoadDialog).
    */
   static keepStealthInDialog: boolean = false;
   static isListening: boolean;

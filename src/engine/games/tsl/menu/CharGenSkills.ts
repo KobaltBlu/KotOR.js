@@ -2,12 +2,12 @@ import type { GUILabel, GUIButton, GUIListBox } from "@engine/gui";
 import { CharGenSkills as K1_CharGenSkills } from "@engine/games/kotor/menu/CharGenSkills";
 import { GameState } from "@engine/runtime/GameState";
 import { isClassSkill } from "@engine/rules/skill-points";
-import { TSL_TEXT_PALETTE, rgbArgs, type GuiRGB } from "@engine/gui/guiTextPalette";
+import { TSL_TEXT_PALETTE, rgbArgs, type GUIRGB } from "@engine/gui/guiTextPalette";
 
 /** Class skills (one point a rank) are picked out in orange. */
-const CLASS_SKILL_COLOR: GuiRGB = Object.freeze({ r: 0.95, g: 0.66, b: 0.3 });
+const CLASS_SKILL_COLOR: GUIRGB = Object.freeze({ r: 0.95, g: 0.66, b: 0.3 });
 /** Skills the character cannot train (a droid's Stealth, Persuade, Treat Injury). */
-const BLOCKED_SKILL_COLOR: GuiRGB = Object.freeze({ r: 0.4, g: 0.4, b: 0.3 });
+const BLOCKED_SKILL_COLOR: GUIRGB = Object.freeze({ r: 0.4, g: 0.4, b: 0.3 });
 
 /**
  * CharGenSkills class.
@@ -82,7 +82,7 @@ export class CharGenSkills extends K1_CharGenSkills {
    * Class skills are orange, the others teal, untrainable ones dimmed; the
    * picked skill is highlighted unless it is a class or untrainable skill.
    */
-  protected skillRowColour(focused: boolean, blocked: boolean, classSkill: boolean): GuiRGB {
+  protected skillRowColour(focused: boolean, blocked: boolean, classSkill: boolean): GUIRGB {
     if(blocked) return BLOCKED_SKILL_COLOR;
     if(classSkill) return CLASS_SKILL_COLOR;
     return focused ? TSL_TEXT_PALETTE.highlight : TSL_TEXT_PALETTE.standard;

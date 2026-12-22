@@ -9,8 +9,8 @@ import { GUIControlAlignment } from "@core/enums/gui/GUIControlAlignment";
 import type { GFFStruct } from "@core/resource/GFFStruct";
 import { GFFField } from "@core/resource/GFFField";
 import { GFFDataType } from "@core/enums/resource/GFFDataType";
-import type { GuiSolidQuad, GuiSprite } from "@engine/gui/GuiDrawState";
-import { GuiGroup, GuiNode } from "@engine/gui/GuiNode";
+import type { GUISolidQuad, GUISprite } from "@engine/gui/GUIDrawState";
+import { GUIGroup, GUINode } from "@engine/gui/GUINode";
 import { commitGuiTransform } from "@engine/gui/guiMatrix";
 import { asExtentInt } from "@engine/gui/GUICoord";
 import { GameState } from "@engine/runtime/GameState";
@@ -68,14 +68,14 @@ export class GUIDropDownRow extends GUIProtoItem {
 
 /** The open list: a list box with a solid backing so the menu does not show through. */
 export class GUIDropDownList extends GUIListBox {
-  backing: GuiNode | undefined;
+  backing: GUINode | undefined;
   /** Distance from a row's left edge to its text. */
   rowTextInset: number | undefined;
 
   /** Put a solid colour under the list's frame and rows. */
   setBacking(color: DropDownRgb, opacity: number){
     if(!this.backing){
-      this.backing = new GuiNode();
+      this.backing = new GUINode();
       this.backing.name = 'DropDownBacking';
       this.widget.add(this.backing);
     }
@@ -84,7 +84,7 @@ export class GUIDropDownList extends GUIListBox {
     this.backing.userData.guiSolid = {
       color: { ...color }, opacity,
       minX: -w / 2, maxX: w / 2, minY: -h / 2, maxY: h / 2,
-    } satisfies GuiSolidQuad;
+    } satisfies GUISolidQuad;
     this.backing.position.z = this.zOffset - 0.5;
     commitGuiTransform(this.backing);
     this.refreshBackingOrder();
@@ -139,8 +139,8 @@ export class GUIDropDown extends GUIButton implements MenuOverlayOwner {
   /** The lit row while open. */
   highlightIndex: number = -1;
   popup: GUIDropDownList | undefined;
-  caretNode: GuiGroup | undefined;
-  private caretParts: GuiNode[] = [];
+  caretNode: GUIGroup | undefined;
+  private caretParts: GUINode[] = [];
   private pressed: boolean = false;
   private caretImageFailed: boolean = false;
 
@@ -300,7 +300,7 @@ export class GUIDropDown extends GUIButton implements MenuOverlayOwner {
   buildCaret(){
     if(!this.widget) return;
     if(!this.caretNode){
-      this.caretNode = new GuiGroup();
+      this.caretNode = new GUIGroup();
       this.caretNode.name = 'DropDownCaret';
       this.widget.add(this.caretNode);
     }
@@ -310,22 +310,22 @@ export class GUIDropDown extends GUIButton implements MenuOverlayOwner {
     const { width, height } = this.getCaretSize();
     const image = this.caretImage();
     if(image){
-      const sprite = new GuiNode();
+      const sprite = new GUINode();
       sprite.userData.guiSprite = {
         texture: image, color: { r: 1, g: 1, b: 1 }, opacity: 1,
         minX: -width / 2, maxX: width / 2, minY: -height / 2, maxY: height / 2,
-      } satisfies GuiSprite;
+      } satisfies GUISprite;
       const flip = this.dropDownChrome.caret.flipStyle | 0;
       sprite.scale.set(flip & 1 ? -1 : 1, flip & 2 ? -1 : 1, 1);
       commitGuiTransform(sprite);
       this.caretParts.push(sprite);
     }else{
       for(const bar of chevronBars(width, height)){
-        const node = new GuiNode();
+        const node = new GUINode();
         node.userData.guiSolid = {
           color: { r: 1, g: 1, b: 1 }, opacity: 1,
           minX: -bar.length / 2, maxX: bar.length / 2, minY: -bar.thickness / 2, maxY: bar.thickness / 2,
-        } satisfies GuiSolidQuad;
+        } satisfies GUISolidQuad;
         node.position.set(bar.x, bar.y, 0);
         node.rotation.z = bar.angle;
         commitGuiTransform(node);

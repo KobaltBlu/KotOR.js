@@ -1,5 +1,5 @@
 import { glyphSvg, type PadButton, type PadFamily } from "@engine/controls/gamepad-glyphs";
-import { GUI_IMAGES } from "@engine/gui/GuiDrawState";
+import { GUI_IMAGES } from "@engine/gui/GUIDrawState";
 
 /**
  * Pad button symbols as GUI textures. Each symbol is painted once into an

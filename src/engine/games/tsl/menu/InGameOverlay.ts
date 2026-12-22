@@ -10,7 +10,7 @@ import { AutoPauseState } from "@engine/enums/engine/AutoPauseState";
 import type { OdysseyTexture } from "@engine/render/odyssey/OdysseyTexture";
 import { TextureLoader } from "@engine/loaders/TextureLoader";
 import { EngineModeController } from '@engine/runtime/EngineModeController';
-import { GuiNode } from "@engine/gui/GuiNode";
+import { GUINode } from "@engine/gui/GUINode";
 import { KeyMapAction } from "@core/enums/controls/KeyMapAction";
 
 const TLK_HELP_EQUIP = 31387;
@@ -436,7 +436,7 @@ export class InGameOverlay extends K1_InGameOverlay {
         preloadTexturesMap.set(texture, tex);
       }
 
-      this.namePlateArrow = new GuiNode();
+      this.namePlateArrow = new GUINode();
       this.namePlateArrow.userData.guiSprite = this.namePlateArrowSprite;
       this.namePlateArrow.scale.x = 32;
       this.namePlateArrow.scale.y = 32;

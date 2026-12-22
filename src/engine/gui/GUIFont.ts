@@ -1,11 +1,11 @@
-import type { GuiTextLayout } from "@engine/gui/GuiDrawState";
+import type { GUITextLayout } from "@engine/gui/GUIDrawState";
 import { Box3 } from "@math";
 import { GUIControlAlignment } from "@core/enums/gui/GUIControlAlignment";
 import { asExtentInt, truncDiv } from "@engine/gui/GUICoord";
 import { TXI } from "@core/resource/TXI";
 import { OdysseyTexture } from "@engine/render/odyssey/OdysseyTexture";
 import { createQuadElements as createIndicies } from "@engine/render/QuadIndices";
-import { GuiTextGeometry } from "@engine/gui/GuiNode";
+import { GUITextGeometry } from "@engine/gui/GUINode";
 
 /** Draw UV inset to reduce atlas bleeding. */
 const UV_BIAS = 0.0001;
@@ -227,10 +227,10 @@ export class GUIFont {
    * indices) and, when given, store them on `geometry` with their bounds. The returned layout
    * is renderer-neutral: the WebGPU GUI draws it directly.
    */
-  buildGeometry(geometry: GuiTextGeometry | null, text: string, alignment: GUIControlAlignment, maxWidth: number = 0): GuiTextLayout {
+  buildGeometry(geometry: GUITextGeometry | null, text: string, alignment: GUIControlAlignment, maxWidth: number = 0): GUITextLayout {
     if(!this.chars.length){
       this.builtLines = [];
-      const empty: GuiTextLayout = { positions: new Float32Array(0), uvs: new Float32Array(0), indices: new Uint16Array(0) };
+      const empty: GUITextLayout = { positions: new Float32Array(0), uvs: new Float32Array(0), indices: new Uint16Array(0) };
       geometry?.setLayout(empty);
       return empty;
     }
@@ -317,7 +317,7 @@ export class GUIFont {
       }
     }
 
-    const layout: GuiTextLayout = { positions, uvs, indices };
+    const layout: GUITextLayout = { positions, uvs, indices };
     geometry?.setLayout(layout);
     return layout;
   }

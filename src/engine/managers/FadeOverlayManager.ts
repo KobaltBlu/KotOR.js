@@ -1,8 +1,8 @@
-import type { GuiSolidQuad } from "@engine/gui/GuiDrawState";
+import type { GUISolidQuad } from "@engine/gui/GUIDrawState";
 import { GameState } from "@engine/runtime/GameState";
 import { FadeOverlayState } from "@engine/enums/engine/FadeOverlayState";
 import { commitGuiTransform } from "@engine/gui/guiMatrix";
-import { GuiNode } from "@engine/gui/GuiNode";
+import { GUINode } from "@engine/gui/GUINode";
 import { Color } from "@math";
 
 /**
@@ -29,7 +29,7 @@ export class FadeOverlayManager {
    */
   static material = { color: new Color(0, 0, 0), opacity: 0, visible: false, transparent: true, depthWrite: false, depthTest: false };
   /** A unit quad scaled to the viewport, drawn as a solid. */
-  static plane: GuiNode & { material: typeof FadeOverlayManager.material } = Object.assign(new GuiNode(), { material: FadeOverlayManager.material });
+  static plane: GUINode & { material: typeof FadeOverlayManager.material } = Object.assign(new GUINode(), { material: FadeOverlayManager.material });
 
   /** Fade length (seconds) — SetFade. */
   static duration = 0;
@@ -135,7 +135,7 @@ export class FadeOverlayManager {
       get color() { return material.color; },
       get opacity() { return material.opacity; },
       minX: -0.5, maxX: 0.5, minY: -0.5, maxY: 0.5,
-    } satisfies GuiSolidQuad;
+    } satisfies GUISolidQuad;
     GameState.scene_gui.add( FadeOverlayManager.plane );
   }
 

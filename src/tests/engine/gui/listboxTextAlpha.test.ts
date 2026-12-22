@@ -70,8 +70,8 @@ describe("TextureLoader.enQueue cache-hit onLoad order", () => {
     const cached = new Tex() as any;
     TextureLoader.guiTextures.set(name, cached);
 
-    const { GuiMaterial } = await import("@engine/gui/GuiMaterial");
-    const material = new GuiMaterial();
+    const { GUIMaterial } = await import("@engine/gui/GUIMaterial");
+    const material = new GUIMaterial();
 
     let onLoadCalls = 0;
     let mapAtOnLoad: unknown;
@@ -110,11 +110,11 @@ describe("TextureLoader.enQueue cache-hit onLoad order", () => {
     }));
 
     const { TextureLoader } = await import("@engine/loaders/TextureLoader");
-    const { GuiMaterial } = await import("@engine/gui/GuiMaterial");
+    const { GUIMaterial } = await import("@engine/gui/GUIMaterial");
     const { OdysseyTexture: Tex } = await import("@engine/render/odyssey/OdysseyTexture");
 
     const texture = new Tex();
-    const material = new GuiMaterial();
+    const material = new GUIMaterial();
     TextureLoader.assignMaterialTexture(material, texture, 'fillMap');
     expect(material.uniforms.fillMap.value).toBe(texture);
     expect(material.uniforms.hasFillMap.value).toBe(1);

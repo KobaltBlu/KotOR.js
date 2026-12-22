@@ -35,12 +35,12 @@ export class ActionExamineMine extends Action {
 
     this.target = this.getParameter<GameObject>(0);
     if(!this.target){
-      GameState.GuiTimingBarManager?.stopFor?.(this.owner);
+      GameState.GUITimingBarManager?.stopFor?.(this.owner);
       return ActionStatus.FAILED;
     }
 
     if(!isCreature(this.owner)){
-      GameState.GuiTimingBarManager?.stopFor?.(this.owner);
+      GameState.GUITimingBarManager?.stopFor?.(this.owner);
       return ActionStatus.FAILED;
     }
 
@@ -57,7 +57,7 @@ export class ActionExamineMine extends Action {
       playAnim.setParameter(2, ActionParameterType.FLOAT, 4.5);
       this.owner.actionQueue.addFront(playAnim);
       if(this.owner === GameState.PartyManager.getCurrentPlayer()){
-        GameState.GuiTimingBarManager?.startMs?.(0x1194, 'Examine Mine', this.owner, 1);
+        GameState.GUITimingBarManager?.startMs?.(0x1194, 'Examine Mine', this.owner, 1);
       }
       return ActionStatus.IN_PROGRESS;
     }
@@ -67,7 +67,7 @@ export class ActionExamineMine extends Action {
       markTrapDetected(this.target);
     }
 
-    GameState.GuiTimingBarManager?.stopFor?.(this.owner);
+    GameState.GUITimingBarManager?.stopFor?.(this.owner);
     return ActionStatus.COMPLETE;
   }
 

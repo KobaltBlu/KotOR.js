@@ -1,5 +1,5 @@
 import { BufferUsage, ShaderStage, type PostEffect, type PostEffectTarget, type Texture } from "@gpu";
-import { GUI_VERTEX_FLOATS, GpuGuiDrawList, type GuiSceneNode, type GuiWorldSprites } from "@engine/render/gpu/GpuGuiDrawList";
+import { GUI_VERTEX_FLOATS, GpuGuiDrawList, type GUISceneNode, type GUIWorldSprites } from "@engine/render/gpu/GpuGuiDrawList";
 import guiSource from "@engine/render/gpu/shaders/odysseyGui.wgsl";
 import { guiEdgeNoise } from "@engine/render/gpu/GpuGuiVoid";
 
@@ -78,7 +78,7 @@ export class GpuGuiRenderer implements PostEffect {
   }
 
   /** Build this frame's GUI from the scene tree and the GUI camera's projection × view. */
-  update(root: GuiSceneNode | undefined, viewProjection: ArrayLike<number>, world?: GuiWorldSprites): void {
+  update(root: GUISceneNode | undefined, viewProjection: ArrayLike<number>, world?: GUIWorldSprites): void {
     this.list.build(root, viewProjection, world);
   }
 

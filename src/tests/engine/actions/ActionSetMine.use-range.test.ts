@@ -27,7 +27,7 @@ jest.mock('@engine/runtime/GameState', () => ({
       GetClientObjectById: (id: number) => objects.get(id),
       GetObjectById: (id: number) => objects.get(id),
     },
-    GuiTimingBarManager: { stopFor: () => {}, start: () => {} },
+    GUITimingBarManager: { stopFor: () => {}, start: () => {} },
   },
 }));
 jest.mock('@engine/module/GameObject', () => ({ GameObject: { plantGroundTrap: jest.fn() } }));

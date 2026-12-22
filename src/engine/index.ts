@@ -64,7 +64,7 @@ export type { WalkmeshView } from "@engine/render/gpu/GpuWalkmeshes";
 export type { ForgeMarker, MarkerShape } from "@engine/render/gpu/GpuMarkers";
 export type { ForgeHighlight } from "@engine/render/gpu/GpuHighlights";
 export { transformGizmoUnit, transformGizmoPickShapes, transformGizmoAxes, type GizmoPickShape } from "@engine/render/gpu/TransformGizmoShapes";
-export type { GuiSolidQuad } from "@engine/gui/GuiDrawState";
+export type { GUISolidQuad } from "@engine/gui/GUIDrawState";
 export { LineBuilder, type LineSet } from "@engine/render/gpu/GpuDebugLines";
 export * from "@engine/render/gpu/GpuModelBuilder";
 export * from "@engine/render/gpu/GpuOdysseyModel";

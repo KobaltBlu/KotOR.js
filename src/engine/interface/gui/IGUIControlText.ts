@@ -1,6 +1,6 @@
-import type { GuiTextLayout } from "@engine/gui/GuiDrawState";
-import type { GuiMaterial } from "@engine/gui/GuiMaterial";
-import type { GuiMesh, GuiTextGeometry } from "@engine/gui/GuiNode";
+import type { GUITextLayout } from "@engine/gui/GUIDrawState";
+import type { GUIMaterial } from "@engine/gui/GUIMaterial";
+import type { GUIMesh, GUITextGeometry } from "@engine/gui/GUINode";
 import type { Color } from "@math";
 import { OdysseyTexture } from "@engine/render/odyssey/OdysseyTexture";
 
@@ -22,10 +22,10 @@ export interface IGUIControlText {
   alignment: number, //9 //18 //17
   pulsing: number
   /** Glyph quads of the current text (renderer-neutral). */
-  layout?: GuiTextLayout,
+  layout?: GUITextLayout,
 
-  geometry: GuiTextGeometry,
-  material: GuiMaterial,
-  mesh: GuiMesh<GuiMaterial>,
+  geometry: GUITextGeometry,
+  material: GUIMaterial,
+  mesh: GUIMesh<GUIMaterial>,
   texture: OdysseyTexture,
 }

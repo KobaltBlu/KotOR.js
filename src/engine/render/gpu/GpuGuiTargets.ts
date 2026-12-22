@@ -1,13 +1,13 @@
 import { GPUContext, Texture, TextureUsage } from "@gpu";
-import { GUI_MASK_PREFIX, GUI_RENDER_TARGETS, GUI_RENDER_TARGET_PREFIX, type GuiMask, type GuiVoidSource } from "@engine/gui/GuiDrawState";
+import { GUI_MASK_PREFIX, GUI_RENDER_TARGETS, GUI_RENDER_TARGET_PREFIX, type GUIMask, type GUIVoidSource } from "@engine/gui/GUIDrawState";
 import type { GpuGuiRenderer } from "@engine/render/gpu/GpuGuiRenderer";
-import { GUI_VERTEX_FLOATS, type GuiBatch } from "@engine/render/gpu/GpuGuiDrawList";
+import { GUI_VERTEX_FLOATS, type GUIBatch } from "@engine/render/gpu/GpuGuiDrawList";
 import { GpuGui3DView, type Gui3DViewSource } from "@engine/render/gpu/GpuGui3DView";
 import { GpuGui2DView, type Gui2DViewSource } from "@engine/render/gpu/GpuGui2DView";
 import { GpuGuiVoid } from "@engine/render/gpu/GpuGuiVoid";
 import type { GpuTextureCache } from "@engine/render/gpu/GpuTextureCache";
 
-type GuiView = GpuGui3DView | GpuGui2DView | GpuGuiVoid;
+type GUIView = GpuGui3DView | GpuGui2DView | GpuGuiVoid;
 
 /** Frames a view stays alive after the GUI last showed it. */
 const UNSEEN_FRAMES = 600;
@@ -21,7 +21,7 @@ const MAX_RENDER_SCALE = 4;
 
 /** Width and height in pixels a batch covers on a target of `targetWidth` x `targetHeight`. */
 export function batchPixelSize(
-  vertices: ArrayLike<number>, batch: Pick<GuiBatch, 'first' | 'count'>, targetWidth: number, targetHeight: number,
+  vertices: ArrayLike<number>, batch: Pick<GUIBatch, 'first' | 'count'>, targetWidth: number, targetHeight: number,
 ): { width: number; height: number } {
   let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
   for (let v = batch.first; v < batch.first + batch.count; v++) {
@@ -58,7 +58,7 @@ export function guiViewRenderScale(
  * frame, and the alpha masks the game writes.
  */
 export class GpuGuiTargets {
-  private readonly views = new Map<string, { view: GuiView; seen: number }>();
+  private readonly views = new Map<string, { view: GUIView; seen: number }>();
   private readonly masks = new Map<string, { texture: Texture; revision: number }>();
   private frame = 0;
   /**
@@ -109,7 +109,7 @@ export class GpuGuiTargets {
       for (const name of [batch.border, batch.highlight]) {
         if (!name) continue;
         if (name.startsWith(GUI_MASK_PREFIX)) {
-          const mask = GUI_RENDER_TARGETS.get(name) as GuiMask | undefined;
+          const mask = GUI_RENDER_TARGETS.get(name) as GUIMask | undefined;
           if (mask) this.syncMask(mask);
           continue;
         }
@@ -121,7 +121,7 @@ export class GpuGuiTargets {
         entry.seen = frame;
         if (entry.view instanceof GpuGuiVoid) {
           this.contentVersion++;
-          entry.view.render(source as unknown as GuiVoidSource);
+          entry.view.render(source as unknown as GUIVoidSource);
         } else if (entry.view instanceof GpuGui2DView) {
           if (!entry.view.prepare(source)) continue;
           const texture = entry.view.texture;
@@ -137,11 +137,11 @@ export class GpuGuiTargets {
     }
   }
 
-  private entryFor(name: string, source: TargetSource): { view: GuiView; seen: number } {
+  private entryFor(name: string, source: TargetSource): { view: GUIView; seen: number } {
     let entry = this.views.get(name);
     if (entry) return entry;
     const kind = source.guiTargetKind;
-    const view: GuiView = kind === 'void' ? new GpuGuiVoid(this.gpu.device)
+    const view: GUIView = kind === 'void' ? new GpuGuiVoid(this.gpu.device)
       : kind === '2d' ? new GpuGui2DView(this.gpu.device) : new GpuGui3DView(this.gpu, this.textures, GpuGui3DView.particlesFor(source, this.gpu.device));
     if (view instanceof GpuGui2DView) {
       view.gui.textureFor = (texture) => this.texture(texture);
@@ -170,7 +170,7 @@ export class GpuGuiTargets {
   }
 
   /** Upload a mask the GUI uses when it is new or the game changed it. */
-  private syncMask(mask: GuiMask): void {
+  private syncMask(mask: GUIMask): void {
     let entry = this.masks.get(mask.name);
     if (entry && (entry.texture.width !== mask.width || entry.texture.height !== mask.height)) {
       entry.texture.dispose();

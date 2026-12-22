@@ -17,7 +17,7 @@ import {
   treatInjuryDiscountFactor,
 } from "@engine/games/tsl-crafting";
 
-describe("Pass AH crafting cost helpers", () => {
+describe("crafting cost helpers", () => {
   it("chemical create cost is max(1, cost>>1)", () => {
     expect(chemicalCreateCost(0)).toBe(1);
     expect(chemicalCreateCost(1)).toBe(1);
@@ -48,7 +48,7 @@ describe("Pass AH crafting cost helpers", () => {
   });
 });
 
-describe("Pass AH recipe filters", () => {
+describe("recipe filters", () => {
   it("chemicalRecipeVisible matches group and skillLevel <= rank+8", () => {
     const recipe = parseChemicalCreateRow({
       label: "g_i_medeqpmnt01",
@@ -94,7 +94,7 @@ describe("Pass AH recipe filters", () => {
   });
 });
 
-describe("Pass AH PartyManager stockpile ops", () => {
+describe("PartyManager stockpile ops", () => {
   it("create deducts chemicals; breakdown adds", () => {
     let ChemicalCount = 100;
     const createCost = chemicalCreateCost(80); // 40

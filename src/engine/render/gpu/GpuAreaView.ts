@@ -46,9 +46,9 @@ import { BitWise } from "@core/utility/BitWise";
 import { sceneHitCheckSegment } from "@engine/render/scene-hit-check";
 import { GpuGuiRenderer } from "@engine/render/gpu/GpuGuiRenderer";
 import { GpuGui3DView } from "@engine/render/gpu/GpuGui3DView";
-import { GUI_MASK_PREFIX, GUI_RENDER_TARGETS, GUI_RENDER_TARGET_PREFIX } from "@engine/gui/GuiDrawState";
+import { GUI_MASK_PREFIX, GUI_RENDER_TARGETS, GUI_RENDER_TARGET_PREFIX } from "@engine/gui/GUIDrawState";
 import { GpuGuiTargets } from "@engine/render/gpu/GpuGuiTargets";
-import { GpuGuiDrawList, type GuiSceneNode, type GuiWorldSprites } from "@engine/render/gpu/GpuGuiDrawList";
+import { GpuGuiDrawList, type GUISceneNode, type GUIWorldSprites } from "@engine/render/gpu/GpuGuiDrawList";
 import { GpuAspectMask } from "@engine/render/gpu/GpuAspectMask";
 import { GpuMovie } from "@engine/render/gpu/GpuMovie";
 import { setOverlay } from "@engine/render/gpu/GpuMiniGameVisuals";
@@ -400,22 +400,22 @@ export class GpuAreaView {
     const legal = GameState.LegalScreenManager;
     if (GpuAreaView.hideHud && !legal?.active) {
       // Machinima takes: no menus, HUD, cursor or floating text; screen fades still show.
-      this.gui.update(GameState.FadeOverlayManager?.plane as unknown as GuiSceneNode | undefined, viewProjection.elements);
+      this.gui.update(GameState.FadeOverlayManager?.plane as unknown as GUISceneNode | undefined, viewProjection.elements);
       this.guiTargets.render(this.gui, this.frameDelta, this.canvas.width, this.canvas.height);
       return;
     }
-    let world: GuiWorldSprites | undefined;
+    let world: GUIWorldSprites | undefined;
     if (withWorldSprites) {
       // Floating combat text and object labels, then the target reticles over them.
-      const nodes = TextSprite3D.visibleTextMeshes(GameState.scene) as unknown as GuiSceneNode[];
-      if (cursor?.reticle) nodes.push(cursor.reticle as unknown as GuiSceneNode, cursor.reticle2 as unknown as GuiSceneNode);
+      const nodes = TextSprite3D.visibleTextMeshes(GameState.scene) as unknown as GUISceneNode[];
+      if (cursor?.reticle) nodes.push(cursor.reticle as unknown as GUISceneNode, cursor.reticle2 as unknown as GUISceneNode);
       if (nodes.length) world = { nodes, view: this.camera.viewMatrix.elements, projection: this.camera.projectionMatrix.elements };
     }
     const root = legal?.active ? legal.scene : GameState.scene_gui;
     const holder = GpuAreaView.hideCursor && !legal?.active ? GameState.scene_cursor_holder : undefined;
     const cursorShown = holder?.visible ?? false;
     if (holder) holder.visible = false;
-    this.gui.update(root as unknown as GuiSceneNode, viewProjection.elements, world);
+    this.gui.update(root as unknown as GUISceneNode, viewProjection.elements, world);
     if (holder) holder.visible = cursorShown;
     this.guiTargets.render(this.gui, this.frameDelta, this.canvas.width, this.canvas.height);
   }
@@ -467,7 +467,7 @@ export class GpuAreaView {
    * Load every texture a GUI subtree draws with (as it stands now), so it can
    * show whole on its first frame instead of popping in as each one uploads.
    */
-  async preloadGui(root: GuiSceneNode): Promise<void> {
+  async preloadGui(root: GUISceneNode): Promise<void> {
     const viewProjection = this.guiViewProjection();
     if (!viewProjection) return;
     const list = new GpuGuiDrawList();

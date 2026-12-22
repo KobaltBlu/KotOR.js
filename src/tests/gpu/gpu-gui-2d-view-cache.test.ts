@@ -1,6 +1,6 @@
 import { describe, expect, it } from '@jest/globals';
 import { GpuGui2DView, type Gui2DViewSource } from '@engine/render/gpu/GpuGui2DView';
-import type { GuiSceneNode } from '@engine/render/gpu/GpuGuiDrawList';
+import type { GUISceneNode } from '@engine/render/gpu/GpuGuiDrawList';
 
 (globalThis as any).GPUTextureUsage ??= { COPY_SRC: 1, COPY_DST: 2, TEXTURE_BINDING: 4, STORAGE_BINDING: 8, RENDER_ATTACHMENT: 16 };
 (globalThis as any).GPUBufferUsage ??= { MAP_READ: 1, MAP_WRITE: 2, COPY_SRC: 4, COPY_DST: 8, INDEX: 16, VERTEX: 32, UNIFORM: 64, STORAGE: 128, INDIRECT: 256, QUERY_RESOLVE: 512 };
@@ -35,7 +35,7 @@ const identity = { elements: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1] };
 
 function mapSource(texture = 'lbl_map'): { source: Gui2DViewSource; sprite: any } {
   const sprite = { texture, minX: -10, maxX: 10, minY: -10, maxY: 10, color: { r: 1, g: 1, b: 1 }, opacity: 1 };
-  const scene: GuiSceneNode = { children: [{ matrixWorld: identity, userData: { guiSprite: sprite } }] };
+  const scene: GUISceneNode = { children: [{ matrixWorld: identity, userData: { guiSprite: sprite } }] };
   return {
     sprite,
     source: { width: 64, height: 64, visible: true, scene, currentCamera: { left: -32, right: 32, top: 32, bottom: -32, position: { x: 0, y: 0 } } },

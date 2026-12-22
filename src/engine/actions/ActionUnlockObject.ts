@@ -45,7 +45,7 @@ export class ActionUnlockObject extends Action {
   }
 
   private finishFailed(): ActionStatus {
-    GameState.GuiTimingBarManager?.stopFor?.(this.owner);
+    GameState.GUITimingBarManager?.stopFor?.(this.owner);
     if(isCreature(this.owner)){
       this.owner.setAnimationState(ModuleCreatureAnimState.IDLE);
     }
@@ -53,7 +53,7 @@ export class ActionUnlockObject extends Action {
   }
 
   private finishComplete(): ActionStatus {
-    GameState.GuiTimingBarManager?.stopFor?.(this.owner);
+    GameState.GUITimingBarManager?.stopFor?.(this.owner);
     if(isCreature(this.owner)){
       this.owner.setAnimationState(ModuleCreatureAnimState.IDLE);
     }
@@ -156,7 +156,7 @@ export class ActionUnlockObject extends Action {
 
       // Player timing bar: 1500 ms, unlock type.
       if(this.owner === GameState.PartyManager.getCurrentPlayer()){
-        GameState.GuiTimingBarManager?.startMs?.(0x5dc, 'Unlock', this.owner, 8);
+        GameState.GUITimingBarManager?.startMs?.(0x5dc, 'Unlock', this.owner, 8);
       }
       return ActionStatus.IN_PROGRESS;
     }

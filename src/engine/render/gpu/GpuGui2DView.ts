@@ -1,13 +1,13 @@
 import { Texture, TextureUsage } from "@gpu";
 import { GpuGuiRenderer } from "@engine/render/gpu/GpuGuiRenderer";
-import { GUI_VERTEX_FLOATS, type GuiBatch, type GpuGuiDrawList, type GuiSceneNode } from "@engine/render/gpu/GpuGuiDrawList";
+import { GUI_VERTEX_FLOATS, type GUIBatch, type GpuGuiDrawList, type GUISceneNode } from "@engine/render/gpu/GpuGuiDrawList";
 
 /** What the GPU side reads from a GUI 2D view (the area map): a GUI scene seen through an orthographic camera. */
 export interface Gui2DViewSource {
   width: number;
   height: number;
   visible: boolean;
-  scene: GuiSceneNode;
+  scene: GUISceneNode;
   currentCamera?: {
     left: number;
     right: number;
@@ -41,7 +41,7 @@ export class GpuGui2DView {
   private color: Texture | null = null;
   private readonly projection = new Float64Array(16);
   /** What the texture holds: the draw list and texture version it was drawn from. */
-  private drawn: { vertices: Float32Array; batches: GuiBatch[]; version: number } | null = null;
+  private drawn: { vertices: Float32Array; batches: GUIBatch[]; version: number } | null = null;
 
   constructor(private readonly device: GPUDevice) {
     this.gui = new GpuGuiRenderer(device);
@@ -105,7 +105,7 @@ export class GpuGui2DView {
   }
 }
 
-function sameList(drawn: { vertices: Float32Array; batches: GuiBatch[] }, list: GpuGuiDrawList): boolean {
+function sameList(drawn: { vertices: Float32Array; batches: GUIBatch[] }, list: GpuGuiDrawList): boolean {
   const floats = list.vertexCount * GUI_VERTEX_FLOATS;
   if (drawn.vertices.length !== floats || drawn.batches.length !== list.batches.length) return false;
   const now = list.vertices, then = drawn.vertices;

@@ -1,7 +1,7 @@
 import { GPUContext, type Material, type Mesh, type Texture } from "@gpu";
 import { GpuGuiRenderer } from "@engine/render/gpu/GpuGuiRenderer";
 import { GpuGuiTargets } from "@engine/render/gpu/GpuGuiTargets";
-import type { GuiSceneNode } from "@engine/render/gpu/GpuGuiDrawList";
+import type { GUISceneNode } from "@engine/render/gpu/GpuGuiDrawList";
 import { MathUtils, Matrix4, Sphere, Vector3 } from "@math";
 import { GpuGui3DView, type Gui3DViewShadows, type Gui3DViewSource } from "@engine/render/gpu/GpuGui3DView";
 import type { LightGizmoOptions } from "@engine/render/gpu/GpuLightGizmos";
@@ -79,7 +79,7 @@ export interface ForgeViewportSource {
    * A GUI scene to draw instead of the 3D view (the GUI editor): its root and
    * its orthographic camera's projection and inverse world matrix.
    */
-  gui?: { root: GuiSceneNode; projection: ArrayLike<number>; viewInverse: ArrayLike<number> } | null;
+  gui?: { root: GUISceneNode; projection: ArrayLike<number>; viewInverse: ArrayLike<number> } | null;
   /** Walkmeshes the editor shows. */
   walkmeshes?: Iterable<WalkmeshView>;
   /** Editor markers (path points, placement previews), pickable. */

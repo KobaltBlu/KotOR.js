@@ -5,9 +5,9 @@ import { getAttackEffectBonus } from "@engine/effects/effect-bonuses";
 import type { Creature } from "@engine/module/Creature";
 import type { Item } from "@engine/module/Item";
 import { canCreatureEquipItem } from "@engine/menu/action-menu-usable";
-import { guiTextPalette, type GuiRGB } from "@engine/gui/guiTextPalette";
+import { guiTextPalette, type GUIRGB } from "@engine/gui/guiTextPalette";
 
-/** GuiInGameEquipSlotInfo — empty icon stem + TLK slot names (human/droid). */
+/** GUIInGameEquipSlotInfo — empty icon stem + TLK slot names (human/droid). */
 export interface EquipSlotInfo {
   icon: string;
   humanStrRef: number;
@@ -84,7 +84,7 @@ export function formatDamageRange(min: number, max: number): string {
 }
 
 /** The equip button and stat labels' standard text colour (KotOR blue, TSL teal). */
-export function equipStandardColor(): GuiRGB {
+export function equipStandardColor(): GUIRGB {
   return guiTextPalette().standard;
 }
 /** colorGreen when a stat beats baseline. */

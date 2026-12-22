@@ -6,7 +6,7 @@ import {
   AppearanceManager, AutoPauseManager, TLKManager, CharGenManager, LevelUpManager, CheatConsoleManager, CameraShakeManager, CursorManager, DialogMessageManager,
   FadeOverlayManager, FeedbackMessageManager, GlobalVariableManager, InventoryManager, JournalManager, WindManager, GrassManager, MenuManager, GameObjectManager, PartyManager,
   ResolutionManager, TwoDAManager, FactionManager,
-  VideoEffectManager, VideoManager, PazaakManager, UINotificationManager, GuiTimingBarManager, GameOverManager, CutsceneManager, LegalScreenManager, TutorialManager, StatusSummaryManager
+  VideoEffectManager, VideoManager, PazaakManager, UINotificationManager, GUITimingBarManager, GameOverManager, CutsceneManager, LegalScreenManager, TutorialManager, StatusSummaryManager
 } from "@engine/managers";
 
 import type { SWRuleSet } from "@engine/rules/SWRuleSet";
@@ -38,7 +38,7 @@ import { EngineState, EngineMode, EngineDebugType } from "@engine/enums/engine";
 import { PerformanceMonitor } from "@core/utility/PerformanceMonitor";
 import { EngineContext } from "@engine/runtime/EngineContext";
 import { OdysseyTexture } from "@engine/render/odyssey/OdysseyTexture";
-import { GuiGroup, GuiScene } from "@engine/gui/GuiNode";
+import { GUIGroup, GUIScene } from "@engine/gui/GUINode";
 
 // Preserve r149-like color appearance until a dedicated color-management pass.
 ColorManagement.enabled = false;
@@ -80,7 +80,7 @@ export class GameState implements EngineContext {
   static TutorialManager: typeof TutorialManager;
   static UINotificationManager: typeof UINotificationManager;
   static StatusSummaryManager: typeof StatusSummaryManager;
-  static GuiTimingBarManager: typeof GuiTimingBarManager;
+  static GUITimingBarManager: typeof GUITimingBarManager;
   static GameOverManager: typeof GameOverManager;
   static CutsceneManager: typeof CutsceneManager;
   static LegalScreenManager: typeof LegalScreenManager;
@@ -270,7 +270,7 @@ export class GameState implements EngineContext {
   static visible: boolean;
 
   static scene: Scene;
-  static scene_gui: GuiScene;
+  static scene_gui: GUIScene;
 
   //Camera properties
   static frustumMat4: Matrix4;
@@ -342,7 +342,7 @@ export class GameState implements EngineContext {
 
   static interactableObjects: any[];
 
-  static scene_cursor_holder: GuiGroup;
+  static scene_cursor_holder: GUIGroup;
   static controls: IngameControls;
 
   static module: Module;

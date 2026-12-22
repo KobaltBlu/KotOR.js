@@ -24,5 +24,5 @@ import "@/apps/forge/settings/pages/DlgSettingsPage";
 import "@/apps/forge/settings/pages/LipSettingsPage";
 import "@/apps/forge/settings/pages/ImageSettingsPage";
 import "@/apps/forge/settings/pages/AudioSettingsPage";
-import "@/apps/forge/settings/pages/GuiSettingsPage";
+import "@/apps/forge/settings/pages/GUISettingsPage";
 import "@/apps/forge/settings/pages/ArchivesSettingsPage";

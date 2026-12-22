@@ -5,7 +5,7 @@ import { updateViewMatrices } from "@engine/render/worldMatrix";
 import { GpuOdysseyModel } from "@engine/render/gpu/GpuOdysseyModel";
 import type { GUIControl } from "@engine/gui/GUIControl";
 import { asExtentInt } from "@engine/gui/GUICoord";
-import { GUI_RENDER_TARGET_PREFIX, GUI_RENDER_TARGETS } from "@engine/gui/GuiDrawState";
+import { GUI_RENDER_TARGET_PREFIX, GUI_RENDER_TARGETS } from "@engine/gui/GUIDrawState";
 
 /**
  * SetViewAngle value used by ClassSel / MainCG / PORTCUST /

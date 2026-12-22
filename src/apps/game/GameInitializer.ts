@@ -140,7 +140,7 @@ export class GameInitializer {
     KotOR.GameState.TutorialManager = KotOR.TutorialManager;
     KotOR.GameState.UINotificationManager = KotOR.UINotificationManager;
     KotOR.GameState.StatusSummaryManager = KotOR.StatusSummaryManager;
-    KotOR.GameState.GuiTimingBarManager = KotOR.GuiTimingBarManager;
+    KotOR.GameState.GUITimingBarManager = KotOR.GUITimingBarManager;
     KotOR.GameState.GameOverManager = KotOR.GameOverManager;
     KotOR.GameState.CutsceneManager = KotOR.CutsceneManager;
     KotOR.GameState.VideoManager = KotOR.VideoManager;

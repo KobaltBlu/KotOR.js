@@ -18,7 +18,7 @@ function resolveDatapadText(item: {
   return String(desc || "");
 }
 
-describe("Pass AM DisplayDatapad local bool", () => {
+describe("DisplayDatapad local bool", () => {
   it("uses engine index 0x5E", () => {
     expect(DATAPAD_SHOWN_LOCAL_BOOL).toBe(0x5e);
   });
@@ -35,7 +35,7 @@ describe("Pass AM DisplayDatapad local bool", () => {
   });
 });
 
-describe("Pass AM datapad DescIdentified text", () => {
+describe("datapad DescIdentified text", () => {
   it("uses string getDescription", () => {
     expect(
       resolveDatapadText({ getDescription: () => "Pad contents here." }),

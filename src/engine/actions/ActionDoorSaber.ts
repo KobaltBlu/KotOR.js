@@ -42,7 +42,7 @@ export class ActionDoorSaber extends Action {
   }
 
   private stopBar(owner: Creature){
-    GameState.GuiTimingBarManager?.stopFor?.(owner);
+    GameState.GUITimingBarManager?.stopFor?.(owner);
   }
 
   private powerSabers(owner: Creature){
@@ -111,7 +111,7 @@ export class ActionDoorSaber extends Action {
       this.requeueSelf(this.owner, this.target, 1, 1);
       this.owner.actionQueue.addFront(anim);
 
-      GameState.GuiTimingBarManager?.startMs?.(
+      GameState.GUITimingBarManager?.startMs?.(
         DOOR_SABER_BAR_MS,
         '',
         this.owner,

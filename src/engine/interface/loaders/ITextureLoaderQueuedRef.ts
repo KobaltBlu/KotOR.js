@@ -1,5 +1,5 @@
 import type { TextureType } from "@core/enums/loaders/TextureType";
-import type { IUniformMaterial } from "@engine/gui/GuiMaterial";
+import type { IUniformMaterial } from "@engine/gui/GUIMaterial";
 
 /**
  * ITextureLoaderQueuedRef interface.

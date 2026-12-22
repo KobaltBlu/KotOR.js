@@ -1,7 +1,7 @@
 /**
  * GUI editor settings.
  *
- * @file GuiSettingsPage.tsx
+ * @file GUISettingsPage.tsx
  * @author KobaltBlu <https://github.com/KobaltBlu>
  * @license {@link https://www.gnu.org/licenses/gpl-3.0.txt|GPLv3}
  */
@@ -13,7 +13,7 @@ import { registerSettingsPage } from "@apps/forge/settings/settingsRegistry";
 import { useForgeSettings } from "@apps/forge/settings/useForgeSettings";
 import { forgeGuiSettings } from "@apps/forge/settings/forgeEditorsSettings";
 
-export function GuiSettingsPage() {
+export function GUISettingsPage() {
   const [settings, setSettings] = useForgeSettings(forgeGuiSettings);
 
   return (
@@ -77,5 +77,5 @@ registerSettingsPage({
   group: "editors",
   icon: "fa-solid fa-window-restore",
   keywords: ["gui", "menu", "zoom", "canvas"],
-  render: () => React.createElement(GuiSettingsPage),
+  render: () => React.createElement(GUISettingsPage),
 });

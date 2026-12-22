@@ -1,5 +1,5 @@
 import { OdysseyTexture } from "@engine/render/odyssey/OdysseyTexture";
-import { GUI_IMAGES } from "@engine/gui/GuiDrawState";
+import { GUI_IMAGES } from "@engine/gui/GUIDrawState";
 
 /**
  * Textures for touch HUD pieces the game files have no art for: buttons,

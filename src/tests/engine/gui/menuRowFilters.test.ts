@@ -8,7 +8,7 @@ function isQuestPlotItem(item: { plot?: number } | null | undefined): boolean {
   return !!(item && item.plot);
 }
 
-describe("Pass AK QuestItem plot filter", () => {
+describe("QuestItem plot filter", () => {
   it("accepts plot items only", () => {
     expect(isQuestPlotItem({ plot: 1 })).toBe(true);
     expect(isQuestPlotItem({ plot: 0 })).toBe(false);
@@ -16,7 +16,7 @@ describe("Pass AK QuestItem plot filter", () => {
   });
 });
 
-describe("Pass AK ScriptSelect aiscripts row shape", () => {
+describe("ScriptSelect aiscripts row shape", () => {
   it("parses AISTATE / NAME_STRREF / DESCRIPTION_STRREF like engine ctor", () => {
     const row = {
       NAME_STRREF: "32190",

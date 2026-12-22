@@ -30,7 +30,7 @@ export * from "@engine/managers/VideoEffectManager";
 export * from "@engine/managers/VideoManager";
 export * from "@engine/managers/PazaakManager";
 export * from "@engine/managers/UINotificationManager";
-export * from "@engine/managers/GuiTimingBarManager";
+export * from "@engine/managers/GUITimingBarManager";
 export * from "@engine/managers/GameOverManager";
 export * from "@engine/managers/CutsceneManager";
 export * from "@engine/managers/LegalScreenManager";

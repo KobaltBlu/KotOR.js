@@ -18,7 +18,7 @@ jest.mock('@engine/runtime/GameState', () => ({
       GetObjectById: (id: number) => objects.get(id),
     },
     InventoryManager: { acquireItem: (i: unknown) => { acquired.push(i); } },
-    GuiTimingBarManager: { stopFor: () => {}, startMs: () => {} },
+    GUITimingBarManager: { stopFor: () => {}, startMs: () => {} },
     Module: {
       Area: {
         Item: class {

@@ -8,7 +8,7 @@ import type { GameMenu } from "@engine/gui/GameMenu";
 import { GUIControlType } from "@core/enums/gui/GUIControlType";
 import { asExtentInt, hitCheckMouseLocal, truncDiv } from "@engine/gui/GUICoord";
 import { commitGuiTransform } from "@engine/gui/guiMatrix";
-import { createGuiSpriteNode, setGuiSpriteTexture, type GuiSpriteNode } from "@engine/gui/guiSpriteNode";
+import { createGuiSpriteNode, setGuiSpriteTexture, type GUISpriteNode } from "@engine/gui/guiSpriteNode";
 import { textureSize } from "@engine/loaders/textureSize";
 
 /** HitCheckSlider result codes. */
@@ -37,7 +37,7 @@ export class GUISlider extends GUIControl{
   scrollMax: number;
   mouseOffset: { x: number; y: number; };
   value: number;
-  thumb: { texture: string; sprite: GuiSpriteNode; mesh: GuiSpriteNode['node']; width: number; height: number; };
+  thumb: { texture: string; sprite: GUISpriteNode; mesh: GUISpriteNode['node']; width: number; height: number; };
   direction: GUISliderDirection = GUISliderDirection.Horizontal;
 
   constructor(menu: GameMenu, control: GFFStruct, parent: GUIControl, scale: boolean = false){

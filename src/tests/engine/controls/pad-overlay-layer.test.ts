@@ -14,14 +14,14 @@ jest.mock('@engine/loaders/TextureLoader', () => ({
 }));
 
 import { GameState } from '@engine/runtime/GameState';
-import { GuiScene } from '@engine/gui/GuiNode';
-import { GUI_IMAGES } from '@engine/gui/GuiDrawState';
+import { GUIScene } from '@engine/gui/GUINode';
+import { GUI_IMAGES } from '@engine/gui/GUIDrawState';
 import { PAD_OVERLAY_RENDER_ORDER, PadOverlayLayer } from '@engine/controls/PadOverlayLayer';
 import { padGlyphTextureName } from '@engine/controls/padGlyphArt';
 
 describe('PadOverlayLayer', () => {
   it('draws into the GUI scene in centred, y-up GUI space', () => {
-    const scene = new GuiScene();
+    const scene = new GUIScene();
     (GameState as any).scene_gui = scene;
     const layer = new PadOverlayLayer();
     layer.begin();
@@ -40,7 +40,7 @@ describe('PadOverlayLayer', () => {
   });
 
   it('reuses nodes and hides the ones a frame leaves out', () => {
-    (GameState as any).scene_gui = new GuiScene();
+    (GameState as any).scene_gui = new GUIScene();
     const layer = new PadOverlayLayer();
     layer.begin();
     layer.rect(0, 0, 10, 10, { r: 1, g: 1, b: 1 }, 1);
@@ -57,7 +57,7 @@ describe('PadOverlayLayer', () => {
   });
 
   it('draws a symbol once its art is painted', () => {
-    (GameState as any).scene_gui = new GuiScene();
+    (GameState as any).scene_gui = new GUIScene();
     const layer = new PadOverlayLayer();
     layer.begin();
     expect(layer.glyph('a', 'xbox', 0, 0, 20)).toBe(false);

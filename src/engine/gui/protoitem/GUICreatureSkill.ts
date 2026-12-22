@@ -10,8 +10,8 @@ import {
   applyProtoSelectVisuals,
   enqueueProtoIconLoad,
 } from "@engine/gui/protoitem/protoItemHelpers";
-import { createGuiSpriteNode, type GuiSpriteNode } from "@engine/gui/guiSpriteNode";
-import { GuiGroup } from "@engine/gui/GuiNode";
+import { createGuiSpriteNode, type GUISpriteNode } from "@engine/gui/guiSpriteNode";
+import { GUIGroup } from "@engine/gui/GUINode";
 
 /** Duck type for SetSkill payloads (skill / feat / power). */
 export type SkillEntryNode = {
@@ -35,8 +35,8 @@ export class GUICreatureSkill extends GUIProtoItem {
 
   buttonLabel: GUIButton;
   buttonIcon: GUIButton;
-  hexSprite: GuiSpriteNode;
-  iconSprite: GuiSpriteNode;
+  hexSprite: GUISpriteNode;
+  iconSprite: GUISpriteNode;
 
   private _iconLoadStarted = false;
 
@@ -138,7 +138,7 @@ export class GUICreatureSkill extends GUIProtoItem {
 
       applyProtoItemHexMap(this.hexSprite, 1);
 
-      const spriteGroup = new GuiGroup();
+      const spriteGroup = new GUIGroup();
       spriteGroup.add(hexNode);
       spriteGroup.add(iconNode);
       _buttonIconWidget.add(spriteGroup);

@@ -33,7 +33,7 @@ function nearestObjectToLocation(
   return candidates[iNum]?.obj;
 }
 
-describe("Pass AL GetNearestObjectToLocation sort", () => {
+describe("GetNearestObjectToLocation sort", () => {
   it("returns nearer object first by location XYZ distSq", () => {
     const near = { position: new Vector3(1, 0, 0) };
     const far = { position: new Vector3(10, 0, 0) };
@@ -43,7 +43,7 @@ describe("Pass AL GetNearestObjectToLocation sort", () => {
   });
 });
 
-describe("Pass AL GetNearestCreatureToLocation IS_ALIVE sort", () => {
+describe("GetNearestCreatureToLocation IS_ALIVE sort", () => {
   it("sorts alive creatures by location distSq", () => {
     const near = { position: new Vector3(2, 0, 0), isDead: () => false };
     const far = { position: new Vector3(20, 0, 0), isDead: () => false };
@@ -61,7 +61,7 @@ describe("Pass AL GetNearestCreatureToLocation IS_ALIVE sort", () => {
   });
 });
 
-describe("Pass AL lock getter smoke", () => {
+describe("lock getter smoke", () => {
   it("reads keyRequired / keyName / lockable / DCs from door-like object", () => {
     const door = {
       keyRequired: true,
@@ -78,7 +78,7 @@ describe("Pass AL lock getter smoke", () => {
   });
 });
 
-describe("Pass AL trapDetectedBy list", () => {
+describe("trapDetectedBy list", () => {
   it("tracks detector ids and lastTrapDetected", () => {
     const trap = {
       id: 100,

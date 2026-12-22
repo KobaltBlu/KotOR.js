@@ -1,6 +1,6 @@
 import { GameEngineType } from "@core/enums/engine/GameEngineType";
 import { GameState } from "@engine/runtime/GameState";
-import { guiTextPalette, type GuiRGB } from "@engine/gui/guiTextPalette";
+import { guiTextPalette, type GUIRGB } from "@engine/gui/guiTextPalette";
 
 /**
  * Character screen helpers.
@@ -13,11 +13,11 @@ import { guiTextPalette, type GuiRGB } from "@engine/gui/guiTextPalette";
  */
 
 /** KotOR: a stat raised above its base is green, one lowered is red. */
-const K1_BONUS: GuiRGB = Object.freeze({ r: 0, g: 1, b: 0 });
-const K1_PENALTY: GuiRGB = Object.freeze({ r: 1, g: 0, b: 0 });
+const K1_BONUS: GUIRGB = Object.freeze({ r: 0, g: 1, b: 0 });
+const K1_PENALTY: GUIRGB = Object.freeze({ r: 1, g: 0, b: 0 });
 /** TSL: raised stats are orange, lowered ones dark red. */
-const TSL_BONUS: GuiRGB = Object.freeze({ r: 0.95, g: 0.66, b: 0.3 });
-const TSL_PENALTY: GuiRGB = Object.freeze({ r: 0.74, g: 0.11, b: 0 });
+const TSL_BONUS: GUIRGB = Object.freeze({ r: 0.95, g: 0.66, b: 0.3 });
+const TSL_PENALTY: GUIRGB = Object.freeze({ r: 0.74, g: 0.11, b: 0 });
 
 /** Effect icons the KotOR character screen has room for (LBL_GOOD1–10); LBL_MORE marks the rest. */
 export const CHARACTER_EFFECT_ICON_SLOTS = 10;
@@ -39,7 +39,7 @@ const DARK_MASTERY_STRREF: Record<number, number> = {
  * The colour of a stat by how far a bonus or penalty moves it:
  * above zero is a bonus, below a penalty, zero the screen's normal text colour.
  */
-export function statBonusColour(delta: number, gameKey: unknown = GameState.GameKey): GuiRGB {
+export function statBonusColour(delta: number, gameKey: unknown = GameState.GameKey): GUIRGB {
   const tsl = gameKey === GameEngineType.TSL || gameKey === "TSL";
   if(delta > 0) return tsl ? TSL_BONUS : K1_BONUS;
   if(delta < 0) return tsl ? TSL_PENALTY : K1_PENALTY;

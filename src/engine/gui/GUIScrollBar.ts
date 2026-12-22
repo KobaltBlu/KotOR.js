@@ -9,7 +9,7 @@ import type { GameMenu } from "@engine/gui/GameMenu";
 import { GUIControlType } from "@core/enums/gui/GUIControlType";
 import { asExtentInt, hitCheckMouseLocal, truncDiv } from "@engine/gui/GUICoord";
 import { commitGuiTransform } from "@engine/gui/guiMatrix";
-import type { GuiSprite } from "@engine/gui/GuiDrawState";
+import type { GUISprite } from "@engine/gui/GUIDrawState";
 import {
   scrollBarDragValue,
   scrollBarRegion,
@@ -17,7 +17,7 @@ import {
   scrollBarThumbSize,
 } from "@engine/gui/scrollBarThumb";
 import type { IGUIControlExtent } from "@engine/interface/gui/IGUIControlExtent";
-import { GuiNode } from "@engine/gui/GuiNode";
+import { GUINode } from "@engine/gui/GUINode";
 
 /** GUI */
 export enum ScrollBarHit {
@@ -39,11 +39,11 @@ export class GUIScrollBar extends GUIControl{
   scrollPos: number;
   scrollMax: number;
   mouseOffset: { x: number; y: number; };
-  /** The DIR arrows and the THUMB: plain nodes carrying {@link GuiSprite} records. */
-  upArrow: GuiNode;
-  downArrow: GuiNode;
+  /** The DIR arrows and the THUMB: plain nodes carrying {@link GUISprite} records. */
+  upArrow: GUINode;
+  downArrow: GUINode;
   _thumb: GFFStruct;
-  thumb: GuiNode;
+  thumb: GUINode;
   /** Alpha of both arrows (the shared pulse). */
   private readonly arrowOpacity = { value: 1 };
   inner_box: any;
@@ -109,7 +109,7 @@ export class GUIScrollBar extends GUIControl{
         const arrowImage: string = this._dir.getFieldByLabel('IMAGE')?.getValue() || '';
         {
           //Up Arrow
-          this.upArrow = new GuiNode();
+          this.upArrow = new GUINode();
 
           this.widget.add(this.upArrow);
           this.upArrow.name = 'SCROLLBAR up arrow';
@@ -135,7 +135,7 @@ export class GUIScrollBar extends GUIControl{
           this.upArrow.userData.updateBox();
 
           //Down Arrow
-          this.downArrow = new GuiNode();
+          this.downArrow = new GUINode();
 
           this.widget.add(this.downArrow);
           this.downArrow.name = 'SCROLLBAR down arrow';
@@ -167,7 +167,7 @@ export class GUIScrollBar extends GUIControl{
     if(this.control.hasField('THUMB')){
       this._thumb = this.control.getFieldByLabel('THUMB').getChildStructs()[0];
 
-      this.thumb = new GuiNode();
+      this.thumb = new GUINode();
 
       this.widget.add(this.thumb);
       this.thumb.name = 'SCROLLBAR thumb';
@@ -671,7 +671,7 @@ export class GUIScrollBar extends GUIControl{
 }
 
 /** Draw data for a scrollbar arrow or thumb: a unit quad in its node's space, reading a shared alpha. */
-function arrowSprite(image: string, opacity: { value: number }): GuiSprite {
+function arrowSprite(image: string, opacity: { value: number }): GUISprite {
   return {
     texture: image || null, color: { r: 1, g: 1, b: 1 },
     get opacity() { return opacity.value; },

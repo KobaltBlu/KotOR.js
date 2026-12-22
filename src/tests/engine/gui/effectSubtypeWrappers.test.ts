@@ -25,7 +25,7 @@ function mockEffect(type: GameEffectType) {
   };
 }
 
-describe("Pass AG effect subtype wrappers", () => {
+describe("effect subtype wrappers", () => {
   it("Magical/Supernatural/Extraordinary set masked subtype", () => {
     const e = mockEffect(GameEffectType.EffectACIncrease);
     e.setSubType(GameEffectSubType.SUPERNATURAL);
@@ -37,7 +37,7 @@ describe("Pass AG effect subtype wrappers", () => {
   });
 });
 
-describe("Pass AG versus-effect", () => {
+describe("versus-effect", () => {
   it("VersusRacialType sets race int on ACIncrease", () => {
     const e = mockEffect(GameEffectType.EffectACIncrease) as any;
     versusRacialTypeEffect(e, 5);
@@ -58,7 +58,7 @@ describe("Pass AG versus-effect", () => {
   });
 });
 
-describe("Pass AG GetAbilityScore indices", () => {
+describe("GetAbilityScore indices", () => {
   it("maps ABILITY_* to getSTR…getCHA; unknown → 0", () => {
     const creature = {
       getSTR: () => 14,
@@ -85,7 +85,7 @@ describe("Pass AG GetAbilityScore indices", () => {
   });
 });
 
-describe("Pass AG item-activate getters empty context", () => {
+describe("item-activate getters empty context", () => {
   it("returns undefined when module context unset", () => {
     const mod: {
       itemActivated?: unknown;

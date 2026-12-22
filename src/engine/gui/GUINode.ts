@@ -1,9 +1,9 @@
 import { Box3 } from "@math";
 import { Node } from "@gpu/scene/Node";
-import type { GuiTextLayout } from "@engine/gui/GuiDrawState";
-import type { IUniformMaterial } from "@engine/gui/GuiMaterial";
+import type { GUITextLayout } from "@engine/gui/GUIDrawState";
+import type { IUniformMaterial } from "@engine/gui/GUIMaterial";
 
-export { Node as GuiNode, Group as GuiGroup, Scene as GuiScene } from "@gpu/scene/Node";
+export { Node as GUINode, Group as GUIGroup, Scene as GUIScene } from "@gpu/scene/Node";
 
 /**
  * A GUI node that draws something (chrome, text): its material holds the
@@ -12,8 +12,8 @@ export { Node as GuiNode, Group as GuiGroup, Scene as GuiScene } from "@gpu/scen
  * It is not a 3D mesh (no `isMesh`): an object label hangs one under a
  * creature, and the 3D pass collects every `isMesh` node it walks.
  */
-export class GuiMesh<M extends IUniformMaterial = IUniformMaterial> extends Node {
-  type = 'GuiMesh';
+export class GUIMesh<M extends IUniformMaterial = IUniformMaterial> extends Node {
+  type = 'GUIMesh';
   material: M;
 
   constructor(material: M){
@@ -26,8 +26,8 @@ export class GuiMesh<M extends IUniformMaterial = IUniformMaterial> extends Node
  * A text control's glyph layout and its bounds in widget space. The layout
  * arrays are what the GUI renderer draws.
  */
-export class GuiTextGeometry {
-  layout: GuiTextLayout = { positions: new Float32Array(0), uvs: new Float32Array(0), indices: new Uint16Array(0) };
+export class GUITextGeometry {
+  layout: GUITextLayout = { positions: new Float32Array(0), uvs: new Float32Array(0), indices: new Uint16Array(0) };
   boundingBox: Box3 = new Box3();
 
   /** Number of glyph indices (0 when there is nothing to draw). */
@@ -35,7 +35,7 @@ export class GuiTextGeometry {
     return this.layout.indices.length;
   }
 
-  setLayout(layout: GuiTextLayout): void {
+  setLayout(layout: GUITextLayout): void {
     this.layout = layout;
     this.computeBoundingBox();
   }
