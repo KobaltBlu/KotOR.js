@@ -55,7 +55,7 @@ jest.mock("@engine/audio/AudioLoader", () => ({
 }));
 jest.mock("@core/managers/TwoDAManager", () => ({ TwoDAManager: {} }));
 jest.mock("@engine/render/gpu/GpuOdysseyModel", () => ({ GpuOdysseyModel: {} }));
-jest.mock("@engine/rules/skill-points", () => ({}));
+jest.mock("@engine/rules/skillPoints", () => ({}));
 jest.mock("@engine/games/CharGenClasses", () => ({ charGenClasses: {} }));
 jest.mock("@engine/gui", () => ({ LBL_3DView: class {} }));
 jest.mock("@engine/odyssey", () => ({ OdysseyModel: class {} }));
@@ -67,8 +67,8 @@ jest.mock("@engine/loaders", () => ({ MDLLoader: {}, ResourceLoader: {} }));
 jest.mock("@engine/save/CurrentGame", () => ({ CurrentGame: {} }));
 jest.mock("@engine/talents", () => ({ TalentFeat: class {} }));
 jest.mock("@core/resource/CExoLocString", () => ({ CExoLocString: class {} }));
-jest.mock("@engine/rules/level-up", () => ({}));
-jest.mock("@engine/rules/chargen-appearance", () => ({}));
+jest.mock("@engine/rules/levelUp", () => ({}));
+jest.mock("@engine/rules/chargenAppearance", () => ({}));
 jest.mock("@engine/module/Creature", () => ({ createDefaultPartyFollowInfo: jest.fn() }));
 jest.mock("@engine/runtime/ModuleLoadCoordinator", () => ({ ModuleLoadCoordinator: {} }));
 

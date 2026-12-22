@@ -14,7 +14,7 @@ import { IngameControls } from "@engine/controls/IngameControls";
 import { TouchControls } from "@engine/controls/TouchControls";
 import { ViewportController } from "@engine/runtime/ViewportController";
 import { FollowerCamera } from "@engine/render/FollowerCamera";
-import { DIALOG_CAMERA_NEAR } from "@engine/managers/cutscene/dialog-camera";
+import { DIALOG_CAMERA_NEAR } from "@engine/managers/cutscene/dialogCamera";
 import { EngineDebugType } from "@engine/enums/engine";
 import { freezeGuiObject } from "@engine/gui/guiMatrix";
 import { orthoFrustumInt } from "@engine/gui/GUICoord";

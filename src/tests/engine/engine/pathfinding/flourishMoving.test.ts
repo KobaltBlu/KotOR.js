@@ -7,7 +7,7 @@ import {
   flourishAnimationRow,
   meleeCombatWieldAnimationRow,
   meleeWieldAnimationRow,
-} from "@engine/module/animation/combat-wield-digit";
+} from "@engine/module/animation/combatWieldDigit";
 
 describe("flourish-wield-dispatch", () => {
   it("maps MELEE_WIELD weapon types to G*F1 overlay rows", () => {

@@ -17,7 +17,7 @@ import { GameObjectConstant, SSFType } from "@core/enums";
 import { ActionParameterType } from "@core/enums/actions/ActionParameterType";
 import { ActionStatus } from "@core/enums/actions/ActionStatus";
 import { ActionType } from "@core/enums/actions/ActionType";
-import { canAttackByAIState } from "@engine/module/creature/ai-state";
+import { canAttackByAIState } from "@engine/module/creature/aiState";
 import { CombatFeatType } from "@core/enums/combat/CombatFeatType";
 import { ModuleCreatureAnimState } from "@core/enums/module/ModuleCreatureAnimState";
 import { GameState } from "@engine/runtime/GameState";

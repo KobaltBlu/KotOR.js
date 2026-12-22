@@ -15,7 +15,7 @@ import {
   parseChemicalCreateRow,
   parseItemCreateRow,
   treatInjuryDiscountFactor,
-} from "@engine/games/tsl-crafting";
+} from "@engine/games/tslCrafting";
 
 describe("crafting cost helpers", () => {
   it("chemical create cost is max(1, cost>>1)", () => {

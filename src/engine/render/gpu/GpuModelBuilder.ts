@@ -11,7 +11,7 @@ import { dirtSlot } from "@engine/managers/dirt/proceduralDirt";
 import odysseyStaticSource from "@engine/render/gpu/shaders/odysseyStatic.wgsl";
 import odysseyWaterSource from "@engine/render/gpu/shaders/odysseyWater.wgsl";
 import softParticlesSource from "@engine/render/gpu/shaders/softParticles.wgsl";
-import { registerWaterMaterial } from "@engine/render/gpu/GpuWater";
+import { registerWaterMaterial } from "@engine/render/gpu/gpuWater";
 import { Matrix4, Vector3 } from "@math";
 import { bakeStaticVertexLight, takesStaticVertexLight, type StaticVertexLight } from "@engine/render/gpu/GpuStaticVertexLighting";
 

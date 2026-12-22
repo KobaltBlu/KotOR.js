@@ -2,7 +2,7 @@ import { Action } from "@engine/actions/Action";
 import { ActionStatus } from "@core/enums/actions/ActionStatus";
 import { ActionType } from "@core/enums/actions/ActionType";
 import { isCreature } from "@engine/module/guards/isCreature";
-import { canFaceToward } from "@engine/module/facing-min-distance";
+import { canFaceToward } from "@engine/module/facingMinDistance";
 import { yawToward } from "@engine/movement/facing";
 
 /**

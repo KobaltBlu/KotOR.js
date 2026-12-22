@@ -2,7 +2,7 @@ import type { PadControlGlyph } from "@engine/gui/GameMenu";
 import type { GUIListBox, GUILabel, GUIButton } from "@engine/gui";
 import type { Creature } from "@engine/module/Creature";
 import { CharGenAttribute } from "@core/enums/chargen/CharGenAttribute";
-import { costToDecreaseAbility, costToIncreaseAbility, formatAbilityModifier } from "@engine/rules/ability-points";
+import { costToDecreaseAbility, costToIncreaseAbility, formatAbilityModifier } from "@engine/rules/abilityPoints";
 import { GameMenu } from "@engine/gui";
 import { GameState } from "@engine/runtime/GameState";
 import { applyLevelUpTitle } from "@engine/games/kotor/menu/levelUpTitle";

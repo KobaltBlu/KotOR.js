@@ -22,7 +22,7 @@ import {
   scaleDamageChannels,
 } from "@engine/combat/damageMitigation";
 import { getDoorCuttingDamage } from "@engine/combat/doorCutting";
-import { getDamageIncreaseBonusesByChannel } from "@engine/effects/effect-bonuses";
+import { getDamageIncreaseBonusesByChannel } from "@engine/effects/effectBonuses";
 import type { EffectDamageShield } from "@engine/effects/EffectDamageShield";
 import { GameEffectType } from "@core/enums/effects/GameEffectType";
 import { ModuleItemProperty } from "@core/enums/module/ModuleItemProperty";

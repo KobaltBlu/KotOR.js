@@ -11,7 +11,7 @@ import {
   versusAlignmentEffect,
   versusRacialTypeEffect,
   versusTrapEffect,
-} from "@engine/nwscript/versus-effect";
+} from "@engine/nwscript/versusEffect";
 
 function mockEffect(type: GameEffectType) {
   const ints: number[] = [];
@@ -37,7 +37,7 @@ describe("effect subtype wrappers", () => {
   });
 });
 
-describe("versus-effect", () => {
+describe("versusEffect", () => {
   it("VersusRacialType sets race int on ACIncrease", () => {
     const e = mockEffect(GameEffectType.EffectACIncrease) as any;
     versusRacialTypeEffect(e, 5);

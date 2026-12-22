@@ -12,7 +12,7 @@ import {
   keyToCategory,
   type UpgradeCategoryKey,
   type UpgradeItemSource,
-} from "@engine/games/item-upgrade-utils";
+} from "@engine/games/itemUpgrade";
 
 /**
  * MenuUpgradeSelect class — TSL upgradesel_p combined filter/item selector.

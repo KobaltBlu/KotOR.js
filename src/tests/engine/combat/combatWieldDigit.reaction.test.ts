@@ -15,7 +15,7 @@ import {
   combatReactionClipDigit,
   damagedAnimationRow,
   readyAnimationRow,
-} from '@engine/module/animation/combat-wield-digit';
+} from '@engine/module/animation/combatWieldDigit';
 
 function item(wield: WeaponWield, weaponType: number = 1) {
   return {

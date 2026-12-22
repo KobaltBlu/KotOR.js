@@ -9,7 +9,7 @@ import {
   stepFlareOcclusionFade,
   ODYSSEY_FLARE_SPEED,
   ODYSSEY_LENS_FLARE_SIZE,
-} from "@engine/render/odyssey-lens-flare-math";
+} from "@engine/render/odysseyLensFlareMath";
 
 describe("odyssey-lens-flare-math", () => {
   describe("hasLensFlareData", () => {

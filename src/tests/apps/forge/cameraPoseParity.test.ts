@@ -1,6 +1,6 @@
 import { describe, expect, test, jest } from "@jest/globals";
 import { Euler, MathUtils, Quaternion, Vector3 } from "@math";
-import { placeableCameraOrientation } from "@engine/render/aurora-camera-orientation";
+import { placeableCameraOrientation } from "@engine/render/auroraCameraOrientation";
 import { cameraOrientationFromYaw, yawFromCameraOrientation } from "@apps/forge/helpers/cameraOrientation";
 
 /** The editor's look direction: pitch about X, then yaw about Z, looking down local -Z. */

@@ -8,7 +8,7 @@ jest.mock('@engine/gui', () => ({ asExtentInt: (n: number) => n, truncDiv: (a: n
 jest.mock('@gpu/scene/Camera', () => ({ Camera: class {} }));
 jest.mock('@engine/module/guards/isCreature', () => ({ isCreature: () => true }));
 
-import { clearAllCombatActions } from '@engine/games/ingame-overlay-utils';
+import { clearAllCombatActions } from '@engine/games/ingameOverlay';
 import { setClientCombatMode } from '@engine/combat/combatEngagement';
 
 function makePC(){

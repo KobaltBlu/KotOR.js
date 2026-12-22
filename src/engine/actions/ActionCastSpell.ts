@@ -1,5 +1,5 @@
 import { Vector3 } from "@math";
-import { canUseForcePowersByAIState } from "@engine/module/creature/ai-state";
+import { canUseForcePowersByAIState } from "@engine/module/creature/aiState";
 import { Action } from "@engine/actions/Action";
 import { SpellCastInstance } from "@engine/combat";
 import {

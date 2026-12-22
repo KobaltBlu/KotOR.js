@@ -20,7 +20,7 @@ import {
   meleeWieldAnimationRow,
   meleeCombatWieldAnimationRow,
   flourishAnimationRow,
-} from '@engine/module/animation/combat-wield-digit';
+} from '@engine/module/animation/combatWieldDigit';
 
 /**
  * Fixed constant → 2DA row index mappings (no creature runtime state).

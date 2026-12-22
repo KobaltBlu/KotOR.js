@@ -74,7 +74,7 @@ describe('Whirlwind / Crush / Wave port wiring', () => {
 
   it('animForSetState maps CRUSH to CHOKE', () => {
     const src = fs.readFileSync(
-      srcPath('engine', 'effects', 'set-state.ts'),
+      srcPath('engine', 'effects', 'setStateEffect.ts'),
       'utf8'
     );
     expect(src).toMatch(

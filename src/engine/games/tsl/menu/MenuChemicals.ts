@@ -16,7 +16,7 @@ import {
   readChemicalCreateRows,
   treatInjuryDiscountFactor,
   type CraftRecipeRow,
-} from "@engine/games/tsl-crafting";
+} from "@engine/games/tslCrafting";
 
 /** "Chemical Cost" / "Create New Items" / "Create Item" / "View Breakdown Items" */
 const TLK_BUY_COST = 0xbd32;

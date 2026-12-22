@@ -13,7 +13,7 @@ import {
   getEquipScreenAttackBonus,
   getEquipScreenDamageRange,
   isTwoHandedWeapon,
-} from "@engine/games/equipment-menu-utils";
+} from "@engine/games/equipmentMenu";
 import { rgbArgs } from "@engine/gui/guiTextPalette";
 
 const STR_SLOT_DISABLED = 125554; // You cannot equip or remove an item from this slot.

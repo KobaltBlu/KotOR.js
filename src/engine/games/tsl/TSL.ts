@@ -68,6 +68,6 @@ export { MenuTop } from "@engine/games/tsl/menu/MenuTop";
 export { MenuUpgrade } from "@engine/games/tsl/menu/MenuUpgrade";
 export { MenuUpgradeItems } from "@engine/games/tsl/menu/MenuUpgradeItems";
 export { MenuUpgradeSelect } from "@engine/games/tsl/menu/MenuUpgradeSelect";
-export * from "@engine/games/tsl/minigames/mg-pazaak-config";
+export * from "@engine/games/tsl/minigames/pazaakConfig";
 
 // export as namespace TSL;

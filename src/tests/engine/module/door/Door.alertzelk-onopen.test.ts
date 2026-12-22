@@ -25,9 +25,9 @@ jest.mock('@engine/runtime/GameState', () => ({
 import {
   logAlertzelkOnOpen,
   shouldLogAlertzelkOnOpen,
-} from '@engine/module/door/door-onopen-diagnostics';
+} from '@engine/module/door/doorOnOpenDiagnostics';
 
-describe('door-onopen-diagnostics k_ptar_alertzelk', () => {
+describe('doorOnOpenDiagnostics k_ptar_alertzelk', () => {
   let logSpy: jest.SpiedFunction<typeof console.log>;
 
   beforeEach(() => {

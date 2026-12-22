@@ -14,9 +14,9 @@ import {
   IMessageTransport,
   NoopMessageTransport,
   SERVER_TO_PLAYER_PREFIX,
-} from "@engine/debug/server/message/transport";
-import { writeLocString } from "@engine/debug/server/message/loc-string";
-import { writeVisEffect } from "@engine/debug/server/message/payload/game-obj-update";
+} from "@engine/debug/server/message/MessageTransport";
+import { writeLocString } from "@engine/debug/server/message/locString";
+import { writeVisEffect } from "@engine/debug/server/message/payload/gameObjUpdate";
 import {
   OBJECT_INVALID,
   PLAYER_ID_ALL,
@@ -1432,7 +1432,7 @@ export class OdysseyServerMessage {
 
   /**
    * — GameObjUpdate body.
-   * Prefer writing category fragments via payload/game-obj-update.ts then passing the buffer.
+   * Prefer writing category fragments via payload/gameObjUpdate.ts then passing the buffer.
    * PackAreaIntoMessage / WriteGameObjUpdate_UpdateObject still blob for full packs.
    */
   sendServerToPlayerGameObjUpdate(playerId: number, packed: Uint8Array, minor: number = GameObjUpdateMessageMinor.Update): boolean {

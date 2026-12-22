@@ -14,8 +14,8 @@ import {
   IMessageTransport,
   NoopMessageTransport,
   PLAYER_TO_SERVER_PREFIX,
-} from "@engine/debug/server/message/transport";
-import { readLocString } from "@engine/debug/server/message/loc-string";
+} from "@engine/debug/server/message/MessageTransport";
+import { readLocString } from "@engine/debug/server/message/locString";
 import {
   OBJECT_INVALID,
   type MessageParseHook,
@@ -25,7 +25,7 @@ import {
   readObjectIdClient,
   readObjectIdOnly,
   readVisEffect,
-} from "@engine/debug/server/message/payload/game-obj-update-read";
+} from "@engine/debug/server/message/payload/gameObjUpdateRead";
 import { PlayerServerMessageId } from "@engine/enums/server/message/PlayerServerMessageId";
 import {
   AmbientMessageMinor,

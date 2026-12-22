@@ -49,7 +49,7 @@ jest.mock('@engine/runtime/GameState', () => ({
   },
 }));
 
-jest.mock('@engine/menu/action-menu-usable', () => ({
+jest.mock('@engine/menu/actionMenuUsable', () => ({
   UsableItemMask: { MEDICAL: 1, OTHER: 2, MINES: 4 },
   getMineStrengthLevel: () => 0,
   getUsableItemMenuName: () => '',

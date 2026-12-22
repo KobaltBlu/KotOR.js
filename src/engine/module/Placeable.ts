@@ -9,7 +9,7 @@ import { resolveCreatureAnimation } from "@engine/module/animation/resolveCreatu
 import type { CreatureAnimationContext } from "@engine/module/animation/CreatureAnimationContext";
 import { GFFDataType } from "@core/enums/resource/GFFDataType";
 import { GameState } from "@engine/runtime/GameState";
-import { findKeyForLock, removeUsedKey } from "@engine/module/lock-key";
+import { findKeyForLock, removeUsedKey } from "@engine/module/lockKey";
 import { getDefaultRuntimeContext } from "@engine/runtime/context";
 import { SSFType } from "@core/enums/resource/SSFType";
 import type { SWAnimation } from "@engine/rules/SWAnimation";
@@ -50,7 +50,7 @@ import { AudioPriorityGroup } from "@core/enums/audio/AudioPriorityGroup";
 import { AudioEmitterType } from "@core/enums/audio/AudioEmitterType";
 import { SWBodyBag } from "@engine/rules/SWBodyBag";
 import { ScriptHook } from "@core/enums/module/ScriptHook";
-import { applyPlaceableDeath } from "@engine/module/placeable-death";
+import { applyPlaceableDeath } from "@engine/module/placeableDeath";
 import { InventoryDisturbType } from "@core/enums/nwscript/InventoryDisturbType";
 import { GameObjectConstant } from "@core/enums/module/GameObjectConstant";
 import { CombatActionType } from "@core/enums/combat/CombatActionType";
@@ -58,13 +58,13 @@ import { setOffMineByAttack } from "@engine/actions/minedObject";
 import { Vector3 } from "@math";
 
 import { isCreature } from "@engine/module/guards/isCreature";
-import { getSavingThrowEffectBonus } from "@engine/effects/effect-bonuses";
+import { getSavingThrowEffectBonus } from "@engine/effects/effectBonuses";
 import { Dice } from "@core/utility/Dice";
 import { DiceType } from "@core/enums/combat/DiceType";
 import {
   combineSavingThrow,
   rollSavingThrow,
-} from "@engine/module/savingThrow/savingThrowMath";
+} from "@engine/module/saving-throw/savingThrowMath";
 
 interface AnimStateInfo {
   lastAnimState: ModulePlaceableAnimState;

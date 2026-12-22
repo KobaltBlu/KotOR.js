@@ -36,7 +36,7 @@ import { ActionParameterType } from '@core/enums/actions/ActionParameterType';
 import { ActionStatus } from '@core/enums/actions/ActionStatus';
 import { ActionItemCastSpell } from '@engine/actions/ActionItemCastSpell';
 import { ActionChangeFacingPoint } from '@engine/actions/ActionChangeFacingPoint';
-import { canFaceToward, FACE_TOWARD_MIN_DIST_SQ } from '@engine/module/facing-min-distance';
+import { canFaceToward, FACE_TOWARD_MIN_DIST_SQ } from '@engine/module/facingMinDistance';
 
 /** Medical item type (medpacs). */
 const ITEM_TYPE_MEDICAL = 0x19;

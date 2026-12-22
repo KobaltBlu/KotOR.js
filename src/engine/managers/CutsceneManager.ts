@@ -1,5 +1,5 @@
 import { Camera, PerspectiveCamera } from "@gpu/scene/Camera";
-import { isWorldDialogStuntAnimation } from "@engine/module/animation/world-space-dialog-animation";
+import { isWorldDialogStuntAnimation } from "@engine/module/animation/worldSpaceDialogAnimation";
 import { AuroraAnimationFlag } from "@core/enums/animation/AuroraAnimationFlag";
 import { EngineMode } from "@engine/enums/engine/EngineMode";
 import { GameEngineType } from "@core/enums/engine/GameEngineType";
@@ -41,15 +41,15 @@ import {
   isAspyrCarthDialogCameraHack,
   applyAspyrPlaceableCameraHack,
   type DialogPseudoRandomState,
-} from "@engine/managers/cutscene/dialog-camera";
+} from "@engine/managers/cutscene/dialogCamera";
 import {
   advanceAlienVOTake,
   createDialogAlienVOPrngState,
   type DialogAlienVOPrngState,
-} from "@engine/managers/cutscene/dialog-alien-vo";
+} from "@engine/managers/cutscene/dialogAlienVo";
 import {
   auroraCameraLookOrientation,
-} from "@engine/render/aurora-camera-orientation";
+} from "@engine/render/auroraCameraOrientation";
 import { ConfigClient } from "@core/filesystem/ConfigClient";
 import { Mouse } from "@engine/controls/Mouse";
 

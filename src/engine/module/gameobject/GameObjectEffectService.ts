@@ -3,7 +3,7 @@ import { GameEffectDurationType } from '@core/enums/effects/GameEffectDurationTy
 import { GameEffectType } from '@core/enums/effects/GameEffectType';
 import { Dice } from '@core/utility/Dice';
 import type { EffectLink } from '@engine/effects';
-import { getForceResistanceBonus } from '@engine/effects/effect-bonuses';
+import { getForceResistanceBonus } from '@engine/effects/effectBonuses';
 import type { GameEffect } from '@engine/effects/GameEffect';
 import type { GameObject } from '@engine/module/GameObject';
 import { isCreature } from '@engine/module/guards/isCreature';

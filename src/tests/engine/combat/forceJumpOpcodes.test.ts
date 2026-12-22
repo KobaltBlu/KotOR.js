@@ -46,7 +46,7 @@ describe('Force Jump port wiring', () => {
       'utf8'
     );
     expect(src).toMatch(/GameEffectSetStateType\.FORCEJUMP/);
-    const helpers = fs.readFileSync(srcPath('engine', 'effects', 'set-state.ts'), 'utf8');
+    const helpers = fs.readFileSync(srcPath('engine', 'effects', 'setStateEffect.ts'), 'utf8');
     expect(helpers).toMatch(/FORCEJUMP:\s*return ModuleCreatureAmbientState\.PRONE_FORCE_JUMP/);
   });
 });

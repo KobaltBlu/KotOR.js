@@ -20,7 +20,7 @@ import {
   playerKillReleasedAxisVelocity,
   playerSetSWAnimationSpeedMag,
   playerStepAlongFacing,
-} from '@engine/controls/player-cam-relative-control';
+} from '@engine/controls/playerCamRelativeControl';
 
 describe('playerKillReleasedAxisVelocity', () => {
   test('full release leaves velocity for drag coast', () => {

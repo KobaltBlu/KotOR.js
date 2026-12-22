@@ -6,7 +6,7 @@ import type { GameObject } from "@engine/module/GameObject";
 import { IGUIControlText } from "@engine/interface/gui/IGUIControlText";
 import { GUIMaterial } from "@engine/gui/GUIMaterial";
 import { createGuiMesh } from "@engine/gui/guiChrome";
-// import { createQuadElements as createIndicies } from "@engine/render/QuadIndices";
+// import { createQuadElements as createIndicies } from "@engine/render/quadIndices";
 import { TLKManager } from "@core/managers/TLKManager";
 import { TextureLoader } from "@engine/loaders/TextureLoader";
 import { TextureType } from "@core/enums/loaders/TextureType";

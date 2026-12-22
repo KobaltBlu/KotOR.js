@@ -15,7 +15,7 @@ import {
   applySetAIStateChild,
   VFX_DROID_STUN,
   VFX_STUN,
-} from "@engine/effects/set-state";
+} from "@engine/effects/setStateEffect";
 import { isCreature } from "@engine/module/guards/isCreature";
 import {
   isForcePushRecovering,

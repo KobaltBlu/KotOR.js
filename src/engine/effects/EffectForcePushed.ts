@@ -18,7 +18,7 @@ import {
 import {
   FORCE_PUSH_RECOVERY_AI_STATE,
   FORCE_PUSH_RECOVERY_DURATION,
-} from "@engine/module/creature/ai-state";
+} from "@engine/module/creature/aiState";
 
 /**
  * EffectForcePushed — onApply (K2).

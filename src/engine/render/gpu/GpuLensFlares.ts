@@ -10,7 +10,7 @@ import {
   flareFacing,
   isBeyondFlareRadius,
   stepFlareOcclusionFade,
-} from "@engine/render/odyssey-lens-flare-math";
+} from "@engine/render/odysseyLensFlareMath";
 import lensFlareSource from "@engine/render/gpu/shaders/odysseyLensFlare.wgsl";
 
 /** A light that can throw a lens flare. */

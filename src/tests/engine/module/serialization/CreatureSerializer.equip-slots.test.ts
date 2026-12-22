@@ -16,7 +16,7 @@ import { Euler, Vector3 } from "@math";
 import { GFFStruct } from '@core/resource/GFFStruct';
 import { creatureSerializer } from '@engine/module/serialization/CreatureSerializer';
 import { createDefaultPartyFollowInfoDto } from '@engine/module/serialization/PartyFollowInfoSerializer';
-import { createEmptyLevelStatRecord } from '@engine/rules/level-up';
+import { createEmptyLevelStatRecord } from '@engine/rules/levelUp';
 
 const RIGHTHAND = 0x10;
 const RIGHTHAND2 = 0x40000;

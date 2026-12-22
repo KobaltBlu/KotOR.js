@@ -36,7 +36,7 @@ import {
   isMainHandSlot,
   isOffHandSlot,
   isTwoHandedWeapon,
-} from "@engine/games/equipment-menu-utils";
+} from "@engine/games/equipmentMenu";
 import { rgbArgs } from "@engine/gui/guiTextPalette";
 
 type EquipListNode = Item | GUIItemEquipped | GUIItemNone;

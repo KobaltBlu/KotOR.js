@@ -1,10 +1,10 @@
 import { ScriptHook, SignalEventType, SkillType } from "@core/enums";
 import { CombatActionType } from "@core/enums/combat/CombatActionType";
 import { GameEngineType } from "@core/enums/engine/GameEngineType";
-import { hasImmunityType } from "@engine/effects/haste-slow";
+import { hasImmunityType } from "@engine/effects/hasteSlow";
 import { FeedbackMessageManager } from "@engine/managers/FeedbackMessageManager";
 import { GameState } from "@engine/runtime/GameState";
-import { tlkText, formatTlkWithCustoms } from "@engine/world/tlk-tokens";
+import { tlkText, formatTlkWithCustoms } from "@engine/world/tlkTokens";
 import type { Creature } from "@engine/module/Creature";
 import type { Door } from "@engine/module/Door";
 import type { GameObject } from "@engine/module/GameObject";

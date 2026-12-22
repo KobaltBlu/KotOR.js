@@ -1,4 +1,4 @@
-import { glyphSvg, type PadButton, type PadFamily } from "@engine/controls/gamepad-glyphs";
+import { glyphSvg, type PadButton, type PadFamily } from "@engine/controls/gamepadGlyphs";
 import { GUI_IMAGES } from "@engine/gui/GUIDrawState";
 
 /**

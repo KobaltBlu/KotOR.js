@@ -4,7 +4,7 @@ import { GUIControlAlignment } from "@core/enums/gui/GUIControlAlignment";
 import { asExtentInt, truncDiv } from "@engine/gui/GUICoord";
 import { TXI } from "@core/resource/TXI";
 import { OdysseyTexture } from "@engine/render/odyssey/OdysseyTexture";
-import { createQuadElements as createIndicies } from "@engine/render/QuadIndices";
+import { createQuadElements as createIndicies } from "@engine/render/quadIndices";
 import { GUITextGeometry } from "@engine/gui/GUINode";
 
 /** Draw UV inset to reduce atlas bleeding. */

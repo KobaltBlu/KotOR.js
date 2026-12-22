@@ -1,5 +1,5 @@
 import { Box3, Color, Euler, Line3, Quaternion, Sphere, Triangle, Vector2, Vector3, isVector3 } from "@math";
-import type { WorldSpaceAnimationPose } from "@engine/module/animation/world-space-dialog-animation";
+import type { WorldSpaceAnimationPose } from "@engine/module/animation/worldSpaceDialogAnimation";
 import { GpuOdysseyModel } from "@engine/render/gpu/GpuOdysseyModel";
 import { invalidateStaticBlockerGrid } from "@engine/pathfinding/staticBlockerGrid";
 import type { Action } from "@engine/actions/Action";

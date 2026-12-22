@@ -1,7 +1,7 @@
 import { AnalogInput } from "@engine/controls/AnalogInput";
 import { KeyInput } from "@engine/controls/KeyInput";
-import { detectPadFamily, type PadFamily } from "@engine/controls/gamepad-glyphs";
-import { DpadReader, type DpadButtons, type DpadSource } from "@engine/controls/padDpad";
+import { detectPadFamily, type PadFamily } from "@engine/controls/gamepadGlyphs";
+import { DpadReader, type DpadButtons, type DpadSource } from "@engine/controls/DpadReader";
 import { padLayout, type PadLayout } from "@engine/controls/padLayout";
 
 /** Radial dead zone for both sticks (fraction of full deflection). */

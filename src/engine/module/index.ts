@@ -26,8 +26,8 @@ export * from "@engine/module/guards/isStore";
 export * from "@engine/module/guards/isTrigger";
 export * from "@engine/module/guards/isWaypoint";
 
-export * from "@engine/module/savingThrow/SaveCapable";
-export * from "@engine/module/savingThrow/savingThrowMath";
+export * from "@engine/module/saving-throw/SaveCapable";
+export * from "@engine/module/saving-throw/savingThrowMath";
 
 export * from "@engine/module/Area";
 export * from "@engine/module/AreaEffect";

@@ -33,10 +33,10 @@ module.exports = (barName, color) => ({
       './src/engine/workers/server.ts'
     ],
     'bink-worker': [
-      './src/engine/workers/bink-worker.ts'
+      './src/engine/workers/binkWorker.ts'
     ],
     'worker-tex': [
-      './src/engine/workers/worker-tex.ts'
+      './src/engine/workers/textureWorker.ts'
     ],
   },
   stats: commonStats,

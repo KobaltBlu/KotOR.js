@@ -1,4 +1,4 @@
-import type { PadButton, PadFamily } from "@engine/controls/gamepad-glyphs";
+import type { PadButton, PadFamily } from "@engine/controls/gamepadGlyphs";
 import { PAD_OVERLAY_RENDER_ORDER, PadOverlayLayer } from "@engine/controls/PadOverlayLayer";
 
 /** Control bounds in centered, y-up GUI space (the space of `GUIControl.box`). */

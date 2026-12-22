@@ -13,11 +13,11 @@ import { isCreature } from "@engine/module/guards/isCreature";
 import { isDoor } from "@engine/module/guards/isDoor";
 import { isPlaceable } from "@engine/module/guards/isPlaceable";
 import { isTrigger } from "@engine/module/guards/isTrigger";
-import { applyActionIconEnabled, clearActionIcon } from "@engine/games/ingame-overlay-utils";
+import { applyActionIconEnabled, clearActionIcon } from "@engine/games/ingameOverlay";
 import {
   type XboxSlotPanel, type XboxTargetKind, chosenFilledSlot, entryMatches, nextFilledSlot, slotActionCount,
   slotSelectedAction, stepSlotAction, weaponSwapStrRef, xboxSlotLayout, placeableUseStrRef, TLK_OPEN,
-} from "@engine/games/xbox-hud/xbox-hud-slots";
+} from "@engine/games/xbox-hud/xboxHudSlots";
 
 /** The PC in-game overlay the Xbox HUD stands in for. */
 interface XboxHudHost {

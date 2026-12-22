@@ -41,7 +41,7 @@ import {
 } from '@engine/combat/combatDueling';
 import { ensureCombatDispatcher } from '@engine/combat/combatDispatcher';
 import { getNearestEnemy } from '@engine/combat/nearestEnemy';
-import { getActiveSetStateType } from '@engine/effects/set-state';
+import { getActiveSetStateType } from '@engine/effects/setStateEffect';
 import { resolveOverlayStopFlags } from '@engine/module/animation/resolvePlaybackMode';
 import { TalentFeat } from '@engine/talents/TalentFeat';
 import { TalentObject } from '@engine/talents/TalentObject';

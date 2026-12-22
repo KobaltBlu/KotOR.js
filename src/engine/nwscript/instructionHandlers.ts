@@ -12,7 +12,7 @@ import {
   CALL_ADD, CALL_SUB, CALL_MUL, CALL_DIV, CALL_MOD, CALL_NEG, CALL_COMPI, CALL_MOVSP, CALL_STORE_STATEALL, CALL_JMP, CALL_JSR,
   CALL_JZ, CALL_RETN, CALL_DESTRUCT, CALL_NOTI, CALL_DECISP, CALL_INCISP, CALL_JNZ, CALL_CPDOWNBP, CALL_CPTOPBP, CALL_DECIBP, CALL_INCIBP,
   CALL_SAVEBP, CALL_RESTOREBP, CALL_STORE_STATE, CALL_NOP
-} from "@engine/nwscript/NWScriptInstructionSet";
+} from "@engine/nwscript/nwscriptInstructionSet";
 import type { NWScriptInstance } from "@engine/nwscript/NWScriptInstance";
 
 export type InstructionHandler = (this: NWScriptInstance, instruction: NWScriptInstruction) => void;

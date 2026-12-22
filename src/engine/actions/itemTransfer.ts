@@ -2,7 +2,7 @@ import { BaseItemType } from "@core/enums/combat/BaseItemType";
 import { UIIconTimerType } from "@engine/enums/engine/UIIconTimerType";
 import { ScriptHook } from "@core/enums/module/ScriptHook";
 import { GameState } from "@engine/runtime/GameState";
-import { StatusUpdate } from "@engine/rules/statusSummary";
+import { StatusUpdate } from "@engine/rules/StatusSummary";
 import type { Item } from "@engine/module/Item";
 import type { GameObject } from "@engine/module/GameObject";
 

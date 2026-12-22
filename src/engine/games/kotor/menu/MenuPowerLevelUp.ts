@@ -4,13 +4,13 @@ import type { GUIListBox, GUILabel, GUIButton } from "@engine/gui";
 import { GUIFeatItem } from "@engine/games/kotor/gui/GUIFeatItem";
 import { GameState } from "@engine/runtime/GameState";
 import { LevelUpManager } from "@engine/managers/LevelUpManager";
-import { addSpellToDraft, removeSpellFromDraft } from "@engine/rules/level-up";
+import { addSpellToDraft, removeSpellFromDraft } from "@engine/rules/levelUp";
 import {
   buildForcePowerChart,
   canChooseForcePower,
   recommendedForcePowers,
   type ForcePowerChooser,
-} from "@engine/rules/force-power-chart";
+} from "@engine/rules/forcePowerChart";
 import type { TalentSpell } from "@engine/talents/TalentSpell";
 import { SkillFlowStatus } from "@engine/gui/protoitem/protoItemHelpers";
 import { guiTextPalette, rgbArgs } from "@engine/gui/guiTextPalette";

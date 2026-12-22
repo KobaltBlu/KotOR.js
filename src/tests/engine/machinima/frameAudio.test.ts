@@ -8,7 +8,7 @@ import { describe, expect, test, afterEach, jest } from '@jest/globals';
 import { encodeWav } from '@engine/machinima/wav';
 import { suspendBlock } from '@engine/machinima/MachinimaAudioCapture';
 import { AudioClock } from '@engine/audio/AudioClock';
-import { bufferPosition, moveSource, startSource, stopSourceAt } from '@engine/audio/AudioSourceTiming';
+import { bufferPosition, moveSource, startSource, stopSourceAt } from '@engine/audio/audioSourceTiming';
 
 describe('encodeWav', () => {
   test('writes a 16-bit PCM header and interleaves channels', () => {

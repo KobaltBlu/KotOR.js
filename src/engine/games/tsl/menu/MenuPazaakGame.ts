@@ -3,9 +3,9 @@ import { MenuPazaakGame as K1_MenuPazaakGame } from "@engine/games/kotor/menu/Me
 import { GameState } from "@engine/runtime/GameState";
 import { PazaakTurnMode } from "@core/enums/minigames/PazaakTurnMode";
 import { PazaakHandSlots } from "@core/enums/minigames/PazaakHandSlots";
-import { PazaakTutorial } from "@engine/minigames/pazaak-tutorial";
+import { PazaakTutorial } from "@engine/minigames/PazaakTutorial";
 import { PazaakCards } from "@core/enums/minigames/PazaakCards";
-import { isFlippablePazaakCard } from "@engine/minigames/pazaak-rules";
+import { isFlippablePazaakCard } from "@engine/minigames/pazaakRules";
 
 /** Turn lights: the side whose turn it is is lit. */
 const TEX_TURN_ON = 'pz_playerliteon';

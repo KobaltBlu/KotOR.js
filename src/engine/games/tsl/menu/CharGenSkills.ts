@@ -1,7 +1,7 @@
 import type { GUILabel, GUIButton, GUIListBox } from "@engine/gui";
 import { CharGenSkills as K1_CharGenSkills } from "@engine/games/kotor/menu/CharGenSkills";
 import { GameState } from "@engine/runtime/GameState";
-import { isClassSkill } from "@engine/rules/skill-points";
+import { isClassSkill } from "@engine/rules/skillPoints";
 import { TSL_TEXT_PALETTE, rgbArgs, type GUIRGB } from "@engine/gui/guiTextPalette";
 
 /** Class skills (one point a rank) are picked out in orange. */

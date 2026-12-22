@@ -1,6 +1,6 @@
 import { DeepObject } from "@core/utility/DeepObject";
-import * as swKotOR from "@engine/games/kotor/swkotor-config";
-import * as swKotOR2 from "@engine/games/tsl/swkotor2-config";
+import * as swKotOR from "@engine/games/kotor/swkotorConfig";
+import * as swKotOR2 from "@engine/games/tsl/swkotor2Config";
 import { GameFileSystem } from "@core/filesystem/GameFileSystem";
 import { ApplicationProfile } from "@core/utility/ApplicationProfile";
 import { ApplicationEnvironment } from "@core/enums/ApplicationEnvironment";

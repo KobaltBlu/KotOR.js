@@ -15,7 +15,7 @@ import {
   resolveItemCastTiming,
   resolveMedicalInjectAnim,
 } from '@engine/combat/itemCastTiming';
-import { ItemTypeCategory } from '@engine/menu/action-menu-usable-pure';
+import { ItemTypeCategory } from '@engine/menu/actionMenuItemRules';
 import { ModuleCreatureAnimState } from '@core/enums/module/ModuleCreatureAnimState';
 
 describe('resolveMedicalInjectAnim', () => {

@@ -23,7 +23,7 @@ import { isCreature } from "@engine/module/guards/isCreature";
 import { isDoor } from "@engine/module/guards/isDoor";
 import { isPlaceable } from "@engine/module/guards/isPlaceable";
 import { isTrigger } from "@engine/module/guards/isTrigger";
-import { rayHitFloorPolygon } from "@engine/module/trigger-pick";
+import { rayHitFloorPolygon } from "@engine/module/triggerPick";
 import { GUINode } from "@engine/gui/GUINode";
 
 

@@ -1,5 +1,5 @@
 import { GUIControlAlignment } from "@core/enums/gui/GUIControlAlignment";
-import type { PadButton, PadFamily } from "@engine/controls/gamepad-glyphs";
+import type { PadButton, PadFamily } from "@engine/controls/gamepadGlyphs";
 import { padGlyphTexture } from "@engine/controls/padGlyphArt";
 import type { GUIRgb, GUISolidQuad, GUISprite, GUITextLayout } from "@engine/gui/GUIDrawState";
 import { GUIFont } from "@engine/gui/GUIFont";

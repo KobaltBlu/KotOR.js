@@ -29,7 +29,7 @@ jest.mock('@engine/effects/EffectDamage', () => ({
 }));
 
 const effectChannels: { value: number[] } = { value: [] };
-jest.mock('@engine/effects/effect-bonuses', () => ({
+jest.mock('@engine/effects/effectBonuses', () => ({
   getAttackEffectBonus: () => 0,
   getDamageIncreaseBonusesByChannel: () => effectChannels.value,
 }));

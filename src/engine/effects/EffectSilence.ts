@@ -1,6 +1,6 @@
 import { GameEffect } from "@engine/effects/GameEffect";
 import { GameEffectType } from "@core/enums/effects/GameEffectType";
-import { hasImmunityType } from "@engine/effects/haste-slow";
+import { hasImmunityType } from "@engine/effects/hasteSlow";
 import type { Creature } from "@engine/module/Creature";
 import { isCreature } from "@engine/module/guards/isCreature";
 

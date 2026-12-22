@@ -11,7 +11,7 @@ import {
   readMdxInterleavedColors,
   readMdxInterleavedFloats,
   readMdxTangentBlock,
-} from "@engine/odyssey/binary/OdysseyModelMdxAttributeReader";
+} from "@engine/odyssey/binary/odysseyModelMdxAttributeReader";
 import {
   initMeshGeometryDefaults,
   populateMeshDirtFields,

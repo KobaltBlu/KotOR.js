@@ -38,7 +38,7 @@ import {
   axisAngleToQuaternion,
   parseControllerKeyHeader,
 } from "./odysseyModelAsciiParseMaps";
-import { MdlAsciiParseError, MdlAsciiTokenStream, tokenizeMdlAscii, type AsciiToken } from "./odysseyModelAsciiTokenizer";
+import { MdlAsciiParseError, MdlAsciiTokenStream, tokenizeMdlAscii, type AsciiToken } from "./OdysseyModelAsciiTokenizer";
 
 const FN_PTR_PC_K1_MODEL = 4273776;
 

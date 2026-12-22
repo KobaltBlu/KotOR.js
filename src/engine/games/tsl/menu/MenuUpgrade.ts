@@ -2,7 +2,7 @@ import type { GUIListBox, GUILabel, GUIButton } from "@engine/gui";
 import { MenuUpgrade as K1_MenuUpgrade } from "@engine/games/kotor/menu/MenuUpgrade";
 import type { Item } from "@engine/module/Item";
 import { GameState } from "@engine/runtime/GameState";
-import { UpgradeCategory, getSlotCount, getSlotInfos, listCompatibleComponents, tlk } from "@engine/games/item-upgrade-utils";
+import { UpgradeCategory, getSlotCount, getSlotInfos, listCompatibleComponents, tlk } from "@engine/games/itemUpgrade";
 
 /**
  * MenuUpgrade class — TSL upgrade_p with six lightsaber slots.

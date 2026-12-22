@@ -30,8 +30,8 @@ import {
   reserveInventoryUnit,
   returnInventoryUnit,
   tlk,
-} from "@engine/games/item-upgrade-utils";
-import { canCreatureEquipItem } from "@engine/menu/action-menu-usable";
+} from "@engine/games/itemUpgrade";
+import { canCreatureEquipItem } from "@engine/menu/actionMenuUsable";
 
 /**
  * MenuUpgrade class.

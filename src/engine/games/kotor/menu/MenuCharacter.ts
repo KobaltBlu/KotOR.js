@@ -9,12 +9,12 @@ import type { Creature } from "@engine/module/Creature";
 import { Box3 } from "@math";
 import { OdysseyModel } from "@engine/odyssey";
 import { GameEffectType } from "@core/enums/effects/GameEffectType";
-import { getEffectBonusSum, getSavingThrowEffectBonus } from "@engine/effects/effect-bonuses";
+import { getEffectBonusSum, getSavingThrowEffectBonus } from "@engine/effects/effectBonuses";
 import {
   CHARACTER_EFFECT_ICON_SLOTS,
   formatCharacterModifier,
   statBonusColour,
-} from "@engine/games/character-menu-utils";
+} from "@engine/games/characterMenu";
 
 /**
  * MenuCharacter class.

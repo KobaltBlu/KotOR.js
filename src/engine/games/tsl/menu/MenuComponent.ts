@@ -6,7 +6,7 @@ import { InventoryManager } from "@engine/managers/InventoryManager";
 import { ResourceLoader } from "@core/loaders/ResourceLoader";
 import { ResourceTypes } from "@core/resource/ResourceTypes";
 import { TwoDAObject } from "@core/resource/TwoDAObject";
-import { isLeaderUsableItem } from "@engine/menu/action-menu-usable";
+import { isLeaderUsableItem } from "@engine/menu/actionMenuUsable";
 import type { Creature } from "@engine/module/Creature";
 import type { Item } from "@engine/module/Item";
 import {
@@ -21,7 +21,7 @@ import {
   itemCreateRecipeVisible,
   readItemCreateRows,
   type CraftRecipeRow,
-} from "@engine/games/tsl-crafting";
+} from "@engine/games/tslCrafting";
 
 /** "Component Cost" / "Create New Items" / "Create Item" / "View Breakdown Items" */
 const TLK_BUY_COST = 0xbcf8;

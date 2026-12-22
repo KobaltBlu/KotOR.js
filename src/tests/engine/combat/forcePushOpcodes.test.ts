@@ -51,7 +51,7 @@ describe('Force Push port wiring', () => {
       srcPath('engine', 'effects', 'EffectSetStateInternal.ts'),
       'utf8'
     );
-    const helpers = fs.readFileSync(srcPath('engine', 'effects', 'set-state.ts'), 'utf8');
+    const helpers = fs.readFileSync(srcPath('engine', 'effects', 'setStateEffect.ts'), 'utf8');
     expect(helpers).toMatch(/FORCEPUSH:\s*return ModuleCreatureAmbientState\.PRONE_FORCE_PUSHED/);
     expect(src).toMatch(/aiStateMaskForSetState/);
     expect(src).toMatch(/stampForcePushAttackSummary/);
@@ -73,7 +73,7 @@ describe('Force Push port wiring', () => {
       'utf8'
     );
     const helpers = fs.readFileSync(
-      srcPath('engine', 'effects', 'set-state.ts'),
+      srcPath('engine', 'effects', 'setStateEffect.ts'),
       'utf8'
     );
     expect(helpers).toMatch(/SET_STATE_OUTER_AI_STATE_MASK = 0xfeff/);

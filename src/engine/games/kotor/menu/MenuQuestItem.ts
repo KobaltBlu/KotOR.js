@@ -8,7 +8,7 @@ import {
   checkInventoryFilter,
   type InventoryListNode,
   unwrapInventoryListNode,
-} from "@engine/games/inventory-menu-utils";
+} from "@engine/games/inventoryMenu";
 
 /**
  * MenuQuestItem class.

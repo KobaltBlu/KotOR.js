@@ -7,7 +7,7 @@ import { JournalCategory } from "@engine/world/JournalCategory";
 import { JournalEntry } from "@engine/world/JournalEntry";
 import { UIIconTimerType } from "@engine/enums/engine/UIIconTimerType";
 import { GameState } from "@engine/runtime/GameState";
-import { StatusUpdate } from "@engine/rules/statusSummary";
+import { StatusUpdate } from "@engine/rules/StatusSummary";
 import { ModuleCalendar } from "@engine/module/ModuleCalendar";
 import { GameEngineType } from "@core/enums/engine";
 

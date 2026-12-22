@@ -5,7 +5,7 @@ import { OdysseyModelNodeMesh } from "@engine/odyssey/OdysseyModelNodeMesh";
 import type { OdysseyModelNode } from "@engine/odyssey/OdysseyModelNode";
 import type { OdysseyModel } from "@engine/odyssey/OdysseyModel";
 import { OdysseyModelUtility } from "@engine/odyssey/OdysseyModelUtility";
-import { readMdxInterleavedFloats } from "@engine/odyssey/binary/OdysseyModelMdxAttributeReader";
+import { readMdxInterleavedFloats } from "@engine/odyssey/binary/odysseyModelMdxAttributeReader";
 
 /**
  * OdysseyModelNodeSkin class.

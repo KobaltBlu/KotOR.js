@@ -1,5 +1,5 @@
 import { ModuleCreatureAnimState } from "@core/enums/module/ModuleCreatureAnimState";
-import { ItemTypeCategory } from "@engine/menu/action-menu-usable-pure";
+import { ItemTypeCategory } from "@engine/menu/actionMenuItemRules";
 import {
   GRENADE_PAUSE_MS,
   canPlayGrenadeThrowAnim,

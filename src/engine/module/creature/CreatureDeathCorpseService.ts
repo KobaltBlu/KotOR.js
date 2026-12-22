@@ -16,7 +16,7 @@ import type { Item } from '@engine/module/Item';
 import { GameObject } from '@engine/module/GameObject';
 import { isEncounter } from '@engine/module/guards/isEncounter';
 import { isPlaceable } from '@engine/module/guards/isPlaceable';
-import { applyDeathExperience } from '@engine/module/creature/death-experience';
+import { applyDeathExperience } from '@engine/module/creature/deathExperience';
 import {
   getDefaultRuntimeContext,
   type GameObjectRuntimeContext,

@@ -14,7 +14,7 @@ import {
   setCurrentInventoryFilter,
   type InventoryListNode,
   unwrapInventoryListNode,
-} from "@engine/games/inventory-menu-utils";
+} from "@engine/games/inventoryMenu";
 import { TLK_ITEM_USE_COMBAT_ROUND } from "@engine/module/Item";
 
 /** Tutorial window shown when the inventory opens. */

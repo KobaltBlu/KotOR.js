@@ -22,7 +22,7 @@ import { GUIPanelCoordFlags } from "@engine/gui/GUICoord";
 import type { GUIListBox } from "@engine/gui/GUIListBox";
 import type { GUISlider } from "@engine/gui/GUISlider";
 import { GUISliderDirection } from "@core/enums/gui/GUISliderDirection";
-import type { PadButton } from "@engine/controls/gamepad-glyphs";
+import type { PadButton } from "@engine/controls/gamepadGlyphs";
 import {
   pickBackButtonName,
   pickFirstInReadingOrder,

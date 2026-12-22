@@ -24,9 +24,9 @@ import {
   spellSubRadialSlot,
   type SkillFlowCreature,
   type SpellSubRadialFields,
-} from "@engine/games/abilities-menu-utils";
+} from "@engine/games/abilitiesMenu";
 import { guiTextPalette, K1_TEXT_PALETTE } from "@engine/gui/guiTextPalette";
-import { statBonusColour } from "@engine/games/character-menu-utils";
+import { statBonusColour } from "@engine/games/characterMenu";
 
 export type { SkillFlowCreature, SpellSubRadialFields };
 
@@ -61,7 +61,7 @@ const TUTORIAL_POWERS = 38;
  * @license {@link https://www.gnu.org/licenses/gpl-3.0.txt|GPLv3}
  */
 export class MenuAbilities extends GameMenu {
-  /** @deprecated Prefer abilities-menu-utils; kept for call-site compatibility. */
+  /** @deprecated Prefer abilitiesMenu; kept for call-site compatibility. */
   static featChainDepth = featChainDepth;
   static buildSortedFeatIds = buildSortedFeatIds;
   static createInGameFeatChart = createInGameFeatChart;

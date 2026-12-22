@@ -19,7 +19,7 @@ import { GUIControlEventFactory } from "@engine/gui/GUIControlEventFactory";
 import { Keyboard } from "@engine/controls/Keyboard";
 import { GamePad } from "@engine/controls/GamePad";
 import { actionPanelButtonName, shouldRestorePadActionHighlight } from "@engine/controls/padActionHighlight";
-import { resolvePadFamily } from "@engine/controls/gamepad-glyphs";
+import { resolvePadFamily } from "@engine/controls/gamepadGlyphs";
 import { setPadInputActive, setTouchInputActive } from "@engine/controls/padActiveInput";
 import { setPadTextFamily } from "@engine/controls/padKeyName";
 import { computePrompts, GamepadPromptBar, type GamepadPromptContext } from "@engine/controls/GamepadPrompts";
@@ -38,8 +38,8 @@ import {
   createPlayerCamRelativeState,
   setPlayerAxes,
   applyStickAxes,
-} from "@engine/controls/player-cam-relative-control";
-import { hasCancellableOrders } from "@engine/controls/held-movement";
+} from "@engine/controls/playerCamRelativeControl";
+import { hasCancellableOrders } from "@engine/controls/heldMovement";
 import { EventManager } from "@engine/managers/EventManager";
 import type { Creature } from "@engine/module/Creature";
 import { ActionType } from "@core/enums/actions/ActionType";

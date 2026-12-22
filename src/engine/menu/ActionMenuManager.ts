@@ -23,7 +23,7 @@ import {
   isPlaceableTargetUseItem,
   isSecuritySpikeItem,
   isUsableItemActive,
-} from "@engine/menu/action-menu-usable";
+} from "@engine/menu/actionMenuUsable";
 import { shouldShowCounterSpellAction } from "@engine/combat/spellCastGates";
 import { isCreature } from "@engine/module/guards/isCreature";
 

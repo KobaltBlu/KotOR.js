@@ -25,14 +25,14 @@ import { FeebackMessageColor } from "@engine/enums/engine/FeedbackMessageColor";
 import { PazaakCards } from "@core/enums/minigames/PazaakCards";
 import { PazaakSideDeckSlots } from "@core/enums/minigames/PazaakSideDeckSlots";
 import { type SWPortrait } from "@engine/rules/SWPortrait";
-import { resolveCharGenAppearanceHead } from "@engine/rules/chargen-appearance";
+import { resolveCharGenAppearanceHead } from "@engine/rules/chargenAppearance";
 import { GameObjectConstant } from "@core/enums/module/GameObjectConstant";
 import { AILevel } from "@core/enums/module/AILevel";
 import { getPathPersonalSpace } from "@engine/combat/attackRange";
 import { partyFollowPath } from "@engine/pathfinding/PartyFollowPath";
 import { findOpenWalkLocation } from "@engine/pathfinding/openWalkLocation";
 import { hasWalkLineClear } from "@engine/pathfinding/walkLineClear";
-import { computeJoinPosition } from "@engine/managers/party-join-placement";
+import { computeJoinPosition } from "@engine/managers/partyJoinPlacement";
 import { SaveLoadAudit } from "@engine/save/SaveLoadAudit";
 import { CreatureClass } from "@engine/combat/CreatureClass";
 import { TalentFeat } from "@engine/talents/TalentFeat";
@@ -45,7 +45,7 @@ import { TalentSkillSerializer } from "@engine/module/serialization/TalentSkillS
 import { isCreature } from "@engine/module/guards/isCreature";
 import { GameEffectDurationType } from "@core/enums/effects/GameEffectDurationType";
 import { isAutoLevelUpNPCs } from "@engine/controls/gameplayOptions";
-import { StatusUpdate } from "@engine/rules/statusSummary";
+import { StatusUpdate } from "@engine/rules/StatusSummary";
 import { availableCatchUp, experienceMultiplier, FEAT_MENTOR, GENERAL_XP_ROW_TAG, mentorBonusRate, readPercentXP, scaledExperience, spawnCatchUp } from "@engine/rules/partyExperience";
 
 /** Force-power labels resolved against spells.2da for the combat-test PC. */

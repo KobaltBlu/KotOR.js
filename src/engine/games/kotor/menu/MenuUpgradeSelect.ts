@@ -10,7 +10,7 @@ import {
   getFirstAvailableCategory,
   getUpgradableType,
   type UpgradeCategoryKey,
-} from "@engine/games/item-upgrade-utils";
+} from "@engine/games/itemUpgrade";
 
 /**
  * MenuUpgradeSelect class.

@@ -17,7 +17,7 @@ import {
   paceToDisplay,
   runUpdateTick,
   uncappedYieldMs,
-} from '@engine/runtime/updateLoopSchedule';
+} from '@engine/runtime/UpdateLoopSchedule';
 
 function polyfillAnimationFrame(): void {
   if(typeof globalThis.requestAnimationFrame === 'function') return;

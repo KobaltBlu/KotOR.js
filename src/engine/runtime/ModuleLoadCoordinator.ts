@@ -9,7 +9,7 @@ import { ResourceLoader, TextureLoader } from "@engine/loaders";
 import { SaveGame } from "@engine/save/SaveGame";
 import { consumeAreaTransitionLoadBackground } from "@engine/movement/areaTransitionBmp";
 import { ModuleSaveTable } from "@engine/save/ModuleSaveTable";
-import { planPostLoadRevealFade } from "@engine/runtime/post-load-reveal-fade";
+import { planPostLoadRevealFade } from "@engine/runtime/postLoadRevealFade";
 import { EngineModeController } from "@engine/runtime/EngineModeController";
 import { ModulePlayEntrySequence } from "@engine/runtime/ModulePlayEntrySequence";
 import { MotionBlurController } from "@engine/render/MotionBlurController";

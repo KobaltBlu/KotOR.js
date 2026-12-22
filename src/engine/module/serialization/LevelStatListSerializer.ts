@@ -6,7 +6,7 @@ import {
   LevelUpAbilityIndex,
   createEmptyLevelStatRecord,
   type LevelStatRecord,
-} from '@engine/rules/level-up';
+} from '@engine/rules/levelUp';
 import type { GffRoot } from '@engine/module/serialization/types';
 
 /**

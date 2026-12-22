@@ -1,5 +1,5 @@
 import { describe, expect, it } from '@jest/globals';
-import { animatedRoomNodes, isRoomLoopClip, roomHasEmitters, roomHasReferences } from "@engine/render/gpu/GpuRoomAnimation";
+import { animatedRoomNodes, isRoomLoopClip, roomHasEmitters, roomHasReferences } from "@engine/render/gpu/gpuRoomAnimation";
 import { OdysseyModelNodeType } from "@core/enums/odyssey/OdysseyModelNodeType";
 
 const node = (name: string, nodeType: number, children: any[] = []) => ({ name, nodeType, children });

@@ -36,7 +36,7 @@ import {
 } from "@engine/combat/rangedImpactVfx";
 import { hasVisualLos } from "@engine/pathfinding/visualLos";
 import { GameState } from "@engine/runtime/GameState";
-import { getAttackEffectBonus } from "@engine/effects/effect-bonuses";
+import { getAttackEffectBonus } from "@engine/effects/effectBonuses";
 import { AutoPauseState } from "@engine/enums/engine/AutoPauseState";
 import { GFFField } from "@core/resource/GFFField";
 import { GFFDataType } from "@core/enums/resource/GFFDataType";

@@ -64,7 +64,7 @@ describe('K2 SetState subtypes 0x0E / 0x10–0x13', () => {
 
   it('immunities cover knockdown / droid confused / mind trick', () => {
     const src = fs.readFileSync(
-      srcPath('engine', 'effects', 'set-state.ts'),
+      srcPath('engine', 'effects', 'setStateEffect.ts'),
       'utf8'
     );
     expect(src).toMatch(/IMMUNITY_KNOCKDOWN/);

@@ -25,7 +25,7 @@ import { isGrenadeItemType } from "@engine/combat/itemCastGrenade";
 import { Vector3 } from "@math";
 
 import { isCreature } from "@engine/module/guards/isCreature";
-import { canFaceToward } from "@engine/module/facing-min-distance";
+import { canFaceToward } from "@engine/module/facingMinDistance";
 
 /** item-cast action SendFeedbackMessage when uses left == 0. */
 const FEEDBACK_ITEM_NO_USES = 0x17;

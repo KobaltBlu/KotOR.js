@@ -11,7 +11,7 @@ import {
   isSkillBlockedForCreature,
   STRREF_CLASS_SKILL,
   STRREF_CROSS_CLASS_SKILL,
-} from "@engine/rules/skill-points";
+} from "@engine/rules/skillPoints";
 import { SkillType } from "@core/enums/nwscript/SkillType";
 import { applyLevelUpTitle } from "@engine/games/kotor/menu/levelUpTitle";
 import { guiTextPalette, rgbArgs, type GUIRGB } from "@engine/gui/guiTextPalette";

@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from "@jest/globals";
 import { Matrix4, Sphere, Vector3 } from "@math";
 import { DebugDraw, DebugDrawChannel } from "@engine/debug/DebugDraw";
-import { debugSolidMarkers, isDebugSolid } from "@engine/render/gpu/GpuDebugSolids";
+import { debugSolidMarkers, isDebugSolid } from "@engine/render/gpu/gpuDebugSolids";
 
 describe("DebugDraw solids on WebGPU", () => {
   afterEach(() => {

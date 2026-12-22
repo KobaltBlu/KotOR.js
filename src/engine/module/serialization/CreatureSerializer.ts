@@ -49,7 +49,7 @@ import {
 } from '@engine/module/serialization/PartyFollowInfoSerializer';
 import { LevelStatListSerializer } from '@engine/module/serialization/LevelStatListSerializer';
 import { NestedItemListSerializer } from '@engine/module/serialization/NestedItemListSerializer';
-import { blueprintMaxHitPoints } from '@engine/rules/hit-point-bonus';
+import { blueprintMaxHitPoints } from '@engine/rules/hitPointBonus';
 import { GameEngineType } from '@core/enums/engine';
 
 /**

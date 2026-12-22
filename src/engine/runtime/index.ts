@@ -1,7 +1,7 @@
 export * from "@engine/runtime/GameState";
 export * from "@engine/runtime/GameStateEvents";
 export * from "@engine/runtime/GameLoop";
-export * from "@engine/runtime/updateLoopSchedule";
+export * from "@engine/runtime/UpdateLoopSchedule";
 export * from "@engine/runtime/GameRuntimeBootstrap";
 export * from "@engine/runtime/EngineModeController";
 export * from "@engine/runtime/EngineDebugController";
@@ -9,7 +9,7 @@ export * from "@engine/runtime/EngineContext";
 export * from "@engine/runtime/ViewportController";
 export * from "@engine/runtime/AIScheduler";
 export * from "@engine/runtime/LoadingScreen";
-export * from "@engine/runtime/post-load-reveal-fade";
+export * from "@engine/runtime/postLoadRevealFade";
 export * from "@engine/runtime/ModuleLoadCoordinator";
 export * from "@engine/runtime/ModulePlayEntrySequence";
 export * from "@engine/runtime/INIConfig";

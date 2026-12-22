@@ -1,7 +1,7 @@
 import { CombatRound } from "@engine/combat/CombatRound";
 import { type CreatureClass } from "@engine/combat/CreatureClass";
 import { EffectACDecrease, EffectSetState } from "@engine/effects";
-import { isSetStateImmune } from "@engine/effects/set-state";
+import { isSetStateImmune } from "@engine/effects/setStateEffect";
 import { CombatFeatType } from "@core/enums/combat/CombatFeatType";
 import { TalentObjectType } from "@engine/enums/engine";
 import { GameEffectDurationType } from "@core/enums/effects";

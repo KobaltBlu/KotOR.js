@@ -1,7 +1,7 @@
 import { Box3, MathUtils, Vector2, Vector3 } from "@math";
 import { GpuOdysseyModel } from "@engine/render/gpu/GpuOdysseyModel";
 import EngineLocation from "@engine/runtime/EngineLocation";
-import { playVisualAreaEffect } from "@engine/effects/play-visual-area-effect";
+import { playVisualAreaEffect } from "@engine/effects/visualAreaEffect";
 import { AttackResult } from "@core/enums/combat/AttackResult";
 import { ActionParameterType } from "@core/enums/actions/ActionParameterType";
 import { ActionType } from "@core/enums/actions/ActionType";
@@ -44,11 +44,11 @@ import {
   versusAlignmentEffect,
   versusRacialTypeEffect,
   versusTrapEffect,
-} from "@engine/nwscript/versus-effect";
+} from "@engine/nwscript/versusEffect";
 import { NWScriptDef } from "@core/nwscript/NWScriptDef";
-import { prepareStartConversation, isConversationActive } from "@engine/nwscript/start-conversation-clear";
-import { queueAssignCommand } from "@engine/nwscript/assign-command";
-import { isModuleSignalTarget, moduleLocalTarget } from "@engine/nwscript/module-signal";
+import { prepareStartConversation, isConversationActive } from "@engine/nwscript/startConversation";
+import { queueAssignCommand } from "@engine/nwscript/assignCommand";
+import { isModuleSignalTarget, moduleLocalTarget } from "@engine/nwscript/moduleSignal";
 import { NWScriptDataType } from "@core/enums/nwscript/NWScriptDataType";
 import { EngineMode } from "@engine/enums/engine/EngineMode";
 import { GameEngineType } from "@core/enums/engine/GameEngineType";
@@ -81,7 +81,7 @@ import { NWScriptEventType } from "@core/enums/nwscript/NWScriptEventType";
 import { CreatureClassType } from "@core/enums/nwscript/CreatureClassType";
 import { TalkVolume } from "@engine/enums/engine/TalkVolume";
 import { FeebackMessageColor } from "@engine/enums/engine/FeedbackMessageColor";
-import { hasImmunityType } from "@engine/effects/haste-slow";
+import { hasImmunityType } from "@engine/effects/hasteSlow";
 import { GameOverManager } from "@engine/managers/GameOverManager";
 import { setAreaTransitionBMP } from "@engine/movement/areaTransitionBmp";
 import { setCreatureFormation } from "@engine/pathfinding/partyFormation";
@@ -91,10 +91,10 @@ import type { MiniGameGunBank } from "@engine/module/minigame/MiniGameGunBank";
 import { isArea } from "@engine/module/guards/isArea";
 import { isAreaOfEffect } from "@engine/module/guards/isAreaOfEffect";
 import { isCreature } from "@engine/module/guards/isCreature";
-import { adjustReputationForScript } from "@engine/nwscript/adjust-reputation";
-import { cancelCombatForScript } from "@engine/nwscript/cancel-combat";
+import { adjustReputationForScript } from "@engine/nwscript/adjustReputation";
+import { cancelCombatForScript } from "@engine/nwscript/cancelCombat";
 import { isDoor } from "@engine/module/guards/isDoor";
-import { isObjectActionPossible } from "@engine/nwscript/object-action-possible";
+import { isObjectActionPossible } from "@engine/nwscript/objectActionPossible";
 import { isEncounter } from "@engine/module/guards/isEncounter";
 import { isItem } from "@engine/module/guards/isItem";
 import { isMGEnemy } from "@engine/module/guards/isMGEnemy";
@@ -108,12 +108,12 @@ import { isSaveCapable } from "@engine/module/guards/isSaveCapable";
 import { isSound } from "@engine/module/guards/isSound";
 import { isStore } from "@engine/module/guards/isStore";
 import { isTrigger } from "@engine/module/guards/isTrigger";
-import { getStandardFaction } from "@engine/nwscript/get-standard-faction";
+import { getStandardFaction } from "@engine/nwscript/standardFaction";
 import { isWaypoint } from "@engine/module/guards/isWaypoint";
 import { EngineModeController } from '@engine/runtime/EngineModeController';
 import { ModuleLoadCoordinator } from '@engine/runtime/ModuleLoadCoordinator';
 import { MotionBlurController } from '@engine/render/MotionBlurController';
-import { StatusUpdate } from '@engine/rules/statusSummary';
+import { StatusUpdate } from '@engine/rules/StatusSummary';
 
 /**
  * Resolve a gun bank on a MG player/enemy by index (SWMG gun-bank ops).

@@ -32,7 +32,7 @@ import type { IAreaPresentation } from "@engine/interface/module/IAreaPresentati
 import { TextureLoader } from "@engine/loaders";
 import { IAreaAudioProperties } from "@core/interface/area/IAreaAudioProperties";
 import { AudioEngine } from "@engine/audio";
-import { disposeAreaEffects } from "@engine/module/area/dispose-area-effects";
+import { disposeAreaEffects } from "@engine/module/area/areaEffectDisposal";
 import { AREA_MUSIC_FADE_MS, AMBIENT_SOUND_FADE_MS } from "@engine/audio/AudioEngine";
 import { GameObjectType } from "@core/enums/module/GameObjectType";
 import { GameObjectConstant } from "@core/enums/module/GameObjectConstant";

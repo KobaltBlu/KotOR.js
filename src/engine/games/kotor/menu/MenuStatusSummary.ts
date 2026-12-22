@@ -1,6 +1,6 @@
 import { GameMenu } from "@engine/gui";
 import type { GUILabel, GUIButton, GUIControl } from "@engine/gui";
-import { STATUS_ROW_COUNT, type StatusSummaryRow } from "@engine/rules/statusSummary";
+import { STATUS_ROW_COUNT, type StatusSummaryRow } from "@engine/rules/StatusSummary";
 
 /** Icon and description control names for each status row (null: not in this game's layout). */
 const ROW_CONTROLS: ReadonlyArray<[string, string]> = [

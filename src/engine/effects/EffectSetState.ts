@@ -7,7 +7,7 @@ import {
   isSetStateImmune,
   rebalanceSetState,
   SET_STATE_OUTER_AI_STATE_MASK,
-} from "@engine/effects/set-state";
+} from "@engine/effects/setStateEffect";
 
 import { isCreature } from "@engine/module/guards/isCreature";
 

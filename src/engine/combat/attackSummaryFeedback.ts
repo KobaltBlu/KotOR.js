@@ -3,7 +3,7 @@ import { FeebackMessageColor } from "@engine/enums/engine/FeedbackMessageColor";
 import type { Creature } from "@engine/module/Creature";
 import type { GameObject } from "@engine/module/GameObject";
 import type { TalentFeat } from "@engine/talents";
-import { formatTlkWithCustoms, tlkText } from "@engine/world/tlk-tokens";
+import { formatTlkWithCustoms, tlkText } from "@engine/world/tlkTokens";
 
 /**
  * TLK strrefs for SendAttackSummaryFeedback

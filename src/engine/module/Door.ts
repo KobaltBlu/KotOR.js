@@ -4,7 +4,7 @@ import { DebugDraw, DebugDrawChannel } from "@engine/debug/DebugDraw";
 import type { AreaRoom } from "@engine/module/area/AreaRoom";
 import { AudioEmitter } from "@engine/audio/AudioEmitter";
 import { GameState } from "@engine/runtime/GameState";
-import { findKeyForLock, removeUsedKey } from "@engine/module/lock-key";
+import { findKeyForLock, removeUsedKey } from "@engine/module/lockKey";
 import { getDefaultRuntimeContext } from "@engine/runtime/context";
 import { SSFType } from "@core/enums/resource/SSFType";
 import { NWScriptInstance } from "@engine/nwscript/NWScriptInstance";
@@ -62,17 +62,17 @@ import { invalidatePthStaticEdgeTable } from "@engine/pathfinding/pthStaticEdgeT
 import type { Creature } from "@engine/module/Creature";
 
 import { isCreature } from "@engine/module/guards/isCreature";
-import { getSavingThrowEffectBonus } from "@engine/effects/effect-bonuses";
+import { getSavingThrowEffectBonus } from "@engine/effects/effectBonuses";
 import { Dice } from "@core/utility/Dice";
 import { DiceType } from "@core/enums/combat/DiceType";
 import {
   combineSavingThrow,
   rollSavingThrow,
-} from "@engine/module/savingThrow/savingThrowMath";
+} from "@engine/module/saving-throw/savingThrowMath";
 import {
   logAlertzelkOnOpen,
   shouldLogAlertzelkOnOpen,
-} from "@engine/module/door/door-onopen-diagnostics";
+} from "@engine/module/door/doorOnOpenDiagnostics";
 import { ModuleLoadCoordinator } from '@engine/runtime/ModuleLoadCoordinator';
 import { DoorTransitionProximity } from "@engine/module/occupancy";
 

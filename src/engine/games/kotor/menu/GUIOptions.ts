@@ -8,7 +8,7 @@ import {
   setGuiControlExtent, setGuiControlId, setGuiControlTag, setGuiControlText, setGuiMoveTo,
 } from "@engine/gui/guiLayoutEdit";
 import { GUI_MOVETO_NONE_ID } from "@engine/gui/guiControlSchema";
-import { TouchHudMode, getTouchHudMode, setTouchHudMode } from "@engine/games/mobile-hud/touch-hud-setting";
+import { TouchHudMode, getTouchHudMode, setTouchHudMode } from "@engine/games/mobile-hud/touchHudSetting";
 import { SPACE_MENUS_DEFAULT, getSpaceMenus, setSpaceMenus } from "@engine/gui/spaceMenuSetting";
 import { SKIP_INTRO_DEFAULT, getSkipIntro, setSkipIntro } from "@engine/runtime/skipIntroSetting";
 import {

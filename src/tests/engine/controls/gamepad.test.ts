@@ -18,7 +18,7 @@ beforeAll(() => {
 import { GamePad, radialDeadZone, STICK_DEADZONE } from '@engine/controls/GamePad';
 import { KeyInput } from '@engine/controls/KeyInput';
 import { AnalogInput } from '@engine/controls/AnalogInput';
-import { detectPadFamily, glyphName, glyphSvg, resolvePadFamily } from '@engine/controls/gamepad-glyphs';
+import { detectPadFamily, glyphName, glyphSvg, resolvePadFamily } from '@engine/controls/gamepadGlyphs';
 import { computePrompts, layoutPromptBar, PROMPT_BAR } from '@engine/controls/GamepadPrompts';
 import { GamepadQuickMenu, layoutRadialMenu, QUICK_MENU_ENTRIES, quickMenuIcon, quickMenuLabel, radialAngle, radialEntryAt, stepQuickMenu } from '@engine/controls/GamepadQuickMenu';
 

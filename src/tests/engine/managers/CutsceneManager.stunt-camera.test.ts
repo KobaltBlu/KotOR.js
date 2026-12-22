@@ -75,7 +75,7 @@ jest.mock('@engine/controls/Mouse', () => ({ Mouse: {} }));
 jest.mock('@engine/managers/ResolutionManager', () => ({
   ResolutionManager: { addResolution: () => {} },
 }));
-jest.mock('@engine/render/aurora-camera-orientation', () => ({
+jest.mock('@engine/render/auroraCameraOrientation', () => ({
   auroraCameraLookOrientation: jest.fn(),
 }));
 jest.mock('@engine/render/gpu/GpuOdysseyModel', () => {

@@ -7,7 +7,7 @@ import {
   GpuFrameFence,
   MAX_GPU_FENCE_WAIT_MS,
   UpdateLoopArm,
-} from '@engine/runtime/updateLoopSchedule';
+} from '@engine/runtime/UpdateLoopSchedule';
 
 function polyfillAnimationFrame(): void {
   if(typeof globalThis.requestAnimationFrame === 'function') return;

@@ -6,7 +6,7 @@ import { TextSprite3DType } from "@engine/enums/engine/TextSprite3DType";
 import { TextSprite3D } from "@engine/render/TextSprite3D";
 import { GameState } from "@engine/runtime/GameState";
 import type { GameObject } from "@engine/module/GameObject";
-import { formatTlkWithCustoms } from "@engine/world/tlk-tokens";
+import { formatTlkWithCustoms } from "@engine/world/tlkTokens";
 
 /**
  * FeedbackMessageManager class.

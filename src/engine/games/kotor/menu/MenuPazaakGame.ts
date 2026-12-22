@@ -2,13 +2,13 @@ import type { PadControlGlyph } from "@engine/gui/GameMenu";
 import { PazaakTurnMode } from "@core/enums/minigames/PazaakTurnMode";
 import { PazaakHandSlots } from "@core/enums/minigames/PazaakHandSlots";
 import { PazaakTableSlots } from "@core/enums/minigames/PazaakTableSlots";
-import { PazaakTutorial } from "@engine/minigames/pazaak-tutorial";
+import { PazaakTutorial } from "@engine/minigames/PazaakTutorial";
 import { GameState } from "@engine/runtime/GameState";
 import { GameMenu } from "@engine/gui";
 import type { GUILabel, GUIButton, GUIControl } from "@engine/gui";
 import { PazaakTurnState } from "@core/enums/minigames/PazaakTurnState";
 import { PazaakCards } from "@core/enums/minigames/PazaakCards";
-import { isFlippablePazaakCard } from "@engine/minigames/pazaak-rules";
+import { isFlippablePazaakCard } from "@engine/minigames/pazaakRules";
 import { guiTextPalette, K1_TEXT_PALETTE, rgbArgs } from "@engine/gui/guiTextPalette";
 
 /** "Forfeit the game?" confirmation. */

@@ -12,7 +12,7 @@ import {
   shouldFailItemCastForNoUses,
 } from '@engine/combat/itemPropertyUses';
 import { ModuleItemProperty } from '@core/enums/module/ModuleItemProperty';
-import { ItemTypeCategory } from '@engine/menu/action-menu-usable-pure';
+import { ItemTypeCategory } from '@engine/menu/actionMenuItemRules';
 import { PerceptionMask } from '@engine/enums/engine/PerceptionMask';
 
 function prop(costValue: number, opts: { useable?: boolean; usesPerDay?: number } = {}){

@@ -11,7 +11,7 @@ import { LIPObject } from '@core/resource/LIPObject';
 import { Utility } from '@core/utility/Utility';
 import { LipSyncPlayer } from '@engine/audio/LipSyncPlayer';
 import { spawnWorldImpactVfx } from '@engine/combat/rangedImpactVfx';
-import { animForSetState, getActiveSetStateType } from '@engine/effects/set-state';
+import { animForSetState, getActiveSetStateType } from '@engine/effects/setStateEffect';
 import {
   isAnimation2DAFlagSet,
   isStationaryAnimation,
@@ -27,7 +27,7 @@ import {
   combatAnimationAttackKey,
   combatAnimationWeaponDigit,
   combatReactionClipDigit,
-} from '@engine/module/animation/combat-wield-digit';
+} from '@engine/module/animation/combatWieldDigit';
 import type { CreatureAnimationContext } from '@engine/module/animation/CreatureAnimationContext';
 import { resolveCreatureAnimation } from '@engine/module/animation/resolveCreatureAnimation';
 import {
@@ -36,7 +36,7 @@ import {
   endWorldSpaceAnimationPose,
   type WorldSpaceAnimationPose,
   isWorldDialogStuntAnimation,
-} from '@engine/module/animation/world-space-dialog-animation';
+} from '@engine/module/animation/worldSpaceDialogAnimation';
 import { resolveDebilitatedCreatureAnimation } from '@engine/module/animation/resolveDebilitatedCreatureAnimation';
 import {
   resolvePlaybackMode,

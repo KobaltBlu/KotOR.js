@@ -4,7 +4,7 @@ import { AudioPriorityGroup } from "@core/enums/audio/AudioPriorityGroup";
 import { AudioEngine } from "@engine/audio/AudioEngine";
 import { AudioLoader } from "@engine/audio/AudioLoader";
 import { AudioClock } from "@engine/audio/AudioClock";
-import { moveSource, onOtherContext, startSource, stopSourceAt } from "@engine/audio/AudioSourceTiming";
+import { moveSource, onOtherContext, startSource, stopSourceAt } from "@engine/audio/audioSourceTiming";
 import { GameState } from "@engine/runtime/GameState";
 import {
   getPathBlockageWeight,

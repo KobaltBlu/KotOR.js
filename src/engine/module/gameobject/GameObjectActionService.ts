@@ -8,7 +8,7 @@ import { EngineDebugType } from '@engine/enums/engine';
 import { resolveScriptAnimationConstant } from '@engine/module/animation/resolveScriptAnimationConstant';
 import type { GameObject } from '@engine/module/GameObject';
 import { isCreature } from '@engine/module/guards/isCreature';
-import { canFaceToward } from '@engine/module/facing-min-distance';
+import { canFaceToward } from '@engine/module/facingMinDistance';
 import { yawToward } from '@engine/movement/facing';
 import { ActionListSerializer } from '@engine/module/serialization/ActionListSerializer';
 import type { NWScriptInstance } from '@engine/nwscript/NWScriptInstance';

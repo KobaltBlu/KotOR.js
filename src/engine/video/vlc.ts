@@ -1,5 +1,5 @@
 import { BitReaderLE } from '@engine/video/BitReaderLE';
-import { bink_tree_bits, bink_tree_lens } from '@engine/video/binkdata';
+import { bink_tree_bits, bink_tree_lens } from '@engine/video/binkData';
 
 /**
  * VLC class.

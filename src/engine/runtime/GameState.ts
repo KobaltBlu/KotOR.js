@@ -23,7 +23,7 @@ import type { AudioEmitter } from "@engine/audio";
 import type { PerfStats } from "@engine/debug/PerfStats";
 
 import { INIConfig } from "@engine/runtime/INIConfig";
-import { UpdateLoopArm } from "@engine/runtime/updateLoopSchedule";
+import { UpdateLoopArm } from "@engine/runtime/UpdateLoopSchedule";
 import { GameLoop } from "@engine/runtime/GameLoop";
 import { GameRuntimeBootstrap } from "@engine/runtime/GameRuntimeBootstrap";
 import { GameStateEvents } from "@engine/runtime/GameStateEvents";

@@ -1,4 +1,4 @@
-import { glyphName, type PadButton, type PadFamily } from "@engine/controls/gamepad-glyphs";
+import { glyphName, type PadButton, type PadFamily } from "@engine/controls/gamepadGlyphs";
 
 /**
  * Names pad buttons in game text: a key token such as <Pause> reads as the

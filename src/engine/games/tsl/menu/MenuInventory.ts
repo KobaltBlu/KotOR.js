@@ -9,7 +9,7 @@ import {
   getCurrentInventoryFilter,
   setCurrentInventoryFilter,
   type InventoryListNode,
-} from "@engine/games/inventory-menu-utils";
+} from "@engine/games/inventoryMenu";
 
 /** COLOR_YELLOW for active K2 filter buttons. */
 const FILTER_COLOR_YELLOW = { r: 1, g: 1, b: 0 };

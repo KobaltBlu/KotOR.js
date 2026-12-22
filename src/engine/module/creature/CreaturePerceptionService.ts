@@ -13,7 +13,7 @@ import {
   DETECT_FLAG_TRUE_SEEING,
   DETECT_FLAG_ULTRA_VISION,
   getDetectFlags,
-} from '@engine/effects/effect-bonuses';
+} from '@engine/effects/effectBonuses';
 import { isCreatureBlind } from '@engine/effects/EffectBlindness';
 import type { EffectSanctuary } from '@engine/effects/EffectSanctuary';
 import { PerceptionMask } from '@engine/enums/engine/PerceptionMask';

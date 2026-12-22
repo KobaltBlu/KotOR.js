@@ -6,14 +6,14 @@ import { GUIFeatItem } from "@engine/games/kotor/gui/GUIFeatItem";
 import type { Creature } from "@engine/module/Creature";
 import { TalentFeat } from "@engine/talents";
 import { GameState } from "@engine/runtime/GameState";
-import { getBonusFeatPicksForLevel, getFeatPicksForLevel } from "@engine/rules/level-up";
+import { getBonusFeatPicksForLevel, getFeatPicksForLevel } from "@engine/rules/levelUp";
 import {
   type FeatChooser,
   featPickSlots,
   featPicksFit,
   featRequirementsMet,
   hasFeatPrereqs,
-} from "@engine/rules/feat-choice";
+} from "@engine/rules/featChoice";
 import {
   SkillFlowStatus,
   getFeatId as resolveFeatId,

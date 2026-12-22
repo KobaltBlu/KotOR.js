@@ -39,7 +39,7 @@ jest.mock('@engine/managers/FeedbackMessageManager', () => ({
     SendFeedbackMessage: (id: number) => { messages.push(`#${id}`); },
   },
 }));
-jest.mock('@engine/effects/haste-slow', () => ({ hasImmunityType: (c: any) => !!c.trapImmune }));
+jest.mock('@engine/effects/hasteSlow', () => ({ hasImmunityType: (c: any) => !!c.trapImmune }));
 for(const kind of ['Creature', 'Door', 'Placeable', 'Trigger']){
   jest.doMock(`@engine/module/guards/is${kind}`, () => ({ [`is${kind}`]: (o: any) => o?.kind === kind }));
 }

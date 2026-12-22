@@ -13,7 +13,7 @@ jest.mock('@engine/module/guards/isCreature', () => ({ isCreature: () => true })
 import {
   EDGE_ARROW_DOWN, EDGE_ARROW_LEFT, EDGE_ARROW_RIGHT, EDGE_ARROW_UP,
   getTargetMenuBounds, placeEdgeArrow, positionTargetMenu, TARGET_MENU_EDGE,
-} from '@engine/games/ingame-overlay-utils';
+} from '@engine/games/ingameOverlay';
 
 const VP_W = 1920, VP_H = 953;
 const gutters = { sideInset: 3, menuBarBottom: 35, pauseTop: 817 };

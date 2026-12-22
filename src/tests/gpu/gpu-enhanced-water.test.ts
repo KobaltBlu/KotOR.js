@@ -13,7 +13,7 @@ import { describe, expect, it } from "@jest/globals";
 import { Material, createShaderComposer } from "@gpu";
 import { TXI } from "@core/resource/TXI";
 import { applyWater } from "@engine/render/gpu/GpuModelBuilder";
-import { enhancedWaterActive, setEnhancedWater, setWaterFoam, setWaterRefraction, waterFoamActive, waterMaterialCount, waterRefractionActive } from "@engine/render/gpu/GpuWater";
+import { enhancedWaterActive, setEnhancedWater, setWaterFoam, setWaterRefraction, waterFoamActive, waterMaterialCount, waterRefractionActive } from "@engine/render/gpu/gpuWater";
 import { INI_ENHANCED_WATER, INI_WATER_FOAM, INI_WATER_REFRACTION, enhancedWaterEnabled, waterFoamEnabled, waterRefractionEnabled } from "@engine/render/gpu/enhancedWaterOption";
 import { ENHANCED_GRAPHICS_PRESETS, findEnhancedGraphicsOption } from "@engine/render/gpu/enhancedGraphicsOptions";
 import { ALL_ENHANCED, GRAPHICS_KEYS, ORIGINAL_GRAPHICS } from "@engine/machinima/graphicsOverrides";

@@ -8,7 +8,7 @@ import { GameEngineType } from "@core/enums/engine";
 import { EngineState, EngineMode } from "@engine/enums/engine";
 import { AudioEngineChannel } from "@core/enums/audio/AudioEngineChannel";
 import { ModuleSaveTable } from "@engine/save/ModuleSaveTable";
-import { GpuFrameFence, isVSyncEnabledRaw, paceToDisplay, runUpdateTick } from "@engine/runtime/updateLoopSchedule";
+import { GpuFrameFence, isVSyncEnabledRaw, paceToDisplay, runUpdateTick } from "@engine/runtime/UpdateLoopSchedule";
 import { GameDebuggerBridge } from "@engine/debug/GameDebuggerBridge";
 import { GpuAreaView } from "@engine/render/gpu/GpuAreaView";
 import { GpuOdysseyModel } from "@engine/render/gpu/GpuOdysseyModel";

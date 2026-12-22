@@ -32,7 +32,7 @@ import {
   type TargetMenuBounds,
   type TargetMenuGutters,
   type TargetMenuPoint,
-} from "@engine/games/ingame-overlay-utils";
+} from "@engine/games/ingameOverlay";
 import { MobileHud } from "@engine/games/mobile-hud/MobileHud";
 import { XboxHud } from "@engine/games/xbox-hud/XboxHud";
 import { GUINode } from "@engine/gui/GUINode";

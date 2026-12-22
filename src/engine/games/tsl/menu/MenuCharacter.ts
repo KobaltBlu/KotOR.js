@@ -8,7 +8,7 @@ import { OdysseyModel } from "@engine/odyssey";
 import { MenuCharacter as K1_MenuCharacter } from "@engine/games/kotor/menu/MenuCharacter";
 import type { Creature } from "@engine/module/Creature";
 import { GameEffectType } from "@core/enums/effects/GameEffectType";
-import { forceMasteryStrRef } from "@engine/games/character-menu-utils";
+import { forceMasteryStrRef } from "@engine/games/characterMenu";
 
 /**
  * MenuCharacter class.

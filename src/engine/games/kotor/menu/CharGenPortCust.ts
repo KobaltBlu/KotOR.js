@@ -10,7 +10,7 @@ import { charGenClasses } from "@engine/games/CharGenClasses";
 import {
   buildCharGenPortraitList,
   type CharGenPortraitEntry,
-} from "@engine/rules/chargen-appearance";
+} from "@engine/rules/chargenAppearance";
 import { GameState } from "@engine/runtime/GameState";
 
 /**

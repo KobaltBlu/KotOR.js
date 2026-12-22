@@ -14,7 +14,7 @@ jest.mock('@engine/nwscript/NWScriptSubroutine', () => ({ NWScriptSubroutine: cl
 
 import { NWScriptDataType } from '@core/enums/nwscript/NWScriptDataType';
 import { NWScriptStack } from '@engine/nwscript/NWScriptStack';
-import { CALL_STORE_STATE } from '@engine/nwscript/NWScriptInstructionSet';
+import { CALL_STORE_STATE } from '@engine/nwscript/nwscriptInstructionSet';
 
 function makeScript(globals: number[], locals: number[]){
   const stack = new NWScriptStack();

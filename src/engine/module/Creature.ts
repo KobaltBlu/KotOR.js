@@ -67,7 +67,7 @@ import { GameEffectDurationType } from "@core/enums/effects/GameEffectDurationTy
 import { SWBodyBag } from "@engine/rules/SWBodyBag";
 import {
   type LevelStatRecord,
-} from "@engine/rules/level-up";
+} from "@engine/rules/levelUp";
 import { SkillType } from "@core/enums/nwscript/SkillType";
 import type { InterAreaWaypoint } from "@engine/pathfinding/interAreaPath";
 import { buildPathAroundCreature } from "@engine/pathfinding/pathAroundCreature";
@@ -107,7 +107,7 @@ import {
   combatAnimationAttackKey,
   combatAnimationWeaponDigit,
   combatReactionClipDigit,
-} from "@engine/module/animation/combat-wield-digit";
+} from "@engine/module/animation/combatWieldDigit";
 import type { CreatureAnimationContext } from "@engine/module/animation/CreatureAnimationContext";
 import { resolveCreatureAnimation } from "@engine/module/animation/resolveCreatureAnimation";
 import { resolveDebilitatedCreatureAnimation } from "@engine/module/animation/resolveDebilitatedCreatureAnimation";
@@ -160,18 +160,18 @@ import {
   getDetectFlags,
   getForceResistanceBonus,
   getSavingThrowEffectBonus,
-} from "@engine/effects/effect-bonuses";
-import { hasImmunityType } from "@engine/effects/haste-slow";
+} from "@engine/effects/effectBonuses";
+import { hasImmunityType } from "@engine/effects/hasteSlow";
 import { isCreatureBlind } from "@engine/effects/EffectBlindness";
 import type { EffectSanctuary } from "@engine/effects/EffectSanctuary";
-import { getAbilityModifier } from "@engine/rules/skill-points";
+import { getAbilityModifier } from "@engine/rules/skillPoints";
 import { Dice } from "@core/utility/Dice";
 import { DiceType } from "@core/enums/combat/DiceType";
 import {
   combineSavingThrow,
   rollSavingThrow,
   savingThrowTypeToImmunity,
-} from "@engine/module/savingThrow/savingThrowMath";
+} from "@engine/module/saving-throw/savingThrowMath";
 import {
   getCreatureSpeedRates,
   coalesceDriveAnimRun,
@@ -205,7 +205,7 @@ import {
   playerStepAlongFacing,
   resolvePlayerDriveLimits,
   type PlayerCamRelativeState,
-} from "@engine/controls/player-cam-relative-control";
+} from "@engine/controls/playerCamRelativeControl";
 import { ClientCameraMode } from "@engine/enums/engine/ClientCameraMode";
 import {
   applyMobilityMovementBonus,
@@ -223,8 +223,8 @@ import { isEncounter } from "@engine/module/guards/isEncounter";
 import { isGameObject } from "@engine/module/guards/isGameObject";
 import { isPlaceable } from "@engine/module/guards/isPlaceable";
 import { isCombatMovementBlocked } from "@engine/controls/gameplayOptions";
-import { tickHeldMovement } from "@engine/controls/held-movement";
-import { canFaceToward } from "@engine/module/facing-min-distance";
+import { tickHeldMovement } from "@engine/controls/heldMovement";
+import { canFaceToward } from "@engine/module/facingMinDistance";
 import { creatureTurnStep } from "@engine/movement/facing";
 
 
