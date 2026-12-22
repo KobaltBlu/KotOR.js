@@ -4,13 +4,15 @@
  * A module's rooms copied under the project's own names: models renamed,
  * walkmeshes kept, and the layout, VIS and ARE pointed at the copies.
  */
-import { describe, expect, it } from '@jest/globals';
+import { describe, expect, it, jest } from '@jest/globals';
 import { GFFDataType } from '@core/enums/resource/GFFDataType';
 import { GFFField } from '@core/resource/GFFField';
 import { GFFObject } from '@core/resource/GFFObject';
 import { GFFStruct } from '@core/resource/GFFStruct';
 import { LYTObject } from '@core/resource/LYTObject';
 import { ResourceTypes } from '@core/resource/ResourceTypes';
+jest.mock('@apps/forge/KotOR', () => jest.requireActual('@engine/odyssey/edit/editRoomModel'));
+
 import { OdysseyModel } from '@engine/odyssey/OdysseyModel';
 import { copyModuleRooms, renameLeadingRoomNames } from '@apps/forge/module-editor/room/copyModuleRooms';
 import { buildTestModelBuffers } from '@/tests/helpers/testOdysseyModel';

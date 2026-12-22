@@ -12,12 +12,8 @@ import * as ts from "typescript";
 const ROOT = path.resolve(__dirname, "../../../..");
 /** The app code that ends up in the Forge bundle. */
 const FORGE_SOURCES = ["src/apps/forge", "src/apps/common", "src/apps/launcher"];
-/**
- * The debugger takes engine modules from the library the same way, except the
- * React map component it bundles itself (webpack/Debugger.js).
- */
-const DEBUGGER_SOURCES = ["src/apps/debugger", "src/engine/debug/inspect/TopDownMap.tsx"];
-const DEBUGGER_BUNDLED = "@engine/debug/inspect/TopDownMap";
+/** The debugger takes engine modules from the library the same way (webpack/Debugger.js). */
+const DEBUGGER_SOURCES = ["src/apps/debugger", "src/apps/common"];
 const ENGINE_IMPORT = /^@(core|engine)\//;
 
 interface EngineImport {
@@ -80,11 +76,10 @@ function libraryExports(): Set<string> {
   return new Set(checker.getExportsOfModule(symbol!).map((s) => s.name));
 }
 
-function missingExports(sources: string[], exported: Set<string>, bundled: string[] = []): string[] {
+function missingExports(sources: string[], exported: Set<string>): string[] {
   const imports = sources
     .flatMap((dir) => sourceFiles(path.join(ROOT, dir)))
-    .flatMap(engineValueImports)
-    .filter((entry) => !bundled.includes(entry.module));
+    .flatMap(engineValueImports);
   expect(imports.length).toBeGreaterThan(0);
   return imports
     .filter((entry) => !exported.has(entry.name))
@@ -102,6 +97,6 @@ describe("engine imports taken from the KotOR library", () => {
   });
 
   it("are all exported for the debugger", () => {
-    expect(missingExports(DEBUGGER_SOURCES, exported, [DEBUGGER_BUNDLED])).toEqual([]);
+    expect(missingExports(DEBUGGER_SOURCES, exported)).toEqual([]);
   });
 });

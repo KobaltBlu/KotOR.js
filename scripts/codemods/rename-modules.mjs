@@ -75,7 +75,9 @@ function respell(spec, fromFile, target) {
     const rel = path.posix.relative(path.posix.dirname(newFrom), to);
     return rel.startsWith('.') ? rel : `./${rel}`;
   }
-  const alias = Object.keys(ALIASES).find((a) => spec.startsWith(`${a}/`));
+  // A file that moves to another layer needs that layer's alias.
+  const written = Object.keys(ALIASES).find((a) => spec.startsWith(`${a}/`));
+  const alias = [written, ...Object.keys(ALIASES)].find((a) => to.startsWith(`${ALIASES[a]}/`));
   return alias + to.slice(ALIASES[alias].length);
 }
 

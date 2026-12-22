@@ -12,7 +12,7 @@
 import { GFFObject } from "@core/resource/GFFObject";
 import { LYTObject } from "@core/resource/LYTObject";
 import { ResourceTypes } from "@core/resource/ResourceTypes";
-import { editRoomModelFiles } from "@engine/odyssey/edit/editRoomModel";
+import { editRoomModelFiles } from "@apps/forge/KotOR";
 import { gameHasRoomModel, nextRoomName } from "@apps/forge/module-editor/room/roomNames";
 
 export interface ModuleRoomFiles {

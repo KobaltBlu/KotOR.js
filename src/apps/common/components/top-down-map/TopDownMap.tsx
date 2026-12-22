@@ -1,6 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import type { OverviewBounds, OverviewObjectKind, SceneMapPin } from "@engine/debug/inspect/runtimeSnapshots";
-import { OVERVIEW_PARTY_RING, OVERVIEW_PC_COLOR } from "@engine/debug/inspect/runtimeSnapshots";
 
 export interface TopDownMapProps {
   entries: SceneMapPin[];
@@ -10,6 +9,10 @@ export interface TopDownMapProps {
   onSelect: (entry: SceneMapPin | null) => void;
   /** Optional area map texture stretched to `bounds` (FlipY-encoded; top at maxY). */
   mapImage?: CanvasImageSource | null;
+  /** Marker colour of the player character. */
+  playerColor: string;
+  /** Ring and label colour of party members. */
+  partyRingColor: string;
 }
 
 const PAD = 12;
@@ -76,6 +79,8 @@ export const TopDownMap: React.FC<TopDownMapProps> = ({
   selectedId,
   onSelect,
   mapImage = null,
+  playerColor,
+  partyRingColor,
 }) => {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const wrapRef = useRef<HTMLDivElement>(null);
@@ -218,18 +223,18 @@ export const TopDownMap: React.FC<TopDownMapProps> = ({
         ctx.stroke();
 
         drawDiamond(ctx, sx, sy, r);
-        ctx.fillStyle = OVERVIEW_PC_COLOR;
+        ctx.fillStyle = playerColor;
         ctx.globalAlpha = 1;
         ctx.fill();
         ctx.strokeStyle = '#ffffff';
         ctx.lineWidth = 2.5;
         ctx.stroke();
 
-        ctx.strokeStyle = OVERVIEW_PC_COLOR;
+        ctx.strokeStyle = playerColor;
         ctx.lineWidth = 1.5;
         drawCrosshair(ctx, sx, sy, r);
 
-        ctx.fillStyle = OVERVIEW_PC_COLOR;
+        ctx.fillStyle = playerColor;
         ctx.font = `bold ${fontPx}px Lucida Sans Unicode, sans-serif`;
         ctx.fillText(`PC · ${e.label}`, sx + r + 5, sy + 4);
         return;
@@ -248,7 +253,7 @@ export const TopDownMap: React.FC<TopDownMapProps> = ({
         ctx.fillStyle = e.color;
         ctx.globalAlpha = 1;
         ctx.fill();
-        ctx.strokeStyle = OVERVIEW_PARTY_RING;
+        ctx.strokeStyle = partyRingColor;
         ctx.lineWidth = selected ? 3 : 2.25;
         ctx.stroke();
 
@@ -257,7 +262,7 @@ export const TopDownMap: React.FC<TopDownMapProps> = ({
         ctx.fillStyle = '#0a1620';
         ctx.fill();
 
-        ctx.fillStyle = OVERVIEW_PARTY_RING;
+        ctx.fillStyle = partyRingColor;
         ctx.font = `bold ${fontPx}px Lucida Sans Unicode, sans-serif`;
         ctx.fillText(e.label, sx + r + 5, sy + 4);
         return;
@@ -484,7 +489,7 @@ export const TopDownMap: React.FC<TopDownMapProps> = ({
       window.removeEventListener('keyup', onKeyUp);
       if(rafRef.current){ cancelAnimationFrame(rafRef.current); }
     };
-  }, [entries, filters, selectedId, onSelect, mapImage, applyZoomAt, clampPan, fitView, getBaseScale, scheduleDraw]);
+  }, [entries, filters, selectedId, onSelect, mapImage, playerColor, partyRingColor, applyZoomAt, clampPan, fitView, getBaseScale, scheduleDraw]);
 
   // Re-fit when bounds jump (module change); redraw when bounds/entries update
   useEffect(() => {
