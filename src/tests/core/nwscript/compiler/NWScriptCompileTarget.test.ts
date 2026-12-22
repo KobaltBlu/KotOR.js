@@ -16,7 +16,7 @@ import {
 import { NCSProgram } from '@core/nwscript/NCSProgram';
 import { NWScriptDecompiler } from '@core/nwscript/decompiler/NWScriptDecompiler';
 import { NWScriptDataType } from '@core/enums/nwscript/NWScriptDataType';
-import { runNcs, runStoredState, type MiniVmValue } from '@/tests/helpers/miniNcsVm';
+import { actionSignatures, runNcs, runStoredState, type MiniVmCall, type MiniVmOptions } from '@/tests/helpers/miniNcsVm';
 
 const PRINT_INTEGER = 0;
 const TOUCH = 1;
@@ -62,13 +62,13 @@ function compile(source: string, target: NWScriptCompileTarget): Uint8Array {
   return ncs;
 }
 
-const handleAction = (id: number, args: MiniVmValue[]): MiniVmValue | MiniVmValue[] | undefined => {
-  if (id === TOUCH) return args[0];
-  if (id === VECTOR) return [args[0], args[1], args[2]];
+const handleAction = (call: MiniVmCall) => {
+  if (call.id === TOUCH) return call.args[0] as number;
+  if (call.id === VECTOR) return call.args as [number, number, number];
   return undefined;
 };
-/** The action argument of DelayCommand is a stored state, not a stack cell. */
-const argCells = (id: number, argc: number) => (id === DELAY_COMMAND ? argc - 1 : argc);
+
+const vmOptions = (): MiniVmOptions => ({ actions: actionSignatures(actionTable.engine_actions), handler: handleAction });
 
 function summarize(result: ReturnType<typeof runNcs>) {
   return {
@@ -79,18 +79,18 @@ function summarize(result: ReturnType<typeof runNcs>) {
 }
 
 function run(source: string, target: NWScriptCompileTarget) {
-  return summarize(runNcs(compile(source, target), handleAction, argCells));
+  return summarize(runNcs(compile(source, target), vmOptions()));
 }
 
 /** Runs the script, then every DelayCommand it queued, in order. */
 function runWithDelays(source: string, target: NWScriptCompileTarget) {
   const ncs = compile(source, target);
-  const main = summarize(runNcs(ncs, handleAction, argCells));
+  const main = summarize(runNcs(ncs, vmOptions()));
   const delayed = main.calls
     .filter((c) => c.id === DELAY_COMMAND)
     .map((c) => {
       expect(c.state).toBeDefined();
-      return summarize(runStoredState(ncs, c.state!, handleAction, argCells));
+      return summarize(runStoredState(ncs, c.state!, vmOptions()));
     });
   return { main, delayed };
 }
