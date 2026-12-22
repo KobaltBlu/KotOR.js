@@ -18,7 +18,7 @@
     "build:electron": "node scripts/clean-build-dir.mjs dist-electron && cross-env NODE_ENV=production BUILD_TARGET=electron webpack && tsc --project tsconfig.electron.json --outDir dist-electron/electron --sourceMap false",
     "dev": "cross-env NODE_ENV=development webpack serve",
     "dev:kotor": "cross-env NODE_ENV=development WEBPACK_TARGET=kotor webpack serve",
-    "dev:game": "cross-env NODE_ENV=development WEBPACK_TARGET=kotor,game webpack serve",
+    "dev:game": "cross-env NODE_ENV=development WEBPACK_TARGET=kotor,game,debugger webpack serve",
     "dev:forge": "cross-env NODE_ENV=development WEBPACK_TARGET=kotor,forge webpack serve",
     "dev:launcher": "cross-env NODE_ENV=development WEBPACK_TARGET=kotor,launcher webpack serve",
     "dev:debugger": "cross-env NODE_ENV=development WEBPACK_TARGET=kotor,debugger webpack serve",

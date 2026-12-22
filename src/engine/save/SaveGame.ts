@@ -1,4 +1,5 @@
 import * as path from "path";
+import { findLastLoadedSave, lastLoadedSaveKey } from "@engine/save/lastLoadedSave";
 import { GFFObject } from "@core/resource/GFFObject";
 import { TextureLoader } from "@engine/loaders";
 import { OdysseyTexture } from "@engine/render/odyssey/OdysseyTexture";
@@ -120,6 +121,12 @@ export class SaveGame {
 
   /** Array of all loaded save games */
   static saves: SaveGame[] = [];
+
+  /** The save loaded last, while it still exists. */
+  static lastLoaded(): SaveGame | undefined {
+    return findLastLoadedSave(SaveGame.saves, localStorage.getItem(lastLoadedSaveKey(GameState.GameKey)));
+  }
+
   /** Base directory where save games are stored */
   static base_directory: string = 'Saves';
 
@@ -392,7 +399,7 @@ export class SaveGame {
    */
   async load(){
     await this.ensureNFO();
-    localStorage.setItem(`${GameState.GameKey}_last_save_id`, SaveGame.saves.indexOf(this).toString());
+    localStorage.setItem(lastLoadedSaveKey(GameState.GameKey), this.folderName);
     GameState.isLoadingSave = true;
     // The player's own game again: autosaves are back on.
     ModuleLoadCoordinator.skipAutoSave = false;

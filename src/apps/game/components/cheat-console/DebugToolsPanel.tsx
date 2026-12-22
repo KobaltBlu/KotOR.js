@@ -53,6 +53,9 @@ const DEFAULT_OPEN: Record<SectionId, boolean> = {
   touch: false,
 };
 
+/** Sections left open when the menu last closed, kept until the page reloads. */
+let rememberedSections: Record<SectionId, boolean> = DEFAULT_OPEN;
+
 function formatDebugLabel(label: string) {
   return label.replace(/_/g, ' ');
 }
@@ -95,6 +98,39 @@ const ConsoleToggle: React.FC<ConsoleToggleProps> = ({
   </button>
 );
 
+interface NumberFieldProps {
+  id: string;
+  className: string;
+  value: number;
+  onCommit: (value: number) => void;
+  min?: number;
+  max?: number;
+  step?: number | 'any';
+  disabled?: boolean;
+}
+
+/**
+ * A number field that keeps what is typed while it has focus, so it can be
+ * cleared and retyped. Each finite number is passed on as it is typed; on
+ * blur the field shows the current value again.
+ */
+const NumberField: React.FC<NumberFieldProps> = ({ value, onCommit, ...rest }) => {
+  const [draft, setDraft] = useState<string | null>(null);
+  return (
+    <input
+      {...rest}
+      type="number"
+      value={draft ?? String(value)}
+      onChange={(e) => {
+        setDraft(e.target.value);
+        const next = parseFloat(e.target.value);
+        if(Number.isFinite(next)){ onCommit(next); }
+      }}
+      onBlur={() => setDraft(null)}
+    />
+  );
+};
+
 interface CollapsibleSectionProps {
   id: SectionId;
   title: string;
@@ -133,7 +169,7 @@ export const DebugToolsPanel: React.FC = () => {
   const [appState] = appContext.appState;
   const [, setShowCheatConsole] = appContext.showCheatConsole;
   const [debugTick, setDebugTick] = useState(0);
-  const [openSections, setOpenSections] = useState<Record<SectionId, boolean>>(DEFAULT_OPEN);
+  const [openSections, setOpenSections] = useState<Record<SectionId, boolean>>(() => rememberedSections);
   const [modules, setModules] = useState<string[]>([]);
   const [modulesLoading, setModulesLoading] = useState(false);
   const [modulesLoaded, setModulesLoaded] = useState(false);
@@ -171,7 +207,7 @@ export const DebugToolsPanel: React.FC = () => {
   const bumpDebug = () => setDebugTick((t) => t + 1);
 
   const onToggleSection = (id: SectionId) => {
-    setOpenSections((prev) => ({ ...prev, [id]: !prev[id] }));
+    setOpenSections((prev) => rememberedSections = { ...prev, [id]: !prev[id] });
   };
 
   const onClose = () => {
@@ -254,6 +290,7 @@ export const DebugToolsPanel: React.FC = () => {
   const pcDamageScale = KotOR.GameState.DEBUG_PC_DAMAGE_SCALE;
   const floatyAllAttackers = KotOR.GameState.DEBUG_COMBAT_FLOATY_ALL_ATTACKERS;
   const shipBuild = KotOR.GameState.shipBuild;
+  const lastSave = KotOR.SaveGame.lastLoaded();
 
   return (
     <div className="debug-tools-panel">
@@ -279,7 +316,13 @@ export const DebugToolsPanel: React.FC = () => {
             <button type="button" className="console-btn console-btn-small" onClick={onTogglePerformanceMonitor}>
               Toggle Stats
             </button>
-            <button type="button" className="console-btn console-btn-small" onClick={onReloadLastSave}>
+            <button
+              type="button"
+              className="console-btn console-btn-small"
+              onClick={onReloadLastSave}
+              disabled={!lastSave}
+              title={lastSave ? `Load ${lastSave.folderName} again` : 'No save has been loaded yet'}
+            >
               Reload Last Save
             </button>
           </div>
@@ -387,16 +430,15 @@ export const DebugToolsPanel: React.FC = () => {
             <label className="console-submenu-label" htmlFor="pc-damage-scale">
               PC Damage Scale
             </label>
-            <input
+            <NumberField
               id="pc-damage-scale"
               className="console-number-input"
-              type="number"
               min={0}
               max={10}
               step={0.05}
               value={pcDamageScale}
               disabled={!cheats}
-              onChange={(e) => onSetPcDamageScale(parseFloat(e.target.value))}
+              onCommit={onSetPcDamageScale}
             />
           </div>
           <div className="debug-tools-btn-row">
@@ -447,13 +489,12 @@ export const DebugToolsPanel: React.FC = () => {
                 <label className="console-submenu-label" htmlFor={`lighting-${key}`} title={key}>
                   {key}
                 </label>
-                <input
+                <NumberField
                   id={`lighting-${key}`}
                   className="console-number-input console-number-input-wide"
-                  type="number"
                   step="any"
                   value={KotOR.OdysseyLightingDebug.get(key)}
-                  onChange={(e) => onSetLightingDebug(key, parseFloat(e.target.value))}
+                  onCommit={(value) => onSetLightingDebug(key, value)}
                 />
               </div>
             ))}
