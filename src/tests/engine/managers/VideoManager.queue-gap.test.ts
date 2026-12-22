@@ -22,6 +22,7 @@ describe("VideoManager between queued movies", () => {
   beforeEach(() => {
     restore.mockClear();
     (GameState as any).Mode = EngineMode.MOVIE;
+    (GameState as any).loadingBehindIntro = false;
     VideoManager.movieQueue = [];
     (VideoManager as any).movieFrame = { visible: true };
   });
@@ -35,5 +36,12 @@ describe("VideoManager between queued movies", () => {
   it("restores the previous mode after the last movie", () => {
     VideoManager.stopMovie();
     expect(restore).toHaveBeenCalledTimes(1);
+  });
+
+  it("stays in movie mode when the intro is skipped before the menus have loaded", () => {
+    GameState.loadingBehindIntro = true;
+    VideoManager.currentMovie = { name: "legal", skippable: true };
+    VideoManager.skipMovie();
+    expect(restore).not.toHaveBeenCalled();
   });
 });
