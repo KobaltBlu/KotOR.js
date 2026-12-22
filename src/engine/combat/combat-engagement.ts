@@ -73,15 +73,21 @@ function isLivingCombatOid(
  * UpdateCombatMode living-target checks (attack / spell / sticky oid).
  * Corpses fail GetDead and do not keep client combat mode active.
  */
-export function hasLivingCombatTarget(creature: ClientCombatModeCreature | undefined | null): boolean {
+export function hasLivingCombatTarget(
+  creature: ClientCombatModeCreature | undefined | null,
+  { ignoreSelfSpellTarget = false }: { ignoreSelfSpellTarget?: boolean } = {}
+): boolean {
   if(!creature?.combatData){
     return false;
   }
   const data = creature.combatData;
+  // Both games: a spell aimed at yourself (a medpac, a self buff) never turns
+  // combat mode on; it only keeps it on once something else did.
+  const spellTarget = (target: unknown) => !(ignoreSelfSpellTarget && target === creature) && isLivingCombatOid(target as any);
   if(isLivingCombatOid(data.lastAttackTarget)) return true;
   if(isLivingCombatOid(data.lastAttemptedAttackTarget)) return true;
-  if(isLivingCombatOid(data.lastSpellTarget)) return true;
-  if(isLivingCombatOid(data.lastAttemptedSpellTarget)) return true;
+  if(spellTarget(data.lastSpellTarget)) return true;
+  if(spellTarget(data.lastAttemptedSpellTarget)) return true;
   if(isLivingCombatOid(creature.combatRound?.attackTarget)) return true;
   if(isLivingCombatOid(creature.combatRound?.newAttackTarget)) return true;
   return false;
@@ -117,7 +123,9 @@ export function updateClientCombatMode(
   if(!creature){
     return;
   }
-  if(hasLivingCombatTarget(creature)){
+  if(creature.clientCombatMode
+    ? hasLivingCombatTarget(creature)
+    : hasLivingCombatTarget(creature, { ignoreSelfSpellTarget: true })){
     setClientCombatMode(creature, true);
     return;
   }
