@@ -59,9 +59,13 @@ describe("container screen give", () => {
   // The container menu needs the GUI stack; check the give path signals the placeable.
   const fs = require("fs") as typeof import("fs");
   const { srcPath } = require("@/tests/helpers/paths");
-  it("giveItem signals ADDED on the placeable", () => {
+  it("giveItem signals ADDED on the placeable with the stack it holds", () => {
     const src: string = fs.readFileSync(srcPath("engine", "games", "kotor", "menu", "MenuContainer.ts"), "utf8");
     const body = src.match(/\n {2}giveItem\(item: Item\)\{[\s\S]*?\n {2}\}/)?.[0] ?? "";
-    expect(body).toMatch(/signalInventoryDisturbed\(InventoryDisturbType\.ADDED, donated, /);
+    // The disturbed item is the stack the container now holds (a donation can
+    // merge into one already there), so a script that destroys it takes it
+    // out of the container.
+    expect(body).toMatch(/const stored = this\.container\.addItem\(donated\) \|\| donated;/);
+    expect(body).toMatch(/signalInventoryDisturbed\(InventoryDisturbType\.ADDED, stored, /);
   });
 });

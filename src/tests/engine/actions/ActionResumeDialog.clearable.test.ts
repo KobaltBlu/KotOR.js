@@ -3,30 +3,31 @@
  * @jest-environment node
  */
 import { describe, expect, it } from "@jest/globals";
-import * as fs from "fs";
-import { srcPath } from "@/tests/helpers/paths";
+import { ActionType } from "@core/enums/actions/ActionType";
+import { ActionPauseDialog } from "@engine/actions/ActionPauseDialog";
+import { ActionResumeDialog } from "@engine/actions/ActionResumeDialog";
+import { GameObjectActionService } from "@engine/module/gameobject/GameObjectActionService";
+
+function makeHost(queue: any[]): any {
+  const actionQueue: any = queue;
+  actionQueue.clear = () => { actionQueue.length = 0; };
+  return { actionQueue, setComputedPath: () => {} };
+}
 
 describe("dialog control action clearability", () => {
-  it("marks Pause/Resume unclearable and ClearAllActions keeps Wait/Resume types", () => {
+  it("ClearAllActions(1) keeps a conversation's Pause, Wait and Resume", () => {
     // tar_m08aa k_ptar_calofade: Pause → Wait → Resume, then EffectHorrified
     // ClearAllActions(1) must not drop Resume or the dialog hangs paused.
-    const resumeSrc = fs.readFileSync(
-      srcPath("engine", "actions", "ActionResumeDialog.ts"),
-      "utf8"
-    );
-    const pauseSrc = fs.readFileSync(
-      srcPath("engine", "actions", "ActionPauseDialog.ts"),
-      "utf8"
-    );
-    const objectSrc = fs.readFileSync(
-      srcPath("engine", "module", "gameobject", "GameObjectActionService.ts"),
-      "utf8"
-    );
+    const pause = new ActionPauseDialog();
+    const resume = new ActionResumeDialog();
+    expect(pause.clearable).toBe(false);
+    expect(resume.clearable).toBe(false);
 
-    expect(resumeSrc).toMatch(/this\.clearable\s*=\s*false/);
-    expect(pauseSrc).toMatch(/this\.clearable\s*=\s*false/);
-    expect(objectSrc).toMatch(/ActionType\.ActionResumeDialog/);
-    expect(objectSrc).toMatch(/ActionType\.ActionPauseDialog/);
-    expect(objectSrc).toMatch(/ActionType\.ActionWait/);
+    const wait = { type: ActionType.ActionWait, clearable: true, dispose: () => {} };
+    const move = { type: ActionType.ActionMoveToPoint, clearable: true, dispose: () => {} };
+    const host = makeHost([pause, wait, resume, move]);
+    new GameObjectActionService(host, {} as any).clearAllActions(true);
+
+    expect([...host.actionQueue]).toEqual([pause, wait, resume]);
   });
 });

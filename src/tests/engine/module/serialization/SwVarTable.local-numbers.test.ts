@@ -10,6 +10,9 @@ const state = { GameKey: 'KOTOR' };
 jest.mock('@engine/runtime/GameState', () => ({ GameState: state }));
 
 import { SwVarTableSerializer } from '@engine/module/serialization/SwVarTableSerializer';
+import { setDefaultRuntimeContext } from '@engine/runtime/context/defaultRuntimeContext';
+import { createTestRuntimeContext } from '@engine/runtime/context/createTestRuntimeContext';
+import { GameStateRuntimeAdapter } from '@engine/runtime/context/GameStateRuntimeAdapter';
 
 function host(numbers: Record<number, number>){
   return {
@@ -41,6 +44,18 @@ describe('SWVarTable save', () => {
     expect(c.bits).toBe(5);
     expect(c.bytes).toHaveLength(32);
     expect(c.bytes[28]).toBe(3);
+  });
+
+  it('takes the game from the runtime context', () => {
+    state.GameKey = 'KOTOR';
+    setDefaultRuntimeContext(createTestRuntimeContext({ getGameKey: () => 'k2' }));
+    try {
+      const c = counts(SwVarTableSerializer.serialize(host({})));
+      expect(c.bits).toBe(5);
+      expect(c.bytes).toHaveLength(32);
+    } finally {
+      setDefaultRuntimeContext(new GameStateRuntimeAdapter());
+    }
   });
 
   it('a negative number is saved as its byte', () => {
