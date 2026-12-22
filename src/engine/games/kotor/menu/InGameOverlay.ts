@@ -26,6 +26,7 @@ import {
   getReticleScreenPoint as getReticleScreenPointUtil,
   getTargetMenuBounds as getTargetMenuBoundsUtil,
   getTargetMenuPoint as getTargetMenuPointUtil,
+  placeEdgeArrow,
   positionTargetMenu as positionTargetMenuUtil,
   type MenuPointScratch,
   type TargetMenuBounds,
@@ -64,11 +65,6 @@ const TLK_TOOLTIP_FRIENDLY_MINE = 48295;
 const preloadTextures = ['enemy_bar', 'hostilearrow', 'friend_bar', 'friendlyarrow'];
 const preloadTexturesMap = new Map<string, OdysseyTexture>();
 
-const ARROW_SCALE = 32;
-const ARROW_DIR_LEFT = 0;
-const ARROW_DIR_DOWN = Math.PI / 2;
-const ARROW_DIR_RIGHT = Math.PI;
-const ARROW_DIR_UP = -Math.PI / 2;
 /** Relative layout captured from GUI extents (Initialize). */
 type TargetMenuLayout = {
   menuWidth: number;
@@ -920,6 +916,26 @@ export class InGameOverlay extends GameMenu {
     );
   }
 
+  /**
+   * The box the off-screen arrow keeps to: LBL_ARROW_MARGIN, which in the
+   * layout spans the width and runs from below the minimap to above the
+   * bottom HUD. The HUD is docked to the screen edges, so the box keeps its
+   * layout insets from each edge rather than its layout coordinates.
+   */
+  getEdgeArrowBounds(): TargetMenuBounds {
+    const vpW = asExtentInt(GameState.ResolutionManager.getViewportWidth());
+    const vpH = asExtentInt(GameState.ResolutionManager.getViewportHeight());
+    const margin = this.LBL_ARROW_MARGIN;
+    if (margin && this.height > 0) {
+      const left = asExtentInt(margin.extent.left);
+      const top = asExtentInt(margin.extent.top);
+      const bottomGap = asExtentInt(this.height) - (top + asExtentInt(margin.extent.height));
+      const box = { left, top, width: vpW - left * 2, height: vpH - bottomGap - top };
+      if (box.width > 0 && box.height > 0) return box;
+    }
+    return { left: 0, top: 0, width: vpW, height: vpH };
+  }
+
   placeUserControl(control: GUILabel | GUIButton | GUIProgressBar | undefined, left: number, top: number, width?: number, height?: number) {
     if(!control) return;
     control.scale = false;
@@ -935,12 +951,13 @@ export class InGameOverlay extends GameMenu {
    * UpdateIndicator edge-arrow path when target is
    * outside the viewport (or behind camera). On-screen reticles stay in CursorManager.
    * `point` must be GetReticlePoint screen projection (not GetMenuPoint).
-   * Uses full viewport (not design LBL_ARROW_MARGIN) so arrows pin to real screen edges.
+   * The arrow keeps to the LBL_ARROW_MARGIN box ({@link getEdgeArrowBounds}).
    */
   updateArrow(selectedObject: GameObject, point?: TargetMenuPoint) {
     if(!this.namePlateArrow){
       return;
     }
+    GameState.CursorManager.edgeArrowShown = false;
     if(!selectedObject || !point || point.status === 0){
       this.namePlateArrow.visible = false;
       return;
@@ -948,69 +965,17 @@ export class InGameOverlay extends GameMenu {
 
     const vpW = asExtentInt(GameState.ResolutionManager.getViewportWidth());
     const vpH = asExtentInt(GameState.ResolutionManager.getViewportHeight());
-
-    const marginLeft = 0;
-    const marginTop = 0;
-    const marginRight = vpW;
-    const marginBottom = vpH;
-
-    const screenX = point.x;
-    const screenY = point.y;
-    const inside =
-      point.status === 1 &&
-      screenX >= marginLeft + TARGET_MENU_EDGE &&
-      screenX <= marginRight - TARGET_MENU_EDGE &&
-      screenY >= marginTop + TARGET_MENU_EDGE &&
-      screenY <= marginBottom - TARGET_MENU_EDGE;
-
-    // On-screen inside margin: draws the world reticle, not the edge arrow
-    if(inside){
+    const placed = placeEdgeArrow(point, this.getEdgeArrowBounds(), vpW, vpH);
+    if(!placed){
+      // Inside the arrow box: the world reticle shows instead
       this.namePlateArrow.visible = false;
       return;
     }
-
     this.namePlateArrow.visible = true;
-    let arrowLeft = screenX;
-    let arrowTop = screenY;
-    let size = ARROW_SCALE;
-    let rotation = ARROW_DIR_DOWN;
-
-    if(screenX < marginLeft + TARGET_MENU_EDGE){
-      arrowLeft = marginLeft;
-      rotation = ARROW_DIR_LEFT;
-      size = ARROW_SCALE;
-      if(screenY < marginTop + TARGET_MENU_EDGE){
-        arrowTop = marginTop;
-      }else if(screenY > marginBottom - TARGET_MENU_EDGE){
-        arrowTop = marginBottom - size;
-      }else{
-        arrowTop = asExtentInt(screenY - size / 2);
-      }
-    }else if(screenX > marginRight - TARGET_MENU_EDGE){
-      arrowLeft = marginRight - size;
-      rotation = ARROW_DIR_RIGHT;
-      size = ARROW_SCALE;
-      if(screenY < marginTop + TARGET_MENU_EDGE){
-        arrowTop = marginTop;
-      }else if(screenY > marginBottom - TARGET_MENU_EDGE){
-        arrowTop = marginBottom - size;
-      }else{
-        arrowTop = asExtentInt(screenY - size / 2);
-      }
-    }else if(screenY < marginTop + TARGET_MENU_EDGE){
-      arrowTop = marginTop;
-      rotation = ARROW_DIR_UP;
-      size = ARROW_SCALE;
-      arrowLeft = asExtentInt(screenX - size / 2);
-    }else{
-      arrowTop = marginBottom - size;
-      rotation = ARROW_DIR_DOWN;
-      size = ARROW_SCALE;
-      arrowLeft = asExtentInt(screenX - size / 2);
-    }
-
-    arrowLeft = Math.min(Math.max(arrowLeft, marginLeft), marginRight - size);
-    arrowTop = Math.min(Math.max(arrowTop, marginTop), marginBottom - size);
+    // One or the other: the arrow stands in for the selected reticle
+    GameState.CursorManager.edgeArrowShown = true;
+    GameState.CursorManager.reticle2.visible = false;
+    const { left: arrowLeft, top: arrowTop, size, rotation } = placed;
 
     // Mesh lives in panel-centered GUI space (Y up)
     this.namePlateArrow.position.x = -truncDiv(vpW, 2) + arrowLeft + truncDiv(size, 2);

@@ -243,6 +243,71 @@ export function positionTargetMenu(
   return { x: menuX, y: menuY };
 }
 
+/** Edge-arrow rotations (radians): the arrow texture points left at 0. */
+export const EDGE_ARROW_LEFT = 0;
+export const EDGE_ARROW_DOWN = Math.PI / 2;
+export const EDGE_ARROW_RIGHT = Math.PI;
+export const EDGE_ARROW_UP = -Math.PI / 2;
+/** Edge-arrow size in pixels. */
+export const EDGE_ARROW_SIZE = 32;
+
+/** Where the off-screen target arrow goes (top-left pixels), or null when the reticle is drawn instead. */
+export type EdgeArrowPlacement = { left: number; top: number; size: number; rotation: number };
+
+/**
+ * Place the edge arrow that points at a target outside the arrow box.
+ * In front of the camera it sits on the box edge the target lies past.
+ * Behind the camera the projection is mirrored, so it always sits on the
+ * left or right side opposite the mirrored point, at a height mirrored
+ * about the middle of the screen, pointing sideways.
+ */
+export function placeEdgeArrow(
+  point: TargetMenuPoint,
+  box: TargetMenuBounds,
+  vpW: number,
+  vpH: number,
+  edge: number = TARGET_MENU_EDGE,
+): EdgeArrowPlacement | null {
+  if (point.status === 0) return null;
+  const size = EDGE_ARROW_SIZE;
+  const sx = point.x, sy = point.y;
+  const boxRight = box.left + box.width, boxBottom = box.top + box.height;
+  const nearTop = sy < box.top + edge;
+  const nearBottom = sy > boxBottom - edge;
+  let left: number, top: number, rotation: number;
+
+  if (point.status === 2) {
+    if (sx >= truncDiv(asExtentInt(vpW), 2)) {
+      left = box.left;
+      rotation = EDGE_ARROW_LEFT;
+    } else {
+      left = boxRight - size;
+      rotation = EDGE_ARROW_RIGHT;
+    }
+    if (nearTop) top = boxBottom - size;
+    else if (nearBottom) top = box.top;
+    else if (sy >= truncDiv(asExtentInt(vpH), 2)) top = asExtentInt(sy - size / 2);
+    else top = asExtentInt(vpH) - asExtentInt(sy + size / 2);
+  } else {
+    const edgeTop = nearTop ? box.top : nearBottom ? boxBottom - size : asExtentInt(sy - size / 2);
+    if (sx < box.left + edge) {
+      left = box.left; top = edgeTop; rotation = EDGE_ARROW_LEFT;
+    } else if (sx > boxRight - edge) {
+      left = boxRight - size; top = edgeTop; rotation = EDGE_ARROW_RIGHT;
+    } else if (nearTop) {
+      left = asExtentInt(sx - size / 2); top = box.top; rotation = EDGE_ARROW_UP;
+    } else if (nearBottom) {
+      left = asExtentInt(sx - size / 2); top = boxBottom - size; rotation = EDGE_ARROW_DOWN;
+    } else {
+      return null; // inside the box: the world reticle shows instead
+    }
+  }
+
+  left = Math.min(Math.max(left, box.left), boxRight - size);
+  top = Math.min(Math.max(top, box.top), boxBottom - size);
+  return { left, top, size, rotation };
+}
+
 /**
  * Disengage (BTN_CLEARALL): SetCombatMode(0), ClearAllActions(1), clear the
  * combat-round schedule, then drop the round's sticky target and the attack /

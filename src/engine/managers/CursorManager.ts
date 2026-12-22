@@ -115,6 +115,8 @@ export class CursorManager {
 	static reticle: GuiNode;
 	/** Secondary reticle shown over selected objects */
 	static reticle2: GuiNode;
+	/** Set by the in-game overlay while its off-screen edge arrow stands in for the selected reticle. */
+	static edgeArrowShown = false;
 	/** Directional arrow (friendly/hostile) */
 	static arrow: GuiNode;
 
@@ -638,7 +640,7 @@ export class CursorManager {
 
 		if(GameState.Mode == EngineMode.INGAME && isSceneNode(CursorManager.selected) && !CursorManager.MenuManager.MenuContainer.bVisible){
 			CursorManager.selected.getWorldPosition(CursorManager.#tmpWorld);
-			const onScreen = GameState.viewportFrustum?.containsPoint(CursorManager.#tmpWorld) ?? true;
+			const onScreen = !CursorManager.edgeArrowShown && (GameState.viewportFrustum?.containsPoint(CursorManager.#tmpWorld) ?? true);
 			if(onScreen){
 				const style = CursorManager.getSelectedReticleStyle(CursorManager.selectedObject);
 				if(style.material === 'reticleCombat'){
@@ -657,7 +659,7 @@ export class CursorManager {
 				CursorManager.applyReticleScale(CursorManager.reticle2, CursorManager.selectedObject, pulsePx);
 				commitGuiTransform(CursorManager.reticle2);
 			}else{
-				// Off-screen: swaps to edge arrow (InGameOverlay.updateArrow)
+				// Off-screen or outside the arrow box: swaps to edge arrow (InGameOverlay.updateArrow)
 				CursorManager.reticle2.visible = false;
 			}
 		}else{
