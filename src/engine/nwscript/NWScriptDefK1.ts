@@ -9905,26 +9905,7 @@ NWScriptDefK1.Actions = {
     type: NWScriptDataType.OBJECT,
     args: [NWScriptDataType.INTEGER, NWScriptDataType.LOCATION],
     action: function(this: NWScriptInstance, args: [number, EngineLocation]){
-      const template = GameState.PartyManager.NPCS[args[0]]?.template;
-      if(!template){ return undefined; }
-      
-      const partyMember = new GameState.Module.Area.Creature(template);
-      args[1].area.attachObject(partyMember);
-      partyMember.load();
-      partyMember.npcId = args[0];
-      GameState.PartyManager.ApplySpawnCatchUp(partyMember, args[0]);
-      partyMember.clearAllActions();
-      partyMember.loadModel().then( (model: GpuOdysseyModel) => {
-        partyMember.model.userData.gameObject = partyMember;
-        partyMember.setPosition(args[1].position);
-        partyMember.setFacing(args[1].getFacing(), true);
-        partyMember.box = new Box3().setFromObject(partyMember.container);
-        model.hasCollision = true;
-        GameState.group.creatures.add( partyMember.container );
-        partyMember.getCurrentRoom();
-        partyMember.onSpawn();
-      });
-      return partyMember;
+      return GameState.PartyManager.SpawnNPC(args[0], args[1]);
     }
   },
   699:{

@@ -82,6 +82,9 @@ export class MenuPartySelection extends GameMenu {
   BTN_NPC6: GUICheckBox;
   BTN_NPC7: GUICheckBox;
   BTN_NPC8: GUICheckBox;
+
+  /** Throwaway creatures built only to show a companion's details. */
+  protected previewTemps = new WeakSet<Creature>();
   LBL_NA8: GUILabel;
   LBL_NA5: GUILabel;
   LBL_NA2: GUILabel;
@@ -371,7 +374,6 @@ export class MenuPartySelection extends GameMenu {
       return;
     }
 
-    const inParty = GameState.PartyManager.GetPartyMemberByNPCId(npcId);
     const creature = this.getNPCCreatureForInfo(npcId);
     if(!creature){
       // No template to read: show nothing rather than stale details.
@@ -394,8 +396,9 @@ export class MenuPartySelection extends GameMenu {
 
     await this.updatePreview(npcId, creature);
 
-    // Temp template creatures (not live party members) must be disposed after use.
-    if(!(inParty instanceof Creature)){
+    // Temp template creatures (not a live companion) must be disposed after use.
+    if(this.previewTemps.has(creature)){
+      this.previewTemps.delete(creature);
       try { creature.destroy(); }catch(e){}
     }
 
@@ -455,13 +458,18 @@ export class MenuPartySelection extends GameMenu {
   protected getNPCCreatureForInfo(npcId: number): Creature | null {
     const inParty = GameState.PartyManager.GetPartyMemberByNPCId(npcId);
     if(inParty instanceof Creature) return inParty;
+    const live = GameState.PartyManager.GetLiveNPCObject(npcId);
+    if(live) return live;
 
     const npc = GameState.PartyManager.NPCS[npcId];
     if(!npc?.template) return null;
     try {
-      const creature = new Creature(npc.template);
+      // Read from a copy without object ids: a creature built from the stored
+      // template would take over the ids of the companion and its gear.
+      const creature = new Creature(GameState.PartyManager.TemplateWithoutObjectIds(npc.template));
       creature.npcId = npcId;
       creature.initProperties();
+      this.previewTemps.add(creature);
       return creature;
     }catch(e){
       return null;
