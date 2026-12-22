@@ -2,12 +2,11 @@ import { GFFDataType } from '@core/enums/resource/GFFDataType';
 import { GFFField } from '@core/resource/GFFField';
 import { GFFStruct } from '@core/resource/GFFStruct';
 import type { GffRoot } from '@engine/module/serialization/types';
-import { GameEngineType } from '@core/enums/engine/GameEngineType';
-import { GameState } from '@engine/runtime/GameState';
+import { getDefaultRuntimeContext } from '@engine/runtime/context/defaultRuntimeContext';
 
 /** The local variable slots each game keeps: K1 3 boolean words and 8 numbers, TSL 5 and 32. */
-export function swVarTableSize(): { boolWords: number; numbers: number } {
-  return GameState.GameKey === GameEngineType.TSL
+export function swVarTableSize(gameKey: 'k1' | 'k2' = getDefaultRuntimeContext().getGameKey()): { boolWords: number; numbers: number } {
+  return gameKey === 'k2'
     ? { boolWords: 5, numbers: 32 }
     : { boolWords: 3, numbers: 8 };
 }
