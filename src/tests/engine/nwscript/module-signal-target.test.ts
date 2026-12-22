@@ -73,8 +73,9 @@ describe('module script wiring', () => {
   });
 
   it('keeps the mark on DelayCommand / ActionDoCommand clones', () => {
-    const body = read('engine', 'nwscript', 'NWScriptInstructionSet.ts').match(/export const CALL_STORE_STATE = [\s\S]*?(?=export const |$)/)?.[0] ?? '';
-    expect(body).toMatch(/state\.script\.moduleSelf = this\.moduleSelf;/);
+    // STORE_STATE and STORE_STATEALL both build their deferred copy here.
+    const body = read('engine', 'nwscript', 'NWScriptInstructionSet.ts').match(/function storeDeferredState\([\s\S]*?(?=export const |$)/)?.[0] ?? '';
+    expect(body).toMatch(/state\.script\.moduleSelf = script\.moduleSelf;/);
   });
 
   it('SignalEvent routes through isModuleSignalTarget', () => {
