@@ -220,6 +220,7 @@ Tracks, shots, keys and clips also have an `id`. Leave it out when writing one b
 - **`flourish`** draws the creature's weapons with their flourish, which ignites a lightsaber. `length` keeps them drawn for that many seconds; without it the blade powers down after the game's own short combat stance.
 - **`script`** runs one of the game's scripts with the actor as its caller. **`cast`** has a creature use a Force power (a `spells.2da` row) on a tag or a point, without knowing it or spending Force points.
 - **`use`** walks a creature to a door and opens it, or to a placeable and uses it, as a click on it would. **`attack`** orders an attack on a creature; combat carries on from there under the game's AI.
+- **`useItem`** has a creature use an item it carries on a target, as picking it from the action menu does: `{ "type": "useItem", "t": 1, "item": "g_w_fraggren01", "target": "tar04_alphaghoul" }` throws a frag grenade and uses one up. `item` is its tag or resref, and without a `target` they use it on themselves. Party members share the party's inventory.
 - **`conversation`** starts a conversation or cutscene: `dialog` (a `.dlg` resref; by default the actor's own) spoken by the actor to `listener` (by default the player).
 
 **Focus**

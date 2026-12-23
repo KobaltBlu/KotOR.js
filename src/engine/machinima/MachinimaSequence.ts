@@ -208,6 +208,13 @@ export interface ScriptClip extends ClipBase { type: 'script'; script: string }
 export interface CastClip extends ClipBase { type: 'cast'; spell: number; target: string | Vec3Tuple; instant?: boolean }
 /** Walk to a door and open it, or to a placeable and use it, as a click on it does. */
 export interface UseClip extends ClipBase { type: 'use'; target: string }
+/**
+ * Use an item they carry (party members share the party's inventory) on a
+ * target, as picking it from the action menu does: a grenade is thrown and
+ * used up, a medpac applied. `item` is its tag or resref; with no target they
+ * use it on themselves.
+ */
+export interface UseItemClip extends ClipBase { type: 'useItem'; item: string; target?: string }
 /** Attack someone with what is in hand, as the player's attack order does; combat carries on from there. */
 export interface AttackClip extends ClipBase { type: 'attack'; target: string }
 /**
@@ -216,7 +223,7 @@ export interface AttackClip extends ClipBase { type: 'attack'; target: string }
  * own camera and bars show in a `game` shot.
  */
 export interface ConversationClip extends ClipBase { type: 'conversation'; dialog?: string; listener?: string }
-export type ActorClip = WalkToClip | MoveClip | AnimClip | FlourishClip | FaceClip | ScriptClip | CastClip | AttackClip | UseClip | ConversationClip;
+export type ActorClip = WalkToClip | MoveClip | AnimClip | FlourishClip | FaceClip | ScriptClip | CastClip | AttackClip | UseClip | UseItemClip | ConversationClip;
 
 export type Clip = OverlayClip | EffectClip | SoundTrackClip | ActorClip;
 export type ClipType = Clip['type'];
@@ -474,6 +481,10 @@ function checkClip(clip: unknown, kind: TrackKind, where: string, errors: string
     case 'attack':
     case 'use':
       if (typeof c.target !== 'string' || !c.target.trim()) errors.push(`${where}.target must be a tag`);
+      break;
+    case 'useItem':
+      if (typeof c.item !== 'string' || !c.item.trim()) errors.push(`${where}.item must be an item's tag or resref`);
+      if (c.target !== undefined && (typeof c.target !== 'string' || !c.target.trim())) errors.push(`${where}.target must be a tag`);
       break;
     case 'conversation':
       if (c.dialog !== undefined && (typeof c.dialog !== 'string' || !c.dialog.trim())) errors.push(`${where}.dialog must be a .dlg resref`);

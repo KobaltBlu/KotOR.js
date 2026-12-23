@@ -33,7 +33,7 @@ const TYPES = Object.keys(CLIP_KIND) as ClipType[];
 
 describe('defaultClip', () => {
   it('starts each clip ready to play, except those that need a name typed in', () => {
-    const needInput = new Set(['script', 'attack', 'use', 'sound']);
+    const needInput = new Set(['script', 'attack', 'use', 'useItem', 'sound']);
     for (const type of TYPES) {
       expect(CLIP_INFO[type].label).toBeTruthy();
       const problems = clipProblems(defaultClip(type, 1, { pos: [1, 2, 3], facing: 0.5 }) as Clip);
@@ -122,6 +122,8 @@ describe('clips on the timeline', () => {
   it('sums a clip up in a few words', () => {
     expect(clipSummary({ id: 'a', t: 0, type: 'anim', anim: 106 })).toBe('Greeting');
     expect(clipSummary({ id: 'a', t: 0, type: 'attack', target: 'sith' })).toBe('\u2192 sith');
+    expect(clipSummary({ id: 'a', t: 0, type: 'useItem', item: 'medpac' })).toBe('medpac');
+    expect(clipSummary({ id: 'a', t: 0, type: 'useItem', item: 'frag', target: 'sith' })).toBe('frag \u2192 sith');
     expect(clipSummary({ ...fadeClip('out', 0), id: 'a' })).toBe('fade out');
     expect(clipSummary({ id: 'a', t: 0, length: 1, type: 'bars', aspect: 2.39 })).toBe('2.39:1');
   });
