@@ -264,13 +264,23 @@ export function trimShotStart(track: MachinimaTrack, index: number, by: number, 
   delete track.duration;
 }
 
-/** Put a shot at `to` in the order, with the cues during it (or without, when `cues` is false). */
-export function moveShot(track: MachinimaTrack, index: number, to: number, cues = true): void {
+/** The order shots would be in with `moved` put together after `to` of the others. */
+export function shotOrder(count: number, moved: readonly number[], to: number): number[] {
+  const all = Array.from({ length: count }, (_, i) => i);
+  const rest = all.filter((i) => !moved.includes(i));
+  rest.splice(Math.max(0, Math.min(rest.length, to)), 0, ...all.filter((i) => moved.includes(i)));
+  return rest;
+}
+
+/**
+ * Put shots together after `to` of the others, with the cues during them (or
+ * without, when `cues` is false). Returns where they are afterwards.
+ */
+export function moveShots(track: MachinimaTrack, moved: readonly number[], to: number, cues = true): number[] {
   const shots = shotRanges(track);
-  const at = Math.max(0, Math.min(shots.length - 1, to));
-  if (!shots[index] || at === index) return;
-  const order = shots.map((s) => s.index);
-  order.splice(at, 0, order.splice(index, 1)[0]);
+  const order = shotOrder(shots.length, moved, to);
+  const after = moved.map((i) => order.indexOf(i)).sort((a, b) => a - b);
+  if (order.every((was, i) => was === i)) return after;
   const starts: number[] = [];
   let start = 0;
   for (const i of order) { starts[i] = start; start = clean(start + shots[i].end - shots[i].start); }
@@ -296,6 +306,20 @@ export function moveShot(track: MachinimaTrack, index: number, to: number, cues 
   track.shots = order.map((i) => settings[i]);
   sortKeys(track);
   delete track.duration;
+  return after;
+}
+
+/** Add shots after shot `after` (default the last), their keys timed from the start of each. Returns where they are. */
+export function insertShots(track: MachinimaTrack, after: number, added: ReadonlyArray<{ shot: TrackShot; keys: CameraKey[] }>): number[] {
+  fitShots(track);
+  const count = track.shots?.length ?? 0;
+  const at = Math.max(0, Math.min(count, after + 1));
+  added.forEach(({ shot, keys }, i) => {
+    const before = shotRanges(track)[at + i - 1];
+    for (const key of keys) key.t = clean(key.t + (before?.end ?? 0));
+    insertShot(track, at + i, shot, keys);
+  });
+  return added.map((_, i) => at + i);
 }
 
 /** Take a shot out and close the gap; its cues stay. */
@@ -306,6 +330,15 @@ function dropShot(track: MachinimaTrack, index: number): void {
   shiftFrom(track, index, shot.end, shot.start - shot.end);
   for (const key of keys) if ((key.shot ?? 0) > index) key.shot! -= 1;
   track.shots!.splice(index, 1);
+}
+
+/** The cues during a shot, which are deleted along with it (none on locked lanes). */
+export function shotCues(track: MachinimaTrack, index: number): MachinimaCue[] {
+  const shots = shotRanges(track);
+  const shot = shots[index];
+  if (!shot) return [];
+  const upTo = index === shots.length - 1 ? shot.end + EPSILON : shot.end - EPSILON;
+  return freeCues(track).filter((cue) => cue.t >= shot.start - EPSILON && cue.t < upTo);
 }
 
 /** Delete a shot and the cues during it, and close the gap. The only shot leaves its cues. Returns how many cues went. */
@@ -319,8 +352,7 @@ export function removeShot(track: MachinimaTrack, index: number): number {
     delete track.shots;
     return 0;
   }
-  const upTo = index === shots.length - 1 ? shot.end + EPSILON : shot.end - EPSILON;
-  const gone = new Set(freeCues(track).filter((cue) => cue.t >= shot.start - EPSILON && cue.t < upTo));
+  const gone = new Set(shotCues(track, index));
   if (track.cues) track.cues = track.cues.filter((cue) => !gone.has(cue));
   dropShot(track, index);
   return gone.size;

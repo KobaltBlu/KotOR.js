@@ -32,19 +32,24 @@ export interface SessionOptions {
   cues?: boolean;
   /** Start part-way in (preview from the scrubber). */
   startAt?: number;
+  /** Stop before the end of the track (an out point). What begins at this time is not in the take. */
+  endAt?: number;
 }
 
 /** Longest step a single tick may take, so a hitch does not skip a chunk of the move. */
 export const MAX_TICK = 0.25;
 
+/** How far before an out point the take stops, so that a cut there does not show the next shot. */
+const END_INSET = 0.0004;
 /** How far before the start point a cue still counts as on it (cue times are kept to the millisecond). */
 const CUE_START_EPSILON = 1e-4;
 
 export class MachinimaSession {
   phase: SessionPhase = 'idle';
-  /** Seconds into the take. */
+  /** Seconds from the start of the track. */
   t = 0;
   countdownLeft = 0;
+  /** Where on the track it ends. */
   readonly duration: number;
   readonly tail: number;
   private lastWhole = 0;
@@ -53,7 +58,8 @@ export class MachinimaSession {
   private readonly fireCues: boolean;
 
   constructor(readonly track: MachinimaTrack, private readonly handlers: SessionHandlers = {}, private readonly options: SessionOptions = {}) {
-    this.duration = trackDuration(track);
+    const whole = trackDuration(track);
+    this.duration = options.endAt !== undefined && options.endAt < whole - END_INSET ? Math.max(0, options.endAt - END_INSET) : whole;
     this.tail = Math.max(0, options.tail ?? 0);
     this.fireCues = options.cues !== false;
   }

@@ -1020,6 +1020,39 @@ $gutter: 176px; // GUTTER in Timeline.tsx
   overflow: hidden;
   pointer-events: none;
 }
+// The part that plays, from the in point to the out point.
+.mtl-range {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  background: rgba($accent, 0.2);
+  pointer-events: none;
+}
+.mtl-point {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 9px;
+  cursor: ew-resize;
+  z-index: 2;
+  border: 2px solid $accent;
+  &.is-in { border-right: 0; }
+  &.is-out { border-left: 0; margin-left: -9px; }
+  &:hover { background: rgba($accent, 0.45); }
+}
+.mtl-outside {
+  position: absolute;
+  top: 26px;
+  bottom: 0;
+  background: rgba(8, 9, 12, 0.5);
+}
+.mtl-box {
+  position: absolute;
+  z-index: 5;
+  border: 1px solid $play;
+  background: rgba($play, 0.15);
+  pointer-events: none;
+}
 .mtl-over-content { position: relative; height: 100%; }
 .mtl-end {
   position: absolute;
@@ -1034,7 +1067,7 @@ $gutter: 176px; // GUTTER in Timeline.tsx
   flex: 1;
   min-width: 0;
   overflow: hidden;
-  cursor: text;
+  cursor: default;
   .mtl.is-locked & { cursor: default; }
   &.is-camera { height: 58px; }
 }

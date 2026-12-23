@@ -212,6 +212,8 @@ export interface MachinimaTrack {
   camera?: 'track' | 'game';
   /** Length of the take in seconds, for one filmed by the game's camera. A track with keys is as long as its shots. */
   duration?: number;
+  /** Previews and takes play only from `in` to `out`, in seconds. Either can be left out (see trackRange). */
+  range?: { in?: number; out?: number };
   /** Path through the key positions. */
   interp?: 'catmullrom' | 'linear';
   near?: number;
@@ -355,6 +357,10 @@ export function validateTrack(input: unknown): TrackValidation {
   if (typeof raw.name !== 'string' || !raw.name.trim()) errors.push('name must be a non-empty string');
   if (raw.interp !== undefined && raw.interp !== 'catmullrom' && raw.interp !== 'linear') errors.push('interp must be "catmullrom" or "linear"');
   if (raw.duration !== undefined && (!isNum(raw.duration) || raw.duration <= 0)) errors.push('duration must be > 0');
+  if (raw.range !== undefined) {
+    const r = raw.range as Record<string, unknown> | null;
+    if (!r || typeof r !== 'object' || (['in', 'out'] as const).some((k) => r[k] !== undefined && (!isNum(r[k]) || (r[k] as number) < 0))) errors.push('range must be {in, out}, each a time \u2265 0');
+  }
   for (const k of ['near', 'far'] as const) {
     if (raw[k] !== undefined && (!isNum(raw[k]) || (raw[k] as number) <= 0)) errors.push(`${k} must be > 0`);
   }

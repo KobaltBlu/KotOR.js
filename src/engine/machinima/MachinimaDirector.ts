@@ -20,7 +20,7 @@ import {
 } from "@engine/machinima/MachinimaTrack";
 import { defaultCue } from "@engine/machinima/cueEdit";
 import { actorKey } from "@engine/machinima/cueLanes";
-import { cueLength } from "@engine/machinima/cueLength";
+import { cueLength, setCueLength } from "@engine/machinima/cueLength";
 import { focusAt } from "@engine/machinima/focus";
 import { filterAt, filterEffects, isPlainLook } from "@engine/machinima/filters";
 import { findGameEffect, gameEffectRow, gameEffects, OVERBRIGHTEN_EFFECT, SPEED_BLUR_EFFECT, type GameEffect } from "@engine/machinima/gameEffects";
@@ -30,6 +30,7 @@ import { findActor, isActorRef, isCueMuted } from "@engine/machinima/trackActors
 import { resolveBeginConversationDialog } from "@engine/actions/dialogStart";
 import { evaluateCamera, type CameraPose, type LookOverride } from "@engine/machinima/trackEval";
 import { addShot, fitShots, isKeyShown, keyViewTime, shotAt, shotRanges } from "@engine/machinima/trackShots";
+import { trackRange } from "@engine/machinima/trackRange";
 import { floorTriangles, headingOf, horizontalFov, type PlanView } from "@engine/machinima/pathPlan";
 import { MachinimaSession } from "@engine/machinima/MachinimaSession";
 import { MachinimaRecorder, saveTake, type MachinimaTake } from "@engine/machinima/MachinimaRecorder";
@@ -79,7 +80,7 @@ export interface PlayOptions {
 }
 
 export interface PreviewOptions {
-  /** Start from this time. */
+  /** Start from this time (default: the track's in point, else its start). It stops at the out point when that is still ahead. */
   from?: number;
   /** Run the cues (creature moves, fades, slow motion...). Default true. */
   cues?: boolean;
@@ -598,7 +599,8 @@ export class MachinimaDirector {
   // --- playback -------------------------------------------------------------
 
   /**
-   * Count down, then play the loaded track and (in builtin mode) record it.
+   * Count down, then play the loaded track and (in builtin mode) record it,
+   * from its in point to its out point when it has them.
    * Resolves with the take when recording, else null, once the take ends.
    */
   static play(options: PlayOptions = {}): Promise<MachinimaTake | null> {
@@ -615,7 +617,8 @@ export class MachinimaDirector {
     // The track's graphics go on before the countdown, so exposure and TAA have settled by "go".
     MachinimaDirector.enterGraphics(track, options.graphics);
     MachinimaDirector.enterOutput(options.resolution !== undefined ? options.resolution : opts.resolution);
-    MachinimaDirector.t = 0;
+    const range = trackRange(track);
+    MachinimaDirector.t = range?.start ?? 0;
     MachinimaDirector.cleanTake = opts.recordClean;
     MachinimaDirector.readyFilter();
     MachinimaDirector.mode = mode;
@@ -634,6 +637,7 @@ export class MachinimaDirector {
           MachinimaDirector.countdown = 0;
           MachinimaDirector.state = 'playing';
           MachinimaDirector.beginTake(opts.hideHud, opts.speedBlur, opts.cursor);
+          MachinimaDirector.catchUp(track, session.t);
           MachinimaDirector.beep(true);
           if (record) {
             try {
@@ -666,13 +670,13 @@ export class MachinimaDirector {
           MachinimaDirector.notify();
           resolve(take);
         },
-      }, { countdown: options.countdown ?? opts.countdown, tail: opts.tail });
+      }, { countdown: options.countdown ?? opts.countdown, tail: opts.tail, startAt: range?.start, endAt: range?.end });
       MachinimaDirector.session = session;
       MachinimaDirector.hook();
       if (!frameStep) { session.start(); return; }
       // Pick the codec for the output size before the countdown, so recording starts on "go" exactly.
       // Room for the whole take's sound, with a margin for the tail and the last frames.
-      const audioSeconds = options.audio !== false ? trackDuration(track) + opts.tail + 2 : null;
+      const audioSeconds = options.audio !== false ? session.duration - (range?.start ?? 0) + opts.tail + 2 : null;
       frames.prepare(opts.fps, audioSeconds).catch((error) => {
         MachinimaDirector.lastError = `${String((error as Error)?.message ?? error)}; recording in real time instead`;
         console.error(error);
@@ -692,11 +696,14 @@ export class MachinimaDirector {
     MachinimaDirector.enterGraphics(track, options.graphics);
     MachinimaDirector.enterOutput(opts.resolution);
     MachinimaDirector.readyFilter();
+    const range = trackRange(track);
+    const from = options.from ?? range?.start;
     return new Promise((resolve) => {
       const session: MachinimaSession = new MachinimaSession(track, {
         onGo: () => {
           MachinimaDirector.state = 'preview';
           MachinimaDirector.beginTake(options.hideHud ?? opts.hideHud, opts.speedBlur, opts.cursor);
+          if (options.cues !== false) MachinimaDirector.catchUp(track, session.t);
           MachinimaDirector.notify();
         },
         onFrame: (t) => { MachinimaDirector.t = t; },
@@ -710,7 +717,7 @@ export class MachinimaDirector {
           MachinimaDirector.notify();
           resolve();
         },
-      }, { cues: options.cues !== false, startAt: options.from, tail: 0 });
+      }, { cues: options.cues !== false, startAt: from, endAt: range && (from ?? 0) < range.end ? range.end : undefined, tail: 0 });
       MachinimaDirector.session = session;
       MachinimaDirector.hook();
       session.start();
@@ -1210,6 +1217,22 @@ export class MachinimaDirector {
   /** A cue that has come up in a take or preview. */
   private static playCue(cue: MachinimaCue): void {
     if (!isCueMuted(MachinimaDirector.track, cue)) MachinimaDirector.runCue(cue);
+  }
+
+  /**
+   * Starting part-way in: put on the bars, fade, speed and aim that cues
+   * before `t` would have left. What actors would have done by then is not made up.
+   */
+  private static catchUp(track: MachinimaTrack, t: number): void {
+    for (const type of ['letterbox', 'fade', 'timeScale', 'lookAtTag'] as const) {
+      // One right on the start plays by itself.
+      const before = (track.cues ?? []).filter((cue) => cue.type === type && cue.t < t - KEY_TIME_EPSILON && !isCueMuted(track, cue));
+      const last = before[before.length - 1];
+      if (!last) continue;
+      const cue = { ...last };
+      setCueLength(cue, Math.max(0, last.t + (cueLength(last) ?? 0) - t));
+      MachinimaDirector.runCue(cue);
+    }
   }
 
   private static beginTake(hideHud: boolean, speedBlur = false, cursor = false): void {

@@ -11,12 +11,15 @@ For how to direct, shoot, edit and review footage with these tools, see the prod
 - **Ctrl+Shift+M** shows or hides it, or open the game with `?machinima=1`.
 - While it is open:
   - **F9** records
-  - **Shift+F9** previews from the playhead (from the start when the playhead is at the end). A cue exactly on the playhead fires; earlier ones do not.
+  - **Shift+F9** previews from the playhead (from the start, or the in point, when the playhead is at the end or outside the in and out points). A cue exactly on the playhead fires. Earlier ones do not, but the bars, fade, speed and aim they would have left are put on.
   - **Esc** stops, or with nothing running, leaves the fly camera
   - **N** adds a shot of the current view: 3 seconds long, after the selected shot, or at the end when none is selected
   - **K** adds a key from the current view at the playhead. On a shot's last key it goes at the end of the shot, so two keys in a row make a move that fills it; on another key it replaces that key's view (easing and roll kept). The playhead moves to the new key.
-  - **Delete** removes the selected shot, key or cue
-  - **Ctrl+D** duplicates the selected shot or cue
+  - **Delete** removes what is selected
+  - **Ctrl+D** duplicates what is selected (not a single key)
+  - **Ctrl+C**, **Ctrl+X** and **Ctrl+V** copy, cut and paste shots, keys and cues, also into another track. Shots go after the selected one, or at the cut nearest to the playhead. A shot that was cut brings back the cues during it, and a copied one is only the camera, as with Duplicate; keys and cues go at the playhead with their spacing. Keys that do not fit in the shot there are left out, and a cast member a pasted cue names comes along.
+  - **Ctrl+A** selects all keys and cues, or all shots when a shot is selected
+  - **I** and **O** set the in and out points at the playhead, **Shift+I** and **Shift+O** go to them, and **Ctrl+Shift+X** clears them
   - **Ctrl+K** splits the shot at the playhead
   - **[** and **]** jump to the previous or next key and hold the camera there
   - **Ctrl+Z** undoes a track edit, **Ctrl+Y** (or Ctrl+Shift+Z) redoes it. A drag or slider undoes as one step, and opening or starting a track clears the history.
@@ -37,12 +40,15 @@ For how to direct, shoot, edit and review footage with these tools, see the prod
 - **Naming:** click the track name in the transport bar to rename it (Enter keeps it, Esc goes back). Saving a track that is still "Untitled" asks for a name first. In the library's Saved list, the pencil (or a double-click) renames a saved track. Renaming a saved track never leaves a copy under the old name; saving under a name another saved track already has asks before replacing it.
 - The **timeline** has the camera on top, then a lane for each actor with cues, and lanes for the camera's aim and focus, the picture (speed, fade, bars, filters) and the scene (scripts, conversations):
   - An actor's lane is named after the character; hover it for the tag. Cues that would cover each other drop to a second row.
-  - Drag a **key** or **cue** to retime it. A key stays inside its shot. Drag the ruler or an empty part of a lane to move the playhead.
+  - Drag a **key** or **cue** to retime it. A key stays inside its shot.
+  - Drag the **ruler** to move the playhead, or click an empty part of a lane.
+  - **Select several** keys and cues by dragging a box from an empty part of a lane, or with **Ctrl** or **Shift** and a click (shots too, but not together with keys and cues). Drag one of them to move them all; they stop together at the first one that can go no further. Delete, copy and the right-click menu work on all of them. Cues on locked lanes are left alone.
   - Drag a **shot** to put it somewhere else in the order; a blue line shows where. A click on it moves the playhead.
   - Drag the **end of a shot** to change its length, or its **start** to cut off its beginning. The game view shows the picture at the edge as you drag. What was cut off comes back if you drag out again.
   - Drag the **end of a cue** to change how long it lasts. Animations, fades, bars, filters, focus pulls, speed changes and aims are drawn at their real length; the solid part is the length when a cue's name is wider than that. An animation dragged to its own length plays once again.
   - The cues during a shot go along with it when it is moved or trimmed, except on locked lanes. Hold **Alt** to change only the camera.
   - Drags **snap** to the playhead, cuts, keys, and the starts and ends of cues; the line turns amber when they do. The magnet beside the zoom buttons turns it off, and **Ctrl** while dragging does the other.
+  - **In and out points** set the part that previews and takes play, for trying or re-recording one part of a track. Set them with I and O, from a right click on the ruler, or around a shot or selection from its menu. Drag their handles on the ruler to move them; what is outside is dimmed. They are saved with the track.
   - Ctrl and the wheel, or **+** and **-**, zoom in and out; **Fit** shows the whole track. It scrolls both ways, and dragging near a side scrolls it.
   - Drag the dock's top edge to make room for more lanes. The height is kept for next time.
   - The eye on a lane mutes it: takes and previews skip its cues, and nothing else moves. The padlock locks it, so its cues cannot be changed by accident.
@@ -95,6 +101,7 @@ World units are metres with Z up. Times are seconds from the start of the take, 
   "graphics": { "waterReflections": 1, "toneMapping": 2 },  // optional, for the take only
   "camera": "track",                 // or "game": the game's own camera films it (see below)
   "interp": "catmullrom",            // or "linear"
+  "range": { "in": 2, "out": 6 },    // optional: previews and takes play only this part
   "duration": 12,                    // only for a "game" camera track; others are as long as their shots
   "mark": { "pos": [x, y, z], "facing": 1.57, "cameraFacing": 0.0,   // radians
             "equip": { "rightHand": "g_w_lghtsbr01", "leftHand": null } },  // optional props

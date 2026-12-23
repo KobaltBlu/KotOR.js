@@ -9,7 +9,7 @@ import { evaluateCamera } from '@engine/machinima/trackEval';
 import { MACHINIMA_PRESETS } from '@engine/machinima/presets';
 import { samplePath } from '@engine/machinima/pathPlan';
 import {
-  addShot, canSplitAt, duplicateShot, fitShots, moveShot, isKeyShown, keyViewTime, NEW_SHOT_SECONDS, removeKey, removeShot,
+  addShot, canSplitAt, duplicateShot, fitShots, moveShots, isKeyShown, keyViewTime, NEW_SHOT_SECONDS, removeKey, removeShot,
   setShotEase, setShotLength, shotAt, shotEase, shotRanges, shownKeys, splitShot, trimShotStart,
 } from '@engine/machinima/trackShots';
 
@@ -226,7 +226,7 @@ describe('moving a shot', () => {
   it('takes its cues along', () => {
     const t = three();
     t.shots![2].name = 'End';
-    moveShot(t, 2, 0);
+    moveShots(t, [2], 0);
     expect(shotRanges(t).map((s) => [s.name, s.start, s.end])).toEqual([['End', 0, 2], [undefined, 2, 6], [undefined, 6, 12]]);
     // The cue on the end of the take goes just before the new cut.
     expect(cueTimes(t)).toEqual([1, 1.95, 3, 6, 9]);
@@ -238,19 +238,19 @@ describe('moving a shot', () => {
     const t = three();
     t.cues!.pop();
     const before = JSON.parse(JSON.stringify(t));
-    moveShot(t, 0, 2);
+    moveShots(t, [0], 2);
     expect(spans(t)).toEqual([[0, 6], [6, 8], [8, 12]]);
-    moveShot(t, 2, 0);
+    moveShots(t, [2], 0);
     expect(t).toEqual(before);
   });
 
   it('leaves locked lanes, and every cue when only the camera moves', () => {
     const t = three();
-    moveShot(t, 0, 1, false);
+    moveShots(t, [0], 1, false);
     expect(cueTimes(t)).toEqual([1, 4, 7, 11, 12]);
     const locked = three();
     locked.lanes = [{ id: 'picture', locked: true }];
-    moveShot(locked, 0, 1);
+    moveShots(locked, [0], 1);
     expect(cueTimes(locked)).toEqual([1, 4, 7, 11, 12]);
   });
 });

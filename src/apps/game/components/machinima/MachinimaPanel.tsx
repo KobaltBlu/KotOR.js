@@ -1,9 +1,9 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import * as KotOR from "@apps/game/KotOR";
 import type {
-  CameraKey, CaptureMode, CueLane, CueLaneKind, DirectorCameraMode, DirectorStatus, EaseName, GraphicsName, MachinimaCue, MachinimaCueType, MachinimaPreset, MachinimaTake, MachinimaTrack,
+  CameraKey, CaptureMode, CueLane, CueLaneKind, DirectorCameraMode, DirectorStatus, EaseName, GraphicsName, MachinimaCue, MachinimaCueType, MachinimaPreset, MachinimaTake, MachinimaTrack, TrackClip, TrackItems,
 } from "@apps/game/KotOR";
-import { Timeline, laneTitle, shotTitle, timecode, type MenuTarget, type Selection } from "./Timeline";
+import { Timeline, laneTitle, pickedItems, selectItems, shotTitle, timecode, type MenuTarget, type Selection } from "./Timeline";
 import { Menu, type MenuEntry, type OpenMenu } from "./Menu";
 import { PathGlyph } from "./PathGlyph";
 import { PathMap } from "./PathMap";
@@ -194,6 +194,8 @@ export const MachinimaPanel: React.FC = () => {
   /** What is to be named in the inspector: a lane's id, or `shot:` and its number. */
   const [naming, setNaming] = useState<string | null>(null);
   const toastId = useRef(0);
+  /** What was cut or copied last; it stays when another track is opened. */
+  const [clip, setClip] = useState<TrackClip | null>(null);
 
   const track: MachinimaTrack | null = Director().track;
   const refresh = useCallback(() => setTick((n) => n + 1), []);
@@ -280,6 +282,8 @@ export const MachinimaPanel: React.FC = () => {
   const shots = KotOR.shotRanges(track);
   const shownKeys = KotOR.shownKeys(track);
   const keyNumber = (index: number) => KotOR.shownKeys(Director().track).indexOf(index) + 1;
+  /** The part that previews and takes play, or null for all of it. */
+  const range = KotOR.trackRange(track);
   /** Nothing goes past the end of the take, once it has one. */
   const takeEnd = keys.length || track?.duration ? duration : Infinity;
   useEffect(() => {
@@ -287,6 +291,7 @@ export const MachinimaPanel: React.FC = () => {
     if (selection.kind === 'key' && !keys[selection.index]) setSelection(null);
     if (selection.kind === 'cue' && !cues[selection.index]) setSelection(null);
     if (selection.kind === 'shot' && !shots[selection.index]) setSelection(null);
+    if (selection.kind === 'many' && !(selection.items.keys.every((i) => keys[i]) && selection.items.cues.every((i) => cues[i]) && selection.items.shots.every((i) => shots[i]))) setSelection(null);
     if (selection.kind === 'lane' && !lanes.some((l) => l.id === selection.id)) setSelection(null);
   });
   // A different track drops the selection; the first key making a new track keeps it.
@@ -321,11 +326,12 @@ export const MachinimaPanel: React.FC = () => {
     });
   }, [mode, audio, refresh, report, toast]);
 
-  /** Preview from the playhead; from the start when it is at (or past) the end. */
+  /** Preview from the playhead; from the start (or the in point) when it is not on the part that plays. */
   const preview = useCallback(() => {
     if (!playable(Director().track)) return;
     const at = Director().t;
-    const from = at > 0 && at < Director().status().duration - 0.05 ? at : 0;
+    const part = KotOR.trackRange(Director().track) ?? { start: 0, end: Director().status().duration };
+    const from = at >= part.start && at < part.end - 0.05 ? at : part.start;
     guard(() => { blurUi(); Director().preview({ from }).catch(report); });
   }, [report]);
 
@@ -414,11 +420,35 @@ export const MachinimaPanel: React.FC = () => {
     editTrack((t) => KotOR.trimShotStart(t, index, by, !cameraOnly));
     scrub(shots[index].start);
   };
-  const moveShot = (index: number, to: number, cameraOnly = false) => {
-    editTrack((t) => KotOR.moveShot(t, index, to, !cameraOnly));
-    setSelection({ kind: 'shot', index: to });
-    scrub(KotOR.shotRanges(Director().track)[to].start);
+  /** Put shots together after `to` of the others. */
+  const moveShots = (moved: number[], to: number, cameraOnly = false) => {
+    let after = moved;
+    editTrack((t) => { after = KotOR.moveShots(t, moved, to, !cameraOnly); });
+    setSelection(selectItems({ shots: after, keys: [], cues: [] }));
+    scrub(KotOR.shotRanges(Director().track)[after[0]].start);
   };
+  const moveShot = (index: number, to: number) => moveShots([index], to);
+
+  /** Keys and cues dragged together. Returns where they are in the lists afterwards. */
+  const moveItems = (items: TrackItems, by: number, drag: number): TrackItems => {
+    let after = items;
+    dragEdit(drag, (t) => { after = KotOR.moveItems(t, items, by); });
+    setSelection(selectItems(after));
+    return after;
+  };
+
+  const dragRange = (point: 'in' | 'out', at: number, drag: number) => dragEdit(drag, (t) => KotOR.setRangePoint(t, point, at));
+  /** Set the in or out point; what plays needs some length. */
+  const setRange = (point: 'in' | 'out', at: number = liveT) => {
+    if (!track || !duration) { toast('Add a shot first', 'error'); return; }
+    if (point === 'in' ? at > duration - KotOR.MIN_RANGE_SECONDS : at < KotOR.MIN_RANGE_SECONDS) {
+      toast(point === 'in' ? 'Nothing plays after this point. Set the in point sooner' : 'Nothing plays before this point. Set the out point later', 'error');
+      return;
+    }
+    editTrack((t) => KotOR.setRangePoint(t, point, at));
+  };
+  const clearRange = () => { if (track?.range) editTrack((t) => { delete t.range; }); };
+  const goToRange = (point: 'in' | 'out') => scrub(point === 'in' ? range?.start ?? 0 : range?.end ?? duration);
   const removeShot = (index: number) => {
     const name = shotTitle(shots[index]);
     let cuesGone = 0;
@@ -502,8 +532,77 @@ export const MachinimaPanel: React.FC = () => {
     Director().runCue(cue);
   });
 
+  /** When the last of these ends (a cue with no length counts as a second, as `duplicateCue` has it). */
+  const itemsEnd = (items: TrackItems): number => Math.max(
+    ...items.shots.map((i) => shots[i].end), ...items.keys.map((i) => keys[i].t), ...items.cues.map((i) => cues[i].t + (Director().cueSeconds(cues[i]) || 1)));
+  const itemsStart = (items: TrackItems): number => Math.min(
+    ...items.shots.map((i) => shots[i].start), ...items.keys.map((i) => keys[i].t), ...items.cues.map((i) => cues[i].t));
+  const markItems = (items: TrackItems) => editTrack((t) => {
+    KotOR.setRangePoint(t, 'in', itemsStart(items));
+    KotOR.setRangePoint(t, 'out', Math.min(duration, itemsEnd(items)));
+  });
+
+  const removeMany = (items: TrackItems, cut = false) => {
+    let gone = { shots: 0, keys: 0, cues: 0, kept: 0 };
+    editTrack((t) => {
+      if (!cut) { gone = KotOR.removeItems(t, items); return; }
+      const done = KotOR.cutItems(t, items);
+      gone = done.gone;
+      setClip(done.clip);
+    });
+    setSelection(null);
+    const kept = gone.kept ? `${countOf(gone.kept, 'cue')} on locked lanes left as they are` : '';
+    if (gone.shots + gone.keys + gone.cues) toast(`${describe(gone)} ${cut ? 'cut' : 'deleted'} (Ctrl+Z to undo)${kept ? `. ${kept}` : ''}`);
+    else if (kept) toast(kept, 'error');
+  };
+
+  const hasItems = (items: TrackItems) => items.shots.length + items.keys.length + items.cues.length > 0;
+  const copyPicked = (items: TrackItems = pickedItems(selection)) => {
+    if (!track || !hasItems(items)) return;
+    setClip(KotOR.copyItems(track, items));
+    toast(`${describe({ shots: items.shots.length, keys: items.keys.length, cues: items.cues.length })} copied`);
+  };
+  const cutPicked = (items: TrackItems = pickedItems(selection)) => {
+    if (!track || !hasItems(items)) return;
+    // Nothing to cut leaves what was copied before.
+    if (!items.shots.length && !items.keys.length && items.cues.every((i) => KotOR.isLaneLocked(track, KotOR.cueLaneId(cues[i])))) { refuseLocked(cues[items.cues[0]]); return; }
+    removeMany(items, true);
+  };
+
+  /** Paste shots after shot `after`, or keys and cues at `at`. */
+  const pasteItems = (from: TrackClip, at: number, after?: number) => {
+    if (!track) { toast('Open a track or start a new one first', 'error'); return; }
+    if ((from.shots.length || from.keys.length) && refuseGameCamera()) return;
+    let left = 0;
+    let items: TrackItems = { shots: [], keys: [], cues: [] };
+    editTrack((t) => { ({ items, left } = KotOR.pasteClip(t, from, at, after)); });
+    setSelection(selectItems(items));
+    if (items.shots.length) scrub(KotOR.shotRanges(Director().track)[items.shots[0]].start);
+    if (left) toast(`${left} not pasted: keys have to fit in the shot, and locked lanes take no cues`, 'error');
+  };
+  /** Shots go after the picked one, else at the cut nearest to the playhead. */
+  const paste = (at: number = liveT) => {
+    if (!clip) return;
+    if (!track) { pasteItems(clip, at); return; }
+    const picked = pickedItems(selection).shots;
+    pasteItems(clip, at, picked.length ? Math.max(...picked) : KotOR.pasteAfter(track, at));
+  };
+
+  /** All of the shots when one is picked, else all of the keys and cues that are not locked. */
+  const selectAll = () => {
+    if (!track) return;
+    setSelection(selectItems(pickedItems(selection).shots.length
+      ? { shots: shots.map((s) => s.index), keys: [], cues: [] }
+      : { shots: [], keys: [...shownKeys], cues: cues.map((_, i) => i).filter((i) => !KotOR.isLaneLocked(track, KotOR.cueLaneId(cues[i]))) }));
+  };
+
+  const duplicateMany = (items: TrackItems) => {
+    if (track) pasteItems(KotOR.copyItems(track, items), itemsEnd(items), Math.max(...items.shots));
+  };
+
   const removeSelected = () => {
-    if (selection?.kind === 'key' && keys[selection.index]) {
+    if (selection?.kind === 'many') removeMany(selection.items);
+    else if (selection?.kind === 'key' && keys[selection.index]) {
       removeKey(selection.index);
     } else if (selection?.kind === 'shot' && shots[selection.index]) {
       removeShot(selection.index);
@@ -515,7 +614,8 @@ export const MachinimaPanel: React.FC = () => {
   };
 
   const duplicateSelected = () => {
-    if (selection?.kind === 'cue') duplicateCue(selection.index);
+    if (selection?.kind === 'many') duplicateMany(selection.items);
+    else if (selection?.kind === 'cue') duplicateCue(selection.index);
     else if (selection?.kind === 'shot') duplicateShot(selection.index);
   };
 
@@ -707,8 +807,8 @@ export const MachinimaPanel: React.FC = () => {
   // --- hotkeys ----------------------------------------------------------------
 
   // The latest handlers, for the window listener below (it is added once per open).
-  const editKeys = useRef({ addShot, addKey, splitShot, removeSelected, duplicateSelected, jumpKey, undo, redo, menu, capturing });
-  editKeys.current = { addShot, addKey, splitShot, removeSelected, duplicateSelected, jumpKey, undo, redo, menu, capturing };
+  const editKeys = useRef({ addShot, addKey, splitShot, removeSelected, duplicateSelected, copyPicked, cutPicked, paste, selectAll, setRange, clearRange, goToRange, jumpKey, undo, redo, menu, capturing });
+  editKeys.current = { addShot, addKey, splitShot, removeSelected, duplicateSelected, copyPicked, cutPicked, paste, selectAll, setRange, clearRange, goToRange, jumpKey, undo, redo, menu, capturing };
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -738,6 +838,7 @@ export const MachinimaPanel: React.FC = () => {
         // Editing shortcuts; only while nothing plays, and never while typing in a field.
         const editable = Director().state === 'idle' || Director().state === 'scrub';
         const plain = !e.ctrlKey && !e.metaKey && !e.altKey;
+        const ctrl = (e.ctrlKey || e.metaKey) && !e.altKey;
         const z = e.code === 'KeyZ';
         let handled = true;
         if (!editable) handled = false;
@@ -745,7 +846,16 @@ export const MachinimaPanel: React.FC = () => {
           if (e.code === 'KeyY' || e.shiftKey) editKeys.current.redo(); else editKeys.current.undo();
         } else if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.code === 'KeyD') editKeys.current.duplicateSelected();
         else if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.code === 'KeyK') editKeys.current.splitShot();
-        else if (plain && !e.shiftKey && e.code === 'KeyN') editKeys.current.addShot();
+        else if (ctrl && !e.shiftKey && e.code === 'KeyA') editKeys.current.selectAll();
+        else if (ctrl && !e.shiftKey && e.code === 'KeyX') editKeys.current.cutPicked();
+        else if (ctrl && !e.shiftKey && e.code === 'KeyV') editKeys.current.paste();
+        // Text picked on the page is copied as usual.
+        else if (ctrl && !e.shiftKey && e.code === 'KeyC' && !window.getSelection()?.toString()) editKeys.current.copyPicked();
+        else if (ctrl && e.shiftKey && e.code === 'KeyX') editKeys.current.clearRange();
+        else if (plain && (e.code === 'KeyI' || e.code === 'KeyO')) {
+          const point = e.code === 'KeyI' ? 'in' : 'out';
+          if (e.shiftKey) editKeys.current.goToRange(point); else editKeys.current.setRange(point);
+        } else if (plain && !e.shiftKey && e.code === 'KeyN') editKeys.current.addShot();
         else if (plain && !e.shiftKey && e.code === 'KeyK') editKeys.current.addKey();
         else if (plain && (e.code === 'Delete' || e.code === 'Backspace')) editKeys.current.removeSelected();
         else if (plain && e.code === 'BracketLeft') editKeys.current.jumpKey(-1);
@@ -794,7 +904,9 @@ export const MachinimaPanel: React.FC = () => {
   // During a take only a small bar stays (and nothing at all for OBS).
   if (taking) {
     if (status.mode === 'external') return <>{countdownOverlay}</>;
-    const progress = duration ? Math.min(1, liveT / duration) : 0;
+    const part = range ?? { start: 0, end: duration };
+    const length = part.end - part.start;
+    const progress = length > 0 ? Math.max(0, Math.min(1, (liveT - part.start) / length)) : 0;
     return (
       <>
         {countdownOverlay}
@@ -804,7 +916,7 @@ export const MachinimaPanel: React.FC = () => {
               <span className="mdot" />{status.recording ? 'REC' : 'TAKE'}
             </span>
             <span className="mtakebar-name">{status.trackName}</span>
-            <span className="mtakebar-time">{timecode(liveT, true)}<em> / {timecode(duration, true)}</em></span>
+            <span className="mtakebar-time">{timecode(liveT - part.start, true)}<em> / {timecode(length, true)}</em></span>
             <button type="button" className="mbtn mbtn-ghost mbtn-sm" onClick={() => Director().stop()} title="Esc">
               <IconStop size={12} /> Stop
             </button>
@@ -818,6 +930,7 @@ export const MachinimaPanel: React.FC = () => {
   const selectedKey = selection?.kind === 'key' ? keys[selection.index] : undefined;
   const selectedCue = selection?.kind === 'cue' ? cues[selection.index] : undefined;
   const selectedShot = selection?.kind === 'shot' ? shots[selection.index] : undefined;
+  const many = selection?.kind === 'many' ? selection.items : undefined;
   const selectedLane = selection?.kind === 'lane' ? lanes.find((l) => l.id === selection.id) : undefined;
   // Who a new cue can be for, and who is picked on the timeline (by a lane or one of its cues).
   const cueActors = lanes.filter((l) => l.kind === 'actor').map((l) => ({ tag: l.tag!, name: laneTitle(l, track, sceneTags).name }));
@@ -831,8 +944,38 @@ export const MachinimaPanel: React.FC = () => {
   }));
   const laneLocked = (id: string) => KotOR.isLaneLocked(track, id);
 
+  const clipName = clip ? describe({ shots: clip.shots.length, keys: clip.keys.length, cues: clip.cues.length }).toLowerCase() : '';
+  /** Paste, when something was copied. */
+  const pasteEntry = (t: number): MenuEntry[] => (clip ? [{
+    label: `Paste ${clipName}`, hint: clip.shots.length ? 'After the picked shot, or at the nearest cut' : `From ${t.toFixed(2)} s`, shortcut: t === liveT ? 'Ctrl V' : undefined, run: () => paste(t),
+  }] : []);
+  const cutCopy = (items: TrackItems, noCut = false): MenuEntry[] => [
+    { label: 'Cut', shortcut: 'Ctrl X', disabled: noCut, run: () => cutPicked(items) },
+    { label: 'Copy', shortcut: 'Ctrl C', run: () => copyPicked(items) },
+  ];
+
+  /** What can be done with several things at once. */
+  const manyEntries = (items: TrackItems): MenuEntry[] => [
+    { heading: `${describe({ shots: items.shots.length, keys: items.keys.length, cues: items.cues.length })} picked` },
+    ...cutCopy(items),
+    { label: 'Duplicate', shortcut: 'Ctrl D', run: () => duplicateMany(items) },
+    { label: 'Set in and out points here', hint: 'Previews and takes then play only this part', run: () => markItems(items) },
+    'line',
+    { label: 'Delete', shortcut: 'Del', danger: true, run: () => removeMany(items) },
+  ];
+
+  const rulerEntries = (t: number): MenuEntry[] => [
+    { heading: `At ${t.toFixed(2)} s` },
+    { label: 'Set in point', hint: 'Previews and takes start here', shortcut: t === liveT ? 'I' : undefined, disabled: !duration, run: () => setRange('in', t) },
+    { label: 'Set out point', hint: 'Previews and takes end here', shortcut: t === liveT ? 'O' : undefined, disabled: !duration, run: () => setRange('out', t) },
+    { label: 'Clear in and out points', hint: 'Play the whole track', shortcut: 'Ctrl Shift X', disabled: !track?.range, run: clearRange },
+    'line',
+    ...addEntries(t),
+  ];
+
   /** Everything that can be added at `t`. */
   const addEntries = (t: number): MenuEntry[] => [
+    ...pasteEntry(t),
     { label: 'Shot from this view', hint: 'A new shot after the picked one, or at the end', shortcut: 'N', run: () => addShot() },
     'line',
     { heading: `Add at ${t.toFixed(2)} s` },
@@ -869,6 +1012,9 @@ export const MachinimaPanel: React.FC = () => {
     ] : []),
     { label: 'New shot after this', hint: 'From where the camera is now', shortcut: 'N', run: () => addShot(index) },
     { label: 'Duplicate', hint: 'The camera only; its cues stay with this one', shortcut: 'Ctrl D', run: () => duplicateShot(index) },
+    ...cutCopy({ shots: [index], keys: [], cues: [] }),
+    ...pasteEntry(t),
+    { label: 'Set in and out points here', hint: 'Previews and takes then play only this shot', run: () => markItems({ shots: [index], keys: [], cues: [] }) },
     { label: 'Rename', run: () => nameShot(index) },
     'line',
     { label: 'Delete shot', hint: 'With the cues during it; later shots move up', shortcut: 'Del', danger: true, run: () => removeShot(index) },
@@ -877,6 +1023,8 @@ export const MachinimaPanel: React.FC = () => {
   const keyEntries = (index: number): MenuEntry[] => [
     { label: 'Update from this view', hint: 'Take the position and aim the camera has now', run: () => updateKeyFromView(index) },
     { label: 'Easing', items: EASES.map((e) => ({ label: e.label, hint: e.hint, checked: (keys[index].ease ?? 'linear') === e.id, run: () => editKey(index, { ease: e.id }) })) },
+    'line',
+    ...cutCopy({ shots: [], keys: [index], cues: [] }),
     'line',
     { label: 'Delete key', shortcut: 'Del', danger: true, run: () => removeKey(index) },
   ];
@@ -888,6 +1036,7 @@ export const MachinimaPanel: React.FC = () => {
       ...(locked ? [{ heading: 'This lane is locked' }] : []),
       { label: 'Run now', hint: 'Try this cue on its own', disabled: KotOR.cueProblems(cue, track).length > 0, run: () => runCue(cue) },
       { label: 'Duplicate', shortcut: 'Ctrl D', disabled: locked, run: () => duplicateCue(index) },
+      ...cutCopy({ shots: [], keys: [], cues: [index] }, locked),
       'line',
       { label: 'Delete cue', shortcut: 'Del', danger: true, disabled: locked, run: () => removeCue(index) },
     ];
@@ -912,7 +1061,10 @@ export const MachinimaPanel: React.FC = () => {
 
   /** A right click on the timeline: pick what it was on, and list what can be done there. */
   const timelineMenu = (target: MenuTarget, x: number, y: number) => {
-    if (target.kind === 'key') { setSelection(target); openMenu('Key', keyEntries(target.index), x, y); }
+    const picked = selection?.kind === 'many' ? selection.items : null;
+    if (picked && ((target.kind === 'key' && picked.keys.includes(target.index)) || (target.kind === 'cue' && picked.cues.includes(target.index)) || (target.kind === 'shot' && picked.shots.includes(target.index)))) {
+      openMenu('Picked', manyEntries(picked), x, y);
+    } else if (target.kind === 'key') { setSelection(target); openMenu('Key', keyEntries(target.index), x, y); }
     else if (target.kind === 'cue') { setSelection(target); openMenu('Cue', cueEntries(target.index), x, y); }
     else if (target.kind === 'shot') { setSelection({ kind: 'shot', index: target.index }); openMenu('Shot', shotEntries(target.index, target.t), x, y); }
     else if (target.kind === 'laneName') { setSelection({ kind: 'lane', id: target.lane.id, index: -1 }); openMenu('Lane', laneEntries(target.lane), x, y); }
@@ -921,9 +1073,10 @@ export const MachinimaPanel: React.FC = () => {
       const name = laneTitle(lane, track, sceneTags).name;
       openMenu('Add a cue', lane.locked
         ? [{ heading: `${name} is locked` }, { label: 'Unlock', run: () => setLane(lane.id, { locked: false }) }]
-        : [{ heading: `${name}, add at ${t.toFixed(2)} s` }, ...cueItems(lane.kind, lane.tag ?? 'pc', t)], x, y);
+        : [{ heading: `${name}, add at ${t.toFixed(2)} s` }, ...pasteEntry(t), ...cueItems(lane.kind, lane.tag ?? 'pc', t)], x, y);
+    } else if (target.kind === 'ruler') { openMenu('Timeline', rulerEntries(target.t), x, y);
     } else if (target.kind === 'camera') {
-      openMenu('Camera', [{ label: shots.length ? 'New shot at the end' : 'New shot', hint: 'From where the camera is now', shortcut: 'N', run: () => addShot(shots.length - 1) }, 'line', ...keyOptions], x, y);
+      openMenu('Camera', [{ label: shots.length ? 'New shot at the end' : 'New shot', hint: 'From where the camera is now', shortcut: 'N', run: () => addShot(shots.length - 1) }, ...pasteEntry(target.t), 'line', ...keyOptions], x, y);
     } else openMenu('Add', addEntries(target.t), x, y);
   };
   const keyShot = selectedKey ? KotOR.shotOfKey(shots, selection!.index) : undefined;
@@ -1057,6 +1210,34 @@ export const MachinimaPanel: React.FC = () => {
   /** The selected shot, key, cue or lane, and only that. */
   const selected = (
     <>
+      {many && track && (
+        <>
+          <div className="mkeyhead">
+            <span className="mkeyhead-icon">{many.shots.length ? <IconFilm size={12} /> : <IconKeyframe size={11} />}</span>
+            <div>
+              <div className="mkeyhead-title">{describe({ shots: many.shots.length, keys: many.keys.length, cues: many.cues.length })}</div>
+              <div className="mkeyhead-sub">{itemsStart(many).toFixed(2)} to {itemsEnd(many).toFixed(2)} s</div>
+            </div>
+            <IconButton title="Go to the first of these" onClick={() => scrub(itemsStart(many))}><IconEye size={14} /></IconButton>
+          </div>
+          {many.keys.length > 0 && (
+            <Section title="Easing">
+              <EasePicker value={many.keys.every((i) => (keys[i].ease ?? 'linear') === (keys[many.keys[0]].ease ?? 'linear')) ? keys[many.keys[0]].ease ?? 'linear' : null}
+                onPick={(ease) => editTrack((t) => { for (const i of many.keys) t.cameraKeys[i].ease = ease; })} />
+            </Section>
+          )}
+          {many.shots.length > 0 && (
+            <Section title="Movement">
+              <EasePicker value={many.shots.every((i) => KotOR.shotEase(track, shots[i]) === KotOR.shotEase(track, shots[many.shots[0]])) ? KotOR.shotEase(track, shots[many.shots[0]]) : null}
+                onPick={(ease) => editTrack((t) => { for (const i of many.shots) KotOR.setShotEase(t, i, ease); })} />
+            </Section>
+          )}
+          <p className="mnote">Drag any of them on the timeline to move them all.</p>
+          <div className="mrow">
+            <button type="button" className="mbtn mbtn-danger mbtn-sm" title="Delete these (Delete)" onClick={() => removeMany(many)}><IconTrash size={12} /> Delete</button>
+          </div>
+        </>
+      )}
       {selectedShot && track && (
         <>
           <div className="mkeyhead">
@@ -1315,7 +1496,7 @@ export const MachinimaPanel: React.FC = () => {
     </>
   );
 
-  const somethingSelected = !!(selectedShot || selectedKey || selectedCue || selectedLane);
+  const somethingSelected = !!(many || selectedShot || selectedKey || selectedCue || selectedLane);
   const inspector = prefs.inspector && (
     <aside className="mpane minspector" onKeyDown={stopKeys} onKeyUp={stopKeys}>
       <header className="mpane-head">
@@ -1406,7 +1587,7 @@ export const MachinimaPanel: React.FC = () => {
             <IconPlus size={12} /> Add
           </button>
           <button type="button" className="mrec" onClick={record} disabled={!canPlay || previewing}
-            title={mode === 'builtin' ? 'Record (F9)' : 'Start take for OBS (F9)'}>
+            title={`${mode === 'builtin' ? 'Record' : 'Start take for OBS'}${range ? ' from the in point to the out point' : ''} (F9)`}>
             <IconRecord size={12} />
             <span>{mode === 'builtin' ? 'Record' : 'Take'}</span>
             <em>{countdownSeconds}s</em>
@@ -1438,7 +1619,10 @@ export const MachinimaPanel: React.FC = () => {
         onCueLength={dragCueLength}
         onShotLength={dragShotLength}
         onTrimStart={trimShotStart}
-        onMoveShot={moveShot}
+        onMoveShots={moveShots}
+        onMoveItems={moveItems}
+        range={range}
+        onRange={dragRange}
         snapping={prefs.snapping}
         onSnapping={(on) => setPref('snapping', on)}
         onSetLane={setLane}
@@ -1457,10 +1641,12 @@ export const MachinimaPanel: React.FC = () => {
         <span><kbd>N</kbd> New shot</span>
         <span><kbd>K</kbd> Add key</span>
         <span><kbd>[</kbd><kbd>]</kbd> Prev / next key</span>
+        <span><kbd>I</kbd><kbd>O</kbd> In / out point</span>
         <span><kbd>Right-click</kbd> Actions</span>
         <span><kbd>Ctrl</kbd><kbd>Z</kbd> Undo</span>
         <span className="mgrow" />
         {currentModule && <span className="mmono">{currentModule}</span>}
+        {range && <span className="mbadge is-accent" title="Previews and takes play only from the in point to the out point (Ctrl+Shift+X clears them)">In to out {(range.end - range.start).toFixed(1)} s</span>}
         {graphicsOn && <span className="mbadge is-accent">Enhanced graphics</span>}
         <span><kbd>Ctrl</kbd><kbd>Shift</kbd><kbd>M</kbd> Hide</span>
       </div>
@@ -1558,7 +1744,14 @@ export const MachinimaPanel: React.FC = () => {
   );
 };
 
-const shotCount = (n: number): string => `${n} shot${n === 1 ? '' : 's'}`;
+const countOf = (n: number, what: string): string => `${n} ${what}${n === 1 ? '' : 's'}`;
+const shotCount = (n: number): string => countOf(n, 'shot');
+
+/** How many of each, as in "2 keys and 3 cues". */
+const describe = (n: { shots: number; keys: number; cues: number }): string => {
+  const parts = [n.shots && countOf(n.shots, 'shot'), n.keys && countOf(n.keys, 'key'), n.cues && countOf(n.cues, 'cue')].filter(Boolean);
+  return parts.length > 1 ? `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}` : String(parts[0] ?? '');
+};
 
 /** Pick how a move eases; none is on when `value` is null (the keys differ). */
 const EasePicker: React.FC<{ value: EaseName | null; onPick: (ease: EaseName) => void }> = ({ value, onPick }) => (
