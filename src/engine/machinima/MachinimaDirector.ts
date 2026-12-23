@@ -19,6 +19,13 @@ import {
   type CameraKey, type MachinimaCue, type MachinimaCueType, type MachinimaTrack, type MarkEquipment, type Vec3Tuple,
 } from "@engine/machinima/MachinimaTrack";
 import { defaultCue } from "@engine/machinima/cueEdit";
+import { actorKey } from "@engine/machinima/cueLanes";
+import { FOCUS_CUE_SECONDS, focusAt } from "@engine/machinima/focus";
+import { FILTER_CUE_SECONDS, filterAt, filterEffects, isPlainLook } from "@engine/machinima/filters";
+import { findGameEffect, gameEffectRow, gameEffects, OVERBRIGHTEN_EFFECT, SPEED_BLUR_EFFECT, type GameEffect } from "@engine/machinima/gameEffects";
+import type { DepthOfFieldState } from "@engine/render/gpu/GpuDepthOfField";
+import type { PictureFilterState } from "@engine/render/gpu/GpuPictureFilter";
+import { findActor, isActorRef, isCueMuted } from "@engine/machinima/trackActors";
 import { resolveBeginConversationDialog } from "@engine/actions/dialogStart";
 import { evaluateCamera, type CameraPose, type LookOverride } from "@engine/machinima/trackEval";
 import { floorTriangles, headingOf, horizontalFov, type PlanView } from "@engine/machinima/pathPlan";
@@ -270,13 +277,15 @@ export class MachinimaDirector {
   }
 
   /**
-   * Add a cue of a type at `t` (default: the playhead), set up for the
-   * controlled character where it stands. Returns its index in the sorted cues.
+   * Add a cue of a type at `t` (default: the playhead), set up for the object
+   * `tag` (default: the controlled character) where it stands. Returns its
+   * index in the sorted cues.
    */
-  static addCue(type: MachinimaCueType, t: number = MachinimaDirector.t): number {
+  static addCue(type: MachinimaCueType, t: number = MachinimaDirector.t, tag = 'pc'): number {
     if (!MachinimaDirector.track) MachinimaDirector.create();
     MachinimaDirector.checkpoint();
-    const cue = defaultCue(type, t, MachinimaDirector.playerSpot() ?? {});
+    const cue = defaultCue(type, t, MachinimaDirector.spotOf(tag) ?? {});
+    if ('tag' in cue) cue.tag = tag;
     const cues = (MachinimaDirector.track!.cues ??= []);
     // After any cue at the same time, so cues added in a row run in that order.
     let index = cues.findIndex((c) => c.t > cue.t);
@@ -288,12 +297,12 @@ export class MachinimaDirector {
 
   /** Where the controlled character stands and which way it faces (rotation.z), or null with no character. */
   static playerSpot(): { pos: Vec3Tuple; facing: number } | null {
-    const pc = GameState.PartyManager?.getCurrentPlayer?.();
-    if (!pc?.position) return null;
-    return {
-      pos: [round(pc.position.x), round(pc.position.y), round(pc.position.z)],
-      facing: round(pc.rotation?.z ?? 0, 5),
-    };
+    return spotOfObject(GameState.PartyManager?.getCurrentPlayer?.());
+  }
+
+  /** Where the object a cue would name with `tag` stands, or null when it is not here. */
+  static spotOf(tag: string): { pos: Vec3Tuple; facing: number } | null {
+    return actorKey(tag) === 'pc' ? MachinimaDirector.playerSpot() : spotOfObject(MachinimaDirector.findObject(tag));
   }
 
   /**
@@ -556,6 +565,9 @@ export class MachinimaDirector {
     // The track's graphics go on before the countdown, so exposure and TAA have settled by "go".
     MachinimaDirector.enterGraphics(track, options.graphics);
     MachinimaDirector.enterOutput(options.resolution !== undefined ? options.resolution : opts.resolution);
+    MachinimaDirector.t = 0;
+    MachinimaDirector.cleanTake = opts.recordClean;
+    MachinimaDirector.readyFilter();
     MachinimaDirector.mode = mode;
     MachinimaDirector.lastError = null;
     const frames = MachinimaDirector.frameRecorder;
@@ -585,7 +597,7 @@ export class MachinimaDirector {
           MachinimaDirector.notify();
         },
         onFrame: (t) => { MachinimaDirector.t = t; },
-        onCue: (cue) => MachinimaDirector.runCue(cue),
+        onCue: (cue) => MachinimaDirector.playCue(cue),
         onEnd: async (aborted) => {
           const name = slug(track.name) + (aborted ? '-aborted' : '');
           // Stop stepping frames before the take ends: ending it puts the window's output size back.
@@ -629,6 +641,7 @@ export class MachinimaDirector {
     MachinimaDirector.healParty(track);
     MachinimaDirector.enterGraphics(track, options.graphics);
     MachinimaDirector.enterOutput(opts.resolution);
+    MachinimaDirector.readyFilter();
     return new Promise((resolve) => {
       const session: MachinimaSession = new MachinimaSession(track, {
         onGo: () => {
@@ -637,7 +650,7 @@ export class MachinimaDirector {
           MachinimaDirector.notify();
         },
         onFrame: (t) => { MachinimaDirector.t = t; },
-        onCue: (cue) => MachinimaDirector.runCue(cue),
+        onCue: (cue) => MachinimaDirector.playCue(cue),
         onEnd: () => {
           MachinimaDirector.endTake();
           if (MachinimaDirector.session === session) {
@@ -661,8 +674,25 @@ export class MachinimaDirector {
     MachinimaDirector.hook();
     MachinimaDirector.enterGraphics(track, graphics);
     MachinimaDirector.enterOutput(trackOptions(track).resolution);
+    MachinimaDirector.readyFilter();
     MachinimaDirector.state = 'scrub';
     MachinimaDirector.t = Math.max(0, Math.min(t, trackDuration(track)));
+    MachinimaDirector.notify();
+  }
+
+  /**
+   * Move the playhead. A track that places the camera holds it there, as
+   * `scrub` does. One filmed by the game's own camera, or with no keys yet,
+   * has nothing to hold, so only the time changes.
+   */
+  static seek(t: number): void {
+    const track = MachinimaDirector.track;
+    if (!track) return;
+    if (track.camera !== 'game' && track.cameraKeys.length) { MachinimaDirector.scrub(t); return; }
+    MachinimaDirector.stop();
+    // Until a track has a length, cues may go anywhere on it.
+    const end = track.camera === 'game' || track.duration ? trackDuration(track) : Infinity;
+    MachinimaDirector.t = Math.max(0, Math.min(t, end));
     MachinimaDirector.notify();
   }
 
@@ -882,7 +912,7 @@ export class MachinimaDirector {
       canRedo: MachinimaDirector.redoStack.length > 0,
       trackName: track?.name ?? null,
       t: MachinimaDirector.t,
-      duration: track && (track.cameraKeys.length || track.camera === 'game') ? trackDuration(track) : 0,
+      duration: track && (track.cameraKeys.length || track.cues?.length || track.camera === 'game') ? trackDuration(track) : 0,
       countdown: MachinimaDirector.countdown,
       recording: MachinimaDirector.recorder.recording || MachinimaDirector.frameRecorder.recording,
       mode: MachinimaDirector.mode,
@@ -1033,7 +1063,107 @@ export class MachinimaDirector {
     }
   }
 
+  // --- filters --------------------------------------------------------------
+
+  private static liveFilterOn = false;
+  private static liveFocusOn = false;
+  /** This take leaves the filter out (options.recordClean). */
+  private static cleanTake = false;
+
+  /** Show the filter at the playhead while nothing plays too, to set one up (the studio turns it on). */
+  static get liveFilter(): boolean { return MachinimaDirector.liveFilterOn; }
+  static set liveFilter(on: boolean) {
+    MachinimaDirector.liveFilterOn = on;
+    if (on) MachinimaDirector.readyFilter();
+  }
+
+  /** The same for the camera's focus. */
+  static get liveFocus(): boolean { return MachinimaDirector.liveFocusOn; }
+  static set liveFocus(on: boolean) {
+    MachinimaDirector.liveFocusOn = on;
+    if (on) GpuAreaView.depthOfField = MachinimaDirector.focusNow;
+  }
+
+  /**
+   * The focus of the frame about to be drawn, seen from the camera that draws
+   * it, or null when everything is sharp. Clean takes keep it: it is part of
+   * the shot, and cannot be added to a video later.
+   */
+  static readonly focusNow = (view: { readonly elements: ArrayLike<number> }): DepthOfFieldState | null => {
+    const track = MachinimaDirector.track;
+    if (!track || (MachinimaDirector.state === 'idle' && !MachinimaDirector.liveFocusOn)) return null;
+    const e = view.elements;
+    const look = focusAt(track, MachinimaDirector.t, (tag) => {
+      const p = MachinimaDirector.resolveTag(tag);
+      // Along the view (a camera looks down its own -Z), as the depth is.
+      return p && -((p.x - e[12]) * e[8] + (p.y - e[13]) * e[9] + (p.z - e[14]) * e[10]);
+    });
+    return look.amount > 0 ? look : null;
+  };
+
+  /** The game's own screen effects, as a filter's `effect` can name them here. */
+  static gameEffects(): GameEffect[] {
+    return gameEffects(GameState.VideoEffectManager?.videoEffects ?? []);
+  }
+
+  /** Hand the renderer the filter from now on, with the textures its effects draw with on their way. */
+  private static readyFilter(): void {
+    GpuAreaView.pictureFilter = MachinimaDirector.pictureNow;
+    GpuAreaView.depthOfField = MachinimaDirector.focusNow;
+    const track = MachinimaDirector.track;
+    if (!track) return;
+    const names: string[] = [];
+    for (const id of filterEffects(track)) {
+      const row = gameEffectRow(GameState.VideoEffectManager?.videoEffects ?? [], id);
+      if (row?.enableScanNoise) names.push('filmnoisetex');
+      if (row?.enableFury) names.push(`fx_fury0${row.furyLevel}`);
+      if (!row && !findGameEffect(MachinimaDirector.gameEffects(), id)) console.warn(`Machinima: this game has no "${id}" screen effect`);
+    }
+    if (names.length) void GpuAreaView.instance?.preloadScreenTextures(names);
+  }
+
+  /** The filter the frame about to be drawn shows, or null for none. */
+  static readonly pictureNow = (): PictureFilterState | null => {
+    const track = MachinimaDirector.track;
+    if (!track || MachinimaDirector.cleanTake) return null;
+    if (MachinimaDirector.state === 'idle' && !MachinimaDirector.liveFilterOn) return null;
+    const look = filterAt(track, MachinimaDirector.t);
+    if (isPlainLook(look)) return null;
+    return {
+      values: look.values,
+      color: look.color,
+      time: MachinimaDirector.t,
+      videoEffect: look.effect ? gameEffectRow(GameState.VideoEffectManager?.videoEffects ?? [], look.effect) ?? null : null,
+      speedBlur: look.effect === SPEED_BLUR_EFFECT,
+      overbrighten: look.effect === OVERBRIGHTEN_EFFECT,
+      effectAmount: look.effectAmount,
+    };
+  };
+
+  /** Who plays each cast member in the take running now (by actorKey). */
+  private static readonly bound = new Map<string, any>();
+
+  /**
+   * Look the cast up once, as the take starts. `tag#1` is found by counting,
+   * so looked up later it could be someone else once an object has gone. A
+   * part with no object yet (one a script brings in) is looked up when used.
+   */
+  private static bindActors(): void {
+    MachinimaDirector.bound.clear();
+    for (const actor of MachinimaDirector.track?.actors ?? []) {
+      const object = MachinimaDirector.findObject(actor.tag);
+      if (object) MachinimaDirector.bound.set(actorKey(`@${actor.name}`), object);
+      else console.warn(`Machinima: nobody here to play "${actor.name}" (${actor.tag})`);
+    }
+  }
+
+  /** A cue that has come up in a take or preview. */
+  private static playCue(cue: MachinimaCue): void {
+    if (!isCueMuted(MachinimaDirector.track, cue)) MachinimaDirector.runCue(cue);
+  }
+
   private static beginTake(hideHud: boolean, speedBlur = false, cursor = false): void {
+    MachinimaDirector.bindActors();
     MachinimaDirector.saved = {
       timeScale: GameState.timeScale,
       hideHud: GpuAreaView.hideHud,
@@ -1057,6 +1187,8 @@ export class MachinimaDirector {
       GpuAreaView.hideCursor = saved.hideCursor;
     }
     MachinimaDirector.saved = null;
+    MachinimaDirector.cleanTake = false;
+    MachinimaDirector.bound.clear();
     MachinimaDirector.endCueAnims();
     MachinimaDirector.timeScaleRamp = null;
     MachinimaDirector.letterboxRamp = null;
@@ -1258,6 +1390,14 @@ export class MachinimaDirector {
           MachinimaDirector.letterboxRamp = { from: current, to: target, time: 0, length, clearAtEnd: cue.aspect === null };
           return;
         }
+        case 'filter':
+          // The renderer asks for the filter by time (pictureNow). With nothing playing, go to where this one is in full.
+          if (!MachinimaDirector.session) MachinimaDirector.seek(cue.t + (cue.duration ?? FILTER_CUE_SECONDS));
+          return;
+        case 'focus':
+          // The same, for the focus.
+          if (!MachinimaDirector.session) MachinimaDirector.seek(cue.t + (cue.duration ?? FOCUS_CUE_SECONDS));
+          return;
         case 'script': {
           const object = MachinimaDirector.findObject(cue.tag);
           if (!object) return warnMissing(cue);
@@ -1339,8 +1479,13 @@ export class MachinimaDirector {
 
   // --- helpers --------------------------------------------------------------
 
-  /** `pc` (or `player`) is the character under control; anything else is a tag. */
+  /** `pc` (or `player`) is the character under control, `@name` a cast member; anything else is a tag. */
   static findObject(tag: string): any {
+    if (isActorRef(tag)) {
+      const actor = findActor(MachinimaDirector.track, tag);
+      // An actor's own tag is never another `@name` (the validator says so), so this goes one step.
+      return actor && !isActorRef(actor.tag) ? MachinimaDirector.bound.get(actorKey(tag)) ?? MachinimaDirector.findObject(actor.tag) : undefined;
+    }
     const key = (tag ?? '').trim().toLowerCase();
     if (key === 'pc' || key === 'player' || key === '') return GameState.PartyManager?.getCurrentPlayer();
     // "party1", "party2": the companions in the party, whoever they are in this
@@ -1430,6 +1575,15 @@ function round(n: number, digits = 3): number {
 
 function slug(name: string): string {
   return (name || 'take').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'take';
+}
+
+/** Where an object stands and which way it faces (rotation.z). */
+function spotOfObject(object: any): { pos: Vec3Tuple; facing: number } | null {
+  if (!object?.position) return null;
+  return {
+    pos: [round(object.position.x), round(object.position.y), round(object.position.z)],
+    facing: round(object.rotation?.z ?? 0, 5),
+  };
 }
 
 /** An object's display name, or '' when it has none (a name can be a localized string object). */

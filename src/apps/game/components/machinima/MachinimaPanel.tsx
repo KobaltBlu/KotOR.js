@@ -3,11 +3,13 @@ import * as KotOR from "@apps/game/KotOR";
 import type {
   CameraKey, CaptureMode, DirectorCameraMode, DirectorStatus, GraphicsName, MachinimaCue, MachinimaCueType, MachinimaPreset, MachinimaTake, MachinimaTrack,
 } from "@apps/game/KotOR";
-import { Timeline, shotsOf, timecode, type Selection } from "./Timeline";
+import { Timeline, laneTitle, shotsOf, timecode, type Selection } from "./Timeline";
 import { PathGlyph } from "./PathGlyph";
 import { PathMap } from "./PathMap";
 import { CommitInput, IconButton, NumberField, Section, Segmented, Switch } from "./controls";
-import { CueEditor, NewCue, TagList } from "./CueEditor";
+import { FilterEditor } from "./FilterEditor";
+import { FocusEditor } from "./FocusEditor";
+import { CueEditor, LaneEditor, NewCue, TAG_LIST_ID, TagList } from "./CueEditor";
 import {
   IconCamera, IconClose, IconCode, IconCopy, IconDownload, IconEye, IconFilm, IconKeyframe, IconLibrary, IconMap, IconExpand,
   IconNextKey, IconPin, IconPlay, IconPlus, IconPrevKey, IconRecord, IconRedo, IconRename, IconSave, IconSliders,
@@ -74,10 +76,19 @@ interface StudioPrefs {
   /** The top-down map of the camera path is shown, and at its large size. */
   map: boolean;
   mapLarge: boolean;
+  /** Height of the dock in pixels (the timeline gets what the transport bar leaves). */
+  dock: number;
+  /** Show the track's filter in the game view while editing, not only in previews and takes. */
+  showFilter: boolean;
+  showFocus: boolean;
 }
 const DEFAULT_PREFS: StudioPrefs = {
-  library: true, inspector: true, tab: 'shot', libraryTab: 'presets', afterKey: 'fly', flyHelp: true, flySpeed: null, map: true, mapLarge: false,
+  library: true, inspector: true, tab: 'shot', libraryTab: 'presets', afterKey: 'fly', flyHelp: true, flySpeed: null, map: true, mapLarge: false, dock: 300, showFilter: true, showFocus: true,
 };
+
+const DOCK_MIN = 210;
+/** The dock leaves at least this much of the window to the panes above it. */
+const clampDock = (h: number) => Math.round(Math.max(DOCK_MIN, Math.min(window.innerHeight - 260, h)));
 
 const CAMERA_MODES: Array<{ id: DirectorCameraMode; label: string; hint: string }> = [
   { id: 'player', label: 'Player', hint: 'The game\'s own camera, following your character (Esc from the fly camera)' },
@@ -253,10 +264,12 @@ export const MachinimaPanel: React.FC = () => {
   // Selection follows the track: drop it when the key or cue is gone.
   const keys = track?.cameraKeys ?? [];
   const cues = track?.cues ?? [];
+  const lanes = KotOR.cueLanes(cues, track);
   useEffect(() => {
     if (!selection) return;
     if (selection.kind === 'key' && !keys[selection.index]) setSelection(null);
     if (selection.kind === 'cue' && !cues[selection.index]) setSelection(null);
+    if (selection.kind === 'lane' && !lanes.some((l) => l.id === selection.id)) setSelection(null);
   });
   // A different track drops the selection; the first key making a new track keeps it.
   const lastTrackName = useRef(status.trackName);
@@ -265,13 +278,20 @@ export const MachinimaPanel: React.FC = () => {
     lastTrackName.current = status.trackName;
   }, [status.trackName]);
 
+  // The filter shows while the studio is open, and only in previews and takes once it is closed.
+  const filterShown = open && prefs.showFilter;
+  useEffect(() => { Director().liveFilter = filterShown; return () => { Director().liveFilter = false; }; }, [filterShown]);
+
+  const focusShown = open && prefs.showFocus;
+  useEffect(() => { Director().liveFocus = focusShown; return () => { Director().liveFocus = false; }; }, [focusShown]);
+
   // --- actions ----------------------------------------------------------------
 
   const guard = (fn: () => void) => { try { fn(); } catch (error) { report(error); } };
   const blurUi = () => (document.activeElement as HTMLElement | null)?.blur?.();
 
   // A game-camera track plays with no keys: the game films it.
-  const playable = (t: any) => !!t && (t.cameraKeys.length > 0 || t.camera === 'game');
+  const playable = (t: any): boolean => !!t && (t.cameraKeys.length > 0 || t.camera === 'game');
   const record = useCallback(() => {
     if (!playable(Director().track)) { toast('Add camera keys or load a preset first', 'error'); return; }
     guard(() => {
@@ -295,7 +315,8 @@ export const MachinimaPanel: React.FC = () => {
     if (Director().state === 'preview') Director().stop(); else preview();
   }, [preview]);
 
-  const scrub = useCallback((t: number) => guard(() => Director().scrub(t)), []);
+  /** Move the playhead, holding the camera there when the track places it. */
+  const scrub = useCallback((t: number) => guard(() => Director().seek(t)), []);
 
   const jumpKey = (dir: -1 | 1) => {
     if (!keys.length) return;
@@ -324,6 +345,14 @@ export const MachinimaPanel: React.FC = () => {
 
   const retime = (index: number, t: number) => editTrack((tr) => { tr.cameraKeys[index].t = t; }, `retime:${index}`);
 
+  /** A cue dragged along the timeline. Returns its index afterwards (it may pass other cues). */
+  const retimeCue = (index: number, t: number, drag: number): number => {
+    let at = index;
+    editTrack((tr) => { if (tr.cues) at = KotOR.retimeCue(tr.cues, index, t); }, `retime-cue:${drag}`);
+    setSelection({ kind: 'cue', index: at });
+    return at;
+  };
+
   const removeKey = (index: number) => { editTrack((t) => { t.cameraKeys.splice(index, 1); }); setSelection(null); };
   const removeCue = (index: number) => { editTrack((t) => { t.cues?.splice(index, 1); }); setSelection(null); };
 
@@ -340,15 +369,49 @@ export const MachinimaPanel: React.FC = () => {
     }, `cue:${index}:${field}`);
   };
 
-  const addCue = (type: MachinimaCueType) => guard(() => {
-    const index = Director().addCue(type, liveT);
+  /** Is the cue on a locked lane; says so when it is. */
+  const refuseLocked = (cue: { type: MachinimaCueType; tag?: string | null }): boolean => {
+    if (!KotOR.isLaneLocked(track, KotOR.cueLaneId(cue))) return false;
+    toast('That lane is locked. Unlock it on the timeline first', 'error');
+    return true;
+  };
+
+  const setLane = (id: string, patch: { muted?: boolean; locked?: boolean }) => editTrack((t) => KotOR.setLane(t, id, patch));
+  const moveLane = (id: string, index: number, drag: number) => editTrack((t) => KotOR.moveLane(t, id, index), `move-lane:${drag}`);
+  const selectActor = (tag: string) => { setSelection({ kind: 'lane', id: `actor:${KotOR.actorKey(tag)}`, index: -1 }); setPref('tab', 'shot'); };
+
+  /** A new cast member, to be named and given an object in the inspector. */
+  const addActor = () => editTrack((t) => { selectActor(KotOR.addActor(t, KotOR.freeActorName(t, 'Actor'), 'pc')); });
+
+  const nameActor = (tag: string, name: string) => {
+    const problem = KotOR.actorNameProblem(track, name, KotOR.findActor(track, tag));
+    if (problem) { toast(problem, 'error'); return; }
+    editTrack((t) => { selectActor(KotOR.nameActor(t, tag, name)); });
+  };
+
+  const recastActor = (tag: string, to: string) => {
+    if (KotOR.isActorRef(to)) { toast('Pick an object in the area, not another cast member', 'error'); return; }
+    editTrack((t) => { selectActor(KotOR.recastActor(t, tag, to)); });
+  };
+
+  const removeActor = (ref: string) => {
+    const actor = KotOR.findActor(track, ref);
+    if (!actor) return;
+    editTrack((t) => KotOR.removeActor(t, ref));
+    setSelection(null);
+    toast(`${actor.name} is out of the cast (Ctrl+Z to undo)`);
+  };
+
+  const addCue = (type: MachinimaCueType, tag: string) => guard(() => {
+    if (refuseLocked({ type, tag })) return;
+    const index = Director().addCue(type, liveT, tag);
     setSelection({ kind: 'cue', index });
     setPref('tab', 'shot');
     refresh();
   });
 
   const runCue = (cue: MachinimaCue) => guard(() => {
-    const problems = KotOR.cueProblems(cue);
+    const problems = KotOR.cueProblems(cue, track);
     if (problems.length) { toast(`This cue ${problems[0]}`, 'error'); return; }
     blurUi();
     Director().runCue(cue);
@@ -360,6 +423,7 @@ export const MachinimaPanel: React.FC = () => {
       removeKey(selection.index);
       toast(`Key ${n} deleted (Ctrl+Z to undo)`);
     } else if (selection?.kind === 'cue' && cues[selection.index]) {
+      if (refuseLocked(cues[selection.index])) return;
       removeCue(selection.index);
       toast('Cue deleted (Ctrl+Z to undo)');
     }
@@ -626,6 +690,11 @@ export const MachinimaPanel: React.FC = () => {
 
   const selectedKey = selection?.kind === 'key' ? keys[selection.index] : undefined;
   const selectedCue = selection?.kind === 'cue' ? cues[selection.index] : undefined;
+  const selectedLane = selection?.kind === 'lane' ? lanes.find((l) => l.id === selection.id) : undefined;
+  // Who a new cue can be for, and who is picked on the timeline (by a lane or one of its cues).
+  const cueActors = lanes.filter((l) => l.kind === 'actor').map((l) => ({ tag: l.tag!, name: laneTitle(l, track, sceneTags).name }));
+  if (!cueActors.some((a) => a.tag === 'pc')) cueActors.unshift({ tag: 'pc', name: 'Your character' });
+  const pickedLane = selectedLane ?? (selectedCue && lanes.find((l) => l.id === KotOR.cueLaneId(selectedCue)));
   const shots = shotsOf(keys);
   const selectedShot = selectedKey ? shots.findIndex((s) => selection!.index >= s.first && selection!.index <= s.last) : -1;
   const loadedPreset = catalog.find((p) => p.track.name === track?.name);
@@ -664,7 +733,7 @@ export const MachinimaPanel: React.FC = () => {
                     <div className="mcard-meta">
                       <span>{timecode(t.duration ?? 0)}</span>
                       <span className="msep" />
-                      <span>{shotsOf(t.cameraKeys).length} shots</span>
+                      <span>{t.camera === 'game' ? 'Game camera' : `${shotsOf(t.cameraKeys).length} shots`}</span>
                     </div>
                     <div className="mchips">{preset.tags.map((tag) => <span key={tag} className="mchip">{tag}</span>)}</div>
                   </div>
@@ -783,6 +852,7 @@ export const MachinimaPanel: React.FC = () => {
       {selectedCue && selection && (
         <CueEditor
           cue={selectedCue}
+          track={track}
           edit={(mutate, field) => editCue(selection.index, mutate, field)}
           onView={() => scrub(selectedCue.t)}
           onRun={() => runCue(selectedCue)}
@@ -792,12 +862,25 @@ export const MachinimaPanel: React.FC = () => {
         />
       )}
 
-      {!selectedKey && !selectedCue && (
+      {selectedLane && track && (
+        <LaneEditor
+          lane={selectedLane}
+          name={laneTitle(selectedLane, track, sceneTags).name}
+          track={track}
+          here={!!Director().findObject(selectedLane.tag ?? 'pc')}
+          onSet={(patch) => setLane(selectedLane.id, patch)}
+          onName={(name) => nameActor(selectedLane.tag!, name)}
+          onRecast={(tag) => recastActor(selectedLane.tag!, tag)}
+          onRemove={() => removeActor(selectedLane.tag!)}
+        />
+      )}
+
+      {!selectedKey && !selectedCue && !selectedLane && (
         <div className="mhint">
           <div className="mhint-art"><IconKeyframe size={22} /></div>
           <div className="mhint-title">{keys.length ? 'Select a key or cue on the timeline' : 'Start a shot'}</div>
           {keys.length ? (
-            <p>Keys join into a smooth move; drag them on the timeline to retime. Cues make things happen in the scene: add one under New cue.</p>
+            <p>Keys join into a smooth move. Drag keys and cues on the timeline to retime them. Cues make things happen in the scene: add one under New cue.</p>
           ) : (
             <ol className="msteps">
               <li>Press <strong>Fly</strong> (or <kbd>F8</kbd>) and frame the shot: <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> to move, hold right mouse to look.</li>
@@ -825,9 +908,9 @@ export const MachinimaPanel: React.FC = () => {
       </Section>
 
       <Section title="New cue">
-        <NewCue at={liveT} onAdd={addCue} disabled={busy} />
+        <NewCue at={liveT} onAdd={addCue} disabled={busy} actors={cueActors} picked={pickedLane?.kind === 'actor' ? pickedLane.tag : undefined} />
       </Section>
-      <TagList tags={sceneTags} />
+      <TagList tags={sceneTags} track={track} />
     </>
   );
 
@@ -861,6 +944,28 @@ export const MachinimaPanel: React.FC = () => {
           </button>
         </div>
         {!track.mark && <p className="mnote">No mark: each take starts wherever the character stands.</p>}
+      </Section>
+
+      <Section title="Focus" aside={
+        <Switch label="" checked={!!track.focus} onChange={(on) => editTrack((t) => { if (on) t.focus = { tag: 'pc' }; else delete t.focus; })} />
+      }>
+        {track.focus
+          ? <FocusEditor focus={track.focus} tagList={TAG_LIST_ID} onChange={(focus, field) => editTrack((t) => { t.focus = focus; }, `focus:${field}`)} />
+          : <p className="mnote">Everything is sharp. Turn this on to keep one thing sharp and soften the rest.</p>}
+        <div className="mswitches">
+          <Switch label="Show while editing" hint="Previews and takes always show it" checked={prefs.showFocus} onChange={(v) => setPref('showFocus', v)} />
+        </div>
+        <p className="mnote">Add a Focus cue to pull focus during the take.</p>
+      </Section>
+
+      <Section title="Filter">
+        <FilterEditor filter={track.filter} onChange={(filter, field) => editTrack((t) => { if (filter) t.filter = filter; else delete t.filter; }, `filter:${field}`)} />
+        <div className="mswitches">
+          <Switch label="Show while editing" hint="Previews always show it" checked={prefs.showFilter} onChange={(v) => setPref('showFilter', v)} />
+          <Switch label="Record clean" hint="Leave the filter out of takes" checked={!!options.recordClean}
+            onChange={(v) => editTrack((t) => { t.options = { ...(t.options ?? {}), recordClean: v }; })} />
+        </div>
+        <p className="mnote">Filters go under the bars, the fades and the HUD. Add a Filter cue to change it during the take.</p>
       </Section>
 
       <Section title="Graphics for takes" aside={
@@ -991,8 +1096,19 @@ export const MachinimaPanel: React.FC = () => {
 
   // --- dock -------------------------------------------------------------------
 
+  const dockHeight = clampDock(prefs.dock);
+  const canPlay = playable(track);
+
   const dock = (
     <div className="mdock" onKeyDown={stopKeys} onKeyUp={stopKeys}>
+      <div className="mdock-size" role="separator" aria-orientation="horizontal" aria-label="Timeline height" aria-valuenow={dockHeight} tabIndex={0}
+        title="Drag to resize the timeline"
+        onPointerDown={(e) => { if (e.button === 0) { e.preventDefault(); e.currentTarget.setPointerCapture(e.pointerId); } }}
+        onPointerMove={(e) => { if (e.currentTarget.hasPointerCapture(e.pointerId)) setPref('dock', clampDock(window.innerHeight - 12 - e.clientY)); }}
+        onKeyDown={(e) => {
+          const step = e.key === 'ArrowUp' ? 20 : e.key === 'ArrowDown' ? -20 : 0;
+          if (step) { e.preventDefault(); setPref('dock', clampDock(dockHeight + step)); }
+        }} />
       <div className="mtransport">
         <div className="mtransport-left">
           <IconButton title={prefs.library ? 'Hide library' : 'Show library'} active={prefs.library} onClick={() => setPref('library', !prefs.library)}>
@@ -1015,14 +1131,14 @@ export const MachinimaPanel: React.FC = () => {
         </div>
 
         <div className="mtransport-center">
-          <IconButton title="Go to start" onClick={() => scrub(0)} disabled={!keys.length}><IconToStart /></IconButton>
+          <IconButton title="Go to start" onClick={() => scrub(0)} disabled={!track}><IconToStart /></IconButton>
           <IconButton title="Previous key ([)" onClick={() => jumpKey(-1)} disabled={!keys.length}><IconPrevKey /></IconButton>
-          <button type="button" className={`mplay${previewing ? ' is-playing' : ''}`} onClick={togglePreview} disabled={!keys.length}
+          <button type="button" className={`mplay${previewing ? ' is-playing' : ''}`} onClick={togglePreview} disabled={!canPlay}
             title={previewing ? 'Stop preview (Shift+F9)' : 'Preview from the playhead (Shift+F9)'}>
             {previewing ? <IconStop size={15} /> : <IconPlay size={15} />}
           </button>
           <IconButton title="Next key (])" onClick={() => jumpKey(1)} disabled={!keys.length}><IconNextKey /></IconButton>
-          <IconButton title="Go to end" onClick={() => scrub(duration)} disabled={!keys.length}><IconToEnd /></IconButton>
+          <IconButton title="Go to end" onClick={() => scrub(duration)} disabled={!duration}><IconToEnd /></IconButton>
           <div className="mtimecode">
             <span className="mtimecode-now">{timecode(liveT, true)}</span>
             <span className="mtimecode-total">{timecode(duration, true)}</span>
@@ -1035,7 +1151,7 @@ export const MachinimaPanel: React.FC = () => {
           <button type="button" className="mbtn mbtn-ghost" onClick={addKey} title="Add a key from the current view (K)">
             <IconKeyframe size={11} /> Key
           </button>
-          <button type="button" className="mrec" onClick={record} disabled={!keys.length || previewing}
+          <button type="button" className="mrec" onClick={record} disabled={!canPlay || previewing}
             title={mode === 'builtin' ? 'Record (F9)' : 'Start take for OBS (F9)'}>
             <IconRecord size={12} />
             <span>{mode === 'builtin' ? 'Record' : 'Take'}</span>
@@ -1057,9 +1173,14 @@ export const MachinimaPanel: React.FC = () => {
         duration={duration}
         selection={selection}
         locked={previewing}
+        names={sceneTags}
         onSelect={(s) => { setSelection(s); if (s) setPref('tab', 'shot'); }}
         onScrub={scrub}
         onRetime={retime}
+        onRetimeCue={retimeCue}
+        onSetLane={setLane}
+        onMoveLane={moveLane}
+        onAddActor={addActor}
       />
 
       <div className="mstatusbar">
@@ -1137,7 +1258,8 @@ export const MachinimaPanel: React.FC = () => {
   return (
     <>
       {countdownOverlay}
-      <div className={`mstudio${previewing ? ' is-previewing' : ''}${prefs.library ? ' has-library' : ''}${prefs.inspector ? ' has-inspector' : ''}`}>
+      <div className={`mstudio${previewing ? ' is-previewing' : ''}${prefs.library ? ' has-library' : ''}${prefs.inspector ? ' has-inspector' : ''}`}
+        style={{ '--dock-h': `${dockHeight}px` } as React.CSSProperties}>
         {library}
         {inspector}
         {flyCard}

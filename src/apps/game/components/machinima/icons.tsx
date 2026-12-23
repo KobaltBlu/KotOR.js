@@ -34,6 +34,7 @@ export const IconNextKey = svg(<><path d="M5.5 4l4 4-4 4" /><path d="M12 8h.01" 
 export const IconRelease = svg(<><path d="M3.5 8a4.5 4.5 0 1 0 1.3-3.2" /><path d="M3.5 3v2.5H6" /></>);
 export const IconCamera = svg(<><rect x="1.8" y="4.5" width="9" height="7" rx="1.5" /><path d="m10.8 7 3.4-2v6l-3.4-2" /></>);
 export const IconPlus = svg(<path d="M8 3v10M3 8h10" />);
+export const IconMinus = svg(<path d="M3 8h10" />);
 export const IconClose = svg(<path d="m4 4 8 8M12 4l-8 8" />);
 export const IconTrash = svg(<><path d="M3 4.5h10" /><path d="M6.5 4.5V3h3v1.5" /><path d="M4.5 4.5 5 13h6l.5-8.5" /></>);
 export const IconDownload = svg(<><path d="M8 2.5v7.5" /><path d="m4.8 7 3.2 3.2L11.2 7" /><path d="M3 13h10" /></>);
@@ -51,6 +52,9 @@ export const IconFilm = svg(<><rect x="2" y="2.5" width="12" height="11" rx="1.5
 export const IconSpark = svg(<path d="M8 2v3M8 11v3M2 8h3M11 8h3M4 4l1.8 1.8M10.2 10.2 12 12M12 4l-1.8 1.8M5.8 10.2 4 12" />);
 export const IconChevron = svg(<path d="m6 4 4 4-4 4" />);
 export const IconEye = svg(<><path d="M1.5 8S4 3.5 8 3.5 14.5 8 14.5 8 12 12.5 8 12.5 1.5 8 1.5 8Z" /><circle cx="8" cy="8" r="2" /></>);
+export const IconEyeOff = svg(<><path d="M1.5 8S4 3.5 8 3.5 14.5 8 14.5 8 12 12.5 8 12.5 1.5 8 1.5 8Z" /><path d="m3 13 10-10" /></>);
+export const IconLock = svg(<><rect x="3.5" y="7" width="9" height="6.5" rx="1" /><path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2" /></>);
+export const IconUnlock = svg(<><rect x="3.5" y="7" width="9" height="6.5" rx="1" /><path d="M5.5 7V5a2.5 2.5 0 0 1 4.8-1" /></>);
 export const IconKeyframe = svg(<path d="M8 2.5 13.5 8 8 13.5 2.5 8Z" />, true);
 export const IconUndo = svg(<><path d="M5.5 4 2.5 7l3 3" /><path d="M2.5 7h7a3.5 3.5 0 0 1 0 7H7" /></>);
 export const IconRedo = svg(<><path d="M10.5 4l3 3-3 3" /><path d="M13.5 7h-7a3.5 3.5 0 0 0 0 7H9" /></>);

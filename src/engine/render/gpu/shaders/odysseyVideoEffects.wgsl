@@ -4,12 +4,13 @@
 //        saturation / modulation grade (luma weights 0.3086 / 0.6094 / 0.082).
 // dream: clairvoyance warp by the distortion texture (full mode ×1.35).
 // fury:  warp, then keep the scene where the fury overlay's alpha passes 0.5
-//        and add the overlay's colour.
+//        and add the overlay's colour, all blended over the scene by that
+//        alpha (a clear overlay leaves the scene as it was).
 
 struct Params {
   // x saturation, y noise tile, z time, w flags (1 noise, 2 grade)
   film: vec4<f32>,
-  // rgb modulation
+  // rgb modulation, w how much of the effect shows (1 all)
   modulation: vec4<f32>,
   // x dream scale, y fury scale, z fury alpha bias
   warp: vec4<f32>,
@@ -55,7 +56,7 @@ fn film(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
     let grey = vec3<f32>(dot(vec3<f32>(0.3086, 0.6094, 0.082), rgb));
     rgb = params.modulation.rgb * (grey + params.film.x * (rgb - grey));
   }
-  return vec4<f32>(rgb, source.a);
+  return vec4<f32>(mix(source.rgb, rgb, params.modulation.w), source.a);
 }
 
 @fragment
@@ -71,6 +72,8 @@ fn fury(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
   if (params.warp.y > 0.0) { offset = warp_offset(uv, params.warp.y); }
   let warped = textureSampleLevel(scene, clampSampler, uv + offset, 0.0).rgb;
   let overlay = textureSampleLevel(furyMap, clampSampler, uv, 0.0);
-  let keep = step(0.5, overlay.a + params.warp.z);
-  return vec4<f32>(warped * keep + overlay.rgb, 1.0);
+  let keep = step(0.500001, overlay.a + params.warp.z);
+  let rgb = min(warped * keep + overlay.rgb, vec3<f32>(1.0));
+  let source = textureSampleLevel(scene, clampSampler, uv, 0.0).rgb;
+  return vec4<f32>(mix(source, rgb, overlay.a * params.modulation.w), 1.0);
 }

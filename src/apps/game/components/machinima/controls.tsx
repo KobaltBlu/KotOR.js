@@ -59,8 +59,8 @@ export const Section: React.FC<{ title: string; aside?: React.ReactNode; childre
  */
 export const CommitInput: React.FC<{
   value: string; onCommit: (v: string) => void; onCancel?: () => void; autoFocus?: boolean;
-  placeholder?: string; className?: string; maxLength?: number; label?: string;
-}> = ({ value, onCommit, onCancel, autoFocus, placeholder, className, maxLength = 80, label }) => {
+  placeholder?: string; className?: string; maxLength?: number; label?: string; list?: string; disabled?: boolean;
+}> = ({ value, onCommit, onCancel, autoFocus, placeholder, className, maxLength = 80, label, list, disabled }) => {
   const [draft, setDraft] = useState(value);
   const ref = useRef<HTMLInputElement>(null);
   const done = useRef(false);
@@ -69,11 +69,13 @@ export const CommitInput: React.FC<{
   const commit = () => {
     if (done.current) return;
     const next = draft.trim();
+    // Show the value kept: an accepted edit comes back as a new `value`, a refused one does not.
+    setDraft(value);
     if (next && next !== value) onCommit(next);
-    else { setDraft(value); onCancel?.(); }
+    else onCancel?.();
   };
   return (
-    <input ref={ref} className={className} value={draft} placeholder={placeholder} maxLength={maxLength} aria-label={label}
+    <input ref={ref} className={className} value={draft} placeholder={placeholder} maxLength={maxLength} aria-label={label} list={list} disabled={disabled}
       spellCheck={false}
       onFocus={() => { done.current = false; }}
       onChange={(e) => setDraft(e.target.value)}
@@ -85,3 +87,26 @@ export const CommitInput: React.FC<{
       }} />
   );
 };
+
+export const Slider: React.FC<{
+  label: string; hint?: string; value: number; min: number; max: number; step: number; text: string; onChange: (v: number) => void;
+}> = ({ label, hint, value, min, max, step, text, onChange }) => (
+  <label className="mslider" title={hint}>
+    <span className="mfield-label">{label}</span>
+    <span className="mval">{text}</span>
+    <input className="mrange" type="range" min={min} max={max} step={step} value={value} onChange={(e) => onChange(Number(e.target.value))} />
+  </label>
+);
+
+/** `list` is the id of a datalist to suggest from. */
+export const TextField: React.FC<{
+  label: string; value: string; onChange: (v: string) => void; placeholder?: string; list?: string; maxLength?: number; mono?: boolean;
+}> = ({ label, value, onChange, placeholder, list, maxLength, mono }) => (
+  <label className="mfield mfield-wide">
+    <span className="mfield-label">{label}</span>
+    <span className="mfield-box">
+      <input className={mono ? 'mmono' : undefined} value={value} placeholder={placeholder} maxLength={maxLength}
+        list={list} spellCheck={false} onChange={(e) => onChange(e.target.value)} />
+    </span>
+  </label>
+);

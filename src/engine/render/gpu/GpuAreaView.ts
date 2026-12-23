@@ -14,7 +14,7 @@ import { GLASS_REFLECTION_PLANES, GpuPlanarReflections } from "@engine/render/gp
 import { GpuWaterUnderlays } from "@engine/render/gpu/GpuWaterUnderlays";
 import { GpuToneMapping } from "@engine/render/gpu/GpuToneMapping";
 import { GpuTemporalAA } from "@engine/render/gpu/GpuTemporalAA";
-import { INI_AMBIENT_OCCLUSION, INI_CONTACT_SHADOWS, INI_SCREEN_SPACE_REFLECTIONS, INI_REFLECTION_PROBES, INI_WATER_REFLECTIONS, INI_GLASS_REFLECTIONS, INI_REFLECTION_UNDERSIDES, REFLECTION_UNDERSIDE_MODES, INI_TONE_MAPPING, INI_AUTO_EXPOSURE, INI_TEMPORAL_AA, INI_GRASS, INI_GRASS_QUALITY, INI_GRASS_DISTANCE, INI_TEXTURE_UPSCALING, INI_MOVIE_UPSCALING, enhancedGraphicsValue, lightCountLimit, setDeviceGraphicsDefaults, deviceGraphicsDefaults, iniSwitch, screenEffectSwitches, type ScreenEffectSwitches } from "@engine/render/gpu/enhancedGraphicsOptions";
+import { INI_AMBIENT_OCCLUSION, INI_CONTACT_SHADOWS, INI_SCREEN_SPACE_REFLECTIONS, INI_REFLECTION_PROBES, INI_WATER_REFLECTIONS, INI_GLASS_REFLECTIONS, INI_REFLECTION_UNDERSIDES, REFLECTION_UNDERSIDE_MODES, INI_TONE_MAPPING, INI_AUTO_EXPOSURE, INI_TEMPORAL_AA, INI_DEPTH_OF_FIELD, INI_GRASS, INI_GRASS_QUALITY, INI_GRASS_DISTANCE, INI_TEXTURE_UPSCALING, INI_MOVIE_UPSCALING, enhancedGraphicsValue, lightCountLimit, setDeviceGraphicsDefaults, deviceGraphicsDefaults, iniSwitch, screenEffectSwitches, type ScreenEffectSwitches } from "@engine/render/gpu/enhancedGraphicsOptions";
 import { GpuTextureCache } from "@engine/render/gpu/GpuTextureCache";
 import { GameModels } from "@engine/render/gpu/GameModels";
 import { GpuOdysseyModel, type GpuOdysseyLight } from "@engine/render/gpu/GpuOdysseyModel";
@@ -37,7 +37,9 @@ import type { OdysseyModelNodeAABB } from "@engine/odyssey/OdysseyModelNodeAABB"
 import type { OdysseyModel } from "@engine/odyssey/OdysseyModel";
 import { GpuBloom } from "@engine/render/gpu/GpuBloom";
 import { GpuVideoEffects, allowedVideoEffect, type VideoEffectState } from "@engine/render/gpu/GpuVideoEffects";
-import { GpuSpeedBlur } from "@engine/render/gpu/GpuSpeedBlur";
+import { GpuDepthOfField, type DepthOfFieldState } from "@engine/render/gpu/GpuDepthOfField";
+import { CutsceneDepthOfField } from "@engine/render/gpu/cutsceneDepthOfField";
+import { GpuSpeedBlur, SPEED_BLUR_DEFAULT_RATIO } from "@engine/render/gpu/GpuSpeedBlur";
 import { GpuOverbrighten } from "@engine/render/gpu/GpuOverbrighten";
 import { GpuLensFlares, computeFlareElements, type FlareLight } from "@engine/render/gpu/GpuLensFlares";
 import { FORCE_SIGHT_DESATURATION, FORCE_SIGHT_NO_GLOW_RACE, forceGlowColor, forceSightGrey, forceSightPulse } from "@engine/render/gpu/GpuForceSight";
@@ -50,6 +52,7 @@ import { GUI_MASK_PREFIX, GUI_RENDER_TARGETS, GUI_RENDER_TARGET_PREFIX } from "@
 import { GpuGUITargets } from "@engine/render/gpu/GpuGUITargets";
 import { GpuGUIDrawList, type GUISceneNode, type GUIWorldSprites } from "@engine/render/gpu/GpuGUIDrawList";
 import { GpuAspectMask } from "@engine/render/gpu/GpuAspectMask";
+import { GpuPictureFilter, type PictureFilterState } from "@engine/render/gpu/GpuPictureFilter";
 import { GpuMovie } from "@engine/render/gpu/GpuMovie";
 import { setOverlay } from "@engine/render/gpu/GpuMiniGameVisuals";
 import { RingDistortionTexture } from "@engine/render/gpu/GpuDistortionTexture";
@@ -139,6 +142,10 @@ export class GpuAreaView {
   static suppressSpeedBlur = false;
   /** Machinima takes with the HUD showing: skip the mouse cursor (it still moves and picks). */
   static hideCursor = false;
+  /** Machinima: the filter to draw this frame, asked for once a frame (null for none). */
+  static pictureFilter: (() => PictureFilterState | null) | null = null;
+  /** Machinima: the focus of the camera with this world matrix, asked for once a frame (null when all is sharp). */
+  static depthOfField: ((view: Matrix4) => DepthOfFieldState | null) | null = null;
   /** Machinima letterbox: the frame's aspect (e.g. 2.39) with black bars outside it, or null for none. */
   static letterboxAspect: number | null = null;
   /**
@@ -160,6 +167,7 @@ export class GpuAreaView {
   }
   /** While capturing: draw into this instead of the canvas. */
   private captureTarget: Texture | null = null;
+  private readonly cutsceneFocus = new CutsceneDepthOfField();
   private captureWithoutGui = false;
 
   readonly scene = new Scene();
@@ -236,6 +244,7 @@ export class GpuAreaView {
   /** Sea-floor layers laid on the water, drawn under it. */
   readonly waterUnderlays = new GpuWaterUnderlays();
   /** Force Speed / swoop accumulation blur (runs first, before bloom). */
+  private readonly depthOfField: GpuDepthOfField;
   private readonly speedBlur: GpuSpeedBlur;
   private readonly overbrighten: GpuOverbrighten;
   /**
@@ -249,6 +258,7 @@ export class GpuAreaView {
   /** The objects' containers (the minigame walk skips them). */
   private readonly objectContainers = new Set<unknown>();
   /** Swoop / turret 4:3 bars (last before the GUI). */
+  private readonly pictureFilter: GpuPictureFilter;
   private readonly aspectMask: GpuAspectMask;
   /** The game GUI, drawn last over the frame. */
   private readonly gui: GpuGUIRenderer;
@@ -274,6 +284,8 @@ export class GpuAreaView {
   /** The game's procedural distortiontex (rings redrawn each frame), when the install has no image for it. */
   private ringDistortion: RingDistortionTexture | null = null;
   /** Which of the original screen effects the player has on, read each frame. */
+  /** The machinima filter this frame shows, if any. */
+  private picture: PictureFilterState | null = null;
   private screenEffects: ScreenEffectSwitches = screenEffectSwitches(null, true);
   private readonly particleChunks = new Map<string, Promise<ParticleChunk | null>>();
   /** Each room's live model (loop clips, dangly meshes, emitters), when it has moving parts. */
@@ -335,6 +347,8 @@ export class GpuAreaView {
     // Temporal AA takes the scene first, before anything blurs or overlays it.
     this.temporalAA = new GpuTemporalAA(gpu.device);
     this.renderer.postEffects.push(this.temporalAA);
+    this.depthOfField = new GpuDepthOfField(gpu.device);
+    this.renderer.postEffects.push(this.depthOfField);
     this.speedBlur = new GpuSpeedBlur(gpu.device);
     this.renderer.postEffects.push(this.speedBlur);
     // The minigame camera HUD draws after speed blur, before bloom.
@@ -352,6 +366,9 @@ export class GpuAreaView {
     // Tone mapping and auto exposure take the finished scene (bloom and flares included).
     this.toneMapping = new GpuToneMapping(gpu.device);
     this.renderer.postEffects.push(this.toneMapping);
+    // Under the bars, the fades and the HUD.
+    this.pictureFilter = new GpuPictureFilter(gpu.device);
+    this.renderer.postEffects.push(this.pictureFilter);
     this.aspectMask = new GpuAspectMask(gpu.device);
     this.renderer.postEffects.push(this.aspectMask);
     this.gui = new GpuGUIRenderer(gpu.device);
@@ -427,11 +444,17 @@ export class GpuAreaView {
     const letterbox = GpuAreaView.letterboxAspect;
     this.aspectMask.enabled = miniGameMask || (letterbox != null && letterbox > 0);
     this.aspectMask.safeAspect = miniGameMask || letterbox == null ? MINIGAME_SAFE_ASPECT : letterbox;
+    this.pictureFilter.letterbox = this.aspectMask.enabled ? this.aspectMask.safeAspect : null;
   }
 
   /** Speed blur follows SWMG_SetSpeedBlurEffect / Force Speed, its ratio the runner's speed. */
   private syncSpeedBlur(): void {
     MotionBlurController.syncMotionBlurRatio();
+    if (this.picture?.speedBlur) {
+      this.speedBlur.ratio = SPEED_BLUR_DEFAULT_RATIO * this.picture.effectAmount;
+      this.speedBlur.enabled = true;
+      return;
+    }
     this.speedBlur.ratio = MotionBlurController.speedBlurRatio;
     this.speedBlur.enabled = !GpuAreaView.suppressSpeedBlur && resolveSpeedBlurPass({
       frameBufferIniEnabled: frameBufferEffectsEnabled(GameState.iniConfig),
@@ -443,14 +466,18 @@ export class GpuAreaView {
   /** The active video effect, with the noise / fury textures it samples (loaded on first use). */
   private syncVideoEffects(): void {
     const manager = GameState.VideoEffectManager;
+    // A filter's effect is part of the shot, so it draws whatever the player has switched off.
+    const chosen = this.picture?.videoEffect ?? null;
     const active = frameBufferEffectsEnabled(GameState.iniConfig) ? (manager?.videoEffect as unknown as VideoEffectState & { furyLevel?: number } | undefined) : undefined;
-    const effect = active ? allowedVideoEffect(active, this.screenEffects) : undefined;
+    const effect = chosen ?? (active ? allowedVideoEffect(active, this.screenEffects) : undefined);
     const fx = this.videoEffects;
     fx.effect = effect ?? null;
+    fx.amount = chosen ? this.picture!.effectAmount : 1;
     fx.noiseTexture = effect?.enableScanNoise ? this.screenTexture('filmnoisetex') : null;
-    const level = Math.max(1, Math.min(3, (manager?.furyLevel || effect?.furyLevel || 1) | 0));
+    const level = Math.max(1, Math.min(3, ((chosen ? chosen.furyLevel : manager?.furyLevel || effect?.furyLevel) || 1) | 0));
     fx.furyTexture = effect?.enableFury ? this.screenTexture(`fx_fury0${level}`) : null;
-    fx.distortionTexture = this.distortionMap;
+    fx.distortionTexture = this.distortionMap ?? this.ringDistortion?.texture ?? null;
+    if (effect?.enableClairVoyance || effect?.enableClairVoyanceFull || effect?.enableFury) this.ringDistortion?.flush();
     fx.update(this.frameDelta);
   }
 
@@ -734,6 +761,7 @@ export class GpuAreaView {
     this.renderer.dispose();
     this.trample?.dispose();
     this.grassGusts?.dispose();
+    this.depthOfField.dispose();
     this.speedBlur.dispose();
     this.overbrighten.dispose();
     this.screenSpace.dispose();
@@ -744,6 +772,7 @@ export class GpuAreaView {
     this.lensFlares.dispose();
     this.toneMapping.dispose();
     this.temporalAA.dispose();
+    this.pictureFilter.dispose();
     this.aspectMask.dispose();
     this.gui.dispose();
     this.movie.dispose();
@@ -766,6 +795,9 @@ export class GpuAreaView {
     // Grass rooms schedule their culling again as they update.
     this.grassCuller.begin();
     this.movie.upscaleMode = enhancedGraphicsValue(GameState.iniConfig, INI_MOVIE_UPSCALING);
+    // Set again below when there is an area to film.
+    this.pictureFilter.state = null;
+    this.depthOfField.set(null);
     if (this.movie.sync(GameState.VideoManager?.movieFrame)) {
       this.frameMovie();
       return;
@@ -794,7 +826,10 @@ export class GpuAreaView {
       visualizeConvolution: effects.bloom,
     });
     this.bloom.enabled = passes.convolution;
-    this.overbrighten.enabled = passes.overbrighten;
+    this.picture = (this.captureTarget ? null : GpuAreaView.pictureFilter?.()) ?? null;
+    this.pictureFilter.state = this.picture;
+    this.depthOfField.set(this.captureTarget ? null : this.focusNow(), this.camera.projectionMatrix.elements);
+    this.overbrighten.enabled = passes.overbrighten || (!!this.picture?.overbrighten && this.picture.effectAmount >= 0.5);
     const now = this.frameClock();
     this.frameDelta = this.lastFrameTime ? (now - this.lastFrameTime) / 1000 : 0;
     this.lastFrameTime = now;
@@ -849,6 +884,8 @@ export class GpuAreaView {
     cpu.planar = next - mark;
     mark = next;
     this.temporalAA.beginFrame(this.renderer, this.camera);
+    // After the anti-aliasing, which says for itself whether it wants the depth.
+    if (this.depthOfField.enabled) this.renderer.keepSceneDepth = true;
     this.renderer.render(this.scene, this.camera, this.captureTarget ?? undefined, this.objectRoots);
     next = performance.now();
     cpu.render = next - mark;
@@ -1555,7 +1592,9 @@ export class GpuAreaView {
    * draw after the rest of the scene.
    */
   private syncForceSight(now: number): void {
-    const active = GameState.GameKey === GameEngineType.TSL && !!GameState.VideoEffectManager?.forceSightActive;
+    const active = (GameState.GameKey === GameEngineType.TSL && !!GameState.VideoEffectManager?.forceSightActive)
+      // The grey scene is all or nothing, so a filter turns it on at half strength.
+      || (!!this.picture?.videoEffect?.enableForceSight && this.picture.effectAmount >= 0.5);
     const env = this.renderer.environment;
     env.desaturate.factor = active ? FORCE_SIGHT_DESATURATION : 0;
     env.desaturate.pulse = forceSightPulse(now);
@@ -1651,6 +1690,14 @@ export class GpuAreaView {
     style.height = `${height}px`;
     // Black out the rest of the window, which would otherwise show the page behind.
     style.boxShadow = '0 0 0 100vmax #000';
+  }
+
+  /** This frame's focus: a machinima take's own, else the cutscene's while the Depth of Field option is on. */
+  private focusNow(): DepthOfFieldState | null {
+    const take = GpuAreaView.depthOfField?.(this.camera.matrixWorld);
+    if (take) return take;
+    if (enhancedGraphicsValue(GameState.iniConfig, INI_DEPTH_OF_FIELD) === 0) return null;
+    return this.cutsceneFocus.update(this.camera, performance.now() / 1000);
   }
 
   private syncCamera(): boolean {
