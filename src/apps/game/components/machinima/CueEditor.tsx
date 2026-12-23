@@ -126,6 +126,8 @@ export const CueEditor: React.FC<CueEditorProps> = ({ cue, track, edit, onView, 
     ? (typeof cue.toward === 'string' ? 'object' : Array.isArray(cue.toward) ? 'point' : 'angle') : 'angle';
   const castAtPoint = cue.type === 'cast' && Array.isArray(cue.target);
   const anim = cue.type === 'anim' ? KotOR.CUE_ANIMATIONS.find((a) => a.id === cue.anim) : undefined;
+  /** How long the animation plays when no hold is set. */
+  const natural = cue.type === 'anim' ? KotOR.Machinima.animCueSeconds({ ...cue, duration: undefined }) : undefined;
 
   return (
     <>
@@ -194,9 +196,9 @@ export const CueEditor: React.FC<CueEditorProps> = ({ cue, track, edit, onView, 
             <div className="mgrid3">
               <NumberField label="Number" step={1} min={0} value={cue.anim} onChange={(v) => set('anim', Math.max(0, Math.round(v)))} />
               <OptionalNumber label="Speed" placeholder="1" step={0.1} min={0} value={cue.speed} onChange={(v) => set('speed', v)} />
-              <OptionalNumber label="Hold" unit="s" placeholder={anim && !anim.loop ? 'once' : 'default'} min={0} value={cue.duration} onChange={(v) => set('duration', v)} />
+              <OptionalNumber label="Hold" unit="s" placeholder={natural !== undefined ? natural.toFixed(2) : anim && !anim.loop ? 'once' : 'default'} min={0} value={cue.duration} onChange={(v) => set('duration', v)} />
             </div>
-            <p className="mnote">Hold is how long a looping animation keeps playing. Numbers from 10000 are the engine&rsquo;s own animation ids.</p>
+            <p className="mnote">Hold is how long a looping animation keeps playing. Leave it empty to play the animation through once. Numbers from 10000 are the engine&rsquo;s own animation ids.</p>
           </Section>
         )}
 

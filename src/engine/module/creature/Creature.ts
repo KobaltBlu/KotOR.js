@@ -2033,6 +2033,11 @@ export class Creature extends GameObject {
   /**
    * Apply a server animation ID using ResolvePlaybackMode (modes 0/1/2).
    */
+  /** End a listen or talk gesture. Pass an id to end only that one. */
+  stopLoopingOverlay(serverId?: number){
+    return this.animationService.stopLoopingOverlay(serverId);
+  }
+
   applyAnimationByMode(serverId: number, speed: number = 1){
     return this.animationService.applyAnimationByMode(serverId, speed);
   }

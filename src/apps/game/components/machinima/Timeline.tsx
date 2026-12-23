@@ -73,6 +73,9 @@ const LANE_NAME: Record<Exclude<CueLane['kind'], 'actor'>, string> = { look: 'Ai
 /** About how wide a cue draws, to keep cues in a lane from covering each other. */
 const cueWidth = (label: string, detail: string) => 20 + label.length * 6.4 + (detail ? 5 + Math.min(150, detail.length * 6.1) : 0);
 
+/** The narrowest an animation cue draws, so a short one can still be picked up. */
+const MIN_TIMED_WIDTH = 10;
+
 /** What a lane is called, and what its tooltip adds. A cast member goes by its own name. */
 export function laneTitle(lane: CueLane, track: MachinimaTrack | null, names: ReadonlyArray<{ tag: string; name: string }>): { name: string; title: string } {
   if (lane.kind !== 'actor') return { name: LANE_NAME[lane.kind], title: LANE_NAME[lane.kind] };
@@ -157,7 +160,11 @@ export const Timeline: React.FC<TimelineProps> = ({ track, time, duration, selec
   const pps = drag.current?.pps ?? Math.max(fitPps, Math.min(maxPps, zoom ?? fitPps));
   const zoomed = pps > fitPps * 1.001;
   const x = (t: number) => PAD + t * pps;
-  const width = Math.max(view, Math.ceil(x(span) + PAD_END));
+  /** Seconds each animation cue plays for, by cue index. */
+  const lengths = cues.map((cue) => (cue.type === 'anim' ? KotOR.Machinima.animCueSeconds(cue) : undefined));
+  // An animation can run past the end of the take; leave room to show all of it.
+  const lastEnd = cues.reduce((end, cue, i) => Math.max(end, cue.t + (lengths[i] ?? 0)), 0);
+  const width = Math.max(view, Math.ceil(x(span) + PAD_END), Math.ceil(x(lastEnd) + PAD));
   /** The time under a pointer; it can be past the end. */
   const tAt = (clientX: number) => {
     const el = scrollRef.current!;
@@ -346,7 +353,8 @@ export const Timeline: React.FC<TimelineProps> = ({ track, time, duration, selec
       const cue = cues[index];
       const label = CUE_LABEL[cue.type];
       const detail = KotOR.cueSummary(cue, lane.kind === 'actor');
-      return { index, cue, label, detail, start: x(cue.t), width: cueWidth(label, detail) };
+      const seconds = lengths[index];
+      return { index, cue, label, detail, seconds, start: x(cue.t), width: seconds === undefined ? cueWidth(label, detail) : Math.max(MIN_TIMED_WIDTH, seconds * pps) };
     });
     const rows = KotOR.stackRows(items);
     return { lane, items, rows, height: Math.max(1, ...rows.map((r) => r + 1)) * CUE_ROW + 8 };
@@ -442,16 +450,16 @@ export const Timeline: React.FC<TimelineProps> = ({ track, time, duration, selec
                     onClick={() => onSetLane(lane.id, { locked: !lane.locked })}>{lane.locked ? <IconLock size={12} /> : <IconUnlock size={12} />}</IconButton>
                 </div>
                 <div className="mtl-lane" style={{ height }} onPointerDown={startScrub} onPointerMove={onHover}>
-                  {items.map(({ index, cue, label, detail, start }, n) => {
+                  {items.map(({ index, cue, label, detail, seconds, start, width: w }, n) => {
                     const selected = selection?.kind === 'cue' && selection.index === index;
                     const problems = KotOR.cueProblems(cue, track);
                     return (
                       <button
                         type="button"
                         key={index}
-                        className={`mtl-cue cue-${cue.type}${selected ? ' is-selected' : ''}${problems.length ? ' is-invalid' : ''}`}
-                        style={{ left: start, top: 5 + rows[n] * CUE_ROW }}
-                        title={`${KotOR.CUE_INFO[cue.type].label} at ${cue.t.toFixed(2)} s${detail ? ` \u00b7 ${detail}` : ''}${problems.length ? ` \u00b7 needs fixing: ${problems.join('; ')}` : ''}`}
+                        className={`mtl-cue cue-${cue.type}${selected ? ' is-selected' : ''}${problems.length ? ' is-invalid' : ''}${seconds === undefined ? '' : ' is-timed'}`}
+                        style={{ left: start, top: 5 + rows[n] * CUE_ROW, width: seconds === undefined ? undefined : w }}
+                        title={`${KotOR.CUE_INFO[cue.type].label} at ${cue.t.toFixed(2)} s${detail ? ` \u00b7 ${detail}` : ''}${seconds === undefined ? '' : ` \u00b7 plays for ${seconds.toFixed(2)} s`}${problems.length ? ` \u00b7 needs fixing: ${problems.join('; ')}` : ''}`}
                         onPointerDown={(e) => startCue(e, index)}
                         onClick={(e) => pick(e, 'cue', index, cue.t)}
                       >

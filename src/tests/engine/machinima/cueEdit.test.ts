@@ -114,6 +114,29 @@ describe('MachinimaDirector.sceneTags', () => {
   });
 });
 
+describe('how long an animation cue plays', () => {
+  const lengths: Record<number, number> = { 10040: 7.5 };
+  const cue = { tag: 'dancer', anim: 7 };
+  beforeEach(() => {
+    const dancer = { getAnimationLength: (id: number) => lengths[id] ?? 0 };
+    (GameState as any).GameObjectManager = { GetObjectByTag: (tag: string) => (tag === 'dancer' ? dancer : undefined) };
+  });
+
+  it('is one pass of the animation on whoever performs it', () => {
+    expect(MachinimaDirector.animCueSeconds(cue)).toBe(7.5);
+  });
+
+  it('is shorter when played faster, and the hold when there is one', () => {
+    expect(MachinimaDirector.animCueSeconds({ ...cue, speed: 2 })).toBe(3.75);
+    expect(MachinimaDirector.animCueSeconds({ ...cue, duration: 2, speed: 2 })).toBe(2);
+  });
+
+  it('is unknown when the performer is not here or lacks the animation', () => {
+    expect(MachinimaDirector.animCueSeconds({ ...cue, tag: 'nobody' })).toBeUndefined();
+    expect(MachinimaDirector.animCueSeconds({ ...cue, anim: 8 })).toBeUndefined();
+  });
+});
+
 describe('animation cues stop when their action ends', () => {
   const makeCreature = () => {
     const queue: any[] = [];
@@ -125,7 +148,7 @@ describe('animation cues stop when their action ends', () => {
       overlayAnimationState: { animationIndex: -1 },
       combatData: { combatState: false },
       setAnimationState: jest.fn((index: number) => { creature.animationState = { index }; }),
-      resetOverlayAnimationState: jest.fn(() => { creature.overlayAnimationState = { animationIndex: -1 }; }),
+      stopOverlayAnimation: jest.fn(() => { creature.overlayAnimationState = { animationIndex: -1 }; }),
     };
     return creature;
   };
@@ -167,7 +190,7 @@ describe('animation cues stop when their action ends', () => {
     dancer.overlayAnimationState = { animationIndex: talk };
     MachinimaDirector.endCueAnims();
     expect(dancer.actionQueue).toHaveLength(0);
-    expect(dancer.resetOverlayAnimationState).toHaveBeenCalled();
+    expect(dancer.stopOverlayAnimation).toHaveBeenCalled();
   });
 
   it('a second animation on the same object replaces the first', () => {

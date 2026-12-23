@@ -43,6 +43,7 @@ import {
   resolveOverlayStopFlags,
   resolveOverlayStartFlags,
 } from '@engine/module/animation/resolvePlaybackMode';
+import { LOOPING_OVERLAY_IDS } from '@engine/module/animation/setAnimationModeTables';
 import { appliedHeadLookPitch, applyHeadTrackingToHturn, headLookPitch, headWorldPitch, stripHeadTrackingFromHturn } from '@engine/module/creature/applyHeadTrackingToHturn';
 import type { Item } from '@engine/module/Item';
 import { OdysseyModelAnimation } from '@engine/odyssey';
@@ -87,9 +88,9 @@ export class CreatureAnimationService {
 
     // Overlay runs concurrently with drive — never early-return past locomotion.
     if(this.host.overlayAnimationState.animationName && !this.host.isDead()){
-      const overlayOk = this.host.overlayAnimationState.animation
-        && isAnimation2DAFlagSet(this.host.overlayAnimationState.animation.overlay);
-      if(overlayOk){
+      // Whoever filled the slot chose overlay playback. Talk and listen gestures are
+      // overlays by id, though animations.2da doesn't flag their rows as such.
+      if(this.host.overlayAnimationState.animation){
         const overlayPlaying = this.host.model.animationManager?.overlayAnimation?.name?.toLowerCase()
           === this.host.overlayAnimationState.animationName.toLowerCase();
         if(!this.host.overlayAnimationState.started){
@@ -549,6 +550,7 @@ export class CreatureAnimationService {
 
   setAnimationState(animState: ModuleCreatureAnimState){
     if(!animState){ return; }
+    this.stopLoopingOverlay();
 
     // SetAnimation — insert DIE/DIE1 before looping DEAD.
     const CreatureClass = this.host.constructor as typeof import("@engine/module/creature/Creature").Creature;
@@ -579,6 +581,7 @@ export class CreatureAnimationService {
 
   playTwoDAAnimation(animation: SWAnimation){
     if(animation){
+      this.stopLoopingOverlay();
       // combat/cutscene swings use SetAnimation — clear dialog slot so
       // updateAnimationState is not blocked by a lingering dialog READY pose.
       this.host.dialogAnimation = null;
@@ -648,12 +651,21 @@ export class CreatureAnimationService {
     this.host.resetOverlayAnimationState();
   }
 
+  /** End a listen or talk gesture. Pass an id to end only that one. */
+  stopLoopingOverlay(serverId?: number){
+    const playing = this.host.overlayAnimationState?.animationIndex ?? -1;
+    if(!LOOPING_OVERLAY_IDS.has(playing)){ return; }
+    if(serverId !== undefined && serverId !== playing){ return; }
+    this.stopOverlayAnimation();
+  }
+
   applyAnimationByMode(serverId: number, speed: number = 1){
     if(!serverId){ return; }
     const twoDA = this.host.animationConstantToAnimation(serverId);
     const mode = resolvePlaybackMode(serverId, twoDA);
     if(mode === AnimationPlaybackMode.OVERLAY){
       if(twoDA?.name){
+        this.stopLoopingOverlay();
         this.host.overlayAnimationState = {
           animationIndex: serverId,
           animationName: twoDA.name.toLowerCase(),

@@ -70,7 +70,8 @@ export class ActionPlayAnimation extends Action {
       }
     }
 
-    this.animationLength = this.owner.getAnimationLength(this.animation);
+    // Played faster or slower, one pass takes less or more time.
+    this.animationLength = this.owner.getAnimationLength(this.animation) / (Math.abs(this.speed) || 1);
     this.bInitialized = true;
 
     //If the time is -1, the animation will loop until the next animation is applied
@@ -83,6 +84,7 @@ export class ActionPlayAnimation extends Action {
       this.elapsed += delta;
       if(this.elapsed >= this.animationLength){
         this.elapsed = 0;
+        this.endGesture();
         return ActionStatus.COMPLETE;
       }
       return ActionStatus.IN_PROGRESS;
@@ -93,12 +95,18 @@ export class ActionPlayAnimation extends Action {
       this.elapsed += delta;
       if(this.elapsed >= this.time){
         this.elapsed = 0;
+        this.endGesture();
         return ActionStatus.COMPLETE;
       }
       return ActionStatus.IN_PROGRESS;
     }
 
     return ActionStatus.FAILED;
+  }
+
+  /** A talk or listen gesture loops until told to stop, so it ends with the action. */
+  private endGesture(): void {
+    if(isCreature(this.owner)) this.owner.stopLoopingOverlay?.(this.animation);
   }
 
 }

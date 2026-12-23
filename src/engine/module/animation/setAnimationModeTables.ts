@@ -48,6 +48,16 @@ export const OVERLAY_START_NO_FIRE_FORGET_IDS: ReadonlySet<number> = new Set([
   0x27aa, 0x27ab,
 ]);
 
+/**
+ * Listen and talk gestures: overlays that loop until something ends them, either
+ * the action that started them or the next animation on the creature.
+ */
+export const LOOPING_OVERLAY_IDS: ReadonlySet<number> = new Set([
+  0x272e,
+  0x2736, 0x2737, 0x2738, 0x2739, 0x273a,
+  0x27aa, 0x27ab,
+]);
+
 export function resolveModeFromAnimationIdSets(serverId: number): AnimationPlaybackMode {
   const id = serverId & 0xffff;
   if(SET_ANIMATION_REVERSE_IDS.has(id)){

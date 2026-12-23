@@ -16,7 +16,7 @@ import { resolveScriptAnimationConstant } from "@engine/module/animation/resolve
 import { ModuleCreatureAnimState } from "@core/enums/module/ModuleCreatureAnimState";
 import {
   DEFAULT_FOV, newTrack, trackDuration, trackOptions, validateTrack,
-  type CameraKey, type MachinimaCue, type MachinimaCueType, type MachinimaTrack, type MarkEquipment, type Vec3Tuple,
+  type AnimCue, type CameraKey, type MachinimaCue, type MachinimaCueType, type MachinimaTrack, type MarkEquipment, type Vec3Tuple,
 } from "@engine/machinima/MachinimaTrack";
 import { defaultCue } from "@engine/machinima/cueEdit";
 import { actorKey } from "@engine/machinima/cueLanes";
@@ -1479,6 +1479,17 @@ export class MachinimaDirector {
 
   // --- helpers --------------------------------------------------------------
 
+  /**
+   * How many seconds an animation cue plays for: its hold, or one pass of the
+   * animation on whoever performs it. Undefined when they are not in this area
+   * or have no such animation.
+   */
+  static animCueSeconds(cue: Pick<AnimCue, 'tag' | 'anim' | 'speed' | 'duration'>): number | undefined {
+    if (cue.duration !== undefined && cue.duration > 0) return cue.duration;
+    const length = MachinimaDirector.findObject(cue.tag)?.getAnimationLength?.(resolveScriptAnimationConstant(cue.anim));
+    return length > 0 ? length / (Math.abs(cue.speed ?? 1) || 1) : undefined;
+  }
+
   /** `pc` (or `player`) is the character under control, `@name` a cast member; anything else is a tag. */
   static findObject(tag: string): any {
     if (isActorRef(tag)) {
@@ -1600,7 +1611,7 @@ function objectName(object: any): string {
 /** Put an object back to standing if it is still in an animation a cue started. */
 function stopCueAnim(object: any, anim: number): void {
   if (!object) return;
-  if (object.overlayAnimationState?.animationIndex === anim) object.resetOverlayAnimationState?.();
+  if (object.overlayAnimationState?.animationIndex === anim) object.stopOverlayAnimation?.();
   if (object.animationState?.index === anim && typeof object.setAnimationState === 'function') {
     object.setAnimationState(object.combatData?.combatState ? ModuleCreatureAnimState.READY : ModuleCreatureAnimState.PAUSE);
   }
