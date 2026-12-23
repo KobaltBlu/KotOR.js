@@ -108,12 +108,14 @@ html, body {
   visibility: hidden;
 }
 
-// Drops out of hyperspace once the planet has arrived, then floats.
-.orbiting-ship.arriving {
+// Arrives in orbit, growing with the planet (PlanetScene sets its size), then floats.
+.orbiting-ship.arriving,
+.orbiting-ship.arrived {
   visibility: visible;
-  animation:
-    ship-arrival 0.45s cubic-bezier(0.1, 0.8, 0.2, 1) 1.15s backwards,
-    ship-float 16s ease-in-out 1.6s infinite alternate;
+}
+
+.orbiting-ship.arrived {
+  animation: ship-float 16s ease-in-out infinite alternate;
 }
 
 // Upright screens have no room beside the planet, so the ship sits below it.
@@ -125,13 +127,6 @@ html, body {
   }
 }
 
-@keyframes ship-arrival {
-  from {
-    opacity: 0;
-    transform: translate(-70%, 28%) scale(1.8, 1.2);
-  }
-}
-
 @keyframes ship-float {
   to {
     translate: 1.4% -3%;
@@ -140,7 +135,7 @@ html, body {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .orbiting-ship.arriving {
+  .orbiting-ship.arrived {
     animation: none;
   }
 }
@@ -154,6 +149,11 @@ div#container:before {
   bottom: 0;
   background: linear-gradient(rgba(0, 0, 0, 0) 50%, #000000 90%);
   pointer-events: none;
+}
+
+/* Malachor's shader darkens its own foot, and leaves its ship bright. */
+div#container:has(> .planet-scene.malachor):before {
+  content: none;
 }
 
 @import "./launcher-menu";

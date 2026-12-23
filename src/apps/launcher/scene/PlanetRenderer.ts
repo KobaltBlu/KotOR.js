@@ -1,4 +1,5 @@
 import { BOMBARDMENT_FRAGMENT_SHADER, BOMBARDMENT_QUADS, BOMBARDMENT_VERTEX_SHADER } from "@apps/launcher/scene/bombardmentShader";
+import { FLIGHT_DUST_FRAGMENT_SHADER, FLIGHT_EXHAUST_FRAGMENT_SHADER, FLIGHT_EXHAUST_FRAME, FLIGHT_SHIP_FRAGMENT_SHADER, FLIGHT_VERTEX_SHADER } from "@apps/launcher/scene/flightShader";
 import { LIVING_FRAGMENT_SHADER, PLANET_FRAGMENT_SHADER, PLANET_VERTEX_SHADER } from "@apps/launcher/scene/planetShader";
 
 /** Starts building a program. Asking for its result before it is done holds up the page. */
@@ -22,12 +23,18 @@ export interface ShipBox { left: number; top: number; width: number; height: num
 
 /**
  * Draws a planet scene: arrive() for the frames on the way in, then keep() once
- * and live() for every frame after it, with bombard() on top where a ship fires.
+ * and live() for every frame after it. On top of those go bombard() where a ship
+ * fires, and fly() where one is on its way.
  */
 export class PlanetRenderer {
   private planet?: WebGLProgram;
   private living?: WebGLProgram;
   private bombardment?: WebGLProgram;
+  private flight?: WebGLProgram;
+  private exhaust?: WebGLProgram;
+  private dust?: WebGLProgram;
+  private flightPictures?: { ship: WebGLTexture; exhaust: WebGLTexture };
+  private behind?: { texture: WebGLTexture; width: number; height: number };
   private framebuffer: WebGLFramebuffer | null = null;
   private pictures: WebGLTexture[] = [];
 
@@ -37,6 +44,9 @@ export class PlanetRenderer {
     this.planet = startProgram(gl, PLANET_VERTEX_SHADER, PLANET_FRAGMENT_SHADER);
     this.living = startProgram(gl, PLANET_VERTEX_SHADER, LIVING_FRAGMENT_SHADER);
     this.bombardment = startProgram(gl, BOMBARDMENT_VERTEX_SHADER, BOMBARDMENT_FRAGMENT_SHADER);
+    this.flight = startProgram(gl, FLIGHT_VERTEX_SHADER, FLIGHT_SHIP_FRAGMENT_SHADER);
+    this.exhaust = startProgram(gl, FLIGHT_VERTEX_SHADER, FLIGHT_EXHAUST_FRAGMENT_SHADER);
+    this.dust = startProgram(gl, PLANET_VERTEX_SHADER, FLIGHT_DUST_FRAGMENT_SHADER);
   }
 
   /** False while the programs are still being built; nothing can be drawn until then. */
@@ -44,9 +54,9 @@ export class PlanetRenderer {
     if(this.checked) return true;
     const gl = this.gl;
     const parallel = gl.getExtension('KHR_parallel_shader_compile');
-    const programs = [this.planet, this.living, this.bombardment];
+    const programs = [this.planet, this.living, this.bombardment, this.flight, this.exhaust, this.dust];
     if(parallel && programs.some((program) => program && !gl.getProgramParameter(program, parallel.COMPLETION_STATUS_KHR))) return false;
-    [this.planet, this.living, this.bombardment] = programs.map((program) => {
+    [this.planet, this.living, this.bombardment, this.flight, this.exhaust, this.dust] = programs.map((program) => {
       if(!program || gl.getProgramParameter(program, gl.LINK_STATUS)) return program;
       if(!gl.isContextLost()) console.error('PlanetScene', gl.getProgramInfoLog(program));
       return undefined;
@@ -109,6 +119,93 @@ export class PlanetRenderer {
     gl.blendFuncSeparate(gl.ONE, gl.ONE_MINUS_SRC_ALPHA, gl.ZERO, gl.ONE);
     gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, BOMBARDMENT_QUADS);
     gl.disable(gl.BLEND);
+  }
+
+  /** Hands over the pictures fly() draws. */
+  setFlightPictures(ship: HTMLImageElement, exhaust: HTMLImageElement){
+    this.flightPictures ??= { ship: this.uploadPicture(ship), exhaust: this.uploadPicture(exhaust) };
+  }
+
+  /** The ship on its way, turned by `turn` radians, with its engines burning. */
+  fly(ship: ShipBox, turn: number, seconds: number){
+    const gl = this.gl;
+    if(!this.flight || !this.exhaust || !this.flightPictures) return;
+    const { width, height } = gl.canvas;
+    gl.viewport(0, 0, width, height);
+
+    const use = (program: WebGLProgram, picture: WebGLTexture, frame: readonly number[], room: number) => {
+      gl.useProgram(program);
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, picture);
+      gl.uniform1i(gl.getUniformLocation(program, 'uPicture'), 0);
+      gl.uniform2f(gl.getUniformLocation(program, 'uResolution'), width, height);
+      gl.uniform4f(gl.getUniformLocation(program, 'uShip'), ship.left, ship.top, ship.width, ship.height);
+      gl.uniform1f(gl.getUniformLocation(program, 'uTurn'), turn);
+      gl.uniform4fv(gl.getUniformLocation(program, 'uFrame'), frame);
+      gl.uniform1f(gl.getUniformLocation(program, 'uRoom'), room);
+    };
+
+    this.drawDust(ship, seconds, false);
+    use(this.flight, this.flightPictures.ship, [0, 0, 1, 1], 0.35);
+    gl.uniform1f(gl.getUniformLocation(this.flight, 'uSeconds'), seconds);
+    gl.enable(gl.BLEND);
+    gl.blendFuncSeparate(gl.ONE, gl.ONE_MINUS_SRC_ALPHA, gl.ZERO, gl.ONE);
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    gl.disable(gl.BLEND);
+
+    gl.activeTexture(gl.TEXTURE1);
+    this.copyCanvas(width, height);
+    use(this.exhaust, this.flightPictures.exhaust, FLIGHT_EXHAUST_FRAME, 0.25);
+    gl.uniform1i(gl.getUniformLocation(this.exhaust, 'uBehind'), 1);
+    gl.uniform1f(gl.getUniformLocation(this.exhaust, 'uSeconds'), seconds);
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    this.drawDust(ship, seconds, true);
+  }
+
+  /** The dust rushing past the ship: what is behind it, or what is nearer than it. */
+  private drawDust(ship: ShipBox, seconds: number, near: boolean){
+    const gl = this.gl;
+    if(!this.dust) return;
+    gl.useProgram(this.dust);
+    gl.uniform2f(gl.getUniformLocation(this.dust, 'uResolution'), gl.canvas.width, gl.canvas.height);
+    gl.uniform4f(gl.getUniformLocation(this.dust, 'uShip'), ship.left, ship.top, ship.width, ship.height);
+    gl.uniform1f(gl.getUniformLocation(this.dust, 'uSeconds'), seconds);
+    gl.uniform1i(gl.getUniformLocation(this.dust, 'uNear'), near ? 1 : 0);
+    gl.enable(gl.BLEND);
+    gl.blendFuncSeparate(gl.ONE, gl.ONE, gl.ZERO, gl.ONE);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    gl.disable(gl.BLEND);
+  }
+
+  /** Copies what is on the canvas into a texture, and leaves that bound. */
+  private copyCanvas(width: number, height: number){
+    const gl = this.gl;
+    if(this.behind?.width !== width || this.behind.height !== height){
+      if(this.behind) gl.deleteTexture(this.behind.texture);
+      this.behind = { texture: gl.createTexture()!, width, height };
+      gl.bindTexture(gl.TEXTURE_2D, this.behind.texture);
+      gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA8, width, height);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    }
+    gl.bindTexture(gl.TEXTURE_2D, this.behind.texture);
+    gl.copyTexSubImage2D(gl.TEXTURE_2D, 0, 0, 0, 0, 0, width, height);
+  }
+
+  private uploadPicture(image: HTMLImageElement): WebGLTexture {
+    const gl = this.gl;
+    const texture = gl.createTexture()!;
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, texture);
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, image);
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+    gl.generateMipmap(gl.TEXTURE_2D);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    return texture;
   }
 
   /** Frees the kept pictures. */

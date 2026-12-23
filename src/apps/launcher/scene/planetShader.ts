@@ -28,6 +28,29 @@ float noise(vec3 p){
 }
 `;
 
+/** The same as place() and the arrival's growth below, for what is laid out around the planet. */
+export function placePlanet(width: number, height: number): { x: number; y: number; radius: number } {
+  const aspect = width / height;
+  const radius = Math.min(0.50, aspect * 0.60);
+  return {
+    x: width - 0.80 * radius * height,
+    y: height * (0.5 + (aspect < 1 ? -0.16 : 0.10)),
+    radius: radius * height,
+  };
+}
+/** The planet's size on the way in, against its size once arrived. */
+export function planetGrowth(arrival: number): number {
+  return 0.015 + 0.985 * Math.pow(arrival, 3);
+}
+/**
+ * The same for something in front of the planet, `depth` times as far from the
+ * viewer once arrived. The way still to go is the same for both, so what is
+ * nearer starts out smaller against the planet and then grows past it.
+ */
+export function nearerGrowth(arrival: number, depth: number): number {
+  return depth / (depth + 1 / planetGrowth(arrival) - 1);
+}
+
 export const PLACEMENT = `
 /** Where the arrived planet sits: centre and radius in picture heights. */
 void place(float aspect, out vec2 c, out float r){
@@ -36,6 +59,10 @@ void place(float aspect, out vec2 c, out float r){
 }
 vec3 sunlight(bool isTaris){
   return normalize(isTaris ? vec3(-0.68, 0.56, 0.24) : vec3(-0.62, 0.74, -0.10));
+}
+/** Malachor darkens towards the page's foot here, not in CSS, so its ship can stay bright. */
+float foot(bool isTaris, float y){
+  return isTaris ? 1.0 : clamp((y - 0.1) / 0.4, 0.0, 1.0);
 }
 vec3 tone(vec3 col){
   return pow(1.0 - exp(-col * 1.25), vec3(0.92));
@@ -75,6 +102,44 @@ vec4 rubble(vec2 p, vec2 c, float r, vec3 L, float seconds){
   return result;
 }
 
+`;
+
+const STORM = `
+float billow(vec3 p){
+  return 0.55 * noise(p) + 0.29 * noise(p * 2.1 + 7.0) + 0.16 * noise(p * 4.3 + 19.0);
+}
+/** Lightning in Malachor's tainted clouds. d is the place on the disc, ground the surface there. */
+vec3 storm(vec2 d, vec3 ground, float seconds){
+  vec3 n = vec3(d, sqrt(max(0.0, 1.0 - dot(d, d))));
+  vec3 sum = vec3(0.0);
+  // Each cell strikes once in its period, somewhere else every time, or skips a turn.
+  for(int k = 0; k < 4; k++){
+    float period = 2.3 + 0.9 * float(k);
+    float turn = seconds / period + 0.37 * float(k);
+    vec3 h = hash3(vec3(floor(turn), float(k) + 60.0, 5.0));
+    vec3 g = hash3(vec3(floor(turn), float(k) + 80.0, 9.0));
+    float t = fract(turn) * period - g.x;
+    if(h.z > 0.88 || t < 0.0 || t > 1.4) continue;
+    // Kept to the part of the planet that the page shows.
+    vec2 at = vec2(mix(-0.70, 0.72, h.x), mix(-0.35, 0.80, h.y));
+    at *= min(1.0, 0.90 / length(at));
+    float reach = 0.17 + 0.21 * g.y;
+    float far = distance(n, vec3(at, sqrt(1.0 - dot(at, at)))) / reach;
+    if(far > 2.6) continue;
+
+    // A strike, a weaker second one, and an afterglow.
+    float second = t - 0.20 - 0.12 * g.z;
+    float strike = smoothstep(0.0, 0.05, t) * exp(-9.0 * t) + 0.65 * smoothstep(0.0, 0.05, second) * exp(-6.0 * max(second, 0.0));
+    float ember = smoothstep(0.0, 0.10, t) * exp(-3.5 * t);
+
+    float cloud = smoothstep(0.34, 0.66, billow(n * 8.0 + 30.0 * g));
+    float sheet = exp(-far * far) * (0.22 + 0.95 * cloud);
+    float bolt = (1.0 - smoothstep(0.0, 0.022, abs(billow(n * 6.5 + 50.0 * h) - 0.5))) * exp(-1.6 * far * far);
+    sum += vec3(0.50, 0.82, 0.08) * sheet * (2.3 * strike + 0.55 * ember);
+    sum += vec3(0.88, 1.00, 0.42) * bolt * (3.6 * strike + 0.40 * ember);
+  }
+  return sum * (0.45 + 1.5 * dot(ground, vec3(0.3333)));
+}
 `;
 
 export const PLANET_VERTEX_SHADER = `#version 300 es
@@ -262,7 +327,8 @@ void main(){
   }
 
   float grain = (hash1(vec3(gl_FragCoord.xy, 1.0)) - 0.5) / 255.0;
-  outColor = vec4(tone(all) + grain, 1.0);
+  float shade = uKeep ? 1.0 : foot(isTaris, gl_FragCoord.y / uResolution.y);
+  outColor = vec4((tone(all) + grain) * shade, 1.0);
   outUnlit = vec4(tone(col) + grain, 1.0);
 }`;
 
@@ -274,7 +340,7 @@ uniform int uScene;
 uniform sampler2D uLit;
 uniform sampler2D uUnlit;
 out vec4 outColor;
-${NOISE}${PLACEMENT}${RUBBLE}
+${NOISE}${PLACEMENT}${RUBBLE}${STORM}
 void main(){
   ivec2 at = ivec2(gl_FragCoord.xy);
   vec3 lit = texelFetch(uLit, at, 0).rgb, unlit = texelFetch(uUnlit, at, 0).rgb;
@@ -293,8 +359,12 @@ void main(){
   vec3 col = lit + (lit - unlit) * swing * smoothstep(0.0, 3.0, uSeconds);
 
   if(!isTaris){
+    if(dot(d, d) < 1.0){
+      vec3 flash = storm(d, col, uSeconds) * (1.0 - smoothstep(0.97, 1.0, length(d))) * smoothstep(1.0, 2.0, uSeconds);
+      col += (1.0 - col) * (1.0 - exp(-1.5 * flash));
+    }
     vec4 rocks = rubble(p, c, r, sunlight(false), uSeconds);
     col = mix(col, tone(rocks.rgb), rocks.a);
   }
-  outColor = vec4(col, 1.0);
+  outColor = vec4(col * foot(isTaris, gl_FragCoord.y / uResolution.y), 1.0);
 }`;
