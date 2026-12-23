@@ -48,14 +48,14 @@ const OTHER_CENTER = 0.6;
 export const FOCUS_PULL_SECONDS = 0.6;
 
 /** The softest a cutscene background gets. */
-export const CUTSCENE_FOCUS_AMOUNT = 0.45;
+export const CUTSCENE_FOCUS_AMOUNT = 0.225;
 /**
  * The lens: how soft the background goes where the picture takes in one metre
  * from top to bottom. A real lens blurs less the farther off it focuses and
  * the wider it sees, which is what keeps a wide shot of a hall from looking
  * like a model.
  */
-const LENS = 0.7;
+const LENS = 0.35;
 /** Below this the blur is under a pixel or two: leave the shot sharp. */
 const LEAST_AMOUNT = 0.03;
 
