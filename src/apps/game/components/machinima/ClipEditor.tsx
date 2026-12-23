@@ -17,6 +17,8 @@ export interface SceneTag { tag: string; kind: string; name: string; count: numb
 
 /** The datalist that tag fields suggest from; render once, with the area's tags. */
 export const TAG_LIST_ID = 'machinima-clip-tags';
+/** The items the actor of the selected clip can use. */
+const ITEM_LIST_ID = 'machinima-item-tags';
 /** The same without the named actors, for picking who plays a part. */
 const OBJECT_LIST_ID = 'machinima-object-tags';
 export const TagList: React.FC<{ tags: SceneTag[]; sequence: MachinimaSequence | null }> = ({ tags, sequence }) => (
@@ -133,6 +135,7 @@ export const ClipEditor: React.FC<ClipEditorProps> = ({ clip, track, trackName, 
     ? (typeof clip.toward === 'string' ? 'object' : Array.isArray(clip.toward) ? 'point' : 'angle') : 'angle';
   const castAtPoint = clip.type === 'cast' && Array.isArray(clip.target);
   const anim = clip.type === 'anim' ? KotOR.CLIP_ANIMATIONS.find((a) => a.id === clip.anim) : undefined;
+  const items = clip.type === 'useItem' && track.kind === 'actor' ? KotOR.Machinima.actorItems(track) : [];
   const span = KotOR.isSpan(clip) ? clip : null;
   const seconds = KotOR.Machinima.clipSeconds(clip, track);
   /** How long the animation plays when it has no length of its own. */
@@ -325,6 +328,19 @@ export const ClipEditor: React.FC<ClipEditorProps> = ({ clip, track, trackName, 
         {(clip.type === 'attack' || clip.type === 'use') && (
           <Section title={clip.type === 'attack' ? 'Attack' : 'Use'}>
             <TextField label={clip.type === 'attack' ? 'Target' : 'Door or placeable'} value={clip.target} onChange={(v) => set('target', v)} list={TAG_LIST_ID} mono />
+          </Section>
+        )}
+
+        {clip.type === 'useItem' && (
+          <Section title="Item">
+            <TextField label="Item" value={clip.item} onChange={(v) => set('item', v.trim())} placeholder="its tag, e.g. g_w_fraggren01" list={ITEM_LIST_ID} mono />
+            <datalist id={ITEM_LIST_ID}>
+              {items.map((i) => <option key={i.tag} value={i.tag}>{i.count > 1 ? `${i.name} \u00b7 ${i.count}` : i.name}</option>)}
+            </datalist>
+            <TextField label="On" value={clip.target ?? ''} onChange={(v) => set('target', v || undefined)} placeholder="themselves" list={TAG_LIST_ID} mono />
+            <p className="mnote">
+              {items.length ? 'It is used up, as in the game, so each take needs one.' : `${trackName} carries nothing to use here.`}
+            </p>
           </Section>
         )}
 

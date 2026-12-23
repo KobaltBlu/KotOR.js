@@ -21,7 +21,7 @@ export const CLIP_KIND: Record<ClipType, ClipTrack['kind']> = {
   title: 'overlay', image: 'overlay', bars: 'overlay', solid: 'overlay',
   filter: 'effects', speed: 'effects',
   sound: 'sound', gameSound: 'sound', roomEcho: 'sound',
-  walkTo: 'actor', move: 'actor', anim: 'actor', face: 'actor', flourish: 'actor', attack: 'actor', cast: 'actor', use: 'actor',
+  walkTo: 'actor', move: 'actor', anim: 'actor', face: 'actor', flourish: 'actor', attack: 'actor', cast: 'actor', use: 'actor', useItem: 'actor',
   conversation: 'actor', script: 'actor',
 };
 
@@ -48,6 +48,7 @@ export const CLIP_INFO: Record<ClipType, { label: string; hint: string }> = {
   attack: { label: 'Attack', hint: 'Attack someone' },
   cast: { label: 'Cast', hint: 'Use a Force power on someone or a point' },
   use: { label: 'Use', hint: 'Open a door or use a placeable' },
+  useItem: { label: 'Use item', hint: 'Throw a grenade, or use another item they carry' },
   conversation: { label: 'Conversation', hint: 'Start a conversation or cutscene' },
   script: { label: 'Script', hint: 'Run one of the game\u2019s scripts' },
 };
@@ -89,6 +90,7 @@ export function defaultClip(type: ClipType, t: number, context: ClipContext = {}
     case 'attack': return { t: time, type, target: '' };
     case 'cast': return { t: time, type, spell: 0, target: 'pc' };
     case 'use': return { t: time, type, target: '' };
+    case 'useItem': return { t: time, type, item: '' };
     case 'conversation': return { t: time, type };
     case 'script': return { t: time, type, script: '' };
   }
@@ -214,6 +216,7 @@ export function clipSummary(clip: Clip): string {
     case 'speed': return `\u00d7${clip.value}`;
     case 'anim': return CLIP_ANIMATIONS.find((a) => a.id === clip.anim)?.name ?? String(clip.anim);
     case 'attack': case 'use': return clip.target ? `\u2192 ${clip.target}` : '';
+    case 'useItem': return clip.target ? `${clip.item} \u2192 ${clip.target}` : clip.item;
     case 'cast': return typeof clip.target === 'string' ? `${clip.spell} \u2192 ${clip.target}` : String(clip.spell);
     case 'face': return typeof clip.toward === 'string' ? `\u2192 ${clip.toward}` : '';
     case 'walkTo': return clip.run ? 'run' : '';

@@ -28,6 +28,7 @@ import { colorLut, loadLuts } from "@engine/machinima/colorLuts";
 import { loadOverlays } from "@engine/machinima/pictureImages";
 import { loadSounds, stopListening } from "@engine/machinima/soundLibrary";
 import { MachinimaSoundPlayer } from "@engine/machinima/MachinimaSoundPlayer";
+import { canUseItem, findCarriedItem, usableItems, type CarriedItem } from "@engine/machinima/carriedItems";
 import { echoAtPoint } from "@engine/machinima/gameEchoes";
 import type { RoomEcho } from "@engine/machinima/roomEcho";
 import { addWatermark, findWatermark, titleClips, type TitleStyle } from "@engine/machinima/titles";
@@ -1699,6 +1700,14 @@ export class MachinimaDirector {
           actor.actionQueue.add(action);
           return;
         }
+        case 'useItem': {
+          const target = clip.target ? MachinimaDirector.findObject(clip.target) : actor;
+          if (!target || typeof actor.actionQueue?.add !== 'function') return missing(target ? undefined : clip.target);
+          const item = findCarriedItem(actor, clip.item);
+          if (!canUseItem(item)) { console.warn(`Machinima: ${track.tag} ${item ? 'cannot use' : 'does not carry'} "${clip.item}"`); return; }
+          item.useItemOnObject(actor, target, { isUserAction: true });
+          return;
+        }
         case 'conversation': {
           const listener = clip.listener ? MachinimaDirector.findObject(clip.listener) : GameState.PartyManager?.getCurrentPlayer?.();
           const dialog = resolveBeginConversationDialog(clip.dialog ?? '', undefined, actor);
@@ -1713,6 +1722,11 @@ export class MachinimaDirector {
   }
 
   // --- helpers --------------------------------------------------------------
+
+  /** The items that whoever plays a track carries and can use. */
+  static actorItems(track: ActorTrack): CarriedItem[] {
+    return usableItems(MachinimaDirector.actorObject(track));
+  }
 
   /**
    * How many seconds an animation takes on whoever plays the track: one pass

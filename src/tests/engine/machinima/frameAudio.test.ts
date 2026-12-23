@@ -43,6 +43,28 @@ describe('encodeWav', () => {
   });
 });
 
+describe('encodeWav float32', () => {
+  test('writes IEEE float with a fact chunk and keeps peaks above full scale', () => {
+    const bytes = encodeWav([new Float32Array([0.5, 1.75]), new Float32Array([-2.5, 0])], 48000, 2, 'float32');
+    const view = new DataView(bytes.buffer);
+    const text = (o: number, n: number) => String.fromCharCode(...bytes.slice(o, o + n));
+    expect(text(12, 4)).toBe('fmt ');
+    expect(view.getUint32(16, true)).toBe(18);
+    expect(view.getUint16(20, true)).toBe(3);
+    expect(view.getUint16(34, true)).toBe(32);
+    expect(view.getUint32(28, true)).toBe(48000 * 8);
+    expect(text(38, 4)).toBe('fact');
+    expect(view.getUint32(46, true)).toBe(2);
+    expect(text(50, 4)).toBe('data');
+    expect(view.getUint32(54, true)).toBe(16);
+    expect(view.getUint32(4, true)).toBe(bytes.length - 8);
+    expect(view.getFloat32(58, true)).toBeCloseTo(0.5);
+    expect(view.getFloat32(62, true)).toBeCloseTo(-2.5);
+    expect(view.getFloat32(66, true)).toBeCloseTo(1.75);
+    expect(bytes.length).toBe(58 + 16);
+  });
+});
+
 describe('suspendBlock', () => {
   test('frame 30 at 60 fps lands on sample 24064, as Chrome renders it', () => {
     expect(suspendBlock(30 / 60, 48000) * 128).toBe(24064);

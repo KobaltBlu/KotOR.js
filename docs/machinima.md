@@ -220,6 +220,7 @@ Tracks, shots, keys and clips also have an `id`. Leave it out when writing one b
 - **`flourish`** draws the creature's weapons with their flourish, which ignites a lightsaber. `length` keeps them drawn for that many seconds; without it the blade powers down after the game's own short combat stance.
 - **`script`** runs one of the game's scripts with the actor as its caller. **`cast`** has a creature use a Force power (a `spells.2da` row) on a tag or a point, without knowing it or spending Force points.
 - **`use`** walks a creature to a door and opens it, or to a placeable and uses it, as a click on it would. **`attack`** orders an attack on a creature; combat carries on from there under the game's AI.
+- **`useItem`** has a creature use an item it carries on a target, as picking it from the action menu does: `{ "type": "useItem", "t": 1, "item": "g_w_fraggren01", "target": "tar04_alphaghoul" }` throws a frag grenade and uses one up. `item` is its tag or resref, and without a `target` they use it on themselves. Party members share the party's inventory.
 - **`conversation`** starts a conversation or cutscene: `dialog` (a `.dlg` resref; by default the actor's own) spoken by the actor to `listener` (by default the player).
 
 **Focus**
@@ -268,7 +269,7 @@ Tracks, shots, keys and clips also have an `id`. Leave it out when writing one b
   - At "go" every bus, the EAX reverb and each playing sound move onto an `OfflineAudioContext`. After each frame it renders exactly the next 1/fps of audio, then waits.
   - A sound the game starts on a tick begins on that tick's frame, up to one 128-sample render block (2.7 ms at 48 kHz) late.
   - When the take ends, everything moves back to the live context, carrying on from where it was.
-  - The take's sound is a 48 kHz stereo 16-bit WAV that starts on the first frame, saved beside the IVF with the same name. Mux the two with `ffmpeg -i take.ivf -i take.wav -c:v copy -c:a aac take.mp4` (or keep them apart in the edit).
+  - The take's sound is a 48 kHz stereo 32-bit float WAV that starts on the first frame. Float keeps peaks above full scale (a loud fight), so turn it down in the edit instead of living with clipping. It is saved beside the IVF with the same name. Mux the two with `ffmpeg -i take.ivf -i take.wav -c:v copy -c:a aac take.mp4` (or keep them apart in the edit).
   - Movies (Bink) are captured too, whether one is already playing at "go" or starts during the take. The movie keeps to the take's clock, and the take waits for the movie decoder, so no movie frame or sound is dropped.
 - The file is IVF. Browsers can't play it, but VLC and ffmpeg can (`ffmpeg -i take.ivf -c:v libx264 take.mp4`).
 - `play({resolution})` overrides the sequence's output size for one take.

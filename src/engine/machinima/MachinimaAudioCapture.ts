@@ -10,7 +10,8 @@ import { encodeWav } from "@engine/machinima/wav";
  * frames are drawn. Sounds the game starts during a tick begin at that
  * tick's time, on the matching video frame (up to one 128-sample render
  * block, 2.7 ms at 48 kHz, late). When the take ends the sound moves back to the live context and the
- * rendered audio comes out as a WAV that starts on the take's first frame.
+ * rendered audio comes out as a 32-bit float WAV that starts on the take's
+ * first frame, so peaks above full scale survive for the edit to turn down.
  *
  * @file MachinimaAudioCapture.ts
  * @license {@link https://www.gnu.org/licenses/gpl-3.0.txt|GPLv3}
@@ -122,7 +123,7 @@ export class MachinimaAudioCapture {
       const length = Math.min(buffer.length, Math.round((frames / this.fps) * buffer.sampleRate));
       const channels: Float32Array[] = [];
       for (let c = 0; c < buffer.numberOfChannels; c++) channels.push(buffer.getChannelData(c));
-      const blob = new Blob([encodeWav(channels, buffer.sampleRate, length) as BlobPart], { type: 'audio/wav' });
+      const blob = new Blob([encodeWav(channels, buffer.sampleRate, length, 'float32') as BlobPart], { type: 'audio/wav' });
       return { blob, url: URL.createObjectURL(blob), sampleRate: buffer.sampleRate, seconds: length / buffer.sampleRate };
     } finally {
       this.discard();

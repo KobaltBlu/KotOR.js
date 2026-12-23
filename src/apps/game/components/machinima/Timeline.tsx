@@ -75,7 +75,7 @@ export function timecode(seconds: number, frames = false): string {
 const CLIP_LABEL: Record<ClipType, string> = {
   title: 'Title', image: 'Image', bars: 'Bars', solid: 'Colour', filter: 'Filter', speed: 'Speed', sound: 'Sound', gameSound: 'Game sound', roomEcho: 'Room echo',
   walkTo: 'Walk', move: 'Move', anim: 'Anim', flourish: 'Flourish', face: 'Face',
-  script: 'Script', cast: 'Cast', attack: 'Attack', use: 'Use', conversation: 'Talk',
+  script: 'Script', cast: 'Cast', attack: 'Attack', use: 'Use', useItem: 'Item', conversation: 'Talk',
 };
 
 /** About how wide a clip with no set length draws, to keep clips on a track from covering each other. */
