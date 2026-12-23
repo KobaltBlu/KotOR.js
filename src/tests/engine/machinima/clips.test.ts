@@ -40,7 +40,7 @@ describe('defaultClip', () => {
       if (needInput.has(type)) expect(problems).toHaveLength(1);
       else expect({ type, problems }).toEqual({ type, problems: [] });
     }
-    expect(clipTypesOn('overlay')).toEqual(['bars', 'solid']);
+    expect(clipTypesOn('overlay')).toEqual(['title', 'image', 'bars', 'solid']);
   });
 
   it('places walks and moves where the actor stands', () => {

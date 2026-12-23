@@ -55,6 +55,19 @@ export function trackLabel(sequence: TracksOf | null | undefined, track: Sequenc
   return same.length > 1 ? `${KIND_NAMES[track.kind]} ${same.length - same.indexOf(track)}` : KIND_NAMES[track.kind];
 }
 
+/** Keep the clips that last the whole sequence as long as its shots. */
+export function coverWhole(sequence: TracksOf): void {
+  const end = Math.round((cameraTrack(sequence)?.shots ?? []).reduce((sum, shot) => sum + shot.length, 0) * 1e6) / 1e6;
+  for (const track of clipTracks(sequence)) {
+    if (track.kind === 'actor') continue;
+    for (const clip of track.clips) {
+      if (!clip.whole) continue;
+      clip.t = 0;
+      if (end > 0) clip.length = end;
+    }
+  }
+}
+
 // --- tidying --------------------------------------------------------------------
 
 /**
@@ -88,13 +101,18 @@ export function fitSequence(sequence: MachinimaSequence): void {
       sortClips(track);
     }
   }
+  coverWhole(sequence);
 }
 
 // --- adding and ordering ----------------------------------------------------------
 
-/** Where a new track of a kind goes: overlays on top, then effects, the camera, and actors at the bottom. */
+/** Where a new track of a kind goes: overlays on top (under a watermark), then effects, the camera, and actors at the bottom. */
 function placeFor(sequence: TracksOf, kind: ClipTrack['kind']): number {
-  if (kind === 'overlay') return 0;
+  if (kind === 'overlay') {
+    // Under a watermark, which stays on top.
+    const [top] = sequence.tracks;
+    return top?.kind === 'overlay' && top.clips.some((clip) => clip.type === 'image' && clip.whole) ? 1 : 0;
+  }
   if (kind === 'actor') return sequence.tracks.length;
   const camera = sequence.tracks.findIndex((t) => t.kind === 'camera');
   const effects = sequence.tracks.findIndex((t) => t.kind === 'effects');

@@ -1,5 +1,5 @@
 import type { ActorTrack, CameraKey, Clip, ClipTrack, MachinimaSequence, New } from "@engine/machinima/MachinimaSequence";
-import { CLIP_KIND, isSpan } from "@engine/machinima/clips";
+import { CLIP_KIND, isSpan, isWhole } from "@engine/machinima/clips";
 import {
   actorKey, addActor, addLayerTrack, clipTracks, cameraTrack, findActor, findClip, findTrack, newId, shotActors, sortClips, unknownActors,
 } from "@engine/machinima/tracks";
@@ -65,7 +65,7 @@ export function moveLimits(sequence: MachinimaSequence, items: SequenceItems): {
   const end = filmEnd(sequence);
   for (const id of items.clips) {
     const place = findClip(sequence, id);
-    if (!place || place.track.locked) continue;
+    if (!place || place.track.locked || isWhole(place.clip)) continue;
     min = Math.max(min, -place.clip.t);
     max = Math.min(max, Math.max(0, end - endOf(place.clip)));
   }
@@ -85,7 +85,7 @@ export function moveLimits(sequence: MachinimaSequence, items: SequenceItems): {
   return { min, max };
 }
 
-/** Move keys and clips by `by` seconds, as far as they can go. Returns how far that was. */
+/** Move keys and clips by `by` seconds, as far as they can go. What lasts the whole sequence stays. Returns how far that was. */
 export function moveItems(sequence: MachinimaSequence, items: SequenceItems, by: number): number {
   const { min, max } = moveLimits(sequence, items);
   const step = Math.max(min, Math.min(max, by));
@@ -95,7 +95,7 @@ export function moveItems(sequence: MachinimaSequence, items: SequenceItems, by:
   }
   for (const id of items.clips) {
     const place = findClip(sequence, id);
-    if (place && !place.track.locked) place.clip.t = clean(place.clip.t + step);
+    if (place && !place.track.locked && !isWhole(place.clip)) place.clip.t = clean(place.clip.t + step);
   }
   for (const shot of cameraTrack(sequence)?.shots ?? []) sortKeys(shot);
   clipTracks(sequence).forEach(sortClips);
@@ -214,6 +214,7 @@ function pasteClips(sequence: MachinimaSequence, clips: readonly CopiedClip[], a
     const track = onto && CLIP_KIND[clip.type] === onto.kind && !onto.locked ? onto : trackFor(sequence, from);
     if (!track) { left++; continue; }
     const added = { ...copy(clip), id: newId(), t: Math.min(end, clean(at + clip.t)) } as Clip;
+    if (isSpan(added)) delete added.whole;
     (track.clips as Clip[]).push(added);
     sortClips(track);
     ids.push(added.id);

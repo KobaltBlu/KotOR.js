@@ -1,21 +1,57 @@
-import { BufferUsage, type PostEffect, type PostEffectTarget } from "@gpu";
+import { BufferUsage, ShaderStage, TextureUsage, type PostEffect, type PostEffectTarget } from "@gpu";
 import { aspectMaskSafeHalf } from "@engine/render/gpu/GpuAspectMask";
 import pictureLayersSource from "@engine/render/gpu/shaders/odysseyPictureLayers.wgsl";
+import pictureSpritesSource from "@engine/render/gpu/shaders/odysseyPictureSprites.wgsl";
 
-/** One thing a machinima sequence lays over the frame. Bars leave a centred frame of `aspect` clear. */
+/** A drawing, one pixel of it to one of the picture; `pad` is the room around it that placing leaves out (a shadow). */
+export interface Sprite { canvas: OffscreenCanvas; pad: number }
+
+export interface SpriteLayer {
+  kind: 'sprite';
+  /** Says what `draw` draws: it runs once for each key and picture size. */
+  key: string;
+  /** Null when it cannot be drawn yet; it is asked again next frame. */
+  draw: (width: number, height: number) => Sprite | null;
+  /** Where it goes, from the left and the top (0 to 1). */
+  anchor: readonly [number, number];
+  /** Room to the edges it is placed at, as a part of the picture's height. */
+  margin: number;
+  /** Moved from there, as parts of the picture's width and height. */
+  offset: readonly [number, number];
+  opacity: number;
+  /** Placed in a centred frame of this shape instead of the whole picture. */
+  frame?: number;
+}
+
+/** One thing a machinima sequence lays over the frame. Bars leave a centred frame of `aspect` clear; guides are the lines titles are kept inside of. */
 export type PictureLayer =
   | { kind: 'bars'; aspect: number }
-  | { kind: 'solid'; color: readonly [number, number, number]; opacity: number };
+  | { kind: 'solid'; color: readonly [number, number, number]; opacity: number }
+  | { kind: 'guides' }
+  | SpriteLayer;
 
 /** Numbers per rectangle: left, bottom, right, top (NDC), then red, green, blue, alpha. */
 const RECT_FLOATS = 8;
+/** How much of the picture is safe for what matters, and for titles. */
+const SAFE_AREAS = [0.93, 0.9];
+/** Drawings not used for this many frames are let go. */
+const KEEP_FRAMES = 120;
 
-/** The rectangles that draw `layers` on a picture of this size, in order. */
+/** The rectangles that draw `layers` on a picture of this size, in order (sprites are drawn apart). */
 export function pictureLayerRects(layers: readonly PictureLayer[], width: number, height: number): number[] {
   const out: number[] = [];
   for (const layer of layers) {
+    if (layer.kind === 'sprite') continue;
     if (layer.kind === 'solid') {
       if (layer.opacity > 0) out.push(-1, -1, 1, 1, ...layer.color, Math.min(1, layer.opacity));
+      continue;
+    }
+    if (layer.kind === 'guides') {
+      const line = Math.max(1, Math.round(height / 1080));
+      const x = (2 * line) / width, y = (2 * line) / height;
+      for (const s of SAFE_AREAS) {
+        for (const rect of [[-s, s - y, s, s], [-s, -s, s, -s + y], [-s, -s + y, -s + x, s - y], [s - x, -s + y, s, s - y]]) out.push(...rect, 1, 1, 1, 0.45);
+      }
       continue;
     }
     const safe = aspectMaskSafeHalf(width, height, layer.aspect);
@@ -25,6 +61,26 @@ export function pictureLayerRects(layers: readonly PictureLayer[], width: number
   return out;
 }
 
+/** Where a sprite goes on a picture of this size (NDC: left, bottom, right, top), on whole pixels so that it stays sharp. */
+export function spriteRect(
+  layer: Pick<SpriteLayer, 'anchor' | 'margin' | 'offset' | 'frame'>, sprite: { width: number; height: number; pad: number }, width: number, height: number,
+): [number, number, number, number] {
+  const half = layer.frame === undefined ? { x: 1, y: 1 } : aspectMaskSafeHalf(width, height, layer.frame);
+  const margin = layer.margin * height;
+  /** The sprite's first pixel along one side. */
+  const along = (anchor: number, size: number, part: number, own: number, moved: number) => {
+    const inner = own - sprite.pad * 2;
+    const from = (size * (1 - part)) / 2;
+    // The margin only counts on the edges it is placed at.
+    return Math.round(from + (size * part - inner) * anchor + margin * (1 - 2 * anchor) + moved * size - sprite.pad);
+  };
+  const left = along(layer.anchor[0], width, half.x, sprite.width, layer.offset[0]);
+  const top = along(layer.anchor[1], height, half.y, sprite.height, layer.offset[1]);
+  return [(2 * left) / width - 1, 1 - (2 * (top + sprite.height)) / height, (2 * (left + sprite.width)) / width - 1, 1 - (2 * top) / height];
+}
+
+interface SpriteTexture { texture: GPUTexture; group: GPUBindGroup; width: number; height: number; pad: number; used: number }
+
 /**
  * What a machinima sequence lays over the picture, as the last final-stage
  * post effect: over the game's HUD and movies, so a fade takes everything
@@ -33,68 +89,137 @@ export function pictureLayerRects(layers: readonly PictureLayer[], width: number
 export class GpuPictureLayers implements PostEffect {
   readonly stage = 'final' as const;
   layers: readonly PictureLayer[] = [];
-  private readonly layout: GPUPipelineLayout;
-  private readonly module: GPUShaderModule;
+  private readonly spriteLayout: GPUBindGroupLayout;
+  private readonly sampler: GPUSampler;
+  private readonly flat: { layout: GPUPipelineLayout; module: GPUShaderModule };
+  private readonly drawn: { layout: GPUPipelineLayout; module: GPUShaderModule };
+  private readonly sprites = new Map<string, SpriteTexture>();
+  private frame = 0;
   private rects: GPUBuffer | null = null;
-  private readonly pipelines = new Map<GPUTextureFormat, GPURenderPipeline>();
+  private readonly pipelines = new Map<string, GPURenderPipeline>();
 
   constructor(private readonly device: GPUDevice) {
-    this.layout = device.createPipelineLayout({ label: 'picture-layers', bindGroupLayouts: [] });
-    this.module = device.createShaderModule({ label: 'odyssey-picture-layers', code: pictureLayersSource });
+    this.spriteLayout = device.createBindGroupLayout({
+      label: 'picture-sprites',
+      entries: [
+        { binding: 0, visibility: ShaderStage.FRAGMENT, texture: {} },
+        { binding: 1, visibility: ShaderStage.FRAGMENT, sampler: {} },
+      ],
+    });
+    this.sampler = device.createSampler({ label: 'picture-sprites', magFilter: 'linear', minFilter: 'linear' });
+    this.flat = {
+      layout: device.createPipelineLayout({ label: 'picture-layers', bindGroupLayouts: [] }),
+      module: device.createShaderModule({ label: 'odyssey-picture-layers', code: pictureLayersSource }),
+    };
+    this.drawn = {
+      layout: device.createPipelineLayout({ label: 'picture-sprites', bindGroupLayouts: [this.spriteLayout] }),
+      module: device.createShaderModule({ label: 'odyssey-picture-sprites', code: pictureSpritesSource }),
+    };
   }
 
   get enabled(): boolean {
-    return this.layers.length > 0;
+    // Once more after the last layer goes, to let its drawings go too.
+    return this.layers.length > 0 || this.sprites.size > 0;
   }
 
   encode(encoder: GPUCommandEncoder, target: PostEffectTarget): void {
-    const data = new Float32Array(pictureLayerRects(this.layers, target.color.width, target.color.height));
-    if (!data.length) return;
+    const { width, height } = target.color;
+    this.frame++;
+    const rects: number[] = [];
+    const draws: Array<{ sprite: SpriteTexture | null; first: number; count: number }> = [];
+    for (const layer of this.layers) {
+      const first = rects.length / RECT_FLOATS;
+      let sprite: SpriteTexture | null = null;
+      if (layer.kind === 'sprite') {
+        sprite = layer.opacity > 0 ? this.sprite(layer, width, height) : null;
+        if (!sprite) continue;
+        rects.push(...spriteRect(layer, sprite, width, height), 1, 1, 1, Math.min(1, layer.opacity));
+      } else rects.push(...pictureLayerRects([layer], width, height));
+      const count = rects.length / RECT_FLOATS - first;
+      if (count) draws.push({ sprite, first, count });
+    }
+    for (const [key, sprite] of this.sprites) {
+      if (this.layers.length && this.frame - sprite.used < KEEP_FRAMES) continue;
+      sprite.texture.destroy();
+      this.sprites.delete(key);
+    }
+    if (!draws.length) return;
+    const data = new Float32Array(rects);
     if (!this.rects || this.rects.size < data.byteLength) {
       this.rects?.destroy();
-      this.rects = this.device.createBuffer({ label: 'picture-layers', size: Math.max(256, data.byteLength * 2), usage: BufferUsage.VERTEX | BufferUsage.COPY_DST });
+      this.rects = this.device.createBuffer({ label: 'picture-layers', size: Math.max(512, data.byteLength * 2), usage: BufferUsage.VERTEX | BufferUsage.COPY_DST });
     }
     this.device.queue.writeBuffer(this.rects, 0, data);
     const pass = encoder.beginRenderPass({
       label: 'picture-layers',
       colorAttachments: [{ view: target.color.createView(), loadOp: 'load', storeOp: 'store' }],
     });
-    pass.setPipeline(this.pipeline(target.format));
     pass.setVertexBuffer(0, this.rects);
-    pass.draw(4, data.length / RECT_FLOATS);
+    for (const { sprite, first, count } of draws) {
+      pass.setPipeline(this.pipeline(target.format, !!sprite));
+      if (sprite) pass.setBindGroup(0, sprite.group);
+      pass.draw(4, count, 0, first);
+    }
     pass.end();
   }
 
   dispose(): void {
     this.rects?.destroy();
+    for (const sprite of this.sprites.values()) sprite.texture.destroy();
+    this.sprites.clear();
   }
 
-  private pipeline(format: GPUTextureFormat): GPURenderPipeline {
-    let pipeline = this.pipelines.get(format);
+  /** The texture of a drawing at this picture size, drawn when it is new. */
+  private sprite(layer: SpriteLayer, width: number, height: number): SpriteTexture | null {
+    const key = `${width}x${height} ${layer.key}`;
+    let entry = this.sprites.get(key);
+    if (!entry) {
+      const drawn = layer.draw(width, height);
+      if (!drawn) return null;
+      const size = { width: drawn.canvas.width, height: drawn.canvas.height };
+      const texture = this.device.createTexture({
+        label: 'picture-sprite', size, format: 'rgba8unorm',
+        usage: TextureUsage.TEXTURE_BINDING | TextureUsage.COPY_DST | TextureUsage.RENDER_ATTACHMENT,
+      });
+      this.device.queue.copyExternalImageToTexture({ source: drawn.canvas }, { texture, premultipliedAlpha: true }, size);
+      const group = this.device.createBindGroup({
+        label: 'picture-sprite', layout: this.spriteLayout,
+        entries: [{ binding: 0, resource: texture.createView() }, { binding: 1, resource: this.sampler }],
+      });
+      this.sprites.set(key, entry = { texture, group, ...size, pad: drawn.pad, used: this.frame });
+    }
+    entry.used = this.frame;
+    return entry;
+  }
+
+  private pipeline(format: GPUTextureFormat, sprite: boolean): GPURenderPipeline {
+    const key = `${format} ${sprite}`;
+    let pipeline = this.pipelines.get(key);
     if (!pipeline) {
+      const { layout, module } = sprite ? this.drawn : this.flat;
       pipeline = this.device.createRenderPipeline({
-        label: 'picture-layers',
-        layout: this.layout,
+        label: sprite ? 'picture-sprites' : 'picture-layers',
+        layout,
         vertex: {
-          module: this.module, entryPoint: 'vs_main',
+          module, entryPoint: 'vs_main',
           buffers: [{
             arrayStride: RECT_FLOATS * 4, stepMode: 'instance',
             attributes: [{ shaderLocation: 0, offset: 0, format: 'float32x4' }, { shaderLocation: 1, offset: 16, format: 'float32x4' }],
           }],
         },
         fragment: {
-          module: this.module, entryPoint: 'fs_main',
+          module, entryPoint: 'fs_main',
           targets: [{
             format,
             blend: {
-              color: { srcFactor: 'src-alpha', dstFactor: 'one-minus-src-alpha', operation: 'add' },
+              color: { srcFactor: sprite ? 'one' : 'src-alpha', dstFactor: 'one-minus-src-alpha', operation: 'add' },
               alpha: { srcFactor: 'zero', dstFactor: 'one', operation: 'add' },
             },
           }],
         },
         primitive: { topology: 'triangle-strip' },
       });
-      this.pipelines.set(format, pipeline);
+      this.pipelines.set(key, pipeline);
     }
     return pipeline;
   }

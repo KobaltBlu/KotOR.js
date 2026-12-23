@@ -66,6 +66,7 @@ Before committing to a plan, scout with real reads and screenshots, not coordina
   - Takes are logged by ID (`NN-place-subject[-A|-B]`); the raw IVFs live under the project's `raw/` folder.
   - A/B (Original/Enhanced) passes of a scripted track match frame for frame. That is what makes the before/after wipes truthful.
 - **The cut:** it is a reproducible Python recipe (FFmpeg filter graphs) that lists each source in/out, captions, and the music bed. Re-render from the raw sources; don't re-encode exports.
+- **Titles and watermark:** the studio draws both into the take (an overlay track; see `docs/machinima.md`). Leave them out of a take that will be cut with others, and add them once in the edit instead.
 - **Titles:** location lower-thirds must be readable over both halves of a before/after, from the start of the shot.
 - **Music:** the bed is the game's own audio (currently the credits theme). Using it in KotOR.js footage is fair use, so it needs no licensing check.
 - **Sound:**

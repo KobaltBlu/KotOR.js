@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import * as KotOR from "@apps/game/KotOR";
 import type {
   CameraKey, CameraShot, CaptureMode, Clip, Clipboard, ClipType, DirectorCameraMode, DirectorStatus, EaseName, GraphicsName, MachinimaPreset, MachinimaSequence,
-  MachinimaTake, Removed, SequenceItems, SequenceTrack, ShotRange, TagAim, TrackKind,
+  MachinimaTake, Removed, SequenceItems, SequenceTrack, ShotRange, TagAim, TitleStyle, TrackKind,
 } from "@apps/game/KotOR";
 import { Timeline, shotTitle, timecode, trackTitle, type MenuTarget } from "./Timeline";
 import { NOTHING, itemCount, onlyOne, pick, pickTrack, stillThere, type Selection } from "./selection";
@@ -18,6 +18,7 @@ import {
   IconNextKey, IconPin, IconPlay, IconPlus, IconPrevKey, IconRecord, IconRedo, IconRename, IconSave, IconSliders,
   IconStop, IconTarget, IconToEnd, IconToStart, IconTrash, IconTravel, IconUndo, IconUpload,
 } from "./icons";
+import "./pictureAssets";
 import "./machinima.scss";
 
 /**
@@ -89,9 +90,13 @@ interface StudioPrefs {
   showFocus: boolean;
   /** Drags on the timeline snap to what is near. */
   snapping: boolean;
+  /** New sequences start with the watermark. */
+  watermarkNew: boolean;
+  /** Lines to keep titles inside of, while the camera is held. */
+  safeMargins: boolean;
 }
 const DEFAULT_PREFS: StudioPrefs = {
-  library: true, inspector: true, libraryTab: 'presets', afterKey: 'fly', flyHelp: true, flySpeed: null, map: true, mapLarge: false, dock: 300, showFilter: true, showFocus: true, snapping: true,
+  library: true, inspector: true, libraryTab: 'presets', afterKey: 'fly', flyHelp: true, flySpeed: null, map: true, mapLarge: false, dock: 300, showFilter: true, showFocus: true, snapping: true, watermarkNew: false, safeMargins: false,
 };
 
 const DOCK_MIN = 210;
@@ -290,6 +295,9 @@ export const MachinimaPanel: React.FC = () => {
   const focusShown = open && prefs.showFocus;
   useEffect(() => { Director().liveFocus = focusShown; return () => { Director().liveFocus = false; }; }, [focusShown]);
 
+  Director().watermarkNew = prefs.watermarkNew;
+  useEffect(() => { Director().safeMargins = open && prefs.safeMargins; }, [open, prefs.safeMargins]);
+
   // --- actions ----------------------------------------------------------------
 
   const guard = (fn: () => void) => { try { fn(); } catch (error) { report(error); } };
@@ -455,7 +463,9 @@ export const MachinimaPanel: React.FC = () => {
 
   /** Where a new clip of a kind goes: the picked track, or the picked clip's, when it is of that kind. */
   const homeFor = (kind: TrackKind): string | undefined => {
-    const track = pickedTrack ?? KotOR.findClip(sequence, onlyOne(selection, 'clips'))?.track;
+    const place = KotOR.findClip(sequence, onlyOne(selection, 'clips'));
+    // Not beside the watermark, unless its track itself is picked.
+    const track = pickedTrack ?? (place && !KotOR.isWhole(place.clip) ? place.track : undefined);
     return track?.kind === kind && !track.locked ? track.id : undefined;
   };
 
@@ -473,13 +483,41 @@ export const MachinimaPanel: React.FC = () => {
     refresh();
   });
 
+  /** Hold the camera where an overlay has come in, to see it. */
+  const showClip = (id: string) => {
+    const clip = KotOR.findClip(Director().sequence, id)?.clip;
+    if (clip && Director().canHold) scrub(clip.t + (KotOR.isSpan(clip) ? Math.min(clip.fadeIn ?? 0, clip.length / 2) : 0));
+  };
+
+  /** A ready-made title at `t`, with the cursor in its words. */
+  const addTitle = (style: TitleStyle, t: number, on?: string) => guard(() => {
+    if (refuseLocked(KotOR.findTrack(sequence, on))) return;
+    const id = Director().addTitle(style, t, on ?? homeFor('overlay'));
+    startNaming(pick('clips', id), id);
+    showClip(id);
+    refresh();
+  });
+
+  const watermark = KotOR.findWatermark(sequence);
+  const setWatermark = (on: boolean) => {
+    if (!on) { if (!refuseLocked(watermark?.track)) editSequence((s) => KotOR.removeWatermark(s)); return; }
+    editSequence((s) => { KotOR.addWatermark(s); });
+    if (Director().canHold) scrub(liveT);
+  };
+  /** Its settings in the inspector, put on first when there is none. */
+  const editWatermark = () => {
+    if (!watermark) setWatermark(true);
+    const id = KotOR.findWatermark(Director().sequence)?.clip.id;
+    if (id) { setSelection(pick('clips', id)); setPref('inspector', true); }
+  };
+
   /** Make an overlay or effect last as long as the shot it starts in, or the whole sequence. */
   const fitClip = (id: string, to: 'shot' | 'sequence') => {
     const place = KotOR.findClip(sequence, id);
     if (!place || refuseLocked(place.track)) return;
     const over = to === 'shot' ? KotOR.shotAt(shots, place.clip.t) : { start: 0, end: duration };
     if (!shots.length || !over) { toast('Add a shot first', 'error'); return; }
-    editClip(id, (clip) => { clip.t = over.start; clip.length = over.end - over.start; }, `fit-${to}`);
+    editClip(id, (clip) => { clip.t = over.start; clip.length = over.end - over.start; if (to === 'sequence') clip.whole = true; else delete clip.whole; }, `fit-${to}`);
   };
 
   const moveToTrack = (id: string, trackId: string) => editSequence((s) => { KotOR.moveToTrack(s, [id], trackId); });
@@ -884,7 +922,12 @@ export const MachinimaPanel: React.FC = () => {
 
   /** The clips a kind of track takes, to add at `t` (on track `on`, when that is given). */
   const clipItems = (kind: TrackKind, t: number, on?: string): MenuEntry[] => [
-    ...KotOR.clipTypesOn(kind).map((type): MenuEntry => ({ label: KotOR.CLIP_INFO[type].label, hint: KotOR.CLIP_INFO[type].hint, run: () => addClip(type, t, on) })),
+    ...(kind === 'overlay' ? [
+      ...KotOR.TITLE_STYLES.map(({ id, label, hint }): MenuEntry => ({ label, hint, run: () => addTitle(id, t, on) })),
+      'line' as const,
+      { label: 'Watermark', hint: 'The logo at the bottom right for the whole sequence', disabled: !!watermark, run: editWatermark },
+    ] : []),
+    ...KotOR.clipTypesOn(kind).filter((type) => type !== 'title').map((type): MenuEntry => ({ label: KotOR.CLIP_INFO[type].label, hint: KotOR.CLIP_INFO[type].hint, run: () => addClip(type, t, on) })),
     ...(kind === 'overlay' ? [
       'line' as const,
       { label: 'Fade out to black', hint: 'Then black until the end', run: () => addFade('out', t, on) },
@@ -913,7 +956,7 @@ export const MachinimaPanel: React.FC = () => {
   ];
 
   const trackKinds: MenuEntry[] = [
-    { label: 'Overlay track', hint: 'For bars, colours and fades over the picture', run: () => addLayer('overlay') },
+    { label: 'Overlay track', hint: 'For titles, images, bars and fades over the picture', run: () => addLayer('overlay') },
     { label: 'Effects track', hint: 'For filters and slow motion', run: () => addLayer('effects') },
     { label: 'Actor track', hint: 'For what someone in the scene does', run: addActor },
   ];
@@ -1010,7 +1053,7 @@ export const MachinimaPanel: React.FC = () => {
       ...(locked ? [...unlockEntries(track), 'line' as const] : []),
       ...(KotOR.isSpan(clip) ? [
         { label: 'Fit to shot', hint: 'Start and end with the shot it starts in', disabled: locked || !shots.length, run: () => fitClip(id, 'shot') },
-        { label: 'Fit to sequence', hint: 'Last from start to end', disabled: locked || !shots.length, run: () => fitClip(id, 'sequence') },
+        { label: 'Fit to sequence', hint: 'Last from start to end, also when the shots change', disabled: locked || !shots.length || KotOR.isWhole(clip), run: () => fitClip(id, 'sequence') },
       ] : [{ label: 'Run now', hint: 'Try this clip on its own', disabled: KotOR.clipProblems(clip, sequence).length > 0, run: () => runClip(id) }]),
       ...(others.length ? [{ label: 'Move to track', disabled: locked, items: others.map((other) => ({ label: titleOf(other), disabled: other.locked, run: () => moveToTrack(id, other.id) })) }] : []),
       'line',
@@ -1355,11 +1398,16 @@ export const MachinimaPanel: React.FC = () => {
           trackName={titleOf(selectedClip.track)}
           sequence={sequence}
           edit={(mutate, field) => editClip(selectedClip.clip.id, mutate, field)}
-          onView={() => scrub(selectedClip.clip.t)}
+          onView={() => { if (KotOR.isSpan(selectedClip.clip) && Director().canHold) showClip(selectedClip.clip.id); else scrub(selectedClip.clip.t); }}
           onRun={() => runClip(selectedClip.clip.id)}
           onFit={(to) => fitClip(selectedClip.clip.id, to)}
           onJson={() => setJson({ text: Director().exportJson() ?? '', error: null })}
           onDelete={() => removeItems()}
+          typing={naming === selectedClip.clip.id}
+          onTyping={() => setNaming(null)}
+          guides={prefs.safeMargins}
+          onGuides={(on) => setPref('safeMargins', on)}
+          onError={report}
           playerSpot={() => Director().playerSpot()}
         />
       )}
@@ -1428,6 +1476,20 @@ export const MachinimaPanel: React.FC = () => {
           </button>
         </div>
         {!sequence.mark && <p className="mnote">No mark: each take starts wherever the character stands.</p>}
+      </Section>
+
+      <Section title="Watermark" aside={<Switch label="" checked={!!watermark} onChange={setWatermark} />}>
+        {watermark
+          ? (
+            <div className="mrow mrow-between">
+              <span className="mfield-label">{KotOR.imageLabel(watermark.clip.image)}, {Math.round((watermark.clip.opacity ?? 1) * 100)}% opacity</span>
+              <button type="button" className="mbtn mbtn-ghost mbtn-sm" onClick={editWatermark}>Change</button>
+            </div>
+          )
+          : <p className="mnote">Turn this on to show the KotOR.js logo at the bottom right for the whole sequence.</p>}
+        <div className="mswitches">
+          <Switch label="Add to new sequences" checked={prefs.watermarkNew} onChange={(v) => setPref('watermarkNew', v)} />
+        </div>
       </Section>
 
       <Section title="Focus" aside={

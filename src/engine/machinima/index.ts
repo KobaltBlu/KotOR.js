@@ -12,6 +12,8 @@ export * from "@engine/machinima/presets";
 export * as MachinimaShots from "@engine/machinima/shots";
 export * from "@engine/machinima/clips";
 export * from "@engine/machinima/picture";
+export * from "@engine/machinima/pictureImages";
+export * from "@engine/machinima/titles";
 export * from "@engine/machinima/tracks";
 export * from "@engine/machinima/sequenceShots";
 export * from "@engine/machinima/sequenceItems";

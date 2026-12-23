@@ -83,13 +83,59 @@ interface SpanClip extends ClipBase {
   /** Seconds it takes to come in and to go (default 0: at once). */
   fadeIn?: number;
   fadeOut?: number;
+  /** Lasts the whole sequence, however long the shots make it; its start and length are kept in step. */
+  whole?: true;
+}
+
+/** Where something sits in the picture. */
+export type PicturePlace = 'topLeft' | 'top' | 'topRight' | 'left' | 'center' | 'right' | 'bottomLeft' | 'bottom' | 'bottomRight';
+export const PICTURE_PLACES: readonly PicturePlace[] = ['topLeft', 'top', 'topRight', 'left', 'center', 'right', 'bottomLeft', 'bottom', 'bottomRight'];
+
+/** An overlay with a place in the picture. */
+interface PlacedClip extends SpanClip {
+  /** Default: the centre. */
+  place?: PicturePlace;
+  /** Room kept to the edges it is placed at, as a part of the picture's height (default 0.05). */
+  margin?: number;
+  /** Moved from its place, as parts of the picture's width and height (right and down). */
+  offset?: [number, number];
+  opacity?: number;
+  /** Placed in what the black bars leave of the picture, not on them. */
+  insideBars?: true;
+}
+
+export type TitleFont = 'trajan' | 'oldRepublic' | 'clean';
+export const TITLE_FONT_IDS: readonly TitleFont[] = ['trajan', 'oldRepublic', 'clean'];
+
+/** Words on the picture. Long lines wrap. */
+export interface TitleClip extends PlacedClip {
+  type: 'title';
+  text: string;
+  /** Smaller words under it. */
+  second?: string;
+  /** Default: trajan. */
+  font?: TitleFont;
+  /** Height of the letters, as a part of the picture's height. */
+  size: number;
+  /** 0-1 RGB, default white. */
+  color?: Vec3Tuple;
+  align?: 'left' | 'center' | 'right';
+  /** `false`: no soft shadow behind the letters. */
+  shadow?: false;
+}
+/** A picture on the picture, such as a watermark: `logo`, or the name of one added to the studio. */
+export interface ImageClip extends PlacedClip {
+  type: 'image';
+  image: string;
+  /** Its width, as a part of the picture's width. */
+  size: number;
 }
 
 /** Black bars around a wider (or narrower) shape, e.g. 2.39 for scope. */
 export interface BarsClip extends SpanClip { type: 'bars'; aspect: number }
 /** One colour over the whole picture (0-1 RGB, default black): with a fade, a fade to or from it. */
 export interface SolidClip extends SpanClip { type: 'solid'; color?: Vec3Tuple; opacity?: number }
-export type OverlayClip = BarsClip | SolidClip;
+export type OverlayClip = BarsClip | SolidClip | TitleClip | ImageClip;
 
 /** The picture's look while it lasts, over the sequence's own. */
 export interface FilterClip extends SpanClip { type: 'filter'; filter: PictureFilter }
@@ -300,6 +346,15 @@ export interface SequenceValidation {
   errors: string[];
 }
 
+function checkPlaced(c: Record<string, unknown>, where: string, errors: string[]): void {
+  if (!isNum(c.size) || c.size <= 0 || c.size > 1) errors.push(`${where}.size must be above 0 and up to 1`);
+  if (c.place !== undefined && !PICTURE_PLACES.includes(c.place as PicturePlace)) errors.push(`${where}.place must be one of ${PICTURE_PLACES.join(', ')}`);
+  if (c.margin !== undefined && (!isNum(c.margin) || c.margin < 0 || c.margin > 0.5)) errors.push(`${where}.margin must be from 0 to 0.5`);
+  if (c.offset !== undefined && !(Array.isArray(c.offset) && c.offset.length === 2 && c.offset.every(isNum))) errors.push(`${where}.offset must be [right, down]`);
+  if (c.opacity !== undefined && (!isNum(c.opacity) || c.opacity < 0 || c.opacity > 1)) errors.push(`${where}.opacity must be from 0 to 1`);
+  if (c.insideBars !== undefined && c.insideBars !== true) errors.push(`${where}.insideBars must be true or left out`);
+}
+
 function checkClip(clip: unknown, kind: TrackKind, where: string, errors: string[]): void {
   if (!clip || typeof clip !== 'object') { errors.push(`${where} must be an object`); return; }
   const c = clip as Record<string, unknown>;
@@ -312,7 +367,21 @@ function checkClip(clip: unknown, kind: TrackKind, where: string, errors: string
   for (const k of ['fadeIn', 'fadeOut', 'speed'] as const) {
     if (c[k] !== undefined && (!isNum(c[k]) || (c[k] as number) < 0)) errors.push(`${where}.${k} must be a number ≥ 0`);
   }
+  if (c.whole !== undefined && (c.whole !== true || kind === 'actor')) errors.push(`${where}.whole must be true or left out`);
   switch (c.type as ClipType) {
+    case 'title':
+      if (typeof c.text !== 'string' || (!c.text.trim() && !(typeof c.second === 'string' && c.second.trim()))) errors.push(`${where}.text must have some words`);
+      if (c.second !== undefined && typeof c.second !== 'string') errors.push(`${where}.second must be words`);
+      if (c.font !== undefined && !TITLE_FONT_IDS.includes(c.font as TitleFont)) errors.push(`${where}.font must be one of ${TITLE_FONT_IDS.join(', ')}`);
+      if (c.color !== undefined && !isVec3(c.color)) errors.push(`${where}.color must be [r, g, b] from 0 to 1`);
+      if (c.align !== undefined && !['left', 'center', 'right'].includes(c.align as string)) errors.push(`${where}.align must be left, center or right`);
+      if (c.shadow !== undefined && c.shadow !== false) errors.push(`${where}.shadow must be false or left out`);
+      checkPlaced(c, where, errors);
+      break;
+    case 'image':
+      if (typeof c.image !== 'string' || !c.image.trim()) errors.push(`${where}.image must be the name of an image`);
+      checkPlaced(c, where, errors);
+      break;
     case 'bars':
       if (!isNum(c.aspect) || c.aspect <= 0) errors.push(`${where}.aspect must be > 0`);
       break;
@@ -523,7 +592,7 @@ export function sequenceDuration(sequence: MachinimaSequence): number {
   if (shots.length) return shots[shots.length - 1].end;
   let end = 0;
   for (const track of sequence.tracks) {
-    if (track.kind !== 'camera') for (const clip of track.clips) end = Math.max(end, clip.t + ('length' in clip ? clip.length ?? 0 : 0));
+    if (track.kind !== 'camera') for (const clip of track.clips) if (!('whole' in clip)) end = Math.max(end, clip.t + ('length' in clip ? clip.length ?? 0 : 0));
   }
   return end;
 }

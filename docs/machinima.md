@@ -1,6 +1,6 @@
 # Machinima
 
-Scripted sequences played over the live game, for recording promotional footage. A sequence is built from tracks, as in a video editor: a camera track with shots, a track for each actor (moves, animations, fights, conversations), overlay tracks (black bars, solid colours, fades) and effects tracks (filters, slow motion). Takes start after a countdown so the player can begin moving in time with the camera. Each take is either recorded straight from the game canvas to WebM, or only counted down and played so OBS can record it.
+Scripted sequences played over the live game, for recording promotional footage. A sequence is built from tracks, as in a video editor: a camera track with shots, a track for each actor (moves, animations, fights, conversations), overlay tracks (titles, a watermark, black bars, solid colours, fades) and effects tracks (filters, slow motion). Takes start after a countdown so the player can begin moving in time with the camera. Each take is either recorded straight from the game canvas to WebM, or only counted down and played so OBS can record it.
 
 The engine side is `src/engine/machinima/`, exposed as **`KotOR.Machinima`**. The panel is `src/apps/game/components/machinima/`.
 
@@ -61,8 +61,11 @@ For how to direct, shoot, edit and review footage with these tools, see the prod
   - In a shot the game films the playhead only sets the time and leaves the camera alone.
 - **Clips** are added from the **Add** menu, or by right-clicking a track where the clip should start. Click a clip to edit it, or right-click it to run, duplicate, fit, move or delete it:
   - Each type has its own form: points with a **Character's spot** button, the animation by name, a colour, the shape of the bars, and so on.
-  - Overlays and effects have a **Length**, a **Fade in** and a **Fade out**. **Fit to shot** and **Fit to sequence** set their ends for you. **Fade out to black** and **Fade in from black** in the menus are solid colours with a fade.
+  - Overlays and effects have a **Length**, a **Fade in** and a **Fade out**. **Fit to shot** sets their ends to the shot's. **Fit to sequence** makes one last from start to end, also when the shots change, until you give it a start or length of its own. **Fade out to black** and **Fade in from black** in the menus are solid colours with a fade.
   - The play button runs an actor's clip now, to try it.
+  - A **title** starts as one of four: a title in the middle, a lower third (a name with a line under it), a subtitle, or an end card over black. All of it can be changed after: the words, font, size, colour, shadow, where it goes, and how it lines up. **Show safe margins** draws lines to keep it inside of while the camera is held; previews and takes never have them.
+  - An **image** shows the logo, or a PNG, WebP, JPEG or SVG of yours. Images you add stay in this browser, and the sequence only names them, so an exported sequence needs the file added again elsewhere.
+- The **watermark** has a switch in the sequence settings. It puts the KotOR.js logo at the bottom right at 50% opacity for the whole sequence, on a track of its own. **Change** opens its size, place, margin, opacity and image. **Add to new sequences** starts every new sequence with it. It stays inside black bars unless you turn that off.
   - A clip that cannot play yet (a Use clip with no door, a Script clip with no script) is drawn dashed red, and its form says what is missing.
 - **Focus**, in the sequence settings, keeps one thing sharp and softens the rest, like a camera lens:
   - **Object** stays sharp wherever it and the camera go. **Distance** is fixed, in metres ahead of the camera.
@@ -145,7 +148,7 @@ Tracks, shots, keys and clips also have an `id`. Leave it out when writing one b
 **Tracks**
 - `kind` is `overlay`, `effects`, `camera` or `actor`. There is at most one `camera` track; the others can be there any number of times, but each actor has one track.
 - `muted`, `locked` and `follow: false` are the switches of the timeline; `name` is optional.
-- Overlays are drawn in the order of the list, the first one last, so it is on top.
+- Overlays are drawn in the order of the list, the first one last, so it is on top. On one track they are drawn from the earliest start to the latest, bars before the rest.
 - An actor's `tag` is an object in the area. `pc` (or `player`) is the controlled character. When several share a tag, `tag#n` picks the nth one, counting from 0 (`"SithPatrol023#1"` is the second guard of a patrol pair).
 - An actor with a `name` can be pointed at as `@name`, in a clip's `target`, `toward` or `listener`, a camera's aim, and a focus. A name no track has is refused when the sequence loads. Capitals do not matter.
 - Each named part is looked up once, as a take or preview starts, and keeps that object to the end. A plain `tag#n` is counted again for every clip, so it can change to someone else when an object with that tag is removed. A part nobody plays yet, such as a creature a script brings in, is looked up when a clip needs it.
@@ -169,6 +172,10 @@ Tracks, shots, keys and clips also have an `id`. Leave it out when writing one b
 
 **Overlay clips**
 - They have a `length`, and an optional `fadeIn` and `fadeOut` in seconds. They are drawn inside the canvas, so they show in every recording.
+- `whole: true` makes one last the whole sequence: its `t` and `length` are kept in step with the shots.
+- **`title`** draws `text`, and `second` smaller under it. `size` is the height of the letters as a part of the picture's height. `font` is `trajan` (the default), `oldRepublic` or `clean`; `color`, `align` (`left`, `center`, `right`) and `shadow: false` are optional. Long lines wrap.
+- **`image`** draws `image`: `logo`, or the name of one added in the studio. `size` is its width as a part of the picture's width.
+- Titles and images go at `place`: `center` (the default), `top`, `bottomRight` and so on. `margin` is the room to the edges as a part of the picture's height (default 0.05), `offset` moves it `[right, down]` by parts of the picture, and `opacity` is from 0 to 1. `insideBars: true` places it in the picture that black bars leave. They are drawn at the size of the output, so they are sharp in 4K.
 - **`bars`** draws letterbox bars for a picture of the shape `aspect`; a fade slides them in.
 - **`solid`** covers the picture with `color` (default black) at `opacity` (default 1). A fade to black is a black one with a `fadeIn`.
 

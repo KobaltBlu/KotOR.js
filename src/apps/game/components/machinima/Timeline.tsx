@@ -67,7 +67,7 @@ export function timecode(seconds: number, frames = false): string {
 }
 
 const CLIP_LABEL: Record<ClipType, string> = {
-  bars: 'Bars', solid: 'Colour', filter: 'Filter', speed: 'Speed',
+  title: 'Title', image: 'Image', bars: 'Bars', solid: 'Colour', filter: 'Filter', speed: 'Speed',
   walkTo: 'Walk', move: 'Move', anim: 'Anim', flourish: 'Flourish', face: 'Face',
   script: 'Script', cast: 'Cast', attack: 'Attack', use: 'Use', conversation: 'Talk',
 };

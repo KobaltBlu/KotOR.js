@@ -3,7 +3,8 @@ import * as KotOR from "@apps/game/KotOR";
 import type { CameraFocus, Clip, ClipTrack, MachinimaSequence, SequenceTrack, Vec3Tuple } from "@apps/game/KotOR";
 import { FilterEditor } from "./FilterEditor";
 import { FocusEditor } from "./FocusEditor";
-import { CommitInput, CommitNumber, NumberField, Section, Segmented, Slider, Switch, TextField } from "./controls";
+import { ImageFields, Monitor, PlaceFields, TitleFields } from "./OverlayEditor";
+import { ColorField, CommitInput, CommitNumber, NumberField, Section, Segmented, Slider, Switch, TextField } from "./controls";
 import { IconCode, IconEye, IconPin, IconPlay, IconSpark, IconTrash } from "./icons";
 
 /**
@@ -75,13 +76,6 @@ const PointField: React.FC<{ label: string; value: Vec3Tuple; onChange: (v: Vec3
   </>
 );
 
-const toHex = (c: Vec3Tuple) => '#' + c.map((v) => Math.round(Math.max(0, Math.min(1, v)) * 255).toString(16).padStart(2, '0')).join('');
-const fromHex = (hex: string): Vec3Tuple => {
-  const n = parseInt(hex.slice(1), 16);
-  const r3 = (v: number) => Math.round((v / 255) * 1000) / 1000;
-  return [r3((n >> 16) & 255), r3((n >> 8) & 255), r3(n & 255)];
-};
-
 const BARS: Array<{ id: string; aspect: number; label: string; hint: string }> = [
   { id: '1.85', aspect: 1.85, label: '1.85', hint: 'Flat widescreen' },
   { id: '2', aspect: 2, label: '2.00', hint: 'Univisium' },
@@ -104,11 +98,18 @@ export interface ClipEditorProps {
   onFit: (to: 'shot' | 'sequence') => void;
   onJson: () => void;
   onDelete: () => void;
+  /** Just added, so the cursor goes in its words. */
+  typing: boolean;
+  onTyping: () => void;
+  /** The safe margins are drawn while editing. */
+  guides: boolean;
+  onGuides: (on: boolean) => void;
+  onError: (error: unknown) => void;
   /** Where the controlled character stands now, or null. */
   playerSpot: () => { pos: Vec3Tuple; facing: number } | null;
 }
 
-export const ClipEditor: React.FC<ClipEditorProps> = ({ clip, track, trackName, sequence, edit, onView, onRun, onFit, onJson, onDelete, playerSpot }) => {
+export const ClipEditor: React.FC<ClipEditorProps> = ({ clip, track, trackName, sequence, edit, onView, onRun, onFit, onJson, onDelete, typing, onTyping, guides, onGuides, onError, playerSpot }) => {
   const info = KotOR.CLIP_INFO[clip.type];
   const problems = KotOR.clipProblems(clip, sequence);
   /** Set a field, or remove it when `value` is undefined. */
@@ -150,18 +151,24 @@ export const ClipEditor: React.FC<ClipEditorProps> = ({ clip, track, trackName, 
       {track.locked && <p className="mnote mclip-hint">Its track is locked. Unlock it on the timeline to change this clip.</p>}
       {track.muted && <p className="mnote mclip-hint">Its track is muted, so takes and previews skip this clip.</p>}
 
+      {(clip.type === 'title' || clip.type === 'image') && <Monitor />}
       <fieldset className="mclip-fields" disabled={track.locked}>
+        {clip.type === 'title' && <TitleFields clip={clip} set={set} typing={typing} onTyping={onTyping} />}
+        {clip.type === 'image' && <ImageFields clip={clip} set={set} onError={onError} />}
+        {(clip.type === 'title' || clip.type === 'image') && <PlaceFields clip={clip} set={set} guides={guides} onGuides={onGuides} />}
+
         <Section title="Timing">
           <div className="mgrid2">
-            <CommitNumber key={`${clip.id}t`} label="Start" unit="s" step={0.1} min={0} value={clip.t} onCommit={(v) => set('t', v)} />
+            <CommitNumber key={`${clip.id}t`} label="Start" unit="s" step={0.1} min={0} value={clip.t} onCommit={(v) => edit((x) => { x.t = v; delete x.whole; }, 't')} />
             {span && <CommitNumber key={`${clip.id}l`} label="Length" unit="s" step={0.5} min={KotOR.MIN_CLIP_SECONDS} value={span.length} onCommit={(v) => edit((x) => KotOR.setClipLength(x, v), 'length')} />}
             {span && <OptionalNumber label="Fade in" unit="s" placeholder="none" min={0} value={span.fadeIn} onChange={(v) => set('fadeIn', v || undefined)} />}
             {span && <OptionalNumber label="Fade out" unit="s" placeholder="none" min={0} value={span.fadeOut} onChange={(v) => set('fadeOut', v || undefined)} />}
           </div>
+          {span?.whole && <p className="mnote">It lasts the whole sequence, however long the shots make it. Change its start or length to end that.</p>}
           {span && (
             <div className="mrow">
               <button type="button" className="mbtn mbtn-ghost mbtn-sm mgrow" onClick={() => onFit('shot')} title="Start and end with the shot it starts in">Fit to shot</button>
-              <button type="button" className="mbtn mbtn-ghost mbtn-sm mgrow" onClick={() => onFit('sequence')} title="Last from the start of the sequence to its end">Fit to sequence</button>
+              <button type="button" className="mbtn mbtn-ghost mbtn-sm mgrow" disabled={span.whole} onClick={() => onFit('sequence')} title="Last from start to end, also when the shots change">Fit to sequence</button>
             </div>
           )}
         </Section>
@@ -252,11 +259,7 @@ export const ClipEditor: React.FC<ClipEditorProps> = ({ clip, track, trackName, 
 
         {clip.type === 'solid' && (
           <Section title="Colour">
-            <label className="mfield">
-              <span className="mfield-label">Colour</span>
-              <span className="mfield-box"><input type="color" value={toHex(clip.color ?? [0, 0, 0])}
-                onChange={(e) => { const col = fromHex(e.target.value); set('color', col.every((v) => v === 0) ? undefined : col); }} /></span>
-            </label>
+            <ColorField label="Colour" value={clip.color ?? [0, 0, 0]} onChange={(c) => set('color', c.every((v) => v === 0) ? undefined : c)} />
             <Slider label="Opacity" value={clip.opacity ?? 1} min={0} max={1} step={0.01} text={`${Math.round((clip.opacity ?? 1) * 100)}%`}
               onChange={(v) => set('opacity', v === 1 ? undefined : v)} />
             <p className="mnote">With a fade in, the picture fades to this colour. With a fade out, it comes back from it.</p>

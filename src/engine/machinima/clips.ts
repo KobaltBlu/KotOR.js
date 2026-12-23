@@ -1,5 +1,5 @@
 import type {
-  BarsClip, Clip, ClipTrack, ClipType, FilterClip, New, SolidClip, SpeedClip, Vec3Tuple,
+  Clip, ClipTrack, ClipType, EffectClip, New, OverlayClip, SolidClip, Vec3Tuple,
 } from "@engine/machinima/MachinimaSequence";
 import { filterName } from "@engine/machinima/filters";
 import { effectName } from "@engine/machinima/gameEffects";
@@ -15,7 +15,7 @@ import { effectName } from "@engine/machinima/gameEffects";
  */
 
 export const CLIP_KIND: Record<ClipType, ClipTrack['kind']> = {
-  bars: 'overlay', solid: 'overlay',
+  title: 'overlay', image: 'overlay', bars: 'overlay', solid: 'overlay',
   filter: 'effects', speed: 'effects',
   walkTo: 'actor', move: 'actor', anim: 'actor', face: 'actor', flourish: 'actor', attack: 'actor', cast: 'actor', use: 'actor',
   conversation: 'actor', script: 'actor',
@@ -27,6 +27,8 @@ export function clipTypesOn(kind: string): ClipType[] {
 }
 
 export const CLIP_INFO: Record<ClipType, { label: string; hint: string }> = {
+  title: { label: 'Title', hint: 'Words on the picture' },
+  image: { label: 'Image', hint: 'A logo or another picture on the picture' },
   bars: { label: 'Bars', hint: 'Black bars around a wider shape' },
   solid: { label: 'Colour', hint: 'One colour over the picture; with a fade, a fade to or from it' },
   filter: { label: 'Filter', hint: 'Change how the picture looks while it lasts' },
@@ -63,6 +65,8 @@ export function defaultClip(type: ClipType, t: number, context: ClipContext = {}
   const pos: Vec3Tuple = context.pos ? [round(context.pos[0]), round(context.pos[1]), round(context.pos[2])] : [0, 0, 0];
   const facing = context.facing !== undefined ? round(context.facing, 5) : undefined;
   switch (type) {
+    case 'title': return { ...span, type, text: 'Title', size: 0.09, fadeIn: 0.5, fadeOut: 0.5 };
+    case 'image': return { ...span, type, image: 'logo', size: 0.3 };
     case 'bars': return { ...span, type, aspect: 2.39, fadeIn: 0.5, fadeOut: 0.5 };
     case 'solid': return { ...span, type };
     case 'filter': return { ...span, type, filter: { preset: 'blackAndWhite' }, fadeIn: 0.5, fadeOut: 0.5 };
@@ -92,8 +96,13 @@ export function fadeClip(dir: 'in' | 'out', t: number, end = t + FADE_SECONDS): 
 // --- length ----------------------------------------------------------------------
 
 /** Does the clip show from its start to its end (an overlay or an effect). */
-export function isSpan(clip: Clip): clip is BarsClip | SolidClip | FilterClip | SpeedClip {
+export function isSpan(clip: Clip): clip is OverlayClip | EffectClip {
   return CLIP_KIND[clip.type] !== 'actor';
+}
+
+/** Does the clip last the whole sequence, whatever its shots. */
+export function isWhole(clip: Clip): boolean {
+  return isSpan(clip) && !!clip.whole;
 }
 
 /** Can the clip be given a length. */
@@ -111,7 +120,8 @@ export function clipLength(clip: Clip): number | undefined {
 /** Give a clip another length. `natural` is what an animation takes by itself, where the length is left out again. */
 export function setClipLength(clip: Clip, seconds: number, natural?: number): void {
   if (!hasLength(clip) || !Number.isFinite(seconds)) return;
-  const c = clip as { length?: number };
+  const c = clip as { length?: number; whole?: true };
+  delete c.whole;
   if (natural !== undefined && !isSpan(clip) && Math.abs(seconds - natural) < 1e-3) delete c.length;
   else c.length = round(Math.max(MIN_CLIP_SECONDS, seconds));
 }
@@ -120,6 +130,7 @@ export function setClipLength(clip: Clip, seconds: number, natural?: number): vo
 export function trimClipStart(clip: Clip, t: number): void {
   if (!isSpan(clip) || !Number.isFinite(t)) return;
   const end = clip.t + clip.length;
+  delete clip.whole;
   clip.t = round(Math.max(0, Math.min(end - MIN_CLIP_SECONDS, t)));
   clip.length = round(end - clip.t, 6);
 }
@@ -167,6 +178,8 @@ export const CLIP_ANIMATIONS: readonly ClipAnimation[] = [
 /** A short line for what a clip does, for the timeline ('' when its type says it all). */
 export function clipSummary(clip: Clip): string {
   switch (clip.type) {
+    case 'title': return (clip.text.trim() || clip.second?.trim() || '').split('\n')[0];
+    case 'image': return clip.image;
     case 'bars': return `${clip.aspect}:1`;
     case 'solid': return clip.fadeIn && clip.fadeOut ? 'fade out and in' : clip.fadeIn ? 'fade out' : clip.fadeOut ? 'fade in' : '';
     case 'filter': return filterName(clip.filter, effectName);

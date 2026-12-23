@@ -1,5 +1,6 @@
-import { sequenceDuration, type EffectsTrack, type MachinimaSequence, type OverlayTrack } from "@engine/machinima/MachinimaSequence";
+import { sequenceDuration, type BarsClip, type EffectsTrack, type MachinimaSequence, type OverlayTrack } from "@engine/machinima/MachinimaSequence";
 import { clipWeight } from "@engine/machinima/clips";
+import { spriteLayer } from "@engine/machinima/titles";
 import type { PictureLayer } from "@engine/render/gpu/GpuPictureLayers";
 
 /**
@@ -11,16 +12,21 @@ import type { PictureLayer } from "@engine/render/gpu/GpuPictureLayers";
  * @license {@link https://www.gnu.org/licenses/gpl-3.0.txt|GPLv3}
  */
 
-/** What the overlay tracks draw at `t` on a screen of this aspect, in drawing order: the topmost track last. Bars slide in and out. */
+/** What the overlay tracks draw at `t` on a screen of this aspect, in drawing order: the topmost track last, and bars before the rest of their track, so they never cut into a title. Bars slide in and out. */
 export function overlaysAt(sequence: MachinimaSequence, t: number, screenAspect: number): PictureLayer[] {
   const out: PictureLayer[] = [];
   const total = sequenceDuration(sequence);
-  for (const track of sequence.tracks.filter((x): x is OverlayTrack => x.kind === 'overlay' && !x.muted).reverse()) {
-    for (const clip of track.clips) {
-      const weight = clipWeight(clip, t, total);
-      if (weight <= 0) continue;
-      if (clip.type === 'bars') out.push({ kind: 'bars', aspect: screenAspect + (clip.aspect - screenAspect) * weight });
-      else out.push({ kind: 'solid', color: clip.color ?? [0, 0, 0], opacity: (clip.opacity ?? 1) * weight });
+  const shown = sequence.tracks.filter((x): x is OverlayTrack => x.kind === 'overlay' && !x.muted).reverse()
+    .flatMap((track) => [...track.clips.filter((clip) => clip.type === 'bars'), ...track.clips.filter((clip) => clip.type !== 'bars')].map((clip) => ({ clip, weight: clipWeight(clip, t, total) }))).filter(({ weight }) => weight > 0);
+  const barsAspect = (clip: BarsClip, weight: number) => screenAspect + (clip.aspect - screenAspect) * weight;
+  // The shape furthest from the screen's leaves the least of the picture.
+  const bars = shown.flatMap(({ clip, weight }) => (clip.type === 'bars' ? [barsAspect(clip, weight)] : []))
+    .sort((a, b) => Math.abs(Math.log(b / screenAspect)) - Math.abs(Math.log(a / screenAspect)))[0];
+  for (const { clip, weight } of shown) {
+    switch (clip.type) {
+      case 'bars': out.push({ kind: 'bars', aspect: barsAspect(clip, weight) }); break;
+      case 'title': case 'image': out.push(spriteLayer(clip, weight, bars)); break;
+      case 'solid': out.push({ kind: 'solid', color: clip.color ?? [0, 0, 0], opacity: (clip.opacity ?? 1) * weight }); break;
     }
   }
   return out;

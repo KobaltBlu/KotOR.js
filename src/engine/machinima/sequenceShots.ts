@@ -1,6 +1,6 @@
 import type { CameraKey, CameraShot, Clip, ClipTrack, EaseName, MachinimaSequence, New } from "@engine/machinima/MachinimaSequence";
-import { MIN_CLIP_SECONDS, isSpan } from "@engine/machinima/clips";
-import { cameraTrack, clipTracks, newId } from "@engine/machinima/tracks";
+import { MIN_CLIP_SECONDS, isSpan, isWhole } from "@engine/machinima/clips";
+import { cameraTrack, clipTracks, coverWhole, newId } from "@engine/machinima/tracks";
 
 /**
  * The shots of a sequence. They play end to end from the start, each for its
@@ -14,7 +14,8 @@ import { cameraTrack, clipTracks, newId } from "@engine/machinima/tracks";
  * Changing a shot's length, or adding or removing one, moves everything after
  * it, along with the clips there. A clip that lasts across a change gets
  * longer or shorter with it. Clips on locked tracks, and on tracks that do not
- * follow the shots, stay where they are.
+ * follow the shots, stay where they are. One that lasts the whole sequence
+ * always does.
  *
  * @file sequenceShots.ts
  * @license {@link https://www.gnu.org/licenses/gpl-3.0.txt|GPLv3}
@@ -145,12 +146,13 @@ function insertShot(sequence: MachinimaSequence, index: number, shot: NewShot): 
   const added: CameraShot = { ...shot, id: newId(), keys: shot.keys.map((key) => ({ ...key, id: newId() })) };
   sortKeys(added);
   track.shots.splice(index, 0, added);
+  coverWhole(sequence);
   return added;
 }
 
 /** Where the last clip ends, for a first shot that has to cover them. */
 function lastClip(sequence: MachinimaSequence): number {
-  return Math.max(0, ...clipTracks(sequence).flatMap((track) => (track.clips as Clip[]).map(endOf)));
+  return Math.max(0, ...clipTracks(sequence).flatMap((track) => (track.clips as Clip[]).filter((clip) => !isWhole(clip)).map(endOf)));
 }
 
 /** Add a shot after shot `after` (default the last): with a key, or filmed by the game's camera without one. */
@@ -195,6 +197,7 @@ export function setShotLength(sequence: MachinimaSequence, id: string, seconds: 
     });
   }
   range.shot.length = length;
+  coverWhole(sequence);
 }
 
 /**
@@ -211,6 +214,7 @@ export function trimShotStart(sequence: MachinimaSequence, id: string, by: numbe
   for (const key of shot.keys) key.t = clean(key.t - cut);
   if (clips) retime(sequence, (t) => (t > start + EPSILON ? Math.max(start, t - cut) : t));
   shot.length = clean(shot.length - cut);
+  coverWhole(sequence);
 }
 
 /** The order shots would be in with `moved` put together after `to` of the others. */
@@ -266,7 +270,7 @@ export function shotClips(sequence: MachinimaSequence, id: string): Array<{ trac
   if (!range) return [];
   const upTo = range.index === shots.length - 1 ? range.end + EPSILON : range.end - EPSILON;
   return followers(sequence).flatMap((track) => (track.clips as Clip[])
-    .filter((clip) => clip.t >= range.start - EPSILON && clip.t < upTo && (!isSpan(clip) || endOf(clip) <= range.end + EPSILON))
+    .filter((clip) => !isWhole(clip) && clip.t >= range.start - EPSILON && clip.t < upTo && (!isSpan(clip) || endOf(clip) <= range.end + EPSILON))
     .map((clip) => ({ track, clip })));
 }
 
@@ -281,6 +285,7 @@ export function removeShot(sequence: MachinimaSequence, id: string): number {
   // What lasts past either side of the shot loses the part that was in it.
   retime(sequence, (t) => (t <= range.start ? t : Math.max(range.start, t - range.shot.length)));
   track.shots.splice(range.index, 1);
+  coverWhole(sequence);
   return gone.size;
 }
 

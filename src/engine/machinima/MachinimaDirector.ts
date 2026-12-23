@@ -22,6 +22,8 @@ import { CLIP_KIND, clipLength, defaultClip, isSpan } from "@engine/machinima/cl
 import { focusAt } from "@engine/machinima/focus";
 import { filterAt, filterEffects, isPlainLook } from "@engine/machinima/filters";
 import { changesSpeed, overlaysAt, speedAt } from "@engine/machinima/picture";
+import { loadOverlays } from "@engine/machinima/pictureImages";
+import { addWatermark, findWatermark, titleClips, type TitleStyle } from "@engine/machinima/titles";
 import { findGameEffect, gameEffectRow, gameEffects, OVERBRIGHTEN_EFFECT, SPEED_BLUR_EFFECT, type GameEffect } from "@engine/machinima/gameEffects";
 import type { DepthOfFieldState } from "@engine/render/gpu/GpuDepthOfField";
 import type { PictureFilterState } from "@engine/render/gpu/GpuPictureFilter";
@@ -183,11 +185,15 @@ export class MachinimaDirector {
     return valid;
   }
 
+  /** New sequences start with the logo as a watermark. */
+  static watermarkNew = false;
+
   /** Start a new, empty sequence (add shots with addShotFromView). */
   static create(name = 'Untitled'): MachinimaSequence {
     MachinimaDirector.stop();
     const sequence = newSequence(name);
     sequence.module = GameState.module?.filename;
+    if (MachinimaDirector.watermarkNew) addWatermark(sequence);
     MachinimaDirector.sequence = sequence;
     MachinimaDirector.savedAs = null;
     MachinimaDirector.t = 0;
@@ -361,19 +367,29 @@ export class MachinimaDirector {
 
   /** Add a clip made elsewhere (see addClip for where it goes). Returns its id. */
   static placeClip(clip: New<Clip>, on?: string): string {
-    const kind = CLIP_KIND[clip.type];
+    return MachinimaDirector.placeClips([clip], on);
+  }
+
+  /** Add a ready-made title at `t` (default: the playhead). Returns the id of its words. */
+  static addTitle(style: TitleStyle, t: number = MachinimaDirector.t, on?: string): string {
+    return MachinimaDirector.placeClips(titleClips(style, t, MachinimaDirector.clipContext().end), on);
+  }
+
+  /** Add clips of one kind to a track, as one edit. Returns the id of the last. */
+  private static placeClips(clips: New<Clip>[], on?: string): string {
+    const kind = CLIP_KIND[clips[0].type];
     const sequence = MachinimaDirector.toEdit();
     let track = findTrack(sequence, on);
     if (track?.kind !== kind) {
       if (kind === 'actor') track = actorFor(sequence, on ?? 'pc') ?? addActor(sequence, on ?? 'pc');
-      else track = sequence.tracks.find((x) => x.kind === kind && !x.locked) ?? addLayerTrack(sequence, kind as 'overlay' | 'effects');
+      else track = sequence.tracks.find((x) => x.kind === kind && !x.locked && x !== findWatermark(sequence)?.track) ?? addLayerTrack(sequence, kind as 'overlay' | 'effects');
     }
-    const added = { ...clip, id: newId() } as Clip;
-    (track as { clips: Clip[] }).clips.push(added);
+    const added = clips.map((clip) => ({ ...clip, id: newId() }) as Clip);
+    (track as { clips: Clip[] }).clips.push(...added);
     // After any at the same time, so clips added in a row run in that order.
     sortClips(track as ActorTrack);
     MachinimaDirector.notify();
-    return added.id;
+    return added[added.length - 1].id;
   }
 
   /** Where the controlled character stands and which way it faces (rotation.z), or null with no character. */
@@ -702,7 +718,10 @@ export class MachinimaDirector {
       }, { countdown: options.countdown ?? opts.countdown, tail: opts.tail, startAt: range?.start, endAt: range?.end });
       MachinimaDirector.session = session;
       MachinimaDirector.hook();
-      if (!frameStep) { session.start(); return; }
+      // Overlays show from the first frame, so their images and fonts come first.
+      const overlays = loadOverlays(sequence);
+      const start = () => { if (MachinimaDirector.session === session) session.start(); };
+      if (!frameStep) { if (overlays) void overlays.then(start); else session.start(); return; }
       // Pick the codec for the output size before the countdown, so recording starts on "go" exactly.
       // Room for the whole take's sound, with a margin for the tail and the last frames.
       const audioSeconds = options.audio !== false ? session.duration - (range?.start ?? 0) + opts.tail + 2 : null;
@@ -710,9 +729,7 @@ export class MachinimaDirector {
         MachinimaDirector.lastError = `${String((error as Error)?.message ?? error)}; recording in real time instead`;
         console.error(error);
         frameStep = false;
-      }).then(() => {
-        if (MachinimaDirector.session === session) session.start();
-      });
+      }).then(() => overlays).then(start);
     });
   }
 
@@ -748,7 +765,9 @@ export class MachinimaDirector {
       }, { actors: options.actors !== false, startAt: from, endAt: range && (from ?? 0) < range.end ? range.end : undefined, tail: 0 });
       MachinimaDirector.session = session;
       MachinimaDirector.hook();
-      session.start();
+      const overlays = loadOverlays(sequence);
+      if (overlays) void overlays.then(() => { if (MachinimaDirector.session === session) session.start(); });
+      else session.start();
     });
   }
 
@@ -1230,8 +1249,13 @@ export class MachinimaDirector {
   static readonly layersNow = (screenAspect: number): PictureLayer[] => {
     const sequence = MachinimaDirector.sequence;
     const state = MachinimaDirector.state;
-    return sequence && (state === 'playing' || state === 'preview' || state === 'scrub') ? overlaysAt(sequence, MachinimaDirector.t, screenAspect) : [];
+    if (!sequence || (state !== 'playing' && state !== 'preview' && state !== 'scrub')) return [];
+    const layers = overlaysAt(sequence, MachinimaDirector.t, screenAspect);
+    return state === 'scrub' && MachinimaDirector.safeMargins ? [...layers, { kind: 'guides' }] : layers;
   };
+
+  /** Show lines to keep titles inside of while the camera is held; previews and takes never have them. */
+  static safeMargins = false;
 
   /** Who plays each actor track in the take running now, by the track's id. */
   private static readonly bound = new Map<string, any>();
