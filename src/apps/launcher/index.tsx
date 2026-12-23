@@ -56,14 +56,19 @@ const App = function() {
     resizeEndTimeout = setTimeout(onResizeEnd, 100);
   };
 
+  // The saved choice only counts until something is selected. The click that
+  // focuses the window can select a profile while the settings are being read,
+  // and what they hold is then out of date.
+  const reselectProfile = () => {
+    setSelectedProfile((current: any) => Launcher.GetProfileByKey(
+      current?.key ?? ConfigClient.get(['Launcher', 'selected_profile'], 'kotor')
+    ));
+  };
+
   const onFocus = () => {
     Launcher.InitProfiles().then( () => {
       setProfilesCategories(Launcher.AppCategories);
-      setSelectedProfile(
-        Launcher.GetProfileByKey(
-          ConfigClient.get(['Launcher', 'selected_profile'], 'kotor')
-        )
-      );
+      reselectProfile();
       document.body.style.display = '';
       // getProfileByKey;
     })
@@ -100,11 +105,7 @@ const App = function() {
     setShowMenuTopRight(!(ApplicationProfile.ENV == ApplicationEnvironment.BROWSER));
     Launcher.InitProfiles().then( () => {
       setProfilesCategories(Launcher.AppCategories);
-      setSelectedProfile(
-        Launcher.GetProfileByKey(
-          ConfigClient.get(['Launcher', 'selected_profile'], 'kotor')
-        )
-      );
+      reselectProfile();
       document.body.style.display = '';
       tabRefs = Array(Object.values(Launcher.AppCategories).reduce((acc, cat: any) => {
         return acc + cat.profiles.length;

@@ -79,8 +79,9 @@ export const AppProvider = (props: any) => {
   const [profilesDrawerOpen, setProfilesDrawerOpen] = useState<boolean>(false);
 
   useEffect(() => {
-    ConfigClient.set(['Launcher', 'selected_profile'], selectedProfileValue?.key || 'kotor');
+    // Nothing is selected until the settings have loaded; saving before then would overwrite them.
     if(!selectedProfileValue) return;
+    ConfigClient.set(['Launcher', 'selected_profile'], selectedProfileValue.key);
 
     // Pictures load at their own pace: ignore one that arrives after the
     // selection has moved on.
