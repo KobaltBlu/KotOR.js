@@ -33,6 +33,7 @@ export * from './render/ShaderLibrary';
 export * from './render/StaticBundles';
 export * from './render/GpuCuller';
 export * from './render/GpuSkinner';
+export * from './render/ViewHistory';
 export * from './render/Renderer';
 export * from './render/OutlineEffect';
 

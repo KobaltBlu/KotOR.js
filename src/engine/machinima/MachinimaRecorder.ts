@@ -132,7 +132,7 @@ export class MachinimaRecorder {
     return stopping;
   }
 
-  /** Tee every bus that reaches the speakers (dry SFX/VO, reverb return, music, movie, GUI) into the recording. */
+  /** Tee every bus that reaches the speakers (dry SFX/VO, reverb return, music, movie, GUI, what the sequence adds) into the recording. */
   private attachAudio(stream: MediaStream): void {
     try {
       const engine = AudioEngine.GetAudioEngine() as unknown as {
@@ -149,6 +149,7 @@ export class MachinimaRecorder {
         channels.musicChannel?.getGainNode?.(),
         channels.movieChannel?.getGainNode?.(),
         channels.guiChannel?.getGainNode?.(),
+        channels.addedChannel?.getGainNode?.(),
       ].filter((node): node is AudioNode => !!node);
       if (!sources.length) return;
       const node = ctx.createMediaStreamDestination();

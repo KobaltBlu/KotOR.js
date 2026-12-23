@@ -3,7 +3,7 @@ import * as KotOR from "@apps/game/KotOR";
 import type { CameraFocus } from "@apps/game/KotOR";
 import { Segmented, Slider, TextField } from "./controls";
 
-/** The form for a camera focus: what stays sharp, and how soft the rest goes. Used for the track's focus and a focus cue's. */
+/** The form for a camera focus: what stays sharp, and how soft the rest goes. Used for the sequence's focus, a shot's and a key's. */
 
 /** The distance a focus starts at when it stops following an object. */
 const START_DISTANCE = 3;

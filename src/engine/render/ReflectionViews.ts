@@ -1,4 +1,4 @@
-import { Frustum, type Box3, type Sphere } from "@math";
+import { Frustum, type Box3, type Sphere, type Vector3 } from "@math";
 
 /**
  * What the planar reflections (water and glass) saw last frame: the view of
@@ -11,6 +11,8 @@ import { Frustum, type Box3, type Sphere } from "@math";
  * @license {@link https://www.gnu.org/licenses/gpl-3.0.txt|GPLv3}
  */
 export class ReflectionViews {
+  /** The camera of a second shot drawn under the one on screen (a machinima transition), which keeps what it sees drawn too. */
+  static second: { frustum: Frustum; position: Vector3 } | null = null;
   private static readonly frustums: Frustum[] = [];
   private static active = 0;
   private static readonly rooms = new Set<string | number>();
@@ -45,6 +47,7 @@ export class ReflectionViews {
   }
 
   static intersectsBox(box: Box3): boolean {
+    if (this.second?.frustum.intersectsBox(box)) return true;
     for (let i = 0; i < this.active; i++) if (this.frustums[i].intersectsBox(box)) return true;
     return false;
   }

@@ -25,6 +25,29 @@ declare const __webpack_public_path__: string;
 /** SetSoundMode stack capacity (max depth 9). */
 const SOUND_MODE_STACK_MAX = 9;
 
+const clampLevel = (level: number) => Number.isFinite(level) ? Math.max(0, Math.min(1, level)) : 1;
+
+/** Move a gain to a level over a few hundredths of a second, so that a fade made of steps does not buzz. */
+function glideGain(node: GainNode, level: number, ctx: BaseAudioContext){
+  node.gain.cancelScheduledValues(ctx.currentTime);
+  node.gain.setTargetAtTime(level, ctx.currentTime, 0.012);
+}
+
+/** How loud each part of the game's own sound is, from 0 to 1. */
+export interface GameSoundLevels {
+  music: number;
+  /** Area ambience and the looping sounds placed in an area. */
+  ambience: number;
+  /** Everything else that is not music or speech, the interface included. */
+  effects: number;
+  voices: number;
+}
+
+/** prioritygroups.2da rows that make up an area's ambience. */
+const AMBIENCE_GROUPS: ReadonlySet<number> = new Set([
+  AudioPriorityGroup.LOOPING_AREAWIDE_AMBIENTS, AudioPriorityGroup.LOOPING_POSITIONAL_AMBIENTS, AudioPriorityGroup.ROOM_SOUNDS,
+]);
+
 class AudioChannel {
 
   audioCtx: BaseAudioContext;
@@ -36,6 +59,9 @@ class AudioChannel {
 
   /** MuteSound/UnMuteSound bus scale (dialog/sfx/music sliders). */
   #busScale: number = 1;
+
+  /** Multiplier a machinima sequence turns the game's sound down with. */
+  #sceneLevel: number = 1;
 
   #channel: AudioEngineChannel;
 
@@ -71,6 +97,19 @@ class AudioChannel {
     return this.#busScale;
   }
 
+  /** Turn the channel down for a machinima sequence (1 = as it is), without a click. Does not change user gain. */
+  setSceneLevel(level: number){
+    const next = clampLevel(level);
+    if(next === this.#sceneLevel){ return; }
+    this.#sceneLevel = next;
+    if(this.muted){ return; }
+    glideGain(this.#gainNode, this.level(), this.audioCtx);
+  }
+
+  private level(){
+    return this.#gain * this.#busScale * this.#sceneLevel;
+  }
+
   getGainNode(){
     return this.#gainNode;
   }
@@ -85,13 +124,13 @@ class AudioChannel {
     this.audioCtx = audioCtx;
     this.#gainNode = node ?? audioCtx.createGain();
     this.#gainNode.gain.cancelScheduledValues?.(0);
-    this.#gainNode.gain.value = this.muted ? 0 : this.#gain * this.#busScale;
+    this.#gainNode.gain.value = this.muted ? 0 : this.level();
     return old;
   }
 
   private applyGain(){
     if(this.muted){ return; }
-    this.#gainNode.gain.value = this.#gain * this.#busScale;
+    this.#gainNode.gain.value = this.level();
   }
 
   mute(){
@@ -160,6 +199,9 @@ export class AudioEngine {
   static movieChannel: AudioChannel;
 
   static guiChannel: AudioChannel;
+
+  /** Sound that is not the game's own (what a machinima sequence adds), at its own level. */
+  static addedChannel: AudioChannel;
 
   static Mode: AudioEngineMode = AudioEngineMode.Software;
 
@@ -243,6 +285,11 @@ export class AudioEngine {
   private voReverbSend!: ReverbSourceConnection;
   private dryOutputGain: GainNode;
   dryAudioEnabled: boolean = true;
+
+  /** Where effects and ambience enter the SFX channel, so that each can be turned down by itself. */
+  private effectsInput: GainNode;
+  private ambienceInput: GainNode;
+  private soundLevels: GameSoundLevels = { music: 1, ambience: 1, effects: 1, voices: 1 };
   reverbEnabled: boolean = false;
 
   /**
@@ -382,6 +429,8 @@ export class AudioEngine {
     AudioEngine.voChannel = new AudioChannel(AudioEngineChannel.VO, this.audioCtx);
     AudioEngine.movieChannel = new AudioChannel(AudioEngineChannel.MOVIE, this.audioCtx);
     AudioEngine.guiChannel = new AudioChannel(AudioEngineChannel.GUI, this.audioCtx);
+    AudioEngine.addedChannel = new AudioChannel(AudioEngineChannel.ADDED, this.audioCtx);
+    AudioEngine.addedChannel.setGain(1);
 
     AudioEngine.sfxChannel.setGain(AudioEngine.GAIN_SFX);
     AudioEngine.musicChannel.setGain(AudioEngine.GAIN_MUSIC);
@@ -419,8 +468,8 @@ export class AudioEngine {
     this.battleStingerAudioEmitter.setPriorityGroupId(AudioPriorityGroup.MUSIC_STINGERS);
     this.dialogMusicAudioEmitter.setPriorityGroupId(AudioPriorityGroup.LOOPING_AREAWIDE_AMBIENTS);
 
-    this.ambientAudioDayEmitter.setDestination(AudioEngine.sfxChannel.getGainNode());
-    this.ambientAudioNightEmitter.setDestination(AudioEngine.sfxChannel.getGainNode());
+    this.ambientAudioDayEmitter.setDestination(this.ambienceInput);
+    this.ambientAudioNightEmitter.setDestination(this.ambienceInput);
     this.areaMusicDayAudioEmitter.setDestination(AudioEngine.musicChannel.getGainNode());
     this.areaMusicNightAudioEmitter.setDestination(AudioEngine.musicChannel.getGainNode());
     this.battleMusicAudioEmitter.setDestination(AudioEngine.musicChannel.getGainNode());
@@ -506,11 +555,14 @@ export class AudioEngine {
     this.dryOutputGain.gain.value = this.dryAudioEnabled ? 1 : 0;
     this.dryOutputGain.connect(this.audioCtx.destination);
 
+    this.effectsInput = this.sfxInput(this.soundLevels.effects);
+    this.ambienceInput = this.sfxInput(this.soundLevels.ambience);
     AudioEngine.sfxChannel.getGainNode().connect(this.dryOutputGain);
     AudioEngine.musicChannel.getGainNode().connect(this.audioCtx.destination);
     AudioEngine.voChannel.getGainNode().connect(this.dryOutputGain);
     AudioEngine.movieChannel.getGainNode().connect(this.audioCtx.destination);
     AudioEngine.guiChannel.getGainNode().connect(this.audioCtx.destination);
+    AudioEngine.addedChannel.getGainNode().connect(this.audioCtx.destination);
 
     // One send per mixed bus keeps the cost independent of the number of active
     // emitters. Per-emitter sends can be added later for obstruction/room-rolloff
@@ -525,6 +577,37 @@ export class AudioEngine {
     );
   }
 
+  private sfxInput(level: number): GainNode {
+    const input = this.audioCtx.createGain();
+    input.gain.value = level;
+    input.connect(AudioEngine.sfxChannel.getGainNode());
+    return input;
+  }
+
+  /** The node an SFX sound of a priority group plays into. */
+  getSfxInput(priorityGroup?: number): GainNode {
+    return AMBIENCE_GROUPS.has(priorityGroup) ? this.ambienceInput : this.effectsInput;
+  }
+
+  /**
+   * Turn parts of the game's own sound down (a machinima sequence does), apart
+   * from the player's volume settings; parts left out play as they are.
+   * Movies keep their sound.
+   */
+  setGameSoundLevels(levels: Partial<GameSoundLevels> = {}){
+    const now = this.soundLevels;
+    const next: GameSoundLevels = {
+      music: clampLevel(levels.music ?? 1), ambience: clampLevel(levels.ambience ?? 1),
+      effects: clampLevel(levels.effects ?? 1), voices: clampLevel(levels.voices ?? 1),
+    };
+    this.soundLevels = next;
+    AudioEngine.musicChannel.setSceneLevel(next.music);
+    AudioEngine.voChannel.setSceneLevel(next.voices);
+    AudioEngine.guiChannel.setSceneLevel(next.effects);
+    if(next.effects !== now.effects) glideGain(this.effectsInput, next.effects, this.audioCtx);
+    if(next.ambience !== now.ambience) glideGain(this.ambienceInput, next.ambience, this.audioCtx);
+  }
+
   // --- frame-stepped capture -------------------------------------------------
 
   /** The live graph set aside while a machinima take renders its audio frame by frame. */
@@ -534,6 +617,8 @@ export class AudioEngine {
     sfxReverbSend: ReverbSourceConnection;
     voReverbSend: ReverbSourceConnection;
     dryOutputGain: GainNode;
+    effectsInput: GainNode;
+    ambienceInput: GainNode;
     channelNodes: GainNode[];
     focused: boolean;
   } | null = null;
@@ -544,7 +629,7 @@ export class AudioEngine {
   }
 
   private static channels(): AudioChannel[] {
-    return [AudioEngine.sfxChannel, AudioEngine.musicChannel, AudioEngine.voChannel, AudioEngine.movieChannel, AudioEngine.guiChannel];
+    return [AudioEngine.sfxChannel, AudioEngine.musicChannel, AudioEngine.voChannel, AudioEngine.movieChannel, AudioEngine.guiChannel, AudioEngine.addedChannel];
   }
 
   /**
@@ -579,6 +664,8 @@ export class AudioEngine {
       sfxReverbSend: this.sfxReverbSend,
       voReverbSend: this.voReverbSend,
       dryOutputGain: this.dryOutputGain,
+      effectsInput: this.effectsInput,
+      ambienceInput: this.ambienceInput,
       channelNodes,
       focused: AudioEngine.focused,
     };
@@ -603,6 +690,8 @@ export class AudioEngine {
     this.connectBuses();
     map.set(live.destination, ctx.destination);
     map.set(this.capture.dryOutputGain, this.dryOutputGain);
+    map.set(this.capture.effectsInput, this.effectsInput);
+    map.set(this.capture.ambienceInput, this.ambienceInput);
     if(preloaded && this.currentEnvironment >= 0){
       this.reverbEngine.loadPreset(this.currentEnvironment, 0);
     }
@@ -624,12 +713,20 @@ export class AudioEngine {
     const map = new Map<AudioNode, AudioNode>();
     const captureReverb = this.reverbEngine;
     const captureDry = this.dryOutputGain;
+    const captureEffects = this.effectsInput;
+    const captureAmbience = this.ambienceInput;
     const captureSends = [this.sfxReverbSend, this.voReverbSend];
     this.audioCtx = capture.ctx;
     this.reverbEngine = capture.reverbEngine;
     this.sfxReverbSend = capture.sfxReverbSend;
     this.voReverbSend = capture.voReverbSend;
     this.dryOutputGain = capture.dryOutputGain;
+    this.effectsInput = capture.effectsInput;
+    this.ambienceInput = capture.ambienceInput;
+    this.effectsInput.gain.cancelScheduledValues(0);
+    this.effectsInput.gain.value = this.soundLevels.effects;
+    this.ambienceInput.gain.cancelScheduledValues(0);
+    this.ambienceInput.gain.value = this.soundLevels.ambience;
     AudioEngine.channels().forEach((channel, i) => {
       const used = channel.rebind(capture.ctx, capture.channelNodes[i]);
       map.set(used, channel.getGainNode());
@@ -637,6 +734,8 @@ export class AudioEngine {
     });
     map.set(offline.destination, capture.ctx.destination);
     map.set(captureDry, this.dryOutputGain);
+    map.set(captureEffects, this.effectsInput);
+    map.set(captureAmbience, this.ambienceInput);
     this.dryOutputGain.gain.value = this.dryAudioEnabled ? 1 : 0;
     if(this.currentEnvironment >= 0) this.reverbEngine.loadPreset(this.currentEnvironment);
     this.reverbEngine.setEnabled(this.reverbEnabled);
@@ -1410,7 +1509,7 @@ export class AudioEngine {
   static applyAreawideAmbientBypass(keep: boolean){
     const engine = AudioEngine.engines[0];
     if(!engine){ return; }
-    const sfxGain = AudioEngine.sfxChannel?.getGainNode?.();
+    const sfxGain = engine.ambienceInput ?? AudioEngine.sfxChannel?.getGainNode?.();
     const musicGain = AudioEngine.musicChannel?.getGainNode?.();
     const dest = keep ? (musicGain || engine.audioCtx?.destination) : sfxGain;
     if(!dest){ return; }
@@ -1651,12 +1750,14 @@ export class AudioEngine {
       try { AudioEngine.musicChannel.getGainNode().disconnect(destination); } catch { /* noop */ }
       try { AudioEngine.movieChannel.getGainNode().disconnect(destination); } catch { /* noop */ }
       try { AudioEngine.guiChannel.getGainNode().disconnect(destination); } catch { /* noop */ }
+      try { AudioEngine.addedChannel.getGainNode().disconnect(destination); } catch { /* noop */ }
       try { engine.reverbEngine.getOutput().disconnect(destination); } catch { /* noop */ }
     }else{
       engine.dryOutputGain.connect(destination);
       AudioEngine.musicChannel.getGainNode().connect(destination);
       AudioEngine.movieChannel.getGainNode().connect(destination);
       AudioEngine.guiChannel.getGainNode().connect(destination);
+      AudioEngine.addedChannel.getGainNode().connect(destination);
       engine.reverbEngine.getOutput().connect(destination);
     }
   }

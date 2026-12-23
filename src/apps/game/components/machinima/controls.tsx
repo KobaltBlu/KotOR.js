@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
+import type { Vec3Tuple } from "@apps/game/KotOR";
 
 /** Small controls shared by the machinima studio's panes. */
 
@@ -44,6 +45,36 @@ export const NumberField: React.FC<{
     </span>
   </label>
 );
+
+/**
+ * A number that takes effect on Enter or on leaving the field, not at each
+ * digit, for values other things move along with. The arrows take effect at once.
+ */
+export const CommitNumber: React.FC<{
+  label: string; value: number; onCommit: (v: number) => void; step?: number; min?: number; max?: number; unit?: string; disabled?: boolean;
+}> = ({ label, value, onCommit, step = 1, min, max, unit, disabled }) => {
+  const shown = String(Math.round(value * 1000) / 1000);
+  const [draft, setDraft] = useState<string | null>(null);
+  const commit = (text: string | null) => {
+    setDraft(null);
+    const n = Number(text);
+    if (text === null || !text.trim() || !Number.isFinite(n) || text === shown) return;
+    onCommit(Math.max(min ?? -Infinity, Math.min(max ?? Infinity, n)));
+  };
+  return (
+    <label className="mfield">
+      <span className="mfield-label">{label}</span>
+      <span className="mfield-box">
+        <input type="number" value={draft ?? shown} step={step} min={min} max={max} disabled={disabled}
+          // Typing has an input type; the field's own arrows do not.
+          onChange={(e) => { if ((e.nativeEvent as InputEvent).inputType) setDraft(e.target.value); else commit(e.target.value); }}
+          onBlur={() => commit(draft)}
+          onKeyDown={(e) => { if (e.key === 'Enter') commit(draft); else if (e.key === 'Escape') { e.stopPropagation(); setDraft(null); } }} />
+        {unit && <span className="mfield-unit">{unit}</span>}
+      </span>
+    </label>
+  );
+};
 
 export const Section: React.FC<{ title: string; aside?: React.ReactNode; children: React.ReactNode }> = ({ title, aside, children }) => (
   <section className="msec">
@@ -95,6 +126,21 @@ export const Slider: React.FC<{
     <span className="mfield-label">{label}</span>
     <span className="mval">{text}</span>
     <input className="mrange" type="range" min={min} max={max} step={step} value={value} onChange={(e) => onChange(Number(e.target.value))} />
+  </label>
+);
+
+const toHex = (c: Vec3Tuple) => '#' + c.map((v) => Math.round(Math.max(0, Math.min(1, v)) * 255).toString(16).padStart(2, '0')).join('');
+const fromHex = (hex: string): Vec3Tuple => {
+  const n = parseInt(hex.slice(1), 16);
+  const r3 = (v: number) => Math.round((v / 255) * 1000) / 1000;
+  return [r3((n >> 16) & 255), r3((n >> 8) & 255), r3(n & 255)];
+};
+
+/** A colour as red, green and blue from 0 to 1. */
+export const ColorField: React.FC<{ label: string; value: Vec3Tuple; onChange: (v: Vec3Tuple) => void }> = ({ label, value, onChange }) => (
+  <label className="mfield">
+    <span className="mfield-label">{label}</span>
+    <span className="mfield-box"><input type="color" value={toHex(value)} onChange={(e) => onChange(fromHex(e.target.value))} /></span>
   </label>
 );
 

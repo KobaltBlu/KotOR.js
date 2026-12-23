@@ -1,14 +1,16 @@
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { FILTER_CONTROLS, FILTER_PRESETS, FILTER_PRESET_IDS, checkFilter, filterAt, filterEffects, filterLook, isPlainLook } from '@engine/machinima/filters';
 import { findGameEffect, gameEffectRow, gameEffects } from '@engine/machinima/gameEffects';
-import { validateTrack, type MachinimaTrack } from '@engine/machinima/MachinimaTrack';
+import { validateSequence, type MachinimaSequence } from '@engine/machinima/MachinimaSequence';
+import { setTrack } from '@engine/machinima/tracks';
+import { make, shot, trackOf } from './fixtures';
 import { MachinimaDirector } from '@engine/machinima/MachinimaDirector';
 import { VideoEffect } from '@engine/render/VideoEffect';
 import { GameState } from '@engine/runtime/GameState';
 
-const track = (patch: Partial<MachinimaTrack> = {}): MachinimaTrack => ({
-  version: 1, name: 'filters', duration: 10, cameraKeys: [{ t: 0, pos: [0, 0, 0], look: { tag: 'pc' } }], ...patch,
-});
+/** Ten seconds with these filter clips, and what else is given. */
+const film = (clips: any[] = [], patch: Partial<MachinimaSequence> = {}) => make({ shots: [shot(10)], effects: clips, ...patch } as any);
+const clip = (t: number, length: number, filter: any, fades = {}) => ({ t, length, type: 'filter', filter, ...fades });
 
 /** Rows as the games ship them (TSL's columns; K1 has the first three). */
 const row = (label: string, columns: Record<string, string>) => VideoEffect.From2DA({ __rowlabel: '0', label: `VIDEO_EFFECT_${label}`, ...columns });
@@ -41,51 +43,48 @@ describe('a filter', () => {
     expect(Object.values(FILTER_CONTROLS).every((c) => c.min <= 0 && c.max > 0)).toBe(true);
   });
 
-  it('is checked with the track and in cues', () => {
-    const { errors } = validateTrack(track({
-      filter: { preset: 'nope', amount: 2, adjust: { exposure: 9, wobble: 1, color: [1, 2] } } as any,
-      cues: [{ t: 0, type: 'filter', filter: 3 as any }, { t: 1, type: 'filter', filter: null }],
-      options: { recordClean: 'yes' as any },
-    }));
+  it('is checked with the sequence and in clips', () => {
+    const { errors } = validateSequence({
+      name: 'x', filter: { preset: 'nope', amount: 2, adjust: { exposure: 9, wobble: 1, color: [1, 2] } },
+      tracks: [{ kind: 'effects', clips: [clip(0, 1, 3)] }], options: { recordClean: 'yes' },
+    });
     expect(errors).toEqual(expect.arrayContaining([
       expect.stringContaining('filter.preset must be one of'), 'filter.amount must be from 0 to 1', 'filter.adjust.exposure must be from -2 to 2',
-      'filter.adjust.wobble is not a filter control', 'filter.adjust.color must be [r, g, b]', 'cues[0].filter must be an object', 'options.recordClean must be true or false',
+      'filter.adjust.wobble is not a filter control', 'filter.adjust.color must be [r, g, b]', 'tracks[0].clips[0].filter must be an object', 'options.recordClean must be true or false',
     ]));
-    expect(errors.some((e) => e.startsWith('cues[1]'))).toBe(false);
   });
 });
 
 describe('the filter at a time', () => {
-  const cues: MachinimaTrack['cues'] = [
-    { t: 2, type: 'filter', filter: { adjust: { exposure: 1 } }, duration: 2 },
-    { t: 6, type: 'filter', filter: null, duration: 0 },
-  ];
-
-  it('eases to each cue and back to the track\u2019s own', () => {
-    const t = track({ filter: { adjust: { saturation: -1 } }, cues });
-    expect(filterAt(t, 1.9).values).toMatchObject({ saturation: -1, exposure: 0 });
-    expect(filterAt(t, 3).values.exposure).toBeCloseTo(0.5);
-    expect(filterAt(t, 3).values.saturation).toBeCloseTo(-0.5);
-    expect(filterAt(t, 5).values).toMatchObject({ saturation: 0, exposure: 1 });
-    expect(filterAt(t, 6).values).toMatchObject({ saturation: -1, exposure: 0 });
+  it('eases to a clip\u2019s filter and back to the sequence\u2019s own', () => {
+    const s = film([clip(2, 4, { adjust: { exposure: 1 } }, { fadeIn: 2, fadeOut: 1 })], { filter: { adjust: { saturation: -1 } } });
+    expect(filterAt(s, 1.9).values).toMatchObject({ saturation: -1, exposure: 0 });
+    expect(filterAt(s, 3).values.exposure).toBeCloseTo(0.5);
+    expect(filterAt(s, 3).values.saturation).toBeCloseTo(-0.5);
+    expect(filterAt(s, 4.5).values).toMatchObject({ saturation: 0, exposure: 1 });
+    expect(filterAt(s, 5.5).values.exposure).toBeCloseTo(0.5);
+    expect(filterAt(s, 6).values).toMatchObject({ saturation: -1, exposure: 0 });
   });
 
-  it('carries on from the look on screen when a cue interrupts another', () => {
-    const t = track({ cues: [cues![0], { t: 3, type: 'filter', filter: {}, duration: 1 }] });
-    expect(filterAt(t, 3).values.exposure).toBeCloseTo(0.5);
-    expect(filterAt(t, 3.5).values.exposure).toBeCloseTo(0.25);
+  it('lays a higher track over a lower one, and skips a muted one', () => {
+    const s = film([clip(0, 10, { adjust: { exposure: 1 } })]);
+    s.tracks.push({ id: 'low', kind: 'effects', clips: [clip(0, 10, { adjust: { exposure: -1 } }) as any] });
+    expect(filterAt(s, 5).values.exposure).toBe(1);
+    setTrack(trackOf(s, 'effects'), { muted: true });
+    expect(filterAt(s, 5).values.exposure).toBe(-1);
   });
 
-  it('skips a muted lane', () => {
-    expect(filterAt(track({ cues, lanes: [{ id: 'picture', muted: true }] }), 5).values.exposure).toBe(0);
+  it('stays through the tail when it lasts to the end', () => {
+    expect(filterAt(film([clip(5, 5, { adjust: { exposure: 1 } })]), 10).values.exposure).toBe(1);
+    expect(filterAt(film([clip(5, 4, { adjust: { exposure: 1 } })]), 9).values.exposure).toBe(0);
   });
 
   it('hands over between two game effects through none', () => {
-    const t = track({ filter: { effect: 'fury_1' }, cues: [{ t: 0, type: 'filter', filter: { effect: 'fury_3' }, duration: 2 }] });
-    expect(filterAt(t, 0.5)).toMatchObject({ effect: 'fury_1' });
-    expect(filterAt(t, 1).effectAmount).toBeCloseTo(0);
-    expect(filterAt(t, 2)).toMatchObject({ effect: 'fury_3', effectAmount: 1 });
-    expect(filterEffects(t)).toEqual(['fury_1', 'fury_3']);
+    const s = film([clip(0, 10, { effect: 'fury_3' }, { fadeIn: 2 })], { filter: { effect: 'fury_1' } });
+    expect(filterAt(s, 0.5)).toMatchObject({ effect: 'fury_1' });
+    expect(filterAt(s, 1).effectAmount).toBeCloseTo(0);
+    expect(filterAt(s, 2)).toMatchObject({ effect: 'fury_3', effectAmount: 1 });
+    expect(filterEffects(s)).toEqual(['fury_1', 'fury_3']);
   });
 });
 
@@ -115,13 +114,13 @@ describe('the filter the renderer is given', () => {
   afterEach(() => {
     MachinimaDirector.stop();
     MachinimaDirector.liveFilter = false;
-    MachinimaDirector.track = null;
+    MachinimaDirector.sequence = null;
     (GameState as any).VideoEffectManager = old;
     jest.restoreAllMocks();
   });
 
   it('is nothing while the game is just played, and shows in the studio, scrubs and previews', () => {
-    MachinimaDirector.load(track({ filter: { effect: 'fury_2', amount: 0.4 } }));
+    MachinimaDirector.load(film([], { filter: { effect: 'fury_2', amount: 0.4 } }));
     expect(MachinimaDirector.pictureNow()).toBeNull();
     MachinimaDirector.liveFilter = true;
     expect(MachinimaDirector.pictureNow()).toMatchObject({ effectAmount: 0.4, videoEffect: { furyLevel: 2 }, speedBlur: false });
@@ -133,7 +132,7 @@ describe('the filter the renderer is given', () => {
   });
 
   it('is left out of a clean take, and is back after it', () => {
-    MachinimaDirector.load(track({ filter: { preset: 'noir' }, options: { recordClean: true, countdown: 0 } }));
+    MachinimaDirector.load(film([], { filter: { preset: 'noir' }, options: { recordClean: true, countdown: 0 } }));
     MachinimaDirector.liveFilter = true;
     void MachinimaDirector.play({ record: false });
     expect(MachinimaDirector.state).toBe('playing');

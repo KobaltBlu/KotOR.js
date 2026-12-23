@@ -1,4 +1,4 @@
-import { Texture, TextureUsage, ShaderStage, type PostEffect, type PostEffectTarget } from "@gpu";
+import { Texture, TextureUsage, ShaderStage, ViewHistory, type TwoViews, type PostEffect, type PostEffectTarget } from "@gpu";
 import toneMappingSource from "@engine/render/gpu/shaders/odysseyToneMapping.wgsl";
 
 export enum ToneMappingMode {
@@ -27,7 +27,7 @@ export const EXPOSURE_DARKEN_SPEED = 2.5;
  * an exposure toward it on the GPU, then the scene is exposed and tone
  * mapped in place.
  */
-export class GpuToneMapping implements PostEffect {
+export class GpuToneMapping implements PostEffect, TwoViews {
   readonly stage = 'scene' as const;
   enabled = false;
   mode = ToneMappingMode.None;
@@ -38,7 +38,8 @@ export class GpuToneMapping implements PostEffect {
   private readonly groupLayout: GPUBindGroupLayout;
   private readonly layout: GPUPipelineLayout;
   private readonly module: GPUShaderModule;
-  private readonly state: GPUBuffer;
+  /** The exposure eased to so far. */
+  private state: GPUBuffer;
   private readonly uniforms: GPUBuffer;
   private readonly data = new Float32Array(12);
   private readonly pipelines = new Map<GPUTextureFormat, GPURenderPipeline>();
@@ -46,6 +47,7 @@ export class GpuToneMapping implements PostEffect {
   private copy: Texture | null = null;
   private group: GPUBindGroup | null = null;
   private resetPending = true;
+  readonly views: ViewHistory;
 
   constructor(private readonly device: GPUDevice) {
     this.groupLayout = device.createBindGroupLayout({
@@ -58,7 +60,9 @@ export class GpuToneMapping implements PostEffect {
     });
     this.layout = device.createPipelineLayout({ label: 'tone-mapping', bindGroupLayouts: [this.groupLayout] });
     this.module = device.createShaderModule({ label: 'odyssey-tone-mapping', code: toneMappingSource });
-    this.state = device.createBuffer({ label: 'exposure-state', size: 16, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST | GPUBufferUsage.COPY_SRC });
+    const exposure = () => device.createBuffer({ label: 'exposure-state', size: 16, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST | GPUBufferUsage.COPY_SRC });
+    this.state = exposure();
+    this.views = new ViewHistory(this, () => ({ copy: null, group: null, state: exposure(), resetPending: true }));
     this.uniforms = device.createBuffer({ label: 'tone-mapping', size: this.data.byteLength, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
   }
 
@@ -124,6 +128,7 @@ export class GpuToneMapping implements PostEffect {
 
   dispose(): void {
     this.copy?.dispose();
+    this.views.release();
     this.state.destroy();
     this.uniforms.destroy();
   }

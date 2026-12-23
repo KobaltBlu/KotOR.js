@@ -49,10 +49,15 @@ export const IconTravel = svg(<><path d="M2.5 8h9" /><path d="m8.5 4.5 3.5 3.5-3
 export const IconLibrary = svg(<><path d="M3 2.5v11M6.5 2.5v11" /><path d="m9.5 3.2 2.9-.7 2 10.3-2.9.7Z" /></>);
 export const IconSliders = svg(<><path d="M3 4.5h6M12 4.5h1M3 11.5h1M7 11.5h6" /><circle cx="10.5" cy="4.5" r="1.5" /><circle cx="5.5" cy="11.5" r="1.5" /></>);
 export const IconFilm = svg(<><rect x="2" y="2.5" width="12" height="11" rx="1.5" /><path d="M5 2.5v11M11 2.5v11M2 6h3M2 10h3M11 6h3M11 10h3" /></>);
+export const IconFade = svg(<><rect x="2" y="3" width="12" height="10" rx="1" /><path d="M2.5 12.5 13.5 3.5V12.5Z" fill="currentColor" /></>);
 export const IconSpark = svg(<path d="M8 2v3M8 11v3M2 8h3M11 8h3M4 4l1.8 1.8M10.2 10.2 12 12M12 4l-1.8 1.8M5.8 10.2 4 12" />);
+export const IconCheck = svg(<path d="m3.5 8.5 3 3 6-7" />);
 export const IconChevron = svg(<path d="m6 4 4 4-4 4" />);
 export const IconEye = svg(<><path d="M1.5 8S4 3.5 8 3.5 14.5 8 14.5 8 12 12.5 8 12.5 1.5 8 1.5 8Z" /><circle cx="8" cy="8" r="2" /></>);
 export const IconEyeOff = svg(<><path d="M1.5 8S4 3.5 8 3.5 14.5 8 14.5 8 12 12.5 8 12.5 1.5 8 1.5 8Z" /><path d="m3 13 10-10" /></>);
+export const IconSpeaker = svg(<><path d="M2.5 6v4H5l3.5 3V3L5 6Z" /><path d="M10.8 5.8a3.2 3.2 0 0 1 0 4.4M12.7 4a5.8 5.8 0 0 1 0 8" /></>);
+export const IconSpeakerOff = svg(<><path d="M2.5 6v4H5l3.5 3V3L5 6Z" /><path d="m11 6.2 3.4 3.6M14.4 6.2 11 9.8" /></>);
+export const IconMagnet = svg(<><path d="M3.5 2.5v5.2a4.5 4.5 0 0 0 9 0V2.5h-3v5.2a1.5 1.5 0 0 1-3 0V2.5Z" /><path d="M3.5 5h3M9.5 5h3" /></>);
 export const IconLock = svg(<><rect x="3.5" y="7" width="9" height="6.5" rx="1" /><path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2" /></>);
 export const IconUnlock = svg(<><rect x="3.5" y="7" width="9" height="6.5" rx="1" /><path d="M5.5 7V5a2.5 2.5 0 0 1 4.8-1" /></>);
 export const IconKeyframe = svg(<path d="M8 2.5 13.5 8 8 13.5 2.5 8Z" />, true);
@@ -60,3 +65,4 @@ export const IconUndo = svg(<><path d="M5.5 4 2.5 7l3 3" /><path d="M2.5 7h7a3.5
 export const IconRedo = svg(<><path d="M10.5 4l3 3-3 3" /><path d="M13.5 7h-7a3.5 3.5 0 0 0 0 7H9" /></>);
 export const IconMap = svg(<><path d="M2 4.2 6 2.5l4 1.7 4-1.7v9.3l-4 1.7-4-1.7-4 1.7Z" /><path d="M6 2.5v9.3M10 4.2v9.3" /></>);
 export const IconExpand = svg(<><path d="M9.5 2.5h4v4" /><path d="M6.5 13.5h-4v-4" /><path d="M13.5 2.5 9 7M2.5 13.5 7 9" /></>);
+export const IconGear = svg(<><circle cx="8" cy="8" r="1.9" /><path d="M6.9 2h2.2l.4 1.7 1.2.7 1.7-.5 1.1 1.9-1.3 1.2v1.9l1.3 1.3-1.1 1.9-1.7-.5-1.2.7L9.1 14H6.9l-.4-1.7-1.2-.7-1.7.5-1.1-1.9 1.3-1.3V7L2.5 5.8l1.1-1.9 1.7.5 1.2-.7Z" /></>);

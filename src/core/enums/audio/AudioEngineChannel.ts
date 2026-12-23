@@ -14,6 +14,8 @@ export enum AudioEngineChannel {
   MUSIC = 0x04,
   GUI   = 0x08,
   MOVIE = 0x10,
+  /** Sound that is not the game's own (a machinima sequence's). */
+  ADDED = 0x20,
 
   ALL   = 0xFF
 }

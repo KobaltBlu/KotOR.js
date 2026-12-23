@@ -1,11 +1,11 @@
-import type { MachinimaCue, MachinimaTrack, Vec3Tuple } from "@engine/machinima/MachinimaTrack";
-import { cueLaneId } from "@engine/machinima/cueLanes";
+import { sequenceDuration, type EffectsTrack, type FilterClip, type MachinimaSequence, type Vec3Tuple } from "@engine/machinima/MachinimaSequence";
+import { clipWeight } from "@engine/machinima/clips";
 
 /**
  * Picture filters: a named look, its sliders, and one of the game's own
- * screen effects, all scaled by one strength. A track has a filter for the
- * whole take and `filter` cues ease to another. The filter at a time comes
- * from the track alone, so scrubbing shows what the take will.
+ * screen effects, all scaled by one strength. A sequence has a filter
+ * throughout, and filter clips change it while they last. The filter at a time
+ * comes from the time alone, so scrubbing shows what a take will.
  *
  * @file filters.ts
  * @license {@link https://www.gnu.org/licenses/gpl-3.0.txt|GPLv3}
@@ -114,40 +114,33 @@ export function isPlainLook(look: FilterLook): boolean {
   return !look.effect && FILTER_CONTROL_NAMES.every((name) => Math.abs(look.values[name]) < 1e-4);
 }
 
-/** Seconds a filter cue takes when it does not say. */
-export const FILTER_CUE_SECONDS = 1;
-
-/** The look at time `t`: the track's filter, then each filter cue up to then (muted lanes skipped). */
-export function filterAt(track: Pick<MachinimaTrack, 'filter' | 'cues' | 'lanes'>, t: number): FilterLook {
-  const base = filterLook(track.filter);
-  let from = base, to = base, start = 0, length = 0;
-  const at = (time: number): FilterLook => {
-    const u = length > 0 ? Math.max(0, Math.min(1, (time - start) / length)) : 1;
-    return mixLooks(from, to, u * u * (3 - 2 * u));
-  };
-  for (const cue of track.cues ?? []) {
-    if (cue.type !== 'filter' || cue.t > t + 1e-6) continue;
-    if (track.lanes?.some((l) => l.muted && l.id === cueLaneId(cue))) continue;
-    // A cue that comes up mid-change starts from the look on screen.
-    from = at(cue.t);
-    to = cue.filter ? filterLook(cue.filter) : base;
-    start = cue.t;
-    length = cue.duration ?? FILTER_CUE_SECONDS;
-  }
-  return at(t);
+/** The filter clips that count, in the order they are laid over each other: bottom track first. */
+function filterClips(sequence: Pick<MachinimaSequence, 'tracks'>): FilterClip[] {
+  return sequence.tracks.filter((track): track is EffectsTrack => track.kind === 'effects' && !track.muted).reverse()
+    .flatMap((track) => track.clips.filter((clip): clip is FilterClip => clip.type === 'filter'));
 }
 
-/** Every game effect a track can show, to load what they draw with ahead of time. */
-export function filterEffects(track: Pick<MachinimaTrack, 'filter' | 'cues'>): string[] {
+/** The look at time `t`: the sequence's filter, eased to that of each filter clip while it lasts. */
+export function filterAt(sequence: MachinimaSequence, t: number): FilterLook {
+  let look = filterLook(sequence.filter);
+  const total = sequenceDuration(sequence);
+  for (const clip of filterClips(sequence)) {
+    const weight = clipWeight(clip, t, total);
+    if (weight > 0) look = mixLooks(look, filterLook(clip.filter), weight);
+  }
+  return look;
+}
+
+/** Every game effect a sequence can show, to load what they draw with ahead of time. */
+export function filterEffects(sequence: Pick<MachinimaSequence, 'filter' | 'tracks'>): string[] {
   const out = new Set<string>();
-  if (track.filter?.effect) out.add(track.filter.effect);
-  for (const cue of (track.cues ?? []) as MachinimaCue[]) if (cue.type === 'filter' && cue.filter?.effect) out.add(cue.filter.effect);
+  for (const filter of [sequence.filter, ...filterClips(sequence).map((clip) => clip.filter)]) if (filter?.effect) out.add(filter.effect);
   return [...out];
 }
 
 /** What a filter is called on the timeline. */
 export function filterName(filter: PictureFilter | null | undefined, effectLabel: (id: string) => string = (id) => id): string {
-  if (!filter) return 'track\u2019s own';
+  if (!filter) return 'none';
   const parts = [filter.preset ? FILTER_PRESETS[filter.preset]?.label : null, filter.effect ? effectLabel(filter.effect) : null].filter(Boolean);
   if (!parts.length) return Object.keys(filter.adjust ?? {}).length ? 'custom' : 'none';
   return parts.join(' + ');

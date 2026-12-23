@@ -13,6 +13,7 @@ $text-3: #6b717c;
 $accent: #e6b450;   // KotOR gold
 $accent-ink: #1a1408;
 $play: #5ccbff;     // playhead / preview
+$sound: #f08fb4;     // sound tracks
 $rec: #ff4b4b;
 $ok: #5fd39b;
 
@@ -295,6 +296,7 @@ $gap: 12px;
 
 .mfield-unit { padding-right: 9px; color: $text-3; font-size: 11px; }
 .mfield-wide { margin-bottom: 10px; }
+.mfield + .mfield-wide:not(.mfield-wide + .mfield-wide) { margin-top: 10px; }
 
 .mswitch {
   display: flex;
@@ -369,11 +371,13 @@ $gap: 12px;
 // --- layout helpers ---------------------------------------------------------------
 
 .mrow { display: flex; align-items: flex-end; gap: 8px; margin-top: 8px; }
+.mrow + .mswitch { margin-top: 10px; }
 .mrow-between { justify-content: space-between; align-items: center; }
 .mgrow { flex: 1; }
 .mgrid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .mgrid-top { margin-top: 10px; }
 .mgrid3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 12px; }
+.mgrid3.is-first { margin: 0 0 10px; }
 .mswitches { display: flex; flex-direction: column; gap: 12px; margin-top: 14px; }
 .mmono { font-family: $mono; font-size: 11px; }
 .mnote { margin: 8px 0 0; color: $text-3; font-size: 11.5px; line-height: 1.5; }
@@ -526,10 +530,72 @@ $gap: 12px;
   border-radius: 8px;
   background: rgba($accent, 0.12);
   color: $accent;
-  &[class*="cue-"] { background: rgba($play, 0.12); color: $play; }
+  &[class*="clip-"] { background: rgba($play, 0.12); color: $play; }
 }
-.mcue-hint { margin: 10px 2px 0; }
-.mcue-problems {
+.mmonitor { display: block; width: 100%; margin-top: 10px; border: 1px solid $line-strong; border-radius: 5px; background: #000; }
+// Nine places in a small picture.
+.mplace-row { display: flex; gap: 12px; align-items: flex-start; margin-bottom: 8px; }
+.mplace {
+  flex: none;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  width: 96px;
+  height: 66px;
+  padding: 4px;
+  border: 1px solid $line-strong;
+  border-radius: 5px;
+  button {
+    display: grid;
+    place-items: center;
+    padding: 0;
+    border: 0;
+    border-radius: 3px;
+    background: transparent;
+    cursor: pointer;
+    &::after { content: ''; width: 8px; height: 6px; border-radius: 1px; background: $text-3; }
+    &:hover { background: rgba(255, 255, 255, 0.06); }
+    &:focus-visible { outline: 2px solid $accent; outline-offset: -1px; }
+    &.is-on::after { width: 14px; height: 9px; background: $accent; }
+  }
+}
+.mclip-hint { margin: 10px 2px 0; }
+.msound {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 10px;
+  > div { flex: 1; min-width: 0; }
+  strong { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: $mono; font-size: 11.5px; font-weight: 500; }
+}
+.msound-about { color: $text-2; font-size: 11px; line-height: 1.4; }
+.msound-list {
+  max-height: 260px;
+  margin: 8px 0 10px;
+  padding: 0;
+  overflow-y: auto;
+  border: 1px solid $line-strong;
+  border-radius: 6px;
+  list-style: none;
+  li { display: flex; align-items: center; gap: 2px; padding: 1px 4px; &.is-on { background: rgba($sound, 0.14); } }
+}
+.msound-pick {
+  flex: 1;
+  min-width: 0;
+  padding: 5px 6px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: $text;
+  font: inherit;
+  font-size: 11.5px;
+  text-align: left;
+  cursor: pointer;
+  &:hover { background: rgba(255, 255, 255, 0.06); }
+  &:focus-visible { outline: 2px solid $accent; outline-offset: -2px; }
+  span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: $mono; }
+  em { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; color: $text-2; font-style: normal; font-size: 11px; line-height: 1.35; }
+}
+.mclip-problems {
   margin: 10px 0 0;
   padding: 8px 10px;
   border: 1px solid rgba($rec, 0.4);
@@ -541,7 +607,7 @@ $gap: 12px;
   ul { margin: 0; padding-left: 16px; }
   li { line-height: 1.5; }
 }
-.mcue-fields { min-width: 0; margin: 0; padding: 0; border: 0; &:disabled { opacity: 0.55; } }
+.mclip-fields { min-width: 0; margin: 0; padding: 0; border: 0; &:disabled { opacity: 0.55; } }
 .mkeyhead-title { font-size: 13px; font-weight: 600; em { font-style: normal; color: $text-3; font-weight: 400; } }
 .mkeyhead-sub { font-family: $mono; font-size: 10.5px; color: $text-3; }
 
@@ -567,15 +633,6 @@ $gap: 12px;
     &.ease-#{$name} svg { color: $c; }
     &.ease-#{$name}.is-on { border-color: rgba($c, 0.7); background: rgba($c, 0.08); }
   }
-}
-
-.mprops {
-  display: grid;
-  grid-template-columns: 70px 1fr;
-  gap: 8px 10px;
-  margin: 0;
-  dt { color: $text-3; font-size: 11px; }
-  dd { margin: 0; color: $text; display: flex; align-items: center; gap: 6px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 }
 
 .mcode {
@@ -710,8 +767,8 @@ $gap: 12px;
 .mtransport-right { justify-content: flex-end; }
 .mtransport-center { display: flex; align-items: center; gap: 2px; }
 
-.mtrackname { display: flex; align-items: center; gap: 8px; min-width: 0; margin-left: 4px; }
-.mtrackname-label {
+.mseqname { display: flex; align-items: center; gap: 8px; min-width: 0; margin-left: 4px; }
+.mseqname-label {
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -729,8 +786,8 @@ $gap: 12px;
   white-space: nowrap;
   svg { flex: none; color: $text-3; opacity: 0; transition: opacity 0.12s; }
 }
-button.mtrackname-label { cursor: text; &:hover, &:focus-visible { background: $bg-raised; svg { opacity: 1; } } }
-.mtrackname-input {
+button.mseqname-label { cursor: text; &:hover, &:focus-visible { background: $bg-raised; svg { opacity: 1; } } }
+.mseqname-input {
   width: 200px;
   height: 26px;
   padding: 0 8px;
@@ -855,7 +912,7 @@ button.mtrackname-label { cursor: text; &:hover, &:focus-visible { background: $
   kbd { font-size: 9.5px; line-height: 13px; }
 }
 
-// The dock's top edge: drag it to make room for more lanes.
+// The dock's top edge: drag it to make room for more tracks.
 .mdock-size {
   position: absolute;
   top: 0;
@@ -883,7 +940,7 @@ button.mtrackname-label { cursor: text; &:hover, &:focus-visible { background: $
 
 // --- timeline ------------------------------------------------------------------------
 
-// Scrolls both ways, with the lane names and the ruler held in place.
+// Scrolls both ways, with the track names and the ruler held in place.
 $gutter: 176px; // GUTTER in Timeline.tsx
 
 .mtl {
@@ -931,6 +988,7 @@ $gutter: 176px; // GUTTER in Timeline.tsx
   padding: 0 4px;
   .mib { width: 22px; height: 22px; }
   .mbtn { height: 20px; padding: 0 7px; }
+  .mtl-snap { margin-right: auto; }
 }
 .mtl-label {
   gap: 7px;
@@ -943,7 +1001,7 @@ $gutter: 176px; // GUTTER in Timeline.tsx
   .mtl-toggle.is-active, .mtl-toggle:hover, .mtl-toggle:focus-visible { opacity: 1; }
   em { flex: none; margin-left: auto; font-style: normal; font-weight: 400; font-size: 10px; color: $text-3; font-family: $mono; }
 }
-.mtl-lane-name {
+.mtl-track-name {
   flex: 1;
   min-width: 0;
   align-self: stretch;
@@ -965,10 +1023,10 @@ $gutter: 176px; // GUTTER in Timeline.tsx
 .mtl-row.is-picked > .mtl-label { background: #1d2027; color: $text; }
 .mtl-row.is-held > .mtl-label { background: #262a33; color: $text; }
 .mtl-row.is-muted {
-  .mtl-lane-name { opacity: 0.5; }
-  .mtl-cue { opacity: 0.35; }
+  .mtl-track-name { opacity: 0.5; }
+  .mtl-clip { opacity: 0.35; }
 }
-.mtl-row.is-lane-locked .mtl-cue { cursor: pointer; }
+.mtl-row.is-track-locked .mtl-clip { cursor: pointer; }
 .mtl-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .mtl-swatch {
   width: 8px;
@@ -977,9 +1035,9 @@ $gutter: 176px; // GUTTER in Timeline.tsx
   border-radius: 2px;
   background: $ease-out;
   &.is-camera { background: $accent; }
-  &.is-look { background: #ff7fa6; }
-  &.is-picture { background: #ffb86b; }
-  &.is-scene { background: $play; }
+  &.is-overlay { background: #a8b0bf; }
+  &.is-effects { background: #d59bff; }
+  &.is-sound { background: $sound; }
 }
 
 .mtl-ruler {
@@ -1018,6 +1076,39 @@ $gutter: 176px; // GUTTER in Timeline.tsx
   overflow: hidden;
   pointer-events: none;
 }
+// The part that plays, from the in point to the out point.
+.mtl-range {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  background: rgba($accent, 0.2);
+  pointer-events: none;
+}
+.mtl-point {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 9px;
+  cursor: ew-resize;
+  z-index: 2;
+  border: 2px solid $accent;
+  &.is-in { border-right: 0; }
+  &.is-out { border-left: 0; margin-left: -9px; }
+  &:hover { background: rgba($accent, 0.45); }
+}
+.mtl-outside {
+  position: absolute;
+  top: 26px;
+  bottom: 0;
+  background: rgba(8, 9, 12, 0.5);
+}
+.mtl-box {
+  position: absolute;
+  z-index: 5;
+  border: 1px solid $play;
+  background: rgba($play, 0.15);
+  pointer-events: none;
+}
 .mtl-over-content { position: relative; height: 100%; }
 .mtl-end {
   position: absolute;
@@ -1032,7 +1123,7 @@ $gutter: 176px; // GUTTER in Timeline.tsx
   flex: 1;
   min-width: 0;
   overflow: hidden;
-  cursor: text;
+  cursor: default;
   .mtl.is-locked & { cursor: default; }
   &.is-camera { height: 58px; }
 }
@@ -1046,7 +1137,7 @@ $gutter: 176px; // GUTTER in Timeline.tsx
   font-size: 11.5px;
 }
 
-.mtl-clip {
+.mtl-shot {
   position: absolute;
   top: 9px;
   bottom: 9px;
@@ -1057,8 +1148,85 @@ $gutter: 176px; // GUTTER in Timeline.tsx
     linear-gradient(180deg, rgba($accent, 0.2), rgba($accent, 0.08));
   transition: border-color 0.15s, background 0.15s;
   &.is-active { border-color: rgba($accent, 0.75); background: linear-gradient(180deg, rgba($accent, 0.3), rgba($accent, 0.12)); }
+  padding: 0;
+  font: inherit;
+  text-align: left;
+  overflow: hidden;
+  cursor: pointer;
+  &:hover { border-color: rgba($accent, 0.75); }
+  &.is-selected { border-color: #fff; box-shadow: inset 0 0 0 1px #fff; }
+  &.is-moving { z-index: 4; opacity: 0.75; cursor: grabbing; }
+  // Solid: made longer, it covers the shot before it.
+  &.is-trimming { z-index: 2; background: #40351f; }
 }
-.mtl-clip-label {
+// The end of a shot or clip, to drag for its length.
+.mtl-edge {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 8px;
+  cursor: ew-resize;
+  &.is-start { left: 0; }
+  &.is-end { right: 0; }
+  &:hover { background: rgba(255, 255, 255, 0.45); }
+}
+// How the shot before gives way to this one, over the start of the shot.
+.mtl-transition {
+  position: absolute;
+  top: 9px;
+  bottom: 9px;
+  padding: 0;
+  overflow: hidden;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  border: 1px solid rgba(255, 255, 255, 0.45);
+  border-radius: 4px;
+  background: rgba(#0b1017, 0.55);
+  svg { position: absolute; inset: 0; width: 100%; height: 100%; fill: rgba($accent, 0.32); }
+  &:hover { border-color: rgba(255, 255, 255, 0.75); }
+  &.is-selected { border-color: #fff; box-shadow: 0 0 0 1px #fff; }
+  &.is-idle { border-style: dashed; opacity: 0.6; }
+  &:focus-visible { outline: 2px solid $play; outline-offset: 1px; }
+}
+.mtl-transition-label {
+  position: absolute;
+  top: 3px;
+  left: 6px;
+  font-size: 10px;
+  font-weight: 600;
+  color: #fff;
+  white-space: nowrap;
+  pointer-events: none;
+}
+// Where a held shot would go.
+.mtl-drop {
+  position: absolute;
+  top: 2px;
+  bottom: 2px;
+  width: 4px;
+  margin-left: -2px;
+  border-radius: 2px;
+  background: $play;
+  pointer-events: none;
+  z-index: 5;
+}
+// Filmed by the game's own camera: it has no keys.
+.mtl-shot.is-game {
+  border-style: dashed;
+  background: rgba($play, 0.12);
+  &.is-active { background: rgba($play, 0.2); }
+}
+.mtl-shot-game {
+  position: absolute;
+  bottom: 4px;
+  left: 8px;
+  font-size: 10px;
+  color: $text-2;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.mtl-shot-label {
   position: absolute;
   top: 3px;
   left: 8px;
@@ -1106,8 +1274,20 @@ $gutter: 176px; // GUTTER in Timeline.tsx
   z-index: 1;
 }
 
-.mtl-cue {
+// How long a clip lasts, behind its name.
+.mtl-clip-bar {
   position: absolute;
+  left: -2px;
+  top: -1px;
+  bottom: -1px;
+  border-radius: 2px 4px 4px 2px;
+  background: var(--mtl-clip, rgba($play, 0.3));
+  z-index: -1;
+  pointer-events: none;
+}
+.mtl-clip {
+  position: absolute;
+  box-sizing: border-box;
   top: 6px;
   display: inline-flex;
   align-items: center;
@@ -1126,13 +1306,38 @@ $gutter: 176px; // GUTTER in Timeline.tsx
   &:active { cursor: grabbing; }
   .mtl.is-locked & { cursor: pointer; }
   &.is-selected { box-shadow: 0 0 0 1.5px #fff; z-index: 3; }
-  @each $name, $c in (walkTo: $ease-out, move: $ease-out, anim: $ease-smooth, flourish: #7fc8ff, face: $ease-in, timeScale: #ffb86b, fade: #a8b0bf, letterbox: $accent, filter: #d59bff, focus: #6fd6c9, lookAtTag: #ff7fa6) {
-    &.cue-#{$name} { border-color: rgba($c, 0.35); border-left-color: $c; background: rgba($c, 0.1); }
+  @each $name, $c in (walkTo: $ease-out, move: $ease-out, anim: $ease-smooth, flourish: #7fc8ff, face: $ease-in, speed: #ffb86b, title: #f2d27a, image: #f2d27a, solid: #a8b0bf, bars: #a8b0bf, filter: #d59bff, sound: $sound, gameSound: $sound, attack: #ff8f7f, cast: #7fc8ff, use: #6fd6c9, conversation: $play, script: $play) {
+    &.clip-#{$name} { border-color: rgba($c, 0.35); border-left-color: $c; background: rgba($c, 0.1); --mtl-clip: #{rgba($c, 0.3)}; }
   }
 }
-.mtl-cue.is-invalid { border-style: dashed; border-color: rgba($rec, 0.7); border-left: 2px solid $rec; background: rgba($rec, 0.1); }
-.mtl-cue-name { font-weight: 600; }
-.mtl-cue-detail { max-width: 150px; overflow: hidden; text-overflow: ellipsis; color: $text-2; font-family: $mono; font-size: 10px; }
+.mtl-clip.is-timed {
+  overflow: hidden;
+  .mtl-clip-detail { max-width: none; }
+}
+.mtl-clip.is-invalid { border-style: dashed; border-color: rgba($rec, 0.7); border-left: 2px solid $rec; background: rgba($rec, 0.1); }
+// How loud a sound is along the clip, behind its name.
+.mtl-wave {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  color: rgba($sound, 0.42);
+  z-index: -1;
+  pointer-events: none;
+}
+// A clip's fades: the corner above the slope is what is not there yet.
+.mtl-fade {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  background: rgba(8, 9, 12, 0.6);
+  z-index: -1;
+  pointer-events: none;
+  &.is-in { left: 0; clip-path: polygon(0 0, 100% 0, 0 100%); }
+  &.is-out { right: 0; clip-path: polygon(0 0, 100% 0, 100% 100%); }
+}
+.mtl-clip-name { font-weight: 600; }
+.mtl-clip-detail { max-width: 150px; overflow: hidden; text-overflow: ellipsis; color: $text-2; font-family: $mono; font-size: 10px; }
 
 .mtl-hover {
   position: absolute;
@@ -1151,6 +1356,29 @@ $gutter: 176px; // GUTTER in Timeline.tsx
     font-family: $mono;
     font-size: 9.5px;
     color: $text-2;
+  }
+}
+
+.mtl-guide {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 0;
+  border-left: 1px dashed rgba(255, 255, 255, 0.5);
+  pointer-events: none;
+  z-index: 6;
+  &.is-snapped { border-left: 1px solid $accent; }
+  span {
+    position: absolute;
+    top: 3px;
+    left: 5px;
+    padding: 1px 5px;
+    border-radius: 3px;
+    background: rgba(0, 0, 0, 0.85);
+    font-family: $mono;
+    font-size: 10px;
+    color: $text;
+    white-space: nowrap;
   }
 }
 
@@ -1414,13 +1642,6 @@ $gutter: 176px; // GUTTER in Timeline.tsx
 
 .mstate.is-idle.is-cam-fly { color: $play; background: rgba($play, 0.12); }
 
-.mafterkey {
-  align-items: center;
-  margin-top: 8px;
-  .mfield-label { flex: none; margin-right: 4px; }
-  .mseg { flex: 1; }
-}
-
 .msteps {
   margin: 10px 0 14px;
   padding: 0 0 0 18px;
@@ -1532,20 +1753,46 @@ $gutter: 176px; // GUTTER in Timeline.tsx
 }
 .mmap-body {
   position: relative;
+  display: flex;
   flex: 1;
   min-height: 0;
   background: $bg-inset;
 }
 .mmap-canvas {
   display: block;
-  width: 100%;
+  flex: 1;
+  min-width: 0;
   height: 100%;
   touch-action: none;
+}
+.mheight {
+  flex: none;
+  border-left: 1px solid $line;
+  touch-action: none;
+  user-select: none;
+}
+.mheight-mark { stroke: $line; }
+.mheight-label { fill: $text-3; font-size: 9.5px; font-family: $mono; }
+.mheight-person {
+  line { stroke: $text-2; stroke-dasharray: 2 3; }
+  rect { fill: $text-2; }
+}
+.mheight-head { stroke: $play; }
+.mheight-view { stroke: $ok; }
+.mheight-key {
+  cursor: ns-resize;
+  outline: none;
+  circle { fill: $accent; }
+  .mheight-hit { fill: transparent; }
+  text { fill: $accent-ink; font-size: 9px; font-weight: 600; pointer-events: none; }
+  &.is-picked circle:not(.mheight-hit) { fill: #fff; }
+  &.is-locked { cursor: pointer; }
+  &:focus-visible .mheight-hit { stroke: $play; stroke-width: 1.5; }
 }
 .mmap-empty {
   position: absolute;
   left: 0;
-  right: 0;
+  right: 76px;
   top: 10px;
   margin: 0;
   text-align: center;
@@ -1563,3 +1810,53 @@ $gutter: 176px; // GUTTER in Timeline.tsx
   overflow: hidden;
   text-overflow: ellipsis;
 }
+
+// --- menus and capture settings ---------------------------------------------------
+
+.mmenu {
+  position: fixed;
+  z-index: 6;
+  min-width: 190px;
+  max-width: 300px;
+  max-height: calc(100vh - 16px);
+  overflow-y: auto;
+  padding: 5px;
+  border-radius: 8px;
+  border: 1px solid $line-strong;
+  background: #1b1e25;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.5);
+  pointer-events: auto;
+}
+.mmenu-heading { padding: 5px 9px 4px; color: $text-2; font-size: 11px; }
+.mmenu-line { height: 1px; margin: 5px 4px; background: $line; }
+.mmenu-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 28px;
+  padding: 0 9px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  text-align: left;
+  cursor: default;
+  // The pointer moves the focus, so there is only ever one highlight.
+  &:focus, &.is-open { outline: none; background: rgba(255, 255, 255, 0.1); }
+  &:disabled { opacity: 0.4; }
+  &.is-danger { color: #ff9c94; &:focus { background: rgba($rec, 0.18); } }
+  > svg { flex: none; color: $text-2; }
+}
+.mmenu-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mmenu-check { display: grid; place-items: center; flex: none; width: 12px; color: $accent; }
+
+.mpane.mcapture {
+  top: auto;
+  right: $gap;
+  bottom: calc(#{$dock-h} + #{$gap * 2});
+  z-index: 5;
+  max-height: calc(100vh - #{$dock-h} - #{$gap * 3});
+  background: #15181e;
+}
+.mcapture .mpane-body { padding-top: 14px; padding-bottom: 14px; }
+.mtakes-note { margin: 10px 2px; }

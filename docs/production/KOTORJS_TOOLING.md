@@ -27,24 +27,25 @@ These are hard constraints in every brief:
 
 | Need | KotOR.js control |
 |---|---|
-| Location | `travel(track)` / `loadPreset(name, {travel:true})`, or load a save at the right moment (`KotOR.SaveGame.saves[i].load()`, with `ModuleLoadCoordinator.skipAutoSave = true`) |
-| Subject placement | `mark` (PC position, facing, chase-camera facing, `equip` props); `move` / `walkTo` / `face` cues on any tag (`tag#n` for duplicates) |
-| Action | `attack`, `cast` (spells.2da row, no Force cost), `use` (doors, placeables), `anim`, `flourish`, `script`, `conversation` cues |
-| Time | `timeScale` cue (world only; the camera stays real time) |
-| Repeatability | Scripted camera (`camera: "track"`) and scripted cues repeat exactly; AI combat does not. Plan combat as single played takes (`camera: "game"`), not matched pairs |
+| Location | `travel(sequence)` / `loadPreset(name, {travel:true})`, or load a save at the right moment (`KotOR.SaveGame.saves[i].load()`, with `ModuleLoadCoordinator.skipAutoSave = true`) |
+| Subject placement | `mark` (PC position, facing, chase-camera facing, `equip` props); `move` / `walkTo` / `face` clips on the track of any tag (`tag#n` for duplicates) |
+| Action | `attack`, `cast` (spells.2da row, no Force cost), `use` (doors, placeables), `anim`, `flourish`, `script`, `conversation` clips on an actor's track |
+| Time | `speed` clip on an effects track (world only; the camera stays real time) |
+| Repeatability | A sequence's own shots and scripted clips repeat exactly; AI combat does not. Plan combat as single played takes (shots with `camera: "game"`), not matched pairs |
 | Scouting | `evaluate_script` to read positions, tags and hostiles; `scrub(t)` + screenshot to check framing before recording |
 
-Before committing to a plan, scout with real reads and screenshots, not coordinates from memory. Cutscene cameras take over `camera: "game"` takes, so pick saves where no conversation fires (or set `skipConversations`).
+Before committing to a plan, scout with real reads and screenshots, not coordinates from memory. Cutscene cameras take over `camera: "game"` shots, so pick saves where no conversation fires (or set `skipConversations`).
 
 ## Camera operator → how shots are made and checked
 
 - **Paths:**
-  - The `cameraKeys` interpolate with centripetal Catmull-Rom, eased per key segment.
+  - A shot's `keys` interpolate with centripetal Catmull-Rom, eased per key segment.
   - Per-key `inOut` easing on interior keys causes the slow-and-surge the guide warns about. For a single sweep, build it with `MachinimaShots` (`dolly`, `orbit`, `crane`, `flyThrough`), which ease the move as a whole.
 - **Look:**
   - `look.tag` aims 1.5 m above the object's origin.
   - Quaternion keys slerp.
-  - A `lookAtTag` cue blends tracking on and off.
+  - A shot's `aim` keeps the camera on an object for the whole shot.
+  - A shot's `transition` dissolves, dips, wipes or pushes in from the shot before, with both cameras live. It is drawn into the take, so leave it out of takes that will be cut together in an edit.
 - **Output:**
   - `options.resolution: [3840, 2160]` with `frameStep: true` renders every frame at exactly 1/fps of game time, encoded as VP9 IVF.
   - This is **frame-stepped footage**: smooth at 4K with everything on, but slower than real time to make.
@@ -52,8 +53,8 @@ Before committing to a plan, scout with real reads and screenshots, not coordina
   - Never present it as a real-time performance demonstration. Disclose it if a viewer could take it as one.
 - **Validate takes:** a contact sheet (sampled frames) checks composition. For motion and timing, inspect consecutive frames around the key action and cut points, and confirm 3840×2160 with `ffprobe`. A still does not prove smooth motion.
 - **Cursor:** takes don't draw the cursor (`options.cursor`), but it still acts. Park it mid-screen on an empty spot, never off-screen: within 2% of the left or right edge it turns the camera, as in retail, and the chase/combat camera spins for the whole take.
-- **Combat camera:** played fights use the retail combat camera, which re-aims at each new attack target. For a steady fight, use a track camera (`camera: 'track'`) on a slow orbit or dolly.
-- **Handles:** record roughly 1–3 s before and after the action. Played takes start on "go", so give the action at least 0.2–0.5 s before the first cue.
+- **Combat camera:** played fights use the retail combat camera, which re-aims at each new attack target. For a steady fight, use a shot of your own on a slow orbit or dolly.
+- **Handles:** record roughly 1–3 s before and after the action. Played takes start on "go", so give the action at least 0.2–0.5 s before the first clip.
 - **Known engine traps found while filming:**
   - Saved games restore a lightsaber already lit.
   - Cutscene cameras hijack game-camera takes.
@@ -66,12 +67,14 @@ Before committing to a plan, scout with real reads and screenshots, not coordina
   - Takes are logged by ID (`NN-place-subject[-A|-B]`); the raw IVFs live under the project's `raw/` folder.
   - A/B (Original/Enhanced) passes of a scripted track match frame for frame. That is what makes the before/after wipes truthful.
 - **The cut:** it is a reproducible Python recipe (FFmpeg filter graphs) that lists each source in/out, captions, and the music bed. Re-render from the raw sources; don't re-encode exports.
+- **Titles and watermark:** the studio draws both into the take (an overlay track; see `docs/machinima.md`). Leave them out of a take that will be cut with others, and add them once in the edit instead.
 - **Titles:** location lower-thirds must be readable over both halves of a before/after, from the start of the shot.
 - **Music:** the bed is the game's own audio (currently the credits theme). Using it in KotOR.js footage is fair use, so it needs no licensing check.
 - **Sound:**
   - Each frame-stepped take has its own engine sound (the WAV beside the IVF): hits, blaster fire, saber hums, voices, ambience, area music and reverb, all in sync.
   - Mux each take's WAV with its IVF before trimming. A take's audio and video cut together, so J/L cuts and sound-led cut points work.
-  - Area and battle music arrive in each take mid-track. Duck or cut them under a music bed, rather than letting the track restart at every cut.
+  - Area and battle music arrive in each take mid-track. Duck or cut them under a music bed, rather than letting the track restart at every cut. A `gameSound` clip in the sequence (`"music": 0`) leaves it out of the take altogether.
+  - The studio can also lay music, effects and voice lines from the game under a take (a sound track; see `docs/machinima.md`). For a take that will be cut with others, add the music bed in the edit instead.
 
 ## Reviewer → what can actually be checked here
 

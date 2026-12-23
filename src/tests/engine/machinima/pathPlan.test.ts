@@ -1,11 +1,12 @@
 /**
- * The camera track from above: path samples, cuts, key headings and the
+ * The camera's path from above: path samples, cuts, key headings and the
  * walkable floor, for the studio's map.
  * @jest-environment node
  */
 import { describe, expect, it } from '@jest/globals';
 import { Quaternion, Vector3 } from '@math';
-import { boundsOf, floorTriangles, headingOf, horizontalFov, keyHeading, samplePath, turnKeyTo } from '@engine/machinima/pathPlan';
+import { make, shot } from './fixtures';
+import { boundsOf, floorTriangles, floorUnder, headingOf, heightRange, horizontalFov, keyHeading, samplePath, turnKeyTo } from '@engine/machinima/pathPlan';
 
 const level = (yawDeg: number): [number, number, number, number] => {
   // A level camera turned yawDeg from facing +x: it looks down its -z, so start from a look along +x.
@@ -21,12 +22,12 @@ const key = (t: number, x: number, y: number, extra: Record<string, unknown> = {
 describe('samplePath', () => {
   it('has nothing to draw with fewer than two keys', () => {
     expect(samplePath(null)).toEqual([]);
-    expect(samplePath({ version: 1, name: 'a', cameraKeys: [key(0, 0, 0)] } as any)).toEqual([]);
+    expect(samplePath(make({ shots: [shot(3, [key(0, 0, 0)])] }))).toEqual([]);
   });
 
   it('runs from each key to the next, ending on the keys', () => {
-    const track = { version: 1, name: 'a', cameraKeys: [key(0, 0, 0), key(2, 10, 0), key(4, 10, 10)] } as any;
-    const segments = samplePath(track);
+    const sequence = make({ shots: [shot(4, [key(0, 0, 0), key(2, 10, 0), key(4, 10, 10)])] });
+    const segments = samplePath(sequence);
     expect(segments).toHaveLength(2);
     const [first, second] = segments;
     expect(first.jump).toBe(false);
@@ -38,9 +39,9 @@ describe('samplePath', () => {
   });
 
   it('marks a cut and a Hold key as a jump', () => {
-    const cut = { version: 1, name: 'a', cameraKeys: [key(0, 0, 0), key(2, 5, 0), key(2, 20, 20), key(4, 25, 20)] } as any;
+    const cut = make({ shots: [shot(2, [key(0, 0, 0), key(2, 5, 0)]), shot(2, [key(0, 20, 20), key(2, 25, 20)])] });
     expect(samplePath(cut).map((s) => s.jump)).toEqual([false, true, false]);
-    const hold = { version: 1, name: 'a', cameraKeys: [key(0, 0, 0, { ease: 'hold' }), key(2, 5, 0)] } as any;
+    const hold = make({ shots: [shot(2, [key(0, 0, 0, { ease: 'hold' }), key(2, 5, 0)])] });
     expect(samplePath(hold)[0]).toMatchObject({ jump: true, points: [0, 0, 5, 0] });
   });
 });
@@ -89,6 +90,38 @@ describe('floor and bounds', () => {
     expect(b).toEqual({ minX: -3, minY: 2, maxX: 1, maxY: 5 });
     expect(boundsOf([10, -1], b)).toEqual({ minX: -3, minY: -1, maxX: 10, maxY: 5 });
     expect(boundsOf([])).toBeUndefined();
+  });
+});
+
+describe('floorUnder', () => {
+  const plane = (z: number, walk = true) => ({ collisionManager: { walkmesh: {
+    vertices: [{ x: 0, y: 0, z }, { x: 4, y: 0, z }, { x: 0, y: 4, z: z + 2 }], faces: [{ a: 0, b: 1, c: 2, walk }],
+  } } });
+
+  it('finds the nearest walkable floor below a point, on a slope too', () => {
+    const rooms = [plane(0), plane(5), plane(3, false)] as any;
+    expect(floorUnder(rooms, 1, 0, 4)).toBeCloseTo(0);
+    expect(floorUnder(rooms, 1, 0, 9)).toBeCloseTo(5);
+    expect(floorUnder(rooms, 1, 2, 4)).toBeCloseTo(1);
+  });
+
+  it('has none beside the floor or under it', () => {
+    expect(floorUnder([plane(0)] as any, 5, 5, 4)).toBeUndefined();
+    expect(floorUnder([plane(0)] as any, 1, 0, -3)).toBeUndefined();
+  });
+});
+
+describe('heightRange', () => {
+  it('holds every height with room round it, however few there are', () => {
+    for (const heights of [[2], [-3, 14], [100, 101]]) {
+      const { min, max, step } = heightRange(heights);
+      expect(min).toBeLessThanOrEqual(Math.min(...heights));
+      expect(max).toBeGreaterThanOrEqual(Math.max(...heights));
+      expect(max - min).toBeGreaterThanOrEqual(5);
+      expect(step).toBeGreaterThan(0);
+    }
+    expect(Number.isFinite(heightRange([]).min)).toBe(true);
+    expect(heightRange([NaN, 4]).max).toBeGreaterThanOrEqual(4);
   });
 });
 

@@ -1,11 +1,12 @@
 import { Matrix4, Quaternion, Vector3 } from "@math";
-import { DEFAULT_FOV, type CameraKey, type EaseName, type MachinimaCue, type MachinimaTrack, type Vec3Tuple } from "@engine/machinima/MachinimaTrack";
+import { DEFAULT_FOV, type CameraKey, type CameraLook, type EaseName, type ActorClip, type ActorTrack, type CameraShot, type MachinimaSequence, type TagAim, type Vec3Tuple } from "@engine/machinima/MachinimaSequence";
+import { isGameShot, shotAt, shotRanges } from "@engine/machinima/sequenceShots";
 
 /**
- * Where a machinima camera is at a time on its track. Pure: tags are looked up
+ * Where a machinima camera is at a time in its sequence. Pure: tags are looked up
  * through the resolver passed in, so this runs (and is tested) without the game.
  *
- * @file trackEval.ts
+ * @file cameraEval.ts
  * @license {@link https://www.gnu.org/licenses/gpl-3.0.txt|GPLv3}
  */
 
@@ -16,14 +17,10 @@ export interface CameraPose {
   position: Vector3;
   quaternion: Quaternion;
   fov: number;
-  /** Index of the key the time falls after. */
-  segment: number;
 }
 
-/** A lookAtTag cue in force: aim at `point` with this much weight (0 = the keys' aim, 1 = the cue's). */
-export interface LookOverride {
-  point: Vector3;
-  weight: number;
+export function newPose(): CameraPose {
+  return { position: new Vector3(), quaternion: new Quaternion(), fov: DEFAULT_FOV };
 }
 
 export const WORLD_UP = Object.freeze(new Vector3(0, 0, 1));
@@ -84,7 +81,7 @@ export function catmullRom(p0: Vector3, p1: Vector3, p2: Vector3, p3: Vector3, u
   );
 }
 
-/** Keys `i` and `i + 1` share a time: the track cuts there instead of moving. */
+/** Keys `i` and `i + 1` share a time: the camera jumps there instead of moving. */
 export function isCut(keys: readonly CameraKey[], i: number): boolean {
   const next = keys[i + 1];
   return !!next && next.t - keys[i].t <= 1e-6;
@@ -102,7 +99,7 @@ const FORWARD = Object.freeze(new Vector3(0, 0, -1));
 const ROLL_AXIS = Object.freeze(new Vector3(0, 0, 1));
 
 /** The point a key aims at; rotation-only keys aim a fixed distance ahead of their position. */
-export function keyAimPoint(key: CameraKey, resolve: TagResolver | undefined, out: Vector3): Vector3 | undefined {
+export function keyAimPoint(key: Pick<CameraKey, 'pos' | 'look'>, resolve: TagResolver | undefined, out: Vector3): Vector3 | undefined {
   const look = key.look as Record<string, unknown>;
   if ('point' in look) return v3(look.point as Vec3Tuple, out);
   if ('quat' in look) {
@@ -111,14 +108,18 @@ export function keyAimPoint(key: CameraKey, resolve: TagResolver | undefined, ou
     return out.copy(FORWARD).applyQuaternion(tmpQuat).multiplyScalar(QUAT_AIM_DISTANCE).add(v3(key.pos, tmpB));
   }
   if ('tag' in look) {
-    const found = resolve?.(look.tag as string);
-    if (!found) return undefined;
-    out.copy(found);
-    const offset = look.offset as Vec3Tuple | undefined;
-    if (offset) { out.x += offset[0]; out.y += offset[1]; out.z += offset[2]; }
-    return out;
+    return tagPoint(look as unknown as TagAim, resolve, out);
   }
   return undefined;
+}
+
+/** The point an aim at an object comes to, or undefined when it is not here. */
+function tagPoint(aim: TagAim, resolve: TagResolver | undefined, out: Vector3): Vector3 | undefined {
+  const found = resolve?.(aim.tag);
+  if (!found) return undefined;
+  out.copy(found);
+  if (aim.offset) { out.x += aim.offset[0]; out.y += aim.offset[1]; out.z += aim.offset[2]; }
+  return out;
 }
 
 /** Rotation for a camera at `eye` looking at `target`, Z up (looking straight up or down still turns cleanly). */
@@ -130,34 +131,65 @@ export function lookRotation(eye: Vector3, target: Vector3, out: Quaternion): Qu
 
 const aimA = new Vector3();
 const aimB = new Vector3();
+const round = (n: number, places: number) => Math.round(n * 10 ** places) / 10 ** places;
+
+/** The way a key looks now, as a fixed rotation or a point; null when it follows an object that is not here. */
+export function settledLook(key: Pick<CameraKey, 'pos' | 'look'>, as: 'quat' | 'point', resolve?: TagResolver): CameraLook | null {
+  if (as in key.look) return key.look;
+  const at = keyAimPoint(key, resolve, new Vector3());
+  if (!at) return null;
+  if (as === 'point') return { point: [round(at.x, 3), round(at.y, 3), round(at.z, 3)] };
+  const q = lookRotation(new Vector3(...key.pos), at, new Quaternion());
+  return { quat: [round(q.x, 5), round(q.y, 5), round(q.z, 5), round(q.w, 5)] };
+}
+
 const quatA = new Quaternion();
 const quatB = new Quaternion();
 
+/** The move a shot is in at `t` seconds from its start: from key `i` to the next, `u` of the way (eased). */
+export interface CameraMove { i: number; a: CameraKey; b?: CameraKey; u: number }
+
+export function cameraMove(shot: CameraShot, t: number): CameraMove {
+  const i = segmentIndex(shot.keys, t);
+  const a = shot.keys[i];
+  const b = shot.keys[i + 1];
+  const span = b ? b.t - a.t : 0;
+  return { i, a, b, u: b && span > 1e-9 ? ease(a.ease, (t - a.t) / span) : 0 };
+}
+
 /**
- * The camera's pose at time `t` (clamped to the keys). `lastAim` carries the
- * previous frame's aim for tags that cannot be found this frame.
+ * The camera's pose at time `t`, from the keys of the shot on screen: it holds
+ * still before the first and after the last. Null when the game's own camera
+ * films that shot, or there is no shot.
  */
 export function evaluateCamera(
-  track: MachinimaTrack,
+  sequence: Pick<MachinimaSequence, 'tracks' | 'interp'>,
   t: number,
   resolve?: TagResolver,
-  override?: LookOverride,
-  out: CameraPose = { position: new Vector3(), quaternion: new Quaternion(), fov: DEFAULT_FOV, segment: 0 },
-): CameraPose {
-  const keys = track.cameraKeys;
-  const i = segmentIndex(keys, t);
-  const a = keys[i];
-  const b = keys[i + 1];
-  const span = b ? b.t - a.t : 0;
-  const u = b && span > 1e-9 ? ease(a.ease, (t - a.t) / span) : 0;
-  out.segment = i;
+  out: CameraPose = newPose(),
+): CameraPose | null {
+  const range = shotAt(shotRanges(sequence), t);
+  return range ? evaluateShot(sequence, range.shot, t - range.start, resolve, out) : null;
+}
+
+/** The camera's pose `into` seconds into a shot. Past its length it carries on, as it does under a transition. */
+export function evaluateShot(
+  sequence: Pick<MachinimaSequence, 'interp'>,
+  shot: CameraShot,
+  into: number,
+  resolve?: TagResolver,
+  out: CameraPose = newPose(),
+): CameraPose | null {
+  if (isGameShot(shot) || !shot.keys.length) return null;
+  const { keys } = shot;
+  const { i, a, b, u } = cameraMove(shot, into);
 
   // Position.
   if (!b || u <= 0) {
     v3(a.pos, out.position);
   } else if (u >= 1) {
     v3(b.pos, out.position);
-  } else if (track.interp === 'linear') {
+  } else if (sequence.interp === 'linear') {
     out.position.lerpVectors(v3(a.pos, tmpA), v3(b.pos, tmpB), u);
   } else {
     const p1 = keyPosition(keys, i, new Vector3());
@@ -175,9 +207,12 @@ export function evaluateCamera(
   out.fov = fovA + (fovB - fovA) * u;
 
   // Rotation: two rotation-only keys slerp; anything else blends aim points and looks at the blend.
+  const held = shot.aim ? tagPoint(shot.aim, resolve, aimA) : undefined;
   const lookA = a.look as Record<string, unknown>;
   const lookB = (b?.look ?? a.look) as Record<string, unknown>;
-  if ('quat' in lookA && 'quat' in lookB && !override?.weight) {
+  if (held) {
+    lookRotation(out.position, held, out.quaternion);
+  } else if ('quat' in lookA && 'quat' in lookB) {
     const qa = lookA.quat as number[];
     const qb = lookB.quat as number[];
     quatA.set(qa[0], qa[1], qa[2], qa[3]).normalize();
@@ -189,9 +224,6 @@ export function evaluateCamera(
     let aim: Vector3 | undefined;
     if (pa && pb) aim = pa.lerp(pb, u);
     else aim = pa ?? pb;
-    if (override && override.weight > 0) {
-      aim = aim ? aim.lerp(override.point, Math.min(1, override.weight)) : aimA.copy(override.point);
-    }
     if (aim) lookRotation(out.position, aim, out.quaternion);
   }
 
@@ -201,13 +233,13 @@ export function evaluateCamera(
   return out;
 }
 
-/** Indices of cues with prevT < cue.t ≤ t, in order (none when time went backwards). */
-export function cuesDue(cues: readonly MachinimaCue[] | undefined, prevT: number, t: number): number[] {
-  const due: number[] = [];
-  if (!cues || t < prevT) return due;
-  for (let i = 0; i < cues.length; i++) {
-    const ct = cues[i].t;
-    if (ct > prevT && ct <= t) due.push(i);
+/** What actors start doing after `prevT` and by `t`, in time order (nothing when time went backwards). Muted tracks are skipped. */
+export function clipsDue(sequence: Pick<MachinimaSequence, 'tracks'>, prevT: number, t: number): Array<{ track: ActorTrack; clip: ActorClip }> {
+  const due: Array<{ track: ActorTrack; clip: ActorClip }> = [];
+  if (t < prevT) return due;
+  for (const track of sequence.tracks) {
+    if (track.kind !== 'actor' || track.muted) continue;
+    for (const clip of track.clips) if (clip.t > prevT && clip.t <= t) due.push({ track, clip });
   }
-  return due;
+  return due.sort((a, b) => a.clip.t - b.clip.t);
 }

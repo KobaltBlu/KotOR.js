@@ -1,4 +1,4 @@
-import { BufferUsage, ShaderStage, Texture, TextureUsage, type PostEffect, type PostEffectTarget } from "@gpu";
+import { BufferUsage, ShaderStage, Texture, TextureUsage, ViewHistory, type TwoViews, type PostEffect, type PostEffectTarget } from "@gpu";
 import speedBlurSource from "@engine/render/gpu/shaders/odysseySpeedBlur.wgsl";
 
 /** History buffer size (the 128² pbuffer); upsampling it is what smears. */
@@ -12,7 +12,7 @@ export const SPEED_BLUR_DEFAULT_RATIO = 0.75;
  * is copied back down into it. The first frame after enabling only seeds the
  * history; disabling drops it.
  */
-export class GpuSpeedBlur implements PostEffect {
+export class GpuSpeedBlur implements PostEffect, TwoViews {
   readonly stage = 'scene' as const;
   ratio = SPEED_BLUR_DEFAULT_RATIO;
   private active = false;
@@ -29,6 +29,7 @@ export class GpuSpeedBlur implements PostEffect {
   private mixGroup: GPUBindGroup | null = null;
   private historyGroup: GPUBindGroup | null = null;
   private generation = -1;
+  readonly views = new ViewHistory(this, () => ({ history: null, copy: null, mixGroup: null, historyGroup: null, generation: -1, hasHistory: false }));
 
   constructor(private readonly device: GPUDevice) {
     const texture = (binding: number): GPUBindGroupLayoutEntry => ({ binding, visibility: ShaderStage.FRAGMENT, texture: { sampleType: 'float' } });
@@ -71,6 +72,7 @@ export class GpuSpeedBlur implements PostEffect {
   dispose(): void {
     this.history?.dispose();
     this.copy?.dispose();
+    this.views.release();
     this.params.destroy();
   }
 

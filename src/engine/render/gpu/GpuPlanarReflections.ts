@@ -610,14 +610,17 @@ export class GpuPlanarReflections {
 
   /**
    * Before the frame: pick the visible water nearest `camera`, draw its
-   * reflection, and point the water in that plane to it.
+   * reflection, and point the water in that plane to it. A frame of two
+   * cameras calls it before each: for the `first` it takes all glass as
+   * showing (what hides glass is only known for the camera on screen), and
+   * the `second` adds its views to the first's.
    */
-  update(renderer: Renderer, camera: GPUCamera, visible: ReadonlySet<string | number> | undefined, width: number, height: number): void {
+  update(renderer: Renderer, camera: GPUCamera, visible: ReadonlySet<string | number> | undefined, width: number, height: number, turn: 'only' | 'first' | 'second' = 'only'): void {
     const planes = this.enabled ? pickWaterPlanes(this.surfaces, camera, visible) : [];
     this.planes = planes;
     this.frame++;
     this.syncSplits();
-    const glass = this.glassPlanes > 0 ? this.glassSurfaces().filter((surface) => glassShows(surface.mesh!, renderer.occlusion, this.glassSeen, this.frame)) : [];
+    const glass = this.glassPlanes > 0 ? this.glassSurfaces().filter((surface) => glassShows(surface.mesh!, turn === 'first' ? null : renderer.occlusion, this.glassSeen, this.frame)) : [];
     const glassPlanes = glass.length ? pickGlassPlanes(glass, camera, visible, this.glassPlanes) : [];
     this.glassPlanesDrawn = glassPlanes.length;
     const now = (typeof performance !== 'undefined' ? performance.now() : Date.now()) / 1000;
@@ -630,7 +633,7 @@ export class GpuPlanarReflections {
     const unmatched: { target: Texture; materials: Mesh['material'][] }[] = [];
     let index = 0;
     // The views drawn now keep what they see drawn next frame, on screen or not.
-    ReflectionViews.clear();
+    if (turn !== 'second') ReflectionViews.clear();
     const reflect = (surfaces: readonly WaterSurface[], plane: WaterPlane, isGlass: boolean): void => {
       const materials: Mesh['material'][] = [];
       // The reflection shows what the glass or water sees, not the player's
