@@ -21,7 +21,7 @@ import {
 } from "@engine/machinima/MachinimaSequence";
 import { CLIP_KIND, clipInSeconds, clipLength, defaultClip, isSpan } from "@engine/machinima/clips";
 import { focusLook, shotFocus } from "@engine/machinima/focus";
-import { shotViews, transitionSide, type ShotView } from "@engine/machinima/transitions";
+import { TRANSITION_SOFTNESS, shotViews, transitionSide, type ShotView } from "@engine/machinima/transitions";
 import { filterAt, filterEffects, isPlainLook } from "@engine/machinima/filters";
 import { changesSpeed, overlaysAt, speedAt } from "@engine/machinima/picture";
 import { colorLut, loadLuts } from "@engine/machinima/colorLuts";
@@ -1224,6 +1224,9 @@ export class MachinimaDirector {
       progress: views.progress,
       travel: TRAVEL[transitionSide(transition)],
       color: transition.color ?? [0, 0, 0],
+      reverse: !!transition.reverse,
+      softness: transition.softness ?? TRANSITION_SOFTNESS,
+      alone: !under,
       under: under ? { camera: under, focus: (view) => MachinimaDirector.focusOf(views.under!, view) } : undefined,
     };
   };

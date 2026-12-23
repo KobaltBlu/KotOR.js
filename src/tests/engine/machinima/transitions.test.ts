@@ -43,6 +43,13 @@ describe('shotViews', () => {
     expect(seen(s, 5)).toEqual({ main: 'b', into: 1, under: undefined, underInto: undefined, progress: 0.5 });
   });
 
+  it('blurs with both shots at once, or one at a time when the game films both', () => {
+    expect(seen(two(newTransition('blur', 2)), 4.9)).toMatchObject({ main: 'b', under: 'a', progress: 0.45 });
+    const games = two(newTransition('blur', 2), { camera: 'game' }, { camera: 'game' });
+    expect([4.9, 5].map((t) => seen(games, t))).toMatchObject([{ main: 'a', under: undefined }, { main: 'b', under: undefined }]);
+    expect(transitionProblem(shotRanges(games), shotRanges(games)[1])).toBeUndefined();
+  });
+
   it('eases a push at both ends', () => {
     const s = two(newTransition('push', 2));
     expect([4, 4.5, 5, 5.5].map((t) => seen(s, t).progress)).toEqual([0, 0.156, 0.5, 0.844]);
@@ -147,6 +154,8 @@ describe('transition settings', () => {
     const errorsOf = (transition: unknown) => validateSequence({ version: 2, name: 'x', tracks: [{ kind: 'camera', shots: [shot(2), { ...shot(2), transition }] }] }).errors;
     expect(errorsOf({ type: 'push', length: 1, from: 'top' })).toEqual([]);
     expect(errorsOf({ type: 'dip', length: 1, color: [1, 1, 1] })).toEqual([]);
+    expect(errorsOf({ type: 'iris', length: 1, reverse: true, softness: 0.4 })).toEqual([]);
+    expect(errorsOf({ type: 'clock', length: 1, reverse: 'yes', softness: 2 })).toHaveLength(2);
     expect(errorsOf('dissolve')).toHaveLength(1);
     expect(errorsOf({ type: 'spin', length: 0, from: 'behind', color: [2, 0, 0] })).toHaveLength(4);
   });

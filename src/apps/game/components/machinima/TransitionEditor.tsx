@@ -1,7 +1,7 @@
 import React from "react";
 import * as KotOR from "@apps/game/KotOR";
 import type { ShotRange, ShotTransition, TransitionSide, Vec3Tuple } from "@apps/game/KotOR";
-import { ColorField, CommitNumber, Segmented } from "./controls";
+import { ColorField, CommitNumber, Segmented, Slider } from "./controls";
 
 /** The transitions the studio offers: a dip is there twice, by its colour. */
 export const TRANSITIONS: ReadonlyArray<{ id: string; label: string; hint: string; like: Omit<ShotTransition, 'length'> }> = [
@@ -10,6 +10,9 @@ export const TRANSITIONS: ReadonlyArray<{ id: string; label: string; hint: strin
   { id: 'dipWhite', label: 'Dip to white', hint: 'Out to white, then into the new shot', like: { type: 'dip', color: [1, 1, 1] } },
   { id: 'wipe', label: 'Wipe', hint: 'An edge crosses the picture and uncovers the new shot', like: { type: 'wipe' } },
   { id: 'push', label: 'Push', hint: 'The new shot slides in and pushes the old one out', like: { type: 'push' } },
+  { id: 'clock', label: 'Clock', hint: 'A hand goes round and uncovers the new shot', like: { type: 'clock' } },
+  { id: 'iris', label: 'Iris', hint: 'A circle opens on the new shot, or closes on the old one', like: { type: 'iris' } },
+  { id: 'blur', label: 'Blur', hint: 'The old shot blurs away and the new one comes into focus', like: { type: 'blur' } },
 ];
 
 const isLike = (transition: ShotTransition, like: Omit<ShotTransition, 'length'>): boolean =>
@@ -23,7 +26,8 @@ export function changeTransition(range: ShotRange, id: string): ShotTransition |
   const choice = TRANSITIONS.find((c) => c.id === id);
   if (!choice) return undefined;
   const { like } = choice;
-  return { ...like, ...(like.color ? { color: [...like.color] as Vec3Tuple } : {}), length: Math.min(range.shot.transition?.length ?? KotOR.TRANSITION_SECONDS, range.shot.length) };
+  const softness = range.shot.transition?.softness;
+  return { ...like, ...(softness !== undefined && KotOR.hasEdge(like.type) ? { softness } : {}), ...(like.color ? { color: [...like.color] as Vec3Tuple } : {}), length: Math.min(range.shot.transition?.length ?? KotOR.TRANSITION_SECONDS, range.shot.length) };
 }
 
 const SIDES: Array<{ id: TransitionSide; label: string }> = [
@@ -64,6 +68,16 @@ export const TransitionEditor: React.FC<{
               <div className="mfield-label mfield-label-block">New shot comes from the</div>
               <Segmented size="sm" label="New shot comes from the" value={KotOR.transitionSide(transition)} options={SIDES} onChange={(from) => onChange({ ...transition, from }, 'from')} />
             </>
+          )}
+          {(transition.type === 'clock' || transition.type === 'iris') && (
+            <Segmented size="sm" label="Direction" value={transition.reverse ? 1 : 0} onChange={(way) => {
+              const { reverse: _, ...rest } = transition;
+              onChange(way ? { ...rest, reverse: true } : rest, 'reverse');
+            }} options={transition.type === 'clock' ? [{ id: 0, label: 'Clockwise' }, { id: 1, label: 'Anticlockwise' }] : [{ id: 0, label: 'Opens' }, { id: 1, label: 'Closes' }]} />
+          )}
+          {KotOR.hasEdge(transition.type) && (
+            <Slider label="Soft edge" hint="How gradually one shot turns into the other at the edge" value={transition.softness ?? KotOR.TRANSITION_SOFTNESS} min={0} max={0.5} step={0.01}
+              text={`${Math.round((transition.softness ?? KotOR.TRANSITION_SOFTNESS) * 100)}%`} onChange={(softness) => onChange({ ...transition, softness }, 'softness')} />
           )}
           <p className="mnote">{problem ?? 'It starts at the cut. The shot before carries on underneath, so nothing on the timeline moves.'}</p>
         </>
