@@ -8,7 +8,7 @@ const clip = (extra: Partial<SoundClip> = {}): SoundClip => ({ id: 'm', type: 's
 const film = (...sounds: SoundClip[]): MachinimaSequence => ({
   version: 2, name: 'x',
   tracks: [
-    { id: 'c', kind: 'camera', shots: [{ id: 's', length: 20, keys: [{ id: 'k', t: 0, pos: [0, 0, 0], look: [1, 0, 0] }] }] },
+    { id: 'c', kind: 'camera', shots: [{ id: 's', length: 20, keys: [{ id: 'k', t: 0, pos: [0, 0, 0], look: { point: [1, 0, 0] } }] }] },
     { id: 'a', kind: 'sound', clips: sounds },
   ],
 } as unknown as MachinimaSequence);

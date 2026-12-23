@@ -5,6 +5,7 @@ import { checkFocus, type CameraFocus } from "@engine/machinima/focus";
 import { checkTransition, type ShotTransition } from "@engine/machinima/transitions";
 import { CLIP_KIND } from "@engine/machinima/clips";
 import { findActor, fitSequence, isActorRef, unknownActors } from "@engine/machinima/tracks";
+import { checkMotion } from "@engine/machinima/titleMotion";
 import { checkGameSound, checkSound } from "@engine/machinima/sounds";
 import { shotRanges } from "@engine/machinima/sequenceShots";
 
@@ -95,6 +96,12 @@ interface SpanClip extends ClipBase {
 export type PicturePlace = 'topLeft' | 'top' | 'topRight' | 'left' | 'center' | 'right' | 'bottomLeft' | 'bottom' | 'bottomRight';
 export const PICTURE_PLACES: readonly PicturePlace[] = ['topLeft', 'top', 'topRight', 'left', 'center', 'right', 'bottomLeft', 'bottom', 'bottomRight'];
 
+export type OverlayMoveType = 'slide' | 'rise' | 'zoom' | 'type' | 'wipe';
+/** A way in or out for a title or image, for `length` seconds. `side` is where a slide or wipe comes from (default left) or goes to (default right). */
+export interface OverlayMove { type: OverlayMoveType; length: number; side?: 'left' | 'right' }
+/** A slow move for as long as it is up. `amount` is a part of its size for a zoom, and of the picture otherwise (default 0.06). */
+export interface OverlayDrift { type: 'zoomIn' | 'zoomOut' | 'left' | 'right' | 'up' | 'down'; amount?: number }
+
 /** An overlay with a place in the picture. */
 interface PlacedClip extends SpanClip {
   /** Default: the centre. */
@@ -106,6 +113,10 @@ interface PlacedClip extends SpanClip {
   opacity?: number;
   /** Placed in what the black bars leave of the picture, not on them. */
   insideBars?: true;
+  /** How it comes and goes, along with its fades. Only a title can be typed. */
+  moveIn?: OverlayMove;
+  moveOut?: OverlayMove;
+  drift?: OverlayDrift;
 }
 
 export type TitleFont = 'trajan' | 'oldRepublic' | 'clean';
@@ -376,6 +387,7 @@ export interface SequenceValidation {
 }
 
 function checkPlaced(c: Record<string, unknown>, where: string, errors: string[]): void {
+  checkMotion(c, where, errors);
   if (!isNum(c.size) || c.size <= 0 || c.size > 1) errors.push(`${where}.size must be above 0 and up to 1`);
   if (c.place !== undefined && !PICTURE_PLACES.includes(c.place as PicturePlace)) errors.push(`${where}.place must be one of ${PICTURE_PLACES.join(', ')}`);
   if (c.margin !== undefined && (!isNum(c.margin) || c.margin < 0 || c.margin > 0.5)) errors.push(`${where}.margin must be from 0 to 0.5`);

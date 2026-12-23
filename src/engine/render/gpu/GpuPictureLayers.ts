@@ -4,7 +4,26 @@ import pictureLayersSource from "@engine/render/gpu/shaders/odysseyPictureLayers
 import pictureSpritesSource from "@engine/render/gpu/shaders/odysseyPictureSprites.wgsl";
 
 /** A drawing, one pixel of it to one of the picture; `pad` is the room around it that placing leaves out (a shadow). */
-export interface Sprite { canvas: OffscreenCanvas; pad: number }
+export interface Sprite { canvas: OffscreenCanvas; pad: number; /** Its lines of words, to show them letter by letter. */ lines?: SpriteLine[] }
+
+/** A line of words in a drawing: its rows, and where each letter ends, in pixels. */
+export interface SpriteLine { top: number; bottom: number; ends: number[] }
+
+/** How a drawing is moved from its place. */
+export interface SpriteMotion {
+  /** Its size, about its middle. */
+  scale: number;
+  /** From -1, wholly off the left side of the picture, to 1, off the right. */
+  slide: number;
+  /** Parts of the picture's width and height, right and down. */
+  shift: [number, number];
+  /** How much of its words is there, letter by letter. */
+  shown: number;
+  /** How far it is uncovered, and covered again, each from the left or the right. */
+  wipe: { in: number; inRight: boolean; out: number; outRight: boolean };
+  /** Pixels of the drawing to one of the picture. */
+  density: number;
+}
 
 export interface SpriteLayer {
   kind: 'sprite';
@@ -21,6 +40,7 @@ export interface SpriteLayer {
   opacity: number;
   /** Placed in a centred frame of this shape instead of the whole picture. */
   frame?: number;
+  motion?: SpriteMotion;
 }
 
 /** One thing a machinima sequence lays over the frame. Bars leave a centred frame of `aspect` clear; guides are the lines titles are kept inside of. */
@@ -32,6 +52,11 @@ export type PictureLayer =
 
 /** Numbers per rectangle: left, bottom, right, top (NDC), then red, green, blue, alpha. */
 const RECT_FLOATS = 8;
+/** Then, for drawings: the part of it drawn (left, top, right, bottom, 0 to 1), and its wipe. */
+const INSTANCE_FLOATS = 16;
+const ALL_OF_IT = [0, 0, 1, 1];
+/** How soft the edge of a wipe is, as a part of the drawing's width. */
+const WIPE_SOFT = 0.08;
 /** How much of the picture is safe for what matters, and for titles. */
 const SAFE_AREAS = [0.93, 0.9];
 /** Drawings not used for this many frames are let go. */
@@ -61,25 +86,67 @@ export function pictureLayerRects(layers: readonly PictureLayer[], width: number
   return out;
 }
 
-/** Where a sprite goes on a picture of this size (NDC: left, bottom, right, top), on whole pixels so that it stays sharp. */
+/** Where a sprite goes on a picture of this size (NDC: left, bottom, right, top), on whole pixels so that it stays sharp unless it moves. */
 export function spriteRect(
-  layer: Pick<SpriteLayer, 'anchor' | 'margin' | 'offset' | 'frame'>, sprite: { width: number; height: number; pad: number }, width: number, height: number,
+  layer: Pick<SpriteLayer, 'anchor' | 'margin' | 'offset' | 'frame' | 'motion'>, sprite: { width: number; height: number; pad: number }, width: number, height: number,
 ): [number, number, number, number] {
   const half = layer.frame === undefined ? { x: 1, y: 1 } : aspectMaskSafeHalf(width, height, layer.frame);
   const margin = layer.margin * height;
+  const { motion } = layer;
+  const density = motion?.density ?? 1;
+  const pad = sprite.pad / density, own = { x: sprite.width / density, y: sprite.height / density };
+  const still = !motion || (motion.scale === 1 && !motion.slide && !motion.shift[0] && !motion.shift[1]);
   /** The sprite's first pixel along one side. */
   const along = (anchor: number, size: number, part: number, own: number, moved: number) => {
-    const inner = own - sprite.pad * 2;
+    const inner = own - pad * 2;
     const from = (size * (1 - part)) / 2;
     // The margin only counts on the edges it is placed at.
-    return Math.round(from + (size * part - inner) * anchor + margin * (1 - 2 * anchor) + moved * size - sprite.pad);
+    return Math.round(from + (size * part - inner) * anchor + margin * (1 - 2 * anchor) + moved * size - pad);
   };
-  const left = along(layer.anchor[0], width, half.x, sprite.width, layer.offset[0]);
-  const top = along(layer.anchor[1], height, half.y, sprite.height, layer.offset[1]);
-  return [(2 * left) / width - 1, 1 - (2 * (top + sprite.height)) / height, (2 * (left + sprite.width)) / width - 1, 1 - (2 * top) / height];
+  let left = along(layer.anchor[0], width, half.x, own.x, layer.offset[0]);
+  let top = along(layer.anchor[1], height, half.y, own.y, layer.offset[1]);
+  let size = own;
+  if (!still) {
+    const { scale, slide, shift } = motion!;
+    size = { x: own.x * scale, y: own.y * scale };
+    left += (own.x - size.x) / 2 + shift[0] * width;
+    top += (own.y - size.y) / 2 + shift[1] * height;
+    // As far as it takes for the last of it to be off the picture.
+    left += slide > 0 ? slide * (width - left) : slide * (left + size.x);
+  }
+  return [(2 * left) / width - 1, 1 - (2 * (top + size.y)) / height, (2 * (left + size.x)) / width - 1, 1 - (2 * top) / height];
 }
 
-interface SpriteTexture { texture: GPUTexture; group: GPUBindGroup; width: number; height: number; pad: number; used: number }
+/** The parts of a drawing that show `shown` of its words, letter by letter: a part of each line (left, top, right, bottom, 0 to 1). */
+export function typedParts(lines: readonly SpriteLine[], shown: number, width: number, height: number): number[][] {
+  const letters = lines.reduce((sum, line) => sum + line.ends.length, 0);
+  let left = Math.floor(Math.max(0, Math.min(1, shown)) * letters + 1e-6);
+  const parts: number[][] = [];
+  lines.forEach((line, i) => {
+    if (left <= 0) return;
+    // The room around the words goes with the lines at its edges.
+    const top = i === 0 ? 0 : line.top / height, bottom = i === lines.length - 1 ? 1 : line.bottom / height;
+    parts.push([0, top, left >= line.ends.length ? 1 : line.ends[left - 1] / width, bottom]);
+    left -= line.ends.length;
+  });
+  return parts;
+}
+
+/** The numbers that draw a sprite: one rectangle, or one for each line while it is typed. */
+export function spriteInstances(layer: SpriteLayer, sprite: { width: number; height: number; pad: number; lines?: readonly SpriteLine[] }, width: number, height: number): number[] {
+  const [l, b, r, t] = spriteRect(layer, sprite, width, height);
+  const { motion } = layer;
+  const parts = motion && motion.shown < 1 && sprite.lines ? typedParts(sprite.lines, motion.shown, sprite.width, sprite.height) : [ALL_OF_IT];
+  const wipe = motion?.wipe;
+  const edge = (u: number) => u * (1 + WIPE_SOFT);
+  const wiped = wipe ? [edge(wipe.in), edge(wipe.out), (wipe.inRight ? 1 : 0) + (wipe.outRight ? 2 : 0), WIPE_SOFT] : [1 + WIPE_SOFT, 0, 0, WIPE_SOFT];
+  return parts.flatMap(([u0, v0, u1, v1]) => [
+    l + (r - l) * u0, t + (b - t) * v1, l + (r - l) * u1, t + (b - t) * v0,
+    1, 1, 1, Math.min(1, layer.opacity), u0, v0, u1, v1, ...wiped,
+  ]);
+}
+
+interface SpriteTexture { texture: GPUTexture; group: GPUBindGroup; width: number; height: number; pad: number; lines?: SpriteLine[]; used: number }
 
 /**
  * What a machinima sequence lays over the picture, as the last final-stage
@@ -128,14 +195,17 @@ export class GpuPictureLayers implements PostEffect {
     const rects: number[] = [];
     const draws: Array<{ sprite: SpriteTexture | null; first: number; count: number }> = [];
     for (const layer of this.layers) {
-      const first = rects.length / RECT_FLOATS;
+      const first = rects.length / INSTANCE_FLOATS;
       let sprite: SpriteTexture | null = null;
       if (layer.kind === 'sprite') {
         sprite = layer.opacity > 0 ? this.sprite(layer, width, height) : null;
         if (!sprite) continue;
-        rects.push(...spriteRect(layer, sprite, width, height), 1, 1, 1, Math.min(1, layer.opacity));
-      } else rects.push(...pictureLayerRects([layer], width, height));
-      const count = rects.length / RECT_FLOATS - first;
+        rects.push(...spriteInstances(layer, sprite, width, height));
+      } else {
+        const flat = pictureLayerRects([layer], width, height);
+        for (let i = 0; i < flat.length; i += RECT_FLOATS) rects.push(...flat.slice(i, i + RECT_FLOATS), ...ALL_OF_IT, 0, 0, 0, 0);
+      }
+      const count = rects.length / INSTANCE_FLOATS - first;
       if (count) draws.push({ sprite, first, count });
     }
     for (const [key, sprite] of this.sprites) {
@@ -186,7 +256,7 @@ export class GpuPictureLayers implements PostEffect {
         label: 'picture-sprite', layout: this.spriteLayout,
         entries: [{ binding: 0, resource: texture.createView() }, { binding: 1, resource: this.sampler }],
       });
-      this.sprites.set(key, entry = { texture, group, ...size, pad: drawn.pad, used: this.frame });
+      this.sprites.set(key, entry = { texture, group, ...size, pad: drawn.pad, lines: drawn.lines, used: this.frame });
     }
     entry.used = this.frame;
     return entry;
@@ -203,8 +273,8 @@ export class GpuPictureLayers implements PostEffect {
         vertex: {
           module, entryPoint: 'vs_main',
           buffers: [{
-            arrayStride: RECT_FLOATS * 4, stepMode: 'instance',
-            attributes: [{ shaderLocation: 0, offset: 0, format: 'float32x4' }, { shaderLocation: 1, offset: 16, format: 'float32x4' }],
+            arrayStride: INSTANCE_FLOATS * 4, stepMode: 'instance',
+            attributes: (sprite ? [0, 1, 2, 3] : [0, 1]).map((at) => ({ shaderLocation: at, offset: at * 16, format: 'float32x4' as const })),
           }],
         },
         fragment: {

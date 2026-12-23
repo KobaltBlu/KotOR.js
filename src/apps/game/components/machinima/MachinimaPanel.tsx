@@ -526,7 +526,7 @@ export const MachinimaPanel: React.FC = () => {
   /** Hold the camera where an overlay has come in, to see it. */
   const showClip = (id: string) => {
     const clip = KotOR.findClip(Director().sequence, id)?.clip;
-    if (clip && Director().canHold) scrub(clip.t + (KotOR.isSpan(clip) ? Math.min(clip.fadeIn ?? 0, clip.length / 2) : 0));
+    if (clip && Director().canHold) scrub(clip.t + (KotOR.isSpan(clip) ? Math.min(KotOR.clipInSeconds(clip), clip.length / 2) : 0));
   };
 
   /** A ready-made title at `t`, with the cursor in its words. */

@@ -18,6 +18,7 @@ export * from "@engine/machinima/soundLibrary";
 export { SOUND_FILES, isOwnSound } from "@engine/machinima/ownSounds";
 export * from "@engine/machinima/volumeLine";
 export * from "@engine/machinima/titles";
+export * from "@engine/machinima/titleMotion";
 export * from "@engine/machinima/tracks";
 export * from "@engine/machinima/sequenceShots";
 export * from "@engine/machinima/sequenceItems";

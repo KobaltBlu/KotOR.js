@@ -19,7 +19,7 @@ import {
   DEFAULT_FOV, newSequence, sequenceDuration, sequenceOptions, validateSequence,
   type ActorClip, type ActorTrack, type AnimClip, type CameraKey, type Clip, type ClipType, type MachinimaSequence, type MarkEquipment, type New, type Vec3Tuple,
 } from "@engine/machinima/MachinimaSequence";
-import { CLIP_KIND, clipLength, defaultClip, isSpan } from "@engine/machinima/clips";
+import { CLIP_KIND, clipInSeconds, clipLength, defaultClip, isSpan } from "@engine/machinima/clips";
 import { focusLook, shotFocus } from "@engine/machinima/focus";
 import { shotViews, transitionSide, type ShotView } from "@engine/machinima/transitions";
 import { filterAt, filterEffects, isPlainLook } from "@engine/machinima/filters";
@@ -1501,7 +1501,7 @@ export class MachinimaDirector {
    */
   static runClip(clip: Clip, track?: ActorTrack): void {
     if (isSpan(clip)) {
-      if (!MachinimaDirector.session) MachinimaDirector.seek(clip.t + Math.min(clip.fadeIn ?? 0, clip.length / 2));
+      if (!MachinimaDirector.session) MachinimaDirector.seek(clip.t + Math.min(clipInSeconds(clip), clip.length / 2));
       return;
     }
     track ??= MachinimaDirector.sequence?.tracks.find((t): t is ActorTrack => t.kind === 'actor' && t.clips.includes(clip as ActorClip));

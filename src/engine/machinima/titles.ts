@@ -2,7 +2,8 @@ import type { Clip, ImageClip, MachinimaSequence, New, OverlayTrack, PicturePlac
 import { NEW_CLIP_SECONDS } from "@engine/machinima/clips";
 import { LOGO_IMAGE, TITLE_FONTS, pictureImage, titleFontReady } from "@engine/machinima/pictureImages";
 import { addLayerTrack, clipTracks, coverWhole, newId } from "@engine/machinima/tracks";
-import type { PictureLayer, Sprite } from "@engine/render/gpu/GpuPictureLayers";
+import { overlayMotion } from "@engine/machinima/titleMotion";
+import type { PictureLayer, Sprite, SpriteLine } from "@engine/render/gpu/GpuPictureLayers";
 
 /**
  * Titles and images on the picture: the ready-made titles, the watermark, and
@@ -110,17 +111,17 @@ function paper(width: number, height: number): { canvas: OffscreenCanvas; ctx: C
   return { canvas, ctx: canvas.getContext('2d')! };
 }
 
-function drawTitle(clip: Omit<TitleClip, 'id' | 't' | 'length'>, width: number, height: number): Sprite | null {
+function drawTitle(clip: Omit<TitleClip, 'id' | 't' | 'length'>, width: number, height: number, density: number): Sprite | null {
   const font = TITLE_FONTS[clip.font ?? 'trajan'];
   if (!titleFontReady(clip.font ?? 'trajan')) return null;
   const { ctx: ruler } = paper(1, 1);
-  const px = Math.max(1, clip.size * height);
+  const px = Math.max(1, clip.size * height * density);
   const lines: Array<{ text: string; font: string; width: number; height: number }> = [];
   const add = (text: string | undefined, size: number) => {
     if (!text?.trim()) return;
     ruler.font = `${font.weight} ${size}px ${font.family}`;
     const measure = (line: string) => ruler.measureText(line).width;
-    for (const line of wrapText(text.trim(), width * TEXT_WIDTH, measure)) lines.push({ text: line, font: ruler.font, width: measure(line), height: size * LINE_HEIGHT });
+    for (const line of wrapText(text.trim(), width * density * TEXT_WIDTH, measure)) lines.push({ text: line, font: ruler.font, width: measure(line), height: size * LINE_HEIGHT });
   };
   add(clip.text, px);
   add(clip.second, px * SECOND_SIZE);
@@ -139,12 +140,16 @@ function drawTitle(clip: Omit<TitleClip, 'id' | 't' | 'length'>, width: number, 
     ctx.shadowOffsetY = px * 0.03;
   }
   let y = pad;
+  const typed: SpriteLine[] = [];
   for (const line of lines) {
     ctx.font = line.font;
-    ctx.fillText(line.text, pad + (align === 'left' ? 0 : align === 'right' ? inner - line.width : (inner - line.width) / 2), y + line.height / 2);
+    const x = pad + (align === 'left' ? 0 : align === 'right' ? inner - line.width : (inner - line.width) / 2);
+    ctx.fillText(line.text, x, y + line.height / 2);
+    const letters = [...line.text];
+    typed.push({ top: y, bottom: y + line.height, ends: letters.map((_, i) => x + ctx.measureText(letters.slice(0, i + 1).join('')).width) });
     y += line.height;
   }
-  return { canvas, pad };
+  return { canvas, pad, lines: typed };
 }
 
 const css = (color: Vec3Tuple) => `rgb(${color.map((v) => Math.round(Math.max(0, Math.min(1, v)) * 255)).join(', ')})`;
@@ -165,17 +170,20 @@ export function placeAnchor(place: PicturePlace = 'center'): [number, number] {
 }
 
 /** A title or image as the renderer draws it. `weight` is how far it has faded in, `bars` the shape black bars leave. */
-export function spriteLayer(clip: TitleClip | ImageClip, weight: number, bars?: number): PictureLayer {
+export function spriteLayer(clip: TitleClip | ImageClip, weight: number, bars?: number, t: number = clip.t): PictureLayer {
   const { text, second, font, size, color, align, shadow, place } = clip as TitleClip;
+  const motion = overlayMotion(clip, t);
+  const density = motion?.density ?? 1;
   return {
     kind: 'sprite',
     // Only what changes the drawing, so a fade or a move does not draw it again.
-    key: clip.type === 'image' ? `image:${clip.image}:${size}` : `title:${JSON.stringify([text, second, font, size, color, align, shadow, place])}`,
-    draw: clip.type === 'image' ? (width) => drawImage(clip.image, size, width) : (width, height) => drawTitle(clip, width, height),
+    key: clip.type === 'image' ? `image:${clip.image}:${size}:${density}` : `title:${JSON.stringify([text, second, font, size, color, align, shadow, place, density])}`,
+    draw: clip.type === 'image' ? (width) => drawImage(clip.image, size * density, width) : (width, height) => drawTitle(clip, width, height, density),
     anchor: placeAnchor(place),
     margin: clip.margin ?? DEFAULT_MARGIN,
     offset: clip.offset ?? [0, 0],
     opacity: (clip.opacity ?? 1) * weight,
+    ...(motion ? { motion } : {}),
     ...(clip.insideBars && bars !== undefined ? { frame: bars } : {}),
   };
 }

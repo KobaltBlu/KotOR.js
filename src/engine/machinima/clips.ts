@@ -150,6 +150,12 @@ export function trimClipStart(clip: Clip, t: number): void {
   if (from) clip.from = from; else delete clip.from;
 }
 
+/** Seconds until an overlay has come in all the way. */
+export function clipInSeconds(clip: Clip): number {
+  if (!isSpan(clip)) return 0;
+  return Math.max(clip.fadeIn ?? 0, clip.type === 'title' || clip.type === 'image' ? clip.moveIn?.length ?? 0 : 0);
+}
+
 const EPSILON = 1e-6;
 
 /**

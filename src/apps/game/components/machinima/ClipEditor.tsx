@@ -3,7 +3,7 @@ import * as KotOR from "@apps/game/KotOR";
 import type { CameraFocus, Clip, ClipTrack, MachinimaSequence, SequenceTrack, Vec3Tuple } from "@apps/game/KotOR";
 import { FilterEditor, type FilterCompare } from "./FilterEditor";
 import { FocusEditor } from "./FocusEditor";
-import { ImageFields, Monitor, PlaceFields, TitleFields } from "./OverlayEditor";
+import { ImageFields, Monitor, MotionFields, PlaceFields, TitleFields } from "./OverlayEditor";
 import { GameSoundFields, SoundFields } from "./SoundEditor";
 import { ColorField, CommitInput, CommitNumber, NumberField, Section, Segmented, Slider, Switch, TextField } from "./controls";
 import { IconCode, IconEye, IconPin, IconPlay, IconSpark, IconTrash } from "./icons";
@@ -163,6 +163,7 @@ export const ClipEditor: React.FC<ClipEditorProps> = ({ clip, track, trackName, 
         {clip.type === 'title' && <TitleFields clip={clip} set={set} typing={typing} onTyping={onTyping} />}
         {clip.type === 'image' && <ImageFields clip={clip} set={set} onError={onError} />}
         {(clip.type === 'title' || clip.type === 'image') && <PlaceFields clip={clip} set={set} guides={guides} onGuides={onGuides} />}
+        {(clip.type === 'title' || clip.type === 'image') && <MotionFields clip={clip} edit={edit} />}
 
         {clip.type === 'sound' && <SoundFields clip={clip} sequence={sequence} edit={edit} set={set} onError={onError} time={time} onDip={onDip} />}
         {clip.type === 'gameSound' && <GameSoundFields clip={clip} set={set} />}
