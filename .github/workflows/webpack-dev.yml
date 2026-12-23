@@ -12,9 +12,8 @@ jobs:
         node-version: [26.x]
 
     steps:
+      # Builds the branch picked in Run workflow (master by default).
       - uses: actions/checkout@v4
-        with:
-          ref: dev
 
       - name: Use Node.js ${{ matrix.node-version }}
         uses: actions/setup-node@v4
