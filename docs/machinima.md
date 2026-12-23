@@ -20,7 +20,7 @@ For how to direct, shoot, edit and review footage with these tools, see the prod
   - **Ctrl+C**, **Ctrl+X** and **Ctrl+V** copy, cut and paste shots, keys and clips, also into another sequence. Shots go after the selected one, or at the cut nearest to the playhead. A shot that was cut brings back the clips during it, and a copied one is only the camera, as with Duplicate; keys and clips go at the playhead with their spacing. Keys that do not fit in the shot there are left out, and an actor a pasted clip needs gets a track.
   - **Ctrl+A** selects all keys and clips, or all shots when a shot is selected
   - **I** and **O** set the in and out points at the playhead, **Shift+I** and **Shift+O** go to them, and **Ctrl+Shift+X** clears them
-  - **Ctrl+K** splits the shot at the playhead
+  - **Ctrl+K** splits the shot at the playhead, or the selected clip when the playhead is on it (not what an actor does). The halves of a sound play on with no gap
   - **[** and **]** jump to the previous or next key and hold the camera there
   - **Ctrl+Z** undoes an edit, **Ctrl+Y** (or Ctrl+Shift+Z) redoes it. A drag or slider undoes as one step, and opening or starting a sequence clears the history.
   - These editing keys do nothing while typing in a field or while a take or preview runs.
@@ -68,6 +68,9 @@ For how to direct, shoot, edit and review footage with these tools, see the prod
   - A **title** starts as one of four: a title in the middle, a lower third (a name with a line under it), a subtitle, or an end card over black. All of it can be changed after: the words, font, size, colour, shadow, where it goes, and how it lines up. **Show safe margins** draws lines to keep it inside of while the camera is held; previews and takes never have them.
   - An **image** shows the logo, or a PNG, WebP, JPEG or SVG of yours. Images you add stay in this browser, and the sequence only names them, so an exported sequence needs the file added again elsewhere.
   - A **sound** is picked from the game's own **Music**, **Effects** and **Voices**. Search by name, by what the game calls a piece of music, and in K1 also by the words of a voice line (TSL does not say which file a line is). The play buttons let you listen first. A new clip lasts as long as its sound, up to the end of the sequence, and shows its loudness on the timeline. It has a **Volume**, where it **starts in the file**, and **Loop**. Sounds are silent while scrubbing.
+  - **Yours**, beside those, has sound files of your own: MP3, WAV, OGG, M4A or FLAC. Add them there, or drop them on the timeline where they should start. They stay in this browser and the sequence only names them. When one is missing, its clip is drawn dashed red and asks for the file again. A ten-minute track takes about 230 MB of memory while it is in use.
+  - The **volume line** changes how loud a sound is along the way. Select the clip and drag the line to add a point, drag a point to move it, and double-click one to delete it; the inspector has their times and levels. Points stay on the same moment of the sound when the clip is moved, trimmed or split.
+  - **Dip under voices**, on a sound, adds points that turn it down wherever a voice on the sound tracks plays over it. Do it again after adding a voice. It knows the game's voice lines; turn on **Someone speaks in it** for a recording of yours. It does not know about lines the game speaks by itself, in a conversation or a fight.
   - A **game sound** clip turns the game's own music, ambience, effects or voices down, or off, while it lasts. Use it to put a piece of music in place of the area's.
 - The **watermark** has a switch in the sequence settings. It puts the KotOR.js logo at the bottom right at 50% opacity for the whole sequence, on a track of its own. **Change** opens its size, place, margin, opacity and image. **Add to new sequences** starts every new sequence with it. It stays inside black bars unless you turn that off.
   - A clip that cannot play yet (a Use clip with no door, a Script clip with no script) is drawn dashed red, and its form says what is missing.
@@ -198,7 +201,7 @@ Tracks, shots, keys and clips also have an `id`. Leave it out when writing one b
 
 **Sound clips**
 - They have a `length` and fades, and play in real time whatever the world's speed.
-- **`sound`** plays the game sound named `sound` (its file name without the extension). `volume` is from 0 to 2 (default 1), `from` is the seconds into the file it starts at, and `loop: true` starts it over when the file ends. When it is shorter than its clip, the rest is silent. One that lasts to the end of the sequence without a fade out plays on through `options.tail`.
+- **`sound`** plays the game sound named `sound` (its file name without the extension). `volume` is from 0 to 2 (default 1), `from` is the seconds into the file it starts at, and `loop: true` starts it over when the file ends. When it is shorter than its clip, the rest is silent. A `sound` with an extension (`"theme.mp3"`) is a file added to this browser. `points` is a list of `{ "at", "level" }` in order: `at` is seconds into the file (counting on past its end for a loop), and `level` is the part of `volume` there, 0 to 1. The volume goes in a straight line between them. `voice: true` marks a file somebody speaks in. One that lasts to the end of the sequence without a fade out plays on through `options.tail`.
 - **`gameSound`** sets how loud the game's own `music`, `ambience`, `effects` and `voices` are, from 0 to 1; what is left out stays as it is. The fades ease it. It does not touch movies. When several overlap, the track nearest the top counts.
 - A sound the game does not have is skipped, with a warning in the console.
 
@@ -309,6 +312,8 @@ When a take ends, the time scale, HUD and output size go back to how they were b
 | `compare` / `splitAt` | Leave the filter out (`'before'`), or show it only right of `splitAt` (`'split'`, 0 to 1 across the picture). Takes ignore it |
 | `liveFilter` | Show the filter at the playhead while nothing plays (the studio sets it) |
 | `KotOR.gameSounds()` / `KotOR.listenTo(name)` / `KotOR.stopListening()` | Every sound there is to pick, and listening to one |
+| `KotOR.addSound(file)` / `KotOR.ownSounds()` / `KotOR.removeSound(name)` | Your own sound files in this browser |
+| `KotOR.dipUnderVoices(sequence, clipId, { isVoice: KotOR.isVoiceClip, durationOf })` | Add points that turn a sound down under voices; use it inside `Machinima.edit` |
 | `findObject(tag)`, `resolveTag(tag)` | Look up an object, or its aim point |
 
 ## Presets

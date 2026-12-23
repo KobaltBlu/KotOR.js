@@ -35,7 +35,7 @@ export const CLIP_INFO: Record<ClipType, { label: string; hint: string }> = {
   solid: { label: 'Colour', hint: 'One colour over the picture; with a fade, a fade to or from it' },
   filter: { label: 'Filter', hint: 'Change how the picture looks while it lasts' },
   speed: { label: 'Speed', hint: 'Slow the world down or speed it up while it lasts' },
-  sound: { label: 'Sound', hint: 'Music, an effect or a voice line from the game' },
+  sound: { label: 'Sound', hint: 'Music, an effect or a voice line of the game, or a sound file of yours' },
   gameSound: { label: 'Game sound', hint: 'Turn the game\u2019s own music, ambience, effects or voices down while it lasts' },
   walkTo: { label: 'Walk to', hint: 'Walk or run to a point, finding the way' },
   move: { label: 'Move', hint: 'Be put on a point at once, optionally turned' },

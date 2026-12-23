@@ -1,5 +1,5 @@
 import type { ActorTrack, CameraKey, Clip, ClipTrack, MachinimaSequence, New } from "@engine/machinima/MachinimaSequence";
-import { CLIP_KIND, isSpan, isWhole } from "@engine/machinima/clips";
+import { CLIP_KIND, MIN_CLIP_SECONDS, isSpan, isWhole, trimClipStart } from "@engine/machinima/clips";
 import {
   actorKey, addActor, addLayerTrack, clipTracks, cameraTrack, findActor, findClip, findTrack, newId, shotActors, sortClips, unknownActors,
 } from "@engine/machinima/tracks";
@@ -116,6 +116,29 @@ export function moveToTrack(sequence: MachinimaSequence, clips: readonly string[
   }
   sortClips(to);
   return moved;
+}
+
+/** Can the clip be split at `t`: both halves would be long enough. */
+export function canSplitClip(clip: Clip, t: number): boolean {
+  return isSpan(clip) && t - clip.t >= MIN_CLIP_SECONDS - 1e-6 && clip.t + clip.length - t >= MIN_CLIP_SECONDS - 1e-6;
+}
+
+/** Split a clip at `t` in two that follow on from each other. The fades stay at the outer ends. Returns the second, or null when it is too close to an end. */
+export function splitClip(sequence: MachinimaSequence, id: string, t: number): Clip | null {
+  const place = findClip(sequence, id);
+  if (!place || place.track.locked || !isSpan(place.clip) || !canSplitClip(place.clip, t)) return null;
+  const { clip, track } = place;
+  const second = { ...copy(clip), id: newId() } as typeof clip;
+  delete clip.whole;
+  trimClipStart(second, t);
+  clip.length = clean(second.t - clip.t);
+  delete clip.fadeOut;
+  delete second.fadeIn;
+  if (clip.fadeIn && clip.fadeIn > clip.length) clip.fadeIn = clip.length;
+  if (second.fadeOut && second.fadeOut > second.length) second.fadeOut = second.length;
+  (track.clips as Clip[]).push(second);
+  sortClips(track);
+  return second;
 }
 
 export interface Removed { shots: number; keys: number; clips: number; /** Clips that stayed because their track is locked. */ kept: number }

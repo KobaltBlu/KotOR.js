@@ -147,10 +147,13 @@ export interface FilterClip extends SpanClip { type: 'filter'; filter: PictureFi
 export interface SpeedClip extends SpanClip { type: 'speed'; value: number }
 export type EffectClip = FilterClip | SpeedClip;
 
-/** One of the game's sounds: music, an effect or a voice line. It keeps real time whatever the world's speed. */
+/** A part of a sound clip's volume, `level` from 0 to 1, at a time in the sound's file. */
+export interface VolumePoint { at: number; level: number }
+
+/** A sound: the game's music, an effect or a voice line, or a file of your own. It keeps real time whatever the world's speed. */
 export interface SoundClip extends SpanClip {
   type: 'sound';
-  /** The file's name without its extension. */
+  /** The name of one of the game's sounds, without an extension, or that of a file added to this browser, with it. */
   sound: string;
   /** 1 (the default) is as loud as the file, up to 2. */
   volume?: number;
@@ -158,6 +161,10 @@ export interface SoundClip extends SpanClip {
   from?: number;
   /** Starts over when the file ends. */
   loop?: true;
+  /** How the volume changes along the way, in order. Past the end of the file they go with the times it starts over. */
+  points?: VolumePoint[];
+  /** Somebody speaks in it, so music can dip under it. The game's voice lines are known without this. */
+  voice?: true;
 }
 /** How loud the game's own sound is while it lasts, from 0 (off) to 1. What is left out plays as it is. */
 export interface GameSoundClip extends SpanClip { type: 'gameSound'; music?: number; ambience?: number; effects?: number; voices?: number }

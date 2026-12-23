@@ -108,11 +108,15 @@ export interface ClipEditorProps {
   onCompare: (compare: FilterCompare) => void;
   onGuides: (on: boolean) => void;
   onError: (error: unknown) => void;
+  /** Where the playhead is. */
+  time: number;
+  /** Turn a sound down wherever a voice plays over it. */
+  onDip: () => void;
   /** Where the controlled character stands now, or null. */
   playerSpot: () => { pos: Vec3Tuple; facing: number } | null;
 }
 
-export const ClipEditor: React.FC<ClipEditorProps> = ({ clip, track, trackName, sequence, edit, onView, onRun, onFit, onJson, onDelete, typing, onTyping, compare, onCompare, guides, onGuides, onError, playerSpot }) => {
+export const ClipEditor: React.FC<ClipEditorProps> = ({ clip, track, trackName, sequence, edit, onView, onRun, onFit, onJson, onDelete, typing, onTyping, compare, onCompare, guides, onGuides, onError, time, onDip, playerSpot }) => {
   const info = KotOR.CLIP_INFO[clip.type];
   const problems = KotOR.clipProblems(clip, sequence);
   /** Set a field, or remove it when `value` is undefined. */
@@ -160,7 +164,7 @@ export const ClipEditor: React.FC<ClipEditorProps> = ({ clip, track, trackName, 
         {clip.type === 'image' && <ImageFields clip={clip} set={set} onError={onError} />}
         {(clip.type === 'title' || clip.type === 'image') && <PlaceFields clip={clip} set={set} guides={guides} onGuides={onGuides} />}
 
-        {clip.type === 'sound' && <SoundFields clip={clip} sequence={sequence} edit={edit} set={set} onError={onError} />}
+        {clip.type === 'sound' && <SoundFields clip={clip} sequence={sequence} edit={edit} set={set} onError={onError} time={time} onDip={onDip} />}
         {clip.type === 'gameSound' && <GameSoundFields clip={clip} set={set} />}
 
         <Section title="Timing">

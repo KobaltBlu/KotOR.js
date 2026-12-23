@@ -1,10 +1,10 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import * as KotOR from "@apps/game/KotOR";
 import type { GameSound, GameSoundClip, MachinimaSequence, SoundClip, SoundKind } from "@apps/game/KotOR";
-import { CommitNumber, IconButton, Section, Segmented, Slider, Switch, TextField } from "./controls";
-import { IconPlay, IconStop } from "./icons";
+import { CommitNumber, IconButton, NumberField, Section, Segmented, Slider, Switch, TextField } from "./controls";
+import { IconPlay, IconPlus, IconStop, IconTrash, IconUpload } from "./icons";
 
-/** The settings of the clips on a sound track, with a list to pick a sound of the game from, and a sound's shape for the timeline. */
+/** The settings of the clips on a sound track, with a list to pick a sound of the game or a file of one's own from, and a sound's shape and volume line for the timeline. */
 
 /** Draw again when a sound has loaded, or starts or stops being listened to. */
 export function useSounds(): void {
@@ -17,8 +17,8 @@ const time = (seconds: number) => {
   return `${Math.floor(tenths / 600)}:${((tenths % 600) / 10).toFixed(1).padStart(4, '0')}`;
 };
 
-const KINDS: Array<{ id: SoundKind; label: string }> = [
-  { id: 'music', label: 'Music' }, { id: 'effects', label: 'Effects' }, { id: 'voices', label: 'Voices' },
+const KINDS: Array<{ id: SoundKind; label: string; hint?: string }> = [
+  { id: 'music', label: 'Music' }, { id: 'effects', label: 'Effects' }, { id: 'voices', label: 'Voices' }, { id: 'own', label: 'Yours', hint: 'Sound files you have added' },
 ];
 /** As many of them as are listed at once. */
 const LISTED = 100;
@@ -34,9 +34,29 @@ const Listen: React.FC<{ sound: string; from?: number; volume?: number; seconds?
   );
 };
 
-/** Find a sound of the game, listen to it and pick it. */
-const SoundPicker: React.FC<{ sounds: GameSound[] | null; value: string; onPick: (sound: string) => void }> = ({ sounds, value, onPick }) => {
-  const [kind, setKind] = useState<SoundKind>(() => sounds?.find((s) => s.name === value.toLowerCase())?.kind ?? lastKind);
+const SOUND_ACCEPT = `audio/*,${KotOR.SOUND_FILES.map((type) => `.${type}`).join(',')}`;
+
+/** Add a sound file of one's own. */
+const AddFile: React.FC<{ onAdded: (sound: string) => void; onError: (error: unknown) => void }> = ({ onAdded, onError }) => {
+  const [adding, setAdding] = useState('');
+  const add = (file?: File) => {
+    if (!file) return;
+    setAdding(file.name);
+    KotOR.addSound(file).then(onAdded, onError).then(() => setAdding(''));
+  };
+  return (
+    <div className="mrow">
+      <label className="mbtn mbtn-ghost mbtn-sm mgrow" title="MP3, WAV, OGG, M4A or FLAC. It stays in this browser. You can also drop files on the timeline">
+        <IconUpload size={12} /> {adding ? `Adding ${adding}\u2026` : 'Add a sound file'}
+        <input type="file" accept={SOUND_ACCEPT} disabled={!!adding} hidden onChange={(e) => { add(e.target.files?.[0]); e.target.value = ''; }} />
+      </label>
+    </div>
+  );
+};
+
+/** Find a sound of the game, or one of one's own, listen to it and pick it. */
+const SoundPicker: React.FC<{ sounds: GameSound[] | null; value: string; onPick: (sound: string) => void; onAdded: (sound: string) => void; onRemove: (sound: string) => void; onError: (error: unknown) => void }> = ({ sounds, value, onPick, onAdded, onRemove, onError }) => {
+  const [kind, setKind] = useState<SoundKind>(() => sounds?.find((s) => s.name.toLowerCase() === value.toLowerCase())?.kind ?? lastKind);
   const [query, setQuery] = useState('');
   const found = useMemo(() => KotOR.findSounds(sounds ?? [], kind, query), [sounds, kind, query]);
   // Only some games say in their talk table which line a file is.
@@ -44,17 +64,19 @@ const SoundPicker: React.FC<{ sounds: GameSound[] | null; value: string; onPick:
   return (
     <>
       <Segmented size="sm" label="Kind of sound" value={kind} options={KINDS} onChange={(k) => { lastKind = k; setKind(k); }} />
-      <TextField label="Find" value={query} onChange={setQuery} placeholder={kind !== 'voices' ? 'a name or a place' : worded ? 'a name, or words that are said' : 'part of a name, such as atton'} />
+      <TextField label="Find" value={query} onChange={setQuery} placeholder={kind === 'own' ? 'part of a name' : kind !== 'voices' ? 'a name or a place' : worded ? 'a name, or words that are said' : 'part of a name, such as atton'} />
+      {kind === 'own' && <AddFile onAdded={onAdded} onError={onError} />}
       {!sounds ? <p className="mnote">Listing the game&rsquo;s sounds&hellip;</p> : found.length ? (
         <ul className="msound-list" aria-label="Sounds">
           {found.slice(0, LISTED).map(({ name, about }) => (
-            <li key={name} className={name === value.toLowerCase() ? 'is-on' : ''}>
+            <li key={name} className={name.toLowerCase() === value.toLowerCase() ? 'is-on' : ''}>
               <Listen sound={name} />
               <button type="button" className="msound-pick" title={about ? `${name}: ${about}` : name} onClick={() => onPick(name)}><span>{name}</span>{about && <em>{about}</em>}</button>
+              {kind === 'own' && <IconButton title={`Remove ${name} from this browser. Clips that use it go silent`} onClick={() => onRemove(name)}><IconTrash size={12} /></IconButton>}
             </li>
           ))}
         </ul>
-      ) : <p className="mnote">No {kind === 'music' ? 'music' : kind === 'voices' ? 'voice line' : 'effect'} matches that.</p>}
+      ) : kind === 'own' && !query ? <p className="mnote">None yet. Files you add stay in this browser, so keep the originals.</p> : <p className="mnote">No {kind === 'own' ? 'file of yours' : kind === 'music' ? 'music' : kind === 'voices' ? 'voice line' : 'effect'} matches that.</p>}
       {found.length > LISTED && <p className="mnote">{(found.length - LISTED).toLocaleString()} more. Type to narrow it down.</p>}
     </>
   );
@@ -66,19 +88,27 @@ export const SoundFields: React.FC<{
   edit: (mutate: (clip: any) => void, field: string) => void;
   set: (field: string, value: unknown) => void;
   onError: (error: unknown) => void;
-}> = ({ clip, sequence, edit, set, onError }) => {
+  /** Where the playhead is. */
+  time: number;
+  /** Turn it down wherever a voice plays over it. */
+  onDip: () => void;
+}> = ({ clip, sequence, edit, set, onError, time: playhead, onDip }) => {
   useSounds();
   const [sounds, setSounds] = useState<GameSound[] | null>(null);
   const [picking, setPicking] = useState(!clip.sound);
   const [loading, setLoading] = useState('');
   const wanted = useRef('');
+  const here = useRef(true);
+  const list = () => Promise.all([KotOR.gameSounds(), KotOR.ownSounds()]).then(([game, own]) => { if (here.current) setSounds([...game, ...own]); }, onError);
   useEffect(() => {
-    let here = true;
-    KotOR.gameSounds().then((all) => { if (here) setSounds(all); }, onError);
-    return () => { here = false; wanted.current = ''; KotOR.stopListening(); };
+    here.current = true;
+    void list();
+    return () => { here.current = false; wanted.current = ''; KotOR.stopListening(); };
   }, []);
 
   const shape = KotOR.soundShape(clip.sound);
+  const own = KotOR.isOwnSound(clip.sound);
+  const missing = own && shape === null;
   const about = sounds?.find((s) => s.name === clip.sound.toLowerCase())?.about;
   const from = clip.from ?? 0;
   const volume = clip.volume ?? 1;
@@ -97,25 +127,39 @@ export const SoundFields: React.FC<{
       // A new clip lasts as long as its sound; one that had a sound keeps its length, if there is that much.
       if (!x.sound) x.length = Math.round(lasting(buffer.duration) * 1000) / 1000;
       else if (!x.loop && !x.whole) x.length = Math.min(x.length, Math.round(buffer.duration * 1000) / 1000);
+      if (x.sound.toLowerCase() !== sound.toLowerCase()) { delete x.from; delete x.points; delete x.voice; }
       x.sound = sound;
-      delete x.from;
     }, 'sound');
     setPicking(false);
   };
 
+  /** A file just added is the one wanted, and is on the list from now on. */
+  const added = (sound: string) => { void list(); void choose(sound); };
+  const points = clip.points ?? [];
+  const under = KotOR.fileTime(clip, playhead);
+  const inside = playhead >= clip.t && playhead <= clip.t + clip.length;
+
   return (
+    <>
     <Section title="Sound">
       {clip.sound && (
         <div className="msound">
           <Listen sound={clip.sound} from={from} volume={volume} seconds={clip.length} loop={clip.loop} />
           <div>
             <strong title={clip.sound}>{clip.sound}</strong>
-            <span className="msound-about">{shape ? `${time(shape.duration)}${about ? ` \u00b7 ${about}` : ''}` : shape === null ? 'This game has no such sound' : 'Loading\u2026'}</span>
+            <span className="msound-about">{shape ? `${time(shape.duration)}${about ? ` \u00b7 ${about}` : ''}` : shape === null ? (own ? 'Missing' : 'This game has no such sound') : 'Loading\u2026'}</span>
           </div>
           <button type="button" className="mbtn mbtn-ghost mbtn-sm" aria-expanded={picking} onClick={() => setPicking(!picking)}>{picking ? 'Close' : 'Change'}</button>
         </div>
       )}
-      {picking && <SoundPicker key={sounds ? 'ready' : 'listing'} sounds={sounds} value={clip.sound} onPick={(sound) => { void choose(sound); }} />}
+      {missing && (
+        <>
+          <div className="mclip-problems" role="alert">This browser has no file called {clip.sound}. Add it again, or pick another sound.</div>
+          {!picking && <AddFile onAdded={added} onError={onError} />}
+        </>
+      )}
+      {picking && <SoundPicker key={sounds ? 'ready' : 'listing'} sounds={sounds} value={clip.sound} onPick={(sound) => { void choose(sound); }} onAdded={added}
+        onRemove={(sound) => { KotOR.removeSound(sound).then(list, onError); }} onError={onError} />}
       {loading && <p className="mnote" role="status">Loading {loading}&hellip;</p>}
       {clip.sound && (
         <>
@@ -131,9 +175,32 @@ export const SoundFields: React.FC<{
           </div>
           <Switch label="Loop" hint="Start over when the file ends" checked={!!clip.loop} onChange={(on) => set('loop', on || undefined)} />
           {shape && !clip.loop && from + clip.length > shape.duration + 0.01 && <p className="mnote">The file ends {(from + clip.length - shape.duration).toFixed(1)} s before the clip does.</p>}
+          {own && <Switch label="Someone speaks in it" hint="Music can then dip under it" checked={!!clip.voice} onChange={(on) => set('voice', on || undefined)} />}
         </>
       )}
     </Section>
+    {clip.sound && (
+      <Section title="Volume line" aside={points.length ? <button type="button" className="mbtn mbtn-ghost mbtn-sm" onClick={() => set('points', undefined)}>Clear</button> : undefined}>
+        {points.length > 0 && (
+          <ul className="mpoints" aria-label="Volume points">
+            {points.map((point, i) => (
+              <li key={i}>
+                <CommitNumber label="At" unit="s" step={0.1} min={0} value={clip.t + point.at - from} onCommit={(t) => edit((x: SoundClip) => KotOR.moveVolumePoint(x, i, KotOR.fileTime(x, t), point.level), `point-at${i}`)} />
+                <NumberField label="Level" unit="%" step={5} min={0} max={100} value={Math.round(point.level * 100)} onChange={(v) => edit((x: SoundClip) => KotOR.moveVolumePoint(x, i, point.at, v / 100), `point-level${i}`)} />
+                <IconButton title="Delete this point" onClick={() => edit((x: SoundClip) => KotOR.removeVolumePoint(x, i), 'point-delete')}><IconTrash size={12} /></IconButton>
+              </li>
+            ))}
+          </ul>
+        )}
+        <div className="mrow">
+          <button type="button" className="mbtn mbtn-ghost mbtn-sm mgrow" disabled={!inside} title={inside ? 'Where the playhead is' : 'Move the playhead onto the clip first'}
+            onClick={() => edit((x: SoundClip) => { KotOR.addVolumePoint(x, under); }, 'point-add')}><IconPlus size={12} /> Add point</button>
+          <button type="button" className="mbtn mbtn-ghost mbtn-sm mgrow" title="Turn it down wherever a voice on the sound tracks plays over it" onClick={onDip}>Dip under voices</button>
+        </div>
+        <p className="mnote">{points.length ? 'Levels are a part of the volume above. Points stay on the same moment of the sound when you trim or move the clip.' : 'Drag the line on the timeline to change the volume along the way.'} Dipping can&rsquo;t hear lines the game speaks by itself.</p>
+      </Section>
+    )}
+    </>
   );
 };
 
@@ -157,7 +224,7 @@ export const GameSoundFields: React.FC<{ clip: GameSoundClip; set: (field: strin
 /** How loud the part of a sound that a clip plays is, drawn over its whole width. */
 export const Waveform: React.FC<{ clip: SoundClip; width: number }> = ({ clip, width }) => {
   const shape = clip.sound ? KotOR.soundShape(clip.sound) : null;
-  const { from = 0, length, loop, volume = 1 } = clip;
+  const { from = 0, length, loop, volume = 1, points } = clip;
   const columns = Math.max(1, Math.min(1500, Math.ceil(width / 2)));
   const path = useMemo(() => {
     if (!shape) return '';
@@ -170,10 +237,46 @@ export const Waveform: React.FC<{ clip: SoundClip; width: number }> = ({ clip, w
       const first = Math.floor(at * KotOR.PEAKS_PER_SECOND);
       let peak = 0;
       for (let p = first; p < first + Math.max(1, step) && p < peaks.length; p++) peak = Math.max(peak, peaks[p]);
-      const h = Math.max(0.02, Math.min(1, peak * volume));
+      const h = Math.max(0.02, Math.min(1, peak * volume * KotOR.volumeAt(points, from + (i * length) / columns)));
       d += `M${i} ${(1 - h).toFixed(3)}h1v${(2 * h).toFixed(3)}h-1z`;
     }
     return d;
-  }, [shape, from, length, loop, volume, columns]);
+  }, [shape, from, length, loop, volume, points, columns]);
   return path ? <svg className="mtl-wave" viewBox={`0 0 ${columns} 2`} preserveAspectRatio="none" aria-hidden="true"><path d={path} fill="currentColor" /></svg> : null;
+};
+
+/** Room above and below the volume line, in pixels. */
+const LINE_PAD = 4;
+
+/** The level at a height in a clip that is `height` pixels high. */
+export const levelAt = (y: number, height: number): number => Math.max(0, Math.min(1, 1 - (y - LINE_PAD) / (height - 2 * LINE_PAD)));
+
+/**
+ * The volume line over a sound clip, with its points. Drag a point to move
+ * it, and the line itself to add one; a double click deletes one.
+ */
+export const VolumeLine: React.FC<{
+  clip: SoundClip; width: number; height: number; canEdit: boolean;
+  onHold: (e: React.PointerEvent, index: number | null) => void;
+  onDelete: (index: number) => void;
+}> = ({ clip, width, height, canEdit, onHold, onDelete }) => {
+  const from = clip.from ?? 0;
+  const points = clip.points ?? [];
+  const x = (at: number) => ((at - from) / clip.length) * width;
+  const y = (level: number) => LINE_PAD + (1 - level) * (height - 2 * LINE_PAD);
+  const inside = points.map((point, index) => ({ ...point, index })).filter(({ at }) => at >= from - 1e-6 && at <= from + clip.length + 1e-6);
+  const line = [{ at: from, level: KotOR.volumeAt(points, from) }, ...inside, { at: from + clip.length, level: KotOR.volumeAt(points, from + clip.length) }]
+    .map(({ at, level }) => `${x(at).toFixed(1)},${y(level).toFixed(1)}`).join(' ');
+  return (
+    <>
+      <svg className="mtl-volume" width={width} height={height}>
+        <polyline points={line} />
+        {canEdit && <polyline className="mtl-volume-grab" points={line} onPointerDown={(e) => onHold(e, null)}><title>Drag to add a volume point</title></polyline>}
+      </svg>
+      {canEdit && inside.map(({ at, level, index }) => (
+        <span key={index} className="mtl-volume-point" style={{ left: x(at), top: y(level) }} title={`${Math.round(level * 100)}% at ${(clip.t + at - from).toFixed(2)} s. Drag to move it, double-click to delete it`}
+          onPointerDown={(e) => onHold(e, index)} onDoubleClick={(e) => { e.stopPropagation(); onDelete(index); }} />
+      ))}
+    </>
+  );
 };

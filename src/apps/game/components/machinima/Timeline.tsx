@@ -3,7 +3,7 @@ import * as KotOR from "@apps/game/KotOR";
 import type { Clip, ClipTrack, ClipType, MachinimaSequence, SequenceItems, SequenceTrack, ShotRange } from "@apps/game/KotOR";
 import { IconButton } from "./controls";
 import { IconEye, IconEyeOff, IconLock, IconMagnet, IconMinus, IconPin, IconPlus, IconSpeaker, IconSpeakerOff, IconUnlock } from "./icons";
-import { Waveform, useSounds } from "./SoundEditor";
+import { VolumeLine, Waveform, levelAt, useSounds } from "./SoundEditor";
 import { NOTHING, itemCount, pick, pickTrack, pickTransition, toggle, type ItemKind, type Selection } from "./selection";
 
 /**
@@ -27,8 +27,8 @@ const adding = (e: { ctrlKey: boolean; metaKey: boolean; shiftKey: boolean }): b
 
 /** What a right click was on, and the time under it. */
 export type MenuTarget =
-  | { kind: 'key' | 'clip' | 'trackName' | 'cut'; id: string }
-  | { kind: 'shot' | 'track'; id: string; t: number }
+  | { kind: 'key' | 'trackName' | 'cut'; id: string }
+  | { kind: 'shot' | 'track' | 'clip'; id: string; t: number }
   | { kind: 'ruler' | 'rest'; t: number };
 
 export const shotTitle = (range: ShotRange): string => range.shot.name ?? `Shot ${range.index + 1}`;
@@ -45,6 +45,8 @@ const ZOOM_STEP = 1.5;
 /** The time shown when the sequence has next to no length yet. */
 const EMPTY_SPAN = 10;
 const CLIP_ROW = 26;
+/** Sounds are drawn higher, for their shape and volume line. */
+const SOUND_ROW = 44;
 const RULER = 26;
 /** Within this many pixels of the side, a drag scrolls the timeline. */
 const EDGE = 28;
@@ -118,10 +120,12 @@ interface TimelineProps {
   /** Ask which kind of track to add, at a place on screen. */
   onAddTrack: (x: number, y: number) => void;
   onMenu: (target: MenuTarget, x: number, y: number) => void;
+  /** Files were dropped at a time, on a track. */
+  onFiles: (files: File[], t: number, track?: string) => void;
 }
 
 interface Drag {
-  kind: 'scrub' | 'box' | 'items' | 'clipStart' | 'clipEnd' | 'shot' | 'shotStart' | 'shotEnd' | 'transition' | 'in' | 'out';
+  kind: 'scrub' | 'box' | 'items' | 'clipStart' | 'clipEnd' | 'shot' | 'shotStart' | 'shotEnd' | 'transition' | 'in' | 'out' | 'volume';
   /** The key, clip or shot held. */
   itemId: string;
   id: number;
@@ -157,6 +161,9 @@ interface Drag {
   /** For a box: the corner it began at, in the content, and what was picked before. */
   corner?: { x: number; y: number };
   before?: Selection;
+  /** For a volume point: which one, or null for a new one at `origin`, and the top and height of its clip. */
+  point?: number | null;
+  top?: number;
 }
 
 /** The line at what is being dragged, with its time or length. */
@@ -164,7 +171,7 @@ interface Guide { t: number; text: string; snapped: boolean }
 
 let nextDrag = 1;
 
-export const Timeline: React.FC<TimelineProps> = ({ sequence, time, duration, selection, locked, names, range, snapping, onSnapping, onSelect, onScrub, onEdit, onAddTrack, onMenu }) => {
+export const Timeline: React.FC<TimelineProps> = ({ sequence, time, duration, selection, locked, names, range, snapping, onSnapping, onSelect, onScrub, onEdit, onAddTrack, onMenu, onFiles }) => {
   const scrollRef = useRef<HTMLDivElement>(null);
   /** The playhead layer: over the tracks, moved along with their scroll. */
   const overRef = useRef<HTMLDivElement>(null);
@@ -362,8 +369,8 @@ export const Timeline: React.FC<TimelineProps> = ({ sequence, time, duration, se
       const d = drag.current;
       const el = scrollRef.current;
       if (!d || !el) return;
-      const upDown = d.kind === 'box' || (d.kind === 'items' && !!d.from);
-      if (d.kind !== 'scrub' && !d.moved && Math.abs(e.clientX - d.startX) < 3 && (!upDown || Math.abs(e.clientY - d.startY) < (d.kind === 'box' ? 3 : 8))) return;
+      const upDown = d.kind === 'box' || d.kind === 'volume' || (d.kind === 'items' && !!d.from);
+      if (d.kind !== 'scrub' && !d.moved && Math.abs(e.clientX - d.startX) < 3 && (!upDown || Math.abs(e.clientY - d.startY) < (d.kind === 'items' ? 8 : 3))) return;
       // Held with Ctrl or Shift, but it was not a click: it is moved on its own unless it was picked.
       if (!d.moved && d.item?.add && !isPicked(d.item.kind, d.itemId)) onSelect(pick(d.item.kind, d.itemId));
       d.moved = true;
@@ -383,6 +390,20 @@ export const Timeline: React.FC<TimelineProps> = ({ sequence, time, duration, se
       const within = (t: number) => Math.max(d.min, Math.min(d.max, t));
       const raw = rawT(e.clientX) - d.grab;
       d.cameraOnly = e.altKey;
+
+      if (d.kind === 'volume') {
+        const { clip: held } = KotOR.findClip(sequence, d.itemId)!;
+        const { t, snapped } = snap(d, within(raw), loose);
+        const level = levelAt(e.clientY - d.top!, d.length!);
+        onEdit((s) => {
+          const { clip } = KotOR.findClip(s, d.itemId)!;
+          if (clip.type !== 'sound') return;
+          const index = d.point ?? KotOR.addVolumePoint(clip, KotOR.fileTime(clip, d.origin!));
+          KotOR.moveVolumePoint(clip, index, KotOR.fileTime(clip, t), level);
+        }, d.id);
+        setGuide({ t: Math.max(held.t, t), snapped, text: `${Math.round(level * 100)}% at ${t.toFixed(2)} s` });
+        return;
+      }
 
       if (d.kind === 'shot') {
         d.at = raw;
@@ -607,6 +628,19 @@ export const Timeline: React.FC<TimelineProps> = ({ sequence, time, duration, se
     });
   };
 
+  /** Hold a point of a sound's volume line, or the line itself to put a point there. */
+  const startVolume = (e: React.PointerEvent, clip: KotOR.SoundClip, index: number | null) => {
+    if (e.button !== 0) return;
+    e.stopPropagation();
+    e.preventDefault();
+    const box = (e.currentTarget as Element).closest('.mtl-clip')!.getBoundingClientRect();
+    const at = index === null ? rawT(e.clientX) : clip.t + clip.points![index].at - (clip.from ?? 0);
+    hold(e, {
+      kind: 'volume', itemId: clip.id, point: index, origin: at, points: snapPoints(pick('clips', clip.id)), top: box.top + 1, length: box.height - 2,
+      grab: rawT(e.clientX) - at, min: clip.t, max: clip.t + clip.length,
+    });
+  };
+
   /** Move the playhead from here, picking the shot pressed on (or nothing). */
   const startScrub = (e: React.PointerEvent, shot?: string) => {
     e.stopPropagation();
@@ -753,6 +787,7 @@ export const Timeline: React.FC<TimelineProps> = ({ sequence, time, duration, se
 
   /** A track's clips, on as many rows as it takes for none to cover another. */
   const clipLane = (track: ClipTrack) => {
+    const row = track.kind === 'sound' ? SOUND_ROW : CLIP_ROW;
     const items = clips.filter((c) => c.track === track).map((place) => {
       const { clip, seconds } = place;
       const label = CLIP_LABEL[clip.type];
@@ -767,17 +802,17 @@ export const Timeline: React.FC<TimelineProps> = ({ sequence, time, duration, se
       const { clip, seconds } = place;
       const selected = isPicked('clips', clip.id);
       const problems = KotOR.clipProblems(clip, sequence);
-      if (clip.type === 'sound' && clip.sound && KotOR.soundShape(clip.sound) === null) problems.push('this game has no such sound');
+      if (clip.type === 'sound' && clip.sound && KotOR.soundShape(clip.sound) === null) problems.push(KotOR.isOwnSound(clip.sound) ? `this browser has no ${clip.sound}` : 'this game has no such sound');
       const span = KotOR.isSpan(clip) ? clip : null;
       const canTrim = seconds !== undefined && !locked && !track.locked && (!timed || w >= MIN_EDGE_WIDTH);
       const fades = span ? { in: Math.min(w, (span.fadeIn ?? 0) * pps), out: Math.min(w, (span.fadeOut ?? 0) * pps) } : null;
       return (
         <button type="button" key={clip.id} data-clip={clip.id} aria-pressed={selected}
           className={`mtl-clip clip-${clip.type}${selected ? ' is-selected' : ''}${problems.length ? ' is-invalid' : ''}${timed ? ' is-timed' : ''}`}
-          style={{ left: start, top: 5 + rows[n] * CLIP_ROW, width: timed ? w : undefined, minWidth: timed ? undefined : bar }}
+          style={{ left: start, top: 5 + rows[n] * row, height: row - 4, width: timed ? w : undefined, minWidth: timed ? undefined : bar }}
           title={`${KotOR.CLIP_INFO[clip.type].label} at ${clip.t.toFixed(2)} s${detail ? ` \u00b7 ${detail}` : ''}${seconds === undefined ? '' : ` \u00b7 lasts ${seconds.toFixed(2)} s`}${problems.length ? ` \u00b7 needs fixing: ${problems.join('; ')}` : ''}`}
           onPointerDown={(e) => startClip(e, place)}
-          onContextMenu={(e) => menuAt(e, { kind: 'clip', id: clip.id })}
+          onContextMenu={(e) => menuAt(e, { kind: 'clip', id: clip.id, t: menuT(e) })}
           onClick={(e) => pickByKey(e, 'clips', clip.id, clip.t)}>
           {clip.type === 'sound' && <Waveform clip={clip} width={w} />}
           {fades && fades.in > 3 && <span className="mtl-fade is-in" style={{ width: fades.in }} />}
@@ -785,12 +820,17 @@ export const Timeline: React.FC<TimelineProps> = ({ sequence, time, duration, se
           {!timed && bar > 0 && <span className="mtl-clip-bar" style={{ width: bar }} />}
           <span className="mtl-clip-name">{label}</span>
           {detail && <span className="mtl-clip-detail">{detail}</span>}
+          {clip.type === 'sound' && clip.sound && (clip.points || selected) && (
+            <VolumeLine clip={clip} width={w - 3} height={row - 6} canEdit={selected && !locked && !track.locked}
+              onHold={(e, index) => startVolume(e, clip, index)}
+              onDelete={(index) => onEdit((s) => { const place = KotOR.findClip(s, clip.id); if (place?.clip.type === 'sound') KotOR.removeVolumePoint(place.clip, index); }, nextDrag++)} />
+          )}
           {canTrim && span && <span className="mtl-edge is-start" title="Drag to change where it starts" onPointerDown={(e) => startClipTrim(e, place, 'clipStart')} />}
           {canTrim && <span className="mtl-edge" style={{ left: Math.max(0, (timed ? w : bar) - 8) }} title="Drag to change where it ends" onPointerDown={(e) => startClipTrim(e, place, 'clipEnd')} />}
         </button>
       );
     });
-    return { lane, height: Math.max(1, ...rows.map((r) => r + 1)) * CLIP_ROW + 8 };
+    return { lane, height: Math.max(1, ...rows.map((r) => r + 1)) * row + 8 };
   };
 
   const noClips = !clips.length;
@@ -798,6 +838,12 @@ export const Timeline: React.FC<TimelineProps> = ({ sequence, time, duration, se
   return (
     <div className={`mtl${locked ? ' is-locked' : ''}`}>
       <div className="mtl-scroll" ref={scrollRef}
+        onDragOver={(e) => { if (sequence && !locked && e.dataTransfer.types.includes('Files')) { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; setHoverT(tAt(e.clientX)); } }}
+        onDrop={(e) => {
+          const files = [...e.dataTransfer.files];
+          e.preventDefault();
+          if (files.length && sequence && !locked) onFiles(files, Math.min(end, Math.round(tAt(e.clientX) * 100) / 100), (e.target as Element).closest<HTMLElement>('[data-track]')?.dataset.track);
+        }}
         onScroll={(e) => { if (overRef.current) overRef.current.style.transform = `translateX(${-e.currentTarget.scrollLeft}px)`; }}>
         <div className="mtl-content" ref={contentRef} style={{ width: GUTTER + width }} onPointerLeave={() => setHoverT(null)}>
           <div className="mtl-row is-ruler">

@@ -6,18 +6,19 @@ import { GameFolderLoader } from "@core/loaders/GameFolderLoader";
 import { KEYManager } from "@core/managers/KEYManager";
 import { TLKManager } from "@core/managers/TLKManager";
 import { ResourceTypes } from "@core/resource/ResourceTypes";
-import type { MachinimaSequence } from "@engine/machinima/MachinimaSequence";
+import type { MachinimaSequence, SoundClip } from "@engine/machinima/MachinimaSequence";
 import { soundNames } from "@engine/machinima/sounds";
+import { forgetOwnSound, isOwnSound, keepOwnSound, ownSoundNames, readOwnSound } from "@engine/machinima/ownSounds";
 
 /**
- * The game's sounds for a sequence's sound tracks: what there is to pick from,
- * loading them, their length and shape for the timeline, and listening to one.
+ * The game's sounds, and the user's own files, for a sequence's sound tracks:
+ * what there is to pick from, loading them, their length and shape for the timeline, and listening to one.
  *
  * @file soundLibrary.ts
  * @license {@link https://www.gnu.org/licenses/gpl-3.0.txt|GPLv3}
  */
 
-export type SoundKind = 'music' | 'effects' | 'voices';
+export type SoundKind = 'music' | 'effects' | 'voices' | 'own';
 
 export interface GameSound {
   name: string;
@@ -51,6 +52,7 @@ export function onSounds(listener: () => void): () => void {
 // --- loading ---------------------------------------------------------------------
 
 async function read(name: string): Promise<Uint8Array | undefined> {
+  if (isOwnSound(name)) return readOwnSound(name);
   if (!ResourceLoader.getResource(ResourceTypes['wav'], name) && KEYManager.Key.getFileKey(name, ResourceTypes['wav'])) return AudioLoader.LoadSound(name);
   try { return await AudioLoader.LoadStreamWave(name); } catch { return AudioLoader.LoadSound(name); }
 }
@@ -131,6 +133,45 @@ export function loadSounds(sequence: Pick<MachinimaSequence, 'tracks'>): Promise
   trim(new Set(names.map(key)));
   const waiting = names.map(load).filter((entry) => !entry.done).map((entry) => entry.ready);
   return waiting.length ? Promise.all(waiting).then((): void => { /* loaded */ }) : null;
+}
+
+// --- the user's own files --------------------------------------------------------
+
+/** Keep a sound file for clips to play. Returns its name. One of the same name takes its place. */
+export async function addSound(file: File): Promise<string> {
+  const name = file.name.trim();
+  if (!isOwnSound(name)) throw new Error(`${name} is not a sound file the studio takes. Use MP3, WAV, OGG, M4A or FLAC`);
+  let buffer: AudioBuffer;
+  try { buffer = await AudioEngine.GetAudioEngine().audioCtx.decodeAudioData(await file.arrayBuffer()); } catch {
+    throw new Error(`${name} could not be used. This browser cannot play what is in it`);
+  }
+  await keepOwnSound(name, file);
+  loaded.set(key(name), { buffer, done: true, ready: Promise.resolve(buffer) });
+  shapes.set(key(name), { duration: buffer.duration, peaks: soundPeaks(buffer) });
+  changed();
+  return name;
+}
+
+/** Forget a sound file. Clips that play it are silent until it is added again. */
+export async function removeSound(name: string): Promise<void> {
+  await forgetOwnSound(name);
+  loaded.delete(key(name));
+  shapes.delete(key(name));
+  if (listeningTo() === key(name)) stopListening();
+  changed();
+}
+
+/** Every sound file added to this browser. */
+export async function ownSounds(): Promise<GameSound[]> {
+  return (await ownSoundNames()).map((name) => ({ name, kind: 'own' }));
+}
+
+/** Does somebody speak in a sound clip: a voice line of the game, or a file marked as one. */
+export function isVoiceClip(clip: Pick<SoundClip, 'sound' | 'voice'>): boolean {
+  if (clip.voice) return true;
+  const name = key(clip.sound);
+  const file = (ResourceLoader.Resources[ResourceTypes['wav']] as Record<string, { file?: string }> | undefined)?.[name]?.file;
+  return !!file && !isOwnSound(name) && soundKind(name, file) === 'voices';
 }
 
 // --- picking ---------------------------------------------------------------------

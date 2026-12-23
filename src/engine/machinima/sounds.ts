@@ -1,5 +1,6 @@
 import { sequenceDuration, type GameSoundClip, type MachinimaSequence, type SoundClip, type SoundTrack } from "@engine/machinima/MachinimaSequence";
 import { clipWeight } from "@engine/machinima/clips";
+import { checkVolumePoints, fileTime, volumeAt } from "@engine/machinima/volumeLine";
 
 /**
  * What a sequence's sound tracks play, and how loud the game's own sound is.
@@ -57,6 +58,12 @@ export function soundOffset(clip: Pick<SoundClip, 'from' | 'loop'>, inside: numb
  * (undefined for one that could not be loaded, which is left out). What
  * starts at `end` (an out point) or later is not played.
  */
+/** Does `next` play on from where `clip` stops in the same sound (a clip that was split), so that no cut is heard. */
+function playsOn(clip: SoundClip, next: SoundClip): boolean {
+  return next.sound === clip.sound && !!next.loop === !!clip.loop && Math.abs(clip.t + clip.length - next.t) < 1e-3
+    && Math.abs(fileTime(clip, next.t) - (next.from ?? 0)) < 2e-3 && !clip.fadeOut && !next.fadeIn;
+}
+
 export function soundsFrom(sequence: MachinimaSequence, t: number, durationOf: (sound: string) => number | undefined, end = Infinity): SoundCue[] {
   const total = sequenceDuration(sequence);
   const cues: SoundCue[] = [];
@@ -73,18 +80,23 @@ export function soundsFrom(sequence: MachinimaSequence, t: number, durationOf: (
       const offset = soundOffset(clip, start - clip.t, duration);
       if (offset === null) continue;
       const volume = clip.volume ?? 1;
-      const level = (time: number) => volume * clipWeight(clip, time, 0);
+      const level = (time: number) => volume * clipWeight(clip, time, 0) * volumeAt(clip.points, fileTime(clip, time));
       const times = [start];
       const fade = (from: number, seconds: number) => { for (let i = 1; i <= FADE_STEPS; i++) times.push(from + (seconds * i) / FADE_STEPS); };
       if (clip.fadeIn) fade(clip.t, Math.min(clip.fadeIn, clip.length));
       if (clip.fadeOut) { const seconds = Math.min(clip.fadeOut, clip.length); times.push(clipEnd - seconds); fade(clipEnd - seconds, seconds); }
+      const others = track.clips.filter((other): other is SoundClip => other.type === 'sound' && other !== clip);
+      /** It stops at its end, and nothing carries it on. */
+      const cutOff = !open && !clip.fadeOut && !others.some((other) => playsOn(clip, other));
+      if (!cutOff) times.push(clipEnd);
+      for (const { at } of clip.points ?? []) times.push(clip.t + at - (clip.from ?? 0));
       const gain = [...new Set(times)].filter((time) => time >= start && time <= clipEnd).sort((a, b) => a - b)
         .map((time) => ({ at: time - t, value: level(time) }));
-      if (offset > 0) {
+      if (offset > 0 && !(start === clip.t && others.some((other) => playsOn(other, clip)))) {
         const cut = Math.min(CUT_SECONDS, (clipEnd - start) / 2);
         gain.splice(0, 1, { at: start - t, value: 0 }, { at: start - t + cut, value: level(start + cut) });
       }
-      if (!open && !clip.fadeOut) {
+      if (cutOff) {
         const cut = Math.min(CUT_SECONDS, (clipEnd - start) / 2);
         gain.push({ at: clipEnd - t - cut, value: level(clipEnd - cut) }, { at: clipEnd - t, value: 0 });
       }
@@ -120,6 +132,8 @@ export function checkSound(c: Record<string, unknown>, where: string, errors: st
   if (c.volume !== undefined && (!isNum(c.volume) || c.volume < 0 || c.volume > MAX_VOLUME)) errors.push(`${where}.volume must be from 0 to ${MAX_VOLUME}`);
   if (c.from !== undefined && (!isNum(c.from) || c.from < 0)) errors.push(`${where}.from must be seconds \u2265 0 into the file`);
   if (c.loop !== undefined && c.loop !== true) errors.push(`${where}.loop must be true or left out`);
+  if (c.voice !== undefined && c.voice !== true) errors.push(`${where}.voice must be true or left out`);
+  if (c.points !== undefined) checkVolumePoints(c.points, `${where}.points`, errors);
 }
 
 export function checkGameSound(c: Record<string, unknown>, where: string, errors: string[]): void {

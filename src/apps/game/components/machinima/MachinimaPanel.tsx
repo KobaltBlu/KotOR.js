@@ -43,7 +43,7 @@ function aboveFloor([x, y, z]: readonly [number, number, number]): string {
  * While it is open: F9 records, Shift+F9 previews, Esc stops (or, with
  * nothing running, takes the camera back from the fly camera). N adds a shot
  * and K a key, Delete removes what is selected, Ctrl+D duplicates the selected
- * shots or clips, Ctrl+K splits the shot at the playhead, [ and ] step between
+ * shots or clips, Ctrl+K splits the selected clip or the shot at the playhead, [ and ] step between
  * keys, and Ctrl+Z / Ctrl+Y undo and redo edits (outside text fields).
  */
 
@@ -316,6 +316,14 @@ export const MachinimaPanel: React.FC = () => {
 
   // --- actions ----------------------------------------------------------------
 
+  // A file let go beside the timeline must not open in place of the game.
+  useEffect(() => {
+    const stop = (e: DragEvent) => { if (e.dataTransfer?.types.includes('Files')) e.preventDefault(); };
+    window.addEventListener('dragover', stop);
+    window.addEventListener('drop', stop);
+    return () => { window.removeEventListener('dragover', stop); window.removeEventListener('drop', stop); };
+  }, []);
+
   const guard = (fn: () => void) => { try { fn(); } catch (error) { report(error); } };
   const blurUi = () => (document.activeElement as HTMLElement | null)?.blur?.();
 
@@ -449,6 +457,16 @@ export const MachinimaPanel: React.FC = () => {
     editCamera((s) => { const second = KotOR.splitShot(s, at); if (second) setSelection(pick('shots', second.id)); });
   };
 
+  const splitClip = (id: string, at: number) => editSequence((s) => { const second = KotOR.splitClip(s, id, at); if (second) setSelection(pick('clips', second.id)); });
+  /** Ctrl+K: the picked clip when the playhead is on it, else the shot. */
+  const splitPicked = () => {
+    const place = KotOR.findClip(sequence, onlyOne(selection, 'clips'));
+    if (!place) { splitShot(); return; }
+    if (refuseLocked(place.track)) return;
+    if (!KotOR.canSplitClip(place.clip, liveT)) { toast(KotOR.isSpan(place.clip) ? 'Move the playhead inside the clip to split it' : 'What an actor does cannot be split', 'error'); return; }
+    splitClip(place.clip.id, liveT);
+  };
+
   // --- tracks -----------------------------------------------------------------
 
   const setTrack = (id: string, patch: { muted?: boolean; locked?: boolean; follow?: boolean }) => editSequence((s) => KotOR.setTrack(KotOR.findTrack(s, id)!, patch));
@@ -540,6 +558,38 @@ export const MachinimaPanel: React.FC = () => {
     const over = to === 'shot' ? KotOR.shotAt(shots, place.clip.t) : { start: 0, end: duration };
     if (!shots.length || !over) { toast('Add a shot first', 'error'); return; }
     editClip(id, (clip) => { clip.t = over.start; clip.length = over.end - over.start; if (to === 'sequence') clip.whole = true; else delete clip.whole; }, `fit-${to}`);
+  };
+
+  /** Turn a sound down wherever a voice on the sound tracks plays over it. */
+  const dipUnderVoices = (id: string) => guard(() => {
+    if (refuseLocked(KotOR.findClip(sequence, id)?.track)) return;
+    const options = { isVoice: KotOR.isVoiceClip, durationOf: (sound: string) => KotOR.soundShape(sound)?.duration };
+    const probe = JSON.parse(JSON.stringify(sequence)) as MachinimaSequence;
+    if (!KotOR.dipUnderVoices(probe, id, options)) { toast('No voice on the sound tracks plays over this sound', 'error'); return; }
+    let times = 0;
+    editSequence((s) => { times = KotOR.dipUnderVoices(s, id, options); });
+    toast(`It now dips ${times === 1 ? 'once' : `${times} times`}. Drag the points to change that`);
+  });
+
+  /** Sound files dropped on the timeline: keep them, and put them there one after another. */
+  const dropSounds = async (files: File[], t: number, on?: string) => {
+    const track = KotOR.findTrack(sequence, on);
+    const home = track?.kind === 'sound' && !track.locked ? track.id : homeFor('sound');
+    const here = Director().sequence;
+    let at = t;
+    for (const file of files) {
+      try {
+        const sound = await KotOR.addSound(file);
+        if (Director().sequence !== here) return;
+        const seconds = Math.round((KotOR.soundShape(sound)?.duration ?? 1) * 1000) / 1000;
+        const room = KotOR.filmEnd(Director().sequence!) - at;
+        if (room < KotOR.MIN_CLIP_SECONDS) { toast(`${sound} was added to your sounds, but the sequence ends before it could start`); continue; }
+        const length = Math.max(KotOR.MIN_CLIP_SECONDS, Math.min(seconds, room));
+        setSelection(pick('clips', Director().placeClip({ type: 'sound', t: at, length, sound }, home)));
+        at = Math.round((at + length) * 1000) / 1000;
+        refresh();
+      } catch (error) { report(error); }
+    }
   };
 
   const moveToTrack = (id: string, trackId: string) => editSequence((s) => { KotOR.moveToTrack(s, [id], trackId); });
@@ -827,8 +877,8 @@ export const MachinimaPanel: React.FC = () => {
     else if (!refuseLocked(camera)) setTransition(selection.transition, undefined);
   };
   const toggleBefore = () => pickCompare(comparing ? 'after' : 'before');
-  const editKeys = useRef({ addShot, addKey, splitShot, removePicked, duplicate, copyPicked, cutPicked, paste, selectAll, setRange, clearRange, goToRange, jumpKey, undo, redo, menu, capturing, toggleBefore });
-  editKeys.current = { addShot, addKey, splitShot, removePicked, duplicate, copyPicked, cutPicked, paste, selectAll, setRange, clearRange, goToRange, jumpKey, undo, redo, menu, capturing, toggleBefore };
+  const editKeys = useRef({ addShot, addKey, splitPicked, removePicked, duplicate, copyPicked, cutPicked, paste, selectAll, setRange, clearRange, goToRange, jumpKey, undo, redo, menu, capturing, toggleBefore });
+  editKeys.current = { addShot, addKey, splitPicked, removePicked, duplicate, copyPicked, cutPicked, paste, selectAll, setRange, clearRange, goToRange, jumpKey, undo, redo, menu, capturing, toggleBefore };
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -865,7 +915,7 @@ export const MachinimaPanel: React.FC = () => {
         else if ((e.ctrlKey || e.metaKey) && !e.altKey && (z || e.code === 'KeyY')) {
           if (e.code === 'KeyY' || e.shiftKey) editKeys.current.redo(); else editKeys.current.undo();
         } else if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.code === 'KeyD') editKeys.current.duplicate();
-        else if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.code === 'KeyK') editKeys.current.splitShot();
+        else if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.code === 'KeyK') editKeys.current.splitPicked();
         else if (ctrl && !e.shiftKey && e.code === 'KeyA') editKeys.current.selectAll();
         else if (ctrl && !e.shiftKey && e.code === 'KeyX') editKeys.current.cutPicked();
         else if (ctrl && !e.shiftKey && e.code === 'KeyV') editKeys.current.paste();
@@ -1113,7 +1163,7 @@ export const MachinimaPanel: React.FC = () => {
     ];
   };
 
-  const clipEntries = (id: string): MenuEntry[] => {
+  const clipEntries = (id: string, t: number): MenuEntry[] => {
     const { clip, track } = KotOR.findClip(sequence, id)!;
     const locked = !!track.locked;
     const items = pick('clips', id);
@@ -1123,6 +1173,11 @@ export const MachinimaPanel: React.FC = () => {
       ...(KotOR.isSpan(clip) ? [
         { label: 'Fit to shot', hint: 'Start and end with the shot it starts in', disabled: locked || !shots.length, run: () => fitClip(id, 'shot') },
         { label: 'Fit to sequence', hint: 'Last from start to end, also when the shots change', disabled: locked || !shots.length || KotOR.isWhole(clip), run: () => fitClip(id, 'sequence') },
+        { label: `Split at ${t.toFixed(2)} s`, hint: 'In two clips that follow on from each other. Ctrl K splits at the playhead', disabled: locked || !KotOR.canSplitClip(clip, t), run: () => splitClip(id, t) },
+        ...(clip.type === 'sound' && clip.sound ? [
+          { label: 'Add volume point here', disabled: locked, run: () => editClip(id, (x) => { KotOR.addVolumePoint(x, KotOR.fileTime(x, t)); }, 'point-add') },
+          { label: 'Dip under voices', hint: 'Turn it down wherever a voice on the sound tracks plays over it', disabled: locked, run: () => dipUnderVoices(id) },
+        ] : []),
       ] : [{ label: 'Run now', hint: 'Try this clip on its own', disabled: KotOR.clipProblems(clip, sequence).length > 0, run: () => runClip(id) }]),
       ...(others.length ? [{ label: 'Move to track', disabled: locked, items: others.map((other) => ({ label: titleOf(other), disabled: other.locked, run: () => moveToTrack(id, other.id) })) }] : []),
       'line',
@@ -1157,7 +1212,7 @@ export const MachinimaPanel: React.FC = () => {
     if (kind && itemCount(selection) > 1 && selection[kind].includes((target as { id: string }).id)) {
       openMenu('Picked', manyEntries(selection), x, y);
     } else if (target.kind === 'key') { setSelection(pick('keys', target.id)); openMenu('Key', keyEntries(target.id), x, y); }
-    else if (target.kind === 'clip') { setSelection(pick('clips', target.id)); openMenu('Clip', clipEntries(target.id), x, y); }
+    else if (target.kind === 'clip') { setSelection(pick('clips', target.id)); openMenu('Clip', clipEntries(target.id, target.t), x, y); }
     else if (target.kind === 'shot') { setSelection(pick('shots', target.id)); openMenu('Shot', shotEntries(shots.find((r) => r.id === target.id)!, target.t), x, y); }
     else if (target.kind === 'cut') {
       const range = shots.find((r) => r.id === target.id)!;
@@ -1516,6 +1571,8 @@ export const MachinimaPanel: React.FC = () => {
           guides={prefs.safeMargins}
           onGuides={(on) => setPref('safeMargins', on)}
           onError={report}
+          time={liveT}
+          onDip={() => dipUnderVoices(selectedClip.clip.id)}
           playerSpot={() => Director().playerSpot()}
         />
       )}
@@ -1824,6 +1881,7 @@ export const MachinimaPanel: React.FC = () => {
         onSnapping={(on) => setPref('snapping', on)}
         onAddTrack={(x, y) => openMenu('New track', trackKinds, x, y)}
         onMenu={timelineMenu}
+        onFiles={(files, t, on) => { void dropSounds(files, t, on); }}
       />
 
       <div className="mstatusbar">
