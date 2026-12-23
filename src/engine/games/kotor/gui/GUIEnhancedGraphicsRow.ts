@@ -1,6 +1,7 @@
 import { GameMenu, GUIButton, GUICheckBox, GUIControl, GUILabel, GUIProtoItem } from "@engine/gui";
 import { GUIControlAlignment } from "@core/enums/gui/GUIControlAlignment";
 import type { GUIListBox } from "@engine/gui/GUIListBox";
+import { GUIListSlider } from "@engine/gui/GUIListSlider";
 import type { ProtoRowExtent } from "@engine/gui/GUIProtoItem";
 import { cloneGuiControl, getGuiControlExtent, setGuiControlText } from "@engine/gui/guiLayoutEdit";
 import { asExtentInt, truncDiv } from "@engine/gui/GUICoord";
@@ -14,6 +15,8 @@ export interface EnhancedGraphicsRowNode {
   values: readonly string[];
   /** A selector (arrows either side of the value) rather than a checkbox. */
   selector: boolean;
+  /** A slider with the values as its stops, and the chosen one's name beside it. */
+  slider?: boolean;
   /** The value shown. */
   value: number;
   /** Greyed out: the row cannot be changed. */
@@ -32,6 +35,9 @@ const VALUE_PADDING = 4;
 const ROW_MARGIN = 2;
 /** The options checkbox glyph (25px), in a box a little wider so it is not clipped. */
 const CHECKBOX_WIDTH = 25;
+/** Length of a slider, as a share of the row, and the gap between it and the value. */
+const SLIDER_SHARE = 0.3;
+const SLIDER_GAP = 6;
 /** Opacity of a greyed-out row's controls. */
 const DISABLED_ALPHA = 0.4;
 
@@ -53,7 +59,7 @@ class RowCheckBox extends GUICheckBox {
  * its control on the right, so every row's control lines up. An On/Off
  * option gets the options checkbox; one with more values gets the advanced
  * graphics options' arrows either side of the value, hidden at the first and
- * last value as theirs are.
+ * last value as theirs are; a strength gets the graphics options' slider.
  *
  * @file GUIEnhancedGraphicsRow.ts
  * @license {@link https://www.gnu.org/licenses/gpl-3.0.txt|GPLv3}
@@ -64,6 +70,8 @@ export class GUIEnhancedGraphicsRow extends GUIProtoItem {
   static arrowProtos: { left: GFFStruct | null; right: GFFStruct | null } = { left: null, right: null };
   /** The options checkbox checkbox rows are made from, set by the menu. */
   static checkboxProto: GFFStruct | null = null;
+  /** The slider slider rows are made from, set by the menu. */
+  static sliderProto: GFFStruct | null = null;
   /** Row height. */
   static rowHeight = 0;
 
@@ -72,6 +80,7 @@ export class GUIEnhancedGraphicsRow extends GUIProtoItem {
   rightArrow: GUIButton | null = null;
   valueLabel: GUILabel | null = null;
   checkbox: GUICheckBox | null = null;
+  slider: GUIListSlider | null = null;
 
   constructor(menu: GameMenu, control: GFFStruct, parent: GUIControl, scale: boolean = false){
     super(menu, control, parent, scale);
@@ -97,7 +106,12 @@ export class GUIEnhancedGraphicsRow extends GUIProtoItem {
       this.addEventListener('hover', () => this.node.onHover?.());
       const rowWidth = asExtentInt(this.extent.width);
       const right = rowWidth - ROW_MARGIN;
-      if(this.node.selector){
+      if(this.node.slider){
+        const valueWidth = this.widestValue() + 2 * VALUE_PADDING;
+        const sliderWidth = Math.round(rowWidth * SLIDER_SHARE);
+        this.valueLabel = this.addValueLabel(right - valueWidth, valueWidth);
+        this.slider = this.addSlider(right - valueWidth - SLIDER_GAP - sliderWidth, sliderWidth);
+      }else if(this.node.selector){
         const { left: leftProto, right: rightProto } = GUIEnhancedGraphicsRow.arrowProtos;
         if(leftProto && rightProto){
           const arrowWidth = getGuiControlExtent(rightProto).width;
@@ -192,16 +206,51 @@ export class GUIEnhancedGraphicsRow extends GUIProtoItem {
     return box;
   }
 
-  /** Step a selector row by -1 or +1, stopping at the ends. */
+  private addSlider(left: number, width: number): GUIListSlider | null {
+    const proto = GUIEnhancedGraphicsRow.sliderProto;
+    if(!proto) return null;
+    const { height } = getGuiControlExtent(proto);
+    const slider = new GUIListSlider(this.menu, cloneGuiControl(proto), this, this.scale);
+    slider.setExtentLeft(left);
+    slider.setExtentTop(truncDiv(asExtentInt(this.extent.height) - height, 2));
+    slider.setExtentWidth(width);
+    slider.setExtentHeight(height);
+    slider.autoCalculatePosition = false;
+    slider.addEventListener('hover', () => this.node.onHover?.());
+    slider.onValueChanged = (value: number) => this.slide(value);
+    this.attach(slider, left, width);
+    return slider;
+  }
+
+  private sliding = false;
+
+  /** The thumb was moved: take the stop nearest to it, and rest on that stop. */
+  private slide(position: number){
+    if(this.sliding) return;
+    const last = this.node.values.length - 1;
+    const next = Math.max(0, Math.min(last, Math.round(position * last)));
+    if(!this.node.disabled && next !== this.node.value) this.node.onSet(next);
+    this.placeThumb();
+  }
+
+  private placeThumb(){
+    if(!this.slider) return;
+    this.sliding = true;
+    this.slider.setValue(this.node.value / Math.max(1, this.node.values.length - 1));
+    this.sliding = false;
+    this.slider.invalidateListRtt();
+  }
+
+  /** Step a selector or slider row by -1 or +1, stopping at the ends. */
   step(by: number){
-    if(this.node.disabled || !this.node.selector) return;
+    if(this.node.disabled || !(this.node.selector || this.node.slider)) return;
     const next = Math.max(0, Math.min(this.node.values.length - 1, this.node.value + by));
     if(next !== this.node.value) this.node.onSet(next);
   }
 
   /** Flip a checkbox row. */
   toggle(){
-    if(this.node.disabled || this.node.selector) return;
+    if(this.node.disabled || this.node.selector || this.node.slider) return;
     this.node.onSet(this.node.value ? 0 : 1);
   }
 
@@ -219,6 +268,12 @@ export class GUIEnhancedGraphicsRow extends GUIProtoItem {
     if(this.checkbox){
       if(!!this.checkbox.value !== !!node.value) this.checkbox.setValue(node.value);
       this.checkbox.setChromeOpacity(alpha);
+    }
+    if(this.slider){
+      this.placeThumb();
+      this.slider.disableSelection = !!node.disabled;
+      this.slider.setChromeOpacity(alpha);
+      this.slider.thumb.sprite.sprite.opacity = alpha;
     }
     const last = node.values.length - 1;
     const arrows: [GUIButton | null, boolean][] = [

@@ -26,6 +26,12 @@ export interface EnhancedGraphicsOption {
   cost: EnhancedGraphicsCost;
   /** Changing it reloads every texture behind the load screen, so it applies on OK only. */
   reloadsTextures?: boolean;
+  /** Shown as a slider, `values` being its stops: how strong the effect of the option `needs` names is. */
+  slider?: boolean;
+  /** Key of the option that has to be on for this one to do anything: greyed out until it is. */
+  needs?: string;
+  /** A matter of taste rather than quality: presets leave it alone, but for Original, which turns it off. */
+  taste?: boolean;
   /** Draws only while the advanced options' Frame Buffer Effects is on. */
   needsFrameBuffer?: boolean;
   /**
@@ -85,10 +91,15 @@ export const INI_AUTO_EXPOSURE = 'Graphics Options.Auto Exposure';
 export const INI_TEMPORAL_AA = 'Graphics Options.Temporal Anti-Aliasing';
 /** Soft backgrounds in the game's own cutscenes and conversations (see cutsceneDepthOfField.ts). */
 export const INI_DEPTH_OF_FIELD = 'Graphics Options.Depth of Field';
+export const INI_DEPTH_OF_FIELD_STRENGTH = 'Graphics Options.Depth of Field Strength';
+/** The grain of 35mm film over the whole picture, in play and in cutscenes (see GpuFilmGrain.ts). */
+export const INI_CINEMA_GRAIN = 'Graphics Options.Cinema Film Grain';
+export const INI_CINEMA_GRAIN_STRENGTH = 'Graphics Options.Cinema Film Grain Strength';
 /** The original game's screen effects, each on by default; all but lens flares still need Frame Buffer Effects. */
 export const INI_BLOOM = 'Graphics Options.Bloom';
 export const INI_SPEED_BLUR = 'Graphics Options.Speed Blur';
 export const INI_FORCE_DISTORTION = 'Graphics Options.Force Distortion';
+/** The game's own scan noise (videoeffects.2da), not the film grain of INI_CINEMA_GRAIN. */
 export const INI_FILM_GRAIN = 'Graphics Options.Film Grain';
 export const INI_COLOR_TINT = 'Graphics Options.Color Tint';
 export const INI_VISION_WARP = 'Graphics Options.Vision Warp';
@@ -99,6 +110,10 @@ export const INI_GRASS = 'Graphics Options.Grass';
 /** Grass detail levels for weaker GPUs (see grassDetail.ts). */
 export const INI_GRASS_QUALITY = 'Graphics Options.Grass Quality';
 export const INI_GRASS_DISTANCE = 'Graphics Options.Grass Draw Distance';
+/** The stops of a strength slider, in percent (stored as such). The middle is the look we chose; the end is twice that. */
+export const STRENGTH_STOPS: readonly number[] = Array.from({ length: 21 }, (_, i) => i * 5);
+const STRENGTH_LABELS: readonly string[] = STRENGTH_STOPS.map((stop) => `${stop}%`);
+export const DEFAULT_STRENGTH = 50;
 export const LOW_MEDIUM_HIGH = ['Low', 'Medium', 'High'] as const;
 /** Doubles world textures with a neural upscaler as they load (see GpuTextureUpscaler). */
 export const INI_TEXTURE_UPSCALING = 'Graphics Options.AI Texture Upscaling';
@@ -266,6 +281,42 @@ export const ENHANCED_GRAPHICS_OPTIONS: EnhancedGraphicsOption[] = [
     cost: 'Low',
   },
   {
+    key: INI_DEPTH_OF_FIELD_STRENGTH,
+    label: 'Blur Level',
+    name: 'Depth of Field Strength',
+    description: 'How soft Depth of Field makes what is out of focus. The middle is the recommended look, and the far right is twice as soft.',
+    category: CATEGORY_IMAGE,
+    values: STRENGTH_LABELS,
+    stored: STRENGTH_STOPS,
+    defaultValue: STRENGTH_STOPS.indexOf(DEFAULT_STRENGTH),
+    cost: 'Low',
+    slider: true,
+    needs: INI_DEPTH_OF_FIELD,
+  },
+  {
+    key: INI_CINEMA_GRAIN,
+    label: 'Film Grain',
+    description: 'The fine, shifting grain of the film stock the original trilogy was shot on, over the whole picture in play and in cutscenes. Menus and text stay clean.',
+    category: CATEGORY_IMAGE,
+    values: OFF_ON,
+    defaultValue: 0,
+    cost: 'Low',
+    taste: true,
+  },
+  {
+    key: INI_CINEMA_GRAIN_STRENGTH,
+    label: 'Grain Level',
+    name: 'Film Grain Strength',
+    description: 'How much Film Grain shows. The middle is the recommended look, and the far right is twice as strong.',
+    category: CATEGORY_IMAGE,
+    values: STRENGTH_LABELS,
+    stored: STRENGTH_STOPS,
+    defaultValue: STRENGTH_STOPS.indexOf(DEFAULT_STRENGTH),
+    cost: 'Low',
+    slider: true,
+    needs: INI_CINEMA_GRAIN,
+  },
+  {
     key: INI_TEXTURE_UPSCALING,
     label: 'Textures',
     name: 'AI Texture Upscaling',
@@ -337,7 +388,7 @@ export const ENHANCED_GRAPHICS_OPTIONS: EnhancedGraphicsOption[] = [
   },
   {
     key: INI_FILM_GRAIN,
-    label: 'Film Grain',
+    label: 'Camera Noise',
     description: 'The scrolling noise over the screen in some cutscenes and while viewing through security cameras.',
     category: CATEGORY_SCREEN_EFFECTS,
     values: OFF_ON,
@@ -506,14 +557,19 @@ export function enhancedGraphicsValue(ini: INIReader | null | undefined, key: st
 }
 
 
+/** How strong an effect is by its strength slider: 0 is none, 1 the look we chose, 2 the most. */
+export function effectStrength(ini: INIReader | null | undefined, key: string): number {
+  return (STRENGTH_STOPS[enhancedGraphicsValue(ini, key)] ?? DEFAULT_STRENGTH) / DEFAULT_STRENGTH;
+}
+
 /** The options listed under a category, in menu order. */
 export function enhancedGraphicsOptionsForCategory(category: number): EnhancedGraphicsOption[] {
   return ENHANCED_GRAPHICS_OPTIONS.filter((option) => option.category === category);
 }
 
-/** A row with more than two values is a selector; an Off/On row is a checkbox. */
+/** A row with more than two values is a selector (or a slider); an Off/On row is a checkbox. */
 export function isSelectorOption(option: EnhancedGraphicsOption): boolean {
-  return option.values.length > 2;
+  return option.values.length > 2 && !option.slider;
 }
 
 /** Step a value by `by`, clamping at the ends, or wrapping round when `wrap`. */
@@ -531,9 +587,9 @@ export interface EnhancedGraphicsPreset {
   values: Readonly<Record<string, number>>;
 }
 
-/** The categories a preset sets: every one but the original's screen effects. */
+/** The options every preset sets: all but the original's screen effects and what is a matter of taste. */
 export function presetCovers(option: EnhancedGraphicsOption): boolean {
-  return option.category !== CATEGORY_SCREEN_EFFECTS;
+  return option.category !== CATEGORY_SCREEN_EFFECTS && !option.taste && !option.slider;
 }
 
 function presetValues(pick: (option: EnhancedGraphicsOption) => number): Record<string, number> {
@@ -550,7 +606,7 @@ export const ENHANCED_GRAPHICS_PRESETS: readonly EnhancedGraphicsPreset[] = [
   {
     name: 'Original',
     description: 'The game as it originally looked: every enhanced feature off.',
-    values: presetValues((option) => option.defaultValue),
+    values: { ...presetValues((option) => option.defaultValue), [INI_CINEMA_GRAIN]: 0 },
   },
   {
     name: 'Performance',
@@ -605,8 +661,12 @@ export function matchingPreset(valueOf: (option: EnhancedGraphicsOption) => numb
 }
 
 /** The detail lines for an option: what it does, the original's setting, its cost and any caveats. */
-export function enhancedGraphicsDetails(option: EnhancedGraphicsOption, frameBufferOn: boolean): string[] {
-  const lines = [option.description, '', `Original game: ${option.values[option.defaultValue]}`, `Performance impact: ${option.cost}`];
+export function enhancedGraphicsDetails(option: EnhancedGraphicsOption, frameBufferOn: boolean, needsOn = true): string[] {
+  const lines = [option.description, ''];
+  // The original has no such effect, so nothing to say about how strong it was.
+  if (option.slider) lines.push(`Default: ${option.values[option.defaultValue]}`);
+  else lines.push(`Original game: ${option.values[option.defaultValue]}`, `Performance impact: ${option.cost}`);
+  if (option.needs && !needsOn) lines.push(`Unavailable: turn on ${findEnhancedGraphicsOption(option.needs)?.label} first.`);
   if (option.reloadsTextures) lines.push('Applies on OK: textures reload behind a load screen.');
   if (option.needsFrameBuffer && !frameBufferOn) {
     lines.push('Unavailable: turn on Frame Buffer Effects in Advanced Graphics.');

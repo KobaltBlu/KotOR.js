@@ -28,6 +28,11 @@ import {
   findEnhancedGraphicsOption,
   storedEnhancedGraphicsValue,
   INI_BLOOM,
+  INI_CINEMA_GRAIN,
+  INI_CINEMA_GRAIN_STRENGTH,
+  INI_DEPTH_OF_FIELD,
+  INI_DEPTH_OF_FIELD_STRENGTH,
+  effectStrength,
   INI_FILM_GRAIN,
   INI_GRASS,
   INI_LENS_FLARES,
@@ -58,6 +63,8 @@ describe("enhanced graphics options", () => {
   it("default to the original look: new features off, the original's screen effects on, grass at High", () => {
     const grassLevels = [INI_GRASS_QUALITY, INI_GRASS_DISTANCE];
     for (const option of ENHANCED_GRAPHICS_OPTIONS) {
+      // How strong an effect is says nothing while the effect is off.
+      if (option.slider) continue;
       const original = grassLevels.includes(option.key) ? 2 : option.category === CATEGORY_SCREEN_EFFECTS ? 1 : 0;
       expect(readEnhancedGraphicsValue(ini({}), option)).toBe(original);
     }
@@ -213,10 +220,11 @@ describe("enhanced graphics options", () => {
     }
     const balanced = ENHANCED_GRAPHICS_PRESETS[2].values;
     expect(matchingPreset((o) => (o.key === INI_TONE_MAPPING ? 2 : balanced[o.key] ?? 1))).toBe(-1);
-    // Every preset sets every option but the original's screen effects, within range.
+    // Every preset sets every option but the original's screen effects and matters of taste, within range.
     for (const preset of ENHANCED_GRAPHICS_PRESETS) {
       for (const option of ENHANCED_GRAPHICS_OPTIONS) {
         const value = preset.values[option.key];
+        if (option.key === INI_CINEMA_GRAIN && preset.name === "Original") { expect(value).toBe(0); continue; }
         if (!presetCovers(option)) { expect(value).toBeUndefined(); continue; }
         expect(value).toBeGreaterThanOrEqual(0);
         expect(value).toBeLessThan(option.values.length);
@@ -224,6 +232,31 @@ describe("enhanced graphics options", () => {
     }
     expect(ENHANCED_GRAPHICS_PRESETS[4].values[INI_LIGHT_COUNT]).toBe(3);
     expect(ENHANCED_GRAPHICS_PRESETS[1].values[INI_GRASS_QUALITY]).toBe(1);
+  });
+
+  it("strength sliders stop every 5%, start at the chosen look in the middle and belong to an effect that is off", () => {
+    for (const [key, effect] of [[INI_DEPTH_OF_FIELD_STRENGTH, INI_DEPTH_OF_FIELD], [INI_CINEMA_GRAIN_STRENGTH, INI_CINEMA_GRAIN]]) {
+      const option = findEnhancedGraphicsOption(key)!;
+      expect(option.needs).toBe(effect);
+      expect(enhancedGraphicsValue(ini({}), effect)).toBe(0);
+      expect(isSelectorOption(option)).toBe(false);
+      expect(option.values[option.defaultValue]).toBe("50%");
+      expect(option.defaultValue).toBe((option.values.length - 1) / 2);
+      expect(effectStrength(ini({}), key)).toBe(1);
+      expect([0, 25, "100", 7].map((stored) => effectStrength(ini({ [key]: stored }), key))).toEqual([0, 0.5, 2, 1]);
+      const lines = enhancedGraphicsDetails(option, true, false);
+      expect(lines).toContain("Default: 50%");
+      expect(lines.some((l) => /Original game/.test(l))).toBe(false);
+      expect(lines.some((l) => /turn on/.test(l))).toBe(true);
+      expect(enhancedGraphicsDetails(option, true, true).some((l) => /turn on/.test(l))).toBe(false);
+    }
+  });
+
+  it("the film grain leaves the game's own camera noise alone", () => {
+    expect(INI_CINEMA_GRAIN).not.toBe(INI_FILM_GRAIN);
+    const labels = ENHANCED_GRAPHICS_OPTIONS.map((o) => o.label);
+    expect(new Set(labels).size).toBe(labels.length);
+    expect(screenEffectSwitches(ini({ [INI_CINEMA_GRAIN]: 0 }), true).filmGrain).toBe(true);
   });
 
   it("details give the original setting, the cost and any caveat", () => {
