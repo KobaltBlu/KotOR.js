@@ -1,5 +1,6 @@
 import { Matrix4, Quaternion, Vector3 } from "@math";
 import { DEFAULT_FOV, type CameraKey, type EaseName, type MachinimaCue, type MachinimaTrack, type Vec3Tuple } from "@engine/machinima/MachinimaTrack";
+import { shotAt, shotRanges } from "@engine/machinima/trackShots";
 
 /**
  * Where a machinima camera is at a time on its track. Pure: tags are looked up
@@ -134,8 +135,8 @@ const quatA = new Quaternion();
 const quatB = new Quaternion();
 
 /**
- * The camera's pose at time `t` (clamped to the keys). `lastAim` carries the
- * previous frame's aim for tags that cannot be found this frame.
+ * The camera's pose at time `t`. Only the keys of the shot on screen count,
+ * and the camera holds still before the first and after the last of them.
  */
 export function evaluateCamera(
   track: MachinimaTrack,
@@ -144,13 +145,15 @@ export function evaluateCamera(
   override?: LookOverride,
   out: CameraPose = { position: new Vector3(), quaternion: new Quaternion(), fov: DEFAULT_FOV, segment: 0 },
 ): CameraPose {
-  const keys = track.cameraKeys;
+  const shot = track.shots?.length ? shotAt(shotRanges(track), t) : undefined;
+  const base = Math.max(0, shot?.first ?? 0);
+  const keys = shot && shot.first >= 0 ? track.cameraKeys.slice(shot.first, shot.last + 1) : track.cameraKeys;
   const i = segmentIndex(keys, t);
   const a = keys[i];
   const b = keys[i + 1];
   const span = b ? b.t - a.t : 0;
   const u = b && span > 1e-9 ? ease(a.ease, (t - a.t) / span) : 0;
-  out.segment = i;
+  out.segment = base + i;
 
   // Position.
   if (!b || u <= 0) {

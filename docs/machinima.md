@@ -1,6 +1,6 @@
 # Machinima
 
-Scripted camera tracks played over the live game, for recording promotional footage. A track is a set of timed camera keys plus cues: creature moves and animations, slow motion, fades, letterbox, and look-at-a-creature. Takes start after a countdown so the player can begin moving in time with the camera. Each take is either recorded straight from the game canvas to WebM, or only counted down and played so OBS can record it.
+Scripted camera tracks played over the live game, for recording promotional footage. A track is a row of camera shots plus cues: creature moves and animations, slow motion, fades, letterbox, and look-at-a-creature. Takes start after a countdown so the player can begin moving in time with the camera. Each take is either recorded straight from the game canvas to WebM, or only counted down and played so OBS can record it.
 
 The engine side is `src/engine/machinima/`, exposed as **`KotOR.Machinima`**. The panel is `src/apps/game/components/machinima/`.
 
@@ -13,9 +13,11 @@ For how to direct, shoot, edit and review footage with these tools, see the prod
   - **F9** records
   - **Shift+F9** previews from the playhead (from the start when the playhead is at the end). A cue exactly on the playhead fires; earlier ones do not.
   - **Esc** stops, or with nothing running, leaves the fly camera
-  - **K** adds a key from the current view at the playhead. With the playhead on the last key it goes a few seconds later (2 unless changed under **Add > Key options**); on another key it replaces that key's view (easing and roll kept). The playhead moves to the new key.
-  - **Delete** removes the selected key or cue
-  - **Ctrl+D** duplicates the selected cue
+  - **N** adds a shot of the current view: 3 seconds long, after the selected shot, or at the end when none is selected
+  - **K** adds a key from the current view at the playhead. On a shot's last key it goes at the end of the shot, so two keys in a row make a move that fills it; on another key it replaces that key's view (easing and roll kept). The playhead moves to the new key.
+  - **Delete** removes the selected shot, key or cue
+  - **Ctrl+D** duplicates the selected shot or cue
+  - **Ctrl+K** splits the shot at the playhead
   - **[** and **]** jump to the previous or next key and hold the camera there
   - **Ctrl+Z** undoes a track edit, **Ctrl+Y** (or Ctrl+Shift+Z) redoes it. A drag or slider undoes as one step, and opening or starting a track clears the history.
   - These editing keys do nothing while typing in a field or while a take or preview runs.
@@ -23,14 +25,19 @@ For how to direct, shoot, edit and review footage with these tools, see the prod
   - **Player** is the game's chase camera, following your character.
   - **Fly** frames shots: W/A/S/D move, E/Q go up and down, hold the right mouse button to look, the arrows pan and tilt, Shift is fast, Alt is slow, and the mouse wheel sets the flying speed. A card over the game view lists these and shows the speed; it can be collapsed. The speed is kept for next time.
   - **Track** holds the camera on the track at the playhead. Fly from Track starts where the track camera was.
-- **F8** (engine) also toggles the fly camera. Fly to a spot, then press **Key** (K). Under **Add > Key options** you choose whether that keeps you flying for the next key or hands the camera back to your character, and how much later a key added on the last key goes.
+- **F8** (engine) also toggles the fly camera. Fly to a spot, then press **Shot** (N). Under **Add > Camera options** you choose whether that keeps you flying for the next one or hands the camera back to your character.
 - The **inspector** shows the settings of whatever is selected on the timeline, and only those. With nothing selected it shows the track's own settings; click an empty part of the timeline, or **Track settings**, to get back to them.
-- **Add**, beside Record, adds a key, a cue or an actor at the playhead. A **right click** on the timeline does the same at the time you clicked, and on a key, cue or lane name it lists what can be done with it. The menus work from the keyboard too (the menu key or Shift+F10, then the arrows, Enter and Esc).
+- **Shots** play end to end, with no gaps, and the take ends with the last one:
+  - A shot needs only one key: the camera holds that view for the shot's length. More keys make it move; it holds still before the first and after the last.
+  - Click a shot to select it. The inspector has its **name**, its **length**, and how its movement eases.
+  - Changing a shot's length, or adding or deleting one, moves the later shots and the cues there. Cues on a locked lane stay put. Making a shot shorter keeps the cues of the part cut off, just before its new end; the camera move past the end comes back if it is made longer again.
+  - **Split** makes two shots that together play exactly as the one did. **Duplicate** copies the camera, not the cues. **Delete** takes the cues during the shot with it, except when it is the only shot.
+- **Add**, beside Record, adds a shot, a key, a cue or an actor; keys and cues go at the playhead. A **right click** on the timeline does the same at the time you clicked, and on a shot, key, cue or lane name it lists what can be done with it. The menus work from the keyboard too (the menu key or Shift+F10, then the arrows, Enter and Esc).
 - **Capture settings** (the gear beside Record) sets the size, frame rate, countdown and sound. Finished takes are in the Library under **Takes**.
 - **Naming:** click the track name in the transport bar to rename it (Enter keeps it, Esc goes back). Saving a track that is still "Untitled" asks for a name first. In the library's Saved list, the pencil (or a double-click) renames a saved track. Renaming a saved track never leaves a copy under the old name; saving under a name another saved track already has asks before replacing it.
 - The **timeline** has the camera on top, then a lane for each actor with cues, and lanes for the camera's aim and focus, the picture (speed, fade, bars, filters) and the scene (scripts, conversations):
   - An actor's lane is named after the character; hover it for the tag. Cues that would cover each other drop to a second row.
-  - Drag a key or cue to retime it. Drag the ruler or an empty part of a lane to move the playhead.
+  - Drag a key or cue to retime it. A key stays inside its shot. Drag the ruler or an empty part of a lane to move the playhead.
   - Ctrl and the wheel, or **+** and **-**, zoom in and out; **Fit** shows the whole track. It scrolls both ways, and dragging near a side scrolls it.
   - Drag the dock's top edge to make room for more lanes. The height is kept for next time.
   - The eye on a lane mutes it: takes and previews skip its cues, and nothing else moves. The padlock locks it, so its cues cannot be changed by accident.
@@ -83,16 +90,17 @@ World units are metres with Z up. Times are seconds from the start of the take, 
   "graphics": { "waterReflections": 1, "toneMapping": 2 },  // optional, for the take only
   "camera": "track",                 // or "game": the game's own camera films it (see below)
   "interp": "catmullrom",            // or "linear"
-  "duration": 12,                    // optional; default = last key / cue time
+  "duration": 12,                    // only for a "game" camera track; others are as long as their shots
   "mark": { "pos": [x, y, z], "facing": 1.57, "cameraFacing": 0.0,   // radians
             "equip": { "rightHand": "g_w_lghtsbr01", "leftHand": null } },  // optional props
   "filter": { "preset": "fadedFilm", "amount": 0.8 },         // optional: how the picture looks
   "focus": { "tag": "pc", "amount": 0.5, "range": 1.5 },      // optional: what the camera keeps sharp
   "options": { "hideHud": true, "countdown": 5, "fps": 60, "tail": 0.5 },
+  "shots": [{ "length": 4, "name": "Opening" }, { "length": 3 }],  // optional (see below)
   "cameraKeys": [
-    { "t": 0, "pos": [x, y, z], "look": { "tag": "pc", "offset": [0, 0, 0.2] }, "fov": 45, "ease": "inOut" },
-    { "t": 4, "pos": [x, y, z], "look": { "point": [x, y, z] }, "fov": 55, "roll": 5 },
-    { "t": 8, "pos": [x, y, z], "look": { "quat": [x, y, z, w] } }
+    { "t": 0, "shot": 0, "pos": [x, y, z], "look": { "tag": "pc", "offset": [0, 0, 0.2] }, "fov": 45, "ease": "inOut" },
+    { "t": 4, "shot": 0, "pos": [x, y, z], "look": { "point": [x, y, z] }, "fov": 55, "roll": 5 },
+    { "t": 4, "shot": 1, "pos": [x, y, z], "look": { "quat": [x, y, z, w] } }
   ],
   "cues": [
     { "t": 0,   "type": "letterbox", "aspect": 2.39, "duration": 1 },
@@ -121,12 +129,17 @@ World units are metres with Z up. Times are seconds from the start of the take, 
 }
 ```
 
+**Shots**
+- `shots` play in order from the start, each for `length` seconds. A key's `shot` is the shot it is in, from 0; its `t` is still seconds from the start of the take.
+- A key outside its shot's time is trimmed: it does not show, but still shapes the move.
+- Both can be left out. A track with no `shots` gets them when it is loaded, with the same timing and movement: a new shot starts where two keys share a time, and the last one runs to `duration` (or the last key or cue). A key with no `shot` goes in the one at its time.
+
 **Camera keys**
 - **`look`** is one of:
   - `{point}` aims at a world point.
   - `{tag, offset?}` aims at an object by tag. `pc` (or `player`) is the controlled character. Tags aim **1.5 m above the object's origin**, and `offset` is added to that.
   - `{quat}` is a fixed rotation. Keys made by "Key from view" use this. Two quat keys in a row slerp; any other pair blends aim points.
-- **`ease`** controls the move from this key to the next. It is one of `linear`, `in`, `out`, `inOut`, `smooth` or `hold`. `hold` stays on the key, so a `hold` key followed by a key at the same time as the next one gives a **cut**.
+- **`ease`** controls the move from this key to the next. It is one of `linear`, `in`, `out`, `inOut`, `smooth` or `hold`. `hold` stays on the key, then jumps to the next.
 - **`fov`** is the vertical field of view in degrees (default 55). **`roll`** is in degrees.
 
 **Cues**
@@ -218,10 +231,12 @@ When a take ends, the time scale, HUD, letterbox and output size go back to how 
 | Call | Does |
 |---|---|
 | `create(name)` | New empty track |
+| `addShotFromView(after?, length?)` | Add a shot of the current view after shot `after` (default the last), 3 seconds long. Returns its index |
 | `load(trackOrJson)` | Validate and load. Throws with every problem listed |
 | `edit(t => { ... })` | Change the loaded track in place |
-| `keyFromView(t?, ease?)` | Add a key from the current camera |
-| `addKeyAtPlayhead(gap?)` | Add a key from the current camera at the playhead (as **K** does); returns `{ key, replaced }` |
+| `keyFromView(t?, ease?)` | Add a key from the current camera, in the shot at its time. The last shot grows to reach one past the end |
+| `addKeyAtPlayhead(time?)` | Add a key from the current camera at the playhead (as **K** does); returns `{ key, replaced }` |
+| `updateKeyFromView(index)` | Give a key the current camera's position, aim and lens |
 | `setMarkFromPlayer()` / `placeOnMark()` | Store or restore the start mark |
 | `addCue(type, t?, tag?)` | Add a cue at a time (default the playhead), set up for an object (default the controlled character). Returns its index |
 | `runCue(cue)` | Run one cue now |

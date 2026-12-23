@@ -1,12 +1,12 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import * as KotOR from "@apps/game/KotOR";
-import type { CameraKey, CueLane, MachinimaCue, MachinimaTrack } from "@apps/game/KotOR";
+import type { CueLane, MachinimaCue, MachinimaTrack, ShotRange } from "@apps/game/KotOR";
 import { IconButton } from "./controls";
 import { IconEye, IconEyeOff, IconLock, IconMinus, IconPlus, IconUnlock } from "./icons";
 
 /**
- * The machinima timeline: a ruler, the camera lane (one clip per shot, split
- * at cuts, with its keys as diamonds), then a lane for each actor with cues
+ * The machinima timeline: a ruler, the camera lane (one clip per shot, end to
+ * end, with its keys as diamonds), then a lane for each actor with cues
  * and for the camera's aim and focus, the picture and the scene, under one playhead.
  * Drag on the ruler or an empty lane to scrub; drag a key or cue to retime
  * it. Ctrl and the wheel zooms, and it scrolls both ways. Lanes can be
@@ -14,20 +14,20 @@ import { IconEye, IconEyeOff, IconLock, IconMinus, IconPlus, IconUnlock } from "
  * click asks for the menu of whatever is under it.
  */
 
-export type Selection = { kind: 'key' | 'cue'; index: number } | { kind: 'lane'; id: string; index: -1 } | null;
+export type Selection = { kind: 'key' | 'cue' | 'shot'; index: number } | { kind: 'lane'; id: string; index: -1 } | null;
 
 /** What a right click was on, and the time under it. */
 export type MenuTarget =
   | { kind: 'key'; index: number }
   | { kind: 'cue'; index: number }
+  | { kind: 'shot'; index: number; t: number }
   | { kind: 'laneName'; lane: CueLane }
   | { kind: 'lane'; lane: CueLane; t: number }
   | { kind: 'camera'; t: number }
   | { kind: 'rest'; t: number };
 
-export interface Shot { index: number; first: number; last: number; start: number; end: number }
+export const shotTitle = (shot: ShotRange): string => shot.name ?? `Shot ${shot.index + 1}`;
 
-const CUT_EPSILON = 1e-6;
 /** Width of the lane names (also in machinima.scss). */
 const GUTTER = 176;
 const PAD = 14;
@@ -43,21 +43,6 @@ const CUE_ROW = 26;
 const RULER = 26;
 /** Within this many pixels of the side, a drag scrolls the timeline. */
 const EDGE = 28;
-
-/** Split the keys into shots at cuts (a key that shares the next key's time). */
-export function shotsOf(keys: readonly CameraKey[]): Shot[] {
-  const shots: Shot[] = [];
-  if (!keys.length) return shots;
-  let first = 0;
-  for (let i = 0; i < keys.length; i++) {
-    const next = keys[i + 1];
-    if (!next || next.t - keys[i].t <= CUT_EPSILON) {
-      shots.push({ index: shots.length, first, last: i, start: keys[first].t, end: keys[i].t });
-      first = i + 1;
-    }
-  }
-  return shots;
-}
 
 const TICK_STEPS = [0.1, 0.25, 0.5, 1, 2, 5, 10, 15, 30, 60, 120];
 
@@ -183,7 +168,9 @@ export const Timeline: React.FC<TimelineProps> = ({ track, time, duration, selec
   };
 
   // Keys are edited in place, so this is worked out on every render (it is cheap).
-  const shots = shotsOf(keys);
+  const shots = KotOR.shotRanges(track);
+  /** Nothing goes past the end of the take, once it has one. */
+  const end = keys.length || track?.duration ? duration : Infinity;
 
   const ticks = useMemo(() => {
     const step = TICK_STEPS.find((s) => s * pps >= 64) ?? TICK_STEPS[TICK_STEPS.length - 1];
@@ -288,8 +275,12 @@ export const Timeline: React.FC<TimelineProps> = ({ track, time, duration, selec
       else if (e.clientX < box.left + GUTTER + EDGE) el.scrollLeft -= 12;
       if (d.kind === 'scrub') { onScrub(Math.min(span, tAt(e.clientX))); return; }
       const t = Math.round(Math.max(d.min, Math.min(d.max, tAt(e.clientX) - d.grab)) * 100) / 100;
-      if (d.kind === 'key') onRetime(d.index, t);
-      else d.index = onRetimeCue(d.index, t, d.id);
+      if (d.kind === 'key') {
+        onRetime(d.index, t);
+        onScrub(KotOR.keyViewTime(track!, d.index));
+        return;
+      }
+      d.index = onRetimeCue(d.index, t, d.id);
       onScrub(t);
     };
     const up = () => {
@@ -297,8 +288,8 @@ export const Timeline: React.FC<TimelineProps> = ({ track, time, duration, selec
       const d = drag.current;
       if (!d) return;
       drag.current = null;
-      const item = d.kind === 'key' ? keys[d.index] : d.kind === 'cue' ? cues[d.index] : undefined;
-      if (item && !d.moved) onScrub(item.t);
+      if (d.kind === 'key' && keys[d.index]) onScrub(KotOR.keyViewTime(track!, d.index));
+      else if (d.kind === 'cue' && cues[d.index] && !d.moved) onScrub(cues[d.index].t);
       // Fit the track's new length, now that the scale may change.
       redraw((n) => n + 1);
     };
@@ -312,11 +303,13 @@ export const Timeline: React.FC<TimelineProps> = ({ track, time, duration, selec
     };
   });
 
-  const startScrub = (e: React.PointerEvent) => {
+  /** Move the playhead from here, picking the shot pressed on (or nothing). */
+  const startScrub = (e: React.PointerEvent, shot?: number) => {
+    e.stopPropagation();
     if (locked || !track || e.button !== 0) return;
     e.preventDefault();
     drag.current = { kind: 'scrub', index: -1, id: nextDrag++, startX: e.clientX, moved: false, min: 0, max: span, grab: 0, pps };
-    onSelect(null);
+    onSelect(shot === undefined ? null : { kind: 'shot', index: shot });
     onScrub(Math.min(span, tAt(e.clientX)));
   };
 
@@ -326,12 +319,14 @@ export const Timeline: React.FC<TimelineProps> = ({ track, time, duration, selec
     e.preventDefault();
     onSelect({ kind: 'key', index });
     if (locked) return;
-    const prev = keys[index - 1];
-    const next = keys[index + 1];
+    // Between its neighbours, inside its shot.
+    const shot = KotOR.shotOfKey(shots, index)!;
+    const prev = index > shot.first ? keys[index - 1] : undefined;
+    const next = index < shot.last ? keys[index + 1] : undefined;
     drag.current = {
       kind: 'key', index, id: nextDrag++, startX: e.clientX, moved: false, grab: 0, pps,
-      min: prev ? prev.t + (prev.t === keys[index].t ? 0 : 0.05) : 0,
-      max: next ? next.t - (next.t === keys[index].t ? 0 : 0.05) : span * 4,
+      min: Math.max(shot.start, prev ? prev.t + (prev.t === keys[index].t ? 0 : 0.05) : 0),
+      max: Math.min(shot.end, next ? next.t - (next.t === keys[index].t ? 0 : 0.05) : shot.end),
     };
   };
 
@@ -343,13 +338,13 @@ export const Timeline: React.FC<TimelineProps> = ({ track, time, duration, selec
     if (locked) return;
     // A locked lane's cue is only picked, and the playhead goes to it.
     if (KotOR.isLaneLocked(track, KotOR.cueLaneId(cues[index]))) { onScrub(cues[index].t); return; }
-    // A track with a set length ends there, and a cue past the end would never run.
-    const max = track?.duration ?? span * 4;
+    // A cue past the end of the take would never run.
+    const max = end === Infinity ? span * 4 : end;
     drag.current = { kind: 'cue', index, id: nextDrag++, startX: e.clientX, moved: false, grab: tAt(e.clientX) - cues[index].t, pps, min: 0, max: Math.max(max, cues[index].t) };
   };
 
-  /** Enter or Space on a focused key or cue (a click with no pointer). */
-  const pick = (e: React.MouseEvent, kind: 'key' | 'cue', index: number, t: number) => {
+  /** Enter or Space on a focused key, cue or shot (a click with no pointer). */
+  const pick = (e: React.MouseEvent, kind: 'key' | 'cue' | 'shot', index: number, t: number) => {
     if (e.detail !== 0) return;
     onSelect({ kind, index });
     if (!locked) onScrub(t);
@@ -361,8 +356,8 @@ export const Timeline: React.FC<TimelineProps> = ({ track, time, duration, selec
     e.stopPropagation();
     if (!locked) onMenu(target, e.clientX, e.clientY);
   };
-  /** The time a new item goes at: a track with a set length ends there. */
-  const menuT = (e: React.MouseEvent) => Math.round(Math.min(track?.duration ?? Infinity, tAt(e.clientX)) * 100) / 100;
+  /** The time a new item goes at. */
+  const menuT = (e: React.MouseEvent) => Math.min(end, Math.round(tAt(e.clientX) * 100) / 100);
 
   const onHover = (e: React.PointerEvent) => { if (track) setHoverT(tAt(e.clientX)); };
 
@@ -399,7 +394,7 @@ export const Timeline: React.FC<TimelineProps> = ({ track, time, duration, selec
   const gameCamera = track?.camera === 'game';
   const cameraHint = !track ? 'No track loaded'
     : gameCamera ? 'Filmed by the game\u2019s own camera'
-    : 'No camera keys. Frame a shot with the fly camera (F8), then add a key.';
+    : 'No shots yet. Frame one with the fly camera (F8), then press Shot.';
 
   return (
     <div className={`mtl${locked ? ' is-locked' : ''}`}>
@@ -412,29 +407,37 @@ export const Timeline: React.FC<TimelineProps> = ({ track, time, duration, selec
               <button type="button" className="mbtn mbtn-ghost mbtn-sm" title="Show the whole track" onClick={() => setZoom(null)} disabled={!zoomed}>Fit</button>
               <IconButton title="Zoom in (Ctrl + wheel)" onClick={() => zoomBy(ZOOM_STEP)} disabled={!track || pps >= maxPps * 0.999}><IconPlus size={12} /></IconButton>
             </div>
-            <div className="mtl-ruler" onPointerDown={startScrub} onPointerMove={onHover} onContextMenu={(e) => menuAt(e, { kind: 'rest', t: menuT(e) })}>{ticks}</div>
+            <div className="mtl-ruler" onPointerDown={(e) => startScrub(e)} onPointerMove={onHover} onContextMenu={(e) => menuAt(e, { kind: 'rest', t: menuT(e) })}>{ticks}</div>
           </div>
 
           <div className="mtl-row">
             <div className="mtl-label"><span className="mtl-swatch is-camera" /><span className="mtl-name">Camera</span>
               {!gameCamera && <em>{shots.length} shot{shots.length === 1 ? '' : 's'}</em>}
             </div>
-            <div className="mtl-lane is-camera" onPointerDown={startScrub} onPointerMove={onHover} onContextMenu={(e) => menuAt(e, { kind: 'camera', t: menuT(e) })}>
+            <div className="mtl-lane is-camera" onPointerDown={(e) => startScrub(e)} onPointerMove={onHover} onContextMenu={(e) => menuAt(e, { kind: 'camera', t: menuT(e) })}>
               {!keys.length && <div className="mtl-empty" style={{ width: view }}>{cameraHint}</div>}
               {shots.map((shot) => {
                 const left = x(shot.start);
                 const w = Math.max(6, x(shot.end) - left);
-                const active = time >= shot.start - 1e-6 && time <= shot.end + 1e-6;
+                const active = KotOR.shotAt(shots, time) === shot;
+                const picked = selection?.kind === 'shot' && selection.index === shot.index;
+                const title = `${shotTitle(shot)} \u00b7 ${(shot.end - shot.start).toFixed(2)} s`;
                 return (
-                  <div key={shot.index} className={`mtl-clip${active ? ' is-active' : ''}`} style={{ left, width: w }}>
-                    {w > 70 && <span className="mtl-clip-label">Shot {shot.index + 1}<em>{(shot.end - shot.start).toFixed(1)}s</em></span>}
-                  </div>
+                  <button type="button" key={shot.index} className={`mtl-clip${active ? ' is-active' : ''}${picked ? ' is-selected' : ''}`} style={{ left, width: w }}
+                    title={title} aria-label={title} aria-pressed={picked}
+                    onPointerDown={(e) => startScrub(e, shot.index)}
+                    onContextMenu={(e) => menuAt(e, { kind: 'shot', index: shot.index, t: menuT(e) })}
+                    onClick={(e) => pick(e, 'shot', shot.index, shot.start)}>
+                    {w > 44 && <span className="mtl-clip-label">{shotTitle(shot)}<em>{(shot.end - shot.start).toFixed(1)}s</em></span>}
+                  </button>
                 );
               })}
-              {keys.map((key, i) => {
+              {KotOR.shownKeys(track).map((i, n) => {
+                const key = keys[i];
                 const selected = selection?.kind === 'key' && selection.index === i;
-                const isCutIn = i > 0 && key.t - keys[i - 1].t <= CUT_EPSILON;
-                const title = `Key ${i + 1} \u00b7 ${key.t.toFixed(2)}s \u00b7 ${key.ease ?? 'linear'} \u00b7 ${Math.round(key.fov ?? 55)}\u00b0`;
+                // Two keys on a cut are drawn one above the other.
+                const isCutIn = i > 0 && Math.abs(key.t - keys[i - 1].t) <= 1e-6;
+                const title = `Key ${n + 1} \u00b7 ${key.t.toFixed(2)}s \u00b7 ${key.ease ?? 'linear'} \u00b7 ${Math.round(key.fov ?? 55)}\u00b0`;
                 return (
                   <button
                     type="button"
@@ -470,7 +473,7 @@ export const Timeline: React.FC<TimelineProps> = ({ track, time, duration, selec
                   <IconButton className="mtl-toggle" active={lane.locked} disabled={locked} title={lane.locked ? `Unlock ${name}` : `Lock ${name}: its cues stay as they are`}
                     onClick={() => onSetLane(lane.id, { locked: !lane.locked })}>{lane.locked ? <IconLock size={12} /> : <IconUnlock size={12} />}</IconButton>
                 </div>
-                <div className="mtl-lane" style={{ height }} onPointerDown={startScrub} onPointerMove={onHover} onContextMenu={(e) => menuAt(e, { kind: 'lane', lane, t: menuT(e) })}>
+                <div className="mtl-lane" style={{ height }} onPointerDown={(e) => startScrub(e)} onPointerMove={onHover} onContextMenu={(e) => menuAt(e, { kind: 'lane', lane, t: menuT(e) })}>
                   {items.map(({ index, cue, label, detail, seconds, start, width: w }, n) => {
                     const selected = selection?.kind === 'cue' && selection.index === index;
                     const problems = KotOR.cueProblems(cue, track);
@@ -499,7 +502,7 @@ export const Timeline: React.FC<TimelineProps> = ({ track, time, duration, selec
             <div className="mtl-label">
               {track && <button type="button" className="mbtn mbtn-ghost mbtn-sm" disabled={locked} onClick={onAddActor} title="Add a named part to the cast, with its own lane"><IconPlus size={11} /> Add actor</button>}
             </div>
-            <div className="mtl-lane" onPointerDown={startScrub} onPointerMove={onHover} onContextMenu={(e) => menuAt(e, { kind: 'rest', t: menuT(e) })}>
+            <div className="mtl-lane" onPointerDown={(e) => startScrub(e)} onPointerMove={onHover} onContextMenu={(e) => menuAt(e, { kind: 'rest', t: menuT(e) })}>
               {track && !lanes.length && <div className="mtl-empty" style={{ width: view }}>No cues yet. Right-click here, or press Add, to make something happen in the scene.</div>}
             </div>
           </div>

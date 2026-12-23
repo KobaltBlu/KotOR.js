@@ -28,6 +28,7 @@ import type { PictureFilterState } from "@engine/render/gpu/GpuPictureFilter";
 import { findActor, isActorRef, isCueMuted } from "@engine/machinima/trackActors";
 import { resolveBeginConversationDialog } from "@engine/actions/dialogStart";
 import { evaluateCamera, type CameraPose, type LookOverride } from "@engine/machinima/trackEval";
+import { addShot, fitShots, isKeyShown, keyViewTime, shotAt, shotRanges } from "@engine/machinima/trackShots";
 import { floorTriangles, headingOf, horizontalFov, type PlanView } from "@engine/machinima/pathPlan";
 import { MachinimaSession } from "@engine/machinima/MachinimaSession";
 import { MachinimaRecorder, saveTake, type MachinimaTake } from "@engine/machinima/MachinimaRecorder";
@@ -183,7 +184,7 @@ export class MachinimaDirector {
     return valid;
   }
 
-  /** Start a new, empty track (add keys with keyFromView). */
+  /** Start a new, empty track (add shots with addShotFromView). */
   static create(name = 'Untitled'): MachinimaTrack {
     MachinimaDirector.stop();
     const track = newTrack(name);
@@ -205,61 +206,108 @@ export class MachinimaDirector {
     if (!MachinimaDirector.track) MachinimaDirector.create();
     MachinimaDirector.checkpoint(group);
     mutate(MachinimaDirector.track!);
+    fitShots(MachinimaDirector.track!);
     MachinimaDirector.keepHoldOnTrack();
     MachinimaDirector.notify();
   }
 
-  /** Add a key from what the screen shows now (the chase, fly or scripted camera) at time `t` (default: after the last key + 2 s). */
-  static keyFromView(t?: number, ease?: CameraKey['ease']): CameraKey {
+  /** A key with what the screen shows now (the chase, fly or scripted camera), not on the track yet. */
+  private static viewKey(t = 0): CameraKey {
     const camera = GameState.currentCamera as PerspectiveCamera | undefined;
     if (!camera) throw new Error('Machinima: no camera yet');
     camera.updateMatrixWorld();
     const pos = new Vector3().setFromMatrixPosition(camera.matrixWorld);
     const quat = new Quaternion();
     camera.matrixWorld.decompose(new Vector3(), quat, new Vector3());
-    if (!MachinimaDirector.track) MachinimaDirector.create();
-    MachinimaDirector.checkpoint();
-    const keys = MachinimaDirector.track!.cameraKeys;
-    const time = t ?? (keys.length ? keys[keys.length - 1].t + 2 : 0);
-    const key: CameraKey = {
-      t: round(time),
+    return {
+      t: round(t),
       pos: [round(pos.x), round(pos.y), round(pos.z)],
       look: { quat: [round(quat.x, 5), round(quat.y, 5), round(quat.z, 5), round(quat.w, 5)] },
       fov: round(camera.fov ?? DEFAULT_FOV, 2),
     };
+  }
+
+  /** The loaded track, about to be edited (a new one when there is none). */
+  private static trackToEdit(): MachinimaTrack {
+    if (!MachinimaDirector.track) MachinimaDirector.create();
+    MachinimaDirector.checkpoint();
+    return MachinimaDirector.track!;
+  }
+
+  /**
+   * Add a key from the view at time `t` (default: after the last key + 2 s),
+   * in the shot there. The last shot grows to reach a key past its end.
+   */
+  static keyFromView(t?: number, ease?: CameraKey['ease']): CameraKey {
+    const key = MachinimaDirector.viewKey(t);
     if (ease) key.ease = ease;
-    keys.push(key);
-    keys.sort((a, b) => a.t - b.t);
+    const track = MachinimaDirector.trackToEdit();
+    const keys = track.cameraKeys;
+    if (t === undefined && !keys.length) addShot(track, key);
+    else {
+      if (t === undefined) key.t = round(keys[keys.length - 1].t + 2);
+      keys.push(key);
+      fitShots(track);
+    }
     MachinimaDirector.notify();
     return key;
   }
 
   /**
-   * Add a key from the view at the playhead, and move the playhead to it.
-   * With the playhead on the last key the new key goes `gap` seconds after it
-   * (so keys can be laid down one after another); on any other key it
-   * replaces that key's view, keeping its easing and roll.
+   * Add a shot that holds the view, after shot `after` (default the last),
+   * and move the playhead to its start. Returns its index.
    */
-  static addKeyAtPlayhead(gap = 2, time: number = MachinimaDirector.t): { key: CameraKey; replaced: boolean } {
-    const keys = MachinimaDirector.track?.cameraKeys ?? [];
-    const at = round(Math.max(0, time));
-    const on = keys.find((k) => Math.abs(k.t - at) < KEY_TIME_EPSILON);
-    let key: CameraKey;
-    let replaced = false;
-    if (on && on === keys[keys.length - 1]) {
-      key = MachinimaDirector.keyFromView(on.t + Math.max(0, gap));
-    } else if (on) {
-      key = MachinimaDirector.keyFromView(on.t, on.ease);
-      if (on.roll !== undefined) key.roll = on.roll;
-      const list = MachinimaDirector.track!.cameraKeys;
-      list.splice(list.indexOf(on), 1);
-      replaced = true;
-    } else {
-      key = MachinimaDirector.keyFromView(at);
-    }
+  static addShotFromView(after?: number, length?: number): number {
+    const key = MachinimaDirector.viewKey();
+    const index = addShot(MachinimaDirector.trackToEdit(), key, after, length);
     MachinimaDirector.t = key.t;
     MachinimaDirector.notify();
+    return index;
+  }
+
+  /**
+   * Add a key from the view at the playhead (or `time`), and move the
+   * playhead to it. A track with no shots gets its first one. On the last key
+   * of a shot the new key goes at the shot's end, so two keys in a row make a
+   * move that fills it; on any other key it replaces that key's view, keeping
+   * its easing and roll.
+   */
+  static addKeyAtPlayhead(time: number = MachinimaDirector.t): { key: CameraKey; replaced: boolean } {
+    const fresh = MachinimaDirector.viewKey(Math.max(0, time));
+    const track = MachinimaDirector.trackToEdit();
+    const keys = track.cameraKeys;
+    let key = fresh;
+    let replaced = false;
+    // By the exact time: held just before a cut, the playhead is still in the shot before it.
+    const shot = shotAt(shotRanges(track), time);
+    if (!shot) addShot(track, fresh);
+    else {
+      const shown = keys.slice(shot.first, shot.last + 1).filter((k) => isKeyShown(shot, k));
+      const on = shown.find((k) => Math.abs(k.t - fresh.t) < KEY_TIME_EPSILON);
+      if (on && (on !== shown[shown.length - 1] || shot.end - on.t < KEY_TIME_EPSILON)) {
+        takeView(on, fresh);
+        key = on;
+        replaced = true;
+      } else {
+        if (on) fresh.t = shot.end;
+        if (fresh.t <= shot.end) fresh.shot = shot.index;
+        keys.push(fresh);
+        fitShots(track);
+      }
+    }
+    MachinimaDirector.t = keyViewTime(track, keys.indexOf(key));
+    MachinimaDirector.notify();
     return { key, replaced };
+  }
+
+  /** Give key `index` the position, aim and lens of the view; its time, easing and roll stay. */
+  static updateKeyFromView(index: number): CameraKey {
+    const fresh = MachinimaDirector.viewKey();
+    const key = MachinimaDirector.trackToEdit().cameraKeys[index];
+    if (!key) throw new Error('Machinima: no such key');
+    takeView(key, fresh);
+    MachinimaDirector.notify();
+    return key;
   }
 
   /** Remember where the controlled character stands (and the chase camera looks) as the start mark. */
@@ -1578,6 +1626,12 @@ function rampValue(r: Ramp): number {
 
 /** Two key times closer than this are the same time (times are kept to the millisecond). */
 const KEY_TIME_EPSILON = 0.0005;
+
+function takeView(key: CameraKey, view: CameraKey): void {
+  key.pos = view.pos;
+  key.look = view.look;
+  key.fov = view.fov;
+}
 
 function round(n: number, digits = 3): number {
   const m = 10 ** digits;

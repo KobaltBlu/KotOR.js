@@ -169,7 +169,7 @@ describe('adding a key at the playhead', () => {
 
   it('adds between keys at the playhead and moves the playhead to it', () => {
     MachinimaDirector.t = 1.25;
-    const { key, replaced } = MachinimaDirector.addKeyAtPlayhead(2);
+    const { key, replaced } = MachinimaDirector.addKeyAtPlayhead();
     expect(replaced).toBe(false);
     expect(key.t).toBe(1.25);
     expect(times()).toEqual([0, 1.25, 2]);
@@ -177,39 +177,66 @@ describe('adding a key at the playhead', () => {
   });
 
   it('adds at a time picked on the timeline, wherever the playhead was', () => {
-    const { key } = MachinimaDirector.addKeyAtPlayhead(2, 0.75);
+    const { key } = MachinimaDirector.addKeyAtPlayhead(0.75);
     expect(key.t).toBe(0.75);
     expect(times()).toEqual([0, 0.75, 2]);
     expect(MachinimaDirector.t).toBe(0.75);
   });
 
-  it('adds past the last key at the playhead', () => {
+  it('makes the last shot reach a key past its end', () => {
     MachinimaDirector.t = 3.5;
-    MachinimaDirector.addKeyAtPlayhead(2);
+    MachinimaDirector.addKeyAtPlayhead();
     expect(times()).toEqual([0, 2, 3.5]);
+    expect(MachinimaDirector.status().duration).toBe(3.5);
   });
 
-  it('on the last key, adds the gap after it, so keys can be laid one after another', () => {
-    MachinimaDirector.t = 2;
-    MachinimaDirector.addKeyAtPlayhead(1.5);
-    expect(times()).toEqual([0, 2, 3.5]);
-    MachinimaDirector.addKeyAtPlayhead(1.5);
-    expect(times()).toEqual([0, 2, 3.5, 5]);
+  it('two keys in a row make a move that fills the shot', () => {
+    MachinimaDirector.track!.cameraKeys.length = 0;
+    MachinimaDirector.addKeyAtPlayhead();
+    expect([times(), MachinimaDirector.t, MachinimaDirector.status().duration]).toEqual([[0], 0, 3]);
+    at(12);
+    MachinimaDirector.addKeyAtPlayhead();
+    expect([times(), MachinimaDirector.t]).toEqual([[0, 3], 3]);
+    // On the shot's end it takes the new view.
+    at(20);
+    expect(MachinimaDirector.addKeyAtPlayhead().replaced).toBe(true);
+    expect(MachinimaDirector.track!.cameraKeys.map((k) => k.pos[0])).toEqual([9, 20]);
+  });
+
+  it('keeps a key on a cut in the shot before it', () => {
+    MachinimaDirector.addShotFromView(0);
+    expect(MachinimaDirector.t).toBe(2);
+    MachinimaDirector.addShotFromView(0, 4);
+    MachinimaDirector.addKeyAtPlayhead();
+    const { cameraKeys, shots } = MachinimaDirector.track!;
+    expect(shots!.map((s) => s.length)).toEqual([2, 4, 3]);
+    expect(cameraKeys.map((k) => [k.shot, k.t])).toEqual([[0, 0], [0, 2], [1, 2], [1, 6], [2, 6]]);
+    // Held just before the cut, where another key replaces that one.
+    expect(MachinimaDirector.t).toBeLessThan(6);
+    expect(MachinimaDirector.addKeyAtPlayhead().replaced).toBe(true);
+    expect(cameraKeys).toHaveLength(5);
+  });
+
+  it('gives a picked key the view, and nothing else changes', () => {
+    MachinimaDirector.updateKeyFromView(0);
+    expect(MachinimaDirector.track!.cameraKeys[0]).toMatchObject({ t: 0, ease: 'in', pos: [9, 0, 2] });
+    expect(MachinimaDirector.undo()).toBe(true);
+    expect(MachinimaDirector.track!.cameraKeys[0].pos[0]).not.toBe(9);
   });
 
   it('on another key, replaces its view and keeps its easing', () => {
     MachinimaDirector.t = 0;
-    const { key, replaced } = MachinimaDirector.addKeyAtPlayhead(2);
+    const { key, replaced } = MachinimaDirector.addKeyAtPlayhead();
     expect(replaced).toBe(true);
     expect(times()).toEqual([0, 2]);
     expect(key.pos[0]).toBe(9);
     expect(key.ease).toBe('in');
   });
 
-  it('the first key of a new track goes at the playhead', () => {
+  it('the first key of a new track starts its first shot, wherever the playhead is', () => {
     MachinimaDirector.track!.cameraKeys.length = 0;
-    MachinimaDirector.t = 0;
-    MachinimaDirector.addKeyAtPlayhead(2);
-    expect(times()).toEqual([0]);
+    MachinimaDirector.t = 1.5;
+    MachinimaDirector.addKeyAtPlayhead();
+    expect([times(), MachinimaDirector.t]).toEqual([[0], 0]);
   });
 });

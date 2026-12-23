@@ -13,6 +13,7 @@ export * as MachinimaShots from "@engine/machinima/shots";
 export * from "@engine/machinima/cueEdit";
 export * from "@engine/machinima/cueLanes";
 export * from "@engine/machinima/trackActors";
+export * from "@engine/machinima/trackShots";
 export * from "@engine/machinima/filters";
 export * from "@engine/machinima/gameEffects";
 export * from "@engine/machinima/focus";

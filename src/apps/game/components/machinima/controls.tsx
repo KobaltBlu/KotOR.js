@@ -45,6 +45,36 @@ export const NumberField: React.FC<{
   </label>
 );
 
+/**
+ * A number that takes effect on Enter or on leaving the field, not at each
+ * digit, for values other things move along with. The arrows take effect at once.
+ */
+export const CommitNumber: React.FC<{
+  label: string; value: number; onCommit: (v: number) => void; step?: number; min?: number; max?: number; unit?: string; disabled?: boolean;
+}> = ({ label, value, onCommit, step = 1, min, max, unit, disabled }) => {
+  const shown = String(Math.round(value * 1000) / 1000);
+  const [draft, setDraft] = useState<string | null>(null);
+  const commit = (text: string | null) => {
+    setDraft(null);
+    const n = Number(text);
+    if (text === null || !text.trim() || !Number.isFinite(n) || text === shown) return;
+    onCommit(Math.max(min ?? -Infinity, Math.min(max ?? Infinity, n)));
+  };
+  return (
+    <label className="mfield">
+      <span className="mfield-label">{label}</span>
+      <span className="mfield-box">
+        <input type="number" value={draft ?? shown} step={step} min={min} max={max} disabled={disabled}
+          // Typing has an input type; the field's own arrows do not.
+          onChange={(e) => { if ((e.nativeEvent as InputEvent).inputType) setDraft(e.target.value); else commit(e.target.value); }}
+          onBlur={() => commit(draft)}
+          onKeyDown={(e) => { if (e.key === 'Enter') commit(draft); else if (e.key === 'Escape') { e.stopPropagation(); setDraft(null); } }} />
+        {unit && <span className="mfield-unit">{unit}</span>}
+      </span>
+    </label>
+  );
+};
+
 export const Section: React.FC<{ title: string; aside?: React.ReactNode; children: React.ReactNode }> = ({ title, aside, children }) => (
   <section className="msec">
     <header className="msec-head"><h3>{title}</h3>{aside}</header>

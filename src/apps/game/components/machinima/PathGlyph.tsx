@@ -1,6 +1,6 @@
 import React from "react";
+import * as KotOR from "@apps/game/KotOR";
 import type { MachinimaTrack } from "@apps/game/KotOR";
-import { shotsOf } from "./Timeline";
 
 /**
  * A top-down sketch of a track's camera path: one stroke per shot, a dot
@@ -34,16 +34,11 @@ export const PathGlyph: React.FC<PathGlyphProps> = ({ track, width = 84, height 
     const oy = (height - spanY * scale) / 2;
     // World +Y is up the screen.
     const map = ([px, py]: [number, number]): [number, number] => [ox + (px - minX) * scale, height - (oy + (py - minY) * scale)];
-    const shots = shotsOf(keys).map((shot) => points.slice(shot.first, shot.last + 1).map(map));
+    const shots = KotOR.shotRanges(track).map((shot) => points.slice(shot.first, shot.last + 1).map(map));
     let head: [number, number] | null = null;
     if (progress !== null && track) {
-      const duration = keys[keys.length - 1].t || 1;
-      const t = progress * duration;
-      let i = 0;
-      while (i < keys.length - 2 && keys[i + 1].t < t) i++;
-      const a = keys[i], b = keys[i + 1] ?? a;
-      const u = b.t > a.t ? Math.max(0, Math.min(1, (t - a.t) / (b.t - a.t))) : 0;
-      head = map([a.pos[0] + (b.pos[0] - a.pos[0]) * u, a.pos[1] + (b.pos[1] - a.pos[1]) * u]);
+      const { position } = KotOR.evaluateCamera(track, progress * KotOR.trackDuration(track));
+      head = map([position.x, position.y]);
     }
     return { shots, mark: mark ? map(mark) : null, head };
   })();

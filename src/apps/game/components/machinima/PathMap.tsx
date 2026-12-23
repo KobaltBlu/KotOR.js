@@ -207,7 +207,8 @@ export const PathMap: React.FC<PathMapProps> = ({ track, revision, time, selecti
 
     // Keys, with where each looks.
     const list = tr?.cameraKeys ?? [];
-    for (let i = 0; i < list.length; i++) {
+    // Keys trimmed off their shot are not on the map either.
+    KotOR.shownKeys(tr).forEach((i, n) => {
       const k = list[i];
       const [sx, sy] = toScreen(v, k.pos[0], k.pos[1]);
       const heading = KotOR.keyHeading(k, Director().resolveTag);
@@ -225,8 +226,8 @@ export const PathMap: React.FC<PathMapProps> = ({ track, revision, time, selecti
       ctx.font = '600 9px Inter, "Segoe UI", system-ui, sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText(String(i + 1), sx, sy + 0.5);
-    }
+      ctx.fillText(String(n + 1), sx, sy + 0.5);
+    });
 
     // The turn handle on the selected key.
     const turn = handleOf(v, sel, list);
@@ -318,7 +319,7 @@ export const PathMap: React.FC<PathMapProps> = ({ track, revision, time, selecti
     let best = -1;
     let bestD = HIT_RADIUS;
     // Topmost (last drawn) first.
-    for (let i = keys.length - 1; i >= 0; i--) {
+    for (const i of KotOR.shownKeys(track).reverse()) {
       const [kx, ky] = toScreen(v, keys[i].pos[0], keys[i].pos[1]);
       const d = Math.hypot(kx - sx, ky - sy);
       if (d < bestD) { best = i; bestD = d; }

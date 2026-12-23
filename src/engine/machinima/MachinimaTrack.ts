@@ -12,6 +12,7 @@ import { isGraphicsName, type GraphicsOverrides } from "@engine/machinima/graphi
 import { checkFilter, type PictureFilter } from "@engine/machinima/filters";
 import { checkFocus, type CameraFocus } from "@engine/machinima/focus";
 import { findActor, isActorRef, unknownActors } from "@engine/machinima/trackActors";
+import { fitShots, shotRanges } from "@engine/machinima/trackShots";
 
 export type Vec3Tuple = [number, number, number];
 export type QuatTuple = [number, number, number, number];
@@ -38,8 +39,17 @@ export interface CameraKey {
   fov?: number;
   /** Roll around the view direction, in degrees. */
   roll?: number;
-  /** Easing from this key to the next. */
+  /** Easing from this key to the next in its shot. */
   ease?: EaseName;
+  /** The shot it is in, as an index into the track's shots. Left out, it goes in the one at its time. */
+  shot?: number;
+}
+
+/** One shot of a camera track (see trackShots). Shots play end to end, in this order. */
+export interface TrackShot {
+  /** Seconds. The camera holds still before its first key and after its last. */
+  length: number;
+  name?: string;
 }
 
 interface CueBase { t: number }
@@ -200,13 +210,15 @@ export interface MachinimaTrack {
    * but needs a duration.
    */
   camera?: 'track' | 'game';
-  /** Length of the take in seconds; defaults to the last key's time. */
+  /** Length of the take in seconds, for one filmed by the game's camera. A track with keys is as long as its shots. */
   duration?: number;
   /** Path through the key positions. */
   interp?: 'catmullrom' | 'linear';
   near?: number;
   far?: number;
   mark?: MachinimaMark;
+  /** Left out, they are worked out from the keys: a cut is two keys at one time. */
+  shots?: TrackShot[];
   cameraKeys: CameraKey[];
   cues?: MachinimaCue[];
   /** Names for the objects the cues use, so a part can go to another object in one change. */
@@ -351,6 +363,13 @@ export function validateTrack(input: unknown): TrackValidation {
   if (raw.health !== undefined && raw.health !== 'full' && raw.health !== 'asIs') errors.push('health must be "full" or "asIs"');
   const gameCamera = raw.camera === 'game';
   if (gameCamera && raw.duration === undefined) errors.push('a camera: "game" track needs a duration');
+  const shots = Array.isArray(raw.shots) && raw.shots.length ? raw.shots : null;
+  if (raw.shots !== undefined && !Array.isArray(raw.shots)) errors.push('shots must be an array');
+  shots?.forEach((shot, i) => {
+    const s = shot as Record<string, unknown> | null;
+    if (!s || !isNum(s.length) || s.length <= 0) errors.push(`shots[${i}].length must be > 0`);
+    if (s && s.name !== undefined && typeof s.name !== 'string') errors.push(`shots[${i}].name must be a string`);
+  });
   const keys = raw.cameraKeys ?? (gameCamera ? [] : undefined);
   if (!Array.isArray(keys) || (keys.length === 0 && !gameCamera)) {
     errors.push('cameraKeys must have at least one key');
@@ -359,7 +378,10 @@ export function validateTrack(input: unknown): TrackValidation {
       const where = `cameraKeys[${i}]`;
       if (!key || typeof key !== 'object') { errors.push(`${where} must be an object`); return; }
       const k = key as Record<string, unknown>;
-      if (!isNum(k.t) || k.t < 0) errors.push(`${where}.t must be a time ≥ 0`);
+      const inShot = !!shots && k.shot !== undefined;
+      if (inShot && !shots[k.shot as number]) errors.push(`${where}.shot must be the number of a shot, from 0`);
+      // A key trimmed off the start of its shot can be before the take.
+      if (!isNum(k.t) || (k.t < 0 && !inShot)) errors.push(`${where}.t must be a time ≥ 0`);
       if (!isVec3(k.pos)) errors.push(`${where}.pos must be [x, y, z]`);
       checkLook(k.look, where, errors);
       if (k.fov !== undefined && (!isNum(k.fov) || k.fov <= 1 || k.fov >= 179)) errors.push(`${where}.fov must be between 1 and 179 degrees`);
@@ -460,12 +482,14 @@ export function validateTrack(input: unknown): TrackValidation {
   // Stable sorts keep equal-time keys in the order given (a cut is two keys at one time).
   clone.cameraKeys = clone.cameraKeys.map((k, i) => ({ k, i })).sort((a, b) => a.k.t - b.k.t || a.i - b.i).map((e) => e.k);
   if (clone.cues) clone.cues = clone.cues.map((c, i) => ({ c, i })).sort((a, b) => a.c.t - b.c.t || a.i - b.i).map((e) => e.c);
+  fitShots(clone);
   return { track: clone, errors };
 }
 
-/** The take's length: the given duration, else the last key's time (at least a frame). */
+/** The take's length: the end of the last shot, or as given for one without shots (else to its last cue). */
 export function trackDuration(track: MachinimaTrack): number {
   if (isNum(track.duration) && track.duration > 0) return track.duration;
+  if (track.shots?.length) return Math.max(shotRanges(track)[track.shots.length - 1]?.end ?? 0, 1 / 60);
   const last = track.cameraKeys[track.cameraKeys.length - 1]?.t ?? 0;
   const lastCue = track.cues?.length ? track.cues[track.cues.length - 1].t : 0;
   return Math.max(last, lastCue, 1 / 60);

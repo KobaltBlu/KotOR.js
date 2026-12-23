@@ -1,6 +1,7 @@
 import { Quaternion, Vector3 } from "@math";
 import type { CameraKey, MachinimaTrack } from "@engine/machinima/MachinimaTrack";
 import { evaluateCamera, isCut, keyAimPoint, type CameraPose, type TagResolver } from "@engine/machinima/trackEval";
+import { shotRanges } from "@engine/machinima/trackShots";
 
 /**
  * A camera track seen from above, for the studio's map: the path the camera
@@ -28,32 +29,46 @@ export interface PlanView { x: number; y: number; heading: number; fov: number }
 const SAMPLES_PER_SECOND = 20;
 const MAX_SAMPLES_PER_SEGMENT = 400;
 
-/** The path the camera flies, one entry per pair of neighbouring keys. */
+/** The path the camera flies: one entry per pair of neighbouring keys in a shot, and one for each cut. */
 export function samplePath(track: MachinimaTrack | null | undefined, resolve?: TagResolver): PlanSegment[] {
   const keys = track?.cameraKeys ?? [];
   const segments: PlanSegment[] = [];
   const pose: CameraPose = { position: new Vector3(), quaternion: new Quaternion(), fov: 55, segment: 0 };
-  for (let i = 0; i + 1 < keys.length; i++) {
-    const a = keys[i];
-    const b = keys[i + 1];
-    const jump = isCut(keys, i) || a.ease === 'hold';
-    if (jump) {
-      segments.push({ from: i, points: [a.pos[0], a.pos[1], b.pos[0], b.pos[1]], jump: true });
-      continue;
+  const at = (t: number): [number, number] => {
+    evaluateCamera(track!, t, resolve, undefined, pose);
+    return [pose.position.x, pose.position.y];
+  };
+  const shots = shotRanges(track);
+  shots.forEach((shot, n) => {
+    if (n > 0) {
+      // Where the last shot ends (just before the cut), and where this one starts.
+      segments.push({ from: shots[n - 1].last, points: [...at(shot.start - 1e-6), ...at(shot.start)], jump: true });
     }
-    const span = b.t - a.t;
-    const steps = Math.max(2, Math.min(MAX_SAMPLES_PER_SEGMENT, Math.ceil(span * SAMPLES_PER_SECOND)));
-    const points: number[] = [];
-    for (let s = 0; s <= steps; s++) {
-      // Just inside the ends, so a cut on either side never picks the neighbouring shot.
-      const t = s === 0 ? a.t : s === steps ? b.t - 1e-6 : a.t + (span * s) / steps;
-      evaluateCamera(track!, t, resolve, undefined, pose);
-      points.push(pose.position.x, pose.position.y);
+    for (let i = shot.first; i < shot.last; i++) {
+      const a = keys[i];
+      const b = keys[i + 1];
+      const from = Math.max(a.t, shot.start);
+      const to = Math.min(b.t, shot.end);
+      const jump = isCut(keys, i) || a.ease === 'hold';
+      if (jump) {
+        if (b.t <= shot.end && a.t >= shot.start) segments.push({ from: i, points: [a.pos[0], a.pos[1], b.pos[0], b.pos[1]], jump: true });
+        continue;
+      }
+      // All of it trimmed off.
+      if (to - from <= 1e-6) continue;
+      const steps = Math.max(2, Math.min(MAX_SAMPLES_PER_SEGMENT, Math.ceil((to - from) * SAMPLES_PER_SECOND)));
+      const points: number[] = [];
+      for (let s = 0; s <= steps; s++) {
+        // Just inside the end, so a cut there never picks the next shot.
+        points.push(...at(s === 0 ? from : s === steps ? to - 1e-6 : from + ((to - from) * s) / steps));
+      }
+      if (to === b.t) {
+        points[points.length - 2] = b.pos[0];
+        points[points.length - 1] = b.pos[1];
+      }
+      segments.push({ from: i, points, jump: false });
     }
-    points[points.length - 2] = b.pos[0];
-    points[points.length - 1] = b.pos[1];
-    segments.push({ from: i, points, jump: false });
-  }
+  });
   return segments;
 }
 

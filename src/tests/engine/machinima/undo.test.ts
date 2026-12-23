@@ -15,6 +15,7 @@ jest.mock('@engine/render/FollowerCamera', () => ({
 
 jest.mock('@engine/runtime/EngineModeController', () => ({ EngineModeController: { SetEngineMode: jest.fn() } }));
 
+import { removeShot, splitShot } from '@engine/machinima/trackShots';
 import { MachinimaDirector } from '@engine/machinima/MachinimaDirector';
 import { FollowerCamera } from '@engine/render/FollowerCamera';
 
@@ -104,11 +105,12 @@ describe('MachinimaDirector.flySpeed', () => {
 });
 
 describe('editing while the camera holds the track', () => {
-  it('keeps the playhead inside the track when the last key goes', () => {
+  it('keeps the playhead inside the track when the last shot goes', () => {
     MachinimaDirector.state = 'scrub';
+    MachinimaDirector.edit((t) => { splitShot(t, 1); });
     MachinimaDirector.t = 2;
-    MachinimaDirector.edit((t) => { t.cameraKeys.splice(1, 1); });
-    expect(MachinimaDirector.t).toBeLessThan(0.1);
+    MachinimaDirector.edit((t) => { removeShot(t, 1); });
+    expect(MachinimaDirector.t).toBe(1);
   });
 
   it('lets go of the camera when no key is left', () => {
