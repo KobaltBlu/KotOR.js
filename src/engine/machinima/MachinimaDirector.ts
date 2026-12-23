@@ -212,7 +212,7 @@ export class MachinimaDirector {
   }
 
   /** A key with what the screen shows now (the chase, fly or scripted camera), not in a shot yet. */
-  private static viewKey(): New<CameraKey> {
+  static viewKey(): New<CameraKey> {
     const camera = GameState.currentCamera as PerspectiveCamera | undefined;
     if (!camera) throw new Error('Machinima: no camera yet');
     camera.updateMatrixWorld();

@@ -527,10 +527,10 @@ $gap: 12px;
   border-radius: 8px;
   background: rgba($accent, 0.12);
   color: $accent;
-  &[class*="cue-"] { background: rgba($play, 0.12); color: $play; }
+  &[class*="clip-"] { background: rgba($play, 0.12); color: $play; }
 }
-.mcue-hint { margin: 10px 2px 0; }
-.mcue-problems {
+.mclip-hint { margin: 10px 2px 0; }
+.mclip-problems {
   margin: 10px 0 0;
   padding: 8px 10px;
   border: 1px solid rgba($rec, 0.4);
@@ -542,7 +542,7 @@ $gap: 12px;
   ul { margin: 0; padding-left: 16px; }
   li { line-height: 1.5; }
 }
-.mcue-fields { min-width: 0; margin: 0; padding: 0; border: 0; &:disabled { opacity: 0.55; } }
+.mclip-fields { min-width: 0; margin: 0; padding: 0; border: 0; &:disabled { opacity: 0.55; } }
 .mkeyhead-title { font-size: 13px; font-weight: 600; em { font-style: normal; color: $text-3; font-weight: 400; } }
 .mkeyhead-sub { font-family: $mono; font-size: 10.5px; color: $text-3; }
 
@@ -568,15 +568,6 @@ $gap: 12px;
     &.ease-#{$name} svg { color: $c; }
     &.ease-#{$name}.is-on { border-color: rgba($c, 0.7); background: rgba($c, 0.08); }
   }
-}
-
-.mprops {
-  display: grid;
-  grid-template-columns: 70px 1fr;
-  gap: 8px 10px;
-  margin: 0;
-  dt { color: $text-3; font-size: 11px; }
-  dd { margin: 0; color: $text; display: flex; align-items: center; gap: 6px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 }
 
 .mcode {
@@ -711,8 +702,8 @@ $gap: 12px;
 .mtransport-right { justify-content: flex-end; }
 .mtransport-center { display: flex; align-items: center; gap: 2px; }
 
-.mtrackname { display: flex; align-items: center; gap: 8px; min-width: 0; margin-left: 4px; }
-.mtrackname-label {
+.mseqname { display: flex; align-items: center; gap: 8px; min-width: 0; margin-left: 4px; }
+.mseqname-label {
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -730,8 +721,8 @@ $gap: 12px;
   white-space: nowrap;
   svg { flex: none; color: $text-3; opacity: 0; transition: opacity 0.12s; }
 }
-button.mtrackname-label { cursor: text; &:hover, &:focus-visible { background: $bg-raised; svg { opacity: 1; } } }
-.mtrackname-input {
+button.mseqname-label { cursor: text; &:hover, &:focus-visible { background: $bg-raised; svg { opacity: 1; } } }
+.mseqname-input {
   width: 200px;
   height: 26px;
   padding: 0 8px;
@@ -856,7 +847,7 @@ button.mtrackname-label { cursor: text; &:hover, &:focus-visible { background: $
   kbd { font-size: 9.5px; line-height: 13px; }
 }
 
-// The dock's top edge: drag it to make room for more lanes.
+// The dock's top edge: drag it to make room for more tracks.
 .mdock-size {
   position: absolute;
   top: 0;
@@ -884,7 +875,7 @@ button.mtrackname-label { cursor: text; &:hover, &:focus-visible { background: $
 
 // --- timeline ------------------------------------------------------------------------
 
-// Scrolls both ways, with the lane names and the ruler held in place.
+// Scrolls both ways, with the track names and the ruler held in place.
 $gutter: 176px; // GUTTER in Timeline.tsx
 
 .mtl {
@@ -945,7 +936,7 @@ $gutter: 176px; // GUTTER in Timeline.tsx
   .mtl-toggle.is-active, .mtl-toggle:hover, .mtl-toggle:focus-visible { opacity: 1; }
   em { flex: none; margin-left: auto; font-style: normal; font-weight: 400; font-size: 10px; color: $text-3; font-family: $mono; }
 }
-.mtl-lane-name {
+.mtl-track-name {
   flex: 1;
   min-width: 0;
   align-self: stretch;
@@ -967,10 +958,10 @@ $gutter: 176px; // GUTTER in Timeline.tsx
 .mtl-row.is-picked > .mtl-label { background: #1d2027; color: $text; }
 .mtl-row.is-held > .mtl-label { background: #262a33; color: $text; }
 .mtl-row.is-muted {
-  .mtl-lane-name { opacity: 0.5; }
-  .mtl-cue { opacity: 0.35; }
+  .mtl-track-name { opacity: 0.5; }
+  .mtl-clip { opacity: 0.35; }
 }
-.mtl-row.is-lane-locked .mtl-cue { cursor: pointer; }
+.mtl-row.is-track-locked .mtl-clip { cursor: pointer; }
 .mtl-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .mtl-swatch {
   width: 8px;
@@ -979,9 +970,8 @@ $gutter: 176px; // GUTTER in Timeline.tsx
   border-radius: 2px;
   background: $ease-out;
   &.is-camera { background: $accent; }
-  &.is-look { background: #ff7fa6; }
-  &.is-picture { background: #ffb86b; }
-  &.is-scene { background: $play; }
+  &.is-overlay { background: #a8b0bf; }
+  &.is-effects { background: #d59bff; }
 }
 
 .mtl-ruler {
@@ -1081,7 +1071,7 @@ $gutter: 176px; // GUTTER in Timeline.tsx
   font-size: 11.5px;
 }
 
-.mtl-clip {
+.mtl-shot {
   position: absolute;
   top: 9px;
   bottom: 9px;
@@ -1103,7 +1093,7 @@ $gutter: 176px; // GUTTER in Timeline.tsx
   // Solid: made longer, it covers the shot before it.
   &.is-trimming { z-index: 2; background: #40351f; }
 }
-// The end of a shot or cue, to drag for its length.
+// The end of a shot or clip, to drag for its length.
 .mtl-edge {
   position: absolute;
   top: 0;
@@ -1126,7 +1116,22 @@ $gutter: 176px; // GUTTER in Timeline.tsx
   pointer-events: none;
   z-index: 5;
 }
-.mtl-clip-label {
+// Filmed by the game's own camera: it has no keys.
+.mtl-shot.is-game {
+  border-style: dashed;
+  background: rgba($play, 0.12);
+  &.is-active { background: rgba($play, 0.2); }
+}
+.mtl-shot-game {
+  position: absolute;
+  bottom: 4px;
+  left: 8px;
+  font-size: 10px;
+  color: $text-2;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.mtl-shot-label {
   position: absolute;
   top: 3px;
   left: 8px;
@@ -1174,18 +1179,18 @@ $gutter: 176px; // GUTTER in Timeline.tsx
   z-index: 1;
 }
 
-// How long a cue lasts, behind its name.
-.mtl-cue-bar {
+// How long a clip lasts, behind its name.
+.mtl-clip-bar {
   position: absolute;
   left: -2px;
   top: -1px;
   bottom: -1px;
   border-radius: 2px 4px 4px 2px;
-  background: var(--mtl-cue, rgba($play, 0.3));
+  background: var(--mtl-clip, rgba($play, 0.3));
   z-index: -1;
   pointer-events: none;
 }
-.mtl-cue {
+.mtl-clip {
   position: absolute;
   box-sizing: border-box;
   top: 6px;
@@ -1206,17 +1211,28 @@ $gutter: 176px; // GUTTER in Timeline.tsx
   &:active { cursor: grabbing; }
   .mtl.is-locked & { cursor: pointer; }
   &.is-selected { box-shadow: 0 0 0 1.5px #fff; z-index: 3; }
-  @each $name, $c in (walkTo: $ease-out, move: $ease-out, anim: $ease-smooth, flourish: #7fc8ff, face: $ease-in, timeScale: #ffb86b, fade: #a8b0bf, letterbox: $accent, filter: #d59bff, focus: #6fd6c9, lookAtTag: #ff7fa6) {
-    &.cue-#{$name} { border-color: rgba($c, 0.35); border-left-color: $c; background: rgba($c, 0.1); --mtl-cue: #{rgba($c, 0.3)}; }
+  @each $name, $c in (walkTo: $ease-out, move: $ease-out, anim: $ease-smooth, flourish: #7fc8ff, face: $ease-in, speed: #ffb86b, solid: #a8b0bf, bars: #a8b0bf, filter: #d59bff, attack: #ff8f7f, cast: #7fc8ff, use: #6fd6c9, conversation: $play, script: $play) {
+    &.clip-#{$name} { border-color: rgba($c, 0.35); border-left-color: $c; background: rgba($c, 0.1); --mtl-clip: #{rgba($c, 0.3)}; }
   }
 }
-.mtl-cue.is-timed {
+.mtl-clip.is-timed {
   overflow: hidden;
-  .mtl-cue-detail { max-width: none; }
+  .mtl-clip-detail { max-width: none; }
 }
-.mtl-cue.is-invalid { border-style: dashed; border-color: rgba($rec, 0.7); border-left: 2px solid $rec; background: rgba($rec, 0.1); }
-.mtl-cue-name { font-weight: 600; }
-.mtl-cue-detail { max-width: 150px; overflow: hidden; text-overflow: ellipsis; color: $text-2; font-family: $mono; font-size: 10px; }
+.mtl-clip.is-invalid { border-style: dashed; border-color: rgba($rec, 0.7); border-left: 2px solid $rec; background: rgba($rec, 0.1); }
+// A clip's fades: the corner above the slope is what is not there yet.
+.mtl-fade {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  background: rgba(8, 9, 12, 0.6);
+  z-index: -1;
+  pointer-events: none;
+  &.is-in { left: 0; clip-path: polygon(0 0, 100% 0, 0 100%); }
+  &.is-out { right: 0; clip-path: polygon(0 0, 100% 0, 100% 100%); }
+}
+.mtl-clip-name { font-weight: 600; }
+.mtl-clip-detail { max-width: 150px; overflow: hidden; text-overflow: ellipsis; color: $text-2; font-family: $mono; font-size: 10px; }
 
 .mtl-hover {
   position: absolute;

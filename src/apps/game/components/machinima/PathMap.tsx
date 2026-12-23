@@ -1,10 +1,10 @@
 import React, { useCallback, useEffect, useRef } from "react";
 import * as KotOR from "@apps/game/KotOR";
-import type { MachinimaTrack, PlanBounds, PlanSegment, PlanView } from "@apps/game/KotOR";
-import type { Selection } from "./Timeline";
+import type { MachinimaSequence, PlanBounds, PlanSegment, PlanView } from "@apps/game/KotOR";
+
 
 /**
- * The camera track from above: the walkable floor, the path the camera
+ * The camera's path from above: the walkable floor, the path the camera
  * flies, each key and where it looks, the camera at the playhead, the camera
  * on screen now, and the party. North (+y) is up.
  *
@@ -44,18 +44,19 @@ const SCALE_STEPS = [0.5, 1, 2, 5, 10, 20, 50, 100, 200];
 interface View { x: number; y: number; scale: number }
 
 export interface PathMapProps {
-  track: MachinimaTrack | null;
-  /** Bumps on every track edit, so the path is sampled again. */
+  sequence: MachinimaSequence | null;
+  /** Bumps on every edit, so the path is sampled again. */
   revision: number;
   time: number;
-  selection: Selection;
-  /** The director holds the camera on the track (show the playhead camera). */
+  /** The key that is picked, if it is the only thing. */
+  picked: string | undefined;
+  /** The director holds the camera on the sequence (show the playhead camera). */
   holding: boolean;
-  onSelectKey: (index: number) => void;
+  onSelectKey: (id: string) => void;
   /** A key dragged to a new spot (x, y in world units); called while dragging. */
-  onMoveKey: (index: number, x: number, y: number) => void;
+  onMoveKey: (id: string, x: number, y: number) => void;
   /** A key turned to face `heading` from above (radians from +x); called while dragging its handle. */
-  onTurnKey: (index: number, heading: number) => void;
+  onTurnKey: (id: string, heading: number) => void;
 }
 
 function wedge(ctx: CanvasRenderingContext2D, sx: number, sy: number, heading: number, fov: number, length: number) {
@@ -68,20 +69,18 @@ function wedge(ctx: CanvasRenderingContext2D, sx: number, sy: number, heading: n
   ctx.closePath();
 }
 
-export const PathMap: React.FC<PathMapProps> = ({ track, revision, time, selection, holding, onSelectKey, onMoveKey, onTurnKey }) => {
+export const PathMap: React.FC<PathMapProps> = ({ sequence, revision, time, picked, holding, onSelectKey, onMoveKey, onTurnKey }) => {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const view = useRef<View | null>(null);
   const size = useRef({ width: 0, height: 0 });
-  const drag = useRef<{ kind: 'pan' | 'key' | 'turn'; index: number; startX: number; startY: number; moved: boolean; viewX: number; viewY: number } | null>(null);
+  const drag = useRef<{ kind: 'pan' | 'key' | 'turn'; keyId?: string; startX: number; startY: number; moved: boolean; viewX: number; viewY: number } | null>(null);
   const path = useRef<{ revision: number; segments: PlanSegment[] }>({ revision: -1, segments: [] });
   const floor = useRef<{ data: Float32Array | null; path: Path2D | null }>({ data: null, path: null });
-  /** What the view was last framed for: a new area, track or first key frames it again. */
+  /** What the view was last framed for: a new area, sequence or first key frames it again. */
   const framed = useRef('');
   // Latest props for the draw loop (it runs every frame, outside React).
-  const props = useRef({ track, time, selection, holding });
-  props.current = { track, time, selection, holding };
-
-  const keys = track?.cameraKeys ?? [];
+  const props = useRef({ sequence, time, picked, holding });
+  props.current = { sequence, time, picked, holding };
 
   const toScreen = (v: View, x: number, y: number): [number, number] => [
     size.current.width / 2 + (x - v.x) * v.scale,
@@ -93,14 +92,14 @@ export const PathMap: React.FC<PathMapProps> = ({ track, revision, time, selecti
   ];
 
   /** Where the selected key's turn handle is on screen (none for a key aimed at a tag). */
-  const handleOf = (v: View, sel: Selection, list: MachinimaTrack['cameraKeys']) => {
-    if (sel?.kind !== 'key' || !list[sel.index]) return null;
-    const k = list[sel.index];
+  const handleOf = (v: View) => {
+    const k = KotOR.findKey(props.current.sequence, props.current.picked)?.key;
+    if (!k) return null;
     if ('tag' in (k.look as object)) return null;
     const heading = KotOR.keyHeading(k);
     if (heading === undefined) return null;
     const [kx, ky] = toScreen(v, k.pos[0], k.pos[1]);
-    return { index: sel.index, kx, ky, x: kx + Math.cos(-heading) * HANDLE, y: ky + Math.sin(-heading) * HANDLE };
+    return { keyId: k.id, kx, ky, x: kx + Math.cos(-heading) * HANDLE, y: ky + Math.sin(-heading) * HANDLE };
   };
 
   /** Frame the keys and the path with the controlled character, or the character alone (about 30 m across). */
@@ -110,7 +109,7 @@ export const PathMap: React.FC<PathMapProps> = ({ track, revision, time, selecti
     const segments = path.current.segments;
     let b: PlanBounds | undefined;
     for (const s of segments) b = KotOR.boundsOf(s.points, b);
-    for (const k of props.current.track?.cameraKeys ?? []) b = KotOR.boundsOf([k.pos[0], k.pos[1]], b);
+    for (const { key: k } of KotOR.shownKeys(props.current.sequence)) b = KotOR.boundsOf([k.pos[0], k.pos[1]], b);
     const empty = !b;
     const leader = Director().planParty().find((m) => m.leader);
     if (leader) b = KotOR.boundsOf([leader.x, leader.y], b);
@@ -134,7 +133,8 @@ export const PathMap: React.FC<PathMapProps> = ({ track, revision, time, selecti
       canvas.width = Math.round(width * dpr);
       canvas.height = Math.round(height * dpr);
     }
-    const { track: tr, time: t, selection: sel, holding: hold } = props.current;
+    const { sequence: film, time: t, picked: pickedKey, holding: hold } = props.current;
+    const shown = KotOR.shownKeys(film);
 
     // Sample the path again after an edit (and once the floor loads).
     const data = Director().planFloor();
@@ -149,7 +149,7 @@ export const PathMap: React.FC<PathMapProps> = ({ track, revision, time, selecti
       floor.current = { data, path: data.length ? p : null };
       framed.current = '';
     }
-    const frame = `${tr?.name ?? ''}:${(tr?.cameraKeys.length ?? 0) > 0}:${Director().planParty().length > 0}`;
+    const frame = `${film?.name ?? ''}:${shown.length > 0}:${Director().planParty().length > 0}`;
     if (!view.current || frame !== framed.current) { framed.current = frame; fit(); }
     const v = view.current;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -201,18 +201,15 @@ export const PathMap: React.FC<PathMapProps> = ({ track, revision, time, selecti
       ctx.stroke();
     }
 
-    // The camera on screen now (when the track does not hold it).
+    // The camera on screen now (when the sequence does not hold it).
     const cam = hold ? null : Director().planView();
     if (cam) drawCamera(ctx, toScreen(v, cam.x, cam.y), cam, COLORS.view);
 
     // Keys, with where each looks.
-    const list = tr?.cameraKeys ?? [];
-    // Keys trimmed off their shot are not on the map either.
-    KotOR.shownKeys(tr).forEach((i, n) => {
-      const k = list[i];
+    shown.forEach(({ key: k }, n) => {
       const [sx, sy] = toScreen(v, k.pos[0], k.pos[1]);
       const heading = KotOR.keyHeading(k, Director().resolveTag);
-      const selected = sel?.kind === 'key' && sel.index === i;
+      const selected = k.id === pickedKey;
       if (heading !== undefined) {
         wedge(ctx, sx, sy, heading, Director().planFov(k.fov), WEDGE);
         ctx.fillStyle = selected ? 'rgba(255, 255, 255, 0.16)' : 'rgba(230, 180, 80, 0.14)';
@@ -230,7 +227,7 @@ export const PathMap: React.FC<PathMapProps> = ({ track, revision, time, selecti
     });
 
     // The turn handle on the selected key.
-    const turn = handleOf(v, sel, list);
+    const turn = handleOf(v);
     if (turn) {
       ctx.beginPath();
       ctx.moveTo(turn.kx, turn.ky);
@@ -248,7 +245,7 @@ export const PathMap: React.FC<PathMapProps> = ({ track, revision, time, selecti
     }
 
     // The camera at the playhead.
-    const head = list.length ? Director().planPlayhead(t) : null;
+    const head = shown.length ? Director().planPlayhead(t) : null;
     if (head) drawCamera(ctx, toScreen(v, head.x, head.y), head, COLORS.playhead);
 
     // Scale bar.
@@ -267,10 +264,10 @@ export const PathMap: React.FC<PathMapProps> = ({ track, revision, time, selecti
     ctx.fillText(`${step} m`, 14 + px, height - 5);
   }, [fit]);
 
-  // Resample the path when the track changes.
+  // Resample the path when the sequence changes.
   useEffect(() => {
-    path.current = { revision, segments: KotOR.samplePath(track, Director().resolveTag) };
-  }, [track, revision]);
+    path.current = { revision, segments: KotOR.samplePath(sequence, Director().resolveTag) };
+  }, [sequence, revision]);
 
   // Size to the card, and draw every frame (the cameras and party move).
   useEffect(() => {
@@ -313,16 +310,16 @@ export const PathMap: React.FC<PathMapProps> = ({ track, revision, time, selecti
     return () => canvas.removeEventListener('wheel', onWheel);
   }, []);
 
-  const keyAt = (sx: number, sy: number): number => {
+  const keyAt = (sx: number, sy: number): string | undefined => {
     const v = view.current;
-    if (!v) return -1;
-    let best = -1;
+    if (!v) return undefined;
+    let best: string | undefined;
     let bestD = HIT_RADIUS;
     // Topmost (last drawn) first.
-    for (const i of KotOR.shownKeys(track).reverse()) {
-      const [kx, ky] = toScreen(v, keys[i].pos[0], keys[i].pos[1]);
+    for (const { key } of KotOR.shownKeys(sequence).reverse()) {
+      const [kx, ky] = toScreen(v, key.pos[0], key.pos[1]);
       const d = Math.hypot(kx - sx, ky - sy);
-      if (d < bestD) { best = i; bestD = d; }
+      if (d < bestD) { best = key.id; bestD = d; }
     }
     return best;
   };
@@ -336,12 +333,12 @@ export const PathMap: React.FC<PathMapProps> = ({ track, revision, time, selecti
     if (e.button !== 0 || !view.current) return;
     e.stopPropagation();
     const [sx, sy] = local(e);
-    const handle = handleOf(view.current, props.current.selection, keys);
+    const handle = handleOf(view.current);
     const onHandle = !!handle && Math.hypot(handle.x - sx, handle.y - sy) < HIT_RADIUS;
-    const index = onHandle ? handle!.index : keyAt(sx, sy);
+    const keyId = onHandle ? handle!.keyId : keyAt(sx, sy);
     try { (e.target as Element).setPointerCapture(e.pointerId); } catch { /* no live pointer (a synthetic event) */ }
-    drag.current = { kind: onHandle ? 'turn' : index >= 0 ? 'key' : 'pan', index, startX: sx, startY: sy, moved: false, viewX: view.current.x, viewY: view.current.y };
-    if (index >= 0) onSelectKey(index);
+    drag.current = { kind: onHandle ? 'turn' : keyId ? 'key' : 'pan', keyId, startX: sx, startY: sy, moved: false, viewX: view.current.x, viewY: view.current.y };
+    if (keyId) onSelectKey(keyId);
   };
 
   const onPointerMove = (e: React.PointerEvent) => {
@@ -350,9 +347,9 @@ export const PathMap: React.FC<PathMapProps> = ({ track, revision, time, selecti
     if (!d || !v) {
       if (canvasRef.current) {
         const [sx, sy] = local(e);
-        const handle = handleOf(view.current!, props.current.selection, keys);
+        const handle = handleOf(view.current!);
         const onHandle = !!handle && Math.hypot(handle.x - sx, handle.y - sy) < HIT_RADIUS;
-        canvasRef.current.style.cursor = onHandle ? 'crosshair' : keyAt(sx, sy) >= 0 ? 'grab' : 'default';
+        canvasRef.current.style.cursor = onHandle ? 'crosshair' : keyAt(sx, sy) ? 'grab' : 'default';
       }
       return;
     }
@@ -362,13 +359,13 @@ export const PathMap: React.FC<PathMapProps> = ({ track, revision, time, selecti
     if (d.kind === 'pan') {
       view.current = { ...v, x: d.viewX - (sx - d.startX) / v.scale, y: d.viewY + (sy - d.startY) / v.scale };
     } else if (d.kind === 'turn') {
-      const k = keys[d.index];
+      const k = KotOR.findKey(sequence, d.keyId)?.key;
       if (!k) return;
       const [kx, ky] = toScreen(v, k.pos[0], k.pos[1]);
-      if (Math.hypot(sx - kx, sy - ky) > 4) onTurnKey(d.index, Math.atan2(-(sy - ky), sx - kx));
+      if (Math.hypot(sx - kx, sy - ky) > 4) onTurnKey(d.keyId!, Math.atan2(-(sy - ky), sx - kx));
     } else {
       const [wx, wy] = toWorld(v, sx, sy);
-      onMoveKey(d.index, wx, wy);
+      onMoveKey(d.keyId!, wx, wy);
     }
   };
 

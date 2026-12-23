@@ -7,7 +7,7 @@ import { IconUndo } from "./icons";
 /**
  * The form for a picture filter: a look, one of the game's own screen
  * effects and a strength, with every slider under Advanced. Used for the
- * track's filter and for a filter cue's.
+ * sequence's filter and for a filter clip's.
  */
 
 // The wash can be brighter than white (up to 1.5) so tinted pictures do not go dark; the swatch shows it scaled down.

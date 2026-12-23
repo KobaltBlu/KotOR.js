@@ -1,5 +1,5 @@
 import { Matrix4, Quaternion, Vector3 } from "@math";
-import { DEFAULT_FOV, type CameraKey, type EaseName, type ActorClip, type ActorTrack, type CameraShot, type MachinimaSequence, type TagAim, type Vec3Tuple } from "@engine/machinima/MachinimaSequence";
+import { DEFAULT_FOV, type CameraKey, type CameraLook, type EaseName, type ActorClip, type ActorTrack, type CameraShot, type MachinimaSequence, type TagAim, type Vec3Tuple } from "@engine/machinima/MachinimaSequence";
 import { isGameShot, shotAt, shotRanges } from "@engine/machinima/sequenceShots";
 
 /**
@@ -131,6 +131,18 @@ export function lookRotation(eye: Vector3, target: Vector3, out: Quaternion): Qu
 
 const aimA = new Vector3();
 const aimB = new Vector3();
+const round = (n: number, places: number) => Math.round(n * 10 ** places) / 10 ** places;
+
+/** The way a key looks now, as a fixed rotation or a point; null when it follows an object that is not here. */
+export function settledLook(key: Pick<CameraKey, 'pos' | 'look'>, as: 'quat' | 'point', resolve?: TagResolver): CameraLook | null {
+  if (as in key.look) return key.look;
+  const at = keyAimPoint(key, resolve, new Vector3());
+  if (!at) return null;
+  if (as === 'point') return { point: [round(at.x, 3), round(at.y, 3), round(at.z, 3)] };
+  const q = lookRotation(new Vector3(...key.pos), at, new Quaternion());
+  return { quat: [round(q.x, 5), round(q.y, 5), round(q.z, 5), round(q.w, 5)] };
+}
+
 const quatA = new Quaternion();
 const quatB = new Quaternion();
 

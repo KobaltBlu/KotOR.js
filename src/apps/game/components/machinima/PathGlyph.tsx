@@ -1,29 +1,29 @@
 import React from "react";
 import * as KotOR from "@apps/game/KotOR";
-import type { MachinimaTrack } from "@apps/game/KotOR";
+import type { MachinimaSequence } from "@apps/game/KotOR";
 
 /**
- * A top-down sketch of a track's camera path: one stroke per shot, a dot
+ * A top-down sketch of a sequence's camera path: one stroke per shot, a dot
  * where each shot starts and a ring on the character's mark. Used as the
  * map in the inspector.
  */
 
 interface PathGlyphProps {
-  track: MachinimaTrack | null | undefined;
+  sequence: MachinimaSequence | null | undefined;
   width?: number;
   height?: number;
-  /** 0..1 along the track: draws the camera's place on the path. */
+  /** 0..1 along the sequence: draws the camera's place on the path. */
   progress?: number | null;
 }
 
-export const PathGlyph: React.FC<PathGlyphProps> = ({ track, width = 84, height = 56, progress = null }) => {
+export const PathGlyph: React.FC<PathGlyphProps> = ({ sequence, width = 84, height = 56, progress = null }) => {
   // Keys are edited in place, so this is worked out on every render (it is cheap).
   const drawn = (() => {
-    const keys = track?.cameraKeys ?? [];
-    if (!keys.length) return null;
-    const points: Array<[number, number]> = keys.map((k) => [k.pos[0], k.pos[1]]);
-    const mark = track?.mark ? [track.mark.pos[0], track.mark.pos[1]] as [number, number] : null;
-    const all = mark ? [...points, mark] : points;
+    const flown = KotOR.shotRanges(sequence).filter(({ shot }) => !KotOR.isGameShot(shot) && shot.keys.length)
+      .map(({ shot }) => shot.keys.map((k): [number, number] => [k.pos[0], k.pos[1]]));
+    const mark = sequence?.mark ? [sequence.mark.pos[0], sequence.mark.pos[1]] as [number, number] : null;
+    const all = mark ? [...flown.flat(), mark] : flown.flat();
+    if (!all.length) return null;
     let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
     for (const [px, py] of all) { minX = Math.min(minX, px); minY = Math.min(minY, py); maxX = Math.max(maxX, px); maxY = Math.max(maxY, py); }
     const pad = 7;
@@ -34,12 +34,11 @@ export const PathGlyph: React.FC<PathGlyphProps> = ({ track, width = 84, height 
     const oy = (height - spanY * scale) / 2;
     // World +Y is up the screen.
     const map = ([px, py]: [number, number]): [number, number] => [ox + (px - minX) * scale, height - (oy + (py - minY) * scale)];
-    const shots = KotOR.shotRanges(track).map((shot) => points.slice(shot.first, shot.last + 1).map(map));
+    const shots = flown.map((points) => points.map(map));
     let head: [number, number] | null = null;
-    if (progress !== null && track) {
-      const { position } = KotOR.evaluateCamera(track, progress * KotOR.trackDuration(track));
-      head = map([position.x, position.y]);
-    }
+    // None in a shot the game films.
+    const pose = progress !== null && sequence ? KotOR.evaluateCamera(sequence, progress * KotOR.sequenceDuration(sequence)) : null;
+    if (pose) head = map([pose.position.x, pose.position.y]);
     return { shots, mark: mark ? map(mark) : null, head };
   })();
 
