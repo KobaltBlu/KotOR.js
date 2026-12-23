@@ -433,7 +433,7 @@ export const MachinimaPanel: React.FC = () => {
 
   const setTrack = (id: string, patch: { muted?: boolean; locked?: boolean; follow?: boolean }) => editSequence((s) => KotOR.setTrack(KotOR.findTrack(s, id)!, patch));
 
-  const addLayer = (kind: 'overlay' | 'effects') => editSequence((s) => { setSelection(pickTrack(KotOR.addLayerTrack(s, kind).id)); });
+  const addLayer = (kind: 'overlay' | 'effects' | 'sound') => editSequence((s) => { setSelection(pickTrack(KotOR.addLayerTrack(s, kind).id)); });
 
   /** A new part, to be named and given an object in the inspector. */
   const addActor = () => {
@@ -472,6 +472,8 @@ export const MachinimaPanel: React.FC = () => {
   const addClip = (type: ClipType, t: number, on?: string) => guard(() => {
     if (refuseLocked(KotOR.findTrack(sequence, on))) return;
     setSelection(pick('clips', Director().addClip(type, t, on ?? homeFor(KotOR.CLIP_KIND[type]))));
+    // It is nothing until a sound is picked for it.
+    if (type === 'sound') setPref('inspector', true);
     refresh();
   });
 
@@ -958,6 +960,7 @@ export const MachinimaPanel: React.FC = () => {
   const trackKinds: MenuEntry[] = [
     { label: 'Overlay track', hint: 'For titles, images, bars and fades over the picture', run: () => addLayer('overlay') },
     { label: 'Effects track', hint: 'For filters and slow motion', run: () => addLayer('effects') },
+    { label: 'Sound track', hint: 'For music, effects and voice lines, and for turning the game\u2019s own down', run: () => addLayer('sound') },
     { label: 'Actor track', hint: 'For what someone in the scene does', run: addActor },
   ];
 
@@ -980,6 +983,7 @@ export const MachinimaPanel: React.FC = () => {
     { label: 'Key from this view', hint: 'A camera key where the camera is now', shortcut: t === liveT ? 'K' : undefined, disabled: camera?.locked, run: () => addKey(t) },
     { label: 'Overlay', items: clipItems('overlay', t) },
     { label: 'Effect', items: clipItems('effects', t) },
+    { label: 'Sound', items: clipItems('sound', t) },
     ...(actorTracks.length
       ? actorTracks.map((track): MenuEntry => ({ label: titleOf(track), disabled: track.locked, items: clipItems('actor', t, track.id) }))
       : [{ label: 'Your character', items: clipItems('actor', t) }]),

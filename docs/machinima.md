@@ -1,6 +1,6 @@
 # Machinima
 
-Scripted sequences played over the live game, for recording promotional footage. A sequence is built from tracks, as in a video editor: a camera track with shots, a track for each actor (moves, animations, fights, conversations), overlay tracks (titles, a watermark, black bars, solid colours, fades) and effects tracks (filters, slow motion). Takes start after a countdown so the player can begin moving in time with the camera. Each take is either recorded straight from the game canvas to WebM, or only counted down and played so OBS can record it.
+Scripted sequences played over the live game, for recording promotional footage. A sequence is built from tracks, as in a video editor: a camera track with shots, a track for each actor (moves, animations, fights, conversations), overlay tracks (titles, a watermark, black bars, solid colours, fades), effects tracks (filters, slow motion) and sound tracks (music, effects, voice lines). Takes start after a countdown so the player can begin moving in time with the camera. Each take is either recorded straight from the game canvas to WebM, or only counted down and played so OBS can record it.
 
 The engine side is `src/engine/machinima/`, exposed as **`KotOR.Machinima`**. The panel is `src/apps/game/components/machinima/`.
 
@@ -11,7 +11,7 @@ For how to direct, shoot, edit and review footage with these tools, see the prod
 - **Ctrl+Shift+M** shows or hides it, or open the game with `?machinima=1`.
 - While it is open:
   - **F9** records
-  - **Shift+F9** previews from the playhead (from the start, or the in point, when the playhead is at the end or outside the in and out points). What an actor is told exactly on the playhead happens. Earlier walks, fights and conversations do not: they are played live, so they cannot be picked up halfway. Overlays, filters and speed show as they are at the playhead.
+  - **Shift+F9** previews from the playhead (from the start, or the in point, when the playhead is at the end or outside the in and out points). What an actor is told exactly on the playhead happens. Earlier walks, fights and conversations do not: they are played live, so they cannot be picked up halfway. Overlays, filters and speed show as they are at the playhead, and a sound that is on there plays from that point in it.
   - **Esc** stops, or with nothing running, leaves the fly camera
   - **N** adds a shot of the current view: 3 seconds long, after the selected shot, or at the end when none is selected
   - **K** adds a key from the current view at the playhead. On a shot's last key it goes at the end of the shot, so two keys in a row make a move that fills it; on another key it replaces that key's view (easing and roll kept). The playhead moves to the new key.
@@ -41,9 +41,9 @@ For how to direct, shoot, edit and review footage with these tools, see the prod
 - **Add**, beside Record, adds a shot, a key, a clip or a track; keys and clips go at the playhead. A **right click** on the timeline does the same at the time you clicked, and on a shot, key, clip or track name it lists what can be done with it. The menus work from the keyboard too (the menu key or Shift+F10, then the arrows, Enter and Esc).
 - **Capture settings** (the gear beside Record) sets the size, frame rate, countdown and sound. Finished takes are in the Library under **Takes**.
 - **Naming:** click the sequence name in the transport bar to rename it (Enter keeps it, Esc goes back). Saving a sequence that is still "Untitled" asks for a name first. In the library's Saved list, the pencil (or a double-click) renames a saved sequence. Renaming a saved one never leaves a copy under the old name; saving under a name another saved sequence already has asks before replacing it.
-- The **timeline** has the tracks: overlays on top (the top one is drawn last, over the others), then effects, the camera and the actors.
-  - **Add track** adds an overlay, effects or actor track. Click a track's name for its settings: its **name**, **Mute** (takes and previews skip it), **Lock** (what is on it stays as it is) and **Follow the shots**. The eye and the padlock beside the name do the first two.
-  - **Follow the shots** is on for new tracks: their clips move along when a shot gets longer, shorter or moves. Turn it off for what belongs to the whole sequence, such as bars; a pin marks the track.
+- The **timeline** has the tracks: overlays on top (the top one is drawn last, over the others), then effects, the camera, the actors and sound.
+  - **Add track** adds an overlay, effects, sound or actor track. Click a track's name for its settings: its **name**, **Mute** (takes and previews skip it), **Lock** (what is on it stays as it is) and **Follow the shots**. The eye (a speaker on a sound track) and the padlock beside the name do the first two.
+  - **Follow the shots** is on for new tracks, except sound: their clips move along when a shot gets longer, shorter or moves. Turn it off for what belongs to the whole sequence, such as bars; a pin marks the track.
   - Drag a track by its name to reorder it (or Alt and the up and down arrows). There is one camera track; the others can be deleted.
   - An actor's track is named after the character; hover it for the tag. With a **name** of its own, clips and shots can point at that part whoever plays it, and **Played by** gives it to another object in one place.
   - Clips that would cover each other drop to a second row.
@@ -53,6 +53,7 @@ For how to direct, shoot, edit and review footage with these tools, see the prod
   - Drag a **shot** to put it somewhere else in the order; a blue line shows where. A click on it moves the playhead.
   - Drag the **end of a shot** to change its length, or its **start** to cut off its beginning. The game view shows the picture at the edge as you drag. What was cut off comes back if you drag out again.
   - Drag the **start or end of a clip** to change when it starts or how long it lasts. Animations are drawn at their real length; the solid part is the length when a clip's name is wider than that. An animation dragged to its own length plays once again. A clip's fades are drawn as slopes at its ends.
+  - Trimming the start of a **sound** cuts into it: what is left plays when it did. It cannot be made longer than its file, unless it loops. Lay one across a cut to have it start before the picture, or carry on after it.
   - The clips during a shot go along with it when it is moved or trimmed, except on tracks that are locked or do not follow. An overlay or effect that runs past a cut stays where it is when shots are put in another order. Hold **Alt** to change only the camera.
   - Drags **snap** to the playhead, cuts, keys, and the starts and ends of clips; the line turns amber when they do. The magnet beside the zoom buttons turns it off, and **Ctrl** while dragging does the other.
   - **In and out points** set the part that previews and takes play, for trying or re-recording one part of a sequence. Set them with I and O, from a right click on the ruler, or around a shot or selection from its menu. Drag their handles on the ruler to move them; what is outside is dimmed. They are saved with the sequence.
@@ -61,10 +62,12 @@ For how to direct, shoot, edit and review footage with these tools, see the prod
   - In a shot the game films the playhead only sets the time and leaves the camera alone.
 - **Clips** are added from the **Add** menu, or by right-clicking a track where the clip should start. Click a clip to edit it, or right-click it to run, duplicate, fit, move or delete it:
   - Each type has its own form: points with a **Character's spot** button, the animation by name, a colour, the shape of the bars, and so on.
-  - Overlays and effects have a **Length**, a **Fade in** and a **Fade out**. **Fit to shot** sets their ends to the shot's. **Fit to sequence** makes one last from start to end, also when the shots change, until you give it a start or length of its own. **Fade out to black** and **Fade in from black** in the menus are solid colours with a fade.
+  - Overlays, effects and sounds have a **Length**, a **Fade in** and a **Fade out**. **Fit to shot** sets their ends to the shot's. **Fit to sequence** makes one last from start to end, also when the shots change, until you give it a start or length of its own. **Fade out to black** and **Fade in from black** in the menus are solid colours with a fade.
   - The play button runs an actor's clip now, to try it.
   - A **title** starts as one of four: a title in the middle, a lower third (a name with a line under it), a subtitle, or an end card over black. All of it can be changed after: the words, font, size, colour, shadow, where it goes, and how it lines up. **Show safe margins** draws lines to keep it inside of while the camera is held; previews and takes never have them.
   - An **image** shows the logo, or a PNG, WebP, JPEG or SVG of yours. Images you add stay in this browser, and the sequence only names them, so an exported sequence needs the file added again elsewhere.
+  - A **sound** is picked from the game's own **Music**, **Effects** and **Voices**. Search by name, by what the game calls a piece of music, and in K1 also by the words of a voice line (TSL does not say which file a line is). The play buttons let you listen first. A new clip lasts as long as its sound, up to the end of the sequence, and shows its loudness on the timeline. It has a **Volume**, where it **starts in the file**, and **Loop**. Sounds are silent while scrubbing.
+  - A **game sound** clip turns the game's own music, ambience, effects or voices down, or off, while it lasts. Use it to put a piece of music in place of the area's.
 - The **watermark** has a switch in the sequence settings. It puts the KotOR.js logo at the bottom right at 50% opacity for the whole sequence, on a track of its own. **Change** opens its size, place, margin, opacity and image. **Add to new sequences** starts every new sequence with it. It stays inside black bars unless you turn that off.
   - A clip that cannot play yet (a Use clip with no door, a Script clip with no script) is drawn dashed red, and its form says what is missing.
 - **Focus**, in the sequence settings, keeps one thing sharp and softens the rest, like a camera lens:
@@ -136,6 +139,10 @@ World units are metres with Z up. Times are seconds from the start of the take, 
       { "type": "anim", "t": 2, "anim": 10, "speed": 1, "length": 2 },
       { "type": "face", "t": 2.5, "toward": "pc" }
     ] },
+    { "kind": "sound", "follow": false, "clips": [
+      { "type": "sound", "t": 0, "length": 12, "sound": "mus_theme_cult", "volume": 0.8, "from": 4, "fadeOut": 2 },
+      { "type": "gameSound", "t": 0, "length": 12, "music": 0, "ambience": 0.5 }
+    ] },
     { "kind": "actor", "tag": "SithPatrol023#1", "name": "Door guard", "muted": true, "clips": [
       { "type": "attack", "t": 7, "target": "pc" }
     ] }
@@ -146,7 +153,7 @@ World units are metres with Z up. Times are seconds from the start of the take, 
 Tracks, shots, keys and clips also have an `id`. Leave it out when writing one by hand; it is given one when it is loaded.
 
 **Tracks**
-- `kind` is `overlay`, `effects`, `camera` or `actor`. There is at most one `camera` track; the others can be there any number of times, but each actor has one track.
+- `kind` is `overlay`, `effects`, `camera`, `actor` or `sound`. There is at most one `camera` track; the others can be there any number of times, but each actor has one track.
 - `muted`, `locked` and `follow: false` are the switches of the timeline; `name` is optional.
 - Overlays are drawn in the order of the list, the first one last, so it is on top. On one track they are drawn from the earliest start to the latest, bars before the rest.
 - An actor's `tag` is an object in the area. `pc` (or `player`) is the controlled character. When several share a tag, `tag#n` picks the nth one, counting from 0 (`"SithPatrol023#1"` is the second guard of a patrol pair).
@@ -183,6 +190,12 @@ Tracks, shots, keys and clips also have an `id`. Leave it out when writing one b
 - They have a `length` and fades as well; the fades ease the effect in and out.
 - **`speed`** sets the world's speed to `value`: 1 is normal, 0.3 is slow motion. The camera and the clips keep real time.
 - **`filter`** replaces the sequence's filter with its own (below).
+
+**Sound clips**
+- They have a `length` and fades, and play in real time whatever the world's speed.
+- **`sound`** plays the game sound named `sound` (its file name without the extension). `volume` is from 0 to 2 (default 1), `from` is the seconds into the file it starts at, and `loop: true` starts it over when the file ends. When it is shorter than its clip, the rest is silent. One that lasts to the end of the sequence without a fade out plays on through `options.tail`.
+- **`gameSound`** sets how loud the game's own `music`, `ambience`, `effects` and `voices` are, from 0 to 1; what is left out stays as it is. The fades ease it. It does not touch movies. When several overlap, the track nearest the top counts.
+- A sound the game does not have is skipped, with a warning in the console.
 
 **Actor clips**
 - Each happens once, when the take reaches its time.
@@ -235,7 +248,7 @@ Tracks, shots, keys and clips also have an `id`. Leave it out when writing one b
 **Frame by frame**
 - `options.frameStep: true` (or `play({frameStep: true})`) records frame by frame. Once the countdown ends, the game steps exactly 1/fps per frame and draws every frame. Each frame is encoded with WebCodecs (VP9) at its exact timestamp.
 - The video plays smoothly at any size, even when the game can't draw that size in real time (4K with every enhanced option on). The take itself runs slower than real time.
-- The game's sound is rendered in step with the frames (`audio: false` turns it off):
+- The sound, the game's and that of the sound tracks, is rendered in step with the frames (`audio: false` turns it off):
   - At "go" every bus, the EAX reverb and each playing sound move onto an `OfflineAudioContext`. After each frame it renders exactly the next 1/fps of audio, then waits.
   - A sound the game starts on a tick begins on that tick's frame, up to one 128-sample render block (2.7 ms at 48 kHz) late.
   - When the take ends, everything moves back to the live context, carrying on from where it was.
@@ -288,6 +301,7 @@ When a take ends, the time scale, HUD and output size go back to how they were b
 | `gameEffects()` | The game's own screen effects a filter can use here |
 | `liveFocus` | The same as `liveFilter`, for the focus |
 | `liveFilter` | Show the filter at the playhead while nothing plays (the studio sets it) |
+| `KotOR.gameSounds()` / `KotOR.listenTo(name)` / `KotOR.stopListening()` | Every sound there is to pick, and listening to one |
 | `findObject(tag)`, `resolveTag(tag)` | Look up an object, or its aim point |
 
 ## Presets

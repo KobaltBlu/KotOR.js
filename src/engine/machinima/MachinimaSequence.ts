@@ -4,13 +4,14 @@ import { checkFilter, type PictureFilter } from "@engine/machinima/filters";
 import { checkFocus, type CameraFocus } from "@engine/machinima/focus";
 import { CLIP_KIND } from "@engine/machinima/clips";
 import { findActor, fitSequence, isActorRef, unknownActors } from "@engine/machinima/tracks";
+import { checkGameSound, checkSound } from "@engine/machinima/sounds";
 import { shotRanges } from "@engine/machinima/sequenceShots";
 
 /**
  * A machinima sequence: a film as tracks, top to bottom, the way a video
  * editor has it. One track holds the camera's shots, end to end. Overlay
  * tracks hold what is laid over the picture, effects tracks what changes it,
- * and each actor has a track of what they do. Everything on a track is a clip
+ * sound tracks what is heard, and each actor has a track of what they do. Everything on a track is a clip
  * with a start and, for most, a length.
  *
  * A sequence is plain JSON, so it can be saved, exported and hand-edited.
@@ -143,6 +144,22 @@ export interface FilterClip extends SpanClip { type: 'filter'; filter: PictureFi
 export interface SpeedClip extends SpanClip { type: 'speed'; value: number }
 export type EffectClip = FilterClip | SpeedClip;
 
+/** One of the game's sounds: music, an effect or a voice line. It keeps real time whatever the world's speed. */
+export interface SoundClip extends SpanClip {
+  type: 'sound';
+  /** The file's name without its extension. */
+  sound: string;
+  /** 1 (the default) is as loud as the file, up to 2. */
+  volume?: number;
+  /** Seconds into the file it starts from. */
+  from?: number;
+  /** Starts over when the file ends. */
+  loop?: true;
+}
+/** How loud the game's own sound is while it lasts, from 0 (off) to 1. What is left out plays as it is. */
+export interface GameSoundClip extends SpanClip { type: 'gameSound'; music?: number; ambience?: number; effects?: number; voices?: number }
+export type SoundTrackClip = SoundClip | GameSoundClip;
+
 /** Walk (or run) to a point with the engine's pathfinding. */
 export interface WalkToClip extends ClipBase { type: 'walkTo'; pos: Vec3Tuple; run?: boolean }
 /** Be placed at a point at once; `facing` is a yaw in radians (the engine's rotation.z). */
@@ -177,7 +194,7 @@ export interface AttackClip extends ClipBase { type: 'attack'; target: string }
 export interface ConversationClip extends ClipBase { type: 'conversation'; dialog?: string; listener?: string }
 export type ActorClip = WalkToClip | MoveClip | AnimClip | FlourishClip | FaceClip | ScriptClip | CastClip | AttackClip | UseClip | ConversationClip;
 
-export type Clip = OverlayClip | EffectClip | ActorClip;
+export type Clip = OverlayClip | EffectClip | SoundTrackClip | ActorClip;
 export type ClipType = Clip['type'];
 
 interface TrackBase {
@@ -196,6 +213,8 @@ export interface CameraTrack extends TrackBase { kind: 'camera'; shots: CameraSh
 export interface OverlayTrack extends TrackBase { kind: 'overlay'; clips: OverlayClip[] }
 /** Changes the picture and the world's speed; the topmost effects track has the last word. */
 export interface EffectsTrack extends TrackBase { kind: 'effects'; clips: EffectClip[] }
+/** Sounds laid under the picture. They all play together, so the order only matters for the game's own sound. */
+export interface SoundTrack extends TrackBase { kind: 'sound'; clips: SoundTrackClip[] }
 /**
  * What one object does. With a name it is a part: anything can call it
  * `@name`, so giving the part to another object is one change.
@@ -206,10 +225,10 @@ export interface ActorTrack extends TrackBase {
   tag: string;
   clips: ActorClip[];
 }
-export type ClipTrack = OverlayTrack | EffectsTrack | ActorTrack;
+export type ClipTrack = OverlayTrack | EffectsTrack | ActorTrack | SoundTrack;
 export type SequenceTrack = CameraTrack | ClipTrack;
 export type TrackKind = SequenceTrack['kind'];
-export const TRACK_KINDS: readonly TrackKind[] = ['overlay', 'effects', 'camera', 'actor'];
+export const TRACK_KINDS: readonly TrackKind[] = ['overlay', 'effects', 'camera', 'actor', 'sound'];
 
 /** The same without its id, which it gets when it joins a sequence. */
 export type New<T> = T extends unknown ? Omit<T, 'id'> & { id?: string } : never;
@@ -257,8 +276,8 @@ export interface MachinimaOptions {
   /**
    * Record frame by frame: the game steps exactly 1/fps per frame and every
    * frame is encoded, however long it takes to draw. The video plays smoothly
-   * at any resolution, but the take runs slower than real time and has no
-   * audio. Built-in recording only.
+   * at any resolution, but the take runs slower than real time. Its sound is
+   * a WAV beside the video. Built-in recording only.
    */
   frameStep: boolean;
   /**
@@ -391,6 +410,12 @@ function checkClip(clip: unknown, kind: TrackKind, where: string, errors: string
       break;
     case 'filter':
       checkFilter(c.filter, `${where}.filter`, errors);
+      break;
+    case 'sound':
+      checkSound(c, where, errors);
+      break;
+    case 'gameSound':
+      checkGameSound(c, where, errors);
       break;
     case 'speed':
       if (!isNum(c.value) || c.value <= 0) errors.push(`${where}.value must be > 0`);

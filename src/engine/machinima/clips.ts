@@ -1,13 +1,14 @@
 import type {
-  Clip, ClipTrack, ClipType, EffectClip, New, OverlayClip, SolidClip, Vec3Tuple,
+  Clip, ClipTrack, ClipType, EffectClip, New, OverlayClip, SolidClip, SoundTrackClip, Vec3Tuple,
 } from "@engine/machinima/MachinimaSequence";
 import { filterName } from "@engine/machinima/filters";
 import { effectName } from "@engine/machinima/gameEffects";
+import { gameSoundSummary } from "@engine/machinima/sounds";
 
 /**
  * The clips on a sequence's tracks: which kind of track each type goes on, a
  * name and a line of help for each, a new one of each type, and how long they
- * last. Overlays and effects show from their start to their end. What an actor
+ * last. Overlays, effects and sounds last from their start to their end. What an actor
  * does starts at a time and takes as long as it takes, unless it has a length.
  *
  * @file clips.ts
@@ -17,6 +18,7 @@ import { effectName } from "@engine/machinima/gameEffects";
 export const CLIP_KIND: Record<ClipType, ClipTrack['kind']> = {
   title: 'overlay', image: 'overlay', bars: 'overlay', solid: 'overlay',
   filter: 'effects', speed: 'effects',
+  sound: 'sound', gameSound: 'sound',
   walkTo: 'actor', move: 'actor', anim: 'actor', face: 'actor', flourish: 'actor', attack: 'actor', cast: 'actor', use: 'actor',
   conversation: 'actor', script: 'actor',
 };
@@ -33,6 +35,8 @@ export const CLIP_INFO: Record<ClipType, { label: string; hint: string }> = {
   solid: { label: 'Colour', hint: 'One colour over the picture; with a fade, a fade to or from it' },
   filter: { label: 'Filter', hint: 'Change how the picture looks while it lasts' },
   speed: { label: 'Speed', hint: 'Slow the world down or speed it up while it lasts' },
+  sound: { label: 'Sound', hint: 'Music, an effect or a voice line from the game' },
+  gameSound: { label: 'Game sound', hint: 'Turn the game\u2019s own music, ambience, effects or voices down while it lasts' },
   walkTo: { label: 'Walk to', hint: 'Walk or run to a point, finding the way' },
   move: { label: 'Move', hint: 'Be put on a point at once, optionally turned' },
   anim: { label: 'Animation', hint: 'Play an animation (a gesture, a pose, a loop)' },
@@ -45,7 +49,7 @@ export const CLIP_INFO: Record<ClipType, { label: string; hint: string }> = {
   script: { label: 'Script', hint: 'Run one of the game\u2019s scripts' },
 };
 
-/** How long a new overlay or effect lasts. */
+/** How long a new clip lasts, for one that has a length. */
 export const NEW_CLIP_SECONDS = 3;
 /** The shortest a clip can be made. */
 export const MIN_CLIP_SECONDS = 0.1;
@@ -71,6 +75,8 @@ export function defaultClip(type: ClipType, t: number, context: ClipContext = {}
     case 'solid': return { ...span, type };
     case 'filter': return { ...span, type, filter: { preset: 'blackAndWhite' }, fadeIn: 0.5, fadeOut: 0.5 };
     case 'speed': return { ...span, type, value: 0.5, fadeIn: 0.5, fadeOut: 0.5 };
+    case 'sound': return { ...span, type, sound: '' };
+    case 'gameSound': return { ...span, type, music: 0, fadeIn: 0.5, fadeOut: 0.5 };
     case 'walkTo': return { t: time, type, pos };
     case 'move': return facing === undefined ? { t: time, type, pos } : { t: time, type, pos, facing };
     case 'anim': return { t: time, type, anim: 106 };
@@ -95,8 +101,8 @@ export function fadeClip(dir: 'in' | 'out', t: number, end = t + FADE_SECONDS): 
 
 // --- length ----------------------------------------------------------------------
 
-/** Does the clip show from its start to its end (an overlay or an effect). */
-export function isSpan(clip: Clip): clip is OverlayClip | EffectClip {
+/** Does the clip last from its start to its end (all but what an actor does). */
+export function isSpan(clip: Clip): clip is OverlayClip | EffectClip | SoundTrackClip {
   return CLIP_KIND[clip.type] !== 'actor';
 }
 
@@ -126,13 +132,22 @@ export function setClipLength(clip: Clip, seconds: number, natural?: number): vo
   else c.length = round(Math.max(MIN_CLIP_SECONDS, seconds));
 }
 
-/** Move the start of an overlay or effect to `t`, keeping its end where it is. */
+/** The earliest a clip can be made to start: a sound has nothing before the start of its file. */
+export function earliestStart(clip: Clip): number {
+  return clip.type === 'sound' ? Math.max(0, round(clip.t - (clip.from ?? 0))) : 0;
+}
+
+/** Move the start of a clip that has an end to `t`, keeping its end where it is. What is left of a sound plays when it did. */
 export function trimClipStart(clip: Clip, t: number): void {
   if (!isSpan(clip) || !Number.isFinite(t)) return;
   const end = clip.t + clip.length;
+  const was = clip.t;
   delete clip.whole;
-  clip.t = round(Math.max(0, Math.min(end - MIN_CLIP_SECONDS, t)));
+  clip.t = round(Math.max(earliestStart(clip), Math.min(end - MIN_CLIP_SECONDS, t)));
   clip.length = round(end - clip.t, 6);
+  if (clip.type !== 'sound') return;
+  const from = round(Math.max(0, (clip.from ?? 0) + clip.t - was));
+  if (from) clip.from = from; else delete clip.from;
 }
 
 const EPSILON = 1e-6;
@@ -183,6 +198,8 @@ export function clipSummary(clip: Clip): string {
     case 'bars': return `${clip.aspect}:1`;
     case 'solid': return clip.fadeIn && clip.fadeOut ? 'fade out and in' : clip.fadeIn ? 'fade out' : clip.fadeOut ? 'fade in' : '';
     case 'filter': return filterName(clip.filter, effectName);
+    case 'sound': return clip.sound;
+    case 'gameSound': return gameSoundSummary(clip);
     case 'speed': return `\u00d7${clip.value}`;
     case 'anim': return CLIP_ANIMATIONS.find((a) => a.id === clip.anim)?.name ?? String(clip.anim);
     case 'attack': case 'use': return clip.target ? `\u2192 ${clip.target}` : '';

@@ -2,7 +2,8 @@ import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from "re
 import * as KotOR from "@apps/game/KotOR";
 import type { Clip, ClipTrack, ClipType, MachinimaSequence, SequenceItems, SequenceTrack, ShotRange } from "@apps/game/KotOR";
 import { IconButton } from "./controls";
-import { IconEye, IconEyeOff, IconLock, IconMagnet, IconMinus, IconPin, IconPlus, IconUnlock } from "./icons";
+import { IconEye, IconEyeOff, IconLock, IconMagnet, IconMinus, IconPin, IconPlus, IconSpeaker, IconSpeakerOff, IconUnlock } from "./icons";
+import { Waveform, useSounds } from "./SoundEditor";
 import { NOTHING, itemCount, pick, pickTrack, toggle, type ItemKind, type Selection } from "./selection";
 
 /**
@@ -67,7 +68,7 @@ export function timecode(seconds: number, frames = false): string {
 }
 
 const CLIP_LABEL: Record<ClipType, string> = {
-  title: 'Title', image: 'Image', bars: 'Bars', solid: 'Colour', filter: 'Filter', speed: 'Speed',
+  title: 'Title', image: 'Image', bars: 'Bars', solid: 'Colour', filter: 'Filter', speed: 'Speed', sound: 'Sound', gameSound: 'Game sound',
   walkTo: 'Walk', move: 'Move', anim: 'Anim', flourish: 'Flourish', face: 'Face',
   script: 'Script', cast: 'Cast', attack: 'Attack', use: 'Use', conversation: 'Talk',
 };
@@ -187,6 +188,8 @@ export const Timeline: React.FC<TimelineProps> = ({ sequence, time, duration, se
     observer.observe(el);
     return () => observer.disconnect();
   }, []);
+
+  useSounds();
 
   // The sequence is edited in place, so all of this is worked out on every render (it is cheap).
   const tracks = sequence?.tracks ?? [];
@@ -570,10 +573,13 @@ export const Timeline: React.FC<TimelineProps> = ({ sequence, time, duration, se
     // An animation's own length is where most of them should end.
     const natural = clip.type === 'anim' ? KotOR.Machinima.clipSeconds({ ...clip, length: undefined }, track) : undefined;
     if (natural) points.push(clip.t + natural);
+    // A sound can last as long as its file.
+    const file = clip.type === 'sound' && !clip.loop ? KotOR.soundShape(clip.sound) : null;
+    const fileEnd = clip.type === 'sound' && file ? Math.max(clip.t + KotOR.MIN_CLIP_SECONDS, clip.t + file.duration - (clip.from ?? 0)) : Infinity;
     const at = kind === 'clipStart' ? clip.t : clip.t + seconds;
     hold(e, {
       kind, itemId: clip.id, points, origin: clip.t, length: seconds, grab: rawT(e.clientX) - at,
-      min: kind === 'clipStart' ? 0 : clip.t + KotOR.MIN_CLIP_SECONDS, max: kind === 'clipStart' ? clip.t + seconds - KotOR.MIN_CLIP_SECONDS : Infinity,
+      min: kind === 'clipStart' ? KotOR.earliestStart(clip) : clip.t + KotOR.MIN_CLIP_SECONDS, max: kind === 'clipStart' ? clip.t + seconds - KotOR.MIN_CLIP_SECONDS : fileEnd,
     });
   };
 
@@ -712,6 +718,7 @@ export const Timeline: React.FC<TimelineProps> = ({ sequence, time, duration, se
       const { clip, seconds } = place;
       const selected = isPicked('clips', clip.id);
       const problems = KotOR.clipProblems(clip, sequence);
+      if (clip.type === 'sound' && clip.sound && KotOR.soundShape(clip.sound) === null) problems.push('this game has no such sound');
       const span = KotOR.isSpan(clip) ? clip : null;
       const canTrim = seconds !== undefined && !locked && !track.locked && (!timed || w >= MIN_EDGE_WIDTH);
       const fades = span ? { in: Math.min(w, (span.fadeIn ?? 0) * pps), out: Math.min(w, (span.fadeOut ?? 0) * pps) } : null;
@@ -723,6 +730,7 @@ export const Timeline: React.FC<TimelineProps> = ({ sequence, time, duration, se
           onPointerDown={(e) => startClip(e, place)}
           onContextMenu={(e) => menuAt(e, { kind: 'clip', id: clip.id })}
           onClick={(e) => pickByKey(e, 'clips', clip.id, clip.t)}>
+          {clip.type === 'sound' && <Waveform clip={clip} width={w} />}
           {fades && fades.in > 3 && <span className="mtl-fade is-in" style={{ width: fades.in }} />}
           {fades && fades.out > 3 && <span className="mtl-fade is-out" style={{ width: fades.out }} />}
           {!timed && bar > 0 && <span className="mtl-clip-bar" style={{ width: bar }} />}
@@ -783,7 +791,7 @@ export const Timeline: React.FC<TimelineProps> = ({ sequence, time, duration, se
                   )}
                   {!isCamera && (
                     <IconButton className="mtl-toggle" active={!!track.muted} disabled={locked} title={track.muted ? `Unmute ${name}` : `Mute ${name}: takes and previews skip its clips`}
-                      onClick={() => setTrack(track, { muted: !track.muted })}>{track.muted ? <IconEyeOff size={12} /> : <IconEye size={12} />}</IconButton>
+                      onClick={() => setTrack(track, { muted: !track.muted })}>{track.kind === 'sound' ? (track.muted ? <IconSpeakerOff size={12} /> : <IconSpeaker size={12} />) : track.muted ? <IconEyeOff size={12} /> : <IconEye size={12} />}</IconButton>
                   )}
                   <IconButton className="mtl-toggle" active={!!track.locked} disabled={locked} title={track.locked ? `Unlock ${name}` : `Lock ${name}: what is on it stays as it is`}
                     onClick={() => setTrack(track, { locked: !track.locked })}>{track.locked ? <IconLock size={12} /> : <IconUnlock size={12} />}</IconButton>
@@ -798,7 +806,7 @@ export const Timeline: React.FC<TimelineProps> = ({ sequence, time, duration, se
           <div className="mtl-row is-rest">
             <div className="mtl-label">
               {sequence && (
-                <button type="button" className="mbtn mbtn-ghost mbtn-sm" aria-haspopup="menu" disabled={locked} title="Add a track for overlays, effects or an actor"
+                <button type="button" className="mbtn mbtn-ghost mbtn-sm" aria-haspopup="menu" disabled={locked} title="Add a track for overlays, effects, sound or an actor"
                   onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); onAddTrack(r.left, r.bottom + 4); }}><IconPlus size={11} /> Add track</button>
               )}
             </div>

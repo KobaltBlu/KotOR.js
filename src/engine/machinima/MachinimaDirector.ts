@@ -23,6 +23,8 @@ import { focusAt } from "@engine/machinima/focus";
 import { filterAt, filterEffects, isPlainLook } from "@engine/machinima/filters";
 import { changesSpeed, overlaysAt, speedAt } from "@engine/machinima/picture";
 import { loadOverlays } from "@engine/machinima/pictureImages";
+import { loadSounds, stopListening } from "@engine/machinima/soundLibrary";
+import { MachinimaSoundPlayer } from "@engine/machinima/MachinimaSoundPlayer";
 import { addWatermark, findWatermark, titleClips, type TitleStyle } from "@engine/machinima/titles";
 import { findGameEffect, gameEffectRow, gameEffects, OVERBRIGHTEN_EFFECT, SPEED_BLUR_EFFECT, type GameEffect } from "@engine/machinima/gameEffects";
 import type { DepthOfFieldState } from "@engine/render/gpu/GpuDepthOfField";
@@ -145,6 +147,7 @@ export class MachinimaDirector {
   private static session: MachinimaSession | null = null;
   private static readonly recorder = new MachinimaRecorder();
   private static readonly frameRecorder = new MachinimaFrameRecorder();
+  private static readonly sounds = new MachinimaSoundPlayer();
   private static readonly listeners = new Set<Listener>();
   private static hooked = false;
   private static readonly pose: CameraPose = newPose();
@@ -382,7 +385,7 @@ export class MachinimaDirector {
     let track = findTrack(sequence, on);
     if (track?.kind !== kind) {
       if (kind === 'actor') track = actorFor(sequence, on ?? 'pc') ?? addActor(sequence, on ?? 'pc');
-      else track = sequence.tracks.find((x) => x.kind === kind && !x.locked && x !== findWatermark(sequence)?.track) ?? addLayerTrack(sequence, kind as 'overlay' | 'effects');
+      else track = sequence.tracks.find((x) => x.kind === kind && !x.locked && x !== findWatermark(sequence)?.track) ?? addLayerTrack(sequence, kind as 'overlay' | 'effects' | 'sound');
     }
     const added = clips.map((clip) => ({ ...clip, id: newId() }) as Clip);
     (track as { clips: Clip[] }).clips.push(...added);
@@ -695,10 +698,11 @@ export class MachinimaDirector {
           }
           MachinimaDirector.notify();
         },
-        onFrame: (t) => { MachinimaDirector.t = t; },
+        onFrame: (t) => { MachinimaDirector.t = t; MachinimaDirector.sounds.play(sequence, t, session.phase === 'tail', range?.end); },
         onClip: (clip, by) => MachinimaDirector.runClip(clip, by),
         onEnd: async (aborted) => {
           const name = slug(sequence.name) + (aborted ? '-aborted' : '');
+          MachinimaDirector.sounds.stop();
           // Stop stepping frames before the take ends: ending it puts the window's output size back.
           const frameTake = frames.recording ? frames.stop(name) : null;
           MachinimaDirector.endTake();
@@ -718,10 +722,10 @@ export class MachinimaDirector {
       }, { countdown: options.countdown ?? opts.countdown, tail: opts.tail, startAt: range?.start, endAt: range?.end });
       MachinimaDirector.session = session;
       MachinimaDirector.hook();
-      // Overlays show from the first frame, so their images and fonts come first.
-      const overlays = loadOverlays(sequence);
+      // Overlays show and sounds play from the first frame, so what they need comes first.
+      const media = loadMedia(sequence);
       const start = () => { if (MachinimaDirector.session === session) session.start(); };
-      if (!frameStep) { if (overlays) void overlays.then(start); else session.start(); return; }
+      if (!frameStep) { if (media) void media.then(start); else session.start(); return; }
       // Pick the codec for the output size before the countdown, so recording starts on "go" exactly.
       // Room for the whole take's sound, with a margin for the tail and the last frames.
       const audioSeconds = options.audio !== false ? session.duration - (range?.start ?? 0) + opts.tail + 2 : null;
@@ -729,7 +733,7 @@ export class MachinimaDirector {
         MachinimaDirector.lastError = `${String((error as Error)?.message ?? error)}; recording in real time instead`;
         console.error(error);
         frameStep = false;
-      }).then(() => overlays).then(start);
+      }).then(() => media).then(start);
     });
   }
 
@@ -744,6 +748,7 @@ export class MachinimaDirector {
     MachinimaDirector.readyPicture();
     const range = sequenceRange(sequence);
     const from = options.from ?? range?.start;
+    const endAt = range && (from ?? 0) < range.end ? range.end : undefined;
     return new Promise((resolve) => {
       const session: MachinimaSession = new MachinimaSession(sequence, {
         onGo: () => {
@@ -751,9 +756,10 @@ export class MachinimaDirector {
           MachinimaDirector.beginTake(options.hideHud ?? opts.hideHud, opts.speedBlur, opts.cursor);
           MachinimaDirector.notify();
         },
-        onFrame: (t) => { MachinimaDirector.t = t; },
+        onFrame: (t) => { MachinimaDirector.t = t; MachinimaDirector.sounds.play(sequence, t, session.phase === 'tail', endAt); },
         onClip: (clip, by) => MachinimaDirector.runClip(clip, by),
         onEnd: () => {
+          MachinimaDirector.sounds.stop();
           MachinimaDirector.endTake();
           if (MachinimaDirector.session === session) {
             MachinimaDirector.session = null;
@@ -762,11 +768,11 @@ export class MachinimaDirector {
           MachinimaDirector.notify();
           resolve();
         },
-      }, { actors: options.actors !== false, startAt: from, endAt: range && (from ?? 0) < range.end ? range.end : undefined, tail: 0 });
+      }, { actors: options.actors !== false, startAt: from, endAt, tail: 0 });
       MachinimaDirector.session = session;
       MachinimaDirector.hook();
-      const overlays = loadOverlays(sequence);
-      if (overlays) void overlays.then(() => { if (MachinimaDirector.session === session) session.start(); });
+      const media = loadMedia(sequence);
+      if (media) void media.then(() => { if (MachinimaDirector.session === session) session.start(); });
       else session.start();
     });
   }
@@ -1281,6 +1287,7 @@ export class MachinimaDirector {
   }
 
   private static beginTake(hideHud: boolean, speedBlur = false, cursor = false): void {
+    stopListening();
     MachinimaDirector.bindActors();
     MachinimaDirector.saved = {
       timeScale: GameState.timeScale,
@@ -1630,6 +1637,12 @@ function takeView(key: CameraKey, view: New<CameraKey>): void {
 function round(n: number, digits = 3): number {
   const m = 10 ** digits;
   return Math.round(n * m) / m;
+}
+
+/** Load what a sequence shows and plays, or null when it is all there. */
+function loadMedia(sequence: MachinimaSequence): Promise<void> | null {
+  const waiting = [loadOverlays(sequence), loadSounds(sequence)].filter((loading) => !!loading);
+  return waiting.length ? Promise.all(waiting).then((): void => { /* loaded */ }) : null;
 }
 
 function slug(name: string): string {

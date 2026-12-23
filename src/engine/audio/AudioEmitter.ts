@@ -195,7 +195,11 @@ export class AudioEmitter {
   }
 
   setPriorityGroupId(priorityGroupId: number): void {
+    const input = this.engine?.getSfxInput?.(this.priority);
     this.priority = priorityGroupId;
+    if(this.gainNode && !this.bypassingMutedSfx && this.engine?.getSfxInput?.(priorityGroupId) !== input){
+      this.setChannel(this.channel);
+    }
     const priorityGroup = GameState.SWRuleSet.getPriorityGroupById(priorityGroupId);
     this.priorityGroupVolume = Math.max(0, Math.min(127, priorityGroup?.volume ?? 127));
     if(this.gainNode){
@@ -449,6 +453,11 @@ export class AudioEmitter {
     }
   }
 
+  /** Effects and ambience enter the SFX channel apart. */
+  private sfxInput(): AudioNode {
+    return this.engine?.getSfxInput?.(this.priority) ?? AudioEngine.sfxChannel.getGainNode();
+  }
+
   setChannel(channel: AudioEngineChannel): void {
     this.channel = channel;
 
@@ -474,7 +483,7 @@ export class AudioEmitter {
         this.gainNode.connect(AudioEngine.guiChannel.getGainNode());
       break;
       default:
-        this.gainNode.connect(AudioEngine.sfxChannel.getGainNode());
+        this.gainNode.connect(this.sfxInput());
       break;
     }
   }

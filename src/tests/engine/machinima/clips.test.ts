@@ -33,7 +33,7 @@ const TYPES = Object.keys(CLIP_KIND) as ClipType[];
 
 describe('defaultClip', () => {
   it('starts each clip ready to play, except those that need a name typed in', () => {
-    const needInput = new Set(['script', 'attack', 'use']);
+    const needInput = new Set(['script', 'attack', 'use', 'sound']);
     for (const type of TYPES) {
       expect(CLIP_INFO[type].label).toBeTruthy();
       const problems = clipProblems(defaultClip(type, 1, { pos: [1, 2, 3], facing: 0.5 }) as Clip);

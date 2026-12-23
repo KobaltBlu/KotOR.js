@@ -45,14 +45,15 @@ export function sortClips(track: ClipTrack): void {
   (track.clips as Clip[]).sort((a, b) => a.t - b.t);
 }
 
-const KIND_NAMES: Record<Exclude<TrackKind, 'actor'>, string> = { overlay: 'Overlay', effects: 'Effects', camera: 'Camera' };
+const KIND_NAMES: Record<Exclude<TrackKind, 'actor'>, string> = { overlay: 'Overlay', effects: 'Effects', camera: 'Camera', sound: 'Sound' };
 
-/** What a track is called: its own name, or its kind, numbered when there are several (an actor's is its tag). */
+/** What a track is called: its own name, or its kind, numbered when there are several (an actor's is its tag): layers from the bottom up, sound from the top down. */
 export function trackLabel(sequence: TracksOf | null | undefined, track: SequenceTrack): string {
   if (track.name) return track.name;
   if (track.kind === 'actor') return track.tag;
   const same = (sequence?.tracks ?? []).filter((t) => t.kind === track.kind);
-  return same.length > 1 ? `${KIND_NAMES[track.kind]} ${same.length - same.indexOf(track)}` : KIND_NAMES[track.kind];
+  const at = same.indexOf(track);
+  return same.length > 1 ? `${KIND_NAMES[track.kind]} ${track.kind === 'sound' ? at + 1 : same.length - at}` : KIND_NAMES[track.kind];
 }
 
 /** Keep the clips that last the whole sequence as long as its shots. */
@@ -82,7 +83,7 @@ export function fitSequence(sequence: MachinimaSequence): void {
   };
   if (!cameraTrack(sequence)) {
     // Between what is laid over the picture and who is in it.
-    const after = sequence.tracks.findIndex((t) => t.kind === 'actor');
+    const after = sequence.tracks.findIndex((t) => t.kind === 'actor' || t.kind === 'sound');
     sequence.tracks.splice(after < 0 ? sequence.tracks.length : after, 0, { id: '', kind: 'camera', shots: [] });
   }
   for (const track of sequence.tracks) {
@@ -106,22 +107,27 @@ export function fitSequence(sequence: MachinimaSequence): void {
 
 // --- adding and ordering ----------------------------------------------------------
 
-/** Where a new track of a kind goes: overlays on top (under a watermark), then effects, the camera, and actors at the bottom. */
+/** Where a new track of a kind goes: overlays on top (under a watermark), then effects, the camera, actors, and sound at the bottom. */
 function placeFor(sequence: TracksOf, kind: ClipTrack['kind']): number {
   if (kind === 'overlay') {
     // Under a watermark, which stays on top.
     const [top] = sequence.tracks;
     return top?.kind === 'overlay' && top.clips.some((clip) => clip.type === 'image' && clip.whole) ? 1 : 0;
   }
-  if (kind === 'actor') return sequence.tracks.length;
+  if (kind === 'sound') return sequence.tracks.length;
+  if (kind === 'actor') {
+    let at = sequence.tracks.length;
+    while (at > 0 && sequence.tracks[at - 1].kind === 'sound') at--;
+    return at;
+  }
   const camera = sequence.tracks.findIndex((t) => t.kind === 'camera');
   const effects = sequence.tracks.findIndex((t) => t.kind === 'effects');
   return effects >= 0 ? effects : camera < 0 ? sequence.tracks.length : camera;
 }
 
-/** Add an empty track: a new layer goes above the others of its kind, a new actor below. */
-export function addLayerTrack(sequence: MachinimaSequence, kind: 'overlay' | 'effects'): ClipTrack {
-  const track = { id: newId(), kind, clips: [] } as ClipTrack;
+/** Add an empty track: a new layer goes above the others of its kind, a sound track below. Sound keeps its times when the shots change. */
+export function addLayerTrack(sequence: MachinimaSequence, kind: 'overlay' | 'effects' | 'sound'): ClipTrack {
+  const track = { id: newId(), kind, ...(kind === 'sound' ? { follow: false } : {}), clips: [] } as ClipTrack;
   sequence.tracks.splice(placeFor(sequence, kind), 0, track);
   return track;
 }

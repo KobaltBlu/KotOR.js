@@ -10,13 +10,14 @@ export const key = (t: number, x = t, extra: Record<string, unknown> = {}) =>
 export const shot = (length: number, keys: any[] = [key(0)], extra: Partial<CameraShot> = {}) => ({ length, keys, ...extra }) as CameraShot;
 
 /** A sequence with these tracks (plain shots make the camera's), tidied and known to be good. */
-export function make(parts: { shots?: any[]; overlay?: any[]; effects?: any[]; actors?: Record<string, any[]> } & Record<string, unknown> = {}): MachinimaSequence {
-  const { shots = [], overlay, effects, actors = {}, ...rest } = parts;
+export function make(parts: { shots?: any[]; overlay?: any[]; effects?: any[]; sound?: any[]; actors?: Record<string, any[]> } & Record<string, unknown> = {}): MachinimaSequence {
+  const { shots = [], overlay, effects, sound, actors = {}, ...rest } = parts;
   const { sequence, errors } = validateSequence({
     version: 2, name: 'x', ...rest,
     tracks: [
       ...(overlay ? [{ kind: 'overlay', clips: overlay }] : []), ...(effects ? [{ kind: 'effects', clips: effects }] : []),
       { kind: 'camera', shots }, ...Object.entries(actors).map(([tag, clips]) => ({ kind: 'actor', tag, clips })),
+      ...(sound ? [{ kind: 'sound', follow: false, clips: sound }] : []),
     ],
   });
   expect(errors).toEqual([]);
