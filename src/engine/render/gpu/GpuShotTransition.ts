@@ -38,7 +38,7 @@ export function writeShotTransitionParams(out: Float32Array, state: ShotTransiti
   const sigma = smooth(dipAmount(progress)) * BLUR_SIGMA * height;
   // The shots of a blur change over around its middle, where neither can be made out.
   if (state.kind === 'blur') progress = state.alone ? 1 : smooth(Math.max(0, Math.min(1, (progress - 0.25) * 2)));
-  out.set([progress, Math.max(MIN_SOFTNESS, state.softness), sigma, state.reverse ? 1 : 0, state.travel[0], state.travel[1], 0, 0, ...state.color, dipAmount(progress)]);
+  out.set([progress, Math.max(MIN_SOFTNESS, state.softness), sigma, state.reverse ? 1 : 0, state.travel[0], state.travel[1], state.kind === 'dip' && !state.alone ? 1 : 0, 0, ...state.color, dipAmount(progress)]);
 }
 
 type Stage = Exclude<ShotTransitionKind, 'blur'> | 'blur_x' | 'blur_y';
@@ -47,8 +47,9 @@ type Stage = Exclude<ShotTransitionKind, 'blur'> | 'blur_x' | 'blur_y';
  * The transition between two machinima shots, as a final-stage post effect on
  * the finished scene. The frame draws the old shot first, with `keep` on,
  * which puts its picture aside; then the new shot, which this lays over it.
- * A dip needs one shot only: whichever is on screen fades through the colour.
- * So does a blur between two shots that cannot both be drawn.
+ * A dip shows one shot at a time through the colour: the old one while it is
+ * drawn too, else whichever is on screen.
+ * A blur does the same between two shots that cannot both be drawn.
  */
 export class GpuShotTransition implements PostEffect {
   readonly stage = 'final' as const;

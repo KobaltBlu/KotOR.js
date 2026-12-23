@@ -1095,10 +1095,13 @@ export class MachinimaDirector {
       } else {
         MachinimaDirector.applyCamera();
       }
-    } else if (MachinimaDirector.driving) {
+    } else {
       // On to a shot the game films.
-      MachinimaDirector.restoreCamera();
+      if (MachinimaDirector.driving) MachinimaDirector.restoreCamera();
+      // The area went first, before this transition began: keep what the old shot sees drawn too.
+      if (!MachinimaDirector.second && MachinimaDirector.placeSecond()) MachinimaDirector.cullForCamera();
     }
+    MachinimaDirector.rememberGameView();
     MachinimaDirector.placedThisTick = false;
     const state = MachinimaDirector.state;
     // Keep the panel's clock moving without re-rendering it every frame.
@@ -1165,6 +1168,13 @@ export class MachinimaDirector {
     const area = GameState.module?.area;
     if (!area || !MachinimaDirector.placeCamera()) return;
     MachinimaDirector.placeSecond();
+    MachinimaDirector.cullForCamera();
+  }
+
+  /** Test every room and object against the cameras of this frame. */
+  private static cullForCamera(): void {
+    const area = GameState.module?.area;
+    if (!area) return;
     area.showAllRooms = true;
     area.updateRoomVisibility(0);
     area.applyRoomRenderFrustumCull();
@@ -1212,13 +1222,50 @@ export class MachinimaDirector {
   /** The camera of the shot under a transition now: one of ours, or the game's own. */
   private static second: PerspectiveCamera | null = null;
 
+  /**
+   * What the game's camera last showed in the shot it films now, and in the
+   * one before. The game has one camera, so once a shot is over this is all
+   * there is of it: the old shot of a transition holds still.
+   */
+  private static gameViews: Array<{ shot: string; camera: PerspectiveCamera }> = [];
+
+  /** Runs once the game has placed its camera, so the last of these is what the last frame of the shot shows. */
+  private static rememberGameView(): void {
+    const state = MachinimaDirector.state;
+    const shown = GameState.currentCamera as PerspectiveCamera | undefined;
+    if ((state !== 'playing' && state !== 'preview') || !shown || shown === MachinimaDirector.camera) return;
+    const shot = shotViews(MachinimaDirector.sequence, MachinimaDirector.t)?.main.range.shot;
+    if (!shot || !isGameShot(shot)) return;
+    const views = MachinimaDirector.gameViews;
+    if (views[0]?.shot !== shot.id) {
+      views.unshift({ shot: shot.id, camera: (views.length > 1 ? views.pop()!.camera : new PerspectiveCamera()) });
+    }
+    const { camera } = views[0];
+    shown.updateMatrixWorld();
+    shown.matrixWorld.decompose(camera.position, camera.quaternion, camera.scale);
+    camera.fov = shown.fov;
+    camera.near = shown.near;
+    camera.far = shown.far;
+    camera.aspect = shown.aspect;
+    camera.updateProjectionMatrix();
+    camera.updateMatrixWorld(true);
+  }
+
+  /** The camera of a shot the game films, under a transition into another. */
+  private static gameCameraUnder(shot: string): PerspectiveCamera | null {
+    const seen = MachinimaDirector.gameViews.find((view) => view.shot === shot);
+    if (seen) return seen.camera;
+    // Played from the middle of the transition, or scrubbed to it: the game's camera now will do, unless it films the new shot.
+    return MachinimaDirector.drivesCamera() ? GameState.camera as PerspectiveCamera : null;
+  }
+
   /** Place the camera of the shot under a transition, and keep what it sees drawn. Returns whether there is one. */
   private static placeSecond(): boolean {
     const sequence = MachinimaDirector.sequence;
     const under = sequence && GameState.module?.area ? MachinimaDirector.shotUnder() : undefined;
     let camera: PerspectiveCamera | null = null;
     if (sequence && under) {
-      if (isGameShot(under.range.shot)) camera = GameState.camera as PerspectiveCamera;
+      if (isGameShot(under.range.shot)) camera = MachinimaDirector.gameCameraUnder(under.range.id);
       else if (MachinimaDirector.poseCamera(MachinimaDirector.underCamera, sequence, under)) camera = MachinimaDirector.underCamera;
     }
     MachinimaDirector.second = camera;
@@ -1239,8 +1286,10 @@ export class MachinimaDirector {
     const transition = views?.transition;
     if (!views || !transition) return null;
     const under = views.under && MachinimaDirector.second;
-    // Not somewhere the shots can be filmed (a menu, a conversation): the picture on screen stays as it is.
-    if (views.under && !under) return null;
+    // Nothing is left of the old shot, or it cannot be filmed here (a menu): the picture on screen stays as it is.
+    // One camera is enough to dip or go through a blur, though.
+    const passes = (transition.type === 'blur' || transition.type === 'dip') && isGameShot(views.main.range.shot);
+    if (views.under && !under && !passes) return null;
     return {
       key: `${views.main.range.id}|${sequence.name}`,
       kind: transition.type,
@@ -1250,7 +1299,11 @@ export class MachinimaDirector {
       reverse: !!transition.reverse,
       softness: transition.softness ?? TRANSITION_SOFTNESS,
       alone: !under,
-      under: under ? { camera: under, focus: (view) => MachinimaDirector.focusOf(views.under!, view) } : undefined,
+      under: under ? {
+        camera: under,
+        focus: (view) => MachinimaDirector.focusOf(views.under!, view),
+        still: MachinimaDirector.gameViews.some(({ camera }) => camera === under),
+      } : undefined,
     };
   };
 
@@ -1417,6 +1470,7 @@ export class MachinimaDirector {
     GpuAreaView.hideHud = hideHud;
     GpuAreaView.suppressSpeedBlur = !speedBlur;
     GpuAreaView.hideCursor = !cursor;
+    MachinimaDirector.gameViews = [];
     MachinimaDirector.setsSpeed = changesSpeed(MachinimaDirector.sequence!);
   }
 
@@ -1433,6 +1487,7 @@ export class MachinimaDirector {
     MachinimaDirector.bound.clear();
     MachinimaDirector.endClipAnims();
     MachinimaDirector.setsSpeed = false;
+    MachinimaDirector.gameViews = [];
     MachinimaDirector.restoreCamera();
     MachinimaDirector.leaveGraphics();
     MachinimaDirector.leaveOutput();

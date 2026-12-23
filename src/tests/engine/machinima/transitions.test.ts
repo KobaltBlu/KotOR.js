@@ -43,11 +43,20 @@ describe('shotViews', () => {
     expect(seen(s, 5)).toEqual({ main: 'b', into: 1, under: undefined, underInto: undefined, progress: 0.5 });
   });
 
-  it('blurs with both shots at once, or one at a time when the game films both', () => {
-    expect(seen(two(newTransition('blur', 2)), 4.9)).toMatchObject({ main: 'b', under: 'a', progress: 0.45 });
-    const games = two(newTransition('blur', 2), { camera: 'game' }, { camera: 'game' });
-    expect([4.9, 5].map((t) => seen(games, t))).toMatchObject([{ main: 'a', under: undefined }, { main: 'b', under: undefined }]);
-    expect(transitionProblem(shotRanges(games), shotRanges(games)[1])).toBeUndefined();
+  it('dips out of what was last seen of a shot the game films', () => {
+    for (const camera of ['game', undefined]) {
+      const s = two(newTransition('dip', 2), { camera: 'game' }, { camera });
+      expect(seen(s, 4.9)).toMatchObject({ main: 'b', under: 'a', progress: 0.45 });
+      expect(seen(s, 5)).toMatchObject({ main: 'b', under: undefined, progress: 0.5 });
+    }
+  });
+
+  it('shows both shots at once when the game films both, too', () => {
+    for (const type of ['dissolve', 'wipe', 'push', 'clock', 'iris', 'blur'] as const) {
+      const games = two(newTransition(type, 2), { camera: 'game' }, { camera: 'game' });
+      expect(seen(games, 5)).toMatchObject({ main: 'b', under: 'a', progress: 0.5 });
+      expect(transitionProblem(shotRanges(games), shotRanges(games)[1])).toBeUndefined();
+    }
   });
 
   it('eases a push at both ends', () => {
@@ -64,12 +73,10 @@ describe('shotViews', () => {
   it('is a cut where there is nothing to show underneath, and says why', () => {
     const why = (s: ReturnType<typeof two>) => transitionProblem(shotRanges(s), shotRanges(s)[1]);
     expect(why(two(newTransition('dissolve')))).toBeUndefined();
-    const games = two(newTransition('dissolve'), { camera: 'game' }, { camera: 'game' });
-    expect(shotViews(games, 4.5)!.transition).toBeUndefined();
-    expect(why(games)).toMatch(/one camera/);
-    // From one of the game's shots into your own there is, and a dip needs only one.
-    expect(seen(two(newTransition('dissolve'), { camera: 'game' }), 4.5).under).toBe('a');
-    expect(shotViews(two(newTransition('dip'), { camera: 'game' }, { camera: 'game' }), 4.5)!.transition).toBeDefined();
+    const bare = two(newTransition('dissolve'));
+    shotsOf(bare)[0].keys = [];
+    expect(shotViews(bare, 4.5)!.transition).toBeUndefined();
+    expect(why(bare)).toMatch(/no camera keys/);
     const first = two(newTransition('dissolve'));
     shotsOf(first)[0].transition = newTransition('wipe');
     expect(shotViews(first, 0.5)!.transition).toBeUndefined();

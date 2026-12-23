@@ -93,7 +93,12 @@ export interface ShotTransitionFrame extends ShotTransitionState {
   /** Another one gives another transition, whose old shot is the one on screen until now. */
   key: string;
   /** The shot underneath, when it shows along with the one on screen: its camera, and its focus seen from there. */
-  under?: { camera: PerspectiveCamera; focus: (view: Matrix4) => DepthOfFieldState | null };
+  under?: {
+    camera: PerspectiveCamera;
+    focus: (view: Matrix4) => DepthOfFieldState | null;
+    /** What was on screen until now, held still: without a focus of its own it keeps the one it had. */
+    still?: boolean;
+  };
 }
 
 /** The room model's AABB (walkmesh) node, which grass falls back to and takes lightmap UVs from. */
@@ -293,6 +298,9 @@ export class GpuAreaView {
   private readonly secondCamera = new GPUCamera(55, 16 / 9, 0.1, 1000, true);
   /** How far each flare light has faded in for the second camera (the lights themselves keep the main one's). */
   private flareFades = new WeakMap<FlareLight, number>();
+  /** The focus of the frame before, and of the shot underneath a transition as it was last on screen. */
+  private shownFocus: DepthOfFieldState | null = null;
+  private heldFocus: DepthOfFieldState | null = null;
   private readonly flareLights: FlareLight[] = [];
   private readonly flareRooms = new Set<AreaRoom>();
   /** Film grade / noise, clairvoyance and fury (videoeffects.2da). */
@@ -883,6 +891,7 @@ export class GpuAreaView {
     this.pictureFilter.state = this.picture;
     this.syncSplits();
     this.depthOfField.set(this.captureTarget ? null : this.focusNow(), this.camera.projectionMatrix.elements);
+    if (!this.captureTarget) this.shownFocus = this.depthOfField.state && { ...this.depthOfField.state };
     this.overbrighten.enabled = passes.overbrighten || (!!this.picture?.overbrighten && this.picture.effectAmount >= 0.5);
     const now = this.frameClock();
     this.frameDelta = this.lastFrameTime ? (now - this.lastFrameTime) / 1000 : 0;
@@ -978,6 +987,7 @@ export class GpuAreaView {
     const key = frame?.under ? frame.key : null;
     if (key === this.transitionKey) return;
     this.transitionKey = key;
+    this.heldFocus = key ? this.shownFocus : null;
     const views = this.twoViews;
     for (const view of views) view.release();
     this.flareFades = new WeakMap();
@@ -991,7 +1001,7 @@ export class GpuAreaView {
     const camera = this.secondCamera;
     this.placeCamera(camera, under.camera);
     const focus = this.depthOfField.state;
-    this.depthOfField.set(under.focus(camera.matrixWorld), camera.projectionMatrix.elements);
+    this.depthOfField.set(under.focus(camera.matrixWorld) ?? (under.still ? this.heldFocus : null), camera.projectionMatrix.elements);
     for (const view of views) view.swap();
     this.transition.keep = true;
     this.renderer.stopAfter = this.transition;

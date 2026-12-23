@@ -41,6 +41,8 @@ jest.mock('@engine/runtime/EngineModeController', () => {
 import { GameState } from '@engine/runtime/GameState';
 import { FollowerCamera } from '@engine/render/FollowerCamera';
 import { key, make, shot, shotsOf } from './fixtures';
+import { PerspectiveCamera } from '@gpu/scene/Camera';
+import { newTransition, type TransitionType } from '@engine/machinima/transitions';
 import { MachinimaDirector } from '@engine/machinima/MachinimaDirector';
 
 const game = GameState as any;
@@ -264,5 +266,54 @@ describe('the cameras an area has of its own', () => {
     const changed = MachinimaDirector.updateKeyFromView(id, view);
     expect(changed).toMatchObject({ t: 0, ease: 'in', pos: [5, 1, 2], fov: 40 });
     expect(changed.roll).toBeUndefined();
+  });
+});
+
+describe('a transition from a shot the game films', () => {
+  const director = MachinimaDirector as any;
+  /** A frame at `t`, with the game's camera at `x`: what a transition shows underneath. */
+  const frame = (t: number, x: number) => {
+    MachinimaDirector.t = t;
+    game.currentCamera.position.set(x, 0, 2);
+    director.rememberGameView();
+    director.placeSecond();
+    const { under } = MachinimaDirector.transitionNow() ?? {};
+    return under && { x: under.camera.position.x, fov: under.camera.fov, still: under.still };
+  };
+  const film = (camera: 'game' | undefined, type: TransitionType = 'dissolve') => {
+    MachinimaDirector.sequence = make({ shots: [shot(2, [], { id: 'a', camera: 'game' }), shot(3, [key(0, 50)], { id: 'b', camera, transition: newTransition(type) })] });
+  };
+
+  beforeEach(() => {
+    director.gameViews = [];
+    MachinimaDirector.state = 'preview';
+    game.module = { area: {} };
+    game.camera = game.currentCamera = new PerspectiveCamera(40);
+  });
+  afterEach(() => { game.module = game.camera = game.currentCamera = undefined; });
+
+  it('holds the last view of the old shot, wherever the camera goes next', () => {
+    film('game');
+    expect([frame(1.9, 4), frame(1.99, 5)]).toEqual([undefined, undefined]);
+    expect([frame(2.01, 9), frame(2.9, 12)]).toEqual(Array(2).fill({ x: 5, fov: 40, still: true }));
+    expect(frame(3.1, 13)).toBeUndefined();
+  });
+
+  it('is the same into a shot of your own', () => {
+    film(undefined);
+    frame(1.99, 5);
+    game.currentCamera = MachinimaDirector.camera;
+    game.camera.position.set(30, 0, 2);
+    expect(frame(2.5, 50)).toEqual({ x: 5, fov: 40, still: true });
+  });
+
+  it('is a cut when that shot was never seen, but still goes through a blur', () => {
+    film('game');
+    expect(frame(2.5, 9)).toBeUndefined();
+    expect(MachinimaDirector.transitionNow()).toBeNull();
+    director.gameViews = [];
+    film('game', 'blur');
+    frame(2.5, 9);
+    expect(MachinimaDirector.transitionNow()).toMatchObject({ kind: 'blur', alone: true });
   });
 });

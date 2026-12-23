@@ -6,7 +6,8 @@ struct Params {
   // x how far along (0..1), y the edge's softness as a part of the way it
   // goes, z blur sigma in pixels, w 1 to go the other way
   progress: vec4<f32>,
-  // xy the way the new shot travels, as parts of the picture (one of them 0)
+  // xy the way the new shot travels, as parts of the picture (one of them 0),
+  // z 1 to dip out of the old shot
   travel: vec4<f32>,
   // rgb the colour of a dip, w how much of it
   dip: vec4<f32>,
@@ -31,7 +32,9 @@ fn dissolve(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
 
 @fragment
 fn dip(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
-  return vec4<f32>(mix(textureLoad(after, vec2<i32>(position.xy), 0).rgb, params.dip.rgb, params.dip.w), 1.0);
+  let at = vec2<i32>(position.xy);
+  let shot = select(textureLoad(after, at, 0).rgb, textureLoad(before, at, 0).rgb, params.travel.z > 0.5);
+  return vec4<f32>(mix(shot, params.dip.rgb, params.dip.w), 1.0);
 }
 
 // How far across the picture a pixel is, from the side the new shot comes from.

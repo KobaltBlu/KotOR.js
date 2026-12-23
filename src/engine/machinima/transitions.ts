@@ -89,9 +89,9 @@ export interface ShotView { range: ShotRange; into: number }
 
 /** What the picture is made of at one time. */
 export interface ShotViews {
-  /** The shot the camera films. In the first half of a dip, or of a blur between two shots of the game's, that is still the old one. */
+  /** The shot the camera films. In the first half of a dip out of one of yours that is still the old one. */
   main: ShotView;
-  /** The old shot, when both show at once. */
+  /** The old shot, when the picture needs both. */
   under?: ShotView;
   /** The transition on now, and how far along it is (0 to 1). */
   transition?: ShotTransition;
@@ -108,7 +108,6 @@ export function transitionProblem(ranges: readonly ShotRange[], range: ShotRange
   const old = ranges[range.index - 1];
   if (!old) return 'The first shot has none to come from, so this waits until another goes before it.';
   if (!canFilm(old.shot)) return 'The shot before has no camera keys, so this shows as a cut.';
-  if (transition.type !== 'dip' && transition.type !== 'blur' && isGameShot(old.shot) && isGameShot(range.shot)) return 'The game has one camera, so between two of its shots this shows as a cut. A dip or a blur works.';
   return undefined;
 }
 
@@ -122,10 +121,11 @@ export function shotViews(sequence: Pick<MachinimaSequence, 'tracks'> | null | u
   if (!transition || main.into < -1e-8 || main.into >= transition.length || !canFilm(old.shot)) return { main, progress: 0 };
   const under: ShotView = { range: old, into: t - old.start };
   const u = Math.max(0, main.into / transition.length);
-  const oneCamera = isGameShot(range.shot) && isGameShot(old.shot);
-  if (transition.type === 'dip' || (transition.type === 'blur' && oneCamera)) return { main: u < 0.5 ? under : main, transition, progress: u };
-  // The game has one camera, so between two of its shots there is nothing to show.
-  if (oneCamera) return { main, progress: 0 };
+  if (transition.type === 'dip') {
+    if (u >= 0.5) return { main, transition, progress: u };
+    // The game's camera is on the new shot already: the old one is only what was last seen of it.
+    return isGameShot(old.shot) ? { main, under, transition, progress: u } : { main: under, transition, progress: u };
+  }
   return { main, under, transition, progress: transition.type === 'push' ? smooth(u) : u };
 }
 

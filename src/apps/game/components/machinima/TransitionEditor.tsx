@@ -44,6 +44,8 @@ export const TransitionEditor: React.FC<{
   const transition = range.shot.transition;
   const id = transitionId(transition);
   const problem = KotOR.transitionProblem(shots, range);
+  const fromGame = KotOR.isGameShot(shots[range.index - 1]?.shot);
+  const both = fromGame && KotOR.isGameShot(range.shot);
   return (
     <>
       <label className="mfield mfield-wide">
@@ -79,7 +81,9 @@ export const TransitionEditor: React.FC<{
             <Slider label="Soft edge" hint="How gradually one shot turns into the other at the edge" value={transition.softness ?? KotOR.TRANSITION_SOFTNESS} min={0} max={0.5} step={0.01}
               text={`${Math.round((transition.softness ?? KotOR.TRANSITION_SOFTNESS) * 100)}%`} onChange={(softness) => onChange({ ...transition, softness }, 'softness')} />
           )}
-          <p className="mnote">{problem ?? 'It starts at the cut. The shot before carries on underneath, so nothing on the timeline moves.'}</p>
+          <p className="mnote">{problem ?? (fromGame
+            ? 'It starts at the cut. The view the game\u2019s camera had there holds still underneath, while everyone in it carries on.'
+            : 'It starts at the cut. The shot before carries on underneath, so nothing on the timeline moves.')}{both && transition.type !== 'dip' && transition.type !== 'blur' && ' It only shows in previews and takes, and most where the game\u2019s view changes.'}</p>
         </>
       )}
     </>
