@@ -22,6 +22,7 @@ import { snapshotDialog } from "@engine/debug/inspect/dialogSnapshot";
 import { snapshotAreaMapOverlay } from "@engine/debug/inspect/areaMapOverlay";
 import { clearWorldMarkers, syncWorldMarkers } from "@engine/debug/inspect/worldMarkers";
 import { GameStateEvents } from "@engine/runtime/GameStateEvents";
+import { soundListener } from "@engine/runtime/soundListener";
 import { GpuAreaView } from '@engine/render/gpu/GpuAreaView';
 import { flushWorldMatrices } from '@engine/render/worldMatrix';
 
@@ -184,12 +185,8 @@ export class GameDebuggerBridge {
 
     GameState.controls.Update(delta);
     GameState.MenuManager.Update(delta);
-    AudioEngine.GetAudioEngine().update(
-      delta,
-      GameState.currentCamera.position,
-      GameState.currentCamera.rotation,
-      GameState.forwardVector
-    );
+    const { position, forward, up } = soundListener();
+    AudioEngine.GetAudioEngine().update(delta, position, forward, up);
     flushWorldMatrices();
     GpuAreaView.present();
     GameState.stats.end();

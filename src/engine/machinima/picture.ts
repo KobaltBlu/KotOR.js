@@ -25,7 +25,7 @@ export function overlaysAt(sequence: MachinimaSequence, t: number, screenAspect:
   for (const { clip, weight } of shown) {
     switch (clip.type) {
       case 'bars': out.push({ kind: 'bars', aspect: barsAspect(clip, weight) }); break;
-      case 'title': case 'image': out.push(spriteLayer(clip, weight, bars)); break;
+      case 'title': case 'image': out.push(spriteLayer(clip, weight, bars, t)); break;
       case 'solid': out.push({ kind: 'solid', color: clip.color ?? [0, 0, 0], opacity: (clip.opacity ?? 1) * weight }); break;
     }
   }

@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import * as KotOR from "@apps/game/KotOR";
-import type { ImageClip, PicturePlace, TitleClip, TitleFont, Vec3Tuple } from "@apps/game/KotOR";
+import type { ImageClip, OverlayDrift, OverlayMove, OverlayMoveType, PicturePlace, TitleClip, TitleFont, Vec3Tuple } from "@apps/game/KotOR";
 import { ColorField, NumberField, Section, Segmented, Slider, Switch } from "./controls";
 import { IconUpload } from "./icons";
 
@@ -93,6 +93,64 @@ export const Monitor: React.FC = () => {
     return () => { video.srcObject = null; stream.getTracks().forEach((track) => track.stop()); };
   }, []);
   return <video ref={ref} className="mmonitor" muted playsInline aria-label="The whole picture" />;
+};
+
+const MoveFields: React.FC<{ way: 'in' | 'out'; move: OverlayMove | undefined; words: boolean; onChange: (move: OverlayMove | undefined) => void }> = ({ way, move, words, onChange }) => {
+  const info = KotOR.OVERLAY_MOVES.find((m) => m.id === move?.type);
+  const side = move?.side ?? (way === 'in' ? 'left' : 'right');
+  return (
+    <div className="mmove">
+      <div className="mgrid2">
+        <label className="mfield" title={info?.[way]}>
+          <span className="mfield-label">{way === 'in' ? 'Way in' : 'Way out'}</span>
+          <span className="mfield-box">
+            <select value={move?.type ?? ''} onChange={(e) => onChange(e.target.value ? { ...move, type: e.target.value as OverlayMoveType, length: move?.length ?? KotOR.MOVE_SECONDS } : undefined)}>
+              <option value="">None</option>
+              {KotOR.OVERLAY_MOVES.filter((m) => words || !m.words).map((m) => <option key={m.id} value={m.id} title={m[way]}>{m.label}</option>)}
+            </select>
+          </span>
+        </label>
+        {move && <NumberField label="Takes" unit="s" step={0.1} min={0.05} value={move.length} onChange={(length) => { if (length > 0) onChange({ ...move, length }); }} />}
+      </div>
+      {move && info?.sides && (
+        <Segmented size="sm" label={way === 'in' ? 'From' : 'To'} value={side} onChange={(next) => onChange({ ...move, side: next })}
+          options={[{ id: 'left', label: way === 'in' ? 'From the left' : 'To the left' }, { id: 'right', label: way === 'in' ? 'From the right' : 'To the right' }]} />
+      )}
+    </div>
+  );
+};
+
+/** How a title or image comes, goes and moves while it is up. */
+export const MotionFields: React.FC<{ clip: TitleClip | ImageClip; edit: (mutate: (clip: any) => void, field: string) => void }> = ({ clip, edit }) => {
+  const change = (way: 'in' | 'out') => (move: OverlayMove | undefined) => edit((x) => {
+    const field = way === 'in' ? 'moveIn' : 'moveOut', fade = way === 'in' ? 'fadeIn' : 'fadeOut';
+    const picked = move && move.type !== x[field]?.type ? KotOR.OVERLAY_MOVES.find((m) => m.id === move.type) : undefined;
+    if (picked && !picked.sides) delete move!.side;
+    // These come from nowhere without a fade.
+    if (picked?.fades && !x[fade]) x[fade] = move!.length;
+    if (move) x[field] = move; else delete x[field];
+  }, `move-${way}`);
+  const drift = clip.drift;
+  const amount = drift?.amount ?? KotOR.DRIFT_AMOUNT;
+  const setDrift = (next: OverlayDrift | undefined) => edit((x) => { if (next) x.drift = next; else delete x.drift; }, 'drift');
+  return (
+    <Section title="Movement">
+      <MoveFields way="in" move={clip.moveIn} words={clip.type === 'title'} onChange={change('in')} />
+      <MoveFields way="out" move={clip.moveOut} words={clip.type === 'title'} onChange={change('out')} />
+      <label className="mfield mfield-wide">
+        <span className="mfield-label">While it is up</span>
+        <span className="mfield-box">
+          <select value={drift?.type ?? ''} onChange={(e) => setDrift(e.target.value ? { ...drift, type: e.target.value as OverlayDrift['type'] } : undefined)}>
+            <option value="">Stands still</option>
+            {KotOR.DRIFTS.map(({ id, label, hint }) => <option key={id} value={id} title={hint}>{label}</option>)}
+          </select>
+        </span>
+      </label>
+      {drift && <Slider label="How far" hint={drift.type.startsWith('zoom') ? 'Of its own size' : 'Of the picture'} value={amount} min={0.01} max={0.3} step={0.005} text={percent(amount)}
+        onChange={(v) => setDrift({ ...drift, amount: v })} />}
+      <p className="mnote">The fades go along with these. Scrub or preview to see it move.</p>
+    </Section>
+  );
 };
 
 const ALIGNS = [{ id: 'left', label: 'Left' }, { id: 'center', label: 'Centre' }, { id: 'right', label: 'Right' }] as const;

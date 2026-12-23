@@ -4,8 +4,8 @@
 // blur_x / blur_y: a gaussian, sized by the picture's height so every output
 //                  size looks alike.
 // grade:           colour fringe, sharpen, exposure, white balance, contrast,
-//                  saturation, colour wash, faded blacks, scan lines,
-//                  vignette and grain, in that order.
+//                  saturation, colour wash, faded blacks, colour tables,
+//                  scan lines, vignette and grain, in that order.
 //
 // The scene holds display values, so the grade works on those.
 
@@ -20,13 +20,15 @@ struct Params {
   lens: vec4<f32>,
   // xy picture size in pixels, zw the part of it the letterbox leaves (0..1)
   frame: vec4<f32>,
-  // x blur sigma in pixels
+  // x blur sigma in pixels, yz how much of each colour table
   blur: vec4<f32>,
 };
 
 @group(0) @binding(0) var scene: texture_2d<f32>;
 @group(0) @binding(1) var sceneSampler: sampler;
 @group(0) @binding(2) var<uniform> params: Params;
+@group(0) @binding(3) var lutA: texture_3d<f32>;
+@group(0) @binding(4) var lutB: texture_3d<f32>;
 
 const LUMA = vec3<f32>(0.299, 0.587, 0.114);
 const BLUR_TAPS = 16;
@@ -75,6 +77,13 @@ fn hash(cell: vec2<u32>, frame: u32) -> f32 {
   return f32((n ^ (n >> 16u)) & 0xffffu) / 65535.0;
 }
 
+// The table's colour for `rgb`, whose first and last points sit in the middle of
+// the outermost texels.
+fn table(lut: texture_3d<f32>, rgb: vec3<f32>) -> vec3<f32> {
+  let size = f32(textureDimensions(lut).x);
+  return textureSampleLevel(lut, sceneSampler, (rgb * (size - 1.0) + 0.5) / size, 0.0).rgb;
+}
+
 @fragment
 fn grade(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
   let size = params.frame.xy;
@@ -105,6 +114,12 @@ fn grade(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
   rgb = max(mix(vec3<f32>(dot(rgb, LUMA)), rgb, 1.0 + params.tone.z), vec3<f32>(0.0));
   rgb = mix(rgb, dot(rgb, LUMA) * params.wash.rgb, params.wash.w);
   rgb = mix(rgb, min(rgb, vec3<f32>(1.0)) * 0.78 + 0.13, params.film.y);
+
+  let tables = params.blur.yz;
+  if (tables.x + tables.y > 0.0) {
+    let graded = min(rgb, vec3<f32>(1.0));
+    rgb = max(graded + (table(lutA, graded) - graded) * tables.x + (table(lutB, graded) - graded) * tables.y, vec3<f32>(0.0));
+  }
 
   let lines = params.lens.y;
   if (lines > 0.0) {

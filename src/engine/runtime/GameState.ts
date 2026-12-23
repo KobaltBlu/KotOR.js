@@ -442,6 +442,5 @@ export class GameState implements EngineContext {
     }
   }
 
-  static forwardVector = new Vector3(0, 0, );
 
 }

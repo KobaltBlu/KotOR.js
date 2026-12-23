@@ -1,4 +1,4 @@
-import { Euler, type EulerLike, Vector3 } from "@math";
+import type { Vector3Like } from "@math";
 import type { AudioEmitter } from "@engine/audio/AudioEmitter";
 import { AudioEngineMode } from "@core/enums/audio/AudioEngineMode";
 import { IAreaAudioProperties } from "@core/interface/area/IAreaAudioProperties";
@@ -8,6 +8,7 @@ import { BackgroundMusicState } from "@core/enums/audio/BackgroundMusicState";
 import { AudioEngineChannel } from "@core/enums/audio/AudioEngineChannel";
 import { SoundMode } from "@core/enums/audio/SoundMode";
 import { ReverbEngine, type ReverbSourceConnection } from "@engine/audio/ReverbEngine";
+import { layEchoes, type EchoLayer } from "@engine/audio/echoLayers";
 import { AudioPriorityManager } from "@engine/audio/AudioPriorityManager";
 import { AudioPriorityGroup } from "@core/enums/audio/AudioPriorityGroup";
 import {
@@ -696,6 +697,7 @@ export class AudioEngine {
       this.reverbEngine.loadPreset(this.currentEnvironment, 0);
     }
     this.reverbEngine.setEnabled(this.reverbEnabled, 0.001);
+    if(this.echoLayers.length) this.applyEcho(0);
     AudioClock.follow(() => ctx.currentTime);
     this.rebindEmitters(map);
   }
@@ -737,7 +739,7 @@ export class AudioEngine {
     map.set(captureEffects, this.effectsInput);
     map.set(captureAmbience, this.ambienceInput);
     this.dryOutputGain.gain.value = this.dryAudioEnabled ? 1 : 0;
-    if(this.currentEnvironment >= 0) this.reverbEngine.loadPreset(this.currentEnvironment);
+    this.applyEcho();
     this.reverbEngine.setEnabled(this.reverbEnabled);
     if(AudioEngine.focused !== capture.focused){
       this.applyFocusRouting(AudioEngine.focused);
@@ -819,13 +821,19 @@ export class AudioEngine {
   /** The EAX sound option: 0 keeps the EAX environment (reverb) off. */
   static EAXLevel = 3;
 
+  /** Do the sound options leave the echo on. */
+  static echoAllowed(){
+    return !AudioEngine.ForceSoftware && AudioEngine.EAXLevel > 0;
+  }
+
   /** Re-apply the reverb after Force Software or EAX changes (on while a room environment is set). */
   applyForceSoftware(){
-    this.setReverbState(this.currentEnvironment >= 0);
+    if(this.echoLayers?.length) this.applyEcho();
+    else this.setReverbState(this.currentEnvironment >= 0);
   }
 
   setReverbState(eaxEnabled = false){
-    eaxEnabled = eaxEnabled && !AudioEngine.ForceSoftware && AudioEngine.EAXLevel > 0;
+    eaxEnabled = eaxEnabled && AudioEngine.echoAllowed();
     if(eaxEnabled === this.reverbEnabled) return;
     this.reverbEnabled = eaxEnabled;
 
@@ -892,6 +900,10 @@ export class AudioEngine {
     const next = Number.isFinite(index) ? Math.trunc(index) : 0;
     if(next === this.currentEnvironment){ return; }
     this.currentEnvironment = next;
+    if(this.echoLayers?.length){
+      this.applyEcho();
+      return;
+    }
     if(next < 0){
       this.setReverbState(false);
       return;
@@ -900,6 +912,33 @@ export class AudioEngine {
     // safe before reverbReady resolves; ReverbEngine forwards it once initialized.
     this.reverbEngine.loadPreset(next);
     this.setReverbState(true);
+  }
+
+  /** Echoes laid over the room's own, lowest first. */
+  private echoLayers: readonly EchoLayer[] = [];
+
+  /**
+   * Lay echoes over the one of the room the game is in (a machinima sequence
+   * does); none of them gives the game its own back. The sound options that
+   * turn the echo off still do.
+   */
+  setEchoLayers(layers: readonly EchoLayer[] = []){
+    if(JSON.stringify(layers) === JSON.stringify(this.echoLayers)){ return; }
+    this.echoLayers = layers;
+    this.applyEcho();
+  }
+
+  private applyEcho(transitionTime?: number){
+    if(!this.echoLayers.length){
+      this.reverbEngine.setWetLevel(1);
+      if(this.currentEnvironment >= 0) this.reverbEngine.loadPreset(this.currentEnvironment, transitionTime);
+      this.setReverbState(this.currentEnvironment >= 0);
+      return;
+    }
+    const { preset, level } = layEchoes(this.currentEnvironment, this.echoLayers);
+    if(preset) this.reverbEngine.setParameters(preset, transitionTime);
+    this.reverbEngine.setWetLevel(level);
+    this.setReverbState(level > 0);
   }
 
   /**
@@ -1045,7 +1084,8 @@ export class AudioEngine {
     // multiply by the K2 duck scale (only streaming music/ambient paths do).
   }
 
-  update ( delta: number, position = new Vector3(), _rotation: EulerLike = new Euler(), forward = new Vector3() ) {
+  /** Each frame, with where the sound is heard from, which way that faces, and which way is up there. */
+  update ( delta: number, position: Vector3Like, forward: Vector3Like, up: Vector3Like ) {
     AudioClock.runDue();
     this.listenerPosition.x = position.x;
     this.listenerPosition.y = position.y;
@@ -1065,11 +1105,11 @@ export class AudioEngine {
       this.audioCtx.listener.forwardX.value = forward.x;
       this.audioCtx.listener.forwardY.value = forward.y;
       this.audioCtx.listener.forwardZ.value = forward.z;
-      this.audioCtx.listener.upX.value = 0;
-      this.audioCtx.listener.upY.value = 0;
-      this.audioCtx.listener.upZ.value = 1;
+      this.audioCtx.listener.upX.value = up.x;
+      this.audioCtx.listener.upY.value = up.y;
+      this.audioCtx.listener.upZ.value = up.z;
     }else{
-      this.audioCtx.listener.setOrientation(forward.x, forward.y, forward.z, 0, 0, 1);
+      this.audioCtx.listener.setOrientation(forward.x, forward.y, forward.z, up.x, up.y, up.z);
     }
 
     // Render ambient-scale lerp (dt * (desired - origin) per frame).
@@ -1350,6 +1390,8 @@ export class AudioEngine {
     // Do not carry an old room tail into the next area/module.
     this.reverbEngine.reset();
     this.reverbEngine.setEnabled(false, 0.01);
+    this.echoLayers = [];
+    this.reverbEngine.setWetLevel(1);
     this.reverbEnabled = false;
     this.currentEnvironment = -1;
 

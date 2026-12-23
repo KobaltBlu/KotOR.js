@@ -53,6 +53,7 @@ import { GpuGUITargets } from "@engine/render/gpu/GpuGUITargets";
 import { GpuGUIDrawList, type GUISceneNode, type GUIWorldSprites } from "@engine/render/gpu/GpuGUIDrawList";
 import { GpuAspectMask } from "@engine/render/gpu/GpuAspectMask";
 import { GpuPictureLayers, type PictureLayer } from "@engine/render/gpu/GpuPictureLayers";
+import { GpuFilterSplit } from "@engine/render/gpu/GpuFilterSplit";
 import { GpuPictureFilter, type PictureFilterState } from "@engine/render/gpu/GpuPictureFilter";
 import { GpuShotTransition, type ShotTransitionState } from "@engine/render/gpu/GpuShotTransition";
 import { GpuMovie } from "@engine/render/gpu/GpuMovie";
@@ -92,7 +93,12 @@ export interface ShotTransitionFrame extends ShotTransitionState {
   /** Another one gives another transition, whose old shot is the one on screen until now. */
   key: string;
   /** The shot underneath, when it shows along with the one on screen: its camera, and its focus seen from there. */
-  under?: { camera: PerspectiveCamera; focus: (view: Matrix4) => DepthOfFieldState | null };
+  under?: {
+    camera: PerspectiveCamera;
+    focus: (view: Matrix4) => DepthOfFieldState | null;
+    /** What was on screen until now, held still: without a focus of its own it keeps the one it had. */
+    still?: boolean;
+  };
 }
 
 /** The room model's AABB (walkmesh) node, which grass falls back to and takes lightmap UVs from. */
@@ -271,6 +277,8 @@ export class GpuAreaView {
   private readonly objectContainers = new Set<unknown>();
   /** Swoop / turret 4:3 bars (last before the GUI). */
   private readonly pictureFilter: GpuPictureFilter;
+  /** The effects a machinima filter can turn on, each able to leave the left of the picture alone. */
+  private readonly splits: Record<'filter' | 'speedBlur' | 'overbrighten' | 'videoEffects', GpuFilterSplit>;
   private readonly aspectMask: GpuAspectMask;
   private readonly layers: GpuPictureLayers;
   /** The game GUI, drawn last over the frame. */
@@ -290,6 +298,9 @@ export class GpuAreaView {
   private readonly secondCamera = new GPUCamera(55, 16 / 9, 0.1, 1000, true);
   /** How far each flare light has faded in for the second camera (the lights themselves keep the main one's). */
   private flareFades = new WeakMap<FlareLight, number>();
+  /** The focus of the frame before, and of the shot underneath a transition as it was last on screen. */
+  private shownFocus: DepthOfFieldState | null = null;
+  private heldFocus: DepthOfFieldState | null = null;
   private readonly flareLights: FlareLight[] = [];
   private readonly flareRooms = new Set<AreaRoom>();
   /** Film grade / noise, clairvoyance and fury (videoeffects.2da). */
@@ -369,16 +380,19 @@ export class GpuAreaView {
     this.depthOfField = new GpuDepthOfField(gpu.device);
     this.renderer.postEffects.push(this.depthOfField);
     this.speedBlur = new GpuSpeedBlur(gpu.device);
-    this.renderer.postEffects.push(this.speedBlur);
+    const speedBlur = new GpuFilterSplit(gpu.device, this.speedBlur);
+    this.renderer.postEffects.push(speedBlur);
     // The minigame camera HUD draws after speed blur, before bloom.
     this.renderer.postEffects.push(this.renderer.overlay);
     // Overbrighten (debug visualisation) sits between the HUD and bloom.
     this.overbrighten = new GpuOverbrighten(gpu.device);
-    this.renderer.postEffects.push(this.overbrighten);
+    const overbrighten = new GpuFilterSplit(gpu.device, this.overbrighten);
+    this.renderer.postEffects.push(overbrighten);
     this.bloom = new GpuBloom(gpu.device);
     this.renderer.postEffects.push(this.bloom);
     this.videoEffects = new GpuVideoEffects(gpu.device);
-    this.renderer.postEffects.push(this.videoEffects);
+    const videoEffects = new GpuFilterSplit(gpu.device, this.videoEffects);
+    this.renderer.postEffects.push(videoEffects);
     this.lensFlares = new GpuLensFlares(gpu.device);
     this.lensFlares.textureFor = (name) => this.screenTexture(name);
     this.renderer.postEffects.push(this.lensFlares);
@@ -390,7 +404,9 @@ export class GpuAreaView {
     this.renderer.postEffects.push(this.transition);
     // Under the bars, the fades and the HUD.
     this.pictureFilter = new GpuPictureFilter(gpu.device);
-    this.renderer.postEffects.push(this.pictureFilter);
+    const filter = new GpuFilterSplit(gpu.device, this.pictureFilter);
+    this.renderer.postEffects.push(filter);
+    this.splits = { filter, speedBlur, overbrighten, videoEffects };
     this.aspectMask = new GpuAspectMask(gpu.device);
     this.renderer.postEffects.push(this.aspectMask);
     this.gui = new GpuGUIRenderer(gpu.device);
@@ -471,6 +487,16 @@ export class GpuAreaView {
     // A filter's vignette follows the frame that the bars leave.
     const bars = this.layers.layers.find((layer) => layer.kind === 'bars');
     this.pictureFilter.letterbox = this.aspectMask.enabled ? MINIGAME_SAFE_ASPECT : bars?.aspect ?? null;
+  }
+
+  /** Only what the filter turned on is split: an effect the game runs belongs to both sides. */
+  private syncSplits(): void {
+    const { picture, splits } = this;
+    const at = picture?.split ?? null;
+    splits.filter.split = at;
+    splits.speedBlur.split = picture?.speedBlur ? at : null;
+    splits.overbrighten.split = picture?.overbrighten ? at : null;
+    splits.videoEffects.split = picture?.videoEffect ? at : null;
   }
 
   private syncLayers(): void {
@@ -805,6 +831,7 @@ export class GpuAreaView {
     this.transition.dispose();
     this.renderer.views.release();
     this.pictureFilter.dispose();
+    for (const split of Object.values(this.splits)) split.dispose();
     this.aspectMask.dispose();
     this.layers.dispose();
     this.gui.dispose();
@@ -862,7 +889,9 @@ export class GpuAreaView {
     this.bloom.enabled = passes.convolution;
     this.picture = (this.captureTarget ? null : GpuAreaView.pictureFilter?.()) ?? null;
     this.pictureFilter.state = this.picture;
+    this.syncSplits();
     this.depthOfField.set(this.captureTarget ? null : this.focusNow(), this.camera.projectionMatrix.elements);
+    if (!this.captureTarget) this.shownFocus = this.depthOfField.state && { ...this.depthOfField.state };
     this.overbrighten.enabled = passes.overbrighten || (!!this.picture?.overbrighten && this.picture.effectAmount >= 0.5);
     const now = this.frameClock();
     this.frameDelta = this.lastFrameTime ? (now - this.lastFrameTime) / 1000 : 0;
@@ -958,6 +987,7 @@ export class GpuAreaView {
     const key = frame?.under ? frame.key : null;
     if (key === this.transitionKey) return;
     this.transitionKey = key;
+    this.heldFocus = key ? this.shownFocus : null;
     const views = this.twoViews;
     for (const view of views) view.release();
     this.flareFades = new WeakMap();
@@ -971,7 +1001,7 @@ export class GpuAreaView {
     const camera = this.secondCamera;
     this.placeCamera(camera, under.camera);
     const focus = this.depthOfField.state;
-    this.depthOfField.set(under.focus(camera.matrixWorld), camera.projectionMatrix.elements);
+    this.depthOfField.set(under.focus(camera.matrixWorld) ?? (under.still ? this.heldFocus : null), camera.projectionMatrix.elements);
     for (const view of views) view.swap();
     this.transition.keep = true;
     this.renderer.stopAfter = this.transition;

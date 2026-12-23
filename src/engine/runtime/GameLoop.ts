@@ -14,6 +14,7 @@ import { GpuAreaView } from "@engine/render/gpu/GpuAreaView";
 import { GpuOdysseyModel } from "@engine/render/gpu/GpuOdysseyModel";
 import { flushWorldMatrices } from "@engine/render/worldMatrix";
 import { GameStateEvents } from "@engine/runtime/GameStateEvents";
+import { soundListener } from "@engine/runtime/soundListener";
 import { AutoPauseManager } from "@engine/managers";
 import { flushGuiMatrices } from "@engine/gui/guiMatrix";
 import { EngineModeController } from '@engine/runtime/EngineModeController';
@@ -140,8 +141,6 @@ export class GameLoop {
     if(GameLoop.holdTick?.()) return;
     GameState.stats.begin();
 
-    GameState.forwardVector.set(0, 0, -1);
-
     GameState.clock.update();
     const wallDelta = GameState.clock.getDelta();
     const delta = GameLoop.fixedDelta ?? wallDelta;
@@ -229,7 +228,8 @@ export class GameLoop {
     if(GameState.MenuManager.InGameAreaTransition)
       GameState.MenuManager.InGameAreaTransition.updateAreaTransitionGUI();
 
-    AudioEngine.GetAudioEngine().update(delta, GameState.currentCamera.position, GameState.currentCamera.rotation, GameState.forwardVector);
+    const { position, forward, up } = soundListener();
+    AudioEngine.GetAudioEngine().update(delta, position, forward, up);
 
     if(draw){
       GameLoop.present();
@@ -317,10 +317,6 @@ export class GameLoop {
 
     GameState.currentCamera = GameState.camera;
     GameState.VideoEffectManager.SetVideoEffect(-1);
-    if(GameState.PartyManager.getCurrentPlayer()){
-      GameState.forwardVector.copy(GameState.PartyManager.getCurrentPlayer().forceVector).multiplyScalar(100);
-      GameState.forwardVector.z = -1;
-    }
 
     GameState.GameOverManager.UpdateDeathSequence(delta);
     // The K1 death sequence returns to the main menu when its fade ends, which

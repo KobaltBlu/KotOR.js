@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import * as KotOR from "@apps/game/KotOR";
 import type {
   CameraKey, CameraShot, CaptureMode, Clip, Clipboard, ClipType, DirectorCameraMode, DirectorStatus, EaseName, GraphicsName, MachinimaPreset, MachinimaSequence,
-  MachinimaTake, Removed, SequenceItems, SequenceTrack, ShotRange, ShotTransition, TagAim, TitleStyle, TrackKind,
+  MachinimaTake, PlacedCamera, Removed, SequenceItems, SequenceTrack, ShotRange, ShotTransition, TagAim, TitleStyle, TrackKind,
 } from "@apps/game/KotOR";
 import { Timeline, shotTitle, timecode, trackTitle, type MenuTarget } from "./Timeline";
 import { NOTHING, itemCount, onlyOne, pick, pickTrack, pickTransition, stillThere, type Selection } from "./selection";
@@ -10,9 +10,11 @@ import { Menu, type MenuEntry, type OpenMenu } from "./Menu";
 import { PathGlyph } from "./PathGlyph";
 import { PathMap } from "./PathMap";
 import { CommitInput, CommitNumber, IconButton, NumberField, Section, Segmented, Switch, TextField } from "./controls";
-import { FilterEditor } from "./FilterEditor";
+import { FilterEditor, type FilterCompare } from "./FilterEditor";
+import { CompareView } from "./CompareView";
 import { FocusEditor } from "./FocusEditor";
 import { TRANSITIONS, TransitionEditor, changeTransition, transitionId } from "./TransitionEditor";
+import { EchoFields } from "./SoundEditor";
 import { ClipEditor, FocusChoice, OptionalNumber, TAG_LIST_ID, TagList, TrackEditor } from "./ClipEditor";
 import {
   IconCamera, IconClose, IconCode, IconCopy, IconDownload, IconEye, IconFilm, IconGear, IconKeyframe, IconLibrary, IconMap, IconExpand, IconFade,
@@ -42,7 +44,7 @@ function aboveFloor([x, y, z]: readonly [number, number, number]): string {
  * While it is open: F9 records, Shift+F9 previews, Esc stops (or, with
  * nothing running, takes the camera back from the fly camera). N adds a shot
  * and K a key, Delete removes what is selected, Ctrl+D duplicates the selected
- * shots or clips, Ctrl+K splits the shot at the playhead, [ and ] step between
+ * shots or clips, Ctrl+K splits the selected clip or the shot at the playhead, [ and ] step between
  * keys, and Ctrl+Z / Ctrl+Y undo and redo edits (outside text fields).
  */
 
@@ -300,6 +302,13 @@ export const MachinimaPanel: React.FC = () => {
   const filterShown = open && prefs.showFilter;
   useEffect(() => { Director().liveFilter = filterShown; return () => { Director().liveFilter = false; }; }, [filterShown]);
 
+  // Before and after, for as long as the studio is open. Asking for it shows the filter too.
+  const [compare, setCompare] = useState<FilterCompare>('after');
+  const comparing = filterShown && compare !== 'after' ? compare : null;
+  const pickCompare = (next: FilterCompare) => { if (!prefs.showFilter) setPref('showFilter', true); setCompare(next); };
+  useEffect(() => { if (!open) setCompare('after'); }, [open]);
+  useEffect(() => { Director().compare = comparing; return () => { Director().compare = null; }; }, [comparing]);
+
   const focusShown = open && prefs.showFocus;
   useEffect(() => { Director().liveFocus = focusShown; return () => { Director().liveFocus = false; }; }, [focusShown]);
 
@@ -307,6 +316,14 @@ export const MachinimaPanel: React.FC = () => {
   useEffect(() => { Director().safeMargins = open && prefs.safeMargins; }, [open, prefs.safeMargins]);
 
   // --- actions ----------------------------------------------------------------
+
+  // A file let go beside the timeline must not open in place of the game.
+  useEffect(() => {
+    const stop = (e: DragEvent) => { if (e.dataTransfer?.types.includes('Files')) e.preventDefault(); };
+    window.addEventListener('dragover', stop);
+    window.addEventListener('drop', stop);
+    return () => { window.removeEventListener('dragover', stop); window.removeEventListener('drop', stop); };
+  }, []);
 
   const guard = (fn: () => void) => { try { fn(); } catch (error) { report(error); } };
   const blurUi = () => (document.activeElement as HTMLElement | null)?.blur?.();
@@ -441,6 +458,16 @@ export const MachinimaPanel: React.FC = () => {
     editCamera((s) => { const second = KotOR.splitShot(s, at); if (second) setSelection(pick('shots', second.id)); });
   };
 
+  const splitClip = (id: string, at: number) => editSequence((s) => { const second = KotOR.splitClip(s, id, at); if (second) setSelection(pick('clips', second.id)); });
+  /** Ctrl+K: the picked clip when the playhead is on it, else the shot. */
+  const splitPicked = () => {
+    const place = KotOR.findClip(sequence, onlyOne(selection, 'clips'));
+    if (!place) { splitShot(); return; }
+    if (refuseLocked(place.track)) return;
+    if (!KotOR.canSplitClip(place.clip, liveT)) { toast(KotOR.isSpan(place.clip) ? 'Move the playhead inside the clip to split it' : 'What an actor does cannot be split', 'error'); return; }
+    splitClip(place.clip.id, liveT);
+  };
+
   // --- tracks -----------------------------------------------------------------
 
   const setTrack = (id: string, patch: { muted?: boolean; locked?: boolean; follow?: boolean }) => editSequence((s) => KotOR.setTrack(KotOR.findTrack(s, id)!, patch));
@@ -500,7 +527,7 @@ export const MachinimaPanel: React.FC = () => {
   /** Hold the camera where an overlay has come in, to see it. */
   const showClip = (id: string) => {
     const clip = KotOR.findClip(Director().sequence, id)?.clip;
-    if (clip && Director().canHold) scrub(clip.t + (KotOR.isSpan(clip) ? Math.min(clip.fadeIn ?? 0, clip.length / 2) : 0));
+    if (clip && Director().canHold) scrub(clip.t + (KotOR.isSpan(clip) ? Math.min(KotOR.clipInSeconds(clip), clip.length / 2) : 0));
   };
 
   /** A ready-made title at `t`, with the cursor in its words. */
@@ -532,6 +559,38 @@ export const MachinimaPanel: React.FC = () => {
     const over = to === 'shot' ? KotOR.shotAt(shots, place.clip.t) : { start: 0, end: duration };
     if (!shots.length || !over) { toast('Add a shot first', 'error'); return; }
     editClip(id, (clip) => { clip.t = over.start; clip.length = over.end - over.start; if (to === 'sequence') clip.whole = true; else delete clip.whole; }, `fit-${to}`);
+  };
+
+  /** Turn a sound down wherever a voice on the sound tracks plays over it. */
+  const dipUnderVoices = (id: string) => guard(() => {
+    if (refuseLocked(KotOR.findClip(sequence, id)?.track)) return;
+    const options = { isVoice: KotOR.isVoiceClip, durationOf: (sound: string) => KotOR.soundShape(sound)?.duration };
+    const probe = JSON.parse(JSON.stringify(sequence)) as MachinimaSequence;
+    if (!KotOR.dipUnderVoices(probe, id, options)) { toast('No voice on the sound tracks plays over this sound', 'error'); return; }
+    let times = 0;
+    editSequence((s) => { times = KotOR.dipUnderVoices(s, id, options); });
+    toast(`It now dips ${times === 1 ? 'once' : `${times} times`}. Drag the points to change that`);
+  });
+
+  /** Sound files dropped on the timeline: keep them, and put them there one after another. */
+  const dropSounds = async (files: File[], t: number, on?: string) => {
+    const track = KotOR.findTrack(sequence, on);
+    const home = track?.kind === 'sound' && !track.locked ? track.id : homeFor('sound');
+    const here = Director().sequence;
+    let at = t;
+    for (const file of files) {
+      try {
+        const sound = await KotOR.addSound(file);
+        if (Director().sequence !== here) return;
+        const seconds = Math.round((KotOR.soundShape(sound)?.duration ?? 1) * 1000) / 1000;
+        const room = KotOR.filmEnd(Director().sequence!) - at;
+        if (room < KotOR.MIN_CLIP_SECONDS) { toast(`${sound} was added to your sounds, but the sequence ends before it could start`); continue; }
+        const length = Math.max(KotOR.MIN_CLIP_SECONDS, Math.min(seconds, room));
+        setSelection(pick('clips', Director().placeClip({ type: 'sound', t: at, length, sound }, home)));
+        at = Math.round((at + length) * 1000) / 1000;
+        refresh();
+      } catch (error) { report(error); }
+    }
   };
 
   const moveToTrack = (id: string, trackId: string) => editSequence((s) => { KotOR.moveToTrack(s, [id], trackId); });
@@ -682,13 +741,20 @@ export const MachinimaPanel: React.FC = () => {
   };
 
   /** Add a shot of the view (or one the game films), after shot `after`, the picked shot or the picked key's, else at the end. */
-  const addShot = (after?: number, game = false) => guard(() => {
+  const addShot = (after?: number, game = false, placed?: PlacedCamera) => guard(() => {
     if (refuseLocked(camera)) return;
     const picked = shots.find((r) => r.id === onlyOne(selection, 'shots')) ?? KotOR.findKey(sequence, onlyOne(selection, 'keys'))?.range;
     if (Director().state === 'scrub') Director().release();
-    const id = Director().addShotFromView(after ?? picked?.index, undefined, game);
+    const id = Director().addShotFromView(after ?? picked?.index, undefined, game, placed?.view);
     setSelection(pick('shots', id));
     const range = KotOR.shotRanges(Director().sequence).find((r) => r.id === id)!;
+    if (placed) {
+      // Hold it, so it can be seen and flown on from.
+      Director().seek(range.start);
+      refresh();
+      toast(`Shot ${range.index + 1} added from placed camera ${placed.id}`, 'success');
+      return;
+    }
     added(`Shot ${range.index + 1} added, ${range.shot.length.toFixed(1)} s long`);
   });
 
@@ -705,14 +771,32 @@ export const MachinimaPanel: React.FC = () => {
   });
 
   /** Replace a key's position and aim with what the screen shows now, keeping its time and easing. */
-  const updateKeyFromView = (id: string) => guard(() => {
+  const updateKeyFromView = (id: string, placed?: PlacedCamera) => guard(() => {
     if (refuseLocked(camera)) return;
     if (Director().state === 'scrub') Director().release();
-    Director().updateKeyFromView(id);
+    Director().updateKeyFromView(id, placed?.view);
     setSelection(pick('keys', id));
+    if (placed) Director().seek(KotOR.keyViewTime(Director().sequence!, id));
     refresh();
-    toast(`Key ${keyNumber(id)} updated from the view`, 'success');
+    toast(`Key ${keyNumber(id)} updated from ${placed ? `placed camera ${placed.id}` : 'the view'}`, 'success');
   });
+
+  /** The area's own cameras, each shown in the game view while it is pointed at. */
+  const placedEntries = (run: (placed: PlacedCamera) => void): MenuEntry[] => {
+    const cameras = Director().placedCameras();
+    if (!cameras.length) return [{ heading: 'This area has no placed cameras' }];
+    return cameras.map((placed) => ({ label: `Camera ${placed.id}`, hint: `${Math.round(placed.view.fov ?? KotOR.DEFAULT_FOV)}\u00b0 lens`, view: placed.view, run: () => run(placed) }));
+  };
+  /** The same for a placed camera clicked on the map. */
+  const placedOnMap = (placed: PlacedCamera, x: number, y: number) => {
+    if (busy) return;
+    const id = onlyOne(selection, 'keys');
+    openMenu(`Camera ${placed.id}`, cameraLocked && camera ? unlockEntries(camera) : [
+      { heading: `Placed camera ${placed.id}` },
+      { label: 'New shot from it', view: placed.view, run: () => addShot(undefined, false, placed) },
+      ...(id ? [{ label: `Use it for key ${keyNumber(id)}`, view: placed.view, run: () => updateKeyFromView(id, placed) }] : []),
+    ], x, y);
+  };
 
   /** Set when Save asked for a name first: committing the name then saves. */
   const saveAfterName = useRef(false);
@@ -818,8 +902,9 @@ export const MachinimaPanel: React.FC = () => {
     if (!selection.transition) removeItems();
     else if (!refuseLocked(camera)) setTransition(selection.transition, undefined);
   };
-  const editKeys = useRef({ addShot, addKey, splitShot, removePicked, duplicate, copyPicked, cutPicked, paste, selectAll, setRange, clearRange, goToRange, jumpKey, undo, redo, menu, capturing });
-  editKeys.current = { addShot, addKey, splitShot, removePicked, duplicate, copyPicked, cutPicked, paste, selectAll, setRange, clearRange, goToRange, jumpKey, undo, redo, menu, capturing };
+  const toggleBefore = () => pickCompare(comparing ? 'after' : 'before');
+  const editKeys = useRef({ addShot, addKey, splitPicked, removePicked, duplicate, copyPicked, cutPicked, paste, selectAll, setRange, clearRange, goToRange, jumpKey, undo, redo, menu, capturing, toggleBefore });
+  editKeys.current = { addShot, addKey, splitPicked, removePicked, duplicate, copyPicked, cutPicked, paste, selectAll, setRange, clearRange, goToRange, jumpKey, undo, redo, menu, capturing, toggleBefore };
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -856,7 +941,7 @@ export const MachinimaPanel: React.FC = () => {
         else if ((e.ctrlKey || e.metaKey) && !e.altKey && (z || e.code === 'KeyY')) {
           if (e.code === 'KeyY' || e.shiftKey) editKeys.current.redo(); else editKeys.current.undo();
         } else if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.code === 'KeyD') editKeys.current.duplicate();
-        else if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.code === 'KeyK') editKeys.current.splitShot();
+        else if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.code === 'KeyK') editKeys.current.splitPicked();
         else if (ctrl && !e.shiftKey && e.code === 'KeyA') editKeys.current.selectAll();
         else if (ctrl && !e.shiftKey && e.code === 'KeyX') editKeys.current.cutPicked();
         else if (ctrl && !e.shiftKey && e.code === 'KeyV') editKeys.current.paste();
@@ -868,6 +953,7 @@ export const MachinimaPanel: React.FC = () => {
           if (e.shiftKey) editKeys.current.goToRange(point); else editKeys.current.setRange(point);
         } else if (plain && !e.shiftKey && e.code === 'KeyN') editKeys.current.addShot();
         else if (plain && !e.shiftKey && e.code === 'KeyK') editKeys.current.addKey();
+        else if (plain && !e.shiftKey && e.code === 'KeyB') editKeys.current.toggleBefore();
         else if (plain && (e.code === 'Delete' || e.code === 'Backspace')) editKeys.current.removePicked();
         else if (plain && e.code === 'BracketLeft') editKeys.current.jumpKey(-1);
         else if (plain && e.code === 'BracketRight') editKeys.current.jumpKey(1);
@@ -1004,6 +1090,7 @@ export const MachinimaPanel: React.FC = () => {
     ...pasteEntry(t),
     { label: 'Shot from this view', hint: 'A new shot after the picked one, or at the end', shortcut: 'N', disabled: camera?.locked, run: () => addShot() },
     { label: 'Shot by the game\u2019s camera', hint: 'Filmed by the camera of play, or of a cutscene that runs', disabled: camera?.locked, run: () => addShot(undefined, true) },
+    { label: 'Shot from a placed camera', hint: 'Starts where one of the area\u2019s own cameras is', disabled: camera?.locked || busy, items: placedEntries((placed) => addShot(undefined, false, placed)) },
     'line',
     { heading: `Add at ${t.toFixed(2)} s` },
     { label: 'Key from this view', hint: 'A camera key where the camera is now', shortcut: t === liveT ? 'K' : undefined, disabled: camera?.locked, run: () => addKey(t) },
@@ -1095,6 +1182,7 @@ export const MachinimaPanel: React.FC = () => {
     const items = pick('keys', id);
     return [
       { label: 'Update from this view', hint: 'Take the position and aim the camera has now', run: () => updateKeyFromView(id) },
+      { label: 'Use a placed camera', hint: 'Take the view of one of the area\u2019s own cameras', disabled: busy, items: placedEntries((placed) => updateKeyFromView(id, placed)) },
       { label: 'Easing', items: EASES.map((e) => ({ label: e.label, hint: e.hint, checked: (KotOR.findKey(sequence, id)?.key.ease ?? 'linear') === e.id, run: () => editKey(id, { ease: e.id }) })) },
       'line',
       ...cutCopy(items),
@@ -1103,7 +1191,7 @@ export const MachinimaPanel: React.FC = () => {
     ];
   };
 
-  const clipEntries = (id: string): MenuEntry[] => {
+  const clipEntries = (id: string, t: number): MenuEntry[] => {
     const { clip, track } = KotOR.findClip(sequence, id)!;
     const locked = !!track.locked;
     const items = pick('clips', id);
@@ -1113,6 +1201,11 @@ export const MachinimaPanel: React.FC = () => {
       ...(KotOR.isSpan(clip) ? [
         { label: 'Fit to shot', hint: 'Start and end with the shot it starts in', disabled: locked || !shots.length, run: () => fitClip(id, 'shot') },
         { label: 'Fit to sequence', hint: 'Last from start to end, also when the shots change', disabled: locked || !shots.length || KotOR.isWhole(clip), run: () => fitClip(id, 'sequence') },
+        { label: `Split at ${t.toFixed(2)} s`, hint: 'In two clips that follow on from each other. Ctrl K splits at the playhead', disabled: locked || !KotOR.canSplitClip(clip, t), run: () => splitClip(id, t) },
+        ...(clip.type === 'sound' && clip.sound ? [
+          { label: 'Add volume point here', disabled: locked, run: () => editClip(id, (x) => { KotOR.addVolumePoint(x, KotOR.fileTime(x, t)); }, 'point-add') },
+          { label: 'Dip under voices', hint: 'Turn it down wherever a voice on the sound tracks plays over it', disabled: locked, run: () => dipUnderVoices(id) },
+        ] : []),
       ] : [{ label: 'Run now', hint: 'Try this clip on its own', disabled: KotOR.clipProblems(clip, sequence).length > 0, run: () => runClip(id) }]),
       ...(others.length ? [{ label: 'Move to track', disabled: locked, items: others.map((other) => ({ label: titleOf(other), disabled: other.locked, run: () => moveToTrack(id, other.id) })) }] : []),
       'line',
@@ -1147,7 +1240,7 @@ export const MachinimaPanel: React.FC = () => {
     if (kind && itemCount(selection) > 1 && selection[kind].includes((target as { id: string }).id)) {
       openMenu('Picked', manyEntries(selection), x, y);
     } else if (target.kind === 'key') { setSelection(pick('keys', target.id)); openMenu('Key', keyEntries(target.id), x, y); }
-    else if (target.kind === 'clip') { setSelection(pick('clips', target.id)); openMenu('Clip', clipEntries(target.id), x, y); }
+    else if (target.kind === 'clip') { setSelection(pick('clips', target.id)); openMenu('Clip', clipEntries(target.id, target.t), x, y); }
     else if (target.kind === 'shot') { setSelection(pick('shots', target.id)); openMenu('Shot', shotEntries(shots.find((r) => r.id === target.id)!, target.t), x, y); }
     else if (target.kind === 'cut') {
       const range = shots.find((r) => r.id === target.id)!;
@@ -1162,6 +1255,7 @@ export const MachinimaPanel: React.FC = () => {
         : track.kind === 'camera' ? [
           { label: shots.length ? 'New shot at the end' : 'New shot', hint: 'From where the camera is now', shortcut: 'N', run: () => addShot(shots.length - 1) },
           { label: 'Shot by the game\u2019s camera', hint: 'Filmed by the camera of play, or of a cutscene that runs', run: () => addShot(shots.length - 1, true) },
+          { label: 'Shot from a placed camera', hint: 'Starts where one of the area\u2019s own cameras is', disabled: busy, items: placedEntries((placed) => addShot(shots.length - 1, false, placed)) },
           ...pasteEntry(t), 'line', ...keyOptions,
         ] : [{ heading: `${titleOf(track)}, add at ${t.toFixed(2)} s` }, ...pasteEntry(t, track.id), ...clipItems(track.kind, t, track.id)], x, y);
     } else if (target.kind === 'ruler') openMenu('Timeline', rulerEntries(target.t), x, y);
@@ -1445,6 +1539,11 @@ export const MachinimaPanel: React.FC = () => {
                     title="Fly the camera to a new spot, then take its position and aim">
                     <IconCamera size={12} /> Update from view
                   </button>
+                  <button type="button" className="mbtn mbtn-ghost mbtn-sm mgrow" disabled={busy} aria-haspopup="menu"
+                    title="Take the view of one of the area’s own cameras"
+                    onClick={(e) => { const at = e.currentTarget.getBoundingClientRect(); openMenu('Placed cameras', placedEntries((placed) => updateKeyFromView(key.id, placed)), at.left, at.bottom + 4); }}>
+                    Placed camera
+                  </button>
                 </div>
               </Section>
 
@@ -1501,10 +1600,15 @@ export const MachinimaPanel: React.FC = () => {
           onDelete={() => removeItems()}
           typing={naming === selectedClip.clip.id}
           onTyping={() => setNaming(null)}
+          compare={compare}
+          onCompare={pickCompare}
           guides={prefs.safeMargins}
           onGuides={(on) => setPref('safeMargins', on)}
           onError={report}
+          time={liveT}
+          onDip={() => dipUnderVoices(selectedClip.clip.id)}
           playerSpot={() => Director().playerSpot()}
+          cameraEcho={() => Director().cameraEcho(liveT)}
         />
       )}
 
@@ -1601,13 +1705,20 @@ export const MachinimaPanel: React.FC = () => {
       </Section>
 
       <Section title="Filter">
-        <FilterEditor filter={sequence.filter} onChange={(filter, field) => editSequence((t) => { if (filter) t.filter = filter; else delete t.filter; }, `filter:${field}`)} />
+        <FilterEditor filter={sequence.filter} onChange={(filter, field) => editSequence((t) => { if (filter) t.filter = filter; else delete t.filter; }, `filter:${field}`)}
+          compare={compare} onCompare={pickCompare} onError={report} />
         <div className="mswitches">
           <Switch label="Show while editing" hint="Previews always show it" checked={prefs.showFilter} onChange={(v) => setPref('showFilter', v)} />
           <Switch label="Record clean" hint="Leave the filter out of takes" checked={!!options.recordClean}
             onChange={(v) => editSequence((t) => { t.options = { ...(t.options ?? {}), recordClean: v }; })} />
         </div>
         <p className="mnote">Filters go under the overlays and the HUD. Add a Filter clip to change it during the take.</p>
+      </Section>
+
+      <Section title="Room echo">
+        <EchoFields optional echo={sequence.echo} cameraEcho={() => Director().cameraEcho(liveT)}
+          onChange={(echo, field) => editSequence((t) => { if (echo) t.echo = echo; else delete t.echo; }, `echo:${field}`)} />
+        <p className="mnote">The game&rsquo;s own is that of the room your character is in, wherever the camera goes. Add a Room echo clip to a sound track to change it during the take.</p>
       </Section>
 
       <Section title="Graphics for takes" aside={
@@ -1811,6 +1922,7 @@ export const MachinimaPanel: React.FC = () => {
         onSnapping={(on) => setPref('snapping', on)}
         onAddTrack={(x, y) => openMenu('New track', trackKinds, x, y)}
         onMenu={timelineMenu}
+        onFiles={(files, t, on) => { void dropSounds(files, t, on); }}
       />
 
       <div className="mstatusbar">
@@ -1883,6 +1995,7 @@ export const MachinimaPanel: React.FC = () => {
           onMoveKey={moveKeyOnMap}
           onTurnKey={turnKeyOnMap}
           onRaiseKey={raiseKeyOnMap}
+          onPickCamera={placedOnMap}
           disabled={busy || cameraLocked}
         />
         {!shownKeys.length && <p className="mmap-empty">Add a shot to see the camera path</p>}
@@ -1896,13 +2009,14 @@ export const MachinimaPanel: React.FC = () => {
       {countdownOverlay}
       <div className={`mstudio${previewing ? ' is-previewing' : ''}${prefs.library ? ' has-library' : ''}${prefs.inspector ? ' has-inspector' : ''}`}
         style={{ '--dock-h': `${dockHeight}px` } as React.CSSProperties}>
+        {comparing && <CompareView split={comparing === 'split'} onDone={() => setCompare('after')} />}
         {library}
         {inspector}
         {flyCard}
         {mapCard}
         {dock}
         {capture}
-        {menu && <Menu key={menu.id} menu={menu} onClose={() => setMenu(null)} />}
+        {menu && <Menu key={menu.id} menu={menu} onClose={() => setMenu(null)} onPoint={(item) => Director().peek(item?.view ?? null)} />}
         <TagList tags={sceneTags} sequence={sequence} />
       </div>
       {toastStack}

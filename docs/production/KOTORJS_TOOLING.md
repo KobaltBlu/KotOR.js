@@ -74,6 +74,7 @@ Before committing to a plan, scout with real reads and screenshots, not coordina
   - Each frame-stepped take has its own engine sound (the WAV beside the IVF): hits, blaster fire, saber hums, voices, ambience, area music and reverb, all in sync.
   - Mux each take's WAV with its IVF before trimming. A take's audio and video cut together, so J/L cuts and sound-led cut points work.
   - Area and battle music arrive in each take mid-track. Duck or cut them under a music bed, rather than letting the track restart at every cut. A `gameSound` clip in the sequence (`"music": 0`) leaves it out of the take altogether.
+  - Sound is heard from the camera, facing the way it faces. The echo stays that of the room the character is in; a `roomEcho` clip changes it where the camera goes to another room.
   - The studio can also lay music, effects and voice lines from the game under a take (a sound track; see `docs/machinima.md`). For a take that will be cut with others, add the music bed in the edit instead.
 
 ## Reviewer → what can actually be checked here

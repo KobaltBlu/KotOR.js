@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
-import { FILTER_CONTROLS, FILTER_PRESETS, FILTER_PRESET_IDS, checkFilter, filterAt, filterEffects, filterLook, isPlainLook } from '@engine/machinima/filters';
+import { FILTER_CONTROLS, FILTER_PRESETS, FILTER_PRESET_IDS, checkFilter, filterAt, filterEffects, filterLook, filterLuts, filterName, isPlainLook } from '@engine/machinima/filters';
 import { findGameEffect, gameEffectRow, gameEffects } from '@engine/machinima/gameEffects';
 import { validateSequence, type MachinimaSequence } from '@engine/machinima/MachinimaSequence';
 import { setTrack } from '@engine/machinima/tracks';
@@ -52,6 +52,32 @@ describe('a filter', () => {
       expect.stringContaining('filter.preset must be one of'), 'filter.amount must be from 0 to 1', 'filter.adjust.exposure must be from -2 to 2',
       'filter.adjust.wobble is not a filter control', 'filter.adjust.color must be [r, g, b]', 'tracks[0].clips[0].filter must be an object', 'options.recordClean must be true or false',
     ]));
+  });
+});
+
+describe('a colour file in a filter', () => {
+  it('shows at the filter\u2019s strength times its own', () => {
+    expect(filterLook({ lut: 'Teal.cube', lutAmount: 0.5, amount: 0.5 }).luts).toEqual([{ name: 'Teal.cube', amount: 0.25 }]);
+    expect(isPlainLook(filterLook({ lut: 'Teal.cube' }))).toBe(false);
+    expect(filterLook({ lut: 'Teal.cube', lutAmount: 0 }).luts).toEqual([]);
+  });
+
+  it('gives way to another over a fade, and stays the same between two filters that share it', () => {
+    const s = film([clip(2, 4, { lut: 'B.cube' }, { fadeIn: 2 })], { filter: { lut: 'A.cube' } });
+    expect(filterAt(s, 1).luts).toEqual([{ name: 'A.cube', amount: 1 }]);
+    expect(filterAt(s, 2.5).luts.map((l) => l.name)).toEqual(['A.cube', 'B.cube']);
+    expect(filterAt(s, 2.5).luts.reduce((sum, l) => sum + l.amount, 0)).toBeCloseTo(1);
+    expect(filterAt(s, 5).luts).toEqual([{ name: 'B.cube', amount: 1 }]);
+    const shared = film([clip(2, 4, { lut: 'A.cube' }, { fadeIn: 2 })], { filter: { lut: 'A.cube' } });
+    expect(filterAt(shared, 3).luts).toEqual([{ name: 'A.cube', amount: 1 }]);
+    expect(filterLuts(s)).toEqual(['A.cube', 'B.cube']);
+  });
+
+  it('is named and checked', () => {
+    expect(filterName({ preset: 'noir', lut: 'Teal.cube' })).toBe('Noir + Teal');
+    const errors: string[] = [];
+    checkFilter({ lut: ' ', lutAmount: 2 }, 'filter', errors);
+    expect(errors).toHaveLength(2);
   });
 });
 

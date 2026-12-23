@@ -25,6 +25,9 @@ interface IEAXPreset {
   decayHFLimit: boolean;
 }
 
+/** How many echoes of their own the game has for rooms. */
+export const ROOM_ECHO_TYPES = 23;
+
 /**
  * EAXPresets class.
  * 
@@ -39,7 +42,8 @@ export class EAXPresets {
 
   static PresetFromIndex(index = 0): IEAXPreset {
 
-    let data = EAXPresets.PresetArray[index];
+    // The last echo a room can have, and any past it, sound like the first.
+    let data = EAXPresets.PresetArray[index >= ROOM_ECHO_TYPES ? 0 : index];
     if(!data){
       console.error('EAX preset not found', index);
       return;

@@ -5,7 +5,9 @@ import { checkFocus, type CameraFocus } from "@engine/machinima/focus";
 import { checkTransition, type ShotTransition } from "@engine/machinima/transitions";
 import { CLIP_KIND } from "@engine/machinima/clips";
 import { findActor, fitSequence, isActorRef, unknownActors } from "@engine/machinima/tracks";
+import { checkMotion } from "@engine/machinima/titleMotion";
 import { checkGameSound, checkSound } from "@engine/machinima/sounds";
+import { checkEcho, type RoomEcho } from "@engine/machinima/roomEcho";
 import { shotRanges } from "@engine/machinima/sequenceShots";
 
 /**
@@ -95,6 +97,12 @@ interface SpanClip extends ClipBase {
 export type PicturePlace = 'topLeft' | 'top' | 'topRight' | 'left' | 'center' | 'right' | 'bottomLeft' | 'bottom' | 'bottomRight';
 export const PICTURE_PLACES: readonly PicturePlace[] = ['topLeft', 'top', 'topRight', 'left', 'center', 'right', 'bottomLeft', 'bottom', 'bottomRight'];
 
+export type OverlayMoveType = 'slide' | 'rise' | 'zoom' | 'type' | 'wipe';
+/** A way in or out for a title or image, for `length` seconds. `side` is where a slide or wipe comes from (default left) or goes to (default right). */
+export interface OverlayMove { type: OverlayMoveType; length: number; side?: 'left' | 'right' }
+/** A slow move for as long as it is up. `amount` is a part of its size for a zoom, and of the picture otherwise (default 0.06). */
+export interface OverlayDrift { type: 'zoomIn' | 'zoomOut' | 'left' | 'right' | 'up' | 'down'; amount?: number }
+
 /** An overlay with a place in the picture. */
 interface PlacedClip extends SpanClip {
   /** Default: the centre. */
@@ -106,6 +114,10 @@ interface PlacedClip extends SpanClip {
   opacity?: number;
   /** Placed in what the black bars leave of the picture, not on them. */
   insideBars?: true;
+  /** How it comes and goes, along with its fades. Only a title can be typed. */
+  moveIn?: OverlayMove;
+  moveOut?: OverlayMove;
+  drift?: OverlayDrift;
 }
 
 export type TitleFont = 'trajan' | 'oldRepublic' | 'clean';
@@ -147,10 +159,13 @@ export interface FilterClip extends SpanClip { type: 'filter'; filter: PictureFi
 export interface SpeedClip extends SpanClip { type: 'speed'; value: number }
 export type EffectClip = FilterClip | SpeedClip;
 
-/** One of the game's sounds: music, an effect or a voice line. It keeps real time whatever the world's speed. */
+/** A part of a sound clip's volume, `level` from 0 to 1, at a time in the sound's file. */
+export interface VolumePoint { at: number; level: number }
+
+/** A sound: the game's music, an effect or a voice line, or a file of your own. It keeps real time whatever the world's speed. */
 export interface SoundClip extends SpanClip {
   type: 'sound';
-  /** The file's name without its extension. */
+  /** The name of one of the game's sounds, without an extension, or that of a file added to this browser, with it. */
   sound: string;
   /** 1 (the default) is as loud as the file, up to 2. */
   volume?: number;
@@ -158,10 +173,16 @@ export interface SoundClip extends SpanClip {
   from?: number;
   /** Starts over when the file ends. */
   loop?: true;
+  /** How the volume changes along the way, in order. Past the end of the file they go with the times it starts over. */
+  points?: VolumePoint[];
+  /** Somebody speaks in it, so music can dip under it. The game's voice lines are known without this. */
+  voice?: true;
 }
 /** How loud the game's own sound is while it lasts, from 0 (off) to 1. What is left out plays as it is. */
 export interface GameSoundClip extends SpanClip { type: 'gameSound'; music?: number; ambience?: number; effects?: number; voices?: number }
-export type SoundTrackClip = SoundClip | GameSoundClip;
+/** Gives the game's sound another echo than the room's while it lasts. */
+export interface RoomEchoClip extends SpanClip { type: 'roomEcho'; echo: RoomEcho }
+export type SoundTrackClip = SoundClip | GameSoundClip | RoomEchoClip;
 
 /** Walk (or run) to a point with the engine's pathfinding. */
 export interface WalkToClip extends ClipBase { type: 'walkTo'; pos: Vec3Tuple; run?: boolean }
@@ -327,6 +348,8 @@ export interface MachinimaSequence {
   filter?: PictureFilter;
   /** The camera's focus throughout (left out, everything is sharp); shots and keys can have their own. */
   focus?: CameraFocus;
+  /** The echo of the game's sound throughout; left out, it is that of the room the character is in. Room echo clips change it while they last. */
+  echo?: RoomEcho;
   /** Top to bottom, as the timeline shows them. */
   tracks: SequenceTrack[];
   options?: Partial<MachinimaOptions>;
@@ -369,6 +392,7 @@ export interface SequenceValidation {
 }
 
 function checkPlaced(c: Record<string, unknown>, where: string, errors: string[]): void {
+  checkMotion(c, where, errors);
   if (!isNum(c.size) || c.size <= 0 || c.size > 1) errors.push(`${where}.size must be above 0 and up to 1`);
   if (c.place !== undefined && !PICTURE_PLACES.includes(c.place as PicturePlace)) errors.push(`${where}.place must be one of ${PICTURE_PLACES.join(', ')}`);
   if (c.margin !== undefined && (!isNum(c.margin) || c.margin < 0 || c.margin > 0.5)) errors.push(`${where}.margin must be from 0 to 0.5`);
@@ -419,6 +443,9 @@ function checkClip(clip: unknown, kind: TrackKind, where: string, errors: string
       break;
     case 'gameSound':
       checkGameSound(c, where, errors);
+      break;
+    case 'roomEcho':
+      checkEcho(c.echo, `${where}.echo`, errors);
       break;
     case 'speed':
       if (!isNum(c.value) || c.value <= 0) errors.push(`${where}.value must be > 0`);
@@ -557,6 +584,7 @@ export function validateSequence(input: unknown): SequenceValidation {
   if (raw.health !== undefined && raw.health !== 'full' && raw.health !== 'asIs') errors.push('health must be "full" or "asIs"');
   if (raw.filter !== undefined) checkFilter(raw.filter, 'filter', errors);
   if (raw.focus !== undefined) checkFocus(raw.focus, 'focus', errors);
+  if (raw.echo !== undefined) checkEcho(raw.echo, 'echo', errors);
   checkTracks(raw.tracks, errors);
   if (!errors.length) checkNames(raw as unknown as MachinimaSequence, errors);
 

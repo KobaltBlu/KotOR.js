@@ -20,7 +20,7 @@ For how to direct, shoot, edit and review footage with these tools, see the prod
   - **Ctrl+C**, **Ctrl+X** and **Ctrl+V** copy, cut and paste shots, keys and clips, also into another sequence. Shots go after the selected one, or at the cut nearest to the playhead. A shot that was cut brings back the clips during it, and a copied one is only the camera, as with Duplicate; keys and clips go at the playhead with their spacing. Keys that do not fit in the shot there are left out, and an actor a pasted clip needs gets a track.
   - **Ctrl+A** selects all keys and clips, or all shots when a shot is selected
   - **I** and **O** set the in and out points at the playhead, **Shift+I** and **Shift+O** go to them, and **Ctrl+Shift+X** clears them
-  - **Ctrl+K** splits the shot at the playhead
+  - **Ctrl+K** splits the shot at the playhead, or the selected clip when the playhead is on it (not what an actor does). The halves of a sound play on with no gap
   - **[** and **]** jump to the previous or next key and hold the camera there
   - **Ctrl+Z** undoes an edit, **Ctrl+Y** (or Ctrl+Shift+Z) redoes it. A drag or slider undoes as one step, and opening or starting a sequence clears the history.
   - These editing keys do nothing while typing in a field or while a take or preview runs.
@@ -33,12 +33,13 @@ For how to direct, shoot, edit and review footage with these tools, see the prod
 - **Shots** play end to end, with no gaps, and the take ends with the last one:
   - A shot needs only one key: the camera holds that view for the shot's length. More keys make it move; it holds still before the first and after the last.
   - Click a shot to select it. The inspector has its **name**, its **length**, who films it, how its movement eases, what it is aimed at and its focus.
+  - **Add > Shot from a placed camera** starts a shot where one of the area's own cameras is: the fixed ones its conversations and cutscenes use, by their numbers. Pointing at one in the list shows what it sees. The shot is a copy of its position, angle and lens, so add keys to move off from there. A key can take the view of one too (right-click it, or **Placed camera** in the inspector).
   - **Filmed by: Game camera** hands the shot to the game: the chase camera follows play, and a conversation or cutscene shows with its own camera. Such shots can be mixed with your own. The keys a shot had are kept, unused.
   - **Aim** keeps the camera on someone for the whole shot. With it off, each key looks its own way: fixed, at an object, or at a point.
   - **Focus** can be the sequence's, everything sharp, or the shot's own; a key can have its own too, and the camera pulls from one to the next.
   - Changing a shot's length, or adding or deleting one, moves the later shots and the clips there. Clips on a locked track, or one that does not follow the shots, stay put. Making a shot shorter keeps the clips of the part cut off, just before its new end; the camera move past the end comes back if it is made longer again.
   - **Split** makes two shots that together play exactly as the one did. **Duplicate** copies the camera, not the clips. **Delete** takes the clips during the shot with it, except when it is the only shot.
-  - A **transition** gives way from one shot to the next: **Dissolve**, **Dip to black** or **white** (or any colour), **Wipe** or **Push**. Right-click a cut and pick one, then drag its far edge to set how long it lasts; click it for its settings. It belongs to the shot it leads into and moves with it. It starts at the cut and the shot before carries on underneath, its camera still moving if it has keys past its end, so nothing on the timeline shifts. Two shots the game films can only dip, as the game has one camera.
+  - A **transition** gives way from one shot to the next: **Dissolve**, **Dip to black** or **white** (or any colour), **Wipe**, **Push**, **Clock** (either way round), **Iris** (opens on the new shot or closes on the old one) or **Blur**. A wipe, clock and iris have a **Soft edge**. Right-click a cut and pick one, then drag its far edge to set how long it lasts; click it for its settings. It belongs to the shot it leads into and moves with it. It starts at the cut and the shot before carries on underneath, its camera still moving if it has keys past its end, so nothing on the timeline shifts. A shot the game films has no camera of its own to carry on with, so the view it ended on holds still underneath while everyone in it goes on moving. Between two such shots a transition shows most where the game's view changes, as from a conversation back to play; it shows in previews and takes, and is a cut when you scrub to it (a dip or blur still shows).
 - **Add**, beside Record, adds a shot, a key, a clip or a track; keys and clips go at the playhead. A **right click** on the timeline does the same at the time you clicked, and on a shot, key, clip or track name it lists what can be done with it. The menus work from the keyboard too (the menu key or Shift+F10, then the arrows, Enter and Esc).
 - **Capture settings** (the gear beside Record) sets the size, frame rate, countdown and sound. Finished takes are in the Library under **Takes**.
 - **Naming:** click the sequence name in the transport bar to rename it (Enter keeps it, Esc goes back). Saving a sequence that is still "Untitled" asks for a name first. In the library's Saved list, the pencil (or a double-click) renames a saved sequence. Renaming a saved one never leaves a copy under the old name; saving under a name another saved sequence already has asks before replacing it.
@@ -66,9 +67,14 @@ For how to direct, shoot, edit and review footage with these tools, see the prod
   - Overlays, effects and sounds have a **Length**, a **Fade in** and a **Fade out**. **Fit to shot** sets their ends to the shot's. **Fit to sequence** makes one last from start to end, also when the shots change, until you give it a start or length of its own. **Fade out to black** and **Fade in from black** in the menus are solid colours with a fade.
   - The play button runs an actor's clip now, to try it.
   - A **title** starts as one of four: a title in the middle, a lower third (a name with a line under it), a subtitle, or an end card over black. All of it can be changed after: the words, font, size, colour, shadow, where it goes, and how it lines up. **Show safe margins** draws lines to keep it inside of while the camera is held; previews and takes never have them.
+  - **Movement**, on titles and images, has a **way in** and a **way out**, each with its own length: **Slide** (from or to a side of the picture), **Rise**, **Zoom**, **Type** (letter by letter, titles only) and **Wipe**. The fades go along with them; Rise and Zoom add one when there is none. **While it is up**, it can also slowly zoom or move, by **How far**.
   - An **image** shows the logo, or a PNG, WebP, JPEG or SVG of yours. Images you add stay in this browser, and the sequence only names them, so an exported sequence needs the file added again elsewhere.
   - A **sound** is picked from the game's own **Music**, **Effects** and **Voices**. Search by name, by what the game calls a piece of music, and in K1 also by the words of a voice line (TSL does not say which file a line is). The play buttons let you listen first. A new clip lasts as long as its sound, up to the end of the sequence, and shows its loudness on the timeline. It has a **Volume**, where it **starts in the file**, and **Loop**. Sounds are silent while scrubbing.
+  - **Yours**, beside those, has sound files of your own: MP3, WAV, OGG, M4A or FLAC. Add them there, or drop them on the timeline where they should start. They stay in this browser and the sequence only names them. When one is missing, its clip is drawn dashed red and asks for the file again. A ten-minute track takes about 230 MB of memory while it is in use.
+  - The **volume line** changes how loud a sound is along the way. Select the clip and drag the line to add a point, drag a point to move it, and double-click one to delete it; the inspector has their times and levels. Points stay on the same moment of the sound when the clip is moved, trimmed or split.
+  - **Dip under voices**, on a sound, adds points that turn it down wherever a voice on the sound tracks plays over it. Do it again after adding a voice. It knows the game's voice lines; turn on **Someone speaks in it** for a recording of yours. It does not know about lines the game speaks by itself, in a conversation or a fight.
   - A **game sound** clip turns the game's own music, ambience, effects or voices down, or off, while it lasts. Use it to put a piece of music in place of the area's.
+  - A **room echo** clip gives the game's effects and voices another echo while it lasts: a kind of place (a cave, a hangar), that of a room of the area, or none. By itself the game uses the room your character is in, even when the camera is in another. **Use the camera's room** takes the echo of the room the camera is in at the playhead; it does not follow the camera, so use one clip for each room of a move, and fades for the way between. **Amount** is how loud the echo is. **Room echo** in the sequence settings does the same for the whole sequence. Music and sound tracks have no echo, and none is heard while the game's sound options have it off.
 - The **watermark** has a switch in the sequence settings. It puts the KotOR.js logo at the bottom right at 50% opacity for the whole sequence, on a track of its own. **Change** opens its size, place, margin, opacity and image. **Add to new sequences** starts every new sequence with it. It stays inside black bars unless you turn that off.
   - A clip that cannot play yet (a Use clip with no door, a Script clip with no script) is drawn dashed red, and its form says what is missing.
 - **Focus**, in the sequence settings, keeps one thing sharp and softens the rest, like a camera lens:
@@ -77,7 +83,10 @@ For how to direct, shoot, edit and review footage with these tools, see the prod
   - A shot or a key can have a focus of its own, to pull to something else during the take.
   - **Show while editing** shows it in the game view while the studio is open. Previews and takes always show it.
 - **Filter**, in the sequence settings, changes how the whole take looks:
-  - **Look** is a ready-made style (black and white, sepia, hologram and so on). **Game effect** is one of the game's own screen effects. They can be used together, and **Strength** scales both.
+  - **Look** is a ready-made style (black and white, sepia, hologram and so on). **Game effect** is one of the game's own screen effects. They can be used together, and **Strength** scales all of it.
+  - **Save look** keeps the filter as it is now under a name, to pick in any sequence. The sequence gets a copy, so changing or deleting a saved look leaves sequences made with it alone. Saved looks stay in this browser.
+  - **Colour file** uses a `.cube` file (a LUT) from another video editor, with a strength of its own. It is added to this browser, and the sequence only names it, so an exported sequence needs the file added again elsewhere. Files made for a camera's flat log footage look too strong here, because the game's picture is already finished.
+  - **Compare** shows the picture **Before** the filter, or a **Split** with a line to drag across the game view. **B** goes between before and after. Takes never show either.
   - **Advanced** has a slider for each part of the look.
   - A **Filter** clip on an effects track replaces it while the clip lasts, easing over the clip's fades.
   - **Show while editing** shows the filter in the game view while the studio is open. Previews always show it.
@@ -87,6 +96,7 @@ For how to direct, shoot, edit and review footage with these tools, see the prod
   - the camera path, dashed where it cuts
   - each key with where it looks
   - the camera at the playhead (blue) and the camera on screen now (green)
+  - the area's own cameras, as grey numbered squares: click one for a new shot from it, or to use it for the selected key
   - the party, with the controlled character in white
   Click a key to hold the camera on it, or drag it to move it across the floor; its height stays. The scale on its right has every key at its height, beside a person and the floor under them: drag one up or down to raise or lower the camera there (**Shift** for fine steps, or the arrow keys), or type **Z (height)** in the inspector, which also shows how far above the floor it is. Drag the white handle at the tip of the selected key's view to turn it; its tilt and roll stay, and a key aimed at an object can't be turned. The game view follows while you drag. The wheel zooms, dragging pans and a double-click fits the view. A drag undoes as one step.
 - Every room is drawn while flying, not just the ones the player's room can see, so the fly camera can leave the player behind.
@@ -113,6 +123,7 @@ World units are metres with Z up. Times are seconds from the start of the take, 
             "equip": { "rightHand": "g_w_lghtsbr01", "leftHand": null } },  // optional props
   "filter": { "preset": "fadedFilm", "amount": 0.8 },         // optional: how the picture looks
   "focus": { "tag": "pc", "amount": 0.5, "range": 1.5 },      // optional: what the camera keeps sharp
+  "echo": { "type": 8 },                                      // optional: the echo of the game's sound (left out: the character's room)
   "options": { "hideHud": true, "countdown": 5, "fps": 60, "tail": 0.5 },
   "tracks": [
     { "kind": "overlay", "follow": false, "clips": [
@@ -164,7 +175,7 @@ Tracks, shots, keys and clips also have an `id`. Leave it out when writing one b
 **Shots**
 - They play in order from the start, each for `length` seconds.
 - `aim` keeps the camera on an object for the whole shot, whatever its keys' `look` says. `focus` is the shot's own focus; `null` keeps everything sharp, and left out it is the sequence's.
-- `transition` is how the shot before gives way to this one, starting where this one does: `{ "type": "dissolve", "length": 1 }`. Left out, it is a cut. `type` is `dissolve`, `dip` (through `color`, RGB 0-1, default black), `wipe` or `push`; `from` is the side a wipe or push brings the new shot in from (`left`, `right`, `top` or `bottom`; by default a wipe comes from the left and a push from the right). It lasts no longer than its shot. The filter, overlays and HUD go over both shots.
+- `transition` is how the shot before gives way to this one, starting where this one does: `{ "type": "dissolve", "length": 1 }`. Left out, it is a cut. `type` is `dissolve`, `dip` (through `color`, RGB 0-1, default black), `wipe`, `push`, `clock`, `iris` or `blur`; `reverse` turns a clock anticlockwise and makes an iris close on the old shot; `softness` is how soft the edge of a wipe, clock or iris is (0 to 1, default 0.02); `from` is the side a wipe or push brings the new shot in from (`left`, `right`, `top` or `bottom`; by default a wipe comes from the left and a push from the right). It lasts no longer than its shot. The filter, overlays and HUD go over both shots.
 - `camera: "game"` leaves the camera alone: the chase camera films play, and a cutscene's own cameras film the cutscene. Use it with `"options": { "hideHud": false }` for shots that look like playing, HUD and all.
   - A module that opens on a cutscene has it ended by `travel()`. Start it again on "go" with a `conversation` clip.
   - Combat runs differently every take, so these shots are filmed as one pass, not a before/after pair.
@@ -185,6 +196,7 @@ Tracks, shots, keys and clips also have an `id`. Leave it out when writing one b
 - **`title`** draws `text`, and `second` smaller under it. `size` is the height of the letters as a part of the picture's height. `font` is `trajan` (the default), `oldRepublic` or `clean`; `color`, `align` (`left`, `center`, `right`) and `shadow: false` are optional. Long lines wrap.
 - **`image`** draws `image`: `logo`, or the name of one added in the studio. `size` is its width as a part of the picture's width.
 - Titles and images go at `place`: `center` (the default), `top`, `bottomRight` and so on. `margin` is the room to the edges as a part of the picture's height (default 0.05), `offset` moves it `[right, down]` by parts of the picture, and `opacity` is from 0 to 1. `insideBars: true` places it in the picture that black bars leave. They are drawn at the size of the output, so they are sharp in 4K.
+- `moveIn` and `moveOut` move a title or image as it comes and goes: `{ "type": "slide", "length": 0.6 }`. `type` is `slide`, `rise`, `zoom`, `wipe` or, for a title, `type`. `side` is the side a slide or wipe comes from (`left` by default) or goes to (`right` by default). `drift` moves it slowly for as long as it is up: `{ "type": "zoomIn", "amount": 0.06 }`, with `zoomIn`, `zoomOut`, `left`, `right`, `up` or `down`, and an `amount` of its size for a zoom or of the picture for the others (0 to 0.5).
 - **`bars`** draws letterbox bars for a picture of the shape `aspect`; a fade slides them in.
 - **`solid`** covers the picture with `color` (default black) at `opacity` (default 1). A fade to black is a black one with a `fadeIn`.
 
@@ -195,8 +207,9 @@ Tracks, shots, keys and clips also have an `id`. Leave it out when writing one b
 
 **Sound clips**
 - They have a `length` and fades, and play in real time whatever the world's speed.
-- **`sound`** plays the game sound named `sound` (its file name without the extension). `volume` is from 0 to 2 (default 1), `from` is the seconds into the file it starts at, and `loop: true` starts it over when the file ends. When it is shorter than its clip, the rest is silent. One that lasts to the end of the sequence without a fade out plays on through `options.tail`.
+- **`sound`** plays the game sound named `sound` (its file name without the extension). `volume` is from 0 to 2 (default 1), `from` is the seconds into the file it starts at, and `loop: true` starts it over when the file ends. When it is shorter than its clip, the rest is silent. A `sound` with an extension (`"theme.mp3"`) is a file added to this browser. `points` is a list of `{ "at", "level" }` in order: `at` is seconds into the file (counting on past its end for a loop), and `level` is the part of `volume` there, 0 to 1. The volume goes in a straight line between them. `voice: true` marks a file somebody speaks in. One that lasts to the end of the sequence without a fade out plays on through `options.tail`.
 - **`gameSound`** sets how loud the game's own `music`, `ambience`, `effects` and `voices` are, from 0 to 1; what is left out stays as it is. The fades ease it. It does not touch movies. When several overlap, the track nearest the top counts.
+- **`roomEcho`** gives the game's effects and voices the echo `echo: { "type", "amount", "room" }`. `type` is `"none"` or a row of `soundeax.2da` (rooms have the same numbers), `amount` is from 0 to 2 (default 1, as the game plays it), and `room` only says which room it was taken from. The fades ease it from and to what is under it: lower tracks, the sequence's `echo`, then the game's own.
 - A sound the game does not have is skipped, with a warning in the console.
 
 **Actor clips**
@@ -223,6 +236,7 @@ Tracks, shots, keys and clips also have an `id`. Leave it out when writing one b
   - `preset`: `blackAndWhite`, `sepia`, `warm`, `cool`, `fadedFilm`, `noir`, `vivid`, `bleached`, `hologram`, `nightVision` or `dream`.
   - `effect`: one of the game's own screen effects (below).
   - `amount`: the strength of all of it, 0 to 1 (default 1).
+  - `lut`: the file name of a colour file added to the studio, for example `"Teal.cube"`. `lutAmount` is how much of it shows, 0 to 1 (default 1). It comes after the sliders, and before scan lines, vignette and grain. One this browser does not have is left out, with a warning in the console.
   - `adjust`: sliders in place of the preset's values. `exposure` is in stops, -2 to 2. `contrast`, `saturation`, `temperature` and `tint` go from -1 to 1. `colorize`, `fade`, `vignette`, `grain`, `blur`, `sharpen`, `scanlines` and `fringe` go from 0 to 1. 0 leaves the picture alone. `color` is the `[r, g, b]` that `colorize` paints with.
 - The game's effects are the rows of its `videoeffects.2da`, named by their label without `VIDEO_EFFECT_`, so rows a mod adds work too:
   - Both games: `security_camera`, `freelook_hk47`.
@@ -273,12 +287,14 @@ When a take ends, the time scale, HUD and output size go back to how they were b
 | Call | Does |
 |---|---|
 | `create(name)` | New empty sequence |
-| `addShotFromView(after?, length?, game?)` | Add a shot of the current view (or one the game films) after shot `after` (default the last), 3 seconds long. Returns its id |
+| `addShotFromView(after?, length?, game?, view?)` | Add a shot of the current view (or one the game films, or one that holds `view`) after shot `after` (default the last), 3 seconds long. Returns its id |
 | `load(sequenceOrJson)` | Validate and load. Throws with every problem listed |
 | `edit(s => { ... })` | Change the open sequence in place |
 | `keyFromView(t?, ease?)` | Add a key from the current camera, in the shot at its time. The last shot grows to reach one past the end |
 | `addKeyAtPlayhead(time?)` | Add a key from the current camera at the playhead (as **K** does); returns `{ key, replaced }` |
-| `updateKeyFromView(id)` | Give a key the current camera's position, aim and lens |
+| `updateKeyFromView(id, view?)` | Give a key the current camera's position, aim and lens, or those of `view` |
+| `placedCameras()` | The area's own cameras: each `id`, and its `view` as a key for `addShotFromView` and `updateKeyFromView` |
+| `peek(view)` | Show a view in the game for now, without adding it (`null` to stop) |
 | `setMarkFromPlayer()` / `placeOnMark()` | Store or restore the start mark |
 | `addClip(type, t?, on?)` | Add a clip at a time (default the playhead) on a track, by id (default one of its kind, or the controlled character's). Returns its id |
 | `placeClip(clip, on?)` | Add a clip you made yourself. Returns its id |
@@ -302,8 +318,13 @@ When a take ends, the time scale, HUD and output size go back to how they were b
 | `status()`, `onChange(cb)` | State: `idle`, `countdown`, `playing`, `preview` or `scrub` |
 | `gameEffects()` | The game's own screen effects a filter can use here |
 | `liveFocus` | The same as `liveFilter`, for the focus |
+| `compare` / `splitAt` | Leave the filter out (`'before'`), or show it only right of `splitAt` (`'split'`, 0 to 1 across the picture). Takes ignore it |
 | `liveFilter` | Show the filter at the playhead while nothing plays (the studio sets it) |
 | `KotOR.gameSounds()` / `KotOR.listenTo(name)` / `KotOR.stopListening()` | Every sound there is to pick, and listening to one |
+| `KotOR.addSound(file)` / `KotOR.ownSounds()` / `KotOR.removeSound(name)` | Your own sound files in this browser |
+| `KotOR.dipUnderVoices(sequence, clipId, { isVoice: KotOR.isVoiceClip, durationOf })` | Add points that turn a sound down under voices; use it inside `Machinima.edit` |
+| `cameraEcho(t)` | The echo of the room the sequence's camera is in at `t`, or null |
+| `KotOR.gameEchoes()` / `KotOR.roomEchoes()` | The game's kinds of echo, and those of the area's rooms |
 | `findObject(tag)`, `resolveTag(tag)` | Look up an object, or its aim point |
 
 ## Presets

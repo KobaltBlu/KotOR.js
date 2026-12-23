@@ -1,10 +1,10 @@
 import React from "react";
 import * as KotOR from "@apps/game/KotOR";
-import type { CameraFocus, Clip, ClipTrack, MachinimaSequence, SequenceTrack, Vec3Tuple } from "@apps/game/KotOR";
-import { FilterEditor } from "./FilterEditor";
+import type { CameraFocus, Clip, ClipTrack, MachinimaSequence, RoomEcho, SequenceTrack, Vec3Tuple } from "@apps/game/KotOR";
+import { FilterEditor, type FilterCompare } from "./FilterEditor";
 import { FocusEditor } from "./FocusEditor";
-import { ImageFields, Monitor, PlaceFields, TitleFields } from "./OverlayEditor";
-import { GameSoundFields, SoundFields } from "./SoundEditor";
+import { ImageFields, Monitor, MotionFields, PlaceFields, TitleFields } from "./OverlayEditor";
+import { EchoFields, GameSoundFields, SoundFields } from "./SoundEditor";
 import { ColorField, CommitInput, CommitNumber, NumberField, Section, Segmented, Slider, Switch, TextField } from "./controls";
 import { IconCode, IconEye, IconPin, IconPlay, IconSpark, IconTrash } from "./icons";
 
@@ -104,13 +104,21 @@ export interface ClipEditorProps {
   onTyping: () => void;
   /** The safe margins are drawn while editing. */
   guides: boolean;
+  compare: FilterCompare;
+  onCompare: (compare: FilterCompare) => void;
   onGuides: (on: boolean) => void;
   onError: (error: unknown) => void;
+  /** Where the playhead is. */
+  time: number;
+  /** Turn a sound down wherever a voice plays over it. */
+  onDip: () => void;
   /** Where the controlled character stands now, or null. */
   playerSpot: () => { pos: Vec3Tuple; facing: number } | null;
+  /** The echo of the room the camera is in at the playhead, or null. */
+  cameraEcho: () => RoomEcho | null;
 }
 
-export const ClipEditor: React.FC<ClipEditorProps> = ({ clip, track, trackName, sequence, edit, onView, onRun, onFit, onJson, onDelete, typing, onTyping, guides, onGuides, onError, playerSpot }) => {
+export const ClipEditor: React.FC<ClipEditorProps> = ({ clip, track, trackName, sequence, edit, onView, onRun, onFit, onJson, onDelete, typing, onTyping, compare, onCompare, guides, onGuides, onError, time, onDip, playerSpot, cameraEcho }) => {
   const info = KotOR.CLIP_INFO[clip.type];
   const problems = KotOR.clipProblems(clip, sequence);
   /** Set a field, or remove it when `value` is undefined. */
@@ -157,9 +165,16 @@ export const ClipEditor: React.FC<ClipEditorProps> = ({ clip, track, trackName, 
         {clip.type === 'title' && <TitleFields clip={clip} set={set} typing={typing} onTyping={onTyping} />}
         {clip.type === 'image' && <ImageFields clip={clip} set={set} onError={onError} />}
         {(clip.type === 'title' || clip.type === 'image') && <PlaceFields clip={clip} set={set} guides={guides} onGuides={onGuides} />}
+        {(clip.type === 'title' || clip.type === 'image') && <MotionFields clip={clip} edit={edit} />}
 
-        {clip.type === 'sound' && <SoundFields clip={clip} sequence={sequence} edit={edit} set={set} onError={onError} />}
+        {clip.type === 'sound' && <SoundFields clip={clip} sequence={sequence} edit={edit} set={set} onError={onError} time={time} onDip={onDip} />}
         {clip.type === 'gameSound' && <GameSoundFields clip={clip} set={set} />}
+        {clip.type === 'roomEcho' && (
+          <Section title="Echo">
+            <EchoFields echo={clip.echo} cameraEcho={cameraEcho} onChange={(echo, field) => edit((x) => { x.echo = echo; }, `echo:${field}`)} />
+            <p className="mnote">Only the game&rsquo;s effects and voices echo; music and the sound tracks don&rsquo;t. The fades ease it in and out.</p>
+          </Section>
+        )}
 
         <Section title="Timing">
           <div className="mgrid2">
@@ -281,7 +296,7 @@ export const ClipEditor: React.FC<ClipEditorProps> = ({ clip, track, trackName, 
 
         {clip.type === 'filter' && (
           <Section title="Filter">
-            <FilterEditor filter={clip.filter} onChange={(filter, field) => edit((x) => { x.filter = filter ?? {}; }, `filter-${field}`)} />
+            <FilterEditor filter={clip.filter} onChange={(filter, field) => edit((x) => { x.filter = filter ?? {}; }, `filter-${field}`)} compare={compare} onCompare={onCompare} onError={onError} />
             <p className="mnote">It replaces the sequence&rsquo;s own filter while it lasts.</p>
           </Section>
         )}
