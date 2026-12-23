@@ -6,7 +6,7 @@
 import { describe, expect, it } from '@jest/globals';
 import { Quaternion, Vector3 } from '@math';
 import { make, shot } from './fixtures';
-import { boundsOf, floorTriangles, headingOf, horizontalFov, keyHeading, samplePath, turnKeyTo } from '@engine/machinima/pathPlan';
+import { boundsOf, floorTriangles, floorUnder, headingOf, heightRange, horizontalFov, keyHeading, samplePath, turnKeyTo } from '@engine/machinima/pathPlan';
 
 const level = (yawDeg: number): [number, number, number, number] => {
   // A level camera turned yawDeg from facing +x: it looks down its -z, so start from a look along +x.
@@ -90,6 +90,38 @@ describe('floor and bounds', () => {
     expect(b).toEqual({ minX: -3, minY: 2, maxX: 1, maxY: 5 });
     expect(boundsOf([10, -1], b)).toEqual({ minX: -3, minY: -1, maxX: 10, maxY: 5 });
     expect(boundsOf([])).toBeUndefined();
+  });
+});
+
+describe('floorUnder', () => {
+  const plane = (z: number, walk = true) => ({ collisionManager: { walkmesh: {
+    vertices: [{ x: 0, y: 0, z }, { x: 4, y: 0, z }, { x: 0, y: 4, z: z + 2 }], faces: [{ a: 0, b: 1, c: 2, walk }],
+  } } });
+
+  it('finds the nearest walkable floor below a point, on a slope too', () => {
+    const rooms = [plane(0), plane(5), plane(3, false)] as any;
+    expect(floorUnder(rooms, 1, 0, 4)).toBeCloseTo(0);
+    expect(floorUnder(rooms, 1, 0, 9)).toBeCloseTo(5);
+    expect(floorUnder(rooms, 1, 2, 4)).toBeCloseTo(1);
+  });
+
+  it('has none beside the floor or under it', () => {
+    expect(floorUnder([plane(0)] as any, 5, 5, 4)).toBeUndefined();
+    expect(floorUnder([plane(0)] as any, 1, 0, -3)).toBeUndefined();
+  });
+});
+
+describe('heightRange', () => {
+  it('holds every height with room round it, however few there are', () => {
+    for (const heights of [[2], [-3, 14], [100, 101]]) {
+      const { min, max, step } = heightRange(heights);
+      expect(min).toBeLessThanOrEqual(Math.min(...heights));
+      expect(max).toBeGreaterThanOrEqual(Math.max(...heights));
+      expect(max - min).toBeGreaterThanOrEqual(5);
+      expect(step).toBeGreaterThan(0);
+    }
+    expect(Number.isFinite(heightRange([]).min)).toBe(true);
+    expect(heightRange([NaN, 4]).max).toBeGreaterThanOrEqual(4);
   });
 });
 

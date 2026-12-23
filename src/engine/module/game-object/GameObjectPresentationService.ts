@@ -272,9 +272,12 @@ export class GameObjectPresentationService {
 
   /**
    * Whether a planar reflection sees the object (a door behind the camera in
-   * the window ahead). Runs after isOnScreen, which refreshes the bounds.
+   * the window ahead), or the second camera of a machinima transition does.
+   * Runs after isOnScreen, which refreshes the bounds.
    */
   isReflected(){
+    const second = ReflectionViews.second;
+    if(second && !this.host.area?.renderSettings.fog.isBeyondFar(this.host.position.distanceTo(second.position)) && second.frustum.intersectsSphere(this.host.sphere)) return true;
     if(!ReflectionViews.count) return false;
     if(this.host.area?.renderSettings.fog.isBeyondFar(this.host.distanceToCamera)) return false;
     return ReflectionViews.intersectsSphere(this.host.sphere);

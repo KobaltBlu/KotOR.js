@@ -1,6 +1,7 @@
-import React, { useCallback, useEffect, useRef } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import * as KotOR from "@apps/game/KotOR";
 import type { MachinimaSequence, PlanBounds, PlanSegment, PlanView } from "@apps/game/KotOR";
+import { HeightScale } from "./HeightScale";
 
 
 /**
@@ -9,7 +10,8 @@ import type { MachinimaSequence, PlanBounds, PlanSegment, PlanView } from "@apps
  * on screen now, and the party. North (+y) is up.
  *
  * Click a key to select it and hold the camera there; drag it to move it
- * (height stays), or drag the handle at the tip of its view to turn it.
+ * (the scale beside the map has its height), or drag the handle at the tip of
+ * its view to turn it.
  * Wheel zooms, dragging empty floor pans, double-click fits.
  */
 
@@ -57,6 +59,10 @@ export interface PathMapProps {
   onMoveKey: (id: string, x: number, y: number) => void;
   /** A key turned to face `heading` from above (radians from +x); called while dragging its handle. */
   onTurnKey: (id: string, heading: number) => void;
+  /** A key raised or lowered to a height; called while dragging. */
+  onRaiseKey: (id: string, z: number, drag?: number) => void;
+  /** The camera track is locked, or something plays. */
+  disabled?: boolean;
 }
 
 function wedge(ctx: CanvasRenderingContext2D, sx: number, sy: number, heading: number, fov: number, length: number) {
@@ -69,7 +75,8 @@ function wedge(ctx: CanvasRenderingContext2D, sx: number, sy: number, heading: n
   ctx.closePath();
 }
 
-export const PathMap: React.FC<PathMapProps> = ({ sequence, revision, time, picked, holding, onSelectKey, onMoveKey, onTurnKey }) => {
+export const PathMap: React.FC<PathMapProps> = ({ sequence, revision, time, picked, holding, onSelectKey, onMoveKey, onTurnKey, onRaiseKey, disabled }) => {
+  const [tall, setTall] = useState(0);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const view = useRef<View | null>(null);
   const size = useRef({ width: 0, height: 0 });
@@ -275,6 +282,7 @@ export const PathMap: React.FC<PathMapProps> = ({ sequence, revision, time, pick
     if (!canvas) return;
     const observer = new ResizeObserver(([entry]) => {
       const first = !size.current.width;
+      setTall(Math.round(entry.contentRect.height));
       size.current = { width: entry.contentRect.width, height: entry.contentRect.height };
       if (first) fit();
     });
@@ -374,7 +382,9 @@ export const PathMap: React.FC<PathMapProps> = ({ sequence, revision, time, pick
     try { (e.target as Element).releasePointerCapture?.(e.pointerId); } catch { /* not captured */ }
   };
 
+  const at = holding ? Director().planPlayhead(time) : Director().planView();
   return (
+    <>
     <canvas
       ref={canvasRef}
       className="mmap-canvas"
@@ -385,6 +395,12 @@ export const PathMap: React.FC<PathMapProps> = ({ sequence, revision, time, pick
       onDoubleClick={() => fit()}
       onContextMenu={(e) => e.preventDefault()}
     />
+    {tall > 0 && (
+      <HeightScale sequence={sequence} picked={picked} height={tall} holding={holding} disabled={disabled}
+        cameraZ={at?.z} floorZ={Director().planParty().find((m) => m.leader)?.z}
+        onSelectKey={onSelectKey} onRaiseKey={onRaiseKey} />
+    )}
+    </>
   );
 };
 

@@ -4,7 +4,7 @@ import type { Clip, ClipTrack, ClipType, MachinimaSequence, SequenceItems, Seque
 import { IconButton } from "./controls";
 import { IconEye, IconEyeOff, IconLock, IconMagnet, IconMinus, IconPin, IconPlus, IconSpeaker, IconSpeakerOff, IconUnlock } from "./icons";
 import { Waveform, useSounds } from "./SoundEditor";
-import { NOTHING, itemCount, pick, pickTrack, toggle, type ItemKind, type Selection } from "./selection";
+import { NOTHING, itemCount, pick, pickTrack, pickTransition, toggle, type ItemKind, type Selection } from "./selection";
 
 /**
  * The machinima timeline: a ruler, then the sequence's tracks from top to
@@ -16,7 +16,8 @@ import { NOTHING, itemCount, pick, pickTrack, toggle, type ItemKind, type Select
  * box touches; Ctrl or Shift and a click picks one more. Drag a key or clip
  * to move it (a clip also up or down, to another track of its kind), a shot
  * to reorder it, and the ends of a shot or clip to trim it; these snap to what
- * is near. What is picked together moves together. The in and out points on
+ * is near. A transition is drawn over the start of the shot it leads into, and
+ * its far edge sets how long it lasts. What is picked together moves together. The in and out points on
  * the ruler set the part that plays. Ctrl and the wheel zooms, and it scrolls
  * both ways. Tracks can be muted, locked, and dragged by their names into
  * another order. A right click asks for the menu of whatever is under it.
@@ -26,7 +27,7 @@ const adding = (e: { ctrlKey: boolean; metaKey: boolean; shiftKey: boolean }): b
 
 /** What a right click was on, and the time under it. */
 export type MenuTarget =
-  | { kind: 'key' | 'clip' | 'trackName'; id: string }
+  | { kind: 'key' | 'clip' | 'trackName' | 'cut'; id: string }
   | { kind: 'shot' | 'track'; id: string; t: number }
   | { kind: 'ruler' | 'rest'; t: number };
 
@@ -53,6 +54,8 @@ const SNAP = 8;
 const MIN_EDGE_WIDTH = 24;
 /** How far before a cut to look, to see the shot it ends. */
 const BEFORE_CUT = 0.0004;
+/** A right click this many pixels from a cut is on the cut. */
+const CUT_REACH = 7;
 
 const TICK_STEPS = [0.1, 0.25, 0.5, 1, 2, 5, 10, 15, 30, 60, 120];
 
@@ -118,7 +121,7 @@ interface TimelineProps {
 }
 
 interface Drag {
-  kind: 'scrub' | 'box' | 'items' | 'clipStart' | 'clipEnd' | 'shot' | 'shotStart' | 'shotEnd' | 'in' | 'out';
+  kind: 'scrub' | 'box' | 'items' | 'clipStart' | 'clipEnd' | 'shot' | 'shotStart' | 'shotEnd' | 'transition' | 'in' | 'out';
   /** The key, clip or shot held. */
   itemId: string;
   id: number;
@@ -425,6 +428,10 @@ export const Timeline: React.FC<TimelineProps> = ({ sequence, time, duration, se
           KotOR.setClipLength(clip, seconds, clip.type === 'anim' ? KotOR.Machinima.clipSeconds({ ...clip, length: undefined }, track) : undefined);
         }, d.id);
         setGuide({ t, snapped, text: `${seconds.toFixed(2)} s long` });
+      } else if (d.kind === 'transition') {
+        const seconds = t - d.shot!.start;
+        onEdit((s) => KotOR.setTransitionLength(KotOR.shotRanges(s).find((r) => r.id === d.itemId)!.shot, seconds), d.id);
+        setGuide({ t, snapped, text: `${seconds.toFixed(2)} s long` });
       } else if (d.kind === 'shotEnd') {
         const seconds = t - d.shot!.start;
         const alone = d.cameraOnly;
@@ -563,6 +570,23 @@ export const Timeline: React.FC<TimelineProps> = ({ sequence, time, duration, se
     });
   };
 
+  /** Hold the far edge of a transition, to change its length. */
+  const startTransition = (e: React.PointerEvent, shot: ShotRange, seconds: number) => {
+    if (e.button !== 0) return;
+    e.stopPropagation();
+    e.preventDefault();
+    onSelect(pickTransition(shot.id));
+    const at = shot.start + seconds;
+    hold(e, { kind: 'transition', itemId: shot.id, shot, points: snapPoints(), grab: rawT(e.clientX) - at, min: shot.start + KotOR.MIN_TRANSITION_SECONDS, max: shot.end });
+  };
+
+  /** A right click on a shot is on the cut at its end or start, when it is that near one. */
+  const shotMenu = (e: React.MouseEvent, range: ShotRange) => {
+    const from = (t: number) => Math.abs(rawT(e.clientX) - t) * pps;
+    const cut = camera?.locked ? undefined : range.index > 0 && from(range.start) <= CUT_REACH ? range : from(range.end) <= CUT_REACH ? shots[range.index + 1] : undefined;
+    menuAt(e, cut ? { kind: 'cut', id: cut.id } : { kind: 'shot', id: range.id, t: menuT(e) });
+  };
+
   /** Hold one end of a clip, to change its length. */
   const startClipTrim = (e: React.PointerEvent, { clip, track, seconds = 0 }: typeof clips[number], kind: 'clipStart' | 'clipEnd') => {
     if (e.button !== 0) return;
@@ -653,6 +677,9 @@ export const Timeline: React.FC<TimelineProps> = ({ sequence, time, duration, se
   const dropAt = held?.kind === 'shot' && held.to !== undefined && !staysPut(held)
     ? (shots.filter((s) => !held.items!.shots.includes(s.id))[held.to - 1]?.end ?? 0) : null;
 
+  /** How long the transition into a shot lasts, 0 for a cut. The first shot has none. */
+  const transitionOf = (range: ShotRange): number => KotOR.transitionInto(range)?.length ?? 0;
+
   /** The shots, end to end, with their keys. */
   const cameraLane = () => (
     <>
@@ -668,16 +695,38 @@ export const Timeline: React.FC<TimelineProps> = ({ sequence, time, duration, se
         const byGame = KotOR.isGameShot(range.shot);
         const title = `${shotTitle(range)} \u00b7 ${seconds.toFixed(2)} s${byGame ? ' \u00b7 filmed by the game\u2019s camera' : ''}`;
         const canTrim = !locked && !camera?.locked;
+        const lead = Math.min(w, transitionOf(range) * pps);
         return (
           <button type="button" key={range.id} className={`mtl-shot${active ? ' is-active' : ''}${picked ? ' is-selected' : ''}${moving ? ' is-moving' : ''}${trimming ? ' is-trimming' : ''}${byGame ? ' is-game' : ''}`} style={{ left: x(start), width: w }}
             title={title} aria-label={title} aria-pressed={picked}
             onPointerDown={(e) => startShot(e, range)}
-            onContextMenu={(e) => menuAt(e, { kind: 'shot', id: range.id, t: menuT(e) })}
+            onContextMenu={(e) => shotMenu(e, range)}
             onClick={(e) => pickByKey(e, 'shots', range.id, range.start)}>
-            {w > 44 && <span className="mtl-shot-label">{shotTitle(range)}<em>{seconds.toFixed(1)}s</em></span>}
-            {byGame && w > 100 && <span className="mtl-shot-game">Game camera</span>}
+            {w - lead > 44 && <span className="mtl-shot-label" style={lead ? { left: lead + 8 } : undefined}>{shotTitle(range)}<em>{seconds.toFixed(1)}s</em></span>}
+            {byGame && w - lead > 100 && <span className="mtl-shot-game" style={lead ? { left: lead + 8 } : undefined}>Game camera</span>}
             {canTrim && w >= 20 && <span className="mtl-edge is-start" title="Drag to trim the start (Alt: leave the clips)" onPointerDown={(e) => startTrim(e, range, 'shotStart')} />}
             {canTrim && <span className="mtl-edge is-end" title="Drag to change the length (Alt: leave the clips)" onPointerDown={(e) => startTrim(e, range, 'shotEnd')} />}
+          </button>
+        );
+      })}
+      {shots.map((range) => {
+        const seconds = transitionOf(range);
+        // Not over a shot that is being moved or trimmed from its start.
+        if (!seconds || held?.kind === 'shot' || held?.kind === 'shotStart') return null;
+        const picked = selection.transition === range.id;
+        const w = Math.max(8, seconds * pps);
+        const name = KotOR.transitionName(range.shot.transition!);
+        const problem = KotOR.transitionProblem(shots, range);
+        const title = `${name} into ${shotTitle(range)} \u00b7 ${seconds.toFixed(2)} s${problem ? ` \u00b7 ${problem}` : ''}`;
+        return (
+          <button type="button" key={`into${range.id}`} className={`mtl-transition${picked ? ' is-selected' : ''}${problem ? ' is-idle' : ''}`} style={{ left: x(range.start), width: w }}
+            title={title} aria-label={title} aria-pressed={picked}
+            onPointerDown={(e) => { if (e.button !== 0) return; e.stopPropagation(); onSelect(pickTransition(range.id)); }}
+            onContextMenu={(e) => menuAt(e, { kind: 'cut', id: range.id })}
+            onClick={(e) => { if (e.detail === 0) onSelect(pickTransition(range.id)); }}>
+            <svg viewBox="0 0 10 10" preserveAspectRatio="none" aria-hidden="true"><path d="M0 10 10 0V10Z" /></svg>
+            {w > name.length * 5.6 + 14 && <span className="mtl-transition-label">{name}</span>}
+            {!locked && !camera?.locked && <span className="mtl-edge is-end" title="Drag to set how long it lasts" onPointerDown={(e) => startTransition(e, range, seconds)} />}
           </button>
         );
       })}

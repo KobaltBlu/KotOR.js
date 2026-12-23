@@ -23,3 +23,4 @@ export * from "@engine/machinima/sequenceRange";
 export * from "@engine/machinima/filters";
 export * from "@engine/machinima/gameEffects";
 export * from "@engine/machinima/focus";
+export * from "@engine/machinima/transitions";

@@ -30,6 +30,7 @@ import { StaticBundles, type BundleRecorder } from './StaticBundles';
 import { createFrameUniformsLayout } from './standardLayouts';
 import { resolveVertexLayout, type VertexAttributeSource } from './VertexLayout';
 import { GpuSkinner, SKINNED_VERTEX_STRIDE, isSkinnable } from './GpuSkinner';
+import { ViewHistory } from './ViewHistory';
 import { VOLUMETRIC_GRID, VolumetricFog, createVolumetricFogSettings, volumetricRange } from './VolumetricFog';
 import { LightBuffer } from './LightBuffer';
 import { OutlineEffect } from './OutlineEffect';
@@ -517,18 +518,39 @@ export class Renderer {
   }
   private motionWritten = false;
   /** Each dynamic mesh's model matrix at the frame it was last prepared. */
-  private readonly previousModels = new WeakMap<Mesh, { frame: number; matrix: Float32Array }>();
+  private previousModels = new WeakMap<Mesh, { frame: number; matrix: Float32Array }>();
   /** Where each skinned mesh's shape sat in the skinned output, by frame. */
-  private readonly skinHistory = new WeakMap<Mesh, { frame: number; base: number; count: number }>();
+  private skinHistory = new WeakMap<Mesh, { frame: number; base: number; count: number }>();
   private motionModels: Buffer | null = null;
   private motionModelData = new Float32Array(0);
   private motionUniforms: Buffer | null = null;
   private readonly motionData = new Float32Array(MOTION_UNIFORM_FLOATS);
   private motionGroup: GPUBindGroup | null = null;
   /** The camera's unshifted view-projection the frame before, and that frame's index and shader time. */
-  private readonly previousViewProjection = new Matrix4();
+  private previousViewProjection = new Matrix4();
   private previousFrame = -1;
   private previousElapsed = 0;
+  /** Counts the frames of the camera the motion is kept for. */
+  private motionFrame = 0;
+  private readonly motionViews = new ViewHistory(this, () => ({
+    previousModels: new WeakMap(), skinHistory: new WeakMap(), previousViewProjection: new Matrix4(), previousFrame: -2, previousElapsed: 0, motionFrame: 0,
+  }));
+  /**
+   * What the last frames of a second camera left for its next: a frame that
+   * draws two calls `swap` between them, so motion is measured within each.
+   */
+  readonly views: Pick<ViewHistory, 'swap' | 'release'> = {
+    swap: () => { this.motionViews.swap(); this.skinner.views.swap(); },
+    release: () => { this.motionViews.release(); this.skinner.views.release(); },
+  };
+  /**
+   * End the draw after this post effect, showing nothing: for the first of two
+   * cameras drawn in one frame, whose picture the effect keeps.
+   */
+  stopAfter: PostEffect | null = null;
+  private stopped = false;
+  /** The next draw shows the moment the last one did: shader time stands still for it. */
+  sameMoment = false;
   /** Shaders that write the scene normals (WRITE_NORMALS) when asked. */
   readonly normalShaders = new Set<string>();
   /** Effects on the opaque scene, in order (see OpaqueEffect). */
@@ -837,7 +859,7 @@ export class Renderer {
 
     const now = performance.now();
     const cpu = this.stats.cpuTimes;
-    const delta = (this.fixedDelta ?? (now - this.lastTime) / 1000) * this.timeScale;
+    const delta = this.sameMoment ? 0 : (this.fixedDelta ?? (now - this.lastTime) / 1000) * this.timeScale;
     this.lastTime = now;
     this.elapsed += delta;
     this.camera = camera;
@@ -889,6 +911,7 @@ export class Renderer {
 
     this.sceneDepthWritten = false;
     this.motionWritten = false;
+    this.stopped = false;
     const encoder = this.device.createCommandEncoder({ label: `frame ${this.frame}` });
     this.graph.execute({ renderer: this, encoder, camera, width, height, output, outputFormat });
     if (unjittered) {
@@ -897,16 +920,16 @@ export class Renderer {
       camera.viewProjectionMatrix.multiplyMatrices(camera.projectionMatrix, camera.viewMatrix);
     }
     this.previousViewProjection.copy(camera.viewProjectionMatrix);
-    this.previousFrame = this.frame;
+    this.previousFrame = this.motionFrame++;
     this.previousElapsed = this.elapsed;
     this.timestamps?.resolve(encoder);
-    this.occlusion?.resolve(encoder);
+    if (!this.stopAfter) this.occlusion?.resolve(encoder);
     next = performance.now();
     cpu.encode = next - mark;
     mark = next;
     gpu.submit(encoder.finish());
     this.timestamps?.readBack();
-    this.occlusion?.readBack();
+    if (!this.stopAfter) this.occlusion?.readBack();
     cpu.submit = performance.now() - mark;
 
     const stats = this.stats;
@@ -1366,7 +1389,7 @@ export class Renderer {
     const current = mesh.matrixWorld.elements;
     let entry = this.previousModels.get(mesh);
     let moved = false;
-    if (entry && entry.frame === this.frame - 1) {
+    if (entry && entry.frame === this.motionFrame - 1) {
       const previous = entry.matrix;
       this.motionModelData.set(previous, index * 16);
       for (let i = 0; i < 16; i++) {
@@ -1377,7 +1400,7 @@ export class Renderer {
     }
     if (!entry) this.previousModels.set(mesh, entry = { frame: 0, matrix: new Float32Array(16) });
     entry.matrix.set(current);
-    entry.frame = this.frame;
+    entry.frame = this.motionFrame;
     return moved;
   }
 
@@ -1397,7 +1420,7 @@ export class Renderer {
   /** The motion pass's cameras and times; before the frame's projection is shifted. */
   private writeMotionUniforms(camera: GPUCamera): void {
     const d = this.motionData;
-    const continuous = this.previousFrame === this.frame - 1;
+    const continuous = this.previousFrame === this.motionFrame - 1;
     d.set(camera.viewProjectionMatrix.elements, 0);
     d.set((continuous ? this.previousViewProjection : camera.viewProjectionMatrix).elements, 16);
     d[32] = this.elapsed;
@@ -1439,8 +1462,8 @@ export class Renderer {
       if (item.skinBase < 0) continue;
       const count = item.mesh.geometry.vertexCount;
       const entry = this.skinHistory.get(item.mesh);
-      if (entry) { entry.frame = this.frame; entry.base = item.skinBase; entry.count = count; }
-      else this.skinHistory.set(item.mesh, { frame: this.frame, base: item.skinBase, count });
+      if (entry) { entry.frame = this.motionFrame; entry.base = item.skinBase; entry.count = count; }
+      else this.skinHistory.set(item.mesh, { frame: this.motionFrame, base: item.skinBase, count });
     }
     this.motionWritten = true;
   }
@@ -1475,7 +1498,7 @@ export class Renderer {
     // Last frame's shape, when this mesh was skinned then too with the same vertices.
     const history = skinned ? this.skinHistory.get(mesh) : undefined;
     const previous = this.skinner.previous;
-    const kept = !!previous && !!history && history.frame === this.frame - 1 && history.count === geometry.vertexCount;
+    const kept = !!previous && !!history && history.frame === this.motionFrame - 1 && history.count === geometry.vertexCount;
     for (let slot = 0; slot < vertex.slots.length; slot++) {
       const name = vertex.slots[slot];
       if (!skinned) bound.setVertexBuffer(pass, slot, record.attributeBuffers.get(name)!.buffer.handle);
@@ -2140,7 +2163,7 @@ export class Renderer {
         const motion = this.forwardMotion ? this.motionTarget() : null;
         const motionView = motion ? (multisampled ? this.motionMS() : motion).createView() : null;
         const motionResolveView = motion && multisampled ? motion.createView() : undefined;
-        const queries = this.occlusion?.available && this.transparent.some((item) => item.mesh.queryOcclusion) ? this.occlusion : null;
+        const queries = !this.stopAfter && this.occlusion?.available && this.transparent.some((item) => item.mesh.queryOcclusion) ? this.occlusion : null;
         const colorAttachment = (load: boolean): GPURenderPassColorAttachment => ({
           view: colorView,
           resolveTarget: resolveView,
@@ -2464,6 +2487,7 @@ export class Renderer {
       execute: ({ encoder }) => {
         let target: PostEffectTarget | null = null;
         for (const effect of this.postEffects) {
+          if (this.stopped) return;
           if (effect.stage !== stage || !effect.enabled) continue;
           target ??= {
             color: this.targets.get('sceneColor', { format: this.sceneFormat, usage: SCENE_COLOR_USAGE }),
@@ -2473,6 +2497,7 @@ export class Renderer {
             motion: this.motionWritten ? this.motionTarget() : undefined,
           };
           effect.encode(encoder, target);
+          if (effect === this.stopAfter) this.stopped = true;
         }
       },
     };
@@ -2487,6 +2512,7 @@ export class Renderer {
       reads: ['sceneColor'],
       writes: ['output'],
       execute: ({ encoder, output, outputFormat }) => {
+        if (this.stopped) return;
         const exposure = this.environment.exposure;
         const pipeline = this.pipelines.getRenderSync(`present|${outputFormat}|${exposure}`, () => ({
           label: 'present',

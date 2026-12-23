@@ -296,7 +296,11 @@ function copyShot(shot: CameraShot): CameraShot {
 /** Add a copy of a shot after it (the camera only, not its clips). */
 export function duplicateShot(sequence: MachinimaSequence, id: string): CameraShot | undefined {
   const range = shotRanges(sequence).find((s) => s.id === id);
-  return range && insertShot(sequence, range.index + 1, copyShot(range.shot));
+  if (!range) return undefined;
+  const copy = copyShot(range.shot);
+  // The way into the shot stays with the first of them.
+  delete copy.transition;
+  return insertShot(sequence, range.index + 1, copy);
 }
 
 /** A shot can be split at `t`: both halves would be long enough. */
@@ -315,6 +319,7 @@ export function splitShot(sequence: MachinimaSequence, t: number): CameraShot | 
   const into = clean(t - range.start);
   const second = copyShot(shot);
   second.id = newId();
+  delete second.transition;
   for (const key of second.keys) { key.id = newId(); key.t = clean(key.t - into); }
   const last = second.keys.length - 1;
   if (last >= 0 && second.keys[last].t <= EPSILON) {
@@ -326,6 +331,7 @@ export function splitShot(sequence: MachinimaSequence, t: number): CameraShot | 
   }
   second.length = clean(shot.length - into);
   shot.length = into;
+  if (shot.transition && shot.transition.length > into) shot.transition.length = into;
   // What comes after the split stays where it is, so nothing moves along.
   track.shots.splice(range.index + 1, 0, second);
   return second;

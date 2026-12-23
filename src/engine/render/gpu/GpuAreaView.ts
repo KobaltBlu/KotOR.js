@@ -54,6 +54,7 @@ import { GpuGUIDrawList, type GUISceneNode, type GUIWorldSprites } from "@engine
 import { GpuAspectMask } from "@engine/render/gpu/GpuAspectMask";
 import { GpuPictureLayers, type PictureLayer } from "@engine/render/gpu/GpuPictureLayers";
 import { GpuPictureFilter, type PictureFilterState } from "@engine/render/gpu/GpuPictureFilter";
+import { GpuShotTransition, type ShotTransitionState } from "@engine/render/gpu/GpuShotTransition";
 import { GpuMovie } from "@engine/render/gpu/GpuMovie";
 import { setOverlay } from "@engine/render/gpu/GpuMiniGameVisuals";
 import { RingDistortionTexture } from "@engine/render/gpu/GpuDistortionTexture";
@@ -85,6 +86,14 @@ import { GpuWalkmeshes } from "@engine/render/gpu/GpuWalkmeshes";
 import { EngineDebugType, EngineState } from "@engine/enums/engine";
 
 const _matrix = new Matrix4();
+
+/** A machinima transition as the frame about to be drawn shows it. */
+export interface ShotTransitionFrame extends ShotTransitionState {
+  /** Another one gives another transition, whose old shot is the one on screen until now. */
+  key: string;
+  /** The shot underneath, when it shows along with the one on screen: its camera, and its focus seen from there. */
+  under?: { camera: PerspectiveCamera; focus: (view: Matrix4) => DepthOfFieldState | null };
+}
 
 /** The room model's AABB (walkmesh) node, which grass falls back to and takes lightmap UVs from. */
 function findAabbNode(node: OdysseyModelNode | undefined): OdysseyModelNodeAABB | undefined {
@@ -147,6 +156,8 @@ export class GpuAreaView {
   static pictureFilter: (() => PictureFilterState | null) | null = null;
   /** Machinima: the focus of the camera with this world matrix, asked for once a frame (null when all is sharp). */
   static depthOfField: ((view: Matrix4) => DepthOfFieldState | null) | null = null;
+  /** Machinima: the transition between two shots this frame shows, asked for once a frame (null for none). */
+  static shotTransition: (() => ShotTransitionFrame | null) | null = null;
   /** Machinima: what to lay over this frame of the given aspect (bars, fades), asked for once a frame. */
   static pictureLayers: ((aspect: number) => readonly PictureLayer[]) | null = null;
   /**
@@ -273,6 +284,12 @@ export class GpuAreaView {
   private readonly lensFlares: GpuLensFlares;
   private readonly toneMapping: GpuToneMapping;
   private readonly temporalAA: GpuTemporalAA;
+  private readonly transition: GpuShotTransition;
+  /** Which transition the second camera's history belongs to. */
+  private transitionKey: string | null = null;
+  private readonly secondCamera = new GPUCamera(55, 16 / 9, 0.1, 1000, true);
+  /** How far each flare light has faded in for the second camera (the lights themselves keep the main one's). */
+  private flareFades = new WeakMap<FlareLight, number>();
   private readonly flareLights: FlareLight[] = [];
   private readonly flareRooms = new Set<AreaRoom>();
   /** Film grade / noise, clairvoyance and fury (videoeffects.2da). */
@@ -368,6 +385,9 @@ export class GpuAreaView {
     // Tone mapping and auto exposure take the finished scene (bloom and flares included).
     this.toneMapping = new GpuToneMapping(gpu.device);
     this.renderer.postEffects.push(this.toneMapping);
+    // Between shots, so the filter and everything laid over the picture cover both.
+    this.transition = new GpuShotTransition(gpu.device);
+    this.renderer.postEffects.push(this.transition);
     // Under the bars, the fades and the HUD.
     this.pictureFilter = new GpuPictureFilter(gpu.device);
     this.renderer.postEffects.push(this.pictureFilter);
@@ -782,6 +802,8 @@ export class GpuAreaView {
     this.lensFlares.dispose();
     this.toneMapping.dispose();
     this.temporalAA.dispose();
+    this.transition.dispose();
+    this.renderer.views.release();
     this.pictureFilter.dispose();
     this.aspectMask.dispose();
     this.layers.dispose();
@@ -803,11 +825,10 @@ export class GpuAreaView {
     this.renderer.anisotropy = TextureLoader.Anisotropy;
     // The Brightness option on everything shown (scene, GUI, movies), not on captures.
     this.renderer.displayGamma = this.captureTarget ? 1 : brightnessGamma(readBrightness(GameState.iniConfig));
-    // Grass rooms schedule their culling again as they update.
-    this.grassCuller.begin();
     this.movie.upscaleMode = enhancedGraphicsValue(GameState.iniConfig, INI_MOVIE_UPSCALING);
     // Set again below when there is an area to film.
     this.pictureFilter.state = null;
+    this.transition.state = null;
     this.depthOfField.set(null);
     if (this.movie.sync(GameState.VideoManager?.movieFrame)) {
       this.frameMovie();
@@ -825,6 +846,8 @@ export class GpuAreaView {
     this.syncObjects(area);
     this.placeCanvas();
     if (!this.syncCamera()) return;
+    const transition = this.captureTarget ? null : GpuAreaView.shotTransition?.() ?? null;
+    this.followTransition(transition);
     this.syncEnvironment(area);
     const frameBuffer = frameBufferEffectsEnabled(GameState.iniConfig);
     const effects = this.screenEffects = screenEffectSwitches(GameState.iniConfig, frameBuffer);
@@ -867,13 +890,8 @@ export class GpuAreaView {
     mark = next;
     this.updateLights(area);
     this.updatePlaceableLightmaps(area);
-    this.updateLensFlares(area);
     next = performance.now();
     cpu.lights = next - mark;
-    mark = next;
-    this.updateGrass(area);
-    next = performance.now();
-    cpu.grass = next - mark;
     mark = next;
     this.textures.updateAnimations(this.worldDelta);
     this.ringDistortion?.update(this.worldDelta);
@@ -890,21 +908,81 @@ export class GpuAreaView {
     next = performance.now();
     cpu.ripples = next - mark;
     mark = next;
-    this.planar.update(this.renderer, this.camera, this.renderer.visibleBundleGroups, this.canvas.width, this.canvas.height);
-    next = performance.now();
-    cpu.planar = next - mark;
-    mark = next;
-    this.temporalAA.beginFrame(this.renderer, this.camera);
-    // After the anti-aliasing, which says for itself whether it wants the depth.
-    if (this.depthOfField.enabled) this.renderer.keepSceneDepth = true;
-    this.renderer.render(this.scene, this.camera, this.captureTarget ?? undefined, this.objectRoots);
-    next = performance.now();
-    cpu.render = next - mark;
-    mark = next;
+    const under = transition?.under;
+    if (under) this.drawSecond(area, under);
+    this.drawView(area, this.camera, under ? 'second' : 'only');
+    mark = performance.now();
     // Captures draw the static bundles as recorded: a draw whose pipeline is
     // still compiling is missing from them, so wait for those too.
     if (!this.captureTarget) this.probes.update(this.renderer, this.building.size === 0 && this.renderer.bundles.pendingDraws === 0);
     cpu.probes = performance.now() - mark;
+  }
+
+  /** Everything about the frame that depends on the camera, and the frame itself. */
+  private drawView(area: Area, camera: GPUCamera, turn: 'only' | 'first' | 'second'): void {
+    const cpu = this.cpuTimes;
+    let mark = performance.now();
+    this.updateLensFlares(area, camera, turn === 'first' ? this.flareFades : null);
+    let next = performance.now();
+    cpu.lights += next - mark;
+    mark = next;
+    this.updateGrass(area, camera);
+    next = performance.now();
+    cpu.grass += next - mark;
+    mark = next;
+    this.planar.update(this.renderer, camera, this.renderer.visibleBundleGroups, this.canvas.width, this.canvas.height, turn);
+    next = performance.now();
+    cpu.planar += next - mark;
+    mark = next;
+    this.temporalAA.beginFrame(this.renderer, camera);
+    // After the anti-aliasing, which says for itself whether it wants the depth.
+    if (this.depthOfField.enabled) this.renderer.keepSceneDepth = true;
+    this.renderer.sameMoment = turn === 'second';
+    this.renderer.render(this.scene, camera, this.captureTarget ?? undefined, this.objectRoots);
+    this.renderer.sameMoment = false;
+    cpu.render += performance.now() - mark;
+  }
+
+  /** What each camera of a frame keeps a history in. */
+  private get twoViews(): Array<{ swap(): void; release(): void }> {
+    return [this.renderer.views, this.temporalAA.views, this.screenSpace.views, this.speedBlur.views, this.toneMapping.views];
+  }
+
+  /**
+   * As a transition starts, the shot on screen until now becomes the one
+   * underneath: it keeps its history, so nothing about it changes, and the new
+   * shot starts with none. Once over, that history is freed.
+   */
+  private followTransition(frame: ShotTransitionFrame | null): void {
+    this.transition.state = frame;
+    const key = frame?.under ? frame.key : null;
+    if (key === this.transitionKey) return;
+    this.transitionKey = key;
+    const views = this.twoViews;
+    for (const view of views) view.release();
+    this.flareFades = new WeakMap();
+    if (key) for (const view of views) view.swap();
+    else this.transition.release();
+  }
+
+  /** Draw the shot underneath a transition, for the transition to keep. */
+  private drawSecond(area: Area, under: NonNullable<ShotTransitionFrame['under']>): void {
+    const views = this.twoViews;
+    const camera = this.secondCamera;
+    this.placeCamera(camera, under.camera);
+    const focus = this.depthOfField.state;
+    this.depthOfField.set(under.focus(camera.matrixWorld), camera.projectionMatrix.elements);
+    for (const view of views) view.swap();
+    this.transition.keep = true;
+    this.renderer.stopAfter = this.transition;
+    try {
+      this.drawView(area, camera, 'first');
+    } finally {
+      this.renderer.stopAfter = null;
+      this.transition.keep = false;
+      for (const view of views) view.swap();
+      this.depthOfField.set(focus, this.camera.projectionMatrix.elements);
+    }
   }
 
   /**
@@ -1230,7 +1308,7 @@ export class GpuAreaView {
   private updateRoomAnimators(area: Area): void {
     if (!this.roomAnimators.size) return;
     // Parts seen only from the camera: no reflection, capture or probe may see the rest.
-    const frustum = AnimatorPathCulling.enabled && !this.captureTarget && !this.planar.reflects && !this.probes.capturing ? this.camera.frustum : null;
+    const frustum = AnimatorPathCulling.enabled && !this.captureTarget && !this.planar.reflects && !this.probes.capturing && !this.transitionKey ? this.camera.frustum : null;
     for (const room of area.rooms ?? []) {
       const model = room.roomName ? this.roomAnimators.get(room.roomName) : undefined;
       if (!model) continue;
@@ -1303,13 +1381,15 @@ export class GpuAreaView {
   }
 
   /** Grass LOD, wind and trample for the rooms VIS shows. */
-  private updateGrass(area: Area): void {
+  private updateGrass(area: Area, view: GPUCamera): void {
+    // Rooms schedule their culling again as they update.
+    this.grassCuller.begin();
     if (!this.grass.size) return;
     const field = GameState.grassManager?.trample;
     if (field && this.trample) this.trample.sync(field.pixels, field.version);
-    this.grassGusts?.update(GameState.windManager?.pointSourceWinds ?? [], this.camera.position);
+    this.grassGusts?.update(GameState.windManager?.pointSourceWinds ?? [], view.position);
     const wind = GameState.windManager?.globalWind ?? { x: 0, y: 0, z: 0 };
-    const camera = this.camera.position;
+    const camera = view.position;
     // The graphics options' Grass box, as it is now (it writes the INI as it changes).
     const wanted = iniSwitch(GameState.iniConfig, INI_GRASS);
     const detail = this.currentGrassDetail();
@@ -1317,7 +1397,7 @@ export class GpuAreaView {
       const grass = room.roomName ? this.grass.get(room.roomName) : undefined;
       if (!grass) continue;
       grass.group.visible = wanted && !!room.model?.visible;
-      if (grass.group.visible) grass.update(camera, this.camera.frustum, wind, field && this.trample ? field.window : null, detail);
+      if (grass.group.visible) grass.update(camera, view.frustum, wind, field && this.trample ? field.window : null, detail);
     }
   }
 
@@ -1536,9 +1616,10 @@ export class GpuAreaView {
 
   /**
    * Flare lights in the party leader's room and the rooms linked to it (every
-   * room when the leader has none), faded by line of sight to the camera.
+   * room when the leader has none), faded by line of sight to the camera. The
+   * lights hold their fades, unless `fades` holds them for another camera.
    */
-  private updateLensFlares(area: Area): void {
+  private updateLensFlares(area: Area, camera: GPUCamera, fades: WeakMap<FlareLight, number> | null): void {
     const rooms = this.flareRooms;
     rooms.clear();
     const leader = (GameState.PartyManager?.getCurrentPlayer?.() ?? GameState.PartyManager?.party?.[0]) as (GameObject & { room?: AreaRoom }) | undefined;
@@ -1558,10 +1639,13 @@ export class GpuAreaView {
       if (!model.visible || !inScope((object as GameObject & { room?: AreaRoom }).room)) continue;
       for (const light of model.lights) if (light.flare) lights.push(light);
     }
-    computeFlareElements(lights, this.camera, {
+    const kept = fades && lights.map((light) => light.flareOcclusionFade);
+    if (fades) for (const light of lights) light.flareOcclusionFade = fades.get(light) ?? light.flareOcclusionFade;
+    computeFlareElements(lights, camera, {
       delta: this.frameDelta,
       occluded: (from, to) => sceneHitCheckSegment(area, from, to),
     }, this.lensFlares.elements);
+    if (fades) lights.forEach((light, i) => { fades.set(light, light.flareOcclusionFade); light.flareOcclusionFade = kept![i]; });
     this.lensFlares.enabled = this.screenEffects.lensFlares && this.lensFlares.elements.length > 0;
   }
 
@@ -1716,7 +1800,11 @@ export class GpuAreaView {
   private syncCamera(): boolean {
     const source = GameState.currentCamera as PerspectiveCamera | undefined;
     if (!source || !(source as PerspectiveCamera).isPerspectiveCamera) return false;
-    const camera = this.camera;
+    this.placeCamera(this.camera, source);
+    return true;
+  }
+
+  private placeCamera(camera: GPUCamera, source: PerspectiveCamera): void {
     const aspect = this.canvas.clientWidth / Math.max(1, this.canvas.clientHeight);
     if (camera.fov !== source.fov || camera.near !== source.near || camera.far !== source.far || camera.aspect !== aspect) {
       camera.fov = source.fov;
@@ -1726,7 +1814,6 @@ export class GpuAreaView {
       camera.updateProjectionMatrix();
     }
     camera.setWorldMatrix(_matrix.fromArray(source.matrixWorld.elements));
-    return true;
   }
 
   private syncEnvironment(area: Area): void {

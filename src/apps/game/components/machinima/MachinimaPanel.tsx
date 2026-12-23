@@ -2,24 +2,31 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import * as KotOR from "@apps/game/KotOR";
 import type {
   CameraKey, CameraShot, CaptureMode, Clip, Clipboard, ClipType, DirectorCameraMode, DirectorStatus, EaseName, GraphicsName, MachinimaPreset, MachinimaSequence,
-  MachinimaTake, Removed, SequenceItems, SequenceTrack, ShotRange, TagAim, TitleStyle, TrackKind,
+  MachinimaTake, Removed, SequenceItems, SequenceTrack, ShotRange, ShotTransition, TagAim, TitleStyle, TrackKind,
 } from "@apps/game/KotOR";
 import { Timeline, shotTitle, timecode, trackTitle, type MenuTarget } from "./Timeline";
-import { NOTHING, itemCount, onlyOne, pick, pickTrack, stillThere, type Selection } from "./selection";
+import { NOTHING, itemCount, onlyOne, pick, pickTrack, pickTransition, stillThere, type Selection } from "./selection";
 import { Menu, type MenuEntry, type OpenMenu } from "./Menu";
 import { PathGlyph } from "./PathGlyph";
 import { PathMap } from "./PathMap";
 import { CommitInput, CommitNumber, IconButton, NumberField, Section, Segmented, Switch, TextField } from "./controls";
 import { FilterEditor } from "./FilterEditor";
 import { FocusEditor } from "./FocusEditor";
+import { TRANSITIONS, TransitionEditor, changeTransition, transitionId } from "./TransitionEditor";
 import { ClipEditor, FocusChoice, OptionalNumber, TAG_LIST_ID, TagList, TrackEditor } from "./ClipEditor";
 import {
-  IconCamera, IconClose, IconCode, IconCopy, IconDownload, IconEye, IconFilm, IconGear, IconKeyframe, IconLibrary, IconMap, IconExpand,
+  IconCamera, IconClose, IconCode, IconCopy, IconDownload, IconEye, IconFilm, IconGear, IconKeyframe, IconLibrary, IconMap, IconExpand, IconFade,
   IconNextKey, IconPin, IconPlay, IconPlus, IconPrevKey, IconRecord, IconRedo, IconRename, IconSave, IconSliders,
   IconStop, IconTarget, IconToEnd, IconToStart, IconTrash, IconTravel, IconUndo, IconUpload,
 } from "./icons";
 import "./pictureAssets";
 import "./machinima.scss";
+
+/** How high a spot is over the floor below it, or nothing where there is no floor. */
+function aboveFloor([x, y, z]: readonly [number, number, number]): string {
+  const floor = KotOR.Machinima.floorUnder(x, y, z);
+  return floor === undefined ? '' : `${(z - floor).toFixed(2)} m above the floor`;
+}
 
 /**
  * Machinima studio: a library of presets, saved sequences and takes (left), an
@@ -285,6 +292,7 @@ export const MachinimaPanel: React.FC = () => {
   // What was picked and is gone (deleted, undone, or in another sequence) is not picked.
   const selection = stillThere(chosen, (kind, id) => (kind === 'shots' ? shots.some((r) => r.id === id)
     : kind === 'keys' ? shownKeys.some(({ key }) => key.id === id)
+    : kind === 'transition' ? shots.some((r) => r.id === id && !!KotOR.transitionInto(r))
     : !!(kind === 'clips' ? KotOR.findClip(sequence, id) : KotOR.findTrack(sequence, id))));
   const pickedTrack = KotOR.findTrack(sequence, selection.track);
 
@@ -378,6 +386,10 @@ export const MachinimaPanel: React.FC = () => {
     const range = KotOR.shotRanges(s).find((r) => r.id === id);
     if (range) mutate(range.shot);
   }, `shot:${id}:${field}`);
+
+  /** Set how the shot before gives way to this one; without a transition it is a cut. */
+  const setTransition = (id: string, transition: ShotTransition | undefined, field = 'type') =>
+    editShot(id, (shot) => { if (transition) shot.transition = transition; else delete shot.transition; }, `transition-${field}`);
 
   const editKey = (id: string, patch: Partial<CameraKey>) => editCamera((s) => {
     const place = KotOR.findKey(s, id);
@@ -631,6 +643,15 @@ export const MachinimaPanel: React.FC = () => {
     if (!busy) scrub(KotOR.keyViewTime(sequence!, id));
   };
 
+  /** From the scale beside the map: a key raised or lowered. */
+  const raiseKeyOnMap = (id: string, z: number, drag?: number) => {
+    if (busy || refuseLocked(camera)) return;
+    guard(() => {
+      Director().edit((s) => { const key = KotOR.findKey(s, id)?.key; if (key) key.pos[2] = Math.round(z * 1000) / 1000; }, `raise:${id}:${drag ?? 'keys'}`, drag !== undefined);
+      refresh();
+    });
+  };
+
   /** From the map: a key dragged to a new spot (its height stays). */
   const moveKeyOnMap = (id: string, x: number, y: number) => {
     const key = KotOR.findKey(sequence, id)?.key;
@@ -765,7 +786,7 @@ export const MachinimaPanel: React.FC = () => {
   const catalog: MachinimaPreset[] = useMemo(() => (open ? Director().presetCatalog() : []), [open]);
   const currentModule = open ? Director().currentModule() : null;
   // Tags a clip can name here; looked up again when the area changes or something else is picked.
-  const lookedAt = onlyOne(selection, 'clips') ?? onlyOne(selection, 'shots') ?? onlyOne(selection, 'keys') ?? selection.track;
+  const lookedAt = onlyOne(selection, 'clips') ?? onlyOne(selection, 'shots') ?? onlyOne(selection, 'keys') ?? selection.track ?? selection.transition;
   const sceneTags = useMemo(() => (open ? Director().sceneTags() : []), [open, currentModule, lookedAt]);
   const titleOf = (track: SequenceTrack) => trackTitle(track, sequence, sceneTags).name;
 
@@ -793,8 +814,12 @@ export const MachinimaPanel: React.FC = () => {
   // --- hotkeys ----------------------------------------------------------------
 
   // The latest handlers, for the window listener below (it is added once per open).
-  const editKeys = useRef({ addShot, addKey, splitShot, removeItems, duplicate, copyPicked, cutPicked, paste, selectAll, setRange, clearRange, goToRange, jumpKey, undo, redo, menu, capturing });
-  editKeys.current = { addShot, addKey, splitShot, removeItems, duplicate, copyPicked, cutPicked, paste, selectAll, setRange, clearRange, goToRange, jumpKey, undo, redo, menu, capturing };
+  const removePicked = () => {
+    if (!selection.transition) removeItems();
+    else if (!refuseLocked(camera)) setTransition(selection.transition, undefined);
+  };
+  const editKeys = useRef({ addShot, addKey, splitShot, removePicked, duplicate, copyPicked, cutPicked, paste, selectAll, setRange, clearRange, goToRange, jumpKey, undo, redo, menu, capturing });
+  editKeys.current = { addShot, addKey, splitShot, removePicked, duplicate, copyPicked, cutPicked, paste, selectAll, setRange, clearRange, goToRange, jumpKey, undo, redo, menu, capturing };
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -843,7 +868,7 @@ export const MachinimaPanel: React.FC = () => {
           if (e.shiftKey) editKeys.current.goToRange(point); else editKeys.current.setRange(point);
         } else if (plain && !e.shiftKey && e.code === 'KeyN') editKeys.current.addShot();
         else if (plain && !e.shiftKey && e.code === 'KeyK') editKeys.current.addKey();
-        else if (plain && (e.code === 'Delete' || e.code === 'Backspace')) editKeys.current.removeItems();
+        else if (plain && (e.code === 'Delete' || e.code === 'Backspace')) editKeys.current.removePicked();
         else if (plain && e.code === 'BracketLeft') editKeys.current.jumpKey(-1);
         else if (plain && e.code === 'BracketRight') editKeys.current.jumpKey(1);
         else handled = false;
@@ -915,6 +940,7 @@ export const MachinimaPanel: React.FC = () => {
 
   const many = itemCount(selection) > 1 ? selection : undefined;
   const selectedShot = shots.find((r) => r.id === onlyOne(selection, 'shots'));
+  const selectedTransition = shots.find((r) => r.id === selection.transition);
   const selectedKey = shownKeys.find(({ key }) => key.id === onlyOne(selection, 'keys'));
   const selectedClip = KotOR.findClip(sequence, onlyOne(selection, 'clips'));
 
@@ -1024,6 +1050,7 @@ export const MachinimaPanel: React.FC = () => {
         { label: 'Its own keys', checked: !byGame, run: () => filmShot(range, 'own') },
         { label: 'The game\u2019s camera', hint: 'The camera of play, or of a cutscene that runs', checked: byGame, run: () => filmShot(range, 'game') },
       ] },
+      ...(range.index ? [{ label: 'Transition in', items: transitionEntries(range) }] : []),
       { label: 'New shot after this', hint: 'From where the camera is now', shortcut: 'N', run: () => addShot(range.index) },
       { label: 'Duplicate', hint: 'The camera only; its clips stay with this one', shortcut: 'Ctrl D', run: () => duplicate(items) },
       ...cutCopy(items),
@@ -1032,6 +1059,34 @@ export const MachinimaPanel: React.FC = () => {
       { label: 'Rename', run: () => startNaming(items, range.id) },
       'line',
       { label: 'Delete shot', hint: 'With the clips during it; later shots move up', shortcut: 'Del', danger: true, run: () => removeItems(items) },
+    ];
+  };
+
+  /** The choices of transition into a shot; picking one also picks the transition, to set it up. */
+  const transitionEntries = (range: ShotRange): MenuEntry[] => {
+    const now = transitionId(KotOR.transitionInto(range));
+    const choose = (id: string) => {
+      const next = changeTransition(range, id);
+      setTransition(range.id, next);
+      if (!next) return;
+      setSelection(pickTransition(range.id));
+      setPref('inspector', true);
+    };
+    return [
+      { label: 'None (cut)', checked: !now, run: () => choose('') },
+      ...TRANSITIONS.map(({ id, label, hint }) => ({ label, hint, checked: now === id, run: () => choose(id) })),
+    ];
+  };
+
+  const cutEntries = (range: ShotRange): MenuEntry[] => {
+    if (camera?.locked) return unlockEntries(camera);
+    const { transition } = range.shot;
+    return [
+      { heading: `${shotTitle(shots[range.index - 1])} to ${shotTitle(range)}` },
+      ...transitionEntries(range),
+      ...(transition ? ['line' as const, { label: 'Use for every cut', hint: 'Put this transition on all of the sequence\u2019s cuts', disabled: shots.length < 3, run: () => editCamera((s) => {
+        for (const other of KotOR.shotRanges(s)) if (other.index) other.shot.transition = { ...JSON.parse(JSON.stringify(transition)), length: Math.min(transition.length, other.shot.length) };
+      }) }] : []),
     ];
   };
 
@@ -1094,6 +1149,11 @@ export const MachinimaPanel: React.FC = () => {
     } else if (target.kind === 'key') { setSelection(pick('keys', target.id)); openMenu('Key', keyEntries(target.id), x, y); }
     else if (target.kind === 'clip') { setSelection(pick('clips', target.id)); openMenu('Clip', clipEntries(target.id), x, y); }
     else if (target.kind === 'shot') { setSelection(pick('shots', target.id)); openMenu('Shot', shotEntries(shots.find((r) => r.id === target.id)!, target.t), x, y); }
+    else if (target.kind === 'cut') {
+      const range = shots.find((r) => r.id === target.id)!;
+      setSelection(KotOR.transitionInto(range) ? pickTransition(range.id) : pick('shots', range.id));
+      openMenu('Transition', cutEntries(range), x, y);
+    }
     else if (target.kind === 'trackName') { setSelection(pickTrack(target.id)); openMenu('Track', trackEntries(KotOR.findTrack(sequence, target.id)!), x, y); }
     else if (target.kind === 'track') {
       const track = KotOR.findTrack(sequence, target.id)!;
@@ -1293,6 +1353,11 @@ export const MachinimaPanel: React.FC = () => {
                 <CommitNumber key={id} label="Length" unit="s" step={0.5} min={KotOR.MIN_SHOT_SECONDS} value={shot.length} onCommit={(v) => setShotLength(id, v)} />
                 <p className="mnote">Later shots and their clips move along with it.</p>
               </Section>
+              {index > 0 && (
+                <Section title="Transition in">
+                  <TransitionEditor range={selectedShot} shots={shots} onChange={(transition, field) => setTransition(id, transition, field)} />
+                </Section>
+              )}
               <Section title="Filmed by">
                 <Segmented size="sm" label="Filmed by" value={byGame ? 'game' : 'own'} onChange={(by) => filmShot(selectedShot, by)} options={[
                   { id: 'own', label: 'Its own keys' },
@@ -1322,6 +1387,27 @@ export const MachinimaPanel: React.FC = () => {
           </>
         );
       })()}
+      {selectedTransition && (
+        <>
+          <div className="mkeyhead">
+            <span className="mkeyhead-icon"><IconFade size={12} /></span>
+            <div>
+              <div className="mkeyhead-title">{KotOR.transitionName(selectedTransition.shot.transition!)}</div>
+              <div className="mkeyhead-sub">{shotTitle(shots[selectedTransition.index - 1])} to {shotTitle(selectedTransition)} · {selectedTransition.start.toFixed(2)} s</div>
+            </div>
+            <IconButton title="View the middle of this transition" onClick={() => scrub(selectedTransition.start + KotOR.transitionInto(selectedTransition)!.length / 2)}><IconEye size={14} /></IconButton>
+          </div>
+          {lockedNote}
+          <fieldset className="mclip-fields" disabled={cameraLocked}>
+            <Section title="Transition">
+              <TransitionEditor range={selectedTransition} shots={shots} onChange={(transition, field) => setTransition(selectedTransition.id, transition, field)} />
+            </Section>
+          </fieldset>
+          <div className="mrow">
+            <button type="button" className="mbtn mbtn-danger mbtn-sm" title="Delete transition (Delete)" disabled={cameraLocked} onClick={() => setTransition(selectedTransition.id, undefined)}><IconTrash size={12} /> Delete</button>
+          </div>
+        </>
+      )}
       {selectedKey && (() => {
         const { key, range: at, t } = selectedKey;
         const look = key.look as Record<string, any>;
@@ -1345,6 +1431,21 @@ export const MachinimaPanel: React.FC = () => {
                 </div>
                 <div className="mfield-label mfield-label-block">Easing to next key</div>
                 <EasePicker value={key.ease ?? 'linear'} onPick={(ease) => editKey(key.id, { ease })} />
+              </Section>
+
+              <Section title="Position" aside={<span className="mval">{aboveFloor(key.pos)}</span>}>
+                <div className="mgrid3 is-first">
+                  {(['X', 'Y', 'Z'] as const).map((axis, i) => (
+                    <NumberField key={axis} label={axis === 'Z' ? 'Z (height)' : axis} unit="m" step={0.1} value={Math.round(key.pos[i] * 100) / 100}
+                      onChange={(v) => { const pos = [...key.pos] as [number, number, number]; pos[i] = v; editKey(key.id, { pos }); }} />
+                  ))}
+                </div>
+                <div className="mrow">
+                  <button type="button" className="mbtn mbtn-ghost mbtn-sm mgrow" onClick={() => updateKeyFromView(key.id)}
+                    title="Fly the camera to a new spot, then take its position and aim">
+                    <IconCamera size={12} /> Update from view
+                  </button>
+                </div>
               </Section>
 
               <Section title="Lens" aside={<span className="mval">{Math.round(key.fov ?? 55)}°</span>}>
@@ -1377,19 +1478,10 @@ export const MachinimaPanel: React.FC = () => {
               </Section>
 
               <FocusChoice focus={key.focus} from="the shot" onChange={(focus) => editKey(key.id, { focus })} />
-
-              <Section title="Position" aside={<span className="mval mmono">{key.pos.map((n) => n.toFixed(2)).join('  ')}</span>}>
-                <div className="mrow">
-                  <button type="button" className="mbtn mbtn-ghost mbtn-sm mgrow" onClick={() => updateKeyFromView(key.id)}
-                    title="Fly the camera to a new spot, then take its position and aim">
-                    <IconCamera size={12} /> Update from view
-                  </button>
-                  <button type="button" className="mbtn mbtn-danger mbtn-sm" title="Delete key (Delete)" onClick={() => removeItems()}>
-                    <IconTrash size={12} /> Delete
-                  </button>
-                </div>
-              </Section>
             </fieldset>
+            <div className="mrow">
+              <button type="button" className="mbtn mbtn-danger mbtn-sm" title="Delete key (Delete)" disabled={cameraLocked} onClick={() => removeItems()}><IconTrash size={12} /> Delete</button>
+            </div>
           </>
         );
       })()}
@@ -1595,7 +1687,7 @@ export const MachinimaPanel: React.FC = () => {
     </>
   );
 
-  const somethingSelected = !!(many || selectedShot || selectedKey || selectedClip || pickedTrack);
+  const somethingSelected = !!(many || selectedShot || selectedTransition || selectedKey || selectedClip || pickedTrack);
   const inspector = prefs.inspector && (
     <aside className="mpane minspector" onKeyDown={stopKeys} onKeyUp={stopKeys}>
       <header className="mpane-head">
@@ -1790,10 +1882,12 @@ export const MachinimaPanel: React.FC = () => {
           onSelectKey={selectKeyOnMap}
           onMoveKey={moveKeyOnMap}
           onTurnKey={turnKeyOnMap}
+          onRaiseKey={raiseKeyOnMap}
+          disabled={busy || cameraLocked}
         />
         {!shownKeys.length && <p className="mmap-empty">Add a shot to see the camera path</p>}
       </div>
-      <footer className="mmap-foot">Drag a key to move it, its white handle to turn it · Wheel zooms · Drag to pan · Double-click to fit</footer>
+      <footer className="mmap-foot">Drag keys to move them, and on the right to raise them</footer>
     </div>
   );
 

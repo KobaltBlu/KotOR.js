@@ -1,4 +1,4 @@
-import type { CameraKey, MachinimaSequence } from "@engine/machinima/MachinimaSequence";
+import type { CameraKey, CameraShot, MachinimaSequence } from "@engine/machinima/MachinimaSequence";
 import { cameraMove } from "@engine/machinima/cameraEval";
 import { isGameShot, shotAt, shotRanges } from "@engine/machinima/sequenceShots";
 
@@ -58,9 +58,14 @@ export function mixFocus(a: FocusLook, b: FocusLook, u: number): FocusLook {
 /** The focus at time `t`: the sequence's or the shot's, pulled between keys that have their own. */
 export function focusAt(sequence: Pick<MachinimaSequence, 'focus' | 'tracks'>, t: number, distanceTo: FocusDistance): FocusLook {
   const range = shotAt(shotRanges(sequence), t);
-  const own = range?.shot.focus !== undefined ? range.shot.focus : sequence.focus;
-  if (!range || isGameShot(range.shot) || !range.shot.keys.length) return focusLook(own, distanceTo);
-  const { a, b, u } = cameraMove(range.shot, t - range.start);
+  return range ? shotFocus(sequence, range.shot, t - range.start, distanceTo) : focusLook(sequence.focus, distanceTo);
+}
+
+/** The focus `into` seconds into a shot. */
+export function shotFocus(sequence: Pick<MachinimaSequence, 'focus'>, shot: CameraShot, into: number, distanceTo: FocusDistance): FocusLook {
+  const own = shot.focus !== undefined ? shot.focus : sequence.focus;
+  if (isGameShot(shot) || !shot.keys.length) return focusLook(own, distanceTo);
+  const { a, b, u } = cameraMove(shot, into);
   const of = (key: CameraKey) => focusLook(key.focus !== undefined ? key.focus : own, distanceTo);
   return b && u > 0 ? mixFocus(of(a), of(b), u) : of(a);
 }

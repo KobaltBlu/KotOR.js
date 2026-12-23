@@ -1,5 +1,5 @@
 import { get as idbGet, set as idbSet } from 'idb-keyval';
-import { Quaternion, Vector3 } from "@math";
+import { Frustum, Matrix4, Quaternion, Vector3 } from "@math";
 import { PerspectiveCamera } from "@gpu/scene/Camera";
 import { GameState } from "@engine/runtime/GameState";
 import { GameStateEvents } from "@engine/runtime/GameStateEvents";
@@ -9,7 +9,8 @@ import { ClientCameraMode } from "@engine/enums/engine/ClientCameraMode";
 import { EngineModeController } from "@engine/runtime/EngineModeController";
 import { FollowerCamera } from "@engine/render/FollowerCamera";
 import { flySpeedAfterWheel } from "@engine/render/FlyCamera";
-import { GpuAreaView } from "@engine/render/gpu/GpuAreaView";
+import { GpuAreaView, type ShotTransitionFrame } from "@engine/render/gpu/GpuAreaView";
+import { ReflectionViews } from "@engine/render/ReflectionViews";
 import { ActionParameterType } from "@core/enums/actions/ActionParameterType";
 import { GameObjectConstant } from "@core/enums/module/GameObjectConstant";
 import { resolveScriptAnimationConstant } from "@engine/module/animation/resolveScriptAnimationConstant";
@@ -19,7 +20,8 @@ import {
   type ActorClip, type ActorTrack, type AnimClip, type CameraKey, type Clip, type ClipType, type MachinimaSequence, type MarkEquipment, type New, type Vec3Tuple,
 } from "@engine/machinima/MachinimaSequence";
 import { CLIP_KIND, clipLength, defaultClip, isSpan } from "@engine/machinima/clips";
-import { focusAt } from "@engine/machinima/focus";
+import { focusLook, shotFocus } from "@engine/machinima/focus";
+import { shotViews, transitionSide, type ShotView } from "@engine/machinima/transitions";
 import { filterAt, filterEffects, isPlainLook } from "@engine/machinima/filters";
 import { changesSpeed, overlaysAt, speedAt } from "@engine/machinima/picture";
 import { loadOverlays } from "@engine/machinima/pictureImages";
@@ -32,10 +34,10 @@ import type { PictureFilterState } from "@engine/render/gpu/GpuPictureFilter";
 import type { PictureLayer } from "@engine/render/gpu/GpuPictureLayers";
 import { actorFor, actorKey, addActor, addLayerTrack, cameraTrack, findActor, findTrack, fitSequence, isActorRef, newId, sortClips } from "@engine/machinima/tracks";
 import { resolveBeginConversationDialog } from "@engine/actions/dialogStart";
-import { evaluateCamera, newPose, type CameraPose } from "@engine/machinima/cameraEval";
+import { evaluateCamera, evaluateShot, newPose, type CameraPose } from "@engine/machinima/cameraEval";
 import { addShot, findKey, isGameShot, isKeyShown, keyViewTime, setShotLength, shotAt, shotRanges, sortKeys } from "@engine/machinima/sequenceShots";
 import { sequenceRange } from "@engine/machinima/sequenceRange";
-import { floorTriangles, headingOf, horizontalFov, type PlanView } from "@engine/machinima/pathPlan";
+import { floorTriangles, floorUnder, headingOf, horizontalFov, type PlanView } from "@engine/machinima/pathPlan";
 import { MachinimaSession } from "@engine/machinima/MachinimaSession";
 import { MachinimaRecorder, saveTake, type MachinimaTake } from "@engine/machinima/MachinimaRecorder";
 import { MachinimaFrameRecorder } from "@engine/machinima/MachinimaFrameRecorder";
@@ -125,6 +127,9 @@ type Listener = (status: DirectorStatus) => void;
 
 /** Edits kept for undo; older ones drop off. */
 const UNDO_LIMIT = 100;
+/** The way a new shot travels, by the side it comes from. */
+const TRAVEL = { left: [1, 0], right: [-1, 0], top: [0, 1], bottom: [0, -1] } as const;
+
 /** Edits in the same group this close together (a drag, a slider) undo as one. */
 const UNDO_MERGE_MS = 600;
 
@@ -923,6 +928,11 @@ export class MachinimaDirector {
     return triangles;
   }
 
+  /** The height of the floor under a point, or undefined where there is none. */
+  static floorUnder(x: number, y: number, z: number): number | undefined {
+    return floorUnder((GameState.module?.area as { rooms?: any[] } | undefined)?.rooms, x, y, z);
+  }
+
   private static readonly planPose: CameraPose = newPose();
 
   /** Horizontal view angle (radians) on the output screen for a key's vertical field of view. */
@@ -935,7 +945,7 @@ export class MachinimaDirector {
     const sequence = MachinimaDirector.sequence;
     const pose = sequence && evaluateCamera(sequence, t, MachinimaDirector.resolveTag, MachinimaDirector.planPose);
     return pose && {
-      x: pose.position.x, y: pose.position.y,
+      x: pose.position.x, y: pose.position.y, z: pose.position.z,
       heading: headingOf(pose.quaternion),
       fov: horizontalFov(pose.fov, MachinimaDirector.screenAspect()),
     };
@@ -950,20 +960,20 @@ export class MachinimaDirector {
     const quaternion = new Quaternion();
     camera.matrixWorld.decompose(position, quaternion, new Vector3());
     return {
-      x: position.x, y: position.y,
+      x: position.x, y: position.y, z: position.z,
       heading: headingOf(quaternion),
       fov: horizontalFov(camera.fov ?? DEFAULT_FOV, MachinimaDirector.screenAspect()),
     };
   }
 
   /** Where the party stands, the controlled character first. */
-  static planParty(): Array<{ x: number; y: number; heading: number; leader: boolean }> {
+  static planParty(): Array<{ x: number; y: number; z: number; heading: number; leader: boolean }> {
     if (!GameState.module?.area) return [];
     const leader = GameState.PartyManager?.getCurrentPlayer?.();
     const party = (GameState.PartyManager as any)?.party as any[] | undefined;
     const members = [leader, ...(party ?? []).filter((m) => m && m !== leader)].filter(Boolean);
     return members.map((m: any) => ({
-      x: m.position.x, y: m.position.y,
+      x: m.position.x, y: m.position.y, z: m.position.z,
       // Creatures face along +y at rotation 0.
       heading: (m.rotation?.z ?? 0) + Math.PI / 2,
       leader: m === leader,
@@ -1098,8 +1108,15 @@ export class MachinimaDirector {
   private static drivesCamera(): boolean {
     const state = MachinimaDirector.state;
     if (state !== 'playing' && state !== 'preview' && state !== 'scrub') return false;
-    const shot = shotAt(shotRanges(MachinimaDirector.sequence), MachinimaDirector.t)?.shot;
+    const shot = shotViews(MachinimaDirector.sequence, MachinimaDirector.t)?.main.range.shot;
     return !!shot && !isGameShot(shot) && shot.keys.length > 0;
+  }
+
+  /** The shot a transition shows under the one on screen now, if any. */
+  private static shotUnder(): ShotView | undefined {
+    const state = MachinimaDirector.state;
+    if (state !== 'playing' && state !== 'preview' && state !== 'scrub') return undefined;
+    return shotViews(MachinimaDirector.sequence, MachinimaDirector.t)?.under;
   }
 
   /**
@@ -1109,8 +1126,9 @@ export class MachinimaDirector {
    * chase camera behind the player.
    */
   private static readonly beforeAreaCull = (area: Area): void => {
+    const under = MachinimaDirector.placeSecond();
     if (!MachinimaDirector.drivesCamera()) {
-      if (area.showAllRooms) area.showAllRooms = false;
+      if (area.showAllRooms !== under) area.showAllRooms = under;
       return;
     }
     if (MachinimaDirector.placeCamera()) {
@@ -1123,6 +1141,7 @@ export class MachinimaDirector {
   private static applyCamera(): void {
     const area = GameState.module?.area;
     if (!area || !MachinimaDirector.placeCamera()) return;
+    MachinimaDirector.placeSecond();
     area.showAllRooms = true;
     area.updateRoomVisibility(0);
     area.applyRoomRenderFrustumCull();
@@ -1134,20 +1153,9 @@ export class MachinimaDirector {
     const sequence = MachinimaDirector.sequence;
     if (!sequence || !GameState.module?.area) return false;
     if (GameState.Mode !== EngineMode.INGAME && GameState.Mode !== EngineMode.FREELOOK) return false;
-    const pose = evaluateCamera(sequence, MachinimaDirector.t, MachinimaDirector.resolveTag, MachinimaDirector.pose);
-    if (!pose) return false;
-
+    const view = shotViews(sequence, MachinimaDirector.t)?.main;
     const camera = MachinimaDirector.camera;
-    camera.position.copy(pose.position);
-    camera.quaternion.copy(pose.quaternion);
-    camera.fov = pose.fov;
-    camera.near = sequence.near ?? 0.05;
-    camera.far = sequence.far ?? 15000;
-    const width = GameState.ResolutionManager?.getViewportWidth?.() || 16;
-    const height = GameState.ResolutionManager?.getViewportHeight?.() || 9;
-    camera.aspect = width / height;
-    camera.updateProjectionMatrix();
-    camera.updateMatrixWorld(true);
+    if (!view || !MachinimaDirector.poseCamera(camera, sequence, view)) return false;
 
     GameState.currentCamera = camera;
     MachinimaDirector.driving = true;
@@ -1158,11 +1166,74 @@ export class MachinimaDirector {
     return true;
   }
 
+  /** Put a camera where a shot has it; false when the game films the shot. */
+  private static poseCamera(camera: PerspectiveCamera, sequence: MachinimaSequence, view: ShotView): boolean {
+    const pose = evaluateShot(sequence, view.range.shot, view.into, MachinimaDirector.resolveTag, MachinimaDirector.pose);
+    if (!pose) return false;
+    camera.position.copy(pose.position);
+    camera.quaternion.copy(pose.quaternion);
+    camera.fov = pose.fov;
+    camera.near = sequence.near ?? 0.05;
+    camera.far = sequence.far ?? 15000;
+    const width = GameState.ResolutionManager?.getViewportWidth?.() || 16;
+    const height = GameState.ResolutionManager?.getViewportHeight?.() || 9;
+    camera.aspect = width / height;
+    camera.updateProjectionMatrix();
+    camera.updateMatrixWorld(true);
+    return true;
+  }
+
+  private static readonly underCamera = new PerspectiveCamera();
+  private static readonly underMatrix = new Matrix4();
+  /** The camera of the shot under a transition now: one of ours, or the game's own. */
+  private static second: PerspectiveCamera | null = null;
+
+  /** Place the camera of the shot under a transition, and keep what it sees drawn. Returns whether there is one. */
+  private static placeSecond(): boolean {
+    const sequence = MachinimaDirector.sequence;
+    const under = sequence && GameState.module?.area ? MachinimaDirector.shotUnder() : undefined;
+    let camera: PerspectiveCamera | null = null;
+    if (sequence && under) {
+      if (isGameShot(under.range.shot)) camera = GameState.camera as PerspectiveCamera;
+      else if (MachinimaDirector.poseCamera(MachinimaDirector.underCamera, sequence, under)) camera = MachinimaDirector.underCamera;
+    }
+    MachinimaDirector.second = camera;
+    if (!camera) { ReflectionViews.second = null; return false; }
+    const kept = ReflectionViews.second ??= { frustum: new Frustum(), position: new Vector3() };
+    camera.updateMatrixWorld();
+    kept.position.setFromMatrixPosition(camera.matrixWorld);
+    kept.frustum.setFromProjectionMatrix(MachinimaDirector.underMatrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
+    return true;
+  }
+
+  /** The transition the frame about to be drawn shows, or null. */
+  static readonly transitionNow = (): ShotTransitionFrame | null => {
+    const state = MachinimaDirector.state;
+    const sequence = MachinimaDirector.sequence;
+    if (!sequence || (state !== 'playing' && state !== 'preview' && state !== 'scrub')) return null;
+    const views = shotViews(sequence, MachinimaDirector.t);
+    const transition = views?.transition;
+    if (!views || !transition) return null;
+    const under = views.under && MachinimaDirector.second;
+    // Not somewhere the shots can be filmed (a menu, a conversation): the picture on screen stays as it is.
+    if (views.under && !under) return null;
+    return {
+      key: `${views.main.range.id}|${sequence.name}`,
+      kind: transition.type,
+      progress: views.progress,
+      travel: TRAVEL[transitionSide(transition)],
+      color: transition.color ?? [0, 0, 0],
+      under: under ? { camera: under, focus: (view) => MachinimaDirector.focusOf(views.under!, view) } : undefined,
+    };
+  };
+
   private static restoreCamera(): void {
     // A cutscene that began meanwhile has its own camera on.
     if (GameState.currentCamera === MachinimaDirector.camera) GameState.currentCamera = GameState.camera;
     MachinimaDirector.driving = false;
     MachinimaDirector.placedThisTick = false;
+    MachinimaDirector.second = null;
+    ReflectionViews.second = null;
     const area = GameState.module?.area;
     if (area?.showAllRooms) {
       area.showAllRooms = false;
@@ -1200,16 +1271,23 @@ export class MachinimaDirector {
    * the shot, and cannot be added to a video later.
    */
   static readonly focusNow = (view: { readonly elements: ArrayLike<number> }): DepthOfFieldState | null => {
+    if (MachinimaDirector.state === 'idle' && !MachinimaDirector.liveFocusOn) return null;
+    const shown = shotViews(MachinimaDirector.sequence, MachinimaDirector.t)?.main;
+    return MachinimaDirector.focusOf(shown, view);
+  };
+
+  private static focusOf(shown: ShotView | undefined, view: { readonly elements: ArrayLike<number> }): DepthOfFieldState | null {
     const sequence = MachinimaDirector.sequence;
-    if (!sequence || (MachinimaDirector.state === 'idle' && !MachinimaDirector.liveFocusOn)) return null;
+    if (!sequence) return null;
     const e = view.elements;
-    const look = focusAt(sequence, MachinimaDirector.t, (tag) => {
+    const distanceTo = (tag: string) => {
       const p = MachinimaDirector.resolveTag(tag);
       // Along the view (a camera looks down its own -Z), as the depth is.
       return p && -((p.x - e[12]) * e[8] + (p.y - e[13]) * e[9] + (p.z - e[14]) * e[10]);
-    });
+    };
+    const look = shown ? shotFocus(sequence, shown.range.shot, shown.into, distanceTo) : focusLook(sequence.focus, distanceTo);
     return look.amount > 0 ? look : null;
-  };
+  }
 
   /** The game's own screen effects, as a filter's `effect` can name them here. */
   static gameEffects(): GameEffect[] {
@@ -1221,6 +1299,7 @@ export class MachinimaDirector {
     GpuAreaView.pictureFilter = MachinimaDirector.pictureNow;
     GpuAreaView.depthOfField = MachinimaDirector.focusNow;
     GpuAreaView.pictureLayers = MachinimaDirector.layersNow;
+    GpuAreaView.shotTransition = MachinimaDirector.transitionNow;
     const sequence = MachinimaDirector.sequence;
     if (!sequence) return;
     const names: string[] = [];

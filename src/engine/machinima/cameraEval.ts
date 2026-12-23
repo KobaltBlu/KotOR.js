@@ -169,10 +169,20 @@ export function evaluateCamera(
   out: CameraPose = newPose(),
 ): CameraPose | null {
   const range = shotAt(shotRanges(sequence), t);
-  if (!range || isGameShot(range.shot) || !range.shot.keys.length) return null;
-  const { shot } = range;
+  return range ? evaluateShot(sequence, range.shot, t - range.start, resolve, out) : null;
+}
+
+/** The camera's pose `into` seconds into a shot. Past its length it carries on, as it does under a transition. */
+export function evaluateShot(
+  sequence: Pick<MachinimaSequence, 'interp'>,
+  shot: CameraShot,
+  into: number,
+  resolve?: TagResolver,
+  out: CameraPose = newPose(),
+): CameraPose | null {
+  if (isGameShot(shot) || !shot.keys.length) return null;
   const { keys } = shot;
-  const { i, a, b, u } = cameraMove(shot, t - range.start);
+  const { i, a, b, u } = cameraMove(shot, into);
 
   // Position.
   if (!b || u <= 0) {

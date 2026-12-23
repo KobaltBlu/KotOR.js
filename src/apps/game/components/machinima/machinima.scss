@@ -377,6 +377,7 @@ $gap: 12px;
 .mgrid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .mgrid-top { margin-top: 10px; }
 .mgrid3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 12px; }
+.mgrid3.is-first { margin: 0 0 10px; }
 .mswitches { display: flex; flex-direction: column; gap: 12px; margin-top: 14px; }
 .mmono { font-family: $mono; font-size: 11px; }
 .mnote { margin: 8px 0 0; color: $text-3; font-size: 11.5px; line-height: 1.5; }
@@ -1169,6 +1170,35 @@ $gutter: 176px; // GUTTER in Timeline.tsx
   &.is-end { right: 0; }
   &:hover { background: rgba(255, 255, 255, 0.45); }
 }
+// How the shot before gives way to this one, over the start of the shot.
+.mtl-transition {
+  position: absolute;
+  top: 9px;
+  bottom: 9px;
+  padding: 0;
+  overflow: hidden;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  border: 1px solid rgba(255, 255, 255, 0.45);
+  border-radius: 4px;
+  background: rgba(#0b1017, 0.55);
+  svg { position: absolute; inset: 0; width: 100%; height: 100%; fill: rgba($accent, 0.32); }
+  &:hover { border-color: rgba(255, 255, 255, 0.75); }
+  &.is-selected { border-color: #fff; box-shadow: 0 0 0 1px #fff; }
+  &.is-idle { border-style: dashed; opacity: 0.6; }
+  &:focus-visible { outline: 2px solid $play; outline-offset: 1px; }
+}
+.mtl-transition-label {
+  position: absolute;
+  top: 3px;
+  left: 6px;
+  font-size: 10px;
+  font-weight: 600;
+  color: #fff;
+  white-space: nowrap;
+  pointer-events: none;
+}
 // Where a held shot would go.
 .mtl-drop {
   position: absolute;
@@ -1723,20 +1753,46 @@ $gutter: 176px; // GUTTER in Timeline.tsx
 }
 .mmap-body {
   position: relative;
+  display: flex;
   flex: 1;
   min-height: 0;
   background: $bg-inset;
 }
 .mmap-canvas {
   display: block;
-  width: 100%;
+  flex: 1;
+  min-width: 0;
   height: 100%;
   touch-action: none;
+}
+.mheight {
+  flex: none;
+  border-left: 1px solid $line;
+  touch-action: none;
+  user-select: none;
+}
+.mheight-mark { stroke: $line; }
+.mheight-label { fill: $text-3; font-size: 9.5px; font-family: $mono; }
+.mheight-person {
+  line { stroke: $text-2; stroke-dasharray: 2 3; }
+  rect { fill: $text-2; }
+}
+.mheight-head { stroke: $play; }
+.mheight-view { stroke: $ok; }
+.mheight-key {
+  cursor: ns-resize;
+  outline: none;
+  circle { fill: $accent; }
+  .mheight-hit { fill: transparent; }
+  text { fill: $accent-ink; font-size: 9px; font-weight: 600; pointer-events: none; }
+  &.is-picked circle:not(.mheight-hit) { fill: #fff; }
+  &.is-locked { cursor: pointer; }
+  &:focus-visible .mheight-hit { stroke: $play; stroke-width: 1.5; }
 }
 .mmap-empty {
   position: absolute;
   left: 0;
-  right: 0;
+  right: 76px;
   top: 10px;
   margin: 0;
   text-align: center;

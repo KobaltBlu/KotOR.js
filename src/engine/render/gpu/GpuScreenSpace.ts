@@ -1,5 +1,5 @@
 import { Matrix4, Vector3 } from "@math";
-import {
+import { ViewHistory, type TwoViews,
   GLOW_LAYER_FORMAT,
   Texture,
   TextureUsage,
@@ -157,7 +157,7 @@ export const GLOW_BOUNDS_MARGIN_PIXELS = 2;
  * then a composite darkens and reflects the scene inside the forward pass,
  * before the transparent draws.
  */
-export class GpuScreenSpace implements OpaqueEffect {
+export class GpuScreenSpace implements OpaqueEffect, TwoViews {
   enabled = false;
   /** Reflections march through the glow layer (lightsaber blades). */
   readsGlow = false;
@@ -175,8 +175,8 @@ export class GpuScreenSpace implements OpaqueEffect {
   private history: Texture | null = null;
   private hasHistory = false;
   private resolvePipeline: GPURenderPipeline | null = null;
-  private readonly previousViewProjection = new Matrix4();
-  private readonly previousCamera = new Matrix4();
+  private previousViewProjection = new Matrix4();
+  private previousCamera = new Matrix4();
   private readonly _inverseProjection = new Matrix4();
   private readonly _inverseViewProjection = new Matrix4();
   private reflection: Texture | null = null;
@@ -201,6 +201,11 @@ export class GpuScreenSpace implements OpaqueEffect {
   private frame = 0;
   private readonly _view = new Vector3();
   private readonly _matrix = new Matrix4();
+  readonly views = new ViewHistory(this, () => ({
+    occlusion: null, resolved: null, history: null, hasHistory: false, previousViewProjection: new Matrix4(), previousCamera: new Matrix4(),
+    reflection: null, reflectionHit: null, reflectionResolved: null, reflectionHistory: null, guide: null, guideHistory: null, hasReflectionHistory: false,
+    pyramid: null, groups: null, groupsGlow: null, reflectionScale: 2, frame: 0,
+  }), ['groupsGlow']);
 
   constructor(private readonly device: GPUDevice) {
     this.module = device.createShaderModule({ label: 'odyssey-screen-space', code: screenSpaceSource });
@@ -317,6 +322,7 @@ export class GpuScreenSpace implements OpaqueEffect {
     this.resolved?.dispose();
     this.history?.dispose();
     this.disposeReflectionTargets();
+    this.views.release();
     this.glowFallback?.dispose();
     this.uniforms.destroy();
   }

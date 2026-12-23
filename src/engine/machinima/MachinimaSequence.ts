@@ -2,6 +2,7 @@ import type { GraphicsOverrides } from "@engine/machinima/graphicsOverrides";
 import { isGraphicsName } from "@engine/machinima/graphicsOverrides";
 import { checkFilter, type PictureFilter } from "@engine/machinima/filters";
 import { checkFocus, type CameraFocus } from "@engine/machinima/focus";
+import { checkTransition, type ShotTransition } from "@engine/machinima/transitions";
 import { CLIP_KIND } from "@engine/machinima/clips";
 import { findActor, fitSequence, isActorRef, unknownActors } from "@engine/machinima/tracks";
 import { checkGameSound, checkSound } from "@engine/machinima/sounds";
@@ -67,6 +68,8 @@ export interface CameraShot {
   aim?: TagAim;
   /** What the camera focuses on (null: everything is sharp). Left out, it is the sequence's. */
   focus?: CameraFocus | null;
+  /** How the shot before gives way to this one. Left out, it is a cut. */
+  transition?: ShotTransition;
 }
 
 /** Something with a focus of its own. */
@@ -468,6 +471,7 @@ function checkShot(shot: unknown, where: string, errors: string[]): void {
   if (s.camera !== undefined && s.camera !== 'game') errors.push(`${where}.camera must be "game" or left out`);
   if (s.aim !== undefined) checkAim(s.aim, `${where}.aim`, errors);
   if (s.focus !== undefined && s.focus !== null) checkFocus(s.focus, `${where}.focus`, errors);
+  if (s.transition !== undefined) checkTransition(s.transition, `${where}.transition`, errors);
   const keys = s.keys ?? (s.camera === 'game' ? [] : undefined);
   if (!Array.isArray(keys) || (!keys.length && s.camera !== 'game')) { errors.push(`${where}.keys must have at least one key`); return; }
   keys.forEach((key, i) => {

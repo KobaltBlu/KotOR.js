@@ -49,6 +49,7 @@ export const IconTravel = svg(<><path d="M2.5 8h9" /><path d="m8.5 4.5 3.5 3.5-3
 export const IconLibrary = svg(<><path d="M3 2.5v11M6.5 2.5v11" /><path d="m9.5 3.2 2.9-.7 2 10.3-2.9.7Z" /></>);
 export const IconSliders = svg(<><path d="M3 4.5h6M12 4.5h1M3 11.5h1M7 11.5h6" /><circle cx="10.5" cy="4.5" r="1.5" /><circle cx="5.5" cy="11.5" r="1.5" /></>);
 export const IconFilm = svg(<><rect x="2" y="2.5" width="12" height="11" rx="1.5" /><path d="M5 2.5v11M11 2.5v11M2 6h3M2 10h3M11 6h3M11 10h3" /></>);
+export const IconFade = svg(<><rect x="2" y="3" width="12" height="10" rx="1" /><path d="M2.5 12.5 13.5 3.5V12.5Z" fill="currentColor" /></>);
 export const IconSpark = svg(<path d="M8 2v3M8 11v3M2 8h3M11 8h3M4 4l1.8 1.8M10.2 10.2 12 12M12 4l-1.8 1.8M5.8 10.2 4 12" />);
 export const IconCheck = svg(<path d="m3.5 8.5 3 3 6-7" />);
 export const IconChevron = svg(<path d="m6 4 4 4-4 4" />);

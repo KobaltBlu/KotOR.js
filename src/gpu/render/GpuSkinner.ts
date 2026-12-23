@@ -1,3 +1,4 @@
+import { ViewHistory, type TwoViews } from './ViewHistory';
 import { Buffer } from '../core/Buffer';
 import { BufferUsage, ShaderStage } from '../core/constants';
 import { Shader } from '../core/Shader';
@@ -58,7 +59,7 @@ export function isSkinnable(geometry: Geometry): boolean {
  * Dangly meshes are simulated in the same pass: each keeps its spring state
  * in its own storage buffer and writes its shape into the same output.
  */
-export class GpuSkinner {
+export class GpuSkinner implements TwoViews {
   readonly pipeline: GPUComputePipeline;
   readonly layout: GPUBindGroupLayout;
   /** Skinned output; `generation` bumps when it is reallocated. */
@@ -71,6 +72,7 @@ export class GpuSkinner {
    */
   previous: Buffer | null = null;
   private previousCapacity = 0;
+  readonly views = new ViewHistory(this, () => ({ previous: null, previousCapacity: 0 }));
   /**
    * Replaced `previous` buffers: the frame that replaced one still draws with
    * it, so each is destroyed only once that frame's work has finished.
@@ -251,6 +253,7 @@ export class GpuSkinner {
     this.retired.forEach((buffer) => buffer.dispose());
     this.retired = [];
     this.previous?.dispose();
+    this.views.release();
     this.output.dispose();
     this.palette.dispose();
     this.params.dispose();

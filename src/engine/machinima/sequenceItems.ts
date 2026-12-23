@@ -146,7 +146,13 @@ export function copyItems(sequence: MachinimaSequence, items: SequenceItems): Cl
   const keys = items.keys.map((id) => findKey(sequence, id)).filter((p) => !!p).sort((a, b) => a.t - b.t);
   const clips = items.clips.map((id) => findClip(sequence, id)).filter((p) => !!p).sort((a, b) => a.clip.t - b.clip.t);
   const from = Math.min(...keys.map((k) => k.t), ...clips.map((c) => c.clip.t));
-  const shots = shotRanges(sequence).filter((s) => items.shots.includes(s.id)).map((s) => ({ shot: copy(s.shot) as NewShot, clips: [] as CopiedClip[] }));
+  const ranges = shotRanges(sequence);
+  const shots = ranges.filter((s) => items.shots.includes(s.id)).map((s) => {
+    const shot = copy(s.shot) as NewShot;
+    // A transition comes along only with the shot it comes from.
+    if (!items.shots.includes(ranges[s.index - 1]?.id)) delete shot.transition;
+    return { shot, clips: [] as CopiedClip[] };
+  });
   const board: Clipboard = {
     shots,
     keys: keys.map(({ key, t }) => ({ ...copy(key), t: clean(t - from) })),

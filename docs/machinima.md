@@ -38,6 +38,7 @@ For how to direct, shoot, edit and review footage with these tools, see the prod
   - **Focus** can be the sequence's, everything sharp, or the shot's own; a key can have its own too, and the camera pulls from one to the next.
   - Changing a shot's length, or adding or deleting one, moves the later shots and the clips there. Clips on a locked track, or one that does not follow the shots, stay put. Making a shot shorter keeps the clips of the part cut off, just before its new end; the camera move past the end comes back if it is made longer again.
   - **Split** makes two shots that together play exactly as the one did. **Duplicate** copies the camera, not the clips. **Delete** takes the clips during the shot with it, except when it is the only shot.
+  - A **transition** gives way from one shot to the next: **Dissolve**, **Dip to black** or **white** (or any colour), **Wipe** or **Push**. Right-click a cut and pick one, then drag its far edge to set how long it lasts; click it for its settings. It belongs to the shot it leads into and moves with it. It starts at the cut and the shot before carries on underneath, its camera still moving if it has keys past its end, so nothing on the timeline shifts. Two shots the game films can only dip, as the game has one camera.
 - **Add**, beside Record, adds a shot, a key, a clip or a track; keys and clips go at the playhead. A **right click** on the timeline does the same at the time you clicked, and on a shot, key, clip or track name it lists what can be done with it. The menus work from the keyboard too (the menu key or Shift+F10, then the arrows, Enter and Esc).
 - **Capture settings** (the gear beside Record) sets the size, frame rate, countdown and sound. Finished takes are in the Library under **Takes**.
 - **Naming:** click the sequence name in the transport bar to rename it (Enter keeps it, Esc goes back). Saving a sequence that is still "Untitled" asks for a name first. In the library's Saved list, the pencil (or a double-click) renames a saved sequence. Renaming a saved one never leaves a copy under the old name; saving under a name another saved sequence already has asks before replacing it.
@@ -87,7 +88,7 @@ For how to direct, shoot, edit and review footage with these tools, see the prod
   - each key with where it looks
   - the camera at the playhead (blue) and the camera on screen now (green)
   - the party, with the controlled character in white
-  Click a key to hold the camera on it, or drag it to move it; its height stays. Drag the white handle at the tip of the selected key's view to turn it; its tilt and roll stay, and a key aimed at an object can't be turned. The game view follows while you drag. The wheel zooms, dragging pans and a double-click fits the view. A drag undoes as one step.
+  Click a key to hold the camera on it, or drag it to move it across the floor; its height stays. The scale on its right has every key at its height, beside a person and the floor under them: drag one up or down to raise or lower the camera there (**Shift** for fine steps, or the arrow keys), or type **Z (height)** in the inspector, which also shows how far above the floor it is. Drag the white handle at the tip of the selected key's view to turn it; its tilt and roll stay, and a key aimed at an object can't be turned. The game view follows while you drag. The wheel zooms, dragging pans and a double-click fits the view. A drag undoes as one step.
 - Every room is drawn while flying, not just the ones the player's room can see, so the fly camera can leave the player behind.
 - **Set mark here** stores where the player character stands and which way the chase camera faces. Every take puts the character back on that mark before the countdown.
 - During a take the panel shrinks to a strip. In OBS mode it hides completely.
@@ -129,7 +130,7 @@ World units are metres with Z up. Times are seconds from the start of the take, 
         { "t": 0, "pos": [x, y, z], "look": { "tag": "pc", "offset": [0, 0, 0.2] }, "fov": 45, "ease": "inOut" },
         { "t": 4, "pos": [x, y, z], "look": { "point": [x, y, z] }, "fov": 55, "roll": 5 }
       ] },
-      { "length": 3, "aim": { "tag": "@Door guard" }, "focus": { "tag": "@Door guard" }, "keys": [
+      { "length": 3, "transition": { "type": "dissolve", "length": 1 }, "aim": { "tag": "@Door guard" }, "focus": { "tag": "@Door guard" }, "keys": [
         { "t": 0, "pos": [x, y, z], "look": { "quat": [x, y, z, w] } }
       ] },
       { "length": 5, "camera": "game", "keys": [] }
@@ -163,6 +164,7 @@ Tracks, shots, keys and clips also have an `id`. Leave it out when writing one b
 **Shots**
 - They play in order from the start, each for `length` seconds.
 - `aim` keeps the camera on an object for the whole shot, whatever its keys' `look` says. `focus` is the shot's own focus; `null` keeps everything sharp, and left out it is the sequence's.
+- `transition` is how the shot before gives way to this one, starting where this one does: `{ "type": "dissolve", "length": 1 }`. Left out, it is a cut. `type` is `dissolve`, `dip` (through `color`, RGB 0-1, default black), `wipe` or `push`; `from` is the side a wipe or push brings the new shot in from (`left`, `right`, `top` or `bottom`; by default a wipe comes from the left and a push from the right). It lasts no longer than its shot. The filter, overlays and HUD go over both shots.
 - `camera: "game"` leaves the camera alone: the chase camera films play, and a cutscene's own cameras film the cutscene. Use it with `"options": { "hideHud": false }` for shots that look like playing, HUD and all.
   - A module that opens on a cutscene has it ended by `travel()`. Start it again on "go" with a `conversation` clip.
   - Combat runs differently every take, so these shots are filmed as one pass, not a before/after pair.

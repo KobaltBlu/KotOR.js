@@ -1,4 +1,4 @@
-import { NOTHING, itemCount, onlyOne, pick, pickTrack, stillThere, toggle } from '@/apps/game/components/machinima/selection';
+import { NOTHING, itemCount, onlyOne, pick, pickTrack, pickTransition, stillThere, toggle } from '@/apps/game/components/machinima/selection';
 
 describe('machinima selection', () => {
   it('knows when there is only one thing', () => {
@@ -14,6 +14,10 @@ describe('machinima selection', () => {
     expect(stillThere(picked, (_, id) => id === 'b').clips).toEqual(['b']);
     expect(stillThere(pickTrack('t'), () => false).track).toBeUndefined();
     expect(stillThere(NOTHING, () => false)).toBe(NOTHING);
+    const transition = pickTransition('b');
+    expect(stillThere(transition, () => true)).toBe(transition);
+    expect(stillThere(transition, (kind) => kind !== 'transition').transition).toBeUndefined();
+    expect(itemCount(transition)).toBe(0);
   });
 
   it('adds and takes away with a click', () => {

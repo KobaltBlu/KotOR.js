@@ -1,5 +1,5 @@
 import { Matrix4 } from "@math";
-import { Texture, TextureUsage, ShaderStage, MOTION_FORMAT, type GPUCamera, type PostEffect, type PostEffectTarget, type Renderer } from "@gpu";
+import { Texture, TextureUsage, ShaderStage, MOTION_FORMAT, ViewHistory, type TwoViews, type GPUCamera, type PostEffect, type PostEffectTarget, type Renderer } from "@gpu";
 import temporalSource from "@engine/render/gpu/shaders/odysseyTemporalAA.wgsl";
 
 /** The share of each new frame in the history (lower: smoother, slower to settle). */
@@ -46,7 +46,7 @@ export function isCameraCut(previous: Matrix4, current: Matrix4): boolean {
  * the renderer shifts each frame's projection by a sub-pixel offset, and
  * this blends the frame into a history reprojected through the opaque depth.
  */
-export class GpuTemporalAA implements PostEffect {
+export class GpuTemporalAA implements PostEffect, TwoViews {
   readonly stage = 'scene' as const;
   enabled = false;
 
@@ -64,12 +64,16 @@ export class GpuTemporalAA implements PostEffect {
   private frame = 0;
   private readonly viewProjection = new Matrix4();
   private readonly inverseViewProjection = new Matrix4();
-  private readonly previousViewProjection = new Matrix4();
-  private readonly previousCamera = new Matrix4();
+  private previousViewProjection = new Matrix4();
+  private previousCamera = new Matrix4();
   private cut = true;
   private jitter: readonly [number, number] = [0, 0];
   private depthClear = 0;
   private readonly noMotion: Texture;
+  readonly views = new ViewHistory(this, () => ({
+    current: null, histories: null, read: 0, hasHistory: false, frame: 0, cut: true,
+    previousViewProjection: new Matrix4(), previousCamera: new Matrix4(),
+  }));
 
   constructor(private readonly device: GPUDevice) {
     this.groupLayout = device.createBindGroupLayout({
@@ -167,6 +171,7 @@ export class GpuTemporalAA implements PostEffect {
     this.current?.dispose();
     this.histories?.[0].dispose();
     this.histories?.[1].dispose();
+    this.views.release();
     this.uniforms.destroy();
     this.noMotion.dispose();
   }

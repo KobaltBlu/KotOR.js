@@ -55,6 +55,8 @@ export class GpuDepthOfField implements PostEffect {
     this.params = device.createBuffer({ label: 'depth-of-field', size: this.data.byteLength, usage: BufferUsage.UNIFORM | BufferUsage.COPY_DST });
   }
 
+  get state(): DepthOfFieldState | null { return this.current; }
+
   /** What this frame's lens does (null for none), and the matrix of the camera it is on. */
   set(state: DepthOfFieldState | null, projection: ArrayLike<number> = this.projection): void {
     this.current = state;

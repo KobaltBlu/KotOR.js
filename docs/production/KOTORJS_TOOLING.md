@@ -45,6 +45,7 @@ Before committing to a plan, scout with real reads and screenshots, not coordina
   - `look.tag` aims 1.5 m above the object's origin.
   - Quaternion keys slerp.
   - A shot's `aim` keeps the camera on an object for the whole shot.
+  - A shot's `transition` dissolves, dips, wipes or pushes in from the shot before, with both cameras live. It is drawn into the take, so leave it out of takes that will be cut together in an edit.
 - **Output:**
   - `options.resolution: [3840, 2160]` with `frameStep: true` renders every frame at exactly 1/fps of game time, encoded as VP9 IVF.
   - This is **frame-stepped footage**: smooth at 4K with everything on, but slower than real time to make.
