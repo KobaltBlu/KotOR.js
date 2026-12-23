@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import * as KotOR from "@apps/game/KotOR";
 import type {
   CameraKey, CameraShot, CaptureMode, Clip, Clipboard, ClipType, DirectorCameraMode, DirectorStatus, EaseName, GraphicsName, MachinimaPreset, MachinimaSequence,
-  MachinimaTake, Removed, SequenceItems, SequenceTrack, ShotRange, ShotTransition, TagAim, TitleStyle, TrackKind,
+  MachinimaTake, PlacedCamera, Removed, SequenceItems, SequenceTrack, ShotRange, ShotTransition, TagAim, TitleStyle, TrackKind,
 } from "@apps/game/KotOR";
 import { Timeline, shotTitle, timecode, trackTitle, type MenuTarget } from "./Timeline";
 import { NOTHING, itemCount, onlyOne, pick, pickTrack, pickTransition, stillThere, type Selection } from "./selection";
@@ -740,13 +740,20 @@ export const MachinimaPanel: React.FC = () => {
   };
 
   /** Add a shot of the view (or one the game films), after shot `after`, the picked shot or the picked key's, else at the end. */
-  const addShot = (after?: number, game = false) => guard(() => {
+  const addShot = (after?: number, game = false, placed?: PlacedCamera) => guard(() => {
     if (refuseLocked(camera)) return;
     const picked = shots.find((r) => r.id === onlyOne(selection, 'shots')) ?? KotOR.findKey(sequence, onlyOne(selection, 'keys'))?.range;
     if (Director().state === 'scrub') Director().release();
-    const id = Director().addShotFromView(after ?? picked?.index, undefined, game);
+    const id = Director().addShotFromView(after ?? picked?.index, undefined, game, placed?.view);
     setSelection(pick('shots', id));
     const range = KotOR.shotRanges(Director().sequence).find((r) => r.id === id)!;
+    if (placed) {
+      // Hold it, so it can be seen and flown on from.
+      Director().seek(range.start);
+      refresh();
+      toast(`Shot ${range.index + 1} added from placed camera ${placed.id}`, 'success');
+      return;
+    }
     added(`Shot ${range.index + 1} added, ${range.shot.length.toFixed(1)} s long`);
   });
 
@@ -763,14 +770,32 @@ export const MachinimaPanel: React.FC = () => {
   });
 
   /** Replace a key's position and aim with what the screen shows now, keeping its time and easing. */
-  const updateKeyFromView = (id: string) => guard(() => {
+  const updateKeyFromView = (id: string, placed?: PlacedCamera) => guard(() => {
     if (refuseLocked(camera)) return;
     if (Director().state === 'scrub') Director().release();
-    Director().updateKeyFromView(id);
+    Director().updateKeyFromView(id, placed?.view);
     setSelection(pick('keys', id));
+    if (placed) Director().seek(KotOR.keyViewTime(Director().sequence!, id));
     refresh();
-    toast(`Key ${keyNumber(id)} updated from the view`, 'success');
+    toast(`Key ${keyNumber(id)} updated from ${placed ? `placed camera ${placed.id}` : 'the view'}`, 'success');
   });
+
+  /** The area's own cameras, each shown in the game view while it is pointed at. */
+  const placedEntries = (run: (placed: PlacedCamera) => void): MenuEntry[] => {
+    const cameras = Director().placedCameras();
+    if (!cameras.length) return [{ heading: 'This area has no placed cameras' }];
+    return cameras.map((placed) => ({ label: `Camera ${placed.id}`, hint: `${Math.round(placed.view.fov ?? KotOR.DEFAULT_FOV)}\u00b0 lens`, view: placed.view, run: () => run(placed) }));
+  };
+  /** The same for a placed camera clicked on the map. */
+  const placedOnMap = (placed: PlacedCamera, x: number, y: number) => {
+    if (busy) return;
+    const id = onlyOne(selection, 'keys');
+    openMenu(`Camera ${placed.id}`, cameraLocked && camera ? unlockEntries(camera) : [
+      { heading: `Placed camera ${placed.id}` },
+      { label: 'New shot from it', view: placed.view, run: () => addShot(undefined, false, placed) },
+      ...(id ? [{ label: `Use it for key ${keyNumber(id)}`, view: placed.view, run: () => updateKeyFromView(id, placed) }] : []),
+    ], x, y);
+  };
 
   /** Set when Save asked for a name first: committing the name then saves. */
   const saveAfterName = useRef(false);
@@ -1064,6 +1089,7 @@ export const MachinimaPanel: React.FC = () => {
     ...pasteEntry(t),
     { label: 'Shot from this view', hint: 'A new shot after the picked one, or at the end', shortcut: 'N', disabled: camera?.locked, run: () => addShot() },
     { label: 'Shot by the game\u2019s camera', hint: 'Filmed by the camera of play, or of a cutscene that runs', disabled: camera?.locked, run: () => addShot(undefined, true) },
+    { label: 'Shot from a placed camera', hint: 'Starts where one of the area\u2019s own cameras is', disabled: camera?.locked || busy, items: placedEntries((placed) => addShot(undefined, false, placed)) },
     'line',
     { heading: `Add at ${t.toFixed(2)} s` },
     { label: 'Key from this view', hint: 'A camera key where the camera is now', shortcut: t === liveT ? 'K' : undefined, disabled: camera?.locked, run: () => addKey(t) },
@@ -1155,6 +1181,7 @@ export const MachinimaPanel: React.FC = () => {
     const items = pick('keys', id);
     return [
       { label: 'Update from this view', hint: 'Take the position and aim the camera has now', run: () => updateKeyFromView(id) },
+      { label: 'Use a placed camera', hint: 'Take the view of one of the area\u2019s own cameras', disabled: busy, items: placedEntries((placed) => updateKeyFromView(id, placed)) },
       { label: 'Easing', items: EASES.map((e) => ({ label: e.label, hint: e.hint, checked: (KotOR.findKey(sequence, id)?.key.ease ?? 'linear') === e.id, run: () => editKey(id, { ease: e.id }) })) },
       'line',
       ...cutCopy(items),
@@ -1227,6 +1254,7 @@ export const MachinimaPanel: React.FC = () => {
         : track.kind === 'camera' ? [
           { label: shots.length ? 'New shot at the end' : 'New shot', hint: 'From where the camera is now', shortcut: 'N', run: () => addShot(shots.length - 1) },
           { label: 'Shot by the game\u2019s camera', hint: 'Filmed by the camera of play, or of a cutscene that runs', run: () => addShot(shots.length - 1, true) },
+          { label: 'Shot from a placed camera', hint: 'Starts where one of the area\u2019s own cameras is', disabled: busy, items: placedEntries((placed) => addShot(shots.length - 1, false, placed)) },
           ...pasteEntry(t), 'line', ...keyOptions,
         ] : [{ heading: `${titleOf(track)}, add at ${t.toFixed(2)} s` }, ...pasteEntry(t, track.id), ...clipItems(track.kind, t, track.id)], x, y);
     } else if (target.kind === 'ruler') openMenu('Timeline', rulerEntries(target.t), x, y);
@@ -1509,6 +1537,11 @@ export const MachinimaPanel: React.FC = () => {
                   <button type="button" className="mbtn mbtn-ghost mbtn-sm mgrow" onClick={() => updateKeyFromView(key.id)}
                     title="Fly the camera to a new spot, then take its position and aim">
                     <IconCamera size={12} /> Update from view
+                  </button>
+                  <button type="button" className="mbtn mbtn-ghost mbtn-sm mgrow" disabled={busy} aria-haspopup="menu"
+                    title="Take the view of one of the area’s own cameras"
+                    onClick={(e) => { const at = e.currentTarget.getBoundingClientRect(); openMenu('Placed cameras', placedEntries((placed) => updateKeyFromView(key.id, placed)), at.left, at.bottom + 4); }}>
+                    Placed camera
                   </button>
                 </div>
               </Section>
@@ -1954,6 +1987,7 @@ export const MachinimaPanel: React.FC = () => {
           onMoveKey={moveKeyOnMap}
           onTurnKey={turnKeyOnMap}
           onRaiseKey={raiseKeyOnMap}
+          onPickCamera={placedOnMap}
           disabled={busy || cameraLocked}
         />
         {!shownKeys.length && <p className="mmap-empty">Add a shot to see the camera path</p>}
@@ -1974,7 +2008,7 @@ export const MachinimaPanel: React.FC = () => {
         {mapCard}
         {dock}
         {capture}
-        {menu && <Menu key={menu.id} menu={menu} onClose={() => setMenu(null)} />}
+        {menu && <Menu key={menu.id} menu={menu} onClose={() => setMenu(null)} onPoint={(item) => Director().peek(item?.view ?? null)} />}
         <TagList tags={sceneTags} sequence={sequence} />
       </div>
       {toastStack}

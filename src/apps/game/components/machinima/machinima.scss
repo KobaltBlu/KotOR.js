@@ -1887,6 +1887,8 @@ $gutter: 176px; // GUTTER in Timeline.tsx
   max-width: 300px;
   max-height: calc(100vh - 16px);
   overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.18) transparent;
   padding: 5px;
   border-radius: 8px;
   border: 1px solid $line-strong;

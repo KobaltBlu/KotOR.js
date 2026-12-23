@@ -17,7 +17,7 @@ import { resolveScriptAnimationConstant } from "@engine/module/animation/resolve
 import { ModuleCreatureAnimState } from "@core/enums/module/ModuleCreatureAnimState";
 import {
   DEFAULT_FOV, newSequence, sequenceDuration, sequenceOptions, validateSequence,
-  type ActorClip, type ActorTrack, type AnimClip, type CameraKey, type Clip, type ClipType, type MachinimaSequence, type MarkEquipment, type New, type Vec3Tuple,
+  type ActorClip, type ActorTrack, type AnimClip, type CameraKey, type CameraShot, type Clip, type ClipType, type MachinimaSequence, type MarkEquipment, type New, type Vec3Tuple,
 } from "@engine/machinima/MachinimaSequence";
 import { CLIP_KIND, clipInSeconds, clipLength, defaultClip, isSpan } from "@engine/machinima/clips";
 import { focusLook, shotFocus } from "@engine/machinima/focus";
@@ -101,6 +101,9 @@ export interface PreviewOptions {
  * camera, or the sequence (held at a time, previewing or recording).
  */
 export type DirectorCameraMode = 'player' | 'fly' | 'sequence';
+
+/** A fixed camera of the area, and its view as a key. */
+export interface PlacedCamera { id: number; view: New<CameraKey> }
 
 export interface DirectorStatus {
   state: DirectorState;
@@ -230,16 +233,30 @@ export class MachinimaDirector {
   static viewKey(): New<CameraKey> {
     const camera = GameState.currentCamera as PerspectiveCamera | undefined;
     if (!camera) throw new Error('Machinima: no camera yet');
-    camera.updateMatrixWorld();
-    const pos = new Vector3().setFromMatrixPosition(camera.matrixWorld);
-    const quat = new Quaternion();
-    camera.matrixWorld.decompose(new Vector3(), quat, new Vector3());
-    return {
-      t: 0,
-      pos: [round(pos.x), round(pos.y), round(pos.z)],
-      look: { quat: [round(quat.x, 5), round(quat.y, 5), round(quat.z, 5), round(quat.w, 5)] },
-      fov: round(camera.fov ?? DEFAULT_FOV, 2),
-    };
+    return viewOf(camera);
+  }
+
+  /** The fixed cameras the area has for its conversations and cutscenes, by id. */
+  static placedCameras(): PlacedCamera[] {
+    const found = new Map<number, PlacedCamera>();
+    for (const { cameraID: id, perspectiveCamera: camera } of GameState.module?.area?.cameras ?? []) {
+      // The game takes the first of any that share an id.
+      if (camera && !found.has(id)) found.set(id, { id, view: viewOf(camera) });
+    }
+    return [...found.values()].sort((a, b) => a.id - b.id);
+  }
+
+  /** What `peek` shows, as a shot that holds it. */
+  private static peeked: CameraShot | null = null;
+
+  /** Show a view for now, without adding it to anything (null to stop). Does nothing while a take or preview runs. */
+  static peek(view: New<CameraKey> | null): void {
+    MachinimaDirector.peeked = view && { id: '', length: 1, keys: [{ ...view, id: '', t: 0 }] };
+    if (view) MachinimaDirector.hook();
+  }
+
+  private static get peeking(): boolean {
+    return !!MachinimaDirector.peeked && (MachinimaDirector.state === 'idle' || MachinimaDirector.state === 'scrub');
   }
 
   /** The loaded sequence, about to be edited (a new one when there is none). */
@@ -281,10 +298,9 @@ export class MachinimaDirector {
   /**
    * Add a shot that holds the view, after shot `after` (default the last),
    * and move the playhead to its start. With `game` the game's own camera
-   * films it instead. Returns its id.
+   * films it instead, and with a `view` it holds that one. Returns its id.
    */
-  static addShotFromView(after?: number, length?: number, game = false): string {
-    const view = game ? null : MachinimaDirector.viewKey();
+  static addShotFromView(after?: number, length?: number, game = false, view: New<CameraKey> | null = game ? null : MachinimaDirector.viewKey()): string {
     const sequence = MachinimaDirector.toEdit();
     const shot = addShot(sequence, view, after, length);
     MachinimaDirector.t = shotRanges(sequence).find((s) => s.id === shot.id)!.start;
@@ -331,12 +347,16 @@ export class MachinimaDirector {
     return { key, replaced };
   }
 
-  /** Give a key the position, aim and lens of the view; its time, easing and roll stay. */
-  static updateKeyFromView(id: string): CameraKey {
-    const view = MachinimaDirector.viewKey();
+  /**
+   * Give a key the position, aim and lens of the view; its time, easing and
+   * roll stay. With a `view` of its own it matches that exactly, so its roll goes.
+   */
+  static updateKeyFromView(id: string, view?: New<CameraKey>): CameraKey {
+    const seen = view ?? MachinimaDirector.viewKey();
     const key = findKey(MachinimaDirector.toEdit(), id)?.key;
     if (!key) throw new Error('Machinima: no such key');
-    takeView(key, view);
+    takeView(key, seen);
+    if (view) delete key.roll;
     MachinimaDirector.notify();
     return key;
   }
@@ -1107,6 +1127,7 @@ export class MachinimaDirector {
 
   /** The director places the camera now (not in a shot the game films). */
   private static drivesCamera(): boolean {
+    if (MachinimaDirector.peeking) return true;
     const state = MachinimaDirector.state;
     if (state !== 'playing' && state !== 'preview' && state !== 'scrub') return false;
     const shot = shotViews(MachinimaDirector.sequence, MachinimaDirector.t)?.main.range.shot;
@@ -1116,6 +1137,7 @@ export class MachinimaDirector {
   /** The shot a transition shows under the one on screen now, if any. */
   private static shotUnder(): ShotView | undefined {
     const state = MachinimaDirector.state;
+    if (MachinimaDirector.peeking) return undefined;
     if (state !== 'playing' && state !== 'preview' && state !== 'scrub') return undefined;
     return shotViews(MachinimaDirector.sequence, MachinimaDirector.t)?.under;
   }
@@ -1152,11 +1174,12 @@ export class MachinimaDirector {
   /** Put the director's camera at the sequence's pose for `t` and make it the current camera. */
   private static placeCamera(): boolean {
     const sequence = MachinimaDirector.sequence;
-    if (!sequence || !GameState.module?.area) return false;
+    const peeked = MachinimaDirector.peeking ? MachinimaDirector.peeked : null;
+    if ((!sequence && !peeked) || !GameState.module?.area) return false;
     if (GameState.Mode !== EngineMode.INGAME && GameState.Mode !== EngineMode.FREELOOK) return false;
-    const view = shotViews(sequence, MachinimaDirector.t)?.main;
+    const view = peeked ? { range: { shot: peeked }, into: 0 } : shotViews(sequence, MachinimaDirector.t)?.main;
     const camera = MachinimaDirector.camera;
-    if (!view || !MachinimaDirector.poseCamera(camera, sequence, view)) return false;
+    if (!view || !MachinimaDirector.poseCamera(camera, sequence ?? {}, view)) return false;
 
     GameState.currentCamera = camera;
     MachinimaDirector.driving = true;
@@ -1168,7 +1191,7 @@ export class MachinimaDirector {
   }
 
   /** Put a camera where a shot has it; false when the game films the shot. */
-  private static poseCamera(camera: PerspectiveCamera, sequence: MachinimaSequence, view: ShotView): boolean {
+  private static poseCamera(camera: PerspectiveCamera, sequence: Pick<MachinimaSequence, 'interp' | 'near' | 'far'>, view: { range: Pick<ShotView['range'], 'shot'>; into: number }): boolean {
     const pose = evaluateShot(sequence, view.range.shot, view.into, MachinimaDirector.resolveTag, MachinimaDirector.pose);
     if (!pose) return false;
     camera.position.copy(pose.position);
@@ -1211,7 +1234,7 @@ export class MachinimaDirector {
   static readonly transitionNow = (): ShotTransitionFrame | null => {
     const state = MachinimaDirector.state;
     const sequence = MachinimaDirector.sequence;
-    if (!sequence || (state !== 'playing' && state !== 'preview' && state !== 'scrub')) return null;
+    if (!sequence || MachinimaDirector.peeking || (state !== 'playing' && state !== 'preview' && state !== 'scrub')) return null;
     const views = shotViews(sequence, MachinimaDirector.t);
     const transition = views?.transition;
     if (!views || !transition) return null;
@@ -1277,7 +1300,7 @@ export class MachinimaDirector {
   static readonly focusNow = (view: { readonly elements: ArrayLike<number> }): DepthOfFieldState | null => {
     if (MachinimaDirector.state === 'idle' && !MachinimaDirector.liveFocusOn) return null;
     const shown = shotViews(MachinimaDirector.sequence, MachinimaDirector.t)?.main;
-    return MachinimaDirector.focusOf(shown, view);
+    return MachinimaDirector.focusOf(MachinimaDirector.peeking ? undefined : shown, view);
   };
 
   private static focusOf(shown: ShotView | undefined, view: { readonly elements: ArrayLike<number> }): DepthOfFieldState | null {
@@ -1723,6 +1746,20 @@ export class MachinimaDirector {
 
 /** Two key times closer than this are the same time (times are kept to the millisecond). */
 const KEY_TIME_EPSILON = 0.0005;
+
+/** What a camera sees, as a key. */
+function viewOf(camera: PerspectiveCamera): New<CameraKey> {
+  camera.updateMatrixWorld();
+  const pos = new Vector3();
+  const quat = new Quaternion();
+  camera.matrixWorld.decompose(pos, quat, new Vector3());
+  return {
+    t: 0,
+    pos: [round(pos.x), round(pos.y), round(pos.z)],
+    look: { quat: [round(quat.x, 5), round(quat.y, 5), round(quat.z, 5), round(quat.w, 5)] },
+    fov: round(camera.fov ?? DEFAULT_FOV, 2),
+  };
+}
 
 function takeView(key: CameraKey, view: New<CameraKey>): void {
   key.pos = view.pos;

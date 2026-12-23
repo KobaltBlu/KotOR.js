@@ -1,4 +1,5 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
+import type { CameraKey, New } from "@apps/game/KotOR";
 import { IconCheck, IconChevron } from "./icons";
 
 /**
@@ -17,6 +18,8 @@ export interface MenuItem {
   /** One of a set of choices, and whether it is the one in use. */
   checked?: boolean;
   run?: () => void;
+  /** For whoever opened the menu, while this item is pointed at. */
+  view?: New<CameraKey>;
   items?: MenuEntry[];
 }
 export type MenuEntry = MenuItem | { heading: string } | 'line';
@@ -47,10 +50,11 @@ const MenuList: React.FC<{
   /** The item whose submenu is open. */
   openIndex?: number;
   onPick: (item: MenuItem) => void;
+  onPoint: (item: MenuItem) => void;
   onSub?: (index: number | null, row: DOMRect | null, keyboard: boolean, wait: boolean) => void;
   onBack?: () => void;
   onEnter?: () => void;
-}> = ({ label, entries, place, focus, openIndex, onPick, onSub, onBack, onEnter }) => {
+}> = ({ label, entries, place, focus, openIndex, onPick, onPoint, onSub, onBack, onEnter }) => {
   const ref = useRef<HTMLDivElement>(null);
   const [at, setAt] = useState<{ left: number; top: number } | null>(null);
   useLayoutEffect(() => { const el = ref.current!; setAt(place(el.offsetWidth, el.offsetHeight)); }, []);
@@ -83,6 +87,7 @@ const MenuList: React.FC<{
             aria-haspopup={entry.items ? 'menu' : undefined} aria-expanded={entry.items ? openIndex === i : undefined}
             className={`mmenu-item${entry.danger ? ' is-danger' : ''}${openIndex === i ? ' is-open' : ''}`}
             data-index={i} data-sub={entry.items ? 1 : undefined} title={entry.hint} disabled={entry.disabled}
+            onFocus={() => onPoint(entry)}
             onPointerEnter={(e) => { e.currentTarget.focus({ preventScroll: true }); onSub?.(entry.items ? i : null, e.currentTarget.getBoundingClientRect(), false, true); }}
             onClick={(e) => { if (entry.items) onSub?.(i, e.currentTarget.getBoundingClientRect(), e.detail === 0, false); else onPick(entry); }}>
             {choice && <span className="mmenu-check">{entry.checked && <IconCheck size={12} />}</span>}
@@ -96,7 +101,12 @@ const MenuList: React.FC<{
   );
 };
 
-export const Menu: React.FC<{ menu: OpenMenu; onClose: () => void }> = ({ menu, onClose }) => {
+export const Menu: React.FC<{
+  menu: OpenMenu;
+  onClose: () => void;
+  /** The item pointed at, or null once the menu is gone. */
+  onPoint?: (item: MenuItem | null) => void;
+}> = ({ menu, onClose, onPoint }) => {
   const box = useRef<HTMLDivElement>(null);
   /** Where the focus was, to give it back. */
   const before = useRef(document.activeElement as HTMLElement | null);
@@ -109,6 +119,9 @@ export const Menu: React.FC<{ menu: OpenMenu; onClose: () => void }> = ({ menu, 
   };
   const closeRef = useRef(close);
   closeRef.current = close;
+  const point = useRef(onPoint);
+  point.current = onPoint;
+  useEffect(() => () => point.current?.(null), []);
 
   useEffect(() => {
     const onPress = (e: PointerEvent) => { if (!box.current?.contains(e.target as Node)) closeRef.current(false); };
@@ -133,7 +146,7 @@ export const Menu: React.FC<{ menu: OpenMenu; onClose: () => void }> = ({ menu, 
     };
   }, []);
 
-  const onPick = (item: MenuItem) => { close(true); item.run?.(); };
+  const onPick = (item: MenuItem) => { onPoint?.(null); close(true); item.run?.(); };
   const onSub = (index: number | null, row: DOMRect | null, keyboard: boolean, wait: boolean) => {
     window.clearTimeout(timer.current);
     const open = () => setSub(index === null || !row ? null : { index, row, keyboard });
@@ -144,13 +157,13 @@ export const Menu: React.FC<{ menu: OpenMenu; onClose: () => void }> = ({ menu, 
   const parent = sub ? menu.entries[sub.index] as MenuItem : null;
   return (
     <div ref={box} onKeyDown={(e) => e.stopPropagation()} onKeyUp={(e) => e.stopPropagation()}>
-      <MenuList label={menu.label} entries={menu.entries} focus openIndex={sub?.index} onPick={onPick} onSub={onSub}
+      <MenuList label={menu.label} entries={menu.entries} focus openIndex={sub?.index} onPick={onPick} onPoint={(item) => onPoint?.(item)} onSub={onSub}
         place={(w, h) => ({
           left: Math.max(MARGIN, Math.min(menu.x, window.innerWidth - w - MARGIN)),
           top: Math.max(MARGIN, menu.above || menu.y + h > window.innerHeight - MARGIN ? menu.y - h : menu.y),
         })} />
       {sub && parent?.items && (
-        <MenuList key={sub.index} label={parent.label} entries={parent.items} focus={sub.keyboard} onPick={onPick}
+        <MenuList key={sub.index} label={parent.label} entries={parent.items} focus={sub.keyboard} onPick={onPick} onPoint={(item) => onPoint?.(item)}
           onEnter={() => window.clearTimeout(timer.current)}
           onBack={() => { setSub(null); box.current?.querySelector<HTMLElement>(`[data-index="${sub.index}"]`)?.focus(); }}
           place={(w, h) => ({

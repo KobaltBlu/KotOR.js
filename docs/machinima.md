@@ -33,6 +33,7 @@ For how to direct, shoot, edit and review footage with these tools, see the prod
 - **Shots** play end to end, with no gaps, and the take ends with the last one:
   - A shot needs only one key: the camera holds that view for the shot's length. More keys make it move; it holds still before the first and after the last.
   - Click a shot to select it. The inspector has its **name**, its **length**, who films it, how its movement eases, what it is aimed at and its focus.
+  - **Add > Shot from a placed camera** starts a shot where one of the area's own cameras is: the fixed ones its conversations and cutscenes use, by their numbers. Pointing at one in the list shows what it sees. The shot is a copy of its position, angle and lens, so add keys to move off from there. A key can take the view of one too (right-click it, or **Placed camera** in the inspector).
   - **Filmed by: Game camera** hands the shot to the game: the chase camera follows play, and a conversation or cutscene shows with its own camera. Such shots can be mixed with your own. The keys a shot had are kept, unused.
   - **Aim** keeps the camera on someone for the whole shot. With it off, each key looks its own way: fixed, at an object, or at a point.
   - **Focus** can be the sequence's, everything sharp, or the shot's own; a key can have its own too, and the camera pulls from one to the next.
@@ -94,6 +95,7 @@ For how to direct, shoot, edit and review footage with these tools, see the prod
   - the camera path, dashed where it cuts
   - each key with where it looks
   - the camera at the playhead (blue) and the camera on screen now (green)
+  - the area's own cameras, as grey numbered squares: click one for a new shot from it, or to use it for the selected key
   - the party, with the controlled character in white
   Click a key to hold the camera on it, or drag it to move it across the floor; its height stays. The scale on its right has every key at its height, beside a person and the floor under them: drag one up or down to raise or lower the camera there (**Shift** for fine steps, or the arrow keys), or type **Z (height)** in the inspector, which also shows how far above the floor it is. Drag the white handle at the tip of the selected key's view to turn it; its tilt and roll stay, and a key aimed at an object can't be turned. The game view follows while you drag. The wheel zooms, dragging pans and a double-click fits the view. A drag undoes as one step.
 - Every room is drawn while flying, not just the ones the player's room can see, so the fly camera can leave the player behind.
@@ -282,12 +284,14 @@ When a take ends, the time scale, HUD and output size go back to how they were b
 | Call | Does |
 |---|---|
 | `create(name)` | New empty sequence |
-| `addShotFromView(after?, length?, game?)` | Add a shot of the current view (or one the game films) after shot `after` (default the last), 3 seconds long. Returns its id |
+| `addShotFromView(after?, length?, game?, view?)` | Add a shot of the current view (or one the game films, or one that holds `view`) after shot `after` (default the last), 3 seconds long. Returns its id |
 | `load(sequenceOrJson)` | Validate and load. Throws with every problem listed |
 | `edit(s => { ... })` | Change the open sequence in place |
 | `keyFromView(t?, ease?)` | Add a key from the current camera, in the shot at its time. The last shot grows to reach one past the end |
 | `addKeyAtPlayhead(time?)` | Add a key from the current camera at the playhead (as **K** does); returns `{ key, replaced }` |
-| `updateKeyFromView(id)` | Give a key the current camera's position, aim and lens |
+| `updateKeyFromView(id, view?)` | Give a key the current camera's position, aim and lens, or those of `view` |
+| `placedCameras()` | The area's own cameras: each `id`, and its `view` as a key for `addShotFromView` and `updateKeyFromView` |
+| `peek(view)` | Show a view in the game for now, without adding it (`null` to stop) |
 | `setMarkFromPlayer()` / `placeOnMark()` | Store or restore the start mark |
 | `addClip(type, t?, on?)` | Add a clip at a time (default the playhead) on a track, by id (default one of its kind, or the controlled character's). Returns its id |
 | `placeClip(clip, on?)` | Add a clip you made yourself. Returns its id |

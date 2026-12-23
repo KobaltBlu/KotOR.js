@@ -1,13 +1,14 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import * as KotOR from "@apps/game/KotOR";
-import type { MachinimaSequence, PlanBounds, PlanSegment, PlanView } from "@apps/game/KotOR";
+import type { MachinimaSequence, PlacedCamera, PlanBounds, PlanSegment, PlanView } from "@apps/game/KotOR";
 import { HeightScale } from "./HeightScale";
 
 
 /**
  * The camera's path from above: the walkable floor, the path the camera
  * flies, each key and where it looks, the camera at the playhead, the camera
- * on screen now, and the party. North (+y) is up.
+ * on screen now, the cameras the area has of its own, and the party. North
+ * (+y) is up.
  *
  * Click a key to select it and hold the camera there; drag it to move it
  * (the scale beside the map has its height), or drag the handle at the tip of
@@ -31,6 +32,8 @@ const COLORS = {
   party: '#c592f0',
   leader: '#ebe7df',
   text: '#a3a7b0',
+  placed: '#8c93a3',
+  placedInk: '#14171c',
 };
 
 const KEY_RADIUS = 8;
@@ -61,6 +64,8 @@ export interface PathMapProps {
   onTurnKey: (id: string, heading: number) => void;
   /** A key raised or lowered to a height; called while dragging. */
   onRaiseKey: (id: string, z: number, drag?: number) => void;
+  /** One of the area's own cameras was clicked, at this spot in the window. */
+  onPickCamera: (camera: PlacedCamera, x: number, y: number) => void;
   /** The camera track is locked, or something plays. */
   disabled?: boolean;
 }
@@ -75,12 +80,12 @@ function wedge(ctx: CanvasRenderingContext2D, sx: number, sy: number, heading: n
   ctx.closePath();
 }
 
-export const PathMap: React.FC<PathMapProps> = ({ sequence, revision, time, picked, holding, onSelectKey, onMoveKey, onTurnKey, onRaiseKey, disabled }) => {
+export const PathMap: React.FC<PathMapProps> = ({ sequence, revision, time, picked, holding, onSelectKey, onMoveKey, onTurnKey, onRaiseKey, onPickCamera, disabled }) => {
   const [tall, setTall] = useState(0);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const view = useRef<View | null>(null);
   const size = useRef({ width: 0, height: 0 });
-  const drag = useRef<{ kind: 'pan' | 'key' | 'turn'; keyId?: string; startX: number; startY: number; moved: boolean; viewX: number; viewY: number } | null>(null);
+  const drag = useRef<{ kind: 'pan' | 'key' | 'turn'; keyId?: string; placed?: PlacedCamera; startX: number; startY: number; moved: boolean; viewX: number; viewY: number } | null>(null);
   const path = useRef<{ revision: number; segments: PlanSegment[] }>({ revision: -1, segments: [] });
   const floor = useRef<{ data: Float32Array | null; path: Path2D | null }>({ data: null, path: null });
   /** What the view was last framed for: a new area, sequence or first key frames it again. */
@@ -192,6 +197,25 @@ export const PathMap: React.FC<PathMapProps> = ({ sequence, revision, time, pick
       ctx.stroke();
     }
     ctx.setLineDash([]);
+
+    // The area's own cameras, under everything of the sequence's.
+    ctx.font = '600 9px Inter, "Segoe UI", system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    for (const { id, view: seen } of Director().placedCameras()) {
+      const [sx, sy] = toScreen(v, seen.pos[0], seen.pos[1]);
+      const heading = KotOR.keyHeading(seen);
+      if (heading !== undefined) {
+        wedge(ctx, sx, sy, heading, Director().planFov(seen.fov), WEDGE - 6);
+        ctx.fillStyle = 'rgba(140, 147, 163, 0.16)';
+        ctx.fill();
+      }
+      const wide = Math.max(14, ctx.measureText(String(id)).width + 6);
+      ctx.fillStyle = COLORS.placed;
+      ctx.fillRect(sx - wide / 2, sy - 6, wide, 12);
+      ctx.fillStyle = COLORS.placedInk;
+      ctx.fillText(String(id), sx, sy + 0.5);
+    }
 
     // Party.
     for (const m of Director().planParty()) {
@@ -332,6 +356,16 @@ export const PathMap: React.FC<PathMapProps> = ({ sequence, revision, time, pick
     return best;
   };
 
+  const placedAt = (sx: number, sy: number): PlacedCamera | undefined => {
+    const v = view.current;
+    if (!v) return undefined;
+    // Topmost (last drawn) first.
+    return Director().placedCameras().reverse().find(({ view: seen }) => {
+      const [x, y] = toScreen(v, seen.pos[0], seen.pos[1]);
+      return Math.hypot(x - sx, y - sy) < HIT_RADIUS;
+    });
+  };
+
   const local = (e: React.PointerEvent) => {
     const rect = canvasRef.current!.getBoundingClientRect();
     return [e.clientX - rect.left, e.clientY - rect.top];
@@ -345,7 +379,7 @@ export const PathMap: React.FC<PathMapProps> = ({ sequence, revision, time, pick
     const onHandle = !!handle && Math.hypot(handle.x - sx, handle.y - sy) < HIT_RADIUS;
     const keyId = onHandle ? handle!.keyId : keyAt(sx, sy);
     try { (e.target as Element).setPointerCapture(e.pointerId); } catch { /* no live pointer (a synthetic event) */ }
-    drag.current = { kind: onHandle ? 'turn' : keyId ? 'key' : 'pan', keyId, startX: sx, startY: sy, moved: false, viewX: view.current.x, viewY: view.current.y };
+    drag.current = { kind: onHandle ? 'turn' : keyId ? 'key' : 'pan', keyId, placed: keyId ? undefined : placedAt(sx, sy), startX: sx, startY: sy, moved: false, viewX: view.current.x, viewY: view.current.y };
     if (keyId) onSelectKey(keyId);
   };
 
@@ -357,7 +391,7 @@ export const PathMap: React.FC<PathMapProps> = ({ sequence, revision, time, pick
         const [sx, sy] = local(e);
         const handle = handleOf(view.current!);
         const onHandle = !!handle && Math.hypot(handle.x - sx, handle.y - sy) < HIT_RADIUS;
-        canvasRef.current.style.cursor = onHandle ? 'crosshair' : keyAt(sx, sy) ? 'grab' : 'default';
+        canvasRef.current.style.cursor = onHandle ? 'crosshair' : keyAt(sx, sy) ? 'grab' : placedAt(sx, sy) ? 'pointer' : 'default';
       }
       return;
     }
@@ -378,7 +412,9 @@ export const PathMap: React.FC<PathMapProps> = ({ sequence, revision, time, pick
   };
 
   const onPointerUp = (e: React.PointerEvent) => {
+    const d = drag.current;
     drag.current = null;
+    if (d?.placed && !d.moved && e.type === 'pointerup') onPickCamera(d.placed, e.clientX, e.clientY);
     try { (e.target as Element).releasePointerCapture?.(e.pointerId); } catch { /* not captured */ }
   };
 
