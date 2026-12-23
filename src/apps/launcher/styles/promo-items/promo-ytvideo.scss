@@ -2,15 +2,14 @@
 /* YOUTUBE VIDEO ELEMENT */
 
 .promo-element.ytvideo {
-  height: 250px;
   position: relative;
 }
 
 .promo-element.ytvideo img {
   display: block;
-  width: auto;
-  height: 250px;
-  max-width: none;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
 }
 
 .promo-element.ytvideo:hover:after {
@@ -26,7 +25,7 @@
   pointer-events: none;
 }
 
-@media (max-width: 900px) {
+@include compact {
   .promo-element.ytvideo {
     width: var(--promo-tile-width, 100%);
     height: 100%;

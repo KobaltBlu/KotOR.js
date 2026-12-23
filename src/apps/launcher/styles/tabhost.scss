@@ -4,14 +4,14 @@
 ul.top-nav {
   list-style: none;
   position: absolute;
-  line-height: 80px;
+  line-height: var(--bar);
   -webkit-app-region: no-drag;
 }
 
 li.tab-btn {
   float: left;
   color: rgba(255,255,255,0.75);
-  height: 80px;
+  height: var(--bar);
 }
 
 li.tab-btn:hover {
@@ -27,17 +27,17 @@ li.tab-btn.selected {
 li.tab-btn a {
   color: white;
   font-family: sans-serif;
-  font-size: 18pt;
+  font-size: calc(24 * var(--u));
   text-decoration: none;
-  padding: 0 20px;
+  padding: 0 calc(20 * var(--u));
   display: block;
 }
 
 li.tab-btn.nav-logo img {
-  height: 40px;
-  margin-top: 25px;
-  margin-left: 20px;
-  margin-right: 20px;
+  height: calc(40 * var(--u));
+  margin-top: calc(25 * var(--u));
+  margin-left: calc(20 * var(--u));
+  margin-right: calc(20 * var(--u));
 }
 
 li.tab-btn.profiles-drawer-toggle {
@@ -57,14 +57,14 @@ li.tab-btn.profiles-drawer-toggle {
 
 .tab-host {
   position: absolute;
-  top: 80px;
+  top: var(--bar);
   left: 0;
   right: 0;
   bottom:0;
 }
 
 .discord_widget_open .tab-host {
-  right: 280px;
+  right: var(--discord);
 }
 
 .tab-host .tab {
@@ -87,7 +87,7 @@ li.tab-btn.profiles-drawer-toggle {
   background: black;
 }
 
-@media (max-width: 900px) {
+@include compact {
   ul.top-nav {
     position: relative;
     display: flex;
@@ -101,6 +101,7 @@ li.tab-btn.profiles-drawer-toggle {
     overflow-x: auto;
     overflow-y: hidden;
     -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
   }
 
   li.tab-btn {
@@ -117,8 +118,8 @@ li.tab-btn.profiles-drawer-toggle {
   }
 
   li.tab-btn a {
-    font-size: 14px;
-    padding: 0 10px;
+    font-size: 15px;
+    padding: 0 12px;
     white-space: nowrap;
   }
 
@@ -142,7 +143,7 @@ li.tab-btn.profiles-drawer-toggle {
     left: 0;
     right: 0;
     bottom: auto;
-    min-height: calc(100vh - 56px);
+    min-height: var(--fill);
   }
 
   .discord_widget_open .tab-host {
@@ -155,18 +156,22 @@ li.tab-btn.profiles-drawer-toggle {
     left: auto;
     right: auto;
     bottom: auto;
-    min-height: calc(100vh - 56px);
+    min-height: var(--fill);
   }
 }
 
 @media (max-width: 480px) {
+  // The bar has to hold every tab.
   li.tab-btn a {
-    font-size: 12px;
-    padding: 0 8px;
+    font-size: 14px;
+    padding: 0 9px;
   }
 
-  li.tab-btn.nav-logo img {
-    height: 24px;
-    margin-right: 4px;
+  li.tab-btn.nav-logo {
+    display: none;
+  }
+
+  li.tab-btn.discord-toggle {
+    padding: 0;
   }
 }

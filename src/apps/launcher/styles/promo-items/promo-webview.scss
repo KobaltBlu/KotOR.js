@@ -3,8 +3,6 @@
 
 .promo-element.webview {
   white-space: nowrap;
-  width: 446px;
-  height: 250px;
   iframe {
     display: block;
     float: none;
@@ -14,7 +12,7 @@
   }
 }
 
-@media (max-width: 900px) {
+@include compact {
   .promo-element.webview {
     width: var(--promo-tile-width, 100%);
     height: 100%;

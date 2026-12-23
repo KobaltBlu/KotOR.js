@@ -1,5 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
+import { FLIGHT_SHIP_HEIGHT } from "@apps/launcher/scene/flightShader";
 import { PlanetRenderer, ShipBox } from "@apps/launcher/scene/PlanetRenderer";
+import { nearerGrowth, placePlanet } from "@apps/launcher/scene/planetShader";
 
 export type PlanetSceneName = 'taris' | 'malachor';
 
@@ -7,10 +9,63 @@ const SCENE_INDEX: Record<PlanetSceneName, number> = { taris: 0, malachor: 1 };
 const ARRIVAL_MS = 1300;
 /** What moves after the arrival is slow, so it needs few frames. */
 const LIVING_FRAME_MS = 1000 / 30;
-/** The ship is in place this long after the planet, and then opens fire. */
+/** The ship opens fire this long after the arrival. */
 const FIRST_SHOT_SECONDS = 0.8;
+/** The orbiting ship's distance from the viewer, against the planet's. */
+const ORBIT_DEPTH = 0.55;
 /** A moment of the attack to show people who want no movement. */
 const STILL_ATTACK_SECONDS = 21.2;
+/** The arrival waits for its ship, so that it is there from the start, but not longer than this. */
+const PICTURE_WAIT_MS = 2000;
+
+const PICTURES: Record<PlanetSceneName, string[]> = {
+  taris: ['./images/sith-capital-ship.webp'],
+  malachor: ['./images/ebon-hawk.webp', './images/ebon-hawk-exhaust.webp'],
+};
+const pictures = new Map<string, Promise<HTMLImageElement | undefined>>();
+
+/** A scene's pictures, ready to draw. One that fails to load is undefined, and is tried again next time. */
+function loadPictures(scene: PlanetSceneName){
+  return Promise.all(PICTURES[scene].map((url) => {
+    let picture = pictures.get(url);
+    if(!picture){
+      const image = new Image();
+      image.src = url;
+      picture = image.decode().then(() => image, (): undefined => { pictures.delete(url); });
+      pictures.set(url, picture);
+    }
+    return picture;
+  }));
+}
+
+/** One pixel of the 1280x720 design the page is laid out from: --u in launcher.scss. */
+function layoutUnit(width: number, height: number): number {
+  return 0.35 + 0.65 * Math.min(width / 1280, height / 720);
+}
+
+/** Where the Ebon Hawk flies, in the units of width and height, `seconds` after the arrival. */
+function placeFlight(width: number, height: number, density: number, seconds: number): { box: ShipBox; turn: number } {
+  const planet = placePlanet(width, height);
+  const upright = width < height;
+  const unit = layoutUnit(width / density, height / density) * density;
+  const size = upright ? width * 0.62 : planet.radius;
+  const tall = size * FLIGHT_SHIP_HEIGHT;
+  // Clear of the menu on the left and the trailer above. Upright screens have room only below the planet.
+  const left = upright ? width * 0.24 : Math.max(330 * unit, planet.x - planet.radius * 0.85 - size / 2);
+  const top = upright ? height * 0.60 : Math.min(Math.max(height * 0.46, 478 * unit), height * 0.96 - tall);
+
+  // It holds its place and drifts no more than the rubble does; the shaders show its speed. The engines make it tremble.
+  const tremble = size * 0.0007 * (Math.sin(seconds * 23) + Math.sin(seconds * 37));
+  return {
+    box: {
+      left: left + size * 0.008 * Math.sin(seconds * 0.31),
+      top: top + size * 0.012 * Math.sin(seconds * 0.47) + tremble,
+      width: size,
+      height: tall,
+    },
+    turn: 0.012 * Math.sin(seconds * 0.38),
+  };
+}
 
 /** Building the shaders takes a moment, so a canvas keeps its renderer between scenes. */
 const renderers = new WeakMap<WebGL2RenderingContext, PlanetRenderer>();
@@ -26,16 +81,17 @@ function getRenderer(gl: WebGL2RenderingContext): PlanetRenderer {
 
 /**
  * A game's backdrop: the stars streak past, the planet arrives, and from then on
- * only its glow and what floats around it move, slowly. Over Taris a ship then
- * opens fire. Without WebGL the canvas
- * stays empty and the gradient behind it shows.
+ * only its glow and what floats around it move, slowly. Taris arrives with a
+ * ship in orbit, which then opens fire. The Ebon Hawk flies to
+ * Malachor, held in place while the dust rushes past it. Without WebGL the canvas stays empty and the gradient behind it
+ * shows.
  *
  * Keep it mounted for apps without a scene: it hides, and is ready when needed.
  */
 export const PlanetScene = function({ scene }: { scene?: PlanetSceneName }){
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const shipRef = useRef<HTMLImageElement>(null);
-  const [arriving, setArriving] = useState(false);
+  const [stage, setStage] = useState<'' | 'arriving' | 'arrived'>('');
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -49,6 +105,24 @@ export const PlanetScene = function({ scene }: { scene?: PlanetSceneName }){
     let arrived = false;
     let seconds = 0;
     let ship: ShipBox | undefined;
+    let picturesReady = false;
+    let left = false;
+
+    // The other scene's pictures follow, so switching to it does not wait for them.
+    const wait = setTimeout(() => { picturesReady = true; }, PICTURE_WAIT_MS);
+    loadPictures(scene).then(() => {
+      picturesReady = true;
+      if(left) return;
+      for(const other of Object.keys(PICTURES) as PlanetSceneName[]) loadPictures(other);
+    });
+    const takePictures = async () => {
+      if(scene !== 'malachor') return;
+      const [hawk, exhaust] = await loadPictures(scene);
+      if(left || !hawk || !exhaust || gl.isContextLost()) return;
+      renderer.setFlightPictures(hawk, exhaust);
+      if(arrived) drawLiving();
+    };
+    takePictures();
 
     const resize = (density: number) => {
       const width = Math.max(1, Math.round(canvas.clientWidth * density));
@@ -59,8 +133,24 @@ export const PlanetScene = function({ scene }: { scene?: PlanetSceneName }){
       }
     };
 
+    const drawFlight = (sinceArrival: number, burning: number) => {
+      if(scene !== 'malachor') return;
+      const { box, turn } = placeFlight(canvas.width, canvas.height, canvas.width / canvas.clientWidth, sinceArrival);
+      renderer.fly(box, turn, burning);
+    };
+
+    // In orbit already: on the way in the ship spreads from the planet's centre, but faster than the planet, being nearer.
+    const holdOrbit = (arrival: number) => {
+      const image = shipRef.current;
+      if(!image) return;
+      const planet = placePlanet(canvas.clientWidth, canvas.clientHeight);
+      image.style.transformOrigin = arrival < 1 ? `${planet.x - image.offsetLeft}px ${planet.y - image.offsetTop}px` : '';
+      image.style.transform = arrival < 1 ? `scale(${nearerGrowth(arrival, ORBIT_DEPTH)})` : '';
+    };
+
     const drawLiving = () => {
       renderer.live(index, seconds);
+      drawFlight(seconds, seconds + ARRIVAL_MS / 1000);
       if(ship) renderer.bombard(ship, still ? STILL_ATTACK_SECONDS : seconds - FIRST_SHOT_SECONDS);
     };
 
@@ -87,22 +177,27 @@ export const PlanetScene = function({ scene }: { scene?: PlanetSceneName }){
 
     let start: number | undefined;
     const arrive = (now: number) => {
-      if(!renderer.isReady()){
+      if(!renderer.isReady() || !picturesReady){
         frame = requestAnimationFrame(arrive);
         return;
       }
       if(start === undefined){
         start = now;
-        setArriving(true);
+        setStage('arriving');
       }
       const t = still ? 1 : Math.min(1, (now - start) / ARRIVAL_MS);
       if(t < 1){
         resize(1);
-        renderer.arrive(index, 1 - Math.pow(1 - t, 3));
+        const arrival = 1 - Math.pow(1 - t, 3);
+        renderer.arrive(index, arrival);
+        holdOrbit(arrival);
+        drawFlight(0, (now - start) / 1000);
         frame = requestAnimationFrame(arrive);
         return;
       }
       arrived = true;
+      holdOrbit(1);
+      setStage('arrived');
       settle();
       if(!still) frame = requestAnimationFrame(live);
     };
@@ -124,6 +219,7 @@ export const PlanetScene = function({ scene }: { scene?: PlanetSceneName }){
     const onRestored = () => {
       renderers.delete(gl);
       renderer = getRenderer(gl);
+      takePictures();
       cancelAnimationFrame(frame);
       arrived = false;
       start = undefined;
@@ -136,7 +232,9 @@ export const PlanetScene = function({ scene }: { scene?: PlanetSceneName }){
 
     return () => {
       cancelAnimationFrame(frame);
-      setArriving(false);
+      clearTimeout(wait);
+      left = true;
+      setStage('');
       renderer.forget();
       resizeObserver.disconnect();
       canvas.removeEventListener('webglcontextlost', onLost);
@@ -146,6 +244,6 @@ export const PlanetScene = function({ scene }: { scene?: PlanetSceneName }){
 
   return <>
     <canvas ref={canvasRef} className={`planet-scene ${scene ?? ''}`} hidden={!scene} aria-hidden="true"></canvas>
-    {scene === 'taris' && <img ref={shipRef} className={`orbiting-ship ${arriving ? 'arriving' : ''}`} src="./images/sith-capital-ship.webp" width={1400} height={497} alt="" />}
+    {scene === 'taris' && <img ref={shipRef} className={`orbiting-ship ${stage}`} src={PICTURES.taris[0]} width={1400} height={497} alt="" />}
   </>;
 };

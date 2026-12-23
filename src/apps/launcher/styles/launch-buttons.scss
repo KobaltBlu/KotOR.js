@@ -1,29 +1,34 @@
 
-.launch-btns {
-  position: absolute;
-  bottom: 25px;
-  left: 25px;
+.launch-btns, .launch-select {
+  margin-top: auto;
+  padding-top: calc(10 * var(--u));
+  margin-left: calc(25 * var(--u));
+}
+
+.launch-select + .launch-btns {
+  margin-top: 0;
 }
 
 a.btn-launch, a.btn-launch-executable {
   position: relative;
-  min-width: 150px;
-  height: 50px;
+  min-width: calc(150 * var(--u));
+  height: max(40px, calc(50 * var(--u)));
   background: linear-gradient(#bf8211 0%, #694d0e 100%);
   color: white;
-  font-size: 150%;
+  font-size: max(18px, calc(24 * var(--u)));
   font-family: system-ui;
   text-decoration: none;
   text-shadow: 0 0 10px rgb(0, 0, 0);
-  line-height: 50px;
+  line-height: max(40px, calc(50 * var(--u)));
   text-align: center;
   border-radius: 3px;
   box-shadow: 0 0 10px rgb(0, 0, 0);
-  margin-right: 10px;
+  margin-right: calc(10 * var(--u));
   display: inline-block;
+  vertical-align: top;
   transition: 0.1s all ease-in-out;
   font-weight: 100;
-  padding: 0 25px;
+  padding: 0 calc(25 * var(--u));
 }
 
 a.btn-launch:hover, a.btn-launch-executable:hover {
@@ -33,11 +38,9 @@ a.btn-launch:hover, a.btn-launch-executable:hover {
 }
 
 .launch-select {
-  position: absolute;
-  bottom: 85px;
-  left: 25px;
   select {
-    padding: 10px 5px;
+    padding: calc(10 * var(--u)) calc(5 * var(--u));
+    font-size: max(13px, calc(14 * var(--u)));
     background: #2e5567;
     color: white;
     border-radius: 0.25em;
@@ -45,17 +48,14 @@ a.btn-launch:hover, a.btn-launch-executable:hover {
   }
 }
 
-@media (max-width: 900px) {
+@include compact {
   .launch-btns {
-    position: relative;
-    bottom: auto;
-    left: auto;
+    margin-left: 0;
     display: flex;
     flex-direction: column;
     gap: 12px;
     width: 100%;
-    margin-top: 20px;
-    padding: 0;
+    margin-top: 8px;
     box-sizing: border-box;
   }
 
@@ -72,11 +72,9 @@ a.btn-launch:hover, a.btn-launch-executable:hover {
   }
 
   .launch-select {
-    position: relative;
-    bottom: auto;
-    left: auto;
     width: 100%;
-    margin-top: 16px;
+    margin-top: 4px;
+    margin-left: 0;
 
     select {
       width: 100%;

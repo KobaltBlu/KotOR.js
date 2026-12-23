@@ -9,6 +9,7 @@ import { ApplicationEnvironment } from "@core/enums/ApplicationEnvironment";
 import { ConfigClient } from "@core/filesystem/ConfigClient";
 import { CategoryMenuItem } from "@apps/launcher/components/CategoryMenuItem";
 import { PlanetScene } from "@apps/launcher/components/PlanetScene";
+import { StillBackdrop, useStillBackdrop } from "@apps/launcher/components/StillBackdrop";
 import { ProfileTabContent } from "@apps/launcher/components/ProfileTabContent";
 import { ApplicationProfile } from "@core/utility/ApplicationProfile";
 import { WebAppOffline } from "@core/utility/WebAppOffline";
@@ -36,6 +37,7 @@ const App = function() {
   const [showMenuTopRight, setShowMenuTopRight] = useState(ApplicationProfile.ENV != ApplicationEnvironment.BROWSER);
 
   const [selectedTab, setSelectedTab] = useState('apps');
+  const stillBackdrop = useStillBackdrop();
 
   let tabRefs: React.RefObject<any>[] = Array(Object.values(profileCategoriesValue).reduce((acc, cat: any) => {
     return acc + cat.profiles.length;
@@ -54,14 +56,19 @@ const App = function() {
     resizeEndTimeout = setTimeout(onResizeEnd, 100);
   };
 
+  // The saved choice only counts until something is selected. The click that
+  // focuses the window can select a profile while the settings are being read,
+  // and what they hold is then out of date.
+  const reselectProfile = () => {
+    setSelectedProfile((current: any) => Launcher.GetProfileByKey(
+      current?.key ?? ConfigClient.get(['Launcher', 'selected_profile'], 'kotor')
+    ));
+  };
+
   const onFocus = () => {
     Launcher.InitProfiles().then( () => {
       setProfilesCategories(Launcher.AppCategories);
-      setSelectedProfile(
-        Launcher.GetProfileByKey(
-          ConfigClient.get(['Launcher', 'selected_profile'], 'kotor')
-        )
-      );
+      reselectProfile();
       document.body.style.display = '';
       // getProfileByKey;
     })
@@ -98,11 +105,7 @@ const App = function() {
     setShowMenuTopRight(!(ApplicationProfile.ENV == ApplicationEnvironment.BROWSER));
     Launcher.InitProfiles().then( () => {
       setProfilesCategories(Launcher.AppCategories);
-      setSelectedProfile(
-        Launcher.GetProfileByKey(
-          ConfigClient.get(['Launcher', 'selected_profile'], 'kotor')
-        )
-      );
+      reselectProfile();
       document.body.style.display = '';
       tabRefs = Array(Object.values(Launcher.AppCategories).reduce((acc, cat: any) => {
         return acc + cat.profiles.length;
@@ -174,7 +177,9 @@ const App = function() {
   return (
     <>
       <div id="container" className={`${appReady ? 'ready': ''} ${discordWidgetOpen ? 'discord_widget_open' : ''} ${profilesDrawerOpen ? 'profiles_drawer_open' : ''}`} style={{'backgroundImage': backgroundImageValue ? `url("${backgroundImageValue}")` : 'none'}}>
-        <PlanetScene scene={selectedProfileValue?.scene} />
+        {stillBackdrop
+          ? <StillBackdrop page={selectedTab === 'community' || selectedTab === 'buy' ? selectedTab : selectedProfileValue?.scene} />
+          : <PlanetScene scene={selectedProfileValue?.scene} />}
         <div className="launcher-menu">
           <h1 className="sr-only">KotOR.js Web Launcher</h1>
           <div className="launcher-menu-background"></div>
@@ -251,7 +256,7 @@ const App = function() {
           {(selectedTab == 'buy' && <div className="tab selected">
             <h2 className="sr-only">Need KotOR?</h2>
             <div className="launcher-contents full-width">
-              <div className="panel scroll-y need-kotor-buy-panel">
+              <div className="panel need-kotor-buy-panel">
                 <NeedKotorPanel variant="full" />
               </div>
             </div>

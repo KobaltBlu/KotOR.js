@@ -5,20 +5,22 @@
   position: absolute;
   top: 0;
   left:0;
-  width: 220px;
+  width: calc(220 * var(--u));
   bottom:0;
+  overflow-y: auto;
   border-right: 1px solid rgba(255, 255, 255, 0.25);
   background: rgba(0,0,0,0.50);
   h3 {
     font-family: Trajan;
-    padding: 5px;
+    padding: calc(5 * var(--u));
+    font-size: max(13px, calc(18.7 * var(--u)));
     border-bottom: 1px solid rgba(255, 255, 255, 0.25);
     cursor: default;
     backdrop-filter: blur(100px);
   }
   ul {
     list-style: none;
-    margin-bottom: 25px;
+    margin-bottom: calc(25 * var(--u));
   }
 }
 
@@ -32,7 +34,7 @@
   cursor: pointer;
   display: flex;
   align-items: center;
-  padding: 5px 0;
+  padding: calc(5 * var(--u)) 0;
 
   &:hover {
     background: rgba(255,255,255,0.25);
@@ -57,12 +59,12 @@
     position: relative;
     text-decoration: none;
     font-family: Trajan;
-    font-size: small;
+    font-size: max(12px, calc(13 * var(--u)));
     text-shadow: 1px 1px 1px #000;
     font-weight: bold;
     flex: 1;
-    padding-left: 10px;
-    padding-right: 5px;
+    padding-left: calc(10 * var(--u));
+    padding-right: calc(5 * var(--u));
   }
 
   .icon {
@@ -71,10 +73,11 @@
     background-repeat: no-repeat;
     background-position: center;
     border-radius: 50%;
-    width: 40px;
-    height: 40px;
+    width: calc(40 * var(--u));
+    height: calc(40 * var(--u));
+    flex: none;
     position: relative;
-    margin-left: 5px;
+    margin-left: calc(5 * var(--u));
   }
 
   &:hover, &.selected {
@@ -88,34 +91,44 @@
 .launcher-contents {
   position: absolute;
   top: 0;
-  left: 220px;
+  left: calc(220 * var(--u));
   right: 0;
   bottom:0;
   background: rgba(0,0,0,0.25);
   overflow: hidden;
   &.full-width {
     left: 0;
+    overflow-y: auto;
   }
 }
 
 .launcher-content {
   display: none;
+  // The logo and trailer at the top, the launch button at the foot. The trailer
+  // gives way where the window is too low for all three.
   &.active {
-    display: block;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    height: 100%;
+    padding-bottom: calc(25 * var(--u));
+    box-sizing: border-box;
     .logo {
       opacity: 1;
       filter: drop-shadow(0px 0px 10px #000);
     }
   }
   .logo {
-    max-height: 120px;
+    display: block;
+    height: calc(120 * var(--u));
+    width: auto;
     opacity: 0;
     -webkit-transition: opacity 0.2s ease-in-out;
     transition: opacity 0.2s ease-in-out;
   }
 }
 
-@media (max-width: 900px) {
+@include compact {
   .profiles-drawer-backdrop {
     display: block;
     position: fixed;
@@ -167,10 +180,11 @@
     right: auto;
     bottom: auto;
     overflow: visible;
-    min-height: calc(100vh - 56px);
+    min-height: var(--fill);
   }
 
   .launcher-contents.full-width {
     left: 0;
+    overflow: visible;
   }
 }

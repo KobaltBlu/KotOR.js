@@ -3,7 +3,7 @@
 
 .launcher-menu {
   width:100%;
-  height: 80px;
+  height: var(--bar);
   position: absolute;
   top:0;
   left:0;
@@ -13,7 +13,7 @@
 }
 
 .discord_widget_open .launcher-menu {
-  width: calc(100% - 280px);
+  width: calc(100% - var(--discord));
 }
 
 body.lightbox_open .launcher-menu {
@@ -100,22 +100,17 @@ body.lightbox_open .launcher-menu {
   font-size: 150%;
   position: absolute;
   width: 100%;
-  line-height: 80px;
+  line-height: var(--bar);
 }
 
-@media (max-width: 900px) {
+@include compact {
   .launcher-menu {
-    height: 56px;
     position: sticky;
     top: 0;
   }
 
   .discord_widget_open .launcher-menu {
     width: 100%;
-  }
-
-  .launcher-menu .title {
-    line-height: 56px;
   }
 
   .launcher-menu-background {

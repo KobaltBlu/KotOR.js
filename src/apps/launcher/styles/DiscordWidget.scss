@@ -1,25 +1,32 @@
+@import "./compact";
+
 .discord_widget_open .discord-widget {
-  right: 0;
+  display: flex;
 }
 
 .discord-widget {
-  width: 280px;
+  width: var(--discord);
+  box-sizing: border-box;
   height: 100%;
   // background: #2b3033;
   // border-radius: 8px;
   box-shadow: 5px 5px 10px #00000078;
   border-left: 2px solid #434343;
-  display: flex;
+  // Not pushed off to the side while closed: phones widen the page to reach it.
+  display: none;
   flex-direction: column;
   font-family: sans-serif;
   overflow: hidden;
   position: absolute;
   top: 0;
-  right: -290px;
-  // transition: right ease-in-out 0.5s;
+  right: 0;
 
   .discord-widget-header {
-    padding: 14.5px 16px;
+    height: calc(var(--bar) + 1px);
+    box-sizing: border-box;
+    padding: 0 16px;
+    display: flex;
+    align-items: center;
     // background: linear-gradient(135deg, #5865f2 0%, #4752c4 100%);
     background-color: rgba(0, 0, 0, 0.4);
     background-size: 100%;
@@ -36,8 +43,8 @@
     }
     
     .discord-widget-server-icon {
-      width: 48px;
-      height: 48px;
+      width: min(48px, calc(48 * var(--u)));
+      height: min(48px, calc(48 * var(--u)));
       border-radius: 50%;
       object-fit: cover;
       border: 2px solid rgba(255, 255, 255, 0.2);
@@ -219,20 +226,16 @@
 }
 
 // Responsive adjustments
-@media (max-width: 900px) {
+@include compact {
   .discord-widget {
     position: fixed;
     width: 100%;
     max-width: none;
     height: calc(100% - 56px);
     top: 56px;
-    right: -100%;
+    right: 0;
     z-index: 130;
     border-left: none;
-  }
-
-  .discord_widget_open .discord-widget {
-    right: 0;
   }
 }
 

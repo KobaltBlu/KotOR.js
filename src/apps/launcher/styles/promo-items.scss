@@ -4,7 +4,10 @@
   white-space: nowrap;
   overflow: hidden;
   position: relative;
-  height: 250px;
+  flex: 0 1 calc(250 * var(--u));
+  min-height: 0;
+  width: 100%;
+  margin-top: calc(6 * var(--u));
   user-select: none;
 }
 
@@ -76,12 +79,13 @@
 .promo-element {
   display: inline-block;
   background: black;
-  height: 250px;
+  height: 100%;
+  aspect-ratio: 16 / 9;
   border: 1px solid rgba(255, 255, 255, 0.31);
   box-shadow: 0 0 10px 1px rgb(0, 0, 0);
   cursor: pointer;
   position: relative;
-  margin-left: 10px;
+  margin-left: calc(10 * var(--u));
   vertical-align: top;
   overflow: hidden;
   box-sizing: border-box;
@@ -92,13 +96,12 @@
 @import "./promo-items/promo-video.scss";
 @import "./promo-items/promo-ytvideo.scss";
 
-@media (max-width: 900px) {
+@include compact {
   .promo-elements {
     --promo-tile-width: calc(100vw - 40px);
     width: 100%;
-    height: auto;
+    flex: none;
     aspect-ratio: 16 / 9;
-    max-height: 220px;
     margin: 12px 0;
     overflow: hidden;
   }

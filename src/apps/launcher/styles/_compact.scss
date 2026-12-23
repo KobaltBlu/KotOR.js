@@ -1,0 +1,7 @@
+// Phones and upright screens: one column that scrolls. Everything else, a phone
+// on its side included, gets the full layout scaled to fit.
+@mixin compact {
+  @media (max-width: 640px), (max-width: 1100px) and (orientation: portrait) {
+    @content;
+  }
+}
