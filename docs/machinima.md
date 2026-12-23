@@ -77,7 +77,10 @@ For how to direct, shoot, edit and review footage with these tools, see the prod
   - A shot or a key can have a focus of its own, to pull to something else during the take.
   - **Show while editing** shows it in the game view while the studio is open. Previews and takes always show it.
 - **Filter**, in the sequence settings, changes how the whole take looks:
-  - **Look** is a ready-made style (black and white, sepia, hologram and so on). **Game effect** is one of the game's own screen effects. They can be used together, and **Strength** scales both.
+  - **Look** is a ready-made style (black and white, sepia, hologram and so on). **Game effect** is one of the game's own screen effects. They can be used together, and **Strength** scales all of it.
+  - **Save look** keeps the filter as it is now under a name, to pick in any sequence. The sequence gets a copy, so changing or deleting a saved look leaves sequences made with it alone. Saved looks stay in this browser.
+  - **Colour file** uses a `.cube` file (a LUT) from another video editor, with a strength of its own. It is added to this browser, and the sequence only names it, so an exported sequence needs the file added again elsewhere. Files made for a camera's flat log footage look too strong here, because the game's picture is already finished.
+  - **Compare** shows the picture **Before** the filter, or a **Split** with a line to drag across the game view. **B** goes between before and after. Takes never show either.
   - **Advanced** has a slider for each part of the look.
   - A **Filter** clip on an effects track replaces it while the clip lasts, easing over the clip's fades.
   - **Show while editing** shows the filter in the game view while the studio is open. Previews always show it.
@@ -223,6 +226,7 @@ Tracks, shots, keys and clips also have an `id`. Leave it out when writing one b
   - `preset`: `blackAndWhite`, `sepia`, `warm`, `cool`, `fadedFilm`, `noir`, `vivid`, `bleached`, `hologram`, `nightVision` or `dream`.
   - `effect`: one of the game's own screen effects (below).
   - `amount`: the strength of all of it, 0 to 1 (default 1).
+  - `lut`: the file name of a colour file added to the studio, for example `"Teal.cube"`. `lutAmount` is how much of it shows, 0 to 1 (default 1). It comes after the sliders, and before scan lines, vignette and grain. One this browser does not have is left out, with a warning in the console.
   - `adjust`: sliders in place of the preset's values. `exposure` is in stops, -2 to 2. `contrast`, `saturation`, `temperature` and `tint` go from -1 to 1. `colorize`, `fade`, `vignette`, `grain`, `blur`, `sharpen`, `scanlines` and `fringe` go from 0 to 1. 0 leaves the picture alone. `color` is the `[r, g, b]` that `colorize` paints with.
 - The game's effects are the rows of its `videoeffects.2da`, named by their label without `VIDEO_EFFECT_`, so rows a mod adds work too:
   - Both games: `security_camera`, `freelook_hk47`.
@@ -302,6 +306,7 @@ When a take ends, the time scale, HUD and output size go back to how they were b
 | `status()`, `onChange(cb)` | State: `idle`, `countdown`, `playing`, `preview` or `scrub` |
 | `gameEffects()` | The game's own screen effects a filter can use here |
 | `liveFocus` | The same as `liveFilter`, for the focus |
+| `compare` / `splitAt` | Leave the filter out (`'before'`), or show it only right of `splitAt` (`'split'`, 0 to 1 across the picture). Takes ignore it |
 | `liveFilter` | Show the filter at the playhead while nothing plays (the studio sets it) |
 | `KotOR.gameSounds()` / `KotOR.listenTo(name)` / `KotOR.stopListening()` | Every sound there is to pick, and listening to one |
 | `findObject(tag)`, `resolveTag(tag)` | Look up an object, or its aim point |

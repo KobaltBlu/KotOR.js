@@ -3,7 +3,7 @@ import { PICTURE_BLUR_SIGMA, pictureFilterStages, writePictureFilterParams, type
 
 const state = (values: Partial<PictureFilterState['values']> = {}): PictureFilterState => ({
   values: { exposure: 0, contrast: 0, saturation: 0, temperature: 0, tint: 0, colorize: 0, fade: 0, vignette: 0, grain: 0, blur: 0, sharpen: 0, scanlines: 0, fringe: 0, ...values },
-  color: [1, 1, 1], time: 2, videoEffect: null, speedBlur: false, overbrighten: false, effectAmount: 0,
+  color: [1, 1, 1], time: 2, videoEffect: null, speedBlur: false, overbrighten: false, effectAmount: 0, luts: [],
 });
 
 describe('picture filter', () => {

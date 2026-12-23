@@ -366,6 +366,43 @@ $gap: 12px;
   margin: 10px 0;
   summary { cursor: pointer; color: $text-2; font-weight: 600; font-size: 11.5px; @include focus-ring; &:hover { color: $text; } }
 }
+.mcompare { margin-top: 10px; }
+.mlook-row { align-items: center; margin-bottom: 10px; .mnote { margin: 0; } }
+
+// Before and after, over the game view.
+.msplit {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 24px;
+  margin-left: -12px;
+  pointer-events: auto;
+  cursor: ew-resize;
+  touch-action: none;
+  @include focus-ring;
+  &::before { content: ''; position: absolute; inset: 0 11px; background: #fff; box-shadow: 0 0 3px rgba(0, 0, 0, 0.8); }
+}
+.msplit-label {
+  position: absolute;
+  top: 40%;
+  padding: 3px 8px;
+  border-radius: 5px;
+  background: rgba(0, 0, 0, 0.65);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+  &.is-before { right: 20px; }
+  &.is-after { left: 20px; }
+}
+.mbefore {
+  position: absolute;
+  top: 14px;
+  left: 50%;
+  transform: translateX(-50%);
+  pointer-events: auto;
+}
+
 .mrange-scale { display: flex; justify-content: space-between; font-size: 10px; color: $text-3; }
 
 // --- layout helpers ---------------------------------------------------------------

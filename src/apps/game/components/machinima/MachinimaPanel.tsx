@@ -10,7 +10,8 @@ import { Menu, type MenuEntry, type OpenMenu } from "./Menu";
 import { PathGlyph } from "./PathGlyph";
 import { PathMap } from "./PathMap";
 import { CommitInput, CommitNumber, IconButton, NumberField, Section, Segmented, Switch, TextField } from "./controls";
-import { FilterEditor } from "./FilterEditor";
+import { FilterEditor, type FilterCompare } from "./FilterEditor";
+import { CompareView } from "./CompareView";
 import { FocusEditor } from "./FocusEditor";
 import { TRANSITIONS, TransitionEditor, changeTransition, transitionId } from "./TransitionEditor";
 import { ClipEditor, FocusChoice, OptionalNumber, TAG_LIST_ID, TagList, TrackEditor } from "./ClipEditor";
@@ -299,6 +300,13 @@ export const MachinimaPanel: React.FC = () => {
   // The filter shows while the studio is open, and only in previews and takes once it is closed.
   const filterShown = open && prefs.showFilter;
   useEffect(() => { Director().liveFilter = filterShown; return () => { Director().liveFilter = false; }; }, [filterShown]);
+
+  // Before and after, for as long as the studio is open. Asking for it shows the filter too.
+  const [compare, setCompare] = useState<FilterCompare>('after');
+  const comparing = filterShown && compare !== 'after' ? compare : null;
+  const pickCompare = (next: FilterCompare) => { if (!prefs.showFilter) setPref('showFilter', true); setCompare(next); };
+  useEffect(() => { if (!open) setCompare('after'); }, [open]);
+  useEffect(() => { Director().compare = comparing; return () => { Director().compare = null; }; }, [comparing]);
 
   const focusShown = open && prefs.showFocus;
   useEffect(() => { Director().liveFocus = focusShown; return () => { Director().liveFocus = false; }; }, [focusShown]);
@@ -818,8 +826,9 @@ export const MachinimaPanel: React.FC = () => {
     if (!selection.transition) removeItems();
     else if (!refuseLocked(camera)) setTransition(selection.transition, undefined);
   };
-  const editKeys = useRef({ addShot, addKey, splitShot, removePicked, duplicate, copyPicked, cutPicked, paste, selectAll, setRange, clearRange, goToRange, jumpKey, undo, redo, menu, capturing });
-  editKeys.current = { addShot, addKey, splitShot, removePicked, duplicate, copyPicked, cutPicked, paste, selectAll, setRange, clearRange, goToRange, jumpKey, undo, redo, menu, capturing };
+  const toggleBefore = () => pickCompare(comparing ? 'after' : 'before');
+  const editKeys = useRef({ addShot, addKey, splitShot, removePicked, duplicate, copyPicked, cutPicked, paste, selectAll, setRange, clearRange, goToRange, jumpKey, undo, redo, menu, capturing, toggleBefore });
+  editKeys.current = { addShot, addKey, splitShot, removePicked, duplicate, copyPicked, cutPicked, paste, selectAll, setRange, clearRange, goToRange, jumpKey, undo, redo, menu, capturing, toggleBefore };
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -868,6 +877,7 @@ export const MachinimaPanel: React.FC = () => {
           if (e.shiftKey) editKeys.current.goToRange(point); else editKeys.current.setRange(point);
         } else if (plain && !e.shiftKey && e.code === 'KeyN') editKeys.current.addShot();
         else if (plain && !e.shiftKey && e.code === 'KeyK') editKeys.current.addKey();
+        else if (plain && !e.shiftKey && e.code === 'KeyB') editKeys.current.toggleBefore();
         else if (plain && (e.code === 'Delete' || e.code === 'Backspace')) editKeys.current.removePicked();
         else if (plain && e.code === 'BracketLeft') editKeys.current.jumpKey(-1);
         else if (plain && e.code === 'BracketRight') editKeys.current.jumpKey(1);
@@ -1501,6 +1511,8 @@ export const MachinimaPanel: React.FC = () => {
           onDelete={() => removeItems()}
           typing={naming === selectedClip.clip.id}
           onTyping={() => setNaming(null)}
+          compare={compare}
+          onCompare={pickCompare}
           guides={prefs.safeMargins}
           onGuides={(on) => setPref('safeMargins', on)}
           onError={report}
@@ -1601,7 +1613,8 @@ export const MachinimaPanel: React.FC = () => {
       </Section>
 
       <Section title="Filter">
-        <FilterEditor filter={sequence.filter} onChange={(filter, field) => editSequence((t) => { if (filter) t.filter = filter; else delete t.filter; }, `filter:${field}`)} />
+        <FilterEditor filter={sequence.filter} onChange={(filter, field) => editSequence((t) => { if (filter) t.filter = filter; else delete t.filter; }, `filter:${field}`)}
+          compare={compare} onCompare={pickCompare} onError={report} />
         <div className="mswitches">
           <Switch label="Show while editing" hint="Previews always show it" checked={prefs.showFilter} onChange={(v) => setPref('showFilter', v)} />
           <Switch label="Record clean" hint="Leave the filter out of takes" checked={!!options.recordClean}
@@ -1896,6 +1909,7 @@ export const MachinimaPanel: React.FC = () => {
       {countdownOverlay}
       <div className={`mstudio${previewing ? ' is-previewing' : ''}${prefs.library ? ' has-library' : ''}${prefs.inspector ? ' has-inspector' : ''}`}
         style={{ '--dock-h': `${dockHeight}px` } as React.CSSProperties}>
+        {comparing && <CompareView split={comparing === 'split'} onDone={() => setCompare('after')} />}
         {library}
         {inspector}
         {flyCard}

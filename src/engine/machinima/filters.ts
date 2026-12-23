@@ -45,6 +45,10 @@ export interface PictureFilter {
   amount?: number;
   /** Sliders moved from where the preset puts them. */
   adjust?: FilterAdjust;
+  /** The name of a colour file added to the studio (see colorLuts.ts), used after the sliders. */
+  lut?: string;
+  /** How much of the colour file shows, 0 to 1 (default 1). */
+  lutAmount?: number;
 }
 
 export const FILTER_PRESETS = {
@@ -70,6 +74,8 @@ export interface FilterLook {
   color: Vec3Tuple;
   effect: string | null;
   effectAmount: number;
+  /** The colour files that show and how much of each, the strongest first. */
+  luts: Array<{ name: string; amount: number }>;
 }
 
 const WHITE: Vec3Tuple = [1, 1, 1];
@@ -86,7 +92,13 @@ export function filterLook(filter: PictureFilter | null | undefined): FilterLook
   const values = {} as Record<FilterControl, number>;
   for (const name of FILTER_CONTROL_NAMES) values[name] = (settings[name] ?? 0) * amount;
   const effect = filter?.effect && amount > 0 ? filter.effect : null;
-  return { values, color: settings.color ?? WHITE, effect, effectAmount: effect ? amount : 0 };
+  return { values, color: settings.color ?? WHITE, effect, effectAmount: effect ? amount : 0, luts: mixLuts(filter?.lut ? [{ name: filter.lut, amount: amount * (filter.lutAmount ?? 1) }] : []) };
+}
+
+function mixLuts(luts: FilterLook['luts']): FilterLook['luts'] {
+  const amounts = new Map<string, number>();
+  for (const { name, amount } of luts) amounts.set(name, (amounts.get(name) ?? 0) + amount);
+  return [...amounts].map(([name, amount]) => ({ name, amount })).filter(({ amount }) => amount > 1e-4).sort((a, b) => b.amount - a.amount);
 }
 
 const lerp = (a: number, b: number, u: number) => a + (b - a) * u;
@@ -106,12 +118,13 @@ export function mixLooks(a: FilterLook, b: FilterLook, u: number): FilterLook {
     effect = u < 0.5 ? a.effect : b.effect;
     effectAmount = u < 0.5 ? a.effectAmount * (1 - u * 2) : b.effectAmount * (u * 2 - 1);
   }
-  return { values, color, effect, effectAmount };
+  const luts = mixLuts([...a.luts.map((l) => ({ ...l, amount: l.amount * (1 - u) })), ...b.luts.map((l) => ({ ...l, amount: l.amount * u }))]);
+  return { values, color, effect, effectAmount, luts };
 }
 
 /** Does the look change anything. */
 export function isPlainLook(look: FilterLook): boolean {
-  return !look.effect && FILTER_CONTROL_NAMES.every((name) => Math.abs(look.values[name]) < 1e-4);
+  return !look.effect && !look.luts.length && FILTER_CONTROL_NAMES.every((name) => Math.abs(look.values[name]) < 1e-4);
 }
 
 /** The filter clips that count, in the order they are laid over each other: bottom track first. */
@@ -131,17 +144,23 @@ export function filterAt(sequence: MachinimaSequence, t: number): FilterLook {
   return look;
 }
 
+const named = (sequence: Pick<MachinimaSequence, 'filter' | 'tracks'>, field: 'effect' | 'lut'): string[] =>
+  [...new Set([sequence.filter, ...filterClips(sequence).map((clip) => clip.filter)].flatMap((filter): string[] => (filter?.[field] ? [filter[field]] : [])))];
+
 /** Every game effect a sequence can show, to load what they draw with ahead of time. */
 export function filterEffects(sequence: Pick<MachinimaSequence, 'filter' | 'tracks'>): string[] {
-  const out = new Set<string>();
-  for (const filter of [sequence.filter, ...filterClips(sequence).map((clip) => clip.filter)]) if (filter?.effect) out.add(filter.effect);
-  return [...out];
+  return named(sequence, 'effect');
+}
+
+/** Every colour file a sequence can show. */
+export function filterLuts(sequence: Pick<MachinimaSequence, 'filter' | 'tracks'>): string[] {
+  return named(sequence, 'lut');
 }
 
 /** What a filter is called on the timeline. */
 export function filterName(filter: PictureFilter | null | undefined, effectLabel: (id: string) => string = (id) => id): string {
   if (!filter) return 'none';
-  const parts = [filter.preset ? FILTER_PRESETS[filter.preset]?.label : null, filter.effect ? effectLabel(filter.effect) : null].filter(Boolean);
+  const parts = [filter.preset ? FILTER_PRESETS[filter.preset]?.label : null, filter.effect ? effectLabel(filter.effect) : null, filter.lut?.replace(/\.cube$/i, '')].filter(Boolean);
   if (!parts.length) return Object.keys(filter.adjust ?? {}).length ? 'custom' : 'none';
   return parts.join(' + ');
 }
@@ -154,6 +173,8 @@ export function checkFilter(input: unknown, where: string, errors: string[]): vo
   if (f.preset !== undefined && !FILTER_PRESET_IDS.includes(f.preset as FilterPresetId)) errors.push(`${where}.preset must be one of ${FILTER_PRESET_IDS.join(', ')}`);
   if (f.effect !== undefined && (typeof f.effect !== 'string' || !f.effect.trim())) errors.push(`${where}.effect must be the name of a game effect`);
   if (f.amount !== undefined && (!num(f.amount) || f.amount < 0 || f.amount > 1)) errors.push(`${where}.amount must be from 0 to 1`);
+  if (f.lut !== undefined && (typeof f.lut !== 'string' || !f.lut.trim())) errors.push(`${where}.lut must be the name of a colour file`);
+  if (f.lutAmount !== undefined && (!num(f.lutAmount) || f.lutAmount < 0 || f.lutAmount > 1)) errors.push(`${where}.lutAmount must be from 0 to 1`);
   if (f.adjust === undefined) return;
   if (!f.adjust || typeof f.adjust !== 'object' || Array.isArray(f.adjust)) { errors.push(`${where}.adjust must be an object`); return; }
   for (const [name, value] of Object.entries(f.adjust)) {

@@ -2556,7 +2556,7 @@ export class Renderer {
 /** Scene colour is rendered into, sampled by present, and copied for the distortion warp. */
 /** The water ripple buffer: a header vec4 and 32 rings of two vec4s. */
 export const WATER_RIPPLE_BYTES = (1 + 32 * 2) * 16;
-const SCENE_COLOR_USAGE = TextureUsage.RENDER_ATTACHMENT | TextureUsage.TEXTURE_BINDING | TextureUsage.COPY_SRC;
+const SCENE_COLOR_USAGE = TextureUsage.RENDER_ATTACHMENT | TextureUsage.TEXTURE_BINDING | TextureUsage.COPY_SRC | TextureUsage.COPY_DST;
 const DISTORTION_MASK_FORMAT: GPUTextureFormat = 'r8unorm';
 
 const distortionTextureIds = new WeakMap<Texture, number>();

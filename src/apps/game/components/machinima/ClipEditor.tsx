@@ -1,7 +1,7 @@
 import React from "react";
 import * as KotOR from "@apps/game/KotOR";
 import type { CameraFocus, Clip, ClipTrack, MachinimaSequence, SequenceTrack, Vec3Tuple } from "@apps/game/KotOR";
-import { FilterEditor } from "./FilterEditor";
+import { FilterEditor, type FilterCompare } from "./FilterEditor";
 import { FocusEditor } from "./FocusEditor";
 import { ImageFields, Monitor, PlaceFields, TitleFields } from "./OverlayEditor";
 import { GameSoundFields, SoundFields } from "./SoundEditor";
@@ -104,13 +104,15 @@ export interface ClipEditorProps {
   onTyping: () => void;
   /** The safe margins are drawn while editing. */
   guides: boolean;
+  compare: FilterCompare;
+  onCompare: (compare: FilterCompare) => void;
   onGuides: (on: boolean) => void;
   onError: (error: unknown) => void;
   /** Where the controlled character stands now, or null. */
   playerSpot: () => { pos: Vec3Tuple; facing: number } | null;
 }
 
-export const ClipEditor: React.FC<ClipEditorProps> = ({ clip, track, trackName, sequence, edit, onView, onRun, onFit, onJson, onDelete, typing, onTyping, guides, onGuides, onError, playerSpot }) => {
+export const ClipEditor: React.FC<ClipEditorProps> = ({ clip, track, trackName, sequence, edit, onView, onRun, onFit, onJson, onDelete, typing, onTyping, compare, onCompare, guides, onGuides, onError, playerSpot }) => {
   const info = KotOR.CLIP_INFO[clip.type];
   const problems = KotOR.clipProblems(clip, sequence);
   /** Set a field, or remove it when `value` is undefined. */
@@ -281,7 +283,7 @@ export const ClipEditor: React.FC<ClipEditorProps> = ({ clip, track, trackName, 
 
         {clip.type === 'filter' && (
           <Section title="Filter">
-            <FilterEditor filter={clip.filter} onChange={(filter, field) => edit((x) => { x.filter = filter ?? {}; }, `filter-${field}`)} />
+            <FilterEditor filter={clip.filter} onChange={(filter, field) => edit((x) => { x.filter = filter ?? {}; }, `filter-${field}`)} compare={compare} onCompare={onCompare} onError={onError} />
             <p className="mnote">It replaces the sequence&rsquo;s own filter while it lasts.</p>
           </Section>
         )}

@@ -24,13 +24,14 @@ import { focusLook, shotFocus } from "@engine/machinima/focus";
 import { shotViews, transitionSide, type ShotView } from "@engine/machinima/transitions";
 import { filterAt, filterEffects, isPlainLook } from "@engine/machinima/filters";
 import { changesSpeed, overlaysAt, speedAt } from "@engine/machinima/picture";
+import { colorLut, loadLuts } from "@engine/machinima/colorLuts";
 import { loadOverlays } from "@engine/machinima/pictureImages";
 import { loadSounds, stopListening } from "@engine/machinima/soundLibrary";
 import { MachinimaSoundPlayer } from "@engine/machinima/MachinimaSoundPlayer";
 import { addWatermark, findWatermark, titleClips, type TitleStyle } from "@engine/machinima/titles";
 import { findGameEffect, gameEffectRow, gameEffects, OVERBRIGHTEN_EFFECT, SPEED_BLUR_EFFECT, type GameEffect } from "@engine/machinima/gameEffects";
 import type { DepthOfFieldState } from "@engine/render/gpu/GpuDepthOfField";
-import type { PictureFilterState } from "@engine/render/gpu/GpuPictureFilter";
+import { MAX_LUTS, type PictureFilterState } from "@engine/render/gpu/GpuPictureFilter";
 import type { PictureLayer } from "@engine/render/gpu/GpuPictureLayers";
 import { actorFor, actorKey, addActor, addLayerTrack, cameraTrack, findActor, findTrack, fitSequence, isActorRef, newId, sortClips } from "@engine/machinima/tracks";
 import { resolveBeginConversationDialog } from "@engine/actions/dialogStart";
@@ -1312,11 +1313,22 @@ export class MachinimaDirector {
     if (names.length) void GpuAreaView.instance?.preloadScreenTextures(names);
   }
 
+  /**
+   * Leave the filter out, or show it only to the right of `splitAt` (0 to 1
+   * across the picture), to compare it with the picture before it. While
+   * editing and in previews; a take never does.
+   */
+  static compare: 'before' | 'split' | null = null;
+  static splitAt = 0.5;
+
   /** The filter the frame about to be drawn shows, or null for none. */
   static readonly pictureNow = (): PictureFilterState | null => {
     const sequence = MachinimaDirector.sequence;
     if (!sequence || MachinimaDirector.cleanTake) return null;
-    if (MachinimaDirector.state === 'idle' && !MachinimaDirector.liveFilterOn) return null;
+    const state = MachinimaDirector.state;
+    if (state === 'idle' && !MachinimaDirector.liveFilterOn) return null;
+    const compare = state === 'playing' || state === 'countdown' ? null : MachinimaDirector.compare;
+    if (compare === 'before') return null;
     const look = filterAt(sequence, MachinimaDirector.t);
     if (isPlainLook(look)) return null;
     return {
@@ -1327,6 +1339,8 @@ export class MachinimaDirector {
       speedBlur: look.effect === SPEED_BLUR_EFFECT,
       overbrighten: look.effect === OVERBRIGHTEN_EFFECT,
       effectAmount: look.effectAmount,
+      luts: look.luts.flatMap(({ name, amount }) => { const lut = colorLut(name); return lut ? [{ lut, amount }] : []; }).slice(0, MAX_LUTS),
+      ...(compare === 'split' ? { split: MachinimaDirector.splitAt } : {}),
     };
   };
 
@@ -1720,7 +1734,7 @@ function round(n: number, digits = 3): number {
 
 /** Load what a sequence shows and plays, or null when it is all there. */
 function loadMedia(sequence: MachinimaSequence): Promise<void> | null {
-  const waiting = [loadOverlays(sequence), loadSounds(sequence)].filter((loading) => !!loading);
+  const waiting = [loadOverlays(sequence), loadSounds(sequence), loadLuts(sequence)].filter((loading) => !!loading);
   return waiting.length ? Promise.all(waiting).then((): void => { /* loaded */ }) : null;
 }
 
