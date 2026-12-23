@@ -36,7 +36,7 @@ jest.mock('@engine/gui/guiMatrix', () => ({ commitGuiTransform: () => {} }));
 
 import { MenuEnhancedGraphics } from '@engine/games/kotor/menu/MenuEnhancedGraphics';
 import {
-  CATEGORY_IMAGE, CATEGORY_LIGHTING, ENHANCED_GRAPHICS_PRESETS, INI_AMBIENT_OCCLUSION, INI_BLOOM, INI_LIGHT_COUNT, INI_TEXTURE_UPSCALING,
+  CATEGORY_IMAGE, CATEGORY_LIGHTING, ENHANCED_GRAPHICS_PRESETS, INI_AMBIENT_OCCLUSION, INI_BLOOM, INI_CINEMA_GRAIN, INI_CINEMA_GRAIN_STRENGTH, INI_LIGHT_COUNT, INI_TEXTURE_UPSCALING,
 } from '@engine/render/gpu/enhancedGraphicsOptions';
 
 function openMenu(frameBuffer = 1){
@@ -141,6 +141,31 @@ describe('MenuEnhancedGraphics', () => {
     menu.resetCategory();
     expect(row(menu, INI_AMBIENT_OCCLUSION).value).toBe(0);
     expect(row(menu, INI_BLOOM).value).toBe(0);
+  });
+
+  it('unlocks a strength slider with its effect, and stores percent', () => {
+    const menu = openMenu();
+    const strength = row(menu, INI_CINEMA_GRAIN_STRENGTH);
+    expect(menu.rowEnabled(strength)).toBe(false);
+    menu.setRowValue(row(menu, INI_CINEMA_GRAIN), 1);
+    expect(menu.rowEnabled(strength)).toBe(true);
+    menu.setRowValue(strength, 5);
+    expect(iniValues[INI_CINEMA_GRAIN_STRENGTH]).toBe(25);
+    menu.close();
+    expect(INI_CINEMA_GRAIN_STRENGTH in iniValues).toBe(false);
+  });
+
+  it('presets keep the film grain and its strength, but Original turns the grain off', () => {
+    iniValues[INI_CINEMA_GRAIN] = 1;
+    iniValues[INI_CINEMA_GRAIN_STRENGTH] = 80;
+    const menu = openMenu();
+    expect(menu.currentPreset()).toBe(-1);
+    menu.applyPreset(4);
+    expect(menu.currentPreset()).toBe(4);
+    expect(row(menu, INI_CINEMA_GRAIN).value).toBe(1);
+    menu.applyPreset(0);
+    expect(row(menu, INI_CINEMA_GRAIN).value).toBe(0);
+    expect(row(menu, INI_CINEMA_GRAIN_STRENGTH).value).toBe(16);
   });
 
   it('greys out the screen effects while Frame Buffer Effects is off', () => {

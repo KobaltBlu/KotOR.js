@@ -22,7 +22,6 @@ import {
   enhancedGraphicsOptionAvailable,
   isSelectorOption,
   matchingPreset,
-  presetCovers,
   readEnhancedGraphicsValue,
   stepOptionValue,
   storedEnhancedGraphicsValue,
@@ -113,8 +112,9 @@ function placeList(list: GFFStruct, extent: { left: number; top: number; width: 
  * and a switch for each of the original's screen effects. Built on the
  * advanced graphics options it opens from: drop-downs made from their
  * texture quality and anti-aliasing buttons pick the category and a preset,
- * across the top; below, the options as checkbox rows (the feedback options' rows) or
- * selector rows (the advanced options' arrows), and beside them what the
+ * across the top; below, the options as checkbox rows (the feedback options' rows) selector
+ * rows (the advanced options' arrows) or slider rows (the graphics options'
+ * slider), and beside them what the
  * pointed-at option does, what the original game used and what it costs.
  *
  * Changes show at once, except those that reload textures; OK keeps them
@@ -136,6 +136,8 @@ export class MenuEnhancedGraphics extends GameMenu {
 
   /** The GUI whose options list supplies the list and its checkbox rows. */
   checkboxGui = 'optfeedback';
+  /** The GUI whose brightness slider the strength rows are made from. */
+  sliderGui = 'optgraphics';
   /** Index into ENHANCED_GRAPHICS_CATEGORIES. */
   category = 0;
   /** Every listed option's draft, kept across category switches. */
@@ -144,6 +146,7 @@ export class MenuEnhancedGraphics extends GameMenu {
   private shown: { row: EnhancedGraphicsRow; control: GUIEnhancedGraphicsRow }[] = [];
   private optionsProto: GFFStruct | null = null;
   private checkboxProto: GFFStruct | null = null;
+  private sliderProto: GFFStruct | null = null;
   private frameBufferOn = true;
   private committed = false;
 
@@ -188,6 +191,7 @@ export class MenuEnhancedGraphics extends GameMenu {
       right: arrowRight ? cloneGuiControl(arrowRight) : null,
     };
     GUIEnhancedGraphicsRow.checkboxProto = this.checkboxProto;
+    GUIEnhancedGraphicsRow.sliderProto = this.sliderProto;
     GUIEnhancedGraphicsRow.rowHeight = layout.rowHeight;
 
     filterGuiControls(gff, (tag) => this.keepControl(tag));
@@ -251,6 +255,8 @@ export class MenuEnhancedGraphics extends GameMenu {
       const text = this.checkboxProto?.getFieldByLabel('TEXT')?.getChildStructs()[0];
       // Labels sit beside their box: the rows are wider than the feedback list's, so centred text would drift away from it.
       text?.getFieldByLabel('ALIGNMENT')?.setValue(GUIControlAlignment.HorizontalLeft | GUIControlAlignment.VerticalCenter);
+      const graphics = new GFFObject(await ResourceLoader.loadResource(ResourceTypes.gui, this.sliderGui));
+      this.sliderProto = findGuiControl(graphics, 'SLI_GAMMA') ?? null;
     }catch(e){
       console.error(e);
     }
@@ -348,7 +354,12 @@ export class MenuEnhancedGraphics extends GameMenu {
 
   /** Whether a row can be changed now. */
   rowEnabled(row: EnhancedGraphicsRow): boolean {
-    return !row.option.needsFrameBuffer || this.frameBufferOn;
+    return (!row.option.needsFrameBuffer || this.frameBufferOn) && this.needsMet(row);
+  }
+
+  /** Whether the option this one is about is on. */
+  private needsMet({ option }: EnhancedGraphicsRow): boolean {
+    return !option.needs || (this.rows.find((row) => row.option.key === option.needs)?.value ?? 0) > 0;
   }
 
   changeCount(): number {
@@ -371,13 +382,13 @@ export class MenuEnhancedGraphics extends GameMenu {
     return matchingPreset((option) => this.rows.find((row) => row.option === option)?.value ?? option.defaultValue);
   }
 
-  /** Set every option a preset covers (all but the Screen Effects) to the preset's value. */
+  /** Set every option the preset has a value for (not the Screen Effects) to it. */
   applyPreset(index: number){
     const preset = ENHANCED_GRAPHICS_PRESETS[index];
     if(!preset) return;
     for(const row of this.rows){
       const value = preset.values[row.option.key];
-      if(value !== undefined && presetCovers(row.option)) this.setRowValue(row, value, false);
+      if(value !== undefined) this.setRowValue(row, value, false);
     }
     GameState.guiAudioEmitter?.playSoundFireAndForget('gui_click');
     this.refresh();
@@ -421,10 +432,12 @@ export class MenuEnhancedGraphics extends GameMenu {
           label: row.option.label,
           values: row.option.values,
           selector: isSelectorOption(row.option),
+          slider: !!row.option.slider,
           value: row.value,
           onSet: (value) => {
             this.setRowValue(row, value);
-            GameState.guiAudioEmitter?.playSoundFireAndForget('gui_click');
+            // A slider being dragged would click at every stop.
+            if(!row.option.slider) GameState.guiAudioEmitter?.playSoundFireAndForget('gui_click');
           },
           onHover: () => this.describe(row),
         };
@@ -464,7 +477,7 @@ export class MenuEnhancedGraphics extends GameMenu {
       this.describeText('', []);
       return;
     }
-    this.describeText(row.option.name ?? row.option.label, enhancedGraphicsDetails(row.option, this.frameBufferOn));
+    this.describeText(row.option.name ?? row.option.label, enhancedGraphicsDetails(row.option, this.frameBufferOn, this.needsMet(row)));
   }
 
   describeCategory(index: number = this.category){
@@ -482,7 +495,7 @@ export class MenuEnhancedGraphics extends GameMenu {
       [
         preset?.description ?? 'Your own mix of settings.',
         '',
-        'Choosing one sets every option except the Screen Effects at once: Original, Performance, Balanced, High or Ultra.',
+        'Choosing one sets every option at once, except the Screen Effects, Film Grain and the strength sliders: Original, Performance, Balanced, High or Ultra.',
       ],
     );
   }
@@ -520,22 +533,22 @@ export class MenuEnhancedGraphics extends GameMenu {
     return this.shown.find((entry) => entry.control === control);
   }
 
-  /** Left and right step the selected selector row; elsewhere they move focus. */
+  /** Left and right step the selected selector or slider row; elsewhere they move focus. */
   padNavigate(dir: Parameters<GameMenu['padNavigate']>[0]){
     const entry = (dir === 'left' || dir === 'right') ? this.focusedRow() : undefined;
     if(entry){
-      if(entry.control.node.selector) entry.control.step(dir === 'right' ? 1 : -1);
+      if(entry.control.node.selector || entry.control.node.slider) entry.control.step(dir === 'right' ? 1 : -1);
       return;
     }
     super.padNavigate(dir);
   }
 
-  /** A flips a checkbox row, and steps a selector row on, round to the first value after the last. */
+  /** A flips a checkbox row, and steps a selector row on, round to the first value after the last (sliders take left and right). */
   activatePadControl(control: GUIControl){
     const entry = control === this.LB_OPTIONS ? this.focusedRow() : undefined;
     if(entry){
       const { row } = entry;
-      if(!this.rowEnabled(row)) return;
+      if(!this.rowEnabled(row) || row.option.slider) return;
       this.setRowValue(row, stepOptionValue(row.value, 1, row.option.values.length, true));
       GameState.guiAudioEmitter?.playSoundFireAndForget('gui_click');
       return;

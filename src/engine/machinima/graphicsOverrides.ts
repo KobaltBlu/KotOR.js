@@ -1,7 +1,7 @@
 import {
   INI_AMBIENT_OCCLUSION, INI_AUTO_EXPOSURE, INI_BLOOM, INI_CONTACT_SHADOWS, INI_GRASS, INI_GRASS_DISTANCE,
   INI_GRASS_QUALITY, INI_LENS_FLARES, INI_LIGHT_COUNT, INI_REFLECTION_PROBES, INI_SCREEN_SPACE_REFLECTIONS, INI_TEMPORAL_AA,
-  INI_TONE_MAPPING, INI_WATER_REFLECTIONS, INI_REFLECTION_UNDERSIDES, INI_GLASS_REFLECTIONS,
+  INI_CINEMA_GRAIN, INI_TONE_MAPPING, INI_WATER_REFLECTIONS, INI_REFLECTION_UNDERSIDES, INI_GLASS_REFLECTIONS,
 } from "@engine/render/gpu/enhancedGraphicsOptions";
 import { INI_VOLUMETRIC_FOG } from "@engine/render/gpu/volumetricFogOption";
 import { INI_ENHANCED_WATER, INI_WATER_FOAM, INI_WATER_REFRACTION, INI_WATER_RIPPLES } from "@engine/render/gpu/enhancedWaterOption";
@@ -37,6 +37,7 @@ export const GRAPHICS_KEYS = {
   toneMapping: INI_TONE_MAPPING,
   autoExposure: INI_AUTO_EXPOSURE,
   temporalAA: INI_TEMPORAL_AA,
+  filmGrain: INI_CINEMA_GRAIN,
   bloom: INI_BLOOM,
   lensFlares: INI_LENS_FLARES,
   grass: INI_GRASS,
@@ -47,7 +48,10 @@ export const GRAPHICS_KEYS = {
 export type GraphicsName = keyof typeof GRAPHICS_KEYS;
 export type GraphicsOverrides = Partial<Record<GraphicsName, number>>;
 
-/** Every enhanced feature on, at its best setting (Filmic tone mapping, high grass, every light). */
+/**
+ * Every enhanced feature on, at its best setting (Filmic tone mapping, high grass, every light).
+ * Film grain is a matter of taste, so it stays as the player has it.
+ */
 export const ALL_ENHANCED: Readonly<GraphicsOverrides> = Object.freeze({
   ambientOcclusion: 1,
   lightCount: 0,
@@ -94,6 +98,7 @@ export const ORIGINAL_GRAPHICS: Readonly<GraphicsOverrides> = Object.freeze({
   toneMapping: 0,
   autoExposure: 0,
   temporalAA: 0,
+  filmGrain: 0,
   bloom: 1,
   lensFlares: 1,
   grass: 1,

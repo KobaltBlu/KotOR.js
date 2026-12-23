@@ -14,7 +14,7 @@ import { GLASS_REFLECTION_PLANES, GpuPlanarReflections } from "@engine/render/gp
 import { GpuWaterUnderlays } from "@engine/render/gpu/GpuWaterUnderlays";
 import { GpuToneMapping } from "@engine/render/gpu/GpuToneMapping";
 import { GpuTemporalAA } from "@engine/render/gpu/GpuTemporalAA";
-import { INI_AMBIENT_OCCLUSION, INI_CONTACT_SHADOWS, INI_SCREEN_SPACE_REFLECTIONS, INI_REFLECTION_PROBES, INI_WATER_REFLECTIONS, INI_GLASS_REFLECTIONS, INI_REFLECTION_UNDERSIDES, REFLECTION_UNDERSIDE_MODES, INI_TONE_MAPPING, INI_AUTO_EXPOSURE, INI_TEMPORAL_AA, INI_DEPTH_OF_FIELD, INI_GRASS, INI_GRASS_QUALITY, INI_GRASS_DISTANCE, INI_TEXTURE_UPSCALING, INI_MOVIE_UPSCALING, enhancedGraphicsValue, lightCountLimit, setDeviceGraphicsDefaults, deviceGraphicsDefaults, iniSwitch, screenEffectSwitches, type ScreenEffectSwitches } from "@engine/render/gpu/enhancedGraphicsOptions";
+import { INI_AMBIENT_OCCLUSION, INI_CONTACT_SHADOWS, INI_SCREEN_SPACE_REFLECTIONS, INI_REFLECTION_PROBES, INI_WATER_REFLECTIONS, INI_GLASS_REFLECTIONS, INI_REFLECTION_UNDERSIDES, REFLECTION_UNDERSIDE_MODES, INI_TONE_MAPPING, INI_AUTO_EXPOSURE, INI_TEMPORAL_AA, INI_DEPTH_OF_FIELD, INI_DEPTH_OF_FIELD_STRENGTH, INI_CINEMA_GRAIN, INI_CINEMA_GRAIN_STRENGTH, effectStrength, INI_GRASS, INI_GRASS_QUALITY, INI_GRASS_DISTANCE, INI_TEXTURE_UPSCALING, INI_MOVIE_UPSCALING, enhancedGraphicsValue, lightCountLimit, setDeviceGraphicsDefaults, deviceGraphicsDefaults, iniSwitch, screenEffectSwitches, type ScreenEffectSwitches } from "@engine/render/gpu/enhancedGraphicsOptions";
 import { GpuTextureCache } from "@engine/render/gpu/GpuTextureCache";
 import { GameModels } from "@engine/render/gpu/GameModels";
 import { GpuOdysseyModel, type GpuOdysseyLight } from "@engine/render/gpu/GpuOdysseyModel";
@@ -52,6 +52,7 @@ import { GUI_MASK_PREFIX, GUI_RENDER_TARGETS, GUI_RENDER_TARGET_PREFIX } from "@
 import { GpuGUITargets } from "@engine/render/gpu/GpuGUITargets";
 import { GpuGUIDrawList, type GUISceneNode, type GUIWorldSprites } from "@engine/render/gpu/GpuGUIDrawList";
 import { GpuAspectMask } from "@engine/render/gpu/GpuAspectMask";
+import { GpuFilmGrain } from "@engine/render/gpu/GpuFilmGrain";
 import { GpuPictureLayers, type PictureLayer } from "@engine/render/gpu/GpuPictureLayers";
 import { GpuFilterSplit } from "@engine/render/gpu/GpuFilterSplit";
 import { GpuPictureFilter, type PictureFilterState } from "@engine/render/gpu/GpuPictureFilter";
@@ -277,6 +278,7 @@ export class GpuAreaView {
   private readonly objectContainers = new Set<unknown>();
   /** Swoop / turret 4:3 bars (last before the GUI). */
   private readonly pictureFilter: GpuPictureFilter;
+  private readonly filmGrain: GpuFilmGrain;
   /** The effects a machinima filter can turn on, each able to leave the left of the picture alone. */
   private readonly splits: Record<'filter' | 'speedBlur' | 'overbrighten' | 'videoEffects', GpuFilterSplit>;
   private readonly aspectMask: GpuAspectMask;
@@ -407,6 +409,9 @@ export class GpuAreaView {
     const filter = new GpuFilterSplit(gpu.device, this.pictureFilter);
     this.renderer.postEffects.push(filter);
     this.splits = { filter, speedBlur, overbrighten, videoEffects };
+    // Over whatever colours the filter leaves, as film has it.
+    this.filmGrain = new GpuFilmGrain(gpu.device);
+    this.renderer.postEffects.push(this.filmGrain);
     this.aspectMask = new GpuAspectMask(gpu.device);
     this.renderer.postEffects.push(this.aspectMask);
     this.gui = new GpuGUIRenderer(gpu.device);
@@ -497,6 +502,14 @@ export class GpuAreaView {
     splits.speedBlur.split = picture?.speedBlur ? at : null;
     splits.overbrighten.split = picture?.overbrighten ? at : null;
     splits.videoEffects.split = picture?.videoEffect ? at : null;
+  }
+
+  /** Film Grain, in play and in cutscenes alike, but not on captures (save pictures). `now` in ms. */
+  private syncFilmGrain(now: number): void {
+    const ini = GameState.iniConfig;
+    const on = !this.captureTarget && enhancedGraphicsValue(ini, INI_CINEMA_GRAIN) > 0;
+    this.filmGrain.strength = on ? effectStrength(ini, INI_CINEMA_GRAIN_STRENGTH) : 0;
+    this.filmGrain.time = now / 1000;
   }
 
   private syncLayers(): void {
@@ -831,6 +844,7 @@ export class GpuAreaView {
     this.transition.dispose();
     this.renderer.views.release();
     this.pictureFilter.dispose();
+    this.filmGrain.dispose();
     for (const split of Object.values(this.splits)) split.dispose();
     this.aspectMask.dispose();
     this.layers.dispose();
@@ -855,6 +869,7 @@ export class GpuAreaView {
     this.movie.upscaleMode = enhancedGraphicsValue(GameState.iniConfig, INI_MOVIE_UPSCALING);
     // Set again below when there is an area to film.
     this.pictureFilter.state = null;
+    this.filmGrain.strength = 0;
     this.transition.state = null;
     this.depthOfField.set(null);
     if (this.movie.sync(GameState.VideoManager?.movieFrame)) {
@@ -896,6 +911,7 @@ export class GpuAreaView {
     const now = this.frameClock();
     this.frameDelta = this.lastFrameTime ? (now - this.lastFrameTime) / 1000 : 0;
     this.lastFrameTime = now;
+    this.syncFilmGrain(now);
     // Paused (or under a modal) the world holds still, as the module's paused tick does.
     this.worldPaused = GameState.State === EngineState.PAUSED || (GameState.MenuManager?.activeModals?.length ?? 0) > 0;
     this.worldDelta = this.worldPaused ? 0 : this.frameDelta;
@@ -1824,7 +1840,8 @@ export class GpuAreaView {
     const take = GpuAreaView.depthOfField?.(this.camera.matrixWorld);
     if (take) return take;
     if (enhancedGraphicsValue(GameState.iniConfig, INI_DEPTH_OF_FIELD) === 0) return null;
-    return this.cutsceneFocus.update(this.camera, performance.now() / 1000);
+    const look = this.cutsceneFocus.update(this.camera, performance.now() / 1000);
+    return look && { ...look, amount: look.amount * effectStrength(GameState.iniConfig, INI_DEPTH_OF_FIELD_STRENGTH) };
   }
 
   private syncCamera(): boolean {
