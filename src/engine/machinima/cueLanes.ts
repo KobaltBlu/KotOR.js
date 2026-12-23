@@ -33,6 +33,11 @@ const LANE_OF: Record<MachinimaCueType, CueLaneKind> = {
   script: 'scene', conversation: 'scene',
 };
 
+/** The cue types that go on a kind of lane. */
+export function cueTypesOn(kind: CueLaneKind): MachinimaCueType[] {
+  return (Object.keys(LANE_OF) as MachinimaCueType[]).filter((type) => LANE_OF[type] === kind);
+}
+
 /** One spelling for each tag: case never matters, and blank or `player` means the controlled character. */
 export function actorKey(tag: string | null | undefined): string {
   const key = (tag ?? '').trim().toLowerCase();
@@ -105,6 +110,13 @@ export function stackRows(items: ReadonlyArray<{ start: number; width: number }>
     ends[row] = start + width;
     return row;
   });
+}
+
+/** Add a copy of cue `index` at `t`, keeping the cues in time order. Returns the copy's index. */
+export function duplicateCue(cues: MachinimaCue[], index: number, t: number): number {
+  const copy = JSON.parse(JSON.stringify(cues[index])) as MachinimaCue;
+  cues.splice(index + 1, 0, copy);
+  return retimeCue(cues, index + 1, t);
 }
 
 /** Give cue `index` a new time and put the cues back in time order. Returns its new index. */

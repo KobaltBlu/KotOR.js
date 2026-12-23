@@ -1,26 +1,29 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import * as KotOR from "@apps/game/KotOR";
 import type {
-  CameraKey, CaptureMode, DirectorCameraMode, DirectorStatus, GraphicsName, MachinimaCue, MachinimaCueType, MachinimaPreset, MachinimaTake, MachinimaTrack,
+  CameraKey, CaptureMode, CueLane, CueLaneKind, DirectorCameraMode, DirectorStatus, GraphicsName, MachinimaCue, MachinimaCueType, MachinimaPreset, MachinimaTake, MachinimaTrack,
 } from "@apps/game/KotOR";
-import { Timeline, laneTitle, shotsOf, timecode, type Selection } from "./Timeline";
+import { Timeline, laneTitle, shotsOf, timecode, type MenuTarget, type Selection } from "./Timeline";
+import { Menu, type MenuEntry, type OpenMenu } from "./Menu";
 import { PathGlyph } from "./PathGlyph";
 import { PathMap } from "./PathMap";
 import { CommitInput, IconButton, NumberField, Section, Segmented, Switch } from "./controls";
 import { FilterEditor } from "./FilterEditor";
 import { FocusEditor } from "./FocusEditor";
-import { CueEditor, LaneEditor, NewCue, TAG_LIST_ID, TagList } from "./CueEditor";
+import { CueEditor, LaneEditor, TAG_LIST_ID, TagList } from "./CueEditor";
 import {
-  IconCamera, IconClose, IconCode, IconCopy, IconDownload, IconEye, IconFilm, IconKeyframe, IconLibrary, IconMap, IconExpand,
+  IconCamera, IconClose, IconCode, IconCopy, IconDownload, IconEye, IconFilm, IconGear, IconKeyframe, IconLibrary, IconMap, IconExpand,
   IconNextKey, IconPin, IconPlay, IconPlus, IconPrevKey, IconRecord, IconRedo, IconRename, IconSave, IconSliders,
-  IconSpark, IconStop, IconTarget, IconToEnd, IconToStart, IconTrash, IconTravel, IconUndo, IconUpload,
+  IconStop, IconTarget, IconToEnd, IconToStart, IconTrash, IconTravel, IconUndo, IconUpload,
 } from "./icons";
 import "./machinima.scss";
 
 /**
- * Machinima studio: a library of presets and saved tracks (left), an
- * inspector for the selected key, the track and the output (right), and a
- * transport bar with the timeline (bottom), around the game view.
+ * Machinima studio: a library of presets, saved tracks and takes (left), an
+ * inspector for whatever is selected, or the track when nothing is (right),
+ * and a transport bar with the timeline (bottom), around the game view. New
+ * keys, cues and actors come from the Add menu or a right click on the
+ * timeline; how takes are captured is set beside Record.
  *
  * A developer tool, so plain HTML rather than game GUI; none of it is in a
  * built-in recording, which reads the game canvas only.
@@ -28,7 +31,7 @@ import "./machinima.scss";
  * Ctrl+Shift+M shows / hides it (or open the game with ?machinima=1).
  * While it is open: F9 records, Shift+F9 previews, Esc stops (or, with
  * nothing running, takes the camera back from the fly camera). K adds a key,
- * Delete removes the selected one, [ and ] step between keys, and Ctrl+Z /
+ * Delete removes the selected one, Ctrl+D duplicates the selected cue, [ and ] step between keys, and Ctrl+Z /
  * Ctrl+Y undo and redo track edits (outside text fields).
  */
 
@@ -63,11 +66,11 @@ const GRAPHICS: Array<{ id: GraphicsName; label: string }> = [
 ];
 
 const PREFS_KEY = 'machinima.studio';
-type InspectorTab = 'shot' | 'track' | 'output';
-/** Where the camera goes after "Add key from view": keep flying, or back to the character. */
+type LibraryTab = 'presets' | 'saved' | 'takes';
+/** Where the camera goes after a key is added: keep flying, or back to the character. */
 type AfterKey = 'fly' | 'player';
 interface StudioPrefs {
-  library: boolean; inspector: boolean; tab: InspectorTab; libraryTab: 'presets' | 'saved';
+  library: boolean; inspector: boolean; libraryTab: LibraryTab;
   afterKey: AfterKey;
   /** The fly controls card is open (it stays as left between sessions). */
   flyHelp: boolean;
@@ -83,7 +86,7 @@ interface StudioPrefs {
   showFocus: boolean;
 }
 const DEFAULT_PREFS: StudioPrefs = {
-  library: true, inspector: true, tab: 'shot', libraryTab: 'presets', afterKey: 'fly', flyHelp: true, flySpeed: null, map: true, mapLarge: false, dock: 300, showFilter: true, showFocus: true,
+  library: true, inspector: true, libraryTab: 'presets', afterKey: 'fly', flyHelp: true, flySpeed: null, map: true, mapLarge: false, dock: 300, showFilter: true, showFocus: true,
 };
 
 const DOCK_MIN = 210;
@@ -142,7 +145,7 @@ const stopKeys = (e: React.KeyboardEvent) => e.stopPropagation();
 
 type Toast = { id: number; text: string; kind: 'info' | 'success' | 'error' };
 
-/** Output sizes offered in the Output tab; any other size shows as Custom. */
+/** Output sizes offered for takes; any other size shows as Custom. */
 const RESOLUTIONS: Array<{ id: string; label: string; size: [number, number] | null; hint: string }> = [
   { id: 'window', label: 'Window', size: null, hint: 'Render at the size of the game window' },
   { id: '720p', label: '720p', size: [1280, 720], hint: '1280 × 720' },
@@ -181,6 +184,12 @@ export const MachinimaPanel: React.FC = () => {
   const [namingTrack, setNamingTrack] = useState(false);
   /** The saved track being renamed in the library. */
   const [renaming, setRenaming] = useState<string | null>(null);
+  /** The capture settings beside Record are open. */
+  const [capturing, setCapturing] = useState(false);
+  const [menu, setMenu] = useState<OpenMenu | null>(null);
+  const menuId = useRef(0);
+  /** The lane whose name is to be typed in the inspector. */
+  const [namingLane, setNamingLane] = useState<string | null>(null);
   const toastId = useRef(0);
 
   const track: MachinimaTrack | null = Director().track;
@@ -297,7 +306,7 @@ export const MachinimaPanel: React.FC = () => {
     guard(() => {
       blurUi();
       Director().play({ mode, audio }).then((take) => {
-        if (take) toast(`Recorded ${take.name} · ${take.seconds.toFixed(1)} s · ${megabytes(take.blob.size)}`, 'success');
+        if (take) toast(`Recorded ${take.name} · ${take.seconds.toFixed(1)} s · ${megabytes(take.blob.size)}. It is in the Library, under Takes`, 'success');
         refresh();
       }).catch(report);
     });
@@ -378,7 +387,7 @@ export const MachinimaPanel: React.FC = () => {
 
   const setLane = (id: string, patch: { muted?: boolean; locked?: boolean }) => editTrack((t) => KotOR.setLane(t, id, patch));
   const moveLane = (id: string, index: number, drag: number) => editTrack((t) => KotOR.moveLane(t, id, index), `move-lane:${drag}`);
-  const selectActor = (tag: string) => { setSelection({ kind: 'lane', id: `actor:${KotOR.actorKey(tag)}`, index: -1 }); setPref('tab', 'shot'); };
+  const selectActor = (tag: string) => { setSelection({ kind: 'lane', id: `actor:${KotOR.actorKey(tag)}`, index: -1 }); };
 
   /** A new cast member, to be named and given an object in the inspector. */
   const addActor = () => editTrack((t) => { selectActor(KotOR.addActor(t, KotOR.freeActorName(t, 'Actor'), 'pc')); });
@@ -402,13 +411,21 @@ export const MachinimaPanel: React.FC = () => {
     toast(`${actor.name} is out of the cast (Ctrl+Z to undo)`);
   };
 
-  const addCue = (type: MachinimaCueType, tag: string) => guard(() => {
+  const addCue = (type: MachinimaCueType, tag: string, t: number = liveT) => guard(() => {
     if (refuseLocked({ type, tag })) return;
-    const index = Director().addCue(type, liveT, tag);
+    const index = Director().addCue(type, t, tag);
     setSelection({ kind: 'cue', index });
-    setPref('tab', 'shot');
     refresh();
   });
+
+  /** Copy a cue to just after it (after its animation, when it is one). */
+  const duplicateCue = (index: number) => {
+    const cue = cues[index];
+    if (!cue || refuseLocked(cue)) return;
+    const length = (cue.type === 'anim' && Director().animCueSeconds(cue)) || 1;
+    const t = Math.min(cue.t + length, Math.max(cue.t, track?.duration ?? Infinity));
+    editTrack((tr) => { setSelection({ kind: 'cue', index: KotOR.duplicateCue(tr.cues!, index, t) }); });
+  };
 
   const runCue = (cue: MachinimaCue) => guard(() => {
     const problems = KotOR.cueProblems(cue, track);
@@ -429,6 +446,8 @@ export const MachinimaPanel: React.FC = () => {
     }
   };
 
+  const duplicateSelected = () => { if (selection?.kind === 'cue') duplicateCue(selection.index); };
+
   const undo = () => {
     if (!Director().undo()) return;
     setSelection(null);
@@ -445,7 +464,6 @@ export const MachinimaPanel: React.FC = () => {
     const key = keys[index];
     if (!key) return;
     setSelection({ kind: 'key', index });
-    setPref('tab', 'shot');
     if (!busy) scrub(key.t);
   };
 
@@ -473,12 +491,12 @@ export const MachinimaPanel: React.FC = () => {
     }
   });
 
-  const addKey = () => guard(() => {
+  /** Add a key from the view, at the playhead or at `at`. */
+  const addKey = (at: number = liveT) => guard(() => {
     if (Director().state === 'scrub') Director().release();
-    const { key, replaced } = Director().addKeyAtPlayhead(keyGap);
+    const { key, replaced } = Director().addKeyAtPlayhead(keyGap, at);
     const index = Director().track!.cameraKeys.indexOf(key);
     setSelection({ kind: 'key', index });
-    setPref('tab', 'shot');
     refresh();
     const label = `Key ${index + 1} ${replaced ? 'replaced' : 'added'} at ${key.t.toFixed(1)} s`;
     if (Director().cameraMode !== 'fly') toast(label, 'success');
@@ -585,11 +603,21 @@ export const MachinimaPanel: React.FC = () => {
     finally { setTravelling(null); }
   };
 
+  // A menu or the capture settings never outlive the studio or a take.
+  useEffect(() => { if (!open || busy) { setMenu(null); setCapturing(false); } }, [open, busy]);
+  // A press outside the capture settings closes them (the button that opened them does so itself).
+  useEffect(() => {
+    if (!capturing) return;
+    const onPress = (e: PointerEvent) => { if (!(e.target as Element).closest?.('.mcapture, .mcapture-open')) setCapturing(false); };
+    window.addEventListener('pointerdown', onPress, true);
+    return () => window.removeEventListener('pointerdown', onPress, true);
+  }, [capturing]);
+
   // --- hotkeys ----------------------------------------------------------------
 
   // The latest handlers, for the window listener below (it is added once per open).
-  const editKeys = useRef({ addKey, removeSelected, jumpKey, undo, redo });
-  editKeys.current = { addKey, removeSelected, jumpKey, undo, redo };
+  const editKeys = useRef({ addKey, removeSelected, duplicateSelected, jumpKey, undo, redo, menu, capturing });
+  editKeys.current = { addKey, removeSelected, duplicateSelected, jumpKey, undo, redo, menu, capturing };
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -598,10 +626,15 @@ export const MachinimaPanel: React.FC = () => {
         setOpen((v) => !v);
         return;
       }
-      if (!open || e.repeat) return;
+      // An open menu has the keys.
+      if (!open || e.repeat || editKeys.current.menu) return;
       if (e.code === 'F9') {
         e.preventDefault();
         if (e.shiftKey) togglePreview(); else record();
+      } else if (e.code === 'Escape' && editKeys.current.capturing) {
+        e.preventDefault();
+        e.stopPropagation();
+        setCapturing(false);
       } else if (e.code === 'Escape' && Director().state !== 'idle') {
         e.preventDefault();
         e.stopPropagation();
@@ -619,7 +652,8 @@ export const MachinimaPanel: React.FC = () => {
         if (!editable) handled = false;
         else if ((e.ctrlKey || e.metaKey) && !e.altKey && (z || e.code === 'KeyY')) {
           if (e.code === 'KeyY' || e.shiftKey) editKeys.current.redo(); else editKeys.current.undo();
-        } else if (plain && !e.shiftKey && e.code === 'KeyK') editKeys.current.addKey();
+        } else if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.code === 'KeyD') editKeys.current.duplicateSelected();
+        else if (plain && !e.shiftKey && e.code === 'KeyK') editKeys.current.addKey();
         else if (plain && (e.code === 'Delete' || e.code === 'Backspace')) editKeys.current.removeSelected();
         else if (plain && e.code === 'BracketLeft') editKeys.current.jumpKey(-1);
         else if (plain && e.code === 'BracketRight') editKeys.current.jumpKey(1);
@@ -696,6 +730,88 @@ export const MachinimaPanel: React.FC = () => {
   if (!cueActors.some((a) => a.tag === 'pc')) cueActors.unshift({ tag: 'pc', name: 'Your character' });
   const pickedLane = selectedLane ?? (selectedCue && lanes.find((l) => l.id === KotOR.cueLaneId(selectedCue)));
   const shots = shotsOf(keys);
+
+  // --- menus ------------------------------------------------------------------
+
+  const cueItems = (kind: CueLaneKind, tag: string, t: number): MenuEntry[] => KotOR.cueTypesOn(kind).map((type) => ({
+    label: KotOR.CUE_INFO[type].label, hint: KotOR.CUE_INFO[type].hint, run: () => addCue(type, tag, t),
+  }));
+  const laneLocked = (id: string) => KotOR.isLaneLocked(track, id);
+
+  /** Everything that can be added at `t`. */
+  const addEntries = (t: number): MenuEntry[] => [
+    { heading: `Add at ${t.toFixed(2)} s` },
+    { label: 'Key from this view', hint: 'A camera key where the camera is now', shortcut: t === liveT ? 'K' : undefined, run: () => addKey(t) },
+    'line',
+    { heading: 'Cue' },
+    ...cueActors.map((a): MenuEntry => ({ label: a.name, disabled: laneLocked(`actor:${KotOR.actorKey(a.tag)}`), items: cueItems('actor', a.tag, t) })),
+    { label: 'Aim and focus', disabled: laneLocked('look'), items: cueItems('look', pickedLane?.tag ?? 'pc', t) },
+    { label: 'Picture', disabled: laneLocked('picture'), items: cueItems('picture', 'pc', t) },
+    { label: 'Scene', disabled: laneLocked('scene'), items: cueItems('scene', pickedLane?.tag ?? 'pc', t) },
+    'line',
+    { label: 'Actor', hint: 'A named part in the cast, with its own lane', run: addActor },
+  ];
+
+  const keyOptions: MenuEntry[] = [
+    { heading: 'After adding a key' },
+    { label: 'Keep flying', checked: prefs.afterKey === 'fly', run: () => setPref('afterKey', 'fly') },
+    { label: 'Return to player', checked: prefs.afterKey === 'player', run: () => setPref('afterKey', 'player') },
+    'line',
+    { heading: 'On the last key, add the next' },
+    ...[1, 2, 3, 5].map((n): MenuEntry => ({ label: `${n} s later`, checked: keyGap === n, run: () => setKeyGap(n) })),
+  ];
+
+  const keyEntries = (index: number): MenuEntry[] => [
+    { label: 'Update from this view', hint: 'Take the position and aim the camera has now', run: () => updateKeyFromView(index) },
+    { label: 'Easing', items: EASES.map((e) => ({ label: e.label, hint: e.hint, checked: (keys[index].ease ?? 'linear') === e.id, run: () => editKey(index, { ease: e.id }) })) },
+    'line',
+    { label: 'Delete key', shortcut: 'Del', danger: true, run: () => removeKey(index) },
+  ];
+
+  const cueEntries = (index: number): MenuEntry[] => {
+    const cue = cues[index];
+    const locked = laneLocked(KotOR.cueLaneId(cue));
+    return [
+      ...(locked ? [{ heading: 'This lane is locked' }] : []),
+      { label: 'Run now', hint: 'Try this cue on its own', disabled: KotOR.cueProblems(cue, track).length > 0, run: () => runCue(cue) },
+      { label: 'Duplicate', shortcut: 'Ctrl D', disabled: locked, run: () => duplicateCue(index) },
+      'line',
+      { label: 'Delete cue', shortcut: 'Del', danger: true, disabled: locked, run: () => removeCue(index) },
+    ];
+  };
+
+  const nameLane = (lane: CueLane) => { setSelection({ kind: 'lane', id: lane.id, index: -1 }); setPref('inspector', true); setNamingLane(lane.id); };
+
+  const laneEntries = (lane: CueLane): MenuEntry[] => {
+    const cast = lane.kind === 'actor' && !!KotOR.findActor(track, lane.tag);
+    return [
+      { label: 'Add cue', disabled: lane.locked, items: [{ heading: `At ${liveT.toFixed(2)} s` }, ...cueItems(lane.kind, lane.tag ?? 'pc', liveT)] },
+      'line',
+      { label: lane.muted ? 'Unmute' : 'Mute', hint: 'Takes and previews skip a muted lane', run: () => setLane(lane.id, { muted: !lane.muted }) },
+      { label: lane.locked ? 'Unlock' : 'Lock', hint: 'Cues on a locked lane stay as they are', run: () => setLane(lane.id, { locked: !lane.locked }) },
+      ...(lane.kind === 'actor' ? [{ label: cast ? 'Rename' : 'Name this actor', run: () => nameLane(lane) }] : []),
+      ...(cast ? ['line' as const, { label: 'Remove from cast', hint: 'Its cues stay, and use the object\u2019s tag again', danger: true, run: () => removeActor(lane.tag!) }] : []),
+    ];
+  };
+
+  const openMenu = (label: string, entries: MenuEntry[], x: number, y: number, above = false) =>
+    setMenu({ id: ++menuId.current, label, entries, x, y, above });
+
+  /** A right click on the timeline: pick what it was on, and list what can be done there. */
+  const timelineMenu = (target: MenuTarget, x: number, y: number) => {
+    if (target.kind === 'key') { setSelection(target); openMenu('Key', keyEntries(target.index), x, y); }
+    else if (target.kind === 'cue') { setSelection(target); openMenu('Cue', cueEntries(target.index), x, y); }
+    else if (target.kind === 'laneName') { setSelection({ kind: 'lane', id: target.lane.id, index: -1 }); openMenu('Lane', laneEntries(target.lane), x, y); }
+    else if (target.kind === 'lane') {
+      const { lane, t } = target;
+      const name = laneTitle(lane, track, sceneTags).name;
+      openMenu('Add a cue', lane.locked
+        ? [{ heading: `${name} is locked` }, { label: 'Unlock', run: () => setLane(lane.id, { locked: false }) }]
+        : [{ heading: `${name}, add at ${t.toFixed(2)} s` }, ...cueItems(lane.kind, lane.tag ?? 'pc', t)], x, y);
+    } else if (target.kind === 'camera') {
+      openMenu('Camera', [{ heading: `Camera, add at ${target.t.toFixed(2)} s` }, { label: 'Key from this view', run: () => addKey(target.t) }, 'line', { label: 'Key options', items: keyOptions }], x, y);
+    } else openMenu('Add', addEntries(target.t), x, y);
+  };
   const selectedShot = selectedKey ? shots.findIndex((s) => selection!.index >= s.first && selection!.index <= s.last) : -1;
   const loadedPreset = catalog.find((p) => p.track.name === track?.name);
   const graphics = track?.graphics ?? {};
@@ -710,6 +826,7 @@ export const MachinimaPanel: React.FC = () => {
         <Segmented size="sm" value={prefs.libraryTab} onChange={(v) => setPref('libraryTab', v)} options={[
           { id: 'presets', label: `Presets ${catalog.length}` },
           { id: 'saved', label: `Saved ${saved.length}` },
+          { id: 'takes', label: `Takes ${takes.length}` },
         ]} />
       </header>
 
@@ -773,10 +890,42 @@ export const MachinimaPanel: React.FC = () => {
             ))}
           </div>
         )}
+        {prefs.libraryTab === 'takes' && (
+          <>
+            {takes.length === 0
+              ? <div className="mempty">No takes yet. Press <kbd>F9</kbd> to record one.</div>
+              : <p className="mnote mtakes-note">Takes are lost when the page closes. Save the ones you want to keep.</p>}
+            <div className="mtakes">
+              {takes.slice().reverse().map((take) => (
+                <div key={take.id} className="mtake">
+                  {take.mimeType.includes('ivf') ? (
+                    // Browsers cannot play IVF: no preview, save it instead.
+                    <span className="mtake-thumb" title="Frame-by-frame take: save it to watch">IVF</span>
+                  ) : (
+                    <a className="mtake-thumb" href={take.url} target="_blank" rel="noreferrer" title="Watch">
+                      <video src={`${take.url}#t=0.5`} muted preload="metadata" />
+                      <span className="mtake-play"><IconPlay size={14} /></span>
+                    </a>
+                  )}
+                  <div className="mtake-body">
+                    <div className="mtake-name">{take.name}</div>
+                    <div className="mtake-meta">{take.seconds.toFixed(1)} s · {megabytes(take.blob.size)}{take.wallSeconds ? ` · took ${take.wallSeconds.toFixed(0)} s` : ''}{take.mimeType.includes('ivf') ? (take.audio ? ' · with sound' : ' · silent') : ''}</div>
+                  </div>
+                  {take.mimeType.includes('ivf') && (
+                    <IconButton title={take.audio ? 'Copy the ffmpeg command that joins the video and sound into a WebM' : 'Copy the ffmpeg command that turns the video into a WebM'}
+                      onClick={() => copyFfmpegCommand(take)}><IconCopy size={14} /></IconButton>
+                  )}
+                  <IconButton title="Save to disk" onClick={() => Director().download(take).catch(report)}><IconDownload size={14} /></IconButton>
+                  <IconButton title="Discard" className="mib-danger" onClick={() => { Director().discardTake(take.id); refresh(); }}><IconTrash size={13} /></IconButton>
+                </div>
+              ))}
+            </div>
+          </>
+        )}
       </div>
 
       <footer className="mpane-foot">
-        <button type="button" className="mbtn mbtn-ghost mbtn-sm" onClick={() => { Director().create('Untitled'); refresh(); setPref('tab', 'track'); }}>
+        <button type="button" className="mbtn mbtn-ghost mbtn-sm" onClick={() => { Director().create('Untitled'); refresh(); }}>
           <IconPlus size={12} /> New
         </button>
         <label className="mbtn mbtn-ghost mbtn-sm">
@@ -791,7 +940,8 @@ export const MachinimaPanel: React.FC = () => {
 
   // --- inspector --------------------------------------------------------------
 
-  const shotTab = (
+  /** The selected key, cue or lane, and only that. */
+  const selected = (
     <>
       {selectedKey && selection && (() => {
         const aim = aimLabel(selectedKey);
@@ -868,6 +1018,8 @@ export const MachinimaPanel: React.FC = () => {
           name={laneTitle(selectedLane, track, sceneTags).name}
           track={track}
           here={!!Director().findObject(selectedLane.tag ?? 'pc')}
+          naming={namingLane === selectedLane.id}
+          onNamed={() => setNamingLane(null)}
           onSet={(patch) => setLane(selectedLane.id, patch)}
           onName={(name) => nameActor(selectedLane.tag!, name)}
           onRecast={(tag) => recastActor(selectedLane.tag!, tag)}
@@ -875,47 +1027,28 @@ export const MachinimaPanel: React.FC = () => {
         />
       )}
 
-      {!selectedKey && !selectedCue && !selectedLane && (
-        <div className="mhint">
-          <div className="mhint-art"><IconKeyframe size={22} /></div>
-          <div className="mhint-title">{keys.length ? 'Select a key or cue on the timeline' : 'Start a shot'}</div>
-          {keys.length ? (
-            <p>Keys join into a smooth move. Drag keys and cues on the timeline to retime them. Cues make things happen in the scene: add one under New cue.</p>
-          ) : (
-            <ol className="msteps">
-              <li>Press <strong>Fly</strong> (or <kbd>F8</kbd>) and frame the shot: <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> to move, hold right mouse to look.</li>
-              <li>Press <strong>Add key from view</strong>. Move, then add the next key.</li>
-              <li>Press <strong>Player</strong> (or <kbd>Esc</kbd>) to get your character back.</li>
-            </ol>
-          )}
-        </div>
-      )}
-
-      <Section title="New key">
-        <div className="mrow">
-          <button type="button" className="mbtn mbtn-primary mgrow" onClick={addKey}><IconCamera size={13} /> Add key from view</button>
-          <NumberField label="After" unit="s" step={0.5} min={0} value={keyGap} onChange={setKeyGap} />
-        </div>
-        <p className="mcue-hint">Adds at the playhead. On the last key it adds “After” seconds later; on another key it replaces that key’s view.</p>
-        <div className="mrow mafterkey">
-          <span className="mfield-label">Then</span>
-          <Segmented size="sm" label="Camera after adding a key" value={prefs.afterKey} onChange={(v) => setPref('afterKey', v)}
-            options={[
-              { id: 'fly', label: 'Stay in fly cam', hint: 'Keep flying to frame the next key' },
-              { id: 'player', label: 'Return to player', hint: 'Hand the camera back to your character' },
-            ]} />
-        </div>
-      </Section>
-
-      <Section title="New cue">
-        <NewCue at={liveT} onAdd={addCue} disabled={busy} actors={cueActors} picked={pickedLane?.kind === 'actor' ? pickedLane.tag : undefined} />
-      </Section>
-      <TagList tags={sceneTags} track={track} />
     </>
   );
 
-  const trackTab = track ? (
+  /** Nothing selected: the track itself. */
+  const trackSettings = track ? (
     <>
+      <div className="mkeyhead">
+        <span className="mkeyhead-icon"><IconFilm size={12} /></span>
+        <div>
+          <div className="mkeyhead-title">Track settings</div>
+          <div className="mkeyhead-sub">{track.camera === 'game' ? 'Game camera' : `${shots.length} shot${shots.length === 1 ? '' : 's'}`} · {duration.toFixed(2)} s</div>
+        </div>
+      </div>
+      {!keys.length && track.camera !== 'game' && (
+        <Section title="Start a shot">
+          <ol className="msteps">
+            <li>Press <strong>Fly</strong> (or <kbd>F8</kbd>) and frame the shot: <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> to move, hold right mouse to look.</li>
+            <li>Press <strong>Key</strong> (or <kbd>K</kbd>). Move, then add the next key.</li>
+            <li>Press <strong>Player</strong> (or <kbd>Esc</kbd>) to get your character back.</li>
+          </ol>
+        </Section>
+      )}
       <Section title="Track">
         <label className="mfield mfield-wide">
           <span className="mfield-label">Name</span>
@@ -1000,9 +1133,8 @@ export const MachinimaPanel: React.FC = () => {
     </div>
   );
 
-  const outputTab = (
+  const captureSettings = (
     <>
-      <Section title="Capture">
         <Segmented value={mode} onChange={setMode} options={[
           { id: 'builtin', label: 'Built-in WebM', hint: 'Record the game canvas in the browser' },
           { id: 'external', label: 'OBS / external', hint: 'Countdown and camera only; record with OBS' },
@@ -1043,54 +1175,29 @@ export const MachinimaPanel: React.FC = () => {
         {options.frameStep && mode === 'builtin' && (
           <p className="mnote">The game steps exactly one frame at a time while recording, however long each takes to draw, and saves an IVF video (open it in VLC or convert it with ffmpeg).{audio ? " The game's sound is rendered in step and saved beside it as a WAV that starts on the first frame." : ' Game audio is off, so the take is silent.'}</p>
         )}
-      </Section>
-
-      <Section title="Takes" aside={<span className="mval">{takes.length}</span>}>
-        {takes.length === 0 && <p className="mnote">Takes stay in memory until you save them. Press <kbd>F9</kbd> to record one.</p>}
-        <div className="mtakes">
-          {takes.slice().reverse().map((take) => (
-            <div key={take.id} className="mtake">
-              {take.mimeType.includes('ivf') ? (
-                // Browsers cannot play IVF: no preview, save it instead.
-                <span className="mtake-thumb" title="Frame-by-frame take: save it to watch">IVF</span>
-              ) : (
-                <a className="mtake-thumb" href={take.url} target="_blank" rel="noreferrer" title="Watch">
-                  <video src={`${take.url}#t=0.5`} muted preload="metadata" />
-                  <span className="mtake-play"><IconPlay size={14} /></span>
-                </a>
-              )}
-              <div className="mtake-body">
-                <div className="mtake-name">{take.name}</div>
-                <div className="mtake-meta">{take.seconds.toFixed(1)} s · {megabytes(take.blob.size)}{take.wallSeconds ? ` · took ${take.wallSeconds.toFixed(0)} s` : ''}{take.mimeType.includes('ivf') ? (take.audio ? ' · with sound' : ' · silent') : ''}</div>
-              </div>
-              {take.mimeType.includes('ivf') && (
-                <IconButton title={take.audio ? 'Copy the ffmpeg command that joins the video and sound into a WebM' : 'Copy the ffmpeg command that turns the video into a WebM'}
-                  onClick={() => copyFfmpegCommand(take)}><IconCopy size={14} /></IconButton>
-              )}
-              <IconButton title="Save to disk" onClick={() => Director().download(take).catch(report)}><IconDownload size={14} /></IconButton>
-              <IconButton title="Discard" className="mib-danger" onClick={() => { Director().discardTake(take.id); refresh(); }}><IconTrash size={13} /></IconButton>
-            </div>
-          ))}
-        </div>
-      </Section>
     </>
   );
 
+  const somethingSelected = !!(selectedKey || selectedCue || selectedLane);
   const inspector = prefs.inspector && (
     <aside className="mpane minspector" onKeyDown={stopKeys} onKeyUp={stopKeys}>
       <header className="mpane-head">
         <span className="mpane-title"><IconSliders size={14} /> Inspector</span>
-        <Segmented size="sm" value={prefs.tab} onChange={(v) => setPref('tab', v)} options={[
-          { id: 'shot', label: 'Shot' },
-          { id: 'track', label: 'Track' },
-          { id: 'output', label: 'Output' },
-        ]} />
+        {somethingSelected && (
+          <button type="button" className="mbtn mbtn-ghost mbtn-sm" title="Deselect, and show the track's own settings" onClick={() => setSelection(null)}>Track settings</button>
+        )}
       </header>
-      <div className="mpane-body">
-        {prefs.tab === 'shot' && shotTab}
-        {prefs.tab === 'track' && trackTab}
-        {prefs.tab === 'output' && outputTab}
-      </div>
+      <div className="mpane-body">{somethingSelected ? selected : trackSettings}</div>
+    </aside>
+  );
+
+  const capture = capturing && (
+    <aside className="mpane mcapture" role="dialog" aria-label="Capture settings" onKeyDown={stopKeys} onKeyUp={stopKeys}>
+      <header className="mpane-head">
+        <span className="mpane-title"><IconRecord size={12} /> Capture settings</span>
+        <IconButton title="Close (Esc)" onClick={() => setCapturing(false)}><IconClose size={14} /></IconButton>
+      </header>
+      <div className="mpane-body">{captureSettings}</div>
     </aside>
   );
 
@@ -1148,8 +1255,15 @@ export const MachinimaPanel: React.FC = () => {
         </div>
 
         <div className="mtransport-right">
-          <button type="button" className="mbtn mbtn-ghost" onClick={addKey} title="Add a key from the current view (K)">
+          <button type="button" className="mbtn mbtn-ghost" onClick={() => addKey()} disabled={busy} title="Add a key from the current view (K)">
             <IconKeyframe size={11} /> Key
+          </button>
+          <button type="button" className="mbtn mbtn-ghost" aria-haspopup="menu" disabled={busy} title="Add a key, cue or actor at the playhead"
+            onClick={(e) => {
+              const at = e.currentTarget.getBoundingClientRect();
+              openMenu('Add', [...addEntries(liveT), 'line', { label: 'Key options', items: keyOptions }], at.left, at.top - 6, true);
+            }}>
+            <IconPlus size={12} /> Add
           </button>
           <button type="button" className="mrec" onClick={record} disabled={!canPlay || previewing}
             title={mode === 'builtin' ? 'Record (F9)' : 'Start take for OBS (F9)'}>
@@ -1157,6 +1271,9 @@ export const MachinimaPanel: React.FC = () => {
             <span>{mode === 'builtin' ? 'Record' : 'Take'}</span>
             <em>{countdownSeconds}s</em>
           </button>
+          <IconButton title="Capture settings: size, frame rate, countdown, sound" className="mcapture-open" active={capturing} disabled={busy} onClick={() => setCapturing((v) => !v)}>
+            <IconGear size={15} />
+          </IconButton>
           <IconButton title={prefs.map ? 'Hide map' : 'Show map of the camera path'} active={prefs.map} onClick={() => setPref('map', !prefs.map)}>
             <IconMap size={15} />
           </IconButton>
@@ -1174,13 +1291,14 @@ export const MachinimaPanel: React.FC = () => {
         selection={selection}
         locked={previewing}
         names={sceneTags}
-        onSelect={(s) => { setSelection(s); if (s) setPref('tab', 'shot'); }}
+        onSelect={setSelection}
         onScrub={scrub}
         onRetime={retime}
         onRetimeCue={retimeCue}
         onSetLane={setLane}
         onMoveLane={moveLane}
         onAddActor={addActor}
+        onMenu={timelineMenu}
       />
 
       <div className="mstatusbar">
@@ -1192,6 +1310,7 @@ export const MachinimaPanel: React.FC = () => {
         <span><kbd>F8</kbd> Fly camera</span>
         <span><kbd>K</kbd> Add key</span>
         <span><kbd>[</kbd><kbd>]</kbd> Prev / next key</span>
+        <span><kbd>Right-click</kbd> Actions</span>
         <span><kbd>Ctrl</kbd><kbd>Z</kbd> Undo</span>
         <span className="mgrow" />
         {currentModule && <span className="mmono">{currentModule}</span>}
@@ -1265,6 +1384,9 @@ export const MachinimaPanel: React.FC = () => {
         {flyCard}
         {mapCard}
         {dock}
+        {capture}
+        {menu && <Menu key={menu.id} menu={menu} onClose={() => setMenu(null)} />}
+        <TagList tags={sceneTags} track={track} />
       </div>
       {toastStack}
       {json && (

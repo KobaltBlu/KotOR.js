@@ -176,6 +176,13 @@ describe('adding a key at the playhead', () => {
     expect(MachinimaDirector.t).toBe(1.25);
   });
 
+  it('adds at a time picked on the timeline, wherever the playhead was', () => {
+    const { key } = MachinimaDirector.addKeyAtPlayhead(2, 0.75);
+    expect(key.t).toBe(0.75);
+    expect(times()).toEqual([0, 0.75, 2]);
+    expect(MachinimaDirector.t).toBe(0.75);
+  });
+
   it('adds past the last key at the playhead', () => {
     MachinimaDirector.t = 3.5;
     MachinimaDirector.addKeyAtPlayhead(2);

@@ -10,10 +10,20 @@ import { IconEye, IconEyeOff, IconLock, IconMinus, IconPlus, IconUnlock } from "
  * and for the camera's aim and focus, the picture and the scene, under one playhead.
  * Drag on the ruler or an empty lane to scrub; drag a key or cue to retime
  * it. Ctrl and the wheel zooms, and it scrolls both ways. Lanes can be
- * muted, locked, and dragged by their names into another order.
+ * muted, locked, and dragged by their names into another order. A right
+ * click asks for the menu of whatever is under it.
  */
 
 export type Selection = { kind: 'key' | 'cue'; index: number } | { kind: 'lane'; id: string; index: -1 } | null;
+
+/** What a right click was on, and the time under it. */
+export type MenuTarget =
+  | { kind: 'key'; index: number }
+  | { kind: 'cue'; index: number }
+  | { kind: 'laneName'; lane: CueLane }
+  | { kind: 'lane'; lane: CueLane; t: number }
+  | { kind: 'camera'; t: number }
+  | { kind: 'rest'; t: number };
 
 export interface Shot { index: number; first: number; last: number; start: number; end: number }
 
@@ -109,6 +119,7 @@ interface TimelineProps {
   /** Put a lane at `index` among the cue lanes; moves with the same `drag` undo as one. */
   onMoveLane: (id: string, index: number, drag: number) => void;
   onAddActor: () => void;
+  onMenu: (target: MenuTarget, x: number, y: number) => void;
 }
 
 interface Drag {
@@ -127,7 +138,7 @@ interface Drag {
 
 let nextDrag = 1;
 
-export const Timeline: React.FC<TimelineProps> = ({ track, time, duration, selection, locked, names, onSelect, onScrub, onRetime, onRetimeCue, onSetLane, onMoveLane, onAddActor }) => {
+export const Timeline: React.FC<TimelineProps> = ({ track, time, duration, selection, locked, names, onSelect, onScrub, onRetime, onRetimeCue, onSetLane, onMoveLane, onAddActor, onMenu }) => {
   const scrollRef = useRef<HTMLDivElement>(null);
   /** The playhead layer: over the lanes, moved along with their scroll. */
   const overRef = useRef<HTMLDivElement>(null);
@@ -344,6 +355,15 @@ export const Timeline: React.FC<TimelineProps> = ({ track, time, duration, selec
     if (!locked) onScrub(t);
   };
 
+  /** Never the browser's menu here; ours unless a preview runs. */
+  const menuAt = (e: React.MouseEvent, target: MenuTarget) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (!locked) onMenu(target, e.clientX, e.clientY);
+  };
+  /** The time a new item goes at: a track with a set length ends there. */
+  const menuT = (e: React.MouseEvent) => Math.round(Math.min(track?.duration ?? Infinity, tAt(e.clientX)) * 100) / 100;
+
   const onHover = (e: React.PointerEvent) => { if (track) setHoverT(tAt(e.clientX)); };
 
   // --- lanes ------------------------------------------------------------------
@@ -354,9 +374,9 @@ export const Timeline: React.FC<TimelineProps> = ({ track, time, duration, selec
       const label = CUE_LABEL[cue.type];
       const detail = KotOR.cueSummary(cue, lane.kind === 'actor');
       const seconds = lengths[index];
-      return { index, cue, label, detail, seconds, start: x(cue.t), width: seconds === undefined ? cueWidth(label, detail) : Math.max(MIN_TIMED_WIDTH, seconds * pps) };
+      return { index, cue, label, detail, seconds, start: x(cue.t), width: seconds === undefined ? cueWidth(label, detail) + 4 : Math.max(MIN_TIMED_WIDTH, seconds * pps) };
     });
-    const rows = KotOR.stackRows(items);
+    const rows = KotOR.stackRows(items, -1); // end to end stays on one row
     return { lane, items, rows, height: Math.max(1, ...rows.map((r) => r + 1)) * CUE_ROW + 8 };
   });
 
@@ -392,14 +412,14 @@ export const Timeline: React.FC<TimelineProps> = ({ track, time, duration, selec
               <button type="button" className="mbtn mbtn-ghost mbtn-sm" title="Show the whole track" onClick={() => setZoom(null)} disabled={!zoomed}>Fit</button>
               <IconButton title="Zoom in (Ctrl + wheel)" onClick={() => zoomBy(ZOOM_STEP)} disabled={!track || pps >= maxPps * 0.999}><IconPlus size={12} /></IconButton>
             </div>
-            <div className="mtl-ruler" onPointerDown={startScrub} onPointerMove={onHover}>{ticks}</div>
+            <div className="mtl-ruler" onPointerDown={startScrub} onPointerMove={onHover} onContextMenu={(e) => menuAt(e, { kind: 'rest', t: menuT(e) })}>{ticks}</div>
           </div>
 
           <div className="mtl-row">
             <div className="mtl-label"><span className="mtl-swatch is-camera" /><span className="mtl-name">Camera</span>
               {!gameCamera && <em>{shots.length} shot{shots.length === 1 ? '' : 's'}</em>}
             </div>
-            <div className="mtl-lane is-camera" onPointerDown={startScrub} onPointerMove={onHover}>
+            <div className="mtl-lane is-camera" onPointerDown={startScrub} onPointerMove={onHover} onContextMenu={(e) => menuAt(e, { kind: 'camera', t: menuT(e) })}>
               {!keys.length && <div className="mtl-empty" style={{ width: view }}>{cameraHint}</div>}
               {shots.map((shot) => {
                 const left = x(shot.start);
@@ -424,6 +444,7 @@ export const Timeline: React.FC<TimelineProps> = ({ track, time, duration, selec
                     title={title}
                     aria-label={title}
                     onPointerDown={(e) => startKey(e, i)}
+                    onContextMenu={(e) => menuAt(e, { kind: 'key', index: i })}
                     onClick={(e) => pick(e, 'key', i, key.t)}
                   />
                 );
@@ -438,7 +459,7 @@ export const Timeline: React.FC<TimelineProps> = ({ track, time, duration, selec
             const held = laneDrag.current?.moved && laneDrag.current.laneId === lane.id;
             return (
               <div key={lane.id} data-lane={lane.id} className={`mtl-row${lane.muted ? ' is-muted' : ''}${lane.locked ? ' is-lane-locked' : ''}${picked ? ' is-picked' : ''}${held ? ' is-held' : ''}`}>
-                <div className="mtl-label">
+                <div className="mtl-label" onContextMenu={(e) => menuAt(e, { kind: 'laneName', lane })}>
                   <button type="button" className="mtl-lane-name" title={`${title}. Drag to reorder (or Alt and the up and down arrows)`} aria-pressed={picked}
                     onPointerDown={(e) => startLane(e, lane.id)} onKeyDown={(e) => laneKeys(e, lane.id, at)}
                     onClick={(e) => { if (e.detail === 0) onSelect({ kind: 'lane', id: lane.id, index: -1 }); }}>
@@ -449,7 +470,7 @@ export const Timeline: React.FC<TimelineProps> = ({ track, time, duration, selec
                   <IconButton className="mtl-toggle" active={lane.locked} disabled={locked} title={lane.locked ? `Unlock ${name}` : `Lock ${name}: its cues stay as they are`}
                     onClick={() => onSetLane(lane.id, { locked: !lane.locked })}>{lane.locked ? <IconLock size={12} /> : <IconUnlock size={12} />}</IconButton>
                 </div>
-                <div className="mtl-lane" style={{ height }} onPointerDown={startScrub} onPointerMove={onHover}>
+                <div className="mtl-lane" style={{ height }} onPointerDown={startScrub} onPointerMove={onHover} onContextMenu={(e) => menuAt(e, { kind: 'lane', lane, t: menuT(e) })}>
                   {items.map(({ index, cue, label, detail, seconds, start, width: w }, n) => {
                     const selected = selection?.kind === 'cue' && selection.index === index;
                     const problems = KotOR.cueProblems(cue, track);
@@ -461,6 +482,7 @@ export const Timeline: React.FC<TimelineProps> = ({ track, time, duration, selec
                         style={{ left: start, top: 5 + rows[n] * CUE_ROW, width: seconds === undefined ? undefined : w }}
                         title={`${KotOR.CUE_INFO[cue.type].label} at ${cue.t.toFixed(2)} s${detail ? ` \u00b7 ${detail}` : ''}${seconds === undefined ? '' : ` \u00b7 plays for ${seconds.toFixed(2)} s`}${problems.length ? ` \u00b7 needs fixing: ${problems.join('; ')}` : ''}`}
                         onPointerDown={(e) => startCue(e, index)}
+                        onContextMenu={(e) => menuAt(e, { kind: 'cue', index })}
                         onClick={(e) => pick(e, 'cue', index, cue.t)}
                       >
                         <span className="mtl-cue-name">{label}</span>
@@ -477,8 +499,8 @@ export const Timeline: React.FC<TimelineProps> = ({ track, time, duration, selec
             <div className="mtl-label">
               {track && <button type="button" className="mbtn mbtn-ghost mbtn-sm" disabled={locked} onClick={onAddActor} title="Add a named part to the cast, with its own lane"><IconPlus size={11} /> Add actor</button>}
             </div>
-            <div className="mtl-lane" onPointerDown={startScrub} onPointerMove={onHover}>
-              {track && !lanes.length && <div className="mtl-empty" style={{ width: view }}>No cues. Add one under New cue, and its actor gets a lane here.</div>}
+            <div className="mtl-lane" onPointerDown={startScrub} onPointerMove={onHover} onContextMenu={(e) => menuAt(e, { kind: 'rest', t: menuT(e) })}>
+              {track && !lanes.length && <div className="mtl-empty" style={{ width: view }}>No cues yet. Right-click here, or press Add, to make something happen in the scene.</div>}
             </div>
           </div>
 

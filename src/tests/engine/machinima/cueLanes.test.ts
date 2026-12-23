@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from '@jest/globals';
-import { actorKey, cueLanes, retimeCue, stackRows } from '@engine/machinima/cueLanes';
+import { actorKey, cueLaneId, cueLanes, cueTypesOn, duplicateCue, retimeCue, stackRows } from '@engine/machinima/cueLanes';
 import { cueSummary, defaultCue } from '@engine/machinima/cueEdit';
 import { CUE_TYPES, newTrack, type MachinimaCue } from '@engine/machinima/MachinimaTrack';
 import { MACHINIMA_PRESETS } from '@engine/machinima/presets';
@@ -55,6 +55,27 @@ describe('retimeCue', () => {
     expect(cues.map((c) => (c as { tag: string }).tag)).toEqual(['b', 'a', 'c']);
     expect(retimeCue(cues, 2, -4)).toBe(0);
     expect(cues[0].t).toBe(0);
+  });
+});
+
+describe('duplicateCue', () => {
+  it('adds a copy in time order and leaves the original alone', () => {
+    const cues: MachinimaCue[] = [
+      { t: 1, type: 'walkTo', tag: 'pc', pos: [1, 2, 3] }, { t: 2, type: 'attack', tag: 'pc', target: 'a' },
+    ];
+    expect(duplicateCue(cues, 0, 3)).toBe(2);
+    expect(cues.map((c) => c.t)).toEqual([1, 2, 3]);
+    (cues[2] as any).pos[0] = 9;
+    expect((cues[0] as any).pos).toEqual([1, 2, 3]);
+  });
+});
+
+describe('cueTypesOn', () => {
+  it('offers every cue type on one kind of lane, the one its cues go to', () => {
+    const kinds = ['actor', 'look', 'picture', 'scene'] as const;
+    expect(kinds.flatMap((kind) => cueTypesOn(kind)).sort()).toEqual([...CUE_TYPES].sort());
+    for (const type of cueTypesOn('actor')) expect(cueLaneId({ type, tag: 'pc' })).toBe('actor:pc');
+    for (const kind of kinds.slice(1)) for (const type of cueTypesOn(kind)) expect(cueLaneId({ type })).toBe(kind);
   });
 });
 

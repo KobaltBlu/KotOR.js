@@ -13,8 +13,9 @@ For how to direct, shoot, edit and review footage with these tools, see the prod
   - **F9** records
   - **Shift+F9** previews from the playhead (from the start when the playhead is at the end). A cue exactly on the playhead fires; earlier ones do not.
   - **Esc** stops, or with nothing running, leaves the fly camera
-  - **K** adds a key from the current view at the playhead. With the playhead on the last key it goes **After** seconds later; on another key it replaces that key's view (easing and roll kept). The playhead moves to the new key.
+  - **K** adds a key from the current view at the playhead. With the playhead on the last key it goes a few seconds later (2 unless changed under **Add > Key options**); on another key it replaces that key's view (easing and roll kept). The playhead moves to the new key.
   - **Delete** removes the selected key or cue
+  - **Ctrl+D** duplicates the selected cue
   - **[** and **]** jump to the previous or next key and hold the camera there
   - **Ctrl+Z** undoes a track edit, **Ctrl+Y** (or Ctrl+Shift+Z) redoes it. A drag or slider undoes as one step, and opening or starting a track clears the history.
   - These editing keys do nothing while typing in a field or while a take or preview runs.
@@ -22,7 +23,10 @@ For how to direct, shoot, edit and review footage with these tools, see the prod
   - **Player** is the game's chase camera, following your character.
   - **Fly** frames shots: W/A/S/D move, E/Q go up and down, hold the right mouse button to look, the arrows pan and tilt, Shift is fast, Alt is slow, and the mouse wheel sets the flying speed. A card over the game view lists these and shows the speed; it can be collapsed. The speed is kept for next time.
   - **Track** holds the camera on the track at the playhead. Fly from Track starts where the track camera was.
-- **F8** (engine) also toggles the fly camera. Fly to a spot, then click **Add key from view**. The **Then** setting under it either keeps you flying for the next key or hands the camera back to your character.
+- **F8** (engine) also toggles the fly camera. Fly to a spot, then press **Key** (K). Under **Add > Key options** you choose whether that keeps you flying for the next key or hands the camera back to your character, and how much later a key added on the last key goes.
+- The **inspector** shows the settings of whatever is selected on the timeline, and only those. With nothing selected it shows the track's own settings; click an empty part of the timeline, or **Track settings**, to get back to them.
+- **Add**, beside Record, adds a key, a cue or an actor at the playhead. A **right click** on the timeline does the same at the time you clicked, and on a key, cue or lane name it lists what can be done with it. The menus work from the keyboard too (the menu key or Shift+F10, then the arrows, Enter and Esc).
+- **Capture settings** (the gear beside Record) sets the size, frame rate, countdown and sound. Finished takes are in the Library under **Takes**.
 - **Naming:** click the track name in the transport bar to rename it (Enter keeps it, Esc goes back). Saving a track that is still "Untitled" asks for a name first. In the library's Saved list, the pencil (or a double-click) renames a saved track. Renaming a saved track never leaves a copy under the old name; saving under a name another saved track already has asks before replacing it.
 - The **timeline** has the camera on top, then a lane for each actor with cues, and lanes for the camera's aim and focus, the picture (speed, fade, bars, filters) and the scene (scripts, conversations):
   - An actor's lane is named after the character; hover it for the tag. Cues that would cover each other drop to a second row.
@@ -36,17 +40,17 @@ For how to direct, shoot, edit and review footage with these tools, see the prod
   - Click an actor's lane name to open it in the inspector. **Name** adds it to the cast, and every cue, target and camera aim that used its tag follows. **Played by** gives the part to another object, in one place.
   - **Add actor**, under the lanes, adds a named part before it has any cues.
   - **Remove from cast** keeps the cues; they use the object's tag again.
-- **Cues** are added under **New cue** in the Shot tab: pick who it is for and a type, then press **Add at**. The cue lands at the playhead, set up for that actor where it stands. Click a cue on the timeline to edit it:
+- **Cues** are added from the **Add** menu, or by right-clicking a lane where the cue should start. A new cue is set up for that actor where it stands. Click a cue on the timeline to edit it, or right-click it to run, duplicate (Ctrl+D) or delete it:
   - Each type has its own form: the object's tag (suggested from the area: `pc`, `party1`, then creatures, doors and placeables), points with a **Character's spot** button, the animation by name, fade colour, bar shape, and so on.
   - The play button runs the cue now, to try it.
   - A cue that cannot play yet (a Use cue with no door, a Script cue with no script) is drawn dashed red on the timeline, and its form says what is missing.
   - Edits undo like any other track edit.
-- The **Focus** section of the Track tab keeps one thing sharp and softens the rest, like a camera lens:
+- **Focus**, in the track settings, keeps one thing sharp and softens the rest, like a camera lens:
   - **Object** stays sharp wherever it and the camera go. **Distance** is fixed, in metres ahead of the camera.
   - **Blur** is how soft everything else goes, and **Sharp depth** is how much depth around the focus stays sharp.
   - A **Focus** cue pulls to something else during the take, or back to the track's own.
   - **Show while editing** shows it in the game view while the studio is open. Previews and takes always show it.
-- The **Filter** section of the Track tab changes how the whole take looks:
+- **Filter**, in the track settings, changes how the whole take looks:
   - **Look** is a ready-made style (black and white, sepia, hologram and so on). **Game effect** is one of the game's own screen effects. They can be used together, and **Strength** scales both.
   - **Advanced** has a slider for each part of the look.
   - A **Filter** cue eases to another filter during the take, or back to the track's own.
@@ -185,7 +189,7 @@ World units are metres with Z up. Times are seconds from the start of the take, 
 
 **Output resolution**
 - `options.resolution` is `[width, height]` in pixels (16–8192 each), e.g. `[3840, 2160]`. Previews, scrubs and takes render at that size, and the recording comes out at that size. `null`, the default, renders at the window's size.
-- The frame is fitted into the window with black bars, so the camera's aspect matches the video's. The Output tab offers Window, 720p, 1080p, 1440p, 4K and Custom.
+- The frame is fitted into the window with black bars, so the camera's aspect matches the video's. The capture settings offer Window, 720p, 1080p, 1440p, 4K and Custom.
 - The HUD is laid out for the window, so in a shot that shows it, an output with a different aspect from the window squashes or stretches it.
 
 **Frame by frame**

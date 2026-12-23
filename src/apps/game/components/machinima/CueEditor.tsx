@@ -1,14 +1,14 @@
-import React, { useEffect, useState } from "react";
+import React from "react";
 import * as KotOR from "@apps/game/KotOR";
-import type { CueLane, MachinimaCue, MachinimaCueType, MachinimaTrack, Vec3Tuple } from "@apps/game/KotOR";
+import type { CueLane, MachinimaCue, MachinimaTrack, Vec3Tuple } from "@apps/game/KotOR";
 import { FilterEditor } from "./FilterEditor";
 import { FocusEditor } from "./FocusEditor";
 import { CommitInput, NumberField, Section, Segmented, Switch, TextField } from "./controls";
-import { IconCode, IconEye, IconPin, IconPlay, IconPlus, IconSpark, IconTrash } from "./icons";
+import { IconCode, IconEye, IconPin, IconPlay, IconSpark, IconTrash } from "./icons";
 
 /**
- * The studio's cue tools: a picker that adds a cue at the playhead, a form
- * for the selected cue's fields, and one for the selected lane and its actor.
+ * The studio's cue tools: a form for the selected cue's fields, and one for
+ * the selected lane and its actor.
  */
 
 export interface SceneTag { tag: string; kind: string; name: string; count: number }
@@ -355,12 +355,15 @@ export const LaneEditor: React.FC<{
   track: MachinimaTrack;
   /** The object that plays it is in the area now. */
   here: boolean;
+  /** Put the cursor in the name field (Rename was picked from a menu). */
+  naming: boolean;
+  onNamed: () => void;
   onSet: (patch: { muted?: boolean; locked?: boolean }) => void;
   onName: (name: string) => void;
   onRecast: (tag: string) => void;
   /** Take a cast member out of the cast. */
   onRemove: () => void;
-}> = ({ lane, name, track, here, onSet, onName, onRecast, onRemove }) => {
+}> = ({ lane, name, track, here, naming, onNamed, onSet, onName, onRecast, onRemove }) => {
   const actor = KotOR.findActor(track, lane.tag);
   const tag = actor?.tag ?? lane.tag ?? 'pc';
   return (
@@ -376,7 +379,8 @@ export const LaneEditor: React.FC<{
         <Section title="Actor">
           <label className="mfield mfield-wide">
             <span className="mfield-label">Name</span>
-            <span className="mfield-box"><CommitInput key={lane.id} value={actor?.name ?? ''} placeholder="Name this part" maxLength={40} onCommit={onName} /></span>
+            <span className="mfield-box"><CommitInput key={lane.id} value={actor?.name ?? ''} placeholder="Name this part" maxLength={40} autoFocus={naming}
+              onCommit={(v) => { onNamed(); onName(v); }} onCancel={onNamed} /></span>
           </label>
           <label className="mfield mfield-wide">
             <span className="mfield-label">Played by</span>
@@ -393,52 +397,6 @@ export const LaneEditor: React.FC<{
         <Switch label="Mute" hint="Takes and previews skip its cues" checked={lane.muted} onChange={(muted) => onSet({ muted })} />
         <Switch label="Lock" hint="Its cues stay as they are" checked={lane.locked} onChange={(locked) => onSet({ locked })} />
       </Section>
-    </>
-  );
-};
-
-/** Pick a cue type and who does it, and add it at the playhead. */
-export const NewCue: React.FC<{
-  at: number;
-  onAdd: (type: MachinimaCueType, tag: string) => void;
-  disabled?: boolean;
-  /** Who a cue can be for: the character and the track's actors. */
-  actors: Array<{ tag: string; name: string }>;
-  /** The actor picked on the timeline, if any. */
-  picked?: string;
-}> = ({ at, onAdd, disabled, actors, picked }) => {
-  const [type, setType] = useState<MachinimaCueType>('anim');
-  const [who, setWho] = useState('pc');
-  useEffect(() => { if (picked) setWho(picked); }, [picked]);
-  const tag = actors.some((a) => a.tag === who) ? who : 'pc';
-  const tagged = KotOR.CUE_INFO[type].tagged;
-  return (
-    <>
-      {tagged && (
-        <label className="mfield mfield-wide">
-          <span className="mfield-label">{type === 'lookAtTag' ? 'Look at' : 'For'}</span>
-          <span className="mfield-box">
-            <select value={tag} onChange={(e) => setWho(e.target.value)}>
-              {actors.map((a) => <option key={a.tag} value={a.tag}>{a.name}</option>)}
-            </select>
-          </span>
-        </label>
-      )}
-      <div className="mrow">
-        <label className="mfield mgrow">
-          <span className="mfield-label">Type</span>
-          <span className="mfield-box">
-            <select value={type} onChange={(e) => setType(e.target.value as MachinimaCueType)}>
-              {KotOR.CUE_TYPES.map((t) => <option key={t} value={t}>{KotOR.CUE_INFO[t].label}</option>)}
-            </select>
-          </span>
-        </label>
-        <button type="button" className="mbtn mbtn-ghost mbtn-sm" disabled={disabled} onClick={() => onAdd(type, tag)}
-          title={`Add ${/^[aeiou]/i.test(KotOR.CUE_INFO[type].label) ? 'an' : 'a'} ${KotOR.CUE_INFO[type].label.toLowerCase()} cue at ${at.toFixed(2)} s`}>
-          <IconPlus size={12} /> Add at {at.toFixed(1)} s
-        </button>
-      </div>
-      <p className="mnote">{KotOR.CUE_INFO[type].hint}. Move the playhead first to place it.</p>
     </>
   );
 };

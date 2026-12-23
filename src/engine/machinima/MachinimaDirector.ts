@@ -240,9 +240,9 @@ export class MachinimaDirector {
    * (so keys can be laid down one after another); on any other key it
    * replaces that key's view, keeping its easing and roll.
    */
-  static addKeyAtPlayhead(gap = 2): { key: CameraKey; replaced: boolean } {
+  static addKeyAtPlayhead(gap = 2, time: number = MachinimaDirector.t): { key: CameraKey; replaced: boolean } {
     const keys = MachinimaDirector.track?.cameraKeys ?? [];
-    const at = round(Math.max(0, MachinimaDirector.t));
+    const at = round(Math.max(0, time));
     const on = keys.find((k) => Math.abs(k.t - at) < KEY_TIME_EPSILON);
     let key: CameraKey;
     let replaced = false;
