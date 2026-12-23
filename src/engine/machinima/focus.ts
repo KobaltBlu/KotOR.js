@@ -1,11 +1,12 @@
-import type { MachinimaTrack } from "@engine/machinima/MachinimaTrack";
-import { cueLaneId } from "@engine/machinima/cueLanes";
+import type { CameraKey, MachinimaSequence } from "@engine/machinima/MachinimaSequence";
+import { cameraMove } from "@engine/machinima/cameraEval";
+import { isGameShot, shotAt, shotRanges } from "@engine/machinima/sequenceShots";
 
 /**
  * The camera's focus: what stays sharp, how much depth around it does, and
- * how far everything else goes soft. A track has a focus for the whole take
- * and `focus` cues pull to another. Like a filter it comes from the track
- * alone, so scrubbing shows what the take will.
+ * how far everything else goes soft. A sequence has a focus throughout, a shot
+ * can have its own, and so can a key, which pulls focus as the camera moves to
+ * it. It comes from the time alone, so scrubbing shows what a take will.
  *
  * @file focus.ts
  * @license {@link https://www.gnu.org/licenses/gpl-3.0.txt|GPLv3}
@@ -26,8 +27,6 @@ export interface CameraFocus {
 /** Enough to keep a whole person sharp, arms and all. */
 export const FOCUS_RANGE = 1.5;
 export const FOCUS_AMOUNT = 0.5;
-/** Seconds a focus cue takes when it does not say. */
-export const FOCUS_CUE_SECONDS = 1;
 /** The nearest the lens focuses, in metres (also for an object behind the camera). */
 export const FOCUS_NEAREST = 0.1;
 
@@ -56,30 +55,19 @@ export function mixFocus(a: FocusLook, b: FocusLook, u: number): FocusLook {
   return { distance: 1 / (1 / a.distance + (1 / b.distance - 1 / a.distance) * u), range: a.range + (b.range - a.range) * u, amount };
 }
 
-/** The focus at time `t`: the track's, then each focus cue up to then (muted lanes skipped). */
-export function focusAt(track: Pick<MachinimaTrack, 'focus' | 'cues' | 'lanes'>, t: number, distanceTo: FocusDistance): FocusLook {
-  const base = focusLook(track.focus, distanceTo);
-  let from = base, to = base, start = 0, length = 0;
-  const at = (time: number): FocusLook => {
-    const u = length > 0 ? Math.max(0, Math.min(1, (time - start) / length)) : 1;
-    return mixFocus(from, to, u * u * (3 - 2 * u));
-  };
-  for (const cue of track.cues ?? []) {
-    if (cue.type !== 'focus' || cue.t > t + 1e-6) continue;
-    if (track.lanes?.some((l) => l.muted && l.id === cueLaneId(cue))) continue;
-    // A cue that comes up mid-pull starts from where the lens is.
-    from = at(cue.t);
-    to = cue.focus ? focusLook(cue.focus, distanceTo) : base;
-    start = cue.t;
-    length = cue.duration ?? FOCUS_CUE_SECONDS;
-  }
-  return at(t);
+/** The focus at time `t`: the sequence's or the shot's, pulled between keys that have their own. */
+export function focusAt(sequence: Pick<MachinimaSequence, 'focus' | 'tracks'>, t: number, distanceTo: FocusDistance): FocusLook {
+  const range = shotAt(shotRanges(sequence), t);
+  const own = range?.shot.focus !== undefined ? range.shot.focus : sequence.focus;
+  if (!range || isGameShot(range.shot) || !range.shot.keys.length) return focusLook(own, distanceTo);
+  const { a, b, u } = cameraMove(range.shot, t - range.start);
+  const of = (key: CameraKey) => focusLook(key.focus !== undefined ? key.focus : own, distanceTo);
+  return b && u > 0 ? mixFocus(of(a), of(b), u) : of(a);
 }
 
-/** What a focus is called on the timeline. */
+/** What a focus is called in the studio. */
 export function focusName(focus: CameraFocus | null | undefined): string {
-  if (!focus) return 'track\u2019s own';
-  if (focus.amount === 0) return 'all sharp';
+  if (!focus || focus.amount === 0) return 'all sharp';
   return focus.tag !== undefined ? focus.tag || 'pc' : `${focus.distance} m`;
 }
 

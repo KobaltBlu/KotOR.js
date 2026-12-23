@@ -13,7 +13,7 @@ export interface PictureFilterValues {
 export interface PictureFilterState {
   values: PictureFilterValues;
   color: readonly [number, number, number];
-  /** Seconds on the track, for grain and flicker: the same take gives the same frames. */
+  /** Seconds into the sequence, for grain and flicker: the same take gives the same frames. */
   time: number;
   /** One of the game's video effects, in place of any the game runs. */
   videoEffect: (VideoEffectState & { enableForceSight?: boolean; furyLevel?: number }) | null;
@@ -51,8 +51,8 @@ export function writePictureFilterParams(out: Float32Array, state: PictureFilter
 type Stage = 'blur_x' | 'blur_y' | 'grade';
 
 /**
- * A machinima track's picture filter as a final-stage post effect: under the
- * letterbox, the screen fades and the HUD, so black stays black and menus
+ * A machinima sequence's picture filter as a final-stage post effect: under the
+ * bars, the fades and the HUD, so black stays black and menus
  * stay readable. Set `state` every frame; nothing runs without one.
  */
 export class GpuPictureFilter implements PostEffect {

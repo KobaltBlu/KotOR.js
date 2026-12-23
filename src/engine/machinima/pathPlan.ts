@@ -1,10 +1,10 @@
 import { Quaternion, Vector3 } from "@math";
-import type { CameraKey, MachinimaTrack } from "@engine/machinima/MachinimaTrack";
-import { evaluateCamera, isCut, keyAimPoint, type CameraPose, type TagResolver } from "@engine/machinima/trackEval";
-import { shotRanges } from "@engine/machinima/trackShots";
+import type { CameraKey, MachinimaSequence } from "@engine/machinima/MachinimaSequence";
+import { evaluateCamera, isCut, keyAimPoint, newPose, type TagResolver } from "@engine/machinima/cameraEval";
+import { isGameShot, shotRanges } from "@engine/machinima/sequenceShots";
 
 /**
- * A camera track seen from above, for the studio's map: the path the camera
+ * The camera's path seen from above, for the studio's map: the path the camera
  * flies, where each key looks, and the walkable floor under it. World x/y
  * only; height is left out.
  *
@@ -13,8 +13,6 @@ import { shotRanges } from "@engine/machinima/trackShots";
 
 /** One stretch of the path between two keys, as x, y pairs. */
 export interface PlanSegment {
-  /** From key index. */
-  from: number;
   points: number[];
   /** The camera jumps instead of flying (a cut, or a Hold key). */
   jump: boolean;
@@ -29,29 +27,29 @@ export interface PlanView { x: number; y: number; heading: number; fov: number }
 const SAMPLES_PER_SECOND = 20;
 const MAX_SAMPLES_PER_SEGMENT = 400;
 
-/** The path the camera flies: one entry per pair of neighbouring keys in a shot, and one for each cut. */
-export function samplePath(track: MachinimaTrack | null | undefined, resolve?: TagResolver): PlanSegment[] {
-  const keys = track?.cameraKeys ?? [];
+/**
+ * The path the camera flies: one entry per pair of neighbouring keys in a
+ * shot, and one for each cut. Shots filmed by the game's camera have none.
+ */
+export function samplePath(sequence: MachinimaSequence | null | undefined, resolve?: TagResolver): PlanSegment[] {
+  if (!sequence) return [];
   const segments: PlanSegment[] = [];
-  const pose: CameraPose = { position: new Vector3(), quaternion: new Quaternion(), fov: 55, segment: 0 };
+  const pose = newPose();
   const at = (t: number): [number, number] => {
-    evaluateCamera(track!, t, resolve, undefined, pose);
+    evaluateCamera(sequence, t, resolve, pose);
     return [pose.position.x, pose.position.y];
   };
-  const shots = shotRanges(track);
-  shots.forEach((shot, n) => {
-    if (n > 0) {
-      // Where the last shot ends (just before the cut), and where this one starts.
-      segments.push({ from: shots[n - 1].last, points: [...at(shot.start - 1e-6), ...at(shot.start)], jump: true });
-    }
-    for (let i = shot.first; i < shot.last; i++) {
-      const a = keys[i];
-      const b = keys[i + 1];
-      const from = Math.max(a.t, shot.start);
-      const to = Math.min(b.t, shot.end);
-      const jump = isCut(keys, i) || a.ease === 'hold';
-      if (jump) {
-        if (b.t <= shot.end && a.t >= shot.start) segments.push({ from: i, points: [a.pos[0], a.pos[1], b.pos[0], b.pos[1]], jump: true });
+  const shots = shotRanges(sequence).filter(({ shot }) => !isGameShot(shot) && shot.keys.length);
+  shots.forEach(({ shot, start, end, index }, n) => {
+    // Where the last shot ends (just before the cut), and where this one starts.
+    if (n > 0 && shots[n - 1].index === index - 1) segments.push({ points: [...at(start - 1e-6), ...at(start)], jump: true });
+    for (let i = 0; i < shot.keys.length - 1; i++) {
+      const a = shot.keys[i];
+      const b = shot.keys[i + 1];
+      const from = Math.max(a.t, 0);
+      const to = Math.min(b.t, shot.length);
+      if (isCut(shot.keys, i) || a.ease === 'hold') {
+        if (b.t <= shot.length && a.t >= 0) segments.push({ points: [a.pos[0], a.pos[1], b.pos[0], b.pos[1]], jump: true });
         continue;
       }
       // All of it trimmed off.
@@ -60,13 +58,13 @@ export function samplePath(track: MachinimaTrack | null | undefined, resolve?: T
       const points: number[] = [];
       for (let s = 0; s <= steps; s++) {
         // Just inside the end, so a cut there never picks the next shot.
-        points.push(...at(s === 0 ? from : s === steps ? to - 1e-6 : from + ((to - from) * s) / steps));
+        points.push(...at(Math.min(end - 1e-6, start + from + ((to - from) * s) / steps)));
       }
       if (to === b.t) {
         points[points.length - 2] = b.pos[0];
         points[points.length - 1] = b.pos[1];
       }
-      segments.push({ from: i, points, jump: false });
+      segments.push({ points, jump: false });
     }
   });
   return segments;
@@ -83,7 +81,7 @@ export function headingOf(quaternion: Quaternion): number {
 }
 
 /** Which way a key looks from above, or undefined when its aim cannot be found (a missing tag). */
-export function keyHeading(key: CameraKey, resolve?: TagResolver): number | undefined {
+export function keyHeading(key: Pick<CameraKey, 'pos' | 'look'>, resolve?: TagResolver): number | undefined {
   const look = key.look as Record<string, unknown>;
   if ('quat' in look) {
     const q = look.quat as number[];
@@ -158,7 +156,7 @@ const turnQuat = new Quaternion();
  * swings round the key at the same distance. A key aimed at a tag follows
  * the object, so it cannot be turned (returns false).
  */
-export function turnKeyTo(key: CameraKey, heading: number): boolean {
+export function turnKeyTo(key: Pick<CameraKey, 'pos' | 'look'>, heading: number): boolean {
   const current = keyHeading(key);
   if (current === undefined) return false;
   const delta = heading - current;

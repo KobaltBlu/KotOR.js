@@ -52,6 +52,7 @@ import { GUI_MASK_PREFIX, GUI_RENDER_TARGETS, GUI_RENDER_TARGET_PREFIX } from "@
 import { GpuGUITargets } from "@engine/render/gpu/GpuGUITargets";
 import { GpuGUIDrawList, type GUISceneNode, type GUIWorldSprites } from "@engine/render/gpu/GpuGUIDrawList";
 import { GpuAspectMask } from "@engine/render/gpu/GpuAspectMask";
+import { GpuPictureLayers, type PictureLayer } from "@engine/render/gpu/GpuPictureLayers";
 import { GpuPictureFilter, type PictureFilterState } from "@engine/render/gpu/GpuPictureFilter";
 import { GpuMovie } from "@engine/render/gpu/GpuMovie";
 import { setOverlay } from "@engine/render/gpu/GpuMiniGameVisuals";
@@ -146,8 +147,8 @@ export class GpuAreaView {
   static pictureFilter: (() => PictureFilterState | null) | null = null;
   /** Machinima: the focus of the camera with this world matrix, asked for once a frame (null when all is sharp). */
   static depthOfField: ((view: Matrix4) => DepthOfFieldState | null) | null = null;
-  /** Machinima letterbox: the frame's aspect (e.g. 2.39) with black bars outside it, or null for none. */
-  static letterboxAspect: number | null = null;
+  /** Machinima: what to lay over this frame of the given aspect (bars, fades), asked for once a frame. */
+  static pictureLayers: ((aspect: number) => readonly PictureLayer[]) | null = null;
   /**
    * Machinima output: draw at this many pixels, fitted into the game's box
    * with black bars around it, instead of at the window's size. Set through
@@ -260,6 +261,7 @@ export class GpuAreaView {
   /** Swoop / turret 4:3 bars (last before the GUI). */
   private readonly pictureFilter: GpuPictureFilter;
   private readonly aspectMask: GpuAspectMask;
+  private readonly layers: GpuPictureLayers;
   /** The game GUI, drawn last over the frame. */
   private readonly gui: GpuGUIRenderer;
   private readonly guiTargets: GpuGUITargets;
@@ -377,6 +379,9 @@ export class GpuAreaView {
     this.renderer.postEffects.push(this.gui);
     this.movie = new GpuMovie(gpu.device);
     this.renderer.postEffects.push(this.movie);
+    // Machinima bars and fades, over everything.
+    this.layers = new GpuPictureLayers(gpu.device);
+    this.renderer.postEffects.push(this.layers);
     this.textures = new GpuTextureCache(gpu.device, gpu.capabilities.textureCompressionBC);
     // Running water scrolls its texture along the stream: the shore map keeps how fast.
     this.waterSurfaces.scrollOf = (material) => this.textures.uvScroll(material);
@@ -437,14 +442,19 @@ export class GpuAreaView {
     this.guiTargets.render(this.gui, this.frameDelta, this.canvas.width, this.canvas.height);
   }
 
-  /** The swoop / turret 4:3 mask while a minigame runs, else a machinima letterbox when one is set. */
+  /** The swoop / turret 4:3 mask while a minigame runs. */
   private syncMiniGame(area: Area): void {
     const game = area.miniGame;
-    const miniGameMask = resolveMiniGameAspectMaskPass({ engineMode: GameState.Mode, hasMiniGame: !!game, miniGameType: game?.type });
-    const letterbox = GpuAreaView.letterboxAspect;
-    this.aspectMask.enabled = miniGameMask || (letterbox != null && letterbox > 0);
-    this.aspectMask.safeAspect = miniGameMask || letterbox == null ? MINIGAME_SAFE_ASPECT : letterbox;
-    this.pictureFilter.letterbox = this.aspectMask.enabled ? this.aspectMask.safeAspect : null;
+    this.aspectMask.enabled = resolveMiniGameAspectMaskPass({ engineMode: GameState.Mode, hasMiniGame: !!game, miniGameType: game?.type });
+    this.aspectMask.safeAspect = MINIGAME_SAFE_ASPECT;
+    this.syncLayers();
+    // A filter's vignette follows the frame that the bars leave.
+    const bars = this.layers.layers.find((layer) => layer.kind === 'bars');
+    this.pictureFilter.letterbox = this.aspectMask.enabled ? MINIGAME_SAFE_ASPECT : bars?.aspect ?? null;
+  }
+
+  private syncLayers(): void {
+    this.layers.layers = GpuAreaView.pictureLayers?.(this.canvas.width / Math.max(1, this.canvas.height)) ?? [];
   }
 
   /** Speed blur follows SWMG_SetSpeedBlurEffect / Force Speed, its ratio the runner's speed. */
@@ -774,6 +784,7 @@ export class GpuAreaView {
     this.temporalAA.dispose();
     this.pictureFilter.dispose();
     this.aspectMask.dispose();
+    this.layers.dispose();
     this.gui.dispose();
     this.movie.dispose();
     this.guiTargets.dispose();
@@ -1016,6 +1027,7 @@ export class GpuAreaView {
     this.videoEffects.enabled = false;
     this.lensFlares.enabled = false;
     this.aspectMask.enabled = false;
+    this.syncLayers();
     this.gui.enabled = false;
     this.toneMapping.enabled = false;
     this.temporalAA.enabled = false;
@@ -1037,6 +1049,7 @@ export class GpuAreaView {
     this.videoEffects.enabled = false;
     this.lensFlares.enabled = false;
     this.aspectMask.enabled = false;
+    this.layers.layers = [];
     const now = this.frameClock();
     this.frameDelta = this.lastFrameTime ? Math.min((now - this.lastFrameTime) / 1000, 0.1) : 0;
     this.lastFrameTime = now;

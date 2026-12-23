@@ -1,6 +1,6 @@
 /**
  * Machinima camera modes: who drives the camera while editing (player, fly
- * camera or track), and how the studio hands it between them.
+ * camera or sequence), and how the studio hands it between them.
  * @jest-environment node
  */
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
@@ -40,20 +40,14 @@ jest.mock('@engine/runtime/EngineModeController', () => {
 
 import { GameState } from '@engine/runtime/GameState';
 import { FollowerCamera } from '@engine/render/FollowerCamera';
+import { key, make, shot, shotsOf } from './fixtures';
 import { MachinimaDirector } from '@engine/machinima/MachinimaDirector';
 
 const game = GameState as any;
 const fly = FollowerCamera as any;
 
-function trackWithKeys(): void {
-  MachinimaDirector.track = {
-    version: 1,
-    name: 'shot',
-    cameraKeys: [
-      { t: 0, pos: [0, 0, 2], look: { quat: [0, 0, 0, 1] } },
-      { t: 2, pos: [4, 0, 2], look: { quat: [0, 0, 0, 1] } },
-    ],
-  } as any;
+function loadShot(): void {
+  MachinimaDirector.sequence = make({ shots: [shot(2, [key(0, 0), key(2, 4)])] });
 }
 
 beforeEach(() => {
@@ -61,17 +55,17 @@ beforeEach(() => {
   game.Mode = EngineMode.INGAME;
   game.clientCameraMode = ClientCameraMode.ON_A_STICK;
   MachinimaDirector.state = 'idle';
-  MachinimaDirector.track = null;
+  MachinimaDirector.sequence = null;
 });
 
 describe('MachinimaDirector.cameraMode', () => {
-  it('is the player camera by default, fly while navigating, track while the director holds it', () => {
+  it('is the player camera by default, fly while navigating, sequence while the director holds it', () => {
     expect(MachinimaDirector.cameraMode).toBe('player');
     game.clientCameraMode = NAVIGATE;
     expect(MachinimaDirector.cameraMode).toBe('fly');
     for (const state of ['scrub', 'preview', 'playing', 'countdown'] as const) {
       MachinimaDirector.state = state;
-      expect(MachinimaDirector.cameraMode).toBe('track');
+      expect(MachinimaDirector.cameraMode).toBe('sequence');
     }
   });
 
@@ -98,19 +92,19 @@ describe('MachinimaDirector.setCameraMode', () => {
     expect(game.Mode).toBe(EngineMode.INGAME);
   });
 
-  it('refuses a track hold with no keys', () => {
-    expect(MachinimaDirector.setCameraMode('track')).toBe(false);
-    MachinimaDirector.track = { version: 1, name: 'empty', cameraKeys: [] } as any;
-    expect(MachinimaDirector.setCameraMode('track')).toBe(false);
+  it('refuses to hold with no view of its own', () => {
+    expect(MachinimaDirector.setCameraMode('sequence')).toBe(false);
+    MachinimaDirector.sequence = make({ shots: [shot(3, [], { camera: 'game' })] });
+    expect(MachinimaDirector.setCameraMode('sequence')).toBe(false);
   });
 
   it('changes nothing while a take or preview runs', () => {
-    trackWithKeys();
+    loadShot();
     for (const state of ['preview', 'playing', 'countdown'] as const) {
       MachinimaDirector.state = state;
       expect(MachinimaDirector.setCameraMode('fly')).toBe(false);
       expect(MachinimaDirector.setCameraMode('player')).toBe(false);
-      expect(MachinimaDirector.setCameraMode('track')).toBe(false);
+      expect(MachinimaDirector.setCameraMode('sequence')).toBe(false);
     }
     expect(fly.beginNavigate).not.toHaveBeenCalled();
     expect(fly.endNavigate).not.toHaveBeenCalled();
@@ -124,8 +118,8 @@ describe('MachinimaDirector.setCameraMode', () => {
     expect(fly.beginNavigate).not.toHaveBeenCalled();
   });
 
-  it('flies on from where the held track camera was', () => {
-    trackWithKeys();
+  it('flies on from where the held camera was', () => {
+    loadShot();
     MachinimaDirector.state = 'scrub';
     MachinimaDirector.camera.position.set(3, -2, 5);
     MachinimaDirector.camera.quaternion.copy(new Quaternion(0, 0, 0.3826834, 0.9238795));
@@ -139,14 +133,14 @@ describe('MachinimaDirector.setCameraMode', () => {
     expect(Math.abs(quat.z)).toBeCloseTo(0.3826834, 4);
   });
 
-  it('a track hold ends the fly camera first', () => {
-    trackWithKeys();
+  it('holding the sequence ends the fly camera first', () => {
+    loadShot();
     game.clientCameraMode = NAVIGATE;
     const scrub = jest.spyOn(MachinimaDirector, 'scrub').mockImplementation(() => { MachinimaDirector.state = 'scrub'; });
-    expect(MachinimaDirector.setCameraMode('track', 1.5)).toBe(true);
+    expect(MachinimaDirector.setCameraMode('sequence', 1.5)).toBe(true);
     expect(fly.endNavigate).toHaveBeenCalled();
     expect(scrub).toHaveBeenCalledWith(1.5);
-    expect(MachinimaDirector.cameraMode).toBe('track');
+    expect(MachinimaDirector.cameraMode).toBe('sequence');
   });
 });
 
@@ -158,49 +152,48 @@ describe('adding a key at the playhead', () => {
       updateMatrixWorld: () => {},
     };
   };
-  const times = () => MachinimaDirector.track!.cameraKeys.map((k) => k.t);
+  const keys = (i = 0) => shotsOf(MachinimaDirector.sequence!)[i].keys;
+  const keyTimes = (i = 0) => keys(i).map((k) => k.t);
 
   beforeEach(() => {
-    trackWithKeys();
-    MachinimaDirector.track!.cameraKeys[0].ease = 'in';
+    loadShot();
+    keys()[0].ease = 'in';
     MachinimaDirector.t = 0;
     at(9);
   });
 
   it('adds between keys at the playhead and moves the playhead to it', () => {
     MachinimaDirector.t = 1.25;
-    const { key, replaced } = MachinimaDirector.addKeyAtPlayhead();
-    expect(replaced).toBe(false);
-    expect(key.t).toBe(1.25);
-    expect(times()).toEqual([0, 1.25, 2]);
+    const { key: added, replaced } = MachinimaDirector.addKeyAtPlayhead();
+    expect([added.t, replaced]).toEqual([1.25, false]);
+    expect(keyTimes()).toEqual([0, 1.25, 2]);
     expect(MachinimaDirector.t).toBe(1.25);
   });
 
   it('adds at a time picked on the timeline, wherever the playhead was', () => {
-    const { key } = MachinimaDirector.addKeyAtPlayhead(0.75);
-    expect(key.t).toBe(0.75);
-    expect(times()).toEqual([0, 0.75, 2]);
+    expect(MachinimaDirector.addKeyAtPlayhead(0.75).key.t).toBe(0.75);
     expect(MachinimaDirector.t).toBe(0.75);
   });
 
   it('makes the last shot reach a key past its end', () => {
     MachinimaDirector.t = 3.5;
     MachinimaDirector.addKeyAtPlayhead();
-    expect(times()).toEqual([0, 2, 3.5]);
+    expect(keyTimes()).toEqual([0, 2, 3.5]);
     expect(MachinimaDirector.status().duration).toBe(3.5);
   });
 
   it('two keys in a row make a move that fills the shot', () => {
-    MachinimaDirector.track!.cameraKeys.length = 0;
+    MachinimaDirector.create();
+    MachinimaDirector.t = 1.5;
     MachinimaDirector.addKeyAtPlayhead();
-    expect([times(), MachinimaDirector.t, MachinimaDirector.status().duration]).toEqual([[0], 0, 3]);
+    expect([keyTimes(), MachinimaDirector.t, MachinimaDirector.status().duration]).toEqual([[0], 0, 3]);
     at(12);
     MachinimaDirector.addKeyAtPlayhead();
-    expect([times(), MachinimaDirector.t]).toEqual([[0, 3], 3]);
+    expect([keyTimes(), MachinimaDirector.t]).toEqual([[0, 3], 3]);
     // On the shot's end it takes the new view.
     at(20);
     expect(MachinimaDirector.addKeyAtPlayhead().replaced).toBe(true);
-    expect(MachinimaDirector.track!.cameraKeys.map((k) => k.pos[0])).toEqual([9, 20]);
+    expect(keys().map((k) => k.pos[0])).toEqual([9, 20]);
   });
 
   it('keeps a key on a cut in the shot before it', () => {
@@ -208,35 +201,33 @@ describe('adding a key at the playhead', () => {
     expect(MachinimaDirector.t).toBe(2);
     MachinimaDirector.addShotFromView(0, 4);
     MachinimaDirector.addKeyAtPlayhead();
-    const { cameraKeys, shots } = MachinimaDirector.track!;
-    expect(shots!.map((s) => s.length)).toEqual([2, 4, 3]);
-    expect(cameraKeys.map((k) => [k.shot, k.t])).toEqual([[0, 0], [0, 2], [1, 2], [1, 6], [2, 6]]);
+    expect(shotsOf(MachinimaDirector.sequence!).map((s) => s.length)).toEqual([2, 4, 3]);
+    expect([keyTimes(0), keyTimes(1), keyTimes(2)]).toEqual([[0, 2], [0, 4], [0]]);
     // Held just before the cut, where another key replaces that one.
     expect(MachinimaDirector.t).toBeLessThan(6);
     expect(MachinimaDirector.addKeyAtPlayhead().replaced).toBe(true);
-    expect(cameraKeys).toHaveLength(5);
+    expect(keyTimes(1)).toEqual([0, 4]);
   });
 
   it('gives a picked key the view, and nothing else changes', () => {
-    MachinimaDirector.updateKeyFromView(0);
-    expect(MachinimaDirector.track!.cameraKeys[0]).toMatchObject({ t: 0, ease: 'in', pos: [9, 0, 2] });
+    MachinimaDirector.updateKeyFromView(keys()[0].id);
+    expect(keys()[0]).toMatchObject({ t: 0, ease: 'in', pos: [9, 0, 2] });
     expect(MachinimaDirector.undo()).toBe(true);
-    expect(MachinimaDirector.track!.cameraKeys[0].pos[0]).not.toBe(9);
+    expect(keys()[0].pos[0]).toBe(0);
   });
 
   it('on another key, replaces its view and keeps its easing', () => {
-    MachinimaDirector.t = 0;
-    const { key, replaced } = MachinimaDirector.addKeyAtPlayhead();
+    const { key: added, replaced } = MachinimaDirector.addKeyAtPlayhead();
     expect(replaced).toBe(true);
-    expect(times()).toEqual([0, 2]);
-    expect(key.pos[0]).toBe(9);
-    expect(key.ease).toBe('in');
+    expect(keyTimes()).toEqual([0, 2]);
+    expect(added).toMatchObject({ pos: [9, 0, 2], ease: 'in' });
   });
 
-  it('the first key of a new track starts its first shot, wherever the playhead is', () => {
-    MachinimaDirector.track!.cameraKeys.length = 0;
-    MachinimaDirector.t = 1.5;
-    MachinimaDirector.addKeyAtPlayhead();
-    expect([times(), MachinimaDirector.t]).toEqual([[0], 0]);
+  it('adds a shot for the game to film, which takes no keys', () => {
+    const id = MachinimaDirector.addShotFromView(undefined, 5, true);
+    expect(shotsOf(MachinimaDirector.sequence!)[1]).toMatchObject({ id, camera: 'game', length: 5, keys: [] });
+    expect(MachinimaDirector.t).toBe(2);
+    expect(() => MachinimaDirector.addKeyAtPlayhead(3)).toThrow(/game films/);
+    expect(MachinimaDirector.planPlayhead(3)).toBeNull();
   });
 });

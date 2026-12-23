@@ -1,10 +1,11 @@
 /**
- * The camera track from above: path samples, cuts, key headings and the
+ * The camera's path from above: path samples, cuts, key headings and the
  * walkable floor, for the studio's map.
  * @jest-environment node
  */
 import { describe, expect, it } from '@jest/globals';
 import { Quaternion, Vector3 } from '@math';
+import { make, shot } from './fixtures';
 import { boundsOf, floorTriangles, headingOf, horizontalFov, keyHeading, samplePath, turnKeyTo } from '@engine/machinima/pathPlan';
 
 const level = (yawDeg: number): [number, number, number, number] => {
@@ -21,12 +22,12 @@ const key = (t: number, x: number, y: number, extra: Record<string, unknown> = {
 describe('samplePath', () => {
   it('has nothing to draw with fewer than two keys', () => {
     expect(samplePath(null)).toEqual([]);
-    expect(samplePath({ version: 1, name: 'a', cameraKeys: [key(0, 0, 0)] } as any)).toEqual([]);
+    expect(samplePath(make({ shots: [shot(3, [key(0, 0, 0)])] }))).toEqual([]);
   });
 
   it('runs from each key to the next, ending on the keys', () => {
-    const track = { version: 1, name: 'a', cameraKeys: [key(0, 0, 0), key(2, 10, 0), key(4, 10, 10)] } as any;
-    const segments = samplePath(track);
+    const sequence = make({ shots: [shot(4, [key(0, 0, 0), key(2, 10, 0), key(4, 10, 10)])] });
+    const segments = samplePath(sequence);
     expect(segments).toHaveLength(2);
     const [first, second] = segments;
     expect(first.jump).toBe(false);
@@ -38,9 +39,9 @@ describe('samplePath', () => {
   });
 
   it('marks a cut and a Hold key as a jump', () => {
-    const cut = { version: 1, name: 'a', cameraKeys: [key(0, 0, 0), key(2, 5, 0), key(2, 20, 20), key(4, 25, 20)] } as any;
+    const cut = make({ shots: [shot(2, [key(0, 0, 0), key(2, 5, 0)]), shot(2, [key(0, 20, 20), key(2, 25, 20)])] });
     expect(samplePath(cut).map((s) => s.jump)).toEqual([false, true, false]);
-    const hold = { version: 1, name: 'a', cameraKeys: [key(0, 0, 0, { ease: 'hold' }), key(2, 5, 0)] } as any;
+    const hold = make({ shots: [shot(2, [key(0, 0, 0, { ease: 'hold' }), key(2, 5, 0)])] });
     expect(samplePath(hold)[0]).toMatchObject({ jump: true, points: [0, 0, 5, 0] });
   });
 });

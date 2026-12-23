@@ -1,9 +1,8 @@
-import type { MachinimaCue, MachinimaTrack } from "@engine/machinima/MachinimaTrack";
-import { trackDuration } from "@engine/machinima/MachinimaTrack";
-import { cuesDue } from "@engine/machinima/trackEval";
+import { sequenceDuration, type ActorClip, type ActorTrack, type MachinimaSequence } from "@engine/machinima/MachinimaSequence";
+import { clipsDue } from "@engine/machinima/cameraEval";
 
 /**
- * One run of a track: an optional countdown, the take itself, then a short
+ * One run of a sequence: an optional countdown, the take itself, then a short
  * tail. Driven by real-time ticks; it calls back as it goes and knows nothing
  * of the game, so the timing is testable on its own.
  *
@@ -20,7 +19,8 @@ export interface SessionHandlers {
   onGo?(): void;
   /** Each tick of the take with its time (clamped to the duration during the tail). */
   onFrame?(t: number): void;
-  onCue?(cue: MachinimaCue, index: number): void;
+  /** An actor starts doing something. */
+  onClip?(clip: ActorClip, track: ActorTrack): void;
   /** Finished (after the tail) or aborted. */
   onEnd?(aborted: boolean): void;
 }
@@ -28,11 +28,11 @@ export interface SessionHandlers {
 export interface SessionOptions {
   countdown?: number;
   tail?: number;
-  /** Fire cues (off for silent previews from a scrubbed time). */
-  cues?: boolean;
+  /** Run what the actors do (off to see the camera alone). */
+  actors?: boolean;
   /** Start part-way in (preview from the scrubber). */
   startAt?: number;
-  /** Stop before the end of the track (an out point). What begins at this time is not in the take. */
+  /** Stop before the end of the sequence (an out point). What begins at this time is not in the take. */
   endAt?: number;
 }
 
@@ -41,27 +41,27 @@ export const MAX_TICK = 0.25;
 
 /** How far before an out point the take stops, so that a cut there does not show the next shot. */
 const END_INSET = 0.0004;
-/** How far before the start point a cue still counts as on it (cue times are kept to the millisecond). */
-const CUE_START_EPSILON = 1e-4;
+/** How far before the start point a clip still counts as on it (times are kept to the millisecond). */
+const CLIP_START_EPSILON = 1e-4;
 
 export class MachinimaSession {
   phase: SessionPhase = 'idle';
-  /** Seconds from the start of the track. */
+  /** Seconds from the start of the sequence. */
   t = 0;
   countdownLeft = 0;
-  /** Where on the track it ends. */
+  /** Where it ends. */
   readonly duration: number;
   readonly tail: number;
   private lastWhole = 0;
-  private lastCueT = -Infinity;
+  private lastClipT = -Infinity;
   private tailLeft = 0;
-  private readonly fireCues: boolean;
+  private readonly runActors: boolean;
 
-  constructor(readonly track: MachinimaTrack, private readonly handlers: SessionHandlers = {}, private readonly options: SessionOptions = {}) {
-    const whole = trackDuration(track);
+  constructor(readonly sequence: MachinimaSequence, private readonly handlers: SessionHandlers = {}, private readonly options: SessionOptions = {}) {
+    const whole = sequenceDuration(sequence);
     this.duration = options.endAt !== undefined && options.endAt < whole - END_INSET ? Math.max(0, options.endAt - END_INSET) : whole;
     this.tail = Math.max(0, options.tail ?? 0);
-    this.fireCues = options.cues !== false;
+    this.runActors = options.actors !== false;
   }
 
   get active(): boolean {
@@ -84,17 +84,16 @@ export class MachinimaSession {
   private go(): void {
     this.phase = 'playing';
     this.t = Math.max(0, Math.min(this.options.startAt ?? 0, this.duration));
-    // Cues before the start point were "already" fired; one exactly on it fires on the first frame.
-    this.lastCueT = this.t > 0 ? this.t - CUE_START_EPSILON : -Infinity;
+    // What starts before the start point has "already" run; what is exactly on it runs on the first frame.
+    this.lastClipT = this.t > 0 ? this.t - CLIP_START_EPSILON : -Infinity;
     this.handlers.onGo?.();
     this.frame();
   }
 
   private frame(): void {
-    if (this.fireCues) {
-      const cues = this.track.cues;
-      for (const i of cuesDue(cues, this.lastCueT, this.t)) this.handlers.onCue?.(cues![i], i);
-      this.lastCueT = this.t;
+    if (this.runActors) {
+      for (const { clip, track } of clipsDue(this.sequence, this.lastClipT, this.t)) this.handlers.onClip?.(clip, track);
+      this.lastClipT = this.t;
     }
     this.handlers.onFrame?.(Math.min(this.t, this.duration));
   }

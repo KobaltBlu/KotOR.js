@@ -1,11 +1,13 @@
-import type { CameraKey, CameraLook, EaseName, MachinimaCue, MachinimaMark, MachinimaOptions, MachinimaTrack, Vec3Tuple } from "@engine/machinima/MachinimaTrack";
+import type {
+  ActorClip, CameraKey, CameraLook, CameraShot, EaseName, MachinimaMark, MachinimaOptions, MachinimaSequence, New, Vec3Tuple,
+} from "@engine/machinima/MachinimaSequence";
+import { fitSequence } from "@engine/machinima/tracks";
 import type { GraphicsOverrides } from "@engine/machinima/graphicsOverrides";
 
 /**
  * Camera moves built from a few numbers: dolly, orbit, crane, dolly zoom,
  * fly-through, reveal and static holds. Each returns a `Shot` (keys timed from
- * 0); `sequence` joins shots end to end with hard cuts and `buildTrack` turns
- * them into a track. Pure, so presets and devtools sessions use the same maths.
+ * 0); `buildSequence` puts them end to end in a sequence. Pure, so presets and devtools sessions use the same maths.
  *
  * Angles are degrees on the ground plane: 0 looks along +X, 90 along +Y.
  *
@@ -17,7 +19,9 @@ export interface Shot {
   /** Length in seconds. */
   duration: number;
   /** Keys timed from 0 to `duration`. */
-  keys: CameraKey[];
+  keys: Array<New<CameraKey>>;
+  /** The game's own camera films it (see gameCamera). */
+  camera?: 'game';
 }
 
 /** Where a shot aims: a world point, a tag (`{tag, offset}`), or a full look. */
@@ -41,8 +45,8 @@ function lerp3(a: Vec3Tuple, b: Vec3Tuple, u: number): Vec3Tuple {
   return [a[0] + (b[0] - a[0]) * u, a[1] + (b[1] - a[1]) * u, a[2] + (b[2] - a[2]) * u];
 }
 
-function key(t: number, pos: Vec3Tuple, aim: Aim, fov?: number, ease?: EaseName, roll?: number): CameraKey {
-  const k: CameraKey = { t: round(t), pos: vec(pos), look: look(aim) };
+function key(t: number, pos: Vec3Tuple, aim: Aim, fov?: number, ease?: EaseName, roll?: number): New<CameraKey> {
+  const k: New<CameraKey> = { t: round(t), pos: vec(pos), look: look(aim) };
   if (fov !== undefined) k.fov = round(fov);
   if (ease && ease !== 'linear') k.ease = ease;
   if (roll) k.roll = round(roll);
@@ -103,7 +107,7 @@ export interface OrbitShot {
 /** A circle (or spiral) around a point. Keys every 20° at most so the curve stays round. */
 export function orbit(s: OrbitShot): Shot {
   const steps = Math.max(2, Math.ceil(Math.abs(s.sweepDeg) / 20));
-  const keys: CameraKey[] = [];
+  const keys: Array<New<CameraKey>> = [];
   const target: Aim = s.look ?? [s.center[0], s.center[1], s.center[2] + (s.lookHeight ?? 0)];
   for (let i = 0; i <= steps; i++) {
     const lin = i / steps;
@@ -165,7 +169,7 @@ export function fovFor(frameHeight: number, distance: number): number {
  */
 export function dollyZoom(s: DollyZoomShot): Shot {
   const steps = s.steps ?? 8;
-  const keys: CameraKey[] = [];
+  const keys: Array<New<CameraKey>> = [];
   for (let i = 0; i <= steps; i++) {
     const lin = i / steps;
     const u = lin * lin * (3 - 2 * lin);
@@ -235,41 +239,42 @@ export function hold(s: HoldShot): Shot {
   return dolly({ from: s.pos, to: [s.pos[0] + d[0], s.pos[1] + d[1], s.pos[2] + d[2]], look: s.look, duration: s.duration, fov: s.fov, ease: 'linear' });
 }
 
-/** Shots end to end. Each starts with a hard cut (its first key shares the previous shot's last key time). */
-export function sequence(...shots: Shot[]): Shot {
-  const keys: CameraKey[] = [];
-  let offset = 0;
-  for (const shot of shots) {
-    for (const k of shot.keys) keys.push({ ...k, t: round(k.t + offset) });
-    offset += shot.duration;
-  }
-  return { duration: round(offset), keys };
+/** A shot filmed by the game's own camera, for as long as it says. */
+export function gameCamera(duration: number): Shot {
+  return { duration, keys: [], camera: 'game' };
 }
 
-export interface TrackSpec {
+export interface SequenceSpec {
   name: string;
   description?: string;
   module?: string;
   mark?: MachinimaMark;
-  shot: Shot;
-  cues?: MachinimaCue[];
+  /** One shot, or several end to end with a cut between them. */
+  shots: Shot | Shot[];
+  /** What each object does, by its tag. */
+  actors?: Record<string, New<ActorClip>[]>;
   graphics?: GraphicsOverrides;
   options?: Partial<MachinimaOptions>;
 }
 
-export function buildTrack(spec: TrackSpec): MachinimaTrack {
-  const track: MachinimaTrack = {
-    version: 1,
+export function buildSequence(spec: SequenceSpec): MachinimaSequence {
+  const shots = [spec.shots].flat().map((shot) => ({
+    length: shot.duration, keys: shot.keys, ...(shot.camera ? { camera: shot.camera } : {}),
+  }) as unknown as CameraShot);
+  const sequence: MachinimaSequence = {
+    version: 2,
     name: spec.name,
     interp: 'catmullrom',
-    duration: spec.shot.duration,
-    cameraKeys: spec.shot.keys,
+    tracks: [
+      { id: '', kind: 'camera', shots },
+      ...Object.entries(spec.actors ?? {}).map(([tag, clips]) => ({ id: '', kind: 'actor' as const, tag, clips: clips as ActorClip[] })),
+    ],
   };
-  if (spec.description) track.description = spec.description;
-  if (spec.module) track.module = spec.module;
-  if (spec.mark) track.mark = spec.mark;
-  if (spec.cues?.length) track.cues = spec.cues;
-  if (spec.graphics) track.graphics = { ...spec.graphics };
-  if (spec.options) track.options = { ...spec.options };
-  return track;
+  if (spec.description) sequence.description = spec.description;
+  if (spec.module) sequence.module = spec.module;
+  if (spec.mark) sequence.mark = spec.mark;
+  if (spec.graphics) sequence.graphics = { ...spec.graphics };
+  if (spec.options) sequence.options = { ...spec.options };
+  fitSequence(sequence);
+  return sequence;
 }
