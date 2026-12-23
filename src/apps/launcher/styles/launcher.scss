@@ -12,6 +12,25 @@ $fa-font-path: "./fonts";
 	font-style: normal;
 }
 
+@import "./compact";
+
+// The launcher was designed at 1280x720. --u is one pixel of that design; it
+// follows the window, but not all the way, so big screens get more room too.
+// layoutUnit() in PlanetScene does the same.
+:root {
+  --u: calc(0.35px + 0.65 * min(100vw / 1280, 100vh / 720));
+  --bar: calc(80 * var(--u));
+  --discord: max(240px, calc(280 * var(--u)));
+  font-size: max(14px, calc(16 * var(--u)));
+
+  @include compact {
+    --u: 1px;
+    --bar: 56px;
+    // What the bar and the version line leave of the screen.
+    --fill: calc(100dvh - var(--bar) - 39px);
+  }
+}
+
 * {
   margin: 0;
   padding: 0;
@@ -59,7 +78,7 @@ html, body {
   right: 0;
   top: 0;
   bottom: 0;
-  background-size: 100%;
+  background-size: cover;
   background-position: top center;
   background-repeat: no-repeat;
   -webkit-transition: background-image 0.2s ease-in-out;
@@ -84,6 +103,24 @@ html, body {
   display: none;
 }
 
+// The still picture that phones get in place of the scene. The scenes are laid
+// out from the right edge on wide screens, so that is what stays in view.
+.still-backdrop img {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100vh;
+  height: 100lvh;
+  object-fit: cover;
+  object-position: center;
+  z-index: -1;
+  pointer-events: none;
+
+  @media (orientation: landscape) {
+    object-position: right center;
+  }
+}
+
 .planet-scene.taris {
   background: radial-gradient(circle at 85% 30%, #2f5f58 0%, #0b1a20 45%, #000 75%);
 }
@@ -97,8 +134,8 @@ html, body {
   --radius: min(50vh, 60vw);
   position: fixed;
   // Kept clear of the menu on the left and the trailer above.
-  top: max(48vh, 465px);
-  left: max(245px, calc(100vw - var(--radius) * 2.42));
+  top: min(max(48vh, calc(465 * var(--u))), calc(96vh - var(--radius) * 0.46));
+  left: max(calc(245 * var(--u)), calc(100vw - var(--radius) * 2.42));
   width: calc(var(--radius) * 1.3);
   height: auto;
   z-index: -1;
@@ -151,8 +188,9 @@ div#container:before {
   pointer-events: none;
 }
 
-/* Malachor's shader darkens its own foot, and leaves its ship bright. */
-div#container:has(> .planet-scene.malachor):before {
+/* Malachor's shader darkens its own foot, and leaves its ship bright. The stills have it drawn in. */
+div#container:has(> .planet-scene.malachor):before,
+div#container:has(> .still-backdrop):before {
   content: none;
 }
 
@@ -161,8 +199,8 @@ div#container:has(> .planet-scene.malachor):before {
 @import "./launcher-profile-nav";
 
 .logo {
-  margin-top: 10px;
-  margin-left: 10px;
+  margin-top: calc(10 * var(--u));
+  margin-left: calc(10 * var(--u));
 }
 
 .horizontal-scroller {
@@ -218,41 +256,39 @@ div#container:has(> .planet-scene.malachor):before {
 }
 
 .panel {
-  margin: 10px;
-  padding: 10px;
+  margin: calc(20 * var(--u)) auto;
+  padding: 1.25rem;
+  width: min(78rem, 100% - 2 * calc(20 * var(--u)));
+  box-sizing: border-box;
   background: #2b3033;
   border-radius: 5px;
   box-shadow: 5px 5px 10px #00000078;
   border: 2px solid #434343;
   font-family: sans-serif;
-  flex: 1;
-  &.scroll-y {
-    overflow-y: scroll;
-  }
-  &.scroll-x {
-    overflow-x: scroll;
-  }
 }
 
 ul.link-list {
   list-style: none;
-  margin: 0;
-  padding: 0;
-  li {
-    padding-bottom: 10px;
-    padding-right: 10px;
-    display: inline-block;
-    a {
-      text-decoration: none;
-      &:link {
-        color: #e2a22b;
-      }
-      &:visited {
-        color: #e2a22b;
-      }
-      &:hover {
-        color: #FFF;
-      }
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+
+  a {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    min-height: 44px;
+    padding: 0 1rem;
+    box-sizing: border-box;
+    border: 1px solid rgba(255, 255, 255, 0.18);
+    border-radius: 5px;
+    background: rgba(0, 0, 0, 0.35);
+    color: #e2a22b;
+    text-decoration: none;
+
+    &:hover, &:focus-visible {
+      border-color: #e2a22b;
+      color: #fff;
     }
   }
 }
@@ -264,38 +300,86 @@ a:link {
   }
 }
 
-.video-wrapper {
+.video-grid {
+  list-style: none;
   display: grid;
-  grid-template-columns: repeat(auto-fill,minmax(220px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 15rem), 1fr));
+  gap: 1.25rem;
+
+  button {
+    display: block;
+    width: 100%;
+    border: 0;
+    background: none;
+    color: #ddd;
+    font: inherit;
+    font-size: 0.9rem;
+    line-height: 1.35;
+    text-align: left;
+    cursor: pointer;
+
+    &:hover, &:focus-visible {
+      color: #fff;
+
+      .thumbnail {
+        border-color: #e2a22b;
+      }
+    }
+  }
+
+  .thumbnail {
+    position: relative;
+    display: block;
+    aspect-ratio: 16 / 9;
+    margin-bottom: 0.5rem;
+    border: 1px solid rgba(255, 255, 255, 0.31);
+    border-radius: 4px;
+    overflow: hidden;
+    background: #000;
+    transition: border-color 0.2s ease;
+
+    img {
+      display: block;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+    }
+
+    &:after {
+      content: '';
+      position: absolute;
+      inset: 0;
+      background: url('./images/play-icon.png') center / 48px 48px no-repeat;
+      opacity: 0.85;
+    }
+  }
 }
 
-.youtube-video{
-  width: 200px;
-  margin-bottom: 20px;
-  a {
-    color: #cd9e6e;
-    text-decoration: none;
-  }
-  .thumbnail {
-    background-color: #000;
-    background-position: 50%;
-    background-size: 100%;
-    border: 2px solid #6e543a;
-    border-radius: 5px;
-    box-shadow: 0 0 25px #000;
-    padding-right: 1em;
-    padding-top: 56.25%;
-    transition: all .25s ease-in-out;
-  }
+.panel section + section {
+  margin-top: 1.75rem;
+}
+
+h3.title {
+  margin-bottom: 0.9rem;
+}
+
+// The store widget is shared and sized in pixels; here it follows the rest.
+.need-kotor-buy-panel {
+  .game-purchase-card { box-sizing: border-box; }
+  // Steam's widget keeps its height, and wraps to more lines when narrow.
+  .steam-store-embed__frame-wrapper { aspect-ratio: auto; height: 225px; }
+  .gog-widget__title { font-size: 1.1rem; }
+  .gog-widget__price { font-size: 1rem; }
+  .gog-widget__os, .gog-widget__store-button { font-size: 0.875rem; }
+  .gog-widget__image { height: 12.5rem; }
 }
 
 h3.title:after {
   content: '';
   border-bottom: 2px solid #e2a22b;
-  // width: 25%;
   display: block;
   box-shadow: 0 0 10px #000;
-  margin-top: -4px;
+  margin-top: 4px;
   opacity:0.5;
 }
 
@@ -309,7 +393,7 @@ h3.title:after {
   user-select: none;
 }
 
-@media (max-width: 900px) {
+@include compact {
   html, body {
     overflow: auto;
     height: 100%;
@@ -331,7 +415,7 @@ h3.title:after {
     display: flex;
     flex-direction: column;
     padding: 12px 12px 24px;
-    min-height: 100%;
+    height: auto;
     box-sizing: border-box;
     position: relative;
     z-index: 1;
@@ -349,51 +433,9 @@ h3.title:after {
   }
 
   .panel {
-    margin: 8px;
-    max-width: calc(100% - 16px);
-    box-sizing: border-box;
-
-    &.scroll-y {
-      overflow-y: visible;
-      max-height: none;
-    }
-  }
-
-  .need-kotor-buy-panel {
-    overflow: visible;
-  }
-
-  ul.link-list {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 4px 0;
-
-    li {
-      display: block;
-      width: 100%;
-      padding-bottom: 12px;
-      padding-right: 0;
-
-      &:not(:has(a)) {
-        display: none;
-      }
-
-      a {
-        display: inline-block;
-        padding: 8px 0;
-        min-height: 44px;
-        line-height: 1.4;
-        box-sizing: border-box;
-      }
-    }
-  }
-
-  .video-wrapper {
-    grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
-  }
-
-  .youtube-video {
-    width: 100%;
+    margin: 12px auto;
+    padding: 14px;
+    width: calc(100% - 24px);
   }
 
   .version {
@@ -417,7 +459,7 @@ li.tab-btn.install-app {
 
 .update-notice {
   position: absolute;
-  top: 92px;
+  top: 12px;
   right: 16px;
   z-index: 50;
   display: flex;

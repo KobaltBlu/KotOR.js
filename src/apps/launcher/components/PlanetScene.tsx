@@ -38,15 +38,21 @@ function loadPictures(scene: PlanetSceneName){
   }));
 }
 
+/** One pixel of the 1280x720 design the page is laid out from: --u in launcher.scss. */
+function layoutUnit(width: number, height: number): number {
+  return 0.35 + 0.65 * Math.min(width / 1280, height / 720);
+}
+
 /** Where the Ebon Hawk flies, in the units of width and height, `seconds` after the arrival. */
 function placeFlight(width: number, height: number, density: number, seconds: number): { box: ShipBox; turn: number } {
   const planet = placePlanet(width, height);
   const upright = width < height;
+  const unit = layoutUnit(width / density, height / density) * density;
   const size = upright ? width * 0.62 : planet.radius;
   const tall = size * FLIGHT_SHIP_HEIGHT;
   // Clear of the menu on the left and the trailer above. Upright screens have room only below the planet.
-  const left = upright ? width * 0.24 : Math.max(330 * density, planet.x - planet.radius * 0.85 - size / 2);
-  const top = upright ? height * 0.60 : Math.min(Math.max(height * 0.46, 478 * density), height * 0.96 - tall);
+  const left = upright ? width * 0.24 : Math.max(330 * unit, planet.x - planet.radius * 0.85 - size / 2);
+  const top = upright ? height * 0.60 : Math.min(Math.max(height * 0.46, 478 * unit), height * 0.96 - tall);
 
   // It holds its place and drifts no more than the rubble does; the shaders show its speed. The engines make it tremble.
   const tremble = size * 0.0007 * (Math.sin(seconds * 23) + Math.sin(seconds * 37));
