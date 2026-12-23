@@ -932,6 +932,7 @@ $gutter: 176px; // GUTTER in Timeline.tsx
   padding: 0 4px;
   .mib { width: 22px; height: 22px; }
   .mbtn { height: 20px; padding: 0 7px; }
+  .mtl-snap { margin-right: auto; }
 }
 .mtl-label {
   gap: 7px;
@@ -1065,6 +1066,32 @@ $gutter: 176px; // GUTTER in Timeline.tsx
   cursor: pointer;
   &:hover { border-color: rgba($accent, 0.75); }
   &.is-selected { border-color: #fff; box-shadow: inset 0 0 0 1px #fff; }
+  &.is-moving { z-index: 4; opacity: 0.75; cursor: grabbing; }
+  // Solid: made longer, it covers the shot before it.
+  &.is-trimming { z-index: 2; background: #40351f; }
+}
+// The end of a shot or cue, to drag for its length.
+.mtl-edge {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 8px;
+  cursor: ew-resize;
+  &.is-start { left: 0; }
+  &.is-end { right: 0; }
+  &:hover { background: rgba(255, 255, 255, 0.45); }
+}
+// Where a held shot would go.
+.mtl-drop {
+  position: absolute;
+  top: 2px;
+  bottom: 2px;
+  width: 4px;
+  margin-left: -2px;
+  border-radius: 2px;
+  background: $play;
+  pointer-events: none;
+  z-index: 5;
 }
 .mtl-clip-label {
   position: absolute;
@@ -1114,8 +1141,20 @@ $gutter: 176px; // GUTTER in Timeline.tsx
   z-index: 1;
 }
 
+// How long a cue lasts, behind its name.
+.mtl-cue-bar {
+  position: absolute;
+  left: -2px;
+  top: -1px;
+  bottom: -1px;
+  border-radius: 2px 4px 4px 2px;
+  background: var(--mtl-cue, rgba($play, 0.3));
+  z-index: -1;
+  pointer-events: none;
+}
 .mtl-cue {
   position: absolute;
+  box-sizing: border-box;
   top: 6px;
   display: inline-flex;
   align-items: center;
@@ -1135,11 +1174,10 @@ $gutter: 176px; // GUTTER in Timeline.tsx
   .mtl.is-locked & { cursor: pointer; }
   &.is-selected { box-shadow: 0 0 0 1.5px #fff; z-index: 3; }
   @each $name, $c in (walkTo: $ease-out, move: $ease-out, anim: $ease-smooth, flourish: #7fc8ff, face: $ease-in, timeScale: #ffb86b, fade: #a8b0bf, letterbox: $accent, filter: #d59bff, focus: #6fd6c9, lookAtTag: #ff7fa6) {
-    &.cue-#{$name} { border-color: rgba($c, 0.35); border-left-color: $c; background: rgba($c, 0.1); }
+    &.cue-#{$name} { border-color: rgba($c, 0.35); border-left-color: $c; background: rgba($c, 0.1); --mtl-cue: #{rgba($c, 0.3)}; }
   }
 }
 .mtl-cue.is-timed {
-  box-sizing: border-box;
   overflow: hidden;
   .mtl-cue-detail { max-width: none; }
 }
@@ -1164,6 +1202,29 @@ $gutter: 176px; // GUTTER in Timeline.tsx
     font-family: $mono;
     font-size: 9.5px;
     color: $text-2;
+  }
+}
+
+.mtl-guide {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 0;
+  border-left: 1px dashed rgba(255, 255, 255, 0.5);
+  pointer-events: none;
+  z-index: 6;
+  &.is-snapped { border-left: 1px solid $accent; }
+  span {
+    position: absolute;
+    top: 3px;
+    left: 5px;
+    padding: 1px 5px;
+    border-radius: 3px;
+    background: rgba(0, 0, 0, 0.85);
+    font-family: $mono;
+    font-size: 10px;
+    color: $text;
+    white-space: nowrap;
   }
 }
 

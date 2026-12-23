@@ -85,9 +85,11 @@ interface StudioPrefs {
   /** Show the track's filter in the game view while editing, not only in previews and takes. */
   showFilter: boolean;
   showFocus: boolean;
+  /** Drags on the timeline snap to what is near. */
+  snapping: boolean;
 }
 const DEFAULT_PREFS: StudioPrefs = {
-  library: true, inspector: true, libraryTab: 'presets', afterKey: 'fly', flyHelp: true, flySpeed: null, map: true, mapLarge: false, dock: 300, showFilter: true, showFocus: true,
+  library: true, inspector: true, libraryTab: 'presets', afterKey: 'fly', flyHelp: true, flySpeed: null, map: true, mapLarge: false, dock: 300, showFilter: true, showFocus: true, snapping: true,
 };
 
 const DOCK_MIN = 210;
@@ -366,12 +368,30 @@ export const MachinimaPanel: React.FC = () => {
     }, `key:${index}:${Object.keys(patch).join(',')}`);
   };
 
-  const retime = (index: number, t: number) => editTrack((tr) => { tr.cameraKeys[index].t = t; }, `retime:${index}`);
+  /** The track as it was when a drag on the timeline began. */
+  const dragFrom = useRef<{ id: number; track: string } | null>(null);
+  /**
+   * An edit from a drag, which undoes as one step however long it takes. Each
+   * is made on the track as the drag found it, so dragging back puts back
+   * what was pushed aside on the way.
+   */
+  const dragEdit = (drag: number, mutate: (t: MachinimaTrack) => void) => guard(() => {
+    if (dragFrom.current?.id !== drag) dragFrom.current = { id: drag, track: JSON.stringify(Director().track) };
+    const from = dragFrom.current.track;
+    Director().edit((t) => {
+      for (const field of Object.keys(t) as Array<keyof MachinimaTrack>) delete t[field];
+      Object.assign(t, JSON.parse(from));
+      mutate(t);
+    }, `drag:${drag}`, true);
+    refresh();
+  });
+
+  const retime = (index: number, t: number, drag: number) => dragEdit(drag, (tr) => { tr.cameraKeys[index].t = t; });
 
   /** A cue dragged along the timeline. Returns its index afterwards (it may pass other cues). */
   const retimeCue = (index: number, t: number, drag: number): number => {
     let at = index;
-    editTrack((tr) => { if (tr.cues) at = KotOR.retimeCue(tr.cues, index, t); }, `retime-cue:${drag}`);
+    guard(() => { Director().edit((tr) => { if (tr.cues) at = KotOR.retimeCue(tr.cues, index, t); }, `drag:${drag}`, true); refresh(); });
     setSelection({ kind: 'cue', index: at });
     return at;
   };
@@ -385,6 +405,20 @@ export const MachinimaPanel: React.FC = () => {
   };
 
   const setShotLength = (index: number, seconds: number) => editTrack((t) => KotOR.setShotLength(t, index, seconds), `shot-length:${index}`);
+  const dragShotLength = (index: number, seconds: number, drag: number, cameraOnly: boolean) => dragEdit(drag, (t) => KotOR.setShotLength(t, index, seconds, !cameraOnly));
+  const dragCueLength = (index: number, seconds: number, drag: number) => dragEdit(drag, (t) => {
+    const cue = t.cues![index];
+    KotOR.setCueLength(cue, seconds, cue.type === 'anim' ? Director().animCueSeconds({ ...cue, duration: undefined }) : undefined);
+  });
+  const trimShotStart = (index: number, by: number, cameraOnly = false) => {
+    editTrack((t) => KotOR.trimShotStart(t, index, by, !cameraOnly));
+    scrub(shots[index].start);
+  };
+  const moveShot = (index: number, to: number, cameraOnly = false) => {
+    editTrack((t) => KotOR.moveShot(t, index, to, !cameraOnly));
+    setSelection({ kind: 'shot', index: to });
+    scrub(KotOR.shotRanges(Director().track)[to].start);
+  };
   const removeShot = (index: number) => {
     const name = shotTitle(shots[index]);
     let cuesGone = 0;
@@ -452,11 +486,11 @@ export const MachinimaPanel: React.FC = () => {
     refresh();
   });
 
-  /** Copy a cue to just after it (after its animation, when it is one). */
+  /** Copy a cue to just after it ends. */
   const duplicateCue = (index: number) => {
     const cue = cues[index];
     if (!cue || refuseLocked(cue)) return;
-    const length = (cue.type === 'anim' && Director().animCueSeconds(cue)) || 1;
+    const length = Director().cueSeconds(cue) || 1;
     const t = Math.min(cue.t + length, Math.max(cue.t, takeEnd));
     editTrack((tr) => { setSelection({ kind: 'cue', index: KotOR.duplicateCue(tr.cues!, index, t) }); });
   };
@@ -825,7 +859,14 @@ export const MachinimaPanel: React.FC = () => {
     { heading: `${shotTitle(shots[index])}, at ${t.toFixed(2)} s` },
     { label: 'Key from this view', hint: 'A camera key where the camera is now', run: () => addKey(t) },
     { label: 'Split here', shortcut: 'Ctrl K', disabled: !KotOR.canSplitAt(shots, t), run: () => splitShot(t) },
+    { label: 'Trim start to here', disabled: !KotOR.canSplitAt(shots, t), run: () => trimShotStart(index, t - shots[index].start) },
+    { label: 'Trim end to here', disabled: !KotOR.canSplitAt(shots, t), run: () => setShotLength(index, t - shots[index].start) },
     'line',
+    ...(shots.length > 1 ? [
+      { label: 'Move earlier', disabled: index === 0, run: () => moveShot(index, index - 1) },
+      { label: 'Move later', disabled: index === shots.length - 1, run: () => moveShot(index, index + 1) },
+      'line' as const,
+    ] : []),
     { label: 'New shot after this', hint: 'From where the camera is now', shortcut: 'N', run: () => addShot(index) },
     { label: 'Duplicate', hint: 'The camera only; its cues stay with this one', shortcut: 'Ctrl D', run: () => duplicateShot(index) },
     { label: 'Rename', run: () => nameShot(index) },
@@ -1394,6 +1435,12 @@ export const MachinimaPanel: React.FC = () => {
         onScrub={scrub}
         onRetime={retime}
         onRetimeCue={retimeCue}
+        onCueLength={dragCueLength}
+        onShotLength={dragShotLength}
+        onTrimStart={trimShotStart}
+        onMoveShot={moveShot}
+        snapping={prefs.snapping}
+        onSnapping={(on) => setPref('snapping', on)}
         onSetLane={setLane}
         onMoveLane={moveLane}
         onAddActor={addActor}

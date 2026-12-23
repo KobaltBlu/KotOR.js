@@ -37,7 +37,12 @@ For how to direct, shoot, edit and review footage with these tools, see the prod
 - **Naming:** click the track name in the transport bar to rename it (Enter keeps it, Esc goes back). Saving a track that is still "Untitled" asks for a name first. In the library's Saved list, the pencil (or a double-click) renames a saved track. Renaming a saved track never leaves a copy under the old name; saving under a name another saved track already has asks before replacing it.
 - The **timeline** has the camera on top, then a lane for each actor with cues, and lanes for the camera's aim and focus, the picture (speed, fade, bars, filters) and the scene (scripts, conversations):
   - An actor's lane is named after the character; hover it for the tag. Cues that would cover each other drop to a second row.
-  - Drag a key or cue to retime it. A key stays inside its shot. Drag the ruler or an empty part of a lane to move the playhead.
+  - Drag a **key** or **cue** to retime it. A key stays inside its shot. Drag the ruler or an empty part of a lane to move the playhead.
+  - Drag a **shot** to put it somewhere else in the order; a blue line shows where. A click on it moves the playhead.
+  - Drag the **end of a shot** to change its length, or its **start** to cut off its beginning. The game view shows the picture at the edge as you drag. What was cut off comes back if you drag out again.
+  - Drag the **end of a cue** to change how long it lasts. Animations, fades, bars, filters, focus pulls, speed changes and aims are drawn at their real length; the solid part is the length when a cue's name is wider than that. An animation dragged to its own length plays once again.
+  - The cues during a shot go along with it when it is moved or trimmed, except on locked lanes. Hold **Alt** to change only the camera.
+  - Drags **snap** to the playhead, cuts, keys, and the starts and ends of cues; the line turns amber when they do. The magnet beside the zoom buttons turns it off, and **Ctrl** while dragging does the other.
   - Ctrl and the wheel, or **+** and **-**, zoom in and out; **Fit** shows the whole track. It scrolls both ways, and dragging near a side scrolls it.
   - Drag the dock's top edge to make room for more lanes. The height is kept for next time.
   - The eye on a lane mutes it: takes and previews skip its cues, and nothing else moves. The padlock locks it, so its cues cannot be changed by accident.

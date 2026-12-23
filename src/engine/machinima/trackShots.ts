@@ -146,8 +146,9 @@ function freeCues(track: MachinimaTrack): MachinimaCue[] {
 }
 
 /** Move the shots from `index` on, and the cues from `at` on, by `by` seconds. */
-function shiftFrom(track: MachinimaTrack, index: number, at: number, by: number): void {
+function shiftFrom(track: MachinimaTrack, index: number, at: number, by: number, cues = true): void {
   for (const key of track.cameraKeys) if ((key.shot ?? 0) >= index) key.t = clean(key.t + by);
+  if (!cues) return;
   for (const cue of freeCues(track)) if (cue.t >= at - EPSILON) cue.t = clean(Math.max(0, cue.t + by));
   track.cues?.sort((a, b) => a.t - b.t);
 }
@@ -221,8 +222,9 @@ export function addShot(track: MachinimaTrack, key: CameraKey, after: number = I
 /**
  * Give a shot another length. Its keys keep their times; those past the new
  * end are trimmed. Cues in a part cut off move back to the end of the shot.
+ * With `cues` false only the camera changes, and every cue keeps its time.
  */
-export function setShotLength(track: MachinimaTrack, index: number, seconds: number): void {
+export function setShotLength(track: MachinimaTrack, index: number, seconds: number, cues = true): void {
   const shots = shotRanges(track);
   const shot = shots[index];
   if (!shot || !Number.isFinite(seconds)) return;
@@ -231,14 +233,68 @@ export function setShotLength(track: MachinimaTrack, index: number, seconds: num
   if (!by) return;
   const isLast = index === shots.length - 1;
   const end = clean(shot.start + length);
-  if (by < 0) {
+  if (cues && by < 0) {
     const latest = isLast ? end : Math.max(shot.start, clean(end - CUE_INSET));
     // A cue on the last shot's end is still in it; on a cut it belongs to the next shot.
     const upTo = isLast ? shot.end + EPSILON : shot.end - EPSILON;
     for (const cue of freeCues(track)) if (cue.t > latest && cue.t < upTo) cue.t = latest;
   }
-  shiftFrom(track, index + 1, isLast ? shot.end + 2 * EPSILON : shot.end, by);
+  shiftFrom(track, index + 1, isLast ? shot.end + 2 * EPSILON : shot.end, by, cues);
   track.shots![index].length = length;
+  delete track.duration;
+}
+
+/**
+ * Take `by` seconds off the front of a shot, or add them when negative. The
+ * rest of the shot and everything after it move up, so its picture and the
+ * cues in it stay together. A cue on the shot's start stays there.
+ */
+export function trimShotStart(track: MachinimaTrack, index: number, by: number, cues = true): void {
+  const shot = shotRanges(track)[index];
+  if (!shot || !Number.isFinite(by)) return;
+  const length = clean(shot.end - shot.start);
+  const cut = clean(Math.min(length - MIN_SHOT_SECONDS, Math.round(by * 1000) / 1000));
+  if (!cut) return;
+  for (const key of track.cameraKeys) if ((key.shot ?? 0) >= index) key.t = clean(key.t - cut);
+  if (cues) {
+    for (const cue of freeCues(track)) if (cue.t > shot.start + EPSILON) cue.t = Math.max(shot.start, clean(cue.t - cut));
+    track.cues?.sort((a, b) => a.t - b.t);
+  }
+  track.shots![index].length = clean(length - cut);
+  delete track.duration;
+}
+
+/** Put a shot at `to` in the order, with the cues during it (or without, when `cues` is false). */
+export function moveShot(track: MachinimaTrack, index: number, to: number, cues = true): void {
+  const shots = shotRanges(track);
+  const at = Math.max(0, Math.min(shots.length - 1, to));
+  if (!shots[index] || at === index) return;
+  const order = shots.map((s) => s.index);
+  order.splice(at, 0, order.splice(index, 1)[0]);
+  const starts: number[] = [];
+  let start = 0;
+  for (const i of order) { starts[i] = start; start = clean(start + shots[i].end - shots[i].start); }
+  if (cues) {
+    const total = shots[shots.length - 1].end;
+    for (const cue of freeCues(track)) {
+      // One past the end of the take is in no shot.
+      if (cue.t > total + EPSILON) continue;
+      const shot = shotAt(shots, cue.t)!;
+      let into = cue.t - shot.start;
+      // On the end of the last shot it would fall in the next one, once there is one.
+      if (cue.t > shot.end - EPSILON && order[order.length - 1] !== shot.index) into = Math.max(0, shot.end - shot.start - CUE_INSET);
+      cue.t = clean(starts[shot.index] + into);
+    }
+    track.cues?.sort((a, b) => a.t - b.t);
+  }
+  for (const key of track.cameraKeys) {
+    const was = key.shot ?? 0;
+    key.t = clean(key.t + starts[was] - shots[was].start);
+    key.shot = order.indexOf(was);
+  }
+  const settings = track.shots!;
+  track.shots = order.map((i) => settings[i]);
+  sortKeys(track);
   delete track.duration;
 }
 

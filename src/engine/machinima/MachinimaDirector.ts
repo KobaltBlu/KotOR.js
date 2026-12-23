@@ -20,8 +20,9 @@ import {
 } from "@engine/machinima/MachinimaTrack";
 import { defaultCue } from "@engine/machinima/cueEdit";
 import { actorKey } from "@engine/machinima/cueLanes";
-import { FOCUS_CUE_SECONDS, focusAt } from "@engine/machinima/focus";
-import { FILTER_CUE_SECONDS, filterAt, filterEffects, isPlainLook } from "@engine/machinima/filters";
+import { cueLength } from "@engine/machinima/cueLength";
+import { focusAt } from "@engine/machinima/focus";
+import { filterAt, filterEffects, isPlainLook } from "@engine/machinima/filters";
 import { findGameEffect, gameEffectRow, gameEffects, OVERBRIGHTEN_EFFECT, SPEED_BLUR_EFFECT, type GameEffect } from "@engine/machinima/gameEffects";
 import type { DepthOfFieldState } from "@engine/render/gpu/GpuDepthOfField";
 import type { PictureFilterState } from "@engine/render/gpu/GpuPictureFilter";
@@ -200,11 +201,12 @@ export class MachinimaDirector {
   /**
    * Change the loaded track in place (for the panel's editors); it is
    * validated when played or saved. Edits sharing a `group` within a moment
-   * of each other (a drag, a slider) undo as one step.
+   * of each other (typing, a slider) undo as one step, and those of one
+   * `gesture` (a drag, with a group of its own) however long it takes.
    */
-  static edit(mutate: (track: MachinimaTrack) => void, group?: string): void {
+  static edit(mutate: (track: MachinimaTrack) => void, group?: string, gesture = false): void {
     if (!MachinimaDirector.track) MachinimaDirector.create();
-    MachinimaDirector.checkpoint(group);
+    MachinimaDirector.checkpoint(group, gesture);
     mutate(MachinimaDirector.track!);
     fitShots(MachinimaDirector.track!);
     MachinimaDirector.keepHoldOnTrack();
@@ -780,13 +782,13 @@ export class MachinimaDirector {
 
   // --- undo -----------------------------------------------------------------
 
-  /** Remember the track as it is now, before an edit (merged with the last edit in the same group). */
-  static checkpoint(group?: string): void {
+  /** Remember the track as it is now, before an edit (merged with the last edit in the same group; for a `gesture`, however long ago). */
+  static checkpoint(group?: string, gesture = false): void {
     const track = MachinimaDirector.track;
     if (!track) return;
     const now = Date.now();
     const last = MachinimaDirector.lastEdit;
-    const merge = !!group && !!last && last.group === group && now - last.at < UNDO_MERGE_MS;
+    const merge = !!group && !!last && last.group === group && (gesture || now - last.at < UNDO_MERGE_MS);
     MachinimaDirector.lastEdit = group ? { group, at: now } : null;
     if (merge) return;
     MachinimaDirector.undoStack.push(JSON.stringify(track));
@@ -1424,15 +1426,15 @@ export class MachinimaDirector {
         case 'fade': {
           const [r, g, b] = cue.color ?? [0, 0, 0];
           const fade = GameState.FadeOverlayManager;
-          if (cue.dir === 'out') { fade?.FadeOut?.(cue.duration ?? 1, r, g, b); MachinimaDirector.fadedOut = true; }
-          else { fade?.FadeIn?.(cue.duration ?? 1, r, g, b); MachinimaDirector.fadedOut = false; }
+          if (cue.dir === 'out') { fade?.FadeOut?.(cueLength(cue), r, g, b); MachinimaDirector.fadedOut = true; }
+          else { fade?.FadeIn?.(cueLength(cue), r, g, b); MachinimaDirector.fadedOut = false; }
           return;
         }
         case 'letterbox': {
           const screen = MachinimaDirector.screenAspect();
           const current = GpuAreaView.letterboxAspect ?? screen;
           const target = cue.aspect ?? screen;
-          const length = cue.duration ?? 0.75;
+          const length = cueLength(cue)!;
           if (length <= 0) { GpuAreaView.letterboxAspect = cue.aspect; MachinimaDirector.letterboxRamp = null; return; }
           GpuAreaView.letterboxAspect = current;
           MachinimaDirector.letterboxRamp = { from: current, to: target, time: 0, length, clearAtEnd: cue.aspect === null };
@@ -1440,11 +1442,11 @@ export class MachinimaDirector {
         }
         case 'filter':
           // The renderer asks for the filter by time (pictureNow). With nothing playing, go to where this one is in full.
-          if (!MachinimaDirector.session) MachinimaDirector.seek(cue.t + (cue.duration ?? FILTER_CUE_SECONDS));
+          if (!MachinimaDirector.session) MachinimaDirector.seek(cue.t + cueLength(cue)!);
           return;
         case 'focus':
           // The same, for the focus.
-          if (!MachinimaDirector.session) MachinimaDirector.seek(cue.t + (cue.duration ?? FOCUS_CUE_SECONDS));
+          if (!MachinimaDirector.session) MachinimaDirector.seek(cue.t + cueLength(cue)!);
           return;
         case 'script': {
           const object = MachinimaDirector.findObject(cue.tag);
@@ -1508,7 +1510,7 @@ export class MachinimaDirector {
           return;
         }
         case 'lookAtTag': {
-          const length = cue.blend ?? 0.75;
+          const length = cueLength(cue)!;
           const prev = MachinimaDirector.lookOverride;
           const current = prev ? rampValue(prev.weight) : 0;
           if (cue.tag === null) {
@@ -1536,6 +1538,11 @@ export class MachinimaDirector {
     if (cue.duration !== undefined && cue.duration > 0) return cue.duration;
     const length = MachinimaDirector.findObject(cue.tag)?.getAnimationLength?.(resolveScriptAnimationConstant(cue.anim));
     return length > 0 ? length / (Math.abs(cue.speed ?? 1) || 1) : undefined;
+  }
+
+  /** How many seconds any cue lasts, or undefined for one with no set length (see cueLength). */
+  static cueSeconds(cue: MachinimaCue): number | undefined {
+    return cue.type === 'anim' ? MachinimaDirector.animCueSeconds(cue) : cueLength(cue);
   }
 
   /** `pc` (or `player`) is the character under control, `@name` a cast member; anything else is a tag. */

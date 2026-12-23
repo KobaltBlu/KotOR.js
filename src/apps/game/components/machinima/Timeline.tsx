@@ -2,14 +2,15 @@ import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from "re
 import * as KotOR from "@apps/game/KotOR";
 import type { CueLane, MachinimaCue, MachinimaTrack, ShotRange } from "@apps/game/KotOR";
 import { IconButton } from "./controls";
-import { IconEye, IconEyeOff, IconLock, IconMinus, IconPlus, IconUnlock } from "./icons";
+import { IconEye, IconEyeOff, IconLock, IconMagnet, IconMinus, IconPlus, IconUnlock } from "./icons";
 
 /**
  * The machinima timeline: a ruler, the camera lane (one clip per shot, end to
  * end, with its keys as diamonds), then a lane for each actor with cues
  * and for the camera's aim and focus, the picture and the scene, under one playhead.
- * Drag on the ruler or an empty lane to scrub; drag a key or cue to retime
- * it. Ctrl and the wheel zooms, and it scrolls both ways. Lanes can be
+ * Drag on the ruler or an empty lane to scrub. Drag a key or cue to retime
+ * it, a shot to reorder it, and the edge of a shot or cue to change its
+ * length; these snap to what is near. Ctrl and the wheel zooms, and it scrolls both ways. Lanes can be
  * muted, locked, and dragged by their names into another order. A right
  * click asks for the menu of whatever is under it.
  */
@@ -43,6 +44,12 @@ const CUE_ROW = 26;
 const RULER = 26;
 /** Within this many pixels of the side, a drag scrolls the timeline. */
 const EDGE = 28;
+/** Within this many pixels, a drag snaps to a point. */
+const SNAP = 8;
+/** An animation cue narrower than this has no edge to drag; zoom in, or type its length. */
+const MIN_EDGE_WIDTH = 18;
+/** How far before a cut to look, to see the shot it ends. */
+const BEFORE_CUT = 0.0004;
 
 const TICK_STEPS = [0.1, 0.25, 0.5, 1, 2, 5, 10, 15, 30, 60, 120];
 
@@ -97,33 +104,57 @@ interface TimelineProps {
   names: ReadonlyArray<{ tag: string; name: string }>;
   onSelect: (selection: Selection) => void;
   onScrub: (t: number) => void;
-  onRetime: (index: number, t: number) => void;
-  /** Give a cue a new time; edits with the same `drag` undo as one. Returns its index afterwards. */
+  /** Give a key a new time. Edits with the same `drag` undo as one, here and below. */
+  onRetime: (index: number, t: number, drag: number) => void;
+  /** Give a cue a new time. Returns its index afterwards. */
   onRetimeCue: (index: number, t: number, drag: number) => number;
+  /** Give a cue a new length, in seconds. */
+  onCueLength: (index: number, seconds: number, drag: number) => void;
+  /** Give a shot a new length; `cameraOnly` leaves the cues where they are, here and below. */
+  onShotLength: (index: number, seconds: number, drag: number, cameraOnly: boolean) => void;
+  /** Take `by` seconds off the front of a shot (or add them). */
+  onTrimStart: (index: number, by: number, cameraOnly: boolean) => void;
+  onMoveShot: (index: number, to: number, cameraOnly: boolean) => void;
+  /** Drags snap; Ctrl while dragging does the other. */
+  snapping: boolean;
+  onSnapping: (on: boolean) => void;
   onSetLane: (id: string, patch: { muted?: boolean; locked?: boolean }) => void;
-  /** Put a lane at `index` among the cue lanes; moves with the same `drag` undo as one. */
+  /** Put a lane at `index` among the cue lanes. */
   onMoveLane: (id: string, index: number, drag: number) => void;
   onAddActor: () => void;
   onMenu: (target: MenuTarget, x: number, y: number) => void;
 }
 
 interface Drag {
-  kind: 'scrub' | 'key' | 'cue';
+  kind: 'scrub' | 'key' | 'cue' | 'cueEnd' | 'shot' | 'shotStart' | 'shotEnd';
   index: number;
   id: number;
   startX: number;
   moved: boolean;
   min: number;
   max: number;
-  /** Seconds from the cue's time to where it was picked up. */
+  /** Seconds from the time being dragged to where it was picked up. */
   grab: number;
   /** The scale when the drag began: it stays put while the track's length changes. */
   pps: number;
+  /** Times to snap to: what does not move along. */
+  points: number[];
+  /** Alt is held: a shot's cues stay where they are. */
+  cameraOnly: boolean;
+  /** The shot's place when the drag began. */
+  shot?: ShotRange;
+  /** For a drag that changes the track once let go: the time it is at. */
+  at?: number;
+  /** For a shot being moved: the place it would go. */
+  to?: number;
 }
+
+/** The line at what is being dragged, with its time or length. */
+interface Guide { t: number; text: string; snapped: boolean }
 
 let nextDrag = 1;
 
-export const Timeline: React.FC<TimelineProps> = ({ track, time, duration, selection, locked, names, onSelect, onScrub, onRetime, onRetimeCue, onSetLane, onMoveLane, onAddActor, onMenu }) => {
+export const Timeline: React.FC<TimelineProps> = ({ track, time, duration, selection, locked, names, snapping, onSnapping, onSelect, onScrub, onRetime, onRetimeCue, onCueLength, onShotLength, onTrimStart, onMoveShot, onSetLane, onMoveLane, onAddActor, onMenu }) => {
   const scrollRef = useRef<HTMLDivElement>(null);
   /** The playhead layer: over the lanes, moved along with their scroll. */
   const overRef = useRef<HTMLDivElement>(null);
@@ -131,6 +162,7 @@ export const Timeline: React.FC<TimelineProps> = ({ track, time, duration, selec
   /** Pixels a second, or null to fit the whole track. */
   const [zoom, setZoom] = useState<number | null>(null);
   const [hoverT, setHoverT] = useState<number | null>(null);
+  const [guide, setGuide] = useState<Guide | null>(null);
   const [, redraw] = useState(0);
   const drag = useRef<Drag | null>(null);
   /** A lane held by its name, to move it up or down. */
@@ -156,16 +188,17 @@ export const Timeline: React.FC<TimelineProps> = ({ track, time, duration, selec
   const pps = drag.current?.pps ?? Math.max(fitPps, Math.min(maxPps, zoom ?? fitPps));
   const zoomed = pps > fitPps * 1.001;
   const x = (t: number) => PAD + t * pps;
-  /** Seconds each animation cue plays for, by cue index. */
-  const lengths = cues.map((cue) => (cue.type === 'anim' ? KotOR.Machinima.animCueSeconds(cue) : undefined));
-  // An animation can run past the end of the take; leave room to show all of it.
+  /** Seconds each cue lasts, by cue index (undefined for one with no set length). */
+  const lengths = cues.map((cue) => KotOR.Machinima.cueSeconds(cue));
+  // A cue can run past the end of the take; leave room to show all of it.
   const lastEnd = cues.reduce((end, cue, i) => Math.max(end, cue.t + (lengths[i] ?? 0)), 0);
   const width = Math.max(view, Math.ceil(x(span) + PAD_END), Math.ceil(x(lastEnd) + PAD));
-  /** The time under a pointer; it can be past the end. */
-  const tAt = (clientX: number) => {
+  /** The time under a pointer; it can be past the end, or before the start. */
+  const rawT = (clientX: number) => {
     const el = scrollRef.current!;
-    return Math.max(0, (clientX - el.getBoundingClientRect().left - GUTTER + el.scrollLeft - PAD) / pps);
+    return (clientX - el.getBoundingClientRect().left - GUTTER + el.scrollLeft - PAD) / pps;
   };
+  const tAt = (clientX: number) => Math.max(0, rawT(clientX));
 
   // Keys are edited in place, so this is worked out on every render (it is cheap).
   const shots = KotOR.shotRanges(track);
@@ -243,7 +276,20 @@ export const Timeline: React.FC<TimelineProps> = ({ track, time, duration, selec
 
   // --- dragging ---------------------------------------------------------------
 
-  // Scrub from the ruler and lanes, retime from a key or cue.
+  /** Times worth snapping to: the playhead, the cuts, the keys, and where cues start and end. */
+  const snapPoints = (skip: { key?: number; cue?: number } = {}): number[] => [
+    0, time, ...shots.map((s) => s.end), ...(duration >= 1 ? [duration] : []),
+    ...KotOR.shownKeys(track).filter((i) => i !== skip.key).map((i) => keys[i].t),
+    ...cues.flatMap((cue, i) => (i === skip.cue ? [] : lengths[i] ? [cue.t, cue.t + lengths[i]!] : [cue.t])),
+  ];
+
+  /** `t` moved to the nearest point, or to a hundredth of a second. */
+  const snap = (d: Drag, t: number, off: boolean): { t: number; snapped: boolean } => {
+    const near = off ? undefined : KotOR.snapPoint(t, d.points, SNAP / pps);
+    return near === undefined ? { t: Math.round(t * 100) / 100, snapped: false } : { t: near, snapped: true };
+  };
+
+  // Scrub from the ruler and lanes; move and resize from keys, cues and shots.
   useEffect(() => {
     const moveLane = (e: PointerEvent) => {
       const held = laneDrag.current!;
@@ -274,41 +320,142 @@ export const Timeline: React.FC<TimelineProps> = ({ track, time, duration, selec
       if (e.clientX > right - EDGE) el.scrollLeft += 12;
       else if (e.clientX < box.left + GUTTER + EDGE) el.scrollLeft -= 12;
       if (d.kind === 'scrub') { onScrub(Math.min(span, tAt(e.clientX))); return; }
-      const t = Math.round(Math.max(d.min, Math.min(d.max, tAt(e.clientX) - d.grab)) * 100) / 100;
-      if (d.kind === 'key') {
-        onRetime(d.index, t);
-        onScrub(KotOR.keyViewTime(track!, d.index));
+      // Ctrl does the other of what the magnet is set to.
+      const loose = snapping === (e.ctrlKey || e.metaKey);
+      const within = (t: number) => Math.max(d.min, Math.min(d.max, t));
+      const raw = rawT(e.clientX) - d.grab;
+      d.cameraOnly = e.altKey;
+
+      if (d.kind === 'shot') {
+        d.at = raw;
+        // It goes after every other shot whose middle is before the pointer.
+        d.to = shots.filter((s) => s.index !== d.index && (s.start + s.end) / 2 < rawT(e.clientX)).length;
+        redraw((n) => n + 1);
         return;
       }
-      d.index = onRetimeCue(d.index, t, d.id);
-      onScrub(t);
+
+      let { t, snapped } = snap(d, within(raw), loose);
+      if (d.kind === 'cue' && !loose && lengths[d.index]) {
+        // Its end snaps too, when that is nearer.
+        const length = lengths[d.index]!;
+        const end = snap(d, within(raw) + length, false);
+        if (end.snapped && (!snapped || Math.abs(end.t - length - raw) < Math.abs(t - raw))) { t = end.t - length; snapped = true; }
+      }
+      const kept = within(t);
+      snapped = snapped && kept === t;
+      t = Math.round(kept * 1000) / 1000;
+
+      if (d.kind === 'key') {
+        onRetime(d.index, t, d.id);
+        onScrub(KotOR.keyViewTime(track!, d.index));
+        setGuide({ t, snapped, text: `${t.toFixed(2)} s` });
+      } else if (d.kind === 'cue') {
+        d.index = onRetimeCue(d.index, t, d.id);
+        onScrub(t);
+        setGuide({ t, snapped, text: `${t.toFixed(2)} s` });
+      } else if (d.kind === 'cueEnd') {
+        const seconds = t - cues[d.index].t;
+        onCueLength(d.index, seconds, d.id);
+        setGuide({ t, snapped, text: `${seconds.toFixed(2)} s long` });
+      } else if (d.kind === 'shotEnd') {
+        const seconds = t - d.shot!.start;
+        onShotLength(d.index, seconds, d.id, d.cameraOnly);
+        // Its last picture.
+        onScrub(d.index < shots.length - 1 ? t - BEFORE_CUT : t);
+        setGuide({ t, snapped, text: `${seconds.toFixed(2)} s long` });
+      } else {
+        // The rest moves up once it is let go; until then the edge follows the pointer.
+        d.at = t;
+        onScrub(Math.max(d.shot!.start, t));
+        setGuide({ t, snapped, text: `${(d.shot!.end - t).toFixed(2)} s long` });
+      }
     };
-    const up = () => {
+    const up = (e: PointerEvent) => {
       if (laneDrag.current) { laneDrag.current = null; redraw((n) => n + 1); return; }
       const d = drag.current;
       if (!d) return;
       drag.current = null;
-      if (d.kind === 'key' && keys[d.index]) onScrub(KotOR.keyViewTime(track!, d.index));
+      setGuide(null);
+      const dropped = d.moved && e.type !== 'pointercancel';
+      if (d.kind === 'shot') {
+        if (dropped && d.to !== undefined && d.to !== d.index) onMoveShot(d.index, d.to, d.cameraOnly);
+        // A click only puts the playhead there.
+        else if (!d.moved) onScrub(Math.min(span, tAt(e.clientX)));
+      } else if (d.kind === 'shotStart') {
+        if (dropped && d.at !== undefined && d.at !== d.shot!.start) onTrimStart(d.index, d.at - d.shot!.start, d.cameraOnly);
+      } else if (d.kind === 'key' && keys[d.index]) onScrub(KotOR.keyViewTime(track!, d.index));
       else if (d.kind === 'cue' && cues[d.index] && !d.moved) onScrub(cues[d.index].t);
       // Fit the track's new length, now that the scale may change.
       redraw((n) => n + 1);
     };
+    // Alt means something in a drag: it must not open the browser's menu.
+    const alt = (e: KeyboardEvent) => { if (e.key === 'Alt' && drag.current) e.preventDefault(); };
+    window.addEventListener('keydown', alt);
+    window.addEventListener('keyup', alt);
     window.addEventListener('pointermove', move);
     window.addEventListener('pointerup', up);
     window.addEventListener('pointercancel', up);
     return () => {
+      window.removeEventListener('keydown', alt);
+      window.removeEventListener('keyup', alt);
       window.removeEventListener('pointermove', move);
       window.removeEventListener('pointerup', up);
       window.removeEventListener('pointercancel', up);
     };
   });
 
+  const hold = (e: React.PointerEvent, d: Pick<Drag, 'kind' | 'index' | 'min' | 'max' | 'grab'> & Partial<Drag>) => {
+    drag.current = { id: nextDrag++, startX: e.clientX, moved: false, pps, points: [], cameraOnly: false, ...d };
+  };
+
+  /** Hold a shot, to move it among the others. The only one just moves the playhead. */
+  const startShot = (e: React.PointerEvent, index: number) => {
+    if (shots.length < 2) { startScrub(e, index); return; }
+    if (e.button !== 0) return;
+    e.stopPropagation();
+    e.preventDefault();
+    onSelect({ kind: 'shot', index });
+    if (!locked) hold(e, { kind: 'shot', index, shot: shots[index], min: 0, max: Infinity, grab: rawT(e.clientX) - shots[index].start });
+  };
+
+  /** Hold one end of a shot, to change its length. */
+  const startTrim = (e: React.PointerEvent, shot: ShotRange, kind: 'shotStart' | 'shotEnd') => {
+    if (e.button !== 0) return;
+    e.stopPropagation();
+    e.preventDefault();
+    onSelect({ kind: 'shot', index: shot.index });
+    if (locked) return;
+    const at = kind === 'shotStart' ? shot.start : shot.end;
+    // What comes after the end moves along with it, so there is no snapping to that.
+    const points = snapPoints().filter((t) => kind === 'shotStart' || t < shot.end - 1e-6 || t === time);
+    hold(e, {
+      kind, index: shot.index, shot, points, grab: rawT(e.clientX) - at,
+      min: kind === 'shotStart' ? -Infinity : shot.start + KotOR.MIN_SHOT_SECONDS,
+      max: kind === 'shotStart' ? shot.end - KotOR.MIN_SHOT_SECONDS : Infinity,
+    });
+  };
+
+  /** Hold the end of a cue, to change its length. */
+  const startCueEnd = (e: React.PointerEvent, index: number) => {
+    if (e.button !== 0) return;
+    e.stopPropagation();
+    e.preventDefault();
+    onSelect({ kind: 'cue', index });
+    if (locked) return;
+    const cue = cues[index];
+    const points = snapPoints({ cue: index });
+    // An animation's own length is where most of them should end.
+    const natural = cue.type === 'anim' ? KotOR.Machinima.animCueSeconds({ ...cue, duration: undefined }) : undefined;
+    if (natural) points.push(cue.t + natural);
+    hold(e, { kind: 'cueEnd', index, points, grab: rawT(e.clientX) - cue.t - (lengths[index] ?? 0), min: cue.t + (cue.type === 'anim' ? 0.1 : 0), max: Infinity });
+  };
+
   /** Move the playhead from here, picking the shot pressed on (or nothing). */
   const startScrub = (e: React.PointerEvent, shot?: number) => {
     e.stopPropagation();
     if (locked || !track || e.button !== 0) return;
     e.preventDefault();
-    drag.current = { kind: 'scrub', index: -1, id: nextDrag++, startX: e.clientX, moved: false, min: 0, max: span, grab: 0, pps };
+    hold(e, { kind: 'scrub', index: -1, min: 0, max: span, grab: 0 });
     onSelect(shot === undefined ? null : { kind: 'shot', index: shot });
     onScrub(Math.min(span, tAt(e.clientX)));
   };
@@ -323,11 +470,11 @@ export const Timeline: React.FC<TimelineProps> = ({ track, time, duration, selec
     const shot = KotOR.shotOfKey(shots, index)!;
     const prev = index > shot.first ? keys[index - 1] : undefined;
     const next = index < shot.last ? keys[index + 1] : undefined;
-    drag.current = {
-      kind: 'key', index, id: nextDrag++, startX: e.clientX, moved: false, grab: 0, pps,
+    hold(e, {
+      kind: 'key', index, grab: 0, points: snapPoints({ key: index }),
       min: Math.max(shot.start, prev ? prev.t + (prev.t === keys[index].t ? 0 : 0.05) : 0),
       max: Math.min(shot.end, next ? next.t - (next.t === keys[index].t ? 0 : 0.05) : shot.end),
-    };
+    });
   };
 
   const startCue = (e: React.PointerEvent, index: number) => {
@@ -340,7 +487,7 @@ export const Timeline: React.FC<TimelineProps> = ({ track, time, duration, selec
     if (KotOR.isLaneLocked(track, KotOR.cueLaneId(cues[index]))) { onScrub(cues[index].t); return; }
     // A cue past the end of the take would never run.
     const max = end === Infinity ? span * 4 : end;
-    drag.current = { kind: 'cue', index, id: nextDrag++, startX: e.clientX, moved: false, grab: tAt(e.clientX) - cues[index].t, pps, min: 0, max: Math.max(max, cues[index].t) };
+    hold(e, { kind: 'cue', index, points: snapPoints({ cue: index }), grab: rawT(e.clientX) - cues[index].t, min: 0, max: Math.max(max, cues[index].t) });
   };
 
   /** Enter or Space on a focused key, cue or shot (a click with no pointer). */
@@ -369,7 +516,10 @@ export const Timeline: React.FC<TimelineProps> = ({ track, time, duration, selec
       const label = CUE_LABEL[cue.type];
       const detail = KotOR.cueSummary(cue, lane.kind === 'actor');
       const seconds = lengths[index];
-      return { index, cue, label, detail, seconds, start: x(cue.t), width: seconds === undefined ? cueWidth(label, detail) + 4 : Math.max(MIN_TIMED_WIDTH, seconds * pps) };
+      const bar = (seconds ?? 0) * pps;
+      // An animation is cut to its length, so they fit end to end; other cues always show what they are.
+      const clipped = cue.type === 'anim' && seconds !== undefined;
+      return { index, cue, label, detail, seconds, bar, clipped, start: x(cue.t), width: clipped ? Math.max(MIN_TIMED_WIDTH, bar) : Math.max(cueWidth(label, detail) + 4, bar) };
     });
     const rows = KotOR.stackRows(items, -1); // end to end stays on one row
     return { lane, items, rows, height: Math.max(1, ...rows.map((r) => r + 1)) * CUE_ROW + 8 };
@@ -391,6 +541,11 @@ export const Timeline: React.FC<TimelineProps> = ({ track, time, duration, selec
     if (to >= 0 && to < lanes.length) onMoveLane(laneId, to, nextDrag++);
   };
 
+  const held = drag.current?.moved ? drag.current : null;
+  /** Where a held shot would go: the cut it would be put at. */
+  const dropAt = held?.kind === 'shot' && held.to !== undefined && held.to !== held.index
+    ? (held.to < held.index ? shots[held.to].start : shots[held.to].end) : null;
+
   const gameCamera = track?.camera === 'game';
   const cameraHint = !track ? 'No track loaded'
     : gameCamera ? 'Filmed by the game\u2019s own camera'
@@ -403,6 +558,8 @@ export const Timeline: React.FC<TimelineProps> = ({ track, time, duration, selec
         <div className="mtl-content" style={{ width: GUTTER + width }} onPointerLeave={() => setHoverT(null)}>
           <div className="mtl-row is-ruler">
             <div className="mtl-corner">
+              <IconButton className="mtl-snap" active={snapping} title={snapping ? 'Snapping is on: drags stop at the playhead, cuts, keys and cues (hold Ctrl to move freely)' : 'Snapping is off (hold Ctrl while dragging to snap)'}
+                onClick={() => onSnapping(!snapping)}><IconMagnet size={13} /></IconButton>
               <IconButton title="Zoom out (Ctrl + wheel)" onClick={() => zoomBy(1 / ZOOM_STEP)} disabled={!zoomed}><IconMinus size={12} /></IconButton>
               <button type="button" className="mbtn mbtn-ghost mbtn-sm" title="Show the whole track" onClick={() => setZoom(null)} disabled={!zoomed}>Fit</button>
               <IconButton title="Zoom in (Ctrl + wheel)" onClick={() => zoomBy(ZOOM_STEP)} disabled={!track || pps >= maxPps * 0.999}><IconPlus size={12} /></IconButton>
@@ -417,23 +574,31 @@ export const Timeline: React.FC<TimelineProps> = ({ track, time, duration, selec
             <div className="mtl-lane is-camera" onPointerDown={(e) => startScrub(e)} onPointerMove={onHover} onContextMenu={(e) => menuAt(e, { kind: 'camera', t: menuT(e) })}>
               {!keys.length && <div className="mtl-empty" style={{ width: view }}>{cameraHint}</div>}
               {shots.map((shot) => {
-                const left = x(shot.start);
-                const w = Math.max(6, x(shot.end) - left);
+                const moving = held?.kind === 'shot' && held.index === shot.index;
+                const trimming = held?.kind === 'shotStart' && held.index === shot.index;
+                const start = (moving || trimming) && held.at !== undefined ? held.at : shot.start;
+                const seconds = (trimming ? shot.end - start : shot.end - shot.start);
+                const left = x(start);
+                const w = Math.max(6, seconds * pps);
                 const active = KotOR.shotAt(shots, time) === shot;
                 const picked = selection?.kind === 'shot' && selection.index === shot.index;
-                const title = `${shotTitle(shot)} \u00b7 ${(shot.end - shot.start).toFixed(2)} s`;
+                const title = `${shotTitle(shot)} \u00b7 ${seconds.toFixed(2)} s`;
                 return (
-                  <button type="button" key={shot.index} className={`mtl-clip${active ? ' is-active' : ''}${picked ? ' is-selected' : ''}`} style={{ left, width: w }}
+                  <button type="button" key={shot.index} className={`mtl-clip${active ? ' is-active' : ''}${picked ? ' is-selected' : ''}${moving ? ' is-moving' : ''}${trimming ? ' is-trimming' : ''}`} style={{ left, width: w }}
                     title={title} aria-label={title} aria-pressed={picked}
-                    onPointerDown={(e) => startScrub(e, shot.index)}
+                    onPointerDown={(e) => startShot(e, shot.index)}
                     onContextMenu={(e) => menuAt(e, { kind: 'shot', index: shot.index, t: menuT(e) })}
                     onClick={(e) => pick(e, 'shot', shot.index, shot.start)}>
-                    {w > 44 && <span className="mtl-clip-label">{shotTitle(shot)}<em>{(shot.end - shot.start).toFixed(1)}s</em></span>}
+                    {w > 44 && <span className="mtl-clip-label">{shotTitle(shot)}<em>{seconds.toFixed(1)}s</em></span>}
+                    {!locked && w >= 20 && <span className="mtl-edge is-start" title="Drag to trim the start (Alt: leave the cues)" onPointerDown={(e) => startTrim(e, shot, 'shotStart')} />}
+                    {!locked && <span className="mtl-edge is-end" title="Drag to change the length (Alt: leave the cues)" onPointerDown={(e) => startTrim(e, shot, 'shotEnd')} />}
                   </button>
                 );
               })}
               {KotOR.shownKeys(track).map((i, n) => {
                 const key = keys[i];
+                // A held shot's keys are not drawn: they go along with it.
+                if (held && (held.kind === 'shot' || held.kind === 'shotStart') && KotOR.shotOfKey(shots, i)?.index === held.index && (held.kind === 'shot' || key.t < held.at!)) return null;
                 const selected = selection?.kind === 'key' && selection.index === i;
                 // Two keys on a cut are drawn one above the other.
                 const isCutIn = i > 0 && Math.abs(key.t - keys[i - 1].t) <= 1e-6;
@@ -453,15 +618,16 @@ export const Timeline: React.FC<TimelineProps> = ({ track, time, duration, selec
                 );
               })}
               {shots.slice(1).map((shot) => <span key={`cut${shot.index}`} className="mtl-cut" style={{ left: x(shot.start) }} title="Cut" />)}
+              {dropAt !== null && <span className="mtl-drop" style={{ left: x(dropAt) }} />}
             </div>
           </div>
 
           {lanes.map(({ lane, items, rows, height }, at) => {
             const { name, title } = laneTitle(lane, track, names);
             const picked = selection?.kind === 'lane' && selection.id === lane.id;
-            const held = laneDrag.current?.moved && laneDrag.current.laneId === lane.id;
+            const lifted = laneDrag.current?.moved && laneDrag.current.laneId === lane.id;
             return (
-              <div key={lane.id} data-lane={lane.id} className={`mtl-row${lane.muted ? ' is-muted' : ''}${lane.locked ? ' is-lane-locked' : ''}${picked ? ' is-picked' : ''}${held ? ' is-held' : ''}`}>
+              <div key={lane.id} data-lane={lane.id} className={`mtl-row${lane.muted ? ' is-muted' : ''}${lane.locked ? ' is-lane-locked' : ''}${picked ? ' is-picked' : ''}${lifted ? ' is-held' : ''}`}>
                 <div className="mtl-label" onContextMenu={(e) => menuAt(e, { kind: 'laneName', lane })}>
                   <button type="button" className="mtl-lane-name" title={`${title}. Drag to reorder (or Alt and the up and down arrows)`} aria-pressed={picked}
                     onPointerDown={(e) => startLane(e, lane.id)} onKeyDown={(e) => laneKeys(e, lane.id, at)}
@@ -474,22 +640,25 @@ export const Timeline: React.FC<TimelineProps> = ({ track, time, duration, selec
                     onClick={() => onSetLane(lane.id, { locked: !lane.locked })}>{lane.locked ? <IconLock size={12} /> : <IconUnlock size={12} />}</IconButton>
                 </div>
                 <div className="mtl-lane" style={{ height }} onPointerDown={(e) => startScrub(e)} onPointerMove={onHover} onContextMenu={(e) => menuAt(e, { kind: 'lane', lane, t: menuT(e) })}>
-                  {items.map(({ index, cue, label, detail, seconds, start, width: w }, n) => {
+                  {items.map(({ index, cue, label, detail, seconds, bar, clipped, start, width: w }, n) => {
                     const selected = selection?.kind === 'cue' && selection.index === index;
                     const problems = KotOR.cueProblems(cue, track);
                     return (
                       <button
                         type="button"
                         key={index}
-                        className={`mtl-cue cue-${cue.type}${selected ? ' is-selected' : ''}${problems.length ? ' is-invalid' : ''}${seconds === undefined ? '' : ' is-timed'}`}
-                        style={{ left: start, top: 5 + rows[n] * CUE_ROW, width: seconds === undefined ? undefined : w }}
-                        title={`${KotOR.CUE_INFO[cue.type].label} at ${cue.t.toFixed(2)} s${detail ? ` \u00b7 ${detail}` : ''}${seconds === undefined ? '' : ` \u00b7 plays for ${seconds.toFixed(2)} s`}${problems.length ? ` \u00b7 needs fixing: ${problems.join('; ')}` : ''}`}
+                        className={`mtl-cue cue-${cue.type}${selected ? ' is-selected' : ''}${problems.length ? ' is-invalid' : ''}${clipped ? ' is-timed' : ''}`}
+                        style={{ left: start, top: 5 + rows[n] * CUE_ROW, width: clipped ? w : undefined, minWidth: clipped ? undefined : bar }}
+                        title={`${KotOR.CUE_INFO[cue.type].label} at ${cue.t.toFixed(2)} s${detail ? ` \u00b7 ${detail}` : ''}${seconds === undefined ? '' : ` \u00b7 lasts ${seconds.toFixed(2)} s`}${problems.length ? ` \u00b7 needs fixing: ${problems.join('; ')}` : ''}`}
                         onPointerDown={(e) => startCue(e, index)}
                         onContextMenu={(e) => menuAt(e, { kind: 'cue', index })}
                         onClick={(e) => pick(e, 'cue', index, cue.t)}
                       >
+                        {!clipped && bar > 0 && <span className="mtl-cue-bar" style={{ width: bar }} />}
                         <span className="mtl-cue-name">{label}</span>
                         {detail && <span className="mtl-cue-detail">{detail}</span>}
+                        {seconds !== undefined && !locked && !lane.locked && (!clipped || w >= MIN_EDGE_WIDTH)
+                          && <span className="mtl-edge" style={{ left: Math.max(0, (clipped ? w : bar) - 8) }} title="Drag to change the length" onPointerDown={(e) => startCueEnd(e, index)} />}
                       </button>
                     );
                   })}
@@ -513,7 +682,8 @@ export const Timeline: React.FC<TimelineProps> = ({ track, time, duration, selec
       <div className="mtl-over">
         <div className="mtl-over-content" ref={overRef} style={{ width }}>
           {duration >= 1 && <span className="mtl-end" style={{ left: x(duration) }} />}
-          {hoverT !== null && !locked && <span className="mtl-hover" style={{ left: x(Math.min(span, hoverT)) }}><span>{Math.min(span, hoverT).toFixed(2)}</span></span>}
+          {guide && <span className={`mtl-guide${guide.snapped ? ' is-snapped' : ''}`} style={{ left: x(guide.t) }}><span>{guide.text}</span></span>}
+          {hoverT !== null && !locked && !held && <span className="mtl-hover" style={{ left: x(Math.min(span, hoverT)) }}><span>{Math.min(span, hoverT).toFixed(2)}</span></span>}
           {track && (
             <span className="mtl-playhead" style={{ transform: `translateX(${x(Math.min(time, span))}px)` }}>
               <span className="mtl-playhead-head" />

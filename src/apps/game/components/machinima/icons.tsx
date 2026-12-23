@@ -54,6 +54,7 @@ export const IconCheck = svg(<path d="m3.5 8.5 3 3 6-7" />);
 export const IconChevron = svg(<path d="m6 4 4 4-4 4" />);
 export const IconEye = svg(<><path d="M1.5 8S4 3.5 8 3.5 14.5 8 14.5 8 12 12.5 8 12.5 1.5 8 1.5 8Z" /><circle cx="8" cy="8" r="2" /></>);
 export const IconEyeOff = svg(<><path d="M1.5 8S4 3.5 8 3.5 14.5 8 14.5 8 12 12.5 8 12.5 1.5 8 1.5 8Z" /><path d="m3 13 10-10" /></>);
+export const IconMagnet = svg(<><path d="M3.5 2.5v5.2a4.5 4.5 0 0 0 9 0V2.5h-3v5.2a1.5 1.5 0 0 1-3 0V2.5Z" /><path d="M3.5 5h3M9.5 5h3" /></>);
 export const IconLock = svg(<><rect x="3.5" y="7" width="9" height="6.5" rx="1" /><path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2" /></>);
 export const IconUnlock = svg(<><rect x="3.5" y="7" width="9" height="6.5" rx="1" /><path d="M5.5 7V5a2.5 2.5 0 0 1 4.8-1" /></>);
 export const IconKeyframe = svg(<path d="M8 2.5 13.5 8 8 13.5 2.5 8Z" />, true);

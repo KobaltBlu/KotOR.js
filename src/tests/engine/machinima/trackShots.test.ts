@@ -9,8 +9,8 @@ import { evaluateCamera } from '@engine/machinima/trackEval';
 import { MACHINIMA_PRESETS } from '@engine/machinima/presets';
 import { samplePath } from '@engine/machinima/pathPlan';
 import {
-  addShot, canSplitAt, duplicateShot, fitShots, isKeyShown, keyViewTime, NEW_SHOT_SECONDS, removeKey, removeShot,
-  setShotEase, setShotLength, shotAt, shotEase, shotRanges, shownKeys, splitShot,
+  addShot, canSplitAt, duplicateShot, fitShots, moveShot, isKeyShown, keyViewTime, NEW_SHOT_SECONDS, removeKey, removeShot,
+  setShotEase, setShotLength, shotAt, shotEase, shotRanges, shownKeys, splitShot, trimShotStart,
 } from '@engine/machinima/trackShots';
 
 const key = (t: number, x: number, extra: Record<string, unknown> = {}) => ({ t, pos: [x, x / 2, 2], look: { point: [x + 5, 3, 1] }, ...extra }) as any;
@@ -158,6 +158,13 @@ describe('the length of a shot', () => {
     expectSamePlay(t, two(), 10);
   });
 
+  it('can leave every cue where it is', () => {
+    const t = two();
+    setShotLength(t, 0, 2, false);
+    expect(spans(t)).toEqual([[0, 2], [2, 8]]);
+    expect(cueTimes(t)).toEqual([1, 3.5, 4, 7]);
+  });
+
   it('leaves cues on a locked lane where they are', () => {
     const t = two();
     t.lanes = [{ id: 'picture', locked: true }];
@@ -171,6 +178,80 @@ describe('the length of a shot', () => {
     expect(cueTimes(t)).toEqual([4]);
     setShotLength(t, 0, 3);
     expect(cueTimes(t)).toEqual([3]);
+  });
+});
+
+describe('trimming the start of a shot', () => {
+  it('drops the first part and moves the rest up, picture and cues together', () => {
+    const t = two();
+    trimShotStart(t, 1, 2);
+    expect(spans(t)).toEqual([[0, 4], [4, 8]]);
+    // The one on the cut stays on it.
+    expect(cueTimes(t)).toEqual([1, 3.5, 4, 5]);
+    for (const at of [4, 5, 7.9]) expect(pose(t, at)).toEqual(pose(two(), at + 2));
+  });
+
+  it('moves later shots up too', () => {
+    const t = two();
+    trimShotStart(t, 0, 1.5);
+    expect(spans(t)).toEqual([[0, 2.5], [2.5, 8.5]]);
+    expect(cueTimes(t)).toEqual([0, 2, 2.5, 5.5]);
+  });
+
+  it('gives back what was cut, then holds still before the first key', () => {
+    const t = make({ cameraKeys: [key(0, 0), key(4, 8)] });
+    trimShotStart(t, 0, 1);
+    const saved = make(JSON.parse(JSON.stringify(t)));
+    trimShotStart(saved, 0, -1);
+    expectSamePlay(saved, make({ cameraKeys: [key(0, 0), key(4, 8)] }), 4);
+    trimShotStart(saved, 0, -2);
+    expect(spans(saved)).toEqual([[0, 6]]);
+    expect(pose(saved, 1.9)).toEqual(pose(saved, 0));
+  });
+
+  it('leaves some of the shot, and the cues when only the camera is trimmed', () => {
+    const t = two();
+    trimShotStart(t, 0, 50, false);
+    expect(spans(t)[0]).toEqual([0, 0.1]);
+    expect(cueTimes(t)).toEqual([1, 3.5, 4, 7]);
+  });
+});
+
+describe('moving a shot', () => {
+  const three = () => make({
+    cameraKeys: [key(0, 0), key(4, 8), key(4, 50), key(10, 60), key(10, 90), key(12, 91)], shots: undefined,
+    cues: [fade(1), fade(4), fade(7), fade(11), fade(12)],
+  });
+
+  it('takes its cues along', () => {
+    const t = three();
+    t.shots![2].name = 'End';
+    moveShot(t, 2, 0);
+    expect(shotRanges(t).map((s) => [s.name, s.start, s.end])).toEqual([['End', 0, 2], [undefined, 2, 6], [undefined, 6, 12]]);
+    // The cue on the end of the take goes just before the new cut.
+    expect(cueTimes(t)).toEqual([1, 1.95, 3, 6, 9]);
+    expect(pose(t, 1)).toEqual(pose(three(), 11));
+    expect(pose(t, 5)).toEqual(pose(three(), 3));
+  });
+
+  it('comes back as it was', () => {
+    const t = three();
+    t.cues!.pop();
+    const before = JSON.parse(JSON.stringify(t));
+    moveShot(t, 0, 2);
+    expect(spans(t)).toEqual([[0, 6], [6, 8], [8, 12]]);
+    moveShot(t, 2, 0);
+    expect(t).toEqual(before);
+  });
+
+  it('leaves locked lanes, and every cue when only the camera moves', () => {
+    const t = three();
+    moveShot(t, 0, 1, false);
+    expect(cueTimes(t)).toEqual([1, 4, 7, 11, 12]);
+    const locked = three();
+    locked.lanes = [{ id: 'picture', locked: true }];
+    moveShot(locked, 0, 1);
+    expect(cueTimes(locked)).toEqual([1, 4, 7, 11, 12]);
   });
 });
 
