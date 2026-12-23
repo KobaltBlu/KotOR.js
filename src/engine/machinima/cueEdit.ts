@@ -1,4 +1,7 @@
 import type { MachinimaCue, MachinimaCueType, Vec3Tuple } from "@engine/machinima/MachinimaTrack";
+import { filterName } from "@engine/machinima/filters";
+import { focusName } from "@engine/machinima/focus";
+import { effectName } from "@engine/machinima/gameEffects";
 
 /**
  * What the studio needs to add and edit cues: a name and a line of help for
@@ -25,6 +28,8 @@ export const CUE_INFO: Record<MachinimaCueType, CueInfo> = {
   timeScale: { label: 'Speed', hint: 'Slow the world down or speed it up', tagged: false },
   fade: { label: 'Fade', hint: 'Fade the picture out to a colour, or back in', tagged: false },
   letterbox: { label: 'Bars', hint: 'Black bars to a wider shape, or remove them', tagged: false },
+  filter: { label: 'Filter', hint: 'Ease the picture to another filter, or back to the track\u2019s own', tagged: false },
+  focus: { label: 'Focus', hint: 'Pull the camera\u2019s focus to another object or distance, or back to the track\u2019s own', tagged: false },
   lookAtTag: { label: 'Look at', hint: 'Aim the camera at an object whatever the keys say, or hand aim back to the keys', tagged: true },
   script: { label: 'Script', hint: 'Run one of the game\u2019s scripts with an object as its caller', tagged: true },
   cast: { label: 'Cast', hint: 'A creature uses a Force power on an object or a point', tagged: true },
@@ -52,6 +57,8 @@ export function defaultCue(type: MachinimaCueType, t: number, context: CueContex
     case 'timeScale': return { t: time, type, value: 0.5, ramp: 0.5 };
     case 'fade': return { t: time, type, dir: 'out', duration: 1 };
     case 'letterbox': return { t: time, type, aspect: 2.39, duration: 0.75 };
+    case 'filter': return { t: time, type, filter: { preset: 'blackAndWhite' }, duration: 1 };
+    case 'focus': return { t: time, type, focus: { tag: 'pc' }, duration: 1 };
     case 'lookAtTag': return { t: time, type, tag: 'pc', blend: 0.75 };
     case 'script': return { t: time, type, tag: 'pc', script: '' };
     case 'cast': return { t: time, type, tag: 'pc', spell: 0, target: 'pc' };
@@ -83,12 +90,27 @@ export const CUE_ANIMATIONS: readonly CueAnimation[] = [
   [118, 'Throw low'], [119, 'Custom'], [120, 'Treat injured (once)'], [123, 'Dive roll'],
 ].map(([id, name]) => ({ id: id as number, name: name as string, loop: (id as number) < 100 }));
 
-/** A short line for a cue in lists and on the timeline. */
-export function cueSummary(cue: MachinimaCue): string {
+/** What a cue does besides who does it, for a lane that already names the actor. */
+function cueDetail(cue: MachinimaCue): string {
+  switch (cue.type) {
+    case 'anim': return CUE_ANIMATIONS.find((a) => a.id === cue.anim)?.name ?? String(cue.anim);
+    case 'attack': case 'use': return cue.target ? `\u2192 ${cue.target}` : '';
+    case 'cast': return typeof cue.target === 'string' ? `${cue.spell} \u2192 ${cue.target}` : String(cue.spell);
+    case 'face': return typeof cue.toward === 'string' ? `\u2192 ${cue.toward}` : '';
+    case 'walkTo': return cue.run ? 'run' : '';
+    default: return '';
+  }
+}
+
+/** A short line for a cue in lists and on the timeline. `inLane` leaves out the actor, for a cue on its actor's own lane. */
+export function cueSummary(cue: MachinimaCue, inLane = false): string {
+  if (inLane) return cueDetail(cue);
   switch (cue.type) {
     case 'timeScale': return `\u00d7${cue.value}`;
     case 'fade': return cue.dir;
     case 'letterbox': return cue.aspect ? `${cue.aspect}:1` : 'off';
+    case 'filter': return filterName(cue.filter, effectName);
+    case 'focus': return focusName(cue.focus);
     case 'lookAtTag': return cue.tag ?? 'keys';
     case 'anim': {
       const anim = CUE_ANIMATIONS.find((a) => a.id === cue.anim);

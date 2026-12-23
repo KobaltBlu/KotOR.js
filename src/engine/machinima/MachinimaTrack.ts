@@ -9,6 +9,9 @@
  * @license {@link https://www.gnu.org/licenses/gpl-3.0.txt|GPLv3}
  */
 import { isGraphicsName, type GraphicsOverrides } from "@engine/machinima/graphicsOverrides";
+import { checkFilter, type PictureFilter } from "@engine/machinima/filters";
+import { checkFocus, type CameraFocus } from "@engine/machinima/focus";
+import { findActor, isActorRef, unknownActors } from "@engine/machinima/trackActors";
 
 export type Vec3Tuple = [number, number, number];
 export type QuatTuple = [number, number, number, number];
@@ -58,6 +61,10 @@ export interface FlourishCue extends CueBase { type: 'flourish'; tag: string; ho
 export interface TimeScaleCue extends CueBase { type: 'timeScale'; value: number; ramp?: number }
 /** Fade the screen out to a colour (0-1 RGB) or back in. */
 export interface FadeCue extends CueBase { type: 'fade'; dir: 'in' | 'out'; duration?: number; color?: Vec3Tuple }
+/** Eases to a filter over `duration` seconds (default 1); null goes back to the track's own. */
+export interface FilterCue extends CueBase { type: 'filter'; filter: PictureFilter | null; duration?: number }
+/** Pulls the camera's focus to something else over `duration` seconds (default 1); null goes back to the track's own. */
+export interface FocusCue extends CueBase { type: 'focus'; focus: CameraFocus | null; duration?: number }
 /** Black bars to an aspect ratio (2.39 for scope), or null to remove them, over `duration` seconds. */
 export interface LetterboxCue extends CueBase { type: 'letterbox'; aspect: number | null; duration?: number }
 /** From now on, aim at a tag regardless of the keys (null hands aim back to the keys), blending over `blend` seconds. */
@@ -85,9 +92,9 @@ export interface AttackCue extends CueBase { type: 'attack'; tag: string; target
  */
 export interface ConversationCue extends CueBase { type: 'conversation'; tag: string; dialog?: string; listener?: string }
 
-export type MachinimaCue = WalkToCue | MoveCue | AnimCue | FlourishCue | FaceCue | TimeScaleCue | FadeCue | LetterboxCue | LookAtTagCue | ScriptCue | CastCue | AttackCue | UseCue | ConversationCue;
+export type MachinimaCue = WalkToCue | MoveCue | AnimCue | FlourishCue | FaceCue | TimeScaleCue | FadeCue | LetterboxCue | FilterCue | FocusCue | LookAtTagCue | ScriptCue | CastCue | AttackCue | UseCue | ConversationCue;
 export type MachinimaCueType = MachinimaCue['type'];
-export const CUE_TYPES: readonly MachinimaCueType[] = ['walkTo', 'move', 'anim', 'flourish', 'face', 'timeScale', 'fade', 'letterbox', 'lookAtTag', 'script', 'cast', 'attack', 'use', 'conversation'];
+export const CUE_TYPES: readonly MachinimaCueType[] = ['walkTo', 'move', 'anim', 'flourish', 'face', 'timeScale', 'fade', 'letterbox', 'filter', 'focus', 'lookAtTag', 'script', 'cast', 'attack', 'use', 'conversation'];
 
 /** Where the controlled character stands (and the chase camera looks) when a take starts. */
 export interface MachinimaMark {
@@ -147,6 +154,25 @@ export interface MachinimaOptions {
    * left and right edges, so leave it mid-screen.
    */
   cursor: boolean;
+  /** Leave the filter out of takes, to add one later in an editor. Previews still show it. */
+  recordClean: boolean;
+}
+
+/** A member of the track's cast. Cues, targets and camera aims write it as `@name`. */
+export interface MachinimaActor {
+  name: string;
+  /** The object that plays the part: a tag as cues use it (`pc`, `party1`, `SithPatrol#1`). It is looked up once, as a take starts. */
+  tag: string;
+}
+
+/** What the user changed on a timeline lane. The list's order is the lanes' order. */
+export interface LaneSettings {
+  /** The lane's id (see cueLanes). */
+  id: string;
+  /** Takes and previews skip the lane's cues. */
+  muted?: boolean;
+  /** The studio does not change the lane's cues. */
+  locked?: boolean;
 }
 
 /** Largest output side: WebGPU's guaranteed texture size. */
@@ -183,11 +209,18 @@ export interface MachinimaTrack {
   mark?: MachinimaMark;
   cameraKeys: CameraKey[];
   cues?: MachinimaCue[];
+  /** Names for the objects the cues use, so a part can go to another object in one change. */
+  actors?: MachinimaActor[];
+  lanes?: LaneSettings[];
+  /** The picture's filter for the whole take; filter cues change it on the way. */
+  filter?: PictureFilter;
+  /** The camera's focus for the whole take (left out, everything is sharp); focus cues change it on the way. */
+  focus?: CameraFocus;
   options?: Partial<MachinimaOptions>;
 }
 
 export const DEFAULT_FOV = 55;
-export const DEFAULT_OPTIONS: MachinimaOptions = { hideHud: true, countdown: 5, fps: 60, tail: 0.5, skipConversations: false, resolution: null, frameStep: false, speedBlur: false, cursor: false };
+export const DEFAULT_OPTIONS: MachinimaOptions = { hideHud: true, countdown: 5, fps: 60, tail: 0.5, skipConversations: false, resolution: null, frameStep: false, speedBlur: false, cursor: false, recordClean: false };
 
 export interface TrackValidation {
   /** The track with keys and cues sorted by time, present only when there are no errors. */
@@ -254,6 +287,12 @@ function checkCue(cue: unknown, where: string, errors: string[]): void {
     case 'letterbox':
       if (c.aspect !== null && (!isNum(c.aspect) || c.aspect <= 0)) errors.push(`${where}.aspect must be > 0 or null`);
       break;
+    case 'filter':
+      if (c.filter !== null) checkFilter(c.filter, `${where}.filter`, errors);
+      break;
+    case 'focus':
+      if (c.focus !== null) checkFocus(c.focus, `${where}.focus`, errors);
+      break;
     case 'lookAtTag':
       if (c.tag !== null && typeof c.tag !== 'string') errors.push(`${where}.tag must be a string or null`);
       if (c.offset !== undefined && !isVec3(c.offset)) errors.push(`${where}.offset must be [x, y, z]`);
@@ -286,9 +325,12 @@ function checkCue(cue: unknown, where: string, errors: string[]): void {
 }
 
 /** What is wrong with one cue (empty when it can play), worded for the cue's own form. */
-export function cueProblems(cue: unknown): string[] {
+export function cueProblems(cue: unknown, track?: Pick<MachinimaTrack, 'actors'> | null): string[] {
   const errors: string[] = [];
   checkCue(cue, 'cue', errors);
+  if (track && cue && typeof cue === 'object') {
+    for (const name of unknownActors(cue as MachinimaCue, track)) errors.push(`${name} is not in the cast`);
+  }
   return errors.map((e) => e.replace(/^cue\.?/, '').trim());
 }
 
@@ -331,6 +373,38 @@ export function validateTrack(input: unknown): TrackValidation {
     else raw.cues.forEach((cue, i) => checkCue(cue, `cues[${i}]`, errors));
   }
 
+  if (raw.filter !== undefined) checkFilter(raw.filter, 'filter', errors);
+  if (raw.focus !== undefined) checkFocus(raw.focus, 'focus', errors);
+  if (raw.actors !== undefined) {
+    if (!Array.isArray(raw.actors)) errors.push('actors must be an array');
+    else {
+      const seen = new Set<string>();
+      raw.actors.forEach((actor, i) => {
+        const a = actor as Record<string, unknown> | null;
+        const where = `actors[${i}]`;
+        if (!a || typeof a.name !== 'string' || !a.name.trim() || a.name.trim().startsWith('@')) { errors.push(`${where}.name must be a name without the @`); return; }
+        if (typeof a.tag !== 'string' || !a.tag.trim() || isActorRef(a.tag)) errors.push(`${where}.tag must be an object's tag`);
+        const key = a.name.trim().toLowerCase();
+        if (seen.has(key)) errors.push(`${where}.name "${a.name.trim()}" is used twice`);
+        seen.add(key);
+      });
+    }
+  }
+  if (raw.lanes !== undefined && (!Array.isArray(raw.lanes) || raw.lanes.some((l) => !l || typeof l.id !== 'string'
+    || (l.muted !== undefined && typeof l.muted !== 'boolean') || (l.locked !== undefined && typeof l.locked !== 'boolean')))) {
+    errors.push('lanes must be a list of {id, muted, locked}');
+  }
+  if (!errors.length) {
+    // Shapes are good, so the names can be looked up.
+    const cast = raw as unknown as MachinimaTrack;
+    (cast.cues ?? []).forEach((cue, i) => { for (const name of unknownActors(cue, cast)) errors.push(`cues[${i}] uses ${name}, which is not in actors`); });
+    if (isActorRef(cast.focus?.tag) && !findActor(cast, cast.focus?.tag)) errors.push(`focus uses ${cast.focus?.tag}, which is not in actors`);
+    (cast.cameraKeys ?? []).forEach((key, i) => {
+      const tag = (key.look as { tag?: string }).tag;
+      if (isActorRef(tag) && !findActor(cast, tag)) errors.push(`cameraKeys[${i}] looks at ${tag}, which is not in actors`);
+    });
+  }
+
   if (raw.mark !== undefined) {
     const m = raw.mark as Record<string, unknown> | null;
     if (!m || !isVec3(m.pos) || !isNum(m.facing)) errors.push('mark must be {pos: [x, y, z], facing}');
@@ -357,6 +431,7 @@ export function validateTrack(input: unknown): TrackValidation {
       if (o.frameStep !== undefined && typeof o.frameStep !== 'boolean') errors.push('options.frameStep must be true or false');
       if (o.speedBlur !== undefined && typeof o.speedBlur !== 'boolean') errors.push('options.speedBlur must be true or false');
       if (o.cursor !== undefined && typeof o.cursor !== 'boolean') errors.push('options.cursor must be true or false');
+      if (o.recordClean !== undefined && typeof o.recordClean !== 'boolean') errors.push('options.recordClean must be true or false');
       if (o.resolution !== undefined && o.resolution !== null) {
         const r = o.resolution;
         const side = (v: unknown) => Number.isInteger(v) && (v as number) >= 16 && (v as number) <= MAX_OUTPUT_SIDE;

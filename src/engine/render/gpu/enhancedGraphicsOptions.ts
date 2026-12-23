@@ -83,6 +83,8 @@ export const REFLECTION_UNDERSIDE_MODES = ['off', 'two-sided', 'fill'] as const;
 export const INI_TONE_MAPPING = 'Graphics Options.Tone Mapping';
 export const INI_AUTO_EXPOSURE = 'Graphics Options.Auto Exposure';
 export const INI_TEMPORAL_AA = 'Graphics Options.Temporal Anti-Aliasing';
+/** Soft backgrounds in the game's own cutscenes and conversations (see cutsceneDepthOfField.ts). */
+export const INI_DEPTH_OF_FIELD = 'Graphics Options.Depth of Field';
 /** The original game's screen effects, each on by default; all but lens flares still need Frame Buffer Effects. */
 export const INI_BLOOM = 'Graphics Options.Bloom';
 export const INI_SPEED_BLUR = 'Graphics Options.Speed Blur';
@@ -249,6 +251,15 @@ export const ENHANCED_GRAPHICS_OPTIONS: EnhancedGraphicsOption[] = [
     key: INI_TEMPORAL_AA,
     label: 'Temporal Anti-Aliasing',
     description: 'Smooths jagged edges and shimmering detail by blending each frame with the ones before it. Fast motion can leave a faint trail.',
+    category: CATEGORY_IMAGE,
+    values: OFF_ON,
+    defaultValue: 0,
+    cost: 'Low',
+  },
+  {
+    key: INI_DEPTH_OF_FIELD,
+    label: 'Depth of Field',
+    description: 'Cutscenes and conversations focus like a film camera: whoever is speaking stays sharp while what is far behind or close in front goes soft. Wide views stay sharp, and normal play is unchanged.',
     category: CATEGORY_IMAGE,
     values: OFF_ON,
     defaultValue: 0,

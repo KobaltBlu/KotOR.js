@@ -24,11 +24,34 @@ For how to direct, shoot, edit and review footage with these tools, see the prod
   - **Track** holds the camera on the track at the playhead. Fly from Track starts where the track camera was.
 - **F8** (engine) also toggles the fly camera. Fly to a spot, then click **Add key from view**. The **Then** setting under it either keeps you flying for the next key or hands the camera back to your character.
 - **Naming:** click the track name in the transport bar to rename it (Enter keeps it, Esc goes back). Saving a track that is still "Untitled" asks for a name first. In the library's Saved list, the pencil (or a double-click) renames a saved track. Renaming a saved track never leaves a copy under the old name; saving under a name another saved track already has asks before replacing it.
-- **Cues** are added under **New cue** in the Shot tab: pick a type and press **Add at**, and the cue lands at the playhead, set up for your character where it stands. Click a cue on the timeline to edit it:
+- The **timeline** has the camera on top, then a lane for each actor with cues, and lanes for the camera's aim and focus, the picture (speed, fade, bars, filters) and the scene (scripts, conversations):
+  - An actor's lane is named after the character; hover it for the tag. Cues that would cover each other drop to a second row.
+  - Drag a key or cue to retime it. Drag the ruler or an empty part of a lane to move the playhead.
+  - Ctrl and the wheel, or **+** and **-**, zoom in and out; **Fit** shows the whole track. It scrolls both ways, and dragging near a side scrolls it.
+  - Drag the dock's top edge to make room for more lanes. The height is kept for next time.
+  - The eye on a lane mutes it: takes and previews skip its cues, and nothing else moves. The padlock locks it, so its cues cannot be changed by accident.
+  - Drag a lane by its name to reorder it (or Alt and the up and down arrows).
+  - A track filmed by the game's camera, or with no keys yet, has a playhead too. It only sets the time and leaves the camera alone.
+- The **cast** gives names to the objects a track uses:
+  - Click an actor's lane name to open it in the inspector. **Name** adds it to the cast, and every cue, target and camera aim that used its tag follows. **Played by** gives the part to another object, in one place.
+  - **Add actor**, under the lanes, adds a named part before it has any cues.
+  - **Remove from cast** keeps the cues; they use the object's tag again.
+- **Cues** are added under **New cue** in the Shot tab: pick who it is for and a type, then press **Add at**. The cue lands at the playhead, set up for that actor where it stands. Click a cue on the timeline to edit it:
   - Each type has its own form: the object's tag (suggested from the area: `pc`, `party1`, then creatures, doors and placeables), points with a **Character's spot** button, the animation by name, fade colour, bar shape, and so on.
   - The play button runs the cue now, to try it.
   - A cue that cannot play yet (a Use cue with no door, a Script cue with no script) is drawn dashed red on the timeline, and its form says what is missing.
   - Edits undo like any other track edit.
+- The **Focus** section of the Track tab keeps one thing sharp and softens the rest, like a camera lens:
+  - **Object** stays sharp wherever it and the camera go. **Distance** is fixed, in metres ahead of the camera.
+  - **Blur** is how soft everything else goes, and **Sharp depth** is how much depth around the focus stays sharp.
+  - A **Focus** cue pulls to something else during the take, or back to the track's own.
+  - **Show while editing** shows it in the game view while the studio is open. Previews and takes always show it.
+- The **Filter** section of the Track tab changes how the whole take looks:
+  - **Look** is a ready-made style (black and white, sepia, hologram and so on). **Game effect** is one of the game's own screen effects. They can be used together, and **Strength** scales both.
+  - **Advanced** has a slider for each part of the look.
+  - A **Filter** cue eases to another filter during the take, or back to the track's own.
+  - **Show while editing** shows the filter in the game view while the studio is open. Previews always show it.
+  - **Record clean** leaves the filter out of takes, for adding one later in a video editor.
 - The **Map** (the map button in the transport bar) shows the track from above:
   - the walkable floor
   - the camera path, dashed where it cuts
@@ -59,6 +82,8 @@ World units are metres with Z up. Times are seconds from the start of the take, 
   "duration": 12,                    // optional; default = last key / cue time
   "mark": { "pos": [x, y, z], "facing": 1.57, "cameraFacing": 0.0,   // radians
             "equip": { "rightHand": "g_w_lghtsbr01", "leftHand": null } },  // optional props
+  "filter": { "preset": "fadedFilm", "amount": 0.8 },         // optional: how the picture looks
+  "focus": { "tag": "pc", "amount": 0.5, "range": 1.5 },      // optional: what the camera keeps sharp
   "options": { "hideHud": true, "countdown": 5, "fps": 60, "tail": 0.5 },
   "cameraKeys": [
     { "t": 0, "pos": [x, y, z], "look": { "tag": "pc", "offset": [0, 0, 0.2] }, "fov": 45, "ease": "inOut" },
@@ -80,8 +105,15 @@ World units are metres with Z up. Times are seconds from the start of the take, 
     { "t": 13,  "type": "cast", "tag": "pc", "spell": 25, "target": "end_sith04" },
     { "t": 14,  "type": "use", "tag": "pc", "target": "end_door05" },
     { "t": 15,  "type": "attack", "tag": "pc", "target": "end_sith2" },
-    { "t": 16,  "type": "conversation", "tag": "DarthMalak", "dialog": "m40ab_c01" }
-  ]
+    { "t": 16,  "type": "conversation", "tag": "DarthMalak", "dialog": "m40ab_c01" },
+    { "t": 17,  "type": "attack", "tag": "@Door guard", "target": "pc" },
+    { "t": 18,  "type": "filter", "filter": { "effect": "security_camera" }, "duration": 0.5 },
+    { "t": 20,  "type": "filter", "filter": null },
+    { "t": 21,  "type": "focus", "focus": { "tag": "n_bastila" }, "duration": 1.5 },
+    { "t": 24,  "type": "focus", "focus": null }
+  ],
+  "actors": [{ "name": "Door guard", "tag": "SithPatrol023#1" }],     // optional: the cast
+  "lanes": [{ "id": "actor:@door guard", "muted": true }]             // optional: lanes changed in the timeline
 }
 ```
 
@@ -105,6 +137,37 @@ World units are metres with Z up. Times are seconds from the start of the take, 
 - **`script`** runs one of the game's scripts with the tagged object as its caller. **`cast`** has a creature use a Force power (a `spells.2da` row) on a tag or a point, without knowing it or spending Force points.
 - **`use`** walks a creature to a door and opens it, or to a placeable and uses it, as a click on it would. **`attack`** orders an attack on a creature; combat carries on from there under the game's AI.
 - **`conversation`** starts a conversation or cutscene: `dialog` (a `.dlg` resref; by default the owner's own) spoken by `tag` to `listener` (by default the player).
+
+**Focus**
+- `focus` on the track is the camera's focus for the whole take. Left out, everything is sharp. A `focus` cue pulls to another over `duration` seconds (default 1), and `null` pulls back to the track's own.
+  - `tag`: an object to keep sharp, measured again every frame. Or `distance`: metres straight ahead of the camera.
+  - `range`: metres of depth that stay sharp around it (default 1.5, enough for a whole person).
+  - `amount`: how soft the rest goes, 0 to 1 (default 0.5). A cue with 0 makes everything sharp.
+- It works on the depth of the solid scene, so glass and particles go as soft as what is behind them.
+- It is part of the shot, so `options.recordClean` keeps it.
+- An object that is not in the area leaves everything sharp.
+
+**Filters**
+- `filter` on the track is the look of the whole take. A `filter` cue eases to another over `duration` seconds (default 1), and `null` eases back to the track's own. All of its fields are optional:
+  - `preset`: `blackAndWhite`, `sepia`, `warm`, `cool`, `fadedFilm`, `noir`, `vivid`, `bleached`, `hologram`, `nightVision` or `dream`.
+  - `effect`: one of the game's own screen effects (below).
+  - `amount`: the strength of all of it, 0 to 1 (default 1).
+  - `adjust`: sliders in place of the preset's values. `exposure` is in stops, -2 to 2. `contrast`, `saturation`, `temperature` and `tint` go from -1 to 1. `colorize`, `fade`, `vignette`, `grain`, `blur`, `sharpen`, `scanlines` and `fringe` go from 0 to 1. 0 leaves the picture alone. `color` is the `[r, g, b]` that `colorize` paints with.
+- The game's effects are the rows of its `videoeffects.2da`, named by their label without `VIDEO_EFFECT_`, so rows a mod adds work too:
+  - Both games: `security_camera`, `freelook_hk47`.
+  - TSL only: `clairvoyance`, `clairvoyancefull`, `forcesight`, `fury_1` to `fury_3`, `freelook_b4d4`, `freelook_senball`.
+  - Two more come from the engine and work in both: `speed_blur` (the Force Speed blur) and `overbrighten`.
+  - An effect the loaded game lacks is skipped, with a warning in the console.
+  - `forcesight` and `overbrighten` are on or off: they switch on at an `amount` of 0.5.
+- A filter's game effect replaces any the game is running, and the game's own comes back afterwards.
+- Filters are drawn under the letterbox, screen fades and the HUD, so black stays black and the HUD stays readable.
+- `options.recordClean: true` leaves the filter out of takes. Previews and scrubs still show it.
+
+**Cast and lanes**
+- `actors` names objects. A cue's `tag`, `target`, `toward` or `listener`, a camera key's `look.tag` and a focus's `tag`, can then be `@name`. A name that is not in `actors` is refused when the track loads. Capitals do not matter.
+- Each part is looked up once, as a take or preview starts, and keeps that object to the end. A plain `tag#n` is counted again for every cue, so it can change to someone else when an object with that tag is removed.
+- A part nobody plays yet, such as a creature a script brings in, is looked up when a cue needs it.
+- `lanes` holds what was changed on the timeline: `muted`, `locked`, and the order, which is the order of the list. The ids are `look`, `picture`, `scene`, and `actor:` with the tag or `@name` in lower case.
 
 **Game camera (`"camera": "game"`)**
 - The director leaves the camera alone: the chase camera films play, and a cutscene's own cameras film the cutscene. Use it with `"options": { "hideHud": false }` for shots that look like playing, HUD and all.
@@ -138,7 +201,7 @@ World units are metres with Z up. Times are seconds from the start of the take, 
 - `play({resolution})` overrides the track's output size for one take.
 
 **Speed blur**
-- The Force Speed / swoop speed blur is off during previews and takes, because its accumulation smears every recorded frame. `options.speedBlur: true` keeps it.
+- The Force Speed / swoop speed blur is off during previews and takes, because its accumulation smears every recorded frame. `options.speedBlur: true` keeps it. The `speed_blur` filter turns it on as part of the look, whatever this option says.
 
 **Cursor**
 - The mouse cursor is not drawn during previews and takes; `options.cursor: true` draws it.
@@ -156,11 +219,12 @@ When a take ends, the time scale, HUD, letterbox and output size go back to how 
 | `keyFromView(t?, ease?)` | Add a key from the current camera |
 | `addKeyAtPlayhead(gap?)` | Add a key from the current camera at the playhead (as **K** does); returns `{ key, replaced }` |
 | `setMarkFromPlayer()` / `placeOnMark()` | Store or restore the start mark |
-| `addCue(type, t?)` | Add a cue at a time (default the playhead), set up for the controlled character. Returns its index |
+| `addCue(type, t?, tag?)` | Add a cue at a time (default the playhead), set up for an object (default the controlled character). Returns its index |
 | `runCue(cue)` | Run one cue now |
-| `sceneTags()` / `playerSpot()` | Tags a cue can name in this area, and where the controlled character stands |
+| `sceneTags()` / `playerSpot()` / `spotOf(tag)` | Tags a cue can name in this area, and where the controlled character or another object stands |
 | `preview({from?, cues?, hideHud?})` | Play now with no countdown or recording. Resolves at the end |
 | `scrub(t)` / `release()` | Hold the camera at a time / give it back |
+| `seek(t)` | Move the playhead: as `scrub` when the track places the camera, else only the time |
 | `cameraMode` / `setCameraMode('player'\|'fly'\|'track', t?)` | Who has the camera, and hand it over. Returns `false` while a take or preview runs, outside the open world, or for Track with no keys |
 | `undo()` / `redo()` | Step track edits back or forward; `status()` has `canUndo` / `canRedo`. `edit(fn, group)` merges edits in the same group made within a moment of each other |
 | `flySpeed` | The fly camera's base speed in metres a second (read or set) |
@@ -174,6 +238,9 @@ When a take ends, the time scale, HUD, letterbox and output size go back to how 
 | `presets()` / `loadPreset(name, {travel?})` | Built-in tracks for this game. `travel` goes to the preset's module first |
 | `travel(track?)` | Load the track's module if it isn't the current one, end any entry conversation, then put the PC on the mark. Autosaves stay off from then on (module entry, scripts, a cutscene loading the next module) until a save is loaded |
 | `status()`, `onChange(cb)` | State: `idle`, `countdown`, `playing`, `preview` or `scrub` |
+| `gameEffects()` | The game's own screen effects a filter can use here |
+| `liveFocus` | The same as `liveFilter`, for the focus |
+| `liveFilter` | Show the filter at the playhead while nothing plays (the studio sets it) |
 | `findObject(tag)`, `resolveTag(tag)` | Look up an object, or its aim point |
 
 ## Presets
@@ -216,7 +283,7 @@ KotOR.Machinima.load(S.buildTrack({ name: 'test', graphics: KotOR.ALL_ENHANCED, 
 
 `KotOR.Maths` holds the math classes (`Vector3`, `Quaternion`, …) for console work.
 
-## Building a track from devtools (Claude workflow)
+## Building a track from devtools
 
 1. Open the game, load a save, then call `KotOR.GpuAreaView.enable()`. It is usually already on.
 2. Read the scene with `evaluate_script`:

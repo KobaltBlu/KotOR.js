@@ -1,3 +1,4 @@
+import type { OdysseyFace3 } from "@engine/render/odyssey/OdysseyFace3";
 import { Camera, PerspectiveCamera } from "@gpu/scene/Camera";
 import { isWorldDialogStuntAnimation } from "@engine/module/animation/worldSpaceDialogAnimation";
 import { AuroraAnimationFlag } from "@core/enums/animation/AuroraAnimationFlag";
@@ -2762,6 +2763,34 @@ export class CutsceneManager {
       if (intersects.length > 0) return true;
     }
 
+    return false;
+  }
+
+  static #tmpViewDir = new Vector3();
+  /**
+   * Whether a wall that faces `from`, or a closed door, stands between it and
+   * `to`. Walls are drawn from their front only, so a camera outside a room
+   * sees in through the back of them, as the cockpit cutscenes do.
+   */
+  static isViewBlocked(from: Vector3, to: Vector3): boolean {
+    const area = GameState.module?.area;
+    const distance = from.distanceTo(to);
+    if(!area || distance < 1e-4){ return false; }
+
+    const dir = this.#tmpViewDir.copy(to).sub(from).normalize();
+    const raycaster = GameState.raycaster;
+    raycaster.set(from, dir);
+    raycaster.far = distance;
+
+    const facesCamera = (face: OdysseyFace3) => face.normal.dot(dir) < 0;
+    for(const room of area.rooms || []){
+      const walkmesh = room?.collisionManager?.walkmesh;
+      if(walkmesh?.aabbNodes?.length && walkmesh.raycast(raycaster, walkmesh.faces, facesCamera).length){ return true; }
+    }
+    for(const door of area.doors || []){
+      const walkmesh = door?.collisionManager?.walkmesh;
+      if(walkmesh && !door.isOpen() && walkmesh.raycast(raycaster, walkmesh.faces).length){ return true; }
+    }
     return false;
   }
 

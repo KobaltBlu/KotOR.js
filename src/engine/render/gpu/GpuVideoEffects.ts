@@ -6,7 +6,9 @@ export const FILM_NOISE_SCALE = 7.5;
 /** Clairvoyance warp in screen UV; full clairvoyance warps ×1.35. */
 export const DREAM_DISTORTION_SCALE = 0.15625;
 /** Fury warp in screen UV. */
-export const FURY_DISTORTION_SCALE = 0.08;
+export const FURY_DISTORTION_SCALE = 0.15625;
+/** Added to the fury overlay's alpha before the 0.5 test, so the scene shows wherever there is any overlay. */
+export const FURY_ALPHA_BIAS = 0.5;
 
 /** What a video effect (videoeffects.2da row) asks of the frame. */
 export interface VideoEffectState {
@@ -90,6 +92,8 @@ export class GpuVideoEffects implements PostEffect {
   readonly stage = 'final' as const;
   enabled = false;
   effect: VideoEffectState | null = null;
+  /** How much of the effect shows: 1 as the game draws it, less only for a machinima filter. */
+  amount = 1;
   /** The scene draws desaturated (Force Sight): no dream warp. */
   desaturated = false;
   noiseTexture: Texture | null = null;
@@ -145,8 +149,8 @@ export class GpuVideoEffects implements PostEffect {
     const d = this.paramData;
     const modulation = effect?.modulation;
     d[0] = effect?.saturation ?? 1; d[1] = FILM_NOISE_SCALE; d[2] = this.time; d[3] = (stages.noise ? 1 : 0) | (stages.grade ? 2 : 0);
-    d[4] = modulation?.red ?? 1; d[5] = modulation?.green ?? 1; d[6] = modulation?.blue ?? 1; d[7] = 0;
-    d[8] = DREAM_DISTORTION_SCALE * (stages.dreamFull ? 1.35 : 1); d[9] = this.distortionTexture ? FURY_DISTORTION_SCALE : 0; d[10] = 0; d[11] = 0;
+    d[4] = modulation?.red ?? 1; d[5] = modulation?.green ?? 1; d[6] = modulation?.blue ?? 1; d[7] = this.amount;
+    d[8] = DREAM_DISTORTION_SCALE * (stages.dreamFull ? 1.35 : 1) * this.amount; d[9] = this.distortionTexture ? FURY_DISTORTION_SCALE : 0; d[10] = FURY_ALPHA_BIAS; d[11] = 0;
     d[12] = target.color.width; d[13] = target.color.height; d[14] = 0; d[15] = 0;
     this.device.queue.writeBuffer(this.params, 0, d);
 
