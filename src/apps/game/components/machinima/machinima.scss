@@ -1351,7 +1351,7 @@ $gutter: 176px; // GUTTER in Timeline.tsx
   &:active { cursor: grabbing; }
   .mtl.is-locked & { cursor: pointer; }
   &.is-selected { box-shadow: 0 0 0 1.5px #fff; z-index: 3; }
-  @each $name, $c in (walkTo: $ease-out, move: $ease-out, anim: $ease-smooth, flourish: #7fc8ff, face: $ease-in, speed: #ffb86b, title: #f2d27a, image: #f2d27a, solid: #a8b0bf, bars: #a8b0bf, filter: #d59bff, sound: $sound, gameSound: $sound, attack: #ff8f7f, cast: #7fc8ff, use: #6fd6c9, conversation: $play, script: $play) {
+  @each $name, $c in (walkTo: $ease-out, move: $ease-out, anim: $ease-smooth, flourish: #7fc8ff, face: $ease-in, speed: #ffb86b, title: #f2d27a, image: #f2d27a, solid: #a8b0bf, bars: #a8b0bf, filter: #d59bff, sound: $sound, gameSound: $sound, roomEcho: $sound, attack: #ff8f7f, cast: #7fc8ff, use: #6fd6c9, conversation: $play, script: $play) {
     &.clip-#{$name} { border-color: rgba($c, 0.35); border-left-color: $c; background: rgba($c, 0.1); --mtl-clip: #{rgba($c, 0.3)}; }
   }
 }

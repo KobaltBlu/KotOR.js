@@ -1,11 +1,12 @@
 import { AudioEngine } from "@engine/audio/AudioEngine";
 import type { MachinimaSequence } from "@engine/machinima/MachinimaSequence";
 import { soundBuffer } from "@engine/machinima/soundLibrary";
+import { echoAt } from "@engine/machinima/roomEcho";
 import { gameSoundAt, hasSound, soundsFrom } from "@engine/machinima/sounds";
 
 /**
  * Plays a sequence's sound tracks along with a preview or take, and turns the
- * game's own sound down where the sequence says so.
+ * game's own sound down, or changes its echo, where the sequence says so.
  *
  * Everything from the current time on is given to the audio context at once,
  * which keeps it exact to the sample and free of the frame rate. The picture
@@ -26,12 +27,15 @@ export class MachinimaSoundPlayer {
   private started: { ctx: BaseAudioContext; at: number; t: number } | null = null;
   private playing: Array<{ source: AudioBufferSourceNode; gain: GainNode }> = [];
   private levelled = false;
+  private echoed = false;
 
   /**
    * Keep the sounds with the picture: call it each frame with its time in the
    * sequence. In the tail the picture is held, and the sounds play on.
    */
   play(sequence: MachinimaSequence, t: number, held: boolean, end?: number): void {
+    const echoes = echoAt(sequence, t);
+    if (this.echoed || echoes.length) { this.echoed = true; AudioEngine.GetAudioEngine()?.setEchoLayers(echoes); }
     if (!hasSound(sequence)) return;
     const engine = AudioEngine.GetAudioEngine();
     const ctx = engine?.audioCtx;
@@ -73,10 +77,12 @@ export class MachinimaSoundPlayer {
     this.started = null;
   }
 
-  /** The take is over: stop every sound, and give the game's own its levels back. */
+  /** The take is over: stop every sound, and give the game's own its levels and echo back. */
   stop(): void {
     this.silence();
     if (this.levelled) AudioEngine.GetAudioEngine()?.setGameSoundLevels();
     this.levelled = false;
+    if (this.echoed) AudioEngine.GetAudioEngine()?.setEchoLayers();
+    this.echoed = false;
   }
 }

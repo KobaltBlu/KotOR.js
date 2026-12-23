@@ -5,5 +5,6 @@ export * from "@engine/audio/AudioFile";
 export * from "@engine/audio/AudioLoader";
 export * from "@engine/audio/AudioPriorityManager";
 export * from "@engine/audio/EAXPresets";
+export * from "@engine/audio/echoLayers";
 export * from "@engine/audio/LipSyncPlayer";
 export * from "@engine/audio/ReverbEngine";

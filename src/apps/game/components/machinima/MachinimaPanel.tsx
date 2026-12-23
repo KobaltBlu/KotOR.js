@@ -14,6 +14,7 @@ import { FilterEditor, type FilterCompare } from "./FilterEditor";
 import { CompareView } from "./CompareView";
 import { FocusEditor } from "./FocusEditor";
 import { TRANSITIONS, TransitionEditor, changeTransition, transitionId } from "./TransitionEditor";
+import { EchoFields } from "./SoundEditor";
 import { ClipEditor, FocusChoice, OptionalNumber, TAG_LIST_ID, TagList, TrackEditor } from "./ClipEditor";
 import {
   IconCamera, IconClose, IconCode, IconCopy, IconDownload, IconEye, IconFilm, IconGear, IconKeyframe, IconLibrary, IconMap, IconExpand, IconFade,
@@ -1607,6 +1608,7 @@ export const MachinimaPanel: React.FC = () => {
           time={liveT}
           onDip={() => dipUnderVoices(selectedClip.clip.id)}
           playerSpot={() => Director().playerSpot()}
+          cameraEcho={() => Director().cameraEcho(liveT)}
         />
       )}
 
@@ -1711,6 +1713,12 @@ export const MachinimaPanel: React.FC = () => {
             onChange={(v) => editSequence((t) => { t.options = { ...(t.options ?? {}), recordClean: v }; })} />
         </div>
         <p className="mnote">Filters go under the overlays and the HUD. Add a Filter clip to change it during the take.</p>
+      </Section>
+
+      <Section title="Room echo">
+        <EchoFields optional echo={sequence.echo} cameraEcho={() => Director().cameraEcho(liveT)}
+          onChange={(echo, field) => editSequence((t) => { if (echo) t.echo = echo; else delete t.echo; }, `echo:${field}`)} />
+        <p className="mnote">The game&rsquo;s own is that of the room your character is in, wherever the camera goes. Add a Room echo clip to a sound track to change it during the take.</p>
       </Section>
 
       <Section title="Graphics for takes" aside={

@@ -74,6 +74,7 @@ For how to direct, shoot, edit and review footage with these tools, see the prod
   - The **volume line** changes how loud a sound is along the way. Select the clip and drag the line to add a point, drag a point to move it, and double-click one to delete it; the inspector has their times and levels. Points stay on the same moment of the sound when the clip is moved, trimmed or split.
   - **Dip under voices**, on a sound, adds points that turn it down wherever a voice on the sound tracks plays over it. Do it again after adding a voice. It knows the game's voice lines; turn on **Someone speaks in it** for a recording of yours. It does not know about lines the game speaks by itself, in a conversation or a fight.
   - A **game sound** clip turns the game's own music, ambience, effects or voices down, or off, while it lasts. Use it to put a piece of music in place of the area's.
+  - A **room echo** clip gives the game's effects and voices another echo while it lasts: a kind of place (a cave, a hangar), that of a room of the area, or none. By itself the game uses the room your character is in, even when the camera is in another. **Use the camera's room** takes the echo of the room the camera is in at the playhead; it does not follow the camera, so use one clip for each room of a move, and fades for the way between. **Amount** is how loud the echo is. **Room echo** in the sequence settings does the same for the whole sequence. Music and sound tracks have no echo, and none is heard while the game's sound options have it off.
 - The **watermark** has a switch in the sequence settings. It puts the KotOR.js logo at the bottom right at 50% opacity for the whole sequence, on a track of its own. **Change** opens its size, place, margin, opacity and image. **Add to new sequences** starts every new sequence with it. It stays inside black bars unless you turn that off.
   - A clip that cannot play yet (a Use clip with no door, a Script clip with no script) is drawn dashed red, and its form says what is missing.
 - **Focus**, in the sequence settings, keeps one thing sharp and softens the rest, like a camera lens:
@@ -122,6 +123,7 @@ World units are metres with Z up. Times are seconds from the start of the take, 
             "equip": { "rightHand": "g_w_lghtsbr01", "leftHand": null } },  // optional props
   "filter": { "preset": "fadedFilm", "amount": 0.8 },         // optional: how the picture looks
   "focus": { "tag": "pc", "amount": 0.5, "range": 1.5 },      // optional: what the camera keeps sharp
+  "echo": { "type": 8 },                                      // optional: the echo of the game's sound (left out: the character's room)
   "options": { "hideHud": true, "countdown": 5, "fps": 60, "tail": 0.5 },
   "tracks": [
     { "kind": "overlay", "follow": false, "clips": [
@@ -207,6 +209,7 @@ Tracks, shots, keys and clips also have an `id`. Leave it out when writing one b
 - They have a `length` and fades, and play in real time whatever the world's speed.
 - **`sound`** plays the game sound named `sound` (its file name without the extension). `volume` is from 0 to 2 (default 1), `from` is the seconds into the file it starts at, and `loop: true` starts it over when the file ends. When it is shorter than its clip, the rest is silent. A `sound` with an extension (`"theme.mp3"`) is a file added to this browser. `points` is a list of `{ "at", "level" }` in order: `at` is seconds into the file (counting on past its end for a loop), and `level` is the part of `volume` there, 0 to 1. The volume goes in a straight line between them. `voice: true` marks a file somebody speaks in. One that lasts to the end of the sequence without a fade out plays on through `options.tail`.
 - **`gameSound`** sets how loud the game's own `music`, `ambience`, `effects` and `voices` are, from 0 to 1; what is left out stays as it is. The fades ease it. It does not touch movies. When several overlap, the track nearest the top counts.
+- **`roomEcho`** gives the game's effects and voices the echo `echo: { "type", "amount", "room" }`. `type` is `"none"` or a row of `soundeax.2da` (rooms have the same numbers), `amount` is from 0 to 2 (default 1, as the game plays it), and `room` only says which room it was taken from. The fades ease it from and to what is under it: lower tracks, the sequence's `echo`, then the game's own.
 - A sound the game does not have is skipped, with a warning in the console.
 
 **Actor clips**
@@ -320,6 +323,8 @@ When a take ends, the time scale, HUD and output size go back to how they were b
 | `KotOR.gameSounds()` / `KotOR.listenTo(name)` / `KotOR.stopListening()` | Every sound there is to pick, and listening to one |
 | `KotOR.addSound(file)` / `KotOR.ownSounds()` / `KotOR.removeSound(name)` | Your own sound files in this browser |
 | `KotOR.dipUnderVoices(sequence, clipId, { isVoice: KotOR.isVoiceClip, durationOf })` | Add points that turn a sound down under voices; use it inside `Machinima.edit` |
+| `cameraEcho(t)` | The echo of the room the sequence's camera is in at `t`, or null |
+| `KotOR.gameEchoes()` / `KotOR.roomEchoes()` | The game's kinds of echo, and those of the area's rooms |
 | `findObject(tag)`, `resolveTag(tag)` | Look up an object, or its aim point |
 
 ## Presets

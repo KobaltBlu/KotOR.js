@@ -4,6 +4,8 @@ import type {
 import { filterName } from "@engine/machinima/filters";
 import { effectName } from "@engine/machinima/gameEffects";
 import { gameSoundSummary } from "@engine/machinima/sounds";
+import { echoSummary } from "@engine/machinima/roomEcho";
+import { echoName } from "@engine/machinima/gameEchoes";
 
 /**
  * The clips on a sequence's tracks: which kind of track each type goes on, a
@@ -18,7 +20,7 @@ import { gameSoundSummary } from "@engine/machinima/sounds";
 export const CLIP_KIND: Record<ClipType, ClipTrack['kind']> = {
   title: 'overlay', image: 'overlay', bars: 'overlay', solid: 'overlay',
   filter: 'effects', speed: 'effects',
-  sound: 'sound', gameSound: 'sound',
+  sound: 'sound', gameSound: 'sound', roomEcho: 'sound',
   walkTo: 'actor', move: 'actor', anim: 'actor', face: 'actor', flourish: 'actor', attack: 'actor', cast: 'actor', use: 'actor',
   conversation: 'actor', script: 'actor',
 };
@@ -37,6 +39,7 @@ export const CLIP_INFO: Record<ClipType, { label: string; hint: string }> = {
   speed: { label: 'Speed', hint: 'Slow the world down or speed it up while it lasts' },
   sound: { label: 'Sound', hint: 'Music, an effect or a voice line of the game, or a sound file of yours' },
   gameSound: { label: 'Game sound', hint: 'Turn the game\u2019s own music, ambience, effects or voices down while it lasts' },
+  roomEcho: { label: 'Room echo', hint: 'Give the game\u2019s sound the echo of another room while it lasts' },
   walkTo: { label: 'Walk to', hint: 'Walk or run to a point, finding the way' },
   move: { label: 'Move', hint: 'Be put on a point at once, optionally turned' },
   anim: { label: 'Animation', hint: 'Play an animation (a gesture, a pose, a loop)' },
@@ -77,6 +80,7 @@ export function defaultClip(type: ClipType, t: number, context: ClipContext = {}
     case 'speed': return { ...span, type, value: 0.5, fadeIn: 0.5, fadeOut: 0.5 };
     case 'sound': return { ...span, type, sound: '' };
     case 'gameSound': return { ...span, type, music: 0, fadeIn: 0.5, fadeOut: 0.5 };
+    case 'roomEcho': return { ...span, type, echo: { type: 'none' }, fadeIn: 0.5, fadeOut: 0.5 };
     case 'walkTo': return { t: time, type, pos };
     case 'move': return facing === undefined ? { t: time, type, pos } : { t: time, type, pos, facing };
     case 'anim': return { t: time, type, anim: 106 };
@@ -206,6 +210,7 @@ export function clipSummary(clip: Clip): string {
     case 'filter': return filterName(clip.filter, effectName);
     case 'sound': return clip.sound;
     case 'gameSound': return gameSoundSummary(clip);
+    case 'roomEcho': return echoSummary(clip, echoName);
     case 'speed': return `\u00d7${clip.value}`;
     case 'anim': return CLIP_ANIMATIONS.find((a) => a.id === clip.anim)?.name ?? String(clip.anim);
     case 'attack': case 'use': return clip.target ? `\u2192 ${clip.target}` : '';

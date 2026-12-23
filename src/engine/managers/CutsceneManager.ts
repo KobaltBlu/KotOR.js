@@ -2049,23 +2049,6 @@ export class CutsceneManager {
     this.cameraState.cameraID = nCamera;
     // Reply phase clears currentEntry — keep any swap already applied by setReplyCamera.
     this.bindCameraParticipantsFromActiveNode();
-    // Apply placeable MicRange to dialog audio falloff when present.
-    this.applyPlaceableMicRange(nCamera);
-  }
-
-  /**
-   * placeable cameras persist MicRange — apply as dialog AudioEmitter maxDistance.
-   */
-  static applyPlaceableMicRange(cameraId: number) {
-    const cams = GameState.module?.area?.cameras;
-    if(!cams || !this.audioEmitter){ return; }
-    for(let i = 0; i < cams.length; i++){
-      const cam = cams[i];
-      if(cam?.cameraID === cameraId && typeof cam.micRange === 'number' && cam.micRange > 0){
-        this.audioEmitter.setMaxDistance?.(cam.micRange);
-        return;
-      }
-    }
   }
 
   /**
@@ -2313,7 +2296,6 @@ export class CutsceneManager {
       // Reply phase clears currentEntry — ownership lives on cameraState.cameraID.
       // Re-apply each tick like Control type-6 (stored shot → dialog cam).
       this.setPlaceableCamera(this.cameraState.cameraID);
-      GameState.forwardVector.set(0, 0, -1).applyQuaternion(GameState.camera_dialog.quaternion);
       if(isComputer){
         const camVid = this.currentEntry?.camVidEffect ?? -1;
         GameState.MenuManager.InGameComputerCam.setLiveFeedVisible(

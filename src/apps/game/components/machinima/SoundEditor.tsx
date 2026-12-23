@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import * as KotOR from "@apps/game/KotOR";
-import type { GameSound, GameSoundClip, MachinimaSequence, SoundClip, SoundKind } from "@apps/game/KotOR";
+import type { GameSound, GameSoundClip, MachinimaSequence, RoomEcho, SoundClip, SoundKind } from "@apps/game/KotOR";
 import { CommitNumber, IconButton, NumberField, Section, Segmented, Slider, Switch, TextField } from "./controls";
 import { IconPlay, IconPlus, IconStop, IconTrash, IconUpload } from "./icons";
 
@@ -220,6 +220,65 @@ export const GameSoundFields: React.FC<{ clip: GameSoundClip; set: (field: strin
     <p className="mnote">Only the game&rsquo;s own sound: what is on the sound tracks keeps its volume. A movie keeps its sound too.</p>
   </Section>
 );
+
+/** Marks a room in the picker's values, beside the numbers of the echoes. */
+const ROOM = 'room:';
+
+/**
+ * Picks an echo: none, one of the game's, or that of a room of the area.
+ * With `optional` it can also be left to the game.
+ */
+export const EchoFields: React.FC<{
+  echo: RoomEcho | undefined;
+  optional?: boolean;
+  onChange: (echo: RoomEcho | undefined, field: string) => void;
+  /** The echo of the room that the camera is in at the playhead. */
+  cameraEcho: () => RoomEcho | null;
+}> = ({ echo, optional, onChange, cameraEcho }) => {
+  const [missed, setMissed] = useState(false);
+  const rooms = KotOR.roomEchoes();
+  const echoes = KotOR.gameEchoes();
+  const pick = (next: RoomEcho | undefined) => {
+    setMissed(false);
+    onChange(next && next.type !== 'none' && echo?.amount !== undefined ? { ...next, amount: echo.amount } : next, 'type');
+  };
+  const known = !echo || echo.type === 'none' || (echo.room ? rooms.some((r) => r.room === echo.room && r.type === echo.type) : echoes.some((e) => e.type === echo.type));
+  const value = !echo ? '' : !known ? 'other' : echo.type === 'none' ? 'none' : echo.room ? ROOM + echo.room : String(echo.type);
+  const amount = echo?.amount ?? 1;
+  return (
+    <>
+      <label className="mfield mfield-wide">
+        <span className="mfield-label">Sounds like</span>
+        <span className="mfield-box">
+          <select value={value} onChange={(e) => {
+            const id = e.target.value;
+            pick(id === '' ? undefined : id === 'none' ? { type: 'none' } : id.startsWith(ROOM) ? rooms.find((r) => ROOM + r.room === id) : { type: Number(id) });
+          }}>
+            {optional && <option value="">The game&rsquo;s own</option>}
+            <option value="none">No echo</option>
+            {!known && <option value="other" disabled>{echo!.room ? `${echo!.room} (another area)` : KotOR.echoName(echo!.type as number)}</option>}
+            <optgroup label="Kinds of place">
+              {echoes.map((e) => <option key={e.type} value={e.type}>{e.label}</option>)}
+            </optgroup>
+            {rooms.length > 0 && (
+              <optgroup label="Rooms here">
+                {rooms.map((r) => <option key={r.room} value={ROOM + r.room}>{`${r.room} (${KotOR.echoName(r.type as number)})`}</option>)}
+              </optgroup>
+            )}
+          </select>
+        </span>
+      </label>
+      <button type="button" className="mbtn mbtn-ghost mbtn-sm" title="Take the echo of the room the camera is in at the playhead. It stays that one when the camera moves on"
+        onClick={() => { const here = cameraEcho(); if (here) pick(here); else setMissed(true); }}>Use the camera&rsquo;s room</button>
+      {missed && <p className="mnote">The camera isn&rsquo;t inside a room there.</p>}
+      {echo && echo.type !== 'none' && (
+        <Slider label="Amount" hint="How loud the echo is; 100% is as the game plays it" value={amount} min={0} max={KotOR.MAX_ECHO} step={0.05} text={`${Math.round(amount * 100)}%`}
+          onChange={(v) => { const { amount: _was, ...rest } = echo; onChange(v === 1 ? rest : { ...rest, amount: v }, 'amount'); }} />
+      )}
+      {!KotOR.AudioEngine.echoAllowed() && <p className="mnote">Echo is turned off in the game&rsquo;s sound options, so none is heard.</p>}
+    </>
+  );
+};
 
 /** How loud the part of a sound that a clip plays is, drawn over its whole width. */
 export const Waveform: React.FC<{ clip: SoundClip; width: number }> = ({ clip, width }) => {

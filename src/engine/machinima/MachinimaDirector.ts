@@ -28,6 +28,8 @@ import { colorLut, loadLuts } from "@engine/machinima/colorLuts";
 import { loadOverlays } from "@engine/machinima/pictureImages";
 import { loadSounds, stopListening } from "@engine/machinima/soundLibrary";
 import { MachinimaSoundPlayer } from "@engine/machinima/MachinimaSoundPlayer";
+import { echoAtPoint } from "@engine/machinima/gameEchoes";
+import type { RoomEcho } from "@engine/machinima/roomEcho";
 import { addWatermark, findWatermark, titleClips, type TitleStyle } from "@engine/machinima/titles";
 import { findGameEffect, gameEffectRow, gameEffects, OVERBRIGHTEN_EFFECT, SPEED_BLUR_EFFECT, type GameEffect } from "@engine/machinima/gameEffects";
 import type { DepthOfFieldState } from "@engine/render/gpu/GpuDepthOfField";
@@ -970,6 +972,12 @@ export class MachinimaDirector {
       heading: headingOf(pose.quaternion),
       fov: horizontalFov(pose.fov, MachinimaDirector.screenAspect()),
     };
+  }
+
+  /** The echo of the room that the sequence's camera is in at `t`; null when it is in none, or the game films it. */
+  static cameraEcho(t: number = MachinimaDirector.t): RoomEcho | null {
+    const at = MachinimaDirector.planPlayhead(t);
+    return at && echoAtPoint(at);
   }
 
   /** The camera the screen shows now (chase, fly or sequence), from above. */

@@ -7,6 +7,7 @@ import { CLIP_KIND } from "@engine/machinima/clips";
 import { findActor, fitSequence, isActorRef, unknownActors } from "@engine/machinima/tracks";
 import { checkMotion } from "@engine/machinima/titleMotion";
 import { checkGameSound, checkSound } from "@engine/machinima/sounds";
+import { checkEcho, type RoomEcho } from "@engine/machinima/roomEcho";
 import { shotRanges } from "@engine/machinima/sequenceShots";
 
 /**
@@ -179,7 +180,9 @@ export interface SoundClip extends SpanClip {
 }
 /** How loud the game's own sound is while it lasts, from 0 (off) to 1. What is left out plays as it is. */
 export interface GameSoundClip extends SpanClip { type: 'gameSound'; music?: number; ambience?: number; effects?: number; voices?: number }
-export type SoundTrackClip = SoundClip | GameSoundClip;
+/** Gives the game's sound another echo than the room's while it lasts. */
+export interface RoomEchoClip extends SpanClip { type: 'roomEcho'; echo: RoomEcho }
+export type SoundTrackClip = SoundClip | GameSoundClip | RoomEchoClip;
 
 /** Walk (or run) to a point with the engine's pathfinding. */
 export interface WalkToClip extends ClipBase { type: 'walkTo'; pos: Vec3Tuple; run?: boolean }
@@ -345,6 +348,8 @@ export interface MachinimaSequence {
   filter?: PictureFilter;
   /** The camera's focus throughout (left out, everything is sharp); shots and keys can have their own. */
   focus?: CameraFocus;
+  /** The echo of the game's sound throughout; left out, it is that of the room the character is in. Room echo clips change it while they last. */
+  echo?: RoomEcho;
   /** Top to bottom, as the timeline shows them. */
   tracks: SequenceTrack[];
   options?: Partial<MachinimaOptions>;
@@ -438,6 +443,9 @@ function checkClip(clip: unknown, kind: TrackKind, where: string, errors: string
       break;
     case 'gameSound':
       checkGameSound(c, where, errors);
+      break;
+    case 'roomEcho':
+      checkEcho(c.echo, `${where}.echo`, errors);
       break;
     case 'speed':
       if (!isNum(c.value) || c.value <= 0) errors.push(`${where}.value must be > 0`);
@@ -576,6 +584,7 @@ export function validateSequence(input: unknown): SequenceValidation {
   if (raw.health !== undefined && raw.health !== 'full' && raw.health !== 'asIs') errors.push('health must be "full" or "asIs"');
   if (raw.filter !== undefined) checkFilter(raw.filter, 'filter', errors);
   if (raw.focus !== undefined) checkFocus(raw.focus, 'focus', errors);
+  if (raw.echo !== undefined) checkEcho(raw.echo, 'echo', errors);
   checkTracks(raw.tracks, errors);
   if (!errors.length) checkNames(raw as unknown as MachinimaSequence, errors);
 

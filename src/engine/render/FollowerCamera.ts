@@ -982,9 +982,14 @@ export class FollowerCamera {
       return head;
     }
 
+    // The combat camera leaves the appearance's own camera height out.
+    if((GameState.clientCameraMode | 0) === ClientCameraMode.COMBAT){
+      return head;
+    }
+
     const appearance = (followee as any).creatureAppearance;
     if(appearance && (appearance.cameraheightoffset > 0 || appearance.cameraheightoffset < 0)){
-      head -= appearance.cameraheightoffset;
+      head += appearance.cameraheightoffset;
     }
     return head;
   }
