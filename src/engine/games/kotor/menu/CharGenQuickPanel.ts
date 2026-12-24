@@ -123,6 +123,7 @@ export class CharGenQuickPanel extends GameMenu {
 
   /** B steps back, like the Back button. */
   triggerControllerBPress() {
+    this.playBackSound();
     this.stepBack();
   }
 

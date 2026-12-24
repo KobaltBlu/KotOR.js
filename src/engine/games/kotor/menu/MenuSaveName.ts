@@ -113,6 +113,11 @@ export class MenuSaveName extends GameMenu {
     return { target: box, onDone: () => this.acceptSaveName() };
   }
 
+  /** Cancelling the name box is silent. */
+  protected getBackSound(): string {
+    return '';
+  }
+
   close() {
     this.onSave = undefined;
     super.close();

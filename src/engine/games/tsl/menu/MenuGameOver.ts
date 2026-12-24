@@ -31,7 +31,6 @@ export class MenuGameOver extends GameMenu {
     this.background = '';
     this.voidFill = false;
     this.isOverlayGUI = true;
-    this.userCanClose = false;
   }
 
   async menuControlInitializer(skipInit: boolean = false) {
@@ -118,6 +117,9 @@ export class MenuGameOver extends GameMenu {
       GameState.currentCamera = GameState.camera;
     }
   }
+
+  /** Escape does nothing here; only the pad's B quits. */
+  triggerEscapePress() {}
 
   /** X opens the load screen. */
   triggerControllerXPress() {

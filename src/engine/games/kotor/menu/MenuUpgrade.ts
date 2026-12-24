@@ -384,8 +384,12 @@ export class MenuUpgrade extends GameMenu {
         working = working.clone();
         source.item.setStackSize(source.item.getStackSize() - 1);
         source.item = working;
-      }else{
+      }else if(GameState.InventoryManager.inventory.indexOf(working) >= 0){
         GameState.InventoryManager.removeItem(working);
+      }else{
+        // It joined a stack of the same item: take that unit back out of the stack.
+        const stock = GameState.InventoryManager.getItemByTag(working.getTag());
+        if(stock) GameState.InventoryManager.removeItem(stock, 1);
       }
     }else if(GameState.InventoryManager.inventory.indexOf(working) >= 0){
       if((working.getStackSize?.() || 1) > 1){

@@ -10,12 +10,13 @@ const confirmFromStringRef = jest.fn();
 
 jest.mock('@engine/gui', () => ({
   GameMenu: class GameMenu {
-    userCanClose = true;
     padTarget(){ return this; }
     close(){}
     show(){}
     hide(){}
-    triggerEscapePress(){ if(this.userCanClose) this.close(); }
+    playBackSound(){}
+    triggerControllerBPress(){}
+    triggerEscapePress(){ this.triggerControllerBPress(); }
   },
   GUIControl: class GUIControl {},
 }));

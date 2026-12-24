@@ -60,6 +60,7 @@ export class GUIKeyMapItem extends GUIProtoItem {
 
       this.buttonLabel = new GUIButton(this.menu, this.control, this, this.scale);
       this.buttonLabel.setExtentLeft(0);
+      this.buttonLabel.setExtentTop(0);
       this.buttonLabel.setExtentWidth(labelWidth);
       this.buttonLabel.setExtentHeight(protoHeight);
       this.buttonLabel.setText(GameState.TLKManager.GetStringById(this.node.actionstrref)?.Value || '');
@@ -77,7 +78,8 @@ export class GUIKeyMapItem extends GUIProtoItem {
       this.widget.add(_buttonWidget);
 
       this.buttonKey = new GUIButton(this.menu, this.control, this, this.scale);
-      this.buttonKey.setExtentLeft(0);
+      this.buttonKey.setExtentLeft(protoWidth - iconWidth);
+      this.buttonKey.setExtentTop(0);
       this.buttonKey.setExtentWidth(iconWidth);
       this.buttonKey.setExtentHeight(protoHeight);
       this.buttonKey.setText(this.getDisplayKeyText());

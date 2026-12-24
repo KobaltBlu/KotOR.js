@@ -8,6 +8,9 @@ import { charGenClasses } from "@engine/games/CharGenClasses";
 import { GameState } from "@engine/runtime/GameState";
 import { chargenPauseCycle } from "@engine/module/creature/chargenPauseCycle";
 
+/** Escape and B are ignored this long after the screen opens. */
+const BACK_DELAY_MS = 500;
+
 /**
  * CharGenClass class.
  * Character generation "CHOOSE YOUR CLASS" screen; displays six class portrait slots
@@ -41,6 +44,9 @@ export class CharGenClass extends GameMenu {
 
   selecting: boolean = false;
 
+  /** When the screen opened; Escape and B wait a moment after that. */
+  private openedAt: number = 0;
+
   /** Base extent sizes from the layout (classsel.gui) for model and button; used so hover animation does not shrink below layout size. */
   private _baseModelExtent: { width: number; height: number } = { width: 0, height: 0 };
   private _baseBtnExtent: { width: number; height: number } = { width: 0, height: 0 };
@@ -61,7 +67,6 @@ export class CharGenClass extends GameMenu {
     this.gui_resref = 'classsel';
     this.background = '1600x1200back';
     this.voidFill = true;
-    this.userCanClose = false;
   }
 
   async menuControlInitializer(skipInit: boolean = false) {
@@ -405,7 +410,13 @@ export class CharGenClass extends GameMenu {
 
   show() {
     super.show();
+    this.openedAt = performance.now();
     this.resetClassPaneExtents();
+  }
+
+  triggerControllerBPress() {
+    if(this.selecting || performance.now() - this.openedAt < BACK_DELAY_MS) return;
+    super.triggerControllerBPress();
   }
 
   async Init() {

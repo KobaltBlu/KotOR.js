@@ -132,7 +132,6 @@ export class GameMenu {
   renderOrderBias: number = 0;
   textNeedsUpdate: boolean = false;
 
-  userCanClose: boolean = true;
   width: number = 640;
   height: number = 480;
   /**
@@ -1011,10 +1010,28 @@ export class GameMenu {
     const target = this.padTarget();
     if(target !== this){ target.triggerControllerBPress(); return; }
     if(this.overlay){ this.overlay.owner.cancelOverlay(); return; }
-    const back = this.findPadBackButton();
+    const back = this.getBackControl();
     if(back){
+      this.playBackSound();
       back.click();
     }
+  }
+
+  /** The control B and Escape press. */
+  protected getBackControl(): GUIControl | undefined {
+    return this.findPadBackButton();
+  }
+
+  /** Sound of backing out with B or Escape; nothing plays for an empty name. */
+  protected getBackSound(): string {
+    // The in-game tab screens (map, journal, inventory, ...) have a closing sound of their own.
+    const isTab = !!this.childMenu && this.childMenu === this.manager?.MenuTop;
+    return isTab ? 'gui_close' : 'gui_click';
+  }
+
+  protected playBackSound(){
+    const sound = this.getBackSound();
+    if(sound) GameState.guiAudioEmitter?.playSoundFireAndForget?.(sound);
   }
 
   triggerControllerXPress(){
@@ -1145,15 +1162,11 @@ export class GameMenu {
     return true;
   }
 
-  /** Escape while this menu is on top: closes it when the player may. */
+  /** Escape does what the menu's own Back or Cancel button does, like B. */
   triggerEscapePress(){
-    if(this.overlay){
-      this.overlay.owner.cancelOverlay();
-      return;
-    }
-    if(this.userCanClose){
-      this.close();
-    }
+    const target = this.padTarget();
+    if(target !== this){ target.triggerEscapePress(); return; }
+    this.triggerControllerBPress();
   }
 
   /** Back / View / Create: cancels like B on nearly every screen. */

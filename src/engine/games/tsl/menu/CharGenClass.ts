@@ -37,7 +37,6 @@ export class CharGenClass extends K1_CharGenClass {
     this.gui_resref = 'classsel_p';
     this.background = 'blackfill';
     this.voidFill = true;
-    this.userCanClose = false;
   }
 
   async menuControlInitializer(skipInit: boolean = false) {
