@@ -19,6 +19,13 @@ import { isCreatureBlind } from '@engine/effects/EffectBlindness';
 import { getForceBodyCostSplit } from "@engine/effects/EffectForceBody";
 import { hasImmunityType } from '@engine/effects/hasteSlow';
 import { getAbilityModifier } from '@engine/rules/skillPoints';
+import { blueprintMaxHitPoints } from '@engine/rules/hitPointBonus';
+import {
+  FEAT_FORCE_POINT_BONUS,
+  playerLevelDice,
+  playerMaxForcePoints,
+  playerMaxHitPoints,
+} from '@engine/rules/characterVitals';
 import {
   combineSavingThrow,
   rollSavingThrow,
@@ -90,12 +97,13 @@ export class CreatureStatsService {
   }
 
   /**
-   * Current hit points are the template's current value plus what the
-   * level and Constitution add on top of its base (max - base), the same
-   * for every subrace, Wookiees and beasts included.
+   * Current hit points are kept relative to the base vitality: what the
+   * creature has is the stored value plus everything level, Constitution and
+   * feats add on top of the base (max - base). A change to the maximum moves
+   * current vitality by the same amount. Same for every subrace.
    */
   setHP(nAmount = 0){
-    this.host.currentHitPoints = nAmount - (this.host.maxHitPoints - this.host.hitPoints);
+    this.host.currentHitPoints = nAmount - (this.getMaxHP() - (this.host.hitPoints | 0));
   }
 
   addHP(nAmount = 0, ignoreMaxHitPoints = false){
@@ -123,29 +131,76 @@ export class CreatureStatsService {
   }
 
   getHP(){
-    return (this.host.maxHitPoints + this.host.currentHitPoints) - this.host.hitPoints;
+    return this.getMaxHP() + (this.host.currentHitPoints | 0) - (this.host.hitPoints | 0);
   }
 
-  getMaxHP(){
-    return this.host.maxHitPoints;
+  /** The player's own character, not a companion the player was switched to. */
+  isOwnPlayerCharacter(): boolean {
+    return !!this.host.isPC && !((GameState.PartyManager?.SwitchedPlayerNPC ?? -1) >= 0);
   }
 
+  private characterLevel(): number {
+    return (this.host.classes || []).reduce((sum: number, cls: any) => sum + ((cls?.level | 0) || 0), 0);
+  }
+
+  /**
+   * Maximum vitality is never stored: it follows from the levels, base
+   * vitality, Constitution and toughness feats as they are now.
+   */
+  getMaxHP(): number {
+    const hasFeat = (id: number) => !!this.host.getHasFeat(id);
+    const level = this.characterLevel();
+    if(level <= 0) return this.host.hitPoints | 0;
+    if(this.isOwnPlayerCharacter()){
+      const dice = playerLevelDice(this.host.classes, this.host.levelStats);
+      return playerMaxHitPoints(dice, this.host.getCON(), hasFeat, GameState.GameKey);
+    }
+    return blueprintMaxHitPoints(this.host.hitPoints, level, this.host.getCON(), hasFeat, GameState.GameKey);
+  }
+
+  /** Script SetMaxHitPoints: replaces the base vitality and sets current vitality to it. */
   setMaxHP(nAmount = 0){
-    return this.host.maxHitPoints = nAmount;
+    this.host.hitPoints = nAmount;
+    this.setHP(nAmount);
+    return nAmount;
   }
 
   setMinOneHP(bMinOneHP = false){
     this.host.min1HP = bMinOneHP ? true : false;
   }
 
+  /** Force points are kept relative to the base, like vitality (see setHP). */
   getFP(){
-    return (this.host.temporaryForce || 0) + (this.host.currentForce || 0);
+    return (this.host.temporaryForce || 0) + Math.max(0, (this.host.currentForce || 0) + this.forceAboveBase());
   }
 
-  getMaxFP(){
-    const stored = this.host.maxForcePoints;
-    if(typeof stored === 'number' && isFinite(stored)) return stored;
-    return this.getTemplateMaxFP();
+  private forceAboveBase(): number {
+    return this.getMaxFP() - (this.host.forcePoints | 0);
+  }
+
+  /** Worked out from levels, attributes and feats as they are now, like getMaxHP. */
+  getMaxFP(): number {
+    if(!this.isOwnPlayerCharacter()) return this.getTemplateMaxFP();
+    const classes = this.host.classes || [];
+    if((this.host.race | 0) === 5 || !classes[classes.length - 1]?.isJedi?.()) return 0;
+    return playerMaxForcePoints(playerLevelDice(classes, this.host.levelStats), this.getForceAbilityBonus(), this.getFlatForceBonus());
+  }
+
+  /**
+   * Force points added once, whatever the level: 40 with feat 116, TSL's bonus
+   * Force points, and 50 for a Consular (in TSL also its two prestige classes)
+   * under the dark side mastery effect.
+   */
+  private getFlatForceBonus(): number {
+    const isTSL = GameState.GameKey === GameEngineType.TSL;
+    let bonus = this.host.getHasFeat(FEAT_FORCE_POINT_BONUS) ? 40 : 0;
+    if(isTSL) bonus += (this.host.bonusForcePoints | 0);
+    const consularClasses = isTSL ? [4, 12, 15] : [4];
+    if(
+      (this.host.classes || []).some((cls: any) => consularClasses.includes(cls?.id)) &&
+      (this.host.effects || []).some((effect: any) => effect?.type === GameEffectType.EfffectPureEvilPowers)
+    ) bonus += 50;
+    return bonus;
   }
 
   /** Force ability bonus per level: Wisdom + Charisma in K1, Wisdom in TSL. */
@@ -156,44 +211,43 @@ export class CreatureStatsService {
   }
 
   /**
-   * Max Force points of a creature with no stored maximum (spawned from a
-   * template): template Force points plus the Force ability bonus for each
-   * level, +40 with feat 116, plus TSL bonus Force points. Jedi get at least
-   * their level; droids and non-Jedi get none.
+   * Max Force points of anyone but the player's own character: base Force
+   * points plus the Force ability bonus for each level, plus the flat bonuses.
+   * Jedi get at least their level; droids and non-Jedi get none.
    */
-  getTemplateMaxFP(includeFeats = true): number {
+  getTemplateMaxFP(): number {
     if((this.host.race | 0) === 5) return 0;
     if(!this.host.classes?.some((c: any) => c?.isJedi?.())) return 0;
     const level = this.host.getTotalClassLevel();
-    let max = (this.host.forcePoints | 0) + level * this.getForceAbilityBonus();
-    if(includeFeats && this.host.getHasFeat(116)) max += 40;
-    if(GameState.GameKey === GameEngineType.TSL) max += (this.host.bonusForcePoints | 0);
+    const max = (this.host.forcePoints | 0) + level * this.getForceAbilityBonus() + this.getFlatForceBonus();
     return Math.max(level, max);
-  }
-
-  /**
-   * Current Force points of a creature spawned from a template: the template's
-   * current Force points get the same per-level ability bonus as the maximum
-   * (never below the level), then any feat bonus to the maximum.
-   */
-  initTemplateForcePoints(current: number){
-    const level = this.host.getTotalClassLevel();
-    const base = this.host.forcePoints | 0;
-    const bonus = level * this.getForceAbilityBonus();
-    let fp: number;
-    if(base + bonus > level){
-      fp = current + bonus;
-    }else{
-      fp = current < base ? level - (base - current) : level;
-    }
-    fp += this.getTemplateMaxFP(true) - this.getTemplateMaxFP(false);
-    this.host.temporaryForce = 0;
-    this.host.currentForce = Math.max(0, fp);
   }
 
   setFP(nAmount = 0){
     this.host.temporaryForce = 0;
-    this.host.currentForce = Math.max(0, nAmount);
+    this.host.currentForce = Math.max(0, nAmount) - this.forceAboveBase();
+  }
+
+  /**
+   * Bring vitality and Force from older saves of ours in line, once the
+   * creature is complete. Those kept a companion's levelled-up vitality only
+   * in the stored maximum, never in the base, so the base lacks hit dice; at
+   * most those are put back. They also stored current Force points as an
+   * absolute number.
+   */
+  reconcileSavedVitals(savedMaxHitPoints: number | undefined){
+    if(savedMaxHitPoints !== undefined && !this.isOwnPlayerCharacter()){
+      const dice = playerLevelDice(this.host.classes, []).reduce((sum, level) => sum + level.hitDie, 0);
+      const missing = Math.min((savedMaxHitPoints | 0) - this.getMaxHP(), dice - (this.host.hitPoints | 0));
+      if(missing > 0){
+        this.host.hitPoints += missing;
+        this.host.currentHitPoints += missing;
+      }
+    }
+    const max = this.getMaxFP();
+    if(this.getFP() - (this.host.temporaryForce || 0) > max){
+      this.host.currentForce = this.host.forcePoints | 0;
+    }
   }
 
   addFP(nAmount = 0, ignoreMaxForcePoints = false){
@@ -218,8 +272,7 @@ export class CreatureStatsService {
       remaining -= this.host.temporaryForce;
       this.host.temporaryForce = 0;
     }
-    this.host.currentForce -= remaining;
-    if(this.host.currentForce < 0) this.host.currentForce = 0;
+    this.host.currentForce -= Math.min(remaining, this.getFP());
   }
 
   getAdjustedForcePointCost(spell: { forcepoints?: number; goodEvil?: string }): number {

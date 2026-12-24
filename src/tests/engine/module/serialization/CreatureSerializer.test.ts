@@ -165,4 +165,40 @@ describe('CreatureSerializer', () => {
       feats: [12],
     });
   });
+
+  describe('unspent skill points', () => {
+    const saved = (points: number | undefined, isPC: number, historyPoints: number) => {
+      const gff = new GFFObject();
+      gff.RootNode.addField(new GFFField(GFFDataType.BYTE, 'IsPC')).setValue(isPC);
+      if (points !== undefined) gff.RootNode.addField(new GFFField(GFFDataType.WORD, 'SkillPoints')).setValue(points);
+      const level = new GFFStruct(0);
+      level.addField(new GFFField(GFFDataType.WORD, 'SkillPoints')).setValue(historyPoints);
+      addListEntry(gff, 'LvlStatList', level);
+      const target = makeTarget();
+      creatureSerializer.deserialize(target, gff);
+      return target.skillPoints;
+    };
+
+    it('are read back for the player and for companions', () => {
+      expect(saved(16, 1, 16)).toBe(16);
+      expect(saved(3, 0, 0)).toBe(3);
+    });
+
+    it('come from the level history when an older save lost them', () => {
+      expect(saved(0, 1, 16)).toBe(16);
+      expect(saved(0, 0, 16)).toBe(0);
+    });
+  });
+
+  it('the stored maximums are never taken over as they are', () => {
+    const gff = new GFFObject();
+    for (const [label, value] of [['HitPoints', 8], ['MaxHitPoints', 20], ['ForcePoints', 16], ['MaxForcePoints', 99]] as const) {
+      gff.RootNode.addField(new GFFField(GFFDataType.SHORT, label)).setValue(value);
+    }
+    const target = makeTarget();
+    creatureSerializer.deserialize(target, gff);
+    expect(target).toMatchObject({ hitPoints: 8, currentHitPoints: 8, forcePoints: 16, currentForce: 16 });
+    expect(target.maxHitPoints).toBeUndefined();
+    expect(target.maxForcePoints).toBeUndefined();
+  });
 });

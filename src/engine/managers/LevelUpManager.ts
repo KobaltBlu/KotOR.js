@@ -1,5 +1,4 @@
 import { GameState } from "@engine/runtime/GameState";
-import { perLevelHitPointBonus } from "@engine/rules/hitPointBonus";
 import type { Creature } from "@engine/module/creature/Creature";
 import {
   beginLevelUpDraft,
@@ -151,15 +150,14 @@ export class LevelUpManager {
       return false;
     }
 
-    const levelBefore = LevelUpManager.totalLevel(creature);
-    const bonusBefore = LevelUpManager.perLevelHitPointBonus(creature);
-    const maxForceBefore = LevelUpManager.maxForcePoints(creature);
+    const forceBefore = creature.getFP();
+    const maxForceBefore = creature.getMaxFP();
 
     const cls = creature.classes[classIdx];
     cls.level = draft.newClassLevel;
 
-    creature.maxHitPoints = (creature.maxHitPoints | 0) + (draft.hpChange | 0);
-    creature.maxForcePoints = (creature.maxForcePoints | 0) + (draft.fpChange | 0);
+    creature.levelStats.push(levelStatRecordFromDraft(draft));
+    creature.hitPoints = (creature.hitPoints | 0) + (draft.hpChange | 0);
     creature.forcePoints = (creature.forcePoints | 0) + (draft.fpChange | 0);
 
     switch(draft.attributeIndex){
@@ -210,45 +208,13 @@ export class LevelUpManager {
       }
     }
 
-    // Constitution and the toughness feats add vitality for every level, so
-    // the new level, a Constitution raise or a new Toughness feat all count.
-    creature.maxHitPoints += LevelUpManager.perLevelHitPointBonus(creature) * LevelUpManager.totalLevel(creature)
-      - bonusBefore * levelBefore;
-
-    // : set current HP to max after level-up
-    try{
-      const maxHp = typeof creature.getMaxHP === 'function' ? creature.getMaxHP() : creature.maxHitPoints;
-      if(typeof creature.setHP === 'function'){
-        creature.setHP(maxHp);
-      }else{
-        creature.currentHitPoints = 0;
-        creature.hitPoints = maxHp;
-      }
-    }catch(_e){ /* ignore */ }
-
-    // Current Force points grow by however much the maximum grew; unlike
-    // vitality they are not refilled.
-    const maxForceGain = LevelUpManager.maxForcePoints(creature) - maxForceBefore;
-    if(maxForceGain > 0){
-      creature.currentForce = (creature.currentForce | 0) + maxForceGain;
-    }
+    // Vitality is refilled. Current Force points only grow by as much as the
+    // maximum did.
+    creature.setHP(creature.getMaxHP());
+    creature.setFP(forceBefore + Math.max(0, creature.getMaxFP() - maxForceBefore));
 
     LevelUpManager.fireOnPlayerLevelUp(creature);
-    creature.levelStats.push(levelStatRecordFromDraft(draft));
     return true;
-  }
-
-  static maxForcePoints(creature: Creature): number {
-    const max = typeof creature.getMaxFP === 'function' ? creature.getMaxFP() : creature.maxForcePoints;
-    return Number(max) || 0;
-  }
-
-  static totalLevel(creature: Creature): number {
-    return creature.classes.reduce((sum, c) => sum + (c.level | 0), 0);
-  }
-
-  static perLevelHitPointBonus(creature: Creature): number {
-    return perLevelHitPointBonus(creature.getCON(), (id) => creature.getHasFeat(id), GameState.GameKey);
   }
 
   /**

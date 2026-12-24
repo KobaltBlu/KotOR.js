@@ -1197,64 +1197,43 @@ export class Item extends GameObject {
     return 20;
   }
 
-  getSTRBonus(){
+  /**
+   * Bonus this item gives to an attribute (0 = Strength ... 5 = Charisma).
+   * Several bonuses to one attribute on the same item don't add up: the highest counts.
+   */
+  getAbilityBonus(ability: number): number {
+    let bonus = 0;
     for(let i = 0, len = this.properties.length; i < len; i++){
-      let property = this.properties[i];
-      if(property.isUseable() && property.is(ModuleItemProperty.Ability, 0)){
-        return property.getValue();
+      const property = this.properties[i];
+      if(property.isUseable() && property.is(ModuleItemProperty.Ability, ability)){
+        bonus = Math.max(bonus, property.getValue() || 0);
       }
     }
-    return 0;
+    return bonus;
   }
 
-  getDEXBonus(){
-    for(let i = 0, len = this.properties.length; i < len; i++){
-      let property = this.properties[i];
-      if(property.isUseable() && property.is(ModuleItemProperty.Ability, 1)){
-        return property.getValue();
-      }
-    }
-    return 0;
+  getSTRBonus(): number {
+    return this.getAbilityBonus(0);
   }
 
-  getCONBonus(){
-    for(let i = 0, len = this.properties.length; i < len; i++){
-      let property = this.properties[i];
-      if(property.isUseable() && property.is(ModuleItemProperty.Ability, 2)){
-        return property.getValue();
-      }
-    }
-    return 0;
+  getDEXBonus(): number {
+    return this.getAbilityBonus(1);
   }
 
-  getINTBonus(){
-    for(let i = 0, len = this.properties.length; i < len; i++){
-      let property = this.properties[i];
-      if(property.isUseable() && property.is(ModuleItemProperty.Ability, 3)){
-        return property.getValue();
-      }
-    }
-    return 0;
+  getCONBonus(): number {
+    return this.getAbilityBonus(2);
   }
 
-  getWISBonus(){
-    for(let i = 0, len = this.properties.length; i < len; i++){
-      let property = this.properties[i];
-      if(property.isUseable() && property.is(ModuleItemProperty.Ability, 4)){
-        return property.getValue();
-      }
-    }
-    return 0;
+  getINTBonus(): number {
+    return this.getAbilityBonus(3);
   }
 
-  getCHABonus(){
-    for(let i = 0, len = this.properties.length; i < len; i++){
-      let property = this.properties[i];
-      if(property.isUseable() && property.is(ModuleItemProperty.Ability, 5)){
-        return property.getValue();
-      }
-    }
-    return 0;
+  getWISBonus(): number {
+    return this.getAbilityBonus(4);
+  }
+
+  getCHABonus(): number {
+    return this.getAbilityBonus(5);
   }
 
   isUpgradable(){

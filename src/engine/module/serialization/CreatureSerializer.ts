@@ -49,34 +49,6 @@ import {
 } from '@engine/module/serialization/PartyFollowInfoSerializer';
 import { LevelStatListSerializer } from '@engine/module/serialization/LevelStatListSerializer';
 import { NestedItemListSerializer } from '@engine/module/serialization/NestedItemListSerializer';
-import { blueprintMaxHitPoints } from '@engine/rules/hitPointBonus';
-import { GameEngineType } from '@core/enums/engine';
-
-/**
- * A creature fresh from its blueprint (no saved object id) gets its maximum
- * vitality worked out from its base vitality, level, Constitution and
- * toughness feats, as both games do; the blueprint's stored maximum is not
- * used. Saved creatures and the player keep the maximum they were saved with.
- */
-export function applyBlueprintMaxHitPoints(
-  target: Creature,
-  root: GFFRoot | GFFStruct,
-  context?: DeserializeContext,
-): void {
-  if (root.hasField('ObjectId') || target.isPC) return;
-  if (!root.hasField('HitPoints')) return;
-  const level = (target.classes || []).reduce((sum, cls: any) => sum + ((cls?.level | 0) || 0), 0);
-  if (level <= 0) return;
-  const featIds = new Set((target.feats || []).map((feat: any) => feat?.id));
-  const gameKey = context?.gameKey === 'k2' ? GameEngineType.TSL : GameEngineType.KOTOR;
-  target.maxHitPoints = blueprintMaxHitPoints(
-    target.hitPoints,
-    level,
-    target.con,
-    (featId) => featIds.has(featId),
-    gameKey,
-  );
-}
 
 export const CREATURE_SCRIPT_KEYS = [
   ScriptHook.CreatureOnAttacked,
@@ -194,15 +166,13 @@ export class CreatureSerializer implements GameObjectSerializer<Creature, GFFObj
     if (root.hasField('PlayerCreated')) target.playerCreated = readInt(root, 'PlayerCreated') !== 0;
     if (root.hasField('LastName')) target.lastName = readLocString(root, 'LastName') as any;
 
-    if (root.hasField('MaxHitPoints')) target.maxHitPoints = readShort(root, 'MaxHitPoints');
-    if (target.maxHitPoints <= 0 && target.hitPoints > 0) target.maxHitPoints = target.hitPoints;
-
-    if (root.hasField('MaxForcePoints')) target.maxForcePoints = readShort(root, 'MaxForcePoints');
-    if (target.currentForce <= 0 && target.forcePoints > 0) {
-      target.currentForce = target.maxForcePoints > 0
-        ? Math.min(target.forcePoints, target.maxForcePoints)
-        : target.forcePoints;
+    // Maximum vitality and Force are always worked out, never read. The stored
+    // vitality maximum only helps with older saves (see reconcileSavedVitals).
+    if (root.hasField('ObjectId') && root.hasField('MaxHitPoints')) {
+      (target as any)._pendingSavedMaxHitPoints = readShort(root, 'MaxHitPoints');
     }
+    if (root.hasField('BonusForcePoints')) target.bonusForcePoints = readInt(root, 'BonusForcePoints');
+    if (!root.hasField('CurrentForce')) target.currentForce = target.forcePoints | 0;
 
     if (root.hasField('Min1HP')) target.min1HP = readBoolByte(root, 'Min1HP');
     if (root.hasField('NaturalAC')) target.naturalAC = readByte(root, 'NaturalAC');
@@ -277,13 +247,6 @@ export class CreatureSerializer implements GameObjectSerializer<Creature, GFFObj
     if (root.hasField('Wis')) target.wis = readByte(root, 'Wis');
     if (root.hasField('Int')) target.int = readByte(root, 'Int');
 
-    // A template (no stored maximum) gets its Force points from level and
-    // abilities, as both games do for creatures other than the player.
-    if (!root.hasField('MaxForcePoints') && !target.isPC && typeof target.initTemplateForcePoints === 'function') {
-      const current = root.hasField('CurrentForce') ? readShort(root, 'CurrentForce') : (target.forcePoints | 0);
-      target.initTemplateForcePoints(current);
-    }
-
     PositionOrientationTransform.deserialize(target, root);
 
     if (root.hasField('FortSaveThrow')) target.fortitudeSaveThrow = readByte(root, 'FortSaveThrow');
@@ -320,6 +283,11 @@ export class CreatureSerializer implements GameObjectSerializer<Creature, GFFObj
     (target as any)._pendingListeningPatterns = ExpressionListSerializer.read(root);
     target.partyFollowInfo = PartyFollowInfoSerializer.read(root);
     target.levelStats = LevelStatListSerializer.read(root);
+    if (root.hasField('SkillPoints')) target.skillPoints = readWord(root, 'SkillPoints');
+    if (target.isPC && !target.skillPoints) {
+      // Older saves lost the unspent points but kept them in the level history.
+      target.skillPoints = target.levelStats[target.levelStats.length - 1]?.skillPointsRemaining | 0;
+    }
     if (root.hasField('Animation')) {
       (target as any)._pendingAnimation = readInt(root, 'Animation');
     }
@@ -348,7 +316,6 @@ export class CreatureSerializer implements GameObjectSerializer<Creature, GFFObj
       }
     }
 
-    applyBlueprintMaxHitPoints(target, root, context);
   }
 
   serialize(source: Creature, context?: SerializeContext): GFFObject {
@@ -480,12 +447,13 @@ export class CreatureSerializer implements GameObjectSerializer<Creature, GFFObj
       source.lastName instanceof CExoLocString ? source.lastName : new CExoLocString(),
     );
     addByte(gff.RootNode, 'Listening', source.isListening);
-    addShort(gff.RootNode, 'MaxForcePoints', source.maxForcePoints);
-    addShort(gff.RootNode, 'MaxHitPoints', source.maxHitPoints);
+    addShort(gff.RootNode, 'MaxForcePoints', source.getMaxFP());
+    addShort(gff.RootNode, 'MaxHitPoints', source.getMaxHP());
     addByte(gff.RootNode, 'Min1HP', source.min1HP);
     addByte(gff.RootNode, 'MovementRate', source.getMovementRate());
     addByte(gff.RootNode, 'NaturalAC', source.naturalAC);
     if (context?.gameKey === 'k2') {
+      addInt(gff.RootNode, 'BonusForcePoints', source.bonusForcePoints | 0);
       addByte(gff.RootNode, 'NoPermDeath', source.noPermDeath);
       addByte(gff.RootNode, 'MultiplierSet', source.multiplierSet | 0);
       addByte(gff.RootNode, 'PCLevelAtSpawn', source.pcLevelAtSpawn | 0);
