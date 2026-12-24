@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
+import { StillBackdrop } from "@apps/launcher/components/StillBackdrop";
 import { FLIGHT_SHIP_HEIGHT } from "@apps/launcher/scene/flightShader";
 import { PlanetRenderer, ShipBox } from "@apps/launcher/scene/PlanetRenderer";
 import { nearerGrowth, placePlanet } from "@apps/launcher/scene/planetShader";
@@ -17,6 +18,10 @@ const ORBIT_DEPTH = 0.55;
 const STILL_ATTACK_SECONDS = 21.2;
 /** The arrival waits for its ship, so that it is there from the start, but not longer than this. */
 const PICTURE_WAIT_MS = 2000;
+/** A scene that takes longer than this to build has its still shown meanwhile. */
+const STILL_AFTER_MS = 1800;
+/** How long the still takes to fade: cover-out in launcher.scss. */
+const STILL_FADE_MS = 700;
 
 const PICTURES: Record<PlanetSceneName, string[]> = {
   taris: ['./images/sith-capital-ship.webp'],
@@ -83,8 +88,11 @@ function getRenderer(gl: WebGL2RenderingContext): PlanetRenderer {
  * A game's backdrop: the stars streak past, the planet arrives, and from then on
  * only its glow and what floats around it move, slowly. Taris arrives with a
  * ship in orbit, which then opens fire. The Ebon Hawk flies to
- * Malachor, held in place while the dust rushes past it. Without WebGL the canvas stays empty and the gradient behind it
- * shows.
+ * Malachor, held in place while the dust rushes past it.
+ *
+ * The first visit has to build the shaders, which can take seconds. A still then
+ * stands in, and the scene fades in already arrived: the planet is there by then.
+ * Without WebGL the still stays.
  *
  * Keep it mounted for apps without a scene: it hides, and is ready when needed.
  */
@@ -92,21 +100,29 @@ export const PlanetScene = function({ scene }: { scene?: PlanetSceneName }){
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const shipRef = useRef<HTMLImageElement>(null);
   const [stage, setStage] = useState<'' | 'arriving' | 'arrived'>('');
+  const [cover, setCover] = useState<'' | 'shown' | 'leaving'>('');
 
   useEffect(() => {
     const canvas = canvasRef.current;
     const gl = canvas?.getContext('webgl2', { alpha: true, antialias: false, depth: false });
-    if(!scene || !canvas || !gl) return;
+    if(!scene || !canvas) return;
+    if(!gl){
+      setCover('shown');
+      return () => setCover('');
+    }
 
     const index = SCENE_INDEX[scene];
     const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     let renderer = getRenderer(gl);
+    renderer.prepare(index);
     let frame = 0;
     let arrived = false;
     let seconds = 0;
     let ship: ShipBox | undefined;
     let picturesReady = false;
     let left = false;
+    let covered = false;
+    let uncovering: ReturnType<typeof setTimeout> | undefined;
 
     // The other scene's pictures follow, so switching to it does not wait for them.
     const wait = setTimeout(() => { picturesReady = true; }, PICTURE_WAIT_MS);
@@ -136,7 +152,7 @@ export const PlanetScene = function({ scene }: { scene?: PlanetSceneName }){
     const drawFlight = (sinceArrival: number, burning: number) => {
       if(scene !== 'malachor') return;
       const { box, turn } = placeFlight(canvas.width, canvas.height, canvas.width / canvas.clientWidth, sinceArrival);
-      renderer.fly(box, turn, burning);
+      renderer.fly(index, box, turn, burning);
     };
 
     // In orbit already: on the way in the ship spreads from the planet's centre, but faster than the planet, being nearer.
@@ -151,7 +167,7 @@ export const PlanetScene = function({ scene }: { scene?: PlanetSceneName }){
     const drawLiving = () => {
       renderer.live(index, seconds);
       drawFlight(seconds, seconds + ARRIVAL_MS / 1000);
-      if(ship) renderer.bombard(ship, still ? STILL_ATTACK_SECONDS : seconds - FIRST_SHOT_SECONDS);
+      if(ship) renderer.bombard(index, ship, still ? STILL_ATTACK_SECONDS : seconds - FIRST_SHOT_SECONDS);
     };
 
     // The guns are found from where the layout puts the ship, not where it has floated to.
@@ -175,9 +191,18 @@ export const PlanetScene = function({ scene }: { scene?: PlanetSceneName }){
       drawLiving();
     };
 
+    let asked: number | undefined;
     let start: number | undefined;
     const arrive = (now: number) => {
-      if(!renderer.isReady() || !picturesReady){
+      asked ??= now;
+      const ready = renderer.isReady(index);
+      const broken = ready && !renderer.canDraw(index);
+      if(!covered && (broken || ((!ready || !picturesReady) && now - asked > STILL_AFTER_MS))){
+        covered = true;
+        setCover('shown');
+      }
+      if(broken) return;
+      if(!ready || !picturesReady){
         frame = requestAnimationFrame(arrive);
         return;
       }
@@ -185,7 +210,7 @@ export const PlanetScene = function({ scene }: { scene?: PlanetSceneName }){
         start = now;
         setStage('arriving');
       }
-      const t = still ? 1 : Math.min(1, (now - start) / ARRIVAL_MS);
+      const t = still || covered ? 1 : Math.min(1, (now - start) / ARRIVAL_MS);
       if(t < 1){
         resize(1);
         const arrival = 1 - Math.pow(1 - t, 3);
@@ -199,6 +224,13 @@ export const PlanetScene = function({ scene }: { scene?: PlanetSceneName }){
       holdOrbit(1);
       setStage('arrived');
       settle();
+      if(covered){
+        covered = false;
+        setCover('leaving');
+        uncovering = setTimeout(() => setCover(''), STILL_FADE_MS);
+      }
+      // Built now, so switching to the other scene does not wait for it.
+      Object.values(SCENE_INDEX).forEach((other) => renderer.prepare(other));
       if(!still) frame = requestAnimationFrame(live);
     };
 
@@ -219,9 +251,11 @@ export const PlanetScene = function({ scene }: { scene?: PlanetSceneName }){
     const onRestored = () => {
       renderers.delete(gl);
       renderer = getRenderer(gl);
+      renderer.prepare(index);
       takePictures();
       cancelAnimationFrame(frame);
       arrived = false;
+      asked = undefined;
       start = undefined;
       frame = requestAnimationFrame(arrive);
     };
@@ -233,8 +267,10 @@ export const PlanetScene = function({ scene }: { scene?: PlanetSceneName }){
     return () => {
       cancelAnimationFrame(frame);
       clearTimeout(wait);
+      clearTimeout(uncovering);
       left = true;
       setStage('');
+      setCover('');
       renderer.forget();
       resizeObserver.disconnect();
       canvas.removeEventListener('webglcontextlost', onLost);
@@ -245,5 +281,6 @@ export const PlanetScene = function({ scene }: { scene?: PlanetSceneName }){
   return <>
     <canvas ref={canvasRef} className={`planet-scene ${scene ?? ''}`} hidden={!scene} aria-hidden="true"></canvas>
     {scene === 'taris' && <img ref={shipRef} className={`orbiting-ship ${stage}`} src={PICTURES.taris[0]} width={1400} height={497} alt="" />}
+    {cover && <StillBackdrop page={scene} cover={cover} />}
   </>;
 };
