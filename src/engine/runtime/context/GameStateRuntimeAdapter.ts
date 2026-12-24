@@ -73,7 +73,7 @@ export class GameStateRuntimeAdapter implements GameObjectRuntimeContext {
   }
 
   getControlledNpcIndex(): number {
-    return GameState.PartyManager?.ControlledNPC ?? -1;
+    return GameState.PartyManager?.SwitchedPlayerNPC ?? -1;
   }
 
   getGold(): number {

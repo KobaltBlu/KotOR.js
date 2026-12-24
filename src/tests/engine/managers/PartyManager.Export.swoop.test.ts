@@ -1,5 +1,5 @@
 /**
- * TSL PARTYTABLE PT_SWOOP1..3 are DWORD fields that default to -1: they are
+ * TSL PARTYTABLE PT_SWOOP1..3 are DWORD fields. An empty slot of -1 is
  * written as 0xFFFFFFFF and read back as -1 (no setValue OutOfBounds errors on
  * every module-transition save).
  * @jest-environment node

@@ -108,6 +108,7 @@ export class MenuOptions extends K1_MenuOptions {
             GameState.module.dispose();
             GameState.module = undefined;
           }
+          GameState.PartyManager.ResetForNewGame();
 
           //Remove all cached scripts and kill all running instances
           NWScript.Reload();

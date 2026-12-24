@@ -128,6 +128,8 @@ export class GameState implements EngineContext {
 
   static SOLOMODE = false;
   static isLoadingSave = false;
+  /** True while the area's enter script runs for an area entered by loading a save. */
+  static enterScriptFromSave = false;
 
   /**
    * Test-only multiplier for damage dealt by the PC / party (1 = normal).

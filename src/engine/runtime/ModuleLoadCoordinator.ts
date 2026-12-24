@@ -3,7 +3,7 @@ import { AudioEngine, AudioEmitter } from "@engine/audio";
 import { AudioEngineChannel } from "@core/enums/audio/AudioEngineChannel";
 import { AudioPriorityGroup } from "@core/enums/audio/AudioPriorityGroup";
 import { AudioEmitterType } from "@core/enums/audio/AudioEmitterType";
-import { EngineMode } from "@engine/enums/engine";
+import { EngineMode, EngineState } from "@engine/enums/engine";
 import { EventManager } from "@engine/managers";
 import { ResourceLoader, TextureLoader } from "@engine/loaders";
 import { SaveGame } from "@engine/save/SaveGame";
@@ -256,6 +256,11 @@ export class ModuleLoadCoordinator {
       });
     }
     GameState.GameOverManager?.Reset?.();
+    // A pause ends with its module: the next one always starts running.
+    if(GameState.State == EngineState.PAUSED){
+      GameState.AutoPauseManager?.Unpause?.();
+      GameState.State = EngineState.RUNNING;
+    }
     GameState.MenuManager.ClearMenus();
     GameState.deltaTime = 0;
     ResourceLoader.clearCache();

@@ -499,6 +499,7 @@ export class GameOverManager {
       GameState.module.dispose();
       GameState.module = undefined;
     }
+    GameState.PartyManager.ResetForNewGame();
 
     NWScript.Reload();
     GameState.controls?.initKeys?.();

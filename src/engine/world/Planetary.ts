@@ -41,6 +41,16 @@ export class Planetary {
 
   }
 
+  /** Take every planet off the galaxy map and select none. */
+  static Reset(){
+    for(const planet of Planetary.planets || []){
+      planet.enabled = false;
+      planet.selectable = false;
+    }
+    Planetary.selectedIndex = -1;
+    Planetary.selected = undefined;
+  }
+
   /** Load every planet's model once; later calls wait on the same load. */
   static loadModels(): Promise<void> {
     if(!Planetary.#modelsLoading){

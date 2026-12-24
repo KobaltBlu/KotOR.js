@@ -247,7 +247,10 @@ export class PartyManager {
   static ComponentCount: number = 0;
   /** Party XP pool (PT_XP_POOL). */
   static XPPool: number = 0;
-  /** Controlled party index; -1 = PC (PT_CONTROLLED_NPC). */
+  /**
+   * PT_CONTROLLED_NPC as last read from a save, until
+   * ResolveSwitchedPlayerFromSave decides whether it means a switch.
+   */
   static ControlledNPC: number = -1;
   /**
    * NPC the player character was switched to (SwitchPlayerCharacter);
@@ -292,9 +295,9 @@ export class PartyManager {
   }
 
   /** TSL partytable PT_SWOOP1..3 (SaveTableInfo / LoadTableInfo). */
-  static SwoopUpgrade1: number = -1;
-  static SwoopUpgrade2: number = -1;
-  static SwoopUpgrade3: number = -1;
+  static SwoopUpgrade1: number = 0;
+  static SwoopUpgrade2: number = 0;
+  static SwoopUpgrade3: number = 0;
 
   /**
    * True when creature is a living party PC (isPlayer / npcId < 0).
@@ -563,15 +566,36 @@ export class PartyManager {
    * @returns void
    */
   static Initialize(){
-    PartyManager.MaxPartyCount = GameState.GameKey == GameEngineType.TSL ? 12 : 9;
-    PartyManager.MaxPuppetCount = GameState.GameKey == GameEngineType.TSL ? 3 : 0;
     partyFollowPath.reset();
+    PartyManager.ResetTable();
+  }
 
+  /**
+   * Set the party table back to how a new game starts: no credits, companions,
+   * journal, planets or experience. Both games do this for every new game and
+   * before reading a save's table, so nothing carries over from the game that
+   * was running. The creatures already in the area are left alone.
+   */
+  static ResetTable(){
+    const isTSL = GameState.GameKey == GameEngineType.TSL;
+    PartyManager.MaxPartyCount = isTSL ? 12 : 9;
+    PartyManager.MaxPuppetCount = isTSL ? 3 : 0;
+
+    PartyManager.Gold = 0;
+    PartyManager.XPPool = 0;
+    PartyManager.ChemicalCount = 0;
+    PartyManager.ComponentCount = 0;
+    PartyManager.CheatUsed = false;
+    GameState.SOLOMODE = false;
+
+    PartyManager.CurrentMembers = [];
+    PartyManager.ControlledNPC = -1;
+    PartyManager.SwitchedPlayerNPC = -1;
     for(let i = 0; i < PartyManager.MaxPartyCount; i++){
-      GameState.PartyManager.InfluenceMap.set(i, -1);
-      GameState.PartyManager.NPCS[i] = {
+      PartyManager.InfluenceMap.set(i, -1);
+      PartyManager.NPCS[i] = {
         available: false,
-        canSelect: false,
+        canSelect: true,
         spawned: false
       };
     }
@@ -581,27 +605,48 @@ export class PartyManager {
     GameState.StatusSummaryManager?.Reset();
 
     for(let i = 0; i < PartyManager.MaxPuppetCount; i++){
-      GameState.PartyManager.Puppets[i] = {
+      PartyManager.Puppets[i] = {
         available: false,
         select: true
       };
     }
-    GameState.PartyManager.CurrentPuppets = [];
-    GameState.PartyManager.PuppetCount = 0;
-    GameState.PartyManager.XPPool = 0;
-    GameState.PartyManager.ControlledNPC = -1;
-    GameState.PartyManager.SwitchedPlayerNPC = -1;
-    GameState.PartyManager.AIState = 0;
-    GameState.PartyManager.FollowState = 0;
-    GameState.PartyManager.formation = 0;
-    GameState.PartyManager.formationInvert = false;
-    GameState.PartyManager.DisableMap = false;
-    GameState.PartyManager.DisableHealthRegen = false;
-    GameState.PartyManager.ForfeitConditions = 0;
-    GameState.PartyManager.LastForfeitViolation = 0;
-    GameState.PartyManager.SwoopUpgrade1 = -1;
-    GameState.PartyManager.SwoopUpgrade2 = -1;
-    GameState.PartyManager.SwoopUpgrade3 = -1;
+    PartyManager.CurrentPuppets = [];
+    PartyManager.PuppetCount = 0;
+
+    PartyManager.AIState = 0;
+    PartyManager.FollowState = 0;
+    PartyManager.formation = 0;
+    PartyManager.formationInvert = false;
+    PartyManager.DisableMap = false;
+    PartyManager.DisableHealthRegen = false;
+    PartyManager.ForfeitConditions = 0;
+    PartyManager.LastForfeitViolation = 0;
+    PartyManager.SwoopUpgrade1 = 0;
+    PartyManager.SwoopUpgrade2 = 0;
+    PartyManager.SwoopUpgrade3 = 0;
+    PartyManager.ShowReturnToEbonHawk = true;
+    PartyManager.ReturnStrRef = 32179;
+    PartyManager.ReturnQueryStrRef = 42120;
+
+    GameState.JournalManager?.ClearEntries?.();
+    GameState.Planetary?.Reset?.();
+    GameState.PazaakManager?.ResetCollection?.();
+  }
+
+  /**
+   * Forget the game that was running, on quitting to the main menu and before
+   * a new game starts. Call it once the module is gone.
+   */
+  static ResetForNewGame(){
+    PartyManager.Initialize();
+    PartyManager.party = [];
+    PartyManager.Player = undefined;
+    PartyManager.PlayerTemplate = undefined;
+    PartyManager.ActualPlayerTemplate = undefined;
+    PartyManager.partyTableTemplate = undefined;
+    PartyManager.PortraitOrder = [];
+    GameState.InventoryManager.clearInventory();
+    GameState.time = 0;
   }
 
   /**
@@ -617,37 +662,7 @@ export class PartyManager {
 
     PartyManager.partyTableTemplate = gff;
 
-    PartyManager.MaxPartyCount = GameState.GameKey == GameEngineType.TSL ? 12 : 9;
-    PartyManager.MaxPuppetCount = GameState.GameKey == GameEngineType.TSL ? 3 : 0;
-    
-    for(let i = 0; i < PartyManager.MaxPartyCount; i++){
-      GameState.PartyManager.InfluenceMap.set(i, -1);
-      GameState.PartyManager.NPCS[i] = {
-        available: false,
-        canSelect: false,
-        spawned: false
-      };
-    }
-    PartyManager.influenceGainedMask = 0;
-    PartyManager.influenceLostMask = 0;
-    PartyManager.influenceStatusPending = false;
-    GameState.StatusSummaryManager?.Reset();
-
-    for(let i = 0; i < PartyManager.MaxPuppetCount; i++){
-      GameState.PartyManager.Puppets[i] = {
-        available: false,
-        select: true
-      };
-    }
-    GameState.PartyManager.CurrentPuppets = [];
-    GameState.PartyManager.PuppetCount = 0;
-    GameState.PartyManager.XPPool = 0;
-    GameState.PartyManager.ControlledNPC = -1;
-    GameState.PartyManager.SwitchedPlayerNPC = -1;
-    GameState.PartyManager.CheatUsed = false;
-    GameState.PartyManager.ShowReturnToEbonHawk = true;
-    GameState.PartyManager.ReturnStrRef = 32179;
-    GameState.PartyManager.ReturnQueryStrRef = 42120;
+    PartyManager.ResetTable();
     GameState.turboEnabled = false;
     GameState.cheatInvulnerable = false;
     GameState.infiniteUses = false;
@@ -658,14 +673,6 @@ export class PartyManager {
     GameState.PartyManager.StoryHints = [0,0,0,0,0,0,0,0,0,0];
     GameState.PartyManager.LastGuiPanel = 0;
     GameState.PartyManager.CombatMessages = [];
-    GameState.PartyManager.AIState = 0;
-    GameState.PartyManager.FollowState = 0;
-    GameState.PartyManager.formation = 0;
-    GameState.PartyManager.formationInvert = false;
-    GameState.PartyManager.DisableMap = false;
-    GameState.PartyManager.DisableHealthRegen = false;
-    GameState.PartyManager.ForfeitConditions = 0;
-    GameState.PartyManager.LastForfeitViolation = 0;
 
     if(gff.RootNode.hasField('GlxyMap')){
       let GlxyMap = gff.getFieldByLabel('GlxyMap').getChildStructs()[0];
@@ -830,7 +837,6 @@ export class PartyManager {
     }
 
     if(gff.RootNode.hasField('JNL_Entries')){
-      GameState.JournalManager.ClearEntries();
       const entries = gff.RootNode.getFieldByLabel('JNL_Entries').getChildStructs();
       for(let i = 0; i < entries.length; i++){
         GameState.JournalManager.AddEntry(JournalEntry.FromStruct(entries[i]));
@@ -996,15 +1002,12 @@ export class PartyManager {
 
       // SaveTableInfo WriteFieldBYTE PT_CHEAT_USED
       partytable.RootNode.addField(new GFFField(GFFDataType.BYTE, 'PT_CHEAT_USED')).setValue(GameState.PartyManager.CheatUsed ? 1 : 0);
-      const controlledIdx = PartyManager.getCurrentPlayer() == GameState.PartyManager.Player
-        ? -1
-        : GameState.PartyManager.party.indexOf(PartyManager.getCurrentPlayer());
-      GameState.PartyManager.ControlledNPC = controlledIdx;
       // While the player character is switched to an NPC the game stores that
-      // NPC here, and the real player in pc.utc.
+      // NPC here, and the real player in pc.utc. A companion who only leads the
+      // party is not a switch: PT_IS_LEADER holds that.
       const switchedNPC = GameState.PartyManager.SwitchedPlayerNPC;
       partytable.RootNode.addField(new GFFField(GFFDataType.INT, 'PT_CONTROLLED_NPC')).setValue(
-        switchedNPC >= 0 ? switchedNPC : controlledIdx
+        switchedNPC >= 0 ? switchedNPC : -1
       );
 
       // SaveTableInfo — one PT_COST_MULT_VALUE per baseitems row (default 1.0)
@@ -1304,6 +1307,26 @@ export class PartyManager {
   }
 
   /**
+   * A companion leaving the party loses temporary effects. TSL also stores them
+   * as they are now; K1 relies on the save made when the party screen opened.
+   */
+  static #settleLeavingMember(creature: Creature){
+    const npcId = creature.npcId;
+    if(!PartyManager.IsAvailable(npcId)) return;
+    creature.clearAllEffects();
+    if(GameState.GameKey == GameEngineType.TSL){
+      void PartyManager.SavePartyMember(npcId);
+    }
+  }
+
+  /** Solo mode ends when the last companion leaves. */
+  static #endSoloModeWhenAlone(){
+    if(!PartyManager.CurrentMembers.length){
+      GameState.SOLOMODE = false;
+    }
+  }
+
+  /**
    * Remove the NPC by the ID.
    * RemovePartyMember updates the active party list; CurrentMembers (PT_MEMBERS)
    * must stay in sync or GetPartyMemberCount vs IsNPCPartyMember diverge (k_ptar_duelring).
@@ -1325,10 +1348,12 @@ export class PartyManager {
       return false;
     }
 
+    PartyManager.#settleLeavingMember(partyMember);
     partyMember.isPM = false;
     PartyManager.party.splice(pmIndex, 1);
     PartyManager.RemoveCurrentMemberByNPCId(npcId);
     PartyManager.RebuildPortraitOrder();
+    PartyManager.#endSoloModeWhenAlone();
 
     // SetInParty(0) → AI level NORMAL when left in world
     if(leaveInWorld){
@@ -1359,6 +1384,7 @@ export class PartyManager {
     const npcId = creature.npcId;
     const pmIndex = PartyManager.party.indexOf(creature);
     if(pmIndex >= 0){
+      PartyManager.#settleLeavingMember(creature);
       creature.isPM = false;
       PartyManager.party.splice(pmIndex, 1);
       PartyManager.RebuildPortraitOrder();
@@ -1377,6 +1403,7 @@ export class PartyManager {
 
     if(typeof npcId === 'number' && npcId >= 0){
       PartyManager.RemoveCurrentMemberByNPCId(npcId);
+      PartyManager.#endSoloModeWhenAlone();
       if(pmIndex < 0){
         // npcId known but reference wasn't in party — still try id-based party remove
         return PartyManager.RemoveNPCById(npcId, leaveInWorld);
@@ -1982,37 +2009,31 @@ export class PartyManager {
    * (TSL's prologue ending) rebuilds the NPC instead of the player.
    */
   static ResolveSwitchedPlayerFromSave(hasPC: boolean){
-    PartyManager.SwitchedPlayerNPC = -1;
-    if(!hasPC){ return; }
     const saved = PartyManager.ControlledNPC;
-    if(typeof saved === 'number' && saved >= 0 && saved < PartyManager.MaxPartyCount){
-      PartyManager.SwitchedPlayerNPC = saved;
-      PartyManager.ControlledNPC = -1;
-      return;
+    PartyManager.SwitchedPlayerNPC = -1;
+    PartyManager.ControlledNPC = -1;
+    if(!hasPC){ return; }
+    const tag = PartyManager.#templateTag(PartyManager.PlayerTemplate);
+    if(saved >= 0 && saved < PartyManager.MaxPartyCount){
+      // Older saves of ours put a number here when a companion merely led the
+      // party; the saved player is then not that NPC.
+      const npcTag = PartyManager.#templateTag(PartyManager.NPCS[saved]?.template);
+      if(!npcTag || npcTag === tag){
+        PartyManager.SwitchedPlayerNPC = saved;
+        return;
+      }
     }
-    const tag = String(PartyManager.PlayerTemplate?.RootNode?.getFieldByLabel?.('Tag')?.getValue?.() || '').toLowerCase();
     if(!tag){ return; }
     for(let i = 0; i < PartyManager.MaxPartyCount; i++){
-      const template = PartyManager.NPCS[i]?.template;
-      const npcTag = template?.RootNode?.getFieldByLabel?.('Tag')?.getValue?.();
-      if(typeof npcTag === 'string' && npcTag.toLowerCase() === tag){
+      if(PartyManager.#templateTag(PartyManager.NPCS[i]?.template) === tag){
         PartyManager.SwitchedPlayerNPC = i;
         return;
       }
     }
   }
 
-  /**
-   * Apply PT_CONTROLLED_NPC after party spawn (-1 = PC at index 0).
-   */
-  static ApplyControlledNPC(){
-    const idx = PartyManager.ControlledNPC;
-    if(typeof idx !== 'number' || idx < 0){
-      return;
-    }
-    if(idx > 0 && idx < PartyManager.party.length){
-      PartyManager.SwitchLeaderAtIndex(idx);
-    }
+  static #templateTag(template: GFFObject | undefined): string {
+    return String(template?.RootNode?.getFieldByLabel?.('Tag')?.getValue?.() || '').toLowerCase();
   }
 
   /**
@@ -2863,6 +2884,20 @@ export class PartyManager {
     if(npc.template instanceof GFFObject){
       await PartyManager.ExportPartyMemberTemplate(npcId, npc.template);
     }
+  }
+
+  /**
+   * Store every companion who is in the area as they are now. Opening the
+   * party screen does this, so someone sent away keeps their new equipment.
+   */
+  static async SaveSpawnedMembers(){
+    const saves: Promise<void>[] = [];
+    for(let i = 0; i < PartyManager.MaxPartyCount; i++){
+      if(!PartyManager.IsAvailable(i)) continue;
+      if(!PartyManager.GetPartyMemberByNPCId(i) && !PartyManager.findSpawnedNPC(i)) continue;
+      saves.push(PartyManager.SavePartyMember(i));
+    }
+    await Promise.all(saves);
   }
 
   /**

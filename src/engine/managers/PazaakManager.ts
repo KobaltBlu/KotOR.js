@@ -298,17 +298,6 @@ export class PazaakManager {
    */
   static Initialize(){
     console.log(`PazaakManager: Initializing`);
-    /**
-     * Pazaak Cards — indices 0.. MAX_CARDS-1 (TSL includes gold 18..22).
-     * - index 0-4: start with 2 cards
-     * - remaining: 0
-     */
-    for(let i = 0; i < PazaakCards.MAX_CARDS; i++){
-      this.Cards.set(i, {
-        card: i,
-        count: (i < 5) ? 2 : 0
-      });
-    }
 
     /**
      * Pazaak Side Deck
@@ -319,15 +308,28 @@ export class PazaakManager {
       this.Tables[0].sideDeck.set(i, PazaakCards.INVALID);
     }
 
-    /**
-     * Pazaak Player Side Deck
-     */
+    this.Won = false;
+    this.Actions = [];
+  }
+
+  /**
+   * The cards and side deck of a new game: K1 gives two each of the first five
+   * cards, TSL one each of the first ten. No side deck is picked yet. The
+   * party table reset calls this, once the game being played is known.
+   */
+  static ResetCollection(){
+    const isTSL = GameState.GameKey == GameEngineType.TSL;
+    const kinds = isTSL ? 10 : 5;
+    const copies = isTSL ? 1 : 2;
+    for(let i = 0; i < PazaakCards.MAX_CARDS; i++){
+      this.Cards.set(i, {
+        card: i,
+        count: (i < kinds) ? copies : 0
+      });
+    }
     for(let i = 0; i < PazaakSideDeckSlots.MAX_SLOTS; i++){
       this.PlayerSideDeck.set(i, PazaakCards.INVALID);
     }
-
-    this.Won = false;
-    this.Actions = [];
   }
 
   static StartGame(){

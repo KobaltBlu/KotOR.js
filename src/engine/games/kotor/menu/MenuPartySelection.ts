@@ -231,6 +231,8 @@ export class MenuPartySelection extends GameMenu {
 
   async show() {
     super.show();
+    // Before anyone is swapped out, so they come back as they are now.
+    void GameState.PartyManager.SaveSpawnedMembers().catch((e) => console.error(e));
     const hasForced = this.forceNPC1 > -1 || this.forceNPC2 > -1;
     this.initSlotState(hasForced);
     this.updateCanModify();
@@ -298,7 +300,7 @@ export class MenuPartySelection extends GameMenu {
    */
   protected canOpen(requireAccept: boolean): boolean {
     if(!requireAccept && this.readOnlyWhenUnescapable) return true;
-    if(GameState.PartyManager.ControlledNPC !== -1) return false;
+    if((GameState.PartyManager.SwitchedPlayerNPC ?? -1) !== -1) return false;
     if(requireAccept) return true;
     return !GameState.module?.area?.unescapable;
   }

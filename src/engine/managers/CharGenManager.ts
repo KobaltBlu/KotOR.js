@@ -187,6 +187,7 @@ export class CharGenManager {
     }
 
     GameState.GlobalVariableManager.Init();
+    GameState.PartyManager.ResetForNewGame();
     GameState.PartyManager.PlayerTemplate = creature.save();
     GameState.PartyManager.ActualPlayerTemplate = GameState.PartyManager.PlayerTemplate;
     GameState.PartyManager.AddPortraitToOrder(creature.getPortraitResRef());
