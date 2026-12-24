@@ -33,4 +33,12 @@ export class NWScriptStackVariable {
     }
   }
 
+  /** A separate cell holding the same value, so that changing one leaves the other alone. */
+  clone(): NWScriptStackVariable {
+    const copy: NWScriptStackVariable = Object.create(NWScriptStackVariable.prototype);
+    copy.value = this.value;
+    copy.type = this.type;
+    return copy;
+  }
+
 }

@@ -36,7 +36,7 @@ export class EventPlayAnimation extends GameEvent {
 
   saveEventData(){
     let struct = new GFFStruct(0x3333);
-    struct.addField( new GFFField(GFFDataType.DWORD, 'Value' ) ).setValue(this.value);
+    struct.addField( new GFFField(GFFDataType.INT, 'Value' ) ).setValue(this.value);
     return struct;
   }
 
@@ -47,7 +47,7 @@ export class EventPlayAnimation extends GameEvent {
     struct.addField( new GFFField(GFFDataType.DWORD, 'Day') ).setValue(this.day);
     let eventData = struct.addField( new GFFField(GFFDataType.STRUCT, 'EventData') );
         eventData.addChildStruct( this.saveEventData() );
-    struct.addField( new GFFField(GFFDataType.DWORD, 'EventId') ).setValue(this.id);
+    struct.addField( new GFFField(GFFDataType.DWORD, 'EventId') ).setValue(this.type);
     struct.addField( new GFFField(GFFDataType.DWORD, 'ObjectId') ).setValue( this.exportObjectId() );
     struct.addField( new GFFField(GFFDataType.DWORD, 'Time') ).setValue(this.time);
 

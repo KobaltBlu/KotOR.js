@@ -62,4 +62,17 @@ describe('CALL_STORE_STATE', () => {
     }
     expect(new Set(sizes)).toEqual(new Set([5]));
   });
+
+  it('gives the deferred block its own cells, so a loop counter keeps its value', () => {
+    const script = makeScript([7], [0]);
+    const deferred = [0, 1, 2].map(() => {
+      const next = storeState(script, 4, 4);
+      // nCount++ in the running script
+      script.stack.getAtPointer(-4).value++;
+      return next;
+    });
+
+    expect(deferred.map((d) => d.stack.getAtPointer(-4).value)).toEqual([0, 1, 2]);
+    expect(script.stack.getAtPointer(-4).value).toBe(3);
+  });
 });

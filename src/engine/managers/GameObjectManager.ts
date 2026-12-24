@@ -126,10 +126,6 @@ export class GameObjectManager {
     if(id == GameObjectConstant.OBJECT_INVALID)
       return undefined;
 
-    // MG StackPushObject uses mgo_index; 0xff = empty / invalid for MG.
-    if(id === MiniGameObjectArray.INVALID_INDEX)
-      return undefined;
-
     if(typeof id === 'object' && id != null){
       return id;
     }
@@ -147,6 +143,8 @@ export class GameObjectManager {
       return obj;
     }
 
+    // 0xff is the empty minigame slot, so it finds nothing here. In an area it is an
+    // ordinary object id, found above.
     // SWMG_* StackPopObject → GetMiniGameObject(mgo_index).
     if(typeof id === 'number' && id >= 0 && id < MiniGameObjectArray.CAPACITY){
       return MiniGameObjectArray.get(id);

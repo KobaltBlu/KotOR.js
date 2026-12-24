@@ -55,6 +55,8 @@ export class EventTimedEvent extends GameEvent {
       let stackStruct = struct.getFieldByLabel('Stack').getChildStructs()[0];
       this.script.stack = GameState.NWScript.NWScriptStack.FromActionStruct(stackStruct);
       this.offset = struct.getFieldByLabel('InstructionPtr').getValue();
+      // Kept on the script too, so an event that is still waiting can be saved again
+      this.script.offset = this.script.address = this.offset;
     }
   }
 
@@ -71,8 +73,10 @@ export class EventTimedEvent extends GameEvent {
     struct.addField( new GFFField(GFFDataType.DWORD, 'CallerId') ).setValue( this.exportCallerId() );
     struct.addField( new GFFField(GFFDataType.DWORD, 'Day') ).setValue(this.day);
     let eventData = struct.addField( new GFFField(GFFDataType.STRUCT, 'EventData') );
-    eventData.addChildStruct( this.script.saveEventSituation() );
-    struct.addField( new GFFField(GFFDataType.DWORD, 'EventId') ).setValue(this.id);
+    const situation = this.script.saveEventSituation();
+    situation.setType(0x7777);
+    eventData.addChildStruct( situation );
+    struct.addField( new GFFField(GFFDataType.DWORD, 'EventId') ).setValue(this.type);
     struct.addField( new GFFField(GFFDataType.DWORD, 'ObjectId') ).setValue( this.exportObjectId() );
     struct.addField( new GFFField(GFFDataType.DWORD, 'Time') ).setValue(this.time);
 

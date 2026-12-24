@@ -21,24 +21,24 @@ export class NWScriptEventFactory {
     if(struct instanceof GFFStruct){
       let event: NWScriptEvent = undefined as any;
 
-      let eType = struct.getFieldByLabel('EventType').getValue();
+      let eType = struct.getFieldByLabel('EventType')?.getValue();
 
       let intList: number[] = [];
       let floatList: number[] = [];
       let stringList: string[] = [];
       let objectList: number[] = [];
 
-      let tmpList = struct.getFieldByLabel('IntList').getChildStructs();
+      let tmpList = struct.getFieldByLabel('IntList')?.getChildStructs() ?? [];
       for(let i = 0, len = tmpList.length; i < len; i++){
         intList[i] = tmpList[i].getFieldByLabel('Parameter').getValue();
       }
 
-      tmpList = struct.getFieldByLabel('FloatList').getChildStructs();
+      tmpList = struct.getFieldByLabel('FloatList')?.getChildStructs() ?? [];
       for(let i = 0, len = tmpList.length; i < len; i++){
         floatList[i] = tmpList[i].getFieldByLabel('Parameter').getValue();
       }
 
-      tmpList = struct.getFieldByLabel('StringList').getChildStructs();
+      tmpList = struct.getFieldByLabel('StringList')?.getChildStructs() ?? [];
       for(let i = 0, len = tmpList.length; i < len; i++){
         stringList[i] = tmpList[i].getFieldByLabel('Parameter').getValue();
       }
@@ -71,9 +71,6 @@ export class NWScriptEventFactory {
         event.setFloatList(floatList);
         event.setStringList(stringList);
         event.setObjectList(objectList);
-        console.log('NWScriptEvent', event, struct);
-      }else{
-        console.log('NWScriptEvent', event, struct);
       }
 
       return event;

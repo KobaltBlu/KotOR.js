@@ -189,7 +189,7 @@ export class EventBroadcastSafeProjectile extends GameEvent {
     data.addField(new GFFField(GFFDataType.FLOAT, 'DestZ')).setValue(this.destination.z);
     data.addField(new GFFField(GFFDataType.BYTE, 'AlreadySpawned')).setValue(this.alreadySpawned ? 1 : 0);
     eventData.addChildStruct(data);
-    struct.addField(new GFFField(GFFDataType.DWORD, 'EventId')).setValue(this.id);
+    struct.addField(new GFFField(GFFDataType.DWORD, 'EventId')).setValue(this.type);
     struct.addField(new GFFField(GFFDataType.DWORD, 'ObjectId')).setValue(this.exportObjectId());
     struct.addField(new GFFField(GFFDataType.DWORD, 'Time')).setValue(this.time);
 

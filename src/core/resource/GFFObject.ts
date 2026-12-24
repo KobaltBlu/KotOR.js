@@ -1,3 +1,4 @@
+import { sameGFFLabel } from "@core/resource/gffLabel";
 import { BinaryReader } from "@core/binary/BinaryReader";
 import { BinaryWriter } from "@core/binary/BinaryWriter";
 import { GFFDataType } from "@core/enums/resource/GFFDataType";
@@ -485,7 +486,7 @@ export class GFFObject {
 
     for(let i = 0; i < Fields.length; i++){
       let field = Fields[i];
-      if (field.label == Label){
+      if (sameGFFLabel(field.label, Label)){
         return field;
       }
 

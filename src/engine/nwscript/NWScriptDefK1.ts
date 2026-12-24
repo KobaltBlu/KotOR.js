@@ -2057,7 +2057,7 @@ NWScriptDefK1.Actions = {
       queued.setObject(target);
       queued.setEvent(event);
       // Mark module-level so execute can run module scripts
-      (queued as any)._signalModule = isModuleTarget;
+      queued.signalModule = isModuleTarget;
       const tm = mod.timeManager;
       queued.setDay(tm?.pauseDay ?? 0);
       queued.setTime(tm?.pauseTime ?? 0);

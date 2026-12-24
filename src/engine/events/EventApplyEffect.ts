@@ -67,7 +67,7 @@ export class EventApplyEffect extends GameEvent {
       effectStruct.setType(0x1111);
       eventData.addChildStruct( effectStruct );
     }
-    struct.addField( new GFFField(GFFDataType.DWORD, 'EventId') ).setValue(this.id);
+    struct.addField( new GFFField(GFFDataType.DWORD, 'EventId') ).setValue(this.type);
     struct.addField( new GFFField(GFFDataType.DWORD, 'ObjectId') ).setValue( this.exportObjectId() );
     struct.addField( new GFFField(GFFDataType.DWORD, 'Time') ).setValue(this.time);
 
