@@ -7,6 +7,8 @@ import { GFFField } from "@core/resource/GFFField";
 import { GFFStruct } from "@core/resource/GFFStruct";
 // import { TalentFeat, TalentSkill, TalentSpell } from "@engine/talents";
 import { NWScriptEventFactory } from "@engine/nwscript/events/NWScriptEventFactory";
+import { TalentObjectType } from "@engine/enums/engine/TalentObjectType";
+import type { TalentObject } from "@engine/talents/TalentObject";
 import { NWScriptStackVariable } from "@engine/nwscript/NWScriptStackVariable";
 
 const STACK_PACKET_CONSTANTS = {
@@ -103,11 +105,20 @@ export class NWScriptStack {
   }
 
   copyAtBasePointer(index = -4, copyLength = 4){
-    return this.stack.slice((this.basePointer + index) / 4, ((this.basePointer + index) / 4) + (copyLength / 4));
+    return this.stack.slice((this.basePointer + index) / 4, ((this.basePointer + index) / 4) + (copyLength / 4)).map((cell) => cell.clone());
   }
 
   copyAtPointer(index = -4, copyLength = 4){
-    return this.stack.slice((this.pointer + index) / 4, ((this.pointer + index) / 4) + (copyLength / 4));
+    return this.stack.slice((this.pointer + index) / 4, ((this.pointer + index) / 4) + (copyLength / 4)).map((cell) => cell.clone());
+  }
+
+  /** Copy the top `copyLength` bytes over the cells starting at `index`, as separate cells. */
+  copyTopTo(index: number, copyLength = 4){
+    const top = this.pointer / 4;
+    const cells = this.stack.slice(top - (copyLength / 4), top);
+    for(let i = 0; i < cells.length; i++){
+      this.stack[index + i] = cells[i].clone();
+    }
   }
 
   replace(index = -4, data?: any){
@@ -236,7 +247,9 @@ export class NWScriptStack {
         elementStruct.addField( new GFFField(GFFDataType.CHAR, 'Type') ).setValue( element.type );
         switch(element.type){
           case NWScriptDataType.OBJECT:
-            elementStruct.addField( new GFFField(GFFDataType.DWORD, 'Value') ).setValue( typeof element.value === 'object' ? element.value.id : 2130706432 );
+            elementStruct.addField( new GFFField(GFFDataType.DWORD, 'Value') ).setValue(
+              typeof element.value === 'number' ? element.value : element.value?.id ?? 2130706432
+            );
           break;
           case NWScriptDataType.INTEGER:
             elementStruct.addField( new GFFField(GFFDataType.INT, 'Value') ).setValue( element.value );
@@ -248,13 +261,62 @@ export class NWScriptStack {
             elementStruct.addField( new GFFField(GFFDataType.CEXOSTRING, 'Value') ).setValue( element.value );
           break;
           case NWScriptDataType.EFFECT:
-            let gameDefinedStruct = new GFFStruct(0);
-          break;
+          case NWScriptDataType.EVENT:
+          case NWScriptDataType.LOCATION:
+          case NWScriptDataType.TALENT: {
+            const gameStruct = NWScriptStack.GameDefinedToStruct(element);
+            if(gameStruct){
+              // Struct id: 0 effect, 1 event, 2 location, 3 talent
+              gameStruct.setType(element.type - NWScriptDataType.EFFECT);
+              elementStruct.addField( new GFFField(GFFDataType.STRUCT, 'GameDefinedStrct') ).addChildStruct(gameStruct);
+            }
+          } break;
         }
         stack.addChildStruct(elementStruct);
       }
     }
   
+    return struct;
+  }
+
+  static GameDefinedToStruct( element: NWScriptStackVariable ): GFFStruct | undefined {
+    if(!element.value){ return undefined; }
+    switch(element.type){
+      case NWScriptDataType.EFFECT:
+      case NWScriptDataType.EVENT:
+        return element.value.save();
+      case NWScriptDataType.LOCATION:
+        return NWScriptStack.LocationToStruct(element.value);
+      case NWScriptDataType.TALENT:
+        return NWScriptStack.TalentToStruct(element.value);
+    }
+    return undefined;
+  }
+
+  static LocationToStruct( location: EngineLocation ): GFFStruct {
+    const struct = new GFFStruct(2);
+    struct.addField( new GFFField(GFFDataType.FLOAT, 'OrientationX') ).setValue(location.rotation.x);
+    struct.addField( new GFFField(GFFDataType.FLOAT, 'OrientationY') ).setValue(location.rotation.y);
+    struct.addField( new GFFField(GFFDataType.FLOAT, 'OrientationZ') ).setValue(location.rotation.z);
+    struct.addField( new GFFField(GFFDataType.FLOAT, 'PositionX') ).setValue(location.position.x);
+    struct.addField( new GFFField(GFFDataType.FLOAT, 'PositionY') ).setValue(location.position.y);
+    struct.addField( new GFFField(GFFDataType.FLOAT, 'PositionZ') ).setValue(location.position.z);
+    return struct;
+  }
+
+  static TalentToStruct( talent: TalentObject ): GFFStruct {
+    let talentType = 0;
+    if(talent.objectType & TalentObjectType.TalentFeat) talentType = 1;
+    else if(talent.objectType & TalentObjectType.TalentSkill) talentType = 2;
+
+    const struct = new GFFStruct(3);
+    struct.addField( new GFFField(GFFDataType.INT, 'ID') ).setValue(talent.id);
+    struct.addField( new GFFField(GFFDataType.INT, 'Type') ).setValue(talentType);
+    struct.addField( new GFFField(GFFDataType.BYTE, 'MultiClass') ).setValue(0);
+    struct.addField( new GFFField(GFFDataType.DWORD, 'Item') ).setValue(talent.item?.id ?? 2130706432);
+    struct.addField( new GFFField(GFFDataType.INT, 'ItemPropertyIndex') ).setValue(talent.itemPropertyIndex ?? -1);
+    struct.addField( new GFFField(GFFDataType.BYTE, 'CasterLevel') ).setValue(talent.casterLevel || 0);
+    struct.addField( new GFFField(GFFDataType.BYTE, 'MetaType') ).setValue(talent.metaMagic || 0);
     return struct;
   }
 
@@ -316,6 +378,10 @@ export class NWScriptStack {
             break;
           }
   
+        }else{
+          // Saves made by earlier versions left these values out. The slot is kept, so the ones
+          // after it stay where the script expects them.
+          stack.stack.push( new NWScriptStackVariable({ value: undefined, type: stackElement.getFieldByLabel('Type')?.getValue() }));
         }
   
       }
@@ -327,7 +393,7 @@ export class NWScriptStack {
   
   static TalentFromStruct = function( struct: GFFStruct ){
     let talentType = struct.getFieldByLabel('Type').getValue();
-    let talent = undefined;
+    let talent: TalentObject | undefined = undefined;
     switch(talentType){
       case 0:
         talent = new GameState.TalentSpell(struct.getFieldByLabel('ID').getValue());
@@ -340,10 +406,12 @@ export class NWScriptStack {
       break;
     }
   
-    talent.setItem( GameState.GameObjectManager.GetObjectById( struct.getFieldByLabel('Item').getValue() ) );
-    talent.setItemPropertyIndex( struct.getFieldByLabel('ItemPropertyIndex').getValue() );
-    talent.setCasterLevel( struct.getFieldByLabel('CasterLevel').getValue() );
-    talent.setMetaType( struct.getFieldByLabel('MetaType').getValue() );
+    if(!talent){ return undefined; }
+
+    talent.setItem( GameState.GameObjectManager.GetObjectById( struct.getFieldByLabel('Item')?.getValue() ?? 0 ) );
+    talent.setItemPropertyIndex( struct.getFieldByLabel('ItemPropertyIndex')?.getValue() ?? 0 );
+    talent.setCasterLevel( struct.getFieldByLabel('CasterLevel')?.getValue() ?? 0 );
+    talent.setMetaType( struct.getFieldByLabel('MetaType')?.getValue() ?? 0 );
   
     return talent;
   }
@@ -361,7 +429,6 @@ export class NWScriptStack {
   
   static EventFromStruct = function( struct: GFFStruct ){
     let event = NWScriptEventFactory.EventFromStruct(struct);
-    console.log('EventFromStruct', event, struct);
     return event;
   }
   

@@ -2,6 +2,7 @@ import { GameEvent } from "@engine/events/GameEvent";
 import { GameEventType } from "@core/enums/events/GameEventType";
 import { GFFDataType } from "@core/enums/resource/GFFDataType";
 import type { NWScriptEvent } from "@engine/nwscript/events/NWScriptEvent";
+import { NWScriptEventFactory } from "@engine/nwscript/events/NWScriptEventFactory";
 import { GFFField } from "@core/resource/GFFField";
 import { GFFStruct } from "@core/resource/GFFStruct";
 import type { GameObject } from "@engine/module/game-object/GameObject";
@@ -37,6 +38,8 @@ export class EventSignalEvent extends GameEvent {
   eventType: number;
   /** Integer data of an engine event, saved with it. */
   ints: number[] = [];
+  /** Set when the module itself is signalled, so its scripts run instead of the object's. */
+  signalModule: boolean = false;
   constructor(){
     super();
 
@@ -55,7 +58,17 @@ export class EventSignalEvent extends GameEvent {
 
   eventDataFromStruct(struct: GFFStruct){
     if(struct instanceof GFFStruct){
-      this.eventType = struct.getFieldByLabel('EventType').getValue();
+      this.eventType = struct.getFieldByLabel('EventType')?.getValue();
+      const scriptEvent = NWScriptEventFactory.EventFromStruct(struct);
+      if(scriptEvent){
+        this.event = scriptEvent;
+        // The module has no object of its own, so its events are saved with object id 0
+        if((this.objectId | 0) === 0 && GameState.module?.area){
+          this.signalModule = true;
+          this.setObject(GameState.module.area as any);
+        }
+        return;
+      }
       const intList = struct.getFieldByLabel('IntList');
       this.ints = (intList?.getChildStructs() ?? []).map(
         (entry) => entry.getFieldByLabel('Parameter')?.getValue() | 0
@@ -68,7 +81,7 @@ export class EventSignalEvent extends GameEvent {
     // NWScript SignalEvent path — queued EventSignalEvent carries an NWScriptEvent
     if(this.event){
       const mod = GameState.module;
-      if((this as any)._signalModule && mod){
+      if(this.signalModule && mod){
         if(this.event.type === NWScriptEventType.EventUserDefined){
           const onUserDefined = mod.scripts[ScriptHook.ModuleOnUserDefined];
           if(onUserDefined){
@@ -281,10 +294,10 @@ export class EventSignalEvent extends GameEvent {
       let eStruct = this.event.save();
       eStruct.setType(0x4444);
       eventData.addChildStruct( eStruct );
-    }else if(this.ints.length){
+    }else{
       const eStruct = new GFFStruct( 0x4444 );
-      eStruct.addField( new GFFField(GFFDataType.WORD, 'EventType') ).setValue(this.eventType);
-      const intList = eStruct.addField( new GFFField(GFFDataType.LIST, 'IntList') );
+      eStruct.addField( new GFFField(GFFDataType.WORD, 'EventType') ).setValue(this.eventType ?? 0);
+      const intList = this.ints.length ? eStruct.addField( new GFFField(GFFDataType.LIST, 'IntList') ) : undefined;
       for(let i = 0; i < this.ints.length; i++){
         const entry = new GFFStruct( 0x69 );
         entry.addField( new GFFField(GFFDataType.INT, 'Parameter') ).setValue(this.ints[i] | 0);
@@ -292,8 +305,8 @@ export class EventSignalEvent extends GameEvent {
       }
       eventData.addChildStruct( eStruct );
     }
-    struct.addField( new GFFField(GFFDataType.DWORD, 'EventId') ).setValue(this.id);
-    struct.addField( new GFFField(GFFDataType.DWORD, 'ObjectId') ).setValue( this.exportObjectId() );
+    struct.addField( new GFFField(GFFDataType.DWORD, 'EventId') ).setValue(this.type);
+    struct.addField( new GFFField(GFFDataType.DWORD, 'ObjectId') ).setValue( this.signalModule ? 0 : this.exportObjectId() );
     struct.addField( new GFFField(GFFDataType.DWORD, 'Time') ).setValue(this.time);
 
     return struct;

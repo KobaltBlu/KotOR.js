@@ -233,22 +233,22 @@ export class GameEffectFactory {
     let stringList: string[] = [];
     let objectList: number[] = [];
 
-    let tmpList = struct.getFieldByLabel('IntList').getChildStructs();
+    let tmpList = struct.getFieldByLabel('IntList')?.getChildStructs() ?? [];
     for(let i = 0, len = tmpList.length; i < len; i++){
       intList[i] = tmpList[i].getFieldByLabel('Value').getValue();
     }
 
-    tmpList = struct.getFieldByLabel('FloatList').getChildStructs();
+    tmpList = struct.getFieldByLabel('FloatList')?.getChildStructs() ?? [];
     for(let i = 0, len = tmpList.length; i < len; i++){
       floatList[i] = tmpList[i].getFieldByLabel('Value').getValue();
     }
 
-    tmpList = struct.getFieldByLabel('StringList').getChildStructs();
+    tmpList = struct.getFieldByLabel('StringList')?.getChildStructs() ?? [];
     for(let i = 0, len = tmpList.length; i < len; i++){
       stringList[i] = tmpList[i].getFieldByLabel('Value').getValue();
     }
 
-    tmpList = struct.getFieldByLabel('ObjectList').getChildStructs();
+    tmpList = struct.getFieldByLabel('ObjectList')?.getChildStructs() ?? [];
     for(let i = 0, len = tmpList.length; i < len; i++){
       objectList[i] = tmpList[i].getFieldByLabel('Value').getValue();
     }

@@ -1,3 +1,4 @@
+import { sameGFFLabel } from "@core/resource/gffLabel";
 import { GFFField } from "@core/resource/GFFField";
 import type { IGFFStructJSON } from "@core/interface/resource/IGFFStructJSON";
 import { GFFDataType } from "@core/enums/resource/GFFDataType";
@@ -260,7 +261,7 @@ export class GFFStruct {
     let field;
     for(let i = 0, len = this.fields.length; i < len; i++){
       field = this.fields[i];
-      if(field.label == label){
+      if(sameGFFLabel(field.label, label)){
         this.fields.splice(i, 1);
         return true;
       }
@@ -335,7 +336,7 @@ export class GFFStruct {
 
     for(let i = 0; i < this.fields.length; i++){
       const field = this.fields[i];
-      if (field.label == Label){
+      if (sameGFFLabel(field.label, Label)){
         return field;
       }
 
@@ -403,7 +404,7 @@ export class GFFStruct {
   hasField(Label: string){
     for(let i = 0; i < this.fields.length; i++){
       const field = this.fields[i];
-      if (field.label == Label)
+      if (sameGFFLabel(field.label, Label))
         return true;
     }
     return false;

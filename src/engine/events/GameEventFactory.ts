@@ -67,6 +67,22 @@ export class GameEventFactory {
   static EventAreaTransition: typeof EventAreaTransition = EventAreaTransition;
   static EventControllerRumble: typeof EventControllerRumble = EventControllerRumble;
 
+  /**
+   * Saves made by earlier versions stored every event as type 0. The type can still be told from
+   * the event's data; events saved without any data can't be told apart and are dropped.
+   */
+  static TypeFromEventData( eventData?: GFFStruct ): GameEventType {
+    if(!eventData){ return 0 as GameEventType; }
+    if(eventData.hasField('InstructionPtr')) return GameEventType.EventTimedEvent;
+    if(eventData.hasField('ImpactScript')) return GameEventType.EventSpellImpact;
+    if(eventData.hasField('FlightMs')) return GameEventType.EventBroadcastSafeProjectile;
+    if(eventData.hasField('BodyBagId')) return GameEventType.EventSpawnBodyBag;
+    if(eventData.hasField('SummonId')) return GameEventType.EventSummonCreature;
+    if(eventData.hasField('EventType')) return GameEventType.EventSignalEvent;
+    if(eventData.hasField('ExpireDay')) return GameEventType.EventApplyEffect;
+    return 0 as GameEventType;
+  }
+
   static EventFromStruct( struct: GFFStruct ): GameEvent {
     if(!struct){ return undefined as any; }
     let event: GameEvent = undefined as any;
@@ -81,6 +97,10 @@ export class GameEventFactory {
     let eventData: GFFStruct = undefined as any;
     if(eventDataField){
       eventData = eventDataField.getChildStructs()[0];
+    }
+
+    if(!eType){
+      eType = GameEventFactory.TypeFromEventData(eventData);
     }
 
     //Initialize the event object based on the type

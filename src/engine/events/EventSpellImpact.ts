@@ -43,10 +43,13 @@ export class EventSpellImpact extends GameEvent {
       return f ? String(f.getValue() ?? '') : '';
     };
     this.spellId = num('SpellId', -1);
-    this.impactScript = str('ImpactScript');
+    this.impactScript = str('Script') || str('ImpactScript');
     this.targetId = num('TargetId', GameObjectConstant.OBJECT_INVALID);
     this.itemId = num('ItemId', GameObjectConstant.OBJECT_INVALID);
-    this.impactPosition.set(num('PosX'), num('PosY'), num('PosZ'));
+    // Saves made before the field names matched the original games use PosX/PosY/PosZ
+    this.impactPosition.set(
+      num('TargetPosX', num('PosX')), num('TargetPosY', num('PosY')), num('TargetPosZ', num('PosZ'))
+    );
   }
 
   execute(){
@@ -90,16 +93,18 @@ export class EventSpellImpact extends GameEvent {
     struct.addField(new GFFField(GFFDataType.DWORD, 'CallerId')).setValue(this.exportCallerId());
     struct.addField(new GFFField(GFFDataType.DWORD, 'Day')).setValue(this.day);
     const eventData = struct.addField(new GFFField(GFFDataType.STRUCT, 'EventData'));
-    const data = new GFFStruct(0);
+    const data = new GFFStruct(0x6666);
     data.addField(new GFFField(GFFDataType.INT, 'SpellId')).setValue(this.spellId);
-    data.addField(new GFFField(GFFDataType.CEXOSTRING, 'ImpactScript')).setValue(this.impactScript);
+    data.addField(new GFFField(GFFDataType.DWORD, 'CasterId')).setValue(this.exportCallerId());
     data.addField(new GFFField(GFFDataType.DWORD, 'TargetId')).setValue(this.targetId);
+    data.addField(new GFFField(GFFDataType.DWORD, 'AreaId')).setValue(GameState.module?.area?.id ?? GameObjectConstant.OBJECT_INVALID);
     data.addField(new GFFField(GFFDataType.DWORD, 'ItemId')).setValue(this.itemId);
-    data.addField(new GFFField(GFFDataType.FLOAT, 'PosX')).setValue(this.impactPosition.x);
-    data.addField(new GFFField(GFFDataType.FLOAT, 'PosY')).setValue(this.impactPosition.y);
-    data.addField(new GFFField(GFFDataType.FLOAT, 'PosZ')).setValue(this.impactPosition.z);
+    data.addField(new GFFField(GFFDataType.CEXOSTRING, 'Script')).setValue(this.impactScript);
+    data.addField(new GFFField(GFFDataType.FLOAT, 'TargetPosX')).setValue(this.impactPosition.x);
+    data.addField(new GFFField(GFFDataType.FLOAT, 'TargetPosY')).setValue(this.impactPosition.y);
+    data.addField(new GFFField(GFFDataType.FLOAT, 'TargetPosZ')).setValue(this.impactPosition.z);
     eventData.addChildStruct(data);
-    struct.addField(new GFFField(GFFDataType.DWORD, 'EventId')).setValue(this.id);
+    struct.addField(new GFFField(GFFDataType.DWORD, 'EventId')).setValue(this.type);
     struct.addField(new GFFField(GFFDataType.DWORD, 'ObjectId')).setValue(this.exportObjectId());
     struct.addField(new GFFField(GFFDataType.DWORD, 'Time')).setValue(this.time);
     return struct;

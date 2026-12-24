@@ -76,7 +76,7 @@ export class EventSummonCreature extends GameEvent {
     struct.addField( new GFFField(GFFDataType.DWORD, 'Day') ).setValue(this.day);
     const eventData = struct.addField( new GFFField(GFFDataType.STRUCT, 'EventData') );
     eventData.addChildStruct( this.saveEventData() );
-    struct.addField( new GFFField(GFFDataType.DWORD, 'EventId') ).setValue(this.id);
+    struct.addField( new GFFField(GFFDataType.DWORD, 'EventId') ).setValue(this.type);
     struct.addField( new GFFField(GFFDataType.DWORD, 'ObjectId') ).setValue( this.exportObjectId() );
     struct.addField( new GFFField(GFFDataType.DWORD, 'Time') ).setValue(this.time);
 

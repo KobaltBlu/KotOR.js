@@ -148,4 +148,12 @@ describe('GameObjectManager carried id reservation', () => {
     GameObjectManager.AddObjectById(area);
     expect(area.id).toBe(0x151);
   });
+
+  test('object id 255 is an ordinary object, and nothing when no object has it', () => {
+    expect(GameObjectManager.GetObjectById(0xff)).toBeUndefined();
+    const leak = makeObj({ id: 0xff, tag: 'gasleak', objectType: GameObjectType.Placeable });
+    GameObjectManager.RegisterObject(leak);
+    expect(GameObjectManager.GetObjectById(0xff)).toBe(leak);
+    expect(GameObjectManager.GetObjectByTag('GasLeak')).toBe(leak);
+  });
 });

@@ -1,3 +1,4 @@
+import { sameGFFLabel } from "@core/resource/gffLabel";
 import { GFFDataType } from "@core/enums/resource/GFFDataType";
 import { CExoLocString } from "@core/resource/CExoLocString";
 import { GFFStruct } from "@core/resource/GFFStruct";
@@ -331,7 +332,7 @@ export class GFFField {
     if(this.childStructs.length){
       for(let i = 0; i < this.childStructs[0].fields.length; i++){
         let field = this.childStructs[0].fields[i];
-        if (field.label == Label){
+        if (sameGFFLabel(field.label, Label)){
           return field;
         }
       }

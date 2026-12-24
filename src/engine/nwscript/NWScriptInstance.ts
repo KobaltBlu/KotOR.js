@@ -575,7 +575,7 @@ export class NWScriptInstance {
 
       this.stack.basePointer = this.globalCache.stack.basePointer;
       this.stack.pointer = this.globalCache.stack.pointer;
-      this.stack.stack = this.globalCache.stack.stack.slice();
+      this.stack.stack = this.globalCache.stack.stack.map((cell: NWScriptStackVariable) => cell.clone());
       
       this.seekTo(this.globalCache.instr.address);
       return this.runScript();

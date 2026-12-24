@@ -136,11 +136,7 @@ function arithmetic(script: NWScriptInstance, instruction: NWScriptInstruction, 
  */
 export const CALL_CPDOWNSP = function( this: NWScriptInstance, instruction: NWScriptInstruction ){
   //Replace the target stack element with the appropriate element relative to the top of the stack
-  this.stack.stack.copyWithin(
-    Math.max((this.stack.pointer + instruction.offset) / 4, 0),
-    (this.stack.pointer - instruction.size)/4,
-    (this.stack.pointer)/4,
-  );
+  this.stack.copyTopTo( Math.max((this.stack.pointer + instruction.offset) / 4, 0), instruction.size );
 }
 
 /**
@@ -1055,10 +1051,7 @@ export const CALL_JNZ = function( this: NWScriptInstance, instruction: NWScriptI
  * @license {@link https://www.gnu.org/licenses/gpl-3.0.txt|GPLv3}
  */
 export const CALL_CPDOWNBP = function( this: NWScriptInstance, instruction: NWScriptInstruction ){
-  this.stack.stack.copyWithin(
-    (this.stack.basePointer + instruction.offset)/4,
-    (this.stack.pointer     - instruction.size)/4,
-  );
+  this.stack.copyTopTo( (this.stack.basePointer + instruction.offset) / 4, instruction.size );
 }
 
 /**
@@ -1172,11 +1165,11 @@ function storeDeferredState(script: NWScriptInstance, instruction: NWScriptInstr
     const spIndex = stack.pointer / 4;
     const globals = stack.stack.slice(Math.max(0, bpIndex - Math.max(0, globalBytes / 4)), bpIndex);
     const locals = stack.stack.slice(Math.max(bpIndex, spIndex - Math.max(0, localBytes / 4)), spIndex);
-    state.script.stack.stack = globals.concat(locals);
+    state.script.stack.stack = globals.concat(locals).map((cell) => cell.clone());
     state.script.stack.basePointer = globals.length * 4;
     state.script.stack.pointer = (globals.length + locals.length) * 4;
   }else{
-    state.script.stack.stack = stack.stack.slice();
+    state.script.stack.stack = stack.stack.map((cell) => cell.clone());
     state.script.stack.basePointer = stack.basePointer;
     state.script.stack.pointer = stack.pointer;
   }
