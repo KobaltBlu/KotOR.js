@@ -1,6 +1,6 @@
 import { BOMBARDMENT_FRAGMENT_SHADER, BOMBARDMENT_QUADS, BOMBARDMENT_VERTEX_SHADER } from "@apps/launcher/scene/bombardmentShader";
 import { FLIGHT_DUST_FRAGMENT_SHADER, FLIGHT_EXHAUST_FRAGMENT_SHADER, FLIGHT_EXHAUST_FRAME, FLIGHT_SHIP_FRAGMENT_SHADER, FLIGHT_VERTEX_SHADER } from "@apps/launcher/scene/flightShader";
-import { LIVING_FRAGMENT_SHADER, PLANET_FRAGMENT_SHADER, PLANET_VERTEX_SHADER } from "@apps/launcher/scene/planetShader";
+import { livingFragmentShader, PLANET_VERTEX_SHADER, planetFragmentShader } from "@apps/launcher/scene/planetShader";
 
 /** Starts building a program. Asking for its result before it is done holds up the page. */
 function startProgram(gl: WebGL2RenderingContext, vertex: string, fragment: string): WebGLProgram | undefined {
@@ -18,98 +18,122 @@ function startProgram(gl: WebGL2RenderingContext, vertex: string, fragment: stri
   return program;
 }
 
+interface ScenePrograms {
+  planet?: WebGLProgram;
+  living?: WebGLProgram;
+  bombardment?: WebGLProgram;
+  flight?: WebGLProgram;
+  exhaust?: WebGLProgram;
+  dust?: WebGLProgram;
+}
+
 /** Where the ship is on the canvas, in canvas pixels. */
 export interface ShipBox { left: number; top: number; width: number; height: number }
 
 /**
- * Draws a planet scene: arrive() for the frames on the way in, then keep() once
+ * Draws a planet scene, once prepare() has built it: arrive() for the frames on the way in, then keep() once
  * and live() for every frame after it. On top of those go bombard() where a ship
  * fires, and fly() where one is on its way.
  */
 export class PlanetRenderer {
-  private planet?: WebGLProgram;
-  private living?: WebGLProgram;
-  private bombardment?: WebGLProgram;
-  private flight?: WebGLProgram;
-  private exhaust?: WebGLProgram;
-  private dust?: WebGLProgram;
+  /** By scene. Each has only the programs it draws with, as building them is what takes time. */
+  private programs: ScenePrograms[] = [];
+  private checked: boolean[] = [];
   private flightPictures?: { ship: WebGLTexture; exhaust: WebGLTexture };
   private behind?: { texture: WebGLTexture; width: number; height: number };
   private framebuffer: WebGLFramebuffer | null = null;
   private pictures: WebGLTexture[] = [];
 
-  private checked = false;
+  constructor(private gl: WebGL2RenderingContext){}
 
-  constructor(private gl: WebGL2RenderingContext){
-    this.planet = startProgram(gl, PLANET_VERTEX_SHADER, PLANET_FRAGMENT_SHADER);
-    this.living = startProgram(gl, PLANET_VERTEX_SHADER, LIVING_FRAGMENT_SHADER);
-    this.bombardment = startProgram(gl, BOMBARDMENT_VERTEX_SHADER, BOMBARDMENT_FRAGMENT_SHADER);
-    this.flight = startProgram(gl, FLIGHT_VERTEX_SHADER, FLIGHT_SHIP_FRAGMENT_SHADER);
-    this.exhaust = startProgram(gl, FLIGHT_VERTEX_SHADER, FLIGHT_EXHAUST_FRAGMENT_SHADER);
-    this.dust = startProgram(gl, PLANET_VERTEX_SHADER, FLIGHT_DUST_FRAGMENT_SHADER);
+  /** Starts building a scene's programs, unless that was done before. */
+  prepare(scene: number){
+    if(this.programs[scene]) return;
+    const gl = this.gl;
+    const programs: ScenePrograms = {
+      planet: startProgram(gl, PLANET_VERTEX_SHADER, planetFragmentShader(scene)),
+      living: startProgram(gl, PLANET_VERTEX_SHADER, livingFragmentShader(scene)),
+    };
+    if(scene === 0){
+      programs.bombardment = startProgram(gl, BOMBARDMENT_VERTEX_SHADER, BOMBARDMENT_FRAGMENT_SHADER);
+    }else{
+      programs.flight = startProgram(gl, FLIGHT_VERTEX_SHADER, FLIGHT_SHIP_FRAGMENT_SHADER);
+      programs.exhaust = startProgram(gl, FLIGHT_VERTEX_SHADER, FLIGHT_EXHAUST_FRAGMENT_SHADER);
+      programs.dust = startProgram(gl, PLANET_VERTEX_SHADER, FLIGHT_DUST_FRAGMENT_SHADER);
+    }
+    this.programs[scene] = programs;
   }
 
-  /** False while the programs are still being built; nothing can be drawn until then. */
-  isReady(): boolean {
-    if(this.checked) return true;
+  /** False while the scene's programs are still being built; it can't be drawn until then. */
+  isReady(scene: number): boolean {
+    if(this.checked[scene]) return true;
+    const programs = this.programs[scene];
+    if(!programs) return false;
     const gl = this.gl;
     const parallel = gl.getExtension('KHR_parallel_shader_compile');
-    const programs = [this.planet, this.living, this.bombardment, this.flight, this.exhaust, this.dust];
-    if(parallel && programs.some((program) => program && !gl.getProgramParameter(program, parallel.COMPLETION_STATUS_KHR))) return false;
-    [this.planet, this.living, this.bombardment, this.flight, this.exhaust, this.dust] = programs.map((program) => {
-      if(!program || gl.getProgramParameter(program, gl.LINK_STATUS)) return program;
-      if(!gl.isContextLost()) console.error('PlanetScene', gl.getProgramInfoLog(program));
-      return undefined;
-    });
-    this.checked = true;
+    if(parallel && Object.values(programs).some((program) => program && !gl.getProgramParameter(program, parallel.COMPLETION_STATUS_KHR))) return false;
+    for(const name of Object.keys(programs) as (keyof ScenePrograms)[]){
+      const program = programs[name];
+      if(!program || gl.getProgramParameter(program, gl.LINK_STATUS)) continue;
+      if(!gl.isContextLost()) console.error('PlanetScene', name, gl.getProgramInfoLog(program));
+      programs[name] = undefined;
+    }
+    this.checked[scene] = true;
     return true;
   }
 
+  /** Whether a scene that is ready came out well enough to show. */
+  canDraw(scene: number): boolean {
+    return !!this.programs[scene]?.planet && !!this.programs[scene].living;
+  }
+
   arrive(scene: number, arrival: number){
-    if(!this.planet) return;
+    const planet = this.programs[scene]?.planet;
+    if(!planet) return;
     this.gl.bindFramebuffer(this.gl.FRAMEBUFFER, null);
-    this.drawPlanet(this.planet, scene, arrival, false);
+    this.drawPlanet(planet, arrival, false);
   }
 
   /** Draws the arrived planet at the canvas's size, to be brought to life by live(). */
   keep(scene: number){
     const gl = this.gl;
-    if(!this.planet) return;
+    const planet = this.programs[scene]?.planet;
+    if(!planet) return;
     this.forget();
     this.framebuffer = gl.createFramebuffer();
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.framebuffer);
-    for(const attachment of [gl.COLOR_ATTACHMENT0, gl.COLOR_ATTACHMENT1]){
+    for(const unlit of [false, true]){
       const picture = gl.createTexture()!;
       this.pictures.push(picture);
       gl.bindTexture(gl.TEXTURE_2D, picture);
       gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA8, gl.canvas.width, gl.canvas.height);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
-      gl.framebufferTexture2D(gl.FRAMEBUFFER, attachment, gl.TEXTURE_2D, picture, 0);
+      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, picture, 0);
+      this.drawPlanet(planet, 1, true, unlit);
     }
-    gl.drawBuffers([gl.COLOR_ATTACHMENT0, gl.COLOR_ATTACHMENT1]);
-    this.drawPlanet(this.planet, scene, 1, true);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
   }
 
   live(scene: number, seconds: number){
     const gl = this.gl;
-    if(!this.living || !this.pictures.length) return;
-    gl.useProgram(this.living);
+    const living = this.programs[scene]?.living;
+    if(!living || !this.pictures.length) return;
+    gl.useProgram(living);
     this.pictures.forEach((picture, unit) => {
       gl.activeTexture(gl.TEXTURE0 + unit);
       gl.bindTexture(gl.TEXTURE_2D, picture);
     });
-    gl.uniform1i(gl.getUniformLocation(this.living, 'uLit'), 0);
-    gl.uniform1i(gl.getUniformLocation(this.living, 'uUnlit'), 1);
-    gl.uniform1f(gl.getUniformLocation(this.living, 'uSeconds'), seconds);
-    this.drawScreen(this.living, scene);
+    gl.uniform1i(gl.getUniformLocation(living, 'uLit'), 0);
+    gl.uniform1i(gl.getUniformLocation(living, 'uUnlit'), 1);
+    gl.uniform1f(gl.getUniformLocation(living, 'uSeconds'), seconds);
+    this.drawScreen(living);
   }
 
   /** The ship's fire, `seconds` after its first shot. */
-  bombard(ship: ShipBox, seconds: number){
+  bombard(scene: number, ship: ShipBox, seconds: number){
     const gl = this.gl;
-    const program = this.bombardment;
+    const program = this.programs[scene]?.bombardment;
     if(!program || seconds < 0) return;
     gl.useProgram(program);
     gl.uniform2f(gl.getUniformLocation(program, 'uResolution'), gl.canvas.width, gl.canvas.height);
@@ -127,9 +151,10 @@ export class PlanetRenderer {
   }
 
   /** The ship on its way, turned by `turn` radians, with its engines burning. */
-  fly(ship: ShipBox, turn: number, seconds: number){
+  fly(scene: number, ship: ShipBox, turn: number, seconds: number){
     const gl = this.gl;
-    if(!this.flight || !this.exhaust || !this.flightPictures) return;
+    const { flight, exhaust, dust } = this.programs[scene] ?? {};
+    if(!flight || !exhaust || !this.flightPictures) return;
     const { width, height } = gl.canvas;
     gl.viewport(0, 0, width, height);
 
@@ -145,9 +170,9 @@ export class PlanetRenderer {
       gl.uniform1f(gl.getUniformLocation(program, 'uRoom'), room);
     };
 
-    this.drawDust(ship, seconds, false);
-    use(this.flight, this.flightPictures.ship, [0, 0, 1, 1], 0.35);
-    gl.uniform1f(gl.getUniformLocation(this.flight, 'uSeconds'), seconds);
+    this.drawDust(dust, ship, seconds, false);
+    use(flight, this.flightPictures.ship, [0, 0, 1, 1], 0.35);
+    gl.uniform1f(gl.getUniformLocation(flight, 'uSeconds'), seconds);
     gl.enable(gl.BLEND);
     gl.blendFuncSeparate(gl.ONE, gl.ONE_MINUS_SRC_ALPHA, gl.ZERO, gl.ONE);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
@@ -155,22 +180,22 @@ export class PlanetRenderer {
 
     gl.activeTexture(gl.TEXTURE1);
     this.copyCanvas(width, height);
-    use(this.exhaust, this.flightPictures.exhaust, FLIGHT_EXHAUST_FRAME, 0.25);
-    gl.uniform1i(gl.getUniformLocation(this.exhaust, 'uBehind'), 1);
-    gl.uniform1f(gl.getUniformLocation(this.exhaust, 'uSeconds'), seconds);
+    use(exhaust, this.flightPictures.exhaust, FLIGHT_EXHAUST_FRAME, 0.25);
+    gl.uniform1i(gl.getUniformLocation(exhaust, 'uBehind'), 1);
+    gl.uniform1f(gl.getUniformLocation(exhaust, 'uSeconds'), seconds);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
-    this.drawDust(ship, seconds, true);
+    this.drawDust(dust, ship, seconds, true);
   }
 
   /** The dust rushing past the ship: what is behind it, or what is nearer than it. */
-  private drawDust(ship: ShipBox, seconds: number, near: boolean){
+  private drawDust(dust: WebGLProgram | undefined, ship: ShipBox, seconds: number, near: boolean){
     const gl = this.gl;
-    if(!this.dust) return;
-    gl.useProgram(this.dust);
-    gl.uniform2f(gl.getUniformLocation(this.dust, 'uResolution'), gl.canvas.width, gl.canvas.height);
-    gl.uniform4f(gl.getUniformLocation(this.dust, 'uShip'), ship.left, ship.top, ship.width, ship.height);
-    gl.uniform1f(gl.getUniformLocation(this.dust, 'uSeconds'), seconds);
-    gl.uniform1i(gl.getUniformLocation(this.dust, 'uNear'), near ? 1 : 0);
+    if(!dust) return;
+    gl.useProgram(dust);
+    gl.uniform2f(gl.getUniformLocation(dust, 'uResolution'), gl.canvas.width, gl.canvas.height);
+    gl.uniform4f(gl.getUniformLocation(dust, 'uShip'), ship.left, ship.top, ship.width, ship.height);
+    gl.uniform1f(gl.getUniformLocation(dust, 'uSeconds'), seconds);
+    gl.uniform1i(gl.getUniformLocation(dust, 'uNear'), near ? 1 : 0);
     gl.enable(gl.BLEND);
     gl.blendFuncSeparate(gl.ONE, gl.ONE, gl.ZERO, gl.ONE);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
@@ -216,20 +241,20 @@ export class PlanetRenderer {
     this.framebuffer = null;
   }
 
-  private drawPlanet(program: WebGLProgram, scene: number, arrival: number, keep: boolean){
+  private drawPlanet(program: WebGLProgram, arrival: number, keep: boolean, unlit = false){
     const gl = this.gl;
     gl.useProgram(program);
     gl.uniform1f(gl.getUniformLocation(program, 'uArrival'), arrival);
     gl.uniform1i(gl.getUniformLocation(program, 'uKeep'), keep ? 1 : 0);
-    this.drawScreen(program, scene);
+    gl.uniform1i(gl.getUniformLocation(program, 'uUnlit'), unlit ? 1 : 0);
+    this.drawScreen(program);
   }
 
-  private drawScreen(program: WebGLProgram, scene: number){
+  private drawScreen(program: WebGLProgram){
     const gl = this.gl;
     const { width, height } = gl.canvas;
     gl.viewport(0, 0, width, height);
     gl.uniform2f(gl.getUniformLocation(program, 'uResolution'), width, height);
-    gl.uniform1i(gl.getUniformLocation(program, 'uScene'), scene);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
   }
 }

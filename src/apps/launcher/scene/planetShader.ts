@@ -1,11 +1,12 @@
 /**
  * The launcher's planet scenes, drawn entirely by fragment shaders.
  *
- * PLANET_FRAGMENT_SHADER is the whole picture. uArrival runs from 0 (in
- * hyperspace) to 1 (arrived). uScene picks the planet: 0 Taris, 1 Malachor V.
+ * planetFragmentShader() is the whole picture. uArrival runs from 0 (in
+ * hyperspace) to 1 (arrived). The scene is 0 for Taris and 1 for Malachor V, and
+ * is fixed when the shader is built: one shader for both takes far longer to build.
  * It is too heavy to run all the time, so once arrived it is drawn once more
  * into two pictures, with and without the parts that glow, and
- * LIVING_FRAGMENT_SHADER moves gently between those.
+ * livingFragmentShader() moves gently between those.
  */
 export const NOISE = `
 float hash1(vec3 p){
@@ -18,13 +19,20 @@ vec3 hash3(vec3 p){
   p += dot(p, p.yxz + 33.33);
   return fract((p.xxy + p.yxx) * p.zyx);
 }
+/** hash1 for four corners that share their z. x, y and z are already scaled and wrapped. */
+vec4 hashes(vec4 x, vec4 y, float z){
+  vec4 d = x * (y + 33.33) + y * (x + 33.33) + z * (z + 33.33);
+  return fract((x + y + 2.0 * d) * (z + d));
+}
+/** Works on four corners at a time: the scenes repeat this so often that it decides how long they take to build. */
 float noise(vec3 p){
   vec3 i = floor(p), f = fract(p);
   f = f * f * (3.0 - 2.0 * f);
-  return mix(
-    mix(mix(hash1(i), hash1(i + vec3(1,0,0)), f.x), mix(hash1(i + vec3(0,1,0)), hash1(i + vec3(1,1,0)), f.x), f.y),
-    mix(mix(hash1(i + vec3(0,0,1)), hash1(i + vec3(1,0,1)), f.x), mix(hash1(i + vec3(0,1,1)), hash1(i + vec3(1,1,1)), f.x), f.y),
-    f.z);
+  vec4 x = fract((i.x + vec4(0, 1, 0, 1)) * 0.1031), y = fract((i.y + vec4(0, 0, 1, 1)) * 0.1030);
+  vec2 z = fract((i.z + vec2(0, 1)) * 0.0973);
+  vec4 h = mix(hashes(x, y, z.x), hashes(x, y, z.y), f.z);
+  vec2 e = mix(h.xy, h.zw, f.y);
+  return mix(e.x, e.y, f.x);
 }
 `;
 
@@ -148,19 +156,26 @@ void main(){
   gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0);
 }`;
 
-export const PLANET_FRAGMENT_SHADER = `#version 300 es
+export const planetFragmentShader = (scene: number) => `#version 300 es
 precision highp float;
 uniform vec2 uResolution;
 uniform float uArrival;
-uniform int uScene;
-uniform bool uKeep; // drawing the pictures to keep, not the screen
-layout(location = 0) out vec4 outColor;
-layout(location = 1) out vec4 outUnlit;
+const int SCENE = ${scene};
+// Drawing the pictures to keep, not the screen: with what glows, or without. They are
+// drawn one after the other, as a shader is built again for a second output.
+uniform bool uKeep;
+uniform bool uUnlit;
+out vec4 outColor;
 ${NOISE}${PLACEMENT}${RUBBLE}
 float fbm(vec3 p){
   float sum = 0.0, amp = 0.5;
   for(int i = 0; i < 5; i++){ sum += amp * noise(p); p = p * 2.03 + 17.1; amp *= 0.5; }
   return sum;
+}
+vec3 fbm3(vec3 p, vec3 offsets){
+  vec3 sums = vec3(0.0);
+  for(int k = 0; k < 3; k++) sums[k] = fbm(p + offsets[k]);
+  return sums;
 }
 /** x: distance to the nearest cell border, y: random value of the cell, z: distance to its centre. */
 vec3 cells(vec3 p){
@@ -220,7 +235,7 @@ vec3 twist(vec3 n, vec3 axis, float reach, float turns){
 
 /** glow gets the light that lives: city lights, or the wounds of Malachor. */
 vec3 taris(vec3 n, float lit, out vec3 glow){
-  vec3 warp = vec3(fbm(n * 2.4), fbm(n * 2.4 + 5.0), fbm(n * 2.4 + 11.0)) - 0.5;
+  vec3 warp = fbm3(n * 2.4, vec3(0.0, 5.0, 11.0)) - 0.5;
   float broad = fbm(n * 1.9 + 1.2 * warp + 3.0);
   float mottled = fbm(n * 8.0 + 2.0 * warp);
   float grain = fbm(n * 46.0);
@@ -239,7 +254,7 @@ vec3 taris(vec3 n, float lit, out vec3 glow){
   // Wisps of cloud, wound into one great storm.
   vec3 eye = normalize(vec3(-0.16, -0.10, 0.98));
   vec3 m = twist(n + 0.035 * warp, eye, 0.17, 4.2);
-  vec3 drift = vec3(fbm(m * 3.0 + 7.0), fbm(m * 3.0 + 13.0), fbm(m * 3.0 + 19.0)) - 0.5;
+  vec3 drift = fbm3(m * 3.0, vec3(7.0, 13.0, 19.0)) - 0.5;
   float sheet = fbm(m * vec3(2.6, 4.4, 2.6) + 2.4 * drift);
   float shred = fbm(m * vec3(13.0, 21.0, 13.0) + 7.0 * drift);
   float near = length(n - eye);
@@ -256,7 +271,7 @@ vec3 taris(vec3 n, float lit, out vec3 glow){
 }
 
 vec3 malachor(vec3 n, float lit, out vec3 glow){
-  vec3 warp = vec3(fbm(n * 3.0), fbm(n * 3.0 + 5.0), fbm(n * 3.0 + 11.0)) - 0.5;
+  vec3 warp = fbm3(n * 3.0, vec3(0.0, 5.0, 11.0)) - 0.5;
   vec3 plate = cells(n * 1.9 + 1.5 * warp + 2.0);
   vec3 shard = cells(n * 6.5 + 2.2 * warp);
   float rough = fbm(n * 9.0 + 2.0 * warp);
@@ -290,7 +305,7 @@ void main(){
   place(aspect, c, full);
   float speed = pow(1.0 - uArrival, 1.6);
   float r = full * mix(0.015, 1.0, pow(uArrival, 3.0));
-  bool isTaris = uScene == 0;
+  bool isTaris = SCENE == 0;
   vec3 L = sunlight(isTaris);
   vec3 air = isTaris ? vec3(0.46, 0.44, 0.88) : vec3(0.50, 0.80, 0.50);
 
@@ -328,15 +343,14 @@ void main(){
 
   float grain = (hash1(vec3(gl_FragCoord.xy, 1.0)) - 0.5) / 255.0;
   float shade = uKeep ? 1.0 : foot(isTaris, gl_FragCoord.y / uResolution.y);
-  outColor = vec4((tone(all) + grain) * shade, 1.0);
-  outUnlit = vec4(tone(col) + grain, 1.0);
+  outColor = vec4((tone(uUnlit ? col : all) + grain) * shade, 1.0);
 }`;
 
-export const LIVING_FRAGMENT_SHADER = `#version 300 es
+export const livingFragmentShader = (scene: number) => `#version 300 es
 precision highp float;
 uniform vec2 uResolution;
 uniform float uSeconds;
-uniform int uScene;
+const int SCENE = ${scene};
 uniform sampler2D uLit;
 uniform sampler2D uUnlit;
 out vec4 outColor;
@@ -349,7 +363,7 @@ void main(){
   vec2 c; float r;
   place(aspect, c, r);
   vec2 d = (p - c) / r;
-  bool isTaris = uScene == 0;
+  bool isTaris = SCENE == 0;
 
   // Swings around the still picture, and starts from it.
   float swing;

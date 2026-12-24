@@ -190,8 +190,38 @@ div#container:before {
 
 /* Malachor's shader darkens its own foot, and leaves its ship bright. The stills have it drawn in. */
 div#container:has(> .planet-scene.malachor):before,
-div#container:has(> .still-backdrop):before {
+div#container:has(> .still-backdrop:not(.cover)):before {
   content: none;
+}
+
+// A still that covers the scene has the fade in its picture, so it goes over the
+// page's own fade, and that over the scene and its ship.
+div#container:has(> .planet-scene.taris):before {
+  z-index: -1;
+}
+
+.planet-scene.taris {
+  z-index: -3;
+}
+
+.planet-scene.taris ~ .orbiting-ship {
+  z-index: -2;
+}
+
+.still-backdrop.cover img {
+  animation: cover-in 300ms ease-out;
+}
+
+.still-backdrop.cover.leaving img {
+  animation: cover-out 700ms ease-in-out forwards;
+}
+
+@keyframes cover-in {
+  from { opacity: 0; }
+}
+
+@keyframes cover-out {
+  to { opacity: 0; }
 }
 
 @import "./launcher-menu";
