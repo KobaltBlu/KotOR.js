@@ -9,14 +9,19 @@ import {
   clearGameDirectoryBinding, getGameDirectoryAccess, isUsableDirectoryHandle, persistGameDirectoryBinding, persistGameDirectoryPath,
   resolveRuntimeDirectoryHandle, restoreGameDirectoryHandlesToProfiles,
 } from "@core/filesystem/gameDirectoryAccess";
+import { ConfigClient } from "@core/filesystem/ConfigClient";
 import { GameDirectoryAccess, isVirtualGameHandle } from "@core/filesystem/handles/GameHandles";
+import { PathDirectory } from "@core/filesystem/adapters/PathDirectory";
 import { requestPersistentStorage } from "@core/filesystem/adapters/opfsRuntimeStorage";
 import { checkGameFolder, GameFolderProblem, problemForDetection, problemForFolderName } from "@core/filesystem/gameFolderCheck";
 import { detectGameFromKey, KotorGame, kotorGameFromKey } from "@core/filesystem/gameDetection";
 import { WebAppWindow } from "@core/utility/WebAppWindow";
+import { hasUrlFlag, removeUrlFlag } from "@apps/common/url/urlFlag";
 import { EULA_VERSION } from "@apps/game/eula";
 import { CompatReport, formatCompatReport, runCompatibilityCheck } from "@apps/common/compat/browserCompatibility";
 
+/** `?forget-folder`: forget this game's saved folder and ask for it again. */
+const FORGET_FOLDER_FLAG = 'forget-folder';
 const STATS_MODE_KEY = 'kotor.statsMode';
 
 /** A folder holding the other game, to be saved under that game before opening it. */
@@ -27,6 +32,8 @@ export interface PendingGameSwitch {
   handle?: FileSystemDirectoryHandle;
   /** Desktop: the install's path. */
   path?: string;
+  /** What to call the install, when its folder's own name says little. */
+  name?: string;
   /** The folder was saved under this page's game by mistake; forget it here when switching. */
   clearHere?: boolean;
 }
@@ -72,6 +79,26 @@ export class AppState {
     return Launcher.GetProfileByKey(key);
   }
 
+  /**
+   * Handles `?forget-folder`. Runs before the profile is mounted, so the folder
+   * is never opened. Only the saved choice goes: the folder, and saves kept in
+   * this browser, are left alone.
+   */
+  static async forgetFolderIfAsked(){
+    if(!hasUrlFlag(FORGET_FOLDER_FLAG)) return;
+    const profile = AppState.appProfile;
+    await clearGameDirectoryBinding(profile.key);
+    delete profile.directory;
+    delete profile.directory_handle;
+    delete profile.directory_access;
+    delete profile.directory_name;
+    // Finish the write first, so a reload can't bring the folder back. The engine
+    // bundle has its own ConfigClient: reload it, or its next save would restore the folder.
+    await ConfigClient.save();
+    await KotOR.ConfigClient.Init(KotOR.configClientDefaults);
+    removeUrlFlag(FORGET_FOLDER_FLAG);
+  }
+
   static #forwardingLoaderEvents = false;
 
   /**
@@ -110,6 +137,7 @@ export class AppState {
     if (!AppState.appProfile) {
       throw new Error('Failed to load game profile');
     }
+    await AppState.forgetFolderIfAsked();
     KotOR.ApplicationProfile.SetProfile(AppState.appProfile);
     KotOR.ApplicationProfile.InitEnvironment();
     if(AppState.env == ApplicationEnvironment.BROWSER){
@@ -423,7 +451,7 @@ export class AppState {
       AppState.pendingGameSwitch = desktop
         ? { game: problem.game, access: 'readwrite', path: KotOR.ApplicationProfile.directory, clearHere: true }
         : isUsableDirectoryHandle(AppState.appProfile?.directory_handle)
-          ? { game: problem.game, access: AppState.directoryAccess(), handle: AppState.appProfile.directory_handle, clearHere: true }
+          ? { game: problem.game, access: AppState.directoryAccess(), handle: AppState.appProfile.directory_handle, name: folder, clearHere: true }
           : undefined;
     }
     return false;
@@ -443,10 +471,11 @@ export class AppState {
     if(target.path){
       persistGameDirectoryPath(target.game, target.path);
     }else if(target.handle){
-      await persistGameDirectoryBinding(target.game, target.access, target.handle);
+      await persistGameDirectoryBinding(target.game, target.access, target.handle, target.name);
     }
-    // The settings write is async; finish it before the page goes away.
-    await KotOR.ConfigClient.save();
+    // The settings write is async; finish it before the page goes away. Not through
+    // KotOR.ConfigClient: that is the engine bundle's own copy, without this change.
+    await ConfigClient.save();
     const url = new URL(window.location.href);
     url.searchParams.set('key', target.game);
     window.location.assign(url.toString());
@@ -536,32 +565,21 @@ export class AppState {
    * - Used for Electron
    */
   static async attachDirectoryPath(path: string): Promise<GameFolderProblem | undefined> {
-    // GameFileSystem reads ApplicationProfile.directory, so check the new path
-    // there before saving it.
-    const previous = KotOR.ApplicationProfile.directory;
-    KotOR.ApplicationProfile.directory = path;
-    const folder = String(path || '').split(/[\\/]/).filter(Boolean).pop() || '';
-    if(!path || !(await KotOR.GameFileSystem.exists('chitin.key'))){
-      KotOR.ApplicationProfile.directory = previous;
-      return problemForFolderName(folder);
-    }
-    // The right game, not just any install (TSL picked for K1, or Jade Empire).
-    let gameProblem: GameFolderProblem | undefined;
-    try{
-      gameProblem = problemForDetection(detectGameFromKey(await KotOR.GameFileSystem.readFile('chitin.key')), AppState.pageGame(), folder);
-    }catch(e){
-      gameProblem = { kind: 'damaged', folder };
-    }
-    if(gameProblem){
-      KotOR.ApplicationProfile.directory = previous;
-      AppState.pendingGameSwitch = gameProblem.kind === 'other-game'
-        ? { game: gameProblem.game, access: 'readwrite', path }
+    if(!path) return problemForFolderName('');
+    // Checked before saving, and searched like a browser pick: the folder above
+    // the install and a Mac .app both work.
+    const check = await checkGameFolder(new PathDirectory(path), AppState.pageGame());
+    if(check.problem){
+      AppState.pendingGameSwitch = check.problem.kind === 'other-game' && check.otherGameRoot
+        ? { game: check.problem.game, access: 'readwrite', path: check.otherGameRoot.path }
         : undefined;
-      return gameProblem;
+      return check.problem;
     }
+    const root = check.root.path;
+    KotOR.ApplicationProfile.directory = root;
     AppState.pendingGameSwitch = undefined;
-    persistGameDirectoryPath(AppState.appProfile.key, path);
-    AppState.appProfile.directory = path;
+    persistGameDirectoryPath(AppState.appProfile.key, root);
+    AppState.appProfile.directory = root;
     AppState.directoryLocated = true;
     AppState.folderProblem = undefined;
     await AppState.loadGameDirectory();
@@ -575,14 +593,16 @@ export class AppState {
    */
   static async attachDirectoryHandle(picked: FileSystemDirectoryHandle, access: GameDirectoryAccess = 'readwrite'): Promise<GameFolderProblem | undefined> {
     // Check for chitin.key before saving, so a wrong folder is never persisted.
-    // A pick one level above the install resolves to the install inside it.
+    // A pick above the install, or a Mac .app, resolves to the install inside it.
     // A folder holding both games resolves to this page's game; the other game's install can be opened there.
     const check = await checkGameFolder(picked as any, AppState.pageGame());
     AppState.pendingGameSwitch = check.problem?.kind === 'other-game' && check.otherGameRoot
-      ? { game: check.problem.game, access, handle: check.otherGameRoot as unknown as FileSystemDirectoryHandle }
+      ? { game: check.problem.game, access, handle: check.otherGameRoot as unknown as FileSystemDirectoryHandle, name: isVirtualGameHandle(picked) ? picked.name : check.otherGameName }
       : undefined;
     if(check.problem) return check.problem;
     const handle = check.root as unknown as FileSystemDirectoryHandle;
+    // Firefox and Safari ask for the folder again each session, so remember the one that was picked.
+    const name = isVirtualGameHandle(picked) ? picked.name : check.name;
     const previous = KotOR.ApplicationProfile.directoryHandle;
     let runtime: FileSystemDirectoryHandle | undefined;
     try{
@@ -598,13 +618,13 @@ export class AppState {
     }
     AppState.folderProblem = undefined;
     AppState.appProfile.directory_access = access;
-    AppState.appProfile.directory_name = handle.name;
+    AppState.appProfile.directory_name = name;
     if(isVirtualGameHandle(handle)){
       delete AppState.appProfile.directory_handle;
     }else{
       AppState.appProfile.directory_handle = handle;
     }
-    await persistGameDirectoryBinding(AppState.appProfile.key, access, handle);
+    await persistGameDirectoryBinding(AppState.appProfile.key, access, handle, name);
     if(access === 'readonly'){
       // Saves live in site storage in this mode; ask the browser to keep it.
       void requestPersistentStorage();

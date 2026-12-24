@@ -306,13 +306,9 @@ export function registerForgeCommands(): void {
     if (bound === "cancelled") {
       return;
     }
-    if (bound === "wrong-game" && ForgeState.lastGameFolderProblem) {
+    if (bound === "invalid" && ForgeState.lastGameFolderProblem) {
       // Forge is opened for one game; the other game is a separate Forge launch.
       window.alert(describeGameFolderProblem(ForgeState.lastGameFolderProblem));
-      return;
-    }
-    if (bound !== "ok") {
-      window.alert("The selected folder does not contain chitin.key. Choose a KotOR or TSL install directory.");
       return;
     }
       const loaded = await ForgeState.attachGameData();

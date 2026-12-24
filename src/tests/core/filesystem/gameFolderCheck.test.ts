@@ -7,8 +7,13 @@
  */
 import { describe, expect, test } from '@jest/globals';
 import {
-  checkGameFolder, describeGameFolderProblem, diagnoseWebKitPick, GameFolderProblem, problemForFolderName,
+  checkGameFolder, describeGameFolderProblem, GameFolderProblem, problemForFolderName,
 } from '@core/filesystem/gameFolderCheck';
+import { buildWebKitDirectory } from '@core/filesystem/adapters/WebKitDirectoryHandle';
+import { PathDirectory } from '@core/filesystem/adapters/PathDirectory';
+import { mkdir, mkdtemp, rm, writeFile } from 'fs/promises';
+import { tmpdir } from 'os';
+import { join } from 'path';
 import { buildKey, k1Markers, tslMarkers } from './keyFixture';
 
 type Tree = { [name: string]: Tree | string | Uint8Array };
@@ -122,11 +127,86 @@ describe('checkGameFolder for a game', () => {
   });
 });
 
-describe('Firefox / Safari picks and folder names', () => {
-  test('judged by the picked folder name', () => {
-    expect(diagnoseWebKitPick([{ webkitRelativePath: 'Modules/end_m01aa.rim', name: 'end_m01aa.rim' }])).toEqual({ kind: 'inside-install', folder: 'Modules' });
-    expect(diagnoseWebKitPick([{ webkitRelativePath: 'Pictures/a.png', name: 'a.png' }])).toEqual({ kind: 'not-install', folder: 'Pictures' });
-    expect(diagnoseWebKitPick([])).toEqual({ kind: 'not-install', folder: '' });
+describe('Mac installs inside a .app', () => {
+  const app = (folder: string, files: Tree): Tree => ({ Contents: { 'Info.plist': 'x', MacOS: { game: 'x' }, [folder]: files } });
+  const k1App = 'Knights of the Old Republic.app';
+  const tslApp = 'KOTOR2.app';
+
+  test.each([['Assets'], ['GameData'], ['Some Other Name']])('the .app itself, with the game in Contents/%s', async (folder) => {
+    const result = await checkGameFolder(dir(k1App, app(folder, k1Install())), 'kotor');
+    expect(result.root?.name).toBe(folder);
+    expect(result.name).toBe(k1App);
+  });
+
+  test('the folder holding the .app', async () => {
+    const result = await checkGameFolder(dir('swkotor', { [k1App]: app('Assets', k1Install()) }), 'kotor');
+    expect(result.root?.name).toBe('Assets');
+    expect(result.name).toBe(k1App);
+  });
+
+  test('two folders above the .app, with both games there', async () => {
+    const common = () => dir('common', {
+      swkotor: { [k1App]: app('Assets', k1Install()) },
+      'Knights of the Old Republic II': { [tslApp]: app('GameData', tslInstall()) },
+    });
+    expect((await checkGameFolder(common(), 'kotor')).name).toBe(k1App);
+    expect((await checkGameFolder(common(), 'tsl')).name).toBe(tslApp);
+  });
+
+  test('Contents, or the game folder inside it', async () => {
+    expect((await checkGameFolder(dir('Contents', app('Assets', k1Install()).Contents as Tree), 'kotor')).root?.name).toBe('Assets');
+    expect((await checkGameFolder(dir('GameData', tslInstall()), 'tsl')).root?.name).toBe('GameData');
+  });
+
+  test('the other game is named by its .app', async () => {
+    const result = await checkGameFolder(dir('Games', { [tslApp]: app('GameData', tslInstall()) }), 'kotor');
+    expect(result.problem).toEqual({ kind: 'other-game', folder: tslApp, game: 'tsl' });
+    expect(result.otherGameRoot?.name).toBe('GameData');
+    expect(result.otherGameName).toBe(tslApp);
+  });
+
+  test('an unrelated .app', async () => {
+    expect((await checkGameFolder(dir('Safari.app', { Contents: { MacOS: {} } }), 'kotor')).problem).toEqual({ kind: 'not-install', folder: 'Safari.app' });
+    expect((await checkGameFolder(dir('Broken.app', {}), 'kotor')).problem?.kind).toBe('not-install');
+  });
+});
+
+describe('Firefox / Safari picks', () => {
+  const pick = (files: Record<string, Uint8Array | string>) => buildWebKitDirectory(Object.entries(files).map(([path, data]) =>
+    Object.assign(new Blob([data as BlobPart]), { name: path.split('/').pop() as string, webkitRelativePath: path })))! as any;
+  const k1 = buildKey(k1Markers);
+  const tsl = buildKey(tslMarkers);
+
+  test('the .app, and the folder holding it', async () => {
+    expect((await checkGameFolder(pick({ 'KOTOR.app/Contents/Assets/chitin.key': k1 }), 'kotor')).root?.name).toBe('Assets');
+    expect((await checkGameFolder(pick({ 'swkotor/KOTOR.app/Contents/Assets/chitin.key': k1 }), 'kotor')).root?.name).toBe('Assets');
+  });
+
+  test('a folder holding both games opens this page’s game', async () => {
+    const both = pick({ 'common/swkotor/chitin.key': k1, 'common/KotOR2/chitin.key': tsl });
+    expect((await checkGameFolder(both, 'tsl')).root?.name).toBe('KotOR2');
+  });
+
+  test('a folder inside the install, or an unrelated one', async () => {
+    expect((await checkGameFolder(pick({ 'Modules/end_m01aa.rim': 'x' }), 'kotor')).problem).toEqual({ kind: 'inside-install', folder: 'Modules' });
+    expect((await checkGameFolder(pick({ 'Pictures/a.png': 'x' }), 'kotor')).problem).toEqual({ kind: 'not-install', folder: 'Pictures' });
+  });
+});
+
+describe('desktop folders', () => {
+  test('a .app on disk resolves to the path of the game folder inside it', async () => {
+    const base = await mkdtemp(join(tmpdir(), 'kotorjs-'));
+    try{
+      const assets = join(base, 'KOTOR.app', 'Contents', 'Assets');
+      await mkdir(assets, { recursive: true });
+      await writeFile(join(assets, 'chitin.key'), buildKey(k1Markers));
+      expect((await checkGameFolder(new PathDirectory(base), 'kotor')).root?.path).toBe(assets);
+      expect((await checkGameFolder(new PathDirectory(join(base, 'KOTOR.app')), 'kotor')).root?.path).toBe(assets);
+      expect((await checkGameFolder(new PathDirectory(assets), 'kotor')).root?.path).toBe(assets);
+      expect((await checkGameFolder(new PathDirectory(join(base, 'gone')), 'kotor')).problem?.kind).toBe('unavailable');
+    }finally{
+      await rm(base, { recursive: true, force: true });
+    }
   });
 
   test('desktop path names', () => {

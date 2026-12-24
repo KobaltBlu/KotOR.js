@@ -115,6 +115,8 @@ React app code hot-updates without a full page reload. Changes to the engine bun
 | http://localhost:8080/launcher/ | Game Launcher |
 | http://localhost:8080/game/?key=kotor | KotOR I in-browser |
 | http://localhost:8080/game/?key=tsl | KotOR II in-browser |
+| http://localhost:8080/game/?key=kotor&forget-folder | Forget the saved game folder and choose it again (works with either key) |
+| http://localhost:8080/game/?key=kotor&skip-intro | Start at the main menu, without the intro movies and legal screen (`skip-intro=0` always plays them) |
 | http://localhost:8080/forge/ | KotOR Forge modding tool |
 | http://localhost:8080/debugger/ | Script debugger |
 

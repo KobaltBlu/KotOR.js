@@ -110,47 +110,18 @@ function splitRelative(file: WebKitPickedFile): string[] {
 }
 
 /**
- * The path segments (below the picked folder) of the game root: the shallowest
- * folder holding `chitin.key`. The user may have picked the install itself or
- * the folder one level above it. Undefined when there is no chitin.key.
+ * Build a directory tree from a webkitdirectory file list, rooted at the picked
+ * folder. Finding the install inside it is checkGameFolder's job. Returns
+ * undefined when there are no files.
  */
-export function findGameRootPrefix(files: ArrayLike<WebKitPickedFile>): string[] | undefined {
-  let best: string[] | undefined;
+export function buildWebKitDirectory(files: ArrayLike<WebKitPickedFile>): WebKitDirectoryHandle | undefined {
+  if(!files.length) return undefined;
+  const root = new WebKitDirectoryHandle(splitRelative(files[0])[0] ?? '');
   for(let i = 0; i < files.length; i++){
-    const parts = splitRelative(files[i]);
-    if(!parts.length || parts[parts.length - 1].toLowerCase() !== 'chitin.key') continue;
-    // parts[0] is the picked folder itself.
-    const prefix = parts.slice(1, -1);
-    if(prefix.length > 1) continue;
-    if(!best || prefix.length < best.length) best = prefix;
-  }
-  return best;
-}
-
-/**
- * Build a directory tree from a webkitdirectory file list, rooted at the
- * folder that holds chitin.key. Returns undefined if there is no chitin.key.
- */
-export function buildWebKitGameDirectory(files: ArrayLike<WebKitPickedFile>): WebKitDirectoryHandle | undefined {
-  const prefix = findGameRootPrefix(files);
-  if(!prefix) return undefined;
-  const lowerPrefix = prefix.map((p) => p.toLowerCase());
-
-  let rootName = '';
-  const root = new WebKitDirectoryHandle('');
-  for(let i = 0; i < files.length; i++){
-    const parts = splitRelative(files[i]);
-    if(parts.length < 2) continue;
-    const below = parts.slice(1);
-    let matches = below.length > lowerPrefix.length;
-    for(let p = 0; matches && p < lowerPrefix.length; p++){
-      if(below[p].toLowerCase() !== lowerPrefix[p]) matches = false;
-    }
-    if(!matches) continue;
-    if(!rootName) rootName = prefix.length ? prefix[prefix.length - 1] : parts[0];
-
-    const segments = below.slice(lowerPrefix.length);
-    const fileName = segments.pop() as string;
+    // The first segment is the picked folder itself.
+    const segments = splitRelative(files[i]).slice(1);
+    const fileName = segments.pop();
+    if(!fileName) continue;
     let dir = root;
     for(const segment of segments){
       const key = segment.toLowerCase();
@@ -166,6 +137,5 @@ export function buildWebKitGameDirectory(files: ArrayLike<WebKitPickedFile>): We
       dir.files.set(key, new WebKitFileHandle(files[i] as File, fileName));
     }
   }
-  (root as { name: string }).name = rootName;
   return root;
 }

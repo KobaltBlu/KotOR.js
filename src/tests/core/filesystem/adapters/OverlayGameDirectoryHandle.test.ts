@@ -8,7 +8,7 @@
  */
 import { beforeAll, beforeEach, describe, expect, test } from '@jest/globals';
 import { MemoryDirectoryHandle } from '@apps/forge/virtual/MemoryDirectoryHandle';
-import { buildWebKitGameDirectory, WebKitDirectoryHandle } from '@core/filesystem/adapters/WebKitDirectoryHandle';
+import { buildWebKitDirectory, WebKitDirectoryHandle } from '@core/filesystem/adapters/WebKitDirectoryHandle';
 import { MemoryGameDirectoryHandle } from '@core/filesystem/adapters/MemoryGameDirectoryHandle';
 import { isOverlayWritablePath, OverlayGameDirectoryHandle } from '@core/filesystem/adapters/OverlayGameDirectoryHandle';
 
@@ -39,7 +39,7 @@ beforeAll(async () => {
 });
 
 beforeEach(() => {
-  install = buildWebKitGameDirectory([
+  install = buildWebKitDirectory([
     new FakeFile('swkotor/chitin.key', text('KEY V1  0123456789')),
     new FakeFile('swkotor/Override/custom.utc', text('original utc')),
     new FakeFile('swkotor/saves/000001 - Retail/SAVEGAME.sav', text('retail save')),

@@ -5,17 +5,9 @@ import { ApplicationEnvironment } from "@core/enums/ApplicationEnvironment";
 import { IGameFileSystemReadDirOptions } from "@core/interface/filesystem/IGameFileSystemReadDirOptions";
 import { isUsableDirectoryHandle } from "@core/filesystem/gameDirectoryAccess";
 import { GameDirectoryAccess, isGameFileHandle } from "@core/filesystem/handles/GameHandles";
-import { buildWebKitGameDirectory, WebKitDirectoryHandle } from "@core/filesystem/adapters/WebKitDirectoryHandle";
+import { buildWebKitDirectory, WebKitDirectoryHandle } from "@core/filesystem/adapters/WebKitDirectoryHandle";
 import type { OverlayGameDirectoryHandle } from "@core/filesystem/adapters/OverlayGameDirectoryHandle";
-import { diagnoseWebKitPick, GameFolderProblem } from "@core/filesystem/gameFolderCheck";
-
-/** Thrown by the folder picker when the picked folder has no chitin.key. */
-export class GameFolderNotFoundError extends Error {
-  constructor(public readonly problem: GameFolderProblem = { kind: 'not-install', folder: '' }){
-    super('The selected folder does not contain chitin.key.');
-    this.name = 'GameFolderNotFoundError';
-  }
-}
+import type { GameFolderProblem } from "@core/filesystem/gameFolderCheck";
 
 /** What the folder picker came back with. */
 export type GameFolderPick =
@@ -961,11 +953,10 @@ export class GameFileSystem {
 
   /**
    * Pick a folder with `<input webkitdirectory>`. Must run inside the user's
-   * click. Resolves undefined on cancel; throws GameFolderNotFoundError when
-   * the folder has no chitin.key.
+   * click. Resolves undefined on cancel.
    */
   private static pickWebKitDirectory(): Promise<WebKitDirectoryHandle | undefined> {
-    return new Promise((resolve, reject) => {
+    return new Promise((resolve) => {
       const input = document.createElement('input');
       input.type = 'file';
       (input as any).webkitdirectory = true;
@@ -975,16 +966,7 @@ export class GameFileSystem {
       input.addEventListener('change', () => {
         const files = input.files;
         done();
-        if(!files || !files.length){
-          resolve(undefined);
-          return;
-        }
-        const tree = buildWebKitGameDirectory(files as any);
-        if(!tree){
-          reject(new GameFolderNotFoundError(diagnoseWebKitPick(files as any)));
-          return;
-        }
-        resolve(tree);
+        resolve(files ? buildWebKitDirectory(files as any) : undefined);
       }, { once: true });
       input.addEventListener('cancel', () => {
         done();
@@ -1020,35 +1002,24 @@ export class GameFileSystem {
    *   can be remembered; otherwise `<input webkitdirectory>` (Firefox, Safari),
    *   which returns an in-memory tree that has to be picked again next session.
    *
-   * The caller wraps a read-only result in the overlay before use. Returns
-   * undefined when the user cancels or denies access; never falls back to the
-   * other picker in that case. Throws GameFolderNotFoundError when a
-   * webkitdirectory pick has no chitin.key.
+   * The caller finds the install with checkGameFolder and wraps a read-only
+   * result in the overlay before use. Returns undefined when the user cancels
+   * or denies access; never falls back to the other picker in that case.
    */
   static async showRequestDirectoryDialog(access: GameDirectoryAccess = 'readwrite'): Promise<FileSystemDirectoryHandle | undefined> {
     const pick = await this.pickGameDirectory(access);
-    // Denied reads as "nothing picked", as before; a Firefox pick that isn't an install throws.
-    if(pick.problem && pick.problem.kind !== 'denied') throw new GameFolderNotFoundError(pick.problem);
     return pick.handle;
   }
 
   /**
    * Same as showRequestDirectoryDialog, but reports why nothing came back:
-   * cancelled, access denied, or (Firefox / Safari) not a game folder. A
-   * native pick is checked for chitin.key by the caller.
+   * cancelled or access denied. The caller checks that it is a game folder.
    */
   static async pickGameDirectory(access: GameDirectoryAccess = 'readwrite'): Promise<GameFolderPick> {
     if(!this.supportsNativeDirectoryPicker()){
       if(access === 'readonly' && this.supportsWebKitDirectory()){
-        try{
-          const tree = await this.pickWebKitDirectory();
-          return tree ? { handle: tree as unknown as FileSystemDirectoryHandle } : { cancelled: true };
-        }catch(e){
-          if(e instanceof GameFolderNotFoundError || (e as Error)?.name === 'GameFolderNotFoundError'){
-            return { problem: (e as GameFolderNotFoundError).problem };
-          }
-          throw e;
-        }
+        const tree = await this.pickWebKitDirectory();
+        return tree ? { handle: tree as unknown as FileSystemDirectoryHandle } : { cancelled: true };
       }
       console.error('GameFileSystem: this browser has no folder picker for', access, 'access');
       return { cancelled: true };

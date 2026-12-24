@@ -33,7 +33,8 @@ export function isUsableDirectoryHandle(handle: unknown): handle is FileSystemDi
 }
 
 /**
- * Store a native directory handle for the profile. Handles KotOR.js built
+ * Store a native directory handle for the profile, with the name to show for it
+ * (a Mac install's own folder is only called "Assets" or the like). Handles KotOR.js built
  * itself (the webkitdirectory tree, the read-only overlay) are refused: they
  * can't be restored as live handles, and cloning the webkitdirectory tree would
  * copy every game file reference into IndexedDB.
@@ -41,12 +42,14 @@ export function isUsableDirectoryHandle(handle: unknown): handle is FileSystemDi
 export async function persistGameDirectoryHandle(
   gameKey: string,
   handle: FileSystemDirectoryHandle,
+  name: string = String(handle?.name || ""),
 ): Promise<boolean> {
   if (isVirtualGameHandle(handle)) {
     console.warn("persistGameDirectoryHandle: refusing to store an in-memory folder handle");
     return false;
   }
   const key = String(gameKey || "").toLowerCase();
+  ConfigClient.set(`Profiles.${key}.directory_name`, name);
   ConfigClient.set(`Profiles.${key}.directory_handle`, handle);
   await set(gameDirectoryHandleIdbKey(key), handle);
   return true;
@@ -58,18 +61,19 @@ export function getGameDirectoryAccess(profile: { directory_access?: unknown } |
 }
 
 /**
- * Remember the access mode, and for read-only mode the picked folder's name
- * (shown when Firefox users pick it again) and a native handle if there is one.
+ * Remember the access mode, the folder's name (shown when Firefox and Safari
+ * users pick it again) and a native handle if there is one.
  * A webkitdirectory pick leaves no stored handle behind.
  */
 export async function persistGameDirectoryBinding(
   gameKey: string,
   access: GameDirectoryAccess,
   handle: FileSystemDirectoryHandle,
+  name: string = String(handle?.name || ""),
 ): Promise<void> {
   const key = String(gameKey || "").toLowerCase();
   ConfigClient.set(`Profiles.${key}.directory_access`, access);
-  ConfigClient.set(`Profiles.${key}.directory_name`, String(handle?.name || ""));
+  ConfigClient.set(`Profiles.${key}.directory_name`, name);
   if (isVirtualGameHandle(handle)) {
     const slot = ConfigClient.options?.Profiles?.[key];
     if (slot && typeof slot === "object") {
@@ -79,7 +83,7 @@ export async function persistGameDirectoryBinding(
     await del(gameDirectoryHandleIdbKey(key));
     return;
   }
-  await persistGameDirectoryHandle(key, handle);
+  await persistGameDirectoryHandle(key, handle, name);
 }
 
 /**
@@ -121,7 +125,7 @@ function permissionMode(access: GameDirectoryAccess): 'read' | 'readwrite' {
  * pick, access is still granted, or the browser denied it for good.
  */
 export async function getReconnectableGameDirectory(
-  profile: { directory_handle?: unknown; directory_access?: unknown } | null | undefined,
+  profile: { directory_handle?: unknown; directory_access?: unknown; directory_name?: unknown } | null | undefined,
 ): Promise<ReconnectableGameDirectory | undefined> {
   const handle = profile?.directory_handle;
   if (!isUsableDirectoryHandle(handle) || isVirtualGameHandle(handle)) {
@@ -139,7 +143,7 @@ export async function getReconnectableGameDirectory(
   } catch {
     return undefined;
   }
-  return { handle, access, name: String(handle.name || "") };
+  return { handle, access, name: String(profile?.directory_name || handle.name || "") };
 }
 
 /** Ask the browser to restore access to a stored folder. Must run inside a click. */
@@ -195,6 +199,7 @@ export async function clearGameDirectoryBinding(gameKey: string): Promise<void> 
 export function boundGameDirectoryLabel(profile: {
   directory?: string;
   directory_handle?: { name?: string };
+  directory_name?: string;
 } | null | undefined, env: "electron" | "browser"): string {
   if (!profile) {
     return "";
@@ -202,7 +207,7 @@ export function boundGameDirectoryLabel(profile: {
   if (env === "electron") {
     return String(profile.directory || "");
   }
-  return String(profile.directory_handle?.name || "");
+  return profile.directory_handle ? String(profile.directory_name || profile.directory_handle.name || "") : "";
 }
 
 export function hasBoundGameDirectory(profile: {

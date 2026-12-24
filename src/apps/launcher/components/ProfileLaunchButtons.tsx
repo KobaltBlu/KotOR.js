@@ -3,6 +3,9 @@ import { ApplicationEnvironment } from "@core/enums/ApplicationEnvironment";
 import { ApplicationProfile } from "@core/utility/ApplicationProfile";
 import { WebAppWindow } from "@core/utility/WebAppWindow";
 import { ConfigClient } from "@core/filesystem/ConfigClient";
+import { PathDirectory } from "@core/filesystem/adapters/PathDirectory";
+import { checkGameFolder } from "@core/filesystem/gameFolderCheck";
+import { kotorGameFromKey } from "@core/filesystem/gameDetection";
 import { useApp } from "@apps/launcher/context/AppContext";
 
 export interface ProfileLaunchButtonsProps {
@@ -57,9 +60,13 @@ export const ProfileLaunchButtons = function(props: ProfileLaunchButtonsProps) {
 
   const btnLocate = () => {
     if(ApplicationProfile.ENV == ApplicationEnvironment.ELECTRON){
-      window.electron.locate_game_directory(profile).then( (directory: string) => {
-        console.log('directory', directory);
-        if(directory){
+      window.electron.locate_game_directory(profile).then( async (picked: string) => {
+        console.log('directory', picked);
+        if(picked){
+          // The install may be inside the picked folder or a Mac .app. When it isn't
+          // found, the game's own folder screen explains why.
+          const check = await checkGameFolder(new PathDirectory(picked), kotorGameFromKey(profile.key));
+          const directory = check.root?.path ?? picked;
           ConfigClient.set(`Profiles.${profile.key}.directory`, directory);
           profile.directory = directory;
           rerender(!render);

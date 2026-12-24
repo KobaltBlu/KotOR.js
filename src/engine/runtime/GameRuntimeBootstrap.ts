@@ -1,5 +1,5 @@
 import { Camera, OrthographicCamera, PerspectiveCamera } from "@gpu/scene/Camera";
-import { getSkipIntro } from "@engine/runtime/skipIntroOption";
+import { shouldSkipIntro } from "@engine/runtime/skipIntroOption";
 import { Group, Scene } from "@gpu/scene/Node";
 import { Frustum, Matrix4, Timer, Vector3 } from "@math";
 import { PerfStats } from "@engine/debug/PerfStats";
@@ -134,8 +134,8 @@ export class GameRuntimeBootstrap {
 
   /** Queue the intro movies; false when none play (Skip Intro). */
   static queueIntroMovies(): boolean {
-    // Skip Intro (GUI Options): no logo movies and no legal screen.
-    if(getSkipIntro()) return false;
+    // Skip Intro (GUI Options, or skip-intro in the URL): no logo movies and no legal screen.
+    if(shouldSkipIntro()) return false;
 
     // BeginIntro: K1 queues leclogo/biologo/legal BIKs; TSL queues
     // leclogo/obsidianent then legal screen texture, not a Legal movie.
