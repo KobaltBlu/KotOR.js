@@ -243,7 +243,6 @@ export class InGameOverlay extends GameMenu {
     this.background = '';
     this.voidFill = false;
     this.enablePositionScaling = true;
-    this.userCanClose = false;
     // HUD docks to 640×480 letterbox (not centered modal panels).
     this.panelCoordFlags =
       GUIPanelCoordFlags.UseExtentOffset |

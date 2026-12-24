@@ -654,11 +654,16 @@ export class MenuPartySelection extends GameMenu {
     return (!hasForced && !this.requireAccept) || this.allowCancel;
   }
 
+  protected getBackSound(): string {
+    return 'gui_click';
+  }
+
   /**
    * Escape, pad B and pad Back cancel the screen when Back is allowed.
    * Otherwise the player is told to pick a party and the screen stays open.
    */
   protected onCancelKey(){
+    this.playBackSound();
     if(this.canBack()){
       this.onBack();
       return;
@@ -831,10 +836,6 @@ export class MenuPartySelection extends GameMenu {
     const match = /^BTN_NPC(\d+)$/i.exec(name);
     if(!match) return -1;
     return parseInt(match[1], 10);
-  }
-
-  triggerEscapePress() {
-    this.onCancelKey();
   }
 
   triggerControllerBPress() {

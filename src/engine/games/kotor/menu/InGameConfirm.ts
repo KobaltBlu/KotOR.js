@@ -1,7 +1,7 @@
 import { GameState } from "@engine/runtime/GameState";
 import { GameEngineType } from "@core/enums/engine";
 import { GameMenu } from "@engine/gui";
-import type { GUIListBox, GUIButton } from "@engine/gui";
+import type { GUIListBox, GUIButton, GUIControl } from "@engine/gui";
 import { TwoDAObject } from "@core/resource/TwoDAObject";
 
 /**
@@ -74,6 +74,11 @@ export class InGameConfirm extends GameMenu {
       this.tGuiPanel.extent.left = 0;
       resolve();
     });
+  }
+
+  /** Cancel when the box offers it, otherwise OK. */
+  protected getBackControl(): GUIControl | undefined {
+    return this.BTN_CANCEL?.isVisible() ? this.BTN_CANCEL : this.BTN_OK;
   }
 
   show() {

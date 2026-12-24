@@ -121,7 +121,6 @@ export class XboxHud extends GameMenu {
     this.scaleToViewport = true;
     this.enablePositionScaling = true;
     this.isOverlayGUI = true;
-    this.userCanClose = false;
     this.engineMode = EngineMode.INGAME;
     this.panelCoordFlags =
       GUIPanelCoordFlags.UseExtentOffset |

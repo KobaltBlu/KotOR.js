@@ -682,6 +682,11 @@ export class MenuEquipment extends GameMenu {
     }
   }
 
+  /** Backing out of a slot's item list stays on the screen, so it clicks. */
+  protected getBackSound(): string {
+    return this.equipmentSelectionActive ? 'gui_click' : super.getBackSound();
+  }
+
   updateCharacterStats(){
     this.selectedControl = this.defaultControl;
     if(this.equipmentSelectionActive && this.previewActive){

@@ -65,7 +65,6 @@ export class MainMenu extends GameMenu {
     this.gui_resref = 'mainmenu16x12';
     this.background = '1600x1200back';
     this.voidFill = true;
-    this.userCanClose = false;
   }
 
   /** Visible title buttons in order (New → Load → Movies → Options → Exit). */
@@ -232,5 +231,8 @@ export class MainMenu extends GameMenu {
   triggerControllerBPress() {
     this.BTN_EXIT.click();
   }
+
+  /** Escape does nothing on the main menu. */
+  triggerEscapePress() {}
 
 }

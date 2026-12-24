@@ -1238,16 +1238,17 @@ export class IngameControls {
 
     KeyMapper.Actions[KeyMapAction.GUI].setProcessor( (keymap) => {
       if(!keymap.keyboardInput?.pressed && !keymap.gamepadInput?.pressed) return;
-      const currentMenu = GameState.MenuManager.GetCurrentMenu();
+      // A message box or other popup on top answers first.
+      const popup = this.getTopInputModal();
+      if(popup){
+        popup.triggerEscapePress();
+        return;
+      }
       switch(GameState.Mode){
         case EngineMode.GUI:
-          currentMenu?.triggerEscapePress();
+          GameState.MenuManager.GetCurrentMenu()?.triggerEscapePress();
         break;
         default:
-          if(GameState.MenuManager.activeModals.length > 0){
-            GameState.MenuManager.activeModals[GameState.MenuManager.activeModals.length - 1].close();
-            return;
-          }
           GameState.MenuManager.MenuOptions.open();
         break;
       }
@@ -1656,13 +1657,17 @@ export class IngameControls {
    * containers, save name, ...), otherwise the top menu.
    */
   getPadMenu(): GameMenu | undefined {
-    const mm = GameState.MenuManager;
-    if(!mm) return undefined;
-    for(let i = mm.activeModals.length - 1; i >= 0; i--){
-      const modal = mm.activeModals[i];
+    return this.getTopInputModal() ?? GameState.MenuManager?.GetCurrentMenu();
+  }
+
+  /** The top popup that takes input; barks and the pause overlay do not. */
+  getTopInputModal(): GameMenu | undefined {
+    const modals = GameState.MenuManager?.activeModals ?? [];
+    for(let i = modals.length - 1; i >= 0; i--){
+      const modal = modals[i];
       if(modal && modal.acceptsPadInput !== false && modal.isVisible()) return modal;
     }
-    return mm.GetCurrentMenu();
+    return undefined;
   }
 
   /**

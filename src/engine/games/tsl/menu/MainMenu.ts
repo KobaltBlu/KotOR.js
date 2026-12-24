@@ -48,7 +48,6 @@ export class MainMenu extends K1_MainMenu {
     this.gui_resref = 'mainmenu8x6_p';
     this.background = 'blackfill';
     this.voidFill = true;
-    this.userCanClose = false;
   }
 
   /** TSL: New → Load → Movies → Music → Options → Exit. */

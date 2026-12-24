@@ -32,7 +32,6 @@ export class XboxPause extends GameMenu {
     this.scaleToViewport = true;
     this.isOverlayGUI = true;
     this.acceptsPadInput = false;
-    this.userCanClose = false;
     this.engineMode = EngineMode.INGAME;
   }
 
