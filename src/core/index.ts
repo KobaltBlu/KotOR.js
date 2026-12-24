@@ -35,6 +35,7 @@ export * from "@core/filesystem/ConfigClient";
 export * from "@core/filesystem/GameFileSystem";
 export * from "@core/filesystem/gameDirectoryAccess";
 export * from "@core/filesystem/gameFolderCheck";
+export * from "@core/filesystem/adapters/PathDirectory";
 export * from "@core/filesystem/gameDetection";
 
 // Format / data interfaces

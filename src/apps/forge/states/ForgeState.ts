@@ -35,8 +35,9 @@ import {
   persistGameDirectoryHandle,
   persistGameDirectoryPath,
 } from "@core/filesystem/gameDirectoryAccess";
-import { GameFolderProblem, problemForDetection } from "@core/filesystem/gameFolderCheck";
-import { detectGameFromKey, kotorGameFromKey } from "@core/filesystem/gameDetection";
+import { checkGameFolder, GameFolderProblem } from "@core/filesystem/gameFolderCheck";
+import { PathDirectory } from "@core/filesystem/adapters/PathDirectory";
+import { kotorGameFromKey } from "@core/filesystem/gameDetection";
 import { getSessionSettings, shouldRestoreOpenTabs } from "@apps/forge/settings/forgeSessionSettings";
 import { forgeAudioSettings } from "@apps/forge/settings/forgeEditorsSettings";
 
@@ -163,28 +164,15 @@ export class ForgeState {
     return String(KotOR.ApplicationProfile.profile?.key || KotOR.ApplicationProfile.key || "").toLowerCase();
   }
 
-  /** Why the last folder bind was refused for holding the wrong game. */
+  /** Why the last folder bind was refused. */
   static lastGameFolderProblem: GameFolderProblem | undefined;
-
-  /**
-   * Whether the bound folder holds the game Forge was opened for. Undefined
-   * when it does (or the KEY can't be read here: loading reports that).
-   */
-  static async boundFolderGameProblem(folder: string): Promise<GameFolderProblem | undefined> {
-    try{
-      const bytes = await KotOR.GameFileSystem.readFile('chitin.key');
-      return problemForDetection(detectGameFromKey(bytes), kotorGameFromKey(ForgeState.gameProfileKey()), folder);
-    }catch(e){
-      console.warn('ForgeState: could not read chitin.key to check the game', e);
-      return undefined;
-    }
-  }
 
   static getBoundGameDirectoryLabel(): string {
     const env = KotOR.ApplicationProfile.ENV == KotOR.ApplicationEnvironment.ELECTRON ? "electron" : "browser";
     return boundGameDirectoryLabel({
       directory: KotOR.ApplicationProfile.directory || KotOR.ApplicationProfile.profile?.directory,
       directory_handle: KotOR.ApplicationProfile.directoryHandle || KotOR.ApplicationProfile.profile?.directory_handle,
+      directory_name: KotOR.ApplicationProfile.profile?.directory_name,
     }, env);
   }
 
@@ -195,23 +183,18 @@ export class ForgeState {
     return !!(KotOR.ApplicationProfile.directoryHandle || KotOR.ApplicationProfile.profile?.directory_handle);
   }
 
-  static async promptAndBindGameDirectory(): Promise<"ok" | "cancelled" | "invalid" | "wrong-game"> {
+  /**
+   * Ask for the install folder and use it. The folder above the install and a
+   * Mac .app resolve to the install inside; "invalid" leaves the reason in
+   * lastGameFolderProblem.
+   */
+  static async promptAndBindGameDirectory(): Promise<"ok" | "cancelled" | "invalid"> {
     ForgeState.lastGameFolderProblem = undefined;
     const profileKey = ForgeState.gameProfileKey();
+    const game = kotorGameFromKey(profileKey);
     if(!KotOR.ApplicationProfile.profile){
       KotOR.ApplicationProfile.profile = { key: profileKey };
     }
-    const previousDirectory = KotOR.ApplicationProfile.directory;
-    const previousHandle = KotOR.ApplicationProfile.directoryHandle;
-    const previousProfileDirectory = KotOR.ApplicationProfile.profile.directory;
-    const previousProfileHandle = KotOR.ApplicationProfile.profile.directory_handle;
-
-    const restorePrevious = () => {
-      KotOR.ApplicationProfile.directory = previousDirectory;
-      KotOR.ApplicationProfile.directoryHandle = previousHandle;
-      KotOR.ApplicationProfile.profile.directory = previousProfileDirectory;
-      KotOR.ApplicationProfile.profile.directory_handle = previousProfileHandle;
-    };
 
     if(KotOR.ApplicationProfile.ENV == KotOR.ApplicationEnvironment.ELECTRON){
       try{
@@ -219,42 +202,33 @@ export class ForgeState {
         if(!dir){
           return "cancelled";
         }
-        KotOR.ApplicationProfile.profile.directory = dir;
-        KotOR.ApplicationProfile.directory = dir;
-        if(!(await ForgeState.hasChitinKey())){
-          restorePrevious();
+        const check = await checkGameFolder(new PathDirectory(dir), game);
+        if(check.problem){
+          ForgeState.lastGameFolderProblem = check.problem;
           return "invalid";
         }
-        const problem = await ForgeState.boundFolderGameProblem(String(dir).split(/[\\/]/).filter(Boolean).pop() || '');
-        if(problem){
-          restorePrevious();
-          ForgeState.lastGameFolderProblem = problem;
-          return "wrong-game";
-        }
-        persistGameDirectoryPath(profileKey, dir);
+        KotOR.ApplicationProfile.profile.directory = check.root.path;
+        KotOR.ApplicationProfile.directory = check.root.path;
+        persistGameDirectoryPath(profileKey, check.root.path);
       }catch(e){
         console.error(e);
-        restorePrevious();
         return "cancelled";
       }
     }else{
-      const handle = await KotOR.GameFileSystem.showRequestDirectoryDialog();
-      if(!handle){
+      const picked = await KotOR.GameFileSystem.showRequestDirectoryDialog();
+      if(!picked){
         return "cancelled";
       }
-      KotOR.ApplicationProfile.directoryHandle = handle;
-      KotOR.ApplicationProfile.profile.directory_handle = handle;
-      if(!(await ForgeState.hasChitinKey())){
-        restorePrevious();
+      const check = await checkGameFolder(picked as any, game);
+      if(check.problem){
+        ForgeState.lastGameFolderProblem = check.problem;
         return "invalid";
       }
-      const problem = await ForgeState.boundFolderGameProblem(handle.name);
-      if(problem){
-        restorePrevious();
-        ForgeState.lastGameFolderProblem = problem;
-        return "wrong-game";
-      }
-      await persistGameDirectoryHandle(profileKey, handle);
+      const handle = check.root as unknown as FileSystemDirectoryHandle;
+      KotOR.GameFileSystem.bindRootDirectory(handle);
+      KotOR.ApplicationProfile.profile.directory_handle = handle;
+      KotOR.ApplicationProfile.profile.directory_name = check.name;
+      await persistGameDirectoryHandle(profileKey, handle, check.name);
     }
     return "ok";
   }
@@ -266,6 +240,7 @@ export class ForgeState {
     if(KotOR.ApplicationProfile.profile){
       delete KotOR.ApplicationProfile.profile.directory;
       delete KotOR.ApplicationProfile.profile.directory_handle;
+      delete KotOR.ApplicationProfile.profile.directory_name;
     }
     try{
       KotOR.KEYManager.Key = new KotOR.KEYObject();

@@ -1,5 +1,5 @@
 import { Vector3 } from "@math";
-import { getSkipIntro } from "@engine/runtime/skipIntroOption";
+import { shouldSkipIntro } from "@engine/runtime/skipIntroOption";
 
 import { GameState } from "@engine/runtime/GameState";
 import { AudioEngine } from "@engine/audio";
@@ -73,7 +73,7 @@ export class GameLoop {
         // The data and menus may still be loading behind the movies.
         await GameState.bootReady;
         window.dispatchEvent(new Event('resize'));
-        if(GameState.GameKey == GameEngineType.TSL && !getSkipIntro()){
+        if(GameState.GameKey == GameEngineType.TSL && !shouldSkipIntro()){
           GameState.LegalScreenManager.Start();
           return;
         }

@@ -130,7 +130,8 @@ export class WindowManager {
     handle('locate-game-directory', async (event) => {
       const options: Electron.OpenDialogOptions = {
         title: 'KotOR Game Install Folder',
-        properties: ['openDirectory', 'createDirectory'],
+        // On macOS the game is a .app; this lets the player choose it or look inside it.
+        properties: ['openDirectory', 'createDirectory', 'treatPackageAsDirectory'],
       };
       const win = senderWindow(event);
       const result = win ? await dialog.showOpenDialog(win, options) : await dialog.showOpenDialog(options);

@@ -71,17 +71,78 @@ const hasChitin = (entries: { kind: string; name: string }[]) =>
   entries.some((e) => e.kind === 'file' && e.name.toLowerCase() === 'chitin.key');
 
 /** Subfolders looked into when the picked folder isn't an install itself. */
-const MAX_CHILDREN_SCANNED = 64;
+const MAX_CHILDREN_SCANNED = 256;
+
+/** A macOS application bundle: a folder that Finder and the folder pickers show as one file. */
+const isMacApp = (name: string) => /\.app$/i.test(String(name || ''));
+
+/** An install, and the name a player knows it by (the .app, for a Mac install inside one). */
+interface FoundInstall<T> { dir: T; name: string }
 
 export type GameFolderCheck<T extends CheckableDirectory> =
-  | { root: T; problem?: undefined; otherGameRoot?: undefined }
+  /** `name`: what to call the install; `root` may be a folder deep inside a Mac .app. */
+  | { root: T; name: string; problem?: undefined; otherGameRoot?: undefined; otherGameName?: undefined }
   /** `otherGameRoot`: the install of the other game, so the player can open that game with it. */
-  | { root?: undefined; problem: GameFolderProblem; otherGameRoot?: T };
+  | { root?: undefined; name?: undefined; problem: GameFolderProblem; otherGameRoot?: T; otherGameName?: string };
+
+/** The subfolders of `dir` with their entries. An unreadable subfolder just isn't an install. */
+async function listSubfolders<T extends CheckableDirectory>(dir: T, entries: { kind: string; name: string }[]) {
+  const out: { dir: T; entries: { kind: 'file' | 'directory'; name: string }[] }[] = [];
+  for(const child of entries.filter((e) => e.kind === 'directory').slice(0, MAX_CHILDREN_SCANNED)){
+    try{
+      const sub = await dir.getDirectoryHandle(child.name) as T;
+      out.push({ dir: sub, entries: await listEntries(sub) });
+    }catch{
+      // Skipped.
+    }
+  }
+  return out;
+}
+
+/**
+ * The installs inside a Mac .app: Contents or a folder directly in it. The
+ * folder's name differs between releases (Assets, GameData), so chitin.key
+ * decides, not the name.
+ */
+async function findInstallsInMacApp<T extends CheckableDirectory>(app: T): Promise<FoundInstall<T>[]> {
+  try{
+    const contents = await app.getDirectoryHandle('Contents') as T;
+    const entries = await listEntries(contents);
+    if(hasChitin(entries)) return [{ dir: contents, name: app.name }];
+    return (await listSubfolders(contents, entries))
+      .filter((sub) => hasChitin(sub.entries))
+      .map((sub) => ({ dir: sub.dir, name: app.name }));
+  }catch{
+    return [];
+  }
+}
+
+/**
+ * The installs below a folder that isn't one itself: in a subfolder, in a Mac
+ * .app, or in a .app one folder down (steamapps/common/swkotor/<game>.app).
+ */
+async function findInstalls<T extends CheckableDirectory>(dir: T, entries: { kind: 'file' | 'directory'; name: string }[]): Promise<FoundInstall<T>[]> {
+  if(isMacApp(dir.name)) return findInstallsInMacApp(dir);
+  const installs: FoundInstall<T>[] = [];
+  for(const sub of await listSubfolders(dir, entries)){
+    if(isMacApp(sub.dir.name)){
+      installs.push(...await findInstallsInMacApp(sub.dir));
+    }else if(hasChitin(sub.entries)){
+      installs.push({ dir: sub.dir, name: sub.dir.name });
+    }else{
+      const apps = sub.entries.filter((e) => e.kind === 'directory' && isMacApp(e.name));
+      for(const app of await listSubfolders(sub.dir, apps)){
+        installs.push(...await findInstallsInMacApp(app.dir));
+      }
+    }
+  }
+  return installs;
+}
 
 /**
  * The install root for a picked folder: the folder itself when it holds
- * chitin.key, or its only subfolder that does (the player picked the folder
- * one level up, as the Firefox picker already allows). Otherwise a problem.
+ * chitin.key, or the only install found below it (the player picked the folder
+ * one level up, a Mac .app, or the folder holding one). Otherwise a problem.
  *
  * With `expected`, the install must also be that game: a folder holding both
  * games resolves to the right one, and the other game's install is reported
@@ -97,27 +158,18 @@ export async function checkGameFolder<T extends CheckableDirectory>(dir: T, expe
     return { problem: { kind: 'unavailable', folder: dir.name } };
   }
   if(hasChitin(entries)){
-    if(!expected) return { root: dir };
+    if(!expected) return { root: dir, name: dir.name };
     const problem = problemForDetection(await detectGameInFolder(dir), expected, dir.name);
-    if(!problem) return { root: dir };
-    return { problem, otherGameRoot: problem.kind === 'other-game' ? dir : undefined };
+    if(!problem) return { root: dir, name: dir.name };
+    return problem.kind === 'other-game' ? { problem, otherGameRoot: dir, otherGameName: dir.name } : { problem };
   }
   const byName = problemForFolderName(dir.name);
   if(byName.kind === 'inside-install') return { problem: byName };
-  const installs: T[] = [];
-  const children = entries.filter((e) => e.kind === 'directory').slice(0, MAX_CHILDREN_SCANNED);
-  for(const child of children){
-    try{
-      const sub = await dir.getDirectoryHandle(child.name);
-      if(hasChitin(await listEntries(sub))) installs.push(sub as T);
-    }catch{
-      // An unreadable subfolder just isn't the install.
-    }
-  }
+  const installs = await findInstalls(dir, entries);
   if(!expected){
-    if(installs.length === 1) return { root: installs[0] };
+    if(installs.length === 1) return { root: installs[0].dir, name: installs[0].name };
     if(installs.length > 1){
-      return { problem: { kind: 'several-installs', folder: dir.name, installs: installs.map((d) => d.name) } };
+      return { problem: { kind: 'several-installs', folder: dir.name, installs: installs.map((i) => i.name) } };
     }
     return { problem: { kind: 'not-install', folder: dir.name } };
   }
@@ -125,15 +177,18 @@ export async function checkGameFolder<T extends CheckableDirectory>(dir: T, expe
   // Keep the installs of this page's game; report the closest miss otherwise.
   const judged = await Promise.all(installs.map(async (install) => ({
     install,
-    problem: problemForDetection(await detectGameInFolder(install), expected, install.name),
+    problem: problemForDetection(await detectGameInFolder(install.dir), expected, install.name),
   })));
   const fitting = judged.filter((j) => !j.problem).map((j) => j.install);
-  if(fitting.length === 1) return { root: fitting[0] };
+  if(fitting.length === 1) return { root: fitting[0].dir, name: fitting[0].name };
   if(fitting.length > 1){
-    return { problem: { kind: 'several-installs', folder: dir.name, installs: fitting.map((d) => d.name) } };
+    return { problem: { kind: 'several-installs', folder: dir.name, installs: fitting.map((i) => i.name) } };
   }
   const otherGames = judged.filter((j) => j.problem?.kind === 'other-game');
-  if(otherGames.length === 1) return { problem: otherGames[0].problem!, otherGameRoot: otherGames[0].install };
+  if(otherGames.length === 1){
+    const { install, problem } = otherGames[0];
+    return { problem: problem!, otherGameRoot: install.dir, otherGameName: install.name };
+  }
   const miss = judged.find((j) => j.problem?.kind === 'not-kotor') ?? judged.find((j) => j.problem?.kind === 'damaged');
   if(miss) return { problem: miss.problem! };
   if(otherGames.length > 1){
@@ -147,12 +202,6 @@ export async function checkGameFolder<T extends CheckableDirectory>(dir: T, expe
 export function problemForFolderName(folder: string): GameFolderProblem {
   if(INSTALL_SUBFOLDERS.has(String(folder || '').toLowerCase())) return { kind: 'inside-install', folder };
   return { kind: 'not-install', folder };
-}
-
-/** What went wrong with a Firefox / Safari pick, from the picked file paths alone. */
-export function diagnoseWebKitPick(files: ArrayLike<{ webkitRelativePath: string; name: string }>): GameFolderProblem {
-  const first = files.length ? String(files[0].webkitRelativePath || files[0].name || '') : '';
-  return problemForFolderName(first.replace(/\\/g, '/').split('/').filter(Boolean)[0] || '');
 }
 
 const quoted = (name?: string) => (name ? `“${name}”` : 'That folder');

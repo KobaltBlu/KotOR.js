@@ -2,38 +2,23 @@
  * @jest-environment node
  *
  * The webkitdirectory adapter: a game folder tree built from the picker's file
- * list, rooted at chitin.key, with case-insensitive lookups that always return
+ * list, rooted at the picked folder, with case-insensitive lookups that always return
  * the same handle, and no way to write.
  */
 import { describe, expect, test } from '@jest/globals';
-import { buildWebKitGameDirectory, findGameRootPrefix } from '@core/filesystem/adapters/WebKitDirectoryHandle';
+import { buildWebKitDirectory } from '@core/filesystem/adapters/WebKitDirectoryHandle';
 import { isVirtualGameHandle } from '@core/filesystem/handles/GameHandles';
 
 const picked = (paths: string[]) => paths.map((p) => ({ name: p.split('/').pop() as string, webkitRelativePath: p }));
 
-describe('findGameRootPrefix', () => {
-  test('the picked folder itself', () => {
-    expect(findGameRootPrefix(picked(['swkotor/chitin.key', 'swkotor/data/2da.bif']))).toEqual([]);
-  });
-
-  test('one level up (the user picked the parent folder)', () => {
-    expect(findGameRootPrefix(picked(['common/swkotor/chitin.key', 'common/other/readme.txt']))).toEqual(['swkotor']);
-  });
-
-  test('no chitin.key, or too deep', () => {
-    expect(findGameRootPrefix(picked(['photos/a.jpg']))).toBeUndefined();
-    expect(findGameRootPrefix(picked(['a/b/c/chitin.key']))).toBeUndefined();
-  });
-});
-
-describe('buildWebKitGameDirectory', () => {
+describe('buildWebKitDirectory', () => {
   const files = picked([
     'SWKotOR/chitin.key',
     'SWKotOR/data/2da.bif',
     'SWKotOR/Modules/end_m01aa.rim',
     'SWKotOR/Override/Custom.utc',
   ]);
-  const root = buildWebKitGameDirectory(files)!;
+  const root = buildWebKitDirectory(files)!;
 
   test('is named after the install folder and marked as in-memory', () => {
     expect(root.name).toBe('SWKotOR');
@@ -71,14 +56,14 @@ describe('buildWebKitGameDirectory', () => {
     expect(await root.queryPermission({ mode: 'read' })).toBe('granted');
   });
 
-  test('roots at chitin.key when the parent folder was picked, dropping siblings', async () => {
-    const nested = buildWebKitGameDirectory(picked(['Games/swkotor/chitin.key', 'Games/swkotor/data/a.bif', 'Games/notes.txt']))!;
-    expect(nested.name).toBe('swkotor');
-    expect(nested.countFiles()).toBe(2);
-    await expect(nested.getFileHandle('notes.txt')).rejects.toMatchObject({ name: 'NotFoundError' });
+  test('roots at the picked folder, wherever chitin.key is', async () => {
+    const nested = buildWebKitDirectory(picked(['Games/swkotor/chitin.key', 'Games/swkotor/data/a.bif', 'Games/notes.txt']))!;
+    expect(nested.name).toBe('Games');
+    expect(nested.countFiles()).toBe(3);
+    expect((await nested.getDirectoryHandle('swkotor')).files.has('chitin.key')).toBe(true);
   });
 
-  test('undefined without chitin.key', () => {
-    expect(buildWebKitGameDirectory(picked(['Pictures/a.png']))).toBeUndefined();
+  test('undefined without files', () => {
+    expect(buildWebKitDirectory([])).toBeUndefined();
   });
 });
