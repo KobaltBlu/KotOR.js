@@ -3875,7 +3875,7 @@ NWScriptDefK1.Actions = {
     type: NWScriptDataType.INTEGER,
     args: [],
     action: function(this: NWScriptInstance, args: []){
-      return GameState.isLoadingSave ? NW_TRUE : NW_FALSE
+      return (GameState.isLoadingSave || GameState.enterScriptFromSave) ? NW_TRUE : NW_FALSE
     }
   },
   252:{

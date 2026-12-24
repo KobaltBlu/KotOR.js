@@ -524,6 +524,8 @@ export class Area extends GameObject {
    * Determines if the player can escape to the hideout
    */
   unescapable: boolean = false;
+  /** The area was entered by loading a save, until its enter script has run. */
+  enteredFromSave: boolean = false;
 
   /**
    * Revision number of the area. Initially 1 when area is first saved to disk, and increments every time the ARE file is saved. Equals 2 on second save, and so on
@@ -2283,10 +2285,19 @@ export class Area extends GameObject {
   }
 
   runOnEnterScripts(){
+    const fromSave = this.enteredFromSave;
+    this.enteredFromSave = false;
     const nwscript = this.scripts[ScriptHook.AreaOnEnter];
     if(!nwscript){ return; }
     nwscript.enteringObject = GameState.PartyManager.party[0];
-    nwscript.run(this, 0);
+    // Only this script, and any it runs at once, is told about the load;
+    // commands it delays are not.
+    GameState.enterScriptFromSave = fromSave;
+    try{
+      nwscript.run(this, 0);
+    }finally{
+      GameState.enterScriptFromSave = false;
+    }
   }
 
   override triggerUserDefinedEvent(event: NWScriptEvent){

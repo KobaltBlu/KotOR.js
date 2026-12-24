@@ -136,6 +136,34 @@ describe('PartyManager switched player across a save', () => {
     PartyManager.PlayerTemplate = templateWithTag('t3m4');
     PartyManager.ResolveSwitchedPlayerFromSave(false);
     expect(PartyManager.SwitchedPlayerNPC).toBe(-1);
-    expect(PartyManager.ControlledNPC).toBe(1);
+    expect(PartyManager.ControlledNPC).toBe(-1);
+  });
+
+  test('a companion who only leads the party is not stored as a switch', async () => {
+    resetParty();
+    PartyManager.Player = { npcId: -1 } as any;
+    PartyManager.party = [{ npcId: 0, getName: () => 'Atton' }, PartyManager.Player] as any;
+    jest.spyOn(console, 'error').mockImplementation(() => {});
+    let written: GFFObject | undefined;
+    jest.spyOn(GFFObject.prototype, 'export').mockImplementation(function(this: GFFObject, _p: any, cb: any){
+      if(this.RootNode.hasField('PT_CONTROLLED_NPC')) written = this;
+      cb?.();
+      return Promise.resolve() as any;
+    });
+
+    await PartyManager.Export('save');
+
+    expect(written!.RootNode.getFieldByLabel('PT_CONTROLLED_NPC').getValue()).toBe(-1);
+    expect(PartyManager.ControlledNPC).toBe(-1);
+  });
+
+  test('an older save that stored the leading companion is not read as a switch', () => {
+    resetParty();
+    PartyManager.ControlledNPC = 0;
+    (PartyManager.NPCS as any)[0].template = templateWithTag('atton');
+    PartyManager.PlayerTemplate = templateWithTag('');
+    PartyManager.ResolveSwitchedPlayerFromSave(true);
+    expect(PartyManager.SwitchedPlayerNPC).toBe(-1);
+    expect(PartyManager.ControlledNPC).toBe(-1);
   });
 });

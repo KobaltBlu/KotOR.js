@@ -228,7 +228,6 @@ export class AreaPartyBootstrap {
         }
       }
     }
-    partyManager.ApplyControlledNPC();
     // PositionParty → ResetAllFollowData after placing the party.
     partyManager.resetFollowPath(partyManager.party[0]);
     // Attach every party member to a room (companions skip this in LoadPartyMember;

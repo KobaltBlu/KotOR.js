@@ -44,6 +44,7 @@ export class ModulePlayEntrySequence {
         await options.prepare();
       }
 
+      GameState.module.area.enteredFromSave = loadingSave;
       await GameState.module.area.initAreaObjects(runSpawnScripts);
       GameState.module.readyToProcessEvents = true;
       GameState.module.area.primePostLoadReveal();
