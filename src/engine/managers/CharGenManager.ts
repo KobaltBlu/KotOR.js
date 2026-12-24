@@ -218,6 +218,12 @@ export class CharGenManager {
       rec.spellsAdded.push(spells[i].id | 0);
     }
     creature.levelStats = [rec];
+
+    // The dice are the whole base; attributes and feats come on top of them.
+    creature.hitPoints = rec.hpChange;
+    creature.forcePoints = rec.fpChange;
+    creature.setHP(creature.getMaxHP());
+    creature.setFP(creature.getMaxFP());
   }
 
   /**
@@ -490,9 +496,8 @@ export class CharGenManager {
     template.RootNode.addField(new GFFField(GFFDataType.WORD, 'PortraitId')).setValue(portraitId);
     template.RootNode.addField(new GFFField(GFFDataType.CEXOLOCSTRING, 'FirstName')).setValue(CharGenManager.generateRandomName(gender));
     template.RootNode.addField(new GFFField(GFFDataType.CEXOLOCSTRING, 'LastName'));
-    template.RootNode.addField(new GFFField(GFFDataType.WORD, 'HitPoints')).setValue(8);
-    template.RootNode.addField(new GFFField(GFFDataType.WORD, 'CurrentHitPoints')).setValue(8);
-    template.RootNode.addField(new GFFField(GFFDataType.WORD, 'MaxHitPoints')).setValue(20);
+    template.RootNode.addField(new GFFField(GFFDataType.WORD, 'HitPoints')).setValue(0);
+    template.RootNode.addField(new GFFField(GFFDataType.WORD, 'CurrentHitPoints')).setValue(0);
     template.RootNode.addField(new GFFField(GFFDataType.WORD, 'ForcePoints')).setValue(0);
     template.RootNode.addField(new GFFField(GFFDataType.WORD, 'CurrentForce')).setValue(0);
     template.RootNode.addField(new GFFField(GFFDataType.BYTE, 'Gender')).setValue(gender);
@@ -523,7 +528,7 @@ export class CharGenManager {
     template.RootNode.addField(new GFFField(GFFDataType.BYTE, 'fortbonus')).setValue(0);
     template.RootNode.addField(new GFFField(GFFDataType.BYTE, 'refbonus')).setValue(0);
     template.RootNode.addField(new GFFField(GFFDataType.BYTE, 'willbonus')).setValue(0);
-    template.RootNode.addField(new GFFField(GFFDataType.BYTE, 'PerceptionRange')).setValue(13);
+    template.RootNode.addField(new GFFField(GFFDataType.BYTE, 'PerceptionRange')).setValue(12);
     let skillList = template.RootNode.addField(new GFFField(GFFDataType.LIST, 'SkillList'));
     for (let i = 0; i < 8; i++) {
       let _skill = new GFFStruct();

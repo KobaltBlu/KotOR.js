@@ -520,7 +520,6 @@ export class Creature extends GameObject {
   partyFollowInfo: CreaturePartyFollowInfo | undefined;
   /** history (LvlStatList) for the real PC. */
   levelStats: LevelStatRecord[];
-  maxHitPoints: number;
   naturalAC: number;
   noPermDeath: number;
   notReorienting: number;
@@ -604,7 +603,6 @@ export class Creature extends GameObject {
   targetPositions: any[];
   declare audioEmitter: AudioEmitter;
   declare footstepEmitter: AudioEmitter;
-  maxForcePoints: any;
   /** TSL bonus force points pool (Set/Add/GetBonusForcePoints). */
   bonusForcePoints: number = 0;
   bodyModel: any;
@@ -877,7 +875,6 @@ export class Creature extends GameObject {
     this.lastName = new CExoLocString();
     this.partyFollowInfo = undefined;
     this.levelStats = [];
-    this.maxHitPoints = 0; //Maximum Hit Points, after considering all bonuses and penalties.
     this.min1HP = false;
     this.naturalAC = 0;
     this.noPermDeath = 0;
@@ -3415,11 +3412,6 @@ export class Creature extends GameObject {
     return this.statsService.unreadySpell(spell);
   }
 
-  /** Sets current Force points for a creature spawned from a template. */
-  initTemplateForcePoints(current: number){
-    return this.statsService.initTemplateForcePoints(current);
-  }
-
   /** Current Force points cover this class power's cost (both games). */
   canAffordSpell(spell: TalentSpell | null | undefined): boolean {
     return this.statsService.canAffordSpell(spell);
@@ -4438,7 +4430,11 @@ export class Creature extends GameObject {
       this.faction = GameState.FactionManager.factions.get(this.factionId);
 
       const pendingPerceptionRangeId = (this as any)._pendingPerceptionRangeId;
-      if(pendingPerceptionRangeId !== undefined){
+      if(this.isPC){
+        // The player always gets PercepRngPlayer, whatever the save or template says.
+        this.perceptionRange = rules?.ranges?.[12];
+        (this as any)._pendingPerceptionRangeId = undefined;
+      }else if(pendingPerceptionRangeId !== undefined){
         this.perceptionRange = rules?.ranges?.[pendingPerceptionRangeId];
         (this as any)._pendingPerceptionRangeId = undefined;
       }else{
@@ -4533,6 +4529,10 @@ export class Creature extends GameObject {
       }
 
       this.parseEquipmentSlots();
+
+      const pendingSavedMaxHitPoints = (this as any)._pendingSavedMaxHitPoints;
+      this.statsService.reconcileSavedVitals(pendingSavedMaxHitPoints);
+      (this as any)._pendingSavedMaxHitPoints = undefined;
 
       const pendingInventoryEntries = (this as any)._pendingInventoryEntries;
       if(pendingInventoryEntries !== undefined){

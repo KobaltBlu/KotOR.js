@@ -134,7 +134,7 @@ export class Faction {
       for(let i = 0, len = this.creatures.length; i < len; i++){
         let creature = this.creatures[i];
         if(creature.faction == this){
-          cLowestHP = creature.maxHitPoints - creature.currentHitPoints;
+          cLowestHP = creature.getMaxHP() - creature.currentHitPoints;
           if(cLowestHP < lowestHP){
             lowestHP = cLowestHP;
             currentCreature = creature;
@@ -154,7 +154,7 @@ export class Faction {
       for(let i = 0, len = this.creatures.length; i < len; i++){
         let creature = this.creatures[i];
         if(creature.faction == this){
-          cHighestHP = creature.maxHitPoints + creature.currentHitPoints;
+          cHighestHP = creature.getMaxHP() + creature.currentHitPoints;
           if(cHighestHP > highestHP){
             highestHP = cHighestHP;
             currentCreature = creature;

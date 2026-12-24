@@ -81,7 +81,7 @@ describe('Force points of a creature spawned from a template', () => {
   // Darth Bandon (g_bandon001): Jedi Guardian 15, Wis 16, Cha 14, 150/150 Force points.
   function spawned(feats: number[] = []){
     const host: any = {
-      race: 6, forcePoints: 150, bonusForcePoints: 0, effects: [],
+      race: 6, forcePoints: 150, currentForce: 150, bonusForcePoints: 0, effects: [],
       classes: [{ id: 3, level: 15, isJedi: () => true, getSpells: (): any[] => [] }],
       getWIS: () => 16, getCHA: () => 14,
       getHasFeat: (id: number) => feats.includes(id),
@@ -92,34 +92,29 @@ describe('Force points of a creature spawned from a template', () => {
   }
 
   it('K1 adds Wisdom and Charisma bonuses per level to the max and current pool', () => {
-    const { host, stats } = spawned();
-    stats.initTemplateForcePoints(150);
+    const { stats } = spawned();
     expect(stats.getMaxFP()).toBe(225);
-    expect(host.currentForce).toBe(225);
+    expect(stats.getFP()).toBe(225);
   });
 
   it('TSL adds only the Wisdom bonus', () => {
     GameState.GameKey = 'TSL';
-    const { host, stats } = spawned();
-    stats.initTemplateForcePoints(150);
+    const { stats } = spawned();
     expect(stats.getMaxFP()).toBe(195);
-    expect(host.currentForce).toBe(195);
+    expect(stats.getFP()).toBe(195);
   });
 
-  it('feat 116 adds 40 to both; a stored maximum wins', () => {
-    const { host, stats } = spawned([116]);
-    stats.initTemplateForcePoints(150);
+  it('feat 116 adds 40 to both', () => {
+    const { stats } = spawned([116]);
     expect(stats.getMaxFP()).toBe(265);
-    expect(host.currentForce).toBe(265);
-    host.maxForcePoints = 94;
-    expect(stats.getMaxFP()).toBe(94);
+    expect(stats.getFP()).toBe(265);
   });
 
   it('non-Jedi and droids have no maximum, so gaining Force points stays a number', () => {
     const { host, stats } = spawned();
     host.classes = [{ id: 0, level: 15, isJedi: () => false, getSpells: (): any[] => [] }];
     expect(stats.getMaxFP()).toBe(0);
-    host.currentForce = 5; host.getMaxFP = () => stats.getMaxFP(); host.getFP = () => stats.getFP();
+    host.forcePoints = 0; host.currentForce = 5; host.getMaxFP = () => stats.getMaxFP(); host.getFP = () => stats.getFP();
     host.setFP = (n: number) => stats.setFP(n);
     stats.addFP(10);
     expect(host.currentForce).toBe(5);
