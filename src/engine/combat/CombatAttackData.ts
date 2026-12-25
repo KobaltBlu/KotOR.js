@@ -206,6 +206,9 @@ export class CombatAttackData {
    */
   attackWeapon: Item;
 
+  /** What the attacker wears on their hands when they strike with their fists. */
+  gloves?: Item;
+
   /**
    * Milliseconds remaining before damage/feedback should apply.
    */
@@ -267,7 +270,7 @@ export class CombatAttackData {
           creature,
           this.reactObject
         );
-        this.damageList[DamageType.BLUDGEONING].addDamage(weighted);
+        this.damageList[damageTypeFlagToChannel(this.getDamageFlags())].addDamage(weighted);
       }
       const strMod = CombatAttackData.GetAbilityMod(creature.getSTR());
       for(let i = 0; i < critMultiplier; i++){
@@ -396,6 +399,11 @@ export class CombatAttackData {
     }
   }
 
+  /** The damage type of the weapon used, or of the gloves worn; bare hands bludgeon. */
+  getDamageFlags(): number {
+    return ((this.attackWeapon ?? this.gloves)?.getDamageFlags?.() | 0) || 1;
+  }
+
   private ensureMinimumDamage(){
     // Floor resolved damage to at least 1 before resist/reduction
     if(this.getTotalDamage() < 1){
@@ -451,26 +459,13 @@ export class CombatAttackData {
   }
 
   /**
-   * ResolveDamage resultsCalculated path — SetBaseDamage + SetDamage.
-   * SetBaseDamage writes damage_list[0xE] (PHYSICAL); SetDamage writes the
-   * weapon GetDamageFlags channel (flags 1 when unarmed).
+   * The damage a script gave this attack, as the weapon's type of damage. It
+   * is written once: the target loses the sum of all the types.
    */
-  setScriptedCutsceneDamage(amount: number, weapon?: Item){
+  setScriptedCutsceneDamage(amount: number){
     const scripted = amount | 0;
     if(scripted < 0) return;
-
-    // SetBaseDamage 
-    const base = this.damageList[DamageType.PHYSICAL];
-    if(base.damageValue > 0){
-      base.addDamage(scripted);
-    }else{
-      base.setDamage(scripted);
-    }
-
-    // SetDamage(GetDamageFlags, amount) / GetDamageFlags 
-    const flags = (weapon?.getDamageFlags?.() ?? 0) | 0;
-    const channel = damageTypeFlagToChannel(flags || 1);
-    this.damageList[channel].setDamage(scripted);
+    this.damageList[damageTypeFlagToChannel(this.getDamageFlags())].setDamage(scripted);
   }
 
   /**
@@ -504,7 +499,7 @@ export class CombatAttackData {
         }
         // Immunity / resistance / reduction key off the weapon's damage
         // type only (bludgeoning when unarmed), not bonus damage channels.
-        const flags = (this.attackWeapon?.getDamageFlags?.() | 0) || 1;
+        const flags = this.getDamageFlags();
         let mitigated = mitigateDamageAmount(target, this.getTotalDamage(), flags, 0);
         // A door cutting weapon takes a door or placeable's whole HP.
         const cutting = getDoorCuttingDamage(this.attackWeapon, target);
@@ -556,7 +551,7 @@ export class CombatAttackData {
   createReturnedDamageEffect(shooter: Creature, defender: Creature): EffectDamage | undefined {
     if(!shooter || !defender || defender.plot) return undefined;
 
-    const flags = (this.attackWeapon?.getDamageFlags?.() | 0) || 1;
+    const flags = this.getDamageFlags();
     let amount = mitigateDamageAmount(defender, this.getTotalDamage(), flags, 0);
     amount = applyDamageResistance(shooter, amount, flags);
     amount = applyDamageImmunity(shooter, amount, flags);
@@ -598,6 +593,7 @@ export class CombatAttackData {
     this.reaxnDelay = 0;
     this.reactObject = undefined;
     this.attackWeapon = undefined;
+    this.gloves = undefined;
     this.attackResult = AttackResult.MISS;
     this.rangedAttack = false;
     this.damageApplyDelay = -1;

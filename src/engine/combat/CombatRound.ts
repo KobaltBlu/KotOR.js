@@ -905,7 +905,8 @@ export class CombatRound {
 
     /**
    * CalculateOnHandAttacks.
-   * Always 1 + effect_attacks; +1 for Flurry / Rapid Shot feat ids.
+   * Always 1 + effect_attacks; +1 for Flurry / Rapid Shot feat ids, and in TSL
+   * +1 for the Juyo form with a lightsaber in hand.
    */
   calculateOnHandAttacks(featId = 0): number {
     const effectBonus = Math.max(0, Math.min(2, this.effectAttacks | 0));
@@ -919,6 +920,14 @@ export class CombatRound {
       case CombatFeatType.MASTER_RAPID_SHOT:
         count += 1;
       break;
+    }
+    if(
+      GameState.GameKey == GameEngineType.TSL &&
+      isCreature(this.owner) &&
+      this.isLightsaberEquipped(this.owner) &&
+      this.owner.getCurrentForm() == LightsaberForm.JUYO
+    ){
+      count += 1;
     }
     this.onHandAttacks = count;
     this.additionalAttacks = Math.max(0, count - 1);
@@ -1103,12 +1112,14 @@ export class CombatRound {
 
     // end combat round → QueueAttackActions for controlled PC.
     // QueueAttackActions itself keeps a non-empty schedule when sticky lives.
-    // After Disengage the round ends without picking a new target.
+    // After Disengage the round ends without picking a new target, and a
+    // scripted round leaves the player to the script.
     const disengaged = this.disengaged;
     this.disengaged = false;
     if(
       !options?.skipQueueAttackActions &&
       !disengaged &&
+      !scriptedRound &&
       isCreature(this.owner)
     ){
       const creature = this.owner as Creature;
@@ -1198,7 +1209,11 @@ export class CombatRound {
       }
     }else if(this.roundStarted){
       this.timer += deltaMs;
-      if(this.timer >= this.roundLength){
+      // A power still being cast keeps its round going. A timer below zero
+      // means the round's last action used up more than was left of it.
+      const casting = this.spellCastRound
+        && this.owner?.actionQueue?.[0]?.type === ActionType.ActionCastSpell;
+      if(this.timer < 0 || (this.timer >= this.roundLength && !casting)){
         this.flushPendingDamage();
         this.endCombatRound();
       }
@@ -1434,22 +1449,28 @@ export class CombatRound {
   }
 
   /**
-   * DecrementRoundLength (simplified)
-   * shrink remaining round by attack/reaction animation length.
+   * Take the length of an action out of the round. The round is paused while
+   * the action plays, so only what is left runs afterwards. An action that
+   * does not fit uses the round up: it ends as soon as the pause is over.
+   * @param stretch - Make room for the action first (equipping does)
    */
-  decrementRoundLength(amountMs: number){
+  decrementRoundLength(amountMs: number, stretch: boolean = false){
     if(!this.roundStarted || !(amountMs > 0)) return;
-    const prev = this.roundLength || CombatRound.ROUND_LENGTH;
-    const next = prev - amountMs;
-    if(next < 0){
-      this.roundLength = amountMs;
-      this.overlapAmount = Math.max(0, this.overlapAmount);
-    }else{
-      if(prev > 0){
-        this.timer = Math.floor((this.timer / prev) * next);
+    const over = amountMs - this.roundLength;
+    if(over > 0){
+      if(over <= 1000 - this.overlapAmount){
+        this.roundLength = amountMs + 1;
+      }else if(stretch){
+        this.roundLength = amountMs;
       }
-      this.roundLength = next;
     }
+    const left = this.roundLength - amountMs;
+    const scale = (time: number) => Math.trunc((time / this.roundLength) * left);
+    for(const action of this.scheduledActionList){
+      action.actionTimer = this.roundLength < 1 ? 0 : scale(action.actionTimer);
+    }
+    this.timer = this.roundLength === 0 ? left : scale(this.timer);
+    this.roundLength = Math.max(0, left);
   }
 
   /**
@@ -1544,7 +1565,7 @@ export class CombatRound {
    */
   addEquipAction(item: Item, slot: number, instant: boolean = false){
     if(!item) return;
-    this.decrementRoundLength(1500);
+    this.decrementRoundLength(1500, true);
     const action = new CombatRoundActionClass(this.owner);
     action.actionType = CombatActionType.ITEM_EQUIP;
     action.actionTimer = 0;
@@ -1560,7 +1581,7 @@ export class CombatRound {
    */
   addUnequipAction(item: Item, instant: boolean = false){
     if(!item) return;
-    this.decrementRoundLength(1500);
+    this.decrementRoundLength(1500, true);
     const action = new CombatRoundActionClass(this.owner);
     action.actionType = CombatActionType.ITEM_UNEQUIP;
     action.actionTimer = 0;
@@ -1688,26 +1709,14 @@ export class CombatRound {
   }
 
   /**
-   * Set the attack target for the given combat action
-   * @param target - The target to set the attack target for
-   * @returns True if the attack target was set, false otherwise
-   */
-  /**
-   * Retarget scheduled *attack* actions only.
-   * InitializeNewAttackTarget / QueueAttackActions must not rewrite
-   * CAST_SPELL / ITEM_CAST_SPELL targets (personal menu stamps the caster).
+   * Point the queued plain attacks at a new target. Feat attacks, powers, items
+   * and scripted moves keep the target they were given.
+   * @returns False when there is no target
    */
   setAttackTarget(target: GameObject): boolean {
     if(!target) return false;
-    const attackTypes = [
-      CombatActionType.ATTACK,
-      CombatActionType.ATTACK_USE_FEAT,
-      CombatActionType.ATTACK_CUTSCENE_MOVE,
-    ];
-    for(let i = 0, len = this.scheduledActionList.length; i < len; i++){
-      const action = this.scheduledActionList[i];
-      if(!action) continue;
-      if(attackTypes.indexOf(action.actionType) >= 0){
+    for(const action of this.scheduledActionList){
+      if(action?.actionType === CombatActionType.ATTACK && action.retargettable === 1){
         action.target = target;
       }
     }
@@ -2637,9 +2646,12 @@ export class CombatRound {
     attack.sneakAttack = false;
     attack.coupDeGrace = false;
     attack.weaponAttackType = CombatRound.getWeaponAttackType(weapon, weaponSlot);
+    attack.gloves = !weapon && !CombatRound.usesCreatureWeapons(creature)
+      ? creature.equipment?.ARMS
+      : undefined;
 
     // ResolveAttackRoll / ResolveDamage when resultsCalculated:
-    // stamp designer result + SetBaseDamage/SetDamage(scripted); skip dice and on-hit.
+    // stamp the designer's result and damage; skip dice and on-hit.
     if(combatAction.resultsCalculated){
       attack.attackResult = combatAction.attackResult;
       if(
@@ -2647,7 +2659,7 @@ export class CombatRound {
         attack.attackResult == AttackResult.CRITICAL_HIT ||
         attack.attackResult == AttackResult.AUTOMATIC_HIT
       ){
-        attack.setScriptedCutsceneDamage(combatAction.attackDamage, weapon);
+        attack.setScriptedCutsceneDamage(combatAction.attackDamage);
       }
       this.logAttackResult(
         creature,
@@ -2768,7 +2780,7 @@ export class CombatRound {
     }
     if(isCreature(combatAction?.target)){
       attack.pendingOnHitEffects.push(
-        ...createWeaponOnHitEffects(creature, combatAction.target, attack.attackWeapon ?? creature.equipment?.ARMS)
+        ...createWeaponOnHitEffects(creature, combatAction.target, attack.attackWeapon ?? attack.gloves)
       );
     }
     if(swingIndex !== 0 || !combatAction?.feat) return;
