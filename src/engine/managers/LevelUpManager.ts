@@ -16,6 +16,7 @@ import { TalentSpell } from "@engine/talents/TalentSpell";
 import type { CreatureClass } from "@engine/combat/CreatureClass";
 import { recommendedForcePowers } from "@engine/rules/forcePowerChart";
 import { ScriptHook } from "@core/enums/module/ScriptHook";
+import { isFeatBarredForCompanion, isFeatGrantedAt } from "@engine/rules/grantedFeats";
 import { type FeatChooser, featPickSlots, featPicksFit, featRequirementsMet } from "@engine/rules/featChoice";
 
 /**
@@ -218,22 +219,28 @@ export class LevelUpManager {
   }
 
   /**
-   * Feats `cls` grants at exactly `classLevel` that the creature does not have
-   * yet. Feats from earlier levels are never back-filled: a companion whose
-   * template leaves out a low-level class feat (Zaalbar's armor
-   * proficiencies) does not pick it up on a later level-up.
+   * Feats given at exactly this level that the creature does not have yet:
+   * those `cls` grants at `classLevel`, and in TSL the companion's own. Feats
+   * from earlier levels are never back-filled: a companion whose template leaves
+   * out a low-level class feat (Zaalbar's armor proficiencies) does not pick it
+   * up on a later level-up.
    */
   static grantedFeatIds(creature: Creature, cls: CreatureClass, classLevel: number): number[] {
     const out: number[] = [];
     const feats = GameState.SWRuleSet?.feats;
     if(!feats || !cls) return out;
+    let characterLevel = 0;
+    let jediLevel = 0;
+    for(const owned of creature.classes || [cls]){
+      const level = owned === cls ? classLevel : (owned.level | 0);
+      characterLevel += level;
+      if(owned.isJedi?.()) jediLevel += level;
+    }
+    const tag = creature.getTag?.() || '';
     for(let i = 0; i < feats.length; i++){
       const feat = feats[i];
       if(!feat || feat.constant == '****') continue;
-      if(!cls.isFeatAvailable?.(feat)) continue;
-      if(cls.getFeatStatus(feat) != 3) continue;
-      const granted = cls.getFeatGrantedLevel(feat);
-      if(granted !== classLevel) continue;
+      if(!isFeatGrantedAt(i, feat, cls, tag, { classLevel, characterLevel, jediLevel })) continue;
       if(creature.getHasFeat(i)) continue;
       out.push(i);
     }
@@ -244,6 +251,7 @@ export class LevelUpManager {
   static canPickFeat(creature: Creature, draft: LevelUpDraft, cls: CreatureClass, featId: number): boolean {
     const feat = GameState.SWRuleSet?.feats?.[featId];
     if(!feat) return false;
+    if(isFeatBarredForCompanion(feat, creature.getTag?.() || '')) return false;
     const chooser = LevelUpManager.featChooser(creature, draft);
     if(chooser.hasFeat(featId)) return false;
     if(!featRequirementsMet(feat, chooser)) return false;

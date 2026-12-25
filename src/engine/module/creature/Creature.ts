@@ -4548,7 +4548,7 @@ export class Creature extends GameObject {
               break;
             }
             equipped_item.setPossessor(this);
-            equipped_item.applyEquippedEffects(this);
+            equipped_item.applyEquippedEffects(this, slot_type);
           }
           (this as any)._pendingEquipmentEntries = undefined;
         }

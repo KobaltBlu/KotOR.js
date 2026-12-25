@@ -4,6 +4,7 @@ import type { GameObject } from "@engine/module/game-object/GameObject";
 import { GameState } from "@engine/runtime/GameState";
 import {
   damageTypeFlagToChannel,
+  getDamageBonusRank,
   resolveDamageBonusCode,
 } from "@engine/combat/damageBonus";
 
@@ -61,14 +62,7 @@ export function getSavingThrowEffectBonus(
   const effects = object?.effects;
   if(!effects?.length) return 0;
 
-  const raceCount = GameState.SWRuleSet?.racialTypeCount ?? 0;
-  let versusRace = raceCount;
-  let versusAlign = 0;
-  if(versus){
-    versusRace = (versus as any).getRace?.() ?? (versus as any).race ?? raceCount;
-    const ge = (versus as any).getGoodEvil?.() ?? 50;
-    versusAlign = ge < 41 ? 3 : (ge > 59 ? 2 : 1);
-  }
+  const { raceCount, race: versusRace, alignment: versusAlign } = describeVersus(versus);
 
   let total = 0;
   for(let i = 0; i < effects.length; i++){
@@ -98,14 +92,64 @@ export function getSavingThrowEffectBonus(
   return total;
 }
 
-/** Attack: int[0]=bonus */
-export function getAttackEffectBonus(object: GameObject): number {
-  return getEffectBonusSum(
-    object,
-    GameEffectType.EffectAttackIncrease,
-    GameEffectType.EffectAttackDecrease,
-    0
-  );
+type Versus = { raceCount: number; race: number; alignment: number };
+
+/** The race and good/evil code (1 neutral, 2 light, 3 dark) a bonus limited to one of them is compared with. */
+function describeVersus(versus?: GameObject): Versus {
+  const raceCount = GameState.SWRuleSet?.racialTypeCount ?? 0;
+  if(!versus) return { raceCount, race: raceCount, alignment: 0 };
+  const race = (versus as any).getRace?.() ?? (versus as any).race ?? raceCount;
+  const ge = (versus as any).getGoodEvil?.() ?? 50;
+  return { raceCount, race, alignment: ge < 41 ? 3 : (ge > 59 ? 2 : 1) };
+}
+
+function getEffectSpell(effect: GameEffect): number {
+  return effect.getSpellId?.() ?? -1;
+}
+
+/** Race and alignment limits of attack and damage bonuses. */
+function effectCountsAgainst(effect: GameEffect, versus: Versus): boolean {
+  const race = effect.getInt(2) | 0;
+  if(race !== versus.raceCount && race !== versus.race) return false;
+  const alignment = effect.getInt(4) | 0;
+  return alignment === 0 || alignment === versus.alignment;
+}
+
+/**
+ * Attack bonus from effects. int[0]=bonus, int[1]=kind of attack it is limited
+ * to (0 = any), int[2]=race (race count = any), int[4]=alignment (0 = any).
+ * Bonuses limited to one hand all add up; of the others, only the highest from
+ * each spell counts.
+ */
+export function getAttackEffectBonus(
+  object: GameObject,
+  options: { attackType?: number; versus?: GameObject } = {}
+): number {
+  const effects = object?.effects;
+  if(!effects?.length) return 0;
+  const attackType = options.attackType ?? 1;
+  const versus = describeVersus(options.versus);
+  const bestUp = new Map<number, number>();
+  const bestDown = new Map<number, number>();
+  let total = 0;
+  for(let i = 0; i < effects.length; i++){
+    const e = effects[i];
+    const increase = e?.type === GameEffectType.EffectAttackIncrease;
+    if(!increase && e?.type !== GameEffectType.EffectAttackDecrease) continue;
+    const hand = e.getInt(1) | 0;
+    if(!attackTypeMatches(hand, attackType) || !effectCountsAgainst(e, versus)) continue;
+    const amount = e.getInt(0) || 0;
+    const spellId = getEffectSpell(e);
+    if(hand === 0 && spellId !== -1){
+      const best = increase ? bestUp : bestDown;
+      best.set(spellId, Math.max(best.get(spellId) ?? 0, amount));
+      continue;
+    }
+    total += increase ? amount : -amount;
+  }
+  for(const amount of bestUp.values()) total += amount;
+  for(const amount of bestDown.values()) total -= amount;
+  return total;
 }
 
 /** Force resistance amount: int[0]=amount */
@@ -123,9 +167,18 @@ export function getForceResistanceBonus(object: GameObject): number {
  * int[0] = DAMAGE_BONUS_* (iprp_damagecost row); int[1] = DAMAGE_TYPE_* flags.
  * Returns total flat-equivalent for BASE packaging (legacy callers).
  */
-export function getDamageIncreaseBonus(object: GameObject): number {
-  return getDamageIncreaseBonusesByChannel(object).reduce((a, b) => a + b, 0);
+export function getDamageIncreaseBonus(object: GameObject, options: DamageBonusOptions = {}): number {
+  return getDamageIncreaseBonusesByChannel(object, options).reduce((a, b) => a + b, 0);
 }
+
+export type DamageBonusOptions = {
+  maximize?: boolean;
+  minimize?: boolean;
+  critMultiplier?: number;
+  weaponAttackType?: number;
+  /** What is being hit; bonuses against a race or alignment need it. */
+  versus?: GameObject;
+};
 
 /**
  * WEAPON_ATTACK_TYPE: 1 main hand, 2 off hand, 3 creature weapon, 6 extra
@@ -142,16 +195,33 @@ export function attackTypeMatches(limit: number, attackType: number): boolean {
 /**
  * Per-channel EffectDamageIncrease/Decrease amounts (GetTotalEffectBonus type 2).
  * Rolls dice codes from iprp_damagecost; physical/elemental go to flag bit indices.
- * int[5] limits a bonus to one kind of attack (0 = any); it only counts when the
- * attack is known to be another kind.
+ * int[2] limits a bonus to one race (race count = any) and int[4] to one
+ * alignment (0 = any). int[5] limits it to one kind of attack (0 = any); it is
+ * only left out when the attack is known to be another kind.
+ *
+ * A critical hit rolls bonus dice again. A flat bonus tied to one kind of
+ * attack, as weapons give, is only added once. Of the bonuses that aren't tied,
+ * the highest from each spell counts for every damage type; of the penalties
+ * that are, only the worst.
  */
 export function getDamageIncreaseBonusesByChannel(
   object: GameObject,
-  options: { maximize?: boolean; critMultiplier?: number; weaponAttackType?: number } = {}
+  options: DamageBonusOptions = {}
 ): number[] {
   const channels = new Array(16).fill(0);
   const effects = object?.effects;
   if(!effects?.length) return channels;
+  const versus = describeVersus(options.versus);
+  // Effects of which only the highest code counts, by the group they compete in.
+  const highest = new Map<string, { code: number; channel: number; increase: boolean; tied: boolean }>();
+  const add = (code: number, channel: number, increase: boolean, tied: boolean) => {
+    if(tied && !increase){
+      channels[channel] -= code;
+      return;
+    }
+    const amount = resolveDamageBonusCode(code, tied && code < 6 ? { ...options, critMultiplier: 1 } : options);
+    channels[channel] += increase ? amount : -amount;
+  };
 
   for(let i = 0; i < effects.length; i++){
     const e = effects[i];
@@ -166,16 +236,24 @@ export function getDamageIncreaseBonusesByChannel(
       options.weaponAttackType !== undefined &&
       !attackTypeMatches(e.getInt(5) | 0, options.weaponAttackType)
     ) continue;
+    if(!effectCountsAgainst(e, versus)) continue;
     const code = e.getInt(0) | 0;
-    const amount = resolveDamageBonusCode(code, options);
-    if(!amount) continue;
+    if(code <= 0) continue;
     const channel = damageTypeFlagToChannel(e.getInt(1) | 0);
-    if(e.type === GameEffectType.EffectDamageIncrease){
-      channels[channel] += amount;
-    }else{
-      channels[channel] -= amount;
+    const increase = e.type === GameEffectType.EffectDamageIncrease;
+    const tied = (e.getInt(5) | 0) !== 0;
+    const spellId = getEffectSpell(e);
+    if(tied ? increase : spellId === -1){
+      add(code, channel, increase, tied);
+      continue;
+    }
+    const group = tied ? `tied:${channel}` : `${increase}:${spellId}:${channel}`;
+    const best = highest.get(group);
+    if(!best || getDamageBonusRank(code) > getDamageBonusRank(best.code)){
+      highest.set(group, { code, channel, increase, tied });
     }
   }
+  for(const best of highest.values()) add(best.code, best.channel, best.increase, best.tied);
   return channels;
 }
 

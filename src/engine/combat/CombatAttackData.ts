@@ -274,7 +274,11 @@ export class CombatAttackData {
         if(strMod > 0) this.damageList[DamageType.PHYSICAL].addDamage(strMod);
         else penalty -= strMod;
       }
-      const unarmedChannels = getDamageIncreaseBonusesByChannel(creature, { weaponAttackType: 7 });
+      const unarmedChannels = getDamageIncreaseBonusesByChannel(creature, {
+        critMultiplier,
+        weaponAttackType: 7,
+        versus: this.reactObject,
+      });
       for(let ch = 0; ch < unarmedChannels.length && ch < this.damageList.length; ch++){
         const amount = unarmedChannels[ch];
         if(amount > 0) this.damageList[ch].addDamage(amount);
@@ -300,11 +304,6 @@ export class CombatAttackData {
           this.reactObject
         );
         this.damageList[this.attackWeapon.getBaseDamageType()].addDamage(weighted);
-      }
-      if(this.attackWeapon.hasDamageBonus()){
-        for(let i = 0; i < critMultiplier; i++){
-          this.damageList[this.attackWeapon.getDamageBonusType()].addDamage(this.attackWeapon.getDamageBonus());
-        }
       }
 
       // GetDamageBonus — combat-mode Power Attack (mode 2=+5, 3=+10)
@@ -335,11 +334,6 @@ export class CombatAttackData {
       for(let i = 0; i < critMultiplier; i++){
         this.damageList[this.attackWeapon.getBaseDamageType()].addDamage(this.attackWeapon.getMonsterDamage());
       }
-      if(this.attackWeapon.hasDamageBonus()){
-        for(let i = 0; i < critMultiplier; i++){
-          this.damageList[this.attackWeapon.getDamageBonusType()].addDamage(this.attackWeapon.getDamageBonus());
-        }
-      }
     }
 
     // STR mod for non-ranged attacks (full amount per crit multiplier)
@@ -369,6 +363,7 @@ export class CombatAttackData {
     const effectChannels = getDamageIncreaseBonusesByChannel(creature, {
       critMultiplier,
       weaponAttackType: this.weaponAttackType || 1,
+      versus: this.reactObject,
     });
     for(let ch = 0; ch < effectChannels.length && ch < this.damageList.length; ch++){
       const amount = effectChannels[ch];
@@ -545,7 +540,7 @@ export class CombatAttackData {
     if(!scripted){
       for(let i = 0; i < this.pendingOnHitEffects.length; i++){
         const onHit = this.pendingOnHitEffects[i];
-        if(onHit) target.addEffect(onHit);
+        if(onHit) target.addEffect(onHit, onHit.getDurationType(), onHit.getDuration());
       }
     }
     this.pendingOnHitEffects.length = 0;

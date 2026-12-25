@@ -67,6 +67,7 @@ export class ActionTaunt extends Action {
     const penalty = new GameState.GameEffectFactory.EffectAttackDecrease();
     penalty.setCreator(this.owner);
     penalty.setInt(0, 2);
+    penalty.setInt(2, GameState.SWRuleSet?.racialTypeCount ?? 0);
     penalty.setDurationType(GameEffectDurationType.TEMPORARY);
     penalty.setDuration(30);
     this.target.addEffect(penalty);

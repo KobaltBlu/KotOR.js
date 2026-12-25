@@ -26,6 +26,7 @@ import { ResourceTypes } from "@core/resource/ResourceTypes";
 import { CurrentGame } from "@engine/save/CurrentGame";
 import { TalentFeat } from "@engine/talents";
 import type { CreatureClass } from "@engine/combat/CreatureClass";
+import { FEAT_WAR_VETERAN } from "@engine/rules/hitPointBonus";
 import { SkillType } from "@core/enums/nwscript/SkillType";
 import { CExoLocString } from "@core/resource/CExoLocString";
 import {
@@ -280,22 +281,30 @@ export class CharGenManager {
     }
   }
 
-  static applyGrantedFeats(creature: PlayerCharacter, classData: CreatureClass) {
+  /**
+   * Give a new character the class's first-level feats, and in TSL the feats
+   * only the player character starts with. Returns the ids that were added.
+   */
+  static applyGrantedFeats(creature: PlayerCharacter, classData: CreatureClass): number[] {
+    const added: number[] = [];
     const feats = GameState.SWRuleSet.feats;
-    if(!feats) return;
+    if(!feats || !classData) return added;
+    const add = (id: number) => {
+      if(creature.getHasFeat(id)) return;
+      creature.addFeat(new TalentFeat(id));
+      added.push(id);
+    };
+    const level = creature.getTotalClassLevel?.() || 1;
     for(let i = 0; i < feats.length; i++){
       const feat = feats[i];
       if(!feat || feat.constant == '****') continue;
-      const granted = feat.getGranted?.(classData);
-      if(granted == 1){
-        creature.addFeat(new TalentFeat(i));
-      }else if(classData.isFeatAvailable?.(feat)){
-        const status = classData.getFeatStatus(feat);
-        if(status == 3 && (creature.getTotalClassLevel?.() || 1) >= classData.getFeatGrantedLevel(feat)){
-          creature.addFeat(new TalentFeat(i));
-        }
+      const granted = classData.getFeatStatus?.(feat) === 3;
+      if(granted ? level >= classData.getFeatGrantedLevel(feat) : feat.isPlayerGranted(classData)){
+        add(i);
       }
     }
+    if(GameState.GameKey === GameEngineType.TSL) add(FEAT_WAR_VETERAN);
+    return added;
   }
 
   /** AddDefaultPackageFeats for first-level picks. */

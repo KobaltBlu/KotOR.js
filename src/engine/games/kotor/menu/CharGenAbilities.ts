@@ -12,6 +12,7 @@ import { guiTextPalette, rgbArgs } from "@engine/gui/guiTextPalette";
 /** Ability points a new character starts with. */
 const CHARGEN_ABILITY_POINTS = 30;
 const ABILITY_MIN = 8;
+/** Highest score character creation allows; a level-up can go past it. */
 const ABILITY_MAX = 18;
 
 /** "You must spend all of your points." */
@@ -145,7 +146,7 @@ export class CharGenAbilities extends GameMenu {
   private tryIncrease(attr: CharGenAttribute) {
     if(this.levelUpMode){
       this.selectedAttribute = attr;
-      if(this.levelUpPick < 0 && this.getScore(attr) < ABILITY_MAX){
+      if(this.levelUpPick < 0){
         this.levelUpPick = attr;
       }
       this.updateButtonStates();
@@ -364,7 +365,7 @@ export class CharGenAbilities extends GameMenu {
       plus[attr]?.show();
       if(this.levelUpMode){
         if(this.levelUpPick !== attr) minus[attr]?.hide();
-        if(this.levelUpPick >= 0 || score >= ABILITY_MAX) plus[attr]?.hide();
+        if(this.levelUpPick >= 0) plus[attr]?.hide();
       }else{
         // Minus works above 8 and plus below 18; plus does nothing when the
         // points left cannot pay for the next step.

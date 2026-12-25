@@ -13,6 +13,8 @@ import { GameEngineType } from "@core/enums/engine/GameEngineType";
 export type ResolveDamageBonusOptions = {
   /** When true, use NumDice*Die instead of rolling */
   maximize?: boolean;
+  /** When true, use 1 for every die instead of rolling */
+  minimize?: boolean;
   /** Critical hit: roll / maximize this many times (crit path) */
   critMultiplier?: number;
 };
@@ -30,12 +32,18 @@ export function resolveDamageBonusCode(
   const mult = Math.max(1, options.critMultiplier ?? 1);
   let total = 0;
   for(let i = 0; i < mult; i++){
-    total += resolveDamageBonusCodeOnce(codeInt, options.maximize === true);
+    total += resolveDamageBonusCodeOnce(codeInt, options);
   }
   return total;
 }
 
-function resolveDamageBonusCodeOnce(code: number, maximize: boolean): number {
+/** How damage bonuses compare: the Rank column of iprp_damagecost, or the row itself. */
+export function getDamageBonusRank(code: number): number {
+  const rank = parseInt(GameState.TwoDAManager?.datatables?.get('iprp_damagecost')?.rows?.[code]?.rank, 10);
+  return Number.isFinite(rank) ? rank : code;
+}
+
+function resolveDamageBonusCodeOnce(code: number, options: ResolveDamageBonusOptions): number {
   // : codes 1..5 add the code as a flat bonus (row index == amount)
   if(code > 0 && code < 6){
     return code;
@@ -62,7 +70,8 @@ function resolveDamageBonusCodeOnce(code: number, maximize: boolean): number {
     die > 0;
 
   if(hasDice){
-    if(maximize) return numDice * die;
+    if(options.maximize) return numDice * die;
+    if(options.minimize) return numDice;
     return Dice.roll(numDice, Dice.intToDiceType(die));
   }
 
