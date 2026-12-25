@@ -1,7 +1,7 @@
 import * as path from "path";
 import * as fs from "fs";
 import { ApplicationProfile } from "@core/utility/ApplicationProfile";
-import { writeFileSafely } from "@core/filesystem/writeFileSafely";
+import { fileErrorCode, writeFileSafely } from "@core/filesystem/writeFileSafely";
 import { ApplicationEnvironment } from "@core/enums/ApplicationEnvironment";
 import { IGameFileSystemReadDirOptions } from "@core/interface/filesystem/IGameFileSystemReadDirOptions";
 import { isUsableDirectoryHandle } from "@core/filesystem/gameDirectoryAccess";
@@ -21,12 +21,11 @@ export type GameFolderPick =
  * false for it without logging. Other failures are still reported.
  */
 export function isMissingPathError(e: unknown): boolean {
-  const err = e as { name?: string; code?: string; message?: string } | null;
+  const err = e as { name?: string } | null;
   if(err?.name === 'NotFoundError' || err?.name === 'TypeMismatchError'){
     return true;
   }
-  // Errors that reach the page from Electron keep their message but not their code.
-  const code = err?.code ?? /^(?:Error: )?(E[A-Z]+):/.exec(err?.message ?? '')?.[1];
+  const code = fileErrorCode(e);
   return code === 'ENOENT' || code === 'ENOTDIR';
 }
 

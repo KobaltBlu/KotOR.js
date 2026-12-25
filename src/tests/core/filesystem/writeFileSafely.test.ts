@@ -32,9 +32,13 @@ test('a write that fails halfway leaves the old file whole', async () => {
   expect(fs.readdirSync(folder)).toEqual(['a.2da']);
 });
 
-test('a file that cannot be replaced is written to where it is', async () => {
+test.each([
+  ['with a code', fail('EPERM')],
+  // How it reaches the page in the Electron app.
+  ['with only a message', new Error("EPERM: operation not permitted, rename 'a' -> 'b'")],
+])('a file that cannot be replaced is written to where it is (error %s)', async (_, error) => {
   fs.writeFileSync(at('a.2da'), 'old');
-  jest.spyOn(fs.promises, 'rename').mockRejectedValue(fail('EPERM'));
+  jest.spyOn(fs.promises, 'rename').mockRejectedValue(error);
   await writeFileSafely(at('a.2da'), bytes('new'));
   expect(read('a.2da')).toBe('new');
   expect(fs.readdirSync(folder)).toEqual(['a.2da']);
