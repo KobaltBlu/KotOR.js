@@ -6,6 +6,7 @@
  * @license {@link https://www.gnu.org/licenses/gpl-3.0.txt|GPLv3}
  */
 
+import { askConfirm, notifyError } from "@apps/forge/messages/ForgeMessages";
 import { EditorFile } from "@apps/forge/EditorFile";
 import { Project } from "@apps/forge/Project";
 import { registerCommand } from "@apps/forge/commands/forgeCommands";
@@ -275,7 +276,7 @@ export function registerForgeCommands(): void {
         await exportForgeThemeToFile();
       } catch (error) {
         console.error(error);
-        window.alert("Could not export this color theme.");
+        notifyError("Could not export this color theme.");
       }
     },
   });
@@ -291,7 +292,7 @@ export function registerForgeCommands(): void {
       } catch (error) {
         console.error(error);
         const message = error instanceof Error ? error.message : "Could not install this color theme.";
-        window.alert(message);
+        notifyError(message);
       }
     },
   });
@@ -308,12 +309,12 @@ export function registerForgeCommands(): void {
     }
     if (bound === "invalid" && ForgeState.lastGameFolderProblem) {
       // Forge is opened for one game; the other game is a separate Forge launch.
-      window.alert(describeGameFolderProblem(ForgeState.lastGameFolderProblem));
+      notifyError(describeGameFolderProblem(ForgeState.lastGameFolderProblem));
       return;
     }
       const loaded = await ForgeState.attachGameData();
       if (!loaded) {
-        window.alert("Could not load game archives from that folder. Editors will stay in fallback mode.");
+        notifyError("Could not load game archives from that folder. Editors will stay in fallback mode.");
       }
     },
   });
@@ -326,11 +327,11 @@ export function registerForgeCommands(): void {
     when: () => ForgeState.hasBoundGameDirectory(),
     run: async () => {
       const label = ForgeState.getBoundGameDirectoryLabel();
-      const confirmed = window.confirm(
-        label
-          ? `Remove the bound game directory (${label})? Forge will work offline until you choose a folder again.`
-          : "Remove the bound game directory? Forge will work offline until you choose a folder again.",
-      );
+      const confirmed = await askConfirm({
+        title: "Remove the game directory?",
+        message: `${label ? `Forge stops using ${label}. ` : ""}Nothing in the folder is deleted. Forge works offline until you choose a folder again.`,
+        confirmLabel: "Remove",
+      });
       if (!confirmed) {
         return;
       }
@@ -826,7 +827,7 @@ export function registerForgeCommands(): void {
     run: () => {
       const tab = currentModuleEditor();
       if(tab && !tab.setPreviewWarpFromSelection()){
-        window.alert("Select a waypoint that has a Tag to use as the preview warp.");
+        notifyError("Select a waypoint that has a Tag to use as the preview warp.");
       }
     },
   });

@@ -1,3 +1,4 @@
+import { askConfirm } from "@apps/forge/messages/ForgeMessages";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { BaseTabProps } from "@apps/forge/interfaces/BaseTabProps";
 import { useEffectOnce } from "@apps/forge/helpers/useEffectOnce";
@@ -181,7 +182,7 @@ export const TabDLGEditor = function (props: BaseTabProps) {
     bump();
   };
 
-  const deleteNode = (nodeId: string) => {
+  const deleteNode = async (nodeId: string) => {
     const node = dlg.getNode(nodeId);
     if (!node) {
       return;
@@ -189,13 +190,12 @@ export const TabDLGEditor = function (props: BaseTabProps) {
     const kind = node.kind === "entry" ? "Entry" : "Reply";
     const preview = formatDlgNodeLine(node, tab.textByNodeId).replace(/\s+/g, " ").trim();
     const inbound = dlg.inboundCount(nodeId);
-    const prompt =
-      `Are you sure you want to delete this ${kind}?` +
-      (preview ? `\n\n"${preview.length > 80 ? `${preview.slice(0, 77)}…` : preview}"` : "") +
+    const message =
+      (preview ? `"${preview.length > 80 ? `${preview.slice(0, 77)}…` : preview}"\n\n` : "") +
       (inbound > 1
-        ? `\n\n${inbound} links point at this node and will be removed.`
-        : "\n\nLinks pointing at this node will be removed.");
-    if (!window.confirm(prompt)) {
+        ? `${inbound} links point at this node and will be removed.`
+        : "Links pointing at this node will be removed.");
+    if (!(await askConfirm({ title: `Delete this ${kind.toLowerCase()}?`, message, confirmLabel: "Delete", danger: true }))) {
       return;
     }
     tab.mutate((d) => { d.deleteNode(nodeId); });

@@ -1,3 +1,4 @@
+import { askConfirm, askText, notifyError } from "@apps/forge/messages/ForgeMessages";
 import React from "react";
 import { CAMERA_VIEW_PRESETS, CameraFocusMode, UI3DRenderer, UI3DRendererEventListenerTypes, GroupType, ObjectType } from "@apps/forge/UI3DRenderer";
 import BaseTabStateOptions from "@apps/forge/interfaces/BaseTabStateOptions";
@@ -581,11 +582,13 @@ export class TabModuleEditorState extends TabState {
       await this.clearRecovery();
       return;
     }
-    const restore = window.confirm(
-      `Unsaved changes to ${area} from ${new Date(copy.manifest.savedAt).toLocaleString()} were recovered.\n\n`
-      + "Restore them? They come back as unsaved changes. Cancel opens the module as it was last saved, "
-      + "and keeps the recovered copy until you change the module."
-    );
+    const restore = await askConfirm({
+      title: `Restore unsaved changes to ${area}?`,
+      message: `Changes from ${new Date(copy.manifest.savedAt).toLocaleString()} were recovered. They come back as unsaved changes.\n\n`
+        + "Otherwise the module opens as it was last saved, and the recovered copy is kept until you change the module.",
+      confirmLabel: "Restore",
+      cancelLabel: "Open Last Save",
+    });
     if (!restore) return;
     const before = new Map(this.roomCopies);
     try {
@@ -598,7 +601,7 @@ export class TabModuleEditorState extends TabState {
       this.roomCopies = before;
       if (this.savedState) await this.applyModuleSnapshot(this.savedState);
       this.clearUndoHistory();
-      window.alert("The recovered changes could not be restored. The copy is still in .forge/recovery.");
+      notifyError("The recovered changes could not be restored. The copy is still in .forge/recovery.");
     }
   }
 
@@ -703,7 +706,7 @@ export class TabModuleEditorState extends TabState {
           void this.assetIndex.rebuild().catch((): undefined => undefined);
           await this.reloadBlueprintUsers(fix.resref, fix.ext);
         }catch(e){
-          window.alert(`Couldn't copy ${fix.resref}.${fix.ext}: ${e instanceof Error ? e.message : String(e)}`);
+          notifyError(`Couldn't copy ${fix.resref}.${fix.ext}: ${e instanceof Error ? e.message : String(e)}`);
         }
         break;
       }
@@ -1136,12 +1139,9 @@ export class TabModuleEditorState extends TabState {
     this.pathOverlayGroup.visible = this.isSceneLayerVisible('paths');
   }
 
-  remove(options?: { skipUnsavedConfirm?: boolean }){
+  protected onRemoved(): void {
     const project = ForgeState.project instanceof Project ? ForgeState.project : undefined;
-    super.remove(options);
-    // The user kept it open.
-    if(!this.isDestroyed) return;
-    // Closed without saving: the changes were let go. A closing project clears its own.
+    // Closed, saved or not: nothing is left to recover. A closing project clears its own.
     if(this.ownsRecovery && !project?.isClosing) void this.clearRecovery();
     project?.onModuleEditorClosed(this);
   }
@@ -1411,7 +1411,7 @@ export class TabModuleEditorState extends TabState {
       }
     }
     if(failed.length){
-      window.alert(`Couldn't turn ${failed.length === 1 ? 'this room' : 'these rooms'}:\n\n${failed.join('\n')}`);
+      notifyError(`Couldn't turn ${failed.length === 1 ? 'this room' : 'these rooms'}:\n\n${failed.join('\n')}`);
     }
     if(!turned.length) return 0;
     const direction = ((Math.round(quarterTurns) % 4) + 4) % 4 === 3 ? 'Right' : 'Left';
@@ -2643,7 +2643,7 @@ export class TabModuleEditorState extends TabState {
       if(clone) clones.push(clone);
     }
     if(failed.length){
-      window.alert(`Couldn't copy ${failed.length === 1 ? 'this room' : 'these rooms'}:\n\n${failed.join('\n')}`);
+      notifyError(`Couldn't copy ${failed.length === 1 ? 'this room' : 'these rooms'}:\n\n${failed.join('\n')}`);
     }
     if(!clones.length) return;
     this.updateFile({ label: `Duplicate ${this.selectionHistoryName(sources)}` });
@@ -2774,14 +2774,14 @@ export class TabModuleEditorState extends TabState {
       return !!file?.useProjectFileSystem && String(file.path || '').replace(/\\/g, '/').toLowerCase() === path;
     }) : undefined;
     if(openTab?.getFile?.()?.unsaved_changes){
-      window.alert(`${resref}.${ext} has unsaved changes in its editor. Save or close it first.`);
+      notifyError(`${resref}.${ext} has unsaved changes in its editor. Save or close it first.`);
       return [];
     }
     let reset: string[] = [];
     try{
       reset = await resetBlueprintFieldsInFile(resref, ext, labels);
     }catch(e){
-      window.alert(`Couldn't reset ${resref}.${ext}: ${e instanceof Error ? e.message : String(e)}`);
+      notifyError(`Couldn't reset ${resref}.${ext}: ${e instanceof Error ? e.message : String(e)}`);
       return [];
     }
     if(!reset.length) return reset;
@@ -2807,7 +2807,7 @@ export class TabModuleEditorState extends TabState {
       return true;
     }
     if(located.location === 'missing'){
-      window.alert(`There's no blueprint named ${resref}.${ext} in the project or the game.`);
+      notifyError(`There's no blueprint named ${resref}.${ext} in the project or the game.`);
       return false;
     }
     if(!ProjectFileSystem.hasRoot()){
@@ -2815,7 +2815,12 @@ export class TabModuleEditorState extends TabState {
       return true;
     }
     const where = located.location === 'module' ? "this module's archive" : 'the game';
-    if(!window.confirm(`${resref}.${ext} comes from ${where}. Copy it into the project to change it?\n\nOK copies it under a name of its own and uses the copy here. Cancel opens the original to look at.`)){
+    if(!(await askConfirm({
+      title: `Copy ${resref}.${ext} into the project?`,
+      message: `It comes from ${where}. To change it, copy it under a name of its own: the copy is used here.`,
+      confirmLabel: 'Copy',
+      cancelLabel: 'View Original',
+    }))){
       void openBlueprintFile({ resref, ext, buffer: located.buffer });
       return true;
     }
@@ -2863,11 +2868,16 @@ export class TabModuleEditorState extends TabState {
       return true;
     }
     if(located.location === 'missing'){
-      window.alert(`There's no blueprint named ${lower}.${ext} in the project or the game.`);
+      notifyError(`There's no blueprint named ${lower}.${ext} in the project or the game.`);
       return false;
     }
     const where = located.location === 'module' ? "a module's archive" : 'the game';
-    if(!ProjectFileSystem.hasRoot() || !window.confirm(`${lower}.${ext} comes from ${where}. Clone it into the project to change it?\n\nOK clones it under a name of its own. Cancel opens the original to look at.`)){
+    if(!ProjectFileSystem.hasRoot() || !(await askConfirm({
+      title: `Clone ${lower}.${ext} into the project?`,
+      message: `It comes from ${where}. To change it, clone it under a name of its own.`,
+      confirmLabel: 'Clone',
+      cancelLabel: 'View Original',
+    }))){
       void openBlueprintFile({ resref: lower, ext, buffer: located.buffer });
       return true;
     }
@@ -2924,7 +2934,7 @@ export class TabModuleEditorState extends TabState {
    */
   async cloneBlueprint(source: string, ext: BlueprintExt, options?: { open?: boolean }): Promise<string | undefined> {
     if(!ProjectFileSystem.hasRoot()){
-      window.alert('Open a project first: blueprint clones are saved into it.');
+      notifyError('Open a project first: blueprint clones are saved into it.');
       return undefined;
     }
     const isTaken = await blueprintNameChecker(ext);
@@ -2934,7 +2944,13 @@ export class TabModuleEditorState extends TabState {
     }catch{
       // Every numbered name is taken: the user types one.
     }
-    const typed = window.prompt(`Clone ${source}.${ext} as (up to 16 letters, digits and _):`, suggested);
+    const typed = await askText({
+      title: `Clone ${source}.${ext}`,
+      label: 'New name (up to 16 letters, digits and _)',
+      value: suggested,
+      maxLength: 16,
+      confirmLabel: 'Clone',
+    });
     if(typed == null) return undefined;
     const name = cleanBlueprintResRef(typed);
     try{
@@ -2947,7 +2963,7 @@ export class TabModuleEditorState extends TabState {
       }
       return copy.resref;
     }catch(e){
-      window.alert(`Couldn't clone ${source}.${ext}: ${e instanceof Error ? e.message : String(e)}`);
+      notifyError(`Couldn't clone ${source}.${ext}: ${e instanceof Error ? e.message : String(e)}`);
       return undefined;
     }
   }
@@ -4199,7 +4215,7 @@ export class TabModuleEditorState extends TabState {
     try{
       await room.copyFrom(source);
     }catch(e){
-      window.alert(`Couldn't copy ${source}: ${e instanceof Error ? e.message : String(e)}`);
+      notifyError(`Couldn't copy ${source}: ${e instanceof Error ? e.message : String(e)}`);
       return undefined;
     }
     room.setAmbientScale(sound?.ambientScale ?? 1);
@@ -4228,7 +4244,7 @@ export class TabModuleEditorState extends TabState {
     try{
       if(!(await room.retextureRoom({ [from]: to }))) return false;
     }catch(e){
-      window.alert(`Couldn't reskin ${room.roomName}: ${e instanceof Error ? e.message : String(e)}`);
+      notifyError(`Couldn't reskin ${room.roomName}: ${e instanceof Error ? e.message : String(e)}`);
       return false;
     }
     this.updateFile({ label: `Reskin ${room.roomName}` });
@@ -4602,7 +4618,7 @@ export class TabModuleEditorState extends TabState {
     }else{
       // The files that were written cleared their own mark; the module as a whole is not saved.
       if(this.file instanceof EditorFile) this.file.unsaved_changes = true;
-      window.alert('Some of the module could not be saved. Check that the project folder can be written to, then save again.');
+      notifyError('Some of the module could not be saved. Check that the project folder can be written to, then save again.');
     }
     return ok;
   }
@@ -4618,13 +4634,13 @@ export class TabModuleEditorState extends TabState {
   async startPlayablePreview(): Promise<boolean> {
     const host = this.previewHostElement;
     if(!host){
-      window.alert("Preview host is not ready. Open the Module Editor viewport and try again.");
+      notifyError("Preview host is not ready. Open the Module Editor viewport and try again.");
       return false;
     }
     const { ModulePreviewSession } = await import("@apps/forge/module-editor/ModulePreviewSession");
     const result = await ModulePreviewSession.start(this, host);
     if(!result.ok){
-      window.alert(result.reason || "Failed to start playable preview.");
+      notifyError(result.reason || "Failed to start playable preview.");
       this.tabMode = ModuleEditorTabMode.EDIT;
       this.processEventListener("onPreviewModeChange", [false]);
       return false;
@@ -4642,7 +4658,7 @@ export class TabModuleEditorState extends TabState {
     const { ModulePreviewSession } = await import("@apps/forge/module-editor/ModulePreviewSession");
     const result = await ModulePreviewSession.warmReload(this);
     if(!result.ok){
-      window.alert(result.reason || "Failed to reload preview.");
+      notifyError(result.reason || "Failed to reload preview.");
       return false;
     }
     if(result.skippedNss?.length){
@@ -4768,7 +4784,7 @@ export class TabModuleEditorState extends TabState {
     const damaged = ([[project.module_ifo, ifo], [project.module_are, are], [project.module_git, git]] as const)
       .find(([, gff]) => gff.error);
     if(damaged){
-      window.alert(`The module could not be opened. ${damaged[0]?.getFilename()}: ${damaged[1].error?.message}`);
+      notifyError(`The module could not be opened. ${damaged[0]?.getFilename()}: ${damaged[1].error?.message}`);
       return undefined;
     }
 

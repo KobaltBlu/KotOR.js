@@ -1,3 +1,4 @@
+import { notifyError } from "@apps/forge/messages/ForgeMessages";
 import React, { useState } from "react";
 import { TabModelViewerState, TabModelViewerStateEventListenerTypes } from "@apps/forge/states/tabs";
 import { useEffectOnce } from "@apps/forge/helpers/useEffectOnce";
@@ -154,7 +155,7 @@ export const ModelViewerSidebarComponent = function(props: any){
     const modelNode = row?.data?.odysseyModelNode as KotOR.OdysseyModelNode | undefined;
     return tab.isOwnNode(modelNode) ? modelNode : undefined;
   };
-  const report = (error: string | undefined) => { if (error) window.alert(error); };
+  const report = (error: string | undefined) => { if (error) notifyError(error); };
 
   const nodeMenu = (row: SceneGraphNode): ContextMenuItem[] | undefined => {
     const node = ownNode(row);

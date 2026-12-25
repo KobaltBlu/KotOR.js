@@ -1,3 +1,4 @@
+import { askConfirm, askSaveChanges, notifyError, notifySuccess } from "@apps/forge/messages/ForgeMessages";
 import { EditorFile } from "@apps/forge/EditorFile";
 import {
   editorFileProjectRelativePath,
@@ -293,9 +294,21 @@ export class Project {
     const tabs = [...(ForgeState.tabManager?.tabs || [])];
     const dirty = tabs.filter((tab) => tab.isClosable && tab.file?.unsaved_changes);
     if(dirty.length){
-      const ok = window.confirm(`You have ${dirty.length} unsaved file(s). Close the project anyway?`);
-      if(!ok){
+      const names = dirty.slice(0, 8).map((tab) => tab.tabName).join("\n");
+      const answer = await askSaveChanges({
+        title: `Save ${dirty.length === 1 ? "1 file" : `${dirty.length} files`} before closing the project?`,
+        message: `${names}${dirty.length > 8 ? `\nand ${dirty.length - 8} more` : ""}\n\nUnsaved changes are lost if you don't save them.`,
+        saveLabel: dirty.length === 1 ? "Save" : "Save All",
+      });
+      if(answer === "cancel"){
         return false;
+      }
+      if(answer === "save"){
+        await ForgeState.saveAllEditorTabs({ includeArchiveFiles: true });
+        // One that was cancelled or could not be written keeps the project open.
+        if(dirty.some((tab) => tab.file?.unsaved_changes)){
+          return false;
+        }
       }
     }
     this.#closing = true;
@@ -340,7 +353,7 @@ export class Project {
       // The project still opens, so the damaged file can be replaced.
       console.error('Project.load: the module could not be read', e);
       this.module_ifo = this.module_are = this.module_git = undefined;
-      window.alert(`The project's module could not be read, so the module editor is not available. ${e?.message || e}`);
+      notifyError(`The project's module could not be read, so the module editor is not available. ${e?.message || e}`);
     }
 
     return true;
@@ -438,17 +451,19 @@ export class Project {
   private async replaceBrokenSettings(raw: Uint8Array | undefined, reason: any): Promise<boolean> {
     const file = `${DIR_FORGE}/settings.json`;
     if(!raw){
-      window.alert(`The project was not opened: its settings (${file}) could not be read. ${reason?.message || reason}`);
+      notifyError(`The project was not opened: its settings (${file}) could not be read. ${reason?.message || reason}`);
       return false;
     }
     let kept = `${DIR_FORGE}/settings.broken.json`;
     for(let i = 2; await ProjectFileSystem.exists(kept); i++){
       kept = `${DIR_FORGE}/settings.broken${i}.json`;
     }
-    const replace = window.confirm(
-      `The project's settings (${file}) are damaged: ${reason?.message || reason}\n\n`
-      + `Open the project with default settings? The damaged file is kept as ${kept}. Cancel leaves everything as it is.`
-    );
+    const replace = await askConfirm({
+      title: "Open the project with default settings?",
+      message: `The project's settings (${file}) are damaged: ${reason?.message || reason}\n\n`
+        + `The damaged file is kept as ${kept}. Cancel leaves everything as it is.`,
+      confirmLabel: "Use Defaults",
+    });
     if(!replace){
       return false;
     }
@@ -459,7 +474,7 @@ export class Project {
       console.error('Project.replaceBrokenSettings', e);
     }
     if(!copied){
-      window.alert(`The project was not opened: ${kept} could not be written.`);
+      notifyError(`The project was not opened: ${kept} could not be written.`);
       return false;
     }
     await this.saveSettings();
@@ -499,7 +514,7 @@ export class Project {
       }
     }catch(e){
       console.error(e);
-      alert('Project Open Failed');
+      notifyError(`The project could not be opened. ${(e as any)?.message || e}`);
     }finally{
       Project.#opening--;
     }
@@ -538,7 +553,12 @@ export class Project {
   async buildModuleExportBuffer(): Promise<PackProjectModuleResult & { cancelled?: boolean }> {
     let overrides: Record<string, Uint8Array> | undefined;
     if(this.moduleEditor instanceof TabModuleEditorState && this.moduleEditor.file?.unsaved_changes){
-      const saveFirst = window.confirm("The module editor has unsaved changes. Save before exporting?");
+      const saveFirst = await askConfirm({
+        title: "Save the module before exporting?",
+        message: "The module editor has unsaved changes. They are exported either way.",
+        confirmLabel: "Save and Export",
+        cancelLabel: "Export Without Saving",
+      });
       if(saveFirst){
         const saved = await this.moduleEditor.save();
         if(!saved){
@@ -571,7 +591,12 @@ export class Project {
         const errors = report.issues.filter((issue) => issue.severity === "error");
         const list = errors.slice(0, 8).map((issue) => `• ${issue.message}`).join("\n");
         const more = errors.length > 8 ? `\n…and ${errors.length - 8} more (see Validate).` : "";
-        const build = window.confirm(`Validate found ${errors.length} error${errors.length === 1 ? "" : "s"} in the module:\n\n${list}${more}\n\nBuild anyway?`);
+        const build = await askConfirm({
+          title: `Build with ${errors.length} error${errors.length === 1 ? "" : "s"}?`,
+          message: `Validate found:\n\n${list}${more}`,
+          confirmLabel: "Build Anyway",
+          danger: true,
+        });
         if(!build){
           return { ok: false, reason: "Build stopped: the module has errors.", filename: "module.mod", resourceCount: 0, cancelled: true };
         }
@@ -583,7 +608,7 @@ export class Project {
       const modal = new ModalBulkNSSCompileResultsState(compile.outcome);
       modal.attachToModalManager(ForgeState.modalManager);
       modal.open();
-      window.alert(formatBulkNssCompileFailure(compile.outcome));
+      notifyError(formatBulkNssCompileFailure(compile.outcome));
       return { ok: false, reason: "NSS compile failed.", filename: "module.mod", resourceCount: 0 };
     }
 
@@ -609,7 +634,7 @@ export class Project {
         return false;
       }
       if(!result.ok || !result.buffer){
-        window.alert(result.reason || "Export failed.");
+        notifyError(result.reason || "Export failed.");
         return false;
       }
 
@@ -649,7 +674,7 @@ export class Project {
       return false;
     }
     if(!ForgeState.hasBoundGameDirectory()){
-      window.alert("Locate a game install directory before exporting to Modules.");
+      notifyError("Locate a game install directory before exporting to Modules.");
       return false;
     }
 
@@ -660,13 +685,18 @@ export class Project {
         return false;
       }
       if(!result.ok || !result.buffer){
-        window.alert(result.reason || "Export failed.");
+        notifyError(result.reason || "Export failed.");
         return false;
       }
 
       const relPath = `modules/${result.filename}`;
       if(await KotOR.GameFileSystem.exists(relPath)){
-        const overwrite = window.confirm(`${result.filename} already exists in Modules. Overwrite?`);
+        const overwrite = await askConfirm({
+          title: `Overwrite ${result.filename}?`,
+          message: "It already exists in the game's Modules folder.",
+          confirmLabel: "Overwrite",
+          danger: true,
+        });
         if(!overwrite){
           return false;
         }
@@ -674,7 +704,7 @@ export class Project {
 
       const written = await KotOR.GameFileSystem.writeFile(relPath, result.buffer);
       if(!written){
-        window.alert(`Failed to write ${relPath}.`);
+        notifyError(`Failed to write ${relPath}.`);
         return false;
       }
 
@@ -688,7 +718,7 @@ export class Project {
         console.warn("Project.exportToGameModules: wrote file but failed to refresh ERFManager", e);
       }
 
-      window.alert(`Exported ${result.filename} to the game Modules folder.`);
+      notifySuccess(`Exported ${result.filename} to the game Modules folder.`);
       return true;
     }catch(e){
       console.error("Project.exportToGameModules", e);
@@ -712,7 +742,7 @@ export class Project {
         projectName: this.settings.name,
       });
       if(!result.ok || !result.buffer){
-        window.alert(result.reason || "ZIP export failed.");
+        notifyError(result.reason || "ZIP export failed.");
         return false;
       }
 

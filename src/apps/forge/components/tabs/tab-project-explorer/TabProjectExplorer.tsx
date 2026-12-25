@@ -1,3 +1,4 @@
+import { askConfirm, askText, notifyError } from "@apps/forge/messages/ForgeMessages";
 import React, { useCallback, useState } from "react";
 import { BaseTabProps } from "@apps/forge/interfaces/BaseTabProps";
 import { useEffectOnce } from "@apps/forge/helpers/useEffectOnce";
@@ -141,17 +142,17 @@ function ExplorerTreeBranch(props: {
   );
 }
 
-function promptEntryName(title: string, initial: string): string | undefined {
-  const raw = window.prompt(title, initial);
-  if (raw == null) {
-    return undefined;
-  }
-  const name = sanitizeProjectEntryName(raw);
-  if (!name) {
-    window.alert("Enter a valid name. The name cannot be empty or contain \\ / : * ? \" < > |");
-    return undefined;
-  }
-  return name;
+async function promptEntryName(title: string, initial: string, confirmLabel: string): Promise<string | undefined> {
+  const raw = await askText({
+    title,
+    label: "Name",
+    value: initial,
+    confirmLabel,
+    problem: (value) => sanitizeProjectEntryName(value)
+      ? undefined
+      : "The name cannot be empty or contain \\ / : * ? \" < > |",
+  });
+  return raw === undefined ? undefined : sanitizeProjectEntryName(raw);
 }
 
 export const TabProjectExplorer = function (props: BaseTabProps) {
@@ -173,26 +174,26 @@ export const TabProjectExplorer = function (props: BaseTabProps) {
   }, []);
 
   const createFileAt = useCallback(async (dirRel: string) => {
-    const name = promptEntryName("New File", "untitled.txt");
+    const name = await promptEntryName("New File", "untitled.txt", "Create");
     if (!name) {
       return;
     }
     const rel = joinProjectRel(dirRel, name);
     if (await ProjectFileSystem.exists(rel)) {
-      window.alert(`A file or folder named "${name}" already exists.`);
+      notifyError(`A file or folder named "${name}" already exists.`);
       return;
     }
     const parent = dirRel;
     if (parent && !(await ProjectFileSystem.exists(parent))) {
       const made = await ProjectFileSystem.mkdir(parent, { recursive: true });
       if (!made) {
-        window.alert("Could not create the parent folder.");
+        notifyError("Could not create the parent folder.");
         return;
       }
     }
     const written = await ProjectFileSystem.writeFile(rel, new Uint8Array(0));
     if (!written) {
-      window.alert("Could not create the file.");
+      notifyError("Could not create the file.");
       return;
     }
     setExpanded((prev) => ({ ...prev, [dirRel]: true }));
@@ -206,18 +207,18 @@ export const TabProjectExplorer = function (props: BaseTabProps) {
   }, [refreshExplorer]);
 
   const createFolderAt = useCallback(async (dirRel: string) => {
-    const name = promptEntryName("New Folder", "New Folder");
+    const name = await promptEntryName("New Folder", "New Folder", "Create");
     if (!name) {
       return;
     }
     const rel = joinProjectRel(dirRel, name);
     if (await ProjectFileSystem.exists(rel)) {
-      window.alert(`A file or folder named "${name}" already exists.`);
+      notifyError(`A file or folder named "${name}" already exists.`);
       return;
     }
     const made = await ProjectFileSystem.mkdir(rel, { recursive: true });
     if (!made) {
-      window.alert("Could not create the folder.");
+      notifyError("Could not create the folder.");
       return;
     }
     setExpanded((prev) => ({ ...prev, [dirRel]: true, [rel]: true }));
@@ -232,7 +233,7 @@ export const TabProjectExplorer = function (props: BaseTabProps) {
     if (!rel.length || isProtectedExplorerPath(rel)) {
       return;
     }
-    const name = promptEntryName("Rename", node.name);
+    const name = await promptEntryName(`Rename ${node.name}`, node.name, "Rename");
     if (!name || name === node.name) {
       return;
     }
@@ -241,12 +242,12 @@ export const TabProjectExplorer = function (props: BaseTabProps) {
       : explorerTargetDir(node);
     const dest = joinProjectRel(parentDir, name);
     if (await ProjectFileSystem.exists(dest)) {
-      window.alert(`A file or folder named "${name}" already exists.`);
+      notifyError(`A file or folder named "${name}" already exists.`);
       return;
     }
     const ok = await ProjectFileSystem.rename(rel, dest);
     if (!ok) {
-      window.alert("Could not rename.");
+      notifyError("Could not rename.");
       return;
     }
     retargetOpenProjectEditors(rel, dest);
@@ -262,14 +263,19 @@ export const TabProjectExplorer = function (props: BaseTabProps) {
       return;
     }
     const kind = node.type === "group" ? "folder" : "file";
-    if (!window.confirm(`Are you sure you want to delete the ${kind} '${node.name}'?`)) {
+    if (!(await askConfirm({
+      title: `Delete the ${kind} "${node.name}"?`,
+      message: node.type === "group" ? "Everything in it is deleted too. This cannot be undone." : "This cannot be undone.",
+      confirmLabel: "Delete",
+      danger: true,
+    }))) {
       return;
     }
     const ok = node.type === "group"
       ? await ProjectFileSystem.rmdir(rel, { recursive: true })
       : await ProjectFileSystem.unlink(rel);
     if (!ok) {
-      window.alert("Could not delete.");
+      notifyError("Could not delete.");
       return;
     }
     await refreshExplorer();
@@ -424,7 +430,7 @@ export const TabProjectExplorer = function (props: BaseTabProps) {
         virtual: true,
       }));
       if (!opened) {
-        window.alert(`Could not restore "${entry.name}".`);
+        notifyError(`Could not restore "${entry.name}".`);
         await refreshVirtualProjects();
       }
     } finally {
@@ -436,14 +442,19 @@ export const TabProjectExplorer = function (props: BaseTabProps) {
     if (restoringName || ForgeState.project) {
       return;
     }
-    if (!window.confirm(`Are you sure you want to delete the virtual project '${entry.name}'? This cannot be undone.`)) {
+    if (!(await askConfirm({
+      title: `Delete the project "${entry.name}"?`,
+      message: "Every file in it is deleted from this browser. This cannot be undone.",
+      confirmLabel: "Delete",
+      danger: true,
+    }))) {
       return;
     }
     setRestoringName(entry.name);
     try {
       const deleted = await deleteStoredVirtualProjectFolder(entry.name);
       if (!deleted) {
-        window.alert(`Could not delete "${entry.name}".`);
+        notifyError(`Could not delete "${entry.name}".`);
         return;
       }
       await ForgeState.removeRecentProject(new RecentProject({

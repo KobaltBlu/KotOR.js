@@ -1,3 +1,4 @@
+import { notifyError } from "@apps/forge/messages/ForgeMessages";
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { TabModuleEditorState } from "@apps/forge/states/tabs";
 import { SceneGraphTreeView } from "@apps/forge/components/SceneGraphTreeView";
@@ -704,7 +705,7 @@ const GITInstancePropertiesEditor = function(props: { gameObject: ForgeGameObjec
             <button className="git-instance-properties-editor__action-btn" onClick={() => {
               tab.selectGameObject(selectedObject);
               if(!tab.setPreviewWarpFromSelection()){
-                window.alert("Waypoint needs a Tag to pin as preview warp.");
+                notifyError("Waypoint needs a Tag to pin as preview warp.");
               }
             }}>Pin Preview Warp</button>
           ) : null}
@@ -2495,7 +2496,7 @@ const ModulePropertiesEditor = function(props: { tab: TabModuleEditorState }){
           className="forge-btn"
           onClick={() => {
             if(!props.tab.setPreviewWarpFromSelection()){
-              window.alert("Select a waypoint with a Tag to pin as preview warp.");
+              notifyError("Select a waypoint with a Tag to pin as preview warp.");
             }else{
               refreshUi();
             }

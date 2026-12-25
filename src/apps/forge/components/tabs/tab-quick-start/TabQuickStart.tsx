@@ -1,3 +1,4 @@
+import { askConfirm, notifyError } from "@apps/forge/messages/ForgeMessages";
 import React, { useState, useCallback, memo } from "react";
 import { BaseTabProps } from "@apps/forge/interfaces/BaseTabProps";
 import { Project } from "@apps/forge/Project";
@@ -96,7 +97,7 @@ export const TabQuickStart = memo(function TabQuickStart(props: BaseTabProps) {
         virtual: true,
       }));
       if (!opened) {
-        window.alert(`Could not restore "${entry.name}".`);
+        notifyError(`Could not restore "${entry.name}".`);
         await refreshVirtualProjects();
       }
     } finally {
@@ -108,14 +109,19 @@ export const TabQuickStart = memo(function TabQuickStart(props: BaseTabProps) {
     if (restoringName || ForgeState.project) {
       return;
     }
-    if (!window.confirm(`Are you sure you want to delete the virtual project '${entry.name}'? This cannot be undone.`)) {
+    if (!(await askConfirm({
+      title: `Delete the project "${entry.name}"?`,
+      message: "Every file in it is deleted from this browser. This cannot be undone.",
+      confirmLabel: "Delete",
+      danger: true,
+    }))) {
       return;
     }
     setRestoringName(entry.name);
     try {
       const deleted = await deleteStoredVirtualProjectFolder(entry.name);
       if (!deleted) {
-        window.alert(`Could not delete "${entry.name}".`);
+        notifyError(`Could not delete "${entry.name}".`);
         return;
       }
       await ForgeState.removeRecentProject(new RecentProject({

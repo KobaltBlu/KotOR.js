@@ -6,6 +6,7 @@
  * @license {@link https://www.gnu.org/licenses/gpl-3.0.txt|GPLv3}
  */
 
+import { notifyError } from "@apps/forge/messages/ForgeMessages";
 import React, { useEffect, useState } from "react";
 import { BaseModalProps } from "@apps/forge/interfaces/modal/BaseModalProps";
 import {
@@ -217,7 +218,7 @@ export const ModalNewProjectFromMod = (props: BaseModalProps) => {
         ? result.warnings
         : result.import?.warnings || [];
       if (warnings.length) {
-        window.alert(warnings.join("\n"));
+        notifyError(warnings.join("\n"));
       }
       modal.close();
     } catch (e) {

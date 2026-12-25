@@ -1,0 +1,101 @@
+// Bottom right, clear of the status bar: notices never cover the tab strip,
+// the menus or the control that raised them.
+.forge-notices {
+  position: fixed;
+  right: 12px;
+  bottom: calc(var(--forge-statusbar-height) + 12px);
+  z-index: var(--forge-z-notification);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: min(420px, calc(100vw - 24px));
+  pointer-events: none;
+}
+
+.forge-notice {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 8px 8px 8px 10px;
+  font-size: var(--forge-font-size);
+  line-height: 1.4;
+  color: var(--forge-text-bright);
+  background: var(--forge-bg-panel);
+  border: var(--forge-border-width) solid var(--forge-border);
+  border-radius: var(--forge-radius);
+  box-shadow: var(--forge-shadow-menu);
+  pointer-events: auto;
+
+  &__icon {
+    margin-top: 2px;
+    color: var(--forge-text-muted);
+  }
+
+  &--success &__icon { color: var(--forge-success); }
+  &--error { border-color: var(--forge-danger); }
+  &--error &__icon { color: var(--forge-danger-hover); }
+
+  &__text {
+    flex: 1;
+    min-width: 0;
+    max-height: 30vh;
+    overflow: auto;
+    overflow-wrap: anywhere;
+    white-space: pre-line;
+  }
+
+  &__action,
+  &__close {
+    flex: none;
+    padding: 2px 6px;
+    color: var(--forge-text);
+    background: transparent;
+    border: 0;
+    border-radius: var(--forge-radius);
+    cursor: pointer;
+
+    &:hover { color: var(--forge-text-bright); background: var(--forge-bg-hover); }
+    &:active { background: var(--forge-bg-active); }
+    &:focus-visible { outline: 2px solid var(--forge-accent); outline-offset: 1px; }
+  }
+
+  &__action {
+    font-weight: 600;
+    text-decoration: underline;
+    text-underline-offset: 2px;
+  }
+}
+
+// Questions can come up while the loading screen is showing, so they sit over it.
+.forge-dialog-backdrop:has(> .forge-question) {
+  z-index: var(--forge-z-notification);
+}
+
+.forge-question {
+  width: min(440px, calc(100vw - 48px));
+
+  &__form {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+  }
+
+  &__message {
+    margin: 0 0 8px;
+    max-height: 50vh;
+    overflow: auto;
+    overflow-wrap: anywhere;
+    white-space: pre-line;
+  }
+
+  &__label {
+    display: block;
+    margin-bottom: 4px;
+  }
+
+  &__problem {
+    min-height: 1.4em;
+    margin: 4px 0 0;
+    color: var(--forge-danger-hover);
+  }
+}

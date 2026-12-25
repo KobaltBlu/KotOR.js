@@ -1,3 +1,4 @@
+import { notifyError } from "@apps/forge/messages/ForgeMessages";
 import React, {forwardRef, useImperativeHandle, useState, useMemo, useCallback, memo} from "react";
 import { TabResourceExplorerState } from "@apps/forge/states/tabs";
 import { useEffectOnce } from "@apps/forge/helpers/useEffectOnce";
@@ -61,7 +62,7 @@ export const TabResourceExplorer = function(props: TabResourceExplorerProps){
 
   const exportEntries = useCallback(async (entries: Array<{ relativePath: string; path: string }>, defaultName: string) => {
     if (!entries.length) {
-      alert('No exportable resources found.');
+      notifyError('No exportable resources found.');
       return;
     }
 

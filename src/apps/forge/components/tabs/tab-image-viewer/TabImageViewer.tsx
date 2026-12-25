@@ -6,6 +6,7 @@
  * @license {@link https://www.gnu.org/licenses/gpl-3.0.txt|GPLv3}
  */
 
+import { askText } from "@apps/forge/messages/ForgeMessages";
 import React, { useCallback, useEffect, useState } from "react";
 import { BaseTabProps } from "@apps/forge/interfaces/BaseTabProps";
 import { useEffectOnce } from "@apps/forge/helpers/useEffectOnce";
@@ -24,10 +25,18 @@ import { ImageStatusBar } from "@apps/forge/components/tabs/tab-image-viewer/Ima
 
 import "@/apps/forge/components/tabs/tab-image-viewer/TabImageViewer.scss";
 
-function promptSize(label: string, width: number, height: number): { width: number; height: number } | undefined {
-  const next = window.prompt(label, `${width}x${height}`);
+const SIZE_PATTERN = /^(\d+)\s*[x×,]\s*(\d+)$/i;
+
+async function promptSize(title: string, width: number, height: number): Promise<{ width: number; height: number } | undefined> {
+  const next = await askText({
+    title,
+    label: "Width x height, in pixels",
+    value: `${width}x${height}`,
+    confirmLabel: "Resize",
+    problem: (value) => SIZE_PATTERN.test(value.trim()) ? undefined : "Type two numbers, such as 256x256.",
+  });
   if (!next) return undefined;
-  const match = /^(\d+)\s*[x×,]\s*(\d+)$/i.exec(next.trim());
+  const match = SIZE_PATTERN.exec(next.trim());
   if (!match) return undefined;
   return { width: Number(match[1]), height: Number(match[2]) };
 }
@@ -131,15 +140,15 @@ export const TabImageViewer = function (props: BaseTabProps) {
         { separator: true },
         {
           label: "Image Size...",
-          onClick: () => {
-            const size = promptSize("Image size (WxH)", tab.document.width, tab.document.height);
+          onClick: async () => {
+            const size = await promptSize("Image Size", tab.document.width, tab.document.height);
             if (size) tab.resize(size.width, size.height);
           },
         },
         {
           label: "Canvas Size...",
-          onClick: () => {
-            const size = promptSize("Canvas size (WxH)", tab.document.width, tab.document.height);
+          onClick: async () => {
+            const size = await promptSize("Canvas Size", tab.document.width, tab.document.height);
             if (size) tab.canvasResize(size.width, size.height);
           },
         },

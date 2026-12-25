@@ -6,6 +6,7 @@
  * @license {@link https://www.gnu.org/licenses/gpl-3.0.txt|GPLv3}
  */
 
+import { notifyError } from "@apps/forge/messages/ForgeMessages";
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import * as KotOR from "@apps/forge/KotOR";
 import { ForgeButton } from "@apps/forge/components/ui";
@@ -174,7 +175,7 @@ export const GFFVoidHexEditor = function GFFVoidHexEditor(props: GFFVoidHexEdito
       if ((error as { name?: string })?.name === "AbortError") {
         return;
       }
-      window.alert("Could not import .bin file.");
+      notifyError("Could not import .bin file.");
     }
   };
 
@@ -185,7 +186,7 @@ export const GFFVoidHexEditor = function GFFVoidHexEditor(props: GFFVoidHexEdito
       if ((error as { name?: string })?.name === "AbortError") {
         return;
       }
-      window.alert("Could not export .bin file.");
+      notifyError("Could not export .bin file.");
     }
   };
 

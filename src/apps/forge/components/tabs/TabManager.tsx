@@ -105,26 +105,28 @@ export const TabManager = function(props: TabManagerProps){
     showContextMenu(rect.left, rect.bottom, items);
   };
 
-  const closeOthers = (tab: TabState) => {
+  const closeOthers = async (tab: TabState) => {
     const managerTabs = [...(manager?.tabs || [])];
     for(let i = 0; i < managerTabs.length; i++){
       const t = managerTabs[i];
       if(t !== tab && t.isClosable){
-        t.remove();
+        // Cancelling one stops the rest.
+        if(!(await t.remove())) break;
       }
     }
     tab.show();
     setSelectedTab(tab);
   };
 
-  const closeToRight = (tab: TabState) => {
+  const closeToRight = async (tab: TabState) => {
     const managerTabs = [...(manager?.tabs || [])];
     const selectedIdx = managerTabs.indexOf(tab);
     if(selectedIdx < 0){ return; }
     for(let i = managerTabs.length - 1; i > selectedIdx; i--){
       const t = managerTabs[i];
       if(t?.isClosable){
-        t.remove();
+        // Cancelling one stops the rest.
+        if(!(await t.remove())) break;
       }
     }
     tab.show();

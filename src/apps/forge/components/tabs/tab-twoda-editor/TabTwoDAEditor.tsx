@@ -1,3 +1,4 @@
+import { askConfirm } from "@apps/forge/messages/ForgeMessages";
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { BaseTabProps } from "@apps/forge/interfaces/BaseTabProps";
 
@@ -694,11 +695,11 @@ export const TabTwoDAEditor = function(props: BaseTabProps){
     setColumnDialog(null);
   };
 
-  const onDeleteColumn = useCallback((column?: string) => {
+  const onDeleteColumn = useCallback(async (column?: string) => {
     if (!twoDAObject) return;
     const target = column || active?.column;
     if (!target || target === "__rowlabel") return;
-    if (!window.confirm(`Delete column "${target}"?`)) return;
+    if (!(await askConfirm({ title: `Delete column "${target}"?`, message: "Its value is removed from every row. You can undo this.", confirmLabel: "Delete", danger: true }))) return;
     tab.captureUndoSnapshot();
     lastUndoKey.current = null;
     if (!deleteColumn(twoDAObject, target)) return;

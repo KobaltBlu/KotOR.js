@@ -1,3 +1,4 @@
+import { notifyError } from "@apps/forge/messages/ForgeMessages";
 import React from "react";
 import { TabState, TabStateEventListenerTypes, TabStateEventListeners } from "@apps/forge/states/tabs";
 import { EditorFile } from "@apps/forge/EditorFile";
@@ -551,7 +552,7 @@ export class TabGFFEditorState extends TabState {
       if ((error as { name?: string })?.name === "AbortError") {
         return;
       }
-      window.alert("Could not import GFF JSON.");
+      notifyError("Could not import GFF JSON.");
     }
   }
 

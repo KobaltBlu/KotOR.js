@@ -1,3 +1,4 @@
+import { notifyError } from "@apps/forge/messages/ForgeMessages";
 import { EditorFile } from "@apps/forge/EditorFile";
 import { Project } from "@apps/forge/Project";
 import { EditorTabManager } from "@apps/forge/managers/EditorTabManager";
@@ -595,7 +596,7 @@ export class ForgeState {
       await file.readFile();
     }catch(e: any){
       console.error('ForgeState.openRecentFile', e);
-      window.alert(`${file.getFilename()} could not be opened. ${e?.message || e}`);
+      notifyError(`${file.getFilename()} could not be opened. ${e?.message || e}`);
       return;
     }
     file.trackRecent = true;

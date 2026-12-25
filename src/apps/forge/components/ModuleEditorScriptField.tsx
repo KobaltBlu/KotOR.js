@@ -1,3 +1,4 @@
+import { askText, notifyError } from "@apps/forge/messages/ForgeMessages";
 import React, { useEffect, useState } from "react";
 import * as KotOR from "@apps/forge/KotOR";
 import { EditorFile } from "@apps/forge/EditorFile";
@@ -38,7 +39,7 @@ export async function openScriptForEdit(resref: string): Promise<boolean> {
     FileTypeManager.onOpenResource(new EditorFile({ resref: lower, reskey: KotOR.ResourceTypes.nss, buffer }));
     return true;
   }
-  window.alert(project.ncs.has(lower) || (await locateScript(lower, project)) === 'game'
+  notifyError(project.ncs.has(lower) || (await locateScript(lower, project)) === 'game'
     ? `${lower} is only there compiled (.ncs); there's no source to open.`
     : `There's no script named ${lower} in the project or the game.`);
   return false;
@@ -47,17 +48,24 @@ export async function openScriptForEdit(resref: string): Promise<boolean> {
 /** Make a new project script for this slot from the event's template and open it. */
 async function newScriptForSlot(current: string, owner: string, event: string): Promise<string | undefined> {
   if(!ProjectFileSystem.hasRoot()){
-    window.alert('Open a project folder first: new scripts are written into it.');
+    notifyError('Open a project folder first: new scripts are written into it.');
     return undefined;
   }
   const suggested = String(current || '').trim().toLowerCase() || suggestScriptResRef(owner, event);
-  const typed = window.prompt(`New ${event} script (up to 16 letters, digits and _):`, suggested);
+  const typed = await askText({
+    title: `New ${event} script`,
+    label: 'Name (up to 16 letters, digits and _)',
+    value: suggested,
+    maxLength: 16,
+    confirmLabel: 'Create',
+    problem: (value) => /^\w+$/.test(value.trim()) ? undefined : 'Use only letters, digits and _.',
+  });
   if(typed == null) return undefined;
   const resref = typed.trim().toLowerCase().replace(/[^a-z0-9_]/g, '').slice(0, 16);
   if(!resref) return undefined;
   const rel = await createProjectScript(resref, event);
   if(!rel){
-    window.alert(`Couldn't write ${resref}.nss into the project.`);
+    notifyError(`Couldn't write ${resref}.nss into the project.`);
     return undefined;
   }
   await openScriptForEdit(resref);
@@ -178,7 +186,7 @@ export async function openConversation(resref: string): Promise<boolean> {
   }catch{
     // Not in the game either.
   }
-  window.alert(`There's no conversation named ${lower} in the project or the game.`);
+  notifyError(`There's no conversation named ${lower} in the project or the game.`);
   return false;
 }
 

@@ -1,5 +1,10 @@
-import React, { useCallback, useEffect, useId, useRef } from "react";
+import React, { createContext, useCallback, useContext, useEffect, useId, useRef } from "react";
 import { createPortal } from "react-dom";
+
+const DialogTitleId = createContext<string | undefined>(undefined);
+
+/** The dialogs on screen, topmost last. Only the topmost one answers the keyboard. */
+const openDialogs: object[] = [];
 
 export interface ForgeDialogProps {
   show?: boolean;
@@ -35,7 +40,7 @@ function DialogHeader({ children, closeButton, onHide, onClick }: {
 }
 
 function DialogTitle({ children }: { children?: React.ReactNode }) {
-  return <h2 className="forge-dialog__title">{children}</h2>;
+  return <h2 id={useContext(DialogTitleId)} className="forge-dialog__title">{children}</h2>;
 }
 
 function DialogBody({ children, className = "" }: { children?: React.ReactNode; className?: string }) {
@@ -76,6 +81,7 @@ export function ForgeDialog({
       ) ?? [],
     ).filter((el) => !el.hasAttribute("disabled"));
     const preferred =
+      focusables.find((el) => el.hasAttribute("data-autofocus")) ||
       focusables.find((el) => el.matches("input, textarea, select") && el.getAttribute("type") !== "hidden") ||
       focusables[0];
     preferred?.focus();
@@ -87,8 +93,11 @@ export function ForgeDialog({
 
   useEffect(() => {
     if (!show) return;
+    const self = {};
+    openDialogs.push(self);
 
     const onKeyDown = (e: KeyboardEvent) => {
+      if (openDialogs[openDialogs.length - 1] !== self) return;
       if (keyboard && e.key === "Escape") {
         e.stopPropagation();
         requestHide();
@@ -113,6 +122,7 @@ export function ForgeDialog({
     document.addEventListener("keydown", onKeyDown, true);
     return () => {
       document.removeEventListener("keydown", onKeyDown, true);
+      openDialogs.splice(openDialogs.indexOf(self), 1);
     };
   }, [show, keyboard, requestHide]);
 
@@ -146,7 +156,7 @@ export function ForgeDialog({
         aria-modal="true"
         aria-labelledby={titleId}
       >
-        {patched}
+        <DialogTitleId.Provider value={titleId}>{patched}</DialogTitleId.Provider>
       </div>
     </div>,
     document.body,

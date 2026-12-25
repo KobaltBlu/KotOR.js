@@ -6,6 +6,7 @@
  * @license {@link https://www.gnu.org/licenses/gpl-3.0.txt|GPLv3}
  */
 
+import { askConfirm, notifyError } from "@apps/forge/messages/ForgeMessages";
 import React, { useEffect, useState } from "react";
 import { BaseModalProps } from "@apps/forge/interfaces/modal/BaseModalProps";
 import { ForgeButton, ForgeDialog, ForgeInput, ForgeInputGroup, ForgeProgress } from "@apps/forge/components/ui";
@@ -153,9 +154,12 @@ export const ModalImportModule = (props: BaseModalProps) => {
           onProgress: (current, total, filename) => setProgress({ current, total, filename }),
         });
         if (result.needsOverwrite) {
-          const ok = window.confirm(
-            `${result.reason || "This project already has a module."}\n\nOverwrite the existing module?`,
-          );
+          const ok = await askConfirm({
+            title: "Overwrite the existing module?",
+            message: result.reason || "This project already has a module.",
+            confirmLabel: "Overwrite",
+            danger: true,
+          });
           if (!ok) {
             return;
           }
@@ -182,7 +186,7 @@ export const ModalImportModule = (props: BaseModalProps) => {
         }
         await applyToProject();
         if (warnings.length) {
-          window.alert(warnings.join("\n"));
+          notifyError(warnings.join("\n"));
         }
         modal.close();
         return;

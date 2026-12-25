@@ -5,6 +5,7 @@ import TabManager from "@apps/forge/components/tabs/TabManager";
 import { TabManagerProvider } from "@apps/forge/context/TabManagerContext";
 import { ForgeState } from "@apps/forge/states/ForgeState";
 import { ForgeTitlebar } from "@apps/forge/components/shell/ForgeTitlebar";
+import { ForgeMessagesHost } from "@apps/forge/components/shell/ForgeMessagesHost";
 import { ForgeStatusBar } from "@apps/forge/components/shell/ForgeStatusBar";
 import { MenuTop } from "@apps/forge/components/MenuTop";
 import { LayoutContainerProvider } from "@apps/forge/context/LayoutContainerContext";
@@ -408,6 +409,7 @@ export const App = (props: any) => {
         )}
       </div>
       <ModalManager manager={ForgeState.modalManager}></ModalManager>
+      <ForgeMessagesHost />
       <LoadingScreen active={showLoadingScreen} message={loadingScreenMessage} tsl={KotOR.ApplicationProfile.GameKey === KotOR.GameEngineType.TSL} />
     </>
   );

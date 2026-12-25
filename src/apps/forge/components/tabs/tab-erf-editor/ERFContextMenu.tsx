@@ -1,3 +1,4 @@
+import { askConfirm, notifyError } from "@apps/forge/messages/ForgeMessages";
 import React from 'react';
 import { ContextMenuItem } from "@apps/forge/components/common/ContextMenu";
 import * as KotOR from "@apps/forge/KotOR";
@@ -12,11 +13,11 @@ declare const dialog: any;
 
 const exportAllResourceTypes = [KotOR.ResourceTypes['erf'], KotOR.ResourceTypes['mod'], KotOR.ResourceTypes['sav'], KotOR.ResourceTypes['rim']];
 
-function confirmExtractOverwrite(fileName: string, exists: boolean): boolean {
+async function confirmExtractOverwrite(fileName: string, exists: boolean): Promise<boolean> {
   if (!exists || !forgeArchivesSettings.get().confirmExtractOverwrite) {
     return true;
   }
-  return window.confirm(`${fileName} already exists. Overwrite?`);
+  return askConfirm({ title: `Overwrite ${fileName}?`, message: "It already exists in that folder.", confirmLabel: "Overwrite", danger: true });
 }
 
 export interface ERFContextMenuProps {
@@ -81,7 +82,7 @@ export const createERFContextMenuItems = (props: ERFContextMenuProps): ContextMe
         }catch(e: any){
           if(e?.name === 'AbortError') return;
           console.error(e);
-          window.alert(`${newFile.getFilename()} was not exported: ${e?.message || e}`);
+          notifyError(`${newFile.getFilename()} was not exported: ${e?.message || e}`);
         }
       }
     }
@@ -113,7 +114,7 @@ export const createERFContextMenuItems = (props: ERFContextMenuProps): ContextMe
                 const fileName = key.resRef+'.'+KotOR.ResourceTypes.getKeyByValue(key.resType);
                 const dest = savePath.filePath + '/' + fileName;
                 const exists = await ForgeFileSystem.pathExists(dest);
-                if(!confirmExtractOverwrite(fileName, exists)){
+                if(!(await confirmExtractOverwrite(fileName, exists))){
                   continue;
                 }
                 fs.writeFile(dest, exportBuffer, () => {
@@ -139,7 +140,7 @@ export const createERFContextMenuItems = (props: ERFContextMenuProps): ContextMe
                 } catch {
                   exists = false;
                 }
-                if(!confirmExtractOverwrite(fileName, exists)){
+                if(!(await confirmExtractOverwrite(fileName, exists))){
                   continue;
                 }
                 const fileHandle = await directoryHandle.getFileHandle(fileName, { create: true });
@@ -155,7 +156,7 @@ export const createERFContextMenuItems = (props: ERFContextMenuProps): ContextMe
           }catch(e: any){
             if(e?.name === 'AbortError') return;
             console.error(e);
-            window.alert(`${resource.resRef}: files were not exported. ${e?.message || e}`);
+            notifyError(`${resource.resRef}: files were not exported. ${e?.message || e}`);
           }
         }
       }

@@ -1,3 +1,4 @@
+import { askSaveChanges, notifyError } from "@apps/forge/messages/ForgeMessages";
 import React from "react";
 import { DEFAULT_HISTORY_LABEL } from "@apps/forge/helpers/historyLabels";
 import { EditorFile, EditorFileReadResponse, EditorFileEventListenerTypes } from "@apps/forge/EditorFile";
@@ -440,7 +441,7 @@ export class TabState extends EventListenerModel {
       return await show(response);
     }catch(e: any){
       console.error('TabState.loadEditorFile', e);
-      window.alert(`${file.getFilename()} could not be opened. ${e?.message || e}`);
+      notifyError(`${file.getFilename()} could not be opened. ${e?.message || e}`);
       if(this.#tabManager) this.remove({ skipUnsavedConfirm: true });
       // The tab is gone, so whatever was waiting to show the file never runs.
       return new Promise<T>(() => {});
@@ -510,23 +511,37 @@ export class TabState extends EventListenerModel {
     window.removeEventListener('keyup', this.#_onKeyUp);
   }
 
-  remove(options?: { skipUnsavedConfirm?: boolean }){
+  /**
+   * Close the tab, first offering to save what would be lost. Resolves to
+   * false when it stays open. With nothing to ask it is gone on return.
+   */
+  async remove(options?: { skipUnsavedConfirm?: boolean }): Promise<boolean> {
     if(
       !options?.skipUnsavedConfirm
       && this.isClosable
       && this.file?.unsaved_changes
       && getSessionSettings().confirmCloseUnsaved
     ){
-      const ok = typeof window === "undefined"
-        || window.confirm(`Close "${this.tabName}" without saving?`);
-      if(!ok){
-        return;
+      const answer = await askSaveChanges({
+        title: `Save ${this.tabName} before closing?`,
+        message: "Your changes are lost if you don't save them.",
+      });
+      if(answer === "cancel" || (answer === "save" && !(await this.save()))){
+        return false;
       }
+      if(this.isDestroyed) return true;
     }
     this.visible = false;
     this.clearStatusBarItems();
     this.#tabManager.removeTab(this);
     this.processEventListener('onTabRemoved', [this]);
+    this.onRemoved();
+    return true;
+  }
+
+  /** Runs as the tab closes, before `remove` returns. */
+  protected onRemoved(): void {
+    // for subclasses
   }
 
   attach(tabManager: EditorTabManager){
@@ -646,7 +661,7 @@ export class TabState extends EventListenerModel {
       // Closing the browser's picker is a cancel, not a failure.
       if(e?.name !== 'AbortError'){
         console.error(e);
-        window.alert?.(`"${this.tabName}" was not saved: ${e?.message || e}`);
+        notifyError(`"${this.tabName}" was not saved: ${e?.message || e}`);
       }
       return false;
     }
