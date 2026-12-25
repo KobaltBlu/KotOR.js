@@ -312,7 +312,6 @@ export class DLGNode {
     // GiveDialogPlotXP
     this.awardPlotIndexXP();
     if(!this.text || this.text.length == 0 || this.isContinueDialog()){
-      console.warn(`No text found for ${this.text} on ${this.speaker?.getName()}. not saving to journal`, this.isContinueDialog());
       return;
     }
     try{

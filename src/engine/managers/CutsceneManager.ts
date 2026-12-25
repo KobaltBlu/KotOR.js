@@ -1188,6 +1188,8 @@ export class CutsceneManager {
 
     //End Dialog
     if (isEndDialog) {
+      // Blank replies picked for the player count as chosen: quest and plot XP first.
+      reply.updateJournal();
       reply.runScripts();
       this.endConversation();
       return;
@@ -1197,6 +1199,7 @@ export class CutsceneManager {
     // (blank PC nodes); otherwise index filtering would show an empty list.
     const selectable = available.filter((r) => !r.isContinueDialog());
     if (isContinueDialog || (selectable.length == 0 && available.every((r) => r.isContinueDialog()))) {
+      reply.updateJournal();
       reply.runScripts();
       const nextEntry = this.getNextEntry(reply.entries);
       if(nextEntry){
@@ -1209,6 +1212,7 @@ export class CutsceneManager {
 
     if(!selectable.length){
       // Available replies were end-nodes only (empty text, no entries).
+      reply.updateJournal();
       reply.runScripts();
       this.endConversation();
       return;
