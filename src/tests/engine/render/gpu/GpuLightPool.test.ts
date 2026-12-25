@@ -157,6 +157,7 @@ describe("scene light sets in the shaders", () => {
     const room = composer.compose(odysseyStaticSource, { ...base, USE_LIGHTING: true, USE_ROOM_LIGHTS: true });
     expect(room).toContain("light_set_irradiance(frame.sceneLights.x, frame.sceneLights.y");
     expect(room).not.toContain("object_light_irradiance(object,");
+    const object = composer.compose(odysseyStaticSource, { ...base, USE_LIGHTING: true });
     const bumped = composer.compose(odysseyStaticSource, { ...base, USE_LIGHTING: true, USE_BUMPMAP: true, BUMPED: true });
     // The bump light shades through the bump map, the object's others on the plain normal.
     expect(bumped).toContain("object_light_irradiance_besides(object, frame.bumpLights.x, frame.bumpLights.y, input.worldPosition, flatNormal)");
@@ -164,8 +165,8 @@ describe("scene light sets in the shaders", () => {
     expect(lightmap).toMatch(/clamp\(surface_emission\(material\) \+ light_set_irradiance/);
     expect(lightmap).toContain("max(irradiance + glow");
     expect(composer.compose(odysseyStaticSource, { ...base, USE_LIGHTMAP: true, USE_LIGHTMAP_CLAMP: true })).toContain("clamp(irradiance + glow");
-    expect(bumped).toContain("light_set_irradiance(frame.bumpLights.x, frame.bumpLights.y");
-    const object = composer.compose(odysseyStaticSource, { ...base, USE_LIGHTING: true });
+    expect(bumped).toContain("light_list_index(frame.bumpLights.x, i)");
+    expect(object).not.toContain("light_list_index(frame.bumpLights.x, i)");
     expect(object).toContain("object_light_irradiance(object,");
   });
 });

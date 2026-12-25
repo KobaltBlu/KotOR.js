@@ -1,5 +1,5 @@
 import { Color, Matrix3, Matrix4, Vector3 } from "@math";
-import { Texture, TextureUsage, type Mesh, type Node } from "@gpu";
+import { BUMP_FRAME_ATTRIBUTES, Texture, TextureUsage, type Mesh, type Node } from "@gpu";
 import { OdysseyModelControllerType } from "@core/enums/odyssey/OdysseyModelControllerType";
 import { ModulePlaceableAnimState } from "@core/enums/module/ModulePlaceableAnimState";
 import { odysseyPointAttenuation } from "@engine/render/odysseyLighting";
@@ -361,6 +361,13 @@ export class GpuPlaceableLightmaps {
       geometry.setAttribute('normal', vertices, 3, { stride: STRIDE, offset: 12 });
       geometry.setAttribute('uv', vertices, 2, { stride: STRIDE, offset: 24 });
       geometry.setAttribute('uv1', vertices, 2, { stride: STRIDE, offset: 32 });
+      const directions = BUMP_FRAME_ATTRIBUTES.map((name) => geometry.getAttribute(name)).filter((a) => !!a);
+      if (directions.length === BUMP_FRAME_ATTRIBUTES.length) {
+        const from = directions[0].array, floats = directions[0].stride! / 4;
+        const expanded = new Float32Array(index.length * floats);
+        for (let i = 0; i < index.length; i++) expanded.set(from.subarray(index[i] * floats, (index[i] + 1) * floats), i * floats);
+        BUMP_FRAME_ATTRIBUTES.forEach((name, i) => geometry.setAttribute(name, expanded, 3, { stride: directions[i].stride, offset: directions[i].offset }));
+      }
       geometry.setIndex(null);
     }
     const vertices = geometry.getAttribute('position')!.array as Float32Array;

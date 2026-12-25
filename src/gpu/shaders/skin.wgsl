@@ -1,9 +1,11 @@
 // Compute skinning: one invocation per vertex. Reads the mesh's position,
 // normal, skinIndex and skinWeight streams straight from the geometry pool
 // (as float arrays with a base and stride in floats) and writes skinned
-// position + normal (6 floats per vertex) into the shared output buffer.
+// position + normal (6 floats per vertex) into the shared output buffer. A job
+// for directions reads two of them in place of the position and normal, and
+// writes both turned with the bones.
 struct Params {
-  // x vertex count, y first palette matrix, z first output vertex, w has normals.
+  // x vertex count, y first palette matrix, z first output vertex, w 1 = has normals, 2 = two directions.
   counts: vec4<u32>,
   // x first float, y stride in floats.
   position: vec4<u32>,
@@ -38,7 +40,7 @@ fn cs_main(@builtin(global_invocation_id) id: vec3<u32>) {
         + palette[base + u32(skinIndices[ii + 1u])] * w.y
         + palette[base + u32(skinIndices[ii + 2u])] * w.z
         + palette[base + u32(skinIndices[ii + 3u])] * w.w;
-  let p = (m * vec4<f32>(read3(params.position, v, 0u), 1.0)).xyz;
+  let p = (m * vec4<f32>(read3(params.position, v, 0u), select(1.0, 0.0, params.counts.w == 2u))).xyz;
   var n = vec3<f32>(0.0, 0.0, 1.0);
   if (params.counts.w != 0u) {
     n = normalize((m * vec4<f32>(read3(params.normal, v, 1u), 0.0)).xyz);

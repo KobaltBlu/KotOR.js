@@ -29,7 +29,7 @@ import { ShaderLibrary } from './ShaderLibrary';
 import { StaticBundles, type BundleRecorder } from './StaticBundles';
 import { createFrameUniformsLayout } from './standardLayouts';
 import { resolveVertexLayout, type VertexAttributeSource } from './VertexLayout';
-import { GpuSkinner, SKINNED_VERTEX_STRIDE, isSkinnable } from './GpuSkinner';
+import { GpuSkinner, SKINNED_VERTEX_STRIDE, isSkinnable, skinnedRecordOf } from './GpuSkinner';
 import { ViewHistory } from './ViewHistory';
 import { VOLUMETRIC_GRID, VolumetricFog, createVolumetricFogSettings, volumetricRange } from './VolumetricFog';
 import { LightBuffer } from './LightBuffer';
@@ -404,6 +404,9 @@ interface DrawItem {
 const SKINNED_ATTRIBUTES: Record<string, VertexAttributeSource> = {
   position: { itemSize: 3, format: 'float32x3', stride: SKINNED_VERTEX_STRIDE, offset: 0 },
   normal: { itemSize: 3, format: 'float32x3', stride: SKINNED_VERTEX_STRIDE, offset: 12 },
+  bumpX: { itemSize: 3, format: 'float32x3', stride: SKINNED_VERTEX_STRIDE, offset: 0 },
+  bumpY: { itemSize: 3, format: 'float32x3', stride: SKINNED_VERTEX_STRIDE, offset: 12 },
+  bumpZ: { itemSize: 3, format: 'float32x3', stride: SKINNED_VERTEX_STRIDE, offset: 0 },
 };
 
 /** A skinned mesh's motion draw: this frame's and last frame's skinned positions. */
@@ -1857,7 +1860,7 @@ export class Renderer {
       for (let slot = 0; slot < state.slots.length; slot++) {
         const name = state.slots[slot];
         if (name in SKINNED_ATTRIBUTES) {
-          bound.setVertexBuffer(encoder, slot, output, skinBase * SKINNED_VERTEX_STRIDE);
+          bound.setVertexBuffer(encoder, slot, output, (skinBase + skinnedRecordOf(name) * record.vertexCount) * SKINNED_VERTEX_STRIDE);
         } else {
           const pooled = record.attributeBuffers.get(name)!;
           bound.setVertexBuffer(encoder, slot, pooled.buffer.handle, record.baseVertex * pooled.stride!);

@@ -37,7 +37,20 @@ interface Job {
   sources: [Buffer, Buffer, Buffer, Buffer];
   /** [base, stride] in floats for position, normal, skinIndex, skinWeight. */
   streams: [number, number][];
-  hasNormal: boolean;
+  /** 0 position only, 1 position and normal, 2 two directions (no position). */
+  content: 0 | 1 | 2;
+}
+
+/**
+ * The directions a bump map is read along, one attribute each. A skinned mesh
+ * that has them gets two more records per vertex after its positions and
+ * normals: the first two directions, then the third.
+ */
+export const BUMP_FRAME_ATTRIBUTES = ['bumpX', 'bumpY', 'bumpZ'] as const;
+
+/** Which of a skinned mesh's output records an attribute is in. */
+export function skinnedRecordOf(name: string): number {
+  return name === 'bumpZ' ? 2 : name === 'bumpX' || name === 'bumpY' ? 1 : 0;
 }
 
 /** True when a geometry has the float32 streams the skinning pass reads. */
@@ -166,7 +179,7 @@ export class GpuSkinner implements TwoViews {
       outBase: this.vertexTotal,
       sources: [positionBuffer, hasNormal ? buffers.get('normal')!.buffer : positionBuffer, buffers.get('skinIndex')!.buffer, buffers.get('skinWeight')!.buffer],
       streams: [stream('position', position), hasNormal ? stream('normal', normal!) : [0, 0], stream('skinIndex', attribute('skinIndex')!), stream('skinWeight', attribute('skinWeight')!)],
-      hasNormal,
+      content: hasNormal ? 1 : 0,
     };
     // At least one (identity) matrix, so a boneless skin never reads another job's palette.
     const bones = Math.max(1, skin.boneCount);
@@ -175,6 +188,19 @@ export class GpuSkinner implements TwoViews {
     this.paletteTotal += bones;
     this.vertexTotal += record.vertexCount;
     this.jobs.push(job);
+    if (BUMP_FRAME_ATTRIBUTES.every((name) => geometry.attributes.has(name))) {
+      const [x, y, z] = BUMP_FRAME_ATTRIBUTES.map((name) => ({ buffer: buffers.get(name)!.buffer, stream: stream(name, attribute(name)!) }));
+      for (const [first, second] of [[x, y], [z, z]]) {
+        this.jobs.push({
+          ...job,
+          outBase: this.vertexTotal,
+          sources: [first.buffer, second.buffer, job.sources[2], job.sources[3]],
+          streams: [first.stream, second.stream, job.streams[2], job.streams[3]],
+          content: 2,
+        });
+        this.vertexTotal += record.vertexCount;
+      }
+    }
     return job.outBase;
   }
 
@@ -198,7 +224,7 @@ export class GpuSkinner implements TwoViews {
     const u32 = new Uint32Array(this.paramsData);
     this.jobs.forEach((job, i) => {
       const o = (i * PARAMS_STRIDE) / 4;
-      u32[o] = job.vertexCount; u32[o + 1] = job.paletteBase; u32[o + 2] = job.outBase; u32[o + 3] = job.hasNormal ? 1 : 0;
+      u32[o] = job.vertexCount; u32[o + 1] = job.paletteBase; u32[o + 2] = job.outBase; u32[o + 3] = job.content;
       job.streams.forEach(([base, stride], s) => { u32[o + 4 + s * 4] = base; u32[o + 5 + s * 4] = stride; });
     });
     const queue = this.device.queue;
