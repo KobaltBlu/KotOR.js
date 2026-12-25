@@ -34,6 +34,7 @@ import { findOpeningDoorOnLine, isDoorAboutToOpen } from "@engine/pathfinding/do
 import type { Door } from "@engine/module/door/Door";
 import { findOpenWalkLocation } from "@engine/pathfinding/openWalkLocation";
 import { isSafeWalkPoint } from "@engine/pathfinding/safeWalkPoint";
+import { hasVisualLos } from "@engine/pathfinding/visualLos";
 import { isStrandedWalkGoal, isWalkIslandFace, nearestPointOnWalkerPart } from "@engine/pathfinding/walkIslands";
 import { ensureSafeStandingPosition } from "@engine/pathfinding/safeStanding";
 import {
@@ -124,6 +125,12 @@ const resolvedGoals = new WeakMap<Creature, ResolvedGoal>();
 const RESOLVED_GOAL_TTL_S = 1.0;
 
 /**
+ * Height of the line from the mover to its goal. Just off the ground, so that
+ * rounding on the floor itself never counts as a wall.
+ */
+const GOAL_LINE_HEIGHT = 0.05;
+
+/**
  * ActionMoveToPoint class.
  *
  * Move-to-point — path + creature walk update trapezoid stepping
@@ -193,6 +200,16 @@ export class ActionMoveToPoint extends Action {
     // 12 - dword: timeout expiration timestamp ms
   }
 
+  /**
+   * The goal is within the move's range but something solid stands between:
+   * the move then has to walk all the way instead of stopping short.
+   */
+  private isGoalBehindWall(owner: Creature): boolean {
+    const range = this.getParameter<number>(6) || 0;
+    if(owner.position.distanceToSquared(this.target_position) >= range * range) return false;
+    return !hasVisualLos(owner.area, owner.position, this.target_position, { eyeHeight: GOAL_LINE_HEIGHT });
+  }
+
   update(delta: number = 0): ActionStatus {
     if(!isCreature(this.owner))
       return ActionStatus.FAILED;
@@ -231,7 +248,7 @@ export class ActionMoveToPoint extends Action {
       this.getParameter<number>(2),
     );
 
-    const range = this.getParameter<number>(6) || 0.1;
+    const range = this.isGoalBehindWall(this.owner) ? 0.1 : (this.getParameter<number>(6) || 0.1);
     const moveFlags = this.getParameter<number>(5) || 0;
     const run = moveFlags & 0x01 ? true : false;
 
