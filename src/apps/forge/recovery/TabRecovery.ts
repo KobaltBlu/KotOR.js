@@ -243,7 +243,9 @@ export class TabRecovery {
 
 async function isSameProject(a: RecoveryProject | undefined, b: RecoveryProject): Promise<boolean> {
   if (!a) return false;
-  if (a.path || b.path) return a.path === b.path;
+  // The folder dialog gives C:\mods, the recent list C:/mods.
+  const place = (path = "") => path.replace(/\\/g, "/").replace(/\/+$/, "");
+  if (a.path || b.path) return place(a.path) === place(b.path);
   if (!a.handle || !b.handle) return false;
   return a.handle.isSameEntry(b.handle).catch(() => false);
 }

@@ -572,6 +572,13 @@ export class EditorFile extends EventListenerModel {
     }
   }
 
+  /** Where the MDX is when no path of its own was given, which is also where writing puts it. */
+  private placeMdxBesideMdl(): void {
+    if(!this.path2 && typeof this.path === 'string' && this.path.length){
+      this.path2 = this.path.replace(/\.[^./]+$/, '') + '.mdx';
+    }
+  }
+
   static revive(plain: Partial<EditorFile> | EditorFileOptions | Record<string, unknown>): EditorFile {
     const p = plain as Partial<EditorFile> & EditorFileOptions;
     const ref = EditorFile.referenceStringFromPlain(p);
@@ -908,10 +915,8 @@ export class EditorFile extends EventListenerModel {
               if(!(this.buffer instanceof Uint8Array) || !this.buffer?.length) this.buffer = await ProjectFileSystem.readFile(this.path);
 
               try{
-                //MDX: beside the MDL when no path of its own was given, as writing puts it.
-                if(!this.path2 && typeof this.path === 'string' && this.path.length){
-                  this.path2 = this.path.replace(/\.[^./]+$/, '') + '.mdx';
-                }
+                //MDX
+                this.placeMdxBesideMdl();
                 if(!(this.buffer2 instanceof Uint8Array) || !this.buffer2?.length) this.buffer2 = await ProjectFileSystem.readFile(this.path2);
               }catch(e){
                 console.error(e);
@@ -930,10 +935,7 @@ export class EditorFile extends EventListenerModel {
                   }
 
                   this.buffer = new Uint8Array(buffer);
-                  if(!this.path2){
-                    resolve({ buffer: this.buffer, buffer2: this.buffer2 });
-                    return;
-                  }
+                  this.placeMdxBesideMdl();
                   fs.readFile(this.path2, (err, buffer2) => {
                     // A model can come without its MDX. One that is there but unreadable must not be saved over.
                     if(err && !isMissingPathError(err)){

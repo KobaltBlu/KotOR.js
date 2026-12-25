@@ -26,6 +26,9 @@ jest.mock('@apps/forge/states/ForgeState', () => ({
   ForgeState: { addRecentFile: (file: any) => { recent.push(file); } },
 }));
 
+import * as fs from 'fs';
+import * as os from 'os';
+import * as path from 'path';
 import { EditorFile } from '@apps/forge/EditorFile';
 
 const bytes = (...values: number[]) => new Uint8Array(values);
@@ -166,4 +169,18 @@ test('a model opened from disk has its .mdx as a disk path, and no bytes yet', (
   expect([pair.path, pair.path2]).toEqual(['C:/mods/a.mdl', 'C:/mods/a.mdx']);
   expect(new EditorFile({ path: 'file:///home/a.mdl', path2: 'file:///home/a.mdx' } as any).path2).toBe('/home/a.mdx');
   expect(new EditorFile({ path: 'C:/mods/a.mdl' } as any).buffer2).toEqual(new Uint8Array(0));
+});
+
+test('a model remembered by its .mdl alone reads the .mdx beside it on the desktop', async () => {
+  env.ENV = 1;
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'forge-mdx-'));
+  try {
+    fs.writeFileSync(path.join(folder, 'a.mdl'), bytes(1));
+    const reopen = () => EditorFile.fromReference(`file:///${folder.replace(/\\/g, '/').replace(/^\//, '')}/a.mdl`);
+    expect((await reopen().readFile()).buffer2).toEqual(bytes());
+    fs.writeFileSync(path.join(folder, 'a.mdx'), bytes(2, 3));
+    expect((await reopen().readFile()).buffer2).toEqual(bytes(2, 3));
+  } finally {
+    fs.rmSync(folder, { recursive: true });
+  }
 });

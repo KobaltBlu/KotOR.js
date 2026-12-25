@@ -146,7 +146,7 @@ describe("recovery of edited tabs", () => {
     const file = new editors.EditorFile({ path: "saves/000001 - Game1/SAVEGAME.sav", useGameFileSystem: true } as any);
     const restore = jest.fn();
     // The save folder itself is read from disk.
-    const load = (tab: any) => { tab.document = { snapshot: () => edits, restore }; tab.notifyView(); };
+    const load = (tab: any) => { tab.document = { nfoFields: { saveGameName: "Before" }, snapshot: () => edits, restore }; tab.notifyView(); };
     jest.spyOn(TabSaveGameEditorState.prototype, "openFile").mockImplementation(async () => undefined);
     const tab = new TabSaveGameEditorState({ editorFile: file });
     manager().addTab(tab);
@@ -210,7 +210,7 @@ describe("recovery of edited tabs", () => {
   });
 
   test("only for the game and the project the file is of", async () => {
-    project = { name: "mine", path: "C:/mine" };
+    project = { name: "mine", path: "C:\\mine" };
     const recovery = startWindow();
     const tab = await open("TabTextEditorState", { path: "scripts/a.nss", useProjectFileSystem: true, buffer: text("a") });
     tab.setCode("b");
