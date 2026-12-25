@@ -58,12 +58,17 @@ export function collectRows(twoDAObject: TwoDAObject): any[] {
     .map((key) => twoDAObject.rows[key]);
 }
 
-/** Rebuild row map; overwrites __rowlabel with the new index. */
+/**
+ * Rebuild the row map after rows were added or removed. A label that was just
+ * the row's number follows the row; any other label is kept.
+ */
 export function rebuildRows(twoDAObject: TwoDAObject, rows: any[]): void {
   twoDAObject.rows = {};
   rows.forEach((row, i) => {
+    if (row.__rowlabel == null || row.__rowlabel === String(row.__index)) {
+      row.__rowlabel = String(i);
+    }
     row.__index = i;
-    row.__rowlabel = String(i);
     twoDAObject.rows[i] = row;
   });
   twoDAObject.RowCount = rows.length;

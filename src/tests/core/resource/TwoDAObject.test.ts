@@ -40,6 +40,19 @@ describe('TwoDAObject', () => {
     });
   });
 
+  it('keeps row labels when written', () => {
+    const table = TwoDAObject.fromCSV('__rowlabel,label\ndanm13,foo\n1001,bar\n');
+    const read = new TwoDAObject(table.toExportBuffer());
+    expect(read.getByID('danm13' as any).label).toBe('foo');
+    expect(read.getRowByIndex(1)).toMatchObject({ __index: 1, __rowlabel: '1001', label: 'bar' });
+  });
+
+  it('writes each cell under its own column, whatever order the row holds them in', () => {
+    const table = TwoDAObject.fromCSV('__rowlabel,label,7\n0,foo,x\n');
+    table.rows[0] = { __index: 0, 7: 'x', label: 'foo', __rowlabel: '0' };
+    expect(new TwoDAObject(table.toExportBuffer()).rows[0]).toMatchObject({ label: 'foo', 7: 'x' });
+  });
+
   it('treats **** cells as null via cellParser', () => {
     expect(TwoDAObject.cellParser('****')).toBeNull();
     expect(TwoDAObject.cellParser('keep')).toBe('keep');

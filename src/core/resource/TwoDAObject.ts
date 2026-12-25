@@ -179,7 +179,7 @@ export class TwoDAObject {
       bw.writeUInt32(indexes.length);
 
       for(let i = 0; i < indexes.length; i++){
-        bw.writeChars(indexes[i]);
+        bw.writeChars(String(this.rows[indexes[i]].__rowlabel ?? indexes[i]));
         bw.writeByte(0x09); //HT Delineate Row Index Entry 
       }
 
@@ -189,19 +189,16 @@ export class TwoDAObject {
       for(let i = 0; i < indexes.length; i++){
         const index = indexes[i];
         const row = this.rows[index];
-        const rowKeys = Object.keys(row);
-        for(let j = 0; j < rowKeys.length; j++){
-          const key = rowKeys[j];
-          if(key != '__rowlabel' && key != '__index'){
-            const value: string = row[key] == '****' ? '' : String(row[key]);
-            if(values.has(value)){
-              bw.writeUInt16(values.get(value));
-            }else{
-              const offset = valuesWriter.position;
-              bw.writeUInt16(offset);
-              valuesWriter.writeStringNullTerminated(value);
-              values.set(value, offset);
-            }
+        for(let j = 1; j < this.columns.length; j++){
+          const cell = row[this.columns[j]] ?? '****';
+          const value: string = cell == '****' ? '' : String(cell);
+          if(values.has(value)){
+            bw.writeUInt16(values.get(value));
+          }else{
+            const offset = valuesWriter.position;
+            bw.writeUInt16(offset);
+            valuesWriter.writeStringNullTerminated(value);
+            values.set(value, offset);
           }
         }
       }

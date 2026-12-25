@@ -1,9 +1,13 @@
 import {
   clearCellsInRanges,
+  cloneRow,
+  collectRows,
+  createEmptyRow,
   isCellSelected,
   makeSpanRange,
   pasteTsvAt,
   rangesToTsv,
+  rebuildRows,
   selectionSummary,
   sortedRowOrder,
 } from '@apps/forge/helpers/twoDAEditorOps';
@@ -67,5 +71,34 @@ describe('selecting in a sorted or filtered view', () => {
 
   test('a plain view still selects a plain block', () => {
     expect(makeSpanRange(null, 2, 2, 0, 1)).toEqual({ r0: 0, c0: 1, r1: 2, c1: 2 });
+  });
+});
+
+describe('row labels when rows are added or removed', () => {
+  const labels = (twoDA: any) => collectRows(twoDA).map((row) => row.__rowlabel);
+
+  test('numbers follow their row and names stay', () => {
+    const twoDA = table(['a', 'b', 'c', 'd']);
+    twoDA.rows[1].__rowlabel = 'danm13';
+    twoDA.rows[3].__rowlabel = '1001';
+
+    const rows = collectRows(twoDA);
+    rows.splice(1, 0, createEmptyRow(twoDA, 1));
+    rebuildRows(twoDA, rows);
+    expect(labels(twoDA)).toEqual(['0', '1', 'danm13', '3', '1001']);
+
+    delete twoDA.rows[0];
+    rebuildRows(twoDA, collectRows(twoDA));
+    expect(labels(twoDA)).toEqual(['0', 'danm13', '2', '1001']);
+    expect(collectRows(twoDA).map((row) => row.__index)).toEqual([0, 1, 2, 3]);
+  });
+
+  test('a copy of a named row takes its number, not the name', () => {
+    const twoDA = table(['a', 'b']);
+    twoDA.rows[0].__rowlabel = 'danm13';
+    const rows = collectRows(twoDA);
+    rows.splice(1, 0, cloneRow(rows[0], 1));
+    rebuildRows(twoDA, rows);
+    expect(labels(twoDA)).toEqual(['danm13', '1', '2']);
   });
 });
