@@ -13,6 +13,8 @@ import { isCreature } from "@engine/module/guards/isCreature";
 import { isDoor } from "@engine/module/guards/isDoor";
 import { isPlaceable } from "@engine/module/guards/isPlaceable";
 import { isTrigger } from "@engine/module/guards/isTrigger";
+import { addPartyPortraits, PARTY_PORTRAITS, portraitOf } from "@engine/games/partyPortraits";
+import type { GFFObject } from "@core/resource/GFFObject";
 import { applyActionIconEnabled, clearActionIcon } from "@engine/games/ingameOverlay";
 import {
   type XboxSlotPanel, type XboxTargetKind, chosenFilledSlot, entryMatches, nextFilledSlot, slotActionCount,
@@ -140,6 +142,11 @@ export class XboxHud extends GameMenu {
     return (this as any)[name] instanceof Object ? (this as any)[name] : undefined;
   }
 
+  protected onMenuGFFLoaded(gff: GFFObject): void {
+    // The layout keeps a fourth portrait past the right edge; it belongs above the third.
+    addPartyPortraits(gff, 3, { x: 0, y: -36 });
+  }
+
   async menuControlInitializer(skipInit: boolean = false){
     await super.menuControlInitializer();
     if(skipInit) return;
@@ -184,15 +191,12 @@ export class XboxHud extends GameMenu {
     ]){
       this.ctl(name)?.hide();
     }
-    for(let n = 1; n <= 4; n++){
+    for(let n = 1; n <= PARTY_PORTRAITS; n++){
       for(const name of ['LBL_CMBTEFCTRED', 'LBL_CMBTEFCTINC', 'LBL_LEVELUP', 'LBL_LVLUPBG', 'LBL_DEBILATATED', 'LBL_DISABLE', 'LBL_PICKNPC']){
         this.ctl(name + n)?.hide();
       }
     }
-    // The fourth portrait is laid out past the right edge; the party is three.
-    for(const name of ['LBL_CHAR4', 'LBL_BACK4', 'PB_VIT4', 'PB_FORCE4']){
-      this.ctl(name)?.hide();
-    }
+    for(let n = 4; n <= PARTY_PORTRAITS; n++) this.togglePartyMember(n, false);
     this.hideTarget();
     this.hideQueue();
 
@@ -670,7 +674,7 @@ export class XboxHud extends GameMenu {
     this.PB_HEALTH?.setProgress(health);
   }
 
-  /** Party slot n (1 leader, 2 and 3 the others). */
+  /** Party slot n (1 leader, the rest the others). */
   togglePartyMember(n: number, visible: boolean){
     for(const name of ['LBL_CHAR', 'LBL_BACK', 'PB_FORCE', 'PB_VIT']){
       const c = this.ctl(name + n);
@@ -684,11 +688,10 @@ export class XboxHud extends GameMenu {
 
   updateParty(){
     const party = GameState.PartyManager.party;
-    for(let n = 1; n <= 3; n++) this.togglePartyMember(n, false);
-    for(let i = 0; i < party.length && i < 3; i++){
+    for(let n = 1; n <= PARTY_PORTRAITS; n++) this.togglePartyMember(n, false);
+    for(let i = 0; i < party.length && i < PARTY_PORTRAITS; i++){
       const member = party[i];
-      // Leader, then the second member top right, the third between them.
-      const n = i === 0 ? 1 : i === 1 ? 3 : 2;
+      const n = portraitOf(i);
       this.togglePartyMember(n, true);
       const portrait = this.ctl('LBL_CHAR' + n);
       const resref = member.getPortraitResRef();

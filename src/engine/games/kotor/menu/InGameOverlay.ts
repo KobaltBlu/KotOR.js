@@ -13,6 +13,7 @@ import { SSFType } from "@core/enums/resource/SSFType";
 import { TalentObject } from "@engine/talents";
 import { AutoPauseState } from "@engine/enums/engine/AutoPauseState";
 import { KeyMapAction } from "@core/enums/controls/KeyMapAction";
+import type { GFFObject } from "@core/resource/GFFObject";
 import type { GameObject } from "@engine/module/game-object/GameObject";
 import { isCreature } from "@engine/module/guards/isCreature";
 import { isGameObject } from "@engine/module/guards/isGameObject";
@@ -35,6 +36,7 @@ import {
 } from "@engine/games/ingameOverlay";
 import { MobileHud } from "@engine/games/mobile-hud/MobileHud";
 import { XboxHud } from "@engine/games/xbox-hud/XboxHud";
+import { addPartyPortraits, dockPartyPortraits, PARTY_PORTRAITS, portraitOf } from "@engine/games/partyPortraits";
 import { GUINode } from "@engine/gui/GUINode";
 import { partyVitalityFill } from "@engine/gui/partyVitalityFill";
 
@@ -250,8 +252,14 @@ export class InGameOverlay extends GameMenu {
       GUIPanelCoordFlags.DockDesignY;
   }
 
+  protected onMenuGFFLoaded(gff: GFFObject): void {
+    addPartyPortraits(gff, 2, { x: 48, y: 0 });
+  }
+
   async menuControlInitializer(skipInit: boolean = false) {
     await super.menuControlInitializer();
+    dockPartyPortraits(this, 2);
+    for(let i = 3; i < PARTY_PORTRAITS; i++) this.TogglePartyMember(i, false);
     if(skipInit) return;
     return new Promise<void>(async (resolve, reject) => {
       this.tGuiPanel.hideFill();
@@ -700,6 +708,12 @@ export class InGameOverlay extends GameMenu {
             this.getControlByName('LBL_LEVELUP2')?.show();
           } else {
             this.getControlByName('LBL_LEVELUP2')?.hide();
+          }
+          break;
+        default:
+          if (GameState.PartyManager.party[nth].canLevelUp()) {
+            this.getControlByName('LBL_LEVELUP' + (nth + 1))?.setPulsingAlpha(true, false, true);
+            this.getControlByName('LBL_LEVELUP' + (nth + 1))?.show();
           }
           break;
         }
@@ -1339,21 +1353,11 @@ export class InGameOverlay extends GameMenu {
       this.miniMap.render(delta);
     }
 
-    this.TogglePartyMember(0, false);
-    this.TogglePartyMember(1, false);
-    this.TogglePartyMember(2, false);
+    for (let i = 0; i < PARTY_PORTRAITS; i++) this.TogglePartyMember(i, false);
 
-    for (let i = 0; i < GameState.PartyManager.party.length; i++) {
+    for (let i = 0; i < Math.min(GameState.PartyManager.party.length, PARTY_PORTRAITS); i++) {
       let partyMember = GameState.PartyManager.party[i];
-      let id = i;
-      switch (i) {
-      case 1:
-        id = 2;
-        break;
-      case 2:
-        id = 1;
-        break;
-      }
+      const id = portraitOf(i) - 1;
       this.TogglePartyMember(id, true);
       let pmBG = this.getControlByName('LBL_CHAR' + (id + 1));
       const portraitResRef = partyMember.getPortraitResRef();

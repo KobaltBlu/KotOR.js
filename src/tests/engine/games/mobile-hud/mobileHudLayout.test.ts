@@ -241,6 +241,20 @@ describe('touch HUD party', () => {
     }
   });
 
+  it('starts a second row when a guest\'s hero would run into the combat queue', () => {
+    const above = (n: number) => Object.fromEntries(Object.entries(tslParty[2]).map(([name, r]) => [name.slice(0, -1) + n, { ...r!, top: r!.top - 39 * (n - 3) }]));
+    const five = [...tslParty, above(4), above(5)];
+    const wide = partyRow(five, 1.6, 1, 6, 600).rects;
+    expect(wide.LBL_BACK5.top).toBe(wide.LBL_BACK2.top);
+    const edge = wide.PB_VIT5.left + 1;
+    const tight = partyRow(five, 1.6, 1, 6, 600, edge).rects;
+    expect(tight.LBL_BACK4).toEqual(wide.LBL_BACK4);
+    expect(tight.LBL_BACK5.top + tight.LBL_BACK5.height).toBeLessThan(tight.LBL_BACK2.top);
+    expect(tight.LBL_BACK5.left).toBe(tight.LBL_BACK2.left);
+    // The game's own three stay in their row however narrow the screen is.
+    expect(partyRow(tslParty, 1.6, 1, 6, 600, 50)).toEqual(partyRow(tslParty, 1.6, 1, 6, 600));
+  });
+
   it("keeps a member's markers where they sat on its frame", () => {
     const S = 1;
     const row = partyRow(tslParty, 2, S, 0, 600);

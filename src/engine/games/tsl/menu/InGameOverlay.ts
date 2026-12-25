@@ -10,6 +10,8 @@ import { AutoPauseState } from "@engine/enums/engine/AutoPauseState";
 import type { OdysseyTexture } from "@engine/render/odyssey/OdysseyTexture";
 import { TextureLoader } from "@engine/loaders/TextureLoader";
 import { EngineModeController } from '@engine/runtime/EngineModeController';
+import { addPartyPortraits } from "@engine/games/partyPortraits";
+import type { GFFObject } from "@core/resource/GFFObject";
 import { GUINode } from "@engine/gui/GUINode";
 import { KeyMapAction } from "@core/enums/controls/KeyMapAction";
 
@@ -166,6 +168,10 @@ export class InGameOverlay extends K1_InGameOverlay {
     this.gui_resref = 'mipc28x6_p';
     this.background = '';
     this.voidFill = false;
+  }
+
+  protected onMenuGFFLoaded(gff: GFFObject): void {
+    addPartyPortraits(gff, 3, { x: 0, y: -39 });
   }
 
   async menuControlInitializer(skipInit: boolean = false) {

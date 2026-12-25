@@ -241,12 +241,14 @@ export type PartyLayout = {
  * file has them. `members[i]` holds member
  * i+1's controls by name (frame, bars and status markers), each kept in its
  * layout-file arrangement around its frame and grown by `grow * S`.
+ * Guests' heroes that would reach past `right` start a second row above the companions.
  */
-export function partyRow(members: Record<string, HudRect | undefined>[], grow: number, S: number, left: number, bottom: number): PartyLayout {
+export function partyRow(members: Record<string, HudRect | undefined>[], grow: number, S: number, left: number, bottom: number, right = Infinity): PartyLayout {
   const k = grow * S;
   const rects: Record<string, HudRect> = {};
   let leader: HudRect | undefined;
   let cursor = left;
+  let foot = bottom;
   const frameOf = (member: Record<string, HudRect | undefined>) =>
     boundsOf(Object.entries(member).filter(([name]) => HUD_PORTRAIT_FRAME.some((p) => name.startsWith(p))).map(([, r]) => r));
   const frames = members.map(frameOf);
@@ -263,7 +265,11 @@ export function partyRow(members: Record<string, HudRect | undefined>[], grow: n
     const member = members[index];
     const frame = frames[index];
     if(!frame) continue;
-    const top = bottom - frame.height * k;
+    if(index >= 3 && foot === bottom && cursor + frame.width * k > right){
+      foot -= frame.height * k + HUD_PARTY_GAP * S;
+      cursor = left + (home ? home.width * k + HUD_PARTY_GAP * S : 0);
+    }
+    const top = foot - frame.height * k;
     for(const [name, o] of Object.entries(member)){
       if(!o) continue;
       rects[name] = rect(cursor + (o.left - frame.left) * k, top + (o.top - frame.top) * k, o.width * k, o.height * k);

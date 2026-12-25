@@ -11,8 +11,10 @@ import type { GUIControl, GameMenu } from "@engine/gui";
 import { TextureLoader } from "@engine/loaders";
 import { SaveGame } from "@engine/save/SaveGame";
 import { hudArt, type HudArtKind, type HudTint } from "@engine/games/mobile-hud/mobileHudArt";
+import { PARTY_PORTRAITS } from "@engine/games/partyPortraits";
 import type { OdysseyTexture } from "@engine/render/odyssey/OdysseyTexture";
 import {
+  boundsOf,
   combatCluster,
   hudScale,
   leftBlock,
@@ -468,12 +470,15 @@ export class MobileHud {
 
     // Party portraits, grown: the player's in the bottom-left corner, the others to its right.
     const members: Record<string, HudRect | undefined>[] = [];
-    for(let n = 1; n <= 3; n++){
+    for(let n = 1; n <= PARTY_PORTRAITS; n++){
       const member: Record<string, HudRect | undefined> = {};
       for(const p of PARTY_PREFIXES) member[p + n] = this.originalRect(p + n);
       members.push(member);
     }
-    const party = partyRow(members, HUD_PARTY_GROW, S, 6 * S, vpH - 6 * S);
+    const combat: Record<string, HudRect | undefined> = {};
+    for(const n of COMBAT_NAMES) combat[n] = this.originalRect(n);
+    const combatRects = combatCluster(combat, vpW, vpH, S);
+    const party = partyRow(members, HUD_PARTY_GROW, S, 6 * S, vpH - 6 * S, boundsOf(Object.values(combatRects))?.left);
     for(const [name, r] of Object.entries(party.rects)) this.place(this.ctl(name), r);
 
     // Pause over party mode and stealth, locked above the player's portrait.
@@ -562,9 +567,7 @@ export class MobileHud {
     }
 
     // Bottom centre: the desktop action queue and Disengage, grown.
-    const combat: Record<string, HudRect | undefined> = {};
-    for(const n of COMBAT_NAMES) combat[n] = this.originalRect(n);
-    for(const [name, r] of Object.entries(combatCluster(combat, vpW, vpH, S))) this.place(this.ctl(name), r);
+    for(const [name, r] of Object.entries(combatRects)) this.place(this.ctl(name), r);
 
     if(this.popupOpen) this.layoutPopup();
   }
@@ -577,7 +580,7 @@ export class MobileHud {
       'LBL_ACTIONDESC', 'LBL_ACTIONDESCBG', 'LBL_NAME', 'LBL_NAMEBG', 'PB_HEALTH', 'LBL_HEALTHBG',
       ...COMBAT_NAMES,
     ];
-    for(let n = 1; n <= 3; n++) for(const p of PARTY_PREFIXES) names.push(p + n);
+    for(let n = 1; n <= PARTY_PORTRAITS; n++) for(const p of PARTY_PREFIXES) names.push(p + n);
     for(let i = 0; i < this.selfCount; i++) names.push('BTN_ACTION' + i, 'LBL_ACTION' + i);
     for(let i = 0; i < this.targetCount; i++) names.push('BTN_TARGET' + i, 'LBL_TARGET' + i);
     for(const name of names){
