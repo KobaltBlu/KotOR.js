@@ -1,0 +1,65 @@
+import { ModuleTriggerType } from "@core/enums/module/ModuleTriggerType";
+import { ScriptHook } from "@core/enums/module/ScriptHook";
+import { EngineMode } from "@engine/enums/engine/EngineMode";
+import type { Creature } from "@engine/module/creature/Creature";
+import type { GameObject } from "@engine/module/game-object/GameObject";
+import { isMultiplayerGuest, isMultiplayerHost, isRemotelyPlayed } from "@engine/multiplayer/multiplayerRole";
+import { GameState } from "@engine/runtime/GameState";
+
+/** Heroes made for guests carry numbers from here on, well above every companion's. */
+export const FIRST_HERO_NUMBER = 1000;
+
+export function isGuestHero(creature: unknown): creature is Creature {
+  return ((creature as Creature | undefined)?.npcId ?? -1) >= FIRST_HERO_NUMBER;
+}
+
+/** The party the story was written for: the player and their companions, without guests' heroes. */
+export function storyParty(party = GameState.PartyManager.party): Creature[] {
+  return party.some(isGuestHero) ? party.filter((member) => !isGuestHero(member)) : party;
+}
+
+/** This player's own hero, on the machine of a guest who has one. */
+export function ownHero(): Creature | undefined {
+  if(!isMultiplayerGuest()) return undefined;
+  const leader = GameState.PartyManager.party[0];
+  return isGuestHero(leader) ? leader : undefined;
+}
+
+/** Who plays the player's part in a conversation on this machine: each player sees their own hero in it. */
+export function inTalk<T extends GameObject | undefined>(object: T): T | Creature {
+  const { Player } = GameState.PartyManager;
+  return Player && object?.id === Player.id ? ownHero() ?? object : object;
+}
+
+/** In a conversation the other players' heroes stay out of the picture, as each would stand in the same place. */
+export function isOutOfShot(object: GameObject): boolean {
+  if(!object.isPM || GameState.Mode !== EngineMode.DIALOG || !(isMultiplayerHost() || isMultiplayerGuest())) return false;
+  const own = ownHero();
+  if(isGuestHero(object)) return object !== own;
+  return !!own && object === GameState.PartyManager.Player;
+}
+
+interface RunningScript {
+  scriptKey?: string;
+  caller?: unknown;
+}
+
+/** Scripts that answer someone using their door or container. */
+const USE_HOOKS = new Set<string>([ScriptHook.DoorOnFailToOpen, ScriptHook.DoorOnOpen, ScriptHook.DoorOnClick, ScriptHook.PlaceableOnUsed]);
+
+/**
+ * The party with its leader first, as a script sees it. Some doors open only
+ * for the right leader, so to them a guest leads when their companion does the using.
+ */
+export function partySeenBy(script: RunningScript): Creature[] {
+  const party = storyParty();
+  const user = USE_HOOKS.has(script.scriptKey ?? '') ? (script.caller as { lastUsedBy?: Creature } | undefined)?.lastUsedBy : undefined;
+  if(!isMultiplayerHost() || !user || !isRemotelyPlayed(user) || !party.includes(user)) return party;
+  return [user, ...party.filter((member) => member !== user)];
+}
+
+/** Whoever walked in or out, as a script sees it: a guest's hero counts as the leader. Traps still hit the one who stepped on them. */
+export function walkerSeenBy(script: RunningScript, walker: GameObject | undefined): GameObject | undefined {
+  if(!isGuestHero(walker) || (script.caller as { type?: number } | undefined)?.type === ModuleTriggerType.TRAP) return walker;
+  return storyParty()[0] ?? walker;
+}

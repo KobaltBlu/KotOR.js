@@ -115,14 +115,9 @@ export class HostConversation {
       waiting,
       replies: waiting ? currentReplies.map((r) => dialog.replyList.indexOf(r)) : [],
       voting: !!vote,
-      seconds: vote?.winner === undefined ? vote?.secondsLeft ?? 0 : 0,
-      winner: vote?.winner ?? -1,
-      // Nobody learns what the others picked before the dice are thrown.
-      voters: open ? this.players().map((player) => {
-        const ballot = vote?.ballots.get(player);
-        const decided = vote?.winner !== undefined;
-        return { player, picked: !!ballot, reply: decided && ballot ? ballot.reply : 0, roll: ballot?.roll ?? 0 };
-      }) : [],
+      seconds: vote?.secondsLeft ?? 0,
+      // The others learn that someone picked, but not what.
+      voters: open ? this.players().map((player) => ({ player, picked: !!vote?.picks.has(player) })) : [],
       skips: open ? [...this.#skips] : [],
       leaves: open ? [...this.#leaves] : [],
     };

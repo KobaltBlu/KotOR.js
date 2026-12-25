@@ -1,3 +1,4 @@
+import { isOutOfShot } from "@engine/multiplayer/hero/storyParty";
 import { Frustum, Matrix3, Quaternion, Vector3 } from "@math";
 import { GpuOdysseyModel } from "@engine/render/gpu/GpuOdysseyModel";
 import { Node } from "@gpu/scene/Node";
@@ -72,6 +73,10 @@ export class GameObjectPresentationService {
     const model = this.host.model;
     if(!model) return;
     model.wasOffscreen = !model.visible;
+    if(isOutOfShot(this.host)){
+      model.visible = false;
+      return;
+    }
     const mode = this.runtime.getMode();
     if(mode == EngineMode.FREELOOK){
       const player = this.runtime.getCurrentPlayer?.();

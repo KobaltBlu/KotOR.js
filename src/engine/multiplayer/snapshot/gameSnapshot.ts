@@ -1,5 +1,6 @@
 import * as path from "path";
 import { GameFileSystem } from "@core/filesystem/GameFileSystem";
+import { saveGuestHeroes } from "@engine/multiplayer/hero/guestHeroes";
 import { packFiles, unpackFiles } from "@engine/multiplayer/snapshot/snapshotPack";
 import { GameState } from "@engine/runtime/GameState";
 import { ModuleLoadCoordinator } from "@engine/runtime/ModuleLoadCoordinator";
@@ -42,6 +43,7 @@ export async function takeSnapshot(): Promise<Uint8Array> {
     await SaveGame.ExportSaveNFO(HOST_SAVE, 'Multiplayer', 0);
     await SaveGame.ExportGlobalVars(HOST_SAVE);
     await GameState.PartyManager.Export(HOST_SAVE);
+    await saveGuestHeroes(HOST_SAVE);
     const files = new Map<string, Uint8Array>();
     for(const file of await GameFileSystem.readdir(HOST_SAVE)){
       files.set(path.basename(file), await GameFileSystem.readFile(file));

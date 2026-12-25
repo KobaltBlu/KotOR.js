@@ -1,3 +1,4 @@
+import { storyParty } from "@engine/multiplayer/hero/storyParty";
 import { ModuleCreatureArmorSlot } from "@core/enums/module/ModuleCreatureArmorSlot";
 import type { GUILabel, GUIButton, GUIListBox } from "@engine/gui";
 import type { Creature } from "@engine/module/creature/Creature";
@@ -154,7 +155,7 @@ export class MenuEquipment extends K1_MenuEquipment {
       this.BTN_PREVNPC.addEventListener('click', (e) => {
         e.stopPropagation();
         if(GameState.PartyManager.party.length > 1){
-          GameState.PartyManager.SwitchLeaderAtIndex(GameState.PartyManager.party.length - 1);
+          GameState.PartyManager.SwitchLeaderAtIndex(storyParty().length - 1);
         }
       });
 

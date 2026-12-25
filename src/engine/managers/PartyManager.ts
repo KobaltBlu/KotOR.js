@@ -1,4 +1,6 @@
-import { isRemotelyPlayed } from "@engine/multiplayer/multiplayerRole";
+import { isMultiplayerGuest, isMultiplayerHost, isRemotelyPlayed } from "@engine/multiplayer/multiplayerRole";
+import { isGuestHero, ownHero, storyParty } from "@engine/multiplayer/hero/storyParty";
+import { forgetGuestHeroes } from "@engine/multiplayer/hero/guestHeroes";
 import { GameState } from "@engine/runtime/GameState";
 import { GpuOdysseyModel } from "@engine/render/gpu/GpuOdysseyModel";
 import { GFFObject } from "@core/resource/GFFObject";
@@ -332,6 +334,10 @@ export class PartyManager {
    * PC in party; fall back to party[0] or Player.
    */
   static getActivePlayer(): Creature | undefined {
+    const hero = ownHero();
+    if(hero){
+      return hero;
+    }
     const party0 = PartyManager.party[0];
     if(PartyManager.isLivingPartyPC(party0)){
       return party0;
@@ -640,6 +646,7 @@ export class PartyManager {
    */
   static ResetForNewGame(){
     PartyManager.Initialize();
+    forgetGuestHeroes();
     PartyManager.party = [];
     PartyManager.Player = undefined;
     PartyManager.PlayerTemplate = undefined;
@@ -1236,8 +1243,8 @@ export class PartyManager {
       return PartyManager.party[0];
     }
 
-    // Someone else is playing this one.
-    if(isRemotelyPlayed(PartyManager.party[index])) return PartyManager.party[0];
+    // Someone else is playing this one, or is on their way back to it.
+    if(isRemotelyPlayed(PartyManager.party[index]) || (isMultiplayerHost() && isGuestHero(PartyManager.party[index]))) return PartyManager.party[0];
 
     const pm = PartyManager.party.splice(index, 1)[0];
     PartyManager.party.unshift(pm);
@@ -1489,8 +1496,9 @@ export class PartyManager {
    */
   static RebuildPortraitOrder(){
     PartyManager.PortraitOrder = [];
-    for(let i = 0; i < PartyManager.party.length; i++){
-      PartyManager.PortraitOrder[i] = PartyManager.party[i].getPortraitResRef().toLowerCase();
+    const party = storyParty(PartyManager.party);
+    for(let i = 0; i < party.length; i++){
+      PartyManager.PortraitOrder[i] = party[i].getPortraitResRef().toLowerCase();
     }
   }
 
@@ -1853,6 +1861,18 @@ export class PartyManager {
     return !!object.isPuppet;
   }
 
+  /** Puts a member in the party. Guests' heroes stay behind everyone the story counts on. */
+  static #seatMember(creature: Creature, index = storyParty(PartyManager.party).length): void {
+    const heroes = PartyManager.party.filter(isGuestHero);
+    if(!heroes.length){
+      PartyManager.party[index] = creature;
+      return;
+    }
+    const story = storyParty(PartyManager.party);
+    story[index] = creature;
+    PartyManager.party.splice(0, PartyManager.party.length, ...story, ...heroes);
+  }
+
   /**
    * Add a world creature to the list of Party Members and remove it from the creatures array
    * @param slot - The slot to add the creature to
@@ -1874,7 +1894,7 @@ export class PartyManager {
     PartyManager.NPCS[slot].gameObject = creature;
     //Add the creature to the party array
     if(PartyManager.party.indexOf(creature) == -1){
-      PartyManager.party.push(creature);
+      PartyManager.#seatMember(creature);
     }
     // Keep PT_MEMBERS / CurrentMembers in sync with live party
     if(!PartyManager.GetCurrentMemberByNPCId(slot)){
@@ -2045,7 +2065,15 @@ export class PartyManager {
    * @returns void
    */
   static ShiftLeader(){
-    PartyManager.party.push( PartyManager.party.shift() );
+    if(isMultiplayerGuest()) return;
+    // Past those someone else is playing.
+    let turns = 0;
+    const [...story] = storyParty(PartyManager.party);
+    do{
+      story.push(story.shift());
+    }while(++turns < story.length && isRemotelyPlayed(story[0]));
+    const heroes = PartyManager.party.filter(isGuestHero);
+    PartyManager.party.splice(0, PartyManager.party.length, ...story, ...heroes);
     PartyManager.UpdateLeader();
     PartyManager.resetFollowPath(PartyManager.party[0]);
   }
@@ -2157,14 +2185,39 @@ export class PartyManager {
    */
   static GetCreatureStartingPartyIndex(creature: Creature){
     if(!creature){
-      return PartyManager.party.length;
+      return storyParty(PartyManager.party).length;
     }
     for(let i = 0; i < 3; i++){
       if(PartyManager.portraitResRefMatches(creature, PartyManager.PortraitOrder[i])){
         return i;
       }
     }
-    return PartyManager.party.length;
+    return storyParty(PartyManager.party).length;
+  }
+
+  /** Gives a party member's template an object id that is free, its saved one if possible. */
+  static ClaimObjectId(template: GFFObject){
+    // Prefer saved ObjectId so CombatRound Target/MasterID refs still resolve after load.
+    // Companions use the module id pool (not true PC),
+    // not GetNextPlayerId / char pool.
+    const MOM = GameState.GameObjectManager;
+    const savedId = template.RootNode.hasField('ObjectId')
+      ? template.getFieldByLabel('ObjectId').getValue()
+      : 0;
+    let assignId: number | undefined;
+    if(!savedId || savedId === GameObjectConstant.OBJECT_INVALID){
+      assignId = MOM.allocateFreeObjectId(false);
+    }else if(MOM.ObjectList.has(savedId)){
+      // Taken by another object — realloc in the pool matching the saved id.
+      assignId = MOM.allocateFreeObjectIdMatchingPool(savedId);
+    }
+    if(assignId != null){
+      if(template.RootNode.hasField('ObjectId')){
+        template.getFieldByLabel('ObjectId').setValue(assignId);
+      }else{
+        template.RootNode.addField( new GFFField(GFFDataType.DWORD, 'ObjectId') ).setValue(assignId);
+      }
+    }
   }
 
   /**
@@ -2201,27 +2254,7 @@ export class PartyManager {
     if(!template){
       return;
     }
-    // Prefer saved ObjectId so CombatRound Target/MasterID refs still resolve after load.
-    // Companions use the module id pool (not true PC),
-    // not GetNextPlayerId / char pool.
-    const MOM = GameState.GameObjectManager;
-    const savedId = template.RootNode.hasField('ObjectId')
-      ? template.getFieldByLabel('ObjectId').getValue()
-      : 0;
-    let assignId: number | undefined;
-    if(!savedId || savedId === GameObjectConstant.OBJECT_INVALID){
-      assignId = MOM.allocateFreeObjectId(false);
-    }else if(MOM.ObjectList.has(savedId)){
-      // Taken by another object — realloc in the pool matching the saved id.
-      assignId = MOM.allocateFreeObjectIdMatchingPool(savedId);
-    }
-    if(assignId != null){
-      if(template.RootNode.hasField('ObjectId')){
-        template.getFieldByLabel('ObjectId').setValue(assignId);
-      }else{
-        template.RootNode.addField( new GFFField(GFFDataType.DWORD, 'ObjectId') ).setValue(assignId);
-      }
-    }
+    PartyManager.ClaimObjectId(template);
     const partyMember = new Creature(template);
 
     if(nIdx < 0 || nIdx > 1){
@@ -2245,7 +2278,7 @@ export class PartyManager {
           PartyManager.party.unshift(PartyManager.party.splice(nIdx+1, 1)[0]);
         }*/
         PartyManager.AddPortraitToOrder( partyMember.getPortraitResRef() );
-        PartyManager.party[ PartyManager.GetCreatureStartingPartyIndex(partyMember) ] = partyMember;
+        PartyManager.#seatMember(partyMember, PartyManager.GetCreatureStartingPartyIndex(partyMember));
         PartyManager.ApplySpawnCatchUp(partyMember, memberID);
         const area = GameState.module?.area;
         if(area){

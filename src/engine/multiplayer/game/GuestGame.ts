@@ -6,6 +6,7 @@ import { setMultiplayerRole, setRemoteCreatures } from "@engine/multiplayer/mult
 import { GuestSession } from "@engine/multiplayer/session/GuestSession";
 import type { GuestEvents } from "@engine/multiplayer/session/GuestSession";
 import type { GameIdentity } from "@engine/multiplayer/session/HostSession";
+import { enterSavedHeroes } from "@engine/multiplayer/hero/guestHeroes";
 import { OrderCollector } from "@engine/multiplayer/orders/OrderCollector";
 import { encodeOrder, makeOrder, OrderKind } from "@engine/multiplayer/orders/Order";
 import type { Order } from "@engine/multiplayer/orders/Order";
@@ -107,6 +108,7 @@ export class GuestGame {
         await loadSnapshot(data);
         await this.#untilPlaying(before);
         if(this.#loading) continue;
+        enterSavedHeroes();
         this.#shared = new SharedReceiver(this.#collector, this.#seat);
         this.#takeCharacter();
         this.session.snapshotLoaded(id);

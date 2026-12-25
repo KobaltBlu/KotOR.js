@@ -1,4 +1,5 @@
 import { isMultiplayerGuest } from "@engine/multiplayer/multiplayerRole";
+import { keepHero } from "@engine/multiplayer/hero/guestHeroes";
 import { GameState } from "@engine/runtime/GameState";
 import { getDefaultRuntimeContext } from "@engine/runtime/context";
 import { GameEngineType } from "@core/enums/engine/GameEngineType";
@@ -619,6 +620,7 @@ export class Area extends GameObject {
 
     while (GameState.PartyManager.party.length){
       const pm = GameState.PartyManager.party.shift();
+      keepHero(pm);
       pm.destroy();
     }
 

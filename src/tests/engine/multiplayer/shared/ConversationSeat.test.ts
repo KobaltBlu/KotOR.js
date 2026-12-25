@@ -3,11 +3,11 @@ import { ConversationSeat } from '@engine/multiplayer/shared/ConversationSeat';
 import type { DialogBody } from '@engine/multiplayer/shared/ConversationSeat';
 
 const NAMES = ['Luke', 'Bastila', 'Carth'];
-const voter = (player: number, picked = false, reply = 0, roll = 0) => ({ player, picked, reply, roll });
+const voter = (player: number, picked = false) => ({ player, picked });
 
 const body = (changes: Partial<DialogBody> = {}): DialogBody => ({
   open: true, conversation: 1, resref: 'talk', owner: 50, listener: 10, line: 1, entry: 0, waiting: true, replies: [0, 1],
-  voting: false, seconds: 0, winner: -1, voters: [], skips: [], leaves: [], ...changes,
+  voting: false, seconds: 0, voters: [], skips: [], leaves: [], ...changes,
 });
 
 function sit(self: number) {
@@ -17,23 +17,15 @@ function sit(self: number) {
 }
 
 describe('ConversationSeat', () => {
-  it('lets everyone pick once when the group rolls', () => {
+  it('lets everyone pick once when the group votes', () => {
     const { seat, clock } = sit(1);
     seat.take(body({ voting: true, voters: [voter(0), voter(1)] }));
-    expect(seat.look()).toMatchObject({ canPick: true, notice: 'Pick a reply. The highest roll decides.' });
+    expect(seat.look()).toMatchObject({ canPick: true, notice: 'Pick a reply.' });
     seat.picked(1);
     expect(seat.canPick).toBe(false);
     seat.take(body({ voting: true, seconds: 20, voters: [voter(0), voter(1, true)] }));
     clock.now = 5;
     expect(seat.look()).toMatchObject({ canPick: false, marked: 1, notice: 'Waiting for Luke. 15 seconds left.' });
-  });
-
-  it('shows every roll and points out the winning reply', () => {
-    const { seat } = sit(1);
-    seat.take(body({ voting: true, winner: 0, voters: [voter(0, true, 0, 87), voter(1, true, 1, 42), voter(2)] }));
-    const look = seat.look();
-    expect(look).toMatchObject({ canPick: false, marked: 0, notice: 'Luke wins with a roll of 87.' });
-    expect(look?.tags).toEqual([' [Luke 87]', ' [Bastila 42]']);
   });
 
   it('forgets the pick at the next line', () => {

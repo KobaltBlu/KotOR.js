@@ -1,3 +1,4 @@
+import { storyParty } from "@engine/multiplayer/hero/storyParty";
 import { Camera } from "@gpu/scene/Camera";
 import { Scene } from "@gpu/scene/Node";
 import { MathUtils } from "@math";
@@ -1642,7 +1643,7 @@ export class IngameControls {
       const party = GameState.PartyManager?.party || [];
       if(party.length > 1){
         if(down) GameState.PartyManager.ShiftLeader();
-        else GameState.PartyManager.SwitchLeaderAtIndex(party.length - 1);
+        else GameState.PartyManager.SwitchLeaderAtIndex(storyParty().length - 1);
         GameState.guiAudioEmitter?.playSoundFireAndForget?.('gui_scroll');
       }
     }

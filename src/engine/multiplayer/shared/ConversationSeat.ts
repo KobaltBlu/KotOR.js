@@ -14,9 +14,7 @@ export interface ConversationLook {
   /** Shown over the conversation; empty when there is nothing to say. */
   notice: string;
   canPick: boolean;
-  /** Put behind the replies, by their place in the list. */
-  tags: string[];
-  /** The reply to point out: this player's pick, then the group's. */
+  /** The reply this player picked, or -1. */
   marked: number;
 }
 
@@ -27,7 +25,7 @@ interface Table {
   now(): number;
 }
 
-const listNames = (names: string[]): string => names.length < 2 ? names.join() : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
+export const listNames = (names: string[]): string => names.length < 2 ? names.join() : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
 
 /** One player's place in the conversation: what they may do in it and what they are told about it. */
 export class ConversationSeat {
@@ -44,12 +42,12 @@ export class ConversationSeat {
     this.#takenAt = this.table.now();
   }
 
-  /** Everyone picks once; after that there is only the roll to wait for. */
+  /** Everyone picks once; after that there are only the others to wait for. */
   get canPick(): boolean {
     const body = this.#body;
     if(!body?.voting) return true;
     const self = this.table.self();
-    return body.winner < 0 && this.#pick < 0 && body.voters.some((v) => v.player === self && !v.picked);
+    return this.#pick < 0 && body.voters.some((v) => v.player === self && !v.picked);
   }
 
   picked(reply: number): void {
@@ -59,14 +57,7 @@ export class ConversationSeat {
   look(): ConversationLook | undefined {
     const body = this.#body;
     if(!body?.open) return undefined;
-    const tags: string[] = [];
-    let marked = this.#pick;
-    if(body.winner >= 0) for(const { player, reply, roll } of body.voters){
-      if(!roll) continue;
-      tags[reply] = `${tags[reply] ?? ''} [${this.table.nameOf(player)} ${roll}]`;
-      if(player === body.winner) marked = reply;
-    }
-    return { notice: this.#notice(body), canPick: this.canPick, tags, marked };
+    return { notice: this.#notice(body), canPick: this.canPick, marked: this.#pick };
   }
 
   #notice(body: DialogBody): string {
@@ -78,12 +69,10 @@ export class ConversationSeat {
   #choiceNotice(body: DialogBody, self: number): string {
     const { nameOf } = this.table;
     if(!body.voting) return '';
-    const winner = body.voters.find((v) => v.player === body.winner);
-    if(winner) return `${nameOf(winner.player)} wins with a roll of ${winner.roll}.`;
     const missing = body.voters.filter((v) => !v.picked && !(v.player === self && this.#pick >= 0));
     const left = Math.max(0, Math.ceil(body.seconds - (this.table.now() - this.#takenAt)));
     const time = body.seconds > 0 ? ` ${left} ${left === 1 ? 'second' : 'seconds'} left.` : '';
-    if(missing.some((v) => v.player === self)) return `Pick a reply. The highest roll decides.${time}`;
+    if(missing.some((v) => v.player === self)) return `Pick a reply.${time}`;
     return missing.length ? `Waiting for ${listNames(missing.map((v) => nameOf(v.player)))}.${time}` : '';
   }
 

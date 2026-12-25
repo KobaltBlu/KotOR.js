@@ -8,12 +8,7 @@ const DIMMED = 0.55;
 /** Changes when the replies have to be drawn again; empty when nobody else has a say in them. */
 export function replyLookMark(): string {
   const look = conversationLook();
-  return look ? `${look.canPick}/${look.marked}/${look.tags.join('|')}` : '';
-}
-
-/** What the group's roll adds behind a reply. */
-export function replyTag(index: number): string {
-  return conversationLook()?.tags[index] ?? '';
+  return look ? `${look.canPick}/${look.marked}` : '';
 }
 
 /** Greys out replies this player can't pick, and points out the one picked. `replyOf` gives a row's reply. */

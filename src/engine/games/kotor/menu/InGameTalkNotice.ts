@@ -12,8 +12,8 @@ const PADDING = 14;
 /**
  * InGameTalkNotice class.
  *
- * Says over a multiplayer conversation whose turn it is and how the rolls
- * went, in the box that lines spoken in passing appear in.
+ * Says over a multiplayer conversation who is being waited for, in the box
+ * that lines spoken in passing appear in.
  *
  * @file InGameTalkNotice.ts
  * @license {@link https://www.gnu.org/licenses/gpl-3.0.txt|GPLv3}

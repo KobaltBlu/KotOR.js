@@ -3,6 +3,8 @@ import type { Creature } from "@engine/module/creature/Creature";
 import type { Door } from "@engine/module/door/Door";
 import type { GameObject } from "@engine/module/game-object/GameObject";
 import type { Placeable } from "@engine/module/Placeable";
+import { EngineMode } from "@engine/enums/engine/EngineMode";
+import { isGuestHero } from "@engine/multiplayer/hero/storyParty";
 import { emptyObjectState, ReplicaFlag, ReplicaKind } from "@engine/multiplayer/world/ObjectState";
 import type { ObjectState } from "@engine/multiplayer/world/ObjectState";
 import { hasField, readFields } from "@engine/multiplayer/world/objectStateDelta";
@@ -34,6 +36,9 @@ export class WorldApplier {
   /** Host's clock minus ours, from the message that arrived soonest after it was sent. */
   #clockOffset = -Infinity;
   #ownMovedAt = -Infinity;
+  /** The clip of whoever the guest's hero stands in for has not been shown on the hero yet. */
+  #standInPending = false;
+  #standsIn = false;
   /** Where each creature was when its room was last looked up. */
   #roomCheckedAt = new Map<number, Vector3>();
 
@@ -71,7 +76,10 @@ export class WorldApplier {
     if(hasField(mask, 'x') || hasField(mask, 'y') || hasField(mask, 'z') || hasField(mask, 'facing')){
       replica.motion.push({ time, x: state.x, y: state.y, z: state.z, facing: state.facing });
     }
-    if(hasField(mask, 'clip') || hasField(mask, 'clipSerial') || hasField(mask, 'pose')) replica.clipPending = true;
+    if(hasField(mask, 'clip') || hasField(mask, 'clipSerial') || hasField(mask, 'pose')) {
+      replica.clipPending = true;
+      if(id === GameState.PartyManager.Player?.id) this.#standInPending = true;
+    }
     const object = GameState.GameObjectManager.GetClientObjectById(id);
     if(object){
       if(replica.kind === ReplicaKind.Creature) this.#creature(object as Creature, replica, mask);
@@ -161,11 +169,38 @@ export class WorldApplier {
     });
   }
 
+  /**
+   * In a conversation this player sees their own hero in the place of the host's
+   * character: standing there and moving the same way.
+   */
+  #standIn(hero: Creature): boolean {
+    const player = GameState.PartyManager.Player;
+    const actor = GameState.Mode === EngineMode.DIALOG && player && player !== hero ? this.#replicas.get(player.id) : undefined;
+    if(!actor){
+      const own = this.#replicas.get(hero.id);
+      if(this.#standsIn && own) own.clipPending = true;
+      this.#standsIn = false;
+      return false;
+    }
+    if(!this.#standsIn) this.#standInPending = true;
+    this.#standsIn = true;
+    const place = actor.motion.at(this.now() + this.#clockOffset - DISPLAY_DELAY);
+    if(place) this.#place(hero, place);
+    if(this.#standInPending || this.#fellOutOfStep(hero, actor.state)){
+      this.#standInPending = false;
+      const { clipPending } = actor;
+      this.#showClip(hero, actor);
+      actor.clipPending = clipPending;
+    }
+    return true;
+  }
+
   /** The driver for every creature on a guest. */
   drive(creature: Creature, _delta: number): boolean {
     const replica = this.#replicas.get(creature.id);
     const now = this.now();
     if(creature.id === this.ownCreatureId){
+      if(isGuestHero(creature) && this.#standIn(creature)) return true;
       const control = creature.playerControl;
       if(control?.active || Math.hypot(control?.velX ?? 0, control?.velY ?? 0) > 0) this.#ownMovedAt = now;
       if(now - this.#ownMovedAt < OWN_MOVE_GRACE) return false;

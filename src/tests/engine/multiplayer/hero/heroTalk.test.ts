@@ -1,0 +1,46 @@
+import { beforeEach, describe, expect, it } from '@jest/globals';
+import { leaveHeroPlace, listenForHero, takeHeroPlace } from '@engine/multiplayer/hero/heroTalk';
+import { FIRST_HERO_NUMBER } from '@engine/multiplayer/hero/storyParty';
+import { GameState } from '@engine/runtime/GameState';
+
+const standAt = (npcId: number, x: number): any => ({
+  npcId, position: { x, y: 0, z: 0 }, facing: x,
+  getFacing(){ return this.facing; },
+  setFacing(facing: number){ this.facing = facing; },
+  setPosition(px: number, y: number, z: number){ this.position = { x: px, y, z }; },
+  getCurrentRoom(){},
+});
+
+let player: any;
+let hero: any;
+
+beforeEach(() => {
+  player = standAt(-1, 0);
+  hero = standAt(FIRST_HERO_NUMBER, 20);
+  (GameState as any).PartyManager = { Player: player, party: [player, hero] };
+});
+
+describe('a conversation a guest\'s hero starts', () => {
+  it('is with the player, who stands there until it is over', () => {
+    expect(listenForHero(hero)).toBe(player);
+    takeHeroPlace();
+    expect([player.position.x, hero.position.x]).toEqual([20, 0]);
+    leaveHeroPlace();
+    expect([player.position.x, player.facing, hero.position.x]).toEqual([0, 0, 20]);
+  });
+
+  it('leaves the player where a script took them', () => {
+    listenForHero(hero);
+    takeHeroPlace();
+    player.setPosition(80, 0, 0);
+    leaveHeroPlace();
+    expect([player.position.x, hero.position.x]).toEqual([80, 0]);
+  });
+
+  it('moves nobody when someone else is spoken to', () => {
+    expect(listenForHero(player)).toBe(player);
+    takeHeroPlace();
+    leaveHeroPlace();
+    expect([player.position.x, hero.position.x]).toEqual([0, 20]);
+  });
+});

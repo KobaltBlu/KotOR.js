@@ -1,4 +1,3 @@
-import { ScriptHook } from "@core/enums/module/ScriptHook";
 import type { CombatAttackData } from "@engine/combat/CombatAttackData";
 import type { SpellCastInstance } from "@engine/combat/SpellCastInstance";
 import type { DLGNode } from "@engine/dialog/DLGNode";
@@ -50,6 +49,8 @@ export interface MultiplayerHooks {
   talk?(move: TalkMove, reply: number): boolean;
   /** What this player is shown about whose turn it is. */
   conversation?(): ConversationLook | undefined;
+  /** Host: why nothing may happen yet in an area that was just entered. */
+  holdsStart?(): string;
   /** Host: things that are seen but are not objects. */
   visuals?: VisualHooks;
 }
@@ -112,6 +113,11 @@ export function conversationLook(): ConversationLook | undefined {
   return hooks.conversation?.();
 }
 
+/** Set while the host waits for guests to arrive in a new area, so that nobody misses how it begins. */
+export function startNotice(): string {
+  return hooks.holdsStart?.() ?? '';
+}
+
 export function openRemoteContainer(creature: Creature, container: GameObject): void {
   hooks.container?.(creature, container);
 }
@@ -143,20 +149,6 @@ export function remoteUserOf(caller: unknown): Creature | undefined {
   if(role !== 'host') return undefined;
   const user = (caller as { lastUsedBy?: Creature } | undefined)?.lastUsedBy ?? GameState.CutsceneManager.listener;
   return isRemotelyPlayed(user) ? user as Creature : undefined;
-}
-
-/** Scripts that answer someone using their door or container. */
-const USE_HOOKS = new Set<string>([ScriptHook.DoorOnFailToOpen, ScriptHook.DoorOnOpen, ScriptHook.DoorOnClick, ScriptHook.PlaceableOnUsed]);
-
-/**
- * The party with its leader first, as a script sees it. Some doors open only
- * for the right leader, so to them a guest leads when their character does the using.
- */
-export function partySeenBy(script: { scriptKey?: string; caller?: unknown }): Creature[] {
-  const { party } = GameState.PartyManager;
-  const user = USE_HOOKS.has(script.scriptKey ?? '') ? (script.caller as { lastUsedBy?: Creature } | undefined)?.lastUsedBy : undefined;
-  if(role !== 'host' || !user || !isRemotelyPlayed(user) || !party.includes(user)) return party;
-  return [user, ...party.filter((member) => member !== user)];
 }
 
 /** The host's own camera may be elsewhere; the rooms around a guest are live too. */

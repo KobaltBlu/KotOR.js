@@ -1,5 +1,7 @@
 import { isLeftToHost } from "@engine/multiplayer/multiplayerRole";
 import { isMultiplayerGuest } from "@engine/multiplayer/multiplayerRole";
+import { loadGuestHeroes, saveGuestHeroes } from "@engine/multiplayer/hero/guestHeroes";
+import { storyParty } from "@engine/multiplayer/hero/storyParty";
 import * as path from "path";
 import { findLastLoadedSave, lastLoadedSaveKey } from "@engine/save/lastLoadedSave";
 import { GFFObject } from "@core/resource/GFFObject";
@@ -757,6 +759,7 @@ export class SaveGame {
       const data = await GameFileSystem.readFile(path.join(this.directory, 'PARTYTABLE.res'));
       const gff = new GFFObject(data);
       await GameState.PartyManager.Load(gff);
+      await loadGuestHeroes(this.directory);
       // this.partytable = new GameState.PartyTableManager(gff);
       // await this.partytable.Load;
     }catch(e){
@@ -1081,6 +1084,7 @@ export class SaveGame {
     await SaveGame.ExportSaveNFO(save_dir, name, save_id, pcAutoSave, nfoModuleName);
     await SaveGame.ExportGlobalVars( save_dir );
     await GameState.PartyManager.Export( save_dir );
+    await saveGuestHeroes( save_dir );
 
     if(pcAutoSave){
       await SaveGame.ExportPIFO(save_dir);
@@ -1299,8 +1303,9 @@ export class SaveGame {
     }
 
     //Save the portraits of the current party
-    for(let i = 0; i < GameState.PartyManager.party.length; i++){
-      nfo.RootNode.addField(new GFFField(GFFDataType.RESREF, 'PORTRAIT'+i)).value = GameState.PartyManager.party[i].getPortraitResRef();
+    const party = storyParty();
+    for(let i = 0; i < party.length; i++){
+      nfo.RootNode.addField(new GFFField(GFFDataType.RESREF, 'PORTRAIT'+i)).value = party[i].getPortraitResRef();
     }
 
     if(!isPCAutoSave){

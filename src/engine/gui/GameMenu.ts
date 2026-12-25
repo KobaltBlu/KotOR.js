@@ -1,3 +1,4 @@
+import { ownHero } from "@engine/multiplayer/hero/storyParty";
 import { GUI_RENDER_TARGETS, GUI_RENDER_TARGET_PREFIX, type GUISprite, type GUIVoidSource } from "@engine/gui/GUIDrawState";
 import { GFFObject } from "@core/resource/GFFObject";
 import type { OdysseyTexture } from "@engine/render/odyssey/OdysseyTexture";
@@ -1305,7 +1306,7 @@ export class GameMenu {
 
   gameStringParse(text: string){
     text = text.split('##')[0].replaceAll(/\{.*?\}/ig, '').trim();
-    text = text.replace(/<FullName>/gm, GameState.PartyManager.ActualPlayerTemplate?.getFieldByLabel('FirstName')?.getValue());
+    text = text.replace(/<FullName>/gm, ownHero()?.getName() ?? GameState.PartyManager.ActualPlayerTemplate?.getFieldByLabel('FirstName')?.getValue());
     text = text.replace(/<FirstName>/gm, GameState.PartyManager.ActualPlayerTemplate?.getFieldByLabel('FirstName')?.getValue());
     text = text.replace(/<LastName>/gm, GameState.PartyManager.ActualPlayerTemplate?.getFieldByLabel('LastName')?.getValue());
 

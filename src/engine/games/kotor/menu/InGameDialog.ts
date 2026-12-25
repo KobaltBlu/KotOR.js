@@ -11,7 +11,7 @@ import { FeedbackOption } from "@engine/enums/engine/FeedbackOption";
 import { EngineModeController } from '@engine/runtime/EngineModeController';
 import { GUINode } from "@engine/gui/GUINode";
 import { replyNumbersHidden, replyRowText } from "@engine/gui/dialogReplyText";
-import { paintReplyRows, replyLookMark, replyTag } from "@engine/gui/replyRows";
+import { paintReplyRows, replyLookMark } from "@engine/gui/replyRows";
 
 const LETTERBOX_HEIGHT = 100;
 
@@ -111,7 +111,7 @@ export class InGameDialog extends GameMenu {
     this.repliesNumbered = numbered;
     this.repliesMark = mark;
     const selected = list.selectionIndex;
-    list.setItems(this.replyTexts.map((text, i) => replyRowText(i, text, numbered) + replyTag(i)));
+    list.setItems(this.replyTexts.map((text, i) => replyRowText(i, text, numbered)));
     if(selected >= 0) list.setSelectedControl(selected, false);
     paintReplyRows(list, (row) => row);
   }

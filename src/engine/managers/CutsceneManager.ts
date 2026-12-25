@@ -1,4 +1,6 @@
 import { isMultiplayerGuest, isTalkShared, shareBark } from "@engine/multiplayer/multiplayerRole";
+import { leaveHeroPlace, listenForHero, takeHeroPlace } from "@engine/multiplayer/hero/heroTalk";
+import { storyParty } from "@engine/multiplayer/hero/storyParty";
 import { TalkMove } from "@engine/multiplayer/shared/ConversationSeat";
 import type { OdysseyFace3 } from "@engine/render/odyssey/OdysseyFace3";
 import { Camera, PerspectiveCamera } from "@gpu/scene/Camera";
@@ -466,10 +468,10 @@ export class CutsceneManager {
       return this.owner || this.dialog?.owner;
     }
     if(key === 'npc1'){
-      return GameState.PartyManager.party[1];
+      return storyParty()[1];
     }
     if(key === 'npc2'){
-      return GameState.PartyManager.party[2];
+      return storyParty()[2];
     }
     return GameState.GameObjectManager.GetObjectByTag(participant);
   }
@@ -678,6 +680,7 @@ export class CutsceneManager {
     barkScreenX: number = -1,
     barkScreenY: number = -1,
   ) {
+    listener = listenForHero(listener);
     // Party-leader dialog: StartGlobalFade(0, 0, 0.75) then wait while
     // IsGlobalFading before position-swap + ChangeCharacter + StartDialog.
     if(this.needsPartyDialogLeaderSwitch(owner, listener)){
@@ -798,6 +801,7 @@ export class CutsceneManager {
       return;
     }
 
+    takeHeroPlace();
     // Stop party locomotion before DIALOG mode. Cam-relative axes/velocity stay
     // sticky after key-map switch, and module still ticks during dialog.
     this.stopPartyLocomotionForDialog();
@@ -1440,6 +1444,7 @@ export class CutsceneManager {
     // Give the lead back to the party member who started the conversation
     // (unless CancelPostDialogCharacterSwitch).
     this.restorePostDialogLeader();
+    leaveHeroPlace();
 
     // overlay stop when leaving dialog (SetOverlayAnimation arg3=0).
     const stopOverlayOn = (obj: GameObject | undefined) => {

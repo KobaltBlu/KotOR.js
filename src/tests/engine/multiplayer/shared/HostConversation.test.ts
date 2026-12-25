@@ -2,7 +2,6 @@ import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { ConversationState } from '@core/enums/dialog/ConversationState';
 import { TalkMove } from '@engine/multiplayer/shared/ConversationSeat';
 import { HostConversation } from '@engine/multiplayer/shared/HostConversation';
-import { RESULT_SECONDS } from '@engine/multiplayer/shared/ReplyVote';
 import { decodeShared, SharedEvent } from '@engine/multiplayer/shared/sharedEvents';
 import { GameState } from '@engine/runtime/GameState';
 
@@ -49,23 +48,19 @@ describe('HostConversation', () => {
     talk.update(0.1);
     players = [HOST];
     talk.update(0.1);
-    talk.update(RESULT_SECONDS);
     expect(cutscene.onReplySelect).toHaveBeenCalledWith(replies[0]);
   });
 
-  it('rolls between everyone and goes on with the winner\'s reply', () => {
+  it('goes on with one of the picks as soon as everyone has picked', () => {
     talk.update(0.1);
     talk.move(GUEST, TalkMove.Reply, 1);
     talk.update(0.1);
     // The others learn that someone picked, but not what.
-    expect(talk.body()).toMatchObject({ voting: true, winner: -1, voters: [{ player: HOST, picked: false }, { player: GUEST, picked: true, reply: 0, roll: 0 }] });
+    expect(talk.body()).toMatchObject({ voting: true, voters: [{ player: HOST, picked: false }, { player: GUEST, picked: true }] });
     talk.move(HOST, TalkMove.Reply, 0);
     talk.update(0.1);
-    const { winner, voters } = talk.body();
-    expect(cutscene.onReplySelect).not.toHaveBeenCalled();
-    talk.update(RESULT_SECONDS);
     expect(cutscene.onReplySelect).toHaveBeenCalledTimes(1);
-    expect(cutscene.onReplySelect).toHaveBeenCalledWith(replies[voters.find((v) => v.player === winner)!.reply]);
+    expect(replies).toContain(cutscene.onReplySelect.mock.calls[0][0]);
   });
 
   it('takes anyone\'s answer when there is only one', () => {

@@ -1,4 +1,4 @@
-import { conversationLook, isMultiplayerGuest, isMultiplayerHost } from "@engine/multiplayer/multiplayerRole";
+import { conversationLook, isMultiplayerGuest, isMultiplayerHost, startNotice } from "@engine/multiplayer/multiplayerRole";
 import { Vector3 } from "@math";
 import { shouldSkipIntro } from "@engine/runtime/skipIntroOption";
 
@@ -307,6 +307,11 @@ export class GameLoop {
     GameState.currentCameraPosition.applyMatrix4(GameState.currentCamera.matrixWorld);
   }
 
+  /** In multiplayer one player's message box doesn't hold up the others. */
+  static #messageBoxPauses(): boolean {
+    return GameState.MenuManager.activeModals.length > 0 && !isMultiplayerHost() && !isMultiplayerGuest();
+  }
+
   static UpdateIngame(delta: number = 0): void {
     if(GameState.module?.readyToProcessEvents && GameState.module.area){
       GameState.module.area.updateRoomVisibility(0);
@@ -335,10 +340,10 @@ export class GameLoop {
 
     // The death message box is a modal, but the death sequence keeps the world
     // running (in slow motion) behind it so the fallen party finishes dying.
-    // In multiplayer one player's message box doesn't hold up the others.
-    const modalPauses = GameState.MenuManager.activeModals.length > 0 &&
-      !GameState.GameOverManager.GetGameOver() && !isMultiplayerHost() && !isMultiplayerGuest();
-    if(GameState.State == EngineState.PAUSED || modalPauses){
+    const modalPauses = GameLoop.#messageBoxPauses() && !GameState.GameOverManager.GetGameOver();
+    const waitsFor = startNotice();
+    if(isMultiplayerHost()) GameState.MenuManager.InGameTalkNotice?.tell(waitsFor);
+    if(GameState.State == EngineState.PAUSED || modalPauses || waitsFor){
       GameState.module.tickPaused(simDelta);
     }else{
       GameState.module.tick(simDelta);
@@ -373,9 +378,10 @@ export class GameLoop {
     if(isEntryMode){
       GameState.scene_cursor_holder.visible = false;
     }
-    GameState.MenuManager.InGameTalkNotice?.tell(conversationLook()?.notice ?? '');
-    GameState.CutsceneManager.update(delta);
-    if(GameState.State == EngineState.PAUSED || GameState.MenuManager.activeModals.length){
+    const waitsFor = startNotice();
+    GameState.MenuManager.InGameTalkNotice?.tell(waitsFor || (conversationLook()?.notice ?? ''));
+    if(!waitsFor) GameState.CutsceneManager.update(delta);
+    if(GameState.State == EngineState.PAUSED || waitsFor || GameLoop.#messageBoxPauses()){
       GameState.module.tickPaused(delta);
     }else{
       GameState.module.tick(delta);

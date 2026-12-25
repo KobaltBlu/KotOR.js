@@ -1,6 +1,6 @@
 import { GameState } from "@engine/runtime/GameState";
 import { replyNumbersHidden, replyRowText } from "@engine/gui/dialogReplyText";
-import { paintReplyRows, replyLookMark, replyTag } from "@engine/gui/replyRows";
+import { paintReplyRows, replyLookMark } from "@engine/gui/replyRows";
 import { EngineMode } from "@engine/enums/engine/EngineMode";
 import { GameMenu } from "@engine/gui";
 import type { GUIListBox, GUILabel } from "@engine/gui";
@@ -217,7 +217,7 @@ export class InGameComputer extends GameMenu {
 
   /** Each row keeps its reply's original number. */
   private replyRows(numbered: boolean): string[] {
-    return this.replyTexts.map((text, row) => replyRowText(this.replyIndexMap[row], text, numbered) + replyTag(this.replyIndexMap[row]));
+    return this.replyTexts.map((text, row) => replyRowText(this.replyIndexMap[row], text, numbered));
   }
 
   /** Redraw the reply rows when play switches between the pad and keyboard, or another player is choosing. */

@@ -1,4 +1,5 @@
-import { isRemotelyPlayed, openRemoteScreen, partySeenBy, RemoteScreen, remoteUserOf } from "@engine/multiplayer/multiplayerRole";
+import { isRemotelyPlayed, openRemoteScreen, RemoteScreen, remoteUserOf } from "@engine/multiplayer/multiplayerRole";
+import { partySeenBy } from "@engine/multiplayer/hero/storyParty";
 import { ScriptHook } from "@core/enums";
 import { ActionParameterType } from "@core/enums/actions/ActionParameterType";
 import { ActionType } from "@core/enums/actions/ActionType";

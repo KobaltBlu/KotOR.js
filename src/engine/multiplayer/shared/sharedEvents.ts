@@ -64,9 +64,7 @@ export const SHARED_CODECS = {
     voting: bool,
     /** Left to pick in; 0 before the first pick. */
     seconds: f32,
-    /** The player whose roll won, or -1. */
-    winner: i32,
-    voters: list(struct({ player: u8, picked: bool, reply: u16, roll: u8 }), 16),
+    voters: list(struct({ player: u8, picked: bool }), 16),
     /** Who wants to skip this line, and who wants to end the conversation. */
     skips: list(u8, 16), leaves: list(u8, 16),
   }),

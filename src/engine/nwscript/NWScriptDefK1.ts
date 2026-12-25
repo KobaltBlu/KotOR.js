@@ -1,4 +1,5 @@
-import { isRemotelyPlayed, openRemoteScreen, partySeenBy, RemoteScreen, remoteUserOf } from "@engine/multiplayer/multiplayerRole";
+import { isRemotelyPlayed, openRemoteScreen, RemoteScreen, remoteUserOf } from "@engine/multiplayer/multiplayerRole";
+import { partySeenBy, storyParty, walkerSeenBy } from "@engine/multiplayer/hero/storyParty";
 import { Box3, MathUtils, Vector2, Vector3 } from "@math";
 import { GpuOdysseyModel } from "@engine/render/gpu/GpuOdysseyModel";
 import EngineLocation from "@engine/runtime/EngineLocation";
@@ -514,7 +515,7 @@ NWScriptDefK1.Actions = {
     type: NWScriptDataType.OBJECT,
     args: [],
     action: function(this: NWScriptInstance, args: []){
-      return this.enteringObject;
+      return walkerSeenBy(this, this.enteringObject);
     }
   },
   26:{
@@ -523,7 +524,7 @@ NWScriptDefK1.Actions = {
     type: NWScriptDataType.OBJECT,
     args: [],
     action: function(this: NWScriptInstance, args: []){
-      return this.exitingObject;
+      return walkerSeenBy(this, this.exitingObject);
     }
   },
   27:{
@@ -1969,7 +1970,7 @@ NWScriptDefK1.Actions = {
     type: NWScriptDataType.INTEGER,
     args: [],
     action: function(this: NWScriptInstance, args: []){
-      return GameState.PartyManager.party.length;
+      return storyParty().length;
     }
   },
   127:{

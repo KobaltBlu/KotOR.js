@@ -10,11 +10,14 @@ import type { AreaRoom } from "@engine/module/area/AreaRoom";
 import type { Creature } from "@engine/module/creature/Creature";
 import { commitMovement, resolvePlayerControlStep } from "@engine/movement";
 import { setMultiplayerRole, setRemoteCreatures } from "@engine/multiplayer/multiplayerRole";
+import { benchAll, benchHero, bringToLeader, enterHero, heroFor, isPresent } from "@engine/multiplayer/hero/guestHeroes";
+import type { GuestHero } from "@engine/multiplayer/hero/guestHeroes";
+import { isGuestHero } from "@engine/multiplayer/hero/storyParty";
 import { HOST_PLAYER_ID, HostSession } from "@engine/multiplayer/session/HostSession";
 import type { GameIdentity, Guest, HostEvents } from "@engine/multiplayer/session/HostSession";
 import { GuestOrders } from "@engine/multiplayer/orders/GuestOrders";
 import { AwayReason, encodeShared, SharedEvent } from "@engine/multiplayer/shared/sharedEvents";
-import { ConversationSeat, TalkMove } from "@engine/multiplayer/shared/ConversationSeat";
+import { ConversationSeat, listNames, TalkMove } from "@engine/multiplayer/shared/ConversationSeat";
 import { conversationTable } from "@engine/multiplayer/shared/conversationTable";
 import { HostConversation } from "@engine/multiplayer/shared/HostConversation";
 import { QueueSerials } from "@engine/multiplayer/shared/QueueSerials";
@@ -36,12 +39,18 @@ const PLAYER_CHARACTER = -1;
 const SNAPSHOT_RETRY = 5;
 /** Seconds; a slower frame than this doesn't use up the others' time to pick a reply. */
 const LONGEST_FRAME = 0.25;
+/** Seconds a new area waits for guests who are still loading it. */
+const LONGEST_GATHERING = 45;
+/** Metres; a player who gets this far in one frame was put there by a script, and guests' heroes come along. */
+const SCRIPTED_JUMP = 5;
 
 const partyKey = (creature: Creature) => creature.npcId ?? PLAYER_CHARACTER;
 
 interface Seat {
   /** The party member this guest plays, kept across areas; undefined while watching. */
   member?: number;
+  /** The character made for this guest. */
+  hero?: GuestHero;
   walk: RemoteWalk;
   view?: WorldView;
   shared?: SharedView;
@@ -80,6 +89,11 @@ export class HostGame {
   #paused = false;
   #pauseReason = AutoPauseState.Generic;
   #away = AwayReason.Back;
+  /** Where the host's character was outside of conversations. */
+  #playerAt?: { module: Module; x: number; y: number };
+  /** The area everyone has arrived in, or was waited for long enough. */
+  #startedIn?: Module;
+  #gathering?: { module: Module; until: number };
 
   constructor(identity: GameIdentity, name: string, events: HostEvents = {}, private now: () => number = () => performance.now() / 1000){
     this.session = new HostSession(identity, name, {
@@ -87,7 +101,7 @@ export class HostGame {
       guestJoined: (guest) => { this.#join(guest); events.guestJoined?.(guest); },
       guestLoaded: (guest) => { this.#loaded(guest); events.guestLoaded?.(guest); },
       guestLeft: (guest, reason) => { this.#refreshRemote(); events.guestLeft?.(guest, reason); },
-      guestRemoved: (guest) => { this.#seats.delete(guest.id); this.#refreshRemote(); events.guestRemoved?.(guest); },
+      guestRemoved: (guest) => { this.#benchHero(guest.id); this.#seats.delete(guest.id); this.#refreshRemote(); events.guestRemoved?.(guest); },
       move: (guest, move) => this.#seats.get(guest.id)?.walk.report(move),
       command: (guest, { commandId, type, body }) => {
         const refusal = this.#orders.run(guest, type, body);
@@ -118,6 +132,7 @@ export class HostGame {
       },
       talk: (move, reply) => this.#talk(move, reply),
       conversation: () => this.session.playing().length ? this.#seat.look() : undefined,
+      holdsStart: () => this.#holdsStart(),
       visuals: new VisualSender((kind, data) => this.#tellAll(kind, data)),
     });
   }
@@ -145,12 +160,55 @@ export class HostGame {
     }
     for(const seat of this.#seats.values()){
       if(seat.member !== undefined) continue;
-      const free = party.find((c) => !taken.has(partyKey(c)));
+      const free = party.find((c) => c.npcId === seat.hero?.number) ?? party.find((c) => !isGuestHero(c) && !taken.has(partyKey(c)));
       if(!free) break;
       seat.member = partyKey(free);
       taken.add(seat.member);
     }
     this.#refreshRemote();
+  }
+
+  /** Brings in the hero of every guest whose hero is not in this area yet. */
+  #enterHeroes(): void {
+    if(!GameState.PartyManager.Player?.model || !GameState.PartyManager.party[0]) return;
+    let entered = false;
+    for(const guest of this.session.guests){
+      const seat = this.#seats.get(guest.id);
+      if(!seat || (seat.hero && isPresent(seat.hero))) continue;
+      seat.hero = heroFor(guest.name, (hero) => [...this.#seats.values()].some((s) => s.hero === hero), seat.hero);
+      enterHero(seat.hero);
+      seat.member = seat.hero.number;
+      entered = true;
+    }
+    if(entered) this.#seatGuests();
+  }
+
+  #benchHero(playerId: number): void {
+    const hero = this.#seats.get(playerId)?.hero;
+    if(hero) benchHero(hero);
+  }
+
+  /** Who is still on the way to an area the party just entered. */
+  #holdsStart(): string {
+    const { module } = GameState;
+    if(!module?.readyToProcessEvents || module === this.#startedIn) return '';
+    if(this.#gathering?.module !== module) this.#gathering = { module, until: this.now() + LONGEST_GATHERING };
+    const late = this.session.guests.filter((g) => g.connection && !(this.#snapshotModule === module && g.loadedSnapshot));
+    if(late.length && this.now() < this.#gathering.until) return `Waiting for ${listNames(late.map((g) => g.name))}.`;
+    this.#startedIn = module;
+    this.#gathering = undefined;
+    return '';
+  }
+
+  /** Heroes follow when a script moves the player somewhere else. */
+  #gatherHeroes(module: Module): void {
+    const { Player, party } = GameState.PartyManager;
+    if(!Player || GameState.Mode === EngineMode.DIALOG) return;
+    const { x, y } = Player.position;
+    const before = this.#playerAt;
+    this.#playerAt = { module, x, y };
+    if(before?.module !== module || Math.hypot(x - before.x, y - before.y) < SCRIPTED_JUMP) return;
+    for(const member of party) if(isGuestHero(member)) bringToLeader(member);
   }
 
   /** Lets the host choose who plays whom. */
@@ -241,6 +299,8 @@ export class HostGame {
     this.#tellAway();
     if(GameState.Mode === EngineMode.MINIGAME || GameState.Mode === EngineMode.LOADING) return;
 
+    this.#enterHeroes();
+    this.#gatherHeroes(module);
     const stale = module !== this.#snapshotModule || this.#partyList() !== this.#snapshotParty;
     if(!this.#taking && this.now() >= this.#nextSnapshot && this.session.guests.length && (stale || this.#waiting.size)) void this.#takeSnapshot(module);
 
@@ -249,7 +309,8 @@ export class HostGame {
 
     const now = this.now();
     this.#converse(now);
-    if(now < this.#nextCapture) return;
+    // Guests are still in the area before this one, where the same numbers belong to other things.
+    if(module !== this.#snapshotModule || now < this.#nextCapture) return;
     this.#nextCapture = now + NEAR_INTERVAL;
     const playing = this.session.playing();
     if(!playing.length) return;
@@ -374,6 +435,7 @@ export class HostGame {
 
   close(reason?: string): void {
     this.session.close(reason);
+    benchAll();
     setMultiplayerRole('single');
   }
 }

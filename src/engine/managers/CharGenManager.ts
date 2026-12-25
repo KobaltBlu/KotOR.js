@@ -735,12 +735,12 @@ export class CharGenManager {
 
     let firstName = '';
     if(gender == 0){
-      firstName = CharGenManager.ltrMaleName.getName();
+      firstName = CharGenManager.ltrMaleName?.getName() ?? '';
     }else{
-      firstName = CharGenManager.ltrFemaleName.getName();
+      firstName = CharGenManager.ltrFemaleName?.getName() ?? '';
     }
     
-    return firstName + ' ' + CharGenManager.ltrLastName.getName();
+    return firstName + ' ' + (CharGenManager.ltrLastName?.getName() ?? '');
   }
 
 }

@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from '@jest/globals';
 import { ScriptHook } from '@core/enums/module/ScriptHook';
-import { partySeenBy, setMultiplayerRole, setRemoteCreatures } from '@engine/multiplayer/multiplayerRole';
+import { partySeenBy } from '@engine/multiplayer/hero/storyParty';
+import { setMultiplayerRole, setRemoteCreatures } from '@engine/multiplayer/multiplayerRole';
 import { GameState } from '@engine/runtime/GameState';
 
 const host = { id: 1 };
