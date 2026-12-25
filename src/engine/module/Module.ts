@@ -808,7 +808,8 @@ export class Module {
     }
   }
 
-  async save( isSaveGame = false ){
+  /** `always` writes the module even where the game keeps no state for it. */
+  async save( isSaveGame = false, always = false ){
     GameState.PartyManager.Save();
 
     const runtime = getDefaultRuntimeContext();
@@ -831,7 +832,7 @@ export class Module {
       sav.addResource(area.name, ResourceTypes['git'], area.git.getExportBuffer());
     }
 
-    if(this.includeInSave()){
+    if(always || this.includeInSave()){
       await sav.export( path.join(CurrentGame.gameinprogress_dir, this.filename+'.sav') );
     }
     
