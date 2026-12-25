@@ -23,6 +23,7 @@ jest.mock('@engine/combat/CombatProjectile', () => ({
 import { CombatRound } from '@engine/combat/CombatRound';
 import { EffectKnockdown } from '@engine/effects/EffectKnockdown';
 import { GameObjectType } from '@core/enums/module/GameObjectType';
+import { GameObjectActionService } from '@engine/module/game-object/GameObjectActionService';
 
 function knockDown(){
   const creature: any = {
@@ -43,6 +44,14 @@ describe('knockdown and the combat round', () => {
     for(let i = 0; i < 10; i++) round.update(1);
     expect(round.roundPaused).toBe(true);
     expect(round.timer).toBe(0);
+  });
+
+  it.each([[true, 0, true], [false, 1500, false]])('clearing actions keeps an endless pause only (%s)', (endless, ms, paused) => {
+    const round = new CombatRound({ effects: [], equipment: {} } as any);
+    round.pauseRound({} as any, ms, endless);
+    const host: any = { combatRound: round, actionQueue: [], setComputedPath: jest.fn() };
+    new GameObjectActionService(host, {} as any).clearAllActions(true);
+    expect(round.roundPaused).toBe(paused);
   });
 
   it('lets it run again afterwards, whoever paused it last', () => {
