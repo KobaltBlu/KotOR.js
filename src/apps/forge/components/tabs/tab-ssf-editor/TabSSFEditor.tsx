@@ -2,7 +2,8 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 import { BaseTabProps } from "@apps/forge/interfaces/BaseTabProps";
 import { useEffectOnce } from "@apps/forge/helpers/useEffectOnce";
 import { TabSSFEditorState } from "@apps/forge/states/tabs/TabSSFEditorState";
-import { MenuBar, MenuItem } from "@apps/forge/components/common/MenuBar";
+import { EditorMenu } from "@apps/forge/components/common/EditorMenu";
+import type { ForgeMenuItem as MenuItem } from "@apps/forge/components/common/forgeMenuItem";
 import { ForgeButton, ForgeSpinner, ForgeInput } from "@apps/forge/components/ui";
 import * as KotOR from "@apps/forge/KotOR";
 import { SSFType } from "@core/enums/resource/SSFType";
@@ -233,7 +234,7 @@ export const TabSSFEditor = function (props: BaseTabProps) {
 
   return (
     <div className="tab-ssf-editor">
-      <MenuBar items={menuItems} />
+      <EditorMenu tab={tab} items={menuItems} />
 
       <div className="tab-ssf-editor__scroll">
         {!ssf ? (

@@ -2,7 +2,8 @@ import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useSta
 import { BaseTabProps } from "@apps/forge/interfaces/BaseTabProps";
 import { useEffectOnce } from "@apps/forge/helpers/useEffectOnce";
 import { TabTLKEditorState } from "@apps/forge/states/tabs/TabTLKEditorState";
-import { MenuBar, MenuItem } from "@apps/forge/components/common/MenuBar";
+import { EditorMenu } from "@apps/forge/components/common/EditorMenu";
+import type { ForgeMenuItem as MenuItem } from "@apps/forge/components/common/forgeMenuItem";
 import { ForgeButton, ForgeDialog, ForgeInput, ForgeSpinner, ForgeTextArea } from "@apps/forge/components/ui";
 import * as KotOR from "@apps/forge/KotOR";
 import type { TLKSearchResult } from "@core/managers/TLKManager";
@@ -726,7 +727,7 @@ export const TabTLKEditor = function (props: BaseTabProps) {
 
   return (
     <div className="tab-tlk-editor">
-      <MenuBar items={menuItems} />
+      <EditorMenu tab={tab} items={menuItems} />
 
       <div className="tab-tlk-editor__body">
         <div

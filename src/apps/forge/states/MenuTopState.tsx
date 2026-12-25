@@ -3,6 +3,7 @@ import { ForgeMenuItem } from "@apps/forge/components/common/forgeMenuItem";
 import { executeCommand, getCommand, isCommandEnabled } from "@apps/forge/commands/forgeCommands";
 import { formatKeybinding, keybindingFor } from "@apps/forge/commands/forgeKeybindings";
 import { buildOpenRecentMenuItems } from "@apps/forge/commands/recentMenuItems";
+import { mergeEditorMenus } from "@apps/forge/helpers/editorMenus";
 import { AudioPlayerState } from "@apps/forge/states/AudioPlayerState";
 import { ForgeState } from "@apps/forge/states/ForgeState";
 import { TabModuleEditorState } from "@apps/forge/states/tabs/TabModuleEditorState";
@@ -307,7 +308,7 @@ export class MenuTopState {
       ],
     });
 
-    return items;
+    return mergeEditorMenus(items, historyTab?.editorMenu);
   }
 
   /** @deprecated Use rebuild */

@@ -1,10 +1,10 @@
+import { ModelPreview } from "@apps/forge/helpers/ModelPreview";
 import React from "react";
 import { TabState, UpdateFileOptions } from "@apps/forge/states/tabs/TabState";
 import { EditorFile } from "@apps/forge/EditorFile";
 import * as KotOR from "@apps/forge/KotOR";
 import { snapshotGff } from "@apps/forge/helpers/gffUndoSnapshot";
 import { beginUtxFileUpdate, finishUtxUndoApply } from "@apps/forge/helpers/utxFieldHandlers";
-import { Box3, Vector3 } from "@math";
 import BaseTabStateOptions from "@apps/forge/interfaces/BaseTabStateOptions";
 import { TabUTDEditor } from "@apps/forge/components/tabs/tab-utd-editor/TabUTDEditor";
 import { UI3DRenderer } from "@apps/forge/UI3DRenderer";
@@ -69,37 +69,14 @@ export class TabUTDEditorState extends TabState {
 
   async attachPreview(): Promise<void> {
     await attachUtxModelPreview(this.ui3DRenderer, this.door);
-    // The model builds once the viewport is up, after the tab first showed: frame it now.
-    this.updateCameraFocus();
   }
 
-  box3: Box3 = new Box3();
-  center: Vector3 = new Vector3();
-  size: Vector3 = new Vector3();
-  origin: Vector3 = new Vector3();
-
-  updateCameraFocus(){
-    if(!this.door.model) return;
-
-    this.door.model.position.set(0, 0, 0);
-    this.box3.setFromObject(this.door.model);
-    this.box3.getCenter(this.center);
-    this.box3.getSize(this.size);
-
-    //Center the object to 0
-    this.door.model.position.set(-this.center.x, -this.center.y, -this.center.z);
-    this.ui3DRenderer.camera.position.z = 0;
-    this.ui3DRenderer.camera.position.y = this.size.x + this.size.y;
-    this.ui3DRenderer.camera.lookAt(this.origin);
-  }
+  readonly preview = new ModelPreview();
 
   show(): void {
     super.show();
     if (!utxShouldShow3DPreview()) return;
     this.ui3DRenderer.enabled = true;
-
-    this.updateCameraFocus();
-
     this.ui3DRenderer.render();
   }
 
@@ -109,10 +86,7 @@ export class TabUTDEditorState extends TabState {
   }
 
   animate(delta: number = 0){
-    if(this.door.model){
-      // The viewport animates the model; turn it on the spot.
-      this.door.model.rotation.z += delta;
-    }
+    this.preview.update(this.ui3DRenderer, this.door?.model, delta);
   }
 
   async getExportBuffer(resref?: string, ext?: string): Promise<Uint8Array> {

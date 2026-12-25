@@ -6,7 +6,9 @@ import { ModelViewerLayerKey } from "@apps/forge/states/tabs";
 import { useEffectOnce } from "@apps/forge/helpers/useEffectOnce";
 import { LayoutContainerProvider } from "@apps/forge/context/LayoutContainerContext";
 import { LayoutContainer } from "@apps/forge/components/layout-container/LayoutContainer";
-import { UI3DRendererView, MenuItem } from "@apps/forge/components/UI3DRendererView";
+import { UI3DRendererView } from "@apps/forge/components/UI3DRendererView";
+import { EditorMenu } from "@apps/forge/components/common/EditorMenu";
+import type { ForgeMenuItem as MenuItem } from "@apps/forge/components/common/forgeMenuItem";
 import { CameraView } from "@apps/forge/UI3DRenderer";
 
 import { ForgeInput } from "@apps/forge/components/ui";
@@ -183,7 +185,8 @@ export const TabLYTEditor = function (props: BaseTabProps) {
   return (
     <LayoutContainerProvider>
       <LayoutContainer eastContent={eastPanel} eastSize={260} southContent={southPanel} southSize={180}>
-        <UI3DRendererView context={tab.ui3DRenderer} showMenuBar={true} menuItems={menuItems} />
+        <EditorMenu tab={tab} items={menuItems} />
+        <UI3DRendererView context={tab.ui3DRenderer} />
       </LayoutContainer>
     </LayoutContainerProvider>
   );

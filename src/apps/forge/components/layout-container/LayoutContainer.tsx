@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Draggable from 'react-draggable';
 import { useEffectOnce } from "@apps/forge/helpers/useEffectOnce";
+import { fitSidePanes } from "@apps/forge/helpers/fitSidePanes";
 import "@/apps/forge/components/layout-container/LayoutContainer.scss";
 
 // Types for better type safety
@@ -210,6 +211,11 @@ export const LayoutContainer = React.memo<LayoutContainerProps>(function LayoutC
   // Memoized layout calculation - no more direct DOM manipulation!
   const layoutStyles = useMemo(() => {
     const { width: tabWidth, height: tabHeight } = containerSize;
+    const [westSize, eastSize] = fitSidePanes(
+      tabWidth,
+      (hasWestContent && layoutState.westOpen) ? layoutState.westSize : 0,
+      (hasEastContent && layoutState.eastOpen) ? layoutState.eastSize : 0,
+    );
     
     if (tabWidth === 0 || tabHeight === 0) {
       return {
@@ -235,7 +241,7 @@ export const LayoutContainer = React.memo<LayoutContainerProps>(function LayoutC
     const westBounds: LayoutBounds = {
       top: 0,
       left: 0,
-      width: (hasWestContent && layoutState.westOpen) ? layoutState.westSize - (westGutterSize / 2) : 0,
+      width: (hasWestContent && layoutState.westOpen) ? westSize - (westGutterSize / 2) : 0,
       height: (hasWestContent && layoutState.westOpen) ? tabHeight : 0,
       right: 0,
       bottom: 0,
@@ -244,7 +250,7 @@ export const LayoutContainer = React.memo<LayoutContainerProps>(function LayoutC
     const eastBounds: LayoutBounds = {
       top: 0,
       right: 0,
-      width: (hasEastContent && layoutState.eastOpen) ? layoutState.eastSize - (eastGutterSize / 2) : 0,
+      width: (hasEastContent && layoutState.eastOpen) ? eastSize - (eastGutterSize / 2) : 0,
       height: (hasEastContent && layoutState.eastOpen) ? tabHeight : 0,
       left: 0,
       bottom: 0,

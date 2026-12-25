@@ -60,7 +60,8 @@
     white-space: nowrap;
     overflow-x: auto;
     overflow-y: hidden;
-    scrollbar-width: thin;
+    // A bar would cover the names: the wheel scrolls, and the button beside lists the rest.
+    scrollbar-width: none;
     border-bottom: 1px solid var(--forge-border);
 
     &.tabs-flex-wrap {
@@ -74,6 +75,7 @@
 
     li.forge-tab {
       display: inline-flex;
+      flex: none;
       align-items: center;
       height: 100%;
       background: transparent;

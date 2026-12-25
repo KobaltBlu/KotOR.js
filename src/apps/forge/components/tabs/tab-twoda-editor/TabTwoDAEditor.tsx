@@ -15,7 +15,8 @@ import {
 import { ForgeCheckbox } from "@apps/forge/components/forge-checkbox/ForgeCheckbox";
 import { TwoDAEditorRow } from "@apps/forge/components/TwoDAEditorRow";
 import { TwoDAEditorColumnHeader } from "@apps/forge/components/TwoDAEditorColumnHeader";
-import { MenuBar, MenuItem } from "@apps/forge/components/common/MenuBar";
+import { EditorMenu } from "@apps/forge/components/common/EditorMenu";
+import type { ForgeMenuItem as MenuItem } from "@apps/forge/components/common/forgeMenuItem";
 import { useContextMenu, ContextMenuItem } from "@apps/forge/components/common/ContextMenu";
 import { forgeTwoDASettings } from "@apps/forge/settings/forgeEditorsSettings";
 import {
@@ -1104,7 +1105,7 @@ export const TabTwoDAEditor = function(props: BaseTabProps){
   return (
     <div className="tab-twoda-editor">
       <input ref={importRef} type="file" accept=".csv,.tsv,text/csv,text/tab-separated-values" style={{ display: "none" }} onChange={onImportCSV} />
-      <MenuBar items={menuItems} />
+      <EditorMenu tab={tab} items={menuItems} />
 
       <div className="twoda-body">
         <div className="twoda-table-area" ref={tableAreaRef} onScroll={syncViewport}>

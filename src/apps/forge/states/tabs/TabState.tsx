@@ -6,6 +6,7 @@ import BaseTabStateOptions from "@apps/forge/interfaces/BaseTabStateOptions";
 import { EditorTabManager } from "@apps/forge/managers/EditorTabManager";
 import { ForgeState } from "@apps/forge/states/ForgeState";
 import * as fs from "fs";
+import type { ForgeMenuItem } from "@apps/forge/components/common/forgeMenuItem";
 import { EventListenerModel } from "@apps/forge/EventListenerModel";
 import { supportedFileDialogTypes, supportedFilePickerTypes } from "@apps/forge/ForgeFileSystem";
 
@@ -62,6 +63,9 @@ export interface UndoHistoryView {
 }
 
 export class TabState extends EventListenerModel {
+  /** The open editor's own menus, shown in the main menu (see EditorMenu). */
+  editorMenu: ForgeMenuItem[] = [];
+
 
   id: number;
   type: string = this.constructor.name;

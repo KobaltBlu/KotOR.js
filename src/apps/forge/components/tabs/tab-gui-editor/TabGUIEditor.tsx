@@ -14,7 +14,8 @@ import { LayoutContainer } from "@apps/forge/components/layout-container/LayoutC
 import { LayoutContainerProvider } from "@apps/forge/context/LayoutContainerContext";
 import { UI3DRendererView } from "@apps/forge/components/UI3DRendererView";
 import { UI3DRendererEventListenerTypes } from "@apps/forge/UI3DRenderer";
-import { MenuBar, type MenuItem } from "@apps/forge/components/common/MenuBar";
+import { EditorMenu } from "@apps/forge/components/common/EditorMenu";
+import type { ForgeMenuItem as MenuItem } from "@apps/forge/components/common/forgeMenuItem";
 import { forgeGuiSettings } from "@apps/forge/settings/forgeEditorsSettings";
 import { GUITreeView } from "@apps/forge/components/tabs/tab-gui-editor/GUITreeView";
 import { GUIInspector } from "@apps/forge/components/tabs/tab-gui-editor/GUIInspector";
@@ -201,7 +202,7 @@ export const TabGUIEditor = function (props: BaseTabProps) {
 
   return (
     <div className="tab-gui-editor">
-      <MenuBar items={menuItems} />
+      <EditorMenu tab={tab} items={menuItems} />
       <div className="tab-gui-editor__body">
         <LayoutContainerProvider>
           <LayoutContainer westContent={westPanel} westSize={280} eastContent={eastPanel} eastSize={320}>

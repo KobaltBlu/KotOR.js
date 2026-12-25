@@ -1,17 +1,11 @@
 import React, { useLayoutEffect, useRef } from "react";
 import { useEffectOnce } from "@apps/forge/helpers/useEffectOnce";
-import { CAMERA_VIEW_PRESETS, UI3DRenderer } from "@apps/forge/UI3DRenderer";
-import { MenuBar, MenuItem } from "@apps/forge/components/common/MenuBar";
-
-// Re-export MenuItem for backward compatibility
-export type { MenuItem };
+import { UI3DRenderer } from "@apps/forge/UI3DRenderer";
 
 export interface UI3DRendererViewProps {
   context: UI3DRenderer;
   children?: any;
   onMouseWheel?: Function;
-  menuItems?: MenuItem[];
-  showMenuBar?: boolean;
 }
 
 export const UI3DRendererView = function(props: UI3DRendererViewProps){
@@ -40,43 +34,20 @@ export const UI3DRendererView = function(props: UI3DRendererViewProps){
     }
   }, [props.context]);
 
-  // Default menu items if none provided
-  const defaultMenuItems: MenuItem[] = [
-    {
-      label: 'View',
-      children: [
-        {
-          label: 'Camera',
-          children: [
-            { label: 'Fit Camera to Scene', onClick: () => context.fitCameraToScene() },
-            { separator: true },
-            ...CAMERA_VIEW_PRESETS.map((preset) => ({
-              label: `${preset.label} View`,
-              onClick: () => context.reorientCamera(preset.view),
-            })),
-          ],
-        },
-      ],
-    }
-  ];
-
-  const menuItems = props.menuItems || defaultMenuItems;
-
   return (
     <div className="UI3DRendererView-container" style={{position: 'absolute', top: 0, left: 0, right: 0, bottom: 0,}}>
-      {props.showMenuBar && <MenuBar items={menuItems} variant="overlay" />}
       <canvas 
         ref={canvasRef} 
         className="UI3DRendererView-canvas" 
         tabIndex={1} 
         style={{ 
           position: 'absolute',
-          top: props.showMenuBar ? 'var(--forge-menubar-height)' : 0,
+          top: 0,
           left: 0,
           right: 0,
           bottom: 0,
           width: '100%',
-          height: props.showMenuBar ? 'calc(100% - var(--forge-menubar-height))' : '100%',
+          height: '100%',
         }} 
       />
       {props.children}

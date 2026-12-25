@@ -1,7 +1,8 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { BaseTabProps } from "@apps/forge/interfaces/BaseTabProps";
 import { TabSaveGameEditorState } from "@apps/forge/states/tabs/TabSaveGameEditorState";
-import { MenuBar, MenuItem } from "@apps/forge/components/common/MenuBar";
+import { EditorMenu } from "@apps/forge/components/common/EditorMenu";
+import type { ForgeMenuItem as MenuItem } from "@apps/forge/components/common/forgeMenuItem";
 import { ForgeButton, ForgeInput } from "@apps/forge/components/ui";
 import { ForgeCheckbox } from "@apps/forge/components/forge-checkbox/ForgeCheckbox";
 import { SubTabHost } from "@apps/forge/components/sub-tab-host";
@@ -690,7 +691,7 @@ export const TabSaveGameEditor = function (props: BaseTabProps) {
 
   return (
     <div className="tab-savegame-editor">
-      <MenuBar items={menuItems} />
+      <EditorMenu tab={tab} items={menuItems} />
       <div className="tab-savegame-editor__host">
         <SubTabHost tabs={tabs} defaultTab="overview" />
       </div>

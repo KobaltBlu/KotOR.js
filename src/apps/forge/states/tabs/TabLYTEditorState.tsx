@@ -217,6 +217,7 @@ export class TabLYTEditorState extends TabState {
     }
 
     this.refreshModelViewerLayers();
+    this.ui3DRenderer.fitCameraToScene();
     this.processEventListener('onRoomsLoaded', [this.roomEntries]);
   }
 

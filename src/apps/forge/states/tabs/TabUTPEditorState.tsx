@@ -1,10 +1,10 @@
+import { ModelPreview } from "@apps/forge/helpers/ModelPreview";
 import React from "react";
 import { TabState, UpdateFileOptions } from "@apps/forge/states/tabs/TabState";
 import { EditorFile } from "@apps/forge/EditorFile";
 import * as KotOR from "@apps/forge/KotOR";
 import { snapshotGff } from "@apps/forge/helpers/gffUndoSnapshot";
 import { beginUtxFileUpdate, finishUtxUndoApply } from "@apps/forge/helpers/utxFieldHandlers";
-import { Box3, Vector3 } from "@math";
 import BaseTabStateOptions from "@apps/forge/interfaces/BaseTabStateOptions";
 import { TabUTPEditor } from "@apps/forge/components/tabs/tab-utp-editor/TabUTPEditor";
 import { UI3DRenderer } from "@apps/forge/UI3DRenderer";
@@ -67,43 +67,17 @@ export class TabUTPEditorState extends TabState {
     });
   }
 
-
-
   async attachPreview(): Promise<void> {
     await attachUtxModelPreview(this.ui3DRenderer, this.placeable);
   }
 
-  box: Box3 = new Box3();
-  center: Vector3 = new Vector3();
-  size: Vector3 = new Vector3();
-  origin: Vector3 = new Vector3();
+  readonly preview = new ModelPreview();
   
-  updateCameraFocus(){
-    const model = this.placeable.model;
-    if(!model) return;
-
-    const oldRotationZ = model.rotation.z;
-    model.rotation.z = 0;
-
-    model.position.set(0, 0, 0);
-    this.box.setFromObject(model);
-    this.box.getCenter(this.center);
-    this.box.getSize(this.size);
-
-    //Center the object to 0
-    model.position.set(-this.center.x, -this.center.y, -this.center.z);
-    this.ui3DRenderer.camera.position.z = 0;
-    this.ui3DRenderer.camera.position.y = (this.size.x + this.size.y) * 1.5;
-    this.ui3DRenderer.camera.lookAt(this.origin);
-
-    model.rotation.z = oldRotationZ;
-  }
 
   show(): void {
     super.show();
     if (!utxShouldShow3DPreview()) return;
     this.ui3DRenderer.enabled = true;
-    this.updateCameraFocus();
     this.ui3DRenderer.render();
   }
 
@@ -113,13 +87,7 @@ export class TabUTPEditorState extends TabState {
   }
 
   animate(delta: number = 0){
-    if(!this.placeable) return;
-    const model = this.placeable.model;
-    if(model){
-      // The viewport animates the model; turn it on the spot.
-      model.rotation.z += delta;
-      this.updateCameraFocus();
-    }
+    this.preview.update(this.ui3DRenderer, this.placeable?.model, delta);
   }
 
   async getExportBuffer(resref?: string, ext?: string): Promise<Uint8Array> {

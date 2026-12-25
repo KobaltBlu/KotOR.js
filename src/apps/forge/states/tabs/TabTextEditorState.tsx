@@ -275,6 +275,8 @@ export class TabTextEditorState extends TabState {
     if(!this.isNcsFile()){
       this.#southTabManager.addTab( this.#tabScriptInspectorState );
     }
+    // Adding a tab opens it; the problems are what belongs in view.
+    this.#tabErrorLogState.show();
 
     this.setContentView(<TabTextEditor tab={this}></TabTextEditor>);
     const textDecoder = new TextDecoder();

@@ -7,7 +7,8 @@ import { LayoutContainerProvider } from "@apps/forge/context/LayoutContainerCont
 import { TabManagerProvider } from "@apps/forge/context/TabManagerContext";
 import TabManager from "@apps/forge/components/tabs/TabManager";
 import * as monacoEditor from "monaco-editor/esm/vs/editor/editor.api";
-import { MenuBar, MenuItem } from "@apps/forge/components/common/MenuBar";
+import { EditorMenu } from "@apps/forge/components/common/EditorMenu";
+import type { ForgeMenuItem as MenuItem } from "@apps/forge/components/common/forgeMenuItem";
 import { ForgeButton } from "@apps/forge/components/ui";
 import { NCSInspector } from "@apps/forge/components/tabs/tab-ncs-inspector/NCSInspector";
 import {
@@ -469,7 +470,7 @@ export const TabTextEditor = function(props: any){
 
   const center = (
     <div style={{ position: 'relative', width: '100%', height: '100%' }}>
-      <MenuBar items={menuItems} />
+      <EditorMenu tab={tab} items={menuItems} />
       {tab.isNcsFile() && (
         <ForgeButton
           size="sm"
@@ -486,12 +487,12 @@ export const TabTextEditor = function(props: any){
       )}
       <div style={{
         position: 'absolute',
-        top: '24px',
+        top: tab.isNcsFile() ? '24px' : 0,
         left: 0,
         right: 0,
         bottom: 0,
         width: '100%',
-        height: 'calc(100% - 24px)'
+        height: tab.isNcsFile() ? 'calc(100% - 24px)' : '100%'
       }}>
         {tab.isNcsFile() ? (
           <LayoutContainerProvider>

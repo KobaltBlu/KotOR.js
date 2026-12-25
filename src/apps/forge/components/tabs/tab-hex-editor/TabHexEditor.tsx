@@ -2,7 +2,8 @@ import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useSta
 import { BaseTabProps } from "@apps/forge/interfaces/BaseTabProps";
 import { useEffectOnce } from "@apps/forge/helpers/useEffectOnce";
 import { TabHexEditorState } from "@apps/forge/states/tabs/tab-hex-editor/TabHexEditorState";
-import { MenuBar, MenuItem } from "@apps/forge/components/common/MenuBar";
+import { EditorMenu } from "@apps/forge/components/common/EditorMenu";
+import type { ForgeMenuItem as MenuItem } from "@apps/forge/components/common/forgeMenuItem";
 import { ForgeButton, ForgeDialog, ForgeInput } from "@apps/forge/components/ui";
 import { formatKeybinding } from "@apps/forge/commands/forgeKeybindings";
 import {
@@ -405,7 +406,7 @@ export const TabHexEditor = function (props: BaseTabProps) {
 
   return (
     <div className="tab-hex-editor" style={{height: '100%', overflow: 'hidden'}}>
-      <MenuBar items={menuItems} />
+      <EditorMenu tab={tab} items={menuItems} />
 
       <div className="tab-hex-editor__toolbar">
         <span className="tab-hex-editor__status">{statusText}</span>

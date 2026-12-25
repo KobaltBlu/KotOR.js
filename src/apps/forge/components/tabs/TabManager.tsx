@@ -91,6 +91,12 @@ export const TabManager = function(props: TabManagerProps){
     };
   }, [visibleTabs.length, tabs, selectedTab]);
 
+  // The open tab is always one of those in sight.
+  useEffect(() => {
+    if(!selectedTab) return;
+    tabsMenuRef.current?.querySelector(`[data-tab-id="${selectedTab.id}"]`)?.closest('li')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }, [selectedTab, visibleTabs.length]);
+
   const onOverflowClick = (e: React.MouseEvent<HTMLButtonElement>) => {
     const rect = e.currentTarget.getBoundingClientRect();
     const managerTabs: TabState[] = manager?.tabs || [];
@@ -254,7 +260,7 @@ export const TabManager = function(props: TabManagerProps){
     <div id="tabs-container">
       <div className="tabManager">
         <div className="tabs-strip">
-        <ul ref={tabsMenuRef} className="tabs-menu" role="tablist" aria-label={props.isEditors ? 'Open editors' : 'Panels'} onKeyDown={onTabListKeyDown}>
+        <ul ref={tabsMenuRef} className="tabs-menu" role="tablist" aria-label={props.isEditors ? 'Open editors' : 'Panels'} onKeyDown={onTabListKeyDown} onWheel={(e) => { if(!e.deltaX) e.currentTarget.scrollLeft += e.deltaY; }}>
           {
             visibleTabs.map( (tab: any, index: number) => {
               return <TabButton

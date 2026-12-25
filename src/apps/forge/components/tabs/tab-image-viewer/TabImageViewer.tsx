@@ -12,7 +12,8 @@ import { BaseTabProps } from "@apps/forge/interfaces/BaseTabProps";
 import { useEffectOnce } from "@apps/forge/helpers/useEffectOnce";
 import { LayoutContainer } from "@apps/forge/components/layout-container/LayoutContainer";
 import { LayoutContainerProvider } from "@apps/forge/context/LayoutContainerContext";
-import { MenuBar, type MenuItem } from "@apps/forge/components/common/MenuBar";
+import { EditorMenu } from "@apps/forge/components/common/EditorMenu";
+import type { ForgeMenuItem as MenuItem } from "@apps/forge/components/common/forgeMenuItem";
 import { executeCommand, isCommandEnabled } from "@apps/forge/commands/forgeCommands";
 import { formatKeybinding } from "@apps/forge/commands/forgeKeybindings";
 import { IMAGE_TOOLS, type ImageToolId } from "@apps/forge/image";
@@ -196,7 +197,7 @@ export const TabImageViewer = function (props: BaseTabProps) {
 
   return (
     <div className="tab-image-editor">
-      <MenuBar items={menuItems} />
+      <EditorMenu tab={tab} items={menuItems} />
       <div className="tab-image-editor__body">
         <LayoutContainerProvider>
           <LayoutContainer

@@ -1,3 +1,4 @@
+import { ModelPreview } from "@apps/forge/helpers/ModelPreview";
 import React from "react";
 import { TabState, UpdateFileOptions } from "@apps/forge/states/tabs/TabState";
 import { EditorFile } from "@apps/forge/EditorFile";
@@ -7,7 +8,6 @@ import { beginUtxFileUpdate, finishUtxUndoApply } from "@apps/forge/helpers/utxF
 import BaseTabStateOptions from "@apps/forge/interfaces/BaseTabStateOptions";
 import { TabUTIEditor } from "@apps/forge/components/tabs/tab-uti-editor/TabUTIEditor";
 import { UI3DRenderer } from "@apps/forge/UI3DRenderer";
-import { Box3, Vector3 } from "@math";
 import { ForgeItem, ItemPropertyEntry } from "@apps/forge/module-editor/ForgeItem";
 import {
   attachUtxModelPreview,
@@ -83,36 +83,12 @@ export class TabUTIEditorState extends TabState {
 
   async attachPreview(): Promise<void> {
     await attachUtxModelPreview(this.ui3DRenderer, this.item);
-    // The model builds once the viewport is up, after the tab first showed: frame it now.
-    this.updateCameraFocus();
   }
 
-  box3: Box3 = new Box3();
-  center: Vector3 = new Vector3();
-  size: Vector3 = new Vector3();
-  origin: Vector3 = new Vector3();
+  readonly preview = new ModelPreview();
 
-  updateCameraFocus(){
-    if(!this.item.model) return;
-
-    this.item.model.position.set(0, 0, 0);
-    this.box3.setFromObject(this.item.model);
-
-    this.box3.getCenter(this.center);
-    this.box3.getSize(this.size);
-
-    //Center the object to 0
-    this.item.model.position.set(-this.center.x, -this.center.y, -this.center.z);
-    this.ui3DRenderer.camera.position.z = 0;
-    this.ui3DRenderer.camera.position.y = this.size.x + this.size.y;
-    this.ui3DRenderer.camera.lookAt(this.origin)
-  }
-
-  animate(delta: number){
-    if(this.item.model){
-      // The viewport animates the model; turn it on the spot.
-      this.item.model.rotation.z += delta;
-    }
+  animate(delta: number = 0){
+    this.preview.update(this.ui3DRenderer, this.item?.model, delta);
   }
 
   async getExportBuffer(resref?: string, ext?: string): Promise<Uint8Array> {
@@ -128,7 +104,6 @@ export class TabUTIEditorState extends TabState {
     super.show();
     if (!utxShouldShow3DPreview()) return;
     this.ui3DRenderer.enabled = true;
-    this.updateCameraFocus();
     this.ui3DRenderer.render();
   }
 

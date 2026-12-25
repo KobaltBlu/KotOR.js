@@ -5,7 +5,8 @@ import { useEffectOnce } from "@apps/forge/helpers/useEffectOnce";
 import { UI3DRendererView } from "@apps/forge/components/UI3DRendererView";
 import { LayoutContainerProvider } from "@apps/forge/context/LayoutContainerContext";
 import { LayoutContainer } from "@apps/forge/components/layout-container/LayoutContainer";
-import { MenuItem } from "@apps/forge/components/common/MenuBar";
+import { EditorMenu } from "@apps/forge/components/common/EditorMenu";
+import type { ForgeMenuItem as MenuItem } from "@apps/forge/components/common/forgeMenuItem";
 import { CameraView } from "@apps/forge/UI3DRenderer";
 
 import * as KotOR from "@apps/forge/KotOR";
@@ -131,7 +132,8 @@ export const TabWOKEditor = function(props: BaseTabProps) {
   return (
     <LayoutContainerProvider>
       <LayoutContainer eastContent={eastPanel} eastSize={280}>
-        <UI3DRendererView context={tab.ui3DRenderer} showMenuBar={true} menuItems={menuItems} />
+        <EditorMenu tab={tab} items={menuItems} />
+        <UI3DRendererView context={tab.ui3DRenderer} />
         <UI3DToolPalette tab={tab} />
       </LayoutContainer>
     </LayoutContainerProvider>
@@ -154,7 +156,7 @@ const UI3DToolPalette = function(props: any){
   });
 
   return (
-    <div className="UI3DToolPalette" style={{ marginTop: '25px' }}>
+    <div className="UI3DToolPalette" style={{ marginTop: '8px' }}>
       <ul>
         <li className={`${controlMode == 0 ? 'selected' : ''}`} onClick={(e) => tab.setControlMode(0)}><a title="Face Mode"><i className="fa-solid fa-cube"></i></a></li>
         <li className={`${controlMode == 1 ? 'selected' : ''}`} onClick={(e) => tab.setControlMode(1)}><a title="Vertex Mode"><i className="fa-solid fa-draw-polygon"></i></a></li>
