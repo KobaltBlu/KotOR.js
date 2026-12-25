@@ -208,7 +208,12 @@ export const NCSInspector: React.FC<NCSInspectorProps> = ({
   }, [revealCodeOffset, inspection]);
 
   useEffect(() => {
-    rowRefs.current.get(selectedIndex)?.scrollIntoView({ block: "nearest" });
+    const row = rowRefs.current.get(selectedIndex);
+    row?.scrollIntoView({ block: "nearest" });
+    // The keys follow the selection from row to row.
+    if (row && row !== document.activeElement && row.parentElement?.contains(document.activeElement)) {
+      row.focus({ preventScroll: true });
+    }
   }, [selectedIndex]);
 
   const selectInstruction = useCallback((index: number, partIndex = 0) => {
@@ -242,13 +247,16 @@ export const NCSInspector: React.FC<NCSInspectorProps> = ({
       }
       return;
     }
+    // Enter presses whatever other button has the focus.
+    const onRow = event.target === event.currentTarget
+      || !!(event.target as HTMLElement).closest?.(".ncs-inspector__row");
     if (event.key === "ArrowDown") {
       event.preventDefault();
       selectInstruction(selectedIndex + 1, 0);
     } else if (event.key === "ArrowUp") {
       event.preventDefault();
       selectInstruction(selectedIndex - 1, 0);
-    } else if (event.key === "Enter" && selected?.jumpTarget != null) {
+    } else if (event.key === "Enter" && onRow && selected?.jumpTarget != null) {
       event.preventDefault();
       jumpToCodeOffset(selected.jumpTarget);
     }
@@ -431,6 +439,9 @@ export const NCSInspector: React.FC<NCSInspectorProps> = ({
                 <button
                   key={instruction.codeOffset}
                   type="button"
+                  // One stop for Tab; the arrow keys go from row to row.
+                  tabIndex={instruction.index === selectedIndex ? 0 : -1}
+                  title={instruction.jumpTarget != null ? `Enter goes to ${padHex(instruction.jumpTarget, 8)}` : undefined}
                   ref={(el) => {
                     if (el) rowRefs.current.set(instruction.index, el);
                     else rowRefs.current.delete(instruction.index);

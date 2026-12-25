@@ -1687,6 +1687,7 @@ export class UI3DRenderer extends EventListenerModel {
     this.guiCamera.bottom = this.height / -2;
 
     this.guiCamera.updateProjectionMatrix();
+    this.processEventListener<UI3DRendererEventListenerTypes>('onResize', [this.width, this.height]);
   }
 
   triggerResize(){

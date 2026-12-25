@@ -28,7 +28,8 @@ export interface CreateForgeProjectFromModuleOptions extends CreateForgeProjectO
    * name. Unset keeps the rooms as they are.
    */
   copyRoomsAs?: string;
-  onProgress?: (current: number, total: number, filename: string) => void;
+  /** Told what is being done. Steps that can't be counted have no `total`. */
+  onProgress?: (progress: { step: string; current?: number; total?: number }) => void;
 }
 
 export interface CreateForgeProjectFromModuleResult {
@@ -58,6 +59,7 @@ export async function createForgeProjectFromModule(
   options: CreateForgeProjectFromModuleOptions,
 ): Promise<CreateForgeProjectFromModuleResult> {
   let project: Project;
+  options.onProgress?.({ step: "Creating the project" });
   try {
     project = await createForgeProject(options);
   } catch (e) {
@@ -68,7 +70,7 @@ export async function createForgeProjectFromModule(
     filename: options.filename,
     companions: options.companions,
     overwriteExisting: true,
-    onProgress: options.onProgress,
+    onProgress: (current, total) => options.onProgress?.({ step: "Writing the module's files", current, total }),
   }).catch(async (e) => {
     await discardNewProject();
     throw e;
@@ -91,7 +93,7 @@ export async function createForgeProjectFromModule(
       const copied = await copyProjectModuleRooms(
         imported.entryArea,
         options.copyRoomsAs,
-        (current, total, room) => options.onProgress?.(current, total, `Copying room ${room}`),
+        (current, total, room) => options.onProgress?.({ step: `Copying room ${room}`, current, total }),
       );
       roomCopies = copied.renamed;
       for (const skipped of copied.skipped) warnings.push(`Room not copied: ${skipped}`);
@@ -102,11 +104,13 @@ export async function createForgeProjectFromModule(
   }
 
   project.settings.type = ProjectType.MODULE;
+  options.onProgress?.({ step: "Opening the project" });
   await project.saveSettings();
   await project.open();
   await ProjectFileSystem.initializeProjectExplorer();
 
   if (options.openEditor !== false && project.hasModule()) {
+    options.onProgress?.({ step: "Opening the module editor" });
     try {
       await project.initEditor();
     } catch (e) {

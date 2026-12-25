@@ -168,7 +168,7 @@ export const TabUTIEditor = function(props: BaseTabProps){
                 <input type="text" value={templateResRef} disabled={true} maxLength={16} />
               </FormField>
               <FormField label="Tag" info="Unique identifier (max 32 chars).">
-                <input type="text" value={tag} onChange={onUpdateResRefField(setTag, 'tag')} maxLength={32} />
+                <input type="text" value={tag} onChange={onUpdateCExoStringField(setTag, 'tag')} maxLength={32} />
               </FormField>
               <FormField label="Comment" info="Designer-only notes.">
                 <textarea value={comment} onChange={onUpdateCExoStringField(setComment, 'comment')} rows={2} />

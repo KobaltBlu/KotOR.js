@@ -204,7 +204,7 @@ export const TabUTSEditor = function(props: BaseTabProps){
               />
             </FormField>
             <FormField label="Tag">
-              <input type="text" maxLength={16} value={tag} onChange={onUpdateResRefField(setTag, 'tag')} />
+              <input type="text" maxLength={32} value={tag} onChange={onUpdateCExoStringField(setTag, 'tag')} />
             </FormField>
             <FormField label="Comments">
               <textarea value={comments} onChange={onUpdateCExoStringField(setComments, 'comment')}></textarea>

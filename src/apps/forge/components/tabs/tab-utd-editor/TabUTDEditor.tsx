@@ -185,7 +185,7 @@ export const TabUTDEditor = function(props: BaseTabProps){
                   label="Tag" 
                   info="A unique identifier for this door/trigger. Used by scripts to reference this specific object. Must be unique within the module."
                 >
-                  <input type="text" placeholder="Enter tag" maxLength={32} value={tag} onChange={onUpdateResRefField(setTag, 'tag')} />
+                  <input type="text" placeholder="Enter tag" maxLength={32} value={tag} onChange={onUpdateCExoStringField(setTag, 'tag')} />
                 </FormField>
                 <FormField 
                   label="Door Type" 
@@ -308,7 +308,7 @@ export const TabUTDEditor = function(props: BaseTabProps){
                 label="Key Name" 
                 info="The tag of the key item that can unlock this door/trigger. Must match the tag of an existing item in the module."
               >
-                <input type="text" placeholder="Enter key tag" maxLength={16} value={keyName} onChange={onUpdateResRefField(setKeyName, 'keyName')} />
+                <input type="text" placeholder="Enter key tag" maxLength={32} value={keyName} onChange={onUpdateCExoStringField(setKeyName, 'keyName')} />
               </FormField>
             </tbody>
           </table>

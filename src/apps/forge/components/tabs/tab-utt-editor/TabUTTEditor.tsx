@@ -129,7 +129,7 @@ export const TabUTTEditor = function(props: BaseTabProps){
                 <input type="text" value={templateResRef} onChange={onUpdateResRefField(setTemplateResRef, 'templateResRef')} maxLength={16} />
               </FormField>
               <FormField label="Tag" info="Unique identifier (max 32 chars).">
-                <input type="text" value={tag} onChange={onUpdateResRefField(setTag, 'tag')} maxLength={32} />
+                <input type="text" value={tag} onChange={onUpdateCExoStringField(setTag, 'tag')} maxLength={32} />
               </FormField>
               <FormField label="Comment" info="Designer-only notes stored in blueprint.">
                 <textarea value={comment} onChange={onUpdateCExoStringField(setComment, 'comment')} rows={2} />
@@ -157,7 +157,7 @@ export const TabUTTEditor = function(props: BaseTabProps){
                 <input type="number" min={0} value={loadScreenID} onChange={onUpdateWordField(setLoadScreenID, 'loadScreenID')} />
               </FormField>
               <FormField label="Key Name" info="Optional required key tag for area transitions.">
-                <input type="text" value={keyName} onChange={onUpdateResRefField(setKeyName, 'keyName')} maxLength={32} />
+                <input type="text" value={keyName} onChange={onUpdateCExoStringField(setKeyName, 'keyName')} maxLength={32} />
               </FormField>
               <FormField label="Auto Remove Key" info="Removes key item after transition.">
                 <ForgeCheckbox label="Enabled" value={autoRemoveKey} onChange={onUpdateForgeCheckboxField(setAutoRemoveKey, 'autoRemoveKey')} />

@@ -93,7 +93,7 @@ export const TabUTWEditor = function(props: BaseTabProps){
               label="Tag" 
               info="A unique identifier for this waypoint. Used by scripts to reference this specific object. Must be unique within the module."
             >
-              <input type="text" maxLength={32} value={tag} onChange={onUpdateResRefField(setTag, 'tag')} />
+              <input type="text" maxLength={32} value={tag} onChange={onUpdateCExoStringField(setTag, 'tag')} />
             </FormField>
             <FormField
               label="Linked To" 

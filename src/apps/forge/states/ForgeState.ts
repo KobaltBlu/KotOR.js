@@ -43,7 +43,7 @@ import {
 import { checkGameFolder, GameFolderProblem } from "@core/filesystem/gameFolderCheck";
 import { PathDirectory } from "@core/filesystem/adapters/PathDirectory";
 import { kotorGameFromKey } from "@core/filesystem/gameDetection";
-import { getSessionSettings, openTabsOfGame, shouldRestoreOpenTabs, withOpenTabsOfGame } from "@apps/forge/settings/forgeSessionSettings";
+import { getSessionSettings, entriesOfGame, shouldRestoreOpenTabs, withEntriesOfGame } from "@apps/forge/settings/forgeSessionSettings";
 import { forgeAudioSettings } from "@apps/forge/settings/forgeEditorsSettings";
 
 /** Recent files kept; older ones drop off. */
@@ -59,7 +59,10 @@ export class ForgeState {
   static projectExplorerTab: TabProjectExplorerState = new TabProjectExplorerState();
   static resourceExplorerTab: TabResourceExplorerState = new TabResourceExplorerState();
 
+  /** Of the game that is running. */
   static recentFiles: EditorFile[] = [];
+  /** Until then the kept list must not be replaced by the empty one above. */
+  static #recentFilesRead = false;
   static recentProjects: RecentProject[] = [];
   static explorerPaneOpen: boolean = true;
   static hasGameData: boolean = false;
@@ -351,6 +354,7 @@ export class ForgeState {
         });
 
         ForgeState.recentFiles = ForgeState.getRecentFiles();
+        ForgeState.#recentFilesRead = true;
         ForgeState.recentProjects = ForgeState.getRecentProjects();
         
         if(KotOR.ApplicationProfile.ENV == KotOR.ApplicationEnvironment.BROWSER){
@@ -392,7 +396,7 @@ export class ForgeState {
             const { restored, others } = await ForgeState.recovery.offer();
             const isOf = (t: TabStoreState) => (copy: RecoveryCopy) => copy.id === t.copy
               || (!!copy.file.path && copy.file.path === t.file?.path && copy.tabType === t.type);
-            const tabStates: TabStoreState[] = openTabsOfGame<TabStoreState>(KotOR.ConfigClient.get('open_tabs', []), KotOR.ApplicationProfile.GameKey)
+            const tabStates: TabStoreState[] = entriesOfGame<TabStoreState>(KotOR.ConfigClient.get('open_tabs', []), KotOR.ApplicationProfile.GameKey)
               // Module editor is project-scoped and must not be restored without a project.
               .filter((t) => t?.type !== 'TabModuleEditorState')
               // Nor are project files: no project is open at launch, so they would open empty.
@@ -578,17 +582,19 @@ export class ForgeState {
   }
 
   static getRecentFiles(): EditorFile[] {
-    if(Array.isArray(KotOR.ConfigClient.options.recent_files)){
+    return entriesOfGame<any>(KotOR.ConfigClient.options.recent_files, KotOR.ApplicationProfile.GameKey)
+      .slice(0, MAX_RECENT_FILES)
       // Entries saved by earlier versions hold whole files; toRecentEntry drops them.
-      KotOR.ConfigClient.options.recent_files = KotOR.ConfigClient.options.recent_files
-        .slice(0, MAX_RECENT_FILES)
-        .map( (file: any) => {
-          return EditorFile.revive({ ...file, trackRecent: false }).toRecentEntry();
-        });
-    }else{
-      KotOR.ConfigClient.options.recent_files = [];
-    }
-    return KotOR.ConfigClient.options.recent_files as EditorFile[];
+      .map((file) => EditorFile.revive({ ...file, trackRecent: false }).toRecentEntry());
+  }
+
+  /** The list as it is kept, with the other game's. Both games have files of the same names. */
+  static #storeRecentFiles(): void {
+    KotOR.ConfigClient.options.recent_files = withEntriesOfGame(
+      KotOR.ConfigClient.options.recent_files,
+      ForgeState.recentFiles.map((file) => file.toStored()),
+      KotOR.ApplicationProfile.GameKey,
+    );
   }
 
   static addRecentFile(file: EditorFile){
@@ -637,7 +643,6 @@ export class ForgeState {
 
   static clearRecentFiles(){
     ForgeState.recentFiles.splice(0, ForgeState.recentFiles.length);
-    KotOR.ConfigClient.options.recent_files = ForgeState.recentFiles;
     this.processEventListener('onRecentFilesUpdated', []);
     this.saveState();
   }
@@ -821,6 +826,7 @@ export class ForgeState {
       ForgeState.#saveTimer = undefined;
     }
     try{
+      if(ForgeState.#recentFilesRead) ForgeState.#storeRecentFiles();
       KotOR.ConfigClient.save(null as any, true); //Save the configuration silently
     }catch(e){
       console.error(e);
@@ -973,7 +979,7 @@ export class ForgeState {
           copy: ForgeState.recovery.idOf(state),
         };
       });
-      KotOR.ConfigClient.options.open_tabs = withOpenTabsOfGame(KotOR.ConfigClient.options.open_tabs, states, KotOR.ApplicationProfile.GameKey);
+      KotOR.ConfigClient.options.open_tabs = withEntriesOfGame(KotOR.ConfigClient.options.open_tabs, states, KotOR.ApplicationProfile.GameKey);
       ForgeState.saveState();
     }catch(e){
       console.error(e);

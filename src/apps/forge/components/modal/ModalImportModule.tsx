@@ -8,8 +8,9 @@
 
 import { askConfirm, notifyError } from "@apps/forge/messages/ForgeMessages";
 import React, { useEffect, useState } from "react";
+import { CreateProgress, type CreateStep } from "@apps/forge/components/modal/CreateProgress";
 import { BaseModalProps } from "@apps/forge/interfaces/modal/BaseModalProps";
-import { ForgeButton, ForgeDialog, ForgeInput, ForgeInputGroup, ForgeProgress } from "@apps/forge/components/ui";
+import { ForgeButton, ForgeDialog, ForgeInput, ForgeInputGroup } from "@apps/forge/components/ui";
 import { ProjectType } from "@apps/forge/enum/ProjectType";
 import { importModuleArchive } from "@apps/forge/helpers/importModuleArchive";
 import { ModuleArchivePicker, type PickedModule } from "@apps/forge/components/modal/ModuleArchivePicker";
@@ -30,7 +31,7 @@ export const ModalImportModule = (props: BaseModalProps) => {
   const effectiveRoomPrefix = roomNamePrefix(roomPrefix || ForgeState.project?.settings?.name || "");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const [progress, setProgress] = useState<{ current: number; total: number; filename: string }>();
+  const [progress, setProgress] = useState<CreateStep>();
 
   useEffect(() => {
     const onHide = () => setShow(false);
@@ -76,7 +77,7 @@ export const ModalImportModule = (props: BaseModalProps) => {
           filename: picked.name,
           companions: picked.companions.filter((item) => item.include).map((item) => item.buffer),
           overwriteExisting,
-          onProgress: (current, total, filename) => setProgress({ current, total, filename }),
+          onProgress: (current, total) => setProgress({ step: "Writing the module's files", current, total }),
         });
         if (result.needsOverwrite) {
           const ok = await askConfirm({
@@ -101,7 +102,7 @@ export const ModalImportModule = (props: BaseModalProps) => {
             const copied = await copyProjectModuleRooms(
               result.entryArea,
               effectiveRoomPrefix,
-              (current, total, room) => setProgress({ current, total, filename: `Copying room ${room}` }),
+              (current, total, room) => setProgress({ step: `Copying room ${room}`, current, total }),
             );
             for (const skipped of copied.skipped) warnings.push(`Room not copied: ${skipped}`);
           } catch (e) {
@@ -109,6 +110,7 @@ export const ModalImportModule = (props: BaseModalProps) => {
             warnings.push(`The rooms couldn't be copied: ${e instanceof Error ? e.message : String(e)}`);
           }
         }
+        setProgress({ step: "Opening the module" });
         await applyToProject();
         if (warnings.length) {
           notifyError(warnings.join("\n"));
@@ -172,13 +174,7 @@ export const ModalImportModule = (props: BaseModalProps) => {
             <ForgeInputGroup.Text>{`e.g. ${picked?.preview.entryArea || "m01aa"}_01a → ${effectiveRoomPrefix}_01a`}</ForgeInputGroup.Text>
           </ForgeInputGroup>
         ) : null}
-        {progress ? (
-          <ForgeProgress
-            value={progress.total ? (progress.current / progress.total) * 100 : 0}
-            label={`${progress.current} / ${progress.total} ${progress.filename}`}
-            animated
-          />
-        ) : null}
+        <CreateProgress progress={progress} />
         {error ? <p role="alert" style={{ color: "var(--forge-danger)" }}>{error}</p> : null}
       </ForgeDialog.Body>
       <ForgeDialog.Footer>

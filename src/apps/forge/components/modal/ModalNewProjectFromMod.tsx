@@ -8,13 +8,13 @@
 
 import { notifyError } from "@apps/forge/messages/ForgeMessages";
 import React, { useEffect, useState } from "react";
+import { CreateProgress, type CreateStep } from "@apps/forge/components/modal/CreateProgress";
 import { BaseModalProps } from "@apps/forge/interfaces/modal/BaseModalProps";
 import {
   ForgeButton,
   ForgeDialog,
   ForgeInput,
   ForgeInputGroup,
-  ForgeProgress,
   ForgeSelect,
 } from "@apps/forge/components/ui";
 import * as KotOR from "@apps/forge/KotOR";
@@ -63,7 +63,7 @@ export const ModalNewProjectFromMod = (props: BaseModalProps) => {
   const effectiveRoomPrefix = roomNamePrefix(roomPrefix || projectName);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const [progress, setProgress] = useState<{ current: number; total: number; filename: string }>();
+  const [progress, setProgress] = useState<CreateStep>();
 
   useEffect(() => {
     const onHide = () => setShow(false);
@@ -132,7 +132,7 @@ export const ModalNewProjectFromMod = (props: BaseModalProps) => {
         companions: picked.companions.filter((item) => item.include).map((item) => item.buffer),
         openEditor: openEditorAfter,
         copyRoomsAs: copyRooms ? effectiveRoomPrefix : undefined,
-        onProgress: (current, total, filename) => setProgress({ current, total, filename }),
+        onProgress: setProgress,
       });
       if (!result.ok) {
         setError(result.reason || "Failed to create project from module.");
@@ -252,13 +252,7 @@ export const ModalNewProjectFromMod = (props: BaseModalProps) => {
           </ForgeInputGroup>
         ) : null}
 
-        {progress ? (
-          <ForgeProgress
-            value={progress.total ? (progress.current / progress.total) * 100 : 0}
-            label={`${progress.current} / ${progress.total} ${progress.filename}`}
-            animated
-          />
-        ) : null}
+        <CreateProgress progress={progress} />
         {error ? <p role="alert" style={{ color: "var(--forge-danger)" }}>{error}</p> : null}
       </ForgeDialog.Body>
 

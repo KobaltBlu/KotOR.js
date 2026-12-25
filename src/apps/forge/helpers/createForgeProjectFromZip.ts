@@ -19,8 +19,8 @@ import { DeepObject } from "@core/utility/DeepObject";
 
 export interface CreateForgeProjectFromZipOptions extends CreateForgeProjectOptions {
   buffer: Uint8Array;
-  /** Optional override applied after materialize (name already used for virtual folder). */
-  onProgress?: (current: number, total: number, filename: string) => void;
+  /** Told what is being done. Steps that can't be counted have no `total`. */
+  onProgress?: (progress: { step: string; current?: number; total?: number }) => void;
 }
 
 export interface CreateForgeProjectFromZipResult {
@@ -48,6 +48,7 @@ export async function createForgeProjectFromZip(
   }
 
   let project: Project;
+  options.onProgress?.({ step: "Creating the project" });
   try {
     project = await createForgeProject(options);
   } catch (e) {
@@ -57,7 +58,7 @@ export async function createForgeProjectFromZip(
     files: inspected.files,
     writeFile: (rel, data) => ProjectFileSystem.writeFile(rel, data),
     mkdir: (rel, opts) => ProjectFileSystem.mkdir(rel, { recursive: !!opts?.recursive }),
-    onProgress: options.onProgress,
+    onProgress: (current, total) => options.onProgress?.({ step: "Writing the project's files", current, total }),
   }).catch(async (e) => {
     await discardNewProject();
     throw e;
@@ -84,6 +85,7 @@ export async function createForgeProjectFromZip(
   if (project.settings.module_editor) {
     project.settings.module_editor.open = false;
   }
+  options.onProgress?.({ step: "Opening the project" });
   await project.saveSettings();
   await project.open();
   await ProjectFileSystem.initializeProjectExplorer();

@@ -207,7 +207,7 @@ export const TabUTPEditor = function(props: BaseTabProps){
                 <CExoLocStringEditor value={locName} onChange={onUpdateCExoLocStringField(setLocName, 'locName')} />
               </FormField>
               <FormField label="Tag" info="A unique identifier for this placeable. Used by scripts to reference this specific object. Must be unique within the module.">
-                <input type="text" maxLength={16} value={tag} onChange={onUpdateResRefField(setTag, 'tag')} />
+                <input type="text" maxLength={32} value={tag} onChange={onUpdateCExoStringField(setTag, 'tag')} />
               </FormField>
               <FormField label="Appearance" info="The appearance of the placeable. This is the model that will be used to display the placeable in-game.">
                 <ForgeTwoDAIndexField
@@ -307,7 +307,7 @@ export const TabUTPEditor = function(props: BaseTabProps){
               </tr>
               <tr>
                 <td><label>Key Name</label></td>
-                <td><input aria-label="Key Name" type="text" maxLength={16} value={keyName} onChange={onUpdateResRefField(setKeyName, 'keyName')} /></td>
+                <td><input aria-label="Key Name" type="text" maxLength={32} value={keyName} onChange={onUpdateCExoStringField(setKeyName, 'keyName')} /></td>
               </tr>
             </tbody>
           </table>

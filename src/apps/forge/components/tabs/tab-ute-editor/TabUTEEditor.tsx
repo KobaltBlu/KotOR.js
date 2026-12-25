@@ -173,7 +173,7 @@ export const TabUTEEditor = function(props: BaseTabProps){
                 label="Tag"
                 info="A unique identifier for this encounter. Used by scripts to reference this specific object."
               >
-                <input type="text" maxLength={32} value={tag} onChange={onUpdateResRefField(setTag, 'tag')} className="tab-ute-editor__input" />
+                <input type="text" maxLength={32} value={tag} onChange={onUpdateCExoStringField(setTag, 'tag')} className="tab-ute-editor__input" />
               </FormField>
               <FormField
                 label="Difficulty"

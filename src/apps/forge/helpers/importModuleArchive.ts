@@ -362,8 +362,8 @@ export async function importModuleArchive(
   const files = [...new Map(merged.map((entry) => [entry.filename.toLowerCase(), entry])).values()];
   for (let i = 0; i < files.length; i += WRITES_AT_ONCE) {
     const some = files.slice(i, i + WRITES_AT_ONCE);
-    options.onProgress?.(i + some.length, files.length, some[some.length - 1].filename);
     const saved = await Promise.all(some.map((entry) => writeFile(entry.filename, entry.data)));
+    options.onProgress?.(i + some.length, files.length, some[some.length - 1].filename);
     written.push(...some.filter((_, at) => saved[at]).map((entry) => entry.filename));
   }
 

@@ -1,3 +1,4 @@
+import { headViewDistance } from "@apps/forge/helpers/headViewDistance";
 import React from "react";
 import { TabState, TabStateEventListenerTypes, TabStateEventListeners } from "@apps/forge/states/tabs/TabState";
 import BaseTabStateOptions from "@apps/forge/interfaces/BaseTabStateOptions";
@@ -148,6 +149,7 @@ export class TabLIPEditorState extends TabState {
     this.ui3DRenderer = new UI3DRenderer();
     this.ui3DRenderer.scene.add(this.head_hook);
     this.ui3DRenderer.addEventListener('onBeforeRender', this.animate.bind(this));
+    this.ui3DRenderer.addEventListener('onResize', this.refitHead);
 
     this.ui3DRenderer.sceneGraphManager.parentNodes.push(this.keyframesSceneGraphNode);
     this.ui3DRenderer.sceneGraphManager.rebuild();
@@ -173,9 +175,6 @@ export class TabLIPEditorState extends TabState {
   show(): void {
     super.show();
     this.ui3DRenderer.enabled = true;
-
-    this.ui3DRenderer.camera.position.set(0.0, 0.5, 0.1);
-    this.ui3DRenderer.camera.lookAt(0, 0, 0);
 
     // Ensure persisted preview head is present when tab is shown,
     // even if openFile has not completed yet.
@@ -341,6 +340,7 @@ export class TabLIPEditorState extends TabState {
           this.head = model;
           this.head_hook.add(this.head);
           this.box3.setFromObject(this.head);
+          this.frameHead();
 
           this.head.playAnimation('tlknorm', true);
 
@@ -568,22 +568,30 @@ export class TabLIPEditorState extends TabState {
     if (this.file) this.file.unsaved_changes = true;
   }
 
+  /** Put the head in the middle of the view and move back until it fits, with a little room around it. */
+  private frameHead = (): void => {
+    if(!this.head || this.box3.isEmpty()) return;
+    const { camera, orbitControls } = this.ui3DRenderer;
+    const center = this.box3.getCenter(new Vector3());
+    const size = this.box3.getSize(new Vector3());
+    this.head.position.set(-center.x, -center.y, -center.z);
+    camera.position.set(0, headViewDistance(size, camera.fov, camera.aspect), 0);
+    camera.lookAt(0, 0, 0);
+    orbitControls?.target.set(0, 0, 0);
+    this.framedFrom.copy(camera.position);
+  };
+
+  private framedFrom = new Vector3();
+
+  /** Fit the head again when the view changes shape, unless it was turned or zoomed by hand. */
+  private refitHead = (): void => {
+    if(this.ui3DRenderer.camera.position.distanceTo(this.framedFrom) < 1e-4) this.frameHead();
+  };
+
   animate(delta: number = 0){
     delta *= this.playbackRate;
     if(this.head){
       this.head.update(delta);
-
-      if(this.ui3DRenderer){
-        let center: Vector3 = new Vector3;
-        this.box3.getCenter(center);
-        let size: Vector3 = new Vector3;
-        this.box3.getSize(size);
-        //Center the object to 0
-        this.head.position.set(-center.x, -center.y, -center.z);
-        this.ui3DRenderer.camera.position.z = 0;
-        this.ui3DRenderer.camera.position.y = size.x + size.y + size.z;
-        this.ui3DRenderer.camera.lookAt(new Vector3)
-      }
     }
 
     if(this.lip instanceof KotOR.LIPObject && this.head instanceof KotOR.GpuOdysseyModel){
@@ -873,6 +881,7 @@ export class TabLIPEditorState extends TabState {
   destroy(): void {
     super.destroy();
     this.ui3DRenderer.removeEventListener('onBeforeRender', this.animate);
+    this.ui3DRenderer.removeEventListener('onResize', this.refitHead);
     this.ui3DRenderer.destroy();
   }
 
