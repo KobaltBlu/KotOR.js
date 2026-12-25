@@ -3,6 +3,7 @@ import { GFFField } from '@core/resource/GFFField';
 import { GFFObject } from '@core/resource/GFFObject';
 import { CExoLocString } from '@core/resource/CExoLocString';
 import { ScriptHook } from '@core/enums/module/ScriptHook';
+import { getDefaultRuntimeContext } from '@engine/runtime/context';
 import type { Trigger } from '@engine/module/Trigger';
 import type { DeserializeContext, GameObjectSerializer, SerializeContext } from '@engine/module/serialization/types';
 import { gffRootOf } from '@engine/module/serialization/types';
@@ -47,7 +48,8 @@ const TRIGGER_SCRIPT_KEYS = [
 /**
  * Trigger GIT/UTT serializer.
  * Geometry uses PointX/Y/Z. Scripts use ScriptHook field labels.
- * Save omits TrapDetectDC / TrapDisarmDC / TrapFlag (UTT-only).
+ * Save omits TrapDetectDC / TrapDisarmDC / TrapFlag (UTT-only); a mine's DCs
+ * come from traps.2da on every load.
  */
 export class TriggerSerializer implements GameObjectSerializer<Trigger, GFFObject, GFFObject> {
   deserialize(target: Trigger, source: GFFObject, context?: DeserializeContext): void {
@@ -101,10 +103,12 @@ export class TriggerSerializer implements GameObjectSerializer<Trigger, GFFObjec
     if (root.hasField('TrapDetectable')) target.trapDetectable = readBoolByte(root, 'TrapDetectable');
     if (root.hasField('TrapDisarmable')) target.trapDisarmable = readBoolByte(root, 'TrapDisarmable');
     if (root.hasField('TrapOneShot')) target.trapOneShot = readBoolByte(root, 'TrapOneShot');
-    if (root.hasField('TrapDetectDC')) target.trapDetectDC = readByte(root, 'TrapDetectDC');
-    if (root.hasField('TrapDisarmDC')) target.trapDisarmDC = readByte(root, 'TrapDisarmDC');
+    if (root.hasField('OwnerDemolitionsSkill')) target.ownerDemolitions = readInt(root, 'OwnerDemolitionsSkill');
     if (root.hasField('TrapFlag')) target.trapFlag = readBoolByte(root, 'TrapFlag');
-    if (root.hasField('TrapType')) target.trapType = readByte(root, 'TrapType');
+    if (root.hasField('TrapType')) {
+      target.trapType = readByte(root, 'TrapType');
+      target.trapFromFile = true;
+    }
     if (root.hasField('Type')) target.type = readInt(root, 'Type');
 
     PositionOrientationTransform.deserialize(target, root);
@@ -117,7 +121,7 @@ export class TriggerSerializer implements GameObjectSerializer<Trigger, GFFObjec
 
   }
 
-  serialize(source: Trigger, _context?: SerializeContext): GFFObject {
+  serialize(source: Trigger, context?: SerializeContext): GFFObject {
     const gff = new GFFObject();
     gff.FileType = 'UTT ';
     gff.RootNode.type = 1;
@@ -171,6 +175,9 @@ export class TriggerSerializer implements GameObjectSerializer<Trigger, GFFObjec
       source.transitionDestin instanceof CExoLocString ? source.transitionDestin : new CExoLocString(),
     );
     // SaveTrigger omits TrapDetectDC / TrapDisarmDC / TrapFlag (UTT-only)
+    if ((context?.gameKey ?? getDefaultRuntimeContext().getGameKey()) === 'k2') {
+      addInt(gff.RootNode, 'OwnerDemolitionsSkill', Math.max(0, source.ownerDemolitions | 0));
+    }
     addByte(gff.RootNode, 'TrapDetectable', source.trapDetectable);
     addByte(gff.RootNode, 'TrapDisarmable', source.trapDisarmable);
     addByte(gff.RootNode, 'TrapOneShot', source.trapOneShot);

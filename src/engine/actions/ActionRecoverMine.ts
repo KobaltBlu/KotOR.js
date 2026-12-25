@@ -92,7 +92,7 @@ export class ActionRecoverMine extends Action {
       return ActionStatus.FAILED;
     }
 
-    const check = resolveMineSkillCheck(this.owner, this.target);
+    const check = resolveMineSkillCheck(this.owner, this.target, { recover: true });
     if(check.result === MineSkillResult.FAIL_TRIGGER){
       signalTrapTriggered(this.target, this.owner);
       stopBar();

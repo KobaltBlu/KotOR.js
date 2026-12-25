@@ -124,7 +124,7 @@ export class ActionSetMine extends Action {
         continue;
       }
 
-      const check = resolveMineSetCheck(this.owner, property.subType | 0);
+      const check = resolveMineSetCheck(this.owner, property.subType | 0, hasTarget);
       if(check.result === MineSkillResult.FAIL){
         stopBar();
         return ActionStatus.FAILED;
