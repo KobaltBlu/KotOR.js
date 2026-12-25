@@ -44,6 +44,11 @@ function normalizeRel(filepath: string): string {
   return String(filepath || "").replace(/\\/g, "/").replace(/^\.\//, "").replace(/^\/+/, "");
 }
 
+/** Whether a path would leave the folder it is written under, or name another drive. */
+function leavesProject(rel: string): boolean {
+  return rel.includes(":") || rel.split("/").includes("..");
+}
+
 function sanitizeZipBasename(name?: string): string {
   const raw = String(name || "project").trim() || "project";
   const cleaned = raw.replace(/[<>:"/\\|?*\x00-\x1f]/g, "_").replace(/\s+/g, "_").slice(0, 64);
@@ -193,6 +198,11 @@ export function inspectProjectZip(buffer: Uint8Array): InspectProjectZipResult {
     return { ok: false, reason: "The archive's .forge/settings.json can't be read." };
   }
 
+  const outside = keys.find((key) => leavesProject(normalizeRel(key)));
+  if (outside !== undefined) {
+    return { ok: false, reason: `This ZIP was not opened: it has a file that would be written outside the project (${outside}).` };
+  }
+
   const prefix = found.prefix;
   const files: Record<string, Uint8Array> = {};
   for (let i = 0; i < keys.length; i++) {
@@ -248,6 +258,10 @@ export async function materializeProjectZip(
   const entries = Object.keys(options.files || {});
   if (!entries.length) {
     return { ok: false, reason: "ZIP contained no files to write.", written: 0 };
+  }
+  const outside = entries.find((entry) => leavesProject(normalizeRel(entry)));
+  if (outside !== undefined) {
+    return { ok: false, reason: `${outside} is outside the project.`, written: 0 };
   }
 
   const dirs = new Set<string>();

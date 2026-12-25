@@ -307,6 +307,11 @@ async function defaultWriteFile(path: string, data: Uint8Array): Promise<boolean
   return ProjectFileSystem.writeFile(path, data);
 }
 
+function notWrittenReason(failed: string[], total: number): string {
+  const named = failed.slice(0, 3).join(", ") + (failed.length > 3 ? ` and ${failed.length - 3} more` : "");
+  return `${failed.length} of the module's ${total} files could not be written to the project: ${named}. Check that the disk has room and that no other program has them open, then import again.`;
+}
+
 export async function importModuleArchive(
   options: ImportModuleArchiveOptions,
 ): Promise<ImportModuleArchiveResult> {
@@ -362,13 +367,23 @@ export async function importModuleArchive(
   const files = [...new Map(merged.map((entry) => [entry.filename.toLowerCase(), entry])).values()];
   for (let i = 0; i < files.length; i += WRITES_AT_ONCE) {
     const some = files.slice(i, i + WRITES_AT_ONCE);
-    const saved = await Promise.all(some.map((entry) => writeFile(entry.filename, entry.data)));
+    const saved = await Promise.all(some.map(async (entry) => {
+      try {
+        return await writeFile(entry.filename, entry.data);
+      } catch (e) {
+        console.error("importModuleArchive: could not write", entry.filename, e);
+        return false;
+      }
+    }));
     options.onProgress?.(i + some.length, files.length, some[some.length - 1].filename);
     written.push(...some.filter((_, at) => saved[at]).map((entry) => entry.filename));
   }
 
+  const done = new Set(written);
+  const failed = files.map((entry) => entry.filename).filter((name) => !done.has(name));
   return {
-    ok: true,
+    ok: !failed.length,
+    reason: failed.length ? notWrittenReason(failed, files.length) : undefined,
     written,
     hasModuleIfo: !!ifo || projectHasIfo,
     entryArea,
