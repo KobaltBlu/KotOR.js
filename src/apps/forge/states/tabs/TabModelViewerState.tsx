@@ -1811,13 +1811,14 @@ export class TabModelViewerState extends TabState {
         const mdlPath = result.filePath.replace(/\\/g, '/');
         await this.followFilename(mdlPath);
         const files = this.writeModelFiles();
+        const edits = file.edits;
         await fs.promises.writeFile(mdlPath, files.mdl);
         let mdxPath: string | undefined;
         if (files.mdx) {
           mdxPath = mdlPath.replace(/\.mdl$/i, '') + '.mdx';
           await fs.promises.writeFile(mdxPath, files.mdx);
         }
-        this.adoptSavedFile(file, { path: mdlPath, path2: mdxPath, files });
+        this.adoptSavedFile(file, { path: mdlPath, path2: mdxPath, files, edits });
         return true;
       }
 
@@ -1830,6 +1831,7 @@ export class TabModelViewerState extends TabState {
       });
       await this.followFilename(handle.name);
       const files = this.writeModelFiles();
+      const edits = file.edits;
       await TabModelViewerState.writeHandle(handle, files.mdl);
       let handle2: FileSystemFileHandle | undefined;
       if (files.mdx) {
@@ -1839,10 +1841,13 @@ export class TabModelViewerState extends TabState {
         });
         await TabModelViewerState.writeHandle(handle2, files.mdx);
       }
-      this.adoptSavedFile(file, { path: EditorFile.referenceURIForSystemVirtualName(handle.name), handle, handle2, files });
+      this.adoptSavedFile(file, { path: EditorFile.referenceURIForSystemVirtualName(handle.name), handle, handle2, files, edits });
       return true;
     } catch (e: any) {
-      if (e?.name !== 'AbortError') console.error('TabModelViewerState.saveAs', e);
+      if (e?.name !== 'AbortError') {
+        console.error('TabModelViewerState.saveAs', e);
+        notifyError(`"${this.tabName}" was not saved: ${e?.message || e}`);
+      }
       return false;
     }
   }
@@ -1856,7 +1861,7 @@ export class TabModelViewerState extends TabState {
   /** Point the tab's file at where the model was just saved. */
   private adoptSavedFile(
     file: EditorFile,
-    saved: { path: string; path2?: string; handle?: FileSystemFileHandle; handle2?: FileSystemFileHandle; files: { mdl: Uint8Array; mdx?: Uint8Array } },
+    saved: { path: string; path2?: string; handle?: FileSystemFileHandle; handle2?: FileSystemFileHandle; files: { mdl: Uint8Array; mdx?: Uint8Array }; edits: number },
   ): void {
     if (file.getPath()) ForgeState.addRecentFile(file);
     file.retarget({
@@ -1866,6 +1871,7 @@ export class TabModelViewerState extends TabState {
       handle2: saved.handle2,
       buffer: saved.files.mdl,
       buffer2: saved.files.mdx,
+      edits: saved.edits,
     });
     this.mdl = saved.files.mdl;
     this.mdx = saved.files.mdx ?? new Uint8Array(0);

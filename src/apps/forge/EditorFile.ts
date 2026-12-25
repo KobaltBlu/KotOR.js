@@ -74,6 +74,8 @@ export class EditorFile extends EventListenerModel {
 
   /** The bytes as last read or written, to tell them from edits an editor put in `buffer`. */
   #syncedBuffer?: Uint8Array;
+  /** Counts edits, so a save can tell whether more were made while it was writing. */
+  #edits: number = 0;
 
   /** Told of every edit and save, whichever tab the file is in. */
   static onChanged?: (file: EditorFile) => void;
@@ -83,6 +85,7 @@ export class EditorFile extends EventListenerModel {
   };
 
   set unsaved_changes(value){
+    if(value) this.#edits++;
     this._unsaved_changes = !!value;
     this.processEventListener<EditorFileEventListenerTypes>('onSaveStateChanged', [this]);
     EditorFile.onChanged?.(this);
@@ -205,6 +208,16 @@ export class EditorFile extends EventListenerModel {
     );
   }
 
+  /** Where the edits stand now. Take it before writing, and give it to `markSaved` after. */
+  get edits(): number {
+    return this.#edits;
+  }
+
+  /** The state as of `edits` has been written. Anything edited since is still unsaved. */
+  markSaved(edits: number): void {
+    if(edits === this.#edits) this.unsaved_changes = false;
+  }
+
   /** True when `buffer` holds edits that are not saved anywhere else. */
   bufferHoldsEdits(): boolean {
     return !!this.unsaved_changes && !!this.buffer?.length && this.buffer !== this.#syncedBuffer;
@@ -249,7 +262,7 @@ export class EditorFile extends EventListenerModel {
   /**
    * Point this file at where it was just saved. Everything about where it came
    * from (an archive, the game or project folder) is dropped, so the next save
-   * goes to the new place.
+   * goes to the new place. `edits` is where they stood when `buffer` was made.
    */
   retarget(saved: {
     path: string;
@@ -258,8 +271,10 @@ export class EditorFile extends EventListenerModel {
     handle2?: FileSystemFileHandle;
     buffer: Uint8Array;
     buffer2?: Uint8Array;
+    edits?: number;
   }): void {
     const ext = this.ext;
+    const edited = saved.edits !== undefined && saved.edits !== this.#edits;
     this.archive_path = undefined;
     this.archive_path2 = undefined;
     this.useGameFileSystem = false;
@@ -273,10 +288,10 @@ export class EditorFile extends EventListenerModel {
     this.reskey = undefined;
     this.setPath(saved.path);
     if(!this.ext) this.ext = ext;
-    this.buffer = saved.buffer;
+    if(!edited) this.buffer = saved.buffer;
     this.buffer2 = saved.buffer2;
     this.#syncedBuffer = saved.buffer;
-    this.unsaved_changes = false;
+    this.unsaved_changes = edited;
   }
 
   /** Whether saving can write it back where it came from: not out of an archive, and not new. */
@@ -1073,11 +1088,13 @@ export class EditorFile extends EventListenerModel {
    * Archives and untitled files return false so the caller can Save As.
    */
   async writeBuffer(data: Uint8Array): Promise<boolean> {
+    const edits = this.#edits;
     const ok = await this.writeTo(this.path, this.handle, data);
     if(ok){
-      this.buffer = data;
+      // An editor may have put newer edits in `buffer` meanwhile.
+      if(edits === this.#edits) this.buffer = data;
       this.#syncedBuffer = data;
-      this.unsaved_changes = false;
+      this.markSaved(edits);
       EditorFile.notifyWritten(this);
     }
     return ok;

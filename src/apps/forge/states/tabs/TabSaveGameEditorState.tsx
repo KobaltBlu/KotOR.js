@@ -7,6 +7,7 @@ import {
   SaveGameDocument,
   SaveGameDocumentSnapshot,
 } from "@apps/forge/savegame/SaveGameDocument";
+import { notifyError } from "@apps/forge/messages/ForgeMessages";
 import { ResourceTypes } from "@core/resource/ResourceTypes";
 
 export class TabSaveGameEditorState extends TabState {
@@ -128,10 +129,16 @@ export class TabSaveGameEditorState extends TabState {
     class TabPackedModuleGFFEditorState extends TabGFFEditorState {
       async save(): Promise<boolean> {
         const exported = await this.getExportBuffer();
-        const ok = await writeBack(exported);
-        if (ok && this.file instanceof EditorFile) {
-          this.file.buffer = exported;
-          this.file.unsaved_changes = false;
+        const edits = this.file.edits;
+        const ok = await writeBack(exported).catch((e): boolean => {
+          console.error("TabPackedModuleGFFEditorState.save", e);
+          return false;
+        });
+        if (ok) {
+          if (edits === this.file.edits) this.file.buffer = exported;
+          this.file.markSaved(edits);
+        } else {
+          notifyError(`${this.file.getFilename()} was not saved: the savegame it came from could not be written.`);
         }
         return ok;
       }
@@ -148,12 +155,15 @@ export class TabSaveGameEditorState extends TabState {
     if (!this.document) {
       return false;
     }
-    const ok = await this.document.write();
-    if (ok && this.file instanceof EditorFile) {
-      this.file.unsaved_changes = false;
-    }
-    if (!ok) {
-      console.error("TabSaveGameEditorState.save: failed to write save folder files");
+    const edits = this.file.edits;
+    const ok = await this.document.write().catch((e): boolean => {
+      console.error("TabSaveGameEditorState.save", e);
+      return false;
+    });
+    if (ok) {
+      this.file.markSaved(edits);
+    } else {
+      notifyError(`${this.tabName} was not saved: its files could not all be written. The save's folder may be read-only or open in another program.`);
     }
     return ok;
   }

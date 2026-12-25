@@ -555,6 +555,8 @@ export class TabState extends EventListenerModel {
         return false;
       }
       if(this.isDestroyed) return true;
+      // Edited again while it was being saved: closing now would lose that.
+      if(answer === "save" && this.file?.unsaved_changes) return false;
     }
     this.visible = false;
     this.clearStatusBarItems();
@@ -687,8 +689,9 @@ export class TabState extends EventListenerModel {
         }
         const pathInfo = pathParse(savePath.filePath);
         const saveBuffer = await this.getExportBuffer(pathInfo.name, pathInfo.ext);
+        const edits = currentFile.edits;
         await fs.promises.writeFile(savePath.filePath, saveBuffer);
-        this.adoptSavedAs(currentFile, savePath.filePath, saveBuffer);
+        this.adoptSavedAs(currentFile, savePath.filePath, saveBuffer, edits);
         return true;
       }
 
@@ -701,6 +704,7 @@ export class TabState extends EventListenerModel {
       }
       const pathInfo = pathParse(newHandle.name);
       const saveBuffer = await this.getExportBuffer(pathInfo.name, pathInfo.ext);
+      const edits = currentFile.edits;
       const ws: FileSystemWritableFileStream = await newHandle.createWritable();
       await ws.write(saveBuffer as any || new Uint8Array(0) as any);
       await ws.close();
@@ -708,6 +712,7 @@ export class TabState extends EventListenerModel {
         currentFile,
         EditorFile.referenceURIForSystemVirtualName(newHandle.name),
         saveBuffer,
+        edits,
         newHandle,
       );
       return true;
@@ -722,11 +727,11 @@ export class TabState extends EventListenerModel {
   }
 
   /** The tab now edits the file it was just saved as; the original stays in recent files. */
-  private adoptSavedAs(file: EditorFile, path: string, buffer: Uint8Array, handle?: FileSystemFileHandle): void {
+  private adoptSavedAs(file: EditorFile, path: string, buffer: Uint8Array, edits: number, handle?: FileSystemFileHandle): void {
     if(file.getPath()){
       ForgeState.addRecentFile(file);
     }
-    file.retarget({ path, handle, buffer });
+    file.retarget({ path, handle, buffer, edits });
     this.editorFileUpdated();
   }
 

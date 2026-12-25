@@ -4554,6 +4554,7 @@ export class TabModuleEditorState extends TabState {
     if(!buffers){
       return super.save();
     }
+    const baseline = this.undoBaseline;
     let ok = true;
     if(this.file instanceof EditorFile){
       ok = (await this.file.writeBuffer(buffers.ifo)) && ok;
@@ -4611,10 +4612,12 @@ export class TabModuleEditorState extends TabState {
     }
     if(ok){
       this.savedState = buffers;
-      if(this.file instanceof EditorFile) this.file.unsaved_changes = false;
-      if(this.areFile instanceof EditorFile) this.areFile.unsaved_changes = false;
-      if(this.gitFile instanceof EditorFile) this.gitFile.unsaved_changes = false;
-      await this.clearRecovery();
+      // Edits made while the files were being written are still unsaved.
+      const unsaved = baseline !== this.undoBaseline && !sameModuleSnapshot(this.undoBaseline, buffers);
+      for(const file of [this.file, this.areFile, this.gitFile]){
+        if(file instanceof EditorFile) file.unsaved_changes = unsaved;
+      }
+      if(!unsaved) await this.clearRecovery();
     }else{
       // The files that were written cleared their own mark; the module as a whole is not saved.
       if(this.file instanceof EditorFile) this.file.unsaved_changes = true;
