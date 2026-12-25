@@ -17,6 +17,10 @@ export class EncounterCreatureEntry {
   resref = '';
   cr = 0;
   singleSpawn = 0;
+  /** TSL: how many of these every wave has at least. */
+  guaranteedCount = 0;
+  /** K1: already sent out since the encounter was last cleared. Not saved. */
+  spawnedOnce = false;
 
   save(){
     let struct = new GFFStruct();
@@ -25,6 +29,9 @@ export class EncounterCreatureEntry {
     struct.addField( new GFFField(GFFDataType.RESREF, 'ResRef') ).setValue(this.resref);
     struct.addField( new GFFField(GFFDataType.FLOAT, 'CR') ).setValue(this.cr);
     struct.addField( new GFFField(GFFDataType.BYTE, 'SingleSpawn') ).setValue(this.singleSpawn);
+    if(this.guaranteedCount){
+      struct.addField( new GFFField(GFFDataType.INT, 'GuaranteedCount') ).setValue(this.guaranteedCount);
+    }
 
     return struct;
   }
@@ -43,6 +50,9 @@ export class EncounterCreatureEntry {
   
       if(struct.hasField('SingleSpawn'))
         entry.singleSpawn = struct.getFieldByLabel('SingleSpawn').getValue();
+
+      if(struct.hasField('GuaranteedCount'))
+        entry.guaranteedCount = struct.getFieldByLabel('GuaranteedCount').getValue();
 
       return entry;
     }

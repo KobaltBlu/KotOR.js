@@ -94,7 +94,8 @@ export class ForgeEncounter extends ForgeGameObject {
           appearance: struct.getFieldByLabel('Appearance').getValue() || 0,
           resref: struct.getFieldByLabel('ResRef').getValue() || '',
           cr: struct.getFieldByLabel('CR').getValue() || 0,
-          singleSpawn: !!struct.getFieldByLabel('SingleSpawn').getValue()
+          singleSpawn: !!struct.getFieldByLabel('SingleSpawn').getValue(),
+          guaranteedCount: struct.hasField('GuaranteedCount') ? struct.getFieldByLabel('GuaranteedCount').getValue() : undefined
         } as CreatureListEntry;
       });
     }
@@ -176,6 +177,9 @@ export class ForgeEncounter extends ForgeGameObject {
       creatureStruct.addField( new KotOR.GFFField(KotOR.GFFDataType.RESREF, 'ResRef', creature.resref) );
       creatureStruct.addField( new KotOR.GFFField(KotOR.GFFDataType.FLOAT, 'CR', creature.cr) );
       creatureStruct.addField( new KotOR.GFFField(KotOR.GFFDataType.BYTE, 'SingleSpawn', creature.singleSpawn ? 1 : 0) );
+      if(creature.guaranteedCount !== undefined){
+        creatureStruct.addField( new KotOR.GFFField(KotOR.GFFDataType.INT, 'GuaranteedCount', creature.guaranteedCount) );
+      }
       creatureListField.addChildStruct( creatureStruct );
     }
     

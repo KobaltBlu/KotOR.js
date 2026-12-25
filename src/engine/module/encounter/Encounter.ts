@@ -1,24 +1,29 @@
 import { Vector3 } from "@math";
 import { GpuOdysseyModel } from "@engine/render/gpu/GpuOdysseyModel";
 import { DebugDraw, DebugDrawChannel } from "@engine/debug/DebugDraw";
-import { GFFDataType } from "@core/enums/resource/GFFDataType";
+import { GameEngineType } from "@core/enums/engine/GameEngineType";
 import { GameState } from "@engine/runtime/GameState";
 import { getDefaultRuntimeContext } from "@engine/runtime/context";
-import { NWScript } from "@engine/nwscript/NWScript";
-import { NWScriptInstance } from "@engine/nwscript/NWScriptInstance";
 import { NWScriptEvent } from "@engine/nwscript/events";
-import { GFFField } from "@core/resource/GFFField";
 import { GFFObject } from "@core/resource/GFFObject";
-import { GFFStruct } from "@core/resource/GFFStruct";
 import { ResourceTypes } from "@core/resource/ResourceTypes";
 import { ConfigClient } from "@core/filesystem/ConfigClient";
 import { ResourceLoader } from "@engine/loaders";
 // import { GameObjectManager, PartyManager, FactionManager } from "@engine/managers";
+import { GameObjectConstant } from "@core/enums/module/GameObjectConstant";
 import { GameObjectType } from "@core/enums/module/GameObjectType";
 import { GameObject } from "@engine/module/game-object/GameObject";
 import { EncounterCreatureEntry } from "@engine/module/encounter/EncounterCreatureEntry";
 import { EncounterSpawnPointEntry } from "@engine/module/encounter/EncounterSpawnPointEntry";
 import { EncounterSpawnEntry } from "@engine/module/encounter/EncounterSpawnEntry";
+import {
+  buildK1Wave,
+  buildTSLWave,
+  cheapestPoints,
+  pointsFromChallengeRating,
+  sortByChallengeRating,
+  type WavePick,
+} from "@engine/module/encounter/encounterWaves";
 import { ScriptHook } from "@core/enums/module/ScriptHook";
 import type { Creature } from "@engine/module/creature/Creature";
 import { findHiddenWalkLocation, findOpenWalkLocation } from "@engine/pathfinding/openWalkLocation";
@@ -28,455 +33,188 @@ import {
   EncounterPolicy,
   PersistentZoneOccupancy,
   containsXYAabb,
+  containsXYPolygon,
 } from "@engine/module/occupancy";
 
-/**
- * CalculatePointsFromCR.
- *
- * KotOR JS - A remake of the Odyssey Game Engine that powered KotOR I & II
- *
- * (formerly encounter-cr.ts)
- * @author KobaltBlu <https://github.com/KobaltBlu>
- * @license {@link https://www.gnu.org/licenses/gpl-3.0.txt|GPLv3}
- */
+const isTSL = (): boolean => GameState.GameKey === GameEngineType.TSL;
 
-/**
- * Convert challenge rating to encounter spawn-pool points.
- * Fractional (0,1): fractionalcr.2da min ladder → 1.0 / 1.5^-1…^-4.
- * Else: 1.5^CR (uses powerLookUp table for CR∈[0,50)).
- */
+/** Half-width of the square around the creature that set the encounter off. */
+const STRENGTH_RANGE = 30.0;
+
+function fractionalMins(): number[] | undefined {
+  const table = GameState.TwoDAManager?.datatables?.get('fractionalcr');
+  if(!table) return undefined;
+  return Object.values(table.rows as Record<string, any>)
+    .map((row) => parseFloat(String(row?.min ?? '')))
+    .filter((min) => Number.isFinite(min));
+}
+
 function calculatePointsFromCR(challengeRating: number): number {
-  const cr = Number(challengeRating);
-  if(!Number.isFinite(cr)){
-    return 0;
-  }
+  return pointsFromChallengeRating(challengeRating, fractionalMins());
+}
 
-  if(cr > 0 && cr < 1){
-    const table = GameState.TwoDAManager?.datatables?.get('fractionalcr');
-    const mins: number[] = [];
-    if(table){
-      for(let i = 0, len = table.RowCount || 0; i < len; i++){
-        const row = table.rows[i];
-        const min = parseFloat(String(row?.min ?? row?.Min ?? ''));
-        if(Number.isFinite(min)) mins.push(min);
-      }
-    }
-    if(!mins.length){
-      mins.push(0.4, 0.3, 0.2, 0.15, -99999);
-    }
-    // : first min where min <= cr wins
-    if(mins[0] !== undefined && mins[0] <= cr) return 1.0;
-    if(mins[1] !== undefined && mins[1] <= cr) return Math.pow(1.5, -1);
-    if(mins[2] !== undefined && mins[2] <= cr) return Math.pow(1.5, -2);
-    if(mins[3] !== undefined && mins[3] <= cr) return Math.pow(1.5, -3);
-    return Math.pow(1.5, -4);
-  }
+/** Every creature in the encounter's area, the party included. */
+function creaturesInArea(encounter: Encounter): Creature[] {
+  const area = encounter.area || GameState.module?.area;
+  return Array.from(new Set<Creature>([
+    ...(area?.creatures ?? []),
+    ...((GameState.PartyManager?.party ?? []) as Creature[]),
+  ])).filter(Boolean);
+}
 
-  if(cr < 0){
-    return 0;
-  }
-
-  return Math.pow(1.5, cr);
+/** Living creatures that are hostile to the encounter can set it off. */
+function canSetOff(encounter: Encounter, creature: Creature): boolean {
+  return !creature.isDead() && creature.isHostile(encounter);
 }
 
 /**
- * Encounter spawn helpers — :
- * SpawnIfAppropriate, CalculateSpawnPool,
- * BuildSpawnList, BuildInitialSpawnList,
- * AddCreaturesToSpawnList, PadOutCreatureCount,
- * SpawnCreatureFromSpawnList,
- * TallyEnemyRadiusPoints.
- *
- * Placement uses find safe location / find non-visible location.
- *
- * (formerly encounter-spawn.ts)
+ * Whether somebody who may start the encounter stands inside it. The creature
+ * that just entered counts even when it has already left the outline.
  */
-
-const TALLY_RADIUS = 30.0;
-
-function creaturePoints(entry: EncounterCreatureEntry): number {
-  return calculatePointsFromCR(entry.cr || 0);
+function hasEntrant(encounter: Encounter, entering?: GameObject): boolean {
+  return creaturesInArea(encounter).some((creature) => {
+    if(!canSetOff(encounter, creature)) return false;
+    if(creature !== entering && !encounter.containsPoint(creature.position)) return false;
+    return !encounter.playerOnly || !!creature.isPC || creature.isPartyMember();
+  });
 }
 
 /**
- * TallyEnemyRadiusPoints — sum CR-points of hostiles near lastEntered (±30).
+ * K1: strength of the living creatures hostile to the encounter within a
+ * square around the one that entered last, party included. Everyone but the
+ * player character counts at half their level.
  */
 function tallyEnemyRadiusPoints(encounter: Encounter): number {
-  const area = encounter.area || GameState.module?.area;
-  const last = encounter.lastEntered as Creature | undefined;
-  if(!area || !last?.position){
-    return 0;
-  }
-
-  const levelOf = (c: Creature): number => {
-    if(typeof c.getTotalClassLevel === 'function'){
-      return c.getTotalClassLevel() | 0;
-    }
-    if(Array.isArray(c.classes)){
-      return c.classes.reduce((s, cl) => s + (cl.level || 0), 0);
-    }
-    return 0;
-  };
+  const last = encounter.getLastEntered();
+  if(!last) return 0;
 
   let points = 0;
-  const origin = last.position;
-  const creatures = area.creatures || [];
-  for(let i = 0; i < creatures.length; i++){
-    const c = creatures[i];
-    if(!c || c.isDead?.()) continue;
-    const dx = c.position.x - origin.x;
-    const dy = c.position.y - origin.y;
-    if(Math.abs(dx) > TALLY_RADIUS || Math.abs(dy) > TALLY_RADIUS) continue;
-    if(dx * dx + dy * dy > TALLY_RADIUS * TALLY_RADIUS) continue;
-
-    // : reputation hostile to the encounter object
-    if(!encounter.isHostile?.(c)) continue;
-
-    let level = levelOf(c);
-    // halves when == 0 (cached is_pc from PostProcess)
-    if(!c.isPC){
-      level = Math.floor(level / 2);
-    }
-    points += calculatePointsFromCR(level);
+  for(const creature of creaturesInArea(encounter)){
+    if(Math.abs(creature.position.x - last.position.x) > STRENGTH_RANGE) continue;
+    if(Math.abs(creature.position.y - last.position.y) > STRENGTH_RANGE) continue;
+    if(!canSetOff(encounter, creature)) continue;
+    const level = creature.getTotalClassLevel();
+    points += calculatePointsFromCR(creature.isPC ? level : Math.floor(level / 2));
   }
-
   return points;
 }
 
-/**
- * CalculateSpawnPool.
- * @param challengeRatingHint -1 = tally radius; else points from that CR
- */
-function calculateSpawnPool(encounter: Encounter, challengeRatingHint: number = -1){
-  if(challengeRatingHint === -1){
-    encounter.areaPoints = tallyEnemyRadiusPoints(encounter);
-  }else{
-    encounter.areaPoints = calculatePointsFromCR(challengeRatingHint);
-  }
+/** K1: adds the points for this wave to the ones the encounter holds. */
+function calculateSpawnPool(encounter: Encounter){
+  encounter.areaPoints = tallyEnemyRadiusPoints(encounter);
+  if(!encounter.areaPoints) return;
 
-  const areaPoints = Number(encounter.areaPoints) || 0;
-  if(areaPoints === 0) return;
-
-  // i = round(log2(area_points * 0.25) / log2(1.5)) + difficulty
-  const logTerm = Math.log2(areaPoints * 0.25) / Math.log2(1.5);
-  const adjusted = Math.trunc(logTerm + 0.5) + (encounter.difficulty | 0);
-  const add = calculatePointsFromCR(adjusted - 1);
-  encounter.spawnPoolRecovered = (Number(encounter.spawnPoolRecovered) || 0) + add;
+  const strength = Math.trunc(Math.log(encounter.areaPoints * 0.25) / Math.log(1.5) + 0.5);
+  encounter.spawnPoolRecovered += calculatePointsFromCR(strength + encounter.difficulty - 1);
 }
 
-type WaveCreature = EncounterCreatureEntry & { usedThisWave?: boolean; pickMark?: boolean };
-
-function pushSpawnEntry(out: EncounterSpawnEntry[], c: EncounterCreatureEntry, pts: number){
-  const entry = new EncounterSpawnEntry();
-  entry.spawnResref = c.resref;
-  entry.spawnCR = c.cr;
-  entry.poolPoints = pts;
-  out.push(entry);
-}
-
-/**
- * PadOutCreatureCount — fill to (rec − spawned) by repeatedly
- * selecting the highest CR-points band among eligible creatures, then random within band.
- */
-function padOutCreatureCount(
-  list: WaveCreature[],
-  out: EncounterSpawnEntry[],
-  need: number,
-  slotsLeft: number
-){
-  while(out.length < need && out.length < slotsLeft){
-    let maxPts = -1;
-    for(let i = list.length - 1; i >= 0; i--){
-      const c = list[i];
-      if(!c.resref) continue;
-      if(c.singleSpawn && c.usedThisWave) continue;
-      const pts = creaturePoints(c);
-      if(pts > maxPts) maxPts = pts;
-    }
-    if(maxPts < 0) break;
-
-    const band: number[] = [];
-    let singleInBand = 0;
-    for(let i = 0; i < list.length; i++){
-      const c = list[i];
-      if(creaturePoints(c) !== maxPts) continue;
-      c.pickMark = false;
-      band.push(i);
-      if(c.singleSpawn) singleInBand++;
-    }
-    if(!band.length) break;
-
-    let marked = 0;
-    let safety = band.length * 8;
-    while(out.length < need && out.length < slotsLeft && safety-- > 0){
-      const pick = band[(Math.random() * band.length) | 0];
-      const c = list[pick];
-      if(!c.singleSpawn || !c.usedThisWave){
-        pushSpawnEntry(out, c, maxPts);
-        c.usedThisWave = true;
-      }
-      if(!c.pickMark){
-        c.pickMark = true;
-        marked++;
-      }
-      // exits when every single-spawn in the band has been tried
-      if(band.length === singleInBand && marked === singleInBand) break;
-    }
-    if(marked === 0) break;
-  }
-}
-
-/**
- * AddCreaturesToSpawnList
- * Truncate spawn list from `atIndex`, then refill with creatures cheaper than the seed CR budget.
- */
-function addCreaturesToSpawnList(
-  encounter: Encounter,
-  list: WaveCreature[],
-  out: EncounterSpawnEntry[],
-  atIndex: number,
-  seed: EncounterSpawnEntry,
-  targetCount: number,
-){
-  const seedPts = calculatePointsFromCR(seed.spawnCR || 0);
-  const areaPts = Number(encounter.areaPoints) || 0;
-  // : skip when seed points == (area points)
-  if(seedPts === areaPts) return;
-
-  if(out.length === 1){
-    out.length = 0;
-  }else if(atIndex >= 0 && atIndex < out.length){
-    out.splice(atIndex);
-  }
-
-  let remaining = seedPts;
-  const threshold = remaining - 0.001;
-  const maxCreatures = Math.max(1, encounter.maxCreatures | 0);
-
-  for(let i = 0; i < list.length; i++){
-    if(out.length >= targetCount) return;
-
-    const c = list[i];
-    if(!c.resref) continue;
-    const pts = creaturePoints(c);
-    if(!(pts < remaining)) continue;
-
-    while(pts < remaining){
-      // : break when pts > remaining-0.001, at max, or single-spawn used
-      if(pts > threshold) break;
-      if(out.length >= maxCreatures) break;
-      if(c.singleSpawn && c.usedThisWave) break;
-
-      pushSpawnEntry(out, c, pts);
-      c.usedThisWave = true;
-      remaining -= pts;
-      if(!(pts < remaining)) break;
-    }
-  }
-}
-
-/**
- * BuildInitialSpawnList + AddCreaturesToSpawnList
- * + PadOutCreatureCount.
- */
 function buildSpawnList(encounter: Encounter){
-  const maxCreatures = Math.max(1, encounter.maxCreatures | 0);
-  const recCreatures = Math.max(1, encounter.recCreatures | 0);
-  const already = encounter.numberSpawned | 0;
-  const slotsLeft = Math.max(0, maxCreatures - already);
-  if(slotsLeft <= 0) return;
-
-  // BuildSpawnList uses recovered − active; no underflow pad when recovered is 0
-  let budget = (Number(encounter.spawnPoolRecovered) || 0) - (Number(encounter.spawnPoolActive) || 0);
-  if(budget < 0) budget = 0;
-
-  const soft = budget + budget * 0.1;
-  const targetCount = Math.min(slotsLeft, Math.max(0, recCreatures - already));
-  const list = (encounter.creatureList || []) as WaveCreature[];
-  const recovered = Number(encounter.spawnPoolRecovered) || 0;
-  const areaPts = Number(encounter.areaPoints) || 0;
-
-  // Reset per-wave singleSpawn markers 
-  for(const c of list){
-    c.usedThisWave = false;
-    c.pickMark = false;
-  }
-
-  const out: EncounterSpawnEntry[] = [];
-
-  // BuildInitialSpawnList: walk creature table in order
-  for(let i = 0; i < list.length; i++){
-    if(out.length >= slotsLeft) break;
-    if(budget <= 0) break;
-
-    const c = list[i];
-    if(!c.resref) continue;
-    const pts = creaturePoints(c);
-
-    // Force unused SingleSpawn once (ignores soft budget gate)
-    if(c.singleSpawn && !c.usedThisWave){
-      pushSpawnEntry(out, c, pts);
-      c.usedThisWave = true;
-      budget -= pts;
-      continue;
-    }
-
-    if(!(c.cr) || pts > soft) continue;
-
-    // Same-CR band: random among contiguous equal-CR peers 
-    const next = list[i + 1];
-    if(next && Number(next.cr) === Number(c.cr)){
-      const bandStart = i;
-      let bandEnd = i;
-      let singleInBand = c.singleSpawn ? 1 : 0;
-      while(bandEnd + 1 < list.length && Number(list[bandEnd + 1].cr) === Number(c.cr)){
-        bandEnd++;
-        list[bandEnd].pickMark = false;
-        if(list[bandEnd].singleSpawn) singleInBand++;
-      }
-      c.pickMark = false;
-      const bandLen = bandEnd - bandStart + 1;
-      let marked = 0;
-      let safety = bandLen * 8;
-      while(out.length < slotsLeft && safety-- > 0){
-        const pick = bandStart + ((Math.random() * bandLen) | 0);
-        const pickC = list[pick];
-        const pickPts = creaturePoints(pickC);
-        if((!pickC.singleSpawn || !pickC.usedThisWave) && pickPts <= soft){
-          pushSpawnEntry(out, pickC, pickPts);
-          pickC.usedThisWave = true;
-          budget -= pickPts;
-        }
-        if(!pickC.pickMark){
-          pickC.pickMark = true;
-          marked++;
-        }
-        if((bandLen === singleInBand && marked === bandLen) || budget + (budget * 0.1) < pickPts){
-          break;
-        }
-      }
-      i = bandEnd;
-      continue;
-    }
-
-    // Unique CR: keep adding while points fit soft budget
-    if(pts <= soft && (!c.singleSpawn || !c.usedThisWave)){
-      do {
-        if(out.length >= slotsLeft) break;
-        if(c.singleSpawn && c.usedThisWave) break;
-        pushSpawnEntry(out, c, pts);
-        c.usedThisWave = true;
-        budget -= pts;
-      } while(pts <= budget + budget * 0.1 && out.length < slotsLeft && !c.singleSpawn);
+  let wave: WavePick[];
+  if(isTSL()){
+    wave = buildTSLWave(encounter.creatureList, encounter.recCreatures, encounter.maxCreatures);
+  }else{
+    const mins = fractionalMins();
+    wave = buildK1Wave({
+      creatures: encounter.creatureList,
+      points: encounter.spawnPoolRecovered,
+      pointsInUse: encounter.spawnPoolActive,
+      recCreatures: encounter.recCreatures,
+      maxCreatures: encounter.maxCreatures,
+      numberSpawned: encounter.numberSpawned,
+      fractionalMins: mins,
+    });
+    if(encounter.spawnPoolRecovered < cheapestPoints(encounter.creatureList, mins)){
+      encounter.spawnPoolRecovered = 0;
     }
   }
 
-  // AddCreaturesToSpawnList pass — when under recommended and pool recovered > area points
-  if(out.length < targetCount && areaPts < recovered){
-    let idx = out.length - 1;
-    while(idx >= 0 && out.length < targetCount){
-      const seed = out[idx];
-      if(!seed) break;
-      addCreaturesToSpawnList(encounter, list, out, idx, seed, targetCount);
-      idx--;
-    }
+  for(const { resref, cr } of wave){
+    const entry = new EncounterSpawnEntry();
+    entry.spawnResref = resref;
+    entry.spawnCR = cr;
+    encounter.spawnList.push(entry);
   }
-
-  // PadOutCreatureCount — highest CR-points remaining (not cheapest)
-  if(out.length < targetCount){
-    padOutCreatureCount(list, out, targetCount, slotsLeft);
+  if(encounter.spawnPointList.length){
+    encounter.spawnsPerPoint = Math.floor(encounter.spawnList.length / encounter.spawnPointList.length);
   }
-
-  // : if recovered < area points, zero recovered after build
-  if(recovered < areaPts){
-    encounter.spawnPoolRecovered = 0;
-  }
-
-  encounter.spawnList = out;
 }
 
 /**
- * SpawnIfAppropriate
- * only builds when spawnPoolRecovered > 0.
+ * Starts a wave when the encounter is on, has none out, and somebody hostile
+ * to it stands inside.
  */
-function spawnIfAppropriate(encounter: Encounter){
+function spawnIfAppropriate(encounter: Encounter, entering?: GameObject){
   if(!encounter.active || encounter.started === 1) return;
-  if(!encounter.creatureList?.length) return;
+  if(!hasEntrant(encounter, entering)) return;
 
-  const last = encounter.lastEntered as Creature | undefined;
-  if(encounter.playerOnly){
-    if(!last || (!last.isPC && !last.isPartyMember?.())) return;
+  if(!isTSL()){
+    calculateSpawnPool(encounter);
+    if(!(encounter.spawnPoolRecovered > 0)) return;
   }
-
-  calculateSpawnPool(encounter, -1);
-  // : if (0.0 <) BuildSpawnList
-  if((Number(encounter.spawnPoolRecovered) || 0) > 0){
-    buildSpawnList(encounter);
-    if(encounter.spawnList.length > 0){
-      encounter.started = 1;
-    }
-  }
+  buildSpawnList(encounter);
+  encounter.started = 1;
 }
 
 const NONVISIBLE_SENTINEL = -1;
 
+/** K1 uses the point farthest from the creature that set the encounter off. */
+function farthestSpawnPoint(encounter: Encounter, from: Vector3): EncounterSpawnPointEntry {
+  const points = encounter.spawnPointList;
+  let best = points[0];
+  let bestDistance = 0;
+  for(const point of points){
+    const distance = point.position.distanceTo(from);
+    if(distance > bestDistance){
+      bestDistance = distance;
+      best = point;
+    }
+  }
+  return best;
+}
+
+/** TSL shares a wave out over the points, moving on after each one's share. */
+function nextSpawnPoint(encounter: Encounter): EncounterSpawnPointEntry {
+  const points = encounter.spawnPointList;
+  if(!encounter.spawnsPerPoint){
+    encounter.spawnsPerPoint = Math.floor(encounter.spawnList.length / points.length);
+  }
+  if(encounter.spawnsAtPoint === encounter.spawnsPerPoint){
+    encounter.spawnPointIndex = (encounter.spawnPointIndex + 1) % points.length;
+    encounter.spawnsAtPoint = 0;
+  }
+  encounter.spawnsAtPoint++;
+  return points[encounter.spawnPointIndex];
+}
+
 /**
- * SpawnCreatureFromSpawnList placement.
- * @returns undefined when NonVisible returns (−1,−1,−1) — abort spawn (retry next tick).
+ * Where the next creature of the wave appears.
+ * @returns undefined when no spot was found; the spawn is tried again next tick.
  */
 function pickSpawnPosition(
   encounter: Encounter
-): { pos: Vector3; facing: number } | undefined {
+): { pos: Vector3; facing?: number } | undefined {
   const area = encounter.area || GameState.module?.area;
-  const last = encounter.lastEntered as Creature | undefined;
-  const result = {
-    pos: encounter.position.clone(),
-    facing: 0,
-  };
-
-  const points = encounter.spawnPointList || [];
-  let usedSpawnPoint = false;
-  if(points.length > 0){
-    let bestIdx = 0;
-    let bestDistSq = -1;
-    const ox = last?.position?.x ?? encounter.position.x;
-    const oy = last?.position?.y ?? encounter.position.y;
-    const oz = last?.position?.z ?? encounter.position.z;
-    for(let i = 0; i < points.length; i++){
-      const p = points[i].position;
-      const dx = p.x - ox;
-      const dy = p.y - oy;
-      const dz = p.z - oz;
-      const d2 = dx * dx + dy * dy + dz * dz;
-      // picks farthest spawn point from lastEntered
-      if(d2 > bestDistSq){
-        bestDistSq = d2;
-        bestIdx = i;
-      }
-    }
-    const sp = points[bestIdx];
-    result.pos.copy(sp.position);
-    const orient = sp.orientation || 0;
-    result.facing = (Math.PI / 2) - orient;
-    usedSpawnPoint = true;
-  }
-
+  const last = encounter.getLastEntered();
+  const result: { pos: Vector3; facing?: number } = { pos: encounter.position.clone() };
   const scratch = new Vector3();
-  if(area && usedSpawnPoint){
-    // : find safe location(spawnPoint, 20) — on success use it; on fail fall through
-    if(findOpenWalkLocation(area, result.pos, scratch, { radius: 20 })){
+
+  if(encounter.spawnPointList.length && last){
+    const point = isTSL() ? nextSpawnPoint(encounter) : farthestSpawnPoint(encounter, last.position);
+    // A point's orientation runs clockwise from north, a creature's facing counterclockwise.
+    result.facing = -point.orientation;
+    result.pos.copy(point.position);
+    if(!area) return result;
+    if(findOpenWalkLocation(area, point.position, scratch, { radius: 20 })){
       result.pos.copy(scratch);
       return result;
     }
   }
 
   if(area){
-    // : find non-visible location(encounter.pos, …, 40)
     if(findHiddenWalkLocation(area, encounter.position, scratch, { radius: 40 })){
       result.pos.copy(scratch);
       return result;
     }
-    // abort when out is (−1,−1,−1)
     if(
       scratch.x === NONVISIBLE_SENTINEL &&
       scratch.y === NONVISIBLE_SENTINEL &&
@@ -484,17 +222,14 @@ function pickSpawnPosition(
     ){
       return undefined;
     }
-    // Partial NonVisible write (non-sentinel) — still places there
-    if(Number.isFinite(scratch.x) && scratch.x !== NONVISIBLE_SENTINEL){
-      result.pos.copy(scratch);
-    }
+    result.pos.copy(scratch);
   }
 
   return result;
 }
 
 /**
- * SpawnCreatureFromSpawnList — spawn head of queue (one per AI tick).
+ * Spawns the first creature waiting in the queue (one per AI tick).
  */
 function spawnCreatureFromSpawnList(encounter: Encounter): Creature | undefined {
   if(!encounter.spawnList?.length) return undefined;
@@ -516,7 +251,6 @@ function spawnCreatureFromSpawnList(encounter: Encounter): Creature | undefined 
   }
 
   const placement = pickSpawnPosition(encounter);
-  // : NonVisible (−1,−1,−1) destroys creature and returns without dequeue (retry)
   if(!placement){
     return undefined;
   }
@@ -525,20 +259,10 @@ function spawnCreatureFromSpawnList(encounter: Encounter): Creature | undefined 
   creature.load();
   creature.clearAllActions?.();
   creature.position.copy(pos);
-  creature.setFacing?.(facing, true);
-  // = 0 at spawn (mirrors is_pc cache; NPCs already 0)
+  if(facing !== undefined) creature.setFacing?.(facing, true);
   creature.isPC = 0;
 
-  const poolCost =
-    entry.poolPoints ||
-    calculatePointsFromCR(entry.spawnCR || creature.challengeRating || 0);
-
-  // registerSpawnedCreature increments numberSpawned + pool; mirror then dequeue
-  encounter.registerSpawnedCreature(creature, poolCost);
-  encounter.spawnPoolRecovered = Math.max(
-    0,
-    (Number(encounter.spawnPoolRecovered) || 0) - poolCost
-  );
+  encounter.registerSpawnedCreature(creature);
   encounter.spawnList.shift();
 
   area.attachObject(creature);
@@ -595,23 +319,31 @@ export class Encounter extends GameObject {
   lastObjectEntered: any;
   lastObjectExited: any;
   triggered: boolean;
-  areaPoints: any;
+  areaPoints: number = 0;
   paletteId: any;
   respawns: any;
-  numberSpawned: any;
+  numberSpawned: number;
   heartbeatDay: any;
   heartbeatTime: any;
   lastSpawnDay: any;
   lastSpawnTime: any;
-  lastEntered: any;
-  lastLeft: any;
+  lastEntered: GameObject | undefined;
+  lastLeft: GameObject | undefined;
+  /** Saved ids, used until the encounter is entered or left again. */
+  lastEnteredId: number = GameObjectConstant.OBJECT_INVALID;
+  lastLeftId: number = GameObjectConstant.OBJECT_INVALID;
   exhausted: any;
   currentSpawns: any;
   customScriptId: any;
   areaListMaxSize: any;
-  spawnPoolActive: any;
-  /** CR points recovered via DestroySelf unlink. */
+  /** K1: points tied up in creatures that are out. */
+  spawnPoolActive: number;
+  /** K1: points left for the next wave. */
   spawnPoolRecovered: number = 0;
+  /** TSL: how many creatures each spawn point gets, and where the wave is at. */
+  spawnsPerPoint: number = 0;
+  spawnsAtPoint: number = 0;
+  spawnPointIndex: number = 0;
 
   constructor ( gff = new GFFObject() ) {
     super(gff);
@@ -626,15 +358,15 @@ export class Encounter extends GameObject {
     this.spawnList = [];
 
     this.active = 1; //0: Inactive | 1: Active
-    this.difficulty = 1; //OBSOLETE FIELD; Should always be identical to the VALUE in encdifficulty.2da pointed to by the DifficultyIndex Field.
-    this.difficultyIndex = 1; //Index into encdifficulty.2da
-    // this.faction = 0; //Faction ID; Only spawn when entered by creatures hostile to this faction
+    this.difficulty = 0; //VALUE of the encdifficulty.2da row that DifficultyIndex points to
+    this.difficultyIndex = -1; //Index into encdifficulty.2da
+    this.factionId = 1; //Only spawns when entered by creatures hostile to this faction
     this.localizedName = undefined;
-    this.maxCreatures = 1; //Maximum number of creatures this encounter can spawn; 1-8
+    this.maxCreatures = 8; //Maximum number of creatures this encounter can spawn; 1-8
     this.playerOnly = 0; //0: Any Creature | 1: Only Player ; Can Trigger
-    this.recCreatures = 1; //Recommneded number of creatures; 1-8
+    this.recCreatures = 2; //Recommended number of creatures; 1-8
     this.reset = 0; //0: No Respawn | 1: Respawn
-    this.resetTime = 32000; //Seconds before encounter respawns
+    this.resetTime = 60; //Seconds before encounter respawns
     this.spawnOption = 0; //0: Continuous Spawn | 1: Single-Shot Spawn
     this.started = 0; //0: if there are no creatures currently belonging to the encounter. | 1: if any creatures currently exist that belong to the encounter.
     this.numberSpawned = 0;
@@ -642,7 +374,7 @@ export class Encounter extends GameObject {
     this.spawnPoolRecovered = 0;
     this.exhausted = 0;
     this.currentSpawns = 0;
-    this.respawns = -1;
+    this.respawns = 0;
     this.lastSpawnDay = 0;
     this.lastSpawnTime = 0;
 
@@ -658,7 +390,7 @@ export class Encounter extends GameObject {
     this.occupancy = new PersistentZoneOccupancy(this.objectsInside);
     this.occupancyPolicy = new EncounterPolicy(
       this,
-      () => spawnIfAppropriate(this)
+      (object) => spawnIfAppropriate(this, object)
     );
     this.objectsInsideIdx = 0;
     this.lastObjectEntered = null;
@@ -696,8 +428,13 @@ export class Encounter extends GameObject {
       this.updateObjectInside(partymember);
     }
 
-    // AIUpdate: Single-shot + Reset → re-activate after ResetTime
-    // Gate: current_spawns < max_spawns (Respawns) || max_spawns == -1
+    // A wave that was built still comes out after the encounter is switched off.
+    if(this.spawnList?.length){
+      spawnCreatureFromSpawnList(this);
+    }
+
+    // A cleared single-shot encounter with Reset set comes back after ResetTime,
+    // Respawns times (-1: always). It waits for somebody to be inside.
     if(
       this.spawnOption === 1 &&
       this.reset === 1 &&
@@ -714,20 +451,12 @@ export class Encounter extends GameObject {
             this.currentSpawns = current + 1;
             this.lastSpawnDay = 0;
             this.lastSpawnTime = 0;
-            this.exhausted = 0;
-            this.active = 1;
-            // SpawnIfAppropriate → CalculateSpawnPool adds to recovered, then clear pools
-            spawnIfAppropriate(this);
+            this.setActive(1);
             this.spawnPoolRecovered = 0;
             this.spawnPoolActive = 0;
           }
         }
       }
-    }
-
-    // AIUpdate: SpawnCreatureFromSpawnList each tick while queue non-empty
-    if(this.active && this.spawnList?.length){
-      spawnCreatureFromSpawnList(this);
     }
 
     DebugDraw.setVisible(this.debugDrawId, !!ConfigClient.get('Game.debug.trigger_geometry_show'));
@@ -755,10 +484,32 @@ export class Encounter extends GameObject {
     return containsXYAabb(object.position, this.box.min, this.box.max);
   }
 
+  /** Whether a point is inside the outline, seen from above. */
+  containsPoint(point: { x: number; y: number }): boolean {
+    return containsXYPolygon(point, this.vertices);
+  }
+
+  /** The creature that entered last, looked up by its saved id after a load. */
+  getLastEntered(): GameObject | undefined {
+    return this.lastEntered ?? getDefaultRuntimeContext().getById(this.lastEnteredId);
+  }
+
+  /** Switching an encounter on starts it at once if somebody is inside. */
+  setActive(active: number){
+    this.active = active;
+    if(active) spawnIfAppropriate(this);
+  }
+
+  /** @param index row of encdifficulty.2da; unknown rows change nothing. */
+  setDifficulty(index: number){
+    const row = GameState.SWRuleSet?.encounterDifficulties?.[index];
+    if(row) this.difficulty = Math.trunc(row.value);
+  }
+
   updateObjectInside(object: GameObject): void {
     this.occupancy.applyTransition(
       object,
-      this.isInsideBoundingBox(object),
+      this.containsPoint(object.position),
       this.occupancyPolicy
     );
   }
@@ -778,7 +529,7 @@ export class Encounter extends GameObject {
   }
 
   override triggerHeartbeat(){
-    if(!this.canProcessHeartbeat()){ return; }
+    if(!this.active || !this.canProcessHeartbeat()){ return; }
     const onHeartbeat = this.scripts[ScriptHook.EncounterOnHeartbeat];
     if(!onHeartbeat){ return; }
     onHeartbeat.run(this);
@@ -795,58 +546,50 @@ export class Encounter extends GameObject {
   }
 
   /**
-   * Mark a creature as spawned from this encounter.
+   * Mark a creature as spawned from this encounter. Neither game charges it
+   * to the point pool.
    */
-  registerSpawnedCreature(creature: Creature, poolCost: number = 0){
+  registerSpawnedCreature(creature: Creature){
     if(!creature) return;
     creature.encounterObjectId = this.id;
     creature.encounterUnlinked = false;
-    this.numberSpawned = (this.numberSpawned || 0) + 1;
-    this.started = 1;
-    if(poolCost > 0){
-      this.spawnPoolActive = (this.spawnPoolActive || 0) + poolCost;
-    }
+    this.numberSpawned++;
   }
 
   /**
-   * RemoveFromActiveCreatureCount.
+   * A creature of this encounter died or left.
    * @param challengeRating creature CR
-   * @param fromDestroySelf 1 = DestroySelf encounter action (recover to);
-   * 0 = destroy-self effect unlink (may fire OnExhausted when count hits 0)
+   * @param fromDestroySelf 1 = it removed itself (K1 gives its points back);
+   * 0 = it died, and the last one to die clears the encounter
    */
   removeFromActiveCreatureCount(challengeRating: number, fromDestroySelf: number = 0){
     let spawned = this.numberSpawned || 0;
     if(spawned <= 0) return;
 
-    const points = calculatePointsFromCR(challengeRating);
     spawned -= 1;
     this.numberSpawned = spawned;
 
-    let pool = (this.spawnPoolActive || 0) - points;
-    if(pool < 0) pool = 0;
-    this.spawnPoolActive = pool;
-
-    if(fromDestroySelf === 1){
-      this.spawnPoolRecovered = (this.spawnPoolRecovered || 0) + points;
-      return;
+    if(!isTSL()){
+      const points = calculatePointsFromCR(challengeRating);
+      this.spawnPoolActive = Math.max(0, this.spawnPoolActive - points);
+      if(fromDestroySelf === 1) this.spawnPoolRecovered += points;
     }
+    if(fromDestroySelf === 1) return;
 
     if(spawned === 0){
-      this.onExhausted();
-      // clears per-creature spawn flags, then:
+      for(const creature of this.creatureList){
+        creature.spawnedOnce = false;
+      }
       this.active = 0;
       this.started = 0;
-      this.exhausted = 1;
       if(this.reset === 1){
-        // stamps world timer last_spawn_day / last_spawn_time
+        // Both games read a day of 0 as "no stamp", so nothing repeats on the first day.
         const tm = GameState.module?.timeManager;
         this.lastSpawnDay = tm?.pauseDay ?? 0;
         this.lastSpawnTime = tm?.pauseTime ?? 0;
-        // Avoid day=0 looking "unstamped" — treats 0 as empty
-        if(!this.lastSpawnDay && !this.lastSpawnTime){
-          this.lastSpawnDay = 1;
-        }
       }
+      // Runs on an encounter that is already off, so the script can switch it back on.
+      this.onExhausted();
     }
   }
 
@@ -877,7 +620,7 @@ export class Encounter extends GameObject {
   /** Id of this encounter's polygon in {@link DebugDraw}. */
   readonly debugDrawId = DebugDraw.newId('encounter');
 
-  /** Encounter polygons are in world space; the box spans ±100 in z. */
+  /** {@link vertices} are in world space; the box spans ±100 in z. */
   buildGeometry(){
     this.box.setFromPoints(this.vertices);
     this.box.min.z -= 100;
@@ -918,6 +661,8 @@ export class Encounter extends GameObject {
     const needsRegister = !this.initialized;
     const runtime = getDefaultRuntimeContext();
     encounterSerializer.deserialize(this, this.template, runtime.toDeserializeContext());
+    this.setDifficulty(this.difficultyIndex);
+    sortByChallengeRating(this.creatureList);
     this.faction = GameState.FactionManager.factions.get(this.factionId);
     if(needsRegister){
       runtime.register(this);

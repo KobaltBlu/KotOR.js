@@ -97,13 +97,12 @@ describe('occupancy characterization', () => {
     // trigger-only EventSignalEvent path; preserve that until event dispatch is split.
   });
 
-  it('tracks all Encounter occupants but signals only hostile transitions', () => {
+  it('signals every creature that enters or leaves an Encounter', () => {
     const hostile: any = { id: 31, position: new Vector3(1, 0, 0) };
     const neutral: any = { id: 32, position: new Vector3(2, 0, 0) };
     const encounter = new Encounter();
     encounter.getCurrentRoom = jest.fn();
-    encounter.isInsideBoundingBox = jest.fn(() => true);
-    encounter.isHostile = jest.fn((object: any) => object === hostile);
+    encounter.containsPoint = jest.fn(() => true);
     encounter.onEnter = jest.fn();
     encounter.onExit = jest.fn();
     encounter.deferEventUpdate = true;
@@ -114,17 +113,17 @@ describe('occupancy characterization', () => {
     encounter.aiUpdate(0);
 
     expect(encounter.objectsInside).toEqual([hostile, neutral]);
-    expect(encounter.onEnter).toHaveBeenCalledTimes(1);
+    expect(encounter.onEnter).toHaveBeenCalledTimes(2);
     expect(encounter.onEnter).toHaveBeenCalledWith(hostile);
-    expect(encounter.lastObjectEntered).toBe(hostile);
+    expect(encounter.onEnter).toHaveBeenCalledWith(neutral);
+    expect(encounter.lastObjectEntered).toBe(neutral);
 
-    encounter.isInsideBoundingBox = jest.fn(() => false);
+    encounter.containsPoint = jest.fn(() => false);
     encounter.aiUpdate(0);
 
     expect(encounter.objectsInside).toEqual([]);
-    expect(encounter.onExit).toHaveBeenCalledTimes(1);
-    expect(encounter.onExit).toHaveBeenCalledWith(hostile);
-    expect(neutral.lastTriggerEntered).toBeUndefined();
-    expect(neutral.lastTriggerExited).toBeUndefined();
+    expect(encounter.onExit).toHaveBeenCalledTimes(2);
+    expect(neutral.lastTriggerEntered).toBe(encounter);
+    expect(neutral.lastTriggerExited).toBe(encounter);
   });
 });
