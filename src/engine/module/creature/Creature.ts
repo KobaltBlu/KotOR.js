@@ -4606,7 +4606,7 @@ export class Creature extends GameObject {
     if(!resolved || isTransientCombatAnimIndex(anim)){
       anim = inCombat ? ModuleCreatureAnimState.READY : ModuleCreatureAnimState.PAUSE;
     }
-    this.setAnimationState(anim);
+    if(!this.deathCorpseService.restoreCorpse()) this.setAnimationState(anim);
 
     if(needsRegister){
       runtime.register(this);

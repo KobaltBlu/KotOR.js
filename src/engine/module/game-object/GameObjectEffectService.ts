@@ -20,7 +20,8 @@ export class GameObjectEffectService {
 
   initEffects(){
     for(let i = this.host.effects.length - 1; i >= 0; i--){
-      if(this.host.effects[i]?.type === GameEffectType.EffectDamage){
+      const type = this.host.effects[i]?.type;
+      if(type === GameEffectType.EffectDamage || type === GameEffectType.EffectDeath){
         this.host.effects.splice(i, 1);
       }
     }
@@ -71,6 +72,7 @@ export class GameObjectEffectService {
     this.stampTemporaryExpiry(effect);
     if(
       effect.type === GameEffectType.EffectDamage ||
+      effect.type === GameEffectType.EffectDeath ||
       effect.type === GameEffectType.EffectResurrection ||
       effect.type === GameEffectType.EffectHeal
     ) return;

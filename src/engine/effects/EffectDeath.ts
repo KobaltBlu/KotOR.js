@@ -63,7 +63,6 @@ export class EffectDeath extends GameEffect {
       creature.playAppearanceDeathVFX?.();
       creature.playSoundSet?.(SSFType.DEAD);
       creature.resetOverlayAnimationState?.();
-      creature.deathCorpseService?.playDeathAnimation();
     }else if(isPlaceable(this.object)){
       this.object.applyDeath();
     }

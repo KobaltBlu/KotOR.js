@@ -65,14 +65,27 @@ export function heldCorpsePose(creature: DeathPoseCreature): ModuleCreatureAnimS
   }
 }
 
-/** Alive again: the corpse pose no longer holds. */
-export function releaseCorpsePose(creature: DeathPoseCreature): void {
-  switch(creature.ambientAnimState | 0){
+/** Lie dead at once, without the fall: the creature died a while ago. */
+export function holdCorpsePose(creature: DeathPoseCreature & { setAnimationState(pose: ModuleCreatureAnimState): void }): void {
+  const pose = heldCorpsePose(creature);
+  if(creature.animationState) creature.animationState.index = pose;
+  creature.setAnimationState(pose);
+}
+
+/** The ambient state of a creature that has died. */
+export function isDeadAmbient(ambient: number): boolean {
+  switch(ambient | 0){
     case ModuleCreatureAmbientState.DEAD:
     case ModuleCreatureAmbientState.DEAD2:
     case ModuleCreatureAmbientState.PRONE_DEAD:
-      creature.ambientAnimState = ModuleCreatureAmbientState.IDLE;
+      return true;
   }
+  return false;
+}
+
+/** Alive again: the corpse pose no longer holds. */
+export function releaseCorpsePose(creature: DeathPoseCreature): void {
+  if(isDeadAmbient(creature.ambientAnimState)) creature.ambientAnimState = ModuleCreatureAmbientState.IDLE;
 }
 
 /**
@@ -81,7 +94,9 @@ export function releaseCorpsePose(creature: DeathPoseCreature): void {
  * human moves have one pose for lying dead.
  */
 export function proneDeathRows(from: ModuleCreatureAnimState | undefined | null, simple: boolean): number[] {
-  const lying = from === ModuleCreatureAnimState.PRONE;
+  const lying = from === ModuleCreatureAnimState.PRONE ||
+    from === ModuleCreatureAnimState.KNOCKED_DOWN ||
+    from === ModuleCreatureAnimState.KNOCKED_DOWN2;
   if(simple) return lying ? [275] : [272, 275];
   return lying ? [374, 375] : [85, 374, 375];
 }

@@ -16,7 +16,7 @@ import type { Item } from '@engine/module/Item';
 import { GameObject } from '@engine/module/game-object/GameObject';
 import { isEncounter } from '@engine/module/guards/isEncounter';
 import { isPlaceable } from '@engine/module/guards/isPlaceable';
-import { chooseCorpsePose, heldCorpsePose, isCorpsePose, isDeathPose } from '@engine/module/creature/deathPose';
+import { chooseCorpsePose, holdCorpsePose, isCorpsePose, isDeadAmbient, isDeathPose } from '@engine/module/creature/deathPose';
 import { applyDeathExperience } from '@engine/module/creature/deathExperience';
 import {
   getDefaultRuntimeContext,
@@ -53,7 +53,7 @@ export class CreatureDeathCorpseService {
 
     this.host.getUpAnimationPlayed = false;
     if(this.host.deathStarted && !isDeathPose(this.host.animationState.index)){
-      this.host.setAnimationState(heldCorpsePose(this.host));
+      holdCorpsePose(this.host);
       this.host.deathAnimationPlayed = true;
     }
     if(!this.host.deathStarted){
@@ -64,7 +64,6 @@ export class CreatureDeathCorpseService {
       this.host.playAppearanceDeathVFX();
       this.host.playSoundSet(SSFType.DEAD);
       this.host.resetOverlayAnimationState();
-      this.playDeathAnimation();
     }
   }
 
@@ -74,6 +73,19 @@ export class CreatureDeathCorpseService {
     this.host.setAnimationState(pose);
     // The prone fall runs on into its corpse pose by itself.
     if(pose === ModuleCreatureAnimState.DEAD_PRONE) this.host.deathAnimationPlayed = true;
+  }
+
+  /**
+   * A creature saved after it died lies where it was. It does not die again:
+   * no fall, no OnDeath script and no second share of experience.
+   */
+  restoreCorpse(): boolean {
+    if(!isDeadAmbient(this.host.ambientAnimState) || !this.host.isDead()) return false;
+    this.host.deathStarted = true;
+    this.host.deathAnimationPlayed = true;
+    holdCorpsePose(this.host);
+    this.scheduleDestroyAsCorpse();
+    return true;
   }
 
   onDeath(){
@@ -86,6 +98,9 @@ export class CreatureDeathCorpseService {
     if(nwscript){
       nwscript.run(this.host);
     }
+
+    // Before the effects go: one that holds the creature down decides how it falls.
+    this.playDeathAnimation();
 
     // effect apply → RemoveFromActiveCreatureCount(..., 0)
     this.host.unlinkFromEncounter(false);
@@ -162,7 +177,7 @@ export class CreatureDeathCorpseService {
       this.host.damageList = [];
       this.host.getUpAnimationPlayed = false;
       if(this.host.deathStarted && !isDeathPose(this.host.animationState.index)){
-        this.host.setAnimationState(heldCorpsePose(this.host));
+        holdCorpsePose(this.host);
         this.host.deathAnimationPlayed = true;
       }
     }
@@ -355,7 +370,7 @@ export class CreatureDeathCorpseService {
 
     // Hold the corpse pose
     if(!isCorpsePose(this.host.animationState.index)){
-      this.host.setAnimationState(heldCorpsePose(this.host));
+      holdCorpsePose(this.host);
       this.host.deathAnimationPlayed = true;
     }
   }

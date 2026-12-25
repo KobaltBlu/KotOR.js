@@ -45,7 +45,7 @@ import {
 } from '@engine/module/animation/resolvePlaybackMode';
 import { LOOPING_OVERLAY_IDS } from '@engine/module/animation/setAnimationModeTables';
 import { appliedHeadLookPitch, applyHeadTrackingToHturn, headLookPitch, headWorldPitch, stripHeadTrackingFromHturn } from '@engine/module/creature/applyHeadTrackingToHturn';
-import { heldCorpsePose, isCorpsePose, proneDeathRows, proneGetUpRow } from '@engine/module/creature/deathPose';
+import { holdCorpsePose, isCorpsePose, proneDeathRows, proneGetUpRow } from '@engine/module/creature/deathPose';
 import type { Item } from '@engine/module/Item';
 import { OdysseyModelAnimation } from '@engine/odyssey';
 import { coalesceDriveAnimRun, coalesceDriveAnimWalk } from '@engine/pathfinding/movementRate';
@@ -242,7 +242,7 @@ export class CreatureAnimationService {
       }
     }else if(this.host.isDead() || this.host.willDestroy){
       if(!isCorpsePose(this.host.animationState.index)){
-        this.host.setAnimationState(heldCorpsePose(this.host));
+        holdCorpsePose(this.host);
         this.host.deathAnimationPlayed = true;
       }
     }else{
@@ -567,6 +567,8 @@ export class CreatureAnimationService {
 
     const previousAnim = this.host.animationState?.animation;
     const previousIndex = this.host.animationState?.index;
+    // A speed (or running backwards) belongs to the animation it was given for.
+    if(animState !== previousIndex) this.host.animationState.speed = 1;
     this.host.animationState.index = animState;
     this.host.animationState.animation = this.host.animationConstantToAnimation(animState);
     this.host.animationState.next = undefined;
