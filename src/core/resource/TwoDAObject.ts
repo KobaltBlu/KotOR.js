@@ -285,8 +285,8 @@ export class TwoDAObject {
       return result;
     };
 
-    // Normalise line endings
-    const lines = csv.split('\n').map(l => l.endsWith('\r') ? l.slice(0, -1) : l);
+    // Drop a spreadsheet's byte order mark and normalise line endings
+    const lines = csv.replace(/^\uFEFF/, '').split('\n').map(l => l.endsWith('\r') ? l.slice(0, -1) : l);
     let lineIdx = 0;
 
     while(lineIdx < lines.length && lines[lineIdx].trim() === '') lineIdx++;
@@ -299,12 +299,11 @@ export class TwoDAObject {
       const first = parseCSVLine(lines[lineIdx]);
       headers = first.map((_, i) => (i === 0 ? '__rowlabel' : `Column${i}`));
     }
-    if(!headers.length || headers[0] !== '__rowlabel'){
-      // Ensure a row-label column exists for editor compatibility
-      if(headers[0] !== '__rowlabel'){
-        headers = ['__rowlabel', ...headers];
-      }
-    }
+    // A first column with no heading holds the row labels.
+    if(headers[0].trim() === '') headers[0] = '__rowlabel';
+    // Without a row label column every cell belongs one column further along.
+    const offset = headers[0] === '__rowlabel' ? 0 : 1;
+    if(offset) headers = ['__rowlabel', ...headers];
     obj.columns = headers;
     obj.ColumnCount = Math.max(0, headers.length - 1);
 
@@ -314,20 +313,11 @@ export class TwoDAObject {
       if(line.trim() === '') continue;
       const cells = parseCSVLine(line);
       const row: any = { __index: rowIdx };
-      // When no header and we injected __rowlabel, shift cells so first CSV cell is __rowlabel
-      const offset = (!hasHeader && headers[0] === '__rowlabel' && cells.length === headers.length - 1) ? 1 : 0;
-      if(offset === 1){
+      for(let j = offset; j < headers.length; j++){
+        row[headers[j]] = cells[j - offset] !== undefined ? cells[j - offset] : '****';
+      }
+      if(row['__rowlabel'] == null || row['__rowlabel'] === ''){
         row['__rowlabel'] = String(rowIdx);
-        for(let j = 1; j < headers.length; j++){
-          row[headers[j]] = cells[j - 1] !== undefined ? cells[j - 1] : '****';
-        }
-      }else{
-        for(let j = 0; j < headers.length; j++){
-          row[headers[j]] = cells[j] !== undefined ? cells[j] : '****';
-        }
-        if(row['__rowlabel'] == null || row['__rowlabel'] === ''){
-          row['__rowlabel'] = String(rowIdx);
-        }
       }
       obj.rows[rowIdx] = row;
       rowIdx++;

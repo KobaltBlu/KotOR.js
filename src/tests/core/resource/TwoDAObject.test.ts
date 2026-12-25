@@ -53,6 +53,27 @@ describe('TwoDAObject', () => {
     expect(new TwoDAObject(table.toExportBuffer()).rows[0]).toMatchObject({ label: 'foo', 7: 'x' });
   });
 
+  describe('CSV import', () => {
+    it('numbers the rows when there is no row label column', () => {
+      const table = TwoDAObject.fromCSV('label,race\nfoo,a\nbar\n');
+      expect(table.columns).toEqual(['__rowlabel', 'label', 'race']);
+      expect(table.rows[0]).toEqual({ __index: 0, __rowlabel: '0', label: 'foo', race: 'a' });
+      expect(table.rows[1]).toEqual({ __index: 1, __rowlabel: '1', label: 'bar', race: '****' });
+    });
+
+    it.each([['blank', ',label'], ['marked by a spreadsheet', '\uFEFF__rowlabel,label']])(
+      'takes labels from a first column whose heading is %s', (_name, header) => {
+        const table = TwoDAObject.fromCSV(`${header}\ndanm13,foo\n`);
+        expect(table.columns).toEqual(['__rowlabel', 'label']);
+        expect(table.rows[0]).toEqual({ __index: 0, __rowlabel: 'danm13', label: 'foo' });
+      });
+
+    it('keeps a short line in its columns when there is no header', () => {
+      const table = TwoDAObject.fromCSV('danm13,foo,a\ndanm14,bar\n', { hasHeader: false });
+      expect(table.rows[1]).toEqual({ __index: 1, __rowlabel: 'danm14', Column1: 'bar', Column2: '****' });
+    });
+  });
+
   it('treats **** cells as null via cellParser', () => {
     expect(TwoDAObject.cellParser('****')).toBeNull();
     expect(TwoDAObject.cellParser('keep')).toBe('keep');
