@@ -20,7 +20,6 @@ import {
 } from "@engine/render/gpu/GpuParticles";
 import softParticlesSource from "@engine/render/gpu/shaders/softParticles.wgsl";
 import odysseyParticleSource from "@engine/render/gpu/shaders/odysseyParticle.wgsl";
-import odysseyRibbonSource from "@engine/render/gpu/shaders/odysseyRibbon.wgsl";
 
 function emitterNode(extra: Record<string, unknown> = {}, controls: [number, number][] = []) {
   return {
@@ -55,7 +54,6 @@ function fakeSystem() {
     createBindGroup: () => ({}),
     quad: createParticleQuad(),
     emitters: new Set(),
-    ribbons: new Set(),
     environment: {},
     collision: { loaded: false },
   };
@@ -211,7 +209,7 @@ describe("GpuEmitter draws", () => {
 
   it("gives trails, streaks and bolts the blend rules but no frame passes", () => {
     const { system } = fakeSystem();
-    for (const extra of [{ renderMode: 'Linked' }, { renderMode: 'Motion_Blur' }, { updateMode: 'Lightning' }]) {
+    for (const extra of [{ renderMode: 'Linked' }, { renderMode: 'Motion_Blur' }, { renderMode: 'Linked', updateMode: 'Lightning' }]) {
       const strip = createGpuEmitter(system, emitterNode({ ...extra, blendMode: 'Punch-Through', frameBlending: 1 }, FOUNTAIN), textureCache(), []) as GpuEmitter;
       expect(strip.material.blending).toBe('none');
       expect(strip.material.side).toBe('double');
@@ -228,6 +226,17 @@ describe("GpuEmitter draws", () => {
     expect(trail.control.liveCount).toBeGreaterThan(2);
     expect(trail.mesh.instances!.count).toBe(trail.control.liveCount - 1);
     expect(trail.takeStep()).toBe(0);
+  });
+
+  it("fades a bolt with the model it belongs to", () => {
+    const { system, headers } = fakeSystem();
+    const bolt = createGpuEmitter(system, emitterNode({ renderMode: 'Linked', updateMode: 'Lightning' }, [[OdysseyModelControllerType.LightningSubDiv, 2]]), textureCache(), []) as GpuEmitter;
+    bolt.update(0.05, at(0), undefined, at(5), 1);
+    const alpha = headers.at(-1)![3];
+    bolt.update(0.05, at(0), undefined, at(5), 0.25);
+    expect(headers.at(-1)![3]).toBeCloseTo(alpha * 0.25);
+    expect(bolt.mesh.instances!.count).toBe(bolt.control.liveCount - 1);
+    expect(bolt.takeStep()).toBe(0);
   });
 
   it("shows only the front of flat quads unless the node is two-sided", () => {
@@ -257,14 +266,12 @@ describe("particle shaders", () => {
   registerParticleRecords(composer);
 
   it("fogs and alpha-tests only under their defines", () => {
-    for (const source of [odysseyParticleSource, odysseyRibbonSource]) {
-      const plain = composer.compose(source, { MAP_BINDING: 0 });
-      expect(plain).not.toContain("rgb = apply_fog(");
-      expect(plain).not.toContain("alpha <= input.alphaTest");
-      const full = composer.compose(source, { MAP_BINDING: 0, PARTICLE_FOG: true, PARTICLE_ALPHA_TEST: true });
-      expect(full).toContain("rgb = apply_fog(rgb, input.position.xy, input.distance)");
-      expect(full).toContain("if (alpha <= input.alphaTest) { discard; }");
-    }
+    const plain = composer.compose(odysseyParticleSource, { MAP_BINDING: 0 });
+    expect(plain).not.toContain("rgb = apply_fog(");
+    expect(plain).not.toContain("alpha <= input.alphaTest");
+    const full = composer.compose(odysseyParticleSource, { MAP_BINDING: 0, PARTICLE_FOG: true, PARTICLE_ALPHA_TEST: true });
+    expect(full).toContain("rgb = apply_fog(rgb, input.position.xy, input.distance)");
+    expect(full).toContain("if (alpha <= input.alphaTest) { discard; }");
   });
 
   it("weights the frame-blend passes", () => {

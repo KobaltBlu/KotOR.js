@@ -317,7 +317,7 @@ function emitEmitter(em: OdysseyModelNodeEmitter, nl: string): string {
   s += nl + "  blastRadius " + prepareFloat(em.blastRadius);
   s += nl + "  blastLength " + prepareFloat(em.blastLength);
   s += nl + "  numBranches " + em.branchCount;
-  s += nl + "  controlptsmoothing " + prepareFloat(em.controlPTSmoothing);
+  s += nl + "  controlptsmoothing " + (em.controlPTSmoothing || 0);
   s += nl + "  xgrid " + em.gridX;
   s += nl + "  ygrid " + em.gridY;
   s += nl + "  spawntype " + em.spaceType;
