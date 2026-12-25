@@ -159,7 +159,7 @@ export const TabResourceExplorer = function(props: TabResourceExplorerProps){
     const canOpenWithHex = !!node.data?.path && (node.type === 'resource' || !!node.data?.saveGameFolder);
     const canOpenWithErf = !!node.data?.path && (
       !!node.data?.saveGameFolder ||
-      (node.type === 'resource' && (nodeExt === 'sav' || nodeExt === 'erf' || nodeExt === 'mod'))
+      (node.type === 'resource' && (nodeExt === 'sav' || nodeExt === 'erf' || nodeExt === 'mod' || nodeExt === 'rim'))
     );
 
     const items: ContextMenuItem[] = [
@@ -238,7 +238,7 @@ export const TabResourceExplorer = function(props: TabResourceExplorerProps){
         { id: 'sep-open-with-erf', separator: true },
         {
           id: 'open-with-erf',
-          label: 'Open as ERF',
+          label: 'Open as Archive',
           onClick: () => {
             ForgeState.tabManager.addTab(new TabERFEditorState({
               editorFile: new EditorFile({

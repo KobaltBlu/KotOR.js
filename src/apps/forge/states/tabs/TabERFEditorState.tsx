@@ -11,6 +11,7 @@ import {
   type ERFBrowserSortKey,
   type ERFBrowserViewMode,
 } from "@apps/forge/components/tabs/tab-erf-editor/ERFBrowserTypes";
+import { archiveEntries, openArchive, type BrowsableArchive } from "@apps/forge/helpers/browsableArchive";
 import { forgeArchivesSettings } from "@apps/forge/settings/forgeEditorsSettings";
 
 import * as KotOR from "@apps/forge/KotOR";
@@ -19,11 +20,12 @@ const arfArchiveTypes = [
   KotOR.ResourceTypes["erf"],
   KotOR.ResourceTypes["mod"],
   KotOR.ResourceTypes["sav"],
+  KotOR.ResourceTypes["rim"],
 ];
 
 export class TabERFEditorState extends TabState {
   tabName: string = `ERF`;
-  erf: KotOR.ERFObject;
+  erf: BrowsableArchive;
 
   /** Root group node whose children are the archive listing. */
   root: FileBrowserNode | undefined;
@@ -76,15 +78,15 @@ export class TabERFEditorState extends TabState {
       !file.archive_path;
 
     if (emptyNew) {
-      this.erf = new KotOR.ERFObject();
-      this.erf.inMemory = true;
-      this.erf.buffer = new Uint8Array(0);
+      const erf = this.erf = new KotOR.ERFObject();
+      erf.inMemory = true;
+      erf.buffer = new Uint8Array(0);
       const isMod = file.reskey === KotOR.ResourceTypes.mod;
-      this.erf.header.fileType = isMod ? "MOD " : "ERF ";
-      this.erf.header.fileVersion = "V1.0";
-      this.erf.header.languageCount = 0;
-      this.erf.header.localizedStringSize = 0;
-      this.erf.header.entryCount = 0;
+      erf.header.fileType = isMod ? "MOD " : "ERF ";
+      erf.header.fileVersion = "V1.0";
+      erf.header.languageCount = 0;
+      erf.header.localizedStringSize = 0;
+      erf.header.entryCount = 0;
       this.saveTypes = [
         {
           description: isMod ? "Module Archive (MOD)" : "Encapsulated Resource File (ERF)",
@@ -114,27 +116,34 @@ export class TabERFEditorState extends TabState {
       return this.erf;
     }
 
-    const response = await this.loadEditorFile(file, undefined, (read) => read);
-    this.erf = new KotOR.ERFObject(response.buffer);
-    await this.erf.load();
-    this.root = await this.buildFileBrowser(this.erf);
-    this.root.name = this.tabName || this.root.name;
-    this.files = this.root.nodes;
-    this.cwdPath = [this.root];
-    this.selectedNode = undefined;
-    this.notifyBrowserChanged();
-    this.processEventListener("onEditorFileLoad", [this]);
+    await this.loadEditorFile(file, undefined, async (response) => {
+      this.erf = await openArchive(response.buffer);
+      if (this.erf instanceof KotOR.RIMObject) {
+        this.saveTypes = [{ description: "Resource Image (RIM)", accept: { "application/octet-stream": [".rim"] } }];
+      }
+      this.root = await this.buildFileBrowser(this.erf);
+      this.root.name = this.tabName || this.root.name;
+      this.files = this.root.nodes;
+      this.cwdPath = [this.root];
+      this.selectedNode = undefined;
+      this.notifyBrowserChanged();
+      this.processEventListener("onEditorFileLoad", [this]);
+    });
     return this.erf;
   }
 
   async getExportBuffer(_resref?: string, _ext?: string): Promise<Uint8Array> {
+    if (this.erf instanceof KotOR.RIMObject) {
+      // Its files can't be changed here, so what is saved is what was opened.
+      return this.erf.buffer;
+    }
     if (this.erf) {
       return this.erf.getExportBuffer();
     }
     return super.getExportBuffer(_resref, _ext);
   }
 
-  async buildFileBrowser(archive: KotOR.ERFObject, parent?: FileBrowserNode) {
+  async buildFileBrowser(archive: BrowsableArchive, parent?: FileBrowserNode) {
     if (!parent) {
       const fileType = (archive.header?.fileType || "ERF ").trim() || "ERF";
       parent = new FileBrowserNode({
@@ -152,10 +161,11 @@ export class TabERFEditorState extends TabState {
       });
     }
 
-    for (const key of archive.keyList) {
-      const isERF = arfArchiveTypes.includes(key.resType);
+    for (const key of archiveEntries(archive)) {
+      const nested = arfArchiveTypes.includes(key.resType) ? await this.openNested(archive, key) : undefined;
+      const isERF = !!nested;
       const typeLabel = KotOR.ResourceTypes.getKeyByValue(key.resType);
-      const info = archive.getResourceInfo?.(key.resRef, key.resType) || archive.getResource?.(key.resRef, key.resType);
+      const info = archive.getResourceInfo(key.resRef, key.resType);
       const node = new FileBrowserNode({
         name: `${key.resRef}.${typeLabel}`,
         type: isERF ? "group" : "resource",
@@ -170,15 +180,26 @@ export class TabERFEditorState extends TabState {
           isFolder: isERF,
         },
       });
-      if (isERF) {
-        const nested = new KotOR.ERFObject(await archive.getResourceBufferByResRef(key.resRef, key.resType));
-        await nested.load();
+      if (nested) {
         node.data.nestedArchive = nested;
         await this.buildFileBrowser(nested, node);
       }
       parent.addChildNode(node);
     }
     return parent;
+  }
+
+  /** An archive inside this one. One that can't be read is listed as a plain file. */
+  private async openNested(
+    archive: BrowsableArchive,
+    key: { resRef: string; resType: number },
+  ): Promise<BrowsableArchive | undefined> {
+    try {
+      return await openArchive(await archive.getResourceBufferByResRef(key.resRef, key.resType));
+    } catch (e) {
+      console.warn("TabERFEditorState: nested archive not opened", key.resRef, e);
+      return undefined;
+    }
   }
 
   getCwd(): FileBrowserNode | undefined {
@@ -194,7 +215,7 @@ export class TabERFEditorState extends TabState {
     return [...filtered].sort((a, b) => compareERFBrowserNodes(a, b, this.sortKey, this.sortDir));
   }
 
-  getCurrentArchive(): KotOR.ERFObject | undefined {
+  getCurrentArchive(): BrowsableArchive | undefined {
     const cwd = this.getCwd();
     if (cwd?.data?.nestedArchive) {
       return cwd.data.nestedArchive;

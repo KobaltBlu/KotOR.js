@@ -6,6 +6,7 @@ import * as KotOR from "@apps/forge/KotOR";
 import { FileTypeManager } from "@apps/forge/FileTypeManager";
 import { EditorFile } from "@apps/forge/EditorFile";
 import { FileBrowserNode } from "@apps/forge/FileBrowserNode";
+import type { BrowsableArchive } from "@apps/forge/helpers/browsableArchive";
 import { useContextMenu } from "@apps/forge/components/common/ContextMenu";
 import { createERFContextMenuItems } from "@apps/forge/components/tabs/tab-erf-editor/ERFContextMenu";
 import { ERFBrowserToolbar } from "@apps/forge/components/tabs/tab-erf-editor/ERFBrowserToolbar";
@@ -54,7 +55,7 @@ export const TabERFEditor = function (props: BaseTabProps) {
     [tab, showContextMenu],
   );
 
-  const openERFResource = useCallback(async (archive: KotOR.ERFObject, key: KotOR.IERFKeyEntry) => {
+  const openERFResource = useCallback(async (archive: BrowsableArchive, key: KotOR.IERFKeyEntry) => {
     let buffer: Uint8Array;
     let buffer2: Uint8Array;
     if (key.resType == KotOR.ResourceTypes["mdl"] || key.resType == KotOR.ResourceTypes["mdx"]) {

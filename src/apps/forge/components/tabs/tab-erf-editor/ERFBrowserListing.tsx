@@ -15,13 +15,14 @@ import {
   isERFFolderNode,
   type ERFBrowserSortKey,
 } from "@apps/forge/components/tabs/tab-erf-editor/ERFBrowserTypes";
+import type { BrowsableArchive } from "@apps/forge/helpers/browsableArchive";
 import type { TabERFEditorState } from "@apps/forge/states/tabs/TabERFEditorState";
 
 export interface ERFBrowserListingProps {
   tab: TabERFEditorState;
   nodes: FileBrowserNode[];
   onContextMenu: (event: React.MouseEvent, node: FileBrowserNode) => void;
-  onOpenResource: (archive: KotOR.ERFObject, key: KotOR.IERFKeyEntry) => void;
+  onOpenResource: (archive: BrowsableArchive, key: KotOR.IERFKeyEntry) => void;
 }
 
 const DETAIL_COLUMNS: { key: ERFBrowserSortKey; label: string; className: string }[] = [

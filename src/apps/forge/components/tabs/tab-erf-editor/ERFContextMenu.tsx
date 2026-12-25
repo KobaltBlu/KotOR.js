@@ -4,6 +4,7 @@ import * as KotOR from "@apps/forge/KotOR";
 import { FileTypeManager } from "@apps/forge/FileTypeManager";
 import { EditorFile } from "@apps/forge/EditorFile";
 import { forgeArchivesSettings } from "@apps/forge/settings/forgeEditorsSettings";
+import { openArchive, archiveEntries, type BrowsableArchive } from "@apps/forge/helpers/browsableArchive";
 import * as fs from "fs";
 import { ForgeFileSystem } from "@apps/forge/ForgeFileSystem";
 
@@ -19,8 +20,8 @@ function confirmExtractOverwrite(fileName: string, exists: boolean): boolean {
 }
 
 export interface ERFContextMenuProps {
-  archive: KotOR.ERFObject;
-  resource: KotOR.IERFKeyEntry;
+  archive: BrowsableArchive;
+  resource: Pick<KotOR.IERFKeyEntry, "resRef" | "resType">;
 }
 
 export const createERFContextMenuItems = (props: ERFContextMenuProps): ContextMenuItem[] => {
@@ -94,9 +95,8 @@ export const createERFContextMenuItems = (props: ERFContextMenuProps): ContextMe
         label: `${resource.resRef}: Export All Files`,
         onClick: async () => {
           const exportBufferArchive = await archive.getResourceBufferByResRef(resource.resRef, resource.resType);
-          if(resource.resType == KotOR.ResourceTypes['erf'] || resource.resType == KotOR.ResourceTypes['mod'] || resource.resType == KotOR.ResourceTypes['sav']){
-            const erf = resource.resType == KotOR.ResourceTypes['rim'] ? new KotOR.RIMObject(exportBufferArchive) : new KotOR.ERFObject(exportBufferArchive);
-            await erf.load();
+          try {
+            const erf = await openArchive(exportBufferArchive);
             if(KotOR.ApplicationProfile.ENV == KotOR.ApplicationEnvironment.ELECTRON){
               const savePath = await dialog.showSaveDialog({
                 title: 'Choose export directory',
@@ -107,7 +107,7 @@ export const createERFContextMenuItems = (props: ERFContextMenuProps): ContextMe
                 return;
               }
               console.log('savePath', savePath.filePath);
-              const resources = (erf as any).keyList ? (erf as any).keyList : (erf as any).resources;
+              const resources = archiveEntries(erf);
               for(const key of resources){
                 const exportBuffer = await erf.getResourceBufferByResRef(key.resRef, key.resType);
                 const fileName = key.resRef+'.'+KotOR.ResourceTypes.getKeyByValue(key.resType);
@@ -128,7 +128,7 @@ export const createERFContextMenuItems = (props: ERFContextMenuProps): ContextMe
                 console.error('directory handle invalid');
                 return;
               }
-              const resources = (erf as any).keyList ? (erf as any).keyList : (erf as any).resources;
+              const resources = archiveEntries(erf);
               for(const key of resources){
                 const exportBuffer = await erf.getResourceBufferByResRef(key.resRef, key.resType);
                 const fileName = key.resRef+'.'+KotOR.ResourceTypes.getKeyByValue(key.resType);
@@ -152,6 +152,10 @@ export const createERFContextMenuItems = (props: ERFContextMenuProps): ContextMe
                 await ws.close();
               }
             }
+          }catch(e: any){
+            if(e?.name === 'AbortError') return;
+            console.error(e);
+            window.alert(`${resource.resRef}: files were not exported. ${e?.message || e}`);
           }
         }
       }
