@@ -1,4 +1,5 @@
 import { rovingIndex } from "@apps/forge/helpers/rovingKeys";
+import { PropertyRow } from "@apps/forge/components/PropertyRow";
 import { notifyError } from "@apps/forge/messages/ForgeMessages";
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { TabModuleEditorState } from "@apps/forge/states/tabs";
@@ -891,14 +892,14 @@ const MultiPropertyEditor = function(props: {
     case 'number': {
       const shared = sharedValue(objects, (object) => Number((object as any)[propertyName]) || 0, nearlyEqual);
       return (
-        <div className="property-editor-row">
+        <PropertyRow>
           {label}
           <ForgeNumberField
             value={shared.value ?? 0}
             mixed={shared.mixed}
             onCommit={(value) => commit((object) => object.setProperty(propertyName, value as any))}
           />
-        </div>
+        </PropertyRow>
       );
     }
     case 'string': {
@@ -906,7 +907,7 @@ const MultiPropertyEditor = function(props: {
       const isResRef = propertyDef.gitFieldLabel === 'TemplateResRef' || propertyDef.gitFieldLabel === 'ResRef';
       const isTemplate = propertyDef.gitFieldLabel === 'TemplateResRef';
       const row = (
-        <div className="property-editor-row">
+        <PropertyRow>
           {label}
           <MixedTextField
             value={shared.value ?? ''}
@@ -923,7 +924,7 @@ const MultiPropertyEditor = function(props: {
               <i className="fa-solid fa-folder-open"></i>
             </button>
           ) : null}
-        </div>
+        </PropertyRow>
       );
       if(!isTemplate) return row;
       return (
@@ -938,14 +939,14 @@ const MultiPropertyEditor = function(props: {
     case 'boolean': {
       const shared = sharedValue(objects, (object) => !!(object as any)[propertyName]);
       return (
-        <div className="property-editor-row">
+        <PropertyRow>
           {label}
           <MixedCheckbox
             checked={!!shared.value}
             mixed={shared.mixed}
             onCommit={(value) => commit((object) => object.setProperty(propertyName, value as any))}
           />
-        </div>
+        </PropertyRow>
       );
     }
     case 'position': {
@@ -956,7 +957,7 @@ const MultiPropertyEditor = function(props: {
         object.setProperty('position' as keyof ForgeGameObject, object.position as any);
       }, `-position-${axis}`);
       return (
-        <div className="property-editor-row property-editor-row--stacked">
+        <PropertyRow className="property-editor-row--stacked">
           <label className="property-editor-label">{propertyDef.label}:</label>
           <ForgeVector3Field
             value={{ x: shared.x.value ?? 0, y: shared.y.value ?? 0, z: shared.z.value ?? 0 }}
@@ -964,7 +965,7 @@ const MultiPropertyEditor = function(props: {
             onCommit={(axis, value) => setAxis(axis, objects.map(() => value))}
             onScrub={(axis, value) => setAxis(axis, offsetAll(objects.map((object) => object.position[axis]), value))}
           />
-        </div>
+        </PropertyRow>
       );
     }
     case 'rotation': {
@@ -978,7 +979,7 @@ const MultiPropertyEditor = function(props: {
         object.setProperty('rotation' as keyof ForgeGameObject, object.rotation as any);
       }, '-rotation-z');
       return (
-        <div className="property-editor-row">
+        <PropertyRow>
           <label className="property-editor-label property-editor-label--ellipsis">
             <ForgeScrubLabel
               value={shown}
@@ -994,7 +995,7 @@ const MultiPropertyEditor = function(props: {
             mixed={shared.mixed}
             onCommit={(value) => setYaw(objects.map(() => fromShown(value)))}
           />
-        </div>
+        </PropertyRow>
       );
     }
     default:
@@ -1093,7 +1094,7 @@ const StringPropertyEditor = function(props: {
   };
 
   return (
-    <div className="property-editor-row">
+    <PropertyRow>
       <label className="property-editor-label property-editor-label--ellipsis">
         {propertyDef.label}:
       </label>
@@ -1155,7 +1156,7 @@ const StringPropertyEditor = function(props: {
           </ul>
         )}
       </div>
-    </div>
+    </PropertyRow>
   );
 };
 
@@ -1217,7 +1218,7 @@ const PropertyEditor = function(props: {
   switch(propertyDef.type){
     case 'number':
       return (
-        <div className="property-editor-row">
+        <PropertyRow>
           <label className="property-editor-label property-editor-label--ellipsis" title={propertyDef.gitFieldLabel === 'ZOrientation' ? 'Third component of orientation vector; geometry yaw uses full X/Y/Z vector' : undefined}>
             {propertyDef.label}:
           </label>
@@ -1226,7 +1227,7 @@ const PropertyEditor = function(props: {
             value={Number(currentValue) || 0}
             onCommit={(value) => updateValue(value)}
           />
-        </div>
+        </PropertyRow>
       );
 
     case 'cameraFacing':
@@ -1237,7 +1238,7 @@ const PropertyEditor = function(props: {
         const camera = gameObject as ForgeCamera;
         const degrees = camera.getFacingYawDegrees();
         return (
-          <div className="property-editor-row">
+          <PropertyRow>
             <label
               className="property-editor-label property-editor-label--ellipsis"
               title="GIT Orientation is a yaw-only quaternion; Pitch is a separate field"
@@ -1253,7 +1254,7 @@ const PropertyEditor = function(props: {
                 onEdited?.();
               }}
             />
-          </div>
+          </PropertyRow>
         );
       }
 
@@ -1269,7 +1270,7 @@ const PropertyEditor = function(props: {
 
     case 'boolean':
       return (
-        <div className="property-editor-row">
+        <PropertyRow>
           <label className="property-editor-label property-editor-label--ellipsis">
             {propertyDef.label}:
           </label>
@@ -1279,14 +1280,14 @@ const PropertyEditor = function(props: {
             onChange={(e) => updateValue(e.target.checked)}
             className="property-editor-checkbox"
           />
-        </div>
+        </PropertyRow>
       );
 
     case 'position':
       // Position is a reference to container.position, so we update it directly.
       // The vector gets its own line under the label, so every axis fits.
       return (
-        <div className="property-editor-row property-editor-row--stacked">
+        <PropertyRow className="property-editor-row--stacked">
           <label className="property-editor-label">
             {propertyDef.label}:
           </label>
@@ -1301,7 +1302,7 @@ const PropertyEditor = function(props: {
               }
             }}
           />
-        </div>
+        </PropertyRow>
       );
 
     case 'rotation':
@@ -1320,7 +1321,7 @@ const PropertyEditor = function(props: {
         };
         return (
           <>
-            <div className="property-editor-row">
+            <PropertyRow>
               <label
                 className="property-editor-label property-editor-label--ellipsis"
                 title={propertyDef.showFacingVector ? 'GIT stores XOrientation/YOrientation as a facing unit vector' : undefined}
@@ -1334,16 +1335,16 @@ const PropertyEditor = function(props: {
                 value={shownValue}
                 onCommit={commitRotation}
               />
-            </div>
+            </PropertyRow>
             {facing ? (
-              <div className="property-editor-row property-editor-row--hint">
+              <PropertyRow className="property-editor-row--hint">
                 <label className="property-editor-label property-editor-label--ellipsis">
                   XO / YO:
                 </label>
                 <span className="git-instance-properties-editor__hint">
                   {facing.x.toFixed(4)}, {facing.y.toFixed(4)}
                 </span>
-              </div>
+              </PropertyRow>
             ) : null}
           </>
         );
@@ -1351,7 +1352,7 @@ const PropertyEditor = function(props: {
       // Full rotation editor
       return (
         <>
-          <div className="property-editor-row">
+          <PropertyRow>
             <label className="property-editor-label">
               {propertyDef.label} X:
             </label>
@@ -1363,8 +1364,8 @@ const PropertyEditor = function(props: {
                 updateValue(rot);
               }}
             />
-          </div>
-          <div className="property-editor-row">
+          </PropertyRow>
+          <PropertyRow>
             <label className="property-editor-label">
               {propertyDef.label} Y:
             </label>
@@ -1376,8 +1377,8 @@ const PropertyEditor = function(props: {
                 updateValue(rot);
               }}
             />
-          </div>
-          <div className="property-editor-row">
+          </PropertyRow>
+          <PropertyRow>
             <label className="property-editor-label">
               {propertyDef.label} Z:
             </label>
@@ -1389,14 +1390,14 @@ const PropertyEditor = function(props: {
                 updateValue(rot);
               }}
             />
-          </div>
+          </PropertyRow>
         </>
       );
 
     case 'quaternion':
       return (
         <>
-          <div className="property-editor-row">
+          <PropertyRow>
             <label className="property-editor-label">
               {propertyDef.label} X:
             </label>
@@ -1408,8 +1409,8 @@ const PropertyEditor = function(props: {
                 updateValue(quat);
               }}
             />
-          </div>
-          <div className="property-editor-row">
+          </PropertyRow>
+          <PropertyRow>
             <label className="property-editor-label">
               {propertyDef.label} Y:
             </label>
@@ -1421,8 +1422,8 @@ const PropertyEditor = function(props: {
                 updateValue(quat);
               }}
             />
-          </div>
-          <div className="property-editor-row">
+          </PropertyRow>
+          <PropertyRow>
             <label className="property-editor-label">
               {propertyDef.label} Z:
             </label>
@@ -1434,8 +1435,8 @@ const PropertyEditor = function(props: {
                 updateValue(quat);
               }}
             />
-          </div>
-          <div className="property-editor-row">
+          </PropertyRow>
+          <PropertyRow>
             <label className="property-editor-label">
               {propertyDef.label} W:
             </label>
@@ -1447,14 +1448,14 @@ const PropertyEditor = function(props: {
                 updateValue(quat);
               }}
             />
-          </div>
+          </PropertyRow>
         </>
       );
 
     case 'vector3':
       return (
         <>
-          <div className="property-editor-row">
+          <PropertyRow>
             <label className="property-editor-label">
               {propertyDef.label} X:
             </label>
@@ -1466,8 +1467,8 @@ const PropertyEditor = function(props: {
                 updateValue(vec);
               }}
             />
-          </div>
-          <div className="property-editor-row">
+          </PropertyRow>
+          <PropertyRow>
             <label className="property-editor-label">
               {propertyDef.label} Y:
             </label>
@@ -1479,8 +1480,8 @@ const PropertyEditor = function(props: {
                 updateValue(vec);
               }}
             />
-          </div>
-          <div className="property-editor-row">
+          </PropertyRow>
+          <PropertyRow>
             <label className="property-editor-label">
               {propertyDef.label} Z:
             </label>
@@ -1492,13 +1493,13 @@ const PropertyEditor = function(props: {
                 updateValue(vec);
               }}
             />
-          </div>
+          </PropertyRow>
         </>
       );
 
     case 'CExoLocString':
       return (
-        <div className="property-editor-row">
+        <PropertyRow>
           <label className="property-editor-label property-editor-label--ellipsis">
             {propertyDef.label}:
           </label>
@@ -1506,7 +1507,7 @@ const PropertyEditor = function(props: {
             value={currentValue instanceof KotOR.CExoLocString ? currentValue : new KotOR.CExoLocString(-1)}
             onChange={(value) => updateValue(value)}
           />
-        </div>
+        </PropertyRow>
       );
 
     case 'transition':
@@ -1523,26 +1524,26 @@ const PropertyEditor = function(props: {
         return <SpawnPointArrayEditor encounter={gameObject} tab={tab} />;
       }
       return (
-        <div className="property-editor-row">
+        <PropertyRow>
           <label className="property-editor-label property-editor-label--ellipsis">
             {propertyDef.label}:
           </label>
           <div className="property-editor-message property-editor-message--italic">
             Array editing is not available for this field.
           </div>
-        </div>
+        </PropertyRow>
       );
 
     default:
       return (
-        <div className="property-editor-row">
+        <PropertyRow>
           <label className="property-editor-label property-editor-label--ellipsis">
             {propertyDef.label}:
           </label>
           <div className="property-editor-message property-editor-message--italic">
             Editing for this property type is not yet implemented.
           </div>
-        </div>
+        </PropertyRow>
       );
   }
 }
@@ -1554,12 +1555,12 @@ const VertexArrayEditor = function(props: { gameObject: ForgeTrigger | ForgeEnco
 
   return (
     <div>
-      <div className="property-editor-row">
+      <PropertyRow>
         <label className="property-editor-label">Vertices:</label>
         <button className="forge-btn" onClick={() => { gameObject.addVertex(); tab.updateFile(); refresh(); }}>Add</button>
-      </div>
+      </PropertyRow>
       {gameObject.vertices.map((vertex, index) => (
-        <div key={index} className="property-editor-row">
+        <PropertyRow key={index}>
           <label className="property-editor-label">{index}</label>
           <ForgeNumberField value={vertex.x} onCommit={(value) => {
             vertex.x = value;
@@ -1591,7 +1592,7 @@ const VertexArrayEditor = function(props: { gameObject: ForgeTrigger | ForgeEnco
             }
           }}>Sel</button>
           <button className="forge-btn" onClick={() => { gameObject.removeVertex(index); tab.updateFile(); refresh(); }}>Del</button>
-        </div>
+        </PropertyRow>
       ))}
     </div>
   );
@@ -1604,12 +1605,12 @@ const SpawnPointArrayEditor = function(props: { encounter: ForgeEncounter; tab: 
 
   return (
     <div>
-      <div className="property-editor-row">
+      <PropertyRow>
         <label className="property-editor-label">Spawn Points:</label>
         <button className="forge-btn" onClick={() => { encounter.addSpawnPoint(); tab.updateFile(); refresh(); }}>Add</button>
-      </div>
+      </PropertyRow>
       {encounter.spawnPointList.map((point, index) => (
-        <div key={index} className="property-editor-row">
+        <PropertyRow key={index}>
           <label className="property-editor-label">{index}</label>
           <ForgeNumberField title="X" value={point.position.x} onCommit={(value) => {
             point.position.x = value;
@@ -1637,7 +1638,7 @@ const SpawnPointArrayEditor = function(props: { encounter: ForgeEncounter; tab: 
             }}
           />
           <button className="forge-btn" onClick={() => { encounter.removeSpawnPoint(index); tab.updateFile(); refresh(); }}>Del</button>
-        </div>
+        </PropertyRow>
       ))}
     </div>
   );
@@ -1661,10 +1662,10 @@ function useHistoryRevision(tab: TabModuleEditorState): number {
 
 function ScalarRow(props: { label: string; children: React.ReactNode }){
   return (
-    <div className="property-editor-row">
+    <PropertyRow>
       <label className="property-editor-label property-editor-label--ellipsis">{props.label}:</label>
       {props.children}
-    </div>
+    </PropertyRow>
   );
 }
 
@@ -2497,13 +2498,13 @@ const ModulePropertiesEditor = function(props: { tab: TabModuleEditorState }){
       <ScalarRow label="Entry Dir Y">
         <NumberField value={module.entryDirectionY} step="0.01" onChange={(value) => { module.entryDirectionY = value; mark("entryDirY"); props.tab.updateEntryMarker(); }} />
       </ScalarRow>
-      <div className="property-editor-row" style={{ flexWrap: "wrap", gap: 4 }}>
+      <PropertyRow style={{ flexWrap: "wrap", gap: 4 }}>
         <button className="forge-btn" onClick={() => { props.tab.setEntryFromSelection(); mark(); }}>Set entry from selection</button>
         <button className="forge-btn" onClick={() => { props.tab.setEntryFromCamera(); mark(); }}>Set entry from camera</button>
         <button className="forge-btn" onClick={() => { props.tab.focusEntryMarker(); }}>Focus entry</button>
         <button className="forge-btn" onClick={() => { props.tab.placeWaypointAtEntry(); mark(); }}>Place waypoint at entry</button>
-      </div>
-      <div className="property-editor-row" style={{ flexWrap: "wrap", gap: 4 }}>
+      </PropertyRow>
+      <PropertyRow style={{ flexWrap: "wrap", gap: 4 }}>
         <button
           className="forge-btn"
           onClick={() => {
@@ -2523,7 +2524,7 @@ const ModulePropertiesEditor = function(props: { tab: TabModuleEditorState }){
         >
           Clear preview warp
         </button>
-      </div>
+      </PropertyRow>
       {props.tab.previewWarpWaypointTag ? (
         <div className="property-editor-hint">Preview warp: {props.tab.previewWarpWaypointTag}</div>
       ) : null}

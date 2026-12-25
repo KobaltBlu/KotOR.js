@@ -104,7 +104,7 @@
   min-height: 0;
   border: 1px solid var(--forge-border, #333);
   border-radius: 4px;
-  background: var(--forge-bg-raised, #1a1a1a);
+  background: var(--forge-bg-elevated, #1a1a1a);
 
   &__toolbar {
     display: flex;
@@ -247,7 +247,7 @@
 
 .gff-inline-rename {
   width: 140px;
-  background: var(--forge-input-bg, #111);
+  background: var(--forge-bg-input, #111);
   color: var(--forge-text, #eee);
   border: 1px solid var(--forge-accent, #337ab7);
   font: inherit;

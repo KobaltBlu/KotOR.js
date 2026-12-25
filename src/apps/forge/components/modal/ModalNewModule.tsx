@@ -165,7 +165,7 @@ export const ModalNewModule = (props: BaseModalProps) => {
           />
           {" "}Open module editor after create
         </label>
-        {error ? <p style={{ color: "#d9534f" }}>{error}</p> : null}
+        {error ? <p style={{ color: "var(--forge-danger-text)" }}>{error}</p> : null}
       </ForgeDialog.Body>
       <ForgeDialog.Footer>
         <ForgeButton variant="secondary" onClick={() => modal.close()} disabled={busy}>Close</ForgeButton>

@@ -72,7 +72,7 @@ export const LazyTextureCanvas: React.FC<LazyTextureCanvasProps> = ({
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',
-            color: '#999',
+            color: 'var(--forge-text-muted)',
             fontSize: '1.5rem'
           }}
         >

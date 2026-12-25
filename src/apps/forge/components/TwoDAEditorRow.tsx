@@ -63,7 +63,6 @@ function TwoDAEditorRowImpl(props: TwoDAEditorRowProps){
     onPendingEditCharConsumed,
   } = props;
 
-  const columnCount = twoDAObject.columns.length;
   const tdRefs = useRef<(HTMLTableCellElement | null)[]>([]);
   const inputRefs = useRef<Record<string, HTMLInputElement | null>>({});
   const isActiveRow = activeRow === rIndex;
@@ -114,11 +113,12 @@ function TwoDAEditorRowImpl(props: TwoDAEditorRowProps){
         const cIndex = twoDAObject.columns.indexOf(column);
         const value: string = row[column] ?? "";
         const isRowLabel = column === "__rowlabel";
-        const tabIdx = (rIndex * columnCount) + Math.max(0, cIndex);
         const isMatch = matchColumns?.has(column) ?? false;
         const isCurrentMatch = currentMatchColumn === column;
         const isSelected = isCellSelected(ranges, rIndex, visibleColIndex);
         const isActive = isActiveRow && activeColumn === column;
+        // One stop for Tab: the active cell, or the first one before any is picked.
+        const isTabStop = isActive || (activeRow < 0 && rIndex === 0 && visibleColIndex === 0);
         const isEditing = isActiveRow && editingColumn === column && !isRowLabel;
         const className = [
           isRowLabel ? "cell-rowlabel" : "",
@@ -144,7 +144,8 @@ function TwoDAEditorRowImpl(props: TwoDAEditorRowProps){
           >
             <input
               ref={(el) => { inputRefs.current[column] = el; }}
-              tabIndex={tabIdx}
+              tabIndex={isTabStop ? 0 : -1}
+              aria-label={isRowLabel ? `Row ${rIndex} label` : `${column}, row ${rIndex}`}
               defaultValue={value}
               key={`${rIndex}-${column}-${dataVersionKey}`}
               readOnly={isRowLabel || !isEditing}

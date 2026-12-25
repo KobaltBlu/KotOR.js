@@ -803,7 +803,19 @@ export const TabTwoDAEditor = function(props: BaseTabProps){
   }, [onCopy, onCut, onPaste, onInsertRow, onDuplicateRow, onDeleteRow, showContextMenu]);
 
   const moveActive = useCallback((dRow: number, dCol: number, extend: boolean) => {
-    if (!active || !visibleColumns.length || !twoDAObject) return;
+    if (!visibleColumns.length || !twoDAObject) return;
+    if (!active) {
+      // Nothing picked yet: the first arrow lands on the first value.
+      const row = listRows[0]?.rIndex;
+      const col = visibleColumns.findIndex((c) => c !== "__rowlabel");
+      if (row === undefined || col < 0) return;
+      const cell = { row, column: visibleColumns[col] };
+      setActive(cell);
+      setAnchor(cell);
+      setRanges([makeCellRange(row, col)]);
+      scrollToDataRow(row);
+      return;
+    }
     const colIndex = visibleColumns.indexOf(active.column);
     if (colIndex < 0) return;
     const at = displayIndexByRow.get(active.row) ?? 0;

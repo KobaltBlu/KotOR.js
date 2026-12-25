@@ -980,7 +980,7 @@ export class AudioPlayerState {
         AudioPlayerState.source.disconnect();
         AudioPlayerState.source.stop(0);
       }
-    }catch(e){ console.error(e); }
+    }catch(e){ /* loaded but never started, so there is nothing to stop */ }
     AudioPlayerState.pausedAt = 0;
     AudioPlayerState.startedAt = 0;
     AudioPlayerState.playing = false;

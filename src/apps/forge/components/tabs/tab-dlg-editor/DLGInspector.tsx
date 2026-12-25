@@ -1,5 +1,6 @@
 ﻿import React, { useState } from "react";
 import { CExoLocStringEditor } from "@apps/forge/components/cexolocstring-editor";
+import { useFieldLabel } from "@apps/forge/helpers/useFieldLabel";
 import { ForgeCheckbox } from "@apps/forge/components/forge-checkbox/ForgeCheckbox";
 import { InfoBubble } from "@apps/forge/components/info-bubble/InfoBubble";
 import { ResRefInput } from "@apps/forge/components/resref-input/ResRefInput";
@@ -52,17 +53,18 @@ const PLOT_SENTINELS = [{ value: -1, label: "None" }];
 const ALIEN_VO_SENTINELS = [{ value: 0, label: "None" }];
 
 function FieldRow(props: { label: string; info?: string; stacked?: boolean; children: React.ReactNode }) {
+  const { labelRef, fieldRef } = useFieldLabel();
   const label = props.info ? (
     <InfoBubble content={props.info} position="right" maxWidth={360}>
-      <label className="dlg-field__label dlg-field__label--help">{props.label}</label>
+      <label ref={labelRef} className="dlg-field__label dlg-field__label--help">{props.label}</label>
     </InfoBubble>
   ) : (
-    <label className="dlg-field__label">{props.label}</label>
+    <label ref={labelRef} className="dlg-field__label">{props.label}</label>
   );
   return (
     <div className={props.stacked ? "dlg-field dlg-field--stack" : "dlg-field"}>
       {label}
-      <div className="dlg-field__ctrl">{props.children}</div>
+      <div ref={fieldRef} className="dlg-field__ctrl">{props.children}</div>
     </div>
   );
 }

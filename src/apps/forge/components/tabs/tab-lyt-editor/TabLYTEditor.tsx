@@ -195,7 +195,7 @@ export const TabLYTEditor = function (props: BaseTabProps) {
 
 const PropRow = ({ label, value }: { label: string; value: React.ReactNode }) => (
   <div style={{ display: 'flex', justifyContent: 'space-between', padding: '2px 4px', fontSize: '12px' }}>
-    <span style={{ color: '#aaa' }}>{label}</span>
+    <span style={{ color: 'var(--forge-text-muted)' }}>{label}</span>
     <span>{value}</span>
   </div>
 );
@@ -266,7 +266,7 @@ const LYTSidebarComponent = function (props: { tab: TabLYTEditorState }) {
             </div>
           ))}
           {rooms.length === 0 && (
-            <div style={{ padding: '6px', color: '#888' }}>No rooms</div>
+            <div style={{ padding: '6px', color: 'var(--forge-text-muted)' }}>No rooms</div>
           )}
         </div>
       </SectionContainer>
@@ -277,7 +277,7 @@ const LYTSidebarComponent = function (props: { tab: TabLYTEditorState }) {
           <PropRow label="Index" value={selectedIndex} />
           <div style={{ padding: '4px' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: '4px', marginBottom: '3px' }}>
-              <span style={{ width: '14px', color: '#f44' }}>X</span>
+              <span style={{ width: '14px', color: 'light-dark(#c62828, #ff6b6b)' }}>X</span>
               <ForgeInput
                 type="number"
                 size="sm"
@@ -288,7 +288,7 @@ const LYTSidebarComponent = function (props: { tab: TabLYTEditorState }) {
               />
             </div>
             <div style={{ display: 'flex', alignItems: 'center', gap: '4px', marginBottom: '3px' }}>
-              <span style={{ width: '14px', color: '#4f4' }}>Y</span>
+              <span style={{ width: '14px', color: 'light-dark(#256b29, #44ff44)' }}>Y</span>
               <ForgeInput
                 type="number"
                 size="sm"
@@ -299,7 +299,7 @@ const LYTSidebarComponent = function (props: { tab: TabLYTEditorState }) {
               />
             </div>
             <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
-              <span style={{ width: '14px', color: '#48f' }}>Z</span>
+              <span style={{ width: '14px', color: 'light-dark(#1f5fc4, #6ea2ff)' }}>Z</span>
               <ForgeInput
                 type="number"
                 size="sm"

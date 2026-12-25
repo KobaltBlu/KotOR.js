@@ -1,4 +1,5 @@
 import { askText, notifyError } from "@apps/forge/messages/ForgeMessages";
+import { PropertyRow } from "@apps/forge/components/PropertyRow";
 import React, { useEffect, useState } from "react";
 import * as KotOR from "@apps/forge/KotOR";
 import { EditorFile } from "@apps/forge/EditorFile";
@@ -152,10 +153,10 @@ export function ObjectScriptsList(props: { object: object; owner: string }){
   return (
     <>
       {slots.map((slot) => (
-        <div className="property-editor-row" key={slot.property}>
+        <PropertyRow key={slot.property}>
           <label className="property-editor-label property-editor-label--ellipsis">{slot.label}:</label>
           <ScriptSlotField value={(props.object as any)[slot.property]} event={slot.label} owner={props.owner} />
-        </div>
+        </PropertyRow>
       ))}
       <div className="git-instance-properties-editor__hint">Set on the blueprint: change them with Edit Blueprint.</div>
     </>
@@ -202,7 +203,7 @@ export function ObjectConversationRow(props: { object: { conversation?: string }
   }, [value]);
   if(typeof props.object.conversation !== 'string') return null;
   return (
-    <div className="property-editor-row">
+    <PropertyRow>
       <label className="property-editor-label property-editor-label--ellipsis">Conversation:</label>
       <span className="script-slot-field">
         <input
@@ -216,6 +217,6 @@ export function ObjectConversationRow(props: { object: { conversation?: string }
           <button className="forge-btn" title={`Open ${value}.dlg`} onClick={() => { void openConversation(value); }}>Open</button>
         ) : null}
       </span>
-    </div>
+    </PropertyRow>
   );
 }

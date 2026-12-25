@@ -27,14 +27,14 @@ export const ModalBulkNSSCompileResults = (props: BaseModalProps) => {
       </ForgeDialog.Header>
       <ForgeDialog.Body>
         {r.abortedReason && (
-          <p style={{ color: "#d9534f" }}>{r.abortedReason}</p>
+          <p style={{ color: "var(--forge-danger-text)" }}>{r.abortedReason}</p>
         )}
         <p>
           <strong>Compiled:</strong> {r.succeeded} / {r.total}
           {r.failed > 0 && (
             <>
               {" "}
-              &bull; <strong style={{ color: "#d9534f" }}>Failed:</strong> {r.failed}
+              &bull; <strong style={{ color: "var(--forge-danger-text)" }}>Failed:</strong> {r.failed}
             </>
           )}
         </p>
@@ -47,23 +47,23 @@ export const ModalBulkNSSCompileResults = (props: BaseModalProps) => {
             style={{
               maxHeight: "340px",
               overflowY: "auto",
-              border: "1px solid #444",
+              border: "1px solid var(--forge-border)",
               borderRadius: "4px",
               padding: "8px",
-              backgroundColor: "#1a1a1a",
+              backgroundColor: "var(--forge-bg-input)",
               fontSize: "12px",
               fontFamily: "monospace",
             }}
           >
             {r.written.map((f, i) => (
-              <div key={`ok-${i}`} style={{ color: "#5cb85c" }}>
+              <div key={`ok-${i}`} style={{ color: "light-dark(#2e6b2e, #5cb85c)" }}>
                 {f}
               </div>
             ))}
             {r.failures.map((f, fi) => (
-              <div key={`fail-${fi}`} style={{ color: "#d9534f", marginTop: 6 }}>
+              <div key={`fail-${fi}`} style={{ color: "var(--forge-danger-text)", marginTop: 6 }}>
                 {f.relativePath}
-                <ul style={{ margin: "4px 0 0 16px", color: "#e0a0a0" }}>
+                <ul style={{ margin: "4px 0 0 16px", color: "var(--forge-danger-text)" }}>
                   {f.messages.map((m, mi) => (
                     <li key={mi}>{m}</li>
                   ))}

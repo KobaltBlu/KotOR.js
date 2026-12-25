@@ -208,8 +208,8 @@ export function AppearanceSettingsPage() {
             <h4 className="forge-theme-designer__title">Color Theme Designer</h4>
             <p className="forge-theme-designer__lead">
               Previewing {resolved.name}
-              {definition.builtIn ? " — changes are saved as customizations" : ""}
-              {previewingOtherTheme ? ` — ${currentSlot === "TSL" ? "TSL" : "KotOR"} still loads ${getForgeThemeDefinition(assignedId).name} until you assign this theme.` : ""}.
+              {definition.builtIn ? ". Changes are saved as customizations" : ""}
+              {previewingOtherTheme ? `. ${currentSlot === "TSL" ? "TSL" : "KotOR"} still loads ${getForgeThemeDefinition(assignedId).name} until you assign this theme` : ""}.
               Export a .forge-theme.json to share it, or install one from a file. Custom themes can be uninstalled; included themes cannot.
             </p>
           </div>

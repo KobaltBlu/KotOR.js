@@ -41,22 +41,22 @@ export const ModalExtractionResults = (props: BaseModalProps) => {
           &nbsp;&bull;&nbsp;
           <strong>Exported:</strong> {exported} files
           {skipped > 0 && (
-            <>&nbsp;&bull;&nbsp;<strong style={{color: '#f0ad4e'}}>Skipped:</strong> {skipped}</>
+            <>&nbsp;&bull;&nbsp;<strong style={{color: 'var(--forge-warning)'}}>Skipped:</strong> {skipped}</>
           )}
           {failed > 0 && (
-            <>&nbsp;&bull;&nbsp;<strong style={{color: '#d9534f'}}>Failed:</strong> {failed}</>
+            <>&nbsp;&bull;&nbsp;<strong style={{color: 'var(--forge-danger-text)'}}>Failed:</strong> {failed}</>
           )}
         </p>
 
-        <div style={{ maxHeight: '300px', overflowY: 'auto', border: '1px solid #444', borderRadius: '4px', padding: '8px', backgroundColor: '#1a1a1a', fontSize: '12px', fontFamily: 'monospace' }}>
+        <div style={{ maxHeight: '300px', overflowY: 'auto', border: '1px solid var(--forge-border)', borderRadius: '4px', padding: '8px', backgroundColor: 'var(--forge-bg-input)', fontSize: '12px', fontFamily: 'monospace' }}>
           {results.exportedFiles.map((file, i) => (
-            <div key={`ok-${i}`} style={{ color: '#5cb85c' }}>{file}</div>
+            <div key={`ok-${i}`} style={{ color: 'light-dark(#2e6b2e, #5cb85c)' }}>{file}</div>
           ))}
           {results.skippedFiles.map((file, i) => (
-            <div key={`skip-${i}`} style={{ color: '#f0ad4e' }}>SKIPPED: {file}</div>
+            <div key={`skip-${i}`} style={{ color: 'var(--forge-warning)' }}>SKIPPED: {file}</div>
           ))}
           {results.failedFiles.map((file, i) => (
-            <div key={`fail-${i}`} style={{ color: '#d9534f' }}>MISSING: {file}</div>
+            <div key={`fail-${i}`} style={{ color: 'var(--forge-danger-text)' }}>MISSING: {file}</div>
           ))}
         </div>
       </ForgeDialog.Body>

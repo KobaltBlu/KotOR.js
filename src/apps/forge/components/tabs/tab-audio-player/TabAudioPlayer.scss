@@ -52,6 +52,9 @@
     &::-webkit-slider-thumb {
       box-shadow: 0 0 0 1px var(--forge-bg), 0 0 0 3px var(--forge-accent-hover);
     }
+    &::-moz-range-thumb {
+      box-shadow: 0 0 0 1px var(--forge-bg), 0 0 0 3px var(--forge-accent-hover);
+    }
   }
 }
 
@@ -184,7 +187,7 @@
     &--total {
       min-width: 2.5rem;
       text-align: left;
-      color: var(--forge-text-disabled);
+      color: var(--forge-text-muted);
     }
   }
 
@@ -224,7 +227,7 @@
   &__menu-header {
     font-size: 11px;
     font-weight: 600;
-    color: var(--forge-text-disabled) !important;
+    color: var(--forge-text-muted) !important;
     padding-bottom: 4px !important;
     border-bottom: 1px solid var(--forge-border-subtle);
   }
@@ -245,7 +248,7 @@
   &__menu-empty {
     padding: 10px !important;
     font-size: 12px;
-    color: var(--forge-text-disabled) !important;
+    color: var(--forge-text-muted) !important;
   }
   &__menu-item {
     font-size: 12px;
@@ -560,7 +563,7 @@
     background: var(--forge-bg);
     font-size: var(--forge-font-size-sm);
     font-weight: 600;
-    color: var(--forge-text-disabled);
+    color: var(--forge-text-muted);
   }
   &__col-index {
     flex-shrink: 0;
@@ -611,7 +614,7 @@
     width: 1.75rem;
     font-variant-numeric: tabular-nums;
     font-size: 11px;
-    color: var(--forge-text-disabled);
+    color: var(--forge-text-muted);
   }
   &__track-name {
     min-width: 0;
@@ -631,7 +634,7 @@
     border: none;
     border-left: 1px solid var(--forge-border-subtle);
     background: transparent;
-    color: var(--forge-text-disabled);
+    color: var(--forge-text-muted);
     cursor: pointer;
     &:hover {
       color: var(--forge-danger-text);
@@ -645,7 +648,7 @@
     padding: 12px 8px;
     flex: 1 1 auto;
     font-size: 12px;
-    color: var(--forge-text-disabled);
+    color: var(--forge-text-muted);
   }
 
   &__playlist-ost {
@@ -720,7 +723,7 @@
     user-select: none;
     color: var(--forge-text);
     &--current { text-align: right; }
-    &--total { color: var(--forge-text-disabled); }
+    &--total { color: var(--forge-text-muted); }
   }
 
   &__volume {
@@ -740,7 +743,7 @@
     width: 2.4rem;
     font-size: 11px;
     font-variant-numeric: tabular-nums;
-    color: var(--forge-text-disabled);
+    color: var(--forge-text-muted);
     text-align: right;
     user-select: none;
   }

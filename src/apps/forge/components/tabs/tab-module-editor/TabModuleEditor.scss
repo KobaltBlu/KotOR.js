@@ -391,7 +391,7 @@
     white-space: nowrap;
 
     &:hover {
-      background: var(--forge-hover, rgba(255, 255, 255, 0.05));
+      background: var(--forge-bg-hover, rgba(255, 255, 255, 0.05));
     }
 
     &--current {

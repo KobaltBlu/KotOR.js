@@ -32,7 +32,7 @@
   width: min(360px, calc(100% - 32px));
   padding: $spacing-lg $spacing-md;
   border-radius: 6px;
-  background: var(--forge-panel-bg, #1e1e24);
+  background: var(--forge-bg-panel, #1e1e24);
   border: 1px solid var(--forge-border, #3a3a44);
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
   text-align: center;
@@ -185,7 +185,7 @@
 .lip-sidebar__hint {
   margin: $spacing-sm 0 0;
   font-size: $font-size-small;
-  color: var(--forge-text-disabled);
+  color: var(--forge-text-muted);
   line-height: 1.4;
 }
 
@@ -206,7 +206,7 @@
   font-size: 13px;
 
   &--active  { color: var(--forge-accent-text); }
-  &--missing { color: var(--forge-text-disabled); }
+  &--missing { color: var(--forge-text-muted); }
 }
 
 .lip-sidebar__audio-name {
@@ -220,7 +220,7 @@
 }
 
 .lip-sidebar__audio-none {
-  color: var(--forge-text-disabled);
+  color: var(--forge-text-muted);
   font-style: italic;
   font-family: inherit;
 }
@@ -305,7 +305,7 @@
   }
 
   .lip-toolbar__clock-sep {
-    color: var(--forge-text-disabled);
+    color: var(--forge-text-muted);
     font-size: var(--forge-font-size-sm);
     line-height: 1;
   }
@@ -405,18 +405,30 @@
   position: relative;
 }
 
-// Override absolute positioning that the shared keyframe-bar global rule applies,
-// so the bar fills the flex child correctly.
+// The bar fills the dock and scrolls sideways.
 .lip-keyframe-dock .keyframe-bar {
   position: absolute;
   top: 0;
   left: 0;
   right: 0;
   bottom: 0;
+  overflow: auto hidden;
+  background: var(--forge-bg);
+  user-select: none;
 }
 
 // ── Ruler, waveform, keyframe strip ──────────────────────────────────────────
 .lip-keyframe-dock .keyframe-bar {
+
+  .keyframe-time-track {
+    position: absolute;
+    top: 0;
+    left: 0;
+    height: 25px;
+    line-height: 25px;
+    min-width: 100%;
+    background: var(--forge-bg-elevated);
+  }
 
   // Waveform and keyframe strip share the same vertical band below the ruler
   .lip-keyframe-wave {
@@ -448,7 +460,7 @@
       justify-content: center;
       gap: $spacing-xs;
       font-size: $font-size-small;
-      color: var(--forge-text-disabled);
+      color: var(--forge-text-muted);
       pointer-events: none;
       letter-spacing: 0.02em;
 
@@ -460,11 +472,34 @@
 
   // Keyframe strip overlaps the waveform — same top, transparent background
   .keyframe-track {
+    position: absolute;
     top: 25px;
+    bottom: 0;
+    left: 0;
+    min-width: 100%;
     background: transparent;
 
     .keyframe {
+      position: absolute;
+      top: calc(50% - 7px);
+      width: 14px;
+      height: 14px;
+      margin-left: -7px;
+      font-size: 14px;
+      line-height: 1;
+      color: var(--forge-text-muted);
+      cursor: col-resize;
       z-index: 1;
+
+      &:hover,
+      &.selected {
+        color: light-dark(#a85c00, #f0ad4e);
+        z-index: 2;
+      }
+
+      i {
+        display: block;
+      }
 
       // Full-height guide line that moves with the diamond (left is on the keyframe itself).
       &::before {
@@ -500,7 +535,24 @@
 
   // Seeker spans full visible height
   .keyframe-track-seeker {
+    position: absolute;
     top: 0;
+    bottom: 0;
+    width: 1px;
+    background: var(--forge-accent-text);
+    z-index: 3;
+
+    .seeker-thumb {
+      position: absolute;
+      top: 0;
+      margin-left: -7px;
+      width: 0;
+      height: 0;
+      border-left: 7.5px solid transparent;
+      border-right: 7.5px solid transparent;
+      border-top: 14px solid var(--forge-accent-text);
+      cursor: col-resize;
+    }
   }
 
   // Duration drag handle

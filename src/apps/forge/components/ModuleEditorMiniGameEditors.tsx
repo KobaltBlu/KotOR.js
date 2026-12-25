@@ -5,6 +5,7 @@
  */
 
 import React from "react";
+import { PropertyRow } from "@apps/forge/components/PropertyRow";
 import { ForgeMiniGame } from "@apps/forge/module-editor/ForgeMiniGame";
 import { ForgeMGPlayer } from "@apps/forge/module-editor/ForgeMGPlayer";
 import { ForgeMGEnemy } from "@apps/forge/module-editor/ForgeMGEnemy";
@@ -17,10 +18,10 @@ type MarkFn = (coalesceKey?: string) => void;
 
 function ScalarRow(props: { label: string; children: React.ReactNode }){
   return (
-    <div className="property-editor-row">
+    <PropertyRow>
       <label className="property-editor-label property-editor-label--ellipsis">{props.label}:</label>
       {props.children}
-    </div>
+    </PropertyRow>
   );
 }
 
@@ -71,7 +72,7 @@ function ModelsEditor(props: { models: IModelListItem[]; mark: MarkFn; keyPrefix
   const { models, mark, keyPrefix } = props;
   return (
     <div>
-      <div className="property-editor-row">
+      <PropertyRow>
         <label className="property-editor-label">Models</label>
         <button
           type="button"
@@ -83,9 +84,9 @@ function ModelsEditor(props: { models: IModelListItem[]; mark: MarkFn; keyPrefix
         >
           Add
         </button>
-      </div>
+      </PropertyRow>
       {models.map((m, i) => (
-        <div key={`${keyPrefix}-model-${i}`} className="property-editor-row">
+        <PropertyRow key={`${keyPrefix}-model-${i}`}>
           <TextField
             value={m.model || ""}
             onChange={(v) => {
@@ -110,7 +111,7 @@ function ModelsEditor(props: { models: IModelListItem[]; mark: MarkFn; keyPrefix
           >
             Del
           </button>
-        </div>
+        </PropertyRow>
       ))}
     </div>
   );
@@ -186,7 +187,7 @@ function GunBanksList(props: {
   const { banks, mark, keyPrefix, isEnemy } = props;
   return (
     <div>
-      <div className="property-editor-row">
+      <PropertyRow>
         <label className="property-editor-label">Gun Banks</label>
         <button
           type="button"
@@ -198,7 +199,7 @@ function GunBanksList(props: {
         >
           Add
         </button>
-      </div>
+      </PropertyRow>
       {banks.map((bank, i) => (
         <CollapsibleSection key={`${keyPrefix}-bank-${i}`} title={`Bank ${i} (ID ${bank.bankID})`}>
           <GunBankEditor bank={bank} mark={mark} keyPrefix={`${keyPrefix}-bank-${i}`} isEnemy={isEnemy} />

@@ -22,8 +22,8 @@
   box-sizing: border-box;
   font-size: 11px;
   font-variant-numeric: tabular-nums;
-  color: color-mix(in srgb, var(--forge-fg, #ddd) 90%, transparent);
-  background: color-mix(in srgb, var(--forge-bg, #111) 78%, transparent);
+  color: var(--forge-text);
+  background: color-mix(in srgb, var(--forge-bg, #111) 90%, transparent);
   border: 1px solid var(--forge-border-subtle, #333);
   border-radius: 3px;
 }

@@ -91,11 +91,13 @@ export const TabManager = function(props: TabManagerProps){
     };
   }, [visibleTabs.length, tabs, selectedTab]);
 
-  // The open tab is always one of those in sight.
+  // The open tab is always one of those in sight, also once the button for
+  // hidden tabs has taken its room from the strip.
+  const crowded = hiddenTabs.length > 0;
   useEffect(() => {
     if(!selectedTab) return;
     tabsMenuRef.current?.querySelector(`[data-tab-id="${selectedTab.id}"]`)?.closest('li')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-  }, [selectedTab, visibleTabs.length]);
+  }, [selectedTab, visibleTabs.length, crowded]);
 
   const onOverflowClick = (e: React.MouseEvent<HTMLButtonElement>) => {
     const rect = e.currentTarget.getBoundingClientRect();

@@ -1,4 +1,5 @@
 import React from "react";
+import { PropertyRow } from "@apps/forge/components/PropertyRow";
 import { SectionContainer } from "@apps/forge/components/SectionContainer";
 import * as KotOR from "@apps/forge/KotOR";
 
@@ -43,21 +44,21 @@ export const AnimationControllersSection: React.FC<AnimationControllersSectionPr
 
   return (
     <SectionContainer name="Animation Controllers">
-      <div className="property-editor-row">
+      <PropertyRow>
         <span className="property-editor-label">Animation</span>
         <span className="property-editor-value">{currentAnimation.name}</span>
-      </div>
-      <div className="property-editor-row">
+      </PropertyRow>
+      <PropertyRow>
         <span className="property-editor-label">Tracks</span>
         <span className="property-editor-value">{controllers.length}</span>
-      </div>
+      </PropertyRow>
       {controllers.map(([type, controller]) => (
-        <div key={type} className="property-editor-row">
+        <PropertyRow key={type}>
           <span className="property-editor-label">{getControllerName(type)}</span>
           <span className="property-editor-value">
             {(controller as any).data?.length ?? (controller as any).rows?.length ?? '—'} keys
           </span>
-        </div>
+        </PropertyRow>
       ))}
     </SectionContainer>
   );

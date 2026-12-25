@@ -1,4 +1,5 @@
 import React from "react";
+import { PropertyRow } from "@apps/forge/components/PropertyRow";
 import { SectionContainer } from "@apps/forge/components/SectionContainer";
 import { ForgeVector3Field } from "@apps/forge/components/ui";
 import * as KotOR from "@apps/forge/KotOR";
@@ -85,14 +86,14 @@ export const TransformSection: React.FC<TransformSectionProps> = ({ tab, modelNo
         onCommit={(name) => tab.renameNode(modelNode, name)}
       />
       <PropRow label="Type">{getNodeTypeLabel(modelNode.nodeType)}</PropRow>
-      <div className="property-editor-row" title="Where the node rests, relative to its parent">
+      <PropertyRow title="Where the node rests, relative to its parent">
         <span className="property-editor-label">Position</span>
         {editable ? <ForgeVector3Field value={position} step={0.01} onCommit={setPosition} /> : vec(position)}
-      </div>
-      <div className="property-editor-row" title="How the node rests, in degrees about X, Y then Z">
+      </PropertyRow>
+      <PropertyRow title="How the node rests, in degrees about X, Y then Z">
         <span className="property-editor-label">Rotation</span>
         {editable ? <ForgeVector3Field value={rotation} step={1} onCommit={setRotation} /> : vec(rotation, '°')}
-      </div>
+      </PropertyRow>
       {!editable ? (
         <PropRow label="">This node comes from another model and can't be edited here.</PropRow>
       ) : null}

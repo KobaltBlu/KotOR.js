@@ -1,4 +1,5 @@
 import React, { useEffect, useId, useState } from "react";
+import { PropertyRow } from "@apps/forge/components/PropertyRow";
 import type { TabModuleEditorState } from "@apps/forge/states/tabs";
 import type { ForgeDoor } from "@apps/forge/module-editor/ForgeDoor";
 import type { ForgeTrigger } from "@apps/forge/module-editor/ForgeTrigger";
@@ -106,7 +107,7 @@ export const TransitionEditor = function(props: { object: TransitionObject; tab:
 
   return (
     <div className="transition-editor">
-      <div className="property-editor-row">
+      <PropertyRow>
         <label className="property-editor-label">Leads To:</label>
         <select
           className="property-editor-input"
@@ -117,10 +118,10 @@ export const TransitionEditor = function(props: { object: TransitionObject; tab:
           <option value={TRANSITION_TO_DOOR}>A door</option>
           <option value={TRANSITION_TO_WAYPOINT}>A waypoint</option>
         </select>
-      </div>
+      </PropertyRow>
       {flags !== TRANSITION_NONE ? (
         <>
-          <div className="property-editor-row">
+          <PropertyRow>
             <label className="property-editor-label">Module:</label>
             <input
               className="property-editor-input"
@@ -132,8 +133,8 @@ export const TransitionEditor = function(props: { object: TransitionObject; tab:
             <datalist id={`${listId}-modules`}>
               {[own, ...modules.filter((m) => m !== own)].map((m) => <option key={m} value={m}>{m === own ? 'this module' : undefined}</option>)}
             </datalist>
-          </div>
-          <div className="property-editor-row">
+          </PropertyRow>
+          <PropertyRow>
             <label className="property-editor-label">{kind === 'door' ? 'Door Tag:' : 'Waypoint Tag:'}</label>
             <input
               className="property-editor-input"
@@ -144,14 +145,14 @@ export const TransitionEditor = function(props: { object: TransitionObject; tab:
             <datalist id={`${listId}-targets`}>
               {options.map((t) => <option key={`${t.kind}:${t.tag}`} value={t.tag}>{t.kind}</option>)}
             </datalist>
-          </div>
-          <div className="property-editor-row">
+          </PropertyRow>
+          <PropertyRow>
             <label className="property-editor-label property-editor-label--ellipsis">Destination Name:</label>
             <CExoLocStringEditor
               value={object.transitionDestin instanceof KotOR.CExoLocString ? object.transitionDestin : new KotOR.CExoLocString(-1)}
               onChange={(value) => { object.transitionDestin = value; commit('destination'); }}
             />
-          </div>
+          </PropertyRow>
           {status ? (
             <div className={`git-instance-properties-editor__hint${warn ? ' git-instance-properties-editor__hint--warn' : ''}`}>{status}</div>
           ) : null}

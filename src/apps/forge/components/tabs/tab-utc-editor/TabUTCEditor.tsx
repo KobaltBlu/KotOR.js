@@ -599,13 +599,13 @@ export const TabUTCEditor = function(props: BaseTabProps){
               </div>
               <div className="flex-grow-1">
                 {(KotOR.SWRuleSet.portraits || []).length ? (
-                  <select className="form-select" value={portraitId} onChange={onUpdateNumberField(setPortraitId, 'portraitId')}>
+                  <select className="form-select" aria-label="Portrait" value={portraitId} onChange={onUpdateNumberField(setPortraitId, 'portraitId')}>
                     {KotOR.SWRuleSet.portraits.map((row) => (
                       <option key={row.id} value={row.id}>{row.baseresref}</option>
                     ))}
                   </select>
                 ) : (
-                  <input type="number" min="0" value={portraitId} onChange={onUpdateNumberField(setPortraitId, 'portraitId')} title="portraits.2da not loaded" />
+                  <input type="number" min="0" aria-label="Portrait" value={portraitId} onChange={onUpdateNumberField(setPortraitId, 'portraitId')} title="portraits.2da not loaded" />
                 )}
               </div>
             </div>

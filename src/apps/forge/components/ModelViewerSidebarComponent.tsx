@@ -1,4 +1,5 @@
 import { notifyError } from "@apps/forge/messages/ForgeMessages";
+import { PropertyRow } from "@apps/forge/components/PropertyRow";
 import React, { useState } from "react";
 import { TabModelViewerState, TabModelViewerStateEventListenerTypes } from "@apps/forge/states/tabs";
 import { useEffectOnce } from "@apps/forge/helpers/useEffectOnce";
@@ -217,28 +218,28 @@ export const ModelViewerSidebarComponent = function(props: any){
         )}
 
         <SectionContainer name="Camera" collapsible>
-          <ForgeSelect size="sm" value={selectedCameraIndex} onChange={onCameraSelectChange}>
+          <ForgeSelect size="sm" aria-label="Camera" value={selectedCameraIndex} onChange={onCameraSelectChange}>
             {cameras.map((entry, index) => (
               <option key={index} value={index}>{entry.name}</option>
             ))}
             {cameras.length === 0 && <option value={0}>Main</option>}
           </ForgeSelect>
-          <div className="property-editor-row">
+          <PropertyRow>
             <span className="property-editor-label">Speed</span>
             <ForgeInput size="sm" type="number" min={1} max={250} value={cameraSpeed} onChange={onCameraSpeedChange} />
-          </div>
+          </PropertyRow>
           {!isMainCamera && (
-            <div className="property-editor-row">
+            <PropertyRow>
               <span className="property-editor-label">FOV</span>
               <ForgeInput size="sm" type="number" min={1} max={179} value={Math.round(cameraFov)} onChange={onCameraFovChange} />
-            </div>
+            </PropertyRow>
           )}
         </SectionContainer>
 
         <SectionContainer name="Utilities" collapsible>
-          <div className="property-editor-row">
+          <PropertyRow>
             <span className="property-editor-label">Layout</span>
-          </div>
+          </PropertyRow>
           <ForgeSelect size="sm" value={selectedLayout} onChange={onLayoutSelectChange}>
             <option value={-1}>None</option>
             {
@@ -254,27 +255,27 @@ export const ModelViewerSidebarComponent = function(props: any){
         </SectionContainer>
 
         <SectionContainer name="Keyframe Inspector" collapsible>
-          <div className="property-editor-row">
+          <PropertyRow>
             <span className="property-editor-label">Edit Mode</span>
             <span>{keyframeEditorEnabled ? 'On' : 'Off'}</span>
-          </div>
-          <div className="property-editor-row">
+          </PropertyRow>
+          <PropertyRow>
             <span className="property-editor-label">Track</span>
             <span>{selectedTrack?.label ?? 'None selected'}</span>
-          </div>
-          <div className="property-editor-row">
+          </PropertyRow>
+          <PropertyRow>
             <span className="property-editor-label">Key Index</span>
             <span>{selectedKeyIndex >= 0 ? selectedKeyIndex : 'None selected'}</span>
-          </div>
+          </PropertyRow>
           {selectedKey && selectedTrack && (
             <KeyFields tab={tab} track={selectedTrack} keyframe={selectedKey} />
           )}
           {!!selectedTrack?.isCameraHook && (
             <>
-              <div className="property-editor-row">
+              <PropertyRow>
                 <span className="property-editor-label">Follow Hook Cam</span>
                 <input type="checkbox" checked={followCameraHook} onChange={onFollowCameraHookChange} />
-              </div>
+              </PropertyRow>
             </>
           )}
         </SectionContainer>
@@ -298,7 +299,7 @@ function KeyFields(props: { tab: TabModelViewerState; track: { id: string; contr
   return (
     <>
       {fields.map((field) => (
-        <div className="property-editor-row" key={field.prop}>
+        <PropertyRow key={field.prop}>
           <span className="property-editor-label">{field.label}</span>
           <ForgeInput
             type="number"
@@ -311,7 +312,7 @@ function KeyFields(props: { tab: TabModelViewerState; track: { id: string; contr
               if (Number.isFinite(v)) tab.setKeyValues(track.id, keyframe, { [field.prop]: v } as any);
             }}
           />
-        </div>
+        </PropertyRow>
       ))}
     </>
   );

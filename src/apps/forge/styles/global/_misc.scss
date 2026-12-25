@@ -81,7 +81,28 @@ input[type=range] {
   }
 
   &:focus::-webkit-slider-runnable-track {
-    background: #545a5a;
+    background: color-mix(in srgb, var(--forge-text) 20%, var(--forge-bg-hover));
+  }
+
+  // Firefox styles its own pair of parts.
+  &::-moz-range-track {
+    height: 16px;
+    cursor: pointer;
+    background: var(--forge-bg-hover);
+    border-radius: $border-radius-large;
+  }
+
+  &::-moz-range-thumb {
+    height: 16px;
+    width: 16px;
+    border: 0;
+    border-radius: 50%;
+    background: var(--forge-accent);
+    cursor: pointer;
+  }
+
+  &:focus::-moz-range-track {
+    background: color-mix(in srgb, var(--forge-text) 20%, var(--forge-bg-hover));
   }
 
   &:disabled {
@@ -90,7 +111,15 @@ input[type=range] {
     }
     
     &::-webkit-slider-thumb {
-      background: #555;
+      background: var(--forge-text-disabled);
+    }
+
+    &::-moz-range-track {
+      background: var(--forge-bg-elevated);
+    }
+
+    &::-moz-range-thumb {
+      background: var(--forge-text-disabled);
     }
   }
 }
@@ -413,8 +442,9 @@ input[type="range"].volume:before {
   position: absolute;
   bottom: 0;
   left: 0;
-  background: var(--forge-bg-overlay);
-  color: var(--forge-text-bright);
+  // Sits on the 3D view, which is dark in every theme.
+  background: rgb(0 0 0 / 60%);
+  color: #ececec;
 }
 
 // =============================================================================
@@ -583,10 +613,10 @@ input[type="range"].volume:before {
 }
 
 .toolbar-header {
-  border-bottom: $border-width solid #0006;
+  border-bottom: $border-width solid var(--forge-border);
   margin-bottom: $spacing-md;
   padding-top: 2px;
-  background: rgb(0 0 0 / 40%);
+  background: var(--forge-bg-elevated);
   padding-left: $spacing-sm;
 }
 
