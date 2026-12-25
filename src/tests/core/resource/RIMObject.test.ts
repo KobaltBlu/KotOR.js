@@ -27,5 +27,6 @@ describe('RIMObject', () => {
     expect(info).toBeTruthy();
     expect(info?.size).toBe(4);
     expect(rim.hasResource('foo', ResourceTypes.nss)).toBe(true);
+    expect(await rim.getResourceBufferByResRef('foo', ResourceTypes.nss)).toEqual(payload);
   });
 });
