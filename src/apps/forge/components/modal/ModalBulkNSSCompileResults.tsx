@@ -2,6 +2,7 @@ import React from "react";
 import { BaseModalProps } from "@apps/forge/interfaces/modal/BaseModalProps";
 import { ForgeButton, ForgeDialog } from "@apps/forge/components/ui";
 import type { BulkProjectNSSCompileOutcome } from "@apps/forge/helpers/ForgeNWScriptCompile";
+import { COMPILED_DIR } from "@apps/forge/helpers/forgeNcsCompilePaths";
 import { ModalBulkNSSCompileResultsState } from "@apps/forge/states/modal/ModalBulkNSSCompileResultsState";
 
 export const ModalBulkNSSCompileResults = (props: BaseModalProps) => {
@@ -39,8 +40,13 @@ export const ModalBulkNSSCompileResults = (props: BaseModalProps) => {
           )}
         </p>
         <p style={{ fontSize: 12, opacity: 0.85 }}>
-          Output folder: <code>compiled/</code> (mirrors source paths).
+          Output folder: <code>{COMPILED_DIR}/</code> (mirrors source paths).
         </p>
+        {r.includeOnly.length > 0 && (
+          <p style={{ fontSize: 12, opacity: 0.85 }}>
+            {r.includeOnly.length === 1 ? "1 script is" : `${r.includeOnly.length} scripts are`} only there to be included, so there was nothing to compile in {r.includeOnly.length === 1 ? "it" : "them"}.
+          </p>
+        )}
 
         {(r.failed > 0 || r.written.length > 0) && (
           <div

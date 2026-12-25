@@ -14,6 +14,13 @@ import {
 } from "@apps/forge/helpers/forgeNcsCompilePaths";
 import { collectNssIncludeResrefs, normalizeNssIncludeResref } from "@apps/forge/helpers/nssIncludeResref";
 import { decodeGameText, encodeGameText } from "@apps/forge/helpers/gameText";
+import {
+  describeNssProblem,
+  hasNssEntryPoint,
+  locateNssProblems,
+  mergeNssSource,
+  type NssProblem,
+} from "@apps/forge/helpers/nssSource";
 import { unsavedTabBuffers } from "@apps/forge/helpers/unsavedTabBuffers";
 
 export {
@@ -159,110 +166,103 @@ export async function loadNssSourceBuffer(
 }
 
 /**
- * Resolve #include directives from project / Override first, KEY/BIF archives as fallback.
+ * Include sources already read, so checking a script as it is typed, or
+ * compiling many, doesn't read them again each time. What an open tab holds is
+ * never kept here: it is asked for every time.
+ */
+export class NssIncludeCache {
+  private sources = new Map<string, Promise<string | undefined>>();
+  private projectIndex?: Promise<Map<string, string>>;
+
+  clear(): void {
+    this.sources.clear();
+    this.projectIndex = undefined;
+  }
+
+  async read(resref: string): Promise<string | undefined> {
+    const open = nssSourceFromOpenTabs(resref);
+    if (open != null) return open;
+    let source = this.sources.get(resref);
+    if (!source) {
+      this.projectIndex ??= indexProjectNssFiles();
+      source = this.projectIndex
+        .then((index) => loadNssSourceBuffer(resref, index))
+        .then(decodeNssBuffer);
+      this.sources.set(resref, source);
+    }
+    return source;
+  }
+}
+
+/**
+ * Every include the code reaches, directly or through another, from open
+ * tabs, project / Override first, KEY/BIF archives as fallback.
  */
 export async function resolveIncludesForNss(
   code: string,
-  includeMap: Map<string, string> = new Map()
+  cache: NssIncludeCache = new NssIncludeCache()
 ): Promise<Map<string, string>> {
   const resolved = new Map<string, string>();
-  for (const [raw, source] of includeMap) {
-    const resref = normalizeNssIncludeResref(raw);
-    if (resref && !resolved.has(resref)) resolved.set(resref, source);
-  }
-
   const visited = new Set<string>();
-  const projectIndex = await indexProjectNssFiles();
 
-  const loadInclude = async (rawResref: string) => {
-    const resref = normalizeNssIncludeResref(rawResref);
-    if (!resref || visited.has(resref)) return;
-    visited.add(resref);
-
-    let source = resolved.get(resref);
-    if (source == null) {
-      source = decodeNssBuffer(await loadNssSourceBuffer(resref, projectIndex));
-      if (source == null) return;
-      resolved.set(resref, source);
-    }
-
-    for (const nestedResref of collectNssIncludeResrefs(source)) {
-      if (!visited.has(nestedResref)) await loadInclude(nestedResref);
+  const loadIncludesOf = async (source: string) => {
+    for (const resref of collectNssIncludeResrefs(source)) {
+      if (visited.has(resref)) continue;
+      visited.add(resref);
+      const include = await cache.read(resref);
+      if (include == null) continue;
+      resolved.set(resref, include);
+      await loadIncludesOf(include);
     }
   };
-
-  for (const resref of collectNssIncludeResrefs(code)) {
-    await loadInclude(resref);
-  }
-
+  await loadIncludesOf(code);
   return resolved;
 }
 
 export type CompileNSSSourceResult = {
   ok: boolean;
   ncs?: Uint8Array;
-  errors: any[];
-  includeMap: Map<string, string>;
-  mergedCode: string;
+  problems: NssProblem[];
+  /** There is no main() or StartingConditional(), so there is nothing to run. */
+  includeOnly?: boolean;
 };
 
 /** Parse + compile NSS source using shared Forge NWScript pipeline (same as editor).
- * Compiler and include resolution never throw — failures are surfaced in `errors` so bulk runs can continue.
+ * Compiler and include resolution never throw: failures are surfaced in `problems` so bulk runs can continue.
  */
 export async function compileNssSource(
   rootSource: string,
-  includeMapSeed: Map<string, string> = new Map(),
-  target: NWScriptCompileTarget = getForgeScriptCompileTarget()
+  options: { includes?: NssIncludeCache; target?: NWScriptCompileTarget } = {}
 ): Promise<CompileNSSSourceResult> {
+  const target = options.target ?? getForgeScriptCompileTarget();
   try {
-    const includeMap = await resolveIncludesForNss(rootSource, includeMapSeed);
-    const mergedCode = [[...includeMap.values()].join("\n"), rootSource].join("\n");
-    ForgeState.nwScriptParser.target = target;
-    ForgeState.nwScriptParser.parseScript(mergedCode);
-
-    if (ForgeState.nwScriptParser.errors.length) {
+    const includeMap = await resolveIncludesForNss(rootSource, options.includes);
+    const merged = mergeNssSource(includeMap, rootSource);
+    if (!hasNssEntryPoint(merged.code)) {
       return {
         ok: false,
-        errors: [...ForgeState.nwScriptParser.errors],
-        includeMap,
-        mergedCode,
+        includeOnly: true,
+        problems: [{ message: "There is no main() or StartingConditional() to compile. Scripts like this are for others to #include." }],
       };
     }
-
-    const nwScriptCompiler = new NWScriptCompiler(ForgeState.nwScriptParser.program as any, { target });
-    let buffer: Uint8Array | undefined;
-    try {
-      buffer = nwScriptCompiler.compile();
-    } catch (compileErr: any) {
-      return {
-        ok: false,
-        errors: [
-          {
-            type: "compile_throw",
-            message: compileErr?.message ?? String(compileErr),
-          },
-        ],
-        includeMap,
-        mergedCode,
-      };
+    const parser = ForgeState.nwScriptParser;
+    parser.target = target;
+    parser.parseScript(merged.code);
+    if (parser.errors.length) {
+      return { ok: false, problems: locateNssProblems(merged, parser.errors) };
     }
 
+    const nwScriptCompiler = new NWScriptCompiler(parser.program as any, { target });
+    const buffer = nwScriptCompiler.compile();
     if (nwScriptCompiler.errors.length) {
-      return { ok: false, errors: [...nwScriptCompiler.errors], includeMap, mergedCode };
+      return { ok: false, problems: locateNssProblems(merged, nwScriptCompiler.errors) };
     }
-
     if (!buffer) {
-      return { ok: false, errors: [], includeMap, mergedCode };
+      return { ok: false, problems: [{ message: "The compiler produced nothing." }] };
     }
-
-    return { ok: true, ncs: buffer, errors: [], includeMap, mergedCode };
+    return { ok: true, ncs: buffer, problems: [] };
   } catch (e: any) {
-    return {
-      ok: false,
-      errors: [{ type: "compile", message: e?.message ?? String(e) }],
-      includeMap: new Map(includeMapSeed),
-      mergedCode: "",
-    };
+    return { ok: false, problems: [{ message: e?.message ?? String(e) }] };
   }
 }
 
@@ -278,6 +278,8 @@ export interface BulkProjectNSSCompileOutcome {
   abortedReason?: string;
   failures: BulkProjectNSSFailure[];
   written: string[];
+  /** Scripts with nothing to run, which are only there to be included. Not in `total`. */
+  includeOnly: string[];
 }
 
 function basenameLower(p: string): string {
@@ -327,6 +329,7 @@ export async function compileAllNssInProject(options: BulkCompileOptions = {}): 
       abortedReason: "No project folder is open.",
       failures: [],
       written: [],
+      includeOnly: [],
     };
   }
 
@@ -341,6 +344,7 @@ export async function compileAllNssInProject(options: BulkCompileOptions = {}): 
       abortedReason: e?.message || "Failed to list project files.",
       failures: [],
       written: [],
+      includeOnly: [],
     };
   }
 
@@ -351,11 +355,12 @@ export async function compileAllNssInProject(options: BulkCompileOptions = {}): 
 
   const failures: BulkProjectNSSFailure[] = [];
   const written: string[] = [];
+  const includeOnly: string[] = [];
+  const includes = new NssIncludeCache();
   let succeeded = 0;
 
   for (const relPath of nssPaths) {
     try {
-      console.log("[Compile all NSS]", relPath, "->", compiledNcsPathForProjectNss(relPath));
       let raw: Uint8Array | undefined;
       try {
         raw = sources.get(relPath.toLowerCase()) ?? await ProjectFileSystem.readFile(relPath);
@@ -372,14 +377,14 @@ export async function compileAllNssInProject(options: BulkCompileOptions = {}): 
       }
 
       const rootSource = decodeGameText(raw);
-      const result = await compileNssSource(rootSource, new Map());
+      const result = await compileNssSource(rootSource, { includes });
 
+      if (result.includeOnly) {
+        includeOnly.push(relPath);
+        continue;
+      }
       if (!result.ok || !result.ncs) {
-        const messages =
-          result.errors.length > 0
-            ? result.errors.map((ev: any) => ev?.message || String(ev))
-            : ["Compilation produced no bytecode."];
-        failures.push({ relativePath: relPath, messages });
+        failures.push({ relativePath: relPath, messages: result.problems.map(describeNssProblem) });
         continue;
       }
 
@@ -423,11 +428,12 @@ export async function compileAllNssInProject(options: BulkCompileOptions = {}): 
   }
 
   return {
-    total: nssPaths.length,
+    total: nssPaths.length - includeOnly.length,
     succeeded,
     failed: failures.length,
     failures,
     written,
+    includeOnly,
   };
 }
 

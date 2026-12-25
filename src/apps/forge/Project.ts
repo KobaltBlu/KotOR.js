@@ -635,11 +635,20 @@ export class Project {
 
     const compile = await compileAllNssBeforeModulePack();
     if(!compile.ok){
-      const modal = new ModalBulkNSSCompileResultsState(compile.outcome);
-      modal.attachToModalManager(ForgeState.modalManager);
-      modal.open();
-      notifyError(formatBulkNssCompileFailure(compile.outcome));
-      return { ok: false, reason: "NSS compile failed.", filename: "module.mod", resourceCount: 0 };
+      const { outcome } = compile;
+      const withoutThem = !outcome.abortedReason && await askConfirm({
+        title: `Build without ${outcome.failed === 1 ? "the script that didn't" : `the ${outcome.failed} scripts that didn't`} compile?`,
+        message: `${formatBulkNssCompileFailure(outcome)}\n\nThe game uses the last version that did compile, if the project has one.`,
+        confirmLabel: "Build Anyway",
+        cancelLabel: "Show Problems",
+        danger: true,
+      });
+      if(!withoutThem){
+        const modal = new ModalBulkNSSCompileResultsState(outcome);
+        modal.attachToModalManager(ForgeState.modalManager);
+        modal.open();
+        return { ok: false, reason: "Some scripts didn't compile.", filename: "module.mod", resourceCount: 0, cancelled: true };
+      }
     }
 
     const files = await ProjectFileSystem.readdir("", { recursive: true });
@@ -672,34 +681,54 @@ export class Project {
         return false;
       }
 
-      try{
-        if(KotOR.ApplicationProfile.ENV == KotOR.ApplicationEnvironment.ELECTRON){
-          const savePath = await dialog.showSaveDialog({
-            title: "Export Module",
-            defaultPath: result.filename,
-            filters: [{ name: "Module", extensions: ["mod"] }],
-          });
-          if(!savePath || savePath.canceled || !savePath.filePath){
-            return false;
-          }
-          await fs.promises.writeFile(savePath.filePath, result.buffer);
-          return true;
-        }
-        const handle = await window.showSaveFilePicker({
-          suggestedName: result.filename,
-          types: [{ description: "Module", accept: { "application/octet-stream": [".mod"] } }],
-        });
-        const ws = await handle.createWritable();
-        await ws.write(result.buffer as any);
-        await ws.close();
-        return true;
-      }catch(e){
-        console.error("Project.export", e);
-        return false;
-      }
+      return await this.#saveExport("Export Module", result.filename, result.buffer, {
+        description: "Module", extension: "mod", mime: "application/octet-stream",
+      });
+    }catch(e: any){
+      console.error("Project.export", e);
+      notifyError(`The export failed: ${e?.message || e}`);
+      return false;
     }finally{
       ForgeState.loaderHide();
     }
+  }
+
+  /** Ask where an export goes and write it there. False when the user cancels; throws when it can't be written. */
+  async #saveExport(
+    title: string,
+    filename: string,
+    buffer: Uint8Array,
+    type: { description: string; extension: string; mime: `${string}/${string}` },
+  ): Promise<boolean> {
+    let place: string;
+    if(KotOR.ApplicationProfile.ENV == KotOR.ApplicationEnvironment.ELECTRON){
+      const savePath = await dialog.showSaveDialog({
+        title,
+        defaultPath: filename,
+        filters: [{ name: type.description, extensions: [type.extension] }],
+      });
+      if(!savePath || savePath.canceled || !savePath.filePath) return false;
+      await fs.promises.writeFile(savePath.filePath, buffer);
+      place = savePath.filePath;
+    }else{
+      let handle: FileSystemFileHandle;
+      try{
+        handle = await window.showSaveFilePicker({
+          suggestedName: filename,
+          types: [{ description: type.description, accept: { [type.mime]: [`.${type.extension}`] } }],
+        });
+      }catch(e: any){
+        // Closing the browser's picker is a cancel, not a failure.
+        if(e?.name === "AbortError") return false;
+        throw e;
+      }
+      const ws = await handle.createWritable();
+      await ws.write(buffer as any);
+      await ws.close();
+      place = handle.name;
+    }
+    notifySuccess(`Exported to ${place}.`);
+    return true;
   }
 
   /** Pack the project module and write it into the bound game's modules folder. */
@@ -760,8 +789,9 @@ export class Project {
         ? `Exported ${result.filename} for the game played in this browser. Your own game folder can't be written to from here.`
         : `Exported ${result.filename} to the game Modules folder.`);
       return true;
-    }catch(e){
+    }catch(e: any){
       console.error("Project.exportToGameModules", e);
+      notifyError(`The export failed: ${e?.message || e}`);
       return false;
     }finally{
       ForgeState.loaderHide();
@@ -790,31 +820,13 @@ export class Project {
         return false;
       }
 
-      try{
-        if(KotOR.ApplicationProfile.ENV == KotOR.ApplicationEnvironment.ELECTRON){
-          const savePath = await dialog.showSaveDialog({
-            title: "Export Project as ZIP",
-            defaultPath: result.filename,
-            filters: [{ name: "ZIP Archive", extensions: ["zip"] }],
-          });
-          if(!savePath || savePath.canceled || !savePath.filePath){
-            return false;
-          }
-          await fs.promises.writeFile(savePath.filePath, result.buffer);
-          return true;
-        }
-        const handle = await window.showSaveFilePicker({
-          suggestedName: result.filename,
-          types: [{ description: "ZIP Archive", accept: { "application/zip": [".zip"] } }],
-        });
-        const ws = await handle.createWritable();
-        await ws.write(result.buffer as any);
-        await ws.close();
-        return true;
-      }catch(e){
-        console.error("Project.exportAsZip", e);
-        return false;
-      }
+      return await this.#saveExport("Export Project as ZIP", result.filename, result.buffer, {
+        description: "ZIP Archive", extension: "zip", mime: "application/zip",
+      });
+    }catch(e: any){
+      console.error("Project.exportAsZip", e);
+      notifyError(`The export failed: ${e?.message || e}`);
+      return false;
     }finally{
       ForgeState.loaderHide();
     }

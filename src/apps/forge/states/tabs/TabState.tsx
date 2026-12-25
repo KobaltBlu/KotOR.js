@@ -322,9 +322,7 @@ export class TabState extends EventListenerModel {
 
     this.visible = false;
     
-    if(options.closeable){
-      this.isClosable = options.closeable;
-    }
+    this.isClosable = options.closeable !== false;
 
     this.#_onSaveStateChanged = (file: EditorFile) => {
       this.editorFileUpdated();

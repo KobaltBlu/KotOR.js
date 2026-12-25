@@ -19,7 +19,11 @@ import { LYTLanguageService } from "@apps/forge/states/LYTLanguageService";
 import { TXILanguageService } from "@apps/forge/states/TXILanguageService";
 import type { SemanticFunctionNode } from "@core/nwscript/compiler/ASTSemanticTypes";
 import { decodeGameText, encodeGameText, textEncodingOf, type TextEncodingName } from "@apps/forge/helpers/gameText";
-import { compileNssSource, getForgeScriptCompileTarget, resolveIncludesForNss } from "@apps/forge/helpers/ForgeNWScriptCompile";
+import { compileNssSource, getForgeScriptCompileTarget, NssIncludeCache, resolveIncludesForNss } from "@apps/forge/helpers/ForgeNWScriptCompile";
+import { describeNssProblem, includeLineOf, locateNssProblems, mergeNssSource, type NssProblem } from "@apps/forge/helpers/nssSource";
+import { askOverwrite } from "@apps/forge/helpers/askOverwrite";
+import { notifyError, notifySuccess } from "@apps/forge/messages/ForgeMessages";
+import { FileTypeManager } from "@apps/forge/FileTypeManager";
 import { compiledNcsOverrideRelativePath, GAME_OVERRIDE_DIR } from "@apps/forge/helpers/forgeNcsCompilePaths";
 import { decompileScriptWithLineMap } from "@core/nwscript/inspect/decompileScriptWithLineMap";
 import {
@@ -33,14 +37,8 @@ import { getEditorSettings, setEditorSettings, toMonacoEditorOptions, toMonacoMo
 /** Monaco's text model keeps its undo history; its public typings leave these out. */
 type ModelWithHistory = monacoEditor.editor.ITextModel & { canUndo(): boolean; canRedo(): boolean };
 
-/** What the NWScript parser throws on a syntax error. */
-interface NSSParseError {
-  name?: string;
-  message?: string;
-  lineNumber?: number;
-  columnNumber?: number;
-  hash?: { loc: { first_line: number; first_column: number; last_line: number; last_column: number } };
-}
+/** Where a compiled script went, or why it went nowhere. */
+type CompiledPlace = { place: string } | { error: string } | "cancelled";
 
 export class TabTextEditorState extends TabState {
 
@@ -69,7 +67,13 @@ export class TabTextEditorState extends TabState {
   originalModel: monacoEditor.editor.ITextModel | null = null;
   modifiedModel: monacoEditor.editor.ITextModel | null = null;
 
-  resolvedIncludes: Map<string, string> = new Map();
+  /** Sources of the includes this script uses, read again when a file changes. */
+  readonly includes = new NssIncludeCache();
+  private stopWatchingIncludes: Array<() => void> = [];
+  /** The check now running; an older one that finishes late is dropped. */
+  private lintRun: number = 0;
+  /** The compiled script this tab may replace in Override without asking again. */
+  private confirmedOverride?: string;
   tabSize: number = getEditorSettings().tabSize;
   manualLanguageId: string | null = null; // Override for manual language selection
 
@@ -268,9 +272,9 @@ export class TabTextEditorState extends TabState {
     }
 
     
-    this.#tabErrorLogState = new TabScriptErrorLogState( { parentTab: this } );
-    this.#tabCompileLogState = new TabScriptCompileLogState( { parentTab: this } );
-    this.#tabScriptInspectorState = new TabScriptInspectorState( { parentTab: this } );
+    this.#tabErrorLogState = new TabScriptErrorLogState( { parentTab: this, closeable: false } );
+    this.#tabCompileLogState = new TabScriptCompileLogState( { parentTab: this, closeable: false } );
+    this.#tabScriptInspectorState = new TabScriptInspectorState( { parentTab: this, closeable: false } );
     this.#southTabManager.addTab( this.#tabErrorLogState );
     this.#southTabManager.addTab( this.#tabCompileLogState );
     // An NCS tab owns an inspector drawer beside Monaco. The south inspector is
@@ -284,6 +288,11 @@ export class TabTextEditorState extends TabState {
     this.setContentView(<TabTextEditor tab={this}></TabTextEditor>);
     this.nwScriptParser = new NWScriptParser(decodeGameText(ForgeState.nwscript_nss));
     this.openFile();
+    const onFileChanged = () => {
+      this.includes.clear();
+      if(this.visible) this.triggerLinterTimeout();
+    };
+    this.stopWatchingIncludes = [ProjectFileSystem.onChanged(onFileChanged), EditorFile.onWritten(onFileChanged)];
 
     this.saveTypes = [
       {
@@ -342,8 +351,23 @@ export class TabTextEditorState extends TabState {
 
   }
 
+  show(){
+    super.show();
+    // An include may have been edited meanwhile, here or in another program.
+    this.includes.clear();
+    this.triggerLinterTimeout();
+  }
+
   destroy() {
+    clearTimeout(this._linter_timeout);
+    this.lintRun++;
+    this.stopWatchingIncludes.forEach((stop) => stop());
+    this.stopWatchingIncludes = [];
     this.unbindMonacoHistory();
+    this.originalModel?.dispose();
+    this.modifiedModel?.dispose();
+    this.originalModel = null;
+    this.modifiedModel = null;
     super.destroy();
   }
 
@@ -460,7 +484,7 @@ export class TabTextEditorState extends TabState {
     // Get the current modified text from the diff editor
     const modifiedEditor = this.diffEditor.getModifiedEditor();
     const modifiedText = modifiedEditor.getValue();
-    this.code = modifiedText;
+    this.setCode(modifiedText);
     
     // Dispose models
     if(this.originalModel) {
@@ -529,66 +553,7 @@ export class TabTextEditorState extends TabState {
     
     // Handle NWScript files
     if(langId === 'nwscript'){
-      this.resolveIncludes(this.code, this.resolvedIncludes).then( (resolvedIncludes) => {
-        this.resolvedIncludes = resolvedIncludes;
-        try{
-          this.nwScriptParser.target = getForgeScriptCompileTarget();
-          this.nwScriptParser.parseScript( [ [...this.resolvedIncludes.values()].join("\n"), this.code ].join("\n") );
-          
-          // Update local functions in the tokenizer for syntax highlighting
-          const localFunctions = (this.nwScriptParser.program?.functions || []).map((f: SemanticFunctionNode) => f.name);
-          NWScriptLanguageService.updateLocalFunctions(localFunctions);
-          
-          console.log(this.nwScriptParser.errors);
-          const markers: any[] = [ ];
-          for(let i = 0; i < this.nwScriptParser.errors.length; i++){
-            const error = this.nwScriptParser.errors[i];
-            if(error && error.offender && error.offender.source){
-              markers.push({
-                severity: this.monaco.MarkerSeverity.Error,
-                startLineNumber: error.offender.source.first_line,
-                startColumn: error.offender.source.first_column + 1,
-                endLineNumber: error.offender.source.last_line,
-                endColumn: error.offender.source.last_column + 1,
-                message: error.message
-              });
-            }else{
-              markers.push({
-                severity: this.monaco.MarkerSeverity.Warning,
-                startLineNumber: 0,
-                startColumn: 0,
-                endLineNumber: 0,
-                endColumn: 0,
-                message: error.message
-              });
-            }
-          }
-          this.#tabErrorLogState.setErrors(markers);
-          if(this.editor) this.monaco.editor.setModelMarkers(this.editor.getModel() as monacoEditor.editor.ITextModel, 'nwscript', markers);
-        }catch(caught){
-          console.log(caught);
-          // The NWScript parser throws its position in `hash.loc`.
-          const e = caught as NSSParseError;
-          if(e?.hash){
-            console.log('err', e.lineNumber, e.columnNumber, e.name, e.message, e.hash);
-            console.log(JSON.stringify(e));
-            const markers = [{
-              severity: this.monaco.MarkerSeverity.Error,
-              startLineNumber: e.hash.loc.first_line,
-              startColumn: e.hash.loc.first_column + 1,
-              endLineNumber: e.hash.loc.last_line,
-              endColumn: e.hash.loc.last_column + 1,
-              message: e.message
-            }];
-            this.#tabErrorLogState.setErrors(markers);
-    
-            if(this.editor) this.monaco.editor.setModelMarkers(this.editor.getModel() as monacoEditor.editor.ITextModel, 'nwscript', markers);
-          }else{
-            if(this.editor) this.monaco.editor.setModelMarkers(this.editor.getModel() as monacoEditor.editor.ITextModel, 'nwscript', []);
-            this.#tabErrorLogState.setErrors([]);
-          }
-        }
-      });
+      void this.lintScript();
       return;
     }
     
@@ -602,12 +567,50 @@ export class TabTextEditorState extends TabState {
     this.#tabErrorLogState.setErrors([]);
   }
 
-  resolveIncludes(
-    code: string = ``,
-    includeMap: Map<string, string> = new Map(),
-    _includeOrder: string[] = []
-  ) {
-    return resolveIncludesForNss(code, includeMap);
+  private async lintScript(): Promise<void> {
+    const run = ++this.lintRun;
+    const code = this.code;
+    const includes = await resolveIncludesForNss(code, this.includes);
+    if(run !== this.lintRun || !this.editor || !this.monaco) return;
+
+    const merged = mergeNssSource(includes, code);
+    this.nwScriptParser.target = getForgeScriptCompileTarget();
+    this.nwScriptParser.parseScript(merged.code);
+
+    // Update local functions in the tokenizer for syntax highlighting
+    const localFunctions = (this.nwScriptParser.program?.functions || []).map((f: SemanticFunctionNode) => f.name);
+    NWScriptLanguageService.updateLocalFunctions(localFunctions);
+
+    const markers = locateNssProblems(merged, this.nwScriptParser.errors).map((problem) => this.markerFor(problem, code));
+    this.#tabErrorLogState.setErrors(markers);
+    const model = this.editor.getModel();
+    if(model) this.monaco.editor.setModelMarkers(model, 'nwscript', markers);
+  }
+
+  /** A problem inside an include is shown on the line that brings it in. */
+  private markerFor(problem: NssProblem, code: string): monacoEditor.editor.IMarkerData {
+    const inScript = !problem.include && !!problem.line;
+    const line = inScript ? problem.line! : problem.include ? includeLineOf(code, problem.include) : 1;
+    return {
+      severity: this.monaco.MarkerSeverity.Error,
+      startLineNumber: line,
+      startColumn: inScript ? problem.column! : 1,
+      endLineNumber: inScript ? problem.endLine! : line,
+      endColumn: inScript ? problem.endColumn! : (code.split('\n')[line - 1] ?? '').trimEnd().length + 1,
+      message: problem.include ? describeNssProblem(problem) : problem.message,
+    };
+  }
+
+  /** Go to where a problem is, opening the include it is in. */
+  revealProblem(problem: NssProblem): void {
+    if(problem.include){
+      FileTypeManager.onOpenFile({ resref: problem.include, reskey: KotOR.ResourceTypes.nss });
+      return;
+    }
+    if(!problem.line || !this.editor) return;
+    this.editor.setPosition({ lineNumber: problem.line, column: problem.column ?? 1 });
+    this.editor.revealLineInCenter(problem.line);
+    this.editor.focus();
   }
 
   getSaveSuggestedName(): string {
@@ -660,34 +663,24 @@ export class TabTextEditorState extends TabState {
     return `${base}.ncs`;
   }
 
-  private async writeNcsToGameOverride(ncsBytes: Uint8Array): Promise<boolean> {
+  private async writeNcsToGameOverride(ncsBytes: Uint8Array): Promise<CompiledPlace> {
     const outRel = compiledNcsOverrideRelativePath(this.file?.resref);
-    try {
-      const mk = await KotOR.GameFileSystem.mkdir(GAME_OVERRIDE_DIR, { recursive: true });
-      if(mk === false){
-        console.error('Compile: could not create', GAME_OVERRIDE_DIR);
-        return false;
-      }
-      const ok = await KotOR.GameFileSystem.writeFile(outRel, ncsBytes);
-      if(ok){
-        console.log('Compile: wrote', outRel, '(game Override)');
-        return true;
-      }
-      console.error('Compile: failed writing', outRel);
-      return false;
-    } catch (e) {
-      console.error('Compile: failed writing', outRel, e);
-      return false;
+    const name = path.posix.basename(outRel);
+    if(this.confirmedOverride !== outRel && await KotOR.GameFileSystem.exists(outRel).catch(() => false)){
+      if(await askOverwrite([name], 1, "the game's Override folder") === 'cancel') return 'cancelled';
     }
+    const made = await KotOR.GameFileSystem.mkdir(GAME_OVERRIDE_DIR, { recursive: true });
+    if(made === false || !(await KotOR.GameFileSystem.writeFile(outRel, ncsBytes))){
+      return { error: "The game's Override folder could not be written to." };
+    }
+    this.confirmedOverride = outRel;
+    return { place: outRel };
   }
 
-  private async promptSaveCompiledNcs(ncsBytes: Uint8Array, ncsFileName: string): Promise<boolean> {
-    if(KotOR.ApplicationProfile.ENV != KotOR.ApplicationEnvironment.BROWSER){
-      return false;
-    }
+  private async promptSaveCompiledNcs(ncsBytes: Uint8Array): Promise<CompiledPlace> {
     try{
       const h = await window.showSaveFilePicker({
-        suggestedName: ncsFileName,
+        suggestedName: this.nwscriptCompiledNcsFileName(),
         types: [{
           description: 'Compiled NWScript (.ncs)',
           accept: { 'application/octet-stream': ['.ncs'] },
@@ -696,115 +689,67 @@ export class TabTextEditorState extends TabState {
       const w = await h.createWritable();
       await w.write(new Uint8Array(ncsBytes));
       await w.close();
-      console.log('Compile: wrote', h.name);
-      return true;
+      return { place: h.name };
     }catch(e: any){
-      if(e?.name !== 'AbortError') console.error('Compile: save failed', e);
-      return false;
+      if(e?.name === 'AbortError') return 'cancelled';
+      throw e;
     }
   }
 
-  private async writeCompiledNcsToDisk(ncsBytes: Uint8Array): Promise<void> {
-    const ncsFileName = this.nwscriptCompiledNcsFileName();
+  /** Beside the script when it has a folder to write to; otherwise the game's Override, or wherever the user says. */
+  private async writeCompiledNcsToDisk(ncsBytes: Uint8Array): Promise<CompiledPlace> {
     const f = this.file;
+    const rawPath = !f?.archive_path && typeof f?.path === 'string' ? f.path : '';
 
-    // KEY/BIF (and other archives) have no sibling folder — dump into game Override,
-    // same as the original tools when compiling a packed script.
-    if(f?.archive_path){
-      if(await this.writeNcsToGameOverride(ncsBytes)) return;
-      await this.promptSaveCompiledNcs(ncsBytes, ncsFileName);
-      return;
+    if(rawPath && (f.useGameFileSystem || f.useProjectFileSystem)){
+      const outRel = path.posix.join(path.posix.dirname(rawPath.replace(/\\/g, '/')), this.nwscriptCompiledNcsFileName());
+      const files = f.useProjectFileSystem ? ProjectFileSystem : KotOR.GameFileSystem;
+      return await files.writeFile(outRel, ncsBytes) ? { place: outRel } : { error: `${outRel} could not be written.` };
     }
 
-    if(!f?.path && !f?.handle){
-      if(await this.writeNcsToGameOverride(ncsBytes)) return;
-      console.warn('Compile: save or open this NSS from disk or your project folder to emit a .ncs next to it');
-      await this.promptSaveCompiledNcs(ncsBytes, ncsFileName);
-      return;
+    const isDesktop = KotOR.ApplicationProfile.ENV == KotOR.ApplicationEnvironment.ELECTRON;
+    if(rawPath && isDesktop && f.protocol === EditorFileProtocol.FILE && !f.useSystemFileSystem){
+      const outAbs = path.join(path.dirname(rawPath), this.nwscriptCompiledNcsFileName());
+      await ForgeFileSystem.writeUint8ArrayToPath(outAbs, ncsBytes);
+      return { place: outAbs };
     }
 
-    const rawPath = typeof f.path === 'string' ? f.path : '';
-    const norm = rawPath.replace(/\\/g, '/');
-
-    try {
-      if(f.useGameFileSystem || f.useProjectFileSystem){
-        if(!rawPath){
-          if(await this.writeNcsToGameOverride(ncsBytes)) return;
-          console.warn('Compile: missing path for NSS on disk/virtual tree — .ncs not written');
-          return;
-        }
-        const dir = path.posix.dirname(norm);
-        const outRel = dir === '.' || dir === '' ? ncsFileName : path.posix.join(dir, ncsFileName);
-        if(f.useProjectFileSystem){
-          const ok = await ProjectFileSystem.writeFile(outRel, ncsBytes);
-          if(ok) console.log('Compile: wrote', outRel, '(project)');
-          else console.error('Compile: failed writing', outRel);
-        }else{
-          await KotOR.GameFileSystem.writeFile(outRel, ncsBytes);
-          console.log('Compile: wrote', outRel, '(game data)');
-        }
-        return;
-      }
-
-      if(
-        KotOR.ApplicationProfile.ENV == KotOR.ApplicationEnvironment.ELECTRON &&
-        f.protocol === EditorFileProtocol.FILE &&
-        rawPath &&
-        !f.useSystemFileSystem
-      ){
-        const outAbs = path.join(path.dirname(rawPath), ncsFileName);
-        await ForgeFileSystem.writeUint8ArrayToPath(outAbs, ncsBytes);
-        console.log('Compile: wrote', outAbs);
-        return;
-      }
-
-      if(await this.writeNcsToGameOverride(ncsBytes)) return;
-
-      if(
-        KotOR.ApplicationProfile.ENV == KotOR.ApplicationEnvironment.BROWSER &&
-        f.handle &&
-        f.useSystemFileSystem
-      ){
-        console.warn('Compile: browser cannot write next to the opened file — choose where to save the .ncs.');
-        await this.promptSaveCompiledNcs(ncsBytes, ncsFileName);
-        return;
-      }
-
-      console.warn('Compile: .ncs not written — open the NSS from a normal file path or project resource.');
-    }catch(e){
-      console.error('Compile: failed writing .ncs', e);
-    }
+    const inOverride = await this.writeNcsToGameOverride(ncsBytes).catch((e: any): CompiledPlace => ({ error: e?.message ?? String(e) }));
+    if(isDesktop || inOverride === 'cancelled' || 'place' in inOverride) return inOverride;
+    return this.promptSaveCompiledNcs(ncsBytes);
   }
 
   async compile(): Promise<void> {
-    console.log('compile', 'parsing...');
-    const result = await compileNssSource(this.code, this.resolvedIncludes);
-    this.resolvedIncludes = result.includeMap;
-    console.log(result.mergedCode);
-    if (result.ok && result.ncs) {
-      console.log('AST', ForgeState.nwScriptParser.toJSON());
-      console.log('compile', 'compiling...');
-      this.ncs = result.ncs;
-      this.nwScript = new KotOR.NWScript(this.ncs, { game: KotOR.ApplicationProfile.GameKey });
-      if (this.file?.getFilename) {
-        this.nwScript.name = this.file.getFilename().split('.')[0] || this.nwScript.name;
-      }
-      console.log('compile', 'success');
-      console.log(this.ncs);
-      await this.writeCompiledNcsToDisk(result.ncs);
-      this.processEventListener('onCompile');
-    } else if (!result.ok) {
-      if (ForgeState.nwScriptParser.errors.length) {
-        console.error(`compile Failed with (${ForgeState.nwScriptParser.errors.length}) error!`);
-        for(let i = 0; i < ForgeState.nwScriptParser.errors.length; i++){
-          const error = ForgeState.nwScriptParser.errors[i];
-          console.error(`Error ${i}:`, error.message, error.offender?.source?.first_line, error.offender?.source?.first_column);
-        }
-      } else {
-        console.warn('compile', 'failed: no buffer returned');
-      }
+    const name = this.file?.getFilename() ?? this.nwscriptCompiledNcsFileName();
+    this.includes.clear();
+    const result = await compileNssSource(this.code, { includes: this.includes });
+    if(!result.ok || !result.ncs){
+      const problems = result.problems;
+      this.#tabCompileLogState.add({ ok: false, message: `${name} was not compiled.`, problems });
+      this.#tabCompileLogState.show();
+      const first = describeNssProblem(problems[0]);
+      notifyError(
+        problems.length > 1 ? `${name} was not compiled: ${problems.length} problems. The first is ${first}` : `${name} was not compiled. ${first}`,
+        problems[0].line ? { label: "Show", run: () => this.revealProblem(problems[0]) } : undefined,
+      );
+      return;
+    }
+
+    this.ncs = result.ncs;
+    this.nwScript = new KotOR.NWScript(this.ncs, { game: KotOR.ApplicationProfile.GameKey });
+    this.nwScript.name = name.split('.')[0] || this.nwScript.name;
+    this.processEventListener('onCompile');
+
+    const written = await this.writeCompiledNcsToDisk(result.ncs).catch((e: any): CompiledPlace => ({ error: e?.message ?? String(e) }));
+    const size = `${result.ncs.length.toLocaleString()} bytes`;
+    if(written === 'cancelled'){
+      this.#tabCompileLogState.add({ ok: true, message: `${name} compiled (${size}). It was not written anywhere.` });
+    }else if('place' in written){
+      this.#tabCompileLogState.add({ ok: true, message: `${name} compiled to ${written.place} (${size}).` });
+      notifySuccess(`Compiled to ${written.place}.`);
+    }else{
+      this.#tabCompileLogState.add({ ok: false, message: `${name} compiled, but was not written: ${written.error}` });
+      notifyError(`${name} compiled, but was not written. ${written.error}`);
     }
   }
-
-  
 }

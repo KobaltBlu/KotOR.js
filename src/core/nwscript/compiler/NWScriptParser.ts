@@ -216,9 +216,9 @@ export class NWScriptParser {
       if (statement.type === "function") {
         // Extract comment block preceding this function
         let comment = '';
-        if (statement.source && statement.source.first_line > 1) {
+        if (statement.source && statement.source.first_line > 0) {
           const lines = this.nwscript_source.split('\n');
-          const funcLine = statement.source.first_line - 1; // Convert to 0-based index
+          const funcLine = statement.source.first_line; // Already 0-based
           
           // Look backwards for comment blocks
           let commentLines: string[] = [];

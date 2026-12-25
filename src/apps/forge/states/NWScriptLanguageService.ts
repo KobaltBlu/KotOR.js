@@ -366,7 +366,7 @@ export class NWScriptLanguageService {
             return [];
           }
 
-          // Extract symbols from AST
+          // Extract symbols from AST, which counts lines and columns from 0
           for (const statement of parser.ast.statements) {
             if (statement.type === 'function') {
               const func = statement as FunctionNode;
@@ -378,16 +378,16 @@ export class NWScriptLanguageService {
                 detail: detail,
                 kind: monacoEditor.languages.SymbolKind.Function,
                 range: {
-                  startLineNumber: func.source?.first_line || 1,
-                  startColumn: func.source?.first_column || 1,
-                  endLineNumber: func.source?.last_line || func.source?.first_line || 1,
-                  endColumn: func.source?.last_column || func.source?.first_column || 1,
+                  startLineNumber: (func.source?.first_line ?? 0) + 1,
+                  startColumn: (func.source?.first_column ?? 0) + 1,
+                  endLineNumber: (func.source?.last_line ?? func.source?.first_line ?? 0) + 1,
+                  endColumn: (func.source?.last_column ?? func.source?.first_column ?? 0) + 1,
                 },
                 selectionRange: {
-                  startLineNumber: func.source?.first_line || 1,
-                  startColumn: func.source?.first_column || 1,
-                  endLineNumber: func.source?.last_line || func.source?.first_line || 1,
-                  endColumn: func.source?.last_column || func.source?.first_column || 1,
+                  startLineNumber: (func.source?.first_line ?? 0) + 1,
+                  startColumn: (func.source?.first_column ?? 0) + 1,
+                  endLineNumber: (func.source?.last_line ?? func.source?.first_line ?? 0) + 1,
+                  endColumn: (func.source?.last_column ?? func.source?.first_column ?? 0) + 1,
                 },
                 children: [], // Could extract local variables here if needed
                 tags: []
@@ -399,32 +399,32 @@ export class NWScriptLanguageService {
                 detail: `struct ${struct.name}`,
                 kind: monacoEditor.languages.SymbolKind.Struct,
                 range: {
-                  startLineNumber: struct.source?.first_line || 1,
-                  startColumn: struct.source?.first_column || 1,
-                  endLineNumber: struct.source?.last_line || struct.source?.first_line || 1,
-                  endColumn: struct.source?.last_column || struct.source?.first_column || 1,
+                  startLineNumber: (struct.source?.first_line ?? 0) + 1,
+                  startColumn: (struct.source?.first_column ?? 0) + 1,
+                  endLineNumber: (struct.source?.last_line ?? struct.source?.first_line ?? 0) + 1,
+                  endColumn: (struct.source?.last_column ?? struct.source?.first_column ?? 0) + 1,
                 },
                 selectionRange: {
-                  startLineNumber: struct.source?.first_line || 1,
-                  startColumn: struct.source?.first_column || 1,
-                  endLineNumber: struct.source?.last_line || struct.source?.first_line || 1,
-                  endColumn: struct.source?.last_column || struct.source?.first_column || 1,
+                  startLineNumber: (struct.source?.first_line ?? 0) + 1,
+                  startColumn: (struct.source?.first_column ?? 0) + 1,
+                  endLineNumber: (struct.source?.last_line ?? struct.source?.first_line ?? 0) + 1,
+                  endColumn: (struct.source?.last_column ?? struct.source?.first_column ?? 0) + 1,
                 },
                 children: struct.properties?.map((prop) => ({
                   name: prop.name,
                   detail: prop.datatype ? `${prop.datatype.value} ${prop.name}` : prop.name,
                   kind: monacoEditor.languages.SymbolKind.Property,
                   range: {
-                    startLineNumber: prop.source?.first_line || struct.source?.first_line || 1,
-                    startColumn: prop.source?.first_column || struct.source?.first_column || 1,
-                    endLineNumber: prop.source?.last_line || struct.source?.first_line || 1,
-                    endColumn: prop.source?.last_column || struct.source?.first_column || 1,
+                    startLineNumber: (prop.source?.first_line ?? struct.source?.first_line ?? 0) + 1,
+                    startColumn: (prop.source?.first_column ?? struct.source?.first_column ?? 0) + 1,
+                    endLineNumber: (prop.source?.last_line ?? struct.source?.first_line ?? 0) + 1,
+                    endColumn: (prop.source?.last_column ?? struct.source?.first_column ?? 0) + 1,
                   },
                   selectionRange: {
-                    startLineNumber: prop.source?.first_line || struct.source?.first_line || 1,
-                    startColumn: prop.source?.first_column || struct.source?.first_column || 1,
-                    endLineNumber: prop.source?.last_line || struct.source?.first_line || 1,
-                    endColumn: prop.source?.last_column || struct.source?.first_column || 1,
+                    startLineNumber: (prop.source?.first_line ?? struct.source?.first_line ?? 0) + 1,
+                    startColumn: (prop.source?.first_column ?? struct.source?.first_column ?? 0) + 1,
+                    endLineNumber: (prop.source?.last_line ?? struct.source?.first_line ?? 0) + 1,
+                    endColumn: (prop.source?.last_column ?? struct.source?.first_column ?? 0) + 1,
                   },
                   tags: [] as monacoEditor.languages.SymbolTag[]
                 })) || [],
@@ -438,16 +438,16 @@ export class NWScriptLanguageService {
                   detail: `${variable.datatype.value} ${nameInfo.name}${variable.is_const ? ' (const)' : ''}`,
                   kind: variable.is_const ? monacoEditor.languages.SymbolKind.Constant : monacoEditor.languages.SymbolKind.Variable,
                   range: {
-                    startLineNumber: nameInfo.source?.first_line || nameInfo.source?.first_line || 1,
-                    startColumn: nameInfo.source?.first_column || nameInfo.source?.first_column || 1,
-                    endLineNumber: nameInfo.source?.last_line || nameInfo.source?.last_line || 1,
-                    endColumn: nameInfo.source?.last_column || nameInfo.source?.last_column || 1,
+                    startLineNumber: (nameInfo.source?.first_line ?? 0) + 1,
+                    startColumn: (nameInfo.source?.first_column ?? 0) + 1,
+                    endLineNumber: (nameInfo.source?.last_line ?? 0) + 1,
+                    endColumn: (nameInfo.source?.last_column ?? 0) + 1,
                   },
                   selectionRange: {
-                    startLineNumber: nameInfo.source?.first_line || nameInfo.source?.first_line || 1,
-                    startColumn: nameInfo.source?.first_column || nameInfo.source?.first_column || 1,
-                    endLineNumber: nameInfo.source?.last_line || nameInfo.source?.last_line || 1,
-                    endColumn: nameInfo.source?.last_column || nameInfo.source?.last_column || 1,
+                    startLineNumber: (nameInfo.source?.first_line ?? 0) + 1,
+                    startColumn: (nameInfo.source?.first_column ?? 0) + 1,
+                    endLineNumber: (nameInfo.source?.last_line ?? 0) + 1,
+                    endColumn: (nameInfo.source?.last_column ?? 0) + 1,
                   },
                   tags: []
                 });
@@ -461,16 +461,16 @@ export class NWScriptLanguageService {
                 detail: `${variable.datatype.value} ${variable.name}${variable.is_const ? ' (const)' : ''}`,
                 kind: variable.is_const ? monacoEditor.languages.SymbolKind.Constant : monacoEditor.languages.SymbolKind.Variable,
                 range: {
-                  startLineNumber: variable.source?.first_line || variable.source?.first_line || 1,
-                  startColumn: variable.source?.first_column || variable.source?.first_column || 1,
-                  endLineNumber: variable.source?.last_line || variable.source?.last_line || 1,
-                  endColumn: variable.source?.last_column || variable.source?.last_column || 1,
+                  startLineNumber: (variable.source?.first_line ?? 0) + 1,
+                  startColumn: (variable.source?.first_column ?? 0) + 1,
+                  endLineNumber: (variable.source?.last_line ?? 0) + 1,
+                  endColumn: (variable.source?.last_column ?? 0) + 1,
                 },
                 selectionRange: {
-                  startLineNumber: variable.source?.first_line || variable.source?.first_line || 1,
-                  startColumn: variable.source?.first_column || variable.source?.first_column || 1,
-                  endLineNumber: variable.source?.last_line || variable.source?.last_line || 1,
-                  endColumn: variable.source?.last_column || variable.source?.last_column || 1,
+                  startLineNumber: (variable.source?.first_line ?? 0) + 1,
+                  startColumn: (variable.source?.first_column ?? 0) + 1,
+                  endLineNumber: (variable.source?.last_line ?? 0) + 1,
+                  endColumn: (variable.source?.last_column ?? 0) + 1,
                 },
                 tags: []
               });

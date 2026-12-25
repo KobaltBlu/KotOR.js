@@ -106,6 +106,15 @@
     border-color: var(--forge-border);
   }
 
+  .error-list__row--static {
+    cursor: default;
+  }
+
+  .error-list__row--nested {
+    width: auto;
+    margin-left: 28px;
+  }
+
   .error-list__row:focus-visible {
     outline: 1px solid #3794ff;
     outline-offset: 2px;

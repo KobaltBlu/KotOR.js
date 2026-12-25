@@ -101,3 +101,54 @@ test("typing in a conversation field is one undo step, and structural edits are 
   tab.mutate((d: any) => { d.skippable = 1; });
   expect(tab.undoHistory.undo).toHaveLength(3);
 });
+
+describe("compiling a script", () => {
+  const script = async (source: string) => {
+    const { NWScriptParser } = require("@core/nwscript/compiler/NWScriptParser");
+    const engine = "void PrintString(string sString);";
+    editors.ForgeState.nwScriptParser = new NWScriptParser(engine);
+    const tab = await openEditor(editors, "TabTextEditorState", "k_test", "nss", bytes(source));
+    tab.nwScriptParser = new NWScriptParser(engine);
+    const south = tab.getSouthTabManager().tabs;
+    return { tab, log: south.find((t: any) => t.type === "TabScriptCompileLogState"), problems: south.find((t: any) => t.type === "TabScriptErrorLogState") };
+  };
+  const override = (exists: boolean) => {
+    const { GameFileSystem } = editors.KotOR as any;
+    jest.spyOn(GameFileSystem, "exists").mockResolvedValue(exists as never);
+    jest.spyOn(GameFileSystem, "mkdir").mockResolvedValue(true as never);
+    return jest.spyOn(GameFileSystem, "writeFile").mockResolvedValue(true as never);
+  };
+
+  test("a mistake is reported on its own line, in the log and under the text", async () => {
+    const { tab, log, problems } = await script('void main(){\n  int a = 1;\n  nothing(a);\n}\n');
+    jest.spyOn(console, "error").mockImplementation(() => undefined);
+    await tab.compile();
+    expect(log.entries[0].ok).toBe(false);
+    expect(new Set(log.entries[0].problems.map((p: any) => p.line))).toEqual(new Set([3]));
+    tab.monaco = { MarkerSeverity: { Error: 8 }, editor: { setModelMarkers: jest.fn() } };
+    tab.editor = { getModel: () => ({}) };
+    await tab.lintScript();
+    expect(new Set(problems.markers.map((m: any) => m.startLineNumber))).toEqual(new Set([3]));
+  });
+
+  test("a script in Override is only replaced when the user says so, and asked about once", async () => {
+    const { tab, log } = await script("void main(){}");
+    const write = override(true);
+    const confirm = jest.fn(() => false);
+    (globalThis as any).window ??= globalThis;
+    (globalThis as any).window.confirm = confirm;
+    await tab.compile();
+    expect(write).not.toHaveBeenCalled();
+    confirm.mockReturnValue(true);
+    await tab.compile();
+    await tab.compile();
+    expect(confirm).toHaveBeenCalledTimes(2);
+    expect(write).toHaveBeenCalledTimes(2);
+    expect(log.entries[0]).toMatchObject({ ok: true });
+  });
+
+  test("the problems, the log and the inspector stay open", async () => {
+    const { tab } = await script("void main(){}");
+    expect(tab.getSouthTabManager().tabs.map((t: any) => t.isClosable)).toEqual([false, false, false]);
+  });
+});
