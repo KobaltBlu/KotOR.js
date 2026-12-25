@@ -215,6 +215,8 @@ export class BaseItem {
       baseItem.acEnchant = TwoDAObject.normalizeValue(row.ac_enchant, 'boolean', false) as boolean;
     if(row.hasOwnProperty('baseac'))
       baseItem.baseAC = TwoDAObject.normalizeValue(row.baseac, 'number', 0) as number;
+    if(row.hasOwnProperty('dexbonus'))
+      baseItem.dexBonus = TwoDAObject.normalizeValue(row.dexbonus, 'number', -1) as number;
     if(row.hasOwnProperty('accheck'))
       baseItem.acCheck = TwoDAObject.normalizeValue(row.accheck, 'boolean', false) as boolean;
     if(row.hasOwnProperty('armorcheckpen'))
