@@ -11,7 +11,13 @@ export class Texture {
   get height(): number { return this.handle.height; }
   get format(): GPUTextureFormat { return this.handle.format; }
 
-  createView(descriptor: GPUTextureViewDescriptor = {}): GPUTextureView {
+  createView(descriptor?: GPUTextureViewDescriptor): GPUTextureView {
+    // The whole texture, which is what passes ask for every frame.
+    if (!descriptor) {
+      let whole = this.views.get('');
+      if (!whole) this.views.set('', whole = this.handle.createView({}));
+      return whole;
+    }
     const key = viewKey(descriptor);
     let view = this.views.get(key);
     if (!view) {

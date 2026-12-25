@@ -1,3 +1,4 @@
+import type { GeometryAllocation } from '../render/GeometryPool';
 import { Box3, Sphere, Vector3 } from '@math';
 import type { VertexAttributeSource } from '../render/VertexLayout';
 
@@ -40,6 +41,8 @@ export class Geometry {
   revision = 0;
   version = 0;
   name = '';
+  /** Its ranges in the pool that drew it last (kept by GeometryPool). */
+  allocation: GeometryAllocation | null = null;
 
   setAttribute(name: string, array: VertexArray, itemSize: number, options: Partial<Omit<GeometryAttribute, 'array' | 'itemSize'>> = {}): this {
     this.attributes.set(name, { array, itemSize, ...options });

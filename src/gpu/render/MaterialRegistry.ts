@@ -7,7 +7,8 @@ const LAYOUT = createMaterialDataLayout();
 export const MATERIAL_DATA_STRIDE = LAYOUT.size;
 const STRIDE_F32 = MATERIAL_DATA_STRIDE / 4;
 
-interface Slot { index: number; version: number }
+/** A material's place in one registry. */
+export interface MaterialSlot { readonly registry: MaterialRegistry; index: number; version: number }
 
 /**
  * Stable storage slots for materials (bind group 0, binding 2). A material
@@ -19,7 +20,7 @@ export class MaterialRegistry {
   capacity: number;
   generation = 0;
   private f32: Float32Array;
-  private readonly slots = new Map<Material, Slot>();
+  private readonly slots = new Map<Material, MaterialSlot>();
   private readonly free: number[] = [];
   private next = 0;
   private dirtyMin = Infinity;
@@ -37,12 +38,17 @@ export class MaterialRegistry {
 
   /** Slot index for a material, allocating and staging its data as needed. */
   acquire(material: Material): number {
-    let slot = this.slots.get(material);
-    if (!slot) {
-      const index = this.free.pop() ?? this.next++;
-      if (index >= this.capacity) this.grow(index + 1);
-      slot = { index, version: -1 };
-      this.slots.set(material, slot);
+    let slot = material.slot;
+    if (slot === null || slot.registry !== this) {
+      const known = this.slots.get(material);
+      if (known) slot = known;
+      else {
+        const index = this.free.pop() ?? this.next++;
+        if (index >= this.capacity) this.grow(index + 1);
+        slot = { registry: this, index, version: -1 };
+        this.slots.set(material, slot);
+      }
+      material.slot = slot;
     }
     if (slot.version !== material.version) {
       this.stage(slot.index, material);
@@ -59,6 +65,7 @@ export class MaterialRegistry {
     const slot = this.slots.get(material);
     if (!slot) return;
     this.slots.delete(material);
+    if (material.slot === slot) material.slot = null;
     this.free.push(slot.index);
   }
 

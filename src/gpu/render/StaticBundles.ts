@@ -105,7 +105,9 @@ export class StaticBundles {
    * resources (frame bind group, buffer generations, target formats).
    */
   record(recorder: BundleRecorder, dependencies: readonly unknown[]): void {
-    const stale = dependencies.length !== this.recordedWith.length || dependencies.some((d, i) => d !== this.recordedWith[i]);
+    const last = this.recordedWith;
+    let stale = dependencies.length !== last.length;
+    for (let i = 0; !stale && i < dependencies.length; i++) stale = dependencies[i] !== last[i];
     if (stale) this.recordedWith = [...dependencies];
     for (const group of this.groups.values()) {
       if (!stale && !group.dirty && group.bundle) continue;

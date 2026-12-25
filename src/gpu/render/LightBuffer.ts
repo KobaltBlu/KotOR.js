@@ -81,6 +81,11 @@ export class LightBuffer {
     return [first, count];
   }
 
+  /** {@link pushList} for a whole list that isn't empty: its word offset, without a pair to hold it. */
+  listOffset(lights: readonly number[]): number {
+    return this.listOffsets.get(lights) ?? this.pushList(lights)[0];
+  }
+
   /** Read a staged light back (tests, debugging). */
   read(index: number): number[] {
     return Array.from(this.data.subarray(index * LIGHT_FLOATS, (index + 1) * LIGHT_FLOATS));

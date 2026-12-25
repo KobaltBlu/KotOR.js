@@ -1,3 +1,4 @@
+import type { MaterialSlot } from '../render/MaterialRegistry';
 import { Color } from '@math';
 import type { ShaderDefineValue } from '../shaders/ShaderComposer';
 import type { Texture } from '../core/Texture';
@@ -28,6 +29,11 @@ export class Material {
   readonly isMaterial = true;
   readonly id = _materialId++;
   name = '';
+  /** Its place in the registry that drew it last (kept by MaterialRegistry). */
+  slot: MaterialSlot | null = null;
+  /** The device its textures were last found to belong to, and the textureVersion they had. */
+  texturesDevice: GPUDevice | null = null;
+  texturesDeviceVersion = -1;
   /** Shader name in the renderer's shader library. */
   shader = 'basic';
   /** Preprocessor defines: change bindings or vertex inputs. */

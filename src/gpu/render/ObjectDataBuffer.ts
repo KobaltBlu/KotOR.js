@@ -58,7 +58,11 @@ export class ObjectDataBuffer {
     const base = index * STRIDE_F32;
     const f = this.f32;
     const m = matrixWorld.elements;
-    f.set(m, base + OFFSET_MODEL);
+    const o = base + OFFSET_MODEL;
+    f[o] = m[0]; f[o + 1] = m[1]; f[o + 2] = m[2]; f[o + 3] = m[3];
+    f[o + 4] = m[4]; f[o + 5] = m[5]; f[o + 6] = m[6]; f[o + 7] = m[7];
+    f[o + 8] = m[8]; f[o + 9] = m[9]; f[o + 10] = m[10]; f[o + 11] = m[11];
+    f[o + 12] = m[12]; f[o + 13] = m[13]; f[o + 14] = m[14]; f[o + 15] = m[15];
     writeNormalMatrix(m, f, base + OFFSET_NORMAL);
     f[base + OFFSET_BOUNDS] = bounds.center.x;
     f[base + OFFSET_BOUNDS + 1] = bounds.center.y;
@@ -107,28 +111,21 @@ export function writeNormalMatrix(m: ArrayLike<number>, out: Float32Array, o: nu
   const b21 = a21 * a10 - a11 * a20;
   let det = a00 * b01 + a01 * b11 + a02 * b21;
   det = det === 0 ? 0 : 1 / det;
-  // Write inverse(M3) column-major into the mat4's upper 3x3, then transpose.
+  // inverse(M3), written transposed into the mat4's upper 3x3.
   out[o + 0] = b01 * det;
-  out[o + 1] = (-a22 * a01 + a02 * a21) * det;
-  out[o + 2] = (a12 * a01 - a02 * a11) * det;
+  out[o + 1] = b11 * det;
+  out[o + 2] = b21 * det;
   out[o + 3] = 0;
-  out[o + 4] = b11 * det;
+  out[o + 4] = (-a22 * a01 + a02 * a21) * det;
   out[o + 5] = (a22 * a00 - a02 * a20) * det;
-  out[o + 6] = (-a12 * a00 + a02 * a10) * det;
+  out[o + 6] = (-a21 * a00 + a01 * a20) * det;
   out[o + 7] = 0;
-  out[o + 8] = b21 * det;
-  out[o + 9] = (-a21 * a00 + a01 * a20) * det;
+  out[o + 8] = (a12 * a01 - a02 * a11) * det;
+  out[o + 9] = (-a12 * a00 + a02 * a10) * det;
   out[o + 10] = (a11 * a00 - a01 * a10) * det;
   out[o + 11] = 0;
   out[o + 12] = 0;
   out[o + 13] = 0;
   out[o + 14] = 0;
   out[o + 15] = 1;
-  transpose3InPlace(out, o);
-}
-
-function transpose3InPlace(out: Float32Array, o: number): void {
-  let t = out[o + 1]; out[o + 1] = out[o + 4]; out[o + 4] = t;
-  t = out[o + 2]; out[o + 2] = out[o + 8]; out[o + 8] = t;
-  t = out[o + 6]; out[o + 6] = out[o + 9]; out[o + 9] = t;
 }

@@ -56,6 +56,8 @@ export class Mesh extends Node {
    * particles).
    */
   sortBias = 0;
+  /** How the renderer that drew it last draws it (kept by Renderer). */
+  drawState: { readonly owner: object } | null = null;
 
   constructor(public geometry: Geometry, public material: Material) {
     super();
