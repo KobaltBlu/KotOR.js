@@ -801,6 +801,7 @@ export class TabPTHEditorState extends TabState {
       this.pathHelperGroup.remove(this.ghostPreviewMesh);
     }
 
+    this.ui3DRenderer.destroy();
     super.destroy();
   }
 

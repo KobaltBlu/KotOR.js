@@ -87,6 +87,11 @@ export class TabUTIEditorState extends TabState {
 
   readonly preview = new ModelPreview();
 
+  destroy(): void {
+    this.ui3DRenderer.destroy();
+    super.destroy();
+  }
+
   animate(delta: number = 0){
     this.preview.update(this.ui3DRenderer, this.item?.model, delta);
   }

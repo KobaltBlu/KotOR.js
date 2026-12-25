@@ -562,6 +562,11 @@ export class TabWOKEditorState extends TabState {
     }
   }
 
+  destroy(): void {
+    this.ui3DRenderer.destroy();
+    super.destroy();
+  }
+
   animate(delta: number = 0){
 
     this.vertexHelpersGroup.visible = false;

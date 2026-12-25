@@ -84,6 +84,11 @@ export class TabUTCEditorState extends TabState {
     this.ui3DRenderer.enabled = false;
   }
 
+  destroy(): void {
+    this.ui3DRenderer.destroy();
+    super.destroy();
+  }
+
   animate(delta: number = 0){
     this.preview.update(this.ui3DRenderer, this.creature?.model, delta);
   }

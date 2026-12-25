@@ -62,6 +62,11 @@ export class TabUTSEditorState extends TabState {
     });
   }
 
+  destroy(): void {
+    this.audioEmitter?.destroy();
+    super.destroy();
+  }
+
   async initializeAudioEmitter(){
     const type = !!this.sound.positional ? KotOR.AudioEmitterType.POSITIONAL : KotOR.AudioEmitterType.GLOBAL;
     if(this.audioEmitter){
