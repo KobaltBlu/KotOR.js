@@ -1,6 +1,8 @@
 import type { OdysseyModelAnimation } from "@engine/odyssey/OdysseyModelAnimation";
 import type { OdysseyModelAnimationNode } from "@engine/odyssey/OdysseyModelAnimationNode";
 import type { OdysseyController } from "@engine/odyssey/controllers/OdysseyController";
+import { OrientationController } from "@engine/odyssey/controllers/OrientationController";
+import { PositionController } from "@engine/odyssey/controllers/PositionController";
 import type { IAnimatedModel, IAnimatedNode } from "@engine/odyssey/IAnimationTarget";
 import type { AnimRun } from "@engine/odyssey/AnimRun";
 import {
@@ -34,6 +36,11 @@ export interface BoundAnimationNode {
   controllers: BoundController[];
   /** Dense index within BoundAnimation.nodes (pose buffer indexing). */
   nodeIndex: number;
+  /**
+   * Every controller applied is a stock position or orientation one, so the
+   * manager can sample the keys itself instead of calling them.
+   */
+  plainTransform?: boolean;
 }
 
 export interface BoundAnimation {
@@ -48,6 +55,11 @@ export {
   isStatefulTransformController,
   isTransformKind,
 };
+
+/** The controller samples as its class does (nothing overrides it). */
+function isStock(controller: OdysseyController, prototype: OdysseyController): boolean {
+  return controller.animate === prototype.animate && controller.setFrame === prototype.setFrame;
+}
 
 /**
  * Resolve anim nodes → model targets and assign dense cursor indexes.
@@ -119,7 +131,11 @@ export function bindAnimation(
         controllers.push(bc);
       }
     }
-    nodes.push({ target, controllers, nodeIndex: i });
+    const applied = controllers.filter((bc) => bc.valid);
+    const plainTransform = applied.every(({ kind, controller }) =>
+      (kind === BoundControllerKind.TransformPos && isStock(controller, PositionController.prototype)) ||
+      (kind === BoundControllerKind.TransformOri && isStock(controller, OrientationController.prototype)));
+    nodes.push({ target, controllers: plainTransform ? applied : controllers, nodeIndex: i, plainTransform });
   }
 
   return { animation, nodes, controllerCount: cursorIndex };

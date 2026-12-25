@@ -380,6 +380,8 @@ const SHADOW_SAMPLER: GPUSamplerDescriptor = {
   addressModeV: 'clamp-to-edge',
 };
 
+const isMeshNode = (node: Node): boolean => (node as Mesh).isMesh === true;
+
 interface DrawItem {
   mesh: Mesh;
   state: DrawState;
@@ -874,7 +876,7 @@ export class Renderer {
       // The scene's children (rooms) replay their last walk while unchanged.
       Node.changeEpoch++;
       scene.updateVisibleMatrixWorldAndVisitChildrenCached(this.collectNode, this.replayNode);
-      if (roots) for (const root of roots) root.updateVisibleMatrixWorldAndVisit(this.collectNode);
+      if (roots) for (const root of roots) root.updateVisibleMatrixWorldAndVisitSettled(this.collectNode, isMeshNode);
       this.endCollect();
     } else {
       if (this.autoUpdateMatrices) {

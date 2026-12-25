@@ -758,12 +758,14 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel, I
     const held = this.poseOwed && !this.posedSinceFrame;
     if (held) {
       this.heldPrepareDelta += delta;
+      // It may still have moved as a whole, carrying its lights and emitters.
+      if (this.isWorldStale()) this.settleMatrixWorld();
     } else if (this.animateFrame || this.posedSinceFrame) {
       const step = delta + this.heldPrepareDelta;
       this.heldPrepareDelta = 0;
       this.posedSinceFrame = false;
       if (this.worldVisibleOnly) this.updateVisibleMatrixWorld();
-      else this.updateMatrixWorld();
+      else this.settleMatrixWorld();
       if (this.skinsDirty) this.updateSkins();
       if (this.danglies.length) this.updateDanglies(step);
       if (this.saberTrails.length) this.updateSaberTrails(step);
@@ -1695,17 +1697,17 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel, I
     this.skinsDirty = false;
     for (const binding of this.skins) {
       const skin = binding.mesh.skin!;
-      _skinInverse.copy(binding.mesh.matrixWorld).invert();
-      let reach = 0;
-      for (let slot = 0; slot < binding.bones.length; slot++) {
-        const bone = binding.bones[slot];
+      const toSkin = _skinInverse.copy(binding.mesh.matrixWorld).invert().elements;
+      const { bones, inverses } = binding;
+      let reachSq = 0;
+      for (let slot = 0; slot < bones.length; slot++) {
+        const bone = bones[slot];
         if (!bone) { skin.setBone(slot, _bone.identity().elements); continue; }
-        _bone.multiplyMatrices(_skinInverse, bone.matrixWorld).multiply(binding.inverses[slot]);
-        skin.setBone(slot, _bone.elements);
         // Bound the posed shape: rest sphere moved by the furthest bone offset.
-        const e = _bone.elements;
-        reach = Math.max(reach, Math.hypot(e[12], e[13], e[14]));
+        const offsetSq = skin.setBoneProduct(slot, toSkin, bone.matrixWorld.elements, inverses[slot].elements);
+        if (offsetSq > reachSq) reachSq = offsetSq;
       }
+      const reach = Math.sqrt(reachSq);
       const sphere = skin.boundingSphere ??= new Sphere();
       sphere.center.copy(binding.restSphere.center);
       sphere.radius = binding.restSphere.radius * 1.25 + reach;

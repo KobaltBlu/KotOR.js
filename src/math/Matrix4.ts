@@ -250,6 +250,43 @@ export class Matrix4 {
     return this;
   }
 
+  /**
+   * multiplyMatrices for two transforms (bottom row 0 0 0 1), which leaves
+   * out the terms that are zero; anything else gets the full product.
+   */
+  multiplyTransforms(a: Matrix4, b: Matrix4): this {
+    const ae = a.elements;
+    const be = b.elements;
+    if (ae[3] !== 0 || ae[7] !== 0 || ae[11] !== 0 || ae[15] !== 1
+      || be[3] !== 0 || be[7] !== 0 || be[11] !== 0 || be[15] !== 1) return this.multiplyMatrices(a, b);
+    const te = this.elements;
+    const a11 = ae[0], a12 = ae[4], a13 = ae[8];
+    const a21 = ae[1], a22 = ae[5], a23 = ae[9];
+    const a31 = ae[2], a32 = ae[6], a33 = ae[10];
+    const a14 = ae[12], a24 = ae[13], a34 = ae[14];
+    let x = be[0], y = be[1], z = be[2];
+    te[0] = a11 * x + a12 * y + a13 * z;
+    te[1] = a21 * x + a22 * y + a23 * z;
+    te[2] = a31 * x + a32 * y + a33 * z;
+    te[3] = 0;
+    x = be[4]; y = be[5]; z = be[6];
+    te[4] = a11 * x + a12 * y + a13 * z;
+    te[5] = a21 * x + a22 * y + a23 * z;
+    te[6] = a31 * x + a32 * y + a33 * z;
+    te[7] = 0;
+    x = be[8]; y = be[9]; z = be[10];
+    te[8] = a11 * x + a12 * y + a13 * z;
+    te[9] = a21 * x + a22 * y + a23 * z;
+    te[10] = a31 * x + a32 * y + a33 * z;
+    te[11] = 0;
+    x = be[12]; y = be[13]; z = be[14];
+    te[12] = a11 * x + a12 * y + a13 * z + a14;
+    te[13] = a21 * x + a22 * y + a23 * z + a24;
+    te[14] = a31 * x + a32 * y + a33 * z + a34;
+    te[15] = 1;
+    return this;
+  }
+
   multiplyScalar(s: number): this {
     const te = this.elements;
     te[0] *= s; te[4] *= s; te[8] *= s; te[12] *= s;

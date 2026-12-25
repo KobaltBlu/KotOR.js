@@ -34,7 +34,7 @@ function superModel(): OdysseyModel {
   const clip = (name: string) => {
     const pelvis = node("pelvis_g", 5, 1);
     const root = node("s_male02", 0, 0, [pelvis]);
-    return { name, length: 1, transition: 0.25, events: [], rootNode: root, nodes: [root, pelvis] };
+    return { name, length: 1, transition: 0.25, events: [] as unknown[], rootNode: root, nodes: [root, pelvis] };
   };
   return {
     animations: [clip("walk"), clip("run"), clip("dance")],

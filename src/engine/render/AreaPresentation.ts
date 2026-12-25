@@ -1,7 +1,7 @@
 import type { Area } from "@engine/module/area/Area";
 import type { IAreaPresentation } from "@engine/interface/module/IAreaPresentation";
 import { FollowerCamera } from "@engine/render/FollowerCamera";
-import { flushWorldMatrices } from "@engine/render/worldMatrix";
+import { flushWorldMatrices, flushWorldRoots } from "@engine/render/worldMatrix";
 import { GameLoop } from "@engine/runtime/GameLoop";
 
 /**
@@ -25,7 +25,9 @@ export class AreaPresentation implements IAreaPresentation {
     // Rebuild viewportFrustum before object isOnScreen (same pose as room cull).
     GameLoop.updateViewportFrustum();
     // Scene matrixWorldAutoUpdate is off — flush dirty roots before isOnScreen.
-    flushWorldMatrices();
+    // A minigame's hit tests read its models' parts directly, so those come too.
+    if(area.miniGame) flushWorldMatrices();
+    else flushWorldRoots(true);
   }
 
   applyRenderSettings(_area: Area): void {}
