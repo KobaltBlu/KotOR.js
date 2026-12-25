@@ -48,6 +48,7 @@ import {
   type ImageToolId,
 } from "@apps/forge/image";
 import { flipYInPlace, grayToRgba, rgbToRgba, sampleRgba, swapRB } from "@apps/forge/image/imageIo";
+import { assertWholeTga, assertWholeTpc } from "@apps/forge/helpers/imageFileChecks";
 
 const concatenate = (resultConstructor: any, ...arrays: any) => {
   let totalLength = 0;
@@ -289,42 +290,40 @@ export class TabImageViewerState extends TabState {
           resolve(this.image as ForgeRasterImage);
           return;
         }
-        this.readEditorFile(file).then(async (response) => {
-          try {
-            const ext = (file?.ext || "").toLowerCase();
-            if (ext === "tga") {
-              const tga = new KotOR.TGAObject({ file: response.buffer, filename: file.resref + ".tga" });
-              const raw = await this.readTgaPixels(tga);
-              const rgba = tgaToDisplayRgba(raw, tga.header.width, tga.header.height, tga.header.bitsPerPixel);
-              this.applyLoadedDocument(createDocumentFromRgba(rgba, tga.header.width, tga.header.height, ""));
-            } else if (ext === "tpc") {
-              const tpc = new KotOR.TPCObject({ file: response.buffer, filename: file.resref + ".tpc" });
-              const decoded = this.decodeTpcPixels(tpc);
-              const rgba = tpcDecodedToDisplayRgba(decoded.pixels, decoded.width, decoded.height);
-              this.applyLoadedDocument(createDocumentFromRgba(
-                rgba,
-                decoded.width,
-                decoded.height,
-                tpc.txi?.info || "",
-                encodePolicyFromTpc(tpc),
-              ));
-            } else if (ext === "png" || ext === "jpg" || ext === "jpeg") {
-              const raster = await TabImageViewerState.decodeImage(response.buffer, ext === "jpeg" ? "jpeg" : ext);
-              this.applyLoadedDocument(createDocumentFromRgba(
-                raster.pixelData,
-                raster.header.width,
-                raster.header.height,
-                "",
-              ));
-            } else if (ext === "psd") {
-              this.applyLoadedDocument(readForgePsd(response.buffer));
-            } else {
-              this.applyLoadedDocument(createUntitledDocument(256, 256));
-            }
-            resolve(this.image as ForgeRasterImage);
-          } catch (err) {
-            reject(err);
+        this.loadEditorFile(file, undefined, async (response) => {
+          const ext = (file?.ext || "").toLowerCase();
+          if (ext === "tga") {
+            const tga = new KotOR.TGAObject({ file: response.buffer, filename: file.resref + ".tga" });
+            assertWholeTga(tga.header, response.buffer.length);
+            const raw = await this.readTgaPixels(tga);
+            const rgba = tgaToDisplayRgba(raw, tga.header.width, tga.header.height, tga.header.bitsPerPixel);
+            this.applyLoadedDocument(createDocumentFromRgba(rgba, tga.header.width, tga.header.height, ""));
+          } else if (ext === "tpc") {
+            const tpc = new KotOR.TPCObject({ file: response.buffer, filename: file.resref + ".tpc" });
+            assertWholeTpc(tpc.header, response.buffer.length);
+            const decoded = this.decodeTpcPixels(tpc);
+            const rgba = tpcDecodedToDisplayRgba(decoded.pixels, decoded.width, decoded.height);
+            this.applyLoadedDocument(createDocumentFromRgba(
+              rgba,
+              decoded.width,
+              decoded.height,
+              tpc.txi?.info || "",
+              encodePolicyFromTpc(tpc),
+            ));
+          } else if (ext === "png" || ext === "jpg" || ext === "jpeg") {
+            const raster = await TabImageViewerState.decodeImage(response.buffer, ext === "jpeg" ? "jpeg" : ext);
+            this.applyLoadedDocument(createDocumentFromRgba(
+              raster.pixelData,
+              raster.header.width,
+              raster.header.height,
+              "",
+            ));
+          } else if (ext === "psd") {
+            this.applyLoadedDocument(readForgePsd(response.buffer));
+          } else {
+            this.applyLoadedDocument(createUntitledDocument(256, 256));
           }
+          resolve(this.image as ForgeRasterImage);
         }).catch(reject);
       } else {
         this.applyLoadedDocument(createUntitledDocument(256, 256));

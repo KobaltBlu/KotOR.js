@@ -871,7 +871,7 @@ export class TabModelViewerState extends TabState {
         if(this.file != file) this.file = file;
         this.tabName = this.file.getFilename();
 
-        this.readEditorFile(file).then( (response) => {
+        this.loadEditorFile(file, undefined, (response) => {
           if(!isNonEmptyEditorBuffer(response?.buffer)){
             console.warn('TabModelViewerState: empty MDL buffer', this.file?.getFilename());
             this.processEventListener('onEditorFileLoad', [this]);
@@ -884,6 +884,10 @@ export class TabModelViewerState extends TabState {
             this.mdl.subarray(0, Math.min(512, this.mdl.length)),
           );
           const asciiMdl = /\b(beginmodelgeom|newmodel|# MODEL ASCII)\b/i.test(head);
+          // A compiled model starts with four zero bytes.
+          if(!asciiMdl && (this.mdl.length < 12 || this.mdl.subarray(0, 4).some((byte) => byte !== 0))){
+            throw new Error('It is damaged, or not a model.');
+          }
           this.modelFormat = asciiMdl ? 'ascii' : 'binary';
           const odysseyModel = asciiMdl
             ? KotOR.parseOdysseyModelAscii(new TextDecoder("utf-8").decode(this.mdl))

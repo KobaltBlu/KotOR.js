@@ -229,7 +229,7 @@ export class TabTLKEditorState extends TabState {
         if (this.file != file) this.file = file;
         this.tabName = this.file.getFilename();
 
-        this.readEditorFile(file).then((response) => {
+        this.loadEditorFile(file, 'tlk', (response) => {
           this.tlkObject = new KotOR.TLKObject();
           const emptyNew = !(response.buffer instanceof Uint8Array && response.buffer.length)
             && !file.path

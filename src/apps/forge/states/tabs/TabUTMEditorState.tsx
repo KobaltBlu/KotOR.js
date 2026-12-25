@@ -50,7 +50,7 @@ export class TabUTMEditorState extends TabState {
         this.file.isBlueprint = true;
         this.tabName = this.file.getFilename();
   
-        this.readEditorFile(file, 'gff').then( (response) => {
+        this.loadEditorFile(file, 'gff', (response) => {
           this.store = new ForgeStore(response.buffer, file.resref);
           this.clearUndoHistory();
           this.processEventListener('onEditorFileLoad', [this]);

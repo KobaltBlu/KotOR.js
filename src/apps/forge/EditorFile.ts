@@ -765,14 +765,18 @@ export class EditorFile extends EventListenerModel {
             granted = (await this.handle.requestPermission({ mode: "read" })) === "granted";
           }
           if (!granted) {
-            resolve({ buffer: new Uint8Array(0) });
+            reject(new Error(`Permission to read ${this.getFilename()} was not given.`));
             return;
           }
           const file = await this.handle.getFile();
           this.buffer = new Uint8Array(await file.arrayBuffer());
+        } else {
+          reject(new Error(`${this.getFilename()} can no longer be found. Open it again from disk.`));
+          return;
         }
       } catch (e) {
-        console.error("EditorFile.readMdlAsciiOnlyFile", e);
+        reject(e);
+        return;
       }
       resolve({ buffer: this.buffer ?? new Uint8Array(0) });
     });
@@ -780,6 +784,7 @@ export class EditorFile extends EventListenerModel {
 
   async readMdlMdxFile(): Promise<EditorFileReadResponse> {
     return new Promise<EditorFileReadResponse>( async (resolve, reject) => {
+      try{
       if(this.archive_path){
         switch(this.protocol){
           case EditorFileProtocol.BIF:
@@ -841,17 +846,17 @@ export class EditorFile extends EventListenerModel {
           }
           break;
           default:
-
+            reject(new Error(`Cannot read from ${this.protocol}`));
           break;
         }
       }else{
         switch(this.protocol){
           case EditorFileProtocol.FILE:
             if(this.useGameFileSystem){
-              try{
-                //MDL
-                if(!(this.buffer instanceof Uint8Array) || !this.buffer?.length) this.buffer = await KotOR.GameFileSystem.readFile(this.path);
+              //MDL
+              if(!(this.buffer instanceof Uint8Array) || !this.buffer?.length) this.buffer = await KotOR.GameFileSystem.readFile(this.path);
 
+              try{
                 //MDX
                 if(!(this.buffer2 instanceof Uint8Array) || !this.buffer2?.length) this.buffer2 = await KotOR.GameFileSystem.readFile(this.path2);
               }catch(e){
@@ -863,10 +868,10 @@ export class EditorFile extends EventListenerModel {
                 buffer2: this.buffer2
               });
             }else if(this.useProjectFileSystem){
-              try{
-                //MDL
-                if(!(this.buffer instanceof Uint8Array) || !this.buffer?.length) this.buffer = await ProjectFileSystem.readFile(this.path);
+              //MDL
+              if(!(this.buffer instanceof Uint8Array) || !this.buffer?.length) this.buffer = await ProjectFileSystem.readFile(this.path);
 
+              try{
                 //MDX: beside the MDL when no path of its own was given, as writing puts it.
                 if(!this.path2 && typeof this.path === 'string' && this.path.length){
                   this.path2 = this.path.replace(/\.[^./]+$/, '') + '.mdx';
@@ -883,13 +888,24 @@ export class EditorFile extends EventListenerModel {
             }else{
               if(KotOR.ApplicationProfile.ENV == KotOR.ApplicationEnvironment.ELECTRON){
                 fs.readFile(this.path, (err, buffer) => {
-                  if(err) throw err;
+                  if(err){
+                    reject(err);
+                    return;
+                  }
 
                   this.buffer = new Uint8Array(buffer);
+                  if(!this.path2){
+                    resolve({ buffer: this.buffer, buffer2: this.buffer2 });
+                    return;
+                  }
                   fs.readFile(this.path2, (err, buffer2) => {
-                    if(err) throw err;
+                    // A model can come without its MDX. One that is there but unreadable must not be saved over.
+                    if(err && err.code !== 'ENOENT'){
+                      reject(err);
+                      return;
+                    }
 
-                    this.buffer2 = new Uint8Array(buffer2);
+                    if(buffer2) this.buffer2 = new Uint8Array(buffer2);
                     resolve({
                       buffer: this.buffer,
                       buffer2: this.buffer2,
@@ -906,11 +922,8 @@ export class EditorFile extends EventListenerModel {
                   }
 
                   if(!granted){
-                    console.warn('EditorFile.readFile', 'unable to open (mdl) file', this.protocol);
-                    resolve({
-                      buffer: this.buffer,
-                      buffer2: this.buffer2,
-                    });
+                    // Not an empty file: opening it as one would let a save wipe it.
+                    reject(new Error(`Permission to read the MDL of ${this.resref} was not given.`));
                     return;
                   }
 
@@ -918,6 +931,9 @@ export class EditorFile extends EventListenerModel {
                   if(file){
                     this.buffer = new Uint8Array( await file.arrayBuffer() );
                   }
+                }else if(!this.buffer?.length){
+                  reject(new Error(`${this.getFilename()} can no longer be found. Open it again from disk.`));
+                  return;
                 }
 
                 //MDX
@@ -929,11 +945,8 @@ export class EditorFile extends EventListenerModel {
                   }
 
                   if(!granted2){
-                    console.warn('EditorFile.readFile', 'unable to open (mdx) file', this.protocol);
-                    resolve({
-                      buffer: this.buffer,
-                      buffer2: this.buffer2,
-                    });
+                    // Not an empty file: opening it as one would let a save wipe it.
+                    reject(new Error(`Permission to read the MDX of ${this.resref} was not given.`));
                     return;
                   }
                   
@@ -951,9 +964,16 @@ export class EditorFile extends EventListenerModel {
             }
           break;
           default:
-            console.warn('EditorFile.readFile', 'unhandled protocol', this.protocol);
+            // Opened from bytes, such as out of an archive, or new.
+            resolve({
+              buffer: this.buffer instanceof Uint8Array ? this.buffer : new Uint8Array(0),
+              buffer2: this.buffer2 instanceof Uint8Array ? this.buffer2 : new Uint8Array(0),
+            });
           break;
         }
+      }
+      }catch(err){
+        reject(err);
       }
     });
   }

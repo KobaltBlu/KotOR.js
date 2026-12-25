@@ -56,7 +56,7 @@ export class TabUTDEditorState extends TabState {
         this.file.isBlueprint = true;
         this.tabName = this.file.getFilename();
   
-        this.readEditorFile(file, 'gff').then( async (response) => {
+        this.loadEditorFile(file, 'gff', async (response) => {
           this.door = new ForgeDoor(response.buffer, file.resref);
           await this.attachPreview();
           this.clearUndoHistory();

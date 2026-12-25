@@ -37,6 +37,16 @@ export interface TabStateEventListeners {
   onHistoryChanged: Function[],
 }
 
+/** How each format's files start. */
+const FILE_SIGNATURES = {
+  '2da': '2DA V2.b',
+  ssf: 'SSF ',
+  tlk: 'TLK ',
+  wok: 'BWM ',
+  lip: 'LIP ',
+  bik: 'BIK',
+} as const;
+
 export interface UpdateFileOptions {
   skipHistory?: boolean;
   coalesceKey?: string;
@@ -406,24 +416,34 @@ export class TabState extends EventListenerModel {
   }
 
   /**
-   * Read the file this editor opens. If it can't be read, or needs to be a GFF
-   * and is damaged, the user is told and the tab closes: shown empty, one save
-   * would wipe the file.
+   * Read the file this editor opens and hand it to `show`. If it can't be read,
+   * isn't the format it should be, or `show` fails on it, the user is told and
+   * the tab closes: left loading or shown empty, one save would wipe the file.
    */
-  protected async readEditorFile(file: EditorFile, format?: 'gff'): Promise<EditorFileReadResponse> {
+  protected async loadEditorFile<T>(
+    file: EditorFile,
+    format: 'gff'|keyof typeof FILE_SIGNATURES|undefined,
+    show: (response: EditorFileReadResponse) => T|Promise<T>,
+  ): Promise<T> {
     try{
       const response = await file.readFile();
+      if(format && format !== 'gff' && response.buffer?.length){
+        const signature = String.fromCharCode(...response.buffer.subarray(0, 8));
+        if(!signature.startsWith(FILE_SIGNATURES[format])){
+          throw new Error(`It is damaged, or not a file this editor can read (it starts with "${signature.replace(/[^ -~]/g, '.')}").`);
+        }
+      }
       if(format === 'gff' && response.buffer?.length){
         const { error } = new KotOR.GFFObject(response.buffer);
         if(error) throw error;
       }
-      return response;
+      return await show(response);
     }catch(e: any){
-      console.error('TabState.readEditorFile', e);
+      console.error('TabState.loadEditorFile', e);
       window.alert(`${file.getFilename()} could not be opened. ${e?.message || e}`);
       if(this.#tabManager) this.remove({ skipUnsavedConfirm: true });
       // The tab is gone, so whatever was waiting to show the file never runs.
-      return new Promise<EditorFileReadResponse>(() => {});
+      return new Promise<T>(() => {});
     }
   }
 

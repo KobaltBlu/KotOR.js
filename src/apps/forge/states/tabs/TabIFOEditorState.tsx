@@ -77,14 +77,15 @@ export class TabIFOEditorState extends TabState {
     }
     this.file = file;
     this.tabName = file.getFilename();
-    const response = await this.readEditorFile(file, 'gff');
-    this.gff = new KotOR.GFFObject(response.buffer || new Uint8Array());
-    if (!String(this.gff.FileType || "").trim()) {
-      this.gff.FileType = "IFO ";
-    }
-    this.loadFromGff();
-    this.clearUndoHistory();
-    this.processEventListener("onEditorFileLoad", [this]);
+    await this.loadEditorFile(file, 'gff', (response) => {
+      this.gff = new KotOR.GFFObject(response.buffer || new Uint8Array());
+      if (!String(this.gff.FileType || "").trim()) {
+        this.gff.FileType = "IFO ";
+      }
+      this.loadFromGff();
+      this.clearUndoHistory();
+      this.processEventListener("onEditorFileLoad", [this]);
+    });
   }
 
   loadFromGff(): void {

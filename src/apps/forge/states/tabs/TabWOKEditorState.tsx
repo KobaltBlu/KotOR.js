@@ -307,7 +307,7 @@ export class TabWOKEditorState extends TabState {
         if(this.file != file) this.file = file;
         this.tabName = this.file.getFilename();
 
-        this.readEditorFile(file).then( (response) => {
+        this.loadEditorFile(file, 'wok', (response) => {
           const reader = response.buffer instanceof Uint8Array && response.buffer.length
             ? new KotOR.BinaryReader(response.buffer)
             : undefined;

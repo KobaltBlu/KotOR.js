@@ -155,13 +155,17 @@ export class TabLYTEditorState extends TabState {
         if (this.file !== file) this.file = file;
         this.tabName = this.file.getFilename();
 
-        this.readEditorFile(file).then(async (response) => {
+        this.loadEditorFile(file, undefined, async (response) => {
           const decoder = new TextDecoder('utf8');
           this.code = decoder.decode(response.buffer);
           this.lyt = new KotOR.LYTObject(response.buffer);
           this.clearUndoHistory();
 
-          await this.loadRoomModels();
+          try {
+            await this.loadRoomModels();
+          } catch (e) {
+            console.warn('TabLYTEditorState: room models not shown', e);
+          }
 
           this.processEventListener('onEditorFileLoad', [this]);
           resolve();

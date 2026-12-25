@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, jest, test } from '@jest/globals';
 
-const types: Record<string, number> = { '2da': 2017, utp: 2044, bif: 1 };
+const types: Record<string, number> = { '2da': 2017, utp: 2044, bif: 1, mdl: 2002, mdx: 3008 };
 const env = { ENV: 0 };
 const writes: string[] = [];
 const recent: any[] = [];
@@ -138,5 +138,25 @@ describe('remembering files between sessions', () => {
     }finally{
       globalThis.URL = RealURL;
     }
+  });
+});
+
+describe('reading a model', () => {
+  test('hands back the bytes it was opened with', async () => {
+    const file = new EditorFile({ resref: 'a', reskey: 2002, buffer: bytes(1), buffer2: bytes(2) });
+    expect(await file.readFile()).toEqual({ buffer: bytes(1), buffer2: bytes(2) });
+  });
+
+  test('does without a missing MDX', async () => {
+    const file = new EditorFile({ resref: 'a', reskey: 2002, buffer: bytes(1) });
+    expect(await file.readFile()).toEqual({ buffer: bytes(1), buffer2: bytes() });
+  });
+
+  test('says so when it cannot be read', async () => {
+    const options = { path: 'file://system.dir/a.mdl' };
+    await expect(new EditorFile(options).readFile()).rejects.toThrow('a.mdl');
+    await expect(new EditorFile({ ...options, handle: handle('a.mdl', bytes(1), 'denied') }).readFile()).rejects.toThrow('Permission');
+    env.ENV = 1;
+    await expect(new EditorFile({ path: 'file://system.dir/no/such/a.mdl' }).readFile()).rejects.toThrow();
   });
 });

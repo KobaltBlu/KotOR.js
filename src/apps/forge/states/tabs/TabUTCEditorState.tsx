@@ -55,7 +55,7 @@ export class TabUTCEditorState extends TabState {
         if(this.file != file) this.file = file;
         this.tabName = this.file.getFilename();
   
-        this.readEditorFile(file, 'gff').then( async (response) => {
+        this.loadEditorFile(file, 'gff', async (response) => {
           this.creature = new ForgeCreature(response.buffer, file.resref);
           await this.attachPreview();
           this.clearUndoHistory();

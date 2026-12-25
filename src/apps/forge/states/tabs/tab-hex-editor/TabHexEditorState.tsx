@@ -40,15 +40,12 @@ export class TabHexEditorState extends TabState {
         this.tabName = this.file.getFilename();
         this.refreshSaveTypes();
 
-        file
-          .readFile()
-          .then((response) => {
-            this.bytes = new Uint8Array(response.buffer);
-            this.clearUndoHistory();
-            this.processEventListener("onEditorFileLoad", [this]);
-            resolve(this.bytes);
-          })
-          .catch(reject);
+        this.loadEditorFile(file, undefined, (response) => {
+          this.bytes = new Uint8Array(response.buffer);
+          this.clearUndoHistory();
+          this.processEventListener("onEditorFileLoad", [this]);
+          resolve(this.bytes);
+        }).catch(reject);
       } else {
         reject(new Error("TabHexEditorState.openFile requires an EditorFile"));
       }

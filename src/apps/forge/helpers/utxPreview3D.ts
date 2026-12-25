@@ -30,8 +30,13 @@ export async function attachUtxModelPreview(
   if (!utxShouldShow3DPreview()) {
     return;
   }
-  await object.load();
-  renderer.attachObject(object.container, false);
+  try {
+    await object.load();
+    renderer.attachObject(object.container, false);
+  } catch (e) {
+    // The blueprint can be edited without its model.
+    console.warn("attachUtxModelPreview: no preview", e);
+  }
 }
 
 export function bindUtxPreviewOnGameData(tab: TabState & { attachPreview: () => Promise<void> }): void {

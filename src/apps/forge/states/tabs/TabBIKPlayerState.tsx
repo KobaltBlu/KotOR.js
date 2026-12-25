@@ -36,11 +36,10 @@ export class TabBIKPlayerState extends TabState {
         return;
       }
       if (this.file !== target) this.file = target;
-      target.readFile().then((response: { buffer: Uint8Array }) => {
+      this.loadEditorFile(target, 'bik', (response) => {
         const buffer = response?.buffer;
         if (!buffer?.length) {
-          reject(new Error("No buffer"));
-          return;
+          throw new Error("The file is empty.");
         }
         const arrayBuffer = buffer.buffer instanceof ArrayBuffer ? buffer.buffer : buffer;
         this.bikObject.playFromBuffer(

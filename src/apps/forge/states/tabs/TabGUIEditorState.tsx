@@ -635,13 +635,19 @@ export class TabGUIEditorState extends TabState {
         if (this.file != file) this.file = file;
         this.tabName = this.file.getFilename();
 
-        this.readEditorFile(file, 'gff').then(async (response) => {
+        this.loadEditorFile(file, 'gff', async (response) => {
           this.clearUndoHistory();
           this.gff = new KotOR.GFFObject(response.buffer);
           if (!String(this.gff.FileType || "").trim()) {
             this.gff.FileType = "GUI ";
           }
-          await this.rebuildMenu(GUI_ROOT_PATH);
+          try {
+            await this.rebuildMenu(GUI_ROOT_PATH);
+          } catch (e) {
+            // The layout can still be edited from the tree.
+            console.warn("TabGUIEditorState: no preview", e);
+            this.selectPath(GUI_ROOT_PATH);
+          }
           this.processEventListener("onEditorFileLoad", [this]);
           resolve(this.gff);
         }).catch(reject);

@@ -243,7 +243,12 @@ export class TabLIPEditorState extends TabState {
       }
       if(file instanceof EditorFile){
         if(this.file != file) this.file = file;
-        file.readFile().then( (response) => {
+        this.loadEditorFile(file, 'lip', (response) => {
+          const bytes = response.buffer;
+          // 16 byte header, then a time and a shape for each key.
+          if(bytes?.length && (bytes.length < 16 || 16 + new DataView(bytes.buffer, bytes.byteOffset).getUint32(12, true) * 5 > bytes.length)){
+            throw new Error('It is damaged: its key frames run past the end.');
+          }
           new KotOR.LIPObject(response.buffer, (lip: any) => {
             this.lip = lip;
 

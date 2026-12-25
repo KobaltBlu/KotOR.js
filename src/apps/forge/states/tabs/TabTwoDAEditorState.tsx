@@ -80,7 +80,7 @@ export class TabTwoDAEditorState extends TabState {
         if(this.file != file) this.file = file;
         this.tabName = this.file.getFilename();
 
-        this.readEditorFile(file).then( (response) => {
+        this.loadEditorFile(file, '2da', (response) => {
           this.twoDAObject = new KotOR.TwoDAObject(response.buffer);
           this.clearUndoHistory();
           this.processEventListener('onEditorFileLoad', [this]);
