@@ -232,6 +232,23 @@ export class CreatureStatsService {
     return blueprintMaxHitPoints(this.host.hitPoints, level, this.host.getCON(), hasFeat, GameState.GameKey);
   }
 
+  /**
+   * True when the creature is alive whatever its Constitution and feats.
+   * Both vitality rules give at least one point a level, so the maximum is
+   * never under the character level: less damage than that leaves some.
+   * False means getHP has to be worked out.
+   */
+  isDamageBelowLeastMaxHP(): boolean {
+    const classes = this.host.classes;
+    if(!classes) return false;
+    let level = 0;
+    for(let i = 0; i < classes.length; i++) level += Math.max(0, (classes[i]?.level | 0));
+    // Without levels the maximum is the stored base, which may be 0.
+    if(level <= 0) return false;
+    const damage = (this.host.hitPoints | 0) - (this.host.currentHitPoints | 0);
+    return damage < level;
+  }
+
   /** Script SetMaxHitPoints: replaces the base vitality and sets current vitality to it. */
   setMaxHP(nAmount = 0){
     this.host.hitPoints = nAmount;

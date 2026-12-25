@@ -2895,7 +2895,12 @@ export class Creature extends GameObject {
   }
 
   isDead(){
-    return this.getHP() <= 0 && !this.min1HP;
+    if(this.min1HP) return false;
+    // Asked many times a frame for every creature: settle it without adding
+    // up equipment, effects and feats when the damage taken is under the
+    // least the maximum can be.
+    if(this.statsService.isDamageBelowLeastMaxHP()) return false;
+    return this.getHP() <= 0;
   }
 
   /**

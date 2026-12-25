@@ -4,6 +4,7 @@
  */
 import { describe, expect, test } from '@jest/globals';
 import {
+  createAnimationSyncReference,
   synchronizeAnimationToModel,
   synchronizeNodeIds,
   getMaxNodeIdFromMap,
@@ -169,5 +170,54 @@ describe('OdysseyNodeIdSync / nodesById', () => {
     expect(nodesById[sfPelvisNi]).toBeUndefined();
     expect(nodesById[68]).toBe(bbPelvis);
     expect(nodesById[3]?.name).toBe('torso_g');
+  });
+
+  test('a reference taken before the head attaches keeps the body\'s ids', () => {
+    const root = makeObj('p_body', 0, 0);
+    const neck = makeObj('neck_g', 40, 1);
+    root.add(neck);
+    const nodesByName = new Map<string, OdysseyObject3D>([['p_body', root], ['neck_g', neck]]);
+    const nodesById: OdysseyObject3D[] = [root];
+    nodesById[40] = neck;
+    const makeAnim = (): any => {
+      const animRoot = makeAnimNode('s_male02', 0, 0);
+      const animNeck = makeAnimNode('neck_g', 7, 7);
+      const animJaw = makeAnimNode('jaw_g', 8, 8);
+      animRoot.children = [animNeck];
+      animNeck.children = [animJaw];
+      return { rootNode: animRoot, nodes: [animRoot, animNeck, animJaw] };
+    };
+    const atLoad = makeAnim();
+    synchronizeAnimationToModel(atLoad, nodesByName, nodesById);
+
+    const reference = createAnimationSyncReference(nodesByName, nodesById);
+    // attachHead: the head's own neck takes the name, and brings a jaw.
+    nodesByName.set('neck_g', makeObj('neck_g', 3, 1));
+    nodesByName.set('jaw_g', makeObj('jaw_g', 4, 2));
+    const later = makeAnim();
+    synchronizeAnimationToModel(later, nodesByName, nodesById, reference);
+
+    const ids = (anim: any) => anim.nodes.map((n: any) => n.nodeNumber);
+    expect(ids(later)).toEqual(ids(atLoad));
+    expect(ids(later)).toEqual([0, 40, 41]);
+  });
+
+  test('one reference serves many animations without carrying ids over', () => {
+    const root = makeObj('p_body', 0, 0);
+    const pelvis = makeObj('pelvis_g', 68, 3);
+    root.add(pelvis);
+    const nodesByName = new Map<string, OdysseyObject3D>([['p_body', root], ['pelvis_g', pelvis]]);
+    const nodesById: OdysseyObject3D[] = [root];
+    nodesById[68] = pelvis;
+    const reference = createAnimationSyncReference(nodesByName, nodesById);
+    for(let i = 0; i < 3; i++){
+      const animRoot = makeAnimNode('s_male02', 0, 0);
+      const animPelvis = makeAnimNode('PELVIS_G', 5, 5);
+      const extra = makeAnimNode('extra_g', 6, 6);
+      animRoot.children = [animPelvis, extra];
+      const anim: any = { rootNode: animRoot, nodes: [animRoot, animPelvis, extra] };
+      synchronizeAnimationToModel(anim, nodesByName, nodesById, reference);
+      expect(anim.nodes.map((n: any) => n.nodeNumber)).toEqual([0, 68, 69]);
+    }
   });
 });

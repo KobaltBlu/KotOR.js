@@ -19,7 +19,16 @@ export class OdysseyController {
 
   type: OdysseyModelControllerType = OdysseyModelControllerType.INVALID;
   supermodelLink: number = -1;
-  uuid: string = crypto.randomUUID();
+  private _uuid?: string;
+
+  /** Made when first asked for: a creature's animations hold tens of thousands of controllers. */
+  get uuid(): string {
+    return this._uuid ??= crypto.randomUUID();
+  }
+
+  set uuid(value: string) {
+    this._uuid = value;
+  }
 
   vec3;
   quaternion;

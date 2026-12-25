@@ -398,6 +398,11 @@ interface DrawItem {
   skinBase: number;
   /** The model matrix changed since the last frame (only while motionVectors is on). */
   moved: boolean;
+  /**
+   * The frame's camera may see it. Opaque objects out of view stay listed for
+   * shadows and mirrored views, but the frame's own passes skip them.
+   */
+  inView: boolean;
 }
 
 const SKINNED_ATTRIBUTES: Record<string, VertexAttributeSource> = {
@@ -1004,6 +1009,7 @@ export class Renderer {
         // Items are as the last frame prepared them: one whose textures have
         // changed since may need another pipeline, so it waits for the next.
         if (item.mesh.material.textureVersion !== item.textureVersion) continue;
+        if (!item.mesh.instances && !camera.frustum.intersectsSphere(worldBoundingSphere(this.localSphere(item.mesh), item.mesh.matrixWorld, _sphere))) continue;
         this.drawItem(pass, item, undefined);
       }
     }
@@ -1282,7 +1288,11 @@ export class Renderer {
       if (world.radius < 0) continue;
       const transparent = mesh.material.transparent;
       const gpuCull = !transparent && !mesh.overlay && this.culler !== null && !mesh.instances;
-      if (!gpuCull && !frustum.intersectsSphere(world)) { stats.culled++; continue; }
+      const inView = frustum.intersectsSphere(world);
+      if (!inView) {
+        stats.culled++;
+        if (!gpuCull) continue;
+      }
       const state = this.drawState(mesh);
       if (state === FAILED) continue;
       const pipeline = this.pipelines.requestRender(state.pipelineKey, state.descriptor);
@@ -1305,6 +1315,7 @@ export class Renderer {
       item.depth -= mesh.sortBias;
       item.indirect = -1;
       item.moved = moved;
+      item.inView = inView;
       item.skinBase = !state.skinned ? -1 : mesh.dangly ? this.skinner.addDangly(mesh.dangly) : this.skinner.add(mesh.geometry, record, mesh.skin!);
       if (mesh.material.distortionMask) {
         this.distortionMasks.push(item);
@@ -1343,7 +1354,7 @@ export class Renderer {
     if (this.culler) {
       let culled = 0;
       for (const item of this.opaque) {
-        if (item.mesh.instances) continue;
+        if (item.mesh.instances || !item.inView) continue;
         culled++;
         const indexed = item.record.index !== null;
         const baseVertex = item.skinBase >= 0 ? 0 : item.record.baseVertex;
@@ -1442,7 +1453,7 @@ export class Renderer {
   private encodeMotion(encoder: GPUCommandEncoder, sceneDepth: Texture, camera: GPUCamera): void {
     const group = this.ensureMotionGroup();
     if (!group || !this.frameBindGroup) return;
-    const items = this.opaque.filter((item) => (item.moved || item.skinBase >= 0) && !item.mesh.instances && item.mesh.topology.startsWith('triangle'));
+    const items = this.opaque.filter((item) => item.inView && (item.moved || item.skinBase >= 0) && !item.mesh.instances && item.mesh.topology.startsWith('triangle'));
     const forward = this.forwardMotion;
     // Over what the forward pass's own motion writers left (resolved when multisampled), else cleared here.
     if (items.length || !forward) {
@@ -2199,7 +2210,7 @@ export class Renderer {
         pass.setBindGroup(0, this.frameBindGroup!);
         if (motion) pass.setBindGroup(3, this.ensureMotionGroup()!);
         const args = this.culler?.argsBuffer.handle;
-        for (const item of this.opaque) this.drawItem(pass, item, args);
+        for (const item of this.opaque) if (item.inView) this.drawItem(pass, item, args);
         if (split) {
           pass.end();
           const sceneDepth = this.sceneDepthTarget();

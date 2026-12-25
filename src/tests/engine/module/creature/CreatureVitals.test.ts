@@ -206,3 +206,23 @@ describe('older saves', () => {
     expect([companion.getFP(), companion.getMaxFP()]).toEqual([60, 60]);
   });
 });
+
+describe('alive without working out the maximum', () => {
+  it.each([[GameEngineType.KOTOR], [GameEngineType.TSL]])('never says so of a creature with no vitality left (%s)', (game) => {
+    (GameState as any).GameKey = game;
+    let settled = 0;
+    for(const isPC of [0, 1]) for(const level of [0, 1, 5, 20]) for(const con of [1, 3, 10, 18, 30]) for(const featIds of [[], [84], [124, 95], [206, 225]])
+      for(const base of [-5, 0, 1, 12, 90]) for(const damage of [-4, 0, 1, level - 1, level, level + 1, 40, 200]){
+        const c = creature({ isPC, con, featIds, hitPoints: base, currentHitPoints: base - damage, classes: level ? [cls(0, level, 10)] : [] });
+        if(!c.stats.isDamageBelowLeastMaxHP()) continue;
+        settled++;
+        if(c.getHP() <= 0) throw new Error(JSON.stringify({ game, isPC, level, con, featIds, base, damage, hp: c.getHP() }));
+      }
+    expect(settled).toBeGreaterThan(1000);
+  });
+
+  it('settles an unhurt creature and leaves a badly hurt one to getHP', () => {
+    const hurt = (damage: number) => creature({ isPC: 0, hitPoints: 30, currentHitPoints: 30 - damage, classes: [cls(0, 4, 10)] }).stats.isDamageBelowLeastMaxHP();
+    expect([hurt(0), hurt(3), hurt(4), hurt(100)]).toEqual([true, true, false, false]);
+  });
+});

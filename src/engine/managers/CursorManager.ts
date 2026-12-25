@@ -782,7 +782,16 @@ export class CursorManager {
 		);
 		CursorManager.raycaster.setFromCamera(Mouse.position, camera);
 
-		const occluder = CursorManager.findNearestSceneOccluder();
+		// The walkmeshes only matter once the ray meets an object: most frames it meets none.
+		let occluder: ReturnType<typeof CursorManager.findNearestSceneOccluder>;
+		let occluderFound = false;
+		const sceneOccluder = () => {
+			if(!occluderFound){
+				occluderFound = true;
+				occluder = CursorManager.findNearestSceneOccluder();
+			}
+			return occluder;
+		};
 		const ray = CursorManager.raycaster.ray;
 
 		let bestObj: GameObject | undefined;
@@ -802,13 +811,15 @@ export class CursorManager {
 					continue;
 				}
 				const dist = ray.origin.distanceTo(CursorManager.#tmpHit);
-				if(occluder && dist > occluder.distance){
+				if(dist >= bestDist){
 					continue;
 				}
-				if(dist < bestDist){
-					bestDist = dist;
-					bestObj = obj;
+				const blocker = sceneOccluder();
+				if(blocker && dist > blocker.distance){
+					continue;
 				}
+				bestDist = dist;
+				bestObj = obj;
 				continue;
 			}
 
@@ -847,13 +858,15 @@ export class CursorManager {
 			}
 
 			const dist = ray.origin.distanceTo(CursorManager.#tmpHit);
-			if(occluder && dist > occluder.distance && occluder.door !== obj){
+			if(dist >= bestDist){
 				continue;
 			}
-			if(dist < bestDist){
-				bestDist = dist;
-				bestObj = obj;
+			const blocker = sceneOccluder();
+			if(blocker && dist > blocker.distance && blocker.door !== obj){
+				continue;
 			}
+			bestDist = dist;
+			bestObj = obj;
 		}
 
 		if(bestObj){
@@ -874,9 +887,6 @@ export class CursorManager {
 
 		for(let i = 0; i < objCount; i++){
 			const obj = objects[i];
-			if(!GameState.GameObjectManager.canSeeObject(player, obj)){
-				continue;
-			}
 			if(!CursorManager.passesMousePickGates(player.position, camera.position, obj.position, MOUSE_PICK_RANGE_SQ)){
 				continue;
 			}
@@ -885,6 +895,10 @@ export class CursorManager {
 			}
 			const distSq = CursorManager.screenDistanceSq(mouseX, mouseY, screen.x, screen.y);
 			if(distSq > threshSq || distSq >= bestStickyDist){
+				continue;
+			}
+			// Last: the sight line is the dearest test.
+			if(!GameState.GameObjectManager.canSeeObject(player, obj)){
 				continue;
 			}
 			bestStickyDist = distSq;

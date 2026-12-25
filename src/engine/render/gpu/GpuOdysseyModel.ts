@@ -21,7 +21,7 @@ import type { IAnimatedLight, IAnimatedMaterial, IAnimatedModel, IAnimatedNode }
 import { OdysseyModelAnimation } from "@engine/odyssey/OdysseyModelAnimation";
 import { BoundControllerKind, isTransformKind } from "@engine/odyssey/BoundControllerKind";
 import { OdysseyModelAnimationManager } from "@engine/odyssey/OdysseyModelAnimationManager";
-import { synchronizeAnimationToModel } from "@engine/odyssey/OdysseyNodeIdSync";
+import { createAnimationSyncReference, synchronizeAnimationToModel, type AnimationSyncReference } from "@engine/odyssey/OdysseyNodeIdSync";
 import { buildGatherBonesDfsOrder, resolveSkinBoneSlot } from "@engine/odyssey/OdysseySkinBones";
 import { collectHeadhookAncestorNames, preferHeadBonesForNameCollisions } from "@engine/odyssey/OdysseyHeadBones";
 import { applyHeadTrackingToHturn, stripHeadTrackingFromHturn } from "@engine/module/creature/applyHeadTrackingToHturn";
@@ -1568,27 +1568,50 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel, I
   }
 
   private addAnimations(animations: readonly OdysseyModelAnimation[], fromSuperModel = false): void {
+    // Both depend on this model alone, so work them out once for the whole list.
+    const cache = fromSuperModel ? superAnimSyncCache(this.sourceModel, this.nodes, this.nodesById.length) : null;
+    let reference: AnimationSyncReference | undefined;
     for (const source of animations) {
       const name = (source.name ?? '').toLowerCase();
       if (this.animationMap.has(name)) continue;
       const animation = OdysseyModelAnimation.From(source);
-      // Supermodel node ids are remapped onto this model's id space. The
-      // remapped nodes depend only on the MDL's hierarchy, so every instance
-      // of it shares one read-only set (per-instance lookups are keyed by uuid).
-      if (fromSuperModel) {
-        const cache = superAnimSyncCache(this.sourceModel, this.nodes, this.nodesById.length);
-        const synced = cache.get(source);
-        if (synced) {
-          animation.nodes = synced.nodes;
-          animation.rootNode = synced.rootNode;
-        } else {
-          synchronizeAnimationToModel(animation, this.nodes, this.nodesById);
-          cache.set(source, { nodes: animation.nodes, rootNode: animation.rootNode });
-        }
-      }
+      if (cache) this.deferSync(animation, source, cache, reference ??= createAnimationSyncReference(this.nodes, this.nodesById));
       this.animations.push(animation);
       this.animationMap.set(animation.name, animation);
     }
+  }
+
+  /**
+   * Supermodel node ids are remapped onto this model's id space, when the
+   * animation's nodes are first read: a creature inherits hundreds of
+   * animations and plays a few. The remapped nodes depend only on the MDL's
+   * hierarchy, so every instance of it shares one read-only set (per-instance
+   * lookups are keyed by uuid).
+   */
+  private deferSync(
+    animation: OdysseyModelAnimation, source: OdysseyModelAnimation,
+    cache: WeakMap<OdysseyModelAnimation, SyncedAnimationNodes>, reference: AnimationSyncReference,
+  ): void {
+    const settle = (nodes: OdysseyModelAnimation['nodes'], rootNode: OdysseyModelAnimation['rootNode']): void => {
+      const data = { writable: true, enumerable: true, configurable: true };
+      Object.defineProperties(animation, { nodes: { ...data, value: nodes }, rootNode: { ...data, value: rootNode } });
+    };
+    const sync = (): void => {
+      let synced = cache.get(source);
+      if (!synced) {
+        const own: SyncedAnimationNodes = { nodes: source.nodes, rootNode: source.rootNode };
+        synchronizeAnimationToModel(own, this.nodes, this.nodesById, reference);
+        cache.set(source, synced = own);
+      }
+      settle(synced.nodes, synced.rootNode);
+    };
+    const lazy = <K extends 'nodes' | 'rootNode'>(key: K): PropertyDescriptor => ({
+      enumerable: true,
+      configurable: true,
+      get: () => { sync(); return animation[key]; },
+      set: (value: OdysseyModelAnimation[K]) => { sync(); animation[key] = value; },
+    });
+    Object.defineProperties(animation, { nodes: lazy('nodes'), rootNode: lazy('rootNode') });
   }
 
   private async loadSuperModels(name: string): Promise<void> {
