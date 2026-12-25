@@ -93,21 +93,30 @@ export class GUIMessageItem extends GUIProtoItem {
    * not limited by the provisional height-10 extent before SetExtent.
    */
   private syncProtoRowHeight(){
-    if(this.text?.geometry?.boundingBox){
-      this.text.geometry.computeBoundingBox();
-      this.text.geometry.boundingBox.getSize(this.textSize);
-    }
-    const textH = asExtentInt(this.textSize?.y || 0);
     const borderDim = asExtentInt(chromeFrameDimension(
       this.getBorderSize(),
       this.getHighlightSize(),
       !!(this.border.edge || this.border.corner),
       !!(this.highlight.edge || this.highlight.corner),
     ));
-    const height = Math.max(10, textH + borderDim * 2);
-    this.setExtentHeight(height);
-    this.resizeControl();
+    // The frame is thinner on a very short row, so growing the row can narrow
+    // its text and wrap another line. Measure again until the height holds.
+    for(let pass = 0; pass < 3; pass++){
+      const height = Math.max(10, this.wrappedTextHeight() + borderDim * 2);
+      if(pass > 0 && height <= asExtentInt(this.extent.height)) break;
+      this.setExtentHeight(height);
+      this.resizeControl();
+      this.updateTextGeometry(this.text.text);
+    }
     this.alignText();
+  }
+
+  private wrappedTextHeight(): number {
+    if(this.text?.geometry?.boundingBox){
+      this.text.geometry.computeBoundingBox();
+      this.text.geometry.boundingBox.getSize(this.textSize);
+    }
+    return asExtentInt(this.textSize?.y || 0);
   }
 
   /**

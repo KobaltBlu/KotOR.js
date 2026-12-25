@@ -92,6 +92,11 @@ export class MenuMessages extends K1_MenuMessages {
     });
   }
 
+  /** TSL adds the combat log and the two effect lists. */
+  protected messageLists(): GUIListBox[] {
+    return [...super.messageLists(), this.LB_COMBAT, this.LB_EFFECTS_GOOD, this.LB_EFFECTS_BAD];
+  }
+
   show() {
     super.show();
     this.fillCombatList();

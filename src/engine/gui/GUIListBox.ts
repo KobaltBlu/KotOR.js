@@ -1150,6 +1150,16 @@ export class GUIListBox extends GUIControl {
 
     if (this.bitFlags.autoScrollToSelection && this.selectionIndex >= 0) {
       const sel = this.selectionIndex;
+      // A fresh layout has to know which rows fit before it can tell whether
+      // the selected one is among them.
+      if (this.bottomVisibleIndex < 0 && this.topVisibleIndex >= 0) {
+        const fresh: number[] = new Array(count);
+        for (let i = this.topVisibleIndex, top = pad; i < count; i++) {
+          fresh[i] = top;
+          top += pad + heights[i];
+        }
+        this.bottomVisibleIndex = unequalBottomVisibleIndex(fresh, heights, this.topVisibleIndex, vh);
+      }
       if (this.topVisibleIndex >= 0 && sel < this.topVisibleIndex) {
         this.topVisibleIndex = sel;
         this.bottomVisibleIndex = -1;
