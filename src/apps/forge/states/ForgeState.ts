@@ -1004,7 +1004,11 @@ export class ForgeState {
 (window as any).ForgeState = ForgeState;
 (window as any).ProjectFileSystem = ProjectFileSystem;
 
-EditorFile.onChanged = (file) => ForgeState.recovery.fileChanged(file);
+EditorFile.onChanged = (file) => {
+  ForgeState.recovery.fileChanged(file);
+  // A remembered tab may hold older edits than the ones just saved.
+  if(!file.unsaved_changes && ForgeState.tabManager.tabs.some((tab) => tab.file === file)) ForgeState.saveOpenTabsState();
+};
 ForgeState.tabManager.addEventListener('onTabRemoved', () => ForgeState.recovery.tabsChanged());
 // The last moment a window is sure to get before it is closed or put away.
 document.addEventListener('visibilitychange', () => {
