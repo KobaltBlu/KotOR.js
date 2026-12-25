@@ -240,6 +240,21 @@ describe('combat retail rules', () => {
       expect(attack.getTotalDamage()).toBe(1);
     });
 
+    it('rolls the gun of a turret or beast, and the claws only when it attacks with them', () => {
+      const roll = (attackType: number) => {
+        const weapon = { ...makeWeapon({ damage: 5, ranged: true }), getMonsterDamage: () => 9, getMonsterMaxDamage: () => 12 };
+        const turret = makeCreature({ right: weapon });
+        turret.isSimpleCreature = () => true;
+        const attack = new CombatAttackData();
+        attack.attackWeapon = weapon;
+        attack.weaponAttackType = attackType;
+        attack.calculateDamage(turret, false);
+        return attack.getTotalDamage();
+      };
+      expect([1, 2].map(roll)).toEqual([5, 5]);
+      expect([3, 4, 5].map(roll)).toEqual([9, 9, 9]);
+    });
+
     it('mitigates using the weapon damage flags', () => {
       const sword = makeWeapon({ damage: 5, damageFlags: 4 });
       const owner = makeCreature({ right: sword });

@@ -37,6 +37,7 @@ import {
   getWeaponMaxDice,
   weightWeaponDiceRoll,
 } from "@engine/combat/difficultySettings";
+import { autoBalanceDamageMultiplier } from '@engine/module/creature/autoBalance';
 import { GameState } from "@engine/runtime/GameState";
 import {
   lookupCombatObjectById,
@@ -253,6 +254,9 @@ export class CombatAttackData {
       ? creature.combatRound.getCriticalHitMultiplier(this.attackWeapon, feat, creature)
       : 1;
 
+    // TSL multiplies the dice of creatures scaled to the player's level.
+    const diceMultiplier = autoBalanceDamageMultiplier(creature);
+
     // Damage that lowers the total (negative STR, EffectDamageDecrease).
     let penalty = 0;
 
@@ -262,8 +266,8 @@ export class CombatAttackData {
       for(let i = 0; i < critMultiplier; i++){
         const unarmedRoll = die == 2 ? Dice.roll(1, DiceType.d2) : 1;
         const weighted = weightWeaponDiceRoll(
-          unarmedRoll,
-          die,
+          unarmedRoll * diceMultiplier,
+          die * diceMultiplier,
           creature,
           this.reactObject
         );
@@ -293,46 +297,43 @@ export class CombatAttackData {
     this.rangedAttack = !!this.attackWeapon.isRangedWeapon();
 
     // Roll weapon dice once per critical-hit multiplier
-    if(!creature.isSimpleCreature()){
-      const maxDice = getWeaponMaxDice(this.attackWeapon);
+    // Claws and bites roll their own damage property instead of the item's dice,
+    // whatever the creature looks like: a turret or beast with a gun uses the gun.
+    const isCreatureWeapon = this.weaponAttackType >= 3 && this.weaponAttackType <= 5;
+    const maxDice = isCreatureWeapon ? this.attackWeapon.getMonsterMaxDamage() : getWeaponMaxDice(this.attackWeapon);
+    for(let i = 0; i < critMultiplier; i++){
+      const baseRoll = isCreatureWeapon ? this.attackWeapon.getMonsterDamage() : this.attackWeapon.getBaseDamage();
+      const weighted = weightWeaponDiceRoll(
+        baseRoll * diceMultiplier,
+        maxDice * diceMultiplier,
+        creature,
+        this.reactObject
+      );
+      this.damageList[this.attackWeapon.getBaseDamageType()].addDamage(weighted);
+    }
+
+    // GetDamageBonus — combat-mode Power Attack (mode 2=+5, 3=+10)
+    // plus ResolveSpecialAttackDamageBonus (feat attack_type).
+    const modeDamage = CombatAttackData.getCombatModeDamageBonus(creature);
+    const specialDamage = (feat?.getDamageBonus?.() || 0) + modeDamage;
+    if(specialDamage > 0){
       for(let i = 0; i < critMultiplier; i++){
-        const baseRoll = this.attackWeapon.getBaseDamage();
-        const weighted = weightWeaponDiceRoll(
-          baseRoll,
-          maxDice,
-          creature,
-          this.reactObject
-        );
-        this.damageList[this.attackWeapon.getBaseDamageType()].addDamage(weighted);
+        this.damageList[DamageType.BASE].addDamage(specialDamage);
       }
+    }
 
-      // GetDamageBonus — combat-mode Power Attack (mode 2=+5, 3=+10)
-      // plus ResolveSpecialAttackDamageBonus (feat attack_type).
-      const modeDamage = CombatAttackData.getCombatModeDamageBonus(creature);
-      const specialDamage = (feat?.getDamageBonus?.() || 0) + modeDamage;
-      if(specialDamage > 0){
-        for(let i = 0; i < critMultiplier; i++){
-          this.damageList[DamageType.BASE].addDamage(specialDamage);
-        }
-      }
-
-      const specBonus = this.calculateWeaponSpecBonus(creature, this.attackWeapon);
-      if(specBonus > 0){
-        for(let i = 0; i < critMultiplier; i++){
-          this.damageList[DamageType.BASE].addDamage(specBonus);
-        }
-      }
-
-      // GetDamageRoll Massive Criticals (IP 0x31) — once on crit, not × multiplier
-      if(isCritial){
-        const massive = CombatAttackData.getMassiveCriticalBonus(this.attackWeapon);
-        if(massive > 0){
-          this.damageList[DamageType.BASE].addDamage(massive);
-        }
-      }
-    }else{
+    const specBonus = this.calculateWeaponSpecBonus(creature, this.attackWeapon);
+    if(specBonus > 0){
       for(let i = 0; i < critMultiplier; i++){
-        this.damageList[this.attackWeapon.getBaseDamageType()].addDamage(this.attackWeapon.getMonsterDamage());
+        this.damageList[DamageType.BASE].addDamage(specBonus);
+      }
+    }
+
+    // GetDamageRoll Massive Criticals (IP 0x31) — once on crit, not × multiplier
+    if(isCritial){
+      const massive = CombatAttackData.getMassiveCriticalBonus(this.attackWeapon);
+      if(massive > 0){
+        this.damageList[DamageType.BASE].addDamage(massive);
       }
     }
 

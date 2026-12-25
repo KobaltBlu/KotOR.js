@@ -26,6 +26,7 @@ import { ResourceTypes } from "@core/resource/ResourceTypes";
 import { CurrentGame } from "@engine/save/CurrentGame";
 import { TalentFeat } from "@engine/talents";
 import type { CreatureClass } from "@engine/combat/CreatureClass";
+import { seedNewGameGlobals } from "@engine/module/creature/autoBalance";
 import { FEAT_WAR_VETERAN } from "@engine/rules/hitPointBonus";
 import { SkillType } from "@core/enums/nwscript/SkillType";
 import { CExoLocString } from "@core/resource/CExoLocString";
@@ -188,6 +189,7 @@ export class CharGenManager {
     }
 
     GameState.GlobalVariableManager.Init();
+    seedNewGameGlobals();
     GameState.PartyManager.ResetForNewGame();
     GameState.PartyManager.PlayerTemplate = creature.save();
     GameState.PartyManager.ActualPlayerTemplate = GameState.PartyManager.PlayerTemplate;

@@ -21,6 +21,12 @@ import { hasImmunityType } from '@engine/effects/hasteSlow';
 import { getAbilityModifier } from '@engine/rules/skillPoints';
 import { blueprintMaxHitPoints } from '@engine/rules/hitPointBonus';
 import {
+  autoBalanceArmorBonus,
+  autoBalanceAttackBonus,
+  autoBalancedLevel,
+  autoBalanceSaveBonus,
+} from '@engine/module/creature/autoBalance';
+import {
   FEAT_FORCE_POINT_BONUS,
   playerLevelDice,
   playerMaxForcePoints,
@@ -214,7 +220,7 @@ export class CreatureStatsService {
   }
 
   private characterLevel(): number {
-    return (this.host.classes || []).reduce((sum: number, cls: any) => sum + ((cls?.level | 0) || 0), 0);
+    return autoBalancedLevel(this.host, (this.host.classes || []).reduce((sum: number, cls: any) => sum + ((cls?.level | 0) || 0), 0));
   }
 
   /**
@@ -463,6 +469,7 @@ export class CreatureStatsService {
     for(let i = 0; i < this.host.classes.length; i++){
       ac += this.host.classes[i].getACBonus() || 0;
     }
+    ac += autoBalanceArmorBonus(this.host);
 
     // creaturesize.2da acattachmod by appearance.sizecategory
     const sizeCat = this.host.getAppearance()?.sizecategory ?? 3;
@@ -753,7 +760,7 @@ export class CreatureStatsService {
         total += creatureClass.getWillSaveBonus?.() || 0;
       }
     }
-    return total + this.getConditioningSaveBonus();
+    return total + this.getConditioningSaveBonus() + autoBalanceSaveBonus(this.host);
   }
 
   private getCreatureSavingThrowBase(kind: number): number {
@@ -917,7 +924,7 @@ export class CreatureStatsService {
       }
       total += lv;
     }
-    return total;
+    return autoBalancedLevel(this.host, total);
   }
 
   getForceItemMask(): number {
@@ -994,7 +1001,7 @@ export class CreatureStatsService {
     for(let i = 0, len = this.host.classes.length; i < len; i++){
       bab += this.host.classes[i].getBaseAttackBonus();
     }
-    return bab;
+    return bab + autoBalanceAttackBonus(this.host);
   }
 
   getFeats(){

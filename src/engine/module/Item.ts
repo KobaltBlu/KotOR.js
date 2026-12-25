@@ -1152,6 +1152,13 @@ export class Item extends GameObject {
     return 0;
   }
 
+  /** Highest roll of the creature weapon damage property. */
+  getMonsterMaxDamage(): number {
+    const property = this.properties.find((p) => p.isUseable() && p.is(ModuleItemProperty.Monster_Damage));
+    const row = property?.getCostTableRow();
+    return (parseInt(row?.numdice, 10) || 0) * (parseInt(row?.die, 10) || 0);
+  }
+
   getDamageFlags(): number {
     return this.baseItem.damageFlags;
   }
