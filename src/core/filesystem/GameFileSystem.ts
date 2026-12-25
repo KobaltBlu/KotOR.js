@@ -7,6 +7,7 @@ import { isUsableDirectoryHandle } from "@core/filesystem/gameDirectoryAccess";
 import { GameDirectoryAccess, isGameFileHandle } from "@core/filesystem/handles/GameHandles";
 import { buildWebKitDirectory, WebKitDirectoryHandle } from "@core/filesystem/adapters/WebKitDirectoryHandle";
 import type { OverlayGameDirectoryHandle } from "@core/filesystem/adapters/OverlayGameDirectoryHandle";
+import { MemoryFile, MemoryFolder } from "@core/filesystem/MemoryFolder";
 import type { GameFolderProblem } from "@core/filesystem/gameFolderCheck";
 
 /** What the folder picker came back with. */
@@ -73,6 +74,36 @@ export class GameFileSystem {
     GameFileSystem.ioStats = { opens: 0, reads: 0, bytes: 0 };
   }
 
+  private static memoryFolders: MemoryFolder[] = [];
+
+  /**
+   * Keeps everything read and written under this folder of the game directory
+   * in memory instead of on disk. Only for a folder directly in the game directory.
+   */
+  static mountMemoryFolder(name: string): MemoryFolder {
+    const mounted = this.memoryFolders.find((folder) => folder.isRoot(name));
+    if(mounted) return mounted;
+    const folder = new MemoryFolder(name);
+    this.memoryFolders.push(folder);
+    return folder;
+  }
+
+  static unmountMemoryFolder(name: string): void {
+    this.memoryFolders = this.memoryFolders.filter((folder) => !folder.isRoot(name));
+  }
+
+  static memoryFolderFor(filepath: unknown): MemoryFolder | undefined {
+    if(!this.memoryFolders.length || typeof filepath !== 'string') return undefined;
+    const normalized = this.normalizePath(filepath);
+    return this.memoryFolders.find((folder) => folder.contains(normalized));
+  }
+
+  private static openMemoryFile(folder: MemoryFolder, filepath: string): MemoryFile {
+    const file = folder.get(this.normalizePath(filepath));
+    if(!file) throw missingFileError('Failed to read file: ' + filepath);
+    return file;
+  }
+
   private static normalizePath(filepath: string){
     filepath = String(filepath ?? '').trim();
     filepath = filepath.replace(/\\/g, '/');
@@ -110,6 +141,8 @@ export class GameFileSystem {
   //filepath should be relative to the rootDirectoryPath or ApplicationProfile.directory
   static async open(filepath: string, mode: 'r'|'w' = 'r'): Promise<any> {
     GameFileSystem.ioStats.opens++;
+    const memory = this.memoryFolderFor(filepath);
+    if(memory) return this.openMemoryFile(memory, filepath);
     if(ApplicationProfile.ENV == ApplicationEnvironment.ELECTRON){
       return new Promise<number>( (resolve, reject) => {
         fs.open(path.join(ApplicationProfile.directory, filepath), (err, fd) => {
@@ -159,9 +192,13 @@ export class GameFileSystem {
     }
   }
 
-  static async read(handle: FileSystemFileHandle|number, output: Uint8Array, offset: number, length: number, position: number){
+  static async read(handle: FileSystemFileHandle|MemoryFile|number, output: Uint8Array, offset: number, length: number, position: number){
     GameFileSystem.ioStats.reads++;
     GameFileSystem.ioStats.bytes += length;
+    if(handle instanceof MemoryFile){
+      output.set(handle.bytes.subarray(position, position + length), offset);
+      return output;
+    }
     if(ApplicationProfile.ENV == ApplicationEnvironment.ELECTRON){
       return new Promise<Uint8Array>( (resolve, reject) => {
         fs.read(handle as number, output, offset, length, position, (err, bytes, buffer) => {
@@ -201,7 +238,8 @@ export class GameFileSystem {
     }
   }
 
-  static async close(handle: FileSystemFileHandle|number){
+  static async close(handle: FileSystemFileHandle|MemoryFile|number){
+    if(handle instanceof MemoryFile) return;
     if(ApplicationProfile.ENV == ApplicationEnvironment.ELECTRON){
       return new Promise<void>( (resolve, reject) => {
         fs.close(handle as number, () => {
@@ -217,6 +255,8 @@ export class GameFileSystem {
   //filepath should be relative to the rootDirectoryPath or ApplicationProfile.directory
   static async readFile(filepath: string, options: any = {}): Promise<Uint8Array> {
     GameFileSystem.ioStats.reads++;
+    const memory = this.memoryFolderFor(filepath);
+    if(memory) return this.openMemoryFile(memory, filepath).bytes.slice();
     if(ApplicationProfile.ENV == ApplicationEnvironment.ELECTRON){
       GameFileSystem.ioStats.opens++;
       return new Promise<Uint8Array>( (resolve, reject) => {
@@ -242,6 +282,11 @@ export class GameFileSystem {
 
   //filepath should be relative to the rootDirectoryPath or ApplicationProfile.directory
   static async writeFile(filepath: string, data: Uint8Array): Promise<boolean> {
+    const memory = this.memoryFolderFor(filepath);
+    if(memory){
+      memory.set(this.normalizePath(filepath), data);
+      return true;
+    }
     if(ApplicationProfile.ENV == ApplicationEnvironment.ELECTRON){
       return new Promise<boolean>((resolve) => {
         fs.writeFile(path.join(ApplicationProfile.directory, filepath), data, (err) => {
@@ -311,6 +356,11 @@ export class GameFileSystem {
   static async readdir(
     dirpath: string, options: IGameFileSystemReadDirOptions = {}, files: any[] = []
   ): Promise<string[]> {
+    const memory = this.memoryFolderFor(dirpath);
+    if(memory){
+      files.push(...memory.list());
+      return files;
+    }
     if(ApplicationProfile.ENV == ApplicationEnvironment.ELECTRON){
       return await this.readdir_fs(dirpath, options, files);
     }else{
@@ -454,6 +504,7 @@ export class GameFileSystem {
   }
 
   static async mkdir(dirPath: string, opts: IGameFileSystemReadDirOptions = {}){
+    if(this.memoryFolderFor(dirPath)) return true;
     return new Promise<boolean>( async (resolve, reject) => {
       dirPath = dirPath.trim();
       if(ApplicationProfile.ENV == ApplicationEnvironment.ELECTRON){
@@ -501,6 +552,11 @@ export class GameFileSystem {
   }
 
   static async rmdir(dirPath: string, opts: IGameFileSystemReadDirOptions = {}){
+    const memory = this.memoryFolderFor(dirPath);
+    if(memory){
+      memory.clear();
+      return true;
+    }
     return new Promise<boolean>( async (resolve, reject) => {
       dirPath = dirPath.trim();
       if(ApplicationProfile.ENV == ApplicationEnvironment.ELECTRON){
@@ -559,6 +615,11 @@ export class GameFileSystem {
   }
 
   static exists(dirOrFilePath: string): Promise<boolean> {
+    const memory = this.memoryFolderFor(dirOrFilePath);
+    if(memory){
+      const normalized = this.normalizePath(dirOrFilePath);
+      return Promise.resolve(memory.isRoot(normalized) || !!memory.get(normalized));
+    }
     return new Promise<boolean>( async (resolve, reject) => {
       if(ApplicationProfile.ENV == ApplicationEnvironment.ELECTRON){
         // No directory bound yet (first run): path.join would throw inside this
@@ -625,6 +686,11 @@ export class GameFileSystem {
   }
 
   static async unlink(handleOrPath: string|FileSystemFileHandle){
+    const memory = this.memoryFolderFor(handleOrPath);
+    if(memory){
+      memory.delete(this.normalizePath(handleOrPath as string));
+      return;
+    }
     if(ApplicationProfile.ENV == ApplicationEnvironment.ELECTRON){
       return new Promise<void>( (resolve, reject) => {
         try{

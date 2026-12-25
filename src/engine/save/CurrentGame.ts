@@ -63,6 +63,9 @@ export class CurrentGame {
 
   static async CleanGameInProgressFolder(create: boolean = true): Promise<boolean> {
     console.log(`CurrentGame.CleanGameInProgressFolder`, `Cleaning...`);
+    if(GameFileSystem.memoryFolderFor(CurrentGame.gameinprogress_dir)){
+      return await GameFileSystem.rmdir(CurrentGame.gameinprogress_dir, { recursive: true });
+    }
     try{
       if(ApplicationProfile.ENV == ApplicationEnvironment.ELECTRON){
         console.log(`CurrentGame.CleanGameInProgressFolder`, `Mode: ELECTRON`);
