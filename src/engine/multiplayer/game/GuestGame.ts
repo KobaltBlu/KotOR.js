@@ -3,6 +3,7 @@ import { AutoPauseState } from "@engine/enums/engine/AutoPauseState";
 import { EngineState } from "@engine/enums/engine/EngineState";
 import type { Creature } from "@engine/module/creature/Creature";
 import { setMultiplayerRole, setRemoteCreatures } from "@engine/multiplayer/multiplayerRole";
+import { GuestMovie } from "@engine/multiplayer/movies/GuestMovie";
 import { GuestSession } from "@engine/multiplayer/session/GuestSession";
 import type { GuestEvents } from "@engine/multiplayer/session/GuestSession";
 import type { GameIdentity } from "@engine/multiplayer/session/HostSession";
@@ -48,6 +49,11 @@ export class GuestGame {
   /** Asked for but not yet shown by the host. */
   #askedStealth?: boolean;
   #loading?: { id: number; data: Uint8Array };
+  #movie = new GuestMovie({
+    self: () => this.session.self?.id ?? -1,
+    nameOf: (player) => this.session.lobby?.players.find((p) => p.id === player)?.name ?? '',
+    answer: (serial, skip) => this.session.answerMovie(serial, skip),
+  });
   #busy = false;
   #keeping = Promise.resolve();
   /** What this player may do in the host's conversation. */
@@ -70,12 +76,14 @@ export class GuestGame {
       order: (order) => this.#send(order),
       talk: (move, reply) => { this.#talk(move, reply); return true; },
       conversation: () => this.#seat.look(),
+      movies: this.#movie,
     });
     this.session = new GuestSession(transport, identity, name, {
       ...events,
       lobbyChanged: (lobby) => { if(this.session.loadedSnapshot) this.#takeCharacter(); events.lobbyChanged?.(lobby); },
       snapshot: (id, data) => { this.#loading = { id, data }; void this.#load(); events.snapshot?.(id, data); },
       save: (data) => { void this.#keepSave(data); },
+      movie: (movie) => this.#movie.receive(movie),
       world: (message) => this.#applier.receive(message.time, message.records),
       worldEvent: ({ type, body }) => {
         if(type === SharedEvent.Away) events.hostAway?.(decodeShared(SharedEvent.Away, body).reason);
@@ -255,6 +263,7 @@ export class GuestGame {
   }
 
   #end(): void {
+    this.#movie.close();
     this.#shared?.end();
     this.#shared = undefined;
     setMultiplayerRole('single');

@@ -1,4 +1,4 @@
-import { conversationLook, isMultiplayerGuest, isMultiplayerHost, startNotice } from "@engine/multiplayer/multiplayerRole";
+import { conversationLook, isMultiplayerGuest, isMultiplayerHost, sharedMovies, startNotice } from "@engine/multiplayer/multiplayerRole";
 import { Vector3 } from "@math";
 import { shouldSkipIntro } from "@engine/runtime/skipIntroOption";
 
@@ -254,6 +254,7 @@ export class GameLoop {
 
   static UpdateMovie(delta: number = 0): void {
     GameState.VideoManager.update(delta);
+    GameState.MenuManager.InGameTalkNotice?.tell(sharedMovies()?.notice() ?? '');
     flushGuiMatrices();
     GameLoop.present();
     GameState.stats.end();

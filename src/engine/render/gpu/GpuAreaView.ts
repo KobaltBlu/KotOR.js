@@ -414,12 +414,12 @@ export class GpuAreaView {
     this.renderer.postEffects.push(this.filmGrain);
     this.aspectMask = new GpuAspectMask(gpu.device);
     this.renderer.postEffects.push(this.aspectMask);
+    this.movie = new GpuMovie(gpu.device);
+    this.renderer.postEffects.push(this.movie);
     this.gui = new GpuGUIRenderer(gpu.device);
     this.gui.textureFor = (name) => this.guiTargets.texture(name);
     this.gui.additiveFor = (texture) => this.textures.isAdditive(texture);
     this.renderer.postEffects.push(this.gui);
-    this.movie = new GpuMovie(gpu.device);
-    this.renderer.postEffects.push(this.movie);
     // Machinima bars and fades, over everything.
     this.layers = new GpuPictureLayers(gpu.device);
     this.renderer.postEffects.push(this.layers);
@@ -1152,7 +1152,7 @@ export class GpuAreaView {
     this.lensFlares.enabled = false;
     this.aspectMask.enabled = false;
     this.syncLayers();
-    this.gui.enabled = false;
+    this.syncMovieNotice();
     this.toneMapping.enabled = false;
     this.temporalAA.enabled = false;
     this.temporalAA.beginFrame(this.renderer, this.camera);
@@ -1160,6 +1160,16 @@ export class GpuAreaView {
     this.lastFrameTime = 0;
     this.syncCamera();
     this.renderer.render(this.movieScene, this.camera);
+  }
+
+  /** Over a movie there is no GUI but the line that says who is being waited for. */
+  private syncMovieNotice(): void {
+    const notice = GameState.MenuManager?.InGameTalkNotice;
+    const viewProjection = notice?.isVisible() ? this.guiViewProjection() : null;
+    this.gui.enabled = !!viewProjection;
+    if (!viewProjection) return;
+    this.gui.update(notice.menuGroup as unknown as GUISceneNode, viewProjection.elements);
+    this.guiTargets.render(this.gui, this.frameDelta, this.canvas.width, this.canvas.height);
   }
 
   /** Menus and loading screens with no area: just the GUI over black. */

@@ -23,4 +23,7 @@ export enum MessageKind {
   /** A save of the guest's own, made from the host's. */
   SaveStart = 21,
   SaveChunk = 22,
+  /** A movie everyone watches, and who is done with it. */
+  Movie = 23,
+  MovieAnswer = 24,
 }

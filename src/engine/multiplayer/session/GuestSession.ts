@@ -17,6 +17,7 @@ export interface GuestEvents {
   snapshot?(snapshotId: number, data: Uint8Array): void;
   /** The host saved: this is the same moment as this player's own save. */
   save?(data: Uint8Array): void;
+  movie?(movie: MessageBody<MessageKind.Movie>): void;
   world?(message: MessageBody<MessageKind.World>): void;
   worldEvent?(message: MessageBody<MessageKind.WorldEvent>): void;
   moveResult?(message: MessageBody<MessageKind.MoveResult>): void;
@@ -87,6 +88,10 @@ export class GuestSession {
     return commandId;
   }
 
+  answerMovie(serial: number, skip: boolean): void {
+    this.connection.send(MessageKind.MovieAnswer, { serial, skip });
+  }
+
   requestPause(paused: boolean): void {
     this.connection.send(MessageKind.PauseRequest, { paused });
   }
@@ -129,6 +134,9 @@ export class GuestSession {
         if(whole) this.events.snapshot?.(chunk.transferId, whole);
         return;
       }
+      case MessageKind.Movie:
+        this.events.movie?.(body as MessageBody<MessageKind.Movie>);
+        return;
       case MessageKind.SaveStart:
         this.#saves.start(body as MessageBody<MessageKind.SaveStart>);
         return;

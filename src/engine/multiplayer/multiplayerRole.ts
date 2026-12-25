@@ -56,8 +56,20 @@ export interface MultiplayerHooks {
   holdsStart?(): string;
   /** Host: the game was saved in this folder and slot; `isLeaving` when on the way to another area. */
   saved?(dir: string, slot: number, name: string, isLeaving: boolean): Promise<void>;
+  movies?: MovieHooks;
   /** Host: things that are seen but are not objects. */
   visuals?: VisualHooks;
+}
+
+/** A movie that all players watch at the same time. */
+export interface MovieHooks {
+  /** This machine began to play one. */
+  started(name: string, skippable: boolean): void;
+  /** This machine's is at its end. Resolves when the others are done too; undefined when nobody else watches. */
+  ended(): Promise<void> | undefined;
+  /** This player wants to skip it. Returns false when that is up to them alone. */
+  skip(): boolean;
+  notice(): string;
 }
 
 export interface VisualHooks {
@@ -165,6 +177,10 @@ export function askHostToSave(): boolean {
 /** The game was saved; the others get a save of their own from it. */
 export async function shareSave(dir: string, slot: number, name: string, isLeaving: boolean): Promise<void> {
   if(role === 'host') await hooks.saved?.(dir, slot, name, isLeaving);
+}
+
+export function sharedMovies(): MovieHooks | undefined {
+  return hooks.movies;
 }
 
 export function openRemoteScreen(creature: Creature, request: RemoteScreenRequest): void {

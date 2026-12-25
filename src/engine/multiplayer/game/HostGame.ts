@@ -17,6 +17,7 @@ import { setMultiplayerRole, setRemoteCreatures } from "@engine/multiplayer/mult
 import { benchAll, benchHero, bringToLeader, campaignId, enterHero, heroFor, isPresent, placeOf } from "@engine/multiplayer/hero/guestHeroes";
 import type { GuestHero } from "@engine/multiplayer/hero/guestHeroes";
 import { isGuestHero, storyParty } from "@engine/multiplayer/hero/storyParty";
+import { HostMovie } from "@engine/multiplayer/movies/HostMovie";
 import { HOST_PLAYER_ID, HostSession } from "@engine/multiplayer/session/HostSession";
 import type { GameIdentity, Guest, HostEvents } from "@engine/multiplayer/session/HostSession";
 import type { Item } from "@engine/module/Item";
@@ -103,6 +104,14 @@ export class HostGame {
   });
   /** Rooms guests' characters are in or can see. */
   #watched = new Set<AreaRoom>();
+  #movie = new HostMovie({
+    self: HOST_PLAYER_ID,
+    players: () => [HOST_PLAYER_ID, ...this.session.guests.filter((g) => g.connection).map((g) => g.id)],
+    nameOf: (player) => this.session.players().find((p) => p.id === player)?.name ?? '',
+    tell: (movie) => this.session.sendMovie(movie),
+    // Guests load the area once the movie is over, not during it.
+    over: () => { if(this.#gathering) this.#gathering.until = this.now() + LONGEST_GATHERING; },
+  });
   #taking = false;
   /** The container the host has open and what is in it. */
   #hostSees = '';
@@ -125,12 +134,16 @@ export class HostGame {
       ...events,
       guestJoined: (guest) => { this.#join(guest); events.guestJoined?.(guest); },
       guestLoaded: (guest) => { this.#loaded(guest); events.guestLoaded?.(guest); },
-      guestLeft: (guest, reason) => { this.#orders.forget(guest.id); this.#refreshRemote(); events.guestLeft?.(guest, reason); },
+      guestLeft: (guest, reason) => { this.#orders.forget(guest.id); this.#refreshRemote(); this.#movie.playersChanged(); events.guestLeft?.(guest, reason); },
       guestRemoved: (guest) => { this.#benchHero(guest.id); this.#seats.delete(guest.id); this.#refreshRemote(); events.guestRemoved?.(guest); },
       move: (guest, move) => this.#seats.get(guest.id)?.walk.report(move),
       command: (guest, { commandId, type, body }) => {
         const refusal = this.#orders.run(guest, type, body);
         if(refusal) this.session.refuseCommand(guest, commandId, refusal);
+      },
+      movieAnswer: (guest, { serial, skip }) => {
+        if(skip) this.#movie.wantsToSkip(guest.id, serial);
+        else this.#movie.finished(guest.id, serial);
       },
       pauseRequest: (_guest, paused) => {
         if(this.#away !== AwayReason.Back) return;
@@ -164,6 +177,7 @@ export class HostGame {
         else await this.#shareSave(dir, slot, name);
       },
       holdsStart: () => this.#holdsStart(),
+      movies: this.#movie,
       visuals: new VisualSender((kind, data) => this.#tellAll(kind, data)),
     });
   }
@@ -541,6 +555,7 @@ export class HostGame {
   }
 
   close(reason?: string): void {
+    this.#movie.close();
     this.session.close(reason);
     benchAll();
     setBagOwners(new Map());

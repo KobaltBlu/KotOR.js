@@ -55,6 +55,8 @@ export interface HostEvents {
   move?(guest: Guest, move: MessageBody<MessageKind.Move>): void;
   command?(guest: Guest, command: MessageBody<MessageKind.Command>): void;
   pauseRequest?(guest: Guest, paused: boolean): void;
+  /** A guest has seen the movie, or wants to skip it. */
+  movieAnswer?(guest: Guest, answer: MessageBody<MessageKind.MovieAnswer>): void;
 }
 
 function randomToken(): string {
@@ -258,6 +260,11 @@ export class HostSession {
     if(guest.connection) guest.saves.push(new SnapshotSender(guest.connection, ++this.#lastSave, data, SAVE));
   }
 
+  /** Everyone sees it, whether they are in the lobby, in an area or on the way to one. */
+  sendMovie(movie: MessageBody<MessageKind.Movie>): void {
+    for(const guest of this.guests) guest.connection?.send(MessageKind.Movie, movie);
+  }
+
   /** Guests that are in the current area and following it. */
   playing(): Guest[] {
     return this.guests.filter((g) => g.connection && g.loadedSnapshot === this.snapshotId && this.snapshotId > 0);
@@ -307,6 +314,9 @@ export class HostSession {
         return;
       case MessageKind.PauseRequest:
         if(this.guestsMayPause) this.events.pauseRequest?.(guest, (body as MessageBody<MessageKind.PauseRequest>).paused);
+        return;
+      case MessageKind.MovieAnswer:
+        this.events.movieAnswer?.(guest, body as MessageBody<MessageKind.MovieAnswer>);
         return;
       case MessageKind.Move: {
         const move = body as MessageBody<MessageKind.Move>;

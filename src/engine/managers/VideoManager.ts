@@ -7,6 +7,7 @@ import { MainMovies } from "@engine/games/kotor/menu/MainMovies";
 import { SoundMode } from "@core/enums/audio/SoundMode";
 import { EngineModeController } from '@engine/runtime/EngineModeController';
 import type { MovieFrame } from "@engine/video/MovieFrame";
+import { sharedMovies } from "@engine/multiplayer/multiplayerRole";
 import { BootTimeline } from "@core/utility/BootTimeline";
 
 /**
@@ -112,19 +113,28 @@ export class VideoManager {
       AudioEngine.SetSoundMode(SoundMode.PAUSE_LOAD, 0);
       // AddMovieToExoArrayList → SetMovieShown
       MainMovies.setMovieShown(movieName, true);
-      await this.bikObject.play(movieName, () => {
+      sharedMovies()?.started(movieName, skipable);
+      const finish = () => {
         this.isPlaying = false;
         this.onMovieComplete();
         if (typeof onComplete === 'function') {
           onComplete();
         }
+      };
+      await this.bikObject.play(movieName, () => {
+        // The last picture stays up while other players are still watching.
+        const others = sharedMovies()?.ended();
+        if(others) void others.then(finish);
+        else finish();
       }, onReady);
 
-      VideoManager.movieFrame.visible = true;
+      // Nothing is left to show when it could not be played.
+      VideoManager.movieFrame.visible = !!this.bikObject;
       if(!BootTimeline.has('first movie')) BootTimeline.mark('first movie');
 
     } catch (error) {
       console.error('VideoManager.playMovie: Failed to play movie:', error);
+      void sharedMovies()?.ended();
       this.cleanup();
       throw error;
     }
@@ -147,6 +157,12 @@ export class VideoManager {
     if (!this.currentMovie?.skippable) {
       return;
     }
+    if (sharedMovies()?.skip()) return;
+    this.endMovie();
+  }
+
+  /** Break off this movie and go on to the next */
+  static endMovie(): void {
     this.stopMovie();
     this.playNextMovie();
   }

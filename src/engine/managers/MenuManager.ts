@@ -584,6 +584,15 @@ export class MenuManager {
   }
 
   static #ingameMenusLoaded = false;
+  static #talkNotice?: Promise<GameMenu>;
+  /** Also needed before the first area: players in the lobby see the opening movie. */
+  static async loadTalkNotice(): Promise<void> {
+    MenuManager.#talkNotice ??= MenuManager.GameMenuLoader(
+      GameState.GameKey == GameEngineType.TSL ? TSL.InGameTalkNotice : KOTOR.InGameTalkNotice
+    );
+    MenuManager.InGameTalkNotice = await MenuManager.#talkNotice as KOTOR.InGameTalkNotice;
+  }
+
   static async LoadInGameMenus(){
     if(MenuManager.#ingameMenusLoaded) return;
     MenuManager.#ingameMenusLoaded = true;
@@ -740,9 +749,7 @@ export class MenuManager {
         ];
       }
 
-      MenuManager.InGameTalkNotice = await MenuManager.GameMenuLoader(
-        GameState.GameKey == GameEngineType.TSL ? TSL.InGameTalkNotice : KOTOR.InGameTalkNotice
-      ) as KOTOR.InGameTalkNotice;
+      await MenuManager.loadTalkNotice();
 
       MenuManager.MenuStatusSummary = await MenuManager.GameMenuLoader(
         GameState.GameKey == GameEngineType.TSL ? TSL.MenuStatusSummary : KOTOR.MenuStatusSummary

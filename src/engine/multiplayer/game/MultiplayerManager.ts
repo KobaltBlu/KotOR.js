@@ -6,6 +6,7 @@ import type { GuestGameEvents } from "@engine/multiplayer/game/GuestGame";
 import type { HostEvents } from "@engine/multiplayer/session/HostSession";
 import type { Transport } from "@engine/multiplayer/transport/Transport";
 import { WindowTransport } from "@engine/multiplayer/transport/WindowTransport";
+import { GameState } from "@engine/runtime/GameState";
 import { GameStateEvents } from "@engine/runtime/GameStateEvents";
 
 /** Keeps the link alive while a load or a movie holds up the game loop. */
@@ -19,6 +20,7 @@ export class MultiplayerManager {
   static #timer?: ReturnType<typeof setInterval>;
 
   static #start(): void {
+    void GameState.MenuManager.loadTalkNotice();
     GameStateEvents.addEventListener('afterUpdate', MultiplayerManager.update);
     onLeaveMultiplayer(() => MultiplayerManager.stop());
     MultiplayerManager.#timer = setInterval(() => {

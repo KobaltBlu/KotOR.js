@@ -37,6 +37,11 @@ export const MESSAGE_CODECS = {
   [MessageKind.SnapshotChunk]: struct({ transferId: u32, offset: u32, data: bytes }),
   [MessageKind.SaveStart]: struct({ transferId: u32, totalBytes: u32, checksum: u32 }),
   [MessageKind.SaveChunk]: struct({ transferId: u32, offset: u32, data: bytes }),
+  [MessageKind.Movie]: struct({
+    serial: u32, name: text(64), skippable: bool, playing: bool,
+    audience: list(u8, 16), done: list(u8, 16), skips: list(u8, 16),
+  }),
+  [MessageKind.MovieAnswer]: struct({ serial: u32, skip: bool }),
   [MessageKind.SnapshotLoaded]: struct({ transferId: u32 }),
   [MessageKind.World]: struct({ snapshotId: u32, time: f32, records: bytes }),
   [MessageKind.Move]: struct({
