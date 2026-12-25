@@ -802,6 +802,11 @@ export class Module {
     while (GameState.group.emitters.children.length){
       GameState.group.emitters.remove(GameState.group.emitters.children[0]);
     }
+
+    // Each waypoint marker points at its room, and through it at the whole area.
+    while (GameState.group.waypoints.children.length){
+      GameState.group.waypoints.remove(GameState.group.waypoints.children[0]);
+    }
     
     if(this.area){
       this.area.dispose();

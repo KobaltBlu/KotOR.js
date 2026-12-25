@@ -5,6 +5,7 @@ export interface GPUContextOptions {
   powerPreference?: GPUPowerPreference;
   /** Extra optional features; only those the adapter supports are requested. */
   optionalFeatures?: readonly GPUFeatureName[];
+  /** On top of the buffer sizes, which always follow the adapter. */
   requiredLimits?: Record<string, number>;
   /** Canvas format; defaults to navigator.gpu.getPreferredCanvasFormat(). */
   format?: GPUTextureFormat;
@@ -63,7 +64,14 @@ export class GPUContext {
 
     const wanted = new Set<GPUFeatureName>([...OPTIONAL_FEATURES, ...(options.optionalFeatures ?? [])]);
     const requiredFeatures = [...wanted].filter((feature) => adapter.features.has(feature));
-    const device = await adapter.requestDevice({ requiredFeatures, requiredLimits: options.requiredLimits });
+    // The default limits (128 MB bound, 256 MB in all) are smaller than the shared
+    // geometry buffers can get, and a buffer past them stops every frame.
+    const requiredLimits: Record<string, number> = {
+      maxBufferSize: adapter.limits.maxBufferSize,
+      maxStorageBufferBindingSize: adapter.limits.maxStorageBufferBindingSize,
+      ...options.requiredLimits,
+    };
+    const device = await adapter.requestDevice({ requiredFeatures, requiredLimits });
 
     const format = options.format ?? gpu.getPreferredCanvasFormat();
     let context: GPUCanvasContext | null = null;
