@@ -184,6 +184,16 @@ describe("ActionMoveToPoint with the goal behind a wall", () => {
     expect(mockPlotPath).toHaveBeenCalledTimes(1);
   });
 
+  it("gives up when it gets no further", () => {
+    mockClear = false;
+    mockWalkUpdate.mockReturnValue(3);
+    const action = moveTo(walker(), new Vector3(2, 0, 0), 3);
+    let ticks = 0;
+    while(action.update(0.1) === ActionStatus.IN_PROGRESS && ticks < 100) ticks++;
+    expect(ticks).toBeGreaterThan(3);
+    expect(ticks).toBeLessThan(100);
+  });
+
   it("does not test the line until the goal is within range", () => {
     moveTo(walker(), new Vector3(2, 0, 0), 1).update(0.016);
     expect(mockSight).not.toHaveBeenCalled();

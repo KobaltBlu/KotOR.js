@@ -160,6 +160,9 @@ export class ActionMoveToPoint extends Action {
   jamRepathCooldown = 0;
   /** A wall stood between the mover and the goal at some point of this move. */
   private cameRoundWall = false;
+  /** Where, and for how many seconds, the mover has stood behind that wall. */
+  private wallStallFrom: Vector3 = new Vector3(Infinity, Infinity, Infinity);
+  private wallStallTime = 0;
 
   /** The target ends the move once in its use range (not a waypoint). */
   private useRangeTarget = false;
@@ -213,6 +216,26 @@ export class ActionMoveToPoint extends Action {
     return !this.hasClearLineToGoal(owner, owner.position);
   }
 
+  /**
+   * The path toward a goal behind a wall led no further: the mover has stood
+   * in one spot for {@link DRIVE_STALL_S}. A door still opening on the way is
+   * worth waiting for.
+   */
+  private isStuckBehindWall(owner: Creature, behindWall: boolean, delta: number): boolean {
+    if(!behindWall || owner.position.distanceTo(this.wallStallFrom) > DRIVE_STALL_MOVED){
+      this.wallStallFrom.copy(owner.position);
+      this.wallStallTime = 0;
+      return false;
+    }
+    this.wallStallTime += delta;
+    if(this.wallStallTime < DRIVE_STALL_S) return false;
+    if(findOpeningDoorOnLine(owner.area, owner.position, this.target_position)){
+      this.wallStallTime = 0;
+      return false;
+    }
+    return true;
+  }
+
   private hasClearLineToGoal(owner: Creature, from: Vector3): boolean {
     return hasVisualLos(owner.area, from, this.target_position, { eyeHeight: GOAL_LINE_HEIGHT });
   }
@@ -257,6 +280,11 @@ export class ActionMoveToPoint extends Action {
 
     const behindWall = this.isGoalBehindWall(this.owner);
     if(behindWall) this.cameRoundWall = true;
+    if(this.isStuckBehindWall(this.owner, behindWall, delta)){
+      this.stopMoving(this.owner);
+      this.setComputedPath(undefined);
+      return ActionStatus.COMPLETE;
+    }
     const range = behindWall ? 0.1 : (this.getParameter<number>(6) || 0.1);
     const moveFlags = this.getParameter<number>(5) || 0;
     const run = moveFlags & 0x01 ? true : false;
