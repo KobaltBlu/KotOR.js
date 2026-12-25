@@ -483,7 +483,7 @@ function getGITPropertyDefinitions(gameObject: ForgeGameObject): GITPropertyDef[
 
     case 'ForgeStore':
       props = [
-        { propertyName: 'resref', label: 'ResRef', type: 'string', gitFieldLabel: 'ResRef', section: 'Identity' },
+        { propertyName: 'templateResRef', label: 'Template ResRef', type: 'string', gitFieldLabel: 'ResRef', section: 'Identity' },
         { propertyName: 'position', label: 'Position', type: 'position', section: 'Transform' },
         {
           propertyName: 'rotation',

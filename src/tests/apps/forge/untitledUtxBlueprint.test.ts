@@ -106,6 +106,15 @@ describe("blank UT* blueprints", () => {
     expect(new ForgeWaypoint(undefined, "new_waypoint").blueprint.FileType).toBe("UTW ");
   });
 
+  test("a store in a module keeps and knows its template", () => {
+    const placed = new ForgeStore(undefined, "m_202_004").getGITInstance();
+    expect(placed.getFieldByLabel("ResRef")?.getValue()).toBe("m_202_004");
+
+    const opened = new ForgeStore();
+    opened.setGITInstance(placed);
+    expect(opened.templateResRef).toBe("m_202_004");
+  });
+
   test("UTC uses PaletteID and ScriptDialogue, not Aurora leftovers", () => {
     const utc = new ForgeCreature(undefined, "new_creature").blueprint;
     expect(utc.RootNode.hasField("PaletteID")).toBe(true);

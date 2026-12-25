@@ -16,7 +16,6 @@ export interface StoreItemEntry {
 export class ForgeStore extends ForgeGameObject {
   //GIT Instance Properties
   templateResType: typeof KotOR.ResourceTypes = KotOR.ResourceTypes.utm;
-  resref: string = '';
 
   //Blueprint Properties
   buySellFlag: number = 3;
@@ -80,7 +79,6 @@ export class ForgeStore extends ForgeGameObject {
     }
     if(root.hasField('ResRef')){
       this.templateResRef = root.getFieldByLabel('ResRef').getValue() || '';
-      this.resref = this.templateResRef;
     }
     if(root.hasField('Tag')){
       this.tag = root.getFieldByLabel('Tag').getValue() || '';
@@ -142,7 +140,7 @@ export class ForgeStore extends ForgeGameObject {
   getGITInstance(): KotOR.GFFStruct { 
     const instance = new KotOR.GFFStruct(11);
     const facing = facingFromYaw(this.rotation.z);
-    instance.addField(new KotOR.GFFField(KotOR.GFFDataType.RESREF, 'ResRef', this.resref));
+    instance.addField(new KotOR.GFFField(KotOR.GFFDataType.RESREF, 'ResRef', this.templateResRef));
     instance.addField(new KotOR.GFFField(KotOR.GFFDataType.FLOAT, 'XOrientation', facing.x));
     instance.addField(new KotOR.GFFField(KotOR.GFFDataType.FLOAT, 'XPosition', this.position.x));
     instance.addField(new KotOR.GFFField(KotOR.GFFDataType.FLOAT, 'YOrientation', facing.y));
@@ -152,7 +150,7 @@ export class ForgeStore extends ForgeGameObject {
   }
 
   setGITInstance(strt: KotOR.GFFStruct){
-    this.resref = (strt.getFieldByLabel('ResRef')?.getValue() ?? this.resref) as string;
+    this.templateResRef = (strt.getFieldByLabel('ResRef')?.getValue() ?? this.templateResRef) as string;
     const xo = (strt.getFieldByLabel('XOrientation')?.getValue() ?? 0) as number;
     const yo = (strt.getFieldByLabel('YOrientation')?.getValue() ?? 1) as number;
     this.rotation.z = yawFromFacing(xo, yo);

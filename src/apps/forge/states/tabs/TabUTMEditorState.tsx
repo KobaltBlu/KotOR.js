@@ -75,7 +75,6 @@ export class TabUTMEditorState extends TabState {
   async getExportBuffer(resref?: string, ext?: string): Promise<Uint8Array> {
     if(!!resref && ext == 'utm'){
       this.store.templateResRef = resref;
-      this.store.resref = resref;
       this.updateFile({ skipHistory: true });
       return this.store.blueprint.getExportBuffer();
     }
