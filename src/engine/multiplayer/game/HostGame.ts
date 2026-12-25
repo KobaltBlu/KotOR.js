@@ -163,7 +163,7 @@ export class HostGame {
     const stale = module !== this.#snapshotModule || this.#partyList() !== this.#snapshotParty;
     if(!this.#taking && this.session.guests.length && (stale || this.#waiting.size)) void this.#takeSnapshot(module);
 
-    if(this.#paused !== (GameState.State === EngineState.PAUSED)) this.#sendPause();
+    if(this.#paused !== this.#isHeld()) this.#sendPause();
     if(this.session.hostCreatureId !== (GameState.PartyManager.party[0]?.id ?? 0)) this.#seatGuests();
 
     const now = this.now();
@@ -179,8 +179,13 @@ export class HostGame {
     }
   }
 
+  /** The world stands still: someone paused, or the host has a full-screen menu open. */
+  #isHeld(): boolean {
+    return GameState.State === EngineState.PAUSED || GameState.Mode === EngineMode.GUI;
+  }
+
   #sendPause(playerId?: number): void {
-    this.#paused = GameState.State === EngineState.PAUSED;
+    this.#paused = this.#isHeld();
     this.session.sendPause(this.#paused, playerId);
   }
 

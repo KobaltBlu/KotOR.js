@@ -1,4 +1,4 @@
-import { isMultiplayerGuest } from "@engine/multiplayer/multiplayerRole";
+import { isMultiplayerGuest, isMultiplayerHost } from "@engine/multiplayer/multiplayerRole";
 import { Vector3 } from "@math";
 import { shouldSkipIntro } from "@engine/runtime/skipIntroOption";
 
@@ -335,8 +335,9 @@ export class GameLoop {
 
     // The death message box is a modal, but the death sequence keeps the world
     // running (in slow motion) behind it so the fallen party finishes dying.
+    // In multiplayer one player's message box doesn't hold up the others.
     const modalPauses = GameState.MenuManager.activeModals.length > 0 &&
-      !GameState.GameOverManager.GetGameOver();
+      !GameState.GameOverManager.GetGameOver() && !isMultiplayerHost() && !isMultiplayerGuest();
     if(GameState.State == EngineState.PAUSED || modalPauses){
       GameState.module.tickPaused(simDelta);
     }else{
