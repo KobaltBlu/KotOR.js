@@ -40,6 +40,45 @@ describe("OdysseyParticleEmitter", () => {
     expect(e.capacity).toBe(40);
   });
 
+  it("reports its pose and turn the same whether it moves or stands", () => {
+    const e = new OdysseyParticleEmitter(emitterNode());
+    const turn = new Quaternion().setFromAxisAngle(new Vector3(0.6, 0, 0.8), 0.7);
+    // Moves, stands, turns, stands, moves back: one matrix written in place, as a node's is.
+    const matrix = new Matrix4();
+    const poses = [at(1), at(1), at(1), at(1, 2, 3, turn), at(1, 2, 3, turn), at(1, 2, 3, turn), at(1), at(1)];
+    const p = new Vector3(), q = new Quaternion(), s = new Vector3();
+    const lastP = new Vector3(), lastQ = new Quaternion();
+    poses.forEach((pose, i) => {
+      matrix.copy(pose);
+      e.tick(1 / 60, matrix);
+      pose.decompose(p, q, s);
+      expect(e.step.position).toEqual(p);
+      expect(e.step.rotation.toArray()).toEqual(q.toArray());
+      expect(e.step.previousPosition).toEqual(i ? lastP : p);
+      expect(e.step.deltaRotation.toArray()).toEqual((i ? lastQ.clone().invert().premultiply(q) : new Quaternion()).toArray());
+      const x = new Vector3(1, 0, 0).applyQuaternion(q), z = new Vector3(0, 0, 1).applyQuaternion(q);
+      const axes = e.axes();
+      expect([axes[0], axes[1], axes[2], axes[6], axes[7], axes[8]]).toEqual([x.x, x.y, x.z, z.x, z.y, z.z]);
+      lastP.copy(p); lastQ.copy(q);
+    });
+  });
+
+  it("packs its axes only for the quads placed along them", () => {
+    const turned = at(0, 0, 0, new Quaternion().setFromAxisAngle(new Vector3(0, 0, 1), 1));
+    const axes = (renderMode: string, quads: boolean) => {
+      const e = new OdysseyParticleEmitter(emitterNode({ renderMode }));
+      e.tick(1 / 60, turned);
+      const header = packEmitterHeader(e, new Float32Array(EMITTER_HEADER_FLOATS), { quads });
+      expect(header[39]).toBe(particleRenderMode(renderMode));
+      return header[32];
+    };
+    for (const mode of ['Normal', 'Billboard_to_World_Z', 'Aligned_to_World_Z', 'Motion_Blur']) {
+      expect(axes(mode, true)).toBe(0);
+      expect(axes(mode, false)).toBeCloseTo(Math.cos(1));
+    }
+    for (const mode of ['Billboard_to_Local_Z', 'Aligned_to_Particle_Dir']) expect(axes(mode, true)).toBeCloseTo(Math.cos(1));
+  });
+
   it("skips linked trails and lightning", () => {
     expect(OdysseyParticleEmitter.supports(emitterNode())).toBe(true);
     expect(OdysseyParticleEmitter.supports(emitterNode({ renderMode: 'Linked' }))).toBe(false);

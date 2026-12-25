@@ -17,6 +17,8 @@ import { noteWalkmeshGeometryChanged } from "@engine/pathfinding/WalkFaceGrid";
 
 const _identityMatrix4 = new Matrix4();
 const _raycastInverseMatrix = new Matrix4();
+/** The matrix _raycastInverseMatrix is the inverse of. */
+const _raycastInverseOf = new Float64Array(16).fill(NaN);
 const _raycastLocalRay = new Ray();
 const _raycastLocalHit = new Vector3();
 const _raycastWorldHit = new Vector3();
@@ -1004,10 +1006,46 @@ export class OdysseyWalkMesh {
     return intersects;
   }
 
+  /** The distance of raycast's nearest hit alone (Infinity for none). */
+  nearestHitDistance(raycaster: Raycaster, faces: OdysseyFace3[]): number {
+    if(!faces?.length || faces === this.faces) return this.raycast(raycaster, faces)[0]?.distance ?? Infinity;
+    const matrixWorld = this.beginLocalRaycast(raycaster);
+    const near = raycaster.near ?? 0, far = raycaster.far ?? Infinity;
+    let nearest = Infinity;
+    for(let i = 0, len = faces.length; i < len; i++){
+      const face = faces[i];
+      if(!face) continue;
+      const distance = this.faceHitDistance(face, raycaster, matrixWorld);
+      if(distance < nearest && distance >= near && distance <= far) nearest = distance;
+    }
+    return nearest;
+  }
+
+  /** How far along the ray a face is hit, before near and far (-1 for a miss); leaves the point in _raycastWorldHit. */
+  private faceHitDistance(face: OdysseyFace3, raycaster: Raycaster, matrixWorld: Matrix4): number {
+    const a = this.vertices[face.a];
+    const b = this.vertices[face.b];
+    const c = this.vertices[face.c];
+    if(!a || !b || !c) return -1;
+
+    const hit = _raycastLocalRay.intersectTriangle(a, b, c, false, _raycastLocalHit);
+    if(!hit) return -1;
+
+    _raycastWorldHit.copy(hit).applyMatrix4(matrixWorld);
+    return raycaster.ray.origin.distanceTo(_raycastWorldHit);
+  }
+
   /** Puts the ray in walkmesh-local space; returns the local-to-world matrix. */
   private beginLocalRaycast(raycaster: Raycaster): Matrix4 {
     const matrixWorld = this.matrixWorld || _identityMatrix4;
-    _raycastInverseMatrix.copy(matrixWorld).invert();
+    // Rays come in runs against one walkmesh, and most rooms' matrices are the same.
+    const from = matrixWorld.elements;
+    let same = 0;
+    while(same < 16 && from[same] === _raycastInverseOf[same]) same++;
+    if(same < 16){
+      for(let i = 0; i < 16; i++) _raycastInverseOf[i] = from[i];
+      _raycastInverseMatrix.copy(matrixWorld).invert();
+    }
     _raycastLocalRay.copy(raycaster.ray).applyMatrix4(_raycastInverseMatrix);
     return matrixWorld;
   }
@@ -1038,16 +1076,8 @@ export class OdysseyWalkMesh {
     matrixWorld: Matrix4,
     out: Intersection<OdysseyWalkMesh>[],
   ): void {
-    const a = this.vertices[face.a];
-    const b = this.vertices[face.b];
-    const c = this.vertices[face.c];
-    if(!a || !b || !c) return;
-
-    const hit = _raycastLocalRay.intersectTriangle(a, b, c, false, _raycastLocalHit);
-    if(!hit) return;
-
-    _raycastWorldHit.copy(hit).applyMatrix4(matrixWorld);
-    const distance = raycaster.ray.origin.distanceTo(_raycastWorldHit);
+    const distance = this.faceHitDistance(face, raycaster, matrixWorld);
+    if(distance < 0) return;
     const near = raycaster.near ?? 0;
     const far = raycaster.far ?? Infinity;
     if(distance < near || distance > far) return;

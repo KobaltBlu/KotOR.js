@@ -1,4 +1,5 @@
 import { Quaternion, type QuaternionLike, Vector3 } from "@math";
+import { ensureControllerFrameBezier } from "@engine/odyssey/binary/ensureControllerFrameBezier";
 import type { IAnimatedModel, IAnimatedNode } from "@engine/odyssey/IAnimationTarget";
 import { RenderPerfStats } from "@engine/render/RenderPerfStats";
 import type { OdysseyModelAnimation } from "@engine/odyssey/OdysseyModelAnimation";
@@ -578,6 +579,12 @@ export class OdysseyModelAnimationManager {
 
     const perf = RenderPerfStats.enabled;
     const t0 = perf && typeof performance !== "undefined" ? performance.now() : 0;
+
+    // Nothing plays: a prop, or a marker inside a room.
+    if(!perf && this.runs.length === 0 && this.model.animLoops.length === 0){
+      this.syncLegacyLastAnimation();
+      return;
+    }
 
     // Promote queued runs whose predecessors have finished (QUEUE flag 0x20).
     this.promoteQueuedRuns();
@@ -1266,6 +1273,10 @@ export class OdysseyModelAnimationManager {
       if(kept && elapsed >= spans[o] && elapsed < spans[o + 1]){
         const kind: SpanKind = spans[o + 2];
         let x = spans[o + 3], y = spans[o + 4], z = spans[o + 5];
+        if(kind === SpanKind.Curve){
+          if(writeCurve(node, bc.curve, x, y, z, (elapsed - spans[o]) / (spans[o + 1] - spans[o]))) changed = true;
+          continue;
+        }
         if(kind <= SpanKind.Move){
           if(kind === SpanKind.Move){
             const fl = (elapsed - spans[o]) / (spans[o + 1] - spans[o]);
@@ -1333,7 +1344,40 @@ export class OdysseyModelAnimationManager {
         if(fl !== fl) fl = 0;
         else if(fl > 1) fl = 1;
         else if(fl < 0) fl = 0;
-        if(isPosition && (last.isBezier || next.isBezier)) return changed ? PlainSample.UnhandledChanged : PlainSample.Unhandled;
+        if(isPosition && (last.isBezier || next.isBezier)){
+          // Along the first key's curve while drawing in to the point the next one holds.
+          if(last.isBezier){
+            ensureControllerFrameBezier(last);
+            ensureControllerFrameBezier(next);
+          }
+          if(!last.isBezier || !last.bezier || !next.bezier) return changed ? PlainSample.UnhandledChanged : PlainSample.Unhandled;
+          const rest = restKey(node, 'hasPosition', 'position', OdysseyModelControllerType.Position);
+          const bx = rest ? rest.x : 0, by = rest ? rest.y : 0, bz = rest ? rest.z : 0;
+          next.bezier.getPoint(next.lastFrame ? 0 : 0.5, _point);
+          const x = _point.x + bx, y = _point.y + by, z = _point.z + bz;
+          const keep = until !== 0 && until !== Infinity;
+          if(last.isLinearBezier){
+            // Its curve stands at its first point: a straight move from there.
+            last.bezier.getPoint(0, _point);
+            const sx = _point.x + bx, sy = _point.y + by, sz = _point.z + bz;
+            const dx = x - sx, dy = y - sy, dz = z - sz;
+            if(keep){
+              keepSpan(spans, o, from, until, SpanKind.Move, sx, sy, sz, 0);
+              spans[o + 7] = dx; spans[o + 8] = dy; spans[o + 9] = dz;
+            }
+            if(writePosition(node, sx + dx * fl, sy + dy * fl, sz + dz * fl, blend)) changed = true;
+            continue;
+          }
+          const { v0, v1, v2 } = last.bezier;
+          const curve = bc.curve ??= new Float64Array(12);
+          curve[0] = v0.x; curve[1] = v0.y; curve[2] = v0.z;
+          curve[3] = v1.x; curve[4] = v1.y; curve[5] = v1.z;
+          curve[6] = v2.x; curve[7] = v2.y; curve[8] = v2.z;
+          curve[9] = bx; curve[10] = by; curve[11] = bz;
+          if(keep) keepSpan(spans, o, from, until, SpanKind.Curve, x, y, z, 0);
+          if(writeCurve(node, curve, x, y, z, fl)) changed = true;
+          continue;
+        }
       }
 
       if(isPosition){
@@ -1637,6 +1681,8 @@ const enum SpanKind {
   /** Near enough to blend straight and normalize. */
   NarrowTurn,
   WideTurn,
+  /** Along BoundController.curve, drawing in to the values at the start. */
+  Curve,
 }
 
 /** Keep the pair of keys (or the one value held) for the times in [from, until). */
@@ -1662,6 +1708,21 @@ function writePosition(node: IAnimatedNode, x: number, y: number, z: number, ble
   if(px === x && py === y && pz === z) return false;
   p.set(x, y, z);
   return true;
+}
+
+const _point = new Vector3();
+
+/**
+ * Place the node `fl` of the way through a curved key: a point on the second
+ * half of its curve, `fl` of the way from there to x, y, z. True when that moves it.
+ */
+function writeCurve(node: IAnimatedNode, curve: Float64Array, x: number, y: number, z: number, fl: number): boolean {
+  const t = (0.5 * fl) + 0.5, k = 1 - t;
+  const a = k * k, b = 2 * k * t, c = t * t;
+  const px = a * curve[0] + b * curve[3] + c * curve[6] + curve[9];
+  const py = a * curve[1] + b * curve[4] + c * curve[7] + curve[10];
+  const pz = a * curve[2] + b * curve[5] + c * curve[8] + curve[11];
+  return writePosition(node, px + (x - px) * fl, py + (y - py) * fl, pz + (z - pz) * fl, 1);
 }
 
 const _turn = new Quaternion(), _turnTo = new Quaternion();

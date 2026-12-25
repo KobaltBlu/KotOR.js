@@ -1371,6 +1371,8 @@ export class GpuAreaView {
   /** Skip sampling the parts of a room animator's loop whose whole path is out of view. */
   private cullAnimatorPaths(model: GpuOdysseyModel, frustum: Frustum | null): void {
     const manager = model.animationManager;
+    // Most rooms play nothing, and hold nothing hidden.
+    if (model.animLoops.length === 0 && !model.worldVisibleOnly && manager && !manager.poseSkip) return;
     const loop = model.animLoops.length === 1 ? model.animLoops[0] : undefined;
     if (!manager || !loop || !model.bonesInitialized) {
       if (manager) manager.poseSkip = null;

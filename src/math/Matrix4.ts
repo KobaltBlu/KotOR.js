@@ -502,24 +502,24 @@ export class Matrix4 {
       return this;
     }
 
-    let sx = _v1.set(te[0], te[1], te[2]).length();
-    const sy = _v1.set(te[4], te[5], te[6]).length();
-    const sz = _v1.set(te[8], te[9], te[10]).length();
+    let sx = Math.sqrt(te[0] * te[0] + te[1] * te[1] + te[2] * te[2]);
+    const sy = Math.sqrt(te[4] * te[4] + te[5] * te[5] + te[6] * te[6]);
+    const sz = Math.sqrt(te[8] * te[8] + te[9] * te[9] + te[10] * te[10]);
     if (det < 0) sx = -sx;
 
-    _m1.copy(this);
+    const turn = _m1.elements;
     const invSX = 1 / sx;
     const invSY = 1 / sy;
     const invSZ = 1 / sz;
-    _m1.elements[0] *= invSX;
-    _m1.elements[1] *= invSX;
-    _m1.elements[2] *= invSX;
-    _m1.elements[4] *= invSY;
-    _m1.elements[5] *= invSY;
-    _m1.elements[6] *= invSY;
-    _m1.elements[8] *= invSZ;
-    _m1.elements[9] *= invSZ;
-    _m1.elements[10] *= invSZ;
+    turn[0] = te[0] * invSX;
+    turn[1] = te[1] * invSX;
+    turn[2] = te[2] * invSX;
+    turn[4] = te[4] * invSY;
+    turn[5] = te[5] * invSY;
+    turn[6] = te[6] * invSY;
+    turn[8] = te[8] * invSZ;
+    turn[9] = te[9] * invSZ;
+    turn[10] = te[10] * invSZ;
 
     quaternion.setFromRotationMatrix(_m1);
     scale.x = sx;

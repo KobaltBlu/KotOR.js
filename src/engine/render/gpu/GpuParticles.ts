@@ -187,7 +187,9 @@ export function particleRenderMode(renderMode: string): number {
   }
 }
 
-const _axis = new Vector3();
+const NO_AXES = new Float64Array(9);
+/** What an emitter's tick is told; read during the call only. */
+const _tickEnvironment: EmitterEnvironment = {};
 
 /** Per-frame draw values packed with an emitter's header. */
 export interface EmitterHeaderDraw {
@@ -195,6 +197,8 @@ export interface EmitterHeaderDraw {
   objectAlpha?: number;
   /** Punch-through alpha reference (punchAlphaRef). Default 0. */
   alphaRef?: number;
+  /** Leave the emitter's axes out unless its render mode places quads along them (chunk models always read them). */
+  quads?: boolean;
 }
 
 function sameFloats(a: Float32Array, b: Float32Array): boolean {
@@ -202,33 +206,34 @@ function sameFloats(a: Float32Array, b: Float32Array): boolean {
   return true;
 }
 
+function put(out: Float32Array, at: number, x: number, y: number, z: number, w: number): void {
+  out[at] = x; out[at + 1] = y; out[at + 2] = z; out[at + 3] = w;
+}
+
 /** Pack an emitter's draw parameters into the EmitterParams header. */
 export function packEmitterHeader(emitter: OdysseyParticleEmitter, out: Float32Array, draw: EmitterHeaderDraw = {}): Float32Array {
   const node = emitter.node;
   const step = emitter.step;
-  const set = (i: number, x: number, y: number, z: number, w: number): void => {
-    out[i * 4] = x; out[i * 4 + 1] = y; out[i * 4 + 2] = z; out[i * 4 + 3] = w;
-  };
   const { colorStart: cs, colorMid: cm, colorEnd: ce } = emitter;
   const objectAlpha = draw.objectAlpha ?? 1;
-  set(0, cs.r, cs.g, cs.b, step.alpha * Math.min(Math.max(objectAlpha, 0), 1));
-  set(1, cm.r, cm.g, cm.b, node.deadSpace || 0);
-  set(2, ce.r, ce.g, ce.b, draw.alphaRef ?? 0);
-  set(3, emitter.opacity[0], emitter.opacity[1], emitter.opacity[2], emitter.angle);
+  put(out, 0, cs.r, cs.g, cs.b, step.alpha * Math.min(Math.max(objectAlpha, 0), 1));
+  put(out, 4, cm.r, cm.g, cm.b, node.deadSpace || 0);
+  put(out, 8, ce.r, ce.g, ce.b, draw.alphaRef ?? 0);
+  put(out, 12, emitter.opacity[0], emitter.opacity[1], emitter.opacity[2], emitter.angle);
   const sizesY = emitter.sizesY;
-  set(4, emitter.sizes[0], emitter.sizes[1], emitter.sizes[2], sizesY[0] > 0 || sizesY[1] > 0 || sizesY[2] > 0 ? 1 : 0);
-  set(5, sizesY[0], sizesY[1], sizesY[2], emitter.fps > 0 ? emitter.fps : 0);
-  set(6, emitter.percentStart, emitter.percentMid, emitter.percentEnd, node.loop ?? 1);
-  set(7, emitter.gridX, emitter.gridY, emitter.frameStart, emitter.frameEnd);
-  _axis.set(1, 0, 0).applyQuaternion(step.rotation);
-  set(8, _axis.x, _axis.y, _axis.z, node.flags?.isRandom ? 1 : 0);
-  _axis.set(0, 1, 0).applyQuaternion(step.rotation);
-  set(9, _axis.x, _axis.y, _axis.z, particleRenderMode(node.renderMode));
-  _axis.set(0, 0, 1).applyQuaternion(step.rotation);
-  set(10, _axis.x, _axis.y, _axis.z, 0);
+  put(out, 16, emitter.sizes[0], emitter.sizes[1], emitter.sizes[2], sizesY[0] > 0 || sizesY[1] > 0 || sizesY[2] > 0 ? 1 : 0);
+  put(out, 20, sizesY[0], sizesY[1], sizesY[2], emitter.fps > 0 ? emitter.fps : 0);
+  put(out, 24, emitter.percentStart, emitter.percentMid, emitter.percentEnd, node.loop ?? 1);
+  put(out, 28, emitter.gridX, emitter.gridY, emitter.frameStart, emitter.frameEnd);
+  const mode = particleRenderMode(node.renderMode);
+  // A camera-facing emitter that turns (a bird in a flock) then has nothing new to upload.
+  const axes = draw.quads && mode !== 4 && mode !== 5 ? NO_AXES : emitter.axes();
+  put(out, 32, axes[0], axes[1], axes[2], node.flags?.isRandom ? 1 : 0);
+  put(out, 36, axes[3], axes[4], axes[5], mode);
+  put(out, 40, axes[6], axes[7], axes[8], 0);
   // Particle colour is the colour curve alone: neither game lights or tints
   // billboards by the area ambient, whatever the emitter's tinted flag says.
-  set(11, 0, 0, 0, node.flags?.isDepthTexture ? SOFT_PARTICLE_DISTANCE : 0);
+  put(out, 44, 0, 0, 0, node.flags?.isDepthTexture ? SOFT_PARTICLE_DISTANCE : 0);
   return out;
 }
 
@@ -390,6 +395,7 @@ export class GpuEmitter implements GpuEmitterHandle {
   private group: { steps: GPUBuffer; particles: GPUBuffer; bound: GPUBindGroup } | null = null;
   private capacity: number;
   private readonly header = new Float32Array(EMITTER_HEADER_FLOATS);
+  private readonly headerDraw: EmitterHeaderDraw;
   private pendingCount = 0;
   private ticked = false;
   private objectAlpha = 1;
@@ -400,6 +406,7 @@ export class GpuEmitter implements GpuEmitterHandle {
     this.buffer = this.createBuffer(this.capacity);
 
     const chunk = chunkResRef(node);
+    this.headerDraw = { quads: !chunk };
     const doubleSided = !!node.twoSidedTex || node.renderMode === 'Billboard_to_Local_Z' || node.renderMode === 'Motion_Blur';
     this.material = chunk ? createChunkMaterial(node) : createEmitterMaterial(node, ODYSSEY_PARTICLE_SHADER, doubleSided, 0, options);
     this.mesh = this.createMesh(this.material, `${node.name ?? 'emitter'}_particles`);
@@ -469,7 +476,13 @@ export class GpuEmitter implements GpuEmitterHandle {
     const control = this.control;
     control.target = target ?? null;
     const env = this.system.environment;
-    control.tick(delta, matrixWorld, { cameraPosition: env.cameraPosition, windLevel: env.windLevel, pointWind: env.pointWind, rootZ, collision: this.system.collision.loaded });
+    const told = _tickEnvironment;
+    told.cameraPosition = env.cameraPosition;
+    told.windLevel = env.windLevel;
+    told.pointWind = env.pointWind;
+    told.rootZ = rootZ;
+    told.collision = this.system.collision.loaded;
+    control.tick(delta, matrixWorld, told);
     const blast = control.takeBlast();
     if (blast) env.onBlast?.(control.step.position, blast.radius, blast.length);
     if (control.capacity > this.capacity) this.grow(control.capacity);
@@ -502,7 +515,9 @@ export class GpuEmitter implements GpuEmitterHandle {
   private headerBuffer: GPUBuffer | null = null;
 
   private packHeader(): Float32Array {
-    return packEmitterHeader(this.control, this.header, { objectAlpha: this.objectAlpha, alphaRef: this.alphaRef });
+    this.headerDraw.objectAlpha = this.objectAlpha;
+    this.headerDraw.alphaRef = this.alphaRef;
+    return packEmitterHeader(this.control, this.header, this.headerDraw);
   }
 
   /** Slots to simulate this frame (0 once taken, until the next update). */

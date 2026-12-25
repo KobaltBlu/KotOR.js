@@ -29,6 +29,8 @@ export interface BoundController {
   constOri?: Float32Array;
   /** Cached constant Scale scalar when constant + TransformScale. */
   constScale?: number;
+  /** The curve a position key span follows (three points, then the rest position), once one is sampled. */
+  curve?: Float64Array;
 }
 
 export interface BoundAnimationNode {

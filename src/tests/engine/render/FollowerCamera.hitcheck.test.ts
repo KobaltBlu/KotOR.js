@@ -17,13 +17,13 @@ function wallRoom(wallX: number, top: number){
     aabbNodes: [1],
     box: new Box3(new Vector3(wallX - 0.1, -50, 0), new Vector3(wallX + 0.1, 50, top)),
     getAABBCollisionFaces: () => [{}],
-    raycast(raycaster: any){
+    nearestHitDistance(raycaster: any){
       const { origin, direction } = raycaster.ray;
-      if(Math.abs(direction.x) < 1e-6) return [];
+      if(Math.abs(direction.x) < 1e-6) return Infinity;
       const t = (wallX - origin.x) / direction.x;
       const z = origin.z + direction.z * t;
-      if(t < 0 || t > raycaster.far || z < 0 || z > top) return [];
-      return [{ distance: t }];
+      if(t < 0 || t > raycaster.far || z < 0 || z > top) return Infinity;
+      return t;
     },
   };
   return { collisionManager: { walkmesh } } as any;
@@ -32,7 +32,7 @@ function wallRoom(wallX: number, top: number){
 function openRoom(){
   return { collisionManager: { walkmesh: {
     aabbNodes: [1], box: new Box3(new Vector3(-50, -50, 0), new Vector3(50, 50, 5)),
-    getAABBCollisionFaces: () => [{}], raycast: (): unknown[] => [],
+    getAABBCollisionFaces: () => [{}], nearestHitDistance: () => Infinity,
   } } } as any;
 }
 
@@ -54,6 +54,14 @@ describe('FollowerCamera.hitCheckCamera', () => {
   it('stops at a wall whose walkmesh tops out just under the camera line', () => {
     const room = wallRoom(0.58, 2.0);
     expect(cameraDistance(room, [room], 2.08)).toBeLessThan(1);
+  });
+
+  it('casts its five rays once, however often it pulls in', () => {
+    const room = wallRoom(1.5, 4);
+    const walkmesh = room.collisionManager.walkmesh;
+    const cast = jest.spyOn(walkmesh, 'nearestHitDistance');
+    expect(cameraDistance(room, [room], 1.5)).toBeLessThan(1.5);
+    expect(cast).toHaveBeenCalledTimes(5);
   });
 
   it('stops at a wall that belongs to the neighbouring room', () => {

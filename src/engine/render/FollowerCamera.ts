@@ -1591,17 +1591,6 @@ export class FollowerCamera {
     const sideX = -dirY * personalSpace;
     const sideY = dirX * personalSpace;
 
-    // Centre, both sides and above / below by the camera's personal space. The
-    // vertical pair catches walls whose walkmesh stops just under the camera
-    // line, which a level ray at head height would pass over.
-    const offsets: [number, number, number][] = [
-      [0, 0, 0],
-      [sideX, sideY, 0],
-      [-sideX, -sideY, 0],
-      [0, 0, personalSpace],
-      [0, 0, -personalSpace],
-    ];
-
     out.set(
       origin.x + distance * dirX,
       origin.y + distance * dirY,
@@ -1649,34 +1638,32 @@ export class FollowerCamera {
 
     const fullRayLen = Math.max(distance, 1e-6);
 
-    // while-hits loop: shrink and re-test until clear or stable
-    for(let pass = 0; pass < 8; pass++){
-      let hitThisPass = false;
-      let best = distance;
-
-      for(let o = 0; o < offsets.length; o++){
-        const ox = offsets[o][0];
-        const oy = offsets[o][1];
-        const oz = offsets[o][2];
-        FollowerCamera.raycaster.far = Math.max(maxDist + 1, 10);
-        FollowerCamera.raycaster.ray.direction.set(dirX, dirY, 0).normalize();
-        FollowerCamera.raycaster.ray.origin.set(origin.x + ox, origin.y + oy, origin.z + oz);
-
+    // Centre, both sides and above / below by the camera's personal space. The
+    // vertical pair catches walls whose walkmesh stops just under the camera
+    // line, which a level ray at head height would pass over. Every pass below
+    // tests these same rays, so the nearest wall on them is found once.
+    let nearest = Infinity;
+    if(aabbFaces.length){
+      const raycaster = FollowerCamera.raycaster;
+      raycaster.far = Math.max(maxDist + 1, 10);
+      raycaster.ray.direction.set(dirX, dirY, 0).normalize();
+      for(let o = 0; o < 5; o++){
+        const side = o === 1 ? 1 : o === 2 ? -1 : 0;
+        const rise = o === 3 ? personalSpace : o === 4 ? -personalSpace : 0;
+        raycaster.ray.origin.set(origin.x + side * sideX, origin.y + side * sideY, origin.z + rise);
         for(let k = 0, kl = aabbFaces.length; k < kl; k++){
-          const castableFaces = aabbFaces[k];
-          const intersects = castableFaces.object.collisionManager.walkmesh.raycast(
-            FollowerCamera.raycaster,
-            castableFaces.faces
-          ) || [];
-          for(let i = 0; i < intersects.length; i++){
-            const hitDist = intersects[i].distance - pad;
-            if(hitDist < best){
-              best = Math.max(0.35, hitDist);
-              hitThisPass = true;
-            }
-          }
+          const { object, faces } = aabbFaces[k];
+          const hit = object.collisionManager.walkmesh.nearestHitDistance(raycaster, faces);
+          if(hit < nearest) nearest = hit;
         }
       }
+    }
+    const wall = nearest - pad;
+
+    // while-hits loop: shrink and re-test until clear or stable
+    for(let pass = 0; pass < 8; pass++){
+      const hitThisPass = wall < distance;
+      const best = hitThisPass ? Math.max(0.35, wall) : distance;
 
       if(!hitThisPass || best >= distance - 0.001){
         distance = best;

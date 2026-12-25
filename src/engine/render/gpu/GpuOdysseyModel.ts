@@ -19,6 +19,7 @@ import type { OdysseyModelNodeLight } from "@engine/odyssey/OdysseyModelNodeLigh
 import type { OdysseyController } from "@engine/odyssey/controllers/OdysseyController";
 import type { IAnimatedLight, IAnimatedMaterial, IAnimatedModel, IAnimatedNode } from "@engine/odyssey/IAnimationTarget";
 import { OdysseyModelAnimation } from "@engine/odyssey/OdysseyModelAnimation";
+import { HeldPose } from "@engine/odyssey/HeldPose";
 import { BoundControllerKind, isTransformKind } from "@engine/odyssey/BoundControllerKind";
 import { OdysseyModelAnimationManager } from "@engine/odyssey/OdysseyModelAnimationManager";
 import { createAnimationSyncReference, synchronizeAnimationToModel, type AnimationSyncReference } from "@engine/odyssey/OdysseyNodeIdSync";
@@ -43,9 +44,6 @@ function removeWhere<T>(list: T[], test: (item: T) => boolean): void {
 
 const _skinInverse = new Matrix4();
 const _bone = new Matrix4();
-const _worldPos = new Vector3();
-const _worldQuat = new Quaternion();
-const _worldScale = new Vector3();
 const _invQuat = new Quaternion();
 const _deltaQuat = new Quaternion();
 const _parentDelta = new Vector3();
@@ -251,6 +249,7 @@ const MAX_REFERENCE_DEPTH = 4;
 interface DanglyBinding {
   mesh: Mesh;
   dangly: Dangly;
+  pose: HeldPose;
   lastPosition: Vector3;
   lastQuaternion: Quaternion;
   initialized: boolean;
@@ -1539,7 +1538,7 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel, I
     const rest = mesh.geometry.boundingSphere ?? mesh.geometry.computeBoundingSphere();
     mesh.dangly = new Dangly(vertices, normals, danglyWeights(source, count),
       source.danglyDisplacement ?? 0, source.danglyTightness ?? 0, source.danglyPeriod ?? 0, rest);
-    this.danglies.push({ mesh, dangly: mesh.dangly, lastPosition: new Vector3(), lastQuaternion: new Quaternion(), initialized: false });
+    this.danglies.push({ mesh, dangly: mesh.dangly, pose: new HeldPose(), lastPosition: new Vector3(), lastQuaternion: new Quaternion(), initialized: false });
   }
 
   /**
@@ -1550,21 +1549,22 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel, I
   private updateDanglies(delta: number): void {
     const dt = Math.max(0.0125, Math.min(delta || 0.025, 0.035));
     for (const binding of this.danglies) {
-      binding.mesh.matrixWorld.decompose(_worldPos, _worldQuat, _worldScale);
-      if (!binding.initialized || binding.lastPosition.distanceTo(_worldPos) > 5) {
+      binding.pose.follow(binding.mesh.matrixWorld);
+      const worldPos = binding.pose.position, worldQuat = binding.pose.rotation;
+      if (!binding.initialized || binding.lastPosition.distanceTo(worldPos) > 5) {
         binding.initialized = true;
         binding.dangly.reset();
       } else {
-        _invQuat.copy(_worldQuat).invert();
-        _deltaQuat.copy(binding.lastQuaternion).invert().multiply(_worldQuat);
-        const wind = this.wind?.(_worldPos, dt);
+        _invQuat.copy(worldQuat).invert();
+        _deltaQuat.copy(binding.lastQuaternion).invert().multiply(worldQuat);
+        const wind = this.wind?.(worldPos, dt);
         if (wind) _localWind.set(wind.x, wind.y, wind.z).applyQuaternion(_invQuat).multiplyScalar(20);
         else _localWind.set(0, 0, 0);
-        _parentDelta.copy(binding.lastPosition).sub(_worldPos).applyQuaternion(_invQuat);
+        _parentDelta.copy(binding.lastPosition).sub(worldPos).applyQuaternion(_invQuat);
         binding.dangly.step(dt, _deltaQuat, _parentDelta, _localWind);
       }
-      binding.lastPosition.copy(_worldPos);
-      binding.lastQuaternion.copy(_worldQuat);
+      binding.lastPosition.copy(worldPos);
+      binding.lastQuaternion.copy(worldQuat);
     }
   }
 

@@ -77,6 +77,26 @@ describe("OdysseyWalkMesh tree raycast", () => {
     expect(wok.raycast(raycaster, [hit.face as any])).toHaveLength(1);
   });
 
+  it("gives the nearest hit's distance, wherever the walkmesh was moved to", () => {
+    const wok = makeGridWalkmesh(8, 0, 0, hilly);
+    const some = wok.faces.filter((_, i) => i % 3 !== 0);
+    const r = rng(11);
+    const raycaster = new Raycaster();
+    let hits = 0;
+    for(let i = 0; i < 300; i++){
+      if(i % 50 === 0) wok.matrixWorld = new Matrix4().makeRotationZ(i * 0.01).setPosition(i * 0.02, 0, 0);
+      const origin = new Vector3(-2 + r() * 12, -2 + r() * 12, 2 + r() * 6);
+      raycaster.set(origin, new Vector3(r() * 8, r() * 8, -1 + r() * 2).sub(origin).normalize());
+      raycaster.far = i % 2 ? 6 : Infinity;
+      for(const faces of [some, wok.faces]){
+        const all = wok.raycast(raycaster, faces);
+        if(all.length) hits++;
+        expect(wok.nearestHitDistance(raycaster, faces)).toBe(all.length ? all[0].distance : Infinity);
+      }
+    }
+    expect(hits).toBeGreaterThan(100);
+  });
+
   it("hits only faces the filter accepts, through the tree or without one", () => {
     const wok = makeGridWalkmesh(4);
     const raycaster = new Raycaster(new Vector3(0.5, 0.25, 1), new Vector3(0, 0, -1));

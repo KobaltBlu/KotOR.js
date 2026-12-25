@@ -1,6 +1,7 @@
 import { Color, Matrix4, Quaternion, Vector3 } from "@math";
 import { OdysseyModelControllerType } from "@core/enums/odyssey/OdysseyModelControllerType";
 import type { OdysseyModelNodeEmitter } from "@engine/odyssey/OdysseyModelNodeEmitter";
+import { HeldPose } from "@engine/odyssey/HeldPose";
 import type { IAnimatedEmitter } from "@engine/odyssey/IAnimationTarget";
 
 /** Floats per particle record (see PARTICLE_* offsets). */
@@ -65,9 +66,10 @@ export interface EmitterEnvironment {
   collision?: boolean;
 }
 
-const _pos = new Vector3();
 const _scale = new Vector3();
 const _q = new Quaternion();
+/** Last tick's rotation, undone. */
+const _back = { x: 0, y: 0, z: 0, w: 1 };
 const _qa = new Quaternion();
 const _a = new Vector3();
 const _b = new Vector3();
@@ -184,6 +186,11 @@ export class OdysseyParticleEmitter implements IAnimatedEmitter {
   private hasTrailPos = false;
   private readonly trailPos = new Vector3();
   private hasPose = false;
+  private readonly pose = new HeldPose();
+  private readonly axisValues = new Float64Array(9);
+  private readonly axesOf = new Float64Array(4).fill(NaN);
+  /** The emitter moved or turned (or first took its place) last tick. */
+  private moved = true;
   private detonated = false;
   /** A detonation's gust not yet handed to the area wind. */
   private pendingBlast: { radius: number; length: number } | null = null;
@@ -226,6 +233,18 @@ export class OdysseyParticleEmitter implements IAnimatedEmitter {
     // Parameters are read fresh every tick.
   }
 
+  /** Its world X, Y and Z axes, end to end, for `step.rotation`. */
+  axes(): Float64Array {
+    const { x, y, z, w } = this.step.rotation, of = this.axesOf, out = this.axisValues;
+    if (of[0] === x && of[1] === y && of[2] === z && of[3] === w) return out;
+    of[0] = x; of[1] = y; of[2] = z; of[3] = w;
+    for (let i = 0; i < 3; i++) {
+      _a.set(i === 0 ? 1 : 0, i === 1 ? 1 : 0, i === 2 ? 1 : 0).applyQuaternion(this.step.rotation);
+      out[i * 3] = _a.x; out[i * 3 + 1] = _a.y; out[i * 3 + 2] = _a.z;
+    }
+    return out;
+  }
+
   /** Explosion emitters fire their burst on the next tick; restarts trails. */
   detonate(): void {
     this.detonated = true;
@@ -262,16 +281,25 @@ export class OdysseyParticleEmitter implements IAnimatedEmitter {
     const dt = Math.fround(Math.min(delta > 0 ? delta : 1 / 30, EMITTER_MAX_DT));
     const step = this.step;
     this.writeSlots.length = 0;
-    matrixWorld.decompose(_pos, _q, _scale);
+    const moved = this.pose.follow(matrixWorld);
+    const { position, rotation } = this.pose;
     if (this.hasPose) {
       step.previousPosition.copy(step.position);
-      step.deltaRotation.copy(step.rotation).invert().premultiply(_q);
+      // Standing still, the turn since last tick is last tick's over again.
+      if (moved || this.moved) {
+        const back = step.rotation;
+        _back.x = -back.x; _back.y = -back.y; _back.z = -back.z; _back.w = back.w;
+        step.deltaRotation.multiplyQuaternions(rotation, _back);
+      }
     } else {
-      step.previousPosition.copy(_pos);
+      step.previousPosition.copy(position);
       step.deltaRotation.identity();
     }
-    step.position.copy(_pos);
-    step.rotation.copy(_q);
+    if (moved || !this.hasPose) {
+      step.position.copy(position);
+      step.rotation.copy(rotation);
+    }
+    this.moved = moved || !this.hasPose;
     step.delta = dt;
     const flags = this.node.flags ?? ({} as OdysseyModelNodeEmitter['flags']);
     let simFlags = 0;
@@ -342,7 +370,8 @@ export class OdysseyParticleEmitter implements IAnimatedEmitter {
   private age(dt: number, single: boolean): void {
     let high = 0;
     let live = 0;
-    for (let i = 0; i < this.capacity; i++) {
+    // Nothing lives past the high water mark.
+    for (let i = 0, end = this.highWater; i < end; i++) {
       if (!this.alive[i]) continue;
       const maxAge = this.maxAges[i];
       let age = this.ages[i];
