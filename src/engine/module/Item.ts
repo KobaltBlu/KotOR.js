@@ -1152,8 +1152,9 @@ export class Item extends GameObject {
     return 0;
   }
 
+  /** An item with no damage type of its own, such as gloves, does universal damage in K1 and bludgeons in TSL. */
   getDamageFlags(): number {
-    return this.baseItem.damageFlags;
+    return this.baseItem.damageFlags || (GameState.GameKey === GameEngineType.TSL ? 1 : 8);
   }
 
   getCriticalThreatRangeMin(){
