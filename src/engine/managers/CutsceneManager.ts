@@ -1291,8 +1291,9 @@ export class CutsceneManager {
   /**
    * End the conversation
    * @param aborted - Whether the conversation was aborted
+   * @param runEndScripts - Whether the end scripts run
    */
-  static endConversation(aborted = false) {
+  static endConversation(aborted = false, runEndScripts = true) {
     const wasBark = this.cutsceneMode == CutsceneMode.BARK;
     const hadPendingPartySwitch = !!this.pendingPartyDialogSwitch;
     // Capture before teardown — ScriptEndDialogu / k_def_endconv (master 1011)
@@ -1305,7 +1306,9 @@ export class CutsceneManager {
     for(let i = 0; i < this.dialogAnimParticipants.length; i++){
       pushSpeaker(this.dialogAnimParticipants[i]);
     }
-    const endDialogTargets = this.collectEndDialogTargets(speakers, wasBark, aborted);
+    const endDialogTargets = runEndScripts
+      ? this.collectEndDialogTargets(speakers, wasBark, aborted)
+      : [];
 
     this.pendingPartyDialogSwitch = undefined;
     this.active = false;
@@ -1343,7 +1346,9 @@ export class CutsceneManager {
       if (this.dialog.animatedCamera instanceof GpuOdysseyModel)
         this.dialog.animatedCamera.animationManager.currentAnimation = undefined;
       console.log('CutsceneManager.endConversation: onEndConversation', this.dialog.scripts.onEndConversation);
-      if (!aborted) {
+      if (!runEndScripts) {
+        // The conversation went away with its owner.
+      }else if (!aborted) {
         if(this.dialog.scripts.onEndConversation){
           this.dialog.scripts.onEndConversation.run(this.owner, 0);
         }
@@ -1411,6 +1416,15 @@ export class CutsceneManager {
     if(wasBark){
       EngineModeController.RestoreEnginePlayMode();
     }
+  }
+
+  /**
+   * A conversation goes away with the object that owns it: the screen closes
+   * and the player gets control back, but no end script runs.
+   */
+  static onObjectDestroyed(object: GameObject) {
+    if(!this.active || !this.dialog || this.owner !== object) return;
+    this.endConversation(false, false);
   }
 
   /**

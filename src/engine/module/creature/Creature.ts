@@ -2406,17 +2406,15 @@ export class Creature extends GameObject {
     this.xOrientation = facing.x;
     this.yOrientation = facing.y;
 
-    if(this.model instanceof GpuOdysseyModel)
-      this.model.quaternion.setFromAxisAngle(new Vector3(0,0,1), -Math.atan2(this.xOrientation, this.yOrientation));
+    this.setFacing(-Math.atan2(this.xOrientation, this.yOrientation), true);
   }
 
+  /**
+   * Direction the creature is facing. The turn is held by the creature, not by
+   * its model: the model's own rotation inside it stays at zero.
+   */
   getFacingVector(){
-    if((this.model instanceof GpuOdysseyModel)){
-      let facing = new Vector3(0, 1, 0);
-      facing.applyQuaternion(this.model.quaternion);
-      return facing;
-    }
-    return new Vector3(0, 0, 0);
+    return this.getRotationFromBearing();
   }
 
   getFacing(){

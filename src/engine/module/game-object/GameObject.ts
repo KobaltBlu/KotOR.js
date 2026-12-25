@@ -2522,6 +2522,7 @@ export class GameObject {
    * Destroy the object
    */
   destroy(){
+    GameState.CutsceneManager?.onObjectDestroyed?.(this);
     return this.destructionService.destroy();
   }
 
