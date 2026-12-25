@@ -71,8 +71,19 @@ function build(seed: number, stock: boolean) {
   return { model, manager, nodes, bound: manager.boundAnimation(clip) };
 }
 
+/** Equal but for rounding: a turn held between equal keys is not blended with itself. */
+function expectSamePose(fast: Map<string, any>, slow: Map<string, any>): void {
+  const all = (node: any) => [...node.position.toArray(), ...node.quaternion.toArray(), ...node.matrix.elements] as number[];
+  for (const [name, node] of fast) {
+    const a = all(node), b = all(slow.get(name));
+    let worst = 0;
+    for (let i = 0; i < a.length; i++) worst = Math.max(worst, Math.abs(a[i] - b[i]));
+    if (!(worst < 1e-12)) throw new Error(`${name} is ${worst} off`);
+  }
+}
+
 describe('sampling plain position and orientation keys', () => {
-  it('poses exactly as the controllers do, and flags the same moves', () => {
+  it('poses as the controllers do, and flags no move they did not make', () => {
     let posed = 0;
     const called = jest.spyOn(PositionController.prototype, 'animate');
     for (let seed = 1; seed <= 40; seed++) {
@@ -86,18 +97,109 @@ describe('sampling plain position and orientation keys', () => {
           manager.update(1 / 60);
         }
         if (fast.model.posedThisFrame) posed++;
-        expect(fast.model.posedThisFrame).toBe(slow.model.posedThisFrame);
-        for (const [name, node] of fast.nodes) {
-          const other = slow.nodes.get(name);
-          expect([...node.position.toArray(), ...node.quaternion.toArray()]).toEqual([...other.position.toArray(), ...other.quaternion.toArray()]);
-          expect(node.matrix.elements).toEqual(other.matrix.elements);
-        }
+        if (fast.model.posedThisFrame) expect(slow.model.posedThisFrame).toBe(true);
+        expectSamePose(fast.nodes, slow.nodes);
       }
     }
     expect(posed).toBeGreaterThan(3000);
     called.mockClear();
     build(1, true).manager.update(0.3);
     expect(called).not.toHaveBeenCalled();
+  });
+});
+
+describe('the keys kept between samples', () => {
+  afterEach(() => { OdysseyModelAnimationManager.keysMayChange = false; });
+
+  it('follow seeks either way, changes of speed and reverse play', () => {
+    for (let seed = 1; seed <= 25; seed++) {
+      const fast = build(seed, true), slow = build(seed, false), next = random(seed + 500);
+      for (let frame = 0; frame < 120; frame++) {
+        const kind = next(), to = next() * 1.1, speed = [1, 0, 2.5, -1][Math.floor(next() * 4)], step = next() * 0.09;
+        for (const { manager } of [fast, slow]) {
+          const state = manager.currentAnimationState;
+          if (kind < 0.15) state.elapsed = to;
+          else if (kind < 0.25) (state as any).speed = speed;
+          manager.update(step);
+        }
+        expectSamePose(fast.nodes, slow.nodes);
+      }
+    }
+  });
+
+  it('fade a clip in, out and over another as the controllers do', () => {
+    let faded = 0;
+    for (let seed = 1; seed <= 25; seed++) {
+      const fast = build(seed, true), slow = build(seed, false);
+      const others = [fast, slow].map(({ manager, bound }, i) => {
+        const source = build(seed + 40, i === 0).bound.animation as any;
+        expect(manager.currentAnimation).toBe(bound.animation);
+        return { ...source, name: 'other', transition: 0.4 };
+      });
+      for (let frame = 0; frame < 60; frame++) {
+        [fast, slow].forEach(({ manager }, i) => {
+          if (frame === 10) manager.playAnimation(others[i], AuroraAnimationFlag.LOOPING);
+          manager.update(1 / 60);
+        });
+        if (fast.manager.runs.some((run) => run.weight > 0 && run.weight < 1)) faded++;
+        expectSamePose(fast.nodes, slow.nodes);
+      }
+    }
+    expect(faded).toBeGreaterThan(100);
+  });
+
+  it('leave a fading bone with curved keys, or an emitter, to the controllers', () => {
+    const { model, manager, bound } = build(6, true);
+    const animation = bound.animation as any;
+    expect(bound.nodes.every((node) => node.plainBlend)).toBe(true);
+    const curved = animation.nodes.findIndex((node: any) => node.controllers.get(OdysseyModelControllerType.Position)?.frameCount > 1);
+    animation.nodes[curved].controllers.get(OdysseyModelControllerType.Position).data[2].isBezier = true;
+    const emitting = (curved + 1) % animation.nodes.length;
+    model.nodes.get(`bone${emitting}`).emitter = {};
+    manager.invalidateBoundAnimations();
+    manager.boundAnimation(animation).nodes.forEach((node, i) => expect(node.plainBlend).toBe(i !== curved && i !== emitting));
+  });
+
+  it('put back a bone something else turned', () => {
+    const { manager, nodes } = build(3, true);
+    manager.update(0.05);
+    manager.currentAnimationState.speed = 0;
+    manager.update(0.05);
+    const before = [...nodes.values()].map((node) => node.quaternion.toArray());
+    const keyed = manager.boundAnimation(manager.currentAnimation).nodes.filter((n) => n.controllers.some((bc) => bc.controller.type === OdysseyModelControllerType.Orientation)).map((n) => n.target);
+    expect(keyed.length).toBeGreaterThan(0);
+    for (const node of keyed as any[]) node.quaternion.set(0.5, 0.5, 0.5, 0.5);
+    manager.update(0.05);
+    [...nodes.values()].forEach((node, i) => expect(node.quaternion.toArray()).toEqual(before[i]));
+  });
+
+  it('move nothing for a bone keyed to one turn, once it is there', () => {
+    const { model, manager, bound } = build(5, true);
+    const turn = unit(random(77));
+    for (const node of bound.nodes) for (const { controller } of node.controllers) for (const key of controller.data as any[]) {
+      if (controller.type === OdysseyModelControllerType.Orientation) Object.assign(key, { x: turn.x, y: turn.y, z: turn.z, w: turn.w });
+      else Object.assign(key, { x: 1, y: 2, z: 3 });
+    }
+    manager.update(1 / 60);
+    for (let frame = 0; frame < 60; frame++) {
+      model.posedThisFrame = false;
+      manager.update(1 / 60);
+      expect(model.posedThisFrame).toBe(false);
+    }
+  });
+
+  it('are not used while an editor may change the keys', () => {
+    const { manager, bound } = build(4, true);
+    manager.currentAnimationState.speed = 0;
+    const edit = (x: number) => { for (const node of bound.nodes) for (const { controller } of node.controllers) if (controller.type === OdysseyModelControllerType.Position) for (const key of controller.data as any[]) key.x = x; };
+    const at = () => bound.nodes.filter((n) => n.controllers.some((bc) => bc.controller.type === OdysseyModelControllerType.Position)).map((n: any) => n.target.position.x - (n.target.controllers.get(OdysseyModelControllerType.Position)?.data[0].x ?? 0));
+    OdysseyModelAnimationManager.keysMayChange = true;
+    for (const x of [5, 9]) {
+      edit(x);
+      manager.update(1 / 60);
+      expect(at().length).toBeGreaterThan(0);
+      for (const got of at()) expect(got).toBeCloseTo(x, 9);
+    }
   });
 });
 

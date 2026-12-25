@@ -41,12 +41,35 @@ export interface BoundAnimationNode {
    * manager can sample the keys itself instead of calling them.
    */
   plainTransform?: boolean;
+  /**
+   * plainTransform with no key left to the controllers (curved, or an
+   * emitter's turn): a fading clip may be sampled so too. Falling back halfway
+   * through such a node would blend the channels already done twice.
+   */
+  plainBlend?: boolean;
+  /** The clip's {@link BoundAnimation.spans}. */
+  spans: Float64Array;
 }
+
+/**
+ * Doubles per controller in {@link BoundAnimation.spans}: the span of time
+ * [0, 1) it holds for, how to sample it ([2], a SpanKind), its values at the
+ * start [3..6], at the end or the change to it [7..10], and for a wide turn
+ * the angle between them and its sine [11, 12].
+ */
+export const SPAN_STRIDE = 13;
 
 export interface BoundAnimation {
   animation: OdysseyModelAnimation;
   nodes: BoundAnimationNode[];
   controllerCount: number;
+  /**
+   * The pair of keys each controller is between, worked out for sampling
+   * (SPAN_STRIDE doubles at cursorIndex * SPAN_STRIDE; empty until sampled).
+   * A pair lasts many frames, and depends on the keys and the time alone, so
+   * every run of the clip on this model may use it.
+   */
+  spans: Float64Array;
 }
 
 export {
@@ -55,6 +78,8 @@ export {
   isStatefulTransformController,
   isTransformKind,
 };
+
+const NO_SPANS = new Float64Array(0);
 
 /** The controller samples as its class does (nothing overrides it). */
 function isStock(controller: OdysseyController, prototype: OdysseyController): boolean {
@@ -73,7 +98,7 @@ export function bindAnimation(
   let cursorIndex = 0;
 
   if(!animation?.nodes){
-    return { animation, nodes, controllerCount: 0 };
+    return { animation, nodes, controllerCount: 0, spans: new Float64Array(0) };
   }
 
   for(let i = 0, nl = animation.nodes.length; i < nl; i++){
@@ -135,10 +160,13 @@ export function bindAnimation(
     const plainTransform = applied.every(({ kind, controller }) =>
       (kind === BoundControllerKind.TransformPos && isStock(controller, PositionController.prototype)) ||
       (kind === BoundControllerKind.TransformOri && isStock(controller, OrientationController.prototype)));
-    nodes.push({ target, controllers: plainTransform ? applied : controllers, nodeIndex: i, plainTransform });
+    const plainBlend = plainTransform && !target?.emitter && !applied.some(({ controller }) => controller.data.some((key) => key.isBezier));
+    nodes.push({ target, controllers: plainTransform ? applied : controllers, nodeIndex: i, plainTransform, plainBlend, spans: NO_SPANS });
   }
 
-  return { animation, nodes, controllerCount: cursorIndex };
+  const spans = new Float64Array(cursorIndex * SPAN_STRIDE);
+  for(const node of nodes) node.spans = spans;
+  return { animation, nodes, controllerCount: cursorIndex, spans };
 }
 
 /** Ensure run has an Int32Array sized for the bound animation. */
