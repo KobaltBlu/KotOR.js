@@ -351,6 +351,11 @@ var<private> surfaceEnvLight: f32;
 // not its texels (GpuScreenSpace.ts: ENV_LIGHT_LEVEL).
 const ENV_LIGHT_LEVEL = 4.0;
 
+// The surface's own glow: its self-illumination colour, or white for decals.
+fn surface_emission(material: MaterialData) -> vec3<f32> {
+  return select(material.params1.rgb, vec3<f32>(1.0), material.params8.w > 0.5);
+}
+
 fn shade_fragment(input: VertexOutput) -> vec4<f32> {
   let material = materials[input.materialIndex];
   var color = material.color;
@@ -364,6 +369,8 @@ fn shade_fragment(input: VertexOutput) -> vec4<f32> {
   color = color * texel;
 #endif
   var n = normalize(input.normal);
+  // The mesh normal without bumps: only the scene's bump light shades through the bump map.
+  let flatNormal = n;
 #ifdef USE_NORMALMAP
   let mapN = textureSample(bumpTexture, bumpSampler, input.uv).xyz * 2.0 - 1.0;
   n = perturb_normal_map(input.worldPosition, n, input.uv, mapN);
@@ -441,25 +448,40 @@ fn shade_fragment(input: VertexOutput) -> vec4<f32> {
   let bakedObject = objects[input.instance];
   rgb = rgb * clamp(irradiance + object_light_irradiance(bakedObject, input.worldPosition, n) + material.params1.rgb, vec3<f32>(0.0), vec3<f32>(1.0));
 #else
-  // Baked light plus the scene's faded dynamic-only lights around the focus.
-  rgb = rgb * max(irradiance + light_set_irradiance(frame.sceneLights.z, frame.sceneLights.w, input.worldPosition, n), vec3<f32>(0.0));
+  // Baked light plus the surface's own glow and the scene's dynamic-only lights
+  // around the focus, which saturate at white before the bake is added.
+  let glow = clamp(surface_emission(material) + light_set_irradiance(frame.sceneLights.z, frame.sceneLights.w, input.worldPosition, flatNormal) * material.params8.rgb, vec3<f32>(0.0), vec3<f32>(1.0));
+#ifdef USE_LIGHTMAP_CLAMP
+  rgb = rgb * clamp(irradiance + glow, vec3<f32>(0.0), vec3<f32>(1.0));
+#else
+  rgb = rgb * max(irradiance + glow, vec3<f32>(0.0));
+#endif
 #endif
 #else
 #ifdef USE_STATIC_LIGHT
   rgb = rgb * input.staticLight;
 #else
 #ifdef USE_DYNAMIC_ONLY_LIGHTS
-  rgb = rgb * clamp(light_set_irradiance(frame.sceneLights.z, frame.sceneLights.w, input.worldPosition, n), vec3<f32>(0.0), vec3<f32>(1.0));
+  rgb = rgb * clamp(surface_emission(material) + light_set_irradiance(frame.sceneLights.z, frame.sceneLights.w, input.worldPosition, flatNormal) * material.params8.rgb, vec3<f32>(0.0), vec3<f32>(1.0));
 #else
 #ifdef USE_LIGHTING
   let object = objects[input.instance];
-  var light = frame.ambientColor.rgb;
-  if (frame.sunDirection.w > 0.5) {
-    light += frame.sunColor.rgb * max(dot(n, normalize(frame.sunDirection.xyz)), 0.0);
+  // What the lights add, then the ambient light and the surface's own glow.
+  // The sum is a vertex colour in the originals: it saturates at white.
+  var light = vec3<f32>(0.0);
+  var sunLit = frame.sunDirection.w > 0.5;
+#ifdef BUMPED
+  // The sun shades through the bump map when it is the bump light.
+  sunLit = sunLit && frame.sunColor.w < 1.5;
+#endif
+  if (sunLit) {
+    light += frame.sunColor.rgb * max(dot(flatNormal, normalize(frame.sunDirection.xyz)), 0.0);
   }
-#ifdef USE_BUMPMAP
-  // Height-bumped surfaces shade with the scene's bump light.
+#ifdef BUMPED
+  // Bumped surfaces take the scene's bump light through the bump map, and
+  // every other light on the plain normal.
   light += light_set_irradiance(frame.bumpLights.x, frame.bumpLights.y, input.worldPosition, n);
+  light += object_light_irradiance_besides(object, frame.bumpLights.x, frame.bumpLights.y, input.worldPosition, flatNormal);
 #else
 #ifdef USE_ROOM_LIGHTS
   // Lit static geometry shades with the scene's prioritized lights.
@@ -468,7 +490,7 @@ fn shade_fragment(input: VertexOutput) -> vec4<f32> {
   light += object_light_irradiance(object, input.worldPosition, n);
 #endif
 #endif
-  rgb = rgb * max(light + material.params1.rgb, vec3<f32>(0.0));
+  rgb = rgb * clamp(light * material.params8.rgb + frame.ambientColor.rgb * material.params9.rgb + surface_emission(material), vec3<f32>(0.0), vec3<f32>(1.0));
 #endif
 #endif
 #endif

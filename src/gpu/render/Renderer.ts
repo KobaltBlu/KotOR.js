@@ -87,7 +87,8 @@ export class RenderEnvironment {
   readonly clearColor = new Color(0, 0, 0);
   clearAlpha = 1;
   readonly ambientColor = new Color(0.2, 0.2, 0.2);
-  readonly sun = { enabled: false, direction: new Vector3(0, 0, 1), color: new Color(1, 1, 1) };
+  /** `bump`: the sun is also staged as the scene's bump light, which bumped surfaces shade with instead. */
+  readonly sun = { enabled: false, bump: false, direction: new Vector3(0, 0, 1), color: new Color(1, 1, 1) };
   readonly fog = { enabled: false, color: new Color(0, 0, 0), near: 0, far: 1000 };
   /**
    * Volumetric fog in place of the linear fog while `fog` is on: the same
@@ -1554,7 +1555,7 @@ export class Renderer {
     const sun = env.sun;
     const d = sun.direction;
     layout.write(data, 'sunDirection', [d.x, d.y, d.z, sun.enabled ? 1 : 0]);
-    layout.write(data, 'sunColor', [sun.color.r, sun.color.g, sun.color.b, 1]);
+    layout.write(data, 'sunColor', [sun.color.r, sun.color.g, sun.color.b, sun.bump ? 2 : 1]);
     layout.write(data, 'ambientColor', [env.ambientColor.r, env.ambientColor.g, env.ambientColor.b, 1]);
     const fog = env.fog;
     layout.write(data, 'fogColor', [fog.color.r, fog.color.g, fog.color.b, fog.enabled ? 1 : 0]);

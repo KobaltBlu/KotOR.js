@@ -442,7 +442,9 @@ describe("dirt", () => {
     const source = createShaderComposer().compose(odysseyStaticSource, { USE_NORMAL: true, USE_UV: true, USE_LIGHTING: true, USE_DIRT: true, DIRTMAP_BINDING: 0 });
     const dirt = source.indexOf("rgb = max(rgb + dirt.rgb * material.params3.w, vec3<f32>(0.0));");
     expect(dirt).toBeGreaterThan(source.indexOf("var rgb = color.rgb;"));
-    expect(dirt).toBeLessThan(source.indexOf("rgb = rgb * max(light + material.params1.rgb"));
+    const lit = source.indexOf("rgb = rgb * clamp(light * material.params8.rgb");
+    expect(lit).toBeGreaterThan(-1);
+    expect(dirt).toBeLessThan(lit);
     expect(source).toContain("texture_3d<f32>");
     expect(source).toContain("out.dirtCoord = dirt_coord(position, world.xyz, out.uv,");
     expect(reflectBindings(source).some((b) => b.group === 2 && b.binding === 0)).toBe(true);

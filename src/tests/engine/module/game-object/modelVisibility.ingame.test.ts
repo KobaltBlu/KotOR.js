@@ -37,6 +37,16 @@ describe('updateModelVisibility (in game)', () => {
     expect(setup(true, false).host.model.visible).toBe(false);
   });
 
+  it('keeps models that carry lights or particles live off screen', () => {
+    const host: any = { model: { visible: true, shinesOffScreen: true }, room: { model: { userData: { visActive: true } } }, isOnScreen: () => false };
+    const service = new GameObjectPresentationService(host, { getMode: () => EngineMode.INGAME } as any);
+    service.updateModelVisibility();
+    expect(host.model.visible).toBe(true);
+    host.room.model.userData.visActive = false;
+    service.updateModelVisibility();
+    expect(host.model.visible).toBe(false);
+  });
+
   it('follows the frustum test with no room', () => {
     expect(setup(undefined, true).host.model.visible).toBe(true);
     expect(setup(undefined, false).host.model.visible).toBe(false);

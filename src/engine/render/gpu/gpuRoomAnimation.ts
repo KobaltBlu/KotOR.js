@@ -48,6 +48,18 @@ export function animatedRoomNodes(model: Pick<OdysseyModel, 'rootNode' | 'animat
   return animated;
 }
 
+/** Lowercased names of a room's lights among its animated nodes. */
+export function animatedRoomLights(model: Pick<OdysseyModel, 'rootNode'>, animated: ReadonlySet<string>): Set<string> {
+  const lights = new Set<string>();
+  const visit = (node: OdysseyModelNode): void => {
+    const name = (node.name ?? '').toLowerCase();
+    if ((node.nodeType & OdysseyModelNodeType.Light) !== 0 && animated.has(name)) lights.add(name);
+    for (const child of node.children ?? []) visit(child);
+  };
+  if (model.rootNode) visit(model.rootNode);
+  return lights;
+}
+
 /** Whether a room model has emitters (they simulate on a live room model). */
 export function roomHasEmitters(model: Pick<OdysseyModel, 'rootNode'>): boolean {
   const visit = (node: OdysseyModelNode): boolean =>

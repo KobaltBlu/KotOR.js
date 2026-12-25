@@ -93,8 +93,10 @@ export class GameObjectPresentationService {
         model.visible = this.isReflected();
         return;
       }
-      // On screen, or in a water or glass reflection of the scene.
-      model.visible = this.host.isOnScreen() || this.isReflected();
+      // On screen, or in a water or glass reflection of the scene. Lights and
+      // particles reach past their object, so models that carry them stay live
+      // off screen (the renderer still skips the meshes out of view).
+      model.visible = this.host.isOnScreen() || this.isReflected() || !!(model as { shinesOffScreen?: boolean }).shinesOffScreen;
       return;
     }
     if(mode == EngineMode.DIALOG || mode == EngineMode.MINIGAME){

@@ -1069,6 +1069,11 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel, I
     for (const rider of this.riders) rider.setLights(indices);
   }
 
+  /** Whether the model, or one it carries, has lights or particles that show beyond its own meshes. */
+  get shinesOffScreen(): boolean {
+    return this.emitters.length > 0 || this.lights.some((light) => light.affectsDynamicObjects) || this.attachments.some((child) => child.shinesOffScreen);
+  }
+
   onNodesPosed(): void {
     this.skinsDirty = true;
   }
