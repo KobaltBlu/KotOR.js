@@ -10,6 +10,9 @@ import { GpuOdysseyModel } from "@engine/render/gpu/GpuOdysseyModel";
 import { GameModels } from "@engine/render/gpu/GameModels";
 import type { CombatAttackData } from "@engine/combat/CombatAttackData";
 import { AudioPriorityGroup } from "@core/enums/audio/AudioPriorityGroup";
+import { AttackResult } from "@core/enums/combat/AttackResult";
+import { GameEffectType } from "@core/enums/effects/GameEffectType";
+import { spawnWorldImpactVfx, VFX_COM_BLASTER_IMPACT_GROUND } from "@engine/combat/rangedImpactVfx";
 
 /**
  * Client-side traveling blaster bolt —
@@ -35,6 +38,9 @@ export type AmmunitionTypeRow = {
 
 /** ResolveRangedHit fallback when impact node missing. */
 export const PROJECTILE_IMPACT_Z_OFFSET = 1.25;
+
+/** Flash where a bolt meets an energy shield. */
+export const VFX_COM_SHIELD_REFLECT = 0xfab; // 4011
 
 const _tmpOrigin = new Vector3();
 const _tmpTarget = new Vector3();
@@ -106,6 +112,45 @@ export function getProjectileImpactPosition(
   out.z += PROJECTILE_IMPACT_Z_OFFSET;
   return out;
 }
+
+/**
+ * Where a turned-back bolt meets its defender: model node "impact_bolt", else position.z + 1.25.
+ */
+export function getProjectileDeflectPosition(target: GameObject, out: Vector3 = new Vector3()): Vector3 {
+  if(tryModelNodeWorldPos((target as Creature).model, ['impact_bolt'], out)){
+    return out;
+  }
+  out.copy(target.position);
+  out.z += PROJECTILE_IMPACT_Z_OFFSET;
+  return out;
+}
+
+/** forceshields.2da row of the shield a creature is wearing; 0 for none. */
+export function getActiveForceShield(creature: Creature | undefined): number {
+  return creature?.getEffect?.(GameEffectType.EffectForceShield)?.getInt(0) || 0;
+}
+
+/** Whether the weapon's ammunition is turned aside by energy shields. */
+export function isShieldStoppedAmmunition(weapon: Item | undefined): boolean {
+  const row = getAmmunitionTypeRow(weapon) as Record<string, any> | undefined;
+  if(!row) return false;
+  for(const key of Object.keys(row)){
+    if(key.toLowerCase() === 'shieldhit') return (parseInt(String(row[key]), 10) || 0) !== 0;
+  }
+  return false;
+}
+
+/** The part of a bolt's flight after it has been parried, returned or reflected. */
+export type ProjectileSecondLeg = {
+  target: Vector3;
+  durationMs: number;
+  /** A returned bolt keeps aiming at the creature that fired it. */
+  follow?: GameObject;
+  /** The bolt turns this far from the defender instead of at the body. */
+  shieldRadius: number;
+  /** Flash where the bolt turns. */
+  turnVfx?: number;
+};
 
 function getMuzzleHookPosition(
   creature: Creature,
@@ -203,10 +248,16 @@ export class CombatProjectile {
   modelPending: boolean = false;
   /** After late attach, keep emitters alive briefly so trail/timer can seed particles. */
   private holdRemainingMs: number = 0;
-  /** Impact SFX resrefs from ammunitiontypes (played once on arrival). */
-  impactSound0: string = '';
-  impactSound1: string = '';
+  /** Impact sound from ammunitiontypes (played once on arrival). */
+  impactSound: string = '';
   private impactPlayed: boolean = false;
+  /** Set for a bolt that will be turned back at the defender. */
+  secondLeg: ProjectileSecondLeg | undefined;
+  /** Defender the bolt keeps aiming at until it is turned back. */
+  deflector: GameObject | undefined;
+  private returningTo: GameObject | undefined;
+  /** Mark left where a turned bolt ends. */
+  splat: { remainingMs: number, position: Vector3 } | undefined;
 
   constructor(owner: Creature){
     this.owner = owner;
@@ -223,6 +274,45 @@ export class CombatProjectile {
     _tmpDir.copy(this.target).sub(this.origin);
     if(_tmpDir.lengthSq() > 0.0001){
       this.model.lookAt(this.target);
+    }
+  }
+
+  /** Where the bolt is right now. */
+  getPosition(out: Vector3 = new Vector3()): Vector3 {
+    return out.lerpVectors(this.origin, this.target, this.flightT());
+  }
+
+  /**
+   * Start the flight away from the defender. Time the bolt had left when a
+   * shield stopped it early is added to the second part.
+   */
+  private beginSecondLeg(){
+    const leg = this.secondLeg!;
+    this.secondLeg = undefined;
+    this.deflector = undefined;
+    this.returningTo = leg.follow;
+    const leftMs = this.durationMs - this.elapsedMs;
+    this.getPosition(this.origin);
+    this.target.copy(leg.target);
+    this.durationMs = Math.max(1, leg.durationMs + Math.max(0, leftMs));
+    this.elapsedMs = Math.max(0, -leftMs);
+    if(leg.turnVfx){
+      spawnWorldImpactVfx(leg.turnVfx, this.origin.clone(), this.owner?.context);
+    }
+  }
+
+  private updateFlightPath(){
+    if(this.deflector){
+      getProjectileDeflectPosition(this.deflector, this.target);
+      if(this.secondLeg){
+        const radius = this.secondLeg.shieldRadius;
+        if(this.flightT() >= 1 || (radius > 0 && this.getPosition(_tmpDir).distanceTo(this.target) <= radius)){
+          this.beginSecondLeg();
+        }
+      }
+    }
+    if(this.returningTo){
+      getProjectileImpactPosition(this.returningTo, this.target);
     }
   }
 
@@ -255,17 +345,22 @@ export class CombatProjectile {
     if(this.model){
       playImpactAnimation(this.model);
     }
-    const impactSound = Math.random() < 0.5
-      ? (this.impactSound0 || this.impactSound1)
-      : (this.impactSound1 || this.impactSound0);
-    if(impactSound){
-      playShotSound(impactSound, this.target, this.owner);
+    if(this.impactSound){
+      playShotSound(this.impactSound, this.target, this.owner);
     }
     this.holdRemainingMs = Math.max(ms, 200);
   }
 
   update(delta: number = 0){
     if(this.disposed) return;
+
+    if(this.splat){
+      this.splat.remainingMs -= delta * 1000;
+      if(this.splat.remainingMs <= 0){
+        spawnWorldImpactVfx(VFX_COM_BLASTER_IMPACT_GROUND, this.splat.position, this.owner?.context);
+        this.splat = undefined;
+      }
+    }
 
     if(this.holdRemainingMs > 0){
       if(this.model){
@@ -284,6 +379,7 @@ export class CombatProjectile {
     if(this.completed) return;
 
     this.elapsedMs += delta * 1000;
+    this.updateFlightPath();
     const t = this.flightT();
 
     if(this.model){
@@ -324,6 +420,42 @@ export class CombatProjectile {
 }
 
 /**
+ * A parried bolt flies to the defender and off to the attack's ranged target, a
+ * returned one flies back to the shooter, and a reflected one turns at the
+ * defender's shield.
+ */
+function setTurnedBoltPath(projectile: CombatProjectile, attack: CombatAttackData){
+  const defender = attack.reactObject;
+  const result = attack.attackResult;
+  if(!defender) return;
+  if(result !== AttackResult.PARRIED && result !== AttackResult.DEFLECTED && result !== AttackResult.REFLECTED) return;
+
+  projectile.deflector = defender;
+  if(result === AttackResult.DEFLECTED){
+    projectile.secondLeg = {
+      target: getProjectileImpactPosition(projectile.owner),
+      durationMs: projectile.durationMs,
+      follow: projectile.owner,
+      shieldRadius: 0,
+    };
+  }else{
+    const end = projectile.target.clone();
+    const reflected = result === AttackResult.REFLECTED;
+    const shield = reflected
+      ? GameState.SWRuleSet?.forceShields?.[getActiveForceShield(defender as Creature)]
+      : undefined;
+    projectile.secondLeg = {
+      target: end,
+      durationMs: attack.deflectedTravelMs,
+      shieldRadius: shield?.getRadius((defender as Creature).appearance) ?? 0,
+      turnVfx: reflected ? VFX_COM_SHIELD_REFLECT : undefined,
+    };
+    projectile.splat = { remainingMs: attack.deflectedTravelMs, position: end.clone() };
+  }
+  getProjectileDeflectPosition(defender, projectile.target);
+}
+
+/**
  * Spawn bolt + play ShotSound at muzzle time
  * (SafeProjectile projectile message handler).
  */
@@ -340,10 +472,10 @@ export function spawnCombatProjectile(
   const ammo = getAmmunitionTypeRow(weapon);
   if(!ammo) return undefined;
 
-  const modelResRef = pickRowResRef(ammo as any, 'model0', 'model', 'model1');
-  const shotSound = Math.random() < 0.5
-    ? pickRowResRef(ammo as any, 'shotsound0', 'shotsound1')
-    : pickRowResRef(ammo as any, 'shotsound1', 'shotsound0');
+  // The Power Blast feats use the ammunition's second look and sounds.
+  const variant = attack.projectileVariant ? 1 : 0;
+  const modelResRef = pickRowResRef(ammo as any, `model${variant}`);
+  const shotSound = pickRowResRef(ammo as any, `shotsound${variant}`);
 
   const offHand = attack.weaponAttackType === 2;
   getMuzzleHookPosition(owner, offHand, _tmpOrigin);
@@ -364,8 +496,8 @@ export function spawnCombatProjectile(
   projectile.origin.copy(_tmpOrigin);
   projectile.target.copy(_tmpTarget);
   projectile.durationMs = Math.max(1, attack.reaxnDelay || 1);
-  projectile.impactSound0 = pickRowResRef(ammo as any, 'impactsound0');
-  projectile.impactSound1 = pickRowResRef(ammo as any, 'impactsound1');
+  projectile.impactSound = pickRowResRef(ammo as any, `impactsound${variant}`);
+  setTurnedBoltPath(projectile, attack);
 
   const area = owner.area;
   if(area?.attachCombatProjectile){

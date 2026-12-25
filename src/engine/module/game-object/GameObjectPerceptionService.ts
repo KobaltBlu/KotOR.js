@@ -1,6 +1,6 @@
 import { Vector3 } from "@math";
 import { ScriptHook } from '@core/enums';
-import { getSpeakStringNotifyPlan, listenerHearsSpeaker } from '@engine/combat/speakStringBroadcast';
+import { getSpeakStringNotifyPlan, listenerHearsSpeaker, SILENT_TALK_EARSHOT } from '@engine/combat/speakStringBroadcast';
 import { PerceptionMask } from '@engine/enums/engine/PerceptionMask';
 import { TalkVolume } from '@engine/enums/engine';
 import type { Creature } from '@engine/module/creature/Creature';
@@ -178,7 +178,8 @@ export class GameObjectPerceptionService {
       if(d2 > rangeSquared) return;
       // : creature→creature needs HEARD visibility bit. Party path skips
       // (forces mutual party perception).
-      if(requireHeardPerception && !listenerHearsSpeaker(creature, this.host)) return;
+      const needsSight = plan.needsSight && d2 >= SILENT_TALK_EARSHOT * SILENT_TALK_EARSHOT;
+      if(requireHeardPerception && !listenerHearsSpeaker(creature, this.host, needsSight)) return;
       creature.heardStrings.push({
         speaker: this.host,
         string: spoken,
