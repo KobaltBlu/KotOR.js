@@ -1,4 +1,5 @@
 import { Box3, Sphere, Vector3, type Frustum } from '@math';
+import { Geometry } from '../scene/Geometry';
 import type { Mesh } from '../scene/Mesh';
 import { worldBoundingSphere } from './Culling';
 
@@ -77,6 +78,7 @@ export class StaticBundles {
   /** Static draws whose pipeline is still compiling (as of the last record). */
   pendingDraws = 0;
   private recordedWith: unknown[] = [];
+  private geometryChanges = -1;
 
   /**
    * Bring groups in line with this frame's static meshes. Returns true if the
@@ -84,15 +86,21 @@ export class StaticBundles {
    */
   sync(lists: ReadonlyMap<string | number, readonly Mesh[]>, recorder: BundleRecorder): boolean {
     let changed = lists.size !== this.groups.size;
+    // While no geometry changed since the last sync, every one drawn as it was recorded is still uploaded.
+    const geometryStands = this.geometryChanges === Geometry.changes;
+    this.geometryChanges = Geometry.changes;
     for (const [key, meshes] of lists) {
       const group = this.groups.get(key);
       if (!group || group.meshes.length !== meshes.length) { changed = true; continue; }
       for (let i = 0; i < meshes.length; i++) {
         const mesh = meshes[i];
         recorder.materialIndex(mesh);
-        recorder.touchGeometry(mesh);
+        if (!geometryStands) recorder.touchGeometry(mesh);
         if (group.meshes[i] !== mesh || group.staticVersions[i] !== mesh.staticVersion) { changed = true; continue; }
-        if (group.tokens[i] !== recorder.drawToken(mesh)) group.dirty = true;
+        if (group.tokens[i] !== recorder.drawToken(mesh)) {
+          if (geometryStands) recorder.touchGeometry(mesh);
+          group.dirty = true;
+        }
       }
     }
     if (!changed) return false;

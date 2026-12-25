@@ -96,6 +96,7 @@ export class FollowerCamera {
 
   static camera: PerspectiveCamera = new PerspectiveCamera( 55, ResolutionManager.getViewportWidth() / ResolutionManager.getViewportHeight(), 0.01, 15000 );
   static box: Box3 = new Box3();
+  private static sweptBox: Box3 = new Box3();
 
   static turning: boolean = false;
 
@@ -1611,6 +1612,14 @@ export class FollowerCamera {
     FollowerCamera.box.max.copy(origin);
     FollowerCamera.box.expandByScalar(Math.max(distance, maxDist) * 1.5);
 
+    // The rays only run from the creature to the camera: walls elsewhere in the
+    // box around it cannot be hit. The nudge below can lengthen them by a pad.
+    const reach = Math.max(distance, 0.35) + 2 * pad;
+    const swept = FollowerCamera.sweptBox;
+    swept.min.set(Math.min(0, reach * dirX), Math.min(0, reach * dirY), 0).add(origin);
+    swept.max.set(Math.max(0, reach * dirX), Math.max(0, reach * dirY), 0).add(origin);
+    swept.expandByScalar(personalSpace + 0.01);
+
     const aabbFaces: { object: any; faces: any }[] = [];
 
     // Every room walkmesh near the camera line, not only the followee's: the
@@ -1621,8 +1630,8 @@ export class FollowerCamera {
       if(!room || (r >= 0 && room === followee.room)) continue;
       const walkmesh = room.collisionManager?.walkmesh;
       if(!walkmesh || !walkmesh.aabbNodes.length) continue;
-      if(r >= 0 && walkmesh.box && !walkmesh.box.isEmpty() && !walkmesh.box.intersectsBox(FollowerCamera.box)) continue;
-      const faces = walkmesh.getAABBCollisionFaces(FollowerCamera.box);
+      if(r >= 0 && walkmesh.box && !walkmesh.box.isEmpty() && !walkmesh.box.intersectsBox(swept)) continue;
+      const faces = walkmesh.getAABBCollisionFaces(swept);
       if(faces.length) aabbFaces.push({ object: room, faces });
     }
 

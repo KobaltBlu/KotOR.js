@@ -1800,6 +1800,9 @@ export class GpuAreaView {
     return this.steppedTime;
   }
 
+  /** The game canvas's box this one was last laid over (null: placed otherwise). */
+  private placedAt: DOMRect | null = null;
+
   private placeCanvas(): void {
     const target = GameState.canvas;
     if (!target) return;
@@ -1812,6 +1815,9 @@ export class GpuAreaView {
     const output = GpuAreaView.outputSize;
     if (!output) {
       this.renderer.autoResize = true;
+      const placed = this.placedAt;
+      if (placed && placed.left === rect.left && placed.top === rect.top && placed.width === rect.width && placed.height === rect.height) return;
+      this.placedAt = rect;
       style.boxShadow = '';
       style.left = `${rect.left}px`;
       style.top = `${rect.top}px`;
@@ -1822,6 +1828,7 @@ export class GpuAreaView {
     // The drawing size is the output's; the box keeps its shape inside the game's,
     // so the camera's aspect (read from the box) matches the frames recorded.
     this.renderer.autoResize = false;
+    this.placedAt = null;
     if (this.canvas.width !== output.width) this.canvas.width = output.width;
     if (this.canvas.height !== output.height) this.canvas.height = output.height;
     const scale = Math.min(rect.width / output.width, rect.height / output.height);

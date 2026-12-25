@@ -49,13 +49,14 @@ export function hasVisualLos(
   const canMemoize = !options.hitPoint;
   const ignoreA = options.ignoreSource?.id ?? '';
   const ignoreB = options.ignoreObject?.id ?? '';
+  // To the millimetre; whole numbers join far faster than formatted decimals.
+  const mm = (value: number) => Math.round(value * 1000);
   const cacheKey = canMemoize
-    ? [a.x, a.y, a.z, b.x, b.y, b.z, eye, ignoreA, ignoreB].map((value) =>
-      typeof value === 'number' ? value.toFixed(3) : value
-    ).join('|')
+    ? mm(a.x) + '|' + mm(a.y) + '|' + mm(a.z) + '|' + mm(b.x) + '|' + mm(b.y) + '|' + mm(b.z) + '|' + mm(eye) + '|' + ignoreA + '|' + ignoreB
     : '';
   const losCache = canMemoize ? area.frameLosCache : undefined;
-  if(losCache?.has(cacheKey)) return losCache.get(cacheKey)!;
+  const known = losCache?.get(cacheKey);
+  if(known !== undefined) return known;
   const finish = (result: boolean) => {
     losCache?.set(cacheKey, result);
     return result;

@@ -83,6 +83,8 @@ export class Node {
   private _kept: { shape: number; keep: (node: Node) => boolean; nodes: Node[] } | null = null;
   /** Epoch of {@link settleMatrixWorld}: world matrices are current unless something changed in it or later. */
   private _settledIn = -1;
+  /** The pose batch that last moved it (animation managers' mark; here so writing it never reshapes a node). */
+  touchedInBatch = 0;
   /** Advanced once a frame by whoever caches walks (the renderer). */
   static changeEpoch = 0;
   castShadow = false;

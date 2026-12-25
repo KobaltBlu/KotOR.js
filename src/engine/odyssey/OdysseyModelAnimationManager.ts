@@ -99,7 +99,8 @@ export class OdysseyModelAnimationManager {
   /** When true, controller markNodeTransformDirty is a no-op (manager compares). */
   private _deferControllerDirty = false;
   private _touchedTransformNodes: IAnimatedNode[] = [];
-  private _touchedTransformNodeSet = new Set<IAnimatedNode>();
+  /** This batch's number (never reused by any manager): a node carrying it is already in the list. */
+  private _touchBatch = ++touchBatches;
   /** Model-local bound animation cache (targets are instance-specific). */
   private _boundAnimations = new WeakMap<OdysseyModelAnimation, BoundAnimation>();
 
@@ -130,8 +131,8 @@ export class OdysseyModelAnimationManager {
       }
       return;
     }
-    if(!this._touchedTransformNodeSet.has(node)){
-      this._touchedTransformNodeSet.add(node);
+    if(node.touchedInBatch !== this._touchBatch){
+      node.touchedInBatch = this._touchBatch;
       this._touchedTransformNodes.push(node);
     }
   }
@@ -165,7 +166,7 @@ export class OdysseyModelAnimationManager {
       this.model.posedThisFrame = true;
     }
     this._touchedTransformNodes.length = 0;
-    this._touchedTransformNodeSet.clear();
+    this._touchBatch = ++touchBatches;
     if(perf){
       RenderPerfStats.animMatrixFlushMs += performance.now() - t0;
     }
@@ -840,8 +841,23 @@ export class OdysseyModelAnimationManager {
     const rate = typeof state.speed === "number" ? state.speed : 1;
     const discontinuity = isPlaybackDiscontinuity(state.elapsed, state.lastTime, rate);
     const cursors = run.frameCursorArray;
-    for(let i = 0, nl = bound.nodes.length; i < nl; i++){
-      this.updateAnimationNodeBound(bound.nodes[i], run.animation, state, blendWeight, discontinuity, cursors, run);
+    const nodes = bound.nodes;
+    // What samplePlainTransform needs of the run and model, settled once: its
+    // nodes skip updateAnimationNodeBound, which asks the same for each.
+    const plain = !(blendWeight < 1 - 1e-6) && !this.model.wasOffscreen && !this.model.playOutOfPlaceActive && !RenderPerfStats.enabled;
+    for(let i = 0, nl = nodes.length; i < nl; i++){
+      const boundNode = nodes[i];
+      if(plain && boundNode.plainTransform){
+        const node = this.modelNode = boundNode.target;
+        if(!node) continue;
+        const sampled = this.samplePlainTransform(boundNode, state, discontinuity, cursors);
+        if(sampled === PlainSample.Unchanged) continue;
+        if(sampled === PlainSample.Changed){
+          this.markNodeTransformDirty(node);
+          continue;
+        }
+      }
+      this.updateAnimationNodeBound(boundNode, run.animation, state, blendWeight, discontinuity, cursors, run);
     }
   }
 
@@ -1534,6 +1550,8 @@ const enum PlainSample {
 type PlainKey = IOdysseyControllerFrameGeneric & { x: number; y: number; z: number; w: number };
 
 /** The first key of the model node's own controller (its rest pose), found once a node. */
+let touchBatches = 0;
+
 function restKey(node: IAnimatedNode, has: 'hasPosition' | 'hasOrientation', name: 'position' | 'orientation', type: OdysseyModelControllerType): PlainKey | undefined {
   const helpers = node.controllerHelpers;
   if(helpers[has] === undefined){

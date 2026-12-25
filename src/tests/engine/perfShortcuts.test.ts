@@ -73,3 +73,21 @@ describe('head turn', () => {
     expect([bone.rotation.x, bone.rotation.y, bone.rotation.z]).toEqual([0.1, 0.2, 0.3]);
   });
 });
+
+describe('geometry draw counts', () => {
+  it('follow the index, the vertices and the shadow caps', () => {
+    const geometry = new Geometry().setAttribute('position', new Float32Array(18), 3);
+    expect(geometry.drawCount).toBe(6);
+    const before = Geometry.changes;
+    geometry.setIndex([0, 1, 2]);
+    expect(geometry.drawCount).toBe(3);
+    geometry.setIndex([0, 1, 2, 3, 4, 5]);
+    geometry.shadowCapCount = 3;
+    expect([geometry.drawCount, geometry.shadowDrawCount]).toEqual([3, 6]);
+    geometry.setIndex(null);
+    geometry.setAttribute('position', new Float32Array(27), 3);
+    expect(geometry.drawCount).toBe(6);
+    geometry.markDataChanged();
+    expect(Geometry.changes).toBe(before + 5);
+  });
+});

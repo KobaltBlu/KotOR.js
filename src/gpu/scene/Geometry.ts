@@ -36,6 +36,10 @@ export class Geometry {
    * crate) that would otherwise let light through a solid object.
    */
   shadowCapCount = 0;
+  /** Bumped by every change of any geometry's layout or data: while it stands, no upload can be due. */
+  static changes = 0;
+  private _total = 0;
+  private _totalOf = -1;
   boundingSphere: Sphere | null = null;
   boundingBox: Box3 | null = null;
   revision = 0;
@@ -47,6 +51,7 @@ export class Geometry {
   setAttribute(name: string, array: VertexArray, itemSize: number, options: Partial<Omit<GeometryAttribute, 'array' | 'itemSize'>> = {}): this {
     this.attributes.set(name, { array, itemSize, ...options });
     this.revision++;
+    Geometry.changes++;
     this.boundingSphere = null;
     this.boundingBox = null;
     return this;
@@ -61,7 +66,10 @@ export class Geometry {
   }
 
   deleteAttribute(name: string): this {
-    if (this.attributes.delete(name)) this.revision++;
+    if (this.attributes.delete(name)) {
+      this.revision++;
+      Geometry.changes++;
+    }
     return this;
   }
 
@@ -72,12 +80,14 @@ export class Geometry {
     }
     this.index = index;
     this.revision++;
+    Geometry.changes++;
     return this;
   }
 
   /** Call after editing attribute or index arrays in place. */
   markDataChanged(): void {
     this.version++;
+    Geometry.changes++;
     this.boundingSphere = null;
     this.boundingBox = null;
   }
@@ -98,8 +108,12 @@ export class Geometry {
 
   /** Indices or vertices the colour passes may draw: all but the shadow caps. */
   get drawableCount(): number {
-    const total = this.index ? this.index.length : this.vertexCount;
-    return Math.max(0, total - this.shadowCapCount);
+    // Asked twice a draw: the arrays only change through a new revision.
+    if (this._totalOf !== this.revision) {
+      this._totalOf = this.revision;
+      this._total = this.index ? this.index.length : this.vertexCount;
+    }
+    return Math.max(0, this._total - this.shadowCapCount);
   }
 
   /** What the shadow pass draws: the draw range, plus the caps when it reaches the end. */

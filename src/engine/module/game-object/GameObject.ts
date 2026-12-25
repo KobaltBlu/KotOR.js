@@ -891,7 +891,8 @@ export class GameObject {
     }
 
     // Find the animation in the model's animation list
-    const animation = this.model.odysseyAnimationMap.get(animationData.name.toLowerCase().trim());
+    const animations = this.model.odysseyAnimationMap;
+    const animation = animations.get(animationData.name) ?? animations.get(animationData.name.toLowerCase().trim());
     if (!animation) {
       return 0;
     }

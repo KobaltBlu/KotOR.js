@@ -103,6 +103,8 @@ export interface IAnimatedLight {
  * controllers read. Renderer-neutral: the WebGPU model's nodes satisfy it.
  */
 export interface IAnimatedNode {
+  /** The pose batch that last moved it (the animation manager's own mark). */
+  touchedInBatch?: number;
   uuid: string;
   name: string;
   position: AnimVector3;

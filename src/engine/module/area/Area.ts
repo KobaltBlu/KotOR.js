@@ -164,6 +164,18 @@ function drainDestroy(list: { destroy(): void }[]){
   }
 }
 
+/** What getWalkCandidatesForBox found for one box (its corners in whole millimetres) this frame. */
+interface WalkCandidates {
+  faces: OdysseyFace3[];
+  edges: WalkmeshEdge[];
+  rooms: AreaRoom[];
+  edgesPopulated: boolean;
+  x0: number; y0: number; z0: number;
+  x1: number; y1: number; z1: number;
+  /** Another box with the same hash. */
+  next: WalkCandidates | undefined;
+}
+
 /** By X, then id: the order the X lookup searches. */
 function compareByX(a: GameObject, b: GameObject): number {
   const dx = a.position.x - b.position.x;
@@ -220,12 +232,7 @@ export class Area extends GameObject {
   frameLosCache: Map<string, boolean> = new Map();
   /** Frame-local memo for getWalkCandidatesForBox (cleared each AIScheduler tick).
    * Raw faces (all overlapping) + optional edges; filters applied on copy-out. */
-  frameWalkCandidateCache: Map<string, {
-    faces: OdysseyFace3[];
-    edges: WalkmeshEdge[];
-    rooms: AreaRoom[];
-    edgesPopulated: boolean;
-  }> = new Map();
+  frameWalkCandidateCache: Map<number, WalkCandidates> = new Map();
   /** XY cell hash for door/placeable static-blocker queries (see staticBlockerGrid). */
   staticBlockerGrid?: StaticBlockerGrid;
   /** What the X-sorted table was last built from, in order, and the table. */
@@ -2356,10 +2363,16 @@ export class Area extends GameObject {
     // face-only then full queries share one face-tree descent.
     // Quantize to mm as integers (cheaper than toFixed string formatting).
     const q = (v: number) => (v * 1000 + (v >= 0 ? 0.5 : -0.5)) | 0;
-    const cacheKey =
-      q(box.min.x) + "|" + q(box.min.y) + "|" + q(box.min.z) + "|" +
-      q(box.max.x) + "|" + q(box.max.y) + "|" + q(box.max.z);
-    let cached = this.frameWalkCandidateCache.get(cacheKey);
+    const x0 = q(box.min.x), y0 = q(box.min.y), z0 = q(box.min.z);
+    const x1 = q(box.max.x), y1 = q(box.max.y), z1 = q(box.max.z);
+    // A hash finds the entries, the numbers themselves tell them apart.
+    let hash = Math.imul(x0, 73856093) ^ Math.imul(y0, 19349663) ^ Math.imul(z0, 83492791);
+    hash = Math.imul(hash, 31) ^ Math.imul(x1, 73856093) ^ Math.imul(y1, 19349663) ^ Math.imul(z1, 83492791);
+    const first = this.frameWalkCandidateCache.get(hash);
+    let cached = first;
+    while(cached && (cached.x0 !== x0 || cached.y0 !== y0 || cached.z0 !== z0 || cached.x1 !== x1 || cached.y1 !== y1 || cached.z1 !== z1)){
+      cached = cached.next;
+    }
 
     if(!cached){
       const rawFaces: OdysseyFace3[] = [];
@@ -2393,8 +2406,10 @@ export class Area extends GameObject {
         edges: [],
         rooms: rawRooms,
         edgesPopulated: false,
+        x0, y0, z0, x1, y1, z1,
+        next: first,
       };
-      this.frameWalkCandidateCache.set(cacheKey, cached);
+      this.frameWalkCandidateCache.set(hash, cached);
     }
 
     if(includeEdges && !cached.edgesPopulated){
