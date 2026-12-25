@@ -85,6 +85,7 @@ export class MenuJournal extends GameMenu {
       });
       this._button_b = this.BTN_EXIT;
 
+      this.LB_ITEMS.setSelectOnLeftClick(true);
       this.LB_ITEMS.onSelected = (item: JournalEntry) => {
         this.selected = item;
         if(!this.fillingList) this.noteSeen(item);

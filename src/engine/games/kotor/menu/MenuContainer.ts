@@ -96,8 +96,8 @@ export class MenuContainer extends GameMenu {
         this.selectedItem = item;
       };
 
-      // : list-item activate (0x27/0x2d) calls GiveItem
-      this.LB_ITEMS.onClicked = (item: Item) => {
+      // A double click on an item puts it in the container.
+      this.LB_ITEMS.onActivated = (item: Item) => {
         this.selectedItem = item;
         if(this.mode == MenuContainerMode.GIVE_ITEMS){
           this.giveItem(item);
@@ -207,8 +207,6 @@ export class MenuContainer extends GameMenu {
     }else{
       this.selectedItem = null;
     }
-    // Prefer setSelectedIndex over setItems(selectIndex) — select fires onClicked
-    // and would re-enter giveItem while refreshing the give-mode list.
     this.LB_ITEMS.setItems(inventory);
     if(this.selectedItem){
       const idx = inventory.indexOf(this.selectedItem);

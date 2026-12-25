@@ -9,6 +9,11 @@ import { INI_POINTER_LOCK, isPointerLockEnabled } from "@engine/controls/gamepla
 
 /** default mouse sensitivity (0x2C). */
 const DEFAULT_MOUSE_SENSITIVITY = 0x2c;
+/** Windows' default double-click time (ms) and reach (px either way). */
+const DOUBLE_CLICK_MS = 500;
+const DOUBLE_CLICK_SLOP = 4;
+/** Reach of a double tap (px either way); a finger lands less exactly. */
+export const DOUBLE_TAP_SLOP = 24;
 const INI_MOUSE_SENSITIVITY = 'Game Options.Mouse Sensitivity';
 const INI_REVERSE_BUTTONS = 'Game Options.Reverse Mouse Buttons';
 const INI_MOUSE_LOOK = 'Game Options.Mouse Look';
@@ -64,6 +69,26 @@ export class Mouse {
   static rightDown: boolean = false;
   static rightClick: boolean = false;
   static middleDown: boolean = false;
+  /** True from the second press of a double click until its release has been handled. */
+  static doubleClick: boolean = false;
+  private static lastPressTime: number = -Infinity;
+  private static lastPressX: number = 0;
+  private static lastPressY: number = 0;
+
+  /**
+   * Note a primary press and work out whether it completes a double click: a
+   * second press soon after the first and within `slop` pixels of it. A third
+   * quick press starts over.
+   */
+  static registerPress(clientX: number, clientY: number, slop: number = DOUBLE_CLICK_SLOP, now: number = performance.now()){
+    Mouse.doubleClick = now - Mouse.lastPressTime <= DOUBLE_CLICK_MS
+      && Math.abs(clientX - Mouse.lastPressX) <= slop
+      && Math.abs(clientY - Mouse.lastPressY) <= slop;
+    Mouse.lastPressTime = Mouse.doubleClick ? -Infinity : now;
+    Mouse.lastPressX = clientX;
+    Mouse.lastPressY = clientY;
+  }
+
   /** g_bShiftActionState — full-stack give/transfer when true. */
   static shiftKey: boolean = false;
 

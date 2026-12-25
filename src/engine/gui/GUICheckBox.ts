@@ -384,7 +384,13 @@ export class GUICheckBox extends GUIControl{
     }
   }
 
+  /** In a click-to-select list only the selected row is lit, wherever the cursor is. */
+  private isLitBySelection(): boolean {
+    return !!this.list && (this.list.bitFlags.selectOnLeftClick || this.list.protoClickSelects);
+  }
+
   onHoverOut(){
+    if(this.selected && this.isLitBySelection()) return;
     this.hover = false;
     this.pulsing = false;
 
@@ -399,6 +405,7 @@ export class GUICheckBox extends GUIControl{
 
   /** `silent` lights the box without the hover sound (its list plays it). */
   onHoverIn(silent: boolean = false){
+    if(!this.selected && this.isLitBySelection()) return;
     if(!this.hover && typeof this.onHover === 'function')
       this.onHover();
 

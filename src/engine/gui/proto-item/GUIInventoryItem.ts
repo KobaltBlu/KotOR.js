@@ -177,6 +177,11 @@ export class GUIInventoryItem extends GUIProtoItem {
     return this.widget;
   }
 
+  /** An item row is a button even where the layout's sample row is not (K1's container). */
+  pulsesSelectedText(): boolean {
+    return true;
+  }
+
   update(delta: number){
     const isDirty = this.needsUpdate;
     super.update(delta);

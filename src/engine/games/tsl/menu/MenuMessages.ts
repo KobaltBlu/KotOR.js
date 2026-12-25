@@ -97,6 +97,11 @@ export class MenuMessages extends K1_MenuMessages {
     return [...super.messageLists(), this.LB_COMBAT, this.LB_EFFECTS_GOOD, this.LB_EFFECTS_BAD];
   }
 
+  /** The effect lists follow the cursor; the others take clicks. */
+  protected selectsOnClick(list: GUIListBox): boolean {
+    return list !== this.LB_EFFECTS_GOOD && list !== this.LB_EFFECTS_BAD;
+  }
+
   show() {
     super.show();
     this.fillCombatList();

@@ -327,6 +327,9 @@ export class MenuStore extends GameMenu {
     };
     if(this.LB_SHOPITEMS) this.LB_SHOPITEMS.onSelected = onListSelected;
     if(this.LB_INVITEMS) this.LB_INVITEMS.onSelected = onListSelected;
+    // A double click buys or sells the item, as Accept does.
+    if(this.LB_SHOPITEMS) this.LB_SHOPITEMS.onActivated = () => this.onAccept();
+    if(this.LB_INVITEMS) this.LB_INVITEMS.onActivated = () => this.onAccept();
   }
 
   onItemSelected(item: Item){

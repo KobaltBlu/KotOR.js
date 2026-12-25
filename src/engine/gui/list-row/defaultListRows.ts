@@ -2,6 +2,7 @@ import type { GUIListBox } from "@engine/gui/GUIListBox";
 import type { GUIControl } from "@engine/gui/GUIControl";
 import { GUICheckBox } from "@engine/gui/GUICheckBox";
 import { GUIControlType } from "@core/enums/gui/GUIControlType";
+import { applyProtoSelectVisuals } from "@engine/gui/proto-item/protoItemVisuals";
 import { applyProtoTemplateSkin } from "@engine/gui/list-row/applyProtoTemplateSkin";
 
 export interface GUIListItemCallbacks {
@@ -33,7 +34,7 @@ function wireDefaultRowClick(
 
   ctrl.addEventListener("click", (e: unknown) => {
     (e as { stopPropagation?: () => void }).stopPropagation?.();
-    list.select(ctrl);
+    list.clickRow(ctrl);
     if (typeof options.onClick === "function") {
       options.onClick(node, ctrl);
     }
@@ -148,6 +149,7 @@ export function createDefaultButtonRow(
     const widget = ctrl.createControl();
     ctrl.setTextColor(ctrl.defaultColor.r, ctrl.defaultColor.g, ctrl.defaultColor.b);
     ctrl.setText(node.getName());
+    ctrl.onSelect = () => applyProtoSelectVisuals(ctrl, ctrl.selected, { pulseText: true });
 
     list.itemGroup.add(widget);
 
