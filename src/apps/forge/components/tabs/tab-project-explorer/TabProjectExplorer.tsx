@@ -590,10 +590,7 @@ export const TabProjectExplorer = function (props: BaseTabProps) {
         handle: entry.handle,
         virtual: true,
       }));
-      if (!opened) {
-        notifyError(`Could not restore "${entry.name}".`);
-        await refreshVirtualProjects();
-      }
+      if (!opened) await refreshVirtualProjects();
     } finally {
       setRestoringName(null);
     }

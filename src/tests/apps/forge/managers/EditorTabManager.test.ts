@@ -105,6 +105,17 @@ describe('closed tabs', () => {
     expect(manager.canReopenClosed()).toBe(false);
   });
 
+  test('of a closed project are forgotten, others are kept', () => {
+    const { manager, tabs } = open('a', 'b', 'c');
+    tabs.slice().forEach((tab) => manager.removeTab(tab));
+    manager.forgetClosed((file: any) => file.name !== 'b');
+    const reopened: any[] = [];
+    manager.restoreTabState = (state) => { reopened.push(state.file); return undefined; };
+    manager.reopenClosed();
+    expect(reopened).toEqual([{ name: 'b' }]);
+    expect(manager.canReopenClosed()).toBe(false);
+  });
+
   test('closing the last tab leaves no current tab', () => {
     const { manager, tabs } = open('a');
     manager.removeTab(tabs[0]);

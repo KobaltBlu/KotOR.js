@@ -271,6 +271,11 @@ export class EditorTabManager extends EventListenerModel {
     this.closed = [...this.closed.filter((other) => JSON.stringify(other.file) !== JSON.stringify(file)), { type: tab.type, file }].slice(-20);
   }
 
+  /** Take closed files off the list that Reopen Closed Editor uses. */
+  forgetClosed(which: (file: EditorFile) => boolean){
+    this.closed = this.closed.filter((state) => !state.file || !which(state.file as EditorFile));
+  }
+
   canReopenClosed(): boolean {
     return this.closed.length > 0;
   }

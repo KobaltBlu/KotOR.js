@@ -39,9 +39,9 @@ import { ForgeRoom } from "@apps/forge/module-editor/ForgeRoom";
 import { ForgeInitializer } from "@apps/forge/ForgeInitializer";
 import { forgetDeleted } from "@apps/forge/helpers/projectFileActions";
 import {
-  createOrOpenVirtualProjectFolder,
-  isOriginPrivateFileSystemAvailable,
   isProjectDirectoryHandle,
+  listStoredVirtualProjectFolders,
+  sanitizeVirtualProjectName,
 } from "@apps/forge/virtual/VirtualProjectFolder";
 
 const DIR_FORGE = '.forge';
@@ -100,6 +100,8 @@ export class Project {
     handle?: FileSystemDirectoryHandle;
     virtual?: boolean;
   }): Promise<ProjectOpenOutcome> {
+    // Before the open project closes, and before settings are written into a folder that is gone.
+    await ProjectFileSystem.checkFolder(options);
     if(!(await Project.closeCurrent())){
       return 'stopped';
     }
@@ -111,14 +113,18 @@ export class Project {
       return 'failed';
     }
     const project = new Project();
-    if(!(await project.open())){
-      return 'stopped';
+    try{
+      if(!(await project.open())){
+        return 'stopped';
+      }
+      if(ForgeState.project instanceof Project){
+        await ProjectFileSystem.initializeProjectExplorer();
+        return 'opened';
+      }
+      return 'failed';
+    }finally{
+      if(!(ForgeState.project instanceof Project)) Project.detachRoot();
     }
-    if(ForgeState.project instanceof Project){
-      await ProjectFileSystem.initializeProjectExplorer();
-      return 'opened';
-    }
-    return 'failed';
   }
   
   static OpenByDirectory() {
@@ -141,99 +147,82 @@ export class Project {
     try{
       ForgeState.loaderShow('Opening the project...');
       await Project.attachRootAndOpen(options);
+    }catch(e: any){
+      console.error('Project.openPicked:', e);
+      notifyError(`The project could not be opened. ${e?.message || e}`);
     }finally{
       ForgeState.loaderHide();
     }
   }
 
+  /**
+   * Open a project from the recent list. When that fails it stays on the list,
+   * since a drive may only be unplugged: the message offers to take it off.
+   */
   static async OpenRecent(recentProject: RecentProject): Promise<boolean> {
     if(!recentProject){
       return false;
     }
     try{
       ForgeState.loaderShow('Opening the project...');
-      if(recentProject.virtual){
-        let handle = isProjectDirectoryHandle(recentProject.handle) ? recentProject.handle : undefined;
-        if(!handle && recentProject.name){
-          const handleKey = `project_handle_${recentProject.getIdentifier()}`;
-          try {
-            const { get } = await import('idb-keyval');
-            handle = await get(handleKey);
-          } catch(e) {
-            console.warn('Failed to restore handle from IndexedDB:', e);
-          }
-        }
-        if(!isProjectDirectoryHandle(handle)){
-          if(isOriginPrivateFileSystemAvailable() && recentProject.name){
-            const created = await createOrOpenVirtualProjectFolder(recentProject.name);
-            handle = created.handle;
-          } else {
-            await ForgeState.removeRecentProject(recentProject);
-            console.warn('Failed to reopen virtual project.');
-            return false;
-          }
-        }
-        const outcome = await Project.attachRootAndOpen({ handle, virtual: true });
-        if(outcome === 'stopped') return false;
-        if(outcome === 'failed'){
-          await ForgeState.removeRecentProject(recentProject);
-          return false;
-        }
-        return true;
+      const root = await Project.recentRoot(recentProject);
+      if(!root){
+        Project.OpenByDirectory();
+        return false;
       }
-      if(KotOR.ApplicationProfile.ENV == KotOR.ApplicationEnvironment.ELECTRON){
-        const projectPath = recentProject.path;
-        if(!projectPath){
-          throw new Error('Project path not available');
-        }
-        const outcome = await Project.attachRootAndOpen({ path: projectPath, virtual: false });
-        if(outcome === 'stopped') return false;
-        if(outcome === 'failed'){
-          await ForgeState.removeRecentProject(recentProject);
-          console.warn('Failed to open project. It may have been moved or deleted.');
-          return false;
-        }
-        return true;
-      }
-      let handle = recentProject.handle;
-      if(!handle && recentProject.name){
-        const handleKey = `project_handle_${recentProject.getIdentifier()}`;
-        try {
-          const { get } = await import('idb-keyval');
-          handle = await get(handleKey);
-        } catch(e) {
-          console.warn('Failed to restore handle from IndexedDB:', e);
-        }
-      }
-      if(isProjectDirectoryHandle(handle)){
-        try{
-          if(typeof handle.queryPermission === 'function'){
-            await handle.queryPermission({ mode: 'read' });
-          }
-          const outcome = await Project.attachRootAndOpen({ handle, virtual: false });
-          if(outcome === 'stopped') return false;
-          if(outcome === 'failed'){
-            throw new Error('Project failed to load');
-          }
-          await ForgeState.addRecentProject(handle);
-          return true;
-        } catch(permError){
-          console.warn('Handle permission denied or invalid, requesting new access:', permError);
-          Project.OpenByDirectory();
-          return false;
-        }
-      }
-      Project.OpenByDirectory();
-      return false;
-    }catch(e){
+      return await Project.attachRootAndOpen(root) === 'opened';
+    }catch(e: any){
       console.error('Error opening recent project:', e);
-      await ForgeState.removeRecentProject(recentProject);
+      notifyError(`${recentProject.getDisplayName()} could not be opened. ${e?.message || e}`, {
+        label: 'Remove from Recent',
+        run: () => { void ForgeState.removeRecentProject(recentProject); },
+      });
       return false;
     }finally{
       ForgeState.loaderHide();
     }
   }
 
+  /** The folder of a recent project; undefined when the browser no longer knows it and it has to be picked again. */
+  private static async recentRoot(recentProject: RecentProject): Promise<{ path?: string; handle?: FileSystemDirectoryHandle; virtual: boolean } | undefined> {
+    const virtual = !!recentProject.virtual;
+    if(!virtual && KotOR.ApplicationProfile.ENV == KotOR.ApplicationEnvironment.ELECTRON){
+      if(!recentProject.path){
+        throw new Error('Its folder is not known.');
+      }
+      return { path: recentProject.path, virtual };
+    }
+    let handle = isProjectDirectoryHandle(recentProject.handle) ? recentProject.handle : undefined;
+    if(!handle && recentProject.name){
+      try {
+        const { get } = await import('idb-keyval');
+        const kept = await get(`project_handle_${recentProject.getIdentifier()}`);
+        if(isProjectDirectoryHandle(kept)) handle = kept;
+      } catch(e) {
+        console.warn('Failed to restore handle from IndexedDB:', e);
+      }
+    }
+    if(virtual){
+      if(!handle){
+        const name = sanitizeVirtualProjectName(recentProject.name || '');
+        handle = (await listStoredVirtualProjectFolders()).find((entry) => entry.name === name)?.handle;
+      }
+      if(!handle){
+        throw new Error('It is no longer kept in this browser.');
+      }
+      return { handle, virtual };
+    }
+    if(!handle) return undefined;
+    const access = handle as any;
+    if(typeof access.queryPermission === 'function'
+      && await access.queryPermission({ mode: 'readwrite' }) !== 'granted'
+      && await access.requestPermission({ mode: 'readwrite' }) !== 'granted'){
+      throw new Error('The browser was not given access to its folder.');
+    }
+    return { handle, virtual };
+  }
+
+  /** Copy the project into a folder of the user's choice and carry on working there. */
   static async SaveToFolder(): Promise<boolean> {
     if(!ProjectFileSystem.hasRoot()){
       return false;
@@ -244,33 +233,48 @@ export class Project {
     if(response.cancelled){
       return false;
     }
-    const destPath = (response as { path?: string }).path;
-    const destHandle = isProjectDirectoryHandle((response as { handle?: FileSystemDirectoryHandle }).handle)
-      ? (response as { handle: FileSystemDirectoryHandle }).handle
-      : undefined;
-    if(!destPath && !destHandle){
+    const picked = response as { path?: string; handle?: FileSystemDirectoryHandle };
+    const handle = isProjectDirectoryHandle(picked.handle) ? picked.handle : undefined;
+    const path = handle ? undefined : picked.path;
+    if(!path && !handle){
       return false;
     }
-    const copied = await whileExporting(() => ProjectFileSystem.copyToDirectory({
-      path: destHandle ? undefined : destPath,
-      handle: destHandle,
-    }));
-    if(!copied){
-      console.error('Project.SaveToFolder: copy failed');
+    const name = handle?.name || String(path).split(/[\\/]/).filter(Boolean).pop() || String(path);
+    let copied = 0;
+    try{
+      if(await ProjectFileSystem.isRoot({ path, handle })){
+        notifyError(`The project is already in ${name}. Choose another folder.`);
+        return false;
+      }
+      const there = await ProjectFileSystem.alreadyIn({ path, handle });
+      if(there.length){
+        const names = there.length > 8 ? `${there.slice(0, 8).join('\n')}\nand ${there.length - 8} more` : there.join('\n');
+        const other = there.some((file) => file.toLowerCase() === `${DIR_FORGE}/settings.json`);
+        const ok = await askConfirm({
+          title: other ? `Overwrite the project in ${name}?` : `Overwrite ${there.length === 1 ? '1 file' : `${there.length} files`} in ${name}?`,
+          message: `These are already there and are replaced by the ones of this project:\n\n${names}`,
+          confirmLabel: 'Overwrite',
+          danger: true,
+        });
+        if(!ok) return false;
+      }
+      ForgeState.loaderShow('Copying the project...');
+      copied = await whileExporting(() => ProjectFileSystem.copyToDirectory({ path, handle }));
+    }catch(e: any){
+      console.error('Project.SaveToFolder: copy failed', e);
+      notifyError(`The project was not saved to ${name}, and stays open where it was. ${e?.message || e}`);
       return false;
+    }finally{
+      ForgeState.loaderHide();
     }
     ProjectFileSystem.clearDirectoryCache();
     ProjectFileSystem.isVirtual = false;
-    if(destHandle){
-      ProjectFileSystem.rootDirectoryHandle = destHandle;
-      ProjectFileSystem.rootDirectoryPath = undefined as any;
-      await ForgeState.addRecentProject(destHandle);
-    }else if(destPath){
-      ProjectFileSystem.rootDirectoryPath = destPath;
-      ProjectFileSystem.rootDirectoryHandle = undefined as any;
-      await ForgeState.addRecentProject(destPath);
-    }
+    ProjectFileSystem.rootDirectoryHandle = handle as any;
+    ProjectFileSystem.rootDirectoryPath = path as any;
+    await ForgeState.addRecentProject((handle ?? path)!);
     await ProjectFileSystem.initializeProjectExplorer();
+    const unsaved = (ForgeState.tabManager?.tabs || []).some((tab) => tab.file?.unsaved_changes);
+    notifySuccess(`Copied ${copied === 1 ? '1 file' : `${copied} files`} to ${name}. The project is now open from there.${unsaved ? ' Changes you have not saved are not in the copy yet.' : ''}`);
     return true;
   }
 
@@ -339,6 +343,8 @@ export class Project {
       this.moduleEditor = undefined;
       this.module = undefined;
       ForgeState.project = undefined as any;
+      // Their names would open files of the next project.
+      ForgeState.tabManager?.forgetClosed((file) => !!file.useProjectFileSystem || String(file.path || '').includes('//project.dir/'));
       Project.detachRoot();
       forgetDeleted();
       TabProjectExplorerState.Resources.splice(0, TabProjectExplorerState.Resources.length);

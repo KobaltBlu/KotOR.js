@@ -68,3 +68,26 @@ test('and so can one in a browser folder, keeping what is in it', async () => {
     ApplicationProfile.ENV = ApplicationEnvironment.ELECTRON;
   }
 });
+
+test('copies to another folder and tells which files are there already', async () => {
+  const dest = fs.mkdtempSync(path.join(os.tmpdir(), 'forge-copy-'));
+  try {
+    fs.writeFileSync(path.join(folder, 'scripts', 'x.nss'), 'mine');
+    fs.mkdirSync(path.join(dest, 'scripts'));
+    fs.writeFileSync(path.join(dest, 'scripts', 'x.nss'), 'theirs');
+    expect(await ProjectFileSystem.alreadyIn({ path: dest })).toEqual(['scripts/x.nss']);
+    expect(await ProjectFileSystem.copyToDirectory({ path: dest })).toBe(5);
+    expect(fs.readFileSync(path.join(dest, 'scripts', 'x.nss'), 'utf8')).toBe('mine');
+    expect(await ProjectFileSystem.alreadyIn({ path: dest })).toHaveLength(5);
+    expect(await ProjectFileSystem.isRoot({ path: dest })).toBe(false);
+    expect(await ProjectFileSystem.isRoot({ path: `${folder}${path.sep}` })).toBe(true);
+  } finally {
+    fs.rmSync(dest, { recursive: true });
+  }
+});
+
+test('a folder that is gone is an error, not a new project', async () => {
+  await expect(ProjectFileSystem.checkFolder({ path: folder })).resolves.toBeUndefined();
+  await expect(ProjectFileSystem.checkFolder({ path: path.join(folder, 'gone') })).rejects.toThrow('not there any more');
+  expect(fs.existsSync(path.join(folder, 'gone'))).toBe(false);
+});

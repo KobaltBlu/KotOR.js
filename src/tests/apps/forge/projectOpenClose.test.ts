@@ -17,7 +17,18 @@ const fsMock: any = {
   },
   writeFile: async (p: string, data: Uint8Array) => { fsMock.files().set(p, data); return true; },
   initializeProjectExplorer: async () => undefined,
+  checkFolder: async ({ path }: { path: string }) => { if(!folders[path]) throw new Error('Its folder is not there any more.'); },
+  isRoot: async ({ path }: { path: string }) => path === fsMock.rootDirectoryPath,
+  alreadyIn: async ({ path }: { path: string }) => [...fsMock.files().keys()].filter((file: string) => folders[path].has(file)),
+  copyToDirectory: async ({ path }: { path: string }) => {
+    for(const [file, data] of fsMock.files()){
+      if(file === copyFails) throw new Error(`${file} could not be copied. The disk is full.`);
+      folders[path].set(file, data);
+    }
+    return fsMock.files().size;
+  },
 };
+let copyFails = '';
 const forgeState: any = {
   recovery: { offer: async () => ({ restored: [], others: [] }) },
   reopenCopies: () => undefined,
@@ -44,13 +55,15 @@ jest.mock('@apps/forge/helpers/ForgeNWScriptCompile', () => ({}));
 const zip = { pack: async (): Promise<any> => ({ ok: false }) };
 jest.mock('@apps/forge/helpers/projectZip', () => ({ packProjectZip: () => zip.pack() }));
 jest.mock('@apps/forge/states/modal/ModalBulkNSSCompileResultsState', () => ({}));
-jest.mock('@apps/forge/ForgeFileSystem', () => ({ ForgeFileSystem: {} }));
+const picker = { path: '' };
+jest.mock('@apps/forge/ForgeFileSystem', () => ({ ForgeFileSystem: { showOpenDirectoryDialog: async () => ({ path: picker.path }) } }));
 jest.mock('@apps/forge/module-editor/ForgeArea', () => ({ ForgeArea: class {} }));
 jest.mock('@apps/forge/module-editor/ForgeModule', () => ({ ForgeModule: class {} }));
 jest.mock('@apps/forge/module-editor/ForgeRoom', () => ({ ForgeRoom: class {} }));
 jest.mock('@apps/forge/ForgeInitializer', () => ({ ForgeInitializer: { Ensure: async () => undefined } }));
 
 import { Project } from '@apps/forge/Project';
+import { ForgeMessages } from '@apps/forge/messages/ForgeMessages';
 import { isExporting } from '@apps/forge/helpers/runningExports';
 import { createForgeProject } from '@apps/forge/helpers/createForgeProject';
 
@@ -58,6 +71,7 @@ const text = (value: string) => new TextEncoder().encode(value);
 const read = (folder: string, file: string) => new TextDecoder().decode(folders[folder].get(file));
 const SETTINGS = '.forge/settings.json';
 
+const forgetClosed = jest.fn((_which: (file: any) => boolean) => undefined);
 let answer = true;
 const confirm = jest.fn((_message: string) => answer);
 
@@ -70,9 +84,12 @@ beforeEach(() => {
   folders.B = new Map([[SETTINGS, text('{"name":"B","open_files":[]}')]]);
   Object.assign(forgeState, {
     project: undefined,
-    tabManager: { tabs: [], getTabByType: () => undefined, addTab(){}, removeTab(){} },
+    tabManager: { tabs: [], getTabByType: () => undefined, addTab(){}, removeTab(){}, forgetClosed },
     projectExplorerTab: { reload(){} },
     addRecentProject: async () => undefined,
+    removeRecentProject: jest.fn(async () => undefined),
+    loaderShow(){},
+    loaderHide(){},
   });
   answer = true;
   confirm.mockClear();
@@ -188,5 +205,82 @@ describe('closing during an export', () => {
       expect(await running).toBe(false);
       expect(isExporting()).toBe(false);
     }
+  });
+});
+
+/** Run something with the message area on screen, so what it says can be read. */
+const told = async <T>(run: () => Promise<T>): Promise<T> => {
+  const detach = ForgeMessages.attachHost();
+  try{ return await run(); }finally{ detach(); }
+};
+
+describe('opening a project from the recent list', () => {
+  const recent = (path: string): any => ({ path, getDisplayName: () => path });
+
+  test('a folder that is gone is told, keeps its place and leaves the open project alone', async () => {
+    await Project.attachRootAndOpen({ path: 'A' });
+    expect(await told(() => Project.OpenRecent(recent('gone')))).toBe(false);
+    expect(forgeState.project.settings.name).toBe('A');
+    expect(fsMock.rootDirectoryPath).toBe('A');
+    expect(forgeState.removeRecentProject).not.toHaveBeenCalled();
+    const notice = ForgeMessages.getNotices().at(-1)!;
+    expect(notice.text).toBe('gone could not be opened. Its folder is not there any more.');
+    notice.action!.run();
+    expect(forgeState.removeRecentProject).toHaveBeenCalledTimes(1);
+  });
+
+  test('opens one that is there', async () => {
+    expect(await Project.OpenRecent(recent('B'))).toBe(true);
+    expect(forgeState.project.settings.name).toBe('B');
+  });
+});
+
+test('closing a project forgets only its own closed files', async () => {
+  await Project.attachRootAndOpen({ path: 'A' });
+  forgetClosed.mockClear();
+  await forgeState.project.close();
+  const [which] = forgetClosed.mock.calls[0];
+  expect(which({ path: 'file://project.dir/a.utc', useProjectFileSystem: true })).toBe(true);
+  expect(which({ path: 'file://project.dir/a.utc' })).toBe(true);
+  expect(which({ path: 'file://game.dir/Override/a.utc', useGameFileSystem: true })).toBe(false);
+  expect(which({ path: 'C:/mods/a.utc' })).toBe(false);
+});
+
+describe('saving the project to a folder', () => {
+  beforeEach(async () => {
+    copyFails = '';
+    folders.A.set('a.utc', text('mine'));
+    await Project.attachRootAndOpen({ path: 'A' });
+    confirm.mockClear();
+  });
+
+  test('asks before replacing files that are there', async () => {
+    folders.B.set('a.utc', text('theirs'));
+    picker.path = 'B';
+    answer = false;
+    expect(await Project.SaveToFolder()).toBe(false);
+    expect(confirm.mock.calls[0][0]).toContain('Overwrite the project in B?');
+    expect(read('B', 'a.utc')).toBe('theirs');
+    expect(fsMock.rootDirectoryPath).toBe('A');
+    answer = true;
+    expect(await Project.SaveToFolder()).toBe(true);
+    expect(read('B', 'a.utc')).toBe('mine');
+    expect(fsMock.rootDirectoryPath).toBe('B');
+  });
+
+  test('a copy that fails is told and the project stays where it was', async () => {
+    folders.C = new Map();
+    picker.path = 'C';
+    copyFails = 'a.utc';
+    expect(await told(() => Project.SaveToFolder())).toBe(false);
+    expect(confirm).not.toHaveBeenCalled();
+    expect(fsMock.rootDirectoryPath).toBe('A');
+    expect(ForgeMessages.getNotices().at(-1)!.text).toContain('a.utc could not be copied. The disk is full.');
+  });
+
+  test('its own folder is refused', async () => {
+    picker.path = 'A';
+    expect(await told(() => Project.SaveToFolder())).toBe(false);
+    expect(ForgeMessages.getNotices().at(-1)!.text).toContain('already in A');
   });
 });

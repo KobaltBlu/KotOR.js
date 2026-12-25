@@ -527,79 +527,92 @@ export class ProjectFileSystem {
     });
   }
 
-  static async copyToDirectory(dest: { path?: string; handle?: FileSystemDirectoryHandle }): Promise<boolean> {
-    if(!this.hasRoot()){
-      return false;
-    }
-    if(!dest?.path && !isProjectDirectoryHandle(dest?.handle)){
-      return false;
-    }
-    let files: string[] = [];
-    try{
-      files = await this.readdir("", { recursive: true });
-    }catch(e){
-      console.error(e);
-      return false;
-    }
-    for(let i = 0; i < files.length; i++){
-      const rel = normalizeWebProjectRelativeDir(String(files[i] || ""));
-      if(!rel.length){
-        continue;
-      }
-      let data: Uint8Array;
+  static async copyToDirectory(dest: { path?: string; handle?: FileSystemDirectoryHandle }): Promise<number> {
+    const files = await this.projectFiles();
+    for(const rel of files){
       try{
-        data = await this.readFile(rel);
-      }catch(e){
-        console.error(e);
-        return false;
-      }
-      const written = await this.writeFileToDest(dest, rel, data);
-      if(!written){
-        return false;
+        await this.writeFileToDest(dest, rel, await this.readFile(rel));
+      }catch(e: any){
+        throw new Error(`${rel} could not be copied. ${e?.message || e}`);
       }
     }
-    return true;
+    return files.length;
+  }
+
+  private static async projectFiles(): Promise<string[]> {
+    return (await this.readdir("", { recursive: true }))
+      .map((file) => normalizeWebProjectRelativeDir(String(file || "")))
+      .filter((file) => file.length);
+  }
+
+  /** The project's files that another folder already has one of. */
+  static async alreadyIn(dest: { path?: string; handle?: FileSystemDirectoryHandle }): Promise<string[]> {
+    const there: string[] = [];
+    for(const rel of await this.projectFiles()){
+      const parts = rel.split("/");
+      const filename = parts.pop()!;
+      try{
+        if(isProjectDirectoryHandle(dest.handle)){
+          let dir = dest.handle;
+          for(const part of parts) dir = await dir.getDirectoryHandle(part);
+          await dir.getFileHandle(filename);
+        }else{
+          await fs.promises.stat(path.join(dest.path!, ...parts, filename));
+        }
+        there.push(rel);
+      }catch(e: any){
+        if(!isMissingPathError(e)) throw e;
+      }
+    }
+    return there;
+  }
+
+  /** Whether a folder is the one the project is in. */
+  static async isRoot(dest: { path?: string; handle?: FileSystemDirectoryHandle }): Promise<boolean> {
+    if(dest.handle){
+      const root = this.rootDirectoryHandle as FileSystemDirectoryHandle | undefined;
+      return !!root && (root === dest.handle || (typeof root.isSameEntry === "function" && await root.isSameEntry(dest.handle).catch(() => false)));
+    }
+    if(!dest.path || !this.rootDirectoryPath) return false;
+    const clean = (dir: string) => dir.replace(/\\/g, "/").replace(/\/+$/, "");
+    const [a, b] = [clean(dest.path), clean(this.rootDirectoryPath)];
+    // A drive letter means Windows, which ignores capitals.
+    return a === b || (/^[a-z]:/i.test(a) && a.toLowerCase() === b.toLowerCase());
+  }
+
+  /** Throws when a project folder is not there (any more). */
+  static async checkFolder(folder: { path?: string; handle?: FileSystemDirectoryHandle }): Promise<void> {
+    try{
+      if(isProjectDirectoryHandle(folder.handle)){
+        for await(const _ of (folder.handle as any).values()) break;
+      }else if(folder.path){
+        await fs.promises.stat(folder.path);
+      }
+    }catch(e: any){
+      if(isMissingPathError(e)) throw new Error("Its folder is not there any more. It may have been moved, renamed or deleted.");
+      throw e;
+    }
   }
 
   private static async writeFileToDest(
     dest: { path?: string; handle?: FileSystemDirectoryHandle },
     rel: string,
     data: Uint8Array
-  ): Promise<boolean> {
-    const posix = normalizeWebProjectRelativeDir(rel);
-    const parts = posix.split("/").filter(Boolean);
-    const filename = parts.pop();
-    if(!filename){
-      return false;
-    }
+  ): Promise<void> {
+    const parts = rel.split("/").filter(Boolean);
+    const filename = parts.pop()!;
     if(isProjectDirectoryHandle(dest.handle)){
-      try{
-        let dir = dest.handle;
-        for(let i = 0; i < parts.length; i++){
-          dir = await dir.getDirectoryHandle(parts[i], { create: true });
-        }
-        const file = await dir.getFileHandle(filename, { create: true });
-        const stream = await file.createWritable();
-        await stream.write(data as any);
-        await stream.close();
-        return true;
-      }catch(e){
-        console.error(e);
-        return false;
-      }
+      let dir = dest.handle;
+      for(const part of parts) dir = await dir.getDirectoryHandle(part, { create: true });
+      const file = await dir.getFileHandle(filename, { create: true });
+      const stream = await file.createWritable();
+      await stream.write(data as any);
+      await stream.close();
+      return;
     }
-    if(dest.path){
-      const full = path.join(dest.path, ...parts, filename);
-      try{
-        await fs.promises.mkdir(path.dirname(full), { recursive: true });
-        await writeFileSafely(full, data);
-        return true;
-      }catch(e){
-        console.error(e);
-        return false;
-      }
-    }
-    return false;
+    const full = path.join(dest.path!, ...parts, filename);
+    await fs.promises.mkdir(path.dirname(full), { recursive: true });
+    await writeFileSafely(full, data);
   }
 
   static async isDirectory(relPath: string): Promise<boolean> {

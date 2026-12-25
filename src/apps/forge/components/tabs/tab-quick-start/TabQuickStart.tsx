@@ -69,10 +69,7 @@ export const TabQuickStart = memo(function TabQuickStart(props: BaseTabProps) {
     const name = project.getDisplayName();
     setOpening(name);
     try {
-      if (!(await Project.OpenRecent(project)) && project.virtual) {
-        notifyError(`"${name}" could not be opened.`);
-        await refreshVirtualProjects();
-      }
+      if (!(await Project.OpenRecent(project)) && project.virtual) await refreshVirtualProjects();
     } finally {
       setOpening(null);
     }
