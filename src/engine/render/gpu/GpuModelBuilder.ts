@@ -1,5 +1,7 @@
 import { Geometry, Group, Material, Mesh, Node, Skin, type ShaderLibrary } from "@gpu";
 import { OdysseyModelControllerType } from "@core/enums/odyssey/OdysseyModelControllerType";
+import { GameEngineType } from "@core/enums/engine/GameEngineType";
+import { ApplicationProfile } from "@core/utility/ApplicationProfile";
 import { OdysseyModelNodeType } from "@core/enums/odyssey/OdysseyModelNodeType";
 import { OdysseyModelMDXFlag } from "@core/enums/odyssey/OdysseyModelMDXFlag";
 import type { OdysseyModel } from "@engine/odyssey/OdysseyModel";
@@ -49,6 +51,13 @@ export interface OdysseyMaterialOptions {
    * textured or not, instead of white.
    */
   useTweakColor?: boolean;
+  /**
+   * Area rooms: meshes without a lightmap take only their own glow and the
+   * scene's dynamic-only lights, like lightmapped geometry with nothing baked.
+   */
+  roomLighting?: boolean;
+  /** Area rooms: the parts lit as an object standing in the room (see roomObjectNodes). */
+  roomObjects?: ReadonlySet<OdysseyModelNode>;
   /** The MDL header's fogged flag: false draws the meshes without area fog (skyboxes). Default true. */
   fogged?: boolean;
 }
@@ -165,7 +174,8 @@ function buildStaticMesh(node: OdysseyModelNodeMesh, options: GpuModelBuildOptio
   else if (vertexLit) material.defines.USE_DYNAMIC_ONLY_LIGHTS = true;
   const mesh = new Mesh(geometry, material);
   mesh.name = node.name ?? '';
-  mesh.static = !!options.static;
+  // A room object's lights change from frame to frame, which a bundle can't follow.
+  mesh.static = !!options.static && !options.roomObjects?.has(node);
   mesh.castShadow = !!options.castShadow;
   if (options.bundleGroup !== undefined) mesh.bundleGroup = options.bundleGroup;
   return mesh;
@@ -339,7 +349,15 @@ export function createOdysseyMaterial(node: OdysseyModelNodeMesh, textures: GpuT
   const variation = textureVar && textureVar.indexOf('****') === -1 ? textureVar.toLowerCase() : '';
   const map = variation || mdlMap;
   const lightmap = node.hasLightmap ? (node.textureMap2 || '').toLowerCase() : '';
+  // Untextured and tweaked meshes carry the diffuse colour themselves.
   if (options.useTweakColor || !isTextureName(map)) material.color.setRGB(node.diffuse.r, node.diffuse.g, node.diffuse.b);
+  else if (node.diffuse) material.params.set([node.diffuse.r, node.diffuse.g, node.diffuse.b], 31);
+  if (node.ambient) material.params.set([node.ambient.r, node.ambient.g, node.ambient.b], 35);
+  // The first game limits lightmap plus live light to white.
+  if (lightmap && ApplicationProfile.GameKey === GameEngineType.KOTOR) material.defines.USE_LIGHTMAP_CLAMP = true;
+  const roomObject = !!options.roomObjects?.has(node) && !node.backgroundGeometry;
+  if (roomObject && lightmap) material.defines.USE_OBJECT_LIGHTMAP = true;
+  else if (options.roomLighting && !roomObject && takesStaticVertexLight(node)) material.defines.USE_DYNAMIC_ONLY_LIGHTS = true;
 
   const alpha = node.controllers?.get(OdysseyModelControllerType.Alpha)?.data?.[0]?.value;
   if (typeof alpha === 'number') {
@@ -347,7 +365,7 @@ export function createOdysseyMaterial(node: OdysseyModelNodeMesh, textures: GpuT
     if (alpha < 1) material.transparent = true;
   }
   const saber = (node.nodeType & OdysseyModelNodeType.Saber) === OdysseyModelNodeType.Saber;
-  if (isOdysseyMeshLit(node, options) && !saber) material.defines.USE_LIGHTING = true;
+  if ((roomObject || isOdysseyMeshLit(node, options)) && !saber) material.defines.USE_LIGHTING = true;
   if (saber) {
     // Lightsaber blades: the raw blade texture added to the scene, both sides, unlit.
     material.blending = 'additive';
@@ -449,8 +467,10 @@ export async function applyBumpMap(material: Material, txi: GpuTextureEntry['txi
   textures.animate(material, bump, 'bumpMap');
   if (bump.kind === 'tga') {
     material.defines.USE_BUMPMAP = true;
+    material.defines.BUMPED = true;
     material.params[11] = bumpScaling(bump);
   } else {
+    material.defines.BUMPED = true;
     material.defines.USE_NORMALMAP = true;
   }
   return bump;
@@ -476,8 +496,10 @@ const WATER_BUMP_SAMPLER: GPUSamplerDescriptor = {
 export function applyWater(material: Material, bump: GpuTextureEntry, waterAlpha: number): void {
   material.defines.USE_WATER = true;
   delete material.defines.USE_NORMALMAP;
+  delete material.defines.BUMPED;
   if (bump.kind === 'tga') {
     material.defines.USE_BUMPMAP = true;
+    material.defines.BUMPED = true;
     material.params[11] = bumpScaling(bump) * 0.1;
     const current = material.textures.get('bumpMap');
     if (current) material.setTexture('bumpMap', { ...current, sampler: WATER_BUMP_SAMPLER });
@@ -528,6 +550,8 @@ export async function applyOdysseyTextures(material: Material, map: string, ligh
     if (a.additive) { material.blending = 'additive'; material.transparent = true; material.depthWrite = false; }
     if (a.decal) {
       material.side = 'double';
+      // Decals glow at full white over whatever light reaches them.
+      material.params[34] = 1;
       // Static lighting starts decals at full white: they draw unlit.
       delete material.defines.USE_STATIC_LIGHT;
       delete material.defines.USE_DYNAMIC_ONLY_LIGHTS;

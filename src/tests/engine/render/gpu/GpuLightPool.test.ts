@@ -30,9 +30,11 @@ const origin = { x: 0, y: 0, z: 0 };
 afterEach(() => OdysseyLightSettings.reset());
 
 describe("GpuLightPool", () => {
-  it("keeps lights in reach and not black, nearest first at equal priority", () => {
+  it("keeps lights in view and not black, nearest first, wherever the focus stands", () => {
     const pool = new GpuLightPool();
-    const near = light(2), far = light(5), out = light(50), black = light(1, { color: [0, 0, 0] });
+    pool.reach = 100;
+    // Radius 10: the light at 50 doesn't cover the focus but is still seen.
+    const near = light(2), far = light(50), out = light(150), black = light(1, { color: [0, 0, 0] });
     pool.update([far, out, near, black], origin, 0.016);
     expect(pool.bound).toEqual([near, far]);
     expect(pool.room.map((l) => l.light)).toEqual([near, far]);
@@ -48,8 +50,9 @@ describe("GpuLightPool", () => {
     expect(pool.bound).toEqual([staticLow, dynamic1, dynamic2, static2]);
   });
 
-  it("fades a fading light in from zero and drops lights out of reach after fading out", () => {
+  it("fades a fading light in from zero and drops lights out of view after fading out", () => {
     const pool = new GpuLightPool();
+    pool.reach = 50;
     const fading = light(1, { isFading: true });
     pool.update([fading], origin, 0.1);
     expect(pool.fadeOf(fading)).toBeCloseTo(0.3);
@@ -92,6 +95,44 @@ describe("GpuLightPool", () => {
     expect(pool.lightmap.map((l) => l.light)).toEqual([dynamic]);
   });
 
+  it("blends the first game's room lights over a second, times their multiplier", () => {
+    const pool = new GpuLightPool();
+    const bolt = { ...light(1, { dynamicType: 1, isFading: true }), multiplier: 2 };
+    pool.update([bolt], origin, 0.25);
+    expect(pool.lightmap[0].r).toBeCloseTo(0.5);
+    pool.update([bolt], origin, 0.25);
+    expect(pool.lightmap[0].r).toBeCloseTo(1);
+    // More than three of them all shine.
+    pool.update([bolt, ...[2, 3, 4].map((x) => light(x, { dynamicType: 1 }))], origin, 0.1);
+    expect(pool.lightmap).toHaveLength(4);
+  });
+
+  it("switches the second game's room lights, three at most, without the multiplier", () => {
+    const pool = new GpuLightPool();
+    pool.switchesRoomLights = true;
+    pool.reach = 50;
+    const bolt = { ...light(1, { dynamicType: 1, isFading: true }), multiplier: 2 };
+    pool.update([bolt], origin, 0.25);
+    expect(pool.lightmap[0].r).toBe(1);
+    // Out of view it stays at full until its second is up.
+    pool.update([bolt], origin, 1);
+    pool.update([bolt], { x: 100, y: 0, z: 0 }, 0.5);
+    expect(pool.lightmap[0].r).toBe(1);
+    pool.update([bolt], { x: 100, y: 0, z: 0 }, 0.6);
+    expect(pool.lightmap).toEqual([]);
+    pool.update([1, 2, 3, 4].map((x) => light(x, { dynamicType: 1 })), origin, 0.1);
+    expect(pool.lightmap).toHaveLength(3);
+  });
+
+  it("makes room for a steady light by dropping one that is fading out", () => {
+    OdysseyLightSettings.maxDynamicLights = 1;
+    const pool = new GpuLightPool();
+    const old = light(1, { dynamicType: 1, isFading: true }), steady = light(2, { dynamicType: 1, priority: -1 });
+    pool.update([old], origin, 1);
+    pool.update([old, steady], origin, 0.1);
+    expect(pool.lightmap.map((l) => l.light)).toEqual([steady]);
+  });
+
   it("picks the first non-ambient dynamic light of the top lights as the bump light", () => {
     const pool = new GpuLightPool();
     const ambient = light(1, { dynamicType: 1, isAmbient: true });
@@ -116,7 +157,13 @@ describe("scene light sets in the shaders", () => {
     const room = composer.compose(odysseyStaticSource, { ...base, USE_LIGHTING: true, USE_ROOM_LIGHTS: true });
     expect(room).toContain("light_set_irradiance(frame.sceneLights.x, frame.sceneLights.y");
     expect(room).not.toContain("object_light_irradiance(object,");
-    const bumped = composer.compose(odysseyStaticSource, { ...base, USE_LIGHTING: true, USE_BUMPMAP: true });
+    const bumped = composer.compose(odysseyStaticSource, { ...base, USE_LIGHTING: true, USE_BUMPMAP: true, BUMPED: true });
+    // The bump light shades through the bump map, the object's others on the plain normal.
+    expect(bumped).toContain("object_light_irradiance_besides(object, frame.bumpLights.x, frame.bumpLights.y, input.worldPosition, flatNormal)");
+    // Lightmapped parts add their own glow; the first game limits the sum to white.
+    expect(lightmap).toMatch(/clamp\(surface_emission\(material\) \+ light_set_irradiance/);
+    expect(lightmap).toContain("max(irradiance + glow");
+    expect(composer.compose(odysseyStaticSource, { ...base, USE_LIGHTMAP: true, USE_LIGHTMAP_CLAMP: true })).toContain("clamp(irradiance + glow");
     expect(bumped).toContain("light_set_irradiance(frame.bumpLights.x, frame.bumpLights.y");
     const object = composer.compose(odysseyStaticSource, { ...base, USE_LIGHTING: true });
     expect(object).toContain("object_light_irradiance(object,");

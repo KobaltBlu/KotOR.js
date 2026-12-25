@@ -1,6 +1,8 @@
 import { Vector3 } from "@math";
 import {
   compareOdysseyLights,
+  ODYSSEY_LIGHT_FADE_RATE,
+  ODYSSEY_ROOM_LIGHT_FADE_RATE,
   odysseyDynamicRank,
   odysseyEffectivePriority,
   odysseyFadeInit,
@@ -21,6 +23,8 @@ export interface PoolLight {
   readonly isAmbient: boolean;
   readonly dynamicType: number;
   readonly isFading: boolean;
+  /** Brightness factor; the first game applies it on room surfaces. */
+  readonly multiplier?: number;
   getWorldPosition(out: Vector3): Vector3;
 }
 
@@ -39,7 +43,7 @@ interface LightState {
   /** First-seen ordinal: the sort's last tie-break. */
   order: number;
   position: Vector3;
-  /** Horizontal distance to the focus over the radius (<= 1 is in reach). */
+  /** Horizontal distance to the focus over the radius: the nearer, the better. */
   score: number;
   /** Fade in the room pool (0–1). */
   fade: number;
@@ -59,17 +63,18 @@ function isBlack(light: PoolLight): boolean {
  * in dialog), as the game picks them for surfaces that don't take an
  * object's nearest lights:
  *
- * - every light within reach of the focus (horizontal distance over radius
- *   <= 1, not black) is sorted by priority, dynamic type, score and age;
- * - the first `maxDynamicLights` fade in (and the rest fade out) at one unit
- *   per second; a fading light starts from 0, others at full;
- * - the dynamic-only lights (dynamic type 1) fade the same way in their own
- *   pool, for lightmapped surfaces;
+ * - every light near enough to be seen (not black) is sorted by priority,
+ *   dynamic type, score (horizontal distance over radius) and age; the focus
+ *   need not stand inside a light's radius;
+ * - the first `maxDynamicLights` fade in and the rest fade out; a fading
+ *   light starts from 0, others at full;
+ * - the dynamic-only lights (dynamic type 1) fade over a second in their own
+ *   pool, for room surfaces. The first game blends them there, times their
+ *   multiplier; the second shows them at full until they leave the pool;
  * - the first non-ambient dynamic light among the top three is the bump light.
  *
- * Each frame it yields three sets of at most three lights: `room` (lit room
- * surfaces), `lightmap` (lightmapped surfaces, over the bake) and `bump`
- * (height-bumped surfaces).
+ * Each frame it yields three sets: `room` (lit room surfaces), `lightmap`
+ * (room surfaces, over the bake) and `bump` (bumped surfaces).
  */
 export class GpuLightPool {
   /** Room/global pool: the faded top lights, sorted. */
@@ -84,6 +89,10 @@ export class GpuLightPool {
   readonly bump: PooledLight[] = [];
 
   readonly focus = new Vector3();
+  /** Room surfaces show the pool's lights at full strength, three at most (the second game). */
+  switchesRoomLights = false;
+  /** Lights whose radius ends farther than this from the focus are out of view. */
+  reach = Number.POSITIVE_INFINITY;
   private readonly states = new WeakMap<PoolLight, LightState>();
   private nextOrder = 0;
   private readonly registered = new Set<PoolLight>();
@@ -132,7 +141,8 @@ export class GpuLightPool {
       key.illuminationScore = state.score;
       key.colorIsBlack = isBlack(light);
       key.registrationOrder = state.order;
-      if (light.radius > 0 && !key.colorIsBlack && state.score <= 1) candidates.push(light);
+      const seen = this.reach === Number.POSITIVE_INFINITY || state.position.distanceTo(this.focus) - light.radius <= this.reach;
+      if (light.radius > 0 && !key.colorIsBlack && seen) candidates.push(light);
     }
     candidates.sort(this.sortLights);
     const max = OdysseyLightSettings.poolLimit(candidates.length);
@@ -177,20 +187,29 @@ export class GpuLightPool {
     const wanted = new Map<PoolLight, number>();
     desired.forEach((light, index) => wanted.set(light, index));
     const next: PoolLight[] = [];
+    const rate = channel === FadeChannel.Secondary ? ODYSSEY_ROOM_LIGHT_FADE_RATE : ODYSSEY_LIGHT_FADE_RATE;
     for (const light of bound) {
       const index = wanted.get(light);
       if (index === undefined && !this.registered.has(light)) continue;
       const target = index !== undefined && index < max ? 1 : 0;
-      this.write(light, channel, odysseyFadeStep(this.read(light, channel), target, delta));
+      this.write(light, channel, odysseyFadeStep(this.read(light, channel), target, delta, rate));
       if (target === 1 || this.read(light, channel) > 0) next.push(light);
     }
     const shown = new Set(next);
+    // A steady light doesn't wait for one that is fading out: that one makes room.
+    let steady = 0;
+    for (let i = 0; i < desired.length && i < max; i++) if (!desired[i].isFading && !shown.has(desired[i])) steady++;
+    for (let i = next.length - 1; i >= 0 && next.length + steady > max; i--) {
+      if (wanted.has(next[i]) && wanted.get(next[i])! < max) continue;
+      shown.delete(next[i]);
+      next.splice(i, 1);
+    }
     for (let i = 0; i < desired.length && i < max; i++) {
       if (next.length >= max) break;
       const light = desired[i];
       if (shown.has(light)) continue;
       this.write(light, channel, odysseyFadeInit(!!light.isFading));
-      this.write(light, channel, odysseyFadeStep(this.read(light, channel), 1, delta));
+      this.write(light, channel, odysseyFadeStep(this.read(light, channel), 1, delta, rate));
       next.push(light);
       shown.add(light);
     }
@@ -198,16 +217,20 @@ export class GpuLightPool {
     return next;
   }
 
-  /** The top lights a surface shades with (three per model, or the Light Count option's limit), colour times the pool's fade. */
+  /**
+   * The top lights a surface shades with (three, or the Light Count option's
+   * limit; the first game's room surfaces take the whole pool), in the colour they shade with.
+   */
   private fill(out: PooledLight[], lights: readonly PoolLight[], channel: FadeChannel): void {
     out.length = 0;
     const perObject = OdysseyLightSettings.maxLightsPerObject;
     const slots = Number.isFinite(perObject) ? odysseyModelLightSlots(perObject, false) : lights.length;
-    const count = Math.min(lights.length, slots);
+    const room = channel === FadeChannel.Secondary;
+    const count = room && !this.switchesRoomLights ? lights.length : Math.min(lights.length, slots);
     for (let i = 0; i < count; i++) {
       const light = lights[i];
       const state = this.state(light);
-      const fade = channel === FadeChannel.Secondary ? state.dynamicFade : state.fade;
+      const fade = !room ? state.fade : this.switchesRoomLights ? 1 : state.dynamicFade * (light.multiplier ?? 1);
       out.push({ light, position: state.position, r: light.color.r * fade, g: light.color.g * fade, b: light.color.b * fade, ambient: light.isAmbient });
     }
   }

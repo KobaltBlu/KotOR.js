@@ -48,6 +48,36 @@ export function animatedRoomNodes(model: Pick<OdysseyModel, 'rootNode' | 'animat
   return animated;
 }
 
+/**
+ * The nodes of a room that stand in it as an object of their own: everything
+ * under the node named after the room with an "a" on the end. Both games light
+ * them like any object, by the area's ambient light, its sun and the nearest
+ * lights, not like the room's walls.
+ */
+export function roomObjectNodes(model: Pick<OdysseyModel, 'rootNode'>, roomName: string): Set<OdysseyModelNode> {
+  const objectName = `${roomName}a`.toLowerCase();
+  const nodes = new Set<OdysseyModelNode>();
+  const visit = (node: OdysseyModelNode, inside: boolean): void => {
+    const within = inside || (node.name ?? '').toLowerCase() === objectName;
+    if (within) nodes.add(node);
+    for (const child of node.children ?? []) visit(child, within);
+  };
+  if (model.rootNode) visit(model.rootNode, false);
+  return nodes;
+}
+
+/** Lowercased names of a room's lights among its animated nodes. */
+export function animatedRoomLights(model: Pick<OdysseyModel, 'rootNode'>, animated: ReadonlySet<string>): Set<string> {
+  const lights = new Set<string>();
+  const visit = (node: OdysseyModelNode): void => {
+    const name = (node.name ?? '').toLowerCase();
+    if ((node.nodeType & OdysseyModelNodeType.Light) !== 0 && animated.has(name)) lights.add(name);
+    for (const child of node.children ?? []) visit(child);
+  };
+  if (model.rootNode) visit(model.rootNode);
+  return lights;
+}
+
 /** Whether a room model has emitters (they simulate on a live room model). */
 export function roomHasEmitters(model: Pick<OdysseyModel, 'rootNode'>): boolean {
   const visit = (node: OdysseyModelNode): boolean =>

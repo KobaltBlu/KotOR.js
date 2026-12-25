@@ -122,7 +122,7 @@ describe("static vertex lighting", () => {
   it("shades meshes no static light reaches with the dynamic-only lights alone", () => {
     const composer = createShaderComposer();
     const source = composer.compose(odysseyStaticSource, { USE_NORMAL: true, USE_UV: true, USE_DYNAMIC_ONLY_LIGHTS: true, USE_ENVMAP: true });
-    expect(source).toContain("rgb = rgb * clamp(light_set_irradiance(frame.sceneLights.z, frame.sceneLights.w");
+    expect(source).toContain("rgb = rgb * clamp(surface_emission(material) + light_set_irradiance(frame.sceneLights.z, frame.sceneLights.w");
     expect(source).not.toContain("frame.ambientColor");
   });
 });

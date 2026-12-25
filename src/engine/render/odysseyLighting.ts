@@ -99,8 +99,8 @@ export function odysseyPointAttenuation(distance: number, radius: number): numbe
 }
 
 /**
- * Horizontal (XY) distance / radius score used by PrioritizeLights.
- * Lower is better; values > 1 are typically excluded from illumination list.
+ * Horizontal (XY) distance / radius score that ranks lights: lower is better.
+ * Lights scoring above 1 can't be picked for a single object.
  */
 export function odysseyIlluminationScore(
   lightX: number,
@@ -126,16 +126,18 @@ export function odysseyFadeInit(fadingLight: boolean): number {
   return fadingLight ? 0 : 1;
 }
 
-/** Pool light fade rate: a full fade in or out takes a third of a second. */
+/** Fade rate of a light on one object: a full fade in or out takes a third of a second. */
 export const ODYSSEY_LIGHT_FADE_RATE = 3;
+/** Fade rate of a light on room surfaces: a full fade takes a second. */
+export const ODYSSEY_ROOM_LIGHT_FADE_RATE = 1;
 
 /**
- * light fade pass continuous fade: ±3·deltaT toward target, clamped to
+ * light fade pass continuous fade: ±rate·deltaT toward target, clamped to
  * [0, 1]. fadingLightFlag only affects the initial value via
  * `odysseyFadeInit` — in/out while bound always uses this rate.
  */
-export function odysseyFadeStep(current: number, target: number, delta: number): number {
-  const dt = Math.max(0, delta) * ODYSSEY_LIGHT_FADE_RATE;
+export function odysseyFadeStep(current: number, target: number, delta: number, rate = ODYSSEY_LIGHT_FADE_RATE): number {
+  const dt = Math.max(0, delta) * rate;
   if(target > current){
     return Math.min(1, current + dt);
   }

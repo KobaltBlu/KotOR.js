@@ -1,4 +1,6 @@
 import { Matrix4, Vector3 } from "@math";
+import { GameEngineType } from "@core/enums/engine/GameEngineType";
+import { ApplicationProfile } from "@core/utility/ApplicationProfile";
 import { GPUCamera, GPUContext, Renderer, Scene, Texture, TextureUsage } from "@gpu";
 import { createShaderComposer } from "@gpu/shaders";
 import type { Node } from "@gpu/scene/Node";
@@ -282,7 +284,7 @@ export class GpuGUI3DView {
   }
 
   /**
-   * Every model's own lights, each model lit by the nearest; and the
+   * Every model's own lights, each model lit by the best that reach it; and the
    * prioritized, faded scene sets around the focus for surfaces that shade
    * with them (height-bumped, lightmapped, static).
    */
@@ -315,6 +317,7 @@ export class GpuGUI3DView {
       for (const attachment of model.attachments) for (const light of attachment.lights) poolLights.push(light);
     }
     const pool = this.lightPool;
+    pool.switchesRoomLights = ApplicationProfile.GameKey === GameEngineType.TSL;
     pool.update(poolLights, focus, delta);
     const sets = this.renderer.environment.sceneLights;
     stagePooledLights(buffer, pool.room, sets.global);
