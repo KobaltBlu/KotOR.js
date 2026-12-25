@@ -158,7 +158,7 @@ export const TabQuickStart = memo(function TabQuickStart(props: BaseTabProps) {
           {listed.length > 0 ? (
             <ul className="recent-items-list">
               {listed.map((project, index) => {
-                const name = project.name || project.getDisplayName();
+                const name = project.virtual ? project.name || project.getDisplayName() : project.getDisplayName();
                 const removeLabel = project.virtual ? `Delete ${name}` : `Remove ${name} from this list`;
                 return (
                   <li key={`${project.virtual ? "browser" : "folder"}:${project.getIdentifier() ?? index}`} className="recent-item">
