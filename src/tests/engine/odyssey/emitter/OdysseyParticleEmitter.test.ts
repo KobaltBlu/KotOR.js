@@ -6,7 +6,7 @@ import {
   PARTICLE_VELOCITY, SIM_BOUNCE, SIM_INHERIT, SIM_POINT_WIND, SIM_WEATHER, SIM_P2P_BEZIER, SIM_P2P_GRAVITY, SIM_ROTATE_INHERIT, SIM_SINGLE,
 } from "@engine/odyssey/emitter/OdysseyParticleEmitter";
 import { MAX_POINT_WINDS, packPointWinds, POINT_WIND_FLOATS } from "@engine/render/gpu/GpuPointWind";
-import { chunkResRef, EMITTER_HEADER_FLOATS, EMITTER_HEADER_SPARE, packEmitterHeader, packSimParams, particleRenderMode } from "@engine/render/gpu/GpuParticles";
+import { chunkResRef, EMITTER_HEADER_FLOATS, packEmitterHeader, packSimParams, particleRenderMode } from "@engine/render/gpu/GpuParticles";
 
 const controller = (type: number, value: number | [number, number, number]) => [type, {
   type,
@@ -69,7 +69,6 @@ describe("OdysseyParticleEmitter", () => {
       const e = new OdysseyParticleEmitter(emitterNode({ renderMode }));
       e.tick(1 / 60, turned);
       const header = packEmitterHeader(e, new Float32Array(EMITTER_HEADER_FLOATS).fill(7), { quads });
-      expect(header[EMITTER_HEADER_SPARE]).toBe(0);
       expect(header[39]).toBe(particleRenderMode(renderMode));
       return header[32];
     };

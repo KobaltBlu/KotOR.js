@@ -8,6 +8,7 @@
  * owning model's alpha fades every particle; frame-blended emitters draw four
  * extra additive passes over the neighbouring sheet frames.
  */
+import { ParticleStore } from "@engine/render/gpu/ParticleStore";
 import { describe, expect, it } from "@jest/globals";
 import { Matrix4, Quaternion, Vector3 } from "@math";
 import { createShaderComposer, Material } from "@gpu";
@@ -44,21 +45,21 @@ function fakeSystem() {
   const system = {
     device: {
       queue: {
-        writeBuffer: (_buffer: unknown, offset: number, data: Float32Array) => {
-          if (offset === 0 && data.length === EMITTER_HEADER_FLOATS) headers.push(Float32Array.from(data));
+        writeBuffer: (_buffer: unknown, _offset: number, data: Float32Array) => {
+          if (data.length === EMITTER_HEADER_FLOATS) headers.push(Float32Array.from(data));
         },
         submit: () => {},
       },
       createBuffer: () => ({ destroy() {} }),
       createCommandEncoder: () => ({ copyBufferToBuffer() {}, finish: () => ({}) }),
     },
-    createBindGroup: () => ({}),
     quad: createParticleQuad(),
     emitters: new Set(),
     ribbons: new Set(),
     environment: {},
     collision: { loaded: false },
   };
+  (system as any).store = new ParticleStore(system.device as any, () => {});
   return { system: system as any, headers };
 }
 

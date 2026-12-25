@@ -137,18 +137,7 @@ export class GpuTemporalAA implements PostEffect, TwoViews {
     const [a, b] = this.histories!;
     const history = this.read === 0 ? a : b;
     const next = this.read === 0 ? b : a;
-    const group = this.device.createBindGroup({
-      label: 'temporal-aa',
-      layout: this.groupLayout,
-      entries: [
-        { binding: 0, resource: this.current!.createView() },
-        { binding: 1, resource: history.createView() },
-        { binding: 2, resource: target.depth.createView() },
-        { binding: 3, resource: this.sampler },
-        { binding: 4, resource: { buffer: this.uniforms } },
-        { binding: 5, resource: (target.motion ?? this.noMotion).createView() },
-      ],
-    });
+    const group = this.group(this.current!, history, target.depth, target.motion ?? this.noMotion);
     const pass = encoder.beginRenderPass({
       label: 'temporal-aa',
       colorAttachments: [
@@ -174,6 +163,33 @@ export class GpuTemporalAA implements PostEffect, TwoViews {
     this.views.release();
     this.uniforms.destroy();
     this.noMotion.dispose();
+    this.groups.length = 0;
+  }
+
+  /** Two per camera come back in turn: each history texture is read every other frame. */
+  private readonly groups: { textures: readonly Texture[]; bound: GPUBindGroup }[] = [];
+
+  private group(...textures: [Texture, Texture, Texture, Texture]): GPUBindGroup {
+    const [current, history, depth, motion] = textures;
+    for (const { textures: held, bound } of this.groups) {
+      if (held[0] === current && held[1] === history && held[2] === depth && held[3] === motion) return bound;
+    }
+    const bound = this.device.createBindGroup({
+      label: 'temporal-aa',
+      layout: this.groupLayout,
+      entries: [
+        { binding: 0, resource: current.createView() },
+        { binding: 1, resource: history.createView() },
+        { binding: 2, resource: depth.createView() },
+        { binding: 3, resource: this.sampler },
+        { binding: 4, resource: { buffer: this.uniforms } },
+        { binding: 5, resource: motion.createView() },
+      ],
+    });
+    // Those of textures replaced since (a resize) drop out.
+    if (this.groups.length >= 4) this.groups.shift();
+    this.groups.push({ textures, bound });
+    return bound;
   }
 
   private ensureTargets(width: number, height: number, format: GPUTextureFormat): void {

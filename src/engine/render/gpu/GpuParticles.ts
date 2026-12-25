@@ -1,5 +1,5 @@
 import { Sphere, Vector3, type Matrix4 } from "@math";
-import { BufferUsage, Geometry, Instances, Material, Mesh, ShaderStage, type ComputeJob, type MaterialTexture, type ShaderComposer, type ShaderLibrary } from "@gpu";
+import { BufferUsage, Geometry, Instances, Material, Mesh, ShaderStage, WordBuffer, type ComputeJob, type MaterialTexture, type ShaderComposer, type ShaderLibrary } from "@gpu";
 import {
   OdysseyParticleEmitter, PARTICLE_FLOATS, type EmitterEnvironment,
 } from "@engine/odyssey/emitter/OdysseyParticleEmitter";
@@ -14,6 +14,7 @@ import { GpuPointWind, type PointWindSource } from "@engine/render/gpu/GpuPointW
 import softParticlesSource from "@engine/render/gpu/shaders/softParticles.wgsl";
 import { OdysseyRibbonEmitter, RIBBON_SAMPLE_FLOATS } from "@engine/odyssey/emitter/OdysseyRibbonEmitter";
 import { GpuWalkmeshCollision } from "@engine/render/gpu/GpuWalkmeshCollision";
+import { ParticleStore, type ParticleRange } from "@engine/render/gpu/ParticleStore";
 
 export const ODYSSEY_PARTICLE_SHADER = 'odyssey-particle';
 export const ODYSSEY_RIBBON_SHADER = 'odyssey-ribbon';
@@ -22,13 +23,13 @@ export const ODYSSEY_CHUNK_SHADER = 'odyssey-chunk';
 /** Floats in the emitter header at the front of each particle buffer (EmitterParams). */
 export const EMITTER_HEADER_FLOATS = 48;
 const HEADER_BYTES = EMITTER_HEADER_FLOATS * 4;
-/** A header float that is always 0 (see packEmitterHeader). */
-export const EMITTER_HEADER_SPARE = 43;
 const PARTICLE_BYTES = PARTICLE_FLOATS * 4;
 const SIM_FLOATS = 36;
 /** Emitter steps a system's buffer starts with room for. */
 const INITIAL_STEPS = 32;
 const WORKGROUP = 64;
+/** One workgroup's task: its step, first slot in the store, slots to step, unused. */
+const TASK_WORDS = 4;
 
 /** World units a soft (scene depth) emitter fades over near geometry. */
 export const SOFT_PARTICLE_DISTANCE = 0.5;
@@ -262,7 +263,7 @@ export interface ParticleEnvironment extends EmitterEnvironment {
 }
 
 /**
- * Simulates every live emitter's particles in one compute pass per frame
+ * Simulates every live emitter's particles in one dispatch per frame
  * (a renderer compute job). Emitters register themselves while they draw.
  */
 export class GpuParticleSystem implements ComputeJob {
@@ -278,20 +279,22 @@ export class GpuParticleSystem implements ComputeJob {
   private readonly layout: GPUBindGroupLayout;
   private readonly pipeline: GPUComputePipeline;
   readonly quad: Geometry;
-  /** This frame's SimParams, one aligned slot per stepped emitter: uploaded with one write. */
-  private steps: GPUBuffer | null = null;
-  private stepData = new Float32Array(0);
-  private readonly stepStride: number;
-  private readonly stepping: GpuEmitter[] = [];
-  private readonly stepCounts: number[] = [];
+  /** Every GpuEmitter's header and particles. */
+  readonly store: ParticleStore;
+  /** This frame's SimParams, one per stepped emitter. */
+  private readonly steps: WordBuffer;
+  /** This frame's workgroups; they rarely differ from the last frame's. */
+  private readonly tasks: WordBuffer;
+  private group: { steps: GPUBuffer; tasks: GPUBuffer; particles: GPUBuffer; bound: GPUBindGroup } | null = null;
 
   constructor(readonly device: GPUDevice, composer: ShaderComposer) {
     const module = device.createShaderModule({ label: 'odyssey-particle-sim', code: composer.compose(odysseyParticleSimSource, {}) });
     this.layout = device.createBindGroupLayout({
       label: 'odyssey-particle-sim',
       entries: [
-        { binding: 0, visibility: ShaderStage.COMPUTE, buffer: { type: 'uniform', hasDynamicOffset: true, minBindingSize: SIM_FLOATS * 4 } },
-        { binding: 1, visibility: ShaderStage.COMPUTE, buffer: { type: 'storage' } },
+        { binding: 0, visibility: ShaderStage.COMPUTE, buffer: { type: 'read-only-storage' } },
+        { binding: 1, visibility: ShaderStage.COMPUTE, buffer: { type: 'read-only-storage' } },
+        { binding: 2, visibility: ShaderStage.COMPUTE, buffer: { type: 'storage' } },
       ],
     });
     this.collision = new GpuWalkmeshCollision(device);
@@ -302,17 +305,9 @@ export class GpuParticleSystem implements ComputeJob {
       compute: { module, entryPoint: 'cs_main' },
     });
     this.quad = createParticleQuad();
-    const align = device.limits.minUniformBufferOffsetAlignment;
-    this.stepStride = Math.ceil((SIM_FLOATS * 4) / align) * align;
-  }
-
-  /** One emitter's particles with a step buffer: bound at the emitter's slot in it. */
-  createBindGroup(steps: GPUBuffer, particles: GPUBuffer): GPUBindGroup {
-    return this.device.createBindGroup({
-      label: 'odyssey-particle-sim',
-      layout: this.layout,
-      entries: [{ binding: 0, resource: { buffer: steps, size: SIM_FLOATS * 4 } }, { binding: 1, resource: { buffer: particles } }],
-    });
+    this.store = new ParticleStore(device, () => { for (const emitter of this.emitters) emitter.bindInstances(); });
+    this.steps = new WordBuffer(device, 'emitter-steps', INITIAL_STEPS * SIM_FLOATS);
+    this.tasks = new WordBuffer(device, 'emitter-tasks', INITIAL_STEPS * TASK_WORDS);
   }
 
   /** This frame's gusts; call before ticking emitters. */
@@ -325,50 +320,55 @@ export class GpuParticleSystem implements ComputeJob {
   disposeAll(): void {
     for (const emitter of [...this.emitters]) emitter.dispose();
     for (const ribbon of [...this.ribbons]) ribbon.dispose();
-    this.steps?.destroy();
-    this.steps = null;
+    this.store.dispose();
+    this.group = null;
   }
 
   encode(encoder: GPUCommandEncoder, timestampWrites?: (label: string) => GPUComputePassTimestampWrites | undefined): void {
-    const { stepping, stepCounts, stepStride } = this;
-    stepping.length = stepCounts.length = 0;
+    const { steps, tasks } = this;
+    let stepped = 0, groups = 0;
     for (const emitter of this.emitters) {
       const count = emitter.takeStep();
       if (count <= 0) continue;
-      stepping.push(emitter);
-      stepCounts.push(count);
+      steps.reserve((stepped + 1) * SIM_FLOATS);
+      packSimParams(emitter.control, steps.floats, stepped * SIM_FLOATS);
+      tasks.reserve((groups + Math.ceil(count / WORKGROUP)) * TASK_WORDS);
+      for (let slot = 0; slot < count; slot += WORKGROUP) {
+        const at = groups++ * TASK_WORDS;
+        tasks.put(at, stepped);
+        tasks.put(at + 1, emitter.firstRecord + slot);
+        tasks.put(at + 2, Math.min(WORKGROUP, count - slot));
+      }
+      stepped++;
     }
-    if (stepping.length === 0) return;
-    const steps = this.stepBuffer(stepping.length);
-    const floats = stepStride / 4;
-    for (let i = 0; i < stepping.length; i++) packSimParams(stepping[i].control, this.stepData, i * floats);
-    this.device.queue.writeBuffer(steps, 0, this.stepData, 0, (stepping.length - 1) * floats + SIM_FLOATS);
-    // The last frame drew these buffers. Written to here, they are all ready for
-    // the steps at once; else each step would wait for the one before it to end.
-    for (let i = 0; i < stepping.length; i++) stepping[i].touch(encoder);
+    if (stepped === 0) return;
+    steps.upload(stepped * SIM_FLOATS, true);
+    tasks.upload(groups * TASK_WORDS);
     const pass = encoder.beginComputePass({ label: 'odyssey-particles', timestampWrites: timestampWrites?.('particles') });
     pass.setPipeline(this.pipeline);
+    pass.setBindGroup(0, this.simGroup());
     pass.setBindGroup(1, this.collision.group);
     pass.setBindGroup(2, this.pointWind.group);
-    for (let i = 0; i < stepping.length; i++) {
-      pass.setBindGroup(0, stepping[i].simGroup(steps), [i * stepStride]);
-      pass.dispatchWorkgroups(Math.ceil(stepCounts[i] / WORKGROUP));
-    }
+    pass.dispatchWorkgroups(groups);
     pass.end();
-    // Hold no emitter past its disposal.
-    stepping.length = 0;
   }
 
-  /** The step buffer, with room for `count` emitters. */
-  private stepBuffer(count: number): GPUBuffer {
-    const bytes = count * this.stepStride;
-    if (this.steps && this.steps.size >= bytes) return this.steps;
-    let size = INITIAL_STEPS * this.stepStride;
-    while (size < bytes) size *= 2;
-    this.steps?.destroy();
-    this.steps = this.device.createBuffer({ label: 'emitter-steps', size, usage: BufferUsage.UNIFORM | BufferUsage.COPY_DST });
-    this.stepData = new Float32Array(size / 4);
-    return this.steps;
+  /** Every emitter's particles with the step and task buffers, made anew when one of the three was replaced. */
+  private simGroup(): GPUBindGroup {
+    const steps = this.steps.buffer.handle, tasks = this.tasks.buffer.handle, particles = this.store.buffer;
+    const held = this.group;
+    if (held !== null && held.steps === steps && held.tasks === tasks && held.particles === particles) return held.bound;
+    const bound = this.device.createBindGroup({
+      label: 'odyssey-particle-sim',
+      layout: this.layout,
+      entries: [
+        { binding: 0, resource: { buffer: steps } },
+        { binding: 1, resource: { buffer: tasks } },
+        { binding: 2, resource: { buffer: particles } },
+      ],
+    });
+    this.group = { steps, tasks, particles, bound };
+    return bound;
   }
 }
 
@@ -384,8 +384,8 @@ export function createParticleQuad(): Geometry {
 
 /**
  * An MDL emitter on the GPU: its OdysseyParticleEmitter decides births and
- * lifetimes; the particle records live in a storage buffer (EmitterParams
- * header first) that the system's compute pass moves and the mesh draws,
+ * lifetimes; the particle records live in its range of the system's store
+ * (EmitterParams header first) that the compute pass moves and the mesh draws,
  * one instance per slot.
  */
 export class GpuEmitter implements GpuEmitterHandle {
@@ -396,20 +396,17 @@ export class GpuEmitter implements GpuEmitterHandle {
   readonly framePasses: Mesh[] = [];
   /** Punch-through alpha reference, set once the texture loads. */
   private alphaRef = 0;
-  private buffer: GPUBuffer;
-  /** Its particles bound with the system's step buffer, for the pair it was made for. */
-  private group: { steps: GPUBuffer; particles: GPUBuffer; bound: GPUBindGroup } | null = null;
-  private capacity: number;
+  private range: ParticleRange;
   private readonly header = new Float32Array(EMITTER_HEADER_FLOATS);
   private readonly headerDraw: EmitterHeaderDraw;
   private pendingCount = 0;
   private ticked = false;
+  private disposed = false;
   private objectAlpha = 1;
 
   constructor(private readonly system: GpuParticleSystem, node: OdysseyModelNodeEmitter, textures: GpuTextureCache, pending: Promise<void>[], options: EmitterDrawOptions = {}) {
     this.control = new OdysseyParticleEmitter(node);
-    this.capacity = this.control.capacity;
-    this.buffer = this.createBuffer(this.capacity);
+    this.range = system.store.allocate(this.control.capacity);
 
     const chunk = chunkResRef(node);
     this.headerDraw = { quads: !chunk };
@@ -440,7 +437,7 @@ export class GpuEmitter implements GpuEmitterHandle {
     mesh.name = name;
     mesh.renderOrder = this.control.node.renderOrder || 0;
     mesh.placesItself = true;
-    const instances = Instances.fromBuffer(this.buffer, this.capacity, PARTICLE_FLOATS);
+    const instances = Instances.fromBuffer(this.system.store.buffer, this.range.capacity, PARTICLE_FLOATS, this.range);
     instances.count = 0;
     // Particles live in world space: never cull the emitter by its node's bounds.
     instances.boundingSphere = new Sphere(new Vector3(), 1e9);
@@ -460,6 +457,7 @@ export class GpuEmitter implements GpuEmitterHandle {
 
   /** Tick the emitter at its node's world matrix and queue its records and step. */
   update(delta: number, matrixWorld: Matrix4, rootZ?: number, target?: Matrix4 | null, objectAlpha = 1): void {
+    if (this.disposed) return;
     const sortCenter = (this.mesh.sortCenter ??= new Vector3()).setFromMatrixPosition(matrixWorld);
     for (const pass of this.framePasses) {
       pass.sortCenter = sortCenter;
@@ -473,8 +471,8 @@ export class GpuEmitter implements GpuEmitterHandle {
       this.objectAlpha = objectAlpha;
       // A fade changes only the header, which a paused emitter still rewrites.
       if (this.ticked) {
-        this.system.device.queue.writeBuffer(this.buffer, 0, this.packHeader());
-        this.headerBuffer = null;
+        this.writeHeader(this.system.device.queue, this.packHeader());
+        this.headerSent = false;
       }
     }
     // Paused: no births, no ageing and no simulation step; the records stand.
@@ -492,7 +490,7 @@ export class GpuEmitter implements GpuEmitterHandle {
     control.tick(delta, matrixWorld, told);
     const blast = control.takeBlast();
     if (blast) env.onBlast?.(control.step.position, blast.radius, blast.length);
-    if (control.capacity > this.capacity) this.grow(control.capacity);
+    if (control.capacity > this.range.capacity) this.grow(control.capacity);
     this.pendingCount = control.highWater;
     const count = control.drawable ? control.highWater : 0;
     this.mesh.instances!.count = count;
@@ -502,32 +500,35 @@ export class GpuEmitter implements GpuEmitterHandle {
     const queue = this.system.device.queue;
     this.writeRecords(queue);
     this.packHeader();
-    if (_headerChanged || this.headerBuffer !== this.buffer) {
-      this.headerBuffer = this.buffer;
-      queue.writeBuffer(this.buffer, 0, this.header);
+    if (_headerChanged || !this.headerSent) {
+      this.headerSent = true;
+      this.writeHeader(queue, this.header);
     }
   }
 
-  /** Its particles bound with the step buffer `steps`. */
-  simGroup(steps: GPUBuffer): GPUBindGroup {
-    if (this.group === null || this.group.steps !== steps || this.group.particles !== this.buffer) {
-      this.group = { steps, particles: this.buffer, bound: this.system.createBindGroup(steps, this.buffer) };
-    }
-    return this.group.bound;
+  /** Its first slot in the store. */
+  get firstRecord(): number {
+    return this.range.first;
   }
 
-  /** The buffer `header` was last uploaded to, as it is: most emitters' stands still. */
-  private headerBuffer: GPUBuffer | null = null;
+  /** Draw from its range of the store's buffer as they are now. */
+  bindInstances(): void {
+    const { store } = this.system;
+    this.mesh.instances!.setBuffer(store.buffer, this.range.capacity, this.range);
+    for (const pass of this.framePasses) pass.instances!.setBuffer(store.buffer, this.range.capacity, this.range);
+  }
+
+  /** Its range holds `header` as it is: most emitters' stands still. */
+  private headerSent = false;
+
+  private writeHeader(queue: GPUQueue, header: Float32Array): void {
+    queue.writeBuffer(this.system.store.buffer, this.range.offset, header);
+  }
 
   private packHeader(): Float32Array {
     this.headerDraw.objectAlpha = this.objectAlpha;
     this.headerDraw.alphaRef = this.alphaRef;
     return packEmitterHeader(this.control, this.header, this.headerDraw);
-  }
-
-  /** Write its buffer on the GPU, changing nothing: a 0 where the header has one. */
-  touch(encoder: GPUCommandEncoder): void {
-    encoder.clearBuffer(this.buffer, EMITTER_HEADER_SPARE * 4, 4);
   }
 
   /** Slots to simulate this frame (0 once taken, until the next update). */
@@ -538,43 +539,35 @@ export class GpuEmitter implements GpuEmitterHandle {
   }
 
   dispose(): void {
+    if (this.disposed) return;
+    this.disposed = true;
     this.system.emitters.delete(this);
-    this.buffer.destroy();
+    this.system.store.free(this.range);
+    // Its range may soon be another emitter's: nothing of it draws or is written from here on.
+    this.mesh.instances!.count = 0;
+    for (const pass of this.framePasses) pass.instances!.count = 0;
   }
 
   /** Write runs of consecutive born slots with one call each. */
   private writeRecords(queue: GPUQueue): void {
     const slots = this.control.writeSlots;
     const data = this.control.writeData;
+    const { buffer } = this.system.store;
+    const base = this.range.offset + HEADER_BYTES;
     let i = 0;
     while (i < slots.length) {
       let j = i + 1;
       while (j < slots.length && slots[j] === slots[j - 1] + 1) j++;
-      queue.writeBuffer(this.buffer, HEADER_BYTES + slots[i] * PARTICLE_BYTES, data, i * PARTICLE_FLOATS, (j - i) * PARTICLE_FLOATS);
+      queue.writeBuffer(buffer, base + slots[i] * PARTICLE_BYTES, data, i * PARTICLE_FLOATS, (j - i) * PARTICLE_FLOATS);
       i = j;
     }
   }
 
-  private createBuffer(capacity: number): GPUBuffer {
-    return this.system.device.createBuffer({
-      label: `emitter:${this.control.node.name}`,
-      size: HEADER_BYTES + Math.max(1, capacity) * PARTICLE_BYTES,
-      usage: BufferUsage.STORAGE | BufferUsage.COPY_DST | BufferUsage.COPY_SRC,
-    });
-  }
-
-  /** Move the live records into a larger buffer. */
+  /** Move the live records into a larger range. */
   private grow(capacity: number): void {
-    const device = this.system.device;
-    const next = this.createBuffer(capacity);
-    const encoder = device.createCommandEncoder({ label: 'emitter-grow' });
-    encoder.copyBufferToBuffer(this.buffer, 0, next, 0, HEADER_BYTES + this.capacity * PARTICLE_BYTES);
-    device.queue.submit([encoder.finish()]);
-    this.buffer.destroy();
-    this.buffer = next;
-    this.capacity = capacity;
-    this.mesh.instances!.setBuffer(next, capacity);
-    for (const pass of this.framePasses) pass.instances!.setBuffer(next, capacity);
+    this.range = this.system.store.enlarge(this.range, capacity);
+    this.headerSent = false;
+    this.bindInstances();
   }
 }
 

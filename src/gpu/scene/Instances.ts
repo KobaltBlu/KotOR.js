@@ -1,5 +1,11 @@
 import type { Sphere } from '@math';
 
+/** Bytes of a buffer that instances are read from. */
+export interface InstanceRange {
+  readonly offset: number;
+  readonly size: number;
+}
+
 /**
  * Per-instance data for an instanced mesh: `stride` floats per instance in a
  * storage buffer the shader reads at bind group 1 binding 1, indexed by
@@ -37,12 +43,15 @@ export class Instances {
    * its u32 1, the GPU's count.
    */
   indirect: GPUBuffer | null = null;
+  /** The part of `buffer` the shader sees (offset a multiple of 256); null for all of it. */
+  range: InstanceRange | null = null;
   private externalCapacity = -1;
 
   /** Instances read from a GPU buffer holding `capacity` records of `stride` floats. */
-  static fromBuffer(buffer: GPUBuffer, capacity: number, stride: number): Instances {
+  static fromBuffer(buffer: GPUBuffer, capacity: number, stride: number, range: InstanceRange | null = null): Instances {
     const instances = new Instances(new Float32Array(0), stride);
     instances.buffer = buffer;
+    instances.range = range;
     instances.externalCapacity = Math.max(0, capacity | 0);
     instances.count = instances.capacity;
     return instances;
@@ -53,9 +62,10 @@ export class Instances {
     this.count = this.capacity;
   }
 
-  /** Point at a new GPU buffer holding `capacity` records (it grew). */
-  setBuffer(buffer: GPUBuffer, capacity: number): void {
+  /** Point at another GPU buffer, or part of one, holding `capacity` records (it grew or moved). */
+  setBuffer(buffer: GPUBuffer, capacity: number, range: InstanceRange | null = null): void {
     this.buffer = buffer;
+    this.range = range;
     this.externalCapacity = Math.max(0, capacity | 0);
     this.version++;
   }

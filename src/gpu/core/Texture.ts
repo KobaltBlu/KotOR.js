@@ -34,6 +34,6 @@ export class Texture {
 }
 
 function viewKey(descriptor: GPUTextureViewDescriptor): string {
-  const entries = Object.entries(descriptor).filter(([, v]) => v !== undefined).sort(([a], [b]) => (a < b ? -1 : 1));
-  return entries.map(([k, v]) => `${k}=${v}`).join(';');
+  const d = descriptor as GPUTextureViewDescriptor & { swizzle?: string };
+  return `${d.dimension}|${d.baseMipLevel}|${d.mipLevelCount}|${d.baseArrayLayer}|${d.arrayLayerCount}|${d.format}|${d.aspect}|${d.usage}|${d.swizzle}|${d.label}`;
 }

@@ -8,7 +8,8 @@
 import { describe, expect, it } from "@jest/globals";
 import { Matrix4, Quaternion, Vector3 } from "@math";
 import { OdysseyModelControllerType } from "@core/enums/odyssey/OdysseyModelControllerType";
-import { EMITTER_HEADER_SPARE, createGpuEmitter, createParticleQuad, GpuEmitter, GpuParticleSystem, GpuRibbonEmitter, packSimParams } from "@engine/render/gpu/GpuParticles";
+import { EMITTER_HEADER_FLOATS, createGpuEmitter, createParticleQuad, GpuEmitter, GpuParticleSystem, GpuRibbonEmitter, packSimParams } from "@engine/render/gpu/GpuParticles";
+import { ParticleStore } from "@engine/render/gpu/ParticleStore";
 
 function emitterNode(extra: Record<string, unknown> = {}, controls: [number, number][] = []) {
   return {
@@ -29,7 +30,6 @@ function fakeSystem() {
       createBuffer: () => ({ destroy() {} }),
       createCommandEncoder: () => ({ copyBufferToBuffer() {}, finish: () => ({}) }),
     },
-    createBindGroup: () => ({}),
     quad: createParticleQuad(),
     emitters: new Set(),
     ribbons: new Set(),
@@ -37,6 +37,7 @@ function fakeSystem() {
     collision: { loaded: false },
   };
   (system.device.queue as any).submit = () => {};
+  (system as any).store = new ParticleStore(system.device as any, () => {});
   return { system: system as any, writes };
 }
 
@@ -101,16 +102,20 @@ describe("GpuEmitter while paused", () => {
 });
 
 describe("GpuParticleSystem.encode", () => {
-  /** A system on a device that keeps what is written and bound. */
+  /** A system on a device that keeps what is written, bound and dispatched. */
   function realSystem() {
-    const uploads: { label: string; data: Float32Array }[] = [];
-    const steps: { offset: number; particles: unknown; groups: number }[] = [];
-    let offset = -1, particles: unknown = null, bindGroups = 0;
+    const uploads: { label: string; offset: number; words: Uint32Array; floats: Float32Array }[] = [];
+    const dispatches: { group: any; groups: number }[] = [];
+    let bindGroups = 0, group: any = null;
     const device: any = {
-      limits: { minUniformBufferOffsetAlignment: 256 },
       queue: {
-        writeBuffer: (buffer: any, _at: number, data: Float32Array, start = 0, size = data.length - start) => uploads.push({ label: buffer.label, data: data.slice(start, start + size) }),
-        submit: () => {},
+        writeBuffer: (buffer: any, offset: number, data: any, start = 0, size?: number) => {
+          const unit = data.BYTES_PER_ELEMENT ?? 1;
+          const from = (data.byteOffset ?? 0) + start * unit;
+          const bytes = (data.buffer ?? data).slice(from, from + (size ?? data.byteLength / unit - start) * unit);
+          uploads.push({ label: buffer.label, offset, words: new Uint32Array(bytes), floats: new Float32Array(bytes) });
+        },
+        submit: () => {}, onSubmittedWorkDone: () => Promise.resolve(),
       },
       createBuffer: (d: any) => ({ ...d, destroy() {} }),
       createBindGroup: (d: any) => { if (d.label === "odyssey-particle-sim") bindGroups++; return d; },
@@ -119,49 +124,140 @@ describe("GpuParticleSystem.encode", () => {
     };
     const pass = {
       setPipeline() {}, end() {},
-      setBindGroup: (i: number, group: any, offsets?: number[]) => { if (i === 0) { offset = offsets![0]; particles = group.entries[1].resource.buffer; } },
-      dispatchWorkgroups: (groups: number) => { steps.push({ offset, particles, groups }); },
+      setBindGroup: (i: number, bound: any) => { if (i === 0) group = bound; },
+      dispatchWorkgroups: (groups: number) => { dispatches.push({ group, groups }); },
     };
-    const passes: unknown[] = [];
-    const cleared: any[] = [];
-    const encoder: any = { beginComputePass: () => { passes.push(1); return pass; }, clearBuffer: (buffer: any, offset: number, size: number) => cleared.push([buffer, offset, size, passes.length]) };
+    const encoder: any = { beginComputePass: () => pass };
     const system = new GpuParticleSystem(device, { compose: () => "" } as any);
-    return { system, encoder, uploads, steps, passes, cleared, bindGroups: () => bindGroups };
+    return { system, encoder, uploads, dispatches, bindGroups: () => bindGroups };
   }
 
-  it("steps every live emitter from its own slot of one upload, and leaves idle ones alone", () => {
-    const { system, encoder, uploads, steps, passes, cleared, bindGroups } = realSystem();
-    const make = (rate: number) => createGpuEmitter(system, emitterNode({}, [
-      [OdysseyModelControllerType.BirthRate, rate], [OdysseyModelControllerType.LifeExp, 5], [OdysseyModelControllerType.Velocity, 1],
-    ]), textures, []) as GpuEmitter;
-    const emitters = [make(40), make(0), ...Array.from({ length: 40 }, () => make(30))];
+  const fountain = (system: GpuParticleSystem, rate: number) => createGpuEmitter(system, emitterNode({}, [
+    [OdysseyModelControllerType.BirthRate, rate], [OdysseyModelControllerType.LifeExp, 5], [OdysseyModelControllerType.Velocity, 1],
+  ]), textures, []) as GpuEmitter;
+
+  it("steps every live emitter in one dispatch, each slot once, and leaves idle ones alone", () => {
+    const { system, encoder, uploads, dispatches, bindGroups } = realSystem();
+    const emitters = [fountain(system, 400), fountain(system, 0), ...Array.from({ length: 40 }, () => fountain(system, 30))];
     const live = emitters.filter((_, i) => i !== 1);
     for (let i = 0; i < 5; i++) { emitters.forEach((e, n) => e.update(0.05, at(n))); system.encode(encoder); }
-    uploads.length = steps.length = passes.length = cleared.length = 0;
+    uploads.length = dispatches.length = 0;
     const made = bindGroups();
     emitters.forEach((e, n) => e.update(0.05, at(n * 3)));
-    expect(uploads.some((u) => u.label === "emitter-steps")).toBe(false);
     system.encode(encoder);
 
-    const sent = uploads.filter((u) => u.label === "emitter-steps");
-    expect(sent).toHaveLength(1);
-    expect(passes).toHaveLength(1);
-    expect(steps).toHaveLength(live.length);
-    // Each stepped buffer is written to before the pass begins, where its header is 0 anyway.
-    expect(cleared).toEqual(steps.map((step) => [step.particles, EMITTER_HEADER_SPARE * 4, 4, 0]));
+    expect(dispatches).toHaveLength(1);
+    const { group, groups } = dispatches[0];
+    expect(group.entries[2].resource.buffer).toBe(system.store.buffer);
+    const steps = uploads.filter((u) => u.label === "emitter-steps");
+    expect(steps).toHaveLength(1);
     live.forEach((emitter, i) => {
-      const { offset, particles } = steps[i];
-      expect(offset % 256).toBe(0);
-      expect(Array.from(sent[0].data.subarray(offset / 4, offset / 4 + 36))).toEqual(Array.from(packSimParams(emitter.control, new Float32Array(36))));
-      expect(particles).toBe(emitter.mesh.instances!.buffer);
+      expect(Array.from(steps[0].floats.subarray(i * 36, i * 36 + 36))).toEqual(Array.from(packSimParams(emitter.control, new Float32Array(36))));
     });
-    expect(new Set(steps.map((s) => s.offset)).size).toBe(live.length);
+    // The tasks name every slot of every emitter once, in the emitter's own range.
+    const tasks = (system as any).tasks.words as Uint32Array;
+    const slots = live.map((): number[] => []);
+    for (let g = 0; g < groups; g++) {
+      const [step, first, count] = tasks.subarray(g * 4);
+      expect(count).toBeGreaterThan(0);
+      expect(count).toBeLessThanOrEqual(64);
+      for (let i = 0; i < count; i++) slots[step].push(first + i);
+    }
+    live.forEach((emitter, i) => {
+      const { range } = emitter.mesh.instances!;
+      const first = range!.offset / 64 + 3;
+      expect(slots[i]).toEqual(Array.from({ length: emitter.control.highWater }, (_, n) => first + n));
+      expect((first + emitter.control.highWater) * 64).toBeLessThanOrEqual(range!.offset + range!.size);
+    });
+    expect(live[0].control.highWater).toBeGreaterThan(64);
     expect(bindGroups()).toBe(made); // bound once, not every frame
 
     // Nothing ticked since: nothing to step.
     system.encode(encoder);
-    expect(passes).toHaveLength(1);
+    expect(dispatches).toHaveLength(1);
     expect(emitters[1].mesh.instances!.count).toBe(0);
+  });
+
+  it("points every emitter at the store's new buffer when it grows", () => {
+    const { system } = realSystem();
+    const first = createGpuEmitter(system, emitterNode({ frameBlending: true }, FOUNTAIN), textures, []) as GpuEmitter;
+    const before = system.store.buffer;
+    const { range } = first.mesh.instances!;
+    while (system.store.buffer === before) fountain(system, 400);
+    for (const mesh of [first.mesh, ...first.framePasses]) {
+      expect(mesh.instances!.buffer).toBe(system.store.buffer);
+      expect(mesh.instances!.range).toBe(range);
+    }
+  });
+
+  it("gives a disposed emitter's range back once, and lets it touch nothing after", () => {
+    const { system, uploads } = realSystem();
+    const old = fountain(system, 30);
+    old.update(0.05, at(0));
+    const { range } = old.mesh.instances!;
+    old.dispose();
+    expect(old.mesh.instances!.count).toBe(0);
+    uploads.length = 0;
+    const next = fountain(system, 30);
+    expect(next.mesh.instances!.range!.offset).toBe(range!.offset);
+    // The last owner's particles are cleared: every slot is free.
+    expect(uploads).toHaveLength(1);
+    expect(uploads[0].offset).toBe(range!.offset);
+    expect(uploads[0].words.length * 4).toBe(next.mesh.instances!.range!.size);
+    expect(uploads[0].words.every((word) => word === 0)).toBe(true);
+    old.dispose();
+    old.update(0.05, at(0));
+    old.update(0, at(0), 0, null, 0.5);
+    expect(uploads).toHaveLength(1);
+    expect(fountain(system, 30).mesh.instances!.range!.offset).not.toBe(range!.offset);
+  });
+});
+
+describe("ParticleStore", () => {
+  function store() {
+    const copies: { from: any; at: number; to: any; toAt: number; size: number }[] = [];
+    const writes: { buffer: any; offset: number }[] = [];
+    let moved = 0;
+    const device: any = {
+      createBuffer: (d: any) => ({ ...d, destroy() {} }),
+      createCommandEncoder: () => ({ copyBufferToBuffer: (from: any, at: number, to: any, toAt: number, size: number) => copies.push({ from, at, to, toAt, size }), finish: () => ({}) }),
+      queue: { submit() {}, onSubmittedWorkDone: () => Promise.resolve(), writeBuffer: (buffer: any, offset: number) => writes.push({ buffer, offset }) },
+    };
+    return { store: new ParticleStore(device, () => { moved++; }), copies, writes, moved: () => moved };
+  }
+
+  it("hands out ranges that a draw can bind and that never overlap", () => {
+    const { store: s } = store();
+    const ranges = [1, 4, 5, 100, 3000, 2, 6000].map((n) => s.allocate(n)).sort((a, b) => a.offset - b.offset);
+    ranges.forEach((range, i) => {
+      expect(range.offset % 256).toBe(0);
+      expect(range.size).toBe((3 + range.capacity) * 64);
+      expect(range.offset + range.size).toBeLessThanOrEqual(ranges[i + 1]?.offset ?? s.buffer.size);
+    });
+  });
+
+  it("keeps what it holds when it grows", () => {
+    const { store: s, copies, moved, writes } = store();
+    s.allocate(4000);
+    const old = s.buffer;
+    expect(moved()).toBe(0);
+    s.allocate(4000);
+    expect(moved()).toBe(1);
+    expect(copies).toEqual([{ from: old, at: 0, to: s.buffer, toAt: 0, size: old.size }]);
+    expect(writes).toHaveLength(0); // never used: still the zeros it was made with
+  });
+
+  it("enlarges a range by way of another buffer, header and all", () => {
+    const { store: s, copies } = store();
+    const range = s.allocate(10);
+    const larger = s.enlarge(range, 50);
+    expect(larger.capacity).toBe(50);
+    expect(copies).toHaveLength(2);
+    expect(copies[0]).toMatchObject({ from: s.buffer, at: range.offset, size: range.size });
+    expect(copies[1]).toMatchObject({ from: copies[0].to, to: s.buffer, toAt: larger.offset, size: range.size });
+    expect(copies[0].to).not.toBe(s.buffer);
+    // The old place is free again.
+    expect(s.allocate(10).offset).toBe(range.offset);
   });
 });
 
@@ -171,8 +267,8 @@ describe("the emitter header", () => {
     const { system } = fakeSystem();
     let count = 0;
     let last: number[] = [];
-    system.device.queue.writeBuffer = (_buffer: unknown, offset: number, data: Float32Array) => {
-      if (offset === 0) { count++; last = Array.from(data); }
+    system.device.queue.writeBuffer = (_buffer: unknown, _offset: number, data: Float32Array) => {
+      if (data.length === EMITTER_HEADER_FLOATS) { count++; last = Array.from(data); }
     };
     return { system, count: () => count, last: () => last };
   }
@@ -193,7 +289,7 @@ describe("the emitter header", () => {
     expect(last()[10]).toBe(Math.fround(0.3));
   });
 
-  it("goes up to a buffer that replaced the one it was sent to", () => {
+  it("goes up again to the larger range its particles moved to", () => {
     const { system, count } = headers();
     const emitter = createGpuEmitter(system, emitterNode({}, FOUNTAIN), textures, []) as GpuEmitter;
     for (let i = 0; i < 5; i++) emitter.update(0.05, at(0));

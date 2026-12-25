@@ -27,6 +27,7 @@ export * from './render/ShadowMaps';
 export * from './render/VolumetricFog';
 export * from './render/MaterialRegistry';
 export * from './render/RangeAllocator';
+export * from './render/WordBuffer';
 export * from './render/GeometryPool';
 export * from './render/RenderTargets';
 export * from './render/ShaderLibrary';

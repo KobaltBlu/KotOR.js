@@ -102,6 +102,12 @@ export class Material {
   version = 0;
   /** Bumped by setTexture(); the renderer rebuilds the texture bind group. */
   textureVersion = 0;
+  /**
+   * Bumped when the slots or their view dimensions change, which draws depend
+   * on; another texture in the same slot (an animation's next frame) is only
+   * another bind group.
+   */
+  textureSlotsVersion = 0;
   /** Bumped by markStateChanged(); the renderer re-resolves the pipeline. */
   stateVersion = 0;
 
@@ -120,14 +126,21 @@ export class Material {
   }
 
   setTexture(slot: string, texture: MaterialTexture | null): this {
+    const before = this.textures.get(slot);
     if (texture) this.textures.set(slot, texture);
     else this.textures.delete(slot);
-    this.markTexturesChanged();
+    if (!texture || !before || before === texture || (before.dimension ?? '2d') !== (texture.dimension ?? '2d')) this.textureSlotsVersion++;
+    this.texturesTouched();
     return this;
   }
 
   /** Call after editing `textures` in place. */
   markTexturesChanged(): void {
+    this.textureSlotsVersion++;
+    this.texturesTouched();
+  }
+
+  private texturesTouched(): void {
     this.textureVersion++;
     if (this.bundled) Material.bundledChanges++;
     // Flipping through frames of an animation leaves it on its device.

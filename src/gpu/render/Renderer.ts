@@ -9,9 +9,9 @@ import { SamplerCache } from '../core/SamplerCache';
 import { Shader } from '../core/Shader';
 import type { Texture } from '../core/Texture';
 import type { Geometry } from '../scene/Geometry';
-import type { Material, MaterialBlending } from '../scene/Material';
+import type { Material, MaterialBlending, MaterialTexture } from '../scene/Material';
 import type { Mesh } from '../scene/Mesh';
-import type { Instances } from '../scene/Instances';
+import type { InstanceRange, Instances } from '../scene/Instances';
 import { Node } from '../scene/Node';
 import { shaderSources } from '../shaders';
 import type { ShaderDefineValue } from '../shaders/ShaderComposer';
@@ -176,6 +176,8 @@ interface DrawState {
   /** Its material's textures, as bound under `textureGroupSamplers`. */
   textureGroup: GPUBindGroup | null;
   textureGroupSamplers: number;
+  /** The material's textureVersion then. */
+  textureGroupVersion: number;
   /** How its shadow and its motion vectors draw, once either has. */
   shadow: ShadowDrawState | null;
   motion: MotionDrawState | null;
@@ -187,6 +189,7 @@ interface DrawState {
   material: Material;
   materialState: number;
   textureVersion: number;
+  textureSlotsVersion: number;
   geometry: Geometry;
   geometryRevision: number;
   topology: Mesh['topology'];
@@ -364,8 +367,9 @@ export interface PostEffect {
 interface InstanceResources {
   /** Our upload of `data`; null when the Instances brings its own GPU buffer. */
   storage: Buffer | null;
-  /** The GPU buffer the group binds. */
+  /** The GPU buffer the group binds, and the part of it (null: all). */
   bound: GPUBuffer;
+  range: InstanceRange | null;
   /** Bound at binding 2: the GPU-written draw arguments, or the no-limit fallback. */
   countSource: GPUBuffer;
   uniform: Buffer;
@@ -491,7 +495,20 @@ const SKINNED_MOTION_ATTRIBUTES: ReadonlyMap<string, VertexAttributeSource> = ne
   ['previousPosition', SKINNED_ATTRIBUTES.position],
 ]);
 
-interface TextureGroup { version: number; samplerRevision: number; group: GPUBindGroup }
+/**
+ * A material's texture bind groups: the current one, and those of textures it
+ * had before (an animation comes back to each of its frames).
+ */
+interface TextureGroups {
+  version: number;
+  slotsVersion: number;
+  samplerRevision: number;
+  group: GPUBindGroup;
+  slots: readonly string[];
+  made: { bound: readonly Pick<MaterialTexture, 'texture' | 'sampler'>[]; group: GPUBindGroup }[];
+}
+/** Bind groups kept per material; an animation with more frames makes its oldest again. */
+const TEXTURE_GROUPS_KEPT = 64;
 
 /** A shader that writes an ID per draw (picking, outline masks), drawn like the scene. */
 interface IdDrawVariant { shader: string; layouts: readonly string[]; format: GPUTextureFormat }
@@ -673,7 +690,7 @@ export class Renderer {
   /** drawState's target-format keys, by overlay * 2 + normals, and the settings they were built from. */
   private formatKeys: string[] = [];
   private formatKeysFor: [number, GPUCompareFunction | '', boolean] = [0, '', false];
-  private readonly textureGroups = new WeakMap<Material, TextureGroup>();
+  private readonly textureGroups = new WeakMap<Material, TextureGroups>();
   /** What each pass or bundle encoder has bound, so draws skip rebinding it. */
   private readonly bound = new BoundState();
   /** Whether each material's textures live on this renderer's device, by texture version. */
@@ -1735,7 +1752,9 @@ export class Renderer {
     // Skinned and dangly meshes both draw position/normal from the deformed output.
     const skinned = !mesh.static && ((mesh.skin !== null && isSkinnable(geometry)) || (mesh.dangly !== null && mesh.dangly.vertexCount === geometry.vertexCount));
     if (cached !== undefined && cached !== FAILED
-      && cached.skinned === skinned && cached.instanced === !!mesh.instances && cached.material === material && cached.materialState === material.stateVersion && cached.textureVersion === material.textureVersion
+      && cached.skinned === skinned && cached.instanced === !!mesh.instances && cached.material === material && cached.materialState === material.stateVersion
+      // A bundle holds its texture groups, and knows by a new state that it must be recorded again.
+      && (cached.textureVersion === material.textureVersion || (!material.bundled && cached.textureSlotsVersion === material.textureSlotsVersion))
       && cached.geometry === geometry && cached.geometryRevision === geometry.revision && cached.topology === mesh.topology && cached.formats === formats) {
       return cached;
     }
@@ -1881,6 +1900,7 @@ export class Renderer {
       streamsOf: null,
       textureGroup: null,
       textureGroupSamplers: -1,
+      textureGroupVersion: -1,
       shadow: null,
       motion: null,
       pipelineKey,
@@ -1893,6 +1913,7 @@ export class Renderer {
       material,
       materialState: material.stateVersion,
       textureVersion: material.textureVersion,
+      textureSlotsVersion: material.textureSlotsVersion,
       geometry,
       geometryRevision: geometry.revision,
       topology: mesh.topology,
@@ -1910,7 +1931,7 @@ export class Renderer {
     const countSource = this.instanceCountSource(instances);
     let resources = this.instanceResources.get(instances);
     const stale = !resources || resources.countSource !== countSource
-      || (external ? resources.bound !== external : !resources.storage || resources.capacityBytes < bytes);
+      || (external ? resources.bound !== external || resources.range !== instances.range : !resources.storage || resources.capacityBytes < bytes);
     if (stale) {
       resources?.storage?.dispose();
       const storage = external ? null : new Buffer(this.device, { label: 'instances', size: bytes, usage: BufferUsage.STORAGE | BufferUsage.COPY_DST });
@@ -1921,11 +1942,11 @@ export class Renderer {
         layout: this.layouts.get('instances', []),
         entries: [
           { binding: 0, resource: { buffer: uniform.handle } },
-          { binding: 1, resource: { buffer: bound } },
+          { binding: 1, resource: { buffer: bound, offset: instances.range?.offset, size: instances.range?.size } },
           { binding: 2, resource: { buffer: countSource } },
         ],
       });
-      resources = { storage, bound, countSource, uniform, group, capacityBytes: bytes, version: -1, objectIndex: -1, count: -1 };
+      resources = { storage, bound, range: instances.range, countSource, uniform, group, capacityBytes: bytes, version: -1, objectIndex: -1, count: -1 };
       this.instanceResources.set(instances, resources);
     }
     resources = resources!;
@@ -1979,9 +2000,22 @@ export class Renderer {
   }
 
   private textureGroup(material: Material): GPUBindGroup {
-    const cached = this.textureGroups.get(material);
-    if (cached && cached.version === material.textureVersion && cached.samplerRevision === this.samplerRevision) return cached.group;
-    const slots = [...material.textures.keys()].sort();
+    let cached = this.textureGroups.get(material);
+    if (cached && cached.samplerRevision === this.samplerRevision && cached.slotsVersion === material.textureSlotsVersion) {
+      if (cached.version === material.textureVersion) return cached.group;
+      const { slots, made } = cached;
+      for (const { bound, group } of made) {
+        let same = true;
+        for (let i = 0; i < slots.length && same; i++) {
+          const now = material.textures.get(slots[i])!;
+          same = now.texture === bound[i].texture && now.sampler === bound[i].sampler;
+        }
+        if (!same) continue;
+        cached.version = material.textureVersion;
+        return cached.group = group;
+      }
+    } else cached = undefined;
+    const slots = cached?.slots ?? [...material.textures.keys()].sort();
     const layoutKey = this.textureLayout(material, slots);
     const entries: GPUBindGroupEntry[] = [];
     slots.forEach((slot, i) => {
@@ -1990,7 +2024,10 @@ export class Renderer {
       entries.push({ binding: i * 2 + 1, resource: this.materialSampler(t.sampler ?? DEFAULT_SAMPLER) });
     });
     const group = this.device.createBindGroup({ label: `textures:${material.name || material.id}`, layout: this.layouts.get(layoutKey, []), entries });
-    this.textureGroups.set(material, { version: material.textureVersion, samplerRevision: this.samplerRevision, group });
+    const made = cached?.made ?? [];
+    if (made.length >= TEXTURE_GROUPS_KEPT) made.shift();
+    made.push({ bound: slots.map((slot) => ({ ...material.textures.get(slot)! })), group });
+    this.textureGroups.set(material, { version: material.textureVersion, slotsVersion: material.textureSlotsVersion, samplerRevision: this.samplerRevision, group, slots, made });
     return group;
   }
 
@@ -2001,9 +2038,10 @@ export class Renderer {
     if (state.instanced) bound.setBindGroup(encoder, 1, this.instanceResources.get(mesh.instances!)!.group);
     else if (state.textured) bound.setBindGroup(encoder, 1, this.emptyGroup);
     if (state.textured) {
-      // The draw state is made anew when the material's textures change.
-      if (state.textureGroup === null || state.textureGroupSamplers !== this.samplerRevision) {
-        state.textureGroup = this.textureGroup(mesh.material);
+      const { material } = mesh;
+      if (state.textureGroup === null || state.textureGroupVersion !== material.textureVersion || state.textureGroupSamplers !== this.samplerRevision) {
+        state.textureGroup = this.textureGroup(material);
+        state.textureGroupVersion = material.textureVersion;
         state.textureGroupSamplers = this.samplerRevision;
       }
       bound.setBindGroup(encoder, 2, state.textureGroup);
