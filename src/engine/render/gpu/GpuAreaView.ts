@@ -338,6 +338,8 @@ export class GpuAreaView {
   private frameDelta = 0;
   /** Seconds the world advanced this frame: the frame's time, or 0 while the game is paused. */
   private worldDelta = 0;
+  /** The area once it has been shown with its objects in place. */
+  private shownArea: Area | null = null;
   private worldPaused = false;
   private area: Area | null = null;
   private frameHandle = 0;
@@ -1238,6 +1240,7 @@ export class GpuAreaView {
     this.objectRoots.length = 0;
     this.looseModels.length = 0;
     this.area = area;
+    this.shownArea = null;
   }
 
   /** Put the area's room walkmeshes (floors and walls) on the GPU for bouncing particles. */
@@ -1348,6 +1351,7 @@ export class GpuAreaView {
     // Animated water (a running stream) is built here, not in the static room.
     model.updateMatrixWorld(true);
     this.waterSurfaces.addRoom(model);
+    model.warmEmitters();
   }
 
   /** Animate rooms VIS shows (hidden rooms pause), with any PlayRoomAnimation loop. */
@@ -1759,7 +1763,16 @@ export class GpuAreaView {
     }
   }
 
+  /** Emitters present when the area is first shown start already running. */
+  private warmFirstView(): void {
+    if (this.shownArea === this.area) return;
+    for (const model of this.objects.values()) model.warmEmitters();
+    for (const model of this.looseModels) model.warmEmitters();
+    if (GameState.module?.readyToProcessEvents) this.shownArea = this.area;
+  }
+
   private updateObjects(): void {
+    this.warmFirstView();
     for (const [object, model] of this.objects) {
       if (!model.visible) {
         model.skipFrame();

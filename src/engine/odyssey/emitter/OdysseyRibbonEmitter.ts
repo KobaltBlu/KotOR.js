@@ -15,8 +15,6 @@ export const RIBBON_STRIP_END = 5;
 /** Texture v along the strip. */
 export const RIBBON_V = 6;
 
-export const LINKED_MIN_SAMPLES = 32;
-export const LINKED_MAX_SAMPLES = 512;
 export const LIGHTNING_MAX_SAMPLES = 64;
 const LIGHTNING_MAX_CPS = 32;
 const LIGHTNING_MAX_BRANCHES = 8;
@@ -40,15 +38,10 @@ const _u = new Vector3();
 const _v = new Vector3();
 
 /**
- * Linked-trail and lightning emitters, renderer free. Both draw a
- * camera-facing ribbon through a list of world-space samples; `tick` fills
- * `samples` (RIBBON_SAMPLE_FLOATS each, `sampleCount` of them) and the
- * renderer draws one quad per pair of neighbouring samples in a strip.
- *
- * Linked trails drop a sample at the emitter every 1/birthRate seconds (or
- * birthRate per world unit travelled for trail spawn), into a ring that
- * recycles the oldest; each sample ages towards its lifeExp, which drives
- * the size and colour curves.
+ * Lightning emitters, renderer free: a camera-facing ribbon through a list of
+ * world-space samples. `tick` fills `samples` (RIBBON_SAMPLE_FLOATS each,
+ * `sampleCount` of them) and the renderer draws one quad per pair of
+ * neighbouring samples in a strip.
  *
  * Lightning runs from the emitter to `lightningTarget` (its reference node): a zigzag
  * of birthRate samples (or |bolt| × subDiv + 2 when birthRate is 0) bent
@@ -57,23 +50,10 @@ const _v = new Vector3();
  * Without a target nothing is drawn.
  */
 export class OdysseyRibbonEmitter extends OdysseyParticleEmitter {
-  readonly lightning: boolean;
   /** Lightning end point (the reference node's world position), null when unwired. */
   lightningTarget: Vector3 | null = null;
   samples = new Float32Array(0);
   sampleCount = 0;
-
-  // Linked ring.
-  private ringCenters = new Float32Array(0);
-  private ringAges = new Float32Array(0);
-  private ringMaxAges = new Float32Array(0);
-  private ringCapacity = 0;
-  private ringHead = 0;
-  private ringSpawns = 0;
-  private ribbonTimer = 0;
-  private ribbonTrailAccum = 0;
-  private hasRibbonTrailPos = false;
-  private readonly ribbonTrailPos = new Vector3();
 
   // Lightning.
   private midU = new Float32Array(0);
@@ -92,29 +72,16 @@ export class OdysseyRibbonEmitter extends OdysseyParticleEmitter {
 
   constructor(node: OdysseyModelNodeEmitter, random: () => number = Math.random) {
     super(node, random);
-    this.lightning = node.updateMode === 'Lightning';
-    this.ribbonTimer = this.birthRate > 0 ? 1 / this.birthRate : 1;
   }
 
-  /** Emitters drawn as ribbons: linked trails and lightning. */
+  /** Emitters drawn as ribbons: lightning (linked trails are ordinary particles, drawn joined up). */
   static supportsRibbon(node: OdysseyModelNodeEmitter): boolean {
-    return node.renderMode === 'Linked' || node.updateMode === 'Lightning';
+    return node.updateMode === 'Lightning';
   }
 
   /** Samples the record buffer must hold. */
   get sampleCapacity(): number {
-    if (this.lightning) return LIGHTNING_MAX_SAMPLES * (1 + LIGHTNING_MAX_BRANCHES);
-    return this.linkedCapacity();
-  }
-
-  override detonate(): void {
-    super.detonate();
-    this.resetRibbon();
-  }
-
-  override disable(): void {
-    super.disable();
-    this.resetRibbon();
+    return LIGHTNING_MAX_SAMPLES * (1 + LIGHTNING_MAX_BRANCHES);
   }
 
   override tick(delta: number, matrixWorld: Matrix4, env: EmitterEnvironment = {}): void {
@@ -125,20 +92,11 @@ export class OdysseyRibbonEmitter extends OdysseyParticleEmitter {
     step.position.copy(_pos);
     step.delta = dt;
     step.alpha = this.fadeAlpha(env.rootZ);
-    if (this.lightning) this.tickLightning(dt);
-    else this.tickLinked(dt);
+    this.tickLightning(dt);
   }
 
   protected override requiredCapacity(): number {
     return 0;
-  }
-
-  private resetRibbon(): void {
-    this.ringHead = 0;
-    this.ringSpawns = 0;
-    this.ribbonTrailAccum = 0;
-    this.hasRibbonTrailPos = false;
-    if (!this.lightning) this.sampleCount = 0;
   }
 
   private ensureSamples(count: number): void {
@@ -156,96 +114,6 @@ export class OdysseyRibbonEmitter extends OdysseyParticleEmitter {
     s[o + RIBBON_STRIP_END] = stripEnd ? 1 : 0;
     s[o + RIBBON_V] = v;
     s[o + 7] = 0;
-  }
-
-  // ---------------------------------------------------------------- linked
-
-  private linkedCapacity(): number {
-    const life = Math.max(1, Math.ceil(this.lifeExp >= 0 ? this.lifeExp : 1));
-    const rate = Math.max(1, Math.ceil(this.birthRate || 0));
-    return Math.min(LINKED_MAX_SAMPLES, Math.max(LINKED_MIN_SAMPLES, life * rate * 2));
-  }
-
-  /** Resize the ring, keeping the newest samples in order. */
-  private ensureRing(capacity: number): void {
-    if (capacity === this.ringCapacity) return;
-    const live = Math.min(this.ringSpawns, this.ringCapacity);
-    const keep = Math.min(live, capacity);
-    const centers = new Float32Array(capacity * 3);
-    const ages = new Float32Array(capacity);
-    const maxAges = new Float32Array(capacity);
-    for (let k = 0; k < keep; k++) {
-      const slot = this.ringSlot(live - keep + k, live);
-      centers[k * 3] = this.ringCenters[slot * 3];
-      centers[k * 3 + 1] = this.ringCenters[slot * 3 + 1];
-      centers[k * 3 + 2] = this.ringCenters[slot * 3 + 2];
-      ages[k] = this.ringAges[slot];
-      maxAges[k] = this.ringMaxAges[slot];
-    }
-    this.ringCenters = centers;
-    this.ringAges = ages;
-    this.ringMaxAges = maxAges;
-    this.ringCapacity = capacity;
-    this.ringSpawns = keep;
-    this.ringHead = keep % capacity;
-  }
-
-  /** Ring slot of the k-th oldest of `live` samples. */
-  private ringSlot(k: number, live: number): number {
-    return this.ringSpawns >= this.ringCapacity ? (this.ringHead + k) % this.ringCapacity : k + (this.ringSpawns - live);
-  }
-
-  private tickLinked(dt: number): void {
-    this.ensureRing(this.linkedCapacity());
-    const cap = this.ringCapacity;
-    const live = Math.min(this.ringSpawns, cap);
-    for (let i = 0; i < live; i++) {
-      const maxAge = this.ringMaxAges[i];
-      const age = this.ringAges[i];
-      this.ringAges[i] = maxAge >= 0 && age >= maxAge ? maxAge : age + dt;
-    }
-
-    this.ribbonTimer = Math.max(0, this.ribbonTimer - dt);
-    let births = 0;
-    if (this.node.spaceType === 1) {
-      const pos = this.step.position;
-      if (this.hasRibbonTrailPos) {
-        this.ribbonTrailAccum += pos.distanceTo(this.ribbonTrailPos);
-        const rate = this.birthRate;
-        births = rate > 0 ? Math.floor(this.ribbonTrailAccum * rate) : 0;
-        if (births > 0) this.ribbonTrailAccum -= births / rate;
-      }
-      this.ribbonTrailPos.copy(pos);
-      this.hasRibbonTrailPos = true;
-    } else if (this.birthRate > 0 && this.ribbonTimer <= 0) {
-      births = 1;
-    }
-    if (this.disabled) births = 0;
-    births = Math.min(births, cap);
-    for (let b = 0; b < births; b++) this.spawnSample();
-    if (this.ribbonTimer <= 0) this.ribbonTimer = this.birthRate > 0 ? 1 / this.birthRate : 1;
-
-    const count = Math.min(this.ringSpawns, cap);
-    if (count < 2) { this.sampleCount = 0; return; }
-    this.ensureSamples(count);
-    for (let k = 0; k < count; k++) {
-      const slot = this.ringSlot(k, count);
-      const life = this.lifeExp > 0 ? Math.min(1, Math.max(0, this.ringAges[slot] / this.lifeExp)) : k / count;
-      this.writeSample(k, this.ringCenters, slot, life, 1, k === count - 1, 1 - k / count);
-    }
-    this.sampleCount = count;
-  }
-
-  private spawnSample(): void {
-    const slot = this.ringHead % this.ringCapacity;
-    const p = this.step.position;
-    this.ringCenters[slot * 3] = p.x;
-    this.ringCenters[slot * 3 + 1] = p.y;
-    this.ringCenters[slot * 3 + 2] = p.z;
-    this.ringAges[slot] = 0;
-    this.ringMaxAges[slot] = this.lifeExp >= 0 ? this.lifeExp : 100;
-    this.ringHead = (slot + 1) % this.ringCapacity;
-    this.ringSpawns++;
   }
 
   // ------------------------------------------------------------- lightning

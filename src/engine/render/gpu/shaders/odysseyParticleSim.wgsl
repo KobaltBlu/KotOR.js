@@ -3,69 +3,33 @@
 // The CPU (OdysseyParticleEmitter) owns births and ages its own copy of every
 // slot with the same float32 rules used here, so both agree on which slots are
 // free. Newborn records (state 2) are written by the CPU before this runs:
-// they become alive without moving this step.
+// they become alive without moving this step. Point-to-point and linked
+// emitters move on the CPU (emitterMotion.ts, which holds the same standard
+// rules) and never come here.
 //
-// Order per live particle: age (kill past max age, or loop it for the single
-// update mode), pull the motion-blur tail towards the head, follow the
-// emitter (inherit flags), then move: position += velocity * dt (+ inherited
-// velocity, + wind), velocity.z -= mass * 9.81 * dt, inherited velocity
-// decays by |1 - dt|.
+// Order per live particle: age (gone once past the emitter's life, or back to
+// 0 for a looping single particle), pull the motion-blur tail towards the
+// head, spin, follow the emitter (inherit flags), then move:
+// position += velocity * dt (+ inherited velocity, + wind),
+// velocity.z -= mass * 9.81 * dt, inherited velocity decays by |1 - dt|; last,
+// step the sheet frame.
 //
-// Point-to-point emitters replace the move (after the tail catch-up and the
-// inherit flags, so particles and tails follow a moving emitter): gravity mode drifts, slows by
-// drag^dt and is pulled towards the target at `gravity`, dying inside the
-// threshold; Bezier mode inherits and drifts like a fountain, then blends
-// onto the cubic from the emitter to the target at t = age / transit by
-// (t^3)^drag, and its velocity decays by |1 - dt|.
+// Bouncing emitters trace each step (start to end) against the area walkmesh,
+// floors and walls alike (group 1: a BVH over the room walkmesh triangles).
+// At the first hit the particle snaps to the contact, its velocity is mirrored
+// about the face normal and scaled by 0.75, with Z further scaled by
+// clamp(0.033 / dt, 0.5, 1) * bounceCo (bounceCo 0 stops it dead). A particle
+// left slower than sqrt(0.5) rests (state 3) 0.02 off the face (plus its start
+// size for chunk emitters), turned onto the face, and ages in place.
 //
-// Bouncing emitters trace each standard step (start to end) against the
-// area walkmesh, floors and walls alike (group 1: a BVH over the room
-// walkmesh triangles). At the first hit the particle snaps to the contact,
-// its velocity is mirrored about the face normal and scaled by 0.75, with Z
-// further scaled by clamp(0.033 / dt, 0.5, 1) * bounceCo (bounceCo 0 stops
-// it dead). A particle left slower than sqrt(0.5) rests (state 3) 0.02 off
-// the face (plus its start size for splat emitters), keeping the face
-// normal in velocity.xyz, and ages in place; renderers lay it on the face.
+// Weather emitters (rain, snow) fold each step's X/Y into a 10 x 10 box around
+// the camera with a truncating fmod, so the FX stays with the view as its
+// models follow the camera; the motion-blur tail moves along.
 //
-// Weather emitters (rain, snow) fold each standard step's X/Y into a 10 x 10
-// box around the camera with a truncating fmod, so the FX stays with the
-// view as its models follow the camera; the motion-blur tail moves along.
-//
-// Wind-affected standard motion also drifts away from each point-source gust
-// (group 2) it is inside: by (radius - d) / radius * strength per second
-// along the direction from the centre, d the largest axis distance.
-
-struct EmitterParams {
-  colorStart: vec4<f32>,
-  colorMid: vec4<f32>,
-  colorEnd: vec4<f32>,
-  opacity: vec4<f32>,
-  sizes: vec4<f32>,
-  sizesY: vec4<f32>,
-  percents: vec4<f32>,
-  grid: vec4<f32>,
-  axisX: vec4<f32>,
-  axisY: vec4<f32>,
-  axisZ: vec4<f32>,
-  tint: vec4<f32>,
-};
-
-struct Particle {
-  // xyz position, w age
-  position: vec4<f32>,
-  // xyz velocity, w max age (-1 = forever)
-  velocity: vec4<f32>,
-  // xyz motion-blur tail, w texture frame
-  tail: vec4<f32>,
-  // xyz inherited velocity, w state (0 free, 1 alive, 2 newborn, 3 resting:
-  // velocity.xyz the contact normal)
-  inherit: vec4<f32>,
-};
-
-struct ParticleBuffer {
-  emitter: EmitterParams,
-  particles: array<Particle>,
-};
+// Wind-affected motion also drifts away from each point-source gust (group 2)
+// it is inside: by (radius - d) / radius * strength per second along the
+// direction from the centre, d the largest axis distance.
+#include <odyssey_particle_records>
 
 struct SimParams {
   // x dt, y mass * 9.81, z flags, w slots to step
@@ -76,15 +40,15 @@ struct SimParams {
   previous: vec4<f32>,
   // rotation from last step's emitter orientation to this one
   deltaRotation: vec4<f32>,
-  // xyz wind displacement this step, w Bezier transit seconds
+  // xyz wind displacement this step, w particle life
   wind: vec4<f32>,
-  // xyz point-to-point target, w gravity kill radius squared
-  p2pTarget: vec4<f32>,
-  // xyz Bezier control point 1, w drag
-  p2pControl1: vec4<f32>,
-  // xyz Bezier control point 2, w gravity
-  p2pControl2: vec4<f32>,
-  // x bounceCo, y extra lift off the face when resting (splat size),
+  // xyz distance the owning object moved, w particleRot
+  objectDelta: vec4<f32>,
+  // xyz distance the emitter moved
+  partDelta: vec4<f32>,
+  // x fps, y first frame, z last frame, w random seed
+  sheet: vec4<f32>,
+  // x bounceCo, y extra lift off the face when resting (chunk size),
   // zw weather wrap centre (camera XY)
   bounce: vec4<f32>,
 };
@@ -96,11 +60,12 @@ const SIM_INHERIT_VEL: u32 = 8u;
 const SIM_MOTION_BLUR: u32 = 16u;
 const SIM_SINGLE: u32 = 32u;
 const SIM_ROTATE_INHERIT: u32 = 64u;
-const SIM_P2P_GRAVITY: u32 = 128u;
-const SIM_P2P_BEZIER: u32 = 256u;
+const SIM_LOOP: u32 = 128u;
 const SIM_BOUNCE: u32 = 512u;
 const SIM_WEATHER: u32 = 1024u;
 const SIM_POINT_WIND: u32 = 2048u;
+const SIM_FRAME_RANDOM: u32 = 4096u;
+const SIM_FRAME_ANY: u32 = 8192u;
 const MAX_POINT_WINDS: u32 = 16u;
 
 struct PointWinds {
@@ -136,14 +101,8 @@ fn weather_fold(offset: f32) -> f32 {
   let period = WEATHER_HALF * 2.0;
   return select((d % period) - WEATHER_HALF, (d % period) + WEATHER_HALF, d < 0.0);
 }
+const STATE_ALIVE: f32 = 1.0;
 const STATE_RESTING: f32 = 3.0;
-
-// A particle that just came to rest drops its tail and inherited velocity.
-fn settle(p: ptr<function, Particle>) {
-  if ((*p).inherit.w < 2.5) { return; }
-  (*p).tail = vec4<f32>((*p).position.xyz, (*p).tail.w);
-  (*p).inherit = vec4<f32>(0.0, 0.0, 0.0, STATE_RESTING);
-}
 
 // Walkmesh BVH node: min.xyz + left child (internal) or first triangle
 // (leaf); max.xyz + triangle count, -1 for internal nodes (right child is
@@ -228,36 +187,129 @@ fn trace_walkmesh(a: vec3<f32>, d: vec3<f32>) -> vec4<f32> {
   return vec4<f32>(best, select(normal, -normal, dot(normal, d) > 0.0));
 }
 
-// Bounce a particle that hit the walkmesh moving from `start` to `pos`.
-fn bounce_walkmesh(flags: u32, start: vec3<f32>, pos: ptr<function, vec3<f32>>, vel: ptr<function, vec3<f32>>, state: ptr<function, f32>, dt: f32) {
-  if ((flags & SIM_BOUNCE) == 0u) { return; }
-  let d = *pos - start;
+// The turn taking +Z onto unit n by the shortest way.
+fn arc_from_z(n: vec3<f32>) -> vec4<f32> {
+  if (n.z < -0.99999) { return vec4<f32>(1.0, 0.0, 0.0, 0.0); }
+  return normalize(vec4<f32>(-n.y, n.x, 0.0, 1.0 + n.z));
+}
+
+// Bounce a particle that hit the walkmesh moving from `start` to its position.
+fn bounce_walkmesh(p: ptr<function, Particle>, start: vec3<f32>, dt: f32) {
+  let d = (*p).position.xyz - start;
   if (dot(d, d) < 1e-12) { return; }
   let hit = trace_walkmesh(start, d);
   if (hit.x > 1.0) { return; }
   let n = hit.yzw;
   let contact = start + d * hit.x;
+  let vel = (*p).velocity.xyz;
   var v = vec3<f32>(0.0);
   let bounceCo = sim.bounce.x;
   if (bounceCo != 0.0) {
-    v = (*vel - 2.0 * dot(*vel, n) * n) * 0.75;
+    v = (vel - 2.0 * dot(vel, n) * n) * 0.75;
     v.z = v.z * clamp(0.033 / max(dt, 1e-6), 0.5, 1.0) * bounceCo;
   }
+  (*p).velocity = vec4<f32>(v, 0.0);
   if (dot(v, v) < 0.5) {
-    *pos = contact + n * (0.02 + sim.bounce.y);
-    *vel = n;
-    *state = STATE_RESTING;
+    (*p).position = vec4<f32>(contact + n * (0.02 + sim.bounce.y), (*p).position.w);
+    (*p).rotation = arc_from_z(n);
+    (*p).inherit.w = STATE_RESTING;
     return;
   }
-  *pos = contact + n * BOUNCE_LIFT;
-  *vel = v;
+  (*p).position = vec4<f32>(contact + n * BOUNCE_LIFT, (*p).position.w);
 }
 
 @group(0) @binding(0) var<uniform> sim: SimParams;
 @group(0) @binding(1) var<storage, read_write> buffer: ParticleBuffer;
 
-fn rotate(q: vec4<f32>, v: vec3<f32>) -> vec3<f32> {
-  return v + 2.0 * cross(q.xyz, cross(q.xyz, v) + q.w * v);
+fn random01(slot: u32) -> f32 {
+  var h = slot * 747796405u + bitcast<u32>(sim.sheet.w);
+  h = ((h >> ((h >> 28u) + 4u)) ^ h) * 277803737u;
+  h = (h >> 22u) ^ h;
+  return f32(h >> 8u) / 16777216.0;
+}
+
+// Step the sheet frame once the age is a frame past the clock. Ordered sheets
+// set the clock to frame / fps, counted from frame 0 of the whole sheet;
+// random-start sheets set it to the age and wrap either way.
+fn step_sheet(p: ptr<function, Particle>, flags: u32, life: f32, slot: u32) {
+  let fps = sim.sheet.x;
+  let start = sim.sheet.y;
+  let end = sim.sheet.z;
+  if (fps <= 0.0 || start == end) { return; }
+  let interval = 1.0 / fps;
+  let since = (*p).position.w - (*p).spin.y;
+  if (since < interval) { return; }
+  let wraps = (flags & SIM_FRAME_RANDOM) != 0u;
+  let first = round(start);
+  let last = round(end);
+  let span = abs(last - first) + 1.0;
+  var number = (*p).tail.w;
+  if ((flags & SIM_FRAME_ANY) != 0u) {
+    number = floor(random01(slot) * span);
+  } else {
+    let count = max(1.0, floor(since / interval));
+    if (start <= end) {
+      number = number + count;
+      if (number > last) {
+        if (wraps) { number = number - ceil((number - last) / span) * span; }
+        else { number = select(last, first, (flags & SIM_LOOP) != 0u); }
+      }
+    } else {
+      number = number - count;
+      if (wraps) {
+        if (number < last) { number = number + ceil((last - number) / span) * span; }
+      } else {
+        number = max(number, first);
+      }
+    }
+  }
+  (*p).tail.w = number;
+  if (life < 0.0) { (*p).position.w = 0.0; }
+  (*p).spin.y = select(number * interval, (*p).position.w, wraps);
+}
+
+fn move_particle(p: ptr<function, Particle>, flags: u32, dt: f32) {
+  let start = (*p).position.xyz;
+  var pos = start;
+  var vel = (*p).velocity.xyz;
+  var tail = (*p).tail.xyz;
+  if ((flags & SIM_INHERIT) != 0u) {
+    if ((flags & SIM_ROTATE_INHERIT) != 0u) {
+      pos = quat_rotate(sim.deltaRotation, pos - sim.previous.xyz) + sim.position.xyz;
+      vel = quat_rotate(sim.deltaRotation, vel);
+    } else {
+      pos = pos + (sim.position.xyz - sim.previous.xyz);
+    }
+  }
+  if ((flags & SIM_INHERIT_LOCAL) != 0u) {
+    pos = pos + sim.objectDelta.xyz;
+    tail = tail + sim.objectDelta.xyz;
+  }
+  if ((flags & SIM_INHERIT_PART) != 0u) {
+    pos = pos + sim.partDelta.xyz;
+    tail = tail + sim.partDelta.xyz;
+  }
+
+  pos = pos + vel * dt;
+  if ((flags & SIM_INHERIT_VEL) != 0u) {
+    let inherit = (*p).inherit.xyz;
+    pos = pos + inherit * dt;
+    (*p).inherit = vec4<f32>(inherit * sim.previous.w, (*p).inherit.w);
+  }
+  if ((flags & SIM_POINT_WIND) != 0u) { pos = pos + point_wind(pos) * dt; }
+  pos = pos + sim.wind.xyz;
+  vel.z = vel.z - sim.step.y * dt;
+  (*p).position = vec4<f32>(pos, (*p).position.w);
+  (*p).velocity = vec4<f32>(vel, 0.0);
+  if ((flags & SIM_BOUNCE) != 0u) { bounce_walkmesh(p, start, dt); }
+  if ((flags & SIM_WEATHER) != 0u) {
+    let center = sim.bounce.zw;
+    let at = (*p).position.xy;
+    let wrapped = center + vec2<f32>(weather_fold(at.x - center.x), weather_fold(at.y - center.y));
+    tail = vec3<f32>(tail.xy + (wrapped - at), tail.z);
+    (*p).position = vec4<f32>(wrapped, (*p).position.zw);
+  }
+  (*p).tail = vec4<f32>(tail, (*p).tail.w);
 }
 
 @compute @workgroup_size(64)
@@ -268,126 +320,31 @@ fn cs_main(@builtin(global_invocation_id) id: vec3<u32>) {
   let state = p.inherit.w;
   if (state < 0.5) { return; }
   if (state > 1.5 && state < 2.5) {
-    p.inherit.w = 1.0;
+    p.inherit.w = STATE_ALIVE;
     buffer.particles[i] = p;
     return;
   }
   let dt = sim.step.x;
   let flags = u32(sim.step.z);
-  let maxAge = p.velocity.w;
+  let life = sim.wind.w;
   var age = p.position.w;
   if ((flags & SIM_SINGLE) != 0u) {
     age = age + dt;
-    if (maxAge > 0.0 && age > maxAge) { age = 0.0; }
-  } else if (maxAge >= 0.0 && age >= maxAge) {
+    if (life > 0.0 && age > life && (flags & SIM_LOOP) != 0u) { age = 0.0; }
+  } else if (life >= 0.0 && age >= life) {
     p.position.w = 0.0;
     p.inherit.w = 0.0;
     buffer.particles[i] = p;
     return;
   } else {
     age = age + dt;
-    if (maxAge > 0.0 && age > maxAge) { age = maxAge; }
   }
   p.position.w = age;
-  if (state > 2.5) {
-    buffer.particles[i] = p;
-    return;
-  }
-
-  var pos = p.position.xyz;
-  let start = pos;
-  var alive = 1.0;
-  var vel = p.velocity.xyz;
-  var tail = p.tail.xyz;
   if ((flags & SIM_MOTION_BLUR) != 0u) {
-    tail = mix(tail, pos, sim.position.w);
+    p.tail = vec4<f32>(mix(p.tail.xyz, p.position.xyz, sim.position.w), p.tail.w);
   }
-  let moved = sim.position.xyz - sim.previous.xyz;
-  if ((flags & SIM_INHERIT) != 0u) {
-    if ((flags & SIM_ROTATE_INHERIT) != 0u) {
-      pos = rotate(sim.deltaRotation, pos - sim.previous.xyz) + sim.position.xyz;
-      vel = rotate(sim.deltaRotation, vel);
-    } else {
-      pos = pos + moved;
-    }
-  }
-  if ((flags & SIM_INHERIT_PART) != 0u) {
-    if ((flags & SIM_INHERIT) == 0u) { pos = pos + moved; }
-    tail = tail + moved;
-  }
-  if ((flags & SIM_INHERIT_LOCAL) != 0u) {
-    pos = pos + moved;
-    tail = tail + moved;
-  }
-
-  if ((flags & SIM_P2P_GRAVITY) != 0u) {
-    let toTarget = sim.p2pTarget.xyz - pos;
-    let distSq = dot(toTarget, toTarget);
-    if (sim.p2pTarget.w > 0.0 && distSq < sim.p2pTarget.w) {
-      p.position.w = 0.0;
-      p.inherit.w = 0.0;
-      buffer.particles[i] = p;
-      return;
-    }
-    pos = pos + vel * dt;
-    let drag = sim.p2pControl1.w;
-    vel = vel * select(0.0, pow(drag, dt), drag > 0.0);
-    let gravity = sim.p2pControl2.w;
-    if (gravity != 0.0 && distSq > 1e-12) {
-      let pull = toTarget * inverseSqrt(distSq) * gravity * dt;
-      pos = pos + pull * dt;
-      vel = vel + pull;
-    }
-    vel.z = vel.z - sim.step.y * dt;
-    p.position = vec4<f32>(pos, age);
-    p.velocity = vec4<f32>(vel, maxAge);
-    p.tail = vec4<f32>(tail, p.tail.w);
-    p.inherit.w = alive;
-    settle(&p);
-    buffer.particles[i] = p;
-    return;
-  }
-  if ((flags & SIM_P2P_BEZIER) != 0u) {
-    let free = pos + vel * dt + sim.wind.xyz;
-    let t = clamp(age / max(sim.wind.w, 1e-6), 0.0, 1.0);
-    let u = 1.0 - t;
-    let curve = sim.position.xyz * (u * u * u) + sim.p2pControl1.xyz * (3.0 * u * u * t)
-      + sim.p2pControl2.xyz * (3.0 * u * t * t) + sim.p2pTarget.xyz * (t * t * t);
-    let drag = sim.p2pControl1.w;
-    let w = select(1.0, pow(max(t * t * t, 1e-30), drag), drag > 0.0);
-    vel.z = vel.z - sim.step.y * dt;
-    vel = vel * sim.previous.w;
-    pos = mix(free, curve, w);
-    p.position = vec4<f32>(pos, age);
-    p.velocity = vec4<f32>(vel, maxAge);
-    p.tail = vec4<f32>(tail, p.tail.w);
-    p.inherit.w = alive;
-    settle(&p);
-    buffer.particles[i] = p;
-    return;
-  }
-
-  pos = pos + vel * dt;
-  var inherit = p.inherit.xyz;
-  if ((flags & SIM_INHERIT_VEL) != 0u) {
-    pos = pos + inherit * dt;
-    inherit = inherit * sim.previous.w;
-  }
-  if ((flags & SIM_POINT_WIND) != 0u) { pos = pos + point_wind(pos) * dt; }
-  pos = pos + sim.wind.xyz;
-  vel.z = vel.z - sim.step.y * dt;
-  bounce_walkmesh(flags, start, &pos, &vel, &alive, dt);
-  if ((flags & SIM_WEATHER) != 0u) {
-    let center = sim.bounce.zw;
-    let wrapped = center + vec2<f32>(weather_fold(pos.x - center.x), weather_fold(pos.y - center.y));
-    tail = vec3<f32>(tail.xy + (wrapped - pos.xy), tail.z);
-    pos = vec3<f32>(wrapped, pos.z);
-  }
-
-  p.position = vec4<f32>(pos, age);
-  p.velocity = vec4<f32>(vel, maxAge);
-  p.tail = vec4<f32>(tail, p.tail.w);
-  p.inherit = vec4<f32>(inherit, alive);
-  settle(&p);
+  p.spin.x = p.spin.x + sim.objectDelta.w * dt;
+  if (state < 2.5) { move_particle(&p, flags, dt); }
+  step_sheet(&p, flags, life, i);
   buffer.particles[i] = p;
 }

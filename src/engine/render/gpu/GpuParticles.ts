@@ -11,6 +11,7 @@ import odysseyParticleSimSource from "@engine/render/gpu/shaders/odysseyParticle
 import odysseyRibbonSource from "@engine/render/gpu/shaders/odysseyRibbon.wgsl";
 import odysseyChunkSource from "@engine/render/gpu/shaders/odysseyChunk.wgsl";
 import { GpuPointWind, type PointWindSource } from "@engine/render/gpu/GpuPointWind";
+import particleRecordsSource from "@engine/render/gpu/shaders/particleRecords.wgsl";
 import softParticlesSource from "@engine/render/gpu/shaders/softParticles.wgsl";
 import { OdysseyRibbonEmitter, RIBBON_SAMPLE_FLOATS } from "@engine/odyssey/emitter/OdysseyRibbonEmitter";
 import { GpuWalkmeshCollision } from "@engine/render/gpu/GpuWalkmeshCollision";
@@ -29,7 +30,13 @@ const WORKGROUP = 64;
 /** World units a soft (scene depth) emitter fades over near geometry. */
 export const SOFT_PARTICLE_DISTANCE = 0.5;
 
+/** The structs and curves every emitter shader includes. */
+export function registerParticleRecords(composer: ShaderComposer): void {
+  if (!composer.has('odyssey_particle_records')) composer.register('odyssey_particle_records', particleRecordsSource);
+}
+
 export function registerParticleShader(shaders: ShaderLibrary): void {
+  registerParticleRecords(shaders.composer);
   if (!shaders.composer.has('odyssey_soft_particles')) shaders.composer.register('odyssey_soft_particles', softParticlesSource);
   if (!shaders.has(ODYSSEY_PARTICLE_SHADER)) shaders.register(ODYSSEY_PARTICLE_SHADER, odysseyParticleSource);
   if (!shaders.has(ODYSSEY_RIBBON_SHADER)) shaders.register(ODYSSEY_RIBBON_SHADER, odysseyRibbonSource);
@@ -51,7 +58,7 @@ export function chunkResRef(node: OdysseyModelNodeEmitter): string {
   return name && name !== 'null' ? name : '';
 }
 
-/** An emitter the GPU path draws: particles or a ribbon. */
+/** An emitter the GPU path draws: particles or a lightning bolt. */
 export interface GpuEmitterHandle {
   readonly control: OdysseyParticleEmitter;
   readonly mesh: Mesh;
@@ -59,8 +66,11 @@ export interface GpuEmitterHandle {
    * Tick at the node's world matrix; `target` is the reference node's world
    * matrix (lightning and point-to-point end). A `delta` of 0 (the game
    * paused) holds every particle as it is once the emitter has ticked.
+   * `object` is the world matrix of the model the emitter belongs to.
    */
-  update(delta: number, matrixWorld: Matrix4, rootZ?: number, target?: Matrix4 | null, objectAlpha?: number): void;
+  update(delta: number, matrixWorld: Matrix4, rootZ?: number, target?: Matrix4 | null, objectAlpha?: number, object?: Matrix4): void;
+  /** Have the first update start with the emitter already running (its scene is about to be drawn for the first time). */
+  warm(): void;
   dispose(): void;
 }
 
@@ -181,6 +191,7 @@ export function particleRenderMode(renderMode: string): number {
     case 'Billboard_to_Local_Z': return 4;
     case 'Aligned_to_Particle_Dir': return 5;
     case 'Motion_Blur': return 6;
+    case 'Linked': return 7;
     default: return 0;
   }
 }
@@ -209,16 +220,16 @@ export function packEmitterHeader(emitter: OdysseyParticleEmitter, out: Float32A
   set(2, ce.r, ce.g, ce.b, draw.alphaRef ?? 0);
   set(3, emitter.opacity[0], emitter.opacity[1], emitter.opacity[2], emitter.angle);
   const sizesY = emitter.sizesY;
-  set(4, emitter.sizes[0], emitter.sizes[1], emitter.sizes[2], sizesY[0] > 0 || sizesY[1] > 0 || sizesY[2] > 0 ? 1 : 0);
+  set(4, emitter.sizes[0], emitter.sizes[1], emitter.sizes[2], sizesY[0] !== 0 || sizesY[1] !== 0 || sizesY[2] !== 0 ? 1 : 0);
   set(5, sizesY[0], sizesY[1], sizesY[2], emitter.fps > 0 ? emitter.fps : 0);
   set(6, emitter.percentStart, emitter.percentMid, emitter.percentEnd, node.loop ?? 1);
   set(7, emitter.gridX, emitter.gridY, emitter.frameStart, emitter.frameEnd);
   _axis.set(1, 0, 0).applyQuaternion(step.rotation);
-  set(8, _axis.x, _axis.y, _axis.z, node.flags?.isRandom ? 1 : 0);
+  set(8, _axis.x, _axis.y, _axis.z, node.flags?.canSplat ? 1 : 0);
   _axis.set(0, 1, 0).applyQuaternion(step.rotation);
   set(9, _axis.x, _axis.y, _axis.z, particleRenderMode(node.renderMode));
   _axis.set(0, 0, 1).applyQuaternion(step.rotation);
-  set(10, _axis.x, _axis.y, _axis.z, 0);
+  set(10, _axis.x, _axis.y, _axis.z, emitter.lifeExp);
   // Particle colour is the colour curve alone: neither game lights or tints
   // billboards by the area ambient, whatever the emitter's tinted flag says.
   set(11, 0, 0, 0, node.flags?.isDepthTexture ? SOFT_PARTICLE_DISTANCE : 0);
@@ -228,15 +239,16 @@ export function packEmitterHeader(emitter: OdysseyParticleEmitter, out: Float32A
 /** Pack a tick's step into SimParams. */
 export function packSimParams(emitter: OdysseyParticleEmitter, out: Float32Array): Float32Array {
   const s = emitter.step;
-  out[0] = s.delta; out[1] = emitter.mass * 9.81; out[2] = s.flags; out[3] = emitter.highWater;
+  const v = emitter.motionValues();
+  out[0] = s.delta; out[1] = v.mass * 9.81; out[2] = s.flags; out[3] = emitter.highWater;
   out[4] = s.position.x; out[5] = s.position.y; out[6] = s.position.z; out[7] = s.blur;
   out[8] = s.previousPosition.x; out[9] = s.previousPosition.y; out[10] = s.previousPosition.z; out[11] = Math.abs(1 - s.delta);
   out[12] = s.deltaRotation.x; out[13] = s.deltaRotation.y; out[14] = s.deltaRotation.z; out[15] = s.deltaRotation.w;
-  out[16] = s.wind.x; out[17] = s.wind.y; out[18] = s.wind.z; out[19] = s.p2pTransit;
-  out[20] = s.p2pTarget.x; out[21] = s.p2pTarget.y; out[22] = s.p2pTarget.z; out[23] = s.p2pThresholdSq;
-  out[24] = s.p2pControl1.x; out[25] = s.p2pControl1.y; out[26] = s.p2pControl1.z; out[27] = emitter.drag;
-  out[28] = s.p2pControl2.x; out[29] = s.p2pControl2.y; out[30] = s.p2pControl2.z; out[31] = emitter.gravity;
-  out[32] = emitter.bounceCo; out[33] = emitter.node.flags?.canSplat ? emitter.sizes[0] : 0; out[34] = s.weatherCenter.x; out[35] = s.weatherCenter.y;
+  out[16] = s.wind.x; out[17] = s.wind.y; out[18] = s.wind.z; out[19] = v.life;
+  out[20] = s.objectDelta.x; out[21] = s.objectDelta.y; out[22] = s.objectDelta.z; out[23] = v.spin;
+  out[24] = s.partDelta.x; out[25] = s.partDelta.y; out[26] = s.partDelta.z; out[27] = 0;
+  out[28] = v.fps; out[29] = v.frameStart; out[30] = v.frameEnd; out[31] = Math.random() * 1e6;
+  out[32] = v.bounceCo; out[33] = v.restLift; out[34] = s.weatherCenter.x; out[35] = s.weatherCenter.y;
   return out;
 }
 
@@ -265,6 +277,7 @@ export class GpuParticleSystem implements ComputeJob {
   readonly quad: Geometry;
 
   constructor(readonly device: GPUDevice, composer: ShaderComposer) {
+    registerParticleRecords(composer);
     const module = device.createShaderModule({ label: 'odyssey-particle-sim', code: composer.compose(odysseyParticleSimSource, {}) });
     this.layout = device.createBindGroupLayout({
       label: 'odyssey-particle-sim',
@@ -335,7 +348,9 @@ export function createParticleQuad(): Geometry {
  * An MDL emitter on the GPU: its OdysseyParticleEmitter decides births and
  * lifetimes; the particle records live in a storage buffer (EmitterParams
  * header first) that the system's compute pass moves and the mesh draws,
- * one instance per slot.
+ * one instance per slot. Point-to-point and linked emitters are moved by
+ * the OdysseyParticleEmitter itself, their records uploaded each tick; a
+ * linked one draws an instance per pair of neighbours.
  */
 export class GpuEmitter implements GpuEmitterHandle {
   readonly control: OdysseyParticleEmitter;
@@ -353,6 +368,7 @@ export class GpuEmitter implements GpuEmitterHandle {
   private readonly simData = new Float32Array(SIM_FLOATS);
   private pendingCount = 0;
   private ticked = false;
+  private warmFirst = false;
   private objectAlpha = 1;
 
   constructor(private readonly system: GpuParticleSystem, node: OdysseyModelNodeEmitter, textures: GpuTextureCache, pending: Promise<void>[], options: EmitterDrawOptions = {}) {
@@ -364,12 +380,15 @@ export class GpuEmitter implements GpuEmitterHandle {
     this.simGroup = system.createBindGroup(this.sim, this.buffer);
 
     const chunk = chunkResRef(node);
-    const doubleSided = !!node.twoSidedTex || node.renderMode === 'Billboard_to_Local_Z' || node.renderMode === 'Motion_Blur';
+    const strip = node.renderMode === 'Motion_Blur' || node.renderMode === 'Linked';
+    const doubleSided = !!node.twoSidedTex || strip;
     this.material = chunk ? createChunkMaterial(node) : createEmitterMaterial(node, ODYSSEY_PARTICLE_SHADER, doubleSided, 0, options);
     this.mesh = this.createMesh(this.material, `${node.name ?? 'emitter'}_particles`);
+    // Streaks and links draw their frame whole.
+    if (strip) delete this.material.defines.FRAME_BLEND;
     if (!chunk) {
       const materials = [this.material];
-      if (node.frameBlending) {
+      if (node.frameBlending && !strip) {
         for (let pass = 1; pass <= FRAME_BLEND_PASSES; pass++) {
           const material = createEmitterMaterial(node, ODYSSEY_PARTICLE_SHADER, doubleSided, pass, options);
           const passMesh = this.createMesh(material, `${node.name ?? 'emitter'}_frame${pass}`);
@@ -409,7 +428,7 @@ export class GpuEmitter implements GpuEmitterHandle {
   }
 
   /** Tick the emitter at its node's world matrix and queue its records and step. */
-  update(delta: number, matrixWorld: Matrix4, rootZ?: number, target?: Matrix4 | null, objectAlpha = 1): void {
+  update(delta: number, matrixWorld: Matrix4, rootZ?: number, target?: Matrix4 | null, objectAlpha = 1, object?: Matrix4): void {
     const sortCenter = (this.mesh.sortCenter ??= new Vector3()).setFromMatrixPosition(matrixWorld);
     for (const pass of this.framePasses) {
       pass.sortCenter = sortCenter;
@@ -430,18 +449,35 @@ export class GpuEmitter implements GpuEmitterHandle {
     const control = this.control;
     control.target = target ?? null;
     const env = this.system.environment;
-    control.tick(delta, matrixWorld, { cameraPosition: env.cameraPosition, windLevel: env.windLevel, pointWind: env.pointWind, rootZ, collision: this.system.collision.loaded });
+    const { collision } = this.system;
+    const surroundings: EmitterEnvironment = {
+      cameraPosition: env.cameraPosition, windLevel: env.windLevel, pointWind: env.pointWind, rootZ, object, collision: collision.loaded, trace: collision.trace,
+    };
+    const queue = this.system.device.queue;
+    if (this.warmFirst) {
+      this.warmFirst = false;
+      control.warmUp(matrixWorld, surroundings);
+      if (control.capacity > this.capacity) this.grow(control.capacity);
+      this.writeRecords(queue);
+    }
+    control.tick(delta, matrixWorld, surroundings);
     const blast = control.takeBlast();
     if (blast) env.onBlast?.(control.step.position, blast.radius, blast.length);
     if (control.capacity > this.capacity) this.grow(control.capacity);
-    const queue = this.system.device.queue;
     this.writeRecords(queue);
     queue.writeBuffer(this.buffer, 0, this.packHeader());
-    queue.writeBuffer(this.sim, 0, packSimParams(control, this.simData));
-    this.pendingCount = control.highWater;
-    const count = control.drawable ? control.highWater : 0;
+    if (!control.selfMoved) {
+      queue.writeBuffer(this.sim, 0, packSimParams(control, this.simData));
+      this.pendingCount = control.highWater;
+    }
+    const drawn = control.renderMode === 'Linked' ? Math.max(0, control.highWater - 1) : control.highWater;
+    const count = control.drawable ? drawn : 0;
     this.mesh.instances!.count = count;
     for (const pass of this.framePasses) pass.instances!.count = count;
+  }
+
+  warm(): void {
+    if (!this.ticked) this.warmFirst = true;
   }
 
   private packHeader(): Float32Array {
@@ -499,7 +535,7 @@ export class GpuEmitter implements GpuEmitterHandle {
 }
 
 /**
- * A linked-trail or lightning emitter on the GPU: its OdysseyRibbonEmitter
+ * A lightning emitter on the GPU: its OdysseyRibbonEmitter
  * lays out the samples each tick; they are uploaded behind the
  * EmitterParams header and drawn as one camera-facing quad per segment.
  */
@@ -519,7 +555,7 @@ export class GpuRibbonEmitter implements GpuEmitterHandle {
     this.capacity = this.control.sampleCapacity;
     this.buffer = this.createBuffer(this.capacity);
     this.material = createEmitterMaterial(node, ODYSSEY_RIBBON_SHADER, true, 0, options);
-    // Trails draw in one pass: no frame blending.
+    // Bolts draw in one pass: no frame blending.
     delete this.material.defines.FRAME_BLEND;
     loadEmitterTexture(node, [this.material], textures, pending, (texture) => { this.alphaRef = punchAlphaRef(texture.txi?.blending); });
     const mesh = new Mesh(system.quad, this.material);
@@ -536,7 +572,7 @@ export class GpuRibbonEmitter implements GpuEmitterHandle {
 
   update(delta: number, matrixWorld: Matrix4, rootZ?: number, target?: Matrix4 | null): void {
     (this.mesh.sortCenter ??= new Vector3()).setFromMatrixPosition(matrixWorld);
-    // Paused: the trail or bolt holds its shape (lightning re-randomises every tick).
+    // Paused: the bolt holds its shape (it re-randomises every tick).
     if (delta <= 0 && this.ticked) return;
     this.ticked = true;
     const control = this.control;
@@ -549,6 +585,9 @@ export class GpuRibbonEmitter implements GpuEmitterHandle {
     if (count >= 2) queue.writeBuffer(this.buffer, HEADER_BYTES, control.samples, 0, count * RIBBON_SAMPLE_FLOATS);
     this.mesh.instances!.count = count >= 2 ? count - 1 : 0;
   }
+
+  /** A bolt has nothing to build up. */
+  warm(): void {}
 
   dispose(): void {
     this.system.ribbons.delete(this);
