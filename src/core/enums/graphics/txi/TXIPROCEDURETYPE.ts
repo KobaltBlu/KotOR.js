@@ -20,4 +20,6 @@ export enum TXIPROCEDURETYPE {
   'DIRTY2'= 6,
   /** TSL DirtyTextureController layer 2 → dirtytex3 */
   'DIRTY3'= 7,
+  /** A coarse ripple field that bends the texture's own picture. */
+  'ARTURO'= 8,
 };

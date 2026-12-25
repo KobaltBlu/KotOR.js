@@ -20,8 +20,13 @@ let foam = false;
  */
 function applyWaterShading(material: Material): void {
   const refracts = enhanced && refraction;
-  if (enhanced) material.defines.USE_WATER_ENHANCED = true;
-  else delete material.defines.USE_WATER_ENHANCED;
+  if (enhanced) {
+    material.defines.USE_WATER_ENHANCED = true;
+    delete material.defines.USE_PLAIN_WATER;
+  } else {
+    delete material.defines.USE_WATER_ENHANCED;
+    material.defines.USE_PLAIN_WATER = true;
+  }
   if (refracts) material.defines.USE_WATER_REFRACTION = true;
   else delete material.defines.USE_WATER_REFRACTION;
   if (enhanced && foam) material.defines.USE_WATER_FOAM = true;
@@ -42,7 +47,7 @@ function applyToAll(): void {
 /** Track a water material and give it the current water shading. */
 export function registerWaterMaterial(material: Material): void {
   waterMaterials.add(new WeakRef(material));
-  if (enhanced) applyWaterShading(material);
+  applyWaterShading(material);
 }
 
 /** Switch every water material between the original and the enhanced shading. */

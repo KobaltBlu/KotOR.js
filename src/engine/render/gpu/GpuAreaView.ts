@@ -15,7 +15,7 @@ import { GpuWaterUnderlays } from "@engine/render/gpu/GpuWaterUnderlays";
 import { GpuToneMapping } from "@engine/render/gpu/GpuToneMapping";
 import { GpuTemporalAA } from "@engine/render/gpu/GpuTemporalAA";
 import { INI_AMBIENT_OCCLUSION, INI_CONTACT_SHADOWS, INI_SCREEN_SPACE_REFLECTIONS, INI_REFLECTION_PROBES, INI_WATER_REFLECTIONS, INI_GLASS_REFLECTIONS, INI_REFLECTION_UNDERSIDES, REFLECTION_UNDERSIDE_MODES, INI_TONE_MAPPING, INI_AUTO_EXPOSURE, INI_TEMPORAL_AA, INI_DEPTH_OF_FIELD, INI_DEPTH_OF_FIELD_STRENGTH, INI_CINEMA_GRAIN, INI_CINEMA_GRAIN_STRENGTH, effectStrength, INI_GRASS, INI_GRASS_QUALITY, INI_GRASS_DISTANCE, INI_TEXTURE_UPSCALING, INI_MOVIE_UPSCALING, enhancedGraphicsValue, lightCountLimit, setDeviceGraphicsDefaults, deviceGraphicsDefaults, iniSwitch, screenEffectSwitches, type ScreenEffectSwitches } from "@engine/render/gpu/enhancedGraphicsOptions";
-import { GpuTextureCache } from "@engine/render/gpu/GpuTextureCache";
+import { GpuTextureCache, type GpuTextureEntry } from "@engine/render/gpu/GpuTextureCache";
 import { GameModels } from "@engine/render/gpu/GameModels";
 import { GpuOdysseyModel, type GpuOdysseyLight } from "@engine/render/gpu/GpuOdysseyModel";
 import { AnimatorPathCulling } from "@engine/render/gpu/AnimatorPathCulling";
@@ -333,6 +333,9 @@ export class GpuAreaView {
   private distortionMap: Texture | null = null;
   /** The game's procedural distortiontex (rings redrawn each frame), when the install has no image for it. */
   private ringDistortion: RingDistortionTexture | null = null;
+  /** The film noise's texture, asked for on first use. */
+  private noise: Promise<void> | null = null;
+  private noiseEntry: GpuTextureEntry | null = null;
   /** Which of the original screen effects the player has on, read each frame. */
   /** The machinima filter this frame shows, if any. */
   private picture: PictureFilterState | null = null;
@@ -562,12 +565,20 @@ export class GpuAreaView {
     const fx = this.videoEffects;
     fx.effect = effect ?? null;
     fx.amount = chosen ? this.picture!.effectAmount : 1;
-    fx.noiseTexture = effect?.enableScanNoise ? this.screenTexture('filmnoisetex') : null;
+    fx.noiseTexture = effect?.enableScanNoise ? this.filmNoise() : null;
     const level = Math.max(1, Math.min(3, ((chosen ? chosen.furyLevel : manager?.furyLevel || effect?.furyLevel) || 1) | 0));
     fx.furyTexture = effect?.enableFury ? this.screenTexture(`fx_fury0${level}`) : null;
     fx.distortionTexture = this.distortionMap ?? this.ringDistortion?.texture ?? null;
     if (effect?.enableClairVoyance || effect?.enableClairVoyanceFull || effect?.enableFury) this.ringDistortion?.flush();
-    fx.update(this.frameDelta);
+    fx.update();
+  }
+
+  /** The film noise, drawn anew for this frame (null until it has loaded). */
+  private filmNoise(): Texture | null {
+    if (!this.noise) this.noise = this.textures.load('filmnoisetex').then((entry) => { this.noiseEntry = entry; });
+    if (!this.noiseEntry) return null;
+    this.textures.redraw(this.noiseEntry, this.frameDelta);
+    return this.noiseEntry.uploaded.texture;
   }
 
   private screenTexture(name: string): Texture | null {

@@ -1,7 +1,9 @@
 // Enhanced water (USE_WATER_ENHANCED, the Enhanced Water graphics option):
 // a drop-in replacement for the original water shading on the same mesh and
 // textures. Requires <common>, <odyssey_soft_particles> and a `frame`
-// uniform; samples the material's bump (height) map when USE_BUMPMAP.
+// uniform; samples the material's height map when it has one
+// (WATER_HEIGHT): the map itself (USE_BUMPMAP), or the heights a normal map
+// made from one keeps in its alpha (BUMP_HEIGHT).
 //
 // - Waves: a few travelling sine waves in world space plus two layers of the
 //   water's height map scrolling against each other, flattening with
@@ -329,11 +331,17 @@ fn water_foam(position: vec3<f32>, depth: f32, distance: f32, height: f32, time:
 
 // A height-map texel step and the slope it gives in each axis.
 #ifdef USE_BUMPMAP
+fn water_height(uv: vec2<f32>) -> f32 { return textureSampleLevel(bumpTexture, bumpSampler, uv, 0.0).x; }
+#else
+#ifdef BUMP_HEIGHT
+fn water_height(uv: vec2<f32>) -> f32 { return textureSampleLevel(bumpTexture, bumpSampler, uv, 0.0).a; }
+#endif
+#endif
+
+#ifdef WATER_HEIGHT
 fn water_height_slope(uv: vec2<f32>, texel: vec2<f32>) -> vec3<f32> {
-  let h = textureSample(bumpTexture, bumpSampler, uv).x;
-  let hx = textureSample(bumpTexture, bumpSampler, uv + vec2<f32>(texel.x, 0.0)).x;
-  let hy = textureSample(bumpTexture, bumpSampler, uv + vec2<f32>(0.0, texel.y)).x;
-  return vec3<f32>(hx - h, hy - h, h);
+  let h = water_height(uv);
+  return vec3<f32>(water_height(uv + vec2<f32>(texel.x, 0.0)) - h, water_height(uv + vec2<f32>(0.0, texel.y)) - h, h);
 }
 #endif
 
@@ -358,7 +366,7 @@ fn water_surface(position: vec3<f32>, geometric: vec3<f32>, uv: vec2<f32>, time:
   slope *= 1.0 / (1.0 + distance / WATER_WAVE_DISTANCE);
 
   var height = 0.5;
-#ifdef USE_BUMPMAP
+#ifdef WATER_HEIGHT
   let texel = 1.0 / vec2<f32>(textureDimensions(bumpTexture));
   // The uv carries the MDL scroll, which wraps at UV_OFFSET_PERIOD (50)
   // tiles: each layer's scale must take that to whole tiles, or it jumps.

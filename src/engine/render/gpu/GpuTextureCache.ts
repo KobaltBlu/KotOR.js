@@ -1,9 +1,10 @@
 import { despillBC3, recolorBC3TransparentTexels } from "@engine/render/gpu/bc3TransparentColor";
 import { GameFileSystem } from "@core/filesystem/GameFileSystem";
 import {
-  createTextureFromSource, decodeBC, type Material, MipmapGenerator, Texture, TextureLayerPool, TextureUsage,
+  createTextureFromSource, writeRGBALevel, decodeBC, type Material, MipmapGenerator, Texture, TextureLayerPool, TextureUsage,
   type TextureSource, type TextureSourceFormat, type UploadedTexture,
 } from "@gpu";
+import { ENCODING } from "@core/enums/graphics/tpc/Encoding";
 import { PixelFormat } from "@core/enums/graphics/tpc/PixelFormat";
 import { TXIBlending } from "@core/enums/graphics/txi/TXIBlending";
 import { TXIPROCEDURETYPE } from "@core/enums/graphics/txi/TXIPROCEDURETYPE";
@@ -17,6 +18,8 @@ import type { IAreaDirtProperties } from "@core/interface/area/IAreaDirtProperti
 import { DIRT_TEXTURE_NAMES, generateDirtVolume } from "@engine/managers/dirt/proceduralDirt";
 import { GUI_IMAGES } from "@engine/gui/GUIDrawState";
 import { GpuTextureUpscaler, TextureUpscaleMode } from "@engine/render/gpu/GpuTextureUpscaler";
+import { heightNormalLevels } from "@engine/render/gpu/heightNormalMap";
+import { isProceduralTexture, ProceduralTexture } from "@engine/render/gpu/proceduralTextures";
 
 /** How a texture should affect the material that samples it (TextureLoader's TPC header + TXI rules). */
 export interface GpuTextureAlpha {
@@ -43,6 +46,10 @@ export interface GpuTextureEntry {
   alpha: GpuTextureAlpha;
   /** Where it came from: TGA sources are height maps when used as bumps, TPC normal maps. */
   kind: 'tga' | 'tpc';
+  /** A height map (TXI isbumpmap on one channel) turned into a normal map as it loaded; its alpha keeps the height. */
+  normalMap?: boolean;
+  /** Set on textures that draw themselves (TXI proceduretype water, arturo, random). */
+  procedure?: ProceduralTexture;
 }
 
 /** A lightmap packed into a shared texture array. */
@@ -77,6 +84,8 @@ export class GpuTextureCache {
   private readonly pools = new Map<string, TextureLayerPool>();
   /** Cycle textures playing on materials (one clock per texture, as the game keeps). */
   private readonly animations = new Map<GpuTextureEntry, { index: number; accumulator: number; materials: Map<Material, string> }>();
+  /** Textures that draw themselves, with the materials showing them: one nobody shows stands still. */
+  private readonly moving = new Map<GpuTextureEntry, Set<Material>>();
   /** MDL beaming meshes: their opacity follows the area's beaming projection alpha. */
   private readonly beaming = new Set<Material>();
   private beamingAlpha = 1;
@@ -139,6 +148,7 @@ export class GpuTextureCache {
     void previous?.then((old) => {
       if (!old) return;
       this.animations.delete(old);
+      this.moving.delete(old);
       for (const frame of old.frames) frame.texture.dispose();
     });
     return entry;
@@ -157,8 +167,14 @@ export class GpuTextureCache {
     return entry;
   }
 
-  /** Play a cycle texture on one of a material's slots ('map' by default, 'bumpMap' for water). */
+  /** Play a cycle or self-drawing texture on one of a material's slots ('map' by default, 'bumpMap' for water). */
   animate(material: Material, entry: GpuTextureEntry, slot = 'map'): void {
+    if (entry.procedure) {
+      const users = this.moving.get(entry);
+      if (users) users.add(material);
+      else this.moving.set(entry, new Set([material]));
+      return;
+    }
     if (entry.frames.length < 2) return;
     let animation = this.animations.get(entry);
     if (!animation) this.animations.set(entry, animation = { index: 0, accumulator: 0, materials: new Map() });
@@ -215,6 +231,9 @@ export class GpuTextureCache {
   release(material: Material): void {
     this.uvAnimations.delete(material);
     this.beaming.delete(material);
+    for (const [entry, users] of this.moving) {
+      if (users.delete(material) && !users.size) this.moving.delete(entry);
+    }
     for (const [entry, animation] of this.animations) {
       if (animation.materials.delete(material) && !animation.materials.size) this.animations.delete(entry);
     }
@@ -254,6 +273,21 @@ export class GpuTextureCache {
         material.setTexture(slot, { ...current, texture: frame.texture, dimension: '2d' });
       }
     }
+    for (const entry of this.moving.keys()) this.redraw(entry, delta);
+  }
+
+  /** Move a self-drawing texture on by `delta` seconds and upload it if its picture changed. */
+  redraw(entry: GpuTextureEntry, delta: number): void {
+    const { procedure, uploaded: { texture } } = entry;
+    if (!procedure?.update(delta)) return;
+    const { texels, width, height, single } = procedure;
+    const normals = entry.normalMap ? heightNormalLevels(texels, width, height, bumpScaling(entry.txi)) : null;
+    if (normals) {
+      normals.forEach((level, i) => writeRGBALevel(this.device, texture.handle, level.data, level.width, level.height, i, 0));
+      return;
+    }
+    writeRGBALevel(this.device, texture.handle, single ? greyTexels(texels) : texels, width, height, 0, 0);
+    if (texture.handle.mipLevelCount > 1) this.mipmaps.generate(texture);
   }
 
   /**
@@ -276,7 +310,7 @@ export class GpuTextureCache {
   }
 
   private async loadDirtTexture(name: string, layer: IAreaDirtProperties['layers'][number] | undefined): Promise<DirtTexture | null> {
-    if (!layer || !isDirtProcedure(await loadDirtTxi(name))) return null;
+    if (!layer || !isDirtProcedure(await loadLoneTxi(name))) return null;
     const volume = generateDirtVolume(layer);
     if (!volume) return null;
     const texture = new Texture(this.device, {
@@ -352,7 +386,9 @@ export class GpuTextureCache {
 
   private upload(name: string, found: FoundTexture, upscale = TextureUpscaleMode.Off): GpuTextureEntry {
     const options = { bc: this.bc, mipmaps: this.mipmaps };
-    const frames = (found.frames ?? [found.source]).map((source) => {
+    const sources = found.frames ?? [found.source];
+    const normals = found.oneChannel && found.txi.isbumpmap ? heightMapSources(sources, bumpScaling(found.txi)) : null;
+    const frames = (normals ?? sources).map((source) => {
       if (upscale !== TextureUpscaleMode.Off && this.upscaler && GpuTextureUpscaler.accepts(source)) {
         try {
           return this.upscaler.upscale(source, upscale);
@@ -369,7 +405,14 @@ export class GpuTextureCache {
     const fps = found.txi.fps > 0 ? found.txi.fps : 1;
     const alpha = resolveAlpha(found);
     if (alpha.additive) for (const frame of frames) this.additiveTextures.add(frame.texture);
-    return { name, uploaded: frames[0], frames, fps, txi: found.txi, alpha, kind: found.kind };
+    const entry: GpuTextureEntry = { name, uploaded: frames[0], frames, fps, txi: found.txi, alpha, kind: found.kind, normalMap: !!normals };
+    const { source } = found;
+    const base = source.layers.length === 1 ? source.layers[0][0] : undefined;
+    // Only uncompressed pictures draw themselves; a compressed one stays as it is.
+    if (isProceduralTexture(found.txi) && source.format === 'rgba8' && base) {
+      entry.procedure = new ProceduralTexture(found.txi, base.data, source.width, source.height, !!found.oneChannel);
+    }
+    return entry;
   }
 
   /**
@@ -442,13 +485,50 @@ interface FoundTexture {
   pixelFormat?: PixelFormat;
   hasAlpha: boolean;
   kind: 'tga' | 'tpc';
+  /** The file holds one value a texel (rgba8 here, the same in every colour): a height map when its TXI says isbumpmap. */
+  oneChannel?: boolean;
   /** A game texture AI Texture Upscaling may double (not painted GUI images, screenshots or bump maps). */
   upscale?: boolean;
 }
 
-/** Whether a game texture is one AI Texture Upscaling applies to: a bump map's values are not an image. */
+/** Whether a game texture is one AI Texture Upscaling applies to: a bump map's values are not an image, and a moving texture is redrawn at its own size. */
 function upscalable(txi: TXI): boolean {
-  return !txi.isbumpmap && !isFontAtlas(txi);
+  return !txi.isbumpmap && !isFontAtlas(txi) && !isProceduralTexture(txi);
+}
+
+function bumpScaling(txi: TXI): number {
+  return typeof txi.bumpMapScaling === 'number' ? txi.bumpMapScaling : 1;
+}
+
+/** Height map pictures (rgba8, the height in every colour) as normal maps with their smaller levels, or null when one can't convert. */
+function heightMapSources(sources: TextureSource[], scaling: number): TextureSource[] | null {
+  const out: TextureSource[] = [];
+  for (const source of sources) {
+    if (source.format !== 'rgba8' || source.layers.length !== 1) return null;
+    const { data } = source.layers[0][0];
+    const heights = new Uint8Array(source.width * source.height);
+    for (let i = 0; i < heights.length; i++) heights[i] = data[i * 4];
+    const levels = heightNormalLevels(heights, source.width, source.height, scaling);
+    if (!levels) return null;
+    out.push({ ...source, width: levels[0].width, height: levels[0].height, layers: [levels], generateMipmaps: false });
+  }
+  return out;
+}
+
+/** One value a texel as opaque grey. */
+function greyTexels(values: Uint8Array): Uint8Array {
+  const out = new Uint8Array(values.length * 4);
+  for (let i = 0; i < values.length; i++) {
+    out[i * 4] = out[i * 4 + 1] = out[i * 4 + 2] = values[i];
+    out[i * 4 + 3] = 255;
+  }
+  return out;
+}
+
+/** Whether every texel is a grey: an in-memory picture that could have come from a one-channel file. */
+function isGrey(data: Uint8Array): boolean {
+  for (let i = 0; i < data.length; i += 4) if (data[i] !== data[i + 1] || data[i] !== data[i + 2]) return false;
+  return true;
 }
 
 /**
@@ -471,7 +551,7 @@ export function isLocalTexturePath(name: string): boolean {
 function imageTextureSource(key: string, pixels: Uint8Array | Uint8ClampedArray, width: number, height: number, txi: TXI): FoundTexture {
   const data = flipRows(pixels, width, height);
   const source: TextureSource = { label: key, format: 'rgba8', width, height, layers: [[{ data, width, height }]] };
-  return { source, frames: sliceTGACycle(key, data, width, height, 2, txi), txi, hasAlpha: true, kind: 'tga' };
+  return { source, frames: sliceTGACycle(key, data, width, height, 2, txi), txi, hasAlpha: true, kind: 'tga', oneChannel: txi.isbumpmap && isGrey(data) };
 }
 
 /** An area dirt volume and whether it adds to the diffuse colour (else subtracts). */
@@ -480,8 +560,8 @@ export interface DirtTexture {
   add: boolean;
 }
 
-/** The dirt textures ship as a TXI alone (no image): the procedure is the texture. */
-async function loadDirtTxi(name: string): Promise<TXI | null> {
+/** The dirt and film noise textures ship as a TXI alone (no image): the procedure is the texture. */
+async function loadLoneTxi(name: string): Promise<TXI | null> {
   const buffer = await ResourceLoader.loadResource(ResourceTypes.txi, name).catch((): Uint8Array | undefined => undefined);
   return buffer?.length ? new TXI(buffer) : null;
 }
@@ -497,6 +577,15 @@ export function isDirtProcedure(txi: TXI | null): boolean {
  */
 function isCursorArt(name: string): boolean {
   return /^gui_mp_/i.test(name);
+}
+
+/** A texture that is a TXI alone but draws itself (the film noise): blank until its first picture. */
+function blankProcedureSource(name: string, txi: TXI | null): FoundTexture | null {
+  if (!txi || !isProceduralTexture(txi)) return null;
+  const width = txi.defaultWidth, height = txi.defaultHeight;
+  if (!(width > 0) || !(height > 0)) return null;
+  const data = new Uint8Array(width * height * 4);
+  return { source: { label: name, format: 'rgba8', width, height, layers: [[{ data, width, height }]], generateMipmaps: false }, txi, hasAlpha: true, kind: 'tga' };
 }
 
 async function findTextureSource(name: string): Promise<FoundTexture | null> {
@@ -516,7 +605,7 @@ async function findTextureSource(name: string): Promise<FoundTexture | null> {
   }
 
   const found = await TextureLoader.tpcLoader.findTPC(name).catch((): null => null);
-  if (!found?.buffer) return null;
+  if (!found?.buffer) return blankProcedureSource(name, await loadLoneTxi(name));
   const tpc = new TPCObject({ filename: name, file: found.buffer, pack: found.pack });
   const dds = tpc.getDDS(true);
   const format = tpcFormat(dds.format);
@@ -529,6 +618,7 @@ async function findTextureSource(name: string): Promise<FoundTexture | null> {
   const mipCount = Math.max(1, dds.mipmapCount | 0);
   const faceCount = dds.isCubemap ? Math.max(1, Math.floor(dds.mipmaps.length / mipCount)) : 1;
   const frameCount = Math.max(1, dds.frameCount | 0);
+  const oneChannel = !tpc.header.compressed && tpc.header.encoding === ENCODING.GRAY;
   if (tpc.txi.procedureType === TXIPROCEDURETYPE.CYCLE && frameCount > 1) {
     // Each frame is its own mip chain, frame after frame.
     const frames: TextureSource[] = [];
@@ -536,7 +626,7 @@ async function findTextureSource(name: string): Promise<FoundTexture | null> {
       const levels = dds.mipmaps.slice(f * mipCount, f * mipCount + mipCount).map((m: { data: Uint8Array; width: number; height: number }) => ({ data: m.data, width: m.width, height: m.height }));
       frames.push({ label: `${name}#${f}`, format, width: dds.width, height: dds.height, layers: [levels] });
     }
-    return { source: frames[0], frames, txi: tpc.txi, headerAlphaTest: tpc.header.alphaTest, pixelFormat: dds.format, hasAlpha: format !== 'bc1', kind: 'tpc', upscale: upscalable(tpc.txi) && !isCursorArt(name) };
+    return { source: frames[0], frames, txi: tpc.txi, headerAlphaTest: tpc.header.alphaTest, pixelFormat: dds.format, hasAlpha: format !== 'bc1', kind: 'tpc', oneChannel, upscale: upscalable(tpc.txi) && !isCursorArt(name) };
   }
   const layers = [];
   for (let face = 0; face < faceCount; face++) {
@@ -549,6 +639,7 @@ async function findTextureSource(name: string): Promise<FoundTexture | null> {
     pixelFormat: dds.format,
     hasAlpha: format !== 'bc1',
     kind: 'tpc',
+    oneChannel,
     upscale: upscalable(tpc.txi) && !isCursorArt(name),
   };
 }
@@ -560,7 +651,7 @@ function tgaTextureSource(name: string, tga: Uint8Array, txi: TXI): FoundTexture
     ? decoded.faces.map((data) => [{ data, width: decoded.width, height: decoded.width }])
     : [[{ data: decoded.data, width: decoded.width, height: decoded.height }]];
   const source: TextureSource = { label: name, format: 'rgba8', width: decoded.width, height: decoded.faces ? decoded.width : decoded.height, layers };
-  return { source, frames: decoded.faces ? undefined : sliceTGACycle(name, decoded.data, decoded.width, decoded.height, decoded.origin, txi), txi, hasAlpha: decoded.hasAlpha, kind: 'tga' };
+  return { source, frames: decoded.faces ? undefined : sliceTGACycle(name, decoded.data, decoded.width, decoded.height, decoded.origin, txi), txi, hasAlpha: decoded.hasAlpha, kind: 'tga', oneChannel: tga[2] === 3 || tga[2] === 11 };
 }
 
 /**

@@ -227,6 +227,12 @@ describe("bump and normal maps", () => {
 });
 
 describe("water and beaming", () => {
+  const bumpTxi = (name: string, scaling?: number) => {
+    const txi = new TXI("");
+    txi.bumpMapTexture = name;
+    if (scaling !== undefined) txi.bumpMapScaling = scaling;
+    return txi;
+  };
   const bumpEntry = (kind: "tga" | "tpc", scaling = 2) => {
     const txi = new TXI("");
     txi.bumpMapScaling = scaling;
@@ -248,24 +254,39 @@ describe("water and beaming", () => {
     expect(material.textures.get("bumpMap")?.sampler?.lodMaxClamp).toBe(0);
   });
 
-  it("drops a normal-map bump on water", () => {
+  it("keeps a normal map on water, and tells Enhanced Water when its alpha holds the heights", () => {
+    const finished = new Material();
+    finished.defines.USE_NORMALMAP = true;
+    applyWater(finished, bumpEntry("tpc"), 0.5);
+    expect(finished.defines.USE_NORMALMAP).toBe(true);
+    expect(finished.defines.USE_BUMPMAP).toBeUndefined();
+    expect(finished.defines.WATER_HEIGHT).toBeUndefined();
+
+    const converted = new Material();
+    converted.defines.USE_NORMALMAP = true;
+    applyWater(converted, { ...bumpEntry("tga"), normalMap: true }, 1);
+    expect(converted.defines).toMatchObject({ USE_NORMALMAP: true, WATER_HEIGHT: true, BUMP_HEIGHT: true, USE_PLAIN_WATER: true });
+    expect(converted.defines.USE_BUMPMAP).toBeUndefined();
+  });
+
+  it("reads a height map that was converted as it loaded as a normal map", async () => {
+    const textures = { load: async (name: string) => ({ ...entry(name, "2d", bumpTxi("", 0.3), "tga"), normalMap: true }), animate: jest.fn() } as unknown as GpuTextureCache;
     const material = new Material();
-    material.defines.USE_NORMALMAP = true;
-    applyWater(material, bumpEntry("tpc"), 1);
-    expect(material.defines.USE_NORMALMAP).toBeUndefined();
+    await applyBumpMap(material, bumpTxi("Water_B"), textures);
+    expect(material.defines.USE_NORMALMAP).toBe(true);
     expect(material.defines.USE_BUMPMAP).toBeUndefined();
   });
 
-  it("composes the water path", () => {
+  it("draws faint water as its reflection alone and solid water as its texture plus the reflection", () => {
     const source = createShaderComposer().compose(odysseyStaticSource, {
-      USE_NORMAL: true, USE_UV: true, USE_MAP: true, USE_ENVMAP: true, USE_BUMPMAP: true, USE_WATER: true, USE_LIGHTING: true,
+      USE_NORMAL: true, USE_UV: true, USE_MAP: true, USE_ENVMAP: true, USE_NORMALMAP: true, USE_WATER: true, USE_PLAIN_WATER: true, USE_LIGHTING: true,
       BUMPMAP_BINDING: 0, ENVMAP_BINDING: 2, MAP_BINDING: 4,
     });
-    expect(source).toContain("rgb = mix(rgb, env, 1.0 - textureAlpha);");
+    expect(source).toContain("rgb = select(rgb + env * (1.0 - textureAlpha), env, material.params3.y < 1.0);");
     expect(source).toContain("color.a = material.params3.y * material.color.a;");
-    expect(source).not.toContain("rgb = rgb + env * (1.0 - textureAlpha);");
-    // Fog first, then the premultiply, so water fades into fog at its own alpha.
-    expect(source.indexOf("rgb = rgb * color.a;")).toBeGreaterThan(source.indexOf("rgb = apply_fog("));
+    // The fog lies over the finished water at full strength.
+    expect(source).toContain("rgb = mix(rgb * color.a, frame.fogColor.rgb, waterFog);");
+    expect(source).toContain("color.a = mix(color.a, 1.0, waterFog);");
   });
 
   it("fades beaming meshes with the area's beaming alpha", () => {
