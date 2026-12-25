@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, jest, test } from '@jest/globals';
+import { afterEach, beforeEach, describe, expect, jest, test } from '@jest/globals';
 
 const folders: Record<string, Map<string, Uint8Array>> = {};
 const fsMock: any = {
@@ -132,5 +132,38 @@ describe('a damaged settings file', () => {
     answer = false;
     expect(await Project.attachRootAndOpen({ path: 'A' })).toBe('stopped');
     expect(read('A', SETTINGS)).toBe('null');
+  });
+});
+
+test('settings of one project do not end up in the next', async () => {
+  folders.A.set(SETTINGS, text('{"name":"A","game":"TSL","module_editor":{"open":true}}'));
+  folders.B.set(SETTINGS, text('{"name":"B"}'));
+  await Project.attachRootAndOpen({ path: 'A' });
+  const first = forgeState.project.settings;
+  await Project.attachRootAndOpen({ path: 'B' });
+  expect(forgeState.project.settings).toMatchObject({ name: 'B', game: 'KOTOR', open_files: [], module_editor: { open: false } });
+  expect(first.name).toBe('A');
+});
+
+describe('a project for the game Forge does not have open', () => {
+  const { ApplicationProfile } = jest.requireMock('@apps/forge/KotOR') as any;
+  beforeEach(() => {
+    ApplicationProfile.GameKey = 'KOTOR';
+    folders.B.set(SETTINGS, text('{"name":"B","game":"TSL","open_files":[]}'));
+  });
+  afterEach(() => { delete ApplicationProfile.GameKey; });
+
+  test('is only opened when the user says so', async () => {
+    answer = false;
+    expect(await Project.attachRootAndOpen({ path: 'B' })).toBe('stopped');
+    expect(confirm.mock.calls[0][0]).toContain('KotOR II project');
+    expect(fsMock.hasRoot()).toBe(false);
+    answer = true;
+    expect(await Project.attachRootAndOpen({ path: 'B' })).toBe('opened');
+  });
+
+  test('is not asked about when the games match', async () => {
+    expect(await Project.attachRootAndOpen({ path: 'A' })).toBe('opened');
+    expect(confirm).not.toHaveBeenCalled();
   });
 });

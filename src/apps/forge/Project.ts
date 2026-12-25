@@ -75,7 +75,7 @@ export class Project {
     console.log("Project Class");
     this.className = "Project";
     this.files = [];
-    this.settings = DeepObject.Merge(defaults, {});
+    this.settings = freshDefaults();
   }
   
   /**
@@ -410,7 +410,7 @@ export class Project {
 
     if ( !await ProjectFileSystem.exists(`${DIR_FORGE}/settings.json`) ) {
       console.warn('Project.loadSettings', `creating default settings file: ${DIR_FORGE}/settings.json`);
-      this.settings = DeepObject.Merge(defaults, {});
+      this.settings = freshDefaults();
       ProjectFileSystem.writeFile(`${DIR_FORGE}/settings.json`, new TextEncoder().encode(JSON.stringify(this.settings, null, "\t")));
       return true;
     }
@@ -424,7 +424,7 @@ export class Project {
       }
       this.settings = parsed;
 
-      this.settings = DeepObject.Merge(defaults, this.settings);
+      this.settings = DeepObject.Merge(freshDefaults(), this.settings);
       // The game is the engine's name for it; older projects saved a number.
       this.settings.game = resolveProjectGame(this.settings.game);
       this.settings.script_compile_target = normalizeNWScriptCompileTarget(this.settings.script_compile_target);
@@ -441,7 +441,7 @@ export class Project {
       return true;
     }catch(e){
       console.error('Project.loadSettings: Failed to load settings file', e);
-      this.settings = DeepObject.Merge(defaults, {});
+      this.settings = freshDefaults();
       return this.replaceBrokenSettings(raw, e);
     }
   }
@@ -484,10 +484,24 @@ export class Project {
     return true;
   }
 
+  /** Asks first when the project is for the game Forge doesn't have open. */
+  async #confirmGame(): Promise<boolean> {
+    const open = KotOR.ApplicationProfile.GameKey;
+    if(!open || open === this.settings.game){
+      return true;
+    }
+    const name = (game: KotOR.GameEngineType) => game === KotOR.GameEngineType.TSL ? 'KotOR II' : 'KotOR I';
+    return askConfirm({
+      title: `This is a ${name(this.settings.game)} project`,
+      message: `Forge has ${name(open)} open, so rooms, models and texts from ${name(this.settings.game)} would be missing. To work on this project, choose File > Change Game first, then open it.`,
+      confirmLabel: 'Open Anyway',
+    });
+  }
+
   /** Opens a project from its location. False when its settings can't be used and the user left it closed. */
   async open(deferInit = false): Promise<boolean> {
     //load project.json
-    if(!(await this.load())){
+    if(!(await this.load()) || !(await this.#confirmGame())){
       Project.detachRoot();
       return false;
     }
@@ -501,7 +515,8 @@ export class Project {
         ForgeState.tabManager.removeTab(quickStart);
       }
 
-      await ForgeInitializer.Init(this.settings.game);
+      // The game whose files are loaded, which the user may have kept for a project of the other one.
+      await ForgeInitializer.Init(KotOR.ApplicationProfile.GameKey ?? this.settings.game);
       if(!deferInit){
         await this.initializeProject();
       }
@@ -970,13 +985,14 @@ export class Project {
 
 }
 
-const defaults: any = {
+/** A new object each time: projects change their settings, and must not share them. */
+const freshDefaults = (): any => ({
   name: '',
-  game: KotOR.GameEngineType.KOTOR,
+  game: KotOR.ApplicationProfile.GameKey ?? KotOR.GameEngineType.KOTOR,
   type: 1,
   module_editor: {
     open: false
   },
   open_files: [],
   script_compile_target: DEFAULT_NWSCRIPT_COMPILE_TARGET,
-}
+});
