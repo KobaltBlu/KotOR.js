@@ -1,4 +1,5 @@
 import { GameMenu } from "@engine/gui";
+import { isHiddenFeat } from "@engine/rules/grantedFeats";
 import type { GUILabel, GUIButton, GUIControl } from "@engine/gui";
 import { GameState } from "@engine/runtime/GameState";
 import { GameEngineType } from "@core/enums/engine/GameEngineType";
@@ -400,6 +401,7 @@ export class MenuLevelUp extends GameMenu {
 
     if(!d.hasFeatsStep){
       const feats = LevelUpManager.draftGrantedFeats(creature, d)
+        .filter((id) => !isHiddenFeat(id))
         .map((id) => GameState.SWRuleSet.feats[id])
         .filter((f) => !!f);
       if(feats.length){

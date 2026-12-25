@@ -372,6 +372,20 @@ export class TalentFeat extends TalentObject {
       : (this.label || '');
   }
 
+  /**
+   * TSL: only the player character starts with this feat in this class. The
+   * table also marks Force Chain, which is off every class list and so is not given.
+   */
+  isPlayerGranted(classData: CreatureClass): boolean {
+    if(!classData.isFeatAvailable(this)) return false;
+    switch(this.getFeatTableKey(classData)){
+      case 'jcn': return this.jcnPcGranted === 1;
+      case 'jgd': return this.jgdPcGranted === 1;
+      case 'jsn': return this.jsnPcGranted === 1;
+      default: return false;
+    }
+  }
+
   getGranted(classData: CreatureClass): number {
     switch(this.getFeatTableKey(classData)){
       case 'scd':

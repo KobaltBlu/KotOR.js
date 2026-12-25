@@ -14,6 +14,7 @@ import {
   featRequirementsMet,
   hasFeatPrereqs,
 } from "@engine/rules/featChoice";
+import { companionFeatLevel, isFeatBarredForCompanion, isHiddenFeat } from "@engine/rules/grantedFeats";
 import {
   SkillFlowStatus,
   getFeatId as resolveFeatId,
@@ -168,8 +169,7 @@ export class CharGenFeats extends GameMenu {
 
   /** AddGrantedFeats + return newly granted feat ids for ShowGranted. */
   collectAndAddGrantedFeats(): number[] {
-    const granted: number[] = [];
-    if(!this.creature) return granted;
+    if(!this.creature) return [];
     if(this.levelUpMode){
       // The level-up adds these when it is accepted; until then they only show as owned.
       const draft = GameState.LevelUpManager?.draft;
@@ -177,21 +177,9 @@ export class CharGenFeats extends GameMenu {
       return this.grantedFeats.slice();
     }
     this.grantedFeats = [];
-    const featCount = GameState.SWRuleSet.featCount;
-    for (let i = 0; i < featCount; i++) {
-      const feat = GameState.SWRuleSet.feats[i];
-      if(!feat || feat.constant == '****') continue;
-      const mainClass = this.creature.getMainClass();
-      if(!mainClass || !mainClass.isFeatAvailable?.(feat)) continue;
-      const status = mainClass.getFeatStatus(feat);
-      if (status == 3 && this.creature.getTotalClassLevel() >= mainClass.getFeatGrantedLevel(feat)) {
-        if (!this.creature.getHasFeat(i)) {
-          this.creature.addFeat(new TalentFeat(i));
-          granted.push(i);
-        }
-      }
-    }
-    return granted;
+    const mainClass = this.creature.getMainClass();
+    if(!mainClass) return [];
+    return GameState.CharGenManager.applyGrantedFeats(this.creature as any, mainClass);
   }
 
   /** ShowGranted — TLK 0xa512 (42258). */
@@ -205,6 +193,7 @@ export class CharGenFeats extends GameMenu {
       ?? 'You have been granted the following feats:';
     // SetSkillList(feats, 1) — skill-entry feat branch.
     const feats = featIds
+      .filter((id) => !isHiddenFeat(id))
       .map((id) => GameState.SWRuleSet.feats[id])
       .filter((f): f is NonNullable<typeof f> => !!f);
     await new Promise<void>((resolve) => {
@@ -427,6 +416,7 @@ export class CharGenFeats extends GameMenu {
     const cls = this.featClass();
     if(!cls) return false;
     if(cls.isFeatAvailable && !cls.isFeatAvailable(feat)) return false;
+    if(isFeatBarredForCompanion(feat, this.creature.getTag?.() || '')) return false;
     const featId = this.getFeatId(feat);
     if(this.hasFeatOrChosen(featId)) return false;
     if(this.selectionsRemaining <= 0) return false;
@@ -491,12 +481,19 @@ export class CharGenFeats extends GameMenu {
     const feats = GameState.SWRuleSet.feats;
     const featCount = GameState.SWRuleSet.featCount;
     const list = [];
+    const tag = this.creature?.getTag?.() || '';
     if(this.creature){
       const mainClass = this.featClass();
       if(mainClass){
         for (let i = 0; i < featCount; i++) {
           const feat = feats[i];
           if (!feat || feat.constant == '****') continue;
+          if (isFeatBarredForCompanion(feat, tag)) continue;
+          // A companion's own feats show although the class list leaves them out.
+          if (companionFeatLevel(feat, tag) > 0) {
+            list.push(feat);
+            continue;
+          }
           if (!mainClass.isFeatAvailable(feat)) continue;
           const status = mainClass.getFeatStatus(feat);
           if (this.hasFeatOrChosen(i) || status == 0 || status == 1 || status == 2) {
@@ -524,6 +521,7 @@ export class CharGenFeats extends GameMenu {
         const chainFeat = feats[j];
         if (!chainFeat || chainFeat.constant == '****') continue;
         if (chainFeat.prereqFeat1 != rootId && chainFeat.prereqFeat2 != rootId) continue;
+        if (isFeatBarredForCompanion(chainFeat, tag)) continue;
         if (!isUnsetPrereq(chainFeat.prereqFeat1) && !isUnsetPrereq(chainFeat.prereqFeat2)) {
           group[2] = chainFeat;
         } else {
