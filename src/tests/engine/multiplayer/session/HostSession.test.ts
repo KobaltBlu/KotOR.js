@@ -87,9 +87,8 @@ describe('joining', () => {
     expect(host.guests).toHaveLength(0);
   });
 
-  it('is full with two guests', async () => {
+  it('is full with one guest', async () => {
     const { requests, join, admit } = setup();
-    await admit();
     await admit();
     const refused = jest.fn();
     join({ refused });
@@ -114,6 +113,40 @@ describe('a dropped link', () => {
     expect(requests).toHaveLength(0);
     expect(again.playerId).toBe(1);
     expect(again.self).toMatchObject({ connected: true, creatureId: 0x105 });
+  });
+
+  it('gives the place to the next player let in, but only then', async () => {
+    const guestRemoved = jest.fn();
+    const { host, requests, join, admit } = setup({ guestRemoved });
+    const { guest } = await admit();
+    guest.close();
+    await settle();
+    const { guest: next } = join({}, { name: 'Mission' });
+    await settle();
+    expect(requests).toHaveLength(1);
+    expect(host.guests.map((g) => g.name)).toEqual(['Carth']);
+    requests[0].approve();
+    await settle();
+    expect(guestRemoved).toHaveBeenCalledTimes(1);
+    expect(host.guests.map((g) => [g.name, !!g.connection])).toEqual([['Mission', true]]);
+    expect(next.self).toMatchObject({ name: 'Mission', connected: true });
+    const refused = jest.fn();
+    join({ refused }, { token: guest.rejoinToken });
+    await settle();
+    expect(refused).toHaveBeenCalledWith(RefusalReason.Full, '');
+  });
+
+  it('lets in only one of two who asked at once', async () => {
+    const { host, requests, join } = setup();
+    const refused = jest.fn();
+    join();
+    join({ refused });
+    await settle();
+    requests[0].approve();
+    requests[1].approve();
+    await settle();
+    expect(host.guests).toHaveLength(1);
+    expect(refused).toHaveBeenCalledWith(RefusalReason.Full, '');
   });
 
   it('gives a removed player no way back but asking', async () => {
@@ -158,15 +191,15 @@ describe('what a guest may send', () => {
     expect(chat).toHaveBeenCalledTimes(8);
   });
 
-  it('cuts off a guest who sends host messages or rubbish', async () => {
+  it.each<[string, (joined: { guest: GuestSession; guestEnd: MemoryTransport }) => void]>([
+    ['host messages', ({ guest }) => guest.connection.send(MessageKind.Pause, { paused: true, reason: 0 })],
+    ['rubbish', ({ guestEnd }) => guestEnd.send(new Uint8Array([1, 2, 3]))],
+  ])('cuts off a guest who sends %s', async (_what, misbehave) => {
     jest.spyOn(console, 'warn').mockImplementation(() => {});
     const { host, admit } = setup();
-    const first = await admit();
-    const second = await admit();
-    first.guest.connection.send(MessageKind.Pause, { paused: true, reason: 0 });
-    second.guestEnd.send(new Uint8Array([1, 2, 3]));
+    misbehave(await admit());
     await settle();
-    expect(host.guests.map((g) => !!g.connection)).toEqual([false, false]);
+    expect(host.guests.map((g) => !!g.connection)).toEqual([false]);
   });
 
   it('rejects a message out of sequence', async () => {

@@ -14,8 +14,8 @@ export interface GameIdentity {
 }
 
 export const HOST_PLAYER_ID = 0;
-/** The party holds three, one of them the host's. */
-export const MAX_GUESTS = 2;
+/** One until games with more players are better tested; the rest of the game is ready for two. */
+export const MAX_GUESTS = 1;
 const CHAT_PER_WINDOW = 8;
 const CHAT_WINDOW_MS = 5000;
 
@@ -151,7 +151,7 @@ export class HostSession {
       this.#attach(returning, connection);
       return;
     }
-    if(this.guests.length >= MAX_GUESTS){
+    if(this.#isFull()){
       return this.#refuse(connection, RefusalReason.Full);
     }
 
@@ -166,6 +166,10 @@ export class HostSession {
     });
   }
 
+  #isFull(): boolean {
+    return this.guests.filter((g) => g.connection).length >= MAX_GUESTS;
+  }
+
   #dropRequest(id: number): void {
     if(this.#requests.delete(id)) this.events.joinRequestGone?.(id);
   }
@@ -174,9 +178,12 @@ export class HostSession {
     const request = this.#requests.get(id);
     if(!request) return;
     this.#dropRequest(id);
-    if(this.guests.length >= MAX_GUESTS){
+    if(this.#isFull()){
       return this.#refuse(request.connection, RefusalReason.Full);
     }
+    // Whoever dropped out may be this very player, back without their token. Their hero stays in the game either way.
+    const dropped = this.guests.length >= MAX_GUESTS ? this.guests.find((g) => !g.connection) : undefined;
+    if(dropped) this.remove(dropped.id);
     let playerId = HOST_PLAYER_ID + 1;
     while(this.guests.some((g) => g.id === playerId)) playerId++;
     const guest: Guest = {
