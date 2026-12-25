@@ -109,7 +109,7 @@ export const ModalItemBrowser = (props: BaseModalProps) => {
           <input
             type="text"
             className="forge-input"
-            placeholder="Search items..."
+            aria-label="Search items" placeholder="Search items..."
             value={searchQuery}
             onChange={handleSearchChange}
             autoFocus

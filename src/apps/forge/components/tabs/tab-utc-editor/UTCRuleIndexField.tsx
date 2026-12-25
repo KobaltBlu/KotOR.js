@@ -14,6 +14,8 @@ export interface UTCRuleIndexOption {
 }
 
 export interface UTCRuleIndexFieldProps {
+  /** Names the control for screen readers. */
+  label?: string;
   value: number;
   onChange: (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => void;
   options: UTCRuleIndexOption[];
@@ -27,6 +29,7 @@ export function UTCRuleIndexField(props: UTCRuleIndexFieldProps) {
         type="number"
         min={0}
         className="form-select"
+        aria-label={props.label}
         value={Number.isFinite(props.value) ? props.value : 0}
         title={props.emptyTitle}
         onChange={props.onChange}
@@ -34,7 +37,7 @@ export function UTCRuleIndexField(props: UTCRuleIndexFieldProps) {
     );
   }
   return (
-    <select className="form-select" value={props.value} onChange={props.onChange}>
+    <select className="form-select" aria-label={props.label} value={props.value} onChange={props.onChange}>
       {props.options.map((option) => (
         <option key={option.id} value={option.id}>{option.label}</option>
       ))}

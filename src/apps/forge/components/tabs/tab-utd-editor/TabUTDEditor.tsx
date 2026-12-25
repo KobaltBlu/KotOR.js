@@ -470,7 +470,7 @@ export const TabUTDEditor = function(props: BaseTabProps){
           <InfoBubble content="The description text that appears when players examine this door/trigger. This can be localized for different languages and is what players see in the examine window." position="right">
             <label style={{ cursor: 'help' }}>Description</label>
           </InfoBubble>
-          <CExoLocStringEditor 
+          <CExoLocStringEditor ariaLabel="Description" 
             value={description}
             onChange={onUpdateCExoLocStringField(setDescription, 'description')}
           />
@@ -487,7 +487,7 @@ export const TabUTDEditor = function(props: BaseTabProps){
           <InfoBubble content="Developer notes and comments about this door/trigger. These are not visible to players and are only for your reference during development." position="right">
             <label style={{ cursor: 'help' }}>Comments</label>
           </InfoBubble>
-          <textarea placeholder="Enter comments" value={comments} rows={5} onChange={onUpdateCExoStringField(setComments, 'comment')}></textarea>
+          <textarea aria-label="Comments" placeholder="Enter comments" value={comments} rows={5} onChange={onUpdateCExoStringField(setComments, 'comment')}></textarea>
         </>
       )
     }

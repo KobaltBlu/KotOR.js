@@ -12,6 +12,8 @@ import { forgeBlueprintsSettings } from "@apps/forge/settings/forgeEditorsSettin
 import "@/apps/forge/components/cexolocstring-editor/CExoLocStringEditor.scss";
 
 export interface CExoLocStringEditorProps {
+  /** Names the text for screen readers, where no visible label is tied to it. */
+  ariaLabel?: string;
   value: KotOR.CExoLocString;
   onChange: (value: KotOR.CExoLocString) => void;
   label?: string;
@@ -23,6 +25,7 @@ const LANGUAGES = FORGE_LOC_LANGUAGES;
 const GENDERS = FORGE_LOC_GENDERS;
 
 export const CExoLocStringEditor: React.FC<CExoLocStringEditorProps> = ({
+  ariaLabel,
   value,
   onChange,
   label,
@@ -127,6 +130,7 @@ export const CExoLocStringEditor: React.FC<CExoLocStringEditorProps> = ({
             value={displayValue} 
             readOnly 
             className="cexoloc-display-input"
+            aria-label={ariaLabel}
             placeholder="(empty)"
           />
           {!expanded ? (

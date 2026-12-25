@@ -126,26 +126,26 @@ export const TabUTIEditor = function(props: BaseTabProps){
   const renderPropertyRow = (property: ItemPropertyEntry, index: number) => (
     <tr key={`item-property-${index}`}>
       <td>
-        <input type="number" min={0} max={255} value={property.propertyName} onChange={(e) => onPropertyFieldChange(index, 'propertyName', parseInt(e.target.value) || 0)} />
+        <input type="number" min={0} max={255} aria-label={`Property, row ${index + 1}`} value={property.propertyName} onChange={(e) => onPropertyFieldChange(index, 'propertyName', parseInt(e.target.value) || 0)} />
       </td>
       <td>
-        <input type="number" min={0} max={65535} value={property.subtype} onChange={(e) => onPropertyFieldChange(index, 'subtype', parseInt(e.target.value) || 0)} />
+        <input type="number" min={0} max={65535} aria-label={`Subtype, row ${index + 1}`} value={property.subtype} onChange={(e) => onPropertyFieldChange(index, 'subtype', parseInt(e.target.value) || 0)} />
       </td>
       <td>
-        <input type="number" min={0} max={255} value={property.costTable} onChange={(e) => onPropertyFieldChange(index, 'costTable', parseInt(e.target.value) || 0)} />
+        <input type="number" min={0} max={255} aria-label={`Cost Table, row ${index + 1}`} value={property.costTable} onChange={(e) => onPropertyFieldChange(index, 'costTable', parseInt(e.target.value) || 0)} />
       </td>
       <td>
-        <input type="number" min={0} max={65535} value={property.costValue} onChange={(e) => onPropertyFieldChange(index, 'costValue', parseInt(e.target.value) || 0)} />
+        <input type="number" min={0} max={65535} aria-label={`Cost Value, row ${index + 1}`} value={property.costValue} onChange={(e) => onPropertyFieldChange(index, 'costValue', parseInt(e.target.value) || 0)} />
       </td>
       <td>
-        <input type="number" min={0} max={255} value={property.param1} onChange={(e) => onPropertyFieldChange(index, 'param1', clampByte(parseInt(e.target.value) || 0))} />
+        <input type="number" min={0} max={255} aria-label={`Param Table, row ${index + 1}`} value={property.param1} onChange={(e) => onPropertyFieldChange(index, 'param1', clampByte(parseInt(e.target.value) || 0))} />
       </td>
       <td>
-        <input type="number" min={0} max={255} value={property.param1Value} onChange={(e) => onPropertyFieldChange(index, 'param1Value', clampByte(parseInt(e.target.value) || 0))} />
+        <input type="number" min={0} max={255} aria-label={`Param Value, row ${index + 1}`} value={property.param1Value} onChange={(e) => onPropertyFieldChange(index, 'param1Value', clampByte(parseInt(e.target.value) || 0))} />
       </td>
       <td>
-        <button className="forge-btn forge-btn--sm forge-btn--danger" onClick={() => removeProperty(index)}>
-          <i className="fa-solid fa-trash"></i>
+        <button className="forge-btn forge-btn--sm forge-btn--danger" aria-label={`Remove row ${index + 1}`} onClick={() => removeProperty(index)}>
+          <i className="fa-solid fa-trash" aria-hidden="true"></i>
         </button>
       </td>
     </tr>

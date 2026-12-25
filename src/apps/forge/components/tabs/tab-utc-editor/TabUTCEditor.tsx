@@ -687,12 +687,13 @@ export const TabUTCEditor = function(props: BaseTabProps){
                   <fieldset>
                     <legend>Armor Class</legend>
                     <label>Natural AC</label>
-                    <input type="number" min="0" value={naturalAC} onChange={onUpdateNumberField(setNaturalAC, 'naturalAC')} />
+                    <input type="number" min="0" aria-label="Natural AC" value={naturalAC} onChange={onUpdateNumberField(setNaturalAC, 'naturalAC')} />
                   </fieldset>
                   <fieldset>
                     <legend>Speed</legend>
                     <label>Movement Rate</label>
                     <UTCRuleIndexField
+                      label="Movement Rate"
                       value={walkRate}
                       onChange={onUpdateNumberField(setWalkRate, 'walkRate')}
                       emptyTitle="creaturespeed.2da not loaded"
@@ -704,13 +705,13 @@ export const TabUTCEditor = function(props: BaseTabProps){
                   <fieldset>
                     <legend>Hit Points</legend>
                     <label>Base Hit Points</label>
-                    <input type="number" min="0" value={hitPoints} onChange={onUpdateNumberField(setHitPoints, 'hitPoints')} />
+                    <input type="number" min="0" aria-label="Base Hit Points" value={hitPoints} onChange={onUpdateNumberField(setHitPoints, 'hitPoints')} />
         
                     <label>Current Hit Points</label>
-                    <input type="number" min="0" value={currentHitPoints} onChange={onUpdateNumberField(setCurrentHitPoints, 'currentHitPoints')} />
+                    <input type="number" min="0" aria-label="Current Hit Points" value={currentHitPoints} onChange={onUpdateNumberField(setCurrentHitPoints, 'currentHitPoints')} />
         
                     <label>Max Hit Points</label>
-                    <input type="number" min="0" value={maxHitPoints} onChange={onUpdateNumberField(setMaxHitPoints, 'maxHitPoints')} />
+                    <input type="number" min="0" aria-label="Max Hit Points" value={maxHitPoints} onChange={onUpdateNumberField(setMaxHitPoints, 'maxHitPoints')} />
                   </fieldset>
                 </td>
               </tr>
@@ -734,6 +735,7 @@ export const TabUTCEditor = function(props: BaseTabProps){
               <input
                 type="number"
                 min="0"
+                aria-label={skill.getName()}
                 value={skillList[skill.id] ?? 0}
                 onChange={onUpdateNumberArrayField(setSkillList, skill.id, 'skillList')}
               />
@@ -804,13 +806,14 @@ export const TabUTCEditor = function(props: BaseTabProps){
                 <td>
                   <fieldset>
                     <legend>Challenge Rating</legend>
-                    <input type="number" value={challengeRating} onChange={onUpdateNumberField(setChallengeRating, 'challengeRating')} />
+                    <input type="number" aria-label="Challenge Rating" value={challengeRating} onChange={onUpdateNumberField(setChallengeRating, 'challengeRating')} />
                   </fieldset>
                 </td>
                 <td>
                   <fieldset>
                     <legend>Sound Set</legend>
                     <UTCRuleIndexField
+                      label="Sound Set"
                       value={soundSetFile}
                       onChange={onUpdateNumberField(setSoundSetFile, 'soundSetFile')}
                       emptyTitle="soundset.2da not loaded"
@@ -824,6 +827,7 @@ export const TabUTCEditor = function(props: BaseTabProps){
                   <fieldset>
                     <legend>Faction</legend>
                     <UTCRuleIndexField
+                      label="Faction"
                       value={factionID}
                       onChange={onUpdateNumberField(setFactionID, 'factionID')}
                       emptyTitle="repute.2da not loaded"
@@ -835,6 +839,7 @@ export const TabUTCEditor = function(props: BaseTabProps){
                   <fieldset>
                     <legend>Perception Range</legend>
                     <UTCRuleIndexField
+                      label="Perception Range"
                       value={perceptionRange}
                       onChange={onUpdateNumberField(setPerceptionRange, 'perceptionRange')}
                       emptyTitle="ranges.2da not loaded"
@@ -1038,7 +1043,7 @@ export const TabUTCEditor = function(props: BaseTabProps){
             <>
               <div>
                 <label>Good Evil</label>
-                <input type="range" min="0" max="100" value={goodEvil} onChange={onUpdateNumberField(setGoodEvil, 'goodEvil')} />
+                <input type="range" min="0" max="100" aria-label="Good Evil" value={goodEvil} onChange={onUpdateNumberField(setGoodEvil, 'goodEvil')} />
                 <span>{goodEvil}</span>
               </div>
               <div>
@@ -1064,7 +1069,7 @@ export const TabUTCEditor = function(props: BaseTabProps){
           <>
             <div>
               <label>Good Evil</label>
-              <input type="range" min="0" max="100" value={goodEvil} onChange={onUpdateNumberField(setGoodEvil, 'goodEvil')} />
+              <input type="range" min="0" max="100" aria-label="Good Evil" value={goodEvil} onChange={onUpdateNumberField(setGoodEvil, 'goodEvil')} />
               <span>{goodEvil}</span>
             </div>
             <UTCGFFStructList
@@ -1231,7 +1236,7 @@ export const TabUTCEditor = function(props: BaseTabProps){
       headerTitle: 'Comments',
       content: (
         <>
-          <textarea value={comment} onChange={onUpdateCExoStringField(setComment, 'comment')} rows={5} />
+          <textarea aria-label="Comments" value={comment} onChange={onUpdateCExoStringField(setComment, 'comment')} rows={5} />
         </>
       )
     }

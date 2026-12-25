@@ -93,7 +93,12 @@ export function KeyboardSettingsPage() {
                     size="sm"
                     aria-label={isRecording ? `Press the keys for ${command.title}` : `Change the shortcut of ${command.title}`}
                     data-recording-shortcut={isRecording || undefined}
-                    onClick={() => { setRecording(isRecording ? "" : command.id); setProblem(""); }}
+                    onClick={(e: React.MouseEvent<HTMLButtonElement>) => {
+                      // Safari leaves a clicked button unfocused, so the keys would go elsewhere.
+                      e.currentTarget.focus();
+                      setRecording(isRecording ? "" : command.id);
+                      setProblem("");
+                    }}
                     onKeyDown={isRecording ? (e: React.KeyboardEvent) => record(command, e) : undefined}
                     onBlur={isRecording ? () => { setRecording(""); setProblem(""); } : undefined}
                   >

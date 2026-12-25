@@ -69,18 +69,19 @@
     .cexoloc-save-button {
       padding: 4px 12px;
       cursor: pointer;
-      background-color: var(--forge-success);
-      color: var(--forge-text-bright);
+      background-color: var(--forge-accent);
+      color: var(--forge-on-accent);
       border: none;
       border-radius: $border-radius;
       transition: background-color $transition-fast ease;
 
       &:hover {
-        background-color: color-mix(in srgb, var(--forge-success) 90%, white);
+        background-color: var(--forge-accent-hover);
+        color: var(--forge-on-accent-hover);
       }
 
       &:active {
-        background-color: color-mix(in srgb, var(--forge-success) 95%, black);
+        background-color: var(--forge-accent);
       }
     }
 
@@ -238,18 +239,19 @@
         padding: $spacing-xs $spacing-md;
         font-size: $font-size-small;
         cursor: pointer;
-        background-color: var(--forge-success);
-        color: var(--forge-text-bright);
+        background-color: var(--forge-accent);
+        color: var(--forge-on-accent);
         border: none;
         border-radius: $border-radius;
         transition: background-color $transition-fast ease;
 
         &:hover:not(:disabled) {
-          background-color: color-mix(in srgb, var(--forge-success) 85%, white);
+          background-color: var(--forge-accent-hover);
+          color: var(--forge-on-accent-hover);
         }
 
         &:active:not(:disabled) {
-          background-color: var(--forge-success);
+          background-color: var(--forge-accent);
         }
 
         &:disabled {

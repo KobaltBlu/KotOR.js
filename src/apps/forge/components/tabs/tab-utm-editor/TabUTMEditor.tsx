@@ -212,6 +212,7 @@ export const TabUTMEditor = function(props: BaseTabProps){
                                 <input 
                                   type="text" 
                                   maxLength={16} 
+                                  aria-label={`Item ResRef, row ${index + 1}`}
                                   value={item.inventoryRes} 
                                   onChange={(e) => onItemFieldChange(index, 'inventoryRes', e.target.value)}
                                   className="form-control"
@@ -230,6 +231,7 @@ export const TabUTMEditor = function(props: BaseTabProps){
                               <input 
                                 type="number" 
                                 min="0" 
+                                aria-label={`Position X, row ${index + 1}`}
                                 value={item.reposPosX} 
                                 onChange={(e) => onItemFieldChange(index, 'reposPosX', parseInt(e.target.value) || 0)}
                                 className="form-control"
@@ -240,6 +242,7 @@ export const TabUTMEditor = function(props: BaseTabProps){
                               <input 
                                 type="number" 
                                 min="0" 
+                                aria-label={`Position Y, row ${index + 1}`}
                                 value={item.reposPosY} 
                                 onChange={(e) => onItemFieldChange(index, 'reposPosY', parseInt(e.target.value) || 0)}
                                 className="form-control"

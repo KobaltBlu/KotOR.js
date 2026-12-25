@@ -299,15 +299,15 @@ export const TabUTPEditor = function(props: BaseTabProps){
             <tbody>
               <tr>
                 <td><label>Open Lock DC</label></td>
-                <td><input type="number" value={openLockDC} onChange={onUpdateByteField(setOpenLockDC, 'openLockDC')} /></td>
+                <td><input aria-label="Open Lock DC" type="number" value={openLockDC} onChange={onUpdateByteField(setOpenLockDC, 'openLockDC')} /></td>
               </tr>
               <tr>
                 <td><label>Close Lock DC</label></td>
-                <td><input type="number" value={closeLockDC} onChange={onUpdateByteField(setCloseLockDC, 'closeLockDC')} /></td>
+                <td><input aria-label="Close Lock DC" type="number" value={closeLockDC} onChange={onUpdateByteField(setCloseLockDC, 'closeLockDC')} /></td>
               </tr>
               <tr>
                 <td><label>Key Name</label></td>
-                <td><input type="text" maxLength={16} value={keyName} onChange={onUpdateResRefField(setKeyName, 'keyName')} /></td>
+                <td><input aria-label="Key Name" type="text" maxLength={16} value={keyName} onChange={onUpdateResRefField(setKeyName, 'keyName')} /></td>
               </tr>
             </tbody>
           </table>
@@ -325,7 +325,7 @@ export const TabUTPEditor = function(props: BaseTabProps){
             <tbody>
               <tr>
                 <td><label>Blueprint ResRef</label></td>
-                <td><input type="text" disabled={true} value={templateResRef} /></td>
+                <td><input aria-label="Blueprint ResRef" type="text" disabled={true} value={templateResRef} /></td>
               </tr>
               <tr>
                 <td><label>Faction</label></td>
@@ -352,11 +352,11 @@ export const TabUTPEditor = function(props: BaseTabProps){
               </tr>
               <tr>
                 <td><label>Animation State</label></td>
-                <td><input type="number" value={animationState} onChange={onUpdateByteField(setAnimationState, 'animationState')} /></td>
+                <td><input aria-label="Animation State" type="number" value={animationState} onChange={onUpdateByteField(setAnimationState, 'animationState')} /></td>
               </tr>
               <tr>
                 <td><label>Type</label></td>
-                <td><input type="number" value={type} onChange={onUpdateByteField(setType, 't_type')} /></td>
+                <td><input aria-label="Type" type="number" value={type} onChange={onUpdateByteField(setType, 't_type')} /></td>
               </tr>
             </tbody>
           </table>
@@ -471,7 +471,7 @@ export const TabUTPEditor = function(props: BaseTabProps){
           <InfoBubble content="The description text that appears when players examine this placeable. This can be localized for different languages and is what players see in the examine window." position="right">
             <label style={{ cursor: 'help' }}>Description</label>
           </InfoBubble>
-          <CExoLocStringEditor value={description} onChange={onUpdateCExoLocStringField(setDescription, 'description')} />
+          <CExoLocStringEditor ariaLabel="Description" value={description} onChange={onUpdateCExoLocStringField(setDescription, 'description')} />
         </>
       )
     },
@@ -486,7 +486,7 @@ export const TabUTPEditor = function(props: BaseTabProps){
             <tbody>
               <tr>
                 <td><label>Comments</label></td>
-                <td><textarea value={comment} onChange={onUpdateCExoStringField(setComment, 'comment')} rows={5} /></td>
+                <td><textarea aria-label="Comments" value={comment} onChange={onUpdateCExoStringField(setComment, 'comment')} rows={5} /></td>
               </tr>
             </tbody>
           </table>
@@ -504,15 +504,15 @@ export const TabUTPEditor = function(props: BaseTabProps){
             <tbody>
               <tr>
                 <td><label>Trap Type</label></td>
-                <td><input type="number" value={trapType} onChange={onUpdateByteField(setTrapType, 'trapType')} /></td>
+                <td><input aria-label="Trap Type" type="number" value={trapType} onChange={onUpdateByteField(setTrapType, 'trapType')} /></td>
               </tr>
               <tr>
                 <td><label>Disarm DC</label></td>
-                <td><input type="number" value={disarmDC} onChange={onUpdateByteField(setDisarmDC, 'disarmDC')} /></td>
+                <td><input aria-label="Disarm DC" type="number" value={disarmDC} onChange={onUpdateByteField(setDisarmDC, 'disarmDC')} /></td>
               </tr>
               <tr>
                 <td><label>Trap Detect DC</label></td>
-                <td><input type="number" value={trapDetectDC} onChange={onUpdateByteField(setTrapDetectDC, 'trapDetectDC')} /></td>
+                <td><input aria-label="Trap Detect DC" type="number" value={trapDetectDC} onChange={onUpdateByteField(setTrapDetectDC, 'trapDetectDC')} /></td>
               </tr>
               <tr>
                 <td><label>Trap Detectable</label></td>
