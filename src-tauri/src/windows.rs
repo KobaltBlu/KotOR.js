@@ -384,10 +384,10 @@ pub async fn win_closing_answer(window: WebviewWindow, unsaved: bool) -> Result<
 
 /// The same question the Electron shell asks.
 async fn leave_unsaved(window: &WebviewWindow) -> Result<bool, String> {
-    const LEAVE: &str = "Leave Without Saving";
+    const LEAVE: &str = "Leave Anyway";
     let question = window
         .dialog()
-        .message("Leave without saving?\n\nSome of your changes are not saved.")
+        .message("Leave now?\n\nSome changes are not saved, or an export is still running.")
         .title("KotOR.js")
         .kind(MessageDialogKind::Warning)
         .buttons(MessageDialogButtons::OkCancelCustom(LEAVE.into(), "Stay".into()))

@@ -1,3 +1,4 @@
+import { whileExporting } from "@apps/forge/helpers/runningExports";
 import { canPickFolders } from "@apps/forge/helpers/browserFiles";
 import * as KotOR from "@apps/forge/KotOR";
 import * as fs from "fs";
@@ -531,7 +532,11 @@ export async function fetchModelBuffers(resref: string): Promise<{ mdl: Uint8Arr
   return undefined;
 }
 
-export async function exportCollectedAssets(
+export function exportCollectedAssets(...args: Parameters<typeof writeCollectedAssets>): ReturnType<typeof writeCollectedAssets> {
+  return whileExporting(() => writeCollectedAssets(...args));
+}
+
+async function writeCollectedAssets(
   allModels: Set<string>,
   allTextures: Set<string>,
   target: ExportTarget,

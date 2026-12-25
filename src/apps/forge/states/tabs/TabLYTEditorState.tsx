@@ -25,6 +25,7 @@ import {
   showExtractionResults,
   createProgressModal,
 } from "@apps/forge/helpers/AssetExtraction";
+import { whileExporting } from "@apps/forge/helpers/runningExports";
 
 export interface LYTRoomEntry {
   lytRoom: ILayoutRoom;
@@ -484,24 +485,28 @@ export class TabLYTEditorState extends TabState {
     progress.setProgress(0, 0, 'Resolving TXI texture references...');
     await collectTxiReferencedTextures(allTextures);
 
-    const { exportedFiles, skippedFiles, failedFiles } = await exportCollectedAssets(
-      allModels, allTextures, target, undefined,
-      (cur, tot, msg) => progress.setProgress(cur, tot, msg),
-    );
+    const { exportedFiles, skippedFiles, failedFiles } = await whileExporting(async () => {
+      const written = await exportCollectedAssets(
+        allModels, allTextures, target, undefined,
+        (cur, tot, msg) => progress.setProgress(cur, tot, msg),
+      );
+      const { exportedFiles, skippedFiles, failedFiles } = written;
 
-    progress.setProgress(0, 0, 'Writing LYT file...');
-    const lytBuffer = this.lyt.export();
-    if (await fileExists(lytName, target)) {
-      skippedFiles.push(lytName);
-    } else {
-      try {
-        await writeFile(lytName, lytBuffer, target);
-        exportedFiles.unshift(lytName);
-      } catch (e) {
-        failedFiles.push(lytName);
-        console.error('extractLayoutAssets: error exporting LYT', e);
+      progress.setProgress(0, 0, 'Writing LYT file...');
+      const lytBuffer = this.lyt.export();
+      if (await fileExists(lytName, target)) {
+        skippedFiles.push(lytName);
+      } else {
+        try {
+          await writeFile(lytName, lytBuffer, target);
+          exportedFiles.unshift(lytName);
+        } catch (e) {
+          failedFiles.push(lytName);
+          console.error('extractLayoutAssets: error exporting LYT', e);
+        }
       }
-    }
+      return written;
+    });
 
     showExtractionResults({
       modelName: lytName,

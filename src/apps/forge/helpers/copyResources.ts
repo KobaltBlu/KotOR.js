@@ -14,6 +14,7 @@ import { ProjectFileSystem } from "@apps/forge/ProjectFileSystem";
 import { ArchiveReadCache, createProgressModal, createThrottledProgress } from "@apps/forge/helpers/AssetExtraction";
 import { askOverwrite } from "@apps/forge/helpers/askOverwrite";
 import { gameFolderIsReadOnly } from "@apps/forge/helpers/browserFiles";
+import { whileExporting } from "@apps/forge/helpers/runningExports";
 import { askConfirm, notifyError, notifySuccess } from "@apps/forge/messages/ForgeMessages";
 import { projectFileIndex } from "@apps/forge/module-editor/blueprints/blueprintClone";
 import { projectPlaceFor } from "@apps/forge/helpers/projectPlace";
@@ -158,22 +159,24 @@ export async function copyResources(resources: GameResource[], destination: Copy
   const modal = queue.length > 10 ? createProgressModal() : undefined;
   const progress = createThrottledProgress(modal ? (current, total, text) => modal.setProgress(current, total, text) : undefined);
   try {
-    for (const [i, entry] of queue.entries()) {
-      progress(i + 1, queue.length, `Copying ${entry.name}`);
-      try {
-        const data = await cache.read(entry.path);
-        if (!data?.length) {
-          if (!entry.optional) failed.push(entry.name);
-          continue;
+    await whileExporting(async () => {
+      for (const [i, entry] of queue.entries()) {
+        progress(i + 1, queue.length, `Copying ${entry.name}`);
+        try {
+          const data = await cache.read(entry.path);
+          if (!data?.length) {
+            if (!entry.optional) failed.push(entry.name);
+            continue;
+          }
+          if (await target.write(entry.target, data)) written.push(entry.target);
+          else failed.push(entry.name);
+        } catch (e) {
+          if (entry.optional) continue;
+          console.error("copyResources", entry.name, e);
+          failed.push(entry.name);
         }
-        if (await target.write(entry.target, data)) written.push(entry.target);
-        else failed.push(entry.name);
-      } catch (e) {
-        if (entry.optional) continue;
-        console.error("copyResources", entry.name, e);
-        failed.push(entry.name);
       }
-    }
+    });
   } finally {
     progress.flush();
     modal?.close();

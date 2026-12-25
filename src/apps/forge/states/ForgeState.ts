@@ -1,3 +1,4 @@
+import { isExporting } from "@apps/forge/helpers/runningExports";
 import { notifyError, notifyInfo } from "@apps/forge/messages/ForgeMessages";
 import { EditorFile } from "@apps/forge/EditorFile";
 import { Project } from "@apps/forge/Project";
@@ -1023,12 +1024,11 @@ window.addEventListener('beforeunload', (event) => {
   ForgeState.recovery.flush();
   ForgeState.saveOpenTabsState();
   ForgeState.flushState();
-  const session = getSessionSettings();
-  if (session.confirmCloseUnsaved) {
-    const dirty = ForgeState.tabManager.tabs.some((tab) => tab.isClosable && tab.file?.unsaved_changes);
-    if (dirty) {
-      event.preventDefault();
-      event.returnValue = "";
-    }
+  const dirty = getSessionSettings().confirmCloseUnsaved
+    && ForgeState.tabManager.tabs.some((tab) => tab.isClosable && tab.file?.unsaved_changes);
+  // An export cut off here leaves a missing or half-filled result behind, so this always asks.
+  if (dirty || isExporting()) {
+    event.preventDefault();
+    event.returnValue = "";
   }
 });

@@ -57,16 +57,16 @@ function guardWebContents(contents: WebContents): void {
 }
 
 /**
- * Ask before a page with unsaved work closes or reloads. A browser asks by
+ * Ask before a page with unsaved work or a running export closes or reloads. A browser asks by
  * itself; here the window would stay open without a word.
  */
 function leaveUnsaved(contents: WebContents): boolean {
   const options: Electron.MessageBoxSyncOptions = {
     type: "warning",
     title: "KotOR.js",
-    message: "Leave without saving?",
-    detail: "Some of your changes are not saved.",
-    buttons: ["Leave Without Saving", "Stay"],
+    message: "Leave now?",
+    detail: "Some changes are not saved, or an export is still running.",
+    buttons: ["Leave Anyway", "Stay"],
     defaultId: 1,
     cancelId: 1,
     noLink: true,

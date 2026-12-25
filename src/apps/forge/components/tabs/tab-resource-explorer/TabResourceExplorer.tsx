@@ -13,6 +13,7 @@ import { ForgeTreeView } from "@apps/forge/components/tree-view/ForgeTreeView";
 import { ResourceListNode } from "@apps/forge/components/tree-view/ResourceListNode";
 import { useContextMenu, ContextMenuItem } from "@apps/forge/components/common/ContextMenu";
 import { promptForDirectory, fileExists, writeFile, ArchiveReadCache, createThrottledProgress, createConcurrencyGate, WRITE_CONCURRENCY } from "@apps/forge/helpers/AssetExtraction";
+import { whileExporting } from "@apps/forge/helpers/runningExports";
 import { createProgressModal, showExtractionResults } from "@apps/forge/helpers/AssetExtraction";
 import { ForgeState } from "@apps/forge/states/ForgeState";
 import { TabSearchState } from "@apps/forge/states/tabs/TabSearchState";
@@ -63,7 +64,7 @@ export const TabResourceExplorer = function(props: TabResourceExplorerProps){
     return results;
   }, []);
 
-  const exportEntries = useCallback(async (entries: Array<{ relativePath: string; path: string }>, defaultName: string) => {
+  const exportEntries = useCallback((entries: Array<{ relativePath: string; path: string }>, defaultName: string) => whileExporting(async () => {
     if (!entries.length) {
       notifyError('No exportable resources found.');
       return;
@@ -134,7 +135,7 @@ export const TabResourceExplorer = function(props: TabResourceExplorerProps){
         failedFiles,
       }, progressModal);
     }
-  }, []);
+  }), []);
 
   const handleExportNode = useCallback(async (node: FileBrowserNode) => {
     const baseName = (node.name || 'resource-export').replace(/[\\/:*?"<>|]/g, '_');

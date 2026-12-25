@@ -1,4 +1,5 @@
 import { canPickFolders } from "@apps/forge/helpers/browserFiles";
+import { whileExporting } from "@apps/forge/helpers/runningExports";
 import { askConfirm, notifyError } from "@apps/forge/messages/ForgeMessages";
 import React from 'react';
 import { ContextMenuItem } from "@apps/forge/components/common/ContextMenu";
@@ -95,7 +96,7 @@ export const createERFContextMenuItems = (props: ERFContextMenuProps): ContextMe
       {
         id: 'export-all-files',
         label: `${resource.resRef}: Export All Files`,
-        onClick: async () => {
+        onClick: () => whileExporting(async () => {
           const exportBufferArchive = await archive.getResourceBufferByResRef(resource.resRef, resource.resType);
           try {
             const erf = await openArchive(exportBufferArchive);
@@ -118,9 +119,7 @@ export const createERFContextMenuItems = (props: ERFContextMenuProps): ContextMe
                 if(!(await confirmExtractOverwrite(fileName, exists))){
                   continue;
                 }
-                fs.writeFile(dest, exportBuffer, () => {
-                  console.log('exported file', fileName);
-                });
+                await fs.promises.writeFile(dest, exportBuffer);
               }
             }else if(KotOR.ApplicationProfile.ENV == KotOR.ApplicationEnvironment.BROWSER){
               if(!canPickFolders()) return;
@@ -160,7 +159,7 @@ export const createERFContextMenuItems = (props: ERFContextMenuProps): ContextMe
             console.error(e);
             notifyError(`${resource.resRef}: files were not exported. ${e?.message || e}`);
           }
-        }
+        })
       }
     ]);
   }

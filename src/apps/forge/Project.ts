@@ -1,4 +1,5 @@
 import { gameFolderIsReadOnly } from "@apps/forge/helpers/browserFiles";
+import { whileExporting } from "@apps/forge/helpers/runningExports";
 import { askConfirm, askSaveChanges, notifyError, notifySuccess } from "@apps/forge/messages/ForgeMessages";
 import { EditorFile } from "@apps/forge/EditorFile";
 import {
@@ -250,10 +251,10 @@ export class Project {
     if(!destPath && !destHandle){
       return false;
     }
-    const copied = await ProjectFileSystem.copyToDirectory({
+    const copied = await whileExporting(() => ProjectFileSystem.copyToDirectory({
       path: destHandle ? undefined : destPath,
       handle: destHandle,
-    });
+    }));
     if(!copied){
       console.error('Project.SaveToFolder: copy failed');
       return false;
@@ -652,7 +653,11 @@ export class Project {
   }
 
   //Exports the finished project to a.mod file
-  async export(): Promise<boolean> {
+  export(): Promise<boolean> {
+    return whileExporting(() => this.#export());
+  }
+
+  async #export(): Promise<boolean> {
     if(!ProjectFileSystem.hasRoot()){
       return false;
     }
@@ -698,7 +703,11 @@ export class Project {
   }
 
   /** Pack the project module and write it into the bound game's modules folder. */
-  async exportToGameModules(): Promise<boolean> {
+  exportToGameModules(): Promise<boolean> {
+    return whileExporting(() => this.#exportToGameModules());
+  }
+
+  async #exportToGameModules(): Promise<boolean> {
     if(!ProjectFileSystem.hasRoot()){
       return false;
     }
@@ -760,7 +769,11 @@ export class Project {
   }
 
   /** Export the full project tree (including.forge and source) as a ZIP. */
-  async exportAsZip(): Promise<boolean> {
+  exportAsZip(): Promise<boolean> {
+    return whileExporting(() => this.#exportAsZip());
+  }
+
+  async #exportAsZip(): Promise<boolean> {
     if(!ProjectFileSystem.hasRoot()){
       return false;
     }

@@ -51,13 +51,13 @@
   /** Changes to files the shell has not answered yet. */
   var fileWork = 0;
 
-  /** Resolves once no file has been changing for a moment, or after 3 seconds. */
-  function filesSettled() {
+  /** Resolves once no file has been changing for a moment, or after so many checks. */
+  function filesSettled(most) {
     return new Promise(function (resolve) {
       var checks = 0, quiet = 0;
       (function check() {
         quiet = fileWork ? 0 : quiet + 1;
-        if (quiet > 2 || ++checks > 60) resolve();
+        if (quiet > 2 || ++checks > most) resolve();
         else setTimeout(check, 50);
       })();
     });
@@ -393,7 +393,8 @@
     invoke('win_closing_heard');
     var leaving = new Event('beforeunload', { cancelable: true });
     window.dispatchEvent(leaving);
-    filesSettled().then(function () {
+    // With a question to ask, it should come up soon even while an export writes.
+    filesSettled(leaving.defaultPrevented ? 10 : 60).then(function () {
       invoke('win_closing_answer', { unsaved: leaving.defaultPrevented });
     });
   };

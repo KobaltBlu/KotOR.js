@@ -41,7 +41,8 @@ jest.mock('@apps/forge/RecentProject', () => ({ RecentProject: class {} }));
 jest.mock('@apps/forge/helpers/openImportModuleWizard', () => ({}));
 jest.mock('@apps/forge/helpers/exportProjectModule', () => ({}));
 jest.mock('@apps/forge/helpers/ForgeNWScriptCompile', () => ({}));
-jest.mock('@apps/forge/helpers/projectZip', () => ({}));
+const zip = { pack: async (): Promise<any> => ({ ok: false }) };
+jest.mock('@apps/forge/helpers/projectZip', () => ({ packProjectZip: () => zip.pack() }));
 jest.mock('@apps/forge/states/modal/ModalBulkNSSCompileResultsState', () => ({}));
 jest.mock('@apps/forge/ForgeFileSystem', () => ({ ForgeFileSystem: {} }));
 jest.mock('@apps/forge/module-editor/ForgeArea', () => ({ ForgeArea: class {} }));
@@ -50,6 +51,7 @@ jest.mock('@apps/forge/module-editor/ForgeRoom', () => ({ ForgeRoom: class {} })
 jest.mock('@apps/forge/ForgeInitializer', () => ({ ForgeInitializer: { Ensure: async () => undefined } }));
 
 import { Project } from '@apps/forge/Project';
+import { isExporting } from '@apps/forge/helpers/runningExports';
 import { createForgeProject } from '@apps/forge/helpers/createForgeProject';
 
 const text = (value: string) => new TextEncoder().encode(value);
@@ -165,5 +167,26 @@ describe('a project for the game Forge does not have open', () => {
   test('is not asked about when the games match', async () => {
     expect(await Project.attachRootAndOpen({ path: 'A' })).toBe('opened');
     expect(confirm).not.toHaveBeenCalled();
+  });
+});
+
+describe('closing during an export', () => {
+  test('counts as exporting until the export ends, also when it fails', async () => {
+    fsMock.rootDirectoryPath = 'A';
+    fsMock.readdir = async () => [];
+    Object.assign(forgeState, { loaderShow(){}, loaderHide(){} });
+    for(const fails of [false, true]){
+      let finish = () => undefined as void;
+      zip.pack = () => new Promise((resolve, reject) => {
+        finish = () => fails ? reject(new Error('disk')) : resolve({ ok: false, reason: 'stopped' });
+      });
+      expect(isExporting()).toBe(false);
+      const running = new Project().exportAsZip().catch(() => false);
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      expect(isExporting()).toBe(true);
+      finish();
+      expect(await running).toBe(false);
+      expect(isExporting()).toBe(false);
+    }
   });
 });

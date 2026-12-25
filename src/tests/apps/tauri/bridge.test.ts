@@ -314,6 +314,15 @@ describe("window.dialog and window.electron", () => {
     }
   });
 
+  it("answers within a second when work would be lost, though files are still being written", async () => {
+    const { win, calls } = loadBridge({ invoke: (cmd) => (cmd === "fs_write_file" ? new Promise(() => undefined) : Promise.resolve()) });
+    win.fs.writeFile("export.mod", "x", () => undefined);
+    win.addEventListener("beforeunload", (e: any) => e.preventDefault());
+    win.__KOTOR_CLOSING__();
+    await new Promise((resolve) => setTimeout(resolve, 1000));
+    expect(calls.at(-1)).toMatchObject({ cmd: "win_closing_answer", args: { unsaved: true } });
+  });
+
   it("routes window chrome and external links to the shell", async () => {
     const { win, calls } = loadBridge();
     await win.electron.minimize();
