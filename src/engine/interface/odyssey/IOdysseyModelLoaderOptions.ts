@@ -32,7 +32,8 @@ export interface IOdysseyModelLoaderOptions {
   /**
    * Object-level envmap resref applied to mesh materials, like envmap assign
    * (appearance.2da ENVMAP / baseitems partEnvMap). "DEFAULT" resolves to the
-   * area's DefaultEnvMap. Takes precedence over the diffuse TXI envmaptexture.
+   * area's DefaultEnvMap, if it has one. Takes precedence over the diffuse TXI
+   * envmaptexture.
    */
   envMapOverride?: string,
   context?: any,
