@@ -35,6 +35,7 @@ import { ForgeArea } from "@apps/forge/module-editor/ForgeArea";
 import { ForgeModule } from "@apps/forge/module-editor/ForgeModule";
 import { ForgeRoom } from "@apps/forge/module-editor/ForgeRoom";
 import { ForgeInitializer } from "@apps/forge/ForgeInitializer";
+import { forgetDeleted } from "@apps/forge/helpers/projectFileActions";
 import {
   createOrOpenVirtualProjectFolder,
   isOriginPrivateFileSystemAvailable,
@@ -328,6 +329,7 @@ export class Project {
       this.module = undefined;
       ForgeState.project = undefined as any;
       Project.detachRoot();
+      forgetDeleted();
       TabProjectExplorerState.Resources.splice(0, TabProjectExplorerState.Resources.length);
       ForgeState.projectExplorerTab.reload();
       const hasStart = ForgeState.tabManager.tabs.some((tab) => tab instanceof TabQuickStartState);

@@ -314,6 +314,8 @@ export class ForgeState {
         ForgeState.loaderMessage(message);
       });
 
+      TabProjectExplorerState.WatchProject();
+
       const finish = async () => {
         await this.initNWScriptParser();
         KotOR.BootTimeline.mark('nwscript parser');

@@ -119,6 +119,12 @@ export const App = (props: any) => {
     if (!isFileDragEvent(e)) {
       return;
     }
+    // The project tree takes files itself, and shows where they will go.
+    if (e.defaultPrevented) {
+      setIsDragOver(false);
+      return;
+    }
+    setIsDragOver(true);
     e.preventDefault();
     e.stopPropagation();
     e.dataTransfer.dropEffect = 'copy';
@@ -128,10 +134,13 @@ export const App = (props: any) => {
     if (!isFileDragEvent(e)) {
       return;
     }
-    e.preventDefault();
-    e.stopPropagation();
     dragCounter.current = 0;
     setIsDragOver(false);
+    if (e.defaultPrevented) {
+      return;
+    }
+    e.preventDefault();
+    e.stopPropagation();
 
     if (KotOR.ApplicationProfile.ENV === KotOR.ApplicationEnvironment.ELECTRON) {
       const allFiles = Array.from(e.dataTransfer.files);

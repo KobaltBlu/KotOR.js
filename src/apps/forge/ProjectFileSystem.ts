@@ -10,12 +10,6 @@ import * as path from "path";
 import * as fs from "fs";
 import type { IGameFileSystemReadDirOptions } from "@core/interface/filesystem/IGameFileSystemReadDirOptions";
 
-const spleep = (time: number = 0) => {
-  return new Promise( (resolve, reject) => {
-    setTimeout(resolve, time);
-  });
-}
-
 /** Project-relative path for File System Access API (forward slashes, no leading slash). */
 function normalizeWebProjectRelativeDir(rel: string): string {
   let s = rel.trim().replace(/\\/g, '/').replace(/^\/+|\/+$/g, '');
@@ -94,11 +88,8 @@ export class ProjectFileSystem {
                 resolve(false);
                 return;
               }
-              this.directoryCache.set(cacheKey, currentDirHandle);
             }
-            if(!isMemoryDirectoryHandle(this.rootDirectoryHandle)){
-              await spleep(100);
-            }
+            this.directoryCache.set(cacheKey, currentDirHandle);
             resolve(true);
           }catch(e){
             console.error(e);
@@ -114,15 +105,13 @@ export class ProjectFileSystem {
           resolve(false);
           return;
         }
-        fs.mkdir(path.join(this.rootDirectoryPath, dirPath), { recursive: !!opts.recursive }, async (err) => {
+        fs.mkdir(path.join(this.rootDirectoryPath, dirPath), { recursive: !!opts.recursive }, (err) => {
           if(err){
             console.error(err);
             resolve(false);
             return;
           }
-          await spleep(100);
           resolve(true);
-          return;
         });
       }
     });
@@ -153,49 +142,53 @@ export class ProjectFileSystem {
 
   // Override writeFile to use project directory
   static async writeFile(filepath: string, data: Uint8Array): Promise<boolean> {
-    return new Promise<boolean>( async (resolve, reject) => {
-      if(this.useHandleBackend()){
-        filepath = this.normalizePathProject(filepath);
-        const parts = splitHandlePathSegments(filepath);
-        const filename = parts.pop();
-        if(!filename){
-          resolve(false);
-          return;
-        }
-        if(parts.length){
-          await this.mkdir(parts.join("/"), { recursive: true });
-        }
-        const dirHandle = await this.resolveFilePathDirectoryHandleProject(filepath);
-        
-        if(!dirHandle) throw new Error('Failed to locate file directory');
-        
-        const newFile = await dirHandle.getFileHandle(filename, {
-          create: true
-        });
-
-        if(!newFile) throw new Error('Failed to create file');
-
-        try{
-          let stream = await newFile.createWritable();
-          await stream.write(data as any);
-          await stream.close();
-          resolve(true);
-          return;
-        }catch(e){
-          console.error(e);
-          resolve(false);
-          return;
-        }
-      }else{
-        if(!this.rootDirectoryPath){
-          resolve(false);
-          return;
-        }
-        fs.writeFile(path.join(this.rootDirectoryPath, filepath), data, (err) => {
-          resolve(!err);
-        })
-      }
+    const ok = await this.writeFileBytes(filepath, data).catch((e): boolean => {
+      console.error('ProjectFileSystem.writeFile', filepath, e);
+      return false;
     });
+    if(ok) this.notifyChanged(filepath);
+    return ok;
+  }
+
+  private static async writeFileBytes(filepath: string, data: Uint8Array): Promise<boolean> {
+    if(this.useHandleBackend()){
+      filepath = this.normalizePathProject(filepath);
+      const parts = splitHandlePathSegments(filepath);
+      const filename = parts.pop();
+      if(!filename){
+        return false;
+      }
+      if(parts.length){
+        await this.mkdir(parts.join("/"), { recursive: true });
+      }
+      const dirHandle = await this.resolveFilePathDirectoryHandleProject(filepath);
+      if(!dirHandle) throw new Error('Failed to locate file directory');
+      const newFile = await dirHandle.getFileHandle(filename, { create: true });
+      const stream = await newFile.createWritable();
+      await stream.write(data as any);
+      await stream.close();
+      return true;
+    }
+    if(!this.rootDirectoryPath){
+      return false;
+    }
+    const target = path.join(this.rootDirectoryPath, filepath);
+    await fs.promises.mkdir(path.dirname(target), { recursive: true });
+    await fs.promises.writeFile(target, data);
+    return true;
+  }
+
+  private static changeListeners = new Set<(relPath: string) => void>();
+
+  /** Hear about each file written, made or taken away. Returns the way to stop. */
+  static onChanged(listener: (relPath: string) => void): () => void {
+    this.changeListeners.add(listener);
+    return () => { this.changeListeners.delete(listener); };
+  }
+
+  private static notifyChanged(relPath: string): void {
+    const rel = normalizeWebProjectRelativeDir(relPath);
+    this.changeListeners.forEach((listener) => listener(rel));
   }
 
   // Override readdir to use project directory
