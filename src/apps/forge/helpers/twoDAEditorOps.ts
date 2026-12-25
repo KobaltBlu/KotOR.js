@@ -13,12 +13,20 @@ export interface TwoDACellRef {
   column: string;
 }
 
-/** Rectangular range in visible-column index space (inclusive). */
+/**
+ * Rectangular range in visible-column index space (inclusive). Rows are the
+ * table's own row numbers.
+ */
 export interface TwoDASelRange {
   r0: number;
   c0: number;
   r1: number;
   c1: number;
+  /**
+   * The rows covered, in the order shown, when the view is sorted or filtered
+   * and they are not simply r0 to r1.
+   */
+  rows?: ReadonlySet<number>;
 }
 
 export interface TwoDASearchMatch {
@@ -62,19 +70,6 @@ export function rebuildRows(twoDAObject: TwoDAObject, rows: any[]): void {
   twoDAObject.CellCount = twoDAObject.ColumnCount * twoDAObject.RowCount;
 }
 
-/** Rebuild row map; keeps each row's existing __rowlabel. */
-export function rebuildRowsPreserveLabels(twoDAObject: TwoDAObject, rows: any[]): void {
-  twoDAObject.rows = {};
-  rows.forEach((row, i) => {
-    const label = row.__rowlabel != null ? String(row.__rowlabel) : String(i);
-    row.__index = i;
-    row.__rowlabel = label;
-    twoDAObject.rows[i] = row;
-  });
-  twoDAObject.RowCount = rows.length;
-  twoDAObject.CellCount = twoDAObject.ColumnCount * twoDAObject.RowCount;
-}
-
 export function getVisibleColumns(
   columns: string[],
   showRowLabel: boolean,
@@ -93,7 +88,41 @@ export function normalizeRange(range: TwoDASelRange): TwoDASelRange {
     c0: Math.min(range.c0, range.c1),
     r1: Math.max(range.r0, range.r1),
     c1: Math.max(range.c0, range.c1),
+    ...(range.rows ? { rows: range.rows } : {}),
   };
+}
+
+/** The rows a range covers, in the order they are shown. */
+export function rangeRows(range: TwoDASelRange): number[] {
+  if (range.rows) return [...range.rows];
+  const n = normalizeRange(range);
+  const rows: number[] = [];
+  for (let r = n.r0; r <= n.r1; r++) rows.push(r);
+  return rows;
+}
+
+/**
+ * The range between two cells as shown. `order` lists the rows on screen when
+ * the view is sorted or filtered, so only rows the user can see between the
+ * two are covered; null means the table's own order.
+ */
+export function makeSpanRange(
+  order: readonly number[] | null,
+  rowA: number,
+  colA: number,
+  rowB: number,
+  colB: number,
+): TwoDASelRange {
+  const plain = normalizeRange({ r0: rowA, c0: colA, r1: rowB, c1: colB });
+  if (!order) return plain;
+  const b = order.indexOf(rowB);
+  // An anchor the filter has hidden no longer counts.
+  const a = order.indexOf(rowA) >= 0 ? order.indexOf(rowA) : b;
+  if (b < 0) return { ...plain, r0: rowB, r1: rowB };
+  const rows = order.slice(Math.min(a, b), Math.max(a, b) + 1);
+  const r0 = rows.reduce((least, row) => Math.min(least, row), Infinity);
+  const r1 = rows.reduce((most, row) => Math.max(most, row), -Infinity);
+  return { ...plain, r0, r1, rows: new Set(rows) };
 }
 
 export function makeCellRange(row: number, colIndex: number): TwoDASelRange {
@@ -105,18 +134,10 @@ export function makeRowRange(row: number, colCount: number): TwoDASelRange {
   return { r0: row, c0: 0, r1: row, c1: last };
 }
 
-export function makeAllRange(rowCount: number, colCount: number): TwoDASelRange {
-  return {
-    r0: 0,
-    c0: 0,
-    r1: Math.max(0, rowCount - 1),
-    c1: Math.max(0, colCount - 1),
-  };
-}
-
 export function rangeContains(range: TwoDASelRange, row: number, colIndex: number): boolean {
   const n = normalizeRange(range);
-  return row >= n.r0 && row <= n.r1 && colIndex >= n.c0 && colIndex <= n.c1;
+  if (colIndex < n.c0 || colIndex > n.c1) return false;
+  return n.rows ? n.rows.has(row) : row >= n.r0 && row <= n.r1;
 }
 
 export function isCellSelected(
@@ -131,7 +152,7 @@ export function countSelectedCells(ranges: TwoDASelRange[]): number {
   const seen = new Set<string>();
   for (const raw of ranges) {
     const n = normalizeRange(raw);
-    for (let r = n.r0; r <= n.r1; r++) {
+    for (const r of rangeRows(n)) {
       for (let c = n.c0; c <= n.c1; c++) {
         seen.add(`${r}:${c}`);
       }
@@ -163,7 +184,7 @@ export function selectionSummary(ranges: TwoDASelRange[]): string {
   if (cells <= 1) return "";
   const b = selectionBounds(ranges);
   if (!b) return `${cells} cells`;
-  const rows = b.r1 - b.r0 + 1;
+  const rows = rangeRows(ranges[0]).length;
   const cols = b.c1 - b.c0 + 1;
   if (ranges.length === 1) return `${rows}R × ${cols}C`;
   return `${cells} cells · ${ranges.length} ranges`;
@@ -235,7 +256,7 @@ export function rangeToTsv(
 ): string {
   const n = normalizeRange(range);
   const lines: string[] = [];
-  for (let r = n.r0; r <= n.r1; r++) {
+  for (const r of rangeRows(n)) {
     const row = twoDAObject.rows[r];
     if (!row) continue;
     const cells: string[] = [];
@@ -318,7 +339,7 @@ export function clearCellsInRanges(
   const seen = new Set<string>();
   for (const raw of ranges) {
     const n = normalizeRange(raw);
-    for (let r = n.r0; r <= n.r1; r++) {
+    for (const r of rangeRows(n)) {
       const row = twoDAObject.rows[r];
       if (!row) continue;
       for (let c = n.c0; c <= n.c1; c++) {
@@ -333,16 +354,28 @@ export function clearCellsInRanges(
   }
 }
 
+/**
+ * Paste a grid at a cell. `order` is the rows on screen when the view is
+ * sorted or filtered: the paste fills those, in that order. Rows past the last
+ * one are added to the end of the table.
+ */
 export function pasteTsvAt(
   twoDAObject: TwoDAObject,
   grid: string[][],
   startRow: number,
   startColIndex: number,
   visibleColumns: string[],
+  order: readonly number[] | null = null,
 ): void {
   if (!grid.length) return;
+  const startAt = order ? order.indexOf(startRow) : -1;
+  const originalCount = twoDAObject.RowCount;
   for (let dr = 0; dr < grid.length; dr++) {
-    const targetRow = startRow + dr;
+    let targetRow = startRow + dr;
+    if (order && startAt >= 0) {
+      const at = startAt + dr;
+      targetRow = at < order.length ? order[at] : originalCount + (at - order.length);
+    }
     while (targetRow >= twoDAObject.RowCount) {
       const idx = twoDAObject.RowCount;
       twoDAObject.rows[idx] = createEmptyRow(twoDAObject, idx);
@@ -411,19 +444,22 @@ function compareCellValues(a: string, b: string): number {
   return a.localeCompare(b, undefined, { sensitivity: "base", numeric: true });
 }
 
-export function sortRowsByColumn(
+/**
+ * The table's row numbers in the order a column sorts them. Only a view: a
+ * row's number is its meaning in the game, so the table itself never moves.
+ */
+export function sortedRowOrder(
   twoDAObject: TwoDAObject,
   column: string,
   dir: TwoDASortDir,
-): void {
-  const rows = collectRows(twoDAObject);
+): number[] {
   const factor = dir === "asc" ? 1 : -1;
-  rows.sort((ra, rb) => {
-    const va = String(ra[column] ?? "");
-    const vb = String(rb[column] ?? "");
-    return factor * compareCellValues(va, vb);
-  });
-  rebuildRowsPreserveLabels(twoDAObject, rows);
+  return Object.keys(twoDAObject.rows)
+    .map(Number)
+    .sort((a, b) => a - b)
+    .map((index) => ({ index, value: String(twoDAObject.rows[index]?.[column] ?? "") }))
+    .sort((a, b) => factor * compareCellValues(a.value, b.value))
+    .map((entry) => entry.index);
 }
 
 export async function writeClipboardText(text: string): Promise<void> {
