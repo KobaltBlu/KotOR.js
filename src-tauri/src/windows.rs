@@ -7,10 +7,14 @@
 
 use crate::url_policy::{is_app_url, is_debugger_page, is_safe_external_url, resolve_app_page};
 use serde_json::Value;
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::Mutex;
+use std::time::Duration;
 use tauri::webview::{NewWindowFeatures, NewWindowResponse, PermissionKind, PermissionResponse};
 use tauri::window::Color;
 use tauri::{AppHandle, Manager, Runtime, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent};
+use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind, MessageDialogResult};
 
 pub const LAUNCHER: &str = "launcher";
 
@@ -285,13 +289,131 @@ pub fn launch_profile<R: Runtime>(app: &AppHandle<R>, profile: &Value) -> Result
     let window = guarded(builder, app, Role::App).build().map_err(|e| e.to_string())?;
 
     let handle = app.clone();
-    window.on_window_event(move |event| {
-        if let WindowEvent::Destroyed = event {
-            let _ = show_launcher(&handle);
+    let closing = window.clone();
+    window.on_window_event(move |event| match event {
+        WindowEvent::CloseRequested { api, .. } => {
+            api.prevent_close();
+            ask_page_to_close(&closing);
         }
+        WindowEvent::Destroyed => {
+            handle.state::<Closing>().finished(closing.label());
+            if EXITING.load(Ordering::SeqCst) && !app_windows(&handle).iter().any(|w| w.label() != closing.label()) {
+                handle.exit(0);
+            } else if !EXITING.load(Ordering::SeqCst) {
+                let _ = show_launcher(&handle);
+            }
+        }
+        _ => {}
     });
     hide_launcher(app);
     Ok(())
+}
+
+/// How long a page has to say it heard that its window is closing.
+const PAGE_ANSWERS_WITHIN: Duration = Duration::from_secs(5);
+
+static EXITING: AtomicBool = AtomicBool::new(false);
+
+/// The windows whose page was asked whether they can close, and whether the
+/// page has answered yet.
+#[derive(Default)]
+pub struct Closing(Mutex<HashMap<String, bool>>);
+
+impl Closing {
+    /// False when it was asked already.
+    fn asked(&self, label: &str) -> bool {
+        let mut windows = self.0.lock().unwrap();
+        if windows.contains_key(label) {
+            return false;
+        }
+        windows.insert(label.into(), false);
+        true
+    }
+
+    fn heard(&self, label: &str) {
+        if let Some(heard) = self.0.lock().unwrap().get_mut(label) {
+            *heard = true;
+        }
+    }
+
+    fn is_unheard(&self, label: &str) -> bool {
+        self.0.lock().unwrap().get(label) == Some(&false)
+    }
+
+    fn finished(&self, label: &str) {
+        self.0.lock().unwrap().remove(label);
+    }
+}
+
+/// Let the page save what it must and say whether work would be lost, as a
+/// browser does before a tab closes. A page that doesn't answer is closed.
+fn ask_page_to_close<R: Runtime>(window: &WebviewWindow<R>) {
+    let state = window.state::<Closing>();
+    if !state.asked(window.label()) {
+        return;
+    }
+    if window.eval("window.__KOTOR_CLOSING__()").is_err() {
+        let _ = window.destroy();
+        return;
+    }
+    let window = window.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(PAGE_ANSWERS_WITHIN);
+        if window.state::<Closing>().is_unheard(window.label()) {
+            let _ = window.destroy();
+        }
+    });
+}
+
+#[tauri::command]
+pub async fn win_closing_heard(window: WebviewWindow) {
+    window.state::<Closing>().heard(window.label());
+}
+
+/// The page is ready to close. With unsaved work, that is up to the user.
+#[tauri::command]
+pub async fn win_closing_answer(window: WebviewWindow, unsaved: bool) -> Result<bool, String> {
+    if unsaved && !leave_unsaved(&window).await? {
+        window.state::<Closing>().finished(window.label());
+        EXITING.store(false, Ordering::SeqCst);
+        return Ok(false);
+    }
+    window.destroy().map_err(|e| e.to_string())?;
+    Ok(true)
+}
+
+/// The same question the Electron shell asks.
+async fn leave_unsaved(window: &WebviewWindow) -> Result<bool, String> {
+    const LEAVE: &str = "Leave Without Saving";
+    let question = window
+        .dialog()
+        .message("Leave without saving?\n\nSome of your changes are not saved.")
+        .title("KotOR.js")
+        .kind(MessageDialogKind::Warning)
+        .buttons(MessageDialogButtons::OkCancelCustom(LEAVE.into(), "Stay".into()))
+        .parent(window);
+    let answer = tauri::async_runtime::spawn_blocking(move || question.blocking_show_with_result())
+        .await
+        .map_err(|e| e.to_string())?;
+    Ok(matches!(answer, MessageDialogResult::Custom(label) if label == LEAVE))
+}
+
+/// The game and Forge windows, not the launcher or what they popped out.
+fn app_windows<R: Runtime>(app: &AppHandle<R>) -> Vec<WebviewWindow<R>> {
+    app.webview_windows().into_iter().filter(|(label, _)| label.starts_with("app-")).map(|(_, w)| w).collect()
+}
+
+/// Quit, once every open game and Forge window has agreed to close.
+pub fn request_exit<R: Runtime>(app: &AppHandle<R>) {
+    let open = app_windows(app);
+    if open.is_empty() {
+        app.exit(0);
+        return;
+    }
+    EXITING.store(true, Ordering::SeqCst);
+    for window in open {
+        let _ = window.close();
+    }
 }
 
 // Commands that create windows are async: building a window from a
@@ -353,6 +475,19 @@ pub async fn open_external(url: String) -> Result<bool, String> {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn a_closing_window_is_asked_once_until_it_answers() {
+        let closing = Closing::default();
+        assert!(closing.asked("app-1"));
+        assert!(!closing.asked("app-1"));
+        assert!(closing.is_unheard("app-1"));
+        closing.heard("app-1");
+        assert!(!closing.is_unheard("app-1"));
+        closing.finished("app-1");
+        assert!(!closing.is_unheard("app-1"));
+        assert!(closing.asked("app-1"));
+    }
 
     #[test]
     fn profile_pages_carry_args_and_key() {

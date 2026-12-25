@@ -36,7 +36,28 @@
     var core = window.__TAURI__ && window.__TAURI__.core;
     var call = core ? core.invoke : window.__TAURI_INTERNALS__ && window.__TAURI_INTERNALS__.invoke;
     if (typeof call !== 'function') return Promise.reject(new Error('Desktop bridge unavailable'));
-    return call(cmd, args || {}, options);
+    var result = call(cmd, args || {}, options);
+    if (cmd.indexOf('fs_') === 0) {
+      fileWork++;
+      var done = function () { fileWork--; };
+      result.then(done, done);
+    }
+    return result;
+  }
+
+  /** File commands the shell has not answered yet. */
+  var fileWork = 0;
+
+  /** Resolves once no file command has been running for a moment, or after 3 seconds. */
+  function filesSettled() {
+    return new Promise(function (resolve) {
+      var checks = 0, quiet = 0;
+      (function check() {
+        quiet = fileWork ? 0 : quiet + 1;
+        if (quiet > 2 || ++checks > 60) resolve();
+        else setTimeout(check, 50);
+      })();
+    });
   }
 
   /** A Node-style error (`err.code === 'ENOENT'`) from a command failure. */
@@ -361,12 +382,28 @@
   window.close = function () { invoke('win_close'); };
 
   /**
+   * The shell calls this before a game or Forge window closes. Closing it
+   * from outside skips the page's own `beforeunload`, which saves settings
+   * and says whether work would be lost, so that runs here.
+   */
+  window.__KOTOR_CLOSING__ = function () {
+    invoke('win_closing_heard');
+    var leaving = new Event('beforeunload', { cancelable: true });
+    window.dispatchEvent(leaving);
+    filesSettled().then(function () {
+      invoke('win_closing_answer', { unsaved: leaving.defaultPrevented });
+    });
+  };
+
+  /**
    * The keys Electron's default application menu answers in every window,
-   * so they keep working. macOS gets the system menu from the shell, which
+   * so they keep working. As there, a key the page uses itself is the
+   * page's: Ctrl+W closes a tab in Forge, not the window. macOS gets the system menu from the shell, which
    * already covers close, minimise, quit and full screen there.
    */
   var mac = PLATFORM === 'macos';
-  window.addEventListener('keydown', function (e) {
+  var onKey = function (e) {
+    if (e.defaultPrevented) return;
     var mod = mac ? e.metaKey : e.ctrlKey;
     var key = e.key.length === 1 ? e.key.toLowerCase() : e.key;
     var act = null;
@@ -377,7 +414,11 @@
     else if (!mac && mod && !e.shiftKey && !e.altKey && key === 'm') act = function () { invoke('win_minimize'); };
     if (!act || e.repeat) return;
     e.preventDefault();
-    e.stopImmediatePropagation();
     act();
+  };
+  // Added anew for each key, so it runs after every listener of the page.
+  window.addEventListener('keydown', function () {
+    window.removeEventListener('keydown', onKey);
+    window.addEventListener('keydown', onKey);
   }, true);
 })();
