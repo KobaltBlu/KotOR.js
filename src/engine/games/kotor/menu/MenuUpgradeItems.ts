@@ -50,6 +50,7 @@ export class MenuUpgradeItems extends GameMenu {
       this.LB_ITEMS.onSelected = (item: Item) => {
         this.setSelected(item);
       }
+      this.LB_ITEMS.onActivated = () => this.openUpgradePanel();
       this.BTN_UPGRADEITEM.addEventListener('click', (e) => {
         e.stopPropagation();
         this.openUpgradePanel();

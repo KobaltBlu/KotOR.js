@@ -66,8 +66,8 @@ export class MenuUpgradeSelect extends K1_MenuUpgradeSelect {
         this.LB_UPGRADELIST.onSelected = (item: Item) => {
           this.onItemEntered(item);
         };
-        // A click on an entry opens it at the workbench.
-        this.LB_UPGRADELIST.onClicked = (item: Item) => {
+        // A double click on an entry opens it at the workbench.
+        this.LB_UPGRADELIST.onActivated = (item: Item) => {
           this.onItemEntered(item);
           this.openSelectedItem();
         };

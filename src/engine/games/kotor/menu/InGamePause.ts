@@ -142,10 +142,10 @@ export class InGamePause extends GameMenu {
   show() {
     super.show();
     // Reason text is applied by AutoPauseManager.syncPauseOverlay before show.
-    this.tGuiPanel.pulsing = true;
-    this.LBL_PAUSEREASON.pulsing = true;
+    // Only the text pulses; the frame stays steady.
+    this.LBL_PAUSEREASON.setTextPulsing(true);
     if(this.shouldShowPressLabel(GameState.AutoPauseManager.CurrentReason)){
-      this.LBL_PRESS.pulsing = true;
+      this.LBL_PRESS.setTextPulsing(true);
     }
     this.recalculatePosition();
   }

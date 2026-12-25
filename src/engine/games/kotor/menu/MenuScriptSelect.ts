@@ -1,4 +1,5 @@
 import { GameState } from "@engine/runtime/GameState";
+import { GameEngineType } from "@core/enums/engine";
 import { GameMenu } from "@engine/gui";
 import type { GUIListBox, GUILabel, GUIButton } from "@engine/gui";
 import type { Creature } from "@engine/module/creature/Creature";
@@ -66,6 +67,11 @@ export class MenuScriptSelect extends GameMenu {
           this.selected = opt;
           this.UpdateSelected();
         };
+        // K1 picks a script by click and applies it on a double click; TSL picks by pointing.
+        if(GameState.GameKey != GameEngineType.TSL){
+          this.LST_AIState.setSelectOnLeftClick(true);
+          this.LST_AIState.onActivated = () => this.acceptAndClose();
+        }
       }
 
       resolve();

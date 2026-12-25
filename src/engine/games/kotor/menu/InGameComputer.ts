@@ -86,8 +86,7 @@ export class InGameComputer extends GameMenu {
     return new Promise<void>((resolve) => {
       this.LB_MESSAGE.setTextColor(this.LB_MESSAGE.defaultColor.r, this.LB_MESSAGE.defaultColor.g, this.LB_MESSAGE.defaultColor.b);
       this.LB_REPLIES.setTextColor(this.LB_MESSAGE.defaultColor.r, this.LB_MESSAGE.defaultColor.g, this.LB_MESSAGE.defaultColor.b);
-      // Reply list: click-to-confirm (not hover-select).
-      this.LB_REPLIES.setSelectOnLeftClick(true);
+      // Pointing at a reply highlights it; one click picks it.
       this.LB_REPLIES.onClicked = (_entry: DLGNode, _control: any, index: number) => {
         if (index < 0) return;
         const replyIndex = this.replyIndexMap[index];
