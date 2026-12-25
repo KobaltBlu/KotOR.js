@@ -1,5 +1,6 @@
 import * as path from "path";
 import * as KotOR from "@apps/forge/KotOR";
+import { CacheScope } from "@core/enums/resource/CacheScope";
 
 /**
  * ForgeInitializer class.
@@ -161,7 +162,22 @@ export class ForgeInitializer {
     return ForgeInitializer.LoadGameData();
   }
 
+  /** The game whose files are loaded, once they all are. */
+  static #loadedGame: KotOR.GameEngineType|undefined;
+
+  /**
+   * Have the game's files loaded for a project that opens. They stay as they
+   * are when they already are; only what the last project left in the caches goes.
+   */
+  static async Ensure(game: KotOR.GameEngineType): Promise<boolean> {
+    if(ForgeInitializer.#loadedGame !== game) return ForgeInitializer.Init(game);
+    KotOR.GameFolderLoader.clearKeptListings();
+    [CacheScope.OVERRIDE, CacheScope.MODULE, CacheScope.PROJECT].forEach((scope) => KotOR.ResourceLoader.ClearCache(scope));
+    return true;
+  }
+
   static async LoadGameData(): Promise<boolean> {
+    ForgeInitializer.#loadedGame = undefined;
     KotOR.GameFolderLoader.clearKeptListings();
     ForgeInitializer.#streamAudioStarted = false;
 
@@ -229,6 +245,7 @@ export class ForgeInitializer {
       console.warn('ForgeInitializer: videoeffects 2DA init failed', e);
     }
 
+    ForgeInitializer.#loadedGame = KotOR.GameState.GameKey;
     return true;
   }
 

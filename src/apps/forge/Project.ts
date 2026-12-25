@@ -124,16 +124,25 @@ export class Project {
     ForgeFileSystem.OpenDirectory().then( async (response) => {
       if(KotOR.ApplicationProfile.ENV == KotOR.ApplicationEnvironment.ELECTRON){
         if(response.paths && response.paths.length){
-          await Project.attachRootAndOpen({ path: response.paths[0], virtual: false });
+          await Project.openPicked({ path: response.paths[0], virtual: false });
         }
       }else if(KotOR.ApplicationProfile.ENV == KotOR.ApplicationEnvironment.BROWSER){
         if(response.handles && response.handles.length){
           const handle = response.handles[0] as FileSystemDirectoryHandle;
           console.log('ProjectFileSystem.rootDirectoryHandle', handle);
-          await Project.attachRootAndOpen({ handle, virtual: false });
+          await Project.openPicked({ handle, virtual: false });
         }
       }
     });
+  }
+
+  private static async openPicked(options: { path?: string; handle?: FileSystemDirectoryHandle; virtual: boolean }): Promise<void> {
+    try{
+      ForgeState.loaderShow('Opening the project...');
+      await Project.attachRootAndOpen(options);
+    }finally{
+      ForgeState.loaderHide();
+    }
   }
 
   static async OpenRecent(recentProject: RecentProject): Promise<boolean> {
@@ -516,7 +525,7 @@ export class Project {
       }
 
       // The game whose files are loaded, which the user may have kept for a project of the other one.
-      await ForgeInitializer.Init(KotOR.ApplicationProfile.GameKey ?? this.settings.game);
+      await ForgeInitializer.Ensure(KotOR.ApplicationProfile.GameKey ?? this.settings.game);
       if(!deferInit){
         await this.initializeProject();
       }

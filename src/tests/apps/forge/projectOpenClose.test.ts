@@ -47,7 +47,7 @@ jest.mock('@apps/forge/ForgeFileSystem', () => ({ ForgeFileSystem: {} }));
 jest.mock('@apps/forge/module-editor/ForgeArea', () => ({ ForgeArea: class {} }));
 jest.mock('@apps/forge/module-editor/ForgeModule', () => ({ ForgeModule: class {} }));
 jest.mock('@apps/forge/module-editor/ForgeRoom', () => ({ ForgeRoom: class {} }));
-jest.mock('@apps/forge/ForgeInitializer', () => ({ ForgeInitializer: { Init: async () => undefined } }));
+jest.mock('@apps/forge/ForgeInitializer', () => ({ ForgeInitializer: { Ensure: async () => undefined } }));
 
 import { Project } from '@apps/forge/Project';
 import { createForgeProject } from '@apps/forge/helpers/createForgeProject';

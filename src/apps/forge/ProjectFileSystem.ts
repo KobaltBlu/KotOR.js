@@ -405,8 +405,9 @@ export class ProjectFileSystem {
               for(let i = 0, len = dir_files.length; i < len; i++){
                 file = dir_files[i];
                 file_path = path.join(resource_path, file.name);
-                is_dir = (await this.isFSDirectoryProject(file_path));
                 try{
+                  // The listing says what each entry is; only a link has to be followed.
+                  is_dir = file.isSymbolicLink() ? await this.isFSDirectoryProject(file_path) : file.isDirectory();
                   if(!!is_dir){
                     if(!!opts.recursive){
                       if(!!opts.include_dirs){
