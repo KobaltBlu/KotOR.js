@@ -201,7 +201,7 @@ export class CreatureAnimationService {
             // then the creature idles for the rest of it.
             this.host.setAnimationState(ModuleCreatureAnimState.PAUSE);
           }else{
-            // SetDialogAnimations owns the pose until the next entry — re-apply
+            // The line owns the pose until the next entry — re-apply
             // looping talk/listen/READY instead of falling through to idle pause.
             this.host.animationState.started = false;
           }
