@@ -113,6 +113,28 @@ describe('ItemSerializer', () => {
     expect(target).toEqual({ dropable: 0, pickpocketable: 1 });
   });
 
+  it('keeps upgrade parts numbered above 255 through a save and load', () => {
+    const source = makeRuntimeItem();
+    source.upgradeSlot2 = 262;
+    source.upgradeSlot3 = 255;
+    const gff = new GFFObject();
+    gff.RootNode = itemSerializer.serialize(source, { gameKey: 'k2' } as any) as any;
+    const saved = new GFFObject(gff.getExportBuffer());
+    expect(saved.RootNode.getFieldByLabel('UpgradeSlot2').getType()).toBe(GFFDataType.INT);
+    const loaded = makeRuntimeItem();
+    itemSerializer.deserialize(loaded, saved);
+    expect([loaded.upgradeSlot0, loaded.upgradeSlot2, loaded.upgradeSlot3]).toEqual([-1, 262, 255]);
+  });
+
+  it('reads empty upgrade slots from saves that hold them as bytes', () => {
+    const gff = makeTemplate();
+    gff.RootNode.addField(new GFFField(GFFDataType.BYTE, 'UpgradeSlot0')).setValue(255);
+    gff.RootNode.addField(new GFFField(GFFDataType.BYTE, 'UpgradeSlot1')).setValue(12);
+    const loaded = makeRuntimeItem();
+    itemSerializer.deserialize(loaded, gff);
+    expect([loaded.upgradeSlot0, loaded.upgradeSlot1]).toEqual([-1, 12]);
+  });
+
   it('serializes a nested GFFStruct from runtime fields', () => {
     const item = makeRuntimeItem();
     itemSerializer.deserialize(item, makeTemplate());

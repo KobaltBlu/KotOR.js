@@ -9,6 +9,7 @@ import {
   addByte,
   addDword,
   addFloat,
+  addInt,
   addLocString,
   addString,
   addWord,
@@ -79,8 +80,10 @@ export class ItemSerializer implements GameObjectSerializer<Item, any, GFFStruct
 
     const readUpgradeSlot = (label: keyof Item & string, field: string) => {
       if (!root.hasField(field)) return;
-      const v = readByte(root, field);
-      (target as any)[label] = v === 255 ? -1 : v;
+      const v = readInt(root, field, -1);
+      // Saves made before these were whole numbers hold a byte, with 255 for an empty slot.
+      const isByte = root.getFieldByLabel(field).getType?.() === GFFDataType.BYTE;
+      (target as any)[label] = isByte && v === 255 ? -1 : v;
     };
     readUpgradeSlot('upgradeSlot0', 'UpgradeSlot0');
     readUpgradeSlot('upgradeSlot1', 'UpgradeSlot1');
@@ -131,12 +134,11 @@ export class ItemSerializer implements GameObjectSerializer<Item, any, GFFStruct
     // Pass context.gameKey from the Item facade (maps GameState.GameKey).
     if (context?.gameKey === 'k2') {
       addByte(itemStruct, 'UpgradeLevel', source.upgradeLevel);
-      addByte(itemStruct, 'UpgradeSlot0', source.upgradeSlot0 === -1 ? 255 : source.upgradeSlot0);
-      addByte(itemStruct, 'UpgradeSlot1', source.upgradeSlot1 === -1 ? 255 : source.upgradeSlot1);
-      addByte(itemStruct, 'UpgradeSlot2', source.upgradeSlot2 === -1 ? 255 : source.upgradeSlot2);
-      addByte(itemStruct, 'UpgradeSlot3', source.upgradeSlot3 === -1 ? 255 : source.upgradeSlot3);
-      addByte(itemStruct, 'UpgradeSlot4', source.upgradeSlot4 === -1 ? 255 : source.upgradeSlot4);
-      addByte(itemStruct, 'UpgradeSlot5', source.upgradeSlot5 === -1 ? 255 : source.upgradeSlot5);
+      // A slot holding 0 is left out, and reads back as empty.
+      [
+        source.upgradeSlot0, source.upgradeSlot1, source.upgradeSlot2,
+        source.upgradeSlot3, source.upgradeSlot4, source.upgradeSlot5,
+      ].forEach((row, i) => { if (row) addInt(itemStruct, `UpgradeSlot${i}`, row); });
     }
 
     addByte(itemStruct, 'Dropable', source.isDropable() ? 1 : 0);

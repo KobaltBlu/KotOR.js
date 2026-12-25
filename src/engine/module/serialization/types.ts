@@ -56,6 +56,7 @@ export type GFFRoot = {
   hasField: (label: string) => boolean;
   getFieldByLabel: (label: string) => {
     getValue: () => any;
+    getType?: () => number;
     getCExoLocString?: () => any;
     getChildStructs?: () => GFFStruct[];
     getOrientation?: () => { x: number; y: number; z: number; w: number };
