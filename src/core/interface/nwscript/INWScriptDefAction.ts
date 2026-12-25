@@ -20,6 +20,11 @@ export interface INWScriptDefAction {
    * object (OBJECT_SELF = 0, OBJECT_INVALID = 1), a string, or [x, y, z] for a vector.
    */
   defaults?: (number | string | number[] | null)[],
+  /**
+   * How many of the last arguments a compiled call may leave out. The command
+   * then takes only the arguments the call says it passed.
+   */
+  optionalArgs?: number,
   /** Runtime action body; `this` is an NWScriptInstance in the engine VM. */
   action?: (this: any, ...args: any[]) => any
 };

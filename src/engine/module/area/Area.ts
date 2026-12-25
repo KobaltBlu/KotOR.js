@@ -2289,7 +2289,8 @@ export class Area extends GameObject {
     this.enteredFromSave = false;
     const nwscript = this.scripts[ScriptHook.AreaOnEnter];
     if(!nwscript){ return; }
-    nwscript.enteringObject = GameState.PartyManager.party[0];
+    // Minigame areas have no party on the field; the player still enters them.
+    nwscript.enteringObject = GameState.PartyManager.party[0] ?? GameState.PartyManager.getFirstPC();
     // Only this script, and any it runs at once, is told about the load;
     // commands it delays are not.
     GameState.enterScriptFromSave = fromSave;

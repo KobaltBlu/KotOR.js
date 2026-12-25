@@ -298,8 +298,8 @@ export class MiniGameEnemy extends GameObject {
       // (the track-and-fire behaviour). A gun bank's fire is otherwise
       // only triggered by the player firing, so non-targeting enemy banks
       // never auto-fire.
-      if(bank.isTargetting() && bank.isPlayerInSensingRange(player)){
-        bank.fire();
+      if(bank.isTargetting()){
+        bank.fire((gunIndex) => bank.isPlayerInSensingRange(player, gunIndex));
       }
     }
 

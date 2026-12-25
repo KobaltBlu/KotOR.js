@@ -15,6 +15,9 @@ import type { MiniGamePlayer } from "@engine/module/minigame/MiniGamePlayer";
 import type { MiniGameObstacle } from "@engine/module/minigame/MiniGameObstacle";
 import { hitCheckPart, type MGHitCheckOut } from "@engine/module/minigame/MGHitCheck";
 import type { MGBulletHitInfo } from "@engine/module/minigame/MGBulletHit";
+import { MiniGameType } from "@engine/enums/engine/MiniGameType";
+import { EventUserDefined } from "@engine/nwscript/events";
+import { AREA_BULLET_MODULE, findShotTarget, shotHitsWalkmesh } from "@engine/module/minigame/areaBulletHit";
 
 /**
 * MiniGameGunBullet class.
@@ -137,6 +140,36 @@ export class MiniGameGunBullet extends GameObject {
         return;
       }
     }
+    if(mg.type === MiniGameType.TURRET && GameState.module?.filename?.toLowerCase() === AREA_BULLET_MODULE){
+      this.doAreaHitCheck();
+    }
+  }
+
+  /**
+   * A shot that hit nothing in the minigame ends at the area's walls or floor,
+   * or at an ordinary creature or placeable, whose user-defined script is run
+   * with the shot's damage as the event number.
+   */
+  private doAreaHitCheck(){
+    const area = GameState.module.area;
+    const { start, end } = this.directionLine;
+    if(shotHitsWalkmesh(area, start, end)){
+      this.hit = true;
+      return;
+    }
+    const target = findShotTarget(area, start, end);
+    if(!target){ return; }
+    this.hit = true;
+    const event = new EventUserDefined();
+    event.setInt(0, this.damage_amt | 0);
+    const queued = new GameState.GameEventFactory.EventSignalEvent();
+    queued.setCaller(target);
+    queued.setObject(target);
+    queued.setEvent(event);
+    const { timeManager } = GameState.module;
+    queued.setDay(timeManager?.pauseDay ?? 0);
+    queued.setTime(timeManager?.pauseTime ?? 0);
+    GameState.module.addEvent(queued);
   }
 
   /**

@@ -9584,13 +9584,14 @@ NWScriptDefK1.Actions = {
     name: "BarkString",
     type: NWScriptDataType.VOID,
     args: [NWScriptDataType.OBJECT, NWScriptDataType.INTEGER],
-    action: function(this: NWScriptInstance, args: [GameObject, number]){
+    // TSL shares this and may add the bark's left and top.
+    action: function(this: NWScriptInstance, args: [GameObject, number, number?, number?]){
       const tlk = GameState.TLKManager.GetStringById(args[1]);
       const text = tlk?.Value || '';
       if(isGameObject(args[0]) && text){
         args[0].speakString(text, TalkVolume.TALK);
       }
-      GameState.MenuManager.InGameBark.barkFromStringRef(args[1]);
+      GameState.MenuManager.InGameBark.barkFromStringRef(args[1], args[2], args[3]);
     }
   },
   672:{
