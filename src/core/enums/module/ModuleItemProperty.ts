@@ -28,6 +28,8 @@ export enum ModuleItemProperty {
   DamageImmunity = 14,
   DamageMelee = 22,
   DamageNone = 31,
+  /** TSL: raises the armour's Dexterity bonus limit. */
+  DexBonusMax = 68,
   DamagePenalty = 15,
   DamageRacialGroup = 13,
   DamageRanged = 23,

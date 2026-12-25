@@ -50,6 +50,7 @@ import {
 import type { SWWeaponSound } from "@engine/rules/SWWeaponSound";
 
 import { isCreature } from "@engine/module/guards/isCreature";
+import { armourDexLimit } from "@engine/items/armourDexLimit";
 
 interface ItemPropertyDescriptionProperty {
   propertyName: number;
@@ -518,8 +519,8 @@ function addDefenceProperties(item: ItemPropertyDescriptionHost, out: string[]) 
     append(out, `${tlk(STR_DEFENSE)}: ${ac}\n\n`);
   }
 
-  const dex = base?.dexBonus ?? -1;
-  if(base && base.itemType !== 0xf && dex >= 0 && dex !== 0xff){
+  const dex = armourDexLimit(item);
+  if(base && base.itemType !== 0xf && dex !== undefined){
     append(out, `${tlk(STR_MAX_DEX)}: +${dex}\n\n`);
   }
 

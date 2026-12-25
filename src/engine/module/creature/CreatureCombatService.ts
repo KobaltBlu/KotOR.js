@@ -50,6 +50,7 @@ import { TalentObjectType } from '@engine/enums/engine/TalentObjectType';
 import { UIIconTimerType } from '@engine/enums/engine/UIIconTimerType';
 import { OdysseyModelAnimation } from '@engine/odyssey';
 import { GameState } from '@engine/runtime/GameState';
+import { GameEngineType } from '@core/enums/engine/GameEngineType';
 import type { Creature } from '@engine/module/creature/Creature';
 import { GameObject } from '@engine/module/game-object/GameObject';
 import { isCreature } from '@engine/module/guards/isCreature';
@@ -469,7 +470,21 @@ export class CreatureCombatService {
   playerAttackCreature(target: GameObject, feat?: TalentFeat){
     if(!target || target.isDead()) return;
     this.attackCreature(target, feat);
+    this.joinPlayerAttack(target);
     this.host.combatData.setAttemptedAttackTargetFromPlayerInput(target);
+  }
+
+  /** TSL: companions with nothing to attack take on the enemy the player picked, unless in solo mode. */
+  private joinPlayerAttack(target: GameObject){
+    if(GameState.GameKey !== GameEngineType.TSL || GameState.SOLOMODE) return;
+    if(!BitWise.InstanceOf(target.objectType, GameObjectType.Creature)) return;
+    const party = this.runtime.getParty?.() ?? [];
+    if(party.indexOf(this.host) < 0) return;
+    for(let i = 1; i < party.length; i++){
+      const member = party[i];
+      if(member === this.host || member.isDead() || member.combatData.lastAttemptedAttackTarget) continue;
+      member.attackCreature(target);
+    }
   }
 
   attackCreature(

@@ -49,6 +49,7 @@ import { EngineModeController } from '@engine/runtime/EngineModeController';
 import { GameplayCapture } from '@engine/render/GameplayCapture';
 import { ingameMouseLookY, isCombatMovementBlocked } from "@engine/controls/gameplayOptions";
 import { isGameKeyTarget } from "@engine/controls/gameKeyTarget";
+import { clearOrdersForClick } from "@engine/controls/clickOrders";
 import { gameConsole, isConsoleToggleKey, isDebugMenuKey } from "@engine/console/GameConsole";
 
 function ensurePlayerControl(creature: { playerControl?: ReturnType<typeof createPlayerCamRelativeState> }){
@@ -745,13 +746,8 @@ export class IngameControls {
 
             if(GameState.CursorManager.selectedObject == gameObject && distance <= distanceThreshold){
               if(typeof gameObject.onClick === 'function'){
-                // case-2 attack → AddAttackActions(clear=0) appends with no
-                // ClearAllActions. Only clear the action queue when not already
-                // fighting (exploration → combat), matching ActionManager(1).
                 const pc = GameState.PartyManager.getCurrentPlayer();
-                if(!pc.combatData?.combatState){
-                  pc.clearAllActions(true);
-                }
+                clearOrdersForClick(pc, gameObject);
                 gameObject.onClick(pc);
               }else{
                 let distance = GameState.PartyManager.getCurrentPlayer().position.distanceTo(gameObject.position);
