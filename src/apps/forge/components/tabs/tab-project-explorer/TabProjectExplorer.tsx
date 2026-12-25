@@ -256,7 +256,8 @@ export const TabProjectExplorer = function (props: BaseTabProps) {
       ? (rel.includes("/") ? rel.slice(0, rel.lastIndexOf("/")) : "")
       : explorerTargetDir(node);
     const dest = joinProjectRel(parentDir, name);
-    if (await ProjectFileSystem.exists(dest)) {
+    // Changing only the capitals finds the file itself.
+    if (dest.toLowerCase() !== rel.toLowerCase() && await ProjectFileSystem.exists(dest)) {
       notifyError(`A file or folder named "${name}" already exists.`);
       return;
     }

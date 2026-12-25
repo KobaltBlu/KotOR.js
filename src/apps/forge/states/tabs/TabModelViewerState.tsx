@@ -1,4 +1,4 @@
-import * as fs from "fs";
+import { writeFileSafely } from "@core/filesystem/writeFileSafely";
 import BaseTabStateOptions from "@apps/forge/interfaces/BaseTabStateOptions";
 import { TabState, TabStateEventListenerTypes, TabStateEventListeners } from "@apps/forge/states/tabs";
 import * as KotOR from "@apps/forge/KotOR";
@@ -1812,11 +1812,11 @@ export class TabModelViewerState extends TabState {
         await this.followFilename(mdlPath);
         const files = this.writeModelFiles();
         const edits = file.edits;
-        await fs.promises.writeFile(mdlPath, files.mdl);
+        await writeFileSafely(mdlPath, files.mdl);
         let mdxPath: string | undefined;
         if (files.mdx) {
           mdxPath = mdlPath.replace(/\.mdl$/i, '') + '.mdx';
-          await fs.promises.writeFile(mdxPath, files.mdx);
+          await writeFileSafely(mdxPath, files.mdx);
         }
         this.adoptSavedFile(file, { path: mdlPath, path2: mdxPath, files, edits });
         return true;
@@ -1898,7 +1898,7 @@ export class TabModelViewerState extends TabState {
         filters: [{ name: "MDL ASCII", extensions: ["mdl.ascii", "mdl"] }],
       });
       if (!savePath?.canceled && typeof savePath?.filePath === "string") {
-        await fs.promises.writeFile(savePath.filePath, payload);
+        await writeFileSafely(savePath.filePath, payload);
       }
       return;
     }
@@ -1957,8 +1957,8 @@ export class TabModelViewerState extends TabState {
       if (!savePath?.canceled && typeof savePath?.filePath === "string") {
         const mdlPath = savePath.filePath;
         const mdxPath = mdlPath.replace(/\.mdl$/i, "") + ".mdx";
-        await fs.promises.writeFile(mdlPath, buffers.mdl);
-        await fs.promises.writeFile(mdxPath, buffers.mdx);
+        await writeFileSafely(mdlPath, buffers.mdl);
+        await writeFileSafely(mdxPath, buffers.mdx);
       }
       return;
     }

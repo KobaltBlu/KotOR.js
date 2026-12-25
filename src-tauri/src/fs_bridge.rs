@@ -205,12 +205,13 @@ fn header(request: &Request<'_>, name: &str) -> FsResult<String> {
 }
 
 /// Write the request body to the path in the `x-path` header. `x-flag` is
-/// Node's write flag (`w` replaces, `a` appends). Like Node, the parent
-/// folder must already exist.
+/// Node's write flag (`w` replaces, `a` appends); `x-flush: 1` waits until the
+/// bytes are on the disk. Like Node, the parent folder must already exist.
 #[tauri::command]
 pub async fn fs_write_file(request: Request<'_>) -> FsResult<()> {
     let path = header(&request, "x-path")?;
     let flag = header(&request, "x-flag").unwrap_or_else(|_| "w".into());
+    let flush = header(&request, "x-flush").is_ok_and(|v| v == "1");
     let data = match request.body() {
         InvokeBody::Raw(bytes) => bytes.clone(),
         InvokeBody::Json(_) => return Err(FsError::invalid("expected raw bytes", "write")),
@@ -219,7 +220,11 @@ pub async fn fs_write_file(request: Request<'_>) -> FsResult<()> {
     blocking(move || {
         use std::io::Write;
         let mut f = options.open(&path).map_err(|e| FsError::io(e, "open", &path))?;
-        f.write_all(&data).map_err(|e| FsError::io(e, "write", &path))
+        f.write_all(&data).map_err(|e| FsError::io(e, "write", &path))?;
+        if flush {
+            f.sync_all().map_err(|e| FsError::io(e, "fsync", &path))?;
+        }
+        Ok(())
     })
     .await
 }
@@ -398,9 +403,29 @@ pub fn stat_info(meta: &fs::Metadata) -> StatInfo {
 pub async fn fs_stat(path: String) -> FsResult<StatInfo> {
     blocking(move || {
         let meta = fs::metadata(&path).map_err(|e| FsError::io(e, "stat", &path))?;
-        Ok(stat_info(&meta))
+        #[allow(unused_mut)]
+        let mut info = stat_info(&meta);
+        #[cfg(windows)]
+        if meta.is_file() {
+            info.nlink = link_count(&path).unwrap_or(1);
+        }
+        Ok(info)
     })
     .await
+}
+
+/// How many names a file has. The standard library doesn't say on Windows.
+#[cfg(windows)]
+fn link_count(path: &str) -> io::Result<u64> {
+    use std::os::windows::io::AsRawHandle;
+    use windows_sys::Win32::Storage::FileSystem::{GetFileInformationByHandle, BY_HANDLE_FILE_INFORMATION};
+    let file = File::open(path)?;
+    let mut info: BY_HANDLE_FILE_INFORMATION = unsafe { std::mem::zeroed() };
+    // SAFETY: the handle is open for the whole call and `info` is ours to fill.
+    if unsafe { GetFileInformationByHandle(file.as_raw_handle(), &mut info) } == 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(info.nNumberOfLinks.into())
 }
 
 /// Node's `access`: bit 2 (`W_OK`) also checks the file isn't read-only.
@@ -426,6 +451,24 @@ pub async fn fs_unlink(path: String) -> FsResult<()> {
     blocking(move || fs::remove_file(&path).map_err(|e| FsError::io(e, "unlink", &path))).await
 }
 
+/// Windows' `\\\\?\\` form of a path, back to the one people and other programs use.
+fn plain_path(path: &str) -> String {
+    if let Some(share) = path.strip_prefix(r"\\?\UNC\") {
+        return format!(r"\\{share}");
+    }
+    path.strip_prefix(r"\\?\").unwrap_or(path).to_string()
+}
+
+#[tauri::command]
+pub async fn fs_realpath(path: String) -> FsResult<String> {
+    blocking(move || {
+        fs::canonicalize(&path)
+            .map(|p| plain_path(&p.to_string_lossy()))
+            .map_err(|e| FsError::io(e, "realpath", &path))
+    })
+    .await
+}
+
 #[tauri::command]
 pub async fn fs_rename(from: String, to: String) -> FsResult<()> {
     blocking(move || fs::rename(&from, &to).map_err(|e| FsError::io(e, "rename", &from))).await
@@ -444,6 +487,26 @@ pub async fn fs_copy_file(from: String, to: String) -> FsResult<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn real_paths_read_as_usual() {
+        assert_eq!(plain_path(r"\\?\C:\mods\a.2da"), r"C:\mods\a.2da");
+        assert_eq!(plain_path(r"\\?\UNC\nas\mods\a.2da"), r"\\nas\mods\a.2da");
+        assert_eq!(plain_path("/home/me/a.2da"), "/home/me/a.2da");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn linked_files_are_counted() {
+        let dir = std::env::temp_dir().join(format!("kotor-js-links-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let (a, b) = (dir.join("a"), dir.join("b"));
+        fs::write(&a, b"x").unwrap();
+        assert_eq!(link_count(a.to_str().unwrap()).unwrap(), 1);
+        fs::hard_link(&a, &b).unwrap();
+        assert_eq!(link_count(a.to_str().unwrap()).unwrap(), 2);
+        fs::remove_dir_all(&dir).unwrap();
+    }
 
     #[test]
     fn open_flags_follow_node() {

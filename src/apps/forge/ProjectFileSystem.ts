@@ -1,4 +1,5 @@
 import { isMissingPathError } from "@core/filesystem/GameFileSystem";
+import { writeFileSafely } from "@core/filesystem/writeFileSafely";
 import { EditorFile } from "@apps/forge/EditorFile";
 import { ForgeState } from "@apps/forge/states/ForgeState";
 import { TabProjectExplorerState } from "@apps/forge/states/tabs";
@@ -175,7 +176,7 @@ export class ProjectFileSystem {
     }
     const target = path.join(this.rootDirectoryPath, filepath);
     await fs.promises.mkdir(path.dirname(target), { recursive: true });
-    await fs.promises.writeFile(target, data);
+    await writeFileSafely(target, data);
     return true;
   }
 
@@ -589,23 +590,14 @@ export class ProjectFileSystem {
     }
     if(dest.path){
       const full = path.join(dest.path, ...parts, filename);
-      return new Promise<boolean>((resolve) => {
-        fs.mkdir(path.dirname(full), { recursive: true }, (err) => {
-          if(err){
-            console.error(err);
-            resolve(false);
-            return;
-          }
-          fs.writeFile(full, data, (writeErr) => {
-            if(writeErr){
-              console.error(writeErr);
-              resolve(false);
-              return;
-            }
-            resolve(true);
-          });
-        });
-      });
+      try{
+        await fs.promises.mkdir(path.dirname(full), { recursive: true });
+        await writeFileSafely(full, data);
+        return true;
+      }catch(e){
+        console.error(e);
+        return false;
+      }
     }
     return false;
   }
@@ -716,13 +708,44 @@ export class ProjectFileSystem {
     });
   }
 
+  /** The names in a project folder, spelled as they are on disk. */
+  private static async namesListedIn(dir: string): Promise<Set<string>> {
+    const names = new Set<string>();
+    if(this.useHandleBackend()){
+      const handle = await this.resolvePathDirectoryHandleProject(dir);
+      if(handle) for await(const entry of handle.values()) names.add(entry.name);
+    }else if(this.rootDirectoryPath){
+      for(const name of await fs.promises.readdir(path.join(this.rootDirectoryPath, dir))) names.add(name);
+    }
+    return names;
+  }
+
   static async rename(fromRel: string, toRel: string): Promise<boolean> {
     const from = normalizeWebProjectRelativeDir(fromRel);
     const to = normalizeWebProjectRelativeDir(toRel);
-    if(!from.length || !to.length || from.toLowerCase() === to.toLowerCase()){
+    if(!from.length || !to.length || from === to){
       return false;
     }
-    if(await this.exists(to)){
+    if(from.toLowerCase() === to.toLowerCase()){
+      // Only the capitals change. Most disks see one name there, so the usual
+      // check would find the file itself; a second one is only real when listed.
+      const dir = from.split("/").slice(0, -1).join("/");
+      if((await this.namesListedIn(dir)).has(to.split("/").pop()!)){
+        return false;
+      }
+      if(this.useHandleBackend()){
+        // Moving here copies and then deletes, which would delete the copy too.
+        const between = `${dir ? `${dir}/` : ""}renaming-${Date.now().toString(36)}-${to.split("/").pop()}`;
+        if(!(await this.rename(from, between))){
+          return false;
+        }
+        if(await this.rename(between, to)){
+          return true;
+        }
+        await this.rename(between, from);
+        return false;
+      }
+    }else if(await this.exists(to)){
       return false;
     }
     if(!this.useHandleBackend()){

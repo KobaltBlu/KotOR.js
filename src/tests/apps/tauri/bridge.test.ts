@@ -163,6 +163,19 @@ describe("window.fs", () => {
     expect(Array.from(text.args)).toEqual([104, 105]);
   });
 
+  it("asks for the bytes to be on disk only when told to", async () => {
+    const { win, calls } = loadBridge();
+    await win.fs.promises.writeFile("C:/a", new Uint8Array([1]), { flush: true });
+    await win.fs.promises.writeFile("C:/a", new Uint8Array([1]));
+    expect(calls.map((c) => c.options.headers["x-flush"])).toEqual(["1", "0"]);
+  });
+
+  it("finds the file a link stands for", async () => {
+    const { win, calls } = loadBridge({ invoke: async () => "D:/real/a" });
+    expect(await win.fs.promises.realpath("C:/a")).toBe("D:/real/a");
+    expect(calls[0]).toMatchObject({ cmd: "fs_realpath", args: { path: "C:/a" } });
+  });
+
   it("appends through the write flag", async () => {
     const { win, calls } = loadBridge();
     await win.fs.promises.appendFile("C:/log.txt", "x");

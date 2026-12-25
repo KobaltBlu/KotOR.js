@@ -7,6 +7,7 @@
  */
 
 import * as path from "path";
+import { writeFileSafely } from "@core/filesystem/writeFileSafely";
 import { EditorFile } from "@apps/forge/EditorFile";
 import { ProjectFileSystem } from "@apps/forge/ProjectFileSystem";
 import { ERFObject } from "@core/resource/ERFObject";
@@ -146,8 +147,7 @@ async function writeEditorFile(kind: SaveFsKind, relOrAbs: string, data: Uint8Ar
   if (kind === "disk") {
     const target = relOrAbs;
     try {
-      const fs = await import("fs");
-      await fs.promises.writeFile(target, data);
+      await writeFileSafely(target, data);
       return true;
     } catch (e) {
       console.error("SaveGameDocument.writeEditorFile", target, e);

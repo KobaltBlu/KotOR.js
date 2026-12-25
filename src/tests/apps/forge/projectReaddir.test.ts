@@ -41,3 +41,30 @@ test('follows a link to a folder', async () => {
   fs.symlinkSync(path.join(folder, 'scripts', 'deep'), path.join(folder, 'linked'), 'junction');
   expect(await list({ recursive: true })).toContain('linked/y.nss');
 });
+
+test('a name can change its capitals only', async () => {
+  fs.writeFileSync(path.join(folder, 'a.utc'), 'guard');
+  expect(await ProjectFileSystem.rename('a.utc', 'A.utc')).toBe(true);
+  expect(await ProjectFileSystem.rename('scripts', 'Scripts')).toBe(true);
+  expect(fs.readdirSync(folder).sort()).toEqual(['A.utc', 'Scripts', 'b.utc', 'c.utc']);
+  expect(await ProjectFileSystem.rename('A.utc', 'A.utc')).toBe(false);
+  expect(fs.readFileSync(path.join(folder, 'A.utc'), 'utf8')).toBe('guard');
+});
+
+test('and so can one in a browser folder, keeping what is in it', async () => {
+  const { createMemoryVirtualProjectFolder } = await import('@apps/forge/virtual/VirtualProjectFolder');
+  ApplicationProfile.ENV = ApplicationEnvironment.BROWSER;
+  const { handle } = createMemoryVirtualProjectFolder('caps');
+  ProjectFileSystem.rootDirectoryHandle = handle;
+  try{
+    const data = new Uint8Array([1, 2, 3]);
+    expect(await ProjectFileSystem.writeFile('art/guard.utc', data)).toBe(true);
+    expect(await ProjectFileSystem.rename('art/guard.utc', 'art/Guard.utc')).toBe(true);
+    expect(await ProjectFileSystem.rename('art', 'Art')).toBe(true);
+    expect(await list({ recursive: true })).toEqual(['Art/Guard.utc']);
+    expect(await ProjectFileSystem.readFile('Art/Guard.utc')).toEqual(data);
+  }finally{
+    ProjectFileSystem.rootDirectoryHandle = undefined as any;
+    ApplicationProfile.ENV = ApplicationEnvironment.ELECTRON;
+  }
+});

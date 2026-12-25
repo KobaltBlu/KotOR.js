@@ -1,4 +1,5 @@
 import { whileExporting } from "@apps/forge/helpers/runningExports";
+import { writeFileSafely } from "@core/filesystem/writeFileSafely";
 import { canPickFolders } from "@apps/forge/helpers/browserFiles";
 import * as KotOR from "@apps/forge/KotOR";
 import * as fs from "fs";
@@ -145,12 +146,7 @@ export async function writeFile(filename: string, buffer: Uint8Array, target: Ex
     const fullpath = path.join(target.path, filename);
     const dirpath = path.dirname(fullpath);
     await fs.promises.mkdir(dirpath, { recursive: true });
-    await new Promise<void>((resolve, reject) => {
-      fs.writeFile(fullpath, buffer, (err) => {
-        if (err) reject(err);
-        else resolve();
-      });
-    });
+    await writeFileSafely(fullpath, buffer);
   } else {
     const split = splitExportPath(filename);
     if (!split) {

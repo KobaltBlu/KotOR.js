@@ -1,6 +1,7 @@
 import * as path from "path";
 import * as fs from "fs";
 import { ApplicationProfile } from "@core/utility/ApplicationProfile";
+import { writeFileSafely } from "@core/filesystem/writeFileSafely";
 import { ApplicationEnvironment } from "@core/enums/ApplicationEnvironment";
 import { IGameFileSystemReadDirOptions } from "@core/interface/filesystem/IGameFileSystemReadDirOptions";
 import { isUsableDirectoryHandle } from "@core/filesystem/gameDirectoryAccess";
@@ -247,11 +248,13 @@ export class GameFileSystem {
   //filepath should be relative to the rootDirectoryPath or ApplicationProfile.directory
   static async writeFile(filepath: string, data: Uint8Array): Promise<boolean> {
     if(ApplicationProfile.ENV == ApplicationEnvironment.ELECTRON){
-      return new Promise<boolean>((resolve) => {
-        fs.writeFile(path.join(ApplicationProfile.directory, filepath), data, (err) => {
-          resolve(!err);
-        });
-      });
+      return writeFileSafely(path.join(ApplicationProfile.directory, filepath), data).then(
+        () => true,
+        (err): boolean => {
+          console.error('GameFileSystem.writeFile', filepath, err);
+          return false;
+        },
+      );
     }
 
     try {

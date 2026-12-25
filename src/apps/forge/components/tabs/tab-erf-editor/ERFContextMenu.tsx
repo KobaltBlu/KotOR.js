@@ -1,4 +1,5 @@
 import { canPickFolders } from "@apps/forge/helpers/browserFiles";
+import { writeFileSafely } from "@core/filesystem/writeFileSafely";
 import { whileExporting } from "@apps/forge/helpers/runningExports";
 import { askConfirm, notifyError } from "@apps/forge/messages/ForgeMessages";
 import React from 'react';
@@ -8,7 +9,6 @@ import { FileTypeManager } from "@apps/forge/FileTypeManager";
 import { EditorFile } from "@apps/forge/EditorFile";
 import { forgeArchivesSettings } from "@apps/forge/settings/forgeEditorsSettings";
 import { openArchive, archiveEntries, type BrowsableArchive } from "@apps/forge/helpers/browsableArchive";
-import * as fs from "fs";
 import { ForgeFileSystem } from "@apps/forge/ForgeFileSystem";
 
 declare const dialog: any;
@@ -72,7 +72,7 @@ export const createERFContextMenuItems = (props: ERFContextMenuProps): ContextMe
               defaultPath: newFile.getFilename(),
             });
             if(!savePath || savePath.canceled || !savePath.filePath) return;
-            await fs.promises.writeFile(savePath.filePath, new Uint8Array(newFile.buffer));
+            await writeFileSafely(savePath.filePath, new Uint8Array(newFile.buffer));
           }else if(KotOR.ApplicationProfile.ENV == KotOR.ApplicationEnvironment.BROWSER){
             const newHandle = await window.showSaveFilePicker({
               suggestedName: newFile.getFilename()
@@ -119,7 +119,7 @@ export const createERFContextMenuItems = (props: ERFContextMenuProps): ContextMe
                 if(!(await confirmExtractOverwrite(fileName, exists))){
                   continue;
                 }
-                await fs.promises.writeFile(dest, exportBuffer);
+                await writeFileSafely(dest, exportBuffer);
               }
             }else if(KotOR.ApplicationProfile.ENV == KotOR.ApplicationEnvironment.BROWSER){
               if(!canPickFolders()) return;

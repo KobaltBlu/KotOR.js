@@ -11,9 +11,8 @@ jest.mock('@apps/forge/KotOR', () => ({
 }));
 jest.mock('@apps/forge/ForgeFileSystem', () => ({ supportedFileDialogTypes: [], supportedFilePickerTypes: [] }));
 const writeFile = jest.fn<(path: string, data: Uint8Array) => Promise<void>>();
-jest.mock('fs', () => ({
-  ...(jest.requireActual('fs') as object),
-  promises: { writeFile: (path: string, data: Uint8Array) => writeFile(path, data) },
+jest.mock('@core/filesystem/writeFileSafely', () => ({
+  writeFileSafely: (path: string, data: Uint8Array) => writeFile(path, data),
 }));
 
 import { TabState } from '@apps/forge/states/tabs/TabState';

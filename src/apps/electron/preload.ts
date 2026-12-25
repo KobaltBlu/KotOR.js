@@ -99,6 +99,7 @@ const fileSystem = {
     rm: (...args: any[]) => (fs.promises.rm as any)(...args),
     rmdir: (...args: any[]) => (fs.promises.rmdir as any)(...args),
     unlink: (...args: any[]) => (fs.promises.unlink as any)(...args),
+    realpath: (path: string) => fs.promises.realpath(path),
     rename: (...args: any[]) => (fs.promises.rename as any)(...args),
     copyFile: (...args: any[]) => (fs.promises.copyFile as any)(...args),
     access: (...args: any[]) => (fs.promises.access as any)(...args),

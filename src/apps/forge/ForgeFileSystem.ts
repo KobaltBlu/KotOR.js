@@ -1,4 +1,5 @@
 import * as fs from "fs";
+import { writeFileSafely } from "@core/filesystem/writeFileSafely";
 import * as path from "path";
 import { canPickFolders } from "@apps/forge/helpers/browserFiles";
 import * as KotOR from "@apps/forge/KotOR";
@@ -339,7 +340,7 @@ export class ForgeFileSystem {
       throw new Error('writeUint8ArrayToPath is only supported in the desktop app');
     }
     await fs.promises.mkdir(path.dirname(fullPath), { recursive: true });
-    await fs.promises.writeFile(fullPath, data);
+    await writeFileSafely(fullPath, data);
   }
 
   /**

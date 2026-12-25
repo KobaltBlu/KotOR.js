@@ -1,5 +1,5 @@
 import { EditorFile } from "@apps/forge/EditorFile";
-import * as fs from "fs";
+import { writeFileSafely } from "@core/filesystem/writeFileSafely";
 import * as path from "path";
 import * as KotOR from "@apps/forge/KotOR";
 import { ForgeState } from "@apps/forge/states/ForgeState";
@@ -1103,7 +1103,7 @@ export class AudioPlayerState {
       });
 
       if(!payload.canceled && typeof payload.filePath != 'undefined'){
-        await fs.promises.writeFile(payload.filePath, exportData);
+        await writeFileSafely(payload.filePath, exportData);
         console.log('AudioFile Saved', payload.filePath);
       }
     }else{

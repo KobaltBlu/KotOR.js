@@ -1,4 +1,5 @@
 import { isMissingPathError } from "@core/filesystem/GameFileSystem";
+import { writeFileSafely } from "@core/filesystem/writeFileSafely";
 import { isPickedFile } from "@apps/forge/helpers/browserFiles";
 import * as fs from "fs";
 import { ForgeState } from "@apps/forge/states/ForgeState";
@@ -1158,7 +1159,7 @@ export class EditorFile extends EventListenerModel {
         if(!path){
           return false;
         }
-        await fs.promises.writeFile(path, data);
+        await writeFileSafely(path, data);
         return true;
       }
       if(handle){

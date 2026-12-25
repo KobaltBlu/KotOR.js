@@ -1,4 +1,5 @@
 import { gameFolderIsReadOnly } from "@apps/forge/helpers/browserFiles";
+import { writeFileSafely } from "@core/filesystem/writeFileSafely";
 import { whileExporting } from "@apps/forge/helpers/runningExports";
 import { askConfirm, askSaveChanges, notifyError, notifySuccess } from "@apps/forge/messages/ForgeMessages";
 import { EditorFile } from "@apps/forge/EditorFile";
@@ -22,7 +23,6 @@ import {
 } from "@apps/forge/helpers/ForgeNWScriptCompile";
 import { packProjectZip } from "@apps/forge/helpers/projectZip";
 import { ModalBulkNSSCompileResultsState } from "@apps/forge/states/modal/ModalBulkNSSCompileResultsState";
-import * as fs from "fs";
 declare const dialog: any;
 import { ProjectFileSystem } from "@apps/forge/ProjectFileSystem";
 import { ForgeFileSystem } from "@apps/forge/ForgeFileSystem";
@@ -708,7 +708,7 @@ export class Project {
         filters: [{ name: type.description, extensions: [type.extension] }],
       });
       if(!savePath || savePath.canceled || !savePath.filePath) return false;
-      await fs.promises.writeFile(savePath.filePath, buffer);
+      await writeFileSafely(savePath.filePath, buffer);
       place = savePath.filePath;
     }else{
       let handle: FileSystemFileHandle;

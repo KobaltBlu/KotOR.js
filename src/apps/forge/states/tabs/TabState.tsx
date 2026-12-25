@@ -1,11 +1,11 @@
 import { askSaveChanges, notifyError, notifySuccess } from "@apps/forge/messages/ForgeMessages";
+import { writeFileSafely } from "@core/filesystem/writeFileSafely";
 import React from "react";
 import { DEFAULT_HISTORY_LABEL } from "@apps/forge/helpers/historyLabels";
 import { EditorFile, EditorFileReadResponse, EditorFileEventListenerTypes } from "@apps/forge/EditorFile";
 import BaseTabStateOptions from "@apps/forge/interfaces/BaseTabStateOptions";
 import { EditorTabManager } from "@apps/forge/managers/EditorTabManager";
 import { ForgeState } from "@apps/forge/states/ForgeState";
-import * as fs from "fs";
 import type { ForgeMenuItem } from "@apps/forge/components/common/forgeMenuItem";
 import { EventListenerModel } from "@apps/forge/EventListenerModel";
 import { supportedFileDialogTypes, supportedFilePickerTypes } from "@apps/forge/ForgeFileSystem";
@@ -695,7 +695,7 @@ export class TabState extends EventListenerModel {
         const pathInfo = pathParse(savePath.filePath);
         const saveBuffer = await this.getExportBuffer(pathInfo.name, pathInfo.ext);
         const edits = currentFile.edits;
-        await fs.promises.writeFile(savePath.filePath, saveBuffer);
+        await writeFileSafely(savePath.filePath, saveBuffer);
         this.adoptSavedAs(currentFile, savePath.filePath, saveBuffer, edits);
         return true;
       }

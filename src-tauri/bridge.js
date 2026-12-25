@@ -213,7 +213,11 @@
     writeFile: function (path, data, options) {
       var flag = options && typeof options === 'object' && options.flag ? options.flag : 'w';
       return invoke('fs_write_file', toBytes(data, encodingOf(options)), {
-        headers: { 'x-path': encodeURIComponent(String(path)), 'x-flag': encodeURIComponent(flag) }
+        headers: {
+          'x-path': encodeURIComponent(String(path)),
+          'x-flag': encodeURIComponent(flag),
+          'x-flush': options && options.flush ? '1' : '0'
+        }
       }).catch(rejectAsError);
     },
     appendFile: function (path, data, options) {
@@ -250,6 +254,9 @@
     },
     unlink: function (path) {
       return invoke('fs_unlink', { path: String(path) }).catch(rejectAsError);
+    },
+    realpath: function (path) {
+      return invoke('fs_realpath', { path: String(path) }).catch(rejectAsError);
     },
     rename: function (from, to) {
       return invoke('fs_rename', { from: String(from), to: String(to) }).catch(rejectAsError);

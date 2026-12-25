@@ -39,6 +39,7 @@ pub fn run() {
             fs_bridge::fs_access,
             fs_bridge::fs_exists,
             fs_bridge::fs_unlink,
+            fs_bridge::fs_realpath,
             fs_bridge::fs_rename,
             fs_bridge::fs_copy_file,
             dialogs::locate_game_directory,
