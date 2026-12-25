@@ -68,7 +68,7 @@ export interface RendererOptions {
    * scenes whose hidden content nobody reads world matrices from.
    */
   visibleMatricesOnly?: boolean;
-  /** Shadow map resolution per layer (default 2048). */
+  /** Shadow map resolution per layer (default 4096). */
   shadowMapSize?: number;
 }
 
@@ -615,6 +615,8 @@ export class Renderer {
   readonly outline: OutlineEffect;
   private readonly staticLists = new Map<string | number, Mesh[]>();
   private readonly dynamic: Mesh[] = [];
+  /** Casters that only draw into the shadow maps. */
+  private readonly shadowOnly: Mesh[] = [];
   private readonly opaque: DrawItem[] = [];
   private readonly transparent: DrawItem[] = [];
   private readonly distortionMasks: DrawItem[] = [];
@@ -722,7 +724,7 @@ export class Renderer {
     this.materials = new MaterialRegistry(device);
     this.objects = new ObjectDataBuffer(device);
     this.lights = new LightBuffer(device);
-    this.shadows = new ShadowMaps(device, options.shadowMapSize ?? 2048);
+    this.shadows = new ShadowMaps(device, options.shadowMapSize);
     this.targets = new RenderTargets(device);
 
     this.frameData = this.frameLayout.createArrayBuffer();
@@ -939,7 +941,7 @@ export class Renderer {
     const stats = this.stats;
     stats.frame = this.frame++;
     stats.pendingPipelines = this.pipelines.pendingCount;
-    stats.objects = this.bundles.staticCount + this.dynamic.length;
+    stats.objects = this.bundles.staticCount + this.dynamic.length + this.shadowOnly.length;
     stats.materials = this.materials.size;
   }
 
@@ -1194,6 +1196,7 @@ export class Renderer {
   private beginCollect(): void {
     for (const list of this.staticLists.values()) list.length = 0;
     this.dynamic.length = 0;
+    this.shadowOnly.length = 0;
   }
 
   private endCollect(): void {
@@ -1213,7 +1216,12 @@ export class Renderer {
 
   private readonly collectNode = (node: Node): void => {
     const mesh = node as Mesh;
-    if (!mesh.isMesh || !mesh.material.visible || !this.texturesOnDevice(mesh.material)) return;
+    if (!mesh.isMesh) return;
+    if (mesh.shadowOnly) {
+      if (mesh.castShadow) this.shadowOnly.push(mesh);
+      return;
+    }
+    if (!mesh.material.visible || !this.texturesOnDevice(mesh.material)) return;
     if (mesh.static && !mesh.skin && !mesh.dangly && !mesh.instances && !mesh.material.transparent) {
       let list = this.staticLists.get(mesh.bundleGroup);
       if (!list) this.staticLists.set(mesh.bundleGroup, list = []);
@@ -1239,6 +1247,23 @@ export class Renderer {
     return ok;
   }
 
+  /** Casters no colour pass draws: `first` is their first object index, `pooled` the first free draw item. */
+  private prepareShadowOnly(first: number, pooled: number): void {
+    for (let i = 0; i < this.shadowOnly.length; i++) {
+      const mesh = this.shadowOnly[i];
+      const [lights0, lights1] = this.lights.pushList(null);
+      this.objects.write(first + i, mesh.matrixWorld, worldBoundingSphere(this.localSphere(mesh), mesh.matrixWorld, _sphere), 0, 0, lights0, lights1);
+      const item = this.itemPool[pooled + i] ??= {} as DrawItem;
+      item.mesh = mesh;
+      item.record = this.geometries.get(mesh.geometry);
+      item.objectIndex = first + i;
+      item.indirect = -1;
+      item.skinBase = -1;
+      item.moved = false;
+      this.casters.push(item);
+    }
+  }
+
   private prepareObjects(camera: GPUCamera): void {
     const stats = this.stats;
     stats.drawCalls = 0;
@@ -1250,18 +1275,20 @@ export class Renderer {
     let staticTotal = 0;
     for (const list of this.staticLists.values()) staticTotal += list.length;
     const objects = this.objects;
-    const grewForStatic = objects.ensureCapacity(staticTotal + this.dynamic.length);
+    const dynamicCount = this.dynamic.length + this.shadowOnly.length;
+    const grewForStatic = objects.ensureCapacity(staticTotal + dynamicCount);
     const reassigned = this.bundles.sync(this.staticLists, this.recorder);
     // Allocate every static geometry now: growing the pool later in the frame
     // (while recording bundles) would leave earlier bundles and skin jobs
     // pointing at the retired buffers.
     for (const list of this.staticLists.values()) for (const mesh of list) this.geometries.get(mesh.geometry);
     for (const mesh of this.dynamic) this.geometries.get(mesh.geometry);
+    for (const mesh of this.shadowOnly) this.geometries.get(mesh.geometry);
     if (reassigned || grewForStatic) objects.upload(0, this.bundles.staticCount);
 
     // Dynamic objects follow the prefix.
     const base = this.bundles.staticCount;
-    if (objects.ensureCapacity(base + this.dynamic.length)) objects.upload(0, base);
+    if (objects.ensureCapacity(base + dynamicCount)) objects.upload(0, base);
     this.opaque.length = 0;
     this.transparent.length = 0;
     this.distortionMasks.length = 0;
@@ -1328,9 +1355,10 @@ export class Renderer {
         else expandScreenBounds(this.glowBounds, world, camera.viewProjectionMatrix);
       }
       if (mesh.instances) this.syncInstances(mesh.instances, index, item);
-      else if (mesh.castShadow && !transparent && mesh.material.blending !== 'additive') this.casters.push(item);
+      else if (mesh.castShadow) this.casters.push(item);
     }
-    objects.upload(base, this.dynamic.length);
+    this.prepareShadowOnly(base + this.dynamic.length, pooled);
+    objects.upload(base, dynamicCount);
     if (motion && this.dynamic.length) {
       this.device.queue.writeBuffer(this.motionModels!.handle, base * 64, this.motionModelData.buffer, base * 64, this.dynamic.length * 64);
     }

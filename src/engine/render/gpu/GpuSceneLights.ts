@@ -63,7 +63,11 @@ export class AreaSunLight implements PoolLight {
   readonly priority = 1;
   readonly dynamicType = 1;
   readonly isFading = true;
-  constructor(readonly isAmbient: boolean) {}
+  /** The directional one casts shadows wherever an area gives the sun a colour. */
+  readonly castsShadow: boolean;
+  constructor(readonly isAmbient: boolean) {
+    this.castsShadow = !isAmbient;
+  }
 
   /** Whether it shines (areas without a sun leave it black). */
   get lit(): boolean {

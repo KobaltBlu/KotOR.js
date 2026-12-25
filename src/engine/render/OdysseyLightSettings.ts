@@ -22,7 +22,7 @@ interface VideoQualityTable {
 export class OdysseyLightSettings {
   /** Lights the prioritized pool keeps and fades (at most MAX_ODYSSEY_LIGHTS). */
   static maxDynamicLights = MAX_ODYSSEY_LIGHTS;
-  /** Steady shadow-casting lights. */
+  /** The table's shadow-casting light count. Read like the original, which still only ever draws one. */
   static maxShadowLights = 3;
   /** Soft Shadows: one soft primary shadow light. */
   static softShadows = false;

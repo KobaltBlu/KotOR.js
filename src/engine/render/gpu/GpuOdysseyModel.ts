@@ -29,7 +29,7 @@ import { LipSyncPlayer, type LipSyncModelHost } from "@engine/audio/LipSyncPlaye
 import type { LIPObject } from "@core/resource/LIPObject";
 import { MDLLoader } from "@engine/loaders/MDLLoader";
 import type { GpuTextureCache } from "@engine/render/gpu/GpuTextureCache";
-import { buildDynamicMesh, buildForceShieldMesh, buildSkinMesh, isModelFogged, type OdysseyMaterialOptions } from "@engine/render/gpu/GpuModelBuilder";
+import { buildDynamicMesh, buildForceShieldMesh, buildShadowMesh, buildSkinMesh, castsPartShadow, isModelFogged, isShadowCastingModel, type OdysseyMaterialOptions } from "@engine/render/gpu/GpuModelBuilder";
 import { createGpuEmitter, supportsGpuEmitter, type GpuEmitterHandle, type GpuParticleSystem } from "@engine/render/gpu/GpuParticles";
 import { buildAabbMesh, type AabbNodeFaces } from "@engine/render/gpu/GpuAabbMesh";
 import { buildBoneMesh, buildHiddenMesh, placeBone, setBoneSelected } from "@engine/render/gpu/gpuEditorMeshes";
@@ -153,6 +153,8 @@ export class GpuOdysseyLight implements IAnimatedLight {
   readonly dynamicType: number;
   readonly affectDynamic: boolean;
   readonly isFading: boolean;
+  /** Marked in the MDL to cast shadows. */
+  readonly castsShadow: boolean;
   /** MDL lens flare (elements, radius), when the light has flare colour shifts. */
   readonly flare: IOdysseyModelFlare | null;
   /** Lens flare occlusion fade 0–1, stepped by the flare pass's line-of-sight check. */
@@ -167,6 +169,7 @@ export class GpuOdysseyLight implements IAnimatedLight {
     this.dynamicType = source.dynamicFlag | 0;
     this.affectDynamic = !!source.affectDynamicFlag;
     this.isFading = !!source.fadingLightFlag;
+    this.castsShadow = !!source.shadowFlag;
     this.flare = source.flare?.colorShifts?.length ? source.flare : null;
     // Constant controllers carry the authored values.
     const first = (type: number) => source.controllers?.get(type)?.data?.[0];
@@ -197,6 +200,8 @@ export class GpuOdysseyNode extends Node implements IAnimatedNode {
   odysseyModelNode?: OdysseyModelNode;
   /** The mesh built for this node, if any. */
   mesh?: Mesh;
+  /** A part that is never seen, only its shadow. */
+  shadowMesh?: Mesh;
   animatedMaterial?: GpuAnimatedMaterial;
   light?: GpuOdysseyLight;
   emitter?: OdysseyParticleEmitter;
@@ -340,6 +345,8 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel, I
   emitterTarget: { matrixWorld: Matrix4 } | null = null;
   /** Every mesh this model draws (body, head; not hook attachments). */
   readonly meshes: Mesh[] = [];
+  /** The parts that cast shadows, seen or not. */
+  private readonly shadowMeshes: Mesh[] = [];
   /** Models its Reference nodes hang (built and released with it). */
   private readonly references: GpuOdysseyModel[] = [];
   /** Wind for dangly meshes; none when unset. */
@@ -491,7 +498,7 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel, I
    */
   static async create(model: OdysseyModel, textures: GpuTextureCache, options: GpuOdysseyModelOptions = {}): Promise<GpuOdysseyModel> {
     const instance = new GpuOdysseyModel(model);
-    options = { ...options, fogged: options.fogged ?? isModelFogged(model) };
+    options = { ...options, fogged: options.fogged ?? isModelFogged(model), shadowParts: !!options.castShadow && isShadowCastingModel(model) };
     instance.textures = textures;
     instance.buildOptions = options;
     const pending: Promise<void>[] = [];
@@ -1063,6 +1070,13 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel, I
   }
 
   /** Point every mesh of this model, its head and its attachments at these renderer light indices. */
+  /** Whether the model, and what it carries, casts shadows this frame. */
+  setShadowCasting(on: boolean): void {
+    for (const mesh of this.shadowMeshes) mesh.castShadow = on;
+    for (const child of this.attachments) child.setShadowCasting(on);
+    for (const rider of this.riders) rider.setShadowCasting(on);
+  }
+
   setLights(indices: number[] | null): void {
     for (const mesh of this.meshes) mesh.lights = indices;
     for (const child of this.attachments) child.setLights(indices);
@@ -1252,6 +1266,13 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel, I
         node.animatedMaterial = new GpuAnimatedMaterial(mesh);
       }
     }
+    if (!node.mesh && options.shadowParts && castsPartShadow(source)) {
+      const mesh = buildShadowMesh(source as OdysseyModelNodeMesh);
+      if (mesh) node.add(mesh);
+      node.shadowMesh = mesh ?? undefined;
+    }
+    const caster = node.shadowMesh ?? (node.mesh?.castShadow ? node.mesh : undefined);
+    if (caster) this.shadowMeshes.push(caster);
     if (!isMesh && options.hiddenMeshes && (type & OdysseyModelNodeType.Mesh)
       && !(type & (OdysseyModelNodeType.AABB | OdysseyModelNodeType.Skin))) {
       const mesh = buildHiddenMesh(source as OdysseyModelNodeMesh);
@@ -1286,6 +1307,9 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel, I
   /** Take down what buildNodeContent made for `node`: its mesh (with its dangly, trail and skin bindings), emitter and light. */
   private clearNodeContent(node: GpuOdysseyNode): void {
     const mesh = node.mesh;
+    removeWhere(this.shadowMeshes, (m) => m === mesh || m === node.shadowMesh);
+    if (node.shadowMesh) node.remove(node.shadowMesh);
+    node.shadowMesh = undefined;
     if (mesh) {
       removeWhere(this.meshes, (m) => m === mesh);
       removeWhere(this.danglies, (d) => d.mesh === mesh);

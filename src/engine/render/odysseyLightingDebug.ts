@@ -4,59 +4,24 @@
  * WebGPU shadow path uses; the game view applies them every frame.
  */
 
-import { ODYSSEY_SHADOW_MIN_VERTEX_COLOR } from '@engine/render/odysseyLighting';
-
 export interface IOdysseyLightingDebugValues {
-  /** Shadow strength multiplier for local lamps. */
-  strengthScaleLocal: number;
-  /** Shadow strength multiplier for area/sun lights. */
-  strengthScaleDistant: number;
-  /** Soft shadows: local lights' PCF tap spacing in texels. */
-  softTexelSpreadLocal: number;
-  /** Soft shadows: distant lights' PCF tap spacing in texels. */
-  softTexelSpreadDistant: number;
-  /** Hard shadows: radial fade start, as a fraction of the light's influence. */
-  influenceFadeStart: number;
-  /** Soft shadows: radial fade start (a gentler disk falloff). */
-  influenceFadeStartSoft: number;
-  /** Hard shadows: shadow map UV border fade width. */
-  mapEdgeFade: number;
-  /** Soft shadows: shadow map UV border fade width. */
-  mapEdgeFadeSoft: number;
-  /** Receiver bias scale on lightmapped floors. */
-  floorBiasScale: number;
-  /** Min receiver normal z for the floor bias path. */
-  contactNormalZ: number;
-  /** Constant receiver bias (shadow NDC). */
-  constantBias: number;
-  /** Slope-scaled receiver bias coefficient. */
-  slopeBias: number;
-  /** Darkness floor of a full-strength shadow (ProjectDynamicShadow 0.25). */
-  minVertexColor: number;
-  /** Seconds a shadow light takes to fade in (out is twice as fast). */
-  shadowFadeSec: number;
-  /** Score margin a challenger needs to take a shadow from its holder. */
-  softStickyScoreMargin: number;
+  /** Shadow darkness multiplier. */
+  shadowStrength: number;
+  /** Soft shadows: how far apart the blur's taps are (1 = a 512th of the screen). */
+  softTapSpread: number;
+  /** Metres a surface is moved towards the light before its shadow test. */
+  shadowBias: number;
+  /** How much of its strength a shadow gains or loses in a second. */
+  shadowFadeRate: number;
 }
 
 export type OdysseyLightingDebugKey = keyof IOdysseyLightingDebugValues;
 
 export const ODYSSEY_LIGHTING_DEBUG_DEFAULTS: Readonly<IOdysseyLightingDebugValues> = Object.freeze({
-  strengthScaleLocal: 0.50,
-  strengthScaleDistant: 1.35,
-  softTexelSpreadLocal: 3.0,
-  softTexelSpreadDistant: 0.65,
-  influenceFadeStart: 0.65,
-  influenceFadeStartSoft: 0.45,
-  mapEdgeFade: 0.05,
-  mapEdgeFadeSoft: 0.12,
-  floorBiasScale: 0.15,
-  contactNormalZ: 0.5,
-  constantBias: 0.001,
-  slopeBias: 0.001,
-  minVertexColor: ODYSSEY_SHADOW_MIN_VERTEX_COLOR,
-  shadowFadeSec: 0.3,
-  softStickyScoreMargin: 0.08,
+  shadowStrength: 1,
+  softTapSpread: 1,
+  shadowBias: 0.01,
+  shadowFadeRate: 3,
 });
 
 /** Keys shown in the cheat console Lighting panel (stable order). */

@@ -1246,7 +1246,7 @@ export class Door extends GameObject {
           static: !!this.static,
           useTweakColor: !!this.useTweakColor,
           castShadow: false,
-          receiveShadow: true,
+          receiveShadow: false,
         }).then((door: GpuOdysseyModel) => {
           if(this.model instanceof GpuOdysseyModel){
             this.model.removeFromParent();
