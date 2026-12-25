@@ -1,3 +1,4 @@
+import { pressable } from "@apps/forge/helpers/pressable";
 import { FormField } from "@apps/forge/components/form-field/FormField";
 import { ResRefInput } from "@apps/forge/components/resref-input/ResRefInput";
 import React, { useCallback, useEffect, useState } from "react"
@@ -302,7 +303,7 @@ export const TabUTCEditor = function(props: BaseTabProps){
     return hasPrereqFeat1 && hasPrereqFeat2;
   }
 
-  const onFeatClick = (index: number) => (e: React.MouseEvent<HTMLDivElement>) => {
+  const onFeatClick = (index: number) => (e: React.SyntheticEvent) => {
     e.preventDefault();
     e.stopPropagation();
     const feat = KotOR.SWRuleSet.feats[index];
@@ -343,7 +344,7 @@ export const TabUTCEditor = function(props: BaseTabProps){
     tab.updateFile();
   };
 
-  const onSpellClick = (index: number) => (e: React.MouseEvent<HTMLDivElement>) => {
+  const onSpellClick = (index: number) => (e: React.SyntheticEvent) => {
     e.preventDefault();
     e.stopPropagation();
     const spell = KotOR.SWRuleSet.spells[index];
@@ -861,7 +862,7 @@ export const TabUTCEditor = function(props: BaseTabProps){
                 className="feat-row"
                 key={`feat-${feat.id}`} 
               >
-                <div className={`feat-icon ${featList.includes(feat.id) ? 'enabled' : 'disabled'}`} onClick={onFeatClick(feat.id)}>
+                <div className={`feat-icon ${featList.includes(feat.id) ? 'enabled' : 'disabled'}`} {...pressable(onFeatClick(feat.id), { label: feat.label, pressed: featList.includes(feat.id) })}>
                   <InfoBubble
                     content={feat.label}
                     position="right"
@@ -875,7 +876,7 @@ export const TabUTCEditor = function(props: BaseTabProps){
                     <div className="sep-icon">
                       <FontAwesomeIcon icon={faArrowRight} />
                     </div>
-                    <div className={`feat-icon ${featList.includes(feat.nextFeat.id) ? 'enabled' : 'disabled'}`} onClick={onFeatClick(feat.nextFeat.id)}>
+                    <div className={`feat-icon ${featList.includes(feat.nextFeat.id) ? 'enabled' : 'disabled'}`} {...pressable(onFeatClick(feat.nextFeat.id), { label: feat.nextFeat.label, pressed: featList.includes(feat.nextFeat.id) })}>
                       <InfoBubble
                         content={feat.nextFeat.label}
                         position="right"
@@ -896,7 +897,7 @@ export const TabUTCEditor = function(props: BaseTabProps){
                     <div className="sep-icon">
                       <FontAwesomeIcon icon={faArrowRight} />
                     </div>
-                    <div className={`feat-icon ${featList.includes(feat.nextFeat.nextFeat.id) ? 'enabled' : 'disabled'}`} onClick={onFeatClick(feat.nextFeat.nextFeat.id)}>
+                    <div className={`feat-icon ${featList.includes(feat.nextFeat.nextFeat.id) ? 'enabled' : 'disabled'}`} {...pressable(onFeatClick(feat.nextFeat.nextFeat.id), { label: feat.nextFeat.nextFeat.label, pressed: featList.includes(feat.nextFeat.nextFeat.id) })}>
                       <InfoBubble
                         content={feat.nextFeat.nextFeat.label}
                         position="right"
@@ -941,7 +942,7 @@ export const TabUTCEditor = function(props: BaseTabProps){
                 className="feat-row"
                 key={`feat-${spell.id}`} 
               >
-                <div className={`feat-icon ${knownList0.find(s => s.spell == spell.id) ? 'enabled' : 'disabled'}`} onClick={onSpellClick(spell.id)}>
+                <div className={`feat-icon ${knownList0.find(s => s.spell == spell.id) ? 'enabled' : 'disabled'}`} {...pressable(onSpellClick(spell.id), { label: spell.label, pressed: knownList0.some(s => s.spell == spell.id) })}>
                   <InfoBubble
                     content={spell.label}
                     position="right"
@@ -955,7 +956,7 @@ export const TabUTCEditor = function(props: BaseTabProps){
                     <div className="sep-icon">
                       <FontAwesomeIcon icon={faArrowRight} />
                     </div>
-                    <div className={`feat-icon ${knownList0.find(s => s.spell == spell.nextSpell.id) ? 'enabled' : 'disabled'}`} onClick={onSpellClick(spell.nextSpell.id)}>
+                    <div className={`feat-icon ${knownList0.find(s => s.spell == spell.nextSpell.id) ? 'enabled' : 'disabled'}`} {...pressable(onSpellClick(spell.nextSpell.id), { label: spell.nextSpell.label, pressed: knownList0.some(s => s.spell == spell.nextSpell.id) })}>
                       <InfoBubble
                         content={spell.nextSpell.label}
                         position="right"
@@ -976,7 +977,7 @@ export const TabUTCEditor = function(props: BaseTabProps){
                     <div className="sep-icon">
                       <FontAwesomeIcon icon={faArrowRight} />
                     </div>
-                    <div className={`feat-icon ${knownList0.find(s => s.spell == spell.nextSpell.nextSpell.id) ? 'enabled' : 'disabled'}`} onClick={onSpellClick(spell.nextSpell.nextSpell.id)}>
+                    <div className={`feat-icon ${knownList0.find(s => s.spell == spell.nextSpell.nextSpell.id) ? 'enabled' : 'disabled'}`} {...pressable(onSpellClick(spell.nextSpell.nextSpell.id), { label: spell.nextSpell.nextSpell.label, pressed: knownList0.some(s => s.spell == spell.nextSpell.nextSpell.id) })}>
                       <InfoBubble
                         content={spell.nextSpell.nextSpell.label}
                         position="right"

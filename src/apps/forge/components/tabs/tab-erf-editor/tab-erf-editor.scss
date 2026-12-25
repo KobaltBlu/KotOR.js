@@ -61,7 +61,7 @@
     appearance: none;
     border: 0;
     background: transparent;
-    color: var(--forge-accent, #4aa3df);
+    color: var(--forge-accent-text);
     cursor: pointer;
     padding: 2px 4px;
     border-radius: 3px;
@@ -113,6 +113,10 @@
   outline: none;
   min-height: 100%;
 
+  &:focus-visible {
+    box-shadow: inset 0 0 0 1px var(--forge-accent-text);
+  }
+
   &__empty {
     padding: 24px 12px;
     text-align: center;
@@ -156,7 +160,7 @@
   top: 0;
   z-index: 1;
   background: var(--forge-accent, #2a5f8f);
-  color: var(--forge-text-bright, #fff);
+  color: var(--forge-on-accent);
   border-bottom: 1px solid var(--forge-border, #333);
 
   &__cell {

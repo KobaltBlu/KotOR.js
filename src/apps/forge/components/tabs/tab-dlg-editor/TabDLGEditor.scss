@@ -167,7 +167,7 @@
 
 .dlg-graph__col-label {
   position: absolute;
-  font-size: 0.68rem;
+  font-size: var(--forge-font-size-sm);
   letter-spacing: 0.06em;
   text-transform: uppercase;
   color: var(--forge-text-muted, var(--forge-text));
@@ -302,7 +302,7 @@
   justify-content: space-between;
   align-items: center;
   gap: 8px;
-  font-size: 0.68rem;
+  font-size: var(--forge-font-size-sm);
   letter-spacing: 0.04em;
 }
 
@@ -312,7 +312,7 @@
   gap: 5px;
   padding: 1px 7px;
   border-radius: 999px;
-  font-size: 0.65rem;
+  font-size: var(--forge-font-size-sm);
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.05em;
@@ -398,11 +398,11 @@
 
 .dlg-card__act.is-danger:hover:not(:disabled) {
   border-color: #c45b5b;
-  color: #c45b5b;
+  color: light-dark(#994747, #c45b5b);
 }
 
 .dlg-chip {
-  font-size: 0.65rem;
+  font-size: var(--forge-font-size-sm);
   border: 1px solid var(--forge-border);
   border-radius: 999px;
   padding: 0 6px;
@@ -455,15 +455,15 @@
   flex: 0 0 1.4rem;
   font-size: 0.7rem;
   font-weight: 700;
-  color: var(--forge-accent);
+  color: var(--forge-accent-text);
 }
 
 .dlg-list-row__kind--entry {
-  color: #c9963a;
+  color: light-dark(#795a23, #c9963a);
 }
 
 .dlg-list-row__kind--reply {
-  color: #4a9fc9;
+  color: light-dark(#2f6681, #4a9fc9);
 }
 
 .dlg-list-row__text {
@@ -510,16 +510,16 @@
 }
 
 .dlg-tree .forgeTreeView .tree-item[data-kind="entry"] .tree-icon {
-  color: #c9963a;
+  color: light-dark(#795a23, #c9963a);
 }
 
 .dlg-tree .forgeTreeView .tree-item[data-kind="reply"] .tree-icon {
-  color: #4a9fc9;
+  color: light-dark(#2f6681, #4a9fc9);
 }
 
 .dlg-tree .forgeTreeView .tree-item[data-kind="start"] .tree-icon,
 .dlg-tree .forgeTreeView .tree-item[data-shared="1"] .tree-icon {
-  color: #9b6bde;
+  color: light-dark(#734fa4, #9b6bde);
 }
 
 .dlg-tree .tree-item[data-cycle="1"] .tree-label {

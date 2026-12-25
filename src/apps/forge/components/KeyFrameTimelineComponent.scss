@@ -59,7 +59,7 @@ $row-h: 22px;
   &:hover:not(:disabled) { background: var(--forge-bg-hover); color: var(--forge-text-bright); }
   &:disabled { color: var(--forge-text-disabled); cursor: default; }
   &.is-active { background: var(--forge-accent-muted); color: var(--forge-text-bright); }
-  &.is-primary { background: var(--forge-accent); color: var(--forge-text-bright); }
+  &.is-primary { background: var(--forge-accent); color: var(--forge-on-accent); }
   &.is-primary:hover { background: var(--forge-accent-hover); }
 }
 
@@ -188,7 +188,7 @@ $row-h: 22px;
   padding: 3px 10px 3px 16px;
   cursor: pointer;
 
-  i { width: 12px; color: var(--forge-accent); }
+  i { width: 12px; color: var(--forge-accent-text); }
   span:first-of-type { flex: 1; overflow: hidden; text-overflow: ellipsis; }
   &.is-locked { color: var(--forge-text-muted); }
   &.is-locked i { color: var(--forge-warning); opacity: 0.8; }
@@ -235,7 +235,7 @@ $row-h: 22px;
   overflow: auto;
   outline: none;
   background: var(--forge-bg);
-  &:focus-visible { box-shadow: inset 0 0 0 1px var(--forge-focus-ring); }
+  &:focus-visible { box-shadow: inset 0 0 0 1px var(--forge-accent-text); }
 }
 
 .mvt-content { position: relative; }
@@ -310,7 +310,7 @@ $row-h: 22px;
     bottom: 10px;
     left: 3px;
     font-family: var(--forge-font-mono);
-    font-size: 10px;
+    font-size: var(--forge-font-size-sm);
     color: var(--forge-text-muted);
     white-space: nowrap;
   }
@@ -357,7 +357,7 @@ $row-h: 22px;
 
 .mvt-count {
   font-family: var(--forge-font-mono);
-  font-size: 10px;
+  font-size: var(--forge-font-size-sm);
   color: var(--forge-text-muted);
 }
 
@@ -385,7 +385,7 @@ $row-h: 22px;
 }
 
 .mvt-caret { width: 12px; text-align: center; color: var(--forge-text-muted); &:hover { color: var(--forge-text-bright); } }
-.mvt-node-icon { color: var(--forge-accent); font-size: 0.9em; }
+.mvt-node-icon { color: var(--forge-accent-text); font-size: 0.9em; }
 
 .mvt-swatch {
   width: 8px;
@@ -442,7 +442,7 @@ $kinds: (
   background: color-mix(in srgb, var(--forge-warning) 22%, var(--forge-bg-panel));
   border-radius: 0 3px 3px 0;
   color: var(--forge-text-bright);
-  font-size: 10px;
+  font-size: var(--forge-font-size-sm);
   white-space: nowrap;
   overflow: hidden;
   cursor: grab;
@@ -541,5 +541,5 @@ $kinds: (
   }
 }
 
-.mvt-prompt__error { margin: 4px 0 6px; color: var(--forge-danger); }
+.mvt-prompt__error { margin: 4px 0 6px; color: var(--forge-danger-text); }
 .mvt-prompt__actions { display: flex; justify-content: flex-end; gap: 6px; margin-top: 8px; }

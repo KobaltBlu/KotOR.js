@@ -6,6 +6,7 @@
  * @license {@link https://www.gnu.org/licenses/gpl-3.0.txt|GPLv3}
  */
 
+import { pressable } from "@apps/forge/helpers/pressable";
 import { notifyError } from "@apps/forge/messages/ForgeMessages";
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import * as KotOR from "@apps/forge/KotOR";
@@ -261,7 +262,8 @@ export const GFFVoidHexEditor = function GFFVoidHexEditor(props: GFFVoidHexEdito
             <span
               key={offset}
               className="gff-void-hex__pair"
-              onClick={() => setEditCell({ offset, draft: byteToHex2(b) })}
+              {...pressable(() => setEditCell({ offset, draft: byteToHex2(b) }), { label: `Edit byte ${offset}` })}
+              tabIndex={row === start && c === 0 ? 0 : -1}
               title={`${formatOffset8(offset)} = ${byteToHex2(b)}`}
             >
               {byteToHex2(b)}

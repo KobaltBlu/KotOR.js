@@ -57,7 +57,7 @@
       transition: color $transition-fast ease;
 
       &:hover {
-        color: var(--forge-danger);
+        color: var(--forge-danger-text);
       }
     }
   }
@@ -99,7 +99,7 @@
         padding: $spacing-md $spacing-xl;
         cursor: pointer;
         background-color: var(--forge-accent);
-        color: var(--forge-text-bright);
+        color: var(--forge-on-accent);
         border: none;
         border-radius: $border-radius;
         font-size: $font-size-base;
@@ -134,7 +134,7 @@
       font-size: $font-size-small;
 
       strong {
-        color: var(--forge-accent-hover);
+        color: var(--forge-accent-text);
       }
     }
 
@@ -239,7 +239,7 @@
           }
 
           .tlk-result-index {
-            color: var(--forge-accent-hover);
+            color: var(--forge-accent-text);
             font-weight: bold;
             font-size: $font-size-base;
             min-width: 60px;

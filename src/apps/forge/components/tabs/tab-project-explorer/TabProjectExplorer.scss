@@ -91,7 +91,7 @@
 }
 
 .project-explorer-welcome__virtual-item i {
-  color: var(--forge-accent);
+  color: var(--forge-accent-text);
   flex-shrink: 0;
 }
 
@@ -125,7 +125,7 @@
 .project-explorer-welcome__virtual-delete:focus-visible {
   background: var(--forge-danger);
   border-color: var(--forge-danger);
-  color: var(--forge-text-bright);
+  color: var(--forge-on-danger);
 }
 
 .project-explorer-welcome__virtual-delete:disabled {

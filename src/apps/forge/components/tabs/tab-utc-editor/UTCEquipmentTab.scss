@@ -118,7 +118,7 @@
 }
 
 .utc-equip-slot__name {
-  font-size: 0.68rem;
+  font-size: var(--forge-font-size-sm);
   color: var(--forge-text);
   text-align: center;
   max-width: 88px;
@@ -212,4 +212,13 @@
   display: flex;
   gap: 4px;
   flex: none;
+}
+
+.utc-equip-slot__pick {
+  display: block;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
 }

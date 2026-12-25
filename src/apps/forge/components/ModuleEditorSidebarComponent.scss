@@ -92,7 +92,7 @@
   &__header {
     font-size: 12px;
     margin-bottom: 5px;
-    color: #999;
+    color: var(--forge-text-muted);
   }
 
   &__object-header {
@@ -101,7 +101,7 @@
     justify-content: space-between;
     gap: 8px;
     padding: 8px;
-    border-bottom: 1px solid #444;
+    border-bottom: 1px solid var(--forge-border);
     margin-bottom: 4px;
   }
 
@@ -110,16 +110,16 @@
     flex: 1;
 
     .git-instance-properties-editor__type {
-      font-size: 10px;
+      font-size: var(--forge-font-size-sm);
       text-transform: uppercase;
       letter-spacing: 0.04em;
-      color: #888;
+      color: var(--forge-text-muted);
     }
 
     .git-instance-properties-editor__name {
       font-size: 13px;
       font-weight: 600;
-      color: #eee;
+      color: var(--forge-text-bright);
       overflow: hidden;
       text-overflow: ellipsis;
       white-space: nowrap;
@@ -159,21 +159,21 @@
     font-weight: 600;
     text-transform: uppercase;
     letter-spacing: 0.04em;
-    color: #aaa;
+    color: var(--forge-text-muted);
     padding: 10px 8px 4px;
     border: none;
-    border-bottom: 1px solid #444;
+    border-bottom: 1px solid var(--forge-border);
     margin-top: 4px;
     background: transparent;
     cursor: pointer;
     text-align: left;
 
     &:hover {
-      color: #ddd;
+      color: var(--forge-text);
     }
 
     i {
-      font-size: 9px;
+      font-size: var(--forge-font-size-sm);
       width: 10px;
     }
   }
@@ -189,11 +189,11 @@
   &__hint {
     padding: 6px 8px;
     font-size: 11px;
-    color: #888;
+    color: var(--forge-text-muted);
   }
 
   &__hint--warn {
-    color: #e0a040;
+    color: light-dark(#7d5a24, #e0a040);
   }
 
   &__list {
@@ -209,7 +209,7 @@
   &__empty-state {
     padding: 20px;
     text-align: center;
-    color: #999;
+    color: var(--forge-text-muted);
   }
 }
 
@@ -218,7 +218,7 @@
   display: flex;
   align-items: center;
   padding: 4px 8px;
-  border-bottom: 1px solid #333;
+  border-bottom: 1px solid var(--forge-border);
 
   &--stacked {
     flex-wrap: wrap;
@@ -233,7 +233,7 @@
     cursor: pointer;
 
     &:hover {
-      background-color: #333;
+      background-color: var(--forge-bg-hover);
     }
   }
 }
@@ -241,7 +241,7 @@
 .property-editor-hint {
   flex: 1;
   font-size: 11px;
-  color: #888;
+  color: var(--forge-text-muted);
   text-align: right;
 }
 
@@ -250,7 +250,7 @@
   align-items: center;
   gap: 6px;
   padding: 4px 8px;
-  border-bottom: 1px solid #333;
+  border-bottom: 1px solid var(--forge-border);
 
   &__name {
     flex: 1;
@@ -259,7 +259,7 @@
     text-overflow: ellipsis;
     white-space: nowrap;
     font-size: 12px;
-    color: #ccc;
+    color: var(--forge-text);
     background: transparent;
     border: none;
     text-align: left;
@@ -267,7 +267,7 @@
     padding: 0;
 
     &:hover {
-      color: #fff;
+      color: var(--forge-text-bright);
       text-decoration: underline;
     }
   }
@@ -277,7 +277,7 @@
     align-items: center;
     gap: 4px;
     font-size: 11px;
-    color: #999;
+    color: var(--forge-text-muted);
     flex: 0 0 auto;
 
     .property-editor-input {
@@ -290,7 +290,7 @@
 .property-editor-label {
   flex: 0 0 120px;
   font-size: 12px;
-  color: #ccc;
+  color: var(--forge-text);
   margin-right: 8px;
   white-space: nowrap;
 
@@ -304,9 +304,9 @@
   flex: 1!important;
   padding: 2px 6px!important;
   font-size: 12px!important;
-  background-color: #2a2a2a!important;
-  border: 1px solid #444!important;
-  color: #fff!important;
+  background-color: var(--forge-bg-elevated)!important;
+  border: 1px solid var(--forge-border)!important;
+  color: var(--forge-text-bright)!important;
   border-radius: 2px!important;
   min-width: 0!important;
 }
@@ -339,8 +339,8 @@
   list-style: none;
   max-height: 180px;
   overflow: auto;
-  background: #1e1e1e;
-  border: 1px solid #555;
+  background: var(--forge-bg-input);
+  border: 1px solid var(--forge-border);
   border-radius: 2px;
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.45);
 
@@ -352,15 +352,15 @@
     padding: 4px 8px;
     border: 0;
     background: transparent;
-    color: #ddd;
+    color: var(--forge-text);
     font-size: 12px;
     text-align: left;
     cursor: pointer;
 
     &:hover,
     &.is-active {
-      background: #2f2f2f;
-      color: #fff;
+      background: var(--forge-bg-hover);
+      color: var(--forge-text-bright);
     }
 
     &.is-active {
@@ -368,8 +368,8 @@
     }
 
     small {
-      color: #888;
-      font-size: 10px;
+      color: var(--forge-text-muted);
+      font-size: var(--forge-font-size-sm);
     }
   }
 }
@@ -389,29 +389,29 @@
 .property-editor-suggest-item__source {
   flex: none;
   font-style: normal;
-  font-size: 10px;
+  font-size: var(--forge-font-size-sm);
   text-transform: uppercase;
-  color: #888;
+  color: var(--forge-text-muted);
 
-  &--project { color: #6cf; }
-  &--override { color: #c9a227; }
-  &--module { color: #b48cf0; }
+  &--project { color: light-dark(#33667f, #6cf); }
+  &--override { color: light-dark(#755e17, #c9a227); }
+  &--module { color: light-dark(#6c5490, #b48cf0); }
 }
 
 .git-instance-properties-editor__badge {
   margin-left: 6px;
-  font-size: 10px;
+  font-size: var(--forge-font-size-sm);
   text-transform: uppercase;
 
   &--warn {
-    color: #f0a040;
+    color: light-dark(#825623, #f0a040);
   }
 }
 
 .git-instance-properties-editor__multi-list {
   margin: 0 0 8px;
   padding-left: 18px;
-  color: #bbb;
+  color: var(--forge-text);
   font-size: 12px;
 }
 
@@ -420,7 +420,7 @@
   flex-wrap: wrap;
   gap: 3px;
   padding: 4px 8px 6px;
-  border-bottom: 1px solid #333;
+  border-bottom: 1px solid var(--forge-border);
   flex: 0 0 auto;
 }
 
@@ -429,15 +429,15 @@
   height: 22px;
   padding: 0 6px;
   font-size: 11px;
-  background: #2a2a2a;
-  border: 1px solid #444;
-  color: #bbb;
+  background: var(--forge-bg-elevated);
+  border: 1px solid var(--forge-border);
+  color: var(--forge-text);
   border-radius: 2px;
   cursor: pointer;
 
   &:hover {
-    color: #fff;
-    border-color: #666;
+    color: var(--forge-text-bright);
+    border-color: var(--forge-border);
   }
 
   &.is-active {
@@ -459,28 +459,28 @@
   min-width: 16px;
   padding: 0 5px;
   border-radius: 8px;
-  background: rgba(255, 255, 255, 0.08);
-  color: rgba(255, 255, 255, 0.55);
-  font-size: 10px;
+  background: var(--forge-bg-hover);
+  color: var(--forge-text-muted);
+  font-size: var(--forge-font-size-sm);
   line-height: 15px;
   text-align: center;
 }
 
 .scene-graph-node-badge {
   flex: 0 0 auto;
-  font-size: 9px;
+  font-size: var(--forge-font-size-sm);
   text-transform: uppercase;
   padding: 0 4px;
   border-radius: 2px;
   border: 1px solid transparent;
 
   &--warn {
-    color: #e6c07b;
+    color: light-dark(#6e5c3b, #e6c07b);
     border-color: rgba(230, 192, 123, 0.35);
   }
 
   &--error {
-    color: #e06c75;
+    color: light-dark(#984950, #e06c75);
     border-color: rgba(224, 108, 117, 0.35);
   }
 }
@@ -488,25 +488,25 @@
 .module-editor-status-strip {
   margin-top: 6px;
   font-size: 11px;
-  color: #aaa;
+  color: var(--forge-text-muted);
 
   // Fixed-width digits so the readout doesn't jitter as the cursor moves.
   &__cursor {
     font-variant-numeric: tabular-nums;
     white-space: pre;
-    color: #ccc;
+    color: var(--forge-text);
   }
 
   &__link {
     padding: 0;
     border: 0;
     background: transparent;
-    color: #8cf;
+    color: light-dark(#41627a, #8cf);
     cursor: pointer;
     font: inherit;
 
     &:hover {
-      color: #bef;
+      color: light-dark(#4f646b, #bef);
       text-decoration: underline;
     }
   }
@@ -547,7 +547,7 @@
 .property-editor-message {
   flex: 1;
   font-size: 11px;
-  color: #999;
+  color: var(--forge-text-muted);
 
   &--italic {
     font-style: italic;
@@ -558,7 +558,7 @@
   display: flex;
   gap: 4px;
   padding: 4px 8px;
-  border-bottom: 1px solid #333;
+  border-bottom: 1px solid var(--forge-border);
   flex: 0 0 auto;
 
   input {
@@ -566,9 +566,9 @@
     min-width: 0;
     padding: 2px 6px;
     font-size: 12px;
-    background: #2a2a2a;
-    border: 1px solid #444;
-    color: #fff;
+    background: var(--forge-bg-elevated);
+    border: 1px solid var(--forge-border);
+    color: var(--forge-text-bright);
     border-radius: 2px;
   }
 }
@@ -603,15 +603,15 @@
 
   &__item {
     padding: 4px 0;
-    border-bottom: 1px solid #333;
-    color: #ccc;
+    border-bottom: 1px solid var(--forge-border);
+    color: var(--forge-text);
 
     &--warn {
-      color: #e6c07b;
+      color: light-dark(#6e5c3b, #e6c07b);
     }
 
     &--error {
-      color: #e06c75;
+      color: light-dark(#984950, #e06c75);
     }
   }
 }
@@ -636,15 +636,15 @@
   border: 0;
   border-radius: 3px;
   background: transparent;
-  color: rgba(255, 255, 255, 0.55);
+  color: var(--forge-text-muted);
   font-size: 11px;
   line-height: 18px;
   cursor: pointer;
   opacity: 0;
 
   &:hover {
-    background: rgba(255, 255, 255, 0.1);
-    color: #fff;
+    background: var(--forge-bg-hover);
+    color: var(--forge-text-bright);
   }
 
   &:focus-visible {
@@ -655,7 +655,7 @@
   &.is-on,
   &.is-mixed {
     opacity: 1;
-    color: #ffcc66;
+    color: light-dark(#755e2f, #ffcc66);
   }
 
   &.is-mixed {
@@ -679,7 +679,7 @@
   width: 100%;
   height: auto;
   margin: 4px 0;
-  border: 1px solid #333;
+  border: 1px solid var(--forge-border);
   image-rendering: pixelated;
 }
 
@@ -696,7 +696,7 @@
 
   &__input--missing {
     border-color: #e0a040 !important;
-    color: #e0a040;
+    color: light-dark(#7d5a24, #e0a040);
   }
 }
 
@@ -718,11 +718,11 @@
 // Where an object's blueprint is read from, and what a clone changed.
 .blueprint-source-line {
   &--missing {
-    color: #e0a040;
+    color: light-dark(#7d5a24, #e0a040);
   }
 
   &--module {
-    color: #c9a227;
+    color: light-dark(#755e17, #c9a227);
   }
 
   &__changes {
@@ -750,7 +750,7 @@
     border-radius: 3px;
     background: transparent;
     color: var(--forge-text-muted, #999);
-    font-size: 10px;
+    font-size: var(--forge-font-size-sm);
     cursor: pointer;
     visibility: hidden;
 
@@ -777,7 +777,7 @@
     padding: 0;
     border: none;
     background: transparent;
-    color: var(--forge-accent, #6cf);
+    color: var(--forge-accent-text);
     font-size: inherit;
     cursor: pointer;
 
@@ -787,7 +787,7 @@
   }
 
   &__label {
-    color: #bbb;
+    color: var(--forge-text);
     font-family: monospace;
   }
 }
@@ -824,7 +824,7 @@
   font-weight: 400;
   text-transform: none;
   letter-spacing: 0;
-  color: #777;
+  color: var(--forge-text-muted);
   font-style: italic;
 }
 
@@ -833,7 +833,7 @@
   font-weight: 600;
   text-transform: none;
   letter-spacing: 0;
-  color: #e0b040;
+  color: light-dark(#745c21, #e0b040);
 }
 
 .inspector-card {
@@ -853,9 +853,9 @@
     display: grid;
     place-items: center;
     border-radius: 50%;
-    background: #1b1e22;
-    border: 1px solid #444;
-    color: #ccc;
+    background: var(--forge-bg-input);
+    border: 1px solid var(--forge-border);
+    color: var(--forge-text);
     font-size: 15px;
   }
 
@@ -866,7 +866,7 @@
   &__name {
     font-size: 14px;
     font-weight: 600;
-    color: #f2f2f2;
+    color: var(--forge-text-bright);
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -877,10 +877,10 @@
     flex-wrap: wrap;
     gap: 2px 10px;
     font-size: 11px;
-    color: #999;
+    color: var(--forge-text-muted);
 
     b {
-      color: #ccc;
+      color: var(--forge-text);
       font-weight: 500;
     }
   }
@@ -894,21 +894,21 @@
 
   &__kind {
     font-size: 11px;
-    color: #bbb;
+    color: var(--forge-text);
     white-space: nowrap;
   }
 
   &__source {
-    font-size: 10px;
+    font-size: var(--forge-font-size-sm);
     font-weight: 600;
     padding: 1px 7px;
     border-radius: 3px;
     border: 1px solid currentColor;
 
-    &--project { color: #5fd38a; }
-    &--module { color: #b48cf0; }
-    &--game { color: #6cb6ff; }
-    &--missing { color: #e07060; }
+    &--project { color: light-dark(#2f6945, #5fd38a); }
+    &--module { color: light-dark(#6c5490, #b48cf0); }
+    &--game { color: light-dark(#3a628a, #6cb6ff); }
+    &--missing { color: light-dark(#944a3f, #e07060); }
   }
 
   &__warnings {
@@ -978,28 +978,28 @@
   &:hover {
     background: var(--forge-bg-hover, #2e3238);
 
-    .inspector-locked-row__lock { color: #ccc; }
+    .inspector-locked-row__lock { color: var(--forge-text); }
   }
 
-  &__label { color: #bbb; }
+  &__label { color: var(--forge-text); }
 
   &__value {
-    color: #ddd;
+    color: var(--forge-text);
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
 
   &__lock {
-    color: #666;
-    font-size: 10px;
+    color: var(--forge-text-muted);
+    font-size: var(--forge-font-size-sm);
   }
 }
 
 .inspector-clone-source {
   padding: 6px 8px;
   font-size: 11px;
-  color: #999;
+  color: var(--forge-text-muted);
 }
 
 .inspector-override-row {
@@ -1011,12 +1011,12 @@
   font-size: 12px;
 
   &__label {
-    color: #e0b040;
+    color: light-dark(#745c21, #e0b040);
   }
 
   &__value {
     min-width: 0;
-    color: #eee;
+    color: var(--forge-text-bright);
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -1024,8 +1024,8 @@
 
   &__was {
     display: block;
-    font-size: 10px;
-    color: #888;
+    font-size: var(--forge-font-size-sm);
+    color: var(--forge-text-muted);
     overflow: hidden;
     text-overflow: ellipsis;
   }
@@ -1033,13 +1033,13 @@
   &__revert {
     width: 24px;
     height: 22px;
-    border: 1px solid #444;
+    border: 1px solid var(--forge-border);
     border-radius: 3px;
-    background: #23272c;
-    color: #bbb;
+    background: var(--forge-bg-input);
+    color: var(--forge-text);
     cursor: pointer;
 
-    &:hover { color: #fff; background: #30353b; }
+    &:hover { color: var(--forge-text-bright); background: var(--forge-bg-hover); }
   }
 }
 
@@ -1050,12 +1050,12 @@
   margin: 6px 8px;
   padding: 6px 8px;
   font-size: 11px;
-  color: #cfe7d6;
+  color: var(--forge-text);
   background: rgba(70, 170, 100, 0.12);
   border: 1px solid rgba(70, 170, 100, 0.45);
   border-radius: 4px;
 
-  i { color: #5fd38a; margin-top: 1px; }
+  i { color: light-dark(#2f6945, #5fd38a); margin-top: 1px; }
 }
 
 .inspector-usage-actions {

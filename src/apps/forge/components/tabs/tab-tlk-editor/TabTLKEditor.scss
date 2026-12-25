@@ -150,7 +150,7 @@
     }
 
     &--empty {
-      color: var(--forge-danger, rgba(240, 128, 128, 0.9));
+      color: var(--forge-danger-text);
     }
   }
 
@@ -264,7 +264,7 @@
   }
 
   &__preview-error {
-    color: var(--forge-danger, #f08080);
+    color: var(--forge-danger-text);
     font-size: 0.8rem;
   }
 

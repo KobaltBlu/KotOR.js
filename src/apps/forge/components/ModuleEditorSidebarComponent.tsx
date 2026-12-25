@@ -1,3 +1,4 @@
+import { rovingIndex } from "@apps/forge/helpers/rovingKeys";
 import { notifyError } from "@apps/forge/messages/ForgeMessages";
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { TabModuleEditorState } from "@apps/forge/states/tabs";
@@ -280,12 +281,23 @@ export const ModuleEditorSidebarComponent = function(props: any){
       )}
       <div className="tab-host">
         <div className="tabs">
-          <ul className="tabs-menu tabs-flex-wrap" role="tablist">
+          <ul
+            className="tabs-menu tabs-flex-wrap"
+            role="tablist"
+            aria-label="Module panels"
+            onKeyDown={(e) => {
+              const next = rovingIndex(e.key, SIDEBAR_TABS.findIndex((entry) => entry.id === selectedTab), SIDEBAR_TABS.length);
+              if (next === undefined) return;
+              e.preventDefault();
+              setSelectedTab(SIDEBAR_TABS[next].id);
+              (e.currentTarget.children[next] as HTMLElement | undefined)?.focus();
+            }}
+          >
             {SIDEBAR_TABS.map((entry) => (
               <li
                 key={entry.id}
                 role="tab"
-                tabIndex={0}
+                tabIndex={selectedTab === entry.id ? 0 : -1}
                 aria-selected={selectedTab === entry.id}
                 className={`forge-tab ${selectedTab === entry.id ? 'active' : ''}`}
                 onClick={() => setSelectedTab(entry.id)}

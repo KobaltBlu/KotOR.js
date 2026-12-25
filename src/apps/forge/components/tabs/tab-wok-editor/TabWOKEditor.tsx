@@ -1,3 +1,4 @@
+import { pressable } from "@apps/forge/helpers/pressable";
 import React, { useEffect, useState } from "react";
 import { BaseTabProps } from "@apps/forge/interfaces/BaseTabProps";
 import { TabWOKEditorControlMode, TabWOKEditorState } from "@apps/forge/states/tabs";
@@ -157,11 +158,11 @@ const UI3DToolPalette = function(props: any){
 
   return (
     <div className="UI3DToolPalette" style={{ marginTop: '8px' }}>
-      <ul>
-        <li className={`${controlMode == 0 ? 'selected' : ''}`} onClick={(e) => tab.setControlMode(0)}><a title="Face Mode"><i className="fa-solid fa-cube"></i></a></li>
-        <li className={`${controlMode == 1 ? 'selected' : ''}`} onClick={(e) => tab.setControlMode(1)}><a title="Vertex Mode"><i className="fa-solid fa-draw-polygon"></i></a></li>
-        <li className={`${controlMode == 2 ? 'selected' : ''}`} onClick={(e) => tab.setControlMode(2)}><a title="Edge Mode"><i className="fa-solid fa-circle-nodes"></i></a></li>
-        <li className={`${controlMode == 3 ? 'selected' : ''}`} onClick={(e) => tab.setControlMode(3)}><a title="Paint Walk Type"><i className="fa-solid fa-fill-drip"></i></a></li>
+      <ul role="toolbar" aria-label="Tools">
+        <li className={controlMode == 0 ? 'selected' : ''} title="Face Mode" {...pressable(() => tab.setControlMode(0), { label: 'Face Mode', pressed: controlMode == 0 })}><i className="fa-solid fa-cube" aria-hidden /></li>
+        <li className={controlMode == 1 ? 'selected' : ''} title="Vertex Mode" {...pressable(() => tab.setControlMode(1), { label: 'Vertex Mode', pressed: controlMode == 1 })}><i className="fa-solid fa-draw-polygon" aria-hidden /></li>
+        <li className={controlMode == 2 ? 'selected' : ''} title="Edge Mode" {...pressable(() => tab.setControlMode(2), { label: 'Edge Mode', pressed: controlMode == 2 })}><i className="fa-solid fa-circle-nodes" aria-hidden /></li>
+        <li className={controlMode == 3 ? 'selected' : ''} title="Paint Walk Type" {...pressable(() => tab.setControlMode(3), { label: 'Paint Walk Type', pressed: controlMode == 3 })}><i className="fa-solid fa-fill-drip" aria-hidden /></li>
       </ul>
     </div>
   );

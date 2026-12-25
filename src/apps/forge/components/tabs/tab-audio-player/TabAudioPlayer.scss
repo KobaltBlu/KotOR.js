@@ -192,12 +192,12 @@
     @include audio-icon-btn(26px);
 
     &--primary {
-      color: var(--forge-text-bright);
+      color: var(--forge-on-accent);
       background: var(--forge-accent);
       border-color: var(--forge-accent);
       &:hover:not(:disabled) {
         background: var(--forge-accent-hover);
-        color: var(--forge-text-bright);
+        color: var(--forge-on-accent-hover);
       }
     }
     &--active {
@@ -253,7 +253,7 @@
     padding-bottom: 4px;
     &.active {
       background: var(--forge-accent) !important;
-      color: var(--forge-text-bright) !important;
+      color: var(--forge-on-accent) !important;
     }
   }
 }
@@ -287,10 +287,10 @@
   }
   &__now-badge {
     flex-shrink: 0;
-    font-size: 9px;
+    font-size: var(--forge-font-size-sm);
     font-weight: 700;
     letter-spacing: 0.04em;
-    color: var(--forge-accent);
+    color: var(--forge-accent-text);
   }
   &__now-title {
     font-size: 11px;
@@ -322,11 +322,11 @@
 
     &--compact { width: 24px; height: 24px; .fa-solid { font-size: 11px; } }
     &--ost-on {
-      color: var(--forge-text-bright);
+      color: var(--forge-on-accent);
       background: var(--forge-accent);
       border: 1px solid var(--forge-accent);
       &:hover {
-        color: var(--forge-text-bright);
+        color: var(--forge-on-accent-hover);
         background: var(--forge-accent-hover);
       }
     }
@@ -541,7 +541,7 @@
     color: var(--forge-text);
     font-size: 11px;
     cursor: pointer;
-    .fa-solid { font-size: 10px; color: var(--forge-text-muted); }
+    .fa-solid { font-size: var(--forge-font-size-sm); color: var(--forge-text-muted); }
     &:hover:not(:disabled) {
       background: var(--forge-bg-hover);
       color: var(--forge-text-bright);
@@ -558,7 +558,7 @@
     padding: 0 8px;
     border-bottom: 1px solid var(--forge-border-subtle);
     background: var(--forge-bg);
-    font-size: 10px;
+    font-size: var(--forge-font-size-sm);
     font-weight: 600;
     color: var(--forge-text-disabled);
   }
@@ -622,8 +622,8 @@
   &__track-playing {
     margin-left: auto;
     flex-shrink: 0;
-    font-size: 10px;
-    color: var(--forge-accent);
+    font-size: var(--forge-font-size-sm);
+    color: var(--forge-accent-text);
   }
   &__track-remove {
     flex-shrink: 0;
@@ -634,7 +634,7 @@
     color: var(--forge-text-disabled);
     cursor: pointer;
     &:hover {
-      color: var(--forge-danger);
+      color: var(--forge-danger-text);
       background: color-mix(in srgb, var(--forge-danger) 12%, transparent);
     }
     &:focus-visible { outline: 1px solid var(--forge-accent); outline-offset: -1px; }
@@ -681,12 +681,12 @@
     .fa-solid { font-size: 13px; }
     &--play {
       width: 40px;
-      color: var(--forge-text-bright);
+      color: var(--forge-on-accent);
       background: var(--forge-accent);
       border-color: var(--forge-accent);
       &:hover:not(:disabled) {
         background: var(--forge-accent-hover);
-        color: var(--forge-text-bright);
+        color: var(--forge-on-accent-hover);
       }
     }
     &--on {

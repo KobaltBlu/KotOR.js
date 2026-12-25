@@ -11,7 +11,7 @@
     background: #0095ff3d;
 
     .track-label {
-      background: #000;
+      background: var(--forge-bg-input);
     }
 
   }
@@ -19,7 +19,7 @@
   &.node {
     .track-label {
       text-indent: 5px;
-      color: #a9a9a9;
+      color: var(--forge-text-muted);
     }
   }
 
@@ -27,12 +27,12 @@
     .track-label {
       /* text-indent: 13.5px; */
       padding-left: 30px;
-      color: #337ab7;
+      color: light-dark(#2a6496, #337ab7);
     }
   }
 
   .track-label {
-    border-right: 1px solid #000;
+    border-right: 1px solid var(--forge-border);
     padding: 2.5px 0;
     background: #00000059;
     font-weight: bold;

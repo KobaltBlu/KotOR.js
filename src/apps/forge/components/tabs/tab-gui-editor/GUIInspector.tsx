@@ -7,7 +7,7 @@
  * @license {@link https://www.gnu.org/licenses/gpl-3.0.txt|GPLv3}
  */
 
-import { useFieldLabel } from "@apps/forge/helpers/useFieldLabel";
+import { FieldRow } from "@apps/forge/components/tabs/tab-gui-editor/GUIFieldRow";
 import React, { useEffect, useState } from "react";
 import { InfoBubble } from "@apps/forge/components/info-bubble/InfoBubble";
 import { ForgeCheckbox } from "@apps/forge/components/forge-checkbox/ForgeCheckbox";
@@ -57,23 +57,6 @@ const DEFAULT_OPEN: Record<SectionKey, boolean> = {
   scroll: false,
   nav: false,
 };
-
-function FieldRow(props: { label: string; info?: string; children: React.ReactNode }) {
-  const { labelRef, fieldRef, labelId } = useFieldLabel();
-  const label = props.info ? (
-    <InfoBubble content={props.info} position="right" maxWidth={320}>
-      <label ref={labelRef} id={labelId} className="tab-gui-editor__field-label tab-gui-editor__field-label--help">{props.label}</label>
-    </InfoBubble>
-  ) : (
-    <label ref={labelRef} id={labelId} className="tab-gui-editor__field-label">{props.label}</label>
-  );
-  return (
-    <div className="tab-gui-editor__field">
-      {label}
-      <div ref={fieldRef} className="tab-gui-editor__field-ctrl">{props.children}</div>
-    </div>
-  );
-}
 
 function NumField(props: {
   value: number;

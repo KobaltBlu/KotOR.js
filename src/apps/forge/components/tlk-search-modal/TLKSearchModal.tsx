@@ -1,3 +1,4 @@
+import { pressable } from "@apps/forge/helpers/pressable";
 import React, { useState, useEffect } from "react";
 import * as KotOR from "@apps/forge/KotOR";
 import "@/apps/forge/components/tlk-search-modal/TLKSearchModal.scss";
@@ -59,8 +60,6 @@ export const TLKSearchModal: React.FC<TLKSearchModalProps> = ({
   const handleKeyDown = (e: React.KeyboardEvent) => {
     if (e.key === 'Enter') {
       handleSearch();
-    } else if (e.key === 'Escape') {
-      onClose();
     }
   };
 
@@ -68,7 +67,18 @@ export const TLKSearchModal: React.FC<TLKSearchModalProps> = ({
 
   return (
     <div className="tlk-search-modal-overlay" onClick={onClose}>
-      <div className="tlk-search-modal" onClick={(e) => e.stopPropagation()}>
+      <div
+        className="tlk-search-modal"
+        role="dialog"
+        aria-modal="true"
+        aria-label="Search TLK strings"
+        onClick={(e) => e.stopPropagation()}
+        onKeyDown={(e) => {
+          if (e.key !== 'Escape') return;
+          e.stopPropagation();
+          onClose();
+        }}
+      >
         <div className="tlk-search-modal-header">
           <h3>Search TLK Strings</h3>
           <button 
@@ -76,6 +86,7 @@ export const TLKSearchModal: React.FC<TLKSearchModalProps> = ({
             onClick={onClose}
             className="tlk-search-modal-close"
             title="Close"
+            aria-label="Close"
           >
             ×
           </button>
@@ -90,6 +101,7 @@ export const TLKSearchModal: React.FC<TLKSearchModalProps> = ({
               onKeyDown={handleKeyDown}
               className="tlk-search-input"
               placeholder="Search text or enter a string ID number..."
+              aria-label="Text or string ID"
               autoFocus
             />
             <button 
@@ -131,7 +143,7 @@ export const TLKSearchModal: React.FC<TLKSearchModalProps> = ({
               <div className="tlk-search-empty-state">
                 <i className="fa-solid fa-magnifying-glass"></i>
                 <p>Enter a search term or string ID to find TLK strings</p>
-                <small>Searching across all {KotOR.TLKManager.TLKStrings.length.toLocaleString()} strings — search is case-insensitive</small>
+                <small>Searching across all {KotOR.TLKManager.TLKStrings.length.toLocaleString()} strings. Upper and lower case count as the same</small>
               </div>
             )}
 
@@ -139,7 +151,7 @@ export const TLKSearchModal: React.FC<TLKSearchModalProps> = ({
               <>
                 <div className="tlk-search-results-header">
                   {limitReached
-                    ? `Showing first ${RESULT_LIMIT} results — refine your search to narrow down`
+                    ? `Showing first ${RESULT_LIMIT} results. Narrow your search to see the rest`
                     : `Found ${searchResults.length} result${searchResults.length !== 1 ? 's' : ''}`
                   }
                 </div>
@@ -148,7 +160,7 @@ export const TLKSearchModal: React.FC<TLKSearchModalProps> = ({
                     <div 
                       key={result.index}
                       className={`tlk-search-result-item ${result.index === currentResref ? 'active' : ''}`}
-                      onClick={() => handleSelectResult(result.index)}
+                      {...pressable(() => handleSelectResult(result.index))}
                     >
                       <span className="tlk-result-index">[{result.index}]</span>
                       <span className="tlk-result-text">{result.text}</span>

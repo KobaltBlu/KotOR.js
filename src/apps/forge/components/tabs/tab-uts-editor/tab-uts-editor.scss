@@ -6,7 +6,7 @@
     border: 1px solid #2a7ab9;
     border-radius: 0.375rem;
     padding: 10px;
-    background-color: #292929;
+    background-color: var(--forge-bg-elevated);
     box-shadow: inset 0 1px 1px rgba(0, 0, 0, 0.3);
   }
 
@@ -24,7 +24,7 @@
     padding: 10px;
     border: 1px solid #2a7ab9;
     border-radius: 8px;
-    background-color: #292929;
+    background-color: var(--forge-bg-elevated);
     cursor: pointer;
     transition: all 0.2s ease-in-out;
     min-height: 80px;
@@ -34,7 +34,7 @@
 
     &:hover {
       border-color: #2196F3;
-      background-color: #313131;
+      background-color: var(--forge-bg-hover);
       transform: translateY(-2px);
       box-shadow: 0 4px 12px rgba(0, 0, 0, 0.4);
     }
@@ -46,12 +46,12 @@
       transform: scale(1.02);
       
       .file-icon {
-        color: #ffffff;
+        color: var(--forge-text-bright);
         text-shadow: 0 0 8px rgba(33, 150, 243, 0.5);
       }
       
       .file-name {
-        color: #ffffff;
+        color: var(--forge-text-bright);
         font-weight: 600;
         text-shadow: 0 1px 2px rgba(0, 0, 0, 0.3);
       }
@@ -59,14 +59,14 @@
 
     .file-icon {
       font-size: 24px;
-      color: #CCC;
+      color: var(--forge-text);
       margin-bottom: 8px;
     }
 
     .file-name {
       font-size: 12px;
       font-weight: 500;
-      color: #CCC;
+      color: var(--forge-text);
       word-break: break-all;
       line-height: 1.2;
       max-width: 100%;
@@ -96,7 +96,7 @@
   font-size: 15px;
   line-height: 1.42857143;
   background-image: none;
-  border: 1px solid #CCC;
+  border: 1px solid var(--forge-border);
   border-radius: 0;
   -webkit-box-shadow: inset 0 1px 1px rgba(0, 0, 0, 0.075);
   box-shadow: inset 0 1px 1px rgba(0, 0, 0, 0.075);
@@ -104,20 +104,20 @@
   -o-transition: border-color ease-in-out .15s, box-shadow ease-in-out .15s;
   transition: border-color ease-in-out .15s, box-shadow ease-in-out .15s;
   // background: #133652;
-  background: #292929;
+  background: var(--forge-bg-elevated);
   // background: linear-gradient(#133652 0%, #205784 100%);
   /* border: 2px solid #2196F3; */
   border: 1px solid #2a7ab9;
-  color: #CCC;
+  color: var(--forge-text);
   border-radius:5px;
   margin-bottom: 5px;
   box-shadow: 2px 2px 10px #1d1d1d;
   &:focus {
-    color: #ffffff;
-    background-color: #313131;
+    color: var(--forge-text-bright);
+    background-color: var(--forge-bg-hover);
   }
 
-  & > label {
+  & > .sound-item-name {
     flex: 1;
   }
 

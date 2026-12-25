@@ -23,7 +23,7 @@
     &.enabled {
       border-color: var(--forge-accent);
       background: var(--forge-accent);
-      color: var(--forge-text-bright);
+      color: var(--forge-on-accent);
 
       &:hover {
         border-color: var(--forge-accent-hover);
@@ -55,7 +55,7 @@
     display: flex;
     align-items: center;
     justify-content: center;
-    color: var(--forge-accent);
+    color: var(--forge-accent-text);
     font-size: larger;
   }
 

@@ -89,7 +89,7 @@
   &:hover,
   &.is-open {
     background: var(--forge-accent);
-    color: #fff;
+    color: var(--forge-on-accent);
   }
 
   &.is-disabled {
@@ -115,7 +115,7 @@
 .forge-menu__item:hover .forge-menu__arrow,
 .forge-menu__item.is-open .forge-menu__shortcut,
 .forge-menu__item.is-open .forge-menu__arrow {
-  color: #fff;
+  color: var(--forge-text-bright);
 }
 
 .forge-menu__separator {
@@ -126,7 +126,7 @@
 
 .forge-menu__header {
   padding: 4px 12px;
-  font-size: 10px;
+  font-size: var(--forge-font-size-sm);
   letter-spacing: 0.04em;
   text-transform: uppercase;
   color: var(--forge-text-muted);
@@ -149,7 +149,7 @@
 
 .forge-menu__item:hover .forge-menu__detail,
 .forge-menu__item.is-open .forge-menu__detail {
-  color: #fff;
+  color: var(--forge-text-bright);
 }
 
 .dropdown-item-name-wrapper {

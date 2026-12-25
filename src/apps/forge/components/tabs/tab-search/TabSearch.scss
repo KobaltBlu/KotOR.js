@@ -84,7 +84,7 @@
     flex: none;
     width: 28px;
     height: 24px;
-    font-size: 10px !important;
+    font-size: var(--forge-font-size-sm) !important;
   }
 
   &__open {

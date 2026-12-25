@@ -205,7 +205,7 @@
   flex-shrink: 0;
   font-size: 13px;
 
-  &--active  { color: var(--forge-accent-hover); }
+  &--active  { color: var(--forge-accent-text); }
   &--missing { color: var(--forge-text-disabled); }
 }
 
@@ -300,13 +300,13 @@
   color: var(--forge-text);
 
   .lip-toolbar__clock-time {
-    color: var(--forge-accent-hover);
+    color: var(--forge-accent-text);
     font-weight: bold;
   }
 
   .lip-toolbar__clock-sep {
     color: var(--forge-text-disabled);
-    font-size: 0.65rem;
+    font-size: var(--forge-font-size-sm);
     line-height: 1;
   }
 
@@ -374,23 +374,23 @@
     width: 34px;
     height: 34px;
     font-size: 18px;
-    color: var(--forge-accent-hover);
+    color: var(--forge-accent-text);
     border-radius: 50%;
     background: color-mix(in srgb, var(--forge-accent) 30%, transparent);
     border: 1px solid color-mix(in srgb, var(--forge-accent) 35%, transparent);
 
     &:hover:not(:disabled) {
       background: color-mix(in srgb, var(--forge-accent) 55%, transparent);
-      color: var(--forge-accent-hover);
+      color: var(--forge-accent-text);
     }
   }
 
   &--add {
-    color: var(--forge-accent-hover);
+    color: var(--forge-accent-text);
 
     &:hover:not(:disabled) {
       background: color-mix(in srgb, var(--forge-accent) 25%, transparent);
-      color: var(--forge-accent-hover);
+      color: var(--forge-accent-text);
     }
   }
 }

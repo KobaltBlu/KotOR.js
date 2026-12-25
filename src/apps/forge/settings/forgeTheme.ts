@@ -9,6 +9,7 @@
 import { GameEngineType } from "@core/enums/engine";
 import { ApplicationProfile } from "@core/utility/ApplicationProfile";
 import { ConfigClient } from "@core/filesystem/ConfigClient";
+import { readableText, textOn } from "@apps/forge/helpers/themeContrast";
 
 type ForgeKotORRuntime = {
   ApplicationProfile?: typeof ApplicationProfile;
@@ -146,12 +147,12 @@ const DARK_SURFACES: Omit<ForgeThemeColors, "accent" | "accent-hover" | "accent-
   "bg-active": "#3a3a3a",
   "bg-overlay": "rgba(0, 0, 0, 0.55)",
   text: "#d4d4d4",
-  "text-muted": "#9a9a9a",
+  "text-muted": "#a6a6a6",
   "text-bright": "#f2f2f2",
   "text-disabled": "#6a6a6a",
   border: "#3a3a3a",
   "border-subtle": "#2a2a2a",
-  danger: "#c75050",
+  danger: "#c24b4b",
   "danger-hover": "#d96a6a",
   success: "#3d9a55",
 };
@@ -165,12 +166,12 @@ const LIGHT_SURFACES: Omit<ForgeThemeColors, "accent" | "accent-hover" | "accent
   "bg-active": "#dddddd",
   "bg-overlay": "rgba(0, 0, 0, 0.35)",
   text: "#333333",
-  "text-muted": "#6a6a6a",
+  "text-muted": "#5c5c5c",
   "text-bright": "#1a1a1a",
   "text-disabled": "#9a9a9a",
   border: "#d4d4d4",
   "border-subtle": "#e4e4e4",
-  danger: "#c75050",
+  danger: "#c24b4b",
   "danger-hover": "#a33d3d",
   success: "#2e7d3a",
 };
@@ -560,7 +561,14 @@ export function applyForgeTheme(themeId?: ForgeThemeId): ResolvedForgeTheme {
     const key = FORGE_THEME_COLOR_KEYS[i];
     root.style.setProperty(forgeCssVar(key), resolved.colors[key]);
   }
-  root.style.setProperty("--forge-focus-ring", "0 0 0 1px var(--forge-accent)");
+  const { colors } = resolved;
+  const surfaces = [colors.bg, colors["bg-elevated"], colors["bg-panel"], colors["bg-input"], colors["bg-hover"], colors["bg-active"]];
+  root.style.setProperty("--forge-accent-text", readableText(colors.accent, surfaces));
+  root.style.setProperty("--forge-danger-text", readableText(colors.danger, surfaces));
+  root.style.setProperty("--forge-on-accent", textOn(colors.accent));
+  root.style.setProperty("--forge-on-accent-hover", textOn(colors["accent-hover"]));
+  root.style.setProperty("--forge-on-danger", textOn(colors.danger));
+  root.style.setProperty("--forge-focus-ring", "0 0 0 1px var(--forge-accent-text)");
   root.style.setProperty(
     "--forge-shadow-menu",
     resolved.type === "light" ? "0 4px 12px rgba(0, 0, 0, 0.18)" : "0 4px 12px rgba(0, 0, 0, 0.45)",

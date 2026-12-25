@@ -33,7 +33,7 @@
 
   &--success &__icon { color: var(--forge-success); }
   &--error { border-color: var(--forge-danger); }
-  &--error &__icon { color: var(--forge-danger-hover); }
+  &--error &__icon { color: var(--forge-danger-text); }
 
   &__text {
     flex: 1;
@@ -96,6 +96,6 @@
   &__problem {
     min-height: 1.4em;
     margin: 4px 0 0;
-    color: var(--forge-danger-hover);
+    color: var(--forge-danger-text);
   }
 }

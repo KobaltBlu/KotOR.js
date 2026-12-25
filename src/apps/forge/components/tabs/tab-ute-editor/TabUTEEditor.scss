@@ -23,7 +23,7 @@
   }
 
   &__creature-list-label {
-    color: #ddd;
+    color: var(--forge-text);
   }
 
   &__button-add {
@@ -42,7 +42,7 @@
 
   &__button-remove {
     background-color: var(--forge-danger);
-    color: var(--forge-text-bright);
+    color: var(--forge-on-danger);
     border: 1px solid var(--forge-border);
     padding: 4px 8px;
     cursor: pointer;
@@ -55,36 +55,36 @@
 
   &__creature-list-empty {
     font-style: italic;
-    color: #999;
+    color: var(--forge-text-muted);
   }
 
   &__creature-table {
     width: 100%;
     border-collapse: collapse;
-    border: 1px solid #555;
+    border: 1px solid var(--forge-border);
 
     thead tr {
-      background-color: #2d2d2d;
+      background-color: var(--forge-bg-hover);
     }
 
     th {
-      border: 1px solid #555;
+      border: 1px solid var(--forge-border);
       padding: 5px;
-      color: #ddd;
+      color: var(--forge-text);
       text-align: left;
     }
 
     tbody {
       tr:nth-child(even) {
-        background-color: #1e1e1e;
+        background-color: var(--forge-bg-input);
       }
 
       tr:nth-child(odd) {
-        background-color: #252525;
+        background-color: var(--forge-bg-input);
       }
 
       td {
-        border: 1px solid #555;
+        border: 1px solid var(--forge-border);
         padding: 5px;
       }
     }
@@ -96,9 +96,9 @@
 
   &__creature-input {
     width: 100%;
-    background-color: #1a1a1a;
-    color: #ddd;
-    border: 1px solid #444;
+    background-color: var(--forge-bg-input);
+    color: var(--forge-text);
+    border: 1px solid var(--forge-border);
     padding: 3px;
   }
 

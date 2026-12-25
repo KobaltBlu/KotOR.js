@@ -344,6 +344,7 @@ export const TabSaveGameEditor = function (props: BaseTabProps) {
           <div className="tab-savegame-editor__grid-row tab-savegame-editor__party-members" key={`member-${index}`}>
             <ForgeCheckbox
               label=""
+              name={`Leader: member ${index + 1}`}
               value={member.isLeader}
               onChange={(value) => {
                 tab.markDirty();
@@ -383,6 +384,7 @@ export const TabSaveGameEditor = function (props: BaseTabProps) {
             <span>{index}</span>
             <ForgeCheckbox
               label=""
+              name={`Available: NPC ${index}`}
               value={npc.available}
               onChange={(value) => {
                 tab.markDirty();
@@ -392,6 +394,7 @@ export const TabSaveGameEditor = function (props: BaseTabProps) {
             />
             <ForgeCheckbox
               label=""
+              name={`Selectable: NPC ${index}`}
               value={npc.canSelect}
               onChange={(value) => {
                 tab.markDirty();

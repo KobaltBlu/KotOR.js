@@ -83,7 +83,7 @@
   display: inline-block;
   width: 14px;
   height: 14px;
-  border: 1px solid #555;
+  border: 1px solid var(--forge-border);
   border-radius: 2px;
   vertical-align: middle;
   margin-right: 4px;
@@ -95,7 +95,7 @@
   canvas {
     margin: $spacing-sm auto;
     display: block;
-    border: 1px solid #444;
+    border: 1px solid var(--forge-border);
     image-rendering: pixelated;
   }
 }
@@ -125,7 +125,7 @@
 }
 
 .mvp-defines {
-  font-size: 10px;
+  font-size: var(--forge-font-size-sm);
   word-break: break-word;
   line-height: 1.4;
 }
@@ -165,8 +165,8 @@
 
 .mvp-prop-error {
   display: block;
-  color: #d9534f;
-  font-size: 10px;
+  color: light-dark(#a53f3c, #d9534f);
+  font-size: var(--forge-font-size-sm);
   text-align: left;
 }
 

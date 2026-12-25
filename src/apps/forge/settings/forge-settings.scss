@@ -42,6 +42,10 @@
   border-right: 1px solid var(--forge-border);
   background: var(--forge-bg);
   outline: none;
+
+  &:focus-visible {
+    box-shadow: inset 0 0 0 1px var(--forge-accent-text);
+  }
 }
 
 .forge-settings__nav-group {
@@ -92,7 +96,7 @@
 
     span.fa-solid,
     span.fa-regular {
-      color: var(--forge-accent);
+      color: var(--forge-accent-text);
     }
   }
 }
@@ -250,7 +254,7 @@
   &__problem {
     margin-top: 4px;
     white-space: normal;
-    color: var(--forge-danger);
+    color: var(--forge-danger-text);
   }
 }
 
@@ -324,7 +328,7 @@
   }
 
   tr.is-customized .forge-theme-designer__token {
-    color: var(--forge-accent);
+    color: var(--forge-accent-text);
   }
 }
 

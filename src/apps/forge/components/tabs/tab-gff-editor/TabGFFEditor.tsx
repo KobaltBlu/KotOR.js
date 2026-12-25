@@ -1,3 +1,4 @@
+import { pressable } from "@apps/forge/helpers/pressable";
 import React, { ChangeEvent, useCallback, useEffect, useRef, useState } from "react";
 import { BaseTabProps } from "@apps/forge/interfaces/BaseTabProps";
 import { useEffectOnce } from "@apps/forge/helpers/useEffectOnce";
@@ -225,7 +226,7 @@ const GFFStructElement = function GFFStructElement(props: GFFStructElementProps)
         );
       })}
       {filtering ? null : (
-        <li className="gff-field add" onClick={() => tab.addField(KotOR.GFFDataType.BYTE, path)}>
+        <li className="gff-field add" {...pressable(() => tab.addField(KotOR.GFFDataType.BYTE, path))}>
           <span className="field-icon"><i className="fa-solid fa-plus"></i></span>
           <span className="field-label"><a>[Add Field]</a></span>
         </li>
@@ -351,7 +352,7 @@ const GFFFieldElement = function GFFFieldElement(props: GFFFieldElementProps){
         />
       ))}
       {type === KotOR.GFFDataType.LIST && !tab.isSearchFiltering() ? (
-        <li className="gff-struct add" onClick={() => tab.addListStruct(path)}>
+        <li className="gff-struct add" {...pressable(() => tab.addListStruct(path))}>
           <span className="struct-icon"><i className="fa-solid fa-plus"></i></span>
           <span className="struct-label"><a>[Add Struct]</a></span>
         </li>

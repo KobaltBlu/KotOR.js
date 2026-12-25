@@ -1,3 +1,4 @@
+import { pressable } from "@apps/forge/helpers/pressable";
 import React, { useState, useEffect } from "react";
 import { BaseModalProps } from "@apps/forge/interfaces/modal/BaseModalProps";
 import { ForgeButton, ForgeDialog } from "@apps/forge/components/ui";
@@ -133,7 +134,7 @@ export const ModalItemBrowser = (props: BaseModalProps) => {
                 <div
                   key={item.resref}
                   className="item-browser-item"
-                  onClick={() => handleItemClick(item)}
+                  {...pressable(() => handleItemClick(item))}
                   title={item.localizedName || item.resref}
                 >
                   <div className="item-browser-icon">

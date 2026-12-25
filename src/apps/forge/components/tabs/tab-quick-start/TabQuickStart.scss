@@ -24,7 +24,7 @@
       font-weight: bold;
       font-size: 48px;
       margin: 0 0 $spacing-sm 0;
-      color: var(--forge-accent);
+      color: var(--forge-accent-text);
       background: linear-gradient(135deg, var(--forge-accent-hover) 0%, var(--forge-accent) 100%);
       -webkit-background-clip: text;
       -webkit-text-fill-color: transparent;
@@ -75,7 +75,7 @@
       gap: $spacing-md;
 
       i {
-        color: var(--forge-accent);
+        color: var(--forge-accent-text);
         font-size: 22px;
       }
     }
@@ -121,7 +121,7 @@
 
       i {
         font-size: 18px;
-        color: var(--forge-accent-hover);
+        color: var(--forge-accent-text);
         flex-shrink: 0;
       }
 
@@ -178,7 +178,7 @@
 
       .item-icon {
         font-size: 16px;
-        color: var(--forge-accent);
+        color: var(--forge-accent-text);
         flex-shrink: 0;
       }
 
@@ -222,7 +222,7 @@
 
         &:hover {
           background: var(--forge-danger);
-          color: var(--forge-text-bright);
+          color: var(--forge-on-danger);
         }
 
         i {

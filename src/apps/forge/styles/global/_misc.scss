@@ -44,8 +44,9 @@ input[type=range] {
   border-radius: $border-radius-large;
   background: transparent;
 
-  &:focus {
-    outline: none;
+  &:focus-visible {
+    outline: 1px solid var(--forge-accent-text);
+    outline-offset: 2px;
   }
 
   &::-webkit-slider-runnable-track {
@@ -53,9 +54,9 @@ input[type=range] {
     height: 16px;
     cursor: pointer;
     box-shadow: 1px 1px 1px #000000, 0px 0px 1px var(--forge-bg);
-    background: #484d4d;
+    background: var(--forge-bg-hover);
     border-radius: $border-radius-large;
-    border: 0px solid #010101;
+    border: 0px solid var(--forge-border);
   }
 
   &.large::-webkit-slider-runnable-track {
@@ -159,7 +160,7 @@ input[type="range"].volume:before {
 .list-group-item {
   &.list-group-header {
     background-color: var(--forge-accent);
-    color: var(--forge-text-bright);
+    color: var(--forge-on-accent);
     padding: 0;
 
     span {
@@ -185,7 +186,7 @@ input[type="range"].volume:before {
 
   &.selected {
     background-color: var(--forge-accent);
-    color: var(--forge-text-bright);
+    color: var(--forge-on-accent);
   }
 }
 
@@ -219,7 +220,7 @@ input[type="range"].volume:before {
     right: 0;
     height: 42px;
     background-color: var(--forge-accent);
-    color: var(--forge-text-bright);
+    color: var(--forge-on-accent);
     padding-left: 0;
 
     span {
@@ -441,7 +442,7 @@ input[type="range"].volume:before {
     padding: $spacing-sm;
 
     .title {
-      color: var(--forge-accent);
+      color: var(--forge-accent-text);
     }
 
     select {
@@ -497,7 +498,7 @@ input[type="range"].volume:before {
   .section-collapse-arrow {
     display: inline-block;
     margin-right: 4px;
-    font-size: 10px;
+    font-size: var(--forge-font-size-sm);
     transition: transform 0.15s ease;
 
     &.open {

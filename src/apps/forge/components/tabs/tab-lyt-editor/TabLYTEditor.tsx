@@ -1,3 +1,4 @@
+import { pressable } from "@apps/forge/helpers/pressable";
 import React, { useEffect, useMemo, useState } from "react";
 import MonacoEditor from "react-monaco-editor";
 import { BaseTabProps } from "@apps/forge/interfaces/BaseTabProps";
@@ -250,12 +251,12 @@ const LYTSidebarComponent = function (props: { tab: TabLYTEditorState }) {
           {rooms.map((entry, i) => (
             <div
               key={i}
-              onClick={() => tab.selectRoom(i)}
+              {...pressable(() => tab.selectRoom(i), { pressed: i === selectedIndex })}
               style={{
                 padding: '3px 6px',
                 cursor: 'pointer',
-                backgroundColor: i === selectedIndex ? '#3a3d41' : 'transparent',
-                borderLeft: i === selectedIndex ? '2px solid #007acc' : '2px solid transparent',
+                backgroundColor: i === selectedIndex ? 'var(--forge-bg-active)' : 'transparent',
+                borderLeft: i === selectedIndex ? '2px solid var(--forge-accent)' : '2px solid transparent',
                 whiteSpace: 'nowrap',
                 overflow: 'hidden',
                 textOverflow: 'ellipsis',

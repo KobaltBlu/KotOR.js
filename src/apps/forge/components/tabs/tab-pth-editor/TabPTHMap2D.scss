@@ -5,7 +5,7 @@
   right: 0;
   bottom: 0;
   overflow: hidden;
-  background: #1a1a1a;
+  background: var(--forge-bg-input);
 }
 
 .tab-pth-map-2d__hud {
@@ -30,7 +30,7 @@
 
 .tab-pth-map-2d__label {
   fill: #a8d4a8;
-  font-size: 10px;
+  font-size: var(--forge-font-size-sm);
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   pointer-events: none;
   user-select: none;

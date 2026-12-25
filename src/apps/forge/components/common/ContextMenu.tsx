@@ -1,3 +1,4 @@
+import { rovingIndex } from "@apps/forge/helpers/rovingKeys";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import "@/apps/forge/components/common/ContextMenu.scss";
 import { createPortal } from 'react-dom';
@@ -124,6 +125,42 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
     }
   };
 
+  // The menu takes the keyboard while it is open and gives it back afterwards.
+  useEffect(() => {
+    const before = document.activeElement as HTMLElement | null;
+    menuRef.current?.focus({ preventScroll: true });
+    return () => {
+      if (!document.activeElement || document.activeElement === document.body) before?.focus?.({ preventScroll: true });
+    };
+  }, []);
+
+  const entries = (list: Element | null | undefined) =>
+    Array.from(list?.querySelectorAll<HTMLElement>(':scope > [role=menuitem]:not([aria-disabled=true])') ?? []);
+
+  const onMenuKey = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    const item = (document.activeElement as HTMLElement | null)?.closest<HTMLElement>('[role=menuitem]');
+    const list = item?.closest('[role=menu]') ?? menuRef.current;
+    const siblings = entries(list);
+    const next = rovingIndex(e.key, item ? siblings.indexOf(item) : -1, siblings.length, 'vertical');
+    if (next !== undefined) {
+      siblings[next].focus();
+    } else if (item && item.getAttribute('aria-haspopup') && ['ArrowRight', 'Enter', ' '].includes(e.key)) {
+      setHoveredSubmenu(item.dataset.id ?? null);
+      requestAnimationFrame(() => entries(item.querySelector('[role=menu]'))[0]?.focus());
+    } else if (item && (e.key === 'Enter' || e.key === ' ')) {
+      item.click();
+    } else if (e.key === 'ArrowLeft' && list !== menuRef.current) {
+      (list?.closest('[role=menuitem]') as HTMLElement | null)?.focus();
+      setHoveredSubmenu(null);
+    } else if (e.key === 'Tab') {
+      onClose?.();
+    } else {
+      return;
+    }
+    e.preventDefault();
+    e.stopPropagation();
+  };
+
   const defaultStyle: React.CSSProperties = {
     ...style,
     ...(adjustedPosition && {
@@ -137,6 +174,9 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
   return (
     <div 
       ref={menuRef}
+      role="menu"
+      tabIndex={-1}
+      onKeyDown={onMenuKey}
       className={`context-menu ${animationClass} ${className}`}
       style={defaultStyle}
     >
@@ -145,7 +185,7 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
           return (
             <div 
               key={`separator-${index}`}
-              className="context-menu-separator"
+              role="separator" className="context-menu-separator"
             />
           );
         }
@@ -153,6 +193,11 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
         return (
           <div
             key={item.id}
+            role="menuitem"
+            data-id={item.id}
+            aria-disabled={item.disabled || undefined}
+            aria-haspopup={item.submenu?.length ? 'menu' : undefined}
+            aria-expanded={item.submenu?.length ? hoveredSubmenu === item.id : undefined}
             className={`context-menu-item ${item.disabled ? 'disabled' : ''} ${item.submenu ? 'has-submenu' : ''}`}
             onMouseEnter={() => {
               setHoveredItem(item.id);
@@ -179,11 +224,12 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
               </span>
             )}
             {item.submenu && item.submenu.length > 0 && (
-              <span className="submenu-arrow">▶</span>
+              <span className="submenu-arrow" aria-hidden>▶</span>
             )}
             {hoveredSubmenu === item.id && item.submenu && item.submenu.length > 0 && (
               <div 
                 className="context-menu-submenu"
+                role="menu"
                 onMouseEnter={() => setHoveredSubmenu(item.id)}
                 onMouseLeave={() => setHoveredSubmenu(null)}
               >
@@ -192,17 +238,19 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
                     return (
                       <div 
                         key={`sub-separator-${subIndex}`}
-                        className="context-menu-separator"
+                        role="separator" className="context-menu-separator"
                       />
                     );
                   }
                   return (
                     <div
                       key={subItem.id}
+                      role="menuitem"
+                      aria-disabled={subItem.disabled || undefined}
                       className={`context-menu-item ${subItem.disabled ? 'disabled' : ''}`}
                       onMouseEnter={() => setHoveredItem(subItem.id)}
                       onMouseLeave={() => setHoveredItem(null)}
-                      onClick={() => handleItemClick(subItem)}
+                      onClick={(e) => { e.stopPropagation(); handleItemClick(subItem); }}
                       tabIndex={subItem.disabled ? -1 : 0}
                     >
                       <span>{subItem.label || ''}</span>

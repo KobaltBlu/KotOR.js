@@ -229,15 +229,15 @@
   min-width: 0;
 
   &__name {
-    color: #fff;
+    color: var(--forge-text-bright);
   }
 
   &__title {
-    color: #a378ff;
+    color: light-dark(#6c4fa8, #a378ff);
   }
 
   &__value {
-    color: #8f8f8f;
+    color: var(--forge-text-muted);
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -259,7 +259,7 @@
 
 #gffContainer {
   white-space: nowrap;
-  background: #212121;
+  background: var(--forge-bg-input);
 }
 
 ul.gff-struct, ul.gff-fields {
@@ -285,90 +285,90 @@ li.gff-field.selected, li.gff-struct.selected {
 }
 
 li.gff-struct.gff-root-struct > label {
-  color: #8476A2;
+  color: light-dark(#675c7e, #8476A2);
 }
 
 li.gff-struct > label {
-  color: #a378ff;
+  color: light-dark(#6c4fa8, #a378ff);
 }
 
 li.gff-field span.field-label {
-  color: #FFFFFF;
+  color: var(--forge-text-bright);
 }
 
 .gff-node-label__type,
 li.gff-field span.field-type {
 
   &.BYTE {
-    color: #2e8b57;
+    color: light-dark(#246c44, #2e8b57);
   }
 
   &.CHAR {
-    color: #c08080;
+    color: light-dark(#7f5454, #c08080);
   }
   
   &.WORD {
-    color: #c0c060;
+    color: light-dark(#646432, #c0c060);
   }
   
   &.SHORT {
-    color: #c060c0;
+    color: light-dark(#8a458a, #c060c0);
   }
   
   &.DWORD {
-    color: #ff6b6b;
+    color: light-dark(#9e4242, #ff6b6b);
   }
   
   &.INT {
-    color: #ffa500;
+    color: light-dark(#855600, #ffa500);
   }
   
   &.DWORD64 {
-    color: #ffff80;
+    color: light-dark(#616131, #ffff80);
   }
   
   &.INT64 {
-    color: #7ea0ff;
+    color: light-dark(#495d94, #7ea0ff);
   }
   
   &.FLOAT {
-    color: #00ff00;
+    color: light-dark(#007000, #00ff00);
   }
   
   &.DOUBLE {
-    color: #00fa9a;
+    color: light-dark(#006e44, #00fa9a);
   }
   
   &.CEXOSTRING {
-    color: #7aa2f7;
+    color: light-dark(#496194, #7aa2f7);
   }
   
   &.RESREF {
-    color: #00ffff;
+    color: light-dark(#006b6b, #00ffff);
   }
   
   &.CEXOLOCSTRING {
-    color: #00bfff;
+    color: light-dark(#00678a, #00bfff);
   }
   
   &.VOID {
-    color: #9a9a9a;
+    color: var(--forge-text-muted);
   }
   
   &.STRUCT {
-    color: #ff00ff;
+    color: light-dark(#ad00ad, #ff00ff);
   }
   
   &.LIST {
-    color: #dda0dd;
+    color: light-dark(#775677, #dda0dd);
   }
   
   &.ORIENTATION {
-    color: #ff1493;
+    color: light-dark(#b80e6a, #ff1493);
   }
   
   &.VECTOR {
-    color: #ffdab9;
+    color: light-dark(#6b5c4e, #ffdab9);
   }
 
 }

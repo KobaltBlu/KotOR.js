@@ -6,6 +6,7 @@
  * @license {@link https://www.gnu.org/licenses/gpl-3.0.txt|GPLv3}
  */
 
+import { useFieldLabel } from "@apps/forge/helpers/useFieldLabel";
 import React from "react";
 import { settingMatchesQuery, useSettingsSearch } from "@apps/forge/settings/settingsRegistry";
 
@@ -18,19 +19,20 @@ export interface SettingRowProps {
 
 export function SettingRow({ label, description, keywords = [], children }: SettingRowProps) {
   const query = useSettingsSearch();
+  const { labelRef, fieldRef, labelId } = useFieldLabel();
   if (!settingMatchesQuery(query, label, description || "", ...keywords)) {
     return null;
   }
 
   return (
-    <div className="forge-setting-row">
+    <div className="forge-setting-row" role="group" aria-labelledby={labelId}>
       <div className="forge-setting-row__copy">
-        <div className="forge-setting-row__label">{label}</div>
+        <label ref={labelRef} id={labelId} className="forge-setting-row__label">{label}</label>
         {description ? (
           <div className="forge-setting-row__description">{description}</div>
         ) : null}
       </div>
-      <div className="forge-setting-row__control">
+      <div ref={fieldRef} className="forge-setting-row__control">
         {children}
       </div>
     </div>

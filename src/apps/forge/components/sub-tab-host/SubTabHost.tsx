@@ -1,3 +1,4 @@
+import { rovingIndex } from "@apps/forge/helpers/rovingKeys";
 import React, { useId, useState, ReactNode } from "react";
 
 export interface SubTab {
@@ -58,14 +59,9 @@ export const SubTabHost: React.FC<SubTabHostProps> = ({
 
   /** Arrows, Home and End move along the tabs, as in any tab list. */
   const onTabKey = (e: React.KeyboardEvent<HTMLDivElement>) => {
-    const at = tabs.findIndex((tab) => tab.id === selectedTab);
-    const next = e.key === 'ArrowRight' ? at + 1
-      : e.key === 'ArrowLeft' ? at - 1 + tabs.length
-      : e.key === 'Home' ? 0
-      : e.key === 'End' ? tabs.length - 1 : undefined;
-    if (next === undefined || !tabs.length) return;
+    const index = rovingIndex(e.key, tabs.findIndex((tab) => tab.id === selectedTab), tabs.length);
+    if (index === undefined) return;
     e.preventDefault();
-    const index = next % tabs.length;
     setSelectedTab(tabs[index].id);
     (e.currentTarget.children[index] as HTMLElement | undefined)?.focus();
   };

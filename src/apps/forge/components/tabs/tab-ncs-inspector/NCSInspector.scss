@@ -6,7 +6,6 @@
   min-height: 0;
   color: var(--forge-text-bright, #f8f9fa);
   background: var(--forge-bg, #1c1c1c);
-  outline: none;
   font-size: 0.8rem;
 
   &__toolbar {
@@ -146,7 +145,7 @@
     }
 
     &--jump {
-      color: var(--forge-accent);
+      color: var(--forge-accent-text);
       text-decoration: underline;
       text-underline-offset: 2px;
       background: transparent;
@@ -220,7 +219,7 @@
   }
 
   &__error {
-    color: #f0ad4e;
+    color: light-dark(#7d5a29, #f0ad4e);
     padding: 0.2rem 0.6rem;
   }
 

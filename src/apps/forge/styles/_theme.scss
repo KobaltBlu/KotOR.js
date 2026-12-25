@@ -16,7 +16,7 @@
   --forge-bg-overlay: rgba(0, 0, 0, 0.55);
 
   --forge-text: #d4d4d4;
-  --forge-text-muted: #9a9a9a;
+  --forge-text-muted: #a6a6a6;
   --forge-text-bright: #f2f2f2;
   --forge-text-disabled: #6a6a6a;
 
@@ -27,7 +27,14 @@
   --forge-accent-hover: #4ea3e8;
   --forge-accent-muted: rgba(58, 143, 212, 0.22);
 
-  --forge-danger: #c75050;
+  // Accent and danger as text, and text on top of them. applyForgeTheme() works these out per theme.
+  --forge-accent-text: #6cb0e6;
+  --forge-danger-text: #e39a9a;
+  --forge-on-accent: #111111;
+  --forge-on-accent-hover: #111111;
+  --forge-on-danger: #ffffff;
+
+  --forge-danger: #c24b4b;
   --forge-danger-hover: #d96a6a;
   --forge-success: #3d9a55;
   --forge-warning: #e0a800;
@@ -53,7 +60,7 @@
   --forge-z-modal: 9999;
   --forge-z-notification: 99999999;
 
-  --forge-focus-ring: 0 0 0 1px var(--forge-accent);
+  --forge-focus-ring: 0 0 0 1px var(--forge-accent-text);
   --forge-shadow-menu: 0 4px 12px rgba(0, 0, 0, 0.45);
 }
 
@@ -78,12 +85,12 @@ html[data-forge-color-scheme="light"] {
   --forge-bg-active: #dddddd;
   --forge-bg-overlay: rgba(0, 0, 0, 0.35);
   --forge-text: #333333;
-  --forge-text-muted: #6a6a6a;
+  --forge-text-muted: #5c5c5c;
   --forge-text-bright: #1a1a1a;
   --forge-text-disabled: #9a9a9a;
   --forge-border: #d4d4d4;
   --forge-border-subtle: #e4e4e4;
-  --forge-danger: #c75050;
+  --forge-danger: #c24b4b;
   --forge-danger-hover: #a33d3d;
   --forge-success: #2e7d3a;
   --forge-warning: #b8860b;

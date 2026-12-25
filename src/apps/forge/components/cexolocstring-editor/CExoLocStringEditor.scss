@@ -47,7 +47,7 @@
       padding: 4px 12px;
       cursor: pointer;
       background-color: var(--forge-accent);
-      color: var(--forge-text-bright);
+      color: var(--forge-on-accent);
       border: none;
       border-radius: $border-radius;
       transition: background-color $transition-fast ease;
@@ -88,7 +88,7 @@
       padding: 4px 12px;
       cursor: pointer;
       background-color: var(--forge-danger);
-      color: var(--forge-text-bright);
+      color: var(--forge-on-danger);
       border: none;
       border-radius: $border-radius;
       transition: background-color $transition-fast ease;
@@ -142,7 +142,7 @@
           min-width: 0; // Allow text to shrink
 
           .cexoloc-tlk-index {
-            color: var(--forge-accent-hover);
+            color: var(--forge-accent-text);
             font-weight: bold;
             font-size: $font-size-small;
             flex-shrink: 0;
@@ -199,14 +199,14 @@
 
     .cexoloc-search-icon-button {
       &:hover {
-        color: var(--forge-accent-hover);
+        color: var(--forge-accent-text);
         background-color: color-mix(in srgb, var(--forge-accent-hover) 10%, transparent);
       }
     }
 
     .cexoloc-clear-icon-button {
       &:hover {
-        color: var(--forge-danger);
+        color: var(--forge-danger-text);
         background-color: color-mix(in srgb, var(--forge-danger) 10%, transparent);
       }
     }
@@ -319,7 +319,7 @@
           font-size: $font-size-small;
           cursor: pointer;
           background-color: var(--forge-danger);
-          color: var(--forge-text-bright);
+          color: var(--forge-on-danger);
           border: none;
           border-radius: $border-radius;
           transition: background-color $transition-fast ease;

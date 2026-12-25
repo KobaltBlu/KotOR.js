@@ -54,12 +54,12 @@
     -webkit-app-region: no-drag;
 
     i {
-      font-size: 10px;
+      font-size: var(--forge-font-size-sm);
     }
 
     &:hover:not(:disabled) {
       background: var(--forge-accent, #4a9eff);
-      color: #fff;
+      color: var(--forge-on-accent);
     }
 
     &:disabled {
@@ -74,7 +74,7 @@
 
     &.is-active:hover:not(:disabled) {
       background: var(--forge-danger, #c42b1c);
-      color: #fff;
+      color: var(--forge-on-danger);
     }
   }
 
@@ -171,7 +171,7 @@
   -webkit-app-region: no-drag;
 
   &__game {
-    color: var(--forge-accent);
+    color: var(--forge-accent-text);
     font-weight: 600;
     letter-spacing: 0.04em;
   }
