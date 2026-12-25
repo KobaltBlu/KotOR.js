@@ -10,8 +10,8 @@ import { Geometry, Material, Mesh, Skin, createShaderComposer, reflectBindings }
 import { TXI } from "@core/resource/TXI";
 import { OdysseyModelNodeType } from "@core/enums/odyssey/OdysseyModelNodeType";
 import { OdysseyModelControllerType } from "@core/enums/odyssey/OdysseyModelControllerType";
-import { applyBumpMap, applyOdysseyTextures, applyWater, buildForceShieldMesh, createOdysseyMaterial, resolveEnvMapName } from "@engine/render/gpu/GpuModelBuilder";
-import { GpuTextureCache, UV_OFFSET_PERIOD } from "@engine/render/gpu/GpuTextureCache";
+import { applyBumpMap, applyOdysseyTextures, applyWater, buildForceShieldMesh, createOdysseyMaterial, resolveEnvMapName, resolveObjectEnvMap } from "@engine/render/gpu/GpuModelBuilder";
+import { BLENDED_ALPHA, GpuTextureCache, PUNCHTHROUGH_ALPHA, UV_OFFSET_PERIOD, resolveAlpha } from "@engine/render/gpu/GpuTextureCache";
 import odysseyStaticSource from "@engine/render/gpu/shaders/odysseyStatic.wgsl";
 
 function fakeDevice(): GPUDevice {
@@ -178,6 +178,38 @@ describe("additive textures", () => {
     expect(material.blending).toBe("additive");
     expect(material.transparent).toBe(true);
     expect(material.depthWrite).toBe(false);
+  });
+});
+
+describe("texture alpha", () => {
+  const alphaOf = (txi: string, headerAlphaTest: number | undefined, hasAlpha = true) => resolveAlpha({ txi: new TXI(txi), headerAlphaTest, hasAlpha });
+
+  it.each([0.15, 0.53, 0.99, 1, undefined])("cuts punchthrough textures out at 0.35 whatever their average alpha (%s)", (average) => {
+    expect(PUNCHTHROUGH_ALPHA).toBe(0.35);
+    expect(alphaOf("blending punchthrough", average)).toMatchObject({ transparent: false, alphaTest: 0.35, ignoreAlpha: false });
+  });
+
+  it("blends textures with see-through texels and leaves out only the clear ones", () => {
+    expect(alphaOf("", 0.8)).toMatchObject({ transparent: true, alphaTest: BLENDED_ALPHA });
+    expect(BLENDED_ALPHA).toBeLessThan(1 / 255);
+    expect(alphaOf("", 1)).toMatchObject({ transparent: false, alphaTest: 0 });
+    expect(alphaOf("", 0.8, false)).toMatchObject({ transparent: false, alphaTest: 0, ignoreAlpha: true });
+  });
+
+  it("keeps an envmap mask solid", () => {
+    expect(alphaOf("envmaptexture CM_Baremetal", 0.6)).toMatchObject({ transparent: false, alphaTest: 0, ignoreAlpha: true });
+  });
+
+  it("lets blended textures hide what is behind them, but not decals", async () => {
+    const draw = async (txi: string) => {
+      const found = entry("cloak", "2d");
+      found.alpha = alphaOf(txi, 0.8);
+      const material = new Material();
+      await applyOdysseyTextures(material, "cloak", "", { load: async () => found, animate: (): void => undefined } as unknown as GpuTextureCache);
+      return [material.transparent, material.depthWrite];
+    };
+    expect(await draw("")).toEqual([true, true]);
+    expect(await draw("decal 1")).toEqual([true, false]);
   });
 });
 
@@ -355,6 +387,53 @@ describe("holograms and object envmaps", () => {
     expect(material.transparent).toBe(false);
     expect(material.alphaTest).toBe(0);
     expect(material.params[1]).toBe(1);
+  });
+
+  it("goes by the area's map for DEFAULT and blank object envmaps", () => {
+    expect(resolveObjectEnvMap("DEFAULT", "CM_Area")).toBe("cm_area");
+    expect(resolveObjectEnvMap("", "CM_Area")).toBe("");
+    expect(resolveObjectEnvMap("CM_Own", "CM_Area")).toBe("cm_own");
+    expect(resolveObjectEnvMap(undefined, "CM_Area")).toBeUndefined();
+    expect(resolveObjectEnvMap("DEFAULT", "")).toBeUndefined();
+    expect(resolveObjectEnvMap("", "")).toBeUndefined();
+    expect(resolveObjectEnvMap("CM_Own", "")).toBe("cm_own");
+  });
+
+  const skinned = async (areaMap: string, objectMap: string | undefined) => {
+    const shiny = new TXI("");
+    shiny.envMapTexture = "cm_txi";
+    const fur = entry("fur", "2d");
+    fur.alpha.alphaTest = 0.5;
+    fur.alpha.ignoreAlpha = false;
+    const textures = {
+      defaultEnvMap: areaMap,
+      load: async (name: string) => name === "cm_missing" ? null : name.startsWith("cm_") ? entry(name, "cube") : name === "fur" ? fur : entry(name, "2d", shiny),
+      animate: (): void => undefined,
+    } as unknown as GpuTextureCache;
+    const draw = async (map: string) => {
+      const material = new Material();
+      await applyOdysseyTextures(material, map, "", textures, "", objectMap);
+      return { env: (material.textures.get("envMap")?.texture as unknown as { name: string } | undefined)?.name, cut: material.alphaTest, solid: material.params[1] };
+    };
+    return { metal: await draw("metal"), fur: await draw("fur") };
+  };
+
+  it.each(["DEFAULT", ""])("keeps the texture's own map and cut-outs where the area has no map (object envmap '%s')", async (objectMap) => {
+    const { metal, fur } = await skinned("", objectMap);
+    expect(metal.env).toBe("cm_txi");
+    expect(fur).toEqual({ env: undefined, cut: 0.5, solid: 0 });
+  });
+
+  it("takes the texture's map away for a blank object envmap where the area has one", async () => {
+    const { metal, fur } = await skinned("CM_Area", "");
+    expect(metal.env).toBeUndefined();
+    expect(fur).toEqual({ env: undefined, cut: 0, solid: 1 });
+  });
+
+  it("changes nothing when the object's map isn't in the game files", async () => {
+    const { metal, fur } = await skinned("", "CM_Missing");
+    expect(metal.env).toBe("cm_txi");
+    expect(fur.cut).toBe(0.5);
   });
 });
 

@@ -113,14 +113,11 @@ export class CreatureModelService {
     
     try{
       const mdl = await MDLLoader.loader.load(this.host.bodyModel);
-      // CreateSimple / CreateBTypeBody — appearance.2da ENVMAP
-      // is applied to all body parts via envmap assign, falling back to "DEFAULT" when blank.
-      const envMapOverride = appearance.envmap?.length ? appearance.envmap : 'DEFAULT';
       const model = await GameModels.create(mdl, {
         castShadow: true,
         textureVar: this.host.bodyTexture,
         hologram: !!this.host.isHologram,
-        envMapOverride: envMapOverride,
+        envMapOverride: appearance.envmap,
         context: this.host.context,
       });
 
@@ -216,6 +213,7 @@ export class CreatureModelService {
       castShadow: true,
       hologram: !!this.host.isHologram,
       textureVar: headTexture,
+      envMapOverride: appearance.envmap,
     });
 
     try

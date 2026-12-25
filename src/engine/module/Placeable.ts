@@ -815,6 +815,7 @@ export class Placeable extends GameObject {
         castShadow: true,
         lighting: true,
         useTweakColor: !!this.useTweakColor,
+        envMapOverride: 'DEFAULT',
       });
 
       if(this.model instanceof GpuOdysseyModel){

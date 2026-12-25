@@ -437,9 +437,8 @@ interface FoundTexture {
   /** Cycle-texture frames, frame 0 first. */
   frames?: TextureSource[];
   txi: TXI;
-  /** TPC header alphaTest (1 = opaque); undefined for TGA. */
+  /** TPC header alphaTest: the texture's average alpha (1 = opaque); undefined for TGA. */
   headerAlphaTest?: number;
-  pixelFormat?: PixelFormat;
   hasAlpha: boolean;
   kind: 'tga' | 'tpc';
   /** A game texture AI Texture Upscaling may double (not painted GUI images, screenshots or bump maps). */
@@ -536,7 +535,7 @@ async function findTextureSource(name: string): Promise<FoundTexture | null> {
       const levels = dds.mipmaps.slice(f * mipCount, f * mipCount + mipCount).map((m: { data: Uint8Array; width: number; height: number }) => ({ data: m.data, width: m.width, height: m.height }));
       frames.push({ label: `${name}#${f}`, format, width: dds.width, height: dds.height, layers: [levels] });
     }
-    return { source: frames[0], frames, txi: tpc.txi, headerAlphaTest: tpc.header.alphaTest, pixelFormat: dds.format, hasAlpha: format !== 'bc1', kind: 'tpc', upscale: upscalable(tpc.txi) && !isCursorArt(name) };
+    return { source: frames[0], frames, txi: tpc.txi, headerAlphaTest: tpc.header.alphaTest, hasAlpha: format !== 'bc1', kind: 'tpc', upscale: upscalable(tpc.txi) && !isCursorArt(name) };
   }
   const layers = [];
   for (let face = 0; face < faceCount; face++) {
@@ -546,7 +545,6 @@ async function findTextureSource(name: string): Promise<FoundTexture | null> {
     source: { label: name, format, width: dds.width, height: dds.height, layers, dimension: dds.isCubemap ? 'cube' : '2d' },
     txi: tpc.txi,
     headerAlphaTest: tpc.header.alphaTest,
-    pixelFormat: dds.format,
     hasAlpha: format !== 'bc1',
     kind: 'tpc',
     upscale: upscalable(tpc.txi) && !isCursorArt(name),
@@ -612,27 +610,30 @@ function bcGpuFormat(format: TextureSourceFormat): GPUTextureFormat {
   return format === 'bc1' ? 'bc1-rgba-unorm' : format === 'bc2' ? 'bc2-rgba-unorm' : 'bc3-rgba-unorm';
 }
 
+/** "blending punchthrough" textures draw only where their alpha is above this. */
+export const PUNCHTHROUGH_ALPHA = 0.35;
+
+/** Blended textures leave out their fully clear texels, which then hide nothing. */
+export const BLENDED_ALPHA = 1 / 512;
+
 /**
- * The alpha rules TextureLoader applies when a texture binds to a material:
- * a TPC header alphaTest below 1 makes the material transparent unless the
- * TXI says punchthrough (or the alpha is an envmap mask); punchthrough and
- * non-DXT5 alpha-tested textures cut out instead of blending.
+ * How a texture's alpha draws. The number in the TPC header is the texture's
+ * average alpha: below 1 it has see-through texels and blends. It is never the
+ * cut-off: punchthrough textures all cut out at the same level. Alpha that
+ * masks an envmap does neither.
  */
-function resolveAlpha(found: FoundTexture): GpuTextureAlpha {
+export function resolveAlpha(found: Pick<FoundTexture, 'txi' | 'hasAlpha' | 'headerAlphaTest'>): GpuTextureAlpha {
   const txi = found.txi;
   const additive = txi.blending === TXIBlending.ADDITIVE;
   const punchthrough = txi.blending === TXIBlending.PUNCHTHROUGH;
   const envMask = txi.envMapTexture != null;
   const alpha: GpuTextureAlpha = { transparent: false, alphaTest: 0, ignoreAlpha: !found.hasAlpha || envMask, additive, decal: !!txi.decal };
-  const headerAlpha = found.headerAlphaTest;
-  if (headerAlpha !== undefined && headerAlpha !== 1 && !envMask) {
-    if (!punchthrough) alpha.transparent = true;
-    if ((headerAlpha && found.pixelFormat !== PixelFormat.DXT5) || punchthrough) {
-      alpha.alphaTest = headerAlpha || 0.5;
-      alpha.transparent = false;
-    }
-  } else if (punchthrough) {
-    alpha.alphaTest = 0.5;
+  const averageAlpha = found.headerAlphaTest;
+  if (punchthrough) {
+    alpha.alphaTest = PUNCHTHROUGH_ALPHA;
+  } else if (averageAlpha !== undefined && averageAlpha !== 1 && !alpha.ignoreAlpha) {
+    alpha.transparent = true;
+    if (!additive) alpha.alphaTest = BLENDED_ALPHA;
   }
   if (alpha.decal) alpha.transparent = true;
   return alpha;

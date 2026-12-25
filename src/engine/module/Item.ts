@@ -1591,7 +1591,7 @@ export class Item extends GameObject {
         castShadow: true,
         hologram: !!this.possessor?.isHologram,
         // envmap assign — baseitems.2da PartEnvMap flags item parts to receive the
-        // area envmap ("DEFAULT" resolves to the area's DefaultEnvMap).
+        // area envmap ("DEFAULT" resolves to the area's DefaultEnvMap, if it has one).
         envMapOverride: this.baseItem.partEnvMap ? 'DEFAULT' : undefined,
       });
       this.model = model;
