@@ -14,6 +14,7 @@ import { isDoor } from "@engine/module/guards/isDoor";
 import { isPlaceable } from "@engine/module/guards/isPlaceable";
 import { isTrigger } from "@engine/module/guards/isTrigger";
 import {
+  awardMineExperience,
   fadeDestroyTrap,
   MineSkillResult,
   resolveMineSkillCheck,
@@ -123,6 +124,7 @@ export class ActionRecoverMine extends Action {
     }
 
     fadeDestroyTrap(this.target);
+    if(check.result !== MineSkillResult.OWNED) awardMineExperience(this.owner, check.dc);
     stopBar();
     return ActionStatus.COMPLETE;
   }

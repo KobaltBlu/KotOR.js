@@ -12,7 +12,7 @@ import EngineLocation from "@engine/runtime/EngineLocation";
 import { GameState } from "@engine/runtime/GameState";
 import type { Creature } from "@engine/module/creature/Creature";
 import type { Item } from "@engine/module/Item";
-import { runMineEvent } from "@engine/actions/minedObject";
+import { disarmMinedObject, runMineEvent } from "@engine/actions/minedObject";
 
 import { isCreature } from "@engine/module/guards/isCreature";
 import { isAreaEffect } from "@engine/module/guards/isAreaEffect";
@@ -206,17 +206,7 @@ export class EventSignalEvent extends GameEvent {
         }
       break;
       case SignalEventType.OnDisarm:
-        if(isPlaceable(obj)){
-          const instance = obj.getScriptInstance(ScriptHook.PlaceableOnDisarm);
-          if(instance){
-            instance.run(obj);
-          }
-        }else if(isDoor(obj)){
-          const instance = obj.getScriptInstance(ScriptHook.DoorOnDisarm);
-          if(instance){
-            instance.run(obj);
-          }
-        }
+        if(isPlaceable(obj) || isDoor(obj)) disarmMinedObject(obj);
       break;
       case SignalEventType.OnFailToOpen:
         if(isDoor(obj)){

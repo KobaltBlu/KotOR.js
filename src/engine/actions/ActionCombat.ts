@@ -6,10 +6,27 @@ import { ActionParameterType } from "@core/enums/actions/ActionParameterType";
 import { GameObjectConstant } from "@core/enums";
 import { GameState } from "@engine/runtime/GameState";
 import { CombatRound } from "@engine/combat/CombatRound";
+import type { CombatRoundAction } from "@engine/combat/CombatRoundAction";
+import { isGrenadeItemType } from "@engine/combat/itemCastGrenade";
+import { GameEngineType } from "@core/enums/engine/GameEngineType";
 import { resolveSpellCastTarget, parseForceMenuIndex } from "@engine/combat/spellSelfTarget";
 import { isCreature } from "@engine/module/guards/isCreature";
 import { isGameObject } from "@engine/module/guards/isGameObject";
 import { isForcePushRecovering } from "@engine/pathfinding/forcePushLoco";
+
+/** baseitems.2da itemtype of the TSL wrist launcher's rockets. */
+const ROCKET_ITEM_TYPE = 0x31;
+
+/**
+ * TSL: a friendly item stays on the companion it was used on, and grenades and
+ * rockets stay on their target. K1 turns them all into a use on the spot.
+ */
+function keepsItemTarget(action: CombatRoundAction): boolean {
+  if(GameState.GameKey !== GameEngineType.TSL) return false;
+  if(!(action.spell?.hostilesetting | 0)) return true;
+  const itemType = action.item?.baseItem?.itemType;
+  return isGrenadeItemType(itemType) || itemType === ROCKET_ITEM_TYPE;
+}
 
 /**
  * ActionCombat class.
@@ -143,7 +160,7 @@ export class ActionCombat extends Action {
           (rawTarget === this.owner || (!!ownerId && rawTarget.id === ownerId));
         let itemTargetId = rawTarget?.id || GameObjectConstant.OBJECT_INVALID;
         let posSource = rawTarget;
-        if(forceHostile < 1 && rawTarget && !isSelfTarget){
+        if(forceHostile < 1 && rawTarget && !isSelfTarget && !keepsItemTarget(combatAction)){
           itemTargetId = GameObjectConstant.OBJECT_INVALID;
           combatAction.target = undefined;
           // Keep rawTarget position for approach / grenade impact location.

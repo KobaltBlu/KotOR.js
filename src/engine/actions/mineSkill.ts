@@ -10,7 +10,7 @@ import { Dice } from "@core/utility/Dice";
 
 import { isTrigger } from "@engine/module/guards/isTrigger";
 
-export { signalTrapTriggered } from "@engine/actions/minedObject";
+export { fadeDestroyTrap, signalTrapTriggered } from "@engine/actions/minedObject";
 
 export enum MineSkillResult {
   SUCCESS = 0,
@@ -193,11 +193,15 @@ export function signalTrapDisarm(target: GameObject, disarmer: GameObject){
   GameState.module.addEvent(event);
 }
 
-/** Schedule trap destruction: destroy event now, 2 ms wait, then the fade. */
-export function fadeDestroyTrap(target: GameObject){
-  target.setFadeOutTime(0.002);
-  target.setDelayUntilDestroy(0);
-  target.setWillDestroy(true);
+/**
+ * TSL: a party member who deals with a mine earns the party experience by the
+ * player's level, half as much again when the mine was 20 or more above it.
+ * K1 gives none.
+ */
+export function awardMineExperience(owner: Creature, mineDC: number){
+  if(!isTSL() || !owner.isPartyMember?.()) return;
+  const level = GameState.PartyManager.Player?.getTotalClassLevel?.() | 0;
+  GameState.PartyManager.GiveXP(level * (mineDC < level + 20 ? 10 : 15));
 }
 
 export function runTriggerOnDisarmScript(target: GameObject){

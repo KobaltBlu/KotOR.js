@@ -11,6 +11,7 @@ import { isDoor } from "@engine/module/guards/isDoor";
 import { isPlaceable } from "@engine/module/guards/isPlaceable";
 import { isTrigger } from "@engine/module/guards/isTrigger";
 import {
+  awardMineExperience,
   fadeDestroyTrap,
   MineSkillResult,
   resolveMineSkillCheck,
@@ -96,6 +97,8 @@ export class ActionDisarmMine extends Action {
       signalTrapDisarm(this.target, this.owner);
       runTriggerOnDisarmScript(this.target);
       fadeDestroyTrap(this.target);
+      // Your own mine is no challenge, but still counts.
+      awardMineExperience(this.owner, check.result === MineSkillResult.OWNED ? 0 : check.dc);
       stopBar();
       return ActionStatus.COMPLETE;
     }
@@ -113,6 +116,7 @@ export class ActionDisarmMine extends Action {
     }
 
     signalTrapDisarm(this.target, this.owner);
+    awardMineExperience(this.owner, check.dc);
     stopBar();
     return ActionStatus.COMPLETE;
   }

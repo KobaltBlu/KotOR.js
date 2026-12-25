@@ -53,6 +53,7 @@ jest.mock('@engine/module/guards/isPlaceable', () => ({ isPlaceable: () => false
 jest.mock('@engine/actions/mineSkill', () => ({
   MineSkillResult: { SUCCESS: 0, FAIL: 1, FAIL_TRIGGER: 2, OWNED: 3 },
   resolveMineSkillCheck: () => ({ result: 0 }),
+  awardMineExperience: () => {},
   signalTrapDisarm: () => {},
   signalTrapTriggered: () => {},
   runTriggerOnDisarmScript: () => {},
