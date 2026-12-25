@@ -285,14 +285,16 @@ export const TabDLGEditor = function (props: BaseTabProps) {
       <div className="dlg-starts">
         {dlg.startingLinks.map((link, i) => {
           const node = dlg.getNode(link.targetId);
+          const line = formatDlgNodeLine(node, tab.textByNodeId) || node?.speaker || link.targetId;
           return (
             <button
               key={link.id}
               type="button"
               className={`dlg-start-chip${selectedId === link.targetId ? " is-active" : ""}`}
+              title={line}
               onClick={() => select(link.targetId)}
             >
-              {i + 1}. {formatDlgNodeLine(node, tab.textByNodeId).slice(0, 28) || node?.speaker || link.targetId}
+              {i + 1}. {line}
             </button>
           );
         })}

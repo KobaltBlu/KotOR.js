@@ -75,6 +75,14 @@
   cursor: pointer;
 }
 
+.dlg-start-chip {
+  display: block;
+  flex-shrink: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .dlg-start-chip.is-active {
   border-color: var(--forge-accent);
 }
@@ -597,14 +605,20 @@
   padding: 10px;
 }
 
+// A label beside its field, or above it in a narrow panel.
 .dlg-field {
-  display: grid;
-  grid-template-columns: 7.5rem minmax(0, 1fr);
-  gap: 8px;
-  align-items: start;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  align-items: flex-start;
+
+  &:not(.dlg-field--stack) > :first-child:not(:only-child) {
+    flex: 0 0 7.5rem;
+  }
 }
 
 .dlg-field__ctrl {
+  flex: 1 1 7.5rem;
   min-width: 0;
 }
 
@@ -666,6 +680,10 @@
   flex-direction: column;
   align-items: stretch;
   gap: 6px;
+
+  > .dlg-field__ctrl {
+    flex: none;
+  }
 }
 
 .dlg-stunt-card {

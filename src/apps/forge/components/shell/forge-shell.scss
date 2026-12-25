@@ -156,6 +156,11 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+
+    // The menus and Preview Module reach the middle of a narrower window.
+    @media (max-width: 900px) {
+      display: none;
+    }
   }
 }
 

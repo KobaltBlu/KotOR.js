@@ -32,10 +32,20 @@
 }
 
 .tab-savegame-editor__overview {
-  display: grid;
-  grid-template-columns: minmax(160px, 220px) minmax(0, 1fr);
+  display: flex;
+  flex-wrap: wrap;
   gap: 1rem;
-  align-items: start;
+  align-items: flex-start;
+
+  // The screenshot, with the fields beside it, or below when both don't fit.
+  > :first-child {
+    flex: 0 1 220px;
+  }
+
+  > .tab-savegame-editor__form {
+    flex: 1 1 320px;
+    min-width: 0;
+  }
 }
 
 .tab-savegame-editor__shot {
