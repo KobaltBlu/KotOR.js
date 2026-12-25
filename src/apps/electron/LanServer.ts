@@ -14,11 +14,16 @@ export interface LanServerEvents {
   closed(link: number): void;
 }
 
-/** This computer's addresses on its local networks. */
+/** Networks that exist only inside this computer, for virtual machines and containers. */
+const isVirtual = (name: string, mac = '') => /^(vEthernet|docker|br-|virbr|vmnet|VMware|VirtualBox)/i.test(name) || mac.startsWith('0a:00:27');
+const isHomeNetwork = (address: string) => /^(192\.168|10|172\.(1[6-9]|2\d|3[01]))\./.test(address);
+
+/** This computer's addresses other computers can reach, home networks first. */
 export function lanAddresses(interfaces = networkInterfaces()): string[] {
-  return Object.values(interfaces).flatMap((list) => list ?? [])
+  return Object.entries(interfaces).flatMap(([name, list]) => (list ?? []).filter((i) => !isVirtual(name, i.mac)))
     .filter((i) => i.family === 'IPv4' && !i.internal && !i.address.startsWith('169.254.'))
-    .map((i) => i.address);
+    .map((i) => i.address)
+    .sort((a, b) => +isHomeNetwork(b) - +isHomeNetwork(a));
 }
 
 /**

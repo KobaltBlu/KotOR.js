@@ -16,6 +16,8 @@ const GUEST_SAVE = 'snapshot';
 const HOST_ID_ROOM = 0x1000000;
 
 async function copyWorkingFiles(from: string, to: string): Promise<void> {
+  // The desktop app only makes this folder once there is something to put in it.
+  if(!await GameFileSystem.exists(from)) return;
   for(const file of await GameFileSystem.readdir(from)){
     // Other areas stay behind: a guest gets a new snapshot when the party moves.
     if(path.extname(file).toLowerCase() === '.sav') continue;

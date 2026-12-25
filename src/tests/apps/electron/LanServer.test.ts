@@ -61,5 +61,6 @@ describe('LanServer', () => {
   it('lists only addresses others can reach', () => {
     const at = (address: string, internal = false, family = 'IPv4') => ({ address, internal, family }) as never;
     expect(lanAddresses({ a: [at('127.0.0.1', true), at('192.168.1.5')], b: [at('169.254.3.3'), at('fe80::1', false, 'IPv6')] })).toEqual(['192.168.1.5']);
+    expect(lanAddresses({ Tailscale: [at('100.78.0.1')], 'vEthernet (WSL)': [at('172.31.240.1')], Ethernet: [at('192.168.1.5')] })).toEqual(['192.168.1.5', '100.78.0.1']);
   });
 });

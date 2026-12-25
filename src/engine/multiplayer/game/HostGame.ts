@@ -28,6 +28,8 @@ import { Vector3 } from "@math";
 
 /** Stands for the player's own character, who has no companion number. */
 const PLAYER_CHARACTER = -1;
+/** Seconds before trying again when the game could not be packed up for guests. */
+const SNAPSHOT_RETRY = 5;
 
 const partyKey = (creature: Creature) => creature.npcId ?? PLAYER_CHARACTER;
 
@@ -63,6 +65,7 @@ export class HostGame {
   /** Rooms guests' characters are in or can see. */
   #watched = new Set<AreaRoom>();
   #taking = false;
+  #nextSnapshot = 0;
   #waiting = new Set<number>();
   #paused = false;
   #away = AwayReason.Back;
@@ -205,6 +208,9 @@ export class HostGame {
         this.session.sendSnapshot(guest, data);
       }
       this.#seatGuests();
+    }catch(e){
+      console.error('Could not send the game to the other players', e);
+      this.#nextSnapshot = this.now() + SNAPSHOT_RETRY;
     }finally{
       this.#taking = false;
     }
@@ -223,7 +229,7 @@ export class HostGame {
     if(GameState.Mode === EngineMode.MINIGAME || GameState.Mode === EngineMode.LOADING) return;
 
     const stale = module !== this.#snapshotModule || this.#partyList() !== this.#snapshotParty;
-    if(!this.#taking && this.session.guests.length && (stale || this.#waiting.size)) void this.#takeSnapshot(module);
+    if(!this.#taking && this.now() >= this.#nextSnapshot && this.session.guests.length && (stale || this.#waiting.size)) void this.#takeSnapshot(module);
 
     if(this.#paused !== this.#isHeld()) this.#sendPause();
     if(this.session.hostCreatureId !== (GameState.PartyManager.party[0]?.id ?? 0)) this.#seatGuests();
