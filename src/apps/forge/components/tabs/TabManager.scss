@@ -82,7 +82,7 @@
       border: none;
       border-right: 1px solid var(--forge-border-subtle);
       border-radius: 0;
-      cursor: default;
+      cursor: pointer;
       max-width: 220px;
       // Keep names readable; a crowded strip scrolls instead of squashing them.
       min-width: 110px;
@@ -104,13 +104,32 @@
         }
       }
 
-      a {
-        text-transform: none;
+      .forge-tab__name {
+        display: flex;
+        align-items: center;
+        flex: 1;
+        min-width: 0;
+        height: 100%;
+        padding: 0;
+        border: none;
+        background: transparent;
         color: inherit;
-        text-decoration: none;
-        overflow: hidden;
-        text-overflow: ellipsis;
         font-size: var(--forge-font-size);
+        cursor: pointer;
+
+        > span:last-child {
+          overflow: hidden;
+          text-overflow: ellipsis;
+        }
+
+        &:focus-visible {
+          outline: 1px solid var(--forge-accent);
+          outline-offset: -3px;
+        }
+      }
+
+      .forge-tab__side {
+        margin-right: 6px;
       }
 
       .close {
@@ -186,6 +205,49 @@
 
       &__quick-start-btn {
         pointer-events: auto;
+      }
+    }
+
+    .tab-split {
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      left: var(--split);
+      z-index: 5;
+      width: 7px;
+      margin-left: -3px;
+      cursor: col-resize;
+      touch-action: none;
+
+      &::after {
+        content: "";
+        position: absolute;
+        inset: 0 3px;
+        background: var(--forge-border);
+      }
+
+      &:hover::after,
+      &:focus-visible::after {
+        inset: 0 2px;
+        background: var(--forge-accent);
+      }
+
+      &:focus-visible {
+        outline: none;
+      }
+    }
+
+    &.is-split > .tab-pane.active {
+      right: calc(100% - var(--split) + 1px);
+      border-top: 2px solid transparent;
+
+      &.is-side {
+        left: calc(var(--split) + 1px);
+        right: 0;
+      }
+
+      &.has-focus {
+        border-top-color: var(--forge-accent);
       }
     }
 

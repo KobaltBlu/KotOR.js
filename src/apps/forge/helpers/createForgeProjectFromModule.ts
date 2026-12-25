@@ -20,8 +20,7 @@ import { copyProjectModuleRooms } from "@apps/forge/module-editor/room/copyModul
 export interface CreateForgeProjectFromModuleOptions extends CreateForgeProjectOptions {
   buffer: Uint8Array;
   filename: string;
-  companionBuffer?: Uint8Array;
-  includeCompanion?: boolean;
+  companions?: Uint8Array[];
   openEditor?: boolean;
   /**
    * Copy the module's rooms under names starting with this (the project's
@@ -67,8 +66,7 @@ export async function createForgeProjectFromModule(
   const imported = await importModuleArchive({
     buffer: options.buffer,
     filename: options.filename,
-    companionBuffer: options.companionBuffer,
-    includeCompanion: options.includeCompanion,
+    companions: options.companions,
     overwriteExisting: true,
     onProgress: options.onProgress,
   }).catch(async (e) => {

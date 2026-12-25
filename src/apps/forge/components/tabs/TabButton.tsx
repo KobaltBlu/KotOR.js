@@ -68,9 +68,12 @@ export const TabButton = function(props: TabButtonProps) {
   return (
     <li
       ref={itemRef}
+      role="presentation"
       title={tab.file?.toReferenceURI?.() ?? tabName}
       className={`forge-tab ${active ? `active` : ''} ${props.dragStateClassName || ''}`}
       onClick={onTabClick}
+      onMouseDown={(e) => { if(e.button === 1) e.preventDefault(); }}
+      onAuxClick={(e) => { if(e.button === 1 && tab.isClosable) void tab.remove(); }}
       onContextMenu={(e) => props.onContextMenu?.(e, tab, index)}
       draggable
       onDragStart={(e) => props.onDragStart?.(e, index)}
@@ -78,12 +81,23 @@ export const TabButton = function(props: TabButtonProps) {
       onDrop={(e) => props.onDrop?.(e, index)}
       onDragEnd={(e) => props.onDragEnd?.(e)}
     >
-      {dirty ? (<span className="dirty-dot" aria-hidden="true"></span>) : (<></>)}
-      <a>{tabName}</a>&nbsp;
+      <button
+        type="button"
+        role="tab"
+        className="forge-tab__name"
+        data-tab-id={tab.id}
+        aria-selected={active}
+        aria-controls={`tab-panel-${tab.id}`}
+        tabIndex={active ? 0 : -1}
+      >
+        {dirty ? <span className="dirty-dot" role="img" aria-label="Unsaved: " /> : null}
+        {tab === tab.getTabManager()?.sideTab ? <span className="fa-solid fa-table-columns forge-tab__side" title="Shown on the right" aria-hidden="true" /> : null}
+        <span>{tabName}</span>
+      </button>
       {(
         tab.isClosable ? (
-          <button type="button" className="close" onClick={onTabCloseClick}>
-            <span className="fa-solid fa-xmark"></span>
+          <button type="button" className="close" tabIndex={-1} aria-label={`Close ${tabName}`} onClick={onTabCloseClick}>
+            <span className="fa-solid fa-xmark" aria-hidden="true"></span>
           </button>
         ) : (<></>)
       )}

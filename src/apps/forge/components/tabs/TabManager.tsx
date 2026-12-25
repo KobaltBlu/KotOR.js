@@ -4,7 +4,8 @@ import { useTabManager } from "@apps/forge/context/TabManagerContext";
 import { TabState } from "@apps/forge/states/tabs";
 import { ContextMenuItem, useContextMenu } from "@apps/forge/components/common/ContextMenu";
 import { tabCanOpenAsGff } from "@apps/forge/commands/editorCommandGuards";
-import { executeCommand } from "@apps/forge/commands/forgeCommands";
+import { executeCommand, getCommand } from "@apps/forge/commands/forgeCommands";
+import { formatKeybinding, keybindingFor } from "@apps/forge/commands/forgeKeybindings";
 
 import "./TabManager.scss";
 
@@ -22,6 +23,8 @@ export function tabsOutOfView(strip: { left: number; right: number }, items: { l
 
 export interface TabManagerProps {
   renderEmptyState?: () => React.ReactNode;
+  /** The editors, which can be shown side by side. The panels can not. */
+  isEditors?: boolean;
 }
 
 export const TabManager = function(props: TabManagerProps){
@@ -66,6 +69,7 @@ export const TabManager = function(props: TabManagerProps){
 
   const visibleTabs = manager?.tabs || tabs;
   const hasTabs = visibleTabs.length > 0;
+  const split = !!manager?.sideTab && !!manager.mainTab;
 
   // Which tabs the strip has scrolled out of sight, kept current as it
   // scrolls, resizes or gains and loses tabs.
@@ -142,11 +146,12 @@ export const TabManager = function(props: TabManagerProps){
     const managerTabs = manager?.tabs || [];
     const rightTabs = managerTabs.slice(tabIndex + 1).filter((t: TabState) => t.isClosable);
     const closableOthers = managerTabs.filter((t: TabState) => t !== tab && t.isClosable);
+    const closeCommand = getCommand('forge.file.closeEditor');
     const items: ContextMenuItem[] = [
       {
         id: `close-${tab.id}`,
         label: 'Close',
-        shortcut: 'Ctrl/Cmd+W',
+        shortcut: closeCommand && formatKeybinding(keybindingFor(closeCommand)),
         disabled: !tab.isClosable,
         onClick: () => tab.remove(),
       },
@@ -163,6 +168,15 @@ export const TabManager = function(props: TabManagerProps){
         onClick: () => closeToRight(tab),
       },
     ];
+    if (props.isEditors) {
+      items.push(
+        { id: `reopen-${tab.id}`, label: 'Reopen Closed Editor', disabled: !manager.canReopenClosed(), onClick: () => manager.reopenClosed() },
+        { id: `sep-side-${tab.id}`, separator: true },
+        manager.sideTab === tab
+          ? { id: `side-${tab.id}`, label: 'Show One Editor', onClick: () => manager.unsplit() }
+          : { id: `side-${tab.id}`, label: 'Move to the Side', disabled: !manager.canSplit(tab), onClick: () => manager.splitWith(tab) },
+      );
+    }
     if (tab.file?.resref) {
       items.push(
         { id: `sep-uses-${tab.id}`, separator: true },
@@ -180,6 +194,26 @@ export const TabManager = function(props: TabManagerProps){
       });
     }
     showContextMenu(e.clientX, e.clientY, items);
+  };
+
+  // The strip is one stop for Tab; arrows, Home and End move along it.
+  const onTabListKeyDown = (e: React.KeyboardEvent<HTMLUListElement>) => {
+    if((e.target as HTMLElement).getAttribute('role') !== 'tab') return;
+    const all: TabState[] = manager?.tabs || [];
+    const at = all.findIndex((tab) => tab.id === Number((e.target as HTMLElement).dataset.tabId));
+    if(at < 0) return;
+    if(e.key === 'Delete'){
+      e.preventDefault();
+      if(all[at].isClosable) void all[at].remove();
+      return;
+    }
+    const to = e.key === 'ArrowRight' ? (at + 1) % all.length
+      : e.key === 'ArrowLeft' ? (at - 1 + all.length) % all.length
+      : e.key === 'Home' ? 0 : e.key === 'End' ? all.length - 1 : -1;
+    if(to < 0) return;
+    e.preventDefault();
+    all[to].show();
+    tabsMenuRef.current?.querySelector<HTMLElement>(`[data-tab-id="${all[to].id}"]`)?.focus();
   };
 
   const onTabDragStart = (e: React.DragEvent<HTMLLIElement>, tabIndex: number) => {
@@ -220,7 +254,7 @@ export const TabManager = function(props: TabManagerProps){
     <div id="tabs-container">
       <div className="tabManager">
         <div className="tabs-strip">
-        <ul ref={tabsMenuRef} className="tabs-menu">
+        <ul ref={tabsMenuRef} className="tabs-menu" role="tablist" aria-label={props.isEditors ? 'Open editors' : 'Panels'} onKeyDown={onTabListKeyDown}>
           {
             visibleTabs.map( (tab: any, index: number) => {
               return <TabButton
@@ -250,18 +284,53 @@ export const TabManager = function(props: TabManagerProps){
           </button>
         ) : null}
         </div>
-        <div ref={tabsContainerRef} className="tabs tab-content">
+        <div
+          ref={tabsContainerRef}
+          className={`tabs tab-content ${split ? 'is-split' : ''}`}
+          style={split ? { '--split': `${manager.splitRatio * 100}%` } as React.CSSProperties : undefined}
+        >
           {!hasTabs && typeof props.renderEmptyState === 'function' && props.renderEmptyState()}
           {
             visibleTabs.map( (tab: any) => {
               return (
-                <div key={tab.id} className={`tab-pane ${tab.constructor.name} ${tab.visible ? 'active' : ''}`}>
+                <div
+                  key={tab.id}
+                  id={`tab-panel-${tab.id}`}
+                  role="tabpanel"
+                  aria-label={tab.tabName}
+                  className={`tab-pane ${tab.constructor.name} ${tab.visible ? 'active' : ''} ${split && tab === manager.sideTab ? 'is-side' : ''} ${split && tab === manager.currentTab ? 'has-focus' : ''}`}
+                  onPointerDownCapture={split ? () => manager.focusTab(tab) : undefined}
+                  onFocusCapture={split ? () => manager.focusTab(tab) : undefined}
+                >
                   {tab.render()}
                 </div>
               )
             })
           }
-        </div> 
+          {split ? (
+            <div
+              className="tab-split"
+              role="separator"
+              aria-label="Width of the two editors"
+              aria-orientation="vertical"
+              aria-valuemin={20}
+              aria-valuemax={80}
+              aria-valuenow={Math.round(manager.splitRatio * 100)}
+              tabIndex={0}
+              onKeyDown={(e) => {
+                const step = e.key === 'ArrowLeft' ? -0.05 : e.key === 'ArrowRight' ? 0.05 : 0;
+                if(!step) return;
+                e.preventDefault();
+                manager.setSplitRatio(manager.splitRatio + step);
+              }}
+              onPointerDown={(e) => e.currentTarget.setPointerCapture(e.pointerId)}
+              onPointerMove={(e) => {
+                const area = tabsContainerRef.current?.getBoundingClientRect();
+                if(area && e.currentTarget.hasPointerCapture(e.pointerId)) manager.setSplitRatio((e.clientX - area.left) / area.width);
+              }}
+            />
+          ) : null}
+        </div>
       </div>
       {ContextMenuComponent}
     </div>

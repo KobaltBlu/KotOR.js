@@ -16,7 +16,7 @@ import {
   executeCommand,
   isCommandEnabled,
 } from "@apps/forge/commands/forgeCommands";
-import { formatKeybinding } from "@apps/forge/commands/forgeKeybindings";
+import { formatKeybinding, keybindingFor } from "@apps/forge/commands/forgeKeybindings";
 import { CommandPaletteMode, CommandPaletteState } from "@apps/forge/commands/CommandPaletteState";
 import { rankFiles } from "@apps/forge/search/rankFiles";
 import { filesIn, openSearchFile, type SearchFile } from "@apps/forge/search/searchSources";
@@ -118,7 +118,7 @@ export function CommandPalette() {
       key: command.id,
       title: command.title,
       detail: command.category,
-      shortcut: formatKeybinding(command.keybinding),
+      shortcut: formatKeybinding(keybindingFor(command)),
       enabled: isCommandEnabled(command.id),
       run: () => executeCommand(command.id),
     }));

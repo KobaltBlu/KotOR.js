@@ -1,7 +1,7 @@
 import { Project } from "@apps/forge/Project";
 import { ForgeMenuItem } from "@apps/forge/components/common/forgeMenuItem";
 import { executeCommand, getCommand, isCommandEnabled } from "@apps/forge/commands/forgeCommands";
-import { formatKeybinding } from "@apps/forge/commands/forgeKeybindings";
+import { formatKeybinding, keybindingFor } from "@apps/forge/commands/forgeKeybindings";
 import { buildOpenRecentMenuItems } from "@apps/forge/commands/recentMenuItems";
 import { AudioPlayerState } from "@apps/forge/states/AudioPlayerState";
 import { ForgeState } from "@apps/forge/states/ForgeState";
@@ -56,7 +56,7 @@ export class MenuTopState {
     return {
       id,
       label: extra.label ?? command?.title ?? id,
-      shortcut: extra.shortcut ?? formatKeybinding(command?.keybinding),
+      shortcut: extra.shortcut ?? formatKeybinding(command && keybindingFor(command)),
       disabled: extra.disabled ?? (command ? !isCommandEnabled(id) : true),
       checked: extra.checked,
       radio: extra.radio,
@@ -190,6 +190,7 @@ export class MenuTopState {
           this.commandItem('forge.file.saveProjectToFolder'),
           { separator: true },
           this.commandItem('forge.file.closeEditor'),
+          this.commandItem('forge.file.reopenClosed'),
           this.commandItem('forge.file.openAsGff'),
           this.commandItem('forge.file.exportGffJson'),
           this.commandItem('forge.file.importGffJson'),
@@ -226,6 +227,10 @@ export class MenuTopState {
         children: [
           this.commandItem('forge.view.commandPalette'),
           this.commandItem('forge.view.startPage'),
+          { separator: true },
+          this.commandItem('forge.view.splitEditor'),
+          this.commandItem('forge.view.otherSide'),
+          this.commandItem('forge.view.closeSplit'),
           { separator: true },
           this.commandItem('forge.view.toggleExplorer', {
             checked: ForgeState.explorerPaneOpen,
@@ -293,6 +298,11 @@ export class MenuTopState {
     items.push({
       label: 'Help',
       children: [
+        this.commandItem('forge.help.guide'),
+        this.commandItem('forge.help.shortcuts'),
+        this.commandItem('forge.help.tour'),
+        { separator: true },
+        this.commandItem('forge.help.reportProblem'),
         this.commandItem('forge.help.about'),
       ],
     });

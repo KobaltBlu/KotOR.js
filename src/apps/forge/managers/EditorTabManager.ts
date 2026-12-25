@@ -25,6 +25,11 @@ const restorableTab = (type: string): RestorableTab | undefined => ({
   TabUTMEditorState, TabUTPEditorState, TabUTSEditorState, TabUTTEditorState, TabUTWEditorState, TabWOKEditorState,
 } as Record<string, RestorableTab>)[type];
 
+/** Canvases measure themselves again when the window says it changed size. */
+const resizeEditors = () => {
+  if(typeof window !== 'undefined' && window.dispatchEvent) setTimeout(() => window.dispatchEvent(new Event('resize')));
+};
+
 export type TabManagerEventListenerTypes =
   'onTabAdded'|'onTabRemoved'|'onTabShow'|'onTabHide'|'onTabsReordered';
 
@@ -39,6 +44,13 @@ export interface TabManagerEventListeners {
 export class EditorTabManager extends EventListenerModel {
   currentTab?: TabState;
   tabs: TabState[] = [];
+  /** The tab shown on the right, when two are shown side by side. */
+  sideTab?: TabState;
+  /** The tab shown in the main place. The current tab is this one or the side one. */
+  mainTab?: TabState;
+  /** Part of the width the main place takes when split. */
+  splitRatio = 0.5;
+  private closed: TabStoreState[] = [];
 
   static __tabId: number = 0;
 
@@ -96,6 +108,7 @@ export class EditorTabManager extends EventListenerModel {
   removeTab(tab: TabState){
     const length = this.tabs.length;
     const tabIndex = this.tabs.indexOf(tab);
+    if(tabIndex >= 0 && restorableTab(tab.type)) this.rememberClosed(tab);
 
     for(let i = 0; i < length; i++){
       if(tab == this.tabs[i]){
@@ -106,18 +119,24 @@ export class EditorTabManager extends EventListenerModel {
       }
     }
     try{
-      if(this.currentTab == tab){
-        let tabIndexToSelect = tabIndex-1;
-        if(tabIndexToSelect < 0) tabIndexToSelect = 0;
-        if(this.tabs.length){
-          console.log('removeTab', 'Current tab removed. Trying to show sibling child');
-          const t = this.tabs[tabIndexToSelect];
-          if(t){
-            console.log(t);
-            t.show();
-          }
+      const wasCurrent = this.currentTab == tab;
+      if(this.sideTab == tab){
+        this.sideTab = undefined;
+        if(this.mainTab) this.mainTab.show();
+        resizeEditors();
+      }else if(this.mainTab == tab){
+        this.mainTab = undefined;
+        const others = this.tabs.filter((other) => other !== this.sideTab);
+        const next = others[Math.max(0, Math.min(tabIndex, others.length) - 1)];
+        if(next){
+          const side = this.sideTab;
+          next.show();
+          if(side && !wasCurrent) this.focusTab(side);
+        }else if(this.sideTab){
+          this.unsplit();
         }
       }
+      if(!this.tabs.length) this.currentTab = undefined;
     }catch(e){ console.log(e); }
 
     this.processEventListener('onTabRemoved');
@@ -188,10 +207,76 @@ export class EditorTabManager extends EventListenerModel {
     return false;
   }
 
-  hideAll(){
-    for(let i = 0; i < this.tabs.length; i++){
-      this.tabs[i].hide();
+  /** Make way for a tab about to be shown: the other side stays as it is. */
+  makeRoomFor(tab: TabState){
+    if(tab !== this.sideTab) this.mainTab = tab;
+    const other = tab === this.sideTab ? this.mainTab : this.sideTab;
+    for(const open of this.tabs){
+      if(open === other) open.releaseKeys();
+      else open.hide();
     }
+  }
+
+  /** Make a tab that is already on screen the one commands and keys go to. */
+  focusTab(tab: TabState){
+    if(tab === this.currentTab || !tab.visible) return;
+    this.currentTab?.releaseKeys();
+    this.currentTab = tab;
+    tab.takeKeys();
+    this.processEventListener('onTabShow', [tab]);
+  }
+
+  canSplit(tab?: TabState): boolean {
+    return !!tab && tab !== this.sideTab && this.tabs.length > 1;
+  }
+
+  /** Show a tab on the right, next to another one. */
+  splitWith(tab: TabState){
+    if(!this.canSplit(tab)) return;
+    const before = this.sideTab;
+    const index = this.tabs.indexOf(tab);
+    const main = this.mainTab && this.mainTab !== tab
+      ? this.mainTab
+      : before ?? this.tabs[index - 1] ?? this.tabs[index + 1];
+    this.sideTab = undefined;
+    main.show();
+    this.sideTab = tab;
+    tab.show();
+    resizeEditors();
+  }
+
+  unsplit(){
+    const keep = this.currentTab && this.tabs.includes(this.currentTab) ? this.currentTab : this.sideTab;
+    this.sideTab = undefined;
+    keep?.show();
+    resizeEditors();
+  }
+
+  focusOtherSide(){
+    const other = this.currentTab === this.sideTab ? this.mainTab : this.sideTab;
+    if(other) this.focusTab(other);
+  }
+
+  setSplitRatio(ratio: number){
+    this.splitRatio = Math.min(0.8, Math.max(0.2, ratio));
+    this.processEventListener('onTabsReordered');
+    resizeEditors();
+  }
+
+  private rememberClosed(tab: TabState){
+    const file = tab.file?.toStored?.() as unknown as EditorFile;
+    // A file that was never saved has nothing to open again.
+    if(!file || !tab.file?.toReferenceURI?.()) return;
+    this.closed = [...this.closed.filter((other) => JSON.stringify(other.file) !== JSON.stringify(file)), { type: tab.type, file }].slice(-20);
+  }
+
+  canReopenClosed(): boolean {
+    return this.closed.length > 0;
+  }
+
+  reopenClosed(){
+    const last = this.closed.pop();
+    if(last) this.restoreTabState(last);
   }
 
   /** Remove every tab without firing tab lifecycle events (used during app re-init / HMR). */
@@ -201,16 +286,18 @@ export class EditorTabManager extends EventListenerModel {
     }
     this.tabs.length = 0;
     this.currentTab = undefined;
+    this.sideTab = undefined;
+    this.mainTab = undefined;
   }
 
-  restoreTabState(tabState: TabStoreState) {
+  restoreTabState(tabState: TabStoreState): TabState | undefined {
     if(tabState.file){
       tabState.file = EditorFile.revive(tabState.file as Partial<EditorFile>);
       console.log('file', tabState.file);
     }
     const Tab = restorableTab(tabState.type);
     if(Tab){
-      this.addTab(new Tab({editorFile: tabState.file}));
+      return this.addTab(new Tab({editorFile: tabState.file}));
     }
   }
 

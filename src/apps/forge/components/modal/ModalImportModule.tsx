@@ -11,18 +11,8 @@ import React, { useEffect, useState } from "react";
 import { BaseModalProps } from "@apps/forge/interfaces/modal/BaseModalProps";
 import { ForgeButton, ForgeDialog, ForgeInput, ForgeInputGroup, ForgeProgress } from "@apps/forge/components/ui";
 import { ProjectType } from "@apps/forge/enum/ProjectType";
-import { ForgeFileSystem } from "@apps/forge/ForgeFileSystem";
-import {
-  companionRimFilename,
-  importModuleArchive,
-  inspectModuleArchive,
-  tryReadCompanionRim,
-  type ModuleArchivePreview,
-} from "@apps/forge/helpers/importModuleArchive";
-import {
-  MODULE_ARCHIVE_EXTS,
-  readPickedModuleArchive,
-} from "@apps/forge/helpers/moduleArchivePicker";
+import { importModuleArchive } from "@apps/forge/helpers/importModuleArchive";
+import { ModuleArchivePicker, type PickedModule } from "@apps/forge/components/modal/ModuleArchivePicker";
 import { Project } from "@apps/forge/Project";
 import { ProjectFileSystem } from "@apps/forge/ProjectFileSystem";
 import { ForgeState } from "@apps/forge/states/ForgeState";
@@ -32,12 +22,7 @@ import { copyProjectModuleRooms } from "@apps/forge/module-editor/room/copyModul
 export const ModalImportModule = (props: BaseModalProps) => {
   const modal = props.modal;
   const [show, setShow] = useState(modal.visible);
-  const [archiveName, setArchiveName] = useState("");
-  const [archiveBuffer, setArchiveBuffer] = useState<Uint8Array>();
-  const [preview, setPreview] = useState<ModuleArchivePreview>();
-  const [companionName, setCompanionName] = useState("");
-  const [companionBuffer, setCompanionBuffer] = useState<Uint8Array>();
-  const [includeCompanion, setIncludeCompanion] = useState(false);
+  const [picked, setPicked] = useState<PickedModule>();
   const [openEditorAfter, setOpenEditorAfter] = useState(true);
   const [copyRooms, setCopyRooms] = useState(false);
   /** The copies' name prefix; empty follows the project name. */
@@ -58,65 +43,6 @@ export const ModalImportModule = (props: BaseModalProps) => {
     };
   }, [modal]);
 
-  const resetArchive = () => {
-    setArchiveName("");
-    setArchiveBuffer(undefined);
-    setPreview(undefined);
-    setCompanionName("");
-    setCompanionBuffer(undefined);
-    setIncludeCompanion(false);
-    setProgress(undefined);
-  };
-
-  const applyPickedArchive = async (picked: { buffer: Uint8Array; name: string; path?: string }) => {
-    setError("");
-    setBusy(true);
-    try {
-      const next = await inspectModuleArchive(picked.buffer, picked.name);
-      setArchiveName(picked.name);
-      setArchiveBuffer(picked.buffer);
-      setPreview(next);
-      setCompanionName("");
-      setCompanionBuffer(undefined);
-      setIncludeCompanion(false);
-      const companion = next.companionFilename;
-      if (picked.path && companion) {
-        const sibling = await tryReadCompanionRim(picked.path);
-        if (sibling) {
-          setCompanionName(sibling.name);
-          setCompanionBuffer(sibling.buffer);
-          setIncludeCompanion(true);
-        }
-      }
-    } catch (e) {
-      console.error(e);
-      setError("Could not read that archive. Choose a .mod, .rim, or .erf module file.");
-      resetArchive();
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const pickArchive = async () => {
-    const response = await ForgeFileSystem.OpenFile({ ext: MODULE_ARCHIVE_EXTS });
-    const picked = await readPickedModuleArchive(response);
-    if (!picked) {
-      return;
-    }
-    await applyPickedArchive(picked);
-  };
-
-  const pickCompanion = async () => {
-    const response = await ForgeFileSystem.OpenFile({ ext: ["rim"] });
-    const picked = await readPickedModuleArchive(response);
-    if (!picked) {
-      return;
-    }
-    setCompanionName(picked.name);
-    setCompanionBuffer(picked.buffer);
-    setIncludeCompanion(true);
-  };
-
   const applyToProject = async () => {
     const project = ForgeState.project;
     if (!(project instanceof Project)) {
@@ -136,7 +62,7 @@ export const ModalImportModule = (props: BaseModalProps) => {
   };
 
   const runImport = async () => {
-    if (!archiveBuffer || !archiveName) {
+    if (!picked) {
       return;
     }
     setBusy(true);
@@ -146,10 +72,9 @@ export const ModalImportModule = (props: BaseModalProps) => {
       let overwriteExisting = false;
       while (true) {
         const result = await importModuleArchive({
-          buffer: archiveBuffer,
-          filename: archiveName,
-          companionBuffer,
-          includeCompanion: includeCompanion && !!companionBuffer,
+          buffer: picked.buffer,
+          filename: picked.name,
+          companions: picked.companions.filter((item) => item.include).map((item) => item.buffer),
           overwriteExisting,
           onProgress: (current, total, filename) => setProgress({ current, total, filename }),
         });
@@ -200,10 +125,7 @@ export const ModalImportModule = (props: BaseModalProps) => {
     }
   };
 
-  const canImport = !!archiveBuffer && !!preview && !busy;
-  const showCompanion = !!preview && preview.kind === "rim" && !preview.isCompanionRim;
-  const companionHint = preview?.companionFilename || companionRimFilename(archiveName) || "name_s.rim";
-
+  const canImport = !!picked && !busy;
   return (
     <ForgeDialog
       show={show}
@@ -215,57 +137,9 @@ export const ModalImportModule = (props: BaseModalProps) => {
         <ForgeDialog.Title>{modal.title}</ForgeDialog.Title>
       </ForgeDialog.Header>
       <ForgeDialog.Body>
-        <p>Unpack a <code>.mod</code>, <code>.rim</code>, or <code>.erf</code> into this project as loose files. One <code>module.ifo</code> per project.</p>
-        <ForgeInputGroup>
-          <ForgeInputGroup.Text>Archive</ForgeInputGroup.Text>
-          <ForgeInput type="text" value={archiveName} readOnly placeholder="No file selected" />
-          <ForgeButton variant="primary" onClick={() => { void pickArchive(); }} disabled={busy}>
-            Locate
-          </ForgeButton>
-        </ForgeInputGroup>
-        {preview ? (
-          <div>
-            <p>
-              {preview.resourceCount} resource{preview.resourceCount === 1 ? "" : "s"}
-              {preview.hasModuleIfo ? " · contains module.ifo" : " · no module.ifo"}
-              {preview.entryArea ? ` · entry area ${preview.entryArea}` : ""}
-              {preview.entryArea
-                ? preview.hasLayout
-                  ? " · has .lyt"
-                  : preview.layoutInGame
-                    ? " · .lyt from game files"
-                    : " · missing .lyt"
-                : ""}
-            </p>
-            {preview.warnings?.length ? (
-              <ul style={{ color: preview.layoutInGame || preview.visInGame ? "#c9a227" : "#d9534f", marginTop: 0 }}>
-                {preview.warnings.map((w) => (
-                  <li key={w}>{w}</li>
-                ))}
-              </ul>
-            ) : null}
-          </div>
-        ) : null}
-        {showCompanion ? (
-          <div>
-            <label>
-              <input
-                type="checkbox"
-                checked={includeCompanion && !!companionBuffer}
-                disabled={!companionBuffer || busy}
-                onChange={(e) => setIncludeCompanion(e.target.checked)}
-              />
-              {" "}Include companion <code>{companionHint}</code>
-            </label>
-            <ForgeInputGroup>
-              <ForgeInputGroup.Text>Companion</ForgeInputGroup.Text>
-              <ForgeInput type="text" value={companionName} readOnly placeholder="Optional _s.rim" />
-              <ForgeButton variant="primary" onClick={() => { void pickCompanion(); }} disabled={busy}>
-                Locate
-              </ForgeButton>
-            </ForgeInputGroup>
-          </div>
-        ) : null}
+        <p>Add the files of a module to this project. A project holds one module.</p>
+        <ModuleArchivePicker value={picked} busy={busy} onChange={setPicked} />
+
         <label>
           <input
             type="checkbox"
@@ -295,7 +169,7 @@ export const ModalImportModule = (props: BaseModalProps) => {
               onChange={(e) => setRoomPrefix(e.target.value)}
               disabled={busy}
             />
-            <ForgeInputGroup.Text>{`e.g. ${preview?.entryArea || "m01aa"}_01a → ${effectiveRoomPrefix}_01a`}</ForgeInputGroup.Text>
+            <ForgeInputGroup.Text>{`e.g. ${picked?.preview.entryArea || "m01aa"}_01a → ${effectiveRoomPrefix}_01a`}</ForgeInputGroup.Text>
           </ForgeInputGroup>
         ) : null}
         {progress ? (
@@ -305,7 +179,7 @@ export const ModalImportModule = (props: BaseModalProps) => {
             animated
           />
         ) : null}
-        {error ? <p style={{ color: "#d9534f" }}>{error}</p> : null}
+        {error ? <p role="alert" style={{ color: "var(--forge-danger)" }}>{error}</p> : null}
       </ForgeDialog.Body>
       <ForgeDialog.Footer>
         <ForgeButton variant="secondary" onClick={() => modal.close()} disabled={busy}>Close</ForgeButton>

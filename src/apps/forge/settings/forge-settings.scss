@@ -217,6 +217,43 @@
   }
 }
 
+.forge-shortcuts {
+  td:last-child {
+    white-space: nowrap;
+  }
+
+  .forge-btn + .forge-btn {
+    margin-left: 4px;
+  }
+
+  kbd {
+    color: var(--forge-text-bright);
+    font-family: var(--forge-font-mono);
+    font-size: var(--forge-font-size-sm);
+  }
+
+  &__bar {
+    display: flex;
+    gap: 8px;
+    margin-bottom: 8px;
+
+    .forge-input {
+      flex: 1;
+      margin-bottom: 0;
+    }
+  }
+
+  &__none {
+    color: var(--forge-text-muted);
+  }
+
+  &__problem {
+    margin-top: 4px;
+    white-space: normal;
+    color: var(--forge-danger);
+  }
+}
+
 .forge-theme-designer {
   margin-top: 18px;
   padding-top: 12px;

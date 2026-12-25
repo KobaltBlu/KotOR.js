@@ -1,4 +1,4 @@
-import { notifyError } from "@apps/forge/messages/ForgeMessages";
+import { notifyError, notifyInfo } from "@apps/forge/messages/ForgeMessages";
 import { EditorFile } from "@apps/forge/EditorFile";
 import { Project } from "@apps/forge/Project";
 import { EditorTabManager } from "@apps/forge/managers/EditorTabManager";
@@ -379,10 +379,13 @@ export class ForgeState {
               // Nor are project files: no project is open at launch, so they would open empty.
               .filter((t) => !t?.file?.useProjectFileSystem);
             if(shouldRestoreOpenTabs(session.restoreOpenTabs, tabStates)){
+              let sideTab: ReturnType<typeof ForgeState.tabManager.restoreTabState>;
               for(let i = 0; i < tabStates.length; i++){
                 const tabState = tabStates[i];
-                this.tabManager.restoreTabState(tabState);
+                const tab = this.tabManager.restoreTabState(tabState);
+                if(tabState.side) sideTab = tab;
               }
+              if(sideTab) ForgeState.tabManager.splitWith(sideTab);
               if(!ForgeState.tabManager.tabs.length){
                 ForgeState.tabManager.addTab(new TabQuickStartState());
               }
@@ -811,96 +814,71 @@ export class ForgeState {
     //give the use back control of the application
   }
 
-  static openFile(){
-    ForgeFileSystem.OpenFile().then( async (response: ForgeFileSystemResponse) => {
-      if(KotOR.ApplicationProfile.ENV == KotOR.ApplicationEnvironment.ELECTRON){
-        if(Array.isArray(response.paths) && response.paths[0]){
-          const file_path = response.paths[0];
-          const parsed = pathParse(file_path);
-          if(parsed.ext == 'mdl'){
-            (window as any).dialog.showOpenDialog({
-              title: `Open MDX File (${parsed.name}.mdx)`,
-              filters: [
-                {name: 'Model File', extensions: ['mdx']},
-                {name: 'All Formats', extensions: ['*']},
-              ],
-              properties: ['createDirectory'],
-            }).then( (result: any) => {
-              let file_path2 = result.filePaths[0];
-              FileTypeManager.onOpenFile({
-                path: EditorFile.diskPathToFileURI(file_path) || file_path.replace(/\\/g, '/'),
-                path2: EditorFile.diskPathToFileURI(file_path2) || String(file_path2).replace(/\\/g, '/'),
-                filename: parsed.base, 
-                resref: parsed.name, 
-                ext: parsed.ext
-              });
-            });
-          }else{
-            FileTypeManager.onOpenFile({
-              path: EditorFile.diskPathToFileURI(file_path) || file_path.replace(/\\/g, '/'),
-              filename: parsed.base, 
-              resref: parsed.name, 
-              ext: parsed.ext
-            });
-          }
-        }
-      }else{
-        if(Array.isArray(response.handles) && response.handles[0]){
-          await ForgeState.openFileHandles([response.handles[0] as FileSystemFileHandle]);
-        }
+  static async openFile(): Promise<void> {
+    const response = await ForgeFileSystem.OpenFile({ multiple: true });
+    if(response.paths?.length) await ForgeState.openDiskPaths(response.paths);
+    if(response.handles?.length) await ForgeState.openFileHandles(response.handles as FileSystemFileHandle[]);
+  }
+
+  /** Desktop app only: open files on disk. A model and its .mdx open together. */
+  static async openDiskPaths(paths: string[]): Promise<void> {
+    const uri = (path: string) => EditorFile.diskPathToFileURI(path) || path.replace(/\\/g, '/');
+    const opened = new Set<string>();
+    for(const path of paths){
+      const ext = pathParse(path).ext.toLowerCase();
+      let main = path;
+      let mdx: string | undefined;
+      if(ext === 'mdl' || ext === 'mdx'){
+        const stem = path.slice(0, -4);
+        const other = `${stem}.${ext === 'mdl' ? 'mdx' : 'mdl'}`;
+        const pair = paths.find((item) => item.toLowerCase() === other.toLowerCase())
+          ?? (await ForgeFileSystem.pathExists(other) ? other : undefined);
+        if(pair) [main, mdx] = ext === 'mdl' ? [path, pair] : [pair, path];
       }
-    });
+      if(opened.has(main.toLowerCase())) continue;
+      opened.add(main.toLowerCase());
+      const parsed = pathParse(main);
+      FileTypeManager.onOpenFile({
+        path: uri(main),
+        ...(mdx ? { path2: uri(mdx) } : {}),
+        filename: parsed.base,
+        resref: parsed.name,
+        ext: parsed.ext,
+      });
+    }
   }
 
   /**
-   * Opens browser file handles in editor tabs: from the Open File picker, or
-   * files the operating system opened Forge with. A model opens with the
-   * .mdx of the same name when one was passed along; otherwise the player is
-   * asked for it. A lone .mdx is skipped, since it opens with its model.
+   * Open files the browser gave: picked, dropped, or opened with Forge from
+   * the desktop. A model needs its .mdx, and the other way round: the one that
+   * is missing is asked for, and without it the file opens alone.
    */
-  static async openFileHandles(handles: FileSystemFileHandle[]): Promise<void>{
+  static async openFileHandles(handles: FileSystemFileHandle[]): Promise<void> {
     const byName = new Map(handles.map((h) => [h.name.toLowerCase(), h]));
+    const uri = (handle: FileSystemFileHandle) => EditorFile.referenceURIForSystemVirtualName(handle.name);
     for(const handle of handles){
       const parsed = pathParse(handle.name);
       const ext = String(parsed.ext || '').toLowerCase();
-
-      if(ext == 'mdx'){
-        if(byName.has(`${parsed.name}.mdl`.toLowerCase())) continue;
-      }
-
-      if(ext == 'mdl'){
-        let mdxHandle = byName.get(`${parsed.name}.mdx`.toLowerCase());
-        if(!mdxHandle){
-          const originalTitle = document.title;
-          document.title = `Open MDX File (${parsed.name}.mdx)`;
-          const mdxResponse = await ForgeFileSystem.OpenFile({
-            ext: ['.mdx'],
-          });
-          document.title = originalTitle;
-          [mdxHandle] = (mdxResponse.handles || []) as FileSystemFileHandle[];
-          if(!mdxHandle){
-            continue;
-          }
+      let main = handle;
+      let mdx: FileSystemFileHandle | undefined;
+      if(ext === 'mdl' || ext === 'mdx'){
+        const otherExt = ext === 'mdl' ? 'mdx' : 'mdl';
+        let pair = byName.get(`${parsed.name}.${otherExt}`.toLowerCase());
+        if(pair && ext === 'mdx') continue;
+        if(!pair){
+          notifyInfo(`${handle.name} is half of a model. Choose ${parsed.name}.${otherExt} to open it whole.`);
+          [pair] = ((await ForgeFileSystem.OpenFile({ ext: [`.${otherExt}`] })).handles || []) as FileSystemFileHandle[];
         }
-
-        FileTypeManager.onOpenFile({
-          path: EditorFile.referenceURIForSystemVirtualName(handle.name),
-          path2: EditorFile.referenceURIForSystemVirtualName(mdxHandle.name),
-          handle: handle,
-          handle2: mdxHandle,
-          filename: handle.name,
-          resref: parsed.name,
-          ext: parsed.ext
-        });
-        continue;
+        if(pair) [main, mdx] = ext === 'mdl' ? [handle, pair] : [pair, handle];
       }
-
+      const name = pathParse(main.name);
       FileTypeManager.onOpenFile({
-        path: EditorFile.referenceURIForSystemVirtualName(handle.name),
-        handle: handle,
-        filename: handle.name,
-        resref: parsed.name,
-        ext: parsed.ext
+        path: uri(main),
+        handle: main,
+        ...(mdx ? { path2: uri(mdx), handle2: mdx } : {}),
+        filename: main.name,
+        resref: name.name,
+        ext: name.ext,
       });
     }
   }
@@ -933,6 +911,7 @@ export class ForgeState {
         return {
           type: state.type,
           file: f?.toStored?.({ keepEdits: true }) as unknown as EditorFile,
+          side: state === ForgeState.tabManager.sideTab || undefined,
         };
       });
       KotOR.ConfigClient.options.open_tabs = states;

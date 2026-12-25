@@ -37,14 +37,18 @@ export interface ModuleArchivePreview {
   visInGame: boolean;
   warnings: string[];
   isCompanionRim: boolean;
-  companionFilename?: string;
+}
+
+export interface NamedArchive {
+  name: string;
+  buffer: Uint8Array;
 }
 
 export interface ImportModuleArchiveOptions {
   buffer: Uint8Array;
   filename: string;
-  companionBuffer?: Uint8Array;
-  includeCompanion?: boolean;
+  /** The module's other archives, unpacked after the main one. */
+  companions?: Uint8Array[];
   overwriteExisting?: boolean;
   exists?: (path: string) => Promise<boolean>;
   writeFile?: (path: string, data: Uint8Array) => Promise<boolean>;
@@ -94,17 +98,12 @@ export function isCompanionRimFilename(filename: string): boolean {
   return ext === "rim" && name.endsWith("_s");
 }
 
-export function companionRimFilename(filename: string): string | undefined {
+/** Names of the archives the rest of a .rim module can be in. */
+export function companionFilenames(filename: string): string[] {
   const base = basenameNoDir(filename);
+  if (extensionOf(base).toLowerCase() !== "rim") return [];
   const name = stripExtension(base);
-  const ext = extensionOf(base).toLowerCase();
-  if (ext !== "rim") {
-    return undefined;
-  }
-  if (name.toLowerCase().endsWith("_s")) {
-    return undefined;
-  }
-  return `${name}_s.rim`;
+  return [`${name}_s.rim`, `${name}_dlg.erf`];
 }
 
 function basenameNoDir(filename: string): string {
@@ -283,26 +282,22 @@ export async function inspectModuleArchive(
     visInGame: layout.visInGame,
     warnings: layout.warnings,
     isCompanionRim: isCompanionRimFilename(filename),
-    companionFilename: companionRimFilename(filename),
   };
 }
 
-export async function tryReadCompanionRim(
-  primaryPath: string,
-): Promise<{ buffer: Uint8Array; name: string } | undefined> {
-  const name = companionRimFilename(primaryPath);
-  if (!name || !primaryPath) {
-    return undefined;
+/** Desktop app only: the companions next to an archive on disk. */
+export async function readCompanions(primaryPath: string): Promise<NamedArchive[]> {
+  const fs = await import("fs");
+  const path = await import("path");
+  const found: NamedArchive[] = [];
+  for (const name of companionFilenames(primaryPath)) {
+    try {
+      found.push({ name, buffer: new Uint8Array(await fs.promises.readFile(path.join(path.dirname(primaryPath), name))) });
+    } catch {
+      // Not every module has one.
+    }
   }
-  try {
-    const fs = await import("fs");
-    const path = await import("path");
-    const sibling = path.join(path.dirname(primaryPath), name);
-    const buf = await fs.promises.readFile(sibling);
-    return { buffer: new Uint8Array(buf), name };
-  } catch {
-    return undefined;
-  }
+  return found;
 }
 
 async function defaultExists(path: string): Promise<boolean> {
@@ -359,11 +354,8 @@ export async function importModuleArchive(
   }
 
   const merged = [...primary];
-  if (options.includeCompanion && options.companionBuffer && options.companionBuffer.byteLength) {
-    const companion = await loadModuleArchiveEntries(options.companionBuffer);
-    for (let i = 0; i < companion.length; i++) {
-      merged.push(companion[i]);
-    }
+  for (const companion of options.companions ?? []) {
+    merged.push(...await loadModuleArchiveEntries(companion));
   }
 
   const layout = layoutPresenceForEntries(merged, entryArea);

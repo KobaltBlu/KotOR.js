@@ -455,16 +455,25 @@ export class TabState extends EventListenerModel {
   }
 
   show(){
-    this.#tabManager.hideAll();
+    this.#tabManager.makeRoomFor(this);
     this.visible = true;
 
     this.#tabManager.currentTab = this;
     this.#tabManager.triggerEventListener('onTabShow', [this]);
     this.processEventListener('onTabShow', [this]);
     
-    // Attach keyboard event listeners
+    this.takeKeys();
+  }
+
+  /** Keys go to one tab, also when two are on screen. */
+  takeKeys(){
     window.addEventListener('keydown', this.#_onKeyDown);
     window.addEventListener('keyup', this.#_onKeyUp);
+  }
+
+  releaseKeys(){
+    window.removeEventListener('keydown', this.#_onKeyDown);
+    window.removeEventListener('keyup', this.#_onKeyUp);
   }
 
   /**
@@ -506,9 +515,7 @@ export class TabState extends EventListenerModel {
     this.#tabManager.triggerEventListener('onTabHide', [this]);
     this.processEventListener('onTabHide', [this]);
     
-    // Remove keyboard event listeners
-    window.removeEventListener('keydown', this.#_onKeyDown);
-    window.removeEventListener('keyup', this.#_onKeyUp);
+    this.releaseKeys();
   }
 
   /**
@@ -559,8 +566,7 @@ export class TabState extends EventListenerModel {
     
     // Remove keyboard event listeners if tab is still visible
     if(this.visible){
-      window.removeEventListener('keydown', this.#_onKeyDown);
-      window.removeEventListener('keyup', this.#_onKeyUp);
+      this.releaseKeys();
     }
     
     this.processEventListener('onTabDestroyed', [this]);
