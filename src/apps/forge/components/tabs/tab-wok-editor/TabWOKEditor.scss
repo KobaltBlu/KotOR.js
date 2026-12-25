@@ -81,3 +81,12 @@
     padding: 4px 0;
   }
 }
+
+.wok-waiting {
+  display: grid;
+  place-items: center;
+  height: 100%;
+  padding: 24px;
+  color: var(--forge-text-muted);
+  text-align: center;
+}

@@ -6,6 +6,7 @@ import { Box3, Color, Line3, Raycaster, Vector2, Vector3 } from "@math";
 import BaseTabStateOptions from "@apps/forge/interfaces/BaseTabStateOptions";
 import { CameraFocusMode, UI3DRenderer, UI3DRendererEventListenerTypes } from "@apps/forge/UI3DRenderer";
 import { TabWOKEditor } from "@apps/forge/components/tabs/tab-wok-editor/TabWOKEditor";
+import { ForgeState } from "@apps/forge/states/ForgeState";
 import { forgeViewportSettings } from "@apps/forge/settings/forgeEditorsSettings";
 
 export enum TabWOKEditorControlMode {
@@ -297,6 +298,28 @@ export class TabWOKEditorState extends TabState {
     }
   }
 
+  /** True while the walkmesh waits for the game's surface materials. */
+  waitingForGameData: boolean = false;
+
+  /** Every face needs its surface material, which comes from the game's 2DAs. */
+  private whenMaterialsLoaded(): Promise<void> {
+    const loaded = () => KotOR.OdysseyModelUtility.SURFACEMATERIALS.length > 0;
+    if(loaded()) return Promise.resolve();
+    this.waitingForGameData = true;
+    this.processEventListener('onWaitingForGameData', [this]);
+    return new Promise<void>((resolve) => {
+      const stop = () => {
+        ForgeState.removeEventListener('onGameDataChanged', check);
+        this.waitingForGameData = false;
+        this.processEventListener('onWaitingForGameData', [this]);
+        resolve();
+      };
+      const check = () => { if(loaded()) stop(); };
+      ForgeState.addEventListener('onGameDataChanged', check);
+      this.addEventListener('onTabRemoved', stop);
+    });
+  }
+
   public openFile(file?: EditorFile){
     return new Promise<KotOR.OdysseyWalkMesh>( (resolve, reject) => {
       if(!file && this.file instanceof EditorFile){
@@ -307,7 +330,9 @@ export class TabWOKEditorState extends TabState {
         if(this.file != file) this.file = file;
         this.tabName = this.file.getFilename();
 
-        this.loadEditorFile(file, 'wok', (response) => {
+        this.loadEditorFile(file, 'wok', async (response) => {
+          await this.whenMaterialsLoaded();
+          if(this.isDestroyed) return;
           const reader = response.buffer instanceof Uint8Array && response.buffer.length
             ? new KotOR.BinaryReader(response.buffer)
             : undefined;
@@ -709,6 +734,7 @@ export class TabWOKEditorState extends TabState {
   }
 
   async getExportBuffer(resref?: string, ext?: string): Promise<Uint8Array> {
+    if(!this.wok) return super.getExportBuffer(resref, ext);
     return this.wok.toExportBuffer();
   }
 

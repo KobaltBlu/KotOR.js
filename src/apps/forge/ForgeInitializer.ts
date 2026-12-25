@@ -185,6 +185,13 @@ export class ForgeInitializer {
     });
     KotOR.BootTimeline.mark('game resources');
 
+    // The surface materials and colours every walkmesh needs, from the 2DAs just loaded.
+    try{
+      KotOR.OdysseyWalkMesh.Init();
+    }catch(e){
+      console.warn('ForgeInitializer: walkmesh materials init failed', e);
+    }
+
     ForgeInitializer.SetLoadingMessage("Loading TLK File");
     await ForgeInitializer.tryStep('tlk', async () => {
       await KotOR.TLKManager.LoadTalkTable(true);

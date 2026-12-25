@@ -317,11 +317,6 @@ export class ForgeState {
         await this.initNWScriptParser();
         KotOR.BootTimeline.mark('nwscript parser');
         try{
-          KotOR.OdysseyWalkMesh.Init();
-        }catch(e){
-          console.warn('OdysseyWalkMesh.Init failed', e);
-        }
-        try{
           KotOR.AudioEngine.GetAudioEngine();
           KotOR.AudioEngine.GAIN_SFX = 0.75;
           KotOR.AudioEngine.GAIN_VO = 0.75;

@@ -234,7 +234,7 @@ export class OdysseyWalkMesh {
       );
 
       if(face.surfacemat == undefined){
-        console.warn('OdysseyWalkMesh', 'Unknown surfacemat', face, OdysseyModelUtility.SURFACEMATERIALS);
+        throw new Error(`Face ${i} uses surface material ${face.walkIndex}, which surfacemat.2da doesn't have.`);
       }
 
       face.blocksLineOfSight = face.surfacemat.lineOfSight;

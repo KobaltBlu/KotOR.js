@@ -22,6 +22,12 @@ export const TabWOKEditor = function(props: BaseTabProps) {
   const [faceNormalHelpersVisible, setFaceNormalHelpersVisible] = useState(() => tab.faceNormalHelpersVisible);
   const [hasSelectedFace, setHasSelectedFace] = useState(false);
 
+  const [waiting, setWaiting] = useState(() => tab.waitingForGameData);
+
+  const onWaitingForGameData = () => {
+    setWaiting(tab.waitingForGameData);
+  };
+
   const onEditorFileLoad = () => {
     setWalkmesh(tab.wok);
     setHasSelectedFace(false);
@@ -49,6 +55,9 @@ export const TabWOKEditor = function(props: BaseTabProps) {
 
   useEffectOnce( () => { //constructor
     tab.addEventListener('onEditorFileLoad', onEditorFileLoad);
+    tab.addEventListener('onWaitingForGameData', onWaitingForGameData);
+    onEditorFileLoad();
+    onWaitingForGameData();
     tab.addEventListener('onUndoApplied', onUndoRedoApplied);
     tab.addEventListener('onRedoApplied', onUndoRedoApplied);
     tab.addEventListener('onWireframeVisibilityChange', onWireframeVisibilityChange);
@@ -57,6 +66,7 @@ export const TabWOKEditor = function(props: BaseTabProps) {
     tab.addEventListener('onFaceSelected', onFaceSelectedForMenu);
     return () => { //destructor
       tab.removeEventListener('onEditorFileLoad', onEditorFileLoad);
+      tab.removeEventListener('onWaitingForGameData', onWaitingForGameData);
       tab.removeEventListener('onUndoApplied', onUndoRedoApplied);
       tab.removeEventListener('onRedoApplied', onUndoRedoApplied);
       tab.removeEventListener('onWireframeVisibilityChange', onWireframeVisibilityChange);
@@ -109,6 +119,14 @@ export const TabWOKEditor = function(props: BaseTabProps) {
   const eastPanel = (
     <WOKSidebarComponent tab={tab} walkmesh={walkmesh} />
   );
+
+  if(waiting){
+    return (
+      <div className="wok-waiting" role="status">
+        Walkmeshes use the game's surface materials. Load the game folder and this one will open.
+      </div>
+    );
+  }
 
   return (
     <LayoutContainerProvider>
