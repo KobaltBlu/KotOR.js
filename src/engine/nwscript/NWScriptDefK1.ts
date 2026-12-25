@@ -1,3 +1,4 @@
+import { invalidateStaticBlockerGrid } from "@engine/pathfinding/staticBlockerGrid";
 import { Box3, MathUtils, Vector2, Vector3 } from "@math";
 import { GpuOdysseyModel } from "@engine/render/gpu/GpuOdysseyModel";
 import EngineLocation from "@engine/runtime/EngineLocation";
@@ -3748,31 +3749,31 @@ NWScriptDefK1.Actions = {
             if(location?.position) plc.position.copy(location.position);
             plc.rotation.set(0, 0, facing);
 
-            plc.loadModel().then( (model: GpuOdysseyModel) => {
-              if(!model){
-                area.attachObject(plc);
-                plc.getCurrentRoom();
-                plc.onSpawn();
-                return;
-              }
-              plc.loadWalkmesh(model.name).then((pwk: OdysseyWalkMesh) => {
-                plc.model.userData.gameObject = plc;
-                
+            area.attachObject(plc);
+
+            plc.loadModel().then( async (model: GpuOdysseyModel) => {
+              if(plc.destroyed) return;
+              if(model){
+                const walkmeshName = model.name;
+                model.userData.gameObject = plc;
                 model.hasCollision = true;
                 model.name = plc.getTag();
-                GameState.group.placeables.add( model );
-                area.attachObject(plc);
-
+                // The container carries the position; the model sits at its origin.
+                GameState.group.placeables.add( plc.container );
                 try{
-                  model.userData.walkmesh = pwk;
+                  model.userData.walkmesh = await plc.loadWalkmesh(walkmeshName);
                 }catch(e){
-                  console.error('Failed to add pwk', model.name, pwk);
+                  console.error('Failed to add pwk', model.name, e);
                 }
-
-                plc.getCurrentRoom();
-                plc.onSpawn();
-
-              });
+                if(plc.destroyed) return;
+              }
+              plc.getCurrentRoom();
+              plc.markCollisionBoundsDirty('placement');
+              plc.computeBoundingBox();
+              plc.room?.markCollisionPlaceablesDirty?.();
+              // Paths planned while the walkmesh was loading don't know it yet.
+              invalidateStaticBlockerGrid(area);
+              plc.onSpawn();
             });
 
             return plc;

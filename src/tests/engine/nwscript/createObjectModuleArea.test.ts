@@ -16,6 +16,8 @@ import { srcPath } from '@/tests/helpers/paths';
 
 const src = fs.readFileSync(srcPath('engine', 'nwscript', 'NWScriptDefK1.ts'), 'utf8');
 
+const refreshPaths = jest.fn();
+
 function createObject(GameState: any): (args: any[]) => any {
   const re = /name: "CreateObject",[\s\S]*?action: function\([^)]*\)\{([\s\S]*?)\r?\n    \}\r?\n  \},/;
   const match = src.match(re);
@@ -24,8 +26,8 @@ function createObject(GameState: any): (args: any[]) => any {
   const ResourceTypes = { utc: 2027, utp: 2044, utm: 2051 };
   function GFFObject(){}
   const fn = ts.transpileModule(`function f(args){${match[1]}}`, { compilerOptions: { target: ts.ScriptTarget.ES2020 } }).outputText;
-  return new Function('GameState', 'ResourceLoader', 'ResourceTypes', 'GFFObject', 'args', `${fn}\nreturn f(args);`)
-    .bind(null, GameState, ResourceLoader, ResourceTypes, GFFObject) as any;
+  return new Function('GameState', 'ResourceLoader', 'ResourceTypes', 'GFFObject', 'invalidateStaticBlockerGrid', 'args', `${fn}\nreturn f(args);`)
+    .bind(null, GameState, ResourceLoader, ResourceTypes, GFFObject, refreshPaths) as any;
 }
 
 function makeState(area: any){
@@ -66,5 +68,42 @@ describe('CreateObject', () => {
 
   it('returns OBJECT_INVALID with no module loaded', () => {
     expect(createObject(makeState(undefined))([1, 'g_gizka016', {}, 0])).toBeUndefined();
+  });
+});
+
+describe('CreateObject for a placeable', () => {
+  const settle = async () => { for(let i = 0; i < 5; i++) await Promise.resolve(); };
+
+  it('puts it at the location and shows it there once its model has loaded', async () => {
+    const scene: any[] = [];
+    const calls: string[] = [];
+    class Placeable {
+      container: any = { children: [], position: { copy(p: any){ Object.assign(this, p); } } };
+      position = this.container.position;
+      rotation = { set: (x: number, y: number, z: number) => { this.facing = z; } };
+      facing = 0;
+      load(){}
+      getTag(){ return 'crate'; }
+      async loadModel(){ const model = { name: 'plc_crate', userData: {} as any }; this.container.children.push(model); return model; }
+      async loadWalkmesh(name: string){ calls.push(`walkmesh ${name}`); return {}; }
+      getCurrentRoom(){ calls.push('room'); }
+      markCollisionBoundsDirty(){}
+      computeBoundingBox(){ calls.push('bounds'); }
+      onSpawn(){ calls.push('spawn'); }
+    }
+    const area = { attachObject: jest.fn() };
+    const state = { module: { area }, Module: { Area: { Placeable } }, group: { placeables: { add: (o: any) => scene.push(o) } } };
+    const location = { position: { x: 4, y: 5, z: 6 }, getFacing: () => 1.5 };
+    const plc = createObject(state)([64, 'crate001', location, 0]);
+    // A script can look for it straight away.
+    expect(area.attachObject).toHaveBeenCalledWith(plc);
+    await settle();
+    // The container carries the position; the model alone would show at 0,0,0.
+    expect(scene).toEqual([plc.container]);
+    expect(plc.container.position).toMatchObject({ x: 4, y: 5, z: 6 });
+    expect(plc.facing).toBe(1.5);
+    expect(plc.container.children).toHaveLength(1);
+    expect(refreshPaths).toHaveBeenCalledWith(area);
+    expect(calls).toEqual(['walkmesh plc_crate', 'room', 'bounds', 'spawn']);
   });
 });
