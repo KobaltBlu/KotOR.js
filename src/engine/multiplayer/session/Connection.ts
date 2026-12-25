@@ -91,8 +91,9 @@ export class Connection {
           this.latencyMs = ((this.#now() >>> 0) - (message as MessageBody<MessageKind.Pong>).stamp) >>> 0;
           return;
         case MessageKind.Bye:
-          this.#transport.close();
+          // First, or the transport's own closing would be given as the reason.
           this.#closed((message as MessageBody<MessageKind.Bye>).reason);
+          this.#transport.close();
           return;
       }
       this.onMessage?.(kind as MessageKind, message);

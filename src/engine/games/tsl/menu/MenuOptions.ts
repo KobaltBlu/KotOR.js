@@ -1,3 +1,4 @@
+import { leaveMultiplayer } from "@engine/multiplayer/multiplayerRole";
 import { EngineState } from "@engine/enums/engine/EngineState";
 import { MenuSaveLoadMode } from "@core/enums/gui/MenuSaveLoadMode";
 import { GameState } from "@engine/runtime/GameState";
@@ -62,6 +63,11 @@ export class MenuOptions extends K1_MenuOptions {
         this.close();
       });
 
+      this.BTN_MULTIPLAYER?.addEventListener('click', (e) => {
+        e.stopPropagation();
+        this.manager.MenuMultiplayer.open();
+      });
+
       this.BTN_LOADGAME.addEventListener('click', (e) => {
         e.stopPropagation();
         this.manager.MenuSaveLoad.mode = MenuSaveLoadMode.LOADGAME;
@@ -101,6 +107,7 @@ export class MenuOptions extends K1_MenuOptions {
 
       this.BTN_QUIT.addEventListener('click', () => {
         GameState.MenuManager.InGameConfirm.showConfirmDialog(42348, () => {
+          leaveMultiplayer();
           ModuleLoadCoordinator.UnloadModule();
           GameState.State = EngineState.RUNNING;
                 

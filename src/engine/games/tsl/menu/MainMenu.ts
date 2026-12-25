@@ -59,6 +59,7 @@ export class MainMenu extends K1_MainMenu {
       this.BTN_MUSIC,
       this.BTN_OPTIONS,
       this.BTN_EXIT,
+      this.BTN_WARP,
     ].filter((b): b is GUIButton => !!b);
   }
 
@@ -72,7 +73,11 @@ export class MainMenu extends K1_MainMenu {
 
       this.LB_MODULES.hide();
       this.LBL_NEWCONTENT.hide();
-      this.BTN_WARP.hide();
+      this.BTN_WARP.setText('Multiplayer');
+      this.BTN_WARP.addEventListener('click', (e) => {
+        e.stopPropagation();
+        this.manager.MenuMultiplayer.open();
+      });
 
       this.BTN_NEWGAME.addEventListener('click', (e) => {
         e.stopPropagation();

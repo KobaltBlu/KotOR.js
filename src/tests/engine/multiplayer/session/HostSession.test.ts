@@ -62,6 +62,15 @@ describe('joining', () => {
     expect(refused).toHaveBeenCalledWith(reason, expect.any(String));
   });
 
+  it('tells guests why it ended', async () => {
+    const { host, admit } = setup();
+    const closed = jest.fn();
+    await admit({ closed });
+    host.close('The host went home');
+    await settle();
+    expect(closed.mock.calls).toEqual([['The host went home']]);
+  });
+
   it('tells a declined player so, and forgets one who gives up waiting', async () => {
     const gone = jest.fn();
     const { host, requests, join } = setup({ joinRequestGone: gone });

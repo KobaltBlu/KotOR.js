@@ -1,3 +1,6 @@
+import type { GFFObject } from "@core/resource/GFFObject";
+import { addMultiplayerButton } from "@engine/gui/multiplayerButton";
+import { leaveMultiplayer } from "@engine/multiplayer/multiplayerRole";
 import { EngineState } from "@engine/enums/engine/EngineState";
 import { MenuSaveLoadMode } from "@core/enums/gui/MenuSaveLoadMode";
 import { GameState } from "@engine/runtime/GameState";
@@ -39,12 +42,17 @@ export class MenuOptions extends GameMenu {
   BTN_SOUND: GUIButton;
   LB_DESC: GUIListBox;
   BTN_EXIT: GUIButton;
+  BTN_MULTIPLAYER?: GUIButton;
 
   constructor(){
     super();
     this.gui_resref = 'optionsingame';
     this.background = '1600x1200back';
     this.voidFill = true;
+  }
+
+  protected onMenuGFFLoaded(gff: GFFObject): void {
+    addMultiplayerButton(gff);
   }
 
   async menuControlInitializer(skipInit: boolean = false) {
@@ -58,6 +66,11 @@ export class MenuOptions extends GameMenu {
         this.close();
       });
       this._button_b = this.BTN_EXIT;
+
+      this.BTN_MULTIPLAYER?.addEventListener('click', (e) => {
+        e.stopPropagation();
+        this.manager.MenuMultiplayer.open();
+      });
 
       this.BTN_LOADGAME.addEventListener('click', (e) => {
         e.stopPropagation();
@@ -123,6 +136,7 @@ export class MenuOptions extends GameMenu {
 
       this.BTN_QUIT.addEventListener('click', () => {
         GameState.MenuManager.InGameConfirm.showConfirmDialog(42348, () => {
+          leaveMultiplayer();
           ModuleLoadCoordinator.UnloadModule();
           GameState.State = EngineState.RUNNING;
                 

@@ -1,0 +1,35 @@
+import { GameState } from "@engine/runtime/GameState";
+
+const NAME_KEY = 'Multiplayer.PlayerName';
+const SERVICE_KEY = 'Multiplayer.LobbyService';
+
+function read(key: string): string {
+  return String(GameState.iniConfig?.getProperty(key) ?? '').trim();
+}
+
+function write(key: string, value: string): void {
+  GameState.iniConfig?.setProperty(key, value);
+  void GameState.iniConfig?.save();
+}
+
+export const playerName = (): string => read(NAME_KEY) || 'Player';
+export const setPlayerName = (name: string): void => write(NAME_KEY, name.trim());
+
+/** Where invite codes come from; empty until the player sets one. */
+export const lobbyService = (): string => read(SERVICE_KEY);
+
+/** Full address of a lobby service as typed; undefined when it is not one. Only this computer may go without encryption. */
+export function readServiceAddress(text: string): string | undefined {
+  const typed = text.trim();
+  try{
+    const url = new URL(/^wss?:\/\//i.test(typed) ? typed : `wss://${typed}`);
+    if(!/^wss?:$/.test(url.protocol) || (typed.includes('://') && !/^wss?:/i.test(typed))) return undefined;
+    const local = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);
+    if(!url.hostname || url.username || (url.protocol === 'ws:' && !local)) return undefined;
+    return url.href.replace(/\/+$/, '');
+  }catch{
+    return undefined;
+  }
+}
+
+export const setLobbyService = (address: string): void => write(SERVICE_KEY, address);

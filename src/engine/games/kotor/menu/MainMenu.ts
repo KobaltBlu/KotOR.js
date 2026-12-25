@@ -75,6 +75,7 @@ export class MainMenu extends GameMenu {
       this.BTN_MOVIES,
       this.BTN_OPTIONS,
       this.BTN_EXIT,
+      this.BTN_WARP,
     ].filter((b): b is GUIButton => !!b);
   }
 
@@ -105,7 +106,11 @@ export class MainMenu extends GameMenu {
       this.LBL_BW.hide();
       this.LBL_LUCAS.hide();
       this.LBL_NEWCONTENT.hide();
-      this.BTN_WARP.hide();
+      this.BTN_WARP.setText('Multiplayer');
+      this.BTN_WARP.addEventListener('click', (e) => {
+        e.stopPropagation();
+        this.manager.MenuMultiplayer.open();
+      });
 
       this.BTN_NEWGAME.addEventListener('click', (e) => {
         e.stopPropagation();

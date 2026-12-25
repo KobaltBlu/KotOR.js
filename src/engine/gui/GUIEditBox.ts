@@ -22,6 +22,9 @@ export class GUIEditBox extends GUIControl {
   /** Save-name default 0x10; chargen uses 0x12 via setMaxLength. */
   maxLength: number = 16;
 
+  /** The characters it takes, besides a space. */
+  typeable: RegExp = /^[0-9A-Za-z]$/;
+
   /** Stored value without caret. */
   private editValue: string = '';
 
@@ -68,8 +71,7 @@ export class GUIEditBox extends GUIControl {
         return;
       }
 
-      // Printable single code point — letters/digits (save-name charset).
-      if(e.key.length === 1 && /^[0-9A-Za-z]$/.test(e.key)){
+      if(e.key.length === 1 && this.typeable.test(e.key)){
         this.setText(this.editValue + e.key);
         e.preventDefault?.();
       }
