@@ -2,6 +2,7 @@ import { BaseItemType } from "@core/enums/combat/BaseItemType";
 import { GameEngineType } from "@core/enums/engine/GameEngineType";
 import { GameState } from "@engine/runtime/GameState";
 import type { Creature } from "@engine/module/creature/Creature";
+import { isDressedHere } from "@engine/multiplayer/hero/storyParty";
 import type { Item } from "@engine/module/Item";
 import { TwoDAObject } from "@core/resource/TwoDAObject";
 
@@ -212,7 +213,7 @@ export const UPGRADE_EQUIP_SLOT_COUNT = 0x12;
 
 /** The player first, then the other party members. */
 function upgradeCreatures(): Creature[] {
-  const party = (GameState.PartyManager?.party || []).filter(Boolean) as Creature[];
+  const party = (GameState.PartyManager?.party || []).filter((c) => c && isDressedHere(c)) as Creature[];
   const player = GameState.PartyManager?.Player as Creature | undefined;
   if(player && party.includes(player)){
     return [player, ...party.filter((c) => c !== player)];

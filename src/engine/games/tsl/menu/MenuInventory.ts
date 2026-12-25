@@ -60,11 +60,8 @@ export class MenuInventory extends K1_MenuInventory {
   }
 
   protected onMenuGFFLoaded(gff: GFFObject): void {
-    addGiveButtons(gff, 'BTN_EXIT', [{ left: 205, top: 516, width: 200, height: 28 }, { left: 415, top: 516, width: 200, height: 28 }]);
+    addGiveButtons(gff, 'BTN_EXIT', [{ left: 410, top: 407, width: 300, height: 27 }, { left: 410, top: 379, width: 300, height: 27 }]);
   }
-
-  /** There is a free row next to Close. */
-  protected makeRoomForGiving(): void {}
 
   async menuControlInitializer(skipInit: boolean = false) {
     await super.menuControlInitializer(true);

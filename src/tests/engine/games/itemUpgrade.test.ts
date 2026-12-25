@@ -47,6 +47,8 @@ import {
   listCompatibleComponents,
 } from "@engine/games/itemUpgrade";
 
+import { setMultiplayerRole, setRemoteCreatures } from "@engine/multiplayer/multiplayerRole";
+
 /** An item whose upgrade property maps it into a category, with a tag. */
 function item(tag: string, upgradeRow: number): any {
   return { getTag: () => tag, properties: [{ upgradeType: upgradeRow }], getName: () => tag };
@@ -81,6 +83,29 @@ describe('item upgrade rules', () => {
     expect(ranged[0].equipped).toBe(true);
     expect(ranged[0].equipSlot).toBe(16);
     expect(ranged[2].equipped).toBe(false);
+  });
+
+  it('lists only what this player\'s own characters wear when others play too', () => {
+    const mine = item('g_w_blstrpstl01', 16);
+    const theirs = item('g_w_blstrrfl01', 16);
+    const companions = item('g_w_hvyblstr01', 17);
+    const hostHero = { ...creature({ 16: mine }), id: 1, npcId: -1 };
+    const guestHero = { ...creature({ 16: theirs }), id: 2, npcId: 1000 };
+    const companion = { ...creature({ 16: companions }), id: 3, npcId: 0 };
+    const listed = () => collectUpgradableItems(UpgradeCategory.RANGED).map((s) => s.item);
+    inventory.splice(0, inventory.length);
+    try{
+      setMultiplayerRole('host');
+      party.splice(0, party.length, hostHero, companion, guestHero);
+      expect(listed()).toEqual([companions, mine]);
+      setRemoteCreatures([3]);
+      expect(listed()).toEqual([mine]);
+      setMultiplayerRole('guest');
+      party.splice(0, party.length, guestHero, hostHero, companion);
+      expect(listed()).toEqual([theirs]);
+    }finally{
+      setMultiplayerRole('single');
+    }
   });
 
   it('opens the K1 colour crystal list on the installed crystal, with no empty row', () => {

@@ -31,6 +31,12 @@ export function inTalk<T extends GameObject | undefined>(object: T): T | Creatur
   return Player && object?.id === Player.id ? ownHero() ?? object : object;
 }
 
+/** What another player's character wears is theirs to change. */
+export function isDressedHere(creature: Creature): boolean {
+  if(isMultiplayerGuest()) return creature === GameState.PartyManager.party[0];
+  return !isMultiplayerHost() || !(isGuestHero(creature) || isRemotelyPlayed(creature));
+}
+
 /** In a conversation the other players' heroes stay out of the picture, as each would stand in the same place. */
 export function isOutOfShot(object: GameObject): boolean {
   if(!object.isPM || GameState.Mode !== EngineMode.DIALOG || !(isMultiplayerHost() || isMultiplayerGuest())) return false;
