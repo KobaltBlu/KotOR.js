@@ -72,6 +72,15 @@ function skinInput(geometry: Geometry, record: GeometryRecord): SkinInput {
 
 /** True when a geometry has the float32 streams the skinning pass reads. */
 export function isSkinnable(geometry: Geometry): boolean {
+  // Asked every frame for every skinned mesh: streams only change through a new revision.
+  if (geometry.skinnableOf !== geometry.revision) {
+    geometry.skinnable = hasSkinStreams(geometry);
+    geometry.skinnableOf = geometry.revision;
+  }
+  return geometry.skinnable;
+}
+
+function hasSkinStreams(geometry: Geometry): boolean {
   const ok = (name: string, size: number) => {
     const a = geometry.attributes.get(name);
     return !!a && a.array instanceof Float32Array && a.itemSize === size && (!a.format || a.format.startsWith('float32'));

@@ -12,14 +12,20 @@ export type MeshTopology = 'triangle-list' | 'triangle-strip' | 'line-list' | 'l
 export class Mesh extends Node {
   readonly isMesh = true;
   type = 'Mesh';
-  topology: MeshTopology = 'triangle-list';
+  /** Drawn from a render bundle (set by StaticBundles): what it is drawn from is counted below. */
+  bundled = false;
+  /** Bumped when a bundled mesh's geometry, material, topology, overlay or static version changes. */
+  static bundledChanges = 0;
+  private _geometry: Geometry;
+  private _material: Material;
+  private _topology: MeshTopology = 'triangle-list';
+  private _overlay = false;
+  private _staticVersion = 0;
   /**
    * Static meshes with the same bundle group are recorded into one render
    * bundle (e.g. one per VIS room). Only used when `static` is true.
    */
   bundleGroup: string | number = 'default';
-  /** Bump via markStaticChanged() when a static mesh's transform or geometry changes. */
-  staticVersion = 0;
   /** Skinned on the GPU each frame when set (dynamic meshes only). */
   skin: Skin | null = null;
   /** Spring/wind simulated on the GPU each frame when set (dynamic meshes only). */
@@ -37,12 +43,6 @@ export class Mesh extends Node {
    * pass (Renderer.occlusion), to tell whether something opaque hides it.
    */
   queryOcclusion = false;
-  /**
-   * Draw in the renderer's overlay pass (Renderer.overlay) instead of the
-   * forward pass: over the scene with its own depth, wherever that effect
-   * sits among the post effects (a HUD that speed blur must not smear).
-   */
-  overlay = false;
   /** Overrides the geometry's draw range (e.g. one material group of a shared geometry). */
   drawRange: { start: number; count: number } | null = null;
   /**
@@ -59,8 +59,51 @@ export class Mesh extends Node {
   /** How the renderer that drew it last draws it (kept by Renderer). */
   drawState: { readonly owner: object } | null = null;
 
-  constructor(public geometry: Geometry, public material: Material) {
+  constructor(geometry: Geometry, material: Material) {
     super();
+    this._geometry = geometry;
+    this._material = material;
+  }
+
+  get geometry(): Geometry { return this._geometry; }
+  set geometry(value: Geometry) {
+    if (value === this._geometry) return;
+    this._geometry = value;
+    if (this.bundled) Mesh.bundledChanges++;
+  }
+
+  get material(): Material { return this._material; }
+  set material(value: Material) {
+    if (value === this._material) return;
+    this._material = value;
+    if (this.bundled) Mesh.bundledChanges++;
+  }
+
+  get topology(): MeshTopology { return this._topology; }
+  set topology(value: MeshTopology) {
+    if (value === this._topology) return;
+    this._topology = value;
+    if (this.bundled) Mesh.bundledChanges++;
+  }
+
+  /**
+   * Draw in the renderer's overlay pass (Renderer.overlay) instead of the
+   * forward pass: over the scene with its own depth, wherever that effect
+   * sits among the post effects (a HUD that speed blur must not smear).
+   */
+  get overlay(): boolean { return this._overlay; }
+  set overlay(value: boolean) {
+    if (value === this._overlay) return;
+    this._overlay = value;
+    if (this.bundled) Mesh.bundledChanges++;
+  }
+
+  /** Bump via markStaticChanged() when a static mesh's transform or geometry changes. */
+  get staticVersion(): number { return this._staticVersion; }
+  set staticVersion(value: number) {
+    if (value === this._staticVersion) return;
+    this._staticVersion = value;
+    if (this.bundled) Mesh.bundledChanges++;
   }
 
   /** First index (indexed) or vertex drawn: `drawRange` when set, else the geometry's. */

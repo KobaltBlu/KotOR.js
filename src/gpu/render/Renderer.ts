@@ -430,6 +430,13 @@ function resolveStreams(state: { slots: readonly string[]; streams: (PooledBuffe
 
 const isMeshNode = (node: Node): boolean => (node as Mesh).isMesh === true;
 
+/** A mesh's model matrix at the frame it was last prepared, and the world version it was copied at (-1: none to go by). */
+interface PreviousModel {
+  frame: number;
+  version: number;
+  matrix: Float32Array;
+}
+
 /** A dynamic object as its staged data was last written: the mesh, its world matrix's version and its local bounds. */
 interface PlacedObject {
   mesh: Mesh | null;
@@ -440,6 +447,11 @@ interface PlacedObject {
   radius: number;
   /** Those bounds in world space. */
   world: Sphere;
+  /** The world version whose matrix stands staged as last frame's at this place too (-1: none). */
+  settled: number;
+  /** The mesh's entry in `motionOf`, the map of the camera it was looked up for. */
+  motion: PreviousModel | null;
+  motionOf: WeakMap<Mesh, PreviousModel> | null;
 }
 
 interface DrawItem {
@@ -585,11 +597,15 @@ export class Renderer {
   }
   private motionWritten = false;
   /** Each dynamic mesh's model matrix at the frame it was last prepared. */
-  private previousModels = new WeakMap<Mesh, { frame: number; matrix: Float32Array }>();
+  private previousModels = new WeakMap<Mesh, PreviousModel>();
   /** Where each skinned mesh's shape sat in the skinned output, by frame. */
   private skinHistory = new WeakMap<Mesh, { frame: number; base: number; count: number }>();
   private motionModels: Buffer | null = null;
   private motionModelData = new Float32Array(0);
+  /** The staged matrices written since the last upload, by object index; `motionWhole` when the buffer is new. */
+  private motionFirst = Infinity;
+  private motionLast = -1;
+  private motionWhole = true;
   private motionUniforms: Buffer | null = null;
   private readonly motionData = new Float32Array(MOTION_UNIFORM_FLOATS);
   private motionGroup: GPUBindGroup | null = null;
@@ -1362,6 +1378,8 @@ export class Renderer {
     const motion = this.motionVectors;
     if (motion) this.ensureMotionModels(objects.capacity);
     let pooled = 0;
+    // Meshes of one model come in a run and share its light list.
+    let lastLights: readonly number[] | null = null, lastList = 0;
     const placed = this.placed;
     if (placed.length > dynamic.length) placed.length = dynamic.length;
     // Objects staged at other indices, or in a buffer since replaced, go up whole.
@@ -1370,20 +1388,26 @@ export class Renderer {
     let firstChanged = kept && !objectsReplaced ? dynamic.length : 0, lastChanged = kept && !objectsReplaced ? -1 : dynamic.length - 1;
     for (let i = 0; i < dynamic.length; i++) {
       const mesh = dynamic[i];
+      const material = mesh.material;
       const index = base + i;
-      const materialIndex = this.materials.acquire(mesh.material);
+      const materialIndex = this.materials.acquire(material);
       const local = this.localSphere(mesh);
       const lights = mesh.lights;
       const lightCount = lights ? lights.length : 0;
-      const lightList = lightCount ? this.lights.listOffset(lights!) : 0;
-      const place = placed[i] ??= { mesh: null, worldVersion: -1, x: 0, y: 0, z: 0, radius: 0, world: new Sphere() };
+      let lightList = 0;
+      if (lightCount) {
+        if (lights !== lastLights) { lastLights = lights; lastList = this.lights.listOffset(lights!); }
+        lightList = lastList;
+      }
+      const place = placed[i] ??= { mesh: null, worldVersion: -1, x: 0, y: 0, z: 0, radius: 0, world: new Sphere(), settled: -1, motion: null, motionOf: null };
       const world = place.world;
       const center = local.center;
       let changed = true;
-      if (kept && place.mesh === mesh && place.worldVersion === mesh.worldVersion && mesh.matrixWorldAutoUpdate === true
-        && place.x === center.x && place.y === center.y && place.z === center.z && place.radius === local.radius) {
+      const still = kept && place.mesh === mesh && place.worldVersion === mesh.worldVersion && mesh.matrixWorldAutoUpdate === true;
+      if (still && place.x === center.x && place.y === center.y && place.z === center.z && place.radius === local.radius) {
         changed = objects.writeDraw(index, materialIndex, lightList, lightCount);
       } else {
+        if (!still) { place.settled = -1; place.motionOf = null; }
         place.mesh = mesh; place.worldVersion = mesh.worldVersion;
         place.x = center.x; place.y = center.y; place.z = center.z; place.radius = local.radius;
         worldBoundingSphere(local, mesh.matrixWorld, world);
@@ -1393,9 +1417,9 @@ export class Renderer {
         if (i < firstChanged) firstChanged = i;
         if (i > lastChanged) lastChanged = i;
       }
-      const moved = motion && this.notePreviousModel(mesh, index);
+      const moved = motion && this.notePreviousModel(mesh, index, place);
       if (world.radius < 0) continue;
-      const transparent = mesh.material.transparent;
+      const transparent = material.transparent;
       const gpuCull = !transparent && !mesh.overlay && this.culler !== null && !mesh.instances;
       const inView = frustum.intersectsSphere(world);
       if (!inView) {
@@ -1419,8 +1443,8 @@ export class Renderer {
       item.objectIndex = index;
       item.renderOrder = mesh.renderOrder;
       item.pipelineId = state.pipelineId;
-      item.materialId = mesh.material.id;
-      item.textureVersion = mesh.material.textureVersion;
+      item.materialId = material.id;
+      item.textureVersion = material.textureVersion;
       item.depth = mesh.sortCenter
         ? mesh.sortCenter.distanceTo(camera.position)
         : boundsSortDepth(world.center.distanceTo(camera.position), world.radius);
@@ -1429,7 +1453,7 @@ export class Renderer {
       item.moved = moved;
       item.inView = inView;
       item.skinBase = !state.skinned ? -1 : mesh.dangly ? this.skinner.addDangly(mesh.dangly) : this.skinner.add(mesh.geometry, record, mesh.skin!);
-      if (mesh.material.distortionMask) {
+      if (material.distortionMask) {
         this.distortionMasks.push(item);
         if (mesh.instances) this.syncInstances(mesh.instances, index, item);
         continue;
@@ -1447,11 +1471,15 @@ export class Renderer {
         else expandScreenBounds(this.glowBounds, world, camera.viewProjectionMatrix);
       }
       if (mesh.instances) this.syncInstances(mesh.instances, index, item);
-      else if (mesh.castShadow && !transparent && mesh.material.blending !== 'additive') this.casters.push(item);
+      else if (mesh.castShadow && !transparent && material.blending !== 'additive') this.casters.push(item);
     }
     objects.upload(base + firstChanged, lastChanged - firstChanged + 1);
-    if (motion && this.dynamic.length) {
-      this.device.queue.writeBuffer(this.motionModels!.handle, base * 64, this.motionModelData.buffer, base * 64, this.dynamic.length * 64);
+    if (motion && dynamic.length) {
+      const first = this.motionWhole ? base : this.motionFirst, last = this.motionWhole ? base + dynamic.length - 1 : this.motionLast;
+      if (last >= first) this.device.queue.writeBuffer(this.motionModels!.handle, first * 64, this.motionModelData.buffer, first * 64, (last - first + 1) * 64);
+      this.motionWhole = false;
+      this.motionFirst = Infinity;
+      this.motionLast = -1;
     }
     this.materials.flush();
 
@@ -1494,6 +1522,7 @@ export class Renderer {
     const data = new Float32Array(capacity * 16);
     data.set(this.motionModelData.subarray(0, Math.min(this.motionModelData.length, data.length)));
     this.motionModelData = data;
+    this.motionWhole = true;
     this.motionModels?.dispose();
     this.motionModels = new Buffer(this.device, { label: 'motion-previous-models', size: data.byteLength, usage: BufferUsage.STORAGE | BufferUsage.COPY_DST });
     this.motionGroup = null;
@@ -1504,10 +1533,21 @@ export class Renderer {
    * current one when it was not drawn then) and remember the current one.
    * True when it moved since.
    */
-  private notePreviousModel(mesh: Mesh, index: number): boolean {
+  private notePreviousModel(mesh: Mesh, index: number, place: PlacedObject): boolean {
+    const models = this.previousModels, version = mesh.matrixWorldAutoUpdate === true ? mesh.worldVersion : -1;
+    let entry = place.motionOf === models ? place.motion : null;
+    // Standing where it stood, with that already staged here.
+    if (entry !== null && version >= 0 && entry.version === version && place.settled === version && entry.frame === this.motionFrame - 1) {
+      entry.frame = this.motionFrame;
+      return false;
+    }
     const current = mesh.matrixWorld.elements;
-    let entry = this.previousModels.get(mesh);
-    if (!entry) this.previousModels.set(mesh, entry = { frame: -2, matrix: new Float32Array(16) });
+    if (entry === null) {
+      entry = models.get(mesh) ?? null;
+      if (entry === null) models.set(mesh, entry = { frame: -2, version: -1, matrix: new Float32Array(16) });
+      place.motion = entry;
+      place.motionOf = models;
+    }
     const previous = entry.matrix, staged = this.motionModelData, o = index * 16;
     let moved = false;
     if (entry.frame === this.motionFrame - 1) {
@@ -1521,6 +1561,10 @@ export class Renderer {
       for (let i = 0; i < 16; i++) staged[o + i] = previous[i] = current[i];
     }
     entry.frame = this.motionFrame;
+    entry.version = version;
+    place.settled = moved ? -1 : version;
+    if (index < this.motionFirst) this.motionFirst = index;
+    if (index > this.motionLast) this.motionLast = index;
     return moved;
   }
 
@@ -1562,7 +1606,10 @@ export class Renderer {
   private encodeMotion(encoder: GPUCommandEncoder, sceneDepth: Texture, camera: GPUCamera): void {
     const group = this.ensureMotionGroup();
     if (!group || !this.frameBindGroup) return;
-    const items = this.opaque.filter((item) => item.inView && (item.moved || item.skinBase >= 0) && !item.mesh.instances && item.mesh.topology.startsWith('triangle'));
+    const items: DrawItem[] = [];
+    for (const item of this.opaque) {
+      if ((item.moved || item.skinBase >= 0) && item.inView && !item.mesh.instances && (item.mesh.topology === 'triangle-list' || item.mesh.topology === 'triangle-strip')) items.push(item);
+    }
     const forward = this.forwardMotion;
     // Over what the forward pass's own motion writers left (resolved when multisampled), else cleared here.
     if (items.length || !forward) {
@@ -1739,19 +1786,22 @@ export class Renderer {
   private formatKey(overlay: boolean, normals: boolean, motion: boolean): string {
     const depthCompare = this.camera?.depthCompare ?? 'greater';
     const built = this.formatKeysFor;
-    if (this.formatKeys.length === 0 || built[0] !== this._sampleCount || built[1] !== depthCompare || built[2] !== this.shadowReceivers) {
-      built[0] = this._sampleCount; built[1] = depthCompare; built[2] = this.shadowReceivers;
-      const keys: string[] = [];
-      for (const over of [false, true]) {
-        for (const withNormals of [false, true]) {
-          for (const withMotion of [false, true]) {
-            keys.push(`${this.sceneFormat}|${DEPTH_FORMAT}|${depthCompare}|${over ? 1 : this._sampleCount}|${this.shadowReceivers ? 'shadows' : 'noshadows'}|${withNormals ? 'normals' : '-'}|${withMotion ? 'motion' : '-'}`);
-          }
+    if (built[0] !== this._sampleCount || built[1] !== depthCompare || built[2] !== this.shadowReceivers || this.formatKeys.length === 0) this.buildFormatKeys(depthCompare);
+    return this.formatKeys[(overlay ? 4 : 0) + (normals ? 2 : 0) + (motion ? 1 : 0)];
+  }
+
+  private buildFormatKeys(depthCompare: GPUCompareFunction): void {
+    const built = this.formatKeysFor;
+    built[0] = this._sampleCount; built[1] = depthCompare; built[2] = this.shadowReceivers;
+    const keys: string[] = [];
+    for (const over of [false, true]) {
+      for (const withNormals of [false, true]) {
+        for (const withMotion of [false, true]) {
+          keys.push(`${this.sceneFormat}|${DEPTH_FORMAT}|${depthCompare}|${over ? 1 : this._sampleCount}|${this.shadowReceivers ? 'shadows' : 'noshadows'}|${withNormals ? 'normals' : '-'}|${withMotion ? 'motion' : '-'}`);
         }
       }
-      this.formatKeys = keys;
     }
-    return this.formatKeys[(overlay ? 4 : 0) + (normals ? 2 : 0) + (motion ? 1 : 0)];
+    this.formatKeys = keys;
   }
 
   /** Kept out of drawState so its try/catch does not slow the cache hit path. */

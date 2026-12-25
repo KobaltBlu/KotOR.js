@@ -116,11 +116,11 @@ export class Frustum {
 
   intersectsSphere(sphere: SphereSource): boolean {
     const planes = this.planes;
-    const center = sphere.center;
+    const { x, y, z } = sphere.center;
     const negRadius = -sphere.radius;
     for (let i = 0; i < 6; i++) {
-      const distance = planes[i].distanceToPoint(center);
-      if (distance < negRadius) {
+      const plane = planes[i], normal = plane.normal;
+      if (normal.x * x + normal.y * y + normal.z * z + plane.constant < negRadius) {
         return false;
       }
     }

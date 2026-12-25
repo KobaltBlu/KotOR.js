@@ -86,6 +86,10 @@ export class Geometry {
     return this;
   }
 
+  /** Whether the skinning pass can read its streams, as of revision `skinnableOf` (kept by isSkinnable). */
+  skinnable = false;
+  skinnableOf = -1;
+
   /** The version every array was last taken to have changed in, and those of arrays changed alone since. */
   wholeVersion = 0;
   arrayVersions: Map<VertexArray, number> | null = null;
