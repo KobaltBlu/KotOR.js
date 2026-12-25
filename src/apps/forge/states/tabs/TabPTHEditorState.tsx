@@ -9,6 +9,7 @@ import * as KotOR from "@apps/forge/KotOR";
 import { createHelperNode, type HelperNode } from "@apps/forge/module-editor/ForgeGameObject";
 import { Box3, type Intersection, Plane, Raycaster, Vector3 } from "@math";
 import { gffFromSnapshot, snapshotGff } from "@apps/forge/helpers/gffUndoSnapshot";
+import { isTypingTarget } from "@apps/forge/helpers/typingTarget";
 import { pthCanLoadRoomModels } from "@apps/forge/helpers/pthMap2D";
 import { utxShouldShow3DPreview } from "@apps/forge/helpers/utxPreview3D";
 import { forgeViewportSettings } from "@apps/forge/settings/forgeEditorsSettings";
@@ -112,7 +113,7 @@ export class TabPTHEditorState extends TabState {
         this.setControlMode(TabPTHEditorControlMode.SELECT);
         this.selectPoint(-1);
         this.ui3DRenderer.selectObject(undefined);
-      } else if(e.key === 'Delete'){
+      } else if(e.key === 'Delete' && !isTypingTarget(e.target)){
         this.deleteSelectedPoint();
       }
     });
@@ -206,7 +207,8 @@ export class TabPTHEditorState extends TabState {
   private bindTransformControlsHistory(): void {
     const controls = this.ui3DRenderer.transformControls;
     if(!controls) return;
-    controls.addEventListener('change', this.onTransformControlsChange);
+    // 'change' also fires for selecting a point and pointing at the handles.
+    controls.addEventListener('objectChange', this.onTransformControlsChange);
     controls.addEventListener('mouseDown', this.onTransformControlsMouseDown);
   }
 
@@ -464,6 +466,10 @@ export class TabPTHEditorState extends TabState {
       pointToDelete.removeConnection(connection);
       connection.removeConnection(pointToDelete);
     }
+    // A file can also hold links that only go one way.
+    for(const point of this.points){
+      if(point.connections.includes(pointToDelete)) point.removeConnection(pointToDelete);
+    }
 
     // Remove the point from the array
     this.points.splice(this.selectedPointIndex, 1);
@@ -528,6 +534,11 @@ export class TabPTHEditorState extends TabState {
     this.captureCoalescedUndo(`pth-move:${index}`);
     point.vector.x = x;
     point.vector.y = y;
+    const mesh = this.pointMeshes[index];
+    if(mesh){
+      mesh.position.x = x;
+      mesh.position.y = y;
+    }
     this.markUnsaved();
     this.notifyPathChanged();
   }

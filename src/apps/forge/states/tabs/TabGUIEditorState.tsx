@@ -385,7 +385,7 @@ export class TabGUIEditorState extends TabState {
     mutator(struct);
     const rebuild = !!options?.rebuild || !!this.inspectorSubPath || !!options?.nestPath;
     if (rebuild) {
-      void this.rebuildMenu(this.selectedPath);
+      void this.refreshPreview(this.selectedPath);
     } else {
       const live = this.findLiveControl(this.selectedNode);
       live?.syncFromGFFPartial();
@@ -524,7 +524,7 @@ export class TabGUIEditorState extends TabState {
       includeInnerOffsetY: isTslGuiGame(GameState.GameKey),
     });
     this.markDirty();
-    void this.rebuildMenu(this.selectedPath);
+    void this.refreshPreview(this.selectedPath);
     this.processEventListener("onNodeSelected", [this.selectedNode]);
   }
 
@@ -557,10 +557,8 @@ export class TabGUIEditorState extends TabState {
     ensureGuiControlsList(this.gff.RootNode).addChildStruct(control);
     const controls = getGuiControlsList(this.gff.RootNode);
     const path = `controls/${controls.length - 1}`;
-    void this.rebuildMenu(path).then(() => {
-      this.processEventListener("onNodeAdded", [control]);
-      this.markDirty();
-    });
+    this.markDirty();
+    void this.refreshPreview(path).then(() => this.processEventListener("onNodeAdded", [control]));
   }
 
   removeSelectedControl(): void {
@@ -607,10 +605,8 @@ export class TabGUIEditorState extends TabState {
     }
     list.childStructs = keep;
 
-    void this.rebuildMenu(GUI_ROOT_PATH).then(() => {
-      this.processEventListener("onNodeRemoved", [selectedTag]);
-      this.markDirty();
-    });
+    this.markDirty();
+    void this.refreshPreview(GUI_ROOT_PATH).then(() => this.processEventListener("onNodeRemoved", [selectedTag]));
   }
 
   resetZoom(): void {
@@ -641,18 +637,22 @@ export class TabGUIEditorState extends TabState {
           if (!String(this.gff.FileType || "").trim()) {
             this.gff.FileType = "GUI ";
           }
-          try {
-            await this.rebuildMenu(GUI_ROOT_PATH);
-          } catch (e) {
-            // The layout can still be edited from the tree.
-            console.warn("TabGUIEditorState: no preview", e);
-            this.selectPath(GUI_ROOT_PATH);
-          }
+          await this.refreshPreview(GUI_ROOT_PATH);
           this.processEventListener("onEditorFileLoad", [this]);
           resolve(this.gff);
         }).catch(reject);
       }
     });
+  }
+
+  /** Draw the layout again. Without a preview it can still be edited from the tree. */
+  private async refreshPreview(selectPath: string): Promise<void> {
+    try {
+      await this.rebuildMenu(selectPath);
+    } catch (e) {
+      console.warn("TabGUIEditorState: no preview", e);
+      this.selectPath(selectPath);
+    }
   }
 
   async rebuildMenu(selectPath: string = this.selectedPath): Promise<void> {
@@ -667,13 +667,16 @@ export class TabGUIEditorState extends TabState {
       this.menu.tGuiPanel.widget.removeFromParent();
     }
 
-    this.menu = new KotOR.GameMenu();
+    const menu = this.menu = new KotOR.GameMenu();
     // The editor shows the layout on the viewport's own background, not the in-game menu void.
     this.menu.voidFill = false;
     this.menu.bVisible = true;
     this.menu.context = this.ui3DRenderer;
-    await this.menu.loadBackground();
-    await this.menu.buildMenu(this.gff);
+    await menu.loadBackground();
+    if (this.menu !== menu) return;
+    await menu.buildMenu(this.gff);
+    // A later edit has started its own rebuild, which draws this one's change too.
+    if (this.menu !== menu) return;
     // menuGroup holds the background sprite (if any) and the root panel widget
     this.ui3DRenderer.scene.add(this.menu.menuGroup);
     if (this.canvasScale !== 1) {
@@ -699,9 +702,7 @@ export class TabGUIEditorState extends TabState {
   protected applyUndoState(state: Uint8Array): void {
     const selected = this.selectedPath;
     this.gff = gffFromSnapshot(state);
-    void this.rebuildMenu(selected).then(() => {
-      this.markDirty();
-      this.processEventListener("onEditorFileChange", [this]);
-    });
+    this.markDirty();
+    void this.refreshPreview(selected).then(() => this.processEventListener("onEditorFileChange", [this]));
   }
 }

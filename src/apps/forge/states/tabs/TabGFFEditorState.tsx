@@ -507,10 +507,20 @@ export class TabGFFEditorState extends TabState {
     if (!isGffField(field)) {
       return;
     }
-    this.beginMutation();
-    field.setLabel(label.slice(0, 16));
+    const next = label.slice(0, 16);
     const parentPath = parentGffPath(path) ?? GFF_ROOT_PATH;
     this.renamingPath = null;
+    const parent = findGffNode(this.gff?.RootNode, parentPath);
+    const taken = isGffStruct(parent) && parent.getFields().some((other) => other !== field && other.getLabel() === next);
+    if (!next.trim() || taken) {
+      notifyError(taken
+        ? `${field.getLabel()} was not renamed: there is already a field called ${next} here.`
+        : `${field.getLabel()} was not renamed: a field needs a name.`);
+      this.notifyTree();
+      return;
+    }
+    this.beginMutation();
+    field.setLabel(next);
     this.setSelectedPath(parentPath ? `${parentPath}.${field.getLabel()}` : field.getLabel(), field);
   }
 

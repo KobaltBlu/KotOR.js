@@ -250,6 +250,7 @@ export class TabLIPEditorState extends TabState {
           }
           new KotOR.LIPObject(response.buffer, (lip: any) => {
             this.lip = lip;
+            this.clearUndoHistory();
 
             if(typeof this.lip.file != 'string')
               this.lip.file = this.file.resref + '.' + KotOR.ResourceTypes.getKeyByValue(this.file.reskey);
@@ -393,7 +394,9 @@ export class TabLIPEditorState extends TabState {
         const finishLoad = (buffer?: AudioBuffer, error?: any) => {
           this.audio_buffer = buffer;
           if (buffer instanceof AudioBuffer && buffer.duration > this.lip.duration) {
+            this.captureUndoSnapshot();
             this.setDuration(buffer.duration);
+            if (this.file) this.file.unsaved_changes = true;
           }
           this.processEventListener<TabLIPEditorStateEventListenerTypes>('onAudioLoad', [this, buffer, error]);
           resolve();
@@ -834,9 +837,12 @@ export class TabLIPEditorState extends TabState {
   }
 
   fitDurationToKeyFrames(){
+    if(!this.lip.keyframes.length) return;
+    const duration = this.lip.keyframes.reduce((a: number, b: ILIPKeyFrame) => Math.max(a, b.time), 0);
+    if(duration === this.lip.duration) return;
     this.captureUndoSnapshot();
-    const duration = this.lip.keyframes.reduce((a: number, b: ILIPKeyFrame) => Math.max(a, b.time), -Infinity);
     this.setDuration(duration);
+    if(this.file) this.file.unsaved_changes = true;
   }
 
   importPHN(): void {

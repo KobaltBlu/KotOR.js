@@ -104,7 +104,8 @@ export class TabLYTEditorState extends TabState {
   }
 
   private attachTransformControlListeners(tc: any): void {
-    tc.addEventListener('change', this.onTransformControlsChange.bind(this));
+    // 'change' also fires for selecting a room and pointing at the handles.
+    tc.addEventListener('objectChange', this.onTransformControlsChange.bind(this));
     tc.addEventListener('dragging-changed', this.onDraggingChanged.bind(this));
   }
 
@@ -176,7 +177,11 @@ export class TabLYTEditorState extends TabState {
     });
   }
 
+  /** Goes up with each load, so one that was overtaken adds nothing more. */
+  private _roomLoad: number = 0;
+
   private async loadRoomModels(): Promise<void> {
+    const load = ++this._roomLoad;
     this.disposeRooms();
 
     if (!this.lyt || !this.lyt.rooms.length) return;
@@ -196,8 +201,13 @@ export class TabLYTEditorState extends TabState {
 
       try {
         const mdl = await KotOR.MDLLoader.loader.load(room.name);
+        if (load !== this._roomLoad) return;
         if (mdl) {
           const model = await this.ui3DRenderer.createModel(mdl, { static: true, receiveShadow: true });
+          if (load !== this._roomLoad) {
+            model?.dispose();
+            return;
+          }
           if (model) {
             model.position.copy(room.position);
             model.userData.roomIndex = i;
@@ -207,6 +217,7 @@ export class TabLYTEditorState extends TabState {
         }
       } catch (e) {
         console.warn(`TabLYTEditorState: could not load room model '${room.name}'`, e);
+        if (load !== this._roomLoad) return;
       }
 
       this.roomEntries.push(entry);
@@ -217,6 +228,7 @@ export class TabLYTEditorState extends TabState {
     } catch (e) {
       console.warn('TabLYTEditorState: texture queue failed', e);
     }
+    if (load !== this._roomLoad) return;
 
     this.refreshModelViewerLayers();
     this.ui3DRenderer.fitCameraToScene();
@@ -329,13 +341,22 @@ export class TabLYTEditorState extends TabState {
   }
 
   setCode(code: string): void {
-    this.code = code;
-
-    if (this._suppressTextSync) return;
+    const changed = code !== this.code;
+    if (this._suppressTextSync) {
+      this.code = code;
+      return;
+    }
+    if (!changed) return;
 
     if (!this._textChangeOccurred && !this.suppressUndoCapture) {
       this.captureUndoSnapshot();
       this._textChangeOccurred = true;
+    }
+
+    this.code = code;
+    if (this.file) {
+      this.file.unsaved_changes = true;
+      this.editorFileUpdated();
     }
 
     clearTimeout(this._textUndoTimeout);
@@ -451,6 +472,8 @@ export class TabLYTEditorState extends TabState {
   }
 
   destroy(): void {
+    this._roomLoad++;
+    clearTimeout(this._syncTimeout);
     this.disposeRooms();
     this.ui3DRenderer.destroy();
     super.destroy();

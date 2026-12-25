@@ -1177,9 +1177,9 @@ export class TabModuleEditorState extends TabState {
       return;
     }
     if(this.selectedEntryPoint && this.module){
-      if((this.ui3DRenderer.transformControls as any).dragging){
-        this.keepFollowersOnFloor();
-      }
+      // Selecting the entry point, or pointing at its handles, is not a move.
+      if(!(this.ui3DRenderer.transformControls as any).dragging) return;
+      this.keepFollowersOnFloor();
       this.module.entryX = this.entryMarker.position.x;
       this.module.entryY = this.entryMarker.position.y;
       this.module.entryZ = this.entryMarker.position.z;
