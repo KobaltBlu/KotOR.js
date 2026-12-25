@@ -13,7 +13,8 @@
     "dist-electron/**/*",
     "!**/*.map",
     "!**/*.LICENSE.txt",
-    "!node_modules{,/**/*}"
+    "!node_modules{,/**/*}",
+    "node_modules/ws/**/*"
   ],
   "extraFiles": [
     {

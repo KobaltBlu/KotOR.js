@@ -1,6 +1,7 @@
 import { BrowserWindow, dialog } from "electron";
 import { ApplicationWindow } from "./ApplicationWindow";
 import { LauncherWindow } from "./LauncherWindow";
+import { initLanIpc } from "./lanIpc";
 import { RENDERER_ROOT, isTrustedSender, openExternalSafely } from "./security";
 import { resolveAppPage } from "./urlPolicy";
 import * as fs from "fs";
@@ -91,6 +92,8 @@ export class WindowManager {
         return listener(event, ...args);
       });
     };
+
+    initLanIpc(on, handle);
 
     on('config-changed', (event, data) => {
       for(let i = 0, len = WindowManager.windows.length; i < len; i++){

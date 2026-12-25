@@ -224,7 +224,8 @@ function makeDefinePlugin() {
  * Content security policy for the desktop app's pages. Scripts may only come
  * from the app itself, so a remote page or injected markup can't run code
  * with the app's file-system access. Remote images, media, frames (store and
- * video embeds) and API requests stay allowed.
+ * video embeds) and API requests stay allowed, and so are plain sockets: a game
+ * hosted on the local network has no certificate.
  */
 function desktopCsp(target) {
   // Electron serves the pages from file: URLs. Tauri serves them from its
@@ -240,7 +241,7 @@ function desktopCsp(target) {
     `img-src ${app} data: blob: https:`,
     `media-src ${app} data: blob: https:`,
     `font-src ${app} data:`,
-    `connect-src ${app} data: blob: https: wss:${ipc}`,
+    `connect-src ${app} data: blob: https: wss: ws:${ipc}`,
     "frame-src https:",
     "object-src 'none'",
     "base-uri 'none'",

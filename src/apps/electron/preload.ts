@@ -126,7 +126,22 @@ const desktop = {
   openExternal: (src: string) => ipcRenderer.invoke('open-external', src),
 };
 
+/** Hosting a multiplayer game on the local network; see LanServer. */
+const lanGames = {
+  listen: async (port: number, events: Record<'opened' | 'message' | 'sent' | 'closed', (...args: any[]) => void>) => {
+    for (const name of ['opened', 'message', 'sent', 'closed'] as const) {
+      ipcRenderer.removeAllListeners(`lan-${name}`);
+      ipcRenderer.on(`lan-${name}`, (_event, ...args) => events[name](...args));
+    }
+    return ipcRenderer.invoke('lan-listen', port);
+  },
+  send: (link: number, data: Uint8Array) => ipcRenderer.send('lan-send', link, data),
+  close: (link: number) => ipcRenderer.send('lan-close', link),
+  stop: () => ipcRenderer.send('lan-stop'),
+};
+
 if (isAppPage) {
+  contextBridge.exposeInMainWorld('lanGames', lanGames);
   contextBridge.exposeInMainWorld('dialog', dialogs);
   contextBridge.exposeInMainWorld('fs', fileSystem);
   contextBridge.exposeInMainWorld('electron', desktop);
