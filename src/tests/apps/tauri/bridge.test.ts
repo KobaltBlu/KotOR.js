@@ -293,7 +293,14 @@ describe("window.dialog and window.electron", () => {
   it("asks the page before its window closes, and answers once its files are written", async () => {
     for (const unsaved of [false, true]) {
       const written = cb<[]>();
-      const { win, calls } = loadBridge({ invoke: async (cmd) => (cmd === "fs_write_file" ? written.done : undefined) });
+      const { win, calls } = loadBridge({ invoke: async (cmd) => {
+        if (cmd === "fs_write_file") return written.done;
+        if (cmd === "fs_read_file") return new Promise(() => undefined);
+      } });
+      // Still being read when the window closes, which must not hold it up.
+      win.fs.readFile("streamvoice.wav", () => undefined);
+      await Promise.resolve();
+      calls.length = 0;
       win.addEventListener("beforeunload", (e: any) => {
         win.fs.writeFile("settings.json", "{}", () => undefined);
         if (unsaved) e.preventDefault();

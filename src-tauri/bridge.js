@@ -37,7 +37,7 @@
     var call = core ? core.invoke : window.__TAURI_INTERNALS__ && window.__TAURI_INTERNALS__.invoke;
     if (typeof call !== 'function') return Promise.reject(new Error('Desktop bridge unavailable'));
     var result = call(cmd, args || {}, options);
-    if (cmd.indexOf('fs_') === 0) {
+    if (CHANGES_FILES.test(cmd)) {
       fileWork++;
       var done = function () { fileWork--; };
       result.then(done, done);
@@ -45,10 +45,13 @@
     return result;
   }
 
-  /** File commands the shell has not answered yet. */
+  /** Reading goes on in the background for a long time and may be cut off. */
+  var CHANGES_FILES = /^fs_(write_file|copy_file|rename|mkdir|rmdir|rm|unlink)$/;
+
+  /** Changes to files the shell has not answered yet. */
   var fileWork = 0;
 
-  /** Resolves once no file command has been running for a moment, or after 3 seconds. */
+  /** Resolves once no file has been changing for a moment, or after 3 seconds. */
   function filesSettled() {
     return new Promise(function (resolve) {
       var checks = 0, quiet = 0;
