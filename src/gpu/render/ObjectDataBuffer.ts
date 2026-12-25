@@ -74,6 +74,17 @@ export class ObjectDataBuffer {
     this.u32[base + OFFSET_LIGHTS + 1] = lights1;
   }
 
+  /** Restage what an object that has not moved may still change: its material and lights. */
+  writeDraw(index: number, materialIndex: number, lights0: number, lights1: number): boolean {
+    const base = index * STRIDE_F32;
+    const u = this.u32;
+    if (u[base + OFFSET_MATERIAL] === materialIndex && u[base + OFFSET_LIGHTS] === lights0 && u[base + OFFSET_LIGHTS + 1] === lights1) return false;
+    u[base + OFFSET_MATERIAL] = materialIndex;
+    u[base + OFFSET_LIGHTS] = lights0;
+    u[base + OFFSET_LIGHTS + 1] = lights1;
+    return true;
+  }
+
   /** Upload objects [start, start + count) to the GPU. */
   upload(start: number, count: number): void {
     if (count <= 0) return;

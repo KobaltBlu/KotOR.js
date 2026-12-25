@@ -78,7 +78,10 @@ describe('geometry draw counts', () => {
   it('follow the index, the vertices and the shadow caps', () => {
     const geometry = new Geometry().setAttribute('position', new Float32Array(18), 3);
     expect(geometry.drawCount).toBe(6);
-    const before = Geometry.changes;
+    const before = Geometry.bundledChanges;
+    geometry.markDataChanged();
+    expect(Geometry.bundledChanges).toBe(before); // counted once it is drawn from a bundle
+    geometry.bundled = true;
     geometry.setIndex([0, 1, 2]);
     expect(geometry.drawCount).toBe(3);
     geometry.setIndex([0, 1, 2, 3, 4, 5]);
@@ -88,6 +91,6 @@ describe('geometry draw counts', () => {
     geometry.setAttribute('position', new Float32Array(27), 3);
     expect(geometry.drawCount).toBe(6);
     geometry.markDataChanged();
-    expect(Geometry.changes).toBe(before + 5);
+    expect(Geometry.bundledChanges).toBe(before + 5);
   });
 });

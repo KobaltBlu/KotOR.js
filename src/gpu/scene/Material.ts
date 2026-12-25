@@ -87,6 +87,13 @@ export class Material {
   readonly params = new Float32Array(31);
   readonly textures = new Map<string, MaterialTexture>();
 
+  /** Drawn from a render bundle (set by StaticBundles): its changes are counted below. */
+  bundled = false;
+  /** Changes to the textures or state of any bundled material: while it stands, no bundle needs its materials looked at. */
+  static bundledChanges = 0;
+  /** Changes to the data of any bundled material. */
+  static bundledDataChanges = 0;
+
   /** Bumped by markDataChanged(); the renderer re-uploads material data. */
   version = 0;
   /** Bumped by setTexture(); the renderer rebuilds the texture bind group. */
@@ -97,17 +104,25 @@ export class Material {
   setTexture(slot: string, texture: MaterialTexture | null): this {
     if (texture) this.textures.set(slot, texture);
     else this.textures.delete(slot);
-    this.textureVersion++;
+    this.markTexturesChanged();
     return this;
+  }
+
+  /** Call after editing `textures` in place. */
+  markTexturesChanged(): void {
+    this.textureVersion++;
+    if (this.bundled) Material.bundledChanges++;
   }
 
   markDataChanged(): void {
     this.version++;
+    if (this.bundled) Material.bundledDataChanges++;
   }
 
   /** Call after changing shader, defines, constants or render state. */
   markStateChanged(): void {
     this.stateVersion++;
+    if (this.bundled) Material.bundledChanges++;
   }
 
   /** Pipeline-relevant state (excludes values that live in material data). */

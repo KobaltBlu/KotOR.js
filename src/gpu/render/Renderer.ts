@@ -430,6 +430,18 @@ function resolveStreams(state: { slots: readonly string[]; streams: (PooledBuffe
 
 const isMeshNode = (node: Node): boolean => (node as Mesh).isMesh === true;
 
+/** A dynamic object as its staged data was last written: the mesh, its world matrix's version and its local bounds. */
+interface PlacedObject {
+  mesh: Mesh | null;
+  worldVersion: number;
+  x: number;
+  y: number;
+  z: number;
+  radius: number;
+  /** Those bounds in world space. */
+  world: Sphere;
+}
+
 interface DrawItem {
   mesh: Mesh;
   state: DrawState;
@@ -637,6 +649,10 @@ export class Renderer {
   private readonly drawStates = new WeakMap<Mesh, DrawState>();
   /** This frame's dynamic meshes' geometry records, by place in `dynamic`. */
   private readonly dynamicRecords: GeometryRecord[] = [];
+  /** What each dynamic object's staged data was written from, by position in `dynamic`. */
+  private readonly placed: PlacedObject[] = [];
+  /** The object index `placed` starts at. */
+  private placedBase = -1;
   /** drawState's target-format keys, by overlay * 2 + normals, and the settings they were built from. */
   private formatKeys: string[] = [];
   private formatKeysFor: [number, GPUCompareFunction | '', boolean] = [0, '', false];
@@ -1251,6 +1267,7 @@ export class Renderer {
 
   private beginCollect(): void {
     for (const list of this.staticLists.values()) list.length = 0;
+    this.lastStaticList = null;
     this.dynamic.length = 0;
   }
 
@@ -1259,22 +1276,31 @@ export class Renderer {
   }
 
   /**
-   * What a cached scene walk keeps for a node: static meshes (which do not
-   * move: their bundles hold their matrices) are collected again, other nodes
-   * are not drawn, and a dynamic mesh keeps its subtree walking every frame.
+   * What a cached scene walk keeps for a node: meshes are collected again
+   * (one that moves walks again by itself), other nodes are not drawn. A node
+   * whose world matrix is written by hand flags nothing, so it is walked.
    */
   private readonly replayNode = (node: Node): boolean | null => {
-    const mesh = node as Mesh;
-    if (!mesh.isMesh) return false;
-    return mesh.static ? true : null;
+    if (node.matrixWorldAutoUpdate !== true) return null;
+    return (node as Mesh).isMesh === true;
   };
+
+  /** The static list used last: a room's meshes come in a run. */
+  private lastStaticKey: string | number | null = null;
+  private lastStaticList: Mesh[] | null = null;
 
   private readonly collectNode = (node: Node): void => {
     const mesh = node as Mesh;
     if (!mesh.isMesh || !mesh.material.visible || !this.texturesOnDevice(mesh.material)) return;
     if (mesh.static && !mesh.skin && !mesh.dangly && !mesh.instances && !mesh.material.transparent) {
-      let list = this.staticLists.get(mesh.bundleGroup);
-      if (!list) this.staticLists.set(mesh.bundleGroup, list = []);
+      const key = mesh.bundleGroup;
+      let list = this.lastStaticList;
+      if (list === null || key !== this.lastStaticKey) {
+        list = this.staticLists.get(key) ?? null;
+        if (list === null) this.staticLists.set(key, list = []);
+        this.lastStaticKey = key;
+        this.lastStaticList = list;
+      }
       list.push(mesh);
     } else {
       this.dynamic.push(mesh);
@@ -1320,7 +1346,9 @@ export class Renderer {
 
     // Dynamic objects follow the prefix.
     const base = this.bundles.staticCount;
-    if (objects.ensureCapacity(base + this.dynamic.length)) objects.upload(0, base);
+    const grew = objects.ensureCapacity(base + this.dynamic.length);
+    if (grew) objects.upload(0, base);
+    const objectsReplaced = grew || grewForStatic;
     this.opaque.length = 0;
     this.transparent.length = 0;
     this.distortionMasks.length = 0;
@@ -1334,14 +1362,37 @@ export class Renderer {
     const motion = this.motionVectors;
     if (motion) this.ensureMotionModels(objects.capacity);
     let pooled = 0;
+    const placed = this.placed;
+    if (placed.length > dynamic.length) placed.length = dynamic.length;
+    // Objects staged at other indices, or in a buffer since replaced, go up whole.
+    const kept = this.placedBase === base;
+    this.placedBase = base;
+    let firstChanged = kept && !objectsReplaced ? dynamic.length : 0, lastChanged = kept && !objectsReplaced ? -1 : dynamic.length - 1;
     for (let i = 0; i < dynamic.length; i++) {
       const mesh = dynamic[i];
       const index = base + i;
       const materialIndex = this.materials.acquire(mesh.material);
-      const world = worldBoundingSphere(this.localSphere(mesh), mesh.matrixWorld, _sphere);
+      const local = this.localSphere(mesh);
       const lights = mesh.lights;
       const lightCount = lights ? lights.length : 0;
-      objects.write(index, mesh.matrixWorld, world, materialIndex, 0, lightCount ? this.lights.listOffset(lights!) : 0, lightCount);
+      const lightList = lightCount ? this.lights.listOffset(lights!) : 0;
+      const place = placed[i] ??= { mesh: null, worldVersion: -1, x: 0, y: 0, z: 0, radius: 0, world: new Sphere() };
+      const world = place.world;
+      const center = local.center;
+      let changed = true;
+      if (kept && place.mesh === mesh && place.worldVersion === mesh.worldVersion && mesh.matrixWorldAutoUpdate === true
+        && place.x === center.x && place.y === center.y && place.z === center.z && place.radius === local.radius) {
+        changed = objects.writeDraw(index, materialIndex, lightList, lightCount);
+      } else {
+        place.mesh = mesh; place.worldVersion = mesh.worldVersion;
+        place.x = center.x; place.y = center.y; place.z = center.z; place.radius = local.radius;
+        worldBoundingSphere(local, mesh.matrixWorld, world);
+        objects.write(index, mesh.matrixWorld, world, materialIndex, 0, lightList, lightCount);
+      }
+      if (changed) {
+        if (i < firstChanged) firstChanged = i;
+        if (i > lastChanged) lastChanged = i;
+      }
       const moved = motion && this.notePreviousModel(mesh, index);
       if (world.radius < 0) continue;
       const transparent = mesh.material.transparent;
@@ -1355,6 +1406,9 @@ export class Renderer {
       if (state === FAILED) continue;
       const pipeline = state.pipeline ??= this.pipelines.requestRender(state.pipelineKey, state.descriptor) ?? null;
       if (!pipeline) { stats.pendingDraws++; continue; }
+      // Nothing to draw (an emitter between bursts), though its pipeline is kept ready.
+      const instances = mesh.instances;
+      if (instances && instances.count <= 0 && !instances.indirect) continue;
       const record = records[i];
       const item = this.itemPool[pooled] ??= {} as DrawItem;
       pooled++;
@@ -1395,7 +1449,7 @@ export class Renderer {
       if (mesh.instances) this.syncInstances(mesh.instances, index, item);
       else if (mesh.castShadow && !transparent && mesh.material.blending !== 'additive') this.casters.push(item);
     }
-    objects.upload(base, this.dynamic.length);
+    objects.upload(base + firstChanged, lastChanged - firstChanged + 1);
     if (motion && this.dynamic.length) {
       this.device.queue.writeBuffer(this.motionModels!.handle, base * 64, this.motionModelData.buffer, base * 64, this.dynamic.length * 64);
     }
@@ -1961,6 +2015,7 @@ export class Renderer {
   }
 
   private readonly recorder: BundleRecorder = {
+    drawFormat: () => this.formatKey(false, this.sceneNormals, this.forwardMotion),
     drawToken: (mesh) => {
       const state = this.drawState(mesh);
       return state === FAILED ? null : state;

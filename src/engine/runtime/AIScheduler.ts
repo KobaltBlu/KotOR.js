@@ -23,6 +23,8 @@ const AI_BUDGET_US = 10000;
 const AI_LEVEL_BUDGET_FRACTION = 0.6;
 /** Warn when a single aiUpdate exceeds this (microseconds). */
 const AI_OVERFLOW_US = 75000;
+/** Objects other than creatures that may run between clock reads. */
+const AI_UNTIMED_OBJECTS = 8;
 
 /**
  * Priority AI scheduler for Module.tick — budgeted `aiUpdate`, every-frame
@@ -193,12 +195,14 @@ export class AIScheduler {
       let wrapped = false;
       let budgetExhausted = false;
       let ranThisLevel = 0;
-      // One clock read per object: the end of one aiUpdate is the start of the
+      // One clock read per creature, or per few of the rest (doors, placeables,
+      // triggers do next to nothing): the end of one aiUpdate is the start of the
       // next unless events ran in between (the clock is slow to read in some browsers).
       let now = levelStart;
+      let untimed = 0;
 
       while(!budgetExhausted && !wrapped){
-        if(this.drainDueEvents()) now = performance.now();
+        if(this.drainDueEvents()){ now = performance.now(); untimed = 0; }
 
         const elapsedUs = (now - levelStart) * 1000;
         if(ranThisLevel > 0 && elapsedUs >= levelBudgetUs){
@@ -229,6 +233,8 @@ export class AIScheduler {
         }catch(e){
           console.error('AIScheduler.aiUpdate', obj, e);
         }
+        if(++untimed < AI_UNTIMED_OBJECTS && !isCreature(obj)) continue;
+        untimed = 0;
         now = performance.now();
         const aiElapsedUs = (now - aiStart) * 1000;
         if(aiElapsedUs > AI_OVERFLOW_US){

@@ -36,8 +36,10 @@ export class Geometry {
    * crate) that would otherwise let light through a solid object.
    */
   shadowCapCount = 0;
-  /** Bumped by every change of any geometry's layout or data: while it stands, no upload can be due. */
-  static changes = 0;
+  /** Drawn from a render bundle (set by StaticBundles): its changes are counted below. */
+  bundled = false;
+  /** Bumped by every change of a bundled geometry's layout or data: while it stands, none of them has an upload due. */
+  static bundledChanges = 0;
   private _total = 0;
   private _totalOf = -1;
   boundingSphere: Sphere | null = null;
@@ -51,7 +53,7 @@ export class Geometry {
   setAttribute(name: string, array: VertexArray, itemSize: number, options: Partial<Omit<GeometryAttribute, 'array' | 'itemSize'>> = {}): this {
     this.attributes.set(name, { array, itemSize, ...options });
     this.revision++;
-    Geometry.changes++;
+    if (this.bundled) Geometry.bundledChanges++;
     this.boundingSphere = null;
     this.boundingBox = null;
     return this;
@@ -68,7 +70,7 @@ export class Geometry {
   deleteAttribute(name: string): this {
     if (this.attributes.delete(name)) {
       this.revision++;
-      Geometry.changes++;
+      if (this.bundled) Geometry.bundledChanges++;
     }
     return this;
   }
@@ -80,14 +82,14 @@ export class Geometry {
     }
     this.index = index;
     this.revision++;
-    Geometry.changes++;
+    if (this.bundled) Geometry.bundledChanges++;
     return this;
   }
 
   /** Call after editing attribute or index arrays in place. */
   markDataChanged(): void {
     this.version++;
-    Geometry.changes++;
+    if (this.bundled) Geometry.bundledChanges++;
     this.boundingSphere = null;
     this.boundingBox = null;
   }

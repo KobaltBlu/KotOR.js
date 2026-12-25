@@ -82,6 +82,8 @@ export class Node {
    */
   private _changedIn = -1;
   private _visitCache: { epoch: number; nodes: Node[] } | null = null;
+  /** The epoch updateVisibleMatrixWorldAndVisitCached last walked this node in. */
+  private _visitedIn = -1;
   /** Bumped when this node or anything under it is shown, hidden, added or removed. */
   private _shapeVersion = 0;
   /** Every node of this subtree, parents first, as of a shape version (null: it can't be walked flat). */
@@ -564,9 +566,11 @@ export class Node {
    * updateVisibleMatrixWorldAndVisit for a subtree that seldom changes (a
    * room): while nothing in it changed and its parent has not moved, its
    * last walk is replayed instead, passing `visit` only the nodes `replay`
-   * kept. `replay` says per visited node whether a replay passes it again
-   * (true), may skip it (false), or must walk to visit it (null: the subtree
-   * is not cached). A write to a node's position, quaternion or scale, or its
+   * kept. Where something did change, the same is asked of each child, so
+   * one part turning in a room walks the way down to it and replays the rest;
+   * a node is only cached once it held still since its last walk. `replay`
+   * says per visited node whether a replay passes it again (true), may skip
+   * it (false), or must walk to visit it (null: the subtree is not cached). A write to a node's position, quaternion or scale, or its
    * updateMatrix or matrixWorldNeedsUpdate, walks it again; one to `matrix` or
    * `pivot` by hand needs matrixWorldNeedsUpdate set.
    */
@@ -580,6 +584,17 @@ export class Node {
       return;
     }
     const epoch = Node.changeEpoch;
+    const stale = this.worldStale(undefined);
+    const still = !stale && this._changedIn < this._visitedIn;
+    this._visitedIn = epoch;
+    if (!still) {
+      this._visitCache = null;
+      if (stale) this.composeWorld();
+      visit(this);
+      const children = this.children;
+      for (let i = 0, l = children.length; i < l; i++) children[i].updateVisibleMatrixWorldAndVisitCached(visit, replay);
+      return;
+    }
     const kept: Node[] = [];
     let cacheable = true;
     this.updateVisibleMatrixWorldAndVisit((node) => {

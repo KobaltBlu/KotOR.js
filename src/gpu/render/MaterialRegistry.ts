@@ -1,6 +1,6 @@
 import { Buffer } from '../core/Buffer';
 import { BufferUsage } from '../core/constants';
-import type { Material } from '../scene/Material';
+import { Material } from '../scene/Material';
 import { createMaterialDataLayout } from './standardLayouts';
 
 const LAYOUT = createMaterialDataLayout();
@@ -66,6 +66,7 @@ export class MaterialRegistry {
     if (!slot) return;
     this.slots.delete(material);
     if (material.slot === slot) material.slot = null;
+    if (material.bundled) Material.bundledChanges++;
     this.free.push(slot.index);
   }
 

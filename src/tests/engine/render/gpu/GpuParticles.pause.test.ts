@@ -8,7 +8,7 @@
 import { describe, expect, it } from "@jest/globals";
 import { Matrix4, Quaternion, Vector3 } from "@math";
 import { OdysseyModelControllerType } from "@core/enums/odyssey/OdysseyModelControllerType";
-import { createGpuEmitter, createParticleQuad, GpuEmitter, GpuRibbonEmitter } from "@engine/render/gpu/GpuParticles";
+import { createGpuEmitter, createParticleQuad, GpuEmitter, GpuParticleSystem, GpuRibbonEmitter, packSimParams } from "@engine/render/gpu/GpuParticles";
 
 function emitterNode(extra: Record<string, unknown> = {}, controls: [number, number][] = []) {
   return {
@@ -97,5 +97,67 @@ describe("GpuEmitter while paused", () => {
     const samples = Array.from((ribbon.control as any).samples as Float32Array);
     for (let i = 0; i < 10; i++) ribbon.update(0, at(0), 0, target);
     expect(Array.from((ribbon.control as any).samples as Float32Array)).toEqual(samples);
+  });
+});
+
+describe("GpuParticleSystem.encode", () => {
+  /** A system on a device that keeps what is written and bound. */
+  function realSystem() {
+    const uploads: { label: string; data: Float32Array }[] = [];
+    const steps: { offset: number; particles: unknown; groups: number }[] = [];
+    let offset = -1, particles: unknown = null, bindGroups = 0;
+    const device: any = {
+      limits: { minUniformBufferOffsetAlignment: 256 },
+      queue: {
+        writeBuffer: (buffer: any, _at: number, data: Float32Array, start = 0, size = data.length - start) => uploads.push({ label: buffer.label, data: data.slice(start, start + size) }),
+        submit: () => {},
+      },
+      createBuffer: (d: any) => ({ ...d, destroy() {} }),
+      createBindGroup: (d: any) => { if (d.label === "odyssey-particle-sim") bindGroups++; return d; },
+      createCommandEncoder: () => ({ copyBufferToBuffer() {}, finish: () => ({}) }),
+      createShaderModule: () => ({}), createBindGroupLayout: () => ({}), createPipelineLayout: () => ({}), createComputePipeline: () => ({}),
+    };
+    const pass = {
+      setPipeline() {}, end() {},
+      setBindGroup: (i: number, group: any, offsets?: number[]) => { if (i === 0) { offset = offsets![0]; particles = group.entries[1].resource.buffer; } },
+      dispatchWorkgroups: (groups: number) => { steps.push({ offset, particles, groups }); },
+    };
+    const passes: unknown[] = [];
+    const encoder: any = { beginComputePass: () => { passes.push(1); return pass; } };
+    const system = new GpuParticleSystem(device, { compose: () => "" } as any);
+    return { system, encoder, uploads, steps, passes, bindGroups: () => bindGroups };
+  }
+
+  it("steps every live emitter from its own slot of one upload, and leaves idle ones alone", () => {
+    const { system, encoder, uploads, steps, passes, bindGroups } = realSystem();
+    const make = (rate: number) => createGpuEmitter(system, emitterNode({}, [
+      [OdysseyModelControllerType.BirthRate, rate], [OdysseyModelControllerType.LifeExp, 5], [OdysseyModelControllerType.Velocity, 1],
+    ]), textures, []) as GpuEmitter;
+    const emitters = [make(40), make(0), ...Array.from({ length: 40 }, () => make(30))];
+    const live = emitters.filter((_, i) => i !== 1);
+    for (let i = 0; i < 5; i++) { emitters.forEach((e, n) => e.update(0.05, at(n))); system.encode(encoder); }
+    uploads.length = steps.length = passes.length = 0;
+    const made = bindGroups();
+    emitters.forEach((e, n) => e.update(0.05, at(n * 3)));
+    expect(uploads.some((u) => u.label === "emitter-steps")).toBe(false);
+    system.encode(encoder);
+
+    const sent = uploads.filter((u) => u.label === "emitter-steps");
+    expect(sent).toHaveLength(1);
+    expect(passes).toHaveLength(1);
+    expect(steps).toHaveLength(live.length);
+    live.forEach((emitter, i) => {
+      const { offset, particles } = steps[i];
+      expect(offset % 256).toBe(0);
+      expect(Array.from(sent[0].data.subarray(offset / 4, offset / 4 + 36))).toEqual(Array.from(packSimParams(emitter.control, new Float32Array(36))));
+      expect(particles).toBe(emitter.mesh.instances!.buffer);
+    });
+    expect(new Set(steps.map((s) => s.offset)).size).toBe(live.length);
+    expect(bindGroups()).toBe(made); // bound once, not every frame
+
+    // Nothing ticked since: nothing to step.
+    system.encode(encoder);
+    expect(passes).toHaveLength(1);
+    expect(emitters[1].mesh.instances!.count).toBe(0);
   });
 });

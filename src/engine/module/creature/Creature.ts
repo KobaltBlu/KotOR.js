@@ -2896,6 +2896,9 @@ export class Creature extends GameObject {
 
   isDead(){
     if(this.min1HP) return false;
+    // Unhurt: the maximum is at least a point, and no damage comes off it.
+    const base = this.hitPoints | 0;
+    if(base > 0 && (this.currentHitPoints | 0) >= base) return false;
     // Asked many times a frame for every creature: settle it without adding
     // up equipment, effects and feats when the damage taken is under the
     // least the maximum can be.

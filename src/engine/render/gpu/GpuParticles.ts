@@ -24,6 +24,8 @@ export const EMITTER_HEADER_FLOATS = 48;
 const HEADER_BYTES = EMITTER_HEADER_FLOATS * 4;
 const PARTICLE_BYTES = PARTICLE_FLOATS * 4;
 const SIM_FLOATS = 36;
+/** Emitter steps a system's buffer starts with room for. */
+const INITIAL_STEPS = 32;
 const WORKGROUP = 64;
 
 /** World units a soft (scene depth) emitter fades over near geometry. */
@@ -230,18 +232,18 @@ export function packEmitterHeader(emitter: OdysseyParticleEmitter, out: Float32A
   return out;
 }
 
-/** Pack a tick's step into SimParams. */
-export function packSimParams(emitter: OdysseyParticleEmitter, out: Float32Array): Float32Array {
+/** Pack a tick's step into SimParams, `at` floats into `out`. */
+export function packSimParams(emitter: OdysseyParticleEmitter, out: Float32Array, at = 0): Float32Array {
   const s = emitter.step;
-  out[0] = s.delta; out[1] = emitter.mass * 9.81; out[2] = s.flags; out[3] = emitter.highWater;
-  out[4] = s.position.x; out[5] = s.position.y; out[6] = s.position.z; out[7] = s.blur;
-  out[8] = s.previousPosition.x; out[9] = s.previousPosition.y; out[10] = s.previousPosition.z; out[11] = Math.abs(1 - s.delta);
-  out[12] = s.deltaRotation.x; out[13] = s.deltaRotation.y; out[14] = s.deltaRotation.z; out[15] = s.deltaRotation.w;
-  out[16] = s.wind.x; out[17] = s.wind.y; out[18] = s.wind.z; out[19] = s.p2pTransit;
-  out[20] = s.p2pTarget.x; out[21] = s.p2pTarget.y; out[22] = s.p2pTarget.z; out[23] = s.p2pThresholdSq;
-  out[24] = s.p2pControl1.x; out[25] = s.p2pControl1.y; out[26] = s.p2pControl1.z; out[27] = emitter.drag;
-  out[28] = s.p2pControl2.x; out[29] = s.p2pControl2.y; out[30] = s.p2pControl2.z; out[31] = emitter.gravity;
-  out[32] = emitter.bounceCo; out[33] = emitter.node.flags?.canSplat ? emitter.sizes[0] : 0; out[34] = s.weatherCenter.x; out[35] = s.weatherCenter.y;
+  out[at] = s.delta; out[at + 1] = emitter.mass * 9.81; out[at + 2] = s.flags; out[at + 3] = emitter.highWater;
+  out[at + 4] = s.position.x; out[at + 5] = s.position.y; out[at + 6] = s.position.z; out[at + 7] = s.blur;
+  out[at + 8] = s.previousPosition.x; out[at + 9] = s.previousPosition.y; out[at + 10] = s.previousPosition.z; out[at + 11] = Math.abs(1 - s.delta);
+  out[at + 12] = s.deltaRotation.x; out[at + 13] = s.deltaRotation.y; out[at + 14] = s.deltaRotation.z; out[at + 15] = s.deltaRotation.w;
+  out[at + 16] = s.wind.x; out[at + 17] = s.wind.y; out[at + 18] = s.wind.z; out[at + 19] = s.p2pTransit;
+  out[at + 20] = s.p2pTarget.x; out[at + 21] = s.p2pTarget.y; out[at + 22] = s.p2pTarget.z; out[at + 23] = s.p2pThresholdSq;
+  out[at + 24] = s.p2pControl1.x; out[at + 25] = s.p2pControl1.y; out[at + 26] = s.p2pControl1.z; out[at + 27] = emitter.drag;
+  out[at + 28] = s.p2pControl2.x; out[at + 29] = s.p2pControl2.y; out[at + 30] = s.p2pControl2.z; out[at + 31] = emitter.gravity;
+  out[at + 32] = emitter.bounceCo; out[at + 33] = emitter.node.flags?.canSplat ? emitter.sizes[0] : 0; out[at + 34] = s.weatherCenter.x; out[at + 35] = s.weatherCenter.y;
   return out;
 }
 
@@ -268,13 +270,19 @@ export class GpuParticleSystem implements ComputeJob {
   private readonly layout: GPUBindGroupLayout;
   private readonly pipeline: GPUComputePipeline;
   readonly quad: Geometry;
+  /** This frame's SimParams, one aligned slot per stepped emitter: uploaded with one write. */
+  private steps: GPUBuffer | null = null;
+  private stepData = new Float32Array(0);
+  private readonly stepStride: number;
+  private readonly stepping: GpuEmitter[] = [];
+  private readonly stepCounts: number[] = [];
 
   constructor(readonly device: GPUDevice, composer: ShaderComposer) {
     const module = device.createShaderModule({ label: 'odyssey-particle-sim', code: composer.compose(odysseyParticleSimSource, {}) });
     this.layout = device.createBindGroupLayout({
       label: 'odyssey-particle-sim',
       entries: [
-        { binding: 0, visibility: ShaderStage.COMPUTE, buffer: { type: 'uniform' } },
+        { binding: 0, visibility: ShaderStage.COMPUTE, buffer: { type: 'uniform', hasDynamicOffset: true, minBindingSize: SIM_FLOATS * 4 } },
         { binding: 1, visibility: ShaderStage.COMPUTE, buffer: { type: 'storage' } },
       ],
     });
@@ -286,13 +294,16 @@ export class GpuParticleSystem implements ComputeJob {
       compute: { module, entryPoint: 'cs_main' },
     });
     this.quad = createParticleQuad();
+    const align = device.limits.minUniformBufferOffsetAlignment;
+    this.stepStride = Math.ceil((SIM_FLOATS * 4) / align) * align;
   }
 
-  createBindGroup(sim: GPUBuffer, particles: GPUBuffer): GPUBindGroup {
+  /** One emitter's particles with a step buffer: bound at the emitter's slot in it. */
+  createBindGroup(steps: GPUBuffer, particles: GPUBuffer): GPUBindGroup {
     return this.device.createBindGroup({
       label: 'odyssey-particle-sim',
       layout: this.layout,
-      entries: [{ binding: 0, resource: { buffer: sim } }, { binding: 1, resource: { buffer: particles } }],
+      entries: [{ binding: 0, resource: { buffer: steps, size: SIM_FLOATS * 4 } }, { binding: 1, resource: { buffer: particles } }],
     });
   }
 
@@ -306,23 +317,47 @@ export class GpuParticleSystem implements ComputeJob {
   disposeAll(): void {
     for (const emitter of [...this.emitters]) emitter.dispose();
     for (const ribbon of [...this.ribbons]) ribbon.dispose();
+    this.steps?.destroy();
+    this.steps = null;
   }
 
   encode(encoder: GPUCommandEncoder, timestampWrites?: (label: string) => GPUComputePassTimestampWrites | undefined): void {
-    let pass: GPUComputePassEncoder | null = null;
+    const { stepping, stepCounts, stepStride } = this;
+    stepping.length = stepCounts.length = 0;
     for (const emitter of this.emitters) {
       const count = emitter.takeStep();
       if (count <= 0) continue;
-      if (!pass) {
-        pass = encoder.beginComputePass({ label: 'odyssey-particles', timestampWrites: timestampWrites?.('particles') });
-        pass.setPipeline(this.pipeline);
-        pass.setBindGroup(1, this.collision.group);
-        pass.setBindGroup(2, this.pointWind.group);
-      }
-      pass.setBindGroup(0, emitter.simGroup);
-      pass.dispatchWorkgroups(Math.ceil(count / WORKGROUP));
+      stepping.push(emitter);
+      stepCounts.push(count);
     }
-    pass?.end();
+    if (stepping.length === 0) return;
+    const steps = this.stepBuffer(stepping.length);
+    const floats = stepStride / 4;
+    for (let i = 0; i < stepping.length; i++) packSimParams(stepping[i].control, this.stepData, i * floats);
+    this.device.queue.writeBuffer(steps, 0, this.stepData, 0, (stepping.length - 1) * floats + SIM_FLOATS);
+    const pass = encoder.beginComputePass({ label: 'odyssey-particles', timestampWrites: timestampWrites?.('particles') });
+    pass.setPipeline(this.pipeline);
+    pass.setBindGroup(1, this.collision.group);
+    pass.setBindGroup(2, this.pointWind.group);
+    for (let i = 0; i < stepping.length; i++) {
+      pass.setBindGroup(0, stepping[i].simGroup(steps), [i * stepStride]);
+      pass.dispatchWorkgroups(Math.ceil(stepCounts[i] / WORKGROUP));
+    }
+    pass.end();
+    // Hold no emitter past its disposal.
+    stepping.length = 0;
+  }
+
+  /** The step buffer, with room for `count` emitters. */
+  private stepBuffer(count: number): GPUBuffer {
+    const bytes = count * this.stepStride;
+    if (this.steps && this.steps.size >= bytes) return this.steps;
+    let size = INITIAL_STEPS * this.stepStride;
+    while (size < bytes) size *= 2;
+    this.steps?.destroy();
+    this.steps = this.device.createBuffer({ label: 'emitter-steps', size, usage: BufferUsage.UNIFORM | BufferUsage.COPY_DST });
+    this.stepData = new Float32Array(size / 4);
+    return this.steps;
   }
 }
 
@@ -351,22 +386,18 @@ export class GpuEmitter implements GpuEmitterHandle {
   /** Punch-through alpha reference, set once the texture loads. */
   private alphaRef = 0;
   private buffer: GPUBuffer;
-  private readonly sim: GPUBuffer;
-  simGroup: GPUBindGroup;
+  /** Its particles bound with the system's step buffer, for the pair it was made for. */
+  private group: { steps: GPUBuffer; particles: GPUBuffer; bound: GPUBindGroup } | null = null;
   private capacity: number;
   private readonly header = new Float32Array(EMITTER_HEADER_FLOATS);
-  private readonly simData = new Float32Array(SIM_FLOATS);
   private pendingCount = 0;
   private ticked = false;
   private objectAlpha = 1;
 
   constructor(private readonly system: GpuParticleSystem, node: OdysseyModelNodeEmitter, textures: GpuTextureCache, pending: Promise<void>[], options: EmitterDrawOptions = {}) {
-    const device = system.device;
     this.control = new OdysseyParticleEmitter(node);
     this.capacity = this.control.capacity;
     this.buffer = this.createBuffer(this.capacity);
-    this.sim = device.createBuffer({ label: `emitter-sim:${node.name}`, size: SIM_FLOATS * 4, usage: BufferUsage.UNIFORM | BufferUsage.COPY_DST });
-    this.simGroup = system.createBindGroup(this.sim, this.buffer);
 
     const chunk = chunkResRef(node);
     const doubleSided = !!node.twoSidedTex || node.renderMode === 'Billboard_to_Local_Z' || node.renderMode === 'Motion_Blur';
@@ -442,6 +473,12 @@ export class GpuEmitter implements GpuEmitterHandle {
     const blast = control.takeBlast();
     if (blast) env.onBlast?.(control.step.position, blast.radius, blast.length);
     if (control.capacity > this.capacity) this.grow(control.capacity);
+    this.pendingCount = control.highWater;
+    const count = control.drawable ? control.highWater : 0;
+    this.mesh.instances!.count = count;
+    for (const pass of this.framePasses) pass.instances!.count = count;
+    // Between bursts nothing steps or draws: the header is packed when something next does.
+    if (control.highWater <= 0) return;
     const queue = this.system.device.queue;
     this.writeRecords(queue);
     this.packHeader();
@@ -450,11 +487,14 @@ export class GpuEmitter implements GpuEmitterHandle {
       this.headerBuffer = this.buffer;
       queue.writeBuffer(this.buffer, 0, this.header);
     }
-    queue.writeBuffer(this.sim, 0, packSimParams(control, this.simData));
-    this.pendingCount = control.highWater;
-    const count = control.drawable ? control.highWater : 0;
-    this.mesh.instances!.count = count;
-    for (const pass of this.framePasses) pass.instances!.count = count;
+  }
+
+  /** Its particles bound with the step buffer `steps`. */
+  simGroup(steps: GPUBuffer): GPUBindGroup {
+    if (this.group === null || this.group.steps !== steps || this.group.particles !== this.buffer) {
+      this.group = { steps, particles: this.buffer, bound: this.system.createBindGroup(steps, this.buffer) };
+    }
+    return this.group.bound;
   }
 
   /** The header as last uploaded, and the buffer it went to: most emitters' stands still. */
@@ -475,7 +515,6 @@ export class GpuEmitter implements GpuEmitterHandle {
   dispose(): void {
     this.system.emitters.delete(this);
     this.buffer.destroy();
-    this.sim.destroy();
   }
 
   /** Write runs of consecutive born slots with one call each. */
@@ -509,7 +548,6 @@ export class GpuEmitter implements GpuEmitterHandle {
     this.buffer.destroy();
     this.buffer = next;
     this.capacity = capacity;
-    this.simGroup = this.system.createBindGroup(this.sim, next);
     this.mesh.instances!.setBuffer(next, capacity);
     for (const pass of this.framePasses) pass.instances!.setBuffer(next, capacity);
   }

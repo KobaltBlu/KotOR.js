@@ -1,12 +1,19 @@
 import { Box3, Sphere, Vector3, type Frustum } from '@math';
 import { Geometry } from '../scene/Geometry';
-import type { Mesh } from '../scene/Mesh';
+import { Material } from '../scene/Material';
+import type { Mesh, MeshTopology } from '../scene/Mesh';
 import { worldBoundingSphere } from './Culling';
 
 /** What a bundle group needs from the renderer to record its draws. */
 export interface BundleRecorder {
   /** Per-mesh draw-state token; a new value means the bundle must be re-recorded. */
   drawToken(mesh: Mesh): object | null;
+  /**
+   * The settings every draw state shares (target formats, shadows): while it
+   * and the meshes stand, so do their tokens. Without it, every token is
+   * asked for every frame.
+   */
+  drawFormat?(): string;
   /** Material storage slot, staging data changes. */
   materialIndex(mesh: Mesh): number;
   /** Keep the mesh's geometry buffers current (in-place data edits). */
@@ -35,10 +42,22 @@ interface VariantBundle {
   recordedWith: unknown[];
 }
 
+/** What a mesh was last found to be drawn from. */
+interface SyncedMesh {
+  mesh: Mesh;
+  staticVersion: number;
+  material: Material;
+  geometry: Geometry;
+  topology: MeshTopology;
+  overlay: boolean;
+}
+
 interface BundleGroup {
   key: string | number;
   meshes: Mesh[];
   staticVersions: number[];
+  /** The meshes as the last full pass of sync() saw them. */
+  synced: SyncedMesh[];
   tokens: (object | null)[];
   firstObject: number;
   bundle: GPURenderBundle | null;
@@ -61,7 +80,7 @@ const _max = new Vector3();
  * Render bundles for static opaque meshes, one per `mesh.bundleGroup` (e.g.
  * per VIS room). Static meshes own a persistent prefix of the ObjectData
  * buffer written only when the static set changes, so a frame with no static
- * changes costs one compare per mesh plus one executeBundles call.
+ * changes costs a few compares per mesh plus one executeBundles call.
  *
  * Membership changes reassign the whole prefix and re-record every bundle;
  * static sets are expected to change only at load time.
@@ -79,32 +98,62 @@ export class StaticBundles {
   pendingDraws = 0;
   private recordedWith: unknown[] = [];
   private geometryChanges = -1;
+  private materialChanges = -1;
+  private materialDataChanges = -1;
+  /** drawFormat() as of the last full pass; null while one must follow (new groups, a mesh that can't be drawn). */
+  private syncedFormat: string | null = null;
 
   /**
    * Bring groups in line with this frame's static meshes. Returns true if the
    * static prefix was reassigned (the caller must upload it).
    */
   sync(lists: ReadonlyMap<string | number, readonly Mesh[]>, recorder: BundleRecorder): boolean {
+    const format = recorder.drawFormat?.() ?? null;
+    if (format !== null && format === this.syncedFormat && this.geometryChanges === Geometry.bundledChanges && this.materialChanges === Material.bundledChanges && this.holds(lists)) {
+      if (this.materialDataChanges !== Material.bundledDataChanges) {
+        this.materialDataChanges = Material.bundledDataChanges;
+        for (const group of this.groups.values()) for (const mesh of group.meshes) recorder.materialIndex(mesh);
+      }
+      return false;
+    }
+    this.geometryChanges = Geometry.bundledChanges;
+    this.materialChanges = Material.bundledChanges;
+    this.materialDataChanges = Material.bundledDataChanges;
     let changed = lists.size !== this.groups.size;
-    // While no geometry changed since the last sync, every one drawn as it was recorded is still uploaded.
-    const geometryStands = this.geometryChanges === Geometry.changes;
-    this.geometryChanges = Geometry.changes;
+    let drawable = true;
     for (const [key, meshes] of lists) {
       const group = this.groups.get(key);
       if (!group || group.meshes.length !== meshes.length) { changed = true; continue; }
       for (let i = 0; i < meshes.length; i++) {
         const mesh = meshes[i];
         recorder.materialIndex(mesh);
-        if (!geometryStands) recorder.touchGeometry(mesh);
+        recorder.touchGeometry(mesh);
         if (group.meshes[i] !== mesh || group.staticVersions[i] !== mesh.staticVersion) { changed = true; continue; }
-        if (group.tokens[i] !== recorder.drawToken(mesh)) {
-          if (geometryStands) recorder.touchGeometry(mesh);
-          group.dirty = true;
-        }
+        const token = recorder.drawToken(mesh);
+        if (token === null) drawable = false;
+        if (group.tokens[i] !== token) group.dirty = true;
+        group.synced[i] = syncedMesh(mesh);
       }
     }
+    // A mesh that can't be drawn is tried again every frame, and so are new groups once.
+    this.syncedFormat = !changed && drawable ? format : null;
     if (!changed) return false;
     this.rebuild(lists, recorder);
+    return true;
+  }
+
+  /** Whether the lists hold the meshes of the last full pass, each drawn from what it was. */
+  private holds(lists: ReadonlyMap<string | number, readonly Mesh[]>): boolean {
+    if (lists.size !== this.groups.size) return false;
+    for (const [key, meshes] of lists) {
+      const synced = this.groups.get(key)?.synced;
+      if (!synced || synced.length !== meshes.length) return false;
+      for (let i = 0; i < meshes.length; i++) {
+        const mesh = meshes[i], was = synced[i];
+        if (was.mesh !== mesh || was.staticVersion !== mesh.staticVersion || was.material !== mesh.material || was.geometry !== mesh.geometry
+          || was.topology !== mesh.topology || was.overlay !== mesh.overlay) return false;
+      }
+    }
     return true;
   }
 
@@ -205,6 +254,7 @@ export class StaticBundles {
 
   clear(): void {
     this.groups.clear();
+    this.syncedFormat = null;
     this.staticCount = 0;
     this.prefixVersion++;
   }
@@ -218,6 +268,7 @@ export class StaticBundles {
         key,
         meshes: [...meshes],
         staticVersions: meshes.map((m) => m.staticVersion),
+        synced: [],
         tokens: [],
         firstObject: next,
         bundle: null,
@@ -246,4 +297,11 @@ export class StaticBundles {
     this.staticCount = next;
     this.prefixVersion++;
   }
+}
+
+/** Note what a mesh is drawn from; changes to it count from here on. */
+function syncedMesh(mesh: Mesh): SyncedMesh {
+  const { staticVersion, material, geometry, topology, overlay } = mesh;
+  material.bundled = geometry.bundled = true;
+  return { mesh, staticVersion, material, geometry, topology, overlay };
 }
