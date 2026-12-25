@@ -1,3 +1,4 @@
+import { isMissingPathError } from "@core/filesystem/GameFileSystem";
 import { EditorFile } from "@apps/forge/EditorFile";
 import { ForgeState } from "@apps/forge/states/ForgeState";
 import { TabProjectExplorerState } from "@apps/forge/states/tabs";
@@ -211,7 +212,7 @@ export class ProjectFileSystem {
         }
         fs.stat(path.join(this.rootDirectoryPath, dirOrFilePath), (err, stats) => {
           if(err){
-            if(err.code !== 'ENOENT') console.error(dirOrFilePath, err);
+            if(!isMissingPathError(err)) console.error(dirOrFilePath, err);
             resolve(false);
             return;
           }

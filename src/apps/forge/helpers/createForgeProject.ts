@@ -6,6 +6,7 @@
  * @license {@link https://www.gnu.org/licenses/gpl-3.0.txt|GPLv3}
  */
 
+import { isMissingPathError } from "@core/filesystem/GameFileSystem";
 import * as fs from "fs";
 import * as path from "path";
 import { Project } from "@apps/forge/Project";
@@ -62,7 +63,7 @@ async function holdsProject(options: CreateForgeProjectOptions): Promise<boolean
   return new Promise<boolean>((resolve, reject) => {
     fs.stat(path.join(root, SETTINGS_FILE), (err) => {
       if (!err) resolve(true);
-      else if (err.code === "ENOENT" || err.code === "ENOTDIR") resolve(false);
+      else if (isMissingPathError(err)) resolve(false);
       else reject(err);
     });
   });

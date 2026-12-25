@@ -10,6 +10,11 @@ const unlink = jest.fn(async (_path: string) => true);
 let stored: any[] = [];
 let imported: any = { ok: true };
 
+let stat: any;
+jest.mock('fs', () => {
+  const real = jest.requireActual<typeof nodeFs>('fs');
+  return { ...real, stat: (file: string, done: any) => (stat ?? real.stat)(file, done) };
+});
 jest.mock('@apps/forge/Project', () => ({
   Project: class {
     static closeCurrent = closeCurrent;
@@ -109,4 +114,15 @@ test('a failed import can be tried again in the same folder', async () => {
   const result = await createForgeProjectFromModule({ ...local({ handle: folder() }), buffer: new Uint8Array(1), filename: 'a.mod' });
   expect(result.reason).toBe('bad archive');
   expect(unlink).toHaveBeenCalledWith(HELD);
+});
+
+test('an empty folder becomes a project when the desktop app gives errors without a code', async () => {
+  stat = jest.fn((file: string, done: any) => done(new Error(`ENOENT: no such file or directory, stat '${file}'`)));
+  try{
+    await createForgeProject(local({ path: 'C:\\mods\\new' }));
+    expect(stat).toHaveBeenCalled();
+    expect(root.rootDirectoryPath).toBe('C:\\mods\\new');
+  }finally{
+    stat = undefined;
+  }
 });

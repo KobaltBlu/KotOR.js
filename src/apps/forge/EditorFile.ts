@@ -1,3 +1,4 @@
+import { isMissingPathError } from "@core/filesystem/GameFileSystem";
 import { isPickedFile } from "@apps/forge/helpers/browserFiles";
 import * as fs from "fs";
 import { ForgeState } from "@apps/forge/states/ForgeState";
@@ -932,7 +933,7 @@ export class EditorFile extends EventListenerModel {
                   }
                   fs.readFile(this.path2, (err, buffer2) => {
                     // A model can come without its MDX. One that is there but unreadable must not be saved over.
-                    if(err && err.code !== 'ENOENT'){
+                    if(err && !isMissingPathError(err)){
                       reject(err);
                       return;
                     }

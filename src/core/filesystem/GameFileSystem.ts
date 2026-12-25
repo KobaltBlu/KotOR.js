@@ -20,9 +20,13 @@ export type GameFolderPick =
  * false for it without logging. Other failures are still reported.
  */
 export function isMissingPathError(e: unknown): boolean {
-  const err = e as { name?: string; code?: string } | null;
-  return err?.name === 'NotFoundError' || err?.name === 'TypeMismatchError' ||
-    err?.code === 'ENOENT' || err?.code === 'ENOTDIR';
+  const err = e as { name?: string; code?: string; message?: string } | null;
+  if(err?.name === 'NotFoundError' || err?.name === 'TypeMismatchError'){
+    return true;
+  }
+  // Errors that reach the page from Electron keep their message but not their code.
+  const code = err?.code ?? /^(?:Error: )?(E[A-Z]+):/.exec(err?.message ?? '')?.[1];
+  return code === 'ENOENT' || code === 'ENOTDIR';
 }
 
 /** The error `open` throws for a file that is not there. */

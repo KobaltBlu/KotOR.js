@@ -144,7 +144,7 @@ const commonResolve = {
   },
   extensions: ['.tsx', '.ts', '.js'],
   fallback: {
-    "path": require.resolve("path-browserify"),
+    "path": path.resolve(ROOT, 'webpack/shims/path.js'),
   }
 };
 
