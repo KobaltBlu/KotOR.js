@@ -1,0 +1,163 @@
+import { Connection } from "@engine/multiplayer/session/Connection";
+import type { GameIdentity } from "@engine/multiplayer/session/HostSession";
+import { RefusalReason } from "@engine/multiplayer/session/RefusalReason";
+import { SnapshotReceiver } from "@engine/multiplayer/session/SnapshotTransfer";
+import type { Transport } from "@engine/multiplayer/transport/Transport";
+import { MessageKind } from "@engine/multiplayer/wire/MessageKind";
+import { clipText, MAX_CHAT_BYTES, MAX_NAME_BYTES } from "@engine/multiplayer/wire/messages";
+import type { LobbyBody, MessageBody, PlayerEntry } from "@engine/multiplayer/wire/messages";
+
+export interface GuestEvents {
+  welcomed?(): void;
+  refused?(reason: RefusalReason, detail: string): void;
+  lobbyChanged?(lobby: LobbyBody): void;
+  chat?(playerId: number, text: string): void;
+  snapshotProgress?(progress: number): void;
+  /** Load this, then call `snapshotLoaded`. */
+  snapshot?(snapshotId: number, data: Uint8Array): void;
+  world?(message: MessageBody<MessageKind.World>): void;
+  worldEvent?(message: MessageBody<MessageKind.WorldEvent>): void;
+  moveResult?(message: MessageBody<MessageKind.MoveResult>): void;
+  commandRefused?(message: MessageBody<MessageKind.CommandRefused>): void;
+  pause?(paused: boolean, playerId: number): void;
+  closed?(reason: string): void;
+}
+
+/** A guest's side: greets the host, follows the lobby and receives snapshots. */
+export class GuestSession {
+  playerId = -1;
+  rejoinToken = '';
+  lobby?: LobbyBody;
+  /** The snapshot loaded and being played in; 0 while joining or loading. */
+  loadedSnapshot = 0;
+
+  readonly connection: Connection;
+  #receiver = new SnapshotReceiver();
+  #incoming = 0;
+  #nextCommand = 1;
+
+  constructor(
+    transport: Transport,
+    identity: GameIdentity,
+    playerName: string,
+    readonly events: GuestEvents = {},
+    rejoinToken = '',
+    now?: () => number,
+  ){
+    this.connection = new Connection(transport, now);
+    this.connection.onMessage = (kind, body) => this.#fromHost(kind, body);
+    this.connection.onClose = (reason) => {
+      this.loadedSnapshot = 0;
+      this.events.closed?.(reason);
+    };
+    this.connection.send(MessageKind.Hello, { ...identity, playerName: clipText(playerName, MAX_NAME_BYTES), rejoinToken });
+  }
+
+  get self(): PlayerEntry | undefined {
+    return this.lobby?.players.find((p) => p.id === this.playerId);
+  }
+
+  setReady(ready: boolean): void {
+    this.connection.send(MessageKind.SetReady, { ready });
+  }
+
+  chat(text: string): void {
+    const clipped = clipText(text.trim(), MAX_CHAT_BYTES);
+    if(clipped) this.connection.send(MessageKind.Chat, { playerId: this.playerId, text: clipped });
+  }
+
+  snapshotLoaded(snapshotId: number): void {
+    // A newer one started arriving while this one loaded.
+    if(snapshotId !== this.#incoming) return;
+    this.loadedSnapshot = snapshotId;
+    this.connection.send(MessageKind.SnapshotLoaded, { transferId: snapshotId });
+  }
+
+  move(move: Omit<MessageBody<MessageKind.Move>, 'snapshotId'>): void {
+    if(this.loadedSnapshot) this.connection.send(MessageKind.Move, { snapshotId: this.loadedSnapshot, ...move });
+  }
+
+  command(type: number, body: Uint8Array): number {
+    const commandId = this.#nextCommand++;
+    if(this.loadedSnapshot) this.connection.send(MessageKind.Command, { snapshotId: this.loadedSnapshot, commandId, type, body });
+    return commandId;
+  }
+
+  requestPause(paused: boolean): void {
+    this.connection.send(MessageKind.PauseRequest, { paused });
+  }
+
+  #fromHost(kind: MessageKind, body: unknown): void {
+    switch(kind){
+      case MessageKind.Welcome: {
+        const welcome = body as MessageBody<MessageKind.Welcome>;
+        this.playerId = welcome.playerId;
+        this.rejoinToken = welcome.rejoinToken;
+        this.events.welcomed?.();
+        return;
+      }
+      case MessageKind.Refused: {
+        const refused = body as MessageBody<MessageKind.Refused>;
+        this.events.refused?.(refused.reason, refused.detail);
+        return;
+      }
+      case MessageKind.Lobby:
+        this.lobby = body as LobbyBody;
+        this.events.lobbyChanged?.(this.lobby);
+        return;
+      case MessageKind.Chat: {
+        const chat = body as MessageBody<MessageKind.Chat>;
+        this.events.chat?.(chat.playerId, chat.text);
+        return;
+      }
+      case MessageKind.SnapshotStart: {
+        const start = body as MessageBody<MessageKind.SnapshotStart>;
+        this.loadedSnapshot = 0;
+        this.#incoming = start.transferId;
+        this.#receiver.start(start);
+        this.events.snapshotProgress?.(0);
+        return;
+      }
+      case MessageKind.SnapshotChunk: {
+        const chunk = body as MessageBody<MessageKind.SnapshotChunk>;
+        const whole = this.#receiver.chunk(chunk);
+        this.events.snapshotProgress?.(whole ? 1 : this.#receiver.progress);
+        if(whole) this.events.snapshot?.(chunk.transferId, whole);
+        return;
+      }
+      case MessageKind.World: {
+        const world = body as MessageBody<MessageKind.World>;
+        if(world.snapshotId === this.loadedSnapshot) this.events.world?.(world);
+        return;
+      }
+      case MessageKind.WorldEvent: {
+        const event = body as MessageBody<MessageKind.WorldEvent>;
+        if(event.snapshotId === this.loadedSnapshot) this.events.worldEvent?.(event);
+        return;
+      }
+      case MessageKind.MoveResult: {
+        const result = body as MessageBody<MessageKind.MoveResult>;
+        if(result.snapshotId === this.loadedSnapshot) this.events.moveResult?.(result);
+        return;
+      }
+      case MessageKind.CommandRefused:
+        this.events.commandRefused?.(body as MessageBody<MessageKind.CommandRefused>);
+        return;
+      case MessageKind.Pause: {
+        const pause = body as MessageBody<MessageKind.Pause>;
+        this.events.pause?.(pause.paused, pause.playerId);
+        return;
+      }
+      default:
+        this.connection.close('Unexpected message');
+    }
+  }
+
+  update(): void {
+    this.connection.update();
+  }
+
+  close(reason = 'Left the game'): void {
+    this.connection.close(reason);
+  }
+}

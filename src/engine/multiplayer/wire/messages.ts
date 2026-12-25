@@ -1,0 +1,89 @@
+import { bool, bytes, f32, list, struct, text, u16, u32, u8 } from "@engine/multiplayer/wire/codec";
+import type { Codec, CodecValue } from "@engine/multiplayer/wire/codec";
+import { ByteReader } from "@engine/multiplayer/wire/ByteReader";
+import { ByteWriter } from "@engine/multiplayer/wire/ByteWriter";
+import { MessageKind } from "@engine/multiplayer/wire/MessageKind";
+import { ProtocolError } from "@engine/multiplayer/wire/ProtocolError";
+
+export const MAX_NAME_BYTES = 64;
+export const MAX_CHAT_BYTES = 512;
+
+const player = struct({
+  id: u8,
+  name: text(MAX_NAME_BYTES),
+  isHost: bool,
+  ready: bool,
+  connected: bool,
+  /** Object id of the party member this player controls; 0 when none is assigned. */
+  creatureId: u32,
+});
+
+/** The body layout of every message kind. */
+export const MESSAGE_CODECS = {
+  [MessageKind.Hello]: struct({
+    gameKey: text(16),
+    appVersion: text(64),
+    contentId: text(128),
+    playerName: text(MAX_NAME_BYTES),
+    /** From an earlier Welcome, to take the same place again after a dropped link. */
+    rejoinToken: text(64),
+  }),
+  [MessageKind.Welcome]: struct({ playerId: u8, rejoinToken: text(64) }),
+  [MessageKind.Refused]: struct({ reason: u8, detail: text(256) }),
+  [MessageKind.Lobby]: struct({ started: bool, guestsMayPause: bool, players: list(player, 16) }),
+  [MessageKind.SetReady]: struct({ ready: bool }),
+  [MessageKind.Chat]: struct({ playerId: u8, text: text(MAX_CHAT_BYTES) }),
+  [MessageKind.SnapshotStart]: struct({ transferId: u32, totalBytes: u32, checksum: u32 }),
+  [MessageKind.SnapshotChunk]: struct({ transferId: u32, offset: u32, data: bytes }),
+  [MessageKind.SnapshotLoaded]: struct({ transferId: u32 }),
+  [MessageKind.World]: struct({ snapshotId: u32, time: f32, records: bytes }),
+  [MessageKind.Move]: struct({
+    snapshotId: u32,
+    input: u32,
+    forward: f32,
+    right: f32,
+    cameraFacing: f32,
+    walking: bool,
+    x: f32,
+    y: f32,
+    z: f32,
+  }),
+  [MessageKind.MoveResult]: struct({ snapshotId: u32, input: u32, corrected: bool, x: f32, y: f32, z: f32, facing: f32 }),
+  [MessageKind.Command]: struct({ snapshotId: u32, commandId: u32, type: u16, body: bytes }),
+  [MessageKind.CommandRefused]: struct({ commandId: u32, reason: text(256) }),
+  [MessageKind.PauseRequest]: struct({ paused: bool }),
+  [MessageKind.Pause]: struct({ paused: bool, playerId: u8 }),
+  [MessageKind.WorldEvent]: struct({ snapshotId: u32, type: u16, body: bytes }),
+  [MessageKind.Ping]: struct({ stamp: u32 }),
+  [MessageKind.Pong]: struct({ stamp: u32 }),
+  [MessageKind.Bye]: struct({ reason: text(256) }),
+} satisfies Record<MessageKind, Codec<any>>;
+
+export type MessageBody<K extends MessageKind> = CodecValue<(typeof MESSAGE_CODECS)[K]>;
+export type PlayerEntry = CodecValue<typeof player>;
+export type LobbyBody = MessageBody<MessageKind.Lobby>;
+
+export function encodeBody<K extends MessageKind>(kind: K, body: MessageBody<K>): Uint8Array {
+  const writer = new ByteWriter();
+  (MESSAGE_CODECS[kind] as Codec<MessageBody<K>>).write(writer, body);
+  return writer.finish();
+}
+
+export function decodeBody<K extends MessageKind>(kind: K, body: Uint8Array): MessageBody<K> {
+  const codec = MESSAGE_CODECS[kind] as Codec<MessageBody<K>> | undefined;
+  if(!codec) throw new ProtocolError(`Unknown message kind ${kind}`);
+  return codec.read(new ByteReader(body));
+}
+
+/** Cuts text to a byte limit without splitting a character. */
+export function clipText(value: string, maxBytes: number): string {
+  const encoder = new TextEncoder();
+  let clipped = '';
+  let used = 0;
+  for(const char of value){
+    used += encoder.encode(char).length;
+    if(used > maxBytes) break;
+    clipped += char;
+  }
+  return clipped;
+}

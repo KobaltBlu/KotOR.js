@@ -1,0 +1,23 @@
+/** What a message is. Numbers are part of the protocol: never reuse or renumber one. */
+export enum MessageKind {
+  Hello = 1,
+  Welcome = 2,
+  Refused = 3,
+  Lobby = 4,
+  SetReady = 5,
+  Chat = 6,
+  SnapshotStart = 7,
+  SnapshotChunk = 8,
+  SnapshotLoaded = 9,
+  World = 10,
+  Move = 11,
+  MoveResult = 12,
+  Command = 13,
+  CommandRefused = 14,
+  PauseRequest = 15,
+  Pause = 16,
+  WorldEvent = 17,
+  Ping = 18,
+  Pong = 19,
+  Bye = 20,
+}

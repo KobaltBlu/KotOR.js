@@ -1,0 +1,315 @@
+import { Connection } from "@engine/multiplayer/session/Connection";
+import { RefusalReason } from "@engine/multiplayer/session/RefusalReason";
+import { SnapshotSender } from "@engine/multiplayer/session/SnapshotTransfer";
+import type { Transport } from "@engine/multiplayer/transport/Transport";
+import { MessageKind } from "@engine/multiplayer/wire/MessageKind";
+import { clipText, MAX_CHAT_BYTES, MAX_NAME_BYTES } from "@engine/multiplayer/wire/messages";
+import type { MessageBody, PlayerEntry } from "@engine/multiplayer/wire/messages";
+
+export interface GameIdentity {
+  gameKey: string;
+  appVersion: string;
+  /** Same for two installs only when their game data and mods match. */
+  contentId: string;
+}
+
+export const HOST_PLAYER_ID = 0;
+/** The party holds three, one of them the host's. */
+export const MAX_GUESTS = 2;
+const CHAT_PER_WINDOW = 8;
+const CHAT_WINDOW_MS = 5000;
+
+/** Someone who asked to join and waits for the host's answer. */
+export interface JoinRequest {
+  id: number;
+  name: string;
+  approve(): void;
+  decline(): void;
+}
+
+export interface Guest {
+  id: number;
+  name: string;
+  ready: boolean;
+  creatureId: number;
+  rejoinToken: string;
+  connection?: Connection;
+  sender?: SnapshotSender;
+  /** The snapshot this guest has loaded and is playing in; 0 while joining or loading. */
+  loadedSnapshot: number;
+  chatTimes: number[];
+}
+
+export interface HostEvents {
+  joinRequest?(request: JoinRequest): void;
+  joinRequestGone?(id: number): void;
+  lobbyChanged?(): void;
+  chat?(playerId: number, text: string): void;
+  guestJoined?(guest: Guest): void;
+  guestLoaded?(guest: Guest): void;
+  /** The link dropped. The place stays reserved until the guest is removed. */
+  guestLeft?(guest: Guest, reason: string): void;
+  guestRemoved?(guest: Guest): void;
+  move?(guest: Guest, move: MessageBody<MessageKind.Move>): void;
+  command?(guest: Guest, command: MessageBody<MessageKind.Command>): void;
+  pauseRequest?(guest: Guest, paused: boolean): void;
+}
+
+function randomToken(): string {
+  return [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+/** The host's side: who is in, who may join, and which snapshot each guest has. */
+export class HostSession {
+  guests: Guest[] = [];
+  hostCreatureId = 0;
+  hostReady = true;
+  started = false;
+  guestsMayPause = true;
+  /** Raised for each snapshot, so messages about an earlier area are told apart. */
+  snapshotId = 0;
+
+  #requests = new Map<number, { connection: Connection; name: string }>();
+  #greeting = new Set<Connection>();
+  #nextRequest = 1;
+  #closed = false;
+
+  constructor(
+    readonly identity: GameIdentity,
+    public hostName: string,
+    readonly events: HostEvents = {},
+    private now: () => number = () => performance.now(),
+  ){
+    this.hostName = clipText(hostName, MAX_NAME_BYTES);
+  }
+
+  get pendingRequests(): number[] {
+    return [...this.#requests.keys()];
+  }
+
+  players(): PlayerEntry[] {
+    return [
+      { id: HOST_PLAYER_ID, name: this.hostName, isHost: true, ready: this.hostReady, connected: true, creatureId: this.hostCreatureId },
+      ...this.guests.map((g) => ({
+        id: g.id, name: g.name, isHost: false, ready: g.ready, connected: !!g.connection, creatureId: g.creatureId,
+      })),
+    ];
+  }
+
+  /** Takes a new link. Nothing but a Hello is listened to until the host lets the player in. */
+  accept(transport: Transport): void {
+    const connection = new Connection(transport, this.now);
+    if(this.#closed){
+      connection.close('The game has ended');
+      return;
+    }
+    this.#greeting.add(connection);
+    connection.onClose = () => this.#greeting.delete(connection);
+    connection.onMessage = (kind, body) => {
+      this.#greeting.delete(connection);
+      if(kind !== MessageKind.Hello){
+        connection.close('Expected a greeting');
+        return;
+      }
+      this.#hello(connection, body as MessageBody<MessageKind.Hello>);
+    };
+  }
+
+  #refuse(connection: Connection, reason: RefusalReason, detail = ''): void {
+    connection.send(MessageKind.Refused, { reason, detail: clipText(detail, 256) });
+    connection.close('Refused');
+  }
+
+  #hello(connection: Connection, hello: MessageBody<MessageKind.Hello>): void {
+    connection.onMessage = undefined;
+    if(hello.gameKey !== this.identity.gameKey){
+      return this.#refuse(connection, RefusalReason.WrongGame, this.identity.gameKey);
+    }
+    if(hello.appVersion !== this.identity.appVersion){
+      return this.#refuse(connection, RefusalReason.WrongVersion, this.identity.appVersion);
+    }
+    if(hello.contentId !== this.identity.contentId){
+      return this.#refuse(connection, RefusalReason.WrongContent);
+    }
+
+    // Already let in once: the token stands in for the host's approval.
+    const returning = hello.rejoinToken ? this.guests.find((g) => g.rejoinToken === hello.rejoinToken) : undefined;
+    if(returning){
+      // The old link may not have noticed yet that it is dead.
+      const old = returning.connection;
+      returning.connection = undefined;
+      old?.close('Joined again from elsewhere');
+      this.#attach(returning, connection);
+      return;
+    }
+    if(this.guests.length >= MAX_GUESTS){
+      return this.#refuse(connection, RefusalReason.Full);
+    }
+
+    const id = this.#nextRequest++;
+    const name = hello.playerName.trim() || 'Player';
+    this.#requests.set(id, { connection, name });
+    connection.onClose = () => this.#dropRequest(id);
+    this.events.joinRequest?.({
+      id, name,
+      approve: () => this.approve(id),
+      decline: () => this.decline(id),
+    });
+  }
+
+  #dropRequest(id: number): void {
+    if(this.#requests.delete(id)) this.events.joinRequestGone?.(id);
+  }
+
+  approve(id: number): void {
+    const request = this.#requests.get(id);
+    if(!request) return;
+    this.#dropRequest(id);
+    if(this.guests.length >= MAX_GUESTS){
+      return this.#refuse(request.connection, RefusalReason.Full);
+    }
+    let playerId = HOST_PLAYER_ID + 1;
+    while(this.guests.some((g) => g.id === playerId)) playerId++;
+    const guest: Guest = {
+      id: playerId, name: request.name, ready: false, creatureId: 0,
+      rejoinToken: randomToken(), loadedSnapshot: 0, chatTimes: [],
+    };
+    this.guests.push(guest);
+    this.#attach(guest, request.connection);
+  }
+
+  decline(id: number): void {
+    const request = this.#requests.get(id);
+    if(!request) return;
+    this.#dropRequest(id);
+    this.#refuse(request.connection, RefusalReason.Declined);
+  }
+
+  #attach(guest: Guest, connection: Connection): void {
+    guest.connection = connection;
+    guest.loadedSnapshot = 0;
+    guest.sender = undefined;
+    connection.onMessage = (kind, body) => this.#fromGuest(guest, kind, body);
+    connection.onClose = (reason) => {
+      if(guest.connection !== connection) return;
+      guest.connection = undefined;
+      guest.sender = undefined;
+      guest.loadedSnapshot = 0;
+      this.events.guestLeft?.(guest, reason);
+      this.sendLobby();
+    };
+    connection.send(MessageKind.Welcome, { playerId: guest.id, rejoinToken: guest.rejoinToken });
+    this.events.guestJoined?.(guest);
+    this.sendLobby();
+  }
+
+  /** Takes a guest out for good; the rejoin token stops working. */
+  remove(playerId: number): void {
+    const guest = this.guests.find((g) => g.id === playerId);
+    if(!guest) return;
+    this.guests.splice(this.guests.indexOf(guest), 1);
+    const connection = guest.connection;
+    guest.connection = undefined;
+    if(connection) this.#refuse(connection, RefusalReason.Removed);
+    this.events.guestRemoved?.(guest);
+    this.sendLobby();
+  }
+
+  assign(playerId: number, creatureId: number): void {
+    const guest = this.guests.find((g) => g.id === playerId);
+    if(!guest || guest.creatureId === creatureId) return;
+    guest.creatureId = creatureId;
+    this.sendLobby();
+  }
+
+  sendLobby(): void {
+    const lobby = { started: this.started, guestsMayPause: this.guestsMayPause, players: this.players() };
+    for(const guest of this.guests) guest.connection?.send(MessageKind.Lobby, lobby);
+    this.events.lobbyChanged?.();
+  }
+
+  chat(text: string, playerId = HOST_PLAYER_ID): void {
+    const clipped = clipText(text.trim(), MAX_CHAT_BYTES);
+    if(!clipped) return;
+    for(const guest of this.guests) guest.connection?.send(MessageKind.Chat, { playerId, text: clipped });
+    this.events.chat?.(playerId, clipped);
+  }
+
+  /** Starts a new snapshot id. Guests stop receiving the world until they have loaded it. */
+  beginSnapshot(): number {
+    this.snapshotId++;
+    for(const guest of this.guests){
+      guest.loadedSnapshot = 0;
+      guest.sender = undefined;
+    }
+    return this.snapshotId;
+  }
+
+  sendSnapshot(guest: Guest, data: Uint8Array): void {
+    if(!guest.connection) return;
+    guest.loadedSnapshot = 0;
+    guest.sender = new SnapshotSender(guest.connection, this.snapshotId, data);
+  }
+
+  /** Guests that are in the current area and following it. */
+  playing(): Guest[] {
+    return this.guests.filter((g) => g.connection && g.loadedSnapshot === this.snapshotId && this.snapshotId > 0);
+  }
+
+  #fromGuest(guest: Guest, kind: MessageKind, body: unknown): void {
+    switch(kind){
+      case MessageKind.SetReady:
+        guest.ready = (body as MessageBody<MessageKind.SetReady>).ready;
+        this.sendLobby();
+        return;
+      case MessageKind.Chat: {
+        const now = this.now();
+        guest.chatTimes = guest.chatTimes.filter((t) => now - t < CHAT_WINDOW_MS);
+        if(guest.chatTimes.length >= CHAT_PER_WINDOW) return;
+        guest.chatTimes.push(now);
+        // The sender is who the link belongs to, whatever id the message carries.
+        this.chat((body as MessageBody<MessageKind.Chat>).text, guest.id);
+        return;
+      }
+      case MessageKind.SnapshotLoaded:
+        if((body as MessageBody<MessageKind.SnapshotLoaded>).transferId !== this.snapshotId || !guest.sender?.done) return;
+        guest.sender = undefined;
+        guest.loadedSnapshot = this.snapshotId;
+        this.events.guestLoaded?.(guest);
+        return;
+      case MessageKind.PauseRequest:
+        if(this.guestsMayPause) this.events.pauseRequest?.(guest, (body as MessageBody<MessageKind.PauseRequest>).paused);
+        return;
+      case MessageKind.Move: {
+        const move = body as MessageBody<MessageKind.Move>;
+        if(guest.loadedSnapshot && move.snapshotId === guest.loadedSnapshot) this.events.move?.(guest, move);
+        return;
+      }
+      case MessageKind.Command: {
+        const command = body as MessageBody<MessageKind.Command>;
+        if(guest.loadedSnapshot && command.snapshotId === guest.loadedSnapshot) this.events.command?.(guest, command);
+        return;
+      }
+      default:
+        // Only a host may send the rest.
+        guest.connection?.close('Unexpected message');
+    }
+  }
+
+  update(): void {
+    for(const connection of [...this.#greeting]) connection.update();
+    for(const { connection } of [...this.#requests.values()]) connection.update();
+    for(const guest of [...this.guests]){
+      guest.connection?.update();
+      if(guest.connection && guest.sender && !guest.sender.done) guest.sender.pump();
+    }
+  }
+
+  close(reason = 'The host ended the game'): void {
+    if(this.#closed) return;
+    this.#closed = true;
+    for(const connection of [...this.#greeting]) connection.close(reason);
+    for(const { connection } of [...this.#requests.values()]) connection.close(reason);
+    for(const guest of this.guests) guest.connection?.close(reason);
+  }
+}

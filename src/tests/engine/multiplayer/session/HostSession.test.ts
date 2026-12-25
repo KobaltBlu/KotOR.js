@@ -1,0 +1,226 @@
+import { afterEach, describe, expect, it, jest } from '@jest/globals';
+import { TIMEOUT_MS } from '@engine/multiplayer/session/Connection';
+import { GuestSession } from '@engine/multiplayer/session/GuestSession';
+import type { GuestEvents } from '@engine/multiplayer/session/GuestSession';
+import { HostSession } from '@engine/multiplayer/session/HostSession';
+import type { HostEvents, JoinRequest } from '@engine/multiplayer/session/HostSession';
+import { RefusalReason } from '@engine/multiplayer/session/RefusalReason';
+import { MemoryTransport } from '@engine/multiplayer/transport/MemoryTransport';
+import { sealEnvelope } from '@engine/multiplayer/wire/envelope';
+import { MessageKind } from '@engine/multiplayer/wire/MessageKind';
+import { encodeBody } from '@engine/multiplayer/wire/messages';
+
+const IDENTITY = { gameKey: 'KOTOR', appVersion: '1.0.0', contentId: 'abc' };
+const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+function setup(events: HostEvents = {}){
+  const clock = { now: 0 };
+  const requests: JoinRequest[] = [];
+  const host = new HostSession(IDENTITY, 'Bastila', { joinRequest: (r) => requests.push(r), ...events }, () => clock.now);
+  const join = (guestEvents: GuestEvents = {}, options: { identity?: typeof IDENTITY; token?: string; name?: string } = {}) => {
+    const [hostEnd, guestEnd] = MemoryTransport.pair();
+    host.accept(hostEnd);
+    const guest = new GuestSession(guestEnd, options.identity ?? IDENTITY, options.name ?? 'Carth', guestEvents, options.token, () => clock.now);
+    return { guest, guestEnd };
+  };
+  const admit = async (guestEvents: GuestEvents = {}) => {
+    const joined = join(guestEvents);
+    await settle();
+    requests.shift()!.approve();
+    await settle();
+    return joined;
+  };
+  return { clock, host, requests, join, admit };
+}
+
+afterEach(() => jest.restoreAllMocks());
+
+describe('joining', () => {
+  it('lets a player in only once the host approves', async () => {
+    const { host, requests, join } = setup();
+    const { guest } = join();
+    await settle();
+    expect(host.guests).toHaveLength(0);
+    expect(guest.playerId).toBe(-1);
+    expect(requests[0].name).toBe('Carth');
+    requests[0].approve();
+    await settle();
+    expect(guest.playerId).toBe(1);
+    expect(guest.lobby!.players.map((p) => [p.name, p.isHost, p.connected])).toEqual([['Bastila', true, true], ['Carth', false, true]]);
+  });
+
+  it.each([
+    [{ ...IDENTITY, gameKey: 'TSL' }, RefusalReason.WrongGame],
+    [{ ...IDENTITY, appVersion: '0.9.0' }, RefusalReason.WrongVersion],
+    [{ ...IDENTITY, contentId: 'modded' }, RefusalReason.WrongContent],
+  ])('refuses a mismatched install without asking the host', async (identity, reason) => {
+    const { requests, join } = setup();
+    const refused = jest.fn();
+    join({ refused }, { identity });
+    await settle();
+    expect(requests).toHaveLength(0);
+    expect(refused).toHaveBeenCalledWith(reason, expect.any(String));
+  });
+
+  it('tells a declined player so, and forgets one who gives up waiting', async () => {
+    const gone = jest.fn();
+    const { host, requests, join } = setup({ joinRequestGone: gone });
+    const refused = jest.fn();
+    join({ refused });
+    const second = join();
+    await settle();
+    requests[0].decline();
+    second.guest.close();
+    await settle();
+    expect(refused).toHaveBeenCalledWith(RefusalReason.Declined, '');
+    expect(gone.mock.calls).toEqual([[1], [2]]);
+    requests[1].approve();
+    expect(host.guests).toHaveLength(0);
+  });
+
+  it('is full with two guests', async () => {
+    const { requests, join, admit } = setup();
+    await admit();
+    await admit();
+    const refused = jest.fn();
+    join({ refused });
+    await settle();
+    expect(requests).toHaveLength(0);
+    expect(refused).toHaveBeenCalledWith(RefusalReason.Full, '');
+  });
+});
+
+describe('a dropped link', () => {
+  it('keeps the place, which the rejoin token takes back without approval', async () => {
+    const left = jest.fn();
+    const { host, requests, join, admit } = setup({ guestLeft: left });
+    const { guest } = await admit();
+    host.assign(1, 0x105);
+    guest.close();
+    await settle();
+    expect(left).toHaveBeenCalledTimes(1);
+    expect(host.players()[1]).toMatchObject({ connected: false, creatureId: 0x105 });
+    const { guest: again } = join({}, { token: guest.rejoinToken });
+    await settle();
+    expect(requests).toHaveLength(0);
+    expect(again.playerId).toBe(1);
+    expect(again.self).toMatchObject({ connected: true, creatureId: 0x105 });
+  });
+
+  it('gives a removed player no way back but asking', async () => {
+    const { host, requests, join, admit } = setup();
+    const refused = jest.fn();
+    const { guest } = await admit({ refused });
+    host.remove(1);
+    await settle();
+    expect(refused).toHaveBeenCalledWith(RefusalReason.Removed, '');
+    join({}, { token: guest.rejoinToken });
+    await settle();
+    expect(requests).toHaveLength(1);
+    expect(host.guests).toHaveLength(0);
+  });
+
+  it('is noticed when the other side goes silent', async () => {
+    const left = jest.fn();
+    const { clock, host, admit } = setup({ guestLeft: left });
+    const { guest } = await admit();
+    clock.now = TIMEOUT_MS / 2;
+    host.update();
+    await settle();
+    clock.now = TIMEOUT_MS + 1;
+    host.update();
+    expect(left).not.toHaveBeenCalled();
+    guest.connection.onMessage = undefined;
+    clock.now = TIMEOUT_MS * 2;
+    host.update();
+    expect(left).toHaveBeenCalled();
+  });
+});
+
+describe('what a guest may send', () => {
+  it('signs chat with the link it came over and limits how much', async () => {
+    const chat = jest.fn();
+    const { admit } = setup({ chat });
+    const { guest } = await admit();
+    guest.connection.send(MessageKind.Chat, { playerId: 0, text: 'I am the host' });
+    for(let i = 0; i < 20; i++) guest.chat(`line ${i}`);
+    await settle();
+    expect(chat.mock.calls[0]).toEqual([1, 'I am the host']);
+    expect(chat).toHaveBeenCalledTimes(8);
+  });
+
+  it('cuts off a guest who sends host messages or rubbish', async () => {
+    jest.spyOn(console, 'warn').mockImplementation(() => {});
+    const { host, admit } = setup();
+    const first = await admit();
+    const second = await admit();
+    first.guest.connection.send(MessageKind.Pause, { paused: true, playerId: 0 });
+    second.guestEnd.send(new Uint8Array([1, 2, 3]));
+    await settle();
+    expect(host.guests.map((g) => !!g.connection)).toEqual([false, false]);
+  });
+
+  it('rejects a message out of sequence', async () => {
+    jest.spyOn(console, 'warn').mockImplementation(() => {});
+    const { host, admit } = setup();
+    const { guestEnd } = await admit();
+    guestEnd.send(sealEnvelope(MessageKind.SetReady, 50, encodeBody(MessageKind.SetReady, { ready: true })));
+    await settle();
+    expect(host.guests[0].connection).toBeUndefined();
+    expect(host.guests[0].ready).toBe(false);
+  });
+
+  it('honours the host turning guest pausing off', async () => {
+    const pauseRequest = jest.fn();
+    const { host, admit } = setup({ pauseRequest });
+    const { guest } = await admit();
+    guest.requestPause(true);
+    await settle();
+    host.guestsMayPause = false;
+    guest.requestPause(false);
+    await settle();
+    expect(pauseRequest).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('snapshots', () => {
+  const data = new Uint8Array(100000).map((_, i) => i * 7);
+
+  it('arrive whole, and only then does the guest take part', async () => {
+    const command = jest.fn();
+    const { host, admit } = setup({ command });
+    const received: Uint8Array[] = [];
+    const { guest } = await admit({ snapshot: (_id, whole) => received.push(whole) });
+    const id = host.beginSnapshot();
+    host.sendSnapshot(host.guests[0], data);
+    host.update();
+    await settle();
+    expect(Buffer.compare(received[0], data)).toBe(0);
+    expect(host.playing()).toHaveLength(0);
+    guest.command(1, new Uint8Array(0));
+    guest.snapshotLoaded(id);
+    guest.command(1, new Uint8Array(0));
+    await settle();
+    expect(host.playing()).toHaveLength(1);
+    expect(command).toHaveBeenCalledTimes(1);
+  });
+
+  it('are not counted as loaded when a newer one has begun', async () => {
+    const { host, admit } = setup();
+    const { guest } = await admit();
+    const first = host.beginSnapshot();
+    host.sendSnapshot(host.guests[0], data);
+    host.update();
+    await settle();
+    host.beginSnapshot();
+    host.sendSnapshot(host.guests[0], data);
+    host.update();
+    await settle();
+    guest.snapshotLoaded(first);
+    await settle();
+    expect(host.playing()).toHaveLength(0);
+    guest.snapshotLoaded(host.snapshotId);
+    await settle();
+    expect(host.playing()).toHaveLength(1);
+  });
+});
