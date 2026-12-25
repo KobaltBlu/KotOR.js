@@ -14,6 +14,8 @@ export class EffectHealForcePoints extends GameEffect {
   constructor(){
     super();
     this.type = GameEffectType.EffectHealForcePoints;
+    // Restores the points once; nothing of it stays on the creature.
+    this.discardAfterApply = true;
     
     //intList[0] : heal amount
 

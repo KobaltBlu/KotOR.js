@@ -596,7 +596,7 @@ export class MenuEquipment extends GameMenu {
     // Right hand (unarmed uses right-hand to-hit when no weapons — empty path)
     if(rWeap){
       const atk = getEquipScreenAttackBonus(currentPC, rWeap, false);
-      const dmg = getEquipScreenDamageRange(rWeap);
+      const dmg = getEquipScreenDamageRange(currentPC, rWeap);
       this.setStatLabel(this.LBL_ATKR, dmg.max > 0 ? formatDamageRange(dmg.min, dmg.max) : '', false);
       this.setStatLabel(this.LBL_TOHITR, formatAttackBonus(atk), atk > bab);
     }else if(!lWeap){
@@ -611,13 +611,13 @@ export class MenuEquipment extends GameMenu {
     // Left hand / two-hand mirror
     if(twoHand && rWeap){
       const atk = getEquipScreenAttackBonus(currentPC, rWeap, true);
-      const dmg = getEquipScreenDamageRange(rWeap);
+      const dmg = getEquipScreenDamageRange(currentPC, rWeap, true);
       this.setStatLabel(this.LBL_ATKL, dmg.max > 0 ? formatDamageRange(dmg.min, dmg.max) : '', false);
       this.setStatLabel(this.LBL_TOHITL, formatAttackBonus(atk), atk > bab);
       this.setSlotIconAlpha(this.LBL_INV_WEAP_L, 0.25);
     }else if(lWeap){
       const atk = getEquipScreenAttackBonus(currentPC, lWeap, true);
-      const dmg = getEquipScreenDamageRange(lWeap);
+      const dmg = getEquipScreenDamageRange(currentPC, lWeap, true);
       this.setStatLabel(this.LBL_ATKL, dmg.max > 0 ? formatDamageRange(dmg.min, dmg.max) : '', false);
       this.setStatLabel(this.LBL_TOHITL, formatAttackBonus(atk), atk > bab);
       this.setSlotIconAlpha(this.LBL_INV_WEAP_L, 1);

@@ -315,7 +315,7 @@ export class CreatureEquipmentService {
     // Skip appearance reload on unequip — ARMOR/HEAD re-equip awaits loadModel once.
     // An unawaited unequip reload races the awaited one and disposes hand weapons.
     this.host.unequipSlot(slot, false);
-    item = item.onEquip(this.host);
+    item = item.onEquip(this.host, slot);
     if(GameState.module){
       GameState.module.lastItemEquipped = item;
     }
