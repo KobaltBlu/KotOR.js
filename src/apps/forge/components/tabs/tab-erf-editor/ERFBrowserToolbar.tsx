@@ -17,6 +17,7 @@ import type {
 
 export interface ERFBrowserToolbarProps {
   tab: TabERFEditorState;
+  onAddFiles: () => void;
 }
 
 const VIEW_MODES: { id: ERFBrowserViewMode; icon: string; title: string }[] = [
@@ -31,6 +32,7 @@ export function ERFBrowserToolbar(props: ERFBrowserToolbarProps) {
 
   return (
     <div className="erf-toolbar">
+      <ForgeButton size="sm" onClick={props.onAddFiles}>Add Files...</ForgeButton>
       <ForgeInput
         className="erf-toolbar__filter"
         placeholder="Filter current folder…"
@@ -58,6 +60,7 @@ export function ERFBrowserToolbar(props: ERFBrowserToolbarProps) {
         size="sm"
         variant="outline-secondary"
         title={tab.sortDir === "asc" ? "Ascending" : "Descending"}
+        aria-label={tab.sortDir === "asc" ? "Sorted up: sort down" : "Sorted down: sort up"}
         onClick={() =>
           tab.setSort(tab.sortKey, (tab.sortDir === "asc" ? "desc" : "asc") as ERFBrowserSortDir)
         }
@@ -72,6 +75,8 @@ export function ERFBrowserToolbar(props: ERFBrowserToolbarProps) {
             variant="outline-secondary"
             active={tab.viewMode === mode.id}
             title={mode.title}
+            aria-label={mode.title}
+            aria-pressed={tab.viewMode === mode.id}
             onClick={() => tab.setViewMode(mode.id)}
           >
             <i className={`fas ${mode.icon}`} />

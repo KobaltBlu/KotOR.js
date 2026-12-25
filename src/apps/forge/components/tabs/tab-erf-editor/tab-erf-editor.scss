@@ -398,3 +398,8 @@
     }
   }
 }
+
+.erf-listing-pane.is-drop-target {
+  outline: 1px dashed var(--forge-accent);
+  outline-offset: -3px;
+}

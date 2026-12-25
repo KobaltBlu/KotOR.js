@@ -12,6 +12,9 @@ import {
   type ERFBrowserViewMode,
 } from "@apps/forge/components/tabs/tab-erf-editor/ERFBrowserTypes";
 import { archiveEntries, openArchive, type BrowsableArchive } from "@apps/forge/helpers/browsableArchive";
+import { archiveNameFor, editArchive, sameEntry, type ArchiveFile, type ArchiveLevel } from "@apps/forge/helpers/archiveEdit";
+import { askOverwrite } from "@apps/forge/helpers/askOverwrite";
+import { askText, notifyError } from "@apps/forge/messages/ForgeMessages";
 import { forgeArchivesSettings } from "@apps/forge/settings/forgeEditorsSettings";
 
 import * as KotOR from "@apps/forge/KotOR";
@@ -26,6 +29,10 @@ const arfArchiveTypes = [
 export class TabERFEditorState extends TabState {
   tabName: string = `ERF`;
   erf: BrowsableArchive;
+  /** The archive as it would be saved. */
+  bytes: Uint8Array = new Uint8Array(0);
+  /** Changes are made one after another. */
+  private work: Promise<void> = Promise.resolve();
 
   /** Root group node whose children are the archive listing. */
   root: FileBrowserNode | undefined;
@@ -111,6 +118,8 @@ export class TabERFEditorState extends TabState {
       this.files = [];
       this.cwdPath = [this.root];
       this.selectedNode = undefined;
+      this.bytes = erf.getExportBuffer();
+      this.clearUndoHistory();
       this.notifyBrowserChanged();
       this.processEventListener("onEditorFileLoad", [this]);
       return this.erf;
@@ -118,6 +127,8 @@ export class TabERFEditorState extends TabState {
 
     await this.loadEditorFile(file, undefined, async (response) => {
       this.erf = await openArchive(response.buffer);
+      this.bytes = response.buffer;
+      this.clearUndoHistory();
       if (this.erf instanceof KotOR.RIMObject) {
         this.saveTypes = [{ description: "Resource Image (RIM)", accept: { "application/octet-stream": [".rim"] } }];
       }
@@ -133,12 +144,9 @@ export class TabERFEditorState extends TabState {
   }
 
   async getExportBuffer(_resref?: string, _ext?: string): Promise<Uint8Array> {
-    if (this.erf instanceof KotOR.RIMObject) {
-      // Its files can't be changed here, so what is saved is what was opened.
-      return this.erf.buffer;
-    }
+    await this.work;
     if (this.erf) {
-      return this.erf.getExportBuffer();
+      return this.bytes;
     }
     return super.getExportBuffer(_resref, _ext);
   }
@@ -200,6 +208,122 @@ export class TabERFEditorState extends TabState {
       console.warn("TabERFEditorState: nested archive not opened", key.resRef, e);
       return undefined;
     }
+  }
+
+  /** The archives from the file itself to the folder that is open. */
+  private levels(): ArchiveLevel[] {
+    return this.cwdPath.map((node, i) => i
+      ? { archive: node.data.nestedArchive, entry: node.data.resource }
+      : { archive: this.erf });
+  }
+
+  /** Show other bytes in place of these, staying in the same folder. */
+  private async showBytes(bytes: Uint8Array, select?: string): Promise<void> {
+    this.bytes = bytes;
+    this.erf = await openArchive(bytes);
+    const names = this.cwdPath.slice(1).map((node) => node.name);
+    const root = await this.buildFileBrowser(this.erf);
+    root.name = this.tabName || root.name;
+    this.root = root;
+    this.files = root.nodes;
+    this.cwdPath = [root];
+    for (const name of names) {
+      const next = this.getCwd()?.nodes.find((node) => node.name === name && node.type === "group");
+      if (!next) break;
+      this.cwdPath = [...this.cwdPath, next];
+    }
+    this.selectedNode = this.getCwdChildren().find((node) => node.name === select);
+    if (this.file) {
+      this.file.buffer = bytes;
+      this.file.unsaved_changes = true;
+    }
+    this.editorFileUpdated();
+    this.notifyBrowserChanged();
+  }
+
+  private edit(label: string, change: (files: ArchiveFile[]) => ArchiveFile[], select?: string): Promise<void> {
+    this.work = this.work.then(async () => {
+      const before = this.bytes;
+      try {
+        const bytes = await editArchive(this.levels(), change);
+        this.captureUndoSnapshot({ bytes: before }, label);
+        await this.showBytes(bytes, select);
+      } catch (e: any) {
+        console.error("TabERFEditorState.edit", e);
+        notifyError(`${label} failed. ${e?.message || e}`);
+      }
+    });
+    return this.work;
+  }
+
+  protected captureUndoState(): { bytes: Uint8Array } | undefined {
+    return this.erf ? { bytes: this.bytes } : undefined;
+  }
+
+  protected applyUndoState(state: { bytes: Uint8Array }): void {
+    this.work = this.work
+      .then(() => this.showBytes(state.bytes, this.selectedNode?.name))
+      .catch((e) => console.error("TabERFEditorState.applyUndoState", e));
+  }
+
+  /** Add files from the computer to the folder that is open. */
+  async addFiles(files: File[]): Promise<void> {
+    const refused: string[] = [];
+    let adding: Array<{ name: string; file: File; resRef: string; resType: number }> = [];
+    for (const file of files) {
+      const named = archiveNameFor(file.name);
+      if ("problem" in named) refused.push(`${file.name}: ${named.problem}`);
+      else adding.push({ name: file.name, file, ...named });
+    }
+    if (refused.length) {
+      notifyError(`Not added. ${refused.slice(0, 4).join("; ")}${refused.length > 4 ? `; and ${refused.length - 4} more` : ""}.`);
+    }
+    if (!adding.length) return;
+    const present = this.getCwdChildren().map((node) => node.data.resource);
+    const there = adding.filter((item) => present.some((key) => sameEntry(key, item)));
+    const answer = await askOverwrite(there.map((item) => item.name), adding.length, "the archive");
+    if (answer === "cancel") return;
+    if (answer === "keep") adding = adding.filter((item) => !there.includes(item));
+    const loaded: ArchiveFile[] = [];
+    for (const item of adding) {
+      loaded.push({ resRef: item.resRef, resType: item.resType, data: new Uint8Array(await item.file.arrayBuffer()) });
+    }
+    await this.edit(loaded.length === 1 ? `Add ${adding[0].name}` : `Add ${loaded.length} files`, (old) => [
+      ...old.map((file) => loaded.find((item) => sameEntry(file, item)) ?? file),
+      ...loaded.filter((item) => !old.some((file) => sameEntry(file, item))),
+    ], adding[0].name.toLowerCase());
+  }
+
+  /** Put another file's contents in place of an entry's, which keeps its name. */
+  async replaceEntry(node: FileBrowserNode, file: File): Promise<void> {
+    const key = node.data.resource;
+    const data = new Uint8Array(await file.arrayBuffer());
+    await this.edit(`Replace ${node.name}`, (files) => files.map((entry) => (sameEntry(entry, key) ? { ...entry, data } : entry)), node.name);
+  }
+
+  async removeEntry(node: FileBrowserNode): Promise<void> {
+    const key = node.data?.resource;
+    if (key) await this.edit(`Remove ${node.name}`, (files) => files.filter((file) => !sameEntry(file, key)));
+  }
+
+  async renameEntry(node: FileBrowserNode): Promise<void> {
+    const key = node.data.resource;
+    const others = this.getCwdChildren().filter((other) => other !== node).map((other) => other.data.resource);
+    const name = await askText({
+      title: `Rename ${node.name}`,
+      label: "Name",
+      value: node.name,
+      confirmLabel: "Rename",
+      problem: (value) => {
+        const named = archiveNameFor(value);
+        if ("problem" in named) return `This name can't be used: ${named.problem}.`;
+        return others.some((other) => sameEntry(other, named)) ? "The archive already has a file with that name." : undefined;
+      },
+    });
+    if (!name) return;
+    const named = archiveNameFor(name);
+    if ("problem" in named) return;
+    await this.edit(`Rename ${node.name}`, (files) => files.map((file) => (sameEntry(file, key) ? { ...file, ...named } : file)), name.trim().toLowerCase());
   }
 
   getCwd(): FileBrowserNode | undefined {

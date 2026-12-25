@@ -60,6 +60,18 @@ export function ERFBrowserListing(props: ERFBrowserListingProps) {
 
   const onKeyDown = useCallback(
     (e: React.KeyboardEvent) => {
+      if (tab.selectedNode && !(e.target as HTMLElement).closest("button")) {
+        if (e.key === "Delete") {
+          e.preventDefault();
+          void tab.removeEntry(tab.selectedNode);
+          return;
+        }
+        if (e.key === "F2") {
+          e.preventDefault();
+          void tab.renameEntry(tab.selectedNode);
+          return;
+        }
+      }
       if (!nodes.length) {
         return;
       }
@@ -89,6 +101,7 @@ export function ERFBrowserListing(props: ERFBrowserListingProps) {
   }, [tab.cwdPath.length, tab.viewMode]);
 
   const selectedId = tab.selectedNode?.id;
+  const empty = tab.filterQuery.trim() ? "No file here is named like that." : "Empty. Add files with the button above, or drop them here.";
 
   if (tab.viewMode === "details") {
     return (
@@ -136,7 +149,7 @@ export function ERFBrowserListing(props: ERFBrowserListingProps) {
               onContextMenu={onContextMenu}
             />
           ))}
-          {!nodes.length && <div className="erf-listing__empty">No matching entries</div>}
+          {!nodes.length && <div className="erf-listing__empty">{empty}</div>}
         </div>
       </div>
     );
@@ -163,7 +176,7 @@ export function ERFBrowserListing(props: ERFBrowserListingProps) {
             onContextMenu={onContextMenu}
           />
         ))}
-        {!nodes.length && <div className="erf-listing__empty">No matching entries</div>}
+        {!nodes.length && <div className="erf-listing__empty">{empty}</div>}
       </div>
     );
   }
@@ -189,7 +202,7 @@ export function ERFBrowserListing(props: ERFBrowserListingProps) {
             onContextMenu={onContextMenu}
           />
         ))}
-        {!nodes.length && <div className="erf-listing__empty">No matching entries</div>}
+        {!nodes.length && <div className="erf-listing__empty">{empty}</div>}
       </div>
     );
   }
@@ -214,7 +227,7 @@ export function ERFBrowserListing(props: ERFBrowserListingProps) {
           onContextMenu={onContextMenu}
         />
       ))}
-      {!nodes.length && <div className="erf-listing__empty">No matching entries</div>}
+      {!nodes.length && <div className="erf-listing__empty">{empty}</div>}
     </div>
   );
 }

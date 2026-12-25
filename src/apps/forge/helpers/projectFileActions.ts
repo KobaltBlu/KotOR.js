@@ -9,10 +9,11 @@
 
 import { EditorFile } from "@apps/forge/EditorFile";
 import { ProjectFileSystem } from "@apps/forge/ProjectFileSystem";
+import { askOverwrite } from "@apps/forge/helpers/askOverwrite";
 import { editorFileProjectRelativePath, remapProjectRelativeAfterRename } from "@apps/forge/helpers/editorFileProjectPath";
 import { joinProjectRel, sanitizeProjectEntryName } from "@apps/forge/helpers/projectExplorerActions";
 import { retargetOpenProjectEditors } from "@apps/forge/helpers/retargetProjectTabs";
-import { askConfirm, askSaveChanges, notifyError, notifySuccess } from "@apps/forge/messages/ForgeMessages";
+import { askConfirm, notifyError, notifySuccess } from "@apps/forge/messages/ForgeMessages";
 import { ForgeState } from "@apps/forge/states/ForgeState";
 import type { TabState } from "@apps/forge/states/tabs/TabState";
 
@@ -57,27 +58,9 @@ export async function importFilesInto(dir: string, files: File[]): Promise<strin
   let queue = files.filter((file) => sanitizeProjectEntryName(file.name));
   const existing = await namesIn(dir);
   const there = queue.filter((file) => existing.has(file.name.toLowerCase()));
-  if (there.length) {
-    const names = there.slice(0, 8).map((file) => file.name).join("\n");
-    const title = there.length === 1 ? `Overwrite ${there[0].name}?` : `Overwrite ${there.length} files?`;
-    if (there.length === queue.length) {
-      if (!(await askConfirm({
-        title,
-        message: there.length === 1 ? "The copy in the project is lost." : `The copies in the project are lost.\n\n${names}`,
-        confirmLabel: "Overwrite",
-        danger: true,
-      }))) return [];
-    } else {
-      const answer = await askSaveChanges({
-        title,
-        message: `These are already in the project:\n\n${names}`,
-        saveLabel: "Keep Those, Import the Rest",
-        discardLabel: "Overwrite",
-      });
-      if (answer === "cancel") return [];
-      if (answer === "save") queue = queue.filter((file) => !there.includes(file));
-    }
-  }
+  const answer = await askOverwrite(there.map((file) => file.name), queue.length, "the project");
+  if (answer === "cancel") return [];
+  if (answer === "keep") queue = queue.filter((file) => !there.includes(file));
   const written: string[] = [];
   const failed: string[] = [];
   for (const file of queue) {
