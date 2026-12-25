@@ -20,6 +20,7 @@ import {
   isCreatureCapsuleClear,
   type CreatureCapsuleClearResult,
 } from "@engine/pathfinding/creatureCapsuleClear";
+import { getWalkFaceGrid } from "@engine/pathfinding/WalkFaceGrid";
 import {
   MovementHitKind,
   type MovementHit,
@@ -53,7 +54,9 @@ export type CreatureMovementQueryOptions = {
   softClearStartOverlap?: boolean;
 };
 
-const _hitPos = new Vector3();
+const _fromLift = new Vector3();
+const _toLift = new Vector3();
+const _boxSample = new Vector3();
 
 export function testWalkSegment(
   area: Area,
@@ -179,19 +182,20 @@ export function queryDoorCrossing(
   to: Vector3
 ): DoorCrossingHit | undefined {
   if(!area?.doors?.length) return undefined;
-  const fromLift = _hitPos.set(from.x, from.y, from.z + 0.5).clone();
-  const toLift = new Vector3(to.x, to.y, to.z + 0.5);
+  const fromLift = _fromLift.set(from.x, from.y, from.z + 0.5);
+  const toLift = _toLift.set(to.x, to.y, to.z + 0.5);
+  const minX = Math.min(from.x, to.x);
+  const maxX = Math.max(from.x, to.x);
+  const minY = Math.min(from.y, to.y);
+  const maxY = Math.max(from.y, to.y);
 
   for(let i = 0; i < area.doors.length; i++){
     const door = area.doors[i];
-    if(!door?.box) continue;
-    const minX = Math.min(fromLift.x, toLift.x);
-    const maxX = Math.max(fromLift.x, toLift.x);
-    const minY = Math.min(fromLift.y, toLift.y);
-    const maxY = Math.max(fromLift.y, toLift.y);
-    if(maxX < door.box.min.x || minX > door.box.max.x) continue;
-    if(maxY < door.box.min.y || minY > door.box.max.y) continue;
-    if(!segmentHitsBox(fromLift, toLift, door.box)) continue;
+    const box = door?.box;
+    if(!box) continue;
+    if(maxX < box.min.x || minX > box.max.x) continue;
+    if(maxY < box.min.y || minY > box.max.y) continue;
+    if(!segmentHitsBox(fromLift, toLift, box)) continue;
 
     if(
       typeof door.segmentCrossesTransitionPlane === "function" &&
@@ -221,7 +225,7 @@ function segmentHitsBox(
   b: Vector3,
   box: Box3
 ): boolean {
-  const mid = new Vector3();
+  const mid = _boxSample;
   for(let i = 0; i <= 8; i++){
     const t = i / 8;
     mid.set(
@@ -261,19 +265,18 @@ function faceAttachmentAt(
   room: AreaRoom,
   point: Vector3
 ): WalkableAttachment | undefined {
-  const faces = room.collisionManager?.walkmesh?.walkableFaces;
+  const walkmesh = room.collisionManager?.walkmesh;
+  const faces = walkmesh?.walkableFaces;
   if(!faces?.length) return undefined;
-  for(let j = 0, jl = faces.length; j < jl; j++){
-    const face = faces[j];
-    if(!face?.pointInFace2d?.(point)) continue;
-    const tri = face.triangle;
-    if(tri?.closestPointToPoint){
-      tri.closestPointToPoint(point, _attachClosest);
-      return { room, face, z: _attachClosest.z + 0.005 };
-    }
-    return { room, face, z: point.z };
+  // The first face in list order, found through the walkmesh's grid.
+  const face = getWalkFaceGrid(walkmesh!, faces).findFace(point) as OdysseyFace3 | undefined;
+  if(!face) return undefined;
+  const tri = face.triangle;
+  if(tri?.closestPointToPoint){
+    tri.closestPointToPoint(point, _attachClosest);
+    return { room, face, z: _attachClosest.z + 0.005 };
   }
-  return undefined;
+  return { room, face, z: point.z };
 }
 
 /**

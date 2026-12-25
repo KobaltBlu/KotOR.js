@@ -82,6 +82,7 @@ import { AreaPartyBootstrap } from "@engine/module/area/AreaPartyBootstrap";
 import { AreaPostLoadRevealService } from "@engine/module/area/AreaPostLoadRevealService";
 import { AreaResourceBootstrap } from "@engine/module/area/AreaResourceBootstrap";
 import { AreaSceneBootstrap } from "@engine/module/area/AreaSceneBootstrap";
+import { hasBlockingFaceNear } from "@engine/pathfinding/blockingFaces";
 import { getWalkFaceGrid } from "@engine/pathfinding/WalkFaceGrid";
 import { ReflectionViews } from "@engine/render/ReflectionViews";
 
@@ -2344,6 +2345,11 @@ export class Area extends GameObject {
     }
   }
 
+  /** False when no room face that stops walking lies within the box (XY). */
+  hasBlockingWalkFaceNear(minX: number, minY: number, maxX: number, maxY: number): boolean {
+    return hasBlockingFaceNear(this, this.rooms, minX, minY, maxX, maxY);
+  }
+
   /** Collect room walkmesh faces and edges whose local AABBs overlap `box`. */
   getWalkCandidatesForBox(
     box: Box3,
@@ -2388,7 +2394,7 @@ export class Area extends GameObject {
         const cullBox = (wok.box && !wok.box.isEmpty()) ? wok.box
           : (room.box && !room.box.isEmpty()) ? room.box
           : undefined;
-        if(cullBox && !cullBox.intersectsBox(box) && !cullBox.containsBox(box)){
+        if(cullBox && !cullBox.intersectsBox(box)){
           continue;
         }
 
@@ -2422,7 +2428,7 @@ export class Area extends GameObject {
         const cullBox = (wok.box && !wok.box.isEmpty()) ? wok.box
           : (room.box && !room.box.isEmpty()) ? room.box
           : undefined;
-        if(cullBox && !cullBox.intersectsBox(box) && !cullBox.containsBox(box)){
+        if(cullBox && !cullBox.intersectsBox(box)){
           continue;
         }
         wok.getEdgesInBox(box, edgeScratch);

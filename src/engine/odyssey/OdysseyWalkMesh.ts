@@ -1154,6 +1154,7 @@ export class OdysseyWalkMesh {
       face.walk = face.surfacemat.walk;
     }
     this.renderRevision++;
+    noteWalkmeshGeometryChanged();
   }
 
   /**

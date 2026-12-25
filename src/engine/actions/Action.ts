@@ -251,7 +251,9 @@ export class Action {
         param.value = !isNaN((value | 0)) ? (value | 0) : 0;
         break;
       case ActionParameterType.FLOAT:
-        param.value = !isNaN(parseFloat(value)) ? parseFloat(value) : 0;
+        // A number is itself; anything else is read as text.
+        if (typeof value === 'number') param.value = isNaN(value) ? 0 : value + 0;
+        else param.value = !isNaN(parseFloat(value)) ? parseFloat(value) : 0;
         break;
       case ActionParameterType.DWORD:
         if (isGameObject(value)) {

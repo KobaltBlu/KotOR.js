@@ -8,6 +8,7 @@ import { OdysseyFace3 } from "@engine/render/odyssey";
 import {
   findWalkableAttachmentAt,
 } from "@engine/movement/areaMovementQueries";
+import { noteWalkmeshGeometryChanged } from "@engine/pathfinding/WalkFaceGrid";
 import { applyWalkableAttachment } from "@engine/movement/walkableAttachment";
 
 /**
@@ -48,6 +49,7 @@ export class CollisionContext {
 
   setWalkmesh(walkmesh: OdysseyWalkMesh | undefined): void {
     this.walkmesh = walkmesh;
+    noteWalkmeshGeometryChanged();
     this.edges = walkmesh?.edges ? Array.from(walkmesh.edges.values()) : [];
     this.object?.markCollisionBoundsDirty?.("walkmesh");
   }

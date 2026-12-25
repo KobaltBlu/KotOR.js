@@ -114,6 +114,23 @@ export function resolveCreatureSpeedRowIndex(
   return id;
 }
 
+/** A row's rates as numbers, with the values they were read from (every walking creature asks several times a frame). */
+const _rowRates = new WeakMap<object, { walkrate: unknown; runrate: unknown; walk: number; run: number }>();
+
+function rowRates(row: CreatureSpeedRow): { walk: number; run: number } {
+  let known = _rowRates.get(row);
+  if(!known || known.walkrate !== row.walkrate || known.runrate !== row.runrate){
+    known = {
+      walkrate: row.walkrate,
+      runrate: row.runrate,
+      walk: parseFloat(String(row.walkrate)),
+      run: parseFloat(String(row.runrate)),
+    };
+    _rowRates.set(row, known);
+  }
+  return known;
+}
+
 export function getCreatureSpeedRates(
   walkRateId: number,
   moverateToken: string | undefined,
@@ -127,8 +144,7 @@ export function getCreatureSpeedRates(
   if(!row){
     return { walk: fallbackWalk, run: fallbackRun, rowIndex };
   }
-  const walk = parseFloat(String(row.walkrate));
-  const run = parseFloat(String(row.runrate));
+  const { walk, run } = rowRates(row);
   return {
     walk: Number.isFinite(walk) ? walk : fallbackWalk,
     run: Number.isFinite(run) ? run : fallbackRun,

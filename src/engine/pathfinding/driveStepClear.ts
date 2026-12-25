@@ -175,7 +175,15 @@ export function probeDriveStepClear(
   }
 
   // 2) One static/mesh stadium — reuse candidate faces from a single gather.
-  const candidateFaces = gatherCandidateFaces(area, from, to, personalSpace);
+  // Nothing that stops walking around: the room mesh has nothing to say.
+  const reach = Math.max(0.05, personalSpace) + 0.05;
+  const openFloor = typeof area.hasBlockingWalkFaceNear === "function" && !area.hasBlockingWalkFaceNear(
+    Math.min(from.x, to.x) - reach,
+    Math.min(from.y, to.y) - reach,
+    Math.max(from.x, to.x) + reach,
+    Math.max(from.y, to.y) + reach
+  );
+  const candidateFaces = openFloor ? undefined : gatherCandidateFaces(area, from, to, personalSpace);
   const hit = options.collectHitInfo !== false ? _hitScratch : undefined;
   if(hit){
     hit.kind = WalkHitKind.None;
@@ -186,7 +194,7 @@ export function probeDriveStepClear(
     personalSpace,
     hit,
     softClearStartOverlap: softStart,
-    skipMesh: false,
+    skipMesh: openFloor,
     candidateFaces,
   });
 

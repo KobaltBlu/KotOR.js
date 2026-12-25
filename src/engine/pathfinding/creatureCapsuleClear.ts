@@ -118,14 +118,15 @@ export function isCreatureCapsuleClear(
       creature = creatures[i];
     }else{
       creature = party![i - areaCount] as Creature | undefined;
-      if(creature && areaCount && creatures.indexOf(creature) >= 0) continue;
     }
-    if(!creature || creature.id === ownerId) continue;
+    if(!creature) continue;
     const position = creature.position;
     if(!position) continue;
     const px = position.x;
     const py = position.y;
     if(px < minX || px > maxX || py < minY || py > maxY) continue;
+    if(creature.id === ownerId) continue;
+    if(i >= areaCount && areaCount && creatures.indexOf(creature) >= 0) continue;
     if(ignore?.length && ignore.indexOf(creature.id) >= 0) continue;
     if(!isCreature(creature)) continue;
     if(creature.isDead?.()) continue;

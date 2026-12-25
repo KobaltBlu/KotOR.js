@@ -634,6 +634,9 @@ export function isStaticWalkClearOnAreaMesh(
   const maxX = Math.max(from.x, to.x) + expand;
   const minY = Math.min(from.y, to.y) - expand;
   const maxY = Math.max(from.y, to.y) + expand;
+  if(typeof area.hasBlockingWalkFaceNear === "function" && !area.hasBlockingWalkFaceNear(minX, minY, maxX, maxY)){
+    return { clear: true };
+  }
 
   const queryBox = _queryBox.set(
     _queryMin.set(minX, minY, Math.min(from.z, to.z) - expand),
