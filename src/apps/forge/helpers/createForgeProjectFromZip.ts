@@ -6,7 +6,7 @@
  * @license {@link https://www.gnu.org/licenses/gpl-3.0.txt|GPLv3}
  */
 
-import { createForgeProject } from "@apps/forge/helpers/createForgeProject";
+import { createForgeProject, discardNewProject } from "@apps/forge/helpers/createForgeProject";
 import type { CreateForgeProjectOptions } from "@apps/forge/helpers/projectCreateOptions";
 import {
   inspectProjectZip,
@@ -47,18 +47,23 @@ export async function createForgeProjectFromZip(
     };
   }
 
-  if (!(await Project.closeCurrent())) {
-    return { ok: false, reason: "Close the current project to continue.", inspect: inspected };
+  let project: Project;
+  try {
+    project = await createForgeProject(options);
+  } catch (e) {
+    return { ok: false, reason: e instanceof Error ? e.message : String(e), inspect: inspected };
   }
-
-  const project = await createForgeProject(options);
   const materialized = await materializeProjectZip({
     files: inspected.files,
     writeFile: (rel, data) => ProjectFileSystem.writeFile(rel, data),
     mkdir: (rel, opts) => ProjectFileSystem.mkdir(rel, { recursive: !!opts?.recursive }),
     onProgress: options.onProgress,
+  }).catch(async (e) => {
+    await discardNewProject();
+    throw e;
   });
   if (!materialized.ok) {
+    await discardNewProject();
     return {
       ok: false,
       reason: materialized.reason || "Failed to unpack project ZIP.",

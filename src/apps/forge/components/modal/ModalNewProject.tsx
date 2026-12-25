@@ -36,6 +36,7 @@ export const ModalNewProject = (props: BaseModalProps) => {
   const [projectDirectory, setProjectDirectory] = useState<ProjectDirectory>();
   const [storageMode, setStorageMode] = useState<ProjectStorageMode>(defaultStorageMode());
   const [creating, setCreating] = useState(false);
+  const [error, setError] = useState("");
 
   const onHide = () => {
     setShow(false);
@@ -74,6 +75,7 @@ export const ModalNewProject = (props: BaseModalProps) => {
       return;
     }
     setCreating(true);
+    setError("");
     try {
       const project = await createForgeProject({
         name: projectName,
@@ -88,6 +90,7 @@ export const ModalNewProject = (props: BaseModalProps) => {
       }
     } catch (e) {
       console.error("Failed to create project", e);
+      setError(e instanceof Error ? e.message : "Failed to create project.");
     } finally {
       setCreating(false);
     }
@@ -161,6 +164,7 @@ export const ModalNewProject = (props: BaseModalProps) => {
               <option value={GameEngineType.TSL}>TSL</option>
             </ForgeSelect>
           </ForgeInputGroup>
+          {error ? <p className="text-danger" role="alert" style={{ marginTop: 12 }}>{error}</p> : null}
         </div>
       </ForgeDialog.Body>
 

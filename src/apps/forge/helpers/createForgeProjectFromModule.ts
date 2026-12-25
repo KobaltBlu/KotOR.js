@@ -7,7 +7,7 @@
  */
 
 import { ProjectType } from "@apps/forge/enum/ProjectType";
-import { createForgeProject } from "@apps/forge/helpers/createForgeProject";
+import { createForgeProject, discardNewProject } from "@apps/forge/helpers/createForgeProject";
 import type { CreateForgeProjectOptions } from "@apps/forge/helpers/projectCreateOptions";
 import {
   importModuleArchive,
@@ -58,11 +58,12 @@ export function projectNameFromModuleArchive(filename: string): string {
 export async function createForgeProjectFromModule(
   options: CreateForgeProjectFromModuleOptions,
 ): Promise<CreateForgeProjectFromModuleResult> {
-  if (!(await Project.closeCurrent())) {
-    return { ok: false, reason: "Close the current project to continue." };
+  let project: Project;
+  try {
+    project = await createForgeProject(options);
+  } catch (e) {
+    return { ok: false, reason: e instanceof Error ? e.message : String(e) };
   }
-
-  const project = await createForgeProject(options);
   const imported = await importModuleArchive({
     buffer: options.buffer,
     filename: options.filename,
@@ -70,8 +71,12 @@ export async function createForgeProjectFromModule(
     includeCompanion: options.includeCompanion,
     overwriteExisting: true,
     onProgress: options.onProgress,
+  }).catch(async (e) => {
+    await discardNewProject();
+    throw e;
   });
   if (!imported.ok) {
+    await discardNewProject();
     return {
       ok: false,
       reason: imported.reason || "Failed to unpack module archive.",
