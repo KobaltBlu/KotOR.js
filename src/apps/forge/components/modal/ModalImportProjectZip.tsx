@@ -34,6 +34,8 @@ interface ProjectDirectory {
   handle?: FileSystemDirectoryHandle;
 }
 
+const hasFolders = KotOR.ApplicationProfile.ENV != KotOR.ApplicationEnvironment.BROWSER || typeof window.showDirectoryPicker === "function";
+
 function defaultStorageMode(): ProjectStorageMode {
   return KotOR.ApplicationProfile.ENV == KotOR.ApplicationEnvironment.BROWSER ? "virtual" : "local";
 }
@@ -210,7 +212,7 @@ export const ModalImportProjectZip = (props: BaseModalProps) => {
           <ForgeInputGroup.Text>Storage</ForgeInputGroup.Text>
           <ForgeSelect value={storageMode} onChange={(e) => setStorageMode(e.target.value as ProjectStorageMode)}>
             <option value="virtual">Virtual folder</option>
-            <option value="local">Local folder</option>
+            <option value="local" disabled={!hasFolders}>{hasFolders ? "Local folder" : "Local folder (not in this browser)"}</option>
           </ForgeSelect>
         </ForgeInputGroup>
 

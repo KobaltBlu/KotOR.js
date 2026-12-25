@@ -62,14 +62,6 @@
     border: 1px solid var(--forge-border);
     border-radius: var(--forge-radius);
     padding: $spacing-xl;
-    transition: all $transition-normal;
-    box-shadow: var(--forge-shadow-menu);
-
-    &:hover {
-      border-color: var(--forge-accent);
-      box-shadow: var(--forge-shadow-menu);
-      transform: translateY(-2px);
-    }
 
     .quick-start-card-title {
       font-size: 20px;
@@ -111,43 +103,25 @@
       font-weight: 500;
       transition: all $transition-fast;
       cursor: pointer;
-      position: relative;
-      overflow: hidden;
-
-      &::before {
-        content: '';
-        position: absolute;
-        top: 0;
-        left: -100%;
-        width: 100%;
-        height: 100%;
-        background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.1), transparent);
-        transition: left $transition-normal;
-      }
+      text-align: left;
 
       &:hover {
         background: var(--forge-accent-muted);
         border-color: var(--forge-accent);
-        transform: translateX(4px);
-        box-shadow: var(--forge-shadow-menu);
-
-        &::before {
-          left: 100%;
-        }
-
-        i {
-          transform: scale(1.2);
-        }
       }
 
       &:active {
-        transform: translateX(2px);
+        background: var(--forge-bg-active);
+      }
+
+      &:focus-visible {
+        outline: 2px solid var(--forge-accent);
+        outline-offset: 1px;
       }
 
       i {
         font-size: 18px;
         color: var(--forge-accent-hover);
-        transition: transform $transition-fast;
         flex-shrink: 0;
       }
 
@@ -169,26 +143,37 @@
     .recent-item {
       display: flex;
       align-items: center;
-      gap: $spacing-md;
-      padding: $spacing-md;
       background: var(--forge-bg-panel);
       border: 1px solid var(--forge-border-subtle);
       border-radius: var(--forge-radius);
-      transition: all $transition-fast;
-      cursor: pointer;
 
       &:hover {
         background: var(--forge-bg-hover);
         border-color: var(--forge-accent);
-        transform: translateX(4px);
+      }
 
-        .item-name {
-          color: var(--forge-accent-hover);
-        }
+      .recent-item__open {
+        display: flex;
+        align-items: center;
+        gap: $spacing-md;
+        flex: 1;
+        min-width: 0;
+        padding: $spacing-md;
+        border: none;
+        background: transparent;
+        color: inherit;
+        text-align: left;
+        cursor: pointer;
 
-        .remove-button {
-          opacity: 1;
+        &:disabled {
+          cursor: not-allowed;
         }
+      }
+
+      .recent-item__open:focus-visible,
+      .remove-button:focus-visible {
+        outline: 2px solid var(--forge-accent);
+        outline-offset: -2px;
       }
 
       .item-icon {
@@ -210,7 +195,6 @@
           white-space: nowrap;
           overflow: hidden;
           text-overflow: ellipsis;
-          transition: color $transition-fast;
         }
 
         .item-path {
@@ -224,18 +208,17 @@
 
       .remove-button {
         flex-shrink: 0;
-        width: 24px;
-        height: 24px;
+        width: 28px;
+        height: 28px;
+        margin-right: $spacing-sm;
         display: flex;
         align-items: center;
         justify-content: center;
         background: transparent;
         border: none;
-        border-radius: 50%;
-        color: var(--forge-text-disabled);
+        border-radius: var(--forge-radius);
+        color: var(--forge-text-muted);
         cursor: pointer;
-        opacity: 0;
-        transition: all $transition-fast;
 
         &:hover {
           background: var(--forge-danger);
@@ -247,84 +230,16 @@
         }
       }
     }
+  }
 
-    .empty-state {
-      padding: $spacing-xxl;
-      text-align: center;
-      color: var(--forge-text);
-      font-style: italic;
-
-      i {
-        font-size: 48px;
-        color: var(--forge-text-muted);
-        margin-bottom: $spacing-md;
-        display: block;
-      }
-    }
+  .empty-state {
+    margin: 0;
+    color: var(--forge-text-muted);
   }
 
   // Full Width Cards
   .quick-start-card-full-width {
     grid-column: 1 / -1;
-  }
-
-  .virtual-projects-under-recent {
-    margin-top: $spacing-lg;
-    padding-top: $spacing-lg;
-    border-top: 1px solid var(--forge-border-subtle);
-
-    &__title {
-      margin: 0 0 $spacing-md 0;
-      font-size: 13px;
-      font-weight: 600;
-      color: var(--forge-text-muted);
-      text-transform: uppercase;
-      letter-spacing: 0.04em;
-    }
-
-    &__hint {
-      margin: 0;
-      font-size: 12px;
-      color: var(--forge-text-muted);
-      line-height: 1.4;
-    }
-  }
-
-  .virtual-project-item {
-    padding: 0;
-    gap: 0;
-
-    &:hover {
-      transform: none;
-    }
-
-    .virtual-project-item__open {
-      display: flex;
-      align-items: center;
-      gap: $spacing-md;
-      flex: 1;
-      min-width: 0;
-      padding: $spacing-md;
-      border: none;
-      background: transparent;
-      color: inherit;
-      text-align: left;
-      cursor: pointer;
-
-      &:disabled {
-        opacity: 0.6;
-        cursor: wait;
-      }
-
-      &:hover .item-name {
-        color: var(--forge-accent-hover);
-      }
-    }
-
-    .virtual-project-item__delete {
-      margin-right: $spacing-md;
-      opacity: 1;
-    }
   }
 
   // Scrollbar Styling

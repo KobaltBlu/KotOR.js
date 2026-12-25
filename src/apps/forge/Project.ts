@@ -1,3 +1,4 @@
+import { gameFolderIsReadOnly } from "@apps/forge/helpers/browserFiles";
 import { askConfirm, askSaveChanges, notifyError, notifySuccess } from "@apps/forge/messages/ForgeMessages";
 import { EditorFile } from "@apps/forge/EditorFile";
 import {
@@ -720,7 +721,9 @@ export class Project {
         console.warn("Project.exportToGameModules: wrote file but failed to refresh ERFManager", e);
       }
 
-      notifySuccess(`Exported ${result.filename} to the game Modules folder.`);
+      notifySuccess(gameFolderIsReadOnly()
+        ? `Exported ${result.filename} for the game played in this browser. Your own game folder can't be written to from here.`
+        : `Exported ${result.filename} to the game Modules folder.`);
       return true;
     }catch(e){
       console.error("Project.exportToGameModules", e);

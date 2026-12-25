@@ -1,3 +1,4 @@
+import { isPickedFile } from "@apps/forge/helpers/browserFiles";
 import * as fs from "fs";
 import { ForgeState } from "@apps/forge/states/ForgeState";
 import { FileLocationType } from "@apps/forge/enum/FileLocationType";
@@ -191,7 +192,7 @@ export class EditorFile extends EventListenerModel {
       this.archive_path
       || this.useProjectFileSystem
       || this.useGameFileSystem
-      || this.handle
+      || (this.handle && !isPickedFile(this.handle))
       || (this.path && KotOR.ApplicationProfile.ENV == KotOR.ApplicationEnvironment.ELECTRON)
     );
   }
@@ -215,8 +216,8 @@ export class EditorFile extends EventListenerModel {
     return {
       path: this.toReferenceURI() ?? this.path ?? undefined,
       path2: this.path2 ?? undefined,
-      handle: this.handle,
-      handle2: this.handle2,
+      handle: isPickedFile(this.handle) ? undefined : this.handle,
+      handle2: isPickedFile(this.handle2) ? undefined : this.handle2,
       archive_path: this.archive_path ?? undefined,
       resref: this.resref ?? undefined,
       reskey: this.reskey ?? undefined,

@@ -2,6 +2,7 @@ import { askConfirm, notifyError } from "@apps/forge/messages/ForgeMessages";
 import React, { useState, useCallback, memo } from "react";
 import { BaseTabProps } from "@apps/forge/interfaces/BaseTabProps";
 import { Project } from "@apps/forge/Project";
+import { ProjectFileSystem } from "@apps/forge/ProjectFileSystem";
 import { useEffectOnce } from "@apps/forge/helpers/useEffectOnce";
 import { ForgeState } from "@apps/forge/states/ForgeState";
 import { EditorFile } from "@apps/forge/EditorFile";
@@ -12,7 +13,6 @@ import { openNewProjectFromModWizard } from "@apps/forge/helpers/openNewProjectF
 import {
   ListedVirtualProjectFolder,
   deleteStoredVirtualProjectFolder,
-  isOriginPrivateFileSystemAvailable,
   loadVirtualProjectFoldersForRestore,
 } from "@apps/forge/virtual/VirtualProjectFolder";
 
@@ -20,32 +20,28 @@ export const TabQuickStart = memo(function TabQuickStart(props: BaseTabProps) {
   const [files, setFiles] = useState<EditorFile[]>(ForgeState.recentFiles);
   const [projects, setProjects] = useState<RecentProject[]>(ForgeState.recentProjects);
   const [virtualProjects, setVirtualProjects] = useState<ListedVirtualProjectFolder[]>([]);
-  const [restoringName, setRestoringName] = useState<string | null>(null);
+  const [opening, setOpening] = useState<string | null>(null);
 
   const refreshVirtualProjects = useCallback(async () => {
     const listed = await loadVirtualProjectFoldersForRestore(ForgeState.recentProjects);
     setVirtualProjects(listed);
   }, []);
 
-  const onBtnOpenFile = useCallback((e: React.MouseEvent<HTMLDivElement>) => {
-    e.preventDefault();
+  const onBtnOpenFile = useCallback(() => {
     ForgeState.openFile();
   }, []);
 
-  const onBtnNewProject = useCallback((e: React.MouseEvent<HTMLDivElement>) => {
-    e.preventDefault();
+  const onBtnNewProject = useCallback(() => {
     const newProjectModalState = new ModalNewProjectState();
     ForgeState.modalManager.addModal(newProjectModalState);
     newProjectModalState.open();
   }, []);
 
-  const onBtnNewProjectFromMod = useCallback((e: React.MouseEvent<HTMLDivElement>) => {
-    e.preventDefault();
+  const onBtnNewProjectFromMod = useCallback(() => {
     openNewProjectFromModWizard();
   }, []);
 
-  const onBtnOpenProject = useCallback((e: React.MouseEvent<HTMLDivElement>) => {
-    e.preventDefault();
+  const onBtnOpenProject = useCallback(() => {
     Project.OpenByDirectory();
   }, []);
 
@@ -68,74 +64,54 @@ export const TabQuickStart = memo(function TabQuickStart(props: BaseTabProps) {
     };
   });
 
-  const onClickRecentProject = useCallback(async (e: React.MouseEvent, recentProject: RecentProject) => {
-    e.preventDefault();
-    if(!recentProject) return;
-    await Project.OpenRecent(recentProject);
-  }, []);
-
-  const onClickRecentFile = useCallback((e: React.MouseEvent, file: EditorFile) => {
-    e.preventDefault();
-    void ForgeState.openRecentFile(file);
-  }, []);
-
-  const onClickRemoveRecentFile = useCallback((e: React.MouseEvent, file: EditorFile) => {
-    e.stopPropagation();
-    e.preventDefault();
-    ForgeState.removeRecentFile(file);
-  }, []);
-
-  const restoreVirtualProject = useCallback(async (entry: ListedVirtualProjectFolder) => {
-    if (restoringName || ForgeState.project) {
-      return;
-    }
-    setRestoringName(entry.name);
+  const openProject = useCallback(async (project: RecentProject) => {
+    if (opening) return;
+    const name = project.getDisplayName();
+    setOpening(name);
     try {
-      const opened = await Project.OpenRecent(new RecentProject({
-        name: entry.name,
-        handle: entry.handle,
-        virtual: true,
-      }));
-      if (!opened) {
-        notifyError(`Could not restore "${entry.name}".`);
+      if (!(await Project.OpenRecent(project)) && project.virtual) {
+        notifyError(`"${name}" could not be opened.`);
         await refreshVirtualProjects();
       }
     } finally {
-      setRestoringName(null);
+      setOpening(null);
     }
-  }, [refreshVirtualProjects, restoringName]);
+  }, [opening, refreshVirtualProjects]);
 
-  const deleteVirtualProject = useCallback(async (entry: ListedVirtualProjectFolder) => {
-    if (restoringName || ForgeState.project) {
+  const removeProject = useCallback(async (project: RecentProject) => {
+    if (!project.virtual) {
+      await ForgeState.removeRecentProject(project);
       return;
     }
-    if (!(await askConfirm({
-      title: `Delete the project "${entry.name}"?`,
+    const name = project.name as string;
+    if (ForgeState.project && ProjectFileSystem.isVirtual && ProjectFileSystem.rootDirectoryHandle?.name === name) {
+      notifyError(`"${name}" is open. Close it before deleting it.`);
+      return;
+    }
+    if (opening || !(await askConfirm({
+      title: `Delete the project "${name}"?`,
       message: "Every file in it is deleted from this browser. This cannot be undone.",
       confirmLabel: "Delete",
       danger: true,
     }))) {
       return;
     }
-    setRestoringName(entry.name);
-    try {
-      const deleted = await deleteStoredVirtualProjectFolder(entry.name);
-      if (!deleted) {
-        notifyError(`Could not delete "${entry.name}".`);
-        return;
-      }
-      await ForgeState.removeRecentProject(new RecentProject({
-        name: entry.name,
-        handle: entry.handle,
-        virtual: true,
-      }));
-      await refreshVirtualProjects();
-    } finally {
-      setRestoringName(null);
+    if (!(await deleteStoredVirtualProjectFolder(name))) {
+      notifyError(`"${name}" could not be deleted.`);
+      return;
     }
-  }, [refreshVirtualProjects, restoringName]);
+    await ForgeState.removeRecentProject(project);
+    await refreshVirtualProjects();
+  }, [opening, refreshVirtualProjects]);
 
-  const canListVirtual = isOriginPrivateFileSystemAvailable() || virtualProjects.length > 0;
+  // Each project once: the recent ones first, then the others kept in this browser.
+  const recentVirtual = new Set(projects.filter((project) => project.virtual).map((project) => project.name));
+  const listed = [
+    ...projects,
+    ...virtualProjects
+      .filter((entry) => !recentVirtual.has(entry.name))
+      .map((entry) => new RecentProject({ name: entry.name, handle: entry.handle, virtual: true })),
+  ];
 
   return (
     <div className="quick-start-container">
@@ -150,135 +126,94 @@ export const TabQuickStart = memo(function TabQuickStart(props: BaseTabProps) {
         {/* Quick Actions */}
         <div className="quick-start-card quick-actions-card" data-trask-target="quick-start-actions">
           <h2 className="quick-start-card-title">
-            <i className="fa-solid fa-rocket" />
+            <i className="fa-solid fa-rocket" aria-hidden="true" />
             <span>Quick Start</span>
           </h2>
           <div className="action-buttons">
-            <div className="action-button" onClick={onBtnOpenFile}>
-              <i className="fa-solid fa-file-code" />
+            <button type="button" className="action-button" onClick={onBtnOpenFile}>
+              <i className="fa-solid fa-file-code" aria-hidden="true" />
               <span>Open File</span>
-            </div>
-            <div className="action-button" onClick={onBtnNewProject}>
-              <i className="fa-solid fa-folder-plus" />
+            </button>
+            <button type="button" className="action-button" onClick={onBtnNewProject}>
+              <i className="fa-solid fa-folder-plus" aria-hidden="true" />
               <span>New Project</span>
-            </div>
-            <div className="action-button" onClick={onBtnNewProjectFromMod}>
-              <i className="fa-solid fa-box-archive" />
-              <span>From Module</span>
-            </div>
-            <div className="action-button" onClick={onBtnOpenProject}>
-              <i className="fa-solid fa-folder-open" />
+            </button>
+            <button type="button" className="action-button" onClick={onBtnNewProjectFromMod}>
+              <i className="fa-solid fa-box-archive" aria-hidden="true" />
+              <span>New Project from Module</span>
+            </button>
+            <button type="button" className="action-button" onClick={onBtnOpenProject}>
+              <i className="fa-solid fa-folder-open" aria-hidden="true" />
               <span>Open Project</span>
-            </div>
+            </button>
           </div>
         </div>
 
         {/* Recent Projects */}
-        <div className="quick-start-card" data-trask-target="quick-start-virtual-projects">
+        <div className="quick-start-card">
           <h2 className="quick-start-card-title">
-            <i className="fa-solid fa-clock-rotate-left" />
+            <i className="fa-solid fa-clock-rotate-left" aria-hidden="true" />
             <span>Recent Projects</span>
           </h2>
-          {projects.length > 0 ? (
+          {listed.length > 0 ? (
             <ul className="recent-items-list">
-              {projects.map((project, index) => (
-                <li
-                  key={project.getIdentifier() || index}
-                  className="recent-item"
-                  onClick={(e) => onClickRecentProject(e, project)}
-                >
-                  <i className={`fa-solid ${project.virtual ? "fa-cloud" : "fa-folder"} item-icon`} />
-                  <div className="item-content">
-                    <div className="item-name">{project.getDisplayName()}</div>
-                  </div>
-                </li>
-              ))}
+              {listed.map((project, index) => {
+                const name = project.name || project.getDisplayName();
+                const removeLabel = project.virtual ? `Delete ${name}` : `Remove ${name} from this list`;
+                return (
+                  <li key={`${project.virtual ? "browser" : "folder"}:${project.getIdentifier() ?? index}`} className="recent-item">
+                    <button type="button" className="recent-item__open" disabled={!!opening} onClick={() => { void openProject(project); }}>
+                      <i className={`fa-solid ${project.virtual ? "fa-box" : "fa-folder"} item-icon`} aria-hidden="true" />
+                      <span className="item-content">
+                        <span className="item-name">{name}</span>
+                        <span className="item-path">
+                          {opening === project.getDisplayName() ? "Opening..." : project.virtual ? "Kept in this browser" : project.path && project.path !== name ? project.path : "Folder on this computer"}
+                        </span>
+                      </span>
+                    </button>
+                    <button type="button" className="remove-button" disabled={!!opening} title={removeLabel} aria-label={removeLabel} onClick={() => { void removeProject(project); }}>
+                      <i className={`fa-solid ${project.virtual ? "fa-trash" : "fa-xmark"}`} aria-hidden="true" />
+                    </button>
+                  </li>
+                );
+              })}
             </ul>
           ) : (
-            <div className="empty-state">
-              <i className="fa-solid fa-folder-open" />
-              <div>No recent projects</div>
-            </div>
+            <p className="empty-state">Projects you make or open are listed here.</p>
           )}
-          {canListVirtual ? (
-            <div className="virtual-projects-under-recent">
-              <h3 className="virtual-projects-under-recent__title">Virtual Projects</h3>
-              {virtualProjects.length > 0 ? (
-                <ul className="recent-items-list">
-                  {virtualProjects.map((entry) => (
-                    <li key={entry.name} className="recent-item virtual-project-item">
-                      <button
-                        type="button"
-                        className="virtual-project-item__open"
-                        disabled={!!restoringName}
-                        title={`Restore ${entry.name}`}
-                        onClick={() => { void restoreVirtualProject(entry); }}
-                      >
-                        <i className="fa-solid fa-cloud item-icon" aria-hidden="true" />
-                        <div className="item-content">
-                          <div className="item-name">{entry.name}</div>
-                          <div className="item-path">
-                            {restoringName === entry.name ? "Working…" : "Stored in this browser"}
-                          </div>
-                        </div>
-                      </button>
-                      <button
-                        type="button"
-                        className="remove-button virtual-project-item__delete"
-                        disabled={!!restoringName}
-                        title={`Delete ${entry.name}`}
-                        aria-label={`Delete ${entry.name}`}
-                        onClick={() => { void deleteVirtualProject(entry); }}
-                      >
-                        <i className="fa-solid fa-xmark" aria-hidden="true" />
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              ) : (
-                <p className="virtual-projects-under-recent__hint">
-                  Virtual folders created in this browser are kept here so you can restore them later.
-                </p>
-              )}
-            </div>
-          ) : null}
         </div>
 
         {/* Recent Files - Full Width */}
         <div className="quick-start-card quick-start-card-full-width">
           <h2 className="quick-start-card-title">
-            <i className="fa-solid fa-file-lines" />
+            <i className="fa-solid fa-file-lines" aria-hidden="true" />
             <span>Recent Files</span>
           </h2>
           {files.length > 0 ? (
             <ul className="recent-items-list">
               {files.map((file) => (
-                <li
-                  key={file.path}
-                  className="recent-item"
-                  onClick={(e) => onClickRecentFile(e, file)}
-                >
-                  <i className="fa-solid fa-file item-icon" />
-                  <div className="item-content">
-                    <div className="item-name">{file.getFilename()}</div>
-                    <div className="item-path">{file.getPrettyPath()}</div>
-                  </div>
+                <li key={file.path} className="recent-item">
+                  <button type="button" className="recent-item__open" onClick={() => { void ForgeState.openRecentFile(file); }}>
+                    <i className="fa-solid fa-file item-icon" aria-hidden="true" />
+                    <span className="item-content">
+                      <span className="item-name">{file.getFilename()}</span>
+                      <span className="item-path">{file.getPrettyPath()}</span>
+                    </span>
+                  </button>
                   <button
+                    type="button"
                     className="remove-button"
-                    onClick={(e) => onClickRemoveRecentFile(e, file)}
-                    title="Remove from history"
-                    aria-label="Remove from history"
+                    onClick={() => ForgeState.removeRecentFile(file)}
+                    title={`Remove ${file.getFilename()} from this list`}
+                    aria-label={`Remove ${file.getFilename()} from this list`}
                   >
-                    <i className="fa-solid fa-xmark" />
+                    <i className="fa-solid fa-xmark" aria-hidden="true" />
                   </button>
                 </li>
               ))}
             </ul>
           ) : (
-            <div className="empty-state">
-              <i className="fa-solid fa-file-circle-question" />
-              <div>No recent files</div>
-            </div>
+            <p className="empty-state">Files you open are listed here.</p>
           )}
         </div>
       </div>

@@ -12,7 +12,9 @@ import { EditorFile } from "@apps/forge/EditorFile";
 import { FileTypeManager } from "@apps/forge/FileTypeManager";
 import { ProjectFileSystem } from "@apps/forge/ProjectFileSystem";
 import { ArchiveReadCache, createProgressModal, createThrottledProgress } from "@apps/forge/helpers/AssetExtraction";
-import { askConfirm, askSaveChanges, notifyError, notifySuccess } from "@apps/forge/messages/ForgeMessages";
+import { askOverwrite } from "@apps/forge/helpers/askOverwrite";
+import { gameFolderIsReadOnly } from "@apps/forge/helpers/browserFiles";
+import { askConfirm, notifyError, notifySuccess } from "@apps/forge/messages/ForgeMessages";
 import { projectFileIndex } from "@apps/forge/module-editor/blueprints/blueprintClone";
 import { projectPlaceFor } from "@apps/forge/helpers/projectPlace";
 
@@ -89,7 +91,7 @@ async function overrideTarget(): Promise<Target> {
     }));
   }
   return {
-    label: "Override",
+    label: gameFolderIsReadOnly() ? "Override (for the game in this browser only)" : "Override",
     async place(name) {
       const path = existing.get(name.toLowerCase());
       return { path: path ?? `Override/${name}`, exists: !!path };
@@ -146,26 +148,9 @@ export async function copyResources(resources: GameResource[], destination: Copy
     queue.push({ ...resource, target: path, exists });
   }
   const replaced = queue.filter((entry) => entry.exists);
-  if (replaced.length) {
-    const names = replaced.slice(0, 8).map((entry) => entry.name).join("\n");
-    const more = replaced.length > 8 ? `\nand ${replaced.length - 8} more` : "";
-    const title = replaced.length === 1
-      ? `Overwrite ${replaced[0].name} in ${target.label}?`
-      : `Overwrite ${replaced.length} files in ${target.label}?`;
-    if (replaced.length === queue.length) {
-      const message = replaced.length === 1 ? "The copy there now is lost." : `The copies there now are lost.\n\n${names}${more}`;
-      if (!(await askConfirm({ title, message, confirmLabel: "Overwrite", danger: true }))) return [];
-    } else {
-      const answer = await askSaveChanges({
-        title,
-        message: `These are already there:\n\n${names}${more}`,
-        saveLabel: "Keep Those, Copy the Rest",
-        discardLabel: "Overwrite",
-      });
-      if (answer === "cancel") return [];
-      if (answer === "save") queue = queue.filter((entry) => !entry.exists);
-    }
-  }
+  const answer = await askOverwrite(replaced.map((entry) => entry.name), queue.length, target.label);
+  if (answer === "cancel") return [];
+  if (answer === "keep") queue = queue.filter((entry) => !entry.exists);
 
   const written: string[] = [];
   const failed: string[] = [];

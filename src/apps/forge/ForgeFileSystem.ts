@@ -1,5 +1,6 @@
 import * as fs from "fs";
 import * as path from "path";
+import { canPickFolders } from "@apps/forge/helpers/browserFiles";
 import * as KotOR from "@apps/forge/KotOR";
 declare const dialog: any;
 
@@ -188,6 +189,10 @@ export class ForgeFileSystem {
           });
         })
       }else{
+        if(!canPickFolders()){
+          resolve({ type: ForgeFileSystemResponseType.FILE_SYSTEM_HANDLE, handles: [], multiple: false });
+          return;
+        }
         window.showDirectoryPicker({
           mode: "readwrite"
         }).then( (handle: FileSystemDirectoryHandle) => {
@@ -299,6 +304,9 @@ export class ForgeFileSystem {
     }
     
     if(KotOR.ApplicationProfile.ENV == KotOR.ApplicationEnvironment.BROWSER){
+      if(!canPickFolders()){
+        return { cancelled: true, type: responseType, path: undefined as string | undefined, handle: undefined as FileSystemDirectoryHandle | undefined };
+      }
       try{
         const result = await window.showDirectoryPicker({
           mode: options.mode || "readwrite"

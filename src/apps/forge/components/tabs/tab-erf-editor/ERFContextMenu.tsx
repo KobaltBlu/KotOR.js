@@ -1,3 +1,4 @@
+import { canPickFolders } from "@apps/forge/helpers/browserFiles";
 import { askConfirm, notifyError } from "@apps/forge/messages/ForgeMessages";
 import React from 'react';
 import { ContextMenuItem } from "@apps/forge/components/common/ContextMenu";
@@ -122,6 +123,7 @@ export const createERFContextMenuItems = (props: ERFContextMenuProps): ContextMe
                 });
               }
             }else if(KotOR.ApplicationProfile.ENV == KotOR.ApplicationEnvironment.BROWSER){
+              if(!canPickFolders()) return;
               const directoryHandle = await window.showDirectoryPicker({
                 mode: 'readwrite',
               });

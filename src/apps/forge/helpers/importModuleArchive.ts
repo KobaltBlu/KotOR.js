@@ -69,6 +69,9 @@ export interface ImportModuleArchiveResult {
   warnings?: string[];
 }
 
+/** Browsers take a while to finish each file, but do many side by side. */
+const WRITES_AT_ONCE = 16;
+
 const IFO_TYPE = ResourceTypes.ifo;
 const LYT_TYPE = ResourceTypes.lyt;
 const VIS_TYPE = ResourceTypes.vis;
@@ -361,13 +364,13 @@ export async function importModuleArchive(
   const layout = layoutPresenceForEntries(merged, entryArea);
 
   const written: string[] = [];
-  for (let i = 0; i < merged.length; i++) {
-    const entry = merged[i];
-    options.onProgress?.(i + 1, merged.length, entry.filename);
-    const saved = await writeFile(entry.filename, entry.data);
-    if (saved) {
-      written.push(entry.filename);
-    }
+  // The last archive wins, as when they were written one after another.
+  const files = [...new Map(merged.map((entry) => [entry.filename.toLowerCase(), entry])).values()];
+  for (let i = 0; i < files.length; i += WRITES_AT_ONCE) {
+    const some = files.slice(i, i + WRITES_AT_ONCE);
+    options.onProgress?.(i + some.length, files.length, some[some.length - 1].filename);
+    const saved = await Promise.all(some.map((entry) => writeFile(entry.filename, entry.data)));
+    written.push(...some.filter((_, at) => saved[at]).map((entry) => entry.filename));
   }
 
   return {

@@ -1,3 +1,4 @@
+import { canPickFolders } from "@apps/forge/helpers/browserFiles";
 import * as KotOR from "@apps/forge/KotOR";
 import * as fs from "fs";
 import * as path from "path";
@@ -106,6 +107,7 @@ export async function promptForDirectory(defaultName: string): Promise<ExportTar
       }
       return { type: 'electron', path: savePath.filePath };
     } else {
+      if (!canPickFolders()) return undefined;
       const directoryHandle = await (window as any).showDirectoryPicker({
         mode: 'readwrite',
       });

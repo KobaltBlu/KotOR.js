@@ -33,7 +33,9 @@ import {
   boundGameDirectoryLabel,
   clearGameDirectoryBinding,
   isUsableDirectoryHandle,
+  persistGameDirectoryBinding,
   persistGameDirectoryHandle,
+  resolveRuntimeDirectoryHandle,
   persistGameDirectoryPath,
 } from "@core/filesystem/gameDirectoryAccess";
 import { checkGameFolder, GameFolderProblem } from "@core/filesystem/gameFolderCheck";
@@ -219,7 +221,13 @@ export class ForgeState {
         return "cancelled";
       }
     }else{
-      const picked = await KotOR.GameFileSystem.showRequestDirectoryDialog();
+      // Firefox and Safari only let a page read a folder, and only for this visit.
+      const [access] = KotOR.GameFileSystem.availableDirectoryAccess();
+      if(!access){
+        notifyError("This browser can't give Forge the game's folder. Use Chrome, Edge, Firefox or the desktop app.");
+        return "cancelled";
+      }
+      const picked = await KotOR.GameFileSystem.showRequestDirectoryDialog(access);
       if(!picked){
         return "cancelled";
       }
@@ -229,6 +237,12 @@ export class ForgeState {
         return "invalid";
       }
       const handle = check.root as unknown as FileSystemDirectoryHandle;
+      if(access === 'readonly'){
+        KotOR.GameFileSystem.bindRootDirectory(await resolveRuntimeDirectoryHandle(handle, access, profileKey));
+        KotOR.ApplicationProfile.profile.directory_access = access;
+        await persistGameDirectoryBinding(profileKey, access, handle, picked.name);
+        return "ok";
+      }
       KotOR.GameFileSystem.bindRootDirectory(handle);
       KotOR.ApplicationProfile.profile.directory_handle = handle;
       KotOR.ApplicationProfile.profile.directory_name = check.name;

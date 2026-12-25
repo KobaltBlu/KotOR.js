@@ -15,6 +15,7 @@ import { CommandPalette } from "@apps/forge/components/CommandPalette";
 import { installForgeKeybindings } from "@apps/forge/commands/forgeKeybindings";
 import "@/apps/forge/commands/registerForgeCommands";
 import { useEffectOnce } from "@apps/forge/helpers/useEffectOnce";
+import { PickedFileHandle } from "@apps/forge/helpers/browserFiles";
 import { useApp } from "@apps/forge/context/AppContext";
 import { ModalManager } from "@apps/forge/components/modal/ModalManager";
 import { LoadingScreen } from "@apps/common/components/loading-screen/LoadingScreen";
@@ -147,9 +148,14 @@ export const App = (props: any) => {
       const handlePromises = items
         .filter(item => 'getAsFileSystemHandle' in item)
         .map(item => (item as any).getAsFileSystemHandle() as Promise<FileSystemFileHandle>);
+      // Firefox and Safari hand over the files themselves.
+      const files = items.filter(item => !('getAsFileSystemHandle' in item)).map(item => (item as DataTransferItem).getAsFile());
 
       const resolvedHandles = await Promise.all(handlePromises);
       const handles = resolvedHandles.filter(h => h && h.kind === 'file');
+      for (const file of files) {
+        if (file) handles.push(new PickedFileHandle(file.name, file) as unknown as FileSystemFileHandle);
+      }
 
       await ForgeState.openFileHandles(handles);
     }
