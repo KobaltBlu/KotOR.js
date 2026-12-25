@@ -478,7 +478,8 @@ export class GameFileSystem {
             let currentDirHandle = ApplicationProfile.directoryHandle;
             for(let i = 0; i < dirs.length; i++){
               const canCreate = (i === dirs.length - 1) || !!opts.recursive;
-              currentDirHandle = await currentDirHandle.getDirectoryHandle(dirs[i], { create: canCreate });
+              currentDirHandle = await this.findChildDirectory(currentDirHandle, dirs[i])
+                ?? await currentDirHandle.getDirectoryHandle(dirs[i], { create: canCreate });
               if(!currentDirHandle){
                 resolve(false);
                 return;
@@ -683,6 +684,18 @@ export class GameFileSystem {
     }else{
       return await window.showSaveFilePicker({});
     }
+  }
+
+  /** The game writes "Saves" where an install may have "saves": any casing is the same folder. */
+  private static async findChildDirectory(parent: FileSystemDirectoryHandle, name: string): Promise<FileSystemDirectoryHandle | undefined> {
+    try{
+      return await parent.getDirectoryHandle(name, { create: false });
+    }catch{
+      for await (const entry of parent.values()){
+        if(entry.kind === 'directory' && entry.name.toLowerCase() === name.toLowerCase()) return entry as FileSystemDirectoryHandle;
+      }
+    }
+    return undefined;
   }
 
   private static async resolvePathDirectoryHandle(filepath: string, parent = false): Promise<FileSystemDirectoryHandle> {
