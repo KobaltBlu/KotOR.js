@@ -546,9 +546,14 @@ export function bumpMapUse(mesh: BumpMesh, reflective: boolean): 'light' | 'refl
   return reflective ? 'reflection' : 'light';
 }
 
+/** Whether a bump texture holds directions: a TPC, or a height map turned into them as it loaded. */
+function holdsNormals(bump: Pick<GpuTextureEntry, 'kind' | 'normalMap'>): boolean {
+  return bump.kind !== 'tga' || !!bump.normalMap;
+}
+
 /**
- * Bind the TXI's bump texture: a TPC is a tangent-space normal map, a TGA a
- * height map scaled by bumpmapscaling.
+ * Bind the TXI's bump texture: a normal map, or (a colour TGA) a height map
+ * scaled by bumpmapscaling.
  */
 export async function applyBumpMap(material: Material, txi: GpuTextureEntry['txi'], textures: GpuTextureCache): Promise<GpuTextureEntry | null> {
   const name = typeof txi.bumpMapTexture === 'string' ? txi.bumpMapTexture.trim().toLowerCase() : '';
@@ -557,11 +562,11 @@ export async function applyBumpMap(material: Material, txi: GpuTextureEntry['txi
   if (!bump || bump.uploaded.dimension === 'cube') return null;
   material.setTexture('bumpMap', { texture: bump.uploaded.texture, dimension: '2d' });
   textures.animate(material, bump, 'bumpMap');
-  if (bump.kind === 'tga') {
+  if (holdsNormals(bump)) {
+    material.defines.USE_NORMALMAP = true;
+  } else {
     material.defines.USE_BUMPMAP = true;
     material.params[11] = bumpScaling(bump);
-  } else {
-    material.defines.USE_NORMALMAP = true;
   }
   return bump;
 }
@@ -588,21 +593,21 @@ const WATER_BUMP_SAMPLER: GPUSamplerDescriptor = {
 };
 
 /**
- * Water (TXI wateralpha with a bump texture): height bumps only, at a tenth
- * of their scaling and without mips; the envmap is mixed in rather than
- * added; output is premultiplied by wateralpha and blended over the scene.
+ * Water (TXI wateralpha with a bump texture). Below 1 only the rippled
+ * reflection is drawn, wateralpha strong over what lies under it; at 1 the
+ * texture is drawn solid and the reflection added where its alpha is thin.
+ * Both games follow the first, whose later sibling draws its bump maps wrong.
  */
 export function applyWater(material: Material, bump: GpuTextureEntry, waterAlpha: number): void {
   material.defines.USE_WATER = true;
-  delete material.defines.USE_NORMALMAP;
-  delete material.defines.USE_BUMP_FRAME;
-  if (bump.kind === 'tga') {
-    material.defines.USE_BUMPMAP = true;
+  if (holdsNormals(bump)) {
+    // Enhanced Water makes its waves from the heights.
+    if (bump.normalMap) material.defines.BUMP_HEIGHT = material.defines.WATER_HEIGHT = true;
+  } else {
+    material.defines.USE_BUMPMAP = material.defines.WATER_HEIGHT = true;
     material.params[11] = bumpScaling(bump) * 0.1;
     const current = material.textures.get('bumpMap');
     if (current) material.setTexture('bumpMap', { ...current, sampler: WATER_BUMP_SAMPLER });
-  } else {
-    delete material.defines.USE_BUMPMAP;
   }
   material.params[12] = waterAlpha;
   // Alpha-blended over what is behind it (the shader premultiplies by
@@ -635,7 +640,7 @@ export async function applyOdysseyTextures(material: Material, map: string, ligh
   ]);
   // A material can be given a new texture: start from no bump map.
   if (material.textures.has('bumpMap')) material.setTexture('bumpMap', null);
-  for (const define of ['USE_BUMPMAP', 'USE_NORMALMAP', 'USE_BUMP_FRAME', 'BUMPED']) delete material.defines[define];
+  for (const define of ['USE_BUMPMAP', 'USE_NORMALMAP', 'USE_BUMP_FRAME', 'BUMP_HEIGHT', 'WATER_HEIGHT', 'BUMPED']) delete material.defines[define];
   if (diffuse) {
     material.setTexture('map', { texture: diffuse.uploaded.texture, dimension: diffuse.uploaded.dimension === 'cube' ? 'cube' : '2d' });
     textures.animate(material, diffuse);
@@ -667,7 +672,7 @@ export async function applyOdysseyTextures(material: Material, map: string, ligh
     // Water and previews always show their bump map.
     const use = !bumpMesh ? 'light' : water ? 'reflection' : bumpMapUse(bumpMesh, !!ownEnv);
     const bump = use === 'none' ? null : await applyBumpMap(material, diffuse.txi, textures);
-    if (bump && bumpMesh?.frame && bump.kind !== 'tga') material.defines.USE_BUMP_FRAME = true;
+    if (bump && bumpMesh?.frame && holdsNormals(bump)) material.defines.USE_BUMP_FRAME = true;
     const bumpLit = !!bump && !!bumpMesh && !water && use === 'light';
     if (bump && water) applyWater(material, bump, diffuse.txi.waterAlpha);
     if (bump && bumpLit) {

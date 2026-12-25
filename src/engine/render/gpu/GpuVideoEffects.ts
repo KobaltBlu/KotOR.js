@@ -1,7 +1,7 @@
 import { BufferUsage, ShaderStage, Texture, TextureUsage, type PostEffect, type PostEffectTarget } from "@gpu";
 import videoEffectsSource from "@engine/render/gpu/shaders/odysseyVideoEffects.wgsl";
 
-/** Film noise tile (filmnoisetex repeats ~7.5 times across the screen). */
+/** Film noise tile: filmnoisetex repeats 7.5 times down the screen, and is one value wide across it. */
 export const FILM_NOISE_SCALE = 7.5;
 /** Clairvoyance warp in screen UV; full clairvoyance warps ×1.35. */
 export const DREAM_DISTORTION_SCALE = 0.15625;
@@ -99,8 +99,6 @@ export class GpuVideoEffects implements PostEffect {
   noiseTexture: Texture | null = null;
   furyTexture: Texture | null = null;
   distortionTexture: Texture | null = null;
-  /** Seconds the film noise has scrolled. */
-  time = 0;
   private readonly layout: GPUBindGroupLayout;
   private readonly pipelineLayout: GPUPipelineLayout;
   private readonly module: GPUShaderModule;
@@ -136,8 +134,7 @@ export class GpuVideoEffects implements PostEffect {
   }
 
   /** The stages this frame runs (also sets `enabled`). */
-  update(delta: number): VideoEffectStages {
-    this.time += delta;
+  update(): VideoEffectStages {
     const stages = videoEffectStages(this.effect, { noise: !!this.noiseTexture, fury: !!this.furyTexture, distortion: !!this.distortionTexture, desaturated: this.desaturated });
     this.enabled = stages.film || stages.dream || stages.fury;
     return stages;
@@ -148,7 +145,7 @@ export class GpuVideoEffects implements PostEffect {
     const effect = this.effect;
     const d = this.paramData;
     const modulation = effect?.modulation;
-    d[0] = effect?.saturation ?? 1; d[1] = FILM_NOISE_SCALE; d[2] = this.time; d[3] = (stages.noise ? 1 : 0) | (stages.grade ? 2 : 0);
+    d[0] = effect?.saturation ?? 1; d[1] = FILM_NOISE_SCALE; d[2] = 0; d[3] = (stages.noise ? 1 : 0) | (stages.grade ? 2 : 0);
     d[4] = modulation?.red ?? 1; d[5] = modulation?.green ?? 1; d[6] = modulation?.blue ?? 1; d[7] = this.amount;
     d[8] = DREAM_DISTORTION_SCALE * (stages.dreamFull ? 1.35 : 1) * this.amount; d[9] = this.distortionTexture ? FURY_DISTORTION_SCALE : 0; d[10] = FURY_ALPHA_BIAS; d[11] = 0;
     d[12] = target.color.width; d[13] = target.color.height; d[14] = 0; d[15] = 0;

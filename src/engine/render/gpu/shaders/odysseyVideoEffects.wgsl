@@ -1,6 +1,6 @@
 // Odyssey video effects (EnableVideoEffect), drawn over a copy of the scene:
 //
-// film:  additive film noise (filmnoisetex tiled ×7.5, scrolling) and the
+// film:  additive film noise (thin lines across the screen, new every frame) and the
 //        saturation / modulation grade (luma weights 0.3086 / 0.6094 / 0.082).
 // dream: clairvoyance warp by the distortion texture (full mode ×1.35).
 // fury:  warp, then keep the scene where the fury overlay's alpha passes 0.5
@@ -8,7 +8,7 @@
 //        alpha (a clear overlay leaves the scene as it was).
 
 struct Params {
-  // x saturation, y noise tile, z time, w flags (1 noise, 2 grade)
+  // x saturation, y noise tile, w flags (1 noise, 2 grade)
   film: vec4<f32>,
   // rgb modulation, w how much of the effect shows (1 all)
   modulation: vec4<f32>,
@@ -48,8 +48,8 @@ fn film(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
   var rgb = source.rgb;
   let flags = u32(params.film.w);
   if ((flags & 1u) != 0u) {
-    // The scene's v runs down; the noise scrolls up the screen like retail's GL texcoords.
-    let noiseUv = vec2<f32>(uv.x * params.film.y, (1.0 - uv.y) * params.film.y + params.film.z * 0.15);
+    // One value all the way across, so the noise lies in lines.
+    let noiseUv = vec2<f32>(0.0, uv.y * params.film.y);
     rgb += textureSampleLevel(noiseMap, repeatSampler, noiseUv, 0.0).rgb;
   }
   if ((flags & 2u) != 0u) {
