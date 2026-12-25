@@ -271,8 +271,9 @@ export class HostSession {
     guest.connection?.send(MessageKind.CommandRefused, { commandId, reason: clipText(reason, 256) });
   }
 
-  sendPause(paused: boolean, playerId = HOST_PLAYER_ID, to: readonly Guest[] = this.guests): void {
-    for(const guest of to) guest.connection?.send(MessageKind.Pause, { paused, playerId });
+  /** `reason` is an `AutoPauseState`; guests show the matching notice. */
+  sendPause(paused: boolean, reason: number, to: readonly Guest[] = this.guests): void {
+    for(const guest of to) guest.connection?.send(MessageKind.Pause, { paused, reason });
   }
 
   #fromGuest(guest: Guest, kind: MessageKind, body: unknown): void {

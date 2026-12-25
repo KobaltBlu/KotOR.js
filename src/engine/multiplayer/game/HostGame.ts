@@ -2,6 +2,7 @@ import { ModuleCreatureAnimState } from "@core/enums/module/ModuleCreatureAnimSt
 import { resolvePlayerDriveLimits } from "@engine/controls/playerCamRelativeControl";
 import { tickHeldMovement } from "@engine/controls/heldMovement";
 import { EngineMode } from "@engine/enums/engine/EngineMode";
+import { AutoPauseState } from "@engine/enums/engine/AutoPauseState";
 import { EngineState } from "@engine/enums/engine/EngineState";
 import type { Module } from "@engine/module/Module";
 import type { AreaRoom } from "@engine/module/area/AreaRoom";
@@ -68,6 +69,7 @@ export class HostGame {
   #nextSnapshot = 0;
   #waiting = new Set<number>();
   #paused = false;
+  #pauseReason = AutoPauseState.Generic;
   #away = AwayReason.Back;
 
   constructor(identity: GameIdentity, name: string, events: HostEvents = {}, private now: () => number = () => performance.now() / 1000){
@@ -82,10 +84,10 @@ export class HostGame {
         const refusal = this.#orders.run(guest, type, body);
         if(refusal) this.session.refuseCommand(guest, commandId, refusal);
       },
-      pauseRequest: (guest, paused) => {
+      pauseRequest: (_guest, paused) => {
         if(this.#away !== AwayReason.Back) return;
-        GameState.State = paused ? EngineState.PAUSED : EngineState.RUNNING;
-        this.#sendPause(guest.id);
+        GameState.AutoPauseManager.SetPausedByCombat(paused);
+        this.#sendPause();
       },
     });
     setMultiplayerRole('host', {
@@ -183,7 +185,7 @@ export class HostGame {
     this.#refreshRemote();
     const creature = this.creatureOf(guest.id);
     creature?.clearAllActions(true);
-    this.session.sendPause(this.#paused, undefined, [guest]);
+    this.session.sendPause(this.#paused, this.#pauseReason, [guest]);
   }
 
   async #takeSnapshot(module: Module): Promise<void> {
@@ -231,7 +233,7 @@ export class HostGame {
     const stale = module !== this.#snapshotModule || this.#partyList() !== this.#snapshotParty;
     if(!this.#taking && this.now() >= this.#nextSnapshot && this.session.guests.length && (stale || this.#waiting.size)) void this.#takeSnapshot(module);
 
-    if(this.#paused !== this.#isHeld()) this.#sendPause();
+    if(this.#paused !== this.#isHeld() || this.#pauseReason !== this.#whyPaused()) this.#sendPause();
     if(this.session.hostCreatureId !== (GameState.PartyManager.party[0]?.id ?? 0)) this.#seatGuests();
 
     const now = this.now();
@@ -282,9 +284,15 @@ export class HostGame {
     this.#tellAll(SharedEvent.Away, encodeShared(SharedEvent.Away, { reason: away }));
   }
 
-  #sendPause(playerId?: number): void {
+  /** Guests see no notice while the host only has a screen open. */
+  #whyPaused(): AutoPauseState {
+    return GameState.State === EngineState.PAUSED ? GameState.AutoPauseManager.CurrentReason : AutoPauseState.Generic;
+  }
+
+  #sendPause(): void {
     this.#paused = this.#isHeld();
-    this.session.sendPause(this.#paused, playerId);
+    this.#pauseReason = this.#whyPaused();
+    this.session.sendPause(this.#paused, this.#pauseReason);
   }
 
   #drive(creature: Creature, delta: number): boolean {

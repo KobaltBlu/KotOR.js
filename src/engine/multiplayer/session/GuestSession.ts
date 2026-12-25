@@ -19,7 +19,8 @@ export interface GuestEvents {
   worldEvent?(message: MessageBody<MessageKind.WorldEvent>): void;
   moveResult?(message: MessageBody<MessageKind.MoveResult>): void;
   commandRefused?(message: MessageBody<MessageKind.CommandRefused>): void;
-  pause?(paused: boolean, playerId: number): void;
+  /** `reason` is an `AutoPauseState`. */
+  pause?(paused: boolean, reason: number): void;
   closed?(reason: string): void;
 }
 
@@ -145,7 +146,7 @@ export class GuestSession {
         return;
       case MessageKind.Pause: {
         const pause = body as MessageBody<MessageKind.Pause>;
-        this.events.pause?.(pause.paused, pause.playerId);
+        this.events.pause?.(pause.paused, pause.reason);
         return;
       }
       default:

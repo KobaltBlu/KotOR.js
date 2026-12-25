@@ -1,4 +1,5 @@
 import { EngineMode } from "@engine/enums/engine/EngineMode";
+import { AutoPauseState } from "@engine/enums/engine/AutoPauseState";
 import { EngineState } from "@engine/enums/engine/EngineState";
 import type { Creature } from "@engine/module/creature/Creature";
 import { setMultiplayerRole, setRemoteCreatures } from "@engine/multiplayer/multiplayerRole";
@@ -40,6 +41,7 @@ export class GuestGame {
   #playing: string | undefined | null = null;
   #changedAt = 0;
   #paused = false;
+  #pauseReason: AutoPauseState = AutoPauseState.Generic;
   #input = 0;
   #nextMove = 0;
   #moving = false;
@@ -67,10 +69,11 @@ export class GuestGame {
         events.commandRefused?.(refusal);
       },
       moveResult: (r) => { if(r.corrected) this.#applier.correct(r.x, r.y, r.z, r.facing); },
-      pause: (paused, playerId) => {
+      pause: (paused, reason) => {
         this.#paused = paused;
-        GameState.State = paused ? EngineState.PAUSED : EngineState.RUNNING;
-        events.pause?.(paused, playerId);
+        this.#pauseReason = reason;
+        this.#showPause();
+        events.pause?.(paused, reason);
       },
       closed: (reason) => { this.#end(); events.closed?.(reason); },
     }, rejoinToken);
@@ -138,12 +141,19 @@ export class GuestGame {
     // The host decides whether the game is paused, so a pause here is only a request.
     const paused = GameState.State === EngineState.PAUSED;
     if(paused !== this.#paused){
-      GameState.State = this.#paused ? EngineState.PAUSED : EngineState.RUNNING;
+      this.#showPause();
       this.session.requestPause(paused);
     }
     this.#announceCharacter();
     this.#sendOrders();
     this.#sendMove();
+  }
+
+  /** Pauses or goes on as the host does, with the same notice and sound. */
+  #showPause(): void {
+    const pauses = GameState.AutoPauseManager;
+    pauses.SetPausedByCombat(this.#paused, this.#pauseReason);
+    if(this.#paused) pauses.CurrentReason = this.#pauseReason;
   }
 
   /** Waits a moment, as who plays whom goes back and forth while the party moves to another area. */

@@ -51,7 +51,7 @@ export const MESSAGE_CODECS = {
   [MessageKind.Command]: struct({ snapshotId: u32, commandId: u32, type: u16, body: bytes }),
   [MessageKind.CommandRefused]: struct({ commandId: u32, reason: text(256) }),
   [MessageKind.PauseRequest]: struct({ paused: bool }),
-  [MessageKind.Pause]: struct({ paused: bool, playerId: u8 }),
+  [MessageKind.Pause]: struct({ paused: bool, reason: u8 }),
   [MessageKind.WorldEvent]: struct({ snapshotId: u32, type: u16, body: bytes }),
   [MessageKind.Ping]: struct({ stamp: u32 }),
   [MessageKind.Pong]: struct({ stamp: u32 }),

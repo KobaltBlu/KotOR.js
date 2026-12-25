@@ -163,7 +163,7 @@ describe('what a guest may send', () => {
     const { host, admit } = setup();
     const first = await admit();
     const second = await admit();
-    first.guest.connection.send(MessageKind.Pause, { paused: true, playerId: 0 });
+    first.guest.connection.send(MessageKind.Pause, { paused: true, reason: 0 });
     second.guestEnd.send(new Uint8Array([1, 2, 3]));
     await settle();
     expect(host.guests.map((g) => !!g.connection)).toEqual([false, false]);
