@@ -166,6 +166,20 @@ describe("ActionMoveToPoint with the goal behind a wall", () => {
     expect(mockWalkUpdate).toHaveBeenCalled();
   });
 
+  it("ends where the path ends when it stops short of the goal", () => {
+    mockClear = false;
+    mockPlotPath.mockReturnValue({
+      code: WalkPathCode.Ready,
+      path: makePath([new Vector3(0.7, 0, 0)]),
+    });
+    const owner = walker();
+    const action = moveTo(owner, new Vector3(2, 0, 0), 3);
+    expect(action.update(0.016)).toBe(ActionStatus.IN_PROGRESS);
+    owner.position.set(0.7, 0, 0);
+    expect(action.update(0.016)).toBe(ActionStatus.COMPLETE);
+    expect(mockPlotPath).toHaveBeenCalledTimes(1);
+  });
+
   it("does not test the line until the goal is within range", () => {
     moveTo(walker(), new Vector3(2, 0, 0), 1).update(0.016);
     expect(mockSight).not.toHaveBeenCalled();

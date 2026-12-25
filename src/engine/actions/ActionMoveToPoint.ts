@@ -248,7 +248,8 @@ export class ActionMoveToPoint extends Action {
       this.getParameter<number>(2),
     );
 
-    const range = this.isGoalBehindWall(this.owner) ? 0.1 : (this.getParameter<number>(6) || 0.1);
+    const behindWall = this.isGoalBehindWall(this.owner);
+    const range = behindWall ? 0.1 : (this.getParameter<number>(6) || 0.1);
     const moveFlags = this.getParameter<number>(5) || 0;
     const run = moveFlags & 0x01 ? true : false;
 
@@ -419,6 +420,18 @@ export class ActionMoveToPoint extends Action {
 
       if(walkResult === CreatureWalkResult.ARRIVED){
         this.consumeArrivedPathPoint(this.owner, range);
+      }
+
+      // The path can stop short of the goal. Behind a wall, its end is as
+      // close as the mover gets, and the move is over.
+      if(behindWall && this.computedPath && !this.computedPath.points.length){
+        this.stopMoving(this.owner);
+        this.setComputedPath(undefined);
+        return ActionStatus.COMPLETE;
+      }
+
+      if(walkResult === CreatureWalkResult.ARRIVED){
+        // Nothing stopped this step.
       }else if(
         (
           walkResult === CreatureWalkResult.BLOCKED ||
