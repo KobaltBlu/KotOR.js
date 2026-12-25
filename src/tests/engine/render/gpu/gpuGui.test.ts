@@ -69,6 +69,23 @@ describe('GpuGUIDrawList', () => {
     expect(list.vertices[list.batches[2].first * GUI_VERTEX_FLOATS + 3]).toBe(0);
   });
 
+  it('writes every piece whole wherever it lands in the draw order', () => {
+    const list = new GpuGUIDrawList();
+    const fills = [7, 2, 3, 9, 1, 4, 5, 8, 6].map((order) => control(order, chromeState({ fillDiffuse: v({ r: order, g: 0, b: 0 }) }), 0, undefined, [
+      { minX: order * 100, maxX: order * 100 + 10, minY: 0, maxY: 5, rotateZ: 0, region: 2 },
+    ]));
+    list.build({ children: fills }, identity);
+    expect(list.vertexCount).toBe(54);
+    for (let i = 0; i < 9; i++) {
+      const order = i + 1, left = order * 100, right = left + 10;
+      const vertices = Array.from({ length: 6 }, (_, k) => Array.from(list.vertices.slice((i * 6 + k) * GUI_VERTEX_FLOATS, (i * 6 + k + 1) * GUI_VERTEX_FLOATS)));
+      expect(vertices.map((x) => [x[0], x[1]])).toEqual([[left, 5], [left, 0], [right, 5], [left, 0], [right, 0], [right, 5]]);
+      expect(vertices.map((x) => x[4])).toEqual(Array(6).fill(order));
+      expect(vertices[3]).toEqual(vertices[1]);
+      expect(vertices[5]).toEqual(vertices[2]);
+    }
+  });
+
   it('emits text glyphs through the GUI camera and skips hidden subtrees', () => {
     const list = new GpuGUIDrawList();
     const text = {
@@ -87,6 +104,17 @@ describe('GpuGUIDrawList', () => {
     expect(d[0]).toBeCloseTo(0.04);
     expect(d[1]).toBeCloseTo(0.04);
     expect(Array.from(d.slice(4, 8))).toEqual([0.5, 0.5, 1, 0.75]);
+  });
+
+  it('follows a control whose pieces are replaced', () => {
+    const list = new GpuGUIDrawList();
+    const mesh = control(1, chromeState({ enableFrame: v(0) }));
+    const chrome = mesh.children![0].userData!.guiChrome!;
+    list.build({ children: [mesh] }, identity);
+    expect(list.vertices[0]).toBe(-10);
+    chrome.quads = [{ minX: 30, maxX: 40, minY: 0, maxY: 5, rotateZ: 0, region: 2 }];
+    list.build({ children: [mesh] }, identity);
+    expect([list.vertexCount, list.vertices[0]]).toEqual([6, 30]);
   });
 
   it('takes a single fill piece and its uv override (progress bars)', () => {

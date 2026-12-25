@@ -102,10 +102,12 @@ export function hasVisualLos(
     const room = rooms[r];
     const wok = room?.collisionManager?.walkmesh;
     if(!wok?.aabbNodes?.length && !wok?.faces?.length) continue;
+    // A sight line passes a room or two; the rest have no face near it.
+    if(wok.box && !wok.box.isEmpty() && !wok.box.intersectsBox(_losBox)) continue;
     const faces = wok.getFacesInBox?.(_losBox, _losFaceScratch) ?? wok.faces;
     if(!faces.length) continue;
     const intersects = wok.raycast
-      ? wok.raycast(GameState.raycaster, faces)
+      ? wok.raycast(GameState.raycaster, faces, isLineOfSightBlockingFace)
       : undefined;
     if(!intersects) continue;
     for(let k = 0; k < intersects.length; k++){

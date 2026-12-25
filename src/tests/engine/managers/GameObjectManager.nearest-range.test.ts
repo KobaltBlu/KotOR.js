@@ -91,6 +91,13 @@ describe('getNearestObjects ranges', () => {
     expect(nearest([container(15)])).toHaveLength(0);
   });
 
+  it('settles objects past 30 by distance alone, and keeps one right at 30', () => {
+    const far = hostile(30.01), edge = hostile(30);
+    far.isDead = jest.fn(() => false);
+    expect(nearest([far, edge])).toEqual([edge]);
+    expect(far.isDead).not.toHaveBeenCalled();
+  });
+
   it('a hostile 20 away stays in range with the pad', () => {
     setPadInputActive(true);
     expect(nearest([hostile(20)])).toHaveLength(1);

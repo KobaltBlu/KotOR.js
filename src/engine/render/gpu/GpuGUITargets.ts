@@ -52,6 +52,8 @@ export function guiViewRenderScale(
   return scale;
 }
 
+const UNDERSCORE = 95;
+
 /**
  * The textures a GUI draw list samples besides loaded art: the views it shows
  * (the menu void, character and map views, nested 2D menus) rendered each
@@ -106,8 +108,10 @@ export class GpuGUITargets {
   /** Views first, so a nested 2D view's own targets are ready before it draws. */
   private renderFor(gui: GpuGUIRenderer, frame: number, delta: number, width: number, height: number): void {
     for (const batch of gui.list.batches) {
-      for (const name of [batch.border, batch.highlight]) {
-        if (!name) continue;
+      for (let side = 0; side < 2; side++) {
+        const name = side === 0 ? batch.border : batch.highlight;
+        // Both kinds of target start with an underscore; loaded art hardly ever does.
+        if (!name || name.charCodeAt(0) !== UNDERSCORE) continue;
         if (name.startsWith(GUI_MASK_PREFIX)) {
           const mask = GUI_RENDER_TARGETS.get(name) as GUIMask | undefined;
           if (mask) this.syncMask(mask);

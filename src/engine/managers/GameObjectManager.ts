@@ -1321,6 +1321,12 @@ export class GameObjectManager {
       for(let i = 0; i < list.length; i++){
         const obj = list[i];
         if(l === trapList && (obj as Trigger).type !== ModuleTriggerType.TRAP) continue;
+        // Past the longest range nothing counts, valid or not: most of an area is.
+        const at = obj?.position;
+        if(at){
+          const dx = at.x - player.position.x, dy = at.y - player.position.y, dz = at.z - player.position.z;
+          if(dx * dx + dy * dy + dz * dz > NEAREST_OBJECT_RANGE * NEAREST_OBJECT_RANGE) continue;
+        }
         const valid = this.validNearestObjectType(player, obj);
         if(!valid.ok) continue;
 

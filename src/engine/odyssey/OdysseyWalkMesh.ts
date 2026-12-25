@@ -183,14 +183,25 @@ export class OdysseyWalkMesh {
     );
   }
 
+  /** The entry each sector cache holds last, which needs no moving to stay there. */
+  private _newestFaceSector: unknown;
+  private _newestEdgeSector: unknown;
+
+  private noteNewestSector(cache: unknown, entry: unknown): void {
+    if(cache === this._faceSectorCache) this._newestFaceSector = entry;
+    else this._newestEdgeSector = entry;
+  }
+
   private touchSectorEntry<T>(
     cache: Map<number, WOKSectorCacheEntry<T>>,
     key: number,
     entry: WOKSectorCacheEntry<T>
   ): void {
     // Map insertion order = LRU: delete+re-set moves to newest.
+    if(entry === this._newestFaceSector || entry === this._newestEdgeSector) return;
     cache.delete(key);
     cache.set(key, entry);
+    this.noteNewestSector(cache, entry);
   }
 
   private putSectorEntry<T>(
@@ -198,6 +209,7 @@ export class OdysseyWalkMesh {
     entry: WOKSectorCacheEntry<T>
   ): void {
     cache.set(entry.sectorKey, entry);
+    this.noteNewestSector(cache, entry);
     while(cache.size > WOK_SECTOR_CACHE_LIMIT){
       const oldest = cache.keys().next().value;
       if(oldest === undefined) break;

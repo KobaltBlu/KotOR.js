@@ -1,4 +1,4 @@
-import { GUI_CHROME_REGION_CORNER, GUI_CHROME_REGION_EDGE, chromeWorldQuadCorners, type ChromeWorldQuad } from "@engine/gui/chromeGeometry";
+import { GUI_CHROME_REGION_EDGE, chromeWorldQuadCorners, type ChromeWorldQuad } from "@engine/gui/chromeGeometry";
 import { GUI_RENDER_TARGET_PREFIX } from "@engine/gui/GUIDrawState";
 import type { GUIChromeState, GUIRgb, GUISolidQuad, GUISprite, GUITextLayout, GUITextState, GUITextureRef, GUIValue } from "@engine/gui/GUIDrawState";
 
@@ -15,6 +15,7 @@ export interface GUISceneNode {
 
 /** A chrome mesh's pieces and state. */
 export interface GUIChromeSource {
+  /** Replaced whole when the control's shape changes, never edited in place. */
   quads?: ChromeWorldQuad[];
   state?: GUIChromeState;
   /** Corner uvs (TL, TR, BL, BR) replacing a single piece's. */
@@ -23,6 +24,17 @@ export interface GUIChromeSource {
   edgeFade?: number;
   /** Seconds driving the edge noise. */
   time?: number;
+  /** The draw list's own reading of `quads`. */
+  packed?: PackedQuads;
+}
+
+/**
+ * A chrome mesh's pieces end to end in one array: each piece's kind, then each
+ * piece's corners (TL, TR, BL, BR) as four xy pairs and four uv pairs.
+ */
+interface PackedQuads {
+  quads: ChromeWorldQuad[];
+  data: Float64Array;
 }
 
 /** A text mesh's glyph layout and material state. */
@@ -154,6 +166,11 @@ export class GpuGUIDrawList {
     if (this.vertices.length < floats) this.vertices = new Float32Array(Math.max(floats, this.vertices.length * 2, 1024));
     let offset = 0;
     let batch: GUIBatch | null = null;
+    // Items drawn in the order they were emitted lie end to end: copied in one go.
+    let runStart = 0, runEnd = 0, runAt = 0;
+    const flush = (): void => {
+      if (runEnd > runStart) this.vertices.set(this.staging.subarray(runStart, runEnd), runAt);
+    };
     const flatten = (items: Item[]): void => {
       for (const item of items) {
         if (item.children) {
@@ -161,7 +178,12 @@ export class GpuGUIDrawList {
           continue;
         }
         if (item.length === 0) continue;
-        this.vertices.set(this.staging.subarray(item.start, item.start + item.length), offset);
+        if (item.start !== runEnd) {
+          flush();
+          runStart = item.start;
+          runAt = offset;
+        }
+        runEnd = item.start + item.length;
         const first = offset / GUI_VERTEX_FLOATS;
         const n = item.length / GUI_VERTEX_FLOATS;
         offset += item.length;
@@ -174,26 +196,32 @@ export class GpuGUIDrawList {
       }
     };
     flatten(this.items);
+    flush();
     this.vertexCount = offset / GUI_VERTEX_FLOATS;
   }
 
   /** Gather a visible subtree's items into the current output, sorted. */
   private collect(root: GUISceneNode, viewProjection: ArrayLike<number>): void {
-    const visit = (node: GUISceneNode): void => {
-      if (node.visible === false) return;
-      const data = node.userData;
-      if (data) {
-        if (data.guiChrome) this.emitChrome(node, data.guiChrome, viewProjection, this.seq++);
-        else if (data.guiText) this.emitText(node, data.guiText, viewProjection, this.seq++);
-        else if (data.guiPortal) this.emitPortal(node, data.guiPortal, viewProjection, this.seq++);
-        else if (data.guiSolid) this.emitSolid(node, data.guiSolid, viewProjection, this.seq++);
-        else if (data.guiSprite) this.emitSprite(node, data.guiSprite, viewProjection, this.seq++);
-      }
-      const children = node.children;
-      if (children) for (let i = 0; i < children.length; i++) visit(children[i]);
-    };
-    visit(root);
-    this.out.sort((a, b) => a.order - b.order || a.z - b.z || a.seq - b.seq);
+    this.visit(root, viewProjection);
+    this.out.sort(byDrawOrder);
+  }
+
+  private visit(node: GUISceneNode, viewProjection: ArrayLike<number>): void {
+    if (node.visible === false) return;
+    const data = node.userData;
+    if (data) {
+      if (data.guiChrome) this.emitChrome(node, data.guiChrome, viewProjection, this.seq++);
+      else if (data.guiText) this.emitText(node, data.guiText, viewProjection, this.seq++);
+      else if (data.guiPortal) this.emitPortal(node, data.guiPortal, viewProjection, this.seq++);
+      else if (data.guiSolid) this.emitSolid(node, data.guiSolid, viewProjection, this.seq++);
+      else if (data.guiSprite) this.emitSprite(node, data.guiSprite, viewProjection, this.seq++);
+    }
+    const children = node.children;
+    if (!children) return;
+    for (let i = 0; i < children.length; i++) {
+      const child = children[i];
+      if (child.visible !== false) this.visit(child, viewProjection);
+    }
   }
 
   /** World sprites as billboards: view-space quads around each node's position. */
@@ -285,50 +313,74 @@ export class GpuGUIDrawList {
     const w = node.matrixWorld?.elements;
     if (!w) return false;
     const p = viewProjection, m = this.mvp;
-    for (let c = 0; c < 4; c++) {
-      for (let r = 0; r < 4; r++) {
-        m[c * 4 + r] = p[r] * w[c * 4] + p[4 + r] * w[c * 4 + 1] + p[8 + r] * w[c * 4 + 2] + p[12 + r] * w[c * 4 + 3];
-      }
+    const p0 = p[0], p1 = p[1], p2 = p[2], p3 = p[3], p4 = p[4], p5 = p[5], p6 = p[6], p7 = p[7];
+    const p8 = p[8], p9 = p[9], p10 = p[10], p11 = p[11], p12 = p[12], p13 = p[13], p14 = p[14], p15 = p[15];
+    for (let c = 0; c < 16; c += 4) {
+      const x = w[c], y = w[c + 1], z = w[c + 2], t = w[c + 3];
+      m[c] = p0 * x + p4 * y + p8 * z + p12 * t;
+      m[c + 1] = p1 * x + p5 * y + p9 * z + p13 * t;
+      m[c + 2] = p2 * x + p6 * y + p10 * z + p14 * t;
+      m[c + 3] = p3 * x + p7 * y + p11 * z + p15 * t;
     }
     return true;
   }
 
   private emitChrome(node: GUISceneNode, chrome: GUIChromeSource, viewProjection: ArrayLike<number>, seq: number): void {
     const s = chrome.state, quads = chrome.quads;
-    if (!s || !quads?.length || node.material?.visible === false) return;
-    if (!this.prepare(node, viewProjection)) return;
-    const order = node.renderOrder ?? 0, z = node.matrixWorld!.elements[14];
+    if (!s || !quads?.length || node.material?.visible === false || !node.matrixWorld?.elements) return;
+    const order = node.renderOrder ?? 0, z = node.matrixWorld.elements[14];
     const mode = s.hovered.value < 0.5 ? 0 : s.hoverMode.value < 0.5 ? 1 : 2;
     const opacity = s.opacity.value;
-    for (const quad of quads) {
-      const region = Number.isFinite(quad.region) ? quad.region : GUI_CHROME_REGION_EDGE;
-      const frame = region < 1.5;
-      if (frame ? s.enableFrame.value < 0.5 : s.enableFill.value < 0.5) continue;
-      const maps = chromeMaps(s, region);
-      const border = maps.has.value > 0.5 ? textureName(maps.map) : null;
-      const highlight = mode !== 0 && maps.hasHighlight.value > 0.5 ? textureName(maps.highlightMap) : null;
+    // Most controls draw one kind of piece, or none: settled here for each kind, not for each piece.
+    const frames = !(s.enableFrame.value < 0.5), fills = !(s.enableFill.value < 0.5), lit = mode !== 0;
+    const edgeBorder = frames && s.hasEdgeMap.value > 0.5 ? textureName(s.edgeMap) : null;
+    const edgeHighlight = frames && lit && s.hasHighlightEdgeMap.value > 0.5 ? textureName(s.highlightEdgeMap) : null;
+    const cornerBorder = frames && s.hasCornerMap.value > 0.5 ? textureName(s.cornerMap) : null;
+    const cornerHighlight = frames && lit && s.hasHighlightCornerMap.value > 0.5 ? textureName(s.highlightCornerMap) : null;
+    const fillBorder = fills && s.hasFillMap.value > 0.5 ? textureName(s.fillMap) : null;
+    const fillHighlight = fills && lit && s.hasHighlightFillMap.value > 0.5 ? textureName(s.highlightFillMap) : null;
+    if (!edgeBorder && !edgeHighlight && !cornerBorder && !cornerHighlight && !fillBorder && !fillHighlight) return;
+    let prepared = false;
+    let packed = chrome.packed;
+    if (!packed || packed.quads !== quads) packed = chrome.packed = packQuads(quads);
+    const pieces = packed.data, count = quads.length;
+    for (let q = 0; q < count; q++) {
+      const kind = pieces[q];
+      const frame = kind !== PIECE_FILL, edge = kind === PIECE_EDGE;
+      const border = edge ? edgeBorder : frame ? cornerBorder : fillBorder;
+      const highlight = edge ? edgeHighlight : frame ? cornerHighlight : fillHighlight;
       if (!border && !highlight) continue;
+      if (!prepared) prepared = this.prepare(node, viewProjection);
       const alpha = frame ? s.edgeOpacity.value : s.fillOpacity.value;
       const tint = frame ? s.diffuse.value : s.fillDiffuse.value;
       const highlightTint = frame ? s.highlightDiffuse.value : s.fillDiffuse.value;
       const item = this.item(order, z, seq, border, highlight);
-      const corners = quadCorners(quad);
-      const positions = corners.positions;
-      const uvs = quads.length === 1 && chrome.uvs ? chrome.uvs : corners.uvs;
+      const at = count + q * PIECE_FLOATS, cornerUv = at + 8;
+      const own = count === 1 && chrome.uvs ? chrome.uvs : null;
+      const uvs = own ?? pieces, uv = own ? 0 : cornerUv;
       // A renderer-drawn texture is top-down: flip it as well.
       const flip = (!frame && s.fillFlipY.value > 0.5) !== !!border?.startsWith(GUI_RENDER_TARGET_PREFIX);
       const fade = !frame && border && !highlight ? chrome.edgeFade ?? 0 : 0;
       // Corners 0 TL, 1 TR, 2 BL, 3 BR: triangles (0,2,1) (2,3,1) as the chrome mesh.
-      for (const v of QUAD_ORDER) {
-        if (fade > 0) {
+      if (fade > 0) {
+        for (const v of QUAD_ORDER) {
           // Faded over the void: position across the fill, the clock and the band.
-          const across = { r: corners.uvs[v * 2], g: corners.uvs[v * 2 + 1], b: chrome.time ?? 0 };
-          this.vertex(item, positions[v * 2], positions[v * 2 + 1], uvs[v * 2], flip ? 1 - uvs[v * 2 + 1] : uvs[v * 2 + 1],
+          const across = { r: pieces[cornerUv + v * 2], g: pieces[cornerUv + v * 2 + 1], b: chrome.time ?? 0 };
+          this.vertex(item, pieces[at + v * 2], pieces[at + v * 2 + 1], uvs[uv + v * 2], flip ? 1 - uvs[uv + v * 2 + 1] : uvs[uv + v * 2 + 1],
             tint, alpha, across, fade, 4, opacity);
-          continue;
         }
-        this.vertex(item, positions[v * 2], positions[v * 2 + 1], uvs[v * 2], flip ? 1 - uvs[v * 2 + 1] : uvs[v * 2 + 1],
-          tint, border ? alpha : 0, highlightTint, highlight ? alpha : 0, mode, opacity);
+      } else {
+        const borderAlpha = border ? alpha : 0, highlightAlpha = highlight ? alpha : 0;
+        // Corners in triangle order; the second triangle's shared two are copies.
+        for (let i = 0; i < 6; i++) {
+          if (i === 3 || i === 5) {
+            this.repeatVertex(item, i === 3 ? 2 : 3);
+            continue;
+          }
+          const v = QUAD_ORDER[i];
+          this.vertex(item, pieces[at + v * 2], pieces[at + v * 2 + 1], uvs[uv + v * 2], flip ? 1 - uvs[uv + v * 2 + 1] : uvs[uv + v * 2 + 1],
+            tint, borderAlpha, highlightTint, highlightAlpha, mode, opacity);
+        }
       }
       this.out.push(item);
     }
@@ -440,15 +492,28 @@ export class GpuGUIDrawList {
     }
   }
 
+  /** Emit the vertex emitted `back` vertices ago once more. */
+  private repeatVertex(item: Item, back: number): void {
+    this.reserve();
+    const out = this.staging, at = this.staged, from = at - back * GUI_VERTEX_FLOATS;
+    for (let i = 0; i < GUI_VERTEX_FLOATS; i++) out[at + i] = out[from + i];
+    this.staged = at + GUI_VERTEX_FLOATS;
+    item.length += GUI_VERTEX_FLOATS;
+  }
+
+  /** Room for one more vertex in the staging buffer. */
+  private reserve(): void {
+    if (this.staged + GUI_VERTEX_FLOATS <= this.staging.length) return;
+    const grown = new Float32Array(this.staging.length * 2);
+    grown.set(this.staging.subarray(0, this.staged));
+    this.staging = grown;
+  }
+
   private vertex(item: Item, x: number, y: number, u: number, v: number, tint: GUIRgb, alpha: number, highlightTint: GUIRgb, highlightAlpha: number, mode: number, opacity: number): void {
     const m = this.mvp;
     const cw = m[3] * x + m[7] * y + m[15] || 1;
+    this.reserve();
     let at = this.staged;
-    if (at + GUI_VERTEX_FLOATS > this.staging.length) {
-      const grown = new Float32Array(this.staging.length * 2);
-      grown.set(this.staging.subarray(0, at));
-      this.staging = grown;
-    }
     const out = this.staging;
     out[at++] = (m[0] * x + m[4] * y + m[12]) / cw;
     out[at++] = (m[1] * x + m[5] * y + m[13]) / cw;
@@ -462,6 +527,8 @@ export class GpuGUIDrawList {
 }
 
 const QUAD_ORDER = [0, 2, 1, 2, 3, 1] as const;
+
+const byDrawOrder = (a: Item, b: Item): number => a.order - b.order || a.z - b.z || a.seq - b.seq;
 
 /** Lower-cased texture names: the GUI draws the same few every frame. */
 const lowerNames = new Map<string, string>();
@@ -477,31 +544,18 @@ function textureName(ref: GUIValue<GUITextureRef | null> | undefined): string | 
   return lower;
 }
 
-type ChromeCorners = ReturnType<typeof chromeWorldQuadCorners>;
-interface CachedCorners { minX: number; maxX: number; minY: number; maxY: number; rotateZ: number; corners: ChromeCorners }
-const cornerCache = new WeakMap<ChromeWorldQuad, CachedCorners>();
+const PIECE_EDGE = 0, PIECE_CORNER = 1, PIECE_FILL = 2;
+/** Four corner positions and four uvs. */
+const PIECE_FLOATS = 16;
 
-/** chromeWorldQuadCorners, kept per quad while its rectangle and rotation stay the same. */
-function quadCorners(quad: ChromeWorldQuad): ChromeCorners {
-  const cached = cornerCache.get(quad);
-  if (cached && cached.minX === quad.minX && cached.maxX === quad.maxX && cached.minY === quad.minY
-    && cached.maxY === quad.maxY && cached.rotateZ === quad.rotateZ) return cached.corners;
-  const corners = chromeWorldQuadCorners(quad);
-  cornerCache.set(quad, { minX: quad.minX, maxX: quad.maxX, minY: quad.minY, maxY: quad.maxY, rotateZ: quad.rotateZ, corners });
-  return corners;
-}
-
-/** A chrome region's maps (one reused record: read before the next call). */
-const regionMaps = { map: undefined as GUIChromeState['edgeMap'] | undefined, has: undefined as unknown as GUIChromeState['hasEdgeMap'], highlightMap: undefined as GUIChromeState['edgeMap'] | undefined, hasHighlight: undefined as unknown as GUIChromeState['hasEdgeMap'] };
-
-function chromeMaps(s: GUIChromeState, region: number): typeof regionMaps {
-  const out = regionMaps;
-  if (region < 0.5 || region === GUI_CHROME_REGION_EDGE) {
-    out.map = s.edgeMap; out.has = s.hasEdgeMap; out.highlightMap = s.highlightEdgeMap; out.hasHighlight = s.hasHighlightEdgeMap;
-  } else if (region < 1.5 || region === GUI_CHROME_REGION_CORNER) {
-    out.map = s.cornerMap; out.has = s.hasCornerMap; out.highlightMap = s.highlightCornerMap; out.hasHighlight = s.hasHighlightCornerMap;
-  } else {
-    out.map = s.fillMap; out.has = s.hasFillMap; out.highlightMap = s.highlightFillMap; out.hasHighlight = s.hasHighlightFillMap;
+function packQuads(quads: ChromeWorldQuad[]): PackedQuads {
+  const count = quads.length, data = new Float64Array(count * (1 + PIECE_FLOATS));
+  for (let q = 0; q < count; q++) {
+    const region = Number.isFinite(quads[q].region) ? quads[q].region : GUI_CHROME_REGION_EDGE;
+    data[q] = region < 0.5 ? PIECE_EDGE : region < 1.5 ? PIECE_CORNER : PIECE_FILL;
+    const corners = chromeWorldQuadCorners(quads[q]);
+    data.set(corners.positions, count + q * PIECE_FLOATS);
+    data.set(corners.uvs, count + q * PIECE_FLOATS + 8);
   }
-  return out;
+  return { quads, data };
 }
