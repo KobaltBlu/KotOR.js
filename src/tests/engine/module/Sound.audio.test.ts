@@ -89,7 +89,7 @@ describe('Sound Continuous + Play active', () => {
     lastEmitter = undefined;
   });
 
-  test('promote Continuous + 1 sound + Interval=0 + !RandomPosition → looping', async () => {
+  test('Continuous + 1 sound + Interval=0 + !RandomPosition plays in a loop, but is not a looping sound', async () => {
     const sound = Object.create(Sound.prototype) as Sound;
     sound.continuous = true;
     sound.soundResRefs = ['oneshot'];
@@ -117,7 +117,9 @@ describe('Sound Continuous + Play active', () => {
 
     await sound.loadSound();
 
-    expect(sound.looping).toBe(true);
+    // Saved as the area file has it, and not streamed as a looping sound is.
+    expect(sound.looping).toBe(false);
+    expect(lastEmitter.isStreamed).toBe(false);
     expect(lastEmitter.isLooping).toBe(true);
     expect(lastEmitter.isContinuous).toBe(true);
     expect(lastEmitter.sounds).toEqual(['oneshot']);
