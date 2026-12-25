@@ -2768,13 +2768,18 @@ export class PartyManager {
     }
   }
 
+  /** Every player spends the levels of their own character. */
+  static #LevelsByItself(member: Creature): boolean {
+    return member !== PartyManager.Player && !isGuestHero(member);
+  }
+
   /**
    * Auto Level Up NPCs: level every party member but the player character who
    * has the experience for it (on XP, and when the option is turned on).
    */
   static AutoLevelUpNPCs(){
     for(const member of PartyManager.party){
-      if(!member || member === PartyManager.Player) continue;
+      if(!member || !PartyManager.#LevelsByItself(member)) continue;
       if(member.canLevelUp?.()){
         GameState.LevelUpManager.autoLevelUp(member);
       }
@@ -2808,7 +2813,7 @@ export class PartyManager {
       if(!member || awarded.has(member)) continue;
       awarded.add(member);
       PartyManager.ReceiveExperience(member, award, undefined, plotNotice);
-      if(autoLevel && member !== PartyManager.Player && member.canLevelUp?.()){
+      if(autoLevel && PartyManager.#LevelsByItself(member) && member.canLevelUp?.()){
         GameState.LevelUpManager.autoLevelUp(member);
       }
     }

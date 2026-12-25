@@ -8,6 +8,9 @@ export const MULTIPLAYER_FILE = 'MULTIPLAYER.res';
 export const INFO_FILE = 'savenfo.res';
 export const PICTURE_FILE = 'Screen.tga';
 const FILE_VERSION = 1;
+/** Set on a hero who was already given these as a Jedi. */
+export const ROBE_FIELD = 'HasRobe';
+export const LIGHTSABER_FIELD = 'HasLightsaber';
 
 export function setField(struct: GFFStruct, type: GFFDataType, label: string, value: unknown): void {
   if(struct.hasField(label)) struct.removeFieldByLabel(label);

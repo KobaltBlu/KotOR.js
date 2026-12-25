@@ -1,4 +1,4 @@
-import { isMultiplayerGuest, sendOrder } from "@engine/multiplayer/multiplayerRole";
+import { isMultiplayerGuest, mustPickPath, sendOrder } from "@engine/multiplayer/multiplayerRole";
 import { makeOrder, OrderKind } from "@engine/multiplayer/orders/Order";
 import { LEVEL_CHOICES, packWork } from "@engine/multiplayer/orders/workOrders";
 import { GameState } from "@engine/runtime/GameState";
@@ -138,6 +138,7 @@ export class LevelUpManager {
   static showLevelUpGUI(creature?: Creature, canCancel: boolean = false): boolean {
     const target = creature || GameState.PartyManager.getCurrentPlayer?.() || GameState.PartyManager?.party?.[0];
     if(!target || !target.canLevelUp()) return false;
+    if(mustPickPath(target)) return true;
     // Fire-and-forget ensure + open; NWScript gets optimistic TRUE if canLevelUp
     void LevelUpManager.showLevelUpGUIAsync(target, canCancel);
     return true;
@@ -326,7 +327,7 @@ export class LevelUpManager {
    */
   public static autoLevelUp(creature: Creature){
     if(isMultiplayerGuest()){
-      if(creature.canLevelUp()) sendOrder(makeOrder(OrderKind.AutoLevelUp, { target: creature.id }));
+      if(creature.canLevelUp() && !mustPickPath(creature)) sendOrder(makeOrder(OrderKind.AutoLevelUp, { target: creature.id }));
       return false;
     }
     let leveled = false;

@@ -10,7 +10,9 @@ import type { Item } from "@engine/module/Item";
 import type { Bag } from "@engine/multiplayer/bags/guestBags";
 import { findOpenWalkLocation } from "@engine/pathfinding/openWalkLocation";
 import { FIRST_HERO_NUMBER } from "@engine/multiplayer/hero/storyParty";
-import { INFO_FILE, MULTIPLAYER_FILE, newMultiplayerFile, readMultiplayerFile, setText, structsIn, textOf } from "@engine/multiplayer/guest-saves/multiplayerFile";
+import {
+  LIGHTSABER_FIELD, INFO_FILE, MULTIPLAYER_FILE, newMultiplayerFile, readMultiplayerFile, setText, structsIn, textOf, ROBE_FIELD,
+} from "@engine/multiplayer/guest-saves/multiplayerFile";
 import { describeHero } from "@engine/multiplayer/hero/describeHero";
 import { isAtStart, LOCKER_FIELD, startingGear, WORN_FIELD } from "@engine/multiplayer/hero/startingGear";
 import { GameState } from "@engine/runtime/GameState";
@@ -32,6 +34,9 @@ export interface GuestHero {
   readonly bag: Bag;
   /** What the footlocker they start next to holds for them; undefined for someone who joined later. */
   readonly locker?: Bag;
+  /** What they were already given as a Jedi. */
+  hasRobe?: boolean;
+  hasLightsaber?: boolean;
 }
 
 const heroes: GuestHero[] = [];
@@ -94,6 +99,9 @@ export async function saveGuestHeroes(dir: string): Promise<void> {
       const locker = entry.addField(new GFFField(GFFDataType.LIST, LOCKER_FIELD));
       for(const item of hero.locker) locker.addChildStruct(item.save());
     }
+    for(const [label, isGiven] of [[ROBE_FIELD, hero.hasRobe], [LIGHTSABER_FIELD, hero.hasLightsaber]] as const){
+      if(isGiven) entry.addField(new GFFField(GFFDataType.BYTE, label)).setValue(1);
+    }
     list.addChildStruct(entry);
   }
   await GameFileSystem.writeFile(path.join(dir, MULTIPLAYER_FILE), file.getExportBuffer());
@@ -118,6 +126,7 @@ export async function loadGuestHeroes(dir: string): Promise<void> {
       owner: textOf(entry, 'Owner'), number: FIRST_HERO_NUMBER + heroes.length, module: textOf(entry, 'Module'),
       template: GFFObject.FromStruct(entry.getFieldByLabel('Character').getChildStructs()[0]),
       bag: structsIn(entry, 'ItemList').map(itemFrom),
+      hasRobe: entry.hasField(ROBE_FIELD), hasLightsaber: entry.hasField(LIGHTSABER_FIELD),
       ...(entry.hasField(LOCKER_FIELD) ? { locker: structsIn(entry, LOCKER_FIELD).map(itemFrom) } : {}),
     });
   }

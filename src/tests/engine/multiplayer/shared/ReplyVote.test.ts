@@ -35,6 +35,22 @@ describe('ReplyVote', () => {
     expect(vote.update(0.1, [0, 1, 2])).toBe(8);
   });
 
+  it('is up to one player when they alone decide, however long they take', () => {
+    const vote = new ReplyVote(dice(1, 100));
+    vote.pick(1, 5);
+    expect(vote.update(VOTE_SECONDS * 2, [0, 1], 0)).toBeUndefined();
+    vote.pick(0, 3);
+    expect(vote.update(0.1, [0, 1], 0)).toBe(3);
+  });
+
+  it('still waits for the others to pick for themselves', () => {
+    const vote = new ReplyVote();
+    vote.pick(0, 3);
+    expect(vote.update(1, [0, 1], 0)).toBeUndefined();
+    vote.pick(1, 5);
+    expect(vote.update(0.1, [0, 1], 0)).toBe(3);
+  });
+
   it('drops the pick of a player who has left', () => {
     const vote = new ReplyVote(dice(50));
     vote.pick(1, 1);

@@ -8,7 +8,10 @@ import { GuestSession } from "@engine/multiplayer/session/GuestSession";
 import type { GuestEvents } from "@engine/multiplayer/session/GuestSession";
 import type { GameIdentity } from "@engine/multiplayer/session/HostSession";
 import { enterSavedHeroes } from "@engine/multiplayer/hero/guestHeroes";
+import { isAwaitingTraining, isNewJedi } from "@engine/multiplayer/hero/jediTraining";
+import { pathRows } from "@engine/multiplayer/hero/pathRows";
 import { choicesOf } from "@engine/multiplayer/hero/makeHero";
+import { isGuestHero } from "@engine/multiplayer/hero/storyParty";
 import { GameplayCapture } from "@engine/render/GameplayCapture";
 import { PICTURE_FILE } from "@engine/multiplayer/guest-saves/multiplayerFile";
 import { unpackSave } from "@engine/multiplayer/guest-saves/packSave";
@@ -70,6 +73,10 @@ export class GuestGame {
   /** Name of the party member this player has; null until the first is known. */
   #playing: string | undefined | null = null;
   #changedAt = 0;
+  /** What was last brought up by itself about becoming a Jedi. */
+  #training: 'path' | 'level' | '' = '';
+  /** The player takes another level in the class they have. */
+  #isPutOff = false;
   #paused = false;
   #pauseReason: AutoPauseState = AutoPauseState.Generic;
   #input = 0;
@@ -86,6 +93,7 @@ export class GuestGame {
       talk: (move, reply) => { this.#talk(move, reply); return true; },
       conversation: () => this.#seat.look(),
       movies: this.#movie,
+      picksPath: (creature) => this.#picksPath(creature),
       heroMade: () => { this.#sendHero(); return true; },
       others: () => (this.session.lobby?.players ?? []).filter((p) => p.connected && p.id !== this.session.self?.id).map(({ id, name }) => ({ id, name })),
       give: (item, player) => this.#send(makeOrder(OrderKind.Give, { item: item.id, value: player })),
@@ -242,6 +250,8 @@ export class GuestGame {
       this.session.requestPause(paused);
     }
     this.#announceCharacter();
+    this.#applier.leaveScene();
+    this.#continueTraining();
     this.#sendOrders();
     this.#sendMove();
   }
@@ -251,6 +261,33 @@ export class GuestGame {
     const pauses = GameState.AutoPauseManager;
     pauses.SetPausedByCombat(this.#paused, this.#pauseReason);
     if(this.#paused) pauses.CurrentReason = this.#pauseReason;
+  }
+
+  /** Once the story has trained the player: asks for a class, then opens the first level in it. */
+  #continueTraining(): void {
+    const { creature } = this;
+    if(!creature || GameState.Mode !== EngineMode.INGAME) return;
+    const step = isAwaitingTraining(creature) ? 'path' : isGuestHero(creature) && isNewJedi(creature) ? 'level' : '';
+    if(step === this.#training) return;
+    this.#training = step;
+    if(step === 'path') this.#picksPath(creature);
+    else if(step === 'level') GameState.LevelUpManager.showLevelUpGUI(creature);
+  }
+
+  #picksPath(creature: Creature): boolean {
+    if(this.#isPutOff || !isAwaitingTraining(creature)) return false;
+    const { MenuManager, LevelUpManager } = GameState;
+    MenuManager.MenuMultiplayer.openPage('Choose Your Path', pathRows(creature, (classId) => {
+      MenuManager.MenuMultiplayer.close();
+      if(classId !== undefined){
+        this.#send(makeOrder(OrderKind.Train, { value: classId }));
+        return;
+      }
+      this.#isPutOff = true;
+      LevelUpManager.showLevelUpGUI(creature, true);
+      this.#isPutOff = false;
+    }));
+    return true;
   }
 
   /** Waits a moment, as who plays whom goes back and forth while the party moves to another area. */

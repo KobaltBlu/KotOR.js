@@ -68,6 +68,8 @@ export interface MultiplayerHooks {
   /** Host: the game was saved in this folder and slot; `isLeaving` when on the way to another area. */
   saved?(dir: string, slot: number, name: string, isLeaving: boolean): Promise<void>;
   movies?: MovieHooks;
+  /** Guest: a new level was asked for. Returns true when their character has to pick a Jedi class first. */
+  picksPath?(creature: Creature): boolean;
   /** The other players this one can hand things to. */
   others?(): Fellow[];
   give?(item: Item, player: number): void;
@@ -156,6 +158,11 @@ export function startNotice(): string {
 /** True when a finished character is for someone else's game, or the others are still making theirs. */
 export function holdsNewGame(begin: () => void): boolean {
   return hooks.heroMade?.(begin) ?? false;
+}
+
+/** True when a guest is shown the Jedi classes before anything else about their character. */
+export function mustPickPath(creature: Creature): boolean {
+  return role === 'guest' && (hooks.picksPath?.(creature) ?? false);
 }
 
 export function openRemoteContainer(creature: Creature, container: GameObject): void {

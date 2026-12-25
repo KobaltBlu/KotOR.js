@@ -166,6 +166,13 @@ describe('guests\' heroes', () => {
     expect(heroFor('Anna', nobody).locker).toBeUndefined();
   });
 
+  it('are not given a second robe or lightsaber after loading', async () => {
+    heroFor('Anna', nobody).hasRobe = true;
+    await saveGuestHeroes('save');
+    await loadGuestHeroes('save');
+    expect(heroFor('Anna', nobody)).toMatchObject({ hasRobe: true, hasLightsaber: false });
+  });
+
   it('leave a save made without guests as it always was', async () => {
     await saveGuestHeroes('save');
     expect(written()).toEqual([]);

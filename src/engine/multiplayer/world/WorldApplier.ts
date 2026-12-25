@@ -90,8 +90,7 @@ export class WorldApplier {
   }
 
   #creature(creature: Creature, { state }: Replica, mask: number): void {
-    if(hasField(mask, 'hp')) creature.setHP(state.hp);
-    if(hasField(mask, 'fp')) creature.setFP(state.fp);
+    this.#matchVitals(creature, state);
     if(hasField(mask, 'flags')){
       creature.combatData.combatState = !!(state.flags & ReplicaFlag.Combat);
       creature.setStealthMode(!!(state.flags & ReplicaFlag.Stealth));
@@ -195,9 +194,23 @@ export class WorldApplier {
     return true;
   }
 
+  /** Returns the guest's hero to their own place after a scene, even if the game stays paused. */
+  leaveScene(): void {
+    if(!this.#standsIn || GameState.Mode === EngineMode.DIALOG) return;
+    const hero = GameState.GameObjectManager.GetClientObjectById(this.ownCreatureId) as Creature | undefined;
+    if(hero) this.drive(hero, 0);
+  }
+
+  /** Levels and gear change the maximum these are counted from, and may arrive later than they do. */
+  #matchVitals(creature: Creature, { hp, fp }: ObjectState): void {
+    if((creature.getHP() | 0) !== hp) creature.setHP(hp);
+    if((creature.getFP() | 0) !== fp) creature.setFP(fp);
+  }
+
   /** The driver for every creature on a guest. */
   drive(creature: Creature, _delta: number): boolean {
     const replica = this.#replicas.get(creature.id);
+    if(replica?.known) this.#matchVitals(creature, replica.state);
     const now = this.now();
     if(creature.id === this.ownCreatureId){
       if(isGuestHero(creature) && this.#standIn(creature)) return true;

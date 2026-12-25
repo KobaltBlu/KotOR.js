@@ -45,7 +45,7 @@ const areaFile = (who: GFFStruct): Uint8Array => {
 };
 
 /** A host's save with two visited areas; the party is in the first. */
-function hostSave(standIn = false): SaveFiles {
+function hostSave(standIn = false, host = player(10), stocked = [item('host_rifle'), item('story_key', 1)]): SaveFiles {
   const info = struct({ LASTMODULE: 'END_M01AA', SAVEGAMENAME: 'mine', PORTRAIT0: 'po_carth', PORTRAIT1: 'po_host', PCNAME: 'Hostname' }, { TIMEPLAYED: 40 });
   const files: SaveFiles = new Map([['savenfo.res', fileOf(info)], ['GLOBALVARS.res', new Uint8Array([9])]]);
 
@@ -55,9 +55,9 @@ function hostSave(standIn = false): SaveFiles {
   files.set('PARTYTABLE.res', fileOf(table));
 
   const stock = new GFFStruct();
-  list(stock, 'ItemList', [item('host_rifle'), item('story_key', 1)]);
+  list(stock, 'ItemList', stocked);
   const world = new ERFObject();
-  world.addResource('end_m01aa', ResourceTypes.sav, areaFile(standIn ? player(10, 'Carth') : player(10)));
+  world.addResource('end_m01aa', ResourceTypes.sav, areaFile(standIn ? player(10, 'Carth') : host));
   world.addResource('end_m01ab', ResourceTypes.sav, areaFile(player(20)));
   world.addResource('inventory', ResourceTypes.res, fileOf(stock));
   if(standIn) world.addResource('pc', ResourceTypes.utc, fileOf(player(30)));
@@ -153,6 +153,18 @@ describe('a guest\'s own save', () => {
     expect([textOf(entry, 'Owner'), textOf(hero, 'FirstName'), numberOf(hero, 'ObjectId'), numberOf(hero, 'IsPC'), hero.hasField('Mod_IsPrimaryPlr')])
       .toEqual(['Ben', 'Hostname', HERO_ID, 0, false]);
     expect(structsIn(entry, 'ItemList').map((i) => textOf(i, 'Tag'))).toEqual(['host_rifle']);
+  });
+
+  it('says the host\'s hero has their Jedi gear once the lightsaber is built', async () => {
+    const givenTo = async (classId: number, things: GFFStruct[]) => {
+      const host = player(10);
+      list(host, 'ClassList', [struct({}, { Class: 0 }), struct({}, { Class: classId })]);
+      const [entry] = structsIn(extraIn(await makeGuestSave(hostSave(false, host, things), request)), 'Heroes');
+      return [numberOf(entry, 'HasRobe'), numberOf(entry, 'HasLightsaber')];
+    };
+    expect(await givenTo(3, [])).toEqual([1, 1]);
+    expect(await givenTo(3, [item('dan13_plotcrys', 1)])).toEqual([0, 0]);
+    expect(await givenTo(1, [])).toEqual([0, 0]);
   });
 
   it('leaves the host\'s save as it was, without the guest outside the extra file', async () => {

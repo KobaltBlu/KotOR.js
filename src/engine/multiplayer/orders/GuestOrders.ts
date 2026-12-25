@@ -7,6 +7,7 @@ import { decodeOrder, OrderKind } from "@engine/multiplayer/orders/Order";
 import type { Order } from "@engine/multiplayer/orders/Order";
 import { LevelUpManager } from "@engine/managers/LevelUpManager";
 import { breakDownItem, CraftKind, craftItem } from "@engine/multiplayer/orders/craftItem";
+import { trainHero } from "@engine/multiplayer/hero/jediTraining";
 import { raiseLevel } from "@engine/multiplayer/orders/raiseLevel";
 import { upgradeItem } from "@engine/multiplayer/orders/upgradeItem";
 import { LEVEL_CHOICES, unpackWork, UPGRADE_CHOICES } from "@engine/multiplayer/orders/workOrders";
@@ -182,6 +183,7 @@ export class GuestOrders {
         if(order.target !== creature.id) throw new OrderRefused('That is not your character');
         LevelUpManager.autoLevelUp(creature);
         return true;
+      case OrderKind.Train: trainHero(creature, order.value); return true;
       case OrderKind.Buy:
       case OrderKind.Sell: {
         const store = request?.screen === RemoteScreen.Store ? this.#store(request) : undefined;

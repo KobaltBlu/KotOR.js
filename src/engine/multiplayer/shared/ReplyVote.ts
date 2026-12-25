@@ -21,8 +21,11 @@ export class ReplyVote {
     return true;
   }
 
-  /** Call every frame with everyone who may pick. Returns the group's reply once there is one. */
-  update(delta: number, voters: readonly number[]): number | undefined {
+  /**
+   * Call every frame with everyone who may pick. Returns the group's reply once
+   * there is one: that of `decider`, who is waited for, when it is up to them.
+   */
+  update(delta: number, voters: readonly number[], decider?: number): number | undefined {
     for(const player of [...this.picks.keys()]) if(!voters.includes(player)) this.picks.delete(player);
     if(!this.picks.size){
       this.secondsLeft = undefined;
@@ -30,7 +33,7 @@ export class ReplyVote {
     }
     this.secondsLeft = Math.max(0, (this.secondsLeft ?? VOTE_SECONDS) - delta);
     if(this.secondsLeft > 0 && !voters.every((player) => this.picks.has(player))) return undefined;
-    return this.#decide();
+    return decider === undefined ? this.#decide() : this.picks.get(decider);
   }
 
   #decide(): number {

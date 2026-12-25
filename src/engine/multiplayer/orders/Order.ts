@@ -60,6 +60,8 @@ export enum OrderKind {
   TakeItem = 41,
   /** Hand one of an item to player `value`. */
   Give = 42,
+  /** Become a Jedi of class `value`, once the story has trained the player. */
+  Train = 43,
 }
 
 /** One instruction. Which fields matter depends on the kind; the rest stay 0. */

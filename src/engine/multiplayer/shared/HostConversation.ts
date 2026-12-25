@@ -1,5 +1,6 @@
 import { ConversationState } from "@core/enums/dialog/ConversationState";
 import type { DLGNode } from "@engine/dialog/DLGNode";
+import { pathOf } from "@engine/multiplayer/hero/jediTraining";
 import { TalkMove } from "@engine/multiplayer/shared/ConversationSeat";
 import type { DialogBody } from "@engine/multiplayer/shared/ConversationSeat";
 import { ReplyVote } from "@engine/multiplayer/shared/ReplyVote";
@@ -17,8 +18,8 @@ export class HostConversation {
   #leaves = new Set<number>();
   #acting = false;
 
-  /** `players` gives everyone in the game, the host first. */
-  constructor(private players: () => number[]){}
+  /** `players` gives everyone in the game, the host first. `trained` hears who picked which Jedi class for themselves. */
+  constructor(private players: () => number[], private trained: (player: number, classId: number) => void = () => {}){}
 
   get isOpen(): boolean {
     const { active, dialog, currentEntry, lastDialogEntry } = GameState.CutsceneManager;
@@ -71,8 +72,12 @@ export class HostConversation {
     if(cutscene.currentReplies.length < 2) return;
     this.#vote ??= new ReplyVote();
     if(cutscene.paused) return;
-    const reply = this.#vote.update(delta, players);
+    // Which kind of Jedi to become is everyone's own choice; the story follows the host's.
+    const paths = cutscene.currentReplies.map(pathOf);
+    const isOwnChoice = paths.some((path) => path !== undefined);
+    const reply = this.#vote.update(delta, players, isOwnChoice ? players[0] : undefined);
     if(reply === undefined) return;
+    if(isOwnChoice) for(const [player, pick] of this.#vote.picks) if(paths[pick] !== undefined) this.trained(player, paths[pick]);
     this.#vote = undefined;
     this.#answer(reply);
   }

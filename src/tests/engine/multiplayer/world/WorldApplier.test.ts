@@ -1,0 +1,81 @@
+import { beforeEach, describe, expect, it, jest } from '@jest/globals';
+import { EngineMode } from '@engine/enums/engine/EngineMode';
+import { FIRST_HERO_NUMBER } from '@engine/multiplayer/hero/storyParty';
+import { emptyObjectState, ReplicaKind } from '@engine/multiplayer/world/ObjectState';
+import type { ObjectState } from '@engine/multiplayer/world/ObjectState';
+import { WorldApplier } from '@engine/multiplayer/world/WorldApplier';
+import { WorldView } from '@engine/multiplayer/world/WorldView';
+import { OdysseyModelAnimation } from '@engine/odyssey/OdysseyModelAnimation';
+import { GameState } from '@engine/runtime/GameState';
+
+const PLAYER = 1;
+const HERO = 2;
+
+/** Vitality and Force are kept as what is missing from the maximum, as in the game. */
+class FakeCreature {
+  position = { x: 0, y: 0, z: 0, set(x: number, y: number, z: number){ Object.assign(this, { x, y, z }); }, clone: () => ({ distanceToSquared: () => 0, copy: () => {} }) };
+  rotation = { z: 0 };
+  combatData = {};
+  animationState = {};
+  maxHp = 12;
+  maxFp = 0;
+  #hurt = 0;
+  #spent = 0;
+  constructor(public id: number, public npcId: number){}
+  getHP(){ return this.maxHp - this.#hurt; }
+  setHP(hp: number){ this.#hurt = this.maxHp - hp; }
+  getFP(){ return this.maxFp - this.#spent; }
+  setFP(fp: number){ this.#spent = this.maxFp - fp; }
+  setFacing(){}
+  setStealthMode(){}
+  getCurrentRoom(){}
+  updateModelVisibility(){}
+}
+
+let player: FakeCreature;
+let hero: FakeCreature;
+let host: WorldView;
+let guest: WorldApplier;
+let now: number;
+
+const tell = (states: Record<number, Partial<ObjectState>>) => {
+  const all = new Map(Object.entries(states).map(([id, state]) => [Number(id), { ...emptyObjectState(ReplicaKind.Creature), ...state }]));
+  for(const batch of host.update({ states: all, template: () => new Uint8Array() }, now, { x: 0, y: 0 })) guest.receive(now, batch);
+};
+
+beforeEach(() => {
+  now = 100;
+  jest.spyOn(OdysseyModelAnimation, 'GetAnimation2DA').mockReturnValue(undefined);
+  player = new FakeCreature(PLAYER, -1);
+  hero = new FakeCreature(HERO, FIRST_HERO_NUMBER);
+  const objects = new Map([[PLAYER, player], [HERO, hero]]);
+  const state = GameState as any;
+  state.PartyManager = { Player: player, party: [hero, player] };
+  state.GameObjectManager = { GetClientObjectById: (id: number) => objects.get(id) };
+  state.Mode = EngineMode.INGAME;
+  host = new WorldView([[PLAYER, ReplicaKind.Creature], [HERO, ReplicaKind.Creature]]);
+  guest = new WorldApplier(() => now);
+  guest.ownCreatureId = HERO;
+});
+
+describe('WorldApplier', () => {
+  it('keeps vitality and Force right when the new level arrives after them', () => {
+    tell({ [PLAYER]: {}, [HERO]: { hp: 20, fp: 50 } });
+    Object.assign(hero, { maxHp: 20, maxFp: 50 });
+    expect(hero.getFP()).toBe(100);
+    guest.drive(hero as any, 0);
+    expect([hero.getHP(), hero.getFP()]).toEqual([20, 50]);
+  });
+
+  it('takes the hero out of the scene when it ends, though the game is paused', () => {
+    tell({ [PLAYER]: { x: 5, y: 5 }, [HERO]: { x: 8, y: 9 } });
+    now += 1;
+    GameState.Mode = EngineMode.DIALOG;
+    guest.drive(hero as any, 0);
+    guest.leaveScene();
+    expect(hero.position).toMatchObject({ x: 5, y: 5 });
+    GameState.Mode = EngineMode.GUI;
+    guest.leaveScene();
+    expect(hero.position).toMatchObject({ x: 8, y: 9 });
+  });
+});

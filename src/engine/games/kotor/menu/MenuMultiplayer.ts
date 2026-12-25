@@ -17,6 +17,7 @@ import type { LobbyRow, LobbyScreen } from "@engine/multiplayer/lobby/lobbyRows"
 
 const LIST_TAG = 'LB_ROWS';
 const ROW_HEIGHT = 40;
+const TITLE = 'Multiplayer';
 
 /**
  * MenuMultiplayer class.
@@ -40,6 +41,8 @@ export class MenuMultiplayer extends GameMenu implements LobbyScreen {
   rowsGui = 'titlemovie';
   /** The guest whose own page is open. */
   playerId?: number;
+  /** Something else to pick from, in place of the lobby. */
+  private page?: { title: string; rows: LobbyRow[] };
   private rowsProto?: GFFStruct;
   private rows: LobbyRow[] = [];
 
@@ -60,7 +63,7 @@ export class MenuMultiplayer extends GameMenu implements LobbyScreen {
     const options = findGuiControl(gff, 'LB_OPTIONS');
     const title = findGuiControl(gff, 'LBL_TITLE');
     if(!controls || !options || !this.rowsProto) return;
-    if(title) setGuiControlText(title, 'Multiplayer');
+    if(title) setGuiControlText(title, TITLE);
 
     const list = cloneGuiControl(this.rowsProto);
     const extent = getGuiControlExtent(options);
@@ -106,6 +109,17 @@ export class MenuMultiplayer extends GameMenu implements LobbyScreen {
     this.refresh(0);
   }
 
+  /** Shows these rows until the player picks one or goes back. */
+  openPage(title: string, rows: LobbyRow[]): void {
+    this.page = { title, rows };
+    super.open();
+  }
+
+  open(): void {
+    this.page = undefined;
+    super.open();
+  }
+
   ask(title: string, value: string, maxLength: number, onDone: (text: string) => void): void {
     this.manager.MenuTextEntry.ask(title, value, maxLength, (text) => { onDone(text); this.refresh(); });
   }
@@ -113,7 +127,7 @@ export class MenuMultiplayer extends GameMenu implements LobbyScreen {
   /** Draws the rows again, keeping the player's place. */
   refresh(select = this.LB_ROWS.selectionIndex): void {
     if(!this.bVisible) return;
-    this.rows = lobbyRows(this);
+    this.rows = this.page?.rows ?? lobbyRows(this);
     this.LB_ROWS.setItems(this.rows);
     this.LB_ROWS.setSelectedControl(Math.min(Math.max(select, 0), this.rows.length - 1));
     this.describe(this.rows[this.LB_ROWS.selectionIndex]);
@@ -124,7 +138,7 @@ export class MenuMultiplayer extends GameMenu implements LobbyScreen {
     this.LB_DESC.mutate((tx) => {
       tx.clear();
       if(row?.help) tx.add(row.help);
-      if(!Lobby.isActive || !Lobby.lines.length) return;
+      if(this.page || !Lobby.isActive || !Lobby.lines.length) return;
       tx.add('Messages')?.setTextColor?.(r, g, b);
       tx.add([...Lobby.lines].reverse().join('\n'));
     });
@@ -133,6 +147,7 @@ export class MenuMultiplayer extends GameMenu implements LobbyScreen {
   show() {
     super.show();
     this.playerId = undefined;
+    this.LBL_TITLE.setText(this.page?.title ?? TITLE);
     Lobby.onChanged = () => this.refresh();
     this.selectedControl = this.LB_ROWS;
     this.refresh(0);

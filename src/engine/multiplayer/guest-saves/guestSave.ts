@@ -5,9 +5,10 @@ import { GFFObject } from "@core/resource/GFFObject";
 import { GFFStruct } from "@core/resource/GFFStruct";
 import { ResourceTypes } from "@core/resource/ResourceTypes";
 import {
-  INFO_FILE, MULTIPLAYER_FILE, newMultiplayerFile, numberOf, readMultiplayerFile, setField, setText, structsIn, textOf,
+  INFO_FILE, LIGHTSABER_FIELD, MULTIPLAYER_FILE, newMultiplayerFile, numberOf, readMultiplayerFile, ROBE_FIELD, setField, setText, structsIn, textOf,
 } from "@engine/multiplayer/guest-saves/multiplayerFile";
 
+import { CRYSTAL_TAG, JEDI_PATHS } from "@engine/multiplayer/hero/jediTraining";
 import { LOCKER_FIELD, START_AREA, STARTING_LOCKER } from "@engine/multiplayer/hero/startingGear";
 
 export type SaveFiles = Map<string, Uint8Array>;
@@ -84,6 +85,11 @@ async function openArchive(data: Uint8Array): Promise<ERFObject> {
   await archive.loadAllResourceData();
   return archive;
 }
+
+/** The story gave the host's hero their robe and lightsaber, so they are not due another set as a guest. */
+const hasJediGear = (host: GFFStruct, items: GFFStruct[]): boolean =>
+  structsIn(host, 'ClassList').some((cls) => JEDI_PATHS.some(({ classId }) => classId === numberOf(cls, 'Class'))) &&
+  !items.some((item) => textOf(item, 'Tag').toLowerCase() === CRYSTAL_TAG);
 
 const isStoryItem = (item: GFFStruct): boolean => numberOf(item, 'Plot') !== 0;
 
@@ -182,6 +188,7 @@ export async function makeGuestSave(host: SaveFiles, request: GuestSaveRequest):
   setText(hostEntry, 'Module', textOf(own, 'Module'));
   hostEntry.addField(new GFFField(GFFDataType.STRUCT, 'Character')).addChildStruct(asGuest(hostHero, hero));
   replaceList(hostEntry, 'ItemList', hostItems.filter((item) => !isStoryItem(item)).map(copyOf));
+  if(hasJediGear(hostHero, hostItems)) for(const label of [ROBE_FIELD, LIGHTSABER_FIELD]) setField(hostEntry, GFFDataType.BYTE, label, 1);
   if(hostLocker) replaceList(hostEntry, LOCKER_FIELD, hostLocker);
   replaceList(next.RootNode, 'Heroes', [hostEntry, ...heroes.filter((entry) => entry !== own).map(copyOf)]);
   files.set(MULTIPLAYER_FILE, next.getExportBuffer());

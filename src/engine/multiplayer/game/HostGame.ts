@@ -17,6 +17,7 @@ import { setMultiplayerRole, setRemoteCreatures, showGift } from "@engine/multip
 import { addHero, benchAll, benchHero, bringToLeader, campaignId, enterHero, findHero, isPresent, placeOf } from "@engine/multiplayer/hero/guestHeroes";
 import type { GuestHero } from "@engine/multiplayer/hero/guestHeroes";
 import { makeHero } from "@engine/multiplayer/hero/makeHero";
+import { isAwaitingTraining, takeJediGear, trainHero } from "@engine/multiplayer/hero/jediTraining";
 import { isGuestHero, storyParty } from "@engine/multiplayer/hero/storyParty";
 import { giveItem } from "@engine/multiplayer/orders/giveItem";
 import { clipText } from "@engine/multiplayer/wire/messages";
@@ -81,6 +82,8 @@ interface Seat {
   isAsked?: boolean;
   /** Has the character creation screens open, asked or not. */
   isMaking?: boolean;
+  /** The Jedi class they picked, for when the story has trained the player. */
+  path?: number;
   walk: RemoteWalk;
   view?: WorldView;
   shared?: SharedView;
@@ -100,7 +103,10 @@ export class HostGame {
   /** Belongings as they were in the snapshot, which guests therefore already have. */
   #sharedInSnapshot = new SharedView();
   #serials = new QueueSerials();
-  #conversation = new HostConversation(() => [HOST_PLAYER_ID, ...this.session.playing().map((g) => g.id)]);
+  #conversation = new HostConversation(() => [HOST_PLAYER_ID, ...this.session.playing().map((g) => g.id)], (player, classId) => {
+    const seat = this.#seats.get(player);
+    if(seat) seat.path = classId;
+  });
   #seat = new ConversationSeat(conversationTable(() => this.session.players(), () => HOST_PLAYER_ID, () => this.now()));
   #seatMark = '';
   #lastUpdate = 0;
@@ -353,6 +359,25 @@ export class HostGame {
     return '';
   }
 
+  /** The story made the player a Jedi, or gave them their lightsaber: the others' heroes get the same. */
+  #trainHeroes(): void {
+    if(GameState.Mode === EngineMode.DIALOG) return;
+    for(const [playerId, seat] of this.#seats){
+      const { hero, path } = seat;
+      if(!hero?.live) continue;
+      if(path !== undefined && isAwaitingTraining(hero.live)){
+        seat.path = undefined;
+        trainHero(hero.live, path);
+      }
+      const guest = this.session.guests.find((g) => g.id === playerId);
+      for(const item of takeJediGear(hero)) if(guest) this.#tellGift(guest, 'Master Zhar', item.getName());
+    }
+  }
+
+  #tellGift(guest: Guest, from: string, item: string): void {
+    this.session.sendEvent(guest, SharedEvent.Gift, encodeShared(SharedEvent.Gift, { from, item: clipText(item, 256) }));
+  }
+
   /** Heroes follow when a script moves the player somewhere else. */
   #gatherHeroes(module: Module): void {
     const { Player, party } = GameState.PartyManager;
@@ -530,6 +555,7 @@ export class HostGame {
 
     this.#enterHeroes();
     this.#gatherHeroes(module);
+    this.#trainHeroes();
     // Someone who joins or leaves in the middle of a scene moves like anyone else in it; guests would miss the rest if they loaded now.
     const stale = module !== this.#snapshotModule || this.#hasNewLeader() || (GameState.Mode !== EngineMode.DIALOG && this.#partyList() !== this.#snapshotParty);
     if(!this.#taking && this.now() >= this.#nextSnapshot && this.#needsSnapshot(stale)) void this.#takeSnapshot(module);
@@ -598,7 +624,7 @@ export class HostGame {
     giveItem(item, hero?.bag);
     const giver = from === HOST_PLAYER_ID ? this.session.hostName : this.session.guests.find((g) => g.id === from)?.name ?? '';
     const name = item?.getName() ?? '';
-    if(receiver) this.session.sendEvent(receiver, SharedEvent.Gift, encodeShared(SharedEvent.Gift, { from: giver, item: clipText(name, 256) }));
+    if(receiver) this.#tellGift(receiver, giver, name);
     else showGift(giver, name);
   }
 

@@ -63,6 +63,22 @@ describe('HostConversation', () => {
     expect(replies).toContain(cutscene.onReplySelect.mock.calls[0][0]);
   });
 
+  it('lets everyone pick their own path as a Jedi, and follows the host\'s', () => {
+    const lines = ['k_pdan_saber12', 'k_pdan_saber14', 'k_pdan_saber13'].map((name) => ({ script: { name } }));
+    const paths = lines.map((_, index) => ({ entries: [{ index }], dialog: { getEntryByIndex: (i: number) => lines[i] } }));
+    const trained = jest.fn();
+    talk = new HostConversation(() => players, trained);
+    cutscene.currentReplies = paths;
+    talk.update(0);
+    talk.move(GUEST, TalkMove.Reply, 2);
+    talk.update(100);
+    expect(cutscene.onReplySelect).not.toHaveBeenCalled();
+    talk.move(HOST, TalkMove.Reply, 0);
+    talk.update(0.1);
+    expect(cutscene.onReplySelect.mock.calls).toEqual([[paths[0]]]);
+    expect(trained.mock.calls).toEqual(expect.arrayContaining([[GUEST, 4], [HOST, 3]]));
+  });
+
   it('takes anyone\'s answer when there is only one', () => {
     cutscene.currentReplies = [replies[0]];
     cutscene.conversationEpoch = 2;
