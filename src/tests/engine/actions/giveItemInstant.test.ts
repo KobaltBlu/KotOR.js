@@ -28,6 +28,8 @@ jest.mock('@engine/module/guards/isStore', () => ({ isStore: (o: any) => o?.kind
 jest.mock('@engine/module/guards/isItem', () => ({ isItem: (o: any) => o?.kind === 'item' }));
 
 import { findItemHolder, giveItemNow } from '@engine/actions/itemTransfer';
+import { setBagOwners } from '@engine/multiplayer/bags/guestBags';
+import { forgetLockers, ownContents, setLockers } from '@engine/multiplayer/hero/ownLocker';
 
 function item(tag: string): any {
   return { kind: 'item', tag, removingFromPossessor: false, getStackSize: () => 1, getTag: () => tag, getName: () => tag, baseItemId: 1, baseItem: {} };
@@ -56,6 +58,7 @@ function creature(party = false): any {
 function locker(): any {
   const l: any = { kind: 'placeable', inventory: [] as any[] };
   l.addItem = (i: any) => l.inventory.push(i);
+  l.getTag = () => 'Footlocker';
   return l;
 }
 
@@ -120,5 +123,67 @@ describe('GiveItem', () => {
 
     expect(giveItemNow(key, { kind: 'door' } as any)).toBe(false);
     expect(npc.inventory).toEqual([key]);
+  });
+});
+
+describe('GiveItem with a guest\'s hero', () => {
+  let host: any, hero: any, bag: any[], lockers: any[];
+
+  beforeEach(() => {
+    host = Object.assign(creature(true), { id: 1 });
+    hero = Object.assign(creature(true), { id: 7, npcId: 1000 });
+    bag = [];
+    lockers = [];
+    state.module.filename = 'END_M01AA';
+    state.PartyManager.party = [host, hero];
+    state.PartyManager.Player = host;
+    state.InventoryManager.inventory = [item('sword')];
+    setBagOwners(new Map([[7, bag]]));
+    forgetLockers();
+    setLockers(hero, lockers);
+  });
+
+  it('keeps what goes into a container theirs', () => {
+    const medpac = item('medpac');
+    bag.push(medpac);
+    const box = locker();
+
+    expect(findItemHolder(medpac)).toBe(hero);
+    giveItemNow(medpac, box);
+
+    expect([bag, box.inventory]).toEqual([[], []]);
+    expect(ownContents(lockers, box)).toEqual([medpac]);
+    expect(lockers).toMatchObject([{ area: 'end_m01aa', tag: 'footlocker' }]);
+  });
+
+  it('takes off what they wear, for them alone to find', () => {
+    const clothes = item('clothes');
+    hero.equipment[0x2] = clothes;
+    const box = locker();
+
+    giveItemNow(clothes, box);
+
+    expect(hero.equipment[0x2]).toBeUndefined();
+    expect([ownContents(lockers, box), box.inventory]).toEqual([[clothes], []]);
+  });
+
+  it('puts story items and the host\'s things where everyone finds them', () => {
+    const key = Object.assign(item('key'), { plot: 1 });
+    state.InventoryManager.inventory.push(key);
+    const box = locker();
+
+    giveItemNow(key, box);
+    giveItemNow(state.InventoryManager.inventory[0], box);
+
+    expect(box.inventory.map((i: any) => i.tag)).toEqual(['key', 'sword']);
+    expect(ownContents(lockers, box)).toBeUndefined();
+  });
+
+  it('moves things between them and the host', () => {
+    const [sword] = state.InventoryManager.inventory;
+    giveItemNow(sword, hero);
+    expect([bag, state.InventoryManager.inventory]).toEqual([[sword], []]);
+    giveItemNow(sword, host);
+    expect([bag, state.InventoryManager.inventory]).toEqual([[], [sword]]);
   });
 });

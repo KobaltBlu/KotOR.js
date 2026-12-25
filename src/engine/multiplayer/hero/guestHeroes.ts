@@ -11,13 +11,13 @@ import type { Bag } from "@engine/multiplayer/bags/guestBags";
 import { findOpenWalkLocation } from "@engine/pathfinding/openWalkLocation";
 import { FIRST_HERO_NUMBER } from "@engine/multiplayer/hero/storyParty";
 import {
-  LIGHTSABER_FIELD, INFO_FILE, MULTIPLAYER_FILE, newMultiplayerFile, readMultiplayerFile, setText, structsIn, textOf, ROBE_FIELD,
+  describeLocker, LIGHTSABER_FIELD, INFO_FILE, MULTIPLAYER_FILE, NEW_FIELD, newMultiplayerFile, readLocker, readMultiplayerFile, replaceList, setText,
+  structsIn, textOf, ROBE_FIELD,
 } from "@engine/multiplayer/guest-saves/multiplayerFile";
 import { COMPANION_GEAR_FIELD, companionGearPlaces, forgetCompanionGear, readPlaces } from "@engine/multiplayer/hero/companionGear";
 import { describeHero } from "@engine/multiplayer/hero/describeHero";
-import { LOCKER_AREA_FIELD, LOCKER_FIELD, START_AREA } from "@engine/multiplayer/hero/ownLocker";
+import { forgetLockers, LOCKERS_FIELD, setLockers } from "@engine/multiplayer/hero/ownLocker";
 import type { OwnLocker } from "@engine/multiplayer/hero/ownLocker";
-import { isAtStart, startingGear, WORN_FIELD } from "@engine/multiplayer/hero/startingGear";
 import { GameState } from "@engine/runtime/GameState";
 import { Vector3 } from "@math";
 
@@ -35,8 +35,10 @@ export interface GuestHero {
   live?: Creature;
   /** What this player carries, apart from story items and credits, which everyone shares. */
   readonly bag: Bag;
-  /** The last container that held things of their own; undefined for someone who joined later. */
-  locker?: OwnLocker;
+  /** The containers in which they alone find some things. */
+  readonly lockers: OwnLocker[];
+  /** Has yet to be given what a multiplayer mod has for a new hero. */
+  isNew?: boolean;
   /** What they were already given as a Jedi. */
   hasRobe?: boolean;
   hasLightsaber?: boolean;
@@ -55,6 +57,7 @@ export function forgetGuestHeroes(): void {
   heroes.length = 0;
   campaign = '';
   forgetCompanionGear();
+  forgetLockers();
 }
 
 export function campaignId(): string {
@@ -79,14 +82,9 @@ export function findHero(owner: string, taken: (hero: GuestHero) => boolean, cur
   return heroes.find((h) => h.owner === owner && !taken(h));
 }
 
-/** Takes in a character that was just made, with what they start out with. */
+/** Takes in a character that was just made. */
 export function addHero(owner: string, template: GFFObject): GuestHero {
-  // The story begins in bed, with the clothes still in the footlocker.
-  if(isAtStart()) template.RootNode.removeFieldByLabel(WORN_FIELD);
-  // Straight into place: being told of new items would hold up the opening scene.
-  const gear = startingGear(template);
-  const things: Pick<GuestHero, 'bag' | 'locker'> = isAtStart() ? { bag: [], locker: { area: START_AREA, things: gear } } : { bag: gear };
-  const hero = { owner, number: FIRST_HERO_NUMBER + heroes.length, template, module: '', ...things };
+  const hero: GuestHero = { owner, number: FIRST_HERO_NUMBER + heroes.length, template, module: '', bag: [], lockers: [], isNew: true };
   heroes.push(hero);
   return hero;
 }
@@ -107,12 +105,8 @@ export async function saveGuestHeroes(dir: string): Promise<void> {
     entry.addField(new GFFField(GFFDataType.STRUCT, 'Character')).addChildStruct(hero.template.RootNode);
     const items = entry.addField(new GFFField(GFFDataType.LIST, 'ItemList'));
     for(const item of hero.bag) items.addChildStruct(item.save());
-    if(hero.locker){
-      const locker = entry.addField(new GFFField(GFFDataType.LIST, LOCKER_FIELD));
-      for(const item of hero.locker.things) locker.addChildStruct(item.save());
-      setText(entry, LOCKER_AREA_FIELD, hero.locker.area);
-    }
-    for(const [label, isGiven] of [[ROBE_FIELD, hero.hasRobe], [LIGHTSABER_FIELD, hero.hasLightsaber]] as const){
+    replaceList(entry, LOCKERS_FIELD, hero.lockers.map((locker) => describeLocker(locker, locker.things.map((item) => item.save()))));
+    for(const [label, isGiven] of [[ROBE_FIELD, hero.hasRobe], [LIGHTSABER_FIELD, hero.hasLightsaber], [NEW_FIELD, hero.isNew]] as const){
       if(isGiven) entry.addField(new GFFField(GFFDataType.BYTE, label)).setValue(1);
     }
     list.addChildStruct(entry);
@@ -141,7 +135,8 @@ export async function loadGuestHeroes(dir: string): Promise<void> {
       template: GFFObject.FromStruct(entry.getFieldByLabel('Character').getChildStructs()[0]),
       bag: structsIn(entry, 'ItemList').map(itemFrom),
       hasRobe: entry.hasField(ROBE_FIELD), hasLightsaber: entry.hasField(LIGHTSABER_FIELD),
-      ...(entry.hasField(LOCKER_FIELD) ? { locker: { area: textOf(entry, LOCKER_AREA_FIELD) || START_AREA, things: structsIn(entry, LOCKER_FIELD).map(itemFrom) } } : {}),
+      isNew: entry.hasField(NEW_FIELD),
+      lockers: structsIn(entry, LOCKERS_FIELD).map((locker) => ({ ...readLocker(locker), things: structsIn(locker, 'ItemList').map(itemFrom) })),
     });
   }
 }
@@ -159,6 +154,15 @@ export function bringToLeader(creature: Creature): void {
   creature.getCurrentRoom();
 }
 
+/** Loads the model as the creature looks in the end: a script may undress them meanwhile, which cuts the first attempt short. */
+async function loadFinalModel(creature: Creature): Promise<Creature['model']> {
+  for(;;){
+    const attempt = creature.modelLoadGeneration + 1;
+    const model = await creature.loadModel();
+    if(creature.destroyed || creature.modelLoadGeneration === attempt) return model;
+  }
+}
+
 /** Adds the hero to the party in the area that is loaded. */
 export function enterHero(hero: GuestHero): void {
   const { PartyManager, module } = GameState;
@@ -166,10 +170,11 @@ export function enterHero(hero: GuestHero): void {
   const creature: Creature = new GameState.Module.Area.Creature(hero.template);
   hero.live = creature;
   // Their things may have missed an area change while they were away.
-  for(const item of [...hero.bag, ...hero.locker?.things ?? []]) GameState.GameObjectManager.RegisterObject(item);
+  for(const item of [...hero.bag, ...hero.lockers.flatMap(({ things }) => things)]) GameState.GameObjectManager.RegisterObject(item);
   creature.isPM = true;
   creature.npcId = hero.number;
   creature.load();
+  setLockers(creature, hero.lockers);
   creature.partyFollowInfo ??= createDefaultPartyFollowInfo();
   if(creature.getHP() < 1) creature.setHP(1);
   PartyManager.party.push(creature);
@@ -177,7 +182,7 @@ export function enterHero(hero: GuestHero): void {
   const isPlaced = isHere(hero);
   hero.module = '';
   if(!isPlaced) bringToLeader(creature);
-  void creature.loadModel().then((model) => {
+  void loadFinalModel(creature).then((model) => {
     if(!model || creature.destroyed) return;
     model.userData.gameObject = creature;
     model.hasCollision = true;

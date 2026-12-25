@@ -28,6 +28,7 @@ import type { GameIdentity, Guest, HostEvents } from "@engine/multiplayer/sessio
 import type { Item } from "@engine/module/Item";
 import { watchLocker } from "@engine/multiplayer/hero/companionGear";
 import { isStandInLeading, lockUp } from "@engine/multiplayer/hero/captivity";
+import { welcomeHero } from "@engine/multiplayer/mods/newHeroScript";
 import { ownContents } from "@engine/multiplayer/hero/ownLocker";
 import { suitUp } from "@engine/multiplayer/hero/partyDisguise";
 import { contentsKey } from "@engine/multiplayer/orders/takeFrom";
@@ -119,7 +120,7 @@ export class HostGame {
     share: (guest, kind, data) => this.session.sendEvent(guest, kind, data),
     known: (playerId) => this.#seats.get(playerId)?.shared?.items ?? new Map(),
     bagOf: (playerId) => this.#seats.get(playerId)?.hero?.bag,
-    ownContents: (playerId, container) => ownContents(this.#seats.get(playerId)?.hero?.locker, container),
+    ownContents: (playerId, container) => ownContents(this.#seats.get(playerId)?.hero?.lockers, container),
     give: (from, item, to) => this.#give(from, item, to),
     askToSave: (guest) => this.#askToSave(guest),
     talk: (playerId, move, reply) => this.#conversation.move(playerId, move, reply),
@@ -345,7 +346,10 @@ export class HostGame {
       seat.member = seat.hero.number;
       entered = true;
     }
-    if(entered) this.#seatGuests();
+    if(!entered) return;
+    this.#seatGuests();
+    // Only now does each hero have a bag to put things in.
+    for(const { hero } of this.#seats.values()) if(hero) welcomeHero(hero);
   }
 
   #benchHero(playerId: number): void {

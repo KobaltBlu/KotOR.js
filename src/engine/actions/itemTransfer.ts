@@ -4,6 +4,9 @@ import { ScriptHook } from "@core/enums/module/ScriptHook";
 import { GameState } from "@engine/runtime/GameState";
 import { StatusUpdate } from "@engine/rules/StatusSummary";
 import type { Item } from "@engine/module/Item";
+import { carrierOf, withBagOf } from "@engine/multiplayer/bags/guestBags";
+import { stow } from "@engine/multiplayer/hero/ownLocker";
+import { isGuestHero } from "@engine/multiplayer/hero/storyParty";
 import type { GameObject } from "@engine/module/game-object/GameObject";
 
 import { isCreature } from "@engine/module/guards/isCreature";
@@ -319,6 +322,10 @@ export function findItemHolder(item: Item): GameObject | undefined {
     return possessor;
   }
   const party = GameState.PartyManager?.party ?? [];
+  const carrier = carrierOf(item);
+  if (carrier !== undefined) {
+    return party.find((member) => member?.id === carrier);
+  }
   if (GameState.InventoryManager?.inventory?.indexOf(item) >= 0) {
     return GameState.PartyManager?.Player ?? party[0];
   }
@@ -339,6 +346,11 @@ export function findItemHolder(item: Item): GameObject | undefined {
   return undefined;
 }
 
+/** Does this with a guest's own bag when the creature is a guest's hero. */
+function asGuestHero<T>(creature: GameObject, work: () => T): T {
+  return isGuestHero(creature) ? withBagOf(creature, work) : work();
+}
+
 /**
  * Instant give (both games): the item leaves whoever holds it (backpack or
  * equip slot) and goes to the target in one step. A target that cannot hold
@@ -357,10 +369,14 @@ export function giveItemNow(item: Item, target: GameObject): boolean {
   if (holder === target && !isPartyCreature(target)) {
     return true;
   }
-  if (holder && isPartyCreature(holder) && isPartyCreature(target)
+  if (holder && isPartyCreature(holder) && isPartyCreature(target) && !isGuestHero(holder) && !isGuestHero(target)
     && GameState.InventoryManager?.inventory?.indexOf(item) >= 0) {
     return true;
   }
-  const moved = holder ? (releaseItemFromOwner(holder, item, -1) ?? item) : item;
-  return acquireItem(target, moved, { from: holder });
+  const moved = holder ? (asGuestHero(holder, () => releaseItemFromOwner(holder, item, -1)) ?? item) : item;
+  if (stow(holder, moved, target)) {
+    notifyModuleItemAcquired(moved, holder);
+    return true;
+  }
+  return asGuestHero(target, () => acquireItem(target, moved, { from: holder }));
 }

@@ -1,6 +1,6 @@
 import type { Item } from "@engine/module/Item";
 import type { Placeable } from "@engine/module/Placeable";
-import { areaName, OWN_LOCKERS, PRISON_AREA } from "@engine/multiplayer/hero/ownLocker";
+import { areaName, PRISON_AREA, PRISON_LOCKER } from "@engine/multiplayer/hero/ownLocker";
 import { GameState } from "@engine/runtime/GameState";
 
 /**
@@ -25,7 +25,7 @@ export const readPlaces = (text: string): number[] => text ? text.split(',').map
 
 function findLocker(): Placeable | undefined {
   if(areaName() !== PRISON_AREA) return undefined;
-  return GameState.module.area?.placeables.find((p) => p.getTag().toLowerCase() === OWN_LOCKERS.get(PRISON_AREA));
+  return GameState.module.area?.placeables.find((p) => p.getTag().toLowerCase() === PRISON_LOCKER);
 }
 
 function lockerItems(): Item[] | undefined {

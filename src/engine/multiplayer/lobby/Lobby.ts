@@ -4,6 +4,7 @@ import { readInviteCode, showInviteCode } from "@engine/multiplayer/lobby/invite
 import { HostedLobby, joinHostedLobby } from "@engine/multiplayer/lobby/LobbyClient";
 import { lobbyService, playerName } from "@engine/multiplayer/lobby/lobbySettings";
 import { onLeaveMultiplayer } from "@engine/multiplayer/multiplayerRole";
+import { hasMultiplayerMods } from "@engine/multiplayer/mods/multiplayerMods";
 import type { JoinRequest } from "@engine/multiplayer/session/HostSession";
 import { RefusalReason } from "@engine/multiplayer/session/RefusalReason";
 import { LAN_PORT, lanAddressUrl, SocketTransport } from "@engine/multiplayer/transport/SocketTransport";
@@ -139,6 +140,7 @@ export class Lobby {
       });
       if(!current()) return;
       onLeaveMultiplayer(() => Lobby.leave());
+      if(!await hasMultiplayerMods()) Lobby.#say("There are no multiplayer mods in the game's modules folder. Others start without any gear.");
       const accept = (transport: Transport) => host.session.accept(transport);
       if(way === 'window'){
         MultiplayerManager.listenToWindows(WINDOW_ROOM);

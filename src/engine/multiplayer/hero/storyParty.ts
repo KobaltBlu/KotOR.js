@@ -64,8 +64,12 @@ export function partySeenBy(script: RunningScript): Creature[] {
   return [user, ...party.filter((member) => member !== user)];
 }
 
+/** The hook of a multiplayer mod's script about one guest's new hero. */
+export const NEW_HERO_HOOK = 'MultiplayerNewHero';
+
 /** Whoever walked in or out, as a script sees it: a guest's hero counts as the leader. Traps still hit the one who stepped on them. */
 export function walkerSeenBy(script: RunningScript, walker: GameObject | undefined): GameObject | undefined {
+  if(script.scriptKey === NEW_HERO_HOOK) return walker;
   if(!isGuestHero(walker) || (script.caller as { type?: number } | undefined)?.type === ModuleTriggerType.TRAP) return walker;
   return storyParty()[0] ?? walker;
 }

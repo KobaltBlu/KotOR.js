@@ -29,6 +29,7 @@ jest.mock('@engine/pathfinding/openWalkLocation', () => ({ findOpenWalkLocation:
 jest.mock('@engine/combat/attackRange', () => ({ getPathPersonalSpace: () => 0.5 }));
 
 import { PartyManager } from '@engine/managers/PartyManager';
+import { setMultiplayerRole } from '@engine/multiplayer/multiplayerRole';
 
 function makeCreature(opts: {
   id: number;
@@ -152,3 +153,28 @@ describe('PartyManager alertzelk GetFirstPC vs party[0] gate', () => {
   });
 });
 
+describe('the player list', () => {
+  const host = makeCreature({ id: 1, isPlayer: true });
+  const companion = makeCreature({ id: 2, npcId: 3 });
+  const guest = makeCreature({ id: 7, npcId: 1000 });
+  const everyone = () => {
+    const list = [];
+    for(let pc = PartyManager.getFirstPC(); pc; pc = PartyManager.getNextPC()) list.push(pc.id);
+    return list;
+  };
+
+  beforeEach(() => {
+    PartyManager.party = [host, companion, guest];
+    PartyManager.Player = host;
+  });
+
+  test('has the host first and then each guest, but no companions, in a hosted game', () => {
+    setMultiplayerRole('host');
+    expect(everyone()).toEqual([1, 7]);
+    setMultiplayerRole('single');
+  });
+
+  test('has one player in any other game', () => {
+    expect(everyone()).toEqual([1]);
+  });
+});

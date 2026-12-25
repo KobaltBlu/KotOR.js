@@ -4,6 +4,7 @@ import { HostGame } from "@engine/multiplayer/game/HostGame";
 import { onLeaveMultiplayer } from "@engine/multiplayer/multiplayerRole";
 import type { GuestGameEvents } from "@engine/multiplayer/game/GuestGame";
 import type { HostEvents } from "@engine/multiplayer/session/HostSession";
+import { addToRunningModule } from "@engine/multiplayer/mods/multiplayerMods";
 import type { Transport } from "@engine/multiplayer/transport/Transport";
 import { WindowTransport } from "@engine/multiplayer/transport/WindowTransport";
 import { GameState } from "@engine/runtime/GameState";
@@ -39,6 +40,7 @@ export class MultiplayerManager {
     const host = new HostGame(await gameIdentity(), name, events);
     MultiplayerManager.host = host;
     MultiplayerManager.#start();
+    await addToRunningModule();
     return host;
   }
 

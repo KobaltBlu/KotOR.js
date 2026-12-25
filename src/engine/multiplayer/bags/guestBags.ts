@@ -90,6 +90,13 @@ export function carriedElsewhere(): Item[] {
   return otherBags().flatMap((bag) => open && bag === open.main ? bag.filter((item) => !isStoryItem(item)) : bag);
 }
 
+/** The creature with this item in its own bag, by object id; undefined when it is in the host's or in none. */
+export function carrierOf(item: Item): number | undefined {
+  const isShown = !!open && !isStoryItem(item) && open.shown.includes(item);
+  const bag = isShown ? open?.bag : otherBags().find((b) => b !== open?.main && b.includes(item));
+  return bag && [...owners].find(([, b]) => b === bag)?.[0];
+}
+
 /** The bag this item is in, whoever carries it. */
 export function bagHolding(item: Item): Bag | undefined {
   const { inventory } = GameState.InventoryManager;

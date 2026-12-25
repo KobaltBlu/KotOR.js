@@ -2,7 +2,7 @@ import { ModuleCreatureArmorSlot } from "@core/enums/module/ModuleCreatureArmorS
 import { GameEngineType } from "@core/enums/engine/GameEngineType";
 import { withBag } from "@engine/multiplayer/bags/guestBags";
 import type { GuestHero } from "@engine/multiplayer/hero/guestHeroes";
-import { areaName, PRISON_AREA } from "@engine/multiplayer/hero/ownLocker";
+import { areaName, PRISON_AREA, PRISON_LOCKER } from "@engine/multiplayer/hero/ownLocker";
 import { GameState } from "@engine/runtime/GameState";
 
 /** Set once whoever got away has opened the cells. */
@@ -22,10 +22,10 @@ function isCaptured(): boolean {
 /** The heroes are locked up like the player, and all they have goes into the same locker, kept apart for each. */
 export function lockUp(hero: GuestHero): void {
   const { live } = hero;
-  if(!live || hero.locker?.area === PRISON_AREA || !isCaptured()) return;
+  if(!live || hero.lockers.some((locker) => locker.area === PRISON_AREA) || !isCaptured()) return;
   withBag(hero.bag, () => {
     for(const slot of SLOTS) if(live.GetItemInSlot(slot)) live.unequipSlot(slot, false);
   });
   void live.loadModel();
-  hero.locker = { area: PRISON_AREA, things: hero.bag.splice(0) };
+  hero.lockers.push({ area: PRISON_AREA, tag: PRISON_LOCKER, things: hero.bag.splice(0) });
 }

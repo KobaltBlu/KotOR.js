@@ -1,5 +1,6 @@
 import { isRemotelyPlayed, openRemoteScreen, RemoteScreen, remoteUserOf } from "@engine/multiplayer/multiplayerRole";
-import { isHeroArriving, partySeenBy, storyParty, walkerSeenBy } from "@engine/multiplayer/hero/storyParty";
+import { withBagOf } from "@engine/multiplayer/bags/guestBags";
+import { isGuestHero, isHeroArriving, partySeenBy, storyParty, walkerSeenBy } from "@engine/multiplayer/hero/storyParty";
 import { Box3, MathUtils, Vector2, Vector3 } from "@math";
 import { GpuOdysseyModel } from "@engine/render/gpu/GpuOdysseyModel";
 import EngineLocation from "@engine/runtime/EngineLocation";
@@ -608,7 +609,9 @@ NWScriptDefK1.Actions = {
         // an item that is not loaded yet re-reads its template stack size.
         item.load();
         item.setStackSize(args[2]);
-        if(GameState.PartyManager.party.indexOf(args[1] as any) > -1){
+        if(isGuestHero(args[1])){
+          withBagOf(args[1], () => GameState.InventoryManager.acquireItem(item));
+        }else if(GameState.PartyManager.party.indexOf(args[1] as any) > -1){
           GameState.InventoryManager.acquireItem(item);
           // TSL's bHideMessage keeps the item off the Status Summary.
           if(!args[3]){

@@ -382,11 +382,12 @@ export class PartyManager {
    * player list for GetFirstPC / GetNextPC.
    * Prefer living active PC; fall back to party[0]/Player when unset
    * (minigame loads can leave party empty but keep Player).
+   * In a hosted game the guests' heroes come after the host's.
    */
   static getPCIteratorList(): Creature[] {
     const active = PartyManager.getActivePlayer();
     if(active){
-      return [active];
+      return isMultiplayerHost() ? [active, ...PartyManager.party.filter((member) => member !== active && isGuestHero(member))] : [active];
     }
     if(PartyManager.Player){
       return [PartyManager.Player];

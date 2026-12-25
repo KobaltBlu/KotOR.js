@@ -5,12 +5,13 @@ import { GFFObject } from "@core/resource/GFFObject";
 import { GFFStruct } from "@core/resource/GFFStruct";
 import { ResourceTypes } from "@core/resource/ResourceTypes";
 import {
-  INFO_FILE, LIGHTSABER_FIELD, MULTIPLAYER_FILE, newMultiplayerFile, numberOf, readMultiplayerFile, ROBE_FIELD, setField, setText, structsIn, textOf,
+  describeLocker, INFO_FILE, LIGHTSABER_FIELD, MULTIPLAYER_FILE, newMultiplayerFile, numberOf, readLocker, readMultiplayerFile, replaceList, ROBE_FIELD,
+  setField, setText, structsIn, textOf,
 } from "@engine/multiplayer/guest-saves/multiplayerFile";
 
 import { COMPANION_GEAR_FIELD, readPlaces } from "@engine/multiplayer/hero/companionGear";
 import { CRYSTAL_TAG, JEDI_PATHS } from "@engine/multiplayer/hero/jediTraining";
-import { LOCKER_AREA_FIELD, LOCKER_FIELD, OWN_LOCKERS, PRISON_AREA, START_AREA } from "@engine/multiplayer/hero/ownLocker";
+import { LOCKERS_FIELD, PRISON_AREA } from "@engine/multiplayer/hero/ownLocker";
 
 export type SaveFiles = Map<string, Uint8Array>;
 
@@ -45,12 +46,6 @@ const moveField = (from: GFFStruct, to: GFFStruct, label: string): void => {
   if(to.hasField(label)) to.removeFieldByLabel(label);
   if(from.hasField(label)) to.addField(from.getFieldByLabel(label));
 };
-
-function replaceList(struct: GFFStruct, label: string, items: GFFStruct[]): void {
-  if(struct.hasField(label)) struct.removeFieldByLabel(label);
-  const list = struct.addField(new GFFField(GFFDataType.LIST, label));
-  for(const item of items) list.addChildStruct(item);
-}
 
 /** The guest's hero in the place the host's hero had. */
 function asMain(hero: GFFStruct, host: GFFStruct, keepPlace: boolean): GFFStruct {
@@ -94,15 +89,15 @@ const hasJediGear = (host: GFFStruct, items: GFFStruct[]): boolean =>
 
 const isStoryItem = (item: GFFStruct): boolean => numberOf(item, 'Plot') !== 0;
 
-/** Puts these things into the area's locker in place of the host's own, and returns those and the places the companion's gear is in now. What the party shares stays: story items, and a companion's gear in the given places. */
-async function swapLocker(world: ERFObject, areaName: string, things: GFFStruct[], places: number[]): Promise<{ items: GFFStruct[]; places: number[] } | undefined> {
+/** Puts these things into the container in place of the host's own, and returns those and the places the companion's gear is in now. What the party shares stays: story items, and a companion's gear in the given places. */
+async function swapLocker(world: ERFObject, areaName: string, tag: string, things: GFFStruct[], places: number[]): Promise<{ items: GFFStruct[]; places: number[] } | undefined> {
   const start = world.keyList.find(({ resRef, resType }) => resType === ResourceTypes.sav && resRef.toLowerCase() === areaName);
   if(!start) return undefined;
   const area = await openArchive(await world.getResourceBufferByResRef(start.resRef, start.resType));
   const layout = area.keyList.find(({ resType }) => resType === ResourceTypes.git);
   if(!layout) return undefined;
   const git = new GFFObject(await area.getResourceBufferByResRef(layout.resRef, layout.resType));
-  const locker = structsIn(git.RootNode, 'Placeable List').find((p) => textOf(p, 'Tag').toLowerCase() === OWN_LOCKERS.get(areaName));
+  const locker = structsIn(git.RootNode, 'Placeable List').find((p) => textOf(p, 'Tag').toLowerCase() === tag);
   if(!locker) return undefined;
   const before = structsIn(locker, 'ItemList').map(copyOf);
   const isShared = (item: GFFStruct) => isStoryItem(item) || places.includes(before.indexOf(item));
@@ -166,18 +161,23 @@ export async function makeGuestSave(host: SaveFiles, request: GuestSaveRequest):
     world.addResource(resRef, resType, area.getExportBuffer());
   }
   if(!hostHero) throw new Error('The save has no main character');
-  const lockerArea = textOf(own, LOCKER_AREA_FIELD) || START_AREA;
   const places = readPlaces(textOf(extra!, COMPANION_GEAR_FIELD));
-  let hostLocker: { area: string; items: GFFStruct[]; places: number[] } | undefined;
-  for(const area of OWN_LOCKERS.keys()){
-    const swapped = await swapLocker(world, area, area === lockerArea ? structsIn(own, LOCKER_FIELD) : [], area === PRISON_AREA ? places : []);
-    if(swapped) hostLocker = { area, ...swapped };
+  const hostLockers: GFFStruct[] = [];
+  let hostPlaces: number[] = [];
+  let isRobbedHere = false;
+  for(const locker of structsIn(own, LOCKERS_FIELD)){
+    const { area, tag } = readLocker(locker);
+    isRobbedHere ||= area === last;
+    const swapped = await swapLocker(world, area, tag, structsIn(locker, 'ItemList'), area === PRISON_AREA ? places : []);
+    if(!swapped) continue;
+    hostLockers.push(describeLocker({ area, tag }, swapped.items));
+    if(area === PRISON_AREA) hostPlaces = swapped.places;
   }
 
   const stock = new GFFObject(await world.getResourceBufferByResRef('inventory', ResourceTypes.res));
   const hostItems = structsIn(stock.RootNode, 'ItemList');
   // All that was the players' is locked away, so what is in the bag is what the companion found, and stays with them.
-  const isCompanions = isStandIn && lockerArea === last && OWN_LOCKERS.has(last);
+  const isCompanions = isStandIn && isRobbedHere;
   replaceList(stock.RootNode, 'ItemList', [...structsIn(own, 'ItemList').map(copyOf), ...hostItems.filter((item) => isCompanions || isStoryItem(item))]);
   world.addResource('inventory', ResourceTypes.res, stock.getExportBuffer());
   files.set('SAVEGAME.sav', world.getExportBuffer());
@@ -197,17 +197,14 @@ export async function makeGuestSave(host: SaveFiles, request: GuestSaveRequest):
 
   const next = newMultiplayerFile(infoData);
   setText(next.RootNode, 'Origin', request.origin);
-  if(hostLocker?.places.length) setText(next.RootNode, COMPANION_GEAR_FIELD, hostLocker.places.join());
+  if(hostPlaces.length) setText(next.RootNode, COMPANION_GEAR_FIELD, hostPlaces.join());
   const hostEntry = new GFFStruct();
   setText(hostEntry, 'Owner', request.hostName);
   setText(hostEntry, 'Module', textOf(own, 'Module'));
   hostEntry.addField(new GFFField(GFFDataType.STRUCT, 'Character')).addChildStruct(asGuest(hostHero, hero));
   replaceList(hostEntry, 'ItemList', hostItems.filter((item) => !isCompanions && !isStoryItem(item)).map(copyOf));
   if(hasJediGear(hostHero, hostItems)) for(const label of [ROBE_FIELD, LIGHTSABER_FIELD]) setField(hostEntry, GFFDataType.BYTE, label, 1);
-  if(hostLocker){
-    replaceList(hostEntry, LOCKER_FIELD, hostLocker.items);
-    setText(hostEntry, LOCKER_AREA_FIELD, hostLocker.area);
-  }
+  replaceList(hostEntry, LOCKERS_FIELD, hostLockers);
   replaceList(next.RootNode, 'Heroes', [hostEntry, ...heroes.filter((entry) => entry !== own).map(copyOf)]);
   files.set(MULTIPLAYER_FILE, next.getExportBuffer());
   return files;

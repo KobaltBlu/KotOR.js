@@ -35,7 +35,17 @@ class FakeCreature {
   setFacing(){}
   getCurrentRoom(){}
   setPosition(place: any){ this.position = { ...place }; }
-  loadModel(){ return Promise.resolve(undefined); }
+  modelLoadGeneration = 0;
+  model: any = undefined;
+  container = {};
+  spawned = 0;
+  onSpawn(){ this.spawned++; }
+  async loadModel(){
+    const attempt = ++this.modelLoadGeneration;
+    await Promise.resolve();
+    if(attempt === this.modelLoadGeneration) this.model = { userData: {} };
+    return this.model;
+  }
   save(){ return this.template; }
   destroy(){ this.destroyed = true; }
 }
@@ -61,6 +71,7 @@ beforeEach(() => {
   for(const dir of ['save', 'later']) files.set(path.join(dir, INFO), infoAt(40));
   (GameState as any).PartyManager = { party: [leader], Player: leader, ClaimObjectId: () => {} };
   (GameState as any).InventoryManager = { inventory: [] };
+  (GameState as any).group = { party: { add: () => {} } };
   (GameState as any).Module = { Area: { Creature: FakeCreature, Item: FakeItem } };
   (GameState as any).GameObjectManager = { RegisterObject: () => {} };
   (GameState as any).module = { filename: 'end_m01aa', area: { assignArea: () => {} } };
@@ -110,6 +121,14 @@ describe('guests\' heroes', () => {
     expect(party()[1]).toMatchObject({ npcId: FIRST_HERO_NUMBER, isPM: true, position: { x: 1, y: 2 } });
   });
 
+  it('are ready to act even when a script undresses them on arrival', async () => {
+    enterHero(heroFor('Anna', nobody));
+    const [, creature] = party();
+    void creature.loadModel();
+    await new Promise((resolve) => setTimeout(resolve));
+    expect(creature.spawned).toBe(1);
+  });
+
   it('are loaded where they stood, however the area\'s name is written', async () => {
     enterHero(heroFor('Anna', nobody));
     await saveGuestHeroes('save');
@@ -153,17 +172,29 @@ describe('guests\' heroes', () => {
     await loadGuestHeroes('save');
     const anna = heroFor('Anna', nobody);
     expect(things(anna)).toEqual(['medpac']);
-    expect(anna.locker!.things.map((item: any) => item.tag)).toContain('g_w_shortswrd01');
   });
 
-  it('are handed their gear when they join after the first area', async () => {
-    (GameState as any).module.filename = 'tar_m02aa';
-    const anna = heroFor('Anna', nobody);
-    expect(things(anna)).toContain('g_w_shortswrd01');
-    expect(anna.locker).toBeUndefined();
+  it('keep what a script put away for them, in every container', async () => {
+    const hero = heroFor('Anna', nobody);
+    for(const [area, tag, thing] of [['end_m01aa', 'end_locker01', 'sword'], ['lev_m40aa', 'lev40_ptylocker', 'robe']]){
+      hero.lockers.push({ area, tag, things: [new FakeItem(templateOf(thing)) as any] });
+    }
     await saveGuestHeroes('save');
     await loadGuestHeroes('save');
-    expect(heroFor('Anna', nobody).locker).toBeUndefined();
+    expect(heroFor('Anna', nobody).lockers.map(({ area, tag, things: inside }) => [area, tag, inside.map((item: any) => item.tag)]))
+      .toEqual([['end_m01aa', 'end_locker01', ['sword']], ['lev_m40aa', 'lev40_ptylocker', ['robe']]]);
+  });
+
+  it('are new until a mod has welcomed them, even after loading', async () => {
+    expect(heroFor('Anna', nobody).isNew).toBe(true);
+    await saveGuestHeroes('save');
+    await loadGuestHeroes('save');
+    const anna = heroFor('Anna', nobody);
+    expect(anna.isNew).toBe(true);
+    anna.isNew = false;
+    await saveGuestHeroes('save');
+    await loadGuestHeroes('save');
+    expect(heroFor('Anna', nobody).isNew).toBe(false);
   });
 
   it('are not given a second robe or lightsaber after loading', async () => {

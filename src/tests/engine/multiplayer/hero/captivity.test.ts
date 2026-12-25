@@ -13,7 +13,7 @@ function heroWith(worn: Record<number, any>, bag: any[]): any {
     unequipSlot(slot: number){ GameState.InventoryManager.inventory.push(worn[slot]); delete worn[slot]; },
     loadModel: async () => {},
   };
-  return { bag, live };
+  return { bag, live, lockers: [] };
 }
 
 beforeEach(() => {
@@ -35,8 +35,8 @@ describe('a captured hero', () => {
     const hero = heroWith(worn, [medpac]);
     lockUp(hero);
     expect([worn, hero.bag]).toEqual([{}, []]);
-    expect(hero.locker.area).toBe('lev_m40aa');
-    expect(new Set(hero.locker.things)).toEqual(new Set([robe, medpac]));
+    expect(hero.lockers).toMatchObject([{ area: 'lev_m40aa', tag: 'lev40_ptylocker' }]);
+    expect(new Set(hero.lockers[0].things)).toEqual(new Set([robe, medpac]));
     expect(GameState.InventoryManager.inventory).toEqual([]);
   });
 
@@ -44,14 +44,14 @@ describe('a captured hero', () => {
     GameState.InventoryManager.inventory.push(key as any);
     const hero = heroWith({}, [medpac]);
     lockUp(hero);
-    expect(hero.locker.things).toEqual([medpac]);
+    expect(hero.lockers[0].things).toEqual([medpac]);
     expect(GameState.InventoryManager.inventory).toEqual([key]);
   });
 
   it('is not robbed twice', () => {
     const hero = heroWith({}, [robe]);
     lockUp(hero);
-    hero.bag.push(hero.locker.things.pop());
+    hero.bag.push(hero.lockers[0].things.pop());
     lockUp(hero);
     expect(hero.bag).toEqual([robe]);
   });
@@ -61,7 +61,7 @@ describe('a captured hero', () => {
     isRescued = rescued;
     const hero = heroWith({}, [robe]);
     lockUp(hero);
-    expect([hero.bag, hero.locker]).toEqual([[robe], undefined]);
+    expect([hero.bag, hero.lockers]).toEqual([[robe], []]);
   });
 });
 

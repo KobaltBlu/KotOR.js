@@ -1,3 +1,4 @@
+import { multiplayerArchives } from "@engine/multiplayer/mods/multiplayerMods";
 import { isMultiplayerGuest, sharedVisuals } from "@engine/multiplayer/multiplayerRole";
 import { Group } from "@gpu/scene/Node";
 import { MathUtils } from "@math";
@@ -972,6 +973,7 @@ export class Module {
         if(archive instanceof ERFObject){
           archives.push(archive);
         }
+        archives.push(...await multiplayerArchives(modName));
 
         //Locate the module's MOD file
         archive = await Module.GetModuleMod(modName);
@@ -985,6 +987,8 @@ export class Module {
           archives.push(archive);
         }
       }else{
+        archives.push(...await multiplayerArchives(modName));
+
         //Locate the module's MOD file
         archive = await Module.GetModuleMod(modName);
         if(archive instanceof ERFObject){

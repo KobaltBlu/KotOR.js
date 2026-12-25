@@ -7,7 +7,7 @@ import { GFFStruct } from '@core/resource/GFFStruct';
 import { ResourceTypes } from '@core/resource/ResourceTypes';
 import { makeGuestSave } from '@engine/multiplayer/guest-saves/guestSave';
 import type { GuestSaveRequest, SaveFiles } from '@engine/multiplayer/guest-saves/guestSave';
-import { newMultiplayerFile, numberOf, readMultiplayerFile, setField, setText, structsIn, textOf } from '@engine/multiplayer/guest-saves/multiplayerFile';
+import { describeLocker, newMultiplayerFile, numberOf, readMultiplayerFile, replaceList, setField, setText, structsIn, textOf } from '@engine/multiplayer/guest-saves/multiplayerFile';
 
 const HOST_ID = 0x7ffffff9;
 const HERO_ID = 545;
@@ -68,7 +68,7 @@ function hostSave(standIn = false, host = player(10), stocked = [item('host_rifl
   const entry = struct({ Owner: 'Anna', Module: 'end_m01aa' });
   entry.addField(new GFFField(GFFDataType.STRUCT, 'Character')).addChildStruct(hero);
   list(entry, 'ItemList', [item('guest_sword')]);
-  list(entry, 'Locker', [item('guest_implant')]);
+  list(entry, 'Lockers', [describeLocker({ area: 'end_m01aa', tag: 'end_locker01' }, [item('guest_implant')])]);
   const extra = newMultiplayerFile(files.get('savenfo.res')!);
   list(extra.RootNode, 'Heroes', [entry]);
   files.set('MULTIPLAYER.res', extra.getExportBuffer());
@@ -95,6 +95,8 @@ const placeablesIn = async (files: SaveFiles, area: string) => {
   const placeables = structsIn(rootOf(await inside.getResourceBufferByResRef('m01aa', ResourceTypes.git)), 'Placeable List');
   return Object.fromEntries(placeables.map((p) => [textOf(p, 'Tag'), structsIn(p, 'ItemList').map((i) => textOf(i, 'Tag'))]));
 };
+const lockersOf = (entry: GFFStruct) =>
+  structsIn(entry, 'Lockers').map((l) => [textOf(l, 'Area'), textOf(l, 'Tag'), structsIn(l, 'ItemList').map((i) => textOf(i, 'Tag'))]);
 const mentions = (files: SaveFiles, word: string) =>
   [...files].filter(([name, data]) => name !== 'MULTIPLAYER.res' && Buffer.from(data).includes(word)).map(([name]) => name);
 const extraIn = (files: SaveFiles) => readMultiplayerFile(files.get('MULTIPLAYER.res')!, files.get('savenfo.res')!)!;
@@ -129,7 +131,7 @@ describe('a guest\'s own save', () => {
     const save = await makeGuestSave(hostSave(), request);
     expect(await placeablesIn(save, 'end_m01aa')).toEqual({ crate: ['shared_loot'], end_locker01: ['guest_implant'] });
     const [host] = structsIn(extraIn(save), 'Heroes');
-    expect(structsIn(host, 'Locker').map((i) => textOf(i, 'Tag'))).toEqual(['host_medpac']);
+    expect(lockersOf(host)).toEqual([['end_m01aa', 'end_locker01', ['host_medpac']]]);
   });
 
   it('has them in the main character\'s own file too, when one was left from a companion\'s turn', async () => {
@@ -157,7 +159,7 @@ describe('a guest\'s own save', () => {
       files.set('savenfo.res', fileOf(info));
       const before = rootOf(files.get('MULTIPLAYER.res'));
       const [entry] = structsIn(before, 'Heroes');
-      setText(entry, 'LockerArea', 'lev_m40aa');
+      replaceList(entry, 'Lockers', [describeLocker({ area: 'lev_m40aa', tag: 'lev40_ptylocker' }, [item('guest_implant')])]);
       const extra = newMultiplayerFile(files.get('savenfo.res')!);
       setText(extra.RootNode, 'CompanionGear', '2');
       list(extra.RootNode, 'Heroes', [entry]);
@@ -170,8 +172,7 @@ describe('a guest\'s own save', () => {
       expect((await placeablesIn(save, 'lev_m40aa')).lev40_ptylocker).toEqual(['guest_implant', 'star_map', 'mission_belt']);
       expect(textOf(extraIn(save), 'CompanionGear')).toBe('2');
       const [host] = structsIn(extraIn(save), 'Heroes');
-      expect(structsIn(host, 'Locker').map((i) => textOf(i, 'Tag'))).toEqual(['host_robe']);
-      expect(textOf(host, 'LockerArea')).toBe('lev_m40aa');
+      expect(lockersOf(host)).toEqual([['lev_m40aa', 'lev40_ptylocker', ['host_robe']]]);
     });
 
     it('leaves the companion what they found on the way', async () => {
