@@ -72,3 +72,14 @@ export function setSessionSettings(patch: Partial<ForgeSessionSettings>): ForgeS
 export function shouldRestoreOpenTabs(restoreFlag: boolean, tabStates: unknown): boolean {
   return restoreFlag && Array.isArray(tabStates) && tabStates.length > 0;
 }
+
+/** The remembered tabs that belong to a game. Ones saved before games were noted belong to any. */
+export function openTabsOfGame<T extends { game?: string }>(stored: unknown, game: string): T[] {
+  return (Array.isArray(stored) ? stored : []).filter((tab) => tab && (!tab.game || tab.game === game));
+}
+
+/** Replaces the remembered tabs of a game and keeps those of the other. */
+export function withOpenTabsOfGame<T extends { game?: string }>(stored: unknown, tabs: T[], game: string): T[] {
+  const others = (Array.isArray(stored) ? stored : []).filter((tab) => tab?.game && tab.game !== game);
+  return [...others, ...tabs.map((tab) => ({ ...tab, game }))];
+}

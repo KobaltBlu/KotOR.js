@@ -41,7 +41,7 @@ import {
 import { checkGameFolder, GameFolderProblem } from "@core/filesystem/gameFolderCheck";
 import { PathDirectory } from "@core/filesystem/adapters/PathDirectory";
 import { kotorGameFromKey } from "@core/filesystem/gameDetection";
-import { getSessionSettings, shouldRestoreOpenTabs } from "@apps/forge/settings/forgeSessionSettings";
+import { getSessionSettings, openTabsOfGame, shouldRestoreOpenTabs, withOpenTabsOfGame } from "@apps/forge/settings/forgeSessionSettings";
 import { forgeAudioSettings } from "@apps/forge/settings/forgeEditorsSettings";
 
 /** Recent files kept; older ones drop off. */
@@ -387,7 +387,7 @@ export class ForgeState {
           // Reopened once the loading screen is down: every restored tab reads
           // its file straight away, and those reads would hold up the startup ones.
           restoreOpenTabs = () => {
-            const tabStates: TabStoreState[] = (KotOR.ConfigClient.get('open_tabs', []) as TabStoreState[])
+            const tabStates: TabStoreState[] = openTabsOfGame<TabStoreState>(KotOR.ConfigClient.get('open_tabs', []), KotOR.ApplicationProfile.GameKey)
               // Module editor is project-scoped and must not be restored without a project.
               .filter((t) => t?.type !== 'TabModuleEditorState')
               // Nor are project files: no project is open at launch, so they would open empty.
@@ -928,7 +928,7 @@ export class ForgeState {
           side: state === ForgeState.tabManager.sideTab || undefined,
         };
       });
-      KotOR.ConfigClient.options.open_tabs = states;
+      KotOR.ConfigClient.options.open_tabs = withOpenTabsOfGame(KotOR.ConfigClient.options.open_tabs, states, KotOR.ApplicationProfile.GameKey);
       ForgeState.saveState();
     }catch(e){
       console.error(e);

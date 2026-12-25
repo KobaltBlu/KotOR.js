@@ -5,4 +5,6 @@ export interface TabStoreState {
   file: EditorFile;
   /** Shown next to the others. */
   side?: boolean;
+  /** The game it was opened in. Both games use the same file paths. */
+  game?: string;
 }
