@@ -1,3 +1,4 @@
+import { OrderRefused } from "@engine/multiplayer/orders/OrderRefused";
 import { ActionParameterType } from "@core/enums/actions/ActionParameterType";
 import { ModuleCreatureArmorSlot } from "@core/enums/module/ModuleCreatureArmorSlot";
 import type { Action } from "@engine/actions/Action";
@@ -21,9 +22,6 @@ const PLAYER_SLOTS = new Set<number>([
   ModuleCreatureArmorSlot.RIGHTARMBAND, ModuleCreatureArmorSlot.IMPLANT, ModuleCreatureArmorSlot.BELT,
   ModuleCreatureArmorSlot.RIGHTHAND2, ModuleCreatureArmorSlot.LEFTHAND2,
 ]);
-
-/** An order the character can't carry out; the text is shown to the guest. */
-export class OrderRefused extends Error {}
 
 function refuse(why: string): never {
   throw new OrderRefused(why);

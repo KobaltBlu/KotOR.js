@@ -12,7 +12,9 @@ import { HOST_PLAYER_ID, HostSession } from "@engine/multiplayer/session/HostSes
 import type { GameIdentity, Guest, HostEvents } from "@engine/multiplayer/session/HostSession";
 import { GuestOrders } from "@engine/multiplayer/orders/GuestOrders";
 import { encodeShared, SharedEvent } from "@engine/multiplayer/shared/sharedEvents";
-import { commonTopics, DialogWatcher, QueueSerials, queueTopic } from "@engine/multiplayer/shared/sharedTopics";
+import { DialogWatcher } from "@engine/multiplayer/shared/DialogWatcher";
+import { QueueSerials } from "@engine/multiplayer/shared/QueueSerials";
+import { commonTopics, queueTopic } from "@engine/multiplayer/shared/sharedTopics";
 import type { SharedTopic } from "@engine/multiplayer/shared/SharedView";
 import { SharedView } from "@engine/multiplayer/shared/SharedView";
 import { takeSnapshot } from "@engine/multiplayer/snapshot/gameSnapshot";
@@ -85,6 +87,10 @@ export class HostGame {
       container: (creature, container) => {
         const guest = this.#playerOf(creature);
         if(guest) this.#orders.openContainer(guest, container);
+      },
+      screen: (creature, request) => {
+        const guest = this.#playerOf(creature);
+        if(guest) this.#orders.openScreen(guest, request);
       },
       watches: (room) => this.#watched.has(room),
       bark: (entry, screenX, screenY) => {
@@ -159,6 +165,7 @@ export class HostGame {
   #loaded(guest: Guest): void {
     const seat = this.#seats.get(guest.id);
     if(!seat) return;
+    this.#orders.forget(guest.id);
     seat.view = new WorldView(this.#present);
     seat.shared = this.#sharedInSnapshot.copy();
     seat.walk.clear();

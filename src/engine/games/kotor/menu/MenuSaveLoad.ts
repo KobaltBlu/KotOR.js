@@ -1,3 +1,4 @@
+import { isLeftToHost } from "@engine/multiplayer/multiplayerRole";
 import { MenuSaveLoadMode } from "@core/enums/gui/MenuSaveLoadMode";
 import { GameState } from "@engine/runtime/GameState";
 import { GameMenu } from "@engine/gui";
@@ -202,6 +203,10 @@ export class MenuSaveLoad extends GameMenu {
 
       resolve();
     });
+  }
+
+  open() {
+    if(!isLeftToHost()) super.open();
   }
 
   show() {

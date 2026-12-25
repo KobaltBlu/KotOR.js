@@ -1,3 +1,4 @@
+import { isRemotelyPlayed, openRemoteScreen, RemoteScreen, remoteUserOf } from "@engine/multiplayer/multiplayerRole";
 import { ScriptHook } from "@core/enums";
 import { ActionParameterType } from "@core/enums/actions/ActionParameterType";
 import { ActionType } from "@core/enums/actions/ActionType";
@@ -2793,6 +2794,13 @@ NWScriptDefK2.Actions = {
         return;
       }
 
+      const user = isRemotelyPlayed(skillCharacter) ? skillCharacter : remoteUserOf(this.caller);
+      if(user){
+        openRemoteScreen(user, {
+          screen: RemoteScreen.Workbench, target: forcedItem?.id, noCreate: disableItemCreation, noUpgrade: disableUpgrade, recipes: createItemString,
+        });
+        return;
+      }
       GameState.MenuManager.MenuUpgradeSelect.open({
         forcedItem,
         skillCharacter,
@@ -6000,6 +6008,11 @@ NWScriptDefK2.Actions = {
       const character = isCreature(args[0])
         ? (args[0] as Creature)
         : undefined;
+      const user = isRemotelyPlayed(character) ? character : remoteUserOf(this.caller);
+      if(user){
+        openRemoteScreen(user, { screen: RemoteScreen.Chemicals });
+        return;
+      }
       GameState.MenuManager.MenuChemicals?.open({ character });
     }
   },

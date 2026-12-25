@@ -1,12 +1,11 @@
 import { ModuleCreatureArmorSlot } from "@core/enums/module/ModuleCreatureArmorSlot";
 import { GFFObject } from "@core/resource/GFFObject";
 import type { CombatRoundAction } from "@engine/combat/CombatRoundAction";
-import type { DLGNode } from "@engine/dialog/DLGNode";
-import { ConversationState } from "@core/enums/dialog/ConversationState";
 import type { Creature } from "@engine/module/creature/Creature";
 import type { Item } from "@engine/module/Item";
 import { encodeShared, SharedEvent } from "@engine/multiplayer/shared/sharedEvents";
 import type { SharedBody, SharedItem, SharedQueueEntry } from "@engine/multiplayer/shared/sharedEvents";
+import type { QueueSerials } from "@engine/multiplayer/shared/QueueSerials";
 import type { SharedTopic } from "@engine/multiplayer/shared/SharedView";
 import { GameState } from "@engine/runtime/GameState";
 
@@ -104,6 +103,20 @@ function experienceTopic(creature: Creature): SharedTopic {
   };
 }
 
+/** Everything a level or a shift towards light or dark changes. */
+function growthTopic(creature: Creature): SharedTopic {
+  const { str, dex, con, int, wis, cha, hitPoints, forcePoints, skillPoints, goodEvil } = creature;
+  return {
+    key: `growth:${creature.id}`,
+    kind: SharedEvent.Growth,
+    mark: [
+      str, dex, con, int, wis, cha, hitPoints, forcePoints, skillPoints, goodEvil, creature.feats.length,
+      ...creature.skills.map((s) => s?.rank ?? 0), ...creature.classes.map((c) => `${c.id}:${c.level}:${c.spells?.length ?? 0}`),
+    ].join(),
+    encode: () => encodeShared(SharedEvent.Growth, { creature: creature.id, data: creature.save().getExportBuffer() }),
+  };
+}
+
 /** What every guest is told. Gear covers everyone in the area; the rest is the party's. */
 export function commonTopics(): SharedTopic[] {
   const party = GameState.PartyManager.party.filter((c) => !!c);
@@ -113,20 +126,9 @@ export function commonTopics(): SharedTopic[] {
     journalTopic(),
     reputationTopic(),
     ...party.map(experienceTopic),
+    ...party.map(growthTopic),
     ...[...party, ...others].map(gearTopic),
   ];
-}
-
-/** The order numbers of queued actions, kept for as long as each action lives. */
-export class QueueSerials {
-  #serials = new WeakMap<CombatRoundAction, number>();
-  #next = 1;
-
-  of(action: CombatRoundAction): number {
-    let serial = this.#serials.get(action);
-    if(!serial) this.#serials.set(action, serial = this.#next++);
-    return serial;
-  }
 }
 
 /** A guest's own combat queue, for the icons above their portrait. */
@@ -151,37 +153,4 @@ export function queueTopic(creature: Creature, serials: QueueSerials): SharedTop
     mark: `${body.creature}/${body.fighting}/${body.current[0]?.serial ?? 0}/${body.entries.map((e) => e.serial).join()}`,
     encode: () => encodeShared(SharedEvent.Queue, body),
   };
-}
-
-/** Follows the host's conversation line by line. */
-export class DialogWatcher {
-  #line = 0;
-  #entry?: DLGNode;
-
-  topic(chooser: number): SharedTopic {
-    const cutscene = GameState.CutsceneManager;
-    const { dialog, currentEntry } = cutscene;
-    const open = !!cutscene.active && !!dialog?.resref && !!(currentEntry ?? cutscene.lastDialogEntry);
-    if(currentEntry && currentEntry !== this.#entry) this.#line++;
-    this.#entry = currentEntry;
-    const waiting = open && cutscene.state === ConversationState.WAITING_FOR_PC_CHOICE;
-    const body: SharedBody<SharedEvent.Dialog> = {
-      open,
-      conversation: cutscene.conversationEpoch >>> 0,
-      resref: open ? dialog.resref : '',
-      owner: open ? cutscene.owner?.id ?? 0 : 0,
-      listener: open ? cutscene.listener?.id ?? 0 : 0,
-      chooser: open ? chooser : 0,
-      line: open ? this.#line : 0,
-      entry: open ? dialog.entryList.indexOf((currentEntry ?? cutscene.lastDialogEntry)!) : -1,
-      waiting,
-      replies: waiting ? cutscene.currentReplies.map((r) => dialog.replyList.indexOf(r)) : [],
-    };
-    return {
-      key: 'dialog',
-      kind: SharedEvent.Dialog,
-      mark: open ? `${body.conversation}/${body.line}/${waiting}/${chooser}/${body.replies.join()}` : 'closed',
-      encode: () => encodeShared(SharedEvent.Dialog, body),
-    };
-  }
 }

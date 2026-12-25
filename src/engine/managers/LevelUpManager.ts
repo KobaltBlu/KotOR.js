@@ -1,3 +1,6 @@
+import { isMultiplayerGuest, sendOrder } from "@engine/multiplayer/multiplayerRole";
+import { makeOrder, OrderKind } from "@engine/multiplayer/orders/Order";
+import { LEVEL_CHOICES, packWork } from "@engine/multiplayer/orders/workOrders";
 import { GameState } from "@engine/runtime/GameState";
 import type { Creature } from "@engine/module/creature/Creature";
 import {
@@ -96,6 +99,14 @@ export class LevelUpManager {
     const draft = LevelUpManager.draft;
     if(!creature || !draft) return false;
     if(!LevelUpManager.canAccept()) return false;
+    if(isMultiplayerGuest()){
+      // The host raises the level and sends the character back.
+      sendOrder(makeOrder(OrderKind.LevelUp, { target: creature.id, data: packWork(LEVEL_CHOICES, {
+        ability: draft.attributeIndex, skills: draft.skillRankChanges, feats: draft.feats, powers: draft.spellsAdded,
+      }) }));
+      LevelUpManager.clear();
+      return true;
+    }
     const ok = LevelUpManager.applyLevelUp(creature, draft);
     LevelUpManager.clear();
     return ok;
@@ -306,6 +317,10 @@ export class LevelUpManager {
    * Loops while XP remains sufficient for another level.
    */
   public static autoLevelUp(creature: Creature){
+    if(isMultiplayerGuest()){
+      if(creature.canLevelUp()) sendOrder(makeOrder(OrderKind.AutoLevelUp, { target: creature.id }));
+      return false;
+    }
     let leveled = false;
     while(creature.canLevelUp()){
       const draft = LevelUpManager.buildAutoLevelUpDraft(creature);

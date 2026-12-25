@@ -1,3 +1,6 @@
+import { isMultiplayerGuest, sendOrder } from "@engine/multiplayer/multiplayerRole";
+import { makeOrder, OrderKind } from "@engine/multiplayer/orders/Order";
+import { buyFromStore, sellToStore, StoreBuySellFlag, storeBuyPrice, storeSellPrice } from "@engine/items/storeTrade";
 import { GameState } from "@engine/runtime/GameState";
 import { GameEngineType } from "@core/enums/engine/GameEngineType";
 import { ModuleCreatureArmorSlot } from "@core/enums/module/ModuleCreatureArmorSlot";
@@ -17,13 +20,6 @@ export enum StoreFilter {
   WEAPONS = 1,
   ARMOR = 2,
   MISC = 3,
-}
-
-/** BuySellFlag (+ InitializeStoreType). */
-export enum StoreBuySellFlag {
-  BUY_ONLY = 1,
-  SELL_ONLY = 2,
-  BUY_AND_SELL = 3,
 }
 
 const TLK_CANT_AFFORD = 41950;
@@ -162,14 +158,12 @@ export class MenuStore extends GameMenu {
 
   /** Player pays: (MarkUp + bonusMarkUp) * GetCost / 100 */
   getItemBuyPrice(item: Item) {
-    const markUp = (this.storeObject?.markUp ?? 0) + (this.bonusMarkUp | 0);
-    return Math.max(0, Math.floor(markUp * item.getGoldPieceValue() / 100));
+    return storeBuyPrice(this.storeObject, item, this.bonusMarkUp);
   }
 
   /** Player receives: (MarkDown + bonusMarkDown) * GetCost / 100 */
   getItemSellPrice(item: Item) {
-    const markDown = (this.storeObject?.markDown ?? 0) + (this.bonusMarkDown | 0);
-    return Math.max(0, Math.floor(markDown * item.getGoldPieceValue() / 100));
+    return storeSellPrice(this.storeObject, item, this.bonusMarkDown);
   }
 
   setStoreObject(storeObject: Store){
@@ -341,42 +335,23 @@ export class MenuStore extends GameMenu {
    */
   buyItem(item: Item){
     if(!this.storeObject) return;
-    const price = this.getItemBuyPrice(item);
-    if(GameState.PartyManager.Gold < price){
+    if(isMultiplayerGuest()){
+      sendOrder(makeOrder(OrderKind.Buy, { item: item.id }));
       return;
     }
-    GameState.PartyManager.AddGold(-price);
+    if(!buyFromStore(this.storeObject, item, this.bonusMarkUp)) return;
     this.LBL_CREDITS_VALUE?.setText(String(GameState.PartyManager.Gold || 0));
-    // InventoryManager.addItem clears Infinite (SellItem / CreatureAcquireItem).
-    GameState.InventoryManager.addItem(item.template, true);
-    if(!item.isInfinite?.()){
-      item.setStackSize(item.getStackSize() - 1);
-      if(item.getStackSize() <= 0){
-        const inv = this.storeObject.getInventory();
-        const idx = inv.indexOf(item);
-        if(idx >= 0){
-          inv.splice(idx, 1);
-        }
-      }
-    }
     this.show();
   }
 
   sellItem(item: Item){
     if(!this.storeObject) return;
-    const price = this.getItemSellPrice(item);
-    GameState.PartyManager.AddGold(price);
+    if(isMultiplayerGuest()){
+      sendOrder(makeOrder(OrderKind.Sell, { item: item.id }));
+      return;
+    }
+    sellToStore(this.storeObject, item, this.bonusMarkDown);
     this.LBL_CREDITS_VALUE?.setText(String(GameState.PartyManager.Gold || 0));
-    GameState.InventoryManager.removeItem(item, 1);
-    try{
-      const sold = new GameState.Module.Area.Item(item.template);
-      sold.initProperties?.();
-      sold.setStackSize?.(1);
-      // Sold player items are finite store stock, not Infinite.
-      sold.setInfinite?.(0);
-      const stacked = this.storeObject.addItem(sold);
-      stacked.setPossessor?.(this.storeObject);
-    }catch(_e){ /* optional stock return */ }
     this.show();
   }
 

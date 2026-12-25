@@ -1,3 +1,4 @@
+import { isRemotelyPlayed, openRemoteScreen, RemoteScreen, remoteUserOf } from "@engine/multiplayer/multiplayerRole";
 import { Box3, MathUtils, Vector2, Vector3 } from "@math";
 import { GpuOdysseyModel } from "@engine/render/gpu/GpuOdysseyModel";
 import EngineLocation from "@engine/runtime/EngineLocation";
@@ -5375,6 +5376,11 @@ NWScriptDefK1.Actions = {
       const forcedItem = isItem(oItem)
         ? (oItem as Item)
         : undefined;
+      const user = remoteUserOf(this.caller);
+      if(user){
+        openRemoteScreen(user, { screen: RemoteScreen.Workbench, target: forcedItem?.id });
+        return;
+      }
       GameState.MenuManager.MenuUpgradeSelect.open({
         forcedItem,
       });
@@ -5675,12 +5681,17 @@ NWScriptDefK1.Actions = {
       }
       const store = args[0] as Store;
       const menu = GameState.MenuManager.MenuStore;
-      menu.setStoreObject(store);
-      menu.setCustomerObject(args[1]);
-      menu.setBonusMarkUp(args[2]);
-      menu.setBonusMarkDown(args[3]);
+      const remote = isRemotelyPlayed(args[1]);
+      if(remote){
+        openRemoteScreen(args[1], { screen: RemoteScreen.Store, target: store.id, markUp: args[2], markDown: args[3] });
+      }else{
+        menu.setStoreObject(store);
+        menu.setCustomerObject(args[1]);
+        menu.setBonusMarkUp(args[2]);
+        menu.setBonusMarkDown(args[3]);
+      }
       // sellMode / Examine visibility set by MenuStore.initializeStoreType (BuySellFlag)
-      menu.open();
+      if(!remote) menu.open();
       // also queues SignalEvent OnOpen (0x16) on the store
       const openResRef = typeof store.onOpenStore === 'string' ? store.onOpenStore : store.onOpenStore?.name;
       if(openResRef){

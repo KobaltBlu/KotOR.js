@@ -1,6 +1,6 @@
 import { ByteReader } from "@engine/multiplayer/wire/ByteReader";
 import { ByteWriter } from "@engine/multiplayer/wire/ByteWriter";
-import { i32, struct, u32 } from "@engine/multiplayer/wire/codec";
+import { bytes, i32, struct, u32 } from "@engine/multiplayer/wire/codec";
 
 /** What a guest can tell their character to do. Numbers are sent, so never reuse one. */
 export enum OrderKind {
@@ -42,6 +42,19 @@ export enum OrderKind {
   AbortTalk = 31,
   /** This machine changed something it may not; send the party's things again. */
   Resync = 32,
+  /** Buy one of an item from the store this player has open. */
+  Buy = 33,
+  Sell = 34,
+  /** Take a new level; `data` holds the choices. */
+  LevelUp = 35,
+  /** Change what is fitted to an item; `data` holds the slots. */
+  Upgrade = 36,
+  /** Make the recipe in table row `value`: of chemicals when `extra` is 0, components when 1. */
+  Craft = 37,
+  /** Break one of an item down, into chemicals or components as for Craft. */
+  Breakdown = 38,
+  /** Take every level due with the recommended choices. */
+  AutoLevelUp = 39,
 }
 
 /** One instruction. Which fields matter depends on the kind; the rest stay 0. */
@@ -55,13 +68,16 @@ export interface Order {
   value: number;
   /** Which of the item's powers to use. */
   extra: number;
+  data: Uint8Array;
 }
+
+const NO_DATA = new Uint8Array(0);
 
 export function makeOrder(kind: OrderKind, fields: Partial<Omit<Order, 'kind'>> = {}): Order {
-  return { kind, target: 0, item: 0, value: 0, extra: 0, ...fields };
+  return { kind, target: 0, item: 0, value: 0, extra: 0, data: NO_DATA, ...fields };
 }
 
-const body = struct({ target: u32, item: u32, value: i32, extra: i32 });
+const body = struct({ target: u32, item: u32, value: i32, extra: i32, data: bytes });
 
 export function encodeOrder(order: Order): Uint8Array {
   const writer = new ByteWriter();

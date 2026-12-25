@@ -1,3 +1,4 @@
+import { isMultiplayerGuest, leaveMultiplayer } from "@engine/multiplayer/multiplayerRole";
 import { GameState } from "@engine/runtime/GameState";
 import { GameEngineType } from "@core/enums/engine";
 import { EngineMode, EngineState } from "@engine/enums/engine";
@@ -104,6 +105,8 @@ export class GameOverManager {
    * if only some are, they get up after 5 seconds with no enemy in sight.
    */
   static TempDeathUpdate(delta: number = 0){
+    // The host raises the fallen and ends the game for everyone.
+    if(isMultiplayerGuest()) return;
     if(this.gameOver) return;
     if(this.endGamePending) return;
     if(this.suspendTempDeath) return;
@@ -489,6 +492,7 @@ export class GameOverManager {
    * Unload the module and return to the main menu.
    */
   static QuitToMainMenu(){
+    leaveMultiplayer();
     this.Reset();
     GameState.FadeOverlayManager.Stop();
     GameState.MenuManager.ClearMenus();

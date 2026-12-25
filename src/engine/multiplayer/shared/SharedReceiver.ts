@@ -6,6 +6,8 @@ import { setClientCombatMode } from "@engine/combat/combatEngagement";
 import type { Creature } from "@engine/module/creature/Creature";
 import type { GameObject } from "@engine/module/game-object/GameObject";
 import type { Item } from "@engine/module/Item";
+import type { Store } from "@engine/module/Store";
+import { RemoteScreen } from "@engine/multiplayer/multiplayerRole";
 import { makeOrder, OrderKind } from "@engine/multiplayer/orders/Order";
 import type { Order } from "@engine/multiplayer/orders/Order";
 import type { OrderCollector } from "@engine/multiplayer/orders/OrderCollector";
@@ -16,6 +18,10 @@ import { GEAR_SLOTS, gearIn } from "@engine/multiplayer/shared/sharedTopics";
 import { GameState } from "@engine/runtime/GameState";
 import { TalentFeat, TalentSpell } from "@engine/talents";
 import { JournalEntry } from "@engine/world/JournalEntry";
+
+const GROWTH_FIELDS = [
+  'str', 'dex', 'con', 'int', 'wis', 'cha', 'hitPoints', 'forcePoints', 'skillPoints', 'goodEvil', 'feats', 'skills', 'classes', 'levelStats',
+] as const satisfies readonly (keyof Creature)[];
 
 type GearMap = Map<number, number>;
 
@@ -75,6 +81,8 @@ export class SharedReceiver {
         return;
       }
       case SharedEvent.Dialog: this.dialog.apply(decodeShared(SharedEvent.Dialog, data)); return;
+      case SharedEvent.Growth: this.#grow(decodeShared(SharedEvent.Growth, data)); return;
+      case SharedEvent.Screen: this.#screen(decodeShared(SharedEvent.Screen, data)); return;
       case SharedEvent.Reputation:
         for(const { id, towards } of decodeShared(SharedEvent.Reputation, data).sides){
           const faction = GameState.FactionManager.factions.get(id);
@@ -155,11 +163,13 @@ export class SharedReceiver {
       return [item];
     });
     InventoryManager.inventory.splice(0, InventoryManager.inventory.length, ...carried);
+    this.#refreshMenus();
   }
 
   /** Orders for gear this player changed in the equipment screen. */
   collectGear(own: Creature): Order[] {
-    if(this.#dressing) return [];
+    // The workbench takes an item off while it is open and puts it back after.
+    if(this.#dressing || GameState.MenuManager.MenuUpgrade?.isVisible()) return [];
     const orders: Order[] = [];
     let strayed = false;
     for(const [id, known] of this.#gear){
@@ -230,6 +240,52 @@ export class SharedReceiver {
     menu.AttachContainer(container);
     if(menu.bVisible) menu.refreshItemList(true);
     else menu.open();
+  }
+
+  #grow({ creature: id, data }: SharedBody<SharedEvent.Growth>): void {
+    const creature = object(id) as Creature | undefined;
+    if(!creature) return;
+    const file = GameState.PartyManager.TemplateWithoutObjectIds(new GFFObject(data));
+    for(const list of ['Equip_ItemList', 'ItemList']) file.RootNode.removeFieldByLabel(list);
+    // Read the way any creature is, then only the rules part is kept.
+    const grown = new GameState.Module.Area.Creature(file);
+    grown.initProperties();
+    for(const field of GROWTH_FIELDS) (creature as unknown as Record<string, unknown>)[field] = grown[field];
+    if(grown.id !== id) GameState.GameObjectManager.RemoveObjectById(grown.id);
+  }
+
+  #screen(body: SharedBody<SharedEvent.Screen>): void {
+    const { MenuManager, PartyManager } = GameState;
+    if(body.screen === RemoteScreen.Store){
+      const store = object(body.target) as Store | undefined;
+      if(!store) return;
+      store.inventory = body.stock.map((i) => this.#item(i)).filter((i): i is Item => !!i);
+      const menu = MenuManager.MenuStore;
+      if(!body.open){
+        if(menu.isVisible() && menu.storeObject === store) menu.show();
+        return;
+      }
+      menu.setStoreObject(store);
+      menu.setCustomerObject(PartyManager.party[0]);
+      menu.setBonusMarkUp(body.markUp);
+      menu.setBonusMarkDown(body.markDown);
+      menu.open();
+      return;
+    }
+    if(body.screen === RemoteScreen.Chemicals){
+      MenuManager.MenuChemicals?.open({ character: PartyManager.party[0] });
+      return;
+    }
+    MenuManager.MenuUpgradeSelect.open({
+      forcedItem: this.#items.get(body.target), skillCharacter: PartyManager.party[0],
+      disableItemCreation: body.noCreate, disableUpgrade: body.noUpgrade, createItemString: body.recipes,
+    });
+  }
+
+  /** Open menus list the party's things, so they are drawn again when those change. */
+  #refreshMenus(): void {
+    const { MenuStore, MenuChemicals, MenuComponent, MenuUpgradeItems } = GameState.MenuManager;
+    for(const menu of [MenuStore, MenuChemicals, MenuComponent, MenuUpgradeItems]) if(menu?.isVisible()) menu.show();
   }
 
   #journal({ entries }: SharedBody<SharedEvent.Journal>): void {

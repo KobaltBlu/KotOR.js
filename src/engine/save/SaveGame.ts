@@ -1,3 +1,4 @@
+import { isLeftToHost } from "@engine/multiplayer/multiplayerRole";
 import { isMultiplayerGuest } from "@engine/multiplayer/multiplayerRole";
 import * as path from "path";
 import { findLastLoadedSave, lastLoadedSaveKey } from "@engine/save/lastLoadedSave";
@@ -1193,6 +1194,7 @@ export class SaveGame {
    * DoQuickSave: a normal save named QUICKSAVE into `000000 - QUICKSAVE`.
    */
   static async QuickSave(){
+    if(isLeftToHost()) return;
     if(!GameState.module){ return; }
     const save_dir_name = '000000 - QUICKSAVE';
     const save_dir = await SaveGame.ensureSlotFolder(save_dir_name);
@@ -1203,6 +1205,7 @@ export class SaveGame {
    * DoQuickLoad — load slot 000000 QUICKSAVE; no-op if missing.
    */
   static async QuickLoad(){
+    if(isLeftToHost()) return;
     const save = SaveGame.saves.find(s => s.getIsQuickSave());
     if(!save) return;
     GameState.GameOverManager?.Reset?.();

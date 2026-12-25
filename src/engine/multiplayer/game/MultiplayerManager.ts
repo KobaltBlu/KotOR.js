@@ -1,6 +1,7 @@
 import { gameIdentity } from "@engine/multiplayer/game/gameIdentity";
 import { GuestGame } from "@engine/multiplayer/game/GuestGame";
 import { HostGame } from "@engine/multiplayer/game/HostGame";
+import { onLeaveMultiplayer } from "@engine/multiplayer/multiplayerRole";
 import type { GuestEvents } from "@engine/multiplayer/session/GuestSession";
 import type { HostEvents } from "@engine/multiplayer/session/HostSession";
 import type { Transport } from "@engine/multiplayer/transport/Transport";
@@ -19,6 +20,7 @@ export class MultiplayerManager {
 
   static #start(): void {
     GameStateEvents.addEventListener('afterUpdate', MultiplayerManager.update);
+    onLeaveMultiplayer(() => MultiplayerManager.stop());
     MultiplayerManager.#timer = setInterval(() => {
       MultiplayerManager.host?.session.update();
       MultiplayerManager.guest?.session.update();
@@ -60,6 +62,7 @@ export class MultiplayerManager {
   }
 
   static #clear(): void {
+    onLeaveMultiplayer(undefined);
     GameStateEvents.removeEventListener('afterUpdate', MultiplayerManager.update);
     clearInterval(MultiplayerManager.#timer);
     MultiplayerManager.guest = undefined;

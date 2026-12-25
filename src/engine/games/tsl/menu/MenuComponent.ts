@@ -1,3 +1,5 @@
+import { isMultiplayerGuest, sendOrder } from "@engine/multiplayer/multiplayerRole";
+import { makeOrder, OrderKind } from "@engine/multiplayer/orders/Order";
 import { GameMenu } from "@engine/gui";
 import type { GUILabel, GUIListBox, GUIButton, GUIControl } from "@engine/gui";
 import { GUIInventoryItem } from "@engine/gui/proto-item/GUIInventoryItem";
@@ -605,6 +607,10 @@ export class MenuComponent extends GameMenu {
   }
 
   createItem(choice: ComponentShopChoice) {
+    if(isMultiplayerGuest()){
+      sendOrder(makeOrder(OrderKind.Craft, { value: choice.recipe.rowIndex, extra: 1 }));
+      return;
+    }
     const cost = this.getSellValue(choice.item);
     GameState.PartyManager.ComponentCount = (GameState.PartyManager.ComponentCount | 0) - cost;
     let grant: Item | undefined;
@@ -644,6 +650,10 @@ export class MenuComponent extends GameMenu {
 
   /** One unit is broken down; the list is rebuilt keeping the selected row. */
   breakdownItem(item: Item) {
+    if(isMultiplayerGuest()){
+      sendOrder(makeOrder(OrderKind.Breakdown, { item: item.id, extra: 1 }));
+      return;
+    }
     const refund = craftBreakdownValue(this.getSellValue(item), this.skillFactor);
     GameState.PartyManager.ComponentCount = (GameState.PartyManager.ComponentCount | 0) + refund;
     const index = Math.max(0, this.invItems.indexOf(item));

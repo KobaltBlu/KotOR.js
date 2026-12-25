@@ -1,3 +1,4 @@
+import { isLeftToHost } from "@engine/multiplayer/multiplayerRole";
 import type { PadControlGlyph } from "@engine/gui/GameMenu";
 import { GameState } from "@engine/runtime/GameState";
 import { GameMenu, GUIControl } from "@engine/gui";
@@ -216,6 +217,7 @@ export class MenuPartySelection extends GameMenu {
    * @param requireAccept - script-open flag (Done commit / confirm rules).
    */
   open(scriptName = '', forceNPC1 = -1, forceNPC2 = -1, allowCancel = 0, requireAccept = false) {
+    if(isLeftToHost()) return;
     if(!this.canOpen(!!requireAccept)) return;
     this.scriptName = scriptName;
     this.forceNPC1 = forceNPC1;

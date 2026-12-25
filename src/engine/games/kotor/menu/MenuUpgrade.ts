@@ -1,3 +1,6 @@
+import { isMultiplayerGuest, sendOrder } from "@engine/multiplayer/multiplayerRole";
+import { makeOrder, OrderKind } from "@engine/multiplayer/orders/Order";
+import { packWork, UPGRADE_CHOICES } from "@engine/multiplayer/orders/workOrders";
 import type { PadControlGlyph } from "@engine/gui/GameMenu";
 import { GpuOdysseyModel } from "@engine/render/gpu/GpuOdysseyModel";
 import { GameModels } from "@engine/render/gpu/GameModels";
@@ -98,6 +101,9 @@ export class MenuUpgrade extends GameMenu {
   _3dViewRoom: GpuOdysseyModel;
   _3dViewLight: GpuOdysseyModel;
   _3dViewItem: GpuOdysseyModel;
+
+  /** The item as it was picked, before a stack was split for it. */
+  sourceId = 0;
 
   constructor(){
     super();
@@ -367,6 +373,7 @@ export class MenuUpgrade extends GameMenu {
 
   openWithItem(source: UpgradeItemSource, category?: UpgradeCategory) {
     this.source = source;
+    this.sourceId = source?.item?.id ?? 0;
     this.category = category
       ? category
       : getUpgradableType(source.item);
@@ -837,6 +844,15 @@ export class MenuUpgrade extends GameMenu {
 
   assemble() {
     if(!this.workingItem || !this.source) return;
+
+    if(isMultiplayerGuest()){
+      const chosen = this.slots.map((slot, i) => ({ slot: i, row: slot.upgradeRow }));
+      const item = this.sourceId;
+      // Everything goes back as it was; the host fits the parts and sends the result.
+      this.cancelPanel();
+      sendOrder(makeOrder(OrderKind.Upgrade, { item, value: this.category, data: packWork(UPGRADE_CHOICES, chosen) }));
+      return;
+    }
 
     // Crystal replacement: load new template while preserving upgrade bits/slots.
     if(this.pendingCrystalTemplate && this.pendingCrystalTemplate !== this.originalTag){

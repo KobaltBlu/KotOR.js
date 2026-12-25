@@ -2,9 +2,29 @@ import type { DLGNode } from "@engine/dialog/DLGNode";
 import type { AreaRoom } from "@engine/module/area/AreaRoom";
 import type { Creature } from "@engine/module/creature/Creature";
 import type { GameObject } from "@engine/module/game-object/GameObject";
+import { GameState } from "@engine/runtime/GameState";
 import type { Order } from "@engine/multiplayer/orders/Order";
 
 type Role = 'single' | 'host' | 'guest';
+
+/** Full-screen menus a script on the host can open for a guest. Sent, so never renumber one. */
+export enum RemoteScreen {
+  Store = 1,
+  Workbench = 2,
+  Chemicals = 3,
+}
+
+export interface RemoteScreenRequest {
+  screen: RemoteScreen;
+  /** The store, or the one item to work on. */
+  target?: number;
+  markUp?: number;
+  markDown?: number;
+  noCreate?: boolean;
+  noUpgrade?: boolean;
+  /** Recipe table to use in place of the usual one. */
+  recipes?: string;
+}
 
 /** What the running multiplayer game wants to hear from the engine. */
 export interface MultiplayerHooks {
@@ -14,6 +34,8 @@ export interface MultiplayerHooks {
   order?(order: Order): void;
   /** Host: a guest's character opened this container. */
   container?(creature: Creature, container: GameObject): void;
+  /** Host: a script opens a menu for a guest. */
+  screen?(creature: Creature, request: RemoteScreenRequest): void;
   /** Host: a guest's character is in or can see this room. */
   watches?(room: AreaRoom): boolean;
   /** Host: a line was spoken over someone's head. */
@@ -60,6 +82,35 @@ export function sendOrder(order: Order): void {
 
 export function openRemoteContainer(creature: Creature, container: GameObject): void {
   hooks.container?.(creature, container);
+}
+
+let leave: (() => void) | undefined;
+
+export function onLeaveMultiplayer(handler: (() => void) | undefined): void {
+  leave = handler;
+}
+
+/** The player goes back to the main menu, which ends their part in the game. */
+export function leaveMultiplayer(): void {
+  leave?.();
+}
+
+/** True on a guest, who is told that this is up to the host. */
+export function isLeftToHost(): boolean {
+  if(role !== 'guest') return false;
+  GameState.MenuManager.InGameConfirm?.fromString('Only the host can do that.');
+  return true;
+}
+
+export function openRemoteScreen(creature: Creature, request: RemoteScreenRequest): void {
+  hooks.screen?.(creature, request);
+}
+
+/** Whoever used or spoke to the script's object, when a guest plays them. */
+export function remoteUserOf(caller: unknown): Creature | undefined {
+  if(role !== 'host') return undefined;
+  const user = (caller as { lastUsedBy?: Creature } | undefined)?.lastUsedBy ?? GameState.CutsceneManager.listener;
+  return isRemotelyPlayed(user) ? user as Creature : undefined;
 }
 
 /** The host's own camera may be elsewhere; the rooms around a guest are live too. */
