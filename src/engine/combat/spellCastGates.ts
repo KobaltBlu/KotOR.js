@@ -1,4 +1,6 @@
 import type { Creature } from "@engine/module/creature/Creature";
+import { GameEngineType } from "@core/enums/engine/GameEngineType";
+import { GameState } from "@engine/runtime/GameState";
 import { canTargetItemCastByPerception } from "@engine/combat/itemPropertyUses";
 
 /**
@@ -6,6 +8,20 @@ import { canTargetItemCastByPerception } from "@engine/combat/itemPropertyUses";
  *
  * @file spellCastGates.ts
  */
+
+/** TSL powers that can be used without leaving stealth. */
+const STEALTHY_POWERS = [181, 182, 184, 200, 201, 269];
+const ACTIVITY_STEALTH = 1;
+
+/** Casting any power, friendly or not, ends stealth and the other modes. */
+export function endActivitiesForCast(caster: Creature, spellId: number): void {
+  const locked = caster.activityLocked;
+  if(GameState.GameKey === GameEngineType.TSL && STEALTHY_POWERS.includes(spellId)){
+    caster.activityLocked |= ACTIVITY_STEALTH;
+  }
+  caster.activityManager(1);
+  caster.activityLocked = locked;
+}
 
 /**
  * Non-cheat casts require the spell id to be known on the caster.

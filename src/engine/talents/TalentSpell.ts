@@ -243,10 +243,6 @@ export class TalentSpell extends TalentObject {
     oCaster.combatData.lastSpellTarget = oTarget;
     oTarget.combatData.lastSpellAttacker = oCaster;
     if(this.hostilesetting == 1){
-      // hostile cast → ActivityManager(1) + BroadcastCombatStateToParty
-      if(typeof (oCaster as any).activityManager === 'function'){
-        (oCaster as any).activityManager(1);
-      }
       if(typeof (oCaster as any).broadcastCombatStateToParty === 'function'){
         (oCaster as any).broadcastCombatStateToParty(oCaster);
         (oCaster as any).setExcitedState?.(ExcitedDurationRow.SpellCast);
@@ -257,8 +253,6 @@ export class TalentSpell extends TalentObject {
       }else{
         oCaster.resetExcitedDuration();
       }
-    }else if(typeof (oCaster as any).activityManager === 'function'){
-      (oCaster as any).activityManager(2);
     }
 
     const combatAction = new CombatRoundAction();
