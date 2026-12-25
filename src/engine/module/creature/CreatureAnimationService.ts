@@ -162,9 +162,6 @@ export class CreatureAnimationService {
             );
           const speed = this.host.animationState.speed || 1;
           this.host.model.playAnimation(this.host.animationState.animation.name?.toLowerCase(), aLooping, speed);
-          if(this.host.model.animationManager?.currentAnimationState){
-            this.host.model.animationManager.currentAnimationState.speed = speed;
-          }
           this.host.syncAnimationFlagSideEffects(this.host.animationState.animation, this.host.animationState.index);
         }else if(isForcePushRecovering(this.host) && this.host.fp_land_played){
           // Get-up clip finished a frame ahead of the recovery timer.
