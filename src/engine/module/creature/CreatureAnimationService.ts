@@ -630,6 +630,27 @@ export class CreatureAnimationService {
     }
   }
 
+  /**
+   * Swing at a bolt that is being turned back, over whatever the creature is
+   * doing. A one-shot animation that is already playing is left alone.
+   */
+  playBoltDeflection(){
+    if(this.host.isDead() || isAnimation2DAFlagSet(this.host.animationState?.animation?.fireforget)) return;
+    const id = Math.random() < 0.5
+      ? ModuleCreatureAnimState.BLASTER_DEFLECTION_1H
+      : ModuleCreatureAnimState.BLASTER_DEFLECTION_2H;
+    const animation = this.host.animationConstantToAnimation(id);
+    if(!animation?.name) return;
+    this.host.overlayAnimationState = {
+      animationIndex: id,
+      animationName: animation.name.toLowerCase(),
+      animation,
+      started: false,
+      speed: 1,
+      stopFlag: resolveOverlayStopFlags(id),
+    };
+  }
+
   applyOverlayToBodyAndHead(name: string, data: SWAnimation){
     const flags = resolveOverlayStartFlags(this.host.overlayAnimationState?.animationIndex || 0);
     if(this.host.model instanceof GpuOdysseyModel){

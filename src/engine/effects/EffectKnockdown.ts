@@ -45,11 +45,8 @@ export class EffectKnockdown extends GameEffect {
 
     super.onApply();
 
-    const round = creature.combatRound;
-    if(round){
-      round.infinitePause = true;
-      round.pauseRound(this.getCreator() || creature, 0);
-    }
+    // The round waits, however long that takes, until the creature is up again.
+    creature.combatRound?.pauseRound(this.getCreator() || creature, 0, true);
 
     // Facing vs creator: behind (dot < 0.707) → KNOCKED_DOWN2, else KNOCKED_DOWN
     let fromBehind = false;
@@ -96,11 +93,7 @@ export class EffectKnockdown extends GameEffect {
       return;
     }
     const creature = this.object as Creature;
-    const round = creature.combatRound;
-    if(round){
-      round.infinitePause = false;
-      round.unpauseRound(this.getCreator() || creature);
-    }
+    creature.combatRound?.clearPause();
     if(!creature.isDead?.()){
       creature.setAnimationState?.(ModuleCreatureAnimState.READY);
     }

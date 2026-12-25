@@ -2013,6 +2013,10 @@ export class Creature extends GameObject {
     return this.animationService.playOverlayAnimation(NWScriptAnimId);
   }
 
+  playBoltDeflection(){
+    return this.animationService.playBoltDeflection();
+  }
+
   /**
    * SetOverlayAnimation — body + head Gobs.
    */

@@ -42,6 +42,9 @@ export const PROJECTILE_IMPACT_Z_OFFSET = 1.25;
 /** Flash where a bolt meets an energy shield. */
 export const VFX_COM_SHIELD_REFLECT = 0xfab; // 4011
 
+/** A defender swings at a bolt this long before it arrives. */
+const DEFLECT_SWING_LEAD_MS = 110;
+
 const _tmpOrigin = new Vector3();
 const _tmpTarget = new Vector3();
 const _tmpDir = new Vector3();
@@ -255,6 +258,8 @@ export class CombatProjectile {
   secondLeg: ProjectileSecondLeg | undefined;
   /** Defender the bolt keeps aiming at until it is turned back. */
   deflector: GameObject | undefined;
+  /** Defender who still has to swing at this bolt. */
+  swingBy: Creature | undefined;
   private returningTo: GameObject | undefined;
   /** Mark left where a turned bolt ends. */
   splat: { remainingMs: number, position: Vector3 } | undefined;
@@ -299,6 +304,12 @@ export class CombatProjectile {
     if(leg.turnVfx){
       spawnWorldImpactVfx(leg.turnVfx, this.origin.clone(), this.owner?.context);
     }
+  }
+
+  private updateDefenderSwing(){
+    if(!this.swingBy || this.durationMs - this.elapsedMs > DEFLECT_SWING_LEAD_MS) return;
+    this.swingBy.playBoltDeflection?.();
+    this.swingBy = undefined;
   }
 
   private updateFlightPath(){
@@ -379,6 +390,7 @@ export class CombatProjectile {
     if(this.completed) return;
 
     this.elapsedMs += delta * 1000;
+    this.updateDefenderSwing();
     this.updateFlightPath();
     const t = this.flightT();
 
@@ -431,6 +443,8 @@ function setTurnedBoltPath(projectile: CombatProjectile, attack: CombatAttackDat
   if(result !== AttackResult.PARRIED && result !== AttackResult.DEFLECTED && result !== AttackResult.REFLECTED) return;
 
   projectile.deflector = defender;
+  // A shield turns the bolt by itself.
+  if(result !== AttackResult.REFLECTED) projectile.swingBy = defender as Creature;
   if(result === AttackResult.DEFLECTED){
     projectile.secondLeg = {
       target: getProjectileImpactPosition(projectile.owner),

@@ -149,3 +149,21 @@ describe('bolt looks and sounds', () => {
     expect(bolt.impactSound).toBe('hit1');
   });
 });
+
+describe('the defender swings at a turned bolt', () => {
+  const swings = (result: AttackResult, steps: number[]) => {
+    const defender = makeDefender(1);
+    defender.playBoltDeflection = jest.fn();
+    const bolt = fire(result, defender);
+    return steps.map((ms) => { bolt.update(ms / 1000); return defender.playBoltDeflection.mock.calls.length; });
+  };
+
+  it.each([AttackResult.PARRIED, AttackResult.DEFLECTED])('once, 110 ms before contact (result %s)', (result) => {
+    expect(swings(result, [80, 15, 60, 60, 60])).toEqual([0, 1, 1, 1, 1]);
+  });
+
+  it('not when a shield turns it, nor when it hits', () => {
+    expect(swings(AttackResult.REFLECTED, [150, 60])).toEqual([0, 0]);
+    expect(swings(AttackResult.HIT_SUCCESSFUL, [150, 60])).toEqual([0, 0]);
+  });
+});

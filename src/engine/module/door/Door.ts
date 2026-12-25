@@ -1,3 +1,4 @@
+import { matchNextHeardString } from "@engine/combat/speakStringBroadcast";
 import { GameObject } from "@engine/module/game-object/GameObject";
 import { GpuOdysseyModel } from "@engine/render/gpu/GpuOdysseyModel";
 import { DebugDraw, DebugDrawChannel } from "@engine/debug/DebugDraw";
@@ -947,6 +948,7 @@ export class Door extends GameObject {
   update(delta = 0){
     
     super.update(delta);
+    matchNextHeardString(this);
     const transitioning = this.isTransitioningAnimState();
     const needsModelUpdate =
       transitioning ||
