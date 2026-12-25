@@ -411,7 +411,7 @@ export const ENHANCED_GRAPHICS_OPTIONS: EnhancedGraphicsOption[] = [
   {
     key: INI_VISION_WARP,
     label: 'Vision Warp',
-    description: 'The wavering of the screen during Force visions and dreams.',
+    description: 'The drifting pattern and wavering of the screen in Force visions, dreams and Force Sight.',
     category: CATEGORY_SCREEN_EFFECTS,
     values: OFF_ON,
     defaultValue: 1,

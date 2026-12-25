@@ -3,12 +3,16 @@ import videoEffectsSource from "@engine/render/gpu/shaders/odysseyVideoEffects.w
 
 /** Film noise tile: filmnoisetex repeats 7.5 times down the screen, and is one value wide across it. */
 export const FILM_NOISE_SCALE = 7.5;
-/** Clairvoyance warp in screen UV; full clairvoyance warps ×1.35. */
-export const DREAM_DISTORTION_SCALE = 0.15625;
-/** Fury warp in screen UV. */
-export const FURY_DISTORTION_SCALE = 0.15625;
-/** Added to the fury overlay's alpha before the 0.5 test, so the scene shows wherever there is any overlay. */
-export const FURY_ALPHA_BIAS = 0.5;
+/** How far the rings bend the picture under an overlay, in screen UV. */
+export const OVERLAY_DISTORTION_SCALE = 0.15625;
+/** Added to an overlay's alpha before the 0.5 test, so the scene shows wherever there is any overlay. */
+export const OVERLAY_ALPHA_BIAS = 0.5;
+/** Side of the small copy the bent picture is read from, which leaves it soft. */
+export const OVERLAY_SCENE_SIZE = 128;
+/** The overlay is laid this many pixels past every edge of the screen. */
+export const OVERLAY_MARGIN = 25;
+/** The pattern visions and Force Sight lay over the screen. */
+export const CLAIRVOYANCE_TEXTURE = 'fx_clair01';
 
 /** What a video effect (videoeffects.2da row) asks of the frame. */
 export interface VideoEffectState {
@@ -27,25 +31,21 @@ export interface VideoEffectStages {
   noise: boolean;
   grade: boolean;
   dream: boolean;
-  dreamFull: boolean;
   fury: boolean;
 }
 
 /**
- * The stages an effect runs, given which textures have loaded (noise and fury
- * need theirs). The dream warp is skipped while the scene draws desaturated
- * (Force Sight).
+ * The stages an effect runs, given which textures have loaded (noise and the
+ * two overlays need theirs). Clairvoyance and full clairvoyance look the same.
  */
-export function videoEffectStages(effect: VideoEffectState | null | undefined, has: { noise: boolean; fury: boolean; distortion: boolean; desaturated?: boolean }): VideoEffectStages {
+export function videoEffectStages(effect: VideoEffectState | null | undefined, has: { noise: boolean; dream: boolean; fury: boolean }): VideoEffectStages {
   const noise = !!effect?.enableScanNoise && has.noise;
   const grade = !!effect?.enableSaturation;
-  const dreamFull = !!effect?.enableClairVoyanceFull;
   return {
     film: noise || grade,
     noise,
     grade,
-    dream: (!!effect?.enableClairVoyance || dreamFull) && has.distortion && !has.desaturated,
-    dreamFull,
+    dream: (!!effect?.enableClairVoyance || !!effect?.enableClairVoyanceFull) && has.dream,
     fury: !!effect?.enableFury && has.fury,
   };
 }
@@ -60,8 +60,7 @@ export interface VideoEffectSwitches {
 
 /**
  * `effect` without the stages the player has switched off: scan noise (Film
- * Grain), the saturation grade (Color Tint), the clairvoyance warp (Vision
- * Warp) and fury (Fury Overlay). The effect itself when nothing is dropped.
+ * Grain), the saturation grade (Color Tint), clairvoyance (Vision Warp) and fury (Fury Overlay). The effect itself when nothing is dropped.
  */
 export function allowedVideoEffect<T extends VideoEffectState>(effect: T, allow: VideoEffectSwitches): T {
   const drop = (!allow.filmGrain && effect.enableScanNoise)
@@ -79,13 +78,36 @@ export function allowedVideoEffect<T extends VideoEffectState>(effect: T, allow:
   };
 }
 
-type Stage = 'film' | 'dream' | 'fury';
+/**
+ * Which picture of a cycle sheet (fx_clair01, fx_fury0N) an overlay shows:
+ * the next one once 1/fps seconds have gone by, counting again from zero.
+ */
+export class OverlayCycle {
+  index = 0;
+  private time = 0;
+
+  advance(delta: number, fps: number, frames: number): void {
+    if (!(delta > 0) || frames < 2) return;
+    this.time += delta;
+    if (this.time <= 1 / fps) return;
+    this.time = 0;
+    this.index = (this.index + 1) % frames;
+  }
+
+  restart(): void {
+    this.index = 0;
+    this.time = 0;
+  }
+}
+
+type Stage = 'film' | 'shrink' | 'overlay';
 
 /**
  * Odyssey video effects as a final-stage post effect (after force
- * distortion): the film noise / saturation grade, the clairvoyance dream
- * warp and the fury overlay, in that order, each drawn over a copy of the
- * scene. Set `effect` and the textures every frame; nothing runs without
+ * distortion): the film noise / saturation grade, then the clairvoyance and
+ * the fury overlay, each drawn over a copy of the scene. An overlay is its
+ * own pattern over a small, bent copy of the picture, blended by the
+ * pattern's alpha. Set `effect` and the textures every frame; nothing runs without
  * an active stage.
  */
 export class GpuVideoEffects implements PostEffect {
@@ -94,9 +116,8 @@ export class GpuVideoEffects implements PostEffect {
   effect: VideoEffectState | null = null;
   /** How much of the effect shows: 1 as the game draws it, less only for a machinima filter. */
   amount = 1;
-  /** The scene draws desaturated (Force Sight): no dream warp. */
-  desaturated = false;
   noiseTexture: Texture | null = null;
+  dreamTexture: Texture | null = null;
   furyTexture: Texture | null = null;
   distortionTexture: Texture | null = null;
   private readonly layout: GPUBindGroupLayout;
@@ -109,8 +130,9 @@ export class GpuVideoEffects implements PostEffect {
   private readonly blank: Texture;
   private readonly pipelines = new Map<string, GPURenderPipeline>();
   private copy: Texture | null = null;
-  private group: GPUBindGroup | null = null;
-  private groupKey = '';
+  private small: Texture | null = null;
+  private readonly groups = new Map<string, GPUBindGroup>();
+  private groupsKey = '';
 
   constructor(private readonly device: GPUDevice) {
     const texture = (binding: number): GPUBindGroupLayoutEntry => ({ binding, visibility: ShaderStage.FRAGMENT, texture: { sampleType: 'float' } });
@@ -121,6 +143,7 @@ export class GpuVideoEffects implements PostEffect {
         { binding: 4, visibility: ShaderStage.FRAGMENT, sampler: { type: 'filtering' } },
         { binding: 5, visibility: ShaderStage.FRAGMENT, sampler: { type: 'filtering' } },
         { binding: 6, visibility: ShaderStage.FRAGMENT, buffer: { type: 'uniform' } },
+        texture(7),
       ],
     });
     this.pipelineLayout = device.createPipelineLayout({ label: 'video-effects', bindGroupLayouts: [this.layout] });
@@ -133,44 +156,58 @@ export class GpuVideoEffects implements PostEffect {
     device.queue.writeTexture({ texture: this.blank.handle }, new Uint8Array([0, 0, 0, 0]), { bytesPerRow: 4 }, [1, 1]);
   }
 
+  private stages(): VideoEffectStages {
+    return videoEffectStages(this.effect, { noise: !!this.noiseTexture, dream: !!this.dreamTexture, fury: !!this.furyTexture });
+  }
+
   /** The stages this frame runs (also sets `enabled`). */
   update(): VideoEffectStages {
-    const stages = videoEffectStages(this.effect, { noise: !!this.noiseTexture, fury: !!this.furyTexture, distortion: !!this.distortionTexture, desaturated: this.desaturated });
+    const stages = this.stages();
     this.enabled = stages.film || stages.dream || stages.fury;
     return stages;
   }
 
   encode(encoder: GPUCommandEncoder, target: PostEffectTarget): void {
-    const stages = videoEffectStages(this.effect, { noise: !!this.noiseTexture, fury: !!this.furyTexture, distortion: !!this.distortionTexture, desaturated: this.desaturated });
+    const stages = this.stages();
     const effect = this.effect;
     const d = this.paramData;
     const modulation = effect?.modulation;
+    const { width, height } = target.color;
     d[0] = effect?.saturation ?? 1; d[1] = FILM_NOISE_SCALE; d[2] = 0; d[3] = (stages.noise ? 1 : 0) | (stages.grade ? 2 : 0);
     d[4] = modulation?.red ?? 1; d[5] = modulation?.green ?? 1; d[6] = modulation?.blue ?? 1; d[7] = this.amount;
-    d[8] = DREAM_DISTORTION_SCALE * (stages.dreamFull ? 1.35 : 1) * this.amount; d[9] = this.distortionTexture ? FURY_DISTORTION_SCALE : 0; d[10] = FURY_ALPHA_BIAS; d[11] = 0;
-    d[12] = target.color.width; d[13] = target.color.height; d[14] = 0; d[15] = 0;
+    d[8] = this.distortionTexture ? OVERLAY_DISTORTION_SCALE : 0; d[9] = OVERLAY_ALPHA_BIAS; d[10] = OVERLAY_MARGIN; d[11] = 0;
+    d[12] = width; d[13] = height; d[14] = 0; d[15] = 0;
     this.device.queue.writeBuffer(this.params, 0, d);
 
     const copy = this.ensureCopy(target);
-    const group = this.ensureGroup(copy, target.generation);
-    const run = (stage: Stage): void => {
-      encoder.copyTextureToTexture({ texture: target.color.handle }, { texture: copy.handle }, [copy.width, copy.height]);
+    const take = (): void => encoder.copyTextureToTexture({ texture: target.color.handle }, { texture: copy.handle }, [copy.width, copy.height]);
+    const run = (stage: Stage, onto: Texture, group: GPUBindGroup): void => {
       const pass = encoder.beginRenderPass({
         label: `video-effect-${stage}`,
-        colorAttachments: [{ view: target.color.createView(), loadOp: 'load', storeOp: 'store' }],
+        colorAttachments: [{ view: onto.createView(), loadOp: 'load', storeOp: 'store' }],
       });
       pass.setPipeline(this.pipeline(stage, target.format));
       pass.setBindGroup(0, group);
       pass.draw(3);
       pass.end();
     };
-    if (stages.film) run('film');
-    if (stages.dream) run('dream');
-    if (stages.fury) run('fury');
+    if (stages.film) {
+      take();
+      run('film', target.color, this.group('film', copy, target.generation, this.blank, this.blank));
+    }
+    const overlay = (name: string, pattern: Texture): void => {
+      const small = this.ensureSmall(target.format);
+      take();
+      run('shrink', small, this.group('shrink', copy, target.generation, this.blank, this.blank));
+      run('overlay', target.color, this.group(name, copy, target.generation, pattern, small));
+    };
+    if (stages.dream) overlay('dream', this.dreamTexture!);
+    if (stages.fury) overlay('fury', this.furyTexture!);
   }
 
   dispose(): void {
     this.copy?.dispose();
+    this.small?.dispose();
     this.blank.dispose();
     this.params.destroy();
   }
@@ -180,31 +217,45 @@ export class GpuVideoEffects implements PostEffect {
     if (this.copy && this.copy.width === width && this.copy.height === height && this.copy.handle.format === target.format) return this.copy;
     this.copy?.dispose();
     this.copy = new Texture(this.device, { label: 'video-effects-scene', size: [width, height], format: target.format, usage: TextureUsage.TEXTURE_BINDING | TextureUsage.COPY_DST });
-    this.group = null;
     return this.copy;
   }
 
-  private ensureGroup(copy: Texture, generation: number): GPUBindGroup {
+  private ensureSmall(format: GPUTextureFormat): Texture {
+    if (this.small?.handle.format === format) return this.small;
+    this.small?.dispose();
+    this.small = new Texture(this.device, { label: 'video-effects-small', size: [OVERLAY_SCENE_SIZE, OVERLAY_SCENE_SIZE], format, usage: TextureUsage.TEXTURE_BINDING | TextureUsage.RENDER_ATTACHMENT });
+    return this.small;
+  }
+
+  /** The bind group of a stage, kept until one of the textures behind any of them changes. */
+  private group(name: string, copy: Texture, generation: number, pattern: Texture, small: Texture): GPUBindGroup {
     const noise = this.noiseTexture ?? this.blank;
     const distortion = this.distortionTexture ?? this.blank;
-    const fury = this.furyTexture ?? this.blank;
-    const key = `${generation}|${textureId(noise)}|${textureId(distortion)}|${textureId(fury)}`;
-    if (this.group && this.groupKey === key) return this.group;
-    this.groupKey = key;
-    this.group = this.device.createBindGroup({
-      label: 'video-effects',
-      layout: this.layout,
-      entries: [
-        { binding: 0, resource: copy.createView() },
-        { binding: 1, resource: noise.createView({ dimension: '2d' }) },
-        { binding: 2, resource: distortion.createView({ dimension: '2d' }) },
-        { binding: 3, resource: fury.createView({ dimension: '2d' }) },
-        { binding: 4, resource: this.repeatSampler },
-        { binding: 5, resource: this.clampSampler },
-        { binding: 6, resource: { buffer: this.params } },
-      ],
-    });
-    return this.group;
+    const shared = `${generation}|${textureId(copy)}|${textureId(noise)}|${textureId(distortion)}`;
+    if (this.groupsKey !== shared) {
+      this.groups.clear();
+      this.groupsKey = shared;
+    }
+    const key = `${name === 'dream' || name === 'fury' ? 'overlay' : name}|${textureId(pattern)}|${textureId(small)}`;
+    let group = this.groups.get(key);
+    if (!group) {
+      group = this.device.createBindGroup({
+        label: `video-effects-${name}`,
+        layout: this.layout,
+        entries: [
+          { binding: 0, resource: copy.createView() },
+          { binding: 1, resource: noise.createView({ dimension: '2d' }) },
+          { binding: 2, resource: distortion.createView({ dimension: '2d' }) },
+          { binding: 3, resource: pattern.createView({ dimension: '2d' }) },
+          { binding: 4, resource: this.repeatSampler },
+          { binding: 5, resource: this.clampSampler },
+          { binding: 6, resource: { buffer: this.params } },
+          { binding: 7, resource: small.createView() },
+        ],
+      });
+      this.groups.set(key, group);
+    }
+    return group;
   }
 
   private pipeline(stage: Stage, format: GPUTextureFormat): GPURenderPipeline {

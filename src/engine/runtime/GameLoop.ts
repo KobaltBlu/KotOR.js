@@ -309,6 +309,12 @@ export class GameLoop {
     GameState.currentCameraPosition.applyMatrix4(GameState.currentCamera.matrixWorld);
   }
 
+  /** TSL: the leader's Force Sight and Fury decide the screen effect each frame. */
+  private static updateLeaderVideoEffect(inConversation: boolean): void {
+    if(GameState.GameKey != GameEngineType.TSL) return;
+    GameState.VideoEffectManager.UpdateForLeader(GameState.PartyManager.getCurrentPlayer(), inConversation);
+  }
+
   static UpdateIngame(delta: number = 0): void {
     if(GameState.module?.readyToProcessEvents && GameState.module.area){
       GameState.module.area.updateRoomVisibility(0);
@@ -319,7 +325,7 @@ export class GameLoop {
     GameState.CutsceneManager.tickPendingPartyDialogSwitch();
 
     GameState.currentCamera = GameState.camera;
-    GameState.VideoEffectManager.SetVideoEffect(-1);
+    GameLoop.updateLeaderVideoEffect(false);
 
     GameState.GameOverManager.UpdateDeathSequence(delta);
     // The K1 death sequence returns to the main menu when its fade ends, which
@@ -374,6 +380,7 @@ export class GameLoop {
     if(isEntryMode){
       GameState.scene_cursor_holder.visible = false;
     }
+    GameLoop.updateLeaderVideoEffect(true);
     GameState.CutsceneManager.update(delta);
     if(GameState.State == EngineState.PAUSED || GameState.MenuManager.activeModals.length){
       GameState.module.tickPaused(delta);
@@ -413,17 +420,7 @@ export class GameLoop {
   }
 
   static UpdateFreeLook(delta: number = 0): void {
-    GameState.VideoEffectManager.SetVideoEffect(-1);
-    const player = GameState.PartyManager.getCurrentPlayer();
-    if(player){
-      const appearance = player.getAppearance();
-      if(appearance){
-        const effectId = appearance.freelookeffect;
-        if(!isNaN(effectId) && effectId >= 0){
-          GameState.VideoEffectManager.SetVideoEffect(effectId);
-        }
-      }
-    }
+    GameLoop.updateLeaderVideoEffect(false);
 
     GameState.currentCamera = GameState.camera;
     GameState.scene_cursor_holder.visible = false;
