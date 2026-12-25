@@ -96,6 +96,10 @@ export async function buildProjectModuleErf(options: PackProjectModuleOptions): 
   for (const path of overrideFiles) {
     overrides.set(normalizeRel(path).toLowerCase(), options.overrides![path]);
   }
+  // An override also stands in for the same resource kept elsewhere in the
+  // project, such as an older compiled script beside its source.
+  const resourceOf = (rel: string) => basename(rel).toLowerCase().replace(/^(.{0,16}).*(\.[^.]+)$/, "$1$2");
+  const overridden = new Set([...overrides.keys()].map(resourceOf));
 
   for (let i = 0; i < files.length; i++) {
     const rel = normalizeRel(files[i]);
@@ -107,6 +111,9 @@ export async function buildProjectModuleErf(options: PackProjectModuleOptions): 
       continue;
     }
     if (!shouldPackProjectFile(rel)) {
+      continue;
+    }
+    if (!overrides.has(rel.toLowerCase()) && overridden.has(resourceOf(rel))) {
       continue;
     }
     const resRef = name.slice(0, dot).slice(0, 16);
