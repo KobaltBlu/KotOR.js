@@ -147,10 +147,13 @@ export class EditorFile extends EventListenerModel {
       : null;
 
     this.buffer = options.buffer instanceof Uint8Array ? options.buffer : new Uint8Array(0);
-    this.buffer2 = options.buffer2;
+    this.buffer2 = options.buffer2 instanceof Uint8Array ? options.buffer2 : new Uint8Array(0);
     this.mdlAsciiOnly = !!options.mdlAsciiOnly;
     this.path = options.path;
-    this.path2 = options.path2;
+    // Read as it is, unlike `path`, which setPath takes apart.
+    this.path2 = typeof options.path2 === 'string'
+      ? options.path2.replace(/^file:\/\/\/(?=[a-z]:)|^file:\/\/(?=\/)/i, '')
+      : options.path2;
     this.ext = options.ext;
     this.resref = options.resref;
     this.reskey = options.reskey;

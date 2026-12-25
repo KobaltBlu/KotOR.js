@@ -160,3 +160,10 @@ describe('reading a model', () => {
     await expect(new EditorFile({ path: 'file://system.dir/no/such/a.mdl' }).readFile()).rejects.toThrow();
   });
 });
+
+test('a model opened from disk has its .mdx as a disk path, and no bytes yet', () => {
+  const pair = new EditorFile({ path: 'file:///C:/mods/a.mdl', path2: 'file:///C:/mods/a.mdx' } as any);
+  expect([pair.path, pair.path2]).toEqual(['C:/mods/a.mdl', 'C:/mods/a.mdx']);
+  expect(new EditorFile({ path: 'file:///home/a.mdl', path2: 'file:///home/a.mdx' } as any).path2).toBe('/home/a.mdx');
+  expect(new EditorFile({ path: 'C:/mods/a.mdl' } as any).buffer2).toEqual(new Uint8Array(0));
+});

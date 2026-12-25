@@ -9,6 +9,8 @@ import { UI3DRenderer, UI3DRendererEventListenerTypes } from "@apps/forge/UI3DRe
 import { EditorFile } from "@apps/forge/EditorFile";
 import { ForgeState } from "@apps/forge/states/ForgeState";
 import { BinaryReader } from "@core/binary/BinaryReader";
+import { missingMdxBytes } from "@apps/forge/helpers/missingMdx";
+import { notifyError } from "@apps/forge/messages/ForgeMessages";
 import { SceneGraphNode } from "@apps/forge/SceneGraphNode";
 import { UI3DOverlayComponent } from "@apps/forge/components/UI3DOverlayComponent";
 import {
@@ -889,6 +891,10 @@ export class TabModelViewerState extends TabState {
             throw new Error('It is damaged, or not a model.');
           }
           this.modelFormat = asciiMdl ? 'ascii' : 'binary';
+          if(!asciiMdl && missingMdxBytes(this.mdl, this.mdx)){
+            const name = file!.resref || this.tabName;
+            notifyError(`${name}.mdx is missing or incomplete, so the meshes of ${name}.mdl are empty. Put it next to the .mdl and open the model again. Saving now would lose them.`);
+          }
           const odysseyModel = asciiMdl
             ? KotOR.parseOdysseyModelAscii(new TextDecoder("utf-8").decode(this.mdl))
             : new KotOR.OdysseyModel(
