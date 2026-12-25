@@ -9,6 +9,7 @@
 import { ENCODING } from "@core/enums/graphics/tpc/Encoding";
 import { TXIPROCEDURETYPE } from "@core/enums/graphics/txi/TXIPROCEDURETYPE";
 import { TXITexType } from "@core/enums/graphics/txi/TXITexType";
+import type { ITPCObjectOptions } from "@core/interface/resource/ITPCObjectOptions";
 import { TPCObject } from "@core/resource/TPCObject";
 import { TXI } from "@core/resource/TXI";
 import { PixelManager } from "@core/utility/PixelManager";
@@ -105,6 +106,32 @@ export function cycleGridFromTxi(txiText: string): { numx: number; numy: number 
     return undefined;
   }
   return { numx: txi.numx, numy: txi.numy };
+}
+
+/**
+ * The same file with other TXI text, its pixels left as they are: compressing
+ * them again would lose quality. Undefined when the file's own text isn't
+ * where its header says, or when the new text changes how the pixels are laid out.
+ */
+export function replaceTpcTxi(file: Uint8Array, txiText: string): Uint8Array | undefined {
+  const tpc = new TPCObject({ file, filename: "" } as ITPCObjectOptions);
+  const old = tpc.txi?.info || "";
+  if (JSON.stringify(cycleGridFromTxi(old)) !== JSON.stringify(cycleGridFromTxi(txiText))) return undefined;
+  const at = tpc.getTxiOffset();
+  if (at > file.length) return undefined;
+  const tail = file.subarray(at);
+  const end = tail.indexOf(0);
+  const found = new TextDecoder("latin1").decode(end < 0 ? tail : tail.subarray(0, end));
+  // The text is read in lower case.
+  const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
+  if (!same(found, old)) return undefined;
+  if (same(txiText, old)) return new Uint8Array(file);
+
+  const text = txiText.trim() ? `${txiText.trim()}\n\0` : "";
+  const out = new Uint8Array(at + text.length);
+  out.set(file.subarray(0, at));
+  for (let i = 0; i < text.length; i++) out[at + i] = text.charCodeAt(i);
+  return out;
 }
 
 export function buildTpcExportBuffer(

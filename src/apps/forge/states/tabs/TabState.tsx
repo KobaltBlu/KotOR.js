@@ -2,6 +2,7 @@ import { askSaveChanges, notifyError, notifySuccess } from "@apps/forge/messages
 import { writeFileSafely } from "@core/filesystem/writeFileSafely";
 import React from "react";
 import { DEFAULT_HISTORY_LABEL } from "@apps/forge/helpers/historyLabels";
+import { whileExporting } from "@apps/forge/helpers/runningExports";
 import { EditorFile, EditorFileReadResponse, EditorFileEventListenerTypes } from "@apps/forge/EditorFile";
 import BaseTabStateOptions from "@apps/forge/interfaces/BaseTabStateOptions";
 import { EditorTabManager } from "@apps/forge/managers/EditorTabManager";
@@ -622,7 +623,15 @@ export class TabState extends EventListenerModel {
     let reason = '';
     try{
       const pathInfo = pathParse(this.getSaveSuggestedName());
-      const saveBuffer = await this.getExportBuffer(pathInfo.name, pathInfo.ext);
+      let saveBuffer: Uint8Array;
+      try{
+        saveBuffer = await this.getExportBuffer(pathInfo.name, pathInfo.ext);
+      }catch(e: any){
+        // Nothing is wrong with the place, so another one wouldn't help.
+        console.error(e);
+        notifyError(`${currentFile.getFilename()} was not saved. ${e?.message || e}`);
+        return false;
+      }
       const ok = await currentFile.writeBuffer(saveBuffer);
       if(ok){
         return true;
@@ -662,9 +671,9 @@ export class TabState extends EventListenerModel {
     return true;
   }
 
-  getSaveTypes(): any {
+  getSaveTypes(types: FilePickerAcceptType[] = this.saveTypes): any {
     if(KotOR.ApplicationProfile.ENV == KotOR.ApplicationEnvironment.ELECTRON){
-      return this.saveTypes.length ? Object.values(this.saveTypes.map( (type) => {
+      return types.length ? Object.values(types.map( (type) => {
         return {
           name: type.description,
           extensions: Object.values(type.accept).map( (accepted) => {
@@ -675,59 +684,75 @@ export class TabState extends EventListenerModel {
         { name: 'All Files', extensions: ['*'] }
       ]
     }else{
-      return this.saveTypes.length ? this.saveTypes : undefined
+      return types.length ? types : undefined
     }
   }
 
   /** Save under a new name. False when cancelled or the file could not be written: the tab then stays as it was. */
   async saveAs(): Promise<boolean> {
+    const saved = await this.writeToChosenPlace({ suggestedName: this.getSaveSuggestedName(), types: this.saveTypes });
+    if(!saved) return false;
+    this.adoptSavedAs(this.getFile(), saved.path, saved.buffer, saved.edits, saved.handle);
+    return true;
+  }
+
+  /** Write a copy, in the format `ext`, and go on editing the file as it is. */
+  async saveCopy(options: { suggestedName: string; types: FilePickerAcceptType[]; ext: string }): Promise<boolean> {
+    const saved = await this.writeToChosenPlace(options);
+    if(!saved) return false;
+    notifySuccess(`Exported ${(saved.handle?.name ?? saved.path).split(/[\\/]/).pop()}.`);
+    return true;
+  }
+
+  /** Ask where to write the file and write it there. Undefined when cancelled or it could not be written. */
+  private async writeToChosenPlace(options: { suggestedName: string; types: FilePickerAcceptType[]; ext?: string }): Promise<
+    { path: string; buffer: Uint8Array; edits: number; handle?: FileSystemFileHandle } | undefined
+  > {
     const currentFile = this.getFile();
+    const build = async (name: string) => {
+      const pathInfo = pathParse(name);
+      const buffer = await this.getExportBuffer(pathInfo.name, options.ext ?? pathInfo.ext);
+      return { buffer, edits: currentFile.edits };
+    };
     try{
       if(KotOR.ApplicationProfile.ENV == KotOR.ApplicationEnvironment.ELECTRON){
         const savePath = await dialog.showSaveDialog({
           title: 'Save File As',
-          defaultPath: this.getSaveSuggestedName(),
-          filters: this.getSaveTypes()
+          defaultPath: options.suggestedName,
+          filters: this.getSaveTypes(options.types)
         });
         if(!savePath || savePath.canceled || !savePath.filePath){
-          return false;
+          return undefined;
         }
-        const pathInfo = pathParse(savePath.filePath);
-        const saveBuffer = await this.getExportBuffer(pathInfo.name, pathInfo.ext);
-        const edits = currentFile.edits;
-        await writeFileSafely(savePath.filePath, saveBuffer);
-        this.adoptSavedAs(currentFile, savePath.filePath, saveBuffer, edits);
-        return true;
+        const path: string = savePath.filePath;
+        return await whileExporting(async () => {
+          const built = await build(path);
+          await writeFileSafely(path, built.buffer);
+          return { path, ...built };
+        });
       }
 
-      const newHandle = await window.showSaveFilePicker({
-        suggestedName: this.getSaveSuggestedName(),
-        types: this.getSaveTypes(),
+      const handle = await window.showSaveFilePicker({
+        suggestedName: options.suggestedName,
+        types: this.getSaveTypes(options.types),
       });
-      if(!newHandle){
-        return false;
+      if(!handle){
+        return undefined;
       }
-      const pathInfo = pathParse(newHandle.name);
-      const saveBuffer = await this.getExportBuffer(pathInfo.name, pathInfo.ext);
-      const edits = currentFile.edits;
-      const ws: FileSystemWritableFileStream = await newHandle.createWritable();
-      await ws.write(saveBuffer as any || new Uint8Array(0) as any);
-      await ws.close();
-      this.adoptSavedAs(
-        currentFile,
-        EditorFile.referenceURIForSystemVirtualName(newHandle.name),
-        saveBuffer,
-        edits,
-        newHandle,
-      );
-      return true;
+      return await whileExporting(async () => {
+        const built = await build(handle.name);
+        const ws: FileSystemWritableFileStream = await handle.createWritable();
+        await ws.write(built.buffer as any || new Uint8Array(0) as any);
+        await ws.close();
+        return { path: EditorFile.referenceURIForSystemVirtualName(handle.name), handle, ...built };
+      });
     }catch(e: any){
       // Closing the browser's picker is a cancel, not a failure.
       if(e?.name !== 'AbortError'){
         console.error(e);
         notifyError(`"${this.tabName}" was not saved: ${e?.message || e}`);
       }
-      return false;
+      return undefined;
     }
   }
 

@@ -6,7 +6,7 @@
  * @license {@link https://www.gnu.org/licenses/gpl-3.0.txt|GPLv3}
  */
 
-import type { ImageBlendMode, ImageDocument } from "@apps/forge/image/imageTypes";
+import type { ImageBlendMode, ImageDocument, ImageRect } from "@apps/forge/image/imageTypes";
 
 function blendChannel(dst: number, src: number, mode: ImageBlendMode): number {
   switch (mode) {
@@ -27,17 +27,26 @@ function blendChannel(dst: number, src: number, mode: ImageBlendMode): number {
   }
 }
 
+/** Blend `src` over `dst`, or only the bytes from `from` to `to`. */
 export function compositeLayer(
   dst: Uint8ClampedArray,
   src: Uint8ClampedArray | Uint8Array,
   opacity: number,
   mode: ImageBlendMode,
+  from = 0,
+  to = dst.length,
 ): void {
   const op = Math.max(0, Math.min(1, opacity));
-  const n = Math.min(dst.length, src.length);
-  for (let i = 0; i < n; i += 4) {
+  const n = Math.min(to, dst.length, src.length);
+  for (let i = from; i < n; i += 4) {
     const srcA = (src[i + 3] / 255) * op;
     if (srcA <= 0) {
+      // The games use alpha for shine too, so a clear pixel's colour still shows.
+      if (dst[i + 3] === 0 && !(dst[i] | dst[i + 1] | dst[i + 2])) {
+        dst[i] = src[i];
+        dst[i + 1] = src[i + 1];
+        dst[i + 2] = src[i + 2];
+      }
       continue;
     }
     const dstA = dst[i + 3] / 255;
@@ -45,9 +54,11 @@ export function compositeLayer(
     if (outA <= 0) {
       continue;
     }
-    const br = blendChannel(dst[i], src[i], mode);
-    const bg = blendChannel(dst[i + 1], src[i + 1], mode);
-    const bb = blendChannel(dst[i + 2], src[i + 2], mode);
+    // There is nothing to blend with where what is below is clear.
+    const below = dstA > 0 ? 1 : 0;
+    const br = blendChannel(dst[i] * below, src[i], mode);
+    const bg = blendChannel(dst[i + 1] * below, src[i + 1], mode);
+    const bb = blendChannel(dst[i + 2] * below, src[i + 2], mode);
     dst[i] = (br * srcA + dst[i] * dstA * (1 - srcA)) / outA;
     dst[i + 1] = (bg * srcA + dst[i + 1] * dstA * (1 - srcA)) / outA;
     dst[i + 2] = (bb * srcA + dst[i + 2] * dstA * (1 - srcA)) / outA;
@@ -57,12 +68,19 @@ export function compositeLayer(
 
 export function flattenDocument(doc: ImageDocument): Uint8ClampedArray {
   const out = new Uint8ClampedArray(doc.width * doc.height * 4);
-  for (let i = 0; i < doc.layers.length; i++) {
-    const layer = doc.layers[i];
-    if (!layer.visible || (layer.kind || "raster") !== "raster") {
-      continue;
-    }
-    compositeLayer(out, layer.pixels, layer.opacity, layer.blend);
-  }
+  flattenInto(out, doc, { x: 0, y: 0, w: doc.width, h: doc.height });
   return out;
+}
+
+/** Flatten again only the part of `out` that `rect` covers. The rectangle must lie inside the document. */
+export function flattenInto(out: Uint8ClampedArray, doc: ImageDocument, rect: ImageRect): void {
+  const layers = doc.layers.filter((layer) => layer.visible && (layer.kind || "raster") === "raster");
+  for (let y = rect.y; y < rect.y + rect.h; y++) {
+    const from = (y * doc.width + rect.x) * 4;
+    const to = from + rect.w * 4;
+    out.fill(0, from, to);
+    for (const layer of layers) {
+      compositeLayer(out, layer.pixels, layer.opacity, layer.blend, from, to);
+    }
+  }
 }

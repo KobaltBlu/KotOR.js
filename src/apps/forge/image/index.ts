@@ -14,3 +14,4 @@ export * from "@apps/forge/image/imageOps";
 export * from "@apps/forge/image/imageTools";
 export * from "@apps/forge/image/psdIo";
 export * from "@apps/forge/image/tpcExport";
+export * from "@apps/forge/image/imageHistory";

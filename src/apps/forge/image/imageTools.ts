@@ -8,7 +8,7 @@
 
 import { isSelected } from "@apps/forge/image/imageDocument";
 import { packRgba } from "@apps/forge/image/imageIo";
-import type { ImageDocument, ImageLayer, ImageRgba } from "@apps/forge/image/imageTypes";
+import type { ImageDocument, ImageLayer, ImageRect, ImageRgba } from "@apps/forge/image/imageTypes";
 
 function inBounds(doc: ImageDocument, x: number, y: number): boolean {
   return x >= 0 && y >= 0 && x < doc.width && y < doc.height;
@@ -72,8 +72,9 @@ export function stampBrush(
   const hardR = radius * hard;
   for (let y = minY; y <= maxY; y++) {
     for (let x = minX; x <= maxX; x++) {
-      const dx = x + 0.5 - cx;
-      const dy = y + 0.5 - cy;
+      // From the middle of the pixel pointed at, so the smallest brush paints that pixel.
+      const dx = x - cx;
+      const dy = y - cy;
       const dist = Math.sqrt(dx * dx + dy * dy);
       if (dist > radius) continue;
       let cover = 1;
@@ -107,6 +108,16 @@ export function strokeBrush(
     const t = i / n;
     stampBrush(layer, doc, x0 + (x1 - x0) * t, y0 + (y1 - y0) * t, color, size, hardness, opacity, erase);
   }
+}
+
+/** The part of the document a stroke can change, or null when it misses it. */
+export function strokeBounds(doc: ImageDocument, x0: number, y0: number, x1: number, y1: number, size: number): ImageRect | null {
+  const reach = Math.max(0.5, size / 2) + 1;
+  const left = Math.max(0, Math.floor(Math.min(x0, x1) - reach));
+  const top = Math.max(0, Math.floor(Math.min(y0, y1) - reach));
+  const right = Math.min(doc.width, Math.ceil(Math.max(x0, x1) + reach) + 1);
+  const bottom = Math.min(doc.height, Math.ceil(Math.max(y0, y1) + reach) + 1);
+  return right > left && bottom > top ? { x: left, y: top, w: right - left, h: bottom - top } : null;
 }
 
 function colorDistance(a: ImageRgba, b: ImageRgba): number {

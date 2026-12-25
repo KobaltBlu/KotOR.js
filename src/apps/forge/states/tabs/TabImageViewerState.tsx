@@ -11,7 +11,6 @@ import {
   encodePolicyFromTpc,
   canvasSize,
   clearSelected,
-  cloneDocument,
   createDocumentFromRgba,
   createUntitledDocument,
   cropDocument,
@@ -21,6 +20,7 @@ import {
   displayRgbaToTga,
   duplicateLayer,
   flattenDocument,
+  flattenInto,
   flattenLayers,
   flipDocumentHorizontal,
   flipDocumentVertical,
@@ -32,10 +32,16 @@ import {
   mergeDown,
   moveLayer,
   readForgePsd,
+  replaceTpcTxi,
   resizeDocument,
+  restoreDocument,
   rotateDocument90,
+  savesTheSame,
   selectAll,
   setSelectionRect,
+  snapshotDocument,
+  snapshotsOverLimit,
+  strokeBounds,
   strokeBrush,
   tgaToDisplayRgba,
   tpcDecodedToDisplayRgba,
@@ -45,6 +51,7 @@ import {
   type ImageEastPane,
   type ImageRect,
   type ImageRgba,
+  type ImageSnapshot,
   type ImageToolId,
 } from "@apps/forge/image";
 import { flipYInPlace, grayToRgba, rgbToRgba, sampleRgba, swapRB } from "@apps/forge/image/imageIo";
@@ -64,6 +71,9 @@ const concatenate = (resultConstructor: any, ...arrays: any) => {
   return result;
 };
 
+/** What undo may keep in memory; the oldest steps go first. */
+const UNDO_BYTES = 256 * 1024 * 1024;
+
 export type ImageViewChannel = "rgba" | "r" | "g" | "b" | "a";
 
 /**
@@ -77,10 +87,13 @@ export class TabImageViewerState extends TabState {
 
   tabName: string = "Image Editor";
   image: KotOR.TPCObject | KotOR.TGAObject | ForgeRasterImage;
-  workingData: Uint8Array;
   bitsPerPixel: number = 32;
   document: ImageDocument = createUntitledDocument();
   composite: Uint8ClampedArray = flattenDocument(this.document);
+  /** Goes up whenever `composite` changes: a brush stroke changes it in place. */
+  compositeVersion = 0;
+  /** What changed in `composite` since the canvas last drew it. */
+  private undrawn: ImageRect | "all" | null = "all";
 
   /** Opens with a tool that changes no pixels, so a stray click does no harm. */
   tool: ImageToolId = "marquee";
@@ -98,10 +111,15 @@ export class TabImageViewerState extends TabState {
   liveRect: ImageRect | null = null;
   dragKind: "none" | "marquee" | "crop" | "move" | "stroke" = "none";
 
-  private forcedExportExt?: "tga" | "png" | "jpg" | "tpc" | "psd";
   private dragOrigin = { x: 0, y: 0 };
   private lastStroke = { x: 0, y: 0 };
   private moveStartPixels: Uint8ClampedArray | null = null;
+  /** The pointer left the pixel it was pressed on. */
+  private dragMoved = false;
+  /** The latest undo snapshot: the next one shares its unchanged tiles. */
+  private lastSnapshot?: ImageSnapshot;
+  /** The TPC as opened, to save its pixels as they were while they are unchanged. */
+  private openedTpc?: { file: Uint8Array; snapshot: ImageSnapshot };
   private hoverNotify = 0;
 
   private static isRasterImage(image: any): image is ForgeRasterImage {
@@ -196,14 +214,21 @@ export class TabImageViewerState extends TabState {
     return super.shouldHandleUndoKeyboard(e);
   }
 
-  protected captureUndoState(): ImageDocument | undefined {
-    return cloneDocument(this.document);
+  protected captureUndoState(): ImageSnapshot | undefined {
+    return (this.lastSnapshot = snapshotDocument(this.document, this.lastSnapshot));
   }
 
-  protected applyUndoState(state: ImageDocument): void {
-    this.document = cloneDocument(state);
+  captureUndoSnapshot(before?: ImageSnapshot, label?: string): void {
+    super.captureUndoSnapshot(before, label);
+    this.undoStack.splice(0, snapshotsOverLimit(this.undoStack, UNDO_BYTES));
+  }
+
+  protected applyUndoState(state: ImageSnapshot): void {
+    const changed = !savesTheSame(state, snapshotDocument(this.document, state));
+    this.document = restoreDocument(state);
+    this.lastSnapshot = state;
     this.refreshComposite();
-    if (this.file instanceof EditorFile) {
+    if (changed && this.file instanceof EditorFile) {
       this.file.unsaved_changes = true;
     }
     this.syncImageHeader();
@@ -211,28 +236,49 @@ export class TabImageViewerState extends TabState {
     this.editorFileUpdated();
   }
 
-  mutate(fn: (doc: ImageDocument) => void, options?: { history?: boolean }): void {
+  /** Change the document. `area` says which part of the picture can differ afterwards. */
+  mutate(fn: (doc: ImageDocument) => void, options?: { history?: boolean; area?: ImageRect }): void {
     if (options?.history !== false) {
       this.captureUndoSnapshot();
     }
     fn(this.document);
-    this.refreshComposite();
+    this.refreshComposite(options?.area);
     if (this.file instanceof EditorFile) {
       this.file.unsaved_changes = true;
     }
     this.syncImageHeader();
     this.processEventListener("onEditorFileChange", [this]);
     this.editorFileUpdated();
+  }
+
+  /** Change only what is selected: that can be undone, but there is nothing to save. */
+  private select(fn: (doc: ImageDocument) => void): void {
+    this.captureUndoSnapshot();
+    fn(this.document);
+    this.notifyUi();
   }
 
   notifyUi(): void {
     this.processEventListener("onEditorFileChange", [this]);
   }
 
-  refreshComposite(): void {
-    this.composite = flattenDocument(this.document);
-    this.workingData = new Uint8Array(this.composite);
+  refreshComposite(area?: ImageRect): void {
+    if (area && this.composite.length === this.document.width * this.document.height * 4) {
+      flattenInto(this.composite, this.document, area);
+      this.undrawn = this.undrawn ? this.undrawn === "all" ? "all" : unionRect(this.undrawn, area) : area;
+    } else {
+      this.composite = flattenDocument(this.document);
+      this.undrawn = "all";
+    }
+    this.compositeVersion++;
     this.bitsPerPixel = 32;
+  }
+
+  /** What the canvas has to draw again, which it is then taken to have done. */
+  takeUndrawn(): ImageRect | "all" | null {
+    const undrawn = this.undrawn;
+    this.undrawn = null;
+    return undrawn;
   }
 
   private syncImageHeader(): void {
@@ -243,32 +289,17 @@ export class TabImageViewerState extends TabState {
         height: this.document.height,
         bitsPerPixel: 32,
       },
-      pixelData: new Uint8Array(this.composite),
+      pixelData: new Uint8Array(this.composite.buffer),
     };
   }
 
-  async exportAs(ext: "tga" | "png" | "jpg" | "tpc" | "psd") {
-    const saveType = TabImageViewerState.getSaveTypeForExtension(ext);
-    if (!saveType) {
-      return false;
-    }
-    const previousSaveTypes = this.saveTypes;
-    const previousForcedExportExt = this.forcedExportExt;
-    const previousFileExt = this.file?.ext;
-    this.saveTypes = [saveType];
-    this.forcedExportExt = ext;
-    if (this.file) {
-      this.file.ext = ext;
-    }
-    try {
-      return await this.saveAs();
-    } finally {
-      this.forcedExportExt = previousForcedExportExt;
-      this.saveTypes = previousSaveTypes;
-      if (this.file) {
-        this.file.ext = previousFileExt;
-      }
-    }
+  /** Write a copy in another format. The tab goes on editing its own file. */
+  async exportAs(ext: "tga" | "png" | "jpg" | "tpc" | "psd"): Promise<boolean> {
+    return this.saveCopy({
+      suggestedName: `${this.file?.resref || "untitled"}.${ext}`,
+      types: [TabImageViewerState.getSaveTypeForExtension(ext)],
+      ext,
+    });
   }
 
   private isEmptyNewFile(file: EditorFile): boolean {
@@ -310,7 +341,7 @@ export class TabImageViewerState extends TabState {
               decoded.height,
               tpc.txi?.info || "",
               encodePolicyFromTpc(tpc),
-            ));
+            ), new Uint8Array(response.buffer));
           } else if (ext === "png" || ext === "jpg" || ext === "jpeg") {
             const raster = await TabImageViewerState.decodeImage(response.buffer, ext === "jpeg" ? "jpeg" : ext);
             this.applyLoadedDocument(createDocumentFromRgba(
@@ -333,8 +364,11 @@ export class TabImageViewerState extends TabState {
     });
   }
 
-  private applyLoadedDocument(doc: ImageDocument): void {
+  private applyLoadedDocument(doc: ImageDocument, tpc?: Uint8Array): void {
     this.document = doc;
+    this.lastSnapshot = undefined;
+    this.openedTpc = tpc && { file: tpc, snapshot: snapshotDocument(doc) };
+    this.lastSnapshot = this.openedTpc?.snapshot;
     this.refreshComposite();
     this.syncImageHeader();
     this.clearUndoHistory();
@@ -459,6 +493,7 @@ export class TabImageViewerState extends TabState {
       this.sampleAt(x, y);
       return;
     }
+    this.dragMoved = false;
     const bgSample = button === 1;
     if (this.tool === "eyedropper") {
       this.sampleAt(x, y, bgSample);
@@ -482,7 +517,6 @@ export class TabImageViewerState extends TabState {
     if (this.tool === "move") {
       const layer = getActiveLayer(this.document);
       if (!isLayerEditable(layer)) return;
-      this.captureUndoSnapshot();
       this.dragKind = "move";
       this.dragOrigin = { x, y };
       this.moveStartPixels = new Uint8ClampedArray(layer.pixels);
@@ -509,14 +543,20 @@ export class TabImageViewerState extends TabState {
       }
       return;
     }
+    const moved = x !== this.dragOrigin.x || y !== this.dragOrigin.y;
     if (this.dragKind === "marquee" || this.dragKind === "crop") {
+      this.dragMoved ||= moved;
       this.liveRect = rectFromPoints(this.dragOrigin.x, this.dragOrigin.y, x, y);
       this.notifyUi();
       return;
     }
     if (this.dragKind === "move") {
       const layer = getActiveLayer(this.document);
-      if (layer && this.moveStartPixels) {
+      if (layer && this.moveStartPixels && (moved || this.dragMoved)) {
+        if (!this.dragMoved) {
+          this.dragMoved = true;
+          this.captureUndoSnapshot();
+        }
         layer.pixels = new Uint8ClampedArray(this.moveStartPixels);
         translateLayerPixels(layer, this.document, x - this.dragOrigin.x, y - this.dragOrigin.y);
         this.refreshComposite();
@@ -531,12 +571,13 @@ export class TabImageViewerState extends TabState {
   }
 
   pointerUp(): void {
-    if (this.dragKind === "marquee" && this.liveRect) {
-      this.mutate((doc) => setSelectionRect(doc, this.liveRect as ImageRect));
-    } else if (this.dragKind === "crop" && this.liveRect) {
-      const rect = this.liveRect;
-      this.mutate((doc) => cropDocument(doc, rect));
-    } else if (this.dragKind === "move") {
+    const rect = this.liveRect;
+    if (this.dragKind === "marquee" && rect) {
+      if (this.dragMoved) this.select((doc) => setSelectionRect(doc, rect));
+      else if (this.document.selection) this.select(deselect);
+    } else if (this.dragKind === "crop" && rect) {
+      if (this.dragMoved) this.mutate((doc) => cropDocument(doc, rect));
+    } else if (this.dragKind === "move" && this.dragMoved) {
       if (this.file instanceof EditorFile) this.file.unsaved_changes = true;
       this.syncImageHeader();
       this.editorFileUpdated();
@@ -553,6 +594,8 @@ export class TabImageViewerState extends TabState {
   }
 
   private paintAt(x0: number, y0: number, x1: number, y1: number, history: boolean): void {
+    const area = strokeBounds(this.document, x0, y0, x1, y1, this.brushSize);
+    if (!area) return;
     this.mutate((doc) => {
       const layer = getActiveLayer(doc);
       if (!isLayerEditable(layer)) return;
@@ -569,7 +612,7 @@ export class TabImageViewerState extends TabState {
         this.brushOpacity,
         this.tool === "eraser",
       );
-    }, { history });
+    }, { history, area });
   }
 
   sampleAt(x: number, y: number, background = false): void {
@@ -598,9 +641,9 @@ export class TabImageViewerState extends TabState {
   mergeActiveDown(): void { this.mutate((doc) => { mergeDown(doc); }); }
   moveActiveLayer(direction: 1 | -1): void { this.mutate((doc) => { moveLayer(doc, direction); }); }
   flatten(): void { this.mutate((doc) => { flattenLayers(doc); }); }
-  selectAll(): void { this.mutate((doc) => { selectAll(doc); }); }
-  deselect(): void { this.mutate((doc) => { deselect(doc); }); }
-  invertSelection(): void { this.mutate((doc) => { invertSelection(doc); }); }
+  selectAll(): void { this.select(selectAll); }
+  deselect(): void { if (this.document.selection) this.select(deselect); }
+  invertSelection(): void { this.select(invertSelection); }
   flipH(): void { this.mutate((doc) => { flipDocumentHorizontal(doc); }); }
   flipV(): void { this.mutate((doc) => { flipDocumentVertical(doc); }); }
   rotate90(): void { this.mutate((doc) => { rotateDocument90(doc, 1); }); }
@@ -620,8 +663,17 @@ export class TabImageViewerState extends TabState {
   resize(width: number, height: number): void { this.mutate((doc) => { resizeDocument(doc, width, height); }); }
   canvasResize(width: number, height: number): void { this.mutate((doc) => { canvasSize(doc, width, height); }); }
 
+  /** The TPC as opened with the TXI text of now, while its pixels and format are unchanged. */
+  private exportWithOpenedPixels(): Uint8Array | undefined {
+    if (!this.openedTpc) return undefined;
+    const { file, snapshot } = this.openedTpc;
+    const now = snapshotDocument(this.document, snapshot);
+    now.document.txiText = snapshot.document.txiText;
+    return savesTheSame(snapshot, now) ? replaceTpcTxi(file, this.document.txiText) : undefined;
+  }
+
   async getExportBuffer(resref?: string, ext?: string): Promise<Uint8Array> {
-    const normalizedExt = (this.forcedExportExt || ext || this.file?.ext || "tga").replace(".", "").toLowerCase();
+    const normalizedExt = (ext || this.file?.ext || "tga").replace(".", "").toLowerCase();
     const width = this.document.width;
     const height = this.document.height;
     const pixelData = new Uint8Array(this.composite);
@@ -668,6 +720,8 @@ export class TabImageViewerState extends TabState {
     }
 
     if (normalizedExt == "tpc") {
+      const kept = this.exportWithOpenedPixels();
+      if (kept) return kept;
       return buildTpcExportBuffer(pixelData, width, height, this.document.txiText, this.document.encode);
     }
 
@@ -678,6 +732,12 @@ export class TabImageViewerState extends TabState {
     return super.getExportBuffer(resref, ext);
   }
 
+}
+
+function unionRect(a: ImageRect, b: ImageRect): ImageRect {
+  const x = Math.min(a.x, b.x);
+  const y = Math.min(a.y, b.y);
+  return { x, y, w: Math.max(a.x + a.w, b.x + b.w) - x, h: Math.max(a.y + a.h, b.y + b.h) - y };
 }
 
 function rectFromPoints(x0: number, y0: number, x1: number, y1: number): ImageRect {

@@ -28,6 +28,18 @@ function eventPixel(e: React.PointerEvent<HTMLCanvasElement>, width: number, hei
   };
 }
 
+/** One channel of the picture as grey. */
+function drawChannel(ctx: CanvasRenderingContext2D, tab: TabImageViewerState, width: number, height: number): void {
+  const image = ctx.createImageData(width, height);
+  const src = tab.composite;
+  const channel = "rgba".indexOf(tab.viewChannel);
+  for (let i = 0; i < src.length; i += 4) {
+    image.data[i] = image.data[i + 1] = image.data[i + 2] = src[i + channel];
+    image.data[i + 3] = 255;
+  }
+  ctx.putImageData(image, 0, 0);
+}
+
 /** The document on a turning quad with the game's model material, so its TXI shows as in game. */
 function TexturePreview3D(props: { tab: TabImageViewerState; txi: string }) {
   const { tab, txi } = props;
@@ -62,7 +74,7 @@ function TexturePreview3D(props: { tab: TabImageViewerState; txi: string }) {
     };
   }, []);
 
-  useEffect(() => { showRef.current(); }, [tab.composite, tab.document.width, tab.document.height, txi]);
+  useEffect(() => { showRef.current(); }, [tab.compositeVersion, tab.document.width, tab.document.height, txi]);
 
   return <canvas ref={canvasRef} className="image-canvas-preview-3d" />;
 }
@@ -75,6 +87,9 @@ export function ImageCanvas(props: { tab: TabImageViewerState; txiPreview: strin
   const overlayRef = useRef<HTMLCanvasElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
 
+  /** The channel the canvas shows, once it shows anything. */
+  const drawnChannelRef = useRef<string | null>(null);
+
   const draw = useCallback(() => {
     const canvas = canvasRef.current;
     const overlay = overlayRef.current;
@@ -86,27 +101,22 @@ export function ImageCanvas(props: { tab: TabImageViewerState; txiPreview: strin
       canvas.height = height;
       overlay.width = width;
       overlay.height = height;
+      drawnChannelRef.current = null;
     }
     const ctx = canvas.getContext("2d");
     const octx = overlay.getContext("2d");
     if (!ctx || !octx) return;
-    const image = ctx.createImageData(width, height);
-    const src = tab.composite;
-    for (let i = 0; i < src.length; i += 4) {
-      let r = src[i];
-      let g = src[i + 1];
-      let b = src[i + 2];
-      let a = src[i + 3];
-      if (tab.viewChannel === "r") { g = r; b = r; a = 255; }
-      else if (tab.viewChannel === "g") { r = g; b = g; a = 255; }
-      else if (tab.viewChannel === "b") { r = b; g = b; a = 255; }
-      else if (tab.viewChannel === "a") { r = a; g = a; b = a; a = 255; }
-      image.data[i] = r;
-      image.data[i + 1] = g;
-      image.data[i + 2] = b;
-      image.data[i + 3] = a;
+    const undrawn = tab.takeUndrawn();
+    const all = undrawn === "all" || drawnChannelRef.current !== tab.viewChannel;
+    drawnChannelRef.current = tab.viewChannel;
+    if (tab.viewChannel === "rgba") {
+      const whole = new ImageData(tab.composite as Uint8ClampedArray<ArrayBuffer>, width, height);
+      if (all) ctx.putImageData(whole, 0, 0);
+      else if (undrawn) ctx.putImageData(whole, 0, 0, undrawn.x, undrawn.y, undrawn.w, undrawn.h);
+    } else if (all || undrawn) {
+      drawChannel(ctx, tab, width, height);
     }
-    ctx.putImageData(image, 0, 0);
+    if (undrawn && undrawn !== "all" && tab.dragKind === "stroke") return;
     octx.clearRect(0, 0, width, height);
     if (doc.selection) {
       const sel = octx.createImageData(width, height);
@@ -128,7 +138,7 @@ export function ImageCanvas(props: { tab: TabImageViewerState; txiPreview: strin
       octx.strokeRect(rect.x + 0.5, rect.y + 0.5, rect.w, rect.h);
       octx.setLineDash([]);
     }
-  }, [doc, tab.composite, tab.viewChannel, tab.liveRect, tab.dragKind, tab.canvasScale]);
+  }, [doc, tab.compositeVersion, tab.viewChannel, tab.liveRect, tab.dragKind, tab.canvasScale]);
 
   useEffect(() => { draw(); }, [draw]);
 
