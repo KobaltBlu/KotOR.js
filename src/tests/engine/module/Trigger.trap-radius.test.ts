@@ -1,9 +1,9 @@
 /**
- * Trap triggers go off within a 1 m sphere of their position in both games,
- * whatever their polygon. A placed mine's square is wound in order.
+ * Trap triggers go off within a sphere around their position, whatever their
+ * polygon. Its radius is the TrapRadius row of ranges.2da, 1.5 m in both games. A placed mine's square is wound in order.
  * @jest-environment node
  */
-import { describe, expect, it, jest } from '@jest/globals';
+import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 
 jest.mock('@engine/runtime/GameState', () => ({
   GameState: {
@@ -17,7 +17,8 @@ jest.mock('@engine/runtime/GameState', () => ({
 jest.mock('@engine/nwscript/NWScript', () => ({ NWScript: {} }));
 
 import { Vector3 } from '@math';
-import { Trigger, TRAP_TRIGGER_RADIUS } from '@engine/module/Trigger';
+import { GameState } from '@engine/runtime/GameState';
+import { Trigger, getTrapTriggerRadius } from '@engine/module/Trigger';
 import { ModuleTriggerType } from '@core/enums/module/ModuleTriggerType';
 import { containsXYPolygon } from '@engine/module/occupancy';
 import { applyTrapGroundGeometry } from '@engine/module/game-object/trapGroundGeometry';
@@ -32,28 +33,36 @@ function makeTrap(at: Vector3): Trigger {
   return trigger;
 }
 
+beforeEach(() => {
+  const ranges: any[] = [];
+  ranges[17] = { primaryRange: 1.5 };
+  (GameState.SWRuleSet as any).ranges = ranges;
+});
+
 describe('trap trigger radius', () => {
-  it('is 1 m', () => {
-    expect(TRAP_TRIGGER_RADIUS).toBe(1.0);
+  it('comes from ranges.2da, 1 m without the row', () => {
+    expect(getTrapTriggerRadius()).toBe(1.5);
+    (GameState.SWRuleSet as any).ranges = [];
+    expect(getTrapTriggerRadius()).toBe(1.0);
   });
 
-  it('contains points within 1 m of the trap position in any direction', () => {
+  it('contains points within 1.5 m of the trap position in any direction', () => {
     const trap = makeTrap(new Vector3(10, 20, 0));
-    expect(trap.containsPoint({ x: 10, y: 20.9, z: 0 })).toBe(true);
-    expect(trap.containsPoint({ x: 10, y: 19.1, z: 0 })).toBe(true);
-    expect(trap.containsPoint({ x: 10.7, y: 20.7, z: 0 })).toBe(true);
+    expect(trap.containsPoint({ x: 10, y: 21.4, z: 0 })).toBe(true);
+    expect(trap.containsPoint({ x: 10, y: 18.6, z: 0 })).toBe(true);
+    expect(trap.containsPoint({ x: 11, y: 21, z: 0 })).toBe(true);
   });
 
-  it('excludes points inside the square but more than 1 m away', () => {
+  it('excludes points inside the square but more than 1.5 m away', () => {
     const trap = makeTrap(new Vector3(10, 20, 0));
     expect(trap.containsPoint({ x: 11.5, y: 21.5, z: 0 })).toBe(false);
-    expect(trap.containsPoint({ x: 10, y: 21.2, z: 0 })).toBe(false);
+    expect(trap.containsPoint({ x: 10, y: 21.6, z: 0 })).toBe(false);
   });
 
   it('measures height too', () => {
     const trap = makeTrap(new Vector3(0, 0, 0));
-    expect(trap.containsPoint({ x: 0, y: 0, z: 0.5 })).toBe(true);
-    expect(trap.containsPoint({ x: 0, y: 0, z: 1.5 })).toBe(false);
+    expect(trap.containsPoint({ x: 0, y: 0, z: 1.4 })).toBe(true);
+    expect(trap.containsPoint({ x: 0, y: 0, z: 1.6 })).toBe(false);
   });
 
   it('leaves other triggers on the polygon test', () => {

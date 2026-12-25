@@ -76,7 +76,9 @@ describe('TriggerSerializer', () => {
     expect(trig.vertices[0].y).toBeCloseTo(1, 5);
     expect(trig.vertices[0].z).toBeCloseTo(2, 5);
     expect(trig.scriptResRefs[ScriptHook.TriggerOnEnter]).toBe('tr_enter');
-    expect(trig.trapDetectDC).toBe(12);
+    // A mine's DCs come from traps.2da, never from the template.
+    expect(trig.trapDetectDC).not.toBe(12);
+    expect(trig.trapDisarmDC).not.toBe(18);
     expect(trig.position.x).toBeCloseTo(1.5, 5);
   });
 
