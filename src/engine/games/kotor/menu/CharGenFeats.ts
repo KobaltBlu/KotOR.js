@@ -1,4 +1,5 @@
 import type { PadControlGlyph } from "@engine/gui/GameMenu";
+import type { PadDirection } from "@engine/gui/padNavigation";
 import { GameMenu } from "@engine/gui";
 import type { GUIListBox, GUILabel, GUIButton } from "@engine/gui";
 import type { GUIProtoItem } from "@engine/gui/GUIProtoItem";
@@ -54,6 +55,11 @@ export class CharGenFeats extends GameMenu {
   selectionsRemaining: number = 1;
   levelUpMode: boolean = false;
   levelUpAcceptCallback?: () => void;
+  /**
+   * KotOR adds or removes the highlighted feat with A (Enter) and accepts with
+   * X; TSL has them the other way round.
+   */
+  protected acceptsWithA: boolean = false;
 
   constructor(){
     super();
@@ -554,23 +560,47 @@ export class CharGenFeats extends GameMenu {
     this.BTN_RECOMMENDED?.click();
   }
 
-  /** Start accepts, like A on the accept button. */
-  triggerControllerStartPress() {
-    this.BTN_ACCEPT?.click();
+  triggerControllerAPress() {
+    this.pressControl(this.acceptsWithA ? this.BTN_ACCEPT : this.BTN_SELECT);
   }
 
-  /** X picks the highlighted feat. */
+  /** Start does the same as A. */
+  triggerControllerStartPress() {
+    this.triggerControllerAPress();
+  }
+
   triggerControllerXPress() {
-    this.BTN_SELECT?.click();
+    this.pressControl(this.acceptsWithA ? this.BTN_SELECT : this.BTN_ACCEPT);
+  }
+
+  /** The directions move the highlight through the chart. */
+  private moveInChart(dir: PadDirection) {
+    this.padNavigateChart(this.LB_FEATS, this.selectedFeat, dir, (feat) => this.selectFeat(feat));
+  }
+
+  triggerControllerDUpPress() {
+    this.moveInChart('up');
+  }
+
+  triggerControllerDDownPress() {
+    this.moveInChart('down');
+  }
+
+  triggerControllerDLeftPress() {
+    this.moveInChart('left');
+  }
+
+  triggerControllerDRightPress() {
+    this.moveInChart('right');
   }
 
 
   /** Pad button symbols drawn on this menu's controls. */
   getPadButtonGlyphs(): PadControlGlyph[] {
     const glyphs = super.getPadButtonGlyphs();
-    this.addPadGlyph(glyphs, 'x', this.BTN_SELECT);
+    this.addPadGlyph(glyphs, 'x', this.acceptsWithA ? this.BTN_SELECT : this.BTN_ACCEPT);
     this.addPadGlyph(glyphs, 'y', this.BTN_RECOMMENDED);
-    this.addPadGlyph(glyphs, 'start', this.BTN_ACCEPT);
+    this.addPadGlyph(glyphs, 'a', this.acceptsWithA ? this.BTN_ACCEPT : this.BTN_SELECT);
     return glyphs;
   }
 

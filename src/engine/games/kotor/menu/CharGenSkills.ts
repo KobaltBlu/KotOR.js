@@ -12,6 +12,7 @@ import {
   STRREF_CLASS_SKILL,
   STRREF_CROSS_CLASS_SKILL,
 } from "@engine/rules/skillPoints";
+import { formatTlkWithCustoms } from "@engine/world/tlkTokens";
 import { SkillType } from "@core/enums/nwscript/SkillType";
 import { applyLevelUpTitle } from "@engine/games/kotor/menu/levelUpTitle";
 import { guiTextPalette, rgbArgs, type GUIRGB } from "@engine/gui/guiTextPalette";
@@ -20,6 +21,14 @@ import { guiTextPalette, rgbArgs, type GUIRGB } from "@engine/gui/guiTextPalette
 const TLK_UNSPENT_SKILL_POINTS = 41815;
 /** "You do not have enough skill points to increase that skill." */
 const TLK_NOT_ENOUGH_SKILL_POINTS = 42464;
+/** "Class skills can have a maximum skill rank of <CUSTOM0> (current level + 3)." */
+const TLK_CLASS_SKILL_CAP = 42178;
+/** "Cross-class skills can have a maximum skill rank of <CUSTOM0> ((current level + 3) / 2)." */
+const TLK_CROSS_CLASS_SKILL_CAP = 42179;
+/** "Only the main character can pick the persuade skill." */
+const TLK_PERSUADE_MAIN_CHARACTER_ONLY = 42469;
+/** "Droids cannot allocate points to this skill." */
+const TLK_DROID_SKILL_BLOCKED = 42471;
 /** KotOR's dark blue for skills the character cannot train. */
 const K1_BLOCKED_SKILL: GUIRGB = Object.freeze({ r: 0, g: 0.33, b: 0.49 });
 
@@ -158,15 +167,6 @@ export class CharGenSkills extends GameMenu {
     }
   }
 
-  /** A skill this character can raise at all: trainable and below its rank cap. */
-  private canRaiseSkill(skillId: number, rank: number): boolean {
-    const creature = this.getCreature();
-    if(!creature) return false;
-    if(isSkillBlockedForCreature(creature, skillId)) return false;
-    if(getSkillPointCost(creature, skillId, true) <= 0) return false;
-    return rank < getMaxSkillRank(creature, skillId, this.skillLevel());
-  }
-
   private bindSkillControls() {
     const plusButtons = [
       this.COM_PLUS_BTN, this.DEM_PLUS_BTN, this.STE_PLUS_BTN, this.AWA_PLUS_BTN,
@@ -237,11 +237,25 @@ export class CharGenSkills extends GameMenu {
 
     const mgr = GameState.CharGenManager;
     const rank = mgr.getTempSkillRank(skillId);
-    if(!this.canRaiseSkill(skillId, rank)) return;
+    if(skillId === SkillType.PERSUADE && this.levelUpMode && (creature as { npcId?: number }).npcId >= 0){
+      this.manager.InGameConfirm.fromStringRef(TLK_PERSUADE_MAIN_CHARACTER_ONLY);
+      return;
+    }
+    if(isSkillBlockedForCreature(creature, skillId)){
+      this.manager.InGameConfirm.fromStringRef(TLK_DROID_SKILL_BLOCKED);
+      return;
+    }
 
     const cost = getSkillPointCost(creature, skillId, true);
+    if(cost <= 0) return;
     if(mgr.availSkillPoints < cost){
       this.manager.InGameConfirm.fromStringRef(TLK_NOT_ENOUGH_SKILL_POINTS);
+      return;
+    }
+    const cap = getMaxSkillRank(creature, skillId, this.skillLevel());
+    if(rank >= cap){
+      const strRef = isClassSkill(creature, skillId) ? TLK_CLASS_SKILL_CAP : TLK_CROSS_CLASS_SKILL_CAP;
+      this.manager.InGameConfirm.fromString(formatTlkWithCustoms(strRef, [String(cap)]));
       return;
     }
     mgr.setTempSkillRank(skillId, rank + 1);
@@ -439,11 +453,11 @@ export class CharGenSkills extends GameMenu {
     for(let i = 0; i < SkillType.MAX_SKILLS; i++){
       const rank = mgr.getTempSkillRank(i);
       const baseline = mgr.skillRankBaseline[i] | 0;
-      // Plus stays usable while the skill is below its cap, even with no
-      // points left; pressing it then explains why nothing happens.
+      // Plus stays usable while the skill is below its cap, even with no points
+      // left or a skill the character can't train; pressing it then says why.
       plusButtons[i]?.show();
       minusButtons[i]?.show();
-      if(plusButtons[i]) plusButtons[i].disableSelection = !this.canRaiseSkill(i, rank);
+      if(plusButtons[i]) plusButtons[i].disableSelection = rank >= getMaxSkillRank(creature, i, this.skillLevel());
       if(minusButtons[i]) minusButtons[i].disableSelection = !canDecreaseSkillRank(rank, baseline);
     }
     this.colourSkillRows();
@@ -462,17 +476,45 @@ export class CharGenSkills extends GameMenu {
     this.BTN_RECOMMENDED?.click();
   }
 
-  /** Start accepts, like A on the accept button. */
-  triggerControllerStartPress() {
-    this.BTN_ACCEPT?.click();
+  /** A and Start accept. */
+  triggerControllerAPress() {
+    this.pressControl(this.BTN_ACCEPT);
   }
 
+  triggerControllerStartPress() {
+    this.triggerControllerAPress();
+  }
+
+  /** Up and down go from rank to rank; left and right lower and raise the picked skill. */
+  triggerControllerDUpPress() {
+    this.focusPickedRank();
+    super.triggerControllerDUpPress();
+  }
+
+  triggerControllerDDownPress() {
+    this.focusPickedRank();
+    super.triggerControllerDDownPress();
+  }
+
+  triggerControllerDLeftPress() {
+    GameState.guiAudioEmitter?.playSoundFireAndForget?.('gui_scroll');
+    this.tryDecreaseSkill(this.selectedSkillIndex);
+  }
+
+  triggerControllerDRightPress() {
+    GameState.guiAudioEmitter?.playSoundFireAndForget?.('gui_scroll');
+    this.tryIncreaseSkill(this.selectedSkillIndex);
+  }
+
+  private focusPickedRank() {
+    this.setActiveControl(this.skillRows()[this.selectedSkillIndex]?.[1], false);
+  }
 
   /** Pad button symbols drawn on this menu's controls. */
   getPadButtonGlyphs(): PadControlGlyph[] {
     const glyphs = super.getPadButtonGlyphs();
     this.addPadGlyph(glyphs, 'y', this.BTN_RECOMMENDED);
-    this.addPadGlyph(glyphs, 'start', this.BTN_ACCEPT);
+    this.addPadGlyph(glyphs, 'a', this.BTN_ACCEPT);
     return glyphs;
   }
 

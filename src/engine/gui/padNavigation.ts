@@ -118,3 +118,30 @@ export function trapPadDirection(open: boolean, index: number, count: number, di
     default: return { index, consumed: true };
   }
 }
+
+/** A spot in a feat or power chart: a row and the step along it. */
+export interface ChartPlace {
+  row: number;
+  tier: number;
+}
+
+const CHART_TIERS = 3;
+
+/**
+ * Next spot in a chart of rows with up to three steps each. Left and right stay
+ * on the row and only reach steps it has; up and down wrap round, and land on
+ * the furthest step the new row has when it is shorter.
+ */
+export function stepChart(rows: readonly (readonly unknown[])[], at: ChartPlace, dir: PadDirection): ChartPlace {
+  if(!rows.length) return at;
+  if(dir === 'right'){
+    const tier = at.tier + 1;
+    return tier < CHART_TIERS && rows[at.row]?.[tier] ? { row: at.row, tier } : at;
+  }
+  let row = at.row;
+  let tier = at.tier;
+  if(dir === 'left') tier--;
+  else row = (row + (dir === 'up' ? -1 : 1) + rows.length) % rows.length;
+  while(tier >= 0 && !rows[row]?.[tier]) tier--;
+  return tier >= 0 ? { row, tier } : at;
+}

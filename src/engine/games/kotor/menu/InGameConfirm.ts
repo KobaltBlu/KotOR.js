@@ -81,10 +81,27 @@ export class InGameConfirm extends GameMenu {
     return this.BTN_CANCEL?.isVisible() ? this.BTN_CANCEL : this.BTN_OK;
   }
 
+  /** What had the keyboard when the box opened (a name being typed, say). */
+  private focusUnderBox: typeof GameState.MenuManager.activeGUIElement;
+
   show() {
     super.show();
     this.recalculatePosition();
     this.LB_MESSAGE.updateList();
+    if(this.manager.activeGUIElement?.menu !== this){
+      this.focusUnderBox = this.manager.activeGUIElement;
+    }
+    // The box opens on OK, so Enter answers it.
+    this.setActiveControl(undefined);
+    this.setActiveControl(this.showOk ? this.BTN_OK : this.BTN_CANCEL, false);
+  }
+
+  hide() {
+    super.hide();
+    if(this.manager.activeGUIElement?.menu === this){
+      this.manager.activeGUIElement = this.focusUnderBox;
+    }
+    this.focusUnderBox = undefined;
   }
 
   update(delta: number = 0) {

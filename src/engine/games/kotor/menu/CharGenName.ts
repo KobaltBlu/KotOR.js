@@ -84,6 +84,11 @@ export class CharGenName extends GameMenu {
     this.close();
   }
 
+  /** Enter is handled by the name box, wherever the focus is. */
+  ownsMenuKey(e: KeyboardEvent): boolean {
+    return e.key === 'Enter';
+  }
+
   show() {
     super.show();
     this.NAME_BOX_EDIT.setText(GameState.CharGenManager.selectedCreature.getName());
