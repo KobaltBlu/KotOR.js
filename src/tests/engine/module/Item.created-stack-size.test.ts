@@ -43,6 +43,18 @@ describe("Item created with a stack size", () => {
 });
 
 describe("CreateItemOnObject", () => {
+  it("hands the script the item itself, so it can be equipped", () => {
+    const { NWScriptDefK1 } = jest.requireActual<typeof import("@engine/nwscript/NWScriptDefK1")>("@engine/nwscript/NWScriptDefK1");
+    const { ResourceLoader } = jest.requireActual<typeof import("@core/loaders/ResourceLoader")>("@core/loaders/ResourceLoader");
+    const { GameState } = jest.requireMock<{ GameState: Record<string, unknown> }>("@engine/runtime/GameState");
+    jest.spyOn(ResourceLoader, "loadCachedResource").mockReturnValue(brokenItemTemplate().getExportBuffer());
+    Object.assign(GameState, { Module: { Area: { Item } }, PartyManager: { party: [] } });
+    const bag: Item[] = [];
+    const created = NWScriptDefK1.Actions[31].action.call({} as never, ["brokenitem", { addItem: (item: Item) => bag.push(item) }, 1]);
+    expect(created).toBeInstanceOf(Item);
+    expect(bag).toEqual([created]);
+  });
+
   it("loads the new item before giving it its stack size", () => {
     const fs = jest.requireActual<typeof import("fs")>("fs");
     const path = jest.requireActual<typeof import("path")>("path");

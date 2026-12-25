@@ -600,7 +600,7 @@ NWScriptDefK1.Actions = {
     type: NWScriptDataType.OBJECT,
     args: [NWScriptDataType.STRING, NWScriptDataType.OBJECT, NWScriptDataType.INTEGER],
     defaults: [null, 0, 1],
-    action: async function(this: NWScriptInstance, args: [string, GameObject, number, number?]){
+    action: function(this: NWScriptInstance, args: [string, GameObject, number, number?]){
       const buffer = ResourceLoader.loadCachedResource(ResourceTypes['uti'], args[0]);
       if(buffer){
         const item = new GameState.Module.Area.Item(new GFFObject(buffer));
