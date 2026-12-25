@@ -406,13 +406,9 @@ export class ForgeState {
               // Changes that were turned down don't come back with the tab.
               .filter((t) => !others.some(isOf(t)) || EditorFile.dropStoredEdits(t.file));
             if(shouldRestoreOpenTabs(session.restoreOpenTabs, tabStates)){
-              let sideTab: ReturnType<typeof ForgeState.tabManager.restoreTabState>;
-              for(let i = 0; i < tabStates.length; i++){
-                const tabState = tabStates[i];
-                const tab = this.tabManager.restoreTabState(tabState);
-                if(tabState.side) sideTab = tab;
-              }
-              if(sideTab) ForgeState.tabManager.splitWith(sideTab);
+              const needsGame = (t: TabStoreState) => !ForgeState.hasGameData && !!t.file?.useGameFileSystem;
+              ForgeState.#tabsAwaitingGame = tabStates.filter(needsGame);
+              ForgeState.#reopenTabs(tabStates.filter((t) => !needsGame(t)));
             }
             ForgeState.reopenCopies(restored);
             if(!ForgeState.tabManager.tabs.length){
@@ -499,6 +495,8 @@ export class ForgeState {
         MenuTopState.rebuild();
         ForgeInitializer.StartStreamAudioIndexing();
         ForgeInitializer.ScheduleDeferredData();
+        ForgeState.#reopenTabs(ForgeState.#tabsAwaitingGame.splice(0));
+        if(ForgeState.#tabsRestored) ForgeState.saveOpenTabsState();
       }
       return !!loaded;
     }catch(e){
@@ -964,13 +962,28 @@ export class ForgeState {
   /** Until then the remembered tabs are not on screen yet, so what is there must not replace them. */
   static #tabsRestored = false;
 
+  /**
+   * Remembered tabs of game files, while the game folder is not connected (a
+   * browser asks for it again after a restart). They open once it is.
+   */
+  static #tabsAwaitingGame: TabStoreState[] = [];
+
+  static #reopenTabs(states: TabStoreState[]): void{
+    let sideTab: ReturnType<typeof ForgeState.tabManager.restoreTabState>;
+    for(const state of states){
+      const tab = ForgeState.tabManager.restoreTabState(state);
+      if(state.side) sideTab = tab;
+    }
+    if(sideTab) ForgeState.tabManager.splitWith(sideTab);
+  }
+
   static saveOpenTabsState(){
     if(!ForgeState.#tabsRestored) return;
     try{
       const states: TabStoreState[] = ForgeState.tabManager.tabs
         // Module editor is recreated with the project; do not persist it across reloads.
         .filter((state) => state.type !== 'TabModuleEditorState')
-        .map( (state) => {
+        .map( (state): TabStoreState => {
         const f = state.file as EditorFile;
         return {
           type: state.type,
@@ -978,7 +991,7 @@ export class ForgeState {
           side: state === ForgeState.tabManager.sideTab || undefined,
           copy: ForgeState.recovery.idOf(state),
         };
-      });
+      }).concat(ForgeState.#tabsAwaitingGame);
       KotOR.ConfigClient.options.open_tabs = withEntriesOfGame(KotOR.ConfigClient.options.open_tabs, states, KotOR.ApplicationProfile.GameKey);
       ForgeState.saveState();
     }catch(e){

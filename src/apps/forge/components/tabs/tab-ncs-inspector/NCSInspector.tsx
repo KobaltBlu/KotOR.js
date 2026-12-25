@@ -441,7 +441,7 @@ export const NCSInspector: React.FC<NCSInspectorProps> = ({
                   type="button"
                   // One stop for Tab; the arrow keys go from row to row.
                   tabIndex={instruction.index === selectedIndex ? 0 : -1}
-                  title={instruction.jumpTarget != null ? `Enter goes to ${padHex(instruction.jumpTarget, 8)}` : undefined}
+                  title={instruction.jumpTarget != null ? "Enter follows the jump" : undefined}
                   ref={(el) => {
                     if (el) rowRefs.current.set(instruction.index, el);
                     else rowRefs.current.delete(instruction.index);
