@@ -1,6 +1,6 @@
 import React from "react";
 import { DEFAULT_HISTORY_LABEL } from "@apps/forge/helpers/historyLabels";
-import { EditorFile, EditorFileEventListenerTypes } from "@apps/forge/EditorFile";
+import { EditorFile, EditorFileReadResponse, EditorFileEventListenerTypes } from "@apps/forge/EditorFile";
 import BaseTabStateOptions from "@apps/forge/interfaces/BaseTabStateOptions";
 import { EditorTabManager } from "@apps/forge/managers/EditorTabManager";
 import { ForgeState } from "@apps/forge/states/ForgeState";
@@ -403,6 +403,28 @@ export class TabState extends EventListenerModel {
 
   async getExportBuffer(resref?: string, ext?: string): Promise<Uint8Array> {
     return this.file.buffer ? this.file.buffer : new Uint8Array(0);
+  }
+
+  /**
+   * Read the file this editor opens. If it can't be read, or needs to be a GFF
+   * and is damaged, the user is told and the tab closes: shown empty, one save
+   * would wipe the file.
+   */
+  protected async readEditorFile(file: EditorFile, format?: 'gff'): Promise<EditorFileReadResponse> {
+    try{
+      const response = await file.readFile();
+      if(format === 'gff' && response.buffer?.length){
+        const { error } = new KotOR.GFFObject(response.buffer);
+        if(error) throw error;
+      }
+      return response;
+    }catch(e: any){
+      console.error('TabState.readEditorFile', e);
+      window.alert(`${file.getFilename()} could not be opened. ${e?.message || e}`);
+      if(this.#tabManager) this.remove({ skipUnsavedConfirm: true });
+      // The tab is gone, so whatever was waiting to show the file never runs.
+      return new Promise<EditorFileReadResponse>(() => {});
+    }
   }
 
   /** The files saving this tab would write, by extension, without writing them. */

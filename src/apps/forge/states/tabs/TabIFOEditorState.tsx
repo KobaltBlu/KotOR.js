@@ -77,7 +77,7 @@ export class TabIFOEditorState extends TabState {
     }
     this.file = file;
     this.tabName = file.getFilename();
-    const response = await file.readFile();
+    const response = await this.readEditorFile(file, 'gff');
     this.gff = new KotOR.GFFObject(response.buffer || new Uint8Array());
     if (!String(this.gff.FileType || "").trim()) {
       this.gff.FileType = "IFO ";

@@ -87,7 +87,7 @@ export class TabSSFEditorState extends TabState {
         if (this.file != file) this.file = file;
         this.tabName = this.file.getFilename();
 
-        file.readFile().then((response) => {
+        this.readEditorFile(file).then((response) => {
           this.ssfObject = new KotOR.SSFObject(response.buffer);
           this.clearUndoHistory();
           this.processEventListener("onEditorFileLoad", [this]);

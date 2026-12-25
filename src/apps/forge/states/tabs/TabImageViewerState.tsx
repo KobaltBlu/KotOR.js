@@ -289,7 +289,7 @@ export class TabImageViewerState extends TabState {
           resolve(this.image as ForgeRasterImage);
           return;
         }
-        file.readFile().then(async (response) => {
+        this.readEditorFile(file).then(async (response) => {
           try {
             const ext = (file?.ext || "").toLowerCase();
             if (ext === "tga") {

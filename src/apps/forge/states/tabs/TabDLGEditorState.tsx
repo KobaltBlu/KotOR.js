@@ -83,7 +83,7 @@ export class TabDLGEditorState extends TabState {
           resolve(this.dlg);
           return;
         }
-        file.readFile().then((response) => {
+        this.readEditorFile(file, 'gff').then((response) => {
           this.dlg = ForgeDLG.fromBuffer(response.buffer);
           this.refreshTexts();
           this.selectedId = this.dlg.startingLinks[0]?.targetId || this.dlg.entries[0]?.id;

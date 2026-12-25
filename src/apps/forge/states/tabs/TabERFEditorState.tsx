@@ -114,7 +114,7 @@ export class TabERFEditorState extends TabState {
       return this.erf;
     }
 
-    const response = await file.readFile();
+    const response = await this.readEditorFile(file);
     this.erf = new KotOR.ERFObject(response.buffer);
     await this.erf.load();
     this.root = await this.buildFileBrowser(this.erf);

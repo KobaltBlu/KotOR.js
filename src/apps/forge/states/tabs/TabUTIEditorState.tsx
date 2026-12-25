@@ -70,7 +70,7 @@ export class TabUTIEditorState extends TabState {
         this.file.isBlueprint = true;
         this.tabName = this.file.getFilename();
   
-        file.readFile().then( async (response) => {
+        this.readEditorFile(file, 'gff').then( async (response) => {
           this.item = new ForgeItem(response.buffer, file.resref);
           await this.attachPreview();
           this.clearUndoHistory();

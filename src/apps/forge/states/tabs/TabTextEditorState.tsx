@@ -312,7 +312,7 @@ export class TabTextEditorState extends TabState {
         if(this.file != file) this.file = file;
 
         if((file.ext || '').toLowerCase() === 'ncs'){
-          file.readFile().then( (response) => {
+          this.readEditorFile(file).then( (response) => {
             const bytes = response.buffer;
             // Own copy so later edits / tooling do not mutate the file buffer backing store.
             this.ncs = new Uint8Array(bytes);
@@ -324,7 +324,7 @@ export class TabTextEditorState extends TabState {
             resolve();
           });
         }else{
-          file.readFile().then( (response) => {
+          this.readEditorFile(file).then( (response) => {
             let decoder = new TextDecoder('utf8');
             this.code = decoder.decode(response.buffer);
             this.triggerLinterTimeout();

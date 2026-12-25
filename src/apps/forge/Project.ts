@@ -367,6 +367,7 @@ export class Project {
     }
 
     const ifo = new KotOR.GFFObject(this.module_ifo.buffer);
+    if(ifo.error){ throw new Error(`module.ifo: ${ifo.error.message}`); }
     if(!ifo.RootNode.hasField('Mod_Area_list')){
       return false;
     }

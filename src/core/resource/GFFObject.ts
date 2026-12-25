@@ -60,6 +60,13 @@ export class GFFObject {
   tmpFieldsArray: any[];
   exportedStructs: GFFStruct[];
   exportedFields: GFFField[];
+  /**
+   * Why the file could not be read, when it is damaged. The object is then
+   * empty; an editor must not save it over the file it came from.
+   */
+  error?: Error;
+  /** Structs built so far, to stop a damaged file whose structs hold each other. */
+  private builtStructs: number = 0;
 
   constructor(file?: string|Uint8Array, onComplete?: GFFObjectOnCompleteCallback, onError?: Function){
 
@@ -278,6 +285,9 @@ export class GFFObject {
     // A zero-length buffer is truthy, so callers used to reach buildStruct
     // with StructCount 0 and tmpStructArray[0] undefined.
     if(!(binary instanceof Uint8Array) || binary.length < GFFObject.HEADER_SIZE){
+      if(binary instanceof Uint8Array && binary.length){
+        this.error = new Error('The file is too short to be a GFF file.');
+      }
       if(typeof onComplete === 'function'){
         onComplete(this, this.RootNode);
       }
@@ -304,6 +314,19 @@ export class GFFObject {
     this.tmpStructArray = [];
     this.tmpLabelArray = [];
     this.tmpFieldsArray = [];
+
+    this.builtStructs = 0;
+    this.error = undefined;
+    try{
+      this.requireInside('structs', this.StructOffset, this.StructCount, 12);
+      this.requireInside('fields', this.FieldOffset, this.FieldCount, 12);
+      this.requireInside('labels', this.LabelOffset, this.LabelCount, 16);
+    }catch(e: any){
+      // The counts size the tables below, so a wrong one could use up all memory.
+      this.error = e;
+      this.StructCount = this.FieldCount = this.LabelCount = 0;
+      console.error('GFFObject.parse', e);
+    }
 
     //Start Structs
     this.reader.seek(this.StructOffset);
@@ -339,7 +362,8 @@ export class GFFObject {
       if(this.StructCount >= 1 && this.tmpStructArray[0]){
         this.RootNode = this.buildStruct(this.tmpStructArray[0]);
       }
-    }catch(e){
+    }catch(e: any){
+      this.error = e;
       console.error(e);
     }
 
@@ -369,7 +393,17 @@ export class GFFObject {
     return JSON.stringify(this.toJSON(), null, space);
   }
 
+  /** Throws when a table of `count` entries at `offset` runs past the end of the file. */
+  private requireInside(what: string, offset: number, count: number, size: number): void {
+    if(count > 0 && (count * size > this.reader.length() || offset + count * size > this.reader.length())){
+      throw new Error(`The file is damaged: its ${what} run past the end of the file.`);
+    }
+  }
+
   buildStruct(struct: any): GFFStruct {
+    if(!struct || ++this.builtStructs > this.StructCount){
+      throw new Error('The file is damaged: a struct is missing or used more than once.');
+    }
     let strt = new GFFStruct();
 
     strt.setType(struct.Type);
@@ -379,6 +413,7 @@ export class GFFObject {
     }
     else if(struct.FieldCount != 0){
       let originalPos = this.reader.tell();
+      this.requireInside('field indices', this.FieldIndicesOffset + struct.DataOrDataOffset, struct.FieldCount, 4);
       this.reader.seek(this.FieldIndicesOffset + struct.DataOrDataOffset);
       for (let i = 0; i < struct.FieldCount; i++){
         let index = this.reader.readInt32();
@@ -391,6 +426,9 @@ export class GFFObject {
   }
 
   buildField(f: any): GFFField {
+    if(!f){
+      throw new Error('The file is damaged: a field is missing.');
+    }
     let field = new GFFField(f.Type, this.tmpLabelArray[f.Label]);
 
     let data = f.Data;
@@ -448,6 +486,7 @@ export class GFFObject {
         if (offset != 0xFFFFFFFF){
           this.reader.seek(this.ListIndicesOffset + offset);
           let ListSize = this.reader.readUInt32();//The first 4 bytes indicate the size of the array
+          this.requireInside('lists', this.reader.tell(), ListSize, 4);
           let arr: GFFStruct[] = [];
           for (let i = 0; i < ListSize; i++){
             arr[i] = this.buildStruct(this.tmpStructArray[this.reader.readInt32()]);
@@ -537,6 +576,7 @@ export class GFFObject {
     let length = this.reader.readInt32();// Get the length of the string
     data.setRESREF(this.reader.readInt32());
     let stringCount = this.reader.readInt32()
+    this.requireInside('strings', this.reader.tell(), stringCount, 8);
 
     for (let i = 0; i < stringCount; i++) {
       let stringID = this.reader.readInt32();

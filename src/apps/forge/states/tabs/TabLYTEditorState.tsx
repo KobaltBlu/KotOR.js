@@ -155,7 +155,7 @@ export class TabLYTEditorState extends TabState {
         if (this.file !== file) this.file = file;
         this.tabName = this.file.getFilename();
 
-        file.readFile().then(async (response) => {
+        this.readEditorFile(file).then(async (response) => {
           const decoder = new TextDecoder('utf8');
           this.code = decoder.decode(response.buffer);
           this.lyt = new KotOR.LYTObject(response.buffer);

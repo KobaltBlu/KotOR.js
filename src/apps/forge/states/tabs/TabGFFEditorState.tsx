@@ -153,7 +153,7 @@ export class TabGFFEditorState extends TabState {
         }
         this.saveTypes = gffSaveTypesForExt(ext);
 
-        file.readFile().then( (response) => {
+        this.readEditorFile(file, 'gff').then( (response) => {
           const emptyNew = !(response.buffer instanceof Uint8Array && response.buffer.length)
             && !file.path
             && !file.archive_path;

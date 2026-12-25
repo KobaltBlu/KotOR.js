@@ -157,7 +157,7 @@ export class TabPTHEditorState extends TabState {
         this.file.isBlueprint = true;
         this.tabName = this.file.getFilename();
 
-        file.readFile().then( async (response) => {
+        this.readEditorFile(file, 'gff').then( async (response) => {
           this.blueprint = new KotOR.GFFObject(response.buffer);
           this.setPropsFromBlueprint();
           this.roomsLoaded = false;

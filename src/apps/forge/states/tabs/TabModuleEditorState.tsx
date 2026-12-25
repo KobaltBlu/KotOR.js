@@ -4764,6 +4764,14 @@ export class TabModuleEditorState extends TabState {
     }
     const git = new KotOR.GFFObject(gitFile.buffer);
 
+    // Shown empty, the area would be saved over the damaged file.
+    const damaged = ([[project.module_ifo, ifo], [project.module_are, are], [project.module_git, git]] as const)
+      .find(([, gff]) => gff.error);
+    if(damaged){
+      window.alert(`The module could not be opened. ${damaged[0]?.getFilename()}: ${damaged[1].error?.message}`);
+      return undefined;
+    }
+
     /**
      * Create the area
      */

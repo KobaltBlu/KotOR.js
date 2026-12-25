@@ -635,7 +635,7 @@ export class TabGUIEditorState extends TabState {
         if (this.file != file) this.file = file;
         this.tabName = this.file.getFilename();
 
-        file.readFile().then(async (response) => {
+        this.readEditorFile(file, 'gff').then(async (response) => {
           this.clearUndoHistory();
           this.gff = new KotOR.GFFObject(response.buffer);
           if (!String(this.gff.FileType || "").trim()) {

@@ -871,7 +871,7 @@ export class TabModelViewerState extends TabState {
         if(this.file != file) this.file = file;
         this.tabName = this.file.getFilename();
 
-        file.readFile().then( (response) => {
+        this.readEditorFile(file).then( (response) => {
           if(!isNonEmptyEditorBuffer(response?.buffer)){
             console.warn('TabModelViewerState: empty MDL buffer', this.file?.getFilename());
             this.processEventListener('onEditorFileLoad', [this]);
