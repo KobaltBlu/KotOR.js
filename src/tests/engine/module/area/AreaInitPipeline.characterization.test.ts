@@ -73,7 +73,7 @@ describe("Area init pipeline characterization", () => {
   });
 
   test.each([
-    ["creatures", "runSpawnScripts"],
+    ["creatures", "!(area.creatures[i].spawnScriptFired ?? !runSpawnScripts)"],
     ["items", "false"],
     ["doors", "runSpawnScripts"],
     ["triggers", "runSpawnScripts"],
@@ -98,7 +98,7 @@ describe("Area init pipeline characterization", () => {
   test("party receives the explicit second spawn pass after area creatures", () => {
     expectInOrder(initAreaObjects, [
       "area.creatures.length",
-      "area.creatures[i].onSpawn(runSpawnScripts)",
+      "area.creatures[i].onSpawn(!(area.creatures[i].spawnScriptFired ?? !runSpawnScripts))",
       "party.length",
       "party[i].onSpawn(runSpawnScripts)",
     ]);
