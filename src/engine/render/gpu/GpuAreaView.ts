@@ -72,7 +72,7 @@ import { buildShoreMap, type ShoreMap } from "@engine/render/gpu/GpuWaterShore";
 import { enhancedWaterActive, setEnhancedWater, setWaterFoam, setWaterRefraction } from "@engine/render/gpu/gpuWater";
 import { gpuDebugFlag, gpuDebugFlags } from "@engine/render/gpu/gpuDebugFlags";
 import { formatDeviceLossReport, recentPipelineUses, retryWithBackoff, type DeviceLossState } from "@engine/render/gpu/deviceLoss";
-import { animatedRoomLights, animatedRoomNodes, roomHasEmitters, roomHasReferences } from "@engine/render/gpu/gpuRoomAnimation";
+import { animatedRoomLights, animatedRoomNodes, roomObjectNodes, roomHasEmitters, roomHasReferences } from "@engine/render/gpu/gpuRoomAnimation";
 import { GpuDebugLines } from "@engine/render/gpu/GpuDebugLines";
 import { GpuMarkers } from "@engine/render/gpu/GpuMarkers";
 import { debugSolidMarkers, isDebugSolid } from "@engine/render/gpu/gpuDebugSolids";
@@ -135,6 +135,12 @@ export interface AreaViewCpuTimes {
   planar: number;
   render: number;
   probes: number;
+}
+
+/** The parts of a room that are lit together as one object, and the fades of its lights. */
+interface RoomObject {
+  meshes: Mesh[];
+  fades: ObjectLightFades;
 }
 
 /**
@@ -334,6 +340,8 @@ export class GpuAreaView {
   private readonly particleChunks = new Map<string, Promise<ParticleChunk | null>>();
   /** Each room's live model (loop clips, dangly meshes, emitters), when it has moving parts. */
   private readonly roomAnimators = new Map<string, GpuOdysseyModel>();
+  /** Each room's still parts that are lit as an object in it, by room name. */
+  private readonly roomObjects = new Map<string, RoomObject>();
   /** Each room animator's out-of-view culling, built on its first posed frame. */
   private readonly animatorCulling = new WeakMap<GpuOdysseyModel, AnimatorPathCulling>();
   private readonly animatorsPosed = new WeakSet<GpuOdysseyModel>();
@@ -1223,6 +1231,7 @@ export class GpuAreaView {
       model.releaseMaterials();
     }
     this.roomAnimators.clear();
+    this.roomObjects.clear();
     for (const grass of this.grass.values()) {
       this.scene.remove(grass.group);
       grass.dispose();
@@ -1271,6 +1280,7 @@ export class GpuAreaView {
       const name = room.roomName;
       if (!name) continue;
       if (room.model?.visible) visible.add(name);
+      for (const mesh of this.roomObjects.get(name)?.meshes ?? []) mesh.visible = !!room.model?.visible;
       if (this.rooms.has(name) || this.building.has(name)) continue;
       const source = room.model?.sourceModel;
       if (!source) continue;
@@ -1283,20 +1293,24 @@ export class GpuAreaView {
     const source = room.model.sourceModel;
     const animated = animatedRoomNodes(source);
     const exclude = (node: OdysseyModelNode): boolean => animated.has((node.name ?? '').toLowerCase());
-    const group = await buildGpuModel(source, { textures: this.textures, static: true, bundleGroup: name, receiveShadow: true, exclude, roomLighting: true, origin: room.position });
+    const roomObjects = roomObjectNodes(source, name);
+    const group = await buildGpuModel(source, { textures: this.textures, static: true, bundleGroup: name, receiveShadow: true, exclude, roomLighting: true, roomObjects, origin: room.position });
     if (this.disposed || this.area !== GameState.module?.area) return;
     group.name = name;
     group.position.copy(room.position);
     this.scene.add(group);
     group.updateMatrixWorld(true);
     this.rooms.set(name, group);
+    const meshes: Mesh[] = [];
+    group.traverse((node) => { const mesh = node as Mesh; if (mesh.isMesh && !mesh.static) meshes.push(mesh); });
+    if (roomObjects.size) this.roomObjects.set(name, { meshes, fades: new Map() });
     const linked = () => room.linkedRoomsArray.map((linked) => linked.roomName);
     this.probes.addRoom(name, group, linked, () => roomFloor(room));
     this.planar.addRoom(name, group, linked);
     this.waterSurfaces.addRoom(group);
     this.waterUnderlays.addRoom(group);
     this.roomLights.set(name, collectStaticModelLights(room.model.sourceModel, room.position));
-    await this.buildRoomAnimator(room, name, source, animated);
+    await this.buildRoomAnimator(room, name, source, animated, roomObjects);
     // Lights the room's loops drive shine as they are now, not as at rest.
     const live = this.roomAnimators.get(name);
     const driven = animatedRoomLights(source, animated);
@@ -1328,9 +1342,9 @@ export class GpuAreaView {
    * (and dangly ones), with every emitter. The static bundle has the rest;
    * the live model's copies of those stay hidden.
    */
-  private async buildRoomAnimator(room: AreaRoom, name: string, source: OdysseyModel, animated: ReadonlySet<string>): Promise<void> {
+  private async buildRoomAnimator(room: AreaRoom, name: string, source: OdysseyModel, animated: ReadonlySet<string>, roomObjects: ReadonlySet<OdysseyModelNode>): Promise<void> {
     if (!animated.size && !roomHasEmitters(source) && !roomHasReferences(source)) return;
-    const model = await GpuOdysseyModel.create(source, this.textures, { static: true, receiveShadow: true, roomLighting: true, particles: this.particles });
+    const model = await GpuOdysseyModel.create(source, this.textures, { static: true, receiveShadow: true, roomLighting: true, roomObjects, particles: this.particles });
     if (this.disposed || this.area !== GameState.module?.area) {
       model.disposeEmitters();
       return;
@@ -1595,6 +1609,14 @@ export class GpuAreaView {
     for (const [object, model] of this.objects) {
       const room = (object as GameObject & { room?: AreaRoom }).room ?? null;
       this.lightModel(model, objectLightPosition(object, model, at), room, perObject);
+    }
+    for (const room of rooms) {
+      const object = room.roomName ? this.roomObjects.get(room.roomName) : undefined;
+      if (!object || !room.model?.visible) continue;
+      const indices = fadeObjectLights(buffer, this.lightsReaching(room), at.copy(room.position), object.fades, this.worldDelta, [], perObject);
+      const lights = indices.length ? indices : null;
+      for (const mesh of object.meshes) mesh.lights = lights;
+      for (const mesh of this.roomAnimators.get(room.roomName)?.meshes ?? []) mesh.lights = lights;
     }
     for (const model of this.looseModels) {
       if (this.overlaid.has(model)) continue;

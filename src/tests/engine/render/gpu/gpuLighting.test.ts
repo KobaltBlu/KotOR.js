@@ -7,13 +7,13 @@
  */
 import { describe, expect, it } from "@jest/globals";
 import { Quaternion, Vector3 } from "@math";
-import { LIGHT_FLOATS, LightBuffer, createShaderComposer, reflectBindings, reflectVertexInputs } from "@gpu";
+import { LIGHT_FLOATS, LightBuffer, createShaderComposer, reflectBindings, reflectVertexInputs, type Mesh } from "@gpu";
 import { BoundControllerKind } from "@engine/odyssey/BoundControllerKind";
 import { OdysseyModelControllerType } from "@core/enums/odyssey/OdysseyModelControllerType";
 import { OdysseyModelMDXFlag } from "@core/enums/odyssey/OdysseyModelMDXFlag";
 import { OdysseyModelNodeType } from "@core/enums/odyssey/OdysseyModelNodeType";
 import type { OdysseyModel } from "@engine/odyssey/OdysseyModel";
-import { createOdysseyMaterial, isOdysseyMeshLit } from "@engine/render/gpu/GpuModelBuilder";
+import { buildGpuModel, createOdysseyMaterial, isOdysseyMeshLit } from "@engine/render/gpu/GpuModelBuilder";
 import { GpuOdysseyLight, GpuOdysseyModel } from "@engine/render/gpu/GpuOdysseyModel";
 import { AreaSunLight, collectStaticModelLights, fadeObjectLights, selectObjectLights, stageLights, type ObjectLightFades } from "@engine/render/gpu/GpuSceneLights";
 import { GpuLightPool } from "@engine/render/gpu/GpuLightPool";
@@ -155,6 +155,32 @@ describe("lit MDL meshes", () => {
     expect(material.defines.USE_LIGHTING).toBe(true);
     expect(Array.from(material.params.slice(3, 6)).map((v) => +v.toFixed(5))).toEqual([0.1, 0.2, 0.3]);
     expect(createOdysseyMaterial(meshNode(), textures, []).defines.USE_LIGHTING).toBeUndefined();
+  });
+
+  it("lights what stands in a room as an object, and the walls around it as a room", async () => {
+    const wall = meshNode({ name: "wall" }), palm = meshNode({ name: "palm" });
+    const rootNode = { ...meshNode({ name: "m41ad_03b", children: [wall, palm] }), nodeType: OdysseyModelNodeType.Header };
+    const model = { rootNode, names: ["m41ad_03b"], animations: [] as unknown[], geometryHeader: { modelName: "m41ad_03b" }, modelHeader: { superModelName: "NULL" } } as unknown as OdysseyModel;
+    const room = await buildGpuModel(model, { textures, static: true, roomLighting: true, roomObjects: new Set([palm]) });
+    const meshes = new Map<string, Mesh>();
+    room.traverse((node) => { if ((node as Mesh).isMesh) meshes.set(node.name, node as Mesh); });
+    expect(meshes.get("wall")!.material.defines).toMatchObject({ USE_DYNAMIC_ONLY_LIGHTS: true });
+    expect(meshes.get("wall")!.material.defines.USE_LIGHTING).toBeUndefined();
+    expect(meshes.get("wall")!.static).toBe(true);
+    expect(meshes.get("palm")!.material.defines).toMatchObject({ USE_LIGHTING: true });
+    expect(meshes.get("palm")!.material.defines.USE_DYNAMIC_ONLY_LIGHTS).toBeUndefined();
+    // Its lights change as they flicker and move, so it can't be recorded once.
+    expect(meshes.get("palm")!.static).toBe(false);
+  });
+
+  it("adds an object's light to the bake of a lightmapped part standing in a room", () => {
+    const part = meshNode({ hasLightmap: true, textureMap2: "lm" });
+    expect(createOdysseyMaterial(part, textures, [], { static: true, roomLighting: true, roomObjects: new Set([part]) }).defines.USE_OBJECT_LIGHTMAP).toBe(true);
+    expect(createOdysseyMaterial(part, textures, [], { static: true, roomLighting: true }).defines.USE_OBJECT_LIGHTMAP).toBeUndefined();
+    const defines = { USE_NORMAL: true, USE_UV: true, USE_MAP: true, USE_LIGHTING: true, USE_LIGHTMAP: true, USE_LIGHTMAP_CLAMP: true };
+    const composer = createShaderComposer();
+    expect(composer.compose(odysseyStaticSource, { ...defines, USE_OBJECT_LIGHTMAP: true })).toMatch(/objectLight \+= frame\.sunColor/);
+    expect(composer.compose(odysseyStaticSource, defines)).not.toMatch(/objectLight/);
   });
 });
 

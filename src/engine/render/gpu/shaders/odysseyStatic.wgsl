@@ -448,9 +448,19 @@ fn shade_fragment(input: VertexOutput) -> vec4<f32> {
   let bakedObject = objects[input.instance];
   rgb = rgb * clamp(irradiance + object_light_irradiance(bakedObject, input.worldPosition, n) + material.params1.rgb, vec3<f32>(0.0), vec3<f32>(1.0));
 #else
+#ifdef USE_OBJECT_LIGHTMAP
+  // An object standing in a room: its bake plus the light any object takes.
+  let bakedRoomObject = objects[input.instance];
+  var objectLight = object_light_irradiance(bakedRoomObject, input.worldPosition, flatNormal);
+  if (frame.sunDirection.w > 0.5) {
+    objectLight += frame.sunColor.rgb * max(dot(flatNormal, normalize(frame.sunDirection.xyz)), 0.0);
+  }
+  let glow = clamp(objectLight * material.params8.rgb + frame.ambientColor.rgb * material.params9.rgb + surface_emission(material), vec3<f32>(0.0), vec3<f32>(1.0));
+#else
   // Baked light plus the surface's own glow and the scene's dynamic-only lights
   // around the focus, which saturate at white before the bake is added.
   let glow = clamp(surface_emission(material) + light_set_irradiance(frame.sceneLights.z, frame.sceneLights.w, input.worldPosition, flatNormal) * material.params8.rgb, vec3<f32>(0.0), vec3<f32>(1.0));
+#endif
 #ifdef USE_LIGHTMAP_CLAMP
   rgb = rgb * clamp(irradiance + glow, vec3<f32>(0.0), vec3<f32>(1.0));
 #else

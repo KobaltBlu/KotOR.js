@@ -1,5 +1,5 @@
 import { describe, expect, it } from '@jest/globals';
-import { animatedRoomNodes, isRoomLoopClip, roomHasEmitters, roomHasReferences } from "@engine/render/gpu/gpuRoomAnimation";
+import { animatedRoomNodes, isRoomLoopClip, roomHasEmitters, roomHasReferences, roomObjectNodes } from "@engine/render/gpu/gpuRoomAnimation";
 import { OdysseyModelNodeType } from "@core/enums/odyssey/OdysseyModelNodeType";
 
 const node = (name: string, nodeType: number, children: any[] = []) => ({ name, nodeType, children });
@@ -32,6 +32,16 @@ describe('GpuRoomAnimation', () => {
     const other = { name: 'default', rootNode: { name: 'floor', controllers: keys(5), children: [] as any[] }, nodes: [] as any[] };
     const animated = animatedRoomNodes({ rootNode: root, animations: [clip, other] } as any);
     expect([...animated].sort()).toEqual(['blade', 'fan', 'flag']);
+  });
+
+  it('finds what stands in the room as an object: all under its "a" node', () => {
+    const room = node('m41ad_03b', OdysseyModelNodeType.Header, [
+      node('wall', OdysseyModelNodeType.Mesh),
+      node('M41ad_03bA', OdysseyModelNodeType.Header, [node('palm', OdysseyModelNodeType.Mesh, [node('leaf', OdysseyModelNodeType.Mesh)])]),
+    ]);
+    const names = (roomName: string) => [...roomObjectNodes({ rootNode: room } as any, roomName)].map((n) => n.name);
+    expect(names('m41ad_03b')).toEqual(['M41ad_03bA', 'palm', 'leaf']);
+    expect(names('m41ad_03c')).toEqual([]);
   });
 
   it('finds emitters', () => {

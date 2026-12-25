@@ -56,6 +56,8 @@ export interface OdysseyMaterialOptions {
    * scene's dynamic-only lights, like lightmapped geometry with nothing baked.
    */
   roomLighting?: boolean;
+  /** Area rooms: the parts lit as an object standing in the room (see roomObjectNodes). */
+  roomObjects?: ReadonlySet<OdysseyModelNode>;
   /** The MDL header's fogged flag: false draws the meshes without area fog (skyboxes). Default true. */
   fogged?: boolean;
 }
@@ -172,7 +174,8 @@ function buildStaticMesh(node: OdysseyModelNodeMesh, options: GpuModelBuildOptio
   else if (vertexLit) material.defines.USE_DYNAMIC_ONLY_LIGHTS = true;
   const mesh = new Mesh(geometry, material);
   mesh.name = node.name ?? '';
-  mesh.static = !!options.static;
+  // A room object's lights change from frame to frame, which a bundle can't follow.
+  mesh.static = !!options.static && !options.roomObjects?.has(node);
   mesh.castShadow = !!options.castShadow;
   if (options.bundleGroup !== undefined) mesh.bundleGroup = options.bundleGroup;
   return mesh;
@@ -352,7 +355,9 @@ export function createOdysseyMaterial(node: OdysseyModelNodeMesh, textures: GpuT
   if (node.ambient) material.params.set([node.ambient.r, node.ambient.g, node.ambient.b], 35);
   // The first game limits lightmap plus live light to white.
   if (lightmap && ApplicationProfile.GameKey === GameEngineType.KOTOR) material.defines.USE_LIGHTMAP_CLAMP = true;
-  if (options.roomLighting && takesStaticVertexLight(node)) material.defines.USE_DYNAMIC_ONLY_LIGHTS = true;
+  const roomObject = !!options.roomObjects?.has(node) && !node.backgroundGeometry;
+  if (roomObject && lightmap) material.defines.USE_OBJECT_LIGHTMAP = true;
+  else if (options.roomLighting && !roomObject && takesStaticVertexLight(node)) material.defines.USE_DYNAMIC_ONLY_LIGHTS = true;
 
   const alpha = node.controllers?.get(OdysseyModelControllerType.Alpha)?.data?.[0]?.value;
   if (typeof alpha === 'number') {
@@ -360,7 +365,7 @@ export function createOdysseyMaterial(node: OdysseyModelNodeMesh, textures: GpuT
     if (alpha < 1) material.transparent = true;
   }
   const saber = (node.nodeType & OdysseyModelNodeType.Saber) === OdysseyModelNodeType.Saber;
-  if (isOdysseyMeshLit(node, options) && !saber) material.defines.USE_LIGHTING = true;
+  if ((roomObject || isOdysseyMeshLit(node, options)) && !saber) material.defines.USE_LIGHTING = true;
   if (saber) {
     // Lightsaber blades: the raw blade texture added to the scene, both sides, unlit.
     material.blending = 'additive';
