@@ -1,4 +1,4 @@
-import { app, session, shell, WebContents } from "electron";
+import { app, BrowserWindow, dialog, session, shell, WebContents } from "electron";
 import * as path from "path";
 import { isAppUrl, isPermissionAllowed, isSafeExternalUrl } from "./urlPolicy";
 
@@ -51,6 +51,29 @@ function guardWebContents(contents: WebContents): void {
   contents.on("will-navigate", keepOnAppPages);
   contents.on("will-redirect", keepOnAppPages);
   contents.on("will-attach-webview", (event) => event.preventDefault());
+  contents.on("will-prevent-unload", (event) => {
+    if (leaveUnsaved(contents)) event.preventDefault();
+  });
+}
+
+/**
+ * Ask before a page with unsaved work closes or reloads. A browser asks by
+ * itself; here the window would stay open without a word.
+ */
+function leaveUnsaved(contents: WebContents): boolean {
+  const options: Electron.MessageBoxSyncOptions = {
+    type: "warning",
+    title: "KotOR.js",
+    message: "Leave without saving?",
+    detail: "Some of your changes are not saved.",
+    buttons: ["Leave Without Saving", "Stay"],
+    defaultId: 1,
+    cancelId: 1,
+    noLink: true,
+  };
+  const window = BrowserWindow.fromWebContents(contents);
+  const choice = window ? dialog.showMessageBoxSync(window, options) : dialog.showMessageBoxSync(options);
+  return choice === 0;
 }
 
 /** Install the app-wide guards. Call once, before any window opens. */
