@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { EngineMode } from '@engine/enums/engine/EngineMode';
 import { FIRST_HERO_NUMBER } from '@engine/multiplayer/hero/storyParty';
-import { emptyObjectState, ReplicaKind } from '@engine/multiplayer/world/ObjectState';
+import { emptyObjectState, ReplicaFlag, ReplicaKind } from '@engine/multiplayer/world/ObjectState';
 import type { ObjectState } from '@engine/multiplayer/world/ObjectState';
 import { WorldApplier } from '@engine/multiplayer/world/WorldApplier';
 import { WorldView } from '@engine/multiplayer/world/WorldView';
@@ -17,6 +17,7 @@ class FakeCreature {
   rotation = { z: 0 };
   combatData = {};
   animationState = {};
+  equipment: { RIGHTHAND?: { poweredDesired: boolean; hasModel: boolean } } = {};
   maxHp = 12;
   maxFp = 0;
   #hurt = 0;
@@ -28,6 +29,9 @@ class FakeCreature {
   setFP(fp: number){ this.#spent = this.maxFp - fp; }
   setFacing(){}
   setStealthMode(){}
+  weaponPowered(isOn: boolean){
+    if(this.equipment.RIGHTHAND?.hasModel) this.equipment.RIGHTHAND.poweredDesired = isOn;
+  }
   getCurrentRoom(){}
   updateModelVisibility(){}
 }
@@ -65,6 +69,21 @@ describe('WorldApplier', () => {
     expect(hero.getFP()).toBe(100);
     guest.drive(hero as any, 0);
     expect([hero.getHP(), hero.getFP()]).toEqual([20, 50]);
+  });
+
+  it('switches a lightsaber on and off with the host, even when its model loads late', () => {
+    const saber = { poweredDesired: false, hasModel: false };
+    player.equipment.RIGHTHAND = saber;
+    tell({ [PLAYER]: { flags: ReplicaFlag.Powered }, [HERO]: {} });
+    guest.drive(player as any, 0);
+    expect(saber.poweredDesired).toBe(false);
+    saber.hasModel = true;
+    guest.drive(player as any, 0);
+    expect(saber.poweredDesired).toBe(true);
+    now += 1;
+    tell({ [PLAYER]: { flags: 0 }, [HERO]: {} });
+    guest.drive(player as any, 0);
+    expect(saber.poweredDesired).toBe(false);
   });
 
   it('takes the hero out of the scene when it ends, though the game is paused', () => {

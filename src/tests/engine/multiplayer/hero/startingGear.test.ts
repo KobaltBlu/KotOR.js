@@ -5,7 +5,7 @@ import { GFFField } from '@core/resource/GFFField';
 import { GFFObject } from '@core/resource/GFFObject';
 import { GFFStruct } from '@core/resource/GFFStruct';
 import { setField } from '@engine/multiplayer/guest-saves/multiplayerFile';
-import { isStartingLocker, startingGear } from '@engine/multiplayer/hero/startingGear';
+import { startingGear } from '@engine/multiplayer/hero/startingGear';
 import { GameState } from '@engine/runtime/GameState';
 
 const hero = (classId: number, stealth = 0): GFFObject => {
@@ -55,16 +55,5 @@ describe('what a new character starts with', () => {
   it('is nothing in the second game, which hands out nothing by class', () => {
     (GameState as any).GameKey = GameEngineType.TSL;
     expect(gearOf(hero(3))).toEqual([]);
-  });
-});
-
-describe('the footlocker that holds it', () => {
-  const box = (tag: string): any => ({ getTag: () => tag });
-
-  it('is only the one in the first room', () => {
-    expect(isStartingLocker(box('End_Locker01'))).toBe(true);
-    expect(isStartingLocker(box('end_locker02'))).toBe(false);
-    (GameState as any).module.filename = 'tar_m02aa';
-    expect(isStartingLocker(box('end_locker01'))).toBe(false);
   });
 });

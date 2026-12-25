@@ -153,7 +153,7 @@ describe('guests\' heroes', () => {
     await loadGuestHeroes('save');
     const anna = heroFor('Anna', nobody);
     expect(things(anna)).toEqual(['medpac']);
-    expect(anna.locker!.map((item: any) => item.tag)).toContain('g_w_shortswrd01');
+    expect(anna.locker!.things.map((item: any) => item.tag)).toContain('g_w_shortswrd01');
   });
 
   it('are handed their gear when they join after the first area', async () => {

@@ -12,6 +12,8 @@ export enum ReplicaFlag {
   Stealth = 1 << 2,
   Locked = 1 << 3,
   Destroying = 1 << 4,
+  /** The weapons in a creature's hands are switched on: a lightsaber's blade is out. */
+  Powered = 1 << 5,
 }
 
 /** Everything about one object that changes as the game runs and that a player can see. */

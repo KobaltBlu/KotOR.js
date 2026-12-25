@@ -1,6 +1,7 @@
 import type { Area } from "@engine/module/area/Area";
 import type { Creature } from "@engine/module/creature/Creature";
 import type { GameObject } from "@engine/module/game-object/GameObject";
+import { heldItems } from "@engine/multiplayer/world/heldItems";
 import { emptyObjectState, ReplicaFlag, ReplicaKind } from "@engine/multiplayer/world/ObjectState";
 import type { ObjectState } from "@engine/multiplayer/world/ObjectState";
 import type { WorldSource } from "@engine/multiplayer/world/WorldView";
@@ -62,6 +63,7 @@ export class WorldCapture implements WorldSource {
     if(creature.isDead()) state.flags |= ReplicaFlag.Dead;
     if(creature.stealthMode) state.flags |= ReplicaFlag.Stealth;
     if(creature.willDestroy) state.flags |= ReplicaFlag.Destroying;
+    if(heldItems(creature).some((item) => item.poweredDesired)) state.flags |= ReplicaFlag.Powered;
     state.faction = (creature.faction?.id ?? creature.factionId) >>> 0;
     state.target = creature.combatRound?.attackTarget?.id ?? 0;
 

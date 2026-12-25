@@ -11,6 +11,7 @@ import { enterSavedHeroes } from "@engine/multiplayer/hero/guestHeroes";
 import { isAwaitingTraining, isNewJedi } from "@engine/multiplayer/hero/jediTraining";
 import { pathRows } from "@engine/multiplayer/hero/pathRows";
 import { choicesOf } from "@engine/multiplayer/hero/makeHero";
+import { WatchingEye } from "@engine/multiplayer/game/WatchingEye";
 import { isGuestHero } from "@engine/multiplayer/hero/storyParty";
 import { GameplayCapture } from "@engine/render/GameplayCapture";
 import { PICTURE_FILE } from "@engine/multiplayer/guest-saves/multiplayerFile";
@@ -72,6 +73,7 @@ export class GuestGame {
   #seat = new ConversationSeat(conversationTable(() => this.session.lobby?.players ?? [], () => this.session.self?.id ?? -1, () => this.now()));
   /** Name of the party member this player has; null until the first is known. */
   #playing: string | undefined | null = null;
+  #eye = new WatchingEye();
   #changedAt = 0;
   /** What was last brought up by itself about becoming a Jedi. */
   #training: 'path' | 'level' | '' = '';
@@ -252,6 +254,7 @@ export class GuestGame {
     this.#announceCharacter();
     this.#applier.leaveScene();
     this.#continueTraining();
+    this.#eye.update(this.creature || GameState.Mode !== EngineMode.INGAME ? undefined : GameState.PartyManager.party[0], this.now());
     this.#sendOrders();
     this.#sendMove();
   }
@@ -294,7 +297,8 @@ export class GuestGame {
   #announceCharacter(): void {
     const name = this.creature?.getName();
     const now = this.now();
-    if(name === this.#playing) this.#changedAt = now;
+    // Nobody would see it over a conversation or a loading screen.
+    if(name === this.#playing || GameState.Mode !== EngineMode.INGAME) this.#changedAt = now;
     else if(now - this.#changedAt >= SETTLE_TIME){
       this.#playing = name;
       this.events.characterChanged?.(name);

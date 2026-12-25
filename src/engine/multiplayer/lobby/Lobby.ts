@@ -1,4 +1,5 @@
 import { MultiplayerManager } from "@engine/multiplayer/game/MultiplayerManager";
+import { isStandInLeading } from "@engine/multiplayer/hero/captivity";
 import { readInviteCode, showInviteCode } from "@engine/multiplayer/lobby/inviteCode";
 import { HostedLobby, joinHostedLobby } from "@engine/multiplayer/lobby/LobbyClient";
 import { lobbyService, playerName } from "@engine/multiplayer/lobby/lobbySettings";
@@ -31,6 +32,13 @@ const AWAY: Partial<Record<AwayReason, string>> = {
   [AwayReason.Pazaak]: 'The host is playing Pazaak. The rest goes on after it.',
   [AwayReason.Defeated]: 'The party has fallen. Wait here while the host loads a save.',
 };
+
+/** Why a guest has no character to play. */
+function watchingNotice(): string {
+  const leader = GameState.PartyManager.party[0]?.getName();
+  if(leader && isStandInLeading()) return `${leader} is on their own for now. You watch until your character is back.`;
+  return 'The party has nobody for you to play right now. You watch until it does.';
+}
 
 /** What the multiplayer screens show and do: hosting, joining, who is in, and what was said. */
 export class Lobby {
@@ -188,7 +196,7 @@ export class Lobby {
         },
         lobbyChanged: () => Lobby.#changed(),
         chat: (id, text) => Lobby.#say(`${Lobby.#nameOf(id)}: ${text}`),
-        characterChanged: (name) => Lobby.#say(name ? `You play ${name}.` : 'The party has nobody for you to play right now. You watch until it does.'),
+        characterChanged: (name) => Lobby.#say(name ? `You play ${name}.` : watchingNotice()),
         hostAway: (reason) => { if(AWAY[reason]) Lobby.#say(AWAY[reason]); },
         commandRefused: ({ reason }) => { if(reason) Lobby.#say(reason); },
         closed: (reason) => { if(current()) void Lobby.#ended(refusal || `${reason}.`); },

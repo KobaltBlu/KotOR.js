@@ -14,7 +14,7 @@ import { commitMovement, resolvePlayerControlStep } from "@engine/movement";
 import { carriedBy, mainBag, setBagOwners } from "@engine/multiplayer/bags/guestBags";
 import type { Bag } from "@engine/multiplayer/bags/guestBags";
 import { setMultiplayerRole, setRemoteCreatures, showGift } from "@engine/multiplayer/multiplayerRole";
-import { addHero, benchAll, benchHero, bringToLeader, campaignId, enterHero, findHero, isPresent, placeOf } from "@engine/multiplayer/hero/guestHeroes";
+import { addHero, benchAll, benchHero, bringToLeader, campaignId, enterHero, findHero, heroName, isPresent, placeOf } from "@engine/multiplayer/hero/guestHeroes";
 import type { GuestHero } from "@engine/multiplayer/hero/guestHeroes";
 import { makeHero } from "@engine/multiplayer/hero/makeHero";
 import { isAwaitingTraining, takeJediGear, trainHero } from "@engine/multiplayer/hero/jediTraining";
@@ -26,7 +26,10 @@ import { HostMovie } from "@engine/multiplayer/movies/HostMovie";
 import { HOST_PLAYER_ID, HostSession } from "@engine/multiplayer/session/HostSession";
 import type { GameIdentity, Guest, HostEvents } from "@engine/multiplayer/session/HostSession";
 import type { Item } from "@engine/module/Item";
-import { isStartingLocker } from "@engine/multiplayer/hero/startingGear";
+import { watchLocker } from "@engine/multiplayer/hero/companionGear";
+import { isStandInLeading, lockUp } from "@engine/multiplayer/hero/captivity";
+import { ownContents } from "@engine/multiplayer/hero/ownLocker";
+import { suitUp } from "@engine/multiplayer/hero/partyDisguise";
 import { contentsKey } from "@engine/multiplayer/orders/takeFrom";
 import { GuestOrders } from "@engine/multiplayer/orders/GuestOrders";
 import { makeGuestSave } from "@engine/multiplayer/guest-saves/guestSave";
@@ -116,7 +119,7 @@ export class HostGame {
     share: (guest, kind, data) => this.session.sendEvent(guest, kind, data),
     known: (playerId) => this.#seats.get(playerId)?.shared?.items ?? new Map(),
     bagOf: (playerId) => this.#seats.get(playerId)?.hero?.bag,
-    ownContents: (playerId, container) => isStartingLocker(container) ? this.#seats.get(playerId)?.hero?.locker : undefined,
+    ownContents: (playerId, container) => ownContents(this.#seats.get(playerId)?.hero?.locker, container),
     give: (from, item, to) => this.#give(from, item, to),
     askToSave: (guest) => this.#askToSave(guest),
     talk: (playerId, move, reply) => this.#conversation.move(playerId, move, reply),
@@ -318,9 +321,11 @@ export class HostGame {
     this.#refreshRemote();
   }
 
-  /** Brings in the hero of every guest whose hero is not in this area yet. */
+  /** Brings in the hero of every guest whose hero is not in this area yet. While a companion stands in for the player they wait, and guests watch. */
   #enterHeroes(): void {
     if(!GameState.PartyManager.Player?.model || !GameState.PartyManager.party[0]) return;
+    const isAway = isStandInLeading();
+    if(isAway) benchAll();
     let entered = false;
     for(const guest of this.session.guests){
       const seat = this.#seats.get(guest.id);
@@ -335,6 +340,7 @@ export class HostGame {
       }
       seat.hero = known ?? addHero(guest.name, makeHero(seat.choices!, GameState.PartyManager.Player.experience));
       seat.isAsked = seat.isMaking = false;
+      if(isAway) continue;
       enterHero(seat.hero);
       seat.member = seat.hero.number;
       entered = true;
@@ -371,6 +377,16 @@ export class HostGame {
       }
       const guest = this.session.guests.find((g) => g.id === playerId);
       for(const item of takeJediGear(hero)) if(guest) this.#tellGift(guest, 'Master Zhar', item.getName());
+    }
+  }
+
+  /** What befalls the player happens to the others' heroes too. */
+  #shareFate(): void {
+    watchLocker(isStandInLeading());
+    for(const { hero } of this.#seats.values()){
+      if(!hero?.live) continue;
+      lockUp(hero);
+      suitUp(hero.live);
     }
   }
 
@@ -503,7 +519,7 @@ export class HostGame {
       if(!guest.connection || !hero) continue;
       const portrait = hero.live?.getPortraitResRef() ?? '';
       void makeGuestSave(files, {
-        hero: placeOf(hero), heroName: hero.live?.getName() ?? guest.name, heroPortrait: portrait, hostName: this.session.hostName, hostPortrait,
+        hero: placeOf(hero), heroName: heroName(hero), heroPortrait: portrait, hostName: this.session.hostName, hostPortrait,
         origin: `${campaignId()} ${slot}`, title: SLOT_TITLES[slot] ?? name,
       }).then(packSave).then((data) => this.session.sendSave(guest, data))
         .catch((e: unknown) => console.error('Could not make a save for a guest', e));
@@ -556,6 +572,7 @@ export class HostGame {
     this.#enterHeroes();
     this.#gatherHeroes(module);
     this.#trainHeroes();
+    this.#shareFate();
     // Someone who joins or leaves in the middle of a scene moves like anyone else in it; guests would miss the rest if they loaded now.
     const stale = module !== this.#snapshotModule || this.#hasNewLeader() || (GameState.Mode !== EngineMode.DIALOG && this.#partyList() !== this.#snapshotParty);
     if(!this.#taking && this.now() >= this.#nextSnapshot && this.#needsSnapshot(stale)) void this.#takeSnapshot(module);

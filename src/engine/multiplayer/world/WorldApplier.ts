@@ -5,6 +5,7 @@ import type { GameObject } from "@engine/module/game-object/GameObject";
 import type { Placeable } from "@engine/module/Placeable";
 import { EngineMode } from "@engine/enums/engine/EngineMode";
 import { isGuestHero } from "@engine/multiplayer/hero/storyParty";
+import { heldItems } from "@engine/multiplayer/world/heldItems";
 import { emptyObjectState, ReplicaFlag, ReplicaKind } from "@engine/multiplayer/world/ObjectState";
 import type { ObjectState } from "@engine/multiplayer/world/ObjectState";
 import { hasField, readFields } from "@engine/multiplayer/world/objectStateDelta";
@@ -207,10 +208,19 @@ export class WorldApplier {
     if((creature.getFP() | 0) !== fp) creature.setFP(fp);
   }
 
+  /** Checked every frame, because a weapon's model may load after the host said whether it is on. */
+  #matchPower(creature: Creature, { flags }: ObjectState): void {
+    const isOn = !!(flags & ReplicaFlag.Powered);
+    if(heldItems(creature).some((item) => item.poweredDesired !== isOn)) creature.weaponPowered(isOn);
+  }
+
   /** The driver for every creature on a guest. */
   drive(creature: Creature, _delta: number): boolean {
     const replica = this.#replicas.get(creature.id);
-    if(replica?.known) this.#matchVitals(creature, replica.state);
+    if(replica?.known){
+      this.#matchVitals(creature, replica.state);
+      this.#matchPower(creature, replica.state);
+    }
     const now = this.now();
     if(creature.id === this.ownCreatureId){
       if(isGuestHero(creature) && this.#standIn(creature)) return true;

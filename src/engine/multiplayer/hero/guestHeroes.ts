@@ -13,8 +13,11 @@ import { FIRST_HERO_NUMBER } from "@engine/multiplayer/hero/storyParty";
 import {
   LIGHTSABER_FIELD, INFO_FILE, MULTIPLAYER_FILE, newMultiplayerFile, readMultiplayerFile, setText, structsIn, textOf, ROBE_FIELD,
 } from "@engine/multiplayer/guest-saves/multiplayerFile";
+import { COMPANION_GEAR_FIELD, companionGearPlaces, forgetCompanionGear, readPlaces } from "@engine/multiplayer/hero/companionGear";
 import { describeHero } from "@engine/multiplayer/hero/describeHero";
-import { isAtStart, LOCKER_FIELD, startingGear, WORN_FIELD } from "@engine/multiplayer/hero/startingGear";
+import { LOCKER_AREA_FIELD, LOCKER_FIELD, START_AREA } from "@engine/multiplayer/hero/ownLocker";
+import type { OwnLocker } from "@engine/multiplayer/hero/ownLocker";
+import { isAtStart, startingGear, WORN_FIELD } from "@engine/multiplayer/hero/startingGear";
 import { GameState } from "@engine/runtime/GameState";
 import { Vector3 } from "@math";
 
@@ -32,8 +35,8 @@ export interface GuestHero {
   live?: Creature;
   /** What this player carries, apart from story items and credits, which everyone shares. */
   readonly bag: Bag;
-  /** What the footlocker they start next to holds for them; undefined for someone who joined later. */
-  readonly locker?: Bag;
+  /** The last container that held things of their own; undefined for someone who joined later. */
+  locker?: OwnLocker;
   /** What they were already given as a Jedi. */
   hasRobe?: boolean;
   hasLightsaber?: boolean;
@@ -51,10 +54,17 @@ const isHere = (hero: GuestHero): boolean =>
 export function forgetGuestHeroes(): void {
   heroes.length = 0;
   campaign = '';
+  forgetCompanionGear();
 }
 
 export function campaignId(): string {
   return campaign ||= crypto.randomUUID();
+}
+
+/** What the hero is called, in the game or out of it. */
+export function heroName(hero: GuestHero): string {
+  const name = hero.template.RootNode.getFieldByLabel('FirstName')?.getCExoLocString()?.getValue();
+  return hero.live?.getName() || name || hero.owner;
 }
 
 /** Its place in the list a save holds. */
@@ -75,7 +85,7 @@ export function addHero(owner: string, template: GFFObject): GuestHero {
   if(isAtStart()) template.RootNode.removeFieldByLabel(WORN_FIELD);
   // Straight into place: being told of new items would hold up the opening scene.
   const gear = startingGear(template);
-  const things: Pick<GuestHero, 'bag' | 'locker'> = isAtStart() ? { bag: [], locker: gear } : { bag: gear };
+  const things: Pick<GuestHero, 'bag' | 'locker'> = isAtStart() ? { bag: [], locker: { area: START_AREA, things: gear } } : { bag: gear };
   const hero = { owner, number: FIRST_HERO_NUMBER + heroes.length, template, module: '', ...things };
   heroes.push(hero);
   return hero;
@@ -86,6 +96,8 @@ export async function saveGuestHeroes(dir: string): Promise<void> {
   if(!heroes.length) return;
   const file = newMultiplayerFile(await GameFileSystem.readFile(path.join(dir, INFO_FILE)));
   setText(file.RootNode, 'Campaign', campaignId());
+  const places = companionGearPlaces();
+  if(places.length) setText(file.RootNode, COMPANION_GEAR_FIELD, places.join());
   const list = file.RootNode.addField(new GFFField(GFFDataType.LIST, 'Heroes'));
   for(const hero of heroes){
     if(hero.live) hero.template = describeHero(hero.live);
@@ -97,7 +109,8 @@ export async function saveGuestHeroes(dir: string): Promise<void> {
     for(const item of hero.bag) items.addChildStruct(item.save());
     if(hero.locker){
       const locker = entry.addField(new GFFField(GFFDataType.LIST, LOCKER_FIELD));
-      for(const item of hero.locker) locker.addChildStruct(item.save());
+      for(const item of hero.locker.things) locker.addChildStruct(item.save());
+      setText(entry, LOCKER_AREA_FIELD, hero.locker.area);
     }
     for(const [label, isGiven] of [[ROBE_FIELD, hero.hasRobe], [LIGHTSABER_FIELD, hero.hasLightsaber]] as const){
       if(isGiven) entry.addField(new GFFField(GFFDataType.BYTE, label)).setValue(1);
@@ -121,13 +134,14 @@ export async function loadGuestHeroes(dir: string): Promise<void> {
   const file = readMultiplayerFile(await GameFileSystem.readFile(name), await GameFileSystem.readFile(path.join(dir, INFO_FILE)));
   if(!file) return;
   campaign = textOf(file, 'Campaign');
+  forgetCompanionGear(readPlaces(textOf(file, COMPANION_GEAR_FIELD)));
   for(const entry of structsIn(file, 'Heroes')){
     heroes.push({
       owner: textOf(entry, 'Owner'), number: FIRST_HERO_NUMBER + heroes.length, module: textOf(entry, 'Module'),
       template: GFFObject.FromStruct(entry.getFieldByLabel('Character').getChildStructs()[0]),
       bag: structsIn(entry, 'ItemList').map(itemFrom),
       hasRobe: entry.hasField(ROBE_FIELD), hasLightsaber: entry.hasField(LIGHTSABER_FIELD),
-      ...(entry.hasField(LOCKER_FIELD) ? { locker: structsIn(entry, LOCKER_FIELD).map(itemFrom) } : {}),
+      ...(entry.hasField(LOCKER_FIELD) ? { locker: { area: textOf(entry, LOCKER_AREA_FIELD) || START_AREA, things: structsIn(entry, LOCKER_FIELD).map(itemFrom) } } : {}),
     });
   }
 }
@@ -152,7 +166,7 @@ export function enterHero(hero: GuestHero): void {
   const creature: Creature = new GameState.Module.Area.Creature(hero.template);
   hero.live = creature;
   // Their things may have missed an area change while they were away.
-  for(const item of [...hero.bag, ...hero.locker ?? []]) GameState.GameObjectManager.RegisterObject(item);
+  for(const item of [...hero.bag, ...hero.locker?.things ?? []]) GameState.GameObjectManager.RegisterObject(item);
   creature.isPM = true;
   creature.npcId = hero.number;
   creature.load();

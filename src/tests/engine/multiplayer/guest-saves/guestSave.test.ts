@@ -29,14 +29,14 @@ const player = (at: number, name = 'Hostname') => struct(
   { FirstName: name, Mod_CommntyName: 'Bad StrRef', Tag: name },
   { ObjectId: HOST_ID, IsPC: 1, Min1HP: 1, Mod_IsPrimaryPlr: 1, XPosition: at, HostOnly: 7 }, 0xbead);
 
-const areaFile = (who: GFFStruct): Uint8Array => {
+const areaFile = (who: GFFStruct, lockerTag = 'end_locker01', stowed = [item('host_medpac')]): Uint8Array => {
   const info = new GFFStruct();
   list(info, 'Mod_PlayerList', [who]);
   const area = new ERFObject();
   area.addResource('module', ResourceTypes.ifo, fileOf(info));
   const layout = new GFFStruct();
-  const locker = struct({ Tag: 'end_locker01' });
-  list(locker, 'ItemList', [item('host_medpac')]);
+  const locker = struct({ Tag: lockerTag });
+  list(locker, 'ItemList', stowed);
   const crate = struct({ Tag: 'crate' });
   list(crate, 'ItemList', [item('shared_loot')]);
   list(layout, 'Placeable List', [crate, locker]);
@@ -130,6 +130,55 @@ describe('a guest\'s own save', () => {
     expect(await placeablesIn(save, 'end_m01aa')).toEqual({ crate: ['shared_loot'], end_locker01: ['guest_implant'] });
     const [host] = structsIn(extraIn(save), 'Heroes');
     expect(structsIn(host, 'Locker').map((i) => textOf(i, 'Tag'))).toEqual(['host_medpac']);
+  });
+
+  it('has them in the main character\'s own file too, when one was left from a companion\'s turn', async () => {
+    const files = hostSave();
+    const world = await openArchive(files.get('SAVEGAME.sav')!);
+    await world.loadAllResourceData();
+    world.addResource('pc', ResourceTypes.utc, fileOf(player(30)));
+    files.set('SAVEGAME.sav', world.getExportBuffer());
+    const save = await makeGuestSave(files, request);
+    const after = await openArchive(save.get('SAVEGAME.sav')!);
+    expect(textOf(rootOf(await after.getResourceBufferByResRef('pc', ResourceTypes.utc)), 'FirstName')).toBe('Guestname');
+    expect(mentions(save, 'Hostname')).toEqual([]);
+    expect(numberOf(structsIn(structsIn(extraIn(save), 'Heroes')[0], 'Character')[0], 'XPosition')).toBe(10);
+  });
+
+  describe('made while a companion escapes from the cells', () => {
+    const captured = async () => {
+      const files = hostSave(true, player(10), [item('found_spikes'), item('story_key', 1)]);
+      const world = await openArchive(files.get('SAVEGAME.sav')!);
+      await world.loadAllResourceData();
+      world.addResource('lev_m40aa', ResourceTypes.sav, areaFile(player(10, 'Carth'), 'lev40_ptylocker', [item('host_robe'), item('star_map', 1), item('mission_belt')]));
+      files.set('SAVEGAME.sav', world.getExportBuffer());
+      const info = rootOf(files.get('savenfo.res'));
+      setText(info, 'LASTMODULE', 'LEV_M40AA');
+      files.set('savenfo.res', fileOf(info));
+      const before = rootOf(files.get('MULTIPLAYER.res'));
+      const [entry] = structsIn(before, 'Heroes');
+      setText(entry, 'LockerArea', 'lev_m40aa');
+      const extra = newMultiplayerFile(files.get('savenfo.res')!);
+      setText(extra.RootNode, 'CompanionGear', '2');
+      list(extra.RootNode, 'Heroes', [entry]);
+      files.set('MULTIPLAYER.res', extra.getExportBuffer());
+      return makeGuestSave(files, request);
+    };
+
+    it('has their own things, the story\'s and the companion\'s in the locker, and the host\'s in the extra file', async () => {
+      const save = await captured();
+      expect((await placeablesIn(save, 'lev_m40aa')).lev40_ptylocker).toEqual(['guest_implant', 'star_map', 'mission_belt']);
+      expect(textOf(extraIn(save), 'CompanionGear')).toBe('2');
+      const [host] = structsIn(extraIn(save), 'Heroes');
+      expect(structsIn(host, 'Locker').map((i) => textOf(i, 'Tag'))).toEqual(['host_robe']);
+      expect(textOf(host, 'LockerArea')).toBe('lev_m40aa');
+    });
+
+    it('leaves the companion what they found on the way', async () => {
+      const save = await captured();
+      expect(await stockIn(save)).toEqual(['guest_sword', 'found_spikes', 'story_key']);
+      expect(structsIn(structsIn(extraIn(save), 'Heroes')[0], 'ItemList')).toEqual([]);
+    });
   });
 
   it('keeps what they did to themselves theirs', async () => {
