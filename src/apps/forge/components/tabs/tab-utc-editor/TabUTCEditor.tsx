@@ -1,3 +1,5 @@
+import { FormField } from "@apps/forge/components/form-field/FormField";
+import { ResRefInput } from "@apps/forge/components/resref-input/ResRefInput";
 import React, { useCallback, useEffect, useState } from "react"
 import { BaseTabProps } from "@apps/forge/interfaces/BaseTabProps"
 import { TabUTCEditorState } from "@apps/forge/states/tabs";
@@ -518,45 +520,33 @@ export const TabUTCEditor = function(props: BaseTabProps){
         <>
           <fieldset>
             <legend>Personal</legend>
-            <table>
+            <table style={{width: '100%'}}>
               <tbody>
-                  <tr>
-                    <td><label>First Name</label></td>
-                    <td>
-                      <CExoLocStringEditor
+                  <FormField label="First Name">
+                    <CExoLocStringEditor
                         value={firstName}
                         onChange={onUpdateCExoLocStringField(setFirstName, 'firstName')}
                       />
-                    </td>
-                  </tr>
-                  <tr>
-                    <td><label>Last Name</label></td>
-                    <td>
-                      <CExoLocStringEditor
+                  </FormField>
+                  <FormField label="Last Name">
+                    <CExoLocStringEditor
                         value={lastName}
                         onChange={onUpdateCExoLocStringField(setLastName, 'lastName')}
                       />
-                    </td>
-                  </tr>
-                  <tr>
-                    <td><label>Tag</label></td>
-                    <td><input type="text" maxLength={16} value={tag} onChange={onUpdateResRefField(setTag, 'tag')} /></td>
-                  </tr>
-                  <tr>
-                    <td><label>Race</label></td>
-                    <td>
-                      <UTCRuleIndexField
+                  </FormField>
+                  <FormField label="Tag">
+                    <input type="text" maxLength={16} value={tag} onChange={onUpdateResRefField(setTag, 'tag')} />
+                  </FormField>
+                  <FormField label="Race">
+                    <UTCRuleIndexField
                         value={race}
                         onChange={onUpdateNumberField(setRace, 'race')}
                         emptyTitle="racialtypes.2da not loaded"
                         options={(KotOR.SWRuleSet.racialtypes || []).map((row) => ({ id: row.id, label: row.getName() }))}
                       />
-                    </td>
-                  </tr>
-                  <tr>
-                    <td><label>Appearance</label></td>
-                    <td>
-                      {appearanceList.length ? (
+                  </FormField>
+                  <FormField label="Appearance">
+                    {appearanceList.length ? (
                         <select className="form-select" value={appearanceType} onChange={onUpdateNumberField(setAppearanceType, 'appearanceType')}>
                           {appearanceList.map((appearance) => (
                             <option key={appearance.id} value={appearance.id}>{appearance.label}</option>
@@ -565,48 +555,37 @@ export const TabUTCEditor = function(props: BaseTabProps){
                       ) : (
                         <input type="number" min="0" value={appearanceType} onChange={onUpdateNumberField(setAppearanceType, 'appearanceType')} title="appearance.2da not loaded" />
                       )}
-                    </td>
-                  </tr>
-                  <tr>
-                    <td><label>Phenotype</label></td>
-                    <td>
-                      <UTCRuleIndexField
+                  </FormField>
+                  <FormField label="Phenotype">
+                    <UTCRuleIndexField
                         value={phenotype}
                         onChange={onUpdateNumberField(setPhenotype, 'phenotype')}
                         emptyTitle="phenotype.2da not loaded"
                         options={(KotOR.SWRuleSet.phenotypes || []).map((row) => ({ id: row.id, label: row.getName() }))}
                       />
-                    </td>
-                  </tr>
-                  <tr>
-                    <td><label>Gender</label></td>
-                    <td>
-                      <UTCRuleIndexField
+                  </FormField>
+                  <FormField label="Gender">
+                    <UTCRuleIndexField
                         value={gender}
                         onChange={onUpdateNumberField(setGender, 'gender')}
                         emptyTitle="gender.2da not loaded"
                         options={(KotOR.SWRuleSet.genders || []).map((row) => ({ id: row.id, label: row.getName() }))}
                       />
-                    </td>
-                  </tr>
-                  <tr>
-                    <td><label>Description</label></td>
-                    <td><CExoLocStringEditor
+                  </FormField>
+                  <FormField label="Description">
+                    <CExoLocStringEditor
                         value={description}
                         onChange={onUpdateCExoLocStringField(setDescription, 'description')}
-                      /></td>
-                  </tr>
-                  <tr>
-                    <td><label>BodyBag</label></td>
-                    <td>
-                      <UTCRuleIndexField
+                      />
+                  </FormField>
+                  <FormField label="BodyBag">
+                    <UTCRuleIndexField
                         value={bodyBag}
                         onChange={onUpdateNumberField(setBodyBag, 'bodyBag')}
                         emptyTitle="bodybag.2da not loaded"
                         options={(KotOR.SWRuleSet.bodyBags || []).map((row) => ({ id: row.id, label: row.label }))}
                       />
-                    </td>
-                  </tr>
+                  </FormField>
               </tbody>
             </table>
           </fieldset>
@@ -636,7 +615,7 @@ export const TabUTCEditor = function(props: BaseTabProps){
             <table style={{width: '100%'}}>
               <tbody>
                 <tr>
-                  <td><input type="text" value={conversation} onChange={onUpdateResRefField(setConversation, 'conversation')} /></td>
+                  <td><ResRefInput kind="dlg" placeholder="Conversation ResRef" value={conversation} onChange={onUpdateResRefField(setConversation, 'conversation')} /></td>
                   <td><ForgeCheckbox label="No Interrupt" value={interruptable} onChange={onUpdateForgeCheckboxField(setInterruptable, 'interruptable')} /></td>
                 </tr>
               </tbody>
@@ -655,42 +634,30 @@ export const TabUTCEditor = function(props: BaseTabProps){
           <fieldset>
             <legend>Ability Scores</legend>
             <table style={{width: '100%'}}>
-              <thead>
-                <tr>
-                  <th></th>
-                  <th>Score</th>
-                </tr>
-              </thead>
               <tbody>
-                <tr>
-                  <td><label>Strength</label></td>
-                  <td><input type="number" min="0" value={str} onChange={onUpdateNumberField(setStr, 'str')} /></td>
-                </tr>
+                <FormField label="Strength">
+                  <input type="number" min="0" value={str} onChange={onUpdateNumberField(setStr, 'str')} />
+                </FormField>
 
-                <tr>
-                  <td><label>Dexterity</label></td>
-                  <td><input type="number" min="0" value={dex} onChange={onUpdateNumberField(setDex, 'dex')} /></td>
-                </tr>
+                <FormField label="Dexterity">
+                  <input type="number" min="0" value={dex} onChange={onUpdateNumberField(setDex, 'dex')} />
+                </FormField>
 
-                <tr>
-                  <td><label>Constitution</label></td>
-                  <td><input type="number" min="0" value={con} onChange={onUpdateNumberField(setCon, 'con')} /></td>
-                </tr>
+                <FormField label="Constitution">
+                  <input type="number" min="0" value={con} onChange={onUpdateNumberField(setCon, 'con')} />
+                </FormField>
 
-                <tr>
-                  <td><label>Intelligence</label></td>
-                  <td><input type="number" min="0" value={int} onChange={onUpdateNumberField(setInt, 'int')} /></td>
-                </tr>
+                <FormField label="Intelligence">
+                  <input type="number" min="0" value={int} onChange={onUpdateNumberField(setInt, 'int')} />
+                </FormField>
 
-                <tr>
-                  <td><label>Wisdom</label></td>
-                  <td><input type="number" min="0" value={wis} onChange={onUpdateNumberField(setWis, 'wis')} /></td>
-                </tr>
+                <FormField label="Wisdom">
+                  <input type="number" min="0" value={wis} onChange={onUpdateNumberField(setWis, 'wis')} />
+                </FormField>
 
-                <tr>
-                  <td><label>Charisma</label></td>
-                  <td><input type="number" min="0" value={cha} onChange={onUpdateNumberField(setCha, 'cha')} /></td>
-                </tr>
+                <FormField label="Charisma">
+                  <input type="number" min="0" value={cha} onChange={onUpdateNumberField(setCha, 'cha')} />
+                </FormField>
               </tbody>
             </table>
           </fieldset>
@@ -698,25 +665,16 @@ export const TabUTCEditor = function(props: BaseTabProps){
           <fieldset>
             <legend>Saves</legend>
             <table style={{width: '100%'}}>
-              <thead>
-                <tr>
-                  <th></th>
-                  <th>Bonus</th>
-                </tr>
-              </thead>
               <tbody>
-                <tr>
-                  <td><label>Fortitude</label></td>
-                  <td><input type="number" min="0" value={fortbonus} onChange={onUpdateNumberField(setFortbonus, 'fortbonus')} /></td>
-                </tr>
-                <tr>
-                  <td><label>Reflex</label></td>
-                  <td><input type="number" min="0" value={refbonus} onChange={onUpdateNumberField(setRefbonus, 'refbonus')} /></td>
-                </tr>
-                <tr>
-                  <td><label>Will</label></td>
-                  <td><input type="number" min="0" value={willbonus} onChange={onUpdateNumberField(setWillbonus, 'willbonus')} /></td>
-                </tr>
+                <FormField label="Fortitude">
+                  <input type="number" min="0" value={fortbonus} onChange={onUpdateNumberField(setFortbonus, 'fortbonus')} />
+                </FormField>
+                <FormField label="Reflex">
+                  <input type="number" min="0" value={refbonus} onChange={onUpdateNumberField(setRefbonus, 'refbonus')} />
+                </FormField>
+                <FormField label="Will">
+                  <input type="number" min="0" value={willbonus} onChange={onUpdateNumberField(setWillbonus, 'willbonus')} />
+                </FormField>
               </tbody>
             </table>
           </fieldset>
@@ -802,10 +760,9 @@ export const TabUTCEditor = function(props: BaseTabProps){
         <>
           <table style={{width: '100%'}}>
             <tbody>
-              <tr>
-                <td><label>Blueprint ResRef</label></td>
-                <td><input type="text" disabled={true} value={templateResRef} /></td>
-              </tr>
+              <FormField label="Blueprint ResRef">
+                <input type="text" disabled={true} value={templateResRef} />
+              </FormField>
             </tbody>
           </table>
 
@@ -814,36 +771,28 @@ export const TabUTCEditor = function(props: BaseTabProps){
             <table style={{width: '100%'}}>
               <tbody>
                 <tr>
-                  <td><label>Disarmable</label></td>
-                  <td><ForgeCheckbox label="Disarmable" value={disarmable} onChange={onUpdateForgeCheckboxField(setDisarmable, 'disarmable')} /></td>
+                  <td colSpan={2}><ForgeCheckbox label="Disarmable" value={disarmable} onChange={onUpdateForgeCheckboxField(setDisarmable, 'disarmable')} /></td>
                 </tr>
                 <tr>
-                  <td><label>Plot</label></td>
-                  <td><ForgeCheckbox label="Plot" value={plot} onChange={onUpdateForgeCheckboxField(setPlot, 'plot')} /></td>
+                  <td colSpan={2}><ForgeCheckbox label="Plot" value={plot} onChange={onUpdateForgeCheckboxField(setPlot, 'plot')} /></td>
                 </tr>
                 <tr>
-                  <td><label>No Permanent Death</label></td>
-                  <td><ForgeCheckbox label="No Permanent Death" value={noPermDeath} onChange={onUpdateForgeCheckboxField(setNoPermDeath, 'noPermDeath')} /></td>
+                  <td colSpan={2}><ForgeCheckbox label="No Permanent Death" value={noPermDeath} onChange={onUpdateForgeCheckboxField(setNoPermDeath, 'noPermDeath')} /></td>
                 </tr>
                 <tr>
-                  <td><label>Is PC</label></td>
-                  <td><ForgeCheckbox label="Is PC" value={isPC} onChange={onUpdateForgeCheckboxField(setIsPC, 'isPC')} /></td>
+                  <td colSpan={2}><ForgeCheckbox label="Is PC" value={isPC} onChange={onUpdateForgeCheckboxField(setIsPC, 'isPC')} /></td>
                 </tr>
                 <tr>
-                  <td><label>Minimum 1 HP</label></td>
-                  <td><ForgeCheckbox label="Minimum 1 HP" value={min1HP} onChange={onUpdateForgeCheckboxField(setMin1HP, 'min1HP')} /></td>
+                  <td colSpan={2}><ForgeCheckbox label="Minimum 1 HP" value={min1HP} onChange={onUpdateForgeCheckboxField(setMin1HP, 'min1HP')} /></td>
                 </tr>
-                <tr>
-                  <td><label>Subrace</label></td>
-                  <td>
-                    <UTCRuleIndexField
+                <FormField label="Subrace">
+                  <UTCRuleIndexField
                       value={subraceIndex}
                       onChange={onUpdateNumberField(setSubraceIndex, 'subraceIndex')}
                       emptyTitle="subrace.2da not loaded"
                       options={(KotOR.SWRuleSet.subRaces || []).map((row) => ({ id: row.id, label: row.label }))}
                     />
-                  </td>
-                </tr>
+                </FormField>
               </tbody>
             </table>
           </fieldset>
@@ -1094,20 +1043,16 @@ export const TabUTCEditor = function(props: BaseTabProps){
               <div>
                 <table>
                   <tbody>
-                    <tr>
-                      <td><label>Class</label></td>
-                      <td>
-                        <select className="form-select" value={creatureClass} onChange={onUpdateClassListField(setCreatureClass, 'class')}>
+                    <FormField label="Class">
+                      <select className="form-select" value={creatureClass} onChange={onUpdateClassListField(setCreatureClass, 'class')}>
                           {classes.map((cls, index) => (
                             <option key={`class-${cls.id}`} value={cls.id}>{cls.label}</option>
                           ))}
                         </select>
-                      </td>
-                    </tr>
-                    <tr>
-                      <td><label>Level</label></td>
-                      <td><input type="number" min="0" value={creatureLevel} onChange={onUpdateClassListField(setCreatureLevel, 'level')} /></td>
-                    </tr>
+                    </FormField>
+                    <FormField label="Level">
+                      <input type="number" min="0" value={creatureLevel} onChange={onUpdateClassListField(setCreatureLevel, 'level')} />
+                    </FormField>
                   </tbody>
                 </table>
               </div>
@@ -1222,62 +1167,48 @@ export const TabUTCEditor = function(props: BaseTabProps){
         <>
           <table style={{width: '100%'}}>
             <tbody>
-              <tr>
-                <td><label>Attacked</label></td>
-                <td><ScriptResRefInput value={scriptAttacked} onChange={onUpdateResRefField(setScriptAttacked, 'scriptAttacked')} /></td>
-              </tr>
-              <tr>
-                <td><label>Damaged</label></td>
-                <td><ScriptResRefInput value={scriptDamaged} onChange={onUpdateResRefField(setScriptDamaged, 'scriptDamaged')} /></td>
-              </tr>
-              <tr>
-                <td><label>Death</label></td>
-                <td><ScriptResRefInput value={scriptDeath} onChange={onUpdateResRefField(setScriptDeath, 'scriptDeath')} /></td>
-              </tr>
-              <tr>
-                <td><label>Dialogue</label></td>
-                <td><ScriptResRefInput value={scriptDialogu} onChange={onUpdateResRefField(setScriptDialogu, 'scriptDialogu')} /></td>
-              </tr>
-              <tr>
-                <td><label>Disturbed</label></td>
-                <td><ScriptResRefInput value={scriptDisturbed} onChange={onUpdateResRefField(setScriptDisturbed, 'scriptDisturbed')} /></td>
-              </tr>
-              <tr>
-                <td><label>End Dialogue</label></td>
-                <td><ScriptResRefInput value={scriptEndDialogue} onChange={onUpdateResRefField(setScriptEndDialogue, 'scriptEndDialogue')} /></td>
-              </tr>
-              <tr>
-                <td><label>End Round</label></td>
-                <td><ScriptResRefInput value={scriptEndRound} onChange={onUpdateResRefField(setScriptEndRound, 'scriptEndRound')} /></td>
-              </tr>
-              <tr>
-                <td><label>Heartbeat</label></td>
-                <td><ScriptResRefInput value={scriptHeartbeat} onChange={onUpdateResRefField(setScriptHeartbeat, 'scriptHeartbeat')} /></td>
-              </tr>
-              <tr>
-                <td><label>On Blocked</label></td>
-                <td><ScriptResRefInput value={scriptOnBlocked} onChange={onUpdateResRefField(setScriptOnBlocked, 'scriptOnBlocked')} /></td>
-              </tr>
-              <tr>
-                <td><label>On Notice</label></td>
-                <td><ScriptResRefInput value={scriptOnNotice} onChange={onUpdateResRefField(setScriptOnNotice, 'scriptOnNotice')} /></td>
-              </tr>
-              <tr>
-                <td><label>Rested</label></td>
-                <td><ScriptResRefInput value={scriptRested} onChange={onUpdateResRefField(setScriptRested, 'scriptRested')} /></td>
-              </tr>
-              <tr>
-                <td><label>Spawn</label></td>
-                <td><ScriptResRefInput value={scriptSpawn} onChange={onUpdateResRefField(setScriptSpawn, 'scriptSpawn')} /></td>
-              </tr>
-              <tr>
-                <td><label>Spell At</label></td>
-                <td><ScriptResRefInput value={scriptSpellAt} onChange={onUpdateResRefField(setScriptSpellAt, 'scriptSpellAt')} /></td>
-              </tr>
-              <tr>
-                <td><label>User Define</label></td>
-                <td><ScriptResRefInput value={scriptUserDefined} onChange={onUpdateResRefField(setScriptUserDefined, 'scriptUserDefined')} /></td>
-              </tr>
+              <FormField label="Attacked">
+                <ScriptResRefInput value={scriptAttacked} onChange={onUpdateResRefField(setScriptAttacked, 'scriptAttacked')} />
+              </FormField>
+              <FormField label="Damaged">
+                <ScriptResRefInput value={scriptDamaged} onChange={onUpdateResRefField(setScriptDamaged, 'scriptDamaged')} />
+              </FormField>
+              <FormField label="Death">
+                <ScriptResRefInput value={scriptDeath} onChange={onUpdateResRefField(setScriptDeath, 'scriptDeath')} />
+              </FormField>
+              <FormField label="Dialogue">
+                <ScriptResRefInput value={scriptDialogu} onChange={onUpdateResRefField(setScriptDialogu, 'scriptDialogu')} />
+              </FormField>
+              <FormField label="Disturbed">
+                <ScriptResRefInput value={scriptDisturbed} onChange={onUpdateResRefField(setScriptDisturbed, 'scriptDisturbed')} />
+              </FormField>
+              <FormField label="End Dialogue">
+                <ScriptResRefInput value={scriptEndDialogue} onChange={onUpdateResRefField(setScriptEndDialogue, 'scriptEndDialogue')} />
+              </FormField>
+              <FormField label="End Round">
+                <ScriptResRefInput value={scriptEndRound} onChange={onUpdateResRefField(setScriptEndRound, 'scriptEndRound')} />
+              </FormField>
+              <FormField label="Heartbeat">
+                <ScriptResRefInput value={scriptHeartbeat} onChange={onUpdateResRefField(setScriptHeartbeat, 'scriptHeartbeat')} />
+              </FormField>
+              <FormField label="On Blocked">
+                <ScriptResRefInput value={scriptOnBlocked} onChange={onUpdateResRefField(setScriptOnBlocked, 'scriptOnBlocked')} />
+              </FormField>
+              <FormField label="On Notice">
+                <ScriptResRefInput value={scriptOnNotice} onChange={onUpdateResRefField(setScriptOnNotice, 'scriptOnNotice')} />
+              </FormField>
+              <FormField label="Rested">
+                <ScriptResRefInput value={scriptRested} onChange={onUpdateResRefField(setScriptRested, 'scriptRested')} />
+              </FormField>
+              <FormField label="Spawn">
+                <ScriptResRefInput value={scriptSpawn} onChange={onUpdateResRefField(setScriptSpawn, 'scriptSpawn')} />
+              </FormField>
+              <FormField label="Spell At">
+                <ScriptResRefInput value={scriptSpellAt} onChange={onUpdateResRefField(setScriptSpellAt, 'scriptSpellAt')} />
+              </FormField>
+              <FormField label="User Define">
+                <ScriptResRefInput value={scriptUserDefined} onChange={onUpdateResRefField(setScriptUserDefined, 'scriptUserDefined')} />
+              </FormField>
             </tbody>
           </table>
         </>

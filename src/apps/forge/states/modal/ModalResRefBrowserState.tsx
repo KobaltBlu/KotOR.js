@@ -18,7 +18,7 @@ import {
 import { sanitizeResRef } from "@apps/forge/helpers/utxFieldHandlers";
 import * as KotORNs from "@apps/forge/KotOR";
 
-export type ResRefKind = "wav" | "mdl" | "audio" | "texture";
+export type ResRefKind = "wav" | "mdl" | "audio" | "texture" | "dlg";
 
 export interface ResRefKindSpec {
   title: string;
@@ -50,6 +50,13 @@ export const RESREF_KIND_SPEC: Record<ResRefKind, ResRefKindSpec> = {
     kindLabel: "model",
     extensions: ["mdl"],
     resourceTypeKeys: ["mdl"],
+    streamDirs: [],
+  },
+  dlg: {
+    title: "Conversation Browser",
+    kindLabel: "conversation",
+    extensions: ["dlg"],
+    resourceTypeKeys: ["dlg"],
     streamDirs: [],
   },
   texture: {

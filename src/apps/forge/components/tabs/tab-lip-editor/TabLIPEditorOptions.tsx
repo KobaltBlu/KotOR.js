@@ -337,7 +337,7 @@ export const TabLIPEditorOptions = function (props: TabLIPEditorOptionsProps) {
             pattern="[0-9]+([\.,][0-9]+)?"
             placeholder="0.00"
             className="lip-sidebar__number-input"
-            value={Number.isFinite(duration) ? duration : 0}
+            value={Number.isFinite(duration) ? Math.round(duration * 1000) / 1000 : 0}
             onFocus={() => parentTab.captureUndoSnapshot()}
             onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
               onDurationChange(parseFloat(e.target.value), true)

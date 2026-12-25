@@ -82,7 +82,8 @@ export class TabImageViewerState extends TabState {
   document: ImageDocument = createUntitledDocument();
   composite: Uint8ClampedArray = flattenDocument(this.document);
 
-  tool: ImageToolId = "brush";
+  /** Opens with a tool that changes no pixels, so a stray click does no harm. */
+  tool: ImageToolId = "marquee";
   brushSize = 16;
   brushHardness = 0.8;
   brushOpacity = 1;

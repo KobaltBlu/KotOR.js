@@ -1,3 +1,4 @@
+import { ResRefInput } from "@apps/forge/components/resref-input/ResRefInput";
 import React, { useState, useEffect, useCallback } from "react"
 import { BaseTabProps } from "@apps/forge/interfaces/BaseTabProps"
 import { TabUTDEditorState } from "@apps/forge/states/tabs";
@@ -342,7 +343,7 @@ export const TabUTDEditor = function(props: BaseTabProps){
                   </InfoBubble>
                 </td>
                 <td>
-                  <input type="text" placeholder="Enter conversation resref" maxLength={16} style={{width: 'auto'}} value={conversationResRef} onChange={onUpdateResRefField(setConversationResRef, 'conversation')} />
+                  <ResRefInput kind="dlg" placeholder="Conversation ResRef" value={conversationResRef} onChange={onUpdateResRefField(setConversationResRef, 'conversation')} />
                   <div className="ui-checkbox" style={{display: 'inline-block'}}>
                     <InfoBubble content="If checked, this conversation can be interrupted by combat or other events. If unchecked, the conversation must complete before other actions." position="right">
                       <ForgeCheckbox label="Interruptable" value={interruptable} onChange={onUpdateForgeCheckboxField(setInterruptable, 'interruptable')} />

@@ -248,7 +248,12 @@
   &__extent-grid {
     display: grid;
     grid-template-columns: 1fr 1fr;
-    gap: 0 0.35rem;
+    gap: 0 0.6rem;
+
+    // Four-figure numbers have to fit beside a short label.
+    .tab-gui-editor__field {
+      grid-template-columns: 2.6rem minmax(0, 1fr);
+    }
   }
 
   &__section-hint {

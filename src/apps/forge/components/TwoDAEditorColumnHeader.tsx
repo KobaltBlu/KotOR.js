@@ -1,7 +1,10 @@
-import React, { useRef } from "react";
+import React, { useMemo, useRef } from "react";
 
 import * as KotOR from "@apps/forge/KotOR";
+import { twoDAColumnWidth } from "@apps/forge/helpers/twoDAColumnWidth";
 import type { TwoDASortDir } from "@apps/forge/helpers/twoDAEditorOps";
+
+const MAX_START_WIDTH = 320;
 
 export interface TwoDAEditorColumnHeaderProps {
   twoDAObject: KotOR.TwoDAObject;
@@ -61,32 +64,13 @@ export const TwoDAEditorColumnHeader = function(props: TwoDAEditorColumnHeaderPr
     const th = thRef.current;
     if (!th) return;
 
-    const table = th.closest("table");
-    if (!table) return;
-
-    const colIndex = Array.from(th.parentElement!.children).indexOf(th);
-    const label = isRowLabel ? "ID" : column;
-
-    const canvas = document.createElement("canvas");
-    const ctx = canvas.getContext("2d")!;
-
-    ctx.font = "bold 12px system-ui, -apple-system, sans-serif";
-    let maxWidth = ctx.measureText(label).width + 24;
-
-    ctx.font = '12px Consolas, "Courier New", monospace';
-    const inputs = table.querySelectorAll<HTMLInputElement>(
-      `tbody tr td:nth-child(${colIndex + 1}) input`,
-    );
-    inputs.forEach((input) => {
-      const text = input.value || input.defaultValue || "";
-      const w = ctx.measureText(text).width + 16;
-      if (w > maxWidth) maxWidth = w;
-    });
-
-    const newWidth = Math.ceil(maxWidth);
+    const newWidth = twoDAColumnWidth(twoDAObject, column);
     th.style.width = `${newWidth}px`;
     th.style.minWidth = `${newWidth}px`;
   };
+
+  // Wide enough for its text from the start, within reason.
+  const width = useMemo(() => Math.min(MAX_START_WIDTH, twoDAColumnWidth(twoDAObject, column)), [twoDAObject, column]);
 
   const sortMark =
     sortColumn === column && sortDir
@@ -102,6 +86,7 @@ export const TwoDAEditorColumnHeader = function(props: TwoDAEditorColumnHeaderPr
   return (
     <th
       ref={thRef}
+      style={{ width, minWidth: width }}
       className={thClass || undefined}
       onClick={() => onSortClick?.(column)}
       onContextMenu={(e) => {

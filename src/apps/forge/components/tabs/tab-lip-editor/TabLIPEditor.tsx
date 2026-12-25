@@ -1,3 +1,4 @@
+import { timelineMarks } from "@apps/forge/helpers/timelineMarks";
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react"
 import { LayoutContainer } from "@apps/forge/components/layout-container/LayoutContainer";
 import { useEffectOnce } from "@apps/forge/helpers/useEffectOnce";
@@ -14,12 +15,6 @@ import { TabLIPEditorOptions } from "@apps/forge/components/tabs/tab-lip-editor/
 
 import "@/apps/forge/components/tabs/tab-lip-editor/tab-lip-editor.scss";
 import "@/apps/forge/components/KeyFrameTimelineComponent.scss";
-
-function formatTimelineMmSs(totalSeconds: number): string {
-  const s = Math.floor(totalSeconds % 60);
-  const m = Math.floor(totalSeconds / 60);
-  return `${m}:${s < 10 ? '0' : ''}${s}`;
-}
 
 function formatLipClock(t: number): string {
   if (!isFinite(t) || t < 0) t = 0;
@@ -138,8 +133,6 @@ export const UILIPKeyFramePanel = function(props: UILIPKeyFramePanelProps){
   const [keyframes, setKeyFrames] = useState<KotOR.ILIPKeyFrame[]>([]);
   const [selectedFrame, setSelectedFrame] = useState<KotOR.ILIPKeyFrame|undefined>(tab.selected_frame);
   const [duration, setDuration] = useState<number>(1);
-  const [timestamps, setTimestamps] = useState<string[]>([]);
-  const [timelineScaleFactor, setTimelineScaleFactor] = useState<number>(10);
   const [render, rerender] = useState<boolean>(false);
   const [playheadTime, setPlayheadTime] = useState<number>(() => tab.lip?.elapsed ?? 0);
   const [hasWaveformAudio, setHasWaveformAudio] = useState<boolean>(() => tab.audio_buffer instanceof AudioBuffer);
@@ -279,7 +272,6 @@ export const UILIPKeyFramePanel = function(props: UILIPKeyFramePanelProps){
     tab.addEventListener<TabLIPEditorStateEventListenerTypes>('onPhonemesGenerated', onPhonemesGenerated);
     window.addEventListener('mouseup', onMouseUpWindow);
     window.addEventListener('mousemove', onMouseMoveWindow);
-    rebuildTimelineLabels();
     drawWaveformRef.current();
     return () => {
       tab.removeEventListener<TabLIPEditorStateEventListenerTypes>('onLIPLoaded', onLoad);
@@ -299,31 +291,6 @@ export const UILIPKeyFramePanel = function(props: UILIPKeyFramePanelProps){
       window.removeEventListener('mousemove', onMouseMoveWindow);
     }
   });
-
-  useEffect( () => {
-    let _timelineScaleFactor = timelineScaleFactor;
-  
-    if(zoom < 250){
-      _timelineScaleFactor = 30;
-    }
-  
-    if(zoom <= 150){
-      _timelineScaleFactor = 60;
-    }
-    setTimelineScaleFactor(_timelineScaleFactor);
-  }, [zoom]);
-
-  useEffect( () => {
-    rebuildTimelineLabels();
-  }, [duration]);
-
-  useEffect( () => {
-    rebuildTimelineLabels();
-  }, [keyframes]);
-
-  useEffect( () => {
-    rebuildTimelineLabels();
-  }, [timelineScaleFactor]);
 
   useEffect(() => {
     drawWaveformRef.current();
@@ -351,7 +318,6 @@ export const UILIPKeyFramePanel = function(props: UILIPKeyFramePanelProps){
     zoomRef.current = tab.timeline_zoom;
     setZoom(tab.timeline_zoom);
     drawWaveform();
-    rebuildTimelineLabels();
   }
 
   const onClickZoomOut = (e: React.MouseEvent<HTMLButtonElement>) => {
@@ -360,7 +326,6 @@ export const UILIPKeyFramePanel = function(props: UILIPKeyFramePanelProps){
     zoomRef.current = tab.timeline_zoom;
     setZoom(tab.timeline_zoom);
     drawWaveform();
-    rebuildTimelineLabels();
   }
 
   const onAnimate = (delta: number) => {
@@ -391,17 +356,6 @@ export const UILIPKeyFramePanel = function(props: UILIPKeyFramePanelProps){
         }
       }
     }
-  }
-
-  const rebuildTimelineLabels = () => {
-    let nthTime = timelineScaleFactor/60;
-    let count = Math.ceil(Math.ceil(duration) / nthTime);
-    let timestamps: string[] = [];
-    for(let i = 0; i < count; i++){
-      const tSec = (timelineScaleFactor / 60) * i;
-      timestamps.push(formatTimelineMmSs(tSec));
-    }
-    setTimestamps(timestamps);
   }
 
   const getTimelinePixelPositionRelativeToMouseEvent = (e: React.MouseEvent<HTMLDivElement>) => {
@@ -755,15 +709,15 @@ export const UILIPKeyFramePanel = function(props: UILIPKeyFramePanelProps){
         >
           {/* Ruler */}
           <div className="keyframe-time-track" style={{ width: timelineWidthPx }}>
-            {timestamps.map((label: string, index: number) => (
+            {timelineMarks(timelineWidthPx / zoom, zoom).map(({ time, label }) => (
               <span
-                key={`time-${index}-${label}`}
+                key={time}
                 style={{
                   position: "absolute",
-                  left: ((timelineScaleFactor / 60) * index) * zoom,
-                  width: 30,
-                  marginLeft: -15,
-                  textAlign: "center",
+                  left: time * zoom,
+                  width: 48,
+                  marginLeft: time ? -24 : 0,
+                  textAlign: time ? "center" : "left",
                 }}
               >
                 {label}

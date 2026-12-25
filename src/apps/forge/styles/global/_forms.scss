@@ -153,6 +153,10 @@ legend {
     color: var(--forge-text-muted);
     font-size: var(--forge-font-size-sm);
   }
+
+  &.is-plain label {
+    cursor: pointer;
+  }
 }
 
 .input-group {

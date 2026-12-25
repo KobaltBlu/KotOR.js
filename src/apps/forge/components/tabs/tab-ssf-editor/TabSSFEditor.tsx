@@ -11,6 +11,9 @@ import { SSFType } from "@core/enums/resource/SSFType";
 import { forgeSsfSettings } from "@apps/forge/settings/forgeEditorsSettings";
 import "@/apps/forge/components/tabs/tab-ssf-editor/TabSSFEditor.scss";
 
+/** What a sound set stores for a slot without a sound. */
+const NO_SOUND = 0xffffffff;
+
 export const TabSSFEditor = function (props: BaseTabProps) {
   const tab = props.tab as TabSSFEditorState;
   const [dataVersion, setDataVersion] = useState(0);
@@ -101,7 +104,7 @@ export const TabSSFEditor = function (props: BaseTabProps) {
   const onStrRefChange = useCallback(
     (slot: SSFType, raw: string) => {
       const parsed = parseInt(raw, 10);
-      const v = Number.isFinite(parsed) ? parsed >>> 0 : 0;
+      const v = Number.isFinite(parsed) ? parsed >>> 0 : NO_SOUND;
       if (!tab.ssfObject) return;
       tab.ssfObject.setStrRef(slot, v);
       if (tab.file) tab.file.unsaved_changes = true;
@@ -276,8 +279,10 @@ export const TabSSFEditor = function (props: BaseTabProps) {
                       <ForgeInput
                         type="number"
                         min={0}
-                        max={4294967295}
-                        value={ssf.getStrRef(slot)}
+                        max={NO_SOUND - 1}
+                        placeholder="None"
+                        aria-label={`${label}: string number`}
+                        value={ssf.getStrRef(slot) === NO_SOUND ? "" : ssf.getStrRef(slot)}
                         onFocus={() => onStrRefFocus(slot)}
                         onBlur={onStrRefBlur}
                         onChange={(e) => onStrRefChange(slot, e.target.value)}
@@ -286,10 +291,10 @@ export const TabSSFEditor = function (props: BaseTabProps) {
                       />
                     </div>
                     <div className="tab-ssf-editor__sound-ref" title={soundRef || undefined}>
-                      {soundRef ? <code>{soundRef}</code> : <span className="tab-ssf-editor__empty">—</span>}
+                      {soundRef ? <code>{soundRef}</code> : <span className="tab-ssf-editor__empty">None</span>}
                     </div>
                     <div className="tab-ssf-editor__tlk-preview" title={tlkText || undefined}>
-                      {tlkText || "—"}
+                      {tlkText}
                     </div>
                     <div className="tab-ssf-editor__actions">
                       {err ? <span className="tab-ssf-editor__preview-error" title={err}>{err}</span> : null}

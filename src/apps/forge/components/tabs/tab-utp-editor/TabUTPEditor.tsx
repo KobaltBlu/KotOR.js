@@ -1,3 +1,4 @@
+import { ResRefInput } from "@apps/forge/components/resref-input/ResRefInput";
 import React, { useCallback, useEffect, useState } from "react"
 import { BaseTabProps } from "@apps/forge/interfaces/BaseTabProps"
 import { TabUTIEditorState, TabUTPEditorState } from "@apps/forge/states/tabs";
@@ -214,7 +215,7 @@ export const TabUTPEditor = function(props: BaseTabProps){
                   value={appearance}
                   emptyLabel="placeables.2da not loaded"
                   onChange={(value) => {
-                    const next = clampByte(value);
+                    const next = Math.max(0, value);
                     setAppearance(next);
                     tab.placeable.setProperty('appearance', next);
                     tab.updateFile();
@@ -228,13 +229,13 @@ export const TabUTPEditor = function(props: BaseTabProps){
             <tbody>
               <tr>
                 <td>
-                  <ForgeCheckbox label="Plot Item" info="Whether this placeable is a plot item. This is used to determine if the placeable should be displayed in the plot window." value={plot} onChange={onUpdateForgeCheckboxField(setPlot, 'plot')} />
+                  <ForgeCheckbox label="Plot Item" info="Whether this placeable is a plot item. Plot items cannot be destroyed." value={plot} onChange={onUpdateForgeCheckboxField(setPlot, 'plot')} />
                 </td>
                 <td>
-                  <ForgeCheckbox label="Static" info="Whether this placeable is static. This is used to determine if the placeable should be displayed in the static window." value={static_} onChange={onUpdateForgeCheckboxField(setStatic, 'static')} />
+                  <ForgeCheckbox label="Static" info="Whether this placeable is only scenery. Nobody can use it and it runs no scripts." value={static_} onChange={onUpdateForgeCheckboxField(setStatic, 'static')} />
                 </td>
                 <td>
-                  <ForgeCheckbox label="Min 1HP" info="Whether this placeable should have at least 1 hitpoint. This is used to determine if the placeable should be displayed in the min 1HP window." value={min1HP} onChange={onUpdateForgeCheckboxField(setMin1HP, 'min1HP')} />
+                  <ForgeCheckbox label="Min 1HP" info="Whether this placeable should have at least 1 hitpoint. It can be damaged but not destroyed." value={min1HP} onChange={onUpdateForgeCheckboxField(setMin1HP, 'min1HP')} />
                 </td>
               </tr>
             </tbody>
@@ -242,19 +243,19 @@ export const TabUTPEditor = function(props: BaseTabProps){
           <br />
           <table style={{width: '100%'}}>
             <tbody>
-              <FormField label="Hardness" info="The hardness of the placeable. This is used to determine if the placeable should be displayed in the hardness window.">
+              <FormField label="Hardness" info="Taken off the damage of every hit.">
                 <input type="number" min="0" value={hardness} onChange={onUpdateByteField(setHardness, 'hardness')} />
               </FormField>
-              <FormField label="Hitpoints" info="The hitpoints of the placeable. This is used to determine if the placeable should be displayed in the hitpoints window.">
+              <FormField label="Hitpoints" info="How much damage it takes before it is destroyed.">
                 <input type="number" min="0" value={hp} onChange={onUpdateWordField(setHP, 'hp')} />
               </FormField>
-              <FormField label="Forititude Save" info="The forititude save of the placeable. This is used to determine if the placeable should be displayed in the forititude save window.">
+              <FormField label="Fortitude Save" info="Added to its fortitude saving throws.">
                 <input type="number" min="0" value={fort} onChange={onUpdateByteField(setFort, 'fort')} />
               </FormField>
-              <FormField label="Reflex Save" info="The reflex save of the placeable. This is used to determine if the placeable should be displayed in the reflex save window.">
+              <FormField label="Reflex Save" info="Added to its reflex saving throws.">
                 <input type="number" min="0" value={ref} onChange={onUpdateByteField(setRef, 'ref')} />
               </FormField>
-              <FormField label="Will Save" info="The will save of the placeable. This is used to determine if the placeable should be displayed in the will save window.">
+              <FormField label="Will Save" info="Added to its will saving throws.">
                 <input type="number" min="0" value={will} onChange={onUpdateByteField(setWill, 'will')} />
               </FormField>
             </tbody>
@@ -345,7 +346,7 @@ export const TabUTPEditor = function(props: BaseTabProps){
               <tr>
                 <td><label>Conversation</label></td>
                 <td>
-                  <input type="text" maxLength={16} style={{width: 'auto' }} value={conversation} onChange={onUpdateResRefField(setConversation, 'conversation')} />
+                  <ResRefInput kind="dlg" placeholder="Conversation ResRef" value={conversation} onChange={onUpdateResRefField(setConversation, 'conversation')} />
                   <ForgeCheckbox label="No Interrupt" value={interruptable} onChange={onUpdateForgeCheckboxField(setInterruptable, 'interruptable')} />
                 </td>
               </tr>

@@ -1,33 +1,23 @@
-import React, { useEffect, useId, useRef } from "react";
+import React from "react";
 import { InfoBubble } from "@apps/forge/components/info-bubble/InfoBubble";
+import { useFieldLabel } from "@apps/forge/helpers/useFieldLabel";
 
 export const FormField = ({ label, info, children, className = '' }: {
   label: string;
-  info: string;
+  info?: string;
   children: React.ReactNode;
   className?: string;
 }) => {
-  const id = useId();
-  const labelRef = useRef<HTMLLabelElement>(null);
-  const fieldRef = useRef<HTMLDivElement>(null);
-
-  // The control comes from the caller, so it is tied to the label once it is there.
-  useEffect(() => {
-    const control = fieldRef.current?.querySelector<HTMLElement>('input:not([type=hidden]), select, textarea');
-    if (!control || !labelRef.current) return;
-    if (!control.id) control.id = `${id}-control`;
-    labelRef.current.htmlFor = control.id;
-  });
+  const { labelRef, fieldRef, labelId } = useFieldLabel();
+  const text = <label ref={labelRef} id={labelId}>{label}</label>;
 
   return (
-    <tr className={`forge-property-row ${className}`.trim()}>
+    <tr className={`forge-property-row ${info ? '' : 'is-plain'} ${className}`.trim()}>
       <td>
-        <InfoBubble content={info} position="right">
-          <label ref={labelRef} id={`${id}-label`}>{label}</label>
-        </InfoBubble>
+        {info ? <InfoBubble content={info} position="right">{text}</InfoBubble> : text}
       </td>
       <td>
-        <div ref={fieldRef} role="group" aria-labelledby={`${id}-label`} aria-description={info || undefined} style={{ display: 'contents' }}>
+        <div ref={fieldRef} role="group" aria-labelledby={labelId} aria-description={info || undefined} style={{ display: 'contents' }}>
           {children}
         </div>
       </td>
