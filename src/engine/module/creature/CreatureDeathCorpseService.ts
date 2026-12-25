@@ -16,6 +16,7 @@ import type { Item } from '@engine/module/Item';
 import { GameObject } from '@engine/module/game-object/GameObject';
 import { isEncounter } from '@engine/module/guards/isEncounter';
 import { isPlaceable } from '@engine/module/guards/isPlaceable';
+import { chooseCorpsePose, heldCorpsePose, isCorpsePose, isDeathPose } from '@engine/module/creature/deathPose';
 import { applyDeathExperience } from '@engine/module/creature/deathExperience';
 import {
   getDefaultRuntimeContext,
@@ -39,13 +40,11 @@ export class CreatureDeathCorpseService {
     if(
       !this.host.isDead() &&
       this.host.deathAnimationPlayed &&
-      (
-        this.host.animationState.index == ModuleCreatureAnimState.DEAD ||
-        this.host.animationState.index == ModuleCreatureAnimState.DEAD1
-      )
+      isCorpsePose(this.host.animationState.index)
     ){
       this.host.deathAnimationPlayed = false;
-      this.host.setAnimationState(ModuleCreatureAnimState.GET_UP_DEAD);
+      // Gets up out of whichever pose it holds first.
+      this.host.setAnimationState(ModuleCreatureAnimState.PAUSE);
     }
 
     if(!this.host.isDead()){
@@ -53,12 +52,8 @@ export class CreatureDeathCorpseService {
     }
 
     this.host.getUpAnimationPlayed = false;
-    if(
-      this.host.deathStarted &&
-      this.host.animationState.index != ModuleCreatureAnimState.DEAD &&
-      this.host.animationState.index != ModuleCreatureAnimState.DIE
-    ){
-      this.host.setAnimationState(ModuleCreatureAnimState.DEAD);
+    if(this.host.deathStarted && !isDeathPose(this.host.animationState.index)){
+      this.host.setAnimationState(heldCorpsePose(this.host));
       this.host.deathAnimationPlayed = true;
     }
     if(!this.host.deathStarted){
@@ -69,8 +64,16 @@ export class CreatureDeathCorpseService {
       this.host.playAppearanceDeathVFX();
       this.host.playSoundSet(SSFType.DEAD);
       this.host.resetOverlayAnimationState();
-      this.host.setAnimationState(ModuleCreatureAnimState.DIE);
+      this.playDeathAnimation();
     }
+  }
+
+  /** Fall into the pose the creature dies in. */
+  playDeathAnimation(){
+    const pose = chooseCorpsePose(this.host);
+    this.host.setAnimationState(pose);
+    // The prone fall runs on into its corpse pose by itself.
+    if(pose === ModuleCreatureAnimState.DEAD_PRONE) this.host.deathAnimationPlayed = true;
   }
 
   onDeath(){
@@ -158,12 +161,8 @@ export class CreatureDeathCorpseService {
     if(this.host.isDead()){
       this.host.damageList = [];
       this.host.getUpAnimationPlayed = false;
-      if(
-        this.host.deathStarted &&
-        this.host.animationState.index != ModuleCreatureAnimState.DEAD &&
-        this.host.animationState.index != ModuleCreatureAnimState.DIE
-      ){
-        this.host.setAnimationState(ModuleCreatureAnimState.DEAD);
+      if(this.host.deathStarted && !isDeathPose(this.host.animationState.index)){
+        this.host.setAnimationState(heldCorpsePose(this.host));
         this.host.deathAnimationPlayed = true;
       }
     }
@@ -354,9 +353,9 @@ export class CreatureDeathCorpseService {
       bag.setBodyBagVisible(false);
     }
 
-    // Hold DEAD pose
-    if(this.host.animationState.index != ModuleCreatureAnimState.DEAD){
-      this.host.setAnimationState(ModuleCreatureAnimState.DEAD);
+    // Hold the corpse pose
+    if(!isCorpsePose(this.host.animationState.index)){
+      this.host.setAnimationState(heldCorpsePose(this.host));
       this.host.deathAnimationPlayed = true;
     }
   }

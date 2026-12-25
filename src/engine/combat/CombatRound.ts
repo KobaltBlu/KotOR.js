@@ -1505,6 +1505,7 @@ export class CombatRound {
     const scriptedDead = !owner?.isDead?.() && (
       animIndex === ModuleCreatureAnimState.DEAD ||
       animIndex === ModuleCreatureAnimState.DEAD1 ||
+      animIndex === ModuleCreatureAnimState.DEAD_PRONE ||
       animIndex === ModuleCreatureAnimState.DIE ||
       animIndex === ModuleCreatureAnimState.DIE1
     );

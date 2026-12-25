@@ -54,8 +54,8 @@ export function controllerRowWidth(type: number, columnCount: number): number {
 
 /**
  * Decodes binary controller arrays into {@link OdysseyController} maps.
- * Bezier control points are stored as plain floats; curve objects are
- * allocated lazily via {@link ensureControllerFrameBezier}.
+ * Curved keys keep their handles as plain floats; {@link sampleKeyPair} draws
+ * the curve between two of them.
  */
 export class OdysseyModelControllerDecoder {
 
@@ -178,8 +178,6 @@ export class OdysseyModelControllerDecoder {
             frame.b = { x: bx, y: by, z: bz } as any;
             frame.c = { x: cx, y: cy, z: cz } as any;
             frame.isBezier = true;
-            // First keyframe: mid control matches start (stable camera paths).
-            frame.bezierMidEqualsStart = !r;
 
             vec3.x = ax;
             vec3.y = ay;
@@ -255,16 +253,13 @@ export class OdysseyModelControllerDecoder {
           }
         break;
         case OdysseyModelControllerType.SelfIllumColor:
-          for (let r = 0; r < controller.frameCount; r++) {
-            const frame: IOdysseyControllerFrameGeneric = {} as any;
-
-            frame.time = data[controller.timeKeyIndex + r];
-            frame.x = data[controller.dataValueIndex + (r * controller.columnCount) + 0] || 0.0;
-            frame.y = data[controller.dataValueIndex + (r * controller.columnCount) + 1] || 0.0;
-            frame.z = data[controller.dataValueIndex + (r * controller.columnCount) + 2] || 0.0;
-
-            controller.data[r] = frame;
-          }
+          controller.data = parseEmitterColorFrames(
+            controller.frameCount,
+            controller.columnCount,
+            controller.timeKeyIndex,
+            controller.dataValueIndex,
+            data
+          );
         break;
       }
     }

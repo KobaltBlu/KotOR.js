@@ -1,9 +1,8 @@
 /**
- * A creature that stops (pause crossfades in over run) and moves again before
- * the crossfade ends must get its run clip back. The run is still on the stack
- * under the pause, but it is the clip being faded out, so it does not count as
- * playing; counting it left the pause easing in while the creature moved, a
- * frozen slide (end_m01aa: Trask waiting at end_door01, then running on).
+ * A creature that stops (pause blends in over run) and moves again before the
+ * blend ends must get its run clip back. Counting the run as still playing left
+ * the pause easing in while the creature moved, a frozen slide (end_m01aa:
+ * Trask waiting at end_door01, then running on).
  * @jest-environment node
  */
 import { describe, expect, test } from '@jest/globals';
@@ -38,24 +37,22 @@ function makeManager(): OdysseyModelAnimationManager {
 }
 
 describe('leading base clip', () => {
-  test('a clip under a newer crossfading base is not leading', () => {
+  test('a clip is no longer leading once a newer base blends in', () => {
     const mgr = makeManager();
     mgr.playAnimation(fakeAnim('run'), AuroraAnimationFlag.LOOPING, { loop: true })!.weight = 1;
     mgr.playAnimation(fakeAnim('pause1', 3, 1), AuroraAnimationFlag.LOOPING, { loop: true });
     mgr.update(0.3);
 
-    expect(mgr.runs.map((r) => r.animation.name)).toEqual(['run', 'pause1']);
+    expect(mgr.runs.map((r) => r.animation.name)).toEqual(['pause1']);
     expect(mgr.isLeadingBaseNamed('run')).toBe(false);
     expect(mgr.isLeadingBaseNamed('pause1')).toBe(true);
   });
 
-  test('a finished clip fading out on top leaves the one under it leading', () => {
+  test('a finished clip fading out is not leading', () => {
     const mgr = makeManager();
-    mgr.playAnimation(fakeAnim('run'), AuroraAnimationFlag.LOOPING, { loop: true })!.weight = 1;
     const gesture = mgr.playAnimation(fakeAnim('g1'), AuroraAnimationFlag.FIRE_FORGET)!;
     gesture.fadingOut = true;
 
-    expect(mgr.isLeadingBaseNamed('run')).toBe(true);
     expect(mgr.isLeadingBaseNamed('g1')).toBe(false);
   });
 

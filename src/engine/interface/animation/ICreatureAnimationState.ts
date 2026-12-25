@@ -16,4 +16,6 @@ export interface ICreatureAnimationState {
   animation: SWAnimation;
   started: boolean;
   speed: number;
+  /** Clips that follow the current one under the same index. */
+  next?: SWAnimation[];
 }

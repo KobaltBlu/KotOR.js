@@ -43,32 +43,31 @@ describe('AnimRun stack', () => {
     expect(isOverlayRun(run)).toBe(false);
   });
 
-  test('sole base insert snaps weight to 1 even with transition', () => {
+  test('a first clip blends in too, from the pose the model has', () => {
     const mgr = makeManager();
     const run = mgr.playAnimation(
       fakeAnim('walk', 1, 0.25),
       AuroraAnimationFlag.LOOPING,
       { loop: true }
     )!;
-    expect(run.weight).toBe(1);
+    expect(run.weight).toBe(0);
     expect(mgr.runs.length).toBe(1);
   });
 
-  test('second base keeps weight 0 for crossfade when partner exists', () => {
+  test('a new base clip ends the older ones at once and starts at weight 0', () => {
     const mgr = makeManager();
-    const a = mgr.playAnimation(
+    mgr.playAnimation(
       fakeAnim('walk', 1, 0.25),
       AuroraAnimationFlag.LOOPING,
       { loop: true }
-    )!;
-    expect(a.weight).toBe(1);
+    )!.weight = 1;
     const b = mgr.playAnimation(
       fakeAnim('run', 1, 0.25),
       AuroraAnimationFlag.LOOPING,
       { loop: true }
     )!;
     expect(b.weight).toBe(0);
-    expect(mgr.runs.length).toBe(2);
+    expect(mgr.runs).toEqual([b]);
   });
 
   test('createAnimRun starts at weight 1 when transition is 0', () => {
@@ -91,23 +90,16 @@ describe('AnimRun stack', () => {
     expect(mgr.overlayAnimation?.name).toBe('listen');
   });
 
-  test('base weight reaching 1 purges older non-overlay runs', () => {
+  test('clips are posed base first, then queued ones, then overlays', () => {
     const mgr = makeManager();
-    const a = fakeAnim('walk', 1, 0.2);
-    const b = fakeAnim('run', 1, 0.2);
-    mgr.playAnimation(a, AuroraAnimationFlag.LOOPING, { loop: true });
-    // Force first base to full weight
-    mgr.runs[0].weight = 1;
-    mgr.playAnimation(b, AuroraAnimationFlag.LOOPING, { loop: true });
-    expect(mgr.runs.length).toBe(2);
-
-    // Ramp new base to full weight
-    const neu = mgr.runs[mgr.runs.length - 1];
-    neu.weight = 1;
-    mgr.update(0); // purge pass
-    const bases = mgr.runs.filter((r) => !isOverlayRun(r));
-    expect(bases.length).toBe(1);
-    expect(bases[0].animation.name).toBe('run');
+    const names = () => mgr.runs.map((r) => r.animation.name);
+    mgr.playOverlayAnimation(fakeAnim('listen'), AuroraAnimationFlag.OVERLAY_SLOT | AuroraAnimationFlag.LOOPING);
+    mgr.playAnimation(fakeAnim('next'), AuroraAnimationFlag.QUEUE | AuroraAnimationFlag.LOOPING, { loop: true });
+    mgr.playAnimation(fakeAnim('walk'), AuroraAnimationFlag.LOOPING, { loop: true });
+    expect(names()).toEqual(['walk', 'next', 'listen']);
+    mgr.playAnimation(fakeAnim('run'), AuroraAnimationFlag.LOOPING, { loop: true });
+    expect(names().at(-1)).toBe('listen');
+    expect(names()).not.toContain('walk');
   });
 
   test('additive reuse refreshes same-name run', () => {
@@ -163,7 +155,6 @@ describe('AnimRun stack', () => {
 
   test('weight ramps over transition', () => {
     const mgr = makeManager();
-    // Partner base required — sole insert snaps weight to 1
     mgr.playAnimation(fakeAnim('pause', 2, 0), AuroraAnimationFlag.LOOPING, { loop: true });
     const run = mgr.playAnimation(
       fakeAnim('walk', 2, 0.5),
@@ -195,10 +186,9 @@ describe('AnimRun stack', () => {
     mgr.playAnimation(pause, AuroraAnimationFlag.LOOPING, { loop: true });
     mgr.runs[0].weight = 1;
     mgr.playAnimation(walk, AuroraAnimationFlag.LOOPING, { loop: true });
-    expect(mgr.runs.length).toBe(2);
     expect(mgr.currentAnimation?.name).toBe('walk');
     expect(mgr.hasActiveBaseNamed('walk')).toBe(true);
-    expect(mgr.hasActiveBaseNamed('pause')).toBe(true);
+    expect(mgr.hasActiveBaseNamed('pause')).toBe(false);
   });
 
   test('same-name base play reuses without stacking', () => {
@@ -218,20 +208,26 @@ describe('AnimRun stack', () => {
     expect(r1.weight).toBe(1);
   });
 
-  test('same-name base promote from deeper stack entry', () => {
+  test('replaying a clip that is still blending in goes on where it was', () => {
+    const mgr = makeManager();
+    const walk = fakeAnim('walk', 1, 0.4);
+    const run = mgr.playAnimation(walk, AuroraAnimationFlag.LOOPING, { loop: true })!;
+    mgr.update(0.1);
+    expect(mgr.playAnimation(walk, AuroraAnimationFlag.LOOPING, { loop: true })).toBe(run);
+    expect(run.weight).toBeCloseTo(0.25, 5);
+    expect(run.state.elapsed).toBeCloseTo(0.1, 5);
+  });
+
+  test('going back to the clip before starts it afresh', () => {
     const mgr = makeManager();
     const run = fakeAnim('run', 1, 0.25);
-    const walk = fakeAnim('walk', 1, 0.25);
-    const rRun = mgr.playAnimation(run, AuroraAnimationFlag.LOOPING, { loop: true })!;
-    rRun.weight = 1;
-    rRun.state.elapsed = 0.55;
-    mgr.playAnimation(walk, AuroraAnimationFlag.LOOPING, { loop: true });
-    expect(mgr.runs.length).toBe(2);
-    // Re-play run: promote deeper entry to newest and purge older base
-    const r2 = mgr.playAnimation(run, AuroraAnimationFlag.LOOPING, { loop: true })!;
-    expect(r2).toBe(rRun);
-    expect(mgr.runs.length).toBe(1);
-    expect(mgr.currentAnimation?.name).toBe('run');
+    const first = mgr.playAnimation(run, AuroraAnimationFlag.LOOPING, { loop: true })!;
+    first.state.elapsed = 0.55;
+    mgr.playAnimation(fakeAnim('walk', 1, 0.25), AuroraAnimationFlag.LOOPING, { loop: true });
+    const again = mgr.playAnimation(run, AuroraAnimationFlag.LOOPING, { loop: true })!;
+    expect(again).not.toBe(first);
+    expect(again.state.elapsed).toBe(0);
+    expect(mgr.runs).toEqual([again]);
   });
 
   test('QUEUE defers start until predecessor FAF finishes', () => {
@@ -284,7 +280,7 @@ describe('AnimRun stack', () => {
       { loop: true }
     )!;
     expect(r2).not.toBe(r1);
-    expect(mgr.runs.length).toBe(2);
+    expect(mgr.runs).toEqual([r2]);
   });
 
   test('cap eviction preserves queued handoff behind active FAF', () => {

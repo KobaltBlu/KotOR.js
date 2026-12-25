@@ -9,6 +9,30 @@ import type { BoundAnimation } from "@engine/odyssey/BoundAnimation";
  */
 export const ANIM_RUN_STACK_CAP = 8;
 
+/**
+ * Blend steps per second. A clip coming in is mixed into the pose the model
+ * has at each step, so the mixing adds up and the change is mostly done well
+ * before the transition time ends. Fixed here, so that it takes equally long
+ * at any frame rate.
+ */
+export const ANIM_BLEND_RATE = 60;
+
+/**
+ * How much of the pose underneath is left after a clip's weight rises from
+ * `from` to `to` over a `transition` in seconds.
+ */
+export function blendRemaining(from: number, to: number, transition: number): number {
+  const steps = transition * ANIM_BLEND_RATE;
+  if(to >= 1 || !(steps > 0)) return 0;
+  const start = from * steps, end = to * steps;
+  let left = 1;
+  for(let k = Math.floor(start); k < end; k++){
+    const part = Math.min(k + 1, end) - Math.max(k, start);
+    if(part > 0) left *= Math.pow(Math.max(0, 1 - (k + 1) / steps), part);
+  }
+  return left;
+}
+
 /** Fallback when MDL transition is 0 but a base replace needs a crossfade. */
 export const ANIM_RUN_DEFAULT_TRANSITION = 0;
 
@@ -29,6 +53,8 @@ export interface AnimRun {
   weight: number;
   /** Seconds for weight ramp; from MDL `transition`. */
   transition: number;
+  /** Share of the pose underneath still showing since this run was last posed. */
+  left: number;
   /** Weight ramping down after finish / stop. */
   fadingOut: boolean;
   /** Pending removal after fade or fire-forget. */
@@ -109,6 +135,7 @@ export function createAnimRun(
     flags,
     weight: immediate ? 1 : 0,
     transition,
+    left: 1,
     fadingOut: false,
     done: false,
     queued,
