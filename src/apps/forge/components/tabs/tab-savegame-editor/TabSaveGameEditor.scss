@@ -104,7 +104,7 @@
 }
 
 .tab-savegame-editor__avail {
-  grid-template-columns: 3.5rem 5.5rem 6rem minmax(5rem, 1fr) auto;
+  grid-template-columns: minmax(6rem, 8rem) 5.5rem 6rem minmax(5rem, 1fr) auto;
 }
 
 .tab-savegame-editor__journal {
@@ -121,6 +121,21 @@
   flex-wrap: wrap;
   gap: 0.25rem;
   justify-content: flex-end;
+}
+
+.tab-savegame-editor__toolbar {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+
+  > :first-child {
+    flex: 1;
+    min-width: 0;
+  }
+
+  > :last-child {
+    flex: none;
+  }
 }
 
 .tab-savegame-editor__muted {

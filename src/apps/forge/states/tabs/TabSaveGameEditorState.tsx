@@ -35,6 +35,13 @@ export class TabSaveGameEditorState extends TabState {
     this.processEventListener("onEditorFileLoad", [this]);
   }
 
+  /** Every save has the same file name, so the tab goes by the save's own. */
+  editorFileUpdated(): void {
+    const name = this.document?.nfoFields.saveGameName || this.document?.folderName;
+    if (name) this.setTabName(name);
+    else super.editorFileUpdated();
+  }
+
   protected captureUndoState(): SaveGameDocumentSnapshot | undefined {
     if (!this.document) {
       return undefined;
@@ -47,6 +54,7 @@ export class TabSaveGameEditorState extends TabState {
       return;
     }
     this.document.restore(state);
+    this.editorFileUpdated();
     if (this.file instanceof EditorFile) {
       this.file.unsaved_changes = true;
     }
@@ -79,9 +87,7 @@ export class TabSaveGameEditorState extends TabState {
     this.loadError = "";
     try {
       this.document = await SaveGameDocument.loadFromEditorFile(file);
-      this.tabName = this.document.nfoFields.saveGameName
-        || this.document.folderName
-        || file.getFilename();
+      this.editorFileUpdated();
       this.loaded = true;
     } catch (e) {
       console.error("TabSaveGameEditorState.openFile", e);

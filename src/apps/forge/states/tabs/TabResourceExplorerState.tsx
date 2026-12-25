@@ -442,10 +442,24 @@ export class TabResourceExplorerState extends TabState {
         const files = await KotOR.GameFileSystem.readdir('Saves', { recursive: true });
         const groups = groupGameSaveFolderFiles(Array.isArray(files) ? files : []);
 
-        for (const group of groups) {
+        const saveNames = await Promise.all(groups.map(async (group) => {
+          const nfo = group.files.find((entry) => entry.fileName.toLowerCase() === 'savenfo.res');
+          if (!nfo) return '';
+          try {
+            const gff = new KotOR.GFFObject(await KotOR.GameFileSystem.readFile(nfo.relPath));
+            return String(gff.RootNode?.getFieldByLabel('SAVEGAMENAME')?.getValue() || '');
+          } catch {
+            return '';
+          }
+        }));
+
+        for (const [index, group] of groups.entries()) {
+          const archive = group.files.find((entry) => isSaveGameSavFileName(entry.fileName));
+          const saveName = saveNames[index];
           const saveFolderNode = new FileBrowserNode({
-            name: group.folderName,
+            name: saveName ? `${group.folderName} (${saveName})` : group.folderName,
             type: 'group',
+            data: archive ? { path: EditorFile.referenceURIForGameRelative(archive.relPath), saveGameFolder: true } : {},
             nodes: [],
             canOrphan: false,
           });
