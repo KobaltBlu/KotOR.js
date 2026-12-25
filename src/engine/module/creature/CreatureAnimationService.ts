@@ -196,9 +196,15 @@ export class CreatureAnimationService {
             this.host.setAnimationState(ModuleCreatureAnimState.READY);
           }
         }else if(getDefaultRuntimeContext().getMode() == EngineMode.DIALOG && this.host.animationState.index != ModuleCreatureAnimState.PAUSE){
-          // SetDialogAnimations owns the pose until the next entry — re-apply
-          // looping talk/listen/READY instead of falling through to idle pause.
-          this.host.animationState.started = false;
+          if(isAnimation2DAFlagSet(this.host.animationState.animation.fireforget)){
+            // A one-shot gesture (greeting, nod, shrug...) plays once per line,
+            // then the creature idles for the rest of it.
+            this.host.setAnimationState(ModuleCreatureAnimState.PAUSE);
+          }else{
+            // SetDialogAnimations owns the pose until the next entry — re-apply
+            // looping talk/listen/READY instead of falling through to idle pause.
+            this.host.animationState.started = false;
+          }
         }else if(
           (
             this.host.animationState.index == ModuleCreatureAnimState.RUNNING ||
