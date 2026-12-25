@@ -2,7 +2,7 @@ import { Camera, PerspectiveCamera } from "@gpu/scene/Camera";
 import { Node, Scene } from "@gpu/scene/Node";
 import type { GUISprite } from "@engine/gui/GUIDrawState";
 
-import { Box3, Raycaster, Vector3 } from "@math";
+import { Raycaster, Sphere, Vector3 } from "@math";
 import { Mouse } from "@engine/controls/Mouse";
 import type { GameObject } from "@engine/module/game-object/GameObject";
 import type { Creature } from "@engine/module/creature/Creature";
@@ -23,7 +23,8 @@ import { isCreature } from "@engine/module/guards/isCreature";
 import { isDoor } from "@engine/module/guards/isDoor";
 import { isPlaceable } from "@engine/module/guards/isPlaceable";
 import { isTrigger } from "@engine/module/guards/isTrigger";
-import { rayHitFloorPolygon } from "@engine/module/triggerPick";
+import { rayHitModel } from "@engine/module/modelPick";
+import { isTrapModelShown } from "@engine/render/gpu/trapModelVisibility";
 import { GUINode } from "@engine/gui/GUINode";
 
 
@@ -137,9 +138,8 @@ export class CursorManager {
 	static visibleObjects: GameObject[];
 
 	static #tmpWorld = new Vector3();
-	static #tmpHit = new Vector3();
 	static #tmpNdc = new Vector3();
-	static #tmpBox = new Box3();
+	static #tmpSphere = new Sphere();
 
 	/**
 	 * GetStickyMouseThreshhold / Android
@@ -671,59 +671,64 @@ export class CursorManager {
 	/** Shared raycaster for interactable hit-testing */
 	static raycaster = new Raycaster();
 
+	/** Distance along the current ray to the nearest room walkmesh, or Infinity. */
+	static findNearestRoomHit(): number {
+		const rooms = GameState.module?.area?.rooms || [];
+		let nearest = Infinity;
+		for(let i = 0; i < rooms.length; i++){
+			const wok = rooms[i]?.collisionManager?.walkmesh;
+			if(!wok?.faces?.length) continue;
+			const hits = wok.raycast(CursorManager.raycaster, wok.faces) || [];
+			for(let h = 0; h < hits.length; h++){
+				nearest = Math.min(nearest, hits[h].distance);
+			}
+		}
+		return nearest;
+	}
+
 	/**
-	 * Nearest walkmesh occlusion along the current raycaster ray.
-	 * Approximates SceneHitCheck room CheckAABBAll + closed-door DWKs.
+	 * The first object whose model the current ray hits, in front of any wall.
+	 * Everything standing in the area can be hit, usable or not. A few
+	 * see-through placeables (cages, force cages, floor panels) let the ray on
+	 * when they can't be used.
 	 */
-	static findNearestSceneOccluder(): { distance: number; door?: GameObject } | undefined {
+	static findFirstModelHit(player: GameObject): GameObject | undefined {
 		const area = GameState.module?.area;
 		if(!area) return undefined;
+		const ray = CursorManager.raycaster.ray;
+		const candidates = new Set<GameObject>([
+			...(GameState.PartyManager.party || []),
+			...(area.creatures || []),
+			...(area.placeables || []),
+			...(area.doors || []),
+			...(area.triggers || []),
+		]);
+		candidates.delete(player);
 
-		const raycaster = CursorManager.raycaster;
-		let bestDist = Infinity;
-		let bestDoor: GameObject | undefined;
-
-		const rooms = area.rooms || [];
-		for(let i = 0; i < rooms.length; i++){
-			const room: any = rooms[i];
-			const wok = room?.collisionManager?.walkmesh;
-			if(!wok?.faces?.length) continue;
-			const hits = wok.raycast(raycaster, wok.faces) || [];
-			for(let h = 0; h < hits.length; h++){
-				if(hits[h].distance < bestDist){
-					bestDist = hits[h].distance;
-					bestDoor = undefined;
-				}
+		let nearest = CursorManager.findNearestRoomHit();
+		let first: GameObject | undefined;
+		for(const obj of candidates){
+			const model = isTrigger(obj)
+				? (isTrapModelShown(obj, GameState.PartyManager.party) ? obj.trapModel : undefined)
+				: obj.model;
+			if(!isSceneNode(model) || !CursorManager.rayPassesNear(obj)) continue;
+			if(isPlaceable(obj) && !obj.isUseable() && obj.placeableAppearance?.ignorestatichitcheck) continue;
+			const distance = rayHitModel(ray, model, nearest);
+			if(distance < nearest){
+				nearest = distance;
+				first = obj;
 			}
 		}
+		return first;
+	}
 
-		const doorWoks = area.doorWalkmeshes;
-		if(doorWoks?.length){
-			for(let i = 0; i < doorWoks.length; i++){
-				const wok = doorWoks[i];
-				if(!wok?.faces?.length) continue;
-				const door = wok.gameObject;
-				if(
-					door &&
-					BitWise.InstanceOf(door.objectType, GameObjectType.Door) &&
-					(door as Door).isOpen()
-				){
-					continue;
-				}
-				const hits = wok.raycast(raycaster) || [];
-				for(let h = 0; h < hits.length; h++){
-					if(hits[h].distance < bestDist){
-						bestDist = hits[h].distance;
-						bestDoor = BitWise.InstanceOf(door?.objectType, GameObjectType.Door)
-							? (door as Door)
-							: undefined;
-					}
-				}
-			}
-		}
-
-		if(!Number.isFinite(bestDist) || bestDist === Infinity) return undefined;
-		return { distance: bestDist, door: bestDoor };
+	/** Quick reject: whether the ray comes near an object at all. Poses reach past the resting bounds. */
+	private static rayPassesNear(obj: GameObject): boolean {
+		const box = obj.box;
+		if(!box || box.isEmpty() || isTrigger(obj)) return true;
+		const sphere = box.getBoundingSphere(CursorManager.#tmpSphere);
+		const reach = sphere.radius * 1.5 + 0.5;
+		return CursorManager.raycaster.ray.distanceSqToPoint(sphere.center) <= reach * reach;
 	}
 
 	/**
@@ -756,11 +761,11 @@ export class CursorManager {
 	}
 
 	/**
-	 * ProcessInput mouse pick / Android:
-	 * 1) Camera HitCheck-style AABB ray against selectable objects (SceneHitCheck
-	 * walkmesh occluders reject hits behind geometry)
-	 * 2) Sticky fallback — nearest CanSee GetReticlePoint within
-	 * GetStickyMouseThreshhold `(w/10)²+(h/10)²`
+	 * The object under the mouse:
+	 * 1) the first model the ray hits, when it can be selected. A living
+	 *    creature that can't be selected still takes the mouse.
+	 * 2) otherwise the visible object whose target marker is nearest the
+	 *    pointer, within `(w/10)²+(h/10)²`
 	 */
 	public static onMouseHitInteractive(): GameObject | undefined {
 		const player = GameState.PartyManager.getCurrentPlayer();
@@ -782,83 +787,16 @@ export class CursorManager {
 		);
 		CursorManager.raycaster.setFromCamera(Mouse.position, camera);
 
-		const occluder = CursorManager.findNearestSceneOccluder();
-		const ray = CursorManager.raycaster.ray;
-
-		let bestObj: GameObject | undefined;
-		let bestDist = Infinity;
-
-		for(let i = 0; i < objCount; i++){
-			const obj = objects[i];
-			if(!CursorManager.passesMousePickGates(player.position, camera.position, obj.position, MOUSE_PICK_RANGE_SQ)){
-				continue;
+		const hit = CursorManager.findFirstModelHit(player);
+		CursorManager.raycaster.far = farCache;
+		if(hit){
+			if(objects.includes(hit)){
+				const inReach = CursorManager.passesMousePickGates(player.position, camera.position, hit.position, MOUSE_PICK_RANGE_SQ);
+				return inReach ? hit : undefined;
 			}
-
-			// A trigger (a detected trap) is hit on its floor polygon, as in both
-			// games. Its box is stretched far up and down for containment tests and
-			// would hide everything behind it on screen.
-			if(isTrigger(obj) && obj.worldVertices.length >= 3){
-				if(!rayHitFloorPolygon(ray, obj.worldVertices, obj.pickTriangles, CursorManager.#tmpHit)){
-					continue;
-				}
-				const dist = ray.origin.distanceTo(CursorManager.#tmpHit);
-				if(occluder && dist > occluder.distance){
-					continue;
-				}
-				if(dist < bestDist){
-					bestDist = dist;
-					bestObj = obj;
-				}
-				continue;
+			if(isCreature(hit) && !hit.isDead()){
+				return undefined;
 			}
-
-			// Prefer cached model AABB (Gob bounding volume). Rebuild only if empty.
-			let box = obj.box;
-			if(!box || box.isEmpty()){
-				if(typeof obj.computeBoundingBox === 'function'){
-					obj.computeBoundingBox();
-					box = obj.box;
-				}
-			}
-			if(!box || box.isEmpty()){
-				const radius = typeof obj.getHitDistance === 'function'
-					? Math.max(0.25, obj.getHitDistance())
-					: 0.5;
-				CursorManager.#tmpBox.min.set(
-					obj.position.x - radius,
-					obj.position.y - radius,
-					obj.position.z,
-				);
-				CursorManager.#tmpBox.max.set(
-					obj.position.x + radius,
-					obj.position.y + radius,
-					obj.position.z + radius * 2,
-				);
-				box = CursorManager.#tmpBox;
-			}
-			// The game tests the ray against the model's own mesh. A camera inside a
-			// box (a follower standing where the camera sits) is outside the mesh,
-			// so that object can't catch the click.
-			if(box.containsPoint(ray.origin)){
-				continue;
-			}
-			if(!ray.intersectBox(box, CursorManager.#tmpHit)){
-				continue;
-			}
-
-			const dist = ray.origin.distanceTo(CursorManager.#tmpHit);
-			if(occluder && dist > occluder.distance && occluder.door !== obj){
-				continue;
-			}
-			if(dist < bestDist){
-				bestDist = dist;
-				bestObj = obj;
-			}
-		}
-
-		if(bestObj){
-			CursorManager.raycaster.far = farCache;
-			return bestObj;
 		}
 
 		// Sticky fallback — GetStickyMouseThreshhold + GetReticlePoint
@@ -891,7 +829,6 @@ export class CursorManager {
 			bestSticky = obj;
 		}
 
-		CursorManager.raycaster.far = farCache;
 		return bestSticky;
 	}
 

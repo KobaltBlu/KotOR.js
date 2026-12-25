@@ -42,6 +42,9 @@ export class FollowerCamera {
   static DEBUG_OFFSET = 0;
 
   static DEFAULT_FOV = 55;
+  /** Nearest and farthest drawn distance in every area; a minigame sets its own while it runs. */
+  static readonly DEFAULT_NEAR = 0.1;
+  static readonly DEFAULT_FAR = 10000;
 
   /** SetCameraStyle fallbacks when camerastyle.2da is missing */
   static readonly DEFAULT_STYLE_DISTANCE = 6.25;
@@ -94,7 +97,7 @@ export class FollowerCamera {
   static readonly DEFAULT_MIN_TURN_RATE_DEG = 150;
   static readonly DEFAULT_MAX_TURN_RATE_DEG = 1500;
 
-  static camera: PerspectiveCamera = new PerspectiveCamera( 55, ResolutionManager.getViewportWidth() / ResolutionManager.getViewportHeight(), 0.01, 15000 );
+  static camera: PerspectiveCamera = new PerspectiveCamera( 55, ResolutionManager.getViewportWidth() / ResolutionManager.getViewportHeight(), FollowerCamera.DEFAULT_NEAR, FollowerCamera.DEFAULT_FAR );
   static box: Box3 = new Box3();
 
   static turning: boolean = false;
@@ -395,6 +398,13 @@ export class FollowerCamera {
   static setCameraFOV(fov: number = 55){
     FollowerCamera.fov = FollowerCamera.camera.fov = fov;
     FollowerCamera.resize();
+  }
+
+  /** Put the drawn distance back to the game's own, for an area that sets none. */
+  static resetClipDistances(){
+    FollowerCamera.camera.near = FollowerCamera.DEFAULT_NEAR;
+    FollowerCamera.camera.far = FollowerCamera.DEFAULT_FAR;
+    FollowerCamera.camera.updateProjectionMatrix();
   }
 
   /** Snapshot chase pitch/facing before leaving OnAStick (once per excursion). */
