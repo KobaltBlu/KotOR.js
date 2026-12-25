@@ -19,6 +19,9 @@ import type { GuestHero } from "@engine/multiplayer/hero/guestHeroes";
 import { isGuestHero, storyParty } from "@engine/multiplayer/hero/storyParty";
 import { HOST_PLAYER_ID, HostSession } from "@engine/multiplayer/session/HostSession";
 import type { GameIdentity, Guest, HostEvents } from "@engine/multiplayer/session/HostSession";
+import type { Item } from "@engine/module/Item";
+import { isStartingLocker } from "@engine/multiplayer/hero/startingGear";
+import { contentsKey } from "@engine/multiplayer/orders/takeFrom";
 import { GuestOrders } from "@engine/multiplayer/orders/GuestOrders";
 import { makeGuestSave } from "@engine/multiplayer/guestSaves/guestSave";
 import type { SaveFiles } from "@engine/multiplayer/guestSaves/guestSave";
@@ -94,12 +97,15 @@ export class HostGame {
     share: (guest, kind, data) => this.session.sendEvent(guest, kind, data),
     known: (playerId) => this.#seats.get(playerId)?.shared?.items ?? new Map(),
     bagOf: (playerId) => this.#seats.get(playerId)?.hero?.bag,
+    ownContents: (playerId, container) => isStartingLocker(container) ? this.#seats.get(playerId)?.hero?.locker : undefined,
     askToSave: (guest) => this.#askToSave(guest),
     talk: (playerId, move, reply) => this.#conversation.move(playerId, move, reply),
   });
   /** Rooms guests' characters are in or can see. */
   #watched = new Set<AreaRoom>();
   #taking = false;
+  /** The container the host has open and what is in it. */
+  #hostSees = '';
   /** The host's game was saved on the way here, and guests have no such save yet. */
   #owesAutosave = false;
   #quietSince = 0;
@@ -119,7 +125,7 @@ export class HostGame {
       ...events,
       guestJoined: (guest) => { this.#join(guest); events.guestJoined?.(guest); },
       guestLoaded: (guest) => { this.#loaded(guest); events.guestLoaded?.(guest); },
-      guestLeft: (guest, reason) => { this.#refreshRemote(); events.guestLeft?.(guest, reason); },
+      guestLeft: (guest, reason) => { this.#orders.forget(guest.id); this.#refreshRemote(); events.guestLeft?.(guest, reason); },
       guestRemoved: (guest) => { this.#benchHero(guest.id); this.#seats.delete(guest.id); this.#refreshRemote(); events.guestRemoved?.(guest); },
       move: (guest, move) => this.#seats.get(guest.id)?.walk.report(move),
       command: (guest, { commandId, type, body }) => {
@@ -138,6 +144,7 @@ export class HostGame {
         const guest = this.#playerOf(creature);
         if(guest) this.#orders.openContainer(guest, container);
       },
+      isInUse: (container) => this.#orders.isInUse(container),
       screen: (creature, request) => {
         const guest = this.#playerOf(creature);
         if(guest) this.#orders.openScreen(guest, request);
@@ -395,6 +402,7 @@ export class HostGame {
     const now = this.now();
     this.#converse(now);
     this.#autosaveGuests(module, now);
+    this.#watchContainers();
     // Guests are still in the area before this one, where the same numbers belong to other things.
     if(module !== this.#snapshotModule || now < this.#nextCapture) return;
     this.#nextCapture = now + NEAR_INTERVAL;
@@ -416,6 +424,19 @@ export class HostGame {
         own ? [stockTopic(carriedBy(own)), ...topics, queueTopic(own, this.#serials)] : topics,
         (kind, data) => this.session.sendEvent(guest, kind, data));
     }
+  }
+
+  /** What one player takes disappears for the others looking into the same container. */
+  #watchContainers(): void {
+    this.#orders.refreshContainers(this.session.playing());
+    const menu = GameState.MenuManager.MenuContainer;
+    const container = menu?.bVisible ? menu.container : undefined;
+    const key = container ? `${container.id} ${contentsKey(container.inventory as Item[])}` : '';
+    if(key === this.#hostSees) return;
+    const isSame = !!container && this.#hostSees.startsWith(`${container.id} `);
+    this.#hostSees = key;
+    if(isSame && container.destroyed) menu.close();
+    else if(isSame) menu.refreshContents();
   }
 
   #topics(): SharedTopic[] {

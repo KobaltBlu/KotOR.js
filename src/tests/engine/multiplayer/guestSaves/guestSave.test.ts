@@ -34,7 +34,13 @@ const areaFile = (who: GFFStruct): Uint8Array => {
   list(info, 'Mod_PlayerList', [who]);
   const area = new ERFObject();
   area.addResource('module', ResourceTypes.ifo, fileOf(info));
-  area.addResource('m01aa', ResourceTypes.git, new Uint8Array([1, 2, 3]));
+  const layout = new GFFStruct();
+  const locker = struct({ Tag: 'end_locker01' });
+  list(locker, 'ItemList', [item('host_medpac')]);
+  const crate = struct({ Tag: 'crate' });
+  list(crate, 'ItemList', [item('shared_loot')]);
+  list(layout, 'Placeable List', [crate, locker]);
+  area.addResource('m01aa', ResourceTypes.git, fileOf(layout));
   return area.getExportBuffer();
 };
 
@@ -62,6 +68,7 @@ function hostSave(standIn = false): SaveFiles {
   const entry = struct({ Owner: 'Anna', Module: 'end_m01aa' });
   entry.addField(new GFFField(GFFDataType.STRUCT, 'Character')).addChildStruct(hero);
   list(entry, 'ItemList', [item('guest_sword')]);
+  list(entry, 'Locker', [item('guest_implant')]);
   const extra = newMultiplayerFile(files.get('savenfo.res')!);
   list(extra.RootNode, 'Heroes', [entry]);
   files.set('MULTIPLAYER.res', extra.getExportBuffer());
@@ -81,6 +88,12 @@ const mainIn = async (files: SaveFiles, area: string) => {
 const stockIn = async (files: SaveFiles) => {
   const world = await openArchive(files.get('SAVEGAME.sav')!);
   return structsIn(rootOf(await world.getResourceBufferByResRef('inventory', ResourceTypes.res)), 'ItemList').map((i) => textOf(i, 'Tag'));
+};
+const placeablesIn = async (files: SaveFiles, area: string) => {
+  const world = await openArchive(files.get('SAVEGAME.sav')!);
+  const inside = await openArchive(await world.getResourceBufferByResRef(area, ResourceTypes.sav));
+  const placeables = structsIn(rootOf(await inside.getResourceBufferByResRef('m01aa', ResourceTypes.git)), 'Placeable List');
+  return Object.fromEntries(placeables.map((p) => [textOf(p, 'Tag'), structsIn(p, 'ItemList').map((i) => textOf(i, 'Tag'))]));
 };
 const mentions = (files: SaveFiles, word: string) =>
   [...files].filter(([name, data]) => name !== 'MULTIPLAYER.res' && Buffer.from(data).includes(word)).map(([name]) => name);
@@ -110,6 +123,13 @@ describe('a guest\'s own save', () => {
     const save = await makeGuestSave(hostSave(), request);
     expect(await stockIn(save)).toEqual(['guest_sword', 'story_key']);
     expect(numberOf(rootOf(save.get('PARTYTABLE.res')), 'PT_GOLD')).toBe(500);
+  });
+
+  it('has what is left of their own gear in the first footlocker, and the host\'s in the extra file', async () => {
+    const save = await makeGuestSave(hostSave(), request);
+    expect(await placeablesIn(save, 'end_m01aa')).toEqual({ crate: ['shared_loot'], end_locker01: ['guest_implant'] });
+    const [host] = structsIn(extraIn(save), 'Heroes');
+    expect(structsIn(host, 'Locker').map((i) => textOf(i, 'Tag'))).toEqual(['host_medpac']);
   });
 
   it('keeps what they did to themselves theirs', async () => {

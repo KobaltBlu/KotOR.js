@@ -1,4 +1,4 @@
-import { isMultiplayerGuest } from "@engine/multiplayer/multiplayerRole";
+import { isContainerInUse, isMultiplayerGuest } from "@engine/multiplayer/multiplayerRole";
 import { GameState } from "@engine/runtime/GameState";
 import { GUILabel, GUIListBox, GUIButton } from "@engine/gui";
 import { Placeable } from "@engine/module/Placeable";
@@ -33,7 +33,7 @@ export class MenuContainer extends K1_MenuContainer {
 
   close() {
     super.close();
-    if(!isMultiplayerGuest() && this.container instanceof Placeable){
+    if(!isMultiplayerGuest() && this.container instanceof Placeable && !isContainerInUse(this.container)){
       try {
         this.container.close(GameState.PartyManager.getCurrentPlayer() as any);
       } catch (e: any) {

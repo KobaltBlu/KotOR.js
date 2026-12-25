@@ -12,11 +12,11 @@ import { findOpenWalkLocation } from "@engine/pathfinding/openWalkLocation";
 import { FIRST_HERO_NUMBER } from "@engine/multiplayer/hero/storyParty";
 import { INFO_FILE, MULTIPLAYER_FILE, newMultiplayerFile, readMultiplayerFile, setText, structsIn, textOf } from "@engine/multiplayer/guestSaves/multiplayerFile";
 import { describeHero } from "@engine/multiplayer/hero/describeHero";
+import { isAtStart, LOCKER_FIELD, startingGear, WORN_FIELD } from "@engine/multiplayer/hero/startingGear";
 import { makeStarterHero } from "@engine/multiplayer/hero/starterHero";
 import { GameState } from "@engine/runtime/GameState";
 import { Vector3 } from "@math";
 
-const STARTER_WEAPON = 'g_w_shortswrd01';
 /** Metres around the leader in which a hero looks for room to stand. */
 const ARRIVAL_RADIUS = 10;
 const ARRIVAL_DISTANCE = 1.5;
@@ -31,6 +31,8 @@ export interface GuestHero {
   live?: Creature;
   /** What this player carries, apart from story items and credits, which everyone shares. */
   readonly bag: Bag;
+  /** What the footlocker they start next to holds for them; undefined for someone who joined later. */
+  readonly locker?: Bag;
 }
 
 const heroes: GuestHero[] = [];
@@ -62,15 +64,14 @@ export function heroFor(owner: string, taken: (hero: GuestHero) => boolean, curr
   if(current && heroes.includes(current)) return current;
   let hero = heroes.find((h) => h.owner === owner && !taken(h));
   if(!hero){
-    hero = { owner, number: FIRST_HERO_NUMBER + heroes.length, template: makeStarterHero(owner), module: '', bag: [] };
+    const template = makeStarterHero(owner);
+    // The story begins in bed, with the clothes still in the footlocker.
+    if(isAtStart()) template.RootNode.removeFieldByLabel(WORN_FIELD);
+    // Straight into place: being told of new items would hold up the opening scene.
+    const gear = startingGear(template);
+    const things: Pick<GuestHero, 'bag' | 'locker'> = isAtStart() ? { bag: [], locker: gear } : { bag: gear };
+    hero = { owner, number: FIRST_HERO_NUMBER + heroes.length, template, module: '', ...things };
     heroes.push(hero);
-    // In their bag and not in hand, as the first scenes are played without weapons.
-    const weapon = GameState.Module.Area.Item.FromResRef(STARTER_WEAPON);
-    if(weapon){
-      // Straight into the bag: being told of a new item would hold up the opening scene.
-      weapon.load();
-      hero.bag.push(weapon);
-    }
   }
   return hero;
 }
@@ -89,6 +90,10 @@ export async function saveGuestHeroes(dir: string): Promise<void> {
     entry.addField(new GFFField(GFFDataType.STRUCT, 'Character')).addChildStruct(hero.template.RootNode);
     const items = entry.addField(new GFFField(GFFDataType.LIST, 'ItemList'));
     for(const item of hero.bag) items.addChildStruct(item.save());
+    if(hero.locker){
+      const locker = entry.addField(new GFFField(GFFDataType.LIST, LOCKER_FIELD));
+      for(const item of hero.locker) locker.addChildStruct(item.save());
+    }
     list.addChildStruct(entry);
   }
   await GameFileSystem.writeFile(path.join(dir, MULTIPLAYER_FILE), file.getExportBuffer());
@@ -113,6 +118,7 @@ export async function loadGuestHeroes(dir: string): Promise<void> {
       owner: textOf(entry, 'Owner'), number: FIRST_HERO_NUMBER + heroes.length, module: textOf(entry, 'Module'),
       template: GFFObject.FromStruct(entry.getFieldByLabel('Character').getChildStructs()[0]),
       bag: structsIn(entry, 'ItemList').map(itemFrom),
+      ...(entry.hasField(LOCKER_FIELD) ? { locker: structsIn(entry, LOCKER_FIELD).map(itemFrom) } : {}),
     });
   }
 }
@@ -137,7 +143,7 @@ export function enterHero(hero: GuestHero): void {
   const creature: Creature = new GameState.Module.Area.Creature(hero.template);
   hero.live = creature;
   // Their things may have missed an area change while they were away.
-  for(const item of hero.bag) GameState.GameObjectManager.RegisterObject(item);
+  for(const item of [...hero.bag, ...hero.locker ?? []]) GameState.GameObjectManager.RegisterObject(item);
   creature.isPM = true;
   creature.npcId = hero.number;
   creature.load();

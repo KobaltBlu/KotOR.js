@@ -1,4 +1,5 @@
-import { isMultiplayerGuest, sendOrder } from "@engine/multiplayer/multiplayerRole";
+import { isContainerInUse, isMultiplayer, isMultiplayerGuest, sendOrder } from "@engine/multiplayer/multiplayerRole";
+import { takeFrom } from "@engine/multiplayer/orders/takeFrom";
 import { makeOrder, OrderKind } from "@engine/multiplayer/orders/Order";
 import { InventoryDisturbType } from "@core/enums/nwscript/InventoryDisturbType";
 import { GameState } from "@engine/runtime/GameState";
@@ -103,6 +104,8 @@ export class MenuContainer extends GameMenu {
         this.selectedItem = item;
         if(this.mode == MenuContainerMode.GIVE_ITEMS){
           this.giveItem(item);
+        }else if(isMultiplayer()){
+          this.takeItem(item);
         }
       };
 
@@ -220,6 +223,25 @@ export class MenuContainer extends GameMenu {
     }
   }
 
+  /** The contents changed while the menu is open. */
+  refreshContents(){
+    if(this.mode != MenuContainerMode.TAKE_ITEMS){ return; }
+    this.LBL_MESSAGE.setText(this.getTakeModeMessage());
+    this.refreshItemList(true);
+  }
+
+  /** With other players, who may want some of it too, things can be taken one at a time. */
+  takeItem(item: Item){
+    if(!item || !this.container?.inventory?.includes(item)){ return; }
+    if(isMultiplayerGuest()){
+      sendOrder(makeOrder(OrderKind.TakeItem, { item: item.id }));
+      return;
+    }
+    takeFrom(this.container, this.container.inventory, [item], GameState.PartyManager.party[0]);
+    if(this.container.destroyed) this.close();
+    else this.refreshContents();
+  }
+
   /** Input handling OK in take mode — loot all and close. */
   takeAllItems(){
     this.LB_ITEMS.setItems([]);
@@ -271,7 +293,7 @@ export class MenuContainer extends GameMenu {
       sendOrder(makeOrder(OrderKind.CloseContainer));
       return;
     }
-    if(this.container instanceof GameState.Module.Area.Placeable){
+    if(this.container instanceof GameState.Module.Area.Placeable && !isContainerInUse(this.container)){
       this.container.close(GameState.PartyManager.party[0]);
     }
   }

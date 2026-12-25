@@ -8,6 +8,8 @@ import {
   INFO_FILE, MULTIPLAYER_FILE, newMultiplayerFile, numberOf, readMultiplayerFile, setField, setText, structsIn, textOf,
 } from "@engine/multiplayer/guestSaves/multiplayerFile";
 
+import { LOCKER_FIELD, START_AREA, STARTING_LOCKER } from "@engine/multiplayer/hero/startingGear";
+
 export type SaveFiles = Map<string, Uint8Array>;
 
 export interface GuestSaveRequest {
@@ -85,6 +87,23 @@ async function openArchive(data: Uint8Array): Promise<ERFObject> {
 
 const isStoryItem = (item: GFFStruct): boolean => numberOf(item, 'Plot') !== 0;
 
+/** Puts these things into the footlocker of the first area in place of what is there, and returns that. */
+async function swapLocker(world: ERFObject, things: GFFStruct[]): Promise<GFFStruct[] | undefined> {
+  const start = world.keyList.find(({ resRef, resType }) => resType === ResourceTypes.sav && resRef.toLowerCase() === START_AREA);
+  if(!start) return undefined;
+  const area = await openArchive(await world.getResourceBufferByResRef(start.resRef, start.resType));
+  const layout = area.keyList.find(({ resType }) => resType === ResourceTypes.git);
+  if(!layout) return undefined;
+  const git = new GFFObject(await area.getResourceBufferByResRef(layout.resRef, layout.resType));
+  const locker = structsIn(git.RootNode, 'Placeable List').find((p) => textOf(p, 'Tag').toLowerCase() === STARTING_LOCKER);
+  if(!locker) return undefined;
+  const before = structsIn(locker, 'ItemList').map(copyOf);
+  replaceList(locker, 'ItemList', things.map(copyOf));
+  area.addResource(layout.resRef, layout.resType, git.getExportBuffer());
+  world.addResource(start.resRef, start.resType, area.getExportBuffer());
+  return before;
+}
+
 /**
  * Turns the save the host just made into one of the same moment in which the
  * guest's hero is the main character. It is an ordinary save of an ordinary
@@ -135,6 +154,7 @@ export async function makeGuestSave(host: SaveFiles, request: GuestSaveRequest):
     world.addResource(resRef, resType, area.getExportBuffer());
   }
   if(!hostHero) throw new Error('The save has no main character');
+  const hostLocker = await swapLocker(world, structsIn(own, LOCKER_FIELD));
 
   const stock = new GFFObject(await world.getResourceBufferByResRef('inventory', ResourceTypes.res));
   const hostItems = structsIn(stock.RootNode, 'ItemList');
@@ -162,6 +182,7 @@ export async function makeGuestSave(host: SaveFiles, request: GuestSaveRequest):
   setText(hostEntry, 'Module', textOf(own, 'Module'));
   hostEntry.addField(new GFFField(GFFDataType.STRUCT, 'Character')).addChildStruct(asGuest(hostHero, hero));
   replaceList(hostEntry, 'ItemList', hostItems.filter((item) => !isStoryItem(item)).map(copyOf));
+  if(hostLocker) replaceList(hostEntry, LOCKER_FIELD, hostLocker);
   replaceList(next.RootNode, 'Heroes', [hostEntry, ...heroes.filter((entry) => entry !== own).map(copyOf)]);
   files.set(MULTIPLAYER_FILE, next.getExportBuffer());
   return files;

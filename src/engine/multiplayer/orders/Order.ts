@@ -56,6 +56,8 @@ export enum OrderKind {
   /** Take every level due with the recommended choices. */
   AutoLevelUp = 39,
   AskToSave = 40,
+  /** Take one entry, whole, from the container this player has open. */
+  TakeItem = 41,
 }
 
 /** One instruction. Which fields matter depends on the kind; the rest stay 0. */

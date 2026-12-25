@@ -17,6 +17,7 @@ import type { RemoteScreenRequest } from "@engine/multiplayer/multiplayerRole";
 import { buyFromStore, sellToStore, StoreBuySellFlag } from "@engine/items/storeTrade";
 import type { Store } from "@engine/module/Store";
 import { OrderRefused } from "@engine/multiplayer/orders/OrderRefused";
+import { contentsKey, takeFrom } from "@engine/multiplayer/orders/takeFrom";
 import { runOrder } from "@engine/multiplayer/orders/runOrder";
 import type { Guest } from "@engine/multiplayer/session/HostSession";
 import { encodeShared, SharedEvent } from "@engine/multiplayer/shared/sharedEvents";
@@ -28,12 +29,25 @@ import { GameState } from "@engine/runtime/GameState";
 /** Metres a guest's character may be from a container and still reach into it. */
 const CONTAINER_REACH = 8;
 
+/** What is in it, for one guest, and what they were last told of that. */
+interface OpenContainer {
+  container: GameObject;
+  shown: string;
+}
+
+const inTheHostsHands = (container: GameObject): boolean => {
+  const menu = GameState.MenuManager.MenuContainer;
+  return !!menu?.bVisible && menu.container === container;
+};
+
 interface Desk {
   creatureOf(playerId: number): Creature | undefined;
   /** Sends the party's things to this player again. */
   resend(playerId: number, withItems: boolean): void;
   share(guest: Guest, kind: SharedEvent, data: Uint8Array): void;
   bagOf(playerId: number): Bag | undefined;
+  /** What this player finds in a container that holds something else for everyone. */
+  ownContents(playerId: number, container: GameObject): Item[] | undefined;
   /** Items this player already has. */
   known(playerId: number): Map<number, string>;
   talk(playerId: number, move: TalkMove, reply: number): void;
@@ -42,15 +56,37 @@ interface Desk {
 
 /** On the host: carries out what guests ask for, one guest at a time and only for their own character. */
 export class GuestOrders {
-  #containers = new Map<number, GameObject>();
+  #containers = new Map<number, OpenContainer>();
   /** The shop or workbench each guest was last let into. */
   #screens = new Map<number, RemoteScreenRequest>();
 
   constructor(private serials: QueueSerials, private desk: Desk){}
 
   openContainer(guest: Guest, container: GameObject): void {
-    this.#containers.set(guest.id, container);
-    this.#showContainer(guest, container);
+    this.#containers.set(guest.id, { container, shown: '' });
+    this.#showContainer(guest);
+  }
+
+  isInUse(container: GameObject): boolean {
+    return [...this.#containers.values()].some((open) => open.container === container);
+  }
+
+  /** Everyone looking into a container sees what the others take. */
+  refreshContainers(guests: readonly Guest[]): void {
+    for(const guest of guests){
+      const open = this.#containers.get(guest.id);
+      if(!open) continue;
+      if(open.container.destroyed){
+        this.#containers.delete(guest.id);
+        this.desk.share(guest, SharedEvent.Container, encodeShared(SharedEvent.Container, { object: open.container.id, open: false, items: [] }));
+      }else if(contentsKey(this.#contents(guest.id, open.container)) !== open.shown){
+        this.#showContainer(guest);
+      }
+    }
+  }
+
+  #contents(playerId: number, container: GameObject): Item[] {
+    return this.desk.ownContents(playerId, container) ?? container.inventory as Item[];
   }
 
   openScreen(guest: Guest, request: RemoteScreenRequest): void {
@@ -72,9 +108,9 @@ export class GuestOrders {
     return GameState.GameObjectManager.GetClientObjectById(request.target ?? 0) as Store | undefined;
   }
 
-  /** The guest left for another area, so whatever was open is behind them. */
+  /** The guest left, or is in another area, so whatever was open is behind them. */
   forget(playerId: number): void {
-    this.#containers.delete(playerId);
+    this.#close(playerId);
     this.#screens.delete(playerId);
   }
 
@@ -100,6 +136,7 @@ export class GuestOrders {
       case OrderKind.AbortTalk: this.desk.talk(guest.id, TalkMove.Leave, -1); return;
       case OrderKind.AskToSave: this.desk.askToSave(guest); return;
       case OrderKind.TakeAll:
+      case OrderKind.TakeItem:
       case OrderKind.GiveItem:
       case OrderKind.CloseContainer: this.#useContainer(guest, order); return;
     }
@@ -160,17 +197,24 @@ export class GuestOrders {
   }
 
   #useContainer(guest: Guest, order: Order): void {
-    const container = this.#containers.get(guest.id);
+    const container = this.#containers.get(guest.id)?.container;
     const creature = this.desk.creatureOf(guest.id);
     if(!container || !creature) return;
     if(order.kind === OrderKind.CloseContainer || container.destroyed){
-      this.#close(guest, container, creature);
+      this.#close(guest.id, creature);
       return;
     }
     if(container.position.distanceTo(creature.position) > CONTAINER_REACH) throw new OrderRefused('That is too far away');
+    const contents = this.#contents(guest.id, container);
     if(order.kind === OrderKind.TakeAll){
-      (container as GameObject & { retrieveInventory(): void }).retrieveInventory();
-      this.#close(guest, container, creature);
+      takeFrom(container, contents, contents.slice(), creature);
+      this.#close(guest.id, creature);
+      return;
+    }
+    if(order.kind === OrderKind.TakeItem){
+      const wanted = contents.find((i) => i.id === order.item);
+      if(!wanted) throw new OrderRefused('That is already gone');
+      takeFrom(container, contents, [wanted], creature);
       return;
     }
     const item = GameState.InventoryManager.getNonQuestInventory().find((i: Item) => i.id === order.item);
@@ -179,19 +223,31 @@ export class GuestOrders {
     GameState.InventoryManager.removeItem(item, count);
     const given = item.clone();
     given.setStackSize(count);
+    if(contents !== container.inventory){
+      given.load();
+      GameState.GameObjectManager.RegisterObject(given);
+      contents.push(given);
+      return;
+    }
     const stored = (container as GameObject & { addItem(item: Item): Item | undefined }).addItem(given) || given;
     if(isPlaceable(container)) container.signalInventoryDisturbed(InventoryDisturbType.ADDED, stored, creature);
-    this.#showContainer(guest, container);
   }
 
-  #close(guest: Guest, container: GameObject, creature: Creature): void {
-    this.#containers.delete(guest.id);
-    if(isPlaceable(container) && !container.destroyed) container.close(creature);
+  /** It shuts once nobody is looking into it any more. */
+  #close(playerId: number, creature = this.desk.creatureOf(playerId)): void {
+    const container = this.#containers.get(playerId)?.container;
+    this.#containers.delete(playerId);
+    if(!creature || !isPlaceable(container) || container.destroyed || container.area !== GameState.module?.area) return;
+    if(!this.isInUse(container) && !inTheHostsHands(container)) container.close(creature);
   }
 
-  #showContainer(guest: Guest, container: GameObject): void {
+  #showContainer(guest: Guest): void {
+    const open = this.#containers.get(guest.id);
+    if(!open) return;
     const known = this.desk.known(guest.id);
-    const items = (container.inventory as Item[]).map((item) => shareItem(item, known));
-    this.desk.share(guest, SharedEvent.Container, encodeShared(SharedEvent.Container, { object: container.id, items }));
+    const contents = this.#contents(guest.id, open.container);
+    open.shown = contentsKey(contents);
+    const items = contents.map((item) => shareItem(item, known));
+    this.desk.share(guest, SharedEvent.Container, encodeShared(SharedEvent.Container, { object: open.container.id, open: true, items }));
   }
 }

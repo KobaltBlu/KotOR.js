@@ -611,8 +611,12 @@ export class Placeable extends GameObject {
   retrieveInventory(){
     const looted = this.inventory.slice();
     GameState.InventoryManager.acquireItems(this.inventory, this);
-    const taker = GameState.PartyManager.party[0];
-    for(const item of looted){
+    this.itemsTaken(looted, GameState.PartyManager.party[0]);
+  }
+
+  /** These items have just left it. */
+  itemsTaken(items: Item[], taker?: GameObject){
+    for(const item of items){
       this.signalInventoryDisturbed(InventoryDisturbType.REMOVED, item, taker);
     }
     if(this.isCorpse && !this.inventory.length){

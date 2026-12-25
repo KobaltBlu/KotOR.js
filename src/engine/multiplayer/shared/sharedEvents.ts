@@ -54,7 +54,7 @@ export const SHARED_CODECS = {
   [SharedEvent.Queue]: struct({ creature: u32, fighting: bool, current: list(queueEntry, 1), entries: list(queueEntry, 16) }),
   [SharedEvent.Gear]: struct({ creature: u32, slots: list(struct({ slot: u32, item }), 32) }),
   [SharedEvent.Stock]: struct({ gold: u32, chemicals: u32, components: u32, items: list(item, 8192) }),
-  [SharedEvent.Container]: struct({ object: u32, items: list(item, 1024) }),
+  [SharedEvent.Container]: struct({ object: u32, open: bool, items: list(item, 1024) }),
   [SharedEvent.Journal]: struct({ entries: list(struct({ plot: text(256), state: i32, date: u32, time: u32 }), 1024) }),
   [SharedEvent.Experience]: struct({ creature: u32, experience: u32 }),
   [SharedEvent.Dialog]: struct({

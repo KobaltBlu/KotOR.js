@@ -46,6 +46,8 @@ class FakeItem {
   get tag(){ return this.file.RootNode.getFieldByLabel('Tag').getValue(); }
   load(){}
   initProperties(){}
+  setStackSize(count: number){ this.stack = count; }
+  stack = 1;
   save(){ return this.file.RootNode; }
 }
 
@@ -147,7 +149,19 @@ describe('guests\' heroes', () => {
     await saveGuestHeroes('save');
     expect(written()).toEqual(['MULTIPLAYER.res']);
     await loadGuestHeroes('save');
-    expect(things(heroFor('Anna', nobody))).toEqual(['g_w_shortswrd01', 'medpac']);
+    const anna = heroFor('Anna', nobody);
+    expect(things(anna)).toEqual(['medpac']);
+    expect(anna.locker!.map((item: any) => item.tag)).toContain('g_w_shortswrd01');
+  });
+
+  it('are handed their gear when they join after the first area', async () => {
+    (GameState as any).module.filename = 'tar_m02aa';
+    const anna = heroFor('Anna', nobody);
+    expect(things(anna)).toContain('g_w_shortswrd01');
+    expect(anna.locker).toBeUndefined();
+    await saveGuestHeroes('save');
+    await loadGuestHeroes('save');
+    expect(heroFor('Anna', nobody).locker).toBeUndefined();
   });
 
   it('leave a save made without guests as it always was', async () => {

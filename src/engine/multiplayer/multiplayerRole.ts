@@ -40,6 +40,8 @@ export interface MultiplayerHooks {
   order?(order: Order): void;
   /** Host: a guest's character opened this container. */
   container?(creature: Creature, container: GameObject): void;
+  /** Host: a guest is looking into this container. */
+  isInUse?(container: GameObject): boolean;
   /** Host: a script opens a menu for a guest. */
   screen?(creature: Creature, request: RemoteScreenRequest): void;
   /** Host: a guest's character is in or can see this room. */
@@ -88,6 +90,10 @@ export function isMultiplayerHost(): boolean {
   return role === 'host';
 }
 
+export function isMultiplayer(): boolean {
+  return role !== 'single';
+}
+
 /** The creatures people on other machines play. */
 export function setRemoteCreatures(ids: Iterable<number>): void {
   remoteCreatures.clear();
@@ -123,6 +129,11 @@ export function startNotice(): string {
 
 export function openRemoteContainer(creature: Creature, container: GameObject): void {
   hooks.container?.(creature, container);
+}
+
+/** A guest still has it open, so it must not shut yet. */
+export function isContainerInUse(container: GameObject): boolean {
+  return hooks.isInUse?.(container) ?? false;
 }
 
 let leave: (() => void) | undefined;

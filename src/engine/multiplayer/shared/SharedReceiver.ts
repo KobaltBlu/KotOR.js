@@ -248,13 +248,18 @@ export class SharedReceiver {
     if(!!creature.clientCombatMode !== fighting) setClientCombatMode(creature, fighting);
   }
 
-  #container({ object: id, items }: SharedBody<SharedEvent.Container>): void {
+  #container({ object: id, open, items }: SharedBody<SharedEvent.Container>): void {
+    if(!open){
+      const shown = GameState.MenuManager.MenuContainer;
+      if(shown.bVisible && shown.container?.id === id) shown.close();
+      return;
+    }
     const container = object(id);
     if(!container) return;
     container.inventory = items.map((i) => this.#item(i)).filter((i): i is Item => !!i);
     const menu = GameState.MenuManager.MenuContainer;
     menu.AttachContainer(container);
-    if(menu.bVisible) menu.refreshItemList(true);
+    if(menu.bVisible) menu.refreshContents();
     else menu.open();
   }
 
