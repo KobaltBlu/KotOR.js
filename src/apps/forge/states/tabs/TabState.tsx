@@ -555,88 +555,62 @@ export class TabState extends EventListenerModel {
     }
   }
 
-  async saveAs() {
-    console.log('fileTypes', this.getSaveTypes());
+  /** Save under a new name. False when cancelled or the file could not be written: the tab then stays as it was. */
+  async saveAs(): Promise<boolean> {
     const currentFile = this.getFile();
-    // currentFile.addEventListener<EditorFileEventListenerTypes>('onSaveStateChanged', this.#_onSaveStateChanged);
-    // currentFile.addEventListener<EditorFileEventListenerTypes>('onNameChanged', this.#_onNameChanged);
-    return new Promise<boolean>( async (resolve, reject) => {
-      try{
-        if(KotOR.ApplicationProfile.ENV == KotOR.ApplicationEnvironment.ELECTRON){
-          const savePath = await dialog.showSaveDialog({
-            title: 'Save File As',
-            defaultPath: this.getSaveSuggestedName(),
-            filters: this.getSaveTypes()
-          });
-          if(savePath && !savePath.cancelled){
-            console.log('savePath', savePath.filePath);
-            const pathInfo = pathParse(savePath.filePath);
-            try{
-              const saveBuffer = await this.getExportBuffer(pathInfo.name, pathInfo.ext);
-              fs.writeFile(savePath.filePath, saveBuffer, () => {
-                // this.file.removeEventListener<EditorFileEventListenerTypes>('onSaveStateChanged', this.#_onSaveStateChanged);
-                // this.file.removeEventListener<EditorFileEventListenerTypes>('onNameChanged', this.#_onNameChanged);
-                this.file = currentFile;
-                // Preserve original in recent files before mutating (Save As replaces the file object's path)
-                const originalPath = currentFile.getPath();
-                if(originalPath){
-                  ForgeState.addRecentFile(EditorFile.From(currentFile));
-                }
-                currentFile.setPath(savePath.filePath);
-                currentFile.archive_path = undefined;
-                currentFile.archive_path2 = undefined;
-                currentFile.buffer = saveBuffer;
-                currentFile.unsaved_changes = false;
-                this.editorFileUpdated();
-                resolve(true);
-              });
-            }catch(e){
-              console.error(e);
-              resolve(false);
-            }
-          }
-        }else if(KotOR.ApplicationProfile.ENV == KotOR.ApplicationEnvironment.BROWSER){
-          const newHandle = await window.showSaveFilePicker({
-            suggestedName: this.getSaveSuggestedName(),
-            types: this.getSaveTypes(),
-          });
-          if(newHandle){
-            // Preserve original in recent files before mutating (Save As replaces the file object's path)
-            const originalPath = currentFile.getPath();
-            if(originalPath){
-              ForgeState.addRecentFile(EditorFile.From(currentFile));
-            }
-            currentFile.handle = newHandle;
-            try{
-              const pathInfo = pathParse(newHandle.name);
-              currentFile.setPath(EditorFile.referenceURIForSystemVirtualName(newHandle.name));
-              const saveBuffer = await this.getExportBuffer(pathInfo.name, pathInfo.ext);
-              const ws: FileSystemWritableFileStream = await newHandle.createWritable();
-              await ws.write(saveBuffer as any || new Uint8Array(0) as any);
-              await ws.close();
-              // this.file.removeEventListener<EditorFileEventListenerTypes>('onSaveStateChanged', this.#_onSaveStateChanged);
-              // this.file.removeEventListener<EditorFileEventListenerTypes>('onNameChanged', this.#_onNameChanged);
-              this.file = currentFile;
-              currentFile.archive_path = undefined;
-              currentFile.archive_path2 = undefined;
-              currentFile.buffer = saveBuffer;
-              currentFile.unsaved_changes = false;
-              this.editorFileUpdated();
-              resolve(true);
-            }catch(e){
-              console.error(e);
-              resolve(false);
-            }
-          }else{
-            console.error('save handle invalid');
-            resolve(false);
-          }
+    try{
+      if(KotOR.ApplicationProfile.ENV == KotOR.ApplicationEnvironment.ELECTRON){
+        const savePath = await dialog.showSaveDialog({
+          title: 'Save File As',
+          defaultPath: this.getSaveSuggestedName(),
+          filters: this.getSaveTypes()
+        });
+        if(!savePath || savePath.canceled || !savePath.filePath){
+          return false;
         }
-      }catch(e: any){
-        console.error(e);
-        resolve(false);
+        const pathInfo = pathParse(savePath.filePath);
+        const saveBuffer = await this.getExportBuffer(pathInfo.name, pathInfo.ext);
+        await fs.promises.writeFile(savePath.filePath, saveBuffer);
+        this.adoptSavedAs(currentFile, savePath.filePath, saveBuffer);
+        return true;
       }
-    });
+
+      const newHandle = await window.showSaveFilePicker({
+        suggestedName: this.getSaveSuggestedName(),
+        types: this.getSaveTypes(),
+      });
+      if(!newHandle){
+        return false;
+      }
+      const pathInfo = pathParse(newHandle.name);
+      const saveBuffer = await this.getExportBuffer(pathInfo.name, pathInfo.ext);
+      const ws: FileSystemWritableFileStream = await newHandle.createWritable();
+      await ws.write(saveBuffer as any || new Uint8Array(0) as any);
+      await ws.close();
+      this.adoptSavedAs(
+        currentFile,
+        EditorFile.referenceURIForSystemVirtualName(newHandle.name),
+        saveBuffer,
+        newHandle,
+      );
+      return true;
+    }catch(e: any){
+      // Closing the browser's picker is a cancel, not a failure.
+      if(e?.name !== 'AbortError'){
+        console.error(e);
+        window.alert?.(`"${this.tabName}" was not saved: ${e?.message || e}`);
+      }
+      return false;
+    }
+  }
+
+  /** The tab now edits the file it was just saved as; the original stays in recent files. */
+  private adoptSavedAs(file: EditorFile, path: string, buffer: Uint8Array, handle?: FileSystemFileHandle): void {
+    if(file.getPath()){
+      ForgeState.addRecentFile(file);
+    }
+    file.retarget({ path, handle, buffer });
+    this.editorFileUpdated();
   }
 
   async compile() {

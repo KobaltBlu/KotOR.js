@@ -1831,19 +1831,15 @@ export class TabModelViewerState extends TabState {
     file: EditorFile,
     saved: { path: string; path2?: string; handle?: FileSystemFileHandle; handle2?: FileSystemFileHandle; files: { mdl: Uint8Array; mdx?: Uint8Array } },
   ): void {
-    if (file.getPath()) ForgeState.addRecentFile(EditorFile.From(file));
-    file.archive_path = undefined;
-    file.archive_path2 = undefined;
-    file.useProjectFileSystem = false;
-    file.useGameFileSystem = false;
-    file.mdlAsciiOnly = false;
-    file.handle = saved.handle;
-    file.handle2 = saved.handle2;
-    file.path2 = saved.path2;
-    file.setPath(saved.path);
-    file.buffer = saved.files.mdl;
-    file.buffer2 = saved.files.mdx;
-    file.unsaved_changes = false;
+    if (file.getPath()) ForgeState.addRecentFile(file);
+    file.retarget({
+      path: saved.path,
+      path2: saved.path2,
+      handle: saved.handle,
+      handle2: saved.handle2,
+      buffer: saved.files.mdl,
+      buffer2: saved.files.mdx,
+    });
     this.mdl = saved.files.mdl;
     this.mdx = saved.files.mdx ?? new Uint8Array(0);
     this.tabName = file.getFilename();

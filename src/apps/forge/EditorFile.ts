@@ -17,6 +17,13 @@ export interface EditorFileEventListeners {
   onSaved: Function[],
 }
 
+/** A file as kept between sessions (see {@link EditorFile.toStored}). */
+export interface StoredEditorFile extends EditorFileOptions {
+  isBlueprint?: boolean;
+  /** `buffer` holds edits that were never saved. */
+  unsaved?: boolean;
+}
+
 export interface EditorFileReadResponse {
   buffer: Uint8Array;
   buffer2?: Uint8Array;
@@ -62,6 +69,9 @@ export class EditorFile extends EventListenerModel {
   _resref: any;
   _reskey: any;
   _ext: any;
+
+  /** The bytes as last read or written, to tell them from edits an editor put in `buffer`. */
+  #syncedBuffer?: Uint8Array;
 
   get unsaved_changes(){
     return this._unsaved_changes;
@@ -170,8 +180,94 @@ export class EditorFile extends EventListenerModel {
       !this.path &&
       !this.archive_path &&
       !this.handle;
+    this.#syncedBuffer = this.buffer;
     this.unsaved_changes = isUntitledInMemoryFile;
 
+  }
+
+  /** True when the bytes can be read again from where the file lives. */
+  canReread(): boolean {
+    return !!(
+      this.archive_path
+      || this.useProjectFileSystem
+      || this.useGameFileSystem
+      || this.handle
+      || (this.path && KotOR.ApplicationProfile.ENV == KotOR.ApplicationEnvironment.ELECTRON)
+    );
+  }
+
+  /** True when `buffer` holds edits that are not saved anywhere else. */
+  bufferHoldsEdits(): boolean {
+    return !!this.unsaved_changes && !!this.buffer?.length && this.buffer !== this.#syncedBuffer;
+  }
+
+  /**
+   * What to remember about this file between sessions: where it is, not what
+   * was in it, so it reopens as it is on disk. The bytes are kept only when
+   * they exist nowhere else.
+   */
+  toStored(options: { keepEdits?: boolean } = {}): StoredEditorFile {
+    const edits = !!options.keepEdits && this.bufferHoldsEdits();
+    const keepBytes = edits || !this.canReread();
+    const lonePair = !!this.buffer2?.length && !this.handle2
+      && !this.archive_path && !this.useProjectFileSystem && !this.useGameFileSystem
+      && KotOR.ApplicationProfile.ENV != KotOR.ApplicationEnvironment.ELECTRON;
+    return {
+      path: this.toReferenceURI() ?? this.path ?? undefined,
+      path2: this.path2 ?? undefined,
+      handle: this.handle,
+      handle2: this.handle2,
+      archive_path: this.archive_path ?? undefined,
+      resref: this.resref ?? undefined,
+      reskey: this.reskey ?? undefined,
+      ext: this.ext ?? undefined,
+      mdlAsciiOnly: this.mdlAsciiOnly,
+      isBlueprint: this.isBlueprint,
+      useGameFileSystem: this.useGameFileSystem,
+      useProjectFileSystem: this.useProjectFileSystem,
+      useSystemFileSystem: this.useSystemFileSystem,
+      ...(keepBytes ? { buffer: this.buffer } : {}),
+      ...((keepBytes || lonePair) && this.buffer2 ? { buffer2: this.buffer2 } : {}),
+      ...(edits ? { unsaved: true } : {}),
+    };
+  }
+
+  /** An entry for the recent files list: a separate file object, so later edits never reach it. */
+  toRecentEntry(): EditorFile {
+    return EditorFile.revive({ ...this.toStored(), trackRecent: false });
+  }
+
+  /**
+   * Point this file at where it was just saved. Everything about where it came
+   * from (an archive, the game or project folder) is dropped, so the next save
+   * goes to the new place.
+   */
+  retarget(saved: {
+    path: string;
+    path2?: string;
+    handle?: FileSystemFileHandle;
+    handle2?: FileSystemFileHandle;
+    buffer: Uint8Array;
+    buffer2?: Uint8Array;
+  }): void {
+    const ext = this.ext;
+    this.archive_path = undefined;
+    this.archive_path2 = undefined;
+    this.useGameFileSystem = false;
+    this.useProjectFileSystem = false;
+    this.useSystemFileSystem = false;
+    this.mdlAsciiOnly = false;
+    this.handle = saved.handle as FileSystemFileHandle;
+    this.handle2 = saved.handle2 as FileSystemFileHandle;
+    this.path2 = saved.path2;
+    // The new name decides the type: a table saved as .csv stays CSV next time.
+    this.reskey = undefined;
+    this.setPath(saved.path);
+    if(!this.ext) this.ext = ext;
+    this.buffer = saved.buffer;
+    this.buffer2 = saved.buffer2;
+    this.#syncedBuffer = saved.buffer;
+    this.unsaved_changes = false;
   }
 
   setGFFObject(gffObject: KotOR.GFFObject){
@@ -199,6 +295,16 @@ export class EditorFile extends EventListenerModel {
 
       // file://game.dir/Saves/... puts the virtual root in URL.hostname, not pathname.
       const virtualHost = String(parsedURL?.hostname || '').toLowerCase();
+      // A path that says where it is replaces whatever the file was before; a
+      // bare relative one keeps the folder its flags name.
+      const saysWhere = parsedURL
+        ? this.protocol === EditorFileProtocol.FILE || /^(game|project|system)\.dir$/.test(virtualHost)
+        : /^[a-zA-Z]:\//.test(this.path);
+      if(saysWhere){
+        this.useGameFileSystem = false;
+        this.useProjectFileSystem = false;
+        this.useSystemFileSystem = false;
+      }
       if(virtualHost === 'game.dir' || pathname.toLowerCase().indexOf('game.dir') >= 0){
         pathname = pathname.replace(/game\.dir/ig, '').replace(/^\/+|\/+$/g, '');
         this.useGameFileSystem = true;
@@ -262,7 +368,6 @@ export class EditorFile extends EventListenerModel {
           console.warn('Unhandled Protocol', this.protocol, filepath);
         break;
       }
-      console.log('setPath', this);
     }
   }
 
@@ -369,8 +474,8 @@ export class EditorFile extends EventListenerModel {
     return undefined;
   }
 
-  static fromReference(uri: string): EditorFile {
-    return new EditorFile({ path: uri.trim() });
+  static fromReference(uri: string, options: EditorFileOptions = {}): EditorFile {
+    return new EditorFile({ ...options, path: uri.trim() });
   }
 
   /**
@@ -444,8 +549,15 @@ export class EditorFile extends EventListenerModel {
     const p = plain as Partial<EditorFile> & EditorFileOptions;
     const ref = EditorFile.referenceStringFromPlain(p);
     if(ref){
-      const f = EditorFile.fromReference(ref);
+      const f = EditorFile.fromReference(ref, {
+        handle: p.handle,
+        handle2: p.handle2,
+        trackRecent: p.trackRecent,
+      });
       EditorFile.overlayHydratedTransientState(f, p);
+      if((p as StoredEditorFile).unsaved && f.buffer.length){
+        f.unsaved_changes = true;
+      }
       return f;
     }
     return EditorFile.From(p as EditorFile);
@@ -462,6 +574,15 @@ export class EditorFile extends EventListenerModel {
   }
 
   async readFile(): Promise<EditorFileReadResponse> {
+    const held = this.buffer;
+    const response = await this.readFromSource();
+    if(this.buffer !== held){
+      this.#syncedBuffer = this.buffer;
+    }
+    return response;
+  }
+
+  private async readFromSource(): Promise<EditorFileReadResponse> {
     return new Promise<EditorFileReadResponse>( async (resolve, reject) => {
       try {
       if (this.reskey == KotOR.ResourceTypes.mdl || this.reskey == KotOR.ResourceTypes.mdx) {
@@ -520,7 +641,7 @@ export class EditorFile extends EventListenerModel {
               }
               break;
               default:
-                console.warn('EditorFile.readFile', 'unhandled protocol', this.protocol);
+                reject(new Error(`Cannot read from ${this.protocol}`));
               break;
             }
           }else{
@@ -574,19 +695,17 @@ export class EditorFile extends EventListenerModel {
                             buffer: this.buffer,
                           });
                         }else{
-                          //cannot open file
-                          console.warn('EditorFile.readFile', 'unable to open file', this.protocol);
-                          this.buffer = new Uint8Array(0);
-                          resolve({
-                            buffer: this.buffer,
-                          });
+                          // Not an empty file: opening it as one would let a save wipe it.
+                          reject(new Error(`Permission to read ${this.getFilename()} was not given.`));
                         }
+                      }else{
+                        reject(new Error(`${this.getFilename()} can no longer be found. Open it again from disk.`));
                       }
                     }
                   }
                 break;
                 default:
-                  console.warn('EditorFile.readFile', 'unhandled protocol', this.protocol);
+                  reject(new Error(`Cannot read from ${this.protocol}`));
                 break;
               }
             }else{
@@ -898,6 +1017,7 @@ export class EditorFile extends EventListenerModel {
     const ok = await this.writeTo(this.path, this.handle, data);
     if(ok){
       this.buffer = data;
+      this.#syncedBuffer = data;
       this.unsaved_changes = false;
       EditorFile.notifyWritten(this);
     }

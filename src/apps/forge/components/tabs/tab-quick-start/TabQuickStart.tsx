@@ -5,7 +5,6 @@ import { useEffectOnce } from "@apps/forge/helpers/useEffectOnce";
 import { ForgeState } from "@apps/forge/states/ForgeState";
 import { EditorFile } from "@apps/forge/EditorFile";
 import { RecentProject } from "@apps/forge/RecentProject";
-import { FileTypeManager } from "@apps/forge/FileTypeManager";
 import "@/apps/forge/components/tabs/tab-quick-start/TabQuickStart.scss";
 import { ModalNewProjectState } from "@apps/forge/states/modal/ModalNewProjectState";
 import { openNewProjectFromModWizard } from "@apps/forge/helpers/openNewProjectFromModWizard";
@@ -76,7 +75,7 @@ export const TabQuickStart = memo(function TabQuickStart(props: BaseTabProps) {
 
   const onClickRecentFile = useCallback((e: React.MouseEvent, file: EditorFile) => {
     e.preventDefault();
-    FileTypeManager.onOpenResource(file);
+    void ForgeState.openRecentFile(file);
   }, []);
 
   const onClickRemoveRecentFile = useCallback((e: React.MouseEvent, file: EditorFile) => {

@@ -41,6 +41,9 @@ import { kotorGameFromKey } from "@core/filesystem/gameDetection";
 import { getSessionSettings, shouldRestoreOpenTabs } from "@apps/forge/settings/forgeSessionSettings";
 import { forgeAudioSettings } from "@apps/forge/settings/forgeEditorsSettings";
 
+/** Recent files kept; older ones drop off. */
+const MAX_RECENT_FILES = 20;
+
 export class ForgeState {
   // static MenuTop: MenuTop = new MenuTop
   static project: Project
@@ -548,9 +551,12 @@ export class ForgeState {
 
   static getRecentFiles(): EditorFile[] {
     if(Array.isArray(KotOR.ConfigClient.options.recent_files)){
-      KotOR.ConfigClient.options.recent_files = KotOR.ConfigClient.options.recent_files.map( (file: any) => {
-        return EditorFile.revive(file as Partial<EditorFile>);
-      });
+      // Entries saved by earlier versions hold whole files; toRecentEntry drops them.
+      KotOR.ConfigClient.options.recent_files = KotOR.ConfigClient.options.recent_files
+        .slice(0, MAX_RECENT_FILES)
+        .map( (file: any) => {
+          return EditorFile.revive({ ...file, trackRecent: false }).toRecentEntry();
+        });
     }else{
       KotOR.ConfigClient.options.recent_files = [];
     }
@@ -568,7 +574,8 @@ export class ForgeState {
         }
 
         //Append this file to the beginning of the list
-        ForgeState.recentFiles.unshift(file);
+        ForgeState.recentFiles.unshift(file.toRecentEntry());
+        ForgeState.recentFiles.splice(MAX_RECENT_FILES);
 
         this.saveState();
 
@@ -579,6 +586,25 @@ export class ForgeState {
     }catch(e){
       console.error(e);
     }
+  }
+
+  /** Open a recent file as it is on disk now. Says so when it is gone rather than opening it empty. */
+  static async openRecentFile(entry: EditorFile): Promise<void> {
+    const file = EditorFile.revive({ ...entry.toStored(), trackRecent: false });
+    try{
+      if(file.useProjectFileSystem && !(ProjectFileSystem.hasRoot() && await ProjectFileSystem.exists(file.path))){
+        throw new Error(ProjectFileSystem.hasRoot()
+          ? 'It is not in the project that is open.'
+          : 'It belongs to a project. Open that project first.');
+      }
+      await file.readFile();
+    }catch(e: any){
+      console.error('ForgeState.openRecentFile', e);
+      window.alert(`${file.getFilename()} could not be opened. ${e?.message || e}`);
+      return;
+    }
+    file.trackRecent = true;
+    FileTypeManager.onOpenResource(file);
   }
 
   static clearRecentFiles(){
@@ -906,13 +932,9 @@ export class ForgeState {
         .filter((state) => state.type !== 'TabModuleEditorState')
         .map( (state) => {
         const f = state.file as EditorFile;
-        const ref = f?.toReferenceURI?.();
-        const filePlain = ref && f
-          ? Object.assign({}, f as object, { path: ref } as Partial<EditorFile>)
-          : f;
         return {
           type: state.type,
-          file: filePlain as EditorFile,
+          file: f?.toStored?.({ keepEdits: true }) as unknown as EditorFile,
         };
       });
       KotOR.ConfigClient.options.open_tabs = states;

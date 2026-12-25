@@ -1,4 +1,3 @@
-import { FileTypeManager } from "@apps/forge/FileTypeManager";
 import { Project } from "@apps/forge/Project";
 import { ForgeMenuItem } from "@apps/forge/components/common/forgeMenuItem";
 import { executeCommand, getCommand, isCommandEnabled } from "@apps/forge/commands/forgeCommands";
@@ -117,7 +116,7 @@ export class MenuTopState {
       onOpenFile: (index) => {
         const file = ForgeState.recentFiles[index];
         if(file){
-          FileTypeManager.onOpenResource(file);
+          void ForgeState.openRecentFile(file);
         }
       },
       onClear: () => { void executeCommand('forge.file.clearRecent'); },

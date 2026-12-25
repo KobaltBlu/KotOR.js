@@ -101,7 +101,7 @@ export async function promptForDirectory(defaultName: string): Promise<ExportTar
         defaultPath: defaultName,
         properties: ['openDirectory', 'createDirectory'],
       });
-      if (!savePath || savePath.cancelled || !savePath.filePath) {
+      if (!savePath || savePath.canceled || !savePath.filePath) {
         return undefined;
       }
       return { type: 'electron', path: savePath.filePath };

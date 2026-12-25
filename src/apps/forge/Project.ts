@@ -546,7 +546,7 @@ export class Project {
             defaultPath: result.filename,
             filters: [{ name: "Module", extensions: ["mod"] }],
           });
-          if(!savePath || savePath.cancelled || !savePath.filePath){
+          if(!savePath || savePath.canceled || !savePath.filePath){
             return false;
           }
           await fs.promises.writeFile(savePath.filePath, result.buffer);
@@ -649,7 +649,7 @@ export class Project {
             defaultPath: result.filename,
             filters: [{ name: "ZIP Archive", extensions: ["zip"] }],
           });
-          if(!savePath || savePath.cancelled || !savePath.filePath){
+          if(!savePath || savePath.canceled || !savePath.filePath){
             return false;
           }
           await fs.promises.writeFile(savePath.filePath, result.buffer);

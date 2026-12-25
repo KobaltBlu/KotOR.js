@@ -67,45 +67,20 @@ export const createERFContextMenuItems = (props: ERFContextMenuProps): ContextMe
               title: 'Save File As',
               defaultPath: newFile.getFilename(),
             });
-            if(savePath && !savePath.cancelled){
-              console.log('savePath', savePath.filePath);
-              try{
-                const saveBuffer = new Uint8Array(newFile.buffer)
-                fs.writeFile(savePath.filePath, saveBuffer, () => {
-                  newFile.setPath(savePath.filePath);
-                  newFile.archive_path = undefined;
-                  newFile.archive_path2 = undefined;
-                  newFile.buffer = saveBuffer;
-                  newFile.unsaved_changes = false;
-                });
-              }catch(e){
-                console.error(e);
-              }
-            }
+            if(!savePath || savePath.canceled || !savePath.filePath) return;
+            await fs.promises.writeFile(savePath.filePath, new Uint8Array(newFile.buffer));
           }else if(KotOR.ApplicationProfile.ENV == KotOR.ApplicationEnvironment.BROWSER){
             const newHandle = await window.showSaveFilePicker({
               suggestedName: newFile.getFilename()
             });
-            if(newHandle){
-              newFile.handle = newHandle;
-              console.log('handle', newHandle.name, newHandle);
-              try{
-                newFile.setPath(EditorFile.referenceURIForSystemVirtualName(newHandle.name));
-                const saveBuffer = new Uint8Array(newFile.buffer)
-                const ws: FileSystemWritableFileStream = await newHandle.createWritable();
-                await ws.write(saveBuffer || new Uint8Array(0));
-                await ws.close();
-                newFile.buffer = saveBuffer;
-                newFile.unsaved_changes = false;
-              }catch(e){
-                console.error(e);
-              }
-            }else{
-              console.error('save handle invalid');
-            }
+            const ws: FileSystemWritableFileStream = await newHandle.createWritable();
+            await ws.write(new Uint8Array(newFile.buffer));
+            await ws.close();
           }
         }catch(e: any){
+          if(e?.name === 'AbortError') return;
           console.error(e);
+          window.alert(`${newFile.getFilename()} was not exported: ${e?.message || e}`);
         }
       }
     }
@@ -127,7 +102,7 @@ export const createERFContextMenuItems = (props: ERFContextMenuProps): ContextMe
                 title: 'Choose export directory',
                 properties: ['openDirectory', 'createDirectory'],
               });
-              if(!savePath || savePath.cancelled){
+              if(!savePath || savePath.canceled || !savePath.filePath){
                 console.error('save path invalid');
                 return;
               }
