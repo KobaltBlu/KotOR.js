@@ -3,9 +3,9 @@ import { Matrix4, Quaternion, Vector3 } from "@math";
 import { OdysseyModelControllerType } from "@core/enums/odyssey/OdysseyModelControllerType";
 import {
   OdysseyParticleEmitter, PARTICLE_AGE, PARTICLE_FLOATS, PARTICLE_FRAME, PARTICLE_NEWBORN, PARTICLE_POSITION, PARTICLE_RESTING, PARTICLE_STATE,
-  PARTICLE_TAIL, PARTICLE_VELOCITY, SIM_BOUNCE, SIM_INHERIT, SIM_LOOP, SIM_POINT_WIND, SIM_WEATHER, SIM_ROTATE_INHERIT, SIM_SINGLE,
+  PARTICLE_TAIL, PARTICLE_VELOCITY, SIM_BOUNCE, SIM_INHERIT, SIM_LOOP, SIM_WIND, SIM_WEATHER, SIM_ROTATE_INHERIT, SIM_SINGLE,
 } from "@engine/odyssey/emitter/OdysseyParticleEmitter";
-import { MAX_POINT_WINDS, packPointWinds, POINT_WIND_FLOATS } from "@engine/render/gpu/GpuPointWind";
+import { AREA_WIND_FLOATS, MAX_POINT_WINDS, packAreaWind, WIND_NOISE_CELLS } from "@engine/render/gpu/GpuAreaWind";
 import { chunkResRef, EMITTER_HEADER_FLOATS, packEmitterHeader, packSimParams, particleRenderMode } from "@engine/render/gpu/GpuParticles";
 
 const controller = (type: number, value: number | [number, number, number]) => [type, {
@@ -386,15 +386,31 @@ describe("weather emitters", () => {
     expect(e.step.flags & SIM_WEATHER).toBe(0);
   });
 
-  it("feel point-source gusts only when wind-affected and gusts blow", () => {
+  it("take wind only when wind-affected and some blows", () => {
+    const wind = () => ({ x: 1, y: 0, z: 0 });
     const windy = new OdysseyParticleEmitter(emitterNode({ flags: { ...emitterNode().flags, affectedByWind: true } }));
-    windy.tick(0.05, at(0, 0, 1), { pointWind: true });
-    expect(windy.step.flags & SIM_POINT_WIND).toBe(SIM_POINT_WIND);
-    windy.tick(0.05, at(0, 0, 1), {});
-    expect(windy.step.flags & SIM_POINT_WIND).toBe(0);
+    windy.tick(0.05, at(0, 0, 1), { wind });
+    expect(windy.step.flags & SIM_WIND).toBe(SIM_WIND);
+    windy.tick(0.05, at(0, 0, 1), { wind: null });
+    expect(windy.step.flags & SIM_WIND).toBe(0);
     const still = new OdysseyParticleEmitter(emitterNode());
-    still.tick(0.05, at(0, 0, 1), { pointWind: true });
-    expect(still.step.flags & SIM_POINT_WIND).toBe(0);
+    still.tick(0.05, at(0, 0, 1), { wind });
+    expect(still.step.flags & SIM_WIND).toBe(0);
+  });
+
+  it("drift with the wind of the place they were at when they are moved here", () => {
+    const seen: number[][] = [];
+    const wind = (p: Vector3, seconds: number) => { seen.push([p.x, p.y, p.z, seconds]); return { x: 3 * seconds, y: 0, z: 0 }; };
+    const still = { flags: { ...emitterNode().flags, affectedByWind: true }, renderMode: 'Linked' };
+    const e = new OdysseyParticleEmitter(emitterNode(still));
+    e.birthRate = 20; e.lifeExp = 10; e.mass = 0; e.velocity = 0; e.randVelocity = 0;
+    e.tick(0.1, at(5, 6, 7), { wind });
+    const x = e.writeData[0];
+    seen.length = 0;
+    e.tick(0.1, at(5, 6, 7), { wind });
+    expect(seen[0][0]).toBeCloseTo(x);
+    expect(seen[0][3]).toBeCloseTo(0.1);
+    expect(e.writeData[0] - x).toBeCloseTo(0.3);
   });
 
   it("hands a detonation's blast gust over once", () => {
@@ -413,16 +429,23 @@ describe("weather emitters", () => {
   });
 });
 
-describe("point winds", () => {
-  it("pack count, centre + radius and strength, capped", () => {
-    const out = new Float32Array(POINT_WIND_FLOATS);
-    expect(packPointWinds([{ position: { x: 1, y: 2, z: 3 }, radius: 5, strength: 0.5 }], out)).toBe(1);
-    expect(Array.from(out.subarray(0, 8))).toEqual([1, 0, 0, 0, 1, 2, 3, 5]);
+describe("area wind", () => {
+  const field = (sources: any[]) => ({
+    globalWind: { x: 0.7, y: 0.8, z: 0 }, windMaxDeviation: { x: 1.7, y: 0.05 }, pointSourceWinds: sources, blowing: true,
+    writeNoise: (out: Float32Array, offset: number) => { for (let i = 0; i < WIND_NOISE_CELLS; i++) out[offset + i] = i; },
+  });
+
+  it("packs gusts (capped), the wind, its range and its noise", () => {
+    const out = new Float32Array(AREA_WIND_FLOATS);
+    expect(packAreaWind(field([{ position: { x: 1, y: 2, z: 3 }, radius: 5, strength: 0.5 }]), out)).toBe(1);
+    expect(Array.from(out.subarray(0, 8))).toEqual([1, Math.fround(1.7), Math.fround(0.05), 0, 1, 2, 3, 5]);
     expect(out[4 + MAX_POINT_WINDS * 4]).toBe(0.5);
+    const wind = 4 + MAX_POINT_WINDS * 8;
+    expect(Array.from(out.subarray(wind, wind + 6))).toEqual([Math.fround(0.7), Math.fround(0.8), 0, 0, 0, 1]);
+    expect(out[AREA_WIND_FLOATS - 1]).toBe(255);
     const many = Array.from({ length: 20 }, () => ({ position: { x: 0, y: 0, z: 0 }, radius: 1, strength: 1 }));
-    expect(packPointWinds(many, out)).toBe(MAX_POINT_WINDS);
-    expect(packPointWinds([], out)).toBe(0);
-    expect(out[0]).toBe(0);
+    expect(packAreaWind(field(many), out)).toBe(MAX_POINT_WINDS);
+    expect(packAreaWind(field([]), out)).toBe(0);
   });
 });
 
