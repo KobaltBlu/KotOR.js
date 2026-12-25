@@ -26,6 +26,7 @@ export class AreaResourceBootstrap {
     context.applyDesiredEnvironment();
 
     context.setCameraStyle(area.getCameraStyle());
+    context.resetCameraClip();
     if(area.miniGame){
       context.setCameraFOV(area.miniGame.cameraViewAngle);
     }else{
