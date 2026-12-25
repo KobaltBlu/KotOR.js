@@ -153,41 +153,49 @@ export class ResourceLoader {
     }));
   }
 
+  /** Reads all of a module's archives. A file in more than one is taken from the first of them. */
   static async InitModuleCache(archives: (RIMObject|ERFObject)[]){
     ResourceLoader.ClearCache(CacheScope.MODULE);
     this.ModuleArchives = archives;
+    await ResourceLoader.#cacheArchives(archives);
+  }
+
+  /** Puts these archives before those of the module that is loaded. */
+  static async AddModuleArchives(archives: (RIMObject|ERFObject)[]){
+    this.ModuleArchives = [...archives, ...this.ModuleArchives];
+    await ResourceLoader.#cacheArchives(archives);
+  }
+
+  static async #cacheArchives(archives: (RIMObject|ERFObject)[]){
 
     let start = Date.now();
     console.log(`InitModuleCache: Start`);
 
     const scope = ResourceLoader.CacheScopes[CacheScope.MODULE];
-    await Promise.all(archives.map(async (archive) => {
+    const found = await Promise.all(archives.map(async (archive) => {
+      const files: { resType: number, resRef: string, buffer: Uint8Array }[] = [];
       if(isRIMArchive(archive) || archive instanceof RIMObject){
         const resources = archive.resources;
         for(let i = 0; i < resources.length; i++){
           const resource = resources[i];
           const buffer = await archive.getResourceBuffer(resource);
-          // console.log('InitModuleCache: RIM', resource.resRef.toLocaleLowerCase, buffer);
-          scope.get(resource.resType)?.set(
-            resource.resRef.toLocaleLowerCase(),
-            buffer
-          );
+          files.push({ resType: resource.resType, resRef: resource.resRef, buffer });
         }
       }else if(isERFArchive(archive) || (archive as unknown) instanceof ERFObject){
         const keyList = archive.keyList;
         for(let i = 0; i < keyList.length; i++){
           const key = keyList[i];
           const buffer = await archive.getResourceBufferByResRef(key.resRef, key.resType);
-          // console.log('InitModuleCache: ERF', resource.resRef.toLocaleLowerCase, buffer);
-          scope.get(key.resType)?.set(
-            key.resRef.toLocaleLowerCase(),
-            buffer
-          );
+          files.push({ resType: key.resType, resRef: key.resRef, buffer });
         }
       }else{
         console.warn('InitModuleCache: unrecognized archive type', archive);
       }
+      return files;
     }));
+    for(const files of found.reverse()){
+      for(const { resType, resRef, buffer } of files) scope.get(resType)?.set(resRef.toLocaleLowerCase(), buffer);
+    }
 
     let end = Date.now();
     console.log(`InitModuleCache: End - ${((end-start)/1000)}s`);
