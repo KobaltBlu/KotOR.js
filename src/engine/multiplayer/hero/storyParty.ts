@@ -63,3 +63,12 @@ export function walkerSeenBy(script: RunningScript, walker: GameObject | undefin
   if(!isGuestHero(walker) || (script.caller as { type?: number } | undefined)?.type === ModuleTriggerType.TRAP) return walker;
   return storyParty()[0] ?? walker;
 }
+
+/**
+ * A guest's hero counts as a player's character while their own arrival script
+ * runs. That script hands random loot to anyone who is neither a player nor a
+ * companion, and the hero would carry it straight into the party's purse.
+ */
+export function isHeroArriving(script: RunningScript, creature: GameObject): boolean {
+  return script.scriptKey === ScriptHook.CreatureOnSpawn && script.caller === creature && isGuestHero(creature);
+}

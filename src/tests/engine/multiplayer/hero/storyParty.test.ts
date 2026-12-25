@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it } from '@jest/globals';
 import { ModuleTriggerType } from '@core/enums/module/ModuleTriggerType';
+import { ScriptHook } from '@core/enums/module/ScriptHook';
 import { EngineMode } from '@engine/enums/engine/EngineMode';
-import { FIRST_HERO_NUMBER, inTalk, isOutOfShot, ownHero, storyParty, walkerSeenBy } from '@engine/multiplayer/hero/storyParty';
+import { FIRST_HERO_NUMBER, isHeroArriving, inTalk, isOutOfShot, ownHero, storyParty, walkerSeenBy } from '@engine/multiplayer/hero/storyParty';
 import { setMultiplayerRole } from '@engine/multiplayer/multiplayerRole';
 import { GameState } from '@engine/runtime/GameState';
 
@@ -33,6 +34,14 @@ describe('guests\' heroes', () => {
     expect(walkerSeenBy({ caller: { type: ModuleTriggerType.TRAP } }, mine)).toBe(mine);
     expect(walkerSeenBy({ caller: {} }, trask)).toBe(trask);
     expect(walkerSeenBy({ caller: {} }, sith)).toBe(sith);
+  });
+
+  it('count as players in their own arrival script, so they bring no random loot', () => {
+    const arriving = (scriptKey: string, caller: any, asked = caller) => isHeroArriving({ scriptKey, caller }, asked);
+    expect(arriving(ScriptHook.CreatureOnSpawn, mine)).toBe(true);
+    expect(arriving(ScriptHook.CreatureOnHeartbeat, mine)).toBe(false);
+    expect(arriving(ScriptHook.CreatureOnSpawn, sith)).toBe(false);
+    expect(arriving(ScriptHook.CreatureOnSpawn, sith, mine)).toBe(false);
   });
 
   it('are left out of the host\'s view of a conversation', () => {

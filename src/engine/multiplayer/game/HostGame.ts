@@ -422,7 +422,8 @@ export class HostGame {
 
     this.#enterHeroes();
     this.#gatherHeroes(module);
-    const stale = module !== this.#snapshotModule || this.#partyList() !== this.#snapshotParty;
+    // Someone who joins or leaves in the middle of a scene moves like anyone else in it; guests would miss the rest if they loaded now.
+    const stale = module !== this.#snapshotModule || (GameState.Mode !== EngineMode.DIALOG && this.#partyList() !== this.#snapshotParty);
     if(!this.#taking && this.now() >= this.#nextSnapshot && this.session.guests.length && (stale || this.#waiting.size)) void this.#takeSnapshot(module);
 
     if(this.#paused !== this.#isHeld() || this.#pauseReason !== this.#whyPaused()) this.#sendPause();

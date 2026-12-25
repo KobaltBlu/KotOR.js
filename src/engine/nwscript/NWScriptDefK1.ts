@@ -1,5 +1,5 @@
 import { isRemotelyPlayed, openRemoteScreen, RemoteScreen, remoteUserOf } from "@engine/multiplayer/multiplayerRole";
-import { partySeenBy, storyParty, walkerSeenBy } from "@engine/multiplayer/hero/storyParty";
+import { isHeroArriving, partySeenBy, storyParty, walkerSeenBy } from "@engine/multiplayer/hero/storyParty";
 import { Box3, MathUtils, Vector2, Vector3 } from "@math";
 import { GpuOdysseyModel } from "@engine/render/gpu/GpuOdysseyModel";
 import EngineLocation from "@engine/runtime/EngineLocation";
@@ -3303,7 +3303,7 @@ NWScriptDefK1.Actions = {
       // a companion included after the player switches to them (the Taris
       // Sith base door opens when T3-M4, under control, walks up to it).
       const controlled = GameState.PartyManager.party?.[0] ?? GameState.PartyManager.getPCIteratorList()[0];
-      return (args[0] && args[0] === controlled) ? NW_TRUE : NW_FALSE;
+      return (args[0] && (args[0] === controlled || isHeroArriving(this, args[0]))) ? NW_TRUE : NW_FALSE;
     }
   },
   218:{
