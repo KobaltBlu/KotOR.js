@@ -2,7 +2,7 @@ import { Box3, Sphere, Vector3, type Frustum } from '@math';
 import { Geometry } from '../scene/Geometry';
 import { Material } from '../scene/Material';
 import { Mesh } from '../scene/Mesh';
-import { worldBoundingSphere } from './Culling';
+import { meshBoundingSphere } from './Culling';
 
 /** What a bundle group needs from the renderer to record its draws. */
 export interface BundleRecorder {
@@ -270,7 +270,7 @@ export class StaticBundles {
       };
       _box.makeEmpty();
       for (const mesh of meshes) {
-        const world = worldBoundingSphere(recorder.localSphere(mesh), mesh.matrixWorld, _sphere);
+        const world = meshBoundingSphere(mesh, recorder.localSphere(mesh), _sphere);
         recorder.writeObject(next++, mesh, world, recorder.materialIndex(mesh));
         if (world.radius < 0) continue;
         _box.expandByPoint(_min.copy(world.center).subScalar(world.radius));

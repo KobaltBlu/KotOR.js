@@ -117,6 +117,13 @@ export class Node {
   receiveShadow = false;
   frustumCulled = true;
   renderOrder = 0;
+  /**
+   * What this node draws is in world space already (an emitter's particles),
+   * so nothing reads its world matrix frame by frame: the walks made every
+   * frame leave it behind when its parent moves. updateMatrixWorld and
+   * updateWorldMatrix still bring it up to date for whoever wants to read it.
+   */
+  placesItself = false;
   private _static = false;
   /** In a run of nodes a collector sorted once (set by SceneCollector): what it was sorted by is counted below. */
   collected = false;
@@ -492,6 +499,11 @@ export class Node {
     return this.worldVersion;
   }
 
+  /** {@link worldStale} for a walk made every frame. */
+  private walkStale(force: boolean | undefined): boolean {
+    return this.worldStale(force) && this.placesItself !== true;
+  }
+
   private composeWorld(): void {
     if (this.matrixWorldAutoUpdate === true) {
       const parent = this.parent;
@@ -528,7 +540,7 @@ export class Node {
       const nodes: Node[] = [];
       let plain = true;
       this.traverse((node) => {
-        nodes.push(node);
+        if (node.placesItself !== true) nodes.push(node);
         if (node.updateMatrixWorld !== Node.prototype.updateMatrixWorld) plain = false;
       });
       flat = this._flat = { shape: this._shapeVersion, nodes: plain ? nodes : null };
@@ -566,7 +578,7 @@ export class Node {
   updateVisibleMatrixWorldAndVisitSettled(visit: (node: Node) => void, keep: (node: Node) => boolean, force?: boolean, visitRun?: (run: WalkRun) => void): void {
     if (this._visible === false) return;
     if (this._matrixAutoUpdate) this.autoUpdateMatrix();
-    if (this.worldStale(force)) {
+    if (this.walkStale(force)) {
       this.composeWorld();
       force = true;
     }
@@ -598,7 +610,7 @@ export class Node {
   updateVisibleMatrixWorld(force?: boolean): void {
     if (this.visible === false) return;
     if (this._matrixAutoUpdate) this.autoUpdateMatrix();
-    if (this.worldStale(force)) {
+    if (this.walkStale(force)) {
       this.composeWorld();
       force = true;
     }
@@ -614,7 +626,7 @@ export class Node {
   updateVisibleMatrixWorldAndVisit(visit: (node: Node) => void, force?: boolean): void {
     if (this.visible === false) return;
     if (this._matrixAutoUpdate) this.autoUpdateMatrix();
-    if (this.worldStale(force)) {
+    if (this.walkStale(force)) {
       this.composeWorld();
       force = true;
     }
@@ -640,14 +652,14 @@ export class Node {
     if (this._visible === false) return;
     if (this._matrixAutoUpdate) this.autoUpdateMatrix();
     const cache = this._visitCache;
-    if (cache !== null && this._changedIn < cache.epoch && !this.worldStale(undefined)) {
+    if (cache !== null && this._changedIn < cache.epoch && !this.walkStale(undefined)) {
       if (visitRun !== undefined) { visitRun(cache); return; }
       const nodes = cache.nodes;
       for (let i = 0, l = nodes.length; i < l; i++) visit(nodes[i]);
       return;
     }
     const epoch = Node.changeEpoch;
-    const stale = this.worldStale(undefined);
+    const stale = this.walkStale(undefined);
     const still = !stale && this._changedIn < this._visitedIn;
     this._visitedIn = epoch;
     if (!still) {
@@ -680,7 +692,7 @@ export class Node {
   updateVisibleMatrixWorldAndVisitChildrenCached(visit: (node: Node) => void, replay: (node: Node) => boolean | null, visitRun?: (run: WalkRun) => void): void {
     if (this._visible === false) return;
     if (this._matrixAutoUpdate) this.autoUpdateMatrix();
-    if (this.worldStale(undefined)) this.composeWorld();
+    if (this.walkStale(undefined)) this.composeWorld();
     visit(this);
     const children = this.children;
     for (let i = 0, l = children.length; i < l; i++) children[i].updateVisibleMatrixWorldAndVisitCached(visit, replay, visitRun);

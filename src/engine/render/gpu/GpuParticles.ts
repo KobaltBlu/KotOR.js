@@ -204,17 +204,17 @@ export interface EmitterHeaderDraw {
   quads?: boolean;
 }
 
-function sameFloats(a: Float32Array, b: Float32Array): boolean {
-  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
-  return true;
-}
+/** Whether the last packEmitterHeader changed a float of what was in its array. */
+let _headerChanged = false;
 
 function put(out: Float32Array, at: number, x: number, y: number, z: number, w: number): void {
+  if (out[at] !== Math.fround(x) || out[at + 1] !== Math.fround(y) || out[at + 2] !== Math.fround(z) || out[at + 3] !== Math.fround(w)) _headerChanged = true;
   out[at] = x; out[at + 1] = y; out[at + 2] = z; out[at + 3] = w;
 }
 
 /** Pack an emitter's draw parameters into the EmitterParams header. */
 export function packEmitterHeader(emitter: OdysseyParticleEmitter, out: Float32Array, draw: EmitterHeaderDraw = {}): Float32Array {
+  _headerChanged = false;
   const node = emitter.node;
   const step = emitter.step;
   const { colorStart: cs, colorMid: cm, colorEnd: ce } = emitter;
@@ -439,6 +439,7 @@ export class GpuEmitter implements GpuEmitterHandle {
     const mesh = new Mesh(this.system.quad, material);
     mesh.name = name;
     mesh.renderOrder = this.control.node.renderOrder || 0;
+    mesh.placesItself = true;
     const instances = Instances.fromBuffer(this.buffer, this.capacity, PARTICLE_FLOATS);
     instances.count = 0;
     // Particles live in world space: never cull the emitter by its node's bounds.
@@ -501,8 +502,7 @@ export class GpuEmitter implements GpuEmitterHandle {
     const queue = this.system.device.queue;
     this.writeRecords(queue);
     this.packHeader();
-    if (!sameFloats(this.header, this.headerSent) || this.headerBuffer !== this.buffer) {
-      this.headerSent.set(this.header);
+    if (_headerChanged || this.headerBuffer !== this.buffer) {
       this.headerBuffer = this.buffer;
       queue.writeBuffer(this.buffer, 0, this.header);
     }
@@ -516,8 +516,7 @@ export class GpuEmitter implements GpuEmitterHandle {
     return this.group.bound;
   }
 
-  /** The header as last uploaded, and the buffer it went to: most emitters' stands still. */
-  private readonly headerSent = new Float32Array(this.header.length);
+  /** The buffer `header` was last uploaded to, as it is: most emitters' stands still. */
   private headerBuffer: GPUBuffer | null = null;
 
   private packHeader(): Float32Array {
@@ -591,8 +590,7 @@ export class GpuRibbonEmitter implements GpuEmitterHandle {
   private buffer: GPUBuffer;
   private capacity: number;
   private readonly header = new Float32Array(EMITTER_HEADER_FLOATS);
-  /** The header as last uploaded, and the buffer it went to. */
-  private readonly headerSent = new Float32Array(EMITTER_HEADER_FLOATS);
+  /** The buffer `header` was last uploaded to, as it is. */
   private headerBuffer: GPUBuffer | null = null;
   private readonly headerDraw: EmitterHeaderDraw = {};
   private ticked = false;
@@ -610,6 +608,7 @@ export class GpuRibbonEmitter implements GpuEmitterHandle {
     const mesh = new Mesh(system.quad, this.material);
     mesh.name = `${node.name ?? 'emitter'}_ribbon`;
     mesh.renderOrder = node.renderOrder || 0;
+    mesh.placesItself = true;
     const instances = Instances.fromBuffer(this.buffer, this.capacity, RIBBON_SAMPLE_FLOATS);
     instances.count = 0;
     // Samples are world space: never cull by the node's bounds.
@@ -633,8 +632,7 @@ export class GpuRibbonEmitter implements GpuEmitterHandle {
     const queue = this.system.device.queue;
     this.headerDraw.alphaRef = this.alphaRef;
     packEmitterHeader(control, this.header, this.headerDraw);
-    if (this.headerBuffer !== this.buffer || !sameFloats(this.header, this.headerSent)) {
-      this.headerSent.set(this.header);
+    if (_headerChanged || this.headerBuffer !== this.buffer) {
       this.headerBuffer = this.buffer;
       queue.writeBuffer(this.buffer, 0, this.header);
     }

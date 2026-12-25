@@ -22,6 +22,14 @@ export function worldBoundingSphere(local: Sphere, matrixWorld: Matrix4, out: Sp
   return out;
 }
 
+/**
+ * A mesh's bounds in world space. One that places itself has them there
+ * already: its world matrix may be out of date, or shrunk to nothing.
+ */
+export function meshBoundingSphere(mesh: { readonly placesItself: boolean; readonly matrixWorld: Matrix4 }, local: Sphere, out: Sphere = new Sphere()): Sphere {
+  return mesh.placesItself === true ? out.copy(local) : worldBoundingSphere(local, mesh.matrixWorld, out);
+}
+
 /** Screen bounds (uv, top-left origin) as [minX, minY, maxX, maxY]; empty when min > max. */
 export type ScreenBounds = Float32Array;
 

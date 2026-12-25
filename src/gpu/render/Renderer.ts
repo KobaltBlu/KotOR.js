@@ -16,7 +16,7 @@ import { Node } from '../scene/Node';
 import { shaderSources } from '../shaders';
 import type { ShaderDefineValue } from '../shaders/ShaderComposer';
 import { BoundState } from './BoundState';
-import { clearScreenBounds, expandScreenBounds, fillScreenBounds, worldBoundingSphere, type ScreenBounds } from './Culling';
+import { clearScreenBounds, expandScreenBounds, fillScreenBounds, meshBoundingSphere, type ScreenBounds } from './Culling';
 import { GeometryPool, type GeometryRecord, type PooledBuffer } from './GeometryPool';
 import type { GPUCamera } from './GPUCamera';
 import { GpuCuller, INDIRECT_ARGS_BYTES } from './GpuCuller';
@@ -1361,7 +1361,7 @@ export class Renderer {
         if (!still) { place.settled = -1; place.motionOf = null; }
         place.mesh = mesh; place.worldVersion = mesh.worldVersion;
         place.x = center.x; place.y = center.y; place.z = center.z; place.radius = local.radius;
-        worldBoundingSphere(local, mesh.matrixWorld, world);
+        meshBoundingSphere(mesh, local, world);
         objects.write(index, mesh.matrixWorld, world, materialIndex, 0, lightList, lightCount);
       }
       if (changed) {
@@ -1709,7 +1709,7 @@ export class Renderer {
     const place = this.placed[item.objectIndex - this.placedBase];
     if (place !== undefined && place.mesh === mesh && place.worldVersion === mesh.worldVersion && mesh.matrixWorldAutoUpdate === true
       && place.x === center.x && place.y === center.y && place.z === center.z && place.radius === local.radius) return place.world;
-    return worldBoundingSphere(local, mesh.matrixWorld, _sphere);
+    return meshBoundingSphere(mesh, local, _sphere);
   }
 
   private localSphere(mesh: Mesh): Sphere {

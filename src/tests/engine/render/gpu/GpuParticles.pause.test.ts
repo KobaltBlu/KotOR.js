@@ -164,3 +164,63 @@ describe("GpuParticleSystem.encode", () => {
     expect(emitters[1].mesh.instances!.count).toBe(0);
   });
 });
+
+describe("the emitter header", () => {
+  /** A fake system whose buffers keep the last header written to them. */
+  function headers() {
+    const { system } = fakeSystem();
+    let count = 0;
+    let last: number[] = [];
+    system.device.queue.writeBuffer = (_buffer: unknown, offset: number, data: Float32Array) => {
+      if (offset === 0) { count++; last = Array.from(data); }
+    };
+    return { system, count: () => count, last: () => last };
+  }
+
+  it("goes up once, and again only when something in it changes", () => {
+    const { system, count, last } = headers();
+    const emitter = createGpuEmitter(system, emitterNode({}, FOUNTAIN), textures, []) as GpuEmitter;
+    for (let i = 0; i < 10; i++) emitter.update(0.05, at(i));
+    expect(count()).toBe(1);
+    // A value no float32 holds exactly is still the same value next frame.
+    emitter.control.sizes[1] = 0.1;
+    for (let i = 0; i < 10; i++) emitter.update(0.05, at(i));
+    expect(count()).toBe(2);
+    expect(last()[17]).toBe(Math.fround(0.1));
+    emitter.control.colorEnd.b = 0.3;
+    emitter.update(0.05, at(0));
+    expect(count()).toBe(3);
+    expect(last()[10]).toBe(Math.fround(0.3));
+  });
+
+  it("goes up to a buffer that replaced the one it was sent to", () => {
+    const { system, count } = headers();
+    const emitter = createGpuEmitter(system, emitterNode({}, FOUNTAIN), textures, []) as GpuEmitter;
+    for (let i = 0; i < 5; i++) emitter.update(0.05, at(0));
+    const before = count();
+    emitter.control.birthRate = 400;
+    emitter.update(0.05, at(0));
+    expect(count()).toBe(before + 1);
+  });
+
+  it("fades while paused, and goes up again once running", () => {
+    const { system, count, last } = headers();
+    const emitter = createGpuEmitter(system, emitterNode({}, FOUNTAIN), textures, []) as GpuEmitter;
+    for (let i = 0; i < 5; i++) emitter.update(0.05, at(0));
+    const before = count();
+    emitter.update(0, at(0), 0, null, 0.5);
+    expect(count()).toBe(before + 1);
+    expect(last()[3]).toBe(0.5);
+    emitter.update(0.05, at(0), 0, null, 0.5);
+    expect(count()).toBe(before + 2);
+    expect(last()[3]).toBe(0.5);
+  });
+
+  it("belongs to a mesh that places itself", () => {
+    const { system } = headers();
+    const fountain = createGpuEmitter(system, emitterNode({ frameBlending: true }, FOUNTAIN), textures, []) as GpuEmitter;
+    const trail = createGpuEmitter(system, emitterNode({ renderMode: 'Linked' }, FOUNTAIN), textures, []) as GpuRibbonEmitter;
+    expect(fountain.framePasses.length).toBeGreaterThan(0);
+    for (const mesh of [fountain.mesh, ...fountain.framePasses, trail.mesh]) expect(mesh.placesItself).toBe(true);
+  });
+});
