@@ -272,7 +272,7 @@ export class GpuGUI3DView {
     }
     const focus = this.shadowFocus.set(shadows.focus.x, shadows.focus.y, shadows.focus.z);
     applyShadowTuning(maps, this.shadowSelector, shadows);
-    const pick = this.shadowSelector.update(this.lightPool.ranked, delta);
+    const pick = this.shadowSelector.update(this.lightPool.shadowLight, delta);
     this.shadowSelected = pick ? [pick] : [];
     stageShadows(maps, pick, focus, shadows.knobs.shadowStrength);
   }

@@ -1794,7 +1794,7 @@ export class GpuAreaView {
     // The lighting debug knobs (lightset / the debug panel) and the graphics options.
     const maps = this.renderer.shadows;
     applyShadowTuning(maps, this.shadowSelector, { knobs: OdysseyLightingDebug.values, soft: OdysseyLightSettings.softShadows });
-    const pick = enabled ? this.shadowSelector.update(this.lightPool.ranked, this.frameDelta) : null;
+    const pick = enabled ? this.shadowSelector.update(this.lightPool.shadowLight, this.frameDelta) : null;
     this.shadowLights = pick ? [pick] : [];
     stageShadows(maps, pick, this.focus, OdysseyLightingDebug.values.shadowStrength);
     if (!pick || !maps.count) return;

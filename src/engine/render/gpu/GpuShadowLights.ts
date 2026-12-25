@@ -97,18 +97,16 @@ export function applyShadowTuning(maps: ShadowMaps, selector: GpuShadowSelector,
 }
 
 /**
- * Holds the one light that casts shadows: the first of the scene's
- * prioritized lights that is marked for it. A new pick waits until the light
- * before it has faded out.
+ * Holds the one light that casts shadows (the pool's `shadowLight`). A new
+ * pick waits until the light before it has faded out.
  */
 export class GpuShadowSelector {
   fadeRate = SHADOW_FADE_RATE;
   private light: PoolLight | null = null;
   private fade = 0;
 
-  /** Advance the fade; `ranked` is every light around the focus, best first. */
-  update(ranked: readonly PoolLight[], dt: number): ShadowLightPick | null {
-    const wanted = ranked.find((light) => light.castsShadow) ?? null;
+  /** Advance the fade towards the light wanted this frame. */
+  update(wanted: PoolLight | null, dt: number): ShadowLightPick | null {
     const step = dt * this.fadeRate;
     if (this.light && this.light !== wanted) {
       this.fade -= step;

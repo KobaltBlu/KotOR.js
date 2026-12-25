@@ -11,6 +11,7 @@ import { MAX_SHADOW_MAPS, ShadowMaps, createShaderComposer, reflectBindings, ref
 import { OdysseyModelClass } from "@core/enums/odyssey/OdysseyModelClass";
 import { OdysseyModelNodeType } from "@core/enums/odyssey/OdysseyModelNodeType";
 import { GpuOdysseyLight } from "@engine/render/gpu/GpuOdysseyModel";
+import { GpuLightPool } from "@engine/render/gpu/GpuLightPool";
 import { AreaSunLight } from "@engine/render/gpu/GpuSceneLights";
 import { buildShadowMesh, castsPartShadow, isShadowCastingModel } from "@engine/render/gpu/GpuModelBuilder";
 import { GpuShadowSelector, SHADOW_CASTER_REACH, SHADOW_CASTER_REACH_TSL, castsShadowAt, fitShadowCamera, stageShadows } from "@engine/render/gpu/GpuShadowLights";
@@ -132,27 +133,43 @@ describe("shadow camera fitting", () => {
   });
 });
 
-describe("GpuShadowSelector", () => {
-  it("takes the first light marked for shadows, however bright or overhead the others are", () => {
-    const unmarked = light(0, 0, 4), marked = light(8, 0, 3, { shadowFlag: 1 }), later = light(0, 0, 5, { shadowFlag: 1 });
+describe("the shadow light", () => {
+  const pickFrom = (lights: GpuOdysseyLight[]) => {
+    const pool = new GpuLightPool();
+    pool.update(lights, new Vector3(0, 0, 0), 1);
+    return pool.shadowLight;
+  };
+
+  it("is the best one marked for it, however bright or overhead the others are", () => {
+    const unmarked = light(0, 0, 4), marked = light(8, 0, 3, { shadowFlag: 1 }), nearer = light(4, 0, 3, { shadowFlag: 1 });
     expect(unmarked.castsShadow).toBe(false);
-    const selector = new GpuShadowSelector();
-    const pick = selector.update([unmarked, marked, later], 0.1);
-    expect(pick?.light).toBe(marked);
-    expect(pick?.fade).toBeCloseTo(0.3, 6);
-    expect(selector.update([unmarked, marked, later], 1)?.fade).toBe(1);
-    expect(new GpuShadowSelector().update([unmarked], 1)).toBeNull();
+    expect(pickFrom([unmarked, marked])).toBe(marked);
+    expect(pickFrom([unmarked, marked, nearer])).toBe(nearer);
+    expect(pickFrom([unmarked])).toBeNull();
   });
 
-  it("fades the old light out fully before the next comes in", () => {
+  it("passes over lamps that don't reach the focus, height aside", () => {
+    const outOfReach = light(11, 0, 3, { shadowFlag: 1 });
+    const sun = light(300, 0, 600, { shadowFlag: 1, radius: 2000, lightPriority: 5 });
+    expect(pickFrom([outOfReach])).toBeNull();
+    expect(pickFrom([outOfReach, sun])).toBe(sun);
+    const high = light(9, 0, 50, { shadowFlag: 1 });
+    expect(pickFrom([high])).toBe(high);
+  });
+});
+
+describe("GpuShadowSelector", () => {
+  it("fades in at three times a second, and the old light fully out before the next comes in", () => {
     const a = light(3, 0, 4, { shadowFlag: 1 }), b = light(0, 0, 4, { shadowFlag: 1 });
     const selector = new GpuShadowSelector();
-    selector.update([a, b], 1);
-    const half = selector.update([b, a], 1 / 6);
+    expect(selector.update(null, 1)).toBeNull();
+    expect(selector.update(a, 0.1)?.fade).toBeCloseTo(0.3, 6);
+    expect(selector.update(a, 1)?.fade).toBe(1);
+    const half = selector.update(b, 1 / 6);
     expect(half?.light).toBe(a);
     expect(half?.fade).toBeCloseTo(0.5, 6);
-    expect(selector.update([b, a], 0.2)).toBeNull();
-    const next = selector.update([b, a], 0.1);
+    expect(selector.update(b, 0.2)).toBeNull();
+    const next = selector.update(b, 0.1);
     expect(next?.light).toBe(b);
     expect(next?.fade).toBeCloseTo(0.3, 6);
   });
