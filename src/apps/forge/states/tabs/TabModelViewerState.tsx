@@ -1469,8 +1469,6 @@ export class TabModelViewerState extends TabState {
       b: copyFrom?.b ?? new Vector3(),
       c: copyFrom?.c ?? new Vector3(),
       isBezier: copyFrom?.isBezier ?? false,
-      isLinearBezier: copyFrom?.isLinearBezier ?? false,
-      bezier: copyFrom?.bezier as any,
       lastFrame: false,
     };
     track.controller.data.push(frame);

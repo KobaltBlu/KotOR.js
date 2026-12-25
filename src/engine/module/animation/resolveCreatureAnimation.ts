@@ -31,9 +31,6 @@ const DIRECT_ANIMATION_ROWS: Partial<Record<ModuleCreatureAnimState, number>> = 
   [ModuleCreatureAnimState.PAUSE_TIRED]: 14,
   [ModuleCreatureAnimState.PAUSE_DRUNK]: 15,
   [ModuleCreatureAnimState.PAUSE_INJ]: 8,
-  [ModuleCreatureAnimState.DIE1]: 82,
-  [ModuleCreatureAnimState.GET_UP_DEAD]: 381,
-  [ModuleCreatureAnimState.GET_UP_DEAD1]: 382,
   [ModuleCreatureAnimState.RUN_INJ]: 4,
   // ServerToClientAnimation: fixed 302 for all creature types
   [ModuleCreatureAnimState.DODGE]: 302,
@@ -105,7 +102,6 @@ const DIRECT_ANIMATION_ROWS: Partial<Record<ModuleCreatureAnimState, number>> = 
   [ModuleCreatureAnimState.KNOCKED_DOWN_LP]: 84,
   [ModuleCreatureAnimState.KNOCKED_DOWN2_LP]: 84,
   [ModuleCreatureAnimState.POWER_ATTACK_SS]: 115,
-  [ModuleCreatureAnimState.DEAD_PRONE]: 375,
   [ModuleCreatureAnimState.KNEEL]: 23,
   [ModuleCreatureAnimState.KNEEL1]: 23,
   [ModuleCreatureAnimState.KNEELING]: 383,
@@ -220,6 +216,18 @@ export function resolveCreatureAnimation(
 
     case ModuleCreatureAnimState.DEAD1:
       return context.simple ? animations[275] : animations[83];
+
+    case ModuleCreatureAnimState.DEAD_PRONE:
+      return context.simple ? animations[275] : animations[375];
+
+    case ModuleCreatureAnimState.DIE1:
+      return context.simple ? animations[274] : animations[82];
+
+    case ModuleCreatureAnimState.GET_UP_DEAD:
+      return context.simple ? animations[273] : animations[381];
+
+    case ModuleCreatureAnimState.GET_UP_DEAD1:
+      return context.simple ? animations[273] : animations[382];
 
     case ModuleCreatureAnimState.DIE:
       return context.simple ? animations[274] : animations[80];

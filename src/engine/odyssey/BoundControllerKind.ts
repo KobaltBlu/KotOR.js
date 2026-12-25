@@ -16,14 +16,6 @@ export enum BoundControllerKind {
   SideEffect = 7,
 }
 
-/** Controllers whose animate()/setFrame may depend on prior node or keyframe mutation. */
-export function isStatefulTransformController(type: OdysseyModelControllerType): boolean {
-  return (
-    type === OdysseyModelControllerType.Scale ||
-    type === OdysseyModelControllerType.Orientation
-  );
-}
-
 export function classifyControllerKind(
   controller: OdysseyController | undefined | null,
   nodeType = 0

@@ -35,6 +35,7 @@ import { CreatureStance } from "@engine/enums/engine/CreatureStance";
 import { CreaturePerceptionService } from "@engine/module/creature/CreaturePerceptionService";
 import { CreatureStatsService } from "@engine/module/creature/CreatureStatsService";
 import { CreatureCombatService } from "@engine/module/creature/CreatureCombatService";
+import { isCorpsePose, releaseCorpsePose } from "@engine/module/creature/deathPose";
 import { CreatureDeathCorpseService } from "@engine/module/creature/CreatureDeathCorpseService";
 import { CreatureAnimationService } from "@engine/module/creature/CreatureAnimationService";
 import { CreatureModelService } from "@engine/module/creature/CreatureModelService";
@@ -254,7 +255,8 @@ export class Creature extends GameObject {
       current === ModuleCreatureAnimState.DIE ||
       current === ModuleCreatureAnimState.DIE1 ||
       current === ModuleCreatureAnimState.DEAD ||
-      current === ModuleCreatureAnimState.DEAD1;
+      current === ModuleCreatureAnimState.DEAD1 ||
+      current === ModuleCreatureAnimState.DEAD_PRONE;
     if(requested === ModuleCreatureAnimState.DEAD){
       return isDeadFamily ? requested : ModuleCreatureAnimState.DIE;
     }
@@ -277,6 +279,7 @@ export class Creature extends GameObject {
     if(
       requested === ModuleCreatureAnimState.DEAD ||
       requested === ModuleCreatureAnimState.DEAD1 ||
+      requested === ModuleCreatureAnimState.DEAD_PRONE ||
       requested === ModuleCreatureAnimState.DIE ||
       requested === ModuleCreatureAnimState.DIE1 ||
       requested === ModuleCreatureAnimState.GET_UP_DEAD ||
@@ -285,7 +288,11 @@ export class Creature extends GameObject {
       return requested;
     }
     // DIE/DIE1 play over a looping DEAD/DEAD1, so a fall cut short gets up too.
-    if(current === ModuleCreatureAnimState.DEAD || current === ModuleCreatureAnimState.DIE){
+    if(
+      current === ModuleCreatureAnimState.DEAD ||
+      current === ModuleCreatureAnimState.DIE ||
+      current === ModuleCreatureAnimState.DEAD_PRONE
+    ){
       return ModuleCreatureAnimState.GET_UP_DEAD;
     }
     if(current === ModuleCreatureAnimState.DEAD1 || current === ModuleCreatureAnimState.DIE1){
@@ -1122,12 +1129,13 @@ export class Creature extends GameObject {
     if(!this.isDead()){
       this.combatService.processDamageList(delta);
       this.deathStarted = false;
+      if(!this.isDead()) releaseCorpsePose(this);
 
       // Corpses lock the action queue on DEAD; living NPCs in a scripted dead
       // pose (ActionPlayAnimation) must still tick their timed action.
       // Damage above may have just killed this creature.
       const corpseActionLock =
-        this.isDead() && this.animationState.index == ModuleCreatureAnimState.DEAD;
+        this.isDead() && isCorpsePose(this.animationState.index);
       if(!corpseActionLock){
         if(!this._creatureLocoThisFrame){
           this.updateActionQueue(delta);
@@ -1662,6 +1670,7 @@ export class Creature extends GameObject {
     return !this.isParalyzed() && !this.isStunned() && (
       this.animationState.index != ModuleCreatureAnimState.DEAD && 
       this.animationState.index != ModuleCreatureAnimState.DEAD1 && 
+      this.animationState.index != ModuleCreatureAnimState.DEAD_PRONE && 
       this.animationState.index != ModuleCreatureAnimState.DIE && 
       this.animationState.index != ModuleCreatureAnimState.DIE1 && 
       this.animationState.index != ModuleCreatureAnimState.GET_UP_DEAD && 
@@ -4597,7 +4606,7 @@ export class Creature extends GameObject {
     if(!resolved || isTransientCombatAnimIndex(anim)){
       anim = inCombat ? ModuleCreatureAnimState.READY : ModuleCreatureAnimState.PAUSE;
     }
-    this.setAnimationState(anim);
+    if(!this.deathCorpseService.restoreCorpse()) this.setAnimationState(anim);
 
     if(needsRegister){
       runtime.register(this);

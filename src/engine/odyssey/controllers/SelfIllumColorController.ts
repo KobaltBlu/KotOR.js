@@ -1,3 +1,4 @@
+import { Vector3 } from "@math";
 import type { OdysseyModelAnimation } from "@engine/odyssey/OdysseyModelAnimation";
 import type { OdysseyModelAnimationManager } from "@engine/odyssey/OdysseyModelAnimationManager";
 import { OdysseyModelControllerType } from "@core/enums/odyssey/OdysseyModelControllerType";
@@ -18,6 +19,8 @@ export class SelfIllumColorController extends OdysseyController {
 
   type: OdysseyModelControllerType = OdysseyModelControllerType.SelfIllumColor;
 
+  private static _rgb = new Vector3();
+
   constructor( controller: IOdysseyControllerGeneric){
     super(controller);
   }
@@ -29,11 +32,9 @@ export class SelfIllumColorController extends OdysseyController {
   }
 
   animate(manager: OdysseyModelAnimationManager, anim: OdysseyModelAnimation, last: IOdysseyControllerFrameGeneric, next: IOdysseyControllerFrameGeneric, fl: number = 0){
-    let lerpIllumColorR = last.x + fl * (next.x - last.x);
-    let lerpIllumColorG = last.y + fl * (next.y - last.y);
-    let lerpIllumColorB = last.z + fl * (next.z - last.z);
     if(manager.modelNode.animatedMaterial){
-      manager.modelNode.animatedMaterial.setSelfIllumColor(lerpIllumColorR, lerpIllumColorG, lerpIllumColorB);
+      const rgb = OdysseyController.sampleVec3(last, next, fl, SelfIllumColorController._rgb);
+      manager.modelNode.animatedMaterial.setSelfIllumColor(rgb.x, rgb.y, rgb.z);
     }
   }
 

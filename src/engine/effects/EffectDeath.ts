@@ -1,7 +1,6 @@
 import { GameEffect } from "@engine/effects/GameEffect";
 import { clearAIStateMask } from "@engine/module/creature/aiState";
 import { GameEffectType } from "@core/enums/effects/GameEffectType";
-import { ModuleCreatureAnimState } from "@core/enums/module/ModuleCreatureAnimState";
 import { SSFType } from "@core/enums/resource/SSFType";
 import type { Creature } from "@engine/module/creature/Creature";
 
@@ -64,7 +63,6 @@ export class EffectDeath extends GameEffect {
       creature.playAppearanceDeathVFX?.();
       creature.playSoundSet?.(SSFType.DEAD);
       creature.resetOverlayAnimationState?.();
-      creature.setAnimationState?.(ModuleCreatureAnimState.DIE);
     }else if(isPlaceable(this.object)){
       this.object.applyDeath();
     }
