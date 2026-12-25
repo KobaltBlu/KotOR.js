@@ -18,6 +18,10 @@ const ABILITY_MAX = 18;
 /** "You must spend all of your points." */
 const TLK_SPEND_ALL_POINTS_K1 = 48217;
 const TLK_SPEND_ALL_POINTS_TSL = 48729;
+/** "Attribute scores cannot be reduced below 8." */
+const TLK_ATTRIBUTE_AT_MINIMUM = 42180;
+/** "Attribute scores cannot be raised above 18 during character generation." */
+const TLK_ATTRIBUTE_AT_MAXIMUM = 42181;
 
 const ATTRIBUTES: CharGenAttribute[] = [
   CharGenAttribute.STR, CharGenAttribute.DEX, CharGenAttribute.CON,
@@ -153,10 +157,14 @@ export class CharGenAbilities extends GameMenu {
       return;
     }
     if(!this.creature) return;
+    if(GameState.CharGenManager.availPoints <= 0) return;
     const score = this.getScore(attr);
+    if(score >= ABILITY_MAX){
+      this.manager.InGameConfirm.fromStringRef(TLK_ATTRIBUTE_AT_MAXIMUM);
+      return;
+    }
     const cost = costToIncreaseAbility(score);
     if(cost > GameState.CharGenManager.availPoints) return;
-    if(score >= ABILITY_MAX) return;
     this.setScore(attr, score + 1);
     GameState.CharGenManager.availPoints -= cost;
   }
@@ -170,7 +178,10 @@ export class CharGenAbilities extends GameMenu {
     }
     if(!this.creature) return;
     const score = this.getScore(attr);
-    if(score <= ABILITY_MIN) return;
+    if(score <= ABILITY_MIN){
+      this.manager.InGameConfirm.fromStringRef(TLK_ATTRIBUTE_AT_MINIMUM);
+      return;
+    }
     const refund = costToDecreaseAbility(score);
     this.setScore(attr, score - 1);
     GameState.CharGenManager.availPoints += refund;
@@ -439,17 +450,47 @@ export class CharGenAbilities extends GameMenu {
     this.BTN_RECOMMENDED?.click();
   }
 
-  /** Start accepts, like A on the accept button. */
-  triggerControllerStartPress() {
-    this.BTN_ACCEPT?.click();
+  /** A and Start accept. */
+  triggerControllerAPress() {
+    this.pressControl(this.BTN_ACCEPT);
   }
 
+  triggerControllerStartPress() {
+    this.triggerControllerAPress();
+  }
+
+  /** Up and down go from score to score; left and right lower and raise the picked one. */
+  triggerControllerDUpPress() {
+    this.focusPickedScore();
+    super.triggerControllerDUpPress();
+  }
+
+  triggerControllerDDownPress() {
+    this.focusPickedScore();
+    super.triggerControllerDDownPress();
+  }
+
+  triggerControllerDLeftPress() {
+    GameState.guiAudioEmitter?.playSoundFireAndForget?.('gui_scroll');
+    this.tryDecrease(this.selectedAttribute);
+    this.updateButtonStates();
+  }
+
+  triggerControllerDRightPress() {
+    GameState.guiAudioEmitter?.playSoundFireAndForget?.('gui_scroll');
+    this.tryIncrease(this.selectedAttribute);
+    this.updateButtonStates();
+  }
+
+  private focusPickedScore() {
+    this.setActiveControl(this.pointButtons()[this.selectedAttribute], false);
+  }
 
   /** Pad button symbols drawn on this menu's controls. */
   getPadButtonGlyphs(): PadControlGlyph[] {
     const glyphs = super.getPadButtonGlyphs();
     this.addPadGlyph(glyphs, 'y', this.BTN_RECOMMENDED);
-    this.addPadGlyph(glyphs, 'start', this.BTN_ACCEPT);
+    this.addPadGlyph(glyphs, 'a', this.BTN_ACCEPT);
     return glyphs;
   }
 

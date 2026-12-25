@@ -1772,8 +1772,8 @@ export class GUIControl {
    * Clear hover on this control and descendants (occluded sibling subtrees).
    */
   clearHoverTree(){
-    // While the pad drives focus, the cursor position must not unlight it.
-    const padFocusHeld = !!GameState.controls?.controllerHidesCursor && this.menu?.selectedControl === this;
+    // While the pad or the keys drive focus, the cursor position must not unlight it.
+    const padFocusHeld = this.menu?.selectedControl === this && this.menu.isFocusHeld();
     if(!padFocusHeld){
       this.menu?.setWidgetHoverActive(this, false);
     }

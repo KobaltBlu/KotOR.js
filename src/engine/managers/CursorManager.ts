@@ -570,7 +570,7 @@ export class CursorManager {
 			// (GetIsSelectable). Decorative labels under the cursor are skipped.
 			if(!guiHoverCaptured && control.receivesGuiMouseHover()){
 				let cMenu = control.menu;
-				cMenu.setWidgetHoverActive(control, true);
+				if(!cMenu.isMouseAtRest()) cMenu.setWidgetHoverActive(control, true);
 				guiHoverCaptured = true;
 			}
 

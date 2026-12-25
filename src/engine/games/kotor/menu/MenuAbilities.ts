@@ -1,4 +1,5 @@
 import type { PadControlGlyph } from "@engine/gui/GameMenu";
+import type { PadDirection } from "@engine/gui/padNavigation";
 import { GameState } from "@engine/runtime/GameState";
 import { GameMenu } from "@engine/gui";
 import type { GUIListBox, GUILabel, GUIButton } from "@engine/gui";
@@ -97,6 +98,8 @@ export class MenuAbilities extends GameMenu {
   protected powerCostShowsAlignment = true;
   /** The feat focused in the feat chart. */
   selectedFeat: TalentFeat | any = null;
+  /** The power focused in the power chart. */
+  selectedPower: any = null;
 
   constructor(){
     super();
@@ -291,6 +294,8 @@ export class MenuAbilities extends GameMenu {
    * Show a power's Force point cost, adjusted for the character's alignment.
    */
   selectPower(spell: any) {
+    this.selectedPower = spell || null;
+    this.refreshFeatSlotVisuals();
     if(!spell){
       this.clearDetailPanel();
       return;
@@ -371,7 +376,7 @@ export class MenuAbilities extends GameMenu {
     this.featDescriptionList()?.setItem?.(description || null);
   }
 
-  /** Redraw the focus border on the visible feat rows. */
+  /** Redraw the focus border on the visible feat or power rows. */
   refreshFeatSlotVisuals(){
     const children = this.LB_ABILITY?.children;
     if(!children) return;
@@ -504,6 +509,37 @@ export class MenuAbilities extends GameMenu {
 
   triggerControllerBumperRPress() {
     this.manager.MenuTop.BTN_MSG.click();
+  }
+
+  /**
+   * On the powers and feats views the directions move the highlight through the
+   * chart; left and right sound even where there is nothing to go to.
+   */
+  private moveInChart(dir: PadDirection): boolean {
+    if(this.filter === AbilityFilter.SKILLS) return false;
+    const moved = this.filter === AbilityFilter.POWERS
+      ? this.padNavigateChart(this.LB_ABILITY, this.selectedPower, dir, (spell) => this.selectPower(spell))
+      : this.padNavigateChart(this.LB_ABILITY, this.selectedFeat, dir, (feat) => this.selectFeat(feat));
+    if(!moved && (dir === 'left' || dir === 'right')){
+      GameState.guiAudioEmitter?.playSoundFireAndForget?.('gui_scroll');
+    }
+    return true;
+  }
+
+  triggerControllerDUpPress() {
+    if(!this.moveInChart('up')) super.triggerControllerDUpPress();
+  }
+
+  triggerControllerDDownPress() {
+    if(!this.moveInChart('down')) super.triggerControllerDDownPress();
+  }
+
+  triggerControllerDLeftPress() {
+    if(!this.moveInChart('left')) super.triggerControllerDLeftPress();
+  }
+
+  triggerControllerDRightPress() {
+    if(!this.moveInChart('right')) super.triggerControllerDRightPress();
   }
 
   /** X cycles the view: skills, powers, feats. */

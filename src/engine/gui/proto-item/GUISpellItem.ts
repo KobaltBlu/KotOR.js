@@ -9,13 +9,15 @@ import { TextureLoader } from "@engine/loaders";
 import { asExtentInt, truncDiv, skillFlowArrowExtentLeft, skillFlowCenteredXFromExtentLeft, skillFlowSlotExtentLeft } from "@engine/gui/GUICoord";
 import {
   ABILITY_LOCKED_ICON_ALPHA,
+  SkillFlowStatus,
   applyAbilityButtonTexture,
+  applySkillFlowStatus,
   enqueueProtoTexture,
   getAbilityArrowTextureName,
   getAbilityBackTextureName,
   showProtoIconAtTextureSize,
 } from "@engine/gui/proto-item/protoItemVisuals";
-import { createGuiSpriteNode } from "@engine/gui/guiSpriteNode";
+import { createGuiSpriteNode, type TintedGUISprite } from "@engine/gui/guiSpriteNode";
 
 const UNKNOWN_SPELLS: number[] = [176, 177, 178, 179, 180, 181, 182];
 
@@ -29,6 +31,14 @@ const UNKNOWN_SPELLS: number[] = [176, 177, 178, 179, 180, 181, 182];
  * @license {@link https://www.gnu.org/licenses/gpl-3.0.txt|GPLv3}
  */
 export class GUISpellItem extends GUIProtoItem {
+
+  private powerSlots: {
+    spell: any;
+    button: GUIButton;
+    iconSprite: TintedGUISprite;
+    arrowButton?: GUIButton;
+    locked: boolean;
+  }[] = [];
 
   constructor(menu: GameMenu, control: GFFStruct, parent: GUIControl = null as any, scale = false){
     super(menu, control, parent, scale);
@@ -57,6 +67,7 @@ export class GUISpellItem extends GUIProtoItem {
   createControl(){
     try{
       super.createControl();
+      this.powerSlots = [];
 
       const iconHeight = Math.max(1, asExtentInt(this.extent.height));
       const arrowHeight = 32;
@@ -86,8 +97,18 @@ export class GUISpellItem extends GUIProtoItem {
         const slotLeft = skillFlowSlotExtentLeft(i, protoWidth, iconW);
         buttonIcon.setExtentLeft(slotLeft);
         buttonIcon.setExtentTop(truncDiv(iconHeight - iconH, 2));
-        buttonIcon.hasBorder = false;
+        // The border only shows on the highlighted power.
+        if(!buttonIcon.border.edge){
+          buttonIcon.border.edge = 'border1d';
+          buttonIcon.border.corner = 'border2d';
+          buttonIcon.initTextures();
+        }
+        if(!(buttonIcon.border.dimension > 0)){
+          buttonIcon.border.dimension = 3;
+        }
+        buttonIcon.hasBorder = true;
         buttonIcon.hasHighlight = false;
+        buttonIcon.disableHighlight();
         buttonIcon.hasText = false;
         buttonIcon.autoCalculatePosition = false;
         this.children.push(buttonIcon);
@@ -101,6 +122,7 @@ export class GUISpellItem extends GUIProtoItem {
 
         enqueueProtoTexture(this as any, backTex, this.chrome.material, (texture) => {
           applyAbilityButtonTexture(buttonIcon, texture, locked);
+          this.refreshSlotVisuals();
         }, 'fillMap');
 
         buttonIcon.addEventListener('click', (e) => {
@@ -129,6 +151,7 @@ export class GUISpellItem extends GUIProtoItem {
 
         _buttonIconWidget.add(iconSprite);
 
+        let arrowButton: GUIButton | undefined;
         if(i > 0){
           const arrowIcon = new GUIButton(this.menu, this.control, this, this.scale);
           arrowIcon.name = 'ARROW';
@@ -146,6 +169,7 @@ export class GUISpellItem extends GUIProtoItem {
           arrowIcon.hasText = false;
           arrowIcon.autoCalculatePosition = false;
           this.children.push(arrowIcon);
+          arrowButton = arrowIcon;
 
           const _arrowIconWidget = arrowIcon.createControl();
           _arrowIconWidget.position.x = skillFlowCenteredXFromExtentLeft(arrowLeft, arrowHeight, protoWidth);
@@ -158,14 +182,44 @@ export class GUISpellItem extends GUIProtoItem {
             applyAbilityButtonTexture(arrowIcon, texture, locked && !isUnknown);
           }, 'fillMap');
         }
+
+        this.powerSlots.push({
+          spell, button: buttonIcon, iconSprite: icon.sprite, arrowButton, locked: locked && !isUnknown,
+        });
       }
 
+      this.refreshSlotVisuals();
       TextureLoader.LoadQueue();
       return this.widget;
     }catch(e){
       console.error(e);
     }
     return this.widget;
+  }
+
+  update(delta: number){
+    super.update(delta);
+    // The pulse of the highlighted slot resets the others' alphas.
+    this.refreshSlotVisuals(true);
+  }
+
+  wantsPulseAnimation(): boolean {
+    return super.wantsPulseAnimation() || this.powerSlots.some((slot) => slot.button?.pulsing);
+  }
+
+  /** Border and dimming of each power; the menu's highlighted one gets the pulsing border. */
+  refreshSlotVisuals(alphasOnly = false){
+    const selected = (this.menu as any)?.selectedPower;
+    for(const slot of this.powerSlots){
+      applySkillFlowStatus({
+        button: slot.button,
+        status: slot.locked ? SkillFlowStatus.Locked : SkillFlowStatus.InGame,
+        selected: !!selected && slot.spell === selected,
+        iconSprite: slot.iconSprite,
+        arrowButton: slot.arrowButton,
+        hasArrow: !!slot.arrowButton,
+      }, { alphasOnly });
+    }
   }
 
 }

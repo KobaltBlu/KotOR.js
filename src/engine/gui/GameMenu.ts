@@ -22,11 +22,14 @@ import { GUIPanelCoordFlags } from "@engine/gui/GUICoord";
 import type { GUIListBox } from "@engine/gui/GUIListBox";
 import type { GUISlider } from "@engine/gui/GUISlider";
 import { GUISliderDirection } from "@core/enums/gui/GUISliderDirection";
+import { Mouse } from "@engine/controls/Mouse";
 import type { PadButton } from "@engine/controls/gamepadGlyphs";
 import {
   pickBackButtonName,
   pickFirstInReadingOrder,
   pickSpatialNeighbor,
+  stepChart,
+  type ChartPlace,
   type PadDirection,
   type PadRect,
 } from "@engine/gui/padNavigation";
@@ -336,10 +339,25 @@ export class GameMenu {
     resolveControl(this.tGuiPanel);
   }
 
+  /** Where the mouse was when the focus last moved. */
+  private focusMouseX: number = NaN;
+  private focusMouseY: number = NaN;
+
+  /** Whether the focused control stays lit though the pointer isn't on it. */
+  isFocusHeld(): boolean {
+    return !!GameState.controls?.controllerHidesCursor || this.isMouseAtRest();
+  }
+
+  /** The focus moved by key and the mouse hasn't since: it doesn't take the highlight back until it does. */
+  isMouseAtRest(): boolean {
+    return !!this.selectedControl &&
+      Mouse.positionWindow.x === this.focusMouseX && Mouse.positionWindow.y === this.focusMouseY;
+  }
+
   /**
    * SetActiveControl — deactivate previous, activate next (hover visual).
    */
-  setActiveControl(control?: GUIControl, _playSound: boolean = true){
+  setActiveControl(control?: GUIControl, playSound: boolean = true){
     if(this.selectedControl === control){
       return;
     }
@@ -353,11 +371,13 @@ export class GameMenu {
 
     this.selectedControl = control;
     this.manager.activeGUIElement = control;
+    this.focusMouseX = Mouse.positionWindow.x;
+    this.focusMouseY = Mouse.positionWindow.y;
 
     if(control){
-      this.setWidgetHoverActive(control, true);
+      this.setWidgetHoverActive(control, true, !playSound);
       if(!control.hover){
-        control.onHoverIn();
+        control.onHoverIn(!playSound);
       }
     }
   }
@@ -539,8 +559,7 @@ export class GameMenu {
 
     if(this.activeControls.length){
       const local = this.tGuiPanel?.getPanelLocalMouse?.();
-      // While the pad drives the cursor, keep the pad-focused control lit.
-      const padFocusHeld = !!GameState.controls?.controllerHidesCursor;
+      const padFocusHeld = this.isFocusHeld();
       for(var i = this.activeControls.length; i--;){
         const control = this.activeControls[i];
         if(padFocusHeld && control === this.selectedControl) continue;
@@ -862,6 +881,37 @@ export class GameMenu {
     return idx >= 0 ? focusables[idx] : undefined;
   }
 
+  /** The menu answers this key itself, so Enter and the arrows must not act as pad buttons on it. */
+  ownsMenuKey(_e: KeyboardEvent): boolean {
+    return false;
+  }
+
+  /** Press a control as a click would, with the sound of a pressed button. */
+  protected pressControl(control: GUIControl | undefined, sound: string = 'gui_click'){
+    if(!control || control.disableSelection) return;
+    GameState.guiAudioEmitter?.playSoundFireAndForget?.(sound);
+    control.click();
+  }
+
+  /**
+   * Move through a feat or power chart shown in `list` and hand the entry
+   * reached to `select`. True when the highlight moved.
+   */
+  protected padNavigateChart(list: GUIListBox | undefined, current: unknown, dir: PadDirection, select: (entry: any) => void): boolean {
+    const rows = (list?.children ?? []).map((row) => (Array.isArray(row.node) ? row.node : []) as unknown[]);
+    if(!list || !rows.length) return false;
+    let at: ChartPlace = { row: rows.findIndex((row) => row.includes(current)), tier: 0 };
+    if(at.row < 0) at = { row: 0, tier: 0 };
+    else at.tier = rows[at.row].indexOf(current);
+    const next = stepChart(rows, at, dir);
+    if(next === at) return false;
+    if(dir === 'left' || dir === 'right') GameState.guiAudioEmitter?.playSoundFireAndForget?.('gui_scroll');
+    // Brings the row into view.
+    list.setSelectedControl(next.row, false);
+    select(rows[next.row][next.tier]);
+    return true;
+  }
+
   setPadFocus(control: GUIControl | undefined){
     if(!control) return;
     this.setActiveControl(control);
@@ -946,12 +996,11 @@ export class GameMenu {
   /** Press the focused control: a list box presses its selected row. */
   activatePadControl(control: GUIControl){
     if(this.isPadListBox(control)){
-      const row = control.selectedItem ?? control.children[Math.max(0, control.selectionIndex)];
-      row?.click();
+      this.pressControl(control.selectedItem ?? control.children[Math.max(0, control.selectionIndex)]);
       return;
     }
     if(this.isPadSlider(control)) return;
-    control.click();
+    this.pressControl(control);
   }
 
   /** Back / close button for B when the menu does not name one. */
@@ -994,15 +1043,15 @@ export class GameMenu {
     if(focus && this.isPadListBox(focus) && this._button_a && this.isPadFocusable(this._button_a)){
       // On a list, A runs the menu's main action on the highlighted row
       // (buy / sell, save / load, take).
-      this._button_a.click();
+      this.pressControl(this._button_a);
     }else if(focus){
       this.activatePadControl(focus);
     }else if(this._button_a){
-      this._button_a.click();
+      this.pressControl(this._button_a);
     }else if(this.manager.activeGUIElement?.menu === this){
       // Only this menu's own control: a hovered button on a menu underneath
       // (New Game behind the options pages) must not be pressed.
-      this.manager.activeGUIElement.click();
+      this.pressControl(this.manager.activeGUIElement as GUIControl);
     }
   }
 
