@@ -25,6 +25,7 @@ import { ObjectDataBuffer } from './ObjectDataBuffer';
 import { RenderGraph, type RenderPassNode } from './RenderGraph';
 import { boundsSortDepth, compareOpaque, compareTransparent, hashString } from './RenderList';
 import { RenderTargets } from './RenderTargets';
+import { SceneCollector } from './SceneCollector';
 import { ShaderLibrary } from './ShaderLibrary';
 import { StaticBundles, type BundleRecorder } from './StaticBundles';
 import { createFrameUniformsLayout } from './standardLayouts';
@@ -701,8 +702,10 @@ export class Renderer {
    * before overlays added later.
    */
   readonly outline: OutlineEffect;
-  private readonly staticLists = new Map<string | number, Mesh[]>();
-  private readonly dynamic: Mesh[] = [];
+  /** This frame's visible meshes, and its lists of static (by bundle group) and dynamic ones. */
+  private readonly collector: SceneCollector;
+  private readonly staticLists: ReadonlyMap<string | number, readonly Mesh[]>;
+  private readonly dynamic: readonly Mesh[];
   private readonly opaque: DrawItem[] = [];
   private readonly transparent: DrawItem[] = [];
   private readonly distortionMasks: DrawItem[] = [];
@@ -806,6 +809,9 @@ export class Renderer {
     this.layouts = new BindGroupLayoutCache(device);
     this.samplers = new SamplerCache(device);
     this.geometries = new GeometryPool(device);
+    this.collector = new SceneCollector(device);
+    this.staticLists = this.collector.staticLists;
+    this.dynamic = this.collector.dynamic;
     this.materials = new MaterialRegistry(device);
     this.objects = new ObjectDataBuffer(device);
     this.lights = new LightBuffer(device);
@@ -958,12 +964,13 @@ export class Renderer {
     this.camera = camera;
     if (this.autoUpdateMatrices && this.visibleMatricesOnly) {
       // Both walks cover the same visible nodes: make one.
-      this.beginCollect();
+      const collector = this.collector;
+      collector.begin();
       // The scene's children (rooms) replay their last walk while unchanged.
       Node.changeEpoch++;
-      scene.updateVisibleMatrixWorldAndVisitChildrenCached(this.collectNode, this.replayNode);
-      if (roots) for (const root of roots) root.updateVisibleMatrixWorldAndVisitSettled(this.collectNode, isMeshNode);
-      this.endCollect();
+      scene.updateVisibleMatrixWorldAndVisitChildrenCached(collector.visit, collector.replay, collector.visitRun);
+      if (roots) for (const root of roots) root.updateVisibleMatrixWorldAndVisitSettled(collector.visit, isMeshNode, false, collector.visitRun);
+      collector.end();
     } else {
       if (this.autoUpdateMatrices) {
         scene.updateMatrixWorld();
@@ -1275,67 +1282,11 @@ export class Renderer {
   // --- frame preparation ---------------------------------------------------
 
   private collect(scene: Node, roots?: readonly Node[]): void {
-    this.beginCollect();
-    scene.traverseVisible(this.collectNode);
-    if (roots) for (const root of roots) root.traverseVisible(this.collectNode);
-    this.endCollect();
-  }
-
-  private beginCollect(): void {
-    for (const list of this.staticLists.values()) list.length = 0;
-    this.lastStaticList = null;
-    this.dynamic.length = 0;
-  }
-
-  private endCollect(): void {
-    for (const [key, list] of this.staticLists) if (list.length === 0) this.staticLists.delete(key);
-  }
-
-  /**
-   * What a cached scene walk keeps for a node: meshes are collected again
-   * (one that moves walks again by itself), other nodes are not drawn. A node
-   * whose world matrix is written by hand flags nothing, so it is walked.
-   */
-  private readonly replayNode = (node: Node): boolean | null => {
-    if (node.matrixWorldAutoUpdate !== true) return null;
-    return (node as Mesh).isMesh === true;
-  };
-
-  /** The static list used last: a room's meshes come in a run. */
-  private lastStaticKey: string | number | null = null;
-  private lastStaticList: Mesh[] | null = null;
-
-  private readonly collectNode = (node: Node): void => {
-    const mesh = node as Mesh;
-    if (!mesh.isMesh || !mesh.material.visible || !this.texturesOnDevice(mesh.material)) return;
-    if (mesh.static && !mesh.skin && !mesh.dangly && !mesh.instances && !mesh.material.transparent) {
-      const key = mesh.bundleGroup;
-      let list = this.lastStaticList;
-      if (list === null || key !== this.lastStaticKey) {
-        list = this.staticLists.get(key) ?? null;
-        if (list === null) this.staticLists.set(key, list = []);
-        this.lastStaticKey = key;
-        this.lastStaticList = list;
-      }
-      list.push(mesh);
-    } else {
-      this.dynamic.push(mesh);
-    }
-  };
-
-  /**
-   * False for a material still holding textures from another device (one
-   * lost and replaced): it is skipped until its owner rebuilds it, rather
-   * than failing validation every frame.
-   */
-  private texturesOnDevice(material: Material): boolean {
-    if (material.texturesDevice === this.device && material.texturesDeviceVersion === material.textureVersion) return true;
-    for (const { texture } of material.textures.values()) {
-      if (texture.device !== this.device) return false;
-    }
-    material.texturesDevice = this.device;
-    material.texturesDeviceVersion = material.textureVersion;
-    return true;
+    const collector = this.collector;
+    collector.begin();
+    scene.traverseVisible(collector.visit);
+    if (roots) for (const root of roots) root.traverseVisible(collector.visit);
+    collector.end();
   }
 
   private prepareObjects(camera: GPUCamera): void {

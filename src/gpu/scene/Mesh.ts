@@ -21,17 +21,10 @@ export class Mesh extends Node {
   private _topology: MeshTopology = 'triangle-list';
   private _overlay = false;
   private _staticVersion = 0;
-  /**
-   * Static meshes with the same bundle group are recorded into one render
-   * bundle (e.g. one per VIS room). Only used when `static` is true.
-   */
-  bundleGroup: string | number = 'default';
-  /** Skinned on the GPU each frame when set (dynamic meshes only). */
-  skin: Skin | null = null;
-  /** Spring/wind simulated on the GPU each frame when set (dynamic meshes only). */
-  dangly: Dangly | null = null;
-  /** Drawn once per instance when set (dynamic, never bundled, culled per mesh, no shadows). */
-  instances: Instances | null = null;
+  private _bundleGroup: string | number = 'default';
+  private _skin: Skin | null = null;
+  private _dangly: Dangly | null = null;
+  private _instances: Instances | null = null;
   /** Indices into the renderer's LightBuffer lighting this mesh this frame (up to three). */
   lights: number[] | null = null;
   /** Draw into the frame's shadow maps (opaque, non-additive materials only). */
@@ -77,6 +70,7 @@ export class Mesh extends Node {
     if (value === this._material) return;
     this._material = value;
     if (this.bundled) Mesh.bundledChanges++;
+    if (this.collected) Node.collectChanges++;
   }
 
   get topology(): MeshTopology { return this._topology; }
@@ -104,6 +98,41 @@ export class Mesh extends Node {
     if (value === this._staticVersion) return;
     this._staticVersion = value;
     if (this.bundled) Mesh.bundledChanges++;
+  }
+
+  /**
+   * Static meshes with the same bundle group are recorded into one render
+   * bundle (e.g. one per VIS room). Only used when `static` is true.
+   */
+  get bundleGroup(): string | number { return this._bundleGroup; }
+  set bundleGroup(value: string | number) {
+    if (value === this._bundleGroup) return;
+    this._bundleGroup = value;
+    if (this.collected) Node.collectChanges++;
+  }
+
+  /** Skinned on the GPU each frame when set (dynamic meshes only). */
+  get skin(): Skin | null { return this._skin; }
+  set skin(value: Skin | null) {
+    if (value === this._skin) return;
+    this._skin = value;
+    if (this.collected) Node.collectChanges++;
+  }
+
+  /** Spring/wind simulated on the GPU each frame when set (dynamic meshes only). */
+  get dangly(): Dangly | null { return this._dangly; }
+  set dangly(value: Dangly | null) {
+    if (value === this._dangly) return;
+    this._dangly = value;
+    if (this.collected) Node.collectChanges++;
+  }
+
+  /** Drawn once per instance when set (dynamic, never bundled, culled per mesh, no shadows). */
+  get instances(): Instances | null { return this._instances; }
+  set instances(value: Instances | null) {
+    if (value === this._instances) return;
+    this._instances = value;
+    if (this.collected) Node.collectChanges++;
   }
 
   /** First index (indexed) or vertex drawn: `drawRange` when set, else the geometry's. */

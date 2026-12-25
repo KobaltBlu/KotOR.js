@@ -41,7 +41,12 @@ export class Material {
   /** WGSL `override` constants: specialise without changing interfaces. */
   constants: Record<string, number | boolean> = {};
 
-  transparent = false;
+  private _transparent = false;
+  private _visible = true;
+  /** On a mesh a collector sorted once (set by SceneCollector): what it was sorted by is counted below. */
+  collected = false;
+  /** Bumped when a collected material is shown, hidden, made (non-)transparent or given a texture of another device. */
+  static collectChanges = 0;
   blending: MaterialBlending = 'normal';
   depthTest = true;
   depthWrite = true;
@@ -50,7 +55,6 @@ export class Material {
   side: MaterialSide = 'front';
   /** Discard fragments with alpha below this (0 disables). */
   alphaTest = 0;
-  visible = true;
   /**
    * Transparent materials that sample the opaque scene's depth (frame group
    * binding 7, e.g. soft particles). The renderer then copies depth between
@@ -101,6 +105,20 @@ export class Material {
   /** Bumped by markStateChanged(); the renderer re-resolves the pipeline. */
   stateVersion = 0;
 
+  get transparent(): boolean { return this._transparent; }
+  set transparent(value: boolean) {
+    if (value === this._transparent) return;
+    this._transparent = value;
+    if (this.collected) Material.collectChanges++;
+  }
+
+  get visible(): boolean { return this._visible; }
+  set visible(value: boolean) {
+    if (value === this._visible) return;
+    this._visible = value;
+    if (this.collected) Material.collectChanges++;
+  }
+
   setTexture(slot: string, texture: MaterialTexture | null): this {
     if (texture) this.textures.set(slot, texture);
     else this.textures.delete(slot);
@@ -112,6 +130,12 @@ export class Material {
   markTexturesChanged(): void {
     this.textureVersion++;
     if (this.bundled) Material.bundledChanges++;
+    // Flipping through frames of an animation leaves it on its device.
+    if (this.collected) {
+      for (const { texture } of this.textures.values()) {
+        if (texture.device !== this.texturesDevice) { Material.collectChanges++; break; }
+      }
+    }
   }
 
   markDataChanged(): void {

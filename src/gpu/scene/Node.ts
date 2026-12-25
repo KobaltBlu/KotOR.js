@@ -17,6 +17,13 @@ type Listener = (event: NodeEvent) => void;
 
 let _nodeId = 0;
 
+/** The nodes of an unchanged subtree a walk replays: the same object until it is walked again. */
+export interface WalkRun {
+  readonly nodes: Node[];
+  /** What whoever takes whole runs made of these nodes (kept by SceneCollector). */
+  collected: object | null;
+}
+
 /**
  * Scene graph node for the WebGPU renderer. Field names and matrix semantics
  * match three's Object3D (r186), including the manual dirty-flag flow
@@ -81,7 +88,7 @@ export class Node {
    * flagged): what a cached walk of a subtree checks before replaying.
    */
   private _changedIn = -1;
-  private _visitCache: { epoch: number; nodes: Node[] } | null = null;
+  private _visitCache: (WalkRun & { epoch: number }) | null = null;
   /** The epoch updateVisibleMatrixWorldAndVisitCached last walked this node in. */
   private _visitedIn = -1;
   /** Bumped when this node or anything under it is shown, hidden, added or removed. */
@@ -89,7 +96,7 @@ export class Node {
   /** Every node of this subtree, parents first, as of a shape version (null: it can't be walked flat). */
   private _flat: { shape: number; nodes: Node[] | null } | null = null;
   /** This subtree's visible nodes a caller keeps, as of a shape version. */
-  private _kept: { shape: number; keep: (node: Node) => boolean; nodes: Node[] } | null = null;
+  private _kept: (WalkRun & { shape: number; keep: (node: Node) => boolean }) | null = null;
   /** Epoch of {@link settleMatrixWorld}: world matrices are current unless something changed in it or later. */
   private _settledIn = -1;
   /**
@@ -108,8 +115,11 @@ export class Node {
   receiveShadow = false;
   frustumCulled = true;
   renderOrder = 0;
-  /** Static nodes may be recorded into render bundles; mark them dirty when they change. */
-  static = false;
+  private _static = false;
+  /** In a run of nodes a collector sorted once (set by SceneCollector): what it was sorted by is counted below. */
+  collected = false;
+  /** Bumped when a collected mesh changes in a way that sorts it differently. */
+  static collectChanges = 0;
   userData: Record<string, any> = {};
 
   private _listeners: Map<string, Listener[]> | undefined;
@@ -214,6 +224,14 @@ export class Node {
     this._visible = value;
     this.markChanged();
     this.markShapeChanged();
+  }
+
+  /** Static nodes may be recorded into render bundles; mark them dirty when they change. */
+  get static(): boolean { return this._static; }
+  set static(value: boolean) {
+    if (value === this._static) return;
+    this._static = value;
+    if (this.collected) Node.collectChanges++;
   }
 
   /** Whether updates keep the local matrix to position, quaternion and scale. Turned on, it catches up with them. */
@@ -501,9 +519,10 @@ export class Node {
   /**
    * updateVisibleMatrixWorldAndVisit that passes `visit` only the nodes
    * `keep` keeps, and doesn't walk a subtree {@link settleMatrixWorld} made
-   * current when nothing in it changed since: its kept nodes are replayed.
+   * current when nothing in it changed since: its kept nodes are replayed,
+   * all at once through `visitRun` when given.
    */
-  updateVisibleMatrixWorldAndVisitSettled(visit: (node: Node) => void, keep: (node: Node) => boolean, force?: boolean): void {
+  updateVisibleMatrixWorldAndVisitSettled(visit: (node: Node) => void, keep: (node: Node) => boolean, force?: boolean, visitRun?: (run: WalkRun) => void): void {
     if (this._visible === false) return;
     if (this._matrixAutoUpdate) this.autoUpdateMatrix();
     if (this.worldStale(force)) {
@@ -516,15 +535,16 @@ export class Node {
       if (kept === null || kept.shape !== this._shapeVersion || kept.keep !== keep) {
         const nodes: Node[] = [];
         this.traverseVisible((node) => { if (keep(node)) nodes.push(node); });
-        kept = this._kept = { shape: this._shapeVersion, keep, nodes };
+        kept = this._kept = { shape: this._shapeVersion, keep, nodes, collected: null };
       }
+      if (visitRun !== undefined) { visitRun(kept); return; }
       const nodes = kept.nodes;
       for (let i = 0, l = nodes.length; i < l; i++) visit(nodes[i]);
       return;
     }
     if (keep(this)) visit(this);
     const children = this.children;
-    for (let i = 0, l = children.length; i < l; i++) children[i].updateVisibleMatrixWorldAndVisitSettled(visit, keep, force);
+    for (let i = 0, l = children.length; i < l; i++) children[i].updateVisibleMatrixWorldAndVisitSettled(visit, keep, force, visitRun);
     // Moved as a whole: the visible nodes have caught up, and replay next time.
     if (settled) this._walkedVersion = this.worldVersion;
   }
@@ -572,13 +592,15 @@ export class Node {
    * says per visited node whether a replay passes it again (true), may skip
    * it (false), or must walk to visit it (null: the subtree is not cached). A write to a node's position, quaternion or scale, or its
    * updateMatrix or matrixWorldNeedsUpdate, walks it again; one to `matrix` or
-   * `pivot` by hand needs matrixWorldNeedsUpdate set.
+   * `pivot` by hand needs matrixWorldNeedsUpdate set. `visitRun`, when given,
+   * gets a replayed walk's nodes all at once instead of `visit` one by one.
    */
-  updateVisibleMatrixWorldAndVisitCached(visit: (node: Node) => void, replay: (node: Node) => boolean | null): void {
+  updateVisibleMatrixWorldAndVisitCached(visit: (node: Node) => void, replay: (node: Node) => boolean | null, visitRun?: (run: WalkRun) => void): void {
     if (this._visible === false) return;
     if (this._matrixAutoUpdate) this.autoUpdateMatrix();
     const cache = this._visitCache;
     if (cache !== null && this._changedIn < cache.epoch && !this.worldStale(undefined)) {
+      if (visitRun !== undefined) { visitRun(cache); return; }
       const nodes = cache.nodes;
       for (let i = 0, l = nodes.length; i < l; i++) visit(nodes[i]);
       return;
@@ -592,7 +614,7 @@ export class Node {
       if (stale) this.composeWorld();
       visit(this);
       const children = this.children;
-      for (let i = 0, l = children.length; i < l; i++) children[i].updateVisibleMatrixWorldAndVisitCached(visit, replay);
+      for (let i = 0, l = children.length; i < l; i++) children[i].updateVisibleMatrixWorldAndVisitCached(visit, replay, visitRun);
       return;
     }
     const kept: Node[] = [];
@@ -606,7 +628,7 @@ export class Node {
     });
     // Valid while nothing is stamped with this epoch or later: a change made
     // during this walk (a first compose) or after it walks again next time.
-    this._visitCache = cacheable ? { epoch, nodes: kept } : null;
+    this._visitCache = cacheable ? { epoch, nodes: kept, collected: null } : null;
   }
 
   /**
@@ -614,13 +636,13 @@ export class Node {
    * through {@link updateVisibleMatrixWorldAndVisitCached}: a scene whose
    * children are its rooms.
    */
-  updateVisibleMatrixWorldAndVisitChildrenCached(visit: (node: Node) => void, replay: (node: Node) => boolean | null): void {
+  updateVisibleMatrixWorldAndVisitChildrenCached(visit: (node: Node) => void, replay: (node: Node) => boolean | null, visitRun?: (run: WalkRun) => void): void {
     if (this._visible === false) return;
     if (this._matrixAutoUpdate) this.autoUpdateMatrix();
     if (this.worldStale(undefined)) this.composeWorld();
     visit(this);
     const children = this.children;
-    for (let i = 0, l = children.length; i < l; i++) children[i].updateVisibleMatrixWorldAndVisitCached(visit, replay);
+    for (let i = 0, l = children.length; i < l; i++) children[i].updateVisibleMatrixWorldAndVisitCached(visit, replay, visitRun);
   }
 
   updateWorldMatrix(updateParents?: boolean, updateChildren?: boolean, force = false): void {
