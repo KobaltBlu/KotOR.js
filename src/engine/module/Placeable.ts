@@ -1257,11 +1257,14 @@ export class Placeable extends GameObject {
   }
 
   /**
-   * Transfer droppable inventory/equipment (and gold) from a creature or placeable.
+   * Transfer inventory (and a creature's equipment and gold) from a creature or
+   * placeable. Only creatures hold back undroppable items: a destroyed container
+   * passes on everything it held.
    */
   acquireItemsFromObject(source: GameObject, droppableOnly: boolean = true){
     if(!source) return 0;
     let transferred = 0;
+    if(!isCreature(source)) droppableOnly = false;
 
     if(isCreature(source)){
       const creature = source as Creature;

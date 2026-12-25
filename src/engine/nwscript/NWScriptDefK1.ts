@@ -5963,10 +5963,13 @@ NWScriptDefK1.Actions = {
     type: NWScriptDataType.VOID,
     args: [NWScriptDataType.OBJECT, NWScriptDataType.INTEGER],
     action: function(this: NWScriptInstance, args: [Creature, number]){
-      args[0].addXP(args[1], ExperienceType.PLOT);
-      if(isCreature(args[0]) && args[0].isPartyMember()){
-        GameState.StatusSummaryManager?.UpdateStatus(StatusUpdate.XP, args[1] | 0);
+      const amount = args[1] | 0;
+      if(!isCreature(args[0]) || amount <= 0) return;
+      if(args[0].isPartyMember()){
+        GameState.StatusSummaryManager?.UpdateStatus(StatusUpdate.XP, amount);
       }
+      // Whoever is named, the whole party earns it.
+      GameState.PartyManager.GiveXP(amount);
     }
   },
   394:{

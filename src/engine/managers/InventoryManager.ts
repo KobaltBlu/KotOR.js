@@ -10,7 +10,13 @@ import { notifyModuleItemAcquired } from "@engine/actions/itemTransfer";
 import { GameState } from "@engine/runtime/GameState";
 import { BaseItemType } from "@core/enums/combat/BaseItemType";
 import { UIIconTimerType } from "@engine/enums/engine/UIIconTimerType";
+import { GameEngineType } from "@core/enums/engine/GameEngineType";
 // import { PartyManager } from "@engine/managers/PartyManager";
+
+/** "Acquired <CUSTOM0> Components." / "Acquired <CUSTOM0> Chemicals." */
+const TLK_ACQUIRED_COMPONENTS = 128117;
+const TLK_ACQUIRED_CHEMICALS = 128118;
+const MAX_CRAFTING_MATERIAL = 999999999;
 
 /**
  * InventoryManager class.
@@ -125,6 +131,29 @@ export class InventoryManager {
     }
   }
 
+  /**
+   * TSL counts chemicals and components on the party instead of carrying them
+   * as items. Returns true when the item was one and has been counted.
+   */
+  static stockCraftingMaterial(item: Item, limitOne = false): boolean {
+    if(GameState.GameKey != GameEngineType.TSL) return false;
+    const baseItemId = item.getBaseItemId();
+    const isChemical = baseItemId == BaseItemType.TSL_CHEMICALS;
+    if(!isChemical && baseItemId != BaseItemType.TSL_COMPONENTS) return false;
+
+    const counter = isChemical ? 'ChemicalCount' : 'ComponentCount';
+    const held = GameState.PartyManager[counter] | 0;
+    const amount = limitOne ? 1 : item.getStackSize();
+    const total = Math.min(held + amount, MAX_CRAFTING_MATERIAL);
+    GameState.PartyManager[counter] = total;
+    if(total != held){
+      GameState.FeedbackMessageManager.AddStrRef(
+        isChemical ? TLK_ACQUIRED_CHEMICALS : TLK_ACQUIRED_COMPONENTS, [String(total - held)]
+      );
+    }
+    return true;
+  }
+
   static addItem(template: GFFObject|Item = new GFFObject(), limitOne = false): Item {
 
     let item: Item;
@@ -142,6 +171,9 @@ export class InventoryManager {
     // CreatureAcquireItem / SellItem clear Infinite (bit 2) on
     // copies that enter creature inventory — Infinite is store-stock only.
     item.setInfinite(0);
+    if(InventoryManager.stockCraftingMaterial(item, limitOne)){
+      return undefined;
+    }
     if(item.getBaseItemId() == BaseItemType.CREDITS){
       GameState.PartyManager.AddGold(item.getStackSize());
       GameState.UINotificationManager.EnableUINotificationIconType(UIIconTimerType.CREDITS_RECEIVED);

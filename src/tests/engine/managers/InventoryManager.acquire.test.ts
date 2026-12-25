@@ -4,7 +4,7 @@
  * Items the party acquires are flagged new (the stack they merge into too);
  * items merely returned to the inventory (unequip, store, load) are not.
  */
-import { beforeEach, describe, expect, it, jest } from "@jest/globals";
+import { afterEach, beforeEach, describe, expect, it, jest } from "@jest/globals";
 
 class FakeItem {
   newItem = 0;
@@ -100,5 +100,58 @@ describe("container loot wiring", () => {
     const body = src.match(/\n {2}retrieveInventory\(\)\{[\s\S]*?\n {2}\}/)?.[0] ?? "";
     expect(body).toMatch(/InventoryManager\.acquireItems\(this\.inventory, this\)/);
     expect(body).not.toMatch(/for\(let i = 0; i < stackSize/);
+  });
+});
+
+describe("crafting materials", () => {
+  const { GameState } = require("@engine/runtime/GameState");
+  const { GameEngineType } = require("@core/enums/engine/GameEngineType");
+  const { BaseItemType } = require("@core/enums/combat/BaseItemType");
+  const AddStrRef = jest.fn();
+  const material = (base: number, stack: number) =>
+    Object.assign(new FakeItem("material"), { stack, getBaseItemId: () => base });
+
+  beforeEach(() => {
+    InventoryManager.inventory = [];
+    AddStrRef.mockClear();
+    GameState.GameKey = GameEngineType.TSL;
+    GameState.FeedbackMessageManager = { AddStrRef };
+    GameState.PartyManager.ChemicalCount = 31;
+    GameState.PartyManager.ComponentCount = 97;
+  });
+  afterEach(() => {
+    delete GameState.GameKey;
+    delete GameState.FeedbackMessageManager;
+  });
+
+  it("TSL adds looted chemicals and components to the party's counts, not its items", () => {
+    InventoryManager.acquireItems([material(BaseItemType.TSL_CHEMICALS, 10), material(BaseItemType.TSL_COMPONENTS, 2)] as any);
+    expect(GameState.PartyManager.ChemicalCount).toBe(41);
+    expect(GameState.PartyManager.ComponentCount).toBe(99);
+    expect(InventoryManager.inventory).toEqual([]);
+    expect(AddStrRef.mock.calls).toEqual(expect.arrayContaining([[128118, ["10"]], [128117, ["2"]]]));
+    expect(AddStrRef).toHaveBeenCalledTimes(2);
+  });
+
+  it("counts one when only one of the stack is taken", () => {
+    InventoryManager.addItem(material(BaseItemType.TSL_CHEMICALS, 10) as any, true);
+    expect(GameState.PartyManager.ChemicalCount).toBe(32);
+  });
+
+  it("stops at the most the party can hold and says nothing once full", () => {
+    GameState.PartyManager.ComponentCount = 999999998;
+    InventoryManager.addItem(material(BaseItemType.TSL_COMPONENTS, 5) as any);
+    expect(GameState.PartyManager.ComponentCount).toBe(999999999);
+    expect(AddStrRef).toHaveBeenCalledWith(128117, ["1"]);
+    AddStrRef.mockClear();
+    InventoryManager.addItem(material(BaseItemType.TSL_COMPONENTS, 5) as any);
+    expect(AddStrRef).not.toHaveBeenCalled();
+  });
+
+  it("K1 has no such counts and keeps the item", () => {
+    GameState.GameKey = GameEngineType.KOTOR;
+    InventoryManager.addItem(material(BaseItemType.TSL_CHEMICALS, 10) as any);
+    expect(GameState.PartyManager.ChemicalCount).toBe(31);
+    expect(InventoryManager.inventory).toHaveLength(1);
   });
 });
