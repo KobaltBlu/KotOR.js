@@ -17,10 +17,6 @@ export type HandEquipPlan = {
   clearOffHand: boolean;
 };
 
-export function isHandSlot(slot: number): boolean {
-  return slot === ModuleCreatureArmorSlot.RIGHTHAND || slot === ModuleCreatureArmorSlot.LEFTHAND;
-}
-
 /** Needs both hands: double-bladed and two-handed melee weapons, rifles and heavy weapons. */
 export function isTwoHandedWeapon(item: Item): boolean {
   const wield = item.getWeaponWield();
