@@ -89,6 +89,9 @@ export class MenuCharacter extends K1_MenuCharacter {
     await super.menuControlInitializer(true);
     if(skipInit) return;
     return new Promise<void>((resolve, reject) => {
+      this.SLD_ALIGN?.setVertical();
+      if(this.SLD_ALIGN) this.SLD_ALIGN.disableSelection = true;
+
       this.BTN_EXIT.addEventListener('click', (e) => {
         e.stopPropagation();
         this.close();

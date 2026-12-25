@@ -172,6 +172,8 @@ export class CreatureSerializer implements GameObjectSerializer<Creature, GFFObj
       (target as any)._pendingSavedMaxHitPoints = readShort(root, 'MaxHitPoints');
     }
     if (root.hasField('BonusForcePoints')) target.bonusForcePoints = readInt(root, 'BonusForcePoints');
+    if (root.hasField('AssignedPup')) target.assignedPuppetId = readInt(root, 'AssignedPup');
+    if (root.hasField('ForceAlwaysUpdate')) target.forceAlwaysUpdate = readBoolByte(root, 'ForceAlwaysUpdate');
     if (!root.hasField('CurrentForce')) target.currentForce = target.forcePoints | 0;
 
     if (root.hasField('Min1HP')) target.min1HP = readBoolByte(root, 'Min1HP');
@@ -454,6 +456,8 @@ export class CreatureSerializer implements GameObjectSerializer<Creature, GFFObj
     addByte(gff.RootNode, 'NaturalAC', source.naturalAC);
     if (context?.gameKey === 'k2') {
       addInt(gff.RootNode, 'BonusForcePoints', source.bonusForcePoints | 0);
+      addInt(gff.RootNode, 'AssignedPup', source.assignedPuppetId ?? -1);
+      addByte(gff.RootNode, 'ForceAlwaysUpdate', source.forceAlwaysUpdate ? 1 : 0);
       addByte(gff.RootNode, 'NoPermDeath', source.noPermDeath);
       addByte(gff.RootNode, 'MultiplierSet', source.multiplierSet | 0);
       addByte(gff.RootNode, 'PCLevelAtSpawn', source.pcLevelAtSpawn | 0);

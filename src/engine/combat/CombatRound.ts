@@ -37,6 +37,8 @@ import {
 import { hasVisualLos } from "@engine/pathfinding/visualLos";
 import { GameState } from "@engine/runtime/GameState";
 import { getAttackEffectBonus } from "@engine/effects/effectBonuses";
+import { getSlotAttackType } from "@engine/items/equippedItemEffects";
+import { createWeaponOnHitEffects } from "@engine/combat/weaponOnHitEffects";
 import { AutoPauseState } from "@engine/enums/engine/AutoPauseState";
 import { GFFField } from "@core/resource/GFFField";
 import { GFFDataType } from "@core/enums/resource/GFFDataType";
@@ -2105,7 +2107,10 @@ export class CombatRound {
     }
 
     // EffectAttackIncrease / EffectAttackDecrease
-    modifier += getAttackEffectBonus(creature);
+    modifier += getAttackEffectBonus(creature, {
+      attackType: CombatRound.getWeaponAttackType(weapon, weaponSlot),
+      versus: target,
+    });
 
     return modifier;
   }
@@ -2602,6 +2607,12 @@ export class CombatRound {
     return Math.min(100, Math.max(0, percent));
   }
 
+  /** WEAPON_ATTACK_TYPE of an attack, which decides whose weapon bonuses count for it. */
+  static getWeaponAttackType(weapon: Item | undefined, weaponSlot: ModuleCreatureArmorSlot): number {
+    if(!weapon) return 7;
+    return getSlotAttackType(weaponSlot) || 1;
+  }
+
   /**
    * Resolve a weapon attack roll and its damage.
    * @param swingIndex - ResolveMeleeAttack loop index (for impact timing / OH gate)
@@ -2625,7 +2636,7 @@ export class CombatRound {
     attack.rangedAttack = !!(weapon?.isRangedWeapon());
     attack.sneakAttack = false;
     attack.coupDeGrace = false;
-    attack.weaponAttackType = weaponSlot == ModuleCreatureArmorSlot.LEFTHAND ? 2 : 1;
+    attack.weaponAttackType = CombatRound.getWeaponAttackType(weapon, weaponSlot);
 
     // ResolveAttackRoll / ResolveDamage when resultsCalculated:
     // stamp designer result + SetBaseDamage/SetDamage(scripted); skip dice and on-hit.
@@ -2678,7 +2689,7 @@ export class CombatRound {
       attack.attackResult = AttackResult.AUTOMATIC_HIT;
       attack.calculateDamage(creature, false, combatAction.feat);
       this.logAttackResult(creature, weapon, combatAction, false, false);
-      this.queueFeatSpecialAttackOnHit(creature, combatAction, attack, swingIndex);
+      this.queueOnHitEffects(creature, combatAction, attack, swingIndex);
       this.currentAttack++;
       return;
     }
@@ -2730,22 +2741,23 @@ export class CombatRound {
     }
 
     this.logAttackResult(creature, weapon, combatAction, isCritical, hasAssuredHit);
-    this.queueFeatSpecialAttackOnHit(creature, combatAction, attack, swingIndex);
+    this.queueOnHitEffects(creature, combatAction, attack, swingIndex);
     this.currentAttack++;
   }
 
   /**
    * ResolveMeleeSpecialAttack / ResolveRangedSpecialAttack
-   * on first swing only: queue Crit Strike / Sniper SETSTATE stun when the attack hits.
+   * when the attack hits: queue what the weapon does on a hit and, on the first
+   * swing, the Crit Strike / Sniper SETSTATE stun.
    * (AC penalties are applied earlier via TalentFeat.impactCaster.)
    */
-  queueFeatSpecialAttackOnHit(
+  queueOnHitEffects(
     creature: Creature,
     combatAction: CombatRoundAction,
     attack: CombatAttackData,
     swingIndex: number
   ){
-    if(swingIndex !== 0 || !combatAction?.feat || !attack) return;
+    if(!attack) return;
     const result = attack.attackResult;
     if(
       result !== AttackResult.HIT_SUCCESSFUL &&
@@ -2754,6 +2766,12 @@ export class CombatRound {
     ){
       return;
     }
+    if(isCreature(combatAction?.target)){
+      attack.pendingOnHitEffects.push(
+        ...createWeaponOnHitEffects(creature, combatAction.target, attack.attackWeapon ?? creature.equipment?.ARMS)
+      );
+    }
+    if(swingIndex !== 0 || !combatAction?.feat) return;
     const onHit = combatAction.feat.impactTarget?.(creature, combatAction.target);
     if(onHit){
       attack.pendingOnHitEffects.push(onHit);

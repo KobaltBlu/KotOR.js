@@ -30,6 +30,7 @@ import { ItemPropertySerializer } from "@engine/module/serialization/ItemPropert
 import { ItemInstanceOverlay } from "@engine/module/serialization/ItemInstanceOverlay";
 import { GameEngineType } from "@core/enums/engine/GameEngineType";
 import { ActionParameterType, ActionType, GameEffectDurationType, ModuleCreatureAnimState, SkillType } from "@core/enums";
+import { createEquippedItemEffects } from "@engine/items/equippedItemEffects";
 import { CombatActionType } from "@core/enums/combat/CombatActionType";
 import { CombatRoundAction, SpellCastInstance } from "@engine/combat";
 import { castAmmunitionProjectile } from "@engine/combat/CombatProjectile";
@@ -959,15 +960,17 @@ export class Item extends GameObject {
   }
 
   /**
-   * GetCost — plot items are worthless; otherwise
-   * floor(Cost * baseitems.itemmultiplier), with results under 2 treated as 1.
+   * What the item is worth: plot items nothing, anything else its AddCost
+   * times the cost multiplier of its base item (1 unless a script changed it),
+   * and never less than 1. The template's own Cost field and the
+   * itemmultiplier column are not used by either game.
    */
   getGoldPieceValue(): number {
     if(this.plot){
       return 0;
     }
-    const multiplier = this.baseItem?.itemMultiplier ?? 1;
-    const value = Math.floor((this.cost | 0) * multiplier);
+    const multiplier = this.baseItem?.costMultiplier ?? 1;
+    const value = Math.trunc((this.addCost | 0) * multiplier);
     return value < 2 ? 1 : value;
   }
 
@@ -1079,15 +1082,9 @@ export class Item extends GameObject {
     return 0;
   }
 
+  /** To-hit bonus the holder's weapon feats give with this item. Its own properties work as effects on the wearer. */
   getAttackBonus(): number {
     let bonus = 0;
-    for(let i = 0, len = this.properties.length; i < len; i++){
-      let property = this.properties[i];
-      if(property.isUseable() && property.is(ModuleItemProperty.AttackBonus)){
-        bonus += property.getValue();
-        break;
-      }
-    }
 
     if(isCreature(this.possessor)){
       switch(this.getWeaponWield()){
@@ -1150,36 +1147,6 @@ export class Item extends GameObject {
       let property = this.properties[i];
       if(property.isUseable() && property.is(ModuleItemProperty.Monster_Damage)){
         return property.getValue();
-      }
-    }
-    return 0;
-  }
-
-  hasDamageBonus(): boolean {
-    for(let i = 0, len = this.properties.length; i < len; i++){
-      let property = this.properties[i];
-      if(property.isUseable() && property.is(ModuleItemProperty.Damage)){
-        return true;
-      }
-    }
-    return false;
-  }
-
-  getDamageBonus(): number {
-    for(let i = 0, len = this.properties.length; i < len; i++){
-      let property = this.properties[i];
-      if(property.isUseable() && property.is(ModuleItemProperty.Damage)){
-        return property.getValue();
-      }
-    }
-    return 0;
-  }
-
-  getDamageBonusType(): number {
-    for(let i = 0, len = this.properties.length; i < len; i++){
-      let property = this.properties[i];
-      if(property.isUseable() && property.is(ModuleItemProperty.Damage)){
-        return property.getSubType()?.id || 0;
       }
     }
     return 0;
@@ -1789,7 +1756,7 @@ export class Item extends GameObject {
    * one item splits off and that copy is what gets equipped, so every equipped
    * item is its own object. Returns the item that was equipped.
    */
-  onEquip(oCreature: Creature): Item {
+  onEquip(oCreature: Creature, slot = 0): Item {
     console.log('Item.onEquip', oCreature, this);
     let equipped: Item = this;
     if((this.getStackSize?.() ?? 1) > 1){
@@ -1800,17 +1767,20 @@ export class Item extends GameObject {
     }else{
       oCreature.removeItem(this, 1);
     }
-    equipped.applyEquippedEffects(oCreature);
+    equipped.applyEquippedEffects(oCreature, slot);
     equipped.setPossessor(oCreature);
     return equipped;
   }
 
   /**
-   * Effects this item puts on whoever wears it (a disguise). They last while
-   * it is equipped and belong to the item, so taking it off removes them. A
-   * save drops them on load and the worn item puts them back.
+   * Effects this item puts on whoever wears it in `slot`. They last while it
+   * is equipped and belong to the item, so taking it off removes them. A save
+   * drops them on load and the worn item puts them back.
    */
-  applyEquippedEffects(oCreature: Creature){
+  applyEquippedEffects(oCreature: Creature, slot = 0){
+    for(const effect of createEquippedItemEffects(this, slot)){
+      oCreature.addEffect(effect, GameEffectDurationType.EQUIPPED);
+    }
     if(!this.isDisguise()) return;
     oCreature.removeEffectsByType( GameEffectType.EffectDisguise ); //EFFECT_DISGUISE
     let eDisguise = new EffectDisguise();

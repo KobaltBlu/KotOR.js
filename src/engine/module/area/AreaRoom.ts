@@ -108,6 +108,8 @@ export class AreaRoom {
   envAudio: number = 0;
   /** ARE Rooms.DisableWeather — suppress weather FX in this room. */
   disableWeather: boolean = false;
+  /** ARE Rooms.ForceRating (TSL): how strongly the Force runs in this room, a percentage. */
+  forceRating: number = 0;
   /** scriptloopNN clip PlayRoomAnimation last started (loops forever), or '' for none. */
   scriptAnimation = '';
   roomName: string;

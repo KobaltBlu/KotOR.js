@@ -19,22 +19,23 @@ export enum DiffSettingsOption {
   MinHP1 = 5,
 }
 
-/** DiffSettings data columns → currentDifficulty index (skips `name`). */
-const DIFF_SETTINGS_COLS = ['dmeasy', 'easy', 'normal', 'hardcore', 'dmplayers'] as const;
+/**
+ * The diffsettings.2da column both games play by. The difficulty the player
+ * picks in the options only scales damage to the party (difficultyopt.2da);
+ * it never picks another column here.
+ */
+const DIFF_SETTINGS_COLUMN = 'normal';
 
 /**
- * Get the difficulty option value for the given option and difficulty.
+ * Get a diffsettings.2da option.
  * @param option The option to get the value for.
- * @param difficulty The difficulty to get the value for.
- * @returns The difficulty option value.
+ * @returns The option value.
  */
 export function getDifficultyOption(option: DiffSettingsOption): number {
   const table = GameState.TwoDAManager?.datatables?.get('diffsettings');
-  const difficulty = GameState.SWRuleSet?.currentDifficulty ?? 1;
-  const col = DIFF_SETTINGS_COLS[difficulty] ?? DIFF_SETTINGS_COLS[1];
   const row = table?.rows?.[option];
   if(!row) return 0;
-  const raw = row[col];
+  const raw = row[DIFF_SETTINGS_COLUMN];
   if(raw == null || String(raw) === '****') return 0;
   const n = parseInt(String(raw), 10);
   return Number.isFinite(n) ? n : 0;

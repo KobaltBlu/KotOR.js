@@ -18,7 +18,7 @@ export class EffectRegenerate extends GameEffect {
     this.type = GameEffectType.EffectRegenerate;
 
     //intList[0] : nAmount
-    //intList[1] : fIntervalSeconds
+    //intList[1] : interval in milliseconds
     //intList[2] : nLastDayApplied
     //intList[3] : nLastTimeApplied
     //intList[4] : nItemPropsDef index
@@ -39,7 +39,7 @@ export class EffectRegenerate extends GameEffect {
     super.update(delta);
 
     const milliseconds_elapsed = GameState.module.timeManager.getMilisecondsElapsed(this.getInt(2), this.getInt(3));
-    if(milliseconds_elapsed >= this.getInt(1) * 1000){
+    if(milliseconds_elapsed >= this.getInt(1)){
 
       //tick regen
       if(this.getInt(4) == 54){
@@ -47,7 +47,8 @@ export class EffectRegenerate extends GameEffect {
         const eHealFP = new GameState.GameEffectFactory.EffectHealForcePoints();
         eHealFP.setCreator(this.getCreator());
         eHealFP.setSpellId(this.getSpellId());
-        eHealFP.setSubTypeUnMasked(GameEffectDurationType.INSTANT | this.getSubTypeUnMasked() & GameEffectDurationType.MASK);
+        eHealFP.setSubTypeUnMasked(this.getSubTypeUnMasked());
+        eHealFP.setDurationType(GameEffectDurationType.INSTANT);
         eHealFP.setDuration(0);
         eHealFP.setExpireDay(0);
         eHealFP.setExpireTime(0);
@@ -60,7 +61,8 @@ export class EffectRegenerate extends GameEffect {
         const eHeal = new GameState.GameEffectFactory.EffectHeal();
         eHeal.setCreator(this.getCreator());
         eHeal.setSpellId(this.getSpellId());
-        eHeal.setSubTypeUnMasked(GameEffectDurationType.INSTANT | this.getSubTypeUnMasked() & GameEffectDurationType.MASK);
+        eHeal.setSubTypeUnMasked(this.getSubTypeUnMasked());
+        eHeal.setDurationType(GameEffectDurationType.INSTANT);
         eHeal.setDuration(0);
         eHeal.setExpireDay(0);
         eHeal.setExpireTime(0);

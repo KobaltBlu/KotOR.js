@@ -134,6 +134,9 @@ export class AreaAreBootstrap {
       if(strt.hasField('DisableWeather')){
         room.setDisableWeather(!!area.are.getFieldByLabel('DisableWeather', strt.getFields()).getValue());
       }
+      if(strt.hasField('ForceRating')){
+        room.forceRating = area.are.getFieldByLabel('ForceRating', strt.getFields()).getValue() | 0;
+      }
       area.rooms.push(room);
     }
 

@@ -4,17 +4,20 @@
  */
 import { describe, expect, it, jest, beforeEach } from '@jest/globals';
 
+const stockRows = () => ({
+  3: { name: 'MinPCDamagePercent', dmeasy: '100', easy: '50', normal: '****', hardcore: '****', dmplayers: '****' },
+  4: { name: 'MaxNPCDamagePercent', dmeasy: '25', easy: '50', normal: '100', hardcore: '100', dmplayers: '200' },
+  5: { name: 'MinHP1', dmeasy: '1', easy: '****', normal: '****', hardcore: '****', dmplayers: '****' },
+});
+let mockRows: any = stockRows();
+
 const mockState: any = {
   TwoDAManager: {
     datatables: {
       get: (name: string) => {
         if(name === 'diffsettings'){
           return {
-            rows: {
-              3: { name: 'MinPCDamagePercent', dmeasy: '100', easy: '50', normal: '****', hardcore: '****', dmplayers: '****' },
-              4: { name: 'MaxNPCDamagePercent', dmeasy: '25', easy: '50', normal: '100', hardcore: '100', dmplayers: '200' },
-              5: { name: 'MinHP1', dmeasy: '1', easy: '****', normal: '****', hardcore: '****', dmplayers: '****' },
-            },
+            rows: mockRows,
           };
         }
         if(name === 'difficultyopt'){
@@ -52,18 +55,22 @@ import {
   weightWeaponDiceRoll,
 } from '@engine/combat/difficultySettings';
 
-describe('getDifficultyOption', () => {
-  beforeEach(() => {
-    mockState.SWRuleSet.currentDifficulty = 1; // easy column
-  });
+beforeEach(() => {
+  mockRows = stockRows();
+  mockState.SWRuleSet.currentDifficulty = 1;
+});
 
-  it('reads MinPCDamagePercent / MaxNPCDamagePercent for the active difficulty', () => {
-    expect(getDifficultyOption(DiffSettingsOption.MinPCDamagePercent)).toBe(50);
-    expect(getDifficultyOption(DiffSettingsOption.MaxNPCDamagePercent)).toBe(50);
+describe('getDifficultyOption', () => {
+  it('uses the normal column whichever difficulty the player picked', () => {
+    for(const difficulty of [0, 1, 2, '1', undefined]){
+      mockState.SWRuleSet.currentDifficulty = difficulty;
+      expect(getDifficultyOption(DiffSettingsOption.MinPCDamagePercent)).toBe(0);
+      expect(getDifficultyOption(DiffSettingsOption.MaxNPCDamagePercent)).toBe(100);
+      expect(getDifficultyOption(DiffSettingsOption.MinHP1)).toBe(0);
+    }
   });
 
   it('treats **** as 0', () => {
-    mockState.SWRuleSet.currentDifficulty = 2; // normal
     expect(getDifficultyOption(DiffSettingsOption.MinPCDamagePercent)).toBe(0);
     expect(getDifficultyOption(DiffSettingsOption.MinHP1)).toBe(0);
   });
@@ -90,15 +97,25 @@ describe('getWeightedDamageAmount', () => {
 });
 
 describe('weightWeaponDiceRoll', () => {
+  it('leaves rolls alone with the stock table, on every difficulty', () => {
+    const player = { isPC: 1, isPlayer: true, isPartyMember: () => true, getHP: () => 20 } as any;
+    const enemy = { isPC: 0, isPlayer: false, isPartyMember: () => false } as any;
+    for(const difficulty of [0, 1, 2]){
+      mockState.SWRuleSet.currentDifficulty = difficulty;
+      expect(weightWeaponDiceRoll(3, 16, player, enemy)).toBe(3);
+      expect(weightWeaponDiceRoll(6, 8, enemy, player)).toBe(6);
+    }
+  });
+
   it('applies MinPC when a PC hits a non-party target', () => {
-    mockState.SWRuleSet.currentDifficulty = 0; // dmeasy → MinPC 100
+    mockRows[3].normal = '100';
     const attacker = { isPC: 1, isPlayer: true } as any;
     const target = { isPartyMember: () => false } as any;
     expect(weightWeaponDiceRoll(3, 8, attacker, target)).toBe(8);
   });
 
   it('applies MaxNPC when an NPC hits a party member', () => {
-    mockState.SWRuleSet.currentDifficulty = 0; // MaxNPC 25
+    mockRows[4].normal = '25';
     const attacker = { isPC: 0, isPlayer: false } as any;
     const target = { isPartyMember: () => true, getHP: () => 20 } as any;
     // 6 - ((100-25)*8)/100 = 6 - 6 = 0 → floor 1
@@ -108,7 +125,7 @@ describe('weightWeaponDiceRoll', () => {
 
 describe('applyPartyDifficultyDamage', () => {
   it('scales party incoming damage by difficultyopt MULTIPLIER', () => {
-    mockState.SWRuleSet.currentDifficulty = 0; // 0.5 + MinHP1
+    mockState.SWRuleSet.currentDifficulty = 0; // 0.5
     const target = { isPartyMember: () => true, getHP: () => 20 } as any;
     expect(applyPartyDifficultyDamage(target, 10)).toBe(5);
     expect(getDifficultyOptMultiplier()).toBe(0.5);
@@ -116,6 +133,7 @@ describe('applyPartyDifficultyDamage', () => {
 
   it('clamps with MinHP1 so party HP cannot drop below 1', () => {
     mockState.SWRuleSet.currentDifficulty = 0;
+    mockRows[5].normal = '1';
     const target = { isPartyMember: () => true, getHP: () => 3 } as any;
     // 10 * 0.5 = 5, but HP 3 → leave 1 → deal 2
     expect(applyPartyDifficultyDamage(target, 10)).toBe(2);

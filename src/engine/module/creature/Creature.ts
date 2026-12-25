@@ -162,6 +162,7 @@ import {
   getForceResistanceBonus,
   getSavingThrowEffectBonus,
 } from "@engine/effects/effectBonuses";
+import { prepareMasteryEffect } from "@engine/effects/alignmentMastery";
 import { hasImmunityType } from "@engine/effects/hasteSlow";
 import { isCreatureBlind } from "@engine/effects/EffectBlindness";
 import type { EffectSanctuary } from "@engine/effects/EffectSanctuary";
@@ -666,8 +667,9 @@ export class Creature extends GameObject {
    * duration of the flagged clip (distinct from dialog unequip).
    */
   animationHideEquippedItemsActive: boolean = false;
-  regenTimer: number;
-  regenTimerMax: number;
+  /** Vitality and Force regained but not yet a whole point. */
+  hpRegenRemainder: number = 0;
+  fpRegenRemainder: number = 0;
   /** Battle-music timer (ms). / ExcitedDuration.2da. */
   excitedDuration: number;
   /** Combat engagement timer (ms).; SetCombatState refreshes to 8000. */
@@ -833,8 +835,6 @@ export class Creature extends GameObject {
     this.temporaryForce = 0;
     this.currentForm = 0;
     this.currentHitPoints = 0; //The Creature's current hit points, not counting any bonuses. This value may be higher or lower than the creature's maximum hit points.
-    this.regenTimer = 0;
-    this.regenTimerMax = 6;
     this.deity = '';
     this.description = '';
     this.disarmable = 0;
@@ -3100,6 +3100,7 @@ export class Creature extends GameObject {
       GameState.UINotificationManager.EnableUINotificationIconType(value >= oldValue ? UIIconTimerType.LIGHT_SHIFT : UIIconTimerType.DARK_SHIFT);
     }
     this.refreshAppearanceAlignment(oldValue);
+    this.updateAlignmentMastery();
     this.fanoutAlignmentInfluenceIfPC();
   }
 
@@ -3112,6 +3113,7 @@ export class Creature extends GameObject {
     if(this.goodEvil < 0) this.goodEvil = 0;
     if(this.goodEvil > 100) this.goodEvil = 100;
     this.refreshAppearanceAlignment(oldValue);
+    this.updateAlignmentMastery();
   }
 
   /** Prestige tier from class level (HandleAlignmentInfluence). */
@@ -3253,6 +3255,7 @@ export class Creature extends GameObject {
       GameState.UINotificationManager.EnableUINotificationIconType(value >= 0 ? UIIconTimerType.LIGHT_SHIFT : UIIconTimerType.DARK_SHIFT);
     }
     this.refreshAppearanceAlignment(oldValue);
+    this.updateAlignmentMastery();
     this.fanoutAlignmentInfluenceIfPC();
   }
 
@@ -3307,7 +3310,24 @@ export class Creature extends GameObject {
       GameState.UINotificationManager.EnableUINotificationIconType(alignmentShifted == 2 ? UIIconTimerType.LIGHT_SHIFT : UIIconTimerType.DARK_SHIFT);
     }
     this.refreshAppearanceAlignment(oldValue);
+    this.updateAlignmentMastery();
     this.fanoutAlignmentInfluenceIfPC();
+  }
+
+  /**
+   * Fully light or fully dark brings that side's mastery effect; anything in
+   * between takes both away. Runs whenever the alignment is set or a class is
+   * added.
+   */
+  updateAlignmentMastery(){
+    const { EffectPureGoodPowers, EffectPureEvilPowers } = GameState.GameEffectFactory;
+    for(const effect of this.effects.slice()){
+      if(effect?.type !== GameEffectType.EffectPureGoodPowers && effect?.type !== GameEffectType.EfffectPureEvilPowers) continue;
+      if(effect.id) this.removeEffectsById(effect.id);
+      else this.removeEffect(effect);
+    }
+    if(this.goodEvil === 100) this.addEffect(prepareMasteryEffect(new EffectPureGoodPowers(), this));
+    else if(this.goodEvil === 0) this.addEffect(prepareMasteryEffect(new EffectPureEvilPowers(), this));
   }
 
   /**
@@ -3341,6 +3361,10 @@ export class Creature extends GameObject {
 
   getSubraceIndex(){
     return this.statsService.getSubraceIndex();
+  }
+
+  isOwnPlayerCharacter(){
+    return this.statsService.isOwnPlayerCharacter();
   }
 
   setHP(nAmount = 0){
@@ -4229,6 +4253,12 @@ export class Creature extends GameObject {
     this.settleWalkableAttachment();
     
     super.initEffects();
+
+    // Saves made before mastery existed here: a character already at either end gets it now.
+    if(
+      this.isOwnPlayerCharacter() && (this.goodEvil === 0 || this.goodEvil === 100) &&
+      !this.hasEffect(this.goodEvil ? GameEffectType.EffectPureGoodPowers : GameEffectType.EfffectPureEvilPowers)
+    ) this.updateAlignmentMastery();
   }
 
   load(){
@@ -4529,7 +4559,7 @@ export class Creature extends GameObject {
               break;
             }
             equipped_item.setPossessor(this);
-            equipped_item.applyEquippedEffects(this);
+            equipped_item.applyEquippedEffects(this, slot_type);
           }
           (this as any)._pendingEquipmentEntries = undefined;
         }

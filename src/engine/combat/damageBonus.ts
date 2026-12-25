@@ -1,6 +1,7 @@
 import { GameState } from "@engine/runtime/GameState";
 import { Dice } from "@core/utility/Dice";
 import { DamageType } from "@core/enums/combat/DamageType";
+import { GameEngineType } from "@core/enums/engine/GameEngineType";
 
 /**
  * DAMAGE_BONUS_* → iprp_damagecost.2da (K1 GetTotalEffectBonus case 2,
@@ -12,6 +13,8 @@ import { DamageType } from "@core/enums/combat/DamageType";
 export type ResolveDamageBonusOptions = {
   /** When true, use NumDice*Die instead of rolling */
   maximize?: boolean;
+  /** When true, use 1 for every die instead of rolling */
+  minimize?: boolean;
   /** Critical hit: roll / maximize this many times (crit path) */
   critMultiplier?: number;
 };
@@ -29,12 +32,18 @@ export function resolveDamageBonusCode(
   const mult = Math.max(1, options.critMultiplier ?? 1);
   let total = 0;
   for(let i = 0; i < mult; i++){
-    total += resolveDamageBonusCodeOnce(codeInt, options.maximize === true);
+    total += resolveDamageBonusCodeOnce(codeInt, options);
   }
   return total;
 }
 
-function resolveDamageBonusCodeOnce(code: number, maximize: boolean): number {
+/** How damage bonuses compare: the Rank column of iprp_damagecost, or the row itself. */
+export function getDamageBonusRank(code: number): number {
+  const rank = parseInt(GameState.TwoDAManager?.datatables?.get('iprp_damagecost')?.rows?.[code]?.rank, 10);
+  return Number.isFinite(rank) ? rank : code;
+}
+
+function resolveDamageBonusCodeOnce(code: number, options: ResolveDamageBonusOptions): number {
   // : codes 1..5 add the code as a flat bonus (row index == amount)
   if(code > 0 && code < 6){
     return code;
@@ -61,7 +70,8 @@ function resolveDamageBonusCodeOnce(code: number, maximize: boolean): number {
     die > 0;
 
   if(hasDice){
-    if(maximize) return numDice * die;
+    if(options.maximize) return numDice * die;
+    if(options.minimize) return numDice;
     return Dice.roll(numDice, Dice.intToDiceType(die));
   }
 
@@ -73,11 +83,14 @@ function resolveDamageBonusCodeOnce(code: number, maximize: boolean): number {
 
 /**
  * NWScript DAMAGE_TYPE_* bitflag → damageList channel index.
- * uses log2(flags) for a single set bit.
+ * uses log2(flags) for a single set bit. A bonus of several types at once
+ * is dealt as one: bludgeoning and piercing (3) counts as slashing in K1 and
+ * as piercing in TSL.
  */
 export function damageTypeFlagToChannel(flags: number): number {
   const f = flags | 0;
   if(!f) return DamageType.BASE;
+  if(f === 3) return GameState.GameKey === GameEngineType.TSL ? DamageType.PIERCING : DamageType.SLASHING;
   for(let i = 0; i < 16; i++){
     if(f & (1 << i)) return i;
   }

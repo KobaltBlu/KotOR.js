@@ -190,6 +190,15 @@ describe('CreatureSerializer', () => {
     });
   });
 
+  it('reads which remote a companion is paired with and whether it always animates', () => {
+    const gff = new GFFObject();
+    gff.RootNode.addField(new GFFField(GFFDataType.INT, 'AssignedPup')).setValue(1);
+    gff.RootNode.addField(new GFFField(GFFDataType.BYTE, 'ForceAlwaysUpdate')).setValue(1);
+    const target = makeTarget();
+    creatureSerializer.deserialize(target, gff);
+    expect(target).toMatchObject({ assignedPuppetId: 1, forceAlwaysUpdate: true });
+  });
+
   it('the stored maximums are never taken over as they are', () => {
     const gff = new GFFObject();
     for (const [label, value] of [['HitPoints', 8], ['MaxHitPoints', 20], ['ForcePoints', 16], ['MaxForcePoints', 99]] as const) {

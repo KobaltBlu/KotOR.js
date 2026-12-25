@@ -47,18 +47,7 @@ export class MenuMessages extends GameMenu {
 
   async menuControlInitializer(skipInit: boolean = false) {
     await super.menuControlInitializer();
-    // Message rows light up under the cursor; set up for both games.
-    if(this.LB_DIALOG && this.LB_MESSAGES){
-      this.LB_DIALOG.setProtoBuilder(GUIMessageItem);
-      this.LB_MESSAGES.setProtoBuilder(GUIMessageItem);
-      this.LB_DIALOG.bitFlags.clipPartiallyVisibleItems = true;
-      this.LB_MESSAGES.bitFlags.clipPartiallyVisibleItems = true;
-      this.LB_DIALOG.setVariableItemHeight(true);
-      this.LB_MESSAGES.setVariableItemHeight(true);
-      // Hovering a message selects it; clicking doesn't.
-      this.LB_DIALOG.protoClickSelects = false;
-      this.LB_MESSAGES.protoClickSelects = false;
-    }
+    this.messageLists().forEach((list) => this.setupMessageList(list));
     if(skipInit) return;
     this.childMenu = this.manager.MenuTop;
     return new Promise<void>((resolve, reject) => {
@@ -82,6 +71,20 @@ export class MenuMessages extends GameMenu {
 
       resolve();
     });
+  }
+
+  /** The lists on this screen that show message rows. */
+  protected messageLists(): GUIListBox[] {
+    return [this.LB_DIALOG, this.LB_MESSAGES];
+  }
+
+  /** Message rows light up under the cursor; hovering one selects it, clicking doesn't. */
+  protected setupMessageList(list?: GUIListBox){
+    if(!list) return;
+    list.setProtoBuilder(GUIMessageItem);
+    list.bitFlags.clipPartiallyVisibleItems = true;
+    list.setVariableItemHeight(true);
+    list.protoClickSelects = false;
   }
 
   /** Track the hidden key sequence and fire it when it completes. */

@@ -1,3 +1,4 @@
+import { GameEffectDurationType } from "@core/enums/effects/GameEffectDurationType";
 import { GameEffectType } from "@core/enums/effects/GameEffectType";
 import type { GameEffect } from "@engine/effects/GameEffect";
 
@@ -93,6 +94,22 @@ export function versusAlignmentEffect(
     return effect;
   }
   return effect;
+}
+
+/**
+ * Index of the next effect scripts can see, from `start` on: exposed effects
+ * that run for a time or for good. Effects of worn items, inborn ones and
+ * icons are never listed, so a script that strips effects leaves them alone.
+ */
+export function nextListedEffect(effects: GameEffect[], start: number): number {
+  let i = start;
+  for(; i < effects.length; i++){
+    const effect = effects[i];
+    if(!effect?.isExposed || effect.type === GameEffectType.EffectIcon) continue;
+    const duration = effect.getDurationType();
+    if(duration === GameEffectDurationType.TEMPORARY || duration === GameEffectDurationType.PERMANENT) break;
+  }
+  return i;
 }
 
 /**

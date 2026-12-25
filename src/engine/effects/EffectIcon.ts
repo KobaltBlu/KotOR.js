@@ -1,6 +1,8 @@
 import { GameEffect } from "@engine/effects/GameEffect";
 import { GameState } from "@engine/runtime/GameState";
 import { GameEffectType } from "@core/enums/effects/GameEffectType";
+import { GameEffectDurationType } from "@core/enums/effects/GameEffectDurationType";
+import { GameEngineType } from "@core/enums/engine/GameEngineType";
 import { GameObjectType } from "@core/enums/module/GameObjectType";
 import { IEffectIconListItem } from "@engine/interface/module/IEffectIconListItem";
 import { TextureLoader } from "@engine/loaders";
@@ -32,43 +34,43 @@ export class EffectIcon extends GameEffect {
 
     super.onApply();
 
-    const featIconId = this.getInt(0);
-    if(BitWise.InstanceOf(this.object?.objectType, GameObjectType.GameObject)){
-      const iconExists = this.object.effectIconList.find( (effectIcon: IEffectIconListItem) => {
-        return effectIcon.id == featIconId;
-      });
-      if(!iconExists){
-        const featIcon2DA = GameState.TwoDAManager.datatables.get('featicon');
-        if(featIcon2DA){
-          const featIconRow = featIcon2DA.rows[featIconId];
-          if(featIconRow){
-            const iconResRef: string = featIconRow['iconresref'];
-            const good: boolean = featIconRow['good'] ? true : false;
-            // const description: string = featIconRow['description'];
-            const priority: number = parseInt(featIconRow['priority']);
+    // An instant effect shows no icon.
+    if(this.getDurationType() === GameEffectDurationType.INSTANT) return;
 
-            const icon: IEffectIconListItem = {
-              id: featIconId,
-              resref: iconResRef,
-              good: good,
-              priority: priority
-            };
-            this.object.effectIconList.push(icon)
-            TextureLoader.Load(iconResRef).then((texture: OdysseyTexture) => {
-              icon.texture = texture;
-            });
-          }
-        }
-      }
-    }
+    const iconId = this.getInt(0);
+    if(!BitWise.InstanceOf(this.object?.objectType, GameObjectType.GameObject)) return;
+    const icons = this.object.effectIconList;
+    if(icons.some((effectIcon: IEffectIconListItem) => effectIcon.id == iconId)) return;
+
+    const row = GameState.TwoDAManager.datatables.get('effecticon')?.rows?.[iconId];
+    if(!row) return;
+    const resref: string = row['iconresref'];
+    const good = parseInt(row['good']);
+    const priority = parseInt(row['priority']);
+    if(!resref || resref === '****' || isNaN(priority)) return;
+    // TSL lists effects by name under helpful or harmful, so a row without either is left out.
+    if(GameState.GameKey === GameEngineType.TSL && (isNaN(good) || isNaN(parseInt(row['namestrref'])))) return;
+
+    const icon: IEffectIconListItem = {
+      id: iconId,
+      resref: resref,
+      good: !isNaN(good) && good !== 0,
+      priority: priority
+    };
+    // Lowest priority number first; equal ones in the order they came.
+    const at = icons.findIndex((other: IEffectIconListItem) => priority < other.priority);
+    icons.splice(at < 0 ? icons.length : at, 0, icon);
+    TextureLoader.Load(resref).then((texture: OdysseyTexture) => {
+      icon.texture = texture;
+    });
   }
 
   onRemove(): void {
     super.onRemove();
-    const featIconId = this.getInt(0);
+    const iconId = this.getInt(0);
     if(BitWise.InstanceOf(this.object?.objectType, GameObjectType.GameObject)){
       const icon = this.object.effectIconList.find( (effectIcon: IEffectIconListItem) => {
-        return effectIcon.id == featIconId;
+        return effectIcon.id == iconId;
       });
       if(icon){
         const idx = this.object.effectIconList.indexOf(icon);
