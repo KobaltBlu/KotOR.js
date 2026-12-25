@@ -1,3 +1,4 @@
+import { isMultiplayerGuest, isRemotelyPlayed } from "@engine/multiplayer/multiplayerRole";
 import type { AreaRoom } from "@engine/module/area/AreaRoom";
 import { GpuOdysseyModel } from "@engine/render/gpu/GpuOdysseyModel";
 import { AudioEmitter } from "@engine/audio/AudioEmitter";
@@ -664,7 +665,10 @@ export class Placeable extends GameObject {
       break;
       case ModulePlaceableEvent.OPEN_END:
         // : has_inventory = !corpse, but corpse bags with items remain useable
-        if(this.hasInventory || (this.isCorpse && this.inventory.length > 0)){
+        if(
+          !isMultiplayerGuest() && !isRemotelyPlayed(this.lastUsedBy) &&
+          (this.hasInventory || (this.isCorpse && this.inventory.length > 0))
+        ){
           GameState.MenuManager.MenuContainer.AttachContainer(this);
           GameState.MenuManager.MenuContainer.open();
         }

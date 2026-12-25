@@ -1,7 +1,7 @@
 import type { ReplicaKind, ObjectState } from "@engine/multiplayer/world/ObjectState";
 import { emptyObjectState, ReplicaFlag } from "@engine/multiplayer/world/ObjectState";
 import { changedFields, copyFields } from "@engine/multiplayer/world/objectStateDelta";
-import { WorldRecordWriter } from "@engine/multiplayer/world/worldRecords";
+import { WorldRecordWriter } from "@engine/multiplayer/world/WorldRecordWriter";
 
 /** Seconds between updates of an object, by how far it is from the guest's character. */
 export const NEAR_INTERVAL = 0.1;

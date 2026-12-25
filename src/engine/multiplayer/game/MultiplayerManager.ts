@@ -1,0 +1,76 @@
+import { gameIdentity } from "@engine/multiplayer/game/gameIdentity";
+import { GuestGame } from "@engine/multiplayer/game/GuestGame";
+import { HostGame } from "@engine/multiplayer/game/HostGame";
+import type { GuestEvents } from "@engine/multiplayer/session/GuestSession";
+import type { HostEvents } from "@engine/multiplayer/session/HostSession";
+import type { Transport } from "@engine/multiplayer/transport/Transport";
+import { WindowTransport } from "@engine/multiplayer/transport/WindowTransport";
+import { GameStateEvents } from "@engine/runtime/GameStateEvents";
+
+/** Keeps the link alive while a load or a movie holds up the game loop. */
+const BACKGROUND_INTERVAL_MS = 100;
+
+/** The one multiplayer game this window is in, if any. */
+export class MultiplayerManager {
+  static host?: HostGame;
+  static guest?: GuestGame;
+  static #stopListening?: () => void;
+  static #timer?: ReturnType<typeof setInterval>;
+
+  static #start(): void {
+    GameStateEvents.addEventListener('afterUpdate', MultiplayerManager.update);
+    MultiplayerManager.#timer = setInterval(() => {
+      MultiplayerManager.host?.session.update();
+      MultiplayerManager.guest?.session.update();
+    }, BACKGROUND_INTERVAL_MS);
+  }
+
+  static update = (): void => {
+    MultiplayerManager.host?.update();
+    MultiplayerManager.guest?.update();
+  };
+
+  static async startHost(name: string, events: HostEvents = {}): Promise<HostGame> {
+    MultiplayerManager.stop();
+    const host = new HostGame(await gameIdentity(), name, events);
+    MultiplayerManager.host = host;
+    MultiplayerManager.#start();
+    return host;
+  }
+
+  /** Lets other windows of this browser join. */
+  static listenToWindows(room: string): void {
+    MultiplayerManager.#stopListening?.();
+    MultiplayerManager.#stopListening = WindowTransport.listen(room, (link) => MultiplayerManager.host?.session.accept(link));
+  }
+
+  static async join(transport: Transport, name: string, events: GuestEvents = {}, rejoinToken = ''): Promise<GuestGame> {
+    MultiplayerManager.stop();
+    const guest = new GuestGame(transport, await gameIdentity(), name, {
+      ...events,
+      closed: (reason) => { MultiplayerManager.#clear(); events.closed?.(reason); },
+    }, rejoinToken);
+    MultiplayerManager.guest = guest;
+    MultiplayerManager.#start();
+    return guest;
+  }
+
+  static async joinWindow(room: string, name: string, events: GuestEvents = {}): Promise<GuestGame> {
+    return MultiplayerManager.join(await WindowTransport.connect(room), name, events);
+  }
+
+  static #clear(): void {
+    GameStateEvents.removeEventListener('afterUpdate', MultiplayerManager.update);
+    clearInterval(MultiplayerManager.#timer);
+    MultiplayerManager.guest = undefined;
+    MultiplayerManager.host = undefined;
+  }
+
+  static stop(reason?: string): void {
+    MultiplayerManager.guest?.close(reason);
+    MultiplayerManager.host?.close(reason);
+    MultiplayerManager.#stopListening?.();
+    MultiplayerManager.#stopListening = undefined;
+    MultiplayerManager.#clear();
+  }
+}

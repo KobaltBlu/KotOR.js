@@ -256,6 +256,26 @@ export class HostSession {
     return this.guests.filter((g) => g.connection && g.loadedSnapshot === this.snapshotId && this.snapshotId > 0);
   }
 
+  sendWorld(guest: Guest, time: number, records: Uint8Array): void {
+    guest.connection?.send(MessageKind.World, { snapshotId: guest.loadedSnapshot, time, records });
+  }
+
+  sendEvent(guest: Guest, type: number, body: Uint8Array): void {
+    if(guest.loadedSnapshot) guest.connection?.send(MessageKind.WorldEvent, { snapshotId: guest.loadedSnapshot, type, body });
+  }
+
+  correctMove(guest: Guest, input: number, place: { x: number; y: number; z: number; facing: number }): void {
+    guest.connection?.send(MessageKind.MoveResult, { snapshotId: guest.loadedSnapshot, input, corrected: true, ...place });
+  }
+
+  refuseCommand(guest: Guest, commandId: number, reason: string): void {
+    guest.connection?.send(MessageKind.CommandRefused, { commandId, reason: clipText(reason, 256) });
+  }
+
+  sendPause(paused: boolean, playerId = HOST_PLAYER_ID, to: readonly Guest[] = this.guests): void {
+    for(const guest of to) guest.connection?.send(MessageKind.Pause, { paused, playerId });
+  }
+
   #fromGuest(guest: Guest, kind: MessageKind, body: unknown): void {
     switch(kind){
       case MessageKind.SetReady:

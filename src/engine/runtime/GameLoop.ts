@@ -1,3 +1,4 @@
+import { isMultiplayerGuest } from "@engine/multiplayer/multiplayerRole";
 import { Vector3 } from "@math";
 import { shouldSkipIntro } from "@engine/runtime/skipIntroOption";
 
@@ -346,10 +347,10 @@ export class GameLoop {
       }
     }
 
-    GameState.GameOverManager.TempDeathUpdate(delta);
+    if(!isMultiplayerGuest()) GameState.GameOverManager.TempDeathUpdate(delta);
 
     // The autosave timer is wall-clock time: it keeps counting while paused.
-    if(!GameState.isLoadingSave){
+    if(!GameState.isLoadingSave && !isMultiplayerGuest()){
       ModuleSaveTable.updateAutoSaveTimer(delta);
     }
     ModuleSaveTable.processAutoSaveRequest();

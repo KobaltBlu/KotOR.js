@@ -1,0 +1,229 @@
+import { ModuleCreatureAnimState } from "@core/enums/module/ModuleCreatureAnimState";
+import { resolvePlayerDriveLimits } from "@engine/controls/playerCamRelativeControl";
+import { tickHeldMovement } from "@engine/controls/heldMovement";
+import { EngineMode } from "@engine/enums/engine/EngineMode";
+import { EngineState } from "@engine/enums/engine/EngineState";
+import type { Module } from "@engine/module/Module";
+import type { Creature } from "@engine/module/creature/Creature";
+import { commitMovement, resolvePlayerControlStep } from "@engine/movement";
+import { setMultiplayerRole, setRemoteCreatures } from "@engine/multiplayer/multiplayerRole";
+import { HostSession } from "@engine/multiplayer/session/HostSession";
+import type { GameIdentity, Guest, HostEvents } from "@engine/multiplayer/session/HostSession";
+import { takeSnapshot } from "@engine/multiplayer/snapshot/gameSnapshot";
+import type { ReplicaKind } from "@engine/multiplayer/world/ObjectState";
+import { RemoteWalk } from "@engine/multiplayer/world/RemoteWalk";
+import { WorldCapture } from "@engine/multiplayer/world/WorldCapture";
+import { NEAR_INTERVAL, WorldView } from "@engine/multiplayer/world/WorldView";
+import { GameState } from "@engine/runtime/GameState";
+import { Vector3 } from "@math";
+
+/** Stands for the player's own character, who has no companion number. */
+const PLAYER_CHARACTER = -1;
+
+const partyKey = (creature: Creature) => creature.npcId ?? PLAYER_CHARACTER;
+
+interface Seat {
+  /** The party member this guest plays, kept across areas; undefined while watching. */
+  member?: number;
+  walk: RemoteWalk;
+  view?: WorldView;
+}
+
+/** Runs the game for everyone: hands out party members, sends the world and takes guests' moves. */
+export class HostGame {
+  readonly session: HostSession;
+  readonly walks = new Map<number, RemoteWalk>();
+  #seats = new Map<number, Seat>();
+  #capture = new WorldCapture();
+  #nextCapture = 0;
+  #snapshotModule?: Module;
+  #snapshotParty = '';
+  #snapshot?: Uint8Array;
+  #present: [number, ReplicaKind][] = [];
+  #taking = false;
+  #waiting = new Set<number>();
+  #paused = false;
+
+  constructor(identity: GameIdentity, name: string, events: HostEvents = {}, private now: () => number = () => performance.now() / 1000){
+    this.session = new HostSession(identity, name, {
+      ...events,
+      guestJoined: (guest) => { this.#join(guest); events.guestJoined?.(guest); },
+      guestLoaded: (guest) => { this.#loaded(guest); events.guestLoaded?.(guest); },
+      guestLeft: (guest, reason) => { this.#refreshRemote(); events.guestLeft?.(guest, reason); },
+      guestRemoved: (guest) => { this.#seats.delete(guest.id); this.#refreshRemote(); events.guestRemoved?.(guest); },
+      move: (guest, move) => this.#seats.get(guest.id)?.walk.report(move),
+      pauseRequest: (guest, paused) => {
+        GameState.State = paused ? EngineState.PAUSED : EngineState.RUNNING;
+        this.#sendPause(guest.id);
+      },
+    });
+    setMultiplayerRole('host', (creature, delta) => this.#drive(creature, delta));
+  }
+
+  #join(guest: Guest): void {
+    let seat = this.#seats.get(guest.id);
+    if(!seat) this.#seats.set(guest.id, seat = { walk: new RemoteWalk() });
+    this.#waiting.add(guest.id);
+    this.#seatGuests();
+  }
+
+  /** Gives each guest without a character the first party member nobody plays. */
+  #seatGuests(): void {
+    const party = GameState.PartyManager.party.filter((c) => !!c);
+    const taken = new Set<number>(party.length ? [partyKey(party[0])] : []);
+    for(const seat of this.#seats.values()){
+      if(seat.member === undefined) continue;
+      // The host leads with this one now, or it left the party.
+      if(taken.has(seat.member) || !party.some((c) => partyKey(c) === seat.member)) seat.member = undefined;
+      else taken.add(seat.member);
+    }
+    for(const seat of this.#seats.values()){
+      if(seat.member !== undefined) continue;
+      const free = party.find((c) => !taken.has(partyKey(c)));
+      if(!free) break;
+      seat.member = partyKey(free);
+      taken.add(seat.member);
+    }
+    this.#refreshRemote();
+  }
+
+  /** Lets the host choose who plays whom. */
+  assign(playerId: number, creature: Creature | undefined): void {
+    const seat = this.#seats.get(playerId);
+    if(!seat || creature === GameState.PartyManager.party[0]) return;
+    const member = creature && partyKey(creature);
+    for(const other of this.#seats.values()) if(other !== seat && other.member === member) other.member = seat.member;
+    seat.member = member;
+    this.#refreshRemote();
+  }
+
+  creatureOf(playerId: number): Creature | undefined {
+    const member = this.#seats.get(playerId)?.member;
+    return member === undefined ? undefined : GameState.PartyManager.party.find((c) => c && partyKey(c) === member);
+  }
+
+  #refreshRemote(): void {
+    this.walks.clear();
+    for(const guest of this.session.guests){
+      const creature = this.creatureOf(guest.id);
+      const seat = this.#seats.get(guest.id);
+      this.session.assign(guest.id, creature?.id ?? 0);
+      // The AI plays for a guest who is away or still loading.
+      if(!creature || !seat || !guest.connection || !guest.loadedSnapshot) continue;
+      this.walks.set(creature.id, seat.walk);
+    }
+    this.session.hostCreatureId = GameState.PartyManager.party[0]?.id ?? 0;
+    setRemoteCreatures(this.walks.keys());
+  }
+
+  #loaded(guest: Guest): void {
+    const seat = this.#seats.get(guest.id);
+    if(!seat) return;
+    seat.view = new WorldView(this.#present);
+    seat.walk.clear();
+    this.#refreshRemote();
+    const creature = this.creatureOf(guest.id);
+    creature?.clearAllActions(true);
+    this.session.sendPause(this.#paused, undefined, [guest]);
+  }
+
+  async #takeSnapshot(module: Module): Promise<void> {
+    this.#taking = true;
+    try{
+      this.#capture.capture(module.area, GameState.PartyManager.party);
+      const present = [...this.#capture.states].map(([id, s]): [number, ReplicaKind] => [id, s.kind]);
+      const data = await takeSnapshot();
+      if(GameState.module !== module) return;
+      this.#present = present;
+      this.#snapshot = data;
+      this.#snapshotModule = module;
+      this.#snapshotParty = this.#partyList();
+      this.session.beginSnapshot();
+      for(const guest of this.session.guests){
+        this.#waiting.delete(guest.id);
+        this.session.sendSnapshot(guest, data);
+      }
+      this.#seatGuests();
+    }finally{
+      this.#taking = false;
+    }
+  }
+
+  #partyList(): string {
+    return GameState.PartyManager.party.map((c) => c?.id ?? 0).sort((a, b) => a - b).join();
+  }
+
+  /** Call once a frame, after the game has moved. */
+  update(): void {
+    this.session.update();
+    const module = GameState.module;
+    if(!module?.area || GameState.loadingModule || !module.readyToProcessEvents) return;
+    if(GameState.Mode === EngineMode.MINIGAME || GameState.Mode === EngineMode.LOADING) return;
+
+    const stale = module !== this.#snapshotModule || this.#partyList() !== this.#snapshotParty;
+    if(!this.#taking && this.session.guests.length && (stale || this.#waiting.size)) void this.#takeSnapshot(module);
+
+    if(this.#paused !== (GameState.State === EngineState.PAUSED)) this.#sendPause();
+    if(this.session.hostCreatureId !== (GameState.PartyManager.party[0]?.id ?? 0)) this.#seatGuests();
+
+    const now = this.now();
+    if(now < this.#nextCapture) return;
+    this.#nextCapture = now + NEAR_INTERVAL;
+    const playing = this.session.playing();
+    if(!playing.length) return;
+    this.#capture.capture(module.area, GameState.PartyManager.party);
+    for(const guest of playing){
+      const view = this.#seats.get(guest.id)?.view;
+      const viewer = (this.creatureOf(guest.id) ?? GameState.PartyManager.party[0]).position;
+      for(const records of view?.update(this.#capture, now, viewer) ?? []) this.session.sendWorld(guest, now, records);
+    }
+  }
+
+  #sendPause(playerId?: number): void {
+    this.#paused = GameState.State === EngineState.PAUSED;
+    this.session.sendPause(this.#paused, playerId);
+  }
+
+  #drive(creature: Creature, delta: number): boolean {
+    const walk = this.walks.get(creature.id);
+    const move = walk?.latest;
+    if(!walk || !move) return false;
+    if(GameState.Mode === EngineMode.DIALOG || creature.isDead() || creature.isDebilitated()){
+      walk.clear();
+      return false;
+    }
+    if(!move.moving && creature.actionQueue.length){
+      walk.clear();
+      return false;
+    }
+    // Same rule as for the host's own keys: a tap leaves queued orders alone, holding cancels them.
+    if(move.moving && tickHeldMovement(creature, true, delta)) return false;
+
+    const appearance = creature.getAppearance();
+    const limits = resolvePlayerDriveLimits(
+      !!creature.stealthMode, appearance?.driveaccl ?? 0, appearance?.drivemaxspeed ?? 0, appearance?.driveanimwalk ?? 0);
+    const step = walk.step(creature.position, limits.maxSpeed * (creature.movementSpeed > 0 ? creature.movementSpeed : 1), delta);
+    if(!step){
+      if(move.moving) return true;
+      creature.setFacing(move.facing, true);
+      walk.clear();
+      return false;
+    }
+    commitMovement(creature, resolvePlayerControlStep(creature, new Vector3(step.dx, step.dy, 0)), { delta });
+    creature.setFacing(move.facing, true);
+    const pose = move.walking || creature.stealthMode ? ModuleCreatureAnimState.WALKING : ModuleCreatureAnimState.RUNNING;
+    if(creature.animationState.index !== pose) creature.setAnimationState(pose);
+    if(walk.needsCorrection(creature.position, delta)){
+      const guest = this.session.guests.find((g) => this.creatureOf(g.id) === creature);
+      const { x, y, z } = creature.position;
+      if(guest) this.session.correctMove(guest, move.input, { x, y, z, facing: creature.rotation.z });
+      walk.clear();
+    }
+    return true;
+  }
+
+  close(reason?: string): void {
+    this.session.close(reason);
+    setMultiplayerRole('single');
+  }
+}

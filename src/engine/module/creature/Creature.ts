@@ -1,3 +1,4 @@
+import { driveRemoteCreature, isRemotelyPlayed } from "@engine/multiplayer/multiplayerRole";
 import { CreatureStealthVisuals } from "@engine/module/creature/CreatureStealthVisuals";
 import { GFFObject } from "@core/resource/GFFObject";
 import { GpuOdysseyModel } from "@engine/render/gpu/GpuOdysseyModel";
@@ -1369,6 +1370,11 @@ export class Creature extends GameObject {
       }
     }
 
+    if(driveRemoteCreature(this, delta)){
+      this.forceVector.set(0, 0, 0);
+      return true;
+    }
+
     const actionType = this.action?.type;
     const serverLocomotionActive =
       actionType === ActionType.ActionDrive ||
@@ -1519,6 +1525,7 @@ export class Creature extends GameObject {
       if(
         this.isPartyMember() &&
         this != currentPlayer &&
+        !isRemotelyPlayed(this) &&
         !this.facingAnim
       ){
         if(this.combatData.combatState){

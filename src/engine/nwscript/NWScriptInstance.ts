@@ -1,3 +1,5 @@
+import { ScriptHook } from "@core/enums/module/ScriptHook";
+import { isMultiplayerGuest, isRemotelyPlayed } from "@engine/multiplayer/multiplayerRole";
 import type EngineLocation from "@engine/runtime/EngineLocation";
 import { NWScriptDataType } from "@core/enums/nwscript/NWScriptDataType";
 import { GameObjectType } from "@core/enums/module/GameObjectType";
@@ -22,6 +24,11 @@ import type { NWScriptSubroutine } from "@engine/nwscript/NWScriptSubroutine";
 import { BitWise } from "@core/utility/BitWise";
 import { getInstructionHandler } from "@engine/nwscript/instructionHandlers";
 import { NWScriptVMError } from "@engine/nwscript/NWScriptVMError";
+
+const AI_HOOKS: ReadonlySet<string> = new Set([
+  ScriptHook.CreatureOnHeartbeat, ScriptHook.CreatureOnNotice, ScriptHook.CreatureOnEndRound,
+  ScriptHook.CreatureOnAttacked, ScriptHook.CreatureOnDamaged, ScriptHook.CreatureOnBlocked,
+]);
 
 /**
  * NWScriptInstance class.
@@ -557,6 +564,8 @@ export class NWScriptInstance {
   }
 
   run(caller: any = null, scriptVar = 0){
+    // The AI scripts would take a guest's character over from them.
+    if(AI_HOOKS.has(this.scriptKey) && isRemotelyPlayed(caller)) return;
     // Parameters set for this run (dialog Param1-5 / ParamStr) survive the reset.
     const params = this.params;
     const paramString = this.paramString;
@@ -620,6 +629,8 @@ export class NWScriptInstance {
    * async invocation rewrite is required to hold the original caller's return value.
    */
   runScript(ignoreBreakPoint: boolean = false){
+    // Scripts run on the host only; guests are shown what they did.
+    if(isMultiplayerGuest()) return;
     let executionHalted = false;
     let stepOneInstruction = false;
     let stepOverDepth: number | undefined;

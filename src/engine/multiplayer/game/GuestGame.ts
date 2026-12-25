@@ -1,0 +1,132 @@
+import { EngineMode } from "@engine/enums/engine/EngineMode";
+import { EngineState } from "@engine/enums/engine/EngineState";
+import type { Creature } from "@engine/module/creature/Creature";
+import { setMultiplayerRole, setRemoteCreatures } from "@engine/multiplayer/multiplayerRole";
+import { GuestSession } from "@engine/multiplayer/session/GuestSession";
+import type { GuestEvents } from "@engine/multiplayer/session/GuestSession";
+import type { GameIdentity } from "@engine/multiplayer/session/HostSession";
+import { dropSnapshotFolders, loadSnapshot } from "@engine/multiplayer/snapshot/gameSnapshot";
+import type { Transport } from "@engine/multiplayer/transport/Transport";
+import { WorldApplier } from "@engine/multiplayer/world/WorldApplier";
+import { GameState } from "@engine/runtime/GameState";
+
+const MOVE_INTERVAL = 0.05;
+
+/** Shows the host's game and sends this player's moves. */
+export class GuestGame {
+  readonly session: GuestSession;
+  #applier = new WorldApplier();
+  #loading?: { id: number; data: Uint8Array };
+  #busy = false;
+  #paused = false;
+  #input = 0;
+  #nextMove = 0;
+  #moving = false;
+
+  constructor(
+    transport: Transport, identity: GameIdentity, name: string, events: GuestEvents = {}, rejoinToken = '',
+    private now: () => number = () => performance.now() / 1000,
+  ){
+    setMultiplayerRole('guest', (creature, delta) => this.#applier.drive(creature, delta));
+    this.session = new GuestSession(transport, identity, name, {
+      ...events,
+      lobbyChanged: (lobby) => { if(this.session.loadedSnapshot) this.#takeCharacter(); events.lobbyChanged?.(lobby); },
+      snapshot: (id, data) => { this.#loading = { id, data }; void this.#load(); events.snapshot?.(id, data); },
+      world: (message) => this.#applier.receive(message.time, message.records),
+      moveResult: (r) => { if(r.corrected) this.#applier.correct(r.x, r.y, r.z, r.facing); },
+      pause: (paused, playerId) => {
+        this.#paused = paused;
+        GameState.State = paused ? EngineState.PAUSED : EngineState.RUNNING;
+        events.pause?.(paused, playerId);
+      },
+      closed: (reason) => { this.#end(); events.closed?.(reason); },
+    }, rejoinToken);
+  }
+
+  /** Loads the newest snapshot; one that arrives meanwhile is loaded next. */
+  async #load(): Promise<void> {
+    if(this.#busy) return;
+    this.#busy = true;
+    try{
+      while(this.#loading && !this.session.connection.closed){
+        const { id, data } = this.#loading;
+        this.#loading = undefined;
+        this.#applier = new WorldApplier();
+        const before = GameState.module;
+        await loadSnapshot(data);
+        await this.#untilPlaying(before);
+        if(this.#loading) continue;
+        this.#takeCharacter();
+        this.session.snapshotLoaded(id);
+      }
+    }catch(e){
+      console.error('Could not load the host\'s game', e);
+      this.session.close('Could not load the host\'s game');
+    }finally{
+      this.#busy = false;
+    }
+  }
+
+  #untilPlaying(before: unknown): Promise<void> {
+    return new Promise((resolve) => {
+      const check = () => {
+        const module = GameState.module;
+        if(this.session.connection.closed || (module && module !== before && module.area && module.readyToProcessEvents && !GameState.loadingModule)) resolve();
+        else setTimeout(check, 50);
+      };
+      check();
+    });
+  }
+
+  get creature(): Creature | undefined {
+    const id = this.session.self?.creatureId;
+    return id ? GameState.PartyManager.party.find((c) => c?.id === id) : undefined;
+  }
+
+  /** The guest's own character leads the party on this machine, so the camera and controls follow it. */
+  #takeCharacter(): void {
+    const creature = this.creature;
+    this.#applier.ownCreatureId = creature?.id ?? 0;
+    const party = GameState.PartyManager.party;
+    setRemoteCreatures([]);
+    if(creature && party[0] !== creature) GameState.PartyManager.SwitchLeaderAtIndex(party.indexOf(creature));
+    setRemoteCreatures(party.filter((c) => c && c !== creature).map((c) => c.id));
+  }
+
+  /** Call once a frame, after the game has moved. */
+  update(): void {
+    this.session.update();
+    if(!this.session.loadedSnapshot || GameState.Mode === EngineMode.LOADING) return;
+    // The host decides whether the game is paused, so a pause here is only a request.
+    const paused = GameState.State === EngineState.PAUSED;
+    if(paused !== this.#paused){
+      GameState.State = this.#paused ? EngineState.PAUSED : EngineState.RUNNING;
+      this.session.requestPause(paused);
+    }
+    this.#sendMove();
+  }
+
+  #sendMove(): void {
+    const creature = this.creature;
+    const control = creature?.playerControl;
+    if(!creature || !control) return;
+    const moving = !!control.active || Math.hypot(control.velX, control.velY) > 0;
+    // One more after stopping, so the host ends in the same spot.
+    if(!moving && !this.#moving) return;
+    const now = this.now();
+    if(moving && now < this.#nextMove) return;
+    this.#nextMove = now + MOVE_INTERVAL;
+    this.#moving = moving;
+    const { x, y, z } = creature.position;
+    this.session.move({ input: ++this.#input, x, y, z, facing: creature.rotation.z, moving, walking: !!control.walking });
+  }
+
+  close(reason?: string): void {
+    this.session.close(reason);
+  }
+
+  #end(): void {
+    setMultiplayerRole('single');
+    dropSnapshotFolders();
+  }
+}

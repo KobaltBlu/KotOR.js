@@ -1,3 +1,4 @@
+import { isMultiplayerGuest } from "@engine/multiplayer/multiplayerRole";
 import { Group } from "@gpu/scene/Node";
 import { MathUtils } from "@math";
 import * as path from "path";
@@ -582,6 +583,13 @@ export class Module {
   tick(delta = 0){
 
     if(this.readyToProcessEvents){
+
+      // The host's game decides what happens; a guest only shows it.
+      if(isMultiplayerGuest()){
+        this.area?.update(delta);
+        this.timeManager.update(delta);
+        return;
+      }
 
       //Process EffectList (module-level VFX / effects still tick every frame)
       let elLen = this.effects.length - 1;

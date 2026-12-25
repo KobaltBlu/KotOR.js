@@ -60,7 +60,8 @@ export async function loadSnapshot(packed: Uint8Array): Promise<void> {
   const dir = path.join(GUEST_SAVES, GUEST_SAVE);
   for(const [name, data] of files) await GameFileSystem.writeFile(path.join(dir, name), data);
   CurrentGame.gameinprogress_dir = GUEST_WORK;
-  const save = new SaveGame(GUEST_SAVE);
+  // Its info is read on load, once the folder below is set.
+  const save = new SaveGame(GUEST_SAVE, { loadNFO: false });
   save.directory = dir;
   await save.load();
 }

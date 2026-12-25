@@ -55,6 +55,7 @@ export { Module } from "@engine/module";
 export { driveResolveMoveTarget } from "@engine/movement";
 export * as Gpu from "@gpu";
 export * as Maths from "@math";
+export * from "@engine/multiplayer";
 export * from "@engine/machinima";
 export * from "@engine/render/gpu/GpuAreaView";
 export * from "@engine/render/gpu/GpuForgeView";

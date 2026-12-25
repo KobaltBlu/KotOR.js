@@ -1,3 +1,4 @@
+import { isRemotelyPlayed } from "@engine/multiplayer/multiplayerRole";
 import { ActionParameterType } from "@core/enums/actions/ActionParameterType";
 import { ActionStatus } from "@core/enums/actions/ActionStatus";
 import { ActionType } from "@core/enums/actions/ActionType";
@@ -87,7 +88,7 @@ export class ActionFollowLeader extends Action {
       return ActionStatus.FAILED;
     }
 
-    if(GameState.SOLOMODE){
+    if(GameState.SOLOMODE || isRemotelyPlayed(this.owner)){
       this.parkIdle(this.owner);
       return ActionStatus.COMPLETE;
     }

@@ -1,0 +1,201 @@
+import { GFFObject } from "@core/resource/GFFObject";
+import type { Creature } from "@engine/module/creature/Creature";
+import type { Door } from "@engine/module/door/Door";
+import type { GameObject } from "@engine/module/game-object/GameObject";
+import type { Placeable } from "@engine/module/Placeable";
+import { emptyObjectState, ReplicaFlag, ReplicaKind } from "@engine/multiplayer/world/ObjectState";
+import type { ObjectState } from "@engine/multiplayer/world/ObjectState";
+import { hasField, readFields } from "@engine/multiplayer/world/objectStateDelta";
+import { DISPLAY_DELAY, ReplicaMotion } from "@engine/multiplayer/world/ReplicaMotion";
+import { readWorldRecords } from "@engine/multiplayer/world/WorldRecordWriter";
+import { OdysseyModelAnimation } from "@engine/odyssey/OdysseyModelAnimation";
+import { GameState } from "@engine/runtime/GameState";
+
+/** Seconds the guest's own movement wins over the host's updates after the keys are let go. */
+const OWN_MOVE_GRACE = 0.4;
+
+interface Replica {
+  kind: ReplicaKind;
+  state: ObjectState;
+  motion: ReplicaMotion;
+  /** Told everything about it at least once; until then changes are not animated. */
+  known: boolean;
+  /** A clip the host started that this machine has not shown yet. */
+  clipPending: boolean;
+}
+
+/** On a guest: makes the loaded area match what the host sends. */
+export class WorldApplier {
+  ownCreatureId = 0;
+  #replicas = new Map<number, Replica>();
+  /** Host's clock minus ours, from the message that arrived soonest after it was sent. */
+  #clockOffset = -Infinity;
+  #ownMovedAt = -Infinity;
+
+  constructor(private now: () => number = () => performance.now() / 1000){}
+
+  receive(time: number, records: Uint8Array): void {
+    this.#clockOffset = Math.max(this.#clockOffset, time - this.now());
+    readWorldRecords(records, {
+      update: (id, kind, reader) => {
+        const replica = this.#replica(id, kind);
+        const mask = readFields(reader, replica.state);
+        this.#apply(id, replica, mask, time);
+      },
+      create: (id, kind, template) => this.#create(id, kind, template),
+      remove: (id) => {
+        this.#replicas.delete(id);
+        const object = GameState.GameObjectManager.GetClientObjectById(id);
+        if(object && !object.destroyed) object.destroy();
+      },
+    });
+  }
+
+  #replica(id: number, kind: ReplicaKind): Replica {
+    let replica = this.#replicas.get(id);
+    if(!replica){
+      replica = { kind, state: emptyObjectState(kind), motion: new ReplicaMotion(), known: false, clipPending: false };
+      this.#replicas.set(id, replica);
+    }
+    return replica;
+  }
+
+  #apply(id: number, replica: Replica, mask: number, time: number): void {
+    const { state } = replica;
+    if(hasField(mask, 'x') || hasField(mask, 'y') || hasField(mask, 'z') || hasField(mask, 'facing')){
+      replica.motion.push({ time, x: state.x, y: state.y, z: state.z, facing: state.facing });
+    }
+    if(hasField(mask, 'clip') || hasField(mask, 'clipSerial') || hasField(mask, 'pose')) replica.clipPending = true;
+    const object = GameState.GameObjectManager.GetClientObjectById(id);
+    if(object){
+      if(replica.kind === ReplicaKind.Creature) this.#creature(object as Creature, replica, mask);
+      else if(replica.kind === ReplicaKind.Door) this.#door(object as Door, replica, mask);
+      else this.#placeable(object as Placeable, state, mask);
+    }
+    replica.known = true;
+  }
+
+  #creature(creature: Creature, { state }: Replica, mask: number): void {
+    if(hasField(mask, 'hp')) creature.setHP(state.hp);
+    if(hasField(mask, 'fp')) creature.setFP(state.fp);
+    if(hasField(mask, 'flags')){
+      creature.combatData.combatState = !!(state.flags & ReplicaFlag.Combat);
+      creature.setStealthMode(!!(state.flags & ReplicaFlag.Stealth));
+    }
+    if(hasField(mask, 'target')){
+      const target = GameState.GameObjectManager.GetClientObjectById(state.target);
+      if(creature.combatRound) creature.combatRound.attackTarget = target;
+    }
+    if(hasField(mask, 'overlay') || hasField(mask, 'overlaySerial')){
+      if(!state.overlay){
+        creature.stopOverlayAnimation();
+      }else{
+        creature.overlayAnimationState = {
+          animationIndex: -1,
+          animationName: state.overlay,
+          animation: OdysseyModelAnimation.GetAnimation2DA(state.overlay),
+          started: false,
+          speed: 1,
+          stopFlag: 0x80,
+        };
+      }
+    }
+  }
+
+  #door(door: Door, replica: Replica, mask: number): void {
+    const { state } = replica;
+    if(hasField(mask, 'hp')) door.setHP(state.hp);
+    if(hasField(mask, 'flags')) door.setLocked(!!(state.flags & ReplicaFlag.Locked));
+    if(!hasField(mask, 'pose') && replica.known) return;
+    // The first update only confirms the snapshot; a door already in this state is left be.
+    if(door.alsoOpenState !== state.pose) door.setOpenState(state.pose, replica.known);
+  }
+
+  #placeable(placeable: Placeable, state: ObjectState, mask: number): void {
+    if(hasField(mask, 'hp')) placeable.setHP(state.hp);
+    if(hasField(mask, 'flags')) placeable.setLocked(!!(state.flags & ReplicaFlag.Locked));
+    if(hasField(mask, 'pose') && placeable.animStateInfo.currentAnimState !== state.pose){
+      placeable.setAnimationState(state.pose);
+    }
+  }
+
+  #create(id: number, kind: ReplicaKind, template: Uint8Array): void {
+    this.#replica(id, kind);
+    const area = GameState.module?.area;
+    // It may have been made while the snapshot was being taken.
+    if(!area || GameState.GameObjectManager.GetClientObjectById(id)) return;
+    const { Creature, Door, Placeable } = GameState.Module.Area;
+    const gff = new GFFObject(template);
+    const object: Creature | Door | Placeable =
+      kind === ReplicaKind.Creature ? new Creature(gff) : kind === ReplicaKind.Door ? new Door(gff) : new Placeable(gff);
+    object.id = id;
+    object.load();
+    area.attachObject(object);
+    const group = kind === ReplicaKind.Creature ? GameState.group.creatures
+      : kind === ReplicaKind.Door ? GameState.group.doors : GameState.group.placeables;
+    void object.loadModel().then(() => {
+      if(object.destroyed) return;
+      if(object.model){
+        object.model.userData.gameObject = object;
+        object.model.name = object.getTag();
+      }
+      group.add(object.container);
+      object.getCurrentRoom();
+      object.onSpawn();
+    });
+  }
+
+  /** The driver for every creature on a guest. */
+  drive(creature: Creature, _delta: number): boolean {
+    const replica = this.#replicas.get(creature.id);
+    const now = this.now();
+    if(creature.id === this.ownCreatureId){
+      const control = creature.playerControl;
+      if(control?.active || Math.hypot(control?.velX ?? 0, control?.velY ?? 0) > 0) this.#ownMovedAt = now;
+      if(now - this.#ownMovedAt < OWN_MOVE_GRACE) return false;
+    }
+    if(!replica) return true;
+    const place = replica.motion.at(now + this.#clockOffset - DISPLAY_DELAY);
+    if(place) this.#place(creature, place);
+    if(replica.clipPending || this.#fellOutOfStep(creature, replica.state)) this.#showClip(creature, replica);
+    return true;
+  }
+
+  /** Puts the guest's own character where the host says it is. */
+  correct(x: number, y: number, z: number, facing: number): void {
+    const creature = GameState.GameObjectManager.GetClientObjectById(this.ownCreatureId) as Creature | undefined;
+    if(creature) this.#place(creature, { x, y, z, facing });
+  }
+
+  #place(creature: Creature, place: { x: number; y: number; z: number; facing: number }): void {
+    const { position } = creature;
+    const moved = position.x !== place.x || position.y !== place.y || position.z !== place.z;
+    if(moved){
+      position.set(place.x, place.y, place.z);
+      creature.collisionManager.roomCheck(0);
+    }
+    if(creature.rotation.z !== place.facing) creature.setFacing(place.facing, true);
+  }
+
+  /** The engine drops to a resting pose by itself when it thinks a walk is over. */
+  #fellOutOfStep(creature: Creature, state: ObjectState): boolean {
+    const wanted = state.clip && OdysseyModelAnimation.GetAnimation2DA(state.clip);
+    return !!wanted && !!wanted.looping && creature.animationState.animation?.name?.toLowerCase() !== state.clip;
+  }
+
+  #showClip(creature: Creature, replica: Replica): void {
+    replica.clipPending = false;
+    const { state } = replica;
+    const animation: GameObjectAnimation = OdysseyModelAnimation.GetAnimation2DA(state.clip);
+    if(!animation?.name) return;
+    const previous = creature.animationState.animation;
+    creature.animationState = { index: state.pose, animation, started: false, speed: state.clipSpeed };
+    creature.syncAnimationFlagSideEffects(animation, state.pose, previous);
+  }
+
+  has(object: GameObject): boolean {
+    return this.#replicas.has(object.id);
+  }
+}
+
+type GameObjectAnimation = ReturnType<typeof OdysseyModelAnimation.GetAnimation2DA>;

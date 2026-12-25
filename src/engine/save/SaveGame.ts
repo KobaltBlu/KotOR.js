@@ -1,3 +1,4 @@
+import { isMultiplayerGuest } from "@engine/multiplayer/multiplayerRole";
 import * as path from "path";
 import { findLastLoadedSave, lastLoadedSaveKey } from "@engine/save/lastLoadedSave";
 import { GFFObject } from "@core/resource/GFFObject";
@@ -399,10 +400,11 @@ export class SaveGame {
    */
   async load(){
     await this.ensureNFO();
-    localStorage.setItem(lastLoadedSaveKey(GameState.GameKey), this.folderName);
+    if(!isMultiplayerGuest()) localStorage.setItem(lastLoadedSaveKey(GameState.GameKey), this.folderName);
     GameState.isLoadingSave = true;
     // The player's own game again: autosaves are back on.
     ModuleLoadCoordinator.skipAutoSave = false;
+    if(isMultiplayerGuest()) ModuleLoadCoordinator.skipAutoSave = true;
     ModuleSaveTable.autoSaveRequested = false;
     GameState.TutorialWindowTracker = [];
     ModuleSaveTable.clearAutoSaveTimer();

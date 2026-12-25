@@ -61,3 +61,7 @@ export function readFields(reader: ByteReader, state: ObjectState): number {
   }
   return mask;
 }
+
+export function hasField(mask: number, name: Field): boolean {
+  return !!(mask & (1 << FIELDS.findIndex((f) => f.name === name)));
+}

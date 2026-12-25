@@ -1,3 +1,4 @@
+import { isRemotelyPlayed } from "@engine/multiplayer/multiplayerRole";
 import { GameState } from "@engine/runtime/GameState";
 import { GpuOdysseyModel } from "@engine/render/gpu/GpuOdysseyModel";
 import { GFFObject } from "@core/resource/GFFObject";
@@ -1234,6 +1235,9 @@ export class PartyManager {
       console.warn(`Party Member at index 0 is already the party leader.`);
       return PartyManager.party[0];
     }
+
+    // Someone else is playing this one.
+    if(isRemotelyPlayed(PartyManager.party[index])) return PartyManager.party[0];
 
     const pm = PartyManager.party.splice(index, 1)[0];
     PartyManager.party.unshift(pm);

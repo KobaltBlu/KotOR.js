@@ -1,3 +1,4 @@
+import { isRemotelyPlayed } from "@engine/multiplayer/multiplayerRole";
 import type { Creature } from "@engine/module/creature/Creature";
 import type { Item } from "@engine/module/Item";
 import type { GameObject } from "@engine/module/game-object/GameObject";
@@ -1065,7 +1066,7 @@ export class CombatRound {
     // the player-controlled character, and not while a move is at the head of
     // the action queue.
     const ownerDead = !!this.owner.isDead?.();
-    const controlled = this.owner === GameState.PartyManager.getCurrentPlayer();
+    const controlled = this.owner === GameState.PartyManager.getCurrentPlayer() || isRemotelyPlayed(this.owner);
     const headAction = (this.owner as any).actionQueue?.[0];
     const moving = headAction?.type === ActionType.ActionMoveToPoint;
     const runEndRoundScript = normalEnd && !scriptedRound && !controlled && !ownerDead && !moving;
@@ -1111,7 +1112,7 @@ export class CombatRound {
     ){
       const creature = this.owner as Creature;
       if(
-        GameState.PartyManager.getCurrentPlayer() === creature &&
+        (GameState.PartyManager.getCurrentPlayer() === creature || isRemotelyPlayed(creature)) &&
         !creature.isDead()
       ){
         queueAttackActions(creature, { forceNearest });

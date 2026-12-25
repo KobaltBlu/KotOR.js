@@ -1,3 +1,4 @@
+import { isMultiplayerGuest } from "@engine/multiplayer/multiplayerRole";
 import { GameState } from "@engine/runtime/GameState";
 import { getDefaultRuntimeContext } from "@engine/runtime/context";
 import { GameEngineType } from "@core/enums/engine/GameEngineType";
@@ -654,16 +655,18 @@ export class Area extends GameObject {
    */
   update(delta: number = 0){
     // Re-read lengths each iteration: destroy/detach can splice mid-update
-    for(let i = 0; i < this.triggers.length; i++){
-      this.triggers[i]?.update(delta);
-    }
+    if(!isMultiplayerGuest()){
+      for(let i = 0; i < this.triggers.length; i++){
+        this.triggers[i]?.update(delta);
+      }
 
-    for(let i = 0; i < this.encounters.length; i++){
-      this.encounters[i]?.update(delta);
-    }
+      for(let i = 0; i < this.encounters.length; i++){
+        this.encounters[i]?.update(delta);
+      }
 
-    for(let i = 0; i < this.areaOfEffects.length; i++){
-      this.areaOfEffects[i]?.update(delta);
+      for(let i = 0; i < this.areaOfEffects.length; i++){
+        this.areaOfEffects[i]?.update(delta);
+      }
     }
 
     for(let i = 0; i < this.doors.length; i++){

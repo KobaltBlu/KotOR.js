@@ -3,7 +3,7 @@ import { emptyObjectState, ReplicaFlag, ReplicaKind } from '@engine/multiplayer/
 import type { ObjectState } from '@engine/multiplayer/world/ObjectState';
 import { readFields } from '@engine/multiplayer/world/objectStateDelta';
 import { ByteWriter } from '@engine/multiplayer/wire/ByteWriter';
-import { readWorldRecords } from '@engine/multiplayer/world/worldRecords';
+import { readWorldRecords } from '@engine/multiplayer/world/WorldRecordWriter';
 import { WorldView } from '@engine/multiplayer/world/WorldView';
 
 const creature = (values: Partial<ObjectState>): ObjectState => ({ ...emptyObjectState(ReplicaKind.Creature), ...values });
