@@ -41,6 +41,8 @@ export class Geometry {
   /** Bumped by every change of a bundled geometry's layout or data: while it stands, none of them has an upload due. */
   static bundledChanges = 0;
   private _total = 0;
+  private _verticesOf = -1;
+  private _vertices = 0;
   private _totalOf = -1;
   boundingSphere: Sphere | null = null;
   boundingBox: Box3 | null = null;
@@ -108,6 +110,14 @@ export class Geometry {
   }
 
   get vertexCount(): number {
+    if (this._verticesOf !== this.revision) {
+      this._verticesOf = this.revision;
+      this._vertices = this.countVertices();
+    }
+    return this._vertices;
+  }
+
+  private countVertices(): number {
     const position = this.attributes.get('position');
     if (!position) return 0;
     const stride = position.stride ? position.stride / position.array.BYTES_PER_ELEMENT : position.itemSize;

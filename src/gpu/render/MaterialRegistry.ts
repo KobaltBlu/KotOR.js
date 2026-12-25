@@ -7,6 +7,9 @@ const LAYOUT = createMaterialDataLayout();
 export const MATERIAL_DATA_STRIDE = LAYOUT.size;
 const STRIDE_F32 = MATERIAL_DATA_STRIDE / 4;
 
+/** Unchanged slots between two staged ones that go up along with them, rather than in another upload. */
+const UPLOAD_GAP = 16;
+
 /** A material's place in one registry. */
 export interface MaterialSlot { readonly registry: MaterialRegistry; index: number; version: number }
 
@@ -23,8 +26,10 @@ export class MaterialRegistry {
   private readonly slots = new Map<Material, MaterialSlot>();
   private readonly free: number[] = [];
   private next = 0;
-  private dirtyMin = Infinity;
-  private dirtyMax = -1;
+  /** Slots staged since the last upload (one may be named twice). */
+  private readonly dirty: number[] = [];
+  /** The buffer was replaced: every slot goes up. */
+  private replaced = false;
 
   constructor(readonly device: GPUDevice, initialCapacity = 256) {
     this.capacity = Math.max(1, initialCapacity);
@@ -72,12 +77,27 @@ export class MaterialRegistry {
 
   /** Upload staged changes. */
   flush(): void {
-    if (this.dirtyMax < 0) return;
-    const start = this.dirtyMin * MATERIAL_DATA_STRIDE;
-    const bytes = (this.dirtyMax - this.dirtyMin + 1) * MATERIAL_DATA_STRIDE;
-    this.device.queue.writeBuffer(this.buffer.handle, start, this.f32.buffer, start, bytes);
-    this.dirtyMin = Infinity;
-    this.dirtyMax = -1;
+    const dirty = this.dirty;
+    if (this.replaced) {
+      this.replaced = false;
+      if (this.next > 0) this.uploadSlots(0, this.next - 1);
+    } else if (dirty.length) {
+      // A few materials change each frame (grass, animated ones), wherever their slots are.
+      if (dirty.length > 1) dirty.sort(ascending);
+      let first = dirty[0], last = first;
+      for (let i = 1; i < dirty.length; i++) {
+        const slot = dirty[i];
+        if (slot - last > UPLOAD_GAP) { this.uploadSlots(first, last); first = slot; }
+        last = slot;
+      }
+      this.uploadSlots(first, last);
+    }
+    dirty.length = 0;
+  }
+
+  private uploadSlots(first: number, last: number): void {
+    const start = first * MATERIAL_DATA_STRIDE;
+    this.device.queue.writeBuffer(this.buffer.handle, start, this.f32.buffer, start, (last - first + 1) * MATERIAL_DATA_STRIDE);
   }
 
   dispose(): void {
@@ -94,8 +114,7 @@ export class MaterialRegistry {
     f[base + 4] = material.alphaTest;
     f.set(material.params.subarray(0, 3), base + 5);
     f.set(material.params.subarray(3, 31), base + 8);
-    this.dirtyMin = Math.min(this.dirtyMin, index);
-    this.dirtyMax = Math.max(this.dirtyMax, index);
+    this.dirty.push(index);
   }
 
   private grow(count: number): void {
@@ -109,11 +128,14 @@ export class MaterialRegistry {
     this.capacity = capacity;
     this.generation++;
     // The new buffer is empty: re-upload every slot.
-    this.dirtyMin = 0;
-    this.dirtyMax = Math.max(this.dirtyMax, this.next - 1);
+    this.replaced = true;
   }
 
   private createBuffer(capacity: number): Buffer {
     return new Buffer(this.device, { label: 'material-data', size: capacity * MATERIAL_DATA_STRIDE, usage: BufferUsage.STORAGE | BufferUsage.COPY_DST });
   }
+}
+
+function ascending(a: number, b: number): number {
+  return a - b;
 }

@@ -8,6 +8,7 @@ import {
   grassInstanceRank,
 } from "@engine/managers/grass/grassDistribution";
 import type { GrassBladePlacement, GrassRoomLayout } from "@engine/managers/grass/grassPlacement";
+import type { GrassTrampleField } from "@engine/managers/grass/GrassTrampleField";
 import {
   GRASS_CULL_JITTER_SLACK,
   GRASS_CULL_KEEP_SLACK,
@@ -142,6 +143,7 @@ const TRAMPLE_SAMPLER: GPUSamplerDescriptor = {
 export class GpuGrassTrample {
   readonly texture: Texture;
   private version = -1;
+  private pixels: Uint8Array<ArrayBuffer> | null = null;
 
   constructor(readonly device: GPUDevice, readonly size: number) {
     this.texture = new Texture(device, {
@@ -153,11 +155,17 @@ export class GpuGrassTrample {
   }
 
   /** Upload the field's texels when they changed. */
-  sync(pixels: Uint8Array, version: number): void {
-    if (version === this.version) return;
-    this.version = version;
-    this.device.queue.writeTexture({ texture: this.texture.handle }, pixels as Uint8Array<ArrayBuffer>, { bytesPerRow: this.size * 4 }, [this.size, this.size]);
+  sync(field: GrassTrampleField): void {
+    if (field.version === this.version) return;
+    this.pixels = field.pixels as Uint8Array<ArrayBuffer>;
+    field.takeChanges(this.version, this.upload);
+    this.version = field.version;
   }
+
+  private readonly upload = (x: number, y: number, width: number, height: number): void => {
+    const row = this.size * 4;
+    this.device.queue.writeTexture({ texture: this.texture.handle, origin: [x, y] }, this.pixels!, { offset: y * row + x * 4, bytesPerRow: row }, [width, height]);
+  };
 
   dispose(): void {
     this.texture.dispose();

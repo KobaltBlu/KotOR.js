@@ -37,6 +37,9 @@ export class Dangly {
   /** Wind displacement in local space (scaled per vertex by its travel limit). */
   readonly wind = new Vector3();
 
+  /** Gives the wind once this step is drawn (stepAgain). */
+  private lateWind: ((out: Vector3) => void) | null = null;
+
   /** GPU-side state, owned by the renderer. */
   gpuState: { dispose(): void } | null = null;
 
@@ -71,11 +74,32 @@ export class Dangly {
     this.deltaQuaternion.copy(deltaQuaternion);
     this.parentDelta.copy(parentDelta);
     this.wind.copy(wind);
+    this.lateWind = null;
+  }
+
+  /**
+   * Integrate one step with the last one's motion: the mesh stands still.
+   * Most cloth in a room is out of view, so `wind` is only asked for the
+   * step's wind when the mesh is drawn (settleWind).
+   */
+  stepAgain(dt: number, wind: (out: Vector3) => void): void {
+    this.mode = DanglyMode.Step;
+    this.dt = dt;
+    this.lateWind = wind;
+  }
+
+  /** Bring `wind` up to date with the last step. */
+  settleWind(): void {
+    const late = this.lateWind;
+    if (late === null) return;
+    this.lateWind = null;
+    late(this.wind);
   }
 
   /** Snap back to rest this frame. */
   reset(): void {
     this.mode = DanglyMode.Reset;
+    this.lateWind = null;
   }
 
   dispose(): void {

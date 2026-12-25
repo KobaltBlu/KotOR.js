@@ -1104,7 +1104,7 @@ export class Renderer {
         // Items are as the last frame prepared them: one whose textures have
         // changed since may need another pipeline, so it waits for the next.
         if (item.mesh.material.textureVersion !== item.textureVersion) continue;
-        if (!item.mesh.instances && !camera.frustum.intersectsSphere(worldBoundingSphere(this.localSphere(item.mesh), item.mesh.matrixWorld, _sphere))) continue;
+        if (!item.mesh.instances && !camera.frustum.intersectsSphere(this.worldSphere(item))) continue;
         this.drawItem(pass, item, undefined);
       }
     }
@@ -1702,6 +1702,15 @@ export class Renderer {
   }
 
   // --- per-mesh state ------------------------------------------------------
+
+  /** An item's bounds where its mesh stands now: as it was prepared, unless it moved since. */
+  private worldSphere(item: DrawItem): Sphere {
+    const mesh = item.mesh, local = this.localSphere(mesh), center = local.center;
+    const place = this.placed[item.objectIndex - this.placedBase];
+    if (place !== undefined && place.mesh === mesh && place.worldVersion === mesh.worldVersion && mesh.matrixWorldAutoUpdate === true
+      && place.x === center.x && place.y === center.y && place.z === center.z && place.radius === local.radius) return place.world;
+    return worldBoundingSphere(local, mesh.matrixWorld, _sphere);
+  }
 
   private localSphere(mesh: Mesh): Sphere {
     if (mesh.instances?.boundingSphere) return mesh.instances.boundingSphere;

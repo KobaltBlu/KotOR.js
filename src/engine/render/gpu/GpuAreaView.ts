@@ -1435,7 +1435,7 @@ export class GpuAreaView {
     if (GameState.grassManager) GameState.grassManager.grown = this.grass.size > 0;
     if (!this.grass.size) return;
     const field = GameState.grassManager?.trample;
-    if (field && this.trample) this.trample.sync(field.pixels, field.version);
+    if (field && this.trample) this.trample.sync(field);
     this.grassGusts?.update(GameState.windManager?.pointSourceWinds ?? [], view.position);
     const wind = GameState.windManager?.globalWind ?? { x: 0, y: 0, z: 0 };
     const camera = view.position;

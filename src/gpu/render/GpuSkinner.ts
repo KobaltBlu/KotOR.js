@@ -134,6 +134,7 @@ export class GpuSkinner implements TwoViews {
   private danglyParams: Buffer;
   private danglyParamsCapacity = 0;
   private danglyParamsData = new Float32Array(0);
+  private danglyParamsWords = new Uint32Array(0);
   private readonly danglyGroups = new WeakMap<Dangly, { group: GPUBindGroup; generation: number; params: Buffer }>();
   private vertexTotal = 0;
   private paletteTotal = 0;
@@ -340,8 +341,10 @@ export class GpuSkinner implements TwoViews {
       this.danglyParams = this.createDanglyParams(capacity);
     }
     const f32 = this.danglyParamsData;
-    const u32 = new Uint32Array(f32.buffer);
-    this.danglyJobs.forEach(({ dangly, outBase }, i) => {
+    const u32 = this.danglyParamsWords;
+    for (let i = 0; i < count; i++) {
+      const { dangly, outBase } = this.danglyJobs[i];
+      dangly.settleWind();
       const o = (i * PARAMS_STRIDE) / 4;
       u32[o] = dangly.vertexCount; u32[o + 1] = outBase; u32[o + 2] = dangly.mode; u32[o + 3] = 0;
       const q = dangly.deltaQuaternion;
@@ -350,7 +353,7 @@ export class GpuSkinner implements TwoViews {
       f32[o + 12] = dangly.wind.x; f32[o + 13] = dangly.wind.y; f32[o + 14] = dangly.wind.z; f32[o + 15] = 0;
       f32[o + 16] = dangly.displacement; f32[o + 17] = dangly.tightness; f32[o + 18] = dangly.period; f32[o + 19] = 0;
       dangly.mode = DanglyMode.Hold;
-    });
+    }
     this.device.queue.writeBuffer(this.danglyParams.handle, 0, f32.buffer, 0, count * PARAMS_STRIDE);
   }
 
@@ -380,6 +383,7 @@ export class GpuSkinner implements TwoViews {
   private createDanglyParams(jobs: number): Buffer {
     this.danglyParamsCapacity = jobs;
     this.danglyParamsData = new Float32Array((jobs * PARAMS_STRIDE) / 4);
+    this.danglyParamsWords = new Uint32Array(this.danglyParamsData.buffer);
     return new Buffer(this.device, { label: 'dangly-params', size: jobs * PARAMS_STRIDE, usage: BufferUsage.UNIFORM | BufferUsage.COPY_DST });
   }
 

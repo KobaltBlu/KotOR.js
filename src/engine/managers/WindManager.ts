@@ -1,6 +1,11 @@
 import { Vector2, Vector3 } from "@math";
 import { ODYSSEY_AREA_WIND_DIRECTION } from "@engine/render/odyssey/windPowerContext";
 
+/** Wind turns in steps of a 32nd of a circle. */
+const TURN_STEP = Math.PI / 16;
+const TURN_COS = Float64Array.from({ length: 32 }, (_, i) => Math.cos(i * TURN_STEP));
+const TURN_SIN = Float64Array.from({ length: 32 }, (_, i) => Math.sin(i * TURN_STEP));
+
 const WIND_GRID_SIZE = 16;
 const WIND_GRID_CELLS = WIND_GRID_SIZE * WIND_GRID_SIZE;
 const MAX_POINT_SOURCES = 16;
@@ -43,6 +48,7 @@ export class WindManager {
 
   private _scratchPos = new Vector3();
   private _scratchWind = new Vector3();
+  private _scratchPoint = new Vector3();
 
   constructor() {
     this.currentNoiseField = this.noiseField0;
@@ -196,31 +202,31 @@ export class WindManager {
   }
 
   private rotateVectorByTrigLookup(v: Vector3, horizontalDev: number, verticalDev: number): Vector3 {
-    const step = Math.PI / 16;
-    const hIdx = Math.round(horizontalDev / step) & 31;
-    const vIdx = Math.round(verticalDev / step) & 31;
-    const hc = Math.cos(hIdx * step);
-    const hs = Math.sin(hIdx * step);
-    const vc = Math.cos(vIdx * step);
-    const vs = Math.sin(vIdx * step);
+    const hIdx = Math.round(horizontalDev / TURN_STEP) & 31;
+    const vIdx = Math.round(verticalDev / TURN_STEP) & 31;
+    const hc = TURN_COS[hIdx];
+    const hs = TURN_SIN[hIdx];
+    const vc = TURN_COS[vIdx];
+    const vs = TURN_SIN[vIdx];
 
     const qw = vc * hc;
     const qx = vc * hs;
     const qy = vs * hc;
     const qz = -vs * hs;
 
-    const u = new Vector3(qx, qy, qz);
-    const result = new Vector3();
-    const dotUV = u.dot(v);
-    const dotUU = u.dot(u);
-    result.copy(u).multiplyScalar(2 * dotUV);
-    result.addScaledVector(v, qw * qw - dotUU);
-    result.add(new Vector3().crossVectors(u, v).multiplyScalar(2 * qw));
-    return result;
+    const x = v.x, y = v.y, z = v.z;
+    const along = 2 * (qx * x + qy * y + qz * z);
+    const keep = qw * qw - (qx * qx + qy * qy + qz * qz);
+    const across = 2 * qw;
+    return new Vector3(
+      qx * along + x * keep + (qy * z - qz * y) * across,
+      qy * along + y * keep + (qz * x - qx * z) * across,
+      qz * along + z * keep + (qx * y - qy * x) * across,
+    );
   }
 
-  pointSourceWindVector(position: Vector3): Vector3 {
-    const result = new Vector3();
+  pointSourceWindVector(position: Vector3, result = new Vector3()): Vector3 {
+    result.set(0, 0, 0);
     for (const src of this.pointSourceWinds) {
       const delta = this._scratchPos.copy(position).sub(src.position);
       const d = Math.max(Math.abs(delta.x), Math.abs(delta.y), Math.abs(delta.z));
@@ -254,7 +260,7 @@ export class WindManager {
   getGlobalWind(position: Vector3, scale: number): Vector3 {
     const noise = this.sampleBlendedNoise(position.x, position.y);
     this._scratchWind.copy(this.globalWind).multiplyScalar(scale * noise);
-    this._scratchWind.add(this.pointSourceWindVector(position));
+    this._scratchWind.add(this.pointSourceWindVector(position, this._scratchPoint));
 
     if (this._scratchWind.lengthSq() < 1e-12 && this.globalWind.lengthSq() < 1e-12) {
       return new Vector3();

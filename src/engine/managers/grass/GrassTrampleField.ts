@@ -16,6 +16,8 @@ const SPRING_C = 2 * SPRING_ZETA * Math.sqrt(SPRING_K);
 /** How fast a foot presses blades toward their stamped target (1/s). */
 const PRESS_RATE = 22;
 const MAX_SUBSTEP = 1 / 90;
+/** Texel rows per band that changes are kept by. */
+const BAND_ROWS = 32;
 /** Recenter when the focus point drifts this far from the window centre. */
 const RECENTER_DISTANCE = 6;
 
@@ -56,6 +58,11 @@ export class GrassTrampleField {
     return this.data;
   }
   private dirty = false;
+  /** First and last changed texel column of each band of rows since they were last taken (first > last: none). */
+  private bandFirst: Int32Array;
+  private bandLast: Int32Array;
+  /** The version the changes were last taken at. */
+  private takenVersion = Number.NaN;
 
   private originX = 0;
   private originY = 0;
@@ -75,11 +82,31 @@ export class GrassTrampleField {
     this.uy = new Int32Array(n);
     this.activeFlag = new Uint8Array(n);
     this.data = new Uint8Array(n * 4);
+    this.bandFirst = new Int32Array(Math.ceil(size / BAND_ROWS)).fill(size);
+    this.bandLast = new Int32Array(this.bandFirst.length).fill(-1);
     for(let i = 0; i < n; i++){
       this.writeTexel(i, 0, 0);
     }
 
     this.version++;
+  }
+
+  /**
+   * Visit the rectangles of texels changed since `since`, the version the
+   * caller last took them at (all of them when that is not the last taken).
+   */
+  takeChanges(since: number, visit: (x: number, y: number, width: number, height: number) => void): void {
+    const whole = since !== this.takenVersion;
+    this.takenVersion = this.version;
+    if(whole) visit(0, 0, this.size, this.size);
+    for(let i = 0; i < this.bandFirst.length; i++){
+      const first = this.bandFirst[i], last = this.bandLast[i];
+      if(first > last) continue;
+      this.bandFirst[i] = this.size;
+      this.bandLast[i] = -1;
+      const y = i * BAND_ROWS;
+      if(!whole) visit(first, y, last - first + 1, Math.min(BAND_ROWS, this.size - y));
+    }
   }
 
   get activeCount(): number {
@@ -312,9 +339,18 @@ export class GrassTrampleField {
     const o = s * 4;
     const cx = Math.max(-1, Math.min(1, bx));
     const cy = Math.max(-1, Math.min(1, by));
-    this.data[o] = Math.round(128 + cx * 127);
-    this.data[o + 1] = Math.round(128 + cy * 127);
-    this.data[o + 2] = Math.round(Math.min(1, Math.sqrt(cx * cx + cy * cy)) * 255);
-    this.data[o + 3] = 255;
+    const r = Math.round(128 + cx * 127);
+    const g = Math.round(128 + cy * 127);
+    const b = Math.round(Math.min(1, Math.sqrt(cx * cx + cy * cy)) * 255);
+    const data = this.data;
+    // A blade held down keeps its texel.
+    if(data[o] === r && data[o + 1] === g && data[o + 2] === b && data[o + 3] === 255) return;
+    data[o] = r;
+    data[o + 1] = g;
+    data[o + 2] = b;
+    data[o + 3] = 255;
+    const row = (s / this.size) | 0, column = s - row * this.size, band = (row / BAND_ROWS) | 0;
+    if(column < this.bandFirst[band]) this.bandFirst[band] = column;
+    if(column > this.bandLast[band]) this.bandLast[band] = column;
   }
 }
