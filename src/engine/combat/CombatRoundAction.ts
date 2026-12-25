@@ -246,6 +246,9 @@ export class CombatRoundAction {
     this.numAttacks = get('NumAttacks');
     this.actionType = get('ActionType', CombatActionType.INVALID);
     this.retargettable = get('Retargettable');
+    // Saves don't name the power or item. Class 0 (not a script cast) keeps the
+    // known-power check on, so a restored cast order is dropped, not retried.
+    this.spellClassIndex = 0;
 
     const targetId = get('Target', GameObjectConstant.OBJECT_INVALID);
     const invSlot = get('InventorySlot', 0);

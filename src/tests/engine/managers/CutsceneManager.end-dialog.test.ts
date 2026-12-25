@@ -286,6 +286,29 @@ describe('CutsceneManager ScriptEndDialogu', () => {
     expect(s.console_.onEndDialog).not.toHaveBeenCalled();
   });
 
+  // Taris apartments puzzle box: the wrong hologram pauses the talk and destroys
+  // all six, so the one that owned the conversation never resumes it.
+  test('a paused conversation closes without end scripts when its owner is destroyed', () => {
+    const s = areaScene();
+    const ended = { run: jest.fn() };
+    const aborted = { run: jest.fn() };
+    CutsceneManager.dialog.scripts = { onEndConversation: ended, onEndConversationAbort: aborted } as any;
+    CutsceneManager.paused = true;
+    try {
+      CutsceneManager.onObjectDestroyed(s.bodyguard as any);
+      expect(CutsceneManager.active).toBe(true);
+      CutsceneManager.onObjectDestroyed(s.leader as any);
+    } finally { s.restore(); }
+
+    expect(CutsceneManager.active).toBe(false);
+    expect(CutsceneManager.paused).toBe(false);
+    expect(CutsceneManager.dialog).toBeUndefined();
+    expect(ended.run).not.toHaveBeenCalled();
+    expect(aborted.run).not.toHaveBeenCalled();
+    for(const o of [s.leader, s.pc, s.bodyguard]) expect(o.onEndDialog).not.toHaveBeenCalled();
+    expect(CutsceneManager.showEquippedItemsAfterDialog).toHaveBeenCalled();
+  });
+
   test('a bark tells only its owner', () => {
     const s = areaScene();
     CutsceneManager.cutsceneMode = CutsceneMode.BARK;

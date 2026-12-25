@@ -18,6 +18,8 @@ import { WeaponWield } from "@core/enums/combat/WeaponWield";
 import { Dice } from "@core/utility/Dice";
 import { DiceType } from "@core/enums/combat/DiceType";
 import {
+  applyDamageImmunity,
+  applyDamageResistance,
   mitigateDamageAmount,
   scaleDamageChannels,
 } from "@engine/combat/damageMitigation";
@@ -547,6 +549,28 @@ export class CombatAttackData {
     }
     this.pendingOnHitEffects.length = 0;
     this.damageApplied = true;
+  }
+
+  /**
+   * Build the damage a returned bolt does to the creature that fired it. The
+   * rolled damage goes through the defender's protections first, then through
+   * the shooter's own resistance and immunity.
+   * @returns undefined when nothing is left to hurt the shooter
+   */
+  createReturnedDamageEffect(shooter: Creature, defender: Creature): EffectDamage | undefined {
+    if(!shooter || !defender || defender.plot) return undefined;
+
+    const flags = (this.attackWeapon?.getDamageFlags?.() | 0) || 1;
+    let amount = mitigateDamageAmount(defender, this.getTotalDamage(), flags, 0);
+    amount = applyDamageResistance(shooter, amount, flags);
+    amount = applyDamageImmunity(shooter, amount, flags);
+    if(amount <= 0) return undefined;
+
+    const damageEffect = new EffectDamage();
+    damageEffect.setCreator(shooter);
+    damageEffect.setInt(damageTypeFlagToChannel(flags), amount);
+    damageEffect.setInt(19, 1);
+    return damageEffect;
   }
 
   /**

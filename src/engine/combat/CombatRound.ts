@@ -1342,6 +1342,7 @@ export class CombatRound {
       if(showFloaty){
         TextSprite3D.CreateOnObject(attack.reactObject, tlkFloaty(AttackSummaryStrRef.RETURNED) || 'Returned!', TextSprite3DType.NEUTRAL, 1500);
       }
+      if(!scripted) this.applyReturnedDamage(attack);
       attack.damageApplied = true;
     }else{
       attack.damageApplied = true;
@@ -1349,19 +1350,32 @@ export class CombatRound {
   }
 
   /**
-   * GetSpellActionPending
-   * true when a cast is in progress or a CAST_SPELL is still scheduled.
-   * (list check uses action-type byte; KotOR Combat uses CAST_SPELL=9.)
+   * Whether a cast is under way in this round. Powers and items still waiting
+   * in the queue are separate orders and do not count.
    */
   getSpellActionPending(): boolean {
-    if(this.spellCastRound) return true;
-    for(let i = 0; i < this.scheduledActionList.length; i++){
-      const t = this.scheduledActionList[i]?.actionType;
-      if(t === CombatActionType.CAST_SPELL || t === CombatActionType.ITEM_CAST_SPELL){
-        return true;
-      }
-    }
-    return false;
+    return this.spellCastRound;
+  }
+
+  /**
+   * A returned bolt hurts whoever fired it. It lands once it has flown back,
+   * which takes as long as the flight to the defender did.
+   */
+  applyReturnedDamage(attack: CombatAttackData){
+    const shooter = this.owner as Creature;
+    const effect = attack.createReturnedDamageEffect(shooter, attack.reactObject as Creature);
+    if(!effect || !GameState.module) return;
+
+    const future = GameState.module.timeManager.getFutureTimeFromSeconds(
+      Math.max(0, attack.reaxnDelay || 0) / 1000
+    );
+    const event = new GameState.GameEventFactory.EventApplyEffect();
+    event.setEffect(effect);
+    event.setCaller(shooter);
+    event.setObject(shooter);
+    event.setDay(future.pauseDay);
+    event.setTime(future.pauseTime);
+    GameState.module.addEvent(event);
   }
 
   /**
@@ -1373,17 +1387,10 @@ export class CombatRound {
   }
 
   /**
-   * RemoveSpellAction
-   * drop pending spell/item-cast entries (action-type byte 2 covers both)
-   * from the scheduled list and clear the active round action when it is a cast.
+   * Clear the cast this round has just finished or failed. Orders queued after
+   * it stay, so the next one starts when the round ends.
    */
   removeSpellAction(){
-    this.scheduledActionList = this.scheduledActionList.filter(
-      (a) => {
-        const t = a?.actionType;
-        return t !== CombatActionType.CAST_SPELL && t !== CombatActionType.ITEM_CAST_SPELL;
-      }
-    );
     this.spellCastRound = false;
     const cur = this.action?.actionType;
     if(cur === CombatActionType.CAST_SPELL || cur === CombatActionType.ITEM_CAST_SPELL){
@@ -1395,11 +1402,7 @@ export class CombatRound {
    * RemoveSpellActionFromRound.
    */
   removeSpellActionFromRound(){
-    if(this.getSpellActionPending()){
-      this.removeSpellAction();
-    }else{
-      this.spellCastRound = false;
-    }
+    this.removeSpellAction();
   }
 
   /**
@@ -2692,7 +2695,12 @@ export class CombatRound {
         targetCreature &&
         this.resolveDefensiveEffects(creature, targetCreature, attack, combatAction, attackTotal, wouldHit)
       ){
-        // Deflected / parried — no damage
+        // The defender takes nothing, but a returned bolt still carries its
+        // damage back to the shooter.
+        if(attack.attackResult === AttackResult.DEFLECTED){
+          attack.calculateDamage(creature, false, combatAction.feat);
+          attack.killingBlow = false;
+        }
       }else if(naturalRoll == 1 || !wouldHit){
         combatAction.attackResult = AttackResult.MISS;
         attack.attackResult = AttackResult.MISS;
