@@ -62,7 +62,9 @@ export const CExoLocStringEditor: React.FC<CExoLocStringEditorProps> = ({
 
   const handleSubstringChange = (index: number, field: 'language' | 'gender' | 'str', newValue: any) => {
     const updatedSubstrings = [...substrings];
-    const substring = updatedSubstrings[index];
+    // A copy, so Cancel still has the text as it was.
+    const substring = new KotOR.CExoLocSubString(substrings[index].GetStringID(), substrings[index].getString());
+    updatedSubstrings[index] = substring;
     
     if (field === 'language') {
       substring.setLanguage(Number(newValue));

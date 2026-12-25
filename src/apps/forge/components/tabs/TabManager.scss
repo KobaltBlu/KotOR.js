@@ -220,6 +220,44 @@
           min-height: var(--forge-tab-height);
         }
 
+        .sub-tab-list {
+          display: flex;
+          height: 100%;
+          overflow-x: auto;
+          overflow-y: hidden;
+          scrollbar-width: thin;
+          background: var(--forge-bg);
+          border-bottom: 1px solid var(--forge-border);
+        }
+
+        .sub-tab-list__tab {
+          flex: none;
+          padding: 0 12px;
+          border: none;
+          border-right: 1px solid var(--forge-border-subtle);
+          border-bottom: 2px solid transparent;
+          border-radius: 0;
+          background: transparent;
+          color: var(--forge-text-muted);
+          font-size: var(--forge-font-size);
+          cursor: pointer;
+
+          &:hover {
+            color: var(--forge-text-bright);
+          }
+
+          &.active {
+            border-bottom-color: var(--forge-accent);
+            background: var(--forge-bg-elevated);
+            color: var(--forge-text-bright);
+          }
+
+          &:focus-visible {
+            outline: 1px solid var(--forge-accent);
+            outline-offset: -2px;
+          }
+        }
+
         .vertical-tabs-container {
           position: relative;
           flex: 1;

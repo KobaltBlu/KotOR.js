@@ -25,6 +25,8 @@ const PAD = 8;
 export interface ForgeColorFieldProps {
   value: ForgeRgb01;
   onChange: (value: ForgeRgb01) => void;
+  /** What the colour is for, read out with each control. */
+  label?: string;
 }
 
 function emitRgb(hsv: { h: number; s: number; v: number }, onChange: (value: ForgeRgb01) => void) {
@@ -33,6 +35,7 @@ function emitRgb(hsv: { h: number; s: number; v: number }, onChange: (value: For
 }
 
 export function ForgeColorField(props: ForgeColorFieldProps) {
+  const label = props.label ?? "Color";
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [wheelOpen, setWheelOpen] = useState(false);
   const hsv = useMemo(() => rgb01ToHsv(props.value), [props.value.r, props.value.g, props.value.b]);
@@ -166,8 +169,9 @@ export function ForgeColorField(props: ForgeColorFieldProps) {
           type="button"
           className="forge-color-field__swatch"
           style={{ background: hex }}
-          title="Toggle color wheel"
-          aria-label="Toggle color wheel"
+          title="Color wheel"
+          aria-label={`${label}: color wheel`}
+          aria-expanded={wheelOpen}
           onClick={() => setWheelOpen((open) => !open)}
         />
         <input
@@ -180,12 +184,12 @@ export function ForgeColorField(props: ForgeColorFieldProps) {
               props.onChange(next);
             }
           }}
-          aria-label="Fade color"
+          aria-label={label}
         />
         <div className="forge-color-field__channels">
-          <ForgeInput type="number" step={0.01} min={0} max={1} value={clamp01(props.value.r)} aria-label="R" onChange={(e) => setChannel("r", Number(e.target.value))} />
-          <ForgeInput type="number" step={0.01} min={0} max={1} value={clamp01(props.value.g)} aria-label="G" onChange={(e) => setChannel("g", Number(e.target.value))} />
-          <ForgeInput type="number" step={0.01} min={0} max={1} value={clamp01(props.value.b)} aria-label="B" onChange={(e) => setChannel("b", Number(e.target.value))} />
+          <ForgeInput type="number" step={0.01} min={0} max={1} value={clamp01(props.value.r)} aria-label={`${label}: red`} onChange={(e) => setChannel("r", Number(e.target.value))} />
+          <ForgeInput type="number" step={0.01} min={0} max={1} value={clamp01(props.value.g)} aria-label={`${label}: green`} onChange={(e) => setChannel("g", Number(e.target.value))} />
+          <ForgeInput type="number" step={0.01} min={0} max={1} value={clamp01(props.value.b)} aria-label={`${label}: blue`} onChange={(e) => setChannel("b", Number(e.target.value))} />
         </div>
       </div>
       {wheelOpen ? (

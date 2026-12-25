@@ -1,39 +1,32 @@
-@use "tokens" as *;
+.forge-checkbox__label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 4px;
+  font-size: var(--forge-font-size) !important;
+  color: var(--forge-text) !important;
+  cursor: pointer !important;
+  user-select: none;
 
-input[type=checkbox].ui {
-  visibility: hidden;
-  width: 1px;
-  height: 1px;
-  position: absolute;
+  input {
+    appearance: none;
+    flex: none;
+    width: 14px;
+    height: 14px;
+    margin: 0;
+    border: 1px solid var(--forge-text-muted);
+    border-radius: var(--forge-radius);
+    background: var(--forge-bg-input);
+    cursor: inherit;
 
-  + label {
-    padding: 2px 4px;
-    cursor: pointer;
-    vertical-align: middle;
-    user-select: none;
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    font-size: var(--forge-font-size);
-
-    &:before {
-      content: '';
-      display: inline-block;
-      width: 13px;
-      height: 13px;
-      background: var(--forge-bg-input);
-      border: 1px solid var(--forge-border);
-      border-radius: var(--forge-radius);
-      vertical-align: middle;
+    &:checked {
+      border-color: var(--forge-accent);
+      background: var(--forge-accent) url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3e%3cpath fill='none' stroke='%23fff' stroke-linecap='round' stroke-linejoin='round' stroke-width='2' d='M3 8l4 4 6-7'/%3e%3c/svg%3e") center / 10px 10px no-repeat;
     }
-  }
 
-  &:checked + label:before {
-    background: var(--forge-accent);
-    border-color: var(--forge-accent);
-    background-image: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3e%3cpath fill='none' stroke='%23fff' stroke-linecap='round' stroke-linejoin='round' stroke-width='2' d='M3 8l4 4 6-7'/%3e%3c/svg%3e");
-    background-size: 10px 10px;
-    background-repeat: no-repeat;
-    background-position: center;
+    &:focus-visible {
+      outline: 2px solid var(--forge-accent);
+      outline-offset: 1px;
+    }
   }
 }

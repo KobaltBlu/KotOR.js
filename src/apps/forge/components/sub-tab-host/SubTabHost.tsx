@@ -1,4 +1,4 @@
-import React, { useState, ReactNode } from "react";
+import React, { useId, useState, ReactNode } from "react";
 
 export interface SubTab {
   id: string;
@@ -54,18 +54,43 @@ export const SubTabHost: React.FC<SubTabHostProps> = ({
   contentStyle = {}
 }) => {
   const [selectedTab, setSelectedTab] = useState<string>(defaultTab || tabs[0]?.id || '');
+  const id = useId();
+
+  /** Arrows, Home and End move along the tabs, as in any tab list. */
+  const onTabKey = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    const at = tabs.findIndex((tab) => tab.id === selectedTab);
+    const next = e.key === 'ArrowRight' ? at + 1
+      : e.key === 'ArrowLeft' ? at - 1 + tabs.length
+      : e.key === 'Home' ? 0
+      : e.key === 'End' ? tabs.length - 1 : undefined;
+    if (next === undefined || !tabs.length) return;
+    e.preventDefault();
+    const index = next % tabs.length;
+    setSelectedTab(tabs[index].id);
+    (e.currentTarget.children[index] as HTMLElement | undefined)?.focus();
+  };
 
   return (
     <div style={{ height: '100%' }}>
       <div className="vertical-tabs" style={{ height: '100%' }}>
-        <div className="vertical-tabs-nav" role="navigation">
-          <ul className="tabs-menu">
+        <div className="vertical-tabs-nav">
+          <div className="sub-tab-list" role="tablist" onKeyDown={onTabKey}>
             {tabs.map(tab => (
-              <li key={tab.id} className={`forge-tab ${selectedTab === tab.id ? 'active' : ''}`} onClick={() => setSelectedTab(tab.id)}>
-                <a>{tab.label}</a>
-              </li>
+              <button
+                key={tab.id}
+                type="button"
+                role="tab"
+                id={`${id}-tab-${tab.id}`}
+                aria-selected={selectedTab === tab.id}
+                aria-controls={`${id}-panel-${tab.id}`}
+                tabIndex={selectedTab === tab.id ? 0 : -1}
+                className={`sub-tab-list__tab ${selectedTab === tab.id ? 'active' : ''}`}
+                onClick={() => setSelectedTab(tab.id)}
+              >
+                {tab.label}
+              </button>
             ))}
-          </ul>
+          </div>
         </div>
         <div className="vertical-tabs-container">
           {leftPanel && (
@@ -89,6 +114,9 @@ export const SubTabHost: React.FC<SubTabHostProps> = ({
             {tabs.map(tab => (
               <div
                 key={tab.id}
+                role="tabpanel"
+                id={`${id}-panel-${tab.id}`}
+                aria-labelledby={`${id}-tab-${tab.id}`}
                 className="tab-pane"
                 style={{ display: selectedTab === tab.id ? 'block' : 'none' }}
               >

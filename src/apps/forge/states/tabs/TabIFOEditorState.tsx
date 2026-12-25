@@ -1,205 +1,78 @@
 /**
- * Module Info (IFO) structured editor state.
+ * Module info (IFO) editor: the fields of a module, by subject.
  *
  * @file TabIFOEditorState.tsx
  * @author KobaltBlu <https://github.com/KobaltBlu>
  * @license {@link https://www.gnu.org/licenses/gpl-3.0.txt|GPLv3}
  */
 
-import React from "react";
 import BaseTabStateOptions from "@apps/forge/interfaces/BaseTabStateOptions";
-import { TabState, UpdateFileOptions } from "@apps/forge/states/tabs/TabState";
-import { EditorFile } from "@apps/forge/EditorFile";
-import * as KotOR from "@apps/forge/KotOR";
-import { ForgeState } from "@apps/forge/states/ForgeState";
-import { TabGFFEditorState } from "@apps/forge/states/tabs/TabGFFEditorState";
-import { TabIFOEditor } from "@apps/forge/components/tabs/tab-ifo-editor/TabIFOEditor";
-import { gffFromSnapshot, snapshotGff } from "@apps/forge/helpers/gffUndoSnapshot";
+import { GFFDataType as T } from "@core/enums/resource/GFFDataType";
+import { GffFormField, GffFormSection } from "@apps/forge/helpers/gffForm";
+import { GffFormTabState } from "@apps/forge/states/tabs/GffFormTabState";
 
-export interface IFOEditorModel {
-  modName: string;
-  modTag: string;
-  entryArea: string;
-  entryX: number;
-  entryY: number;
-  entryZ: number;
-  entryDirX: number;
-  entryDirY: number;
-  dawnHour: number;
-  duskHour: number;
-  xpScale: number;
-  startMovie: string;
-  voId: string;
-  description: string;
-}
+const number = (path: string, label: string, info: string, type = T.BYTE, step = 1): GffFormField => ({ path, type, kind: "number", label, info, step });
+const script = (path: string, label: string, info: string): GffFormField => ({ path, type: T.RESREF, kind: "script", label, info });
+const text = (path: string, label: string, info: string, type = T.CEXOSTRING, maxLength = 16): GffFormField => ({ path, type, kind: "text", label, info, maxLength });
 
-function readLocString(field?: KotOR.GFFField): string {
-  if (!field) return "";
-  try {
-    return field.getCExoLocString()?.getValue?.() || field.getValue?.() || "";
-  } catch {
-    return String(field.getValue?.() || "");
-  }
-}
+export const IFO_SECTIONS: GffFormSection[] = [
+  {
+    id: "basic", label: "Basic", icon: "fa-info-circle",
+    fields: [
+      { path: "Mod_Name", type: T.CEXOLOCSTRING, kind: "loc", label: "Name", info: "Name of the module." },
+      text("Mod_Tag", "Tag", "Name scripts find the module by.", T.CEXOSTRING, 32),
+      text("Mod_VO_ID", "Voice folder", "Folder of the module's voice files, such as end or tar."),
+      text("Mod_StartMovie", "Start movie", "Movie played before the module loads.", T.RESREF),
+      number("Mod_XPScale", "XP scale", "How much experience defeated enemies give. The game's own modules use 10."),
+      { path: "Mod_Description", type: T.CEXOLOCSTRING, kind: "loc", label: "Description", info: "Notes about the module." },
+    ],
+  },
+  {
+    id: "entry", label: "Entry point", icon: "fa-location-dot",
+    fields: [
+      text("Mod_Entry_Area", "Area", "Area the player starts in.", T.RESREF),
+      number("Mod_Entry_X", "X", "Where the player starts when no waypoint is asked for, in meters.", T.FLOAT, 0.1),
+      number("Mod_Entry_Y", "Y", "Where the player starts when no waypoint is asked for, in meters.", T.FLOAT, 0.1),
+      number("Mod_Entry_Z", "Z", "Where the player starts when no waypoint is asked for, in meters.", T.FLOAT, 0.1),
+      number("Mod_Entry_Dir_X", "Facing X", "Direction the player faces: 0, 1 is +Y.", T.FLOAT, 0.1),
+      number("Mod_Entry_Dir_Y", "Facing Y", "Direction the player faces: 0, 1 is +Y.", T.FLOAT, 0.1),
+    ],
+  },
+  {
+    id: "time", label: "Time", icon: "fa-clock",
+    fields: [
+      number("Mod_DawnHour", "Dawn", "Hour the day begins, 0 to 23."),
+      number("Mod_DuskHour", "Dusk", "Hour the night begins, 0 to 23."),
+      number("Mod_MinPerHour", "Minutes in an hour", "Real minutes one hour of game time takes."),
+      number("Mod_StartHour", "Start hour", "Hour of the clock when the module starts."),
+      number("Mod_StartDay", "Start day", "Day of the month when the module starts."),
+      number("Mod_StartMonth", "Start month", "Month when the module starts."),
+      number("Mod_StartYear", "Start year", "Year when the module starts.", T.DWORD),
+    ],
+  },
+  {
+    id: "scripts", label: "Scripts", icon: "fa-file-code",
+    fields: [
+      script("Mod_OnModLoad", "On module load", "Runs when the module has loaded."),
+      script("Mod_OnModStart", "On module start", "Runs when the module starts."),
+      script("Mod_OnClientEntr", "On player enter", "Runs when the player comes into the module."),
+      script("Mod_OnClientLeav", "On player leave", "Runs when the player leaves the module."),
+      script("Mod_OnHeartbeat", "On heartbeat", "Runs every six seconds."),
+      script("Mod_OnUsrDefined", "On user defined", "Runs on events that scripts signal."),
+      script("Mod_OnActvtItem", "On use item", "Runs when an item is used."),
+      script("Mod_OnAcquirItem", "On get item", "Runs when an item is picked up."),
+      script("Mod_OnUnAqreItem", "On lose item", "Runs when an item is given up."),
+      script("Mod_OnPlrDeath", "On player death", "Runs when the player dies."),
+      script("Mod_OnPlrDying", "On player dying", "Runs when the player is dying."),
+      script("Mod_OnPlrLvlUp", "On level up", "Runs when the player goes up a level."),
+      script("Mod_OnPlrRest", "On player rest", "Runs when the player rests."),
+      script("Mod_OnSpawnBtnDn", "On respawn", "Runs when the player asks to come back to life."),
+    ],
+  },
+];
 
-export class TabIFOEditorState extends TabState {
-  tabName = "Module Info";
-  gff: KotOR.GFFObject = new KotOR.GFFObject();
-  model: IFOEditorModel = {
-    modName: "",
-    modTag: "",
-    entryArea: "",
-    entryX: 0,
-    entryY: 0,
-    entryZ: 0,
-    entryDirX: 0,
-    entryDirY: 1,
-    dawnHour: 6,
-    duskHour: 18,
-    xpScale: 10,
-    startMovie: "",
-    voId: "",
-    description: "",
-  };
-
+export class TabIFOEditorState extends GffFormTabState {
   constructor(options: BaseTabStateOptions = {}) {
-    super(options);
-    this.setContentView(<TabIFOEditor tab={this} />);
-    void this.openFile();
-  }
-
-  async openFile(file?: EditorFile): Promise<void> {
-    if (!file && this.file instanceof EditorFile) {
-      file = this.file;
-    }
-    if (!(file instanceof EditorFile)) {
-      return;
-    }
-    this.file = file;
-    this.tabName = file.getFilename();
-    await this.loadEditorFile(file, 'gff', (response) => {
-      this.gff = new KotOR.GFFObject(response.buffer || new Uint8Array());
-      if (!String(this.gff.FileType || "").trim()) {
-        this.gff.FileType = "IFO ";
-      }
-      this.loadFromGff();
-      this.clearUndoHistory();
-      this.processEventListener("onEditorFileLoad", [this]);
-    });
-  }
-
-  loadFromGff(): void {
-    const root = this.gff.RootNode;
-    if (!root) return;
-    this.model = {
-      modName: readLocString(root.getFieldByLabel("Mod_Name")),
-      modTag: root.getFieldByLabel("Mod_Tag")?.getValue?.() || "",
-      entryArea: root.getFieldByLabel("Mod_Entry_Area")?.getValue?.() || "",
-      entryX: root.getFieldByLabel("Mod_Entry_X")?.getValue?.() ?? 0,
-      entryY: root.getFieldByLabel("Mod_Entry_Y")?.getValue?.() ?? 0,
-      entryZ: root.getFieldByLabel("Mod_Entry_Z")?.getValue?.() ?? 0,
-      entryDirX: root.getFieldByLabel("Mod_Entry_Dir_X")?.getValue?.() ?? 0,
-      entryDirY: root.getFieldByLabel("Mod_Entry_Dir_Y")?.getValue?.() ?? 1,
-      dawnHour: root.getFieldByLabel("Mod_DawnHour")?.getValue?.() ?? 6,
-      duskHour: root.getFieldByLabel("Mod_DuskHour")?.getValue?.() ?? 18,
-      xpScale: root.getFieldByLabel("Mod_XPScale")?.getValue?.() ?? 10,
-      startMovie: root.getFieldByLabel("Mod_StartMovie")?.getValue?.() || "",
-      voId: root.getFieldByLabel("Mod_VO_ID")?.getValue?.() || "",
-      description: readLocString(root.getFieldByLabel("Mod_Description")),
-    };
-    this.processEventListener("onIFOChanged", [this]);
-  }
-
-  private setOrAddField(label: string, type: KotOR.GFFDataType, value: any): void {
-    const root = this.gff.RootNode;
-    if (!root) return;
-    if (root.hasField(label)) {
-      const field = root.getFieldByLabel(label);
-      if (type === KotOR.GFFDataType.CEXOLOCSTRING) {
-        const loc = new KotOR.CExoLocString();
-        loc.addSubString(String(value || ""), 0);
-        field.setValue(loc);
-      } else {
-        field.setValue(value);
-      }
-      return;
-    }
-    if (type === KotOR.GFFDataType.CEXOLOCSTRING) {
-      const loc = new KotOR.CExoLocString();
-      loc.addSubString(String(value || ""), 0);
-      root.addField(new KotOR.GFFField(type, label, loc));
-    } else {
-      root.addField(new KotOR.GFFField(type, label, value));
-    }
-  }
-
-  exportToGff(): KotOR.GFFObject {
-    if (!this.gff.RootNode) {
-      this.gff.RootNode = new KotOR.GFFStruct(0xffff);
-    }
-    this.gff.FileType = "IFO ";
-    this.setOrAddField("Mod_Name", KotOR.GFFDataType.CEXOLOCSTRING, this.model.modName);
-    this.setOrAddField("Mod_Tag", KotOR.GFFDataType.CEXOSTRING, this.model.modTag);
-    this.setOrAddField("Mod_Entry_Area", KotOR.GFFDataType.RESREF, this.model.entryArea);
-    this.setOrAddField("Mod_Entry_X", KotOR.GFFDataType.FLOAT, this.model.entryX);
-    this.setOrAddField("Mod_Entry_Y", KotOR.GFFDataType.FLOAT, this.model.entryY);
-    this.setOrAddField("Mod_Entry_Z", KotOR.GFFDataType.FLOAT, this.model.entryZ);
-    this.setOrAddField("Mod_Entry_Dir_X", KotOR.GFFDataType.FLOAT, this.model.entryDirX);
-    this.setOrAddField("Mod_Entry_Dir_Y", KotOR.GFFDataType.FLOAT, this.model.entryDirY);
-    this.setOrAddField("Mod_DawnHour", KotOR.GFFDataType.BYTE, this.model.dawnHour);
-    this.setOrAddField("Mod_DuskHour", KotOR.GFFDataType.BYTE, this.model.duskHour);
-    this.setOrAddField("Mod_XPScale", KotOR.GFFDataType.BYTE, this.model.xpScale);
-    this.setOrAddField("Mod_StartMovie", KotOR.GFFDataType.RESREF, this.model.startMovie);
-    this.setOrAddField("Mod_VO_ID", KotOR.GFFDataType.CEXOSTRING, this.model.voId);
-    this.setOrAddField("Mod_Description", KotOR.GFFDataType.CEXOLOCSTRING, this.model.description);
-    return this.gff;
-  }
-
-  async getExportBuffer(resref?: string, ext?: string): Promise<Uint8Array> {
-    if (ext === "ifo" || !ext) {
-      return this.exportToGff().getExportBuffer();
-    }
-    return super.getExportBuffer(resref, ext);
-  }
-
-  updateFile(options?: UpdateFileOptions): void {
-    if (!options?.skipHistory) {
-      if (options?.coalesceKey) {
-        this.captureCoalescedUndo(options.coalesceKey);
-      } else {
-        this.captureUndoSnapshot();
-      }
-    }
-    this.exportToGff();
-    if (this.file) {
-      this.file.unsaved_changes = true;
-      this.file.buffer = this.gff.getExportBuffer();
-    }
-    this.editorFileUpdated();
-    this.processEventListener("onIFOChanged", [this]);
-  }
-
-  protected captureUndoState(): any {
-    return snapshotGff(this.exportToGff());
-  }
-
-  protected applyUndoState(state: any): void {
-    this.gff = gffFromSnapshot(state);
-    this.loadFromGff();
-    if (this.file) {
-      this.file.unsaved_changes = true;
-      this.file.buffer = this.gff.getExportBuffer();
-    }
-    this.editorFileUpdated();
-  }
-
-  patchModel(patch: Partial<IFOEditorModel>, coalesceKey?: string): void {
-    this.model = { ...this.model, ...patch };
-    this.updateFile(coalesceKey ? { coalesceKey } : undefined);
-  }
-
-  openAsRawGff(): void {
-    if (!this.file) return;
-    ForgeState.tabManager.addTab(new TabGFFEditorState({ editorFile: this.file }));
+    super({ ext: "ifo", tabName: "Module Info", sections: IFO_SECTIONS }, options);
   }
 }

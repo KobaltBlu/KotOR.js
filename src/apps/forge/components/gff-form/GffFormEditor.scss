@@ -1,0 +1,34 @@
+.gff-form {
+  width: 100%;
+  border-collapse: collapse;
+
+  .forge-property-row > td:first-child {
+    width: 34%;
+    min-width: 120px;
+  }
+
+  .forge-input,
+  .forge-select {
+    width: 100%;
+    margin-bottom: 0;
+  }
+
+  &--list {
+    th {
+      padding: 4px;
+      color: var(--forge-text-muted);
+      font-size: var(--forge-font-size-sm);
+      font-weight: 600;
+      text-align: left;
+    }
+
+    td {
+      padding: 2px 4px;
+    }
+  }
+
+  &__empty {
+    padding: 12px;
+    color: var(--forge-text-muted);
+  }
+}
