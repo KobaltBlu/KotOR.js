@@ -592,7 +592,7 @@ export class Project {
       readFile: (rel) => ProjectFileSystem.readFile(rel),
       moduleTag: this.moduleEditor?.module?.tag || this.settings.name,
       projectName: this.settings.name,
-      overrides,
+      overrides: { ...compile.overrides, ...overrides },
     });
   }
 

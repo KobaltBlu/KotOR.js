@@ -1701,6 +1701,13 @@ export class TabModelViewerState extends TabState {
     return KotOR.OdysseyModelBinaryWriter.write(this.odysseyModel, { preferSourceMdl: false, game: this.binaryGame });
   }
 
+  async getUnsavedFiles(): Promise<Record<string, Uint8Array>> {
+    // The game reads binary models only; a text one is not part of a build.
+    if (!this.odysseyModel || this.modelFormat === 'ascii') return {};
+    const files = this.writeModelFiles();
+    return { mdl: files.mdl, ...(files.mdx ? { mdx: files.mdx } : {}) };
+  }
+
   /**
    * Give the model the name of the file it's saved as (its root node and the
    * nodes named after it follow), so the two never disagree. A filename no

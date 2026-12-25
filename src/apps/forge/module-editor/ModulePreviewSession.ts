@@ -115,7 +115,9 @@ export class ModulePreviewSession {
       return { ok: false, reason: "Failed to serialize the live module.", areaResRef: "" };
     }
     const areaResRef = tab.module!.area.getLayoutResRef();
+    // Other tabs' unsaved files and the scripts compiled from them; the module's own files win.
     const overrides: Record<string, Uint8Array> = {
+      ...compile.overrides,
       "module.ifo": buffers.ifo,
       [`${areaResRef}.are`]: buffers.are,
       [`${areaResRef}.git`]: buffers.git,

@@ -405,6 +405,12 @@ export class TabState extends EventListenerModel {
     return this.file.buffer ? this.file.buffer : new Uint8Array(0);
   }
 
+  /** The files saving this tab would write, by extension, without writing them. */
+  async getUnsavedFiles(): Promise<Record<string, Uint8Array>> {
+    const { name, ext } = pathParse(this.file.getFilename());
+    return { [ext]: await this.getExportBuffer(name, ext) };
+  }
+
   show(){
     this.#tabManager.hideAll();
     this.visible = true;

@@ -13,6 +13,7 @@ import {
   normalizeProjectRelativePath,
 } from "@apps/forge/helpers/forgeNcsCompilePaths";
 import { collectNssIncludeResrefs, normalizeNssIncludeResref } from "@apps/forge/helpers/nssIncludeResref";
+import { unsavedTabBuffers } from "@apps/forge/helpers/unsavedTabBuffers";
 
 export {
   COMPILED_DIR,
@@ -307,8 +308,18 @@ async function mkdirParentOfProjectRelativeFile(projectRelTargetPath: string): P
   return ProjectFileSystem.mkdir(nativeDir, { recursive: true });
 }
 
+export interface BulkCompileOptions {
+  /** Source to compile in place of what is on disk, by project path. */
+  sources?: Record<string, Uint8Array>;
+  /** Take each compiled script here instead of writing it to the project. */
+  onCompiled?: (relativePath: string, ncs: Uint8Array) => void;
+}
+
 /** Recursively enumerate `.nss`, compile with `{COMPILED_DIR}/` mirrored output. */
-export async function compileAllNssInProject(): Promise<BulkProjectNSSCompileOutcome> {
+export async function compileAllNssInProject(options: BulkCompileOptions = {}): Promise<BulkProjectNSSCompileOutcome> {
+  const sources = new Map(
+    Object.entries(options.sources ?? {}).map(([rel, data]) => [rel.toLowerCase(), data])
+  );
   if (!ProjectFileSystem.hasRoot()) {
     return {
       total: 0,
@@ -348,7 +359,7 @@ export async function compileAllNssInProject(): Promise<BulkProjectNSSCompileOut
       console.log("[Compile all NSS]", relPath, "->", compiledNcsPathForProjectNss(relPath));
       let raw: Uint8Array | undefined;
       try {
-        raw = await ProjectFileSystem.readFile(relPath);
+        raw = sources.get(relPath.toLowerCase()) ?? await ProjectFileSystem.readFile(relPath);
       } catch {
         failures.push({
           relativePath: relPath,
@@ -374,6 +385,11 @@ export async function compileAllNssInProject(): Promise<BulkProjectNSSCompileOut
       }
 
       const outRel = compiledNcsPathForProjectNss(relPath);
+      if (options.onCompiled) {
+        options.onCompiled(outRel, result.ncs);
+        succeeded++;
+        continue;
+      }
       const mk = await mkdirParentOfProjectRelativeFile(outRel);
       if (!mk) {
         failures.push({
@@ -417,22 +433,27 @@ export async function compileAllNssInProject(): Promise<BulkProjectNSSCompileOut
 }
 
 /**
- * Save open editors, then compile every project `.nss` so packing/preview
- * includes fresh `.ncs` bytecode. Returns ok only when nothing failed.
+ * Compile every project `.nss` for a module build, as the open tabs have them
+ * now. Nothing is saved: `overrides` holds the unsaved files and the compiled
+ * scripts, to pack in place of the ones on disk. Returns ok only when nothing
+ * failed.
  */
 export async function compileAllNssBeforeModulePack(): Promise<{
   ok: boolean;
   outcome: BulkProjectNSSCompileOutcome;
+  overrides: Record<string, Uint8Array>;
 }> {
-  try {
-    await ForgeState.saveAllEditorTabs();
-  } catch (e) {
-    console.warn("compileAllNssBeforeModulePack: saveAllEditorTabs", e);
-  }
-
-  const outcome = await compileAllNssInProject();
+  const projectFiles = ProjectFileSystem.hasRoot()
+    ? await ProjectFileSystem.readdir("", { recursive: true })
+    : [];
+  const unsaved = await unsavedTabBuffers(projectFiles);
+  const compiled: Record<string, Uint8Array> = {};
+  const outcome = await compileAllNssInProject({
+    sources: unsaved,
+    onCompiled: (rel, ncs) => { compiled[rel] = ncs; },
+  });
   const ok = !outcome.abortedReason && outcome.failed === 0;
-  return { ok, outcome };
+  return { ok, outcome, overrides: { ...unsaved, ...compiled } };
 }
 
 /** Summarize a bulk compile failure for alerts / preview progress. */

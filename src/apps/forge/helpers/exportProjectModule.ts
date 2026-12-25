@@ -88,7 +88,10 @@ export async function buildProjectModuleErf(options: PackProjectModuleOptions): 
   let packed = 0;
   const skippedNss: string[] = [];
   const overrideFiles = Object.keys(options.overrides ?? {});
-  const files = Array.from(new Set([...options.files, ...overrideFiles]));
+  // One entry per file, however its path is written.
+  const files = Array.from(
+    new Map([...overrideFiles, ...options.files].map((path) => [normalizeRel(path).toLowerCase(), path])).values()
+  );
   const overrides = new Map<string, Uint8Array>();
   for (const path of overrideFiles) {
     overrides.set(normalizeRel(path).toLowerCase(), options.overrides![path]);
