@@ -8,7 +8,7 @@
 import { describe, expect, it } from "@jest/globals";
 import { Matrix4, Quaternion, Vector3 } from "@math";
 import { OdysseyModelControllerType } from "@core/enums/odyssey/OdysseyModelControllerType";
-import { createGpuEmitter, createParticleQuad, GpuEmitter, GpuParticleSystem, GpuRibbonEmitter, packSimParams } from "@engine/render/gpu/GpuParticles";
+import { EMITTER_HEADER_SPARE, createGpuEmitter, createParticleQuad, GpuEmitter, GpuParticleSystem, GpuRibbonEmitter, packSimParams } from "@engine/render/gpu/GpuParticles";
 
 function emitterNode(extra: Record<string, unknown> = {}, controls: [number, number][] = []) {
   return {
@@ -123,20 +123,21 @@ describe("GpuParticleSystem.encode", () => {
       dispatchWorkgroups: (groups: number) => { steps.push({ offset, particles, groups }); },
     };
     const passes: unknown[] = [];
-    const encoder: any = { beginComputePass: () => { passes.push(1); return pass; } };
+    const cleared: any[] = [];
+    const encoder: any = { beginComputePass: () => { passes.push(1); return pass; }, clearBuffer: (buffer: any, offset: number, size: number) => cleared.push([buffer, offset, size, passes.length]) };
     const system = new GpuParticleSystem(device, { compose: () => "" } as any);
-    return { system, encoder, uploads, steps, passes, bindGroups: () => bindGroups };
+    return { system, encoder, uploads, steps, passes, cleared, bindGroups: () => bindGroups };
   }
 
   it("steps every live emitter from its own slot of one upload, and leaves idle ones alone", () => {
-    const { system, encoder, uploads, steps, passes, bindGroups } = realSystem();
+    const { system, encoder, uploads, steps, passes, cleared, bindGroups } = realSystem();
     const make = (rate: number) => createGpuEmitter(system, emitterNode({}, [
       [OdysseyModelControllerType.BirthRate, rate], [OdysseyModelControllerType.LifeExp, 5], [OdysseyModelControllerType.Velocity, 1],
     ]), textures, []) as GpuEmitter;
     const emitters = [make(40), make(0), ...Array.from({ length: 40 }, () => make(30))];
     const live = emitters.filter((_, i) => i !== 1);
     for (let i = 0; i < 5; i++) { emitters.forEach((e, n) => e.update(0.05, at(n))); system.encode(encoder); }
-    uploads.length = steps.length = passes.length = 0;
+    uploads.length = steps.length = passes.length = cleared.length = 0;
     const made = bindGroups();
     emitters.forEach((e, n) => e.update(0.05, at(n * 3)));
     expect(uploads.some((u) => u.label === "emitter-steps")).toBe(false);
@@ -146,6 +147,8 @@ describe("GpuParticleSystem.encode", () => {
     expect(sent).toHaveLength(1);
     expect(passes).toHaveLength(1);
     expect(steps).toHaveLength(live.length);
+    // Each stepped buffer is written to before the pass begins, where its header is 0 anyway.
+    expect(cleared).toEqual(steps.map((step) => [step.particles, EMITTER_HEADER_SPARE * 4, 4, 0]));
     live.forEach((emitter, i) => {
       const { offset, particles } = steps[i];
       expect(offset % 256).toBe(0);

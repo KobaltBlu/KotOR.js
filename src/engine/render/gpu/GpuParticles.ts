@@ -22,6 +22,8 @@ export const ODYSSEY_CHUNK_SHADER = 'odyssey-chunk';
 /** Floats in the emitter header at the front of each particle buffer (EmitterParams). */
 export const EMITTER_HEADER_FLOATS = 48;
 const HEADER_BYTES = EMITTER_HEADER_FLOATS * 4;
+/** A header float that is always 0 (see packEmitterHeader). */
+export const EMITTER_HEADER_SPARE = 43;
 const PARTICLE_BYTES = PARTICLE_FLOATS * 4;
 const SIM_FLOATS = 36;
 /** Emitter steps a system's buffer starts with room for. */
@@ -341,6 +343,9 @@ export class GpuParticleSystem implements ComputeJob {
     const floats = stepStride / 4;
     for (let i = 0; i < stepping.length; i++) packSimParams(stepping[i].control, this.stepData, i * floats);
     this.device.queue.writeBuffer(steps, 0, this.stepData, 0, (stepping.length - 1) * floats + SIM_FLOATS);
+    // The last frame drew these buffers. Written to here, they are all ready for
+    // the steps at once; else each step would wait for the one before it to end.
+    for (let i = 0; i < stepping.length; i++) stepping[i].touch(encoder);
     const pass = encoder.beginComputePass({ label: 'odyssey-particles', timestampWrites: timestampWrites?.('particles') });
     pass.setPipeline(this.pipeline);
     pass.setBindGroup(1, this.collision.group);
@@ -519,6 +524,11 @@ export class GpuEmitter implements GpuEmitterHandle {
     this.headerDraw.objectAlpha = this.objectAlpha;
     this.headerDraw.alphaRef = this.alphaRef;
     return packEmitterHeader(this.control, this.header, this.headerDraw);
+  }
+
+  /** Write its buffer on the GPU, changing nothing: a 0 where the header has one. */
+  touch(encoder: GPUCommandEncoder): void {
+    encoder.clearBuffer(this.buffer, EMITTER_HEADER_SPARE * 4, 4);
   }
 
   /** Slots to simulate this frame (0 once taken, until the next update). */
