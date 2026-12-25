@@ -21,11 +21,6 @@ export const NWSCRIPT_HEADER_DECLARATIONS: Record<NWScriptHeaderGame, Record<num
   k2: {
     538: { type: NWScriptDataType.INTEGER },
     590: { type: NWScriptDataType.INTEGER },
-    /** BarkString: declared with nBarkX and nBarkY; the engine definition lists only nBarkX. */
-    671: {
-      args: [NWScriptDataType.OBJECT, NWScriptDataType.INTEGER, NWScriptDataType.INTEGER, NWScriptDataType.INTEGER],
-      defaults: [null, null, -1, -1],
-    },
     /** GetItemComponent, GetItemComponentPieceValue, GetChemicals, GetChemicalPieceValue: declared with no arguments; the engine pops an object. */
     771: { args: [], defaults: [] },
     772: { args: [], defaults: [] },

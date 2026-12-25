@@ -215,6 +215,13 @@ export class AreaPartyBootstrap {
         partyManager.party.push(player);
       }
     }
+    // The saved order can still name a companion who left the party while nobody
+    // was spawned (a turret fight, say). Close the gap so the party has a leader.
+    const present = partyManager.party.filter((pm) => !!pm);
+    if(present.length != partyManager.party.length){
+      partyManager.party.length = 0;
+      partyManager.party.push(...present);
+    }
     // Area transit reuses locomotion state from the prior module (WASD walk into
     // a door, etc.). PositionParty leaves creatures in PAUSE (10000).
     for(let i = 0; i < partyManager.party.length; i++){
