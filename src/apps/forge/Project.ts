@@ -41,6 +41,9 @@ import {
 
 const DIR_FORGE = '.forge';
 
+/** What came of opening a project; 'stopped' is the user's own choice, not a failure. */
+export type ProjectOpenOutcome = 'opened' | 'stopped' | 'failed';
+
 export class Project {
 
   static base_dir: string = 'forge';
@@ -71,25 +74,46 @@ export class Project {
     this.settings = DeepObject.Merge(defaults, {});
   }
   
+  /**
+   * Close the open project, if there is one, before another takes its folder:
+   * its tabs would otherwise save into the new one. False when the user keeps
+   * their unsaved files.
+   */
+  static async closeCurrent(): Promise<boolean> {
+    return ForgeState.project instanceof Project ? ForgeState.project.close() : true;
+  }
+
+  private static detachRoot(): void {
+    ProjectFileSystem.clearDirectoryCache();
+    ProjectFileSystem.isVirtual = false;
+    ProjectFileSystem.rootDirectoryPath = undefined as any;
+    ProjectFileSystem.rootDirectoryHandle = undefined as any;
+  }
+
   static async attachRootAndOpen(options: {
     path?: string;
     handle?: FileSystemDirectoryHandle;
     virtual?: boolean;
-  }): Promise<boolean> {
+  }): Promise<ProjectOpenOutcome> {
+    if(!(await Project.closeCurrent())){
+      return 'stopped';
+    }
     ProjectFileSystem.clearDirectoryCache();
     ProjectFileSystem.isVirtual = !!options.virtual;
     ProjectFileSystem.rootDirectoryPath = (options.path || undefined) as any;
     ProjectFileSystem.rootDirectoryHandle = (options.handle || undefined) as any;
     if(!ProjectFileSystem.hasRoot()){
-      return false;
+      return 'failed';
     }
     const project = new Project();
-    await project.open();
+    if(!(await project.open())){
+      return 'stopped';
+    }
     if(ForgeState.project instanceof Project){
       await ProjectFileSystem.initializeProjectExplorer();
-      return true;
+      return 'opened';
     }
-    return false;
+    return 'failed';
   }
   
   static OpenByDirectory() {
@@ -135,8 +159,9 @@ export class Project {
             return false;
           }
         }
-        const loaded = await Project.attachRootAndOpen({ handle, virtual: true });
-        if(!loaded){
+        const outcome = await Project.attachRootAndOpen({ handle, virtual: true });
+        if(outcome === 'stopped') return false;
+        if(outcome === 'failed'){
           await ForgeState.removeRecentProject(recentProject);
           return false;
         }
@@ -147,8 +172,9 @@ export class Project {
         if(!projectPath){
           throw new Error('Project path not available');
         }
-        const loaded = await Project.attachRootAndOpen({ path: projectPath, virtual: false });
-        if(!loaded){
+        const outcome = await Project.attachRootAndOpen({ path: projectPath, virtual: false });
+        if(outcome === 'stopped') return false;
+        if(outcome === 'failed'){
           await ForgeState.removeRecentProject(recentProject);
           console.warn('Failed to open project. It may have been moved or deleted.');
           return false;
@@ -170,8 +196,9 @@ export class Project {
           if(typeof handle.queryPermission === 'function'){
             await handle.queryPermission({ mode: 'read' });
           }
-          const loaded = await Project.attachRootAndOpen({ handle, virtual: false });
-          if(!loaded){
+          const outcome = await Project.attachRootAndOpen({ handle, virtual: false });
+          if(outcome === 'stopped') return false;
+          if(outcome === 'failed'){
             throw new Error('Project failed to load');
           }
           await ForgeState.addRecentProject(handle);
@@ -281,10 +308,7 @@ export class Project {
       this.moduleEditor = undefined;
       this.module = undefined;
       ForgeState.project = undefined as any;
-      ProjectFileSystem.clearDirectoryCache();
-      ProjectFileSystem.isVirtual = false;
-      ProjectFileSystem.rootDirectoryPath = undefined as any;
-      ProjectFileSystem.rootDirectoryHandle = undefined as any;
+      Project.detachRoot();
       TabProjectExplorerState.Resources.splice(0, TabProjectExplorerState.Resources.length);
       ForgeState.projectExplorerTab.reload();
       const hasStart = ForgeState.tabManager.tabs.some((tab) => tab instanceof TabQuickStartState);
@@ -304,7 +328,14 @@ export class Project {
       return false;
     }
 
-    await this.initModule();
+    try{
+      await this.initModule();
+    }catch(e: any){
+      // The project still opens, so the damaged file can be replaced.
+      console.error('Project.load: the module could not be read', e);
+      this.module_ifo = this.module_are = this.module_git = undefined;
+      window.alert(`The project's module could not be read, so the module editor is not available. ${e?.message || e}`);
+    }
 
     return true;
   }
@@ -361,17 +392,14 @@ export class Project {
       return true;
     }
 
+    let raw: Uint8Array | undefined;
     try{
-      const buffer = await ProjectFileSystem.readFile(`${DIR_FORGE}/settings.json`);
-      let decoder = new TextDecoder('utf8');
-      this.settings = JSON.parse(
-        decoder.decode(buffer)
-      );
-
-      if(typeof this.settings != 'object'){
-        console.warn('Project.loadSettings', `Malformed ${DIR_FORGE}/settings.json file data: ${this.settings}`);
-        this.settings = {} as ProjectSettings;
+      raw = await ProjectFileSystem.readFile(`${DIR_FORGE}/settings.json`);
+      const parsed = JSON.parse(new TextDecoder('utf8').decode(raw));
+      if(!parsed || typeof parsed !== 'object' || Array.isArray(parsed)){
+        throw new Error('It does not hold project settings.');
       }
+      this.settings = parsed;
 
       this.settings = DeepObject.Merge(defaults, this.settings);
       // The game is the engine's name for it; older projects saved a number.
@@ -390,16 +418,54 @@ export class Project {
       return true;
     }catch(e){
       console.error('Project.loadSettings: Failed to load settings file', e);
-      alert('Project.loadSettings: Failed to load settings file');
       this.settings = DeepObject.Merge(defaults, {});
-      return false;
+      return this.replaceBrokenSettings(raw, e);
     }
   }
 
-  //Opens a project from it's location
-  async open(deferInit = false){
+  /**
+   * The settings file can't be read. Saving defaults over it would lose what
+   * can still be repaired by hand, so it is only replaced when the user says
+   * so, and the old one is kept beside it.
+   */
+  private async replaceBrokenSettings(raw: Uint8Array | undefined, reason: any): Promise<boolean> {
+    const file = `${DIR_FORGE}/settings.json`;
+    if(!raw){
+      window.alert(`The project was not opened: its settings (${file}) could not be read. ${reason?.message || reason}`);
+      return false;
+    }
+    let kept = `${DIR_FORGE}/settings.broken.json`;
+    for(let i = 2; await ProjectFileSystem.exists(kept); i++){
+      kept = `${DIR_FORGE}/settings.broken${i}.json`;
+    }
+    const replace = window.confirm(
+      `The project's settings (${file}) are damaged: ${reason?.message || reason}\n\n`
+      + `Open the project with default settings? The damaged file is kept as ${kept}. Cancel leaves everything as it is.`
+    );
+    if(!replace){
+      return false;
+    }
+    let copied = false;
+    try{
+      copied = await ProjectFileSystem.writeFile(kept, raw);
+    }catch(e){
+      console.error('Project.replaceBrokenSettings', e);
+    }
+    if(!copied){
+      window.alert(`The project was not opened: ${kept} could not be written.`);
+      return false;
+    }
+    await this.saveSettings();
+    return true;
+  }
+
+  /** Opens a project from its location. False when its settings can't be used and the user left it closed. */
+  async open(deferInit = false): Promise<boolean> {
     //load project.json
-    await this.load();
+    if(!(await this.load())){
+      Project.detachRoot();
+      return false;
+    }
     Project.#opening++;
     try{
       console.log('project', this.settings);
@@ -430,6 +496,7 @@ export class Project {
     }finally{
       Project.#opening--;
     }
+    return true;
 
   }
 

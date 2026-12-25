@@ -58,6 +58,10 @@ export function projectNameFromModuleArchive(filename: string): string {
 export async function createForgeProjectFromModule(
   options: CreateForgeProjectFromModuleOptions,
 ): Promise<CreateForgeProjectFromModuleResult> {
+  if (!(await Project.closeCurrent())) {
+    return { ok: false, reason: "Close the current project to continue." };
+  }
+
   const project = await createForgeProject(options);
   const imported = await importModuleArchive({
     buffer: options.buffer,

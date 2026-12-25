@@ -37,6 +37,10 @@ export async function createForgeProject(options: CreateForgeProjectOptions): Pr
     throw new Error("Project name and storage location are required");
   }
 
+  if (!(await Project.closeCurrent())) {
+    throw new Error("Close the current project to continue.");
+  }
+
   ProjectFileSystem.clearDirectoryCache();
   if (options.storage === "virtual") {
     const folder = await createOrOpenVirtualProjectFolder(name);

@@ -15,7 +15,6 @@ import {
 } from "@apps/forge/helpers/projectZip";
 import { Project } from "@apps/forge/Project";
 import { ProjectFileSystem } from "@apps/forge/ProjectFileSystem";
-import { ForgeState } from "@apps/forge/states/ForgeState";
 import { DeepObject } from "@core/utility/DeepObject";
 
 export interface CreateForgeProjectFromZipOptions extends CreateForgeProjectOptions {
@@ -48,11 +47,8 @@ export async function createForgeProjectFromZip(
     };
   }
 
-  if (ForgeState.project instanceof Project) {
-    const closed = await ForgeState.project.close();
-    if (!closed) {
-      return { ok: false, reason: "Close the current project to continue.", inspect: inspected };
-    }
+  if (!(await Project.closeCurrent())) {
+    return { ok: false, reason: "Close the current project to continue.", inspect: inspected };
   }
 
   const project = await createForgeProject(options);
