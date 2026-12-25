@@ -626,10 +626,7 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel, I
   /** Lip sync and head look composed onto the pose just sampled. */
   private poseLookAndLips(hturn: GpuOdysseyNode | undefined): void {
     if (this.lip && LipSyncPlayer.pose(this.lip, this.lipSyncHost())) this.skinsDirty = true;
-    if (hturn) {
-      applyHeadTrackingToHturn(hturn, this.headLook!.yaw, this.headLook!.pitch);
-      this.skinsDirty = true;
-    }
+    if (hturn && applyHeadTrackingToHturn(hturn, this.headLook!.yaw, this.headLook!.pitch)) this.skinsDirty = true;
   }
 
   /** Pose now if an update deferred it (clips at their current time). */
@@ -1676,7 +1673,8 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel, I
   private updateSaberTrails(delta: number): void {
     for (const { blade, trail, ribbon } of this.saberTrails) {
       if (!ribbon.update(delta, blade.matrixWorld)) continue;
-      trail.geometry.markDataChanged();
+      trail.geometry.markDataChanged(ribbon.positions);
+      if (ribbon.uvsChanged) trail.geometry.markDataChanged(ribbon.uvs);
       trail.drawRange = { start: 0, count: ribbon.indexCount };
       trail.visible = ribbon.active && ribbon.indexCount > 0;
       blade.drawRange = trail.visible ? { start: 0, count: 0 } : null;

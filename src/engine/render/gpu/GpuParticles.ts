@@ -190,6 +190,7 @@ export function particleRenderMode(renderMode: string): number {
 const NO_AXES = new Float64Array(9);
 /** What an emitter's tick is told; read during the call only. */
 const _tickEnvironment: EmitterEnvironment = {};
+const _ribbonEnvironment: EmitterEnvironment = {};
 
 /** Per-frame draw values packed with an emitter's header. */
 export interface EmitterHeaderDraw {
@@ -580,6 +581,10 @@ export class GpuRibbonEmitter implements GpuEmitterHandle {
   private buffer: GPUBuffer;
   private capacity: number;
   private readonly header = new Float32Array(EMITTER_HEADER_FLOATS);
+  /** The header as last uploaded, and the buffer it went to. */
+  private readonly headerSent = new Float32Array(EMITTER_HEADER_FLOATS);
+  private headerBuffer: GPUBuffer | null = null;
+  private readonly headerDraw: EmitterHeaderDraw = {};
   private ticked = false;
   /** Punch-through alpha reference, set once the texture loads. */
   private alphaRef = 0;
@@ -611,11 +616,18 @@ export class GpuRibbonEmitter implements GpuEmitterHandle {
     this.ticked = true;
     const control = this.control;
     control.lightningTarget = target ? (control.lightningTarget ?? new Vector3()).setFromMatrixPosition(target) : null;
-    control.tick(delta, matrixWorld, { rootZ });
+    _ribbonEnvironment.rootZ = rootZ;
+    control.tick(delta, matrixWorld, _ribbonEnvironment);
     const count = control.sampleCount;
     if (count > this.capacity) this.grow(count);
     const queue = this.system.device.queue;
-    queue.writeBuffer(this.buffer, 0, packEmitterHeader(control, this.header, { alphaRef: this.alphaRef }));
+    this.headerDraw.alphaRef = this.alphaRef;
+    packEmitterHeader(control, this.header, this.headerDraw);
+    if (this.headerBuffer !== this.buffer || !sameFloats(this.header, this.headerSent)) {
+      this.headerSent.set(this.header);
+      this.headerBuffer = this.buffer;
+      queue.writeBuffer(this.buffer, 0, this.header);
+    }
     if (count >= 2) queue.writeBuffer(this.buffer, HEADER_BYTES, control.samples, 0, count * RIBBON_SAMPLE_FLOATS);
     this.mesh.instances!.count = count >= 2 ? count - 1 : 0;
   }

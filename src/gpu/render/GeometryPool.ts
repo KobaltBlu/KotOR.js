@@ -57,6 +57,8 @@ export interface GeometryAllocation {
   record: GeometryRecord;
   set: VertexPoolSet;
   indexPool: IndexPool | null;
+  /** The geometry's streams, as of the record's revision. */
+  streams: Stream[];
 }
 
 const FORMAT_BYTES: Record<string, number> = { float32: 4, float32x2: 8, float32x3: 12, float32x4: 16, uint32: 4, sint32: 4, unorm8x4: 4, uint8x4: 4, uint16x2: 4, uint16x4: 8, float16x2: 4, float16x4: 8 };
@@ -165,19 +167,22 @@ export class GeometryPool {
       firstIndex,
       indexCount,
     };
-    return { pool: this, record, set, indexPool };
+    return { pool: this, record, set, indexPool, streams };
   }
 
   private writeData(geometry: Geometry, allocation: GeometryAllocation): void {
-    const { record, set, indexPool } = allocation;
+    const { record, set, indexPool, streams } = allocation;
     this.flushCopies();
     const queue = this.device.queue;
-    groupStreams(geometry).forEach((stream, i) => {
+    // Arrays changed one at a time since the last upload: the rest stand as they are.
+    const single = record.version >= geometry.wholeVersion ? geometry.arrayVersions : null;
+    streams.forEach((stream, i) => {
+      if (single && !((single.get(stream.array) ?? -1) > record.version)) return;
       const pool = set.streams[i];
       const bytes = Math.min(stream.array.byteLength, record.vertexCount * pool.stride);
       writePadded(queue, pool.buffer.handle, record.baseVertex * pool.stride, stream.array, bytes);
     });
-    if (geometry.index && indexPool) {
+    if (!single && geometry.index && indexPool) {
       writePadded(queue, indexPool.buffer.handle, record.firstIndex * indexPool.bytes, geometry.index, geometry.index.byteLength);
     }
     record.version = geometry.version;

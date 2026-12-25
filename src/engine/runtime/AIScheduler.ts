@@ -324,16 +324,17 @@ export class AIScheduler {
     // reach their subject's queue in the order the script gave them. Events
     // added while these run wait for the next drain.
     const queue = module.eventQueue;
-    const due: GameEvent[] = [];
+    let due: GameEvent[] | null = null;
     for(let i = 0; i < queue.length;){
       const event = queue[i];
       if(event && tm.getMilisecondsElapsed(event.day, event.time) >= 0){
-        due.push(event);
+        (due ??= []).push(event);
         queue.splice(i, 1);
       }else{
         i++;
       }
     }
+    if(!due) return false;
     for(let i = 0; i < due.length; i++){
       if(GameState.module !== module){ break; }
       // An event whose object has since been removed is dropped unrun.
@@ -344,7 +345,7 @@ export class AIScheduler {
         console.error('AIScheduler.drainDueEvents', e);
       }
     }
-    return due.length > 0;
+    return true;
   }
 
   /**

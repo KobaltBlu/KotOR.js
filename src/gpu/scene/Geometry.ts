@@ -86,9 +86,18 @@ export class Geometry {
     return this;
   }
 
-  /** Call after editing attribute or index arrays in place. */
-  markDataChanged(): void {
+  /** The version every array was last taken to have changed in, and those of arrays changed alone since. */
+  wholeVersion = 0;
+  arrayVersions: Map<VertexArray, number> | null = null;
+
+  /**
+   * Call after editing attribute or index arrays in place. With `array`, only
+   * that attribute's array changed and only it is uploaded again.
+   */
+  markDataChanged(array?: VertexArray): void {
     this.version++;
+    if (array) (this.arrayVersions ??= new Map()).set(array, this.version);
+    else this.wholeVersion = this.version;
     if (this.bundled) Geometry.bundledChanges++;
     this.boundingSphere = null;
     this.boundingBox = null;

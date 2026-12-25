@@ -38,13 +38,19 @@ export function getEffectBonusSum(
 
 /** Ability: int[0]=ABILITY_*, int[1]=amount */
 export function getAbilityEffectBonus(object: GameObject, abilityId: number): number {
-  return getEffectBonusSum(
-    object,
-    GameEffectType.EffectAbilityIncrease,
-    GameEffectType.EffectAbilityDecrease,
-    1,
-    (e) => e.getInt(0) === abilityId
-  );
+  const effects = object?.effects;
+  if(!effects?.length) return 0;
+  let total = 0;
+  for(let i = 0; i < effects.length; i++){
+    const e = effects[i];
+    if(!e) continue;
+    const increase = e.type === GameEffectType.EffectAbilityIncrease;
+    if(!increase && e.type !== GameEffectType.EffectAbilityDecrease) continue;
+    if(e.getInt(0) !== abilityId) continue;
+    const amount = e.getInt(1) || 0;
+    total = increase ? total + amount : total - amount;
+  }
+  return total;
 }
 
 /**

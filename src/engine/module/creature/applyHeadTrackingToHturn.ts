@@ -4,6 +4,9 @@ type HturnBone = {
   /** Optional scene node / OdysseyObject3D dirty hook target. */
   updateMatrix?: () => void;
   matrixWorldNeedsUpdate?: boolean;
+  /** Its position, rotation or scale was written since updateMatrix. */
+  transformTouched?: boolean;
+  quaternion?: { x: number; y: number; z: number; w: number };
 };
 
 type HturnLookUserData = {
@@ -11,6 +14,8 @@ type HturnLookUserData = {
   _hturnAnimZ?: number;
   _hturnComposedX?: number;
   _hturnComposedZ?: number;
+  /** The angles setPitchYaw last wrote, and the quaternion they made. */
+  _hturnWrote?: Float64Array;
 };
 
 /**
@@ -52,15 +57,34 @@ export function stripHeadTrackingFromHturn(hturn: HturnBone): void {
   setPitchYaw(hturn, ud._hturnAnimX, ud._hturnAnimZ);
 }
 
-/** Both angles in one write: each write of an angle works the quaternion out again. */
-function setPitchYaw(hturn: HturnBone, x: number, z: number): void {
+/**
+ * Both angles in one write: each write of an angle works the quaternion out
+ * again. False when the bone still stands exactly as the same write left it
+ * (most heads look nowhere), so there was nothing to do.
+ */
+function setPitchYaw(hturn: HturnBone, x: number, z: number): boolean {
   const rotation = hturn.rotation as HturnBone['rotation'] & { y?: number; set?: (x: number, y: number, z: number) => unknown };
-  if(rotation.set){
-    rotation.set(x, rotation.y ?? 0, z);
-  }else{
+  if(!rotation.set){
     rotation.x = x;
     rotation.z = z;
+    return true;
   }
+  const y = rotation.y ?? 0, q = hturn.quaternion;
+  if(!q){
+    rotation.set(x, y, z);
+    return true;
+  }
+  const ud = (hturn.userData || (hturn.userData = {})) as HturnLookUserData;
+  const wrote = ud._hturnWrote ??= new Float64Array(7).fill(NaN);
+  if(
+    wrote[0] === x && wrote[1] === y && wrote[2] === z &&
+    wrote[3] === q.x && wrote[4] === q.y && wrote[5] === q.z && wrote[6] === q.w &&
+    rotation.x === x && rotation.z === z
+  ) return false;
+  rotation.set(x, y, z);
+  wrote[0] = x; wrote[1] = y; wrote[2] = z;
+  wrote[3] = q.x; wrote[4] = q.y; wrote[5] = q.z; wrote[6] = q.w;
+  return true;
 }
 
 /**
@@ -78,13 +102,15 @@ function setPitchYaw(hturn: HturnBone, x: number, z: number): void {
  * an anim write, bakes look into the baseline, and double-applies pitch.
  * Prefer stripHeadTrackingFromHturn before model.update so anim never blends
  * from a looked pose.
+ *
+ * False when the bone was left as it was, matrix and all.
  */
 export function applyHeadTrackingToHturn(
   hturn: HturnBone,
   yaw: number,
   pitch: number,
   epsilon = 0.001,
-): void {
+): boolean {
   const ud = (hturn.userData || (hturn.userData = {})) as HturnLookUserData;
 
   const stickyEps = 1e-3;
@@ -103,14 +129,17 @@ export function applyHeadTrackingToHturn(
   const lookPitch = Math.abs(pitch) > epsilon ? pitch : 0;
   const lookYaw = Math.abs(yaw) > epsilon ? yaw : undefined;
 
-  setPitchYaw(hturn, (ud._hturnAnimX as number) + lookPitch, lookYaw ?? (ud._hturnAnimZ as number));
+  const wrote = setPitchYaw(hturn, (ud._hturnAnimX as number) + lookPitch, lookYaw ?? (ud._hturnAnimZ as number));
 
   ud._hturnComposedX = hturn.rotation.x;
   ud._hturnComposedZ = hturn.rotation.z;
+
+  if(!wrote && hturn.transformTouched === false) return false;
 
   // Euler look writes bypass animation controllers — keep local/world matrices valid.
   if(typeof hturn.updateMatrix === 'function'){
     hturn.updateMatrix();
     hturn.matrixWorldNeedsUpdate = true;
   }
+  return true;
 }

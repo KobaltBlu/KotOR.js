@@ -249,6 +249,19 @@ export class CreatureStatsService {
     return damage < level;
   }
 
+  /**
+   * True when the creature is alive whatever its feats, which only ever add
+   * vitality: the blueprint rule gives at least the base plus the
+   * Constitution modifier a level. False means getHP has to be worked out.
+   */
+  isAliveBeforeFeats(): boolean {
+    if(this.isOwnPlayerCharacter()) return false;
+    const level = this.characterLevel();
+    if(level <= 0) return false;
+    const conMod = Math.floor(((this.host.getCON() | 0) - 10) / 2);
+    return (this.host.currentHitPoints | 0) + conMod * level > 0;
+  }
+
   /** Script SetMaxHitPoints: replaces the base vitality and sets current vitality to it. */
   setMaxHP(nAmount = 0){
     this.host.hitPoints = nAmount;

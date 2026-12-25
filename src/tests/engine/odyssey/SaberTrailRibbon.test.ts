@@ -132,3 +132,25 @@ describe("SaberTrailRibbon", () => {
     expect(ribbon.indexCount).toBe(0);
   });
 });
+
+describe("SaberTrailRibbon texture coordinates", () => {
+  it("says when they were rewritten, so a copy taken only then stays right", () => {
+    const { vertices, uvs } = saberStreams();
+    const ribbon = new SaberTrailRibbon(vertices, uvs);
+    const uploaded = new Float32Array(ribbon.uvs.length);
+    let rewritten = 0, kept = 0, x = 0;
+    for (let frame = 0; frame < 400; frame++) {
+      if (frame % 90 < 60) x += 0.05;
+      ribbon.update(1 / 60, pose(x, x * 3));
+      if (ribbon.uvsChanged) { uploaded.set(ribbon.uvs); rewritten++; }
+      else if (ribbon.active) kept++;
+      expect(uploaded).toEqual(ribbon.uvs);
+      if (ribbon.active) {
+        const last = rows(ribbon) - 1;
+        expect([u(ribbon, 0), u(ribbon, 1), u(ribbon, last)]).toEqual([1, 0.5, 0]);
+      }
+    }
+    expect(rewritten).toBeGreaterThan(0);
+    expect(kept).toBeGreaterThan(rewritten);
+  });
+});

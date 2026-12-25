@@ -41,7 +41,6 @@ const _b = new Vector3();
 const _arc = new Quaternion();
 const _scale = new Vector3();
 const _refPos = new Vector3();
-const _refQuat = new Quaternion();
 const _invRefQuat = new Quaternion();
 
 /**
@@ -63,6 +62,8 @@ export class SaberTrailRibbon {
   readonly indices = new Uint16Array(INDEX_COUNT);
   /** Indices to draw (0 when inactive). */
   indexCount = 0;
+  /** The last update laid the rows out differently, and so rewrote `uvs`. */
+  uvsChanged = false;
   /** The blade is moving: draw the ribbon in place of the blade mesh. */
   active = false;
 
@@ -86,6 +87,9 @@ export class SaberTrailRibbon {
   private readonly behind: Pose[] = Array.from({ length: SABER_RIBBON_MAX_SLICES + 1 }, pose);
   private readonly ahead: Pose[] = Array.from({ length: SABER_RIBBON_MAX_SLICES + 1 }, pose);
   private readonly scratch = [pose(), pose(), pose()];
+  /** The rows ahead and behind `uvs` were written for. */
+  private uvRowsAhead = -1;
+  private uvRowsBehind = -1;
 
   /** Vertices and UVs are the saber node's streams (176 vertices). */
   constructor(vertices: ArrayLike<number>, uvs: ArrayLike<number>) {
@@ -133,6 +137,7 @@ export class SaberTrailRibbon {
    */
   update(delta: number, matrixWorld: Matrix4): boolean {
     const wasActive = this.active;
+    this.uvsChanged = false;
     if (delta > 0) this.age(delta);
     matrixWorld.decompose(this.current.position, this.current.orientation, _scale);
     if (!this.hasLastPosition || !this.current.position.equals(this.lastPosition)) {
@@ -142,7 +147,7 @@ export class SaberTrailRibbon {
       this.record(this.current);
     }
     this.active = this.count >= 2;
-    if (this.active) this.rebuild(matrixWorld);
+    if (this.active) this.rebuild();
     else this.indexCount = 0;
     return this.active || wasActive;
   }
@@ -225,11 +230,16 @@ export class SaberTrailRibbon {
     return rows;
   }
 
-  private rebuild(matrixWorld: Matrix4): void {
-    matrixWorld.decompose(_refPos, _refQuat, _scale);
-    _invRefQuat.copy(_refQuat).invert();
+  private rebuild(): void {
+    _refPos.copy(this.current.position);
+    _invRefQuat.copy(this.current.orientation).invert();
     const behindRows = this.sweepBehind();
     const aheadRows = this.sweepAhead();
+
+    // A row's place alone says which part of the card it shows.
+    this.uvsChanged = aheadRows !== this.uvRowsAhead || behindRows !== this.uvRowsBehind;
+    this.uvRowsAhead = aheadRows;
+    this.uvRowsBehind = behindRows;
 
     // Rows run from the leading glow, through the swept centre line, to the trailing glow.
     let row = 0;
@@ -241,20 +251,38 @@ export class SaberTrailRibbon {
   }
 
   /** A pose seen from the blade as it is now: its points then need one turn each. */
-  private toBladeSpace(out: Pose, at: Pose): Pose {
-    out.position.copy(at.position).sub(_refPos).applyQuaternion(_invRefQuat);
-    out.orientation.copy(at.orientation).premultiply(_invRefQuat);
-    return out;
+  private toBladeSpace(out: Float64Array, at: Pose): void {
+    const p = at.position, o = at.orientation, r = _invRefQuat;
+    const rx = r.x, ry = r.y, rz = r.z, rw = r.w;
+    const x = p.x - _refPos.x, y = p.y - _refPos.y, z = p.z - _refPos.z;
+    const tx = 2 * (ry * z - rz * y), ty = 2 * (rz * x - rx * z), tz = 2 * (rx * y - ry * x);
+    out[0] = x + rw * tx + ry * tz - rz * ty;
+    out[1] = y + rw * ty + rz * tx - rx * tz;
+    out[2] = z + rw * tz + rx * ty - ry * tx;
+    const ox = o.x, oy = o.y, oz = o.z, ow = o.w;
+    out[3] = rx * ow + rw * ox + ry * oz - rz * oy;
+    out[4] = ry * ow + rw * oy + rz * ox - rx * oz;
+    out[5] = rz * ow + rw * oz + rx * oy - ry * ox;
+    out[6] = rw * ow - rx * ox - ry * oy - rz * oz;
+  }
+
+  private writeUvs(row: number, uvs: number[]): void {
+    if (this.uvsChanged) this.uvs.set(uvs, row * SABER_RIBBON_PROFILE_COUNT * 2);
   }
 
   private writeLine(row: number, at: Pose, line: Vector3[], uvs: number[]): void {
-    const local = this.toBladeSpace(this.scratch[0], at);
-    for (let i = 0; i < SABER_RIBBON_PROFILE_COUNT; i++) {
-      const vertex = row * SABER_RIBBON_PROFILE_COUNT + i;
-      _v.copy(line[i]).applyQuaternion(local.orientation).add(local.position).toArray(this.positions, vertex * 3);
-      this.uvs[vertex * 2] = uvs[i * 2];
-      this.uvs[vertex * 2 + 1] = uvs[i * 2 + 1];
+    const local = _local, out = this.positions;
+    this.toBladeSpace(local, at);
+    const px = local[0], py = local[1], pz = local[2], qx = local[3], qy = local[4], qz = local[5], qw = local[6];
+    let to = row * SABER_RIBBON_PROFILE_COUNT * 3;
+    for (let i = 0; i < SABER_RIBBON_PROFILE_COUNT; i++, to += 3) {
+      const { x, y, z } = line[i];
+      const tx = 2 * (qy * z - qz * y), ty = 2 * (qz * x - qx * z), tz = 2 * (qx * y - qy * x);
+      out[to] = x + qw * tx + qy * tz - qz * ty + px;
+      out[to + 1] = y + qw * ty + qz * tx - qx * tz + py;
+      out[to + 2] = z + qw * tz + qx * ty - qy * tx + pz;
     }
+    this.writeUvs(row, uvs);
   }
 
   /**
@@ -263,22 +291,34 @@ export class SaberTrailRibbon {
    * where the blade's own edge would (`side` picks which edge).
    */
   private writeEdge(row: number, poses: Pose[], rows: number, line: Vector3[], side: 1 | -1, uvs: number[]): number {
-    const end = this.toBladeSpace(this.scratch[0], poses[rows - 1]);
-    const before = this.toBladeSpace(this.scratch[1], poses[Math.max(0, rows - 2)]);
+    const end = _local, before = _before;
+    this.toBladeSpace(end, poses[rows - 1]);
+    this.toBladeSpace(before, poses[Math.max(0, rows - 2)]);
     for (let i = 0; i < SABER_RIBBON_PROFILE_COUNT; i++) {
-      const vertex = row * SABER_RIBBON_PROFILE_COUNT + i;
-      _a.copy(line[i]).applyQuaternion(end.orientation).add(end.position);
-      _b.copy(line[i]).applyQuaternion(before.orientation).add(before.position);
+      placeAt(_a, line[i], end);
+      placeAt(_b, line[i], before);
       const motion = _b.subVectors(_a, _b);
       const moved = motion.length();
       if (moved > 0 && moved >= STREAM_FRACTION * this.edgeWidth) _a.addScaledVector(motion, this.edgeWidth / moved);
       else _a.addScaledVector(this.edgeOffset, side);
-      _a.toArray(this.positions, vertex * 3);
-      this.uvs[vertex * 2] = uvs[i * 2];
-      this.uvs[vertex * 2 + 1] = uvs[i * 2 + 1];
+      _a.toArray(this.positions, (row * SABER_RIBBON_PROFILE_COUNT + i) * 3);
     }
+    this.writeUvs(row, uvs);
     return row + 1;
   }
+}
+
+/** Poses in blade space: a position, then an orientation. */
+const _local = new Float64Array(7);
+const _before = new Float64Array(7);
+
+/** `point` turned and moved by a blade-space pose. */
+function placeAt(out: Vector3, point: Vector3, at: Float64Array): void {
+  const { x, y, z } = point, qx = at[3], qy = at[4], qz = at[5], qw = at[6];
+  const tx = 2 * (qy * z - qz * y), ty = 2 * (qz * x - qx * z), tz = 2 * (qx * y - qy * x);
+  out.x = x + qw * tx + qy * tz - qz * ty + at[0];
+  out.y = y + qw * ty + qz * tx - qx * tz + at[1];
+  out.z = z + qw * tz + qx * ty - qy * tx + at[2];
 }
 
 function copyPose(out: Pose, from: Pose): void {

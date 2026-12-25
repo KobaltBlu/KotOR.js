@@ -226,3 +226,21 @@ describe('alive without working out the maximum', () => {
     expect([hurt(0), hurt(3), hurt(4), hurt(100)]).toEqual([true, true, false, false]);
   });
 });
+
+describe('alive before the feats are counted', () => {
+  it('never says alive when the full sum says dead, and settles most of the rest', () => {
+    let settled = 0, alive = 0;
+    for(const game of [GameEngineType.KOTOR, GameEngineType.TSL]){
+      (GameState as any).GameKey = game;
+      for(const isPC of [0, 1]) for(const con of [3, 9, 14, 20]) for(const level of [0, 1, 8]) for(const base of [1, 10, 60]) for(const damage of [0, 5, 11, 40, 90, 200]){
+        for(const featIds of [[], [84], [124, 95], [206, 225]]){
+          const c = creature({ isPC, con, hitPoints: base, currentHitPoints: base - damage, classes: level ? [cls(0, level, 10)] : [], featIds: [...featIds] });
+          const quick = c.stats.isAliveBeforeFeats();
+          if(quick) expect(c.getHP()).toBeGreaterThan(0);
+          if(!isPC && level && c.getHP() > 0){ alive++; if(quick) settled++; }
+        }
+      }
+    }
+    expect(settled).toBeGreaterThan(alive / 2);
+  });
+});

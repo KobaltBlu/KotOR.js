@@ -141,3 +141,46 @@ describe('TimestampQueryPool', () => {
     clock.mockRestore();
   });
 });
+
+describe('geometry changed in place', () => {
+  const labelled = () => {
+    const { device, writes } = fakeDevice();
+    const geometry = new Geometry();
+    const position = new Float32Array(12), uv = new Float32Array(8);
+    geometry.setAttribute('position', position, 3);
+    geometry.setAttribute('uv', uv, 2);
+    geometry.setIndex([0, 1, 2, 0]);
+    const pool = new GeometryPool(device, 64, 64);
+    const sent = () => { writes.length = 0; pool.get(geometry); return writes.length; };
+    return { geometry, position, uv, pool, writes, sent };
+  };
+
+  it('uploads the one array that changed, or everything when none is named', () => {
+    const { geometry, position, uv, sent } = labelled();
+    expect(sent()).toBe(3);
+    expect(sent()).toBe(0);
+    geometry.markDataChanged(position);
+    expect(sent()).toBe(1);
+    geometry.markDataChanged(position);
+    geometry.markDataChanged(uv);
+    expect(sent()).toBe(2);
+    geometry.markDataChanged();
+    geometry.markDataChanged(position);
+    expect(sent()).toBe(3);
+    geometry.markDataChanged(uv);
+    expect(sent()).toBe(1);
+  });
+
+  it('brings a second pool up to date whatever the first already has', () => {
+    const { geometry, position, uv, pool } = labelled();
+    const other = fakeDevice(), second = new GeometryPool(other.device, 64, 64);
+    pool.get(geometry); second.get(geometry);
+    geometry.markDataChanged(position);
+    pool.get(geometry);
+    geometry.markDataChanged(uv);
+    pool.get(geometry);
+    other.writes.length = 0;
+    second.get(geometry);
+    expect(other.writes).toHaveLength(2);
+  });
+});

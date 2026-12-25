@@ -5,6 +5,8 @@
  * @jest-environment node
  */
 import { describe, expect, test } from '@jest/globals';
+import { Vector3 } from '@math';
+import { Node } from '@gpu/scene/Node';
 import { appliedHeadLookPitch, applyHeadTrackingToHturn, headLookPitch, headWorldPitch, stripHeadTrackingFromHturn } from '@engine/module/creature/applyHeadTrackingToHturn';
 
 function makeHturn(x: number, z = 0) {
@@ -139,5 +141,46 @@ describe('headLookPitch', () => {
     expect(appliedHeadLookPitch(hturn)).toBe(0);
     applyHeadTrackingToHturn(hturn, 0.2, -0.1);
     expect(appliedHeadLookPitch(hturn)).toBeCloseTo(-0.1);
+  });
+});
+
+describe('head tracking on a scene node', () => {
+  /** The writes the long way: every angle set and the matrix composed each time. */
+  function longWay(node: Node, yaw: number, pitch: number, state: { x: number; z: number }) {
+    node.rotation.set(state.x + (Math.abs(pitch) > 0.001 ? pitch : 0), node.rotation.y, Math.abs(yaw) > 0.001 ? yaw : state.z);
+    node.updateMatrix();
+  }
+
+  test('leaves a settled head alone and still lands on the same matrix', () => {
+    const node = new Node(), other = new Node(), state = { x: 0, z: 0 };
+    let skipped = 0;
+    for(let frame = 0; frame < 300; frame++){
+      const yaw = frame % 100 < 40 ? 0 : Math.sin(frame / 9), pitch = frame % 100 < 60 ? 0 : 0.2;
+      stripHeadTrackingFromHturn(node as never);
+      other.rotation.set(state.x, other.rotation.y, state.z);
+      // A clip that turns the neck now and then.
+      if(frame % 25 === 0){
+        for(const n of [node, other]) n.quaternion.setFromAxisAngle(new Vector3(1, 0, 0), 0.1 + frame / 1000);
+        state.x = other.rotation.x;
+        state.z = other.rotation.z;
+      }
+      if(!applyHeadTrackingToHturn(node as never, yaw, pitch)) skipped++;
+      longWay(other, yaw, pitch, state);
+      node.matrix.elements.forEach((v, i) => expect(v).toBeCloseTo(other.matrix.elements[i], 12));
+    }
+    expect(skipped).toBeGreaterThan(60);
+  });
+
+  test('a write from elsewhere is not mistaken for its own', () => {
+    const node = new Node();
+    applyHeadTrackingToHturn(node as never, 0, 0);
+    expect(applyHeadTrackingToHturn(node as never, 0, 0)).toBe(false);
+    node.quaternion.setFromAxisAngle(new Vector3(0, 0, 1), 0.5);
+    expect(applyHeadTrackingToHturn(node as never, 0, 0)).toBe(true);
+    expect(node.rotation.z).toBeCloseTo(0.5);
+    // Moved, not turned: its matrix still has to follow.
+    node.position.set(1, 2, 3);
+    expect(applyHeadTrackingToHturn(node as never, 0, 0)).toBe(true);
+    expect(node.matrix.elements[12]).toBe(1);
   });
 });
