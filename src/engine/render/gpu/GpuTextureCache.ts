@@ -88,6 +88,8 @@ export class GpuTextureCache {
   defaultEnvMap = '';
   /** Materials sampling each pool, with the pool generation they were bound at. */
   private readonly lightmapUsers = new Map<TextureLayerPool, Map<Material, number>>();
+  /** The generation each pool's users were last brought up to. */
+  private readonly lightmapsRefreshed = new WeakMap<TextureLayerPool, number>();
   readonly mipmaps: MipmapGenerator;
   /** AI Texture Upscaling: applies to textures loaded from then on. */
   upscaleMode: TextureUpscaleMode = TextureUpscaleMode.Off;
@@ -306,6 +308,9 @@ export class GpuTextureCache {
   /** Re-point materials at pools that grew since they were bound. Call once per frame. */
   refreshLightmapBindings(): void {
     for (const [pool, users] of this.lightmapUsers) {
+      // Materials bind at the pool's current generation, so none is behind until it moves.
+      if (this.lightmapsRefreshed.get(pool) === pool.generation) continue;
+      this.lightmapsRefreshed.set(pool, pool.generation);
       for (const [material, generation] of users) {
         if (generation === pool.generation) continue;
         material.setTexture('lightmap', { texture: pool.texture, dimension: '2d-array' });

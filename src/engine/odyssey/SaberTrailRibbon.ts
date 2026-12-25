@@ -240,14 +240,18 @@ export class SaberTrailRibbon {
     this.indexCount = (row - 1) * QUADS_PER_GAP * 6;
   }
 
-  private toBladeSpace(out: Vector3, point: Vector3, at: Pose): Vector3 {
-    return out.copy(point).applyQuaternion(at.orientation).add(at.position).sub(_refPos).applyQuaternion(_invRefQuat);
+  /** A pose seen from the blade as it is now: its points then need one turn each. */
+  private toBladeSpace(out: Pose, at: Pose): Pose {
+    out.position.copy(at.position).sub(_refPos).applyQuaternion(_invRefQuat);
+    out.orientation.copy(at.orientation).premultiply(_invRefQuat);
+    return out;
   }
 
   private writeLine(row: number, at: Pose, line: Vector3[], uvs: number[]): void {
+    const local = this.toBladeSpace(this.scratch[0], at);
     for (let i = 0; i < SABER_RIBBON_PROFILE_COUNT; i++) {
       const vertex = row * SABER_RIBBON_PROFILE_COUNT + i;
-      this.toBladeSpace(_v, line[i], at).toArray(this.positions, vertex * 3);
+      _v.copy(line[i]).applyQuaternion(local.orientation).add(local.position).toArray(this.positions, vertex * 3);
       this.uvs[vertex * 2] = uvs[i * 2];
       this.uvs[vertex * 2 + 1] = uvs[i * 2 + 1];
     }
@@ -259,12 +263,12 @@ export class SaberTrailRibbon {
    * where the blade's own edge would (`side` picks which edge).
    */
   private writeEdge(row: number, poses: Pose[], rows: number, line: Vector3[], side: 1 | -1, uvs: number[]): number {
-    const end = poses[rows - 1];
-    const before = poses[Math.max(0, rows - 2)];
+    const end = this.toBladeSpace(this.scratch[0], poses[rows - 1]);
+    const before = this.toBladeSpace(this.scratch[1], poses[Math.max(0, rows - 2)]);
     for (let i = 0; i < SABER_RIBBON_PROFILE_COUNT; i++) {
       const vertex = row * SABER_RIBBON_PROFILE_COUNT + i;
-      this.toBladeSpace(_a, line[i], end);
-      this.toBladeSpace(_b, line[i], before);
+      _a.copy(line[i]).applyQuaternion(end.orientation).add(end.position);
+      _b.copy(line[i]).applyQuaternion(before.orientation).add(before.position);
       const motion = _b.subVectors(_a, _b);
       const moved = motion.length();
       if (moved > 0 && moved >= STREAM_FRACTION * this.edgeWidth) _a.addScaledVector(motion, this.edgeWidth / moved);

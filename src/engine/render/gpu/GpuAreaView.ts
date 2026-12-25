@@ -1430,6 +1430,7 @@ export class GpuAreaView {
   private updateGrass(area: Area, view: GPUCamera): void {
     // Rooms schedule their culling again as they update.
     this.grassCuller.begin();
+    if (GameState.grassManager) GameState.grassManager.grown = this.grass.size > 0;
     if (!this.grass.size) return;
     const field = GameState.grassManager?.trample;
     if (field && this.trample) this.trample.sync(field.pixels, field.version);
@@ -1552,6 +1553,9 @@ export class GpuAreaView {
     for (const child of node.children) this.collectLoose(child, isHud);
   }
 
+  /** The light indices of the object being asked about (reused). */
+  private readonly lightScratch: number[] = [];
+
   /**
    * Stage room lights, then object lights, into the frame's light buffer and
    * give each object the first three that reach it (or as many as the Light
@@ -1582,15 +1586,13 @@ export class GpuAreaView {
     // Weather lights (the lightning flash) light everything in reach.
     for (const model of this.weather.litModels()) stageLights(buffer, model.lights, staged);
     for (const [object, model] of this.objects) {
-      const indices = selectObjectLights(staged, object.position, [], perObject);
-      model.setLights(indices.length ? indices : null);
+      model.setLightList(selectObjectLights(staged, object.position, this.lightScratch, perObject));
     }
     const at = this.lightProbe;
     for (const model of this.looseModels) {
       if (this.overlaid.has(model)) continue;
       at.setFromMatrixPosition(model.matrixWorld);
-      const indices = selectObjectLights(staged, at, [], perObject);
-      model.setLights(indices.length ? indices : null);
+      model.setLightList(selectObjectLights(staged, at, this.lightScratch, perObject));
     }
     this.updateScenePool(area);
     this.updateShadows(area);

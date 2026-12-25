@@ -170,6 +170,21 @@ describe('GrassTrampleField', () => {
   });
 });
 
+describe('GrassManager without grass', () => {
+  test('drops what was trampled and simulates again once grass grows', () => {
+    const mgr = new GrassManager();
+    mgr.trample.setFocus(0, 0);
+    mgr.trample.stamp(0, 0, 1, 0, 0, 1, 1 / 60);
+    mgr.grown = false;
+    mgr.update(1 / 60);
+    expect(mgr.trample.activeCount).toBe(0);
+    expect(mgr.trample.window.w).toBe(0);
+    mgr.grown = true;
+    mgr.update(1 / 60);
+    expect(mgr.trample.window.w).toBe(1);
+  });
+});
+
 describe('GrassManager pause', () => {
   test('a zero-delta (paused) update freezes trample recovery', () => {
     const mgr = new GrassManager();

@@ -21,6 +21,8 @@ export class GrassManager {
 
   /** Persistent trample field shared by every room's grass. */
   readonly trample = new GrassTrampleField();
+  /** Whether any room drawn has grass (the renderer says each frame): with none, nothing reads the trample field. */
+  grown = true;
   private readonly lastBodyPos = new WeakMap<object, Vector2>();
 
   init(context: any): void {
@@ -33,6 +35,10 @@ export class GrassManager {
 
   /** Per-frame trample simulation around the camera. */
   update(delta: number = 0): void {
+    if(!this.grown){
+      if(this.trample.activeCount) this.trample.clear();
+      return;
+    }
     const cam = GameState.currentCamera;
     if(cam){
       cam.getWorldPosition(this._camPos);

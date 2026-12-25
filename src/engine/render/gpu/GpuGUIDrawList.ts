@@ -182,12 +182,15 @@ export class GpuGUIDrawList {
     const visit = (node: GUISceneNode): void => {
       if (node.visible === false) return;
       const data = node.userData;
-      if (data?.guiChrome) this.emitChrome(node, data.guiChrome, viewProjection, this.seq++);
-      else if (data?.guiText) this.emitText(node, data.guiText, viewProjection, this.seq++);
-      else if (data?.guiPortal) this.emitPortal(node, data.guiPortal, viewProjection, this.seq++);
-      else if (data?.guiSolid) this.emitSolid(node, data.guiSolid, viewProjection, this.seq++);
-      else if (data?.guiSprite) this.emitSprite(node, data.guiSprite, viewProjection, this.seq++);
-      for (const child of node.children ?? []) visit(child);
+      if (data) {
+        if (data.guiChrome) this.emitChrome(node, data.guiChrome, viewProjection, this.seq++);
+        else if (data.guiText) this.emitText(node, data.guiText, viewProjection, this.seq++);
+        else if (data.guiPortal) this.emitPortal(node, data.guiPortal, viewProjection, this.seq++);
+        else if (data.guiSolid) this.emitSolid(node, data.guiSolid, viewProjection, this.seq++);
+        else if (data.guiSprite) this.emitSprite(node, data.guiSprite, viewProjection, this.seq++);
+      }
+      const children = node.children;
+      if (children) for (let i = 0; i < children.length; i++) visit(children[i]);
     };
     visit(root);
     this.out.sort((a, b) => a.order - b.order || a.z - b.z || a.seq - b.seq);

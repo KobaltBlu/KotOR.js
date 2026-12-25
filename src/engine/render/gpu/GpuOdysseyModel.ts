@@ -1064,9 +1064,25 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel, I
     for (const child of this.attachments) child.setForceShield(texture);
   }
 
+  /**
+   * setLights with a list the caller reuses: copied, and only when it differs
+   * from the last one, so most frames hand the meshes the list they have.
+   */
+  setLightList(indices: readonly number[]): void {
+    const own = this.lightList;
+    let same = own.length === indices.length;
+    for (let i = 0; same && i < own.length; i++) same = own[i] === indices[i];
+    // A new array: the light buffer knows lists by their array.
+    if (!same) this.lightList = indices.slice();
+    this.setLights(indices.length ? this.lightList : null);
+  }
+
+  private lightList: number[] = [];
+
   /** Point every mesh of this model, its head and its attachments at these renderer light indices. */
   setLights(indices: number[] | null): void {
-    for (const mesh of this.meshes) mesh.lights = indices;
+    const meshes = this.meshes;
+    for (let i = 0; i < meshes.length; i++) if (meshes[i].lights !== indices) meshes[i].lights = indices;
     for (const child of this.attachments) child.setLights(indices);
     for (const rider of this.riders) rider.setLights(indices);
   }
