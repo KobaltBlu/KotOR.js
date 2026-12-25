@@ -7,17 +7,20 @@ import { SSFType } from "@core/enums/resource/SSFType";
 import { Action } from "@engine/actions/Action";
 import { queueMoveIntoUseRange } from "@engine/actions/useRange";
 import { setOffMineByUse } from "@engine/actions/minedObject";
+import { pickLock, remarkOnLock } from "@engine/actions/lockPicking";
+import { findKeyForLock } from "@engine/module/lockKey";
+import { GameEngineType } from "@core/enums/engine/GameEngineType";
 import type { Item } from "@engine/module/Item";
 import type { GameObject } from "@engine/module/game-object/GameObject";
 import type { Door } from "@engine/module/door/Door";
 import type { Placeable } from "@engine/module/Placeable";
-import { SkillType } from "@core/enums/nwscript/SkillType";
-import { GameEffectDurationType } from "@core/enums/effects/GameEffectDurationType";
-import { ModuleItemProperty } from "@core/enums/module/ModuleItemProperty";
 import { SignalEventType } from "@core/enums/events/SignalEventType";
 import { isCreature } from "@engine/module/guards/isCreature";
 import { isDoor } from "@engine/module/guards/isDoor";
 import { isPlaceable } from "@engine/module/guards/isPlaceable";
+
+const FEEDBACK_ALREADY_UNLOCKED = 0xe;
+const FEEDBACK_KEY_REQUIRED = 0xf;
 
 /**
  * ActionUnlockObject class.
@@ -30,7 +33,6 @@ import { isPlaceable } from "@engine/module/guards/isPlaceable";
  */
 export class ActionUnlockObject extends Action {
   shouted: boolean;
-  usedItem: boolean;
   oItem: Item;
   private animQueued = false;
 
@@ -104,46 +106,26 @@ export class ActionUnlockObject extends Action {
       return this.unlockSelf();
     }
     
-    if(!this.shouted){
-      this.shouted = true;
-      this.owner.playSoundSet(SSFType.UNLOCK);
-    }
+    if(!isCreature(this.owner)) return this.finishFailed();
 
-    if(isCreature(this.owner) &&
-       queueMoveIntoUseRange(this.owner, this.target, this.groupId)){
+    if(queueMoveIntoUseRange(this.owner, this.target, this.groupId)){
       return ActionStatus.IN_PROGRESS;
     }
 
-    if(this.oItem && !this.usedItem){
-      for(let i = 0, len = this.oItem.properties.length; i < len; i++){
-        let property = this.oItem.properties[i];
-        if(!property.isUseable()){ continue; }
-  
-        if(property.is(ModuleItemProperty.ThievesTools)){
-          const effect = new GameState.GameEffectFactory.EffectSkillIncrease();
-          effect.setCreator(this.owner);
-          effect.setSpellId(-1);
-          effect.setInt(0, SkillType.SECURITY);
-          effect.setInt(1, property.getValue());
-          effect.setInt(2, GameState.SWRuleSet.racialTypeCount);
-          this.owner.addEffect(effect.initialize(), GameEffectDurationType.TEMPORARY, 3);
-        }
-      }
-      this.usedItem = true;
+    if(!this.shouted){
+      this.shouted = true;
+      remarkOnLock(this.owner, SSFType.UNLOCK);
     }
 
-    if(isCreature(this.owner)){
-      this.owner.force = 0;
-      this.owner.speed = 0;
-      this.owner.setFacingObject(this.target);
-    }
+    this.owner.force = 0;
+    this.owner.speed = 0;
+    this.owner.setFacingObject(this.target);
 
     // Queue unlock animation, then resume for the lock check.
     if(!this.animQueued){
       this.animQueued = true;
-      this.target.audioEmitter.playSound('gui_lockpick');
 
-      if(isCreature(this.owner) && !this.owner.isSimpleCreature()){
+      if(!this.owner.isSimpleCreature()){
         const animId = isDoor(this.target)
           ? ModuleCreatureAnimState.UNLOCK_DOOR
           : ModuleCreatureAnimState.UNLOCK_CONTAINER;
@@ -154,8 +136,9 @@ export class ActionUnlockObject extends Action {
         this.owner.actionQueue.addFront(playAnim);
       }
 
-      // Player timing bar: 1500 ms, unlock type.
+      // Player only: a 1500 ms timing bar, unlock type, and its sound.
       if(this.owner === GameState.PartyManager.getCurrentPlayer()){
+        this.target.audioEmitter?.playSound('gui_lockpick');
         GameState.GUITimingBarManager?.startMs?.(0x5dc, 'Unlock', this.owner, 8);
       }
       return ActionStatus.IN_PROGRESS;
@@ -165,17 +148,28 @@ export class ActionUnlockObject extends Action {
       return this.finishFailed();
     }
 
-    const unlocked = (this.target as any).attemptUnlock(this.owner);
-    if(!unlocked){
-      this.signalFailToOpen();
+    // Whoever carries the key simply opens it.
+    if(this.target.isLocked() && findKeyForLock(this.owner, this.target.keyName)){
+      this.target.use(this.owner);
+      return this.finishComplete();
     }
 
-    if(this.oItem && !GameState.infiniteUses){
-      if(this.oItem.charges > 1){
-        this.oItem.charges -= 1;
-      }else{
-        this.owner.removeItem(this.oItem, 1);
-      }
+    if(!this.target.isLocked()){
+      GameState.FeedbackMessageManager?.SendFeedbackMessage?.(FEEDBACK_ALREADY_UNLOCKED);
+      return this.finishFailed();
+    }
+
+    // Nothing but its key opens this lock; the tool is kept.
+    if(this.target.keyRequired){
+      this.signalFailToOpen();
+      GameState.FeedbackMessageManager?.SendFeedbackMessage?.(FEEDBACK_KEY_REQUIRED);
+      this.owner.playSoundSet(SSFType.UNLOCK_FAIL);
+      return this.finishFailed();
+    }
+
+    // K1 tells nobody about a failed pick; TSL runs the lock's OnFailToOpen.
+    if(!pickLock(this.owner, this.target, this.oItem) && GameState.GameKey === GameEngineType.TSL){
+      this.signalFailToOpen();
     }
 
     return this.finishComplete();

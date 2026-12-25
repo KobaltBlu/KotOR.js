@@ -224,6 +224,12 @@ export class EventSignalEvent extends GameEvent {
           if(instance){
             instance.run(obj);
           }
+        }else if(isPlaceable(obj)){
+          // TSL containers have this script too.
+          const instance = obj.getScriptInstance(ScriptHook.PlaceableOnFailToOpen);
+          if(instance){
+            instance.run(obj);
+          }
         }
       break;
       case SignalEventType.OnClicked:
