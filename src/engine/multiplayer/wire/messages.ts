@@ -30,7 +30,7 @@ export const MESSAGE_CODECS = {
   }),
   [MessageKind.Welcome]: struct({ playerId: u8, rejoinToken: text(64) }),
   [MessageKind.Refused]: struct({ reason: u8, detail: text(256) }),
-  [MessageKind.Lobby]: struct({ started: bool, guestsMayPause: bool, players: list(player, 16) }),
+  [MessageKind.Lobby]: struct({ guestsMayPause: bool, players: list(player, 16) }),
   [MessageKind.SetReady]: struct({ ready: bool }),
   [MessageKind.Chat]: struct({ playerId: u8, text: text(MAX_CHAT_BYTES) }),
   [MessageKind.SnapshotStart]: struct({ transferId: u32, totalBytes: u32, checksum: u32 }),

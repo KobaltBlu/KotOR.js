@@ -1,4 +1,4 @@
-import { isMultiplayerGuest, leaveMultiplayer } from "@engine/multiplayer/multiplayerRole";
+import { isMultiplayerGuest, isMultiplayerHost, leaveMultiplayer } from "@engine/multiplayer/multiplayerRole";
 import { GameState } from "@engine/runtime/GameState";
 import { GameEngineType } from "@core/enums/engine";
 import { EngineMode, EngineState } from "@engine/enums/engine";
@@ -492,7 +492,8 @@ export class GameOverManager {
    * Unload the module and return to the main menu.
    */
   static QuitToMainMenu(){
-    leaveMultiplayer();
+    // A host can load a save from the main menu, and the others wait for it.
+    if(!isMultiplayerHost()) leaveMultiplayer();
     this.Reset();
     GameState.FadeOverlayManager.Stop();
     GameState.MenuManager.ClearMenus();

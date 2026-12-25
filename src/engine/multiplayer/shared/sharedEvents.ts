@@ -28,6 +28,15 @@ export enum SharedEvent {
   Cast = 15,
   /** A held throw is let go, or a cast is broken off. */
   CastChange = 16,
+  /** Why the world stands still for longer than a pause. */
+  Away = 17,
+}
+
+export enum AwayReason {
+  Back = 0,
+  Minigame = 1,
+  Pazaak = 2,
+  Defeated = 3,
 }
 
 export enum FlashPlace {
@@ -73,6 +82,7 @@ export const SHARED_CODECS = {
     conjureMs: f32, castMs: f32, path: i32, held: bool, landing: bool, models: list(text(32), 8),
   }),
   [SharedEvent.CastChange]: struct({ serial: u32, stopped: bool, flightMs: f32 }),
+  [SharedEvent.Away]: struct({ reason: u8 }),
   [SharedEvent.Reputation]: struct({ sides: list(struct({ id: u32, towards: list(u8, 256) }), 256) }),
 } satisfies Record<SharedEvent, Codec<any>>;
 

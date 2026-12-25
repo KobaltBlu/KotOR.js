@@ -1,4 +1,5 @@
 import { GameState } from "@engine/runtime/GameState";
+import { isMultiplayerGuest } from "@engine/multiplayer/multiplayerRole";
 import { AudioEngine, AudioEmitter } from "@engine/audio";
 import { AudioEngineChannel } from "@core/enums/audio/AudioEngineChannel";
 import { AudioPriorityGroup } from "@core/enums/audio/AudioPriorityGroup";
@@ -44,6 +45,8 @@ export class ModuleLoadCoordinator {
    * then load after the fade. Skips the pre-fade if a load is already in progress.
    */
   static LoadModuleWithAreaTransitionFade(name = '', waypoint: string = null){
+    // A guest follows when the host's game moves on.
+    if(isMultiplayerGuest()) return;
     if(GameState.loadingModule || GameState.areaTransitionPending){
       return;
     }

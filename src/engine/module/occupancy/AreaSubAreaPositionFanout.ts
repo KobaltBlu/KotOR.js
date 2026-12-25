@@ -1,7 +1,10 @@
 import type { Creature } from "@engine/module/creature/Creature";
+import { isMultiplayerGuest } from "@engine/multiplayer/multiplayerRole";
 
 export class AreaSubAreaPositionFanout {
   static update(creature: Creature): void {
+    // Stepping on something counts on the host only.
+    if(isMultiplayerGuest()) return;
     const triggers = creature.area?.triggers;
     if(triggers){
       for(let i = 0; i < triggers.length; i++){

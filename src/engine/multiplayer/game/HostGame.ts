@@ -11,7 +11,7 @@ import { setMultiplayerRole, setRemoteCreatures } from "@engine/multiplayer/mult
 import { HOST_PLAYER_ID, HostSession } from "@engine/multiplayer/session/HostSession";
 import type { GameIdentity, Guest, HostEvents } from "@engine/multiplayer/session/HostSession";
 import { GuestOrders } from "@engine/multiplayer/orders/GuestOrders";
-import { encodeShared, SharedEvent } from "@engine/multiplayer/shared/sharedEvents";
+import { AwayReason, encodeShared, SharedEvent } from "@engine/multiplayer/shared/sharedEvents";
 import { DialogWatcher } from "@engine/multiplayer/shared/DialogWatcher";
 import { QueueSerials } from "@engine/multiplayer/shared/QueueSerials";
 import { commonTopics, queueTopic } from "@engine/multiplayer/shared/sharedTopics";
@@ -65,6 +65,7 @@ export class HostGame {
   #taking = false;
   #waiting = new Set<number>();
   #paused = false;
+  #away = AwayReason.Back;
 
   constructor(identity: GameIdentity, name: string, events: HostEvents = {}, private now: () => number = () => performance.now() / 1000){
     this.session = new HostSession(identity, name, {
@@ -79,6 +80,7 @@ export class HostGame {
         if(refusal) this.session.refuseCommand(guest, commandId, refusal);
       },
       pauseRequest: (guest, paused) => {
+        if(this.#away !== AwayReason.Back) return;
         GameState.State = paused ? EngineState.PAUSED : EngineState.RUNNING;
         this.#sendPause(guest.id);
       },
@@ -185,6 +187,8 @@ export class HostGame {
     this.#taking = true;
     try{
       this.#capture.capture(module.area, GameState.PartyManager.party);
+      // Someone may leave the party while the save is being made; the next look at the party then sees it.
+      const party = this.#partyList();
       const present = [...this.#capture.states].map(([id, s]): [number, ReplicaKind] => [id, s.kind]);
       const shared = new SharedView();
       shared.update(commonTopics(), () => undefined);
@@ -194,7 +198,7 @@ export class HostGame {
       this.#sharedInSnapshot = shared;
       this.#snapshot = data;
       this.#snapshotModule = module;
-      this.#snapshotParty = this.#partyList();
+      this.#snapshotParty = party;
       this.session.beginSnapshot();
       for(const guest of this.session.guests){
         this.#waiting.delete(guest.id);
@@ -215,6 +219,7 @@ export class HostGame {
     this.session.update();
     const module = GameState.module;
     if(!module?.area || GameState.loadingModule || !module.readyToProcessEvents) return;
+    this.#tellAway();
     if(GameState.Mode === EngineMode.MINIGAME || GameState.Mode === EngineMode.LOADING) return;
 
     const stale = module !== this.#snapshotModule || this.#partyList() !== this.#snapshotParty;
@@ -254,7 +259,21 @@ export class HostGame {
 
   /** The world stands still: someone paused, or the host has a full-screen menu open. */
   #isHeld(): boolean {
-    return GameState.State === EngineState.PAUSED || GameState.Mode === EngineMode.GUI;
+    // After a defeat everyone still sees the party fall.
+    const elsewhere = this.#away === AwayReason.Minigame || this.#away === AwayReason.Pazaak;
+    return elsewhere || GameState.State === EngineState.PAUSED || GameState.Mode === EngineMode.GUI;
+  }
+
+  /** Guests wait while the host does something only one player can. */
+  #tellAway(): void {
+    const { MenuPazaakGame } = GameState.MenuManager;
+    const away = GameState.GameOverManager.GetGameOver() ? AwayReason.Defeated
+      : GameState.Mode === EngineMode.MINIGAME ? AwayReason.Minigame
+      : MenuPazaakGame?.isVisible() ? AwayReason.Pazaak : AwayReason.Back;
+    if(away === this.#away) return;
+    this.#away = away;
+    this.#sendPause();
+    this.#tellAll(SharedEvent.Away, encodeShared(SharedEvent.Away, { reason: away }));
   }
 
   #sendPause(playerId?: number): void {

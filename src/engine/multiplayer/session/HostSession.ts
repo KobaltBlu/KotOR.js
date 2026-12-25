@@ -64,7 +64,6 @@ export class HostSession {
   guests: Guest[] = [];
   hostCreatureId = 0;
   hostReady = true;
-  started = false;
   guestsMayPause = true;
   /** Raised for each snapshot, so messages about an earlier area are told apart. */
   snapshotId = 0;
@@ -223,7 +222,7 @@ export class HostSession {
   }
 
   sendLobby(): void {
-    const lobby = { started: this.started, guestsMayPause: this.guestsMayPause, players: this.players() };
+    const lobby = { guestsMayPause: this.guestsMayPause, players: this.players() };
     for(const guest of this.guests) guest.connection?.send(MessageKind.Lobby, lobby);
     this.events.lobbyChanged?.();
   }

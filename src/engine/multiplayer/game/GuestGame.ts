@@ -8,6 +8,8 @@ import type { GameIdentity } from "@engine/multiplayer/session/HostSession";
 import { OrderCollector } from "@engine/multiplayer/orders/OrderCollector";
 import { encodeOrder, makeOrder, OrderKind } from "@engine/multiplayer/orders/Order";
 import type { Order } from "@engine/multiplayer/orders/Order";
+import { decodeShared, SharedEvent } from "@engine/multiplayer/shared/sharedEvents";
+import type { AwayReason } from "@engine/multiplayer/shared/sharedEvents";
 import { SharedReceiver } from "@engine/multiplayer/shared/SharedReceiver";
 import { dropSnapshotFolders, loadSnapshot } from "@engine/multiplayer/snapshot/gameSnapshot";
 import type { Transport } from "@engine/multiplayer/transport/Transport";
@@ -15,6 +17,14 @@ import { WorldApplier } from "@engine/multiplayer/world/WorldApplier";
 import { GameState } from "@engine/runtime/GameState";
 
 const MOVE_INTERVAL = 0.05;
+/** Seconds a new character has to stay the same before the player is told. */
+const SETTLE_TIME = 1;
+
+export interface GuestGameEvents extends GuestEvents {
+  /** The party member this player has now, or undefined while there is none for them. */
+  characterChanged?(name: string | undefined): void;
+  hostAway?(reason: AwayReason): void;
+}
 
 /** Shows the host's game and sends this player's moves. */
 export class GuestGame {
@@ -26,13 +36,16 @@ export class GuestGame {
   #askedStealth?: boolean;
   #loading?: { id: number; data: Uint8Array };
   #busy = false;
+  /** Name of the party member this player has; null until the first is known. */
+  #playing: string | undefined | null = null;
+  #changedAt = 0;
   #paused = false;
   #input = 0;
   #nextMove = 0;
   #moving = false;
 
   constructor(
-    transport: Transport, identity: GameIdentity, name: string, events: GuestEvents = {}, rejoinToken = '',
+    transport: Transport, identity: GameIdentity, name: string, private events: GuestGameEvents = {}, rejoinToken = '',
     private now: () => number = () => performance.now() / 1000,
   ){
     setMultiplayerRole('guest', {
@@ -44,7 +57,10 @@ export class GuestGame {
       lobbyChanged: (lobby) => { if(this.session.loadedSnapshot) this.#takeCharacter(); events.lobbyChanged?.(lobby); },
       snapshot: (id, data) => { this.#loading = { id, data }; void this.#load(); events.snapshot?.(id, data); },
       world: (message) => this.#applier.receive(message.time, message.records),
-      worldEvent: ({ type, body }) => this.#shared?.apply(type, body),
+      worldEvent: ({ type, body }) => {
+        if(type === SharedEvent.Away) events.hostAway?.(decodeShared(SharedEvent.Away, body).reason);
+        else this.#shared?.apply(type, body);
+      },
       commandRefused: (refusal) => {
         // What the player did here didn't happen there.
         this.#send(makeOrder(OrderKind.Resync));
@@ -118,15 +134,27 @@ export class GuestGame {
   /** Call once a frame, after the game has moved. */
   update(): void {
     this.session.update();
-    if(!this.session.loadedSnapshot || GameState.Mode === EngineMode.LOADING) return;
+    if(this.#busy || !this.session.loadedSnapshot || GameState.Mode === EngineMode.LOADING) return;
     // The host decides whether the game is paused, so a pause here is only a request.
     const paused = GameState.State === EngineState.PAUSED;
     if(paused !== this.#paused){
       GameState.State = this.#paused ? EngineState.PAUSED : EngineState.RUNNING;
       this.session.requestPause(paused);
     }
+    this.#announceCharacter();
     this.#sendOrders();
     this.#sendMove();
+  }
+
+  /** Waits a moment, as who plays whom goes back and forth while the party moves to another area. */
+  #announceCharacter(): void {
+    const name = this.creature?.getName();
+    const now = this.now();
+    if(name === this.#playing) this.#changedAt = now;
+    else if(now - this.#changedAt >= SETTLE_TIME){
+      this.#playing = name;
+      this.events.characterChanged?.(name);
+    }
   }
 
   #send(order: Order): void {

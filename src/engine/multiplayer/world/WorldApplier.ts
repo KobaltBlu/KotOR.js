@@ -10,9 +10,12 @@ import { DISPLAY_DELAY, ReplicaMotion } from "@engine/multiplayer/world/ReplicaM
 import { readWorldRecords } from "@engine/multiplayer/world/WorldRecordWriter";
 import { OdysseyModelAnimation } from "@engine/odyssey/OdysseyModelAnimation";
 import { GameState } from "@engine/runtime/GameState";
+import type { Vector3 } from "@math";
 
 /** Seconds the guest's own movement wins over the host's updates after the keys are let go. */
 const OWN_MOVE_GRACE = 0.4;
+/** Metres a creature moves before its room is looked up again. */
+const ROOM_CHECK_STEP = 0.5;
 
 interface Replica {
   kind: ReplicaKind;
@@ -31,6 +34,8 @@ export class WorldApplier {
   /** Host's clock minus ours, from the message that arrived soonest after it was sent. */
   #clockOffset = -Infinity;
   #ownMovedAt = -Infinity;
+  /** Where each creature was when its room was last looked up. */
+  #roomCheckedAt = new Map<number, Vector3>();
 
   constructor(private now: () => number = () => performance.now() / 1000){}
 
@@ -45,6 +50,7 @@ export class WorldApplier {
       create: (id, kind, template) => this.#create(id, kind, template),
       remove: (id) => {
         this.#replicas.delete(id);
+        this.#roomCheckedAt.delete(id);
         const object = GameState.GameObjectManager.GetClientObjectById(id);
         if(object && !object.destroyed) object.destroy();
       },
@@ -182,9 +188,22 @@ export class WorldApplier {
     const moved = position.x !== place.x || position.y !== place.y || position.z !== place.z;
     if(moved){
       position.set(place.x, place.y, place.z);
-      creature.collisionManager.roomCheck(0);
+      this.#findRoom(creature);
     }
     if(creature.rotation.z !== place.facing) creature.setFacing(place.facing, true);
+  }
+
+  /** Nothing walks here, so nothing notices a creature going from one room into the next. */
+  #findRoom(creature: Creature): void {
+    const { position } = creature;
+    const checked = this.#roomCheckedAt.get(creature.id);
+    if(checked && creature.room && checked.distanceToSquared(position) < ROOM_CHECK_STEP ** 2) return;
+    if(checked) checked.copy(position);
+    else this.#roomCheckedAt.set(creature.id, position.clone());
+    const { z } = position;
+    creature.getCurrentRoom();
+    position.z = z;
+    creature.updateModelVisibility();
   }
 
   /** The engine drops to a resting pose by itself when it thinks a walk is over. */

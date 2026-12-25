@@ -6,6 +6,7 @@ import { onLeaveMultiplayer } from "@engine/multiplayer/multiplayerRole";
 import type { JoinRequest } from "@engine/multiplayer/session/HostSession";
 import { RefusalReason } from "@engine/multiplayer/session/RefusalReason";
 import { LAN_PORT, lanAddressUrl, SocketTransport } from "@engine/multiplayer/transport/SocketTransport";
+import { AwayReason } from "@engine/multiplayer/shared/sharedEvents";
 import { LanHost } from "@engine/multiplayer/transport/LanHost";
 import type { Transport } from "@engine/multiplayer/transport/Transport";
 import { WindowTransport } from "@engine/multiplayer/transport/WindowTransport";
@@ -23,6 +24,12 @@ const REFUSALS: Record<RefusalReason, string> = {
   [RefusalReason.Full]: 'That game is full.',
   [RefusalReason.Declined]: 'The host turned you away.',
   [RefusalReason.Removed]: 'The host removed you from the game.',
+};
+
+const AWAY: Partial<Record<AwayReason, string>> = {
+  [AwayReason.Minigame]: 'The host is playing a minigame. The rest goes on after it.',
+  [AwayReason.Pazaak]: 'The host is playing Pazaak. The rest goes on after it.',
+  [AwayReason.Defeated]: 'The party has fallen. Wait here while the host loads a save.',
 };
 
 /** What the multiplayer screens show and do: hosting, joining, who is in, and what was said. */
@@ -179,6 +186,8 @@ export class Lobby {
         },
         lobbyChanged: () => Lobby.#changed(),
         chat: (id, text) => Lobby.#say(`${Lobby.#nameOf(id)}: ${text}`),
+        characterChanged: (name) => Lobby.#say(name ? `You play ${name}.` : 'The party has nobody for you to play right now. You watch until it does.'),
+        hostAway: (reason) => { if(AWAY[reason]) Lobby.#say(AWAY[reason]); },
         commandRefused: ({ reason }) => { if(reason) Lobby.#say(reason); },
         closed: (reason) => { if(current()) void Lobby.#ended(refusal || `${reason}.`); },
       }, token);
