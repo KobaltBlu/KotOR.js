@@ -45,3 +45,59 @@ test("a script's Windows-1252 characters survive an edit", async () => {
   tab.setCode(`${tab.code}//`);
   expect(Array.from(await tab.getExportBuffer("k_test", "nss"))).toEqual([...source, 47, 47]);
 });
+
+describe("fields of a blueprint", () => {
+  const sound = async () => {
+    const blueprint = new editors.KotOR.GFFObject();
+    blueprint.FileType = "UTS ";
+    return openEditor(editors, "TabUTSEditorState", "wind", "uts", blueprint.getExportBuffer());
+  };
+  const typed = (value: string): any => ({ target: { value } });
+  const setter = () => undefined;
+
+  test("decimals are kept", async () => {
+    const tab = await sound();
+    tab.sound.createDecimalFieldHandler(setter, "maxDistance", tab.sound, tab)(12.75);
+    const saved = new editors.KotOR.GFFObject(await tab.getExportBuffer("wind", "uts"));
+    expect(saved.RootNode.getFieldByLabel("MaxDistance").getValue()).toBe(12.75);
+  });
+
+  test("typing a word is one undo step", async () => {
+    const tab = await sound();
+    const type = tab.sound.createCExoStringFieldHandler(setter, "tag", tab.sound, tab);
+    ["d", "do", "doo", "door"].forEach((text) => type(typed(text)));
+    expect(tab.undoHistory.undo).toHaveLength(1);
+    tab.undo();
+    expect(tab.sound.tag).toBe("");
+    tab.redo();
+    expect(tab.sound.tag).toBe("door");
+  });
+
+  test("typing again right after an undo can be undone too", async () => {
+    const tab = await sound();
+    const type = (text: string) => tab.sound.createCExoStringFieldHandler(setter, "tag", tab.sound, tab)(typed(text));
+    type("door");
+    tab.undo();
+    type("gate");
+    expect(tab.canUndo).toBe(true);
+    expect(tab.canRedo).toBe(false);
+    tab.undo();
+    expect(tab.sound.tag).toBe("");
+  });
+
+  test("old undo steps are let go", async () => {
+    const tab = await sound();
+    for (let i = 0; i < 250; i++) tab.captureUndoSnapshot();
+    expect(tab.undoHistory.undo).toHaveLength(200);
+  });
+});
+
+test("typing in a conversation field is one undo step, and structural edits are their own", async () => {
+  const { dlg } = new editors.tabs.TabDLGEditorState() as any;
+  const tab = await openEditor(editors, "TabDLGEditorState", "talk", "dlg", dlg.getExportBuffer());
+  ["a", "ab", "abc"].forEach((text) => tab.mutate((d: any) => { d.voId = text; }, "root:voId"));
+  expect(tab.undoHistory.undo).toHaveLength(1);
+  tab.mutate((d: any) => { d.skippable = 0; });
+  tab.mutate((d: any) => { d.skippable = 1; });
+  expect(tab.undoHistory.undo).toHaveLength(3);
+});

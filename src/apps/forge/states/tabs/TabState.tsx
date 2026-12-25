@@ -62,6 +62,9 @@ export interface UndoHistoryView {
   redo: string[];
 }
 
+/** Older steps are let go, so a long session doesn't hold a copy of the file for each. */
+const MAX_UNDO_STEPS = 200;
+
 export class TabState extends EventListenerModel {
   /** The open editor's own menus, shown in the main menu (see EditorMenu). */
   editorMenu: ForgeMenuItem[] = [];
@@ -133,15 +136,12 @@ export class TabState extends EventListenerModel {
    * changes after making them passes the state from before instead.
    */
   captureUndoSnapshot(before?: any, label?: string): void {
-    this.undoCoalesceKey = null;
-    if (this.undoCoalesceTimer !== undefined) {
-      clearTimeout(this.undoCoalesceTimer);
-      this.undoCoalesceTimer = undefined;
-    }
+    this.endCoalescedUndo();
     if (this.suppressUndoCapture) return;
     const state = before !== undefined ? before : this.captureUndoState();
     if (state === undefined) return;
     this.undoStack.push(state);
+    if (this.undoStack.length > MAX_UNDO_STEPS) this.undoStack.shift();
     this.setHistoryLabel(state, label);
     this.redoStack = [];
     this.processEventListener('onHistoryChanged', []);
@@ -164,6 +164,15 @@ export class TabState extends EventListenerModel {
       this.undoCoalesceKey = null;
       this.undoCoalesceTimer = undefined;
     }, delayMs);
+  }
+
+  /** The next edit is a step of its own, even in the field that was just edited. */
+  private endCoalescedUndo(): void {
+    this.undoCoalesceKey = null;
+    if (this.undoCoalesceTimer !== undefined) {
+      clearTimeout(this.undoCoalesceTimer);
+      this.undoCoalesceTimer = undefined;
+    }
   }
 
   /** Return the current state as a snapshot. Override in subclasses. */
@@ -191,6 +200,7 @@ export class TabState extends EventListenerModel {
   undoSteps(count: number): void {
     const steps = Math.min(count, this.undoStack.length);
     if (steps <= 0) return;
+    this.endCoalescedUndo();
     let current = this.captureUndoState();
     let snapshot: any;
     for (let i = 0; i < steps; i++) {
@@ -212,6 +222,7 @@ export class TabState extends EventListenerModel {
   redoSteps(count: number): void {
     const steps = Math.min(count, this.redoStack.length);
     if (steps <= 0) return;
+    this.endCoalescedUndo();
     let current = this.captureUndoState();
     let snapshot: any;
     for (let i = 0; i < steps; i++) {
@@ -260,11 +271,7 @@ export class TabState extends EventListenerModel {
   }
 
   clearUndoHistory(): void {
-    this.undoCoalesceKey = null;
-    if (this.undoCoalesceTimer !== undefined) {
-      clearTimeout(this.undoCoalesceTimer);
-      this.undoCoalesceTimer = undefined;
-    }
+    this.endCoalescedUndo();
     this.undoStack = [];
     this.redoStack = [];
     this.processEventListener('onHistoryChanged', []);

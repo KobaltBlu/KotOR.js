@@ -1,3 +1,4 @@
+import { ForgeNumberField } from "@apps/forge/components/ui/ForgeNumberField";
 import { SubTab, SubTabHost } from "@apps/forge/components/sub-tab-host/SubTabHost";
 import React, { useRef, useState, useEffect, useCallback } from "react"
 import { BaseTabProps } from "@apps/forge/interfaces/BaseTabProps"
@@ -107,6 +108,9 @@ export const TabUTSEditor = function(props: BaseTabProps){
   
   const onUpdateNumberField = (setter: (value: number) => void, property: keyof ForgeSound, parser: (value: number) => number = (v) => v) => 
     tab.sound.createNumberFieldHandler(setter, property, tab.sound, tab, parser);
+
+  const onUpdateDecimalField = (setter: (value: number) => void, property: keyof ForgeSound) => 
+    tab.sound.createDecimalFieldHandler(setter, property, tab.sound, tab);
   
   const onUpdateBooleanField = (setter: (value: boolean) => void, property: keyof ForgeSound) => 
     tab.sound.createBooleanFieldHandler(setter, property, tab.sound, tab);
@@ -138,21 +142,11 @@ export const TabUTSEditor = function(props: BaseTabProps){
     setPriority(tab.sound.priority);
   }, [tab]);
 
-  const toggleSoundType = (type: string) => {
-    if(type == 'global'){
-      tab.sound.positional = !tab.sound.positional;
-      if(!tab.sound.positional){
-        tab.sound.randomPosition = false;
-      }
-    }else if(type == 'positional'){
-      tab.sound.positional = !tab.sound.positional;
-      if(!tab.sound.positional){
-        tab.sound.randomPosition = false;
-      }
-    }else if(type == 'randomPosition'){
-      tab.sound.randomPosition = !tab.sound.randomPosition;
-      tab.sound.positional = true;
-    }
+  /** Area-wide, positional, or positional with a random offset. Random Position turns off again on a second click. */
+  const pickSoundType = (type: 'global' | 'positional' | 'randomPosition') => {
+    if(type === 'global' ? !tab.sound.positional : type === 'positional' && tab.sound.positional) return;
+    tab.sound.positional = type !== 'global';
+    tab.sound.randomPosition = type === 'randomPosition' && !tab.sound.randomPosition;
     setPositional(tab.sound.positional);
     setRandomPosition(tab.sound.randomPosition);
     tab.sound.calculatePriority();
@@ -305,26 +299,26 @@ export const TabUTSEditor = function(props: BaseTabProps){
               <td style={{textAlign: 'center'}}>
                 {/* position typebutton group */}
                 <div className="forge-btn-group">
-                  <button className={`forge-btn ${positional == false ? 'forge-btn--primary is-active' : ''}`} aria-pressed={positional == false} onClick={() => toggleSoundType('global')}>Area-Wide</button>
-                  <button className={`forge-btn ${positional == true ? 'forge-btn--primary is-active' : ''}`} aria-pressed={positional == true} onClick={() => toggleSoundType('positional')}>Positional</button>
-                  <button className={`forge-btn ${randomPosition == true ? 'forge-btn--primary is-active' : ''}`} aria-pressed={randomPosition == true} onClick={() => toggleSoundType('randomPosition')}>Random Position</button>
+                  <button className={`forge-btn ${positional == false ? 'forge-btn--primary is-active' : ''}`} aria-pressed={positional == false} onClick={() => pickSoundType('global')}>Area-Wide</button>
+                  <button className={`forge-btn ${positional == true ? 'forge-btn--primary is-active' : ''}`} aria-pressed={positional == true} onClick={() => pickSoundType('positional')}>Positional</button>
+                  <button className={`forge-btn ${randomPosition == true ? 'forge-btn--primary is-active' : ''}`} aria-pressed={randomPosition == true} onClick={() => pickSoundType('randomPosition')}>Random Position</button>
                 </div>
               </td>
             </tr>
             <FormField label="Min Distance">
-              <input type="number" min="0" step="0.01" value={minDistance} onChange={onUpdateNumberField(setMinDistance, 'minDistance')} disabled={!positional} />
+              <ForgeNumberField className="" min={0} step="0.01" value={minDistance} onCommit={onUpdateDecimalField(setMinDistance, 'minDistance')} disabled={!positional} />
             </FormField>
             <FormField label="Max Distance">
-              <input type="number" min="0" step="0.01" value={maxDistance} onChange={onUpdateNumberField(setMaxDistance, 'maxDistance')} disabled={!positional} />
+              <ForgeNumberField className="" min={0} step="0.01" value={maxDistance} onCommit={onUpdateDecimalField(setMaxDistance, 'maxDistance')} disabled={!positional} />
             </FormField>
             <FormField label="Elevation">
-              <input type="number" step="0.01" value={elevation} onChange={onUpdateNumberField(setElevation, 'elevation')} disabled={!positional} />
+              <ForgeNumberField className="" step="0.01" value={elevation} onCommit={onUpdateDecimalField(setElevation, 'elevation')} disabled={!positional} />
             </FormField>
             <FormField label="Random Range X">
-              <input type="number" min="0" step="0.01" value={randomRangeX} onChange={onUpdateNumberField(setRandomRangeX, 'randomRangeX')} disabled={!randomPosition} />
+              <ForgeNumberField className="" min={0} step="0.01" value={randomRangeX} onCommit={onUpdateDecimalField(setRandomRangeX, 'randomRangeX')} disabled={!randomPosition} />
             </FormField>
             <FormField label="Random Range Y">
-              <input type="number" min="0" step="0.01" value={randomRangeY} onChange={onUpdateNumberField(setRandomRangeY, 'randomRangeY')} disabled={!randomPosition} />
+              <ForgeNumberField className="" min={0} step="0.01" value={randomRangeY} onCommit={onUpdateDecimalField(setRandomRangeY, 'randomRangeY')} disabled={!randomPosition} />
             </FormField>
           </tbody>
         </table>

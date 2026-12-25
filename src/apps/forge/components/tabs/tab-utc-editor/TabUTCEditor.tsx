@@ -1,3 +1,4 @@
+import { ForgeNumberField } from "@apps/forge/components/ui/ForgeNumberField";
 import { pressable } from "@apps/forge/helpers/pressable";
 import { FormField } from "@apps/forge/components/form-field/FormField";
 import { ResRefInput } from "@apps/forge/components/resref-input/ResRefInput";
@@ -265,6 +266,9 @@ export const TabUTCEditor = function(props: BaseTabProps){
 
   const onUpdateNumberField = (setter: (value: number) => void, property: keyof ForgeCreature, parser: (value: number) => number = (v) => v) => 
     tab.creature.createNumberFieldHandler(setter, property, tab.creature, tab, parser);
+
+  const onUpdateDecimalField = (setter: (value: number) => void, property: keyof ForgeCreature) => 
+    tab.creature.createDecimalFieldHandler(setter, property, tab.creature, tab);
 
   const onUpdateNumberArrayField = (setter: (value: number[]) => void, index: number, property: keyof ForgeCreature) => 
     tab.creature.createNumberArrayFieldHandler(setter, index, property, tab.creature, tab);
@@ -806,7 +810,7 @@ export const TabUTCEditor = function(props: BaseTabProps){
                 <td>
                   <fieldset>
                     <legend>Challenge Rating</legend>
-                    <input type="number" aria-label="Challenge Rating" value={challengeRating} onChange={onUpdateNumberField(setChallengeRating, 'challengeRating')} />
+                    <ForgeNumberField className="" aria-label="Challenge Rating" step="0.1" value={challengeRating} onCommit={onUpdateDecimalField(setChallengeRating, 'challengeRating')} />
                   </fieldset>
                 </td>
                 <td>

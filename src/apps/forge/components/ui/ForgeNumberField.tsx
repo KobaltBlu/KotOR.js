@@ -25,6 +25,9 @@ export interface ForgeNumberFieldProps {
   step?: string;
   className?: string;
   title?: string;
+  min?: number;
+  disabled?: boolean;
+  'aria-label'?: string;
   /** The selection holds different values here: show a dash until a number is typed. */
   mixed?: boolean;
 }
@@ -42,6 +45,9 @@ export const ForgeNumberField = function(props: ForgeNumberFieldProps){
     <input
       type="number"
       step={step}
+      min={props.min}
+      disabled={props.disabled}
+      aria-label={props['aria-label']}
       title={title ?? (mixed ? 'Different values: type one to set them all' : undefined)}
       placeholder={mixed ? '—' : undefined}
       value={draft ?? shown}

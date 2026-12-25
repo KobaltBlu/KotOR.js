@@ -14,7 +14,8 @@ import { cameraFacingMatrix, SPRITE_ALPHA_TEST, type MarkerSprite } from "@apps/
 
 /** TabState.tsx is not type-checkable under Jest (`JSX` types). */
 interface BlueprintEditorTab {
-  updateFile(): void;
+  /** Edits with the same `coalesceKey` in quick succession are one undo step. */
+  updateFile(options?: { coalesceKey?: string }): void;
 }
 
 const _helperMatrix = new Matrix4();
@@ -553,7 +554,23 @@ export class ForgeGameObject extends EventListenerModel {
       const value = parser(raw);
       setter(value);
       instance.setProperty(property as keyof T, value);
-      tab.updateFile();
+      tab.updateFile({ coalesceKey: String(property) });
+    };
+  };
+  
+  /**
+   * Creates a handler for fields that hold decimals (FLOAT), for ForgeNumberField's onCommit
+   */
+  createDecimalFieldHandler = <T extends ForgeGameObject>(
+    setter: (value: number) => void,
+    property: keyof T,
+    instance: T,
+    tab: BlueprintEditorTab,
+  ) => {
+    return (value: number) => {
+      setter(value);
+      instance.setProperty(property as keyof T, value);
+      tab.updateFile({ coalesceKey: String(property) });
     };
   };
   
@@ -570,7 +587,7 @@ export class ForgeGameObject extends EventListenerModel {
       value[index] = raw;
       setter([...value]);
       instance.setProperty(property as keyof T, value);
-      tab.updateFile();
+      tab.updateFile({ coalesceKey: `${String(property)}:${index}` });
     };
   };
   
@@ -612,7 +629,7 @@ export class ForgeGameObject extends EventListenerModel {
       const value = !!e.target.checked;
       setter(value);
       instance.setProperty(property as keyof T, value);
-      tab.updateFile();
+      tab.updateFile({ coalesceKey: String(property) });
     };
   };
   
@@ -628,7 +645,7 @@ export class ForgeGameObject extends EventListenerModel {
     return (value: boolean) => {
       setter(value);
       instance.setProperty(property as keyof T, value);
-      tab.updateFile();
+      tab.updateFile({ coalesceKey: String(property) });
     };
   };
   
@@ -645,7 +662,7 @@ export class ForgeGameObject extends EventListenerModel {
       const value = this.sanitizeResRef(e.target.value);
       setter(value);
       instance.setProperty(property as keyof T, value);
-      tab.updateFile();
+      tab.updateFile({ coalesceKey: String(property) });
     };
   };
   
@@ -661,7 +678,7 @@ export class ForgeGameObject extends EventListenerModel {
     return (e: FieldChangeEvent) => {
       setter(e.target.value);
       instance.setProperty(property as keyof T, e.target.value);
-      tab.updateFile();
+      tab.updateFile({ coalesceKey: String(property) });
     };
   };
   
@@ -677,7 +694,7 @@ export class ForgeGameObject extends EventListenerModel {
     return (value: KotOR.CExoLocString) => {
       setter(value);
       instance.setProperty(property as keyof T, value);
-      tab.updateFile();
+      tab.updateFile({ coalesceKey: String(property) });
     };
   };
 

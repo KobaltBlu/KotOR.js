@@ -100,8 +100,10 @@ export class TabDLGEditorState extends TabState {
     });
   }
 
-  mutate(fn: (dlg: ForgeDLG) => void): void {
-    this.captureUndoSnapshot();
+  /** Edits with the same `coalesceKey` in quick succession (typing in a field) are one undo step. */
+  mutate(fn: (dlg: ForgeDLG) => void, coalesceKey?: string): void {
+    if (coalesceKey) this.captureCoalescedUndo(coalesceKey);
+    else this.captureUndoSnapshot();
     fn(this.dlg);
     this.dlg.rebuildIndex();
     this.refreshTexts();

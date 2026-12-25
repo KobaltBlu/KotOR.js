@@ -172,12 +172,12 @@ function LinkEditor(props: {
         </div>
       </FieldRow>
       <FieldRow label="Active" info={DLG_HELP.linkActive}>
-        <ScriptResRefInput value={link.active} onChange={(e) => tab.mutate(() => { link.active = e.target.value; })} />
+        <ScriptResRefInput value={link.active} onChange={(e) => tab.mutate(() => { link.active = e.target.value; }, `${link.id}:active`)} />
       </FieldRow>
       {showK2 ? (
         <>
           <FieldRow label="Active2" info={DLG_HELP.linkActive2}>
-            <ScriptResRefInput value={link.active2} onChange={(e) => tab.mutate(() => { link.active2 = e.target.value; })} />
+            <ScriptResRefInput value={link.active2} onChange={(e) => tab.mutate(() => { link.active2 = e.target.value; }, `${link.id}:active2`)} />
           </FieldRow>
           <FieldRow label="Logic" info={DLG_HELP.linkLogic}>
             <ForgeSelect value={link.logic} onChange={(e) => tab.mutate(() => { link.logic = Number(e.target.value); })}>
@@ -192,13 +192,13 @@ function LinkEditor(props: {
         <ScriptParamsEditor
           label="Link params"
           params={link.params}
-          onChange={(next) => tab.mutate(() => { link.params = next; })}
+          onChange={(next) => tab.mutate(() => { link.params = next; }, `${link.id}:params`)}
         />
         {showK2 ? (
           <ScriptParamsEditor
             label="Link params 2"
             params={link.params2}
-            onChange={(next) => tab.mutate(() => { link.params2 = next; })}
+            onChange={(next) => tab.mutate(() => { link.params2 = next; }, `${link.id}:params2`)}
           />
         ) : null}
       </details>
@@ -209,7 +209,7 @@ function LinkEditor(props: {
 function RootInspector(props: { tab: TabDLGEditorState; dlg: ForgeDLG; showK2: boolean }) {
   const { tab, dlg, showK2 } = props;
   const set = <K extends keyof ForgeDLG>(key: K, value: ForgeDLG[K]) => {
-    tab.mutate((d) => { (d as ForgeDLG)[key] = value; });
+    tab.mutate((d) => { (d as ForgeDLG)[key] = value; }, `root:${key}`);
   };
   return (
     <div className="dlg-inspector-pane">
@@ -282,10 +282,10 @@ function RootInspector(props: { tab: TabDLGEditorState; dlg: ForgeDLG; showK2: b
       {dlg.stuntList.map((stunt, i) => (
         <div key={i} className="dlg-stunt-card">
           <FieldRow label="Participant" info={DLG_HELP.stuntParticipant}>
-            <TextInput value={stunt.participant} onChange={(s) => tab.mutate(() => { dlg.stuntList[i].participant = s; })} />
+            <TextInput value={stunt.participant} onChange={(s) => tab.mutate(() => { dlg.stuntList[i].participant = s; }, `stunt:${i}:participant`)} />
           </FieldRow>
           <FieldRow label="Stunt model" info={DLG_HELP.stuntModel}>
-            <ResRefInput kind="mdl" placeholder="Stunt MDL" value={stunt.stuntModel} onChange={(e) => tab.mutate(() => { dlg.stuntList[i].stuntModel = e.target.value; })} />
+            <ResRefInput kind="mdl" placeholder="Stunt MDL" value={stunt.stuntModel} onChange={(e) => tab.mutate(() => { dlg.stuntList[i].stuntModel = e.target.value; }, `stunt:${i}:stuntModel`)} />
           </FieldRow>
           <ForgeButton type="button" size="sm" onClick={() => tab.mutate(() => { dlg.stuntList.splice(i, 1); })}>Remove</ForgeButton>
         </div>
@@ -327,7 +327,8 @@ function NodeInspector(props: {
 }) {
   const { tab, dlg, node, showK2 } = props;
   const [pane, setPane] = useState<"line" | "links" | "scripts" | "stage">("line");
-  const patch = (fn: (n: ForgeDLGNode) => void) => tab.mutate(() => fn(node));
+  const patch = (fn: (n: ForgeDLGNode) => void, field?: string) =>
+    tab.mutate(() => fn(node), field && `${node.id}:${field}`);
   const waitBits: Array<{ bit: number; label: string; info: string }> = [
     { bit: 0x01, label: "Wait camera", info: DLG_HELP.waitCamera },
     { bit: 0x02, label: "Wait VO", info: DLG_HELP.waitVO },
@@ -355,19 +356,19 @@ function NodeInspector(props: {
               <CExoLocStringEditor
                 value={node.text}
                 preview={tab.textByNodeId.get(node.id)}
-                onChange={(value) => patch((n) => { n.text = value; })}
+                onChange={(value) => patch((n) => { n.text = value; }, "text")}
               />
             </FieldRow>
-            <FieldRow label="Speaker" info={DLG_HELP.speaker}><TextInput value={node.speaker} onChange={(s) => patch((n) => { n.speaker = s; })} /></FieldRow>
-            <FieldRow label="Listener" info={DLG_HELP.listener}><TextInput value={node.listener} onChange={(s) => patch((n) => { n.listener = s; })} /></FieldRow>
-            <FieldRow label="Comment" info={DLG_HELP.comment}><TextInput value={node.comment} onChange={(s) => patch((n) => { n.comment = s; })} /></FieldRow>
+            <FieldRow label="Speaker" info={DLG_HELP.speaker}><TextInput value={node.speaker} onChange={(s) => patch((n) => { n.speaker = s; }, "speaker")} /></FieldRow>
+            <FieldRow label="Listener" info={DLG_HELP.listener}><TextInput value={node.listener} onChange={(s) => patch((n) => { n.listener = s; }, "listener")} /></FieldRow>
+            <FieldRow label="Comment" info={DLG_HELP.comment}><TextInput value={node.comment} onChange={(s) => patch((n) => { n.comment = s; }, "comment")} /></FieldRow>
             <ForgeCheckbox label="Unskippable" info={DLG_HELP.unskippable} value={!!node.nodeUnskippable} onChange={(v) => patch((n) => { n.nodeUnskippable = v ? 1 : 0; })} />
             <div className="dlg-params__title">Voice / sound</div>
             <FieldRow label="VO_ResRef" info={DLG_HELP.voResRef}>
-              <ResRefInput kind="wav" placeholder="VO wav" value={node.voResRef} onChange={(e) => patch((n) => { n.voResRef = e.target.value; })} />
+              <ResRefInput kind="wav" placeholder="VO wav" value={node.voResRef} onChange={(e) => patch((n) => { n.voResRef = e.target.value; }, "voResRef")} />
             </FieldRow>
             <FieldRow label="Sound" info={DLG_HELP.sound}>
-              <ResRefInput kind="wav" placeholder="Sound wav" value={node.sound} onChange={(e) => patch((n) => { n.sound = e.target.value; })} />
+              <ResRefInput kind="wav" placeholder="Sound wav" value={node.sound} onChange={(e) => patch((n) => { n.sound = e.target.value; }, "sound")} />
             </FieldRow>
             {showK2 ? (
               <>
@@ -375,7 +376,7 @@ function NodeInspector(props: {
                   <ForgeTwoDAIndexField
                     table="emotion"
                     value={node.emotion}
-                    onChange={(n) => patch((item) => { item.emotion = n; })}
+                    onChange={(n) => patch((item) => { item.emotion = n; }, "emotion")}
                   />
                 </FieldRow>
                 <FieldRow label="AlienRaceNode" info={DLG_HELP.alienRaceNode}>
@@ -383,10 +384,10 @@ function NodeInspector(props: {
                     table="alienvo"
                     value={node.alienRaceNode}
                     sentinels={ALIEN_VO_SENTINELS}
-                    onChange={(n) => patch((item) => { item.alienRaceNode = n; })}
+                    onChange={(n) => patch((item) => { item.alienRaceNode = n; }, "alienRaceNode")}
                   />
                 </FieldRow>
-                <FieldRow label="FacialAnim" info={DLG_HELP.facialAnim}><NumInput value={node.facialAnimation} onChange={(n) => patch((item) => { item.facialAnimation = n; })} /></FieldRow>
+                <FieldRow label="FacialAnim" info={DLG_HELP.facialAnim}><NumInput value={node.facialAnimation} onChange={(n) => patch((item) => { item.facialAnimation = n; }, "facialAnimation")} /></FieldRow>
                 <ForgeCheckbox label="RecordVO" info={DLG_HELP.recordVO} value={!!node.recordVO} onChange={(v) => patch((n) => { n.recordVO = v ? 1 : 0; })} />
                 <ForgeCheckbox label="RecordNoVO override" info={DLG_HELP.recordNoVOOverride} value={!!node.recordNoVOOverride} onChange={(v) => patch((n) => { n.recordNoVOOverride = v ? 1 : 0; })} />
                 <ForgeCheckbox label="VO text changed" info={DLG_HELP.voTextChanged} value={!!node.voTextChanged} onChange={(v) => patch((n) => { n.voTextChanged = v ? 1 : 0; })} />
@@ -411,20 +412,20 @@ function NodeInspector(props: {
         {pane === "scripts" ? (
           <div className="dlg-inspector-pane">
             <FieldRow label="Script" info={DLG_HELP.script}>
-              <ScriptResRefInput value={node.script} onChange={(e) => patch((n) => { n.script = e.target.value; })} />
+              <ScriptResRefInput value={node.script} onChange={(e) => patch((n) => { n.script = e.target.value; }, "script")} />
             </FieldRow>
             {showK2 ? (
               <>
                 <details className="dlg-details">
                   <summary>Action params</summary>
-                  <ScriptParamsEditor label="Action params" params={node.scriptParams} onChange={(next) => patch((n) => { n.scriptParams = next; })} />
+                  <ScriptParamsEditor label="Action params" params={node.scriptParams} onChange={(next) => patch((n) => { n.scriptParams = next; }, "scriptParams")} />
                 </details>
                 <FieldRow label="Script2" info={DLG_HELP.script2}>
-                  <ScriptResRefInput value={node.script2} onChange={(e) => patch((n) => { n.script2 = e.target.value; n.k2Present = true; })} />
+                  <ScriptResRefInput value={node.script2} onChange={(e) => patch((n) => { n.script2 = e.target.value; n.k2Present = true; }, "script2")} />
                 </FieldRow>
                 <details className="dlg-details">
                   <summary>Action params 2</summary>
-                  <ScriptParamsEditor label="Action params 2" params={node.script2Params} onChange={(next) => patch((n) => { n.script2Params = next; })} />
+                  <ScriptParamsEditor label="Action params 2" params={node.script2Params} onChange={(next) => patch((n) => { n.script2Params = next; }, "script2Params")} />
                 </details>
               </>
             ) : null}
@@ -434,18 +435,18 @@ function NodeInspector(props: {
           <div className="dlg-inspector-pane">
             <div className="dlg-params__title">Camera</div>
             <FieldRow label="Angle" info={DLG_HELP.cameraAngle}>
-              <ForgeSelect value={node.cameraAngle} onChange={(e) => patch((n) => { n.cameraAngle = Number(e.target.value); })}>
+              <ForgeSelect value={node.cameraAngle} onChange={(e) => patch((n) => { n.cameraAngle = Number(e.target.value); }, "cameraAngle")}>
                 {CAMERA_ANGLES.map((label, i) => (
                   <option key={label} value={i}>{i} · {label}</option>
                 ))}
               </ForgeSelect>
             </FieldRow>
             <FieldRow label="CameraID" info={DLG_HELP.cameraID}>
-              <NumInput value={node.cameraID} onChange={(n) => patch((item) => { item.cameraID = n; })} />
+              <NumInput value={node.cameraID} onChange={(n) => patch((item) => { item.cameraID = n; }, "cameraID")} />
             </FieldRow>
             <FieldRow label="CameraAnimation" info={DLG_HELP.cameraAnimation}>
               <div className="dlg-unset-number">
-                <NumInput value={node.cameraAnimation} onChange={(n) => patch((item) => { item.cameraAnimation = n; })} />
+                <NumInput value={node.cameraAnimation} onChange={(n) => patch((item) => { item.cameraAnimation = n; }, "cameraAnimation")} />
                 <span className="dlg-field__hint">{cameraAnimationHint(node.cameraAnimation)}</span>
               </div>
             </FieldRow>
@@ -456,7 +457,7 @@ function NodeInspector(props: {
                 unsetLabel="Default"
                 unsetInfo={DLG_HELP.fovUnset}
                 step={0.1}
-                onChange={(n) => patch((item) => { item.camFieldOfView = n; })}
+                onChange={(n) => patch((item) => { item.camFieldOfView = n; }, "camFieldOfView")}
               />
             </FieldRow>
             <FieldRow label="CamVidEffect" info={DLG_HELP.camVidEffect}>
@@ -464,7 +465,7 @@ function NodeInspector(props: {
                 table="videoeffects"
                 value={node.camVidEffect}
                 sentinels={CAM_VID_SENTINELS}
-                onChange={(n) => patch((item) => { item.camVidEffect = n; })}
+                onChange={(n) => patch((item) => { item.camVidEffect = n; }, "camVidEffect")}
               />
             </FieldRow>
             <div className="dlg-params__title">Animations</div>
@@ -482,7 +483,7 @@ function NodeInspector(props: {
                 </FieldRow>
                 <FieldRow label="Participant" info={DLG_HELP.animParticipant}>
                   <div className="dlg-inline-row">
-                    <TextInput value={animRow.participant} onChange={(s) => patch((item) => { item.animations[i].participant = s; })} />
+                    <TextInput value={animRow.participant} onChange={(s) => patch((item) => { item.animations[i].participant = s; }, `animation:${i}`)} />
                     <ForgeButton type="button" size="sm" onClick={() => patch((item) => { item.animations.splice(i, 1); })}>Remove</ForgeButton>
                   </div>
                 </FieldRow>
@@ -493,7 +494,7 @@ function NodeInspector(props: {
             </ForgeButton>
             <div className="dlg-params__title">Fade / delay</div>
             <FieldRow label="FadeType" info={DLG_HELP.fadeType}>
-              <ForgeSelect value={node.fadeType} onChange={(e) => patch((item) => { item.fadeType = Number(e.target.value); })}>
+              <ForgeSelect value={node.fadeType} onChange={(e) => patch((item) => { item.fadeType = Number(e.target.value); }, "fadeType")}>
                 {!FADE_TYPES.some((fade) => fade.value === node.fadeType) ? (
                   <option value={node.fadeType}>{node.fadeType} · (unknown)</option>
                 ) : null}
@@ -502,8 +503,8 @@ function NodeInspector(props: {
                 ))}
               </ForgeSelect>
             </FieldRow>
-            <FieldRow label="FadeLength" info={DLG_HELP.fadeLength}><NumInput value={node.fadeLength} onChange={(n) => patch((item) => { item.fadeLength = n; })} step={0.01} /></FieldRow>
-            <FieldRow label="FadeDelay" info={DLG_HELP.fadeDelay}><NumInput value={node.fadeDelay} onChange={(n) => patch((item) => { item.fadeDelay = n; })} step={0.01} /></FieldRow>
+            <FieldRow label="FadeLength" info={DLG_HELP.fadeLength}><NumInput value={node.fadeLength} onChange={(n) => patch((item) => { item.fadeLength = n; }, "fadeLength")} step={0.01} /></FieldRow>
+            <FieldRow label="FadeDelay" info={DLG_HELP.fadeDelay}><NumInput value={node.fadeDelay} onChange={(n) => patch((item) => { item.fadeDelay = n; }, "fadeDelay")} step={0.01} /></FieldRow>
             <FieldRow label="Fade color" info={DLG_HELP.fadeColor}>
               <ForgeColorField
                 value={node.fadeColor}
@@ -511,7 +512,7 @@ function NodeInspector(props: {
                   item.fadeColor.r = rgb.r;
                   item.fadeColor.g = rgb.g;
                   item.fadeColor.b = rgb.b;
-                })}
+                }, "fadeColor")}
               />
             </FieldRow>
             <FieldRow label="Delay" info={DLG_HELP.delay}>
@@ -521,7 +522,7 @@ function NodeInspector(props: {
                 unsetLabel="Use default"
                 unsetInfo={DLG_HELP.delayUnset}
                 unsigned
-                onChange={(n) => patch((item) => { item.delay = n; })}
+                onChange={(n) => patch((item) => { item.delay = n; }, "delay")}
               />
             </FieldRow>
             {waitBits.map((bit) => (
@@ -536,19 +537,19 @@ function NodeInspector(props: {
               />
             ))}
             <div className="dlg-params__title">Quest / plot</div>
-            <FieldRow label="Quest" info={DLG_HELP.quest}><TextInput value={node.quest} onChange={(s) => patch((n) => { n.quest = s; })} /></FieldRow>
-            <FieldRow label="QuestEntry" info={DLG_HELP.questEntry}><NumInput value={node.questEntry} onChange={(n) => patch((item) => { item.questEntry = n; })} /></FieldRow>
+            <FieldRow label="Quest" info={DLG_HELP.quest}><TextInput value={node.quest} onChange={(s) => patch((n) => { n.quest = s; }, "quest")} /></FieldRow>
+            <FieldRow label="QuestEntry" info={DLG_HELP.questEntry}><NumInput value={node.questEntry} onChange={(n) => patch((item) => { item.questEntry = n; }, "questEntry")} /></FieldRow>
             <FieldRow label="PlotIndex" info={DLG_HELP.plotIndex}>
               <ForgeTwoDAIndexField
                 table="plot"
                 value={node.plotIndex}
                 sentinels={PLOT_SENTINELS}
-                onChange={(n) => patch((item) => { item.plotIndex = n; })}
+                onChange={(n) => patch((item) => { item.plotIndex = n; }, "plotIndex")}
               />
             </FieldRow>
-            <FieldRow label="Plot XP %" info={DLG_HELP.plotXPPct}><NumInput value={node.plotXPPercentage} onChange={(n) => patch((item) => { item.plotXPPercentage = n; })} step={0.01} /></FieldRow>
+            <FieldRow label="Plot XP %" info={DLG_HELP.plotXPPct}><NumInput value={node.plotXPPercentage} onChange={(n) => patch((item) => { item.plotXPPercentage = n; }, "plotXPPercentage")} step={0.01} /></FieldRow>
             {showK2 ? (
-              <FieldRow label="PostProcNode" info={DLG_HELP.postProcNode}><NumInput value={node.postProcessNode} onChange={(n) => patch((item) => { item.postProcessNode = n; })} /></FieldRow>
+              <FieldRow label="PostProcNode" info={DLG_HELP.postProcNode}><NumInput value={node.postProcessNode} onChange={(n) => patch((item) => { item.postProcessNode = n; }, "postProcessNode")} /></FieldRow>
             ) : null}
           </div>
         ) : null}

@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback } from "react"
+import { ForgeNumberField } from "@apps/forge/components/ui/ForgeNumberField";
 import { BaseTabProps } from "@apps/forge/interfaces/BaseTabProps"
 import { TabUTTEditorState } from "@apps/forge/states/tabs";
 import * as KotOR from "@apps/forge/KotOR";
@@ -79,6 +80,9 @@ export const TabUTTEditor = function(props: BaseTabProps){
   // Helper functions using ForgeTrigger methods
   const onUpdateNumberField = (setter: (value: number) => void, property: keyof ForgeTrigger, parser: (value: number) => number = (v) => v) => 
     tab.trigger.createNumberFieldHandler(setter, property, tab.trigger, tab, parser);
+
+  const onUpdateDecimalField = (setter: (value: number) => void, property: keyof ForgeTrigger) => 
+    tab.trigger.createDecimalFieldHandler(setter, property, tab.trigger, tab);
   
   const onUpdateByteField = (setter: (value: number) => void, property: keyof ForgeTrigger) => 
     tab.trigger.createByteFieldHandler(setter, property, tab.trigger, tab);
@@ -151,7 +155,7 @@ export const TabUTTEditor = function(props: BaseTabProps){
                 <input type="number" min={0} max={255} value={cursor} onChange={onUpdateByteField(setCursor, 'cursor')} />
               </FormField>
               <FormField label="Highlight Height" info="Height in meters for trigger highlight glow.">
-                <input type="number" step="0.1" value={highlightHeight} onChange={onUpdateNumberField(setHighlightHeight, 'highlightHeight')} />
+                <ForgeNumberField className="" step="0.1" value={highlightHeight} onCommit={onUpdateDecimalField(setHighlightHeight, 'highlightHeight')} />
               </FormField>
               <FormField label="Load Screen ID" info="loadscreeen.2da row used for area transitions.">
                 <input type="number" min={0} value={loadScreenID} onChange={onUpdateWordField(setLoadScreenID, 'loadScreenID')} />
