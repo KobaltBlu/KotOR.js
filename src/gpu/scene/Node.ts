@@ -1,4 +1,5 @@
 import { Euler, Layers, Matrix3, Matrix4, Quaternion, Vector3, MathUtils } from '@math';
+import { NodeVector } from './NodeVector';
 
 const _m1 = new Matrix4();
 const _q1 = new Quaternion();
@@ -38,15 +39,21 @@ export class Node {
   children: Node[] = [];
   up = Node.DEFAULT_UP.clone();
 
-  readonly position = new Vector3();
+  /**
+   * Set when position, quaternion or scale is written ({@link touchTransform});
+   * the matrix is checked against them, and this cleared, at the next
+   * automatic update.
+   */
+  transformTouched = true;
+  readonly position: NodeVector = new NodeVector(this, 0, 0, 0);
   readonly rotation = new Euler();
   readonly quaternion = new Quaternion();
-  readonly scale = new Vector3(1, 1, 1);
+  readonly scale: NodeVector = new NodeVector(this, 1, 1, 1);
   readonly normalMatrix = new Matrix3();
 
   matrix = new Matrix4();
   matrixWorld = new Matrix4();
-  matrixAutoUpdate = Node.DEFAULT_MATRIX_AUTO_UPDATE;
+  private _matrixAutoUpdate = Node.DEFAULT_MATRIX_AUTO_UPDATE;
   matrixWorldAutoUpdate = Node.DEFAULT_MATRIX_WORLD_AUTO_UPDATE;
   private _matrixWorldNeedsUpdate = false;
   /** Optional pivot (three r186): rotation/scale happen about this local point. */
@@ -61,8 +68,8 @@ export class Node {
   private _parentWorldOf: Node | null = null;
   /**
    * The position, quaternion and scale the local matrix was last composed
-   * from (NaN until the first compose). One array of doubles: every node is
-   * compared with it every frame, and ten number fields are ten heap reads.
+   * from (NaN until the first compose). One array of doubles: every touched
+   * node is compared with it, and ten number fields are ten heap reads.
    */
   private readonly _composed = [NaN, NaN, NaN, NaN, NaN, NaN, NaN, NaN, NaN, NaN];
 
@@ -83,6 +90,14 @@ export class Node {
   private _kept: { shape: number; keep: (node: Node) => boolean; nodes: Node[] } | null = null;
   /** Epoch of {@link settleMatrixWorld}: world matrices are current unless something changed in it or later. */
   private _settledIn = -1;
+  /**
+   * This node's own {@link worldVersion} when {@link settleMatrixWorld}, or a
+   * walk since, last brought the nodes under it up to date. A reader of one
+   * bone's world matrix refreshes this node on the way there and leaves the
+   * other bones behind: only the version tells.
+   */
+  private _settledVersion = -1;
+  private _walkedVersion = -1;
   /** The pose batch that last moved it (animation managers' mark; here so writing it never reshapes a node). */
   touchedInBatch = 0;
   /** Advanced once a frame by whoever caches walks (the renderer). */
@@ -100,11 +115,11 @@ export class Node {
   constructor() {
     const rotation = this.rotation;
     const quaternion = this.quaternion;
-    rotation._onChange(() => { quaternion.setFromEuler(rotation, false); });
+    rotation._onChange(() => { quaternion.setFromEuler(rotation, false); this.touchTransform(); });
     // The Euler angles follow the quaternion when read: posing writes every
     // bone's quaternion, and next to nothing reads the angles back.
     rotation._onResolve(() => { rotation.setFromQuaternion(quaternion, undefined, false); });
-    quaternion._onChange(() => { rotation._stale = true; });
+    quaternion._onChange(() => { rotation._stale = true; this.touchTransform(); });
   }
 
   // --- events (three EventDispatcher compatible) -------------------------
@@ -197,6 +212,20 @@ export class Node {
     this._visible = value;
     this.markChanged();
     this.markShapeChanged();
+  }
+
+  /** Whether updates keep the local matrix to position, quaternion and scale. Turned on, it catches up with them. */
+  get matrixAutoUpdate(): boolean { return this._matrixAutoUpdate; }
+  set matrixAutoUpdate(value: boolean) {
+    if (value && !this._matrixAutoUpdate) this.markChanged();
+    this._matrixAutoUpdate = value;
+  }
+
+  /** Position, quaternion or scale was written: whatever kept this subtree as it was looks again. */
+  touchTransform(): void {
+    if (this.transformTouched) return;
+    this.transformTouched = true;
+    this.markChanged();
   }
 
   /** True when the world matrix must be recomposed; setting it also marks the node changed. */
@@ -346,19 +375,29 @@ export class Node {
 
   updateMatrix(): void {
     const p = this.position, q = this.quaternion, sc = this.scale;
-    this.matrix.compose(p, q, sc);
+    const tx = p._x, ty = p._y, tz = p._z, x = q._x, y = q._y, z = q._z, w = q._w, sx = sc._x, sy = sc._y, sz = sc._z;
+    // Matrix4.compose, on the fields.
+    const m = this.matrix.elements;
+    const x2 = x + x, y2 = y + y, z2 = z + z;
+    const xx = x * x2, xy = x * y2, xz = x * z2;
+    const yy = y * y2, yz = y * z2, zz = z * z2;
+    const wx = w * x2, wy = w * y2, wz = w * z2;
+    m[0] = (1 - (yy + zz)) * sx; m[1] = (xy + wz) * sx; m[2] = (xz - wy) * sx; m[3] = 0;
+    m[4] = (xy - wz) * sy; m[5] = (1 - (xx + zz)) * sy; m[6] = (yz + wx) * sy; m[7] = 0;
+    m[8] = (xz + wy) * sz; m[9] = (yz - wx) * sz; m[10] = (1 - (xx + yy)) * sz; m[11] = 0;
+    m[12] = tx; m[13] = ty; m[14] = tz; m[15] = 1;
     const pivot = this.pivot;
     if (pivot !== null) {
       const px = pivot.x, py = pivot.y, pz = pivot.z;
-      const te = this.matrix.elements;
-      te[12] += px - te[0] * px - te[4] * py - te[8] * pz;
-      te[13] += py - te[1] * px - te[5] * py - te[9] * pz;
-      te[14] += pz - te[2] * px - te[6] * py - te[10] * pz;
+      m[12] += px - m[0] * px - m[4] * py - m[8] * pz;
+      m[13] += py - m[1] * px - m[5] * py - m[9] * pz;
+      m[14] += pz - m[2] * px - m[6] * py - m[10] * pz;
     }
     const c = this._composed;
-    c[0] = p.x; c[1] = p.y; c[2] = p.z;
-    c[3] = q._x; c[4] = q._y; c[5] = q._z; c[6] = q._w;
-    c[7] = sc.x; c[8] = sc.y; c[9] = sc.z;
+    c[0] = tx; c[1] = ty; c[2] = tz;
+    c[3] = x; c[4] = y; c[5] = z; c[6] = w;
+    c[7] = sx; c[8] = sy; c[9] = sz;
+    this.transformTouched = false;
     this.matrixWorldNeedsUpdate = true;
   }
 
@@ -366,14 +405,20 @@ export class Node {
    * matrixAutoUpdate's compose, skipped when position, quaternion and scale
    * are unchanged since the last one: the local matrix is already theirs.
    * Unchanged nodes then skip their world multiply too, so a mostly static
-   * graph costs a walk rather than a recompose per node per frame.
+   * graph costs a walk rather than a recompose per node per frame. Only a
+   * touched node is compared: posing rewrites bones that then hold still.
    */
   private autoUpdateMatrix(): void {
+    if (this.transformTouched || this.pivot !== null) this.recomposeIfMoved();
+  }
+
+  private recomposeIfMoved(): void {
+    this.transformTouched = false;
     const p = this.position, q = this.quaternion, sc = this.scale, c = this._composed;
     if (this.pivot !== null
-      || p.x !== c[0] || p.y !== c[1] || p.z !== c[2]
+      || p._x !== c[0] || p._y !== c[1] || p._z !== c[2]
       || q._x !== c[3] || q._y !== c[4] || q._z !== c[5] || q._w !== c[6]
-      || sc.x !== c[7] || sc.y !== c[8] || sc.z !== c[9]) this.updateMatrix();
+      || sc._x !== c[7] || sc._y !== c[8] || sc._z !== c[9]) this.updateMatrix();
   }
 
   /** Whether matrixWorld is stale: flagged, forced, or its parent moved since it was composed. */
@@ -399,7 +444,7 @@ export class Node {
   }
 
   updateMatrixWorld(force?: boolean): void {
-    if (this.matrixAutoUpdate) this.autoUpdateMatrix();
+    if (this._matrixAutoUpdate) this.autoUpdateMatrix();
     if (this.worldStale(force)) {
       this.composeWorld();
       force = true;
@@ -412,10 +457,12 @@ export class Node {
    * updateMatrixWorld for a subtree walked every frame (a posed model),
    * looping over a kept list of its nodes instead of recursing. Afterwards
    * {@link updateVisibleMatrixWorldAndVisitSettled} knows the matrices are
-   * current until a node under here changes.
+   * current until a node under here changes, and so does the next call: a
+   * model nothing touched or moved costs these few checks, not its bones.
    */
   settleMatrixWorld(): void {
     let flat = this._flat;
+    if (flat !== null && flat.nodes !== null && this._settledIn >= 0 && this._changedIn < this._settledIn && !this.isWorldStale()) return;
     if (flat === null || flat.shape !== this._shapeVersion) {
       const nodes: Node[] = [];
       let plain = true;
@@ -431,17 +478,22 @@ export class Node {
       // Parents come first, and a recomposed parent's version tells its children.
       for (let i = 0, l = nodes.length; i < l; i++) {
         const node = nodes[i];
-        if (node.matrixAutoUpdate) node.autoUpdateMatrix();
+        if (node._matrixAutoUpdate) node.autoUpdateMatrix();
         if (node.worldStale(false)) node.composeWorld();
       }
     }
     this._settledIn = ++Node.changeEpoch;
+    this._settledVersion = this._walkedVersion = this.worldVersion;
   }
 
-  /** Whether the world matrix would be recomposed by an update now (this node's own; ancestors are taken as current). */
+  /**
+   * Whether an update now would recompose the world matrix (this node's own;
+   * ancestors are taken as current), or one already has since the nodes under
+   * it were settled.
+   */
   isWorldStale(): boolean {
-    if (this.matrixAutoUpdate) this.autoUpdateMatrix();
-    return this.worldStale(false);
+    if (this._matrixAutoUpdate) this.autoUpdateMatrix();
+    return this.worldStale(false) || (this._settledIn >= 0 && this.worldVersion !== this._settledVersion);
   }
 
   /**
@@ -451,12 +503,13 @@ export class Node {
    */
   updateVisibleMatrixWorldAndVisitSettled(visit: (node: Node) => void, keep: (node: Node) => boolean, force?: boolean): void {
     if (this._visible === false) return;
-    if (this.matrixAutoUpdate) this.autoUpdateMatrix();
+    if (this._matrixAutoUpdate) this.autoUpdateMatrix();
     if (this.worldStale(force)) {
       this.composeWorld();
       force = true;
     }
-    if (force !== true && this._settledIn >= 0 && this._changedIn < this._settledIn) {
+    const settled = this._settledIn >= 0 && this._changedIn < this._settledIn;
+    if (settled && force !== true && this.worldVersion === this._walkedVersion) {
       let kept = this._kept;
       if (kept === null || kept.shape !== this._shapeVersion || kept.keep !== keep) {
         const nodes: Node[] = [];
@@ -470,6 +523,8 @@ export class Node {
     if (keep(this)) visit(this);
     const children = this.children;
     for (let i = 0, l = children.length; i < l; i++) children[i].updateVisibleMatrixWorldAndVisitSettled(visit, keep, force);
+    // Moved as a whole: the visible nodes have caught up, and replay next time.
+    if (settled) this._walkedVersion = this.worldVersion;
   }
 
   /**
@@ -479,7 +534,7 @@ export class Node {
    */
   updateVisibleMatrixWorld(force?: boolean): void {
     if (this.visible === false) return;
-    if (this.matrixAutoUpdate) this.autoUpdateMatrix();
+    if (this._matrixAutoUpdate) this.autoUpdateMatrix();
     if (this.worldStale(force)) {
       this.composeWorld();
       force = true;
@@ -495,7 +550,7 @@ export class Node {
    */
   updateVisibleMatrixWorldAndVisit(visit: (node: Node) => void, force?: boolean): void {
     if (this.visible === false) return;
-    if (this.matrixAutoUpdate) this.autoUpdateMatrix();
+    if (this._matrixAutoUpdate) this.autoUpdateMatrix();
     if (this.worldStale(force)) {
       this.composeWorld();
       force = true;
@@ -511,12 +566,13 @@ export class Node {
    * last walk is replayed instead, passing `visit` only the nodes `replay`
    * kept. `replay` says per visited node whether a replay passes it again
    * (true), may skip it (false), or must walk to visit it (null: the subtree
-   * is not cached). Nothing may move a node of a cached subtree without
-   * updateMatrix or matrixWorldNeedsUpdate.
+   * is not cached). A write to a node's position, quaternion or scale, or its
+   * updateMatrix or matrixWorldNeedsUpdate, walks it again; one to `matrix` or
+   * `pivot` by hand needs matrixWorldNeedsUpdate set.
    */
   updateVisibleMatrixWorldAndVisitCached(visit: (node: Node) => void, replay: (node: Node) => boolean | null): void {
     if (this._visible === false) return;
-    if (this.matrixAutoUpdate) this.autoUpdateMatrix();
+    if (this._matrixAutoUpdate) this.autoUpdateMatrix();
     const cache = this._visitCache;
     if (cache !== null && this._changedIn < cache.epoch && !this.worldStale(undefined)) {
       const nodes = cache.nodes;
@@ -545,7 +601,7 @@ export class Node {
    */
   updateVisibleMatrixWorldAndVisitChildrenCached(visit: (node: Node) => void, replay: (node: Node) => boolean | null): void {
     if (this._visible === false) return;
-    if (this.matrixAutoUpdate) this.autoUpdateMatrix();
+    if (this._matrixAutoUpdate) this.autoUpdateMatrix();
     if (this.worldStale(undefined)) this.composeWorld();
     visit(this);
     const children = this.children;
@@ -555,7 +611,7 @@ export class Node {
   updateWorldMatrix(updateParents?: boolean, updateChildren?: boolean, force = false): void {
     const parent = this.parent;
     if (updateParents === true && parent !== null) parent.updateWorldMatrix(true, false);
-    if (this.matrixAutoUpdate) this.autoUpdateMatrix();
+    if (this._matrixAutoUpdate) this.autoUpdateMatrix();
     if (this.worldStale(force)) {
       this.composeWorld();
       force = true;
