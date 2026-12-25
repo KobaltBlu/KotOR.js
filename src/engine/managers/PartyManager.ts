@@ -1315,8 +1315,60 @@ export class PartyManager {
     if(!PartyManager.IsAvailable(npcId)) return;
     creature.clearAllEffects();
     if(GameState.GameKey == GameEngineType.TSL){
+      PartyManager.#dismissPuppet(creature.assignedPuppetId);
       void PartyManager.SavePartyMember(npcId);
     }
+  }
+
+  /** TSL: a companion's puppet leaves the party and the area with them. */
+  static #dismissPuppet(pupId = -1){
+    const index = PartyManager.CurrentPuppets.findIndex((p) => p.puppetID === pupId);
+    if(index < 0) return;
+    PartyManager.CurrentPuppets.splice(index, 1);
+    PartyManager.PuppetCount = PartyManager.CurrentPuppets.length;
+    const pup = PartyManager.Puppets[pupId];
+    const object = pup?.gameObject;
+    if(!isCreature(object)) return;
+    pup.gameObject = undefined;
+    PartyManager.#fadeAway(object as Creature);
+  }
+
+  /**
+   * Scripts stop finding the creature at once; its model fades out and goes.
+   * Not a death: someone knocked out leaves no body or loot behind.
+   */
+  static #fadeAway(creature: Creature){
+    creature.setWillDestroy(true);
+    creature.setNoFadeOnDestroy(false);
+    creature.setFadeOutTime(0);
+    creature.setDelayUntilFade(0);
+    creature.setDelayUntilDestroy(0);
+    creature.serverDestroyed = true;
+    GameState.GameObjectManager.RemoveObject(creature);
+  }
+
+  /**
+   * TSL RemoveNPCFromPartyToBase: store the companion as they are now, take
+   * them out of the party if they are in it, and remove their creature from
+   * the area. They stay available to pick again.
+   * @returns whether a creature was removed
+   */
+  static SendNPCToBase(npcId = 0): boolean {
+    if(npcId < 0 || npcId >= PartyManager.MaxPartyCount) return false;
+    const member = PartyManager.GetPartyMemberByNPCId(npcId);
+    if(member && !PartyManager.IsAvailable(npcId)) return false;
+    if(member){
+      PartyManager.RemoveNPCById(npcId, true);
+    }else if(PartyManager.CurrentMembers.length){
+      const spawned = PartyManager.GetLiveNPCObject(npcId);
+      if(spawned) PartyManager.#settleLeavingMember(spawned);
+    }
+    const creature = member ?? PartyManager.GetLiveNPCObject(npcId);
+    const npc = PartyManager.NPCS[npcId];
+    if(npc) npc.gameObject = undefined;
+    if(!creature) return false;
+    PartyManager.#fadeAway(creature);
+    return true;
   }
 
   /** Solo mode ends when the last companion leaves. */

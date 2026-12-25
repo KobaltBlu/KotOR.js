@@ -394,6 +394,8 @@ export function buildSessionSlots(item: Item, category: UpgradeCategory): Upgrad
   const infos = getSlotInfos(category);
   const slots: UpgradeSessionSlot[] = [];
   const table = getUpgradeTable();
+  /** Installed rows already shown by an earlier slot of the same type. */
+  const placedRows = new Set<number>();
 
   for(let i = 0; i < infos.length; i++){
     const info = infos[i];
@@ -430,7 +432,8 @@ export function buildSessionSlots(item: Item, category: UpgradeCategory): Upgrad
           const rowType = getUpgradeRowType(rowIndex);
           if(rowType !== info.upgradeType) continue;
           templateTag = getUpgradeRowTemplate(rowIndex);
-          if(item.hasUpgradeBit(rowIndex)){
+          if(item.hasUpgradeBit(rowIndex) && !placedRows.has(rowIndex)){
+            placedRows.add(rowIndex);
             upgradeRow = rowIndex;
             component = ModuleItemFromTemplate(templateTag);
             break;

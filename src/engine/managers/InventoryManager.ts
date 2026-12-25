@@ -9,6 +9,7 @@ import type { GameObject } from "@engine/module/game-object/GameObject";
 import { notifyModuleItemAcquired } from "@engine/actions/itemTransfer";
 import { GameState } from "@engine/runtime/GameState";
 import { BaseItemType } from "@core/enums/combat/BaseItemType";
+import { ModuleCreatureArmorSlot } from "@core/enums/module/ModuleCreatureArmorSlot";
 import { UIIconTimerType } from "@engine/enums/engine/UIIconTimerType";
 import { GameEngineType } from "@core/enums/engine/GameEngineType";
 // import { PartyManager } from "@engine/managers/PartyManager";
@@ -106,8 +107,14 @@ export class InventoryManager {
     
   }
 
+  /**
+   * TSL's second weapon set takes the same weapons as the first; items only
+   * name the first set's slots.
+   */
   static isItemUsableInSlot( item: Item, slot: any ): boolean {
     let baseItem = item.baseItem;
+    if(slot === ModuleCreatureArmorSlot.RIGHTHAND2) slot |= ModuleCreatureArmorSlot.RIGHTHAND;
+    if(slot === ModuleCreatureArmorSlot.LEFTHAND2) slot |= ModuleCreatureArmorSlot.LEFTHAND;
     return (baseItem.equipableSlots & slot || baseItem.equipableSlots === slot) ? true : false;
   }
 

@@ -326,7 +326,7 @@ export class MenuPartySelection extends GameMenu {
 
   protected findFirstAvailableNPC(): number {
     for(let i = 0; i < GameState.PartyManager.MaxPartyCount; i++){
-      if(GameState.PartyManager.IsAvailable(i)) return i;
+      if(this.canFocusSlot(i)) return i;
     }
     return -1;
   }
@@ -353,6 +353,15 @@ export class MenuPartySelection extends GameMenu {
       if(this.slotState[i]?.forced) n++;
     }
     return n;
+  }
+
+  /** Whether the screen shows this member's slot at all. */
+  protected isSlotShown(_npcId: number): boolean {
+    return true;
+  }
+
+  protected canFocusSlot(npcId: number): boolean {
+    return this.isSlotShown(npcId) && GameState.PartyManager.IsAvailable(npcId);
   }
 
   protected isValidNpc(npcId: number): boolean {
@@ -568,6 +577,15 @@ export class MenuPartySelection extends GameMenu {
       const available = GameState.PartyManager.IsAvailable(i);
       const slot = this.slotState[i];
 
+      if(!this.isSlotShown(i)){
+        btn.hide();
+        continue;
+      }
+      btn.show();
+      // A click also flips the portrait's own checked state, which draws a
+      // blank frame; only the party choice decides the frame here.
+      (btn as GUICheckBox).setValue(false);
+
       if(!available){
         btn.hideBorder();
         btn.disableHighlight();
@@ -606,6 +624,8 @@ export class MenuPartySelection extends GameMenu {
       const LBL_NA = this.getControlByName('LBL_NA' + i);
       if(!(LBL_CHAR instanceof GUIControl) || !(LBL_NA instanceof GUIControl)) continue;
       LBL_CHAR.hide();
+      LBL_NA.hide();
+      if(!this.isSlotShown(i)) continue;
       LBL_NA.show();
       if(!GameState.PartyManager.IsAvailable(i)){
         continue;
@@ -788,7 +808,7 @@ export class MenuPartySelection extends GameMenu {
       while(next && !seen.has(next)){
         seen.add(next);
         const npcId = this.npcIdFromControl(next);
-        if(npcId >= 0 && GameState.PartyManager.IsAvailable(npcId)){
+        if(npcId >= 0 && this.canFocusSlot(npcId)){
           void this.onEnterNPC(npcId);
           return;
         }
@@ -805,7 +825,7 @@ export class MenuPartySelection extends GameMenu {
     const candidates: number[] = [];
     for(let i = 0; i < max; i++){
       if(i == this.selectedNPC) continue;
-      if(!GameState.PartyManager.IsAvailable(i)) continue;
+      if(!this.canFocusSlot(i)) continue;
       const r = Math.floor(i / cols);
       const c = i % cols;
       if(direction == 'up' && r < row && c == col) candidates.push(i);
@@ -817,7 +837,7 @@ export class MenuPartySelection extends GameMenu {
       for(let step = 1; step < max; step++){
         const delta = (direction == 'left' || direction == 'up') ? -step : step;
         const id = this.selectedNPC + delta;
-        if(id >= 0 && id < max && GameState.PartyManager.IsAvailable(id)){
+        if(id >= 0 && id < max && this.canFocusSlot(id)){
           void this.onEnterNPC(id);
           return;
         }
