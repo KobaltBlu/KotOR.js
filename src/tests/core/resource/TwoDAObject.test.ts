@@ -21,6 +21,25 @@ describe('TwoDAObject', () => {
     expect(b.getByID(1).label).toBe('bar');
   });
 
+  describe('tables whose names end in a null, as in global.rim', () => {
+    const tabbed = TwoDAObject.fromCSV('__rowlabel,label,race\n0,foo,a\n1,bar,b\n').toExportBuffer();
+    // The same table with a null after every column name and row label.
+    const nulled = new Uint8Array(tabbed).map((byte) => byte === 9 ? 0 : byte);
+
+    it('reads them like any other table, and writes the usual form', () => {
+      const table = new TwoDAObject(nulled);
+      expect(table.columns).toEqual(['__rowlabel', 'label', 'race']);
+      expect(table.RowCount).toBe(2);
+      expect(table.getRowByIndex(1)).toMatchObject({ __rowlabel: '1', label: 'bar', race: 'b' });
+      expect(table.toExportBuffer()).toEqual(tabbed);
+    });
+
+    it.each([['tabs', tabbed], ['nulls', nulled]])('refuses one cut short (%s)', (_name, bytes) => {
+      expect(() => new TwoDAObject(bytes.slice(0, 14))).toThrow('truncated');
+      expect(() => new TwoDAObject(bytes.slice(0, 26))).toThrow();
+    });
+  });
+
   it('treats **** cells as null via cellParser', () => {
     expect(TwoDAObject.cellParser('****')).toBeNull();
     expect(TwoDAObject.cellParser('keep')).toBe('keep');

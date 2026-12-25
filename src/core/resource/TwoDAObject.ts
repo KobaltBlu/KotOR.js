@@ -72,16 +72,25 @@ export class TwoDAObject {
 
     br.position += 1; //0x0A = Newline (Skip)
 
+    // Column names and row labels each end in a tab, except in a few of the
+    // game's RIM tables (appearance, baseitems, ...), where they end in a null.
     let str = "";
-    let ch;
+    let separator = 9;
     this.columns = ["__rowlabel"];
-    while ((ch = br.readChar()).charCodeAt(0) != 0){
-      if(ch.charCodeAt(0) != 9){
-        str = str + ch;
-      }else{
-        this.columns.push(str);
-        str = '';
+    while (true){
+      if(br.position >= br.length()){
+        throw new Error('2DA is truncated: the column names run past the end of the file');
       }
+      const code = br.readChar().charCodeAt(0);
+      if(code == 0){
+        if(str == '' || (separator == 9 && this.columns.length > 1)) break;
+        separator = 0;
+      }else if(code != 9){
+        str = str + String.fromCharCode(code);
+        continue;
+      }
+      this.columns.push(str);
+      str = '';
     }
 
     this.ColumnCount = this.columns.length - 1;
@@ -93,8 +102,8 @@ export class TwoDAObject {
       let rowIndex = "";
       let c;
 
-      while ((c = br.readChar()).charCodeAt(0) != 9){
-        if(br.position > br.length()){
+      while (br.position >= br.length() || (c = br.readChar()).charCodeAt(0) != separator){
+        if(br.position >= br.length()){
           throw new Error(`2DA is truncated: row label ${i} of ${this.RowCount} runs past the end of the file`);
         }
         rowIndex = rowIndex + c;
