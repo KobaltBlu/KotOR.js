@@ -44,6 +44,8 @@ import { EffectFury } from "@engine/effects/EffectFury";
 import { EffectForceBody } from "@engine/effects/EffectForceBody";
 import { EffectFPRegenModifier } from "@engine/effects/EffectFPRegenModifier";
 import { EffectVPRegenModifier } from "@engine/effects/EffectVPRegenModifier";
+import { EffectPureEvilPowers } from "@engine/effects/EffectPureEvilPowers";
+import { EffectPureGoodPowers } from "@engine/effects/EffectPureGoodPowers";
 import { EffectFactionModifier } from "@engine/effects/EffectFactionModifier";
 import { EffectHaste } from "@engine/effects/EffectHaste";
 import { EffectHasteInternal } from "@engine/effects/EffectHasteInternal";
@@ -208,8 +210,8 @@ export class GameEffectFactory {
   static EffectFPRegenModifier: typeof EffectFPRegenModifier = EffectFPRegenModifier;
   static EffectVPRegenModifier: typeof EffectVPRegenModifier = EffectVPRegenModifier;
   static EffectFactionModifier: typeof EffectFactionModifier = EffectFactionModifier;
-  // static EffectPureGoodPowers: typeof EffectPureGoodPowers = EffectPureGoodPowers;
-  // static EfffectPureEvilPowers: typeof EfffectPureEvilPowers = EfffectPureEvilPowers;
+  static EffectPureGoodPowers: typeof EffectPureGoodPowers = EffectPureGoodPowers;
+  static EffectPureEvilPowers: typeof EffectPureEvilPowers = EffectPureEvilPowers;
   
   static EffectFromStruct( struct: GFFStruct ): GameEffect {
     if(!struct){ return undefined as any; }
@@ -509,6 +511,12 @@ export class GameEffectFactory {
       break;
       case GameEffectType.EffectVPRegenModifier:
         effect = new EffectVPRegenModifier();
+      break;
+      case GameEffectType.EffectPureGoodPowers:
+        effect = new EffectPureGoodPowers();
+      break;
+      case GameEffectType.EfffectPureEvilPowers:
+        effect = new EffectPureEvilPowers();
       break;
       case GameEffectType.EffectFactionModifier:
         effect = new EffectFactionModifier();

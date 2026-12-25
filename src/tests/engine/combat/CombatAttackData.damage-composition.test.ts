@@ -26,6 +26,8 @@ jest.mock('@engine/runtime/GameState', () => ({
 import { CombatAttackData } from '@engine/combat/CombatAttackData';
 import { CombatMode } from '@core/enums/combat/CombatMode';
 import { ModuleItemProperty } from '@core/enums/module/ModuleItemProperty';
+import { GameEffectType } from '@core/enums/effects/GameEffectType';
+import { getDamageIncreaseBonusesByChannel } from '@engine/effects/effectBonuses';
 
 describe('getCombatModeDamageBonus', () => {
   it('maps mode 2 → +5 and mode 3 → +10 (GetDamageBonus)', () => {
@@ -50,5 +52,21 @@ describe('getMassiveCriticalBonus', () => {
       }],
     };
     expect(CombatAttackData.getMassiveCriticalBonus(weapon as any)).toBe(3);
+  });
+});
+
+describe('damage bonuses limited to one hand', () => {
+  const bonus = (amount: number, hand: number) => ({
+    type: GameEffectType.EffectDamageIncrease, applied: true, getInt: (i: number) => [amount, 1, 0, 0, 0, hand][i],
+  });
+  const total = (weaponAttackType?: number) => getDamageIncreaseBonusesByChannel(
+    { effects: [bonus(1, 0), bonus(2, 1), bonus(4, 2)] } as any, { weaponAttackType },
+  ).reduce((a, b) => a + b, 0);
+
+  it('count for that hand and its extra attacks, not for fists', () => {
+    expect(total(1)).toBe(3);
+    expect(total(2)).toBe(5);
+    expect(total(6)).toBe(3);
+    expect(total(7)).toBe(1);
   });
 });

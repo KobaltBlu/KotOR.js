@@ -49,6 +49,8 @@ export * from "@engine/effects/EffectFury";
 export * from "@engine/effects/EffectForceBody";
 export * from "@engine/effects/EffectFPRegenModifier";
 export * from "@engine/effects/EffectVPRegenModifier";
+export * from "@engine/effects/EffectPureEvilPowers";
+export * from "@engine/effects/EffectPureGoodPowers";
 export * from "@engine/effects/EffectFactionModifier";
 export * from "@engine/effects/EffectHaste";
 export * from "@engine/effects/EffectHasteInternal";

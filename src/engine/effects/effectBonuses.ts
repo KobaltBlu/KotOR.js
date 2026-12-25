@@ -128,12 +128,26 @@ export function getDamageIncreaseBonus(object: GameObject): number {
 }
 
 /**
+ * WEAPON_ATTACK_TYPE: 1 main hand, 2 off hand, 3 creature weapon, 6 extra
+ * attack, 7 unarmed, 8 extra unarmed. The extra attacks also take the bonuses
+ * of the hand they are made with.
+ */
+export function attackTypeMatches(limit: number, attackType: number): boolean {
+  if(!limit || limit === attackType) return true;
+  if(attackType === 6) return limit === 1 || limit === 3;
+  if(attackType === 8) return limit === 7;
+  return false;
+}
+
+/**
  * Per-channel EffectDamageIncrease/Decrease amounts (GetTotalEffectBonus type 2).
  * Rolls dice codes from iprp_damagecost; physical/elemental go to flag bit indices.
+ * int[5] limits a bonus to one kind of attack (0 = any); it only counts when the
+ * attack is known to be another kind.
  */
 export function getDamageIncreaseBonusesByChannel(
   object: GameObject,
-  options: { maximize?: boolean; critMultiplier?: number } = {}
+  options: { maximize?: boolean; critMultiplier?: number; weaponAttackType?: number } = {}
 ): number[] {
   const channels = new Array(16).fill(0);
   const effects = object?.effects;
@@ -148,6 +162,10 @@ export function getDamageIncreaseBonusesByChannel(
     ){
       continue;
     }
+    if(
+      options.weaponAttackType !== undefined &&
+      !attackTypeMatches(e.getInt(5) | 0, options.weaponAttackType)
+    ) continue;
     const code = e.getInt(0) | 0;
     const amount = resolveDamageBonusCode(code, options);
     if(!amount) continue;

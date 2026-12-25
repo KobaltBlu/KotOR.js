@@ -274,7 +274,7 @@ export class CombatAttackData {
         if(strMod > 0) this.damageList[DamageType.PHYSICAL].addDamage(strMod);
         else penalty -= strMod;
       }
-      const unarmedChannels = getDamageIncreaseBonusesByChannel(creature);
+      const unarmedChannels = getDamageIncreaseBonusesByChannel(creature, { weaponAttackType: 7 });
       for(let ch = 0; ch < unarmedChannels.length && ch < this.damageList.length; ch++){
         const amount = unarmedChannels[ch];
         if(amount > 0) this.damageList[ch].addDamage(amount);
@@ -368,6 +368,7 @@ export class CombatAttackData {
     // EffectDamageIncrease / Decrease via iprp_damagecost (DAMAGE_BONUS_*)
     const effectChannels = getDamageIncreaseBonusesByChannel(creature, {
       critMultiplier,
+      weaponAttackType: this.weaponAttackType || 1,
     });
     for(let ch = 0; ch < effectChannels.length && ch < this.damageList.length; ch++){
       const amount = effectChannels[ch];
