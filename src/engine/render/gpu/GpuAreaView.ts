@@ -36,7 +36,7 @@ import type { OdysseyModelNode } from "@engine/odyssey/OdysseyModelNode";
 import type { OdysseyModelNodeAABB } from "@engine/odyssey/OdysseyModelNodeAABB";
 import type { OdysseyModel } from "@engine/odyssey/OdysseyModel";
 import { GpuBloom } from "@engine/render/gpu/GpuBloom";
-import { GpuVideoEffects, allowedVideoEffect, type VideoEffectState } from "@engine/render/gpu/GpuVideoEffects";
+import { CLAIRVOYANCE_TEXTURE, GpuVideoEffects, OverlayCycle, allowedVideoEffect, type VideoEffectState } from "@engine/render/gpu/GpuVideoEffects";
 import { GpuDepthOfField, type DepthOfFieldState } from "@engine/render/gpu/GpuDepthOfField";
 import { CutsceneDepthOfField } from "@engine/render/gpu/cutsceneDepthOfField";
 import { GpuSpeedBlur, SPEED_BLUR_DEFAULT_RATIO } from "@engine/render/gpu/GpuSpeedBlur";
@@ -135,6 +135,14 @@ export interface AreaViewCpuTimes {
   planar: number;
   render: number;
   probes: number;
+}
+
+/** A pattern laid over the whole screen, and the picture of its cycle it is at. */
+interface ScreenOverlay {
+  entry: GpuTextureEntry | null;
+  cycle: OverlayCycle;
+  /** Drawn since the cycle last moved on. */
+  shown: boolean;
 }
 
 /** The parts of a room that are lit together as one object, and the fades of its lights. */
@@ -329,13 +337,14 @@ export class GpuAreaView {
   private readonly screenTextures = new Map<string, Texture | null>();
   /** Screen textures still loading. */
   private readonly screenTextureLoads = new Map<string, Promise<void>>();
-  /** The install's distortiontex (the dream and fury warps skip without it, unlike force distortion's noise stand-in). */
+  /** The install's distortiontex (the clairvoyance and fury overlays don't bend the picture without it, unlike force distortion's noise stand-in). */
   private distortionMap: Texture | null = null;
   /** The game's procedural distortiontex (rings redrawn each frame), when the install has no image for it. */
   private ringDistortion: RingDistortionTexture | null = null;
   /** The film noise's texture, asked for on first use. */
   private noise: Promise<void> | null = null;
   private noiseEntry: GpuTextureEntry | null = null;
+  private readonly overlays = new Map<string, ScreenOverlay>();
   /** Which of the original screen effects the player has on, read each frame. */
   /** The machinima filter this frame shows, if any. */
   private picture: PictureFilterState | null = null;
@@ -567,7 +576,9 @@ export class GpuAreaView {
     fx.amount = chosen ? this.picture!.effectAmount : 1;
     fx.noiseTexture = effect?.enableScanNoise ? this.filmNoise() : null;
     const level = Math.max(1, Math.min(3, ((chosen ? chosen.furyLevel : manager?.furyLevel || effect?.furyLevel) || 1) | 0));
-    fx.furyTexture = effect?.enableFury ? this.screenTexture(`fx_fury0${level}`) : null;
+    fx.dreamTexture = effect?.enableClairVoyance || effect?.enableClairVoyanceFull ? this.overlayTexture(CLAIRVOYANCE_TEXTURE) : null;
+    // The power turns its view on anew every frame, which starts the pattern over each time: it never moves.
+    fx.furyTexture = effect?.enableFury ? this.overlayTexture(`fx_fury0${level}`, !chosen && !!manager?.furyHeld) : null;
     fx.distortionTexture = this.distortionMap ?? this.ringDistortion?.texture ?? null;
     if (effect?.enableClairVoyance || effect?.enableClairVoyanceFull || effect?.enableFury) this.ringDistortion?.flush();
     fx.update();
@@ -579,6 +590,28 @@ export class GpuAreaView {
     if (!this.noiseEntry) return null;
     this.textures.redraw(this.noiseEntry, this.frameDelta);
     return this.noiseEntry.uploaded.texture;
+  }
+
+  /** The picture a full-screen pattern shows now (null until it has loaded). */
+  private overlayTexture(name: string, still = false): Texture | null {
+    let overlay = this.overlays.get(name);
+    if (!overlay) {
+      const added: ScreenOverlay = overlay = { entry: null, cycle: new OverlayCycle(), shown: false };
+      this.overlays.set(name, added);
+      void this.textures.load(name).then((entry) => { added.entry = entry; }).catch(() => {});
+    }
+    overlay.shown = true;
+    if (still) overlay.cycle.restart();
+    return overlay.entry?.frames[overlay.cycle.index]?.texture ?? null;
+  }
+
+  /** Move the patterns on screen on by one frame; one no longer shown starts over next time. */
+  private updateOverlays(): void {
+    for (const overlay of this.overlays.values()) {
+      if (overlay.shown && overlay.entry) overlay.cycle.advance(this.worldDelta, overlay.entry.fps, overlay.entry.frames.length);
+      else overlay.cycle.restart();
+      overlay.shown = false;
+    }
   }
 
   private screenTexture(name: string): Texture | null {
@@ -971,6 +1004,7 @@ export class GpuAreaView {
     mark = next;
     this.textures.updateAnimations(this.worldDelta);
     this.ringDistortion?.update(this.worldDelta);
+    this.updateOverlays();
     this.textures.refreshLightmapBindings();
     next = performance.now();
     cpu.textures = next - mark;
@@ -1838,7 +1872,6 @@ export class GpuAreaView {
       fog.setRGB(grey, grey, grey);
     }
     this.lensFlares.desaturate = env.desaturate.factor;
-    this.videoEffects.desaturated = active;
     GpuOdysseyModel.forceSightActive = active;
     if (!active) return;
     for (const [object, model] of this.objects) {

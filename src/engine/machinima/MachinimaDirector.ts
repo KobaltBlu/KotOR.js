@@ -1395,6 +1395,7 @@ export class MachinimaDirector {
     for (const id of filterEffects(sequence)) {
       const row = gameEffectRow(GameState.VideoEffectManager?.videoEffects ?? [], id);
       if (row?.enableScanNoise) names.push('filmnoisetex');
+      if (row?.enableClairVoyance || row?.enableClairVoyanceFull) names.push('fx_clair01');
       if (row?.enableFury) names.push(`fx_fury0${row.furyLevel}`);
       if (!row && !findGameEffect(MachinimaDirector.gameEffects(), id)) console.warn(`Machinima: this game has no "${id}" screen effect`);
     }

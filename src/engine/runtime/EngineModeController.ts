@@ -57,8 +57,12 @@ export class EngineModeController {
     // Freelook camera enter/exit
     if(mode == EngineMode.FREELOOK && prev != EngineMode.FREELOOK){
       FollowerCamera.beginFreeLook();
+      // Free look has the leader's own view (a droid's, HK-47's, Visas') until it ends.
+      const freeLookEffect = Number(GameState.PartyManager.getCurrentPlayer()?.getAppearance()?.freelookeffect);
+      GameState.VideoEffectManager.SetVideoEffect(freeLookEffect >= 0 ? freeLookEffect : -1);
     }else if(prev == EngineMode.FREELOOK && mode != EngineMode.FREELOOK){
       FollowerCamera.endFreeLook();
+      GameState.VideoEffectManager.SetVideoEffect(-1);
     }
 
     if(mode == EngineMode.LOADING){

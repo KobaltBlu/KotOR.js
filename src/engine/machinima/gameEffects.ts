@@ -29,7 +29,6 @@ const LABELS: Record<string, string> = {
   freelook_hk47: 'HK-47 view (red)',
   clairvoyance: 'Clairvoyance',
   forcesight: 'Force Sight',
-  clairvoyancefull: 'Clairvoyance, strong',
   fury_1: 'Fury 1',
   fury_2: 'Fury 2',
   fury_3: 'Fury 3',
@@ -46,10 +45,10 @@ export function effectName(id: string): string {
   return LABELS[key] ?? (key.charAt(0).toUpperCase() + key.slice(1)).replace(/_/g, ' ');
 }
 
-/** What decides how a row looks. Force Sight's grey scene skips the clairvoyance warp. */
+/** What decides how a row looks. Clairvoyance and full clairvoyance draw the same. */
 const lookOf = (row: Row): string => JSON.stringify([
   row.enableSaturation && [row.saturation, row.modulation.red, row.modulation.green, row.modulation.blue],
-  row.enableScanNoise, row.enableForceSight || [row.enableClairVoyance, row.enableClairVoyanceFull], row.enableFury && row.furyLevel,
+  row.enableScanNoise, row.enableForceSight, row.enableClairVoyance || row.enableClairVoyanceFull, row.enableFury && row.furyLevel,
 ]);
 
 /** The effects this game has, one entry per look. */
