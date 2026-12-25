@@ -1,4 +1,4 @@
-import { askSaveChanges, notifyError } from "@apps/forge/messages/ForgeMessages";
+import { askSaveChanges, notifyError, notifySuccess } from "@apps/forge/messages/ForgeMessages";
 import React from "react";
 import { DEFAULT_HISTORY_LABEL } from "@apps/forge/helpers/historyLabels";
 import { EditorFile, EditorFileReadResponse, EditorFileEventListenerTypes } from "@apps/forge/EditorFile";
@@ -584,10 +584,11 @@ export class TabState extends EventListenerModel {
   }
 
   async save() {
-    let currentFile = this.getFile();
-    if(currentFile.archive_path || currentFile.archive_path2){
-      return this.saveAs();
+    const currentFile = this.getFile();
+    if(!currentFile.hasPlace()){
+      return this.saveWithoutPlace();
     }
+    let reason = '';
     try{
       const pathInfo = pathParse(this.getSaveSuggestedName());
       const saveBuffer = await this.getExportBuffer(pathInfo.name, pathInfo.ext);
@@ -595,10 +596,39 @@ export class TabState extends EventListenerModel {
       if(ok){
         return true;
       }
-    }catch(e){
+    }catch(e: any){
       console.error(e);
+      reason = ` ${e?.message || e}`;
     }
-    return this.saveAs();
+    this.reportNotSaved(reason);
+    return false;
+  }
+
+  /** Say that the file could not be written where it is, and offer another place. */
+  protected reportNotSaved(reason: string = ''): void {
+    notifyError(
+      `${this.getFile().getFilename()} was not saved: it could not be written where it is.${reason} It may be read-only or open in another program.`,
+      { label: 'Save As...', run: () => this.saveAs() },
+    );
+  }
+
+  /**
+   * Save a file that can't be written back where it came from: a new one, or
+   * one out of an archive. An open project is offered first.
+   */
+  protected async saveWithoutPlace(): Promise<boolean> {
+    const file = this.getFile();
+    const { chooseProjectPlace } = await import("@apps/forge/helpers/projectPlace");
+    const place = await chooseProjectPlace(file);
+    if(!place) return false;
+    if(place === 'elsewhere') return this.saveAs();
+    if(file.getPath()) ForgeState.addRecentFile(file);
+    file.moveToProject(place.path);
+    this.editorFileUpdated();
+    if(!(await this.save())) return false;
+    ForgeState.addRecentFile(file);
+    notifySuccess(`Saved to the project as ${place.path}.`);
+    return true;
   }
 
   getSaveTypes(): any {

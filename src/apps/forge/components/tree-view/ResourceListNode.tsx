@@ -11,10 +11,23 @@ export interface ResourceListNodeProps {
   onSelect?: (node: FileBrowserNode) => void;
   onContextMenu?: (event: React.MouseEvent, node: FileBrowserNode) => void;
   onToggleNode?: (node: FileBrowserNode) => Promise<void> | void;
+  /** Say which archive or folder the file is in, for lists without the tree around it. */
+  showSource?: boolean;
+}
+
+/** Where a file is: "Modules / danm13.rim". */
+export function nodeSource(node: FileBrowserNode): string {
+  const names: string[] = [];
+  const ext = node.name?.split('.').pop()?.toLowerCase();
+  for (let parent = node.parent; parent; parent = parent.parent) {
+    // Archives list their files under one folder per type, which the name already says.
+    if (parent !== node.parent || parent.name?.toLowerCase() !== ext) names.unshift(parent.name);
+  }
+  return names.join(' / ');
 }
 
 export const ResourceListNode = memo(function ResourceListNode(props: ResourceListNodeProps) {
-  const { node, depth = 0, isSelected = false, onSelect, onContextMenu, onToggleNode } = props;
+  const { node, depth = 0, isSelected = false, onSelect, onContextMenu, onToggleNode, showSource } = props;
   const [openState, setOpenState] = useState<boolean>(node.open);
   const [loadingChildren, setLoadingChildren] = useState<boolean>(false);
 
@@ -51,8 +64,6 @@ export const ResourceListNode = memo(function ResourceListNode(props: ResourceLi
   }, [node]);
 
   const handleContextMenu = useCallback((e: React.MouseEvent) => {
-    console.log('Context menu for:', node.name);
-    // Add context menu logic here
     if(typeof onContextMenu === 'function'){
       onContextMenu(e, node);
     }
@@ -89,10 +100,15 @@ export const ResourceListNode = memo(function ResourceListNode(props: ResourceLi
     'data-archive': node.data?.archive,
   };
 
+  const source = showSource ? nodeSource(node) : '';
+
   return (
     <ListItemNode
       id={node.id.toString()}
       name={node.name}
+      labelContent={source ? (
+        <span title={`${node.name}\n${source}`}>{node.name}<span className="resource-explorer__source">{source}</span></span>
+      ) : undefined}
       hasChildren={hasChildren}
       isExpanded={openState}
       isSelected={isSelected}

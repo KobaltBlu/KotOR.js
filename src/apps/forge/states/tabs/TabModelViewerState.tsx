@@ -1734,11 +1734,14 @@ export class TabModelViewerState extends TabState {
   async save(): Promise<boolean> {
     const file = this.getFile();
     if (!this.odysseyModel || !file) return false;
-    if (file.archive_path || file.archive_path2 || !file.path) return this.saveAs();
+    if (!file.hasPlace()) return this.saveWithoutPlace();
     try {
       await this.followFilename(file.getFilename());
       const files = this.writeModelFiles();
-      if (!(await file.writeBuffer(files.mdl))) return this.saveAs();
+      if (!(await file.writeBuffer(files.mdl))) {
+        this.reportNotSaved();
+        return false;
+      }
       if (files.mdx && !(await this.writeMdxBeside(file, files.mdx))) {
         file.unsaved_changes = true;
         return false;
@@ -1748,6 +1751,7 @@ export class TabModelViewerState extends TabState {
       return true;
     } catch (e) {
       console.error('TabModelViewerState.save', e);
+      this.reportNotSaved(` ${e instanceof Error ? e.message : String(e)}`);
       return false;
     }
   }

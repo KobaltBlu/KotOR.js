@@ -270,6 +270,23 @@ export class EditorFile extends EventListenerModel {
     this.unsaved_changes = false;
   }
 
+  /** Whether saving can write it back where it came from: not out of an archive, and not new. */
+  hasPlace(): boolean {
+    if(this.archive_path || this.archive_path2) return false;
+    if(this.handle) return true;
+    if(!this.path) return false;
+    return !!this.useProjectFileSystem || !!this.useGameFileSystem
+      || KotOR.ApplicationProfile.ENV == KotOR.ApplicationEnvironment.ELECTRON;
+  }
+
+  /** From here on it is this file of the open project. It still has to be written. */
+  moveToProject(path: string): void {
+    const { buffer, buffer2 } = this;
+    this.retarget({ path: EditorFile.referenceURIForProjectRelative(path), buffer, buffer2 });
+    this.useProjectFileSystem = true;
+    this.unsaved_changes = true;
+  }
+
   setGFFObject(gffObject: KotOR.GFFObject){
     this.gffObject = gffObject;
   }

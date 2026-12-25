@@ -183,6 +183,31 @@ export interface PromptOptions {
   problem?: (value: string) => string | undefined;
 }
 
+/**
+ * Offer to save a file that has no place of its own (new, or out of an
+ * archive) in the open project, under a name the user can change.
+ */
+export async function askSaveInProject(options: {
+  message: string;
+  value: string;
+  problem?: (value: string) => string | undefined;
+}): Promise<{ name: string } | "elsewhere" | undefined> {
+  // The browser's own dialogs can't offer three ways out: go on to Save As, as before.
+  if (!hosts) return "elsewhere";
+  const { choice, value } = await ask({
+    title: "Save to the project?",
+    message: options.message,
+    input: { label: "File name", value: options.value, problem: options.problem },
+    choices: [
+      { id: "cancel", label: "Cancel" },
+      { id: "elsewhere", label: "Save Elsewhere..." },
+      { id: "ok", label: "Save to Project", variant: "primary" },
+    ],
+  });
+  if (choice === "elsewhere") return "elsewhere";
+  return choice === "ok" && value ? { name: value.trim() } : undefined;
+}
+
 /** What the user typed, or undefined when they cancelled. */
 export async function askText(options: PromptOptions): Promise<string | undefined> {
   if (!hosts) {
