@@ -1,3 +1,4 @@
+import { isMultiplayerGuest, isRemotelyPlayed } from "@engine/multiplayer/multiplayerRole";
 import { GameObject } from "@engine/module/game-object/GameObject";
 import { GpuOdysseyModel } from "@engine/render/gpu/GpuOdysseyModel";
 import { DebugDraw, DebugDrawChannel } from "@engine/debug/DebugDraw";
@@ -1174,7 +1175,7 @@ export class Door extends GameObject {
     move: Vector3 = object.forceVector,
     hitDistance: number = 0.4
   ){
-    if(object != GameState.PartyManager.getCurrentPlayer()) return;
+    if(isMultiplayerGuest() || (object != GameState.PartyManager.getCurrentPlayer() && !isRemotelyPlayed(object))) return;
     const moveLen = Math.hypot(move.x, move.y);
     if(moveLen <= 0) return;
 
@@ -1193,7 +1194,7 @@ export class Door extends GameObject {
 
   transitNPC(object: GameObject){
     if(!(object instanceof GameObject)) return;
-    if(object != GameState.PartyManager.getCurrentPlayer()) return;
+    if(isMultiplayerGuest() || (object != GameState.PartyManager.getCurrentPlayer() && !isRemotelyPlayed(object))) return;
     if(this.getLinkedToModule() && !(GameState.Mode == EngineMode.DIALOG) && this.isPassable()){
       // Align with Trigger / tryUseInterAreaTransition: party leader loads
       // even when click-to-move left `controlled` unset for the frame.

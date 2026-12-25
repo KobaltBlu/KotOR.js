@@ -1,0 +1,76 @@
+import { ByteReader } from "@engine/multiplayer/wire/ByteReader";
+import { ByteWriter } from "@engine/multiplayer/wire/ByteWriter";
+import { i32, struct, u32 } from "@engine/multiplayer/wire/codec";
+
+/** What a guest can tell their character to do. Numbers are sent, so never reuse one. */
+export enum OrderKind {
+  Attack = 1,
+  CastPower = 2,
+  CastFromItem = 3,
+  UseItemNow = 4,
+  Equip = 5,
+  Unequip = 6,
+  SwitchWeapons = 7,
+  OpenDoor = 8,
+  CloseDoor = 9,
+  UseObject = 10,
+  Talk = 11,
+  Unlock = 12,
+  Lock = 13,
+  DisarmMine = 14,
+  RecoverMine = 15,
+  FlagMine = 16,
+  ExamineMine = 17,
+  SetMine = 18,
+  CutDoor = 19,
+  Heal = 20,
+  CounterPower = 21,
+  Stealth = 22,
+  Form = 23,
+  /** Drop one queued combat action. */
+  Cancel = 24,
+  /** Leave combat and drop every queued action. */
+  Disengage = 25,
+  /** Empty the container this player has open. */
+  TakeAll = 26,
+  /** Put `value` of an item into the container this player has open. */
+  GiveItem = 27,
+  CloseContainer = 28,
+  /** Pick a reply by its place in the list the host sent. */
+  ChooseReply = 29,
+  SkipLine = 30,
+  AbortTalk = 31,
+  /** This machine changed something it may not; send the party's things again. */
+  Resync = 32,
+}
+
+/** One instruction. Which fields matter depends on the kind; the rest stay 0. */
+export interface Order {
+  kind: OrderKind;
+  /** Object id. */
+  target: number;
+  /** Object id of an item. */
+  item: number;
+  /** Feat, power, form, equipment slot, queue entry, or 0/1 for on/off. */
+  value: number;
+  /** Which of the item's powers to use. */
+  extra: number;
+}
+
+export function makeOrder(kind: OrderKind, fields: Partial<Omit<Order, 'kind'>> = {}): Order {
+  return { kind, target: 0, item: 0, value: 0, extra: 0, ...fields };
+}
+
+const body = struct({ target: u32, item: u32, value: i32, extra: i32 });
+
+export function encodeOrder(order: Order): Uint8Array {
+  const writer = new ByteWriter();
+  body.write(writer, order);
+  return writer.finish();
+}
+
+/** Undefined for a kind this build doesn't know. */
+export function decodeOrder(kind: number, data: Uint8Array): Order | undefined {
+  if(OrderKind[kind] === undefined) return undefined;
+  return { kind, ...body.read(new ByteReader(data)) };
+}

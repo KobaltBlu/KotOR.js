@@ -7,8 +7,13 @@ import type { Module } from "@engine/module/Module";
 import type { Creature } from "@engine/module/creature/Creature";
 import { commitMovement, resolvePlayerControlStep } from "@engine/movement";
 import { setMultiplayerRole, setRemoteCreatures } from "@engine/multiplayer/multiplayerRole";
-import { HostSession } from "@engine/multiplayer/session/HostSession";
+import { HOST_PLAYER_ID, HostSession } from "@engine/multiplayer/session/HostSession";
 import type { GameIdentity, Guest, HostEvents } from "@engine/multiplayer/session/HostSession";
+import { GuestOrders } from "@engine/multiplayer/orders/GuestOrders";
+import { encodeShared, SharedEvent } from "@engine/multiplayer/shared/sharedEvents";
+import { commonTopics, DialogWatcher, QueueSerials, queueTopic } from "@engine/multiplayer/shared/sharedTopics";
+import type { SharedTopic } from "@engine/multiplayer/shared/SharedView";
+import { SharedView } from "@engine/multiplayer/shared/SharedView";
 import { takeSnapshot } from "@engine/multiplayer/snapshot/gameSnapshot";
 import type { ReplicaKind } from "@engine/multiplayer/world/ObjectState";
 import { RemoteWalk } from "@engine/multiplayer/world/RemoteWalk";
@@ -27,6 +32,7 @@ interface Seat {
   member?: number;
   walk: RemoteWalk;
   view?: WorldView;
+  shared?: SharedView;
 }
 
 /** Runs the game for everyone: hands out party members, sends the world and takes guests' moves. */
@@ -40,6 +46,16 @@ export class HostGame {
   #snapshotParty = '';
   #snapshot?: Uint8Array;
   #present: [number, ReplicaKind][] = [];
+  /** Belongings as they were in the snapshot, which guests therefore already have. */
+  #sharedInSnapshot = new SharedView();
+  #serials = new QueueSerials();
+  #dialog = new DialogWatcher();
+  #orders = new GuestOrders(this.#serials, {
+    creatureOf: (playerId) => this.creatureOf(playerId),
+    resend: (playerId) => this.#seats.get(playerId)?.shared?.forget(),
+    share: (guest, kind, data) => this.session.sendEvent(guest, kind, data),
+    known: (playerId) => this.#seats.get(playerId)?.shared?.items ?? new Map(),
+  });
   #taking = false;
   #waiting = new Set<number>();
   #paused = false;
@@ -52,12 +68,28 @@ export class HostGame {
       guestLeft: (guest, reason) => { this.#refreshRemote(); events.guestLeft?.(guest, reason); },
       guestRemoved: (guest) => { this.#seats.delete(guest.id); this.#refreshRemote(); events.guestRemoved?.(guest); },
       move: (guest, move) => this.#seats.get(guest.id)?.walk.report(move),
+      command: (guest, { commandId, type, body }) => {
+        const refusal = this.#orders.run(guest, type, body);
+        if(refusal) this.session.refuseCommand(guest, commandId, refusal);
+      },
       pauseRequest: (guest, paused) => {
         GameState.State = paused ? EngineState.PAUSED : EngineState.RUNNING;
         this.#sendPause(guest.id);
       },
     });
-    setMultiplayerRole('host', (creature, delta) => this.#drive(creature, delta));
+    setMultiplayerRole('host', {
+      drive: (creature, delta) => this.#drive(creature, delta),
+      container: (creature, container) => {
+        const guest = this.#playerOf(creature);
+        if(guest) this.#orders.openContainer(guest, container);
+      },
+      bark: (entry, screenX, screenY) => {
+        const { dialog } = GameState.CutsceneManager;
+        if(!dialog?.resref) return;
+        const line = encodeShared(SharedEvent.Bark, { resref: dialog.resref, entry: dialog.entryList.indexOf(entry), screenX, screenY });
+        for(const guest of this.session.playing()) this.session.sendEvent(guest, SharedEvent.Bark, line);
+      },
+    });
   }
 
   #join(guest: Guest): void {
@@ -102,6 +134,10 @@ export class HostGame {
     return member === undefined ? undefined : GameState.PartyManager.party.find((c) => c && partyKey(c) === member);
   }
 
+  #playerOf(creature: { id: number } | undefined): Guest | undefined {
+    return creature && this.session.guests.find((g) => this.creatureOf(g.id)?.id === creature.id);
+  }
+
   #refreshRemote(): void {
     this.walks.clear();
     for(const guest of this.session.guests){
@@ -120,6 +156,7 @@ export class HostGame {
     const seat = this.#seats.get(guest.id);
     if(!seat) return;
     seat.view = new WorldView(this.#present);
+    seat.shared = this.#sharedInSnapshot.copy();
     seat.walk.clear();
     this.#refreshRemote();
     const creature = this.creatureOf(guest.id);
@@ -132,9 +169,12 @@ export class HostGame {
     try{
       this.#capture.capture(module.area, GameState.PartyManager.party);
       const present = [...this.#capture.states].map(([id, s]): [number, ReplicaKind] => [id, s.kind]);
+      const shared = new SharedView();
+      shared.update(commonTopics(), () => undefined);
       const data = await takeSnapshot();
       if(GameState.module !== module) return;
       this.#present = present;
+      this.#sharedInSnapshot = shared;
       this.#snapshot = data;
       this.#snapshotModule = module;
       this.#snapshotParty = this.#partyList();
@@ -172,11 +212,22 @@ export class HostGame {
     const playing = this.session.playing();
     if(!playing.length) return;
     this.#capture.capture(module.area, GameState.PartyManager.party);
+    const topics = this.#topics();
     for(const guest of playing){
       const view = this.#seats.get(guest.id)?.view;
       const viewer = (this.creatureOf(guest.id) ?? GameState.PartyManager.party[0]).position;
       for(const records of view?.update(this.#capture, now, viewer) ?? []) this.session.sendWorld(guest, now, records);
+      const own = this.creatureOf(guest.id);
+      this.#seats.get(guest.id)?.shared?.update(
+        own ? [...topics, queueTopic(own, this.#serials)] : topics,
+        (kind, data) => this.session.sendEvent(guest, kind, data));
     }
+  }
+
+  #topics(): SharedTopic[] {
+    const { owner, listener } = GameState.CutsceneManager;
+    const speaker = this.#playerOf(listener) ?? this.#playerOf(owner);
+    return [...commonTopics(), this.#dialog.topic(speaker?.id ?? HOST_PLAYER_ID)];
   }
 
   /** The world stands still: someone paused, or the host has a full-screen menu open. */
@@ -219,7 +270,7 @@ export class HostGame {
     const pose = move.walking || creature.stealthMode ? ModuleCreatureAnimState.WALKING : ModuleCreatureAnimState.RUNNING;
     if(creature.animationState.index !== pose) creature.setAnimationState(pose);
     if(walk.needsCorrection(creature.position, delta)){
-      const guest = this.session.guests.find((g) => this.creatureOf(g.id) === creature);
+      const guest = this.#playerOf(creature);
       const { x, y, z } = creature.position;
       if(guest) this.session.correctMove(guest, move.input, { x, y, z, facing: creature.rotation.z });
       walk.clear();

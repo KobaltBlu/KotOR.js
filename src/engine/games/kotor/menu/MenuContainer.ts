@@ -1,3 +1,5 @@
+import { isMultiplayerGuest, sendOrder } from "@engine/multiplayer/multiplayerRole";
+import { makeOrder, OrderKind } from "@engine/multiplayer/orders/Order";
 import { InventoryDisturbType } from "@core/enums/nwscript/InventoryDisturbType";
 import { GameState } from "@engine/runtime/GameState";
 import { EngineMode } from "@engine/enums/engine/EngineMode";
@@ -221,7 +223,9 @@ export class MenuContainer extends GameMenu {
   /** Input handling OK in take mode — loot all and close. */
   takeAllItems(){
     this.LB_ITEMS.setItems([]);
-    if(
+    if(isMultiplayerGuest()){
+      sendOrder(makeOrder(OrderKind.TakeAll));
+    }else if(
       this.container instanceof GameState.Module.Area.Placeable ||
       this.container instanceof GameState.Module.Area.Creature
     ){
@@ -244,6 +248,10 @@ export class MenuContainer extends GameMenu {
       return;
     }
     const count = Mouse.shiftKey ? stack : 1;
+    if(isMultiplayerGuest()){
+      sendOrder(makeOrder(OrderKind.GiveItem, { item: item.id, value: count }));
+      return;
+    }
     GameState.InventoryManager.removeItem(item, count);
     const donated = item.clone();
     donated.setStackSize(count);
@@ -259,6 +267,10 @@ export class MenuContainer extends GameMenu {
 
   closeContainerObject(){
     this.LB_ITEMS.setItems([]);
+    if(isMultiplayerGuest()){
+      sendOrder(makeOrder(OrderKind.CloseContainer));
+      return;
+    }
     if(this.container instanceof GameState.Module.Area.Placeable){
       this.container.close(GameState.PartyManager.party[0]);
     }

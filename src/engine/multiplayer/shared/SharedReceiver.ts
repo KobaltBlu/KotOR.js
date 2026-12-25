@@ -1,0 +1,236 @@
+import { CombatActionType } from "@core/enums/combat/CombatActionType";
+import { ModuleCreatureArmorSlot } from "@core/enums/module/ModuleCreatureArmorSlot";
+import { GFFObject } from "@core/resource/GFFObject";
+import { CombatRoundAction } from "@engine/combat/CombatRoundAction";
+import { setClientCombatMode } from "@engine/combat/combatEngagement";
+import type { Creature } from "@engine/module/creature/Creature";
+import type { GameObject } from "@engine/module/game-object/GameObject";
+import type { Item } from "@engine/module/Item";
+import { makeOrder, OrderKind } from "@engine/multiplayer/orders/Order";
+import type { Order } from "@engine/multiplayer/orders/Order";
+import type { OrderCollector } from "@engine/multiplayer/orders/OrderCollector";
+import { DialogFollower } from "@engine/multiplayer/shared/DialogFollower";
+import { decodeShared, SharedEvent } from "@engine/multiplayer/shared/sharedEvents";
+import type { SharedBody, SharedItem, SharedQueueEntry } from "@engine/multiplayer/shared/sharedEvents";
+import { GEAR_SLOTS, gearIn } from "@engine/multiplayer/shared/sharedTopics";
+import { GameState } from "@engine/runtime/GameState";
+import { TalentFeat, TalentSpell } from "@engine/talents";
+import { JournalEntry } from "@engine/world/JournalEntry";
+
+type GearMap = Map<number, number>;
+
+const object = (id: number): GameObject | undefined =>
+  id ? GameState.GameObjectManager.GetClientObjectById(id) : undefined;
+
+/** On a guest: keeps the party's belongings, journal, queue and conversation the same as the host's. */
+export class SharedReceiver {
+  readonly dialog = new DialogFollower();
+  #items = new Map<number, Item>();
+  /** What each party member wore when the host last spoke, slot to item id. */
+  #gear = new Map<number, GearMap>();
+  #stock?: SharedBody<SharedEvent.Stock>;
+  #actions = new Map<number, CombatRoundAction>();
+  /** Gear changes take a while (models load), so they run one after another. */
+  #work: Promise<void> = Promise.resolve();
+  #dressing = 0;
+
+  constructor(private collector: OrderCollector){
+    for(const item of GameState.InventoryManager.inventory) this.#items.set(item.id, item);
+    for(const creature of [...GameState.PartyManager.party, ...(GameState.module?.area?.creatures ?? [])]){
+      if(!creature) continue;
+      for(const slot of GEAR_SLOTS){
+        const item = gearIn(creature, slot);
+        if(item) this.#items.set(item.id, item);
+      }
+    }
+    for(const creature of GameState.PartyManager.party){
+      if(creature) this.#gear.set(creature.id, this.#worn(creature));
+    }
+  }
+
+  apply(kind: number, data: Uint8Array): void {
+    switch(kind){
+      case SharedEvent.Queue: this.#queue(decodeShared(SharedEvent.Queue, data)); return;
+      case SharedEvent.Gear: this.#dress(decodeShared(SharedEvent.Gear, data)); return;
+      case SharedEvent.Stock:
+        this.#stock = decodeShared(SharedEvent.Stock, data);
+        for(const item of this.#stock.items) this.#item(item);
+        if(!this.#dressing) this.#restock();
+        return;
+      case SharedEvent.Container: this.#container(decodeShared(SharedEvent.Container, data)); return;
+      case SharedEvent.Journal: this.#journal(decodeShared(SharedEvent.Journal, data)); return;
+      case SharedEvent.Experience: {
+        const { creature, experience } = decodeShared(SharedEvent.Experience, data);
+        const member = object(creature) as Creature | undefined;
+        if(member) member.experience = experience;
+        return;
+      }
+      case SharedEvent.Dialog: this.dialog.apply(decodeShared(SharedEvent.Dialog, data)); return;
+      case SharedEvent.Bark: this.#bark(decodeShared(SharedEvent.Bark, data));
+    }
+  }
+
+  /** The item with the host's number, made from its data if it is new or has changed. */
+  #item({ id, stack, data }: SharedItem): Item | undefined {
+    let item = this.#items.get(id);
+    if(data.length){
+      // Something this machine made for itself may have taken the number.
+      GameState.GameObjectManager.RemoveObjectById(id);
+      item = new GameState.Module.Area.Item(new GFFObject(data));
+      item.load();
+      if(item.id !== id){
+        GameState.GameObjectManager.RemoveObjectById(item.id);
+        item.id = id;
+        GameState.GameObjectManager.RegisterObject(item);
+      }
+      this.#items.set(id, item);
+    }
+    item?.setStackSize(stack);
+    return item;
+  }
+
+  #worn(creature: Creature): GearMap {
+    const worn: GearMap = new Map();
+    for(const slot of GEAR_SLOTS){
+      const item = gearIn(creature, slot);
+      if(item) worn.set(ModuleCreatureArmorSlot[slot], item.id);
+    }
+    return worn;
+  }
+
+  #dress({ creature: id, slots }: SharedBody<SharedEvent.Gear>): void {
+    const wanted = new Map(slots.map(({ slot, item }) => [slot, this.#item(item)]));
+    const known: GearMap = new Map(slots.map(({ slot, item }) => [slot, item.id]));
+    if(GameState.PartyManager.party.some((c) => c?.id === id)) this.#gear.set(id, known);
+    this.#dressing++;
+    this.#work = this.#work.then(async () => {
+      const creature = object(id) as Creature | undefined;
+      if(!creature) return;
+      for(const slot of GEAR_SLOTS){
+        const number = ModuleCreatureArmorSlot[slot];
+        const item = wanted.get(number);
+        if(gearIn(creature, slot) === item) continue;
+        if(!item){
+          creature.unequipSlot(number);
+          continue;
+        }
+        // One of a stack would be split off as a new item with a number of its own.
+        item.setStackSize(1);
+        await creature.equipItem(number, item);
+      }
+    }).catch((e) => console.error('Multiplayer: could not change equipment', e)).then(() => {
+      if(--this.#dressing === 0) this.#restock();
+    });
+  }
+
+  /** Changing gear moves items about on this machine too, so the host's list is put back after. */
+  #restock(): void {
+    const stock = this.#stock;
+    if(!stock) return;
+    const { PartyManager, InventoryManager } = GameState;
+    PartyManager.Gold = stock.gold;
+    PartyManager.ChemicalCount = stock.chemicals;
+    PartyManager.ComponentCount = stock.components;
+    const carried = stock.items.flatMap(({ id, stack }) => {
+      const item = this.#items.get(id);
+      if(!item) return [];
+      item.setStackSize(stack);
+      return [item];
+    });
+    InventoryManager.inventory.splice(0, InventoryManager.inventory.length, ...carried);
+  }
+
+  /** Orders for gear this player changed in the equipment screen. */
+  collectGear(own: Creature): Order[] {
+    if(this.#dressing) return [];
+    const orders: Order[] = [];
+    let strayed = false;
+    for(const [id, known] of this.#gear){
+      const creature = object(id) as Creature | undefined;
+      if(!creature) continue;
+      const worn = this.#worn(creature);
+      const changed = [...new Set([...known.keys(), ...worn.keys()])].filter((slot) => known.get(slot) !== worn.get(slot));
+      if(!changed.length) continue;
+      this.#gear.set(id, worn);
+      if(creature !== own){
+        strayed = true;
+        continue;
+      }
+      // Off before on, so a two-handed weapon finds both hands free.
+      for(const slot of changed) if(!worn.has(slot)) orders.push(makeOrder(OrderKind.Unequip, { value: slot }));
+      for(const slot of changed){
+        const wornId = worn.get(slot);
+        if(wornId !== undefined) orders.push(makeOrder(OrderKind.Equip, { value: slot, item: this.#hostId(creature, slot, wornId) }));
+      }
+    }
+    if(strayed) orders.push(makeOrder(OrderKind.Resync));
+    return orders;
+  }
+
+  /** One taken from a stack has a number the host doesn't know; name the stack instead. */
+  #hostId(creature: Creature, slot: number, id: number): number {
+    if(this.#items.has(id)) return id;
+    const worn = GEAR_SLOTS.map((name) => ModuleCreatureArmorSlot[name] === slot ? gearIn(creature, name) : undefined).find(Boolean);
+    const stack = this.#stock?.items.find((i) => this.#items.get(i.id)?.getTag() === worn?.getTag());
+    return stack?.id ?? id;
+  }
+
+  #action(entry: SharedQueueEntry, creature: Creature): CombatRoundAction {
+    let action = this.#actions.get(entry.serial);
+    if(action) return action;
+    action = new CombatRoundAction(creature);
+    action.actionType = entry.type << 24 >> 24;
+    action.target = object(entry.target) as GameObject;
+    action.item = this.#items.get(entry.item) as Item;
+    if(entry.talent >= 0){
+      if(entry.type === CombatActionType.ATTACK_USE_FEAT) action.setFeat(new TalentFeat(entry.talent));
+      else if(entry.type === CombatActionType.CAST_SPELL || entry.type === CombatActionType.ITEM_CAST_SPELL){
+        action.setSpell(new TalentSpell(entry.talent));
+      }
+    }
+    if(entry.type === CombatActionType.ITEM_CAST_SPELL && action.item?.getIcon?.()) action.iconResRef = action.item.getIcon();
+    return action;
+  }
+
+  #queue({ creature: id, fighting, current, entries }: SharedBody<SharedEvent.Queue>): void {
+    const creature = object(id) as Creature | undefined;
+    if(!creature?.combatRound) return;
+    const shown = [...current, ...entries].map((entry) => ({ serial: entry.serial, action: this.#action(entry, creature) }));
+    this.#actions = new Map(shown.map(({ serial, action }) => [serial, action]));
+    creature.combatRound.action = current.length ? shown[0].action : undefined as unknown as CombatRoundAction;
+    this.collector.show(creature, shown.slice(current.length));
+    if(!!creature.clientCombatMode !== fighting) setClientCombatMode(creature, fighting);
+  }
+
+  #container({ object: id, items }: SharedBody<SharedEvent.Container>): void {
+    const container = object(id);
+    if(!container) return;
+    container.inventory = items.map((i) => this.#item(i)).filter((i): i is Item => !!i);
+    const menu = GameState.MenuManager.MenuContainer;
+    menu.AttachContainer(container);
+    if(menu.bVisible) menu.refreshItemList(true);
+    else menu.open();
+  }
+
+  #journal({ entries }: SharedBody<SharedEvent.Journal>): void {
+    const journal = GameState.JournalManager;
+    const before = new Map(journal.Entries.map((e) => [e.plot_id, e]));
+    let news = false;
+    const next = entries.map(({ plot, state, date, time }) => {
+      const old = before.get(plot);
+      if(old && old.state === state) return old;
+      const entry = new JournalEntry();
+      Object.assign(entry, { plot_id: plot, state, date, time, isNew: true });
+      entry.load();
+      news = true;
+      return entry;
+    });
+    journal.Entries.splice(0, journal.Entries.length, ...next);
+    if(news && next.length) journal.journalUpdated(next[next.length - 1]);
+  }
+
+  #bark({ resref, entry, screenX, screenY }: SharedBody<SharedEvent.Bark>): void {
+    const line = this.dialog.lineOf(resref, entry);
+    if(line) GameState.MenuManager.InGameBark.bark(line, screenX, screenY);
+  }
+}

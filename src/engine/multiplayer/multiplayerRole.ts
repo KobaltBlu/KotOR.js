@@ -1,17 +1,29 @@
+import type { DLGNode } from "@engine/dialog/DLGNode";
 import type { Creature } from "@engine/module/creature/Creature";
-
-/** Moves a creature another machine is in charge of. Returns false to leave it to the engine. */
-export type CreatureDriver = (creature: Creature, delta: number) => boolean;
+import type { GameObject } from "@engine/module/game-object/GameObject";
+import type { Order } from "@engine/multiplayer/orders/Order";
 
 type Role = 'single' | 'host' | 'guest';
 
+/** What the running multiplayer game wants to hear from the engine. */
+export interface MultiplayerHooks {
+  /** Moves a creature another machine is in charge of. Returns false to leave it to the engine. */
+  drive?(creature: Creature, delta: number): boolean;
+  /** Guest: something the player asked for that is not in their character's queue. */
+  order?(order: Order): void;
+  /** Host: a guest's character opened this container. */
+  container?(creature: Creature, container: GameObject): void;
+  /** Host: a line was spoken over someone's head. */
+  bark?(entry: DLGNode, screenX: number, screenY: number): void;
+}
+
 let role: Role = 'single';
-let driver: CreatureDriver | undefined;
+let hooks: MultiplayerHooks = {};
 const remoteCreatures = new Set<number>();
 
-export function setMultiplayerRole(next: Role, creatureDriver?: CreatureDriver): void {
+export function setMultiplayerRole(next: Role, nextHooks: MultiplayerHooks = {}): void {
   role = next;
-  driver = creatureDriver;
+  hooks = nextHooks;
   if(next === 'single') remoteCreatures.clear();
 }
 
@@ -24,7 +36,7 @@ export function isMultiplayerHost(): boolean {
   return role === 'host';
 }
 
-/** On the host: the creatures guests play. */
+/** The creatures people on other machines play. */
 export function setRemoteCreatures(ids: Iterable<number>): void {
   remoteCreatures.clear();
   for(const id of ids) remoteCreatures.add(id);
@@ -36,5 +48,17 @@ export function isRemotelyPlayed(creature: { id: number } | undefined): boolean 
 }
 
 export function driveRemoteCreature(creature: Creature, delta: number): boolean {
-  return driver ? driver(creature, delta) : false;
+  return hooks.drive?.(creature, delta) ?? false;
+}
+
+export function sendOrder(order: Order): void {
+  hooks.order?.(order);
+}
+
+export function openRemoteContainer(creature: Creature, container: GameObject): void {
+  hooks.container?.(creature, container);
+}
+
+export function shareBark(entry: DLGNode, screenX: number, screenY: number): void {
+  if(role === 'host') hooks.bark?.(entry, screenX, screenY);
 }

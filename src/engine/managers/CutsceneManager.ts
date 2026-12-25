@@ -1,3 +1,5 @@
+import { isMultiplayerGuest, sendOrder, shareBark } from "@engine/multiplayer/multiplayerRole";
+import { makeOrder, OrderKind } from "@engine/multiplayer/orders/Order";
 import type { OdysseyFace3 } from "@engine/render/odyssey/OdysseyFace3";
 import { Camera, PerspectiveCamera } from "@gpu/scene/Camera";
 import { isWorldDialogStuntAnimation } from "@engine/module/animation/worldSpaceDialogAnimation";
@@ -440,6 +442,7 @@ export class CutsceneManager {
   static playBarkEntry(entry: DLGNode) {
     this.cutsceneMode = CutsceneMode.BARK;
     entry.initProperties();
+    shareBark(entry, this.barkScreenX, this.barkScreenY);
     GameState.MenuManager.InGameBark.bark(entry, this.barkScreenX, this.barkScreenY);
     entry.runScripts();
     const reply = this.dialog?.getReplyByIndex(entry.replies[0]?.index);
@@ -639,6 +642,31 @@ export class CutsceneManager {
         creature.setAnimationState(ModuleCreatureAnimState.IDLE);
       }
     }
+  }
+
+  /** Multiplayer guest: gets ready to show a conversation the host is running. */
+  static beginFollowing(dialog: DLGObject, owner: GameObject, listener: GameObject) {
+    this.active = true;
+    this.conversationEpoch++;
+    this.owner = dialog.owner = owner;
+    this.listener = dialog.listener = listener;
+    this.dialog = dialog;
+    this.conversation_name = dialog.resref;
+    this.unequipHeadItem = !!dialog.unequipHeadItem;
+    this.unequipItems = !!dialog.unequipItems;
+    this.dialogCameraPrng = createDialogPseudoRandomState(dialog.resref);
+    this.dialogAlienVOPrng = createDialogAlienVOPrngState(dialog.resref);
+    this.cameraState.currentCameraAnimation = undefined;
+    this.paused = false;
+    this.ended = false;
+    this.clearPendingDialog();
+    this.dialogAnimParticipants = [];
+    this.dialogUnequippedCreatures = [];
+    this.currentEntry = undefined;
+    this.currentReplies = [];
+    this.replySelectLocked = false;
+    this.isListening = true;
+    AudioEngine.GetAudioEngine().startDuckingMusicAndAmbientSounds();
   }
 
   static startConversation(
@@ -926,6 +954,10 @@ export class CutsceneManager {
     if(!this.currentEntry.skippable) { return; }
     if(this.currentEntry.checkList.isSkipped){ return; }
     if(this.currentEntry.repliesShown){ return; }
+    if(isMultiplayerGuest()){
+      sendOrder(makeOrder(OrderKind.SkipLine));
+      return;
+    }
     this.currentEntry.checkList.isSkipped = true;
     this.audioEmitter.stop();
     this.currentEntry.resetLIP();
@@ -1138,6 +1170,11 @@ export class CutsceneManager {
     if(this.paused){
       return;
     }
+    if(isMultiplayerGuest()){
+      const index = this.currentReplies.indexOf(reply);
+      if(index >= 0) sendOrder(makeOrder(OrderKind.ChooseReply, { value: index }));
+      return;
+    }
     if (!reply) {
       this.endConversation();
       return;
@@ -1163,6 +1200,8 @@ export class CutsceneManager {
    * 0 available → end; 1 continue/end → auto; else show PC choices.
    */
   static showReplies(entry: DLGNode) {
+    // The host says when the line is over and what can be said back.
+    if(isMultiplayerGuest()) return;
     this.state = ConversationState.WAITING_FOR_PC_CHOICE;
     if(entry){
       this.lastDialogEntry = entry;
@@ -1218,6 +1257,21 @@ export class CutsceneManager {
       return;
     }
 
+    this.presentReplies(entry, selectable, reply);
+  }
+
+  /** Multiplayer guest: the host's line is over and these can be said back. */
+  static offerReplies(entry: DLGNode, replies: DLGNode[]) {
+    this.audioEmitter.stop();
+    entry.resetLIP();
+    this.state = ConversationState.WAITING_FOR_PC_CHOICE;
+    this.lastDialogEntry = entry;
+    this.currentEntry = undefined;
+    this.isListening = false;
+    if(replies.length) this.presentReplies(entry, replies, replies[0]);
+  }
+
+  static presentReplies(entry: DLGNode, selectable: DLGNode[], reply: DLGNode) {
     // Lock reply clicks until mouse-up so DialogSkip / entry click-through
     // cannot select the first option the frame the list appears.
     this.replySelectLocked = true;
@@ -1294,6 +1348,10 @@ export class CutsceneManager {
    * @param runEndScripts - Whether the end scripts run
    */
   static endConversation(aborted = false, runEndScripts = true) {
+    if(aborted && isMultiplayerGuest()){
+      sendOrder(makeOrder(OrderKind.AbortTalk));
+      return;
+    }
     const wasBark = this.cutsceneMode == CutsceneMode.BARK;
     const hadPendingPartySwitch = !!this.pendingPartyDialogSwitch;
     // Capture before teardown — ScriptEndDialogu / k_def_endconv (master 1011)

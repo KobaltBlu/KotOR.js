@@ -1,4 +1,4 @@
-import { driveRemoteCreature, isRemotelyPlayed } from "@engine/multiplayer/multiplayerRole";
+import { driveRemoteCreature, isRemotelyPlayed, openRemoteContainer } from "@engine/multiplayer/multiplayerRole";
 import { CreatureStealthVisuals } from "@engine/module/creature/CreatureStealthVisuals";
 import { GFFObject } from "@core/resource/GFFObject";
 import { GpuOdysseyModel } from "@engine/render/gpu/GpuOdysseyModel";
@@ -2878,6 +2878,10 @@ export class Creature extends GameObject {
     // The dead are looted through their body bag only.
     if(this.isDead() || this.isRetainedCorpse) return;
     if(this.hasInventory() || this.hasLootableContents()){
+      if(isRemotelyPlayed(object)){
+        openRemoteContainer(object as Creature, this);
+        return;
+      }
       GameState.MenuManager.MenuContainer.AttachContainer(this);
       GameState.MenuManager.MenuContainer.open();
     }

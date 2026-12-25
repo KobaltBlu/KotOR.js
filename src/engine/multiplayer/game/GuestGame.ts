@@ -5,6 +5,10 @@ import { setMultiplayerRole, setRemoteCreatures } from "@engine/multiplayer/mult
 import { GuestSession } from "@engine/multiplayer/session/GuestSession";
 import type { GuestEvents } from "@engine/multiplayer/session/GuestSession";
 import type { GameIdentity } from "@engine/multiplayer/session/HostSession";
+import { OrderCollector } from "@engine/multiplayer/orders/OrderCollector";
+import { encodeOrder, makeOrder, OrderKind } from "@engine/multiplayer/orders/Order";
+import type { Order } from "@engine/multiplayer/orders/Order";
+import { SharedReceiver } from "@engine/multiplayer/shared/SharedReceiver";
 import { dropSnapshotFolders, loadSnapshot } from "@engine/multiplayer/snapshot/gameSnapshot";
 import type { Transport } from "@engine/multiplayer/transport/Transport";
 import { WorldApplier } from "@engine/multiplayer/world/WorldApplier";
@@ -16,6 +20,10 @@ const MOVE_INTERVAL = 0.05;
 export class GuestGame {
   readonly session: GuestSession;
   #applier = new WorldApplier();
+  #collector = new OrderCollector();
+  #shared?: SharedReceiver;
+  /** Asked for but not yet shown by the host. */
+  #askedStealth?: boolean;
   #loading?: { id: number; data: Uint8Array };
   #busy = false;
   #paused = false;
@@ -27,12 +35,21 @@ export class GuestGame {
     transport: Transport, identity: GameIdentity, name: string, events: GuestEvents = {}, rejoinToken = '',
     private now: () => number = () => performance.now() / 1000,
   ){
-    setMultiplayerRole('guest', (creature, delta) => this.#applier.drive(creature, delta));
+    setMultiplayerRole('guest', {
+      drive: (creature, delta) => this.#applier.drive(creature, delta),
+      order: (order) => this.#send(order),
+    });
     this.session = new GuestSession(transport, identity, name, {
       ...events,
       lobbyChanged: (lobby) => { if(this.session.loadedSnapshot) this.#takeCharacter(); events.lobbyChanged?.(lobby); },
       snapshot: (id, data) => { this.#loading = { id, data }; void this.#load(); events.snapshot?.(id, data); },
       world: (message) => this.#applier.receive(message.time, message.records),
+      worldEvent: ({ type, body }) => this.#shared?.apply(type, body),
+      commandRefused: (refusal) => {
+        // What the player did here didn't happen there.
+        this.#send(makeOrder(OrderKind.Resync));
+        events.commandRefused?.(refusal);
+      },
       moveResult: (r) => { if(r.corrected) this.#applier.correct(r.x, r.y, r.z, r.facing); },
       pause: (paused, playerId) => {
         this.#paused = paused;
@@ -51,11 +68,15 @@ export class GuestGame {
       while(this.#loading && !this.session.connection.closed){
         const { id, data } = this.#loading;
         this.#loading = undefined;
+        this.#shared?.dialog.stop();
         this.#applier = new WorldApplier();
+        this.#collector = new OrderCollector();
+        this.#askedStealth = undefined;
         const before = GameState.module;
         await loadSnapshot(data);
         await this.#untilPlaying(before);
         if(this.#loading) continue;
+        this.#shared = new SharedReceiver(this.#collector);
         this.#takeCharacter();
         this.session.snapshotLoaded(id);
       }
@@ -103,7 +124,26 @@ export class GuestGame {
       GameState.State = this.#paused ? EngineState.PAUSED : EngineState.RUNNING;
       this.session.requestPause(paused);
     }
+    this.#sendOrders();
     this.#sendMove();
+  }
+
+  #send(order: Order): void {
+    this.session.command(order.kind, encodeOrder(order));
+  }
+
+  #sendOrders(): void {
+    const creature = this.creature;
+    if(!creature || !this.#shared) return;
+    for(const order of this.#collector.collect(creature)) this.#send(order);
+    for(const order of this.#shared.collectGear(creature)) this.#send(order);
+    const hidden = !!creature.stealthMode;
+    const shown = this.#applier.isHidden(creature.id);
+    if(hidden === shown) this.#askedStealth = undefined;
+    else if(hidden !== this.#askedStealth){
+      this.#askedStealth = hidden;
+      this.#send(makeOrder(OrderKind.Stealth, { value: hidden ? 1 : 0 }));
+    }
   }
 
   #sendMove(): void {

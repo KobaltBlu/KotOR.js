@@ -193,6 +193,11 @@ export class WorldApplier {
     creature.syncAnimationFlagSideEffects(animation, state.pose, previous);
   }
 
+  /** What the host last said about stealth. */
+  isHidden(id: number): boolean {
+    return !!((this.#replicas.get(id)?.state.flags ?? 0) & ReplicaFlag.Stealth);
+  }
+
   has(object: GameObject): boolean {
     return this.#replicas.has(object.id);
   }

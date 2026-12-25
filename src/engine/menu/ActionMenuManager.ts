@@ -1,3 +1,5 @@
+import { isMultiplayerGuest, sendOrder } from "@engine/multiplayer/multiplayerRole";
+import { makeOrder, OrderKind } from "@engine/multiplayer/orders/Order";
 import { GameState } from "@engine/runtime/GameState";
 import { ActionMenuPanel } from "@engine/menu/ActionMenuPanel";
 import { ActionMenuItem, ActionMenuDisabledReason, ACTION_MENU_DISABLED_REASON_STRREF } from "@engine/menu/ActionMenuItem";
@@ -1173,7 +1175,8 @@ export class ActionMenuManager {
 
     // TSL GetStances / ActionMenuForm — set current Jedi Form.
     if(typeof menuItem.formId === 'number'){
-      pc.setCurrentForm(menuItem.formId | 0);
+      if(isMultiplayerGuest()) sendOrder(makeOrder(OrderKind.Form, { value: menuItem.formId | 0 }));
+      else pc.setCurrentForm(menuItem.formId | 0);
       return;
     }
 
@@ -1294,6 +1297,10 @@ export class ActionMenuManager {
    */
   static useInventoryItem(item: Item, _target?: GameObject){
     if(!ActionMenuManager.oPC || !item) return;
+    if(isMultiplayerGuest()){
+      sendOrder(makeOrder(OrderKind.UseItemNow, { item: item.id }));
+      return;
+    }
     item.instantUseItem(ActionMenuManager.oPC);
   }
 

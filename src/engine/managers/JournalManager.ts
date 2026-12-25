@@ -1,3 +1,4 @@
+import { isMultiplayerGuest } from "@engine/multiplayer/multiplayerRole";
 import { GFFDataType } from "@core/enums/resource/GFFDataType";
 import { GFFField } from "@core/resource/GFFField";
 import { GFFObject } from "@core/resource/GFFObject";
@@ -98,6 +99,8 @@ export class JournalManager {
    * that XP for conversation updates, and for script updates in TSL only.
    */
   static AddJournalQuestEntry(szPlotID: string = '', state: number = 0, allowOverrideHigher: boolean = false, fromDialog: boolean = false): boolean {
+    // The host keeps the journal and sends it.
+    if(isMultiplayerGuest()) return false;
     szPlotID = String(szPlotID ?? '');
     state = Math.abs(state | 0);
 
