@@ -405,6 +405,11 @@ function collectInto(
     }
   }
 
+  // The scratch lists must not keep an area alive after it is unloaded.
+  _candFaces.length = 0;
+  _candEdges.length = 0;
+  _candRooms.length = 0;
+
   collectPlaceableFaceEdgeNormals(area, point, collectR, out);
 }
 
