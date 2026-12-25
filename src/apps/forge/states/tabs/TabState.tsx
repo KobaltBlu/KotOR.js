@@ -458,6 +458,20 @@ export class TabState extends EventListenerModel {
     return { [ext]: await this.getExportBuffer(name, ext) };
   }
 
+  /** What a recovery copy of this tab holds. `state` is for work its file doesn't cover, as plain data. */
+  async getRecoveryFiles(): Promise<{ buffer?: Uint8Array; buffer2?: Uint8Array; state?: unknown }> {
+    const { name, ext } = pathParse(this.file.getFilename());
+    return { buffer: await this.getExportBuffer(name, ext) };
+  }
+
+  /** Put back the `state` of a recovery copy, once the file is open. */
+  applyRecoveryState(_state: unknown): void { /* most tabs are only their file */ }
+
+  /** The tab a recovery copy opens in. */
+  recoveryType(): string {
+    return this.type;
+  }
+
   show(){
     this.#tabManager.makeRoomFor(this);
     this.visible = true;

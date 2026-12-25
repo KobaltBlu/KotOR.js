@@ -1712,6 +1712,12 @@ export class TabModelViewerState extends TabState {
     return { mdl: files.mdl, ...(files.mdx ? { mdx: files.mdx } : {}) };
   }
 
+  async getRecoveryFiles(): Promise<{ buffer?: Uint8Array; buffer2?: Uint8Array }> {
+    if (!this.odysseyModel) return {};
+    const files = this.writeModelFiles();
+    return { buffer: files.mdl, buffer2: files.mdx };
+  }
+
   /**
    * Give the model the name of the file it's saved as (its root node and the
    * nodes named after it follow), so the two never disagree. A filename no

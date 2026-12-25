@@ -18,7 +18,10 @@ const fsMock: any = {
   writeFile: async (p: string, data: Uint8Array) => { fsMock.files().set(p, data); return true; },
   initializeProjectExplorer: async () => undefined,
 };
-const forgeState: any = {};
+const forgeState: any = {
+  recovery: { offer: async () => ({ restored: [], others: [] }) },
+  reopenCopies: () => undefined,
+};
 
 jest.mock('@apps/forge/ProjectFileSystem', () => ({ ProjectFileSystem: fsMock }));
 jest.mock('@apps/forge/states/ForgeState', () => ({ ForgeState: forgeState }));

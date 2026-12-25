@@ -1,5 +1,6 @@
 import { EditorFile } from "@apps/forge/EditorFile";
 import { EventListenerModel } from "@apps/forge/EventListenerModel";
+import type { RecoveryCopy } from "@apps/forge/recovery/recoveryStore";
 import { TabStoreState } from "@apps/forge/interfaces/TabStoreState";
 import { 
   TabAREEditorState, TabBIKPlayerState, TabDLGEditorState, TabERFEditorState, TabGFFEditorState, TabGUIEditorState,
@@ -288,6 +289,24 @@ export class EditorTabManager extends EventListenerModel {
     this.currentTab = undefined;
     this.sideTab = undefined;
     this.mainTab = undefined;
+  }
+
+  /** Open a recovery copy in its editor, as unsaved changes. */
+  restoreCopy(copy: RecoveryCopy): TabState | undefined {
+    const Tab = restorableTab(copy.tabType);
+    if(!Tab) return;
+    const file = EditorFile.revive({ ...copy.file });
+    const tab = new Tab({ editorFile: file });
+    if(this.addTab(tab) !== tab) return;
+    if(copy.state !== undefined){
+      const apply = () => {
+        tab.removeEventListener('onEditorFileLoad', apply);
+        tab.applyRecoveryState(copy.state);
+      };
+      tab.addEventListener('onEditorFileLoad', apply);
+    }
+    file.unsaved_changes = true;
+    return tab;
   }
 
   restoreTabState(tabState: TabStoreState): TabState | undefined {

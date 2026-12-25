@@ -8,13 +8,17 @@ import * as path from "path";
 
 const FORGE = path.resolve(__dirname, "../../../../apps/forge");
 
-// The browser's own storage, empty. Here, so it is in place before a test's other imports.
+/** The browser's own storage, by store. Here, so it is in place before a test's other imports. */
+export const storage = new Map<string, Map<string, unknown>>();
+const storeOf = (name = "") => storage.get(name) ?? storage.set(name, new Map()).get(name)!;
 jest.doMock("idb-keyval", () => ({
-  get: async () => undefined,
-  set: async () => undefined,
-  del: async () => undefined,
-  keys: async (): Promise<string[]> => [],
-  createStore: () => undefined,
+  get: async (key: string, name?: string) => storeOf(name).get(key),
+  // Fails on what a browser can't store either.
+  set: async (key: string, value: unknown, name?: string) => { storeOf(name).set(key, structuredClone(value)); },
+  del: async (key: string, name?: string) => { storeOf(name).delete(key); },
+  keys: async (name?: string) => [...storeOf(name).keys()],
+  entries: async (name?: string) => [...storeOf(name).entries()],
+  createStore: (name: string) => name,
 }));
 
 const filesIn = (dir: string): string[] => fs.readdirSync(dir, { withFileTypes: true })

@@ -129,6 +129,11 @@ export class TabSaveGameEditorState extends TabState {
         }
         return ok;
       }
+
+      // Without the save it came from, it is a file like any other.
+      recoveryType(): string {
+        return "TabGFFEditorState";
+      }
     }
     ForgeState.tabManager.addTab(new TabPackedModuleGFFEditorState({ editorFile }));
   }
@@ -145,6 +150,15 @@ export class TabSaveGameEditorState extends TabState {
       console.error("TabSaveGameEditorState.save: failed to write save folder files");
     }
     return ok;
+  }
+
+  /** The save folder's files stay where they are; only what was edited is kept. */
+  async getRecoveryFiles(): Promise<{ state?: unknown }> {
+    return { state: this.captureUndoState() };
+  }
+
+  applyRecoveryState(state: unknown): void {
+    if (state) this.applyUndoState(state as SaveGameDocumentSnapshot);
   }
 
   async getExportBuffer(): Promise<Uint8Array> {

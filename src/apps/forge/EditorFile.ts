@@ -74,6 +74,9 @@ export class EditorFile extends EventListenerModel {
   /** The bytes as last read or written, to tell them from edits an editor put in `buffer`. */
   #syncedBuffer?: Uint8Array;
 
+  /** Told of every edit and save, whichever tab the file is in. */
+  static onChanged?: (file: EditorFile) => void;
+
   get unsaved_changes(){
     return this._unsaved_changes;
   };
@@ -81,6 +84,7 @@ export class EditorFile extends EventListenerModel {
   set unsaved_changes(value){
     this._unsaved_changes = !!value;
     this.processEventListener<EditorFileEventListenerTypes>('onSaveStateChanged', [this]);
+    EditorFile.onChanged?.(this);
     if(!this.unsaved_changes && this.trackRecent) ForgeState.addRecentFile(this);
   }
 
@@ -580,6 +584,16 @@ export class EditorFile extends EventListenerModel {
       return f;
     }
     return EditorFile.From(p as EditorFile);
+  }
+
+  /** Leave a remembered file as it was last saved. False when it was never saved anywhere it can be read from. */
+  static dropStoredEdits(stored: StoredEditorFile): boolean {
+    if(!stored) return true;
+    if(!EditorFile.revive({ ...stored, trackRecent: false }).canReread()) return false;
+    delete stored.buffer;
+    delete stored.buffer2;
+    delete stored.unsaved;
+    return true;
   }
 
   /** Allowed reference schemes for persisted `open_files` (strict). */

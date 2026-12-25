@@ -537,6 +537,8 @@ export class Project {
 
     // Opening each one rewrites the list from the tabs, so work from a copy.
     const openFiles = [...this.settings.open_files];
+    // Files with recovered changes first, so they are not opened again as saved.
+    ForgeState.reopenCopies((await ForgeState.recovery.offer()).restored);
     for(let i = 0, len = openFiles.length; i < len; i++){
       const uri = String(openFiles[i] ?? '').trim();
       if(!uri.length){ continue }

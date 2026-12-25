@@ -9,6 +9,8 @@ import { ProjectFileSystem } from "@apps/forge/ProjectFileSystem";
 import { ForgeFileSystem, ForgeFileSystemResponse } from "@apps/forge/ForgeFileSystem";
 import { pathParse } from "@apps/forge/helpers/PathParse";
 import { FileTypeManager } from "@apps/forge/FileTypeManager";
+import { TabRecovery } from "@apps/forge/recovery/TabRecovery";
+import type { RecoveryCopy } from "@apps/forge/recovery/recoveryStore";
 import { TabStoreState } from "@apps/forge/interfaces/TabStoreState";
 import { NWScriptParser } from "@core/nwscript/compiler/NWScriptParser";
 import { ModalManagerState } from "@apps/forge/states/modal/ModalManagerState";
@@ -371,7 +373,7 @@ export class ForgeState {
         this.processEventListener('onRecentProjectsUpdated', []);
         this.processEventListener('onRecentFilesUpdated', []);
 
-        let restoreOpenTabs: (() => void) | undefined;
+        let restoreOpenTabs: (() => Promise<void>) | undefined;
         if(!ForgeState.#shellInitialized){
           ForgeState.tabManager.clearAllTabs();
           ForgeState.explorerTabManager.clearAllTabs();
@@ -386,12 +388,19 @@ export class ForgeState {
 
           // Reopened once the loading screen is down: every restored tab reads
           // its file straight away, and those reads would hold up the startup ones.
-          restoreOpenTabs = () => {
+          restoreOpenTabs = async () => {
+            const { restored, others } = await ForgeState.recovery.offer();
+            const isOf = (t: TabStoreState) => (copy: RecoveryCopy) => copy.id === t.copy
+              || (!!copy.file.path && copy.file.path === t.file?.path && copy.tabType === t.type);
             const tabStates: TabStoreState[] = openTabsOfGame<TabStoreState>(KotOR.ConfigClient.get('open_tabs', []), KotOR.ApplicationProfile.GameKey)
               // Module editor is project-scoped and must not be restored without a project.
               .filter((t) => t?.type !== 'TabModuleEditorState')
               // Nor are project files: no project is open at launch, so they would open empty.
-              .filter((t) => !t?.file?.useProjectFileSystem);
+              .filter((t) => !t?.file?.useProjectFileSystem)
+              // Those come back with their changes.
+              .filter((t) => !restored.some(isOf(t)))
+              // Changes that were turned down don't come back with the tab.
+              .filter((t) => !others.some(isOf(t)) || EditorFile.dropStoredEdits(t.file));
             if(shouldRestoreOpenTabs(session.restoreOpenTabs, tabStates)){
               let sideTab: ReturnType<typeof ForgeState.tabManager.restoreTabState>;
               for(let i = 0; i < tabStates.length; i++){
@@ -400,12 +409,14 @@ export class ForgeState {
                 if(tabState.side) sideTab = tab;
               }
               if(sideTab) ForgeState.tabManager.splitWith(sideTab);
-              if(!ForgeState.tabManager.tabs.length){
-                ForgeState.tabManager.addTab(new TabQuickStartState());
-              }
-            }else{
+            }
+            ForgeState.reopenCopies(restored);
+            if(!ForgeState.tabManager.tabs.length){
               ForgeState.tabManager.addTab(new TabQuickStartState());
             }
+            ForgeState.recovery.projectsWithCopies().then((names) => {
+              if(names.length) notifyInfo(`Unsaved changes were kept for ${names.join(', ')}. Open the project to restore them.`);
+            });
 
             const persistOpenTabs = ForgeState.#persistOpenTabs;
             ForgeState.tabManager.removeEventListener('onTabAdded', persistOpenTabs);
@@ -415,6 +426,7 @@ export class ForgeState {
             ForgeState.tabManager.addEventListener('onTabRemoved', persistOpenTabs);
             ForgeState.tabManager.addEventListener('onTabsReordered', persistOpenTabs);
 
+            ForgeState.#tabsRestored = true;
             ForgeState.saveOpenTabsState();
           };
 
@@ -437,7 +449,8 @@ export class ForgeState {
         }
         KotOR.BootTimeline.finish('forge ready');
         ForgeState.loaderHide();
-        restoreOpenTabs?.();
+        // Not waited for: it may ask about recovered changes, over the finished window.
+        restoreOpenTabs?.().catch((e) => console.error('Failed to restore open tabs', e));
         if(ForgeState.hasGameData){
           ForgeInitializer.StartStreamAudioIndexing();
           ForgeInitializer.ScheduleDeferredData();
@@ -915,7 +928,38 @@ export class ForgeState {
     });
   }
 
+  /** Copies of edited tabs, for when Forge closes before they are saved. */
+  static recovery = new TabRecovery({
+    tabs: () => ForgeState.tabManager.tabs,
+    game: () => KotOR.ApplicationProfile.GameKey,
+    project: () => (ProjectFileSystem.hasRoot() ? {
+      name: ProjectFileSystem.rootDirectoryPath
+        ? pathParse(ProjectFileSystem.rootDirectoryPath).base
+        : ProjectFileSystem.rootDirectoryHandle?.name || 'the project',
+      path: ProjectFileSystem.rootDirectoryPath || undefined,
+      handle: ProjectFileSystem.rootDirectoryHandle || undefined,
+    } : undefined),
+  });
+
+  /** Open recovery copies, each still kept until its tab is saved or closed. */
+  static reopenCopies(copies: RecoveryCopy[]): void{
+    for(const copy of copies){
+      try{
+        const tab = ForgeState.tabManager.restoreCopy(copy);
+        if(tab) ForgeState.recovery.adopt(tab, copy);
+      }catch(e){
+        console.error('ForgeState.reopenCopies', copy.name, e);
+        notifyError(`The unsaved changes to ${copy.name} could not be restored. They are kept for the next start.`);
+      }
+    }
+    if(copies.length) ForgeState.saveOpenTabsState();
+  }
+
+  /** Until then the remembered tabs are not on screen yet, so what is there must not replace them. */
+  static #tabsRestored = false;
+
   static saveOpenTabsState(){
+    if(!ForgeState.#tabsRestored) return;
     try{
       const states: TabStoreState[] = ForgeState.tabManager.tabs
         // Module editor is recreated with the project; do not persist it across reloads.
@@ -926,6 +970,7 @@ export class ForgeState {
           type: state.type,
           file: f?.toStored?.({ keepEdits: true }) as unknown as EditorFile,
           side: state === ForgeState.tabManager.sideTab || undefined,
+          copy: ForgeState.recovery.idOf(state),
         };
       });
       KotOR.ConfigClient.options.open_tabs = withOpenTabsOfGame(KotOR.ConfigClient.options.open_tabs, states, KotOR.ApplicationProfile.GameKey);
@@ -939,11 +984,19 @@ export class ForgeState {
 (window as any).ForgeState = ForgeState;
 (window as any).ProjectFileSystem = ProjectFileSystem;
 
+EditorFile.onChanged = (file) => ForgeState.recovery.fileChanged(file);
+ForgeState.tabManager.addEventListener('onTabRemoved', () => ForgeState.recovery.tabsChanged());
+// The last moment a window is sure to get before it is closed or put away.
+document.addEventListener('visibilitychange', () => {
+  if(document.visibilityState === 'hidden') ForgeState.recovery.flush();
+});
+
 // A save still waiting when the page goes away is written straight away.
 window.addEventListener('pagehide', () => ForgeState.flushState());
 
 window.addEventListener('beforeunload', (event) => { 
   console.log('Saving Editor Config');
+  ForgeState.recovery.flush();
   ForgeState.saveOpenTabsState();
   ForgeState.flushState();
   const session = getSessionSettings();

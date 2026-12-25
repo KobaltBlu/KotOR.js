@@ -173,6 +173,28 @@ export async function askSaveChanges(options: { title: string; message?: string;
   return choice === "save" || choice === "discard" ? choice : "cancel";
 }
 
+export type RecoveryAnswer = "restore" | "discard" | "later";
+
+/** What to do with unsaved work that was left when Forge last closed. */
+export async function askRecovery(files: { name: string; savedAt: number }[]): Promise<RecoveryAnswer> {
+  const shown = files.slice(0, 8).map(({ name, savedAt }) => `${name}, ${new Date(savedAt).toLocaleString()}`);
+  if (files.length > shown.length) shown.push(`and ${files.length - shown.length} more`);
+  const title = `Restore unsaved changes to ${files.length === 1 ? files[0].name : `${files.length} files`}?`;
+  const message = `Forge closed before these were saved:\n\n${shown.join("\n")}\n\n`
+    + "Restored files open with the changes still unsaved.";
+  if (!hosts) return window.confirm(`${title}\n\n${message}`) ? "restore" : "later";
+  const { choice } = await ask({
+    title,
+    message,
+    choices: [
+      { id: "later", label: "Ask Next Time" },
+      { id: "discard", label: "Discard Changes", variant: "danger" },
+      { id: "restore", label: "Restore", variant: "primary" },
+    ],
+  });
+  return choice === "restore" || choice === "discard" ? choice : "later";
+}
+
 export interface PromptOptions {
   title: string;
   message?: string;

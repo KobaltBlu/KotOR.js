@@ -634,6 +634,10 @@ export class TabTextEditorState extends TabState {
     return encoded;
   }
 
+  async getRecoveryFiles(): Promise<{ buffer?: Uint8Array }> {
+    return { buffer: new TextEncoder().encode(this.code ?? '') };
+  }
+
   updateFile(): void {
     super.updateFile();
     if(this.file && !this.isNcsFile()){
