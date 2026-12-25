@@ -522,11 +522,84 @@ export class TabModuleEditorState extends TabState {
   }
 
   async writeRecoverySnapshot(reason: "autosave" | "crash" | "manual" = "autosave"): Promise<boolean> {
-    const buffers = this.serializeModuleBuffers();
-    if (!buffers) {
+    // With nothing unsaved the project's own files are the copy.
+    if (reason === "autosave" && !this.hasUnsavedModule()) {
       return false;
     }
-    return ModuleRecovery.saveSnapshot(buffers, reason);
+    const buffers = this.serializeModuleBuffers();
+    if (!buffers || !this.module?.area) {
+      return false;
+    }
+    if (sameModuleSnapshot(buffers, this.recoverySnapshot)) {
+      return true;
+    }
+    // Claimed before writing, so closing the editor meanwhile still removes it.
+    const previous = this.recoverySnapshot;
+    this.recoverySnapshot = buffers;
+    const saved = await ModuleRecovery.saveSnapshot(buffers, {
+      area: this.module.area.getLayoutResRef(),
+      reason,
+      roomCopies: [...this.roomCopies],
+    });
+    if (!saved && this.recoverySnapshot === buffers) {
+      this.recoverySnapshot = previous;
+    }
+    return saved;
+  }
+
+  /** The state last kept as a recovery copy by this editor, or restored from one. */
+  private recoverySnapshot?: ModuleEditorSnapshot;
+
+  /** True when the recovery copy on disk is this editor's, to be removed once it is saved or closed. */
+  get ownsRecovery(): boolean {
+    return !!this.recoverySnapshot;
+  }
+
+  private hasUnsavedModule(): boolean {
+    return [this.file, this.areFile, this.gitFile].some((file) => file instanceof EditorFile && file.unsaved_changes);
+  }
+
+  private async clearRecovery(): Promise<void> {
+    this.recoverySnapshot = undefined;
+    await ModuleRecovery.clear().catch((error) => console.warn("Failed to clear the recovery copy", error));
+  }
+
+  /**
+   * Work kept by autosave that never reached the project's files (the page or
+   * app went away first): offer to bring it back, as unsaved changes that can
+   * be undone.
+   */
+  private async offerRecovery(): Promise<void> {
+    const area = this.module?.area?.getLayoutResRef();
+    if (!area) return;
+    const copy = await ModuleRecovery.load(area).catch((error): undefined => {
+      console.warn("Failed to read the recovery copy", error);
+      return undefined;
+    });
+    if (!copy) return;
+    if (sameModuleSnapshot(copy.snapshot, this.savedState)) {
+      await this.clearRecovery();
+      return;
+    }
+    const restore = window.confirm(
+      `Unsaved changes to ${area} from ${new Date(copy.manifest.savedAt).toLocaleString()} were recovered.\n\n`
+      + "Restore them? They come back as unsaved changes. Cancel opens the module as it was last saved, "
+      + "and keeps the recovered copy until you change the module."
+    );
+    if (!restore) return;
+    const before = new Map(this.roomCopies);
+    try {
+      this.roomCopies = new Map(copy.manifest.roomCopies ?? []);
+      this.captureUndoSnapshot(undefined, "Restore recovered changes");
+      await this.applyModuleSnapshot(copy.snapshot);
+      this.recoverySnapshot = copy.snapshot;
+    } catch (error) {
+      console.error("Failed to restore the recovery copy", error);
+      this.roomCopies = before;
+      if (this.savedState) await this.applyModuleSnapshot(this.savedState);
+      this.clearUndoHistory();
+      window.alert("The recovered changes could not be restored. The copy is still in .forge/recovery.");
+    }
   }
 
   getWorkspace(): ModuleWorkspaceState {
@@ -1066,6 +1139,10 @@ export class TabModuleEditorState extends TabState {
   remove(options?: { skipUnsavedConfirm?: boolean }){
     const project = ForgeState.project instanceof Project ? ForgeState.project : undefined;
     super.remove(options);
+    // The user kept it open.
+    if(!this.isDestroyed) return;
+    // Closed without saving: the changes were let go. A closing project clears its own.
+    if(this.ownsRecovery && !project?.isClosing) void this.clearRecovery();
     project?.onModuleEditorClosed(this);
   }
 
@@ -3081,6 +3158,7 @@ export class TabModuleEditorState extends TabState {
     this.resetUndoBaseline();
     this.savedState = this.undoBaseline;
     this.processEventListener('onModuleLoaded', [this.module]);
+    await this.offerRecovery();
     return true;
   }
 
@@ -4471,7 +4549,7 @@ export class TabModuleEditorState extends TabState {
       ok = (await this.gitFile.writeBuffer(buffers.git)) && ok;
     }
     if(this.module.area.shouldPersistLayout()){
-      await this.module.area.flushLayoutAndVis();
+      ok = (await this.module.area.flushLayoutAndVis()) && ok;
     }
     // The path is written when it changed (one only read from the game stays there).
     if(buffers.pth && !sameBytes(buffers.pth, this.savedState?.pth)){
@@ -4520,6 +4598,11 @@ export class TabModuleEditorState extends TabState {
       if(this.file instanceof EditorFile) this.file.unsaved_changes = false;
       if(this.areFile instanceof EditorFile) this.areFile.unsaved_changes = false;
       if(this.gitFile instanceof EditorFile) this.gitFile.unsaved_changes = false;
+      await this.clearRecovery();
+    }else{
+      // The files that were written cleared their own mark; the module as a whole is not saved.
+      if(this.file instanceof EditorFile) this.file.unsaved_changes = true;
+      window.alert('Some of the module could not be saved. Check that the project folder can be written to, then save again.');
     }
     return ok;
   }

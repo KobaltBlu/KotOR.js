@@ -835,19 +835,24 @@ export class ForgeArea extends ForgeGameObject{
     this.visObject.attachArea(this as any);
   }
 
-  async flushLayoutAndVis(): Promise<void> {
+  /** Write the layout and room visibility. False when either could not be written. */
+  async flushLayoutAndVis(): Promise<boolean> {
     if(!this.shouldPersistLayout() || !this.layout){
-      return;
+      return true;
     }
     const areaName = this.getLayoutResRef();
     this.syncLayoutAndVisInMemory();
     if(!this.layout){
-      return;
+      return true;
     }
-    await ProjectFileSystem.writeFile(`${areaName}.lyt`, this.layout.export());
-    await ProjectFileSystem.writeFile(`${areaName}.vis`, new TextEncoder().encode(this.buildVisText()));
+    const lyt = await ProjectFileSystem.writeFile(`${areaName}.lyt`, this.layout.export());
+    const vis = await ProjectFileSystem.writeFile(`${areaName}.vis`, new TextEncoder().encode(this.buildVisText()));
+    if(!lyt || !vis){
+      return false;
+    }
     this.layoutPresentOnDisk = true;
     this.layoutLoadedFromGame = false;
+    return true;
   }
 
   async writeLayoutAndVis(): Promise<void> {

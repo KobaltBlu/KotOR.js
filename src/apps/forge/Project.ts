@@ -29,6 +29,7 @@ import {
   normalizeNWScriptCompileTarget,
   type NWScriptCompileTarget,
 } from "@core/nwscript/compiler/NWScriptCompileTarget";
+import { ModuleRecovery } from "@apps/forge/module-editor/recovery/ModuleRecovery";
 import { ForgeArea } from "@apps/forge/module-editor/ForgeArea";
 import { ForgeModule } from "@apps/forge/module-editor/ForgeModule";
 import { ForgeRoom } from "@apps/forge/module-editor/ForgeRoom";
@@ -305,6 +306,11 @@ export class Project {
           tab.remove({ skipUnsavedConfirm: true });
         }
       }
+      // Before the folder changes: an autosave still running must not land in the next project.
+      if(this.moduleEditor instanceof TabModuleEditorState && this.moduleEditor.ownsRecovery){
+        await ModuleRecovery.clear();
+      }
+      await ModuleRecovery.idle();
       this.moduleEditor = undefined;
       this.module = undefined;
       ForgeState.project = undefined as any;
