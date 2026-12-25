@@ -1516,10 +1516,16 @@ export class CombatRound {
    * @param pauseOwner - The pause owner to unpause the round for
    */
   unpauseRound(pauseOwner: GameObject){
-    if(this.roundPausedBy == pauseOwner){
-      this.roundPaused = false;
-      this.pauseTimer = 0;
-    }
+    if(this.roundPausedBy == pauseOwner) this.clearPause();
+  }
+
+  /** End a pause no matter who asked for it, an open-ended one included. */
+  clearPause(){
+    if(!this.roundPaused) return;
+    this.roundPaused = false;
+    this.roundPausedBy = undefined;
+    this.infinitePause = false;
+    this.pauseTimer = 0;
   }
 
   /**

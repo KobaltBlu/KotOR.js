@@ -156,51 +156,38 @@ export class GameObjectPerceptionService {
   }
 
   speakString(str: string, volume: TalkVolume){
-    // BroadcastDialog — area objects in range with
-    // listening set. Party members live in PartyManager.party (not always in
-    // area.creatures), so they must be notified for every volume that notifies.
     const plan = getSpeakStringNotifyPlan(volume);
-    const talkVolume = volume;
-    const rangeSquared = plan.range * plan.range;
-    // Keep original case — captures slice from the original-case
-    // input; matching lowercases internally when case-insensitive.
-    const spoken = str;
-    const notified = new Set<number>();
+    const speaker = this.host;
+    const notified = new Set<GameObject>([speaker]);
 
-    const pushHeard = (creature: any, requireHeardPerception: boolean) => {
-      if(!creature || creature === (this.host as any) || creature.isDead?.()) return;
-      const id = creature.id;
-      if(id != null){
-        if(notified.has(id)) return;
-        notified.add(id);
+    const tell = (listener: GameObject, inParty: boolean) => {
+      if(!listener || notified.has(listener)) return;
+      notified.add(listener);
+      if(!listener.isListening || listener.isDead?.()) return;
+      const distance = speaker.position.distanceTo(listener.position);
+      if(distance > plan.range) return;
+      // Creatures must already hear one another; companions always do. A thing
+      // that speaks is heard within the creature's hearing range, and a thing
+      // that listens hears anyone in range.
+      if(isCreature(listener) && isCreature(speaker)){
+        const needsSight = plan.needsSight && distance >= SILENT_TALK_EARSHOT;
+        const companions = inParty && speaker.isPartyMember();
+        if(!companions && !listenerHearsSpeaker(listener, speaker, needsSight)) return;
+      }else if(isCreature(listener) && distance > listener.getPerceptionRangeSecondary()){
+        return;
       }
-      const d2 = this.host.position.distanceToSquared(creature.position);
-      if(d2 > rangeSquared) return;
-      // : creature→creature needs HEARD visibility bit. Party path skips
-      // (forces mutual party perception).
-      const needsSight = plan.needsSight && d2 >= SILENT_TALK_EARSHOT * SILENT_TALK_EARSHOT;
-      if(requireHeardPerception && !listenerHearsSpeaker(creature, this.host, needsSight)) return;
-      creature.heardStrings.push({
-        speaker: this.host,
-        string: spoken,
-        volume: talkVolume
-      });
+      // Keep the original case: what a pattern captures is cut from this text.
+      listener.heardStrings.push({ speaker, string: str, volume });
     };
 
     if(plan.notifyParty){
-      const party = this.runtime.getParty?.() ?? [];
-      for(let i = 0, len = party.length; i < len; i++){
-        pushHeard(party[i], false);
-      }
+      for(const member of this.runtime.getParty?.() ?? []) tell(member, true);
     }
-
-    if(plan.notifyCreatures){
-      const creatures = this.host.area?.creatures;
-      if(creatures){
-        for(let i = 0, len = creatures.length; i < len; i++){
-          pushHeard(creatures[i], true);
-        }
-      }
+    if(plan.notifyArea && speaker.area){
+      const { creatures = [], placeables = [], doors = [] } = speaker.area;
+      for(const creature of creatures) tell(creature, false);
+      for(const placeable of placeables) tell(placeable, false);
+      for(const door of doors) tell(door, false);
     }
   }
 

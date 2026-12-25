@@ -1,3 +1,4 @@
+import { matchNextHeardString } from "@engine/combat/speakStringBroadcast";
 import type { AreaRoom } from "@engine/module/area/AreaRoom";
 import { GpuOdysseyModel } from "@engine/render/gpu/GpuOdysseyModel";
 import { AudioEmitter } from "@engine/audio/AudioEmitter";
@@ -367,6 +368,7 @@ export class Placeable extends GameObject {
 
     super.update(delta);
     if(this.destroyed) return;
+    matchNextHeardString(this);
 
     if(this.collisionManager.walkmesh){
       if(this.walkmeshMatrixDirty || (!this.isStatic() && this.movedSinceWalkmeshSync())){
