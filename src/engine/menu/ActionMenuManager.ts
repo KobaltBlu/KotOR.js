@@ -1186,8 +1186,8 @@ export class ActionMenuManager {
       return;
     }
 
-    // : ActionManager(1) only when combat state is off.
-    if(!pc.combatData?.combatState){
+    // Picking a lock interrupts a fight; attacks, powers and items join the running round.
+    if(!pc.combatData?.combatState || menuItem.action?.type === ActionType.ActionUnlockObject){
       pc.clearAllActions(true);
     }
 

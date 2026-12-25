@@ -387,7 +387,7 @@ export class MenuPartySelection extends GameMenu {
       return;
     }
 
-    this.LBL_NPC_NAME.setText(creature.getName());
+    this.LBL_NPC_NAME.setText(creature.getFullName());
     // "Level", the total level, then the newest class.
     const lastClass = creature.getMainClass();
     const className = lastClass ? lastClass.getName() : '';

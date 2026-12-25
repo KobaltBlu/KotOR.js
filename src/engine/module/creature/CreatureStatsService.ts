@@ -48,6 +48,7 @@ import { isCreature } from '@engine/module/guards/isCreature';
 import { isDoor } from '@engine/module/guards/isDoor';
 import { isPlaceable } from '@engine/module/guards/isPlaceable';
 import type { GameObject as GameObjectType } from '@engine/module/game-object/GameObject';
+import { armourDexLimit } from '@engine/items/armourDexLimit';
 import {
   getDefaultRuntimeContext,
   type GameObjectRuntimeContext,
@@ -61,6 +62,8 @@ const FORM_FORCE_FOCUS = 265;
 const FORM_FORCE_AFFINITY = 267;
 /** Slowest recovery either game works with, per second. */
 const MIN_REGEN_RATE = 0.0001;
+
+const readName = (name: unknown): string => (name instanceof CExoLocString ? name.getValue() : (name as string)) || '';
 
 export class CreatureStatsService {
   constructor(
@@ -500,8 +503,8 @@ export class CreatureStatsService {
       dexBonus = Math.min(dexBonus, 0);
     }
     if(armor){
-      const maxDex = armor.baseItem?.dexBonus;
-      if(typeof maxDex == 'number' && maxDex >= 0){
+      const maxDex = armourDexLimit(armor);
+      if(maxDex !== undefined){
         dexBonus = Math.min(dexBonus, maxDex);
       }
     }
@@ -876,8 +879,14 @@ export class CreatureStatsService {
     return this.host.getWalkRateId() | 0;
   }
 
+  /** The name shown on screen: the full name in K1, the first name alone in TSL. */
   getName(){
-    return this.host.firstName instanceof CExoLocString ? this.host.firstName.getValue() : (this.host.firstName || '');
+    return GameState.GameKey === GameEngineType.TSL ? readName(this.host.firstName) : this.getFullName();
+  }
+
+  /** First and last name, or whichever one is set. Scripts get this one in both games. */
+  getFullName(){
+    return [readName(this.host.firstName), readName(this.host.lastName)].filter((part) => part.length).join(' ');
   }
 
   getAppearance(): SWCreatureAppearance | undefined {

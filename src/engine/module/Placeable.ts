@@ -614,9 +614,6 @@ export class Placeable extends GameObject {
     if(this.isCorpse && !this.inventory.length){
       this.useable = false;
     }
-    if(this.dieWhenEmpty && !this.inventory.length){
-      this.destroy();
-    }
   }
 
   getModel(){
@@ -772,7 +769,17 @@ export class Placeable extends GameObject {
   }
 
   close(object: GameObject){
+    if(this.destroyed) return;
     this.lastObjectClosed = object;
+    // One that goes away when empty does so on closing, however it was closed;
+    // its OnClosed script still runs first.
+    if(this.dieWhenEmpty && this.hasInventory && this.isOpen() && !this.inventory.length){
+      this.useable = false;
+      this.triggerEvent(ModulePlaceableEvent.CLOSE_START);
+      this.triggerEvent(ModulePlaceableEvent.CLOSE_END);
+      this.destroy();
+      return;
+    }
     if(this.isOpen() && this.state == ModulePlaceableState.OPEN){
       this.setAnimationState(ModulePlaceableAnimState.OPEN_CLOSE);
       this.triggerEvent(ModulePlaceableEvent.CLOSE_START);

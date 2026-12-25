@@ -10,6 +10,7 @@ import { Box3 } from "@math";
 import { OdysseyModel } from "@engine/odyssey";
 import { GameEffectType } from "@core/enums/effects/GameEffectType";
 import { getEffectBonusSum, getSavingThrowEffectBonus } from "@engine/effects/effectBonuses";
+import { armourDexLimit } from "@engine/items/armourDexLimit";
 import {
   CHARACTER_EFFECT_ICON_SLOTS,
   formatCharacterModifier,
@@ -335,8 +336,7 @@ export class MenuCharacter extends GameMenu {
 
   /** The most DEX bonus the worn armour allows, if it limits it. */
   protected armourDexCap(character: Creature): number | undefined {
-    const maxDex = character.equipment?.ARMOR?.baseItem?.dexBonus;
-    return typeof maxDex === 'number' && maxDex >= 0 ? maxDex : undefined;
+    return armourDexLimit(character.equipment?.ARMOR);
   }
 
   /**

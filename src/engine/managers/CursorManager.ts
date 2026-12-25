@@ -227,9 +227,9 @@ export class CursorManager {
 	/**
 	 * Hostile for reticle fill.
 	 * Creatures: live hostile only (dead → friendly loot).
-	 * Placeables: locked + useable + non-plot (dual-flag bash path).
-	 * Doors: UpdateStickyTarget dual-flag — object-update 0x10 bits
-	 * is_hostile (rep < 90 + faction≠) AND hasTrap (trap visible). Locked/Plot unused.
+	 * Doors and placeables: a trap the viewer can see, set by someone who is not
+	 * friendly. Locks and plot flags play no part.
+	 * Placeables whose appearance is marked hostile also count while they dislike the viewer.
 	 */
 	static isReticleHostile(object: GameObject | undefined, observer?: GameObject): boolean {
 		if(!object) return false;
@@ -244,21 +244,12 @@ export class CursorManager {
 
 		if(isPlaceable(object)){
 			const plc = object as Placeable;
-			if(!plc.isUseable()) return false;
-			if(plc.plot || plc.isBodyBag || plc.isCorpse) return false;
-			return !!plc.locked;
+			if(CursorManager.hasVisibleHostileTrap(plc, viewer)) return true;
+			return !!plc.placeableAppearance?.hostile && GameState.FactionManager.GetReputation(plc, viewer) < 11;
 		}
 
 		if(isDoor(object)){
-			const door = object as Door;
-			if(!door.trapFlag) return false;
-			// Trap visible: global latch or DetectedBy list (WriteGameObjUpdate hasTrap bit)
-			if(!door.trapDetected && !door.isTrapDetectedBy(viewer)) return false;
-			const rep = GameState.FactionManager.GetReputation(door, viewer);
-			if(rep >= 90) return false;
-			const doorFac = door.faction?.id ?? door.factionId ?? 0;
-			const viewFac = viewer.faction?.id ?? (viewer as Creature).factionId ?? 0;
-			return doorFac !== viewFac;
+			return CursorManager.hasVisibleHostileTrap(object as Door, viewer);
 		}
 
 		if(isTrigger(object)){
@@ -266,6 +257,16 @@ export class CursorManager {
 		}
 
 		return false;
+	}
+
+	/** A trap the viewer can see, on an object that is neither friendly nor of the viewer's faction. */
+	private static hasVisibleHostileTrap(object: Door | Placeable, viewer: GameObject): boolean {
+		if(!object.trapFlag) return false;
+		if(!object.trapDetected && !object.isTrapDetectedBy(viewer as Creature)) return false;
+		if(GameState.FactionManager.GetReputation(object, viewer) >= 90) return false;
+		const objectFaction = object.faction?.id ?? object.factionId ?? 0;
+		const viewerFaction = viewer.faction?.id ?? (viewer as Creature).factionId ?? 0;
+		return objectFaction !== viewerFaction;
 	}
 
 	/** Hover reticle (UpdateStickyTarget): friendlyreticle / hostilereticle */

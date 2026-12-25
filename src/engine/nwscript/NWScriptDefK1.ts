@@ -3901,7 +3901,9 @@ NWScriptDefK1.Actions = {
     type: NWScriptDataType.STRING,
     args: [NWScriptDataType.OBJECT],
     action: function(this: NWScriptInstance, args: [GameObject]){
-      if(isGameObject(args[0])){
+      if(isCreature(args[0])){
+        return args[0].getFullName();
+      }else if(isGameObject(args[0])){
         return args[0].getName();
       }else{
         return '';
