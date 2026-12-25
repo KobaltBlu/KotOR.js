@@ -1,4 +1,4 @@
-// MDL linked-trail and lightning ribbons: one instance per segment between
+// MDL lightning: one instance per segment between
 // neighbouring samples, a unit quad (corners in [-0.5, 0.5]) whose lower
 // edge sits on sample i and upper edge on sample i + 1. A segment leaving
 // the last sample of a strip collapses outside the clip volume.
@@ -17,28 +17,13 @@
 @group(0) @binding(0) var<uniform> frame: FrameUniforms;
 #include <odyssey_soft_particles>
 #include <fog>
+#include <odyssey_particle_records>
 
 struct InstanceParams {
   objectIndex: u32,
   count: u32,
   pad0: u32,
   pad1: u32,
-};
-
-// Same header as odysseyParticle.wgsl.
-struct EmitterParams {
-  colorStart: vec4<f32>,
-  colorMid: vec4<f32>,
-  colorEnd: vec4<f32>,
-  opacity: vec4<f32>,
-  sizes: vec4<f32>,
-  sizesY: vec4<f32>,
-  percents: vec4<f32>,
-  grid: vec4<f32>,
-  axisX: vec4<f32>,
-  axisY: vec4<f32>,
-  axisZ: vec4<f32>,
-  tint: vec4<f32>,
 };
 
 struct Sample {
@@ -81,19 +66,6 @@ fn to_byte(v: f32) -> f32 {
   return round(clamp(v, 0.0, 1.0) * 255.0) / 255.0;
 }
 
-fn over_life(t: f32, keys: vec3<f32>, percents: vec3<f32>) -> f32 {
-  let u = clamp(t, 0.0, 1.0);
-  if (percents.x >= 254.5) { return mix(keys.x, keys.z, u); }
-  if (u >= percents.z) { return keys.z; }
-  if (u < percents.y) {
-    if (u < percents.x) { return keys.x; }
-    let d = percents.y - percents.x;
-    return mix(keys.x, keys.y, select(1.0, clamp((u - percents.x) / d, 0.0, 1.0), d > 1e-6));
-  }
-  let d = percents.z - percents.y;
-  return mix(keys.y, keys.z, select(1.0, clamp((u - percents.y) / d, 0.0, 1.0), d > 1e-6));
-}
-
 @vertex
 fn vs_main(input: VertexInput) -> VertexOutput {
   let e = buffer.emitter;
@@ -125,8 +97,8 @@ fn vs_main(input: VertexInput) -> VertexOutput {
   let percents = e.percents.xyz;
   let life = s.center.w;
   let scale = s.extra.x;
-  let size = over_life(life, e.sizes.xyz, percents);
-  let sizeY = select(size, over_life(life, e.sizesY.xyz, percents), e.sizes.w > 0.5);
+  let size = over_life(life, 1.0, e.sizes.xyz, percents);
+  let sizeY = select(size, over_life(life, 1.0, e.sizesY.xyz, percents), e.sizes.w > 0.5);
   let toCam = normalize(frame.cameraPosition.xyz - center);
   var side = cross(tangent, toCam);
   if (length(side) < 1e-6) {
@@ -137,13 +109,12 @@ fn vs_main(input: VertexInput) -> VertexOutput {
   out.position = frame.viewProjection * vec4<f32>(world, 1.0);
   out.distance = distance(world, frame.cameraPosition.xyz);
 
-  let alpha = clamp(over_life(life, e.opacity.xyz, percents), 0.0, 1.0) * e.colorStart.w;
+  let alpha = clamp(over_life(life, 1.0, e.opacity.xyz, percents), 0.0, 1.0) * e.colorStart.w;
   let rgb = vec3<f32>(
-    over_life(life, vec3<f32>(e.colorStart.x, e.colorMid.x, e.colorEnd.x), percents),
-    over_life(life, vec3<f32>(e.colorStart.y, e.colorMid.y, e.colorEnd.y), percents),
-    over_life(life, vec3<f32>(e.colorStart.z, e.colorMid.z, e.colorEnd.z), percents));
-  let tint = select(vec3<f32>(1.0), e.tint.rgb, e.axisZ.w > 0.5);
-  out.color = vec4<f32>(vec3<f32>(to_byte(rgb.r), to_byte(rgb.g), to_byte(rgb.b)) * tint, to_byte(alpha));
+    over_life(life, 1.0, vec3<f32>(e.colorStart.x, e.colorMid.x, e.colorEnd.x), percents),
+    over_life(life, 1.0, vec3<f32>(e.colorStart.y, e.colorMid.y, e.colorEnd.y), percents),
+    over_life(life, 1.0, vec3<f32>(e.colorStart.z, e.colorMid.z, e.colorEnd.z), percents));
+  out.color = vec4<f32>(to_byte(rgb.r), to_byte(rgb.g), to_byte(rgb.b), to_byte(alpha));
   out.uv = vec2<f32>(input.uv.x, 1.0 - s.extra.z);
   out.alphaTest = e.colorEnd.w;
   out.softness = e.tint.w;

@@ -2,54 +2,28 @@ import { Color, Matrix4, Quaternion, Vector3 } from "@math";
 import { OdysseyModelControllerType } from "@core/enums/odyssey/OdysseyModelControllerType";
 import type { OdysseyModelNodeEmitter } from "@engine/odyssey/OdysseyModelNodeEmitter";
 import type { IAnimatedEmitter } from "@engine/odyssey/IAnimationTarget";
+import {
+  PARTICLE_AGE, PARTICLE_ALIVE, PARTICLE_FLOATS, PARTICLE_FRAME, PARTICLE_FRAME_CLOCK, PARTICLE_INHERIT, PARTICLE_NEWBORN,
+  PARTICLE_POSITION, PARTICLE_ROTATION, PARTICLE_SPIN, PARTICLE_STATE, PARTICLE_TAIL, PARTICLE_VELOCITY,
+  SIM_BOUNCE, SIM_FRAME_ANY, SIM_FRAME_RANDOM, SIM_INHERIT, SIM_INHERIT_LOCAL, SIM_INHERIT_PART, SIM_INHERIT_VEL, SIM_LOOP,
+  SIM_MOTION_BLUR, SIM_POINT_WIND, SIM_ROTATE_INHERIT, SIM_SINGLE, SIM_WEATHER,
+  moveParticles, roundEven, type EmitterMotionValues, type EmitterPull, type SegmentTrace,
+} from "@engine/odyssey/emitter/emitterMotion";
 
-/** Floats per particle record (see PARTICLE_* offsets). */
-export const PARTICLE_FLOATS = 16;
-/** Record layout: position xyz + age, velocity xyz + max age, tail xyz + frame, inherit velocity xyz + state. */
-export const PARTICLE_POSITION = 0;
-export const PARTICLE_AGE = 3;
-export const PARTICLE_VELOCITY = 4;
-export const PARTICLE_MAX_AGE = 7;
-export const PARTICLE_TAIL = 8;
-export const PARTICLE_FRAME = 11;
-export const PARTICLE_INHERIT = 12;
-export const PARTICLE_STATE = 15;
-
-/** Record state: free slot. */
-export const PARTICLE_DEAD = 0;
-export const PARTICLE_ALIVE = 1;
-/** Born this tick: alive, but not moved until the next tick. */
-export const PARTICLE_NEWBORN = 2;
+export * from "@engine/odyssey/emitter/emitterMotion";
 
 /** Simulation steps are clamped to this (a long frame never launches particles across the map). */
 export const EMITTER_MAX_DT = 0.1;
 /** Area wind blows along world (1, 1, 0) at windLevel × 0.01 per second. */
 export const EMITTER_WIND_DIRECTION = new Vector3(1, 1, 0);
+/** Steps, and seconds per step, an emitter runs before its scene is first drawn. */
+export const EMITTER_WARM_STEPS = 100;
+export const EMITTER_WARM_DELTA = 0.1;
 const EMITTER_FADE_HEIGHT = 5;
-const LINKED_MAX_SAMPLES = 512;
-
-/** Sim flags (bit set the GPU step reads). */
-export const SIM_INHERIT = 1;
-export const SIM_INHERIT_PART = 2;
-export const SIM_INHERIT_LOCAL = 4;
-export const SIM_INHERIT_VEL = 8;
-export const SIM_MOTION_BLUR = 16;
-export const SIM_SINGLE = 32;
-export const SIM_ROTATE_INHERIT = 64;
-/** Point-to-point: attracted towards the target, killed inside the threshold. */
-export const SIM_P2P_GRAVITY = 128;
-/** Point-to-point: pulled onto a cubic Bezier from the emitter to the target over lifeExp. */
-export const SIM_P2P_BEZIER = 256;
-/** Bounce off the area walkmesh (floors and walls); slow particles come to rest on it. */
-export const SIM_BOUNCE = 512;
-/** Weather: live particles wrap in X/Y around the camera (WEATHER_WRAP_HALF either side). */
-export const SIM_WEATHER = 1024;
-/** Wind-affected standard motion: pushed by the frame's point-source gusts. */
-export const SIM_POINT_WIND = 2048;
-/** Half extent of the weather wrap box around the camera. */
-export const WEATHER_WRAP_HALF = 5;
-/** Particle state set by the simulation: resting on the walkmesh (ages, no longer moves). */
-export const PARTICLE_RESTING = 3;
+/** Slots an emitter starts with at most; it grows past this when they are all taken. */
+const MAX_FIRST_CAPACITY = 8192;
+/** Emitter flag: each sheet step picks any frame. */
+const SHEET_ANY_FRAME = 0x1000;
 
 /** What a renderer needs from the scene to tick an emitter. */
 export interface EmitterEnvironment {
@@ -61,8 +35,12 @@ export interface EmitterEnvironment {
   pointWind?: boolean;
   /** World Z of the emitter's model root (tall-emitter fade). */
   rootZ?: number;
+  /** World matrix of the model the emitter belongs to; the emitter's own when missing. */
+  object?: Matrix4;
   /** The area walkmesh is on the GPU; bouncing emitters collide with it. */
   collision?: boolean;
+  /** Traces a step against that walkmesh for particles moved here. */
+  trace?: SegmentTrace;
 }
 
 const _pos = new Vector3();
@@ -73,14 +51,20 @@ const _a = new Vector3();
 const _b = new Vector3();
 const _c = new Vector3();
 const _d = new Vector3();
+const _objectPos = new Vector3();
+const _objectQ = new Quaternion();
+const _dir = new Quaternion();
+const _trailDir = new Vector3();
 
 /**
  * One MDL emitter's behaviour, renderer free: its parameters (driven by
  * animation controllers through IAnimatedEmitter), birth rules for the
  * fountain, explosion and single update modes, and the lifetime of every
- * particle slot. Particle motion is left to the renderer's simulation:
- * `tick` reports the records born this step (`writes`) and the emitter
- * pose change the simulation needs (`step`).
+ * particle slot. Standard motion is left to the renderer's simulation:
+ * `tick` reports the records born this step (`writeSlots`) and the emitter
+ * pose change the simulation needs (`step`). Point-to-point and linked
+ * emitters move their particles here instead (`selfMoved`): their records
+ * stay packed in birth order and every one is reported each tick.
  *
  * Lifetimes are tracked in float32 exactly as a float32 simulation ages
  * them, so a slot this class sees as free is free in the simulation too.
@@ -162,29 +146,35 @@ export class OdysseyParticleEmitter implements IAnimatedEmitter {
     blur: 0,
     /** Emitter-wide alpha (tall-emitter fade). */
     alpha: 1,
-    /** Point-to-point end point (targetSize jitter applied). */
-    p2pTarget: new Vector3(),
-    /** Bezier control points: emitter + its Z × bezier2, target + its Z × bezier3. */
-    p2pControl1: new Vector3(),
-    p2pControl2: new Vector3(),
-    /** Gravity kill radius, squared (0 = none). */
-    p2pThresholdSq: 0,
-    /** Seconds a Bezier particle takes to arrive. */
-    p2pTransit: 1,
+    /** Distance the emitter moved this step. */
+    partDelta: new Vector3(),
+    /** Distance and turn of the owning object this step. */
+    objectDelta: new Vector3(),
+    objectPosition: new Vector3(),
+    previousObjectPosition: new Vector3(),
+    objectDeltaRotation: new Quaternion(),
     /** Weather wrap centre (camera XY, SIM_WEATHER). */
     weatherCenter: new Vector3(),
   };
 
+  /** Particles move here, not in the renderer's simulation. */
+  readonly selfMoved: boolean;
+  private readonly unsizedChunk: boolean;
+  private readonly pull: EmitterPull = {
+    curved: false, target: new Vector3(), gravity: 0, drag: 0, threshold: 0, combineTime: 0, control1: new Vector3(), control2: new Vector3(),
+  };
+  private readonly motion: EmitterMotionValues = { life: -1, mass: 0, spin: 0, bounceCo: 0, restLift: 0, fps: 0, frameStart: 0, frameEnd: 0 };
+  /** Warming up: standard motion runs here too. */
+  private warming = false;
   private ages = new Float32Array(0);
-  private maxAges = new Float32Array(0);
   private alive = new Uint8Array(0);
-  private birthAccum = 0;
   private birthTimer = 0;
-  private trailAccum = 0;
-  private hasTrailPos = false;
-  private readonly trailPos = new Vector3();
+  /** Travel a trail emitter has not yet turned into particles. */
+  private readonly trailRest = new Vector3();
+  private readonly objectRotation = new Quaternion();
   private hasPose = false;
   private detonated = false;
+  private burstLastTick = false;
   /** A detonation's gust not yet handed to the area wind. */
   private pendingBlast: { radius: number; length: number } | null = null;
   protected disabled = false;
@@ -197,20 +187,22 @@ export class OdysseyParticleEmitter implements IAnimatedEmitter {
       const frame = controller.data?.[0];
       if (frame) this.applyController(controller.type, frame);
     });
-    if (!(this.sizes[0] > 0 || this.sizes[1] > 0 || this.sizes[2] > 0)) {
-      // Missing size keys would make every quad invisible; chunks draw their model as authored.
-      const chunk = (node.chunkResRef ?? '').trim();
-      if (chunk && chunk.toLowerCase() !== 'null') { this.sizes[0] = 1; this.sizes[1] = 1; this.sizes[2] = 1; }
-      else { this.sizes[0] = 0.04; this.sizes[1] = 0.04; this.sizes[2] = 0.02; }
-    }
-    this.birthTimer = this.birthRate > 0 ? 1 / this.birthRate : 1;
+    this.selfMoved = !!node.flags?.isP2P || node.renderMode === 'Linked';
+    // Quads of size 0 stay invisible; chunks without a size draw their model as authored.
+    this.unsizedChunk = this.hasChunk && !(this.sizes[0] > 0 || this.sizes[1] > 0 || this.sizes[2] > 0);
+    if (this.unsizedChunk) this.sizes.fill(1);
     this.ensureCapacity(this.requiredCapacity());
   }
 
-  /** Emitter kinds this class simulates (not linked trails or lightning: see OdysseyRibbonEmitter). */
+  /** Emitter kinds this class simulates (not lightning: see OdysseyRibbonEmitter). */
   static supports(node: OdysseyModelNodeEmitter): boolean {
-    if (node.renderMode === 'Linked' || node.updateMode === 'Lightning') return false;
-    return true;
+    return node.updateMode !== 'Lightning';
+  }
+
+  /** Particles draw a model instead of a quad. */
+  get hasChunk(): boolean {
+    const chunk = (this.node.chunkResRef ?? '').trim();
+    return !!chunk && chunk.toLowerCase() !== 'null';
   }
 
   /** Point-to-point emitters draw nothing until they have a target. */
@@ -226,14 +218,9 @@ export class OdysseyParticleEmitter implements IAnimatedEmitter {
     // Parameters are read fresh every tick.
   }
 
-  /** Explosion emitters fire their burst on the next tick; restarts trails. */
+  /** Explosion emitters fire their burst on the next tick. */
   detonate(): void {
     this.detonated = true;
-    const { blastRadius, blastLength } = this.node;
-    if (blastRadius > 0 && blastLength > 0) this.pendingBlast = { radius: blastRadius, length: blastLength };
-    this.birthAccum = 0;
-    this.hasTrailPos = false;
-    this.trailAccum = 0;
   }
 
   /**
@@ -250,7 +237,6 @@ export class OdysseyParticleEmitter implements IAnimatedEmitter {
   disable(): void {
     this.disabled = true;
     this.birthRate = 0;
-    this.birthAccum = 0;
   }
 
   /**
@@ -262,26 +248,18 @@ export class OdysseyParticleEmitter implements IAnimatedEmitter {
     const dt = Math.fround(Math.min(delta > 0 ? delta : 1 / 30, EMITTER_MAX_DT));
     const step = this.step;
     this.writeSlots.length = 0;
-    matrixWorld.decompose(_pos, _q, _scale);
-    if (this.hasPose) {
-      step.previousPosition.copy(step.position);
-      step.deltaRotation.copy(step.rotation).invert().premultiply(_q);
-    } else {
-      step.previousPosition.copy(_pos);
-      step.deltaRotation.identity();
-    }
-    step.position.copy(_pos);
-    step.rotation.copy(_q);
     step.delta = dt;
     const flags = this.node.flags ?? ({} as OdysseyModelNodeEmitter['flags']);
+    this.trackPose(matrixWorld, env.object ?? matrixWorld);
     let simFlags = 0;
     if (this.hasPose) {
       if (flags.canInherit) {
         simFlags |= SIM_INHERIT;
         if (Math.abs(1 - Math.abs(step.deltaRotation.w)) > 1e-6) simFlags |= SIM_ROTATE_INHERIT;
+      } else if (flags.canInheritLocal) {
+        simFlags |= SIM_INHERIT_LOCAL;
       }
       if (flags.canInheritPart) simFlags |= SIM_INHERIT_PART;
-      if (flags.canInheritLocal && !flags.canInherit) simFlags |= SIM_INHERIT_LOCAL;
     }
     if (flags.canInheritVelocity) simFlags |= SIM_INHERIT_VEL;
     if (this.renderMode === 'Motion_Blur' && this.blurLength > 0) {
@@ -292,70 +270,165 @@ export class OdysseyParticleEmitter implements IAnimatedEmitter {
     }
     const single = this.updateMode === 'Single';
     if (single) simFlags |= SIM_SINGLE;
-    simFlags |= this.stepP2P();
-    // Only the standard motion collides; point-to-point particles never bounce.
-    if (flags.canBounce && env.collision && !(simFlags & (SIM_P2P_GRAVITY | SIM_P2P_BEZIER))) simFlags |= SIM_BOUNCE;
-    if (this.weather && env.cameraPosition && !(simFlags & (SIM_P2P_GRAVITY | SIM_P2P_BEZIER))) {
+    if (this.node.loop) simFlags |= SIM_LOOP;
+    if (flags.isRandom) simFlags |= SIM_FRAME_RANDOM;
+    if (this.node.nFlags & SHEET_ANY_FRAME) simFlags |= SIM_FRAME_ANY;
+    if (flags.canBounce && env.collision) simFlags |= SIM_BOUNCE;
+    if (this.weather && env.cameraPosition && !flags.isP2P) {
       simFlags |= SIM_WEATHER;
       step.weatherCenter.copy(env.cameraPosition);
     }
-    if (flags.affectedByWind && env.pointWind && !(simFlags & (SIM_P2P_GRAVITY | SIM_P2P_BEZIER))) simFlags |= SIM_POINT_WIND;
+    if (flags.affectedByWind && env.pointWind) simFlags |= SIM_POINT_WIND;
     step.flags = simFlags;
     const wind = flags.affectedByWind ? (env.windLevel ?? 0) * 0.01 : 0;
     step.wind.copy(EMITTER_WIND_DIRECTION).multiplyScalar(wind > 1e-6 ? wind * dt : 0);
     step.alpha = this.fadeAlpha(env.rootZ);
 
     this.ensureCapacity(this.requiredCapacity());
-    this.age(dt, single);
+    if (this.selfMoved || this.warming) this.moveHere(dt, single, env);
+    else this.age(dt, single);
 
-    this.birthTimer = Math.max(0, this.birthTimer - dt);
     if (single) this.birthSingle(dt, env);
     else this.birth(dt, env);
-    if (this.birthTimer <= 0) this.birthTimer = this.birthRate > 0 ? 1 / this.birthRate : 1;
-    this.detonated = false;
+    if (this.selfMoved) this.reportAll();
     this.hasPose = true;
   }
 
-  /** Point-to-point motion for this step (none without a target). */
-  private stepP2P(): number {
-    const target = this.target;
-    if (!this.node.flags?.isP2P || !target) return 0;
+  /**
+   * Run the emitter for the ten seconds that pass before its scene is first
+   * drawn, so smoke and flames are already full in the first picture. Every
+   * live record is then reported in `writeSlots`, ready to be simulated.
+   */
+  warmUp(matrixWorld: Matrix4, env: EmitterEnvironment = {}): void {
+    this.warming = true;
+    for (let i = 0; i < EMITTER_WARM_STEPS; i++) {
+      this.tick(EMITTER_WARM_DELTA, matrixWorld, env);
+      this.step.previousPosition.copy(this.step.position);
+    }
+    this.warming = false;
+    this.takeBlast();
+    for (let i = 0; i < this.liveCount; i++) {
+      const state = i * PARTICLE_FLOATS + PARTICLE_STATE;
+      if (this.writeData[state] === PARTICLE_NEWBORN) this.writeData[state] = PARTICLE_ALIVE;
+    }
+    this.reportAll();
+  }
+
+  /** The emitter's and its object's movement since the last tick. */
+  private trackPose(matrixWorld: Matrix4, object: Matrix4): void {
     const step = this.step;
-    target.decompose(step.p2pTarget, _qa, _scale);
-    if (!this.node.flags.isP2PSel) {
-      step.p2pThresholdSq = this.threshold > 0 ? this.threshold * this.threshold : 0;
-      return SIM_P2P_GRAVITY;
+    matrixWorld.decompose(_pos, _q, _scale);
+    object.decompose(_objectPos, _objectQ, _scale);
+    if (this.hasPose) {
+      step.previousPosition.copy(step.position);
+      step.deltaRotation.copy(step.rotation).invert().premultiply(_q);
+      step.previousObjectPosition.copy(step.objectPosition);
+      step.objectDeltaRotation.copy(this.objectRotation).invert().premultiply(_objectQ);
+    } else {
+      step.previousPosition.copy(_pos);
+      step.deltaRotation.identity();
+      step.previousObjectPosition.copy(_objectPos);
+      step.objectDeltaRotation.identity();
     }
-    if (this.targetSize > 0) {
-      const j = this.targetSize;
-      step.p2pTarget.x += (this.random() - 0.5) * j;
-      step.p2pTarget.y += (this.random() - 0.5) * j;
-      step.p2pTarget.z += (this.random() - 0.5) * j;
+    step.position.copy(_pos);
+    step.rotation.copy(_q);
+    step.objectPosition.copy(_objectPos);
+    this.objectRotation.copy(_objectQ);
+    step.partDelta.subVectors(_pos, step.previousPosition);
+    step.objectDelta.subVectors(_objectPos, step.previousObjectPosition);
+    // Emitters tied to their object only count movement of their own.
+    if (this.node.flags?.canInheritLocal) step.previousPosition.add(step.objectDelta);
+  }
+
+  /** Point-to-point motion for this step (none without a target). */
+  private aimPull(): EmitterPull | null {
+    const target = this.target;
+    if (!target) return null;
+    const { pull, step } = this;
+    target.decompose(pull.target, _qa, _scale);
+    const jitter = Math.trunc(this.targetSize * 50);
+    if (jitter > 0) {
+      pull.target.x += this.signedCents(jitter);
+      pull.target.y += this.signedCents(jitter);
+      pull.target.z += this.signedCents(jitter);
     }
-    step.p2pControl1.set(0, 0, 1).applyQuaternion(step.rotation).multiplyScalar(this.p2pBezier2 || 0).add(step.position);
-    step.p2pControl2.set(0, 0, 1).applyQuaternion(_qa).multiplyScalar(this.p2pBezier3 || 0).add(step.p2pTarget);
-    step.p2pTransit = this.lifeExp > 0 ? this.lifeExp : (this.combineTime > 0 ? this.combineTime : 1);
-    return SIM_P2P_BEZIER;
+    pull.curved = !!this.node.flags?.isP2PSel;
+    pull.gravity = this.gravity;
+    pull.drag = this.drag;
+    pull.threshold = this.threshold;
+    pull.combineTime = this.combineTime;
+    pull.control1.set(0, 0, 1).applyQuaternion(step.rotation).multiplyScalar(this.p2pBezier2 || 0).add(step.position);
+    pull.control2.set(0, 0, 1).applyQuaternion(_qa).multiplyScalar(this.p2pBezier3 || 0).add(pull.target);
+    return pull;
+  }
+
+  private signedCents(range: number): number {
+    const j = Math.floor(this.random() * range);
+    return (this.random() < 0.5 ? -j : j) * 0.01;
+  }
+
+  /** The emitter's present values for the motion step. */
+  motionValues(): EmitterMotionValues {
+    const m = this.motion;
+    m.life = this.lifeExp;
+    m.mass = this.mass;
+    m.spin = this.angle;
+    m.bounceCo = this.bounceCo;
+    m.restLift = this.hasChunk && !this.unsizedChunk ? this.sizes[0] : 0;
+    m.fps = this.fps;
+    m.frameStart = this.frameStart;
+    m.frameEnd = this.frameEnd;
+    return m;
+  }
+
+  /** Age and move the packed records, dropping those past their life. */
+  private moveHere(dt: number, single: boolean, env: EmitterEnvironment): void {
+    const d = this.writeData;
+    const life = Math.fround(this.lifeExp);
+    let live = 0;
+    for (let i = 0; i < this.liveCount; i++) {
+      const from = i * PARTICLE_FLOATS;
+      const age = this.agedBy(d[from + PARTICLE_AGE], dt, life, single);
+      if (age === null) continue;
+      const to = live * PARTICLE_FLOATS;
+      if (to !== from) d.copyWithin(to, from, from + PARTICLE_FLOATS);
+      d[to + PARTICLE_AGE] = age;
+      if (d[to + PARTICLE_STATE] === PARTICLE_NEWBORN) d[to + PARTICLE_STATE] = PARTICLE_ALIVE;
+      this.ages[live] = age;
+      live++;
+    }
+    this.alive.fill(0, live, this.liveCount);
+    this.liveCount = live;
+    this.highWater = live;
+    const p2p = !!this.node.flags?.isP2P;
+    const pull = p2p ? this.aimPull() : null;
+    // A point-to-point emitter with nothing to aim at leaves its particles where they are.
+    if (p2p && !pull) return;
+    moveParticles(d, live, this.step, this.motionValues(), pull, env.trace ?? null, this.random);
+  }
+
+  /** A particle's age after `dt`, or null at the end of its life (the emitter's present life). */
+  private agedBy(age: number, dt: number, life: number, single: boolean): number | null {
+    if (single) {
+      const next = Math.fround(age + dt);
+      return life > 0 && next > life && this.node.loop ? 0 : next;
+    }
+    if (life >= 0 && age >= life) return null;
+    return Math.max(0, Math.fround(age + dt));
   }
 
   /** Same rules as the simulation's ageing, in float32. */
   private age(dt: number, single: boolean): void {
+    const life = Math.fround(this.lifeExp);
     let high = 0;
     let live = 0;
-    for (let i = 0; i < this.capacity; i++) {
+    for (let i = 0; i < this.highWater; i++) {
       if (!this.alive[i]) continue;
-      const maxAge = this.maxAges[i];
-      let age = this.ages[i];
-      if (single) {
-        age = Math.fround(age + dt);
-        if (maxAge > 0 && age > maxAge) age = 0;
-      } else if (maxAge >= 0 && age >= maxAge) {
+      const age = this.agedBy(this.ages[i], dt, life, single);
+      if (age === null) {
         this.alive[i] = 0;
         this.ages[i] = 0;
         continue;
-      } else {
-        age = Math.fround(age + dt);
-        if (maxAge > 0 && age > maxAge) age = maxAge;
       }
       this.ages[i] = age;
       live++;
@@ -365,89 +438,110 @@ export class OdysseyParticleEmitter implements IAnimatedEmitter {
     this.highWater = high;
   }
 
+  /** Report every packed record. */
+  private reportAll(): void {
+    this.writeSlots.length = this.liveCount;
+    for (let i = 0; i < this.liveCount; i++) this.writeSlots[i] = i;
+  }
+
   private birth(dt: number, env: EmitterEnvironment): void {
-    let quota = 0;
     if (this.updateMode === 'Explosion') {
-      quota = this.detonated ? Math.floor(this.birthRate) || 0 : 0;
-    } else if (this.node.spaceType === 1) {
-      quota = this.trailQuota();
-    } else {
-      quota = this.fountainQuota(dt);
+      this.birthBurst(dt, env);
+      return;
     }
-    if (this.disabled || quota <= 0) return;
-    for (let i = 0; i < this.capacity && quota > 0; i++) {
-      if (this.alive[i]) continue;
-      this.spawn(i, dt, env);
-      quota--;
+    if (this.disabled || Math.trunc(this.birthRate) <= 0) return;
+    if (this.node.spaceType === 1) {
+      this.birthTrail(dt, env);
+      return;
     }
-    // The simulation kills gravity point-to-point particles at the target
-    // without telling us; when they live forever, recycle the oldest slots.
-    if (quota > 0 && this.lifeExp < 0 && (this.step.flags & SIM_P2P_GRAVITY)) {
-      while (quota-- > 0) {
-        let oldest = -1;
-        for (let i = 0; i < this.capacity; i++) {
-          if (this.alive[i] && this.ages[i] > 0 && (oldest < 0 || this.ages[i] > this.ages[oldest])) oldest = i;
-        }
-        if (oldest < 0) break;
-        this.liveCount--;
-        this.spawn(oldest, dt, env);
-      }
+    let quota = this.fountainQuota(dt);
+    for (let slot = 0; quota > 0; slot++, quota--) {
+      slot = this.freeSlot(slot);
+      this.spawn(slot, dt, env);
+    }
+  }
+
+  /** The first free slot from `from` on, growing the store when every one is taken. */
+  private freeSlot(from: number): number {
+    let slot = from;
+    while (slot < this.capacity && this.alive[slot]) slot++;
+    if (slot >= this.capacity) this.ensureCapacity(Math.max(this.capacity * 2, slot + 1));
+    return slot;
+  }
+
+  /** The whole birth rate at once; a detonation right after another one adds nothing. */
+  private birthBurst(dt: number, env: EmitterEnvironment): void {
+    const fires = this.detonated && !this.burstLastTick;
+    this.burstLastTick = this.detonated;
+    this.detonated = false;
+    const count = Math.trunc(this.birthRate);
+    if (!fires || this.disabled || count <= 0) return;
+    const { blastRadius, blastLength } = this.node;
+    if (blastRadius > 0 && blastLength > 0) this.pendingBlast = { radius: blastRadius, length: blastLength };
+    for (let i = 0, slot = 0; i < count; i++, slot++) {
+      slot = this.freeSlot(slot);
+      this.spawn(slot, dt, env);
     }
   }
 
   /** One particle, re-born when it is missing; none while birthRate is 0. */
   private birthSingle(dt: number, env: EmitterEnvironment): void {
-    if (Math.floor(this.birthRate) === 0) {
-      for (let i = 0; i < this.capacity; i++) {
-        if (!this.alive[i]) continue;
-        this.alive[i] = 0;
-        this.ages[i] = 0;
-        this.writeDead(i);
-      }
+    if (Math.trunc(this.birthRate) === 0) {
+      const live = this.liveCount;
+      this.alive.fill(0);
+      this.ages.fill(0);
       this.liveCount = 0;
       this.highWater = 0;
+      if (live > 0 && !this.selfMoved && !this.warming) this.writeDead(0);
       return;
     }
     if (this.liveCount === 0) this.spawn(0, dt, env);
   }
 
-  /** Fountain births: after each 1/birthRate seconds, a jittered batch. */
+  /** Fountain births: after each 1/birthRate seconds, a batch that may come out empty. */
   private fountainQuota(dt: number): number {
-    if (this.birthRate <= 0) { this.birthAccum = 0; return 0; }
-    this.birthAccum += dt;
-    if (this.birthAccum < 1 / this.birthRate) return 0;
     let rate = this.birthRate;
-    const jitterRange = Math.floor(Math.abs(this.birthRateRandom) + 1e-6);
-    if (jitterRange > 0) {
-      const jitter = Math.floor(this.random() * jitterRange);
-      rate = this.random() < 0.5 ? rate - jitter : rate + jitter;
-      if (rate < 0) rate = 0;
+    this.birthTimer += dt;
+    if (this.birthTimer < 1 / rate) return 0;
+    const spread = roundEven(this.birthRateRandom);
+    if (spread > 0) {
+      const jitter = Math.floor(this.random() * spread);
+      rate = Math.max(0, this.random() < 0.5 ? rate - jitter : rate + jitter);
     }
-    if (rate <= 0) { this.birthAccum = 0; return 0; }
-    let count = Math.floor(rate * this.birthAccum) % (Math.floor(rate) + 1);
-    if (count < 1) count = 1;
-    this.birthAccum = 0;
+    const count = Math.trunc(rate * this.birthTimer) % (Math.trunc(rate) + 1);
+    this.birthTimer = 0;
     return count;
   }
 
-  /** Trail births: birthRate particles per world unit the emitter travels. */
-  private trailQuota(): number {
-    const pos = this.step.position;
-    let count = 0;
-    if (this.hasTrailPos) {
-      this.trailAccum += pos.distanceTo(this.trailPos);
-      const rate = this.birthRate;
-      count = rate > 0 ? Math.floor(this.trailAccum * rate) : 0;
-      if (count > 0) this.trailAccum -= count / rate;
+  /**
+   * Trail births: birthRate particles per world unit the emitter travels.
+   * Without a birth area they are laid out evenly along the way travelled.
+   */
+  private birthTrail(dt: number, env: EmitterEnvironment): void {
+    const step = this.step;
+    const travel = this.trailRest.add(step.position).sub(step.previousPosition);
+    const distance = travel.length();
+    const count = Math.min(MAX_FIRST_CAPACITY, Math.trunc(distance * this.birthRate));
+    if (count <= 0) return;
+    const dir = _trailDir.copy(travel).multiplyScalar(1 / distance);
+    const spacing = 1 / this.birthRate;
+    const spaced = this.size.x === 0 && this.size.y === 0;
+    for (let i = 0, slot = 0; i < count; i++, slot++) {
+      slot = this.freeSlot(slot);
+      const record = this.spawn(slot, dt, env);
+      if (!spaced) continue;
+      // A lone particle marks where the travel began.
+      const along = this.liveCount < 2 ? 0 : (i + 1) * spacing;
+      const d = this.writeData;
+      d[record] = step.position.x + dir.x * (along - distance);
+      d[record + 1] = step.position.y + dir.y * (along - distance);
+      d[record + 2] = step.position.z + dir.z * (along - distance);
     }
-    this.trailPos.copy(pos);
-    this.hasTrailPos = true;
-    if (count === 0 && this.birthRate > 0 && this.birthTimer <= 0) count = 1;
-    return count;
+    travel.addScaledVector(dir, -count * spacing);
   }
 
   /** Initialise a particle: random spot on the birth plane, spread direction, speed along it. */
-  private spawn(slot: number, dt: number, env: EmitterEnvironment): void {
+  private spawn(slot: number, dt: number, env: EmitterEnvironment): number {
     const step = this.step;
     // Birth position: emitter origin plus a random offset on its local X/Y.
     const ox = this.random() * this.size.x - this.size.x * 0.5;
@@ -456,7 +550,7 @@ export class OdysseyParticleEmitter implements IAnimatedEmitter {
       .add(_b.set(0, 1, 0).applyQuaternion(step.rotation).multiplyScalar(oy))
       .add(step.position);
     // Direction: tilt about the emitter's X by up to spread/2, then twist about its Z.
-    const dir = _qa.copy(step.rotation);
+    const dir = _dir.copy(step.rotation);
     if (this.spread !== 0) this.randomDirection(dir, birth, env.cameraPosition);
     const speed = this.velocity + this.velocityJitter();
     const vel = _c.set(0, 0, 1).applyQuaternion(dir).multiplyScalar(speed);
@@ -466,18 +560,21 @@ export class OdysseyParticleEmitter implements IAnimatedEmitter {
     d[record + PARTICLE_POSITION] = birth.x; d[record + PARTICLE_POSITION + 1] = birth.y; d[record + PARTICLE_POSITION + 2] = birth.z;
     d[record + PARTICLE_AGE] = 0;
     d[record + PARTICLE_VELOCITY] = vel.x; d[record + PARTICLE_VELOCITY + 1] = vel.y; d[record + PARTICLE_VELOCITY + 2] = vel.z;
-    d[record + PARTICLE_MAX_AGE] = this.lifeExp;
+    d[record + PARTICLE_VELOCITY + 3] = 0;
     d[record + PARTICLE_TAIL] = birth.x; d[record + PARTICLE_TAIL + 1] = birth.y; d[record + PARTICLE_TAIL + 2] = birth.z;
-    d[record + PARTICLE_FRAME] = this.birthFrame(slot);
+    d[record + PARTICLE_FRAME] = this.birthFrame();
     this.inheritVelocity(birth, dt, _d);
     d[record + PARTICLE_INHERIT] = _d.x; d[record + PARTICLE_INHERIT + 1] = _d.y; d[record + PARTICLE_INHERIT + 2] = _d.z;
     d[record + PARTICLE_STATE] = PARTICLE_NEWBORN;
+    d[record + PARTICLE_ROTATION] = dir.x; d[record + PARTICLE_ROTATION + 1] = dir.y; d[record + PARTICLE_ROTATION + 2] = dir.z; d[record + PARTICLE_ROTATION + 3] = dir.w;
+    d[record + PARTICLE_SPIN] = 0;
+    d[record + PARTICLE_FRAME_CLOCK] = 0;
 
     this.alive[slot] = 1;
     this.ages[slot] = 0;
-    this.maxAges[slot] = Math.fround(this.lifeExp);
     this.liveCount++;
     if (slot + 1 > this.highWater) this.highWater = slot + 1;
+    return record;
   }
 
   private writeDead(slot: number): void {
@@ -485,9 +582,11 @@ export class OdysseyParticleEmitter implements IAnimatedEmitter {
     this.writeData.fill(0, record, record + PARTICLE_FLOATS);
   }
 
+  /** Where `slot`'s record goes: its own place when records are packed here, else the next write. */
   private reserveWrite(slot: number): number {
-    const index = this.writeSlots.length;
-    this.writeSlots.push(slot);
+    const packed = this.selfMoved || this.warming;
+    const index = packed ? slot : this.writeSlots.length;
+    if (!packed) this.writeSlots.push(slot);
     const need = (index + 1) * PARTICLE_FLOATS;
     if (this.writeData.length < need) {
       const next = new Float32Array(Math.max(need, this.writeData.length * 2, PARTICLE_FLOATS * 8));
@@ -497,12 +596,11 @@ export class OdysseyParticleEmitter implements IAnimatedEmitter {
     return index * PARTICLE_FLOATS;
   }
 
-  /** Random-playback emitters start each particle on a random frame of the range. */
-  private birthFrame(slot: number): number {
-    if (!this.node.flags?.isRandom) return slot;
+  /** The first frame of the sheet, or any frame of the range for random-start emitters. */
+  private birthFrame(): number {
     const start = Math.trunc(this.frameStart);
-    const end = Math.trunc(this.frameEnd);
-    const range = Math.abs(end - start + 1);
+    if (!this.node.flags?.isRandom) return start;
+    const range = Math.abs(Math.trunc(this.frameEnd - this.frameStart) + 1);
     return range > 0 ? start + Math.floor(this.random() * range) : start;
   }
 
@@ -510,10 +608,7 @@ export class OdysseyParticleEmitter implements IAnimatedEmitter {
   private velocityJitter(): number {
     if (!(this.randVelocity > 0.01)) return 0;
     const cents = Math.trunc(this.randVelocity * 100);
-    if (cents <= 0) return 0;
-    let j = Math.floor(this.random() * cents);
-    if (this.random() < 0.5) j = -j;
-    return j * 0.01;
+    return cents > 0 ? this.signedCents(cents) : 0;
   }
 
   /** Tilt about the emitter X by [0, spread/2], twist about its Z by [0, 2π), keep clear of the dead zone facing the camera. */
@@ -572,17 +667,16 @@ export class OdysseyParticleEmitter implements IAnimatedEmitter {
   }
 
   protected requiredCapacity(): number {
+    if (this.updateMode === 'Single') return 1;
     const life = Math.max(1, Math.ceil(this.lifeExp >= 0 ? this.lifeExp : 1));
     const rate = Math.max(1, Math.ceil(this.birthRate || 1));
-    if (this.updateMode === 'Single') return 1;
-    return Math.min(LINKED_MAX_SAMPLES * 16, Math.max(8, life * rate * 2));
+    return Math.min(MAX_FIRST_CAPACITY, Math.max(8, life * rate * 2));
   }
 
   private ensureCapacity(capacity: number): void {
     if (capacity <= this.capacity) return;
     const grow = <T extends Float32Array | Uint8Array>(old: T, make: (n: number) => T): T => { const next = make(capacity); next.set(old); return next; };
     this.ages = grow(this.ages, (n) => new Float32Array(n));
-    this.maxAges = grow(this.maxAges, (n) => new Float32Array(n));
     this.alive = grow(this.alive, (n) => new Uint8Array(n));
     this.capacity = capacity;
   }
