@@ -643,7 +643,7 @@ export class ActionMoveToPoint extends Action {
     const gy = goal.y - fromY;
     const len = Math.hypot(gx, gy);
     if(len < 1e-4) return false;
-    const base = (run ? owner.getRunSpeed?.() : owner.getWalkSpeed?.()) || (run ? 5.4 : 1.7);
+    const base = (run ? owner.getRunSpeed?.() : owner.getWalkSpeed?.()) ?? (run ? 5.4 : 1.7);
     const factor = owner.walkSpeedFactor > 0 ? owner.walkSpeedFactor : 0.1;
     const expected = Math.min(len, base * factor * delta);
     if(expected < 1e-4) return false;

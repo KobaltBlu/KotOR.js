@@ -188,8 +188,8 @@ export function resolveDriveStep(
   }
 
   const area = creature.area;
-  const walk = creature.getWalkSpeed?.() || 1.7;
-  const run = creature.getRunSpeed?.() || 5.4;
+  const walk = creature.getWalkSpeed?.() ?? 1.7;
+  const run = creature.getRunSpeed?.() ?? 5.4;
   let speed =
     typeof rateOverride === "number" && rateOverride > 0
       ? rateOverride

@@ -18,6 +18,11 @@ export const DEFAULT_DRIVE_MAX_SPEED = 6;
 export const DEFAULT_DRIVE_ANIM_WALK = 2;
 export const DEFAULT_DRIVE_ANIM_RUN = 4;
 
+/** A run is never slower than this, even for an immobile creature. */
+export const MIN_RUN_RATE = 1;
+/** A walk rate this low is no walk at all. */
+export const MIN_WALK_RATE = 0.1;
+
 export type CreatureSpeedRow = {
   walkrate?: string | number;
   runrate?: string | number;
@@ -103,8 +108,8 @@ export function getCreatureSpeedRates(
   const walk = parseFloat(String(row.walkrate));
   const run = parseFloat(String(row.runrate));
   return {
-    walk: Number.isFinite(walk) ? walk : fallbackWalk,
-    run: Number.isFinite(run) ? run : fallbackRun,
+    walk: !Number.isFinite(walk) ? fallbackWalk : walk <= MIN_WALK_RATE ? 0 : walk,
+    run: Number.isFinite(run) ? Math.max(MIN_RUN_RATE, run) : fallbackRun,
     rowIndex,
   };
 }
