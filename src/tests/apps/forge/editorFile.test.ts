@@ -123,4 +123,20 @@ describe('remembering files between sessions', () => {
     await expect(file.readFile()).rejects.toThrow('Permission');
     await expect(new EditorFile({ path: 'file://system.dir/b.2da' }).readFile()).rejects.toThrow('b.2da');
   });
+
+  test('knows its folder in a browser that leaves the host out of file: addresses', async () => {
+    const RealURL = globalThis.URL;
+    globalThis.URL = class extends RealURL {
+      get hostname(){ return this.protocol === 'file:' ? '' : super.hostname; }
+    } as typeof URL;
+    try{
+      const file = new EditorFile({ path: 'file://project.dir/module.ifo', useProjectFileSystem: true });
+      expect(file.useProjectFileSystem).toBe(true);
+      expect(file.path).toBe('module.ifo');
+      expect(Array.from((await file.readFile()).buffer)).toEqual([9]);
+      expect(EditorFile.revive({ path: 'file://game.dir/Override/a.2da' }).useGameFileSystem).toBe(true);
+    }finally{
+      globalThis.URL = RealURL;
+    }
+  });
 });

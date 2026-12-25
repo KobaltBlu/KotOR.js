@@ -294,7 +294,8 @@ export class EditorFile extends EventListenerModel {
       pathname = pathname.replace(/^\/+|\/+$/g, '');
 
       // file://game.dir/Saves/... puts the virtual root in URL.hostname, not pathname.
-      const virtualHost = String(parsedURL?.hostname || '').toLowerCase();
+      // Read from the text, since Firefox leaves the host out of file: addresses.
+      const virtualHost = (/^[^:]+:\/\/([^/?#]*)/.exec(this.path)?.[1] || '').toLowerCase();
       // A path that says where it is replaces whatever the file was before; a
       // bare relative one keeps the folder its flags name.
       const saysWhere = parsedURL
