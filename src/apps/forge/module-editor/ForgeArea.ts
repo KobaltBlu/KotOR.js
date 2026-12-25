@@ -8,6 +8,7 @@ import { ForgeState } from "@apps/forge/states/ForgeState";
 import { ForgeMiniGame } from "@apps/forge/module-editor/ForgeMiniGame";
 import { ForgeCreature } from "@apps/forge/module-editor/ForgeCreature";
 import { ForgeRoom } from "@apps/forge/module-editor/ForgeRoom";
+import type { GitListLabel, LoadedObjects } from "@apps/forge/module-editor/LoadedObjects";
 import { ForgeGameObject } from "@apps/forge/module-editor/ForgeGameObject";
 import { ForgeCamera } from "@apps/forge/module-editor/ForgeCamera";
 import { ForgeDoor } from "@apps/forge/module-editor/ForgeDoor";
@@ -41,6 +42,8 @@ export class ForgeArea extends ForgeGameObject{
    * rooms added since the last save are only in it.
    */
   layoutOverride: Uint8Array | undefined;
+  /** What an area this one replaces already has loaded (an undo or redo step). */
+  loadedObjects: LoadedObjects | undefined;
   /** Called on each room before it loads (an undo or redo step hands rooms their files). */
   beforeRoomLoad: ((room: ForgeRoom) => void) | undefined;
   /** The area's path (.pth), from the project or the game; null when it has none. */
@@ -510,7 +513,9 @@ export class ForgeArea extends ForgeGameObject{
         continue;
       }
       for(let j = 0; j < field.childStructs.length; j++){
-        this.gitInstanceToForgeGameObject(field.childStructs[j], groupType);
+        const loaded = this.loadedObjects?.take(label as GitListLabel, j, field.childStructs[j]);
+        if(loaded) this.attachObject(loaded);
+        else this.gitInstanceToForgeGameObject(field.childStructs[j], groupType);
       }
     }
     if(this.git.RootNode.fields.length){
@@ -1072,6 +1077,7 @@ export class ForgeArea extends ForgeGameObject{
   ): Promise<void> {
     for(let i = 0; i < objects.length; i++){
       const object = objects[i];
+      if(this.loadedObjects?.has(object)) continue;
       try {
         if(options.blueprint){
           await object.loadBlueprint();
@@ -1093,6 +1099,8 @@ export class ForgeArea extends ForgeGameObject{
     // this.walkFaces =;
     
     for(let i = 0; i < this.rooms.length; i++){
+      const loaded = this.loadedObjects?.takeRoom(this.rooms[i]);
+      if(loaded) this.rooms[i] = loaded;
       const room = this.rooms[i];
       // Like attached objects, rooms build on the viewport's textures and particles.
       room.setArea(this);
@@ -1100,8 +1108,12 @@ export class ForgeArea extends ForgeGameObject{
         room.setContext(this.context);
       }
       try {
-        this.beforeRoomLoad?.(room);
-        await room.load();
+        if(loaded){
+          room.updateBoundingBox();
+        }else{
+          this.beforeRoomLoad?.(room);
+          await room.load();
+        }
       }catch(e){
         console.warn(`Failed to load room ${room.roomName}`, e);
       }

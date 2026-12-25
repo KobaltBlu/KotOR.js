@@ -7,6 +7,7 @@ import { EditorFile } from "@apps/forge/EditorFile";
 import { Box3, Color, type Intersection, MathUtils, Plane, Raycaster, Vector2, Vector3 } from "@math";
 import { entryCameraDistance } from "@apps/forge/helpers/entryCameraDistance";
 import { FloorFollower, floorBelow } from "@apps/forge/module-editor/FloorFollower";
+import { LoadedObjects, sameBytes } from "@apps/forge/module-editor/LoadedObjects";
 import { cameraFacing, type PreviewSpawnPoint } from "@apps/forge/module-editor/previewSpawn";
 import { wrapAngle } from "@apps/forge/module-editor/angles";
 import { humanizeKey, objectsLabel } from "@apps/forge/helpers/historyLabels";
@@ -151,15 +152,6 @@ function defaultPaintMaterial(): number {
   if(stone >= 0) return stone;
   const walkable = materials.findIndex((m) => m?.walk);
   return walkable >= 0 ? walkable : 0;
-}
-
-function sameBytes(a?: Uint8Array, b?: Uint8Array): boolean {
-  if(a === b) return true;
-  if(!a || !b || a.length !== b.length) return false;
-  for(let i = 0; i < a.length; i++){
-    if(a[i] !== b[i]) return false;
-  }
-  return true;
 }
 
 /** Whether two snapshots hold the same module. */
@@ -4328,13 +4320,20 @@ export class TabModuleEditorState extends TabState {
     return slots;
   }
 
+  /** Objects of the area, each with where it sits in its list. */
+  private objectsWithSlots(objects: Iterable<ForgeGameObject>): { object: ForgeGameObject; slot: { list: typeof AREA_OBJECT_LISTS[number]; index: number } }[] {
+    return [...objects].flatMap((object) => this.objectSlots([object]).map((slot) => ({ object, slot })));
+  }
+
   private async applyModuleSnapshot(state: ModuleEditorSnapshot): Promise<void> {
     // Select what was selected in that state (a duplicate's undo selects its
     // originals, its redo the copies), else keep the current selection.
     const selection = (state.selection ?? this.selectionSlots()) as { list: typeof AREA_OBJECT_LISTS[number]; index: number }[];
     // Hidden and locked objects stay so after undo and redo.
-    const hiddenSlots = this.objectSlots(this.hiddenObjects);
-    const lockedSlots = this.objectSlots(this.lockedObjects);
+    const hidden = this.objectsWithSlots(this.hiddenObjects);
+    const locked = this.objectsWithSlots(this.lockedObjects);
+    const now = this.serializeModuleBuffers();
+    const loaded = this.module?.area && now ? new LoadedObjects(this.module.area, now, state) : undefined;
     this.hiddenObjects.clear();
     this.lockedObjects.clear();
     this.highlightService.clear();
@@ -4347,6 +4346,7 @@ export class TabModuleEditorState extends TabState {
     module.area = new ForgeArea(git, are);
     module.area.module = module;
     module.area.layoutOverride = state.lyt;
+    module.area.loadedObjects = loaded;
     module.area.beforeRoomLoad = (room) => {
       const name = room.roomName.toLowerCase();
       room.copiedFrom ??= this.roomCopies.get(name);
@@ -4359,6 +4359,7 @@ export class TabModuleEditorState extends TabState {
     await this.module.load();
     module.area.layoutOverride = undefined;
     module.area.beforeRoomLoad = undefined;
+    module.area.loadedObjects = undefined;
     if(state.lyt){
       this.module.area.layout = new KotOR.LYTObject(state.lyt);
       if(!this.module.area.layoutPresentOnDisk && !this.module.area.layoutLoadedFromGame){
@@ -4392,7 +4393,7 @@ export class TabModuleEditorState extends TabState {
       room.replaceModel(state.models?.[room.roomName.toLowerCase()]).catch((e) => console.error(e))));
     for(const [name, wok] of Object.entries(state.woks ?? {})){
       const room = this.module.area.rooms.find((candidate) => candidate.roomName.toLowerCase() === name);
-      if(!room) continue;
+      if(!room || (room.walkmeshEdited && sameBytes(room.walkmeshBuffer(), wok))) continue;
       room.replaceWalkmesh(wok, true);
       if(room.copiedFrom) await room.addSourceDoorways();
     }
@@ -4407,15 +4408,21 @@ export class TabModuleEditorState extends TabState {
     const area = this.module.area;
     const objectAt = ({ list, index }: { list: typeof AREA_OBJECT_LISTS[number]; index: number }) =>
       (area[list] as ForgeGameObject[])[index] as ForgeGameObject | undefined;
-    for(const slot of hiddenSlots){
-      const object = objectAt(slot);
+    // The object itself where it is still in the area, else the one that took its place.
+    const nowOf = ({ object, slot }: { object: ForgeGameObject; slot: { list: typeof AREA_OBJECT_LISTS[number]; index: number } }) => {
+      if((area[slot.list] as ForgeGameObject[]).includes(object)) return object;
+      const there = objectAt(slot);
+      return there && !loaded?.has(there) ? there : undefined;
+    };
+    for(const entry of hidden){
+      const object = nowOf(entry);
       if(object){
         this.hiddenObjects.add(object);
         this.applyObjectHidden(object);
       }
     }
-    for(const slot of lockedSlots){
-      const object = objectAt(slot);
+    for(const entry of locked){
+      const object = nowOf(entry);
       if(object) this.lockedObjects.add(object);
     }
     this.applyRoomVisPreview();
