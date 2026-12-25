@@ -28,7 +28,12 @@ import { queueAttackActions } from "@engine/combat/attackActionQueue";
 import { duelLog, duelWho } from "@engine/combat/duelDebug";
 import { resolveChoreographedState, resolveCreatureCombatMeleeAnimation } from "@engine/combat/combatDueling";
 import { shouldEndRoundOnPauseExpiry, shouldSnapCombatReady } from "@engine/combat/combatRoundPause";
-import { getProjectileImpactPosition, spawnCombatProjectile } from "@engine/combat/CombatProjectile";
+import {
+  getActiveForceShield,
+  getProjectileImpactPosition,
+  isShieldStoppedAmmunition,
+  spawnCombatProjectile,
+} from "@engine/combat/CombatProjectile";
 import { getPathPersonalSpace } from "@engine/combat/attackRange";
 import {
   spawnWorldImpactVfx,
@@ -94,6 +99,8 @@ export type PendingDischargeVisual = {
   rangedTargetY: number;
   rangedTargetZ: number;
   reactObject?: GameObject;
+  attackResult: AttackResult;
+  projectileVariant: number;
 };
 
 const SPELL_FORCE_DEFLECTION = 162;
@@ -200,7 +207,8 @@ export class CombatRound {
     }
     if(
       result === AttackResult.PARRIED ||
-      result === AttackResult.DEFLECTED
+      result === AttackResult.DEFLECTED ||
+      result === AttackResult.REFLECTED
     ){
       return ModuleCreatureAnimState.PARRY;
     }
@@ -448,8 +456,8 @@ export class CombatRound {
 
     if(isCreature(target)){
       lateralScale = getPathPersonalSpace(target) * 0.6667;
-      // attack_result == '\n' (10) → sum of three rand%3
-      if((attackResult | 0) === 10){
+      // Reflected: scattered sideways by the sum of three rand%3
+      if(attackResult === AttackResult.REFLECTED){
         scatterMul =
           (Math.floor(Math.random() * 3)) +
           (Math.floor(Math.random() * 3)) +
@@ -584,9 +592,9 @@ export class CombatRound {
       }
     }
 
-    // attack_result 8..10 → VFX 0xFB7 (PARRIED / DEFLECTED / result 10)
+    // attack_result 8..10 → VFX 0xFB7 (PARRIED / DEFLECTED / REFLECTED)
     const result = attack.attackResult as number;
-    if(target && result >= AttackResult.PARRIED && result <= 10){
+    if(target && result >= AttackResult.PARRIED && result <= AttackResult.REFLECTED){
       CombatRound.applyInstantVisualEffect(target, VFX_COM_PARRY_DEFLECT, target);
     }
 
@@ -602,6 +610,9 @@ export class CombatRound {
   }
 
   owner: GameObject;
+
+  /** Weapon in the hand that fires the shot being resolved. */
+  private dischargeWeapon: Item | undefined;
 
   roundStarted: boolean = false;
   attackID: number = 0;
@@ -1234,8 +1245,7 @@ export class CombatRound {
         !attack.projectileSpawned &&
         after <= (attack.reaxnDelay || 0)
       ){
-        spawnCombatProjectile(this.owner as Creature, attack);
-        attack.projectileSpawned = true;
+        this.launchBolt(attack);
       }
 
       attack.damageApplyDelay = after;
@@ -1271,7 +1281,30 @@ export class CombatRound {
     fake.rangedTargetY = shot.rangedTargetY;
     fake.rangedTargetZ = shot.rangedTargetZ;
     fake.reactObject = shot.reactObject;
-    spawnCombatProjectile(this.owner as Creature, fake);
+    fake.attackResult = shot.attackResult;
+    fake.projectileVariant = shot.projectileVariant;
+    this.launchBolt(fake);
+  }
+
+  /**
+   * Fire an attack's bolt. One that will be parried or reflected first gets the
+   * place it flies on to, picked as the defender's own missed shot at the shooter.
+   */
+  launchBolt(attack: CombatAttackData){
+    const shooter = this.owner as Creature;
+    const defender = attack.reactObject;
+    if(
+      defender &&
+      (attack.attackResult === AttackResult.PARRIED || attack.attackResult === AttackResult.REFLECTED)
+    ){
+      const end = CombatRound.getProjectileMissLocation(defender, shooter, attack.attackResult);
+      attack.rangedTargetX = end.x;
+      attack.rangedTargetY = end.y;
+      attack.rangedTargetZ = end.z;
+      attack.deflectedTravelMs = CombatRound.getProjectileTravelDelayMs(defender.position, end);
+    }
+    spawnCombatProjectile(shooter, attack);
+    attack.projectileSpawned = true;
   }
 
   /**
@@ -1282,8 +1315,7 @@ export class CombatRound {
       const attack = this.attackList[i];
       if(!attack || attack.damageApplied || attack.damageApplyDelay < 0) continue;
       if(attack.rangedAttack && !attack.projectileSpawned){
-        spawnCombatProjectile(this.owner as Creature, attack);
-        attack.projectileSpawned = true;
+        this.launchBolt(attack);
       }
       this.signalAttackResult(attack);
     }
@@ -1328,7 +1360,10 @@ export class CombatRound {
       if(attack.reactObject && showFloaty){
         TextSprite3D.CreateOnObject(attack.reactObject, attack.getTotalDamage().toString(), TextSprite3DType.HOSTILE, 1500);
       }
-    }else if(attack.attackResult == AttackResult.MISS && attack.reactObject){
+    }else if(
+      (attack.attackResult == AttackResult.MISS || attack.attackResult == AttackResult.REFLECTED) &&
+      attack.reactObject
+    ){
       if(showFloaty){
         TextSprite3D.CreateOnObject(attack.reactObject, tlkFloaty(AttackSummaryStrRef.MISS) || 'Miss', TextSprite3DType.NEUTRAL, 1500);
       }
@@ -1896,6 +1931,7 @@ export class CombatRound {
     const shots = discharge?.shots ?? totalAttacks;
     const attackShotIndices = CombatRound.pickAttackShotIndices(shots, totalAttacks);
     const attackShotSet = new Set(attackShotIndices);
+    const projectileVariant = CombatRound.getProjectileVariant(combatAction);
 
     let attackRollIndex = 0;
     for(let shot = 0; shot < shots; shot++){
@@ -1913,7 +1949,14 @@ export class CombatRound {
       if(!attackShotSet.has(shot)){
         // : discharge-only → ResolveRangedMiss + sub_attack (no AttackList roll)
         if(this.pendingDischargeVisuals.length >= 16) continue;
-        const impactPos = CombatRound.getProjectileMissLocation(creature, combatAction.target, AttackResult.MISS);
+        const attackResult = this.turnMissedBolt(
+          creature,
+          combatAction.target,
+          dischargeHand !== 0 ? offWeapon : mainWeapon
+        ) ?? AttackResult.MISS;
+        const impactPos = attackResult === AttackResult.MISS
+          ? CombatRound.getProjectileMissLocation(creature, combatAction.target, attackResult)
+          : getProjectileImpactPosition(combatAction.target);
         const travelMs = CombatRound.getProjectileTravelDelayMs(creature.position, impactPos);
         this.pendingDischargeVisuals.push({
           muzzleRemainingMs: muzzleMs,
@@ -1924,6 +1967,8 @@ export class CombatRound {
           rangedTargetY: impactPos.y,
           rangedTargetZ: impactPos.z,
           reactObject: combatAction.target,
+          attackResult,
+          projectileVariant,
         });
         continue;
       }
@@ -1935,7 +1980,9 @@ export class CombatRound {
 
       this.offHandTaken = isOffHand;
       const slotBefore = this.currentAttack;
+      this.dischargeWeapon = dischargeHand !== 0 ? offWeapon : mainWeapon;
       this.calculateWeaponAttack(creature, weapon, slot, combatAction);
+      this.dischargeWeapon = undefined;
       const attack = this.attackList[slotBefore];
       if(!attack){
         attackRollIndex++;
@@ -1945,13 +1992,15 @@ export class CombatRound {
       attack.attackGroup = this.attackGroup;
       attack.rangedAttack = true;
       attack.weaponAttackType = weaponAttackType;
+      attack.projectileVariant = projectileVariant;
 
       const hit =
         attack.attackResult === AttackResult.HIT_SUCCESSFUL ||
         attack.attackResult === AttackResult.CRITICAL_HIT ||
         attack.attackResult === AttackResult.AUTOMATIC_HIT ||
         attack.attackResult === AttackResult.DEFLECTED ||
-        attack.attackResult === AttackResult.PARRIED;
+        attack.attackResult === AttackResult.PARRIED ||
+        attack.attackResult === AttackResult.REFLECTED;
 
       let impactPos: Vector3;
       if(hit){
@@ -2343,27 +2392,44 @@ export class CombatRound {
     attacker: Creature,
     target: Creature,
     rangedAttack: boolean,
-    outCanDeflect?: { value: boolean }
+    outCanDeflect?: { value: boolean },
+    shield?: { weapon: Item | undefined, row: number }
   ): boolean {
     if(!rangedAttack || !target) return false;
     if(target.isDead?.()) return false;
     if(outCanDeflect) outCanDeflect.value = true;
+
+    const isTSL = GameState.GameKey == GameEngineType.TSL;
+    const helpless = !!target.isDebilitated?.() || !!target.getDeadTemp?.();
+    const throwing = !!target.hasEffect?.(GameEffectType.EffectLightSaberThrow);
 
     const hasJediDefense =
       target.getHasFeat(CombatFeatType.JEDI_DEFENSE) ||
       target.getHasFeat(CombatFeatType.ADVANCED_JEDI_DEFENSE) ||
       target.getHasFeat(CombatFeatType.MASTER_JEDI_DEFENSE);
 
-    if(
-      hasJediDefense &&
-      this.isLightsaberEquipped(target) &&
-      this.areFacingEachOther(attacker, target)
-    ){
-      return true;
+    if(hasJediDefense && !helpless){
+      if(
+        !throwing &&
+        this.isLightsaberEquipped(target) &&
+        this.areFacingEachOther(attacker, target)
+      ){
+        return true;
+      }
+      // In K1 the training replaces the shield check; TSL goes on to it.
+      if(!isTSL) return false;
+    }
+
+    if(shield){
+      const row = getActiveForceShield(target);
+      if(row){
+        shield.row = row;
+        if(isShieldStoppedAmmunition(shield.weapon)) return true;
+      }
     }
 
     // TSL: Force Deflection / Redirection known spell path
-    if(GameState.GameKey == GameEngineType.TSL){
+    if(isTSL && !helpless && !throwing){
       const hasDeflection = target.getHasSpell(SPELL_FORCE_DEFLECTION);
       const hasRedirection = target.getHasSpell(SPELL_FORCE_REDIRECTION);
       if(
@@ -2379,6 +2445,41 @@ export class CombatRound {
     }
 
     return false;
+  }
+
+  /**
+   * A bolt that missed can still be stopped: by a defender who parries bolts, or
+   * by an energy shield. Undefined when it simply flies past.
+   */
+  turnMissedBolt(
+    attacker: Creature,
+    target: GameObject,
+    weapon: Item | undefined
+  ): AttackResult | undefined {
+    if(!isCreature(target)) return undefined;
+    const shield = { weapon, row: 0 };
+    if(!this.isProjectileParryable(attacker, target as Creature, true, undefined, shield)) return undefined;
+    return shield.row ? AttackResult.REFLECTED : AttackResult.PARRIED;
+  }
+
+  /** 1 for the Power Blast feats, which have their own bolt and sounds, else 0. */
+  static getProjectileVariant(combatAction: CombatRoundAction): number {
+    const feat = combatAction?.feat?.id;
+    return (
+      feat === CombatFeatType.POWER_BLAST ||
+      feat === CombatFeatType.IMPROVED_POWER_BLAST ||
+      feat === CombatFeatType.MASTER_POWER_BLAST
+    ) ? 1 : 0;
+  }
+
+  /** Apply {@link turnMissedBolt} to a rolled shot that missed. */
+  private turnMissedAttack(attacker: Creature, attack: CombatAttackData, combatAction: CombatRoundAction){
+    if(!attack.rangedAttack) return;
+    if(attack.attackResult < AttackResult.MISS || attack.attackResult > AttackResult.ATTACK_FAILED) return;
+    const result = this.turnMissedBolt(attacker, combatAction.target, this.dischargeWeapon ?? attack.attackWeapon as Item);
+    if(result === undefined) return;
+    attack.attackResult = result;
+    combatAction.attackResult = result;
   }
 
   /**
@@ -2649,6 +2750,7 @@ export class CombatRound {
       ){
         attack.setScriptedCutsceneDamage(combatAction.attackDamage, weapon);
       }
+      this.turnMissedAttack(creature, attack, combatAction);
       this.logAttackResult(
         creature,
         weapon,
@@ -2740,6 +2842,7 @@ export class CombatRound {
       }
     }
 
+    this.turnMissedAttack(creature, attack, combatAction);
     this.logAttackResult(creature, weapon, combatAction, isCritical, hasAssuredHit);
     this.queueOnHitEffects(creature, combatAction, attack, swingIndex);
     this.currentAttack++;
