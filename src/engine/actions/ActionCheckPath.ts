@@ -111,6 +111,12 @@ export class ActionCheckPath extends Action {
     return ActionStatus.COMPLETE;
   }
 
+  /** The object id a parameter holds. Reading it as a parameter gives the object instead. */
+  protected getObjectId(index: number): number | undefined {
+    const value = this.parameters[index]?.value;
+    return typeof value === 'number' ? value : undefined;
+  }
+
   /** Wait in front of a check's next move: shorter for the player's creature. */
   protected queueCheckWait(){
     const wait = new GameState.ActionFactory.ActionWait(undefined, this.groupId);
@@ -390,7 +396,7 @@ export class ActionCheckMoveToPoint extends ActionCheckPath {
     if(typeof x !== 'number' || typeof y !== 'number' || typeof z !== 'number'){
       return ActionStatus.ERROR;
     }
-    const areaId = this.getParameter<number>(3) ?? this.owner.area?.id ?? 0;
+    const areaId = this.getObjectId(3) ?? this.owner.area?.id ?? 0;
     const ownerAreaId = this.owner.area?.id ?? 0;
     // Destination in another area → seed inter-area waypoints + CheckInterArea
     if(areaId !== ownerAreaId){
@@ -413,7 +419,7 @@ export class ActionCheckMoveToPoint extends ActionCheckPath {
     this.requeueCheck(new GameState.ActionFactory.ActionCheckMoveToPoint(undefined, this.groupId));
     this.queueMoveTo(
       x, y, z, areaId,
-      (this.parameters[4]?.value as number) ?? GameObjectConstant.OBJECT_INVALID,
+      this.getObjectId(4) ?? GameObjectConstant.OBJECT_INVALID,
       0, 0,
       this.getParameter<number>(5) ? 1 : 0,
       false
@@ -515,7 +521,7 @@ export class ActionCheckMoveToPointRadius extends ActionCheckPath {
     if(typeof x !== 'number' || typeof y !== 'number' || typeof z !== 'number'){
       return ActionStatus.ERROR;
     }
-    const areaId = this.getParameter<number>(3) ?? this.owner.area?.id ?? 0;
+    const areaId = this.getObjectId(3) ?? this.owner.area?.id ?? 0;
     const ownerAreaId = this.owner.area?.id ?? 0;
     if(areaId !== ownerAreaId){
       if(!this.owner.interAreaWaypoints?.length){
@@ -536,7 +542,7 @@ export class ActionCheckMoveToPointRadius extends ActionCheckPath {
     this.requeueCheck(new GameState.ActionFactory.ActionCheckMoveToPointRadius(undefined, this.groupId));
     this.queueMoveTo(
       x, y, z, areaId,
-      (this.parameters[4]?.value as number) ?? GameObjectConstant.OBJECT_INVALID,
+      this.getObjectId(4) ?? GameObjectConstant.OBJECT_INVALID,
       range, 0,
       this.getParameter<number>(5) ? 1 : 0,
       false

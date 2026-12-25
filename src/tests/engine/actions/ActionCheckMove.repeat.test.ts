@@ -75,8 +75,10 @@ jest.mock('@engine/actions/Action', () => ({
     setParameter(i: number, type: number, value: unknown){
       this.parameters[i] = { type, value };
     }
+    // An object id reads back as the object it belongs to.
     getParameter<T>(i: number): T {
-      return this.parameters[i]?.value as T;
+      const p = this.parameters[i];
+      return (p?.type === 3 && typeof p.value === 'number' ? { id: p.value } : p?.value) as T;
     }
   },
 }));
