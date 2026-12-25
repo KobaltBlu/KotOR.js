@@ -10,7 +10,7 @@ import { RingDistortionTexture } from "@engine/render/gpu/GpuDistortionTexture";
 import type { MiniGameSceneNode } from "@engine/render/gpu/GpuMiniGameVisuals";
 import type { OdysseyModelNode } from "@engine/odyssey/OdysseyModelNode";
 import type { OdysseyModelNodeMesh } from "@engine/odyssey/OdysseyModelNodeMesh";
-import { applyOdysseyTextures } from "@engine/render/gpu/GpuModelBuilder";
+import { applyOdysseyTextures, bumpMeshOf } from "@engine/render/gpu/GpuModelBuilder";
 import type { OdysseyWalkMesh } from "@engine/odyssey/OdysseyWalkMesh";
 import { GpuMarkers, type ForgeMarker } from "@engine/render/gpu/GpuMarkers";
 import { GpuHighlights, type ForgeHighlight } from "@engine/render/gpu/GpuHighlights";
@@ -292,7 +292,7 @@ export class GpuForgeView {
     const material = this.materialOf(root, modelNode);
     if (!material || !(await this.textures.load(resref).catch((): null => null))) return false;
     const lightmap = modelNode.hasLightmap ? (modelNode.textureMap2 || '').toLowerCase() : '';
-    await applyOdysseyTextures(material, resref, lightmap, this.textures);
+    await applyOdysseyTextures(material, resref, lightmap, this.textures, '', '', false, bumpMeshOf(modelNode));
     return true;
   }
 
