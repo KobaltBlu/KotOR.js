@@ -379,3 +379,22 @@
     margin-bottom: 0;
   }
 }
+
+// In a small window the pages list narrows and a control sits below its text.
+@media (max-width: 700px) {
+  .forge-settings__nav {
+    width: 140px;
+  }
+
+  .forge-setting-row {
+    flex-wrap: wrap;
+  }
+
+  .forge-setting-row__copy {
+    flex: 1 1 180px;
+  }
+
+  .forge-setting-row__control {
+    flex: 0 1 200px;
+  }
+}
