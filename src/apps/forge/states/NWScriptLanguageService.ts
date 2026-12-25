@@ -4,6 +4,7 @@ import { nssEditorApi } from "@apps/forge/nwscript-language/NSSEditorApi";
 import { NWScriptParser } from "@core/nwscript/compiler/NWScriptParser";
 import { NWScriptASTCodeGen } from "@core/nwscript/compiler/NWScriptASTCodeGen";
 import { ForgeState } from "@apps/forge/states/ForgeState";
+import { decodeGameText } from "@apps/forge/helpers/gameText";
 import * as monacoEditor from "monaco-editor/esm/vs/editor/editor.api";
 import type { FunctionNode, StructNode, VariableListNode, VariableNode } from "@core/nwscript/compiler/ASTTypes";
 
@@ -46,9 +47,8 @@ export class NWScriptLanguageService {
   static nwScriptTokenConfig: monacoEditor.languages.IMonarchLanguage | null = null;
 
   static initNWScriptLanguage() {
-    const decoder = new TextDecoder();
     if (ForgeState.nwscript_nss) {
-      nssEditorApi.setEngineSource(decoder.decode(ForgeState.nwscript_nss));
+      nssEditorApi.setEngineSource(decodeGameText(ForgeState.nwscript_nss));
     }
 
     // Register a new language

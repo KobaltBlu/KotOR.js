@@ -46,6 +46,7 @@ import { PathDirectory } from "@core/filesystem/adapters/PathDirectory";
 import { kotorGameFromKey } from "@core/filesystem/gameDetection";
 import { getSessionSettings, entriesOfGame, shouldRestoreOpenTabs, withEntriesOfGame } from "@apps/forge/settings/forgeSessionSettings";
 import { forgeAudioSettings } from "@apps/forge/settings/forgeEditorsSettings";
+import { decodeGameText } from "@apps/forge/helpers/gameText";
 
 /** Recent files kept; older ones drop off. */
 const MAX_RECENT_FILES = 20;
@@ -553,8 +554,7 @@ export class ForgeState {
       KotOR.ResourceLoader.loadResource(KotOR.ResourceTypes.nss, 'nwscript').then(
         (nss: Uint8Array) => {
           this.nwscript_nss = nss;
-          const textDecoder = new TextDecoder();
-          this.nwScriptParser = new NWScriptParser(textDecoder.decode(this.nwscript_nss));
+          this.nwScriptParser = new NWScriptParser(decodeGameText(this.nwscript_nss));
           registerLanguages();
         }
       ).catch( (e) => {

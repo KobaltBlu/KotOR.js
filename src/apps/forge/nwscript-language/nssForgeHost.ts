@@ -14,6 +14,7 @@ import { normalizeNssIncludeResref } from "@apps/forge/helpers/nssIncludeResref"
 import { ProjectFileSystem } from "@apps/forge/ProjectFileSystem";
 import { ForgeState } from "@apps/forge/states/ForgeState";
 import { ResourceTypes } from "@core/resource/ResourceTypes";
+import { decodeGameText, encodeGameText } from "@apps/forge/helpers/gameText";
 import type * as monacoEditor from "monaco-editor/esm/vs/editor/editor.api";
 import type { NSSEditorTabLike, NSSLanguageHost, ProjectNSSFile } from "./nssLanguageHost";
 
@@ -47,7 +48,6 @@ export function createForgeNssLanguageHost(): NSSLanguageHost {
       } catch {
         return files;
       }
-      const decoder = new TextDecoder();
       for (const entry of entries) {
         if (!entry.toLowerCase().endsWith(".nss")) continue;
         try {
@@ -57,7 +57,7 @@ export function createForgeNssLanguageHost(): NSSLanguageHost {
           files.push({
             path: entry,
             resref: base.replace(/\.nss$/i, ""),
-            text: decoder.decode(buffer),
+            text: decodeGameText(buffer),
           });
         } catch {
           // skip unreadable project files
@@ -86,7 +86,7 @@ export function createForgeNssLanguageHost(): NSSLanguageHost {
 
     writeProjectFile: async (path: string, text: string) => {
       try {
-        return await ProjectFileSystem.writeFile(path, new TextEncoder().encode(text));
+        return await ProjectFileSystem.writeFile(path, encodeGameText(text));
       } catch {
         return false;
       }

@@ -18,6 +18,7 @@ import { NWScriptLanguageService } from "@apps/forge/states/NWScriptLanguageServ
 import { LYTLanguageService } from "@apps/forge/states/LYTLanguageService";
 import { TXILanguageService } from "@apps/forge/states/TXILanguageService";
 import type { SemanticFunctionNode } from "@core/nwscript/compiler/ASTSemanticTypes";
+import { decodeGameText, encodeGameText, textEncodingOf, type TextEncodingName } from "@apps/forge/helpers/gameText";
 import { compileNssSource, getForgeScriptCompileTarget, resolveIncludesForNss } from "@apps/forge/helpers/ForgeNWScriptCompile";
 import { compiledNcsOverrideRelativePath, GAME_OVERRIDE_DIR } from "@apps/forge/helpers/forgeNcsCompilePaths";
 import { decompileScriptWithLineMap } from "@core/nwscript/inspect/decompileScriptWithLineMap";
@@ -45,6 +46,8 @@ export class TabTextEditorState extends TabState {
 
   tabName: string = `TEXT`;
   code: string = ``;
+  /** The encoding the file came in, which it is saved in again. */
+  encoding: TextEncodingName = "windows-1252";
 
   nwScriptParser: NWScriptParser;
   ncs: Uint8Array = new Uint8Array(0);
@@ -279,8 +282,7 @@ export class TabTextEditorState extends TabState {
     this.#tabErrorLogState.show();
 
     this.setContentView(<TabTextEditor tab={this}></TabTextEditor>);
-    const textDecoder = new TextDecoder();
-    this.nwScriptParser = new NWScriptParser(textDecoder.decode(ForgeState.nwscript_nss ?? new Uint8Array(0)));
+    this.nwScriptParser = new NWScriptParser(decodeGameText(ForgeState.nwscript_nss));
     this.openFile();
 
     this.saveTypes = [
@@ -327,8 +329,8 @@ export class TabTextEditorState extends TabState {
           });
         }else{
           this.loadEditorFile(file, undefined, (response) => {
-            let decoder = new TextDecoder('utf8');
-            this.code = decoder.decode(response.buffer);
+            this.encoding = (file?.ext || '').toLowerCase() === 'json' ? 'utf-8' : textEncodingOf(response.buffer);
+            this.code = decodeGameText(response.buffer);
             this.triggerLinterTimeout();
             
             this.processEventListener('onEditorFileLoad');
@@ -626,22 +628,21 @@ export class TabTextEditorState extends TabState {
     if (destExt === 'ncs' && !this.isNcsFile()) {
       return this.ncs?.length ? this.ncs : new Uint8Array(0);
     }
-    const encoded = new TextEncoder().encode(this.code ?? '');
-    if(this.file && !this.isNcsFile()){
-      this.updateFile();
-      return this.file.buffer ? this.file.buffer : encoded;
-    }
-    return encoded;
+    return this.encoded();
   }
 
   async getRecoveryFiles(): Promise<{ buffer?: Uint8Array }> {
-    return { buffer: new TextEncoder().encode(this.code ?? '') };
+    return { buffer: this.encoded() };
+  }
+
+  private encoded(): Uint8Array {
+    return encodeGameText(this.code ?? '', this.encoding);
   }
 
   updateFile(): void {
     super.updateFile();
     if(this.file && !this.isNcsFile()){
-      this.file.buffer = new TextEncoder().encode(this.code);
+      this.file.buffer = this.encoded();
       this.file.unsaved_changes = true;
     }
   }

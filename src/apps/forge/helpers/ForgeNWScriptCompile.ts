@@ -13,6 +13,7 @@ import {
   normalizeProjectRelativePath,
 } from "@apps/forge/helpers/forgeNcsCompilePaths";
 import { collectNssIncludeResrefs, normalizeNssIncludeResref } from "@apps/forge/helpers/nssIncludeResref";
+import { decodeGameText, encodeGameText } from "@apps/forge/helpers/gameText";
 import { unsavedTabBuffers } from "@apps/forge/helpers/unsavedTabBuffers";
 
 export {
@@ -25,8 +26,6 @@ export {
 
 export { collectNssIncludeResrefs, normalizeNssIncludeResref } from "@apps/forge/helpers/nssIncludeResref";
 
-const NSS_DECODER = new TextDecoder();
-
 /** Compile target of the open project (retail when no project is open). */
 export function getForgeScriptCompileTarget(): NWScriptCompileTarget {
   return ForgeState.project?.scriptCompileTarget ?? DEFAULT_NWSCRIPT_COMPILE_TARGET;
@@ -34,7 +33,7 @@ export function getForgeScriptCompileTarget(): NWScriptCompileTarget {
 
 function decodeNssBuffer(buffer?: Uint8Array | null): string | undefined {
   if (!buffer || !buffer.length) return undefined;
-  return NSS_DECODER.decode(buffer);
+  return decodeGameText(buffer);
 }
 
 function findNssKeyEntry(resref: string) {
@@ -144,7 +143,7 @@ export async function loadNssSourceBuffer(
   if (!normalized) return undefined;
 
   const fromTab = nssSourceFromOpenTabs(normalized);
-  if (fromTab != null) return new TextEncoder().encode(fromTab);
+  if (fromTab != null) return encodeGameText(fromTab);
 
   const fromProject = await nssBufferFromProject(normalized, projectIndex);
   if (fromProject) return fromProject;
@@ -372,7 +371,7 @@ export async function compileAllNssInProject(options: BulkCompileOptions = {}): 
         continue;
       }
 
-      const rootSource = new TextDecoder().decode(raw);
+      const rootSource = decodeGameText(raw);
       const result = await compileNssSource(rootSource, new Map());
 
       if (!result.ok || !result.ncs) {
