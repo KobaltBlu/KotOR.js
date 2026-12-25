@@ -164,6 +164,12 @@ function drainDestroy(list: { destroy(): void }[]){
   }
 }
 
+/** By X, then id: the order the X lookup searches. */
+function compareByX(a: GameObject, b: GameObject): number {
+  const dx = a.position.x - b.position.x;
+  return dx !== 0 ? dx : (a.id | 0) - (b.id | 0);
+}
+
 export class Area extends GameObject {
   /** Render backend hooks; installed by GameRuntimeBootstrap. */
   static presentation: IAreaPresentation | undefined;
@@ -222,6 +228,9 @@ export class Area extends GameObject {
   }> = new Map();
   /** XY cell hash for door/placeable static-blocker queries (see staticBlockerGrid). */
   staticBlockerGrid?: StaticBlockerGrid;
+  /** What the X-sorted table was last built from, in order, and the table. */
+  private _sortedMembers: GameObject[] = [];
+  private _sortedTable?: GameObject[];
   staticBlockerGridDirty: boolean = true;
   /** Players currently in this area — drives Increase/DecreaseAILevelPriority. */
   playersInArea: number = 0;
@@ -2068,37 +2077,51 @@ export class Area extends GameObject {
    * Includes party members in the active area (deduped by id).
    */
   ensureGameObjectsSorted(): void {
-    // Always rebuild so live X positions stay correct after movement.
+    // Always check, so live X positions stay correct after movement; the
+    // table is only replaced (never sorted in place) when something changed.
+    const sources: (GameObject[] | undefined)[] = [
+      this.creatures, GameState.PartyManager?.party as GameObject[], this.items, this.doors, this.triggers, this.encounters,
+      this.waypoints, this.sounds, this.placeables, this.stores, this.areaOfEffects,
+    ];
+    const members = this._sortedMembers;
+    let count = 0;
+    let same = this.gameObjects === this._sortedTable;
+    for(let s = 0; s < sources.length; s++){
+      const source = sources[s];
+      if(!source) continue;
+      for(let i = 0; i < source.length; i++){
+        if(members[count] !== source[i]){
+          members[count] = source[i];
+          same = false;
+        }
+        count++;
+      }
+    }
+    if(members.length !== count){
+      members.length = count;
+      same = false;
+    }
+    if(same){
+      const table = this.gameObjects;
+      let i = 1;
+      while(i < table.length && compareByX(table[i - 1], table[i]) <= 0) i++;
+      if(i < table.length) this.gameObjects = this._sortedTable = table.slice().sort(compareByX);
+      this.gameObjectsDirty = false;
+      return;
+    }
+
     const seen = new Set<number>();
     const list: GameObject[] = [];
-    const add = (arr: GameObject[] | undefined) => {
-      if(!arr) return;
-      for(let i = 0; i < arr.length; i++){
-        const obj = arr[i];
-        if(!obj) continue;
-        const id = obj.id | 0;
-        if(id && seen.has(id)) continue;
-        if(id) seen.add(id);
-        list.push(obj);
-      }
-    };
-    add(this.creatures);
-    add(GameState.PartyManager?.party as GameObject[]);
-    add(this.items);
-    add(this.doors);
-    add(this.triggers);
-    add(this.encounters);
-    add(this.waypoints);
-    add(this.sounds);
-    add(this.placeables);
-    add(this.stores);
-    add(this.areaOfEffects);
-    list.sort((a, b) => {
-      const dx = a.position.x - b.position.x;
-      if(dx !== 0) return dx;
-      return (a.id | 0) - (b.id | 0);
-    });
-    this.gameObjects = list;
+    for(let i = 0; i < members.length; i++){
+      const obj = members[i];
+      if(!obj) continue;
+      const id = obj.id | 0;
+      if(id && seen.has(id)) continue;
+      if(id) seen.add(id);
+      list.push(obj);
+    }
+    list.sort(compareByX);
+    this.gameObjects = this._sortedTable = list;
     this.gameObjectsDirty = false;
   }
 

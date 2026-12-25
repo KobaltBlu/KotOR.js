@@ -211,7 +211,7 @@ export class GrassTrampleField {
     }
   }
 
-  /** Spring-back simulation for active texels; bumps version when pixels change. */
+  /** Spring-back simulation for active texels, which also encodes what was stamped; bumps version when pixels change. */
   update(delta: number): void {
     const dtTotal = Math.min(Math.max(delta, 0), 0.25);
     if(this.active.length && dtTotal > 0){
@@ -255,6 +255,11 @@ export class GrassTrampleField {
         }
         this.dirty = true;
       }
+    }else if(this.dirty){
+      for(let i = 0; i < this.active.length; i++){
+        const s = this.active[i];
+        this.writeTexel(s, this.bx[s], this.by[s]);
+      }
     }
 
     if(this.dirty){
@@ -290,7 +295,6 @@ export class GrassTrampleField {
     }
     this.ux[s] = tx;
     this.uy[s] = ty;
-    this.writeTexel(s, this.bx[s], this.by[s]);
     this.dirty = true;
   }
 
@@ -310,7 +314,7 @@ export class GrassTrampleField {
     const cy = Math.max(-1, Math.min(1, by));
     this.data[o] = Math.round(128 + cx * 127);
     this.data[o + 1] = Math.round(128 + cy * 127);
-    this.data[o + 2] = Math.round(Math.min(1, Math.hypot(cx, cy)) * 255);
+    this.data[o + 2] = Math.round(Math.min(1, Math.sqrt(cx * cx + cy * cy)) * 255);
     this.data[o + 3] = 255;
   }
 }

@@ -149,13 +149,8 @@ export class AudioEmitter {
     // Compare with what was last written, not the AudioParams: reading
     // .value crosses into the audio engine, and it holds float32s that never
     // equal the double position, so every emitter rewrote every tick.
-    if(this.mainNode instanceof PannerNode){
-      const px = this.position.x, py = this.position.y, pz = this.position.z + this.elevation;
-      const written = this.pannerWritten;
-      if(written.node !== this.mainNode || written.x !== px || written.y !== py || written.z !== pz){
-        this.writePannerPosition(px, py, pz);
-      }
-    }
+    // A silent emitter (most creatures, most of the time) waits until it plays.
+    if(this.currentSound || this.ffsounds.length) this.syncPannerPosition();
 
     if(this.currentVoiceId != null){
       this.engine?.priorityManager?.updateDistance(this.currentVoiceId, this.getListenerDistanceSq());
@@ -164,6 +159,16 @@ export class AudioEmitter {
 
   /** The panner position last written, so setPosition need not read the AudioParams back. */
   private pannerWritten: { node: AudioNode | null; x: number; y: number; z: number } = { node: null, x: NaN, y: NaN, z: NaN };
+
+  /** Move the panner to the emitter; called before anything starts playing through it. */
+  private syncPannerPosition(): void {
+    if(!(this.mainNode instanceof PannerNode)) return;
+    const px = this.position.x, py = this.position.y, pz = this.position.z + this.elevation;
+    const written = this.pannerWritten;
+    if(written.node !== this.mainNode || written.x !== px || written.y !== py || written.z !== pz){
+      this.writePannerPosition(px, py, pz);
+    }
+  }
 
   private writePannerPosition(x: number, y: number, z: number): void {
     const panner = this.mainNode as PannerNode;
@@ -696,6 +701,7 @@ export class AudioEmitter {
       this.ffsounds.push(sound);
 
       sound.buffer = buffer;
+      this.syncPannerPosition();
       sound.connect(this.mainNode);
       startSource(sound, this.engine.audioCtx.currentTime);
       sound.onended = this.onFireAndForgetEnded;
@@ -726,6 +732,7 @@ export class AudioEmitter {
       this.currentSound.buffer = this.buffers.get(resRef);
       (this.currentSound as any).name = resRef;
       this.currentSound.loop = this.isLooping;
+      this.syncPannerPosition();
       this.currentSound.connect(this.mainNode);
       startSource(this.currentSound, this.engine.audioCtx.currentTime);
       if(!this.isLooping){
@@ -746,6 +753,7 @@ export class AudioEmitter {
         this.currentSound.buffer = buffer;
         (this.currentSound as any).name = resRef;
         this.currentSound.loop = this.isLooping;
+        this.syncPannerPosition();
         this.currentSound.connect(this.mainNode);
         startSource(this.currentSound, this.engine.audioCtx.currentTime);
         if(!this.isLooping){
@@ -800,6 +808,7 @@ export class AudioEmitter {
       this.currentSound.buffer = buffer;
       (this.currentSound as any).name = resRef;
       startSource(this.currentSound, this.engine.audioCtx.currentTime);
+      this.syncPannerPosition();
       this.currentSound.connect(this.mainNode);
       this.currentSound.onended = () => {
         if(generation === this.streamWaveGeneration){
@@ -993,6 +1002,7 @@ export class AudioEmitter {
       this.playNextSound();
     } : undefined;
     startSource(this.currentSound, this.engine.audioCtx.currentTime + delay);
+    this.syncPannerPosition();
     this.currentSound.connect(this.mainNode);
   }
 

@@ -49,8 +49,18 @@ export function stripHeadTrackingFromHturn(hturn: HturnBone): void {
   if(!ud || typeof ud._hturnAnimX !== 'number' || typeof ud._hturnAnimZ !== 'number'){
     return;
   }
-  hturn.rotation.x = ud._hturnAnimX;
-  hturn.rotation.z = ud._hturnAnimZ;
+  setPitchYaw(hturn, ud._hturnAnimX, ud._hturnAnimZ);
+}
+
+/** Both angles in one write: each write of an angle works the quaternion out again. */
+function setPitchYaw(hturn: HturnBone, x: number, z: number): void {
+  const rotation = hturn.rotation as HturnBone['rotation'] & { y?: number; set?: (x: number, y: number, z: number) => unknown };
+  if(rotation.set){
+    rotation.set(x, rotation.y ?? 0, z);
+  }else{
+    rotation.x = x;
+    rotation.z = z;
+  }
 }
 
 /**
@@ -85,10 +95,7 @@ export function applyHeadTrackingToHturn(
     Math.abs(hturn.rotation.x - (ud._hturnComposedX as number)) <= stickyEps &&
     Math.abs(hturn.rotation.z - (ud._hturnComposedZ as number)) <= stickyEps;
 
-  if(sticky){
-    hturn.rotation.x = ud._hturnAnimX as number;
-    hturn.rotation.z = ud._hturnAnimZ as number;
-  }else{
+  if(!sticky){
     ud._hturnAnimX = hturn.rotation.x;
     ud._hturnAnimZ = hturn.rotation.z;
   }
@@ -96,12 +103,7 @@ export function applyHeadTrackingToHturn(
   const lookPitch = Math.abs(pitch) > epsilon ? pitch : 0;
   const lookYaw = Math.abs(yaw) > epsilon ? yaw : undefined;
 
-  hturn.rotation.x = (ud._hturnAnimX as number) + lookPitch;
-  if(typeof lookYaw === 'number'){
-    hturn.rotation.z = lookYaw;
-  }else{
-    hturn.rotation.z = ud._hturnAnimZ as number;
-  }
+  setPitchYaw(hturn, (ud._hturnAnimX as number) + lookPitch, lookYaw ?? (ud._hturnAnimZ as number));
 
   ud._hturnComposedX = hturn.rotation.x;
   ud._hturnComposedZ = hturn.rotation.z;

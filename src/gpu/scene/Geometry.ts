@@ -129,16 +129,32 @@ export class Geometry {
   /** Sphere centred on the box centre with the tightest radius over all vertices. */
   computeBoundingSphere(): Sphere {
     const sphere = this.boundingSphere ??= new Sphere();
-    _box.makeEmpty();
-    this.forEachPosition((v) => { _box.expandByPoint(v); });
-    if (_box.isEmpty()) {
+    // Plain loops: meshes rebuilt every frame (saber trails) come through here each time.
+    const position = this.attributes.get('position');
+    const array = position?.array;
+    let x0 = Infinity, y0 = Infinity, z0 = Infinity, x1 = -Infinity, y1 = -Infinity, z1 = -Infinity;
+    let step = 0, offset = 0;
+    if (position && array instanceof Float32Array) {
+      step = position.stride ? position.stride / 4 : position.itemSize;
+      offset = (position.offset ?? 0) / 4;
+      for (let i = offset; i + 2 < array.length; i += step) {
+        const x = array[i], y = array[i + 1], z = array[i + 2];
+        x0 = Math.min(x0, x); y0 = Math.min(y0, y); z0 = Math.min(z0, z);
+        x1 = Math.max(x1, x); y1 = Math.max(y1, y); z1 = Math.max(z1, z);
+      }
+    }
+    if (!step || x1 < x0 || y1 < y0 || z1 < z0) {
       sphere.center.set(0, 0, 0);
       sphere.radius = -1;
       return sphere;
     }
-    _box.getCenter(sphere.center);
+    const cx = (x0 + x1) * 0.5, cy = (y0 + y1) * 0.5, cz = (z0 + z1) * 0.5;
     let maxSq = 0;
-    this.forEachPosition((v) => { maxSq = Math.max(maxSq, sphere.center.distanceToSquared(v)); });
+    for (let i = offset; i + 2 < array!.length; i += step) {
+      const dx = cx - (array![i] as number), dy = cy - (array![i + 1] as number), dz = cz - (array![i + 2] as number);
+      maxSq = Math.max(maxSq, dx * dx + dy * dy + dz * dz);
+    }
+    sphere.center.set(cx, cy, cz);
     sphere.radius = Math.sqrt(maxSq);
     return sphere;
   }

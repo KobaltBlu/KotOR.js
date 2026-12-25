@@ -195,6 +195,11 @@ export interface EmitterHeaderDraw {
   alphaRef?: number;
 }
 
+function sameFloats(a: Float32Array, b: Float32Array): boolean {
+  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
+  return true;
+}
+
 /** Pack an emitter's draw parameters into the EmitterParams header. */
 export function packEmitterHeader(emitter: OdysseyParticleEmitter, out: Float32Array, draw: EmitterHeaderDraw = {}): Float32Array {
   const node = emitter.node;
@@ -422,7 +427,10 @@ export class GpuEmitter implements GpuEmitterHandle {
     if (objectAlpha !== this.objectAlpha) {
       this.objectAlpha = objectAlpha;
       // A fade changes only the header, which a paused emitter still rewrites.
-      if (this.ticked) this.system.device.queue.writeBuffer(this.buffer, 0, this.packHeader());
+      if (this.ticked) {
+        this.system.device.queue.writeBuffer(this.buffer, 0, this.packHeader());
+        this.headerBuffer = null;
+      }
     }
     // Paused: no births, no ageing and no simulation step; the records stand.
     if (delta <= 0 && this.ticked) return;
@@ -436,13 +444,22 @@ export class GpuEmitter implements GpuEmitterHandle {
     if (control.capacity > this.capacity) this.grow(control.capacity);
     const queue = this.system.device.queue;
     this.writeRecords(queue);
-    queue.writeBuffer(this.buffer, 0, this.packHeader());
+    this.packHeader();
+    if (!sameFloats(this.header, this.headerSent) || this.headerBuffer !== this.buffer) {
+      this.headerSent.set(this.header);
+      this.headerBuffer = this.buffer;
+      queue.writeBuffer(this.buffer, 0, this.header);
+    }
     queue.writeBuffer(this.sim, 0, packSimParams(control, this.simData));
     this.pendingCount = control.highWater;
     const count = control.drawable ? control.highWater : 0;
     this.mesh.instances!.count = count;
     for (const pass of this.framePasses) pass.instances!.count = count;
   }
+
+  /** The header as last uploaded, and the buffer it went to: most emitters' stands still. */
+  private readonly headerSent = new Float32Array(this.header.length);
+  private headerBuffer: GPUBuffer | null = null;
 
   private packHeader(): Float32Array {
     return packEmitterHeader(this.control, this.header, { objectAlpha: this.objectAlpha, alphaRef: this.alphaRef });

@@ -1172,7 +1172,7 @@ export class Item extends GameObject {
     let bonus = 0;
     for(let i = 0, len = this.properties.length; i < len; i++){
       const property = this.properties[i];
-      if(property.isUseable() && property.is(ModuleItemProperty.Ability, ability)){
+      if(property.is(ModuleItemProperty.Ability, ability) && property.isUseable()){
         bonus = Math.max(bonus, property.getValue() || 0);
       }
     }

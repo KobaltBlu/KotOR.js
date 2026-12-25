@@ -73,7 +73,7 @@ export class CreatureStatsService {
    * only. Whole points are added as they build up; the rest is kept.
    */
   updateRegen(delta = 0){
-    if(delta <= 0 || this.host.isDead() || this.host.getHP() <= 0 || !this.host.isPartyMember()) return;
+    if(delta <= 0 || !this.host.isPartyMember() || this.host.isDead() || this.host.getHP() <= 0) return;
     if(this.runtime.getGameKey() === 'k2') this.updateRegenTSL(delta);
     else this.updateRegenK1(delta);
   }

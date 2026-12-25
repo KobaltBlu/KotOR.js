@@ -34,7 +34,16 @@ export type StaticBlockerGrid = {
   /** Objects with no usable AABB — always considered for detailed tests. */
   alwaysDoors: Door[];
   alwaysPlaceables: Placeable[];
+  /** Query results by the block of cells they cover; the grid is replaced when anything in it changes. */
+  results: Map<number, StaticBlockers>;
 };
+
+/** Shared between queries: read only. */
+export type StaticBlockers = { readonly doors: readonly Door[]; readonly placeables: readonly Placeable[] };
+
+/** Most cell blocks kept, and the widest (in cells) that is. */
+const MAX_RESULTS = 4096;
+const MAX_RESULT_SPAN = 1024;
 
 function cellKey(cx: number, cy: number): number {
   // Pack signed 16-bit cell coords into one number.
@@ -135,6 +144,7 @@ export function buildStaticBlockerGrid(area: Area): StaticBlockerGrid {
     cells: new Map(),
     alwaysDoors: [],
     alwaysPlaceables: [],
+    results: new Map(),
   };
   const doors = area.doors;
   if(doors?.length){
@@ -183,6 +193,7 @@ export function invalidateStaticBlockerGrid(area: Area | undefined): void {
 
 /**
  * Collect unique doors / placeables whose cells overlap the segment AABB.
+ * A walker's probes ask for the same few cells many times a frame.
  */
 export function queryStaticBlockersInAabb(
   area: Area,
@@ -190,13 +201,26 @@ export function queryStaticBlockersInAabb(
   maxX: number,
   minY: number,
   maxY: number
-): { doors: Door[]; placeables: Placeable[] } {
+): StaticBlockers {
   const grid = ensureStaticBlockerGrid(area);
   if(!grid.cells.size && !grid.alwaysDoors.length && !grid.alwaysPlaceables.length){
     return {
       doors: area.doors ?? [],
       placeables: area.placeables ?? [],
     };
+  }
+
+  const cx0 = cellCoord(minX);
+  const cx1 = cellCoord(maxX);
+  const cy0 = cellCoord(minY);
+  const cy1 = cellCoord(maxY);
+  const spanX = cx1 - cx0;
+  const spanY = cy1 - cy0;
+  const keep = spanX >= 0 && spanY >= 0 && spanX < MAX_RESULT_SPAN && spanY < MAX_RESULT_SPAN;
+  const key = keep ? ((cellKey(cx0, cy0) >>> 0) * MAX_RESULT_SPAN + spanX) * MAX_RESULT_SPAN + spanY : 0;
+  if(keep){
+    const known = grid.results.get(key);
+    if(known) return known;
   }
 
   const doorSet = new Set<Door>();
@@ -208,10 +232,6 @@ export function queryStaticBlockersInAabb(
     placeableSet.add(grid.alwaysPlaceables[i]);
   }
 
-  const cx0 = cellCoord(minX);
-  const cx1 = cellCoord(maxX);
-  const cy0 = cellCoord(minY);
-  const cy1 = cellCoord(maxY);
   for(let cx = cx0; cx <= cx1; cx++){
     for(let cy = cy0; cy <= cy1; cy++){
       const cell = grid.cells.get(cellKey(cx, cy));
@@ -225,10 +245,15 @@ export function queryStaticBlockersInAabb(
     }
   }
 
-  return {
-    doors: doorSet.size ? Array.from(doorSet) : [],
-    placeables: placeableSet.size ? Array.from(placeableSet) : [],
+  const result: StaticBlockers = {
+    doors: Array.from(doorSet),
+    placeables: Array.from(placeableSet),
   };
+  if(keep){
+    if(grid.results.size >= MAX_RESULTS) grid.results.clear();
+    grid.results.set(key, result);
+  }
+  return result;
 }
 
 /** Sync walkmesh LocalToWorld only when pose/collision matrix is dirty. */

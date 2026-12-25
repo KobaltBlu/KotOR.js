@@ -174,7 +174,7 @@ import {
   savingThrowTypeToImmunity,
 } from "@engine/module/saving-throw/savingThrowMath";
 import {
-  getCreatureSpeedRates,
+  creatureSpeedTable, getCreatureSpeedRates,
   coalesceDriveAnimRun,
   coalesceDriveAnimWalk,
   coalesceDriveMaxSpeed,
@@ -2907,6 +2907,8 @@ export class Creature extends GameObject {
    * IsInjured — skip when appearance.disableinjuredanim.
    */
   isInjured(){
+    // At full vitality or above: settled without working the maximum out.
+    if((this.currentHitPoints | 0) >= (this.hitPoints | 0)) return false;
     if(this.getAppearance()?.disableinjuredanim) return false;
     return super.isInjured();
   }
@@ -3632,16 +3634,7 @@ export class Creature extends GameObject {
   private resolveCreatureSpeed(){
     const speeds = GameState.SWRuleSet?.creatureSpeeds;
     const table = speeds?.length
-      ? {
-          rows: Object.fromEntries(
-            speeds.map((s, i) => [i, {
-              walkrate: s.walkrate,
-              runrate: s.runrate,
-              '2daname': s.twoDAName,
-              label: s.label,
-            }])
-          ),
-        }
+      ? creatureSpeedTable(speeds)
       : GameState.TwoDAManager.datatables.get('creaturespeed');
     const token = this.creatureAppearance?.moverate;
     return getCreatureSpeedRates(this.getWalkRateId(), token, table as any);

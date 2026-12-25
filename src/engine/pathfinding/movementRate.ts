@@ -30,6 +30,22 @@ export type CreatureSpeedTable = {
   rows: Record<string | number, CreatureSpeedRow> | CreatureSpeedRow[];
 };
 
+type RuleSetSpeed = { walkrate?: any; runrate?: any; twoDAName?: string; label?: string };
+
+let _speeds: readonly RuleSetSpeed[] | undefined;
+let _speedTable: CreatureSpeedTable;
+
+/** The rule set's speeds as a creaturespeed table, built once for each loaded list. */
+export function creatureSpeedTable(speeds: readonly RuleSetSpeed[]): CreatureSpeedTable {
+  if(_speeds !== speeds){
+    _speeds = speeds;
+    _speedTable = {
+      rows: Array.from(speeds, (s) => ({ walkrate: s.walkrate, runrate: s.runrate, '2daname': s.twoDAName, label: s.label })),
+    };
+  }
+  return _speedTable;
+}
+
 /**
  * Case-insensitive match of appearance MOVERATE token to creaturespeed.2da
  * 2DANAME / label. Falls back to PLAYER (row 0) then NORM.
@@ -40,6 +56,17 @@ export function resolveMoverateRowIndex(
 ): number {
   if(!table?.rows) return WALK_RATE_PLAYER;
   const rows = table.rows as Record<string | number, CreatureSpeedRow>;
+  let known = _moverateRows.get(rows);
+  if(!known) _moverateRows.set(rows, known = new Map());
+  let index = known.get(moverateToken);
+  if(index === undefined) known.set(moverateToken, index = findMoverateRowIndex(rows, moverateToken));
+  return index;
+}
+
+/** Row index by MOVERATE token, per loaded table (every walking creature asks every frame). */
+const _moverateRows = new WeakMap<object, Map<string | undefined, number>>();
+
+function findMoverateRowIndex(rows: Record<string | number, CreatureSpeedRow>, moverateToken: string | undefined): number {
   const token = (moverateToken || 'NORM').toUpperCase().trim();
   const aliases: Record<string, string> = {
     WEE_FOLK: 'WEE_FOLK',

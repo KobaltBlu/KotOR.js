@@ -13,7 +13,11 @@ export function maxScaleOnAxis(m: Matrix4): number {
 
 /** Transform a local bounding sphere to world space (radius scaled by the largest axis scale). */
 export function worldBoundingSphere(local: Sphere, matrixWorld: Matrix4, out: Sphere = new Sphere()): Sphere {
-  out.center.copy(local.center).applyMatrix4(matrixWorld);
+  const e = matrixWorld.elements;
+  if (e[3] === 0 && e[7] === 0 && e[11] === 0 && e[15] === 1) {
+    const { x, y, z } = local.center;
+    out.center.set(e[0] * x + e[4] * y + e[8] * z + e[12], e[1] * x + e[5] * y + e[9] * z + e[13], e[2] * x + e[6] * y + e[10] * z + e[14]);
+  } else out.center.copy(local.center).applyMatrix4(matrixWorld);
   out.radius = local.radius * maxScaleOnAxis(matrixWorld);
   return out;
 }

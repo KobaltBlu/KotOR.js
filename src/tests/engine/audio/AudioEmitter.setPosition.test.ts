@@ -1,8 +1,8 @@
 /**
  * @jest-environment node
  *
- * setPosition writes the panner only when the position changes, without
- * reading the AudioParams back.
+ * setPosition writes the panner only when the position changes and something
+ * is playing, without reading the AudioParams back.
  */
 import { describe, expect, it, jest } from '@jest/globals';
 
@@ -29,6 +29,7 @@ function emitter(): { e: AudioEmitter; panner: FakePanner } {
   const e = new AudioEmitter(engine as unknown as ConstructorParameters<typeof AudioEmitter>[0]);
   const panner = new FakePanner();
   e.mainNode = panner as unknown as AudioNode;
+  e.currentSound = {} as AudioBufferSourceNode;
   return { e, panner };
 }
 
@@ -47,5 +48,15 @@ describe('AudioEmitter.setPosition', () => {
     e.setPosition(1, 2, 4);
     expect(panner.positionZ.writes).toBe(2);
     expect(panner.positionZ.value).toBe(4);
+  });
+
+  it('leaves a silent panner alone, and moves it with a one-shot sound', () => {
+    const { e, panner } = emitter();
+    e.currentSound = undefined;
+    e.setPosition(1, 2, 3);
+    expect(panner.positionX.writes).toBe(0);
+    e.ffsounds.push({} as AudioBufferSourceNode);
+    e.setPosition(1, 2, 3);
+    expect([panner.positionX.value, panner.positionY.value, panner.positionZ.value]).toEqual([1, 2, 3]);
   });
 });

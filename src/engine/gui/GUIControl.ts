@@ -1207,16 +1207,26 @@ export class GUIControl {
 
   resetPulse(){
     const opacity = this.disableSelection ? 0.5 : 1;
-    if(this.chrome?.material){
-      this.chrome.material.uniforms.edgeOpacity.value = opacity * this.borderAlpha;
-      this.chrome.material.uniforms.fillOpacity.value = opacity * this.borderAlpha;
-      this.chrome.material.uniforms.opacity.value = 1;
-      this.chrome.material.uniformsNeedUpdate = true;
+    // Every idle control, every frame: write only what differs.
+    const chrome = this.chrome?.material;
+    if(chrome){
+      const u = chrome.uniforms, alpha = opacity * this.borderAlpha;
+      if(u.edgeOpacity.value !== alpha || u.fillOpacity.value !== alpha || u.opacity.value !== 1){
+        u.edgeOpacity.value = alpha;
+        u.fillOpacity.value = alpha;
+        u.opacity.value = 1;
+        chrome.uniformsNeedUpdate = true;
+      }
     }
 
-    if(this.text.material){
-      this.text.material.uniforms.opacity.value = 1 * opacity;
-      this.setTextColor(this.text.color.r, this.text.color.g, this.text.color.b);
+    const text = this.text.material;
+    if(text){
+      const u = text.uniforms;
+      if(u.opacity.value !== opacity) u.opacity.value = opacity;
+      if(u.diffuse.value !== this.text.color){
+        u.diffuse.value = this.text.color;
+        text.needsUpdate = true;
+      }
     }
 
     if(this.disableSelection || this.disableHover){
