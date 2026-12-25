@@ -4,7 +4,7 @@ import { SAVE, SnapshotSender } from "@engine/multiplayer/session/SnapshotTransf
 import type { Transport } from "@engine/multiplayer/transport/Transport";
 import { MessageKind } from "@engine/multiplayer/wire/MessageKind";
 import { clipText, MAX_CHAT_BYTES, MAX_NAME_BYTES } from "@engine/multiplayer/wire/messages";
-import type { MessageBody, PlayerEntry } from "@engine/multiplayer/wire/messages";
+import type { HeroChoices, MessageBody, PlayerEntry } from "@engine/multiplayer/wire/messages";
 
 export interface GameIdentity {
   gameKey: string;
@@ -55,6 +55,11 @@ export interface HostEvents {
   move?(guest: Guest, move: MessageBody<MessageKind.Move>): void;
   command?(guest: Guest, command: MessageBody<MessageKind.Command>): void;
   pauseRequest?(guest: Guest, paused: boolean): void;
+  /** This guest has to make a character before they can come in. */
+  heroAsked?(guest: Guest): void;
+  heroMade?(guest: Guest, choices: HeroChoices): void;
+  /** The guest opened or left the character creation screens. */
+  makingHero?(guest: Guest, open: boolean): void;
   /** A guest has seen the movie, or wants to skip it. */
   movieAnswer?(guest: Guest, answer: MessageBody<MessageKind.MovieAnswer>): void;
 }
@@ -256,6 +261,13 @@ export class HostSession {
     guest.sender = new SnapshotSender(guest.connection, this.snapshotId, data);
   }
 
+  /** Until the guest answers they have no part in the game. */
+  askHero(guest: Guest, reason = ''): void {
+    guest.loadedSnapshot = 0;
+    guest.sender = undefined;
+    guest.connection?.send(MessageKind.HeroAsked, { reason: clipText(reason, 256) });
+  }
+
   sendSave(guest: Guest, data: Uint8Array): void {
     if(guest.connection) guest.saves.push(new SnapshotSender(guest.connection, ++this.#lastSave, data, SAVE));
   }
@@ -314,6 +326,12 @@ export class HostSession {
         return;
       case MessageKind.PauseRequest:
         if(this.guestsMayPause) this.events.pauseRequest?.(guest, (body as MessageBody<MessageKind.PauseRequest>).paused);
+        return;
+      case MessageKind.Hero:
+        this.events.heroMade?.(guest, body as HeroChoices);
+        return;
+      case MessageKind.MakingHero:
+        this.events.makingHero?.(guest, (body as MessageBody<MessageKind.MakingHero>).open);
         return;
       case MessageKind.MovieAnswer:
         this.events.movieAnswer?.(guest, body as MessageBody<MessageKind.MovieAnswer>);

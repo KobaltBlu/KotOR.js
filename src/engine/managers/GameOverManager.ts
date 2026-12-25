@@ -494,6 +494,12 @@ export class GameOverManager {
   static QuitToMainMenu(){
     // A host can load a save from the main menu, and the others wait for it.
     if(!isMultiplayerHost()) leaveMultiplayer();
+    this.LeaveGame();
+    GameState.MenuManager.MainMenu.Start();
+  }
+
+  /** Unload the module; the caller opens the menu that comes next. */
+  static LeaveGame(){
     this.Reset();
     GameState.FadeOverlayManager.Stop();
     GameState.MenuManager.ClearMenus();
@@ -508,7 +514,6 @@ export class GameOverManager {
 
     NWScript.Reload();
     GameState.controls?.initKeys?.();
-    GameState.MenuManager.MainMenu.Start();
   }
 
   /** Whether there is any save to load. */

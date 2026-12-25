@@ -244,3 +244,32 @@ describe('snapshots', () => {
     expect(saves.map((data) => [data.length, data[0], data[data.length - 1]])).toEqual([[40000, 1, 1], [70, 2, 2]]);
   });
 });
+
+describe('making a character', () => {
+  const choices = { slot: 4, portrait: 12, name: 'Anna', abilities: [14, 14, 14, 14, 12, 10], skills: [4, 2, 0, 0, 0, 0, 0, 0], feats: [5, 8] };
+
+  it('takes the guest out of the game until it is done', async () => {
+    const heroMade = jest.fn();
+    const { host, admit } = setup({ heroMade });
+    const heroAsked = jest.fn();
+    const { guest } = await admit({ heroAsked });
+    host.guests[0].loadedSnapshot = guest.loadedSnapshot = 1;
+    host.askHero(host.guests[0], 'Too many feats were taken');
+    await settle();
+    expect(heroAsked.mock.calls).toEqual([['Too many feats were taken']]);
+    expect([host.guests[0].loadedSnapshot, guest.loadedSnapshot]).toEqual([0, 0]);
+    guest.sendHero(choices);
+    await settle();
+    expect(heroMade.mock.calls).toEqual([[host.guests[0], choices]]);
+  });
+
+  it('tells the host when the screens are opened and left', async () => {
+    const makingHero = jest.fn();
+    const { host, admit } = setup({ makingHero });
+    const { guest } = await admit();
+    guest.tellMakingHero(true);
+    guest.tellMakingHero(false);
+    await settle();
+    expect(makingHero.mock.calls).toEqual([[host.guests[0], true], [host.guests[0], false]]);
+  });
+});

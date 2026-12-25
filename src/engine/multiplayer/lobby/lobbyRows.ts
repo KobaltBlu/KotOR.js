@@ -31,7 +31,8 @@ function characterOf(player: PlayerEntry): string {
 function playerRow(player: PlayerEntry, act?: () => void): LobbyRow {
   const state = !player.connected ? 'away' : player.isHost ? 'host' : player.ready ? 'ready' : 'not ready';
   const character = characterOf(player);
-  const plays = character ? `${player.name} plays ${character}.` : `${player.name} has nobody to play yet. They watch until your party has room for them.`;
+  const plays = character ? `${player.name} plays ${character}.`
+    : MultiplayerManager.host?.isMaking(player.id) ? `${player.name} is making a character.` : `${player.name} has no character in the game yet.`;
   return row(`${player.name} (${state})`, act ? `${plays}\n\nPick to change this or to remove them.` : plays, act);
 }
 
@@ -97,10 +98,15 @@ function hostRows(screen: LobbyScreen): LobbyRow[] {
 
 function guestRows(screen: LobbyScreen): LobbyRow[] {
   const leave = row('Leave', 'Goes back to your main menu. The game plays for you while you are away.', () => Lobby.leaveHost());
-  const session = MultiplayerManager.guest?.session;
+  const guest = MultiplayerManager.guest;
+  const session = guest?.session;
   if(!session?.lobby) return [row('Waiting for the host', 'The host has to let you in.'), leave];
   return [
-    ...(GameState.module ? [] : [row(session.self?.ready ? 'Ready: Yes' : 'Ready: No', 'Tells the host you are ready. The game starts for you when the host starts or loads one.', () => Lobby.toggleReady())]),
+    ...(GameState.module ? [] : [
+      row(guest?.heroName ? `Character: ${guest.heroName}` : 'Make Your Character',
+        `${guest?.heroName ? 'Pick to make another. ' : ''}You play them in a new game, and in any game you were not part of before. In a game you were in, you get back who you had.`, () => guest?.makeHero()),
+      row(session.self?.ready ? 'Ready: Yes' : 'Ready: No', 'Tells the host you are ready. The game starts for you when the host starts or loads one.', () => Lobby.toggleReady()),
+    ]),
     ...Lobby.players.map((p) => playerRow(p)),
     chatRow(screen),
     leave,

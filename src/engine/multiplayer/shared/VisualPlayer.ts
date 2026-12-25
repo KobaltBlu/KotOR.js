@@ -7,6 +7,7 @@ import { SpellCastInstance } from "@engine/combat/SpellCastInstance";
 import type { GameEffect } from "@engine/effects/GameEffect";
 import type { Creature } from "@engine/module/creature/Creature";
 import type { GameObject } from "@engine/module/game-object/GameObject";
+import { ownHero } from "@engine/multiplayer/hero/storyParty";
 import { FlashPlace } from "@engine/multiplayer/shared/sharedEvents";
 import type { SharedBody, SharedEvent } from "@engine/multiplayer/shared/sharedEvents";
 import EngineLocation from "@engine/runtime/EngineLocation";
@@ -41,15 +42,39 @@ function makeLasting({ type, row, node, missed, hook, caster, id }: Looks['lasti
   return effect;
 }
 
+/** A stand-in made to look like the player looks like the guest's own hero to the guest. */
+function rowFor(target: GameObject, { type, row }: { type: number; row: number }): number {
+  if(type !== GameEffectType.EffectDisguise) return row;
+  const { ActualPlayerTemplate, party } = GameState.PartyManager;
+  const hero = ownHero();
+  if(!hero || party.includes(target as Creature)) return row;
+  if(row !== ActualPlayerTemplate?.getFieldByLabel('Appearance_Type')?.getValue()) return row;
+  return hero.pm_IsDisguised ? hero.pm_Appearance : hero.appearance;
+}
+
 /** On a guest: shows the host's shots, powers and other visuals. */
 export class VisualPlayer {
   #casts = new Map<number, SpellCastInstance>();
+
+  /** For stand-ins that were already dressed when the guest came in. */
+  dressStandIns(creatures: readonly Creature[]): void {
+    for(const creature of creatures){
+      for(const effect of creature.effects){
+        const row = effect.getInt(0);
+        const own = rowFor(creature, { type: effect.type, row });
+        if(own === row) continue;
+        effect.setInt(0, own);
+        creature.setAppearance(own);
+        creature.loadModel().catch((e) => console.error('Could not dress a stand-in', e));
+      }
+    }
+  }
 
   looks({ object: id, speed, lasting }: Looks): void {
     const target = object(id);
     if(!target) return;
     target.movementSpeed = speed;
-    const wanted = new Map(lasting.map((e) => [key(e.type, e.row, e.id), e]));
+    const wanted = new Map(lasting.map((e) => ({ ...e, row: rowFor(target, e) })).map((e) => [key(e.type, e.row, e.id), e]));
     for(const effect of target.effects.slice()){
       const known = effect?.type === GameEffectType.EffectVisualEffect || effect?.type === GameEffectType.EffectBeam
         || effect?.type === GameEffectType.EffectDisguise;

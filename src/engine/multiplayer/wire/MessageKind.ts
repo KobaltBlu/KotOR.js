@@ -26,4 +26,9 @@ export enum MessageKind {
   /** A movie everyone watches, and who is done with it. */
   Movie = 23,
   MovieAnswer = 24,
+  /** The host has no character for this guest yet. */
+  HeroAsked = 25,
+  Hero = 26,
+  /** The guest opened or left the character creation screens. */
+  MakingHero = 27,
 }

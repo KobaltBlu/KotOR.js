@@ -61,6 +61,8 @@ export interface MultiplayerHooks {
   talk?(move: TalkMove, reply: number): boolean;
   /** What this player is shown about whose turn it is. */
   conversation?(): ConversationLook | undefined;
+  /** A new character is finished. Returns true when the game is not to begin yet; `begin` starts it. */
+  heroMade?(begin: () => void): boolean;
   /** Host: why nothing may happen yet in an area that was just entered. */
   holdsStart?(): string;
   /** Host: the game was saved in this folder and slot; `isLeaving` when on the way to another area. */
@@ -149,6 +151,11 @@ export function conversationLook(): ConversationLook | undefined {
 /** Set while the host waits for guests to arrive in a new area, so that nobody misses how it begins. */
 export function startNotice(): string {
   return hooks.holdsStart?.() ?? '';
+}
+
+/** True when a finished character is for someone else's game, or the others are still making theirs. */
+export function holdsNewGame(begin: () => void): boolean {
+  return hooks.heroMade?.(begin) ?? false;
 }
 
 export function openRemoteContainer(creature: Creature, container: GameObject): void {

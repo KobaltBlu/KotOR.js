@@ -8,6 +8,7 @@ import { GuestSession } from "@engine/multiplayer/session/GuestSession";
 import type { GuestEvents } from "@engine/multiplayer/session/GuestSession";
 import type { GameIdentity } from "@engine/multiplayer/session/HostSession";
 import { enterSavedHeroes } from "@engine/multiplayer/hero/guestHeroes";
+import { choicesOf } from "@engine/multiplayer/hero/makeHero";
 import { GameplayCapture } from "@engine/render/GameplayCapture";
 import { PICTURE_FILE } from "@engine/multiplayer/guest-saves/multiplayerFile";
 import { unpackSave } from "@engine/multiplayer/guest-saves/packSave";
@@ -55,6 +56,14 @@ export class GuestGame {
     answer: (serial, skip) => this.session.answerMovie(serial, skip),
   });
   #busy = false;
+  /** What this player's own character is called, once it was made. */
+  heroName = '';
+  /** The host wants a character; what was wrong with the last one, if anything. */
+  #asked?: string;
+  /** Whether the host was told that the character creation screens are open. */
+  #isMaking = false;
+  /** The last change of menus; a game that loads meanwhile would end up behind them. */
+  #menus: Promise<unknown> = Promise.resolve();
   #keeping = Promise.resolve();
   /** What this player may do in the host's conversation. */
   #seat = new ConversationSeat(conversationTable(() => this.session.lobby?.players ?? [], () => this.session.self?.id ?? -1, () => this.now()));
@@ -77,6 +86,7 @@ export class GuestGame {
       talk: (move, reply) => { this.#talk(move, reply); return true; },
       conversation: () => this.#seat.look(),
       movies: this.#movie,
+      heroMade: () => { this.#sendHero(); return true; },
       others: () => (this.session.lobby?.players ?? []).filter((p) => p.connected && p.id !== this.session.self?.id).map(({ id, name }) => ({ id, name })),
       give: (item, player) => this.#send(makeOrder(OrderKind.Give, { item: item.id, value: player })),
     });
@@ -85,6 +95,7 @@ export class GuestGame {
       lobbyChanged: (lobby) => { if(this.session.loadedSnapshot) this.#takeCharacter(); events.lobbyChanged?.(lobby); },
       snapshot: (id, data) => { this.#loading = { id, data }; void this.#load(); events.snapshot?.(id, data); },
       save: (data) => { void this.#keepSave(data); },
+      heroAsked: (reason) => { this.#loading = undefined; this.heroName = ''; this.#asked = reason; events.heroAsked?.(reason); },
       movie: (movie) => this.#movie.receive(movie),
       world: (message) => this.#applier.receive(message.time, message.records),
       worldEvent: ({ type, body }) => {
@@ -130,6 +141,36 @@ export class GuestGame {
     }
   }
 
+  /** Opens the character creation screens, which are the game's own. */
+  makeHero(reason = ''): void {
+    this.#asked = undefined;
+    // They may have begun on their own.
+    if(!reason && GameState.CharGenManager.isOpen()) return;
+    this.#shared?.end();
+    this.#shared = undefined;
+    if(GameState.module) GameState.GameOverManager.LeaveGame();
+    else GameState.MenuManager.ClearMenus();
+    this.#menus = GameState.CharGenManager.Start().then(() => {
+      if(reason) GameState.MenuManager.InGameConfirm.fromString(reason);
+    }).catch((e: unknown) => console.error('Could not open character creation', e));
+  }
+
+  #tellMaking(): void {
+    const isMaking = GameState.CharGenManager.isOpen();
+    if(!this.session.lobby || isMaking === this.#isMaking) return;
+    this.#isMaking = isMaking;
+    this.session.tellMakingHero(isMaking);
+  }
+
+  #sendHero(): void {
+    const { selectedClass, selectedCreature } = GameState.CharGenManager;
+    const choices = choicesOf(selectedClass, selectedCreature);
+    this.heroName = choices.name;
+    this.session.sendHero(choices);
+    const { MainMenu, MenuMultiplayer } = GameState.MenuManager;
+    this.#menus = MainMenu.Start().then(() => MenuMultiplayer.open());
+  }
+
   /** Loads the newest snapshot; one that arrives meanwhile is loaded next. */
   async #load(): Promise<void> {
     if(this.#busy) return;
@@ -143,6 +184,7 @@ export class GuestGame {
         this.#applier = new WorldApplier();
         this.#collector = new OrderCollector();
         this.#askedStealth = undefined;
+        await this.#menus;
         const before = GameState.module;
         await loadSnapshot(data);
         await this.#untilPlaying(before);
@@ -184,11 +226,14 @@ export class GuestGame {
     setRemoteCreatures([]);
     if(creature && party[0] !== creature) GameState.PartyManager.SwitchLeaderAtIndex(party.indexOf(creature));
     setRemoteCreatures(party.filter((c) => c && c !== creature).map((c) => c.id));
+    this.#shared?.dressStandIns();
   }
 
   /** Call once a frame, after the game has moved. */
   update(): void {
     this.session.update();
+    if(this.#asked !== undefined && !this.#busy) this.makeHero(this.#asked);
+    this.#tellMaking();
     if(this.#busy || !this.session.loadedSnapshot || GameState.Mode === EngineMode.LOADING) return;
     // The host decides whether the game is paused, so a pause here is only a request.
     const paused = GameState.State === EngineState.PAUSED;

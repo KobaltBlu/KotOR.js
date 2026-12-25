@@ -630,7 +630,7 @@ export class CutsceneManager {
     const privateConvo = this.privateConversation;
     for(let i = 0; i < party.length; i++){
       const member = party[i];
-      if(!isCreature(member)) continue;
+      if(!isCreature(member) || member.destroyed) continue;
       if(privateConvo && !this.isDialogParticipant(member)){
         continue;
       }

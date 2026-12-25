@@ -124,6 +124,8 @@ export class Lobby {
         joinRequest: (request) => { Lobby.requests.push(request); Lobby.#changed(); Lobby.#askNext(); },
         joinRequestGone: (id) => { Lobby.requests = Lobby.requests.filter((r) => r.id !== id); Lobby.#changed(); },
         guestJoined: (guest) => Lobby.#say(`${guest.name} joined.`),
+        heroAsked: (guest) => Lobby.#say(`${guest.name} is making a character.`),
+        heroMade: (guest, { name }) => Lobby.#say(`${guest.name} is ready to play ${name}.`),
         guestLeft: (guest) => Lobby.#say(`${guest.name} lost the connection. The game plays for them until they are back.`),
         guestRemoved: (guest) => Lobby.#say(`${guest.name} was removed.`),
       });
@@ -200,9 +202,11 @@ export class Lobby {
   static async #ended(why: string): Promise<void> {
     Lobby.#attempt++;
     Lobby.busy = '';
-    if(GameState.module || GameState.loadingModule){
-      GameState.GameOverManager.QuitToMainMenu();
-      const menu = GameState.MenuManager.MainMenu;
+    const menu = GameState.MenuManager.MainMenu;
+    const isInGame = !!(GameState.module || GameState.loadingModule);
+    if(isInGame || GameState.CharGenManager.isOpen()){
+      if(isInGame) GameState.GameOverManager.QuitToMainMenu();
+      else void menu.Start();
       for(let i = 0; i < 100 && !menu.isVisible(); i++) await new Promise((resolve) => setTimeout(resolve, 100));
     }
     Lobby.#changed();

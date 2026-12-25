@@ -5,7 +5,8 @@ import { GameFileSystem } from '@core/filesystem/GameFileSystem';
 import { GFFField } from '@core/resource/GFFField';
 import { GFFObject } from '@core/resource/GFFObject';
 import { FIRST_HERO_NUMBER } from '@engine/multiplayer/hero/storyParty';
-import { benchAll, benchHero, campaignId, enterHero, enterSavedHeroes, forgetGuestHeroes, heroFor, keepHero, loadGuestHeroes, saveGuestHeroes } from '@engine/multiplayer/hero/guestHeroes';
+import { addHero, benchAll, benchHero, campaignId, enterHero, enterSavedHeroes, findHero, forgetGuestHeroes, keepHero, loadGuestHeroes, saveGuestHeroes } from '@engine/multiplayer/hero/guestHeroes';
+import type { GuestHero } from '@engine/multiplayer/hero/guestHeroes';
 import { GameState } from '@engine/runtime/GameState';
 
 const INFO = 'savenfo.res';
@@ -20,7 +21,6 @@ const templateOf = (name: string): GFFObject => {
   return template;
 };
 
-jest.mock('@engine/multiplayer/hero/starterHero', () => ({ makeStarterHero: (name: string) => templateOf(name) }));
 jest.mock('@engine/pathfinding/openWalkLocation', () => ({ findOpenWalkLocation: () => false }));
 
 class FakeCreature {
@@ -72,6 +72,8 @@ beforeEach(() => {
 /** What was added to the save, which had its info already. */
 const written = () => [...files.keys()].map((name) => path.basename(name)).filter((name) => name !== INFO);
 const nobody = () => false;
+/** As the host does it: who they had before, or someone new. */
+const heroFor = (owner: string, taken: (hero: GuestHero) => boolean, current?: GuestHero) => findHero(owner, taken, current) ?? addHero(owner, templateOf(owner));
 const things = (hero: any) => hero.bag.map((item: any) => item.tag);
 
 describe('guests\' heroes', () => {

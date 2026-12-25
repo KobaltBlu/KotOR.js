@@ -13,7 +13,6 @@ import { FIRST_HERO_NUMBER } from "@engine/multiplayer/hero/storyParty";
 import { INFO_FILE, MULTIPLAYER_FILE, newMultiplayerFile, readMultiplayerFile, setText, structsIn, textOf } from "@engine/multiplayer/guest-saves/multiplayerFile";
 import { describeHero } from "@engine/multiplayer/hero/describeHero";
 import { isAtStart, LOCKER_FIELD, startingGear, WORN_FIELD } from "@engine/multiplayer/hero/startingGear";
-import { makeStarterHero } from "@engine/multiplayer/hero/starterHero";
 import { GameState } from "@engine/runtime/GameState";
 import { Vector3 } from "@math";
 
@@ -57,22 +56,23 @@ export function campaignId(): string {
 export const placeOf = (hero: GuestHero): number => heroes.indexOf(hero);
 
 /**
- * The hero this player had before, or a new one. `current` is the one they
- * have now, which no longer counts once another game was loaded.
+ * The hero this player had before, if any. `current` is the one they have
+ * now, which no longer counts once another game was loaded.
  */
-export function heroFor(owner: string, taken: (hero: GuestHero) => boolean, current?: GuestHero): GuestHero {
+export function findHero(owner: string, taken: (hero: GuestHero) => boolean, current?: GuestHero): GuestHero | undefined {
   if(current && heroes.includes(current)) return current;
-  let hero = heroes.find((h) => h.owner === owner && !taken(h));
-  if(!hero){
-    const template = makeStarterHero(owner);
-    // The story begins in bed, with the clothes still in the footlocker.
-    if(isAtStart()) template.RootNode.removeFieldByLabel(WORN_FIELD);
-    // Straight into place: being told of new items would hold up the opening scene.
-    const gear = startingGear(template);
-    const things: Pick<GuestHero, 'bag' | 'locker'> = isAtStart() ? { bag: [], locker: gear } : { bag: gear };
-    hero = { owner, number: FIRST_HERO_NUMBER + heroes.length, template, module: '', ...things };
-    heroes.push(hero);
-  }
+  return heroes.find((h) => h.owner === owner && !taken(h));
+}
+
+/** Takes in a character that was just made, with what they start out with. */
+export function addHero(owner: string, template: GFFObject): GuestHero {
+  // The story begins in bed, with the clothes still in the footlocker.
+  if(isAtStart()) template.RootNode.removeFieldByLabel(WORN_FIELD);
+  // Straight into place: being told of new items would hold up the opening scene.
+  const gear = startingGear(template);
+  const things: Pick<GuestHero, 'bag' | 'locker'> = isAtStart() ? { bag: [], locker: gear } : { bag: gear };
+  const hero = { owner, number: FIRST_HERO_NUMBER + heroes.length, template, module: '', ...things };
+  heroes.push(hero);
   return hero;
 }
 

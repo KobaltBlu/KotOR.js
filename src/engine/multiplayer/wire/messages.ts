@@ -7,6 +7,8 @@ import { ProtocolError } from "@engine/multiplayer/wire/ProtocolError";
 
 export const MAX_NAME_BYTES = 64;
 export const MAX_CHAT_BYTES = 512;
+const ABILITY_COUNT = 6;
+const SKILL_COUNT = 8;
 
 const player = struct({
   id: u8,
@@ -42,6 +44,19 @@ export const MESSAGE_CODECS = {
     audience: list(u8, 16), done: list(u8, 16), skips: list(u8, 16),
   }),
   [MessageKind.MovieAnswer]: struct({ serial: u32, skip: bool }),
+  /** `reason` says what was wrong with the last one, if there was one. */
+  [MessageKind.HeroAsked]: struct({ reason: text(256) }),
+  /** What the guest picked; the host works out the character from it. */
+  [MessageKind.Hero]: struct({
+    /** The place on the class screen, which stands for a class and a sex. */
+    slot: u8,
+    portrait: u16,
+    name: text(MAX_NAME_BYTES),
+    abilities: list(u8, ABILITY_COUNT),
+    skills: list(u8, SKILL_COUNT),
+    feats: list(u16, 64),
+  }),
+  [MessageKind.MakingHero]: struct({ open: bool }),
   [MessageKind.SnapshotLoaded]: struct({ transferId: u32 }),
   [MessageKind.World]: struct({ snapshotId: u32, time: f32, records: bytes }),
   [MessageKind.Move]: struct({
@@ -67,6 +82,7 @@ export const MESSAGE_CODECS = {
 
 export type MessageBody<K extends MessageKind> = CodecValue<(typeof MESSAGE_CODECS)[K]>;
 export type PlayerEntry = CodecValue<typeof player>;
+export type HeroChoices = MessageBody<MessageKind.Hero>;
 export type LobbyBody = MessageBody<MessageKind.Lobby>;
 
 export function encodeBody<K extends MessageKind>(kind: K, body: MessageBody<K>): Uint8Array {

@@ -61,6 +61,11 @@ export class SharedReceiver {
     }
   }
 
+  /** Call once this player leads the party, as stand-ins take after them. */
+  dressStandIns(): void {
+    this.#visuals.dressStandIns(GameState.module?.area?.creatures ?? []);
+  }
+
   /** The area is going away; its numbers will soon mean other things. */
   end(): void {
     this.#ended = true;

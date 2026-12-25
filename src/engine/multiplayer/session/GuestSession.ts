@@ -5,7 +5,7 @@ import { SnapshotReceiver } from "@engine/multiplayer/session/SnapshotTransfer";
 import type { Transport } from "@engine/multiplayer/transport/Transport";
 import { MessageKind } from "@engine/multiplayer/wire/MessageKind";
 import { clipText, MAX_CHAT_BYTES, MAX_NAME_BYTES } from "@engine/multiplayer/wire/messages";
-import type { LobbyBody, MessageBody, PlayerEntry } from "@engine/multiplayer/wire/messages";
+import type { HeroChoices, LobbyBody, MessageBody, PlayerEntry } from "@engine/multiplayer/wire/messages";
 
 export interface GuestEvents {
   welcomed?(): void;
@@ -15,6 +15,8 @@ export interface GuestEvents {
   snapshotProgress?(progress: number): void;
   /** Load this, then call `snapshotLoaded`. */
   snapshot?(snapshotId: number, data: Uint8Array): void;
+  /** The host needs a character from this player; `reason` says what was wrong with the last one. */
+  heroAsked?(reason: string): void;
   /** The host saved: this is the same moment as this player's own save. */
   save?(data: Uint8Array): void;
   movie?(movie: MessageBody<MessageKind.Movie>): void;
@@ -88,6 +90,14 @@ export class GuestSession {
     return commandId;
   }
 
+  sendHero(choices: HeroChoices): void {
+    this.connection.send(MessageKind.Hero, { ...choices, name: clipText(choices.name, MAX_NAME_BYTES) });
+  }
+
+  tellMakingHero(open: boolean): void {
+    this.connection.send(MessageKind.MakingHero, { open });
+  }
+
   answerMovie(serial: number, skip: boolean): void {
     this.connection.send(MessageKind.MovieAnswer, { serial, skip });
   }
@@ -134,6 +144,10 @@ export class GuestSession {
         if(whole) this.events.snapshot?.(chunk.transferId, whole);
         return;
       }
+      case MessageKind.HeroAsked:
+        this.loadedSnapshot = 0;
+        this.events.heroAsked?.((body as MessageBody<MessageKind.HeroAsked>).reason);
+        return;
       case MessageKind.Movie:
         this.events.movie?.(body as MessageBody<MessageKind.Movie>);
         return;

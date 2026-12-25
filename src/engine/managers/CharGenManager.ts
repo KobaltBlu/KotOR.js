@@ -39,6 +39,7 @@ import {
   resolveCharGenAppearanceHead,
 } from "@engine/rules/chargenAppearance";
 import { createDefaultPartyFollowInfo } from "@engine/module/creature/Creature";
+import { holdsNewGame } from "@engine/multiplayer/multiplayerRole";
 import { ModuleLoadCoordinator } from '@engine/runtime/ModuleLoadCoordinator';
 
 /** step indices. */
@@ -108,6 +109,8 @@ export class CharGenManager {
   /** Highest unlocked custom-panel step (portrait → … → play). */
   static customStep: number = CharGenCustomStep.PORTRAIT;
 
+  private static started = false;
+
   static ltrMaleName: LTRObject;
   static ltrFemaleName: LTRObject;
   static ltrLastName: LTRObject;
@@ -155,9 +158,18 @@ export class CharGenManager {
     return GameState.GameKey == GameEngineType.TSL ? '001EBO' : 'end_m01aa';
   }
 
+  /** From New Game until the game begins or the player goes back to the main menu. */
+  static isOpen(): boolean {
+    const { activeMenus, MainMenu } = GameState.MenuManager;
+    return CharGenManager.started && !GameState.module && !activeMenus.includes(MainMenu);
+  }
+
   static setCreatureName(name: string) {
     const creature = CharGenManager.selectedCreature;
-    if(!creature) return;
+    if(creature) CharGenManager.nameCreature(creature, name);
+  }
+
+  static nameCreature(creature: PlayerCharacter, name: string) {
     const loc = new CExoLocString();
     loc.addSubString(name, 0);
     creature.firstName = loc;
@@ -167,13 +179,19 @@ export class CharGenManager {
     }
   }
 
+  /** Play: in multiplayer, a guest's character goes to the host, and the host waits for theirs. */
+  static finalizeAndStartGame() {
+    if(!CharGenManager.selectedCreature) return;
+    if(!holdsNewGame(() => CharGenManager.startNewGame())) CharGenManager.startNewGame();
+  }
+
   /**
    * quick/custom PlayGame: strip temporary chargen armor, save player
    * template, init game-in-progress, load starting module.
    */
-  static finalizeAndStartGame() {
+  private static startNewGame() {
     const creature = CharGenManager.selectedCreature;
-    if(!creature) return;
+    CharGenManager.started = false;
 
     creature.equipment.ARMOR = undefined;
     const equipList = creature.template?.getFieldByLabel('Equip_ItemList');
@@ -363,6 +381,7 @@ export class CharGenManager {
     // Character creation replaces the main menu. Left underneath, the main
     // menu was reshown when the load screen closed and restarted its music.
     menus.MainMenu.close();
+    CharGenManager.started = true;
     await menus.LoadScreen.setLoadBackground('load_chargen');
     menus.LoadScreen.open();
     menus.LoadScreen.setHintMessage('');

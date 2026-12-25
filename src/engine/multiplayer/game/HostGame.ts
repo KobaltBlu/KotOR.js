@@ -14,11 +14,13 @@ import { commitMovement, resolvePlayerControlStep } from "@engine/movement";
 import { carriedBy, mainBag, setBagOwners } from "@engine/multiplayer/bags/guestBags";
 import type { Bag } from "@engine/multiplayer/bags/guestBags";
 import { setMultiplayerRole, setRemoteCreatures, showGift } from "@engine/multiplayer/multiplayerRole";
-import { benchAll, benchHero, bringToLeader, campaignId, enterHero, heroFor, isPresent, placeOf } from "@engine/multiplayer/hero/guestHeroes";
+import { addHero, benchAll, benchHero, bringToLeader, campaignId, enterHero, findHero, isPresent, placeOf } from "@engine/multiplayer/hero/guestHeroes";
 import type { GuestHero } from "@engine/multiplayer/hero/guestHeroes";
+import { makeHero } from "@engine/multiplayer/hero/makeHero";
 import { isGuestHero, storyParty } from "@engine/multiplayer/hero/storyParty";
 import { giveItem } from "@engine/multiplayer/orders/giveItem";
 import { clipText } from "@engine/multiplayer/wire/messages";
+import type { HeroChoices } from "@engine/multiplayer/wire/messages";
 import { HostMovie } from "@engine/multiplayer/movies/HostMovie";
 import { HOST_PLAYER_ID, HostSession } from "@engine/multiplayer/session/HostSession";
 import type { GameIdentity, Guest, HostEvents } from "@engine/multiplayer/session/HostSession";
@@ -71,6 +73,14 @@ interface Seat {
   member?: number;
   /** The character made for this guest. */
   hero?: GuestHero;
+  /** The last character they made, for any game that has none of theirs. */
+  choices?: HeroChoices;
+  /** It is in a game already, so a new game asks for another. */
+  isUsed?: boolean;
+  /** Asked for one, and has not sent it yet. */
+  isAsked?: boolean;
+  /** Has the character creation screens open, asked or not. */
+  isMaking?: boolean;
   walk: RemoteWalk;
   view?: WorldView;
   shared?: SharedView;
@@ -109,7 +119,7 @@ export class HostGame {
   #watched = new Set<AreaRoom>();
   #movie = new HostMovie({
     self: HOST_PLAYER_ID,
-    players: () => [HOST_PLAYER_ID, ...this.session.guests.filter((g) => g.connection).map((g) => g.id)],
+    players: () => [HOST_PLAYER_ID, ...this.session.guests.filter((g) => g.connection && !this.isMaking(g.id)).map((g) => g.id)],
     nameOf: (player) => this.session.players().find((p) => p.id === player)?.name ?? '',
     tell: (movie) => this.session.sendMovie(movie),
     // Guests load the area once the movie is over, not during it.
@@ -134,14 +144,22 @@ export class HostGame {
   /** The area everyone has arrived in, or was waited for long enough. */
   #startedIn?: Module;
   #gathering?: { module: Module; until: number };
+  /** Starts the new game that waits for the others' characters. */
+  #begin?: () => void;
 
-  constructor(identity: GameIdentity, name: string, events: HostEvents = {}, private now: () => number = () => performance.now() / 1000){
+  constructor(identity: GameIdentity, name: string, private events: HostEvents = {}, private now: () => number = () => performance.now() / 1000){
     this.session = new HostSession(identity, name, {
       ...events,
       guestJoined: (guest) => { this.#join(guest); events.guestJoined?.(guest); },
       guestLoaded: (guest) => { this.#loaded(guest); events.guestLoaded?.(guest); },
-      guestLeft: (guest, reason) => { this.#orders.forget(guest.id); this.#refreshRemote(); this.#movie.playersChanged(); events.guestLeft?.(guest, reason); },
-      guestRemoved: (guest) => { this.#benchHero(guest.id); this.#seats.delete(guest.id); this.#refreshRemote(); events.guestRemoved?.(guest); },
+      guestLeft: (guest, reason) => { this.#orders.forget(guest.id); this.#refreshRemote(); this.#movie.playersChanged(); events.guestLeft?.(guest, reason); this.#makersChanged(); },
+      guestRemoved: (guest) => { this.#benchHero(guest.id); this.#seats.delete(guest.id); this.#refreshRemote(); events.guestRemoved?.(guest); this.#makersChanged(); },
+      heroMade: (guest, choices) => this.#takeHero(guest, choices),
+      makingHero: (guest, open) => {
+        const seat = this.#seats.get(guest.id);
+        if(seat) seat.isMaking = open;
+        this.#makersChanged();
+      },
       move: (guest, move) => this.#seats.get(guest.id)?.walk.report(move),
       command: (guest, { commandId, type, body }) => {
         const refusal = this.#orders.run(guest, type, body);
@@ -182,6 +200,7 @@ export class HostGame {
         if(isLeaving) this.#owesAutosave = true;
         else await this.#shareSave(dir, slot, name);
       },
+      heroMade: (begin) => this.#holdsNewGame(begin),
       holdsStart: () => this.#holdsStart(),
       movies: this.#movie,
       others: () => this.session.guests.filter((g) => g.connection && this.#seats.get(g.id)?.hero).map(({ id, name }) => ({ id, name })),
@@ -204,8 +223,73 @@ export class HostGame {
   #join(guest: Guest): void {
     let seat = this.#seats.get(guest.id);
     if(!seat) this.#seats.set(guest.id, seat = { walk: new RemoteWalk() });
+    seat.isAsked = seat.isMaking = false;
     this.#waiting.add(guest.id);
     this.#seatGuests();
+  }
+
+  /** Whether this guest has yet to finish a character. */
+  isMaking(playerId: number): boolean {
+    const seat = this.#seats.get(playerId);
+    return !!(seat?.isAsked || seat?.isMaking);
+  }
+
+  #askHero(guest: Guest, seat: Seat, reason = ''): void {
+    if(!guest.connection || (seat.isAsked && !reason)) return;
+    seat.isAsked = true;
+    this.session.askHero(guest, reason);
+    if(!reason) this.events.heroAsked?.(guest);
+  }
+
+  #takeHero(guest: Guest, choices: HeroChoices): void {
+    const seat = this.#seats.get(guest.id);
+    if(!seat) return;
+    try{
+      makeHero(choices);
+    }catch(e){
+      if(!(e instanceof OrderRefused)) console.error('Could not make a guest\'s character', e);
+      this.#askHero(guest, seat, `${e instanceof OrderRefused ? e.message : 'The host could not use that character'}. Please make another.`);
+      return;
+    }
+    seat.choices = choices;
+    seat.isUsed = false;
+    seat.isAsked = seat.isMaking = false;
+    this.events.heroMade?.(guest, choices);
+    this.#makersChanged();
+  }
+
+  /** The host is making a character for a new game, so the others do too. */
+  #askForNewGame(): void {
+    for(const guest of this.session.guests){
+      const seat = this.#seats.get(guest.id);
+      if(!seat || (seat.choices && !seat.isUsed)) continue;
+      seat.choices = undefined;
+      this.#askHero(guest, seat);
+    }
+  }
+
+  #makers(): Guest[] {
+    return this.session.guests.filter((g) => g.connection && this.isMaking(g.id));
+  }
+
+  #holdsNewGame(begin: () => void): boolean {
+    const makers = this.#makers();
+    if(!makers.length) return false;
+    this.#begin = begin;
+    GameState.MenuManager.InGameConfirm.showConfirmString(
+      `Waiting for ${listNames(makers.map((g) => g.name))} to finish making a character.\n\nStart now and let them join later?`.replace(/[<>]/g, ''),
+      () => { this.#begin = undefined; begin(); }, () => { this.#begin = undefined; });
+    return true;
+  }
+
+  #makersChanged(): void {
+    const begin = this.#begin;
+    if(!begin) return;
+    GameState.MenuManager.InGameConfirm.close();
+    if(!this.#holdsNewGame(begin)){
+      this.#begin = undefined;
+      begin();
+    }
   }
 
   /** Gives each guest without a character the first party member nobody plays. */
@@ -219,7 +303,7 @@ export class HostGame {
       else taken.add(seat.member);
     }
     for(const seat of this.#seats.values()){
-      if(seat.member !== undefined) continue;
+      if(seat.member !== undefined || !seat.hero) continue;
       const free = party.find((c) => c.npcId === seat.hero?.number) ?? party.find((c) => !isGuestHero(c) && !taken.has(partyKey(c)));
       if(!free) break;
       seat.member = partyKey(free);
@@ -235,7 +319,16 @@ export class HostGame {
     for(const guest of this.session.guests){
       const seat = this.#seats.get(guest.id);
       if(!seat || (seat.hero && isPresent(seat.hero))) continue;
-      seat.hero = heroFor(guest.name, (hero) => [...this.#seats.values()].some((s) => s.hero === hero), seat.hero);
+      const known = findHero(guest.name, (hero) => [...this.#seats.values()].some((s) => s.hero === hero), seat.hero);
+      if(!known){
+        seat.hero = undefined;
+        if(!seat.choices) this.#askHero(guest, seat);
+        // Coming in during a scene would interrupt it for the players who are in it.
+        if(!seat.choices || seat.isMaking || (GameState.Mode === EngineMode.DIALOG && this.session.playing().length)) continue;
+        seat.isUsed = true;
+      }
+      seat.hero = known ?? addHero(guest.name, makeHero(seat.choices!, GameState.PartyManager.Player.experience));
+      seat.isAsked = seat.isMaking = false;
       enterHero(seat.hero);
       seat.member = seat.hero.number;
       entered = true;
@@ -253,7 +346,7 @@ export class HostGame {
     const { module } = GameState;
     if(!module?.readyToProcessEvents || module === this.#startedIn) return '';
     if(this.#gathering?.module !== module) this.#gathering = { module, until: this.now() + LONGEST_GATHERING };
-    const late = this.session.guests.filter((g) => g.connection && !(this.#snapshotModule === module && g.loadedSnapshot));
+    const late = this.session.guests.filter((g) => g.connection && !this.isMaking(g.id) && !(this.#snapshotModule === module && g.loadedSnapshot));
     if(late.length && this.now() < this.#gathering.until) return `Waiting for ${listNames(late.map((g) => g.name))}.`;
     this.#startedIn = module;
     this.#gathering = undefined;
@@ -349,7 +442,10 @@ export class HostGame {
       this.#snapshotModule = module;
       this.#snapshotParty = party;
       this.session.beginSnapshot();
+      // The scene goes on once everyone can see it.
+      if(GameState.Mode === EngineMode.DIALOG) this.#startedIn = undefined;
       for(const guest of this.session.guests){
+        if(!this.#seats.get(guest.id)?.hero) continue;
         this.#waiting.delete(guest.id);
         this.session.sendSnapshot(guest, data);
       }
@@ -408,6 +504,17 @@ export class HostGame {
     InGameConfirm.showConfirmString(`${guest.name} would like to save the game. Quicksave now?`, () => { void SaveGame.QuickSave(); });
   }
 
+  /** Guests without a character are not in the game yet. */
+  #needsSnapshot(stale: boolean): boolean {
+    return this.session.guests.some((g) => this.#seats.get(g.id)?.hero && (stale || this.#waiting.has(g.id)));
+  }
+
+  /** A script made the host someone else, as the second game does before its first scene. */
+  #hasNewLeader(): boolean {
+    const [leader] = GameState.PartyManager.party;
+    return !!leader && !this.#snapshotParty.split(',').includes(String(leader.id));
+  }
+
   #partyList(): string {
     return GameState.PartyManager.party.map((c) => c?.id ?? 0).sort((a, b) => a - b).join();
   }
@@ -416,6 +523,7 @@ export class HostGame {
   update(): void {
     this.session.update();
     const module = GameState.module;
+    if(GameState.CharGenManager.isOpen()) this.#askForNewGame();
     if(!module?.area || GameState.loadingModule || !module.readyToProcessEvents) return;
     this.#tellAway();
     if(GameState.Mode === EngineMode.MINIGAME || GameState.Mode === EngineMode.LOADING) return;
@@ -423,8 +531,8 @@ export class HostGame {
     this.#enterHeroes();
     this.#gatherHeroes(module);
     // Someone who joins or leaves in the middle of a scene moves like anyone else in it; guests would miss the rest if they loaded now.
-    const stale = module !== this.#snapshotModule || (GameState.Mode !== EngineMode.DIALOG && this.#partyList() !== this.#snapshotParty);
-    if(!this.#taking && this.now() >= this.#nextSnapshot && this.session.guests.length && (stale || this.#waiting.size)) void this.#takeSnapshot(module);
+    const stale = module !== this.#snapshotModule || this.#hasNewLeader() || (GameState.Mode !== EngineMode.DIALOG && this.#partyList() !== this.#snapshotParty);
+    if(!this.#taking && this.now() >= this.#nextSnapshot && this.#needsSnapshot(stale)) void this.#takeSnapshot(module);
 
     if(this.#paused !== this.#isHeld() || this.#pauseReason !== this.#whyPaused()) this.#sendPause();
     if(this.session.hostCreatureId !== (GameState.PartyManager.party[0]?.id ?? 0)) this.#seatGuests();
@@ -596,6 +704,7 @@ export class HostGame {
   }
 
   close(reason?: string): void {
+    this.#begin = undefined;
     this.#movie.close();
     this.session.close(reason);
     benchAll();
