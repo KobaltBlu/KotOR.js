@@ -240,7 +240,7 @@ export const ModelViewerSidebarComponent = function(props: any){
           <PropertyRow>
             <span className="property-editor-label">Layout</span>
           </PropertyRow>
-          <ForgeSelect size="sm" value={selectedLayout} onChange={onLayoutSelectChange}>
+          <ForgeSelect size="sm" aria-label="Layout" value={selectedLayout} onChange={onLayoutSelectChange}>
             <option value={-1}>None</option>
             {
               layouts.map( (lytKEY) => {

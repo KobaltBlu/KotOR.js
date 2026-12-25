@@ -177,7 +177,7 @@
     cursor: text;
 
     &:hover {
-      background: rgba(18, 142, 199, 0.28);
+      background: var(--forge-accent-muted);
     }
   }
 
@@ -207,8 +207,8 @@
     font-size: inherit;
     line-height: 18px;
     color: inherit;
-    background: rgba(18, 142, 199, 0.16) !important;
-    border: 1px solid rgba(18, 142, 199, 0.65) !important;
+    background: var(--forge-bg-input) !important;
+    border: 1px solid var(--forge-accent) !important;
     border-radius: 2px !important;
     box-shadow: none !important;
     outline: none !important;
@@ -233,7 +233,7 @@
   }
 
   &__title {
-    color: light-dark(#6c4fa8, #a378ff);
+    color: light-dark(#674ba0, #c0a2ff);
   }
 
   &__value {
@@ -285,11 +285,11 @@ li.gff-field.selected, li.gff-struct.selected {
 }
 
 li.gff-struct.gff-root-struct > label {
-  color: light-dark(#675c7e, #8476A2);
+  color: light-dark(#615676, #b6aec8);
 }
 
 li.gff-struct > label {
-  color: light-dark(#6c4fa8, #a378ff);
+  color: light-dark(#674ba0, #c0a2ff);
 }
 
 li.gff-field span.field-label {
@@ -300,55 +300,55 @@ li.gff-field span.field-label {
 li.gff-field span.field-type {
 
   &.BYTE {
-    color: light-dark(#246c44, #2e8b57);
+    color: light-dark(#226741, #88bd9f);
   }
 
   &.CHAR {
-    color: light-dark(#7f5454, #c08080);
+    color: light-dark(#795050, #d4a7a7);
   }
   
   &.WORD {
-    color: light-dark(#646432, #c0c060);
+    color: light-dark(#5e5e2f, #c0c060);
   }
   
   &.SHORT {
-    color: light-dark(#8a458a, #c060c0);
+    color: light-dark(#844284, #d99ed9);
   }
   
   &.DWORD {
-    color: light-dark(#9e4242, #ff6b6b);
+    color: light-dark(#983f3f, #ff9393);
   }
   
   &.INT {
-    color: light-dark(#855600, #ffa500);
+    color: light-dark(#7e5200, #ffa500);
   }
   
   &.DWORD64 {
-    color: light-dark(#616131, #ffff80);
+    color: light-dark(#5e5e30, #ffff80);
   }
   
   &.INT64 {
-    color: light-dark(#495d94, #7ea0ff);
+    color: light-dark(#46598e, #93afff);
   }
   
   &.FLOAT {
-    color: light-dark(#007000, #00ff00);
+    color: light-dark(#006a00, #00ff00);
   }
   
   &.DOUBLE {
-    color: light-dark(#006e44, #00fa9a);
+    color: light-dark(#006841, #00fa9a);
   }
   
   &.CEXOSTRING {
-    color: light-dark(#496194, #7aa2f7);
+    color: light-dark(#445a8a, #8fb1f8);
   }
   
   &.RESREF {
-    color: light-dark(#006b6b, #00ffff);
+    color: light-dark(#006666, #00ffff);
   }
   
   &.CEXOLOCSTRING {
-    color: light-dark(#00678a, #00bfff);
+    color: light-dark(#006384, #00bfff);
   }
   
   &.VOID {
@@ -356,19 +356,19 @@ li.gff-field span.field-type {
   }
   
   &.STRUCT {
-    color: light-dark(#ad00ad, #ff00ff);
+    color: light-dark(#a400a4, #ff82ff);
   }
   
   &.LIST {
-    color: light-dark(#775677, #dda0dd);
+    color: light-dark(#705170, #dda0dd);
   }
   
   &.ORIENTATION {
-    color: light-dark(#b80e6a, #ff1493);
+    color: light-dark(#b10d66, #ff8cca);
   }
   
   &.VECTOR {
-    color: light-dark(#6b5c4e, #ffdab9);
+    color: light-dark(#67584b, #ffdab9);
   }
 
 }

@@ -34,7 +34,7 @@
       @include transition-form;
 
       &::placeholder {
-        color: $form-placeholder;
+        color: var(--forge-text-muted);
       }
 
       &:focus {
@@ -356,7 +356,7 @@
         @include transition-form;
 
         &::placeholder {
-          color: $form-placeholder;
+          color: var(--forge-text-muted);
         }
 
         &:focus {

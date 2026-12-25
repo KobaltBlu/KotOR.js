@@ -91,7 +91,7 @@
         }
 
         &::placeholder {
-          color: $form-placeholder;
+          color: var(--forge-text-muted);
         }
       }
 

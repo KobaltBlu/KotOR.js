@@ -43,8 +43,8 @@
     left: 0;
     right: 0;
     display: grid;
-    grid-template-columns: 5.5rem 1fr 9rem;
-    gap: 0.35rem 0.5rem;
+    grid-template-columns: 5.5rem minmax(21rem, max-content) 9rem;
+    gap: 0.35rem 1rem;
     align-items: center;
     padding: 0 0.5rem;
     font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
@@ -52,7 +52,7 @@
     box-sizing: border-box;
 
     &--offset-dec {
-      grid-template-columns: 6.75rem 1fr 9rem;
+      grid-template-columns: 6.75rem minmax(21rem, max-content) 9rem;
     }
   }
 
@@ -77,8 +77,8 @@
     cursor: default;
 
     &--selected {
-      background: rgba(18, 142, 199, 0.38);
-      color: #eaf6ff;
+      background: var(--forge-accent-muted);
+      color: var(--forge-text-bright);
     }
   }
 
@@ -100,8 +100,8 @@
     text-align: center;
 
     &--selected {
-      background: rgba(18, 142, 199, 0.38);
-      color: #eaf6ff;
+      background: var(--forge-accent-muted);
+      color: var(--forge-text-bright);
     }
   }
 
@@ -120,25 +120,24 @@
     font-size: inherit;
     line-height: 1.35;
     color: inherit;
-    caret-color: #9fdfff;
-    background-color: rgba(0, 0, 0, 0.2) !important;
+    caret-color: var(--forge-text-bright);
+    background-color: var(--forge-bg-input) !important;
     background-image: none !important;
-    border: 1px solid rgba(255, 255, 255, 0.06) !important;
+    border: 1px solid var(--forge-border) !important;
     border-radius: 2px !important;
     box-shadow: none !important;
     outline: none !important;
     transition: border-color 0.12s ease, background-color 0.12s ease, box-shadow 0.12s ease;
 
     &:hover:not(:focus) {
-      border-color: rgba(255, 255, 255, 0.1) !important;
-      background-color: rgba(255, 255, 255, 0.04) !important;
+      background-color: var(--forge-bg-hover) !important;
     }
 
     &:focus {
       color: inherit !important;
-      border-color: rgba(18, 142, 199, 0.65) !important;
-      background-color: rgba(18, 142, 199, 0.12) !important;
-      box-shadow: inset 0 0 0 1px rgba(18, 142, 199, 0.25) !important;
+      border-color: var(--forge-accent) !important;
+      background-color: var(--forge-bg-input) !important;
+      box-shadow: inset 0 0 0 1px var(--forge-accent) !important;
     }
 
     &:focus-visible {
