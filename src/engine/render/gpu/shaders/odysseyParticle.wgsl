@@ -9,7 +9,8 @@
 // Render modes (axisY.w): 0 and 1 face the camera; 2 lies flat on world XY;
 // 3 stands on world Z, as wide as the camera's right; 4 lies in the emitter's
 // XY plane; 5 spans the particle's own X and Z axes; 6 is a streak from the
-// motion-blur tail to the head; 7 links each particle to the next one born.
+// motion-blur tail to the head; 7 links each particle to the next one of its
+// strip.
 // Modes 0-4 turn anticlockwise by the particle's spin about the way they
 // face. A resting particle turns its width onto the surface it hit; splat
 // emitters lie down on it completely, and draw at their start size in the air
@@ -112,6 +113,11 @@ fn vs_main(input: VertexInput) -> VertexOutput {
     out.position = vec4<f32>(2.0, 2.0, 2.0, 1.0);
     return out;
   }
+  let mode = i32(e.axisY.w + 0.5);
+  if (mode == MODE_LINKED && buffer.particles[input.instance + 1u].spin.z > 0.5) {
+    out.position = vec4<f32>(2.0, 2.0, 2.0, 1.0);
+    return out;
+  }
   let age = p.position.w;
   let life = e.axisZ.w;
   let percents = e.percents.xyz;
@@ -150,7 +156,6 @@ fn vs_main(input: VertexInput) -> VertexOutput {
   let column = floor(frameNumber % framesX);
   let row = floor((frameNumber - column) / framesX);
 
-  let mode = i32(e.axisY.w + 0.5);
   let corner = input.position.xy * 2.0;
   let upper = corner.y > 0.0;
   let right = vec3<f32>(frame.view[0][0], frame.view[1][0], frame.view[2][0]);
@@ -160,12 +165,12 @@ fn vs_main(input: VertexInput) -> VertexOutput {
   if (mode == MODE_LINKED) {
     // From this particle to the next; the near edge is the far edge of the
     // link before it, so the strip has no gaps.
-    let joined = !upper && input.instance > 0u;
+    let joined = !upper && input.instance > 0u && p.spin.z < 0.5;
     let from_ = input.instance - select(0u, 1u, joined);
     let a = buffer.particles[from_];
     let b = buffer.particles[from_ + 1u];
     let d = strip_direction(b.position.xyz - a.position.xyz, right, up);
-    let x = strip_extent(e, life_fraction(a.position.w, life));
+    let x = strip_extent(e, life_fraction(a.position.w, life)) * select(1.0, p.spin.w, p.spin.w > 0.0);
     let along = right * d.x + up * d.y;
     let side = right * d.y - up * d.x;
     let far = upper || joined;
