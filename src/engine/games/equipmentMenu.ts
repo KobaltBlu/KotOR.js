@@ -1,7 +1,7 @@
 import { ModuleCreatureArmorSlot } from "@core/enums/module/ModuleCreatureArmorSlot";
 import { WeaponSize } from "@core/enums/combat/WeaponSize";
 import { WeaponWield } from "@core/enums/combat/WeaponWield";
-import { getAttackEffectBonus } from "@engine/effects/effectBonuses";
+import { getAttackEffectBonus, getDamageIncreaseBonus } from "@engine/effects/effectBonuses";
 import type { Creature } from "@engine/module/creature/Creature";
 import type { Item } from "@engine/module/Item";
 import { canCreatureEquipItem } from "@engine/menu/actionMenuUsable";
@@ -109,23 +109,24 @@ export function getEquipScreenAttackBonus(creature: Creature, weapon: Item | und
   const ability = Math.floor(((ranged ? creature.getDEX() : creature.getSTR()) - 10) / 2);
   // The off hand keeps the full ability bonus here, as the melee attack bonus
   // does for an off-hand attack.
-  void offHand;
-  return creature.getBaseAttackBonus() + ability + (weapon?.getAttackBonus?.() || 0) + getAttackEffectBonus(creature);
+  const attackType = weapon ? (offHand ? 2 : 1) : 7;
+  return creature.getBaseAttackBonus() + ability + (weapon?.getAttackBonus?.() || 0) + getAttackEffectBonus(creature, { attackType });
 }
 
 /**
- * Min/max damage for equip-screen labels (base dice + static damage bonus).
+ * Min/max damage for equip-screen labels: base dice plus the damage bonuses
+ * that count for the hand the weapon is in.
  */
-export function getEquipScreenDamageRange(weapon: Item | undefined): { min: number; max: number } {
+export function getEquipScreenDamageRange(creature: Creature, weapon: Item | undefined, offHand = false): { min: number; max: number } {
   if(!weapon?.baseItem?.numDice){
     return { min: 0, max: 0 };
   }
   const numDice = weapon.baseItem.numDice;
   const die = weapon.baseItem.dieToRoll || 4;
-  const bonus = weapon.getDamageBonus?.() || 0;
+  const weaponAttackType = offHand ? 2 : 1;
   return {
-    min: numDice + bonus,
-    max: numDice * die + bonus,
+    min: Math.max(1, numDice + getDamageIncreaseBonus(creature, { weaponAttackType, minimize: true })),
+    max: Math.max(1, numDice * die + getDamageIncreaseBonus(creature, { weaponAttackType, maximize: true })),
   };
 }
 

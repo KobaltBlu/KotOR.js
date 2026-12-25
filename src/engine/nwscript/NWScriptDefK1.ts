@@ -44,6 +44,7 @@ import {
   versusAlignmentEffect,
   versusRacialTypeEffect,
   versusTrapEffect,
+  nextListedEffect,
 } from "@engine/nwscript/versusEffect";
 import { NWScriptDef } from "@core/nwscript/NWScriptDef";
 import { prepareStartConversation, isConversationActive } from "@engine/nwscript/startConversation";
@@ -1462,8 +1463,9 @@ NWScriptDefK1.Actions = {
     args: [NWScriptDataType.OBJECT],
     action: function(this: NWScriptInstance, args: [GameObject]){
       if(isCreature(args[0])){
-        this.creatureEffectIndex.set(args[0].id, 0);
-        return args[0].effects[0];
+        const index = nextListedEffect(args[0].effects, 0);
+        this.creatureEffectIndex.set(args[0].id, index);
+        return args[0].effects[index];
       }else{
         return undefined;
       }
@@ -1476,7 +1478,7 @@ NWScriptDefK1.Actions = {
     args: [NWScriptDataType.OBJECT],
     action: function(this: NWScriptInstance, args: [GameObject]){
       if(isCreature(args[0])){
-        const nextId = this.creatureEffectIndex.get(args[0].id) + 1;
+        const nextId = nextListedEffect(args[0].effects, (this.creatureEffectIndex.get(args[0].id) ?? -1) + 1);
         this.creatureEffectIndex.set(args[0].id, nextId);
         return args[0].effects[nextId];
       }else{
@@ -1872,7 +1874,8 @@ NWScriptDefK1.Actions = {
       effect.setCreator(this.caller);
       effect.setSpellId(this.getSpellId());
       effect.setInt(0, args[0]); //nBonus
-      effect.setInt(1, args[1]); //nModifierType
+      effect.setInt(1, args[1] < 0 || args[1] > 7 ? 0 : args[1]); //nModifierType
+      effect.setInt(2, GameState.SWRuleSet.racialTypeCount);
       return effect.initialize();
     }
   },
@@ -4724,7 +4727,7 @@ NWScriptDefK1.Actions = {
     args: [NWScriptDataType.OBJECT],
     action: function(this: NWScriptInstance, args: [Item]){
       if(isItem(args[0])){
-        return args[0].cost || 0 + args[0].addCost || 0;
+        return args[0].getGoldPieceValue();
       }
       return 0;
     }
@@ -5024,7 +5027,7 @@ NWScriptDefK1.Actions = {
     args: [NWScriptDataType.OBJECT],
     action: function(this: NWScriptInstance, args: [GameObject]){
       if(isItem(args[0])){
-        return (args[0] as Item).identified ? NW_TRUE : NW_FALSE;
+        return NW_TRUE;
       }
       return NW_FALSE;
     }
@@ -6728,7 +6731,8 @@ NWScriptDefK1.Actions = {
       effect.setCreator(this.caller);
       effect.setSpellId(this.getSpellId());
       effect.setInt(0, args[0]);
-      effect.setInt(1, args[1]);
+      effect.setInt(1, args[1] < 0 || args[1] > 7 ? 0 : args[1]);
+      effect.setInt(2, GameState.SWRuleSet.racialTypeCount);
       return effect.initialize();
     }
   },

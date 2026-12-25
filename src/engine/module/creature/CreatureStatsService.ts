@@ -591,7 +591,7 @@ export class CreatureStatsService {
     const atkBonus =
       this.host.getBaseAttackBonus() +
       Math.floor(((ranged ? this.host.getDEX() : this.host.getSTR()) - 10) / 2) +
-      getAttackEffectBonus(this.host);
+      getAttackEffectBonus(this.host, { versus: defender });
     const touchAC = defender.getArmorClassVersus(this.host, true);
     const roll = Dice.rollD20(1);
 

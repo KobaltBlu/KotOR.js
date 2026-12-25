@@ -25,7 +25,7 @@ afterEach(() => {
 
 function makeItem(fields: Record<string, any> = {}): Item {
   const item = Object.assign(Object.create(Item.prototype), {
-    tag: 'tat17_sandperdis', stackSize: 1, effects: [], ...fields,
+    tag: 'tat17_sandperdis', stackSize: 1, effects: [], properties: [], ...fields,
   });
   item.isDisguise = () => false;
   return item;
