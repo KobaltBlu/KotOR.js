@@ -1,8 +1,8 @@
 import * as path from "path";
 import { GameFileSystem } from "@core/filesystem/GameFileSystem";
 import { Utility } from "@core/utility/Utility";
-import type { SaveFiles } from "@engine/multiplayer/guestSaves/guestSave";
-import { INFO_FILE, MULTIPLAYER_FILE, PICTURE_FILE, readMultiplayerFile, textOf } from "@engine/multiplayer/guestSaves/multiplayerFile";
+import type { SaveFiles } from "@engine/multiplayer/guest-saves/guestSave";
+import { INFO_FILE, MULTIPLAYER_FILE, PICTURE_FILE, readMultiplayerFile, textOf } from "@engine/multiplayer/guest-saves/multiplayerFile";
 import { SaveGame } from "@engine/save/SaveGame";
 
 const ARCHIVE = 'SAVEGAME.sav';

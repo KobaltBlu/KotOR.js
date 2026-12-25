@@ -10,7 +10,7 @@ import type { Item } from "@engine/module/Item";
 import type { Bag } from "@engine/multiplayer/bags/guestBags";
 import { findOpenWalkLocation } from "@engine/pathfinding/openWalkLocation";
 import { FIRST_HERO_NUMBER } from "@engine/multiplayer/hero/storyParty";
-import { INFO_FILE, MULTIPLAYER_FILE, newMultiplayerFile, readMultiplayerFile, setText, structsIn, textOf } from "@engine/multiplayer/guestSaves/multiplayerFile";
+import { INFO_FILE, MULTIPLAYER_FILE, newMultiplayerFile, readMultiplayerFile, setText, structsIn, textOf } from "@engine/multiplayer/guest-saves/multiplayerFile";
 import { describeHero } from "@engine/multiplayer/hero/describeHero";
 import { isAtStart, LOCKER_FIELD, startingGear, WORN_FIELD } from "@engine/multiplayer/hero/startingGear";
 import { makeStarterHero } from "@engine/multiplayer/hero/starterHero";

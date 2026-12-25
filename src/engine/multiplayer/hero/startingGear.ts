@@ -2,7 +2,7 @@ import { GameEngineType } from "@core/enums/engine/GameEngineType";
 import type { GFFObject } from "@core/resource/GFFObject";
 import type { GameObject } from "@engine/module/game-object/GameObject";
 import type { Item } from "@engine/module/Item";
-import { numberOf, structsIn } from "@engine/multiplayer/guestSaves/multiplayerFile";
+import { numberOf, structsIn } from "@engine/multiplayer/guest-saves/multiplayerFile";
 import { GameState } from "@engine/runtime/GameState";
 
 /**

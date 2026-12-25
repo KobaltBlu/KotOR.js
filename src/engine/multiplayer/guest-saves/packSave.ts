@@ -1,5 +1,5 @@
 import { packFiles, unpackFiles } from "@engine/multiplayer/snapshot/snapshotPack";
-import type { SaveFiles } from "@engine/multiplayer/guestSaves/guestSave";
+import type { SaveFiles } from "@engine/multiplayer/guest-saves/guestSave";
 import { ProtocolError } from "@engine/multiplayer/wire/ProtocolError";
 
 /** Late in the game a save is tens of megabytes, unpacked. */

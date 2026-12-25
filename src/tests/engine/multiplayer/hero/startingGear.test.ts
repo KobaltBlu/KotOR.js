@@ -4,7 +4,7 @@ import { GFFDataType } from '@core/enums/resource/GFFDataType';
 import { GFFField } from '@core/resource/GFFField';
 import { GFFObject } from '@core/resource/GFFObject';
 import { GFFStruct } from '@core/resource/GFFStruct';
-import { setField } from '@engine/multiplayer/guestSaves/multiplayerFile';
+import { setField } from '@engine/multiplayer/guest-saves/multiplayerFile';
 import { isStartingLocker, startingGear } from '@engine/multiplayer/hero/startingGear';
 import { GameState } from '@engine/runtime/GameState';
 

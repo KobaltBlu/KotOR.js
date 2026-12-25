@@ -3,10 +3,10 @@ import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { GFFDataType } from '@core/enums/resource/GFFDataType';
 import { GameFileSystem } from '@core/filesystem/GameFileSystem';
 import { GFFObject } from '@core/resource/GFFObject';
-import type { SaveFiles } from '@engine/multiplayer/guestSaves/guestSave';
-import { newMultiplayerFile, setField, setText } from '@engine/multiplayer/guestSaves/multiplayerFile';
-import { packSave, unpackSave } from '@engine/multiplayer/guestSaves/packSave';
-import { storeSave } from '@engine/multiplayer/guestSaves/storeSave';
+import type { SaveFiles } from '@engine/multiplayer/guest-saves/guestSave';
+import { newMultiplayerFile, setField, setText } from '@engine/multiplayer/guest-saves/multiplayerFile';
+import { packSave, unpackSave } from '@engine/multiplayer/guest-saves/packSave';
+import { storeSave } from '@engine/multiplayer/guest-saves/storeSave';
 import { SaveGame } from '@engine/save/SaveGame';
 
 jest.mock('@engine/save/SaveGame', () => ({ SaveGame: class {

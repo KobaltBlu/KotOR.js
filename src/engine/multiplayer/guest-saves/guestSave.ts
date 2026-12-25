@@ -6,7 +6,7 @@ import { GFFStruct } from "@core/resource/GFFStruct";
 import { ResourceTypes } from "@core/resource/ResourceTypes";
 import {
   INFO_FILE, MULTIPLAYER_FILE, newMultiplayerFile, numberOf, readMultiplayerFile, setField, setText, structsIn, textOf,
-} from "@engine/multiplayer/guestSaves/multiplayerFile";
+} from "@engine/multiplayer/guest-saves/multiplayerFile";
 
 import { LOCKER_FIELD, START_AREA, STARTING_LOCKER } from "@engine/multiplayer/hero/startingGear";
 

@@ -5,9 +5,9 @@ import { GFFField } from '@core/resource/GFFField';
 import { GFFObject } from '@core/resource/GFFObject';
 import { GFFStruct } from '@core/resource/GFFStruct';
 import { ResourceTypes } from '@core/resource/ResourceTypes';
-import { makeGuestSave } from '@engine/multiplayer/guestSaves/guestSave';
-import type { GuestSaveRequest, SaveFiles } from '@engine/multiplayer/guestSaves/guestSave';
-import { newMultiplayerFile, numberOf, readMultiplayerFile, setField, setText, structsIn, textOf } from '@engine/multiplayer/guestSaves/multiplayerFile';
+import { makeGuestSave } from '@engine/multiplayer/guest-saves/guestSave';
+import type { GuestSaveRequest, SaveFiles } from '@engine/multiplayer/guest-saves/guestSave';
+import { newMultiplayerFile, numberOf, readMultiplayerFile, setField, setText, structsIn, textOf } from '@engine/multiplayer/guest-saves/multiplayerFile';
 
 const HOST_ID = 0x7ffffff9;
 const HERO_ID = 545;
