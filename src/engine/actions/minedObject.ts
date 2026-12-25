@@ -10,6 +10,7 @@ import type { Door } from "@engine/module/door/Door";
 import type { GameObject } from "@engine/module/game-object/GameObject";
 import type { Placeable } from "@engine/module/Placeable";
 
+import { getOpenLockDC } from "@engine/actions/lockPicking";
 import { isCreature } from "@engine/module/guards/isCreature";
 import { isDoor } from "@engine/module/guards/isDoor";
 import { isPlaceable } from "@engine/module/guards/isPlaceable";
@@ -173,7 +174,7 @@ function blastLock(target: MinedObject, causedBy: GameObject | undefined, streng
   const skill = setter ? setter.getSkillLevel(SkillType.DEMOLITIONS) | 0 : 0;
   // Demolitions hardly counts against a placeable's lock: one point per 20 ranks.
   const total = 20 + Math.trunc(skill / (isDoor(target) ? 2 : 20)) + strength;
-  const dc = getLockBlastDC(target);
+  const dc = getOpenLockDC(target);
   const succeeded = total >= dc;
 
   target.trapFlag = false;
@@ -194,24 +195,6 @@ function blastLock(target: MinedObject, causedBy: GameObject | undefined, streng
     FeedbackMessageManager.SendFeedbackMessage(FEEDBACK_MINE_TRIGGERED);
   }
   removeMine(target);
-}
-
-/** OpenLockDiff value meaning "use OpenLockDC as it is". */
-const LOCK_DIFFICULTY_CUSTOM = 4;
-const LOCK_DIFFICULTY_VERY_HARD = 3;
-
-/** DC a breaching mine has to beat, moved by the game's difficulty setting. */
-export function getLockBlastDC(target: MinedObject): number {
-  const setting = GameState.SWRuleSet?.currentDifficulty ?? 1;
-  const shift = setting === 0 ? -5 : setting === 2 ? 5 : 0;
-  const lockDifficulty = target.openLockDiff ?? LOCK_DIFFICULTY_CUSTOM;
-  if(lockDifficulty === LOCK_DIFFICULTY_CUSTOM){
-    return Math.max(0, (target.openLockDC | 0) + shift);
-  }
-  // Only the hardest preset scales with the player; the rest are a flat 21.
-  const level = GameState.PartyManager.getCurrentPlayer()?.getTotalClassLevel() ?? 1;
-  const scaled = lockDifficulty === LOCK_DIFFICULTY_VERY_HARD ? level + 7 : 0;
-  return Math.max(0, 21 + shift + scaled + (target.openLockDiffMod | 0));
 }
 
 /** Blow up the mine shown on the object. */

@@ -57,6 +57,7 @@ export enum ScriptHook {
   PlaceableOnEndDialogue = 'OnEndDialogue',
   PlaceableOnHeartbeat = 'OnHeartbeat',
   PlaceableOnInvDisturbed = 'OnInvDisturbed',
+  PlaceableOnFailToOpen = 'OnFailToOpen',
   PlaceableOnLock = 'OnLock',
   PlaceableOnMeleeAttacked = 'OnMeleeAttacked',
   PlaceableOnOpen = 'OnOpen',

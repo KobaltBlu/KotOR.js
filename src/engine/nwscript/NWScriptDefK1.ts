@@ -95,6 +95,7 @@ import { isCreature } from "@engine/module/guards/isCreature";
 import { adjustReputationForScript } from "@engine/nwscript/adjustReputation";
 import { cancelCombatForScript } from "@engine/nwscript/cancelCombat";
 import { isDoor } from "@engine/module/guards/isDoor";
+import { getOpenLockDC, queueUnlockThenOpen } from "@engine/actions/lockPicking";
 import { isObjectActionPossible } from "@engine/nwscript/objectActionPossible";
 import { isEncounter } from "@engine/module/guards/isEncounter";
 import { isItem } from "@engine/module/guards/isItem";
@@ -800,8 +801,8 @@ NWScriptDefK1.Actions = {
     defaults: [null, null, 0, 1, -1, -1, -1, -1],
     action: function(this: NWScriptInstance, args: [number, number, GameObject, number, number, number, number, number]){
       return GameState.GameObjectManager.GetNearestCreature(
-        args[0], args[1], args[2], 
-        args[3], args[4], args[5], args[6],
+        args[0], args[1], args[2],
+        args[3], args[4], args[5], args[6], args[7],
       );
     }
   },
@@ -5105,7 +5106,7 @@ NWScriptDefK1.Actions = {
           // OPEN
           case 0: args[0].openDoor(this.caller); break;
           // UNLOCK
-          case 1: args[0].attemptUnlock(this.caller); break;
+          case 1: queueUnlockThenOpen(this.caller, args[0]); break;
           // BASH
           case 2: this.caller.attackCreature(args[0]); break;
           // IGNORE — path_find_info ignore door id
@@ -7982,7 +7983,7 @@ NWScriptDefK1.Actions = {
     args: [NWScriptDataType.OBJECT],
     action: function(this: NWScriptInstance, args: [GameObject]){
       if(isDoor(args[0]) || isPlaceable(args[0])){
-        return ((args[0] as Door | Placeable).openLockDC | 0) & 0xff;
+        return getOpenLockDC(args[0] as Door | Placeable);
       }
       return 0;
     }
@@ -8085,7 +8086,7 @@ NWScriptDefK1.Actions = {
           case 0: (args[0] as Placeable).use(this.caller); 
           break;
           //PLACEABLE_ACTION_UNLOCK_OBJECT
-          case 1: (args[0] as Placeable).attemptUnlock(this.caller); 
+          case 1: queueUnlockThenOpen(this.caller, args[0]);
           break;
           //PLACEABLE_ACTION_BASH
           case 2: (this.caller as Creature).attackCreature(args[0] as Placeable); break;

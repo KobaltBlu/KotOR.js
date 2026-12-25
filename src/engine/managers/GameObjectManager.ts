@@ -4,8 +4,8 @@ import { NWModuleObjectType } from "@core/enums/nwscript/NWModuleObjectType";
 import { GameObjectType } from "@core/enums/module/GameObjectType";
 import { GameObjectConstant } from "@core/enums/module/GameObjectConstant";
 import { AILevel } from "@core/enums/module/AILevel";
-import { ReputationType } from "@core/enums/nwscript/ReputationType";
 import { BitWise } from "@core/utility/BitWise";
+import { matchesNearestCriteria } from "@engine/managers/nearestCreature";
 import { PartyManager } from "@engine/managers/PartyManager";
 import { Vector3 } from "@math";
 import type { Module } from "@engine/module/Module";
@@ -15,7 +15,6 @@ import type { Door } from "@engine/module/door/Door";
 import type { GameObject } from "@engine/module/game-object/GameObject";
 import type { Placeable } from "@engine/module/Placeable";
 import type { Trigger } from "@engine/module/Trigger";
-import { PerceptionMask } from "@engine/enums/engine/PerceptionMask";
 import { GameState } from "@engine/runtime/GameState";
 import { ModuleTriggerType } from "@core/enums/module/ModuleTriggerType";
 import { ModuleDoorOpenState } from "@core/enums/module/ModuleDoorOpenState";
@@ -854,105 +853,47 @@ export class GameObjectManager {
     return undefined;
   }
 
-  /**
-   * Single CREATURE_TYPE_* criterion for GetNearestCreature*.
-   */
-  private static creatureMatchesNearestCriterion(
-    creature: Creature,
-    oTarget: GameObject,
-    criteriaType: CreatureType,
-    criteriaValue: any,
-  ): boolean {
-    if(criteriaType < 0 || criteriaValue === 0xffffffff){
-      return true;
-    }
-    switch(criteriaType){
-      case CreatureType.RACIAL_TYPE:
-      case CreatureType.PLAYER_CHAR:
-      case CreatureType.CLASS:
-      case CreatureType.HAS_SPELL_EFFECT:
-      case CreatureType.DOES_NOT_HAVE_SPELL_EFFECT:
-        return false;
-      case CreatureType.REPUTATION:
-        if(!oTarget) return false;
-        switch(criteriaValue){
-          case ReputationType.FRIEND:
-            return creature.isFriendly(oTarget) && !!oTarget.hasLineOfSight?.(creature);
-          case ReputationType.ENEMY:
-            return creature.isHostile(oTarget) && !!oTarget.hasLineOfSight?.(creature);
-          case ReputationType.NEUTRAL:
-            return creature.isNeutral(oTarget) && !!oTarget.hasLineOfSight?.(creature);
-          default:
-            return false;
-        }
-      case CreatureType.IS_ALIVE:
-        return !creature.isDead();
-      case CreatureType.PERCEPTION:
-        if(!oTarget?.perceptionList) return false;
-        switch(criteriaValue){
-          case 0:// PERCEPTION_SEEN_AND_HEARD
-            return oTarget.perceptionList.filter( (o) => o.object == creature && !!(o.data & PerceptionMask.SEEN_AND_HEARD) ).length > 0;
-          case 1:// PERCEPTION_NOT_SEEN_AND_NOT_HEARD
-            return oTarget.perceptionList.filter( (o) => o.object == creature && !(o.data & PerceptionMask.SEEN_AND_HEARD) ).length > 0;
-          case 2:// PERCEPTION_HEARD_AND_NOT_SEEN
-            return oTarget.perceptionList.filter( (o) => o.object == creature && !(o.data & PerceptionMask.SEEN) && !!(o.data & PerceptionMask.HEARD) ).length > 0;
-          case 3:// PERCEPTION_SEEN_AND_NOT_HEARD
-            return oTarget.perceptionList.filter( (o) => o.object == creature && !!(o.data & PerceptionMask.SEEN) && !(o.data & PerceptionMask.HEARD) ).length > 0;
-          case 4:// PERCEPTION_NOT_HEARD
-            return oTarget.perceptionList.filter( (o) => o.object == creature && !(o.data & PerceptionMask.HEARD) ).length > 0;
-          case 5:// PERCEPTION_HEARD
-            return oTarget.perceptionList.filter( (o) => o.object == creature && !!(o.data & PerceptionMask.HEARD) ).length > 0;
-          case 6:// PERCEPTION_NOT_SEEN
-            return oTarget.perceptionList.filter( (o) => o.object == creature && !(o.data & PerceptionMask.SEEN) ).length > 0;
-          case 7:// PERCEPTION_SEEN
-            return oTarget.perceptionList.filter( (o) => o.object == creature && !!(o.data & PerceptionMask.SEEN) ).length > 0;
-          default:
-            return false;
-        }
-      default:
-        return false;
-    }
-  }
-
   private static isNearestCreatureCandidate(obj: GameObject): obj is Creature {
     const t = obj?.objectType | 0;
     return BitWise.InstanceOf(t, GameObjectType.Creature)
       || BitWise.InstanceOf(t, GameObjectType.PlayerCharacter);
   }
 
-  public static GetNearestCreature(nFirstCriteriaType: CreatureType, nFirstCriteriaValue: any, oTarget: GameObject, nNth=1, nSecondCriteriaType=-1, nSecondCriteriaValue=-1, nThirdCriteriaType=-1,  nThirdCriteriaValue=-1, _list?: Creature[] ): Creature {
+  /** The nth nearest living creature to oTarget that meets the criteria. */
+  public static GetNearestCreature(
+    nFirstCriteriaType: CreatureType,
+    nFirstCriteriaValue: number,
+    oTarget: GameObject,
+    nNth = 1,
+    nSecondCriteriaType = -1,
+    nSecondCriteriaValue = -1,
+    nThirdCriteriaType = -1,
+    nThirdCriteriaValue = -1,
+  ): Creature {
     const area = this.module?.area;
     if(!area || !oTarget?.position){
       return undefined;
     }
-
-    const matches = (obj: GameObject): boolean => {
-      if(!this.isNearestCreatureCandidate(obj)) return false;
-      const creature = obj as Creature;
-      if(creature.isDead()) return false;
-      if(!this.creatureMatchesNearestCriterion(creature, oTarget, nFirstCriteriaType, nFirstCriteriaValue)) return false;
-      if(nSecondCriteriaType >= 0 && !this.creatureMatchesNearestCriterion(creature, oTarget, nSecondCriteriaType, nSecondCriteriaValue)) return false;
-      if(nThirdCriteriaType >= 0 && !this.creatureMatchesNearestCriterion(creature, oTarget, nThirdCriteriaType, nThirdCriteriaValue)) return false;
-      return true;
-    };
-
     return GameObjectManager.findNearestInArea({
       area,
       origin: oTarget.position,
       nth: Math.max(0, (nNth | 0) - 1),
       excludeId: oTarget.id,
-      matches,
+      matches: (obj) => this.isNearestCreatureCandidate(obj) && matchesNearestCriteria(obj, oTarget, [
+        [nFirstCriteriaType, nFirstCriteriaValue],
+        [nSecondCriteriaType, nSecondCriteriaValue],
+        [nThirdCriteriaType, nThirdCriteriaValue],
+      ]),
     }) as Creature;
   }
 
   /**
-   * Pass AL — GetNearestCreatureToLocation (script command GetNearestObject).
-   * Same criteria as GetNearestCreature; distance sorted vs location XYZ.
-   * Reputation/perception reference the party leader when present.
+   * GetNearestCreature measured from a location. Reputation and perception are
+   * the party leader's.
    */
   public static GetNearestCreatureToLocation(
     nFirstCriteriaType: CreatureType,
-    nFirstCriteriaValue: any,
+    nFirstCriteriaValue: number,
     lLocation: EngineLocation,
     nNth = 1,
     nSecondCriteriaType = -1,
@@ -964,32 +905,16 @@ export class GameObjectManager {
     if(!area || !lLocation?.position){
       return undefined;
     }
-    const oTarget = (PartyManager.party[0] || undefined) as GameObject;
-    if(!oTarget && nFirstCriteriaType !== CreatureType.IS_ALIVE){
-      return undefined;
-    }
-    const criteriaTarget = oTarget;
-
-    const matches = (obj: GameObject): boolean => {
-      if(!this.isNearestCreatureCandidate(obj)) return false;
-      const creature = obj as Creature;
-      if(creature.isDead()) return false;
-      if(nFirstCriteriaType === CreatureType.IS_ALIVE){
-        // IS_ALIVE only needs a live creature; other criteria still apply when set.
-      }else if(!criteriaTarget){
-        return false;
-      }
-      if(!this.creatureMatchesNearestCriterion(creature, criteriaTarget, nFirstCriteriaType, nFirstCriteriaValue)) return false;
-      if(nSecondCriteriaType >= 0 && !this.creatureMatchesNearestCriterion(creature, criteriaTarget, nSecondCriteriaType, nSecondCriteriaValue)) return false;
-      if(nThirdCriteriaType >= 0 && !this.creatureMatchesNearestCriterion(creature, criteriaTarget, nThirdCriteriaType, nThirdCriteriaValue)) return false;
-      return true;
-    };
-
+    const leader = PartyManager.party[0] as GameObject | undefined;
     return GameObjectManager.findNearestInArea({
       area,
       origin: lLocation.position,
       nth: Math.max(0, (nNth | 0) - 1),
-      matches,
+      matches: (obj) => this.isNearestCreatureCandidate(obj) && matchesNearestCriteria(obj, leader, [
+        [nFirstCriteriaType, nFirstCriteriaValue],
+        [nSecondCriteriaType, nSecondCriteriaValue],
+        [nThirdCriteriaType, nThirdCriteriaValue],
+      ]),
     }) as Creature;
   }
 

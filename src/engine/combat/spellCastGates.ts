@@ -1,5 +1,6 @@
 import type { Creature } from "@engine/module/creature/Creature";
 import { canTargetItemCastByPerception } from "@engine/combat/itemPropertyUses";
+import { droidConfusionFeat } from "@engine/menu/confusionPowers";
 
 /**
  * cast-spell action / AddCastSpellActions spell gates.
@@ -8,16 +9,19 @@ import { canTargetItemCastByPerception } from "@engine/combat/itemPropertyUses";
  */
 
 /**
- * Non-cheat casts require the spell id to be known on the caster.
+ * Non-cheat casts require the spell id to be known on the caster. TSL's droid
+ * confusion powers come from a feat and are never learned as powers.
  */
 export function passesSpellKnownGate(
-  caster: Pick<Creature, 'getHasSpell'> | undefined,
+  caster: (Pick<Creature, 'getHasSpell'> & Partial<Pick<Creature, 'getHasFeat'>>) | undefined,
   spellId: number
 ): boolean {
   if(!caster || typeof caster.getHasSpell !== 'function') return true;
   const id = spellId | 0;
   if(id < 0) return true;
-  return !!caster.getHasSpell(id);
+  if(caster.getHasSpell(id)) return true;
+  const feat = droidConfusionFeat(id);
+  return feat !== undefined && !!caster.getHasFeat?.(feat);
 }
 
 /**

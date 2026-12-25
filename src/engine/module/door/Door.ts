@@ -5,6 +5,7 @@ import type { AreaRoom } from "@engine/module/area/AreaRoom";
 import { AudioEmitter } from "@engine/audio/AudioEmitter";
 import { GameState } from "@engine/runtime/GameState";
 import { findKeyForLock, removeUsedKey } from "@engine/module/lockKey";
+import { rememberPlayerLevel } from "@engine/actions/lockPicking";
 import { getDefaultRuntimeContext } from "@engine/runtime/context";
 import { SSFType } from "@core/enums/resource/SSFType";
 import { NWScriptInstance } from "@engine/nwscript/NWScriptInstance";
@@ -49,7 +50,7 @@ import { GameEffectType } from "@core/enums/effects/GameEffectType";
 /** Seconds between a door's death and its removal from the area. */
 export const DOOR_DESTROY_DELAY_SEC = 2;
 import { GameEffectDurationType } from "@core/enums/effects/GameEffectDurationType";
-import { ModulePlaceableObjectSound, SkillType } from "@core/enums";
+import { ModulePlaceableObjectSound } from "@core/enums";
 import { CombatActionType } from "@core/enums/combat/CombatActionType";
 import { setOffMineByAttack } from "@engine/actions/minedObject";
 import { ScriptHook } from "@core/enums/module/ScriptHook";
@@ -122,6 +123,8 @@ export class Door extends GameObject {
   /** TSL lock preset; {@link openLockDC} applies only to the custom one. */
   openLockDiff: number | undefined;
   openLockDiffMod: number | undefined;
+  /** TSL: the player's level when this lock was first active, 0 before that. */
+  pcLevelAtSpawn: number = 0;
   paletteID: number;
   ref: number;
   secretDoorDC: number;
@@ -646,31 +649,6 @@ export class Door extends GameObject {
     }
   }
 
-  attemptUnlock(object: GameObject){
-    if(!BitWise.InstanceOf(object?.objectType, GameObjectType.GameObject)){
-      return false;
-    }
-    
-    const nSecuritySkill = object.getSkillLevel(SkillType.SECURITY);
-    if(this.isLocked() && !this.keyRequired && nSecuritySkill >= 1){
-      let d20 = 20;//d20 rolls are auto 20's outside of combat
-      let skillCheck = (((object.getWIS()/2) + nSecuritySkill) + d20) - this.openLockDC;
-      if(skillCheck >= 1 && nSecuritySkill >= 1){
-        this.unlock(object);
-        if(BitWise.InstanceOf(object?.objectType, GameObjectType.Creature)){
-          object.playSoundSet(SSFType.UNLOCK_SUCCESS);
-        }
-      }else{
-        if(BitWise.InstanceOf(object?.objectType, GameObjectType.Creature)){
-          object.playSoundSet(SSFType.UNLOCK_FAIL);
-        }
-      }
-    }
-        
-    this.use(object);
-    return true;
-  }
-
   openDoor(object: GameObject){
 
     /*
@@ -844,6 +822,7 @@ export class Door extends GameObject {
 
   override triggerHeartbeat(){
     if(!this.canProcessHeartbeat()){ return; }
+    rememberPlayerLevel(this);
     const onHeartbeat = this.scripts[ScriptHook.DoorOnHeartbeat];
     if(!onHeartbeat){ return; }
     onHeartbeat.run(this);

@@ -62,6 +62,20 @@ const FORM_FORCE_AFFINITY = 267;
 /** Slowest recovery either game works with, per second. */
 const MIN_REGEN_RATE = 0.0001;
 
+/** Talent kinds as scripts name them in nExcludeType. */
+const EXCLUDE_POWER = 0;
+const EXCLUDE_FEAT = 1;
+
+function pickOne<T>(items: T[]): T | undefined {
+  return items[Math.floor(Math.random() * items.length)];
+}
+
+/** Every talent sharing the highest challenge rating. */
+function highestRated<T extends TalentObject>(talents: T[]): T[] {
+  const top = Math.max(...talents.map((talent) => talent.maxCR));
+  return talents.filter((talent) => talent.maxCR === top);
+}
+
 export class CreatureStatsService {
   constructor(
     private readonly host: Creature,
@@ -1319,26 +1333,62 @@ export class CreatureStatsService {
   }
 
   /**
-   * A random feat or Force power whose category fits `category`. A coin flip
-   * picks which kind is tried first and the other is the fallback. Skills are
+   * A random feat or Force power whose category fits `category`. Skills are
    * never returned: AI scripts hand the result straight to
    * ActionUseTalentOnObject, and a skill there does nothing, so the creature
    * stood idle instead of attacking.
    */
   getRandomTalent(category = 0, _inclusion = 0){
+    return this.pickTalent(category, false);
+  }
+
+  /**
+   * The best feat or Force power whose category fits. The scripts' challenge
+   * rating limit is no real limit in either game: anything but -1 only turns
+   * on picking the best instead of a random one.
+   */
+  getTalentBest(nCategory = 0, nCRMax = 0, _nInclusion = 0, nExcludeType = -1, nExcludeId = -1){
+    return this.pickTalent(nCategory, (nCRMax | 0) !== -1, nExcludeType | 0, nExcludeId | 0);
+  }
+
+  /**
+   * A coin flip picks whether powers or feats are tried first; the other kind
+   * is the fallback. Known powers come before those of worn items.
+   */
+  private pickTalent(
+    category: number, best: boolean, excludeType = -1, excludeId = -1
+  ): TalentObject | undefined {
+    if(this.host.isDead()) return undefined;
     const fits = (talent: TalentObject) =>
       typeof talent?.category === 'number' && talent.category >= 0 &&
       CreatureStatsService.talentCategoryFits(talent.category, category);
+    const isExcluded = (type: number, id: number) => excludeType === type && excludeId === id;
 
-    const pick = (talents: TalentObject[]) => {
-      const matches = talents.filter(fits);
-      return matches.length ? matches[Math.floor(Math.random() * matches.length)] : undefined;
+    const powers = () => {
+      const suitable = (spells: TalentSpell[]) => spells.filter((spell) =>
+        fits(spell) && !isExcluded(EXCLUDE_POWER, spell.id) && this.canAffordSpell(spell));
+      // The first class with a match decides, and its best is simply the last
+      // one learned.
+      for(const cls of this.host.classes){
+        const known = suitable(cls.getSpells());
+        if(known.length) return best ? known[known.length - 1] : pickOne(known);
+      }
+      const worn = suitable([
+        ...(this.host.equipment.RIGHTARMBAND?.getSpells() ?? []),
+        ...(this.host.equipment.LEFTARMBAND?.getSpells() ?? []),
+      ]).filter((spell) => !spell.exclusion);
+      return pickOne(best ? highestRated(worn) : worn);
+    };
+    const feats = () => {
+      const usable = this.host.feats.filter((feat) =>
+        fits(feat) && !feat.exclusion && !isExcluded(EXCLUDE_FEAT, feat.id) &&
+        this.host.getFeatRemainingUses(feat.id) !== 0);
+      return pickOne(best ? highestRated(usable) : usable);
     };
 
-    const powers = () => pick(this.getSpells().filter((s) => this.canAffordSpell(s)));
-    const feats = () => pick(this.host.feats);
-
-    return Math.random() < 0.5 ? (powers() ?? feats()) : (feats() ?? powers());
+    if(Math.random() < 0.5) return powers() ?? feats();
+    // Excluding every feat (id -1) leaves the feats in but drops the fallback.
+    return feats() ?? (isExcluded(EXCLUDE_FEAT, -1) ? undefined : powers());
   }
 
   /**
@@ -1353,18 +1403,6 @@ export class CreatureStatsService {
     return true;
   }
 
-  getTalentBest(nCategory = 0, nCRMax = 0, nInclusion = 0, nExcludeType = -1, nExcludeId = -1){
-    let talents = this.host.getTalents().filter( (talent: TalentObject) => ( talent.category > -1 && ( (talent.category & nCategory) == nCategory ) && talent.maxCR <= nCRMax ) );
-    // Powers the creature cannot pay for right now are skipped (both games).
-    talents = talents.filter((talent: TalentObject) => !(talent instanceof TalentSpell) || this.canAffordSpell(talent));
-    talents.sort((a: TalentObject, b: TalentObject) => (a.maxCR > b.maxCR) ? 1 : -1);
-    //console.log('getTalentBest', talents);
-    if(talents.length){
-      return talents[0];
-    }
-    return undefined;
-  }
-
   isSimpleCreature(){
     if(!this.host.creatureAppearance) return false;
     return this.host.creatureAppearance.modeltype === 'S' || this.host.creatureAppearance.modeltype === 'L';
@@ -1375,7 +1413,7 @@ export class CreatureStatsService {
   }
 
   getSubRace(){
-    return this.host.subrace;
+    return this.host.subraceIndex;
   }
 
   getGender(){
