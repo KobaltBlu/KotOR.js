@@ -263,10 +263,8 @@ export class TabLIPEditorState extends TabState {
             this.processEventListener<TabLIPEditorStateEventListenerTypes>('onLIPLoaded', [this.lip]);
 
             this.loadSound(this.file.resref).then( () => {
-              this.loadHead(this.current_head).then( () => {
-                resolve(this.lip);
-              });
-            });
+              return this.loadHead(this.current_head);
+            }).then(() => resolve(this.lip), reject);
           });
         }).catch(reject);
       } else {
@@ -512,9 +510,18 @@ export class TabLIPEditorState extends TabState {
     });
   }
 
+  /** Make keyframes from the sound. What goes wrong is told in the panel, and the keyframes stay as they were. */
   async generateLIPKeyframesFromAudio(): Promise<void> {
+    let result: TimedPhonemeResult;
     try {
-      const result = await this.generatePhonemesFromLoadedAudio();
+      result = await this.generatePhonemesFromLoadedAudio();
+    } catch (e) {
+      console.error("TabLIPEditorState: phonemes", e);
+      return;
+    }
+    const before = [...this.lip.keyframes];
+    const duration = this.lip.duration;
+    try {
       this.phoneme_generation_progress = { percent: 96, phase: "apply", message: "Applying keyframes…" };
       this.processEventListener<TabLIPEditorStateEventListenerTypes>("onPhonemeGenerationProgress", [
         this,
@@ -526,6 +533,14 @@ export class TabLIPEditorState extends TabState {
         this,
         this.phoneme_generation_progress,
       ]);
+    } catch (e: any) {
+      console.error("TabLIPEditorState: keyframes", e);
+      this.lip.keyframes = before;
+      this.lip.duration = duration;
+      this.reloadKeyFrames();
+      this.phoneme_generation_error = `The keyframes could not be made. ${e?.message || e}`;
+      this.phoneme_generation_busy = false;
+      this.processEventListener<TabLIPEditorStateEventListenerTypes>("onPhonemeGenerationError", [this, this.phoneme_generation_error]);
     } finally {
       this.phoneme_generation_busy = false;
     }

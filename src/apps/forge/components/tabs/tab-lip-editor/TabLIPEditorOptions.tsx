@@ -115,7 +115,7 @@ export const TabLIPEditorOptions = function (props: TabLIPEditorOptionsProps) {
   };
 
   const onGeneratePhonemesAndShapes = () => {
-    parentTab.generateLIPKeyframesFromAudio().catch(() => {});
+    parentTab.generateLIPKeyframesFromAudio();
   };
 
   const onDialogTextChange = (e: React.ChangeEvent<HTMLTextAreaElement>) => {

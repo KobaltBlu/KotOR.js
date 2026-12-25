@@ -1,3 +1,4 @@
+import { notifyError } from "@apps/forge/messages/ForgeMessages";
 import { timelineMarks } from "@apps/forge/helpers/timelineMarks";
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react"
 import { LayoutContainer } from "@apps/forge/components/layout-container/LayoutContainer";
@@ -24,6 +25,12 @@ function formatLipClock(t: number): string {
   return `${m}:${sec}`;
 }
 
+// A file that can't be read is told about by the tab itself; what is left is the preview.
+function tellHeadError(e: any): void {
+  console.error("TabLIPEditor", e);
+  notifyError(`The preview head could not be shown. ${e?.message || e}`);
+}
+
 export const TabLIPEditor = function(props: BaseTabProps){
 
   const tab: TabLIPEditorState = props.tab as TabLIPEditorState;
@@ -38,9 +45,9 @@ export const TabLIPEditor = function(props: BaseTabProps){
 
   useEffectOnce(() => {
     if(tab.file){
-      tab.openFile().catch(() => {});
+      tab.openFile().catch(tellHeadError);
     } else {
-      tab.newFile().catch(() => {});
+      tab.newFile().catch(tellHeadError);
     }
     return () => {};
   });
