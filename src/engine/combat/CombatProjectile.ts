@@ -8,6 +8,7 @@ import type { GameObject } from "@engine/module/game-object/GameObject";
 import { OdysseyModel } from "@engine/odyssey";
 import { GpuOdysseyModel } from "@engine/render/gpu/GpuOdysseyModel";
 import { GameModels } from "@engine/render/gpu/GameModels";
+import { sharedVisuals } from "@engine/multiplayer/multiplayerRole";
 import type { CombatAttackData } from "@engine/combat/CombatAttackData";
 import { AudioPriorityGroup } from "@core/enums/audio/AudioPriorityGroup";
 
@@ -358,6 +359,7 @@ export function spawnCombatProjectile(
     getProjectileImpactPosition(attack.reactObject, _tmpTarget);
   }
 
+  sharedVisuals()?.bolt(owner, attack, _tmpTarget);
   playShotSound(shotSound, _tmpOrigin, owner);
 
   const projectile = new CombatProjectile(owner);

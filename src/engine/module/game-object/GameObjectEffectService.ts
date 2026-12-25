@@ -7,6 +7,7 @@ import { getForceResistanceBonus } from '@engine/effects/effectBonuses';
 import type { GameEffect } from '@engine/effects/GameEffect';
 import type { GameObject } from '@engine/module/game-object/GameObject';
 import { isCreature } from '@engine/module/guards/isCreature';
+import { sharedVisuals } from '@engine/multiplayer/multiplayerRole';
 import {
   getDefaultRuntimeContext,
   type GameObjectRuntimeContext,
@@ -65,6 +66,7 @@ export class GameObjectEffectService {
       effect.setId(this.runtime.nextEffectId());
     }
     effect.setAttachedObject(this.host);
+    sharedVisuals()?.onObject(this.host, effect);
     effect.loadModel();
     effect.onApply(this.host);
     if(!effect.applied || effect.discardAfterApply) return;

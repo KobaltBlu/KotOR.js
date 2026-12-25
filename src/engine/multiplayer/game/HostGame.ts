@@ -16,6 +16,7 @@ import { DialogWatcher } from "@engine/multiplayer/shared/DialogWatcher";
 import { QueueSerials } from "@engine/multiplayer/shared/QueueSerials";
 import { commonTopics, queueTopic } from "@engine/multiplayer/shared/sharedTopics";
 import type { SharedTopic } from "@engine/multiplayer/shared/SharedView";
+import { VisualSender } from "@engine/multiplayer/shared/VisualSender";
 import { SharedView } from "@engine/multiplayer/shared/SharedView";
 import { takeSnapshot } from "@engine/multiplayer/snapshot/gameSnapshot";
 import type { ReplicaKind } from "@engine/multiplayer/world/ObjectState";
@@ -97,9 +98,14 @@ export class HostGame {
         const { dialog } = GameState.CutsceneManager;
         if(!dialog?.resref) return;
         const line = encodeShared(SharedEvent.Bark, { resref: dialog.resref, entry: dialog.entryList.indexOf(entry), screenX, screenY });
-        for(const guest of this.session.playing()) this.session.sendEvent(guest, SharedEvent.Bark, line);
+        this.#tellAll(SharedEvent.Bark, line);
       },
+      visuals: new VisualSender((kind, data) => this.#tellAll(kind, data)),
     });
+  }
+
+  #tellAll(kind: SharedEvent, data: Uint8Array): void {
+    for(const guest of this.session.playing()) this.session.sendEvent(guest, kind, data);
   }
 
   #join(guest: Guest): void {

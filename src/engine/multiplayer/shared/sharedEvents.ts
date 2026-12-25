@@ -1,4 +1,4 @@
-import { bool, bytes, i32, list, struct, text, u16, u32, u8 } from "@engine/multiplayer/wire/codec";
+import { bool, bytes, f32, i32, list, struct, text, u16, u32, u8 } from "@engine/multiplayer/wire/codec";
 import type { Codec, CodecValue } from "@engine/multiplayer/wire/codec";
 import { ByteReader } from "@engine/multiplayer/wire/ByteReader";
 import { ByteWriter } from "@engine/multiplayer/wire/ByteWriter";
@@ -18,6 +18,23 @@ export enum SharedEvent {
   Screen = 10,
   /** A party member's level, skills, feats and powers. */
   Growth = 11,
+  /** How fast something moves, and the visuals that stay on it. */
+  Looks = 12,
+  /** A visual that plays once, or one set down at a place. */
+  Flash = 13,
+  /** A shot in flight. */
+  Bolt = 14,
+  /** Someone starts a power, or throws or uses an item. */
+  Cast = 15,
+  /** A held throw is let go, or a cast is broken off. */
+  CastChange = 16,
+}
+
+export enum FlashPlace {
+  OnObject = 0,
+  AtPlace = 1,
+  /** The mark a missed shot leaves. */
+  Ground = 2,
 }
 
 /** `data` is empty when the guest already has this item as it is now. */
@@ -43,6 +60,19 @@ export const SHARED_CODECS = {
     stock: list(item, 1024),
   }),
   [SharedEvent.Growth]: struct({ creature: u32, data: bytes }),
+  [SharedEvent.Looks]: struct({
+    object: u32, speed: f32,
+    lasting: list(struct({ id: u32, type: u8, row: i32, node: i32, missed: bool, hook: text(64), caster: u32 }), 64),
+  }),
+  [SharedEvent.Flash]: struct({
+    place: u8, object: u32, row: i32, hook: text(64), caster: u32, durationType: u8, seconds: f32, x: f32, y: f32, z: f32,
+  }),
+  [SharedEvent.Bolt]: struct({ shooter: u32, offHand: bool, flightMs: f32, x: f32, y: f32, z: f32 }),
+  [SharedEvent.Cast]: struct({
+    serial: u32, caster: u32, target: u32, spell: i32, x: f32, y: f32, z: f32,
+    conjureMs: f32, castMs: f32, path: i32, held: bool, landing: bool, models: list(text(32), 8),
+  }),
+  [SharedEvent.CastChange]: struct({ serial: u32, stopped: bool, flightMs: f32 }),
   [SharedEvent.Reputation]: struct({ sides: list(struct({ id: u32, towards: list(u8, 256) }), 256) }),
 } satisfies Record<SharedEvent, Codec<any>>;
 

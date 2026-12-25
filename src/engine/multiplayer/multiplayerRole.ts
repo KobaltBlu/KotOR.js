@@ -1,4 +1,8 @@
+import type { CombatAttackData } from "@engine/combat/CombatAttackData";
+import type { SpellCastInstance } from "@engine/combat/SpellCastInstance";
 import type { DLGNode } from "@engine/dialog/DLGNode";
+import type { GameEffect } from "@engine/effects/GameEffect";
+import type { Vector3 } from "@math";
 import type { AreaRoom } from "@engine/module/area/AreaRoom";
 import type { Creature } from "@engine/module/creature/Creature";
 import type { GameObject } from "@engine/module/game-object/GameObject";
@@ -40,6 +44,19 @@ export interface MultiplayerHooks {
   watches?(room: AreaRoom): boolean;
   /** Host: a line was spoken over someone's head. */
   bark?(entry: DLGNode, screenX: number, screenY: number): void;
+  /** Host: things that are seen but are not objects. */
+  visuals?: VisualHooks;
+}
+
+export interface VisualHooks {
+  /** An effect was put on something. */
+  onObject(object: GameObject, effect: GameEffect): void;
+  atPlace(effect: GameEffect, position: Vector3): void;
+  groundMark(position: Vector3): void;
+  bolt(shooter: Creature, attack: CombatAttackData, target: Vector3): void;
+  castStarted(cast: SpellCastInstance): void;
+  castReleased(cast: SpellCastInstance, flightMs: number): void;
+  castStopped(cast: SpellCastInstance): void;
 }
 
 let role: Role = 'single';
@@ -116,6 +133,11 @@ export function remoteUserOf(caller: unknown): Creature | undefined {
 /** The host's own camera may be elsewhere; the rooms around a guest are live too. */
 export function isRoomWatchedRemotely(room: AreaRoom): boolean {
   return hooks.watches?.(room) ?? false;
+}
+
+/** The host's listener for shots, powers and other visuals; undefined on any other machine. */
+export function sharedVisuals(): VisualHooks | undefined {
+  return role === 'host' ? hooks.visuals : undefined;
 }
 
 export function shareBark(entry: DLGNode, screenX: number, screenY: number): void {

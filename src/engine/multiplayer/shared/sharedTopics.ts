@@ -7,6 +7,7 @@ import { encodeShared, SharedEvent } from "@engine/multiplayer/shared/sharedEven
 import type { SharedBody, SharedItem, SharedQueueEntry } from "@engine/multiplayer/shared/sharedEvents";
 import type { QueueSerials } from "@engine/multiplayer/shared/QueueSerials";
 import type { SharedTopic } from "@engine/multiplayer/shared/SharedView";
+import { looksTopic } from "@engine/multiplayer/shared/VisualSender";
 import { GameState } from "@engine/runtime/GameState";
 
 export const GEAR_SLOTS: readonly (keyof typeof ModuleCreatureArmorSlot)[] = [
@@ -120,7 +121,7 @@ function growthTopic(creature: Creature): SharedTopic {
 /** What every guest is told. Gear covers everyone in the area; the rest is the party's. */
 export function commonTopics(): SharedTopic[] {
   const party = GameState.PartyManager.party.filter((c) => !!c);
-  const others = GameState.module?.area?.creatures ?? [];
+  const { creatures: others = [], placeables = [], doors = [] } = GameState.module?.area ?? {};
   return [
     stockTopic(),
     journalTopic(),
@@ -128,6 +129,7 @@ export function commonTopics(): SharedTopic[] {
     ...party.map(experienceTopic),
     ...party.map(growthTopic),
     ...[...party, ...others].map(gearTopic),
+    ...[...party, ...others, ...placeables, ...doors].map(looksTopic),
   ];
 }
 

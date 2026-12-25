@@ -14,6 +14,7 @@ import type { OrderCollector } from "@engine/multiplayer/orders/OrderCollector";
 import { DialogFollower } from "@engine/multiplayer/shared/DialogFollower";
 import { decodeShared, SharedEvent } from "@engine/multiplayer/shared/sharedEvents";
 import type { SharedBody, SharedItem, SharedQueueEntry } from "@engine/multiplayer/shared/sharedEvents";
+import { VisualPlayer } from "@engine/multiplayer/shared/VisualPlayer";
 import { GEAR_SLOTS, gearIn } from "@engine/multiplayer/shared/sharedTopics";
 import { GameState } from "@engine/runtime/GameState";
 import { TalentFeat, TalentSpell } from "@engine/talents";
@@ -31,6 +32,7 @@ const object = (id: number): GameObject | undefined =>
 /** On a guest: keeps the party's belongings, journal, queue and conversation the same as the host's. */
 export class SharedReceiver {
   readonly dialog = new DialogFollower();
+  #visuals = new VisualPlayer();
   #items = new Map<number, Item>();
   /** What each party member wore when the host last spoke, slot to item id. */
   #gear = new Map<number, GearMap>();
@@ -89,6 +91,11 @@ export class SharedReceiver {
           towards.forEach((value, other) => faction?.setReputation(other, value));
         }
         return;
+      case SharedEvent.Looks: this.#visuals.looks(decodeShared(SharedEvent.Looks, data)); return;
+      case SharedEvent.Flash: this.#visuals.flash(decodeShared(SharedEvent.Flash, data)); return;
+      case SharedEvent.Bolt: this.#visuals.bolt(decodeShared(SharedEvent.Bolt, data)); return;
+      case SharedEvent.Cast: this.#visuals.cast(decodeShared(SharedEvent.Cast, data)); return;
+      case SharedEvent.CastChange: this.#visuals.castChange(decodeShared(SharedEvent.CastChange, data)); return;
       case SharedEvent.Bark: this.#bark(decodeShared(SharedEvent.Bark, data));
     }
   }

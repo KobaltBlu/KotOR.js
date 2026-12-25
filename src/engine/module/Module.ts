@@ -1,4 +1,4 @@
-import { isMultiplayerGuest } from "@engine/multiplayer/multiplayerRole";
+import { isMultiplayerGuest, sharedVisuals } from "@engine/multiplayer/multiplayerRole";
 import { Group } from "@gpu/scene/Node";
 import { MathUtils } from "@math";
 import * as path from "path";
@@ -538,6 +538,7 @@ export class Module {
       return;
     }
 
+    sharedVisuals()?.atPlace(effect, lLocation.position);
     effect.loadModel();
     const object: any = {
       context: GameState,
@@ -580,6 +581,20 @@ export class Module {
     this.eventQueue.push(event);
   }
 
+  /** On a guest: keeps visuals moving, and leaves every other effect to the host. */
+  #updateVisuals(delta: number): void {
+    const update = (effects: GameEffect[]) => {
+      for(const effect of effects.slice()){
+        if(effect.type === GameEffectType.EffectVisualEffect || effect.type === GameEffectType.EffectBeam) effect.update(delta);
+      }
+    };
+    update(this.effects);
+    for(const creature of GameState.PartyManager.party) if(creature) update(creature.effects);
+    for(const creature of this.area?.creatures ?? []) update(creature.effects);
+    for(const placeable of this.area?.placeables ?? []) update(placeable.effects);
+    for(const door of this.area?.doors ?? []) update(door.effects);
+  }
+
   tick(delta = 0){
 
     if(this.readyToProcessEvents){
@@ -588,6 +603,7 @@ export class Module {
       if(isMultiplayerGuest()){
         this.area?.update(delta);
         this.timeManager.update(delta);
+        this.#updateVisuals(delta);
         return;
       }
 

@@ -1,6 +1,7 @@
 import { Vector3 } from "@math";
 import { GameEffectDurationType } from "@core/enums/effects/GameEffectDurationType";
 import { AttackResult } from "@core/enums/combat/AttackResult";
+import { sharedVisuals } from "@engine/multiplayer/multiplayerRole";
 import { GameState } from "@engine/runtime/GameState";
 import { MDLLoader } from "@engine/loaders";
 import type { Creature } from "@engine/module/creature/Creature";
@@ -72,6 +73,12 @@ export function spawnWorldImpactVfx(
   }).catch(() => {});
 }
 
+/** The mark a missed shot leaves where it lands. */
+export function spawnGroundMark(position: Vector3, context?: any): void {
+  sharedVisuals()?.groundMark(position);
+  spawnWorldImpactVfx(VFX_COM_BLASTER_IMPACT_GROUND, position, context);
+}
+
 /**
  * Apply hit impact VFX on the react target (creature model impact node).
  */
@@ -111,6 +118,6 @@ export function signalRangedImpactVfx(
       attack.rangedTargetY,
       attack.rangedTargetZ
     );
-    spawnWorldImpactVfx(VFX_COM_BLASTER_IMPACT_GROUND, pos, owner?.context);
+    spawnGroundMark(pos, owner?.context);
   }
 }

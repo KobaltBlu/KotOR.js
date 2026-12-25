@@ -1,5 +1,6 @@
 import type { GameObject } from "@engine/module/game-object/GameObject";
 import type { Creature } from "@engine/module/creature/Creature";
+import { sharedVisuals } from "@engine/multiplayer/multiplayerRole";
 import type { TalentSpell } from "@engine/talents";
 import { Group } from "@gpu/scene/Node";
 import { Vector3 } from "@math";
@@ -91,6 +92,8 @@ export class SpellCastInstance {
   castsound: string;
   flags: number;
 
+  /** On a guest: shows the host's cast and has no effect on anyone. */
+  showOnly: boolean = false;
   impacted: boolean = false;
   completed: boolean = false;
   interrupted: boolean = false;
@@ -160,6 +163,7 @@ export class SpellCastInstance {
    * Samples the current hand world position as the flight origin.
    */
   releaseFromHandHold(flightMs: number){
+    sharedVisuals()?.castReleased(this, flightMs);
     this.holdOnHand = false;
     this.conjureTime = 0;
     if(this.projectile && this.getProjectileHookPosition(this.projectile.position)){
@@ -304,6 +308,7 @@ export class SpellCastInstance {
    * work for item casts that never called useTalentOnObject.
    */
   stampSpellTarget(){
+    if(this.showOnly) return;
     if(this.spell){
       // Keep undefined / invalid for location casts — do not stamp the caster
       this.spell.oTarget = this.target;
@@ -457,10 +462,12 @@ export class SpellCastInstance {
     }
 
     // Snapshot resrefs before DecrementUses may destroy the item object
-    this.projectileModelCandidates = resolveSpellProjectileModelCandidates(
-      this.spell,
-      castItem
-    );
+    if(!this.showOnly){
+      this.projectileModelCandidates = resolveSpellProjectileModelCandidates(
+        this.spell,
+        castItem
+      );
+    }
 
     LOG('init', {
       spellId: this.spell?.id,
@@ -491,6 +498,7 @@ export class SpellCastInstance {
     // delay — run impactscript in impact at landing. Do not also queue
     // EventSpellImpact here (that path skipped impact and often never fired).
     this.spiralSign = Math.random() < 0.5 ? -1 : 1;
+    sharedVisuals()?.castStarted(this);
     void this.spawnProjectileModel();
   }
 
@@ -736,6 +744,7 @@ export class SpellCastInstance {
       castTime: this.castTime,
       hasProjectile: !!this.projectile,
     });
+    sharedVisuals()?.castStopped(this);
     this.interrupted = true;
     this.conjuring = false;
     this.conjureTime = 0;
@@ -746,6 +755,7 @@ export class SpellCastInstance {
   }
 
   private clearOwnerSpellRound(options: { unpause?: boolean } = {}){
+    if(this.showOnly) return;
     const round = (this.owner as any)?.combatRound;
     if(isCreature(this.owner)){
       (this.owner as Creature).itemSpellCastActive = false;

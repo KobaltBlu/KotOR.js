@@ -32,8 +32,7 @@ import { shouldEndRoundOnPauseExpiry, shouldSnapCombatReady } from "@engine/comb
 import { getProjectileImpactPosition, spawnCombatProjectile } from "@engine/combat/CombatProjectile";
 import { getPathPersonalSpace } from "@engine/combat/attackRange";
 import {
-  spawnWorldImpactVfx,
-  VFX_COM_BLASTER_IMPACT_GROUND,
+  spawnGroundMark,
 } from "@engine/combat/rangedImpactVfx";
 import { hasVisualLos } from "@engine/pathfinding/visualLos";
 import { GameState } from "@engine/runtime/GameState";
@@ -596,7 +595,7 @@ export class CombatRound {
         attack.rangedTargetY,
         attack.rangedTargetZ
       );
-      spawnWorldImpactVfx(VFX_COM_BLASTER_IMPACT_GROUND, pos, owner?.context);
+      spawnGroundMark(pos, owner?.context);
     }
   }
 
