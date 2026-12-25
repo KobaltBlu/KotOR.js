@@ -161,33 +161,32 @@ export class ResourceLoader {
     console.log(`InitModuleCache: Start`);
 
     const scope = ResourceLoader.CacheScopes[CacheScope.MODULE];
-    await Promise.all(archives.map(async (archive) => {
+    // Archives come most important first: the saved copy of a module, then its
+    // .mod, then its .rim files. Later ones only fill in what is still missing.
+    const loaded = await Promise.all(archives.map(async (archive) => {
+      const files: { resType: number, resRef: string, buffer: Uint8Array }[] = [];
       if(isRIMArchive(archive) || archive instanceof RIMObject){
-        const resources = archive.resources;
-        for(let i = 0; i < resources.length; i++){
-          const resource = resources[i];
+        for(const resource of archive.resources){
           const buffer = await archive.getResourceBuffer(resource);
-          // console.log('InitModuleCache: RIM', resource.resRef.toLocaleLowerCase, buffer);
-          scope.get(resource.resType)?.set(
-            resource.resRef.toLocaleLowerCase(),
-            buffer
-          );
+          files.push({ resType: resource.resType, resRef: resource.resRef.toLocaleLowerCase(), buffer });
         }
       }else if(isERFArchive(archive) || (archive as unknown) instanceof ERFObject){
-        const keyList = archive.keyList;
-        for(let i = 0; i < keyList.length; i++){
-          const key = keyList[i];
+        for(const key of archive.keyList){
           const buffer = await archive.getResourceBufferByResRef(key.resRef, key.resType);
-          // console.log('InitModuleCache: ERF', resource.resRef.toLocaleLowerCase, buffer);
-          scope.get(key.resType)?.set(
-            key.resRef.toLocaleLowerCase(),
-            buffer
-          );
+          files.push({ resType: key.resType, resRef: key.resRef.toLocaleLowerCase(), buffer });
         }
       }else{
         console.warn('InitModuleCache: unrecognized archive type', archive);
       }
+      return files;
     }));
+
+    for(const files of loaded){
+      for(const { resType, resRef, buffer } of files){
+        const cache = scope.get(resType);
+        if(cache && !cache.has(resRef)) cache.set(resRef, buffer);
+      }
+    }
 
     let end = Date.now();
     console.log(`InitModuleCache: End - ${((end-start)/1000)}s`);
