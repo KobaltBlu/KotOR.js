@@ -115,6 +115,8 @@ export class SWRuleSet {
   static poisonCount: number = 0;
   static regenerations: SWRegeneration[] = [];
   static regenerationCount: number = 0;
+  /** TSL's regeneration.2da: one value per named row. */
+  static regenerationValues: Map<string, number> = new Map();
   static acBonuses: SWACBonus[] = [];
   static acBonusCount: number = 0;
   static formations: SWFormation[] = [];
@@ -320,6 +322,11 @@ export class SWRuleSet {
     SWRuleSet.regenerations = regenerations
       ? Object.values(regenerations.rows).map((row: any) => SWRegeneration.From2DA(row))
       : [];
+    SWRuleSet.regenerationValues = new Map();
+    for(const row of Object.values(regenerations?.rows ?? {}) as any[]){
+      const value = parseFloat(row?.value);
+      if(!isNaN(value)) SWRuleSet.regenerationValues.set(String(row.__rowlabel).toLowerCase(), value);
+    }
 
     const acBonuses = GameState.TwoDAManager.datatables.get('acbonus');
     SWRuleSet.acBonusCount = acBonuses?.RowCount || 0;

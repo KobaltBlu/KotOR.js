@@ -1,6 +1,7 @@
 import { GameState } from "@engine/runtime/GameState";
 import { Dice } from "@core/utility/Dice";
 import { DamageType } from "@core/enums/combat/DamageType";
+import { GameEngineType } from "@core/enums/engine/GameEngineType";
 
 /**
  * DAMAGE_BONUS_* → iprp_damagecost.2da (K1 GetTotalEffectBonus case 2,
@@ -73,11 +74,14 @@ function resolveDamageBonusCodeOnce(code: number, maximize: boolean): number {
 
 /**
  * NWScript DAMAGE_TYPE_* bitflag → damageList channel index.
- * uses log2(flags) for a single set bit.
+ * uses log2(flags) for a single set bit. A bonus of several types at once
+ * is dealt as one: bludgeoning and piercing (3) counts as slashing in K1 and
+ * as piercing in TSL.
  */
 export function damageTypeFlagToChannel(flags: number): number {
   const f = flags | 0;
   if(!f) return DamageType.BASE;
+  if(f === 3) return GameState.GameKey === GameEngineType.TSL ? DamageType.PIERCING : DamageType.SLASHING;
   for(let i = 0; i < 16; i++){
     if(f & (1 << i)) return i;
   }

@@ -5867,6 +5867,7 @@ NWScriptDefK1.Actions = {
       }else{
         creature.classes[creature.classes.length - 1] = cls;
       }
+      creature.updateAlignmentMastery?.();
 
       if(missing <= 0) return;
       // TSL: a companion gets the experience alone (and levels at once with

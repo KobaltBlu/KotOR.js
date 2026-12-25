@@ -117,9 +117,9 @@ export class MenuMessages extends K1_MenuMessages {
     const good: FeedbackMessageEntry[] = [];
     const bad: FeedbackMessageEntry[] = [];
     const creature = GameState.PartyManager.party[0];
-    const featIcons = GameState.TwoDAManager.datatables.get('featicon');
+    const effectIcons = GameState.TwoDAManager.datatables.get('effecticon');
     for(const icon of (creature?.effectIconList ?? []) as IEffectIconListItem[]){
-      const strref = parseInt(featIcons?.rows?.[icon.id]?.strref);
+      const strref = parseInt(effectIcons?.rows?.[icon.id]?.namestrref);
       if(isNaN(strref) || strref <= 0) continue;
       const entry = new FeedbackMessageEntry();
       entry.message = GameState.TLKManager.GetStringById(strref)?.Value ?? '';

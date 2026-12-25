@@ -38,6 +38,8 @@ import { TalentSkill } from '@engine/talents/TalentSkill';
 import { TalentSpell } from '@engine/talents/TalentSpell';
 import { TalentObjectType } from '@engine/enums/engine/TalentObjectType';
 import { CombatRound } from '@engine/combat';
+import { ExcitedDurationRow } from '@engine/combat/combatEngagement';
+import { LightsaberForm } from '@core/enums/combat/LightsaberForm';
 import { GameState } from '@engine/runtime/GameState';
 import { GameEngineType } from '@core/enums/engine/GameEngineType';
 import type { Creature } from '@engine/module/creature/Creature';
@@ -51,30 +53,102 @@ import {
   type GameObjectRuntimeContext,
 } from '@engine/runtime/context';
 
+/** Feats that speed up recovery in TSL. */
+const FEAT_REGENERATE_FORCE = 143;
+const FEAT_REGENERATE_VITALITY = 196;
+/** TSL Force forms (spells.2da rows) that speed up Force recovery. */
+const FORM_FORCE_FOCUS = 265;
+const FORM_FORCE_AFFINITY = 267;
+/** Slowest recovery either game works with, per second. */
+const MIN_REGEN_RATE = 0.0001;
+
 export class CreatureStatsService {
   constructor(
     private readonly host: Creature,
     private readonly runtime: GameObjectRuntimeContext = getDefaultRuntimeContext(),
   ) {}
 
+  /**
+   * Vitality and Force come back a little every tick, for the living party
+   * only. Whole points are added as they build up; the rest is kept.
+   */
   updateRegen(delta = 0){
-    this.host.regenTimer -= delta;
-    if(this.host.regenTimer <= 0){
-      this.host.regenTimer = this.host.regenTimerMax;
+    if(delta <= 0 || this.host.isDead() || this.host.getHP() <= 0 || !this.host.isPartyMember()) return;
+    if(this.runtime.getGameKey() === 'k2') this.updateRegenTSL(delta);
+    else this.updateRegenK1(delta);
+  }
 
-      const regeneration = this.runtime.getSWRuleSet?.()?.regenerations?.[
-        this.host.combatData.combatState ? 0 : 1
-      ];
-      if(regeneration){
-        if(Number.isFinite(regeneration.forceregen)){
-          this.host.addFP(Math.abs(regeneration.forceregen));
-        }
+  /** In combat, unless the last thing that kept it going was casting a power. */
+  private regeneratesAsInCombat(): boolean {
+    return !!this.host.combatData.combatState && this.host.combatStateReason !== ExcitedDurationRow.SpellCast;
+  }
 
-        if(Number.isFinite(regeneration.healthregen) && !GameState.PartyManager.DisableHealthRegen){
-          this.host.addHP(Math.abs(regeneration.healthregen));
-        }
-      }
+  /** K1: a percentage of the maximum each second, from regeneration.2da. */
+  private updateRegenK1(delta: number){
+    const row = this.runtime.getSWRuleSet?.()?.regenerations?.[this.regeneratesAsInCombat() ? 0 : 1];
+    if(!row) return;
+    const rate = (percent: number, maximum: number) => Math.max(MIN_REGEN_RATE, percent * 0.01 * maximum);
+    const maxHP = this.host.getMaxHP();
+    if(this.host.getHP() < maxHP) this.regainHP(rate(row.healthregen, maxHP) * delta);
+    const maxFP = this.host.getMaxFP();
+    if(maxFP > 0) this.regainFP(rate(row.forceregen, maxFP + (this.host.temporaryForce || 0)) * delta);
+  }
+
+  /** TSL: base rates by name in regeneration.2da, changed by abilities, feats, forms and the room. */
+  private updateRegenTSL(delta: number){
+    const values = this.runtime.getSWRuleSet?.()?.regenerationValues;
+    if(!values?.size) return;
+    const inCombat = this.regeneratesAsInCombat();
+    const value = (name: string) => values.get(name) ?? 0;
+    const countEffects = (type: GameEffectType) => this.host.effects.filter((e) => e?.type === type);
+
+    if(this.host.getHP() < this.host.getMaxHP() && !GameState.PartyManager.DisableHealthRegen){
+      let amount = value(inCombat ? 'incombathpbase' : 'outofcombathpbase');
+      amount += getAbilityModifier(this.host.getCON()) * value('conmodbonus');
+      if(this.host.getHasFeat(FEAT_REGENERATE_VITALITY)) amount += 0.5;
+      amount *= 2 ** countEffects(GameEffectType.EffectVPRegenModifier).length;
+      this.regainHP(delta * Math.max(MIN_REGEN_RATE, 1 / Math.max(MIN_REGEN_RATE, value('timeperhp'))) * amount);
     }
+
+    const maxFP = this.host.getMaxFP();
+    if(maxFP <= 0 || !this.host.area) return;
+    const form = this.host.currentForm | 0;
+    let amount = value('outofcombatfpbase');
+    if(inCombat){
+      if(form === LightsaberForm.NIMAN && this.isFormActive(form)) amount *= 0.3;
+      else if(form === FORM_FORCE_AFFINITY) amount *= 0.6;
+      else amount = value('incombatfpbase');
+    }
+    amount += getAbilityModifier(this.host.getWIS()) * value('wismodbonus');
+    if(this.host.getHasFeat(FEAT_REGENERATE_FORCE)) amount += 0.25;
+    for(const effect of countEffects(GameEffectType.EffectFPRegenModifier)) amount += (effect.getInt(0) || 0) / 100;
+    if(form === FORM_FORCE_FOCUS) amount += 0.5;
+    // A room strong in the Force helps the light side and holds the dark side back.
+    const fromRoom = (this.host.room?.forceRating || 0) * amount / 100;
+    if(this.host.goodEvil >= 60) amount += fromRoom;
+    else if(this.host.goodEvil < 41) amount -= fromRoom;
+    this.regainFP(delta * (amount / Math.max(MIN_REGEN_RATE, value('fpregentime'))) * (maxFP + (this.host.temporaryForce || 0)));
+  }
+
+  /** An amount below zero drains (a frail character in a TSL fight), never below 1. */
+  private regainHP(amount: number){
+    if(!amount) return;
+    this.host.hpRegenRemainder += amount;
+    const whole = Math.floor(this.host.hpRegenRemainder);
+    this.host.hpRegenRemainder -= whole;
+    if(whole) this.setHP(Math.max(1, Math.min(this.host.getHP() + whole, this.host.getMaxHP())));
+  }
+
+  /** Temporary Force points stay apart: only the character's own come back. */
+  private regainFP(amount: number){
+    if(!amount) return;
+    this.host.fpRegenRemainder += amount;
+    const whole = Math.trunc(this.host.fpRegenRemainder);
+    this.host.fpRegenRemainder -= whole;
+    if(!whole) return;
+    const own = this.host.getFP() - (this.host.temporaryForce || 0);
+    const next = Math.max(0, Math.min(own + whole, Math.max(own, this.host.getMaxFP())));
+    this.host.currentForce = (this.host.currentForce || 0) + next - own;
   }
 
   getXP(){
