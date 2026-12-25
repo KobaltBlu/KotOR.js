@@ -50,6 +50,7 @@ import {
 import type { SWWeaponSound } from "@engine/rules/SWWeaponSound";
 
 import { isCreature } from "@engine/module/guards/isCreature";
+import { bagHolding, withBagOf } from "@engine/multiplayer/bags/guestBags";
 
 interface ItemPropertyDescriptionProperty {
   propertyName: number;
@@ -1803,7 +1804,7 @@ export class Item extends GameObject {
       return;
     }
     if(GameState.PartyManager.party.indexOf(oCreature) >= 0){
-      GameState.InventoryManager.addItem(this);
+      withBagOf(oCreature, () => GameState.InventoryManager.addItem(this));
     }else{
       oCreature.addItem(this);
     }
@@ -1824,9 +1825,8 @@ export class Item extends GameObject {
    * parts or quest items rely on this.
    */
   removeFromPossessor(): void {
-    const party = GameState.InventoryManager?.inventory;
-    const partyIndex = party ? party.indexOf(this) : -1;
-    if(partyIndex >= 0) party.splice(partyIndex, 1);
+    const bag = GameState.InventoryManager ? bagHolding(this) : undefined;
+    if(bag) bag.splice(bag.indexOf(this), 1);
 
     const holder: any = this.possessor;
     if(holder){

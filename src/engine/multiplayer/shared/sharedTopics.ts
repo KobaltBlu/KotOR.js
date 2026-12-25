@@ -54,8 +54,8 @@ function gearTopic(creature: Creature): SharedTopic {
   };
 }
 
-function stockTopic(): SharedTopic {
-  const { inventory } = GameState.InventoryManager;
+/** What one player carries, with what the party shares. */
+export function stockTopic(inventory: Item[]): SharedTopic {
   const { Gold, ChemicalCount, ComponentCount } = GameState.PartyManager;
   return {
     key: 'stock',
@@ -123,7 +123,6 @@ export function commonTopics(): SharedTopic[] {
   const party = GameState.PartyManager.party.filter((c) => !!c);
   const { creatures: others = [], placeables = [], doors = [] } = GameState.module?.area ?? {};
   return [
-    stockTopic(),
     journalTopic(),
     reputationTopic(),
     ...party.map(experienceTopic),

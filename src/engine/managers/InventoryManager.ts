@@ -11,6 +11,7 @@ import { GameState } from "@engine/runtime/GameState";
 import { BaseItemType } from "@core/enums/combat/BaseItemType";
 import { UIIconTimerType } from "@engine/enums/engine/UIIconTimerType";
 import { GameEngineType } from "@core/enums/engine/GameEngineType";
+import { bagHolding, carriedElsewhere, mainBag } from "@engine/multiplayer/bags/guestBags";
 // import { PartyManager } from "@engine/managers/PartyManager";
 
 /** "Acquired <CUSTOM0> Components." / "Acquired <CUSTOM0> Chemicals." */
@@ -123,8 +124,7 @@ export class InventoryManager {
    * (medpacs, grenades) resolve their item through this list.
    */
   static registerCarriedItems(){
-    for(let i = 0; i < InventoryManager.inventory.length; i++){
-      const item = InventoryManager.inventory[i];
+    for(const item of InventoryManager.everythingCarried()){
       if(item){
         GameState.GameObjectManager.RegisterObject(item);
       }
@@ -258,11 +258,12 @@ export class InventoryManager {
     if(typeof item === 'string'){
       InventoryManager.removeItemByResRef(item, nCount);
     }else if(item instanceof GameState.Module.Area.Item){
-      let idx = InventoryManager.inventory.indexOf(item);
-      if(idx >= 0){
+      const bag = bagHolding(item);
+      const idx = bag ? bag.indexOf(item) : -1;
+      if(bag && idx >= 0){
         GameState.UINotificationManager.EnableUINotificationIconType(UIIconTimerType.ITEM_LOST);
         if(nCount >= item.getStackSize()){
-          InventoryManager.inventory.splice(idx, 1);
+          bag.splice(idx, 1);
         }else{
           item.setStackSize( (item.getStackSize() - nCount) || 1 );
         }
@@ -274,6 +275,17 @@ export class InventoryManager {
       console.warn('InventoryManager.removeItem() unknown item', item, nCount);
     }
     return undefined;
+  }
+
+  /** What every player carries, starting with the bag in use. */
+  static everythingCarried(): Item[] {
+    return [...InventoryManager.inventory, ...carriedElsewhere()];
+  }
+
+  /** An item one of the other players carries, for quests that ask after it. */
+  static findElsewhere(sTag = ''): Item | undefined {
+    const tag = sTag.toLowerCase();
+    return carriedElsewhere().find((item) => item.getTag().toLowerCase() === tag);
   }
 
   static getItemByTag(sTag = ''){
@@ -321,9 +333,7 @@ export class InventoryManager {
       gff.FileType = 'INV ';
 
       let itemList = gff.RootNode.addField( new GFFField( GFFDataType.LIST, 'ItemList' ));
-      for(let i = 0; i < InventoryManager.inventory.length; i++){
-        itemList.addChildStruct( InventoryManager.inventory[i].save() );
-      }
+      for(const item of mainBag()) itemList.addChildStruct( item.save() );
 
       await gff.export( path.join( CurrentGame.gameinprogress_dir, 'inventory.res') );
       resolve(gff);

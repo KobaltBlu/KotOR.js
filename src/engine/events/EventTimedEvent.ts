@@ -5,6 +5,7 @@ import type { NWScriptInstance } from "@engine/nwscript/NWScriptInstance";
 import { GFFField } from "@core/resource/GFFField";
 import { GFFStruct } from "@core/resource/GFFStruct";
 import { GameEvent } from "@engine/events/GameEvent";
+import { openBag, withBag } from "@engine/multiplayer/bags/guestBags";
 
 /**
  * EventTimedEvent class.
@@ -17,6 +18,8 @@ import { GameEvent } from "@engine/events/GameEvent";
  */
 export class EventTimedEvent extends GameEvent {
   offset: number;
+  /** The guest's bag in use when this was set off. */
+  readonly bag = openBag();
 
   constructor(){
     super();
@@ -64,7 +67,7 @@ export class EventTimedEvent extends GameEvent {
     if(!this.script){ return; }
     this.script.setCaller(this.getCaller());
     this.script.seekTo(this.offset);
-    this.script.runScript();
+    withBag(this.bag, () => this.script.runScript());
   }
 
   export(){

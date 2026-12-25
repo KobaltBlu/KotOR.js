@@ -19,6 +19,7 @@ import {
 } from "@engine/pathfinding/creatureLoco";
 import { isCreature } from "@engine/module/guards/isCreature";
 import { isGameObject } from "@engine/module/guards/isGameObject";
+import { openBag } from "@engine/multiplayer/bags/guestBags";
 
 /**
  * Base class for all game actions in the engine.
@@ -44,6 +45,9 @@ export class Action {
 
   /** Group identifier for related actions */
   groupId: number = ActionQueue.AUTO_INCREMENT_GROUP_ID;
+
+  /** The guest's bag in use when this was asked for, which its items go to and come from. */
+  readonly bag = openBag();
 
   /** The object performing the action */
   owner: GameObject;

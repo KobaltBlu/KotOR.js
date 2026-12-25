@@ -196,7 +196,9 @@ export class SharedReceiver {
       for(const slot of changed) if(!worn.has(slot)) orders.push(makeOrder(OrderKind.Unequip, { value: slot }));
       for(const slot of changed){
         const wornId = worn.get(slot);
-        if(wornId !== undefined) orders.push(makeOrder(OrderKind.Equip, { value: slot, item: this.#hostId(creature, slot, wornId) }));
+        if(wornId !== undefined) orders.push(makeOrder(OrderKind.Equip, {
+          value: slot, item: this.#hostId(creature, slot, wornId), data: new TextEncoder().encode(this.#wornIn(creature, slot)?.getTag() ?? ''),
+        }));
       }
     }
     if(this.#missing){
@@ -206,10 +208,15 @@ export class SharedReceiver {
     return orders;
   }
 
+  #wornIn(creature: Creature, slot: number): Item | undefined {
+    const name = GEAR_SLOTS.find((n) => ModuleCreatureArmorSlot[n] === slot);
+    return name && gearIn(creature, name);
+  }
+
   /** One taken from a stack has a number the host doesn't know; name the stack instead. */
   #hostId(creature: Creature, slot: number, id: number): number {
     if(this.#items.has(id)) return id;
-    const worn = GEAR_SLOTS.map((name) => ModuleCreatureArmorSlot[name] === slot ? gearIn(creature, name) : undefined).find(Boolean);
+    const worn = this.#wornIn(creature, slot);
     const stack = this.#stock?.items.find((i) => this.#items.get(i.id)?.getTag() === worn?.getTag());
     return stack?.id ?? id;
   }

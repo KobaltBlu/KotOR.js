@@ -228,6 +228,7 @@ import { isCombatMovementBlocked } from "@engine/controls/gameplayOptions";
 import { tickHeldMovement } from "@engine/controls/heldMovement";
 import { canFaceToward } from "@engine/module/facingMinDistance";
 import { creatureTurnStep } from "@engine/movement/facing";
+import { carriedBy } from "@engine/multiplayer/bags/guestBags";
 
 
 /**
@@ -3035,7 +3036,7 @@ export class Creature extends GameObject {
 
   getInventory(): Item[] {
     if(this.isPartyMember()){
-      return GameState.InventoryManager.getInventory();
+      return carriedBy(this);
     }
     return this.inventory;
   }

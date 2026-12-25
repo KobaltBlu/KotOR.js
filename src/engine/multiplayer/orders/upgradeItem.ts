@@ -7,6 +7,7 @@ import { canCreatureEquipItem } from "@engine/menu/actionMenuUsable";
 import type { Creature } from "@engine/module/creature/Creature";
 import type { Item } from "@engine/module/Item";
 import { ModuleCreatureArmorSlot } from "@core/enums/module/ModuleCreatureArmorSlot";
+import { bagOf, openBag } from "@engine/multiplayer/bags/guestBags";
 import { OrderRefused } from "@engine/multiplayer/orders/OrderRefused";
 import type { UpgradeChoices } from "@engine/multiplayer/orders/workOrders";
 import { GEAR_SLOTS, gearIn } from "@engine/multiplayer/shared/sharedTopics";
@@ -16,7 +17,8 @@ function findItem(id: number): { item: Item; wearer?: Creature; slot?: number } 
   const item = GameState.InventoryManager.inventory.find((i) => i.id === id);
   if(item) return { item };
   for(const wearer of GameState.PartyManager.party){
-    if(!wearer) continue;
+    // What someone else wears is theirs to change.
+    if(!wearer || bagOf(wearer) !== openBag()) continue;
     for(const slot of GEAR_SLOTS){
       const worn = gearIn(wearer, slot);
       if(worn?.id === id) return { item: worn, wearer, slot: ModuleCreatureArmorSlot[slot] };
@@ -28,7 +30,7 @@ function findItem(id: number): { item: Item; wearer?: Creature; slot?: number } 
 /** Fits parts from the party's stock to an item, by the workbench's own rules. */
 export function upgradeItem(id: number, choices: UpgradeChoices): void {
   const found = findItem(id);
-  if(!found) throw new OrderRefused('The party no longer has that item');
+  if(!found) throw new OrderRefused('You don\'t have that item');
   const { wearer, slot } = found;
   const category = getUpgradableType(found.item);
   if(category === UpgradeCategory.NONE) throw new OrderRefused('That item can\'t be upgraded');
@@ -44,7 +46,7 @@ export function upgradeItem(id: number, choices: UpgradeChoices): void {
       return { index, row, part: undefined };
     }
     const choice = listCompatibleComponents(found.item, category, index, slots).find((c) => c.rowIndex === row);
-    if(!choice?.item || choice.locked) throw new OrderRefused('The party doesn\'t have that part, or it doesn\'t fit');
+    if(!choice?.item || choice.locked) throw new OrderRefused('You don\'t have that part, or it doesn\'t fit');
     return { index, row, part: choice.item };
   }).filter((change) => !!change);
   if(!wanted.length) return;

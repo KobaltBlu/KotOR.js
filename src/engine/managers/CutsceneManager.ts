@@ -65,6 +65,8 @@ import {
   isDialogAnimation,
 } from "@engine/module/animation/animation2daFlag";
 import { EngineModeController } from '@engine/runtime/EngineModeController';
+import { openBag, withBag } from "@engine/multiplayer/bags/guestBags";
+import type { Bag } from "@engine/multiplayer/bags/guestBags";
 
 /** SendDialogEntryNode AnimList retry window (0x5dc = 1500ms). */
 export const DIALOG_PARTICIPANT_RETRY_MS = 0x5dc;
@@ -107,6 +109,8 @@ export class CutsceneManager {
    * BeginConversation bark is not double-started on fallthrough.
    */
   static conversationEpoch: number = 0;
+  /** Set when a guest started the conversation: what it gives goes into their bag. */
+  static bag: Bag | undefined;
   /** pseudo-random camera angle state. */
   static dialogCameraPrng: DialogPseudoRandomState | undefined;
   /** TSL alien VO take PRNG (InitializePseudoRandomAlienVOVariation). */
@@ -208,6 +212,7 @@ export class CutsceneManager {
     ignoreObjectNames: string[];
     barkScreenX: number;
     barkScreenY: number;
+    bag?: Bag;
   } | undefined = undefined;
   static readonly #tmpCamDir = new Vector3();
   static readonly #tmpCamQuat = new Quaternion();
@@ -321,7 +326,7 @@ export class CutsceneManager {
       GameState.PartyManager.getActivePlayer?.()
       ?? GameState.PartyManager.party[0]
       ?? pending.listener;
-    this.startConversation(
+    withBag(pending.bag, () => this.startConversation(
       pending.dialog,
       pending.owner,
       listener,
@@ -329,7 +334,7 @@ export class CutsceneManager {
       pending.ignoreObjectNames,
       pending.barkScreenX,
       pending.barkScreenY,
-    );
+    ));
   }
 
   /** IsOnDialogNonDependantList (case-insensitive). */
@@ -690,6 +695,7 @@ export class CutsceneManager {
         listener: listener ?? GameState.PartyManager.party[0],
         privateConversation: !!privateConversation,
         ignoreObjectNames: ignoreObjectNames || [],
+        bag: openBag(),
         barkScreenX: typeof barkScreenX === 'number' ? barkScreenX : -1,
         barkScreenY: typeof barkScreenY === 'number' ? barkScreenY : -1,
       };
@@ -701,6 +707,7 @@ export class CutsceneManager {
       return;
     }
     this.pendingPartyDialogSwitch = undefined;
+    this.bag = openBag();
 
     this.active = true;
     this.conversationEpoch++;
@@ -1402,12 +1409,12 @@ export class CutsceneManager {
         // The conversation went away with its owner.
       }else if (!aborted) {
         if(this.dialog.scripts.onEndConversation){
-          this.dialog.scripts.onEndConversation.run(this.owner, 0);
+          withBag(this.bag, () => this.dialog.scripts.onEndConversation.run(this.owner, 0));
         }
       }else{
         console.log('CutsceneManager.endConversation: onEndConversationAbort', this.dialog.scripts.onEndConversationAbort);
         if(this.dialog.scripts.onEndConversationAbort){
-          this.dialog.scripts.onEndConversationAbort.run(this.owner, 0);
+          withBag(this.bag, () => this.dialog.scripts.onEndConversationAbort.run(this.owner, 0));
         }
       }
       this.dialog.releaseStuntActors();

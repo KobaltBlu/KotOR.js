@@ -1115,7 +1115,7 @@ export class Module {
         }
       }
     }
-    for(const item of GameState.InventoryManager.inventory){
+    for(const item of GameState.InventoryManager.everythingCarried()){
       if(item) ids.push(item.id);
     }
     return ids;

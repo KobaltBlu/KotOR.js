@@ -3,18 +3,21 @@ import { GFFDataType } from "@core/enums/resource/GFFDataType";
 import { GameFileSystem } from "@core/filesystem/GameFileSystem";
 import { GFFField } from "@core/resource/GFFField";
 import { GFFObject } from "@core/resource/GFFObject";
+import { GFFStruct } from "@core/resource/GFFStruct";
 import { createDefaultPartyFollowInfo } from "@engine/module/creature/Creature";
 import type { Creature } from "@engine/module/creature/Creature";
+import type { Item } from "@engine/module/Item";
+import type { Bag } from "@engine/multiplayer/bags/guestBags";
 import { findOpenWalkLocation } from "@engine/pathfinding/openWalkLocation";
 import { FIRST_HERO_NUMBER } from "@engine/multiplayer/hero/storyParty";
 import { makeStarterHero } from "@engine/multiplayer/hero/starterHero";
 import { GameState } from "@engine/runtime/GameState";
 import { Vector3 } from "@math";
 
-const MAX_HEROES = 16;
 const STARTER_WEAPON = 'g_w_shortswrd01';
-const OWNER_FIELD = 'HeroOwner';
-const MODULE_FIELD = 'HeroModule';
+/** The one file a save has more when it was made with guests. Without it the save is an ordinary one. */
+const FILE = 'MULTIPLAYER.res';
+const FILE_VERSION = 1;
 /** Metres around the leader in which a hero looks for room to stand. */
 const ARRIVAL_RADIUS = 10;
 const ARRIVAL_DISTANCE = 1.5;
@@ -27,20 +30,21 @@ export interface GuestHero {
   /** The area the template's position belongs to; empty when it has to be placed anew. */
   module: string;
   live?: Creature;
+  /** What this player carries, apart from story items and credits, which everyone shares. */
+  readonly bag: Bag;
 }
 
 const heroes: GuestHero[] = [];
 
-/** Kept beside the save's own files, which stay as they would be without guests. */
-const fileOf = (dir: string, index: number) => path.join(dir, `GUESTHERO${index}.utc`);
-
-const setText = (template: GFFObject, label: string, value: string): void => {
-  template.RootNode.removeFieldByLabel(label);
-  template.RootNode.addField(new GFFField(GFFDataType.CEXOSTRING, label)).setValue(value);
+const addText = (struct: GFFStruct, label: string, value: string): void => {
+  struct.addField(new GFFField(GFFDataType.CEXOSTRING, label)).setValue(value);
 };
 
-const textOf = (template: GFFObject, label: string): string =>
-  template.RootNode.hasField(label) ? String(template.getFieldByLabel(label).getValue()) : '';
+const textOf = (struct: GFFStruct, label: string): string =>
+  struct.hasField(label) ? String(struct.getFieldByLabel(label).getValue()) : '';
+
+const structsIn = (struct: GFFStruct, label: string): GFFStruct[] =>
+  struct.hasField(label) ? struct.getFieldByLabel(label).getChildStructs() : [];
 
 /** Area names are written in either case, depending on where they were read from. */
 const isHere = (hero: GuestHero): boolean =>
@@ -58,37 +62,58 @@ export function heroFor(owner: string, taken: (hero: GuestHero) => boolean, curr
   if(current && heroes.includes(current)) return current;
   let hero = heroes.find((h) => h.owner === owner && !taken(h));
   if(!hero){
-    hero = { owner, number: FIRST_HERO_NUMBER + heroes.length, template: makeStarterHero(owner), module: '' };
+    hero = { owner, number: FIRST_HERO_NUMBER + heroes.length, template: makeStarterHero(owner), module: '', bag: [] };
     heroes.push(hero);
-    // In the party's bag and not in hand, as the first scenes are played without weapons.
+    // In their bag and not in hand, as the first scenes are played without weapons.
     const weapon = GameState.Module.Area.Item.FromResRef(STARTER_WEAPON);
     if(weapon){
       // Straight into the bag: being told of a new item would hold up the opening scene.
       weapon.load();
-      GameState.InventoryManager.inventory.push(weapon);
-      weapon.setPossessor(GameState.PartyManager.Player);
+      hero.bag.push(weapon);
     }
   }
   return hero;
 }
 
+/** Writes the guests' part of a save. A save made without guests gets no such file. */
 export async function saveGuestHeroes(dir: string): Promise<void> {
-  for(let i = 0; i < heroes.length; i++){
-    const hero = heroes[i];
+  if(!heroes.length) return;
+  const file = new GFFObject();
+  file.FileType = 'MPS ';
+  file.RootNode.addField(new GFFField(GFFDataType.DWORD, 'Version')).setValue(FILE_VERSION);
+  const list = file.RootNode.addField(new GFFField(GFFDataType.LIST, 'Heroes'));
+  for(const hero of heroes){
     if(hero.live) hero.template = hero.live.save();
-    setText(hero.template, OWNER_FIELD, hero.owner);
-    setText(hero.template, MODULE_FIELD, hero.live ? GameState.module?.filename ?? '' : hero.module);
-    await GameFileSystem.writeFile(fileOf(dir, i), hero.template.getExportBuffer());
+    const entry = new GFFStruct();
+    addText(entry, 'Owner', hero.owner);
+    addText(entry, 'Module', hero.live ? GameState.module?.filename ?? '' : hero.module);
+    entry.addField(new GFFField(GFFDataType.STRUCT, 'Character')).addChildStruct(hero.template.RootNode);
+    const items = entry.addField(new GFFField(GFFDataType.LIST, 'ItemList'));
+    for(const item of hero.bag) items.addChildStruct(item.save());
+    list.addChildStruct(entry);
   }
+  await GameFileSystem.writeFile(path.join(dir, FILE), file.getExportBuffer());
+}
+
+function itemFrom(struct: GFFStruct): Item {
+  const item = new GameState.Module.Area.Item(GFFObject.FromStruct(struct));
+  item.initProperties();
+  item.load();
+  return item;
 }
 
 export async function loadGuestHeroes(dir: string): Promise<void> {
   forgetGuestHeroes();
-  for(let i = 0; i < MAX_HEROES; i++){
-    const file = fileOf(dir, i);
-    if(!await GameFileSystem.exists(file)) return;
-    const template = new GFFObject(await GameFileSystem.readFile(file));
-    heroes.push({ owner: textOf(template, OWNER_FIELD), number: FIRST_HERO_NUMBER + i, template, module: textOf(template, MODULE_FIELD) });
+  const name = path.join(dir, FILE);
+  if(!await GameFileSystem.exists(name)) return;
+  const { RootNode } = new GFFObject(await GameFileSystem.readFile(name));
+  if(RootNode.getFieldByLabel('Version')?.getValue() !== FILE_VERSION) return;
+  for(const entry of structsIn(RootNode, 'Heroes')){
+    heroes.push({
+      owner: textOf(entry, 'Owner'), number: FIRST_HERO_NUMBER + heroes.length, module: textOf(entry, 'Module'),
+      template: GFFObject.FromStruct(entry.getFieldByLabel('Character').getChildStructs()[0]),
+      bag: structsIn(entry, 'ItemList').map(itemFrom),
+    });
   }
 }
 
@@ -111,6 +136,8 @@ export function enterHero(hero: GuestHero): void {
   PartyManager.ClaimObjectId(hero.template);
   const creature: Creature = new GameState.Module.Area.Creature(hero.template);
   hero.live = creature;
+  // Their things may have missed an area change while they were away.
+  for(const item of hero.bag) GameState.GameObjectManager.RegisterObject(item);
   creature.isPM = true;
   creature.npcId = hero.number;
   creature.load();

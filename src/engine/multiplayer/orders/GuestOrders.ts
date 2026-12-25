@@ -10,6 +10,8 @@ import { breakDownItem, CraftKind, craftItem } from "@engine/multiplayer/orders/
 import { raiseLevel } from "@engine/multiplayer/orders/raiseLevel";
 import { upgradeItem } from "@engine/multiplayer/orders/upgradeItem";
 import { LEVEL_CHOICES, unpackWork, UPGRADE_CHOICES } from "@engine/multiplayer/orders/workOrders";
+import { withBag } from "@engine/multiplayer/bags/guestBags";
+import type { Bag } from "@engine/multiplayer/bags/guestBags";
 import { RemoteScreen } from "@engine/multiplayer/multiplayerRole";
 import type { RemoteScreenRequest } from "@engine/multiplayer/multiplayerRole";
 import { buyFromStore, sellToStore, StoreBuySellFlag } from "@engine/items/storeTrade";
@@ -31,6 +33,7 @@ interface Desk {
   /** Sends the party's things to this player again. */
   resend(playerId: number, withItems: boolean): void;
   share(guest: Guest, kind: SharedEvent, data: Uint8Array): void;
+  bagOf(playerId: number): Bag | undefined;
   /** Items this player already has. */
   known(playerId: number): Map<number, string>;
   talk(playerId: number, move: TalkMove, reply: number): void;
@@ -79,7 +82,7 @@ export class GuestOrders {
     const order = decodeOrder(kind, data);
     if(!order) return 'The host\'s game doesn\'t know that order';
     try{
-      this.#run(guest, order);
+      withBag(this.desk.bagOf(guest.id), () => this.#run(guest, order));
       return undefined;
     }catch(e){
       if(e instanceof OrderRefused) return e.message;
@@ -110,7 +113,7 @@ export class GuestOrders {
     const request = this.#screens.get(guest.id);
     const carried = () => {
       const item = GameState.InventoryManager.getNonQuestInventory().find((i: Item) => i.id === order.item);
-      if(!item) throw new OrderRefused('The party no longer has that item');
+      if(!item) throw new OrderRefused('You no longer have that item');
       return item;
     };
     switch(order.kind){
@@ -169,7 +172,7 @@ export class GuestOrders {
       return;
     }
     const item = GameState.InventoryManager.getNonQuestInventory().find((i: Item) => i.id === order.item);
-    if(!item) throw new OrderRefused('The party no longer has that item');
+    if(!item) throw new OrderRefused('You no longer have that item');
     const count = Math.min(Math.max(1, order.value), item.getStackSize());
     GameState.InventoryManager.removeItem(item, count);
     const given = item.clone();

@@ -1,6 +1,7 @@
 import { GameState } from "@engine/runtime/GameState";
 import type { GameObject } from "@engine/module/game-object/GameObject";
 import type { Item } from "@engine/module/Item";
+import { bagHolding, carriedElsewhere } from "@engine/multiplayer/bags/guestBags";
 
 function isPartyMember(obj: any): boolean {
   return !!obj && (GameState.PartyManager?.party?.indexOf(obj) ?? -1) >= 0;
@@ -18,7 +19,7 @@ export function findKeyForLock(opener: GameObject | undefined, keyName: string):
   const matches = (item: any) => !!item && String(item.getTag?.() ?? item.tag ?? '').toLowerCase() === tag;
 
   const inventory: Item[] = isPartyMember(opener)
-    ? (GameState.InventoryManager?.inventory ?? [])
+    ? [...(GameState.InventoryManager?.inventory ?? []), ...carriedElsewhere()]
     : ((opener as any).inventory ?? []);
   const carried = inventory.find(matches);
   if(carried) return carried;
@@ -35,7 +36,7 @@ export function findKeyForLock(opener: GameObject | undefined, keyName: string):
 
 /** Take a used-up key away from whoever carried it. */
 export function removeUsedKey(opener: GameObject, key: Item): void {
-  if(isPartyMember(opener) && (GameState.InventoryManager?.inventory?.indexOf(key) ?? -1) >= 0){
+  if(isPartyMember(opener) && GameState.InventoryManager && bagHolding(key)){
     GameState.InventoryManager.removeItem(key);
     return;
   }

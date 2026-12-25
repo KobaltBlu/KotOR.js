@@ -33,6 +33,15 @@ class FakeCreature {
   destroy(){ this.destroyed = true; }
 }
 
+class FakeItem {
+  constructor(public file: GFFObject){}
+  static FromResRef(tag: string){ return new FakeItem(templateOf(tag)); }
+  get tag(){ return this.file.RootNode.getFieldByLabel('Tag').getValue(); }
+  load(){}
+  initProperties(){}
+  save(){ return this.file.RootNode; }
+}
+
 const files = new Map<string, Uint8Array>();
 const leader: any = { id: 1, npcId: -1, position: { x: 1, y: 2, z: 0 }, getFacing: () => 0 };
 const party = (): any[] => GameState.PartyManager.party;
@@ -42,7 +51,8 @@ beforeEach(() => {
   files.clear();
   (GameState as any).PartyManager = { party: [leader], Player: leader, ClaimObjectId: () => {} };
   (GameState as any).InventoryManager = { inventory: [] };
-  (GameState as any).Module = { Area: { Creature: FakeCreature, Item: { FromResRef: (): undefined => undefined } } };
+  (GameState as any).Module = { Area: { Creature: FakeCreature, Item: FakeItem } };
+  (GameState as any).GameObjectManager = { RegisterObject: () => {} };
   (GameState as any).module = { filename: 'end_m01aa', area: { assignArea: () => {} } };
   jest.spyOn(GameFileSystem, 'writeFile').mockImplementation(async (file: any, data: any) => { files.set(file, data); return true as any; });
   jest.spyOn(GameFileSystem, 'exists').mockImplementation(async (file: any) => files.has(file));
@@ -50,6 +60,7 @@ beforeEach(() => {
 });
 
 const nobody = () => false;
+const things = (hero: any) => hero.bag.map((item: any) => item.tag);
 
 describe('guests\' heroes', () => {
   it('are given back to the same player', () => {
@@ -116,5 +127,21 @@ describe('guests\' heroes', () => {
     (GameState as any).module.filename = 'end_m01ab';
     enterHero(hero);
     expect(party()[1].position).toMatchObject({ x: 1, y: 2 });
+  });
+
+  it('keep their things out of the host\'s bag and in the one file for multiplayer', async () => {
+    const hero = heroFor('Anna', nobody);
+    hero.bag.push(new FakeItem(templateOf('medpac')) as any);
+    enterHero(hero);
+    expect((GameState as any).InventoryManager.inventory).toEqual([]);
+    await saveGuestHeroes('save');
+    expect([...files.keys()].map((name) => name.split(/[\\/]/).pop())).toEqual(['MULTIPLAYER.res']);
+    await loadGuestHeroes('save');
+    expect(things(heroFor('Anna', nobody))).toEqual(['g_w_shortswrd01', 'medpac']);
+  });
+
+  it('leave a save made without guests as it always was', async () => {
+    await saveGuestHeroes('save');
+    expect(files.size).toBe(0);
   });
 });

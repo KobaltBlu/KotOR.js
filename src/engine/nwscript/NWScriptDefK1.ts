@@ -586,7 +586,7 @@ NWScriptDefK1.Actions = {
           const equipped = creature.getItemInSlot(1 << i);
           if(equipped && (equipped.getTag() || '').toLowerCase() == tag) return equipped;
         }
-        return undefined;
+        return creature.isPartyMember() ? GameState.InventoryManager.findElsewhere(tag) : undefined;
       }else if(isGameObject(args[0])){
         return args[0].getItemByTag( args[1] );
       }else{
@@ -5157,7 +5157,7 @@ NWScriptDefK1.Actions = {
       if(isGameObject(args[0])){
         if(GameState.PartyManager.party.indexOf(args[0] as Creature) >= 0){
           this.objectInventoryIndex.set(-1, 0);
-          return GameState.InventoryManager.inventory[0];
+          return GameState.InventoryManager.everythingCarried()[0];
         }else{
           this.objectInventoryIndex.set(args[0].id, 0);
           return args[0].inventory[0];
@@ -5178,7 +5178,7 @@ NWScriptDefK1.Actions = {
         if(GameState.PartyManager.party.indexOf(args[0] as Creature) >= 0){
           const nextId = this.objectInventoryIndex.get(-1) + 1;
           this.objectInventoryIndex.set(-1, nextId);
-          return GameState.InventoryManager.inventory[nextId];
+          return GameState.InventoryManager.everythingCarried()[nextId];
         }else{
           const nextId = this.objectInventoryIndex.get(args[0].id) + 1;
           this.objectInventoryIndex.set(args[0].id, nextId);

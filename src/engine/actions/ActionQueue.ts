@@ -2,6 +2,7 @@ import { ActionStatus } from "@core/enums/actions/ActionStatus";
 import { ActionType } from "@core/enums/actions/ActionType";
 import type { GameObject } from "@engine/module/game-object/GameObject";
 import type { Action } from "@engine/actions/Action";
+import { bagOf, withBag } from "@engine/multiplayer/bags/guestBags";
 
 /**
  * ActionQueue class.
@@ -145,7 +146,7 @@ export class ActionQueue extends Array {
     const action = this[0];
     if(!action){ return; }
     action.owner = this.owner;
-    const status = action.update( delta );
+    const status = withBag(action.bag ?? bagOf(this.owner), () => action.update( delta ));
     if(status == ActionStatus.IN_PROGRESS){
       return;
     }

@@ -9,6 +9,8 @@ import type { Module } from "@engine/module/Module";
 import type { AreaRoom } from "@engine/module/area/AreaRoom";
 import type { Creature } from "@engine/module/creature/Creature";
 import { commitMovement, resolvePlayerControlStep } from "@engine/movement";
+import { carriedBy, mainBag, setBagOwners } from "@engine/multiplayer/bags/guestBags";
+import type { Bag } from "@engine/multiplayer/bags/guestBags";
 import { setMultiplayerRole, setRemoteCreatures } from "@engine/multiplayer/multiplayerRole";
 import { benchAll, benchHero, bringToLeader, enterHero, heroFor, isPresent } from "@engine/multiplayer/hero/guestHeroes";
 import type { GuestHero } from "@engine/multiplayer/hero/guestHeroes";
@@ -21,7 +23,7 @@ import { ConversationSeat, listNames, TalkMove } from "@engine/multiplayer/share
 import { conversationTable } from "@engine/multiplayer/shared/conversationTable";
 import { HostConversation } from "@engine/multiplayer/shared/HostConversation";
 import { QueueSerials } from "@engine/multiplayer/shared/QueueSerials";
-import { commonTopics, queueTopic } from "@engine/multiplayer/shared/sharedTopics";
+import { commonTopics, queueTopic, stockTopic } from "@engine/multiplayer/shared/sharedTopics";
 import type { SharedTopic } from "@engine/multiplayer/shared/SharedView";
 import { VisualSender } from "@engine/multiplayer/shared/VisualSender";
 import { SharedView } from "@engine/multiplayer/shared/SharedView";
@@ -79,6 +81,7 @@ export class HostGame {
     resend: (playerId, withItems) => this.#seats.get(playerId)?.shared?.forget('', withItems),
     share: (guest, kind, data) => this.session.sendEvent(guest, kind, data),
     known: (playerId) => this.#seats.get(playerId)?.shared?.items ?? new Map(),
+    bagOf: (playerId) => this.#seats.get(playerId)?.hero?.bag,
     talk: (playerId, move, reply) => this.#conversation.move(playerId, move, reply),
   });
   /** Rooms guests' characters are in or can see. */
@@ -242,6 +245,19 @@ export class HostGame {
     }
     this.session.hostCreatureId = GameState.PartyManager.party[0]?.id ?? 0;
     setRemoteCreatures(this.walks.keys());
+    this.#handOutBags();
+  }
+
+  /** A guest's hero always uses their bag, and a companion does while a guest plays them. */
+  #handOutBags(): void {
+    const owners = new Map<number, Bag>();
+    for(const [playerId, { hero }] of this.#seats){
+      if(!hero) continue;
+      if(hero.live) owners.set(hero.live.id, hero.bag);
+      const played = this.creatureOf(playerId);
+      if(played && this.walks.has(played.id)) owners.set(played.id, hero.bag);
+    }
+    setBagOwners(owners);
   }
 
   #loaded(guest: Guest): void {
@@ -265,7 +281,9 @@ export class HostGame {
       const party = this.#partyList();
       const present = [...this.#capture.states].map(([id, s]): [number, ReplicaKind] => [id, s.kind]);
       const shared = new SharedView();
-      shared.update(commonTopics(), () => undefined);
+      // Guests know the items in it, but each is told what they carry themselves.
+      const stock = { ...stockTopic(mainBag()), key: 'snapshot' };
+      shared.update([stock, ...commonTopics()], () => undefined);
       const data = await takeSnapshot();
       if(GameState.module !== module) return;
       this.#present = present;
@@ -327,7 +345,7 @@ export class HostGame {
       for(const records of view?.update(this.#capture, now, viewer) ?? []) this.session.sendWorld(guest, now, records);
       const own = this.creatureOf(guest.id);
       this.#seats.get(guest.id)?.shared?.update(
-        own ? [...topics, queueTopic(own, this.#serials)] : topics,
+        own ? [stockTopic(carriedBy(own)), ...topics, queueTopic(own, this.#serials)] : topics,
         (kind, data) => this.session.sendEvent(guest, kind, data));
     }
   }
@@ -436,6 +454,7 @@ export class HostGame {
   close(reason?: string): void {
     this.session.close(reason);
     benchAll();
+    setBagOwners(new Map());
     setMultiplayerRole('single');
   }
 }

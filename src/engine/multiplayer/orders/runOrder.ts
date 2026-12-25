@@ -33,11 +33,15 @@ function targetOf(order: Order, creature: Creature): GameObject {
   return target;
 }
 
-/** The item, if the party carries it or this character wears it. */
+/** The item, if this player carries it or their character wears it. */
 function itemOf(order: Order, creature: Creature): Item {
-  const item = GameState.InventoryManager.inventory.find((i) => i?.id === order.item)
-    ?? Object.values(creature.equipment ?? {}).find((i) => (i as Item | undefined)?.id === order.item);
-  if(!isItem(item)) refuse('The party no longer has that item');
+  const { inventory } = GameState.InventoryManager;
+  const tag = new TextDecoder().decode(order.data).toLowerCase();
+  const item = inventory.find((i) => i?.id === order.item)
+    ?? Object.values(creature.equipment ?? {}).find((i) => (i as Item | undefined)?.id === order.item)
+    // It joined a stack or left one just now, and has another number since.
+    ?? (tag ? inventory.find((i) => i?.getTag().toLowerCase() === tag) : undefined);
+  if(!isItem(item)) refuse('You no longer have that item');
   return item as Item;
 }
 

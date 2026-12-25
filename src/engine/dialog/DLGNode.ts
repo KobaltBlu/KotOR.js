@@ -16,6 +16,7 @@ import { DLGCameraAngle } from "@core/enums/dialog/DLGCameraAngle";
 import type { DLGObject } from "@engine/dialog/DLGObject";
 
 import { isCreature } from "@engine/module/guards/isCreature";
+import { withBag } from "@engine/multiplayer/bags/guestBags";
 
 class DummyScriptInstance extends NWScriptInstance {
   name: string = 'SWG_DUMMY_SCRIPT';
@@ -228,8 +229,10 @@ export class DLGNode {
   }
 
   runScripts(){
-    this.runScript1();
-    this.runScript2();
+    withBag(GameState.CutsceneManager?.bag, () => {
+      this.runScript1();
+      this.runScript2();
+    });
   }
 
   runActiveScript1(){
