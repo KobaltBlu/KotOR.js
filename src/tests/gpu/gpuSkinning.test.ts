@@ -8,9 +8,9 @@ import { describe, expect, it } from "@jest/globals";
 import { Dangly, DanglyMode, Geometry, Material, Mesh, Skin, isSkinnable, createShaderComposer, reflectBindings, shaderSources } from "@gpu";
 
 describe("skin.wgsl", () => {
-  it("declares params, four source streams, the palette and the output", () => {
+  it("declares the batch, four source streams, the palette, the output, the jobs and the tasks", () => {
     const bindings = reflectBindings(createShaderComposer().compose(shaderSources.skin));
-    expect(bindings.map((b) => b.binding).sort()).toEqual([0, 1, 2, 3, 4, 5, 6]);
+    expect(bindings.map((b) => b.binding).sort()).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8]);
   });
 });
 
@@ -41,9 +41,9 @@ describe("Mesh.drawRange", () => {
 });
 
 describe("dangly.wgsl / Dangly", () => {
-  it("declares params, the per-mesh state and the shared output", () => {
+  it("declares the jobs, the shared state, the shared output and the tasks", () => {
     const bindings = reflectBindings(createShaderComposer().compose(shaderSources.dangly));
-    expect(bindings.map((b) => b.binding).sort()).toEqual([0, 1, 2]);
+    expect(bindings.map((b) => b.binding).sort()).toEqual([0, 1, 2, 3]);
   });
 
   it("packs rest position + weight, normal and starting position per vertex", () => {
