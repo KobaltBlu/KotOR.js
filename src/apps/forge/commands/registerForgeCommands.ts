@@ -11,6 +11,7 @@ import { EditorFile } from "@apps/forge/EditorFile";
 import { Project } from "@apps/forge/Project";
 import { registerCommand } from "@apps/forge/commands/forgeCommands";
 import { CommandPaletteState } from "@apps/forge/commands/CommandPaletteState";
+import { TabSearchState } from "@apps/forge/states/tabs/TabSearchState";
 import { ModalChangeGameState } from "@apps/forge/components/modal/ModalChangeGame";
 import { ModalAboutState } from "@apps/forge/components/modal/ModalAboutState";
 import { ModalSettingsState } from "@apps/forge/components/modal/ModalSettingsState";
@@ -106,6 +107,33 @@ export function registerForgeCommands(): void {
     keywords: ["palette", "commands", "search"],
     keybinding: "Mod+Shift+P",
     run: () => CommandPaletteState.Toggle(),
+  });
+
+  registerCommand({
+    id: "forge.file.quickOpen",
+    title: "Quick Open...",
+    category: "File",
+    keywords: ["go to file", "find file", "open by name"],
+    keybinding: "Mod+P",
+    run: () => CommandPaletteState.Toggle("files"),
+  });
+
+  registerCommand({
+    id: "forge.edit.searchInFiles",
+    title: "Search in Files...",
+    category: "Edit",
+    keywords: ["find", "grep", "project", "content", "text"],
+    keybinding: "Mod+Shift+F",
+    run: () => TabSearchState.Open(),
+  });
+
+  registerCommand({
+    id: "forge.edit.findUses",
+    title: "Where Is This File Used?",
+    category: "Edit",
+    keywords: ["references", "usages", "find uses", "who uses"],
+    when: () => !!currentTab()?.file?.resref,
+    run: () => TabSearchState.FindUses(currentTab()?.file?.getFilename() ?? ""),
   });
 
   registerCommand({

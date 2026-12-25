@@ -15,6 +15,7 @@ import { useContextMenu, ContextMenuItem } from "@apps/forge/components/common/C
 import { promptForDirectory, fileExists, writeFile, ArchiveReadCache, createThrottledProgress, createConcurrencyGate, WRITE_CONCURRENCY } from "@apps/forge/helpers/AssetExtraction";
 import { createProgressModal, showExtractionResults } from "@apps/forge/helpers/AssetExtraction";
 import { ForgeState } from "@apps/forge/states/ForgeState";
+import { TabSearchState } from "@apps/forge/states/tabs/TabSearchState";
 import { ProjectFileSystem } from "@apps/forge/ProjectFileSystem";
 import { copyResources, withCompanions, type CopyDestination } from "@apps/forge/helpers/copyResources";
 import { TabERFEditorState, TabGFFEditorState, TabSSFEditorState, TabTLKEditorState } from "@apps/forge/states/tabs";
@@ -208,6 +209,13 @@ export const TabResourceExplorer = function(props: TabResourceExplorerProps){
           onClick: () => { void copyNode(node, 'override'); },
         },
         { id: 'sep-copy', separator: true },
+      );
+    }
+
+    if (node.type === 'resource') {
+      items.push(
+        { id: 'sep-uses', separator: true },
+        { id: 'find-uses', label: 'Where Is This Used?', onClick: () => TabSearchState.FindUses(node.name) },
       );
     }
 

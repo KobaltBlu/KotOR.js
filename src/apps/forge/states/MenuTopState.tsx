@@ -177,6 +177,7 @@ export class MenuTopState {
           this.commandItem('forge.file.newProjectFromMod'),
           this.commandItem('forge.file.importProjectZip'),
           { separator: true },
+          this.commandItem('forge.file.quickOpen'),
           this.commandItem('forge.file.openFile'),
           this.commandItem('forge.file.openProject'),
           this.commandItem('forge.file.loadGameData'),
@@ -215,6 +216,9 @@ export class MenuTopState {
             shortcut: formatKeybinding('Mod+Y'),
             label: historyTab?.nextRedoLabel ? `Redo ${historyTab.nextRedoLabel}` : undefined,
           }),
+          { separator: true },
+          this.commandItem('forge.edit.searchInFiles'),
+          this.commandItem('forge.edit.findUses'),
         ],
       },
       {

@@ -1,0 +1,138 @@
+.tab-search {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--forge-bg);
+  color: var(--forge-text);
+  font-size: var(--forge-font-size);
+
+  &__form {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--forge-border);
+    background: var(--forge-bg-elevated);
+  }
+
+  &__row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 10px;
+
+    .forge-input {
+      flex: 1 1 200px;
+      width: auto;
+      min-width: 0;
+    }
+
+    .forge-select {
+      flex: 0 1 220px;
+      width: auto;
+      min-width: 0;
+    }
+  }
+
+  &__check {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    cursor: pointer;
+  }
+
+  &__status {
+    margin: 0;
+    padding: 8px 12px;
+    color: var(--forge-text-muted);
+  }
+
+  ul {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+  }
+
+  &__results {
+    flex: 1;
+    min-height: 0;
+    overflow: auto;
+  }
+
+  &__file {
+    display: flex;
+    align-items: center;
+    padding-right: 12px;
+  }
+
+  button:not(.forge-btn) {
+    border: none;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+
+    &:focus-visible {
+      outline: 1px solid var(--forge-accent);
+      outline-offset: -1px;
+    }
+  }
+
+  &__toggle {
+    flex: none;
+    width: 28px;
+    height: 24px;
+    font-size: 10px !important;
+  }
+
+  &__open {
+    flex: 1;
+    min-width: 0;
+    padding: 4px 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+
+    &:hover .tab-search__name {
+      text-decoration: underline;
+    }
+  }
+
+  &__name {
+    font-weight: 600;
+  }
+
+  &__source,
+  &__count,
+  &__where {
+    color: var(--forge-text-muted);
+    font-size: var(--forge-font-size-sm);
+  }
+
+  &__source {
+    margin-left: 10px;
+  }
+
+  &__hit {
+    display: flex;
+    gap: 12px;
+    width: 100%;
+    padding: 3px 12px 3px 28px;
+
+    &:hover {
+      background: var(--forge-bg-hover);
+    }
+  }
+
+  &__where {
+    flex: 0 0 200px;
+    overflow-wrap: anywhere;
+  }
+
+  &__text {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+}

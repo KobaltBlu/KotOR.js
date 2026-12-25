@@ -163,6 +163,12 @@ export const TabManager = function(props: TabManagerProps){
         onClick: () => closeToRight(tab),
       },
     ];
+    if (tab.file?.resref) {
+      items.push(
+        { id: `sep-uses-${tab.id}`, separator: true },
+        { id: `uses-${tab.id}`, label: 'Where Is This File Used?', onClick: () => { void executeCommand('forge.edit.findUses'); } },
+      );
+    }
     if (tabCanOpenAsGff(tab)) {
       items.push({ id: `sep-open-gff-${tab.id}`, separator: true });
       items.push({

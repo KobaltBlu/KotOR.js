@@ -204,11 +204,12 @@
   font-size: var(--forge-font-size);
   font-family: inherit;
   text-align: left;
-  cursor: default;
+  cursor: pointer;
 
   &.is-active {
-    background: var(--forge-accent);
-    color: #fff;
+    background: var(--forge-accent-muted);
+    outline: 1px solid var(--forge-accent);
+    outline-offset: -1px;
   }
 
   &.is-disabled {
@@ -228,7 +229,8 @@
   font-size: var(--forge-font-size-sm);
 }
 
-.forge-command-palette__item.is-active .forge-command-palette__category,
-.forge-command-palette__item.is-active .forge-menu__shortcut {
-  color: #fff;
+.forge-command-palette__hint {
+  margin: 8px 4px 0;
+  color: var(--forge-text-muted);
+  font-size: var(--forge-font-size-sm);
 }
