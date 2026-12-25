@@ -2,6 +2,9 @@ import { BinaryReader } from "@core/binary/BinaryReader";
 import { GameFileSystem } from "@core/filesystem/GameFileSystem";
 import { BinaryWriter } from "@core/binary/BinaryWriter";
 
+/** The most text a 2DA's cells can hold between them. */
+const MAX_CELL_TEXT = 0xFFFF;
+
 /**
  * TwoDAObject class.
  * 
@@ -161,56 +164,56 @@ export class TwoDAObject {
    * @returns The buffer
    */
   toExportBuffer(): Uint8Array {
-    try{
-      const bw = new BinaryWriter();
-      bw.writeChars('2DA ');
-      bw.writeChars('V2.b');
-      bw.writeByte(0x0A);//NewLine
+    const bw = new BinaryWriter();
+    bw.writeChars('2DA ');
+    bw.writeChars('V2.b');
+    bw.writeByte(0x0A);//NewLine
 
-      for(let i = 1; i < this.columns.length; i++){
-        bw.writeChars(this.columns[i]);
-        bw.writeByte(0x09); //HT Delineate Column Entry 
-      }
+    for(let i = 1; i < this.columns.length; i++){
+      bw.writeChars(this.columns[i]);
+      bw.writeByte(0x09); //HT Delineate Column Entry 
+    }
 
-      bw.writeByte(0x00); //Null Terminate Columns List
+    bw.writeByte(0x00); //Null Terminate Columns List
 
-      const indexes = Object.keys(this.rows);
-      //Write the row count as a UInt32
-      bw.writeUInt32(indexes.length);
+    const indexes = Object.keys(this.rows);
+    //Write the row count as a UInt32
+    bw.writeUInt32(indexes.length);
 
-      for(let i = 0; i < indexes.length; i++){
-        bw.writeChars(String(this.rows[indexes[i]].__rowlabel ?? indexes[i]));
-        bw.writeByte(0x09); //HT Delineate Row Index Entry 
-      }
+    for(let i = 0; i < indexes.length; i++){
+      bw.writeChars(String(this.rows[indexes[i]].__rowlabel ?? indexes[i]));
+      bw.writeByte(0x09); //HT Delineate Row Index Entry 
+    }
 
-      const valuesWriter = new BinaryWriter();
-      const values = new Map<string, number>(); //value, offset
-      // values.set('Some Value', 0);
-      for(let i = 0; i < indexes.length; i++){
-        const index = indexes[i];
-        const row = this.rows[index];
-        for(let j = 1; j < this.columns.length; j++){
-          const cell = row[this.columns[j]] ?? '****';
-          const value: string = cell == '****' ? '' : String(cell);
-          if(values.has(value)){
-            bw.writeUInt16(values.get(value));
-          }else{
-            const offset = valuesWriter.position;
-            bw.writeUInt16(offset);
-            valuesWriter.writeStringNullTerminated(value);
-            values.set(value, offset);
-          }
+    const valuesWriter = new BinaryWriter();
+    const values = new Map<string, number>(); //value, offset
+    // values.set('Some Value', 0);
+    for(let i = 0; i < indexes.length; i++){
+      const index = indexes[i];
+      const row = this.rows[index];
+      for(let j = 1; j < this.columns.length; j++){
+        const cell = row[this.columns[j]] ?? '****';
+        const value: string = cell == '****' ? '' : String(cell);
+        if(values.has(value)){
+          bw.writeUInt16(values.get(value));
+        }else{
+          const offset = valuesWriter.position;
+          bw.writeUInt16(offset);
+          valuesWriter.writeStringNullTerminated(value);
+          values.set(value, offset);
         }
       }
-
-      bw.writeUInt16(valuesWriter.buffer.length);
-      bw.writeBytes(valuesWriter.buffer);
-
-      return bw.buffer;
-    }catch(e){
-      console.error(e);
-      return new Uint8Array(0);
     }
+
+    // Cells are found by 16-bit offsets into this text, and its size is 16-bit too.
+    const size = valuesWriter.buffer.length;
+    if(size > MAX_CELL_TEXT){
+      throw new Error(`The table has too much text for a 2DA file: ${size.toLocaleString('en-US')} bytes, and the most it can hold is ${MAX_CELL_TEXT.toLocaleString('en-US')}. Cells with the same text count once.`);
+    }
+    bw.writeUInt16(size);
+    bw.writeBytes(valuesWriter.buffer);
+
+    return bw.buffer;
   }
 
   /**

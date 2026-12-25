@@ -26,6 +26,20 @@ const arfArchiveTypes = [
   KotOR.ResourceTypes["rim"],
 ];
 
+const ARCHIVE_DESCRIPTIONS: Record<string, string> = {
+  erf: "Encapsulated Resource File (ERF)",
+  mod: "Module Archive (MOD)",
+  sav: "Saved Module Archive (SAV)",
+  hak: "Hak Pak (HAK)",
+  rim: "Resource Image (RIM)",
+};
+
+/** An archive is saved as the kind it is: the games look for each by its extension. */
+function archiveSaveType(ext: string = ""): FilePickerAcceptType {
+  const kind = ext.toLowerCase() in ARCHIVE_DESCRIPTIONS ? ext.toLowerCase() : "erf";
+  return { description: ARCHIVE_DESCRIPTIONS[kind], accept: { "application/octet-stream": [`.${kind}`] } };
+}
+
 export class TabERFEditorState extends TabState {
   tabName: string = `ERF`;
   erf: BrowsableArchive;
@@ -54,15 +68,8 @@ export class TabERFEditorState extends TabState {
     this.sortKey = archives.sortKey;
     this.sortDir = archives.sortDir;
     this.setContentView(<TabERFEditor tab={this}></TabERFEditor>);
+    this.saveTypes = [archiveSaveType(this.file?.ext)];
     this.openFile();
-    this.saveTypes = [
-      {
-        description: "Encapsulated Resource File (ERF)",
-        accept: {
-          "application/octet-stream": [".erf"],
-        },
-      },
-    ];
   }
 
   public async openFile(file?: EditorFile) {
@@ -94,14 +101,7 @@ export class TabERFEditorState extends TabState {
       erf.header.languageCount = 0;
       erf.header.localizedStringSize = 0;
       erf.header.entryCount = 0;
-      this.saveTypes = [
-        {
-          description: isMod ? "Module Archive (MOD)" : "Encapsulated Resource File (ERF)",
-          accept: {
-            "application/octet-stream": [isMod ? ".mod" : ".erf"],
-          },
-        },
-      ];
+      this.saveTypes = [archiveSaveType(file.ext)];
       this.root = new FileBrowserNode({
         name: this.tabName || (isMod ? "MOD" : "ERF"),
         type: "group",
@@ -129,9 +129,7 @@ export class TabERFEditorState extends TabState {
       this.erf = await openArchive(response.buffer);
       this.bytes = response.buffer;
       this.clearUndoHistory();
-      if (this.erf instanceof KotOR.RIMObject) {
-        this.saveTypes = [{ description: "Resource Image (RIM)", accept: { "application/octet-stream": [".rim"] } }];
-      }
+      this.saveTypes = [archiveSaveType(this.erf instanceof KotOR.RIMObject ? "rim" : file.ext)];
       this.root = await this.buildFileBrowser(this.erf);
       this.root.name = this.tabName || this.root.name;
       this.files = this.root.nodes;

@@ -436,13 +436,10 @@ export function registerForgeCommands(): void {
     title: "Exit",
     category: "File",
     run: () => {
-      (window as any).canUnload = true;
-      // An installed web app keeps one window, so exit goes back to the launcher.
-      if (WebAppWindow.isInstalled()) {
-        WebAppWindow.returnToLauncher();
-        return;
-      }
-      window.close();
+      // A browser only closes tabs that a page opened, so any other goes back to the launcher.
+      const desktop = KotOR.ApplicationProfile.ENV === KotOR.ApplicationEnvironment.ELECTRON;
+      if (desktop) window.close();
+      else if (!WebAppWindow.exit()) WebAppWindow.returnToLauncher();
     },
   });
 
