@@ -3,37 +3,34 @@ import { Buffer } from '../core/Buffer';
 import { BufferUsage, TextureUsage } from '../core/constants';
 import { Texture } from '../core/Texture';
 
-/** Shadow-casting lights per frame (texture array layers). */
-export const MAX_SHADOW_MAPS = 4;
+/** Shadow-casting lights per frame (texture array layers): the games only ever draw one. */
+export const MAX_SHADOW_MAPS = 1;
 export const SHADOW_MAP_FORMAT: GPUTextureFormat = 'depth32float';
-/** Floats per light: viewProjection (16), position + influence (4), params (4). */
-const LIGHT_FLOATS = 24;
-/**
- * Header: count, texel size, radial fade start, edge fade width; constant
- * bias, slope bias, floor bias scale, floor normal z; soft local and distant
- * tap spacing, darkness floor, soft flag; soft local and distant depth
- * widths, unused x2.
- */
-const HEADER_FLOATS = 16;
+/** Floats per light: viewProjection (16), position + influence (4), params (4), disc (4). */
+const LIGHT_FLOATS = 28;
+/** Header: count, soft flag, receiver bias, soft tap spacing. */
+const HEADER_FLOATS = 4;
 export const SHADOW_DATA_BYTES = (HEADER_FLOATS + MAX_SHADOW_MAPS * LIGHT_FLOATS) * 4;
 
 /** One shadow-casting light for this frame. */
 export interface ShadowLight {
   /** World → shadow clip space ([0, 1] depth, not reversed). */
   viewProjection: Matrix4;
-  /** The light's world position (radial fade centre). */
+  /** The light's world position. */
   position: Vector3Like;
-  /** Radius over which the shadow fades out around the light (XY plane). */
+  /** How far the light carries. */
   influence: number;
-  /** 0..1: how far the darkened term goes towards black-ish (see shadows.wgsl). */
+  /** 0..1: the light's fade; at 1 a hard shadow takes half the light at the disc's centre. */
   strength: number;
-  /** 0 local … 1 distant (sun-like) light; scales the receiver bias. */
+  /** 0 local … 1 distant (sun-like) light: distant ones shadow volumetric fog too. */
   distant?: number;
+  /** The level disc the darkness is laid out on: strongest at its centre, gone at its rim. */
+  disc: { x: number; y: number; z: number; radius: number };
 }
 
 /**
  * The frame's shadow maps: a depth texture array with one layer per
- * shadow-casting light, their matrices and fade parameters in a uniform
+ * shadow-casting light, their matrices and darkness in a uniform
  * buffer (bind group 0, bindings 4–6). The app fills it each frame with
  * `begin` / `add`; the renderer draws Mesh.castShadow meshes into each
  * layer and receivers (USE_SHADOWS) sample it.
@@ -46,34 +43,16 @@ export class ShadowMaps {
   size: number;
   count = 0;
   generation = 0;
-  /** Fraction of the influence radius where the radial fade starts. */
-  radialFadeStart = 0.65;
-  /** Width of the fade at the map's edges, in UV units. */
-  edgeFade = 0.05;
-  /** Receiver depth bias in shadow NDC. */
-  constantBias = 0.001;
-  /** Receiver bias per unit tangent of the light's incidence angle (capped at 20). */
-  slopeBias = 0.001;
-  /** Bias scale on lightmapped floors (receivers facing up). */
-  floorBiasScale = 0.15;
-  /** Smallest normal z a lightmapped receiver counts as floor at. */
-  contactNormalZ = 0.5;
-  /**
-   * Soft shadows (the Soft Shadows graphics option): every light takes a
-   * weighted 5×5 PCF at the soft tap spacing.
-   * Off, local lamps take a 3×3 one texel apart and distant lights one tap.
-   */
+  /** Metres a receiver is moved towards the light before it is tested. */
+  bias = 0.01;
+  /** The Soft Shadows graphics option: a weighted 5×5 blur across the screen. Off, one crisp tap. */
   soft = false;
-  /** Soft: local lights' PCF tap spacing in texels. */
-  texelSpreadLocal = 3;
-  /** Soft: distant lights' PCF tap spacing in texels. */
-  texelSpreadDistant = 0.65;
-  /** Darkest a full-strength shadow leaves a receiver (fraction of its light). */
-  minDarkness = 0.25;
+  /** Soft: tap spacing as a fraction of the screen's width and height. */
+  tapSpacing = 1 / 512;
   private readonly data = new Float32Array(SHADOW_DATA_BYTES / 4);
   private readonly layerViews: GPUTextureView[] = [];
 
-  constructor(readonly device: GPUDevice, size = 2048) {
+  constructor(readonly device: GPUDevice, size = 4096) {
     this.size = size;
     this.uniforms = new Buffer(device, { label: 'shadow-data', size: SHADOW_DATA_BYTES, usage: BufferUsage.UNIFORM | BufferUsage.COPY_DST });
     this.texture = this.allocate(size);
@@ -91,6 +70,7 @@ export class ShadowMaps {
     d.set(light.viewProjection.elements, o);
     d[o + 16] = light.position.x; d[o + 17] = light.position.y; d[o + 18] = light.position.z; d[o + 19] = light.influence;
     d[o + 20] = Math.min(Math.max(light.strength, 0), 1); d[o + 21] = light.distant ?? 0; d[o + 22] = 0; d[o + 23] = 0;
+    d[o + 24] = light.disc.x; d[o + 25] = light.disc.y; d[o + 26] = light.disc.z; d[o + 27] = light.disc.radius;
     return this.count++;
   }
 
@@ -100,10 +80,10 @@ export class ShadowMaps {
     return this.data.subarray(o, o + 16);
   }
 
-  /** Read a staged light's position/influence and params back. */
+  /** Read a staged light's position/influence, params and disc back. */
   read(layer: number): number[] {
     const o = HEADER_FLOATS + layer * LIGHT_FLOATS + 16;
-    return Array.from(this.data.subarray(o, o + 8));
+    return Array.from(this.data.subarray(o, o + 12));
   }
 
   /** Change the map resolution (reallocates the texture). */
@@ -116,10 +96,7 @@ export class ShadowMaps {
 
   upload(): void {
     const d = this.data;
-    d[0] = this.count; d[1] = 1 / this.size; d[2] = this.radialFadeStart; d[3] = this.edgeFade;
-    d[4] = this.constantBias; d[5] = this.slopeBias; d[6] = this.floorBiasScale; d[7] = this.contactNormalZ;
-    d[8] = this.texelSpreadLocal; d[9] = this.texelSpreadDistant; d[10] = this.minDarkness; d[11] = this.soft ? 1 : 0;
-    d[12] = 0; d[13] = 0; d[14] = 0; d[15] = 0;
+    d[0] = this.count; d[1] = this.soft ? 1 : 0; d[2] = this.bias; d[3] = this.tapSpacing;
     this.device.queue.writeBuffer(this.uniforms.handle, 0, d.buffer, 0, (HEADER_FLOATS + Math.max(this.count, 1) * LIGHT_FLOATS) * 4);
   }
 

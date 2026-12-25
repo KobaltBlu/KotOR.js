@@ -14,7 +14,7 @@ import { OdysseyLightSettings } from "@engine/render/OdysseyLightSettings";
 import { selectObjectLights, stageLights, stagePooledLights, type StagedLight } from "@engine/render/gpu/GpuSceneLights";
 import { GpuLightPool } from "@engine/render/gpu/GpuLightPool";
 import { GpuLightGizmos, type LightGizmoOptions } from "@engine/render/gpu/GpuLightGizmos";
-import { applyShadowTuning, GpuShadowSelector, stageShadows, type ShadowTuning } from "@engine/render/gpu/GpuShadowLights";
+import { applyShadowTuning, GpuShadowSelector, stageShadows, type ShadowLightPick, type ShadowTuning } from "@engine/render/gpu/GpuShadowLights";
 import type { GpuOdysseyLight } from "@engine/render/gpu/GpuOdysseyModel";
 
 /** Shadows for a view (Forge): the opacity, the point they gather around and their tuning. */
@@ -98,10 +98,9 @@ export class GpuGUI3DView {
   private readonly lightPool = new GpuLightPool();
   /** The source's light gizmos, built each frame while asked for. */
   readonly lightGizmos = new GpuLightGizmos();
-  private shadowSelected: { light: GpuOdysseyLight; fade: number }[] = [];
+  private shadowSelected: ShadowLightPick[] = [];
   private readonly poolLights: GpuOdysseyLight[] = [];
   private readonly shadowSelector = new GpuShadowSelector();
-  private readonly shadowLights: GpuOdysseyLight[] = [];
   private readonly shadowFocus = new Vector3();
   /** Whether the particle system is this view's own (else it belongs to the game's view and outlives this). */
   private readonly ownsParticles: boolean;
@@ -271,16 +270,11 @@ export class GpuGUI3DView {
       this.shadowSelected = [];
       return;
     }
-    const all = this.shadowLights;
-    all.length = 0;
-    for (const model of this.lit) {
-      for (const light of model.lights) all.push(light);
-      for (const attachment of model.attachments) for (const light of attachment.lights) all.push(light);
-    }
     const focus = this.shadowFocus.set(shadows.focus.x, shadows.focus.y, shadows.focus.z);
-    const strengthScale = applyShadowTuning(maps, this.shadowSelector, shadows);
-    this.shadowSelected = this.shadowSelector.update(all, focus, delta);
-    stageShadows(maps, this.shadowSelected, focus, shadows.alpha, strengthScale);
+    applyShadowTuning(maps, this.shadowSelector, shadows);
+    const pick = this.shadowSelector.update(this.lightPool.shadowLight, delta);
+    this.shadowSelected = pick ? [pick] : [];
+    stageShadows(maps, pick, focus, shadows.knobs.shadowStrength);
   }
 
   /**

@@ -2,8 +2,8 @@
 // with USE_LIGHTING, times the irradiance of the area ambient, the sun and
 // the object's selected point lights, plus self-illumination (OpenGL FFP
 // style: (direct + indirect) * albedo + selfIllum * albedo). Unlit diffuse
-// otherwise. With USE_SHADOWS (rooms, doors) the result is darkened by the
-// frame's shadow maps.
+// otherwise. With USE_SHADOWS (rooms) the result is darkened by the
+// frame's shadow map.
 //
 // USE_ENVMAP adds a cube map reflection (world-space reflect of the view
 // ray) masked by the diffuse texture's alpha: rgb += env * (1 - texAlpha).
@@ -616,17 +616,14 @@ fn shade_fragment(input: VertexOutput) -> vec4<f32> {
   color.a = material.params3.y * material.color.a;
 #endif
 #endif
-#ifdef USE_SHADOWS
-  var flatLightmapped = false;
-#ifdef USE_LIGHTMAP
-  flatLightmapped = true;
-#endif
-  rgb = rgb * shadow_factor(input.worldPosition, n, flatLightmapped);
-#endif
   // Models whose MDL header clears the fogged flag (skyboxes) ignore fog.
 #ifndef IGNORE_FOG
   let distance = length(input.worldPosition - frame.cameraPosition.xyz);
   rgb = apply_fog(rgb, input.position.xy, distance);
+#endif
+#ifdef USE_SHADOWS
+  // Shadows are laid over the finished surface, its glow and fog included.
+  rgb = rgb * shadow_factor(input.worldPosition, frame.cameraPosition.xyz, dpdx(input.worldPosition), dpdy(input.worldPosition), frame.viewport.xy);
 #endif
 #ifdef USE_WATER
   // Premultiplied after fog, so faint water fades into the fog as faintly.

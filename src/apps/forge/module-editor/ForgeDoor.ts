@@ -383,7 +383,7 @@ export class ForgeDoor extends ForgeGameObject {
       try{
         this.modelLoading = true;
         this.processEventListener('onModelChange', [this]);
-        model = await loadForgeModel(this.context, modelName, { lighting: true, receiveShadow: true });
+        model = await loadForgeModel(this.context, modelName, { lighting: true });
       }catch(e){
         console.error(e);
       }

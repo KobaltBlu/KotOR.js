@@ -20,7 +20,7 @@ import { GameModels } from "@engine/render/gpu/GameModels";
 import { GpuOdysseyModel, type GpuOdysseyLight } from "@engine/render/gpu/GpuOdysseyModel";
 import { AnimatorPathCulling } from "@engine/render/gpu/AnimatorPathCulling";
 import { isTrapModelShown } from "@engine/render/gpu/trapModelVisibility";
-import { applyShadowTuning, GpuShadowSelector, stageShadows } from "@engine/render/gpu/GpuShadowLights";
+import { applyShadowTuning, castsShadowAt, GpuShadowSelector, SHADOW_CASTER_REACH, SHADOW_CASTER_REACH_TSL, stageShadows, type ShadowLightPick } from "@engine/render/gpu/GpuShadowLights";
 import { AreaSunLight, collectStaticModelLights, fadeObjectLights, stageLights, stagePooledLights, type ObjectLightFades, type StagedLight } from "@engine/render/gpu/GpuSceneLights";
 import { GpuLightPool, type PoolLight } from "@engine/render/gpu/GpuLightPool";
 import { GpuLightGizmos } from "@engine/render/gpu/GpuLightGizmos";
@@ -246,7 +246,7 @@ export class GpuAreaView {
   private objectFades = new WeakMap<GpuOdysseyModel, ObjectLightFades>();
   private readonly sunLights = { ambient: new AreaSunLight(true), direct: new AreaSunLight(false) };
   private readonly lightGizmos = new GpuLightGizmos();
-  private shadowLights: { light: GpuOdysseyLight; fade: number }[] = [];
+  private shadowLights: ShadowLightPick[] = [];
   private readonly focus = new Vector3();
   private readonly lightProbe = new Vector3();
   private readonly building = new Set<string>();
@@ -1787,20 +1787,21 @@ export class GpuAreaView {
       for (const attachment of model.attachments) for (const light of attachment.lights) all.push(light);
     }
     this.focus.copy(GameState.lightFocus);
+    // The area's own shadow opacity plays no part: the games never darken by it.
     const enabled = GameState.userShadowsEnabled !== false;
-    const shadowAlpha = enabled ? (area as Area & { shadowAlpha?: number }).shadowAlpha ?? 0 : 0;
     // With no shadows wanted, surfaces draw without the shadow-receiving code at all.
-    this.renderer.shadowReceivers = shadowAlpha > 0;
+    this.renderer.shadowReceivers = enabled;
     // The lighting debug knobs (lightset / the debug panel) and the graphics options.
     const maps = this.renderer.shadows;
-    const strengthScale = applyShadowTuning(maps, this.shadowSelector, {
-      knobs: OdysseyLightingDebug.values,
-      soft: OdysseyLightSettings.softShadows,
-      maxShadowLights: OdysseyLightSettings.maxShadowLights,
-    });
-    const selected = shadowAlpha > 0 ? this.shadowSelector.update(all, this.focus, this.frameDelta) : [];
-    this.shadowLights = selected;
-    stageShadows(maps, selected, this.focus, shadowAlpha, strengthScale);
+    applyShadowTuning(maps, this.shadowSelector, { knobs: OdysseyLightingDebug.values, soft: OdysseyLightSettings.softShadows });
+    const pick = enabled ? this.shadowSelector.update(this.lightPool.shadowLight, this.frameDelta) : null;
+    this.shadowLights = pick ? [pick] : [];
+    stageShadows(maps, pick, this.focus, OdysseyLightingDebug.values.shadowStrength);
+    if (!pick || !maps.count) return;
+    const reach = GameState.GameKey === GameEngineType.TSL ? SHADOW_CASTER_REACH_TSL : SHADOW_CASTER_REACH;
+    for (const [object, model] of this.objects) {
+      if (model.visible) model.setShadowCasting(castsShadowAt(objectLightPosition(object, model, this.lightProbe), this.focus, pick.light, reach));
+    }
   }
 
   /**

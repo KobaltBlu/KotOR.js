@@ -2,6 +2,7 @@ import { BUMP_FRAME_ATTRIBUTES, Geometry, Group, Material, Mesh, Node, Skin, typ
 import { OdysseyModelControllerType } from "@core/enums/odyssey/OdysseyModelControllerType";
 import { GameEngineType } from "@core/enums/engine/GameEngineType";
 import { ApplicationProfile } from "@core/utility/ApplicationProfile";
+import { OdysseyModelClass } from "@core/enums/odyssey/OdysseyModelClass";
 import { OdysseyModelNodeType } from "@core/enums/odyssey/OdysseyModelNodeType";
 import { OdysseyModelMDXFlag } from "@core/enums/odyssey/OdysseyModelMDXFlag";
 import type { OdysseyModel } from "@engine/odyssey/OdysseyModel";
@@ -34,9 +35,11 @@ export interface OdysseyMaterialOptions {
   lighting?: boolean;
   /** The object casts shadows (creatures), which also makes its meshes lit. */
   castShadow?: boolean;
+  /** Set while building a model that casts: the parts marked for it draw into the shadow map. */
+  shadowParts?: boolean;
   /** Static geometry: baked lightmaps / unlit unless lighting is forced. */
   static?: boolean;
-  /** Darken by the frame's shadow maps (rooms, doors). */
+  /** Darken by the frame's shadow map (rooms). */
   receiveShadow?: boolean;
   /** Draw as a hologram (creature Hologram flag); meshes flagged hide-in-holograms are skipped. */
   hologram?: boolean;
@@ -92,6 +95,42 @@ export function isOdysseyMeshLit(node: Pick<OdysseyModelNodeMesh, 'MDXDataBitmap
   if (node.backgroundGeometry || options.static) return false;
   return ((node.MDXDataBitmap ?? 0) & MDX_TANGENTS) !== 0 || !!node.flagShadow || !!options.castShadow;
 }
+
+/** Models that cast shadows: characters and placeables (weapons and heads are made as one or the other). */
+export function isShadowCastingModel(model: Pick<OdysseyModel, 'modelHeader'>): boolean {
+  return ((model.modelHeader?.classification ?? 0) & (OdysseyModelClass.CREATURE | OdysseyModelClass.PLACEABLE)) !== 0;
+}
+
+/**
+ * Whether a part of a casting model casts: rigid parts marked for shadows,
+ * drawn or not. Characters carry rough ones that are never drawn; their skins
+ * cast nothing.
+ */
+export function castsPartShadow(node: OdysseyModelNode): boolean {
+  const type = node.nodeType;
+  if (!(type & OdysseyModelNodeType.Mesh)) return false;
+  if (type & (OdysseyModelNodeType.AABB | OdysseyModelNodeType.Skin | OdysseyModelNodeType.Saber)) return false;
+  const mesh = node as OdysseyModelNodeMesh;
+  return !!mesh.flagShadow && !!mesh.vertices?.length && !!mesh.indices?.length;
+}
+
+/** A part drawn into the shadow map only. */
+export function buildShadowMesh(node: OdysseyModelNodeMesh): Mesh | null {
+  const geometry = new Geometry();
+  geometry.name = node.name ?? '';
+  geometry.setAttribute('position', Float32Array.from(node.vertices), 3);
+  setOdysseyIndex(geometry, node, node.vertices.length / 3, true);
+  const mesh = new Mesh(geometry, SHADOW_ONLY_MATERIAL);
+  mesh.name = node.name ?? '';
+  mesh.shadowOnly = true;
+  mesh.castShadow = true;
+  mesh.pickable = false;
+  return mesh;
+}
+
+const SHADOW_ONLY_MATERIAL = new Material();
+SHADOW_ONLY_MATERIAL.name = 'shadow';
+SHADOW_ONLY_MATERIAL.visible = false;
 
 const UNIT_SCALE = new Vector3(1, 1, 1);
 
@@ -192,7 +231,8 @@ function buildStaticMesh(node: OdysseyModelNodeMesh, options: GpuModelBuildOptio
   geometry.setAttribute('normal', vertices, 3, { stride: STRIDE, offset: 12 });
   geometry.setAttribute('uv', vertices, 2, { stride: STRIDE, offset: 24 });
   geometry.setAttribute('uv1', vertices, 2, { stride: STRIDE, offset: 32 });
-  setOdysseyIndex(geometry, node, vertices.length / FLOATS_PER_VERTEX, !!options.castShadow);
+  const casts = !!options.shadowParts && castsPartShadow(node);
+  setOdysseyIndex(geometry, node, vertices.length / FLOATS_PER_VERTEX, casts);
   const vertexLit = !!(options.static && options.staticLights && world && takesStaticVertexLight(node));
   const staticLight = vertexLit ? bakeStaticVertexLight(node, world!, options.staticLights!) : null;
   if (staticLight) geometry.setAttribute('staticLight', staticLight, 3);
@@ -206,7 +246,7 @@ function buildStaticMesh(node: OdysseyModelNodeMesh, options: GpuModelBuildOptio
   mesh.name = node.name ?? '';
   // A room object's lights change from frame to frame, which a bundle can't follow.
   mesh.static = !!options.static && !options.roomObjects?.has(node);
-  mesh.castShadow = !!options.castShadow;
+  mesh.castShadow = casts;
   if (options.bundleGroup !== undefined) mesh.bundleGroup = options.bundleGroup;
   return mesh;
 }
@@ -253,7 +293,6 @@ export function buildSkinMesh(node: OdysseyModelNodeSkin, textures: GpuTextureCa
   const mesh = new Mesh(geometry, createOdysseyMaterial(node, textures, pending, options));
   mesh.name = node.name ?? '';
   mesh.skin = new Skin(node.bone_parts?.length ?? 0);
-  mesh.castShadow = !!options.castShadow;
   return mesh;
 }
 
@@ -406,7 +445,8 @@ export function createOdysseyMaterial(node: OdysseyModelNodeMesh, textures: GpuT
     // Shiny floors reflect the blade (screen-space reflections).
     material.reflectedGlow = true;
   }
-  if (options.receiveShadow) material.defines.USE_SHADOWS = true;
+  // Shadows fall on the room itself: objects standing in it are drawn over them.
+  if (options.receiveShadow && !roomObject) material.defines.USE_SHADOWS = true;
   if (options.fogged === false) {
     material.defines.IGNORE_FOG = true;
     material.backdrop = true;

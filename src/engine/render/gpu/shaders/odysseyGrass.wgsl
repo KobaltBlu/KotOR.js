@@ -19,6 +19,9 @@
 #include <common>
 #include <fog>
 #include <objects>
+#ifdef USE_SHADOWS
+#include <shadows>
+#endif
 #ifdef MOTION_VECTORS
 // Motion vector variant: the same blades, swayed as they were last frame too.
 #include <motion>
@@ -316,6 +319,9 @@ fn fs_main(input: VertexOutput, @builtin(front_facing) front: bool) -> FragmentO
 
   let distance = length(input.worldPosition - frame.cameraPosition.xyz);
   color = apply_fog(color, input.position.xy, distance);
+#ifdef USE_SHADOWS
+  color = color * shadow_factor_single(input.worldPosition, frame.cameraPosition.xyz);
+#endif
   // Force Sight: luminance times the desaturation factor.
   if (frame.fogParams.z > 0.0) {
     color = vec3<f32>(dot(color, vec3<f32>(0.3, 0.59, 0.11)) * frame.fogParams.z);

@@ -1,58 +1,74 @@
 import { MathUtils, Matrix4, Vector3, WebGPUCoordinateSystem } from "@math";
-import { MAX_SHADOW_MAPS, type ShadowMaps } from "@gpu";
-import type { GpuOdysseyLight } from "@engine/render/gpu/GpuOdysseyModel";
+import type { ShadowMaps } from "@gpu";
+import type { PoolLight } from "@engine/render/gpu/GpuLightPool";
 import type { IOdysseyLightingDebugValues } from "@engine/render/odysseyLightingDebug";
+import { odysseyShadowDistantFactor, odysseySoftShadowLightElevationOk, odysseyStencilShadowDisk } from "@engine/render/odysseyLighting";
 
-/** Lights at or past this radius are distant (sun-like): orthographic maps, sharp sampling. */
-export const DISTANT_SHADOW_RADIUS = 100;
-/** A shadow light must sit this far above the focus. */
-const OVERHEAD_MIN_DZ = 1.75;
+/** Objects farther than this from the focus cast no shadow. */
+export const SHADOW_CASTER_REACH = 35;
+/** The second game looks no farther than this. */
+export const SHADOW_CASTER_REACH_TSL = Math.sqrt(1100);
+/** How fast a shadow fades in or out, per second. */
+export const SHADOW_FADE_RATE = 3;
+/** Radius the shadow map covers around the focus: the casters' reach and their own size. */
+const MAP_REACH = SHADOW_CASTER_REACH + 3;
+/** Widest slope of a map looking straight down. */
+const MAX_MAP_SLOPE = 10;
 
 const _eye = new Vector3();
+const _target = new Vector3();
 const _up = new Vector3();
 const _rotation = new Matrix4();
 const _view = new Matrix4();
 const _projection = new Matrix4();
 const _position = new Vector3();
+const _matrix = new Matrix4();
 
-export interface FittedShadowCamera {
-  viewProjection: Matrix4;
-  distant: boolean;
+/** The one light casting shadows and how far it has faded in (0-1). */
+export interface ShadowLightPick {
+  light: PoolLight;
+  fade: number;
+}
+
+/** How far a light throws shadows: its shadow radius when it has one, else its radius. */
+export function shadowReach(light: PoolLight): number {
+  return light.shadowRadius ? light.shadowRadius : light.radius;
+}
+
+/** Where a light's shadows fall from. */
+export function shadowLightPosition(light: PoolLight, out: Vector3): Vector3 {
+  light.getWorldPosition(out);
+  out.z += light.verticalDisplacement ?? 0;
+  return out;
 }
 
 /**
- * The shadow camera for a light around a focus point (the player). Local
- * lights get a perspective map aimed at the focus whose cone covers the
- * light's reach (clamped to 5–40 m); distant lights an orthographic box of
- * ±16 m placed along the light's direction.
+ * The shadow map's camera, at the light. A far one looks at the focus with a
+ * cone just wide enough for every caster; a near one looks straight down, wide
+ * enough for the ground it shadows and the foot of the walls around.
  */
-export function fitShadowCamera(lightPosition: Vector3, radius: number, focus: Vector3, out: Matrix4): FittedShadowCamera {
-  const influence = Math.max(radius, 0);
-  const distant = influence >= DISTANT_SHADOW_RADIUS;
-  if (distant) {
-    const half = Math.min(Math.max(influence, 5), 16);
-    const offset = Math.max(2 * half, 10);
-    const near = Math.max(0.1, offset - half);
-    const far = Math.max(offset + half, near + 1);
-    _eye.subVectors(lightPosition, focus);
-    if (_eye.lengthSq() < 1e-8) _eye.set(0, 0, 1);
-    _eye.normalize().multiplyScalar(offset).add(focus);
-    lookFrom(_eye, focus);
-    _projection.makeOrthographic(-half, half, half, -half, near, far, WebGPUCoordinateSystem);
+export function fitShadowCamera(lightPosition: Vector3, reach: number, focus: Vector3, out: Matrix4): Matrix4 {
+  _eye.copy(lightPosition);
+  const distance = _eye.distanceTo(focus);
+  let near = 0.1, far: number, slope: number;
+  if (distance > MAP_REACH * 1.25) {
+    _target.copy(focus);
+    near = distance - MAP_REACH;
+    far = distance + 2 * MAP_REACH;
+    slope = Math.tan(Math.asin(MAP_REACH / distance));
   } else {
-    _eye.copy(lightPosition);
-    if (Math.abs(_eye.z - focus.z) <= 0.25) _eye.z = focus.z + Math.max(influence, 5);
-    const coverage = Math.min(Math.max(influence, 5), 40);
-    const dist = Math.max(_eye.distanceTo(focus), 0.1);
-    const near = Math.max(0.1, dist - 0.7 * coverage);
-    const far = Math.max(dist + coverage, near + 1);
-    const fov = MathUtils.clamp(2 * Math.atan(coverage / dist), MathUtils.degToRad(30), MathUtils.degToRad(120));
-    const top = near * Math.tan(fov / 2);
-    lookFrom(_eye, focus);
-    _projection.makePerspective(-top, top, top, -top, near, far, WebGPUCoordinateSystem);
+    _target.copy(_eye);
+    _target.z -= 1;
+    const drop = Math.max(_eye.z - focus.z, 0.1);
+    const aside = Math.hypot(_eye.x - focus.x, _eye.y - focus.y);
+    const ground = Math.min(Math.sqrt(Math.max(reach * reach - drop * drop, 1)), aside + MAP_REACH);
+    far = drop + MAP_REACH;
+    slope = MathUtils.clamp(ground / (drop * 0.45), 1, MAX_MAP_SLOPE);
   }
-  out.multiplyMatrices(_projection, _view);
-  return { viewProjection: out, distant };
+  const top = near * slope;
+  lookFrom(_eye, _target);
+  _projection.makePerspective(-top, top, top, -top, near, far, WebGPUCoordinateSystem);
+  return out.multiplyMatrices(_projection, _view);
 }
 
 function lookFrom(eye: Vector3, target: Vector3): void {
@@ -64,139 +80,72 @@ function lookFrom(eye: Vector3, target: Vector3): void {
   _view.copy(_rotation).invert();
 }
 
-/**
- * Shadow strength from the area's shadow opacity, the light's fade and how
- * distant it is, scaled between the local and distant strength multipliers.
- */
-export function shadowStrength(shadowAlpha: number, fade: number, radius: number, localScale = 0.5, distantScale = 1.35): number {
-  const distant = MathUtils.smoothstep(radius, 20, DISTANT_SHADOW_RADIUS);
-  const base = MathUtils.clamp(shadowAlpha * 0.5, 0, 1);
-  return MathUtils.clamp(base * fade * MathUtils.lerp(localScale, distantScale, distant), 0, 1);
-}
-
 /** What a view tunes its shadows from each frame: the lighting knobs and the graphics options. */
 export interface ShadowTuning {
   knobs: Readonly<IOdysseyLightingDebugValues>;
   /** The Soft Shadows graphics option. */
   soft: boolean;
-  /** NumShadowCastingLights from the video quality row. */
-  maxShadowLights: number;
 }
 
-/**
- * Apply the tuning to the shadow maps and selector: Soft Shadows keeps one
- * steady shadow light with soft PCF, otherwise NumShadowCastingLights hard
- * ones, a map left free for a caster fading out. Returns the strength scales
- * for stageShadows.
- */
-export function applyShadowTuning(maps: ShadowMaps, selector: GpuShadowSelector, tuning: ShadowTuning): { local: number; distant: number } {
+/** Apply the tuning to the shadow maps and selector. */
+export function applyShadowTuning(maps: ShadowMaps, selector: GpuShadowSelector, tuning: ShadowTuning): void {
   const { knobs, soft } = tuning;
-  selector.maxLights = soft ? 1 : MathUtils.clamp(Math.floor(tuning.maxShadowLights), 1, MAX_SHADOW_MAPS - 1);
-  selector.fadeSeconds = knobs.shadowFadeSec;
-  selector.stickiness = knobs.softStickyScoreMargin;
+  selector.fadeRate = knobs.shadowFadeRate;
   maps.soft = soft;
-  maps.radialFadeStart = soft ? knobs.influenceFadeStartSoft : knobs.influenceFadeStart;
-  maps.edgeFade = soft ? knobs.mapEdgeFadeSoft : knobs.mapEdgeFade;
-  maps.constantBias = knobs.constantBias;
-  maps.slopeBias = knobs.slopeBias;
-  maps.floorBiasScale = knobs.floorBiasScale;
-  maps.contactNormalZ = knobs.contactNormalZ;
-  maps.texelSpreadLocal = knobs.softTexelSpreadLocal;
-  maps.texelSpreadDistant = knobs.softTexelSpreadDistant;
-  maps.minDarkness = knobs.minVertexColor;
-  return { local: knobs.strengthScaleLocal, distant: knobs.strengthScaleDistant };
+  maps.bias = knobs.shadowBias;
+  maps.tapSpacing = knobs.softTapSpread / 512;
 }
 
 /**
- * Picks the lights that cast shadows around a focus point and fades them in
- * and out: visible, non-ambient lights above the focus whose reach covers
- * it, the most overhead first. A light keeps its shadow until another ranks
- * clearly better.
+ * Holds the one light that casts shadows (the pool's `shadowLight`). A new
+ * pick waits until the light before it has faded out.
  */
 export class GpuShadowSelector {
-  /** Steady number of shadow lights (up to MAX_SHADOW_MAPS, including ones fading out). */
-  maxLights = 2;
-  /** How long a shadow takes to fade in; fading out is twice as fast. */
-  fadeSeconds = 0.3;
-  /** A light keeps its shadow until a challenger ranks better by this much. */
-  stickiness = 0.08;
-  private readonly fades = new Map<GpuOdysseyLight, number>();
-  private readonly ranked: { light: GpuOdysseyLight; score: number }[] = [];
+  fadeRate = SHADOW_FADE_RATE;
+  private light: PoolLight | null = null;
+  private fade = 0;
 
-  /** Advance fades and return the lights to draw shadows for, strongest first. */
-  update(lights: Iterable<GpuOdysseyLight>, focus: Vector3, dt: number): { light: GpuOdysseyLight; fade: number }[] {
-    const ranked = this.ranked;
-    ranked.length = 0;
-    for (const light of lights) {
-      const score = this.score(light, focus);
-      if (score === null) continue;
-      ranked.push({ light, score: (this.fades.get(light) ?? 0) > 0 ? score - this.stickiness : score });
+  /** Advance the fade towards the light wanted this frame. */
+  update(wanted: PoolLight | null, dt: number): ShadowLightPick | null {
+    const step = dt * this.fadeRate;
+    if (this.light && this.light !== wanted) {
+      this.fade -= step;
+      if (this.fade <= 0) { this.fade = 0; this.light = null; }
+    } else if (wanted) {
+      this.light = wanted;
+      this.fade = Math.min(1, this.fade + step);
     }
-    ranked.sort((a, b) => a.score - b.score);
-    const chosen = new Set<GpuOdysseyLight>();
-    for (let i = 0; i < Math.min(this.maxLights, ranked.length); i++) chosen.add(ranked[i].light);
-
-    const fadeIn = dt / Math.max(this.fadeSeconds, 1e-3);
-    for (const light of chosen) if (!this.fades.has(light)) this.fades.set(light, 0);
-    const out: { light: GpuOdysseyLight; fade: number }[] = [];
-    for (const [light, fade] of this.fades) {
-      const next = chosen.has(light) ? Math.min(1, fade + fadeIn) : fade - 2 * fadeIn;
-      if (next <= 0) { this.fades.delete(light); continue; }
-      this.fades.set(light, next);
-      out.push({ light, fade: next });
-    }
-    out.sort((a, b) => b.fade - a.fade);
-    if (out.length > MAX_SHADOW_MAPS) out.length = MAX_SHADOW_MAPS;
-    return out;
+    return this.light && this.fade > 0 ? { light: this.light, fade: this.fade } : null;
   }
 
-  /** Forget every light (area change). */
+  /** Forget the light (area change). */
   clear(): void {
-    this.fades.clear();
-  }
-
-  /** Lower is better; null when the light cannot cast here. */
-  private score(light: GpuOdysseyLight, focus: Vector3): number | null {
-    if (light.isAmbient || light.radius <= 0) return null;
-    const c = light.color;
-    if (Math.max(c.r, c.g, c.b) <= 0.1) return null;
-    light.getWorldPosition(_position);
-    _position.z += light.verticalDisplacement;
-    const dz = _position.z - focus.z;
-    if (dz <= OVERHEAD_MIN_DZ) return null;
-    const d2 = _position.distanceToSquared(focus);
-    if (light.radius < DISTANT_SHADOW_RADIUS && d2 > light.radius * light.radius) return null;
-    return 1 - (dz * dz) / Math.max(d2, 1e-6);
+    this.light = null;
+    this.fade = 0;
   }
 }
 
-const _matrix = new Matrix4();
-
-/**
- * Fill the renderer's shadow maps for this frame. `shadowAlpha` is the
- * area's shadow opacity (0 disables shadows).
- */
-export function stageShadows(
-  maps: ShadowMaps,
-  selected: readonly { light: GpuOdysseyLight; fade: number }[],
-  focus: Vector3,
-  shadowAlpha: number,
-  strengthScale: { local: number; distant: number } = { local: 0.5, distant: 1.35 },
-): void {
+/** Fill the renderer's shadow map for this frame. A light too low over the focus casts nothing. */
+export function stageShadows(maps: ShadowMaps, pick: ShadowLightPick | null, focus: Vector3, strengthScale = 1): void {
   maps.begin();
-  if (shadowAlpha <= 0) return;
-  for (const { light, fade } of selected) {
-    const strength = shadowStrength(shadowAlpha, fade, light.radius, strengthScale.local, strengthScale.distant);
-    if (strength <= 0) continue;
-    light.getWorldPosition(_position);
-    _position.z += light.verticalDisplacement;
-    const fitted = fitShadowCamera(_position, light.radius, focus, _matrix);
-    maps.add({
-      viewProjection: fitted.viewProjection,
-      position: _position,
-      influence: light.radius,
-      strength,
-      distant: MathUtils.smoothstep(light.radius, 20, DISTANT_SHADOW_RADIUS),
-    });
-  }
+  if (!pick || pick.fade <= 0) return;
+  const { light, fade } = pick;
+  shadowLightPosition(light, _position);
+  if (!odysseySoftShadowLightElevationOk(_position.z, focus.z)) return;
+  const disc = odysseyStencilShadowDisk(_position.x, _position.y, _position.z, light.radius, light.shadowRadius ?? 0, focus.x, focus.y, focus.z);
+  if (disc.radius <= 0) return;
+  maps.add({
+    viewProjection: fitShadowCamera(_position, shadowReach(light), focus, _matrix),
+    position: _position,
+    influence: light.radius,
+    strength: fade * strengthScale,
+    distant: odysseyShadowDistantFactor(light.radius),
+    disc,
+  });
+}
+
+/** Whether an object standing at `position` is near enough to the focus and to the light to cast a shadow. */
+export function castsShadowAt(position: Vector3, focus: Vector3, light: PoolLight, reach = SHADOW_CASTER_REACH): boolean {
+  if (position.distanceToSquared(focus) > reach * reach) return false;
+  return light.getWorldPosition(_position).distanceTo(position) < shadowReach(light);
 }

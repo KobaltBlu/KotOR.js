@@ -25,6 +25,14 @@ export interface PoolLight {
   readonly isFading: boolean;
   /** Brightness factor; the first game applies it on room surfaces. */
   readonly multiplier?: number;
+  /** Marked to cast shadows. */
+  readonly castsShadow?: boolean;
+  /** False for lights that only shade rooms. */
+  readonly affectsDynamicObjects?: boolean;
+  /** How far its shadows reach (0: its radius). */
+  readonly shadowRadius?: number;
+  /** Metres above its node that its shadows fall from. */
+  readonly verticalDisplacement?: number;
   getWorldPosition(out: Vector3): Vector3;
 }
 
@@ -100,8 +108,18 @@ export class GpuLightPool {
   private readonly dynamicOnly: PoolLight[] = [];
   private readonly sortLights = (a: PoolLight, b: PoolLight): number => compareOdysseyLights(this.state(a).key, this.state(b).key);
 
+  /**
+   * The light whose shadows the scene draws, as of the last update: the best
+   * one marked for it among those an object at the focus is lit by (their
+   * radius covers it, measured flat).
+   */
+  get shadowLight(): PoolLight | null {
+    return this.candidates.find((light) => light.castsShadow && light.affectsDynamicObjects !== false && this.state(light).score <= 1) ?? null;
+  }
+
   /** Forget every light (area change). */
   clear(): void {
+    this.candidates.length = 0;
     this.bound = [];
     this.exclusive = [];
     this.bumpPick = [];
