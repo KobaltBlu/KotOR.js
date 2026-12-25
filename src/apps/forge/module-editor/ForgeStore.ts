@@ -41,12 +41,7 @@ export class ForgeStore extends ForgeGameObject {
   onPropertyChange(property: string, newValue: any, oldValue: any){
   }
 
-  loadFromBuffer(buffer: Uint8Array){
-    this.blueprint = new KotOR.GFFObject(buffer);
-    this.loadFromBlueprint();
-  }
-
-  loadFromBlueprint(){
+  protected readBlueprint(){
     if(!this.blueprint) return;
     const root = this.blueprint.RootNode;
     if(!root) return;
@@ -65,9 +60,9 @@ export class ForgeStore extends ForgeGameObject {
       const structs = itemListField.getChildStructs() || [];
       this.itemList = structs.map((struct: KotOR.GFFStruct) => {
         return {
-          inventoryRes: struct.hasField('InventoryRes') ? struct.getFieldByLabel('InventoryRes').getValue() || '' : '',
-          reposPosX: struct.hasField('Repos_PosX') ? struct.getFieldByLabel('Repos_PosX').getValue() || 0 : 0,
-          reposPosY: struct.hasField('Repos_Posy') ? struct.getFieldByLabel('Repos_Posy').getValue() || 0 : 0,
+          inventoryRes: struct.hasField('InventoryRes') ? struct.getFieldByLabel('InventoryRes')?.getValue() || '' : '',
+          reposPosX: struct.hasField('Repos_PosX') ? struct.getFieldByLabel('Repos_PosX')?.getValue() || 0 : 0,
+          reposPosY: struct.hasField('Repos_Posy') ? struct.getFieldByLabel('Repos_Posy')?.getValue() || 0 : 0,
         } as StoreItemEntry;
       });
     }
@@ -92,12 +87,12 @@ export class ForgeStore extends ForgeGameObject {
     }
   }
 
-  exportToBlueprint(): KotOR.GFFObject {
-    this.blueprint = new KotOR.GFFObject();
-    this.blueprint.FileType = 'UTM ';
-    this.blueprint.RootNode.type = -1;
-    const root = this.blueprint.RootNode;
-    if(!root) return this.blueprint;
+  protected buildBlueprint(): KotOR.GFFObject {
+    const blueprint = new KotOR.GFFObject();
+    blueprint.FileType = 'UTM ';
+    blueprint.RootNode.type = -1;
+    const root = blueprint.RootNode;
+    if(!root) return blueprint;
     
     root.addField( new KotOR.GFFField(KotOR.GFFDataType.BYTE, 'BuySellFlag', this.buySellFlag) );
     root.addField( new KotOR.GFFField(KotOR.GFFDataType.CEXOSTRING, 'Comment', this.comment) );
@@ -106,7 +101,7 @@ export class ForgeStore extends ForgeGameObject {
     const itemListField = root.addField( new KotOR.GFFField(KotOR.GFFDataType.LIST, 'ItemList') );
     for(let i = 0; i < this.itemList.length; i++){
       if(itemListField){
-        const itemStruct = new KotOR.GFFStruct(0);
+        const itemStruct = new KotOR.GFFStruct(i);
         const item = this.itemList[i];
         itemStruct.addField( new KotOR.GFFField(KotOR.GFFDataType.RESREF, 'InventoryRes', item.inventoryRes || '') );
         itemStruct.addField( new KotOR.GFFField(KotOR.GFFDataType.WORD, 'Repos_PosX', item.reposPosX || 0) );
@@ -122,7 +117,7 @@ export class ForgeStore extends ForgeGameObject {
     root.addField( new KotOR.GFFField(KotOR.GFFDataType.RESREF, 'ResRef', this.templateResRef || '') );
     root.addField( new KotOR.GFFField(KotOR.GFFDataType.CEXOSTRING, 'Tag', this.tag) );
 
-    return this.blueprint;
+    return blueprint;
   }
 
   async load(){
@@ -157,13 +152,13 @@ export class ForgeStore extends ForgeGameObject {
   }
 
   setGITInstance(strt: KotOR.GFFStruct){
-    this.resref = strt.getFieldByLabel('ResRef').getValue() as string;
-    const xo = strt.getFieldByLabel('XOrientation').getValue() as number;
-    const yo = strt.getFieldByLabel('YOrientation').getValue() as number;
+    this.resref = (strt.getFieldByLabel('ResRef')?.getValue() ?? this.resref) as string;
+    const xo = (strt.getFieldByLabel('XOrientation')?.getValue() ?? 0) as number;
+    const yo = (strt.getFieldByLabel('YOrientation')?.getValue() ?? 1) as number;
     this.rotation.z = yawFromFacing(xo, yo);
-    this.position.x = strt.getFieldByLabel('XPosition').getValue() as number;
-    this.position.y = strt.getFieldByLabel('YPosition').getValue() as number;
-    this.position.z = strt.getFieldByLabel('ZPosition').getValue() as number;
+    this.position.x = (strt.getFieldByLabel('XPosition')?.getValue() ?? this.position.x) as number;
+    this.position.y = (strt.getFieldByLabel('YPosition')?.getValue() ?? this.position.y) as number;
+    this.position.z = (strt.getFieldByLabel('ZPosition')?.getValue() ?? this.position.z) as number;
   }
 
 }

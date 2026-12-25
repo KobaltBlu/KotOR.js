@@ -36,12 +36,7 @@ export class ForgeWaypoint extends ForgeGameObject {
   onPropertyChange(property: string, newValue: any, oldValue: any){
   }
 
-  loadFromBuffer(buffer: Uint8Array){
-    this.blueprint = new KotOR.GFFObject(buffer);
-    this.loadFromBlueprint();
-  }
-
-  loadFromBlueprint(){
+  protected readBlueprint(){
     if(!this.blueprint) return;
     const root = this.blueprint.RootNode;
     if(!root) return;
@@ -53,7 +48,7 @@ export class ForgeWaypoint extends ForgeGameObject {
       this.comment = root.getFieldByLabel('Comment').getValue() || '';
     }
     if(root.hasField('Description')){
-      this.description = root.getFieldByLabel('Description').getCExoLocString() || new KotOR.CExoLocString();
+      this.description = root.getFieldByLabel('Description')?.getCExoLocString() || new KotOR.CExoLocString();
     }
     if(root.hasField('HasMapNote')){
       this.hasMapNote = root.getFieldByLabel('HasMapNote').getValue() || false;
@@ -62,10 +57,10 @@ export class ForgeWaypoint extends ForgeGameObject {
       this.linkedTo = root.getFieldByLabel('LinkedTo').getValue() || '';
     }
     if(root.hasField('LocalizedName')){
-      this.localizedName = root.getFieldByLabel('LocalizedName').getCExoLocString() || new KotOR.CExoLocString();
+      this.localizedName = root.getFieldByLabel('LocalizedName')?.getCExoLocString() || new KotOR.CExoLocString();
     }
     if(root.hasField('MapNote')){
-      this.mapNote = root.getFieldByLabel('MapNote').getCExoLocString() || new KotOR.CExoLocString();
+      this.mapNote = root.getFieldByLabel('MapNote')?.getCExoLocString() || new KotOR.CExoLocString();
     }
     if(root.hasField('MapNoteEnabled')){
       this.mapNoteEnabled = root.getFieldByLabel('MapNoteEnabled').getValue() || false;
@@ -81,12 +76,12 @@ export class ForgeWaypoint extends ForgeGameObject {
     }
   }
 
-  exportToBlueprint(): KotOR.GFFObject {
-    this.blueprint = new KotOR.GFFObject();
-    this.blueprint.FileType = 'UTW ';
-    this.blueprint.RootNode.type = -1;
-    const root = this.blueprint.RootNode;
-    if(!root) return this.blueprint;
+  protected buildBlueprint(): KotOR.GFFObject {
+    const blueprint = new KotOR.GFFObject();
+    blueprint.FileType = 'UTW ';
+    blueprint.RootNode.type = -1;
+    const root = blueprint.RootNode;
+    if(!root) return blueprint;
     
     root.addField( new KotOR.GFFField(KotOR.GFFDataType.BYTE, 'Appearance', this.appearance) );
     root.addField( new KotOR.GFFField(KotOR.GFFDataType.CEXOSTRING, 'Comment', this.comment) );
@@ -100,7 +95,7 @@ export class ForgeWaypoint extends ForgeGameObject {
     root.addField( new KotOR.GFFField(KotOR.GFFDataType.CEXOSTRING, 'Tag', this.tag) );
     root.addField( new KotOR.GFFField(KotOR.GFFDataType.RESREF, 'TemplateResRef', this.templateResRef || '') );
 
-    return this.blueprint;
+    return blueprint;
   }
 
   async load(){
@@ -146,22 +141,22 @@ export class ForgeWaypoint extends ForgeGameObject {
   }
 
   setGITInstance(strt: KotOR.GFFStruct){
-    this.appearance = strt.getFieldByLabel('Appearance').getValue() as number;
-    this.description = strt.getFieldByLabel('Description').getCExoLocString() || new KotOR.CExoLocString();
-    this.hasMapNote = strt.getFieldByLabel('HasMapNote').getValue() as boolean;
-    this.linkedTo = strt.getFieldByLabel('LinkedTo').getValue() as string;
+    this.appearance = (strt.getFieldByLabel('Appearance')?.getValue() ?? this.appearance) as number;
+    this.description = strt.getFieldByLabel('Description')?.getCExoLocString() || new KotOR.CExoLocString();
+    this.hasMapNote = (strt.getFieldByLabel('HasMapNote')?.getValue() ?? this.hasMapNote) as boolean;
+    this.linkedTo = (strt.getFieldByLabel('LinkedTo')?.getValue() ?? this.linkedTo) as string;
     if(strt.hasField('LocalizedName')){
-      this.localizedName = strt.getFieldByLabel('LocalizedName').getCExoLocString() || new KotOR.CExoLocString();
+      this.localizedName = strt.getFieldByLabel('LocalizedName')?.getCExoLocString() || new KotOR.CExoLocString();
     }
-    this.mapNote = strt.getFieldByLabel('MapNote').getCExoLocString() || new KotOR.CExoLocString();
-    this.mapNoteEnabled = strt.getFieldByLabel('MapNoteEnabled').getValue() as boolean;
-    this.tag = strt.getFieldByLabel('Tag').getValue() as string;
-    this.templateResRef = strt.getFieldByLabel('TemplateResRef').getValue() as string;
-    const xo = strt.getFieldByLabel('XOrientation').getValue() as number;
-    const yo = strt.getFieldByLabel('YOrientation').getValue() as number;
+    this.mapNote = strt.getFieldByLabel('MapNote')?.getCExoLocString() || new KotOR.CExoLocString();
+    this.mapNoteEnabled = (strt.getFieldByLabel('MapNoteEnabled')?.getValue() ?? this.mapNoteEnabled) as boolean;
+    this.tag = (strt.getFieldByLabel('Tag')?.getValue() ?? this.tag) as string;
+    this.templateResRef = (strt.getFieldByLabel('TemplateResRef')?.getValue() ?? this.templateResRef) as string;
+    const xo = (strt.getFieldByLabel('XOrientation')?.getValue() ?? 0) as number;
+    const yo = (strt.getFieldByLabel('YOrientation')?.getValue() ?? 1) as number;
     this.rotation.z = yawFromFacing(xo, yo);
-    this.position.x = strt.getFieldByLabel('XPosition').getValue() as number;
-    this.position.y = strt.getFieldByLabel('YPosition').getValue() as number;
-    this.position.z = strt.getFieldByLabel('ZPosition').getValue() as number;
+    this.position.x = (strt.getFieldByLabel('XPosition')?.getValue() ?? this.position.x) as number;
+    this.position.y = (strt.getFieldByLabel('YPosition')?.getValue() ?? this.position.y) as number;
+    this.position.z = (strt.getFieldByLabel('ZPosition')?.getValue() ?? this.position.z) as number;
   }
 }

@@ -2350,7 +2350,7 @@ export class TabModuleEditorState extends TabState {
     if(!gameObjectType || gameObjectType === GameObjectType.ROOM){
       return undefined;
     }
-    const clone = this.instantiateGITCopy(gameObjectType, (gameObject as any).getGITInstance(), 0.5);
+    const clone = this.instantiateGITCopy(gameObjectType, gameObject.instanceForSaving()!, 0.5);
     if(!clone){
       return undefined;
     }
@@ -2368,8 +2368,7 @@ export class TabModuleEditorState extends TabState {
     if(!clone){
       return undefined;
     }
-    clone.setGITInstance(instance);
-    clone.hasInstanceValues = true;
+    clone.readInstance(instance);
     clone.position.x += offset;
     clone.position.y += offset;
     // Only types whose GIT keeps a tag (doors, waypoints) can hold a new one;
@@ -2399,7 +2398,7 @@ export class TabModuleEditorState extends TabState {
     for(const object of this.selectionList()){
       const type = this.getGameObjectTypeFromGameObject(object);
       if(!type || type === GameObjectType.ROOM || typeof (object as any).getGITInstance !== 'function') continue;
-      items.push({ type, instance: (object as any).getGITInstance() });
+      items.push({ type, instance: object.instanceForSaving()! });
     }
     if(items.length){
       moduleClipboard.items = items;
@@ -2912,7 +2911,7 @@ export class TabModuleEditorState extends TabState {
     if(!copy) return undefined;
     const copies: ForgeGameObject[] = [];
     for(const target of targets){
-      const instance: KotOR.GFFStruct = (target as any).getGITInstance();
+      const instance: KotOR.GFFStruct = target.instanceForSaving()!;
       if(instance.hasField('TemplateResRef')){
         instance.getFieldByLabel('TemplateResRef').setValue(copy);
       }else{

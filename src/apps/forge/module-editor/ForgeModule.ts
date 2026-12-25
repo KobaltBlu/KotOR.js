@@ -1,3 +1,4 @@
+import { gffSource, withGffSource, type GffSource } from "@apps/forge/helpers/gffMerge";
 import type { ForgeArea } from "@apps/forge/module-editor/ForgeArea";
 import * as KotOR from "@apps/forge/KotOR";
 import type { UI3DRenderer } from "@apps/forge/UI3DRenderer";
@@ -7,6 +8,8 @@ type ModuleScriptKeys = 'Mod_OnAcquirItem'|'Mod_OnActvtItem'|'Mod_OnClientEntr'|
 export class ForgeModule {
 
   ifo: KotOR.GFFObject;
+  /** The file as it was read, so saving changes only what was edited. */
+  private ifoSource?: GffSource;
   context: UI3DRenderer;
 
   area: ForgeArea;
@@ -215,6 +218,7 @@ export class ForgeModule {
     if(root.hasField('Mod_XPScale')){
       this.xpScale = ifo.getFieldByLabel('Mod_XPScale').getValue();
     }
+    this.ifoSource = root.fields.length ? gffSource(root, this.buildIFO().RootNode) : undefined;
   }
 
   async load(){
@@ -222,6 +226,13 @@ export class ForgeModule {
   }
 
   exportToIFO(){
+    const ifo = this.buildIFO();
+    ifo.RootNode = withGffSource(ifo.RootNode, this.ifoSource);
+    return ifo;
+  }
+
+  /** An IFO with nothing but the fields shown here. */
+  private buildIFO(): KotOR.GFFObject {
     const ifo = new KotOR.GFFObject();
     ifo.FileType = 'IFO ';
 

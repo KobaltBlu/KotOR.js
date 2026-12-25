@@ -1,3 +1,4 @@
+import { cloneGffStruct, gffSource, mergeGffStruct, withGffSource, type GffSource } from "@apps/forge/helpers/gffMerge";
 import { EventListenerModel } from "@apps/forge/EventListenerModel";
 import * as KotOR from "@apps/forge/KotOR";
 import { Box3, Color, Euler, LinearSRGBColorSpace, Matrix4, Quaternion, Sphere, Vector3 } from "@math";
@@ -208,11 +209,11 @@ export class ForgeGameObject extends EventListenerModel {
       const buffer = await this.resolveTemplateBuffer();
       if(buffer?.byteLength){
         const gff = new KotOR.GFFObject(buffer);
-        const instance = this.hasInstanceValues ? this.currentGITInstance() : undefined;
+        const instance = this.hasInstanceValues ? this.instanceForSaving() : undefined;
         this.blueprint = gff;
         this.loadFromBlueprint();
         if(instance){
-          this.setGITInstance(instance);
+          this.readInstance(instance);
         }
         this.hasInstanceValues = true;
       }
@@ -221,15 +222,35 @@ export class ForgeGameObject extends EventListenerModel {
     }
   }
 
+  /** What `buildBlueprint` gave for the blueprint as it stands, to tell edits from the rest. */
+  private written?: KotOR.GFFStruct;
+
   loadFromBlueprint(){
+    this.readBlueprint();
+    const built = this.buildBlueprint();
+    this.written = built && cloneGffStruct(built.RootNode);
+  }
+
+  /** Take this object's properties from its blueprint. */
+  protected readBlueprint(){
     // stub method to be overridden by child classes
   }
 
-  /**
-   * Seed a -style blueprint GFF. Child classes replace this with the
-   * pipeline field list for their UT* FileType.
-   */
+  /** A blueprint made of nothing but this object's properties, with the fields a new UT* file has. */
+  protected buildBlueprint(): KotOR.GFFObject | undefined {
+    return undefined;
+  }
+
+  /** Put the properties that changed into the blueprint. The rest of it stays as it was read. */
   exportToBlueprint(): KotOR.GFFObject {
+    const built = this.buildBlueprint();
+    if(!built) return this.blueprint;
+    const written = cloneGffStruct(built.RootNode);
+    if(this.written && this.blueprint){
+      built.RootNode = mergeGffStruct({ original: this.blueprint.RootNode, written: this.written }, built.RootNode);
+    }
+    this.written = written;
+    this.blueprint = built;
     return this.blueprint;
   }
 
@@ -459,6 +480,23 @@ export class ForgeGameObject extends EventListenerModel {
   
   getEditorName(): string {
     return this.templateResRef;
+  }
+
+  /** This object's entry in the GIT it came from; none for a new one. */
+  private instanceSource?: GffSource;
+
+  /** Take this object's values from its GIT entry, and keep the entry so saving changes only what was edited. */
+  readInstance(instance: KotOR.GFFStruct): void {
+    this.setGITInstance(instance);
+    this.hasInstanceValues = true;
+    const written = this.currentGITInstance();
+    this.instanceSource = written && gffSource(instance, written);
+  }
+
+  /** The GIT entry to save or copy this object with. */
+  instanceForSaving(): KotOR.GFFStruct | undefined {
+    const built = this.currentGITInstance();
+    return built && cloneGffStruct(withGffSource(built, this.instanceSource));
   }
 
   /** This object's GIT instance as it stands now, if its type has one. */

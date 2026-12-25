@@ -1,4 +1,5 @@
 import { CExoLocString } from "@core/resource/CExoLocString";
+import type { GffSource } from "@apps/forge/helpers/gffMerge";
 
 /**
  * Editable DLG document types for the Forge conversation editor.
@@ -36,6 +37,8 @@ export interface ForgeDLGLink {
   params2: ForgeDLGScriptParams;
   isChild: number;
   comment: string;
+  /** What the file held for this link; none for a new one. */
+  source?: GffSource;
 }
 
 export interface ForgeDLGAnim {
@@ -89,6 +92,8 @@ export interface ForgeDLGNode {
   animations: ForgeDLGAnim[];
   links: ForgeDLGLink[];
   k2Present: boolean;
+  /** What the file held for this line, without its links; none for a new one. */
+  source?: GffSource;
 }
 
 export interface ForgeDLGDocument {
@@ -115,6 +120,8 @@ export interface ForgeDLGDocument {
   startingLinks: ForgeDLGLink[];
   k2Present: boolean;
   idSeq: number;
+  /** What the file held for the conversation itself, without its lines. */
+  source?: GffSource;
 }
 
 export function createScriptParams(): ForgeDLGScriptParams {

@@ -12,6 +12,7 @@ import { TabState, UpdateFileOptions } from "@apps/forge/states/tabs/TabState";
 import { EditorFile } from "@apps/forge/EditorFile";
 import * as KotOR from "@apps/forge/KotOR";
 import { TabJRLEditor } from "@apps/forge/components/tabs/tab-jrl-editor/TabJRLEditor";
+import { cloneGffStruct, mergeGffStruct } from "@apps/forge/helpers/gffMerge";
 import { gffFromSnapshot, snapshotGff } from "@apps/forge/helpers/gffUndoSnapshot";
 
 export interface JournalCategory {
@@ -34,6 +35,8 @@ export class TabJRLEditorState extends TabState {
   gff: KotOR.GFFObject = new KotOR.GFFObject();
   categories: JournalCategory[] = [];
   selectedCategoryIndex = 0;
+  /** What `buildRoot` gave for `gff` as it stands, to tell edits from the rest. */
+  private written?: KotOR.GFFStruct;
 
   constructor(options: BaseTabStateOptions = {}) {
     super(options);
@@ -62,10 +65,15 @@ export class TabJRLEditorState extends TabState {
   }
 
   loadFromGff(): void {
+    this.readCategories();
+    this.written = cloneGffStruct(this.buildRoot());
+    this.processEventListener("onJournalChanged", [this]);
+  }
+
+  private readCategories(): void {
     const root = this.gff.RootNode;
     this.categories = [];
     if (!root?.hasField("Categories")) {
-      this.processEventListener("onJournalChanged", [this]);
       return;
     }
     const structs = root.getFieldByLabel("Categories").getChildStructs();
@@ -93,11 +101,11 @@ export class TabJRLEditorState extends TabState {
         entries,
       });
     }
-    this.processEventListener("onJournalChanged", [this]);
   }
 
-  exportToGff(): KotOR.GFFObject {
-    const root = new KotOR.GFFStruct(0xffff);
+  /** The journal with nothing but the fields shown here. */
+  private buildRoot(): KotOR.GFFStruct {
+    const root = new KotOR.GFFStruct(-1);
     const categories = new KotOR.GFFField(KotOR.GFFDataType.LIST, "Categories");
     this.categories.forEach((category, index) => {
       const struct = new KotOR.GFFStruct(index);
@@ -122,8 +130,15 @@ export class TabJRLEditorState extends TabState {
       categories.addChildStruct(struct);
     });
     root.addField(categories);
+    return root;
+  }
+
+  exportToGff(): KotOR.GFFObject {
+    const root = this.buildRoot();
+    const written = cloneGffStruct(root);
     const gff = new KotOR.GFFObject();
-    gff.RootNode = root;
+    gff.RootNode = this.written ? mergeGffStruct({ original: this.gff.RootNode, written: this.written }, root) : root;
+    this.written = written;
     gff.FileType = "JRL ";
     this.gff = gff;
     return gff;
@@ -154,7 +169,7 @@ export class TabJRLEditorState extends TabState {
   }
 
   protected captureUndoState(): any {
-    return snapshotGff(this.exportToGff());
+    return snapshotGff(this.gff);
   }
 
   protected applyUndoState(state: any): void {

@@ -12,6 +12,7 @@ import {
   ModelViewerLayerVisibility,
   TabModelViewerState,
 } from "@apps/forge/states/tabs/TabModelViewerState";
+import { moveRoomInLayout } from "@apps/forge/helpers/lytRoomLine";
 import { utxShouldShow3DPreview } from "@apps/forge/helpers/utxPreview3D";
 import { forgeViewportSettings } from "@apps/forge/settings/forgeEditorsSettings";
 import {
@@ -307,7 +308,7 @@ export class TabLYTEditorState extends TabState {
 
     setLytPosition(entry.lytRoom.position, entry.model.position);
 
-    this.rebuildCodeFromLYT();
+    this.rebuildCodeFromLYT(this.selectedRoomIndex);
 
     if (this.file) {
       this.file.unsaved_changes = true;
@@ -317,11 +318,10 @@ export class TabLYTEditorState extends TabState {
     this.processEventListener('onRoomPositionChanged', [this.selectedRoomIndex]);
   }
 
-  private rebuildCodeFromLYT(): void {
+  private rebuildCodeFromLYT(movedRoom: number): void {
     if (!this.lyt) return;
-    const buffer = this.lyt.export();
-    const decoder = new TextDecoder('utf8');
-    this.code = decoder.decode(buffer);
+    this.code = moveRoomInLayout(this.code, movedRoom, this.lyt.rooms[movedRoom])
+      ?? new TextDecoder('utf8').decode(this.lyt.export());
     this._suppressTextSync = true;
     this.processEventListener('onCodeChanged', [this.code]);
     this._suppressTextSync = false;
@@ -356,7 +356,7 @@ export class TabLYTEditorState extends TabState {
       for (let i = 0; i < newLyt.rooms.length && i < this.roomEntries.length; i++) {
         const entry = this.roomEntries[i];
         const newRoom = newLyt.rooms[i];
-        setLytPosition(entry.lytRoom.position, newRoom.position);
+        entry.lytRoom = newRoom;
         if (entry.model) {
           entry.model.position.copy(newRoom.position);
         }
@@ -411,7 +411,7 @@ export class TabLYTEditorState extends TabState {
       entry.model.position.set(x, y, z);
     }
 
-    this.rebuildCodeFromLYT();
+    this.rebuildCodeFromLYT(index);
 
     clearTimeout(this._sidebarUndoTimeout);
     this._sidebarUndoTimeout = setTimeout(() => {
@@ -456,9 +456,6 @@ export class TabLYTEditorState extends TabState {
   }
 
   async getExportBuffer(resref?: string, ext?: string): Promise<Uint8Array> {
-    if (this.lyt) {
-      return this.lyt.export();
-    }
     return new TextEncoder().encode(this.code);
   }
 

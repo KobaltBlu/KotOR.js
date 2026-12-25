@@ -71,12 +71,7 @@ export class ForgeEncounter extends ForgeGameObject {
   onPropertyChange(property: string, newValue: any, oldValue: any){
   }
 
-  loadFromBuffer(buffer: Uint8Array){
-    this.blueprint = new KotOR.GFFObject(buffer);
-    this.loadFromBlueprint();
-  }
-
-  loadFromBlueprint(){
+  protected readBlueprint(){
     if(!this.blueprint) return;
     const root = this.blueprint.RootNode;
     if(!root) return;
@@ -91,10 +86,10 @@ export class ForgeEncounter extends ForgeGameObject {
       const creatureListField = root.getFieldByLabel('CreatureList');
       this.creatureList = creatureListField.getChildStructs().map( (struct) => {
         return {
-          appearance: struct.getFieldByLabel('Appearance').getValue() || 0,
-          resref: struct.getFieldByLabel('ResRef').getValue() || '',
-          cr: struct.getFieldByLabel('CR').getValue() || 0,
-          singleSpawn: !!struct.getFieldByLabel('SingleSpawn').getValue()
+          appearance: struct.getFieldByLabel('Appearance')?.getValue() || 0,
+          resref: struct.getFieldByLabel('ResRef')?.getValue() || '',
+          cr: struct.getFieldByLabel('CR')?.getValue() || 0,
+          singleSpawn: !!struct.getFieldByLabel('SingleSpawn')?.getValue()
         } as CreatureListEntry;
       });
     }
@@ -157,12 +152,12 @@ export class ForgeEncounter extends ForgeGameObject {
     }
   }
 
-  exportToBlueprint(): KotOR.GFFObject {
-    this.blueprint = new KotOR.GFFObject();
-    this.blueprint.FileType = 'UTE ';
-    this.blueprint.RootNode.type = -1;
-    const root = this.blueprint.RootNode;
-    if(!root) return this.blueprint;
+  protected buildBlueprint(): KotOR.GFFObject {
+    const blueprint = new KotOR.GFFObject();
+    blueprint.FileType = 'UTE ';
+    blueprint.RootNode.type = -1;
+    const root = blueprint.RootNode;
+    if(!root) return blueprint;
     
     root.addField( new KotOR.GFFField(KotOR.GFFDataType.BYTE, 'Active', this.active ? 1 : 0) );
     root.addField( new KotOR.GFFField(KotOR.GFFDataType.CEXOSTRING, 'Comment', this.comment) );
@@ -199,7 +194,7 @@ export class ForgeEncounter extends ForgeGameObject {
     root.addField( new KotOR.GFFField(KotOR.GFFDataType.CEXOSTRING, 'Tag', this.tag) );
     root.addField( new KotOR.GFFField(KotOR.GFFDataType.RESREF, 'TemplateResRef', this.templateResRef || '') );
 
-    return this.blueprint;
+    return blueprint;
   }
 
   buildGeometry(){
@@ -428,16 +423,16 @@ export class ForgeEncounter extends ForgeGameObject {
       }
     }
     if(strt.hasField('TemplateResRef')){
-      this.templateResRef = strt.getFieldByLabel('TemplateResRef').getValue() as string;
+      this.templateResRef = (strt.getFieldByLabel('TemplateResRef')?.getValue() ?? this.templateResRef) as string;
     }
     if(strt.hasField('XPosition')){
-      this.position.x = strt.getFieldByLabel('XPosition').getValue() as number;
+      this.position.x = (strt.getFieldByLabel('XPosition')?.getValue() ?? this.position.x) as number;
     }
     if(strt.hasField('YPosition')){
-      this.position.y = strt.getFieldByLabel('YPosition').getValue() as number;
+      this.position.y = (strt.getFieldByLabel('YPosition')?.getValue() ?? this.position.y) as number;
     }
     if(strt.hasField('ZPosition')){
-      this.position.z = strt.getFieldByLabel('ZPosition').getValue() as number;
+      this.position.z = (strt.getFieldByLabel('ZPosition')?.getValue() ?? this.position.z) as number;
     }
   }
 

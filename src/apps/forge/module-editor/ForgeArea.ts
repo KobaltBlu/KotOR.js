@@ -1,3 +1,4 @@
+import { gffSource, setGffList, withGffSource, type GffSource } from "@apps/forge/helpers/gffMerge";
 import { AreaMap } from "@apps/forge/KotOR";
 import * as KotOR from "@apps/forge/KotOR";
 import type { ForgeModule } from "@apps/forge/module-editor/ForgeModule";
@@ -27,6 +28,9 @@ export class ForgeArea extends ForgeGameObject{
 
   git: KotOR.GFFObject;
   are: KotOR.GFFObject;
+  /** The files as they were read, so saving changes only what was edited. */
+  private gitSource?: GffSource;
+  private areSource?: GffSource;
   /** Present only when loaded from disk/game or created via `ensureLayout` (user room edits). */
   layout?: KotOR.LYTObject;
   visObject?: KotOR.VISObject;
@@ -450,6 +454,9 @@ export class ForgeArea extends ForgeGameObject{
     // (active, positional, its range) comes from the blueprint.
     await this.loadGameObjectList(this.sounds, GroupType.SOUND, { blueprint: true });
     await this.loadGameObjectList(this.encounters, GroupType.ENCOUNTER);
+    if(this.are?.RootNode?.fields.length){
+      this.areSource = gffSource(this.are.RootNode, this.buildARE().RootNode);
+    }
     this.context?.sceneGraphManager?.rebuild();
   }
 
@@ -505,6 +512,9 @@ export class ForgeArea extends ForgeGameObject{
       for(let j = 0; j < field.childStructs.length; j++){
         this.gitInstanceToForgeGameObject(field.childStructs[j], groupType);
       }
+    }
+    if(this.git.RootNode.fields.length){
+      this.gitSource = gffSource(this.git.RootNode, this.buildGITFields().RootNode);
     }
   }
 
@@ -1015,8 +1025,7 @@ export class ForgeArea extends ForgeGameObject{
     if(!object){
       return undefined;
     }
-    object.setGITInstance(instance);
-    object.hasInstanceValues = true;
+    object.readInstance(instance);
     this.attachObject(object);
     return object;
   }
@@ -1150,6 +1159,13 @@ export class ForgeArea extends ForgeGameObject{
   }
 
   exportToARE(){
+    const are = this.buildARE();
+    are.RootNode = withGffSource(are.RootNode, this.areSource);
+    return are;
+  }
+
+  /** An ARE with nothing but the fields shown here. */
+  private buildARE(): KotOR.GFFObject {
     const are = new KotOR.GFFObject();
     are.FileType = 'ARE ';
 
@@ -1394,7 +1410,8 @@ export class ForgeArea extends ForgeGameObject{
     }
   }
 
-  exportToGIT(){
+  /** The GIT without the objects placed in it. */
+  private buildGITFields(): KotOR.GFFObject {
     const git = new KotOR.GFFObject();
     git.FileType = 'GIT ';
 
@@ -1413,79 +1430,30 @@ export class ForgeArea extends ForgeGameObject{
     areaPropertiesField.addChildStruct(areaPropertiesStruct);
     git.RootNode.addField(areaPropertiesField);
 
-    // CameraList
-    const cameraListField = new KotOR.GFFField(KotOR.GFFDataType.LIST, 'CameraList');
-    for(let i = 0, len = this.cameras.length; i < len; i++){
-      cameraListField.addChildStruct(this.cameras[i].getGITInstance());
-    }
-    git.RootNode.addField(cameraListField);
-
-    // Creature List
-    const creatureListField = new KotOR.GFFField(KotOR.GFFDataType.LIST, 'Creature List');
-    for(let i = 0, len = this.creatures.length; i < len; i++){
-      creatureListField.addChildStruct(this.creatures[i].getGITInstance());
-    }
-    git.RootNode.addField(creatureListField);
-
-    // Door List
-    const doorListField = new KotOR.GFFField(KotOR.GFFDataType.LIST, 'Door List');
-    for(let i = 0, len = this.doors.length; i < len; i++){
-      doorListField.addChildStruct(this.doors[i].getGITInstance());
-    }
-    git.RootNode.addField(doorListField);
-
-    // Encounter List
-    const encounterListField = new KotOR.GFFField(KotOR.GFFDataType.LIST, 'Encounter List');
-    for(let i = 0, len = this.encounters.length; i < len; i++){
-      encounterListField.addChildStruct(this.encounters[i].getGITInstance());
-    }
-    git.RootNode.addField(encounterListField);
-
-    // List (generic/unnamed list for items)
-    const listField = new KotOR.GFFField(KotOR.GFFDataType.LIST, 'List');
-    for(let i = 0, len = this.items.length; i < len; i++){
-      listField.addChildStruct(this.items[i].getGITInstance());
-    }
-    git.RootNode.addField(listField);
-
-    // Placeable List
-    const placeableListField = new KotOR.GFFField(KotOR.GFFDataType.LIST, 'Placeable List');
-    for(let i = 0, len = this.placeables.length; i < len; i++){
-      placeableListField.addChildStruct(this.placeables[i].getGITInstance());
-    }
-    git.RootNode.addField(placeableListField);
-
-    // SoundList
-    const soundListField = new KotOR.GFFField(KotOR.GFFDataType.LIST, 'SoundList');
-    for(let i = 0, len = this.sounds.length; i < len; i++){
-      soundListField.addChildStruct(this.sounds[i].getGITInstance());
-    }
-    git.RootNode.addField(soundListField);
-
-    // StoreList
-    const storeListField = new KotOR.GFFField(KotOR.GFFDataType.LIST, 'StoreList');
-    for(let i = 0, len = this.stores.length; i < len; i++){
-      storeListField.addChildStruct(this.stores[i].getGITInstance());
-    }
-    git.RootNode.addField(storeListField);
-
-    // TriggerList
-    const triggerListField = new KotOR.GFFField(KotOR.GFFDataType.LIST, 'TriggerList');
-    for(let i = 0, len = this.triggers.length; i < len; i++){
-      triggerListField.addChildStruct(this.triggers[i].getGITInstance());
-    }
-    git.RootNode.addField(triggerListField);
-
     // UseTemplates
     git.RootNode.addField(new KotOR.GFFField(KotOR.GFFDataType.BYTE, 'UseTemplates', this.useTemplate ? 1 : 0));
 
-    // WaypointList
-    const waypointListField = new KotOR.GFFField(KotOR.GFFDataType.LIST, 'WaypointList');
-    for(let i = 0, len = this.waypoints.length; i < len; i++){
-      waypointListField.addChildStruct(this.waypoints[i].getGITInstance());
-    }
-    git.RootNode.addField(waypointListField);
+    return git;
+  }
 
+  exportToGIT(){
+    const git = this.buildGITFields();
+    git.RootNode = withGffSource(git.RootNode, this.gitSource);
+    const placed: [string, ForgeGameObject[]][] = [
+      ['CameraList', this.cameras],
+      ['Creature List', this.creatures],
+      ['Door List', this.doors],
+      ['Encounter List', this.encounters],
+      ['List', this.items],
+      ['Placeable List', this.placeables],
+      ['SoundList', this.sounds],
+      ['StoreList', this.stores],
+      ['TriggerList', this.triggers],
+      ['WaypointList', this.waypoints],
+    ];
+    placed.forEach(([label, objects]) => {
+      setGffList(git.RootNode, label, objects.map((object) => object.instanceForSaving()!), !this.gitSource);
+    });
     return git;
   }
   

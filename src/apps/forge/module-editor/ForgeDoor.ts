@@ -109,12 +109,7 @@ export class ForgeDoor extends ForgeGameObject {
     }
   }
 
-  loadFromBuffer(buffer: Uint8Array){
-    this.blueprint = new KotOR.GFFObject(buffer);
-    this.loadFromBlueprint();
-  }
-
-  loadFromBlueprint(){
+  protected readBlueprint(){
     if(!this.blueprint) return;
     const root = this.blueprint.RootNode;
     if(!root) return;
@@ -286,12 +281,12 @@ export class ForgeDoor extends ForgeGameObject {
     }
   }
 
-  exportToBlueprint(): KotOR.GFFObject {
-    this.blueprint = new KotOR.GFFObject();
-    this.blueprint.FileType = 'UTD ';
-    this.blueprint.RootNode.type = -1;
-    const root = this.blueprint.RootNode;
-    if(!root) return this.blueprint;
+  protected buildBlueprint(): KotOR.GFFObject {
+    const blueprint = new KotOR.GFFObject();
+    blueprint.FileType = 'UTD ';
+    blueprint.RootNode.type = -1;
+    const root = blueprint.RootNode;
+    if(!root) return blueprint;
 
     root.addField( new KotOR.GFFField(KotOR.GFFDataType.BYTE, 'AnimationState', this.animationState || 0) );
     root.addField( new KotOR.GFFField(KotOR.GFFDataType.DWORD, 'Appearance', this.appearance) );
@@ -349,7 +344,7 @@ export class ForgeDoor extends ForgeGameObject {
     root.addField( new KotOR.GFFField(KotOR.GFFDataType.BYTE, 'TrapType', this.trapType || 0) );
     root.addField( new KotOR.GFFField(KotOR.GFFDataType.BYTE, 'Will', this.will) );
 
-    return this.blueprint;
+    return blueprint;
   }
 
   loadAppearance(){
@@ -420,18 +415,18 @@ export class ForgeDoor extends ForgeGameObject {
   }
 
   setGITInstance(strt: KotOR.GFFStruct){
-    this.rotation.z = strt.getFieldByLabel('Bearing').getValue() as number;
-    this.linkedTo = strt.getFieldByLabel('LinkedTo').getValue() as string;
-    this.linkedToFlags = strt.getFieldByLabel('LinkedToFlags').getValue() as number;
-    this.linkedToModule = strt.getFieldByLabel('LinkedToModule').getValue() as string;
-    this.tag = strt.getFieldByLabel('Tag').getValue() as string;
-    this.templateResRef = strt.getFieldByLabel('TemplateResRef').getValue() as string;
+    this.rotation.z = (strt.getFieldByLabel('Bearing')?.getValue() ?? this.rotation.z) as number;
+    this.linkedTo = (strt.getFieldByLabel('LinkedTo')?.getValue() ?? this.linkedTo) as string;
+    this.linkedToFlags = (strt.getFieldByLabel('LinkedToFlags')?.getValue() ?? this.linkedToFlags) as number;
+    this.linkedToModule = (strt.getFieldByLabel('LinkedToModule')?.getValue() ?? this.linkedToModule) as string;
+    this.tag = (strt.getFieldByLabel('Tag')?.getValue() ?? this.tag) as string;
+    this.templateResRef = (strt.getFieldByLabel('TemplateResRef')?.getValue() ?? this.templateResRef) as string;
     if(strt.hasField('TransitionDestin')){
       this.transitionDestin = strt.getFieldByLabel('TransitionDestin').getCExoLocString() || new KotOR.CExoLocString(-1);
     }
-    this.position.x = strt.getFieldByLabel('X').getValue() as number;
-    this.position.y = strt.getFieldByLabel('Y').getValue() as number;
-    this.position.z = strt.getFieldByLabel('Z').getValue() as number;
+    this.position.x = (strt.getFieldByLabel('X')?.getValue() ?? this.position.x) as number;
+    this.position.y = (strt.getFieldByLabel('Y')?.getValue() ?? this.position.y) as number;
+    this.position.z = (strt.getFieldByLabel('Z')?.getValue() ?? this.position.z) as number;
   }
 
 }

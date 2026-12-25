@@ -91,12 +91,7 @@ export class ForgeTrigger extends ForgeGameObject {
   onPropertyChange(property: string, newValue: any, oldValue: any){
   }
 
-  loadFromBuffer(buffer: Uint8Array){
-    this.blueprint = new KotOR.GFFObject(buffer);
-    this.loadFromBlueprint();
-  }
-
-  loadFromBlueprint(){
+  protected readBlueprint(){
     if(!this.blueprint) return;
     const root = this.blueprint.RootNode;
     if(!root) return;
@@ -188,12 +183,12 @@ export class ForgeTrigger extends ForgeGameObject {
     }
   }
 
-  exportToBlueprint(): KotOR.GFFObject {
-    this.blueprint = new KotOR.GFFObject();
-    this.blueprint.FileType = 'UTT ';
-    this.blueprint.RootNode.type = -1;
-    const root = this.blueprint.RootNode;
-    if(!root) return this.blueprint;
+  protected buildBlueprint(): KotOR.GFFObject {
+    const blueprint = new KotOR.GFFObject();
+    blueprint.FileType = 'UTT ';
+    blueprint.RootNode.type = -1;
+    const root = blueprint.RootNode;
+    if(!root) return blueprint;
     
     root.addField( new KotOR.GFFField(KotOR.GFFDataType.BYTE, 'AutoRemoveKey', this.autoRemoveKey ? 1 : 0) );
     root.addField( new KotOR.GFFField(KotOR.GFFDataType.CEXOSTRING, 'Comment', this.comment) );
@@ -223,7 +218,7 @@ export class ForgeTrigger extends ForgeGameObject {
     root.addField( new KotOR.GFFField(KotOR.GFFDataType.BYTE, 'TrapType', this.trapType) );
     root.addField( new KotOR.GFFField(KotOR.GFFDataType.INT, 'Type', this.t_type) );
 
-    return this.blueprint;
+    return blueprint;
   }
 
   buildGeometry(){
@@ -419,7 +414,7 @@ export class ForgeTrigger extends ForgeGameObject {
         );
       }
     }
-    this.templateResRef = strt.getFieldByLabel('TemplateResRef').getValue() as string;
+    this.templateResRef = (strt.getFieldByLabel('TemplateResRef')?.getValue() ?? this.templateResRef) as string;
     // The instance's own tag and transition win over the blueprint's.
     if(strt.hasField('Tag')) this.tag = String(strt.getFieldByLabel('Tag').getValue() || '');
     if(strt.hasField('LinkedTo')) this.linkedTo = String(strt.getFieldByLabel('LinkedTo').getValue() || '');
@@ -432,9 +427,9 @@ export class ForgeTrigger extends ForgeGameObject {
     const yo = strt.hasField('YOrientation') ? strt.getFieldByLabel('YOrientation').getValue() as number : 1;
     this.rotation.z = yawFromFacing(xo, yo);
     this.zOrientation = strt.hasField('ZOrientation') ? strt.getFieldByLabel('ZOrientation').getValue() as number : 0;
-    this.position.x = strt.getFieldByLabel('XPosition').getValue() as number;
-    this.position.y = strt.getFieldByLabel('YPosition').getValue() as number;
-    this.position.z = strt.getFieldByLabel('ZPosition').getValue() as number;
+    this.position.x = (strt.getFieldByLabel('XPosition')?.getValue() ?? this.position.x) as number;
+    this.position.y = (strt.getFieldByLabel('YPosition')?.getValue() ?? this.position.y) as number;
+    this.position.z = (strt.getFieldByLabel('ZPosition')?.getValue() ?? this.position.z) as number;
   }
 
 }

@@ -83,12 +83,7 @@ export class ForgeSound extends ForgeGameObject {
     }
   }
 
-  loadFromBuffer(buffer: Uint8Array){
-    this.blueprint = new KotOR.GFFObject(buffer);
-    this.loadFromBlueprint();
-  }
-
-  loadFromBlueprint(){
+  protected readBlueprint(){
     if(!this.blueprint) return;
     const root = this.blueprint.RootNode;
     if(!root) return;
@@ -174,13 +169,13 @@ export class ForgeSound extends ForgeGameObject {
     }
   }
 
-  exportToBlueprint(): KotOR.GFFObject {
+  protected buildBlueprint(): KotOR.GFFObject {
     this.calculatePriority();
-    this.blueprint = new KotOR.GFFObject();
-    this.blueprint.FileType = 'UTS ';
-    this.blueprint.RootNode.type = -1;
-    const root = this.blueprint.RootNode;
-    if(!root) return this.blueprint;
+    const blueprint = new KotOR.GFFObject();
+    blueprint.FileType = 'UTS ';
+    blueprint.RootNode.type = -1;
+    const root = blueprint.RootNode;
+    if(!root) return blueprint;
     
     root.addField( new KotOR.GFFField(KotOR.GFFDataType.BYTE, 'Active', this.active ? 1 : 0) );
     root.addField( new KotOR.GFFField(KotOR.GFFDataType.CEXOSTRING, 'Comment', this.comment) );
@@ -215,7 +210,7 @@ export class ForgeSound extends ForgeGameObject {
     root.addField( new KotOR.GFFField(KotOR.GFFDataType.FLOAT, 'Volume', this.volume) );
     root.addField( new KotOR.GFFField(KotOR.GFFDataType.FLOAT, 'VolumeVrtn', this.volumeVariation) );
 
-    return this.blueprint;
+    return blueprint;
   }
 
   calculatePriority(){
@@ -362,17 +357,17 @@ export class ForgeSound extends ForgeGameObject {
   }
 
   setGITInstance(strt: KotOR.GFFStruct){
-    this.generatedType = strt.getFieldByLabel('GeneratedType').getValue() as number;
-    this.templateResRef = strt.getFieldByLabel('TemplateResRef').getValue() as string;
+    this.generatedType = (strt.getFieldByLabel('GeneratedType')?.getValue() ?? this.generatedType) as number;
+    this.templateResRef = (strt.getFieldByLabel('TemplateResRef')?.getValue() ?? this.templateResRef) as string;
     // GIT uses XPosition*; accept legacy X/Y/Z from older Forge exports
     if(strt.hasField('XPosition')){
-      this.position.x = strt.getFieldByLabel('XPosition').getValue() as number;
-      this.position.y = strt.getFieldByLabel('YPosition').getValue() as number;
-      this.position.z = strt.getFieldByLabel('ZPosition').getValue() as number;
+      this.position.x = (strt.getFieldByLabel('XPosition')?.getValue() ?? this.position.x) as number;
+      this.position.y = (strt.getFieldByLabel('YPosition')?.getValue() ?? this.position.y) as number;
+      this.position.z = (strt.getFieldByLabel('ZPosition')?.getValue() ?? this.position.z) as number;
     } else if(strt.hasField('X')){
-      this.position.x = strt.getFieldByLabel('X').getValue() as number;
-      this.position.y = strt.getFieldByLabel('Y').getValue() as number;
-      this.position.z = strt.getFieldByLabel('Z').getValue() as number;
+      this.position.x = (strt.getFieldByLabel('X')?.getValue() ?? this.position.x) as number;
+      this.position.y = (strt.getFieldByLabel('Y')?.getValue() ?? this.position.y) as number;
+      this.position.z = (strt.getFieldByLabel('Z')?.getValue() ?? this.position.z) as number;
     }
   }
 

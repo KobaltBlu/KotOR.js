@@ -48,6 +48,7 @@ function cloneLink(src: ForgeDLGLink): ForgeDLGLink {
     params2: cloneParams(src.params2),
     isChild: src.isChild,
     comment: src.comment,
+    source: src.source,
   };
 }
 
@@ -91,6 +92,7 @@ function applyDocument(target: ForgeDLG, src: ForgeDLGDocument): void {
   target.startingLinks = src.startingLinks.map(cloneLink);
   target.k2Present = src.k2Present;
   target.idSeq = src.idSeq;
+  target.source = src.source;
   target.rebuildIndex();
 }
 
@@ -118,6 +120,7 @@ export class ForgeDLG implements ForgeDLGDocument {
   startingLinks: ForgeDLGLink[] = [];
   k2Present = false;
   idSeq = 0;
+  source?: ForgeDLGDocument["source"];
 
   private nodeIndex = new Map<string, ForgeDLGNode>();
 
