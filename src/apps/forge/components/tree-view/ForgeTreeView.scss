@@ -177,47 +177,47 @@
     }
 
     // Common file extensions
-    &.file-js .tree-icon { color: #F7DF1E; }
-    &.file-ts .tree-icon { color: #3178C6; }
-    &.file-tsx .tree-icon { color: #61DAFB; }
-    &.file-jsx .tree-icon { color: #61DAFB; }
-    &.file-css .tree-icon { color: #1572B6; }
-    &.file-scss .tree-icon { color: #CF649A; }
-    &.file-html .tree-icon { color: #E34F26; }
-    &.file-json .tree-icon { color: #F7DF1E; }
-    &.file-md .tree-icon { color: #083FA1; }
-    &.file-png .tree-icon { color: #F24E1E; }
-    &.file-jpg .tree-icon { color: #F24E1E; }
-    &.file-gif .tree-icon { color: #F24E1E; }
-    &.file-svg .tree-icon { color: #FFB000; }
+    &.file-js > .tree-node-content .tree-icon { color: #F7DF1E; }
+    &.file-ts > .tree-node-content .tree-icon { color: #3178C6; }
+    &.file-tsx > .tree-node-content .tree-icon { color: #61DAFB; }
+    &.file-jsx > .tree-node-content .tree-icon { color: #61DAFB; }
+    &.file-css > .tree-node-content .tree-icon { color: #1572B6; }
+    &.file-scss > .tree-node-content .tree-icon { color: #CF649A; }
+    &.file-html > .tree-node-content .tree-icon { color: #E34F26; }
+    &.file-json > .tree-node-content .tree-icon { color: #F7DF1E; }
+    &.file-md > .tree-node-content .tree-icon { color: #083FA1; }
+    &.file-png > .tree-node-content .tree-icon { color: #F24E1E; }
+    &.file-jpg > .tree-node-content .tree-icon { color: #F24E1E; }
+    &.file-gif > .tree-node-content .tree-icon { color: #F24E1E; }
+    &.file-svg > .tree-node-content .tree-icon { color: #FFB000; }
 
     // KotOR specific file types
-    &.file-nss .tree-icon { color: #FF6B6B; } // NWScript
-    &.file-ncs .tree-icon { color: #4ECDC4; } // Compiled script
-    &.file-dlg .tree-icon { color: #45B7D1; } // Dialog
-    &.file-utc .tree-icon { color: #96CEB4; } // Creature
-    &.file-utd .tree-icon { color: #FFEAA7; } // Door
-    &.file-ute .tree-icon { color: #DDA0DD; } // Encounter
-    &.file-uti .tree-icon { color: #98D8C8; } // Item
-    &.file-utm .tree-icon { color: #F7DC6F; } // Merchant
-    &.file-utp .tree-icon { color: #BB8FCE; } // Placeable
-    &.file-uts .tree-icon { color: #85C1E9; } // Sound
-    &.file-utt .tree-icon { color: #F8C471; } // Trigger
-    &.file-utw .tree-icon { color: #82E0AA; } // Waypoint
-    &.file-bic .tree-icon { color: #F1948A; } // Character
-    &.file-bik .tree-icon { color: #85C1E9; } // Video
-    &.file-tga .tree-icon { color: #F7DC6F; } // Texture
-    &.file-dds .tree-icon { color: #F7DC6F; } // DirectDraw Surface
-    &.file-tpc .tree-icon { color: #F7DC6F; } // Texture Pack
-    &.file-erf .tree-icon { color: #D5DBDB; } // Encapsulated Resource File
-    &.file-rim .tree-icon { color: #D5DBDB; } // Resource Information Manager
-    &.file-mod .tree-icon { color: #D5DBDB; } // Module
-    &.file-hak .tree-icon { color: #D5DBDB; } // Hak Pak
-    &.file-nwm .tree-icon { color: #D5DBDB; } // Neverwinter Nights Module
-    &.file-ico .tree-icon { color: #F7DC6F; } // Icon
-    &.file-wav .tree-icon { color: #85C1E9; } // Audio
-    &.file-mp3 .tree-icon { color: #85C1E9; } // Audio
-    &.file-ogg .tree-icon { color: #85C1E9; } // Audio
+    &.file-nss > .tree-node-content .tree-icon { color: #FF6B6B; } // NWScript
+    &.file-ncs > .tree-node-content .tree-icon { color: #4ECDC4; } // Compiled script
+    &.file-dlg > .tree-node-content .tree-icon { color: #45B7D1; } // Dialog
+    &.file-utc > .tree-node-content .tree-icon { color: #96CEB4; } // Creature
+    &.file-utd > .tree-node-content .tree-icon { color: #FFEAA7; } // Door
+    &.file-ute > .tree-node-content .tree-icon { color: #DDA0DD; } // Encounter
+    &.file-uti > .tree-node-content .tree-icon { color: #98D8C8; } // Item
+    &.file-utm > .tree-node-content .tree-icon { color: #F7DC6F; } // Merchant
+    &.file-utp > .tree-node-content .tree-icon { color: #BB8FCE; } // Placeable
+    &.file-uts > .tree-node-content .tree-icon { color: #85C1E9; } // Sound
+    &.file-utt > .tree-node-content .tree-icon { color: #F8C471; } // Trigger
+    &.file-utw > .tree-node-content .tree-icon { color: #82E0AA; } // Waypoint
+    &.file-bic > .tree-node-content .tree-icon { color: #F1948A; } // Character
+    &.file-bik > .tree-node-content .tree-icon { color: #85C1E9; } // Video
+    &.file-tga > .tree-node-content .tree-icon { color: #F7DC6F; } // Texture
+    &.file-dds > .tree-node-content .tree-icon { color: #F7DC6F; } // DirectDraw Surface
+    &.file-tpc > .tree-node-content .tree-icon { color: #F7DC6F; } // Texture Pack
+    &.file-erf > .tree-node-content .tree-icon { color: #D5DBDB; } // Encapsulated Resource File
+    &.file-rim > .tree-node-content .tree-icon { color: #D5DBDB; } // Resource Information Manager
+    &.file-mod > .tree-node-content .tree-icon { color: #D5DBDB; } // Module
+    &.file-hak > .tree-node-content .tree-icon { color: #D5DBDB; } // Hak Pak
+    &.file-nwm > .tree-node-content .tree-icon { color: #D5DBDB; } // Neverwinter Nights Module
+    &.file-ico > .tree-node-content .tree-icon { color: #F7DC6F; } // Icon
+    &.file-wav > .tree-node-content .tree-icon { color: #85C1E9; } // Audio
+    &.file-mp3 > .tree-node-content .tree-icon { color: #85C1E9; } // Audio
+    &.file-ogg > .tree-node-content .tree-icon { color: #85C1E9; } // Audio
   }
 
   // Drag and drop states
