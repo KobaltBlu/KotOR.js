@@ -130,6 +130,9 @@ const RESOLVED_GOAL_TTL_S = 1.0;
  */
 const GOAL_LINE_HEIGHT = 0.05;
 
+/** Seconds a mover may stand still behind a wall; planning a long way round takes a while. */
+const WALL_STALL_S = 2;
+
 /**
  * ActionMoveToPoint class.
  *
@@ -218,7 +221,7 @@ export class ActionMoveToPoint extends Action {
 
   /**
    * The path toward a goal behind a wall led no further: the mover has stood
-   * in one spot for {@link DRIVE_STALL_S}. A door still opening on the way is
+   * in one spot for {@link WALL_STALL_S}. A door still opening on the way is
    * worth waiting for.
    */
   private isStuckBehindWall(owner: Creature, behindWall: boolean, delta: number): boolean {
@@ -228,7 +231,7 @@ export class ActionMoveToPoint extends Action {
       return false;
     }
     this.wallStallTime += delta;
-    if(this.wallStallTime < DRIVE_STALL_S) return false;
+    if(this.wallStallTime < WALL_STALL_S) return false;
     if(findOpeningDoorOnLine(owner.area, owner.position, this.target_position)){
       this.wallStallTime = 0;
       return false;
