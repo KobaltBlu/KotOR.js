@@ -416,20 +416,26 @@ export class GpuGUIDrawList {
     if (mask && !texture) return;
     const item = this.item(node.renderOrder ?? 0, node.matrixWorld!.elements[14], seq, texture, mask ? mask.name : null);
     item.pixelated = !!sprite.pixelated;
-    const xs = [sprite.minX, sprite.maxX, sprite.minX, sprite.maxX], ys = [sprite.maxY, sprite.maxY, sprite.minY, sprite.minY];
-    const us = [0, 1, 0, 1], vs = [1, 1, 0, 0];
     const flip = !!texture?.startsWith(GUI_RENDER_TARGET_PREFIX);
     const tileX = sprite.tileX ?? 1, tileY = sprite.tileY ?? 1;
-    for (const v of QUAD_ORDER) {
+    const extra = _spriteExtra;
+    // Corners TL, TR, BL, BR in triangle order; the second triangle's shared two are copies.
+    for (let i = 0; i < 6; i++) {
+      if (i === 3 || i === 5) {
+        this.repeatVertex(item, i === 3 ? 2 : 3);
+        continue;
+      }
+      const corner = QUAD_ORDER[i], right = corner & 1, up = corner < 2 ? 1 : 0;
+      const x = right ? sprite.maxX : sprite.minX, y = up ? sprite.maxY : sprite.minY;
       if (mask) {
         // Mask rows run bottom-up; the GPU texture's v runs top-down.
-        const maskUv = { r: us[v], g: 1 - vs[v], b: 0 };
-        this.vertex(item, xs[v], ys[v], us[v] * tileX, vs[v] * tileY, sprite.color, 1, maskUv, 0, 3, sprite.opacity);
+        extra.r = right; extra.g = 1 - up; extra.b = 0;
+        this.vertex(item, x, y, right * tileX, up * tileY, sprite.color, 1, extra, 0, 3, sprite.opacity);
       } else if (sprite.edgeFade) {
-        const across = { r: us[v], g: vs[v], b: sprite.time ?? 0 };
-        this.vertex(item, xs[v], ys[v], us[v], flip ? 1 - vs[v] : vs[v], sprite.color, 1, across, 0, 4, sprite.opacity);
+        extra.r = right; extra.g = up; extra.b = sprite.time ?? 0;
+        this.vertex(item, x, y, right, flip ? 1 - up : up, sprite.color, 1, extra, 0, 4, sprite.opacity);
       } else {
-        this.vertex(item, xs[v], ys[v], us[v], flip ? 1 - vs[v] : vs[v], sprite.color, sprite.opacity, sprite.color, 0, 0, 1);
+        this.vertex(item, x, y, right, flip ? 1 - up : up, sprite.color, sprite.opacity, sprite.color, 0, 0, 1);
       }
     }
     this.out.push(item);
@@ -527,6 +533,8 @@ export class GpuGUIDrawList {
 }
 
 const QUAD_ORDER = [0, 2, 1, 2, 3, 1] as const;
+/** A sprite vertex's second colour (read during the call only). */
+const _spriteExtra = { r: 0, g: 0, b: 0 };
 
 const byDrawOrder = (a: Item, b: Item): number => a.order - b.order || a.z - b.z || a.seq - b.seq;
 

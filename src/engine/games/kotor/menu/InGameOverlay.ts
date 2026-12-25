@@ -89,6 +89,17 @@ type TargetMenuLayout = {
   actionSlotStride: number;
 };
 
+const PERSONAL_SLOT_PARTS = ['LBL_ACTION', 'BTN_ACTION', 'BTN_ACTIONUP', 'BTN_ACTIONDOWN'];
+
+const numberedNames = new Map<string, string[]>();
+
+/** A control's name with its number (`LBL_CHAR` 1), kept: the HUD asks for the same few dozen every frame. */
+function numbered(prefix: string, index: number): string {
+  let names = numberedNames.get(prefix);
+  if(!names) numberedNames.set(prefix, names = []);
+  return names[index] ??= prefix + index;
+}
+
 /**
  * InGameOverlay class.
  *
@@ -656,25 +667,33 @@ export class InGameOverlay extends GameMenu {
     this.LBL_CMBTMODEMSG?.hide();
   }
 
+  /** Hide the notices over a party member's portrait; those that apply are shown again right after. */
+  hidePartyMemberNotices(nth: number) {
+    this.getControlByName(numbered('LBL_CMBTEFCTRED', nth + 1))?.hide();
+    this.getControlByName(numbered('LBL_CMBTEFCTINC', nth + 1))?.hide();
+    this.getControlByName(numbered('LBL_LVLUPBG', nth + 1))?.hide();
+    this.getControlByName(numbered('LBL_DISABLE', nth + 1))?.hide();
+  }
+
   TogglePartyMember(nth = 0, bVisible = false) {
     if (!bVisible) {
-      this.getControlByName('LBL_CMBTEFCTRED' + (nth + 1))?.hide();
-      this.getControlByName('LBL_CMBTEFCTINC' + (nth + 1))?.hide();
-      this.getControlByName('LBL_LEVELUP' + (nth + 1))?.hide();
-      this.getControlByName('LBL_LVLUPBG' + (nth + 1))?.hide();
-      this.getControlByName('LBL_DEBILATATED' + (nth + 1))?.hide();
-      this.getControlByName('LBL_DISABLE' + (nth + 1))?.hide();
-      this.getControlByName('LBL_CHAR' + (nth + 1))?.hide();
-      this.getControlByName('BTN_CHAR' + (nth + 1))?.hide();
-      this.getControlByName('LBL_BACK' + (nth + 1))?.hide();
-      this.getControlByName('PB_FORCE' + (nth + 1))?.hide();
-      this.getControlByName('PB_VIT' + (nth + 1))?.hide();
+      this.getControlByName(numbered('LBL_CMBTEFCTRED', nth + 1))?.hide();
+      this.getControlByName(numbered('LBL_CMBTEFCTINC', nth + 1))?.hide();
+      this.getControlByName(numbered('LBL_LEVELUP', nth + 1))?.hide();
+      this.getControlByName(numbered('LBL_LVLUPBG', nth + 1))?.hide();
+      this.getControlByName(numbered('LBL_DEBILATATED', nth + 1))?.hide();
+      this.getControlByName(numbered('LBL_DISABLE', nth + 1))?.hide();
+      this.getControlByName(numbered('LBL_CHAR', nth + 1))?.hide();
+      this.getControlByName(numbered('BTN_CHAR', nth + 1))?.hide();
+      this.getControlByName(numbered('LBL_BACK', nth + 1))?.hide();
+      this.getControlByName(numbered('PB_FORCE', nth + 1))?.hide();
+      this.getControlByName(numbered('PB_VIT', nth + 1))?.hide();
     } else {
-      this.getControlByName('LBL_CHAR' + (nth + 1))?.show();
-      this.getControlByName('BTN_CHAR' + (nth + 1))?.show();
-      this.getControlByName('LBL_BACK' + (nth + 1))?.show();
-      this.getControlByName('PB_FORCE' + (nth + 1))?.show();
-      this.getControlByName('PB_VIT' + (nth + 1))?.show();
+      this.getControlByName(numbered('LBL_CHAR', nth + 1))?.show();
+      this.getControlByName(numbered('BTN_CHAR', nth + 1))?.show();
+      this.getControlByName(numbered('LBL_BACK', nth + 1))?.show();
+      this.getControlByName(numbered('PB_FORCE', nth + 1))?.show();
+      this.getControlByName(numbered('PB_VIT', nth + 1))?.show();
       if (!GameState.module.area.miniGame && GameState.PartyManager.party[nth]) {
         switch (nth) {
         case 0:
@@ -734,7 +753,7 @@ export class InGameOverlay extends GameMenu {
   }
 
   UpdateTargetUIIcon(index = 0) {
-    const guiControl = this.getControlByName('LBL_TARGET' + index);
+    const guiControl = this.getControlByName(numbered('LBL_TARGET', index));
     if (!GameState.ActionMenuManager.ActionPanels.targetPanels[index].actions.length) {
       this.clearActionIcon(guiControl);
       return;
@@ -753,7 +772,7 @@ export class InGameOverlay extends GameMenu {
   }
 
   UpdateSelfUIIcon(index = 0) {
-    const guiControl = this.getControlByName('LBL_ACTION' + index);
+    const guiControl = this.getControlByName(numbered('LBL_ACTION', index));
     const action = GameState.ActionMenuManager.ActionPanels.selfPanels[index]?.getSelectedAction();
     if (!action) {
       this.clearActionIcon(guiControl);
@@ -803,10 +822,11 @@ export class InGameOverlay extends GameMenu {
 
   /** Whether the mouse is over personal slot `index` (icon, frame or arrows). */
   isPersonalSlotHovered(index: number): boolean {
-    return ['LBL_ACTION', 'BTN_ACTION', 'BTN_ACTIONUP', 'BTN_ACTIONDOWN'].some((prefix) => {
-      const control = this.getControlByName(prefix + index);
-      return !!control?.hover && control.isVisible?.() !== false;
-    });
+    for(let i = 0; i < PERSONAL_SLOT_PARTS.length; i++){
+      const control = this.getControlByName(numbered(PERSONAL_SLOT_PARTS[i], index));
+      if(!!control?.hover && control.isVisible?.() !== false) return true;
+    }
+    return false;
   }
 
   /**
@@ -993,10 +1013,10 @@ export class InGameOverlay extends GameMenu {
       this.PB_HEALTH?.hide();
       this.LBL_HEALTHBG?.hide();
       for (let i = 0; i < 3; i++) {
-        this.getControlByName('BTN_TARGET' + i)?.hide();
-        this.getControlByName('LBL_TARGET' + i)?.hide();
-        this.getControlByName('BTN_TARGETUP' + i)?.hide();
-        this.getControlByName('BTN_TARGETDOWN' + i)?.hide();
+        this.getControlByName(numbered('BTN_TARGET', i))?.hide();
+        this.getControlByName(numbered('LBL_TARGET', i))?.hide();
+        this.getControlByName(numbered('BTN_TARGETUP', i))?.hide();
+        this.getControlByName(numbered('BTN_TARGETDOWN', i))?.hide();
       }
       this.updateArrow(undefined);
       return;
@@ -1076,10 +1096,10 @@ export class InGameOverlay extends GameMenu {
       const actionTop = nameTop + nameHeight + actionGap;
       for (let i = 0; i < GameState.ActionMenuManager.TARGET_MENU_COUNT; i++) {
         const slotLeft = nameLeft + actionOffsetLeft + stride * i;
-        const btn = this.getControlByName('BTN_TARGET' + i) as GUIButton;
-        const lbl = this.getControlByName('LBL_TARGET' + i) as GUIButton;
-        const up = this.getControlByName('BTN_TARGETUP' + i) as GUIButton;
-        const down = this.getControlByName('BTN_TARGETDOWN' + i) as GUIButton;
+        const btn = this.getControlByName(numbered('BTN_TARGET', i)) as GUIButton;
+        const lbl = this.getControlByName(numbered('LBL_TARGET', i)) as GUIButton;
+        const up = this.getControlByName(numbered('BTN_TARGETUP', i)) as GUIButton;
+        const down = this.getControlByName(numbered('BTN_TARGETDOWN', i)) as GUIButton;
 
         this.placeUserControl(btn, slotLeft, actionTop);
         this.placeUserControl(
@@ -1115,10 +1135,10 @@ export class InGameOverlay extends GameMenu {
       }
     } else {
       for (let i = 0; i < 3; i++) {
-        this.getControlByName('BTN_TARGET' + i)?.hide();
-        this.getControlByName('LBL_TARGET' + i)?.hide();
-        this.getControlByName('BTN_TARGETUP' + i)?.hide();
-        this.getControlByName('BTN_TARGETDOWN' + i)?.hide();
+        this.getControlByName(numbered('BTN_TARGET', i))?.hide();
+        this.getControlByName(numbered('LBL_TARGET', i))?.hide();
+        this.getControlByName(numbered('BTN_TARGETUP', i))?.hide();
+        this.getControlByName(numbered('BTN_TARGETDOWN', i))?.hide();
       }
     }
   }
@@ -1141,15 +1161,15 @@ export class InGameOverlay extends GameMenu {
       this.#personalSlotHovered[i] = hovered;
 
       this.UpdateSelfUIIcon(i);
-      this.getControlByName('BTN_ACTIONUP' + i).recalculate();
-      this.getControlByName('BTN_ACTIONDOWN' + i).recalculate();
+      this.getControlByName(numbered('BTN_ACTIONUP', i)).recalculate();
+      this.getControlByName(numbered('BTN_ACTIONDOWN', i)).recalculate();
 
       if(manager.ActionPanels.selfPanels[i].actions.length <= 1){
-        this.getControlByName('BTN_ACTIONUP' + i)?.hide();
-        this.getControlByName('BTN_ACTIONDOWN' + i)?.hide();
+        this.getControlByName(numbered('BTN_ACTIONUP', i))?.hide();
+        this.getControlByName(numbered('BTN_ACTIONDOWN', i))?.hide();
       }else{
-        this.getControlByName('BTN_ACTIONUP' + i)?.show();
-        this.getControlByName('BTN_ACTIONDOWN' + i)?.show();
+        this.getControlByName(numbered('BTN_ACTIONUP', i))?.show();
+        this.getControlByName(numbered('BTN_ACTIONDOWN', i))?.show();
       }
     }
   }
@@ -1339,9 +1359,19 @@ export class InGameOverlay extends GameMenu {
       this.miniMap.render(delta);
     }
 
-    this.TogglePartyMember(0, false);
-    this.TogglePartyMember(1, false);
-    this.TogglePartyMember(2, false);
+    // Only the empty slots: hiding a member's controls and showing them again is a change every frame.
+    const partySize = GameState.PartyManager.party.length;
+    if(partySize < 1) this.TogglePartyMember(0, false);
+    else this.hidePartyMemberNotices(0);
+    if(partySize < 3) this.TogglePartyMember(1, false);
+    else this.hidePartyMemberNotices(1);
+    if(partySize < 2) this.TogglePartyMember(2, false);
+    else this.hidePartyMemberNotices(2);
+    // Which member each level-up notice speaks for is settled below; without that member it is off.
+    if(partySize < 3){
+      this.LBL_LEVELUP2?.hide();
+      this.LBL_LEVELUP3?.hide();
+    }
 
     for (let i = 0; i < GameState.PartyManager.party.length; i++) {
       let partyMember = GameState.PartyManager.party[i];
@@ -1355,22 +1385,22 @@ export class InGameOverlay extends GameMenu {
         break;
       }
       this.TogglePartyMember(id, true);
-      let pmBG = this.getControlByName('LBL_CHAR' + (id + 1));
+      let pmBG = this.getControlByName(numbered('LBL_CHAR', id + 1));
       const portraitResRef = partyMember.getPortraitResRef();
       if (pmBG.getFillTextureName() != portraitResRef) {
         void pmBG.setFillTextureName(portraitResRef);
       }
-      const vitality = this.getControlByName('PB_VIT' + (id + 1)) as GUIProgressBar;
+      const vitality = this.getControlByName(numbered('PB_VIT', id + 1)) as GUIProgressBar;
       const vitalityFill = partyVitalityFill(partyMember.isPoisoned());
       if (vitalityFill && vitality.getFillTextureName() != vitalityFill) {
         void vitality.setFillTextureName(vitalityFill);
       }
       vitality.setProgress(Math.min(Math.max(partyMember.getHP() / partyMember.getMaxHP(), 0), 1) * 100);
-      (this.getControlByName('PB_FORCE' + (id + 1)) as GUIProgressBar).setProgress(Math.min(Math.max(partyMember.getFP() / partyMember.getMaxFP(), 0), 1) * 100);
+      (this.getControlByName(numbered('PB_FORCE', id + 1)) as GUIProgressBar).setProgress(Math.min(Math.max(partyMember.getFP() / partyMember.getMaxFP(), 0), 1) * 100);
       if (partyMember.isDebilitated()) {
-        this.getControlByName('LBL_DEBILATATED' + (id + 1))?.show();
+        this.getControlByName(numbered('LBL_DEBILATATED', id + 1))?.show();
       } else {
-        this.getControlByName('LBL_DEBILATATED' + (id + 1))?.hide();
+        this.getControlByName(numbered('LBL_DEBILATATED', id + 1))?.hide();
       }
     }
     // ShowActionQueue(GetCombatMode) — client combat mode only

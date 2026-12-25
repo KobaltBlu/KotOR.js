@@ -824,7 +824,8 @@ export class IngameControls {
     const enabled = promptSetting === undefined || promptSetting === null || promptSetting === '' || Number(promptSetting) !== 0;
     const override = Number(GameState.iniConfig?.getProperty?.('Game Options.Controller Glyphs')) || 0;
     const family = resolvePadFamily(this.gamePad.gamePad?.id, override);
-    this.quickMenu.render(this.quickMenuAvailability(), family);
+    if(this.quickMenu.isOpen) this.quickMenu.render(this.quickMenuAvailability(), family);
+    else this.quickMenu.hide();
     // A simulated pad keeps its prompts up while the mouse is in use.
     const padInputActive = this.controllerHidesCursor || !!GamePad.simulatedFamily;
     setPadInputActive(!!this.gamePad.gamePad && padInputActive && !this.touchInputActive);

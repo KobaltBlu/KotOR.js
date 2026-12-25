@@ -73,6 +73,8 @@ export class Node {
   worldVersion = 0;
   private _parentWorldVersion = -1;
   private _parentWorldOf: Node | null = null;
+  /** The world matrix last seen on a node that has it written by hand. */
+  private _handWorld: number[] | null = null;
   /**
    * The position, quaternion and scale the local matrix was last composed
    * from (NaN until the first compose). One array of doubles: every touched
@@ -441,14 +443,53 @@ export class Node {
       || sc._x !== c[7] || sc._y !== c[8] || sc._z !== c[9]) this.updateMatrix();
   }
 
+  /**
+   * True when updateMatrix, and a world update after it, would change nothing:
+   * the local matrix is already that of position, quaternion and scale, and
+   * the world matrix was composed from it and the parent's as they are. (A
+   * `matrix` written by hand is not noticed.)
+   */
+  isTransformCurrent(): boolean {
+    if (this.pivot !== null) return false;
+    const c = this._composed;
+    if (this.transformTouched) {
+      const p = this.position, q = this.quaternion, sc = this.scale;
+      if (p._x !== c[0] || p._y !== c[1] || p._z !== c[2]
+        || q._x !== c[3] || q._y !== c[4] || q._z !== c[5] || q._w !== c[6]
+        || sc._x !== c[7] || sc._y !== c[8] || sc._z !== c[9]) return false;
+      this.transformTouched = false;
+    }
+    return !this.worldStale(false);
+  }
+
   /** Whether matrixWorld is stale: flagged, forced, or its parent moved since it was composed. */
   private worldStale(force: boolean | undefined): boolean {
     if (this._matrixWorldNeedsUpdate || force) return true;
     const parent = this.parent;
     if (parent !== this._parentWorldOf) return true;
     if (parent === null) return false;
-    // A parent whose world is written by hand gives no version to follow.
-    return parent.matrixWorldAutoUpdate !== true || parent.worldVersion !== this._parentWorldVersion;
+    return parent.followedWorldVersion() !== this._parentWorldVersion;
+  }
+
+  /**
+   * The version the nodes under this one follow. A world matrix written by
+   * hand (matrixWorldAutoUpdate off) says nothing when it changes, so it is
+   * compared with what it was: such a node is most often a scene root nobody
+   * moves, and without this everything under it was recomposed at each update.
+   */
+  private followedWorldVersion(): number {
+    if (this.matrixWorldAutoUpdate === true) return this.worldVersion;
+    const now = this.matrixWorld.elements, seen = this._handWorld;
+    if (seen === null) {
+      this._handWorld = Array.from(now);
+      return ++this.worldVersion;
+    }
+    for (let i = 0; i < 16; i++) {
+      if (now[i] === seen[i]) continue;
+      for (let j = i; j < 16; j++) seen[j] = now[j];
+      return ++this.worldVersion;
+    }
+    return this.worldVersion;
   }
 
   private composeWorld(): void {
@@ -459,7 +500,7 @@ export class Node {
       this.worldVersion++;
     }
     this._parentWorldOf = this.parent;
-    this._parentWorldVersion = this.parent ? this.parent.worldVersion : -1;
+    this._parentWorldVersion = this.parent ? this.parent.followedWorldVersion() : -1;
     this._matrixWorldNeedsUpdate = false;
   }
 

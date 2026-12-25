@@ -86,6 +86,9 @@ const box = { min: [0, 0], max: [0, 0] }
  */
 export const GUI_CONTROL_RENDER_ORDER = 5;
 
+/** The mouse (getCenteredUIMouseInt) while one menu's controls are tested against it. */
+let _pickMouse: { x: number; y: number } | null = null;
+const _boundsWorld = new Vector3();
 const _panelBoxWorld = new Vector3();
 
 export class GUIControl {
@@ -1162,7 +1165,9 @@ export class GUIControl {
     const borderFlags = this.border.pulsing | 0;
     const highlightFlags = this.highlight.pulsing | 0;
     const textFlags = this.text.pulsing | 0;
-    const hovered = this.chrome?.material?.uniforms?.hovered?.value > 0.5;
+    // Next to no control pulses.
+    const pulses = (borderFlags | highlightFlags | textFlags) !== 0 || this._pulsing || this.runtimePulseEdge || this.runtimePulseFill;
+    const hovered = pulses && this.chrome?.material?.uniforms?.hovered?.value > 0.5;
     const swap = this.swapBorderAndHighlightOnHover;
     const useHighlightPulse = hovered && swap;
     const pulseEdge =
@@ -1412,6 +1417,14 @@ export class GUIControl {
   }
 
   clearFillTexture(){
+    // An empty action slot is cleared every frame.
+    const u = this.chrome?.material?.uniforms;
+    if(this.border.fill.texture === '' && this.highlight.fill.texture === ''
+      && this.borderFillEnabled === false && this.highlightFillEnabled === false
+      && (!u || (u.fillMap?.value === null && u.highlightFillMap?.value === null && u.hasFillMap?.value === 0 && u.hasHighlightFillMap?.value === 0))){
+      this.syncChromeEnableFlags();
+      return;
+    }
     this.border.fill.texture = '';
     this.highlight.fill.texture = '';
     if(this.chrome?.material){
@@ -1645,7 +1658,7 @@ export class GUIControl {
       return hitCheckMouseLocal(this.extent, vx, vy);
     }
     if (this.anchor && this.anchor !== Anchor.None) {
-      const ui = this.getCenteredUIMouseInt();
+      const ui = _pickMouse ?? this.getCenteredUIMouseInt();
       return hitCheckMouseWorldBox(
         ui.x,
         ui.y,
@@ -1764,7 +1777,6 @@ export class GUIControl {
         this.anchorOffset.y = truncDiv(vpH, 2) - top - truncDiv(h, 2);
       } break;
       default:
-        this.anchorOffset = new Vector2(centered.x, centered.y);
       break;
     }
 
@@ -1776,16 +1788,20 @@ export class GUIControl {
     commitGuiTransform(this.widget);
 
     this.updateBounds();
+    this.boundsUpdated = true;
   }
 
   /**
    * Clear hover on this control and descendants (occluded sibling subtrees).
    */
   clearHoverTree(){
-    // While the pad drives focus, the cursor position must not unlight it.
-    const padFocusHeld = !!GameState.controls?.controllerHidesCursor && this.menu?.selectedControl === this;
-    if(!padFocusHeld){
-      this.menu?.setWidgetHoverActive(this, false);
+    // With nothing lit in the menu there is nothing to unlight.
+    if(this.menu?.activeControls?.length !== 0){
+      // While the pad drives focus, the cursor position must not unlight it.
+      const padFocusHeld = !!GameState.controls?.controllerHidesCursor && this.menu?.selectedControl === this;
+      if(!padFocusHeld){
+        this.menu?.setWidgetHoverActive(this, false);
+      }
     }
     for(let i = 0; i < this.children.length; i++){
       this.children[i].clearHoverTree();
@@ -1810,13 +1826,8 @@ export class GUIControl {
       localY = local.y;
     }
 
-    const childHit: boolean[] = new Array(this.children.length);
-    const childSelectable: boolean[] = new Array(this.children.length);
-    for(let i = 0; i < this.children.length; i++){
-      childHit[i] = this.children[i].hitCheckMouse(localX, localY);
-      childSelectable[i] = this.children[i].receivesGuiMouseHover();
-    }
-    const topmost = selectTopmostHitChildIndex(childHit, childSelectable);
+    // One reading of the mouse for all of them: only this loop runs meanwhile.
+    const topmost = this.findTopmostHitChild(localX, localY);
 
     let controls: GUIControl[] = [];
     for(let i = 0; i < this.children.length; i++){
@@ -1836,12 +1847,31 @@ export class GUIControl {
     return controls;
   }
 
+  /** The child under the mouse that hover goes to (see selectTopmostHitChildIndex), or -1. */
+  private findTopmostHitChild(localX: number, localY: number): number {
+    const children = this.children, count = children.length;
+    if(!count) return -1;
+    const childHit: boolean[] = new Array(count);
+    const childSelectable: boolean[] = new Array(count);
+    _pickMouse = this.getCenteredUIMouseInt();
+    try{
+      for(let i = 0; i < count; i++){
+        const child = children[i];
+        // Whether it can be hovered only matters where the mouse is on it.
+        childSelectable[i] = (childHit[i] = child.hitCheckMouse(localX, localY)) && child.receivesGuiMouseHover();
+      }
+    }finally{
+      _pickMouse = null;
+    }
+    return selectTopmostHitChildIndex(childHit, childSelectable);
+  }
+
   updateBounds(){
-    let worldPosition: Vector3 = new Vector3;
+    const worldPosition = _boundsWorld;
     const w = asExtentInt(this.extent.width);
     const h = asExtentInt(this.extent.height);
     if(this.list){
-      worldPosition.copy(this.parent.widget.position.clone());
+      worldPosition.copy(this.parent.widget.position);
       // RTT content is drawn on list.targetMesh, which may be shifted for the scrollbar
       const rtt = (this.list as any).targetMesh as GUINode | undefined;
       const ox = asExtentInt(rtt?.position?.x ?? 0);
@@ -1878,9 +1908,13 @@ export class GUIControl {
     }
   }
 
+  /** calculatePosition brought the bounds up to date itself. */
+  private boundsUpdated = false;
+
   recalculate(){
+    this.boundsUpdated = false;
     this.calculatePosition();
-    this.updateBounds();
+    if(!this.boundsUpdated) this.updateBounds();
     for(let i = 0; i < this.children.length; i++){
       this.children[i].recalculate();
     }

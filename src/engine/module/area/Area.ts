@@ -3,6 +3,7 @@ import { getDefaultRuntimeContext } from "@engine/runtime/context";
 import { GameEngineType } from "@core/enums/engine/GameEngineType";
 import { WindManager } from "@engine/managers/WindManager";
 import { GFFObject } from "@core/resource/GFFObject";
+import type { WallSightLine } from "@engine/pathfinding/visualLos";
 import type { OdysseyFace3 } from "@engine/render/odyssey/OdysseyFace3";
 import { AreaMap } from "@engine/module/area/AreaMap";
 import { AreaWeather } from "@engine/module/area/AreaWeather";
@@ -231,6 +232,8 @@ export class Area extends GameObject {
   _areaHeartbeatElapsedMs: number = 0;
   _areaHeartbeatInitialized: boolean = false;
   frameLosCache: Map<string, boolean> = new Map();
+  /** Sight lines the rooms' walls were asked about (hasVisualLos): rooms never move, so these last. */
+  wallLosMemo: Map<string, WallSightLine> = new Map();
   /** Frame-local memo for getWalkCandidatesForBox (cleared each AIScheduler tick).
    * Raw faces (all overlapping) + optional edges; filters applied on copy-out. */
   frameWalkCandidateCache: Map<number, WalkCandidates> = new Map();

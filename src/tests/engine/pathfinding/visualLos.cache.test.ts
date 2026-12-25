@@ -1,5 +1,6 @@
 import { Box3, Raycaster, Vector3 } from "@math";
 import { hasVisualLos } from "@engine/pathfinding/visualLos";
+import * as staticWalkBlockers from "@engine/pathfinding/staticWalkBlockers";
 
 jest.mock("@engine/runtime/GameState", () => ({
   GameState: {
@@ -61,6 +62,37 @@ describe("hasVisualLos spatial filtering and memo", () => {
     expect(hasVisualLos(area([far]), from, to)).toBe(true);
     expect(far.collisionManager.walkmesh.getFacesInBox).not.toHaveBeenCalled();
     expect(hasVisualLos(area([far, near]), from, to)).toBe(false);
+  });
+
+  it("asks the walls once about ends that stay put, and doors every time", () => {
+    const wall = { blocksLineOfSight: true };
+    let hits: any[] = [];
+    const raycast = jest.fn((..._args: any[]): any[] => hits);
+    const room = { collisionManager: { walkmesh: { aabbNodes: [{}], faces: [wall], getFacesInBox: jest.fn(() => [wall]), raycast } } };
+    const area = { doors: [], placeables: [], frameLosCache: new Map<string, boolean>(), wallLosMemo: new Map(), rooms: [room] } as any;
+    const ask = (x: number, options = {}) => {
+      area.frameLosCache.clear();
+      return hasVisualLos(area, new Vector3(0, 0, 0), new Vector3(x, 0, 0), options);
+    };
+    hits = [{ distance: 1, face: wall }];
+    expect([ask(2), ask(2), ask(2)]).toEqual([false, false, false]);
+    expect(raycast).toHaveBeenCalledTimes(1);
+    // The same to the millimetre is not the same place.
+    expect(ask(2.0001)).toBe(false);
+    expect(raycast).toHaveBeenCalledTimes(2);
+    // Where it was blocked is worked out.
+    const hitPoint = new Vector3();
+    expect(ask(2, { hitPoint })).toBe(false);
+    expect(hitPoint.x).toBeCloseTo(1);
+
+    hits = [];
+    expect([ask(3), ask(3)]).toEqual([true, true]);
+    const clearCalls = raycast.mock.calls.length;
+    const blockers = jest.spyOn(staticWalkBlockers, "isStaticWalkClearDetailed").mockReturnValue({ clear: false } as any);
+    expect(ask(3)).toBe(false);
+    blockers.mockRestore();
+    expect(ask(3)).toBe(true);
+    expect(raycast).toHaveBeenCalledTimes(clearCalls);
   });
 
   it("does not reuse memoized results after the frame cache is cleared", () => {

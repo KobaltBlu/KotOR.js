@@ -882,8 +882,7 @@ export class CursorManager {
 		const mouseX = Mouse.positionViewport.x;
 		const mouseY = Mouse.positionViewport.y;
 		const screen = { x: 0, y: 0 };
-		let bestSticky: GameObject | undefined;
-		let bestStickyDist = Infinity;
+		const near: GameObject[] = [], nearDist: number[] = [];
 
 		for(let i = 0; i < objCount; i++){
 			const obj = objects[i];
@@ -894,19 +893,26 @@ export class CursorManager {
 				continue;
 			}
 			const distSq = CursorManager.screenDistanceSq(mouseX, mouseY, screen.x, screen.y);
-			if(distSq > threshSq || distSq >= bestStickyDist){
+			if(distSq > threshSq){
 				continue;
 			}
-			// Last: the sight line is the dearest test.
-			if(!GameState.GameObjectManager.canSeeObject(player, obj)){
-				continue;
-			}
-			bestStickyDist = distSq;
-			bestSticky = obj;
+			near.push(obj);
+			nearDist.push(distSq);
 		}
 
 		CursorManager.raycaster.far = farCache;
-		return bestSticky;
+		// The nearest one in sight. The sight line is the dearest test, so it is
+		// asked from the nearest out (the earlier of two as near) and stops there.
+		for(let left = near.length; left > 0; left--){
+			let next = -1;
+			for(let i = 0; i < near.length; i++){
+				if(nearDist[i] < (next < 0 ? Infinity : nearDist[next])) next = i;
+			}
+			if(next < 0) break;
+			if(GameState.GameObjectManager.canSeeObject(player, near[next])) return near[next];
+			nearDist[next] = Infinity;
+		}
+		return undefined;
 	}
 
 }

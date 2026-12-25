@@ -25,6 +25,12 @@ const _hitPoint = new Vector3();
 const _losBox = new Box3();
 const _losFaceScratch: any[] = [];
 
+/** A sight line's exact ends, and whether the rooms' walls block it. */
+export interface WallSightLine { ax: number; ay: number; az: number; bx: number; by: number; bz: number; blocked: boolean }
+
+/** Enough for everyone standing about; moving ends leave lines nobody asks for again. */
+const WALL_MEMO_LIMIT = 512;
+
 /**
  * True if eye-height visual LOS / hasVisualLos from→to succeeds.
  */
@@ -62,6 +68,14 @@ export function hasVisualLos(
     return result;
   };
 
+  // Two that stand still ask the same of the walls every frame. Behind one, nothing else matters.
+  const walls = canMemoize ? area.wallLosMemo : undefined;
+  const wallKey = walls ? mm(a.x) + '|' + mm(a.y) + '|' + mm(a.z) + '|' + mm(b.x) + '|' + mm(b.y) + '|' + mm(b.z) : '';
+  const asked = walls?.get(wallKey);
+  const wallsKnown = asked !== undefined && asked.ax === a.x && asked.ay === a.y && asked.az === a.z
+    && asked.bx === b.x && asked.by === b.y && asked.bz === b.z;
+  if(wallsKnown && asked.blocked) return finish(false);
+
   const ignoreIds: number[] = [];
   if(options.ignoreSource?.id != null) ignoreIds.push(options.ignoreSource.id);
   if(options.ignoreObject?.id != null) ignoreIds.push(options.ignoreObject.id);
@@ -85,6 +99,7 @@ export function hasVisualLos(
     }
     return finish(false);
   }
+  if(wallsKnown) return finish(true);
 
   _dir.copy(b).sub(a).normalize();
   GameState.raycaster.ray.origin.copy(a);
@@ -126,6 +141,10 @@ export function hasVisualLos(
     }
   }
 
+  if(walls){
+    if(walls.size >= WALL_MEMO_LIMIT) walls.clear();
+    walls.set(wallKey, { ax: a.x, ay: a.y, az: a.z, bx: b.x, by: b.y, bz: b.z, blocked });
+  }
   if(blocked){
     if(options.hitPoint) options.hitPoint.copy(_hitPoint);
     return finish(false);

@@ -65,6 +65,36 @@ describe("guiMatrix", () => {
     expect(child.matrixWorld.elements[12]).toBe(15);
   });
 
+  it("queues nothing for a control laid out where it already is", () => {
+    const scene = new GUIGroup();
+    const panel = new GUIGroup();
+    const control = new GUIGroup();
+    scene.matrixWorldAutoUpdate = false;
+    panel.add(control);
+    scene.add(panel);
+    freezeGuiTree(scene);
+    control.position.set(3, 4, 0);
+    commitGuiTransform(control);
+    markGuiWorldDirty(panel);
+    flushGuiMatrices();
+
+    control.position.set(3, 4, 0);
+    commitGuiTransform(control);
+    expect(getGuiMatrixDirtyCount()).toBe(0);
+
+    control.position.x = 5;
+    commitGuiTransform(control);
+    expect(getGuiMatrixDirtyCount()).toBe(1);
+    flushGuiMatrices();
+    expect(control.matrixWorld.elements[12]).toBe(5);
+
+    // Its panel moved: the control goes along.
+    panel.position.x = 10;
+    commitGuiTransform(panel);
+    flushGuiMatrices();
+    expect(control.matrixWorld.elements[12]).toBe(15);
+  });
+
   it("audit warns on uncommitted transform writes", () => {
     const root = new GUIGroup();
     freezeGuiObject(root);

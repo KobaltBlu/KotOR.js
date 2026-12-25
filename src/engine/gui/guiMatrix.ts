@@ -63,9 +63,13 @@ export function markGuiWorldDirty(obj: GUINode): void {
 /**
  * Recompute local matrix from position/quaternion/scale and queue a world flush.
  * Call after any write to position, scale, or rotation on a frozen GUI node.
+ * Layout runs every frame for controls that rarely move: those do nothing here.
  */
 export function commitGuiTransform(obj: GUINode): void {
   if (!obj) {
+    return;
+  }
+  if (obj.matrixAutoUpdate === false && obj.isTransformCurrent()) {
     return;
   }
   obj.updateMatrix();

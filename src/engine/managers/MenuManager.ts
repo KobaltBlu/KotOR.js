@@ -312,8 +312,8 @@ export class MenuManager {
       activeModals[i].update(delta);
     }
 
-    if(GameState.scene_gui.children.indexOf(GameState.scene_cursor_holder) != GameState.scene_gui.children.length){
-      GameState.scene_cursor_holder.remove(GameState.scene_gui);
+    // The cursor is drawn over everything: keep it last.
+    if(GameState.scene_gui.children[GameState.scene_gui.children.length - 1] !== GameState.scene_cursor_holder){
       GameState.scene_gui.add(GameState.scene_cursor_holder);
     }
 
