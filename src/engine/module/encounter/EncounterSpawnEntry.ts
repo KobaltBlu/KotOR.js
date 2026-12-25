@@ -15,8 +15,6 @@ export class EncounterSpawnEntry {
 
   spawnResref = '';
   spawnCR = 0;
-  /** Precomputed pool cost. */
-  poolPoints = 0;
 
   save(){
     let struct = new GFFStruct();
