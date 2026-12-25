@@ -158,6 +158,9 @@ export class ActionMoveToPoint extends Action {
    * Throttles escapeWalkmeshJam so blocked creatures do not replot every tick.
    */
   jamRepathCooldown = 0;
+  /** A wall stood between the mover and the goal at some point of this move. */
+  private cameRoundWall = false;
+
   /** The target ends the move once in its use range (not a waypoint). */
   private useRangeTarget = false;
 
@@ -207,7 +210,11 @@ export class ActionMoveToPoint extends Action {
   private isGoalBehindWall(owner: Creature): boolean {
     const range = this.getParameter<number>(6) || 0;
     if(owner.position.distanceToSquared(this.target_position) >= range * range) return false;
-    return !hasVisualLos(owner.area, owner.position, this.target_position, { eyeHeight: GOAL_LINE_HEIGHT });
+    return !this.hasClearLineToGoal(owner, owner.position);
+  }
+
+  private hasClearLineToGoal(owner: Creature, from: Vector3): boolean {
+    return hasVisualLos(owner.area, from, this.target_position, { eyeHeight: GOAL_LINE_HEIGHT });
   }
 
   update(delta: number = 0): ActionStatus {
@@ -249,6 +256,7 @@ export class ActionMoveToPoint extends Action {
     );
 
     const behindWall = this.isGoalBehindWall(this.owner);
+    if(behindWall) this.cameRoundWall = true;
     const range = behindWall ? 0.1 : (this.getParameter<number>(6) || 0.1);
     const moveFlags = this.getParameter<number>(5) || 0;
     const run = moveFlags & 0x01 ? true : false;
@@ -424,7 +432,11 @@ export class ActionMoveToPoint extends Action {
 
       // The path can stop short of the goal. Behind a wall, its end is as
       // close as the mover gets, and the move is over.
-      if(behindWall && this.computedPath && !this.computedPath.points.length){
+      if(
+        behindWall &&
+        this.computedPath && !this.computedPath.points.length &&
+        this.pathFindInfo?.lastCode === WalkPathCode.Ready
+      ){
         this.stopMoving(this.owner);
         this.setComputedPath(undefined);
         return ActionStatus.COMPLETE;
@@ -1031,7 +1043,13 @@ export class ActionMoveToPoint extends Action {
     setCreatureLocoState(owner, CreatureLocoState.Paused);
     // PreferWalkable path ends can leave feet on a walk face inside the
     // wall buffer — recover so WASD can leave the stand.
-    if(recoverStand) ensureSafeStandingPosition(owner);
+    if(!recoverStand) return;
+    if(this.cameRoundWall){
+      // Do not step back behind the wall.
+      ensureSafeStandingPosition(owner, (point) => this.hasClearLineToGoal(owner, point));
+    }else{
+      ensureSafeStandingPosition(owner);
+    }
   }
 
   shouldRepathToMovingTarget(distanceToLive: number): boolean {

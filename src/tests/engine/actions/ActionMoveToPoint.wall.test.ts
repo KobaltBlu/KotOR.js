@@ -29,7 +29,11 @@ jest.mock("@engine/runtime/GameState", () => ({
 
 jest.mock("@engine/pathfinding/walkPath", () => ({
   WalkPathCode: { Ready: 0, Incomplete: 1, Fail: 3 },
-  buildWalkPath: (...args: unknown[]) => mockPlotPath(...args),
+  buildWalkPath: (...args: any[]) => {
+    const result = mockPlotPath(...args) as { code: number };
+    args[2].lastCode = result.code;
+    return result;
+  },
 }));
 
 jest.mock("@engine/pathfinding/creatureWalk", () => ({
