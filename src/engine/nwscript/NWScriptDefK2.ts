@@ -1,4 +1,4 @@
-import { isRemotelyPlayed, openRemoteScreen, RemoteScreen, remoteUserOf } from "@engine/multiplayer/multiplayerRole";
+import { isRemotelyPlayed, openRemoteScreen, partySeenBy, RemoteScreen, remoteUserOf } from "@engine/multiplayer/multiplayerRole";
 import { ScriptHook } from "@core/enums";
 import { ActionParameterType } from "@core/enums/actions/ActionParameterType";
 import { ActionType } from "@core/enums/actions/ActionType";
@@ -6940,7 +6940,7 @@ NWScriptDefK2.Actions = {
     type: NWScriptDataType.OBJECT,
     args: [],
     action: function(this: NWScriptInstance, args: []){
-      return GameState.PartyManager.party[0];
+      return partySeenBy(this)[0];
     }	
   },
   846: {

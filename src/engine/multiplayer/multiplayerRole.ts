@@ -1,3 +1,4 @@
+import { ScriptHook } from "@core/enums/module/ScriptHook";
 import type { CombatAttackData } from "@engine/combat/CombatAttackData";
 import type { SpellCastInstance } from "@engine/combat/SpellCastInstance";
 import type { DLGNode } from "@engine/dialog/DLGNode";
@@ -142,6 +143,20 @@ export function remoteUserOf(caller: unknown): Creature | undefined {
   if(role !== 'host') return undefined;
   const user = (caller as { lastUsedBy?: Creature } | undefined)?.lastUsedBy ?? GameState.CutsceneManager.listener;
   return isRemotelyPlayed(user) ? user as Creature : undefined;
+}
+
+/** Scripts that answer someone using their door or container. */
+const USE_HOOKS = new Set<string>([ScriptHook.DoorOnFailToOpen, ScriptHook.DoorOnOpen, ScriptHook.DoorOnClick, ScriptHook.PlaceableOnUsed]);
+
+/**
+ * The party with its leader first, as a script sees it. Some doors open only
+ * for the right leader, so to them a guest leads when their character does the using.
+ */
+export function partySeenBy(script: { scriptKey?: string; caller?: unknown }): Creature[] {
+  const { party } = GameState.PartyManager;
+  const user = USE_HOOKS.has(script.scriptKey ?? '') ? (script.caller as { lastUsedBy?: Creature } | undefined)?.lastUsedBy : undefined;
+  if(role !== 'host' || !user || !isRemotelyPlayed(user) || !party.includes(user)) return party;
+  return [user, ...party.filter((member) => member !== user)];
 }
 
 /** The host's own camera may be elsewhere; the rooms around a guest are live too. */

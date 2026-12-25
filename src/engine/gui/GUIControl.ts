@@ -1429,7 +1429,14 @@ export class GUIControl {
     if(bUpdateHighlight) this.highlight.fill.texture = name;
     this._beginTextureLoad();
     return new Promise<OdysseyTexture | void>((resolve) => {
-      TextureLoader.enQueue(this.border.fill.texture, this.chrome.material, TextureType.TEXTURE, (texture: OdysseyTexture) => {
+      TextureLoader.enQueue(name, this.chrome.material, TextureType.TEXTURE, (texture: OdysseyTexture) => {
+        if(this.border.fill.texture !== name){
+          // Another one was asked for meanwhile and may have come first; show that one.
+          this._endTextureLoad();
+          resolve(texture);
+          this.restoreFillTexture();
+          return;
+        }
         this.setFillTexture(texture);
         if(bUpdateHighlight) this.setHighlightFillTexture(texture);
         if(opts?.transparent !== undefined){
@@ -1439,6 +1446,19 @@ export class GUIControl {
         resolve(texture);
       }, undefined, 'fillMap');
     });
+  }
+
+  /** Puts the wanted texture back after a late one took its place. */
+  private restoreFillTexture(): void {
+    const name = this.border.fill.texture;
+    if(!name){
+      this.clearFillTexture();
+      return;
+    }
+    TextureLoader.enQueue(name, this.chrome.material, TextureType.TEXTURE, (texture: OdysseyTexture) => {
+      if(this.border.fill.texture === name) this.setFillTexture(texture);
+      else this.restoreFillTexture();
+    }, undefined, 'fillMap');
   }
 
   setMaterialTexture(material: IUniformMaterial, texture: OdysseyTexture|null){

@@ -1,4 +1,4 @@
-import { isRemotelyPlayed, openRemoteScreen, RemoteScreen, remoteUserOf } from "@engine/multiplayer/multiplayerRole";
+import { isRemotelyPlayed, openRemoteScreen, partySeenBy, RemoteScreen, remoteUserOf } from "@engine/multiplayer/multiplayerRole";
 import { Box3, MathUtils, Vector2, Vector3 } from "@math";
 import { GpuOdysseyModel } from "@engine/render/gpu/GpuOdysseyModel";
 import EngineLocation from "@engine/runtime/EngineLocation";
@@ -8491,7 +8491,7 @@ NWScriptDefK1.Actions = {
     type: NWScriptDataType.OBJECT,
     args: [NWScriptDataType.INTEGER],
     action: function(this: NWScriptInstance, args: [number]){
-      return GameState.PartyManager.party[args[0]];
+      return partySeenBy(this)[args[0]];
     }
   },
   578:{
