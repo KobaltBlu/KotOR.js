@@ -108,10 +108,8 @@ function parseSettingsJson(bytes: Uint8Array): ProjectSettings | undefined {
     if (!raw || typeof raw !== "object") {
       return undefined;
     }
+    // Projects made by earlier versions can have no name.
     const name = String(raw.name || "").trim();
-    if (!name) {
-      return undefined;
-    }
     const type =
       Number(raw.type) === ProjectType.MODULE || String(raw.type).toUpperCase() === "MODULE"
         ? ProjectType.MODULE
@@ -192,7 +190,7 @@ export function inspectProjectZip(buffer: Uint8Array): InspectProjectZipResult {
 
   const settings = parseSettingsJson(unpacked[found.key]);
   if (!settings) {
-    return { ok: false, reason: "Forge settings.json is invalid or missing a project name." };
+    return { ok: false, reason: "The archive's .forge/settings.json can't be read." };
   }
 
   const prefix = found.prefix;

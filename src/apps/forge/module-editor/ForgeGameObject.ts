@@ -153,21 +153,26 @@ export class ForgeGameObject extends EventListenerModel {
     if(!this.templateResRef || this.templateResType === KotOR.ResourceTypes.NA){
       return undefined;
     }
-    const ext = String(KotOR.ResourceTypes.getKeyByValue?.(this.templateResType) || "").toLowerCase();
-    if(ext && ProjectFileSystem.hasRoot()){
-      const fromProject = await ForgeGameObject.readProjectTemplate(this.templateResRef, ext);
-      if(fromProject?.byteLength){
-        return fromProject;
-      }
-    }
     try{
-      return await KotOR.ResourceLoader.loadResource(this.templateResType, this.templateResRef);
+      return await ForgeGameObject.loadTemplate(this.templateResRef, this.templateResType as unknown as number);
     }catch{
       return undefined;
     }
   }
 
-  private static async readProjectTemplate(resRef: string, ext: string): Promise<Uint8Array | undefined> {
+  /** Read a blueprint: the project's own copy when it has one, else the game's. */
+  static async loadTemplate(resRef: string, resType: number): Promise<Uint8Array> {
+    const ext = String(KotOR.ResourceTypes.getKeyByValue?.(resType) || "").toLowerCase();
+    if(ext && ProjectFileSystem.hasRoot()){
+      const fromProject = await ForgeGameObject.readProjectTemplate(resRef, ext);
+      if(fromProject?.byteLength){
+        return fromProject;
+      }
+    }
+    return KotOR.ResourceLoader.loadResource(resType, resRef);
+  }
+
+  private static async readProjectTemplate(resRef: string, ext: string, rescan = true): Promise<Uint8Array | undefined> {
     const key = `${resRef}.${ext}`.toLowerCase();
     let path = ForgeGameObject.projectTemplatePathCache.get(key);
     if(!path){
@@ -191,7 +196,9 @@ export class ForgeGameObject extends EventListenerModel {
     try{
       return await ProjectFileSystem.readFile(path);
     }catch{
-      return undefined;
+      // The file was moved or deleted since it was found.
+      ForgeGameObject.projectTemplatePathCache.delete(key);
+      return rescan ? ForgeGameObject.readProjectTemplate(resRef, ext, false) : undefined;
     }
   }
 

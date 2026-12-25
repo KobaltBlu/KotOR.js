@@ -45,7 +45,7 @@ export class TabProjectExplorerState extends TabState {
 
   static async GenerateResourceList( state: TabProjectExplorerState ){
 
-    ForgeState.loaderShow();
+    ForgeState.loaderShow('Listing the project files...');
     await TabProjectExplorerState.LoadFiles();
 
     state.reload();

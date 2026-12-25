@@ -141,7 +141,7 @@ export class Project {
       return false;
     }
     try{
-      ForgeState.loaderShow();
+      ForgeState.loaderShow('Opening the project...');
       if(recentProject.virtual){
         let handle = isProjectDirectoryHandle(recentProject.handle) ? recentProject.handle : undefined;
         if(!handle && recentProject.name){
@@ -374,7 +374,7 @@ export class Project {
     }
 
     //
-    this.module_ifo = await ProjectFileSystem.openEditorFile('module.ifo');
+    this.module_ifo = await ProjectFileSystem.openEditorFile('module.ifo', { trackRecent: false });
     if(!this.module_ifo){ return false; }
 
     //load the ifo file
@@ -394,10 +394,10 @@ export class Project {
     const area_name = area_struct.getFieldByLabel('Area_Name')?.getValue();
     if(!area_name){ return false; }
 
-    this.module_are = await ProjectFileSystem.openEditorFile(`${area_name}.are`);
+    this.module_are = await ProjectFileSystem.openEditorFile(`${area_name}.are`, { trackRecent: false });
     const are_response = await this.module_are.readFile();
 
-    this.module_git = await ProjectFileSystem.openEditorFile(`${area_name}.git`);
+    this.module_git = await ProjectFileSystem.openEditorFile(`${area_name}.git`, { trackRecent: false });
     const git_response = await this.module_git.readFile();
 
     return true;
@@ -632,7 +632,7 @@ export class Project {
     if(!ProjectFileSystem.hasRoot()){
       return false;
     }
-    ForgeState.loaderShow();
+    ForgeState.loaderShow('Exporting the module...');
     try{
       const result = await this.buildModuleExportBuffer();
       if(result.cancelled){
@@ -683,7 +683,7 @@ export class Project {
       return false;
     }
 
-    ForgeState.loaderShow();
+    ForgeState.loaderShow('Exporting the module...');
     try{
       const result = await this.buildModuleExportBuffer();
       if(result.cancelled){
@@ -740,7 +740,7 @@ export class Project {
     if(!ProjectFileSystem.hasRoot()){
       return false;
     }
-    ForgeState.loaderShow();
+    ForgeState.loaderShow('Exporting the project...');
     try{
       const files = await ProjectFileSystem.readdir("", { recursive: true });
       const result = await packProjectZip({

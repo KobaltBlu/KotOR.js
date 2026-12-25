@@ -89,7 +89,7 @@ export const ModalImportProjectZip = (props: BaseModalProps) => {
       setZipName(picked.name);
       setZipBuffer(picked.buffer);
       setPreview(next);
-      setProjectName(next.settings.name);
+      setProjectName(next.settings.name || picked.name.replace(/\.zip$/i, ""));
       setProjectGame(resolveProjectGame(next.settings.game));
     } catch (e) {
       console.error(e);
@@ -197,7 +197,7 @@ export const ModalImportProjectZip = (props: BaseModalProps) => {
 
         {preview?.ok && preview.settings && (
           <p className="text-muted" style={{ marginTop: 8 }}>
-            Archive: <strong>{preview.settings.name}</strong> ({fileCount} files)
+            Archive: <strong>{preview.settings.name || "Unnamed project"}</strong> ({fileCount} files)
           </p>
         )}
 

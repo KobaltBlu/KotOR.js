@@ -1,5 +1,7 @@
 .forge-titlebar {
   position: relative;
+  // Its open menus cover whatever is below, sticky headings and toolbars included.
+  z-index: var(--forge-z-dropdown);
   display: flex;
   align-items: stretch;
   height: var(--forge-titlebar-height);

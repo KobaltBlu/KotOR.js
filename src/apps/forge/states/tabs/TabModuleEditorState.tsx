@@ -3163,6 +3163,7 @@ export class TabModuleEditorState extends TabState {
       return false;
     }
     this.module = module;
+    this.editorFileUpdated();
     this.module.setContext(this.ui3DRenderer);
     await this.module.load();
     this.rebuildAreaHighlights();

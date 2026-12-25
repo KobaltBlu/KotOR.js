@@ -1,10 +1,12 @@
 import * as KotOR from "@apps/forge/KotOR";
 import { emptyForgeModel, loadForgeModel } from "@apps/forge/helpers/forgeModels";
 import { ForgeGameObject } from "@apps/forge/module-editor/ForgeGameObject";
+import { itemModelName } from "@apps/forge/module-editor/itemModel";
 import { facingFromYaw, yawFromFacing } from "@apps/forge/helpers/gitFacing";
 
 interface EngineItem {
   baseItem: KotOR.SWBaseItem | undefined;
+  baseItemId: number;
   modelVariation: number;
   textureVariation: number;
   bodyVariation: string;
@@ -211,12 +213,12 @@ export class ForgeCreature extends ForgeGameObject {
     }
     if(property === 'slotLeftHand'){
       if(newValue !== oldValue){
-        this.loadEquipment(KotOR.ModuleCreatureArmorSlot.LEFTHAND);
+        this.loadEquipment(KotOR.ModuleCreatureArmorSlot.LEFTHAND).then(() => this.loadWeapons());
       }
     }
     if(property === 'slotRightHand'){
       if(newValue !== oldValue){
-        this.loadEquipment(KotOR.ModuleCreatureArmorSlot.RIGHTHAND);
+        this.loadEquipment(KotOR.ModuleCreatureArmorSlot.RIGHTHAND).then(() => this.loadWeapons());
       }
     }
     if(property === 'slotBelt'){
@@ -370,7 +372,7 @@ export class ForgeCreature extends ForgeGameObject {
       }
 
       itemTemplate = new KotOR.GFFObject(
-        await KotOR.ResourceLoader.loadResource(utiResId, equippedRes)
+        await ForgeGameObject.loadTemplate(equippedRes, utiResId)
       );
 
       const root = itemTemplate.RootNode;
@@ -389,6 +391,7 @@ export class ForgeCreature extends ForgeGameObject {
       }
       this.templateSlots[slotKey] = {
         baseItem: baseItem,
+        baseItemId: baseItemId,
         modelVariation: modelVariation,
         textureVariation: textureVariation,
         bodyVariation: baseItem?.bodyVar || (bodyVariation > 0 ? String.fromCharCode(bodyVariation + 64) : ''),
@@ -399,16 +402,57 @@ export class ForgeCreature extends ForgeGameObject {
   }
 
   modelLoading: boolean = false;
+  /** Something changed while the model was loading. */
+  private modelOutdated = false;
   async loadModel () {
+    this.modelOutdated = true;
     if(this.modelLoading) return;
     this.modelLoading = true;
-    try{
-      await this.loadBody();
-      await this.loadHead();
-    }catch(e){
-      console.error(e);
+    while(this.modelOutdated){
+      this.modelOutdated = false;
+      try{
+        await this.loadBody();
+        await this.loadHead();
+        await this.loadWeapons();
+      }catch(e){
+        console.error(e);
+      }
     }
     this.modelLoading = false;
+  }
+
+  private weapons: KotOR.GpuOdysseyModel[] = [];
+  private weaponsToken = 0;
+
+  /** Put the equipped weapons in the creature's hands. */
+  private async loadWeapons(){
+    const token = ++this.weaponsToken;
+    const body = this.model;
+    const items = KotOR.TwoDAManager.datatables.get('baseitems');
+    const loaded = await Promise.all(([
+      ['rhand', this.templateSlots.rightHandItem],
+      ['lhand', this.templateSlots.leftHandItem],
+    ] as const).map(async ([hook, item]) => {
+      const name = item && itemModelName(items?.getRowByIndex(item.baseItemId), item.modelVariation);
+      const model = name ? await loadForgeModel(this.context, name, { castShadow: true, receiveShadow: true }) : null;
+      return { hook, model };
+    }));
+    const outdated = token !== this.weaponsToken || body !== this.model;
+    if(!outdated){
+      for(const weapon of this.weapons){
+        weapon.mountedOn?.detachFromHook(weapon);
+        try{ weapon.dispose(); }catch(e){}
+      }
+      this.weapons = [];
+    }
+    for(const { hook, model } of loaded){
+      if(!model) continue;
+      if(!outdated && body.attachToHook(hook, model)){
+        this.weapons.push(model);
+      }else{
+        try{ model.dispose(); }catch(e){}
+      }
+    }
   }
 
   async loadBody(): Promise<KotOR.GpuOdysseyModel> {

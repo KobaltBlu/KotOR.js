@@ -2,6 +2,7 @@ import { ForgeGameObject } from "@apps/forge/module-editor/ForgeGameObject";
 import { facingFromYaw, yawFromFacing } from "@apps/forge/helpers/gitFacing";
 import * as KotOR from "@apps/forge/KotOR";
 import { emptyForgeModel, loadForgeModel } from "@apps/forge/helpers/forgeModels";
+import { itemModelName } from "@apps/forge/module-editor/itemModel";
 import { Matrix4 } from "@math";
 
 const ITEM_HELPER_LOCAL = new Matrix4().makeTranslation(0, 0, 0.175);
@@ -198,16 +199,6 @@ export class ForgeItem extends ForgeGameObject {
     return this.kBaseItem = twodaObject.getRowByIndex(this.baseItem);
   }
 
-  stringCleaner(str: string = ''){
-    return str.replace(/\0[\s\S]*$/g,'').trim().toLowerCase();
-  }
-
-  nthStringConverter(name = '', nth = 1){
-    let value = nth.toString();
-    name = name.substr(0, name.length - value.length);
-    return name + value;
-  }
-
   async loadModel(){
     if(this.model){
       this.model.removeFromParent();
@@ -219,21 +210,13 @@ export class ForgeItem extends ForgeGameObject {
       return this.model;
     }
 
-    const itemclass = this.stringCleaner(this.kBaseItem?.itemclass);
-    let defaultModel = this.stringCleaner(this.kBaseItem?.defaultmodel);
-
-    if(defaultModel != 'i_null'){
-      defaultModel = this.nthStringConverter(defaultModel, this.modelVariation);
-      if(!parseInt(defaultModel.substr(-3))){
-        defaultModel = itemclass+'_'+(('000'+this.modelVariation).substr(-3));
-      }
-    }
+    const modelName = itemModelName(this.kBaseItem, this.modelVariation);
 
     let model: KotOR.GpuOdysseyModel | null = null;
     try{
       this.modelLoading = true;
       this.processEventListener('onModelChange', [this]);
-      model = await loadForgeModel(this.context, defaultModel, { lighting: true });
+      if(modelName) model = await loadForgeModel(this.context, modelName, { lighting: true });
     }catch(e){
       console.error(e);
     }

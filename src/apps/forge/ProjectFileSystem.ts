@@ -50,19 +50,19 @@ export class ProjectFileSystem {
     this.directoryCache.clear();
   }
 
-  static initializeProjectExplorer() {
-    return new Promise<void>( (resolve, reject) => {
-      TabProjectExplorerState.GenerateResourceList( ForgeState.projectExplorerTab ).then( (resourceList) => {
-        ForgeState.loaderHide();
-        resolve();
-      });
-    });
+  /** List the project's files and bring them to the front of the sidebar. */
+  static async initializeProjectExplorer(): Promise<void> {
+    await TabProjectExplorerState.GenerateResourceList(ForgeState.projectExplorerTab);
+    ForgeState.projectExplorerTab.show();
+    ForgeState.loaderHide();
   }
 
-  static async openEditorFile(resource: string): Promise<EditorFile> {
+  /** `trackRecent: false` for files Forge reads itself, which nobody opened. */
+  static async openEditorFile(resource: string, options: { trackRecent?: boolean } = {}): Promise<EditorFile> {
     return new EditorFile({
       path: EditorFile.referenceURIForProjectRelative(resource),
       useProjectFileSystem: true,
+      trackRecent: options.trackRecent,
     });
   }
 
@@ -211,8 +211,7 @@ export class ProjectFileSystem {
         }
         fs.stat(path.join(this.rootDirectoryPath, dirOrFilePath), (err, stats) => {
           if(err){
-            console.log(dirOrFilePath);
-            console.error(err);
+            if(err.code !== 'ENOENT') console.error(dirOrFilePath, err);
             resolve(false);
             return;
           }
@@ -325,7 +324,7 @@ export class ProjectFileSystem {
           }
         }
         if(!found){
-          throw new Error(`Failed to resolve file path directory handle: Filepath: ${filepath} | Current Directory: ${dirs[i]} | Index: ${i}`);
+          throw Object.assign(new Error(`Failed to resolve file path directory handle: Filepath: ${filepath} | Current Directory: ${dirs[i]} | Index: ${i}`), { name: 'NotFoundError' });
         }
       }
       this.directoryCache.set(cacheKey, currentDirHandle);
@@ -355,7 +354,7 @@ export class ProjectFileSystem {
           }
         }
         if(!found){
-          throw new Error(`Failed to resolve file path directory handle: Filepath: ${filepath} | Current Directory: ${dirs[i]} | Index: ${i}`);
+          throw Object.assign(new Error(`Failed to resolve file path directory handle: Filepath: ${filepath} | Current Directory: ${dirs[i]} | Index: ${i}`), { name: 'NotFoundError' });
         }
       }
       this.directoryCache.set(cacheKey, currentDirHandle);

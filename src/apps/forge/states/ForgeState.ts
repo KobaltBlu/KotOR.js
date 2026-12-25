@@ -294,7 +294,8 @@ export class ForgeState {
   /**
    * Shows the loading screen
    */
-  static loaderShow(): void {
+  static loaderShow(message = 'Loading...'): void {
+    ForgeState.loaderMessage(message);
     ForgeState.processEventListener('on-loader-show', []);
   }
 

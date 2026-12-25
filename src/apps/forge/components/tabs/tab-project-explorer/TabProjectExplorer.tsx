@@ -631,7 +631,7 @@ export const TabProjectExplorer = function (props: BaseTabProps) {
   const runBulkCompileAllNss = async () => {
     if (bulkRunning) return;
     setBulkRunning(true);
-    ForgeState.loaderShow();
+    ForgeState.loaderShow('Compiling scripts...');
     try {
       const outcome = await compileAllNssInProject();
       const modal = new ModalBulkNSSCompileResultsState(outcome);

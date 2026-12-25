@@ -26,6 +26,7 @@ export interface DLGAddNodePickerProps {
 export function DLGAddNodePicker(props: DLGAddNodePickerProps) {
   const [query, setQuery] = useState("");
   const kindLabel = props.kind === "entry" ? "entry" : "reply";
+  const pluralLabel = props.kind === "entry" ? "entries" : "replies";
 
   useEffect(() => {
     if (props.show) {
@@ -65,13 +66,13 @@ export function DLGAddNodePicker(props: DLGAddNodePickerProps) {
         <div className="dlg-rail__label">Or link an existing {kindLabel}</div>
         <ForgeInput
           type="search"
-          placeholder={`Search ${kindLabel}s…`}
+          placeholder={`Search ${pluralLabel}…`}
           value={query}
           onChange={(e) => setQuery(e.target.value)}
         />
         <div className="dlg-add-picker__list">
           {filtered.length === 0 ? (
-            <div className="dlg-add-picker__empty">No matching {kindLabel}s.</div>
+            <div className="dlg-add-picker__empty">No matching {pluralLabel}.</div>
           ) : (
             filtered.map((node) => {
               const linked = !!props.linkedIds?.has(node.id);

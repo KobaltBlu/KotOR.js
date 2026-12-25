@@ -1168,7 +1168,7 @@ export function registerForgeCommands(): void {
     keywords: ["build", "batch"],
     when: hasProject,
     run: async () => {
-      ForgeState.loaderShow();
+      ForgeState.loaderShow('Compiling scripts...');
       try {
         const outcome = await compileAllNssInProject();
         const modal = new ModalBulkNSSCompileResultsState(outcome);
