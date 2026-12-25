@@ -4,6 +4,7 @@ import { tickHeldMovement } from "@engine/controls/heldMovement";
 import { EngineMode } from "@engine/enums/engine/EngineMode";
 import { EngineState } from "@engine/enums/engine/EngineState";
 import type { Module } from "@engine/module/Module";
+import type { AreaRoom } from "@engine/module/area/AreaRoom";
 import type { Creature } from "@engine/module/creature/Creature";
 import { commitMovement, resolvePlayerControlStep } from "@engine/movement";
 import { setMultiplayerRole, setRemoteCreatures } from "@engine/multiplayer/multiplayerRole";
@@ -52,10 +53,12 @@ export class HostGame {
   #dialog = new DialogWatcher();
   #orders = new GuestOrders(this.#serials, {
     creatureOf: (playerId) => this.creatureOf(playerId),
-    resend: (playerId) => this.#seats.get(playerId)?.shared?.forget(),
+    resend: (playerId, withItems) => this.#seats.get(playerId)?.shared?.forget('', withItems),
     share: (guest, kind, data) => this.session.sendEvent(guest, kind, data),
     known: (playerId) => this.#seats.get(playerId)?.shared?.items ?? new Map(),
   });
+  /** Rooms guests' characters are in or can see. */
+  #watched = new Set<AreaRoom>();
   #taking = false;
   #waiting = new Set<number>();
   #paused = false;
@@ -83,6 +86,7 @@ export class HostGame {
         const guest = this.#playerOf(creature);
         if(guest) this.#orders.openContainer(guest, container);
       },
+      watches: (room) => this.#watched.has(room),
       bark: (entry, screenX, screenY) => {
         const { dialog } = GameState.CutsceneManager;
         if(!dialog?.resref) return;
@@ -212,6 +216,11 @@ export class HostGame {
     const playing = this.session.playing();
     if(!playing.length) return;
     this.#capture.capture(module.area, GameState.PartyManager.party);
+    this.#watched.clear();
+    for(const guest of playing){
+      const room = this.creatureOf(guest.id)?.room;
+      if(room) for(const seen of [room, ...room.linkedRoomsArray]) this.#watched.add(seen);
+    }
     const topics = this.#topics();
     for(const guest of playing){
       const view = this.#seats.get(guest.id)?.view;

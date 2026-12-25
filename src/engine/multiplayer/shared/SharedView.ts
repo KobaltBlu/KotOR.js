@@ -34,8 +34,9 @@ export class SharedView {
     }
   }
 
-  /** Sends these again even if nothing changed on the host. */
-  forget(prefix = ''): void {
+  /** Sends these again even if nothing changed on the host; `withItems` when the guest has lost some. */
+  forget(prefix = '', withItems = false): void {
+    if(withItems) this.items.clear();
     for(const key of [...this.#marks.keys()]) if(key.startsWith(prefix)) this.#marks.delete(key);
   }
 }

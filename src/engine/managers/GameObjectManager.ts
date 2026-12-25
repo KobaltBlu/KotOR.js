@@ -119,6 +119,12 @@ export class GameObjectManager {
   static tagLookup: TagLookupNode[] = [];
   /** Start above mgo_index range (0..0xfe) so module ids never collide with SWMG object ids. */
   static COUNT: number = FIRST_GAME_OBJECT_ID;
+  /** Where numbering starts in a new area. A multiplayer guest starts above every number its host hands out. */
+  static firstId: number = FIRST_GAME_OBJECT_ID;
+
+  static resetFirstId(): void {
+    this.firstId = FIRST_GAME_OBJECT_ID;
+  }
   static PLAYER_ID = GameObjectConstant.PLAYER_ID;
 
   static GetObjectById(id: GameObject|number = -1){
@@ -677,7 +683,7 @@ export class GameObjectManager {
   }
 
   static Reset(){
-    this.COUNT = FIRST_GAME_OBJECT_ID;
+    this.COUNT = this.firstId;
     this.PLAYER_ID = GameObjectConstant.PLAYER_ID;
     this.ObjectList.clear();
     this.tagLookup.length = 0;

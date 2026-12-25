@@ -12,6 +12,8 @@ const HOST_SAVE = 'mp-host-save';
 const GUEST_WORK = 'mp-guest-work';
 const GUEST_SAVES = 'mp-guest-saves';
 const GUEST_SAVE = 'snapshot';
+/** Numbers left for what the host makes after the snapshot; the guest's own objects go above. */
+const HOST_ID_ROOM = 0x1000000;
 
 async function copyWorkingFiles(from: string, to: string): Promise<void> {
   for(const file of await GameFileSystem.readdir(from)){
@@ -57,6 +59,7 @@ export async function loadSnapshot(packed: Uint8Array): Promise<void> {
   GameFileSystem.unmountMemoryFolder(GUEST_SAVES);
   GameFileSystem.mountMemoryFolder(GUEST_SAVES);
   GameFileSystem.mountMemoryFolder(GUEST_WORK);
+  GameState.GameObjectManager.firstId = HOST_ID_ROOM;
   const dir = path.join(GUEST_SAVES, GUEST_SAVE);
   for(const [name, data] of files) await GameFileSystem.writeFile(path.join(dir, name), data);
   CurrentGame.gameinprogress_dir = GUEST_WORK;
@@ -68,6 +71,7 @@ export async function loadSnapshot(packed: Uint8Array): Promise<void> {
 
 /** Puts a guest's folders back to the ones their own games use. */
 export function dropSnapshotFolders(): void {
+  GameState.GameObjectManager.resetFirstId();
   if(CurrentGame.gameinprogress_dir === GUEST_WORK) CurrentGame.gameinprogress_dir = 'gameinprogress';
   GameFileSystem.unmountMemoryFolder(GUEST_SAVES);
   GameFileSystem.unmountMemoryFolder(GUEST_WORK);

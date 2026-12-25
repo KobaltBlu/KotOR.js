@@ -33,6 +33,9 @@ export class SharedReceiver {
   /** Gear changes take a while (models load), so they run one after another. */
   #work: Promise<void> = Promise.resolve();
   #dressing = 0;
+  #ended = false;
+  /** Something was named that isn't here; the host is asked for everything again. */
+  #missing = false;
 
   constructor(private collector: OrderCollector){
     for(const item of GameState.InventoryManager.inventory) this.#items.set(item.id, item);
@@ -46,6 +49,12 @@ export class SharedReceiver {
     for(const creature of GameState.PartyManager.party){
       if(creature) this.#gear.set(creature.id, this.#worn(creature));
     }
+  }
+
+  /** The area is going away; its numbers will soon mean other things. */
+  end(): void {
+    this.#ended = true;
+    this.dialog.stop();
   }
 
   apply(kind: number, data: Uint8Array): void {
@@ -91,6 +100,7 @@ export class SharedReceiver {
       }
       this.#items.set(id, item);
     }
+    if(!item) this.#missing = true;
     item?.setStackSize(stack);
     return item;
   }
@@ -110,9 +120,10 @@ export class SharedReceiver {
     if(GameState.PartyManager.party.some((c) => c?.id === id)) this.#gear.set(id, known);
     this.#dressing++;
     this.#work = this.#work.then(async () => {
-      const creature = object(id) as Creature | undefined;
-      if(!creature) return;
+      const creature = this.#ended ? undefined : object(id) as Creature | undefined;
+      if(!creature?.equipment) return;
       for(const slot of GEAR_SLOTS){
+        if(this.#ended || creature.destroyed) return;
         const number = ModuleCreatureArmorSlot[slot];
         const item = wanted.get(number);
         if(gearIn(creature, slot) === item) continue;
@@ -125,7 +136,7 @@ export class SharedReceiver {
         await creature.equipItem(number, item);
       }
     }).catch((e) => console.error('Multiplayer: could not change equipment', e)).then(() => {
-      if(--this.#dressing === 0) this.#restock();
+      if(--this.#dressing === 0 && !this.#ended) this.#restock();
     });
   }
 
@@ -169,7 +180,10 @@ export class SharedReceiver {
         if(wornId !== undefined) orders.push(makeOrder(OrderKind.Equip, { value: slot, item: this.#hostId(creature, slot, wornId) }));
       }
     }
-    if(strayed) orders.push(makeOrder(OrderKind.Resync));
+    if(this.#missing){
+      this.#missing = false;
+      orders.push(makeOrder(OrderKind.Resync, { value: 1 }));
+    }else if(strayed) orders.push(makeOrder(OrderKind.Resync));
     return orders;
   }
 

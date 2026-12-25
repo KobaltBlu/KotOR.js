@@ -68,7 +68,8 @@ export class GuestGame {
       while(this.#loading && !this.session.connection.closed){
         const { id, data } = this.#loading;
         this.#loading = undefined;
-        this.#shared?.dialog.stop();
+        this.#shared?.end();
+        this.#shared = undefined;
         this.#applier = new WorldApplier();
         this.#collector = new OrderCollector();
         this.#askedStealth = undefined;
@@ -166,6 +167,8 @@ export class GuestGame {
   }
 
   #end(): void {
+    this.#shared?.end();
+    this.#shared = undefined;
     setMultiplayerRole('single');
     dropSnapshotFolders();
   }

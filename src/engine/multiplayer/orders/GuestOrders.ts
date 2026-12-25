@@ -19,7 +19,7 @@ const CONTAINER_REACH = 8;
 interface Desk {
   creatureOf(playerId: number): Creature | undefined;
   /** Sends the party's things to this player again. */
-  resend(playerId: number): void;
+  resend(playerId: number, withItems: boolean): void;
   share(guest: Guest, kind: SharedEvent, data: Uint8Array): void;
   /** Items this player already has. */
   known(playerId: number): Map<number, string>;
@@ -52,7 +52,7 @@ export class GuestOrders {
 
   #run(guest: Guest, order: Order): void {
     switch(order.kind){
-      case OrderKind.Resync: this.desk.resend(guest.id); return;
+      case OrderKind.Resync: this.desk.resend(guest.id, order.value === 1); return;
       case OrderKind.ChooseReply:
       case OrderKind.SkipLine:
       case OrderKind.AbortTalk: this.#talk(guest, order); return;

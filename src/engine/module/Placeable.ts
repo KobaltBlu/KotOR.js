@@ -1,4 +1,4 @@
-import { isMultiplayerGuest, isRemotelyPlayed, openRemoteContainer } from "@engine/multiplayer/multiplayerRole";
+import { isMultiplayerGuest, isMultiplayerHost, isRemotelyPlayed, openRemoteContainer } from "@engine/multiplayer/multiplayerRole";
 import type { AreaRoom } from "@engine/module/area/AreaRoom";
 import { GpuOdysseyModel } from "@engine/render/gpu/GpuOdysseyModel";
 import { AudioEmitter } from "@engine/audio/AudioEmitter";
@@ -362,6 +362,11 @@ export class Placeable extends GameObject {
     this.actionQueue.process(delta);
   }
 
+  private isTransitioningAnimState(): boolean {
+    const { currentAnimState } = this.animStateInfo;
+    return currentAnimState === ModulePlaceableAnimState.OPEN_CLOSE || currentAnimState === ModulePlaceableAnimState.CLOSE_OPEN;
+  }
+
   update(delta = 0){
     // Destroyed earlier this tick, or by a deferred DestroyObject in super.update.
     if(this.destroyed) return;
@@ -384,6 +389,9 @@ export class Placeable extends GameObject {
       // their container transform is frozen.
       if(this.model.visible){
         this.model.update(delta);
+      }else if(isMultiplayerHost() && this.isTransitioningAnimState()){
+        // A guest may be opening it out of the host's sight; what follows waits for the clip.
+        this.model.animationManager.update(delta);
       }
 
       this.audioEmitter.setPosition(this.position.x, this.position.y, this.position.z);
@@ -407,11 +415,6 @@ export class Placeable extends GameObject {
 
     if(!(this.model instanceof GpuOdysseyModel))
       return;
-
-    const transitioning = this.animStateInfo.currentAnimState === ModulePlaceableAnimState.OPEN_CLOSE
-      || this.animStateInfo.currentAnimState === ModulePlaceableAnimState.CLOSE_OPEN;
-    if(transitioning){
-    }
 
     let currentAnimation = this.model.getAnimationName();
     if(!this.animStateInfo.currentAnimState) this.setAnimationState(ModulePlaceableAnimState.DEFAULT);

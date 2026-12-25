@@ -1,4 +1,5 @@
 import type { DLGNode } from "@engine/dialog/DLGNode";
+import type { AreaRoom } from "@engine/module/area/AreaRoom";
 import type { Creature } from "@engine/module/creature/Creature";
 import type { GameObject } from "@engine/module/game-object/GameObject";
 import type { Order } from "@engine/multiplayer/orders/Order";
@@ -13,6 +14,8 @@ export interface MultiplayerHooks {
   order?(order: Order): void;
   /** Host: a guest's character opened this container. */
   container?(creature: Creature, container: GameObject): void;
+  /** Host: a guest's character is in or can see this room. */
+  watches?(room: AreaRoom): boolean;
   /** Host: a line was spoken over someone's head. */
   bark?(entry: DLGNode, screenX: number, screenY: number): void;
 }
@@ -57,6 +60,11 @@ export function sendOrder(order: Order): void {
 
 export function openRemoteContainer(creature: Creature, container: GameObject): void {
   hooks.container?.(creature, container);
+}
+
+/** The host's own camera may be elsewhere; the rooms around a guest are live too. */
+export function isRoomWatchedRemotely(room: AreaRoom): boolean {
+  return hooks.watches?.(room) ?? false;
 }
 
 export function shareBark(entry: DLGNode, screenX: number, screenY: number): void {

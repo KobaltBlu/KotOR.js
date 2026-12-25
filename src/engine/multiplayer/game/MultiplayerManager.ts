@@ -55,8 +55,8 @@ export class MultiplayerManager {
     return guest;
   }
 
-  static async joinWindow(room: string, name: string, events: GuestEvents = {}): Promise<GuestGame> {
-    return MultiplayerManager.join(await WindowTransport.connect(room), name, events);
+  static async joinWindow(room: string, name: string, events: GuestEvents = {}, rejoinToken = ''): Promise<GuestGame> {
+    return MultiplayerManager.join(await WindowTransport.connect(room), name, events, rejoinToken);
   }
 
   static #clear(): void {

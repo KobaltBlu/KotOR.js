@@ -1,3 +1,4 @@
+import { isRoomWatchedRemotely } from "@engine/multiplayer/multiplayerRole";
 import { Vector3 } from "@math";
 import { AutoPauseState } from '@engine/enums/engine/AutoPauseState';
 import { GameEffectType } from '@core/enums/effects/GameEffectType';
@@ -66,7 +67,7 @@ export class CreaturePerceptionService {
       return true;
 
     if(this.host.room){
-      if(!this.host.room.model?.userData?.visActive){
+      if(!this.host.room.model?.userData?.visActive && !isRoomWatchedRemotely(this.host.room)){
         return;
       }
     }
