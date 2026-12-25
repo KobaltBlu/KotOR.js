@@ -1,3 +1,5 @@
+import * as path from "path";
+import { GameFileSystem } from "@core/filesystem/GameFileSystem";
 import { ConversationState } from "@core/enums/dialog/ConversationState";
 import { ModuleCreatureAnimState } from "@core/enums/module/ModuleCreatureAnimState";
 import { resolvePlayerDriveLimits } from "@engine/controls/playerCamRelativeControl";
@@ -12,12 +14,16 @@ import { commitMovement, resolvePlayerControlStep } from "@engine/movement";
 import { carriedBy, mainBag, setBagOwners } from "@engine/multiplayer/bags/guestBags";
 import type { Bag } from "@engine/multiplayer/bags/guestBags";
 import { setMultiplayerRole, setRemoteCreatures } from "@engine/multiplayer/multiplayerRole";
-import { benchAll, benchHero, bringToLeader, enterHero, heroFor, isPresent } from "@engine/multiplayer/hero/guestHeroes";
+import { benchAll, benchHero, bringToLeader, campaignId, enterHero, heroFor, isPresent, placeOf } from "@engine/multiplayer/hero/guestHeroes";
 import type { GuestHero } from "@engine/multiplayer/hero/guestHeroes";
-import { isGuestHero } from "@engine/multiplayer/hero/storyParty";
+import { isGuestHero, storyParty } from "@engine/multiplayer/hero/storyParty";
 import { HOST_PLAYER_ID, HostSession } from "@engine/multiplayer/session/HostSession";
 import type { GameIdentity, Guest, HostEvents } from "@engine/multiplayer/session/HostSession";
 import { GuestOrders } from "@engine/multiplayer/orders/GuestOrders";
+import { makeGuestSave } from "@engine/multiplayer/guestSaves/guestSave";
+import type { SaveFiles } from "@engine/multiplayer/guestSaves/guestSave";
+import { packSave } from "@engine/multiplayer/guestSaves/packSave";
+import { OrderRefused } from "@engine/multiplayer/orders/OrderRefused";
 import { AwayReason, encodeShared, SharedEvent } from "@engine/multiplayer/shared/sharedEvents";
 import { ConversationSeat, listNames, TalkMove } from "@engine/multiplayer/shared/ConversationSeat";
 import { conversationTable } from "@engine/multiplayer/shared/conversationTable";
@@ -27,16 +33,22 @@ import { commonTopics, queueTopic, stockTopic } from "@engine/multiplayer/shared
 import type { SharedTopic } from "@engine/multiplayer/shared/SharedView";
 import { VisualSender } from "@engine/multiplayer/shared/VisualSender";
 import { SharedView } from "@engine/multiplayer/shared/SharedView";
-import { takeSnapshot } from "@engine/multiplayer/snapshot/gameSnapshot";
+import { saveInMemory, takeSnapshot } from "@engine/multiplayer/snapshot/gameSnapshot";
 import type { ReplicaKind } from "@engine/multiplayer/world/ObjectState";
 import { RemoteWalk } from "@engine/multiplayer/world/RemoteWalk";
 import { WorldCapture } from "@engine/multiplayer/world/WorldCapture";
 import { NEAR_INTERVAL, WorldView } from "@engine/multiplayer/world/WorldView";
 import { GameState } from "@engine/runtime/GameState";
+import { SaveGame } from "@engine/save/SaveGame";
 import { Vector3 } from "@math";
 
 /** Stands for the player's own character, who has no companion number. */
 const PLAYER_CHARACTER = -1;
+const AUTOSAVE_SLOT = 1;
+/** Seconds without a scene after arriving. */
+const AUTOSAVE_DELAY = 3;
+/** What a guest's copies of the host's quick and automatic saves are called, as those have no name. */
+const SLOT_TITLES = ['Multiplayer quicksave', 'Multiplayer autosave'];
 /** Seconds before trying again when the game could not be packed up for guests. */
 const SNAPSHOT_RETRY = 5;
 /** Seconds; a slower frame than this doesn't use up the others' time to pick a reply. */
@@ -82,11 +94,15 @@ export class HostGame {
     share: (guest, kind, data) => this.session.sendEvent(guest, kind, data),
     known: (playerId) => this.#seats.get(playerId)?.shared?.items ?? new Map(),
     bagOf: (playerId) => this.#seats.get(playerId)?.hero?.bag,
+    askToSave: (guest) => this.#askToSave(guest),
     talk: (playerId, move, reply) => this.#conversation.move(playerId, move, reply),
   });
   /** Rooms guests' characters are in or can see. */
   #watched = new Set<AreaRoom>();
   #taking = false;
+  /** The host's game was saved on the way here, and guests have no such save yet. */
+  #owesAutosave = false;
+  #quietSince = 0;
   #nextSnapshot = 0;
   #waiting = new Set<number>();
   #paused = false;
@@ -135,6 +151,11 @@ export class HostGame {
       },
       talk: (move, reply) => this.#talk(move, reply),
       conversation: () => this.session.playing().length ? this.#seat.look() : undefined,
+      saved: async (dir, slot, name, isLeaving) => {
+        // The game itself reads a save made on the way only from its own slot, so guests get an ordinary one on arrival.
+        if(isLeaving) this.#owesAutosave = true;
+        else await this.#shareSave(dir, slot, name);
+      },
       holdsStart: () => this.#holdsStart(),
       visuals: new VisualSender((kind, data) => this.#tellAll(kind, data)),
     });
@@ -305,6 +326,52 @@ export class HostGame {
     }
   }
 
+  /** Reads the save at once, as the next one may replace it; the rest is done while the game goes on. */
+  async #shareSave(dir: string, slot: number, name: string): Promise<void> {
+    try{
+      const files: SaveFiles = new Map();
+      for(const file of await GameFileSystem.readdir(dir)) files.set(path.basename(file), await GameFileSystem.readFile(file));
+      this.#sendSaves(files, slot, name);
+    }catch(e){
+      console.error('Could not share the save', e);
+    }
+  }
+
+  /** Everyone gets this moment as a save in which their own hero is the main character. */
+  #sendSaves(files: SaveFiles, slot: number, name: string): void {
+    const { Player } = GameState.PartyManager;
+    const hostPortrait = Player ? storyParty().indexOf(Player) : -1;
+    for(const guest of this.session.guests){
+      const hero = this.#seats.get(guest.id)?.hero;
+      if(!guest.connection || !hero) continue;
+      const portrait = hero.live?.getPortraitResRef() ?? '';
+      void makeGuestSave(files, {
+        hero: placeOf(hero), heroName: hero.live?.getName() ?? guest.name, heroPortrait: portrait, hostName: this.session.hostName, hostPortrait,
+        origin: `${campaignId()} ${slot}`, title: SLOT_TITLES[slot] ?? name,
+      }).then(packSave).then((data) => this.session.sendSave(guest, data))
+        .catch((e: unknown) => console.error('Could not make a save for a guest', e));
+    }
+  }
+
+  /** Once the party has arrived and whatever plays on arrival is over. */
+  #autosaveGuests(module: Module, now: number): void {
+    if(!this.#owesAutosave) return;
+    const isQuiet = module === this.#startedIn && GameState.Mode === EngineMode.INGAME && !GameState.CutsceneManager.active;
+    if(!isQuiet || this.#taking) this.#quietSince = now;
+    if(now - this.#quietSince < AUTOSAVE_DELAY) return;
+    this.#owesAutosave = false;
+    this.#taking = true;
+    void saveInMemory(true).then((files) => this.#sendSaves(files, AUTOSAVE_SLOT, ''))
+      .catch((e: unknown) => console.error('Could not autosave for the guests', e))
+      .finally(() => { this.#taking = false; });
+  }
+
+  #askToSave(guest: Guest): void {
+    const { InGameConfirm } = GameState.MenuManager;
+    if(InGameConfirm.isVisible() || GameState.Mode !== EngineMode.INGAME) throw new OrderRefused('The host can\'t save right now');
+    InGameConfirm.showConfirmString(`${guest.name} would like to save the game. Quicksave now?`, () => { void SaveGame.QuickSave(); });
+  }
+
   #partyList(): string {
     return GameState.PartyManager.party.map((c) => c?.id ?? 0).sort((a, b) => a - b).join();
   }
@@ -327,6 +394,7 @@ export class HostGame {
 
     const now = this.now();
     this.#converse(now);
+    this.#autosaveGuests(module, now);
     // Guests are still in the area before this one, where the same numbers belong to other things.
     if(module !== this.#snapshotModule || now < this.#nextCapture) return;
     this.#nextCapture = now + NEAR_INTERVAL;

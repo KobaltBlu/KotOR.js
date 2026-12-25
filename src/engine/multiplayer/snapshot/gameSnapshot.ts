@@ -16,18 +16,26 @@ const GUEST_SAVE = 'snapshot';
 /** Numbers left for what the host makes after the snapshot; the guest's own objects go above. */
 const HOST_ID_ROOM = 0x1000000;
 
-async function copyWorkingFiles(from: string, to: string): Promise<void> {
+async function copyWorkingFiles(from: string, to: string, withOtherAreas: boolean): Promise<void> {
   // The desktop app only makes this folder once there is something to put in it.
   if(!await GameFileSystem.exists(from)) return;
   for(const file of await GameFileSystem.readdir(from)){
-    // Other areas stay behind: a guest gets a new snapshot when the party moves.
-    if(path.extname(file).toLowerCase() === '.sav') continue;
+    if(!withOtherAreas && path.extname(file).toLowerCase() === '.sav') continue;
     await GameFileSystem.writeFile(path.join(to, path.basename(file)), await GameFileSystem.readFile(file));
   }
 }
 
-/** The running game as a save, built in memory. The host's own saves are not touched. */
+/** Joining needs only the area the party is in: a guest gets a new snapshot when they move. */
 export async function takeSnapshot(): Promise<Uint8Array> {
+  return packFiles(await saveInMemory(false));
+}
+
+/** The running game as a save, built in memory. The host's own saves are not touched. */
+export function saveInMemory(withOtherAreas: boolean): Promise<Map<string, Uint8Array>> {
+  return CurrentGame.alone(() => pack(withOtherAreas));
+}
+
+async function pack(withOtherAreas: boolean): Promise<Map<string, Uint8Array>> {
   const module = GameState.module;
   if(!module?.area) throw new Error('No area is loaded');
   const workDir = CurrentGame.gameinprogress_dir;
@@ -35,7 +43,7 @@ export async function takeSnapshot(): Promise<Uint8Array> {
   GameFileSystem.mountMemoryFolder(HOST_WORK);
   GameFileSystem.mountMemoryFolder(HOST_SAVE);
   try{
-    await copyWorkingFiles(workDir, HOST_WORK);
+    await copyWorkingFiles(workDir, HOST_WORK, withOtherAreas);
     ModuleLoadCoordinator.skipAutoSave = true;
     CurrentGame.gameinprogress_dir = HOST_WORK;
     await module.save(true, true);
@@ -48,7 +56,7 @@ export async function takeSnapshot(): Promise<Uint8Array> {
     for(const file of await GameFileSystem.readdir(HOST_SAVE)){
       files.set(path.basename(file), await GameFileSystem.readFile(file));
     }
-    return packFiles(files);
+    return files;
   }finally{
     CurrentGame.gameinprogress_dir = workDir;
     ModuleLoadCoordinator.skipAutoSave = skipAutoSave;

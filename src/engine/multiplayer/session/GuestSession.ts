@@ -15,6 +15,8 @@ export interface GuestEvents {
   snapshotProgress?(progress: number): void;
   /** Load this, then call `snapshotLoaded`. */
   snapshot?(snapshotId: number, data: Uint8Array): void;
+  /** The host saved: this is the same moment as this player's own save. */
+  save?(data: Uint8Array): void;
   world?(message: MessageBody<MessageKind.World>): void;
   worldEvent?(message: MessageBody<MessageKind.WorldEvent>): void;
   moveResult?(message: MessageBody<MessageKind.MoveResult>): void;
@@ -34,6 +36,7 @@ export class GuestSession {
 
   readonly connection: Connection;
   #receiver = new SnapshotReceiver();
+  #saves = new SnapshotReceiver();
   #incoming = 0;
   #nextCommand = 1;
 
@@ -124,6 +127,14 @@ export class GuestSession {
         const whole = this.#receiver.chunk(chunk);
         this.events.snapshotProgress?.(whole ? 1 : this.#receiver.progress);
         if(whole) this.events.snapshot?.(chunk.transferId, whole);
+        return;
+      }
+      case MessageKind.SaveStart:
+        this.#saves.start(body as MessageBody<MessageKind.SaveStart>);
+        return;
+      case MessageKind.SaveChunk: {
+        const whole = this.#saves.chunk(body as MessageBody<MessageKind.SaveChunk>);
+        if(whole) this.events.save?.(whole);
         return;
       }
       case MessageKind.World: {

@@ -21,6 +21,14 @@ import { isUsableDirectoryHandle } from "@core/filesystem/gameDirectoryAccess";
  */
 export class CurrentGame {
   static gameinprogress_dir = 'gameinprogress';
+  static #last: Promise<unknown> = Promise.resolve();
+
+  /** Runs work on the game's files once any earlier work on them is done. Not to be used inside itself. */
+  static alone<T>(work: () => Promise<T>): Promise<T> {
+    const turn = CurrentGame.#last.then(work);
+    CurrentGame.#last = turn.catch(() => {});
+    return turn;
+  }
 
   static IsModuleSaved( name = '' ){
     return new Promise( (resolve, reject) => {

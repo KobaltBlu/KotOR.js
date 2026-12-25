@@ -1,12 +1,19 @@
+import * as path from 'path';
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { GFFDataType } from '@core/enums/resource/GFFDataType';
 import { GameFileSystem } from '@core/filesystem/GameFileSystem';
 import { GFFField } from '@core/resource/GFFField';
 import { GFFObject } from '@core/resource/GFFObject';
 import { FIRST_HERO_NUMBER } from '@engine/multiplayer/hero/storyParty';
-import { benchAll, benchHero, enterHero, enterSavedHeroes, forgetGuestHeroes, heroFor, keepHero, loadGuestHeroes, saveGuestHeroes } from '@engine/multiplayer/hero/guestHeroes';
+import { benchAll, benchHero, campaignId, enterHero, enterSavedHeroes, forgetGuestHeroes, heroFor, keepHero, loadGuestHeroes, saveGuestHeroes } from '@engine/multiplayer/hero/guestHeroes';
 import { GameState } from '@engine/runtime/GameState';
 
+const INFO = 'savenfo.res';
+const infoAt = (time: number): Uint8Array => {
+  const info = new GFFObject();
+  info.RootNode.addField(new GFFField(GFFDataType.DWORD, 'TIMEPLAYED')).setValue(time);
+  return info.getExportBuffer();
+};
 const templateOf = (name: string): GFFObject => {
   const template = new GFFObject();
   template.RootNode.addField(new GFFField(GFFDataType.CEXOSTRING, 'Tag')).setValue(name);
@@ -49,6 +56,7 @@ const party = (): any[] => GameState.PartyManager.party;
 beforeEach(() => {
   forgetGuestHeroes();
   files.clear();
+  for(const dir of ['save', 'later']) files.set(path.join(dir, INFO), infoAt(40));
   (GameState as any).PartyManager = { party: [leader], Player: leader, ClaimObjectId: () => {} };
   (GameState as any).InventoryManager = { inventory: [] };
   (GameState as any).Module = { Area: { Creature: FakeCreature, Item: FakeItem } };
@@ -59,6 +67,8 @@ beforeEach(() => {
   jest.spyOn(GameFileSystem, 'readFile').mockImplementation(async (file: any) => files.get(file) as any);
 });
 
+/** What was added to the save, which had its info already. */
+const written = () => [...files.keys()].map((name) => path.basename(name)).filter((name) => name !== INFO);
 const nobody = () => false;
 const things = (hero: any) => hero.bag.map((item: any) => item.tag);
 
@@ -135,13 +145,33 @@ describe('guests\' heroes', () => {
     enterHero(hero);
     expect((GameState as any).InventoryManager.inventory).toEqual([]);
     await saveGuestHeroes('save');
-    expect([...files.keys()].map((name) => name.split(/[\\/]/).pop())).toEqual(['MULTIPLAYER.res']);
+    expect(written()).toEqual(['MULTIPLAYER.res']);
     await loadGuestHeroes('save');
     expect(things(heroFor('Anna', nobody))).toEqual(['g_w_shortswrd01', 'medpac']);
   });
 
   it('leave a save made without guests as it always was', async () => {
     await saveGuestHeroes('save');
-    expect(files.size).toBe(0);
+    expect(written()).toEqual([]);
+  });
+
+  it('are ignored when the rest of the save is from another moment', async () => {
+    enterHero(heroFor('Anna', nobody));
+    await saveGuestHeroes('save');
+    files.set(path.join('save', INFO), infoAt(99));
+    await loadGuestHeroes('save');
+    party().length = 1;
+    enterSavedHeroes();
+    expect(party()).toEqual([leader]);
+  });
+
+  it('belong to one game from save to save', async () => {
+    enterHero(heroFor('Anna', nobody));
+    const id = campaignId();
+    await saveGuestHeroes('save');
+    await loadGuestHeroes('save');
+    expect(campaignId()).toBe(id);
+    forgetGuestHeroes();
+    expect(campaignId()).not.toBe(id);
   });
 });

@@ -1,4 +1,4 @@
-import { isLeftToHost } from "@engine/multiplayer/multiplayerRole";
+import { askHostToSave, isLeftToHost, shareSave } from "@engine/multiplayer/multiplayerRole";
 import { isMultiplayerGuest } from "@engine/multiplayer/multiplayerRole";
 import { loadGuestHeroes, saveGuestHeroes } from "@engine/multiplayer/hero/guestHeroes";
 import { storyParty } from "@engine/multiplayer/hero/storyParty";
@@ -438,6 +438,8 @@ export class SaveGame {
     AudioEngine.SetSoundMode(SoundMode.POP, 0);
     const muteFade = AudioEngine.BusyWaitMuteSound();
 
+    // A save still being made is finished first.
+    await CurrentGame.alone(async () => {});
     //Init SAVEGAME.sav
     await this.initSaveGameResourceLoader();
     //Create the gameinprogress folder
@@ -1065,6 +1067,13 @@ export class SaveGame {
     nfoModuleName?: string,
     pcAutoSave: false | PCAutoSaveTransition = false,
   ){
+    await CurrentGame.alone(() => SaveGame.#writeFiles(save_dir, save_dir_name, name, save_id, showUI, nfoModuleName, pcAutoSave));
+  }
+
+  static async #writeFiles(
+    save_dir: string, save_dir_name: string, name: string, save_id: number, showUI: boolean,
+    nfoModuleName: string | undefined, pcAutoSave: false | PCAutoSaveTransition,
+  ){
     if(!GameState.module){ return; }
 
     if(showUI){
@@ -1099,7 +1108,20 @@ export class SaveGame {
 
     SaveLoadAudit.logExportSnapshot(save_dir);
 
-    const newEntry = new SaveGame(save_dir_name);
+    await SaveGame.listSave(save_dir_name, save_id);
+    await shareSave(save_dir, save_id, name, !!pcAutoSave);
+
+    ModuleSaveTable.clearAutoSaveTimer();
+
+    if(showUI){
+      GameState.MenuManager.LoadScreen.setProgress(100);
+      GameState.MenuManager.LoadScreen.close();
+    }
+  }
+
+  /** Adds a save that was just written to the list, in place of the one it replaced. */
+  static async listSave(folderName: string, save_id: number){
+    const newEntry = new SaveGame(folderName);
     const existingIndex = SaveGame.saves.findIndex(s => s.getSaveNumber() === save_id);
 
     if (existingIndex >= 0) {
@@ -1108,13 +1130,6 @@ export class SaveGame {
       SaveGame.AddSaveGame(newEntry);
     }
     await newEntry.loadNFO();
-
-    ModuleSaveTable.clearAutoSaveTimer();
-
-    if(showUI){
-      GameState.MenuManager.LoadScreen.setProgress(100);
-      GameState.MenuManager.LoadScreen.close();
-    }
   }
 
   /** Empties a save slot folder before it is written again. */
@@ -1198,7 +1213,7 @@ export class SaveGame {
    * DoQuickSave: a normal save named QUICKSAVE into `000000 - QUICKSAVE`.
    */
   static async QuickSave(){
-    if(isLeftToHost()) return;
+    if(askHostToSave()) return;
     if(!GameState.module){ return; }
     const save_dir_name = '000000 - QUICKSAVE';
     const save_dir = await SaveGame.ensureSlotFolder(save_dir_name);

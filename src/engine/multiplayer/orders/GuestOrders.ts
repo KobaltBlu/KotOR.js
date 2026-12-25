@@ -37,6 +37,7 @@ interface Desk {
   /** Items this player already has. */
   known(playerId: number): Map<number, string>;
   talk(playerId: number, move: TalkMove, reply: number): void;
+  askToSave(guest: Guest): void;
 }
 
 /** On the host: carries out what guests ask for, one guest at a time and only for their own character. */
@@ -97,6 +98,7 @@ export class GuestOrders {
       case OrderKind.ChooseReply: this.desk.talk(guest.id, TalkMove.Reply, order.value); return;
       case OrderKind.SkipLine: this.desk.talk(guest.id, TalkMove.Skip, -1); return;
       case OrderKind.AbortTalk: this.desk.talk(guest.id, TalkMove.Leave, -1); return;
+      case OrderKind.AskToSave: this.desk.askToSave(guest); return;
       case OrderKind.TakeAll:
       case OrderKind.GiveItem:
       case OrderKind.CloseContainer: this.#useContainer(guest, order); return;

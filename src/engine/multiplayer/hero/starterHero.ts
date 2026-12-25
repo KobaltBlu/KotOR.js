@@ -1,5 +1,6 @@
 import type { GFFObject } from "@core/resource/GFFObject";
 import type { PlayerCharacter } from "@engine/module/PlayerCharacter";
+import { describeHero } from "@engine/multiplayer/hero/describeHero";
 import { GameState } from "@engine/runtime/GameState";
 
 /** The female scout's place on the class screen. */
@@ -21,7 +22,7 @@ export function makeStarterHero(name: string): GFFObject {
     CharGenManager.seedInitialLevelStat(hero as PlayerCharacter);
     // Someone who joins later has their levels to catch up on ready to take.
     hero.experience = PartyManager.Player?.experience ?? 0;
-    return PartyManager.TemplateWithoutObjectIds(hero.save());
+    return PartyManager.TemplateWithoutObjectIds(describeHero(hero));
   }finally{
     CharGenManager.selectedClass = selectedClass;
     CharGenManager.selectedCreature = selectedCreature;

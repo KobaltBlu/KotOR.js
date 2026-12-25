@@ -1,4 +1,4 @@
-import { isLeftToHost } from "@engine/multiplayer/multiplayerRole";
+import { askHostToSave, isLeftToHost } from "@engine/multiplayer/multiplayerRole";
 import { MenuSaveLoadMode } from "@core/enums/gui/MenuSaveLoadMode";
 import { GameState } from "@engine/runtime/GameState";
 import { GameMenu } from "@engine/gui";
@@ -206,7 +206,8 @@ export class MenuSaveLoad extends GameMenu {
   }
 
   open() {
-    if(!isLeftToHost()) super.open();
+    const isRefused = this.mode === MenuSaveLoadMode.SAVEGAME ? askHostToSave() : isLeftToHost();
+    if(!isRefused) super.open();
   }
 
   show() {

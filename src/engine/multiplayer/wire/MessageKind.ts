@@ -20,4 +20,7 @@ export enum MessageKind {
   Ping = 18,
   Pong = 19,
   Bye = 20,
+  /** A save of the guest's own, made from the host's. */
+  SaveStart = 21,
+  SaveChunk = 22,
 }

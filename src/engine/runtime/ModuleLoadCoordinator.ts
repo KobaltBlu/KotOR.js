@@ -7,6 +7,7 @@ import { AudioEmitterType } from "@core/enums/audio/AudioEmitterType";
 import { EngineMode, EngineState } from "@engine/enums/engine";
 import { EventManager } from "@engine/managers";
 import { ResourceLoader, TextureLoader } from "@engine/loaders";
+import { CurrentGame } from "@engine/save/CurrentGame";
 import { SaveGame } from "@engine/save/SaveGame";
 import { consumeAreaTransitionLoadBackground } from "@engine/movement/areaTransitionBmp";
 import { ModuleSaveTable } from "@engine/save/ModuleSaveTable";
@@ -151,7 +152,7 @@ export class ModuleLoadCoordinator {
           // before they are stored, so a walk or door use started in the old
           // module does not carry into the new one (or into its saves).
           ModuleLoadCoordinator.clearPartyActions();
-          try{ await GameState.module.save(true); }catch(e){
+          try{ await CurrentGame.alone(() => GameState.module.save(true)); }catch(e){
             console.error(e);
           }
           // StartNewModule: DoModuleEnterSaveCleanup then AutoSaveOnEnteringModule → DoPCAutosave

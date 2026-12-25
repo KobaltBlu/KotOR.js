@@ -55,6 +55,7 @@ export enum OrderKind {
   Breakdown = 38,
   /** Take every level due with the recommended choices. */
   AutoLevelUp = 39,
+  AskToSave = 40,
 }
 
 /** One instruction. Which fields matter depends on the kind; the rest stay 0. */

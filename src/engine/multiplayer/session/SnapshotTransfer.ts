@@ -20,12 +20,19 @@ export function crc32(data: Uint8Array): number {
   return (crc ^ 0xffffffff) >>> 0;
 }
 
+const SNAPSHOT = { start: MessageKind.SnapshotStart, chunk: MessageKind.SnapshotChunk, most: MAX_BUFFERED_BYTES } as const;
+/** A save goes out while everyone plays on, so it takes less of the line. */
+export const SAVE = { start: MessageKind.SaveStart, chunk: MessageKind.SaveChunk, most: 128 * 1024 } as const;
+
 /** Sends one snapshot in chunks, a few each time `pump` runs. */
 export class SnapshotSender {
   #offset = 0;
   #started = false;
 
-  constructor(private connection: Connection, readonly transferId: number, private data: Uint8Array){}
+  constructor(
+    private connection: Connection, readonly transferId: number, private data: Uint8Array,
+    private kinds: { start: MessageKind.SnapshotStart | MessageKind.SaveStart; chunk: MessageKind.SnapshotChunk | MessageKind.SaveChunk; most: number } = SNAPSHOT,
+  ){}
 
   get done(): boolean {
     return this.#started && this.#offset >= this.data.length;
@@ -34,14 +41,14 @@ export class SnapshotSender {
   pump(): void {
     if(!this.#started){
       this.#started = true;
-      this.connection.send(MessageKind.SnapshotStart, {
+      this.connection.send(this.kinds.start, {
         transferId: this.transferId, totalBytes: this.data.length, checksum: crc32(this.data),
       });
     }
-    let budget = MAX_BUFFERED_BYTES - this.connection.bufferedBytes;
+    let budget = this.kinds.most - this.connection.bufferedBytes;
     while(!this.done && budget > 0){
       const data = this.data.subarray(this.#offset, this.#offset + CHUNK_BYTES);
-      this.connection.send(MessageKind.SnapshotChunk, { transferId: this.transferId, offset: this.#offset, data });
+      this.connection.send(this.kinds.chunk, { transferId: this.transferId, offset: this.#offset, data });
       this.#offset += data.length;
       budget -= data.length;
     }

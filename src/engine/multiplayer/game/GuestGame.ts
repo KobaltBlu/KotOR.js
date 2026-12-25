@@ -7,6 +7,10 @@ import { GuestSession } from "@engine/multiplayer/session/GuestSession";
 import type { GuestEvents } from "@engine/multiplayer/session/GuestSession";
 import type { GameIdentity } from "@engine/multiplayer/session/HostSession";
 import { enterSavedHeroes } from "@engine/multiplayer/hero/guestHeroes";
+import { GameplayCapture } from "@engine/render/GameplayCapture";
+import { PICTURE_FILE } from "@engine/multiplayer/guestSaves/multiplayerFile";
+import { unpackSave } from "@engine/multiplayer/guestSaves/packSave";
+import { storeSave } from "@engine/multiplayer/guestSaves/storeSave";
 import { OrderCollector } from "@engine/multiplayer/orders/OrderCollector";
 import { encodeOrder, makeOrder, OrderKind } from "@engine/multiplayer/orders/Order";
 import type { Order } from "@engine/multiplayer/orders/Order";
@@ -45,6 +49,7 @@ export class GuestGame {
   #askedStealth?: boolean;
   #loading?: { id: number; data: Uint8Array };
   #busy = false;
+  #keeping = Promise.resolve();
   /** What this player may do in the host's conversation. */
   #seat = new ConversationSeat(conversationTable(() => this.session.lobby?.players ?? [], () => this.session.self?.id ?? -1, () => this.now()));
   /** Name of the party member this player has; null until the first is known. */
@@ -70,6 +75,7 @@ export class GuestGame {
       ...events,
       lobbyChanged: (lobby) => { if(this.session.loadedSnapshot) this.#takeCharacter(); events.lobbyChanged?.(lobby); },
       snapshot: (id, data) => { this.#loading = { id, data }; void this.#load(); events.snapshot?.(id, data); },
+      save: (data) => { void this.#keepSave(data); },
       world: (message) => this.#applier.receive(message.time, message.records),
       worldEvent: ({ type, body }) => {
         if(type === SharedEvent.Away) events.hostAway?.(decodeShared(SharedEvent.Away, body).reason);
@@ -89,6 +95,29 @@ export class GuestGame {
       },
       closed: (reason) => { this.#end(); events.closed?.(reason); },
     }, rejoinToken);
+  }
+
+  /** One at a time, as two could pick the same slot. */
+  #keepSave(data: Uint8Array): Promise<void> {
+    return this.#keeping = this.#keeping.then(() => unpackSave(data)).then(async (files) => {
+      const picture = await this.#picture();
+      if(picture) files.set(PICTURE_FILE, picture);
+      await storeSave(files);
+    }).catch((e: unknown) => {
+      console.error('Could not keep the save', e);
+      GameState.MenuManager.InGameConfirm?.fromString('The host saved the game, but your own copy could not be written.');
+    });
+  }
+
+  /** What this player sees, for the list of saves. */
+  async #picture(): Promise<Uint8Array | undefined> {
+    if(!this.session.loadedSnapshot || GameState.Mode === EngineMode.LOADING) return undefined;
+    try{
+      return await (await GameplayCapture.GetScreenShot()).toExportBuffer();
+    }catch(e){
+      console.warn('No picture for the save', e);
+      return undefined;
+    }
   }
 
   /** Loads the newest snapshot; one that arrives meanwhile is loaded next. */

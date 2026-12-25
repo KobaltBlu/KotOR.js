@@ -10,14 +10,13 @@ import type { Item } from "@engine/module/Item";
 import type { Bag } from "@engine/multiplayer/bags/guestBags";
 import { findOpenWalkLocation } from "@engine/pathfinding/openWalkLocation";
 import { FIRST_HERO_NUMBER } from "@engine/multiplayer/hero/storyParty";
+import { INFO_FILE, MULTIPLAYER_FILE, newMultiplayerFile, readMultiplayerFile, setText, structsIn, textOf } from "@engine/multiplayer/guestSaves/multiplayerFile";
+import { describeHero } from "@engine/multiplayer/hero/describeHero";
 import { makeStarterHero } from "@engine/multiplayer/hero/starterHero";
 import { GameState } from "@engine/runtime/GameState";
 import { Vector3 } from "@math";
 
 const STARTER_WEAPON = 'g_w_shortswrd01';
-/** The one file a save has more when it was made with guests. Without it the save is an ordinary one. */
-const FILE = 'MULTIPLAYER.res';
-const FILE_VERSION = 1;
 /** Metres around the leader in which a hero looks for room to stand. */
 const ARRIVAL_RADIUS = 10;
 const ARRIVAL_DISTANCE = 1.5;
@@ -36,15 +35,8 @@ export interface GuestHero {
 
 const heroes: GuestHero[] = [];
 
-const addText = (struct: GFFStruct, label: string, value: string): void => {
-  struct.addField(new GFFField(GFFDataType.CEXOSTRING, label)).setValue(value);
-};
-
-const textOf = (struct: GFFStruct, label: string): string =>
-  struct.hasField(label) ? String(struct.getFieldByLabel(label).getValue()) : '';
-
-const structsIn = (struct: GFFStruct, label: string): GFFStruct[] =>
-  struct.hasField(label) ? struct.getFieldByLabel(label).getChildStructs() : [];
+/** The same from one save of this game to the next, so guests can tell which of their own a new one replaces. */
+let campaign = '';
 
 /** Area names are written in either case, depending on where they were read from. */
 const isHere = (hero: GuestHero): boolean =>
@@ -52,7 +44,15 @@ const isHere = (hero: GuestHero): boolean =>
 
 export function forgetGuestHeroes(): void {
   heroes.length = 0;
+  campaign = '';
 }
+
+export function campaignId(): string {
+  return campaign ||= crypto.randomUUID();
+}
+
+/** Its place in the list a save holds. */
+export const placeOf = (hero: GuestHero): number => heroes.indexOf(hero);
 
 /**
  * The hero this player had before, or a new one. `current` is the one they
@@ -78,21 +78,20 @@ export function heroFor(owner: string, taken: (hero: GuestHero) => boolean, curr
 /** Writes the guests' part of a save. A save made without guests gets no such file. */
 export async function saveGuestHeroes(dir: string): Promise<void> {
   if(!heroes.length) return;
-  const file = new GFFObject();
-  file.FileType = 'MPS ';
-  file.RootNode.addField(new GFFField(GFFDataType.DWORD, 'Version')).setValue(FILE_VERSION);
+  const file = newMultiplayerFile(await GameFileSystem.readFile(path.join(dir, INFO_FILE)));
+  setText(file.RootNode, 'Campaign', campaignId());
   const list = file.RootNode.addField(new GFFField(GFFDataType.LIST, 'Heroes'));
   for(const hero of heroes){
-    if(hero.live) hero.template = hero.live.save();
+    if(hero.live) hero.template = describeHero(hero.live);
     const entry = new GFFStruct();
-    addText(entry, 'Owner', hero.owner);
-    addText(entry, 'Module', hero.live ? GameState.module?.filename ?? '' : hero.module);
+    setText(entry, 'Owner', hero.owner);
+    setText(entry, 'Module', hero.live ? GameState.module?.filename ?? '' : hero.module);
     entry.addField(new GFFField(GFFDataType.STRUCT, 'Character')).addChildStruct(hero.template.RootNode);
     const items = entry.addField(new GFFField(GFFDataType.LIST, 'ItemList'));
     for(const item of hero.bag) items.addChildStruct(item.save());
     list.addChildStruct(entry);
   }
-  await GameFileSystem.writeFile(path.join(dir, FILE), file.getExportBuffer());
+  await GameFileSystem.writeFile(path.join(dir, MULTIPLAYER_FILE), file.getExportBuffer());
 }
 
 function itemFrom(struct: GFFStruct): Item {
@@ -104,11 +103,12 @@ function itemFrom(struct: GFFStruct): Item {
 
 export async function loadGuestHeroes(dir: string): Promise<void> {
   forgetGuestHeroes();
-  const name = path.join(dir, FILE);
+  const name = path.join(dir, MULTIPLAYER_FILE);
   if(!await GameFileSystem.exists(name)) return;
-  const { RootNode } = new GFFObject(await GameFileSystem.readFile(name));
-  if(RootNode.getFieldByLabel('Version')?.getValue() !== FILE_VERSION) return;
-  for(const entry of structsIn(RootNode, 'Heroes')){
+  const file = readMultiplayerFile(await GameFileSystem.readFile(name), await GameFileSystem.readFile(path.join(dir, INFO_FILE)));
+  if(!file) return;
+  campaign = textOf(file, 'Campaign');
+  for(const entry of structsIn(file, 'Heroes')){
     heroes.push({
       owner: textOf(entry, 'Owner'), number: FIRST_HERO_NUMBER + heroes.length, module: textOf(entry, 'Module'),
       template: GFFObject.FromStruct(entry.getFieldByLabel('Character').getChildStructs()[0]),
@@ -177,7 +177,7 @@ export function enterSavedHeroes(): void {
 export function keepHero(creature: Creature): void {
   const hero = heroes.find((h) => h.live === creature);
   if(!hero) return;
-  hero.template = creature.save();
+  hero.template = describeHero(creature);
   hero.live = undefined;
   hero.module = '';
 }

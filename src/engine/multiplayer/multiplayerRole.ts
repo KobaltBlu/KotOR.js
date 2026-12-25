@@ -7,6 +7,7 @@ import type { AreaRoom } from "@engine/module/area/AreaRoom";
 import type { Creature } from "@engine/module/creature/Creature";
 import type { GameObject } from "@engine/module/game-object/GameObject";
 import { GameState } from "@engine/runtime/GameState";
+import { makeOrder, OrderKind } from "@engine/multiplayer/orders/Order";
 import type { Order } from "@engine/multiplayer/orders/Order";
 import type { ConversationLook, TalkMove } from "@engine/multiplayer/shared/ConversationSeat";
 
@@ -51,6 +52,8 @@ export interface MultiplayerHooks {
   conversation?(): ConversationLook | undefined;
   /** Host: why nothing may happen yet in an area that was just entered. */
   holdsStart?(): string;
+  /** Host: the game was saved in this folder and slot; `isLeaving` when on the way to another area. */
+  saved?(dir: string, slot: number, name: string, isLeaving: boolean): Promise<void>;
   /** Host: things that are seen but are not objects. */
   visuals?: VisualHooks;
 }
@@ -138,6 +141,19 @@ export function isLeftToHost(): boolean {
   if(role !== 'guest') return false;
   GameState.MenuManager.InGameConfirm?.fromString('Only the host can do that.');
   return true;
+}
+
+/** True on a guest: only the host can save, for everyone at once, so they are asked to. */
+export function askHostToSave(): boolean {
+  if(role !== 'guest') return false;
+  sendOrder(makeOrder(OrderKind.AskToSave));
+  GameState.MenuManager.InGameConfirm?.fromString('The host has been asked to save the game.');
+  return true;
+}
+
+/** The game was saved; the others get a save of their own from it. */
+export async function shareSave(dir: string, slot: number, name: string, isLeaving: boolean): Promise<void> {
+  if(role === 'host') await hooks.saved?.(dir, slot, name, isLeaving);
 }
 
 export function openRemoteScreen(creature: Creature, request: RemoteScreenRequest): void {

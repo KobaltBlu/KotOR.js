@@ -35,6 +35,8 @@ export const MESSAGE_CODECS = {
   [MessageKind.Chat]: struct({ playerId: u8, text: text(MAX_CHAT_BYTES) }),
   [MessageKind.SnapshotStart]: struct({ transferId: u32, totalBytes: u32, checksum: u32 }),
   [MessageKind.SnapshotChunk]: struct({ transferId: u32, offset: u32, data: bytes }),
+  [MessageKind.SaveStart]: struct({ transferId: u32, totalBytes: u32, checksum: u32 }),
+  [MessageKind.SaveChunk]: struct({ transferId: u32, offset: u32, data: bytes }),
   [MessageKind.SnapshotLoaded]: struct({ transferId: u32 }),
   [MessageKind.World]: struct({ snapshotId: u32, time: f32, records: bytes }),
   [MessageKind.Move]: struct({

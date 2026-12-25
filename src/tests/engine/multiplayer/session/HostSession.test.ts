@@ -232,4 +232,15 @@ describe('snapshots', () => {
     await settle();
     expect(host.playing()).toHaveLength(1);
   });
+
+  it('sends saves one after the other while the game goes on', async () => {
+    const saves: Uint8Array[] = [];
+    const { host, admit } = setup();
+    await admit({ save: (data) => saves.push(data) });
+    const [first, second] = [40000, 70].map((size, i) => new Uint8Array(size).fill(i + 1));
+    host.sendSave(host.guests[0], first);
+    host.sendSave(host.guests[0], second);
+    for(let i = 0; i < 4; i++){ host.update(); await settle(); }
+    expect(saves.map((data) => [data.length, data[0], data[data.length - 1]])).toEqual([[40000, 1, 1], [70, 2, 2]]);
+  });
 });

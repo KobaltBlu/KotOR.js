@@ -1,6 +1,6 @@
 import { Connection } from "@engine/multiplayer/session/Connection";
 import { RefusalReason } from "@engine/multiplayer/session/RefusalReason";
-import { SnapshotSender } from "@engine/multiplayer/session/SnapshotTransfer";
+import { SAVE, SnapshotSender } from "@engine/multiplayer/session/SnapshotTransfer";
 import type { Transport } from "@engine/multiplayer/transport/Transport";
 import { MessageKind } from "@engine/multiplayer/wire/MessageKind";
 import { clipText, MAX_CHAT_BYTES, MAX_NAME_BYTES } from "@engine/multiplayer/wire/messages";
@@ -35,6 +35,8 @@ export interface Guest {
   rejoinToken: string;
   connection?: Connection;
   sender?: SnapshotSender;
+  /** Saves on their way to this guest, oldest first. */
+  saves: SnapshotSender[];
   /** The snapshot this guest has loaded and is playing in; 0 while joining or loading. */
   loadedSnapshot: number;
   chatTimes: number[];
@@ -72,6 +74,7 @@ export class HostSession {
   #greeting = new Set<Connection>();
   #nextRequest = 1;
   #closed = false;
+  #lastSave = 0;
 
   constructor(
     readonly identity: GameIdentity,
@@ -171,7 +174,7 @@ export class HostSession {
     while(this.guests.some((g) => g.id === playerId)) playerId++;
     const guest: Guest = {
       id: playerId, name: request.name, ready: false, creatureId: 0,
-      rejoinToken: randomToken(), loadedSnapshot: 0, chatTimes: [],
+      rejoinToken: randomToken(), loadedSnapshot: 0, chatTimes: [], saves: [],
     };
     this.guests.push(guest);
     this.#attach(guest, request.connection);
@@ -186,6 +189,7 @@ export class HostSession {
 
   #attach(guest: Guest, connection: Connection): void {
     guest.connection = connection;
+    guest.saves = [];
     guest.loadedSnapshot = 0;
     guest.sender = undefined;
     connection.onMessage = (kind, body) => this.#fromGuest(guest, kind, body);
@@ -248,6 +252,10 @@ export class HostSession {
     if(!guest.connection) return;
     guest.loadedSnapshot = 0;
     guest.sender = new SnapshotSender(guest.connection, this.snapshotId, data);
+  }
+
+  sendSave(guest: Guest, data: Uint8Array): void {
+    if(guest.connection) guest.saves.push(new SnapshotSender(guest.connection, ++this.#lastSave, data, SAVE));
   }
 
   /** Guests that are in the current area and following it. */
@@ -322,6 +330,8 @@ export class HostSession {
     for(const guest of [...this.guests]){
       guest.connection?.update();
       if(guest.connection && guest.sender && !guest.sender.done) guest.sender.pump();
+      if(guest.connection) guest.saves[0]?.pump();
+      if(guest.saves[0]?.done) guest.saves.shift();
     }
   }
 
