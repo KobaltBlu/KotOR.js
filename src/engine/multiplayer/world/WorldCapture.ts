@@ -62,6 +62,7 @@ export class WorldCapture implements WorldSource {
     if(creature.isDead()) state.flags |= ReplicaFlag.Dead;
     if(creature.stealthMode) state.flags |= ReplicaFlag.Stealth;
     if(creature.willDestroy) state.flags |= ReplicaFlag.Destroying;
+    state.faction = (creature.faction?.id ?? creature.factionId) >>> 0;
     state.target = creature.combatRound?.attackTarget?.id ?? 0;
 
     let history = this.#clips.get(creature);

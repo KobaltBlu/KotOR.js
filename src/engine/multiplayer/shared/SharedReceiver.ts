@@ -66,6 +66,12 @@ export class SharedReceiver {
         return;
       }
       case SharedEvent.Dialog: this.dialog.apply(decodeShared(SharedEvent.Dialog, data)); return;
+      case SharedEvent.Reputation:
+        for(const { id, towards } of decodeShared(SharedEvent.Reputation, data).sides){
+          const faction = GameState.FactionManager.factions.get(id);
+          towards.forEach((value, other) => faction?.setReputation(other, value));
+        }
+        return;
       case SharedEvent.Bark: this.#bark(decodeShared(SharedEvent.Bark, data));
     }
   }

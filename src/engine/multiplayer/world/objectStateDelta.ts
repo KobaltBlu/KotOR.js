@@ -24,6 +24,7 @@ const FIELDS: { name: Field; codec: Codec<any>; tolerance?: number }[] = [
   { name: 'overlay', codec: text(64) },
   { name: 'overlaySerial', codec: u16 },
   { name: 'target', codec: u32 },
+  { name: 'faction', codec: u32 },
 ];
 
 /** Which fields differ enough to be worth sending. */

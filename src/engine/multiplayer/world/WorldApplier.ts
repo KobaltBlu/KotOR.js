@@ -82,6 +82,16 @@ export class WorldApplier {
       creature.combatData.combatState = !!(state.flags & ReplicaFlag.Combat);
       creature.setStealthMode(!!(state.flags & ReplicaFlag.Stealth));
     }
+    if(hasField(mask, 'faction') && creature.faction?.id !== state.faction){
+      const { FactionManager } = GameState;
+      const faction = FactionManager.factions.get(state.faction);
+      if(faction){
+        FactionManager.RemoveCreatureFromFaction(creature);
+        creature.factionId = state.faction;
+        creature.faction = faction;
+        FactionManager.AddCreatureToFaction(creature);
+      }
+    }
     if(hasField(mask, 'target')){
       const target = GameState.GameObjectManager.GetClientObjectById(state.target);
       if(creature.combatRound) creature.combatRound.attackTarget = target;

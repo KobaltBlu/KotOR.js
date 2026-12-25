@@ -13,6 +13,7 @@ export enum SharedEvent {
   Experience = 6,
   Dialog = 7,
   Bark = 8,
+  Reputation = 9,
 }
 
 /** `data` is empty when the guest already has this item as it is now. */
@@ -33,6 +34,7 @@ export const SHARED_CODECS = {
     line: u32, entry: i32, waiting: bool, replies: list(u16, 256),
   }),
   [SharedEvent.Bark]: struct({ resref: text(32), entry: i32, screenX: i32, screenY: i32 }),
+  [SharedEvent.Reputation]: struct({ sides: list(struct({ id: u32, towards: list(u8, 256) }), 256) }),
 } satisfies Record<SharedEvent, Codec<any>>;
 
 export type SharedBody<K extends SharedEvent> = CodecValue<(typeof SHARED_CODECS)[K]>;

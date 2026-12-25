@@ -32,7 +32,7 @@ describe('WorldView', () => {
   it('brings a guest to the same state as the host', () => {
     const states = new Map([[1, creature({
       x: 1.5, y: -2.25, z: 0.5, facing: 1, hp: 30, maxHp: 40, fp: 5, maxFp: 10, flags: ReplicaFlag.Combat,
-      pose: 10001, clip: 'g8a1', clipSerial: 3, clipSpeed: 1.5, overlay: 'tlknorm', overlaySerial: 2, target: 7,
+      pose: 10001, clip: 'g8a1', clipSerial: 3, clipSpeed: 1.5, overlay: 'tlknorm', overlaySerial: 2, target: 7, faction: 3,
     })]]);
     const guest = new Replica([1]);
     new WorldView([[1, ReplicaKind.Creature]]).update({ states, template }, 0, VIEWER);

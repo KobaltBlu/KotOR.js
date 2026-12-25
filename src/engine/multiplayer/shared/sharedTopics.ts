@@ -80,6 +80,20 @@ function journalTopic(): SharedTopic {
   };
 }
 
+/** How each side feels about the others, which decides who can be attacked. */
+function reputationTopic(): SharedTopic {
+  const sides = [...GameState.FactionManager.factions.values()].map((faction) => ({
+    id: faction.id,
+    towards: Array.from(faction.reputations, (r) => Math.max(0, Math.min(100, r?.reputation ?? 50)) | 0),
+  }));
+  return {
+    key: 'reputation',
+    kind: SharedEvent.Reputation,
+    mark: sides.map((s) => `${s.id}:${s.towards.join()}`).join('|'),
+    encode: () => encodeShared(SharedEvent.Reputation, { sides }),
+  };
+}
+
 function experienceTopic(creature: Creature): SharedTopic {
   const experience = creature.experience >>> 0;
   return {
@@ -97,6 +111,7 @@ export function commonTopics(): SharedTopic[] {
   return [
     stockTopic(),
     journalTopic(),
+    reputationTopic(),
     ...party.map(experienceTopic),
     ...[...party, ...others].map(gearTopic),
   ];

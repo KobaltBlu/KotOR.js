@@ -37,11 +37,13 @@ export interface ObjectState {
   overlaySerial: number;
   /** Object id of what a creature is fighting or looking at. */
   target: number;
+  /** The side a creature is on. */
+  faction: number;
 }
 
 export function emptyObjectState(kind: ReplicaKind): ObjectState {
   return {
     kind, x: 0, y: 0, z: 0, facing: 0, hp: 0, maxHp: 0, fp: 0, maxFp: 0, flags: 0, pose: 0,
-    clip: '', clipSerial: 0, clipSpeed: 1, overlay: '', overlaySerial: 0, target: 0,
+    clip: '', clipSerial: 0, clipSpeed: 1, overlay: '', overlaySerial: 0, target: 0, faction: 0,
   };
 }
