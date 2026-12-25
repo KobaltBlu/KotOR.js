@@ -236,8 +236,8 @@ export class ActionDrive extends Action {
     }
 
     this.running = (flags & DRIVE_RUN) === DRIVE_RUN;
-    const walk = owner.getWalkSpeed() || 1.7;
-    const run = owner.getRunSpeed() || 5.4;
+    const walk = owner.getWalkSpeed() ?? 1.7;
+    const run = owner.getRunSpeed() ?? 5.4;
     // Destination offset = move direction × walk/run lookahead.
     // JS rates are world units/sec → use DEST_LOOKAHEAD_SEC of travel.
     if(this.running){

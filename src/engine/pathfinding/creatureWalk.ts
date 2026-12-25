@@ -75,8 +75,8 @@ export function tickCreatureWalk(
     }
   }
 
-  const walk = creature.getWalkSpeed?.() || 1.7;
-  const run = creature.getRunSpeed?.() || 5.4;
+  const walk = creature.getWalkSpeed?.() ?? 1.7;
+  const run = creature.getRunSpeed?.() ?? 5.4;
   const base = running ? run : walk;
   const remaining =
     typeof options.remainingDistance === 'number'

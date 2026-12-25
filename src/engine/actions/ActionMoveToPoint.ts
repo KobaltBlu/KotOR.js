@@ -34,6 +34,7 @@ import { findOpeningDoorOnLine, isDoorAboutToOpen } from "@engine/pathfinding/do
 import type { Door } from "@engine/module/door/Door";
 import { findOpenWalkLocation } from "@engine/pathfinding/openWalkLocation";
 import { isSafeWalkPoint } from "@engine/pathfinding/safeWalkPoint";
+import { hasVisualLos } from "@engine/pathfinding/visualLos";
 import { isStrandedWalkGoal, isWalkIslandFace, nearestPointOnWalkerPart } from "@engine/pathfinding/walkIslands";
 import { ensureSafeStandingPosition } from "@engine/pathfinding/safeStanding";
 import {
@@ -124,6 +125,15 @@ const resolvedGoals = new WeakMap<Creature, ResolvedGoal>();
 const RESOLVED_GOAL_TTL_S = 1.0;
 
 /**
+ * Height of the line from the mover to its goal. Just off the ground, so that
+ * rounding on the floor itself never counts as a wall.
+ */
+const GOAL_LINE_HEIGHT = 0.05;
+
+/** Seconds a mover may stand still behind a wall; planning a long way round takes a while. */
+const WALL_STALL_S = 2;
+
+/**
  * ActionMoveToPoint class.
  *
  * Move-to-point — path + creature walk update trapezoid stepping
@@ -151,6 +161,12 @@ export class ActionMoveToPoint extends Action {
    * Throttles escapeWalkmeshJam so blocked creatures do not replot every tick.
    */
   jamRepathCooldown = 0;
+  /** A wall stood between the mover and the goal at some point of this move. */
+  private cameRoundWall = false;
+  /** Where, and for how many seconds, the mover has stood behind that wall. */
+  private wallStallFrom: Vector3 = new Vector3(Infinity, Infinity, Infinity);
+  private wallStallTime = 0;
+
   /** The target ends the move once in its use range (not a waypoint). */
   private useRangeTarget = false;
 
@@ -193,6 +209,40 @@ export class ActionMoveToPoint extends Action {
     // 12 - dword: timeout expiration timestamp ms
   }
 
+  /**
+   * The goal is within the move's range but something solid stands between:
+   * the move then has to walk all the way instead of stopping short.
+   */
+  private isGoalBehindWall(owner: Creature): boolean {
+    const range = this.getParameter<number>(6) || 0;
+    if(owner.position.distanceToSquared(this.target_position) >= range * range) return false;
+    return !this.hasClearLineToGoal(owner, owner.position);
+  }
+
+  /**
+   * The path toward a goal behind a wall led no further: the mover has stood
+   * in one spot for {@link WALL_STALL_S}. A door still opening on the way is
+   * worth waiting for.
+   */
+  private isStuckBehindWall(owner: Creature, behindWall: boolean, delta: number): boolean {
+    if(!behindWall || owner.position.distanceTo(this.wallStallFrom) > DRIVE_STALL_MOVED){
+      this.wallStallFrom.copy(owner.position);
+      this.wallStallTime = 0;
+      return false;
+    }
+    this.wallStallTime += delta;
+    if(this.wallStallTime < WALL_STALL_S) return false;
+    if(findOpeningDoorOnLine(owner.area, owner.position, this.target_position)){
+      this.wallStallTime = 0;
+      return false;
+    }
+    return true;
+  }
+
+  private hasClearLineToGoal(owner: Creature, from: Vector3): boolean {
+    return hasVisualLos(owner.area, from, this.target_position, { eyeHeight: GOAL_LINE_HEIGHT });
+  }
+
   update(delta: number = 0): ActionStatus {
     if(!isCreature(this.owner))
       return ActionStatus.FAILED;
@@ -231,7 +281,14 @@ export class ActionMoveToPoint extends Action {
       this.getParameter<number>(2),
     );
 
-    const range = this.getParameter<number>(6) || 0.1;
+    const behindWall = this.isGoalBehindWall(this.owner);
+    if(behindWall) this.cameRoundWall = true;
+    if(this.isStuckBehindWall(this.owner, behindWall, delta)){
+      this.stopMoving(this.owner);
+      this.setComputedPath(undefined);
+      return ActionStatus.COMPLETE;
+    }
+    const range = behindWall ? 0.1 : (this.getParameter<number>(6) || 0.1);
     const moveFlags = this.getParameter<number>(5) || 0;
     const run = moveFlags & 0x01 ? true : false;
 
@@ -402,6 +459,22 @@ export class ActionMoveToPoint extends Action {
 
       if(walkResult === CreatureWalkResult.ARRIVED){
         this.consumeArrivedPathPoint(this.owner, range);
+      }
+
+      // The path can stop short of the goal. Behind a wall, its end is as
+      // close as the mover gets, and the move is over.
+      if(
+        behindWall &&
+        this.computedPath && !this.computedPath.points.length &&
+        this.pathFindInfo?.lastCode === WalkPathCode.Ready
+      ){
+        this.stopMoving(this.owner);
+        this.setComputedPath(undefined);
+        return ActionStatus.COMPLETE;
+      }
+
+      if(walkResult === CreatureWalkResult.ARRIVED){
+        // Nothing stopped this step.
       }else if(
         (
           walkResult === CreatureWalkResult.BLOCKED ||
@@ -626,7 +699,7 @@ export class ActionMoveToPoint extends Action {
     const gy = goal.y - fromY;
     const len = Math.hypot(gx, gy);
     if(len < 1e-4) return false;
-    const base = (run ? owner.getRunSpeed?.() : owner.getWalkSpeed?.()) || (run ? 5.4 : 1.7);
+    const base = (run ? owner.getRunSpeed?.() : owner.getWalkSpeed?.()) ?? (run ? 5.4 : 1.7);
     const factor = owner.walkSpeedFactor > 0 ? owner.walkSpeedFactor : 0.1;
     const expected = Math.min(len, base * factor * delta);
     if(expected < 1e-4) return false;
@@ -1001,7 +1074,13 @@ export class ActionMoveToPoint extends Action {
     setCreatureLocoState(owner, CreatureLocoState.Paused);
     // PreferWalkable path ends can leave feet on a walk face inside the
     // wall buffer — recover so WASD can leave the stand.
-    if(recoverStand) ensureSafeStandingPosition(owner);
+    if(!recoverStand) return;
+    if(this.cameRoundWall){
+      // Do not step back behind the wall.
+      ensureSafeStandingPosition(owner, (point) => this.hasClearLineToGoal(owner, point));
+    }else{
+      ensureSafeStandingPosition(owner);
+    }
   }
 
   shouldRepathToMovingTarget(distanceToLive: number): boolean {

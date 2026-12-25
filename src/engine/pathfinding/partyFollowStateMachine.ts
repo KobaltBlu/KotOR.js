@@ -122,8 +122,8 @@ export function getEffectiveFollowRate(owner: Creature, run: boolean): number {
   // Stealth → walk; STEALTH_RUN allows run while stealthed
   const useRun = run && (!stealth || hasStealthRun);
   const base = useRun
-    ? (owner.getRunSpeed?.() || 5.4)
-    : (owner.getWalkSpeed?.() || 1.7);
+    ? (owner.getRunSpeed?.() ?? 5.4)
+    : (owner.getWalkSpeed?.() ?? 1.7);
   const movement = typeof owner.movementSpeed === "number" && owner.movementSpeed > 0
     ? owner.movementSpeed
     : 1;

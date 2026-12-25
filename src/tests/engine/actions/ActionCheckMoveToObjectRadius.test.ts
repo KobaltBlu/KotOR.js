@@ -176,7 +176,7 @@ describe('ActionCheckMoveToObjectRadius ABI', () => {
     expect(queued.length).toBe(0);
   });
 
-  it('requeues as a zero wait, an untimed move to the use point, then itself', () => {
+  it('requeues as a short wait, an untimed move to the use point, then itself', () => {
     const owner = {
       __creature: true,
       id: 1,
@@ -197,7 +197,7 @@ describe('ActionCheckMoveToObjectRadius ABI', () => {
     expect(queued.length).toBe(3);
     const [wait, move, recheck] = queued as { type: number; parameters: { value: unknown }[] }[];
     expect(wait.type).toBe(0x0d);
-    expect(wait.parameters[0].value).toBe(0);
+    expect(wait.parameters[0].value).toBe(0.3);
     expect(move.type).toBe(ActionType.ActionMoveToPoint);
     expect(move.parameters.slice(0, 3).map((p) => p.value)).toEqual([5, 0, 0]);
     expect(move.parameters[8].value).toBe(0); // untimed
