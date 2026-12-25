@@ -171,6 +171,7 @@
     font: inherit;
     font-size: 12px;
     font-weight: 600;
+    justify-content: flex-start;
     text-align: left;
     padding: 8px 10px;
     cursor: pointer;
@@ -185,7 +186,8 @@
 
     &:hover,
     &.is-sorted {
-      background: rgba(0, 0, 0, 0.15);
+      background: var(--forge-accent-hover);
+      color: var(--forge-on-accent-hover);
     }
   }
 }

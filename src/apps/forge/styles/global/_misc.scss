@@ -443,8 +443,13 @@ input[type="range"].volume:before {
   bottom: 0;
   left: 0;
   // Sits on the 3D view, which is dark in every theme.
-  background: rgb(0 0 0 / 60%);
+  background: rgb(0 0 0 / 75%);
   color: #ececec;
+  color-scheme: dark;
+  --forge-text: #e0e0e0;
+  --forge-text-bright: #ffffff;
+  --forge-text-muted: #b8b8b8;
+  --forge-accent-text: #74b6f0;
 }
 
 // =============================================================================

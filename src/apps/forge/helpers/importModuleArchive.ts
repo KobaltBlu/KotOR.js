@@ -245,21 +245,15 @@ export function layoutPresenceForEntries(
   const hasVis = archiveHasRes(entries, area, VIS_TYPE);
   const layoutInGame = !hasLayout && gameHasResource(area, LYT_TYPE);
   const visInGame = !hasVis && gameHasResource(area, VIS_TYPE);
+  // The game keeps the layouts of its own modules outside their archives, so a
+  // layout the game provides is the usual case and nothing to warn about.
   const warnings: string[] = [];
-  if (!hasLayout && layoutInGame) {
-    warnings.push(
-      `Entry area "${area}" has no .lyt in the archive; original game files provide it (incomplete module restore).`,
-    );
-  } else if (!hasLayout) {
+  if (!hasLayout && !layoutInGame) {
     warnings.push(
       `Entry area "${area}" has no .lyt in the archive or game files (would load 0 layout rooms).`,
     );
   }
-  if (!hasVis && visInGame) {
-    warnings.push(
-      `Entry area "${area}" has no .vis in the archive; original game files provide it.`,
-    );
-  } else if (!hasVis) {
+  if (!hasVis && !visInGame) {
     warnings.push(`Entry area "${area}" has no .vis in the archive or game files.`);
   }
   return { hasLayout, hasVis, warnings, layoutInGame, visInGame };

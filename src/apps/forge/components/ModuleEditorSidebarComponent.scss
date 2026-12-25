@@ -262,6 +262,7 @@
     color: var(--forge-text);
     background: transparent;
     border: none;
+    justify-content: flex-start;
     text-align: left;
     cursor: pointer;
     padding: 0;
@@ -354,6 +355,7 @@
     background: transparent;
     color: var(--forge-text);
     font-size: 12px;
+    justify-content: flex-start;
     text-align: left;
     cursor: pointer;
 

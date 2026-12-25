@@ -15,7 +15,7 @@
   .hero-section {
     padding: $spacing-xxl * 2 $spacing-xxl;
     text-align: center;
-    background: linear-gradient(180deg, var(--forge-bg-overlay) 0%, transparent 100%);
+    background: var(--forge-bg-elevated);
     border-bottom: 1px solid var(--forge-border);
     margin-bottom: $spacing-xxl;
 
@@ -25,10 +25,6 @@
       font-size: 48px;
       margin: 0 0 $spacing-sm 0;
       color: var(--forge-accent-text);
-      background: linear-gradient(135deg, var(--forge-accent-hover) 0%, var(--forge-accent) 100%);
-      -webkit-background-clip: text;
-      -webkit-text-fill-color: transparent;
-      background-clip: text;
       letter-spacing: 2px;
     }
 
@@ -103,6 +99,7 @@
       font-weight: 500;
       transition: all $transition-fast;
       cursor: pointer;
+      justify-content: flex-start;
       text-align: left;
 
       &:hover {
@@ -162,6 +159,7 @@
         border: none;
         background: transparent;
         color: inherit;
+        justify-content: flex-start;
         text-align: left;
         cursor: pointer;
 

@@ -64,6 +64,7 @@
 
 .dlg-start-chip,
 .dlg-crumb__item {
+  justify-content: flex-start;
   text-align: left;
   border: 1px solid var(--forge-border);
   background: transparent;
@@ -248,6 +249,7 @@
   flex: 1;
   min-height: 0;
   width: 100%;
+  justify-content: flex-start;
   text-align: left;
   padding: 8px 10px 6px;
   border: 0;
@@ -441,6 +443,7 @@
   border: 0;
   background: transparent;
   color: inherit;
+  justify-content: flex-start;
   text-align: left;
   padding: 0 8px;
   cursor: pointer;
@@ -739,6 +742,7 @@
   border-bottom: 1px solid var(--forge-border);
   background: transparent;
   color: inherit;
+  justify-content: flex-start;
   text-align: left;
   cursor: pointer;
 }

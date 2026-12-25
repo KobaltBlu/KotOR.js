@@ -218,6 +218,7 @@
       color: inherit;
       font: inherit;
       cursor: pointer;
+      justify-content: flex-start;
       text-align: left;
       &:hover { color: var(--forge-text); }
       &:focus-visible { outline: 1px solid var(--forge-accent); outline-offset: 1px; }
