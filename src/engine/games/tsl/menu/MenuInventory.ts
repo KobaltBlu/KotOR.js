@@ -3,6 +3,8 @@ import { GameState } from "@engine/runtime/GameState";
 import { GameMenu } from "@engine/gui";
 import type { GUILabel, GUIButton, GUIListBox } from "@engine/gui";
 import { MenuInventory as K1_MenuInventory } from "@engine/games/kotor/menu/MenuInventory";
+import type { GFFObject } from "@core/resource/GFFObject";
+import { addGiveButtons } from "@engine/games/giveButtons";
 import { GUIInventoryItem } from "@engine/gui/proto-item/GUIInventoryItem";
 import {
   InventoryFilter,
@@ -56,6 +58,13 @@ export class MenuInventory extends K1_MenuInventory {
     this.voidFill = true;
     this.isK2Inventory = true;
   }
+
+  protected onMenuGFFLoaded(gff: GFFObject): void {
+    addGiveButtons(gff, 'BTN_EXIT', [{ left: 205, top: 516, width: 200, height: 28 }, { left: 415, top: 516, width: 200, height: 28 }]);
+  }
+
+  /** There is a free row next to Close. */
+  protected makeRoomForGiving(): void {}
 
   async menuControlInitializer(skipInit: boolean = false) {
     await super.menuControlInitializer(true);
@@ -116,6 +125,7 @@ export class MenuInventory extends K1_MenuInventory {
 
       // leaves GFF PADDING (inventory_p.gui LB_ITEMS); do not force 5.
       this.LB_ITEMS.offset.x = 0;
+      this.wireGiveButtons();
       resolve();
     });
   }
@@ -162,6 +172,7 @@ export class MenuInventory extends K1_MenuInventory {
     this.manager.MenuTop.LBLH_INV.onHoverIn();
     this.selectedControl = this.LB_ITEMS;
     this.updateFilterButton();
+    this.updateGiveButtons();
     this.populateItemListBox();
     this.LBL_CREDITS_VALUE?.setText(String(GameState.PartyManager.Gold));
     GameState.TutorialManager?.showWindow?.(20);

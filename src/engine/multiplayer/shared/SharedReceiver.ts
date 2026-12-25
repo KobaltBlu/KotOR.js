@@ -7,7 +7,7 @@ import type { Creature } from "@engine/module/creature/Creature";
 import type { GameObject } from "@engine/module/game-object/GameObject";
 import type { Item } from "@engine/module/Item";
 import type { Store } from "@engine/module/Store";
-import { RemoteScreen } from "@engine/multiplayer/multiplayerRole";
+import { RemoteScreen, showGift } from "@engine/multiplayer/multiplayerRole";
 import { makeOrder, OrderKind } from "@engine/multiplayer/orders/Order";
 import type { Order } from "@engine/multiplayer/orders/Order";
 import type { OrderCollector } from "@engine/multiplayer/orders/OrderCollector";
@@ -98,6 +98,11 @@ export class SharedReceiver {
       case SharedEvent.Bolt: this.#visuals.bolt(decodeShared(SharedEvent.Bolt, data)); return;
       case SharedEvent.Cast: this.#visuals.cast(decodeShared(SharedEvent.Cast, data)); return;
       case SharedEvent.CastChange: this.#visuals.castChange(decodeShared(SharedEvent.CastChange, data)); return;
+      case SharedEvent.Gift: {
+        const { from, item } = decodeShared(SharedEvent.Gift, data);
+        showGift(from, item);
+        return;
+      }
       case SharedEvent.Bark: this.#bark(decodeShared(SharedEvent.Bark, data));
     }
   }
@@ -281,9 +286,10 @@ export class SharedReceiver {
       const store = object(body.target) as Store | undefined;
       if(!store) return;
       store.inventory = body.stock.map((i) => this.#item(i)).filter((i): i is Item => !!i);
+      for(const item of store.inventory) item.setInfinite(body.endless.includes(item.id) ? 1 : 0);
       const menu = MenuManager.MenuStore;
       if(!body.open){
-        if(menu.isVisible() && menu.storeObject === store) menu.show();
+        if(menu.isVisible() && menu.storeObject === store) menu.refreshLists();
         return;
       }
       menu.setStoreObject(store);
@@ -305,8 +311,10 @@ export class SharedReceiver {
 
   /** Open menus list the party's things, so they are drawn again when those change. */
   #refreshMenus(): void {
-    const { MenuStore, MenuChemicals, MenuComponent, MenuUpgradeItems } = GameState.MenuManager;
-    for(const menu of [MenuStore, MenuChemicals, MenuComponent, MenuUpgradeItems]) if(menu?.isVisible()) menu.show();
+    const { MenuStore, MenuInventory, MenuChemicals, MenuComponent, MenuUpgradeItems } = GameState.MenuManager;
+    if(MenuStore?.isVisible()) MenuStore.refreshLists();
+    if(MenuInventory?.isVisible()) MenuInventory.populateItemListBox();
+    for(const menu of [MenuChemicals, MenuComponent, MenuUpgradeItems]) if(menu?.isVisible()) menu.show();
   }
 
   #journal({ entries }: SharedBody<SharedEvent.Journal>): void {

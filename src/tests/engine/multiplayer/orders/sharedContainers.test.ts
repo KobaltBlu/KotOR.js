@@ -43,7 +43,7 @@ beforeEach(() => {
   (GameState as any).module = { area };
   orders = new GuestOrders({ of: () => 0 } as any, {
     creatureOf: (id) => ({ id: 100 + id, position: at }) as any,
-    resend: () => {}, talk: () => {}, askToSave: () => {}, known: () => new Map(),
+    resend: () => {}, talk: () => {}, askToSave: () => {}, give: () => {}, known: () => new Map(),
     bagOf: (id) => bags[id], ownContents: (id) => own[id],
     share: (guest, kind, data) => {
       const body = decodeShared(SharedEvent.Container, data);

@@ -58,6 +58,8 @@ export enum OrderKind {
   AskToSave = 40,
   /** Take one entry, whole, from the container this player has open. */
   TakeItem = 41,
+  /** Hand one of an item to player `value`. */
+  Give = 42,
 }
 
 /** One instruction. Which fields matter depends on the kind; the rest stay 0. */

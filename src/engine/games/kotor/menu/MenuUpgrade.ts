@@ -117,6 +117,7 @@ export class MenuUpgrade extends GameMenu {
     if(skipInit) return;
     return new Promise<void>((resolve) => {
       this.LB_ITEMS.setProtoBuilder(GUIInventoryItem);
+      this.shareDescriptionRow();
       this.LB_ITEMS.onSelected = (node: any) => {
         this.onComponentSelected(node);
       };
@@ -830,6 +831,13 @@ export class MenuUpgrade extends GameMenu {
       if(lbl && icon){
         lbl.setFillTextureName?.(icon);
       }
+    }
+  }
+
+  /** Only the lightsaber description list comes with a row layout; both lists show the same text label. */
+  shareDescriptionRow() {
+    if(this.LB_DESC && !this.LB_DESC.protoItem && this.LB_DESC_LS?.protoItem){
+      this.LB_DESC.protoItem = this.LB_DESC_LS.protoItem;
     }
   }
 

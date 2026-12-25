@@ -11,7 +11,7 @@ import { GameState } from "@engine/runtime/GameState";
 import { BaseItemType } from "@core/enums/combat/BaseItemType";
 import { UIIconTimerType } from "@engine/enums/engine/UIIconTimerType";
 import { GameEngineType } from "@core/enums/engine/GameEngineType";
-import { bagHolding, carriedElsewhere, mainBag } from "@engine/multiplayer/bags/guestBags";
+import { bagHolding, carriedElsewhere, mainBag, openBag } from "@engine/multiplayer/bags/guestBags";
 // import { PartyManager } from "@engine/managers/PartyManager";
 
 /** "Acquired <CUSTOM0> Components." / "Acquired <CUSTOM0> Chemicals." */
@@ -154,6 +154,11 @@ export class InventoryManager {
     return true;
   }
 
+  /** What another player gets or loses is no news for this one. */
+  static #showIcon(type: UIIconTimerType): void {
+    if(!openBag()) GameState.UINotificationManager.EnableUINotificationIconType(type);
+  }
+
   static addItem(template: GFFObject|Item = new GFFObject(), limitOne = false): Item {
 
     let item: Item;
@@ -179,9 +184,9 @@ export class InventoryManager {
       GameState.UINotificationManager.EnableUINotificationIconType(UIIconTimerType.CREDITS_RECEIVED);
     }else if(item.getBaseItemId() == BaseItemType.PAZAAK_CARD){
       GameState.PazaakManager.AddCard(item.getModelVariation(), item.getStackSize());
-      GameState.UINotificationManager.EnableUINotificationIconType(UIIconTimerType.ITEM_RECEIVED);
+      InventoryManager.#showIcon(UIIconTimerType.ITEM_RECEIVED);
     }else{
-      GameState.UINotificationManager.EnableUINotificationIconType(UIIconTimerType.ITEM_RECEIVED);
+      InventoryManager.#showIcon(UIIconTimerType.ITEM_RECEIVED);
       item.load();
       let hasItem = InventoryManager.getItemByTag(item.getTag());
       // stacks only identical items; differently upgraded variants must not merge.
@@ -239,7 +244,7 @@ export class InventoryManager {
   static removeItemByResRef(resRef = '', nCount = 1){
     let item = InventoryManager.getItemByTag(resRef);
     if(item){
-      GameState.UINotificationManager.EnableUINotificationIconType(UIIconTimerType.ITEM_LOST);
+      InventoryManager.#showIcon(UIIconTimerType.ITEM_LOST);
       let idx = InventoryManager.inventory.indexOf(item);
       if(nCount < item.getStackSize()){
         item.setStackSize( (item.getStackSize() - nCount) || 1 );
@@ -261,7 +266,7 @@ export class InventoryManager {
       const bag = bagHolding(item);
       const idx = bag ? bag.indexOf(item) : -1;
       if(bag && idx >= 0){
-        GameState.UINotificationManager.EnableUINotificationIconType(UIIconTimerType.ITEM_LOST);
+        InventoryManager.#showIcon(UIIconTimerType.ITEM_LOST);
         if(nCount >= item.getStackSize()){
           bag.splice(idx, 1);
         }else{

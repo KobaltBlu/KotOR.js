@@ -30,6 +30,8 @@ export enum SharedEvent {
   CastChange = 16,
   /** Why the world stands still for longer than a pause. */
   Away = 17,
+  /** Another player handed this one something. */
+  Gift = 18,
 }
 
 export enum AwayReason {
@@ -72,6 +74,8 @@ export const SHARED_CODECS = {
   [SharedEvent.Screen]: struct({
     screen: u8, open: bool, target: u32, markUp: i32, markDown: i32, noCreate: bool, noUpgrade: bool, recipes: text(32),
     stock: list(item, 1024),
+    /** Items in it that never run out. */
+    endless: list(u32, 1024),
   }),
   [SharedEvent.Growth]: struct({ creature: u32, data: bytes }),
   [SharedEvent.Looks]: struct({
@@ -87,6 +91,7 @@ export const SHARED_CODECS = {
     conjureMs: f32, castMs: f32, path: i32, held: bool, landing: bool, models: list(text(32), 8),
   }),
   [SharedEvent.CastChange]: struct({ serial: u32, stopped: bool, flightMs: f32 }),
+  [SharedEvent.Gift]: struct({ from: text(64), item: text(256) }),
   [SharedEvent.Away]: struct({ reason: u8 }),
   [SharedEvent.Reputation]: struct({ sides: list(struct({ id: u32, towards: list(u8, 256) }), 256) }),
 } satisfies Record<SharedEvent, Codec<any>>;

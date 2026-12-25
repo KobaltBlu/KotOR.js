@@ -52,6 +52,8 @@ interface Desk {
   known(playerId: number): Map<number, string>;
   talk(playerId: number, move: TalkMove, reply: number): void;
   askToSave(guest: Guest): void;
+  /** Hands something from the bag in use to another player. */
+  give(from: number, item: Item | undefined, to: number): void;
 }
 
 /** On the host: carries out what guests ask for, one guest at a time and only for their own character. */
@@ -59,6 +61,8 @@ export class GuestOrders {
   #containers = new Map<number, OpenContainer>();
   /** The shop or workbench each guest was last let into. */
   #screens = new Map<number, RemoteScreenRequest>();
+  /** What each guest was last told of the shop they are in. */
+  #stock = new Map<number, string>();
 
   constructor(private serials: QueueSerials, private desk: Desk){}
 
@@ -97,11 +101,22 @@ export class GuestOrders {
   #showScreen(guest: Guest, request: RemoteScreenRequest, open: boolean): void {
     const store = request.screen === RemoteScreen.Store ? this.#store(request) : undefined;
     const known = this.desk.known(guest.id);
+    if(store) this.#stock.set(guest.id, contentsKey(store.inventory as Item[]));
     this.desk.share(guest, SharedEvent.Screen, encodeShared(SharedEvent.Screen, {
       screen: request.screen, open, target: request.target ?? 0, markUp: request.markUp ?? 0, markDown: request.markDown ?? 0,
       noCreate: !!request.noCreate, noUpgrade: !!request.noUpgrade, recipes: request.recipes ?? '',
       stock: (store?.inventory ?? []).map((item) => shareItem(item, known)),
+      endless: (store?.inventory ?? []).filter((item) => item.isInfinite()).map((item) => item.id),
     }));
+  }
+
+  /** Everyone in a shop sees what the others buy and sell. */
+  refreshShops(guests: readonly Guest[]): void {
+    for(const guest of guests){
+      const request = this.#screens.get(guest.id);
+      const store = request?.screen === RemoteScreen.Store ? this.#store(request) : undefined;
+      if(request && store && contentsKey(store.inventory as Item[]) !== this.#stock.get(guest.id)) this.#showScreen(guest, request, false);
+    }
   }
 
   #store(request: RemoteScreenRequest): Store | undefined {
@@ -134,6 +149,9 @@ export class GuestOrders {
       case OrderKind.ChooseReply: this.desk.talk(guest.id, TalkMove.Reply, order.value); return;
       case OrderKind.SkipLine: this.desk.talk(guest.id, TalkMove.Skip, -1); return;
       case OrderKind.AbortTalk: this.desk.talk(guest.id, TalkMove.Leave, -1); return;
+      case OrderKind.Give:
+        this.desk.give(guest.id, GameState.InventoryManager.inventory.find((i: Item) => i.id === order.item), order.value);
+        return;
       case OrderKind.AskToSave: this.desk.askToSave(guest); return;
       case OrderKind.TakeAll:
       case OrderKind.TakeItem:
@@ -176,7 +194,6 @@ export class GuestOrders {
           if(store.buySellFlag === StoreBuySellFlag.BUY_ONLY) throw new OrderRefused('This store buys nothing');
           sellToStore(store, carried(), request.markDown);
         }
-        this.#showScreen(guest, request, false);
         return true;
       }
       case OrderKind.Upgrade:

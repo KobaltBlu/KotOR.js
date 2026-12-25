@@ -412,6 +412,21 @@ export class MenuStore extends GameMenu {
     return this.sortStoreItems(inv);
   }
 
+  /** Another player bought or sold something: the lists change, but not what is picked in them. */
+  refreshLists(): void {
+    const list = this.sellMode ? this.LB_INVITEMS : this.LB_SHOPITEMS;
+    const picked = list?.selectedItem?.node;
+    const { scroll } = list;
+    this.show();
+    const items = this.sellMode ? this.getFilteredSellInventory() : this.getFilteredShopInventory();
+    const at = isItem(picked) ? items.indexOf(picked as Item) : -1;
+    if(at < 0) return;
+    list.setItems(items, { getItemOptions: (item: Item) => ({ onClick: () => this.onItemSelected(item) }), selectIndex: at } as any);
+    list.scroll = scroll;
+    list.updateList?.();
+    this.onItemSelected(items[at]);
+  }
+
   show() {
     super.show();
     if (isStore(this.storeObject)) {

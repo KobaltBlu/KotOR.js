@@ -77,6 +77,8 @@ export class GuestGame {
       talk: (move, reply) => { this.#talk(move, reply); return true; },
       conversation: () => this.#seat.look(),
       movies: this.#movie,
+      others: () => (this.session.lobby?.players ?? []).filter((p) => p.connected && p.id !== this.session.self?.id).map(({ id, name }) => ({ id, name })),
+      give: (item, player) => this.#send(makeOrder(OrderKind.Give, { item: item.id, value: player })),
     });
     this.session = new GuestSession(transport, identity, name, {
       ...events,

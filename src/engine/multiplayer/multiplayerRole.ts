@@ -1,5 +1,8 @@
 import type { CombatAttackData } from "@engine/combat/CombatAttackData";
 import type { SpellCastInstance } from "@engine/combat/SpellCastInstance";
+import { EngineMode } from "@engine/enums/engine/EngineMode";
+import { UIIconTimerType } from "@engine/enums/engine/UIIconTimerType";
+import type { Item } from "@engine/module/Item";
 import type { DLGNode } from "@engine/dialog/DLGNode";
 import type { GameEffect } from "@engine/effects/GameEffect";
 import type { Vector3 } from "@math";
@@ -32,6 +35,12 @@ export interface RemoteScreenRequest {
   recipes?: string;
 }
 
+/** Another player in the game. */
+export interface Fellow {
+  id: number;
+  name: string;
+}
+
 /** What the running multiplayer game wants to hear from the engine. */
 export interface MultiplayerHooks {
   /** Moves a creature another machine is in charge of. Returns false to leave it to the engine. */
@@ -57,6 +66,9 @@ export interface MultiplayerHooks {
   /** Host: the game was saved in this folder and slot; `isLeaving` when on the way to another area. */
   saved?(dir: string, slot: number, name: string, isLeaving: boolean): Promise<void>;
   movies?: MovieHooks;
+  /** The other players this one can hand things to. */
+  others?(): Fellow[];
+  give?(item: Item, player: number): void;
   /** Host: things that are seen but are not objects. */
   visuals?: VisualHooks;
 }
@@ -177,6 +189,22 @@ export function askHostToSave(): boolean {
 /** The game was saved; the others get a save of their own from it. */
 export async function shareSave(dir: string, slot: number, name: string, isLeaving: boolean): Promise<void> {
   if(role === 'host') await hooks.saved?.(dir, slot, name, isLeaving);
+}
+
+export function otherPlayers(): Fellow[] {
+  return hooks.others?.() ?? [];
+}
+
+/** Hands one of an item to another player. */
+export function giveTo(player: number, item: Item): void {
+  hooks.give?.(item, player);
+}
+
+/** Tells this player what they were handed. */
+export function showGift(from: string, item: string): void {
+  GameState.UINotificationManager.EnableUINotificationIconType(UIIconTimerType.ITEM_RECEIVED);
+  // Behind an open menu it would not be seen, but would take that menu's clicks.
+  if(GameState.Mode === EngineMode.INGAME) GameState.MenuManager.InGameBark?.barkFromString(`${from} gave you: ${item}`);
 }
 
 export function sharedMovies(): MovieHooks | undefined {
