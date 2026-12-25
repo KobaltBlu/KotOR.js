@@ -8,6 +8,7 @@ import type { Creature } from "@engine/module/creature/Creature";
 import type { GameObject } from "@engine/module/game-object/GameObject";
 import { GameState } from "@engine/runtime/GameState";
 import type { Order } from "@engine/multiplayer/orders/Order";
+import type { ConversationLook, TalkMove } from "@engine/multiplayer/shared/ConversationSeat";
 
 type Role = 'single' | 'host' | 'guest';
 
@@ -44,6 +45,10 @@ export interface MultiplayerHooks {
   watches?(room: AreaRoom): boolean;
   /** Host: a line was spoken over someone's head. */
   bark?(entry: DLGNode, screenX: number, screenY: number): void;
+  /** This player answers, skips or leaves. Returns false to leave it to the engine. */
+  talk?(move: TalkMove, reply: number): boolean;
+  /** What this player is shown about whose turn it is. */
+  conversation?(): ConversationLook | undefined;
   /** Host: things that are seen but are not objects. */
   visuals?: VisualHooks;
 }
@@ -95,6 +100,15 @@ export function driveRemoteCreature(creature: Creature, delta: number): boolean 
 
 export function sendOrder(order: Order): void {
   hooks.order?.(order);
+}
+
+/** True when the other players have a say in this, so the engine must not do it by itself. */
+export function isTalkShared(move: TalkMove, reply = -1): boolean {
+  return hooks.talk?.(move, reply) ?? false;
+}
+
+export function conversationLook(): ConversationLook | undefined {
+  return hooks.conversation?.();
 }
 
 export function openRemoteContainer(creature: Creature, container: GameObject): void {

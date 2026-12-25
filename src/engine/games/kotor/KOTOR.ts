@@ -16,6 +16,7 @@ export * from "@engine/games/kotor/menu/InGameComputerCam";
 export * from "@engine/games/kotor/menu/InGameConfirm";
 export * from "@engine/games/kotor/menu/InGameOverlay";
 export * from "@engine/games/kotor/menu/InGamePause";
+export * from "@engine/games/kotor/menu/InGameTalkNotice";
 export * from "@engine/games/kotor/menu/LoadScreen";
 export * from "@engine/games/kotor/menu/MainMenu";
 export * from "@engine/games/kotor/menu/MainMovies";

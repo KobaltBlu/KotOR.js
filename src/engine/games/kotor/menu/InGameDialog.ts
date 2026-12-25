@@ -11,6 +11,7 @@ import { FeedbackOption } from "@engine/enums/engine/FeedbackOption";
 import { EngineModeController } from '@engine/runtime/EngineModeController';
 import { GUINode } from "@engine/gui/GUINode";
 import { replyNumbersHidden, replyRowText } from "@engine/gui/dialogReplyText";
+import { paintReplyRows, replyLookMark, replyTag } from "@engine/gui/replyRows";
 
 const LETTERBOX_HEIGHT = 100;
 
@@ -89,24 +90,30 @@ export class InGameDialog extends GameMenu {
   private replyTexts: string[] = [];
   /** Whether the rows on screen carry numbers. */
   private repliesNumbered = true;
+  /** How the rows on screen show the other players' part in a multiplayer choice. */
+  private repliesMark = '';
 
   setReplies(replies: DLGNode[]) {
     // Indices must match CutsceneManager.currentReplies (continues already removed).
     this.replyTexts = replies.map((r) => r.getCompiledString());
     this.repliesNumbered = !replyNumbersHidden();
+    this.repliesMark = '';
     this.LB_REPLIES.setItems(this.replyTexts.map((text, i) => replyRowText(i, text, this.repliesNumbered)));
   }
 
-  /** Redraw the reply rows when play switches between the pad and keyboard. */
+  /** Redraw the reply rows when play switches between the pad and keyboard, or another player has picked. */
   refreshReplyNumbers(){
     const numbered = !replyNumbersHidden();
-    if(numbered === this.repliesNumbered) return;
+    const mark = replyLookMark();
+    if(numbered === this.repliesNumbered && mark === this.repliesMark) return;
     const list = this.LB_REPLIES;
     if(!list || !this.replyTexts.length || list.children.length !== this.replyTexts.length) return;
     this.repliesNumbered = numbered;
+    this.repliesMark = mark;
     const selected = list.selectionIndex;
-    list.setItems(this.replyTexts.map((text, i) => replyRowText(i, text, numbered)));
+    list.setItems(this.replyTexts.map((text, i) => replyRowText(i, text, numbered) + replyTag(i)));
     if(selected >= 0) list.setSelectedControl(selected, false);
+    paintReplyRows(list, (row) => row);
   }
 
   setDialogMode(state: ConversationState) {

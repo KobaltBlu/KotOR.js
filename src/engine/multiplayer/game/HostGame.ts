@@ -1,3 +1,4 @@
+import { ConversationState } from "@core/enums/dialog/ConversationState";
 import { ModuleCreatureAnimState } from "@core/enums/module/ModuleCreatureAnimState";
 import { resolvePlayerDriveLimits } from "@engine/controls/playerCamRelativeControl";
 import { tickHeldMovement } from "@engine/controls/heldMovement";
@@ -13,7 +14,9 @@ import { HOST_PLAYER_ID, HostSession } from "@engine/multiplayer/session/HostSes
 import type { GameIdentity, Guest, HostEvents } from "@engine/multiplayer/session/HostSession";
 import { GuestOrders } from "@engine/multiplayer/orders/GuestOrders";
 import { AwayReason, encodeShared, SharedEvent } from "@engine/multiplayer/shared/sharedEvents";
-import { DialogWatcher } from "@engine/multiplayer/shared/DialogWatcher";
+import { ConversationSeat, TalkMove } from "@engine/multiplayer/shared/ConversationSeat";
+import { conversationTable } from "@engine/multiplayer/shared/conversationTable";
+import { HostConversation } from "@engine/multiplayer/shared/HostConversation";
 import { QueueSerials } from "@engine/multiplayer/shared/QueueSerials";
 import { commonTopics, queueTopic } from "@engine/multiplayer/shared/sharedTopics";
 import type { SharedTopic } from "@engine/multiplayer/shared/SharedView";
@@ -31,6 +34,8 @@ import { Vector3 } from "@math";
 const PLAYER_CHARACTER = -1;
 /** Seconds before trying again when the game could not be packed up for guests. */
 const SNAPSHOT_RETRY = 5;
+/** Seconds; a slower frame than this doesn't use up the others' time to pick a reply. */
+const LONGEST_FRAME = 0.25;
 
 const partyKey = (creature: Creature) => creature.npcId ?? PLAYER_CHARACTER;
 
@@ -56,12 +61,16 @@ export class HostGame {
   /** Belongings as they were in the snapshot, which guests therefore already have. */
   #sharedInSnapshot = new SharedView();
   #serials = new QueueSerials();
-  #dialog = new DialogWatcher();
+  #conversation = new HostConversation(() => [HOST_PLAYER_ID, ...this.session.playing().map((g) => g.id)]);
+  #seat = new ConversationSeat(conversationTable(() => this.session.players(), () => HOST_PLAYER_ID, () => this.now()));
+  #seatMark = '';
+  #lastUpdate = 0;
   #orders = new GuestOrders(this.#serials, {
     creatureOf: (playerId) => this.creatureOf(playerId),
     resend: (playerId, withItems) => this.#seats.get(playerId)?.shared?.forget('', withItems),
     share: (guest, kind, data) => this.session.sendEvent(guest, kind, data),
     known: (playerId) => this.#seats.get(playerId)?.shared?.items ?? new Map(),
+    talk: (playerId, move, reply) => this.#conversation.move(playerId, move, reply),
   });
   /** Rooms guests' characters are in or can see. */
   #watched = new Set<AreaRoom>();
@@ -107,6 +116,8 @@ export class HostGame {
         const line = encodeShared(SharedEvent.Bark, { resref: dialog.resref, entry: dialog.entryList.indexOf(entry), screenX, screenY });
         this.#tellAll(SharedEvent.Bark, line);
       },
+      talk: (move, reply) => this.#talk(move, reply),
+      conversation: () => this.session.playing().length ? this.#seat.look() : undefined,
       visuals: new VisualSender((kind, data) => this.#tellAll(kind, data)),
     });
   }
@@ -237,6 +248,7 @@ export class HostGame {
     if(this.session.hostCreatureId !== (GameState.PartyManager.party[0]?.id ?? 0)) this.#seatGuests();
 
     const now = this.now();
+    this.#converse(now);
     if(now < this.#nextCapture) return;
     this.#nextCapture = now + NEAR_INTERVAL;
     const playing = this.session.playing();
@@ -260,9 +272,36 @@ export class HostGame {
   }
 
   #topics(): SharedTopic[] {
-    const { owner, listener } = GameState.CutsceneManager;
-    const speaker = this.#playerOf(listener) ?? this.#playerOf(owner);
-    return [...commonTopics(), this.#dialog.topic(speaker?.id ?? HOST_PLAYER_ID)];
+    return [...commonTopics(), this.#conversation.topic()];
+  }
+
+  #converse(now: number): void {
+    const paused = GameState.State === EngineState.PAUSED;
+    this.#conversation.update(paused ? 0 : Math.min(now - this.#lastUpdate, LONGEST_FRAME));
+    this.#lastUpdate = now;
+    this.#takeSeat();
+  }
+
+  #takeSeat(): void {
+    const body = this.#conversation.body();
+    const mark = HostConversation.markOf(body);
+    if(mark === this.#seatMark) return;
+    this.#seatMark = mark;
+    this.#seat.take(body);
+  }
+
+  /** The host's own player has one vote, like anyone else. */
+  #talk(move: TalkMove, reply: number): boolean {
+    const isAnswer = GameState.CutsceneManager.state === ConversationState.WAITING_FOR_PC_CHOICE;
+    if(this.#conversation.isActing || !this.#conversation.isOpen || !this.session.playing().length) return false;
+    if(move === TalkMove.Reply && !isAnswer) return false;
+    this.#takeSeat();
+    if(move === TalkMove.Reply){
+      if(!this.#seat.canPick) return true;
+      this.#seat.picked(reply);
+    }
+    this.#conversation.move(HOST_PLAYER_ID, move, reply);
+    return true;
   }
 
   /** The world stands still: someone paused, or the host has a full-screen menu open. */

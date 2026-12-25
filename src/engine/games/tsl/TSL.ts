@@ -16,6 +16,7 @@ export { InGameComputerCam } from "@engine/games/tsl/menu/InGameComputerCam";
 export { InGameConfirm } from "@engine/games/tsl/menu/InGameConfirm";
 export { InGameOverlay } from "@engine/games/tsl/menu/InGameOverlay";
 export { InGamePause } from "@engine/games/tsl/menu/InGamePause";
+export { InGameTalkNotice } from "@engine/games/tsl/menu/InGameTalkNotice";
 export { LoadScreen } from "@engine/games/tsl/menu/LoadScreen";
 export { MainMenu } from "@engine/games/tsl/menu/MainMenu";
 export { MainMovies } from "@engine/games/tsl/menu/MainMovies";

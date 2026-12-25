@@ -1,5 +1,5 @@
-import { isMultiplayerGuest, sendOrder, shareBark } from "@engine/multiplayer/multiplayerRole";
-import { makeOrder, OrderKind } from "@engine/multiplayer/orders/Order";
+import { isMultiplayerGuest, isTalkShared, shareBark } from "@engine/multiplayer/multiplayerRole";
+import { TalkMove } from "@engine/multiplayer/shared/ConversationSeat";
 import type { OdysseyFace3 } from "@engine/render/odyssey/OdysseyFace3";
 import { Camera, PerspectiveCamera } from "@gpu/scene/Camera";
 import { isWorldDialogStuntAnimation } from "@engine/module/animation/worldSpaceDialogAnimation";
@@ -954,10 +954,7 @@ export class CutsceneManager {
     if(!this.currentEntry.skippable) { return; }
     if(this.currentEntry.checkList.isSkipped){ return; }
     if(this.currentEntry.repliesShown){ return; }
-    if(isMultiplayerGuest()){
-      sendOrder(makeOrder(OrderKind.SkipLine));
-      return;
-    }
+    if(isTalkShared(TalkMove.Skip)) return;
     this.currentEntry.checkList.isSkipped = true;
     this.audioEmitter.stop();
     this.currentEntry.resetLIP();
@@ -1170,11 +1167,7 @@ export class CutsceneManager {
     if(this.paused){
       return;
     }
-    if(isMultiplayerGuest()){
-      const index = this.currentReplies.indexOf(reply);
-      if(index >= 0) sendOrder(makeOrder(OrderKind.ChooseReply, { value: index }));
-      return;
-    }
+    if(isTalkShared(TalkMove.Reply, this.currentReplies.indexOf(reply))) return;
     if (!reply) {
       this.endConversation();
       return;
@@ -1348,10 +1341,7 @@ export class CutsceneManager {
    * @param runEndScripts - Whether the end scripts run
    */
   static endConversation(aborted = false, runEndScripts = true) {
-    if(aborted && isMultiplayerGuest()){
-      sendOrder(makeOrder(OrderKind.AbortTalk));
-      return;
-    }
+    if(aborted && isTalkShared(TalkMove.Leave)) return;
     const wasBark = this.cutsceneMode == CutsceneMode.BARK;
     const hadPendingPartySwitch = !!this.pendingPartyDialogSwitch;
     // Capture before teardown — ScriptEndDialogu / k_def_endconv (master 1011)

@@ -1,5 +1,6 @@
 import { GameState } from "@engine/runtime/GameState";
 import { replyNumbersHidden, replyRowText } from "@engine/gui/dialogReplyText";
+import { paintReplyRows, replyLookMark, replyTag } from "@engine/gui/replyRows";
 import { EngineMode } from "@engine/enums/engine/EngineMode";
 import { GameMenu } from "@engine/gui";
 import type { GUIListBox, GUILabel } from "@engine/gui";
@@ -13,6 +14,8 @@ import { AudioEngine } from "@engine/audio/AudioEngine";
 import { AudioEngineChannel } from "@core/enums/audio/AudioEngineChannel";
 import { TextureLoader } from "@engine/loaders";
 import type { OdysseyTexture } from "@engine/render/odyssey/OdysseyTexture";
+import type { Creature } from "@engine/module/creature/Creature";
+import { isMultiplayerGuest } from "@engine/multiplayer/multiplayerRole";
 import { EngineModeController } from '@engine/runtime/EngineModeController';
 
 /**
@@ -137,6 +140,8 @@ export class InGameComputer extends GameMenu {
    */
   updateSkills() {
     const leader =
+      // A guest leads the party on their own screen; the host's leader is the one at the computer.
+      (isMultiplayerGuest() ? GameState.CutsceneManager.listener as Creature : undefined) ||
       GameState.PartyManager?.party?.[0] ||
       GameState.PartyManager.getCurrentPlayer?.();
     const computerRank = leader?.getSkillRank?.(SkillType.COMPUTER_USE) ?? 0;
@@ -207,22 +212,27 @@ export class InGameComputer extends GameMenu {
   private replyTexts: string[] = [];
   /** Whether the rows on screen carry numbers. */
   private repliesNumbered = true;
+  /** How the rows on screen show the other players' part in a multiplayer choice. */
+  private repliesMark = '';
 
   /** Each row keeps its reply's original number. */
   private replyRows(numbered: boolean): string[] {
-    return this.replyTexts.map((text, row) => replyRowText(this.replyIndexMap[row], text, numbered));
+    return this.replyTexts.map((text, row) => replyRowText(this.replyIndexMap[row], text, numbered) + replyTag(this.replyIndexMap[row]));
   }
 
-  /** Redraw the reply rows when play switches between the pad and keyboard. */
+  /** Redraw the reply rows when play switches between the pad and keyboard, or another player is choosing. */
   refreshReplyNumbers(){
     const numbered = !replyNumbersHidden();
-    if(numbered === this.repliesNumbered) return;
+    const mark = replyLookMark();
+    if(numbered === this.repliesNumbered && mark === this.repliesMark) return;
     const list = this.LB_REPLIES;
     if(!list || !this.replyTexts.length || list.children.length !== this.replyTexts.length) return;
     this.repliesNumbered = numbered;
+    this.repliesMark = mark;
     const selected = list.selectionIndex;
     list.setItems(this.replyRows(numbered));
     if(selected >= 0) list.setSelectedControl(selected, false);
+    paintReplyRows(list, (row) => this.replyIndexMap[row]);
   }
 
   update(delta: number = 0){
@@ -245,6 +255,7 @@ export class InGameComputer extends GameMenu {
       this.replyIndexMap.push(i);
     }
     this.repliesNumbered = !replyNumbersHidden();
+    this.repliesMark = '';
     const texts = this.replyRows(this.repliesNumbered);
     this.LB_REPLIES.setItems(texts);
     if(texts.length){

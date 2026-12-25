@@ -59,9 +59,16 @@ export const SHARED_CODECS = {
   [SharedEvent.Experience]: struct({ creature: u32, experience: u32 }),
   [SharedEvent.Dialog]: struct({
     open: bool, conversation: u32, resref: text(32), owner: u32, listener: u32,
-    /** The player who picks the replies. */
-    chooser: u8,
     line: u32, entry: i32, waiting: bool, replies: list(u16, 256),
+    /** Everyone picks a reply and rolls for it. */
+    voting: bool,
+    /** Left to pick in; 0 before the first pick. */
+    seconds: f32,
+    /** The player whose roll won, or -1. */
+    winner: i32,
+    voters: list(struct({ player: u8, picked: bool, reply: u16, roll: u8 }), 16),
+    /** Who wants to skip this line, and who wants to end the conversation. */
+    skips: list(u8, 16), leaves: list(u8, 16),
   }),
   [SharedEvent.Bark]: struct({ resref: text(32), entry: i32, screenX: i32, screenY: i32 }),
   [SharedEvent.Screen]: struct({

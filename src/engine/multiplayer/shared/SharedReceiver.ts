@@ -11,6 +11,7 @@ import { RemoteScreen } from "@engine/multiplayer/multiplayerRole";
 import { makeOrder, OrderKind } from "@engine/multiplayer/orders/Order";
 import type { Order } from "@engine/multiplayer/orders/Order";
 import type { OrderCollector } from "@engine/multiplayer/orders/OrderCollector";
+import type { ConversationSeat } from "@engine/multiplayer/shared/ConversationSeat";
 import { DialogFollower } from "@engine/multiplayer/shared/DialogFollower";
 import { decodeShared, SharedEvent } from "@engine/multiplayer/shared/sharedEvents";
 import type { SharedBody, SharedItem, SharedQueueEntry } from "@engine/multiplayer/shared/sharedEvents";
@@ -31,7 +32,7 @@ const object = (id: number): GameObject | undefined =>
 
 /** On a guest: keeps the party's belongings, journal, queue and conversation the same as the host's. */
 export class SharedReceiver {
-  readonly dialog = new DialogFollower();
+  readonly dialog: DialogFollower;
   #visuals = new VisualPlayer();
   #items = new Map<number, Item>();
   /** What each party member wore when the host last spoke, slot to item id. */
@@ -45,7 +46,8 @@ export class SharedReceiver {
   /** Something was named that isn't here; the host is asked for everything again. */
   #missing = false;
 
-  constructor(private collector: OrderCollector){
+  constructor(private collector: OrderCollector, seat: ConversationSeat){
+    this.dialog = new DialogFollower(seat);
     for(const item of GameState.InventoryManager.inventory) this.#items.set(item.id, item);
     for(const creature of [...GameState.PartyManager.party, ...(GameState.module?.area?.creatures ?? [])]){
       if(!creature) continue;

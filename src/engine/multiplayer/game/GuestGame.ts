@@ -11,12 +11,19 @@ import { encodeOrder, makeOrder, OrderKind } from "@engine/multiplayer/orders/Or
 import type { Order } from "@engine/multiplayer/orders/Order";
 import { decodeShared, SharedEvent } from "@engine/multiplayer/shared/sharedEvents";
 import type { AwayReason } from "@engine/multiplayer/shared/sharedEvents";
+import { ConversationSeat, TalkMove } from "@engine/multiplayer/shared/ConversationSeat";
+import { conversationTable } from "@engine/multiplayer/shared/conversationTable";
 import { SharedReceiver } from "@engine/multiplayer/shared/SharedReceiver";
 import { dropSnapshotFolders, loadSnapshot } from "@engine/multiplayer/snapshot/gameSnapshot";
 import type { Transport } from "@engine/multiplayer/transport/Transport";
 import { WorldApplier } from "@engine/multiplayer/world/WorldApplier";
 import { GameState } from "@engine/runtime/GameState";
 
+const TALK_ORDERS: Record<TalkMove, OrderKind> = {
+  [TalkMove.Reply]: OrderKind.ChooseReply,
+  [TalkMove.Skip]: OrderKind.SkipLine,
+  [TalkMove.Leave]: OrderKind.AbortTalk,
+};
 const MOVE_INTERVAL = 0.05;
 /** Seconds a new character has to stay the same before the player is told. */
 const SETTLE_TIME = 1;
@@ -37,6 +44,8 @@ export class GuestGame {
   #askedStealth?: boolean;
   #loading?: { id: number; data: Uint8Array };
   #busy = false;
+  /** What this player may do in the host's conversation. */
+  #seat = new ConversationSeat(conversationTable(() => this.session.lobby?.players ?? [], () => this.session.self?.id ?? -1, () => this.now()));
   /** Name of the party member this player has; null until the first is known. */
   #playing: string | undefined | null = null;
   #changedAt = 0;
@@ -53,6 +62,8 @@ export class GuestGame {
     setMultiplayerRole('guest', {
       drive: (creature, delta) => this.#applier.drive(creature, delta),
       order: (order) => this.#send(order),
+      talk: (move, reply) => { this.#talk(move, reply); return true; },
+      conversation: () => this.#seat.look(),
     });
     this.session = new GuestSession(transport, identity, name, {
       ...events,
@@ -96,7 +107,7 @@ export class GuestGame {
         await loadSnapshot(data);
         await this.#untilPlaying(before);
         if(this.#loading) continue;
-        this.#shared = new SharedReceiver(this.#collector);
+        this.#shared = new SharedReceiver(this.#collector, this.#seat);
         this.#takeCharacter();
         this.session.snapshotLoaded(id);
       }
@@ -165,6 +176,14 @@ export class GuestGame {
       this.#playing = name;
       this.events.characterChanged?.(name);
     }
+  }
+
+  #talk(move: TalkMove, reply: number): void {
+    if(move === TalkMove.Reply){
+      if(reply < 0 || !this.#seat.canPick) return;
+      this.#seat.picked(reply);
+    }
+    this.#send(makeOrder(TALK_ORDERS[move], { value: reply }));
   }
 
   #send(order: Order): void {

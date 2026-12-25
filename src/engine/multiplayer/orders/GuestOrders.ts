@@ -1,4 +1,3 @@
-import { ConversationState } from "@core/enums/dialog/ConversationState";
 import { InventoryDisturbType } from "@core/enums/nwscript/InventoryDisturbType";
 import type { Creature } from "@engine/module/creature/Creature";
 import type { GameObject } from "@engine/module/game-object/GameObject";
@@ -20,6 +19,7 @@ import { runOrder } from "@engine/multiplayer/orders/runOrder";
 import type { Guest } from "@engine/multiplayer/session/HostSession";
 import { encodeShared, SharedEvent } from "@engine/multiplayer/shared/sharedEvents";
 import { shareItem } from "@engine/multiplayer/shared/sharedTopics";
+import { TalkMove } from "@engine/multiplayer/shared/ConversationSeat";
 import type { QueueSerials } from "@engine/multiplayer/shared/QueueSerials";
 import { GameState } from "@engine/runtime/GameState";
 
@@ -33,6 +33,7 @@ interface Desk {
   share(guest: Guest, kind: SharedEvent, data: Uint8Array): void;
   /** Items this player already has. */
   known(playerId: number): Map<number, string>;
+  talk(playerId: number, move: TalkMove, reply: number): void;
 }
 
 /** On the host: carries out what guests ask for, one guest at a time and only for their own character. */
@@ -90,9 +91,9 @@ export class GuestOrders {
   #run(guest: Guest, order: Order): void {
     switch(order.kind){
       case OrderKind.Resync: this.desk.resend(guest.id, order.value === 1); return;
-      case OrderKind.ChooseReply:
-      case OrderKind.SkipLine:
-      case OrderKind.AbortTalk: this.#talk(guest, order); return;
+      case OrderKind.ChooseReply: this.desk.talk(guest.id, TalkMove.Reply, order.value); return;
+      case OrderKind.SkipLine: this.desk.talk(guest.id, TalkMove.Skip, -1); return;
+      case OrderKind.AbortTalk: this.desk.talk(guest.id, TalkMove.Leave, -1); return;
       case OrderKind.TakeAll:
       case OrderKind.GiveItem:
       case OrderKind.CloseContainer: this.#useContainer(guest, order); return;
@@ -150,21 +151,6 @@ export class GuestOrders {
         return true;
       }
       default: return false;
-    }
-  }
-
-  /** Only the player whose character is talking runs the conversation. */
-  #talk(guest: Guest, order: Order): void {
-    const cutscene = GameState.CutsceneManager;
-    const creature = this.desk.creatureOf(guest.id);
-    // A line that has just ended, or someone else's to skip: nothing to undo.
-    if(!cutscene.active || !creature) return;
-    if(cutscene.listener !== creature && cutscene.owner !== creature) return;
-    if(order.kind === OrderKind.SkipLine) cutscene.playerSkipEntry(cutscene.currentEntry);
-    else if(order.kind === OrderKind.AbortTalk) cutscene.endConversation(true);
-    else if(cutscene.state === ConversationState.WAITING_FOR_PC_CHOICE){
-      const reply = cutscene.currentReplies[order.value];
-      if(reply) cutscene.onReplySelect(reply);
     }
   }
 

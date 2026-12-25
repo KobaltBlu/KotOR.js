@@ -76,6 +76,8 @@ export class EngineModeController {
         GameState.MenuManager.InGameAreaTransition.hideAreaTransition();
     }
 
+    if(mode != EngineMode.DIALOG) GameState.MenuManager.InGameTalkNotice?.tell('');
+
     // Minigame: keep party InGameOverlay off the menu stack so GUI pop
     // (options etc.) cannot reshow the HUD via Remove → show.
     if(mode == EngineMode.MINIGAME){

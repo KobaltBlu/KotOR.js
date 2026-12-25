@@ -3,11 +3,9 @@ import { DLGConversationType } from "@core/enums/dialog/DLGConversationType";
 import { DLGObject } from "@engine/dialog/DLGObject";
 import type { DLGNode } from "@engine/dialog/DLGNode";
 import { EngineMode } from "@engine/enums/engine/EngineMode";
-import type { SharedBody, SharedEvent } from "@engine/multiplayer/shared/sharedEvents";
+import type { ConversationSeat, DialogBody } from "@engine/multiplayer/shared/ConversationSeat";
 import { EngineModeController } from "@engine/runtime/EngineModeController";
 import { GameState } from "@engine/runtime/GameState";
-
-type DialogBody = SharedBody<SharedEvent.Dialog>;
 
 /** On a guest: plays the host's conversation from this machine's own copy of it. */
 export class DialogFollower {
@@ -17,19 +15,17 @@ export class DialogFollower {
   #waiting = false;
   #ready = false;
 
+  constructor(private seat: ConversationSeat){}
+
   apply(body: DialogBody): void {
     this.#wanted = body;
+    this.seat.take(body);
     if(!body.open){
       this.stop();
       return;
     }
     if(this.#conversation !== body.conversation) this.#start(body);
     else if(this.#ready) this.#show();
-  }
-
-  /** True when this player picks the replies. */
-  chooses(playerId: number): boolean {
-    return !!this.#wanted?.open && this.#wanted.chooser === playerId;
   }
 
   lineOf(resref: string, entry: number): DLGNode | undefined {

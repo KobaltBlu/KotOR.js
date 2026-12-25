@@ -1,4 +1,4 @@
-import { isMultiplayerGuest, isMultiplayerHost } from "@engine/multiplayer/multiplayerRole";
+import { conversationLook, isMultiplayerGuest, isMultiplayerHost } from "@engine/multiplayer/multiplayerRole";
 import { Vector3 } from "@math";
 import { shouldSkipIntro } from "@engine/runtime/skipIntroOption";
 
@@ -373,6 +373,7 @@ export class GameLoop {
     if(isEntryMode){
       GameState.scene_cursor_holder.visible = false;
     }
+    GameState.MenuManager.InGameTalkNotice?.tell(conversationLook()?.notice ?? '');
     GameState.CutsceneManager.update(delta);
     if(GameState.State == EngineState.PAUSED || GameState.MenuManager.activeModals.length){
       GameState.module.tickPaused(delta);

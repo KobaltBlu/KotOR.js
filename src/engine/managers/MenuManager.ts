@@ -55,6 +55,7 @@ export class MenuManager {
   static CharGenSkills: KOTOR.CharGenSkills;
   static InGameAreaTransition: KOTOR.InGameAreaTransition;
   static InGameBark: KOTOR.InGameBark;
+  static InGameTalkNotice: KOTOR.InGameTalkNotice;
   static InGameComputer: KOTOR.InGameComputer;
   static InGameComputerCam: KOTOR.InGameComputerCam;
   static InGameConfirm: KOTOR.InGameConfirm;
@@ -738,6 +739,10 @@ export class MenuManager {
           KOTOR.MenuPazaakGame, KOTOR.MenuPazaakSetup, TSL.MenuGameOver,
         ];
       }
+
+      MenuManager.InGameTalkNotice = await MenuManager.GameMenuLoader(
+        GameState.GameKey == GameEngineType.TSL ? TSL.InGameTalkNotice : KOTOR.InGameTalkNotice
+      ) as KOTOR.InGameTalkNotice;
 
       MenuManager.MenuStatusSummary = await MenuManager.GameMenuLoader(
         GameState.GameKey == GameEngineType.TSL ? TSL.MenuStatusSummary : KOTOR.MenuStatusSummary
