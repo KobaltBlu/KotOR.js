@@ -34,12 +34,16 @@ export enum ModuleItemProperty {
   DamageReduced = 16,
   DamageResist = 17,
   Damage_Vulnerability = 18,
+  /** TSL: the wearer's steps make no sound while sneaking. */
+  DampenSound = 63,
   DecreaseAC = 20,
   DecreaseAbilityScore = 19,
   DecreasedSkill = 21,
   Disguise = 59,
   /** TSL: cuts doors and placeables open (the plasma torch). */
   DoorCutting = 64,
+  /** TSL: cuts locked doors open the way a lightsaber does. */
+  DoorSabering = 65,
   Droid_Repair_Kit = 58,
   Enhancement = 5,
   EnhancementAlignmentGroup = 6,

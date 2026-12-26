@@ -2608,7 +2608,16 @@ NWScriptDefK1.Actions = {
     action: function(this: NWScriptInstance, args: [GameObject, GameObject]){
       if(!args[0] || !args[1]) return 0;
       // The spell being resisted is the one this script runs for.
-      return args[1].resistForce(args[0], this.talent as { userType?: number; inate?: number } | undefined);
+      const talent = this.talent as { id: number; userType?: number; inate?: number; name?: number } | undefined;
+      const result = args[1].resistForce(args[0], talent);
+      if(result === 2){
+        // "<target> is immune to <power>", told to the one the player controls.
+        const leader = GameState.PartyManager.getCurrentPlayer();
+        if(leader === args[0] || leader === args[1]){
+          GameState.FeedbackMessageManager.AddStrRef(1458, [args[1].getName(), GameState.TLKManager.GetStringById(talent?.name)?.Value ?? '']);
+        }
+      }
+      return result;
     }
   },
   170:{

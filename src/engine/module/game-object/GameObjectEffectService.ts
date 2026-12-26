@@ -181,17 +181,27 @@ export class GameObjectEffectService {
     }
   }
 
+  /** Spell immunity names one spell, or -1 for all of them. */
+  private isImmuneToSpell(spellId: number | undefined): boolean {
+    return this.host.effects.some((effect) => {
+      if(effect?.type !== GameEffectType.EffectSpellImmunity) return false;
+      const immuneTo = effect.getInt(0);
+      return immuneTo === -1 || immuneTo === spellId;
+    });
+  }
+
   /**
    * ResistForce as both games run it. Only a Force power (spells.2da UserType 1)
    * can be resisted, and only by a creature that has Force resistance: it resists
    * when d20 + the caster's level is below that resistance. A creature with none
    * never resists. For any other UserType, K1 returns -1; TSL returns 0 for
    * UserType 2 and -1 for the rest. No spell, or a target that is not a creature,
-   * gives 0.
+   * gives 0. A creature immune to the spell gives 2 whatever its UserType.
    */
-  resistForce(caster: GameObject, spell?: { userType?: number; inate?: number } | null): number {
+  resistForce(caster: GameObject, spell?: { id?: number; userType?: number; inate?: number } | null): number {
     if(!caster || !spell) return 0;
     if(!isCreature(this.host)) return 0;
+    if(this.isImmuneToSpell(spell.id)) return 2;
     const userType = spell.userType | 0;
     if(userType !== 1){
       if(this.runtime.getGameKey() === 'k2' && userType === 2) return 0;

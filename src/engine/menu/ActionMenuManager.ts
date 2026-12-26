@@ -6,6 +6,7 @@ import type { Creature } from "@engine/module/creature/Creature";
 import type { Item } from "@engine/module/Item";
 import { IActionPanelLists } from "@engine/interface/gui/IActionPanelLists";
 import { GameEngineType } from "@core/enums/engine/GameEngineType";
+import { ModuleItemProperty } from "@core/enums/module/ModuleItemProperty";
 import { ActionType } from "@core/enums/actions/ActionType";
 import { SkillType } from "@core/enums/nwscript/SkillType";
 import { ActionParameterType, GameObjectConstant, ModuleTriggerType } from "@core/enums";
@@ -199,10 +200,10 @@ export class ActionMenuManager {
     return !!ActionMenuManager.oPC?.area?.restrictMode;
   }
 
-  /** TSL DoorSaber gate: main-hand (RIGHTHAND / inventory slot 0x10) lightsaber only. */
-  static oPCHasMainHandLightsaber(): boolean {
-    const pc = ActionMenuManager.oPC;
-    return !!pc?.equipment?.RIGHTHAND?.isLightsaber?.();
+  /** TSL: the main-hand weapon cuts doors open, being a lightsaber or made for it. */
+  static oPCCanCutDoors(): boolean {
+    const weapon = ActionMenuManager.oPC?.equipment?.RIGHTHAND;
+    return !!weapon && (weapon.isLightsaber() || weapon.hasProperty(ModuleItemProperty.DoorSabering));
   }
 
   static tlkName(strRef: number, fallback: string = ''): string {
@@ -968,7 +969,7 @@ export class ActionMenuManager {
           if(
             isTSL &&
             !door.plot &&
-            ActionMenuManager.oPCHasMainHandLightsaber()
+            ActionMenuManager.oPCCanCutDoors()
           ){
             const saber = new GameState.ActionFactory.ActionDoorSaber();
             saber.setOwner(ActionMenuManager.oPC as GameObject);
