@@ -560,6 +560,18 @@ export class PartyManager {
     }
   }
 
+  /**
+   * TSL's story keeps the player's alignment in G_PC_Align_Val. It is set when
+   * the character enters the game, and here also for saves made without it.
+   */
+  static NotePlayerAlignment(player: Creature){
+    if(GameState.GameKey !== GameEngineType.TSL) return;
+    const globals = GameState.GlobalVariableManager;
+    if(player.isPlayerCharacter() && !globals.GetGlobalNumber('G_PC_Align_Val')){
+      globals.SetGlobalNumber('G_PC_Align_Val', player.getGoodEvil());
+    }
+  }
+
   static #eventListeners: Map<PartyManagerEvent, Function[]> = new Map();
 
   /**
@@ -2245,6 +2257,7 @@ export class PartyManager {
     const live = PartyManager.GetLiveNPCObject(memberID);
     if(live && PartyManager.party.indexOf(live) === -1){
       PartyManager.AddCreatureToParty(memberID, live);
+      live.handleAlignmentInfluence();
       if(live.container){
         live.container.removeFromParent();
         GameState.group.party.add(live.container);
@@ -2302,6 +2315,7 @@ export class PartyManager {
         PartyManager.AddPortraitToOrder( partyMember.getPortraitResRef() );
         PartyManager.party[ PartyManager.GetCreatureStartingPartyIndex(partyMember) ] = partyMember;
         PartyManager.ApplySpawnCatchUp(partyMember, memberID);
+        partyMember.handleAlignmentInfluence();
         const area = GameState.module?.area;
         if(area){
           area.assignArea(partyMember);
@@ -2391,6 +2405,7 @@ export class PartyManager {
       live.setFacing(location?.getFacing?.() ?? live.getFacing(), true);
       live.getCurrentRoom();
       PartyManager.ApplySpawnCatchUp(live, npcId);
+      live.handleAlignmentInfluence();
       return live;
     }
 
@@ -2406,6 +2421,7 @@ export class PartyManager {
       partyMember.addEffect(effect, GameEffectDurationType.INSTANT);
     }
     PartyManager.ApplySpawnCatchUp(partyMember, npcId);
+    partyMember.handleAlignmentInfluence();
     partyMember.clearAllActions();
     partyMember.loadModel().then( (model: GpuOdysseyModel) => {
       partyMember.model.userData.gameObject = partyMember;
@@ -2446,6 +2462,7 @@ export class PartyManager {
     partyMember.npcId = npcId;
     partyMember.isPM = true;
     partyMember.load();
+    partyMember.handleAlignmentInfluence();
     if(!partyMember.partyFollowInfo){
       partyMember.partyFollowInfo = createDefaultPartyFollowInfo();
     }

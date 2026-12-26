@@ -84,6 +84,7 @@ export class AreaPartyBootstrap {
         partyManager.Player.collisionManager.groundFace = undefined;
         partyManager.Player.collisionManager.lastGroundFace = undefined;
         partyManager.Player.load();
+        partyManager.NotePlayerAlignment?.(partyManager.Player);
         try{
           const model = await partyManager.Player.loadModel();
           partyManager.Player.model = model;
@@ -111,6 +112,7 @@ export class AreaPartyBootstrap {
 
         player.load();
         partyManager.Player = player;
+        partyManager.NotePlayerAlignment?.(player);
 
         if(!area.miniGame){
           partyManager.party[ partyManager.GetCreatureStartingPartyIndex(player) ] = player;
