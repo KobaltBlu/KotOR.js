@@ -1468,7 +1468,6 @@ export class GameObject {
   damage(amount = 0, oAttacker?: GameObject, delayTime = 0){
     this.subtractHP(amount);
     this.combatData.lastDamager = oAttacker;
-    this.combatData.lastAttacker = oAttacker;
     this.assignHostileActor(oAttacker);
     this.onDamaged();
   }

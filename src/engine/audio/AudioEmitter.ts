@@ -74,10 +74,9 @@ export class AudioEmitter {
   playbackRateVariation: number = 0;
   /**
    * FixedVariance (UTS / SoundObjectSetFixedVariance).
-   * Playback-rate multiplier in [0.5, 2]; when set, random pitch variance is ignored
-   * (SetFixedVariance clears fixed-variance).
+   * Playback-rate multiplier in [0.5, 2]; in that range random pitch variance is ignored.
    */
-  fixedVariance: number = 1;
+  fixedVariance: number = 0;
   elevation: number = 0;
 
   priority: number = PRIORITY_GROUP_DEFAULT;
@@ -972,7 +971,7 @@ export class AudioEmitter {
   getPlaybackRate(): number {
     // : FixedVariance in [0.5, 2] replaces random pitch (helper).
     const fv = this.fixedVariance;
-    if(Number.isFinite(fv) && fv >= 0.5 && fv <= 2 && fv !== 1){
+    if(Number.isFinite(fv) && fv >= 0.5 && fv <= 2){
       return this.playbackRate * fv;
     }
     return this.playbackRate + this.getRandomVariation(this.playbackRateVariation);

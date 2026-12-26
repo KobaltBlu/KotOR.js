@@ -127,7 +127,7 @@ export class Sound extends GameObject {
     this.active = true;
     this.commandable = 1;
     this.continuous = false;
-    this.fixedVariance = 1;
+    this.fixedVariance = 0;
     this.generatedType = 0;
     this.hours = 0;
     this.interval = 0;
@@ -193,17 +193,16 @@ export class Sound extends GameObject {
   async loadSound(){
     const priorityGroup = GameState.SWRuleSet.getPriorityGroupById(this.priority);
     const type = !!this.positional ? AudioEmitterType.POSITIONAL : AudioEmitterType.GLOBAL;
-    // LoadFromMessage promote: Continuous && 1 sound && Interval==0 && !RandomPosition → Looping.
-    // Only its playback loops: it stays an ordinary sound, and saves as it was.
-    const looping = this.looping
-      || (this.continuous && this.soundResRefs.length === 1 && !this.randomPosition && (this.interval | 0) === 0);
+    // One sound repeated without a pause loops too, but it is not a streamed sound.
+    // Only its playback loops: it saves as it was.
+    const repeatsAlone = !!this.continuous && this.soundResRefs.length === 1 && !this.randomPosition && (this.interval | 0) === 0;
     if(this.audioEmitter){
       this.audioEmitter.destroy();
     }
     this.audioEmitter = new AudioEmitter(this.audioEngine, AudioEngineChannel.SFX);
     this.audioEmitter.name = this.tag;
     this.audioEmitter.isActive = this.active && (this.timeOfDayActive ?? true);
-    this.audioEmitter.isLooping = looping;
+    this.audioEmitter.isLooping = !!this.looping || repeatsAlone;
     this.audioEmitter.isStreamed = this.looping;
     this.audioEmitter.isContinuous = this.continuous;
     this.audioEmitter.isRandom = this.random;
@@ -211,8 +210,12 @@ export class Sound extends GameObject {
     this.audioEmitter.interval = this.interval;
     this.audioEmitter.intervalVariation = this.intervalVariation;
     this.audioEmitter.playbackRate = 1;
-    this.audioEmitter.playbackRateVariation = this.pitchVariation > 0 ? this.pitchVariation : priorityGroup?.playbackvariance || 0;
-    this.audioEmitter.fixedVariance = this.fixedVariance;
+    if(this.isStreamed()){
+      this.audioEmitter.playbackRateVariation = 0;
+    }else{
+      this.audioEmitter.playbackRateVariation = this.pitchVariation > 0 ? this.pitchVariation : priorityGroup?.playbackvariance || 0;
+      this.audioEmitter.fixedVariance = this.fixedVariance;
+    }
     this.audioEmitter.volume = Math.max(0, Math.min(127, this.volume));
     this.audioEmitter.volumeVariation = this.volumeVariation || 0;
     this.audioEmitter.setPriorityGroupId(Number.isFinite(this.priority) ? this.priority : AudioPriorityGroup.DEFAULT);
@@ -287,18 +290,17 @@ export class Sound extends GameObject {
 
   setPitchVariation(pitchVariation: number = 1.0): Sound {
     this.pitchVariation = Math.max(0, Math.min(2.0, pitchVariation));
-    if(this.audioEmitter){
+    if(this.audioEmitter && !this.isStreamed()){
       this.audioEmitter.playbackRateVariation = this.pitchVariation;
     }
     return this;
   }
 
   setFixedVariance(fixedVariance: number = 1.0): Sound {
-    // SetFixedVariance accepts [0.5, 2]; outside range is ignored on the source.
-    const v = Math.max(0, Math.min(2.0, fixedVariance));
-    this.fixedVariance = v;
-    if(this.audioEmitter){
-      this.audioEmitter.fixedVariance = v;
+    // Kept as given; the emitter only plays with it from 0.5 to 2.
+    this.fixedVariance = fixedVariance;
+    if(this.audioEmitter && !this.isStreamed()){
+      this.audioEmitter.fixedVariance = fixedVariance;
     }
     return this;
   }
@@ -330,14 +332,22 @@ export class Sound extends GameObject {
   }
 
   /**
-   * FadeAndStop — deactivate then fade/stop the source.
+   * Sounds set to loop are streamed. Only those fade out, and they always play
+   * at their own pitch.
+   */
+  isStreamed(): boolean {
+    return !!this.looping;
+  }
+
+  /**
+   * FadeAndStop — deactivate, then fade a streamed sound out. Any other stops at once.
    * @param fadeSeconds NWScript fSeconds (converted to ms in; Web Audio uses seconds).
    */
   fadeAndStop(fadeSeconds: number = 0): Sound {
     this.active = false;
     if(this.audioEmitter){
       this.audioEmitter.isActive = this.active && (this.timeOfDayActive ?? true);
-      const t = Math.max(0, fadeSeconds);
+      const t = this.isStreamed() ? Math.max(0, fadeSeconds) : 0;
       this.audioEmitter.stop(t);
     }
     return this;

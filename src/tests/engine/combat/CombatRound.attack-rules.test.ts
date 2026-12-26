@@ -474,6 +474,7 @@ describe('combat retail rules', () => {
       const landed = swing({ roll: 14 });
       expect(landed.attack.log).toBeDefined();
       landed.attack.applyDamageEffectToCreature = jest.fn() as any;
+      (landed.combat.owner as any).combatData ??= {};
       landed.combat.signalAttackResult(landed.attack);
       expect(landed.attack.log).toBeUndefined();
 

@@ -72,7 +72,6 @@ export class EffectDamage extends GameEffect {
       this.resolvedDamage = 0;
       this.logToParty(channels, 0);
       this.object.combatData.lastDamager = this.creator;
-      this.object.combatData.lastAttacker = this.creator;
       this.object.assignHostileActor(this.creator);
       this.rememberAmounts(channels);
       this.object.onDamaged?.(false);
@@ -88,7 +87,6 @@ export class EffectDamage extends GameEffect {
       this.resolvedDamage = 0;
       this.logToParty(channels, 0);
       this.object.combatData.lastDamager = this.creator;
-      this.object.combatData.lastAttacker = this.creator;
       this.object.assignHostileActor(this.creator);
       return;
     }
@@ -138,7 +136,6 @@ export class EffectDamage extends GameEffect {
       this.object.subtractHP(amount);
     }
     this.object.combatData.lastDamager = this.creator;
-    this.object.combatData.lastAttacker = this.creator;
     this.object.assignHostileActor(this.creator);
     this.rememberAmounts(channels);
 

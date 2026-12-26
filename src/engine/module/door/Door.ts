@@ -895,7 +895,7 @@ export class Door extends GameObject {
 
   override onDamaged(): boolean{
     // effect apply door/placeable — BroadcastCombatStateToParty(attacker, INVALID)
-    const damager = this.combatData.lastDamager ?? this.combatData.lastAttacker;
+    const damager = this.combatData.lastDamager;
     if(isCreature(damager)){
       damager.broadcastCombatStateToParty();
     }

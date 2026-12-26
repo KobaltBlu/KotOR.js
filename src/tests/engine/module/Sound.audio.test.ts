@@ -89,7 +89,7 @@ describe('Sound Continuous + Play active', () => {
     lastEmitter = undefined;
   });
 
-  test('Continuous + 1 sound + Interval=0 + !RandomPosition plays in a loop, but is not a looping sound', async () => {
+  test('one continuous sound without a pause or random position loops, but is not a streamed sound', async () => {
     const sound = Object.create(Sound.prototype) as Sound;
     sound.continuous = true;
     sound.soundResRefs = ['oneshot'];
@@ -135,6 +135,38 @@ describe('Sound Continuous + Play active', () => {
     expect(sound.active).toBe(false);
     expect(sound.audioEmitter.isActive).toBe(false);
     expect(stopFn).toHaveBeenCalled();
+  });
+
+  test('fadeAndStop fades a streamed sound and stops any other at once', () => {
+    for(const [looping, seconds] of [[true, 0.5], [false, 0]] as const){
+      const sound = Object.create(Sound.prototype) as Sound;
+      sound.looping = looping;
+      sound.audioEmitter = { isActive: true, start: startFn, stop: stopFn } as any;
+      sound.fadeAndStop(0.5);
+      expect(stopFn).toHaveBeenLastCalledWith(seconds);
+      expect(sound.active).toBe(false);
+    }
+  });
+
+  test('a streamed sound keeps its own pitch, whatever a script sets', () => {
+    const sound = Object.create(Sound.prototype) as Sound;
+    sound.audioEmitter = { fixedVariance: 0, playbackRateVariation: 0 } as any;
+    sound.looping = true;
+    sound.setFixedVariance(1.5);
+    expect([sound.fixedVariance, sound.audioEmitter.fixedVariance]).toEqual([1.5, 0]);
+    sound.looping = false;
+    sound.setFixedVariance(1.5);
+    expect([sound.fixedVariance, sound.audioEmitter.fixedVariance]).toEqual([1.5, 1.5]);
+  });
+
+  test('a fixed pitch out of range is kept but not played with', () => {
+    const { AudioEmitter } = jest.requireActual('@engine/audio/AudioEmitter') as any;
+    const rate = (fixedVariance: number) =>
+      AudioEmitter.prototype.getPlaybackRate.call({ fixedVariance, playbackRate: 1, playbackRateVariation: 0.25, getRandomVariation: (v: number) => v });
+    expect([0, 0.4, 0.5, 1, 2, 3].map(rate)).toEqual([1.25, 1.25, 0.5, 1, 2, 1.25]);
+    const sound = Object.create(Sound.prototype) as Sound;
+    sound.setFixedVariance(3);
+    expect(sound.fixedVariance).toBe(3);
   });
 
   test('start reactivates after fadeAndStop', () => {

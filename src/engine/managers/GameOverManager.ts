@@ -39,6 +39,12 @@ export class GameOverManager {
    */
   static suspendTempDeath = false;
 
+  /** K1: seconds left before a script's EndGame returns to the main menu. */
+  static endGameDelay = 0;
+
+  /** K1: how long EndGame leaves its message up. */
+  static readonly END_GAME_DELAY = 5;
+
   /** Seconds since the death sequence began. */
   static deathElapsed = 0;
 
@@ -72,6 +78,7 @@ export class GameOverManager {
   static Reset(){
     this.gameOver = false;
     this.endGamePending = false;
+    this.endGameDelay = 0;
     this.suspendTempDeath = false;
     this.deathElapsed = 0;
     this.deathSpeedBaseline = 0;
@@ -327,12 +334,14 @@ export class GameOverManager {
     GameState.timeScale = speed;
 
     const fading = GameState.FadeOverlayManager.isFading();
+    if(this.endGameDelay > 0) this.endGameDelay = Math.max(0, this.endGameDelay - Math.max(0, delta));
 
-    // K1: once the fade completes, return to the main menu.
+    // K1: once the fade completes, or the script's delay runs out, return to the main menu.
     if(
       GameState.GameKey == GameEngineType.KOTOR &&
-      !fading &&
-      GameState.FadeOverlayManager.state == FadeOverlayState.FADED_OUT
+      (this.endGamePending
+        ? this.endGameDelay <= 0
+        : !fading && GameState.FadeOverlayManager.state == FadeOverlayState.FADED_OUT)
     ){
       GameState.timeScale = 1;
       this.SetGameOver(false);
@@ -372,11 +381,19 @@ export class GameOverManager {
   }
 
   /**
-   * The EndGame script command: return to the main menu, after the death
-   * sequence when it is asked for.
+   * The EndGame script command: return to the main menu. When asked to, K1
+   * first shows the death message for five seconds, without a fade.
    */
   static EndGame(showDeathGui: boolean = false){
-    if(showDeathGui){
+    if(showDeathGui && GameState.GameKey == GameEngineType.KOTOR){
+      if(!this.gameOver){
+        this.SetGameOver(true);
+        this.deathElapsed = 0;
+        this.showK1DeathMessage();
+      }
+      this.endGameDelay = this.END_GAME_DELAY;
+      this.endGamePending = true;
+    }else if(showDeathGui){
       this.RunDeathSequence();
       // keeps endGamePending set while gameOver; drain after death UI finishes.
       this.endGamePending = true;

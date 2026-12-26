@@ -117,6 +117,7 @@ function makeCreature(opts: {
     equipment: { RIGHTHAND: opts.right, LEFTHAND: opts.left },
     position: opts.position ?? new Vector3(0, 0, 0),
     effects: [],
+    combatData: {},
     combatMode: 0,
     hasEffect: () => false,
     isSimpleCreature: () => false,

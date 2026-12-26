@@ -276,7 +276,7 @@ export class Placeable extends GameObject {
    * On damaged — effect apply door/placeable BroadcastCombatStateToParty(attacker, INVALID).
    */
   override onDamaged(){
-    const damager = this.combatData.lastDamager ?? this.combatData.lastAttacker;
+    const damager = this.combatData.lastDamager;
     if(isCreature(damager)){
       damager.broadcastCombatStateToParty();
     }

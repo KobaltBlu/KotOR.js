@@ -75,11 +75,13 @@ export class StatusSummaryManager {
     this.state.suppressed = Math.max(0, count | 0);
   }
 
-  /** Alignment change on the player, in points (positive is light side). */
-  static AlignmentShifted(creature: GameObject | undefined, delta: number){
-    if(!delta || !isCreature(creature)) return;
-    if(creature !== GameState.PartyManager?.Player) return;
-    this.UpdateStatus(delta > 0 ? StatusUpdate.LIGHT_SIDE : StatusUpdate.DARK_SIDE, delta);
+  /**
+   * A script moved a party member's alignment. The points are what the script
+   * asked for (positive is light side), even when the alignment was already at its end.
+   */
+  static AlignmentShifted(creature: GameObject | undefined, shift: number){
+    if(!shift || !isCreature(creature) || !creature.isPartyMember()) return;
+    this.UpdateStatus(shift > 0 ? StatusUpdate.LIGHT_SIDE : StatusUpdate.DARK_SIDE, shift);
   }
 
   /** Each frame in game: open the summary once play has been free for a moment. */

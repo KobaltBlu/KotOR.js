@@ -1397,6 +1397,12 @@ export class CombatRound {
     }
   }
 
+  /** Remember what an attack was made with: the weapon, claw or bite, or the gloves of a bare hand. */
+  private noteWeaponUsed(attack: CombatAttackData){
+    const owner = this.owner as Creature;
+    owner.combatData.lastWeaponUsed = attack.attackWeapon ?? owner.equipment?.ARMS;
+  }
+
   /**
    * Apply one attack's damage and floating-text feedback.
    */
@@ -1406,6 +1412,8 @@ export class CombatRound {
 
     const owner = this.owner as Creature;
     this.reportAttack(attack);
+    this.noteWeaponUsed(attack);
+    if(attack.reactObject?.combatData) attack.reactObject.combatData.lastAttacker = owner;
     const scripted = !!this.resultsCalculated;
     // ResolveOnHitVisuals — skipped on resultsCalculated (ResolveDamage scripted)
     if(!scripted){
@@ -1857,11 +1865,7 @@ export class CombatRound {
     if(combatAction.target){
       creature.combatData.lastAttackTarget = combatAction.target;
     }
-    // GetLastWeaponUsed / GetLastAttackType / GetLastAttackMode writers
-    creature.combatData.lastWeaponUsed =
-      creature.equipment?.RIGHTHAND ||
-      creature.equipment?.CLAW1 ||
-      undefined;
+    // GetLastAttackType / GetLastAttackMode writers
     creature.combatData.lastAttackType = combatAction.feat?.id ?? combatAction.featId ?? 0;
     if(creature.combatData.lastAttackType < 0){
       creature.combatData.lastAttackType = 0;
@@ -1892,6 +1896,7 @@ export class CombatRound {
 
     if(combatAction.target){
       combatAction.target.combatData.lastAttacker = creature;
+      if(this.currentAttack > 0) this.noteWeaponUsed(this.attackList[0]);
       creature.combatData.lastAttackResult = combatAction.attackResult;
       combatAction.target.onAttacked(combatAction.actionType);
     }

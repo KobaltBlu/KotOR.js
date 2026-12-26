@@ -107,6 +107,7 @@ import { isAreaOfEffect } from "@engine/module/guards/isAreaOfEffect";
 import { equipMostEffectiveArmour } from "@engine/module/creature/bestArmour";
 import { isCreature } from "@engine/module/guards/isCreature";
 import { adjustReputationForScript } from "@engine/nwscript/adjustReputation";
+import { getAlignmentShift } from "@engine/nwscript/alignmentShift";
 import { cancelCombatForScript } from "@engine/nwscript/cancelCombat";
 import { isDoor } from "@engine/module/guards/isDoor";
 import { getOpenLockDC, queueUnlockThenOpen } from "@engine/actions/lockPicking";
@@ -3003,11 +3004,11 @@ NWScriptDefK1.Actions = {
     args: [NWScriptDataType.OBJECT, NWScriptDataType.INTEGER, NWScriptDataType.INTEGER],
     action: function(this: NWScriptInstance, args: [Creature, number, number, number?]){
       if(isCreature(args[0])){
-        const before = args[0].getGoodEvil();
+        const shift = getAlignmentShift(args[0].getGoodEvil(), args[2], args[1]);
         // TSL's fourth argument keeps the shift from the story and the companions.
         const quiet = !!args[3];
         args[0].adjustAlignment(args[2], args[1], quiet);
-        if(!quiet) GameState.StatusSummaryManager?.AlignmentShifted(args[0], args[0].getGoodEvil() - before);
+        if(!quiet) GameState.StatusSummaryManager?.AlignmentShifted(args[0], shift);
       }
     }
   },
@@ -6718,6 +6719,8 @@ NWScriptDefK1.Actions = {
     type: NWScriptDataType.VOID,
     args: [NWScriptDataType.INTEGER],
     action: function(this: NWScriptInstance, args: [number]){
+      // Outside a conversation, or for a camera the area does not have, the shot stays as it is.
+      if(!isConversationActive() || !GameState.CutsceneManager.getCameraById(args[0])) return;
       GameState.CutsceneManager.setPlaceableCamera(args[0]);
     }
   },
@@ -8103,7 +8106,6 @@ NWScriptDefK1.Actions = {
     args: [NWScriptDataType.INTEGER],
     defaults: [1],
     action: function(this: NWScriptInstance, args: [number]){
-      // EndGame â†’ SetEndGamePending(+ SetGameOver if show GUI)
       GameOverManager.EndGame(!!args[0]);
     }
   },

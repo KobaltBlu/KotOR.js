@@ -178,7 +178,7 @@ export class PartyManager {
   /**
    * SetSoloMode + TogglePartyFollow (runs k_sup_solo).
    * @param enabled - solo mode on/off
-   * @param options.unstealthOnDisable - when turning solo off, strip party stealth (UnstealthParty)
+   * @param options.unstealthOnDisable - with solo off, take the party out of stealth, even if it was off already
    * @param options.runScript - run k_sup_solo after the flag changes (TogglePartyFollow)
    */
   static setSoloMode(enabled: boolean, options: { unstealthOnDisable?: boolean; runScript?: boolean } = {}){
@@ -187,7 +187,7 @@ export class PartyManager {
     const next = !!enabled;
     const wasSolo = !!GameState.SOLOMODE;
 
-    if(!next && unstealthOnDisable && wasSolo){
+    if(!next && unstealthOnDisable){
       for(let i = 0; i < PartyManager.party.length; i++){
         const member = PartyManager.party[i];
         if(member?.stealthMode){
@@ -2940,8 +2940,8 @@ export class PartyManager {
     const wanted = location?.position;
     if(!wanted || !area || !getRoomAtPoint(area, wanted)) return wanted;
     const spot = new Vector3();
-    findOpenWalkLocation(area, wanted, spot, { radius, owner: creature });
-    return spot;
+    // With nothing free, the location itself.
+    return findOpenWalkLocation(area, wanted, spot, { radius, owner: creature }) ? spot : wanted;
   }
 
   /**

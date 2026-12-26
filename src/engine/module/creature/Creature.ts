@@ -1675,7 +1675,6 @@ export class Creature extends GameObject {
       this.subtractHP(amount);
     }
     this.combatData.lastDamager = oAttacker;
-    this.combatData.lastAttacker = oAttacker;
     this.assignHostileActor(oAttacker);
 
     // Only adopt the damager as attack target when we have no live focus
