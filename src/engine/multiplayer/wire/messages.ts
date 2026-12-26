@@ -18,6 +18,8 @@ const player = struct({
   connected: bool,
   /** Object id of the party member this player controls; 0 when none is assigned. */
   creatureId: u32,
+  /** Everyone this player may play: their hero, and a companion if they have one. */
+  characters: list(u32, 2),
 });
 
 /** The body layout of every message kind. */

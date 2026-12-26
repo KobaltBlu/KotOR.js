@@ -84,6 +84,10 @@ export interface MultiplayerHooks {
   /** Host: things that are seen but are not objects. */
   visuals?: VisualHooks;
   pazaak?: PazaakHooks;
+  /** Guest: the object ids of their hero and companion. */
+  characters?(): number[];
+  /** Host: the player is done choosing the party. */
+  partyPicked?(): void;
 }
 
 /** A movie that all players watch at the same time. */
@@ -216,6 +220,22 @@ export async function shareSave(dir: string, slot: number, name: string, isLeavi
 
 export function otherPlayers(): Fellow[] {
   return hooks.others?.() ?? [];
+}
+
+/** On a guest: everyone they may play. */
+export function guestCharacters(): number[] {
+  return hooks.characters?.() ?? [];
+}
+
+/** On a guest: asks to go on as another of their characters, or as whichever they aren't playing. */
+export function askToPlay(creature?: { id: number }): void {
+  const playing = GameState.PartyManager.party[0]?.id;
+  const id = guestCharacters().find((c) => c !== playing && (!creature || c === creature.id));
+  if(id !== undefined) sendOrder(makeOrder(OrderKind.Play, { target: id }));
+}
+
+export function tellPartyPicked(): void {
+  hooks.partyPicked?.();
 }
 
 /** Hands one of an item to another player. */

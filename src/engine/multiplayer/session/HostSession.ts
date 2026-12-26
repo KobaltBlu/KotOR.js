@@ -32,6 +32,7 @@ export interface Guest {
   name: string;
   ready: boolean;
   creatureId: number;
+  characters: number[];
   rejoinToken: string;
   connection?: Connection;
   sender?: SnapshotSender;
@@ -98,9 +99,9 @@ export class HostSession {
 
   players(): PlayerEntry[] {
     return [
-      { id: HOST_PLAYER_ID, name: this.hostName, isHost: true, ready: this.hostReady, connected: true, creatureId: this.hostCreatureId },
+      { id: HOST_PLAYER_ID, name: this.hostName, isHost: true, ready: this.hostReady, connected: true, creatureId: this.hostCreatureId, characters: [] },
       ...this.guests.map((g) => ({
-        id: g.id, name: g.name, isHost: false, ready: g.ready, connected: !!g.connection, creatureId: g.creatureId,
+        id: g.id, name: g.name, isHost: false, ready: g.ready, connected: !!g.connection, creatureId: g.creatureId, characters: g.characters,
       })),
     ];
   }
@@ -187,7 +188,7 @@ export class HostSession {
     let playerId = HOST_PLAYER_ID + 1;
     while(this.guests.some((g) => g.id === playerId)) playerId++;
     const guest: Guest = {
-      id: playerId, name: request.name, ready: false, creatureId: 0,
+      id: playerId, name: request.name, ready: false, creatureId: 0, characters: [],
       rejoinToken: randomToken(), loadedSnapshot: 0, chatTimes: [], saves: [],
     };
     this.guests.push(guest);
@@ -232,10 +233,11 @@ export class HostSession {
     this.sendLobby();
   }
 
-  assign(playerId: number, creatureId: number): void {
+  assign(playerId: number, creatureId: number, characters: number[] = []): void {
     const guest = this.guests.find((g) => g.id === playerId);
-    if(!guest || guest.creatureId === creatureId) return;
+    if(!guest || (guest.creatureId === creatureId && guest.characters.join() === characters.join())) return;
     guest.creatureId = creatureId;
+    guest.characters = characters;
     this.sendLobby();
   }
 

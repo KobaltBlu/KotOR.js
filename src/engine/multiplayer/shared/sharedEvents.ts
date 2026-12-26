@@ -39,6 +39,8 @@ export enum SharedEvent {
   Pazaak = 20,
   /** A sound or a message from that game. */
   PazaakNews = 21,
+  /** The host left a place in the party for this player to fill. */
+  OpenPlace = 22,
 }
 
 export enum AwayReason {
@@ -106,6 +108,7 @@ export const SHARED_CODECS = {
   [SharedEvent.Credits]: struct({ isTransparent: bool }),
   [SharedEvent.Pazaak]: PAZAAK_BOARD,
   [SharedEvent.PazaakNews]: PAZAAK_NEWS,
+  [SharedEvent.OpenPlace]: struct({}),
   [SharedEvent.Away]: struct({ reason: u8 }),
   [SharedEvent.Reputation]: struct({ sides: list(struct({ id: u32, towards: list(u8, 256) }), 256) }),
 } satisfies Record<SharedEvent, Codec<any>>;

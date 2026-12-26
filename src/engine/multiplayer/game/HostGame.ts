@@ -19,6 +19,7 @@ import { setMultiplayerRole, setRemoteCreatures, showGift } from "@engine/multip
 import { addHero, benchAll, benchHero, bringToLeader, campaignId, enterHero, findHero, heroName, isPresent, placeOf } from "@engine/multiplayer/hero/guestHeroes";
 import type { GuestHero } from "@engine/multiplayer/hero/guestHeroes";
 import { setFollowers } from "@engine/multiplayer/hero/followers";
+import { checkPick, hasOpenPlace, NO_COMPANION } from "@engine/multiplayer/hero/companionPick";
 import { makeHero } from "@engine/multiplayer/hero/makeHero";
 import { isAwaitingTraining, takeJediGear, trainHero } from "@engine/multiplayer/hero/jediTraining";
 import { isGuestHero, storyParty } from "@engine/multiplayer/hero/storyParty";
@@ -101,6 +102,10 @@ export class HostGame {
   readonly session: HostSession;
   readonly walks = new Map<number, RemoteWalk>();
   #seats = new Map<number, Seat>();
+  /** A guest's choice of companion is being carried out. */
+  #picking = false;
+  /** The host has just been on the party screen, and guests have yet to hear of a place left open. */
+  #tellsPlace = false;
   #capture = new WorldCapture();
   #nextCapture = 0;
   #snapshotModule?: Module;
@@ -125,6 +130,8 @@ export class HostGame {
     bagOf: (playerId) => this.#seats.get(playerId)?.hero?.bag,
     give: (from, item, to) => this.#give(from, item, to),
     askToSave: (guest) => this.#askToSave(guest),
+    pickCompanion: (playerId, npcId) => this.#pickCompanion(playerId, npcId),
+    play: (playerId, creature) => this.#play(playerId, creature),
     talk: (playerId, move, reply) => this.#conversation.move(playerId, move, reply),
     pazaak: (playerId, order) => this.#pazaak.take(playerId, order),
   });
@@ -223,6 +230,7 @@ export class HostGame {
         else await this.#shareSave(dir, slot, name);
       },
       heroMade: (begin) => this.#holdsNewGame(begin),
+      partyPicked: () => { this.#tellsPlace = true; },
       holdsStart: () => this.#holdsStart() || this.#pazaak.notice(),
       movies: this.#movie,
       pazaak: this.#pazaak,
@@ -429,6 +437,52 @@ export class HostGame {
     this.#refreshRemote();
   }
 
+  /** Puts a guest's choice in the party in place of the companion they had. */
+  #pickCompanion(playerId: number, npcId: number): void {
+    const seat = this.#seats.get(playerId);
+    if(!seat?.hero?.live) throw new OrderRefused('You are only watching');
+    if(this.#picking) throw new OrderRefused('Someone else is joining the party');
+    if(npcId === (seat.companion ?? NO_COMPANION)) return;
+    checkPick(npcId, seat.companion);
+    const { PartyManager } = GameState;
+    this.#picking = true;
+    void (async () => {
+      // So that they come back as they are now.
+      await PartyManager.SaveSpawnedMembers();
+      if(seat.companion !== undefined) PartyManager.RemoveNPCById(seat.companion);
+      seat.companion = undefined;
+      if(npcId !== NO_COMPANION){
+        await PartyManager.AddNPCById(npcId);
+        if(PartyManager.IsNPCInParty(npcId)) seat.companion = npcId;
+      }
+      this.#seatGuests();
+    })().catch((e: unknown) => console.error('Could not change a guest\'s companion', e)).finally(() => { this.#picking = false; });
+  }
+
+  /** A guest goes on as the other of their two characters. */
+  #play(playerId: number, id: number): void {
+    const seat = this.#seats.get(playerId);
+    if(GameState.CutsceneManager.active) throw new OrderRefused('Wait until the conversation is over');
+    const creature = GameState.PartyManager.party.find((c) => c?.id === id && (c === seat?.hero?.live || partyKey(c) === seat?.companion));
+    if(!seat || !creature) throw new OrderRefused('That is not your character');
+    if(creature.isDead()) throw new OrderRefused('They are down');
+    seat.walk.clear();
+    this.assign(playerId, creature);
+  }
+
+  /** Lets guests without a companion know that there is room for one. */
+  #tellOpenPlace(): void {
+    if(!this.#tellsPlace || GameState.Mode !== EngineMode.INGAME) return;
+    const guests = this.session.playing();
+    // Those who are loading the changed party hear of it when they are back.
+    if(guests.length < this.session.guests.filter((g) => g.connection).length) return;
+    this.#tellsPlace = false;
+    if(!hasOpenPlace()) return;
+    for(const guest of guests){
+      if(this.#seats.get(guest.id)?.companion === undefined) this.session.sendEvent(guest, SharedEvent.OpenPlace, encodeShared(SharedEvent.OpenPlace, {}));
+    }
+  }
+
   creatureOf(playerId: number): Creature | undefined {
     const member = this.#seats.get(playerId)?.member;
     return member === undefined ? undefined : GameState.PartyManager.party.find((c) => c && partyKey(c) === member);
@@ -444,12 +498,13 @@ export class HostGame {
     for(const guest of this.session.guests){
       const creature = this.creatureOf(guest.id);
       const seat = this.#seats.get(guest.id);
-      this.session.assign(guest.id, creature?.id ?? 0);
+      const companion = GameState.PartyManager.party.find((c) => c && partyKey(c) === seat?.companion);
+      const own = [seat?.hero?.live, companion].filter((c): c is Creature => !!c);
+      this.session.assign(guest.id, creature?.id ?? 0, own.map((c) => c.id));
       // The AI plays for a guest who is away or still loading.
       if(!creature || !seat || !guest.connection || !guest.loadedSnapshot) continue;
       this.walks.set(creature.id, seat.walk);
-      const companion = GameState.PartyManager.party.find((c) => c && partyKey(c) === seat.companion);
-      for(const other of [seat.hero?.live, companion]) if(other && other !== creature) followers.set(other.id, creature);
+      for(const other of own) if(other !== creature) followers.set(other.id, creature);
     }
     setFollowers(followers);
     this.session.hostCreatureId = GameState.PartyManager.party[0]?.id ?? 0;
@@ -599,6 +654,7 @@ export class HostGame {
 
     if(this.#paused !== this.#isHeld() || this.#pauseReason !== this.#whyPaused()) this.#sendPause();
     if(this.session.hostCreatureId !== (GameState.PartyManager.party[0]?.id ?? 0)) this.#seatGuests();
+    if(!this.#taking && !stale) this.#tellOpenPlace();
 
     const now = this.now();
     this.#converse(now);

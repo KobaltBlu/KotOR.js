@@ -112,6 +112,9 @@ export class SharedReceiver {
         return;
       }
       case SharedEvent.Credits: GameState.MenuManager.MenuCredits.startSequence(decodeShared(SharedEvent.Credits, data).isTransparent); return;
+      case SharedEvent.OpenPlace:
+        GameState.MenuManager.InGameConfirm?.fromString('The host left a place in the party for you. Open the party screen from your map to choose a companion.');
+        return;
       case SharedEvent.Bark: this.#bark(decodeShared(SharedEvent.Bark, data));
     }
   }

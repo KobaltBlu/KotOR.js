@@ -99,6 +99,7 @@ export class GuestGame {
       conversation: () => this.#seat.look(),
       movies: this.#movie,
       pazaak: this.#pazaak,
+      characters: () => this.session.self?.characters ?? [],
       picksPath: (creature) => this.#picksPath(creature),
       heroMade: () => { this.#sendHero(); return true; },
       others: () => (this.session.lobby?.players ?? []).filter((p) => p.connected && p.id !== this.session.self?.id).map(({ id, name }) => ({ id, name })),

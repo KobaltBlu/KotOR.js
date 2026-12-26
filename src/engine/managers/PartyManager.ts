@@ -1,4 +1,4 @@
-import { isMultiplayerGuest, isMultiplayerHost, isRemotelyPlayed } from "@engine/multiplayer/multiplayerRole";
+import { askToPlay, isMultiplayerGuest, isMultiplayerHost, isRemotelyPlayed } from "@engine/multiplayer/multiplayerRole";
 import { isGuestHero, ownHero, storyParty } from "@engine/multiplayer/hero/storyParty";
 import { privateSpeaker } from "@engine/multiplayer/private-talks/privateTalk";
 import { forgetGuestHeroes } from "@engine/multiplayer/hero/guestHeroes";
@@ -1251,6 +1251,7 @@ export class PartyManager {
       return PartyManager.party[0];
     }
 
+    if(isMultiplayerGuest() && isRemotelyPlayed(PartyManager.party[index])) askToPlay(PartyManager.party[index]);
     // Someone else is playing this one, or is on their way back to it.
     if(isRemotelyPlayed(PartyManager.party[index]) || guestLeaderOf(PartyManager.party[index]) || (isMultiplayerHost() && isGuestHero(PartyManager.party[index]))) return PartyManager.party[0];
 
@@ -2073,7 +2074,7 @@ export class PartyManager {
    * @returns void
    */
   static ShiftLeader(){
-    if(isMultiplayerGuest()) return;
+    if(isMultiplayerGuest()) return askToPlay();
     // Past those someone else is playing.
     let turns = 0;
     const [...story] = storyParty(PartyManager.party);

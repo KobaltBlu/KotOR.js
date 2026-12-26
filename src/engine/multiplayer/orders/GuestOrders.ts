@@ -53,6 +53,8 @@ interface Desk {
   talk(playerId: number, move: TalkMove, reply: number): void;
   pazaak(playerId: number, order: Order): void;
   askToSave(guest: Guest): void;
+  pickCompanion(playerId: number, npcId: number): void;
+  play(playerId: number, creature: number): void;
   /** Hands something from the bag in use to another player. */
   give(from: number, item: Item | undefined, to: number): void;
 }
@@ -153,6 +155,8 @@ export class GuestOrders {
         return;
       case OrderKind.Pazaak: this.desk.pazaak(guest.id, order); return;
       case OrderKind.AskToSave: this.desk.askToSave(guest); return;
+      case OrderKind.PickCompanion: this.desk.pickCompanion(guest.id, order.value); return;
+      case OrderKind.Play: this.desk.play(guest.id, order.target); return;
       case OrderKind.TakeAll:
       case OrderKind.TakeItem:
       case OrderKind.GiveItem:

@@ -64,6 +64,10 @@ export enum OrderKind {
   Train = 43,
   /** Pazaak: `value` is the move, `extra` the card in the hand and `item` how it is turned; `data` holds the side deck. */
   Pazaak = 44,
+  /** Have the companion with number `value` in the party's open place, or nobody when it is -1. */
+  PickCompanion = 45,
+  /** Play `target`, the other of this player's two characters. */
+  Play = 46,
 }
 
 /** One instruction. Which fields matter depends on the kind; the rest stay 0. */

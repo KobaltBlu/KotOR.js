@@ -1,4 +1,6 @@
-import { isLeftToHost } from "@engine/multiplayer/multiplayerRole";
+import { isMultiplayerGuest, sendOrder, tellPartyPicked } from "@engine/multiplayer/multiplayerRole";
+import { isHostsCompanion, isPartyTaken, mostCompanions, NO_COMPANION } from "@engine/multiplayer/hero/companionPick";
+import { makeOrder, OrderKind } from "@engine/multiplayer/orders/Order";
 import type { PadControlGlyph } from "@engine/gui/GameMenu";
 import { GameState } from "@engine/runtime/GameState";
 import { GameMenu, GUIControl } from "@engine/gui";
@@ -217,8 +219,11 @@ export class MenuPartySelection extends GameMenu {
    * @param requireAccept - script-open flag (Done commit / confirm rules).
    */
   open(scriptName = '', forceNPC1 = -1, forceNPC2 = -1, allowCancel = 0, requireAccept = false) {
-    if(isLeftToHost()) return;
     if(!this.canOpen(!!requireAccept)) return;
+    if(isMultiplayerGuest() && isPartyTaken()){
+      GameState.MenuManager.InGameConfirm?.fromString('The host has filled every place in the party.');
+      return;
+    }
     this.scriptName = scriptName;
     this.forceNPC1 = forceNPC1;
     this.forceNPC2 = forceNPC2;
@@ -234,7 +239,7 @@ export class MenuPartySelection extends GameMenu {
   async show() {
     super.show();
     // Before anyone is swapped out, so they come back as they are now.
-    void GameState.PartyManager.SaveSpawnedMembers().catch((e) => console.error(e));
+    if(!isMultiplayerGuest()) void GameState.PartyManager.SaveSpawnedMembers().catch((e) => console.error(e));
     const hasForced = this.forceNPC1 > -1 || this.forceNPC2 > -1;
     this.initSlotState(hasForced);
     this.updateCanModify();
@@ -272,7 +277,7 @@ export class MenuPartySelection extends GameMenu {
         pendingSelected: false,
         partyIndex,
         forced,
-        canToggle: GameState.PartyManager.IsSelectable(i),
+        canToggle: GameState.PartyManager.IsSelectable(i) && !isHostsCompanion(i),
       };
     }
 
@@ -499,6 +504,8 @@ export class MenuPartySelection extends GameMenu {
     if(!slot.canToggle){
       if(slot.forced){
         this.showDenyMessage(TLK_DENY_FORCED);
+      }else if(isHostsCompanion(npcId)){
+        GameState.MenuManager.InGameConfirm?.fromString('That companion is with the host.');
       }else if(!slot.pendingSelected){
         this.showDenyMessage(TLK_DENY_SELECT);
       }else{
@@ -508,7 +515,7 @@ export class MenuPartySelection extends GameMenu {
     }
 
     if(!slot.pendingSelected){
-      if(this.selectedCount >= GameState.PartyManager.MaxNPCCount){
+      if(this.selectedCount >= mostCompanions()){
         this.setAddRemoveLabel(true);
         this.updateCount();
         return;
@@ -537,7 +544,7 @@ export class MenuPartySelection extends GameMenu {
     const slot = this.selectedNPC >= 0 ? this.slotState[this.selectedNPC] : undefined;
     const selectable = !!slot?.canToggle;
     // Add is greyed out when the party is full or the focused slot can't change.
-    const addEnabled = this.selectedCount < GameState.PartyManager.MaxNPCCount && selectable;
+    const addEnabled = this.selectedCount < mostCompanions() && selectable;
 
     if(showAdd){
       this.BTN_ACCEPT.setText(GameState.TLKManager.GetStringById(TLK_ADD).Value);
@@ -598,7 +605,7 @@ export class MenuPartySelection extends GameMenu {
    * K1: numeric remaining slots. TSL overrides with "N Available".
    */
   updateCount() {
-    const remaining = GameState.PartyManager.MaxNPCCount - this.selectedCount;
+    const remaining = mostCompanions() - this.selectedCount;
     this.LBL_COUNT.setText(remaining.toString());
   }
 
@@ -694,6 +701,13 @@ export class MenuPartySelection extends GameMenu {
   async acceptParty(completed: boolean = true){
     const max = GameState.PartyManager.MaxPartyCount;
 
+    if(isMultiplayerGuest()){
+      const pick = this.slotState.findIndex((slot, npcId) => slot.pendingSelected && !isHostsCompanion(npcId));
+      sendOrder(makeOrder(OrderKind.PickCompanion, { value: pick < 0 ? NO_COMPANION : pick }));
+      this.close();
+      return;
+    }
+
     // Removals first
     for(let i = 0; i < max; i++){
       const slot = this.slotState[i];
@@ -725,6 +739,7 @@ export class MenuPartySelection extends GameMenu {
     const wasRequireAccept = this.requireAccept;
     this.onCloseScript = undefined;
     this.close();
+    tellPartyPicked();
 
     if(script instanceof NWScriptInstance){
       // A script that opened the screen reads TRUE when the player finished it.

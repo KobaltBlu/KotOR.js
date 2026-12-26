@@ -6,6 +6,7 @@ import type { GUILabel, GUICheckBox, GUIButton } from "@engine/gui";
 import { MDLLoader } from "@engine/loaders";
 import { Creature } from "@engine/module/creature/Creature";
 import { OdysseyModel } from "@engine/odyssey";
+import { mostCompanions } from "@engine/multiplayer/hero/companionPick";
 import { MenuPartySelection as K1_MenuPartySelection, type PartySelectionColours } from "@engine/games/kotor/menu/MenuPartySelection";
 import { TSL_TEXT_PALETTE } from "@engine/gui/guiTextPalette";
 
@@ -200,7 +201,7 @@ export class MenuPartySelection extends K1_MenuPartySelection {
   }
 
   updateCount() {
-    const remaining = GameState.PartyManager.MaxNPCCount - this.selectedCount;
+    const remaining = mostCompanions() - this.selectedCount;
     const available = GameState.TLKManager.GetStringById(TLK_AVAILABLE)?.Value ?? '';
     this.LBL_COUNT.setText(`${remaining} ${available}`.trim());
   }
