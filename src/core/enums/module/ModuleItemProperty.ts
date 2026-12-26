@@ -70,5 +70,11 @@ export enum ModuleItemProperty {
   UseLimitationAlignmentGroup = 43,
   UseLimitationClass = 44,
   UseLimitationRacial = 45,
+  /** TSL: lowest ability score that can wear the item. */
+  UseLimitationAttribute = 69,
+  /** TSL: only the player or a named companion can use the item. */
+  UseLimitationCharacter = 62,
+  UseLimitationGender = 60,
+  UseLimitationSubrace = 61,
   Use_Limitation_Feat = 57,
 };
