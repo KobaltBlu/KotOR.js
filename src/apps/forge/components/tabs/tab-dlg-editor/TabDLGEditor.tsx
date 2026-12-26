@@ -41,6 +41,8 @@ export const TabDLGEditor = function (props: BaseTabProps) {
   const [addPicker, setAddPicker] = useState<{ ownerId: string; kind: "entry" | "reply" } | null>(null);
   const { showContextMenu, ContextMenuComponent } = useContextMenu();
 
+  const [onlyUnreached, setOnlyUnreached] = useState(false);
+
   const bump = useCallback(() => setVersion((v) => v + 1), []);
 
   useEffectOnce(() => {
@@ -48,11 +50,31 @@ export const TabDLGEditor = function (props: BaseTabProps) {
     tab.addEventListener("onEditorFileChange", bump);
     tab.addEventListener("onUndoApplied", bump);
     tab.addEventListener("onRedoApplied", bump);
+    // Something may have been copied in another tab.
+    tab.addEventListener("onTabShow", bump);
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (e.defaultPrevented || !(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey) return;
+      if (target?.closest?.("input, textarea, select, [contenteditable=true], [role=dialog]")) return;
+      const key = e.key.toLowerCase();
+      if (key === "d") {
+        // The browser would add a bookmark.
+        e.preventDefault();
+        tab.duplicateBranch();
+      } else if (key === "c" && !window.getSelection()?.toString()) {
+        if (tab.copyBranch()) e.preventDefault();
+      } else if (key === "v") {
+        if (tab.pasteBranch()) e.preventDefault();
+      }
+    };
+    tab.addEventListener("onKeyDown", onKeyDown);
     return () => {
       tab.removeEventListener("onEditorFileLoad", bump);
       tab.removeEventListener("onEditorFileChange", bump);
       tab.removeEventListener("onUndoApplied", bump);
       tab.removeEventListener("onRedoApplied", bump);
+      tab.removeEventListener("onTabShow", bump);
+      tab.removeEventListener("onKeyDown", onKeyDown);
     };
   });
 
@@ -66,10 +88,23 @@ export const TabDLGEditor = function (props: BaseTabProps) {
   const dlg = tab.dlg;
   const selectedId = tab.selectedId;
 
+  const unreached = useMemo(() => dlg.unreachedNodes(), [dlg, version]);
+
   const catalog = useMemo(
-    () => searchDlgNodes(dlg, activeQuery, tab.textByNodeId),
-    [dlg, activeQuery, version, tab.textByNodeId],
+    () => {
+      const hits = searchDlgNodes(dlg, activeQuery, tab.textByNodeId);
+      if (!onlyUnreached) return hits;
+      const shown = new Set(unreached);
+      return hits.filter(({ node }) => shown.has(node));
+    },
+    [dlg, activeQuery, version, tab.textByNodeId, onlyUnreached, unreached],
   );
+
+  const showUnreached = (on: boolean) => {
+    setOnlyUnreached(on);
+    if (on) tab.viewMode = "catalog";
+    bump();
+  };
 
   useEffect(() => {
     setExpanded((prev) => {
@@ -222,6 +257,32 @@ export const TabDLGEditor = function (props: BaseTabProps) {
     bump();
   };
 
+  const deleteUnreached = async () => {
+    const ids = unreached.map((node) => node.id);
+    if (!(await askConfirm({
+      title: ids.length === 1 ? "Delete the line nothing leads to?" : `Delete the ${ids.length} lines nothing leads to?`,
+      message: "No start of the conversation gets to them, so they are never heard.",
+      confirmLabel: "Delete",
+      danger: true,
+    }))) return;
+    tab.mutate((d) => {
+      d.deleteNodes(ids);
+      if (tab.selectedId && tab.selectedId !== "root" && !d.getNode(tab.selectedId)) {
+        tab.selectedId = d.startingLinks[0]?.targetId || d.entries[0]?.id;
+      }
+    });
+    setCrumb((c) => c.filter((id) => !ids.includes(id)));
+    setOnlyUnreached(false);
+    bump();
+  };
+
+  /** Copy, paste and duplicate for a line's own menu. */
+  const branchItems = (id: string) => [
+    { id: "copy", label: "Copy with lines under it", onClick: () => { tab.copyBranch(id); } },
+    { id: "paste", label: "Paste under it", disabled: !tab.canPasteBranch(id), onClick: () => { tab.pasteBranch(id); } },
+    { id: "dup", label: "Duplicate", disabled: !tab.canDuplicateBranch(id), onClick: () => { tab.duplicateBranch(id); } },
+  ];
+
   const menuItems: MenuItem[] = [
     {
       label: "File",
@@ -235,6 +296,25 @@ export const TabDLGEditor = function (props: BaseTabProps) {
       children: [
         { label: "Undo", shortcut: "Ctrl+Z", onClick: () => { void executeCommand("forge.edit.undo"); }, disabled: !isCommandEnabled("forge.edit.undo") },
         { label: "Redo", shortcut: "Ctrl+Y", onClick: () => { void executeCommand("forge.edit.redo"); }, disabled: !isCommandEnabled("forge.edit.redo") },
+        { separator: true },
+        {
+          label: "Copy with Lines Under It",
+          shortcut: "Ctrl+C",
+          onClick: () => { tab.copyBranch(); },
+          disabled: !selectedId || !dlg.getNode(selectedId),
+        },
+        {
+          label: tab.copiedCount > 1 ? `Paste ${tab.copiedCount} Lines` : "Paste",
+          shortcut: "Ctrl+V",
+          onClick: () => { tab.pasteBranch(); },
+          disabled: !tab.canPasteBranch(),
+        },
+        {
+          label: "Duplicate",
+          shortcut: "Ctrl+D",
+          onClick: () => { tab.duplicateBranch(); },
+          disabled: !tab.canDuplicateBranch(),
+        },
         { separator: true },
         { label: "Add Entry", onClick: () => beginAdd(undefined, "entry") },
         {
@@ -258,6 +338,11 @@ export const TabDLGEditor = function (props: BaseTabProps) {
         { label: "Graph", onClick: () => { tab.viewMode = "graph"; bump(); }, checked: tab.viewMode === "graph" },
         { label: "Tree", onClick: () => { tab.viewMode = "tree"; bump(); }, checked: tab.viewMode === "tree" },
         { label: "Catalog", onClick: () => { tab.viewMode = "catalog"; bump(); }, checked: tab.viewMode === "catalog" },
+        {
+          label: "Unreachable Lines",
+          onClick: () => showUnreached(!(onlyUnreached && tab.viewMode === "catalog")),
+          checked: onlyUnreached && tab.viewMode === "catalog",
+        },
         { separator: true },
         {
           label: "Horizontal graph",
@@ -316,6 +401,11 @@ export const TabDLGEditor = function (props: BaseTabProps) {
         })}
       </div>
       <ForgeButton type="button" size="sm" onClick={() => select("root")}>Conversation</ForgeButton>
+      {unreached.length ? (
+        <ForgeButton type="button" size="sm" onClick={() => showUnreached(true)}>
+          {unreached.length === 1 ? "1 unreachable line" : `${unreached.length} unreachable lines`}
+        </ForgeButton>
+      ) : null}
       <ForgeButton
         type="button"
         size="sm"
@@ -345,6 +435,7 @@ export const TabDLGEditor = function (props: BaseTabProps) {
               tab.mutate((d) => { d.addStartingLink(node.id); });
             }
           } },
+          ...branchItems(node.id),
           { id: "del", label: "Delete", onClick: () => deleteNode(node.id) },
         ]);
       }}
@@ -393,6 +484,7 @@ export const TabDLGEditor = function (props: BaseTabProps) {
           onRequestAdd={beginAdd}
           onUnlink={unlink}
           onDeleteNode={deleteNode}
+          branchItems={branchItems}
           onAddStart={(nodeId) => tab.mutate((d) => { d.addStartingLink(nodeId); })}
           onExpandStarts={() => {
             setExpanded((prev) => {
@@ -409,8 +501,25 @@ export const TabDLGEditor = function (props: BaseTabProps) {
           showContextMenu={showContextMenu}
         />
       ) : null}
+      {tab.viewMode === "catalog" && onlyUnreached ? (
+        <div className="dlg-unreached">
+          <span>
+            {unreached.length === 0
+              ? "Every line can be reached from a start."
+              : `${unreached.length === 1 ? "1 line that no start leads" : `${unreached.length} lines that no start leads`} to. Conditions aren't looked at.`}
+          </span>
+          {unreached.length ? (
+            <ForgeButton type="button" size="sm" variant="danger" onClick={() => { void deleteUnreached(); }}>
+              {unreached.length === 1 ? "Delete It" : `Delete All ${unreached.length}`}
+            </ForgeButton>
+          ) : null}
+          <ForgeButton type="button" size="sm" onClick={() => showUnreached(false)}>Show All Lines</ForgeButton>
+        </div>
+      ) : null}
       {tab.viewMode === "catalog" ? (
         <DLGVirtualRows
+          key={onlyUnreached ? "unreached" : "all"}
+          className={onlyUnreached ? "dlg-virtual-rows--under-bar" : undefined}
           items={catalog.map((h) => h.node)}
           rowHeight={36}
           renderRow={(node) => renderCatalogRow(node)}

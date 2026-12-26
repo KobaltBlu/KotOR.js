@@ -433,6 +433,10 @@
   overflow: auto;
 }
 
+.dlg-virtual-rows--under-bar {
+  top: 40px;
+}
+
 .dlg-virtual-rows__spacer {
   position: relative;
   width: 100%;
@@ -460,6 +464,11 @@
 .dlg-list-row.is-selected,
 .dlg-outline-row.is-selected {
   background: color-mix(in srgb, var(--forge-accent) 16%, transparent);
+}
+
+.dlg-virtual-rows .dlg-list-row {
+  flex-wrap: nowrap;
+  white-space: nowrap;
 }
 
 .dlg-list-row__kind {
@@ -773,4 +782,18 @@
   padding: 12px 8px;
   font-size: 0.8rem;
   color: var(--forge-text-muted, var(--forge-text));
+}
+
+.dlg-unreached {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 40px;
+  padding: 0 10px;
+  background: var(--forge-bg);
+  border-bottom: 1px solid var(--forge-border);
+
+  > span {
+    flex: 1 1 auto;
+  }
 }

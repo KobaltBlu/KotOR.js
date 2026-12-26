@@ -31,6 +31,8 @@ export interface DLGTreeViewProps {
   onUnlink: (linkId: string) => void;
   onDeleteNode: (nodeId: string) => void;
   onAddStart: (nodeId: string) => void;
+  /** Copy, paste and duplicate for a line. */
+  branchItems: (nodeId: string) => ContextMenuItem[];
   onExpandStarts: () => void;
   onCollapseAll: () => void;
   showContextMenu: (x: number, y: number, items: ContextMenuItem[]) => void;
@@ -60,6 +62,8 @@ const DLGTreeLinkItem = memo(function DLGTreeLinkItem(props: {
   onUnlink: (linkId: string) => void;
   onDeleteNode: (nodeId: string) => void;
   onAddStart: (nodeId: string) => void;
+  /** Copy, paste and duplicate for a line. */
+  branchItems: (nodeId: string) => ContextMenuItem[];
   showContextMenu: (x: number, y: number, items: ContextMenuItem[]) => void;
 }) {
   const node = props.dlg.getNode(props.link.targetId);
@@ -105,6 +109,7 @@ const DLGTreeLinkItem = memo(function DLGTreeLinkItem(props: {
             disabled: kind !== "entry",
             onClick: () => kind === "entry" && props.onAddStart(props.link.targetId),
           },
+          ...(node ? props.branchItems(node.id) : []),
           { id: "unlink", label: "Unlink", onClick: () => props.onUnlink(props.link.id) },
           {
             id: "del",
@@ -132,6 +137,7 @@ const DLGTreeLinkItem = memo(function DLGTreeLinkItem(props: {
               onUnlink={props.onUnlink}
               onDeleteNode={props.onDeleteNode}
               onAddStart={props.onAddStart}
+              branchItems={props.branchItems}
               showContextMenu={props.showContextMenu}
             />
           ))
@@ -185,6 +191,7 @@ export function DLGTreeView(props: DLGTreeViewProps) {
                   onUnlink={props.onUnlink}
                   onDeleteNode={props.onDeleteNode}
                   onAddStart={props.onAddStart}
+                  branchItems={props.branchItems}
                   showContextMenu={props.showContextMenu}
                 />
               ))

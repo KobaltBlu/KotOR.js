@@ -97,6 +97,14 @@ function applyDocument(target: ForgeDLG, src: ForgeDLGDocument): void {
   target.rebuildIndex();
 }
 
+/** A line and the lines that belong under it, apart from any conversation. */
+export interface ForgeDLGBranch {
+  /** The copied line first. */
+  nodes: ForgeDLGNode[];
+  /** The link the line belongs to, with its conditions, when it has one. */
+  link?: ForgeDLGLink;
+}
+
 export class ForgeDLG implements ForgeDLGDocument {
   conversationType = 0;
   computerType = 0;
@@ -352,6 +360,103 @@ export class ForgeDLG implements ForgeDLGDocument {
     this.rebuildIndex();
     this.restampLinksTo(ledTo);
     return gone.size;
+  }
+
+  /** The link a line belongs to, and the line or "start" that has it. */
+  private owningLink(id: string): { link: ForgeDLGLink; ownerId: string } | undefined {
+    const start = this.startingLinks.find((link) => link.targetId === id);
+    if (start) return { link: start, ownerId: "start" };
+    for (const node of this.allNodes()) {
+      const link = node.links.find(({ targetId, isChild }) => targetId === id && !isChild);
+      if (link) return { link, ownerId: node.id };
+    }
+    return undefined;
+  }
+
+  /** Whether anything leads to this line as its own, so that a copy has a place next to it. */
+  isOwned(id: string): boolean {
+    return !!this.owningLink(id);
+  }
+
+  /** Copy a line with the lines that belong under it. Lines that belong elsewhere stay links. */
+  copyBranch(id: string): ForgeDLGBranch | undefined {
+    const root = this.getNode(id);
+    if (!root) return undefined;
+    const starts = new Set(this.startingLinks.map((link) => link.targetId));
+    const nodes = new Map<string, ForgeDLGNode>();
+    const queue = [root];
+    for (let node = queue.shift(); node; node = queue.shift()) {
+      if (nodes.has(node.id)) continue;
+      nodes.set(node.id, cloneNode(node));
+      for (const link of node.links) {
+        const next = link.isChild || starts.has(link.targetId) ? undefined : this.getNode(link.targetId);
+        if (next) queue.push(next);
+      }
+    }
+    const owner = this.owningLink(id);
+    return { nodes: [...nodes.values()], link: owner && cloneLink(owner.link) };
+  }
+
+  /** Whether a branch can go under this line, or among the starts for "start". */
+  canPasteBranch(branch: ForgeDLGBranch, ownerId: string): boolean {
+    const kind = branch.nodes[0]?.kind;
+    if (ownerId === "start") return kind === "entry";
+    const owner = this.getNode(ownerId);
+    return !!owner && !!kind && owner.kind !== kind;
+  }
+
+  /**
+   * Add a copy of a branch under a line, or among the starts for "start". Its
+   * links to lines that weren't copied stay when it is from this conversation
+   * (`sameDialog`), and are left out otherwise. Returns the new line.
+   */
+  pasteBranch(branch: ForgeDLGBranch, ownerId: string, sameDialog: boolean, afterLinkId?: string): ForgeDLGNode | undefined {
+    if (!this.canPasteBranch(branch, ownerId)) return undefined;
+    const ids = new Map(branch.nodes.map((node) => [node.id, this.allocId(node.kind === "entry" ? "e" : "r")]));
+    const made = branch.nodes.map((original) => {
+      const node = cloneNode(original);
+      node.id = ids.get(original.id)!;
+      const otherGame = node.k2Present !== this.k2Present;
+      if (otherGame) {
+        // What only the other game's files hold isn't carried over.
+        node.k2Present = this.k2Present;
+        node.source = undefined;
+      }
+      node.links = node.links.flatMap((link) => {
+        const target = this.getNode(link.targetId);
+        const targetId = ids.get(link.targetId) ?? (sameDialog && target && target.kind !== node.kind ? target.id : undefined);
+        if (otherGame) link.source = undefined;
+        return targetId ? [{ ...link, id: this.allocId("l"), targetId, isChild: ids.has(link.targetId) ? link.isChild : 1 }] : [];
+      });
+      return node;
+    });
+    this.entries.push(...made.filter((node) => node.kind === "entry"));
+    this.replies.push(...made.filter((node) => node.kind === "reply"));
+    this.rebuildIndex();
+
+    const link = branch.link ? cloneLink(branch.link) : createLink("", "");
+    if (branch.nodes[0].k2Present !== this.k2Present) link.source = undefined;
+    link.id = this.allocId("l");
+    link.targetId = made[0].id;
+    link.isChild = 0;
+    const list = ownerId === "start" ? this.startingLinks : this.getNode(ownerId)!.links;
+    const after = list.findIndex(({ id }) => id === afterLinkId);
+    list.splice(after < 0 ? list.length : after + 1, 0, link);
+    this.restampLinksTo([...made.map(({ id }) => id), ...made.flatMap((node) => node.links.map(({ targetId }) => targetId))]);
+    return made[0];
+  }
+
+  /** Copy a line and what is under it to right after it. */
+  duplicateBranch(id: string): ForgeDLGNode | undefined {
+    const branch = this.copyBranch(id);
+    const owner = this.owningLink(id);
+    return branch && owner ? this.pasteBranch(branch, owner.ownerId, true, owner.link.id) : undefined;
+  }
+
+  /** Lines no start leads to, which are never heard. */
+  unreachedNodes(): ForgeDLGNode[] {
+    const reached = this.reachedIds();
+    return this.allNodes().filter((node) => !reached.has(node.id));
   }
 
   inboundCount(id: string): number {

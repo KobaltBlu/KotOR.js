@@ -293,3 +293,67 @@ describe("ForgeDLG", () => {
     expect(findDlgTreePath(dlg, "root")).toEqual([]);
   });
 });
+
+describe("copying lines", () => {
+  /** start > a > (r1 > b > r2 > a again), (r3); b's reply r3 is shared with a. */
+  const conversation = () => {
+    const dlg = new ForgeDLG();
+    const [a, b] = [dlg.addEntry(), dlg.addEntry()];
+    const [r1, r2, r3] = [dlg.addReply(), dlg.addReply(), dlg.addReply()];
+    dlg.addStartingLink(a.id);
+    dlg.addLink(a.id, r1.id)!.active = "c_first";
+    dlg.addLink(a.id, r3.id);
+    dlg.addLink(r1.id, b.id);
+    dlg.addLink(b.id, r2.id);
+    dlg.addLink(b.id, r3.id);
+    dlg.addLink(r2.id, a.id);
+    [a, b, r1, r2, r3].forEach((node, i) => { node.comment = ["a", "b", "r1", "r2", "r3"][i]; });
+    return { dlg, a, b, r1, r2, r3 };
+  };
+  /** Each line's comment and the comments its links go to, with a star on those that own their line. */
+  const shape = (dlg: ForgeDLG) => dlg.allNodes().map((node) =>
+    `${node.comment}: ${node.links.map((link) => `${dlg.getNode(link.targetId)?.comment}${link.isChild ? "" : "*"}`).join(" ")}`);
+
+  test("a copy has the lines that belong under it, and links to the rest", () => {
+    const { dlg, r1, a } = conversation();
+    const branch = dlg.copyBranch(r1.id)!;
+    expect(branch.nodes.map((node) => node.comment)).toEqual(["r1", "b", "r2"]);
+    branch.nodes.forEach((node) => { node.comment += "'"; });
+    const made = dlg.pasteBranch(branch, a.id, true)!;
+    expect(made.comment).toBe("r1'");
+    expect(a.links.map((link) => link.active)).toEqual(["c_first", "", "c_first"]);
+    expect(shape(dlg)).toEqual(["a: r1* r3* r1'*", "b: r2* r3", "b': r2'* r3", "r1: b*", "r2: a", "r3: ", "r1': b'*", "r2': a"]);
+    expect(new Set(dlg.allNodes().map((node) => node.id)).size).toBe(8);
+  });
+
+  test("in another conversation the links to lines that weren't copied are left out", () => {
+    const { dlg, r1 } = conversation();
+    const other = ForgeDLG.createUntitled(false);
+    other.pasteBranch(dlg.copyBranch(r1.id)!, other.entries[0].id, false);
+    expect(shape(other)).toEqual([": * r1*", "b: r2*", ": ", "r1: b*", "r2: "]);
+    expect(roundTrip(other).entries.length).toBe(2);
+  });
+
+  test("a line only goes where its kind can", () => {
+    const { dlg, a, b, r1 } = conversation();
+    const [entry, reply] = [dlg.copyBranch(b.id)!, dlg.copyBranch(r1.id)!];
+    expect([a.id, r1.id, "start", "gone"].map((id) => dlg.canPasteBranch(entry, id))).toEqual([false, true, true, false]);
+    expect([a.id, r1.id, "start"].map((id) => dlg.canPasteBranch(reply, id))).toEqual([true, false, false]);
+    expect(dlg.pasteBranch(reply, "start", true)).toBeUndefined();
+  });
+
+  test("a duplicate comes right after its original", () => {
+    const { dlg, r1, a } = conversation();
+    const made = dlg.duplicateBranch(r1.id)!;
+    expect(a.links.map((link) => link.targetId)[1]).toBe(made.id);
+    const start = dlg.duplicateBranch(a.id)!;
+    expect(dlg.startingLinks.map((link) => link.targetId)).toEqual([a.id, start.id]);
+  });
+
+  test("lines no start leads to are found, also when they lead to each other", () => {
+    const { dlg, a, r1 } = conversation();
+    expect(dlg.unreachedNodes()).toEqual([]);
+    dlg.removeLink(a.links.find((link) => link.targetId === r1.id)!.id);
+    expect(dlg.unreachedNodes().map((node) => node.comment)).toEqual(["b", "r1", "r2"]);
+  });
+});

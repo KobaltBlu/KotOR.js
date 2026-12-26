@@ -3,7 +3,7 @@ import { TabState } from "@apps/forge/states/tabs/TabState";
 import { EditorFile } from "@apps/forge/EditorFile";
 import BaseTabStateOptions from "@apps/forge/interfaces/BaseTabStateOptions";
 import { TabDLGEditor } from "@apps/forge/components/tabs/tab-dlg-editor/TabDLGEditor";
-import { ForgeDLG } from "@apps/forge/dlg/ForgeDLG";
+import { ForgeDLG, type ForgeDLGBranch } from "@apps/forge/dlg/ForgeDLG";
 import { prefetchDlgNodeTexts } from "@apps/forge/dlg/dlgLocString";
 import { forgeDlgSettings } from "@apps/forge/settings/forgeEditorsSettings";
 
@@ -14,6 +14,9 @@ import { forgeDlgSettings } from "@apps/forge/settings/forgeEditorsSettings";
  * @author KobaltBlu <https://github.com/KobaltBlu>
  * @license {@link https://www.gnu.org/licenses/gpl-3.0.txt|GPLv3}
  */
+
+/** The copied lines, for all conversation tabs, and the tab they are from. */
+let clipboard: { branch: ForgeDLGBranch; from: TabDLGEditorState } | undefined;
 
 export class TabDLGEditorState extends TabState {
   tabName: string = "DLG";
@@ -112,6 +115,53 @@ export class TabDLGEditorState extends TabState {
     }
     this.processEventListener("onEditorFileChange", [this]);
     this.editorFileUpdated();
+  }
+
+  /** How many lines are copied, counting those under the copied one. */
+  get copiedCount(): number {
+    return clipboard?.branch.nodes.length ?? 0;
+  }
+
+  /** Where a paste goes with this line selected: under it, or among the starts when none is. */
+  private pasteOwner(id: string | undefined): string {
+    return !id || id === "root" ? "start" : id;
+  }
+
+  copyBranch(id: string | undefined = this.selectedId): boolean {
+    const branch = id ? this.dlg.copyBranch(id) : undefined;
+    if (!branch) {
+      return false;
+    }
+    clipboard = { branch, from: this };
+    this.processEventListener("onEditorFileChange", [this]);
+    return true;
+  }
+
+  canPasteBranch(id: string | undefined = this.selectedId): boolean {
+    return !!clipboard && this.dlg.canPasteBranch(clipboard.branch, this.pasteOwner(id));
+  }
+
+  pasteBranch(id: string | undefined = this.selectedId): boolean {
+    const copied = clipboard;
+    if (!copied || !this.canPasteBranch(id)) {
+      return false;
+    }
+    this.mutate((dlg) => {
+      this.selectedId = dlg.pasteBranch(copied.branch, this.pasteOwner(id), copied.from === this)?.id ?? this.selectedId;
+    });
+    return true;
+  }
+
+  canDuplicateBranch(id: string | undefined = this.selectedId): boolean {
+    return !!id && this.dlg.isOwned(id);
+  }
+
+  duplicateBranch(id: string | undefined = this.selectedId): boolean {
+    if (!id || !this.canDuplicateBranch(id)) {
+      return false;
+    }
+    this.mutate((dlg) => { this.selectedId = dlg.duplicateBranch(id)?.id ?? this.selectedId; });
+    return true;
   }
 
   refreshTexts(): void {
