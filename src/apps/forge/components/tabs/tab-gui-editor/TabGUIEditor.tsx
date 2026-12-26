@@ -24,6 +24,11 @@ import { formatKeybinding } from "@apps/forge/commands/forgeKeybindings";
 
 import "@/apps/forge/components/tabs/tab-gui-editor/TabGUIEditor.scss";
 
+/** What the arrow keys move a control by, right and down. */
+const NUDGES: Record<string, [number, number] | undefined> = {
+  ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1],
+};
+
 export const TabGUIEditor = function (props: BaseTabProps) {
   const tab = props.tab as TabGUIEditorState;
   const [generation, setGeneration] = useState(0);
@@ -44,9 +49,9 @@ export const TabGUIEditor = function (props: BaseTabProps) {
     [tab],
   );
 
-  const canvasMouseBufferCoords = useCallback((event: MouseEvent): { x: number; y: number } | null => {
+  const canvasMouseBufferCoords = useCallback((event: MouseEvent, outside = false): { x: number; y: number } | null => {
     const canvas = tab.ui3DRenderer?.canvas;
-    if (!canvas || event.target !== canvas) {
+    if (!canvas || (event.target !== canvas && !outside)) {
       return null;
     }
     const offset = canvas.getBoundingClientRect();
@@ -70,7 +75,7 @@ export const TabGUIEditor = function (props: BaseTabProps) {
       if (!coords) {
         return;
       }
-      if (tab.pickAtCanvas(coords.x, coords.y)) {
+      if (tab.beginCanvasDrag(coords.x, coords.y)) {
         bump();
       }
     },
@@ -80,7 +85,7 @@ export const TabGUIEditor = function (props: BaseTabProps) {
   const onMouseMove = useCallback(
     (event: MouseEvent) => {
       const coords = canvasMouseBufferCoords(event);
-      if (!coords) {
+      if (!coords || tab.isDragging) {
         return;
       }
       tab.hoverAtCanvas(coords.x, coords.y);
@@ -88,10 +93,39 @@ export const TabGUIEditor = function (props: BaseTabProps) {
     [tab, canvasMouseBufferCoords],
   );
 
+  // A drag goes on when the mouse leaves the preview.
+  const onDragMove = useCallback(
+    (event: MouseEvent) => {
+      if (!tab.isDragging) {
+        return;
+      }
+      if (!(event.buttons & 1)) {
+        tab.endCanvasDrag();
+        return;
+      }
+      const coords = canvasMouseBufferCoords(event, true);
+      if (coords) {
+        tab.dragCanvas(coords.x, coords.y);
+      }
+    },
+    [tab, canvasMouseBufferCoords],
+  );
+
+  const onDragEnd = useCallback(
+    (event: MouseEvent) => {
+      if (event.button === 0) {
+        tab.endCanvasDrag();
+      }
+    },
+    [tab],
+  );
+
   useEffectOnce(() => {
     tab.addEventListener<TabGUIEditorStateEventListenerTypes>("onEditorFileLoad", bump);
     tab.addEventListener<TabGUIEditorStateEventListenerTypes>("onEditorFileChange", bump);
     tab.addEventListener<TabGUIEditorStateEventListenerTypes>("onNodeSelected", bump);
+    // Something may have been copied in another tab.
+    tab.addEventListener<TabGUIEditorStateEventListenerTypes>("onTabShow", bump);
     tab.addEventListener<TabGUIEditorStateEventListenerTypes>("onNodeAdded", bump);
     tab.addEventListener<TabGUIEditorStateEventListenerTypes>("onNodeRemoved", bump);
     tab.addEventListener<TabGUIEditorStateEventListenerTypes>("onUndoApplied", bump);
@@ -101,14 +135,44 @@ export const TabGUIEditor = function (props: BaseTabProps) {
     tab.ui3DRenderer.addEventListener<UI3DRendererEventListenerTypes>("onMouseDown", onMouseDown);
     tab.ui3DRenderer.addEventListener<UI3DRendererEventListenerTypes>("onMouseMove", onMouseMove);
 
+    window.addEventListener("mousemove", onDragMove);
+    window.addEventListener("mouseup", onDragEnd);
+
     const onKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
+      if (e.defaultPrevented || target?.closest?.("[role=dialog], [role=menu], [role=menubar]")) {
+        return;
+      }
       if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.tagName === "SELECT" || target.isContentEditable)) {
         return;
       }
       if (e.key === "Delete" || e.key === "Backspace") {
         e.preventDefault();
         tab.removeSelectedControl();
+        return;
+      }
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey) {
+        const key = e.key.toLowerCase();
+        if (key === "d") {
+          // The browser would add a bookmark.
+          e.preventDefault();
+          tab.duplicateSelected();
+        } else if (key === "v" && tab.canPaste) {
+          e.preventDefault();
+          tab.paste();
+        } else if ((key === "c" || key === "x") && !window.getSelection()?.toString()) {
+          e.preventDefault();
+          if (key === "c") tab.copySelected();
+          else tab.cutSelected();
+        }
+        return;
+      }
+      const step = NUDGES[e.key];
+      // In the list of controls the arrow keys go through the list.
+      if (step && !e.ctrlKey && !e.metaKey && !e.altKey && !target?.closest?.(".tab-gui-editor__tree")) {
+        e.preventDefault();
+        const by = e.shiftKey ? 10 : 1;
+        tab.nudgeSelected(step[0] * by, step[1] * by);
       }
     };
     tab.addEventListener<TabGUIEditorStateEventListenerTypes>("onKeyDown", onKeyDown);
@@ -117,6 +181,7 @@ export const TabGUIEditor = function (props: BaseTabProps) {
       tab.removeEventListener<TabGUIEditorStateEventListenerTypes>("onEditorFileLoad", bump);
       tab.removeEventListener<TabGUIEditorStateEventListenerTypes>("onEditorFileChange", bump);
       tab.removeEventListener<TabGUIEditorStateEventListenerTypes>("onNodeSelected", bump);
+      tab.removeEventListener<TabGUIEditorStateEventListenerTypes>("onTabShow", bump);
       tab.removeEventListener<TabGUIEditorStateEventListenerTypes>("onNodeAdded", bump);
       tab.removeEventListener<TabGUIEditorStateEventListenerTypes>("onNodeRemoved", bump);
       tab.removeEventListener<TabGUIEditorStateEventListenerTypes>("onUndoApplied", bump);
@@ -126,6 +191,9 @@ export const TabGUIEditor = function (props: BaseTabProps) {
       tab.ui3DRenderer.removeEventListener<UI3DRendererEventListenerTypes>("onMouseWheel", onMouseWheel);
       tab.ui3DRenderer.removeEventListener<UI3DRendererEventListenerTypes>("onMouseDown", onMouseDown);
       tab.ui3DRenderer.removeEventListener<UI3DRendererEventListenerTypes>("onMouseMove", onMouseMove);
+      window.removeEventListener("mousemove", onDragMove);
+      window.removeEventListener("mouseup", onDragEnd);
+      tab.endCanvasDrag();
     };
   });
 
@@ -165,6 +233,31 @@ export const TabGUIEditor = function (props: BaseTabProps) {
           shortcut: formatKeybinding("Mod+Y"),
           disabled: !tab.canRedo,
           onClick: () => tab.redo(),
+        },
+        { separator: true },
+        {
+          label: "Cut",
+          shortcut: formatKeybinding("Mod+X"),
+          disabled: !tab.canCopy,
+          onClick: () => tab.cutSelected(),
+        },
+        {
+          label: "Copy",
+          shortcut: formatKeybinding("Mod+C"),
+          disabled: !tab.canCopy,
+          onClick: () => { tab.copySelected(); },
+        },
+        {
+          label: "Paste",
+          shortcut: formatKeybinding("Mod+V"),
+          disabled: !tab.canPaste,
+          onClick: () => tab.paste(),
+        },
+        {
+          label: "Duplicate",
+          shortcut: formatKeybinding("Mod+D"),
+          disabled: !tab.canCopy,
+          onClick: () => tab.duplicateSelected(),
         },
         { separator: true },
         ...guiAddableControlTypes().map((type) => ({

@@ -425,6 +425,92 @@ describe("files that aren't GFF", () => {
     });
   });
 
+  describe("copying and moving controls", () => {
+    const at = (left: number, top: number): Fields[string] => [STRUCT, [0, { LEFT: [INT, left], TOP: [INT, top], WIDTH: [INT, 40], HEIGHT: [INT, 20] }]];
+    const moveTo = (up: number, down: number): Fields[string] => [STRUCT, [0, { UP: [INT, up], DOWN: [INT, down] }]];
+    const made = () => gffFile("GUI ", {
+      CONTROLTYPE: [INT, 2], TAG: [CEXOSTRING, "ROOT"],
+      CONTROLS: [LIST, [
+        [0, { CONTROLTYPE: [INT, 11], ID: [INT, 1], TAG: [CEXOSTRING, "LB_1"], Obj_Parent: [CEXOSTRING, "ROOT"], Obj_ParentID: [INT, -1], EXTENT: at(10, 20),
+          PROTOITEM: [STRUCT, [0, { Obj_Parent: [CEXOSTRING, "LB_1"], Obj_ParentID: [INT, 1] }]] }],
+        [0, { CONTROLTYPE: [INT, 6], ID: [INT, 2], TAG: [CEXOSTRING, "BTN"], Obj_Parent: [CEXOSTRING, "LB_1"], Obj_ParentID: [INT, 1], EXTENT: at(15, 25), MOVETO: moveTo(1, 3) }],
+        [0, { CONTROLTYPE: [INT, 6], ID: [INT, 3], TAG: [CEXOSTRING, "OTHER"], Obj_Parent: [CEXOSTRING, "ROOT"], Obj_ParentID: [INT, -1], EXTENT: at(90, 90) }],
+      ]],
+    });
+    const open = () => openEditor(editors, "TabGUIEditorState", "menu", "gui", made());
+    const controls = (tab: any): GFFStruct[] => tab.gff.RootNode.getFieldByLabel("CONTROLS").getChildStructs();
+    const read = (of: GFFStruct, path: string): any =>
+      path.split("/").reduce((from: any, label, i, all) => (i < all.length - 1 ? from.getFieldByLabel(label).getChildStructs()[0] : from.getFieldByLabel(label).getValue()), of);
+    const rows = (tab: any, ...paths: string[]) => controls(tab).map((of) => paths.map((path) => read(of, path)));
+
+    test("arrow keys move a control with what is under it, as one step", async () => {
+      const tab = await open();
+      tab.selectPath("controls/0");
+      tab.nudgeSelected(1, 0);
+      tab.nudgeSelected(0, -10);
+      expect(rows(tab, "EXTENT/LEFT", "EXTENT/TOP")).toEqual([[11, 10], [16, 15], [90, 90]]);
+      tab.undo();
+      expect(changes(made(), await tab.getExportBuffer("menu", "gui"))).toEqual({});
+    });
+
+    test("a copy has its own names and IDs, and what names them follows", async () => {
+      const tab = await open();
+      tab.selectPath("controls/0");
+      tab.copySelected();
+      tab.paste();
+      expect(rows(tab, "TAG", "ID", "Obj_Parent", "Obj_ParentID", "EXTENT/LEFT", "EXTENT/TOP").slice(3)).toEqual([
+        ["LB_2", 4, "ROOT", -1, 20, 30], ["BTN2", 5, "LB_2", 4, 25, 35],
+      ]);
+      expect([read(controls(tab)[3], "PROTOITEM/Obj_Parent"), read(controls(tab)[3], "PROTOITEM/Obj_ParentID")]).toEqual(["LB_2", 4]);
+      // One goes to a copied control, the other to one that wasn't copied.
+      expect([read(controls(tab)[4], "MOVETO/UP"), read(controls(tab)[4], "MOVETO/DOWN")]).toEqual([4, 3]);
+      tab.undo();
+      expect(changes(made(), await tab.getExportBuffer("menu", "gui"))).toEqual({});
+    });
+
+    test("in another layout, IDs of controls that aren't there are dropped", async () => {
+      const from = await open();
+      from.selectPath("controls/1");
+      from.copySelected();
+      const tab = await openEditor(editors, "TabGUIEditorState", "menu2", "gui", gffFile("GUI ", { TAG: [CEXOSTRING, "PANEL"], ID: [INT, 0], CONTROLS: [LIST, []] }));
+      tab.paste();
+      expect(rows(tab, "TAG", "ID", "Obj_Parent", "Obj_ParentID", "EXTENT/LEFT", "MOVETO/UP", "MOVETO/DOWN")).toEqual([["BTN", 1, "PANEL", 0, 15, -1, -1]]);
+    });
+
+    test("duplicating leaves what was copied alone, and cutting takes the control away", async () => {
+      const tab = await open();
+      tab.selectPath("controls/2");
+      tab.cutSelected();
+      tab.selectPath("controls/1");
+      tab.duplicateSelected();
+      tab.paste();
+      expect(rows(tab, "TAG").flat()).toEqual(["LB_1", "BTN", "BTN2", "OTHER"]);
+    });
+  });
+
+  test("many strings changed at once in a talk table are one step", async () => {
+    const table = new TLKObject();
+    table.FileType = "TLK ";
+    table.FileVersion = "V3.0";
+    table.LanguageID = 0;
+    ["a Jedi", "b", "Jedi c"].forEach((value) => table.AddTLKString(new TLKString(7, "", 0, 0, 0, value.length, 0, value)));
+    const before = table.toExportBuffer();
+    const tab = await openEditor(editors, "TabTLKEditorState", "dialog", "tlk", before);
+    const values = () => tab.tlkObject.TLKStrings.map((entry: TLKString) => entry.Value);
+    expect(tab.replaceText({ find: "jedi", replace: "Sith" })).toBe(2);
+    tab.updateMany([{ index: 1, update: { Value: "B" } }], [{ Value: "d" }, { Value: "e" }]);
+    expect(values()).toEqual(["a Sith", "B", "Sith c", "d", "e"]);
+    const after = await tab.getExportBuffer("dialog", "tlk");
+
+    tab.undo();
+    expect(values()).toEqual(["a Sith", "b", "Sith c"]);
+    tab.undo();
+    expect(await tab.getExportBuffer("dialog", "tlk")).toEqual(before);
+    tab.redo();
+    tab.redo();
+    expect(await tab.getExportBuffer("dialog", "tlk")).toEqual(after);
+  });
+
   test("duplicating in the GFF editor leaves the clipboard alone", async () => {
     const tab = await openEditor(editors, "TabGFFEditorState", "item", "uti", gffFile("UTI ", { A: [INT, 1], B: [INT, 2] }));
     tab.copyPath("B");

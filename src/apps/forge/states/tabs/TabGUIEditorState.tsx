@@ -46,7 +46,31 @@ import {
   setVectorFieldRgb,
   type GUIOutlineNode,
 } from "@apps/forge/gui/guiOutline";
-import { Vector2, Vector3 } from "@math";
+import {
+  copyGuiBranch,
+  getGuiClipboard,
+  GUI_HANDLE_SIZE,
+  guiBranchStructs,
+  guiHandleAt,
+  guiHandles,
+  pasteGuiBranch,
+  readGuiExtent,
+  resizeGuiExtent,
+  setGuiClipboard,
+  writeGuiExtent,
+  type GuiClipboard,
+  type GuiEdge,
+  type GuiExtent,
+} from "@apps/forge/gui/guiCanvasEdit";
+import { Vector2 } from "@math";
+
+/** How far the mouse moves, in pixels, before a press on a control is a drag. */
+const DRAG_START = 3;
+
+const EDGE_CURSORS: Record<GuiEdge, string> = {
+  n: "ns-resize", s: "ns-resize", e: "ew-resize", w: "ew-resize",
+  nw: "nwse-resize", se: "nwse-resize", ne: "nesw-resize", sw: "nesw-resize",
+};
 
 export type TabGUIEditorStateEventListenerTypes =
   TabStateEventListenerTypes |
@@ -86,6 +110,10 @@ export class TabGUIEditorState extends TabState {
   private renaming: { struct: KotOR.GFFStruct; children: KotOR.GFFStruct[] } | undefined;
   /** Editor-only outline drawn around the selected control in the preview. */
   private selectionRect: KotOR.GUINode | undefined;
+  /** The squares around it that resize the control. */
+  private handleNodes: KotOR.GUINode[] = [];
+  /** A drag in the preview: where it began, and what it moves as it was then. */
+  private drag: { edge?: GuiEdge; x: number; y: number; moved: boolean; start: { struct: KotOR.GFFStruct; extent: GuiExtent }[] } | undefined;
 
   constructor(options: BaseTabStateOptions = {}) {
     super(options);
@@ -253,9 +281,146 @@ export class TabGUIEditorState extends TabState {
     const hit = this.pickControlAtCanvas(mouseX, mouseY);
     const canvas = this.ui3DRenderer?.canvas;
     if (canvas) {
-      canvas.style.cursor = hit && hit !== this.menu?.tGuiPanel ? "pointer" : "default";
+      const edge = this.handleAtCanvas(mouseX, mouseY);
+      canvas.style.cursor = edge
+        ? EDGE_CURSORS[edge]
+        : !hit || hit === this.menu?.tGuiPanel ? "default" : hit.control === this.selectedNode ? "move" : "pointer";
     }
     return hit;
+  }
+
+  private handleAtCanvas(mouseX: number, mouseY: number): GuiEdge | undefined {
+    const canvas = this.ui3DRenderer?.canvas;
+    const box = this.selectedPath === GUI_ROOT_PATH ? undefined : this.selectedBox();
+    return canvas && box
+      ? guiHandleAt(box, canvasToGuiUiPoint(mouseX, mouseY, canvas.width, canvas.height))
+      : undefined;
+  }
+
+  /** The mouse went down in the preview: take hold of a handle, or select what is there and take hold of that. */
+  beginCanvasDrag(mouseX: number, mouseY: number): boolean {
+    this.drag = undefined;
+    const edge = this.handleAtCanvas(mouseX, mouseY);
+    const changed = edge ? false : this.pickAtCanvas(mouseX, mouseY);
+    const node = this.getSelectedOutlineNode();
+    if (node && !node.isRoot && readGuiExtent(node.struct)) {
+      this.drag = { edge, x: mouseX, y: mouseY, moved: false, start: this.extentsOf(edge ? [node.struct] : guiBranchStructs(node)) };
+    }
+    return changed;
+  }
+
+  get isDragging(): boolean {
+    return !!this.drag;
+  }
+
+  dragCanvas(mouseX: number, mouseY: number): void {
+    const drag = this.drag;
+    if (!drag) {
+      return;
+    }
+    const [x, y] = [mouseX - drag.x, mouseY - drag.y];
+    if (!drag.moved) {
+      if (Math.hypot(x, y) < DRAG_START) {
+        return;
+      }
+      drag.moved = true;
+      this.captureUndoSnapshot(undefined, `${drag.edge ? "Resize" : "Move"} ${readGuiTag(this.selectedNode)}`);
+    }
+    const [dx, dy] = [Math.round(x / this.canvasScale), Math.round(y / this.canvasScale)];
+    const { edge } = drag;
+    this.writeExtents(drag.start.map(({ struct, extent }) => ({
+      struct,
+      extent: edge ? resizeGuiExtent(extent, edge, dx, dy) : { ...extent, left: extent.left + dx, top: extent.top + dy },
+    })));
+  }
+
+  endCanvasDrag(): void {
+    const drag = this.drag;
+    this.drag = undefined;
+    // What is inside a control of another size is only laid out when it is built.
+    if (drag?.moved && drag.edge) {
+      void this.refreshPreview();
+    }
+  }
+
+  /** Move the selected control, and what is under it, by whole units. */
+  nudgeSelected(dx: number, dy: number): void {
+    const node = this.getSelectedOutlineNode();
+    if (!node || node.isRoot || !readGuiExtent(node.struct)) {
+      return;
+    }
+    this.captureCoalescedUndo(`nudge:${node.path}`, undefined, `Move ${node.tag}`);
+    this.writeExtents(this.extentsOf(guiBranchStructs(node)).map(({ struct, extent }) => ({
+      struct,
+      extent: { ...extent, left: extent.left + dx, top: extent.top + dy },
+    })));
+  }
+
+  private extentsOf(structs: KotOR.GFFStruct[]): { struct: KotOR.GFFStruct; extent: GuiExtent }[] {
+    return structs.flatMap((struct) => {
+      const extent = readGuiExtent(struct);
+      return extent ? [{ struct, extent }] : [];
+    });
+  }
+
+  private writeExtents(extents: { struct: KotOR.GFFStruct; extent: GuiExtent }[]): void {
+    for (const { struct, extent } of extents) {
+      writeGuiExtent(struct, extent);
+      this.findLiveControl(struct)?.syncFromGFFPartial();
+    }
+    this.applySelectionHighlight();
+    this.markDirty();
+  }
+
+  /** Whether a control is selected that can be copied: the panel itself can't. */
+  get canCopy(): boolean {
+    return !!this.gff && !!this.selectedNode && this.selectedPath !== GUI_ROOT_PATH;
+  }
+
+  get canPaste(): boolean {
+    return !!this.gff && !!getGuiClipboard();
+  }
+
+  copySelected(): boolean {
+    const node = this.canCopy ? this.getSelectedOutlineNode() : undefined;
+    if (!node) {
+      return false;
+    }
+    setGuiClipboard(copyGuiBranch(node, this));
+    this.processEventListener("onNodeSelected", [this.selectedNode]);
+    return true;
+  }
+
+  cutSelected(): void {
+    if (this.copySelected()) {
+      this.removeSelectedControl();
+    }
+  }
+
+  paste(): void {
+    const copied = getGuiClipboard();
+    if (copied) {
+      this.pasteCopy(copied, "Paste");
+    }
+  }
+
+  /** What was copied before stays on the clipboard. */
+  duplicateSelected(): void {
+    const node = this.canCopy ? this.getSelectedOutlineNode() : undefined;
+    if (node) {
+      this.pasteCopy(copyGuiBranch(node, this), "Duplicate");
+    }
+  }
+
+  private pasteCopy(copied: GuiClipboard, action: string): void {
+    if (!this.gff?.RootNode) {
+      return;
+    }
+    this.captureUndoSnapshot(undefined, `${action} ${readGuiTag(copied.controls[0])}`);
+    const index = pasteGuiBranch(this.gff, copied, this);
+    const added = getGuiControlsList(this.gff.RootNode)[index];
+    this.markDirty();
+    void this.refreshPreview(`controls/${index}`).then(() => this.processEventListener("onNodeAdded", [added]));
   }
 
   findLiveControl(struct?: KotOR.GFFStruct): KotOR.GUIControl | undefined {
@@ -313,6 +478,7 @@ export class TabGUIEditorState extends TabState {
     if (this.selectionRect) {
       this.selectionRect.visible = false;
     }
+    this.handleNodes.forEach((node) => { node.visible = false; });
   }
 
   private disposeSelectionRect(): void {
@@ -320,22 +486,49 @@ export class TabGUIEditorState extends TabState {
       this.selectionRect.removeFromParent();
       this.selectionRect = undefined;
     }
+    this.handleNodes.forEach((node) => node.removeFromParent());
+    this.handleNodes = [];
   }
 
-  /** Position the editor selection outline from the live control hit box. */
-  updateSelectionRect(): void {
+  /** The selected control's box in the preview, when it is shown there. */
+  private selectedBox() {
     const live = this.findLiveControl(this.selectedNode);
     if (!live?.widget?.visible || !this.menu?.tGuiPanel) {
-      this.hideSelectionRect();
-      return;
+      return undefined;
     }
     try {
       live.updateBounds();
     } catch {
-      this.hideSelectionRect();
-      return;
+      return undefined;
     }
-    const box = live.box;
+    return live.box;
+  }
+
+  private placeHandles(box: { min: Vector2; max: Vector2 }): void {
+    const handles = this.selectedPath === GUI_ROOT_PATH ? [] : guiHandles(box);
+    while (this.handleNodes.length < handles.length) {
+      const node = new KotOR.GUINode();
+      node.name = "GUIEditorHandle";
+      node.renderOrder = 10000;
+      node.userData.guiSolid = {
+        color: { r: 1, g: 1, b: 1 }, opacity: 1, minX: -0.5, maxX: 0.5, minY: -0.5, maxY: 0.5,
+      } satisfies KotOR.GUISolidQuad;
+      this.ui3DRenderer.scene.add(node);
+      this.handleNodes.push(node);
+    }
+    this.handleNodes.forEach((node, i) => {
+      const handle = handles[i];
+      node.visible = !!handle;
+      if (!handle) return;
+      node.position.set(handle.x, handle.y, 51);
+      node.scale.set(GUI_HANDLE_SIZE, GUI_HANDLE_SIZE, 1);
+      commitGuiTransform(node);
+    });
+  }
+
+  /** Position the editor selection outline from the live control hit box. */
+  updateSelectionRect(): void {
+    const box = this.selectedBox();
     if (!box) {
       this.hideSelectionRect();
       return;
@@ -351,6 +544,7 @@ export class TabGUIEditorState extends TabState {
     rect.scale.set(width, height, 1);
     commitGuiTransform(rect);
     rect.visible = true;
+    this.placeHandles(box);
   }
 
   markDirty(): void {
@@ -657,16 +851,17 @@ export class TabGUIEditorState extends TabState {
   }
 
   /** Draw the layout again. Without a preview it can still be edited from the tree. */
-  private async refreshPreview(selectPath: string): Promise<void> {
+  private async refreshPreview(selectPath?: string): Promise<void> {
     try {
       await this.rebuildMenu(selectPath);
     } catch (e) {
       console.warn("TabGUIEditorState: no preview", e);
-      this.selectPath(selectPath);
+      this.selectPath(selectPath ?? this.selectedPath);
     }
   }
 
-  async rebuildMenu(selectPath: string = this.selectedPath): Promise<void> {
+  /** Without `selectPath`, what is selected by the time it is done stays selected. */
+  async rebuildMenu(selectPath?: string): Promise<void> {
     if (!this.gff) {
       return;
     }
@@ -693,7 +888,7 @@ export class TabGUIEditorState extends TabState {
     if (this.canvasScale !== 1) {
       this.setCanvasScale(this.canvasScale);
     }
-    this.selectPath(selectPath);
+    this.selectPath(selectPath ?? this.selectedPath);
     if (preservedSub && getNestedStruct(this.selectedNode, preservedSub)) {
       this.inspectorSubPath = preservedSub;
     }
@@ -712,6 +907,7 @@ export class TabGUIEditorState extends TabState {
 
   protected applyUndoState(state: Uint8Array): void {
     const selected = this.selectedPath;
+    this.drag = undefined;
     this.gff = gffFromSnapshot(state);
     this.markDirty();
     void this.refreshPreview(selected).then(() => this.processEventListener("onEditorFileChange", [this]));
