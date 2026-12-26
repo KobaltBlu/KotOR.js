@@ -1,8 +1,19 @@
 import React, { useEffect, useRef, useState } from "react";
 import { BaseTabProps } from "@apps/forge/interfaces/BaseTabProps";
-import { TabBIKPlayerState } from "@apps/forge/states/tabs/TabBIKPlayerState";
+import { TabBIKPlayerState, type MovieStatus } from "@apps/forge/states/tabs/TabBIKPlayerState";
 import { ensureYUVWebGL, drawYUVFrame, type YUVWebGLState } from "@apps/forge/components/tabs/tab-bik-player/yuvWebGL";
 import { ForgeButton } from "@apps/forge/components/ui";
+import "@/apps/forge/components/tabs/tab-bik-player/TabBIKPlayer.scss";
+
+const STATUS_TEXT: Record<MovieStatus, string> = {
+  loading: "Loading",
+  playing: "Playing",
+  paused: "Paused",
+  seeking: "Seeking",
+  ended: "Ended",
+  stopped: "Stopped",
+  error: "Can't be played",
+};
 
 /** Format seconds as M:SS or H:MM:SS. */
 function formatTime(seconds: number): string {
@@ -17,119 +28,108 @@ function formatTime(seconds: number): string {
 export const TabBIKPlayer = function (props: BaseTabProps) {
   const tab = props.tab as TabBIKPlayerState;
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const rafRef = useRef<number>(0);
-  const lastTimeRef = useRef<number>(0);
-  const sizeSetRef = useRef<boolean>(false);
-  const totalTimeSetRef = useRef<boolean>(false);
-  const lastPlaybackSecondRef = useRef<number>(-1);
   const webglRef = useRef<YUVWebGLState | null>(null);
-  const [isPlaying, setIsPlaying] = useState(false);
   const [videoSize, setVideoSize] = useState<{ w: number; h: number } | null>(null);
+  const [status, setStatus] = useState<MovieStatus>(tab.status);
+  /** To a tenth of a second, so the page isn't drawn again for every frame. */
   const [playbackTime, setPlaybackTime] = useState<number>(0);
-  const [totalTime, setTotalTime] = useState<number>(0);
+  const [totalTime, setTotalTime] = useState<number>(tab.duration);
+  const [volume, setVolume] = useState<number>(tab.muted ? 0 : tab.volume);
 
   useEffect(() => {
     const bik = tab.bikObject;
-    if (!bik || !canvasRef.current) return;
-
     const canvas = canvasRef.current;
-    sizeSetRef.current = false;
-    totalTimeSetRef.current = false;
-    lastPlaybackSecondRef.current = -1;
+    if (!bik || !canvas) return;
+
     webglRef.current = null;
+    let raf = 0;
+    let lastTime = 0;
+    let lastFrame: unknown = null;
 
     const tick = (time: number) => {
-      const delta = lastTimeRef.current ? (time - lastTimeRef.current) / 1000 : 0;
-      lastTimeRef.current = time;
+      const delta = lastTime ? (time - lastTime) / 1000 : 0;
+      lastTime = time;
 
-      if (bik.isPlaying && !bik.disposed) {
-        bik.update(delta);
-        const frame = bik.getCurrentFrame();
-        if (frame) {
-          if (!sizeSetRef.current) {
-            sizeSetRef.current = true;
-            canvas.width = frame.width;
-            canvas.height = frame.height;
-            setVideoSize({ w: frame.width, h: frame.height });
-            setIsPlaying(true);
-            webglRef.current = ensureYUVWebGL(canvas, frame, null);
-          }
-          if (!totalTimeSetRef.current && bik.header && bik.fps > 0) {
-            const frameCount = bik.header.frameCount ?? 0;
-            if (frameCount > 0) {
-              totalTimeSetRef.current = true;
-              setTotalTime(frameCount / bik.fps);
-            }
-          }
-          const webgl = webglRef.current;
-          if (webgl && canvas.width === frame.width && canvas.height === frame.height) {
-            const state = ensureYUVWebGL(canvas, frame, webgl);
-            if (state) {
-              webglRef.current = state;
-              drawYUVFrame(state, frame);
-            }
-          }
+      if (bik.isPlaying && !bik.disposed) bik.update(delta);
+      const frame = bik.getCurrentFrame();
+      if (frame && frame !== lastFrame) {
+        lastFrame = frame;
+        if (canvas.width !== frame.width || canvas.height !== frame.height || !webglRef.current) {
+          canvas.width = frame.width;
+          canvas.height = frame.height;
+          setVideoSize({ w: frame.width, h: frame.height });
         }
-        const t = bik.playbackPosition;
-        const sec = Math.floor(t);
-        if (sec !== lastPlaybackSecondRef.current) {
-          lastPlaybackSecondRef.current = sec;
-          setPlaybackTime(t);
-        }
-      } else {
-        setPlaybackTime(bik.playbackPosition ?? 0);
+        webglRef.current = ensureYUVWebGL(canvas, frame, webglRef.current);
+        if (webglRef.current) drawYUVFrame(webglRef.current, frame);
       }
-      rafRef.current = requestAnimationFrame(tick);
+      setStatus(tab.status);
+      setTotalTime(tab.duration);
+      setPlaybackTime(Math.round(Math.max(0, Math.min(tab.duration, bik.playbackPosition ?? 0)) * 10) / 10);
+      raf = requestAnimationFrame(tick);
     };
-    rafRef.current = requestAnimationFrame(tick);
-    return () => {
-      cancelAnimationFrame(rafRef.current);
-    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
   }, [tab]);
 
-  const onStop = () => {
-    tab.stop();
-    setIsPlaying(false);
-    setPlaybackTime(0);
-  };
-
-  const onReplay = () => {
-    tab.openFile();
-    setIsPlaying(true);
-  };
+  const playing = status === "playing";
+  const playLabel = playing ? "Pause" : status === "ended" ? "Play again" : "Play";
 
   return (
-    <div className="tab-bik-player" style={{ display: "flex", flexDirection: "column", height: "100%", overflow: "auto" }}>
-      <div style={{ flex: "1", minHeight: 200, display: "flex", alignItems: "center", justifyContent: "center", background: "#0a0a0a" }}>
-        <canvas
-          ref={canvasRef}
-          width={videoSize?.w ?? 640}
-          height={videoSize?.h ?? 480}
-          style={{ maxWidth: "100%", maxHeight: "100%", objectFit: "contain" }}
-        />
+    <div className="tab-bik-player">
+      <div className="tab-bik-player__stage">
+        <canvas ref={canvasRef} className="tab-bik-player__canvas" />
+        {status === "error" ? (
+          <div className="tab-bik-player__error" role="alert">This movie can't be played. {tab.error}</div>
+        ) : null}
       </div>
-      <div className="tab-bik-player-controls" style={{ padding: "8px 12px", background: "var(--forge-bg-elevated)", borderTop: "1px solid var(--forge-border)", display: "flex", alignItems: "center", gap: "12px" }}>
+      <div className="tab-bik-player__controls">
+        <ForgeButton variant="ghost" title={playLabel} aria-label={playLabel} disabled={status === "loading"} onClick={() => tab.togglePlay()}>
+          <i className={`fa-solid ${playing ? "fa-pause" : "fa-play"}`} aria-hidden />
+        </ForgeButton>
+        <ForgeButton variant="ghost" title="Stop" aria-label="Stop" disabled={status === "stopped" || status === "loading"} onClick={() => tab.stop()}>
+          <i className="fa-solid fa-stop" aria-hidden />
+        </ForgeButton>
+        <span className="tab-bik-player__time">{formatTime(playbackTime)}</span>
+        <input
+          className="tab-bik-player__seek"
+          type="range"
+          min={0}
+          max={totalTime || 0}
+          step={0.1}
+          value={Math.min(playbackTime, totalTime || 0)}
+          disabled={!totalTime || status === "loading" || status === "error"}
+          aria-label="Playback position"
+          aria-valuetext={`${formatTime(playbackTime)} of ${formatTime(totalTime)}`}
+          onChange={(e) => tab.seek(Number(e.target.value))}
+        />
+        <span className="tab-bik-player__time">{formatTime(totalTime)}</span>
         <ForgeButton
           variant="ghost"
-          className="btn-play"
-          title="Replay"
-          onClick={onReplay}
+          title={volume === 0 ? "Unmute" : "Mute"}
+          aria-label={volume === 0 ? "Unmute" : "Mute"}
+          onClick={() => {
+            if (!tab.muted && tab.volume === 0) tab.setVolume(1);
+            else tab.toggleMute();
+            setVolume(tab.muted ? 0 : tab.volume);
+          }}
         >
-          <i className="fa-solid fa-play"></i>
+          <i className={`fa-solid ${volume === 0 ? "fa-volume-xmark" : "fa-volume-high"}`} aria-hidden />
         </ForgeButton>
-        <ForgeButton
-          variant="ghost"
-          className="btn-stop"
-          title="Stop"
-          onClick={onStop}
-        >
-          <i className="fa-solid fa-stop"></i>
-        </ForgeButton>
-        <span style={{ color: "var(--forge-text-muted)", fontSize: "13px" }}>
-          {formatTime(playbackTime)} / {formatTime(totalTime)}
-        </span>
-        <span style={{ color: "var(--forge-text-disabled)", fontSize: "12px" }}>
-          {isPlaying ? "Playing" : "Stopped"}
+        <input
+          className="tab-bik-player__volume"
+          type="range"
+          min={0}
+          max={1}
+          step={0.05}
+          value={volume}
+          aria-label="Volume"
+          onChange={(e) => {
+            tab.setVolume(Number(e.target.value));
+            setVolume(tab.volume);
+          }}
+        />
+        <span className="tab-bik-player__status">
+          {STATUS_TEXT[status]}
           {videoSize ? ` · ${videoSize.w}×${videoSize.h}` : ""}
         </span>
       </div>

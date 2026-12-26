@@ -224,6 +224,11 @@ export class BinkDemuxer {
     }
   }
 
+  /** Go back to the first frame: packet times count up from the start of the movie. */
+  rewind(): void {
+    this.trackPtsSamples.fill(0);
+  }
+
   // Return frame payload broken into audio subpackets and video packet
   getFrame(frameIndex: number, opts?: { forceVideoFirst?: boolean }): BinkFrame {
     const h = this.getHeader();

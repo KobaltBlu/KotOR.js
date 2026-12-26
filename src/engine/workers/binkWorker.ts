@@ -8,6 +8,7 @@
  * Protocol (main -> worker):
  * { type: 'init', buffer: ArrayBuffer } — transfer file, parse header
  * { type: 'decode', frameIndex: number } — decode one frame
+ * { type: 'rewind' } — make ready to decode from frame 0 again
  * { type: 'stop' } — tear down
  *
  * Protocol (worker -> main):
@@ -40,17 +41,23 @@ export interface BinkWorkerHeader {
   audioTracks: { sampleRate: number; stereo: boolean; useDCT: boolean }[];
 }
 
-export type OutputFormat = 'rgba' | 'yuv';
+/**
+ * What a decoded frame sends back. 'audio' and 'none' still decode the picture,
+ * which the frames after it are built on, but don't send it: they are for the
+ * frames passed over on the way to a later one.
+ */
+export type OutputFormat = 'rgba' | 'yuv' | 'audio' | 'none';
 
 export type WorkerRequest =
   | { type: 'init'; buffer: ArrayBuffer }
-  | { type: 'decode'; frameIndex: number; outputFormat?: OutputFormat }
+  | { type: 'decode'; frameIndex: number; outputFormat?: OutputFormat; turn?: number }
+  | { type: 'rewind' }
   | { type: 'stop' };
 
 export type WorkerResponse =
   | { type: 'ready'; header: BinkWorkerHeader }
-  | { type: 'frame'; frameIndex: number; video: ({ rgba: ArrayBuffer; width: number; height: number } | { yuv: YUVFrame }) | null; audio: { pcm: ArrayBuffer[]; sampleRate: number; channels: number; sampleCount: number; frameLen: number; overlapLen: number; isFirst: boolean; ptsSamples: number } | null }
-  | { type: 'error'; message: string };
+  | { type: 'frame'; frameIndex: number; video: ({ rgba: ArrayBuffer; width: number; height: number } | { yuv: YUVFrame }) | null; audio: { pcm: ArrayBuffer[]; sampleRate: number; channels: number; sampleCount: number; frameLen: number; overlapLen: number; isFirst: boolean; ptsSamples: number } | null; /** The request's own turn, given back. */ turn?: number }
+  | { type: 'error'; message: string; frameIndex?: number; turn?: number };
 
 // ── Worker state ───────────────────────────────────────────────────────────
 
@@ -161,6 +168,27 @@ function yuvToRGBA(yuv: YUVFrame): ArrayBuffer {
   return result;
 }
 
+/** Decoders with nothing decoded yet, as frame 0 needs. */
+function createDecoders(h: ReturnType<BinkDemuxer['getHeader']>): void {
+  const v = h.video;
+  videoDec = new BinkVideoDecoder(v.width, v.height, v.versionChar, v.hasAlpha);
+  audioIsFirst = true;
+
+  // Set up audio decoder for the first DCT audio track (if any)
+  audioDec = null;
+  const dctTrack = h.audioTracks.find(t => t.useDCT);
+  if (dctTrack) {
+    audioTrackIndex = h.audioTracks.indexOf(dctTrack);
+    audioSampleRate = dctTrack.sampleRate;
+    audioChannels = dctTrack.stereo ? 2 : 1;
+    audioDec = new BinkAudioDCTDecoder({
+      sampleRate: dctTrack.sampleRate,
+      channels: audioChannels,
+      versionChar: v.versionChar,
+    });
+  }
+}
+
 // ── Message handler ────────────────────────────────────────────────────────
 
 self.onmessage = (e: MessageEvent<WorkerRequest>) => {
@@ -174,23 +202,7 @@ self.onmessage = (e: MessageEvent<WorkerRequest>) => {
         demuxer = new BinkDemuxer(msg.buffer);
         const h = demuxer.getHeader();
         const v = h.video;
-
-        videoDec = new BinkVideoDecoder(v.width, v.height, v.versionChar, v.hasAlpha);
-        audioIsFirst = true;
-
-        // Set up audio decoder for the first DCT audio track (if any)
-        audioDec = null;
-        const dctTrack = h.audioTracks.find(t => t.useDCT);
-        if (dctTrack) {
-          audioTrackIndex = h.audioTracks.indexOf(dctTrack);
-          audioSampleRate = dctTrack.sampleRate;
-          audioChannels = dctTrack.stereo ? 2 : 1;
-          audioDec = new BinkAudioDCTDecoder({
-            sampleRate: dctTrack.sampleRate,
-            channels: audioChannels,
-            versionChar: v.versionChar,
-          });
-        }
+        createDecoders(h);
 
         const header: BinkWorkerHeader = {
           codecTag: v.codecTag,
@@ -214,7 +226,7 @@ self.onmessage = (e: MessageEvent<WorkerRequest>) => {
 
       case 'decode': {
         if (!demuxer || !videoDec) throw new Error('Worker not initialized');
-        const { frameIndex, outputFormat = 'rgba' } = msg;
+        const { frameIndex, outputFormat = 'rgba', turn } = msg;
 
         // console.log(`Decode frame ${frameIndex}`);
         // const startTime = performance.now;
@@ -229,7 +241,7 @@ self.onmessage = (e: MessageEvent<WorkerRequest>) => {
             frame = demuxer.getFrame(frameIndex, { forceVideoFirst: true }); 
           } catch {
             // Can't demux — send null video, reuse last
-            worker.postMessage({ type: 'frame', frameIndex, video: null, audio: null } satisfies WorkerResponse);
+            worker.postMessage({ type: 'frame', frameIndex, video: null, audio: null, turn } satisfies WorkerResponse);
             break;
           }
         }
@@ -248,7 +260,7 @@ self.onmessage = (e: MessageEvent<WorkerRequest>) => {
             const rgba = yuvToRGBA(yuv);
             videoPayload = { rgba, width: yuv.width, height: yuv.height };
             transfers.push(rgba as ArrayBuffer);
-          } else { // 'yuv'
+          } else if (outputFormat === 'yuv') {
             // Create a copy of the YUV frame for transfer
             const yCopy = new Uint8Array(yuv.y.length);
             const uCopy = new Uint8Array(yuv.u.length);
@@ -277,7 +289,7 @@ self.onmessage = (e: MessageEvent<WorkerRequest>) => {
         // ── Audio ──────────────────────────────────────────────────────
         let audioPayload: { pcm: ArrayBuffer[]; sampleRate: number; channels: number; sampleCount: number; frameLen: number; overlapLen: number; isFirst: boolean; ptsSamples: number } | null = null;
 
-        if (audioDec && frame.audio.length > audioTrackIndex) {
+        if (audioDec && outputFormat !== 'none' && frame.audio.length > audioTrackIndex) {
           const pkt = frame.audio[audioTrackIndex];
           if (pkt.size >= 4) {
             try {
@@ -303,9 +315,16 @@ self.onmessage = (e: MessageEvent<WorkerRequest>) => {
           // console.log(`Audio decode time: ${performance.now - lTime}ms`);
         }
 
-        const resp: WorkerResponse = { type: 'frame', frameIndex, video: videoPayload, audio: audioPayload };
+        const resp: WorkerResponse = { type: 'frame', frameIndex, video: videoPayload, audio: audioPayload, turn };
         worker.postMessage(resp, transfers);
         // console.log(`Decode frame ${frameIndex} time: ${performance.now - startTime}ms`);
+        break;
+      }
+
+      case 'rewind': {
+        if (!demuxer) throw new Error('Worker not initialized');
+        demuxer.rewind();
+        createDecoders(demuxer.getHeader());
         break;
       }
 
@@ -319,6 +338,7 @@ self.onmessage = (e: MessageEvent<WorkerRequest>) => {
     }
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
-    worker.postMessage({ type: 'error', message } satisfies WorkerResponse);
+    const from = msg.type === 'decode' ? { frameIndex: msg.frameIndex, turn: msg.turn } : {};
+    worker.postMessage({ type: 'error', message, ...from } satisfies WorkerResponse);
   }
 };

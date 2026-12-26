@@ -1,6 +1,6 @@
 import { AudioEngine } from "@engine/audio/AudioEngine";
 import { AudioEngineChannel } from "@core/enums/audio/AudioEngineChannel";
-import { BinkWorkerHeader, WorkerRequest, WorkerResponse } from "@engine/workers/binkWorker";
+import { BinkWorkerHeader, OutputFormat, WorkerRequest, WorkerResponse } from "@engine/workers/binkWorker";
 import { YUVFrame } from "@engine/video/BinkVideoDecoder";
 import { GameFileSystem } from "@core/filesystem/GameFileSystem";
 import { moveSource, startSource } from "@engine/audio/audioSourceTiming";
@@ -58,6 +58,26 @@ export class BIKObject {
 
   private static readonly FRAME_BUFFER_MAX = 8;
   private static readonly MAX_DECODE_IN_FLIGHT = 4;
+  /** Frames asked for at once on the way to a sought one. */
+  private static readonly MAX_SEEK_IN_FLIGHT = 32;
+  /** Seconds before a sought frame whose sound is kept: packets run ahead of the picture. */
+  private static readonly SEEK_AUDIO_LEAD = 2;
+
+  /** Held by pause(). The game never pauses its movies; the Forge player does. */
+  paused: boolean = false;
+  /** The frame being decoded towards after seek(), or -1. */
+  private seekFrame: number = -1;
+  /** Counts the seeks, so frames asked for before one are told apart from those after. */
+  private decodeTurn: number = 0;
+  /** Sound that is due after the held clock's position, with when it plays in the movie. */
+  private heldAudio: { buffer: AudioBuffer; at: number }[] = [];
+  private audioNodeTimes = new WeakMap<AudioBufferSourceNode, number>();
+  private volume: number = 1;
+  private volumeNode: GainNode | null = null;
+  /** The movie can't be read, or a frame of it can't. */
+  onError: ((message: string) => void) | undefined;
+  private failInit: ((error: Error) => void) | undefined;
+
   /** Seconds of decoded frames a frame-by-frame take keeps ahead of the movie clock. */
   private static readonly CAPTURE_LOOKAHEAD = 0.25;
 
@@ -106,7 +126,15 @@ export class BIKObject {
    */
   private initializeWorker(buffer: ArrayBuffer): Promise<void> {
     return new Promise((resolve, reject) => {
-      this.worker = new Worker('../bink-worker.js', { type: 'module' });
+      const worker = new Worker('../bink-worker.js', { type: 'module' });
+      this.worker = worker;
+      this.failInit = (error) => {
+        if (this.worker === worker) {
+          worker.terminate();
+          this.worker = null;
+        }
+        reject(error);
+      };
       this.workerReady = false;
       this.header = null;
       this.frameBuffer.clear();
@@ -119,7 +147,9 @@ export class BIKObject {
       };
 
       this.worker.onerror = (error) => {
-        reject(new Error(`Worker error: ${error.message}`));
+        const failure = new Error(`Worker error: ${error.message}`);
+        if (this.worker === worker && !this.workerReady) this.failInit?.(failure);
+        else reject(failure);
       };
 
       // Send init message
@@ -128,6 +158,8 @@ export class BIKObject {
 
       // Wait for ready message
       const checkReady = () => {
+        // Stopped, or playing something else, before this one was ready.
+        if (this.worker !== worker) return;
         if (this.workerReady && this.header) {
           resolve();
         } else {
@@ -157,6 +189,7 @@ export class BIKObject {
         break;
 
       case 'frame':
+        if ((message.turn ?? 0) !== this.decodeTurn) break;
         this.decodeInFlight = Math.max(0, this.decodeInFlight - 1);
         this.decodedThrough = Math.max(this.decodedThrough, message.frameIndex);
 
@@ -166,12 +199,17 @@ export class BIKObject {
         if (message.audio) {
           this.handleAudioData(message.frameIndex, message.audio);
         }
+        if (message.frameIndex === this.seekFrame) this.finishSeek();
 
         break;
 
       case 'error':
+        if ((message.turn ?? 0) !== this.decodeTurn) break;
         console.error('Bink worker error:', message.message);
         this.decodeInFlight = Math.max(0, this.decodeInFlight - 1);
+        this.onError?.(message.message);
+        if (!this.workerReady) this.failInit?.(new Error(message.message));
+        else if (message.frameIndex === this.seekFrame) this.finishSeek();
         break;
     }
   }
@@ -297,6 +335,7 @@ export class BIKObject {
     AudioEngine.Mute(AudioEngineChannel.MOVIE);
 
     this.isPlaying = false;
+    this.releaseHold();
     AudioEngine.GetAudioEngine()?.contextClients?.delete(this);
 
     // Stop worker
@@ -336,6 +375,11 @@ export class BIKObject {
       buffer.copyToChannel(new Float32Array(audio.pcm[channel]), channel, 0);
     }
 
+    if (this.held) {
+      this.heldAudio.push({ buffer, at: audio.ptsSamples / audio.sampleRate });
+      return;
+    }
+
     const currentTime = audioCtx.currentTime;
     if (!this.audioStarted) {
       this.audioStarted = true;
@@ -345,13 +389,145 @@ export class BIKObject {
     const pastTolerance = 0.001;
     if (startTime < currentTime - pastTolerance) return;
 
-    const node = audioCtx.createBufferSource();
+    this.startAudio(buffer, startTime, 0);
+  }
+
+  /** Queue a buffer of movie sound, from `offset` seconds into it. */
+  private startAudio(buffer: AudioBuffer, startTime: number, offset: number): void {
+    const node = AudioEngine.GetAudioEngine().audioCtx.createBufferSource();
     node.buffer = buffer;
     node.loop = false;
-    node.connect(AudioEngine.movieChannel.getGainNode());
+    node.connect(this.audioDestination());
     node.onended = this.onAudioNodeEnded;
-    startSource(node, startTime, 0);
+    startSource(node, startTime, offset);
+    this.audioNodeTimes.set(node, startTime - offset - this.audioStartTime);
     this.audio_nodes.push(node);
+  }
+
+  /** Where the movie's sound goes: the movie channel, through its own volume once one is set. */
+  private audioDestination(): AudioNode {
+    const channel = AudioEngine.movieChannel.getGainNode();
+    if (this.volume === 1 && !this.volumeNode) return channel;
+    if (!this.volumeNode || this.volumeNode.context !== channel.context) {
+      this.volumeNode?.disconnect();
+      this.volumeNode = channel.context.createGain();
+      this.volumeNode.connect(channel);
+    }
+    this.volumeNode.gain.value = this.volume;
+    return this.volumeNode;
+  }
+
+  /** This movie's own volume, 0 to 1, on top of the movie channel's. */
+  setVolume(volume: number): void {
+    this.volume = Math.max(0, Math.min(1, Number(volume) || 0));
+    const hadNode = !!this.volumeNode;
+    if (!this.audio_nodes.length && !hadNode) return;
+    const destination = this.audioDestination();
+    if (hadNode) return;
+    for (const node of this.audio_nodes) {
+      node.disconnect();
+      node.connect(destination);
+    }
+  }
+
+  /** The clock stands still: paused, or on the way to a sought frame. */
+  private get held(): boolean {
+    return this.paused || this.seekFrame >= 0;
+  }
+
+  get seeking(): boolean {
+    return this.seekFrame >= 0;
+  }
+
+  /** Hold the movie where it is, sound and picture. */
+  pause(): void {
+    if (this.disposed || !this.isPlaying || this.paused) return;
+    this.holdAudio();
+    this.paused = true;
+    AudioEngine.Unmute(AudioEngineChannel.ALL);
+  }
+
+  /** Play on from where it was paused. */
+  resume(): void {
+    if (this.disposed || !this.isPlaying || !this.paused) return;
+    AudioEngine.Mute(AudioEngineChannel.ALL);
+    AudioEngine.Unmute(AudioEngineChannel.MOVIE);
+    this.paused = false;
+    if (!this.held) this.startClock();
+  }
+
+  /**
+   * Go to a time in the movie, and stay paused there or play on. Each picture
+   * is built on the one before, so the decoder runs through every frame up to
+   * it: from where it is for a later one, else from the start.
+   */
+  seek(seconds: number): void {
+    if (this.disposed || !this.isPlaying || !this.workerReady || !this.header?.frameCount) return;
+    const frame = Math.max(0, Math.min(this.header.frameCount - 1, Math.floor((Number(seconds) || 0) * this.fps)));
+    this.holdAudio();
+    this.heldAudio = [];
+    this.decodeTurn++;
+    this.decodeInFlight = 0;
+    this.decodedThrough = -1;
+    this.frameBuffer.clear();
+    this.lastDisplayedFrameIndex = -1;
+    this.playbackPosition = frame / this.fps;
+    // Going on from a frame inside the lead would miss sound already passed.
+    const lead = Math.ceil(BIKObject.SEEK_AUDIO_LEAD * this.fps);
+    if (this.nextFrameToRequest > Math.max(0, frame - lead)) {
+      this.worker?.postMessage({ type: 'rewind' } as WorkerRequest);
+      this.nextFrameToRequest = 0;
+    }
+    this.seekFrame = frame;
+    this.feedDecoder();
+  }
+
+  private finishSeek(): void {
+    this.seekFrame = -1;
+    this.showDueFrame();
+    if (!this.held) this.startClock();
+  }
+
+  /** Take back the queued sound, keeping when it is due. */
+  private holdAudio(): void {
+    if (this.held) return;
+    if (this.audioStarted && this.audioCtx && this.hasAudio) {
+      if (this.audioCtx !== AudioEngine.GetAudioEngine().audioCtx) this.rebindContext();
+      this.playbackPosition = Math.max(0, this.audioCtx.currentTime - this.audioStartTime);
+    }
+    for (const node of this.audio_nodes) {
+      const buffer = node.buffer;
+      const at = this.audioNodeTimes.get(node);
+      if (buffer && at !== undefined) this.heldAudio.push({ buffer, at });
+      node.onended = null;
+      try { node.stop(0); } catch (_) { /* already stopped */ }
+      node.disconnect();
+    }
+    this.audio_nodes = [];
+  }
+
+  /** Run the clock on from the held position, with the sound that is due after it. */
+  private startClock(): void {
+    const ctx = AudioEngine.GetAudioEngine().audioCtx;
+    const held = this.heldAudio;
+    this.heldAudio = [];
+    // Held before any sound arrived: the first packet starts the clock, as ever.
+    if (!held.length && !this.audioStarted && this.playbackPosition === 0) return;
+    this.audioCtx = ctx;
+    this.audioStarted = true;
+    this.audioStartTime = ctx.currentTime - this.playbackPosition;
+    for (const { buffer, at } of held) {
+      const passed = this.playbackPosition - at;
+      if (passed >= buffer.duration) continue;
+      this.startAudio(buffer, this.audioStartTime + Math.max(at, this.playbackPosition), Math.max(0, passed));
+    }
+  }
+
+  private releaseHold(): void {
+    this.paused = false;
+    this.seekFrame = -1;
+    this.decodeTurn = 0;
+    this.heldAudio = [];
   }
 
   /** A movie audio buffer finished (or was stopped): let it go. */
@@ -374,8 +550,13 @@ export class BIKObject {
     if (!old || old === ctx) { this.audioCtx = ctx; return; }
     this.audioStartTime += ctx.currentTime - old.currentTime;
     this.audioCtx = ctx;
-    const destination = AudioEngine.movieChannel.getGainNode();
-    this.audio_nodes = this.audio_nodes.map((node) => moveSource(node, destination));
+    const destination = this.audioDestination();
+    this.audio_nodes = this.audio_nodes.map((node) => {
+      const moved = moveSource(node, destination);
+      const at = this.audioNodeTimes.get(node);
+      if (at !== undefined) this.audioNodeTimes.set(moved, at);
+      return moved;
+    });
   }
 
   /**
@@ -384,7 +565,7 @@ export class BIKObject {
    * back yet. Real-time playback never waits.
    */
   get decodeBehind(): boolean {
-    if (!this.isPlaying || !this.workerReady || !this.header) return false;
+    if (!this.isPlaying || this.held || !this.workerReady || !this.header) return false;
     const frameCount = this.header.frameCount;
     if (frameCount === 0) return false;
     const needed = Math.min(frameCount - 1, Math.floor((Math.max(0, this.playbackPosition) + BIKObject.CAPTURE_LOOKAHEAD) * this.fps));
@@ -398,7 +579,7 @@ export class BIKObject {
    * Requests a single frame decode from the worker (fire-and-forget). The decoded frame will appear in frameBuffer when the worker replies with a 'frame' message.
    * Increments decodeInFlight; worker response decrements it. No-op if worker not ready or frameIndex out of range.
    */
-  private requestDecode(frameIndex: number): void {
+  private requestDecode(frameIndex: number, outputFormat: OutputFormat = 'yuv'): void {
     if (!this.worker || !this.workerReady || !this.header) return;
     if (frameIndex < 0 || frameIndex >= this.header.frameCount) return;
 
@@ -406,7 +587,8 @@ export class BIKObject {
     this.worker.postMessage({
       type: 'decode',
       frameIndex,
-      outputFormat: 'yuv',
+      outputFormat,
+      turn: this.decodeTurn,
     } as WorkerRequest);
   }
 
@@ -417,6 +599,12 @@ export class BIKObject {
   update(delta = 0): void {
     if (this.disposed || !this.isPlaying || !this.workerReady || !this.header) return;
 
+    if (this.held) {
+      if (this.seeking) this.feedDecoder();
+      else this.showDueFrame();
+      return;
+    }
+
     // Use same clock as audio when we've started streaming so video and audio stay in sync
     if (this.audioStarted && this.audioCtx && this.hasAudio) {
       if (this.audioCtx !== AudioEngine.GetAudioEngine().audioCtx) this.rebindContext();
@@ -426,16 +614,35 @@ export class BIKObject {
     }
 
     const frameCount = this.header?.frameCount ?? 0;
-    const fps = this.fps;
 
     // AudioEngine.Mute(AudioEngineChannel.ALL);
     // AudioEngine.Unmute(AudioEngineChannel.MOVIE);
 
     if (frameCount === 0) return;
 
+    this.showDueFrame();
+
+    // End of video: we've passed the last frame
+    if (this.playbackPosition * this.fps >= frameCount) {
+      this.stop();
+      if (this.onComplete) {
+        this.onComplete();
+        this.onComplete = undefined;
+      }
+      return;
+    }
+
+    this.feedDecoder();
+  }
+
+  /** Take the picture for the playback position from the buffer, and drop the ones before it. */
+  private showDueFrame(): void {
+    const frameCount = this.header?.frameCount ?? 0;
+    if (frameCount === 0) return;
+
     // Which frame we should be showing based on playback time
     const displayFrameIndex = Math.min(
-      Math.floor(this.playbackPosition * fps),
+      Math.floor(this.playbackPosition * this.fps + 1e-6),
       frameCount - 1
     );
 
@@ -458,22 +665,19 @@ export class BIKObject {
         if (idx < this.lastDisplayedFrameIndex) this.frameBuffer.delete(idx);
       }
     }
-
-    // End of video: we've passed the last frame
-    if (this.playbackPosition * fps >= frameCount) {
-      this.stop();
-      if (this.onComplete) {
-        this.onComplete();
-        this.onComplete = undefined;
-      }
-      return;
-    }
-
-    this.feedDecoder();
   }
 
   /** Keep the buffer fed: request more frames up to the in-flight limit. */
   private feedDecoder(): void {
+    // On the way to a sought frame: up to it, sending back only the sound still to be heard.
+    if (this.seeking) {
+      const soundFrom = this.seekFrame - Math.ceil(BIKObject.SEEK_AUDIO_LEAD * this.fps);
+      while (this.decodeInFlight < BIKObject.MAX_SEEK_IN_FLIGHT && this.nextFrameToRequest <= this.seekFrame) {
+        const frame = this.nextFrameToRequest++;
+        this.requestDecode(frame, frame === this.seekFrame ? 'yuv' : frame >= soundFrom ? 'audio' : 'none');
+      }
+      return;
+    }
     const frameCount = this.header?.frameCount ?? 0;
     while (
       this.decodeInFlight < BIKObject.MAX_DECODE_IN_FLIGHT &&
@@ -490,6 +694,7 @@ export class BIKObject {
   dispose(){
 
     this.disposed = true;
+    this.releaseHold();
     AudioEngine.GetAudioEngine()?.contextClients?.delete(this);
 
     // Stop and clean up worker
