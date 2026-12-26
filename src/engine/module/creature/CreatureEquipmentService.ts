@@ -145,6 +145,7 @@ export class CreatureEquipmentService {
       if(model instanceof GpuOdysseyModel && !attachments?.includes(model)){
         model.update(delta);
       }
+      item?.updateSpecialAttackVisual?.(delta);
     }
   }
 
