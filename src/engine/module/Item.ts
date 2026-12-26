@@ -50,6 +50,7 @@ import {
 import type { SWWeaponSound } from "@engine/rules/SWWeaponSound";
 
 import { isCreature } from "@engine/module/guards/isCreature";
+import { notifyModuleItemLost } from "@engine/actions/itemTransfer";
 
 interface ItemPropertyDescriptionProperty {
   propertyName: number;
@@ -1337,11 +1338,13 @@ export class Item extends GameObject {
    */
   private removeFromCasterInventory(oCaster: Creature | undefined, nCount: number = 1): void {
     if(!oCaster) return;
+    const usedUp = this.getStackSize() <= nCount;
     if(oCaster.isPartyMember?.() || oCaster.isPlayer || oCaster.isPM){
       GameState.InventoryManager.removeItem(this, nCount);
-      return;
+    }else{
+      oCaster.removeItem?.(this, nCount);
     }
-    oCaster.removeItem?.(this, nCount);
+    if(usedUp) notifyModuleItemLost(this, oCaster);
   }
 
   /**

@@ -1,5 +1,6 @@
 import { sendFeedbackTo } from "@engine/combat/combatLog";
 import { Action } from "@engine/actions/Action";
+import { notifyModuleItemLost } from "@engine/actions/itemTransfer";
 import { isInUseRange, queueMoveIntoUseRange } from "@engine/actions/useRange";
 import { ActionParameterType } from "@core/enums/actions/ActionParameterType";
 import { ActionStatus } from "@core/enums/actions/ActionStatus";
@@ -159,6 +160,7 @@ export class ActionHeal extends Action {
           inventory.splice(idx, 1);
         }
         item.destroy();
+        notifyModuleItemLost(item, this.owner);
       } else {
         item.setStackSize(stack - 1);
       }

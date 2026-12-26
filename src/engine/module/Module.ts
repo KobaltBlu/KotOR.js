@@ -100,7 +100,7 @@ export class Module {
   lastItemAcquiredFrom: GameObject = undefined;
   /** OnItemLost context (GetModuleItemLost / GetModuleItemLostBy). */
   lastItemLost: Item = undefined;
-  lastItemLostBy: Creature = undefined;
+  lastItemLostBy: GameObject = undefined;
   /** Last item equipped on a creature (GetLastItemEquipped). */
   lastItemEquipped: Item = undefined;
   /** Pass AG — OnItemActivated context for GetItemActivated* */

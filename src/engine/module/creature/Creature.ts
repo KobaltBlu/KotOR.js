@@ -2914,7 +2914,7 @@ export class Creature extends GameObject {
   }
 
   retrieveInventory(){
-    GameState.InventoryManager.acquireItems(this.inventory, this);
+    GameState.InventoryManager.acquireItems(this.inventory);
   }
 
   isUseable(){
