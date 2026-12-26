@@ -3068,11 +3068,13 @@ NWScriptDefK1.Actions = {
     name: "AdjustAlignment",
     type: NWScriptDataType.VOID,
     args: [NWScriptDataType.OBJECT, NWScriptDataType.INTEGER, NWScriptDataType.INTEGER],
-    action: function(this: NWScriptInstance, args: [Creature, number, number]){
+    action: function(this: NWScriptInstance, args: [Creature, number, number, number?]){
       if(isCreature(args[0])){
         const before = args[0].getGoodEvil();
-        args[0].adjustAlignment(args[2], args[1]);
-        GameState.StatusSummaryManager?.AlignmentShifted(args[0], args[0].getGoodEvil() - before);
+        // TSL's fourth argument keeps the shift from the story and the companions.
+        const quiet = !!args[3];
+        args[0].adjustAlignment(args[2], args[1], quiet);
+        if(!quiet) GameState.StatusSummaryManager?.AlignmentShifted(args[0], args[0].getGoodEvil() - before);
       }
     }
   },

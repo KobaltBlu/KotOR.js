@@ -3090,7 +3090,6 @@ export class Creature extends GameObject {
     }
     this.refreshAppearanceAlignment(oldValue);
     this.updateAlignmentMastery();
-    this.fanoutAlignmentInfluenceIfPC();
   }
 
   /**
@@ -3105,6 +3104,11 @@ export class Creature extends GameObject {
     this.updateAlignmentMastery();
   }
 
+  /** The alignment underneath the player's influence, which only TSL saves. */
+  getSavedOwnAlignment(): number | undefined {
+    return GameState.GameKey === GameEngineType.TSL ? this.baseGoodEvil : undefined;
+  }
+
   /** Prestige tier from class level (HandleAlignmentInfluence). */
   static #prestigeTierFromLevel(level: number): number {
     const lv = level | 0;
@@ -3116,7 +3120,7 @@ export class Creature extends GameObject {
     return 5;
   }
 
-  /** PC prestige multiplier (1 + 0.2 * tier) + CHA*3 bonus. */
+  /** PC prestige multiplier (1 + 0.2 * tier) + three times the Charisma modifier. */
   static #getPcPrestigeFactor(pc: Creature | undefined): { factor: number; bonus: number } {
     if(!pc){
       return { factor: 1.0, bonus: 0 };
@@ -3126,8 +3130,7 @@ export class Creature extends GameObject {
     const CLASS_PRESTIGE_A = 0x0c;
     const CLASS_PRESTIGE_B = 0x0f;
 
-    const cha = typeof pc.getCHA === 'function' ? (pc.getCHA() | 0) : (pc.cha | 0);
-    const bonus = cha * 3;
+    const bonus = getAbilityModifier(pc.getCHA()) * 3;
     let tier = 0;
     const goodEvil = pc.getGoodEvil?.() ?? pc.goodEvil | 0;
 
@@ -3157,78 +3160,38 @@ export class Creature extends GameObject {
   }
 
   /**
-   * Handle the alignment influence for the creature.
-   * Kreia: influence.2da (SWRuleSet) + PC align + prestige math → goodEvil.
-   * Other CNPCs: goodEvil = baseGoodEvil.
+   * TSL: work a companion's alignment out again. It leans from the companion's
+   * own alignment towards the player's side as influence grows past 50, and
+   * towards the opposite side below that. Kreia always keeps her own.
    */
   handleAlignmentInfluence(){
-    if(GameState.GameKey !== GameEngineType.TSL){
-      return;
-    }
-
-    const clampAlign = (v: number) => {
-      if(v < 0) return 0;
-      if(v > 100) return 100;
-      return v | 0;
-    };
-
+    if(GameState.GameKey !== GameEngineType.TSL) return;
     const tag = (this.getTag?.() || this.tag || '').toLowerCase();
-    if(tag !== 'kreia'){
-      const base = typeof this.baseGoodEvil === 'number'
-        ? this.baseGoodEvil
-        : (this.goodEvil | 0);
-      this.setGoodEvilQuiet(clampAlign(base));
+    if(tag === 'kreia'){
+      this.setGoodEvilQuiet(this.baseGoodEvil);
       return;
     }
 
     const row = GameState.SWRuleSet?.GetInfluenceByTag?.(tag);
-    if(!row){
-      return;
-    }
-
-    let npcId = -1;
-    if(typeof this.npcId === 'number' && this.npcId >= 0){
-      npcId = this.npcId | 0;
-    }else{
-      npcId = GameState.PartyManager.npcIdFromTag(tag);
-    }
-    if(npcId < 0){
-      npcId = GameState.PartyManager.npcIdFromTag('kreia');
-    }
+    if(!row) return;
+    const npcId = this.npcId >= 0 ? this.npcId : GameState.PartyManager.npcIdFromTag(tag);
+    if(npcId < 0) return;
 
     let influence = GameState.PartyManager.getInfluence(npcId);
     if(influence === -1){
-      influence = clampAlign(row.baseInfluence);
+      influence = row.baseInfluence | 0;
       GameState.PartyManager.InfluenceMap.set(npcId, influence);
     }
 
-    const pcAlign = GameState.GlobalVariableManager?.GetGlobalNumber?.('G_PC_Align_Val') ?? 50;
-    const pc =
-      GameState.PartyManager.Player ||
-      GameState.PartyManager.getCurrentPlayer?.() ||
-      GameState.PartyManager.party?.[0];
-    const { factor, bonus } = Creature.#getPcPrestigeFactor(pc);
-
-    const baseNpc = typeof this.baseGoodEvil === 'number'
-      ? this.baseGoodEvil
-      : (this.goodEvil | 0);
-
-    let combined = (influence | 0) + (bonus | 0);
-    if(combined > 100) combined = 100;
-    if(combined < 0) combined = 0;
-
-    const inflNorm = ((combined - 50) * factor) / 50.0;
-    const pcNorm = ((pcAlign | 0) - 50) / 50.0;
-    const product = pcNorm * inflNorm;
-
-    let next: number;
-    if(product >= 0){
-      next = baseNpc + (100 - baseNpc) * product;
-    }else{
-      next = (product + 1.0) * baseNpc;
-    }
-
-    this.setGoodEvilQuiet(clampAlign(Math.round(next)));
+    const pcAlign = GameState.GlobalVariableManager.GetGlobalNumber('G_PC_Align_Val');
+    const { factor, bonus } = Creature.#getPcPrestigeFactor(GameState.PartyManager.Player);
+    // Single precision throughout: the result is cut off, not rounded, so the
+    // last digit matters.
+    const lean = Math.fround(Math.min(100, Math.max(0, influence + bonus)) - 50) * Math.fround(factor) / 50;
+    const pull = Math.fround(Math.fround((pcAlign - 50) / 50) * Math.fround(lean));
+    const base = this.baseGoodEvil;
+    const next = Math.fround(pull > 0 ? (100 - base) * pull + base : (pull + 1) * base);
+    this.setGoodEvilQuiet(Math.trunc(next));
   }
 
   /**
@@ -3236,71 +3199,58 @@ export class Creature extends GameObject {
    * @param value - The amount to add to the alignment.
    */
   addGoodEvil(value: number = 0){
-    const oldValue = this.goodEvil;
-    this.goodEvil += value;
-    if(this.goodEvil < 0) this.goodEvil = 0;
-    if(this.goodEvil > 100) this.goodEvil = 100;
-    if(this.isPartyMember()){
-      GameState.UINotificationManager.EnableUINotificationIconType(value >= 0 ? UIIconTimerType.LIGHT_SHIFT : UIIconTimerType.DARK_SHIFT);
-    }
-    this.refreshAppearanceAlignment(oldValue);
-    this.updateAlignmentMastery();
-    this.fanoutAlignmentInfluenceIfPC();
+    this.shiftAlignment(value);
   }
 
   /**
    * Adjusts the alignment of the creature.
    * @param value - The amount to adjust the alignment by.
    * @param alignment - The alignment to adjust the creature's alignment to. 1 = NEUTRAL, 2 = LIGHT, 3 = DARK
+   * @param quiet - TSL: leave the story's record of the player's alignment, and the companions, alone.
    */
-  adjustAlignment(value: number = 0, alignment: number = 0){
-    value = Math.abs(value);
-    const oldValue = this.goodEvil;
-    let alignmentShifted = 0
+  adjustAlignment(value: number = 0, alignment: number = 0, quiet: boolean = false){
+    let shift = 0;
     if(alignment == 1){
-      /**
-       * Shifted to DARK
-       */
-      if(this.goodEvil > 50){
-        this.goodEvil -= value;
-        if(this.goodEvil < 50){
-          this.goodEvil = 50;
-        }
-        alignmentShifted = 3;
-      }
-      /**
-       * Shifted to LIGHT
-       */
-      else{
-        this.goodEvil += value;
-        if(this.goodEvil > 50){
-          this.goodEvil = 50;
-        }
-        alignmentShifted = 2;
-      }
+      shift = this.goodEvil > 50 ? -Math.min(value, this.goodEvil - 50) : Math.min(value, 50 - this.goodEvil);
+    }else if(alignment == 2){
+      shift = value;
+    }else if(alignment == 3){
+      shift = -value;
     }
-    /**
-     * Shift light
-     */
-    else if(alignment == 2){
-      this.goodEvil += value;
-      alignmentShifted = 2;
+    if(shift && !quiet && GameState.GameKey === GameEngineType.TSL && this.isPlayerCharacter()){
+      const total = shift > 0 ? 'G_PC_Light_Total' : 'G_PC_Dark_Total';
+      const globals = GameState.GlobalVariableManager;
+      globals.SetGlobalNumber(total, Math.min(127, globals.GetGlobalNumber(total) + Math.abs(shift)));
     }
-    /**
-     * Shift dark
-     */
-    else if(alignment == 3){
-      this.goodEvil -= value;
-      alignmentShifted = 3;
+    this.shiftAlignment(shift, quiet);
+  }
+
+  /** The player's own character, not a companion switched in for them. */
+  isPlayerCharacter(): boolean {
+    return this.playerCreated || (this === GameState.PartyManager?.Player && !(GameState.PartyManager.SwitchedPlayerNPC >= 0));
+  }
+
+  /**
+   * Moves the alignment. In TSL a companion's own alignment moves, and what it
+   * shows follows from that and the player's influence. The player's is noted
+   * for the story and passed on to the companions.
+   */
+  private shiftAlignment(shift: number, quiet = false){
+    const clamp = (value: number) => Math.min(100, Math.max(0, value));
+    const isTSL = GameState.GameKey === GameEngineType.TSL;
+    if(shift && !quiet && this.isPartyMember()){
+      GameState.UINotificationManager.EnableUINotificationIconType(shift > 0 ? UIIconTimerType.LIGHT_SHIFT : UIIconTimerType.DARK_SHIFT);
     }
-    if(this.goodEvil < 0) this.goodEvil = 0;
-    if(this.goodEvil > 100) this.goodEvil = 100;
-    if(this.isPartyMember() && (alignmentShifted == 2 || alignmentShifted == 3)){
-      GameState.UINotificationManager.EnableUINotificationIconType(alignmentShifted == 2 ? UIIconTimerType.LIGHT_SHIFT : UIIconTimerType.DARK_SHIFT);
+    if(isTSL && this.isPartyMember() && !this.isPlayerCharacter()){
+      this.baseGoodEvil = clamp(this.baseGoodEvil + shift);
+      this.handleAlignmentInfluence();
+      return;
     }
-    this.refreshAppearanceAlignment(oldValue);
-    this.updateAlignmentMastery();
-    this.fanoutAlignmentInfluenceIfPC();
+    this.setGoodEvilQuiet(clamp(this.goodEvil + shift));
+    if(isTSL && !quiet && this.isPlayerCharacter()){
+      GameState.GlobalVariableManager.SetGlobalNumber('G_PC_Align_Val', this.goodEvil);
+      GameState.PartyManager.fanoutAlignmentInfluenceFromPC();
+    }
   }
 
   /**
@@ -3317,19 +3267,6 @@ export class Creature extends GameObject {
     }
     if(this.goodEvil === 100) this.addEffect(prepareMasteryEffect(new EffectPureGoodPowers(), this));
     else if(this.goodEvil === 0) this.addEffect(prepareMasteryEffect(new EffectPureEvilPowers(), this));
-  }
-
-  /**
-   * TSL: when the PC's alignment changes, refresh companion HandleAlignmentInfluence.
-   */
-  fanoutAlignmentInfluenceIfPC(){
-    if(GameState.GameKey !== GameEngineType.TSL){
-      return;
-    }
-    if(!(this.getIsPC?.() || this.isPC || this === GameState.PartyManager?.Player)){
-      return;
-    }
-    GameState.PartyManager.fanoutAlignmentInfluenceFromPC?.();
   }
 
   /**

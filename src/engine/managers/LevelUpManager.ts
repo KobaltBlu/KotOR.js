@@ -214,6 +214,10 @@ export class LevelUpManager {
     creature.setHP(creature.getMaxHP());
     creature.setFP(forceBefore + Math.max(0, creature.getMaxFP() - maxForceBefore));
 
+    // The player's Charisma and prestige level sway the companions.
+    if(creature.isPlayerCharacter?.()){
+      GameState.PartyManager.fanoutAlignmentInfluenceFromPC?.();
+    }
     LevelUpManager.fireOnPlayerLevelUp(creature);
     return true;
   }
