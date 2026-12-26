@@ -2053,16 +2053,7 @@ NWScriptDefK2.Actions = {
     type: NWScriptDataType.OBJECT,
     args: [ NWScriptDataType.OBJECT, NWScriptDataType.INTEGER, NWScriptDataType.INTEGER ],
     defaults: [0, 1, 0],
-    action: function(this: NWScriptInstance, args: [GameObject, number, number]){
-      if(
-        isTrigger(args[0]) ||
-        isAreaOfEffect(args[0])
-      ){
-        this.persistentObjectIndex.set(args[0].id, 0);
-        return args[0].objectsInside[0];
-      }
-      return undefined;
-    }
+    action: undefined
   },
   263: {
     comment: '263: Get the next object within oPersistentObject.\n- oPersistentObject\n- nResidentObjectType: OBJECT_TYPE_*\n- nPersistentZone: PERSISTENT_ZONE_ACTIVE. [This could also take the value\n  PERSISTENT_ZONE_FOLLOW, but this is no longer used.]\n* Returns OBJECT_INVALID if no object is found.',
@@ -2070,17 +2061,7 @@ NWScriptDefK2.Actions = {
     type: NWScriptDataType.OBJECT,
     args: [ NWScriptDataType.OBJECT, NWScriptDataType.INTEGER, NWScriptDataType.INTEGER ],
     defaults: [0, 1, 0],
-    action: function(this: NWScriptInstance, args: [GameObject, number, number]){
-      if(
-        isTrigger(args[0]) ||
-        isAreaOfEffect(args[0])
-      ){
-        const nextId = this.persistentObjectIndex.get(args[0].id) + 1;
-        this.persistentObjectIndex.set(args[0].id, nextId);
-        return args[0].objectsInside[nextId];
-      }
-      return undefined;
-    }
+    action: undefined
   },
   264: {
     comment: '264: This returns the creator of oAreaOfEffectObject.\n* Returns OBJECT_INVALID if oAreaOfEffectObject is not a valid Area of Effect object.',

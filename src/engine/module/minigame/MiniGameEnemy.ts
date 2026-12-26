@@ -10,6 +10,7 @@ import { NWScriptInstance } from "@engine/nwscript/NWScriptInstance";
 import { GameState } from "@engine/runtime/GameState";
 import { getDefaultRuntimeContext } from "@engine/runtime/context";
 import { OdysseyModel, OdysseyModelAnimationManager } from "@engine/odyssey";
+import { playMiniGameAnimation, updateOverlays } from "@engine/module/minigame/mgOverlayAnimations";
 import { NWScript } from "@engine/nwscript/NWScript";
 import { IModelListItem } from "@core/interface/module/minigame/IModelListItem";
 import { GameObjectType } from "@core/enums/module/GameObjectType";
@@ -52,6 +53,8 @@ export class MiniGameEnemy extends GameObject {
   /** Engine loop + death oneshot (Go / Stop / OnDeath). */
   trackFollowerAudio: MGTrackFollowerAudio = new MGTrackFollowerAudio(this.trackFollowerSounds, false);
   animationManagers: OdysseyModelAnimationManager[] = [];
+  /** Models that have been given their idle clip. */
+  private readonly idledModels = new WeakSet<GpuOdysseyModel>();
   gun_hook: Node;
 
   modelProps: IModelListItem[] = [];
@@ -231,24 +234,22 @@ export class MiniGameEnemy extends GameObject {
     this.sphere.radius = this.sphere_radius;
     this.syncWorldSphereAndAudio();
 
-    for(let i = 0; i < this.animationManagers.length; i++){
-      const aManager = this.animationManagers[i];
-      aManager.updateAnimation(aManager.currentAnimation, aManager.currentAnimationState, delta);
-    }
-
     for(let i = 0; i < this.models.length; i++){
       let child_model = this.models[i];
       if(child_model instanceof GpuOdysseyModel && child_model.bonesInitialized && child_model.visible){
 
         if(this.alive && this.hit_points > 0){
-          if(!child_model.animationManager.currentAnimation || (child_model.animationManager.currentAnimation.name != 'Ready_01' && child_model.animationManager.currentAnimation.name != 'damage')){
-            child_model.playAnimation('Ready_01', false);
+          // Idle from the start; after that whatever was played last holds.
+          if(!this.idledModels.has(child_model)){
+            this.idledModels.add(child_model);
+            if(!child_model.animationManager.currentAnimation) child_model.playAnimation('Ready_01', true);
           }
         }
 
         child_model.update(delta);
       }
     }
+    updateOverlays(this.animationManagers, delta);
 
     // TrackFollowerPartDie / donedie — purge model when non-looping die ends.
     if(!this.alive && this.died){
@@ -344,7 +345,7 @@ export class MiniGameEnemy extends GameObject {
     if(adjust < 0){
       if(hp > 0){
         this.playAnimation('damage', 0, 0, 0);
-        this.playAnimation('Ready_01', 0, 0, 1);
+        this.playAnimation('Ready_01', 1, 1, 0);
       }else if(this.alive){
         this.die(false);
       }
@@ -357,24 +358,8 @@ export class MiniGameEnemy extends GameObject {
     this.invince = this.invince_period || 0;
   }
 
-  playAnimation(name = '', n1 = 0, n2 = 0, n3 = 0){
-    //I think n3 may be loop
-    for(let i = 0; i < this.models.length; i++){
-      const model = this.models[i];
-      const anim = model.odysseyAnimationMap.get(name.toLowerCase().trim());
-      if(anim){
-        if(n3){
-          console.log(anim);
-          const animManager = new OdysseyModelAnimationManager(model);
-          const state = animManager.createAnimationState();
-          state.loop = true;
-          animManager.setCurrentAnimation(anim, state);
-          this.animationManagers.push(animManager);
-        }else{
-          model.playAnimation(anim, false);
-        }
-      }
-    }
+  playAnimation(name = '', bLooping = 0, bQueue = 0, bOverlay = 0){
+    playMiniGameAnimation(this.animationManagers, this.models, name, !!bLooping, !!bQueue, !!bOverlay);
   }
 
   removeAnimation(name = ''){
@@ -534,7 +519,7 @@ export class MiniGameEnemy extends GameObject {
     for(let i = 0; i < this.models.length; i++){
       const model = this.models[i];
       if(model instanceof GpuOdysseyModel && model.bonesInitialized){
-        model.playAnimation('Ready_01', false);
+        model.playAnimation('Ready_01', true);
       }
     }
 
@@ -732,7 +717,7 @@ export class MiniGameEnemy extends GameObject {
    */
   hit(){
     this.playAnimation('damage', 0, 0, 0);
-    this.playAnimation('Ready_01', 0, 0, 1);
+    this.playAnimation('Ready_01', 1, 1, 0);
     for(let i = 0; i < this.gunBanks.length; i++){
       this.gunBanks[i]?.hit?.();
     }

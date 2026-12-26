@@ -17,7 +17,6 @@ import {
   MineSkillResult,
   reportMineCheck,
   resolveMineSkillCheck,
-  runTriggerOnDisarmScript,
   signalTrapDisarm,
   signalTrapTriggered,
 } from "@engine/actions/mineSkill";
@@ -98,7 +97,6 @@ export class ActionDisarmMine extends Action {
       }
 
       signalTrapDisarm(this.target, this.owner);
-      runTriggerOnDisarmScript(this.target);
       fadeDestroyTrap(this.target);
       // Your own mine is no challenge, but still counts.
       awardMineExperience(this.owner, check.result === MineSkillResult.OWNED ? 0 : check.dc);

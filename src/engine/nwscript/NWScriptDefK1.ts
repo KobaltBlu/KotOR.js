@@ -49,8 +49,9 @@ import {
   versusAlignmentEffect,
   versusRacialTypeEffect,
   versusTrapEffect,
-  nextListedEffect,
+  nextEffectForScript,
 } from "@engine/nwscript/versusEffect";
+import { firstInPersistentObject, nextInPersistentObject } from "@engine/nwscript/persistentZone";
 import { NWScriptDef } from "@core/nwscript/NWScriptDef";
 import { prepareStartConversation, isConversationActive } from "@engine/nwscript/startConversation";
 import { queueAssignCommand } from "@engine/nwscript/assignCommand";
@@ -79,6 +80,7 @@ import { findItemHolder, giveItemNow, holdsItem, notifyModuleItemAcquired } from
 import { queueEquipItem } from "@engine/actions/queueEquipItem";
 import { queueUnequipItem } from "@engine/actions/queueUnequipItem";
 import { resizeItemStack } from "@engine/actions/resizeItemStack";
+import { disableTrapForScript } from "@engine/actions/mineSkill";
 import { NW_FALSE, NW_TRUE } from "@core/nwscript/nwscriptConstants";
 import { formatNWScriptFloat } from "@core/nwscript/formatNWScriptFloat";
 import { CombatRound } from "@engine/combat/CombatRound";
@@ -86,13 +88,11 @@ import { BitWise } from "@core/utility/BitWise";
 import { testStringAgainstPattern } from "@core/utility/listenPattern";
 import { UIIconTimerType } from "@engine/enums/engine/UIIconTimerType";
 import { MiniGameObjectArray } from "@engine/module/minigame/MiniGameObjectArray";
-import { ExperienceType } from "@engine/enums/engine/ExperienceType";
 import { AudioEngine } from "@engine/audio/AudioEngine";
 import { ModuleTriggerType } from "@core/enums/module/ModuleTriggerType";
 import { ScriptHook } from "@core/enums/module/ScriptHook";
 import { NWScriptEventType } from "@core/enums/nwscript/NWScriptEventType";
 import { CreatureClassType } from "@core/enums/nwscript/CreatureClassType";
-import { TalkVolume } from "@engine/enums/engine/TalkVolume";
 import { FeebackMessageColor } from "@engine/enums/engine/FeedbackMessageColor";
 import { hasImmunityType } from "@engine/effects/hasteSlow";
 import { isLinkImmune } from "@engine/effects/linkImmunity";
@@ -1410,9 +1410,8 @@ NWScriptDefK1.Actions = {
     args: [NWScriptDataType.OBJECT],
     action: function(this: NWScriptInstance, args: [GameObject]){
       if(isGameObject(args[0])){
-        const index = nextListedEffect(args[0].effects, 0);
-        this.creatureEffectIndex.set(args[0].id, index);
-        return args[0].effects[index];
+        args[0].effectCursor = 0;
+        return nextEffectForScript(args[0]);
       }else{
         return undefined;
       }
@@ -1425,9 +1424,7 @@ NWScriptDefK1.Actions = {
     args: [NWScriptDataType.OBJECT],
     action: function(this: NWScriptInstance, args: [GameObject]){
       if(isGameObject(args[0])){
-        const nextId = nextListedEffect(args[0].effects, (this.creatureEffectIndex.get(args[0].id) ?? -1) + 1);
-        this.creatureEffectIndex.set(args[0].id, nextId);
-        return args[0].effects[nextId];
+        return nextEffectForScript(args[0]);
       }else{
         return undefined;
       }
@@ -3958,15 +3955,7 @@ NWScriptDefK1.Actions = {
     args: [NWScriptDataType.OBJECT, NWScriptDataType.INTEGER, NWScriptDataType.INTEGER],
     defaults: [0, 1, 0],
     action: function(this: NWScriptInstance, args: [GameObject, number, number]){
-      if(
-        isTrigger(args[0]) ||
-        isAreaOfEffect(args[0])
-      ){
-        this.persistentObjectIndex.set(args[0].id, 0)
-        return args[0].objectsInside[0];
-      }else{
-        return undefined;
-      }
+      return firstInPersistentObject(args[0], args[1], args[2]);
     }
   },
   263:{
@@ -3976,16 +3965,7 @@ NWScriptDefK1.Actions = {
     args: [NWScriptDataType.OBJECT, NWScriptDataType.INTEGER, NWScriptDataType.INTEGER],
     defaults: [0, 1, 0],
     action: function(this: NWScriptInstance, args: [GameObject, number, number]){
-      if(
-        isTrigger(args[0]) ||
-        isAreaOfEffect(args[0])
-      ){
-        const nextId = this.persistentObjectIndex.get(args[0].id) + 1;
-        this.persistentObjectIndex.set(args[0].id, nextId)
-        return args[0].objectsInside[nextId];
-      }else{
-        return undefined;
-      }
+      return nextInPersistentObject(args[0], args[1], args[2]);
     }
   },
   264:{
@@ -6974,7 +6954,8 @@ NWScriptDefK1.Actions = {
       const area = GameState.module?.area;
       if(!area || !area.stealthXPEnabled || !area.stealthXP) return;
       if(!isCreature(args[0])) return;
-      (args[0] as Creature).addXP(area.stealthXP, ExperienceType.STEALTH);
+      // Whoever is named, the whole party gets it. No plot XP icon: the status line below has its own.
+      GameState.PartyManager.GiveXP(area.stealthXP, false);
       GameState.StatusSummaryManager?.UpdateStatus(StatusUpdate.STEALTH_XP, area.stealthXP | 0);
       area.stealthXP = 0;
       area.setStealthXPEnabled(false);
@@ -8021,10 +8002,7 @@ NWScriptDefK1.Actions = {
     type: NWScriptDataType.VOID,
     args: [NWScriptDataType.OBJECT],
     action: function(this: NWScriptInstance, args: [GameObject]){
-      if(isGameObject(args[0])){
-        (args[0] as any).trapFlag = false;
-      }
-      return;
+      if(isGameObject(args[0])) disableTrapForScript(args[0], this.caller);
     }
   },
   556:{
@@ -9398,11 +9376,8 @@ NWScriptDefK1.Actions = {
     args: [NWScriptDataType.OBJECT, NWScriptDataType.INTEGER],
     // TSL shares this and may add the bark's left and top.
     action: function(this: NWScriptInstance, args: [GameObject, number, number?, number?]){
-      const tlk = GameState.TLKManager.GetStringById(args[1]);
-      const text = tlk?.Value || '';
-      if(isGameObject(args[0]) && text){
-        args[0].speakString(text, TalkVolume.TALK);
-      }
+      // Nothing is barked over a conversation, and creatures listening nearby don't hear a bark.
+      if(isConversationActive()) return;
       GameState.MenuManager.InGameBark.barkFromStringRef(args[1], args[2], args[3], isGameObject(args[0]) ? args[0] : undefined);
     }
   },
@@ -10501,7 +10476,7 @@ NWScriptDefK1.Actions = {
     args: [NWScriptDataType.FLOAT],
     defaults: [1],
     action: function(this: NWScriptInstance, args: [number]){
-      AudioEngine.GAIN_MUSIC = Math.max(0, Math.min(1, args[0] / 100));
+      AudioEngine.GAIN_MUSIC = Math.max(0, Math.min(1, args[0]));
     }
   },
   766:{

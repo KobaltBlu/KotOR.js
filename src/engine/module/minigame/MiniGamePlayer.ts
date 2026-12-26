@@ -10,7 +10,7 @@ import { GameState } from "@engine/runtime/GameState";
 import { getDefaultRuntimeContext } from "@engine/runtime/context";
 import { Utility } from "@core/utility/Utility";
 import { OdysseyModel, OdysseyModelAnimationManager } from "@engine/odyssey";
-import { removeModelOverlay, removeOverlays } from "@engine/module/minigame/mgOverlayAnimations";
+import { playMiniGameAnimation, removeOverlays, updateOverlays } from "@engine/module/minigame/mgOverlayAnimations";
 import { OdysseyModelControllerType } from "@core/enums/odyssey/OdysseyModelControllerType";
 import type { IOdysseyControllerFrameGeneric } from "@core/interface/odyssey/controller/IOdysseyControllerFrameGeneric";
 import { NWScriptInstance } from "@engine/nwscript/NWScriptInstance";
@@ -439,16 +439,6 @@ export class MiniGamePlayer extends GameObject {
     // Sphere/audio use world pose; container.position is KeepInTunnel local offset.
     this.syncWorldSphereAndAudio();
 
-    for(let i = 0; i < this.animationManagers.length; i++){
-      const aManager = this.animationManagers[i];
-      if(
-        aManager.currentAnimationState.loop ||
-        ( !aManager.currentAnimationState.loop && !aManager.currentAnimationState.elapsedCount )
-      ){
-        aManager.updateAnimation(aManager.currentAnimation, aManager.currentAnimationState, delta);
-      }
-    }
-
     for(let i = 0; i < this.container.children.length; i++){
       const model = this.container.children[i] as GpuOdysseyModel;
       if(!model){
@@ -458,6 +448,7 @@ export class MiniGamePlayer extends GameObject {
         model.update(delta);
       }
     }
+    updateOverlays(this.animationManagers, delta);
 
     // TrackFollowerPartDie / donedie — purge follower models when die ends.
     if(!this.alive){
@@ -687,7 +678,7 @@ export class MiniGamePlayer extends GameObject {
     for(let i = 0; i < this.models.length; i++){
       const model = this.models[i];
       if(model instanceof GpuOdysseyModel && model.bonesInitialized){
-        model.playAnimation('Ready_01', false);
+        model.playAnimation('Ready_01', true);
       }
     }
 
@@ -800,7 +791,7 @@ export class MiniGamePlayer extends GameObject {
     if(adjust < 0){
       if(hp > 0){
         this.playAnimation('damage', 0, 0, 0);
-        this.playAnimation('Ready_01', 0, 0, 1);
+        this.playAnimation('Ready_01', 1, 1, 0);
       }else if(this.alive){
         this.die(false);
       }
@@ -1473,27 +1464,7 @@ export class MiniGamePlayer extends GameObject {
   }
 
   playAnimation(name = '', bLooping = 0, bQueue = 0, bOverlay = 0){
-    // const padding = ' ';
-    //console.log(`play: ${name}${padding}`.substring(0, 20), `bLooping: ${bLooping ? 'true': 'false'}${padding}`.substring(0, 20), `bQueue: ${bQueue ? 'true': 'false'}${padding}`.substring(0, 20), `bOverlay: ${bOverlay ? 'true': 'false'}${padding}`.substring(0, 20));
-    for(let i = 0; i < this.models.length; i++){
-      const model = this.models[i];
-      const anim = model.odysseyAnimationMap.get(name.toLowerCase().trim());
-      if(anim){
-
-        // Replace only this model's copy — the bike and the HUD camera both carry gearN.
-        removeModelOverlay(this.animationManagers, model, name);
-
-        if(bOverlay){
-          const animManager = new OdysseyModelAnimationManager(model);
-          const state = animManager.createAnimationState();
-          state.loop = bLooping ? true : false;
-          animManager.setCurrentAnimation(anim, state);
-          this.animationManagers.push(animManager);
-        }else{
-          model.playAnimation(anim, false);
-        }
-      }
-    }
+    playMiniGameAnimation(this.animationManagers, this.models, name, !!bLooping, !!bQueue, !!bOverlay);
   }
 
   removeAnimation(name = ''){
@@ -2205,7 +2176,7 @@ export class MiniGamePlayer extends GameObject {
    */
   hit(){
     this.playAnimation('damage', 0, 0, 0);
-    this.playAnimation('Ready_01', 0, 0, 1);
+    this.playAnimation('Ready_01', 1, 1, 0);
     for(let i = 0; i < this.gunBanks.length; i++){
       this.gunBanks[i]?.hit?.();
     }

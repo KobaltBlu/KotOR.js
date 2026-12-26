@@ -1,6 +1,7 @@
 import { DiceType } from "@core/enums/combat/DiceType";
 import { GameEngineType } from "@core/enums/engine/GameEngineType";
 import { SignalEventType } from "@core/enums";
+import { ModuleTriggerType } from "@core/enums/module/ModuleTriggerType";
 import { ScriptHook } from "@core/enums/module/ScriptHook";
 import { SkillType } from "@core/enums/nwscript/SkillType";
 import { GameState } from "@engine/runtime/GameState";
@@ -9,6 +10,8 @@ import type { GameObject } from "@engine/module/game-object/GameObject";
 import { Dice } from "@core/utility/Dice";
 import { SkillCheckName, SkillCheckResult } from "@engine/enums/engine/SkillCheck";
 
+import { isDoor } from "@engine/module/guards/isDoor";
+import { isPlaceable } from "@engine/module/guards/isPlaceable";
 import { isTrigger } from "@engine/module/guards/isTrigger";
 
 export { fadeDestroyTrap, signalTrapTriggered } from "@engine/actions/minedObject";
@@ -222,6 +225,24 @@ export function awardMineExperience(owner: Creature, mineDC: number){
   if(!isTSL() || !owner.isPartyMember?.()) return;
   const level = GameState.PartyManager.Player?.getTotalClassLevel?.() | 0;
   GameState.PartyManager.GiveXP(level * (mineDC < level + 20 ? 10 : 15));
+}
+
+/**
+ * Script SetTrapDisabled: the trap counts as disarmed by the calling object,
+ * so its OnDisarm script runs. A mine on the ground is then gone.
+ */
+export function disableTrapForScript(target: GameObject, disarmer: GameObject){
+  const isMine = isTrigger(target) && target.type == ModuleTriggerType.TRAP;
+  if(!isMine && !((isDoor(target) || isPlaceable(target)) && target.trapFlag)) return;
+  signalTrapDisarm(target, disarmer);
+  if(!isMine) return;
+
+  const when = GameState.module.timeManager.getFutureTimeFromSeconds(0.001);
+  const event = new GameState.GameEventFactory.EventDestroyObject();
+  event.setObject(target);
+  event.setDay(when.pauseDay);
+  event.setTime(when.pauseTime);
+  GameState.module.addEvent(event);
 }
 
 export function runTriggerOnDisarmScript(target: GameObject){

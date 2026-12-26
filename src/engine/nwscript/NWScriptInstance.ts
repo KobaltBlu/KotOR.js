@@ -117,9 +117,7 @@ export class NWScriptInstance {
   mgBullet: GameObject;
 
   //ITERATE POINTERS
-  persistentObjectIndex: Map<number, number> = new Map<number, number>();
   objectInventoryIndex: Map<number, number> = new Map<number, number>();
-  creatureEffectIndex: Map<number, number> = new Map<number, number>();
   creatureAttackerIndex: Map<number, number> = new Map<number, number>();
   objectInSphapeIndex: Map<number, number> = new Map<number, number>();
   objectInShapeResults: GameObject[] = [];
@@ -477,9 +475,7 @@ export class NWScriptInstance {
     if(this.stack instanceof NWScriptStack)
       this.stack.dispose();
 
-    this.persistentObjectIndex.clear()
     this.objectInventoryIndex.clear()
-    this.creatureEffectIndex.clear()
     this.creatureAttackerIndex.clear()
     this.objectInSphapeIndex.clear()
     this.objectInShapeResults = [];
@@ -529,9 +525,7 @@ export class NWScriptInstance {
     this.paramString = '';
     this.verified = false;
 
-    this.persistentObjectIndex = new Map<number, number>();
     this.objectInventoryIndex = new Map<number, number>();
-    this.creatureEffectIndex = new Map<number, number>();
     this.creatureAttackerIndex = new Map<number, number>();
     this.objectInSphapeIndex = new Map<number, number>();
     this.objectInShapeResults = [];

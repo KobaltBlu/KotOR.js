@@ -13,6 +13,7 @@ import { GameState } from "@engine/runtime/GameState";
 import type { Creature } from "@engine/module/creature/Creature";
 import type { Item } from "@engine/module/Item";
 import { disarmMinedObject, isSafeFromGroundMines, runMineEvent } from "@engine/actions/minedObject";
+import { runTriggerOnDisarmScript } from "@engine/actions/mineSkill";
 
 import { isCreature } from "@engine/module/guards/isCreature";
 import { isAreaEffect } from "@engine/module/guards/isAreaEffect";
@@ -243,6 +244,9 @@ export class EventSignalEvent extends GameEvent {
       break;
       case SignalEventType.OnDisarm:
         if(isPlaceable(obj) || isDoor(obj)) disarmMinedObject(obj);
+        else if(isTrigger(obj)) runTriggerOnDisarmScript(obj);
+        obj.trapDetectedByIds.length = 0;
+        obj.trapDetected = false;
       break;
       case SignalEventType.OnFailToOpen:
         if(isDoor(obj)){

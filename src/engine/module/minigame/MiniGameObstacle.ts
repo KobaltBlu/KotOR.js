@@ -12,7 +12,7 @@ import { GameObject } from "@engine/module/game-object/GameObject";
 import type { MiniGamePlayer } from "@engine/module/minigame/MiniGamePlayer";
 
 import { OdysseyModel, OdysseyModelAnimationManager } from "@engine/odyssey";
-import { removeModelOverlay } from "@engine/module/minigame/mgOverlayAnimations";
+import { playMiniGameAnimation, updateOverlays } from "@engine/module/minigame/mgOverlayAnimations";
 import { MDLLoader } from "@engine/loaders";
 import { Group, Node } from "@gpu/scene/Node";
 import {
@@ -86,12 +86,10 @@ export class MiniGameObstacle extends GameObject {
     this.invince -= delta;
     if(this.invince < 0) this.invince = 0;
 
-    for(let i = 0; i < this.animationManagers.length; i++){
-      this.animationManagers[i]?.update?.(delta);
-    }
     for(let i = 0; i < this.models.length; i++){
       this.models[i]?.update?.(delta);
     }
+    updateOverlays(this.animationManagers, delta);
 
     // Update — OnHeartbeat every frame.
     if(GameState.module){
@@ -226,24 +224,7 @@ export class MiniGameObstacle extends GameObject {
    * loop/queue/overlay flags match player path.
    */
   playAnimation(name = '', bLooping = 0, bQueue = 0, bOverlay = 0){
-    for(let i = 0; i < this.models.length; i++){
-      const model = this.models[i];
-      if(!model){ continue; }
-      const anim = model.odysseyAnimationMap?.get?.(name.toLowerCase().trim());
-      if(!anim){ continue; }
-
-      removeModelOverlay(this.animationManagers, model, name);
-
-      if(bOverlay){
-        const animManager = new OdysseyModelAnimationManager(model);
-        const state = animManager.createAnimationState();
-        state.loop = !!bLooping;
-        animManager.setCurrentAnimation(anim, state);
-        this.animationManagers.push(animManager);
-      }else{
-        model.playAnimation(anim, !!bLooping);
-      }
-    }
+    playMiniGameAnimation(this.animationManagers, this.models, name, !!bLooping, !!bQueue, !!bOverlay);
   }
 
   onAnimEvent(){

@@ -1,6 +1,7 @@
 import { GameEffectDurationType } from "@core/enums/effects/GameEffectDurationType";
 import { GameEffectType } from "@core/enums/effects/GameEffectType";
 import type { GameEffect } from "@engine/effects/GameEffect";
+import type { GameObject } from "@engine/module/game-object/GameObject";
 
 /**
  * VersusEffect.
@@ -110,6 +111,18 @@ export function nextListedEffect(effects: GameEffect[], start: number): number {
     if(duration === GameEffectDurationType.TEMPORARY || duration === GameEffectDurationType.PERMANENT) break;
   }
   return i;
+}
+
+/**
+ * The next effect a script's GetFirstEffect / GetNextEffect loop sees. The
+ * object keeps the place, so a loop can carry on in another script. It starts
+ * over once there is nothing left.
+ */
+export function nextEffectForScript(object: GameObject): GameEffect | undefined {
+  const index = nextListedEffect(object.effects, object.effectCursor);
+  const effect = object.effects[index];
+  object.effectCursor = effect ? index + 1 : 0;
+  return effect;
 }
 
 /**

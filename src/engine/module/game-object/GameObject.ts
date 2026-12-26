@@ -263,6 +263,10 @@ export class GameObject {
   faction: Faction;
 
   effects: GameEffect[] = [];
+  /** Where a script's GetNextEffect carries on. */
+  effectCursor: number = 0;
+  /** Where a script's GetNextInPersistentObject carries on (triggers, areas of effect, encounters). */
+  residentCursor: number = 0;
   casting: any[] = [];
   damageList: any[] = [];
   _locals: { Booleans: any[]; Numbers: {}; };
@@ -2066,7 +2070,9 @@ export class GameObject {
    * @param value
    */
   setMaxHP(value = 0){
-    return this.hp = value;
+    this.hp = value;
+    this.setHP(value);
+    return value;
   }
 
   /**

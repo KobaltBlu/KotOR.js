@@ -21,7 +21,6 @@ import {
   MineSkillResult,
   reportMineCheck,
   resolveMineSkillCheck,
-  runTriggerOnDisarmScript,
   signalTrapDisarm,
   signalTrapTriggered,
 } from "@engine/actions/mineSkill";
@@ -109,7 +108,6 @@ export class ActionRecoverMine extends Action {
     }
 
     signalTrapDisarm(this.target, this.owner);
-    runTriggerOnDisarmScript(this.target);
 
     // The recovered mine is the item template named by the trap's traps.2da
     // row (ResRef column); a party member puts it in the party inventory.

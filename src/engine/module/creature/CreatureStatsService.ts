@@ -290,10 +290,12 @@ export class CreatureStatsService {
     return blueprintMaxHitPoints(this.host.hitPoints, level, this.host.getCON(), hasFeat, GameState.GameKey);
   }
 
-  /** Script SetMaxHitPoints: replaces the base vitality and sets current vitality to it. */
+  /** Script SetMaxHitPoints: replaces the base vitality and leaves the creature at its new maximum. */
   setMaxHP(nAmount = 0){
     this.host.hitPoints = nAmount;
-    this.setHP(nAmount);
+    this.host.currentHitPoints = nAmount;
+    if(this.host.min1HP && this.host.getHP() < 1)
+      this.host.setHP(1);
     return nAmount;
   }
 
@@ -1478,7 +1480,7 @@ export class CreatureStatsService {
   }
 
   getSubRace(){
-    return this.host.subraceIndex;
+    return this.host.subraceIndex | 0;
   }
 
   getGender(){
