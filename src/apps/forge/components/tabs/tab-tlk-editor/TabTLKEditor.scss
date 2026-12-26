@@ -285,4 +285,41 @@
     font-size: var(--forge-font-size-sm, 0.8rem);
     color: var(--forge-text-muted, rgba(255, 255, 255, 0.55));
   }
+
+  &__replace-options {
+    display: flex;
+    gap: 1rem;
+    margin-bottom: 0.75rem;
+  }
+
+  &__replace-list {
+    max-height: 40vh;
+    margin: 0;
+    padding: 0;
+    overflow: auto;
+    list-style: none;
+    border: 1px solid var(--forge-border);
+
+    li {
+      display: flex;
+      gap: 0.75rem;
+      padding: 0.3rem 0.5rem;
+      border-bottom: 1px solid var(--forge-border);
+      overflow-wrap: anywhere;
+    }
+
+    li > span:first-child {
+      flex: 0 0 4rem;
+      color: var(--forge-text-muted, rgba(255, 255, 255, 0.55));
+    }
+
+    del {
+      color: #ff9a9a;
+    }
+
+    ins {
+      color: #9be69b;
+      text-decoration: none;
+    }
+  }
 }

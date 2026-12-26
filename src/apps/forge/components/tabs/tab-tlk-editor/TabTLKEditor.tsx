@@ -13,6 +13,7 @@ import type { TLKStringUpdate } from "@core/resource/TLKObject";
 import { normalizeSoundResRef } from "@apps/forge/states/tabs/soundResRef";
 import { forgeTlkSettings } from "@apps/forge/settings/forgeEditorsSettings";
 import { TLKEditorResultRow } from "./TLKEditorResultRow";
+import { TLKReplaceDialog } from "./TLKReplaceDialog";
 
 import "./TabTLKEditor.scss";
 
@@ -51,6 +52,7 @@ export const TabTLKEditor = function (props: BaseTabProps) {
   const [draftSoundResRef, setDraftSoundResRef] = useState("");
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [showGoTo, setShowGoTo] = useState(false);
+  const [showReplace, setShowReplace] = useState(false);
   const [goToInput, setGoToInput] = useState("");
   const [goToError, setGoToError] = useState<string | null>(null);
   const pendingAutoplay = useRef(false);
@@ -133,7 +135,6 @@ export const TabTLKEditor = function (props: BaseTabProps) {
   );
 
   const onEntryRestoredRef = useRef(onEntryRestored);
-  onEntryRestoredRef.current = onEntryRestored;
   const onFileLoadRef = useRef(onFileLoad);
   onFileLoadRef.current = onFileLoad;
 
@@ -178,6 +179,12 @@ export const TabTLKEditor = function (props: BaseTabProps) {
     },
     [applySearchResults, tab],
   );
+
+  // Without an index many strings changed, so what the search finds may have too.
+  onEntryRestoredRef.current = (index: number) => {
+    onEntryRestored(index < 0 ? selectedIndexRef.current : index);
+    if (index < 0 && isFiltering) runSearch(activeQuery);
+  };
 
   useEffect(() => {
     if (debounceTimerRef.current) {
@@ -247,12 +254,20 @@ export const TabTLKEditor = function (props: BaseTabProps) {
     };
     tab.addEventListener("onEditorFileLoad", onLoad);
     tab.addEventListener("onTLKDataChanged", onDataChanged);
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "h" && tab.tlkObject) {
+        e.preventDefault();
+        setShowReplace(true);
+      }
+    };
+    tab.addEventListener("onKeyDown", onKeyDown);
     if (tab.tlkObject) {
       onLoad();
     }
     return () => {
       tab.removeEventListener("onEditorFileLoad", onLoad);
       tab.removeEventListener("onTLKDataChanged", onDataChanged);
+      tab.removeEventListener("onKeyDown", onKeyDown);
       stopPreview();
     };
   });
@@ -601,6 +616,21 @@ export const TabTLKEditor = function (props: BaseTabProps) {
           },
           disabled: !tlkObject,
         },
+        { id: "sep-csv", separator: true },
+        {
+          label: "Import CSV...",
+          onClick: () => {
+            void tab.importCsv();
+          },
+          disabled: !tlkObject,
+        },
+        {
+          label: "Export CSV...",
+          onClick: () => {
+            void tab.exportCsv();
+          },
+          disabled: !tlkObject,
+        },
       ],
     },
     {
@@ -629,6 +659,12 @@ export const TabTLKEditor = function (props: BaseTabProps) {
           label: "Go to String ID...",
           shortcut: "Ctrl+G",
           onClick: () => openGoTo(),
+          disabled: !tlkObject,
+        },
+        {
+          label: "Replace Text...",
+          shortcut: "Ctrl+H",
+          onClick: () => setShowReplace(true),
           disabled: !tlkObject,
         },
         { id: "sep-strings", separator: true },
@@ -959,6 +995,15 @@ export const TabTLKEditor = function (props: BaseTabProps) {
           </ForgeButton>
         </ForgeDialog.Footer>
       </ForgeDialog>
+
+      {tlkObject && showReplace ? (
+        <TLKReplaceDialog
+          strings={tlkObject.TLKStrings}
+          initialFind={/^\d+$/.test(trimmedQuery) ? "" : trimmedQuery}
+          onReplace={(options) => tab.replaceText(options)}
+          onHide={() => setShowReplace(false)}
+        />
+      ) : null}
 
       <ForgeDialog show={showGoTo} onHide={() => setShowGoTo(false)} size="sm">
         <ForgeDialog.Header closeButton>
