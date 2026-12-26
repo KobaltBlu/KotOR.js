@@ -18,6 +18,8 @@ export const ActionMenuDisabledReason = {
   NOT_INJURED: 5,
   /** The acting character is dead. */
   PC_DEAD: 6,
+  /** Too little vitality for Force Body's share of the cost. The game shows no text for it. */
+  VITALITY: 7,
 } as const;
 
 /**
