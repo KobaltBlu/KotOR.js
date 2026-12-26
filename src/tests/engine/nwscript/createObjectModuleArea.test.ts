@@ -37,10 +37,21 @@ function makeState(area: any){
     setFacing(f: number){ this.facing = f; }
     loadModel(){ return new Promise(() => {}); }
   }
+  class Placeable extends Creature {
+    bearing = 0;
+    rotation = { z: 0, set(_x: number, _y: number, z: number){ this.z = z; } };
+    container = {};
+    model: any = { name: 'plc_footlker', userData: {} };
+    loadModel(): Promise<any> { return Promise.resolve(this.model); }
+    loadWalkmesh(){ return Promise.resolve({}); }
+    getTag(){ return 'box'; }
+    getCurrentRoom(){}
+    onSpawn(){}
+  }
   return {
     module: area ? { area } : undefined,
-    Module: { Area: { Creature } },
-    group: { creatures: { add(){} } },
+    Module: { Area: { Creature, Placeable } },
+    group: { creatures: { add(){} }, placeables: { add: jest.fn() } },
   };
 }
 
@@ -62,6 +73,19 @@ describe('CreateObject', () => {
     const creature = createObject(makeState(moduleArea))([1, 'g_gizka016', emptyLocation, 0]);
     expect(creature).toBeDefined();
     expect(moduleArea.attachObject).toHaveBeenCalledWith(creature);
+  });
+
+  it('turns a placeable the way it is saved', () => {
+    const location = { position: { x: 1, y: 2, z: 3 }, getFacing: () => 1.5 };
+    const placeable = createObject(makeState({ attachObject: jest.fn() }))([64, 'plc_footlker', location, 0]);
+    expect([placeable.rotation.z, placeable.bearing]).toEqual([1.5, 1.5]);
+  });
+
+  it('shows a placeable where it stands', async () => {
+    const state = makeState({ attachObject: jest.fn() });
+    const placeable = createObject(state)([64, 'plc_footlker', { position: { x: 1, y: 2, z: 3 }, getFacing: () => 0 }, 0]);
+    await new Promise((resolve) => setTimeout(resolve));
+    expect(state.group.placeables.add).toHaveBeenCalledWith(placeable.container);
   });
 
   it('returns OBJECT_INVALID with no module loaded', () => {

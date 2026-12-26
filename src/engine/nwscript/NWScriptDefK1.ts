@@ -3751,6 +3751,7 @@ NWScriptDefK1.Actions = {
             const plc = new GameState.Module.Area.Placeable(new GFFObject(buffer));
             plc.load();
             if(location?.position) plc.position.copy(location.position);
+            plc.bearing = facing;
             plc.rotation.set(0, 0, facing);
 
             plc.loadModel().then( (model: GpuOdysseyModel) => {
@@ -3765,7 +3766,7 @@ NWScriptDefK1.Actions = {
                 
                 model.hasCollision = true;
                 model.name = plc.getTag();
-                GameState.group.placeables.add( model );
+                GameState.group.placeables.add( plc.container );
                 area.attachObject(plc);
 
                 try{
