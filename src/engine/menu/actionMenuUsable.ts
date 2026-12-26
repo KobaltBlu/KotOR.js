@@ -1,5 +1,4 @@
 import { ModuleItemProperty } from "@core/enums";
-import { GameEngineType } from "@core/enums/engine/GameEngineType";
 import { BaseItemType } from "@core/enums/combat/BaseItemType";
 import { CombatFeatType } from "@core/enums/combat/CombatFeatType";
 import { GameEngineType } from "@core/enums/engine/GameEngineType";

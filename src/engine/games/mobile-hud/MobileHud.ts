@@ -790,7 +790,8 @@ export class MobileHud {
     }else{
       const panel = manager.ActionPanels.targetPanels[slot];
       if(!panel) return;
-      panel.selectedIndex = Math.min(entry.index, Math.max(0, panel.actions.length - 1));
+      if(typeof entry.id === 'number') panel.selectId(entry.id);
+      else panel.selectedIndex = Math.min(entry.index, Math.max(0, panel.actions.length - 1));
       this.host.UpdateTargetUIIcon?.(slot);
       manager.onTargetMenuAction(slot);
     }

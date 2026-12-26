@@ -265,9 +265,10 @@ export class AreaMap {
     return { x: gridX, y: gridY, valid: true };
   }
 
+  /** The notes the player can pick: switched on, in a part of the map already seen. */
   getRevealedMapNotes(){
     return this.mapNotes.filter( (note) => {
-      return this.isMapPositionExplored(note.position.x, note.position.y);
+      return note.mapNoteEnabled && this.isMapPositionExplored(note.position.x, note.position.y);
     })
   }
 

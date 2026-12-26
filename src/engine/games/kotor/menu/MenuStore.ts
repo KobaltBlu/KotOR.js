@@ -207,6 +207,10 @@ export class MenuStore extends GameMenu {
     }
   }
 
+  protected hasMenuSounds(): boolean {
+    return true;
+  }
+
   open(){
     this.initializeStoreType();
     super.open();

@@ -466,7 +466,6 @@ export class MenuEquipment extends K1_MenuEquipment {
 
     this.LB_DESC?.setItem(null);
     this.LB_ITEMS?.setItems([]);
-    this.LBL_TITLE?.setText(currentPC.getName());
     this.updateInventoryDisplay(true);
     this.updateList();
   }

@@ -58,9 +58,8 @@ export class ActionMenuItem {
   disabledReason: number = ActionMenuDisabledReason.NONE;
   name: string = '';
   /**
-   * Stable entry id the slot remembers its selection by (personal slots).
-   * Items use their object id, powers their spell id, behaviors/forms/implants
-   * their fixed codes.
+   * Stable entry id the slot remembers its selection by. Items use their
+   * object id, powers and feats their row, everything else a fixed code.
    */
   id?: number;
   /** Stack size; the description reads "Name (N)" above 1. */

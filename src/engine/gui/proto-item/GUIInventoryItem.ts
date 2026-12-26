@@ -67,6 +67,10 @@ export class GUIInventoryItem extends GUIProtoItem {
     return { left: 0, top: 0, width, height };
   }
 
+  protected getRowText(): string {
+    return this.node.getName();
+  }
+
   buildChrome(){}
   buildText(){}
 
@@ -90,7 +94,7 @@ export class GUIInventoryItem extends GUIProtoItem {
       }else{
         this.buttonLabel.setTextAlignment(GUIControlAlignment.HorizontalLeft | GUIControlAlignment.VerticalCenter);
       }
-      this.buttonLabel.setText(this.node.getName());
+      this.buttonLabel.setText(this.getRowText());
       this.buttonLabel.autoCalculatePosition = false;
       this.buttonLabel.disableHover = true;
       this.children.push(this.buttonLabel);

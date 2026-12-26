@@ -151,6 +151,10 @@ export class MenuGalaxyMap extends GameMenu {
     }
   }
 
+  protected hasMenuSounds(): boolean {
+    return true;
+  }
+
   /**
    * Accept plays the click, runs k_sup_galaxymap and closes the map. TSL first
    * checks whether the party is already there or locked out.

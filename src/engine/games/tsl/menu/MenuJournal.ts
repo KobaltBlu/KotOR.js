@@ -74,8 +74,7 @@ export class MenuJournal extends K1_MenuJournal {
 
       this.BTN_MESSAGES.addEventListener('click', (e) => {
         e.stopPropagation();
-        this.close()
-        this.manager.MenuMessages.open();
+        this.manager.MenuTop.changeTab(this.manager.MenuMessages);
       });
 
       this.LB_ITEMS.setProtoBuilder(GUIJournalItem);

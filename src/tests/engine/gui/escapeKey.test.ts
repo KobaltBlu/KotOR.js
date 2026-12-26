@@ -106,6 +106,17 @@ function menuOf<T extends GameMenu>(Type: new () => T, back = button()): any {
   return menu;
 }
 
+/** An open in-game tab screen whose back button closes it for real. */
+function tabMenu<T extends GameMenu>(Type: new () => T): any {
+  const menu = menuOf(Type, { ...button(), click: () => menu.close() });
+  delete menu.close;
+  menu.hide = jest.fn();
+  menu.childMenu = { isVisible: () => false };
+  menu.manager = { MenuTop: menu.childMenu, activeMenus: [menu], Remove: jest.fn() };
+  menu.padTarget = () => menu;
+  return menu;
+}
+
 beforeEach(() => { sounds.length = 0; });
 
 describe('Escape on a menu', () => {
@@ -118,11 +129,8 @@ describe('Escape on a menu', () => {
     expect(sounds).toEqual(['gui_click']);
   });
 
-  it('plays the closing sound on an in-game tab screen', () => {
-    const menu = menuOf(GameMenu);
-    const top = { isVisible: () => false };
-    menu.manager.MenuTop = menu.childMenu = top;
-    menu.padTarget = () => menu;
+  it('plays only the closing sound on an in-game tab screen', () => {
+    const menu = tabMenu(GameMenu);
     menu.triggerEscapePress();
     expect(sounds).toEqual(['gui_close']);
   });
@@ -207,12 +215,13 @@ describe('Escape on particular screens', () => {
   });
 
   it('clicks while choosing an item for a slot and closes with the tab sound otherwise', () => {
-    const menu = menuOf(MenuEquipment);
-    menu.manager.MenuTop = menu.childMenu = {};
-    menu.padTarget = () => menu;
+    const menu = tabMenu(MenuEquipment);
+    const close = menu.findPadBackButton;
+    menu.findPadBackButton = () => button();
     menu.equipmentSelectionActive = true;
     menu.triggerEscapePress();
     menu.equipmentSelectionActive = false;
+    menu.findPadBackButton = close;
     menu.triggerEscapePress();
     expect(sounds).toEqual(['gui_click', 'gui_close']);
   });

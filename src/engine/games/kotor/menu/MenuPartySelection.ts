@@ -694,6 +694,11 @@ export class MenuPartySelection extends GameMenu {
     return (!hasForced && !this.requireAccept) || this.allowCancel;
   }
 
+  /** A script brings the screen up over the game; in KotOR the player opens it from the map. */
+  protected hasMenuSounds(): boolean {
+    return this.requireAccept || super.hasMenuSounds();
+  }
+
   protected getBackSound(): string {
     return 'gui_click';
   }

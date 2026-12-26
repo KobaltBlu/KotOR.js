@@ -1,7 +1,7 @@
 import { GameState } from "@engine/runtime/GameState";
 import { GameMenu } from "@engine/gui";
 import type { GUIListBox, GUILabel, GUIButton } from "@engine/gui";
-import { GUIInventoryItem } from "@engine/gui/proto-item/GUIInventoryItem";
+import { GUIWorkbenchItem } from "@engine/gui/proto-item/GUIWorkbenchItem";
 import type { Creature } from "@engine/module/creature/Creature";
 import type { Item } from "@engine/module/Item";
 import {
@@ -47,7 +47,7 @@ export class MenuUpgradeItems extends GameMenu {
     await super.menuControlInitializer();
     if(skipInit) return;
     return new Promise<void>((resolve) => {
-      this.LB_ITEMS.setProtoBuilder(GUIInventoryItem);
+      this.LB_ITEMS.setProtoBuilder(GUIWorkbenchItem);
       this.LB_ITEMS.onSelected = (item: Item) => {
         this.setSelected(item);
       }

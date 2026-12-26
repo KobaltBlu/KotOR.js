@@ -102,9 +102,27 @@ const TUTORIAL_EXEMPT_POWERS = new Set([0xc9, 0x10d, 0x10f, 0x110, 0x111]);
 const STANCE_FORM_SPELL_MIN = 0x102;
 const STANCE_FORM_SPELL_MAX = 0x10c;
 
-/** Personal-slot entry id tags (keep item, power and fixed ids apart). */
+/** Entry id tags (keep feat, power, item and fixed ids apart). */
+const ENTRY_ID_FEAT = 0x10000000;
 const ENTRY_ID_SPELL = 0x20000000;
 const ENTRY_ID_ITEM = 0x40000000;
+/** Fixed ids of the target slots' own actions. */
+const ENTRY_ID_ATTACK = 0x3eb;
+const ENTRY_ID_SECURITY = 0x3f3;
+const ENTRY_ID_DISABLE_MINE = 0x3f4;
+const ENTRY_ID_BASH = 0x3f5;
+const ENTRY_ID_RECOVER_MINE = 0x402;
+const ENTRY_ID_DOOR_SABER = 0x407;
+const ENTRY_ID_COUNTER_SPELL = 0x4ff;
+
+/** Each target slot remembers one choice for each of these. */
+enum TargetKind {
+  LOCKABLE = 0,
+  MINE = 1,
+  OTHER = 2,
+  HOSTILE = 3,
+}
+
 /** Behavior ids: base + (AISTATE - 9) for AISTATE 9–13. */
 const ENTRY_ID_BEHAVIOR_BASE = 0x410;
 /** Swappable implant ids: base + implant number (1–4). */
@@ -162,12 +180,6 @@ export class ActionMenuManager {
 
   static oPC: Creature;
   static oTarget: GameObject;
-  /**
-   * When the look-at / selected target changes, slot 0 defaults to Attack
-   * (appends Attack after combat feats). Per-frame rebuilds must not
-   * reset the player's cycled selection (Power Attack, Flurry, …).
-   */
-  static #preferDefaultAttack = false;
   static #lastPC: Creature | undefined = undefined;
 
   /** Personal slot the player last used; its entry is described on hover. */
@@ -186,9 +198,6 @@ export class ActionMenuManager {
   }
 
   static SetTarget(oTarget: GameObject){
-    if(ActionMenuManager.oTarget !== oTarget){
-      ActionMenuManager.#preferDefaultAttack = true;
-    }
     ActionMenuManager.oTarget = oTarget;
   }
 
@@ -576,6 +585,7 @@ export class ActionMenuManager {
         target: ActionMenuManager.oTarget,
         icon: spell.iconresref || entry.item?.getIcon?.() || '',
         enabled,
+        id: ((entry.item ? entry.item.id : spell.id) | 0) | ENTRY_ID_SPELL,
         name: ActionMenuManager.talentName(spell),
       }));
     }
@@ -635,6 +645,7 @@ export class ActionMenuManager {
         target: ActionMenuManager.oTarget,
         icon: item.getIcon(),
         enabled: isUsableItemActive(ActionMenuManager.oPC, item),
+        id: (item.id | 0) | ENTRY_ID_ITEM,
         stackSize: item.getStackSize?.() ?? item.stackSize ?? 1,
         name: item.getName(),
       }));
@@ -667,6 +678,7 @@ export class ActionMenuManager {
       },
       target,
       icon: 'ir_counter',
+      id: ENTRY_ID_COUNTER_SPELL,
       name: 'Counter Spell',
       enabled: true,
     }));
@@ -687,6 +699,7 @@ export class ActionMenuManager {
         target,
         icon: item.getIcon(),
         enabled: isUsableItemActive(ActionMenuManager.oPC, item),
+        id: (item.id | 0) | ENTRY_ID_ITEM,
         stackSize: item.getStackSize?.() ?? item.stackSize ?? 1,
         name: item.getName(),
       }));
@@ -707,6 +720,7 @@ export class ActionMenuManager {
         target,
         icon: item.getIcon(),
         enabled: isUsableItemActive(ActionMenuManager.oPC, item),
+        id: (item.id | 0) | ENTRY_ID_ITEM,
         stackSize: item.getStackSize?.() ?? item.stackSize ?? 1,
         name: item.getName(),
       }));
@@ -744,6 +758,7 @@ export class ActionMenuManager {
         item,
         target,
         icon: item.getIcon(),
+        id: (item.id | 0) | ENTRY_ID_ITEM,
         name: `${item.getName()} (${plantLabel})${stackSuffix}`,
       }));
     }
@@ -792,6 +807,7 @@ export class ActionMenuManager {
       target: ActionMenuManager.oTarget,
       icon: spell.iconresref,
       enabled,
+      id: (spell.id | 0) | ENTRY_ID_SPELL,
       name: ActionMenuManager.talentName(spell),
     }));
   }
@@ -915,6 +931,14 @@ export class ActionMenuManager {
     }
   }
 
+  /** Which of the remembered choices goes with a target. */
+  static targetKind(target: GameObject): TargetKind {
+    if(isDoor(target)) return TargetKind.LOCKABLE;
+    if(isPlaceable(target)) return target.isLocked() ? TargetKind.LOCKABLE : TargetKind.OTHER;
+    if(isCreature(target)) return target.isHostile(ActionMenuManager.oPC as GameObject) ? TargetKind.HOSTILE : TargetKind.OTHER;
+    return target instanceof GameState.Module.Area.Trigger ? TargetKind.MINE : TargetKind.OTHER;
+  }
+
   static UpdateMenuActions(){
     // A new controlled character starts on its active modes.
     const pcChanged = ActionMenuManager.oPC !== ActionMenuManager.#lastPC;
@@ -929,8 +953,12 @@ export class ActionMenuManager {
     }
 
     if(!ActionMenuManager.oPC){
-      ActionMenuManager.#preferDefaultAttack = false;
       return ActionMenuManager.ActionPanels;
+    }
+
+    if(ActionMenuManager.oTarget){
+      const kind = ActionMenuManager.targetKind(ActionMenuManager.oTarget);
+      for(const panel of ActionMenuManager.ActionPanels.targetPanels) panel.useChoiceFor(kind);
     }
 
     const securityTalent = ActionMenuManager.oPC.skills[SkillType.SECURITY];
@@ -964,6 +992,7 @@ export class ActionMenuManager {
               target: placeable,
               icon: 'i_attack',
               name: 'Bash',
+              id: ENTRY_ID_BASH,
               enabled: bashEnabled,
             }));
           }
@@ -978,6 +1007,7 @@ export class ActionMenuManager {
               action: action,
               icon: securityTalent.getIcon(),
               name: ActionMenuManager.tlkName(TLK_SECURITY, 'Security'),
+              id: ENTRY_ID_SECURITY,
             }));
             if(isTSL){
               ActionMenuManager.populateSecuritySpikes(placeable);
@@ -1020,6 +1050,7 @@ export class ActionMenuManager {
               action: saber,
               icon: 'i_doorsaber',
               name: ActionMenuManager.tlkName(0xbc50, 'Cut Open'),
+              id: ENTRY_ID_DOOR_SABER,
             }));
             doorSaberAdded = true;
           }
@@ -1034,6 +1065,7 @@ export class ActionMenuManager {
               target: door,
               icon: 'i_attack',
               name: 'Bash',
+              id: ENTRY_ID_BASH,
             }));
           }
         }
@@ -1047,6 +1079,7 @@ export class ActionMenuManager {
             action: action,
             icon: securityTalent.getIcon(),
             name: ActionMenuManager.tlkName(TLK_SECURITY, 'Security'),
+            id: ENTRY_ID_SECURITY,
           }));
           if(isTSL){
             ActionMenuManager.populateSecuritySpikes(door);
@@ -1073,6 +1106,7 @@ export class ActionMenuManager {
               talent: feat,
               target: ActionMenuManager.oTarget,
               icon: feat.icon,
+              id: (feat.id | 0) | ENTRY_ID_FEAT,
               name: ActionMenuManager.talentName(feat),
             }));
           }
@@ -1085,10 +1119,8 @@ export class ActionMenuManager {
             },
             icon: 'i_attack',
             name: 'Attack',
+            id: ENTRY_ID_ATTACK,
           }));
-          // Default to Attack only on target change — keep cycled feat selection
-          // across per-frame UpdateMenuActions rebuilds.
-          ActionMenuManager.applyDefaultAttackSelectionIfNeeded();
 
           ActionMenuManager.populateHostileForcePowers();
           ActionMenuManager.populateCounterSpell();
@@ -1106,6 +1138,7 @@ export class ActionMenuManager {
               target: ActionMenuManager.oTarget,
               icon: 'i_disablemine',
               name: 'Disable Mine',
+              id: ENTRY_ID_DISABLE_MINE,
             }));
           }
 
@@ -1118,6 +1151,7 @@ export class ActionMenuManager {
               target: ActionMenuManager.oTarget,
               icon: 'i_recovermine',
               name: 'Recover Mine',
+              id: ENTRY_ID_RECOVER_MINE,
             }));
           }
 
@@ -1144,12 +1178,6 @@ export class ActionMenuManager {
       ActionMenuManager.revertActionBarStates();
     }
 
-    // Clear target-change default if the hostile combat path did not run
-    // (empty / non-hostile target) so the flag cannot stick across frames.
-    if(ActionMenuManager.#preferDefaultAttack){
-      ActionMenuManager.applyDefaultAttackSelectionIfNeeded();
-    }
-
     return ActionMenuManager.ActionPanels;
   }
 
@@ -1167,25 +1195,6 @@ export class ActionMenuManager {
         return previousValue += currentValue.actions.length;
       }, 0
     );
-  }
-
-  /**
-   * After slot-0 combat feats + Attack are built: default to Attack when the
-   * selected target just changed. Otherwise preserve selectedIndex so cycling
-   * to Power Attack / Flurry / etc. survives the next UpdateMenuActions.
-   */
-  static applyDefaultAttackSelectionIfNeeded(){
-    const panel = ActionMenuManager.ActionPanels.targetPanels[0];
-    if(!panel){
-      ActionMenuManager.#preferDefaultAttack = false;
-      return;
-    }
-    if(ActionMenuManager.#preferDefaultAttack){
-      if(panel.actions.length){
-        panel.selectedIndex = panel.actions.length - 1;
-      }
-      ActionMenuManager.#preferDefaultAttack = false;
-    }
   }
 
   /**

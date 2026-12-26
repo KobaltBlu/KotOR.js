@@ -329,7 +329,7 @@ export class LBL_MapView {
     for(let i = 0, len = this.mapNotes.length; i < len; i++){
       const mesh = this.mapNotes[i];
       const note = mesh.userData.gameObject;
-      if(this.areaMap.isMapPositionExplored(note.position.x, note.position.y)){
+      if(note.mapNoteEnabled && this.areaMap.isMapPositionExplored(note.position.x, note.position.y)){
         const half = truncDiv(asExtentInt(this.mapNoteDefaultScale * this.mapNoteSize), 2);
         const mx = asExtentInt(mesh.position.x);
         const my = asExtentInt(mesh.position.y);

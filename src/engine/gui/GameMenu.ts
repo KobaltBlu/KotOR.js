@@ -503,19 +503,36 @@ export class GameMenu {
     this.manager.syncGuiRenderOrderLayers();
   }
 
+  /** One of the in-game menu's screens, with the shared tab bar. */
+  protected isTabScreen(): boolean {
+    return !!this.childMenu && this.childMenu === this.manager?.MenuTop;
+  }
+
+  /** Whether the menu sounds play when this screen comes up over the game and leaves it. */
+  protected hasMenuSounds(): boolean {
+    return this.isTabScreen() && !this.manager.MenuTop.changingTab;
+  }
+
+  protected playGuiSound(name: string){
+    GameState.guiAudioEmitter?.playSoundFireAndForget?.(name);
+  }
+
   close(){
+    const sounds = this.manager?.activeMenus?.includes(this) && this.hasMenuSounds();
     this.hide();
     this.manager.Remove(this);
+    if(sounds) this.playGuiSound('gui_close');
     // if(!this.isOverlayGUI){
     // EngineModeController.RestoreEnginePlayMode;
     // }
   }
 
   open(){
+    const sounds = !this.manager.activeMenus?.includes(this) && this.hasMenuSounds();
     this.manager.Add(this);
     this.show();
-    const top = this.manager.MenuTop;
-    if(top && this.childMenu === top) top.onTabOpened();
+    if(this.isTabScreen()) this.manager.MenuTop.onTabOpened();
+    if(sounds) this.playGuiSound('gui_open');
   }
 
   remove(){
@@ -530,6 +547,8 @@ export class GameMenu {
     //Only update if the Menu is visible
     if(!this.bVisible)
       return;
+
+    if(this.isTabScreen()) this.manager.MenuTop.onTabUpdate?.(delta);
 
     if(this.voidFill && this.backgroundVoidSprite){
       const viewportWidth = ResolutionManager.getViewportWidth();
@@ -1083,14 +1102,13 @@ export class GameMenu {
 
   /** Sound of backing out with B or Escape; nothing plays for an empty name. */
   protected getBackSound(): string {
-    // The in-game tab screens (map, journal, inventory, ...) have a closing sound of their own.
-    const isTab = !!this.childMenu && this.childMenu === this.manager?.MenuTop;
-    return isTab ? 'gui_close' : 'gui_click';
+    // The in-game tab screens (map, journal, inventory, ...) play their own sound as they close.
+    return this.isTabScreen() ? '' : 'gui_click';
   }
 
   protected playBackSound(){
     const sound = this.getBackSound();
-    if(sound) GameState.guiAudioEmitter?.playSoundFireAndForget?.(sound);
+    if(sound) this.playGuiSound(sound);
   }
 
   triggerControllerXPress(){

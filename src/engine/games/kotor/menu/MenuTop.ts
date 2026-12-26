@@ -76,10 +76,25 @@ export class MenuTop extends GameMenu {
     btn.addEventListener('click', (e) => {
       e.stopPropagation();
       if(this.manager.GetCurrentMenu() === menu()) return;
-      this.CloseAllOtherMenus();
-      menu().open();
+      this.changeTab(menu());
     });
   }
+
+  /** The in-game menu is going from one screen to another, not opening or closing. */
+  changingTab = false;
+
+  changeTab(menu: GameMenu){
+    this.changingTab = true;
+    try{
+      this.CloseAllOtherMenus();
+      menu.open();
+    }finally{
+      this.changingTab = false;
+    }
+  }
+
+  /** Runs each frame while one of the in-game screens is up. */
+  onTabUpdate(_delta: number){}
 
   /** One of the in-game screens came up. Only the first game runs a script for it. */
   onTabOpened(){

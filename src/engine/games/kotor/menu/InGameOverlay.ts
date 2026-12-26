@@ -43,9 +43,8 @@ import {
 import { MobileHud } from "@engine/games/mobile-hud/MobileHud";
 import { XboxHud } from "@engine/games/xbox-hud/XboxHud";
 import { GUINode } from "@engine/gui/GUINode";
-import { GUI_CONTROL_RENDER_ORDER } from "@engine/gui/GUIControl";
-import { createGuiSpriteNode, setGuiSpriteTexture, type GUISpriteNode } from "@engine/gui/guiSpriteNode";
-import { portraitArrowTops, portraitMark } from "@engine/games/portraitArrows";
+import { EffectArrows } from "@engine/games/effectArrows";
+import { portraitMark } from "@engine/games/portraitArrows";
 import type { Creature } from "@engine/module/creature/Creature";
 import { EngineState } from "@engine/enums/engine/EngineState";
 import { partyVitalityFill } from "@engine/gui/partyVitalityFill";
@@ -236,8 +235,7 @@ export class InGameOverlay extends GameMenu {
   /** Its draw data; the texture flips between the friendly and hostile arrow. */
   readonly namePlateArrowSprite: GUISprite = { texture: 'friendlyarrow', color: { r: 1, g: 1, b: 1 }, opacity: 1, minX: -0.5, maxX: 0.5, minY: -0.5, maxY: 0.5 };
 
-  /** The effect arrows drawn over the party portraits, by the layout arrow they copy. */
-  readonly #effectArrows = new Map<string, GUISpriteNode[]>();
+  readonly #effectArrows = new EffectArrows(this);
 
   /** GUI layout gaps / width from GUI init. */
   targetMenuLayout: TargetMenuLayout;
@@ -744,40 +742,14 @@ export class InGameOverlay extends GameMenu {
   /** Lay `count` arrows over a party portrait; the layout's own arrow gives their art and size. */
   protected drawEffectArrows(nth: number, good: boolean, count: number) {
     const name = (good ? 'LBL_CMBTEFCTINC' : 'LBL_CMBTEFCTRED') + (nth + 1);
-    const arrows = this.#effectArrows.get(name) ?? [];
-    this.#effectArrows.set(name, arrows);
-    const base = this.getControlByName(name);
-    const portrait = this.getControlByName('LBL_CHAR' + (nth + 1));
-    // Where the layout file puts them; the touch HUD moves and enlarges the real controls.
-    const baseRect = this.mobileHud?.originalRect(name);
-    const portraitRect = this.mobileHud?.originalRect('LBL_CHAR' + (nth + 1));
-    const tops = base && portrait && baseRect && portraitRect
-      ? portraitArrowTops(count, {
-        good,
-        leader: nth === 0,
-        portraitHeight: portraitRect.height,
-        restTop: baseRect.top - portraitRect.top,
-      })
-      : [];
-
-    while (arrows.length < tops.length) {
-      const arrow = createGuiSpriteNode();
-      this.tGuiPanel.widget.add(arrow.node);
-      arrows.push(arrow);
-    }
-    arrows.forEach((arrow, i) => {
-      if (i >= tops.length) {
-        arrow.node.visible = false;
-        return;
-      }
-      const scale = portrait.extent.height / portraitRect.height;
-      const portraitTop = portrait.widget.position.y + portrait.extent.height / 2;
-      setGuiSpriteTexture(arrow, base.getFillTextureName());
-      arrow.node.renderOrder = this.renderOrderBias + GUI_CONTROL_RENDER_ORDER;
-      arrow.node.position.x = base.widget.position.x;
-      arrow.node.position.y = portraitTop - (tops[i] + baseRect.height / 2) * scale;
-      arrow.node.scale.set(baseRect.width * scale, baseRect.height * scale, 1);
-      commitGuiTransform(arrow.node);
+    this.#effectArrows.draw(name, count, {
+      base: this.getControlByName(name),
+      portrait: this.getControlByName('LBL_CHAR' + (nth + 1)),
+      // The touch HUD moves and enlarges the real controls.
+      baseRect: this.mobileHud?.originalRect(name),
+      portraitRect: this.mobileHud?.originalRect('LBL_CHAR' + (nth + 1)),
+      good,
+      leader: nth === 0,
     });
   }
 
