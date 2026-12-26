@@ -1,6 +1,8 @@
 import { GFFDataType } from "@core/enums/resource/GFFDataType";
 import { GFFField } from "@core/resource/GFFField";
 import { GFFObject } from "@core/resource/GFFObject";
+import { ResourceTypes } from "@core/resource/ResourceTypes";
+import { ResourceLoader } from "@engine/loaders";
 import * as path from "path";
 import { CurrentGame } from "@engine/save/CurrentGame";
 import type { Creature } from "@engine/module/creature/Creature";
@@ -17,6 +19,10 @@ import { GameEngineType } from "@core/enums/engine/GameEngineType";
 const TLK_ACQUIRED_COMPONENTS = 128117;
 const TLK_ACQUIRED_CHEMICALS = 128118;
 const MAX_CRAFTING_MATERIAL = 999999999;
+
+const SIDE_DECK_RESREF = 'g_i_pazsidebd001';
+/** baseitems ItemType of the Pazaak side deck. */
+const ITEM_TYPE_SIDE_DECK = 0x2b;
 
 /**
  * InventoryManager class.
@@ -154,6 +160,13 @@ export class InventoryManager {
     return true;
   }
 
+  /** The first card the party picks up comes with the box to keep them in. */
+  static addSideDeck(){
+    if(InventoryManager.inventory.some((item) => item.baseItem?.itemType === ITEM_TYPE_SIDE_DECK)) return;
+    const buffer = ResourceLoader.loadCachedResource(ResourceTypes.uti, SIDE_DECK_RESREF);
+    if(buffer) InventoryManager.addItem(new GFFObject(buffer));
+  }
+
   static addItem(template: GFFObject|Item = new GFFObject(), limitOne = false): Item {
 
     let item: Item;
@@ -178,7 +191,11 @@ export class InventoryManager {
       GameState.PartyManager.AddGold(item.getStackSize());
       GameState.UINotificationManager.EnableUINotificationIconType(UIIconTimerType.CREDITS_RECEIVED);
     }else if(item.getBaseItemId() == BaseItemType.PAZAAK_CARD){
-      GameState.PazaakManager.AddCard(item.getModelVariation(), item.getStackSize());
+      GameState.PazaakManager.AddCard(
+        GameState.PazaakManager.CardFromModelVariation(item.getModelVariation()),
+        item.getStackSize()
+      );
+      InventoryManager.addSideDeck();
       GameState.UINotificationManager.EnableUINotificationIconType(UIIconTimerType.ITEM_RECEIVED);
     }else{
       GameState.UINotificationManager.EnableUINotificationIconType(UIIconTimerType.ITEM_RECEIVED);

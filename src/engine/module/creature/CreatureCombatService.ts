@@ -50,6 +50,7 @@ import { TalentObjectType } from '@engine/enums/engine/TalentObjectType';
 import { UIIconTimerType } from '@engine/enums/engine/UIIconTimerType';
 import { OdysseyModelAnimation } from '@engine/odyssey';
 import { GameState } from '@engine/runtime/GameState';
+import { GameEngineType } from '@core/enums/engine/GameEngineType';
 import type { Creature } from '@engine/module/creature/Creature';
 import { GameObject } from '@engine/module/game-object/GameObject';
 import { isCreature } from '@engine/module/guards/isCreature';
@@ -1134,7 +1135,8 @@ export class CreatureCombatService {
   }
 
   isDebilitated(){
-    return this.host.isConfused()
+    // TSL leaves a confused creature able to act; K1 counts it as debilitated.
+    return (this.host.isConfused() && GameState.GameKey !== GameEngineType.TSL)
       || this.host.isStunned()
       || this.host.isDroidStunned()
       || this.host.isParalyzed()
