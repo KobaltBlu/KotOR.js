@@ -13,6 +13,8 @@ function table(rows: Record<number, Record<string, unknown>>) {
 
 const upgrade = table({
   0: { template: 'g_w_sbrcrstl01', upgradetype: 0 },
+  2: { template: 'g_w_sbrcrstl03', upgradetype: 0 },
+  5: { template: 'g_w_sbrcrstl06', upgradetype: 0 },
   13: { template: 'g_i_upgrade007', upgradetype: 1 },
   16: { template: 'g_i_upgrade001', upgradetype: 4 },
   17: { template: 'g_i_upgrade002', upgradetype: 5 },
@@ -41,6 +43,7 @@ jest.mock('@engine/runtime/GameState', () => ({
 
 import {
   UpgradeCategory,
+  buildSessionSlots,
   collectUpgradableItems,
   findUpgradeRowForType,
   getUpcrystalItemTemplate,
@@ -61,6 +64,18 @@ describe('item upgrade rules', () => {
     expect(findUpgradeRowForType(4)).toBe(16);
     expect(findUpgradeRowForType(1)).toBe(13);
     expect(findUpgradeRowForType(9)).toBe(-1);
+  });
+
+  it('puts each installed power crystal in a slot of its own', () => {
+    const lightsaber = (...rows: number[]): any => ({
+      ...item('g_w_lghtsbr01', 0),
+      hasUpgradeBit: (row: number) => rows.includes(row),
+    });
+    const powerRows = (saber: any) => buildSessionSlots(saber, UpgradeCategory.LIGHTSABER)
+      .filter((s) => !s.info.isCrystal).map((s) => s.upgradeRow);
+    expect(powerRows(lightsaber(2, 5))).toEqual([2, 5]);
+    expect(powerRows(lightsaber(5))).toEqual([5, -1]);
+    expect(powerRows(lightsaber())).toEqual([-1, -1]);
   });
 
   it('reads the colour crystal item a crystal row stands for', () => {

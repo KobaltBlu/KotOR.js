@@ -11,6 +11,9 @@ import { TSL_TEXT_PALETTE } from "@engine/gui/guiTextPalette";
 
 const TLK_AVAILABLE = 1564;
 
+/** [Hanharr, Mira] and [the Disciple, the Handmaiden]. */
+const SHARED_SLOTS = [[10, 7], [11, 4]] as const;
+
 /** TSL's dull khaki for a picked portrait's border and the greyed-out Add button's border. */
 const KHAKI = { r: 0.4, g: 0.4, b: 0.3 };
 
@@ -182,6 +185,20 @@ export class MenuPartySelection extends K1_MenuPartySelection {
         this.LBL_3D_VIEW.render(delta);
       }catch(e: any){}
     }
+  }
+
+  /**
+   * Two pairs of companions share a place on the screen, and only one of each
+   * pair is shown: Hanharr or the Disciple once they have joined, otherwise
+   * Mira or the Handmaiden.
+   */
+  protected isSlotShown(npcId: number): boolean {
+    for(const [first, other] of SHARED_SLOTS){
+      const joined = GameState.PartyManager.IsAvailable(first);
+      if(npcId === first) return joined;
+      if(npcId === other) return !joined;
+    }
+    return true;
   }
 
   /** Khaki for picked portraits, teal otherwise; dark teal when Add is off. */

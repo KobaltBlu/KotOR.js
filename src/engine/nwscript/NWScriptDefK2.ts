@@ -6936,8 +6936,7 @@ NWScriptDefK2.Actions = {
     type: NWScriptDataType.INTEGER,
     args: [ NWScriptDataType.INTEGER ],
     action: function(this: NWScriptInstance, args: [number]){
-      GameState.PartyManager.RemoveNPCById(args[0], true);
-      return 1;
+      return GameState.PartyManager.SendNPCToBase(args[0]) ? NW_TRUE : NW_FALSE;
     }	
   },
   847: {
