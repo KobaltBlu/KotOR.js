@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from '@jest/globals';
+import { GameObjectType } from '@core/enums/module/GameObjectType';
 import { setFollowers } from '@engine/multiplayer/hero/followers';
 import { leaveHeroPlace, listenAsOwner, listenForHero, privateOwnerOf, takeHeroPlace } from '@engine/multiplayer/hero/heroTalk';
 import { FIRST_HERO_NUMBER } from '@engine/multiplayer/hero/storyParty';
@@ -131,6 +132,22 @@ describe('a conversation a guest\'s hero starts', () => {
       listenForHero(player);
       expect(remoteUserOf(hero)).toBe(hero);
       expect(remoteUserOf(player)).toBeUndefined();
+    });
+
+    it('with the shop they asked for, though the script names the player', () => {
+      const asked: unknown[] = [];
+      const host: unknown[] = [];
+      const menu = { setStoreObject(){}, setCustomerObject: (who: unknown) => host.push(who), setBonusMarkUp(){}, setBonusMarkDown(){}, open(){} };
+      (GameState as any).MenuManager = { MenuStore: menu };
+      setMultiplayerRole('host', { screen: (who) => { asked.push(who); } });
+      setRemoteCreatures([hero.id]);
+      const open = () => (NWScriptDefK1.Actions as any)[378].action.call({ caller: niklos }, [{ id: 60, objectType: GameObjectType.Store }, player, 0, 0]);
+      listenForHero(hero);
+      open();
+      expect([asked, host]).toEqual([[hero], []]);
+      listenForHero(player);
+      open();
+      expect([asked, host]).toEqual([[hero], [player]]);
     });
 
     it('but not in a game for one', () => {

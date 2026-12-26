@@ -5698,9 +5698,10 @@ NWScriptDefK1.Actions = {
       }
       const store = args[0] as Store;
       const menu = GameState.MenuManager.MenuStore;
-      const remote = isGuestsOwn(args[1]);
+      // In a conversation everyone shares, the script names the main character whoever started it.
+      const remote = isGuestsOwn(args[1]) ? args[1] : remoteUserOf(this.caller);
       if(remote){
-        openRemoteScreen(args[1], { screen: RemoteScreen.Store, target: store.id, markUp: args[2], markDown: args[3] });
+        openRemoteScreen(remote, { screen: RemoteScreen.Store, target: store.id, markUp: args[2], markDown: args[3] });
       }else{
         menu.setStoreObject(store);
         menu.setCustomerObject(args[1]);
