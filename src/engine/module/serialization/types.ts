@@ -1,3 +1,4 @@
+import type { GFFDataType } from '@core/enums/resource/GFFDataType';
 import type { GFFObject } from '@core/resource/GFFObject';
 import type { GFFStruct } from '@core/resource/GFFStruct';
 
@@ -56,6 +57,7 @@ export type GFFRoot = {
   hasField: (label: string) => boolean;
   getFieldByLabel: (label: string) => {
     getValue: () => any;
+    getType?: () => GFFDataType;
     getCExoLocString?: () => any;
     getChildStructs?: () => GFFStruct[];
     getOrientation?: () => { x: number; y: number; z: number; w: number };
