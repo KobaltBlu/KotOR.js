@@ -27,6 +27,7 @@ import { PassCache } from './PassCache';
 import { RenderGraph, type RenderPassNode } from './RenderGraph';
 import { boundsSortDepth, compareOpaque, compareTransparent, hashString } from './RenderList';
 import { RenderTargets } from './RenderTargets';
+import { SceneColor } from './SceneColor';
 import { SceneCollector } from './SceneCollector';
 import { ShaderLibrary } from './ShaderLibrary';
 import { StaticBundles, type BundleRecorder } from './StaticBundles';
@@ -342,9 +343,16 @@ export interface ComputeJob {
   encode(encoder: GPUCommandEncoder, timestampWrites?: (label: string) => GPUComputePassTimestampWrites | undefined): void;
 }
 
-/** Where post effects work: the scene colour (rgba16float by default), read and drawn into in place. */
+/** Where post effects work: the scene colour (rgba16float by default), drawn into in place or redrawn whole. */
 export interface PostEffectTarget {
-  color: Texture;
+  /** Where the scene is. It moves with `replace`, so ask again each frame and key bind groups by it. */
+  readonly color: Texture;
+  /**
+   * For an effect that redraws every pixel from the scene: returns the texture
+   * to read it from, and makes `color` another one, which must be drawn over
+   * in full (what it held is undefined).
+   */
+  replace(): Texture;
   format: GPUTextureFormat;
   /** The opaque scene depth, when it was copied out this frame (see Renderer.keepSceneDepth). */
   depth?: Texture;
@@ -571,6 +579,8 @@ export class Renderer {
   /** The frame's shadow-casting lights; refill each frame (begin / add). */
   readonly shadows: ShadowMaps;
   readonly targets: RenderTargets;
+  /** The picture being drawn, wherever the effects have moved it. */
+  private readonly sceneColor: SceneColor;
   readonly bundles = new StaticBundles();
   readonly culler: GpuCuller | null;
   /** Indirect draws are issued (RendererOptions.indirectDraws). */
@@ -802,7 +812,8 @@ export class Renderer {
   displayGamma = 1;
   private distortionGroup: GPUBindGroup | null = null;
   private distortionGroupKey = '';
-  private presentGroupGeneration = -1;
+  /** The scene texture the group was made for. */
+  private presentGroupColor: Texture | null = null;
   private camera: GPUCamera | null = null;
   private frame = 0;
   private lastTime = performance.now();
@@ -887,6 +898,7 @@ export class Renderer {
     this.lights = new LightBuffer(device);
     this.shadows = new ShadowMaps(device, options.shadowMapSize ?? 2048);
     this.targets = new RenderTargets(device);
+    this.sceneColor = new SceneColor(this.targets, this.sceneFormat);
 
     this.frameData = this.frameLayout.createArrayBuffer();
     this.frameFloats = new Float32Array(this.frameData);
@@ -2446,7 +2458,7 @@ export class Renderer {
       reads: ['drawArgs', 'skinnedVertices'],
       writes: ['sceneColor', 'depth'],
       execute: ({ encoder, camera, width, height }) => {
-        const color = this.targets.get('sceneColor', { format: this.sceneFormat, usage: SCENE_COLOR_USAGE });
+        const color = this.sceneColor.start();
         const depth = this.sceneDepthAttachment();
         const multisampled = this._sampleCount > 1;
         const clear = this.environment.clearColor;
@@ -2610,7 +2622,7 @@ export class Renderer {
         if (!this.environment.distortion.enabled || !this.distortionMasks.length || !map) return;
         // A queue write lands before this frame's commands run, so the map is current for the pass.
         this.environment.distortion.prepare?.();
-        const color = this.targets.get('sceneColor', { format: this.sceneFormat, usage: SCENE_COLOR_USAGE });
+        const color = this.sceneColor.texture;
         const depth = this.sceneDepthAttachment();
         const mask = this.targets.get('distortionMask', { format: DISTORTION_MASK_FORMAT, usage: TextureUsage.RENDER_ATTACHMENT | TextureUsage.TEXTURE_BINDING });
         // The masks test against the multisampled depth, so they draw multisampled and resolve into the mask.
@@ -2783,12 +2795,17 @@ export class Renderer {
       reads: ['sceneColor'],
       writes: ['sceneColor'],
       execute: ({ encoder }) => {
-        let target: PostEffectTarget | null = null;
+        let target: (PostEffectTarget & { color: Texture }) | null = null;
         for (const effect of this.postEffects) {
           if (this.stopped) return;
           if (effect.stage !== stage || !effect.enabled) continue;
           target ??= {
-            color: this.targets.get('sceneColor', { format: this.sceneFormat, usage: SCENE_COLOR_USAGE }),
+            color: this.sceneColor.texture,
+            replace: () => {
+              const from = this.sceneColor.replace();
+              target!.color = this.sceneColor.texture;
+              return from;
+            },
             format: this.sceneFormat,
             generation: this.targets.generation,
             depth: this.sceneDepthWritten ? this.sceneDepthTarget() : undefined,
@@ -2819,15 +2836,15 @@ export class Renderer {
           fragment: { module: shader.module, entryPoint: 'fs_main', targets: [{ format: outputFormat }], constants: { EXPOSURE: exposure } },
           primitive: { topology: 'triangle-list' },
         }));
-        const color = this.targets.get('sceneColor', { format: this.sceneFormat, usage: SCENE_COLOR_USAGE });
+        const color = this.sceneColor.texture;
         const params = this.presentParams ??= new Buffer(this.device, { label: 'present-params', size: 16, usage: BufferUsage.UNIFORM | BufferUsage.COPY_DST });
         const gamma = Number.isFinite(this.displayGamma) && this.displayGamma > 0 ? this.displayGamma : 1;
         if (gamma !== this.presentGamma) {
           this.presentGamma = gamma;
           params.write(new Float32Array([gamma, 0, 0, 0]));
         }
-        if (!this.presentGroup || this.presentGroupGeneration !== this.targets.generation) {
-          this.presentGroupGeneration = this.targets.generation;
+        if (!this.presentGroup || this.presentGroupColor !== color) {
+          this.presentGroupColor = color;
           this.presentGroup = this.device.createBindGroup({
             label: 'present',
             layout: this.layouts.get('present', []),
@@ -2851,10 +2868,8 @@ export class Renderer {
   }
 }
 
-/** Scene colour is rendered into, sampled by present, and copied for the distortion warp. */
 /** The water ripple buffer: a header vec4 and 32 rings of two vec4s. */
 export const WATER_RIPPLE_BYTES = (1 + 32 * 2) * 16;
-const SCENE_COLOR_USAGE = TextureUsage.RENDER_ATTACHMENT | TextureUsage.TEXTURE_BINDING | TextureUsage.COPY_SRC | TextureUsage.COPY_DST;
 const DISTORTION_MASK_FORMAT: GPUTextureFormat = 'r8unorm';
 
 const distortionTextureIds = new WeakMap<Texture, number>();

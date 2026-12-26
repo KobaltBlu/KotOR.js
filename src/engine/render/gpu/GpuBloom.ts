@@ -40,7 +40,8 @@ export class GpuBloom implements PostEffect {
   private compositePipeline: GPURenderPipeline | null = null;
   private compositeFormat: GPUTextureFormat | null = null;
   private compositeGroup: GPUBindGroup | null = null;
-  private extractGroup: GPUBindGroup | null = null;
+  /** By the texture the scene is in. */
+  private readonly extractGroups = new WeakMap<Texture, GPUBindGroup>();
   private generation = -1;
 
   constructor(private readonly device: GPUDevice) {
@@ -72,9 +73,10 @@ export class GpuBloom implements PostEffect {
 
   encode(encoder: GPUCommandEncoder, target: PostEffectTarget): void {
     const pipeline = this.ensureComposite(target.format);
-    if (this.generation !== target.generation || !this.extractGroup) {
+    let extractGroup = this.extractGroups.get(target.color);
+    if (!extractGroup) this.extractGroups.set(target.color, extractGroup = this.computeGroup(target.color, this.extractTexture));
+    if (this.generation !== target.generation) {
       this.generation = target.generation;
-      this.extractGroup = this.computeGroup(target.color, this.extractTexture);
       this.device.queue.writeBuffer(this.viewport, 0, new Float32Array([target.color.width, target.color.height, 0, 0]));
     }
 
@@ -84,7 +86,7 @@ export class GpuBloom implements PostEffect {
       pass.setBindGroup(0, group);
       pass.dispatchWorkgroups(Math.ceil(size / 8), Math.ceil(size / 8));
     };
-    dispatch(this.extractPipeline, this.extractGroup, BLOOM_EXTRACT_SIZE);
+    dispatch(this.extractPipeline, extractGroup, BLOOM_EXTRACT_SIZE);
     dispatch(this.downsamplePipeline, this.downsampleGroup, BLOOM_SIZE);
     dispatch(this.spreadPipeline, this.spreadGroup, BLOOM_SIZE);
     pass.end();

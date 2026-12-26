@@ -102,7 +102,7 @@ export class GpuGUIRenderer implements PostEffect {
     this.list.build(root, viewProjection, world);
   }
 
-  encode(encoder: GPUCommandEncoder, target: PostEffectTarget): void {
+  encode(encoder: GPUCommandEncoder, target: Omit<PostEffectTarget, 'replace'>): void {
     const list = this.list;
     // Next frame's text lands on this target's pixels.
     const grid = list.pixelGrid;

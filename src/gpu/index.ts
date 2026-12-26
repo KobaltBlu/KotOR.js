@@ -30,6 +30,7 @@ export * from './render/RangeAllocator';
 export * from './render/WordBuffer';
 export * from './render/GeometryPool';
 export * from './render/RenderTargets';
+export * from './render/SceneColor';
 export * from './render/PassCache';
 export * from './render/ShaderLibrary';
 export * from './render/StaticBundles';

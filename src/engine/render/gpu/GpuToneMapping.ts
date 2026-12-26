@@ -1,4 +1,4 @@
-import { Texture, TextureUsage, ShaderStage, overlayingPass, ViewHistory, type TwoViews, type PostEffect, type PostEffectTarget } from "@gpu";
+import { type Texture, ShaderStage, coveringPass, ViewHistory, type TwoViews, type PostEffect, type PostEffectTarget } from "@gpu";
 import toneMappingSource from "@engine/render/gpu/shaders/odysseyToneMapping.wgsl";
 
 export enum ToneMappingMode {
@@ -41,12 +41,12 @@ export class GpuToneMapping implements PostEffect, TwoViews {
   /** The exposure eased to so far. */
   private state: GPUBuffer;
   private readonly uniforms: GPUBuffer;
-  private readonly drawInto = overlayingPass('tone-mapping');
+  private readonly drawInto = coveringPass('tone-mapping');
   private readonly data = new Float32Array(12);
   private readonly pipelines = new Map<GPUTextureFormat, GPURenderPipeline>();
   private exposurePipeline: GPUComputePipeline | null = null;
-  private copy: Texture | null = null;
-  private group: GPUBindGroup | null = null;
+  /** By the texture the scene is read from (and each camera's own exposure). */
+  private groups = new WeakMap<Texture, GPUBindGroup>();
   private resetPending = true;
   readonly views: ViewHistory;
 
@@ -63,7 +63,7 @@ export class GpuToneMapping implements PostEffect, TwoViews {
     this.module = device.createShaderModule({ label: 'odyssey-tone-mapping', code: toneMappingSource });
     const exposure = () => device.createBuffer({ label: 'exposure-state', size: 16, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST | GPUBufferUsage.COPY_SRC });
     this.state = exposure();
-    this.views = new ViewHistory(this, () => ({ copy: null, group: null, state: exposure(), resetPending: true }));
+    this.views = new ViewHistory(this, () => ({ groups: new WeakMap(), state: exposure(), resetPending: true }));
     this.uniforms = device.createBuffer({ label: 'tone-mapping', size: this.data.byteLength, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
   }
 
@@ -81,19 +81,19 @@ export class GpuToneMapping implements PostEffect, TwoViews {
   }
 
   encode(encoder: GPUCommandEncoder, target: PostEffectTarget): void {
-    const { width, height } = target.color;
-    if (!this.copy || this.copy.width !== width || this.copy.height !== height || this.copy.handle.format !== target.format) {
-      this.copy?.dispose();
-      this.copy = new Texture(this.device, { label: 'tone-mapping-scene', size: [width, height], format: target.format, usage: TextureUsage.TEXTURE_BINDING | TextureUsage.COPY_DST });
-      this.group = this.device.createBindGroup({
+    const scene = target.replace();
+    let group = this.groups.get(scene);
+    if (!group) {
+      group = this.device.createBindGroup({
         label: 'tone-mapping',
         layout: this.groupLayout,
         entries: [
-          { binding: 0, resource: this.copy.createView() },
+          { binding: 0, resource: scene.createView() },
           { binding: 1, resource: { buffer: this.state } },
           { binding: 2, resource: { buffer: this.uniforms } },
         ],
       });
+      this.groups.set(scene, group);
     }
     if (this.resetPending) {
       this.device.queue.writeBuffer(this.state, 0, new Float32Array([-1, 0, 0, 0]));
@@ -105,7 +105,6 @@ export class GpuToneMapping implements PostEffect, TwoViews {
     d[8] = EXPOSURE_STRENGTH;
     this.device.queue.writeBuffer(this.uniforms, 0, d);
 
-    encoder.copyTextureToTexture({ texture: target.color.handle }, { texture: this.copy.handle }, [width, height]);
     if (this.autoExposure) {
       const compute = encoder.beginComputePass({ label: 'auto-exposure' });
       compute.setPipeline(this.exposurePipeline ??= this.device.createComputePipeline({
@@ -113,19 +112,18 @@ export class GpuToneMapping implements PostEffect, TwoViews {
         layout: this.layout,
         compute: { module: this.module, entryPoint: 'cs_exposure' },
       }));
-      compute.setBindGroup(0, this.group!);
+      compute.setBindGroup(0, group);
       compute.dispatchWorkgroups(1);
       compute.end();
     }
     const pass = encoder.beginRenderPass(this.drawInto.into(target.color.createView()));
     pass.setPipeline(this.pipeline(target.format));
-    pass.setBindGroup(0, this.group!);
+    pass.setBindGroup(0, group);
     pass.draw(3);
     pass.end();
   }
 
   dispose(): void {
-    this.copy?.dispose();
     this.views.release();
     this.state.destroy();
     this.uniforms.destroy();

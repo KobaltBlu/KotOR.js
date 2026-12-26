@@ -1,4 +1,4 @@
-import { Texture, TextureUsage, ShaderStage, overlayingPass, type PostEffect, type PostEffectTarget } from "@gpu";
+import { type Texture, ShaderStage, coveringPass, type PostEffect, type PostEffectTarget } from "@gpu";
 import overbrightenSource from "@engine/render/gpu/shaders/odysseyOverbrighten.wgsl";
 
 /**
@@ -13,10 +13,10 @@ export class GpuOverbrighten implements PostEffect {
   private readonly groupLayout: GPUBindGroupLayout;
   private readonly layout: GPUPipelineLayout;
   private readonly module: GPUShaderModule;
-  private readonly drawInto = overlayingPass('overbrighten');
+  private readonly drawInto = coveringPass('overbrighten');
   private readonly pipelines = new Map<GPUTextureFormat, GPURenderPipeline>();
-  private copy: Texture | null = null;
-  private group: GPUBindGroup | null = null;
+  /** By the texture the scene is read from. */
+  private readonly groups = new WeakMap<Texture, GPUBindGroup>();
 
   constructor(private readonly device: GPUDevice) {
     this.groupLayout = device.createBindGroupLayout({
@@ -28,22 +28,14 @@ export class GpuOverbrighten implements PostEffect {
   }
 
   encode(encoder: GPUCommandEncoder, target: PostEffectTarget): void {
-    const { width, height } = target.color;
-    if (!this.copy || this.copy.width !== width || this.copy.height !== height || this.copy.handle.format !== target.format) {
-      this.copy?.dispose();
-      this.copy = new Texture(this.device, { label: 'overbrighten-scene', size: [width, height], format: target.format, usage: TextureUsage.TEXTURE_BINDING | TextureUsage.COPY_DST });
-      this.group = this.device.createBindGroup({ label: 'overbrighten', layout: this.groupLayout, entries: [{ binding: 0, resource: this.copy.createView() }] });
-    }
-    encoder.copyTextureToTexture({ texture: target.color.handle }, { texture: this.copy.handle }, [width, height]);
+    const scene = target.replace();
+    let group = this.groups.get(scene);
+    if (!group) this.groups.set(scene, group = this.device.createBindGroup({ label: 'overbrighten', layout: this.groupLayout, entries: [{ binding: 0, resource: scene.createView() }] }));
     const pass = encoder.beginRenderPass(this.drawInto.into(target.color.createView()));
     pass.setPipeline(this.pipeline(target.format));
-    pass.setBindGroup(0, this.group!);
+    pass.setBindGroup(0, group);
     pass.draw(3);
     pass.end();
-  }
-
-  dispose(): void {
-    this.copy?.dispose();
   }
 
   private pipeline(format: GPUTextureFormat): GPURenderPipeline {

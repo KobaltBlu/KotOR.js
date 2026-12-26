@@ -115,10 +115,15 @@ describe("temporal anti-aliasing", () => {
     };
     const taa = new GpuTemporalAA(device);
     const encoder: any = {
-      copyTextureToTexture() {},
       beginRenderPass: (d: any) => { written.push(d.colorAttachments[1].view); return { setPipeline() {}, setBindGroup: (_i: number, g: any) => bound.push(g), draw() {}, end() {} }; },
     };
-    const frame = (width: number, depth: any) => taa.encode(encoder, { color: { width, height: 64, handle: {}, createView: () => color }, depth, format: "rgba16float", generation: 0 } as any);
+    // The scene as the renderer hands it over: read from one texture, drawn into the other.
+    const scenes = new Map<number, any>();
+    const sceneOf = (width: number) => {
+      if (!scenes.has(width)) scenes.set(width, { width, height: 64, handle: {}, createView: () => ({ label: `scene ${width}` }) });
+      return scenes.get(width);
+    };
+    const frame = (width: number, depth: any) => taa.encode(encoder, { color: { width, height: 64, handle: {}, createView: () => color }, replace: () => sceneOf(width), depth, format: "rgba16float", generation: 0 } as any);
     const depth = { createView: () => ({ label: "depth" }) };
     for (let i = 0; i < 6; i++) frame(100, depth);
     expect(made).toBe(2);

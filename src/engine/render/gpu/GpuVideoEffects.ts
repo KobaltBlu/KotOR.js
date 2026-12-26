@@ -110,8 +110,8 @@ export class GpuVideoEffects implements PostEffect {
   private readonly paramData = new Float32Array(16);
   private readonly blank: Texture;
   private readonly pipelines = new Map<string, GPURenderPipeline>();
-  private copy: Texture | null = null;
-  private group: GPUBindGroup | null = null;
+  /** By the texture the scene is read from, for the pictures in the key. */
+  private groups = new WeakMap<Texture, GPUBindGroup>();
   private groupKey = '';
 
   constructor(private readonly device: GPUDevice) {
@@ -154,13 +154,11 @@ export class GpuVideoEffects implements PostEffect {
     d[12] = target.color.width; d[13] = target.color.height; d[14] = 0; d[15] = 0;
     this.device.queue.writeBuffer(this.params, 0, d);
 
-    const copy = this.ensureCopy(target);
-    const group = this.ensureGroup(copy, target.generation);
     const run = (stage: Stage): void => {
-      encoder.copyTextureToTexture({ texture: target.color.handle }, { texture: copy.handle }, [copy.width, copy.height]);
+      const group = this.group(target.replace());
       const pass = encoder.beginRenderPass({
         label: `video-effect-${stage}`,
-        colorAttachments: [{ view: target.color.createView(), loadOp: 'load', storeOp: 'store' }],
+        colorAttachments: [{ view: target.color.createView(), loadOp: 'clear', storeOp: 'store' }],
       });
       pass.setPipeline(this.pipeline(stage, target.format));
       pass.setBindGroup(0, group);
@@ -173,32 +171,26 @@ export class GpuVideoEffects implements PostEffect {
   }
 
   dispose(): void {
-    this.copy?.dispose();
     this.blank.dispose();
     this.params.destroy();
   }
 
-  private ensureCopy(target: PostEffectTarget): Texture {
-    const { width, height } = target.color;
-    if (this.copy && this.copy.width === width && this.copy.height === height && this.copy.handle.format === target.format) return this.copy;
-    this.copy?.dispose();
-    this.copy = new Texture(this.device, { label: 'video-effects-scene', size: [width, height], format: target.format, usage: TextureUsage.TEXTURE_BINDING | TextureUsage.COPY_DST });
-    this.group = null;
-    return this.copy;
-  }
-
-  private ensureGroup(copy: Texture, generation: number): GPUBindGroup {
+  private group(scene: Texture): GPUBindGroup {
     const noise = this.noiseTexture ?? this.blank;
     const distortion = this.distortionTexture ?? this.blank;
     const fury = this.furyTexture ?? this.blank;
-    const key = `${generation}|${textureId(noise)}|${textureId(distortion)}|${textureId(fury)}`;
-    if (this.group && this.groupKey === key) return this.group;
-    this.groupKey = key;
-    this.group = this.device.createBindGroup({
+    const key = `${textureId(noise)}|${textureId(distortion)}|${textureId(fury)}`;
+    if (this.groupKey !== key) {
+      this.groupKey = key;
+      this.groups = new WeakMap();
+    }
+    let group = this.groups.get(scene);
+    if (group) return group;
+    group = this.device.createBindGroup({
       label: 'video-effects',
       layout: this.layout,
       entries: [
-        { binding: 0, resource: copy.createView() },
+        { binding: 0, resource: scene.createView() },
         { binding: 1, resource: noise.createView({ dimension: '2d' }) },
         { binding: 2, resource: distortion.createView({ dimension: '2d' }) },
         { binding: 3, resource: fury.createView({ dimension: '2d' }) },
@@ -207,7 +199,8 @@ export class GpuVideoEffects implements PostEffect {
         { binding: 6, resource: { buffer: this.params } },
       ],
     });
-    return this.group;
+    this.groups.set(scene, group);
+    return group;
   }
 
   private pipeline(stage: Stage, format: GPUTextureFormat): GPURenderPipeline {

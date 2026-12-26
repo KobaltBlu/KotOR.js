@@ -57,7 +57,6 @@ export class GpuTemporalAA implements PostEffect, TwoViews {
   private readonly uniforms: GPUBuffer;
   private readonly data = new Float32Array(16 * 2 + 12);
   private readonly pipelines = new Map<GPUTextureFormat, GPURenderPipeline>();
-  private current: Texture | null = null;
   private histories: [Texture, Texture] | null = null;
   private read = 0;
   private hasHistory = false;
@@ -76,7 +75,7 @@ export class GpuTemporalAA implements PostEffect, TwoViews {
     colorAttachments: [{ view: color!, loadOp: 'clear', storeOp: 'store' }, { view: next, loadOp: 'clear', storeOp: 'store' }],
   }));
   readonly views = new ViewHistory(this, () => ({
-    current: null, histories: null, read: 0, hasHistory: false, frame: 0, cut: true,
+    histories: null, read: 0, hasHistory: false, frame: 0, cut: true,
     previousViewProjection: new Matrix4(), previousCamera: new Matrix4(),
   }));
 
@@ -130,7 +129,7 @@ export class GpuTemporalAA implements PostEffect, TwoViews {
   encode(encoder: GPUCommandEncoder, target: PostEffectTarget): void {
     if (!target.depth) return;
     const { width, height } = target.color;
-    this.ensureTargets(width, height, target.format);
+    this.ensureTargets(width, height);
     const fresh = this.cut || !this.hasHistory;
     const d = this.data;
     d.set(this.inverseViewProjection.elements, 0);
@@ -138,11 +137,10 @@ export class GpuTemporalAA implements PostEffect, TwoViews {
     d.set([width, height, 1 / width, 1 / height, TAA_CURRENT_SHARE, fresh ? 1 : 0, this.depthClear, target.motion ? 1 : 0, this.jitter[0], this.jitter[1], 0, 0], 32);
     this.device.queue.writeBuffer(this.uniforms, 0, d);
 
-    encoder.copyTextureToTexture({ texture: target.color.handle }, { texture: this.current!.handle }, [width, height]);
     const [a, b] = this.histories!;
     const history = this.read === 0 ? a : b;
     const next = this.read === 0 ? b : a;
-    const group = this.group(this.current!, history, target.depth, target.motion ?? this.noMotion);
+    const group = this.group(target.replace(), history, target.depth, target.motion ?? this.noMotion);
     const pass = encoder.beginRenderPass(this.drawInto.into(next.createView(), target.color.createView()));
     pass.setPipeline(this.pipeline(target.format));
     pass.setBindGroup(0, group);
@@ -156,7 +154,6 @@ export class GpuTemporalAA implements PostEffect, TwoViews {
   }
 
   dispose(): void {
-    this.current?.dispose();
     this.histories?.[0].dispose();
     this.histories?.[1].dispose();
     this.views.release();
@@ -191,12 +188,11 @@ export class GpuTemporalAA implements PostEffect, TwoViews {
     return bound;
   }
 
-  private ensureTargets(width: number, height: number, format: GPUTextureFormat): void {
-    if (this.current && this.current.width === width && this.current.height === height && this.current.handle.format === format) return;
-    this.current?.dispose();
+  private ensureTargets(width: number, height: number): void {
+    const held = this.histories?.[0];
+    if (held && held.width === width && held.height === height) return;
     this.histories?.[0].dispose();
     this.histories?.[1].dispose();
-    this.current = new Texture(this.device, { label: 'taa-current', size: [width, height], format, usage: TextureUsage.TEXTURE_BINDING | TextureUsage.COPY_DST });
     const history = (label: string) => new Texture(this.device, { label, size: [width, height], format: 'rgba16float', usage: TextureUsage.TEXTURE_BINDING | TextureUsage.RENDER_ATTACHMENT });
     this.histories = [history('taa-history-a'), history('taa-history-b')];
     this.hasHistory = false;

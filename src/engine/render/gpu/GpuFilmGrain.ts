@@ -1,4 +1,4 @@
-import { BufferUsage, ShaderStage, overlayingPass, Texture, TextureUsage, type PostEffect, type PostEffectTarget } from "@gpu";
+import { BufferUsage, ShaderStage, coveringPass, type Texture, type PostEffect, type PostEffectTarget } from "@gpu";
 import filmGrainSource from "@engine/render/gpu/shaders/odysseyFilmGrain.wgsl";
 
 /** Film runs at this many pictures a second, each with a grain of its own. */
@@ -45,11 +45,11 @@ export class GpuFilmGrain implements PostEffect {
   private readonly pipelineLayout: GPUPipelineLayout;
   private readonly module: GPUShaderModule;
   private readonly params: GPUBuffer;
-  private readonly drawInto = overlayingPass('film-grain');
+  private readonly drawInto = coveringPass('film-grain');
   private readonly data = new Float32Array(8);
   private readonly pipelines = new Map<GPUTextureFormat, GPURenderPipeline>();
-  private copy: Texture | null = null;
-  private group: GPUBindGroup | null = null;
+  /** By the texture the scene is read from. */
+  private readonly groups = new WeakMap<Texture, GPUBindGroup>();
 
   constructor(private readonly device: GPUDevice) {
     this.layout = device.createBindGroupLayout({
@@ -67,35 +67,33 @@ export class GpuFilmGrain implements PostEffect {
   get enabled(): boolean { return this.strength > 1e-3; }
 
   encode(encoder: GPUCommandEncoder, target: PostEffectTarget): void {
-    const { width, height } = target.color;
-    this.ensureCopy(target);
-    writeFilmGrainParams(this.data, this.strength, this.time, height);
+    writeFilmGrainParams(this.data, this.strength, this.time, target.color.height);
     this.device.queue.writeBuffer(this.params, 0, this.data);
-    encoder.copyTextureToTexture({ texture: target.color.handle }, { texture: this.copy!.handle }, [width, height]);
+    const group = this.group(target.replace());
     const pass = encoder.beginRenderPass(this.drawInto.into(target.color.createView()));
     pass.setPipeline(this.pipeline(target.format));
-    pass.setBindGroup(0, this.group!);
+    pass.setBindGroup(0, group);
     pass.draw(3);
     pass.end();
   }
 
   dispose(): void {
-    this.copy?.dispose();
     this.params.destroy();
   }
 
-  private ensureCopy({ color, format }: PostEffectTarget): void {
-    if (this.copy && this.copy.width === color.width && this.copy.height === color.height && this.copy.handle.format === format) return;
-    this.copy?.dispose();
-    this.copy = new Texture(this.device, { label: 'film-grain-scene', size: [color.width, color.height], format, usage: TextureUsage.TEXTURE_BINDING | TextureUsage.COPY_DST });
-    this.group = this.device.createBindGroup({
+  private group(scene: Texture): GPUBindGroup {
+    let group = this.groups.get(scene);
+    if (group) return group;
+    group = this.device.createBindGroup({
       label: 'film-grain',
       layout: this.layout,
       entries: [
-        { binding: 0, resource: this.copy.createView() },
+        { binding: 0, resource: scene.createView() },
         { binding: 1, resource: { buffer: this.params } },
       ],
     });
+    this.groups.set(scene, group);
+    return group;
   }
 
   private pipeline(format: GPUTextureFormat): GPURenderPipeline {

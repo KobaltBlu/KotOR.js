@@ -832,7 +832,6 @@ export class GpuAreaView {
     this.grassGusts?.dispose();
     this.depthOfField.dispose();
     this.speedBlur.dispose();
-    this.overbrighten.dispose();
     this.screenSpace.dispose();
     this.probes.dispose();
     this.planar.dispose();
