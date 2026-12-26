@@ -1,4 +1,5 @@
 import { CreatureStealthVisuals } from "@engine/module/creature/CreatureStealthVisuals";
+import { CreatureConcealment } from "@engine/module/creature/CreatureConcealment";
 import { GFFObject } from "@core/resource/GFFObject";
 import { GpuOdysseyModel } from "@engine/render/gpu/GpuOdysseyModel";
 import type { ModelPlayEvent } from "@engine/render/sceneNode";
@@ -444,6 +445,8 @@ export class Creature extends GameObject {
    * (walk-back toward a goal behind the creature).
    */
   moveDirOverride: { x: number; y: number } | undefined;
+  /** Whether the last move was at a run. Stays set after stopping, until the next walk. */
+  lastMoveRan: boolean = false;
   /** creature vision/detect bits. */
   visionFlags: number = 0;
 
@@ -496,6 +499,7 @@ export class Creature extends GameObject {
   forceShieldTexture = '';
   /** Stealth sound, shell or distortion, and the cloak-off flash. */
   readonly stealthVisuals = new CreatureStealthVisuals(this);
+  readonly concealment = new CreatureConcealment(this);
   experience: number;
   feats: TalentFeat[];
   firstName: CExoLocString;
@@ -1176,6 +1180,12 @@ export class Creature extends GameObject {
     }
   }
 
+  /** A hidden creature is not drawn until the player's character notices it. */
+  updateModelVisibility(){
+    super.updateModelVisibility();
+    if(this.model && this.concealment.isHidden()) this.model.visible = false;
+  }
+
   updatePaused(delta: number = 0){
     if(!this.spawned) return;
     // Allow PC/party room attach while paused so auto-pause cannot leave a blank VIS
@@ -1209,6 +1219,7 @@ export class Creature extends GameObject {
     }
 
     this.stealthVisuals.update(delta);
+    this.concealment.update(delta);
 
     // Converted to KeepCorpse during updateDestroy this frame
     if(this.isRetainedCorpse){
@@ -1546,6 +1557,11 @@ export class Creature extends GameObject {
 
   updateListeningPatterns(){
     return this.creaturePerceptionService.updateListeningPatterns();
+  }
+
+  /** Look at everyone nearby on the next update instead of waiting for the next look. */
+  requestLook(){
+    this.creaturePerceptionService.requestLook();
   }
 
   updatePerceptionList(delta = 0){
@@ -2765,6 +2781,7 @@ export class Creature extends GameObject {
     if(isCreature(attacker)){
       attacker.broadcastCombatStateToParty(this);
       attacker.removeCombatInvisibilityEffects();
+      if(this === GameState.PartyManager.getCurrentPlayer()) attacker.creaturePerceptionService.hurryStealthLoss();
     }
     this.broadcastCombatStateToParty(
       isGameObject(attacker)
@@ -3660,8 +3677,9 @@ export class Creature extends GameObject {
    * Clear locomotion sticky state (walk / scale / override / tickCreatureWalk ramp).
    * Called from Action.dispose and clearAllActions.
    * @param resetPlayerControl When true (action dispose), also zero cam-relative axes/velocity.
+   * @param keepAnimation When true, a walk or run in progress is left playing.
    */
-  clearLocomotionState(resetPlayerControl: boolean = false){
+  clearLocomotionState(resetPlayerControl: boolean = false, keepAnimation: boolean = false){
     this.force = 0;
     this.speed = 0;
     this.walk = false;
@@ -3670,7 +3688,7 @@ export class Creature extends GameObject {
     resetWalkSpeedFactor(this);
     // creature walk update end-of-path: SetAnimation(10000 / PAUSE).
     // Walk/run clips are forced looping, so they never demote on their own.
-    this.clearLocomotionAnimation();
+    if(!keepAnimation) this.clearLocomotionAnimation();
     if(resetPlayerControl && this.playerControl){
       this.playerControl.active = false;
       this.playerControl.axisForward = 0;
@@ -3870,6 +3888,8 @@ export class Creature extends GameObject {
       }else{
         nextAnim = ModuleCreatureAnimState.WALKING;
       }
+      // Steering only counts for the player character; companions go by their walking orders.
+      if(this.isPC) this.lastMoveRan = nextAnim === ModuleCreatureAnimState.RUNNING;
       if(this.animationState.index !== nextAnim){
         this.setAnimationState(nextAnim);
       }
@@ -4066,6 +4086,11 @@ export class Creature extends GameObject {
    * Get whether the creature is stealthed or invisible.
    * @returns True if the creature is stealthed or invisible, false otherwise.
    */
+  /** Whether this creature sees or hears the other. */
+  hasNoticed(object: GameObject): boolean {
+    return this.creaturePerceptionService.hasNoticed(object);
+  }
+
   isStealthedOrInvisible(): boolean {
     return this.creaturePerceptionService.isStealthedOrInvisible();
   }

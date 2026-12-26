@@ -37,12 +37,14 @@ function makeListener(other: any){
     getPerceptionRangePrimary: () => 20,
     getPerceptionRangeSecondary: () => 30,
     hasLineOfSight: () => host.sight,
+    doSpotDetection: () => true,
+    doListenDetection: () => true,
     isHostile: () => false,
     notifyPerceptionSeenObject: mark(PerceptionMask.SEEN, 'seen'),
     notifyPerceptionHeardObject: mark(PerceptionMask.HEARD, 'heard'),
   });
   const service = new CreaturePerceptionService(host);
-  const update = () => { host.perceptionTimer = 3; service.updatePerceptionList(0); return host.perceptionList[0]?.data ?? 0; };
+  const update = () => { service.requestLook(); service.updatePerceptionList(0); return host.perceptionList[0]?.data ?? 0; };
   return { host, events, update };
 }
 

@@ -550,6 +550,7 @@ export class ActionMoveToPoint extends Action {
     const dy = goal.y - owner.position.y;
     const lenSq = dx * dx + dy * dy;
     let allowWalkBack = false;
+    owner.lastMoveRan = !!run;
     if(!run && shortPath && lenSq < 4.0 && lenSq > 1e-8){
       const len = Math.sqrt(lenSq);
       const gx = dx / len;

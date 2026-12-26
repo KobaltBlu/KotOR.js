@@ -28,11 +28,11 @@ export class EffectInvisibility extends GameEffect {
     // Force an immediate perception re-eval for nearby creatures
     if(isCreature(this.object)){
       const self = this.object as Creature;
-      self.perceptionTimer = 3;
+      self.requestLook();
       const area = self.area;
       if(area?.creatures){
         for(let i = 0; i < area.creatures.length; i++){
-          area.creatures[i].perceptionTimer = 3;
+          area.creatures[i].requestLook();
         }
       }
     }

@@ -744,8 +744,7 @@ export class CreatureCombatService {
 
   clearVisibleList(){
     this.host.perceptionList = [];
-    // Force UpdateVisibleList on next tick (bypass 3s throttle)
-    this.host.perceptionTimer = 3;
+    this.host.requestLook();
     this.host.updatePerceptionList(0);
   }
 
