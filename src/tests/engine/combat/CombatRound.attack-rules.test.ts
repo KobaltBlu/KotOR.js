@@ -184,6 +184,27 @@ describe('combat retail rules', () => {
       expect(round.getAttackAbilityModifier(jedi, saber)).toBe(0);
     });
 
+    it('lets the TSL melee finesse feat cover lightsabers but not bare hands', () => {
+      (GameState as any).GameKey = 'TSL';
+      const saber = makeWeapon({ baseItemId: 8 });
+      const jedi = makeCreature({ right: saber, dex: 16, feats: [CombatFeatType.FINESSE_MELEE_WEAPONS] });
+      const round = new CombatRound(jedi);
+      expect(round.getAttackAbilityModifier(jedi, saber)).toBe(3);
+      expect(round.getAttackAbilityModifier(jedi, undefined)).toBe(0);
+    });
+
+    it('takes a Dexterity bonus from a helpless shooter in both games, but not a penalty', () => {
+      const pistol = makeWeapon({ wield: WeaponWield.BLASTER_PISTOL, ranged: true });
+      for(const game of ['KOTOR', 'TSL']){
+        (GameState as any).GameKey = game;
+        const stunned = makeCreature({ right: pistol, dex: 16, debilitated: true });
+        const clumsy = makeCreature({ right: pistol, dex: 6, debilitated: true });
+        const round = new CombatRound(stunned);
+        expect(round.getAttackAbilityModifier(stunned, pistol)).toBe(0);
+        expect(round.getAttackAbilityModifier(clumsy, pistol)).toBe(-2);
+      }
+    });
+
     it('treats a double weapon as the off-hand item for two-weapon penalties', () => {
       const staff = makeWeapon({ wield: WeaponWield.TWO_HANDED_SWORD, size: 3 });
       const fighter = makeCreature({ right: staff, feats: [CombatFeatType.TWO_WEAPON_FIGHTING] });
@@ -239,6 +260,30 @@ describe('combat retail rules', () => {
       const attack = new CombatAttackData();
       attack.calculateDamage(medium, false);
       expect(attack.getTotalDamage()).toBe(1);
+    });
+
+    it('rolls a d4 for bare hands in TSL', () => {
+      (GameState as any).GameKey = 'TSL';
+      expect(CombatAttackData.getUnarmedDamageDie(makeCreature({ size: 2 }))).toBe(4);
+      expect(CombatAttackData.getUnarmedDamageDie(makeCreature())).toBe(4);
+      const totals = new Set<number>();
+      for(let i = 0; i < 200; i++){
+        const attack = new CombatAttackData();
+        attack.calculateDamage(makeCreature(), false);
+        totals.add(attack.getTotalDamage());
+      }
+      expect([...totals].sort()).toEqual([1, 2, 3, 4]);
+    });
+
+    it('adds a power attack and a sneak attack to a bare-handed hit', () => {
+      const brawler = makeCreature({ feats: [CombatFeatType.SNEAK_ATTACK_1D6] });
+      const powered = new CombatAttackData();
+      powered.calculateDamage(brawler, false, { getDamageBonus: () => 5 } as any);
+      expect(powered.getTotalDamage()).toBe(6);
+      const sneaky = new CombatAttackData();
+      sneaky.sneakAttack = true;
+      sneaky.calculateDamage(brawler, false);
+      expect(sneaky.getTotalDamage()).toBeGreaterThan(1);
     });
 
     it('mitigates using the weapon damage flags', () => {

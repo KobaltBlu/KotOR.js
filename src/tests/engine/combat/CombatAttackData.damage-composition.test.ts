@@ -36,6 +36,13 @@ describe('getCombatModeDamageBonus', () => {
     expect(CombatAttackData.getCombatModeDamageBonus({ combatMode: CombatMode.MODE_2 } as any)).toBe(5);
     expect(CombatAttackData.getCombatModeDamageBonus({ combatMode: CombatMode.MODE_3 } as any)).toBe(10);
   });
+
+  it('gives +3 and +7 in TSL', () => {
+    (GameState as any).GameKey = 'TSL';
+    expect(CombatAttackData.getCombatModeDamageBonus({ combatMode: CombatMode.MODE_2 } as any)).toBe(3);
+    expect(CombatAttackData.getCombatModeDamageBonus({ combatMode: CombatMode.MODE_3 } as any)).toBe(7);
+    (GameState as any).GameKey = undefined;
+  });
 });
 
 describe('getMassiveCriticalBonus', () => {

@@ -264,16 +264,17 @@ export class TalentFeat extends TalentObject {
   }
 
   getDamageBonus(){
+    const isTSL = GameState.GameKey === GameEngineType.TSL;
     switch(this.id){
       case CombatFeatType.POWER_ATTACK:
       case CombatFeatType.POWER_BLAST:
-        return 5;
+        return isTSL ? 3 : 5;
       case CombatFeatType.IMPROVED_POWER_ATTACK:
       case CombatFeatType.IMPROVED_POWER_BLAST:
-        return 8;
+        return isTSL ? 7 : 8;
       case CombatFeatType.MASTER_POWER_ATTACK:
       case CombatFeatType.MASTER_POWER_BLAST:
-        return 10;
+        return isTSL ? 12 : 10;
       case CombatFeatType.FORCE_JUMP_ADVANCED:
         return 2;
       case CombatFeatType.FORCE_JUMP_MASTERY:
