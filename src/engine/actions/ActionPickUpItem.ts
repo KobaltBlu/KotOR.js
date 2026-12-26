@@ -3,6 +3,7 @@ import { ActionParameterType, ActionStatus, ActionType } from "@core/enums";
 import { ModuleCreatureAnimState } from "@core/enums/module/ModuleCreatureAnimState";
 import { GameState } from "@engine/runtime/GameState";
 import type { Item } from "@engine/module/Item";
+import { acquireItem } from "@engine/actions/itemTransfer";
 import { queueMoveIntoUseRange } from "@engine/actions/useRange";
 
 import { isCreature } from "@engine/module/guards/isCreature";
@@ -56,11 +57,7 @@ export class ActionPickUpItem extends Action {
       oItem.model.removeFromParent();
     }
 
-    if(GameState.PartyManager.party.indexOf(this.owner) >= 0){
-      GameState.InventoryManager.acquireItem(oItem);
-    }else{
-      this.owner.addItem(oItem);
-    }
+    acquireItem(this.owner, oItem);
 
     return ActionStatus.COMPLETE;
   }

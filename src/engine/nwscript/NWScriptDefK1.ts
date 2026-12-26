@@ -67,7 +67,7 @@ import { ModuleDoorOpenState } from "@core/enums/module/ModuleDoorOpenState";
 import { DLGObject } from "@engine/dialog/DLGObject";
 import { ResourceLoader } from "@engine/loaders";
 import { resolveBeginConversationDialog, resolveDialogStartOwner } from "@engine/actions/dialogStart";
-import { giveItemNow } from "@engine/actions/itemTransfer";
+import { findItemHolder, giveItemNow, holdsItem, notifyModuleItemAcquired } from "@engine/actions/itemTransfer";
 import { NW_FALSE, NW_TRUE } from "@core/nwscript/nwscriptConstants";
 import { formatNWScriptFloat } from "@core/nwscript/formatNWScriptFloat";
 import { CombatRound } from "@engine/combat/CombatRound";
@@ -611,13 +611,15 @@ NWScriptDefK1.Actions = {
         item.load();
         item.setStackSize(args[2]);
         if(GameState.PartyManager.party.indexOf(args[1] as any) > -1){
-          GameState.InventoryManager.acquireItem(item);
+          const held = GameState.InventoryManager.acquireItem(item);
+          if(held) notifyModuleItemAcquired(held, args[1]);
           // TSL's bHideMessage keeps the item off the Status Summary.
           if(!args[3]){
             GameState.StatusSummaryManager?.AddItemReceived(item.getName?.() ?? '');
           }
         }else{
           args[1].addItem(item);
+          notifyModuleItemAcquired(item, args[1]);
         }
         return item;
       }
@@ -2123,11 +2125,16 @@ NWScriptDefK1.Actions = {
         return;
       }
 
+      const oItem = args[0] as Item;
+      if(!holdsItem(this.caller, oItem) || !this.caller.getCommadable()){
+        return;
+      }
+
       const action = new GameState.ActionFactory.ActionGiveItem();
       action.setParameter(0, ActionParameterType.DWORD, args[0].id); //oItem
       action.setParameter(1, ActionParameterType.DWORD, args[1].id); //oGiveTo
       action.setParameter(2, ActionParameterType.INT, -1); // nCount whole stack
-      action.setParameter(3, ActionParameterType.INT, 0); // bDisplayStatus
+      action.setParameter(3, ActionParameterType.INT, 1); // bDisplayStatus
       this.caller.actionQueue.add(action);
     }
   },
@@ -2145,10 +2152,18 @@ NWScriptDefK1.Actions = {
         return;
       }
 
+      if(findItemHolder(args[0] as Item) === this.caller || !this.caller.getCommadable()){
+        return;
+      }
+      // Walk over first, at a run when the source is more than 5 m off
+      if(isCreature(this.caller)){
+        this.caller.moveToObject(args[1], this.caller.position.distanceTo(args[1].position) > 5, 1);
+      }
+
       const action = new GameState.ActionFactory.ActionTakeItem();
       action.setParameter(0, ActionParameterType.DWORD, args[0].id); //oItem
       action.setParameter(1, ActionParameterType.DWORD, args[1].id); //oTakeFrom
-      action.setParameter(2, ActionParameterType.INT, 0); // bDisplayStatus
+      action.setParameter(2, ActionParameterType.INT, 1); // bDisplayStatus
       this.caller.actionQueue.add(action);
     }
   },

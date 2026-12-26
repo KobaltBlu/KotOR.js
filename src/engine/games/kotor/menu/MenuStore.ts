@@ -6,6 +6,7 @@ import type { GUIListBox, GUILabel, GUIButton } from "@engine/gui";
 import { GUIInventoryItem } from "@engine/gui/proto-item/GUIInventoryItem";
 import type { Creature, } from "@engine/module/creature/Creature";
 import type { Item } from "@engine/module/Item";
+import { notifyModuleItemAcquired, notifyModuleItemLost } from "@engine/actions/itemTransfer";
 import type { Store } from "@engine/module/Store";
 
 import { isItem } from "@engine/module/guards/isItem";
@@ -348,7 +349,8 @@ export class MenuStore extends GameMenu {
     GameState.PartyManager.AddGold(-price);
     this.LBL_CREDITS_VALUE?.setText(String(GameState.PartyManager.Gold || 0));
     // InventoryManager.addItem clears Infinite (SellItem / CreatureAcquireItem).
-    GameState.InventoryManager.addItem(item.template, true);
+    const bought = GameState.InventoryManager.addItem(item.template, true);
+    if(bought) notifyModuleItemAcquired(bought, GameState.PartyManager.getCurrentPlayer());
     if(!item.isInfinite?.()){
       item.setStackSize(item.getStackSize() - 1);
       if(item.getStackSize() <= 0){
@@ -368,6 +370,7 @@ export class MenuStore extends GameMenu {
     GameState.PartyManager.AddGold(price);
     this.LBL_CREDITS_VALUE?.setText(String(GameState.PartyManager.Gold || 0));
     GameState.InventoryManager.removeItem(item, 1);
+    notifyModuleItemLost(item, GameState.PartyManager.getCurrentPlayer());
     try{
       const sold = new GameState.Module.Area.Item(item.template);
       sold.initProperties?.();

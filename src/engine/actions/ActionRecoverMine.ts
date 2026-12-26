@@ -8,6 +8,7 @@ import type { GameObject } from "@engine/module/game-object/GameObject";
 import { GFFObject } from "@core/resource/GFFObject";
 import { ResourceTypes } from "@core/resource/ResourceTypes";
 import { Action } from "@engine/actions/Action";
+import { acquireItem } from "@engine/actions/itemTransfer";
 import { queueMoveIntoUseRange } from "@engine/actions/useRange";
 import { isCreature } from "@engine/module/guards/isCreature";
 import { isDoor } from "@engine/module/guards/isDoor";
@@ -114,11 +115,7 @@ export class ActionRecoverMine extends Action {
       if(buffer){
         const item = new GameState.Module.Area.Item(new GFFObject(buffer));
         item.load();
-        if(GameState.PartyManager.party.indexOf(this.owner) >= 0){
-          GameState.InventoryManager.acquireItem(item);
-        }else{
-          this.owner.addItem(item);
-        }
+        acquireItem(this.owner, item);
       }
     }
 
