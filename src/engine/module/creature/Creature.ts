@@ -1527,15 +1527,8 @@ export class Creature extends GameObject {
             this.lookAtObject = undefined;
           }
         }else{
+          // With the head only: the body turns as part of following.
           this.lookAtObject = currentPlayer;
-          const targetFacing = Math.atan2(
-            this.position.y - currentPlayer.position.y,
-            this.position.x - currentPlayer.position.x
-          ) + Math.PI/2;
-          const diff = Math.abs(Utility.NormalizeRadian(targetFacing - this.rotation.z));
-          if(diff > Math.PI / 6){
-            this.setFacing(targetFacing, false);
-          }
         }
       }
     }

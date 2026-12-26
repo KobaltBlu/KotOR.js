@@ -1,666 +1,350 @@
 /**
+ * How companions follow the leader, played out frame by frame on a flat floor.
  * @jest-environment node
  */
 import { beforeEach, describe, expect, it, jest } from "@jest/globals";
 import { Vector3 } from "@math";
 
-const mockParty: unknown[] = [];
-const mockGameState = {
+const mockParty: any[] = [];
+const mockMade: any[] = [];
+
+function mockAction(kind: string){
+  return class {
+    kind = kind;
+    params: number[] = [];
+    constructor(){ mockMade.push(this); }
+    setParameter(i: number, _type: number, value: number){ this.params[i] = value; }
+  };
+}
+
+const mockObjects = new Map<number, unknown>();
+const mockGameState: any = {
+  Mode: 1,
+  SOLOMODE: false,
+  GameKey: "KOTOR",
   PartyManager: {
     FollowState: 0,
     party: mockParty,
-    getFormationOffsets: () => [
-      { x: 0, y: 0 },
-      { x: 1.5, y: -0.7 },
-      { x: -1.5, y: 0.8 },
-    ],
-  },
-  SWRuleSet: {
-    ranges: {
-      14: { primaryRange: 5.0 },
-      15: { primaryRange: 8.0 },
+    formationInvert: false,
+    invertFormation(){ this.formationInvert = !this.formationInvert; },
+    getFormationOffsets(){
+      const m = this.formationInvert ? -1 : 1;
+      return [{ x: 0, y: 0 }, { x: 1.5 * m, y: -0.7 }, { x: -1.5 * m, y: 0.8 }];
     },
   },
-  GameObjectManager: { GetObjectById: (): undefined => undefined },
-  module: undefined as undefined,
+  SWRuleSet: { ranges: { 14: { primaryRange: 3 }, 15: { primaryRange: 20 } } },
+  GameObjectManager: { GetObjectById: (id: number) => mockObjects.get(id) },
+  ActionFactory: {
+    ActionMoveToPoint: mockAction("move"),
+    ActionCheckMoveToFollowRadius: mockAction("check"),
+  },
 };
 
-jest.mock("@engine/runtime/GameState", () => ({
-  GameState: mockGameState,
-}));
-
-const mockTestDirectLine = jest.fn(() => ({
-  ok: true,
-  code: 1,
-  clearPoint: new Vector3(),
-  clearT: 1,
-}));
-
-jest.mock("@engine/pathfinding/walkLineClear", () => ({
-  hasWalkLineClear: (...args: unknown[]) => mockTestDirectLine(...(args as Parameters<typeof mockTestDirectLine>)),
-  WalkLineHitCode: { Ok: 1, NonWalk: 2, Creature: -3 },
-  hasClearWalkLine: () => true,
-}));
-
+jest.mock("@engine/runtime/GameState", () => ({ GameState: mockGameState }));
 jest.mock("@engine/pathfinding/driveStepClear", () => ({
-  probeDriveStepClear: () => ({
-    clear: true,
-    clearT: 1,
-    clearPoint: new Vector3(),
-    code: 1,
-  }),
-  getDriveProbeCount: () => 0,
-  resetDriveProbeCount: (): undefined => undefined,
+  probeDriveStepClear: (...a: any[]) => mockWorld().solidLine(...(a as [any, any, any, any])),
 }));
-
 jest.mock("@engine/pathfinding/creatureCapsuleClear", () => ({
-  isCreatureCapsuleClear: () => ({ clear: true }),
+  isCreatureCapsuleClear: (...a: any[]) => mockWorld().creatureLine(mockParty)(...(a as [any, any, any, any])),
 }));
-
-const mockIsPthThinLineClear = jest.fn((..._args: any[]) => true);
-
-jest.mock("@engine/pathfinding/pthEdgeClear", () => ({
-  isPthThinLineClear: (...args: unknown[]) => mockIsPthThinLineClear(...(args as Parameters<typeof mockIsPthThinLineClear>)),
-}));
-
-jest.mock("@engine/movement/creatureMovementState", () => {
-  const actual = jest.requireActual(
-    "@engine/movement/creatureMovementState"
-  ) as Record<string, unknown>;
-  return {
-    ...actual,
-    getMovementFrameId: () => 1,
-  };
-});
-
 jest.mock("@engine/pathfinding/safeWalkPoint", () => ({
-  isSafeWalkPoint: () => true,
+  isSafeWalkPoint: (...a: any[]) => mockWorld().safePoint(...(a as [any, any, any])),
 }));
-
-jest.mock("@engine/pathfinding/creatureWalk", () => ({
-  tickCreatureWalk: () => {},
+jest.mock("@engine/pathfinding/openWalkLocation", () => ({
+  findOpenWalkLocation: (...a: any[]) => mockWorld().openSpot(...(a as [any, any, any, any])),
 }));
-
 jest.mock("@engine/combat/attackRange", () => ({
-  getPathPersonalSpace: () => 0.5,
-  getCreaturePersonalSpace: () => 0.5,
+  getPathPersonalSpace: () => 0.4,
+  getCreaturePersonalSpace: () => 0.4,
 }));
 
-import { PartyFollowPath, partyFollowPath, FOLLOW_RING_SIZE } from "@engine/pathfinding/PartyFollowPath";
-import {
-  createFollowRuntime,
-  PartyFollowState,
-  FOLLOW_RING_WARM_COUNT,
-} from "@engine/pathfinding/partyFollow";
-import {
-  driveTowardOffset,
-  followStepAnimMin,
-  FOLLOW_STEP_ANIM_EPS,
-  stepPartyFollowState,
-} from "@engine/pathfinding/partyFollowStateMachine";
-import { ModuleCreatureAnimState } from "@core/enums/module/ModuleCreatureAnimState";
+function mockWorld(): typeof import("./pathingHarness") {
+  return jest.requireActual("./pathingHarness") as typeof import("./pathingHarness");
+}
+
 import type { Creature } from "@engine/module/creature/Creature";
+import { ActionType } from "@core/enums/actions/ActionType";
+import { ModuleCreatureAnimState } from "@core/enums/module/ModuleCreatureAnimState";
+import { PartyFollowState } from "@engine/pathfinding/partyFollow";
+import { partyFollowPath } from "@engine/pathfinding/PartyFollowPath";
+import { followSpeed, getEffectiveFollowRate, stepPartyFollow } from "@engine/pathfinding/partyFollowStateMachine";
+import { ensureMovementState } from "@engine/movement/creatureMovementState";
+import { DT, makeArea, makeCreature, type TestArea, type Wall } from "./pathingHarness";
 
-function makeCreature(x: number, y: number, z = 0): Creature {
-  const creature = {
-    position: new Vector3(x, y, z),
-    rotation: { z: 0 },
-    area: undefined as any,
-    partyFollowInfo: { inSafetyRange: 0 },
-    getComputedPath: (): undefined => undefined,
-    setComputedPath: () => {},
-    setAnimationState: () => {},
-    setFacing: () => {},
-    setPosition(v: Vector3 | number, yy = 0, zz = 0){
-      if(typeof v === 'object'){
-        creature.position.copy(v);
-      }else{
-        creature.position.set(v, yy, zz);
-      }
-    },
-    getWalkSpeed: () => 1.7,
-    getRunSpeed: () => 5.4,
-    movementSpeed: 1,
-    walkSpeedFactor: 0.8,
-    walk: false,
-    force: 0,
-    blockingTimer: 0,
-    collisionTimer: 0,
-    moveDirOverride: undefined as any,
-    helperColor: 0,
-    clearLocomotionAnimation: jest.fn(),
-  };
-  return creature as unknown as Creature;
+let area: TestArea;
+let leader: Creature;
+let first: Creature;
+let second: Creature;
+
+function setup(walls: Wall[] = []){
+  area = makeArea(walls);
+  leader = makeCreature(area, 1, 0, 0);
+  first = makeCreature(area, 2, 1.5, -2);
+  second = makeCreature(area, 3, -1.5, -2);
+  for(const c of [first, second]) c.actionQueue.push({ type: ActionType.ActionFollowLeader } as any);
+  mockParty.push(leader, first, second);
+  partyFollowPath.reset(leader.position, 0, area, leader);
 }
 
-function seedRing(ring: PartyFollowPath, count: number){
-  const leader = makeCreature(0, 0, 0);
-  for(let i = 0; i < count; i++){
-    leader.position.set(i * 0.6, 0, 0);
-    ring.processPoint(leader, undefined);
+/** One frame: the leader walks, then each follower with only its follow order left takes its step. */
+function frame(dx: number, dy: number, speed: number, each?: () => void){
+  if(speed > 0){
+    leader.position.x += dx * speed * DT;
+    leader.position.y += dy * speed * DT;
+    leader.rotation.z = Math.atan2(-dx, dy);
+    partyFollowPath.processPoint(leader, area);
   }
+  partyFollowPath.update(leader, DT);
+  for(const [slot, c] of [[1, first], [2, second]] as [number, Creature][]){
+    if((c.actionQueue[0] as any)?.type === ActionType.ActionFollowLeader) stepPartyFollow(c, leader, slot, DT);
+  }
+  each?.();
 }
 
-describe("getFollowRange PT_FOLLOWSTATE", () => {
-  beforeEach(() => {
-    mockGameState.PartyManager.FollowState = 0;
+function walk(dx: number, dy: number, distance: number, speed = 5, each?: () => void){
+  const length = Math.hypot(dx, dy);
+  for(let gone = 0; gone < distance; gone += speed * DT) frame(dx / length, dy / length, speed, each);
+}
+
+function stand(seconds: number, each?: () => void){
+  for(let t = 0; t < seconds; t += DT) frame(0, 0, 0, each);
+}
+
+const apart = (a: Creature, b: Creature) => Math.hypot(a.position.x - b.position.x, a.position.y - b.position.y);
+
+beforeEach(() => {
+  mockParty.length = 0;
+  mockMade.length = 0;
+  mockObjects.clear();
+  mockGameState.PartyManager.FollowState = 0;
+  mockGameState.PartyManager.formationInvert = false;
+  partyFollowPath.reset();
+});
+
+describe("following on open ground", () => {
+  it("keeps up with the leader without jumps and ends up beside the trail", () => {
+    setup();
+    let longest = 0;
+    const last = [first.position.clone(), second.position.clone()];
+    const watch = () => [first, second].forEach((c, i) => {
+      longest = Math.max(longest, c.position.distanceTo(last[i]));
+      last[i].copy(c.position);
+    });
+    walk(0, 1, 40, 5, watch);
+    expect(apart(first, leader)).toBeLessThan(5);
+    expect(apart(second, leader)).toBeLessThan(6.5);
+    stand(4, watch);
+    // Two metres back and 1.5 m to the right; four back and 1.5 m to the left.
+    expect(first.position.x).toBeCloseTo(1.5, 1);
+    expect(second.position.x).toBeCloseTo(-1.5, 1);
+    expect(longest).toBeLessThan(0.6);
   });
 
-  it("uses ranges.2da row 14 when FollowState is 0 (close)", () => {
-    const ring = new PartyFollowPath();
-    mockGameState.PartyManager.FollowState = 0;
-    expect(ring.getFollowRange()).toBe(5.0);
+  it("leaves everyone standing while the leader takes a few steps", () => {
+    setup();
+    walk(0, 1, 40);
+    stand(4);
+    const before = [first.position.clone(), second.position.clone()];
+    walk(0, 1, 1.5, 2);
+    stand(1);
+    expect(first.position.distanceTo(before[0])).toBeLessThan(0.01);
+    expect(second.position.distanceTo(before[1])).toBeLessThan(0.01);
   });
 
-  it("uses ranges.2da row 15 when FollowState is 1 (far)", () => {
-    const ring = new PartyFollowPath();
+  it("goes at the leader's own pace, with the walk to match", () => {
+    setup();
+    walk(0, 1, 30, 1.7);
+    expect(first.speed).toBeGreaterThan(1.2);
+    expect(first.speed).toBeLessThan(2.4);
+    expect(first.setAnimationState).toHaveBeenLastCalledWith(ModuleCreatureAnimState.WALKING);
+    walk(0, 1, 30, 5.4);
+    expect(first.setAnimationState).toHaveBeenLastCalledWith(ModuleCreatureAnimState.RUNNING);
+  });
+
+  it("swaps sides and cuts the way short when the leader comes back past them", () => {
+    setup();
+    walk(0, 1, 40);
+    const invert = jest.spyOn(mockGameState.PartyManager, "invertFormation");
+    let furthest = 0;
+    walk(0.2, -1, 25, 5, () => { furthest = Math.max(furthest, first.position.y, second.position.y); });
+    expect(invert).toHaveBeenCalled();
+    invert.mockRestore();
+    // They never went up to where the leader turned.
+    expect(furthest).toBeLessThan(39.5);
+    stand(5);
+    expect(apart(first, leader)).toBeLessThan(6);
+    expect(apart(second, leader)).toBeLessThan(8);
+  });
+});
+
+describe("following through narrow places", () => {
+  it("goes in the leader's tracks where there's no room at the side", () => {
+    // A corridor one metre wide.
+    setup([{ minX: 0.5, maxX: 6, minY: 4, maxY: 60 }, { minX: -6, maxX: -0.5, minY: 4, maxY: 60 }]);
+    const off: number[] = [];
+    walk(0, 1, 40, 5, () => {
+      for(const c of [first, second]) if(c.position.y > 5) off.push(Math.abs(c.position.x));
+    });
+    expect(first.position.y).toBeGreaterThan(30);
+    expect(second.position.y).toBeGreaterThan(28);
+    expect(Math.max(...off)).toBeLessThanOrEqual(0.1 + 1e-6);
+  });
+
+  it("spreads out only after three seconds with room", () => {
+    setup();
+    walk(0, 1, 10);
+    const member = partyFollowPath.members[1];
+    member.state = PartyFollowState.FollowingPath;
+    member.trailTime = 0;
+    member.sample.copy(member.cursor);
+    walk(0, 1, 12.5);
+    expect(member.state).toBe(PartyFollowState.FollowingPath);
+    walk(0, 1, 5);
+    expect([PartyFollowState.MovingToOffset, PartyFollowState.Offset]).toContain(member.state);
+  });
+
+  it("tells its scripts once about a door in the way, then takes a normal walk to it", () => {
+    setup();
+    mockObjects.set(77, { id: 77 });
+    walk(0, 1, 12);
+    area.walls.push({ minX: -6, maxX: 6, minY: 3.5, maxY: 3.8, id: 77 });
+    first.position.set(0, 3, 0);
+    const member = partyFollowPath.members[1];
+    member.state = PartyFollowState.MovingToPath;
+    member.sample.copy(first.position);
+    member.leftAt.copy(first.position);
+    member.stuckCounter = 0;
+    const seen: unknown[] = [];
+    first.onBlocked = () => { seen.push(ensureMovementState(first).blockingObject); };
+    stand(1.4);
+    expect(seen).toEqual([{ id: 77 }]);
+    expect((first.actionQueue as unknown as any[])[0].kind).toBe("move");
+    expect(first.position.y).toBeLessThan(3.5);
+  });
+
+  it("passes a stranger standing in the leader's tracks", () => {
+    setup([{ minX: 1.4, maxX: 6, minY: 4, maxY: 60 }, { minX: -6, maxX: -1.4, minY: 4, maxY: 60 }]);
+    walk(0, 1, 15);
+    makeCreature(area, 50, 0, leader.position.y - 0.9);
+    walk(0, 1, 20);
+    stand(3);
+    expect(apart(first, leader)).toBeLessThan(6);
+    expect(apart(second, leader)).toBeLessThan(8);
+  });
+});
+
+describe("finding the way in", () => {
+  it("waits until the trail has a few points", () => {
+    setup();
+    partyFollowPath.reset(leader.position, 0);
+    frame(0, 0, 0);
+    expect(partyFollowPath.members[1].state).toBe(PartyFollowState.WaitingForPath);
+    expect(first.position.y).toBe(-2);
+  });
+
+  it("walks there with a real move order when a wall is in between, then goes on following", () => {
+    setup();
+    walk(0, 1, 20);
+    first.position.set(12, 0, 0);
+    area.walls.push({ minX: 8, maxX: 9, minY: -30, maxY: 60 });
+    frame(0, 0, 0);
+    const member = partyFollowPath.members[1];
+    expect([PartyFollowState.OffsetWaitDest, PartyFollowState.PathWaitDest]).toContain(member.state);
+    const [move, check] = first.actionQueue as unknown as any[];
+    expect(move.kind).toBe("move");
+    expect(check.kind).toBe("check");
+    expect(move.params[5]).toBe(1);
+    expect(move.params[8]).toBe(30);
+    expect(check.params.slice(0, 3)).toEqual(move.params.slice(0, 3));
+    expect(check.params[6]).toBe(0.5);
+
+    first.position.set(move.params[0], move.params[1], 0);
+    first.actionQueue.splice(0, 2);
+    walk(0, 1, 15);
+    stand(3);
+    expect(apart(first, leader)).toBeLessThan(5);
+  });
+
+  it("lets a new leader get seven metres away first", () => {
+    setup();
+    walk(0, 1, 20);
+    stand(3);
+    partyFollowPath.leaderChanged();
+    const before = first.position.clone();
+    const need = 7 - apart(first, leader);
+    walk(0, 1, need - 0.4, 2);
+    expect(first.position.distanceTo(before)).toBeLessThan(0.01);
+    walk(0, 1, 4, 2);
+    stand(1);
+    expect(first.position.distanceTo(before)).toBeGreaterThan(1);
+    expect(partyFollowPath.members[1].hold).toBe(false);
+  });
+
+  it("starts over when something else moved it", () => {
+    setup();
+    walk(0, 1, 20);
+    stand(2);
+    first.position.set(4, 10, 0);
+    frame(0, 0, 0);
+    expect(first.position.distanceTo(new Vector3(4, 10, 0))).toBeLessThan(0.5);
+  });
+});
+
+describe("a follower at rest", () => {
+  it("watches the leader with its head and turns its body only when the head can't reach", () => {
+    setup();
+    walk(0, 1, 20);
+    stand(3);
+    (first.setFacing as jest.Mock).mockClear();
+    first.rotation.z = 0;
+    stand(0.2);
+    expect(first.lookAt).toHaveBeenLastCalledWith(leader);
+    expect(first.setFacing).not.toHaveBeenCalled();
+    // The leader off to its side.
+    first.rotation.z = Math.atan2(-(leader.position.x - first.position.x), leader.position.y - first.position.y) + Math.PI / 2;
+    stand(DT);
+    expect(first.setFacing).toHaveBeenCalled();
+  });
+});
+
+describe("followSpeed", () => {
+  const owner = () => makeCreature(makeArea(), 9, 0, 0);
+  function member(toGoal: number, speed = 0){
+    partyFollowPath.reset(new Vector3());
+    const m = partyFollowPath.members[1];
+    m.goal.set(toGoal, 0, 0);
+    m.speed = speed;
+    return m;
+  }
+
+  it("runs when four metres or more behind, faster still from fifteen", () => {
+    expect(followSpeed(owner(), member(4), 0).speed).toBeCloseTo(5.4 * 1.2);
+    expect(followSpeed(owner(), member(15), 0).speed).toBeCloseTo(5.4 * 1.5);
+    expect(followSpeed(owner(), member(5), 7).speed).toBeCloseTo(7 * 1.2);
+  });
+
+  it("matches the leader when close, a little slower within a metre", () => {
+    expect(followSpeed(owner(), member(2), 3).speed).toBeCloseTo(3 * 1.2);
+    expect(followSpeed(owner(), member(0.5), 3).speed).toBeCloseTo(3 * 0.9);
+  });
+
+  it("slows from its own speed to nearly a walk once the leader stands", () => {
+    expect(followSpeed(owner(), member(2, 4), 0).cap).toBeCloseTo(4);
+    expect(followSpeed(owner(), member(2, 1), 0).cap).toBeCloseTo(1.7 * 0.9);
+  });
+
+  it("has a floor for creatures that can't walk by themselves", () => {
+    const slow = owner();
+    slow.getRunSpeed = () => 0;
+    expect(getEffectiveFollowRate(slow, true)).toBe(1);
+  });
+});
+
+describe("follow distance", () => {
+  it("comes from ranges.2da row 14 when close, 15 when far, a metre apart for the two", () => {
+    expect(partyFollowPath.getSlotFollowDistance(1)).toBe(2);
+    expect(partyFollowPath.getSlotFollowDistance(2)).toBe(4);
     mockGameState.PartyManager.FollowState = 1;
-    expect(ring.getFollowRange()).toBe(8.0);
-  });
-});
-
-describe("WaitingForPath cold-ring hold", () => {
-  beforeEach(() => {
-    mockParty.length = 0;
-    partyFollowPath.reset();
-    mockGameState.PartyManager.FollowState = 0;
-    mockTestDirectLine.mockReset();
-    mockTestDirectLine.mockImplementation(() => ({
-      ok: true,
-      code: 1,
-      clearPoint: new Vector3(),
-      clearT: 1,
-    }));
-  });
-
-  it("holds Moving* while ring count ≤ 4 even when far from cold lateral", () => {
-    const leader = makeCreature(0, 0, 0);
-    const companion = makeCreature(10, 0, 0);
-    mockParty.push(leader, companion);
-
-    // Cold ring after reset (count 1)
-    partyFollowPath.reset(leader.position, 0);
-    expect(partyFollowPath.count).toBeLessThanOrEqual(FOLLOW_RING_WARM_COUNT);
-
-    const runtime = createFollowRuntime();
-    runtime.state = PartyFollowState.WaitingForPath;
-    runtime.lastSampleX = companion.position.x;
-    runtime.lastSampleY = companion.position.y;
-    runtime.lastSampleZ = companion.position.z;
-    // Phantom close lateral beside leader — old bug chased this
-    const coldLateral = new Vector3(1.5, 0, 0);
-
-    const step = stepPartyFollowState(
-      runtime, companion, leader, coldLateral, 0.016
-    );
-
-    expect(step.teleport).toBe(false);
-    expect(runtime.state).toBe(PartyFollowState.WaitingForPath);
-    expect([
-      PartyFollowState.MovingToOffset,
-      PartyFollowState.MovingToPath,
-      PartyFollowState.FindPath,
-      PartyFollowState.FollowingPath,
-    ]).not.toContain(runtime.state);
-  });
-
-  it("may leave WaitingForPath once ring count > 4", () => {
-    const leader = makeCreature(0, 0, 0);
-    const companion = makeCreature(10, 0, 0);
-    mockParty.push(leader, companion);
-
-    // Long enough trail that GetPointBack covers follow range
-    seedRing(partyFollowPath, 20);
-    expect(partyFollowPath.count).toBeGreaterThan(FOLLOW_RING_WARM_COUNT);
-
-    const runtime = createFollowRuntime();
-    runtime.state = PartyFollowState.WaitingForPath;
-    runtime.inSafetyRange = 0;
-    runtime.lastSampleX = companion.position.x;
-    runtime.lastSampleY = companion.position.y;
-    runtime.lastSampleZ = companion.position.z;
-    // Give companion a stub area so LOS checks can succeed (mocked hasWalkLineClear)
-    (companion as { area: object }).area = {
-      path: { traverseToPoint: (): undefined => undefined },
-    };
-    const offset = new Vector3(companion.position.x, companion.position.y, 0);
-
-    stepPartyFollowState(runtime, companion, leader, offset, 0.016);
-
-    expect(runtime.state).not.toBe(PartyFollowState.WaitingForPath);
-  });
-
-  it("holds while inSafetyRange and leader within 7 units", () => {
-    const leader = makeCreature(0, 0, 0);
-    const companion = makeCreature(3, 0, 0);
-    mockParty.push(leader, companion);
-
-    seedRing(partyFollowPath, 6);
-
-    const runtime = createFollowRuntime();
-    runtime.state = PartyFollowState.WaitingForPath;
-    runtime.inSafetyRange = 1;
-    runtime.lastSampleX = companion.position.x;
-    runtime.lastSampleY = companion.position.y;
-    runtime.lastSampleZ = companion.position.z;
-
-    stepPartyFollowState(
-      runtime, companion, leader, companion.position.clone(), 0.016
-    );
-
-    expect(runtime.state).toBe(PartyFollowState.WaitingForPath);
-    expect(runtime.inSafetyRange).toBe(1);
-  });
-
-  it("keeps Offset idle without stuckCounter Reset thrash", () => {
-    const leader = makeCreature(0, 0, 0);
-    const companion = makeCreature(1, 0, 0);
-    mockParty.push(leader, companion);
-    seedRing(partyFollowPath, 8);
-
-    const runtime = createFollowRuntime();
-    runtime.state = PartyFollowState.Offset;
-    runtime.stuckCounter = 40;
-    // Goal within comfort band so Offset holds
-    const offset = companion.position.clone();
-
-    for(let i = 0; i < 20; i++){
-      stepPartyFollowState(runtime, companion, leader, offset, 0.016);
-    }
-
-    expect(runtime.state).toBe(PartyFollowState.Offset);
-    expect(runtime.stuckCounter).toBe(0);
-  });
-
-  it("does not force Teleport while ring is still cold even if leader is far", () => {
-    const leader = makeCreature(0, 0, 0);
-    const companion = makeCreature(20, 0, 0);
-    mockParty.push(leader, companion);
-
-    partyFollowPath.reset(leader.position, 0);
-    expect(partyFollowPath.count).toBeLessThanOrEqual(FOLLOW_RING_WARM_COUNT);
-
-    const runtime = createFollowRuntime();
-    runtime.state = PartyFollowState.WaitingForPath;
-    runtime.lastSampleX = companion.position.x;
-    runtime.lastSampleY = companion.position.y;
-    runtime.lastSampleZ = companion.position.z;
-
-    const step = stepPartyFollowState(
-      runtime, companion, leader, companion.position.clone(), 0.016
-    );
-
-    expect(step.teleport).toBe(false);
-    expect(runtime.state).toBe(PartyFollowState.WaitingForPath);
-  });
-});
-
-describe("SmoothFollowPath densify", () => {
-  it("inserts unit steps for long trail segments", () => {
-    const ring = new PartyFollowPath();
-    const leader = makeCreature(0, 0, 0);
-    mockParty.length = 0;
-    mockParty.push(leader, makeCreature(1, 0, 0));
-    for(let i = 0; i < 6; i++){
-      leader.position.set(i * 3, 0, 0);
-      ring.processPoint(leader, undefined);
-    }
-    // After densify, consecutive points should be ≤ ~1.0 apart along X
-    let maxSeg = 0;
-    const n = Math.min(ring.count, FOLLOW_RING_SIZE);
-    for(let i = 1; i < n; i++){
-      const a = ring.points[i - 1];
-      const b = ring.points[i];
-      maxSeg = Math.max(maxSeg, Math.hypot(b.x - a.x, b.y - a.y, b.z - a.z));
-    }
-    expect(ring.count).toBeGreaterThan(4);
-    expect(maxSeg).toBeLessThanOrEqual(1.01);
-  });
-});
-
-describe("Offset direct trail stepping", () => {
-  beforeEach(() => {
-    mockParty.length = 0;
-    partyFollowPath.reset();
-    mockGameState.PartyManager.FollowState = 0;
-  });
-
-  it("stays in Offset while distOffset is between COMFORT and REPATH", () => {
-    // Keep leader within FOLLOW_REPATH+1.5 so entry resolver does not force FindPath
-    const leader = makeCreature(10, 0, 0);
-    const companion = makeCreature(7.7, 0, 0);
-    mockParty.push(leader, companion);
-
-    seedRing(partyFollowPath, 30);
-    partyFollowPath.recalculateFollowPoints();
-
-    (companion as { area: object }).area = {
-      path: {
-        traverseToPoint: (_o: unknown, _from: Vector3, to: Vector3) => ({
-          points: [{ vector: to.clone() }],
-          fixWalkEdges: () => {},
-          setColor: () => {},
-          realtime: true,
-          timer: 20,
-          pop: () => {},
-        }),
-      },
-      getNearestWalkablePoint: (p: Vector3) => p.clone(),
-      isPointWalkable: () => true,
-    };
-
-    // Mid-band offset: dist ≈ 2.3 (between COMFORT 2.0 and REPATH 3.5)
-    const offset = new Vector3(companion.position.x - 2.3, -0.7, 0);
-
-    const runtime = createFollowRuntime();
-    runtime.state = PartyFollowState.Offset;
-    runtime.lastSampleX = companion.position.x;
-    runtime.lastSampleY = companion.position.y;
-    runtime.lastSampleZ = companion.position.z;
-    runtime.pathPointX = companion.position.x - 2.0;
-    runtime.pathPointY = 0;
-    runtime.pathPointZ = 0;
-
-    const states: PartyFollowState[] = [];
-    for(let i = 0; i < 8; i++){
-      leader.position.x += 0.15;
-      partyFollowPath.processPoint(leader, undefined);
-      partyFollowPath.recalculateFollowPoints();
-      offset.x = companion.position.x - 2.3;
-      offset.y = -0.7;
-      stepPartyFollowState(runtime, companion, leader, offset, 0.05);
-      states.push(runtime.state);
-    }
-
-    expect(states.every((s) => s === PartyFollowState.Offset)).toBe(true);
-    expect(runtime.offsetStepped).toBe(true);
-  });
-
-  it("scales Offset direct step budget by movementSpeed", () => {
-    const runOffsetFrame = (movementSpeed: number) => {
-      mockParty.length = 0;
-      partyFollowPath.reset();
-      const leader = makeCreature(0, 0, 0);
-      const companion = makeCreature(2.5, -0.5, 0) as Creature & { movementSpeed: number };
-      companion.movementSpeed = movementSpeed;
-      mockParty.push(leader, companion);
-      seedRing(partyFollowPath, 30);
-      partyFollowPath.recalculateFollowPoints();
-
-      const runtime = createFollowRuntime();
-      runtime.state = PartyFollowState.Offset;
-      runtime.lastSampleX = companion.position.x;
-      runtime.lastSampleY = companion.position.y;
-      runtime.lastSampleZ = companion.position.z;
-      runtime.pathPointX = companion.position.x;
-      runtime.pathPointY = companion.position.y;
-      runtime.pathPointZ = companion.position.z;
-
-      const offset = new Vector3(1.5, -0.7, 0);
-      stepPartyFollowState(runtime, companion, leader, offset, 0.1);
-      return Math.hypot(companion.position.x - 2.5, companion.position.y + 0.5);
-    };
-
-    const normal = runOffsetFrame(1.0);
-    const hasted = runOffsetFrame(1.5);
-
-    expect(hasted).toBeGreaterThan(normal * 1.35);
-  });
-
-  it("leaves Offset for MovingToPath when distOffset ≥ REPATH", () => {
-    const leader = makeCreature(0, 0, 0);
-    const companion = makeCreature(0, 0, 0);
-    mockParty.push(leader, companion);
-    seedRing(partyFollowPath, 10);
-
-    const runtime = createFollowRuntime();
-    runtime.state = PartyFollowState.Offset;
-    const farOffset = new Vector3(5, 0, 0); // dist 5 ≥ 3.5
-
-    stepPartyFollowState(runtime, companion, leader, farOffset, 0.016);
-    expect(runtime.state).not.toBe(PartyFollowState.Offset);
-  });
-
-  it("does not keep offsetStepped on sub-epsilon micro-chases (stops run anim)", () => {
-    const leader = makeCreature(0, 0, 0);
-    const companion = makeCreature(1.5, -0.7, 0);
-    mockParty.push(leader, companion);
-    seedRing(partyFollowPath, 30);
-    partyFollowPath.recalculateFollowPoints();
-
-    const setAnim = jest.fn();
-    const clearAnim = jest.fn();
-    (companion as unknown as { setAnimationState: typeof setAnim }).setAnimationState = setAnim;
-    (companion as unknown as { clearLocomotionAnimation: typeof clearAnim }).clearLocomotionAnimation = clearAnim;
-
-    const runtime = createFollowRuntime();
-    runtime.state = PartyFollowState.Offset;
-    runtime.lastSampleX = companion.position.x;
-    runtime.lastSampleY = companion.position.y;
-    runtime.lastSampleZ = companion.position.z;
-    runtime.pathPointX = companion.position.x;
-    runtime.pathPointY = companion.position.y;
-    runtime.pathPointZ = companion.position.z;
-
-    // Offset goal almost under feet — any residual lateral is sub-epsilon
-    const offset = companion.position.clone();
-    stepPartyFollowState(runtime, companion, leader, offset, 0.1);
-
-    expect(runtime.state).toBe(PartyFollowState.Offset);
-    expect(runtime.offsetStepped).toBe(false);
-    expect(setAnim).not.toHaveBeenCalledWith(ModuleCreatureAnimState.RUNNING);
-  });
-});
-
-describe("Moving direct follow rate scaling", () => {
-  it("scales Moving* direct step budget by movementSpeed", () => {
-    const runMove = (movementSpeed: number) => {
-      const companion = makeCreature(0, 0, 0) as Creature & { movementSpeed: number };
-      companion.movementSpeed = movementSpeed;
-      (companion as { getWalkSpeed: () => number }).getWalkSpeed = () => 2.0;
-      driveTowardOffset(companion, new Vector3(10, 0, 0), 1.0, false);
-      return companion.position.x;
-    };
-
-    const normal = runMove(1.0);
-    const hasted = runMove(1.5);
-
-    expect(normal).toBeCloseTo(2.4, 5);
-    expect(hasted).toBeCloseTo(3.6, 5);
-  });
-});
-
-describe("Offset stale field17 LOS (Carth stuck walk)", () => {
-  beforeEach(() => {
-    mockParty.length = 0;
-    partyFollowPath.reset();
-    mockGameState.PartyManager.FollowState = 0;
-    mockTestDirectLine.mockReset();
-    mockTestDirectLine.mockReturnValue({
-      ok: true,
-      code: 1,
-      clearPoint: new Vector3(),
-      clearT: 1,
-    });
-    mockIsPthThinLineClear.mockReset();
-    mockIsPthThinLineClear.mockReturnValue(true);
-  });
-
-  it("refreshes lastSample to feet when stale sample LOS fails but feet LOS ok", () => {
-    const leader = makeCreature(10, 0, 0);
-    const companion = makeCreature(8.5, 0, 0);
-    mockParty.push(leader, companion);
-    seedRing(partyFollowPath, 20);
-    partyFollowPath.recalculateFollowPoints();
-
-    mockIsPthThinLineClear.mockImplementation((
-      _area: unknown,
-      from: Vector3
-    ) => {
-      return Math.hypot(from.x - companion.position.x, from.y - companion.position.y) < 0.6;
-    });
-
-    (companion as { area: object }).area = {
-      path: {
-        traverseToPoint: (_o: unknown, _from: Vector3, to: Vector3) => ({
-          points: [{ vector: to.clone() }],
-          fixWalkEdges: () => {},
-          setColor: () => {},
-          realtime: true,
-          timer: 20,
-          pop: () => {},
-        }),
-      },
-      getNearestWalkablePoint: (p: Vector3) => p.clone(),
-      isPointWalkable: () => true,
-    };
-
-    const runtime = createFollowRuntime();
-    runtime.state = PartyFollowState.Offset;
-    runtime.lastSampleX = -5;
-    runtime.lastSampleY = 0;
-    runtime.lastSampleZ = 0;
-    runtime.pathPointX = companion.position.x;
-    runtime.pathPointY = companion.position.y;
-    runtime.pathPointZ = companion.position.z;
-
-    const offset = companion.position.clone();
-    offset.x -= 1.5;
-
-    stepPartyFollowState(runtime, companion, leader, offset, 0.05);
-
-    // Should not thrash to MovingToPath when feet LOS is clear
-    expect(runtime.state).toBe(PartyFollowState.Offset);
-    // Stale sample must be discarded (updated to feet then lateral)
-    expect(runtime.lastSampleX).not.toBe(-5);
-    expect(runtime.lastSampleX).toBeGreaterThan(0);
-    expect(mockIsPthThinLineClear.mock.calls.length).toBeGreaterThanOrEqual(2);
-  });
-
-  it("parks in Offset when LOS blocked but already within FOLLOW_COMFORT (no Moving thrash)", () => {
-    const leader = makeCreature(0, 0, 0);
-    const companion = makeCreature(1.5, 0, 0);
-    mockParty.push(leader, companion);
-    seedRing(partyFollowPath, 20);
-    partyFollowPath.recalculateFollowPoints();
-
-    // Always blocked — like live Kreia→offset
-    mockIsPthThinLineClear.mockReturnValue(false);
-
-    (companion as { area: object }).area = {
-      path: {
-        traverseToPoint: () => ({
-          points: [{ vector: companion.position.clone() }],
-          fixWalkEdges: () => {},
-          setColor: () => {},
-        }),
-      },
-      getNearestWalkablePoint: (p: Vector3) => p.clone(),
-      isPointWalkable: () => true,
-    };
-
-    const clearAnim = jest.fn();
-    (companion as unknown as { clearLocomotionAnimation: typeof clearAnim }).clearLocomotionAnimation = clearAnim;
-    (companion as { setAnimationState: (s: number) => void }).setAnimationState = jest.fn();
-
-    const runtime = createFollowRuntime();
-    runtime.state = PartyFollowState.Offset;
-    runtime.lastSampleX = companion.position.x;
-    runtime.lastSampleY = companion.position.y;
-    runtime.lastSampleZ = companion.position.z;
-    runtime.pathPointX = companion.position.x;
-    runtime.pathPointY = companion.position.y;
-    runtime.pathPointZ = companion.position.z;
-
-    // Within comfort (~1.5)
-    const offset = new Vector3(0, 0, 0);
-    const first = stepPartyFollowState(runtime, companion, leader, offset, 0.05);
-    expect(runtime.state).toBe(PartyFollowState.Offset);
-    expect(first.continueInner).toBe(false);
-    expect(clearAnim).toHaveBeenCalled();
-
-    // Same-frame Moving re-enter must not bounce back into a thrash loop
-    runtime.state = PartyFollowState.MovingToPath;
-    const second = stepPartyFollowState(runtime, companion, leader, offset, 0.05);
-    expect(runtime.state).toBe(PartyFollowState.Offset);
-    // Inner continue into Offset is ok; Offset then parks without returning to Moving
-    if(second.continueInner){
-      const third = stepPartyFollowState(runtime, companion, leader, offset, 0.05);
-      expect(runtime.state).toBe(PartyFollowState.Offset);
-      expect(third.continueInner).toBe(false);
-    }
-  });
-});
-
-describe("WaitDest ring-index logic (G4)", () => {
-  beforeEach(() => {
-    mockParty.length = 0;
-    partyFollowPath.reset();
-    mockGameState.PartyManager.FollowState = 0;
-  });
-
-  it("leaves OffsetWaitDest same frame when cursor already at goal", () => {
-    const leader = makeCreature(0, 0, 0);
-    const companion = makeCreature(1, 0, 0);
-    mockParty.push(leader, companion);
-    seedRing(partyFollowPath, 20);
-
-    partyFollowPath.memberCursor[1] = 5;
-    partyFollowPath.memberGoalIndex[1] = 5;
-    // writeHead past goal so walk finds goalIdx before writeHead
-    expect(partyFollowPath.writeHead).toBeGreaterThan(5);
-
-    const runtime = createFollowRuntime();
-    runtime.state = PartyFollowState.OffsetWaitDest;
-    const p = partyFollowPath.points[5];
-    // pathPoint farther than goal → leave WaitDest
-    runtime.pathPointX = p.x + 10;
-    runtime.pathPointY = p.y;
-    runtime.pathPointZ = p.z;
-    runtime.goalX = p.x;
-    runtime.goalY = p.y;
-    runtime.goalZ = p.z;
-
-    stepPartyFollowState(
-      runtime, companion, leader, companion.position.clone(), 0.016
-    );
-    expect(runtime.state).toBe(PartyFollowState.Offset);
-  });
-
-  it("stays in WaitDest while goal is still ahead of writeHead walk", () => {
-    const leader = makeCreature(0, 0, 0);
-    const companion = makeCreature(1, 0, 0);
-    mockParty.push(leader, companion);
-    seedRing(partyFollowPath, 12);
-
-    partyFollowPath.memberCursor[1] = 2;
-    partyFollowPath.memberGoalIndex[1] = 90; // beyond current writeHead
-
-    const runtime = createFollowRuntime();
-    runtime.state = PartyFollowState.OffsetWaitDest;
-    runtime.pathPointX = companion.position.x;
-    runtime.pathPointY = companion.position.y;
-    runtime.pathPointZ = companion.position.z;
-
-    stepPartyFollowState(
-      runtime, companion, leader, companion.position.clone(), 0.016
-    );
-    expect(runtime.state).toBe(PartyFollowState.OffsetWaitDest);
-  });
-});
-
-describe("follow step gait threshold", () => {
-  it("is a speed, so a walk at a high frame rate still counts as a step", () => {
-    // At 30 fps it matches the old fixed distance.
-    expect(followStepAnimMin(1 / 30)).toBeCloseTo(FOLLOW_STEP_ANIM_EPS, 6);
-    // A walk (about 1.75 units a second) at 165 fps steps about 0.01 a frame:
-    // under the old distance, so the follower slid in its idle pose.
-    const walkStep = 1.75 / 165;
-    expect(walkStep).toBeLessThan(FOLLOW_STEP_ANIM_EPS);
-    expect(walkStep).toBeGreaterThanOrEqual(followStepAnimMin(1 / 165));
-    // Creeping slower than the threshold still holds the pause.
-    expect(0.3 / 165).toBeLessThan(followStepAnimMin(1 / 165));
-    // No time step falls back to the distance.
-    expect(followStepAnimMin(0)).toBe(FOLLOW_STEP_ANIM_EPS);
+    expect(partyFollowPath.getSlotFollowDistance(1)).toBe(19);
   });
 });

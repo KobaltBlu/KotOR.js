@@ -39,7 +39,6 @@ import {
   tryWakePausedCreatureLoco,
 } from "@engine/pathfinding/creatureLoco";
 import {
-  computeFollowStepBudget,
   getEffectiveFollowRate,
 } from "@engine/pathfinding/partyFollowStateMachine";
 import { CombatFeatType } from "@core/enums/combat/CombatFeatType";
@@ -157,7 +156,7 @@ describe("tryWakePausedCreatureLoco", () => {
   });
 });
 
-describe("getEffectiveFollowRate / computeFollowStepBudget", () => {
+describe("getEffectiveFollowRate", () => {
   beforeEach(() => {
     mockGameState.PartyManager.party = [];
   });
@@ -182,17 +181,5 @@ describe("getEffectiveFollowRate / computeFollowStepBudget", () => {
       getHasFeat: (feat: number) => feat === CombatFeatType.STEALTH_RUN,
     });
     expect(getEffectiveFollowRate(creature, true)).toBeCloseTo(5.4);
-  });
-
-  it("budget uses follow bands and updates walkSpeedFactor", () => {
-    const creature = makeCreature({ walkSpeedFactor: 0.5 });
-    const budget = computeFollowStepBudget(creature, true, 20, 20, 0.1);
-    expect(budget).toBeGreaterThan(0);
-    expect(creature.walkSpeedFactor).toBeGreaterThan(0.5);
-    const near = makeCreature({ walkSpeedFactor: 1 });
-    const far = makeCreature({ walkSpeedFactor: 1 });
-    const nearBudget = computeFollowStepBudget(near, true, 0.5, 0.5, 0.1);
-    const farBudget = computeFollowStepBudget(far, true, 20, 20, 0.1);
-    expect(farBudget).toBeGreaterThan(nearBudget);
   });
 });

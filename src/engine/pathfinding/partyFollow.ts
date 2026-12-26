@@ -1,232 +1,99 @@
+import { Vector3 } from "@math";
+
 /**
- * Party follow state helpers — follow-leader creature loco.
- *
- * uses an 11-state SM on party-member follow data + a ring buffer of
- * leader path points. KotOR.js ports those states and drives them from
- * ActionFollowLeader; ForceFollow uses Offset / MovingToOffset / Teleport only.
+ * What the party follow code remembers about each party slot, shared by the
+ * leader's trail, the follow state machine and the push.
  *
  * @file partyFollow.ts
  */
 
-export {
-  getFollowRateScale,
-} from "@engine/pathfinding/locomotion";
-
-/** Idle / comfort when within this of the follow offset (world units). */
-export const FOLLOW_COMFORT = 2.0;
-/** Begin / continue approach when farther than this from offset. */
-export const FOLLOW_REPATH = 3.5;
-/** : dist >= 4 to offset goal uses run. */
-export const FOLLOW_RUN_DIST = 4.0;
-/** Drop run only below this after having been running (hysteresis). */
-export const FOLLOW_RUN_DROP = 3.0;
-/** : dist 15; beyond this we teleport forward. */
-export const FOLLOW_TELEPORT_DIST = 15.0;
-/** Seconds of failed/short hops while Moving → teleport. */
-export const FOLLOW_STUCK_SEC = 2.5;
-/** Abort → Reset after 50 inner iterations. */
+/** Passes of the state machine without progress before a follower starts over. */
 export const FOLLOW_STUCK_ITERATIONS = 50;
-/**
- * WaitingForPath — hold until follow ring count > 4.
- */
+/** The trail needs more points than this before anyone sets off along it. */
 export const FOLLOW_RING_WARM_COUNT = 4;
-/**
- * safety gate: chase only when not in-safety OR
- * leader distance² ≥ 49 (dist ≥ 7).
- */
-export const FOLLOW_SAFETY_DIST_SQ = 49.0;
+/** After a leader change a follower waits until the leader is this far away (squared). */
+export const FOLLOW_HOLD_DIST_SQ = 49.0;
+/** Share of the frame's distance spent on getting onto the trail or its side spot. */
+export const FOLLOW_JOIN_RATE = 0.7;
+/** How long a follower walks in the leader's tracks before it spreads to its side (seconds). */
+export const FOLLOW_SPREAD_DELAY = 3.0;
+/** How far ahead the side line has to be free before a follower spreads (world units). */
+export const FOLLOW_SPREAD_CLEAR = 5.0;
+/** A follower covers this share of the way to its spot each frame. */
+export const FOLLOW_CATCH_UP = 0.5;
+/** Slower than this share of its run speed a follower walks. */
+export const FOLLOW_WALK_SHARE = 0.6;
 
-/**
- * party-member follow SM states from
- * follow-leader creature loco.
- */
+/** What a follower is doing. */
 export enum PartyFollowState {
+  /** Start over from where the follower stands. */
   Reset = -1,
+  /** Needs an ordinary walk to get back to the trail. */
   FindPath = 0,
+  /** Walking beside the trail, in formation. */
   Offset = 1,
-  /** Alias — parked near goal (ForceFollow / comfort). */
-  Idle = 1,
+  /** Heading for its point on the trail. */
   MovingToPath = 2,
+  /** Walking in the leader's tracks. */
   FollowingPath = 3,
+  /** Spreading from the trail to its side spot. */
   MovingToOffset = 4,
+  /** Waiting for a trail to follow. */
   WaitingForPath = 5,
+  /** Waiting for the leader to move on, then on beside the trail. */
   OffsetWaitDest = 6,
+  /** Waiting for the leader to move on, then on along the trail. */
   PathWaitDest = 7,
-  ToOffsetWaitDest = 8,
-  ToPathWaitDest = 9,
+  /** Something stands in the way: take the next free trail point. */
   Teleport = 10,
 }
 
-export type PartyFollowRuntime = {
+export type PartyFollowMember = {
   state: PartyFollowState;
-  /** Seconds of failed progress while approaching (JS stuck timer). */
-  stuckTimer: number;
-  /** Inner SM iterations; Reset after FOLLOW_STUCK_ITERATIONS. */
+  /** Where the member is on the trail, and the trail point it is heading for. */
+  cursor: Vector3;
+  cursorIndex: number;
+  /** Where on the trail it should end up, and the trail point after it. */
+  goal: Vector3;
+  goalIndex: number;
+  /** The spot it is walking to, a step ahead of the creature. */
+  sample: Vector3;
+  /** Take the spot from where the creature stands before the next step. */
+  resample: boolean;
+  /** Passes of the state machine since it last got anywhere. */
   stuckCounter: number;
-  /** Frames spent in a WaitDest hold before advancing. */
-  waitFrames: number;
-  /** Last sampled follower position. */
-  lastSampleX: number;
-  lastSampleY: number;
-  lastSampleZ: number;
-  /** Cached ring goal (Recalc center). */
-  goalX: number;
-  goalY: number;
-  goalZ: number;
-  /** Cached path-entry point. */
-  pathPointX: number;
-  pathPointY: number;
-  pathPointZ: number;
-  /**
-   * FollowInfo.InSafetyRange —
-   * when set, WaitingForPath holds until leader is ≥7 units away.
-   */
-  inSafetyRange: number;
-  /** Run/walk hysteresis latch for shouldFollowRun. */
-  wasRunning: boolean;
-  /** True when Offset Advanced along the trail this frame (don't parkIdle). */
-  offsetStepped: boolean;
-  /**
-   * Seconds of consecutive Offset frames with no Advance step.
-   * Used so parkIdleSoft does not thrash AnimRun run↔pause mid-transition.
-   */
-  offsetIdleTime: number;
+  /** Its own speed (world units a second), smoothed. */
+  speed: number;
+  /** Seconds spent in the leader's tracks. */
+  trailTime: number;
+  /** The way it last faced along the trail. */
+  heading: Vector3;
+  /** Set when the leader changes: stay put until the new leader is well away. */
+  hold: boolean;
+  /** Where the last step left the creature. */
+  leftAt: Vector3;
+  /** Seconds until a door or object that stays in the way is reported again. */
+  blockedTimer: number;
+  /** Id of what was last reported to be in the way. */
+  blockedBy: number | undefined;
 };
 
-export function createFollowRuntime(): PartyFollowRuntime {
+export function createFollowMember(): PartyFollowMember {
   return {
-    state: PartyFollowState.WaitingForPath,
-    stuckTimer: 0,
+    state: PartyFollowState.Reset,
+    cursor: new Vector3(),
+    cursorIndex: 0,
+    goal: new Vector3(),
+    goalIndex: 0,
+    sample: new Vector3(),
+    resample: true,
     stuckCounter: 0,
-    waitFrames: 0,
-    lastSampleX: 0,
-    lastSampleY: 0,
-    lastSampleZ: 0,
-    goalX: 0,
-    goalY: 0,
-    goalZ: 0,
-    pathPointX: 0,
-    pathPointY: 0,
-    pathPointZ: 0,
-    inSafetyRange: 0,
-    wasRunning: false,
-    offsetStepped: false,
-    offsetIdleTime: 0,
+    speed: 0,
+    trailTime: 0,
+    heading: new Vector3(),
+    hold: false,
+    leftAt: new Vector3(),
+    blockedTimer: 0,
+    blockedBy: undefined,
   };
-}
-
-/**
- * Distance-based run flag with hysteresis (enter ≥4, leave <3).
- */
-export function shouldFollowRun(
-  distToLeader: number,
-  distToOffset: number,
-  wasRunning: boolean = false
-): boolean {
-  const enter = distToLeader >= FOLLOW_RUN_DIST || distToOffset >= FOLLOW_RUN_DIST;
-  if(enter) return true;
-  if(wasRunning){
-    return distToLeader >= FOLLOW_RUN_DROP || distToOffset >= FOLLOW_RUN_DROP;
-  }
-  return false;
-}
-
-export function isFollowMovingState(state: PartyFollowState): boolean {
-  return (
-    state === PartyFollowState.MovingToPath ||
-    state === PartyFollowState.FollowingPath ||
-    state === PartyFollowState.MovingToOffset ||
-    state === PartyFollowState.FindPath
-  );
-}
-
-export function isFollowWaitState(state: PartyFollowState): boolean {
-  return (
-    state === PartyFollowState.WaitingForPath ||
-    state === PartyFollowState.OffsetWaitDest ||
-    state === PartyFollowState.PathWaitDest ||
-    state === PartyFollowState.ToOffsetWaitDest ||
-    state === PartyFollowState.ToPathWaitDest
-  );
-}
-
-/**
- * High-level entry: far/stuck → Teleport; else keep or enter approach states.
- * Detailed transitions happen inside stepPartyFollowState.
- *
- * Teleport (10) is ring soft-catch-up (TeleportForward → MovingToPath),
- * not JumpToPoint. Do not force Teleport while the follow ring is still cold
- * Jump fallback would target feet (cold GetFollowPosition) and spam.
- */
-export function resolveFollowEntryState(
-  distToLeader: number,
-  distToOffset: number,
-  current: PartyFollowState,
-  stuckTimer: number,
-  ringCount: number = 99
-): PartyFollowState {
-  if(stuckTimer >= FOLLOW_STUCK_SEC){
-    return PartyFollowState.Teleport;
-  }
-
-  if(distToLeader >= FOLLOW_TELEPORT_DIST){
-    // Need a warm ring for TeleportForward; otherwise hold/wait
-    if(ringCount > FOLLOW_RING_WARM_COUNT){
-      return PartyFollowState.Teleport;
-    }
-    if(isFollowWaitState(current) || current === PartyFollowState.Reset){
-      return current === PartyFollowState.Reset
-        ? PartyFollowState.WaitingForPath
-        : current;
-    }
-    return PartyFollowState.WaitingForPath;
-  }
-
-  if(current === PartyFollowState.Reset){
-    return PartyFollowState.WaitingForPath;
-  }
-
-  if(isFollowMovingState(current) || isFollowWaitState(current) || current === PartyFollowState.Teleport){
-    return current;
-  }
-
-  // Offset / Idle: leave comfort only past repath
-  if(distToOffset <= FOLLOW_COMFORT){
-    return PartyFollowState.Offset;
-  }
-  if(distToOffset >= FOLLOW_REPATH || distToLeader >= FOLLOW_REPATH + 1.5){
-    return PartyFollowState.FindPath;
-  }
-  return PartyFollowState.Offset;
-}
-
-/**
- * Legacy 3-state resolver used by ForceFollow (Offset / MovingToOffset / Teleport).
- */
-export function resolveFollowState(
-  distToLeader: number,
-  distToOffset: number,
-  current: PartyFollowState,
-  stuckTimer: number
-): PartyFollowState {
-  if(distToLeader >= FOLLOW_TELEPORT_DIST || stuckTimer >= FOLLOW_STUCK_SEC){
-    return PartyFollowState.Teleport;
-  }
-
-  const moving =
-    current === PartyFollowState.MovingToOffset ||
-    current === PartyFollowState.MovingToPath ||
-    current === PartyFollowState.FollowingPath;
-
-  if(moving){
-    if(distToOffset <= FOLLOW_COMFORT){
-      return PartyFollowState.Offset;
-    }
-    return PartyFollowState.MovingToOffset;
-  }
-
-  if(distToOffset >= FOLLOW_REPATH || distToLeader >= FOLLOW_REPATH + 1.5){
-    return PartyFollowState.MovingToOffset;
-  }
-  return PartyFollowState.Offset;
 }

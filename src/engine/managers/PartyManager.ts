@@ -28,8 +28,11 @@ import { type SWPortrait } from "@engine/rules/SWPortrait";
 import { resolveCharGenAppearanceHead } from "@engine/rules/chargenAppearance";
 import { GameObjectConstant } from "@core/enums/module/GameObjectConstant";
 import { AILevel } from "@core/enums/module/AILevel";
+import { ActionType } from "@core/enums/actions/ActionType";
+import type { GameObject } from "@engine/module/game-object/GameObject";
 import { getPathPersonalSpace } from "@engine/combat/attackRange";
 import { partyFollowPath } from "@engine/pathfinding/PartyFollowPath";
+import { PartyFollowState } from "@engine/pathfinding/partyFollow";
 import { findOpenWalkLocation } from "@engine/pathfinding/openWalkLocation";
 import { hasWalkLineClear } from "@engine/pathfinding/walkLineClear";
 import { computeJoinPosition } from "@engine/managers/partyJoinPlacement";
@@ -1235,12 +1238,54 @@ export class PartyManager {
       return PartyManager.party[0];
     }
 
-    const pm = PartyManager.party.splice(index, 1)[0];
-    PartyManager.party.unshift(pm);
+    // The party turns like a wheel: whoever led goes to the back.
+    const pm = PartyManager.party[index];
+    while(PartyManager.party[0] !== pm){
+      PartyManager.party.push(PartyManager.party.shift());
+    }
     PartyManager.ProcessEventListener('change', [pm]);
     PartyManager.UpdateLeader();
-    PartyManager.resetFollowPath(pm);
+    PartyManager.#OnLeaderChanged();
     return pm;
+  }
+
+  /** The new leader takes orders again, and the others let it get away before they follow. */
+  static #OnLeaderChanged(){
+    partyFollowPath.leaderChanged();
+    GameState.NWScript?.Run?.('k_hen_leadchng', PartyManager.party[0]);
+  }
+
+  /**
+   * Members other than the leader have a standing order to follow it. It is
+   * given when they join and when the party arrives in an area.
+   */
+  static QueueFollowLeader(creature: Creature | undefined){
+    const index = creature ? PartyManager.party.indexOf(creature) : -1;
+    if(index < 1) return;
+    partyFollowPath.resetMember(index);
+    if(creature.actionQueue.some((action) => action.type === ActionType.ActionFollowLeader)) return;
+    creature.actionQueue.add(new GameState.ActionFactory.ActionFollowLeader());
+  }
+
+  /** A follower that lost its way waits for the trail to pass by again. */
+  static WaitForPath(creature: Creature){
+    PartyManager.#setFollowState(creature, PartyFollowState.WaitingForPath);
+  }
+
+  /** A follower that was pushed off its spot has to find its way back. */
+  static FindFollowPath(creature: Creature){
+    PartyManager.#setFollowState(creature, PartyFollowState.FindPath);
+  }
+
+  static #setFollowState(creature: Creature, state: PartyFollowState){
+    const member = partyFollowPath.member(PartyManager.party.indexOf(creature));
+    if(member) member.state = state;
+  }
+
+  /** A follower whose orders were cleared starts over once it follows again. */
+  static OnActionsCleared(object: GameObject){
+    const index = PartyManager.party.indexOf(object as Creature);
+    if(index >= 1) partyFollowPath.resetMember(index);
   }
 
   static async AddNPCById(npcId = 0){
@@ -1303,6 +1348,7 @@ export class PartyManager {
     creature.setFacing(leader.rotation.z, true);
     creature.clearAllActions(true);
     creature.setComputedPath?.(undefined);
+    PartyManager.QueueFollowLeader(creature);
     creature.getCurrentRoom();
   }
 
@@ -1872,6 +1918,7 @@ export class PartyManager {
     if(PartyManager.party.indexOf(creature) == -1){
       PartyManager.party.push(creature);
     }
+    PartyManager.QueueFollowLeader(creature);
     // Keep PT_MEMBERS / CurrentMembers in sync with live party
     if(!PartyManager.GetCurrentMemberByNPCId(slot)){
       PartyManager.CurrentMembers.push({
@@ -2043,7 +2090,7 @@ export class PartyManager {
   static ShiftLeader(){
     PartyManager.party.push( PartyManager.party.shift() );
     PartyManager.UpdateLeader();
-    PartyManager.resetFollowPath(PartyManager.party[0]);
+    PartyManager.#OnLeaderChanged();
   }
 
   /**
@@ -2422,7 +2469,7 @@ export class PartyManager {
    * −9999 cycles to next unlocked pattern.
    */
   static formation: number = 0;
-  /** when set, SetFormation swaps slot1/slot2 offsets. */
+  /** Mirrors the formation left to right. */
   static formationInvert: boolean = false;
 
   /**
@@ -2432,12 +2479,9 @@ export class PartyManager {
   static getFormationOffsets(): ReadonlyArray<Readonly<{ x: number; y: number }>> {
     const pattern = PartyManager.formation;
     const idx = (pattern >= 0 && pattern < 3) ? pattern : 0;
-    let c0 = PartyManager.FORMATION_PATTERN_COMPANIONS[idx][0];
-    let c1 = PartyManager.FORMATION_PATTERN_COMPANIONS[idx][1];
+    const [c0, c1] = PartyManager.FORMATION_PATTERN_COMPANIONS[idx];
     if(PartyManager.formationInvert){
-      const tmp = c0;
-      c0 = c1;
-      c1 = tmp;
+      return [ { x: 0, y: 0 }, { x: -c0.x, y: c0.y }, { x: -c1.x, y: c1.y } ];
     }
     return [ { x: 0, y: 0 }, c0, c1 ];
   }
@@ -2468,7 +2512,7 @@ export class PartyManager {
   }
 
   /**
-   * InvertFormation — toggle companion offset swap.
+   * Mirror the formation, or put it back.
    */
   static invertFormation(on?: boolean): void {
     if(typeof on === 'boolean'){
@@ -2558,16 +2602,20 @@ export class PartyManager {
    */
   static processLeaderFollowPoint(leader: Creature){
     if(!leader || PartyManager.party[0] !== leader) return;
-    if(GameState.SOLOMODE) return;
     partyFollowPath.processPoint(leader, leader.area);
   }
 
+  /** Once a frame, before anyone moves: who has to catch up with the leader. */
+  static updateFollow(delta: number){
+    partyFollowPath.update(PartyManager.party[0], delta);
+  }
+
   /**
-   * Reset follow ring (area transition / party rearrange).
+   * Start the leader's trail over (new area, or the leader was moved).
    */
   static resetFollowPath(leader?: Creature){
     if(leader){
-      partyFollowPath.reset(leader.position, leader.rotation?.z ?? 0);
+      partyFollowPath.reset(leader.position, leader.rotation?.z ?? 0, leader.area ?? GameState.module?.area, leader);
     }else{
       partyFollowPath.reset();
     }
@@ -2637,15 +2685,6 @@ export class PartyManager {
     this.#tmpFollowPosition.copy(leader.position).sub(this.#tmpFollowPositionTarget);
 
     return snapWalkable(this.#tmpFollowPosition);
-  }
-
-  /**
-   * TeleportForward — advance along the follow ring to a safe offset.
-   */
-  static teleportFollowForward(creature: Creature, out: Vector3): boolean {
-    const idx = PartyManager.party.indexOf(creature);
-    if(idx < 1) return false;
-    return partyFollowPath.teleportForward(idx, creature.area, out);
   }
 
   /** npc.2da PercentXP for a party slot (undefined when the row has none). */
