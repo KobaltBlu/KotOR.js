@@ -42,7 +42,7 @@ export class EffectRegenerate extends GameEffect {
     const target = this.object;
     if(!target || target.getHP() <= 0) return false;
     if(this.getInt(4) === 54) return isCreature(target) && target.getFP() < target.getMaxFP();
-    return target.getHP() < target.getMaxHP();
+    return (isCreature(target) ? target.getOwnHP() : target.getHP()) < target.getMaxHP();
   }
 
   update(delta = 0){

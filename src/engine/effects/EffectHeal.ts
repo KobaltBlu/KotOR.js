@@ -33,7 +33,7 @@ export class EffectHeal extends GameEffect {
     // The fallen are past healing.
     const target = this.object;
     if(!isCreature(target) || target.getHP() <= 0) return;
-    const healed = Math.min(this.getAmount(), target.getMaxHP() - target.getHP());
+    const healed = Math.min(this.getAmount(), target.getMaxHP() - target.getOwnHP());
     target.addHP(healed);
     if(this.getInt(2) !== 1) sendFeedbackToBoth(target, this.creator, FEEDBACK_HEALED, [target, healed]);
   }

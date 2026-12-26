@@ -90,7 +90,8 @@ export class CreatureStatsService {
     if(!row) return;
     const rate = (percent: number, maximum: number) => Math.max(MIN_REGEN_RATE, percent * 0.01 * maximum);
     const maxHP = this.host.getMaxHP();
-    if(this.host.getHP() < maxHP) this.regainHP(rate(row.healthregen, maxHP) * delta);
+    if(this.host.getOwnHP() > maxHP) this.setHP(maxHP);
+    else if(this.host.getOwnHP() < maxHP) this.regainHP(rate(row.healthregen, maxHP) * delta);
     const maxFP = this.host.getMaxFP();
     if(maxFP > 0) this.regainFP(rate(row.forceregen, maxFP + (this.host.temporaryForce || 0)) * delta);
   }
@@ -103,7 +104,7 @@ export class CreatureStatsService {
     const value = (name: string) => values.get(name) ?? 0;
     const countEffects = (type: GameEffectType) => this.host.effects.filter((e) => e?.type === type);
 
-    if(this.host.getHP() < this.host.getMaxHP() && !GameState.PartyManager.DisableHealthRegen){
+    if(this.host.getOwnHP() !== this.host.getMaxHP() && !GameState.PartyManager.DisableHealthRegen){
       let amount = value(inCombat ? 'incombathpbase' : 'outofcombathpbase');
       amount += getAbilityModifier(this.host.getCON()) * value('conmodbonus');
       if(this.host.getHasFeat(FEAT_REGENERATE_VITALITY)) amount += 0.5;
@@ -137,7 +138,7 @@ export class CreatureStatsService {
     this.host.hpRegenRemainder += amount;
     const whole = Math.floor(this.host.hpRegenRemainder);
     this.host.hpRegenRemainder -= whole;
-    if(whole) this.setHP(Math.max(1, Math.min(this.host.getHP() + whole, this.host.getMaxHP())));
+    if(whole) this.setHP(Math.max(1, Math.min(this.host.getOwnHP() + whole, this.host.getMaxHP())));
   }
 
   /** Temporary Force points stay apart: only the character's own come back. */
@@ -175,37 +176,53 @@ export class CreatureStatsService {
    * Current hit points are kept relative to the base vitality: what the
    * creature has is the stored value plus everything level, Constitution and
    * feats add on top of the base (max - base). A change to the maximum moves
-   * current vitality by the same amount. Same for every subrace.
+   * current vitality by the same amount. Same for every subrace. What effects
+   * lend (temporaryHitPoints) is not part of it.
    */
   setHP(nAmount = 0){
     this.host.currentHitPoints = nAmount - (this.getMaxHP() - (this.host.hitPoints | 0));
   }
 
+  /** Heals the creature's own vitality; what effects lend stays apart. */
   addHP(nAmount = 0, ignoreMaxHitPoints = false){
-    if(ignoreMaxHitPoints){
-      this.host.currentHitPoints += nAmount;
-    }else{
-      let currentHP = this.host.getHP();
-      if(currentHP < this.host.getMaxHP()){
-        if(currentHP + nAmount > this.host.getMaxHP()){
-          this.host.currentHitPoints += nAmount + (this.host.getMaxHP() - (currentHP + nAmount));
-        }else{
-          this.host.currentHitPoints += nAmount;
-        }
-      }
-    }
-
-    if(this.host.min1HP && this.host.getHP() < 1)
-      this.host.setHP(1);
+    const room = this.getMaxHP() - this.getOwnHP();
+    if(ignoreMaxHitPoints) this.host.currentHitPoints += nAmount;
+    else if(room > 0) this.host.currentHitPoints += Math.min(nAmount, room);
+    this.keepMinimumHP();
   }
 
+  /** Lent vitality goes first, one effect after the other; an effect that is used up ends. */
   subtractHP(nAmount = 0){
-    this.host.currentHitPoints -= nAmount;
-    if(this.host.min1HP && this.host.getHP() < 1)
-      this.host.setHP(1);
+    let remaining = nAmount;
+    if(remaining > 0 && this.host.temporaryHitPoints > 0){
+      let left = 0;
+      for(const effect of this.host.effects.slice()){
+        if(effect?.type !== GameEffectType.EffectTemporaryHitPoints) continue;
+        const lent = effect.getInt(0) | 0;
+        if(remaining < lent){
+          effect.setInt(0, lent - remaining);
+          left += lent - remaining;
+          remaining = 0;
+        }else{
+          remaining -= lent;
+          this.host.removeEffect(effect);
+        }
+      }
+      this.host.temporaryHitPoints = left;
+    }
+    this.host.currentHitPoints -= remaining;
+    this.keepMinimumHP();
+  }
+
+  private keepMinimumHP(){
+    if(this.host.min1HP && this.getOwnHP() < 1) this.setHP(1);
   }
 
   getHP(){
+    return this.getOwnHP() + (this.host.temporaryHitPoints | 0);
+  }
+
+  getOwnHP(){
     return this.getMaxHP() + (this.host.currentHitPoints | 0) - (this.host.hitPoints | 0);
   }
 
@@ -298,8 +315,8 @@ export class CreatureStatsService {
     return Math.max(level, max);
   }
 
+  /** Sets the creature's own Force points; what effects lend stays apart. */
   setFP(nAmount = 0){
-    this.host.temporaryForce = 0;
     this.host.currentForce = Math.max(0, nAmount) - this.forceAboveBase();
   }
 
@@ -339,14 +356,14 @@ export class CreatureStatsService {
   subtractFP(nAmount = 0){
     if(nAmount <= 0) return;
     let remaining = nAmount;
-    if(this.host.temporaryForce > 0){
-      if(remaining <= this.host.temporaryForce){
-        this.host.temporaryForce -= remaining;
-        return;
-      }
-      remaining -= this.host.temporaryForce;
-      this.host.temporaryForce = 0;
+    const temporary = this.host.temporaryForce || 0;
+    if(remaining <= temporary){
+      this.host.temporaryForce = temporary - remaining;
+      return;
     }
+    // Spending lent Force points and then losing the effect leaves a debt, settled here.
+    remaining -= temporary;
+    this.host.temporaryForce = 0;
     this.host.currentForce -= Math.min(remaining, this.getFP());
   }
 
@@ -417,8 +434,11 @@ export class CreatureStatsService {
     // Force Body: the same share comes out of vitality once temporary
     // Force points run short.
     if(split.hp > 0){
-      this.host.subtractHP(split.hp);
-      if(this.host.getHP() < 0) this.host.setHP(0);
+      const lent = Math.min(this.host.temporaryHitPoints, split.hp);
+      this.host.temporaryHitPoints -= lent;
+      this.host.currentHitPoints -= split.hp - lent;
+      this.keepMinimumHP();
+      if(this.getOwnHP() < 0) this.setHP(0);
     }
     return true;
   }

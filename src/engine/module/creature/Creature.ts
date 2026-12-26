@@ -492,6 +492,8 @@ export class Creature extends GameObject {
   /** Active Jedi Form spell id (TSL); 0 = none. */
   currentForm: number;
   currentHitPoints: number;
+  /** Vitality from effects such as combat stims: goes first when hurt, and goes away with the effect. */
+  temporaryHitPoints = 0;
   deity: string;
   disarmable: number;
   isHologram: boolean;
@@ -3386,6 +3388,11 @@ export class Creature extends GameObject {
 
   getHP(){
     return this.statsService.getHP();
+  }
+
+  /** Vitality without what effects lend. */
+  getOwnHP(){
+    return this.statsService.getOwnHP();
   }
 
   getMaxHP(){

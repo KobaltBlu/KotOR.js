@@ -486,7 +486,7 @@ export class CreatureSerializer implements GameObjectSerializer<Creature, GFFObj
     addInt(gff.RootNode, 'Phenotype', source.phenotype);
     addByte(gff.RootNode, 'Plot', source.plot);
     addWord(gff.RootNode, 'PortraitId', source.portraitId);
-    addShort(gff.RootNode, 'PregameCurrent', source.getHP() | 0);
+    addShort(gff.RootNode, 'PregameCurrent', source.getOwnHP() | 0);
     addByte(gff.RootNode, 'Race', source.race);
     addChar(gff.RootNode, 'RefSaveThrow', source.reflexSaveThrow);
 
