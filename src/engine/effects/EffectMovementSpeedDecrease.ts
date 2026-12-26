@@ -1,5 +1,6 @@
 import { GameEffect } from "@engine/effects/GameEffect";
 import { isCreature } from "@engine/module/guards/isCreature";
+import { DecreaseImmunity, refusesDecrease } from "@engine/effects/refusal";
 import { GameEffectType } from "@core/enums/effects/GameEffectType";
 
 /**
@@ -18,13 +19,13 @@ export class EffectMovementSpeedDecrease extends GameEffect {
   onApply(){
     if(this.applied)
       return;
+    if(isCreature(this.object) && ((this.getInt(0) | 0) >= 100 || refusesDecrease(this, DecreaseImmunity.MovementSpeed))) return this.refuse();
 
     super.onApply();
 
     if(!this.object) return;
     const pct = this.getInt(0) | 0;
-    // : n >= 100 → effect deleted / ignored
-    if(pct < 1 || pct >= 100) return;
+    if(pct < 1) return;
     if(isCreature(this.object)) this.object.updateMovementSpeed();
   }
 

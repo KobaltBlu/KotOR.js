@@ -1,4 +1,5 @@
 import { GameEffect } from "@engine/effects/GameEffect";
+import { isCreature } from "@engine/module/guards/isCreature";
 import { GameEffectType } from "@core/enums/effects/GameEffectType";
 
 /**
@@ -25,6 +26,7 @@ export class EffectACIncrease extends GameEffect {
   onApply(){
     if(this.applied)
       return;
+    if(isCreature(this.object) && (this.getInt(1) || 0) < 1) return this.refuse();
       
     super.onApply();
   }

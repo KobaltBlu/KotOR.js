@@ -28,6 +28,8 @@ export class GameEffect {
   spellId: number;
   subType: number;
   skipOnLoad: boolean;
+  /** Set when the target wouldn't take the effect. */
+  refused: boolean = false;
   applied: boolean;
   /** One-shot effect: it does its work in onApply and never joins the effect list. */
   discardAfterApply: boolean = false;
@@ -126,6 +128,11 @@ export class GameEffect {
     return;
   }
 
+  /** The target shrugs this effect off: it never takes hold and isn't kept. */
+  protected refuse(): void {
+    this.refused = true;
+  }
+
   /**
    * A fresh, unapplied copy of this effect. In nwscript an effect is a value: a
    * script that builds one effect and applies it to several targets gives each
@@ -144,6 +151,7 @@ export class GameEffect {
     copy.id = 0;
     copy.object = undefined;
     copy.applied = false;
+    copy.refused = false;
     copy.durationEnded = false;
     return copy;
   }

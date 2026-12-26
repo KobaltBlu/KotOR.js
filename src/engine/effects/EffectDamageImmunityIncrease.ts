@@ -20,6 +20,7 @@ export class EffectDamageImmunityIncrease extends GameEffect {
   onApply(){
     if(this.applied)
       return;
+    if((this.getInt(1) || 0) < 0) return this.refuse();
       
     super.onApply();
   }
