@@ -4,6 +4,7 @@ import { EngineMode } from "@engine/enums/engine/EngineMode";
 import { GameEngineType } from "@core/enums/engine/GameEngineType";
 import { GameMenu, GUILabel, GUIListBox, GUIButton } from "@engine/gui";
 import type { Item } from "@engine/module/Item";
+import { notifyModuleItemLost } from "@engine/actions/itemTransfer";
 import type { GameObject } from "@engine/module/game-object/GameObject";
 import { MenuContainerMode } from "@core/enums/gui/MenuContainerMode";
 import { GUIInventoryItem } from "@engine/gui/proto-item/GUIInventoryItem";
@@ -245,6 +246,7 @@ export class MenuContainer extends GameMenu {
     }
     const count = Mouse.shiftKey ? stack : 1;
     GameState.InventoryManager.removeItem(item, count);
+    notifyModuleItemLost(item, GameState.PartyManager.getCurrentPlayer());
     const donated = item.clone();
     donated.setStackSize(count);
     // A donation that merges into a stack already in the container leaves

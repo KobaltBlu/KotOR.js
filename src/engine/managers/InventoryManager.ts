@@ -226,13 +226,13 @@ export class InventoryManager {
   /**
    * Loot a container: move every item into the party inventory once, whole
    * stack at a time, emptying `items`. Each item fires the module's
-   * OnAcquireItem with `from` as the object it came from (e.g. the rakghoul
-   * serum journal update on the dead Sith in the Taris Undercity).
+   * OnAcquireItem (e.g. the rakghoul serum journal update on the dead Sith in
+   * the Taris Undercity).
    */
-  static acquireItems(items: Item[], from?: GameObject){
+  static acquireItems(items: Item[]){
     while(items.length){
       const item = InventoryManager.acquireItem(items.pop());
-      if(item) notifyModuleItemAcquired(item, from);
+      if(item) notifyModuleItemAcquired(item, GameState.PartyManager.getCurrentPlayer());
     }
   }
 
