@@ -23,6 +23,7 @@ import type { GPUCamera } from './GPUCamera';
 import { GpuCuller, INDIRECT_ARGS_BYTES } from './GpuCuller';
 import { MaterialRegistry } from './MaterialRegistry';
 import { ObjectDataBuffer } from './ObjectDataBuffer';
+import { PassCache } from './PassCache';
 import { RenderGraph, type RenderPassNode } from './RenderGraph';
 import { boundsSortDepth, compareOpaque, compareTransparent, hashString } from './RenderList';
 import { RenderTargets } from './RenderTargets';
@@ -494,6 +495,15 @@ interface DrawItem {
    * shadows and mirrored views, but the frame's own passes skip them.
    */
   inView: boolean;
+  /** Where its mesh's skinned shape lay when last drawn (only while motionVectors is on). */
+  history: SkinHistory | null;
+}
+
+/** Where a mesh's skinned shape lay in the skinned output of `frame`. */
+interface SkinHistory {
+  frame: number;
+  base: number;
+  count: number;
 }
 
 const SKINNED_ATTRIBUTES: Record<string, VertexAttributeSource> = {
@@ -629,7 +639,26 @@ export class Renderer {
   /** Each dynamic mesh's model matrix at the frame it was last prepared. */
   private previousModels = new WeakMap<Mesh, PreviousModel>();
   /** Where each skinned mesh's shape sat in the skinned output, by frame. */
-  private skinHistory = new WeakMap<Mesh, { frame: number; base: number; count: number }>();
+  private skinHistory = new WeakMap<Mesh, SkinHistory>();
+  /** This frame's motion draws and skinned opaques, refilled by encodeMotion. */
+  private readonly motionItems: DrawItem[] = [];
+  private readonly skinnedItems: DrawItem[] = [];
+  /** The motion pass, over what the forward pass left and alone. */
+  private readonly motionPasses = [true, false].map((forward) => new PassCache((view, depth) => ({
+    label: 'motion',
+    colorAttachments: [{ view, loadOp: forward ? 'load' : 'clear', storeOp: 'store' }],
+    depthStencilAttachment: { view: depth!, depthReadOnly: true },
+  })));
+  private readonly depthResolvePass = new PassCache((view) => ({
+    label: 'depth-resolve',
+    colorAttachments: [],
+    depthStencilAttachment: { view, depthClearValue: 0, depthLoadOp: 'clear', depthStoreOp: 'store' },
+  }));
+  private readonly shadowPass = new PassCache((view) => ({
+    label: 'shadow',
+    colorAttachments: [],
+    depthStencilAttachment: { view, depthClearValue: 1, depthLoadOp: 'clear', depthStoreOp: 'store' },
+  }));
   private motionModels: Buffer | null = null;
   private motionModelData = new Float32Array(0);
   /** The staged matrices written since the last upload, by object index; `motionWhole` when the buffer is new. */
@@ -743,6 +772,10 @@ export class Renderer {
   private readonly dynamic: readonly Mesh[];
   private readonly opaque: DrawItem[] = [];
   private readonly transparent: DrawItem[] = [];
+  /** What this frame's transparents ask of the forward pass. */
+  private transparentReadsColor = false;
+  private transparentReadsDepth = false;
+  private transparentQueries = false;
   private readonly distortionMasks: DrawItem[] = [];
   private readonly glowItems: DrawItem[] = [];
   /** Screen bounds of this frame's glowItems (see OpaqueEffectInputs.glowBounds). */
@@ -1353,6 +1386,7 @@ export class Renderer {
     const objectsReplaced = grew || grewForStatic;
     this.opaque.length = 0;
     this.transparent.length = 0;
+    this.transparentReadsColor = this.transparentReadsDepth = this.transparentQueries = false;
     this.distortionMasks.length = 0;
     this.glowItems.length = 0;
     clearScreenBounds(this.glowBounds);
@@ -1482,7 +1516,12 @@ export class Renderer {
         if (instances) this.syncInstances(instances, index, item);
         continue;
       }
-      (transparent ? this.transparent : this.opaque).push(item);
+      if (transparent) {
+        this.transparent.push(item);
+        if (material.readsSceneColor) this.transparentReadsColor = true;
+        if (material.readsSceneDepth) this.transparentReadsDepth = true;
+        if (mesh.queryOcclusion) this.transparentQueries = true;
+      } else this.opaque.push(item);
       if (transparent && state.glowKey) {
         this.glowItems.push(item);
         // An instanced mesh's sphere does not hold its instances.
@@ -1635,29 +1674,31 @@ export class Renderer {
   private encodeMotion(encoder: GPUCommandEncoder, sceneDepth: Texture, camera: GPUCamera): void {
     const group = this.ensureMotionGroup();
     if (!group || !this.frameBindGroup) return;
-    const items: DrawItem[] = [];
+    const items = this.motionItems, skinnedItems = this.skinnedItems;
+    items.length = skinnedItems.length = 0;
     for (const item of this.opaque) {
+      if (item.skinBase >= 0) {
+        item.history = this.skinHistory.get(item.mesh) ?? null;
+        skinnedItems.push(item);
+      }
       if ((item.moved || item.skinBase >= 0) && item.inView && !item.mesh.instances && (item.mesh.topology === 'triangle-list' || item.mesh.topology === 'triangle-strip')) items.push(item);
     }
     const forward = this.forwardMotion;
     // Over what the forward pass's own motion writers left (resolved when multisampled), else cleared here.
     if (items.length || !forward) {
-      const pass = encoder.beginRenderPass({
-        label: 'motion',
-        colorAttachments: [{ view: this.motionTarget().createView(), clearValue: { r: 0, g: 0, b: 0, a: 0 }, loadOp: forward ? 'load' : 'clear', storeOp: 'store' }],
-        depthStencilAttachment: { view: sceneDepth.createView(), depthReadOnly: true },
-      });
+      const pass = encoder.beginRenderPass(this.motionPasses[forward ? 0 : 1].into(this.motionTarget().createView(), sceneDepth.createView()));
       const bound = this.bound;
       bound.setBindGroup(pass, 0, this.frameBindGroup);
+      bound.setBindGroup(pass, 1, this.emptyGroup);
+      bound.setBindGroup(pass, 2, this.emptyGroup);
       bound.setBindGroup(pass, 3, group);
       for (const item of items) this.drawMotionItem(pass, item, camera.depthCompare);
       pass.end();
     }
     this.skinner.keepPrevious(encoder);
-    for (const item of this.opaque) {
-      if (item.skinBase < 0) continue;
+    for (const item of skinnedItems) {
       const count = item.mesh.geometry.vertexCount;
-      const entry = this.skinHistory.get(item.mesh);
+      const entry = item.history;
       if (entry) { entry.frame = this.motionFrame; entry.base = item.skinBase; entry.count = count; }
       else this.skinHistory.set(item.mesh, { frame: this.motionFrame, base: item.skinBase, count });
     }
@@ -1674,21 +1715,21 @@ export class Renderer {
     const { pipeline, slots } = item.state.motion ??= this.createMotionState(mesh, skinned, depthCompare);
     const bound = this.bound;
     bound.setPipeline(pass, pipeline);
-    bound.setBindGroup(pass, 1, this.emptyGroup);
-    bound.setBindGroup(pass, 2, this.emptyGroup);
     const record = item.record;
-    const output = this.skinner.output.handle;
-    // Last frame's shape, when this mesh was skinned then too with the same vertices.
-    const history = skinned ? this.skinHistory.get(mesh) : undefined;
-    const previous = this.skinner.previous;
-    const kept = !!previous && !!history && history.frame === this.motionFrame - 1 && history.count === geometry.vertexCount;
-    for (let slot = 0; slot < slots.length; slot++) {
-      const name = slots[slot];
-      if (!skinned) bound.setVertexBuffer(pass, slot, record.attributeBuffers.get(name)!.buffer.handle);
-      else if (name === 'previousPosition' && kept) bound.setVertexBuffer(pass, slot, previous!.handle, history!.base * SKINNED_VERTEX_STRIDE);
-      else bound.setVertexBuffer(pass, slot, output, item.skinBase * SKINNED_VERTEX_STRIDE);
-    }
-    const baseVertex = skinned ? 0 : record.baseVertex;
+    let baseVertex = record.baseVertex;
+    if (skinned) {
+      const output = this.skinner.output.handle, base = item.skinBase;
+      // Last frame's shape, when this mesh was skinned then too with the same vertices.
+      const history = item.history, previous = this.skinner.previous;
+      const kept = previous !== null && history !== null && history.frame === this.motionFrame - 1 && history.count === geometry.vertexCount;
+      // Both shapes are found by one first vertex; only what lies between them is bound, mostly nothing.
+      const previousBase = kept ? history.base : base;
+      baseVertex = Math.min(base, previousBase);
+      for (let slot = 0; slot < slots.length; slot++) {
+        if (slots[slot] === 'previousPosition') bound.setVertexBuffer(pass, slot, kept ? previous.handle : output, (previousBase - baseVertex) * SKINNED_VERTEX_STRIDE);
+        else bound.setVertexBuffer(pass, slot, output, (base - baseVertex) * SKINNED_VERTEX_STRIDE);
+      }
+    } else for (let slot = 0; slot < slots.length; slot++) bound.setVertexBuffer(pass, slot, record.attributeBuffers.get(slots[slot])!.buffer.handle);
     if (record.index) {
       bound.setIndexBuffer(pass, record.index.buffer.handle, record.indexFormat!);
       pass.drawIndexed(count, 1, record.firstIndex + mesh.drawStart, baseVertex, item.objectIndex);
@@ -2302,11 +2343,7 @@ export class Renderer {
         if (shadows.count === 0) return;
         const group = this.ensureShadowFrameGroup();
         for (let layer = 0; layer < shadows.count; layer++) {
-          const pass = encoder.beginRenderPass({
-            label: `shadow ${layer}`,
-            colorAttachments: [],
-            depthStencilAttachment: { view: shadows.layerView(layer), depthClearValue: 1, depthLoadOp: 'clear', depthStoreOp: 'store' },
-          });
+          const pass = encoder.beginRenderPass(this.shadowPass.into(shadows.layerView(layer)));
           pass.setBindGroup(0, group);
           pass.setBindGroup(1, this.shadowLayerGroups[layer]);
           for (const list of this.casters.groups(layer)) for (const item of list) this.drawShadowItem(pass, item);
@@ -2417,8 +2454,8 @@ export class Renderer {
         // Transparents that read the opaque depth, and the opaque effects,
         // need the opaque scene copied out: the transparents then draw in a
         // second pass. Otherwise everything stays in one pass.
-        const readsColor = this.transparent.some((item) => item.mesh.material.readsSceneColor);
-        const split = readsColor || this.keepSceneDepth || this.motionVectors || this.outline.enabled || opaqueEffects.length > 0 || this.transparent.some((item) => item.mesh.material.readsSceneDepth);
+        const readsColor = this.transparentReadsColor;
+        const split = readsColor || this.keepSceneDepth || this.motionVectors || this.outline.enabled || opaqueEffects.length > 0 || this.transparentReadsDepth;
         const colorView = multisampled ? this.sceneColorMS().createView() : color.createView();
         const resolveView = multisampled ? color.createView() : undefined;
         const normals = this.sceneNormals ? this.sceneNormalsTarget() : null;
@@ -2428,7 +2465,7 @@ export class Renderer {
         const motion = this.forwardMotion ? this.motionTarget() : null;
         const motionView = motion ? (multisampled ? this.motionMS() : motion).createView() : null;
         const motionResolveView = motion && multisampled ? motion.createView() : undefined;
-        const queries = !this.stopAfter && this.occlusion?.available && this.transparent.some((item) => item.mesh.queryOcclusion) ? this.occlusion : null;
+        const queries = !this.stopAfter && this.occlusion?.available && this.transparentQueries ? this.occlusion : null;
         const colorAttachment = (load: boolean): GPURenderPassColorAttachment => ({
           view: colorView,
           resolveTarget: resolveView,
@@ -2704,11 +2741,7 @@ export class Renderer {
         entries: [{ binding: 0, resource: source.createView() }],
       });
     }
-    const pass = encoder.beginRenderPass({
-      label: 'depth-resolve',
-      colorAttachments: [],
-      depthStencilAttachment: { view: target.createView(), depthClearValue: 0, depthLoadOp: 'clear', depthStoreOp: 'store' },
-    });
+    const pass = encoder.beginRenderPass(this.depthResolvePass.into(target.createView()));
     pass.setPipeline(pipeline);
     pass.setBindGroup(0, this.depthResolveGroup);
     pass.draw(3);

@@ -1,4 +1,4 @@
-import { Texture, TextureUsage, ShaderStage, ViewHistory, type TwoViews, type PostEffect, type PostEffectTarget } from "@gpu";
+import { Texture, TextureUsage, ShaderStage, overlayingPass, ViewHistory, type TwoViews, type PostEffect, type PostEffectTarget } from "@gpu";
 import toneMappingSource from "@engine/render/gpu/shaders/odysseyToneMapping.wgsl";
 
 export enum ToneMappingMode {
@@ -41,6 +41,7 @@ export class GpuToneMapping implements PostEffect, TwoViews {
   /** The exposure eased to so far. */
   private state: GPUBuffer;
   private readonly uniforms: GPUBuffer;
+  private readonly drawInto = overlayingPass('tone-mapping');
   private readonly data = new Float32Array(12);
   private readonly pipelines = new Map<GPUTextureFormat, GPURenderPipeline>();
   private exposurePipeline: GPUComputePipeline | null = null;
@@ -116,10 +117,7 @@ export class GpuToneMapping implements PostEffect, TwoViews {
       compute.dispatchWorkgroups(1);
       compute.end();
     }
-    const pass = encoder.beginRenderPass({
-      label: 'tone-mapping',
-      colorAttachments: [{ view: target.color.createView(), loadOp: 'load', storeOp: 'store' }],
-    });
+    const pass = encoder.beginRenderPass(this.drawInto.into(target.color.createView()));
     pass.setPipeline(this.pipeline(target.format));
     pass.setBindGroup(0, this.group!);
     pass.draw(3);

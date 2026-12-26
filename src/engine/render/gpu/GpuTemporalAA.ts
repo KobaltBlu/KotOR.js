@@ -1,5 +1,5 @@
 import { Matrix4 } from "@math";
-import { Texture, TextureUsage, ShaderStage, MOTION_FORMAT, ViewHistory, type TwoViews, type GPUCamera, type PostEffect, type PostEffectTarget, type Renderer } from "@gpu";
+import { Texture, TextureUsage, ShaderStage, MOTION_FORMAT, PassCache, ViewHistory, type TwoViews, type GPUCamera, type PostEffect, type PostEffectTarget, type Renderer } from "@gpu";
 import temporalSource from "@engine/render/gpu/shaders/odysseyTemporalAA.wgsl";
 
 /** The share of each new frame in the history (lower: smoother, slower to settle). */
@@ -70,6 +70,11 @@ export class GpuTemporalAA implements PostEffect, TwoViews {
   private jitter: readonly [number, number] = [0, 0];
   private depthClear = 0;
   private readonly noMotion: Texture;
+  /** Into the history written next (they take turns) and the scene colour. */
+  private readonly drawInto = new PassCache((next, color) => ({
+    label: 'temporal-aa',
+    colorAttachments: [{ view: color!, loadOp: 'clear', storeOp: 'store' }, { view: next, loadOp: 'clear', storeOp: 'store' }],
+  }));
   readonly views = new ViewHistory(this, () => ({
     current: null, histories: null, read: 0, hasHistory: false, frame: 0, cut: true,
     previousViewProjection: new Matrix4(), previousCamera: new Matrix4(),
@@ -138,13 +143,7 @@ export class GpuTemporalAA implements PostEffect, TwoViews {
     const history = this.read === 0 ? a : b;
     const next = this.read === 0 ? b : a;
     const group = this.group(this.current!, history, target.depth, target.motion ?? this.noMotion);
-    const pass = encoder.beginRenderPass({
-      label: 'temporal-aa',
-      colorAttachments: [
-        { view: target.color.createView(), loadOp: 'clear', clearValue: { r: 0, g: 0, b: 0, a: 0 }, storeOp: 'store' },
-        { view: next.createView(), loadOp: 'clear', clearValue: { r: 0, g: 0, b: 0, a: 0 }, storeOp: 'store' },
-      ],
-    });
+    const pass = encoder.beginRenderPass(this.drawInto.into(next.createView(), target.color.createView()));
     pass.setPipeline(this.pipeline(target.format));
     pass.setBindGroup(0, group);
     pass.draw(3);

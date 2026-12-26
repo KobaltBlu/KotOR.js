@@ -17,7 +17,7 @@ export class RenderTargets {
   height = 1;
   /** Bumped when any target is (re)created; cached bundles/bind groups over targets check it. */
   generation = 0;
-  private readonly targets = new Map<string, { texture: Texture; key: string }>();
+  private readonly targets = new Map<string, { texture: Texture; format: GPUTextureFormat; usage: number; sampleCount: number; width: number; height: number }>();
 
   constructor(readonly device: GPUDevice) {}
 
@@ -35,18 +35,18 @@ export class RenderTargets {
     const scale = descriptor.scale ?? 1;
     const width = Math.max(1, Math.floor(this.width * scale));
     const height = Math.max(1, Math.floor(this.height * scale));
-    const key = `${descriptor.format}|${descriptor.usage}|${descriptor.sampleCount ?? 1}|${width}x${height}`;
+    const { format, usage, sampleCount = 1 } = descriptor;
     const existing = this.targets.get(name);
-    if (existing && existing.key === key) return existing.texture;
+    if (existing && existing.width === width && existing.height === height && existing.format === format && existing.usage === usage && existing.sampleCount === sampleCount) return existing.texture;
     existing?.texture.dispose();
     const texture = new Texture(this.device, {
       label: `target:${name}`,
       size: [width, height],
-      format: descriptor.format,
-      usage: descriptor.usage,
-      sampleCount: descriptor.sampleCount ?? 1,
+      format,
+      usage,
+      sampleCount,
     });
-    this.targets.set(name, { texture, key });
+    this.targets.set(name, { texture, format, usage, sampleCount, width, height });
     this.generation++;
     return texture;
   }

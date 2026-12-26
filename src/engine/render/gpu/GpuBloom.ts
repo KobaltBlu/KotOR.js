@@ -1,4 +1,4 @@
-import { BufferUsage, ShaderStage, Texture, TextureUsage, type PostEffect, type PostEffectTarget } from "@gpu";
+import { BufferUsage, ShaderStage, overlayingPass, Texture, TextureUsage, type PostEffect, type PostEffectTarget } from "@gpu";
 import { ODYSSEY_BLOOM_FILTER_MULTIPLIER, ODYSSEY_BLOOM_KERNEL_5X5 } from "@engine/render/shaders/pass/FrameBufferEffectGates";
 import bloomSource from "@engine/render/gpu/shaders/odysseyBloom.wgsl";
 import bloomCompositeSource from "@engine/render/gpu/shaders/odysseyBloomComposite.wgsl";
@@ -34,6 +34,7 @@ export class GpuBloom implements PostEffect {
   private readonly spreadPipeline: GPUComputePipeline;
   private readonly compositeModule: GPUShaderModule;
   private readonly viewport: GPUBuffer;
+  private readonly drawInto = overlayingPass('bloom-composite');
   private readonly downsampleGroup: GPUBindGroup;
   private readonly spreadGroup: GPUBindGroup;
   private compositePipeline: GPURenderPipeline | null = null;
@@ -88,10 +89,7 @@ export class GpuBloom implements PostEffect {
     dispatch(this.spreadPipeline, this.spreadGroup, BLOOM_SIZE);
     pass.end();
 
-    const composite = encoder.beginRenderPass({
-      label: 'bloom-composite',
-      colorAttachments: [{ view: target.color.createView(), loadOp: 'load', storeOp: 'store' }],
-    });
+    const composite = encoder.beginRenderPass(this.drawInto.into(target.color.createView()));
     composite.setPipeline(pipeline);
     composite.setBindGroup(0, this.compositeGroup!);
     composite.draw(3);

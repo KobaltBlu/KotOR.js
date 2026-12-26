@@ -1,4 +1,4 @@
-import { BufferUsage, ShaderStage, Texture, TextureUsage, type PostEffect, type PostEffectTarget } from "@gpu";
+import { BufferUsage, ShaderStage, overlayingPass, Texture, TextureUsage, type PostEffect, type PostEffectTarget } from "@gpu";
 import filmGrainSource from "@engine/render/gpu/shaders/odysseyFilmGrain.wgsl";
 
 /** Film runs at this many pictures a second, each with a grain of its own. */
@@ -45,6 +45,7 @@ export class GpuFilmGrain implements PostEffect {
   private readonly pipelineLayout: GPUPipelineLayout;
   private readonly module: GPUShaderModule;
   private readonly params: GPUBuffer;
+  private readonly drawInto = overlayingPass('film-grain');
   private readonly data = new Float32Array(8);
   private readonly pipelines = new Map<GPUTextureFormat, GPURenderPipeline>();
   private copy: Texture | null = null;
@@ -71,10 +72,7 @@ export class GpuFilmGrain implements PostEffect {
     writeFilmGrainParams(this.data, this.strength, this.time, height);
     this.device.queue.writeBuffer(this.params, 0, this.data);
     encoder.copyTextureToTexture({ texture: target.color.handle }, { texture: this.copy!.handle }, [width, height]);
-    const pass = encoder.beginRenderPass({
-      label: 'film-grain',
-      colorAttachments: [{ view: target.color.createView(), loadOp: 'load', storeOp: 'store' }],
-    });
+    const pass = encoder.beginRenderPass(this.drawInto.into(target.color.createView()));
     pass.setPipeline(this.pipeline(target.format));
     pass.setBindGroup(0, this.group!);
     pass.draw(3);

@@ -104,11 +104,12 @@ describe("temporal anti-aliasing", () => {
     (globalThis as any).GPUBufferUsage ??= { UNIFORM: 64, COPY_DST: 8 };
     let made = 0;
     const bound: any[] = [];
-    const written: string[] = [];
+    const written: { label: string }[] = [];
+    const color = { label: "color" };
     const device: any = {
       createBindGroupLayout: () => ({}), createPipelineLayout: () => ({}), createShaderModule: () => ({}), createSampler: () => ({}), createRenderPipeline: () => ({}),
       createBuffer: () => ({ destroy() {} }),
-      createTexture: (d: any) => { const label = `${d.label} ${d.size[0]}`; return { format: d.format, width: d.size[0], height: d.size[1], createView: () => label, destroy() {} }; },
+      createTexture: (d: any) => { const label = `${d.label} ${d.size[0]}`; return { format: d.format, width: d.size[0], height: d.size[1], createView: () => ({ label }), destroy() {} }; },
       createBindGroup: (d: any) => { made++; return d; },
       queue: { writeBuffer() {} },
     };
@@ -117,14 +118,14 @@ describe("temporal anti-aliasing", () => {
       copyTextureToTexture() {},
       beginRenderPass: (d: any) => { written.push(d.colorAttachments[1].view); return { setPipeline() {}, setBindGroup: (_i: number, g: any) => bound.push(g), draw() {}, end() {} }; },
     };
-    const frame = (width: number, depth: any) => taa.encode(encoder, { color: { width, height: 64, handle: {}, createView: () => "color" }, depth, format: "rgba16float", generation: 0 } as any);
-    const depth = { createView: () => "depth" };
+    const frame = (width: number, depth: any) => taa.encode(encoder, { color: { width, height: 64, handle: {}, createView: () => color }, depth, format: "rgba16float", generation: 0 } as any);
+    const depth = { createView: () => ({ label: "depth" }) };
     for (let i = 0; i < 6; i++) frame(100, depth);
     expect(made).toBe(2);
     // What one frame writes, the next reads.
     for (let i = 1; i < 6; i++) expect(bound[i].entries[1].resource).toBe(written[i - 1]);
-    frame(200, { createView: () => "depth 200" });
+    frame(200, { createView: () => ({ label: "depth 200" }) });
     expect(made).toBe(3);
-    for (let i = 0; i < 3; i++) expect(bound[6].entries[i].resource).toMatch(/200$/);
+    for (let i = 0; i < 3; i++) expect(bound[6].entries[i].resource.label).toMatch(/200$/);
   });
 });

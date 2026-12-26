@@ -1,4 +1,4 @@
-import { Texture, TextureUsage, ShaderStage, type PostEffect, type PostEffectTarget } from "@gpu";
+import { Texture, TextureUsage, ShaderStage, overlayingPass, type PostEffect, type PostEffectTarget } from "@gpu";
 import overbrightenSource from "@engine/render/gpu/shaders/odysseyOverbrighten.wgsl";
 
 /**
@@ -13,6 +13,7 @@ export class GpuOverbrighten implements PostEffect {
   private readonly groupLayout: GPUBindGroupLayout;
   private readonly layout: GPUPipelineLayout;
   private readonly module: GPUShaderModule;
+  private readonly drawInto = overlayingPass('overbrighten');
   private readonly pipelines = new Map<GPUTextureFormat, GPURenderPipeline>();
   private copy: Texture | null = null;
   private group: GPUBindGroup | null = null;
@@ -34,10 +35,7 @@ export class GpuOverbrighten implements PostEffect {
       this.group = this.device.createBindGroup({ label: 'overbrighten', layout: this.groupLayout, entries: [{ binding: 0, resource: this.copy.createView() }] });
     }
     encoder.copyTextureToTexture({ texture: target.color.handle }, { texture: this.copy.handle }, [width, height]);
-    const pass = encoder.beginRenderPass({
-      label: 'overbrighten',
-      colorAttachments: [{ view: target.color.createView(), loadOp: 'load', storeOp: 'store' }],
-    });
+    const pass = encoder.beginRenderPass(this.drawInto.into(target.color.createView()));
     pass.setPipeline(this.pipeline(target.format));
     pass.setBindGroup(0, this.group!);
     pass.draw(3);

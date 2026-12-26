@@ -1,5 +1,5 @@
 import { Matrix4, Vector3 } from "@math";
-import { ViewHistory, type TwoViews,
+import { ViewHistory, coveringPass, type TwoViews,
   GLOW_LAYER_FORMAT,
   Texture,
   TextureUsage,
@@ -169,6 +169,13 @@ export class GpuScreenSpace implements OpaqueEffect, TwoViews {
   private readonly uniforms: GPUBuffer;
   private readonly data = new Float32Array(UNIFORM_FLOATS);
   private readonly sampler: GPUSampler;
+  private readonly passes = {
+    occlusion: coveringPass('screen-space-occlusion'),
+    occlusionResolve: coveringPass('screen-space-occlusion-resolve'),
+    pyramid: coveringPass('screen-space-reflection-pyramid'),
+    reflection: coveringPass('screen-space-reflection'),
+    reflectionResolve: coveringPass('screen-space-reflection-resolve'),
+  };
   private occlusion: Texture | null = null;
   /** The settled occlusion (r) and view distance (g), and last frame's copy of it. */
   private resolved: Texture | null = null;
@@ -196,7 +203,7 @@ export class GpuScreenSpace implements OpaqueEffect, TwoViews {
   private reflectionPipeline: GPURenderPipeline | null = null;
   private readonly compositePipelines = new Map<string, GPURenderPipeline>();
   private glowFallback: Texture | null = null;
-  private groups: { key: string; occlusion: GPUBindGroup; resolve: GPUBindGroup; reflection: GPUBindGroup; reflectionResolve: GPUBindGroup; downsample: GPUBindGroup[]; composite: Map<GPURenderPipeline, GPUBindGroup> } | null = null;
+  private groups: { key: string; occlusion: GPUBindGroup; resolve: GPUBindGroup; reflection: GPUBindGroup; reflectionResolve: GPUBindGroup; downsample: GPUBindGroup[]; levels: GPUTextureView[]; composite: Map<GPURenderPipeline, GPUBindGroup> } | null = null;
   private inputs: OpaqueEffectInputs | null = null;
   private frame = 0;
   private readonly _view = new Vector3();
@@ -229,18 +236,12 @@ export class GpuScreenSpace implements OpaqueEffect, TwoViews {
     this.writeUniforms(inputs);
     this.ensureGroups(inputs);
     if (occlusionOn) {
-      const pass = encoder.beginRenderPass({
-        label: 'screen-space-occlusion',
-        colorAttachments: [{ view: this.occlusion!.createView(), loadOp: 'clear', clearValue: { r: 1, g: 1, b: 1, a: 1 }, storeOp: 'store' }],
-      });
+      const pass = encoder.beginRenderPass(this.passes.occlusion.into(this.occlusion!.createView()));
       pass.setPipeline(this.occlusionPipeline!);
       pass.setBindGroup(0, this.groups!.occlusion);
       pass.draw(3);
       pass.end();
-      const resolve = encoder.beginRenderPass({
-        label: 'screen-space-occlusion-resolve',
-        colorAttachments: [{ view: this.resolved!.createView(), loadOp: 'clear', clearValue: { r: 1, g: 0, b: 0, a: 1 }, storeOp: 'store' }],
-      });
+      const resolve = encoder.beginRenderPass(this.passes.occlusionResolve.into(this.resolved!.createView()));
       resolve.setPipeline(this.resolvePipeline!);
       resolve.setBindGroup(0, this.groups!.resolve);
       resolve.draw(3);
@@ -252,34 +253,20 @@ export class GpuScreenSpace implements OpaqueEffect, TwoViews {
     }
     this.previousViewProjection.copy(inputs.camera.viewProjectionMatrix);
     if (reflectionOn) {
-      for (let level = 0; level < this.pyramid!.handle.mipLevelCount; level++) {
-        const down = encoder.beginRenderPass({
-          label: 'screen-space-reflection-pyramid',
-          colorAttachments: [{ view: this.pyramid!.createView({ baseMipLevel: level, mipLevelCount: 1 }), loadOp: 'clear', clearValue: { r: 0, g: 0, b: 0, a: 0 }, storeOp: 'store' }],
-        });
+      const { levels, downsample } = this.groups!;
+      for (let level = 0; level < levels.length; level++) {
+        const down = encoder.beginRenderPass(this.passes.pyramid.into(levels[level]));
         down.setPipeline(this.downsamplePipeline!);
-        down.setBindGroup(0, this.groups!.downsample[level]);
+        down.setBindGroup(0, downsample[level]);
         down.draw(3);
         down.end();
       }
-      const pass = encoder.beginRenderPass({
-        label: 'screen-space-reflection',
-        colorAttachments: [
-          { view: this.reflection!.createView(), loadOp: 'clear', clearValue: { r: 0, g: 0, b: 0, a: 0 }, storeOp: 'store' },
-          { view: this.reflectionHit!.createView(), loadOp: 'clear', clearValue: { r: -1, g: -1, b: -1, a: -1 }, storeOp: 'store' },
-        ],
-      });
+      const pass = encoder.beginRenderPass(this.passes.reflection.into(this.reflection!.createView(), this.reflectionHit!.createView()));
       pass.setPipeline(this.reflectionPipeline!);
       pass.setBindGroup(0, this.groups!.reflection);
       pass.draw(3);
       pass.end();
-      const resolve = encoder.beginRenderPass({
-        label: 'screen-space-reflection-resolve',
-        colorAttachments: [
-          { view: this.reflectionResolved!.createView(), loadOp: 'clear', clearValue: { r: 0, g: 0, b: 0, a: 0 }, storeOp: 'store' },
-          { view: this.guide!.createView(), loadOp: 'clear', clearValue: { r: 0, g: 0, b: 0, a: 0 }, storeOp: 'store' },
-        ],
-      });
+      const resolve = encoder.beginRenderPass(this.passes.reflectionResolve.into(this.reflectionResolved!.createView(), this.guide!.createView()));
       resolve.setPipeline(this.reflectionResolvePipeline!);
       resolve.setBindGroup(0, this.groups!.reflectionResolve);
       resolve.draw(3);
@@ -484,6 +471,7 @@ export class GpuScreenSpace implements OpaqueEffect, TwoViews {
           { binding: 14, resource: level === 0 ? inputs.color.createView() : this.pyramid!.createView({ baseMipLevel: level - 1, mipLevelCount: 1 }) },
         ],
       })),
+      levels: Array.from({ length: this.pyramid!.handle.mipLevelCount }, (_, level) => this.pyramid!.createView({ baseMipLevel: level, mipLevelCount: 1 })),
       reflectionResolve: this.device.createBindGroup({
         label: 'screen-space-reflection-resolve',
         layout: this.reflectionResolvePipeline!.getBindGroupLayout(0),
