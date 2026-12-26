@@ -85,7 +85,7 @@ export function useBlueprintInfo(ext: string | undefined, resref: string, revisi
         const original = await locateBlueprint(source, ext as any);
         if(original.buffer){
           changes = diffBlueprintGff(new KotOR.GFFObject(original.buffer), new KotOR.GFFObject(located.buffer))
-            .filter((diff) => diff.changed && diff.label !== 'TemplateResRef');
+            .filter((diff) => diff.changed && diff.label !== 'TemplateResRef' && diff.label !== 'ResRef');
         }
       }
       if(live) setInfo({ location: located.location, source, changes });

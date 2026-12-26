@@ -66,10 +66,13 @@ import {
   cloneBlueprint,
   cloneBlueprintBuffer,
   copyBlueprintIntoProject,
+  forgetBlueprintSources,
   locateBlueprint,
   moduleArchiveBlueprints,
   nextBlueprintName,
+  renameBlueprintSource,
   resetBlueprintFields,
+  restoreBlueprintSources,
 } from "@apps/forge/module-editor/blueprints/blueprintClone";
 
 function placeable(resref: string, tag: string, name = "Footlocker"): Uint8Array {
@@ -164,6 +167,39 @@ describe("blueprint clones", () => {
     moduleBlueprints.set(`end_locker:${UTP}`, placeable("end_locker", "end_locker"));
     moduleBlueprints.set(`end_droid:${KotOR.ResourceTypes.utc}`, placeable("end_droid", "end_droid"));
     expect([...moduleArchiveBlueprints("utp")]).toEqual([["end_locker", ["end_m01aa"]]]);
+  });
+
+  test("a store's copy gets its name in the store's own field", async () => {
+    const store = new KotOR.GFFObject();
+    store.FileType = "UTM ";
+    store.RootNode.addField(new KotOR.GFFField(KotOR.GFFDataType.RESREF, "ResRef", "kas_store"));
+    store.RootNode.addField(new KotOR.GFFField(KotOR.GFFDataType.INT, "MarkUp", 100));
+    gameBlueprints.set(`kas_store:${KotOR.ResourceTypes.utm}`, store.getExportBuffer());
+    const copy = await cloneBlueprint("kas_store", "utm", "my_store");
+    const root = () => new KotOR.GFFObject(files.get(copy.path)!).RootNode;
+    expect(root().getFieldByLabel("ResRef").getValue()).toBe("my_store");
+    expect(root().hasField("TemplateResRef")).toBe(false);
+    // Resetting it doesn't give it the source's name back.
+    await resetBlueprintFields("my_store", "utm");
+    expect(root().getFieldByLabel("ResRef").getValue()).toBe("my_store");
+  });
+
+  test("what a copy was made from follows renames and deletes", async () => {
+    gameBlueprints.set(`footlker001:${UTP}`, placeable("footlker001", "footlker001"));
+    files.set("own.utp", placeable("own", "own"));
+    await cloneBlueprint("footlker001", "utp", "lock_a");
+    await cloneBlueprint("own", "utp", "lock_b");
+    await renameBlueprintSource("blueprints/lock_a.utp", "blueprints/lock_c.utp");
+    expect(await blueprintSource("lock_a", "utp")).toBeUndefined();
+    expect(await blueprintSource("lock_c", "utp")).toBe("footlker001");
+    await renameBlueprintSource("own.utp", "Owned.utp");
+    expect(await blueprintSource("lock_b", "utp")).toBe("owned");
+    const forgotten = await forgetBlueprintSources(["blueprints/lock_c.utp", "notes.txt"]);
+    expect(await blueprintSource("lock_c", "utp")).toBeUndefined();
+    const saved = () => JSON.parse(new TextDecoder().decode(files.get(".forge/blueprint-sources.json")!));
+    expect(saved()).not.toHaveProperty(["lock_c.utp"]);
+    await restoreBlueprintSources(forgotten);
+    expect(saved()).toMatchObject({ "lock_c.utp": "footlker001.utp", "lock_b.utp": "owned.utp" });
   });
 
   test("resets a clone's fields to its source's, keeping its own name and tag", async () => {

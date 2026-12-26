@@ -52,6 +52,13 @@ jest.mock('@apps/forge/helpers/retargetProjectTabs', () => ({
 }));
 jest.mock('@apps/forge/states/ForgeState', () => ({ ForgeState: { tabManager: { tabs } } }));
 
+const forgotten: string[][] = [];
+const restored: Map<string, string>[] = [];
+jest.mock('@apps/forge/module-editor/blueprints/blueprintClone', () => ({
+  forgetBlueprintSources: async (paths: string[]) => { forgotten.push(paths); return new Map([['a.utc', 'b.utc']]); },
+  restoreBlueprintSources: async (sources: Map<string, string>) => { restored.push(sources); },
+}));
+
 import { EditorFile } from '@apps/forge/EditorFile';
 import { deleteProjectEntry, duplicateName, importFilesInto, moveProjectEntry, undoDelete } from '@apps/forge/helpers/projectFileActions';
 import { ForgeMessages } from '@apps/forge/messages/ForgeMessages';

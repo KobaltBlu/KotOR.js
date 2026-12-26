@@ -47,4 +47,29 @@ describe("importing a module", () => {
     expect(result.reason).toContain("4 of the module's 5 files");
     expect(result.reason).toContain("and 1 more");
   });
+
+  test("files the project has are asked about before anything is written", async () => {
+    const write = jest.fn(async () => true);
+    const options = { buffer: archive(), filename: "test.mod", exists: async (path: string) => path === "b.txt", writeFile: write };
+    const result = await importModuleArchive(options);
+    expect(result).toMatchObject({ ok: false, needsOverwrite: true, written: [] });
+    expect(result.reason).toContain("one of these files: b.txt");
+    expect(write).not.toHaveBeenCalled();
+    expect((await importModuleArchive({ ...options, overwriteExisting: true })).written).toHaveLength(5);
+  });
+
+  test("files of a type that isn't known are told of", async () => {
+    const { ERFObject, ResourceTypes } = KotOR;
+    const erf = new ERFObject();
+    erf.inMemory = true;
+    erf.header.fileType = "ERF ";
+    erf.header.fileVersion = "V1.0";
+    erf.addResource("a", ResourceTypes.txt, new Uint8Array([1]));
+    erf.addResource("odd", 54321, new Uint8Array([1]));
+    const result = await importModuleArchive({
+      buffer: archive(), companions: [erf.getExportBuffer()], filename: "test.mod", exists: async () => false, writeFile: async () => true,
+    });
+    expect(result.ok).toBe(true);
+    expect(result.warnings.join()).toContain("odd (type 54321)");
+  });
 });

@@ -79,6 +79,11 @@ export class TabGUIEditorState extends TabState {
   /** Nested edit target under the selected control (e.g. ListBox PROTOITEM / SCROLLBAR). */
   inspectorSubPath: string | null = null;
   canvasScale: number = 1;
+  /**
+   * The control being renamed and the controls under it. They are remembered
+   * from before the first letter, as a half-typed name can be another control's.
+   */
+  private renaming: { struct: KotOR.GFFStruct; children: KotOR.GFFStruct[] } | undefined;
   /** Editor-only outline drawn around the selected control in the preview. */
   private selectionRect: KotOR.GUINode | undefined;
 
@@ -150,6 +155,7 @@ export class TabGUIEditorState extends TabState {
     const node = findGuiOutlineNode(outline, path || GUI_ROOT_PATH) ?? outline;
     this.selectedPath = node?.path ?? GUI_ROOT_PATH;
     this.selectedNode = node?.struct;
+    if (this.renaming?.struct !== this.selectedNode) this.renaming = undefined;
     this.inspectorSubPath = null;
     this.applySelectionHighlight();
     this.processEventListener("onNodeSelected", [this.selectedNode]);
@@ -401,6 +407,18 @@ export class TabGUIEditorState extends TabState {
     coalesceKey?: string,
     nestPath?: string | null,
   ): void {
+    const renames = label === "TAG" && !nestPath && !this.inspectorSubPath;
+    if (!renames) {
+      this.renaming = undefined;
+    } else if (this.selectedNode && this.renaming?.struct !== this.selectedNode) {
+      const tag = readGuiTag(this.selectedNode).toLowerCase();
+      this.renaming = {
+        struct: this.selectedNode,
+        children: (this.getSelectedOutlineNode()?.children ?? [])
+          .map((child) => child.struct)
+          .filter((child) => !!tag && readGuiParentTag(child).toLowerCase() === tag),
+      };
+    }
     this.mutateSelected((struct) => {
       if (label === "CONTROLTYPE" && typeof value === "number") {
         setScalarField(struct, label, type, value);
@@ -409,17 +427,10 @@ export class TabGUIEditorState extends TabState {
         });
         return;
       }
-      if (label === "TAG" && typeof value === "string" && !nestPath && !this.inspectorSubPath) {
-        const oldTag = readGuiTag(struct);
-        setScalarField(struct, label, type, value);
-        if (oldTag && oldTag !== value && this.gff?.RootNode) {
-          for (const child of getGuiControlsList(this.gff.RootNode)) {
-            if (readGuiParentTag(child) === oldTag) {
-              setScalarField(child, "Obj_Parent", GFFDataType.CEXOSTRING, value);
-            }
-          }
+      if (renames) {
+        for (const child of this.renaming?.children ?? []) {
+          setScalarField(child, "Obj_Parent", GFFDataType.CEXOSTRING, value);
         }
-        return;
       }
       setScalarField(struct, label, type, value);
     }, {

@@ -143,7 +143,8 @@ function resourceFilename(resRef: string, resType: number): string | undefined {
   return `${ref}.${ext}`;
 }
 
-export async function loadModuleArchiveEntries(buffer: Uint8Array): Promise<ModuleArchiveEntry[]> {
+/** @param leftOut Told of each resource that can't be a file here, as its type isn't known. */
+export async function loadModuleArchiveEntries(buffer: Uint8Array, leftOut?: string[]): Promise<ModuleArchiveEntry[]> {
   const bytes = buffer.slice();
   const magic = archiveMagic(bytes);
   if (magic === "RIM ") {
@@ -154,6 +155,7 @@ export async function loadModuleArchiveEntries(buffer: Uint8Array): Promise<Modu
       const res = rim.resources[i];
       const filename = resourceFilename(res.resRef, res.resType);
       if (!filename) {
+        leftOut?.push(`${res.resRef || "(no name)"} (type ${res.resType})`);
         continue;
       }
       out.push({
@@ -176,6 +178,7 @@ export async function loadModuleArchiveEntries(buffer: Uint8Array): Promise<Modu
     }
     const filename = resourceFilename(key.resRef, key.resType);
     if (!filename) {
+      leftOut?.push(`${key.resRef || "(no name)"} (type ${key.resType})`);
       continue;
     }
     const data = res.data instanceof Uint8Array && res.data.byteLength
@@ -307,9 +310,13 @@ async function defaultWriteFile(path: string, data: Uint8Array): Promise<boolean
   return ProjectFileSystem.writeFile(path, data);
 }
 
+/** The first few names, and how many more there are. */
+function someOf(names: string[]): string {
+  return names.slice(0, 3).join(", ") + (names.length > 3 ? ` and ${names.length - 3} more` : "");
+}
+
 function notWrittenReason(failed: string[], total: number): string {
-  const named = failed.slice(0, 3).join(", ") + (failed.length > 3 ? ` and ${failed.length - 3} more` : "");
-  return `${failed.length} of the module's ${total} files could not be written to the project: ${named}. Check that the disk has room and that no other program has them open, then import again.`;
+  return `${failed.length} of the module's ${total} files could not be written to the project: ${someOf(failed)}. Check that the disk has room and that no other program has them open, then import again.`;
 }
 
 export async function importModuleArchive(
@@ -319,7 +326,8 @@ export async function importModuleArchive(
   const exists = options.exists || defaultExists;
   const writeFile = options.writeFile || defaultWriteFile;
 
-  const primary = await loadModuleArchiveEntries(options.buffer);
+  const leftOut: string[] = [];
+  const primary = await loadModuleArchiveEntries(options.buffer, leftOut);
   const ifo = findModuleIfo(primary);
   const projectHasIfo = await exists("module.ifo");
   const isCompanion = isCompanionRimFilename(filename);
@@ -357,14 +365,40 @@ export async function importModuleArchive(
 
   const merged = [...primary];
   for (const companion of options.companions ?? []) {
-    merged.push(...await loadModuleArchiveEntries(companion));
+    merged.push(...await loadModuleArchiveEntries(companion, leftOut));
   }
 
   const layout = layoutPresenceForEntries(merged, entryArea);
+  if (leftOut.length) {
+    layout.warnings.push(`${leftOut.length} of the archive's files left out, as Forge doesn't know their type: ${someOf(leftOut)}.`);
+  }
 
   const written: string[] = [];
   // The last archive wins, as when they were written one after another.
   const files = [...new Map(merged.map((entry) => [entry.filename.toLowerCase(), entry])).values()];
+  if (!options.overwriteExisting) {
+    const there: string[] = [];
+    for (let i = 0; i < files.length; i += WRITES_AT_ONCE) {
+      const some = files.slice(i, i + WRITES_AT_ONCE);
+      const found = await Promise.all(some.map((entry) => exists(entry.filename)));
+      there.push(...some.filter((_, at) => found[at]).map((entry) => entry.filename));
+    }
+    if (there.length) {
+      return {
+        ok: false,
+        reason: `The project already has ${there.length === 1 ? "one of these files" : `${there.length} of these files`}: ${someOf(there)}. Importing replaces ${there.length === 1 ? "it" : "them"}.`,
+        needsOverwrite: true,
+        written: [],
+        hasModuleIfo: !!ifo || projectHasIfo,
+        entryArea,
+        hasLayout: layout.hasLayout,
+        hasVis: layout.hasVis,
+        layoutInGame: layout.layoutInGame,
+        visInGame: layout.visInGame,
+        warnings: layout.warnings,
+      };
+    }
+  }
   for (let i = 0; i < files.length; i += WRITES_AT_ONCE) {
     const some = files.slice(i, i + WRITES_AT_ONCE);
     const saved = await Promise.all(some.map(async (entry) => {

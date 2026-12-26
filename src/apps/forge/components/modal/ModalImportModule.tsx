@@ -81,7 +81,7 @@ export const ModalImportModule = (props: BaseModalProps) => {
         });
         if (result.needsOverwrite) {
           const ok = await askConfirm({
-            title: "Overwrite the existing module?",
+            title: "Overwrite files in the project?",
             message: result.reason || "This project already has a module.",
             confirmLabel: "Overwrite",
             danger: true,

@@ -27,6 +27,15 @@ describe('project module packing', () => {
     expect((await result.erf!.getResourceBufferByResRef('forge_give', ResourceTypes.ncs)).length).toBe(9);
   });
 
+  test('archives, movies and what the games read from their own folders stay out', async () => {
+    const result = await buildProjectModuleErf({
+      files: ['module.ifo', 'voice.wav', 'old.mod', 'dialog.tlk', 'x.rim', 'y.ERF', 'song.mp3', 'movie.bik', 'SAVEGAME.sav', 'sub/.git/x.utc', 'a/.forge/y.utc'],
+      readFile: async () => bytes(),
+      moduleTag: 'test',
+    });
+    expect(result.erf!.keyList.map((key) => key.resRef).sort()).toEqual(['module', 'voice']);
+  });
+
   describe('files that would not go in as they are', () => {
     const pack = (contents: Record<string, Uint8Array>, overrides?: Record<string, Uint8Array>) => buildProjectModuleErf({
       files: Object.keys(contents),

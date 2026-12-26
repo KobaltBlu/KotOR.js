@@ -11,6 +11,7 @@ import { EditorFile } from "@apps/forge/EditorFile";
 import { ProjectFileSystem } from "@apps/forge/ProjectFileSystem";
 import { askOverwrite } from "@apps/forge/helpers/askOverwrite";
 import { editorFileProjectRelativePath, remapProjectRelativeAfterRename } from "@apps/forge/helpers/editorFileProjectPath";
+import { forgetBlueprintSources, restoreBlueprintSources } from "@apps/forge/module-editor/blueprints/blueprintClone";
 import { joinProjectRel, sanitizeProjectEntryName } from "@apps/forge/helpers/projectExplorerActions";
 import { retargetOpenProjectEditors } from "@apps/forge/helpers/retargetProjectTabs";
 import { askConfirm, notifyError, notifySuccess } from "@apps/forge/messages/ForgeMessages";
@@ -97,7 +98,7 @@ export async function moveProjectEntry(rel: string, toDir: string): Promise<bool
 }
 
 /** What the last delete took, so it can be put back while Forge is open. */
-let lastDeleted: { rel: string; folder: boolean; files: Array<{ rel: string; data: Uint8Array }>; dirs: string[] } | undefined;
+let lastDeleted: { rel: string; folder: boolean; files: Array<{ rel: string; data: Uint8Array }>; dirs: string[]; sources?: Map<string, string> } | undefined;
 
 export const canUndoDelete = (): string | undefined => lastDeleted?.rel;
 
@@ -120,6 +121,7 @@ export async function undoDelete(): Promise<boolean> {
     notifyError(`Not brought back: ${failed.join(", ")}.`);
     return false;
   }
+  if (deleted.sources) await restoreBlueprintSources(deleted.sources).catch((e) => console.error("restoreBlueprintSources", e));
   notifySuccess(`${deleted.rel} is back.`);
   return true;
 }
@@ -169,7 +171,11 @@ export async function deleteProjectEntry(rel: string, folder: boolean): Promise<
     return false;
   }
   for (const tab of tabs) await tab.remove({ skipUnsavedConfirm: true });
-  lastDeleted = { rel, folder, files: kept, dirs };
+  const sources = await forgetBlueprintSources(files).catch((e): undefined => {
+    console.error("forgetBlueprintSources", e);
+    return undefined;
+  });
+  lastDeleted = { rel, folder, files: kept, dirs, sources };
   notifySuccess(`Deleted ${name}.`, { label: "Undo", run: undoDelete });
   return true;
 }

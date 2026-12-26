@@ -233,6 +233,11 @@
     }
   }
 
+  &__field-warning {
+    margin-top: 4px;
+    color: var(--forge-warning, #e0b050);
+  }
+
   &__field-ctrl {
     min-width: 0;
 

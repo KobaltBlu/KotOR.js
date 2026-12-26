@@ -35,6 +35,7 @@ import {
   joinProjectRel,
   sanitizeProjectEntryName,
 } from "@apps/forge/helpers/projectExplorerActions";
+import { renameBlueprintSource } from "@apps/forge/module-editor/blueprints/blueprintClone";
 import { retargetOpenProjectEditors } from "@apps/forge/helpers/retargetProjectTabs";
 import { canUndoDelete, deleteProjectEntry, duplicateName, importFilesInto, moveProjectEntry, namesIn, undoDelete } from "@apps/forge/helpers/projectFileActions";
 import { TabSearchState } from "@apps/forge/states/tabs/TabSearchState";
@@ -267,6 +268,9 @@ export const TabProjectExplorer = function (props: BaseTabProps) {
       return;
     }
     retargetOpenProjectEditors(rel, dest);
+    if (node.type !== "group") {
+      await renameBlueprintSource(rel, dest).catch((e) => console.error("renameBlueprintSource", e));
+    }
     await refreshExplorer();
   }, [refreshExplorer]);
 

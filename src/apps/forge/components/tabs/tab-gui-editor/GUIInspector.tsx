@@ -17,6 +17,7 @@ import {
   GUI_ROOT_PATH,
   guiControlTypeLabel,
   guiControlTypeOptions,
+  guiTagIsShared,
   listGuiMoveToTargets,
   GUI_MOVETO_NONE,
   GUI_MOVETO_DIRS,
@@ -234,6 +235,9 @@ function ControlChromeFields(props: {
               tab.setSelectedScalar("TAG", GFFDataType.CEXOSTRING, e.target.value, `tag:${pathKey}`, nestPath)
             }
           />
+          {!nestPath && guiTagIsShared(tab.gff, tab.selectedNode) ? (
+            <div className="tab-gui-editor__field-warning" role="status">Another control has this name. Give it one of its own.</div>
+          ) : null}
         </FieldRow>
 
         {!isRoot && !hideType ? (

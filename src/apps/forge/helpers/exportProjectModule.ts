@@ -10,7 +10,9 @@ import { ERFObject } from "@core/resource/ERFObject";
 import { ResourceTypes } from "@core/resource/ResourceTypes";
 
 const EXCLUDED_EXT = new Set(["nss", "json", "md", "txt", "ts", "tsx", "js", "map", "log"]);
-const EXCLUDED_PREFIXES = [".forge/", ".git/"];
+/** Whole archives and what the games read from their own folders, never out of a module. */
+const NEVER_IN_MODULE = new Set(["mod", "rim", "erf", "sav", "hak", "nwm", "key", "bif", "tlk", "bik", "mp3"]);
+const EXCLUDED_FOLDERS = new Set([".forge", ".git"]);
 
 export interface PackProjectModuleOptions {
   files: string[];
@@ -88,10 +90,8 @@ export function shouldPackProjectFile(filepath: string): boolean {
   if (!rel || rel.endsWith("/")) {
     return false;
   }
-  for (let i = 0; i < EXCLUDED_PREFIXES.length; i++) {
-    if (rel.startsWith(EXCLUDED_PREFIXES[i])) {
-      return false;
-    }
+  if (rel.split("/").slice(0, -1).some((folder) => EXCLUDED_FOLDERS.has(folder.toLowerCase()))) {
+    return false;
   }
   const name = basename(rel);
   const dot = name.lastIndexOf(".");
@@ -99,7 +99,7 @@ export function shouldPackProjectFile(filepath: string): boolean {
     return false;
   }
   const ext = name.slice(dot + 1).toLowerCase();
-  if (EXCLUDED_EXT.has(ext)) {
+  if (EXCLUDED_EXT.has(ext) || NEVER_IN_MODULE.has(ext)) {
     return false;
   }
   return typeof ResourceTypes[ext] === "number";

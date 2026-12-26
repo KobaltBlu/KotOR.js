@@ -262,12 +262,65 @@ export async function recordBlueprintSource(copy: string, source: string, ext: B
   const root = sources.get(from) ?? from;
   if (key === root || sources.get(key) === root) return;
   sources.set(key, root);
+  await writeSources(sources);
+}
+
+async function writeSources(sources: Map<string, string>): Promise<void> {
   if (!ProjectFileSystem.hasRoot()) return;
   const json = JSON.stringify(Object.fromEntries([...sources].sort(([a], [b]) => a.localeCompare(b))), null, 2);
   await ProjectFileSystem.writeFile(SOURCES_FILE, new TextEncoder().encode(json));
 }
 
+const fileNameOf = (path: string): string => (String(path || "").replace(/\\/g, "/").split("/").pop() || "").toLowerCase();
+
+/** A project file was renamed: what is recorded of it, and of its copies, follows. */
+export async function renameBlueprintSource(from: string, to: string): Promise<void> {
+  const [old, next] = [fileNameOf(from), fileNameOf(to)];
+  if (old === next || !isBlueprintExt(old.split(".").pop() ?? "")) return;
+  const sources = await blueprintSources();
+  const source = sources.get(old);
+  let changed = sources.delete(old);
+  const ext = old.split(".").pop() as BlueprintExt;
+  // A file that is no longer this type of blueprint isn't a copy of one, nor the source of any.
+  const sameType = next.endsWith(`.${ext}`);
+  if (source && sameType) sources.set(next, source);
+  // Copies made from it still are, unless the old name is also a blueprint of the game's.
+  if (sameType && !gameHasBlueprint(old.slice(0, old.lastIndexOf(".")), ext)) {
+    for (const [copy, from] of sources) {
+      if (from !== old) continue;
+      sources.set(copy, next);
+      changed = true;
+    }
+  }
+  if (changed) await writeSources(sources);
+}
+
+/** Project files were deleted: forget what they were copies of. Returns what was forgotten. */
+export async function forgetBlueprintSources(paths: string[]): Promise<Map<string, string>> {
+  const sources = await blueprintSources();
+  const forgotten = new Map<string, string>();
+  for (const name of paths.map(fileNameOf)) {
+    const source = sources.get(name);
+    if (!source) continue;
+    forgotten.set(name, source);
+    sources.delete(name);
+  }
+  if (forgotten.size) await writeSources(sources);
+  return forgotten;
+}
+
+/** Put back what {@link forgetBlueprintSources} took. */
+export async function restoreBlueprintSources(forgotten: Map<string, string>): Promise<void> {
+  if (!forgotten.size) return;
+  const sources = await blueprintSources();
+  forgotten.forEach((source, copy) => sources.set(copy, source));
+  await writeSources(sources);
+}
+
 /* ---------------------------------------------------------------- clone */
+
+/** The field a blueprint names itself in: stores have their own. */
+const nameFieldOf = (gff: KotOR.GFFObject): string => (/^UTM/i.test(gff.FileType) ? "ResRef" : "TemplateResRef");
 
 function setStringField(gff: KotOR.GFFObject, label: string, type: number, value: string, addIfMissing: boolean): void {
   const root = gff.RootNode;
@@ -279,13 +332,13 @@ function setStringField(gff: KotOR.GFFObject, label: string, type: number, value
 }
 
 /**
- * The source blueprint's data as a copy named `resref`: its TemplateResRef
- * is the new name, and so is its tag (a copy that kept the source's tag
+ * The source blueprint's data as a copy named `resref`: the name it holds
+ * is the new one, and so is its tag (a copy that kept the source's tag
  * would share it with every object of the source).
  */
 export function cloneBlueprintBuffer(buffer: Uint8Array, resref: string): Uint8Array {
   const gff = new KotOR.GFFObject(buffer);
-  setStringField(gff, "TemplateResRef", KotOR.GFFDataType.RESREF, resref, true);
+  setStringField(gff, nameFieldOf(gff), KotOR.GFFDataType.RESREF, resref, true);
   setStringField(gff, "Tag", KotOR.GFFDataType.CEXOSTRING, resref, false);
   return gff.getExportBuffer();
 }
@@ -345,7 +398,7 @@ export async function copyBlueprintIntoProject(resref: string, ext: BlueprintExt
 /* ---------------------------------------------------------------- reset */
 
 /** What a copy keeps as its own when its other fields go back to its source's. */
-const CLONE_OWN_FIELDS = new Set(["TemplateResRef", "Tag"]);
+const CLONE_OWN_FIELDS = new Set(["TemplateResRef", "ResRef", "Tag"]);
 
 /**
  * Put fields of copy `resref` back to its source's values, in the copy's
@@ -375,7 +428,7 @@ export async function resetBlueprintFields(resref: string, ext: BlueprintExt, la
     ...base.RootNode.getFields().map((field) => field.getLabel()),
   ]);
   const wanted = (labels ?? [...all].filter((label) => !CLONE_OWN_FIELDS.has(label)))
-    .filter((label) => label !== "TemplateResRef" && differs(label));
+    .filter((label) => label !== "TemplateResRef" && label !== "ResRef" && differs(label));
   if (!wanted.length) return [];
 
   for (const label of wanted) {
