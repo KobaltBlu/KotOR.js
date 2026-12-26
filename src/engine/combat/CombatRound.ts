@@ -2144,8 +2144,7 @@ export class CombatRound {
     const base = creature.getBaseAttackBonus();
     const twoWeapons = this.calculateTwoWeaponModifier(creature, offHandSwing);
     const smallOffHand = !offHandSwing && this.hasLightOffHand(creature) ? 2 : 0;
-    // Special-attack feat to-hit penalty
-    const featPenalty = combatAction.feat?.getAttackPenalty() || 0;
+    const featModifier = combatAction.feat?.getAttackModifier(weapon) || 0;
     const duelingFeat = this.getDuelingFeat(creature);
     const dueling: LogPart = [AttackPart.FEAT, this.getFeatText(duelingFeat), this.getDuelingAttackBonus(creature)];
     let closeRange = 0;
@@ -2203,7 +2202,7 @@ export class CombatRound {
       [AttackPart.BASE, base],
       [AttackPart.TWO_WEAPONS, twoWeapons - smallOffHand],
       [AttackPart.SMALL_OFF_HAND, smallOffHand],
-      [AttackPart.FEAT, this.getFeatText(combatAction.feat?.id), -featPenalty],
+      [AttackPart.FEAT, this.getFeatText(combatAction.feat?.id), featModifier],
       ...(targeting ? [targeting] : []),
       ...(isTSL ? [close, melee, dueling, dualStrike] : [dueling, close, melee]),
       [
@@ -3095,7 +3094,7 @@ export class CombatRound {
     // row), or GetClientMeleeAnimation via calculateAttackAnimation for cutscene
     // rows / live melee feats (Power Attack → f*a3, Flurry → f*a2, Crit → f*a1).
     // Basic engaged choreography (c*aN) stays below when no feat stamped a name.
-    // Force Jump stamps a bare featId (no talent) for the f*a4 leap-strike.
+    // Force Jump picks the f*a4 leap-strike.
     if(
       combatAction.resultsCalculated ||
       (!creatureCombatAnim && (combatAction.feat || combatAction.featId > 0) && !combatAction.animationName)
