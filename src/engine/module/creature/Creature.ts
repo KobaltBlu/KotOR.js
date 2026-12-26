@@ -2494,6 +2494,8 @@ export class Creature extends GameObject {
       this.clearAllActions();
       GameState.PartyManager.getCurrentPlayer().actionUseObject(this.getLootUseTarget() as GameObject);
     }else if(!this.isDead()){
+      // Someone fighting on the wrong side for a while has nothing to say.
+      if(this.changedSides) return;
       this.clearAllActions();
       if(this.getConversation() && this.getConversation().resref){
         GameState.PartyManager.getCurrentPlayer().actionDialogObject(this, this.getConversation().resref, false, undefined, undefined, true);

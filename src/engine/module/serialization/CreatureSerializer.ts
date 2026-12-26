@@ -176,6 +176,7 @@ export class CreatureSerializer implements GameObjectSerializer<Creature, GFFObj
     if (root.hasField('ForceAlwaysUpdate')) target.forceAlwaysUpdate = readBoolByte(root, 'ForceAlwaysUpdate');
     if (!root.hasField('CurrentForce')) target.currentForce = target.forcePoints | 0;
 
+    if (root.hasField('Confused')) target.changedSides = readBoolByte(root, 'Confused');
     if (root.hasField('Min1HP')) target.min1HP = readBoolByte(root, 'Min1HP');
     if (root.hasField('NaturalAC')) target.naturalAC = readByte(root, 'NaturalAC');
     if (root.hasField('NoPermDeath')) target.noPermDeath = readByte(root, 'NoPermDeath');
@@ -455,6 +456,7 @@ export class CreatureSerializer implements GameObjectSerializer<Creature, GFFObj
     addByte(gff.RootNode, 'MovementRate', source.getMovementRate());
     addByte(gff.RootNode, 'NaturalAC', source.naturalAC);
     if (context?.gameKey === 'k2') {
+      addByte(gff.RootNode, 'Confused', source.changedSides ? 1 : 0);
       addInt(gff.RootNode, 'BonusForcePoints', source.bonusForcePoints | 0);
       addInt(gff.RootNode, 'AssignedPup', source.assignedPuppetId ?? -1);
       addByte(gff.RootNode, 'ForceAlwaysUpdate', source.forceAlwaysUpdate ? 1 : 0);
