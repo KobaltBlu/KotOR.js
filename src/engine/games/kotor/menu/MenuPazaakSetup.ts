@@ -2,6 +2,7 @@ import type { PadControlGlyph } from "@engine/gui/GameMenu";
 import { PazaakCards } from "@core/enums/minigames/PazaakCards";
 import { PazaakSideDeckSlots } from "@core/enums/minigames/PazaakSideDeckSlots";
 import { PazaakTutorial } from "@engine/minigames/PazaakTutorial";
+import { sharedPazaak } from "@engine/multiplayer/multiplayerRole";
 import { GameState } from "@engine/runtime/GameState";
 import { GameMenu } from "@engine/gui";
 import type { GUIControl } from "@engine/gui";
@@ -139,6 +140,9 @@ export class MenuPazaakSetup extends GameMenu {
           MSG_CONFIRM_SIDE_DECK,
           () => {
             this.close();
+            if(sharedPazaak()?.ready()){
+              return;
+            }
             GameState.MenuManager.MenuPazaakGame.open();
           },
           () => {}

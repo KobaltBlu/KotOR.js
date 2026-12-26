@@ -1,4 +1,4 @@
-import { driveRemoteCreature, isRemotelyPlayed, openRemoteContainer } from "@engine/multiplayer/multiplayerRole";
+import { driveRemoteCreature, isRemotelyPlayed, openRemoteContainer, sharedPazaak } from "@engine/multiplayer/multiplayerRole";
 import { CreatureStealthVisuals } from "@engine/module/creature/CreatureStealthVisuals";
 import { GFFObject } from "@core/resource/GFFObject";
 import { GpuOdysseyModel } from "@engine/render/gpu/GpuOdysseyModel";
@@ -2486,6 +2486,9 @@ export class Creature extends GameObject {
 
     //You can't interact with yourself
     if(this === GameState.PartyManager.Player && GameState.PartyManager.getCurrentPlayer() === this){
+      return;
+    }
+    if(sharedPazaak()?.clicked(this)){
       return;
     }
 

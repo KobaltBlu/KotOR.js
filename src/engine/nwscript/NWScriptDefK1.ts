@@ -5537,8 +5537,8 @@ NWScriptDefK1.Actions = {
       GameState.PazaakManager.ShowTutorial = !!args[3];
       GameState.PazaakManager.SetOpponent(args[4] as Creature || this.caller as Creature);
       GameState.PazaakManager.Won = false;
-      
-      GameState.PazaakManager.StartGame();
+
+      GameState.PazaakManager.StartGame(remoteUserOf(this.caller));
     }
   },
   365:{

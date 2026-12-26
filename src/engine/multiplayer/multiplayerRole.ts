@@ -12,6 +12,8 @@ import type { GameObject } from "@engine/module/game-object/GameObject";
 import { GameState } from "@engine/runtime/GameState";
 import { makeOrder, OrderKind } from "@engine/multiplayer/orders/Order";
 import type { Order } from "@engine/multiplayer/orders/Order";
+import type { PazaakHooks } from "@engine/multiplayer/pazaak/PazaakHooks";
+import { heroWhoSpokeTo } from "@engine/multiplayer/hero/heroTalk";
 import { privateSpeaker } from "@engine/multiplayer/private-talks/privateTalk";
 import type { ConversationLook, TalkMove } from "@engine/multiplayer/shared/ConversationSeat";
 
@@ -81,6 +83,7 @@ export interface MultiplayerHooks {
   give?(item: Item, player: number): void;
   /** Host: things that are seen but are not objects. */
   visuals?: VisualHooks;
+  pazaak?: PazaakHooks;
 }
 
 /** A movie that all players watch at the same time. */
@@ -231,6 +234,11 @@ export function sharedMovies(): MovieHooks | undefined {
   return hooks.movies;
 }
 
+/** Undefined in a single-player game, where Pazaak is the game's own. */
+export function sharedPazaak(): PazaakHooks | undefined {
+  return hooks.pazaak;
+}
+
 export function tellStoryEnded(): void {
   hooks.storyEnded?.();
 }
@@ -243,10 +251,12 @@ export function openRemoteScreen(creature: Creature, request: RemoteScreenReques
   hooks.screen?.(creature, request);
 }
 
-/** Whoever the script is about: the one in a private talk, or who used or spoke to its object. Only when a guest plays them. */
+/** Whoever the script is about: the one in a private talk, whose own script it is, or who used or spoke to its object. Only when a guest plays them. */
 export function remoteUserOf(caller: unknown): Creature | undefined {
   if(role !== 'host') return undefined;
-  const user = privateSpeaker() ?? (caller as { lastUsedBy?: Creature } | undefined)?.lastUsedBy ?? GameState.CutsceneManager.listener;
+  if(!privateSpeaker() && isRemotelyPlayed(caller as Creature | undefined)) return caller as Creature;
+  const user = privateSpeaker() ?? (caller as { lastUsedBy?: Creature } | undefined)?.lastUsedBy
+    ?? heroWhoSpokeTo(caller) ?? GameState.CutsceneManager.listener;
   return isRemotelyPlayed(user) ? user as Creature : undefined;
 }
 

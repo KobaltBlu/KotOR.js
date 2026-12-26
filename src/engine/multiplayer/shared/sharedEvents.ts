@@ -1,3 +1,4 @@
+import { PAZAAK_BOARD, PAZAAK_NEWS } from "@engine/multiplayer/pazaak/pazaakBoard";
 import { bool, bytes, f32, i32, list, struct, text, u16, u32, u8 } from "@engine/multiplayer/wire/codec";
 import type { Codec, CodecValue } from "@engine/multiplayer/wire/codec";
 import { ByteReader } from "@engine/multiplayer/wire/ByteReader";
@@ -34,6 +35,10 @@ export enum SharedEvent {
   Gift = 18,
   /** The credits roll. */
   Credits = 19,
+  /** A game of Pazaak, as this player sees it. */
+  Pazaak = 20,
+  /** A sound or a message from that game. */
+  PazaakNews = 21,
 }
 
 export enum AwayReason {
@@ -99,6 +104,8 @@ export const SHARED_CODECS = {
   [SharedEvent.CastChange]: struct({ serial: u32, stopped: bool, flightMs: f32 }),
   [SharedEvent.Gift]: struct({ from: text(64), item: text(256) }),
   [SharedEvent.Credits]: struct({ isTransparent: bool }),
+  [SharedEvent.Pazaak]: PAZAAK_BOARD,
+  [SharedEvent.PazaakNews]: PAZAAK_NEWS,
   [SharedEvent.Away]: struct({ reason: u8 }),
   [SharedEvent.Reputation]: struct({ sides: list(struct({ id: u32, towards: list(u8, 256) }), 256) }),
 } satisfies Record<SharedEvent, Codec<any>>;

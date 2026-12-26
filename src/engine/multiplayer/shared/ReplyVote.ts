@@ -2,7 +2,7 @@
 export const VOTE_SECONDS = 20;
 const HIGHEST_ROLL = 100;
 
-const throwDie = (): number => 1 + Math.floor(Math.random() * HIGHEST_ROLL);
+export const throwDie = (): number => 1 + Math.floor(Math.random() * HIGHEST_ROLL);
 
 /** One choice made by the whole group: everyone picks, everyone who picked rolls, the highest roll decides. */
 export class ReplyVote {

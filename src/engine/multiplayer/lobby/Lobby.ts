@@ -30,7 +30,7 @@ const REFUSALS: Record<RefusalReason, string> = {
 
 const AWAY: Partial<Record<AwayReason, string>> = {
   [AwayReason.Minigame]: 'The host is playing a minigame. The rest goes on after it.',
-  [AwayReason.Pazaak]: 'The host is playing Pazaak. The rest goes on after it.',
+  [AwayReason.Pazaak]: 'The host is playing Pazaak. Click their character to watch.',
   [AwayReason.Defeated]: 'The party has fallen. Wait here while the host loads a save.',
   [AwayReason.Ended]: 'The story is over. If the host loads a save, you join them there.',
 };

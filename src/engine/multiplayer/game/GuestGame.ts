@@ -11,6 +11,7 @@ import { enterSavedHeroes } from "@engine/multiplayer/hero/guestHeroes";
 import { isAwaitingTraining, isNewJedi, isTaughtInPerson } from "@engine/multiplayer/hero/jediTraining";
 import { pathRows } from "@engine/multiplayer/hero/pathRows";
 import { choicesOf } from "@engine/multiplayer/hero/makeHero";
+import { GuestPazaak } from "@engine/multiplayer/pazaak/GuestPazaak";
 import { WatchingEye } from "@engine/multiplayer/game/WatchingEye";
 import { isGuestHero } from "@engine/multiplayer/hero/storyParty";
 import { GameplayCapture } from "@engine/render/GameplayCapture";
@@ -58,6 +59,7 @@ export class GuestGame {
     nameOf: (player) => this.session.lobby?.players.find((p) => p.id === player)?.name ?? '',
     answer: (serial, skip) => this.session.answerMovie(serial, skip),
   });
+  #pazaak = new GuestPazaak((order) => this.#send(order));
   #busy = false;
   /** What this player's own character is called, once it was made. */
   heroName = '';
@@ -96,6 +98,7 @@ export class GuestGame {
       talk: (move, reply) => { this.#talk(move, reply); return true; },
       conversation: () => this.#seat.look(),
       movies: this.#movie,
+      pazaak: this.#pazaak,
       picksPath: (creature) => this.#picksPath(creature),
       heroMade: () => { this.#sendHero(); return true; },
       others: () => (this.session.lobby?.players ?? []).filter((p) => p.connected && p.id !== this.session.self?.id).map(({ id, name }) => ({ id, name })),
@@ -115,9 +118,13 @@ export class GuestGame {
           if(reason === AwayReason.Ended) this.#isOver = true;
           else events.hostAway?.(reason);
         }
-        else this.#shared?.apply(type, body);
+        else if(!this.#shared) return;
+        else if(type === SharedEvent.Pazaak) this.#pazaak.show(decodeShared(SharedEvent.Pazaak, body));
+        else if(type === SharedEvent.PazaakNews) this.#pazaak.news(decodeShared(SharedEvent.PazaakNews, body));
+        else this.#shared.apply(type, body);
       },
       commandRefused: (refusal) => {
+        this.#pazaak.refused();
         // What the player did here didn't happen there.
         this.#send(makeOrder(OrderKind.Resync));
         events.commandRefused?.(refusal);
@@ -206,6 +213,7 @@ export class GuestGame {
         const { id, data } = this.#loading;
         this.#loading = undefined;
         this.#isOver = false;
+        this.#pazaak.end();
         this.#shared?.end();
         this.#shared = undefined;
         this.#applier = new WorldApplier();
@@ -370,6 +378,7 @@ export class GuestGame {
 
   #end(): void {
     this.#movie.close();
+    this.#pazaak.end();
     this.#shared?.end();
     this.#shared = undefined;
     setMultiplayerRole('single');

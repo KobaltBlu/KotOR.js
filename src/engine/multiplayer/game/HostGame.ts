@@ -35,6 +35,7 @@ import { GuestOrders } from "@engine/multiplayer/orders/GuestOrders";
 import { makeGuestSave } from "@engine/multiplayer/guest-saves/guestSave";
 import type { SaveFiles } from "@engine/multiplayer/guest-saves/guestSave";
 import { packSave } from "@engine/multiplayer/guest-saves/packSave";
+import { HostPazaak } from "@engine/multiplayer/pazaak/HostPazaak";
 import { OrderRefused } from "@engine/multiplayer/orders/OrderRefused";
 import { AwayReason, encodeShared, SharedEvent } from "@engine/multiplayer/shared/sharedEvents";
 import { ConversationSeat, listNames, TalkMove } from "@engine/multiplayer/shared/ConversationSeat";
@@ -122,6 +123,16 @@ export class HostGame {
     give: (from, item, to) => this.#give(from, item, to),
     askToSave: (guest) => this.#askToSave(guest),
     talk: (playerId, move, reply) => this.#conversation.move(playerId, move, reply),
+    pazaak: (playerId, order) => this.#pazaak.take(playerId, order),
+  });
+  #pazaak = new HostPazaak({
+    self: HOST_PLAYER_ID,
+    playerOf: (creature) => creature && creature === GameState.PartyManager.Player ? HOST_PLAYER_ID : this.#playerOf(creature)?.id,
+    creatureOf: (playerId) => this.creatureOf(playerId),
+    tell: (playerId, kind, data) => {
+      const guest = this.session.playing().find((g) => g.id === playerId);
+      if(guest) this.session.sendEvent(guest, kind, data);
+    },
   });
   /** Rooms guests' characters are in or can see. */
   #watched = new Set<AreaRoom>();
@@ -160,8 +171,8 @@ export class HostGame {
       ...events,
       guestJoined: (guest) => { this.#join(guest); events.guestJoined?.(guest); },
       guestLoaded: (guest) => { this.#loaded(guest); events.guestLoaded?.(guest); },
-      guestLeft: (guest, reason) => { this.#orders.forget(guest.id); this.#refreshRemote(); this.#movie.playersChanged(); events.guestLeft?.(guest, reason); this.#makersChanged(); },
-      guestRemoved: (guest) => { this.#benchHero(guest.id); this.#seats.delete(guest.id); this.#refreshRemote(); events.guestRemoved?.(guest); this.#makersChanged(); },
+      guestLeft: (guest, reason) => { this.#pazaak.left(guest.id); this.#orders.forget(guest.id); this.#refreshRemote(); this.#movie.playersChanged(); events.guestLeft?.(guest, reason); this.#makersChanged(); },
+      guestRemoved: (guest) => { this.#pazaak.left(guest.id); this.#benchHero(guest.id); this.#seats.delete(guest.id); this.#refreshRemote(); events.guestRemoved?.(guest); this.#makersChanged(); },
       heroMade: (guest, choices) => this.#takeHero(guest, choices),
       makingHero: (guest, open) => {
         const seat = this.#seats.get(guest.id);
@@ -209,8 +220,9 @@ export class HostGame {
         else await this.#shareSave(dir, slot, name);
       },
       heroMade: (begin) => this.#holdsNewGame(begin),
-      holdsStart: () => this.#holdsStart(),
+      holdsStart: () => this.#holdsStart() || this.#pazaak.notice(),
       movies: this.#movie,
+      pazaak: this.#pazaak,
       storyEnded: () => this.#tellAll(SharedEvent.Away, encodeShared(SharedEvent.Away, { reason: AwayReason.Ended })),
       credits: (isTransparent) => this.#tellAll(SharedEvent.Credits, encodeShared(SharedEvent.Credits, { isTransparent })),
       others: () => this.session.guests.filter((g) => g.connection && this.#seats.get(g.id)?.hero).map(({ id, name }) => ({ id, name })),
@@ -592,12 +604,13 @@ export class HostGame {
       const room = this.creatureOf(guest.id)?.room;
       if(room) for(const seen of [room, ...room.linkedRoomsArray]) this.#watched.add(seen);
     }
-    const topics = this.#topics();
+    const shared = this.#topics();
     for(const guest of playing){
       const view = this.#seats.get(guest.id)?.view;
       const viewer = (this.creatureOf(guest.id) ?? GameState.PartyManager.party[0]).position;
       for(const records of view?.update(this.#capture, now, viewer) ?? []) this.session.sendWorld(guest, now, records);
       const own = this.creatureOf(guest.id);
+      const topics = [...shared, this.#pazaak.topicFor(guest.id)];
       this.#seats.get(guest.id)?.shared?.update(
         own ? [stockTopic(carriedBy(own)), ...topics, queueTopic(own, this.#serials)] : topics,
         (kind, data) => this.session.sendEvent(guest, kind, data));
@@ -647,6 +660,7 @@ export class HostGame {
 
   #converse(now: number): void {
     const paused = GameState.State === EngineState.PAUSED;
+    this.#pazaak.update(Math.min(now - this.#lastUpdate, LONGEST_FRAME));
     this.#conversation.update(paused ? 0 : Math.min(now - this.#lastUpdate, LONGEST_FRAME));
     this.#lastUpdate = now;
     this.#takeSeat();
@@ -678,15 +692,15 @@ export class HostGame {
   #isHeld(): boolean {
     // After a defeat everyone still sees the party fall.
     const elsewhere = this.#away === AwayReason.Minigame || this.#away === AwayReason.Pazaak;
-    return elsewhere || GameState.State === EngineState.PAUSED || GameState.Mode === EngineMode.GUI;
+    return elsewhere || !!this.#pazaak.notice() || GameState.State === EngineState.PAUSED || GameState.Mode === EngineMode.GUI;
   }
 
   /** Guests wait while the host does something only one player can. */
   #tellAway(): void {
-    const { MenuPazaakGame } = GameState.MenuManager;
+    const { MenuPazaakGame, MenuPazaakSetup } = GameState.MenuManager;
     const away = GameState.GameOverManager.GetGameOver() ? AwayReason.Defeated
       : GameState.Mode === EngineMode.MINIGAME ? AwayReason.Minigame
-      : MenuPazaakGame?.isVisible() ? AwayReason.Pazaak : AwayReason.Back;
+      : !this.#pazaak.isShown() && (MenuPazaakGame?.isVisible() || MenuPazaakSetup?.isVisible()) ? AwayReason.Pazaak : AwayReason.Back;
     if(away === this.#away) return;
     this.#away = away;
     this.#sendPause();

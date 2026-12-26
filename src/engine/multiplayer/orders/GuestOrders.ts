@@ -51,6 +51,7 @@ interface Desk {
   /** Items this player already has. */
   known(playerId: number): Map<number, string>;
   talk(playerId: number, move: TalkMove, reply: number): void;
+  pazaak(playerId: number, order: Order): void;
   askToSave(guest: Guest): void;
   /** Hands something from the bag in use to another player. */
   give(from: number, item: Item | undefined, to: number): void;
@@ -150,6 +151,7 @@ export class GuestOrders {
       case OrderKind.Give:
         this.desk.give(guest.id, GameState.InventoryManager.inventory.find((i: Item) => i.id === order.item), order.value);
         return;
+      case OrderKind.Pazaak: this.desk.pazaak(guest.id, order); return;
       case OrderKind.AskToSave: this.desk.askToSave(guest); return;
       case OrderKind.TakeAll:
       case OrderKind.TakeItem:

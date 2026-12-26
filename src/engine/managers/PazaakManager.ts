@@ -9,6 +9,8 @@ import { PazaakTurnState } from "@core/enums/minigames/PazaakTurnState";
 import { IPTPazaakCard } from "@core/interface/minigames/IPTPazaakCard";
 import { IPazaakTable } from "@core/interface/minigames/IPazaakTable";
 import { Creature } from "@engine/module/creature/Creature";
+import { sharedPazaak } from "@engine/multiplayer/multiplayerRole";
+import { PazaakMove } from "@engine/multiplayer/pazaak/PazaakHooks";
 import type { NWScriptInstance } from "@engine/nwscript/NWScriptInstance";
 import { PazaakConfig as PazaakConfig_TSL } from "@engine/games/tsl/minigames/pazaakConfig";
 import { PazaakConfig as PazaakConfig_KOTOR } from "@engine/games/kotor/minigames/pazaakConfig";
@@ -282,6 +284,8 @@ export class PazaakManager {
   /** Shuffled main deck, drawn from the end. Persists across sets until exhausted. */
   static MainDeck: IPazaakCard[] = [];
   static MainDeckIndex: number = -1;
+  /** Another player has the second table, not the game. Only in multiplayer. */
+  static IsVersus: boolean = false;
   /** TSL alternates who opens each set; the player opens the first. */
   static PlayerOpensNextSet: boolean = true;
 
@@ -332,7 +336,10 @@ export class PazaakManager {
     }
   }
 
-  static StartGame(){
+  /**
+   * @param player - who plays, when a script starts it for a player on another machine
+   */
+  static StartGame(player?: Creature){
     /**
      * Set the config based on the game engine
      */
@@ -382,6 +389,10 @@ export class PazaakManager {
     }
 
     this.Actions = [];
+    this.IsVersus = false;
+    if(sharedPazaak()?.started(player)){
+      return;
+    }
     GameState.MenuManager.MenuPazaakSetup.open();
   }
 
@@ -534,6 +545,9 @@ export class PazaakManager {
     if(GameState.MenuManager?.MenuPazaakSetup?.bVisible){
       GameState.MenuManager.MenuPazaakSetup.close();
     }
+    if(sharedPazaak()?.quit()){
+      return;
+    }
     // Quitting before the match starts counts as a loss with nothing wagered,
     // and still reports back through the end script.
     this.Won = false;
@@ -554,6 +568,11 @@ export class PazaakManager {
     if(this.EndScriptInstance){
       this.EndScriptInstance.run(undefined);
     }
+  }
+
+  /** Whether a person has this table, rather than the game. */
+  static IsPlayed(tableIndex: number): boolean {
+    return tableIndex == PazaakTurnMode.PLAYER || this.IsVersus;
   }
 
   static ProcessActionQueue(delta: number){
@@ -578,16 +597,19 @@ export class PazaakManager {
      * Play a GUI sound
      */
     else if(action.type == PazaakActionType.PLAY_GUI_SOUND){
-      GameState.guiAudioEmitter.playSoundFireAndForget(this.GetActionPropertyAsString(0, 0));
+      const sound = this.GetActionPropertyAsString(0, 0);
+      if(!sharedPazaak()?.sound(sound)){
+        GameState.guiAudioEmitter.playSoundFireAndForget(sound);
+      }
       actionStatus = ActionStatus.COMPLETE;
     }
     /**
      * Begin the round
      */
     else if(action.type == PazaakActionType.BEGIN_ROUND){
-      // K1: the player always opens. TSL: the opener alternates every set.
+      // K1: the player always opens. TSL: the opener alternates every set, as it does between two players.
       let opener = PazaakTurnMode.PLAYER;
-      if(this.IsTSL){
+      if(this.IsTSL || this.IsVersus){
         opener = this.PlayerOpensNextSet ? PazaakTurnMode.PLAYER : PazaakTurnMode.OPPONENT;
         this.PlayerOpensNextSet = !this.PlayerOpensNextSet;
       }
@@ -615,7 +637,7 @@ export class PazaakManager {
       table.handCardPlayed = false;
       if(table.stand){
         this.AddActionFront(tableIndex, PazaakActionType.END_TURN, [tableIndex, 1]);
-      }else if(tableIndex == PazaakTurnMode.OPPONENT){
+      }else if(!this.IsPlayed(tableIndex)){
         // The AI's turn always starts with its draw step.
         this.AIState = 0;
         this.AddActionFront(tableIndex, PazaakActionType.AI_DETERMINE_MOVE, [tableIndex]);
@@ -740,8 +762,10 @@ export class PazaakManager {
       }else{
         console.log(`PazaakManager: End game ${winner == PazaakTurnMode.PLAYER ? 'Player' : 'Opponent'} wins! | credits muted (MaxWager<=0)`);
       }
-      GameState.MenuManager.MenuPazaakGame.close();
-      this.runEndScript();
+      if(!sharedPazaak()?.over()){
+        GameState.MenuManager.MenuPazaakGame.close();
+        this.runEndScript();
+      }
       actionStatus = ActionStatus.COMPLETE;
     }
     /**
@@ -760,7 +784,7 @@ export class PazaakManager {
 
       // A bust does not end the set on its own: the player may still recover with a
       // side card, and the set resolves once the turn ends.
-      if(tableIndex == PazaakTurnMode.PLAYER){
+      if(this.IsPlayed(tableIndex)){
         if(table.stand){
           this.AddActionFront(tableIndex, PazaakActionType.END_TURN, [tableIndex, 1]);
         }else{
@@ -844,7 +868,7 @@ export class PazaakManager {
 
       // A player who reaches 20, fills the board, or (TSL) takes the lead over a
       // standing opponent stands automatically. The AI's next step handles its own.
-      if(tableIndex == PazaakTurnMode.PLAYER && table.stand){
+      if(this.IsPlayed(tableIndex) && table.stand){
         this.AddActionFront(tableIndex, PazaakActionType.END_TURN, [tableIndex, 1]);
       }
       this.AddActionFront(tableIndex, PazaakActionType.WAIT, [1, 0]);
@@ -894,7 +918,9 @@ export class PazaakManager {
      */
     else if(action.type == PazaakActionType.SHOW_MESSAGE){
       const tlkId = this.GetActionPropertyAsNumber(0, 0);
-      GameState.MenuManager.InGameConfirm.fromStringRef(tlkId);
+      if(!sharedPazaak()?.message(tlkId)){
+        GameState.MenuManager.InGameConfirm.fromStringRef(tlkId);
+      }
       actionStatus = ActionStatus.COMPLETE;
     }
     if(actionStatus == ActionStatus.COMPLETE){
@@ -1169,7 +1195,10 @@ export class PazaakManager {
   /**
    * Begin the game
    */
-  static BeginGame(){
+  static BeginGame(
+    playerSideDeck: Map<PazaakSideDeckSlots, PazaakCards> = this.PlayerSideDeck,
+    opponentSideDeck: Map<PazaakSideDeckSlots, PazaakCards> = this.OpponentSideDeck
+  ){
     this.Tables[0].turnState = PazaakTurnState.DRAW_CARD;
     this.Tables[1].turnState = PazaakTurnState.WAITING;
     this.TurnMode = PazaakTurnMode.PLAYER;
@@ -1177,7 +1206,7 @@ export class PazaakManager {
     const tableCount = this.Tables.length;
     for(let i = 0; i < tableCount; i++){
       const table = this.Tables[i];
-      const sideDeck = !i ? this.PlayerSideDeck : this.OpponentSideDeck;
+      const sideDeck = !i ? playerSideDeck : opponentSideDeck;
 
       //Copy the side decks to the player and opponent tables
       for(let j = 0; j < PazaakSideDeckSlots.MAX_SLOTS; j++){
@@ -1232,6 +1261,9 @@ export class PazaakManager {
    * @param handIndex - The index of the card to play
    */
   static AddPlayHandCardAction(tableIndex: number, handIndex: number, flipped: boolean = false, swapped: boolean = false){
+    if(sharedPazaak()?.move(PazaakMove.PlayCard, handIndex, flipped, swapped)){
+      return;
+    }
     this.AddActionFront(tableIndex, PazaakActionType.PLAY_HAND_CARD, [
       tableIndex,
       handIndex,
@@ -1243,9 +1275,14 @@ export class PazaakManager {
   /**
    * TSL forfeit: after confirmation the match ends as an opponent win.
    */
-  static AddForfeitAction(){
+  static AddForfeitAction(tableIndex: number = PazaakTurnMode.PLAYER){
+    if(sharedPazaak()?.move(PazaakMove.Quit)){
+      return;
+    }
     this.ClearActions();
-    this.AddAction(PazaakTurnMode.PLAYER, PazaakActionType.END_GAME, [PazaakTurnMode.OPPONENT]);
+    this.AddAction(tableIndex, PazaakActionType.END_GAME, [
+      tableIndex == PazaakTurnMode.PLAYER ? PazaakTurnMode.OPPONENT : PazaakTurnMode.PLAYER
+    ]);
   }
 
   /**
@@ -1307,6 +1344,9 @@ export class PazaakManager {
    * End the turn
    */
   static AddEndTurnAction(tableIndex: number){
+    if(sharedPazaak()?.move(PazaakMove.EndTurn)){
+      return;
+    }
     this.ClearActions();
     this.AddAction(tableIndex, PazaakActionType.END_TURN, [tableIndex, 0]);
   }
@@ -1315,6 +1355,9 @@ export class PazaakManager {
    * Player stands
    */
   static AddStandAction(tableIndex: number  ){
+    if(sharedPazaak()?.move(PazaakMove.Stand)){
+      return;
+    }
     this.ClearActions();
     this.AddAction(tableIndex, PazaakActionType.END_TURN, [tableIndex, 1]);
   }

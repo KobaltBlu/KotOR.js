@@ -3,6 +3,7 @@ import { PazaakTurnMode } from "@core/enums/minigames/PazaakTurnMode";
 import { PazaakHandSlots } from "@core/enums/minigames/PazaakHandSlots";
 import { PazaakTableSlots } from "@core/enums/minigames/PazaakTableSlots";
 import { PazaakTutorial } from "@engine/minigames/PazaakTutorial";
+import { sharedPazaak } from "@engine/multiplayer/multiplayerRole";
 import { GameState } from "@engine/runtime/GameState";
 import { GameMenu } from "@engine/gui";
 import type { GUILabel, GUIButton, GUIControl } from "@engine/gui";
@@ -199,6 +200,9 @@ export class MenuPazaakGame extends GameMenu {
       });
 
       this.getStandButton()?.addEventListener('click', () => {
+        if(sharedPazaak()?.leave()){
+          return;
+        }
         if(this.noClicks()){
           return;
         }
@@ -233,6 +237,9 @@ export class MenuPazaakGame extends GameMenu {
    * Ask to forfeit; confirming ends the match as a loss of the wager.
    */
   confirmForfeit(){
+    if(sharedPazaak()?.leave()){
+      return;
+    }
     GameState.guiAudioEmitter?.playSoundFireAndForget?.('gui_click');
     GameState.MenuManager.InGameConfirm.showConfirmDialog(
       TLK_FORFEIT_PAZAAK_CONFIRM,
@@ -369,6 +376,7 @@ export class MenuPazaakGame extends GameMenu {
    */
   noClicks(){
     return (
+      !!sharedPazaak()?.isBusy() ||
       GameState.PazaakManager.Actions.length > 0 || 
       GameState.PazaakManager.TurnMode != PazaakTurnMode.PLAYER
     );
@@ -376,6 +384,9 @@ export class MenuPazaakGame extends GameMenu {
 
   open(){
     super.open();
+    if(sharedPazaak()?.isShown()){
+      return;
+    }
     GameState.PazaakManager.BeginGame();
     // Show the one-time game start tutorial help.
     PazaakTutorial.setEnabled(!!GameState.PazaakManager.ShowTutorial);
@@ -388,7 +399,7 @@ export class MenuPazaakGame extends GameMenu {
    */
   update(delta: number){
     super.update(delta);
-    if(!GameState.MenuManager.InGameConfirm.isVisible()){
+    if(!GameState.MenuManager.InGameConfirm.isVisible() && !sharedPazaak()?.isShown()){
       GameState.PazaakManager.ProcessActionQueue(delta);
     }
     this.rebuild();
@@ -412,16 +423,19 @@ export class MenuPazaakGame extends GameMenu {
   rebuild(){
     this.setTurnIndicator(GameState.PazaakManager.TurnMode);
 
+    const names = sharedPazaak()?.names();
     // Keep the layout's own text when the player has no name to show.
-    const playerName = GameState.PartyManager.Player?.getName?.() || GameState.PartyManager.Player?.name;
+    const playerName = names?.[0] || GameState.PartyManager.Player?.getName?.() || GameState.PartyManager.Player?.name;
     if(playerName){
       this.LBL_PLRNAME?.setText(playerName);
     }
     const opponent = GameState.PazaakManager.Opponent;
-    this.LBL_NPCNAME?.setText(opponent ? (opponent.getName() || '') : '');
+    this.LBL_NPCNAME?.setText(names?.[1] ?? (opponent ? (opponent.getName() || '') : ''));
 
     this.updateTurnButton(this.getEndTurnButton(), GameState.PazaakManager.TurnState == PazaakTurnState.END_TURN);
     this.updateTurnButton(this.getStandButton(), GameState.PazaakManager.TurnState == PazaakTurnState.STAND);
+
+    this.showWatching(!!sharedPazaak()?.isWatching());
 
     // The flip legend only shows while the hand holds a card that can flip.
     let hasFlippable = false;
@@ -548,6 +562,31 @@ export class MenuPazaakGame extends GameMenu {
     if(control && control.getFillTextureName() !== texture){
       control.setFillTextureName(texture);
     }
+  }
+
+  /** The stand button's own text, while someone who only watches is offered to leave there. */
+  private standText?: string;
+
+  /** Only in multiplayer. */
+  private showWatching(isWatching: boolean){
+    const button = this.getStandButton();
+    if(!button || (!isWatching && this.standText === undefined)){
+      return;
+    }
+    if(isWatching){
+      button.disableSelection = false;
+    }
+    if(isWatching === (this.standText !== undefined)){
+      return;
+    }
+    if(isWatching){
+      this.standText = button.text.text;
+      button.setText('Leave');
+    }else{
+      button.setText(this.standText ?? '');
+      this.standText = undefined;
+    }
+    this.setControlShown(this.getEndTurnButton(), !isWatching);
   }
 
   setControlShown(control: GUILabel | GUIButton | undefined, shown: boolean){

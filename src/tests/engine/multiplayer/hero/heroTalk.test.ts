@@ -1,7 +1,7 @@
-import { beforeEach, describe, expect, it } from '@jest/globals';
+import { afterEach, beforeEach, describe, expect, it } from '@jest/globals';
 import { leaveHeroPlace, listenForHero, privateOwnerOf, takeHeroPlace } from '@engine/multiplayer/hero/heroTalk';
 import { FIRST_HERO_NUMBER } from '@engine/multiplayer/hero/storyParty';
-import { setMultiplayerRole } from '@engine/multiplayer/multiplayerRole';
+import { remoteUserOf, setMultiplayerRole, setRemoteCreatures } from '@engine/multiplayer/multiplayerRole';
 import { GameState } from '@engine/runtime/GameState';
 
 const standAt = (npcId: number, x: number): any => ({
@@ -53,5 +53,41 @@ describe('a conversation a guest\'s hero starts', () => {
     takeHeroPlace();
     leaveHeroPlace();
     expect([player.position.x, hero.position.x]).toEqual([0, 20]);
+  });
+
+  describe('is remembered for the scripts it leads to', () => {
+    const niklos = { id: 50 };
+
+    beforeEach(() => {
+      Object.assign(player, { id: 10 });
+      Object.assign(hero, { id: 11 });
+      (GameState as any).CutsceneManager = { owner: niklos, listener: player };
+      setMultiplayerRole('host');
+      setRemoteCreatures([hero.id]);
+    });
+
+    afterEach(() => setMultiplayerRole('single'));
+
+    it('until someone else talks', () => {
+      listenForHero(hero);
+      takeHeroPlace();
+      leaveHeroPlace();
+      expect(remoteUserOf(niklos)).toBe(hero);
+      expect(remoteUserOf({ id: 51 })).toBeUndefined();
+      listenForHero(player);
+      expect(remoteUserOf(niklos)).toBeUndefined();
+    });
+
+    it('as are scripts of the hero\'s own', () => {
+      listenForHero(player);
+      expect(remoteUserOf(hero)).toBe(hero);
+      expect(remoteUserOf(player)).toBeUndefined();
+    });
+
+    it('but not in a game for one', () => {
+      listenForHero(hero);
+      setMultiplayerRole('single');
+      expect(remoteUserOf(niklos)).toBeUndefined();
+    });
   });
 });
