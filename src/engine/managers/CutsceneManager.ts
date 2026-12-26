@@ -60,7 +60,6 @@ import { isCreature } from "@engine/module/guards/isCreature";
 import { isGameObject } from "@engine/module/guards/isGameObject";
 import {
   isAnimation2DAFlagSet,
-  isDialogAnimation,
 } from "@engine/module/animation/animation2daFlag";
 import { EngineModeController } from '@engine/runtime/EngineModeController';
 
@@ -183,6 +182,8 @@ export class CutsceneManager {
    * polled for WAIT_ANIM (IsAnimationPlayingInDialog).
    */
   static dialogAnimParticipants: GameObject[] = [];
+  /** The creatures in the line's animation list, with the animation each was given and the seconds one play of it has left. */
+  static listedAnimations: Map<GameObject, { animation: number; remaining: number }> = new Map();
   /** TSL ActionStartConversation nBarkX/nBarkY (−1 = default layout). */
   static barkScreenX: number = -1;
   static barkScreenY: number = -1;
@@ -444,6 +445,7 @@ export class CutsceneManager {
     this.clearPendingDialog();
     this.clearParticipantRetry();
     this.dialogAnimParticipants = [];
+    this.listedAnimations.clear();
     this.dialogNonDependantNames.clear();
     this.dialog = undefined as any;
     this.owner = undefined as any;
@@ -756,6 +758,7 @@ export class CutsceneManager {
     this.paused = false;
     this.clearPendingDialog();
     this.dialogAnimParticipants = [];
+    this.listedAnimations.clear();
     this.ended = false;
     // ActionStartConversation — promote VERY_LOW participants to LOW
     for(const participant of [owner, listener]){
@@ -1024,7 +1027,7 @@ export class CutsceneManager {
       return;
     }
     this.clearPendingDialog();
-    this.dialogAnimParticipants = [];
+    const lastEntry = this.lastDialogEntry;
     this.currentEntry = entry;
     this.lastDialogEntry = entry;
     this.currentEntry.repliesShown = false;
@@ -1061,12 +1064,9 @@ export class CutsceneManager {
     entry.updateJournal();
 
     //participant animations
-    if (this.cutsceneMode == CutsceneMode.ANIMATED) {
-      this.setAnimatedEntryAnimations(entry);
-    } else {
-      this.setEntryAnimations(entry);
-    }
+    this.setEntryAnimations(entry);
 
+    if(this.dialog.getConversationType() != DLGConversationType.COMPUTER) this.clearDialogLooks(lastEntry);
     this.faceConversationPartners();
 
     // Node delay (SendDialogEntry / SetDialogDelay) — seconds → ms
@@ -1229,10 +1229,9 @@ export class CutsceneManager {
     if(this.cutsceneMode == CutsceneMode.ANIMATED || !reply.animations?.length || !reply.getCompiledString()){
       return [];
     }
-    const table = GameState.TwoDAManager.datatables.get('dialoganimations');
     const gestures: { actor: GameObject; animation: number }[] = [];
     for(const { participant, animation } of reply.animations){
-      const row = animation >= 10000 ? table?.getByID(animation - 10000) : undefined;
+      const row = this.getDialogAnimationRow(animation);
       if(!row || !isAnimation2DAFlagSet(row.fireforget) || !isAnimation2DAFlagSet(row.dialog)){ continue; }
       const actor = participant ? this.resolveDialogParticipantObject(participant) : undefined;
       if(actor){ gestures.push({ actor, animation }); }
@@ -1388,7 +1387,7 @@ export class CutsceneManager {
     if((reply.waitFlags & DLGNode.WAIT_FADE) && !GameState.FadeOverlayManager.isFadeDone()){
       return true;
     }
-    if((reply.waitFlags & DLGNode.WAIT_ANIM) && this.dialogAnimParticipants.some((actor) => this.isDialogAnimationPlaying(actor))){
+    if((reply.waitFlags & DLGNode.WAIT_ANIM) && this.isListedAnimationPlaying()){
       return true;
     }
     return !!(reply.waitFlags & DLGNode.WAIT_CAMERA)
@@ -1466,6 +1465,8 @@ export class CutsceneManager {
     this.clearPendingDialog();
     this.clearParticipantRetry();
     this.dialogAnimParticipants = [];
+    this.listedAnimations.clear();
+    this.clearDialogLooks(this.lastDialogEntry);
     this.barkScreenX = -1;
     this.barkScreenY = -1;
     this.ignoreBarkRange = false;
@@ -1595,12 +1596,23 @@ export class CutsceneManager {
     }
   }
 
-  /**
-   * Set the participant animations for an animated cutscene dialog entry
-   * @param entry - The entry to set the participant animations for
-   */
-  static setAnimatedEntryAnimations(entry: DLGNode) {
-    this.playParticipantAnimations(entry);
+  /** The speaker and listener of a line that is over stop watching each other. */
+  static clearDialogLooks(entry: DLGNode | undefined) {
+    for(const actor of [entry?.speaker, entry?.listener]){
+      if(isCreature(actor)){ (actor as Creature).lookAt?.(undefined); }
+    }
+  }
+
+  /** Everyone an entry's AnimList names, as far as they are in the scene. */
+  static getListedParticipants(entry: DLGNode): Set<GameObject> {
+    const listed = new Set<GameObject>();
+    for(const { participant } of entry.animations || []){
+      if(!participant){ continue; }
+      const stunt = this.dialog?.stuntActors?.get(participant.toLocaleLowerCase())?.gameObject;
+      const actor = isGameObject(stunt) ? stunt : this.resolveDialogParticipantObject(participant);
+      if(actor){ listed.add(actor); }
+    }
+    return listed;
   }
 
   /**
@@ -1627,6 +1639,7 @@ export class CutsceneManager {
       }
       if (participant.animation >= 10000) {
         if (actor.animationConstantToAnimation(participant.animation)) {
+          this.beginListedAnimation(actor, participant.animation);
           this.playDialogCreatureAnimation(actor, participant.animation);
         } else {
           console.error('Anim', participant.animation);
@@ -1635,11 +1648,21 @@ export class CutsceneManager {
         const anim = this.getDialogAnimation(participant.animation);
         if (anim) {
           this.registerDialogAnimParticipant(actor);
+          this.beginListedAnimation(actor, participant.animation);
           actor.dialogPlayAnimation(anim);
         } else {
           console.error('Anim', participant.animation);
         }
       }
+    }
+  }
+
+  /** Note a listed creature's animation. It idles under a cutscene clip, and once that is over. */
+  static beginListedAnimation(actor: GameObject, animation: number) {
+    if(!isCreature(actor)){ return; }
+    this.listedAnimations.set(actor, { animation, remaining: actor.getAnimationLength?.(animation) || 0 });
+    if(animation < 10000 && this.canPlayDialogAnimations(actor)){
+      (actor as Creature).setAnimationState(ModuleCreatureAnimState.PAUSE);
     }
   }
 
@@ -1676,6 +1699,7 @@ export class CutsceneManager {
       );
       if(odysseyAnimation){
         this.registerDialogAnimParticipant(creature);
+        this.beginListedAnimation(creature, participant.animation);
         creature.dialogPlayOdysseyAnimation(odysseyAnimation, participant.animation);
       }
     } catch (e: any) {
@@ -1730,33 +1754,27 @@ export class CutsceneManager {
   }
 
   /**
-   * Set the participant animations for a normal dialog entry
+   * Pose everyone for a line, in animated cutscenes too. Whoever took part in
+   * the last line idles again unless this one lists them; then the listed
+   * animations play, and a speaker or listener the line doesn't list talks or
+   * listens.
    * @param entry - The entry to set the participant animations for
    */
   static setEntryAnimations(entry: DLGNode) {
-    // Speaker — SetDialogAnimations (0x2736 / 0x27aa)
-    if (
-      isCreature(this.currentEntry.speaker) &&
-      this.canPlayDialogAnimations(this.currentEntry.speaker)
-    ) {
-      this.playDialogCreatureAnimation(
-        this.currentEntry.speaker,
-        this.getDialogTalkAnimation(this.currentEntry.speaker)
-      );
-    }
-
-    // Listener — SetDialogAnimations (0x272e / 0x27ab)
-    if (
-      isCreature(this.currentEntry.listener) &&
-      this.canPlayDialogAnimations(this.currentEntry.listener)
-    ) {
-      this.playDialogCreatureAnimation(
-        this.currentEntry.listener,
-        this.getDialogListenAnimation(this.currentEntry.listener)
-      );
-    }
+    const listed = this.getListedParticipants(entry);
+    this.resetDialogIdleAnimations(this.dialogAnimParticipants.filter((actor) => !listed.has(actor)));
+    this.dialogAnimParticipants = [];
+    this.listedAnimations.clear();
 
     this.playParticipantAnimations(entry);
+
+    const { speaker, listener } = this.currentEntry;
+    if(isCreature(listener) && !listed.has(listener) && this.canPlayDialogAnimations(listener)){
+      this.playDialogCreatureAnimation(listener, this.getDialogListenAnimation(listener));
+    }
+    if(isCreature(speaker) && !listed.has(speaker) && this.canPlayDialogAnimations(speaker)){
+      this.playDialogCreatureAnimation(speaker, this.getDialogTalkAnimation(speaker));
+    }
   }
 
   /**
@@ -2299,6 +2317,10 @@ export class CutsceneManager {
     this.updateCamera(delta);
     this.holdHostilesDuringDialog();
 
+    for(const listed of this.listedAnimations.values()){
+      listed.remaining -= delta;
+    }
+
     // PauseConversation only blocks SendDialogEntry advance — keep
     // current-entry WaitFlags / VO / fade / camera ticking while paused.
     if(this.currentEntry){
@@ -2322,35 +2344,29 @@ export class CutsceneManager {
     this.flushPendingDialog();
   }
 
-  /**
-   * IsAnimationPlayingInDialog / AnimationDialog
-   * WAIT_ANIM clears when no registered participant still plays a dialog
-   * fire-forget or looping clip.
-   */
+  /** A line that waits for animation is held until its listed animations are over. */
   static pollParticipantAnimationWait() {
     const entry = this.currentEntry;
     if(!entry?.checkList) return;
     if((entry.waitFlags & DLGNode.WAIT_ANIM) === 0) return;
     if(entry.checkList.participantAnimationComplete) return;
 
-    if(!this.dialogAnimParticipants.length){
-      entry.checkList.participantAnimationComplete = true;
-      return;
-    }
-
-    for(let i = 0; i < this.dialogAnimParticipants.length; i++){
-      if(this.isDialogAnimationPlaying(this.dialogAnimParticipants[i])){
-        return;
-      }
-    }
-    entry.checkList.participantAnimationComplete = true;
+    entry.checkList.participantAnimationComplete = !this.isListedAnimationPlaying();
   }
 
-  /** True while a dialog fire-forget / looping anim is still driving the model.
-   * AnimationDialog + IsAnimationPlayingInDialog: WAIT_ANIM holds while
-   * the current clip is a dialog FF/looping type; clears when that clip ends
-   * (FF) or is replaced. Looping holds only until the clip has started — a
-   * forever-loop must not block entry advance (Delay still applies).
+  /**
+   * Whether the line's animation list is still playing. K1 waits for the last
+   * creature to finish, TSL only for the first.
+   */
+  static isListedAnimationPlaying(): boolean {
+    const playing = [...this.listedAnimations.keys()].map((actor) => this.isDialogAnimationPlaying(actor));
+    if(!playing.length){ return false; }
+    return GameState.GameKey == GameEngineType.TSL ? !playing.includes(false) : playing.includes(true);
+  }
+
+  /**
+   * Whether a creature is still in the animation the line gave it. One that
+   * loops counts for as long as the creature holds it.
    */
   static isDialogAnimationPlaying(obj: GameObject): boolean {
     if(!isCreature(obj)) return false;
@@ -2365,8 +2381,7 @@ export class CutsceneManager {
         return false;
       }
       if(looping){
-        // Wait until the looping dialog clip has begun, then allow Delay to finish.
-        return !da.started;
+        return true;
       }
       // Non-classified dialog clip still playing
       if(da.animation && creature.model?.animationManager?.currentAnimation === da.animation){
@@ -2374,17 +2389,19 @@ export class CutsceneManager {
       }
       return false;
     }
-    // Constants routed through setAnimationState (playDialogCreatureAnimation)
-    const anim = creature.animationState?.animation;
-    if(anim && isDialogAnimation(anim)){
-      if(isAnimation2DAFlagSet(anim.fireforget) && creature.model?.animationManager?.currentAnimation){
-        return true;
-      }
-      if(isAnimation2DAFlagSet(anim.looping)){
-        return false;
-      }
-    }
-    return false;
+    // Gestures play as the creature's own animation state.
+    const listed = this.listedAnimations.get(obj);
+    if(!listed || creature.animationState?.index !== listed.animation){ return false; }
+    const row = this.getDialogAnimationRow(listed.animation);
+    if(!row || !isAnimation2DAFlagSet(row.dialog)){ return false; }
+    if(isAnimation2DAFlagSet(row.looping)){ return true; }
+    return isAnimation2DAFlagSet(row.fireforget) && listed.remaining > 0;
+  }
+
+  /** The dialoganimations.2da row of an animation constant. */
+  static getDialogAnimationRow(animation: number): any {
+    if(animation < 10000){ return undefined; }
+    return GameState.TwoDAManager.datatables.get('dialoganimations')?.getByID(animation - 10000);
   }
 
   static registerDialogAnimParticipant(actor: GameObject | undefined) {

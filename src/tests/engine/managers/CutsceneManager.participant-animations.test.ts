@@ -169,13 +169,16 @@ describe('CutsceneManager.playParticipantAnimations', () => {
   });
 
   test('animated cutscene plays the same stunt clip', () => {
-    CutsceneManager.setAnimatedEntryAnimations(entryWith('OWNER', 1201));
+    (CutsceneManager as any).cutsceneMode = CutsceneMode.ANIMATED;
+    (CutsceneManager as any).currentEntry = { speaker: undefined, listener: undefined };
+    CutsceneManager.setEntryAnimations(entryWith('OWNER', 1201));
     expect(owner.dialogPlayOdysseyAnimation).toHaveBeenCalledWith(getUp, 1201);
   });
 
   test('PLAYER resolves to the party leader rather than a tag lookup', () => {
     (CutsceneManager as any).dialog.stuntActors = new Map();
-    CutsceneManager.setAnimatedEntryAnimations(entryWith('PLAYER', 10038));
+    (CutsceneManager as any).currentEntry = { speaker: undefined, listener: undefined };
+    CutsceneManager.setEntryAnimations(entryWith('PLAYER', 10038));
     expect(player.setAnimationState).toHaveBeenCalledWith(10038);
     expect((GameState as any).GameObjectManager.GetObjectByTag).not.toHaveBeenCalled();
   });
