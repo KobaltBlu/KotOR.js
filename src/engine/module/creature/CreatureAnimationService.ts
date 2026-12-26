@@ -1148,6 +1148,7 @@ export class CreatureAnimationService {
   showEquippedItemsAfterAnimation(){
     if(!this.host.animationHideEquippedItemsActive) return;
     this.host.animationHideEquippedItemsActive = false;
+    this.host.thrownLightsaber?.dispose();
     const show = (item: Item | undefined) => {
       if(item?.model instanceof GpuOdysseyModel){
         item.model.visible = true;
