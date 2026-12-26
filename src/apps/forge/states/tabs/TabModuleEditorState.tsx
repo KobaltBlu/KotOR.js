@@ -3166,8 +3166,9 @@ export class TabModuleEditorState extends TabState {
     let buffer: Uint8Array | undefined;
     try{
       const { ProjectFileSystem } = await import("@apps/forge/ProjectFileSystem");
-      if(ProjectFileSystem.hasRoot() && await ProjectFileSystem.exists(`${resref}.pth`)){
-        buffer = await ProjectFileSystem.readFile(`${resref}.pth`);
+      const file = await ProjectFileSystem.locate(`${resref}.pth`);
+      if(file){
+        buffer = await ProjectFileSystem.readFile(file);
       }
     }catch(e){
       console.warn('Failed to read the project path file', e);
@@ -3622,8 +3623,8 @@ export class TabModuleEditorState extends TabState {
     area.mapImage = undefined;
     try{
       const { ProjectFileSystem } = await import("@apps/forge/ProjectFileSystem");
-      const file = `${this.areaMapResRef()}.tga`;
-      if(ProjectFileSystem.hasRoot() && await ProjectFileSystem.exists(file)){
+      const file = await ProjectFileSystem.locate(`${this.areaMapResRef()}.tga`);
+      if(file){
         area.mapImage = await ProjectFileSystem.readFile(file);
       }
     }catch(e){
@@ -4053,14 +4054,14 @@ export class TabModuleEditorState extends TabState {
       return;
     }
     const resref = area.getLayoutResRef();
-    const filename = `${resref}.pth`;
     const { ProjectFileSystem } = await import("@apps/forge/ProjectFileSystem");
     const { TabPTHEditorState } = await import("@apps/forge/states/tabs/TabPTHEditorState");
     const { ForgeState } = await import("@apps/forge/states/ForgeState");
     const { EditorFile } = await import("@apps/forge/EditorFile");
     const { ResourceTypes } = await import("@core/resource/ResourceTypes");
 
-    if(await ProjectFileSystem.exists(filename)){
+    const filename = await ProjectFileSystem.locate(`${resref}.pth`);
+    if(filename){
       const editorFile = await ProjectFileSystem.openEditorFile(filename);
       ForgeState.tabManager.addTab(new TabPTHEditorState({ editorFile }));
       return;
@@ -4084,14 +4085,14 @@ export class TabModuleEditorState extends TabState {
     if (!resref) {
       return;
     }
-    const filename = `${resref}.wok`;
     const { ProjectFileSystem } = await import("@apps/forge/ProjectFileSystem");
     const { TabWOKEditorState } = await import("@apps/forge/states/tabs/TabWOKEditorState");
     const { ForgeState } = await import("@apps/forge/states/ForgeState");
     const { EditorFile } = await import("@apps/forge/EditorFile");
     const { ResourceTypes } = await import("@core/resource/ResourceTypes");
 
-    if (await ProjectFileSystem.exists(filename)) {
+    const filename = await ProjectFileSystem.locate(`${resref}.wok`);
+    if (filename) {
       const editorFile = await ProjectFileSystem.openEditorFile(filename);
       ForgeState.tabManager.addTab(new TabWOKEditorState({ editorFile }));
       return;
@@ -4571,7 +4572,7 @@ export class TabModuleEditorState extends TabState {
     // The path is written when it changed (one only read from the game stays there).
     if(buffers.pth && !sameBytes(buffers.pth, this.savedState?.pth)){
       const { ProjectFileSystem } = await import("@apps/forge/ProjectFileSystem");
-      ok = (await ProjectFileSystem.writeFile(`${this.module.area.getLayoutResRef()}.pth`, buffers.pth).then((written) => written, (e) => {
+      ok = (await ProjectFileSystem.writeFile(await ProjectFileSystem.placeFor(`${this.module.area.getLayoutResRef()}.pth`), buffers.pth).then((written) => written, (e) => {
         console.error('Failed to write the area path', e);
         return false;
       })) && ok;
@@ -4579,7 +4580,7 @@ export class TabModuleEditorState extends TabState {
     // The map image the editor drew, when it changed.
     if(buffers.map && !sameBytes(buffers.map, this.savedState?.map)){
       const { ProjectFileSystem } = await import("@apps/forge/ProjectFileSystem");
-      ok = (await ProjectFileSystem.writeFile(`${this.areaMapResRef()}.tga`, buffers.map).then((written) => written, (e) => {
+      ok = (await ProjectFileSystem.writeFile(await ProjectFileSystem.placeFor(`${this.areaMapResRef()}.tga`), buffers.map).then((written) => written, (e) => {
         console.error('Failed to write the area map', e);
         return false;
       })) && ok;
@@ -4588,7 +4589,7 @@ export class TabModuleEditorState extends TabState {
     for(const [name, wok] of Object.entries(buffers.woks ?? {})){
       if(sameBytes(wok, this.savedState?.woks?.[name])) continue;
       const { ProjectFileSystem } = await import("@apps/forge/ProjectFileSystem");
-      ok = (await ProjectFileSystem.writeFile(`${name}.wok`, wok).then((written) => written, (e) => {
+      ok = (await ProjectFileSystem.writeFile(await ProjectFileSystem.placeFor(`${name}.wok`), wok).then((written) => written, (e) => {
         console.error(`Failed to write the walkmesh ${name}.wok`, e);
         return false;
       })) && ok;
@@ -4599,7 +4600,7 @@ export class TabModuleEditorState extends TabState {
       if(sameBytes(model.mdl, saved?.mdl) && sameBytes(model.mdx, saved?.mdx)) continue;
       const { ProjectFileSystem } = await import("@apps/forge/ProjectFileSystem");
       for(const [ext, bytes] of [['mdl', model.mdl], ['mdx', model.mdx]] as const){
-        ok = (await ProjectFileSystem.writeFile(`${name}.${ext}`, bytes).then((written) => written, (e) => {
+        ok = (await ProjectFileSystem.writeFile(await ProjectFileSystem.placeFor(`${name}.${ext}`), bytes).then((written) => written, (e) => {
           console.error(`Failed to write the room model ${name}.${ext}`, e);
           return false;
         })) && ok;

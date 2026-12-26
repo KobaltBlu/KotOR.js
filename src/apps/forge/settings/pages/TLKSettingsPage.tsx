@@ -7,9 +7,9 @@
  */
 
 import React from "react";
-import { ForgeInput } from "@apps/forge/components/ui";
 import { ForgeCheckbox } from "@apps/forge/components/forge-checkbox/ForgeCheckbox";
 import { SettingRow } from "@apps/forge/settings/SettingRow";
+import { SettingNumberField } from "@apps/forge/settings/SettingFields";
 import { registerSettingsPage } from "@apps/forge/settings/settingsRegistry";
 import { useForgeSettings } from "@apps/forge/settings/useForgeSettings";
 import { forgeTlkSettings } from "@apps/forge/settings/forgeEditorsSettings";
@@ -28,12 +28,11 @@ export function TLKSettingsPage() {
         description="Maximum matches returned by talk-table search (50–5000)."
         keywords={["tlk", "search", "limit", "cap"]}
       >
-        <ForgeInput
-          type="number"
+        <SettingNumberField
           min={50}
           max={5000}
           value={settings.searchResultCap}
-          onChange={(e) => setSettings({ searchResultCap: Number(e.target.value) })}
+          onCommit={(searchResultCap) => setSettings({ searchResultCap })}
           aria-label="Search result cap"
         />
       </SettingRow>

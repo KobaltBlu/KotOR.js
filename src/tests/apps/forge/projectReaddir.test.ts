@@ -91,3 +91,23 @@ test('a folder that is gone is an error, not a new project', async () => {
   await expect(ProjectFileSystem.checkFolder({ path: path.join(folder, 'gone') })).rejects.toThrow('not there any more');
   expect(fs.existsSync(path.join(folder, 'gone'))).toBe(false);
 });
+
+test('finds a file by name in any folder, but not a recovery copy', async () => {
+  const put = (file: string) => {
+    fs.mkdirSync(path.join(folder, path.dirname(file)), { recursive: true });
+    fs.writeFileSync(path.join(folder, file), 'x');
+  };
+  put('rooms/Deck_01.wok');
+  put('.forge/recovery/deck_02.wok');
+  expect(await ProjectFileSystem.locate('deck_01.wok')).toBe('rooms/Deck_01.wok');
+  expect(await ProjectFileSystem.placeFor('deck_01.wok')).toBe('rooms/Deck_01.wok');
+  expect(await ProjectFileSystem.locate('deck_02.wok')).toBeUndefined();
+  expect(await ProjectFileSystem.placeFor('deck_02.wok')).toBe('deck_02.wok');
+
+  // One at the top goes first, and one taken away isn't found.
+  await ProjectFileSystem.writeFile('deck_01.wok', new Uint8Array([1]));
+  expect(await ProjectFileSystem.locate('deck_01.wok')).toBe('deck_01.wok');
+  await ProjectFileSystem.unlink('deck_01.wok');
+  await ProjectFileSystem.unlink('rooms/Deck_01.wok');
+  expect(await ProjectFileSystem.locate('deck_01.wok')).toBeUndefined();
+});

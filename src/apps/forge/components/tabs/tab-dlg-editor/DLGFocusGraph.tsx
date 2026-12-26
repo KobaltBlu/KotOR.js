@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { formatDlgNodeLine, locStringIsEmpty } from "@apps/forge/dlg/dlgLocString";
+import { dlgConditionLabel } from "@apps/forge/dlg/dlgConditionLabel";
 import { buildFocusNeighborhood, type DLGNeighborhoodEdge } from "@apps/forge/dlg/dlgNeighborhood";
 import type { ForgeDLG } from "@apps/forge/dlg/ForgeDLG";
 import { DLG_NEIGHBOR_CAP, type ForgeDLGLink, type ForgeDLGNode } from "@apps/forge/dlg/ForgeDLGTypes";
@@ -283,13 +284,6 @@ function edgePath(x0: number, y0: number, x1: number, y1: number, layout: DLGGra
   return `M ${x0} ${y0} C ${mid} ${y0}, ${mid} ${y1}, ${x1} ${y1}`;
 }
 
-function conditionLabel(link: ForgeDLGLink): string {
-  const parts: string[] = [];
-  if (link.active) parts.push(link.active);
-  if (link.active2) parts.push(link.active2);
-  return parts.join(link.logic ? " OR " : " AND ");
-}
-
 export const DLGFocusGraph: React.FC<DLGFocusGraphProps> = ({
   dlg,
   selectedId,
@@ -308,6 +302,9 @@ export const DLGFocusGraph: React.FC<DLGFocusGraphProps> = ({
   const viewportRef = useRef<HTMLDivElement>(null);
   const [pan, setPan] = useState({ x: 0, y: 0, scale: 1 });
   const drag = useRef<{ x: number; y: number; px: number; py: number } | null>(null);
+  // How many links each side shows; more on request, back to the start for another line.
+  const [shown, setShown] = useState({ of: selectedId, cap: DLG_NEIGHBOR_CAP });
+  const cap = shown.of === selectedId ? shown.cap : DLG_NEIGHBOR_CAP;
 
   useEffect(() => {
     setPan({ x: 0, y: 0, scale: 1 });
@@ -327,15 +324,15 @@ export const DLGFocusGraph: React.FC<DLGFocusGraphProps> = ({
       return {
         center: undefined,
         inbound: [],
-        outbound: outbound.slice(0, DLG_NEIGHBOR_CAP),
+        outbound: outbound.slice(0, cap),
         inboundHidden: 0,
-        outboundHidden: Math.max(0, outbound.length - DLG_NEIGHBOR_CAP),
+        outboundHidden: Math.max(0, outbound.length - cap),
         inboundTotal: 0,
         outboundTotal: outbound.length,
       };
     }
-    return buildFocusNeighborhood(dlg, selectedId);
-  }, [dlg, selectedId, dlg.entries.length, dlg.replies.length, dlg.startingLinks.length, texts]);
+    return buildFocusNeighborhood(dlg, selectedId, cap);
+  }, [dlg, selectedId, cap, dlg.entries.length, dlg.replies.length, dlg.startingLinks.length, texts]);
 
   const inbound = neighborhood.inbound;
   const outbound = neighborhood.outbound;
@@ -399,7 +396,7 @@ export const DLGFocusGraph: React.FC<DLGFocusGraphProps> = ({
         center.top,
         `in-${edge.link.id}`,
         kind,
-        !!conditionLabel(edge.link),
+        !!dlgConditionLabel(edge.link),
       );
     } else {
       toEdge(
@@ -409,7 +406,7 @@ export const DLGFocusGraph: React.FC<DLGFocusGraphProps> = ({
         center.top + CARD_H / 2,
         `in-${edge.link.id}`,
         kind,
-        !!conditionLabel(edge.link),
+        !!dlgConditionLabel(edge.link),
       );
     }
   });
@@ -423,7 +420,7 @@ export const DLGFocusGraph: React.FC<DLGFocusGraphProps> = ({
         slot.top,
         `out-${edge.link.id}`,
         edge.node?.kind || "reply",
-        !!conditionLabel(edge.link),
+        !!dlgConditionLabel(edge.link),
       );
     } else {
       toEdge(
@@ -433,7 +430,7 @@ export const DLGFocusGraph: React.FC<DLGFocusGraphProps> = ({
         slot.top + CARD_H / 2,
         `out-${edge.link.id}`,
         edge.node?.kind || "reply",
-        !!conditionLabel(edge.link),
+        !!dlgConditionLabel(edge.link),
       );
     }
   });
@@ -498,8 +495,8 @@ export const DLGFocusGraph: React.FC<DLGFocusGraphProps> = ({
                     <span className="dlg-card__kind dlg-card__kind--link">
                       <i className="fa-solid fa-link" aria-hidden /> Link
                     </span>
-                    {conditionLabel(edge.link) ? (
-                      <span className="dlg-chip dlg-chip--cond">if {conditionLabel(edge.link)}</span>
+                    {dlgConditionLabel(edge.link) ? (
+                      <span className="dlg-chip dlg-chip--cond">if {dlgConditionLabel(edge.link)}</span>
                     ) : null}
                   </div>
                   <button type="button" className="dlg-card__hit" onClick={() => onSelect("root")}>
@@ -520,7 +517,7 @@ export const DLGFocusGraph: React.FC<DLGFocusGraphProps> = ({
                   link={edge.link}
                   texts={texts}
                   shared={edge.node ? inboundTotal(edge.node.id) : 0}
-                  condition={conditionLabel(edge.link)}
+                  condition={dlgConditionLabel(edge.link)}
                   canUnlink
                   canDelete={!!edge.node}
                   onClick={() => clickEdge(edge, "in")}
@@ -570,11 +567,11 @@ export const DLGFocusGraph: React.FC<DLGFocusGraphProps> = ({
                 link={edge.link}
                 texts={texts}
                 shared={edge.node ? inboundTotal(edge.node.id) : 0}
-                condition={conditionLabel(edge.link)}
+                condition={dlgConditionLabel(edge.link)}
                 layout={layout}
                 canReorder
                 canMoveUp={i > 0}
-                canMoveDown={i < outbound.length - 1}
+                canMoveDown={i < neighborhood.outboundTotal - 1}
                 canUnlink
                 canDelete={!!edge.node}
                 onClick={() => clickEdge(edge, "out")}
@@ -600,10 +597,21 @@ export const DLGFocusGraph: React.FC<DLGFocusGraphProps> = ({
         </div>
       </div>
       {(neighborhood.inboundHidden > 0 || neighborhood.outboundHidden > 0) ? (
-        <div className="dlg-graph__more">
-          {neighborhood.inboundHidden > 0 ? `${neighborhood.inboundHidden} more inbound ` : null}
-          {neighborhood.outboundHidden > 0 ? `${neighborhood.outboundHidden} more outbound` : null}
-        </div>
+        <button
+          type="button"
+          className="dlg-graph__more"
+          title={`Show up to ${DLG_NEIGHBOR_CAP} more on each side`}
+          onPointerDown={(e) => e.stopPropagation()}
+          onClick={(e) => {
+            e.stopPropagation();
+            setShown({ of: selectedId, cap: cap + DLG_NEIGHBOR_CAP });
+          }}
+        >
+          Show more ({[
+            neighborhood.inboundHidden > 0 ? `${neighborhood.inboundHidden} leading here` : "",
+            neighborhood.outboundHidden > 0 ? `${neighborhood.outboundHidden} leading on` : "",
+          ].filter(Boolean).join(", ")})
+        </button>
       ) : null}
       <div className="dlg-graph__layout" onPointerDown={(e) => e.stopPropagation()}>
         <button

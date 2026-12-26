@@ -228,10 +228,21 @@
 
 .dlg-graph__more {
   position: absolute;
+  z-index: 4;
   right: 12px;
   bottom: 10px;
+  padding: 6px 10px;
+  border: 1px solid var(--forge-border);
+  border-radius: 4px;
+  background: var(--forge-bg-elevated, var(--forge-bg));
+  color: var(--forge-text);
   font-size: 0.75rem;
-  color: var(--forge-text-muted, var(--forge-text));
+  cursor: pointer;
+  pointer-events: auto;
+}
+
+.dlg-graph__more:hover {
+  border-color: var(--forge-accent);
 }
 
 .dlg-card {

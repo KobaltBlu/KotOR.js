@@ -162,7 +162,10 @@ export class ProjectFileSystem {
       console.error('ProjectFileSystem.writeFile', filepath, e);
       return false;
     });
-    if(ok) this.notifyChanged(filepath);
+    if(ok){
+      this.filePlaces = undefined;
+      this.notifyChanged(filepath);
+    }
     return ok;
   }
 
@@ -192,6 +195,50 @@ export class ProjectFileSystem {
     await fs.promises.mkdir(path.dirname(target), { recursive: true });
     await writeFileSafely(target, data);
     return true;
+  }
+
+  /** Each file's place in the project by its lower-case name, top-level files first. */
+  private static filePlaces: { root: unknown; until: number; places: Promise<Map<string, string>> } | undefined;
+
+  /** Files moved outside Forge are noticed after this long. */
+  private static readonly FILE_PLACES_MS = 5000;
+
+  private static async readFilePlaces(): Promise<Map<string, string>> {
+    const files = (await this.readdir("", { recursive: true })).map((file) => normalizeWebProjectRelativeDir(String(file)));
+    const depth = (file: string) => file.split("/").length;
+    files.sort((a, b) => depth(a) - depth(b) || (a < b ? -1 : 1));
+    const places = new Map<string, string>();
+    for(const file of files){
+      // .forge holds recovery copies, which aren't the project's files.
+      if(file.split("/").some((part) => part.startsWith("."))) continue;
+      const name = file.split("/").pop()!.toLowerCase();
+      if(!places.has(name)) places.set(name, file);
+    }
+    return places;
+  }
+
+  /**
+   * Where the project keeps the file with this name: at the top, else in a
+   * folder (exports and the preview pack those too). Undefined when it has none.
+   */
+  static async locate(filename: string): Promise<string | undefined> {
+    if(!this.hasRoot()) return undefined;
+    if(await this.exists(filename)) return filename;
+    const root = this.rootDirectoryHandle ?? this.rootDirectoryPath;
+    if(!this.filePlaces || this.filePlaces.root !== root || Date.now() > this.filePlaces.until){
+      const places = this.readFilePlaces().catch((e) => {
+        console.error('ProjectFileSystem.locate', e);
+        return new Map<string, string>();
+      });
+      this.filePlaces = { root, until: Date.now() + this.FILE_PLACES_MS, places };
+    }
+    const found = (await this.filePlaces.places).get(filename.toLowerCase());
+    return found && await this.exists(found) ? found : undefined;
+  }
+
+  /** Where to save the file with this name: over the project's own, wherever it is, else at the top. */
+  static async placeFor(filename: string): Promise<string> {
+    return (await this.locate(filename)) ?? filename;
   }
 
   private static changeListeners = new Set<(relPath: string) => void>();
@@ -748,6 +795,7 @@ export class ProjectFileSystem {
   }
 
   static async rename(fromRel: string, toRel: string): Promise<boolean> {
+    this.filePlaces = undefined;
     const from = normalizeWebProjectRelativeDir(fromRel);
     const to = normalizeWebProjectRelativeDir(toRel);
     if(!from.length || !to.length || from === to){

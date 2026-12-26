@@ -26,7 +26,9 @@ describe("listTwoDAIndexOptions", () => {
     expect(options).toEqual([{ value: 12, label: formatTwoDAOptionLabel(12, "", true) }]);
   });
 
-  test("uses __rowlabel as the option value", () => {
+  // As in TSL's placeables.2da, where the labels skip numbers and the game
+  // goes by the row's place.
+  test("uses the row's place as the option value, not its label", () => {
     const table = {
       columns: ["__rowlabel", "label"],
       rows: {
@@ -41,8 +43,8 @@ describe("listTwoDAIndexOptions", () => {
         { value: -2, label: "Disable" },
       ],
     });
-    expect(options.map((option) => option.value)).toEqual([-1, -2, 10, 11]);
-    expect(options[2].label).toBe(formatTwoDAOptionLabel(10, "Static"));
+    expect(options.map((option) => option.value)).toEqual([-1, -2, 0, 1]);
+    expect(options[2].label).toBe(formatTwoDAOptionLabel(0, "Static"));
   });
 
   test("keeps an unknown current value so it is not rewritten", () => {

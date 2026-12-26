@@ -143,7 +143,6 @@ export const TabUTCEditor = function(props: BaseTabProps){
   const [portrait, setPortrait] = useState<KotOR.SWPortrait>(new KotOR.SWPortrait());
 
   useEffect(() => {
-    if(!portraitId) return;
     setPortrait(KotOR.SWRuleSet.portraits?.[portraitId] ?? new KotOR.SWPortrait());
   }, [portraitId]);
 
@@ -606,7 +605,7 @@ export const TabUTCEditor = function(props: BaseTabProps){
                 {(KotOR.SWRuleSet.portraits || []).length ? (
                   <select className="form-select" aria-label="Portrait" value={portraitId} onChange={onUpdateNumberField(setPortraitId, 'portraitId')}>
                     {KotOR.SWRuleSet.portraits.map((row) => (
-                      <option key={row.id} value={row.id}>{row.baseresref}</option>
+                      <option key={row.id} value={row.id}>{row.baseresref || "(none)"}</option>
                     ))}
                   </select>
                 ) : (

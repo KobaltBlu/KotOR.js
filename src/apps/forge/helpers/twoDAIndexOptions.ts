@@ -91,13 +91,16 @@ export function twoDARowIndex(row: Record<string, unknown> | undefined): number 
   if (!row) {
     return undefined;
   }
-  const fromLabel = Number(row.__rowlabel);
-  if (Number.isFinite(fromLabel)) {
-    return fromLabel;
-  }
-  const fromIndex = Number(row.__index);
-  if (Number.isFinite(fromIndex)) {
-    return fromIndex;
+  // The game finds a row by its place in the table. Shipped tables have row
+  // labels that skip numbers, so the label is only a stand-in.
+  for (const value of [row.__index, row.__rowlabel]) {
+    if (value === undefined || value === null || value === "") {
+      continue;
+    }
+    const index = Number(value);
+    if (Number.isFinite(index)) {
+      return index;
+    }
   }
   return undefined;
 }

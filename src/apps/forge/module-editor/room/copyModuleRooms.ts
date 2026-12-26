@@ -205,10 +205,11 @@ export async function copyProjectModuleRooms(
     area,
     prefix,
     files: {
-      exists: (path) => ProjectFileSystem.exists(path),
-      readFile: (path) => ProjectFileSystem.readFile(path),
-      writeFile: (path, data) => ProjectFileSystem.writeFile(path, data),
-      unlink: (path) => ProjectFileSystem.unlink(path),
+      // By name, wherever the project keeps the file.
+      exists: async (name) => !!(await ProjectFileSystem.locate(name)),
+      readFile: async (name) => ProjectFileSystem.readFile(await ProjectFileSystem.placeFor(name)),
+      writeFile: async (name, data) => ProjectFileSystem.writeFile(await ProjectFileSystem.placeFor(name), data),
+      unlink: async (name) => ProjectFileSystem.unlink(await ProjectFileSystem.placeFor(name)),
       readGame: (resRef, resType) => ResourceLoader.loadResource(resType, resRef),
     },
     onProgress,

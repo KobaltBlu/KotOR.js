@@ -13,7 +13,8 @@ import {
   hexToRgb01,
   hsvToRgb01,
   rgb01ToHex,
-  rgb01ToHsv,
+  hsvForWheel,
+  type ForgeHsv,
   type ForgeRgb01,
 } from "@apps/forge/helpers/forgeColor";
 import "@/apps/forge/components/ui/ForgeColorField.scss";
@@ -29,16 +30,12 @@ export interface ForgeColorFieldProps {
   label?: string;
 }
 
-function emitRgb(hsv: { h: number; s: number; v: number }, onChange: (value: ForgeRgb01) => void) {
-  const rgb = hsvToRgb01(hsv);
-  onChange({ r: clamp01(rgb.r), g: clamp01(rgb.g), b: clamp01(rgb.b) });
-}
-
 export function ForgeColorField(props: ForgeColorFieldProps) {
   const label = props.label ?? "Color";
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [wheelOpen, setWheelOpen] = useState(false);
-  const hsv = useMemo(() => rgb01ToHsv(props.value), [props.value.r, props.value.g, props.value.b]);
+  const [picked, setPicked] = useState<ForgeHsv>();
+  const hsv = useMemo(() => hsvForWheel(props.value, picked), [props.value.r, props.value.g, props.value.b, picked]);
   const hex = rgb01ToHex(props.value);
 
   useEffect(() => {
@@ -112,6 +109,12 @@ export function ForgeColorField(props: ForgeColorFieldProps) {
     ctx.stroke();
   }, [hsv.h, hsv.s, hsv.v, wheelOpen]);
 
+  const emit = (next: ForgeHsv) => {
+    setPicked(next);
+    const rgb = hsvToRgb01(next);
+    props.onChange({ r: clamp01(rgb.r), g: clamp01(rgb.g), b: clamp01(rgb.b) });
+  };
+
   const pick = (clientX: number, clientY: number) => {
     const canvas = canvasRef.current;
     if (!canvas) {
@@ -129,7 +132,7 @@ export function ForgeColorField(props: ForgeColorFieldProps) {
     const dist = Math.sqrt(dx * dx + dy * dy);
     if (dist <= outer && dist >= inner) {
       const angle = (Math.atan2(dy, dx) * 180) / Math.PI;
-      emitRgb({ h: (angle + 360) % 360, s: hsv.s, v: hsv.v }, props.onChange);
+      emit({ h: (angle + 360) % 360, s: hsv.s, v: hsv.v });
       return;
     }
     const sq = inner * 2 - PAD * 2;
@@ -138,7 +141,7 @@ export function ForgeColorField(props: ForgeColorFieldProps) {
     if (x >= sx && y >= sy && x <= sx + sq && y <= sy + sq) {
       const s = clamp01((x - sx) / Math.max(1, sq - 1));
       const v = clamp01(1 - (y - sy) / Math.max(1, sq - 1));
-      emitRgb({ h: hsv.h, s, v }, props.onChange);
+      emit({ h: hsv.h, s, v });
     }
   };
 

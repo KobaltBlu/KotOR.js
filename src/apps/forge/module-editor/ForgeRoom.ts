@@ -68,6 +68,10 @@ export class ForgeRoom extends ForgeGameObject {
   linkedRoomNames: string[] = [];
   linkedRooms: Map<string, ForgeRoom> = new Map<string, ForgeRoom>();
 
+  /** Counts the loads begun, so a slow one for an earlier name can't land on top of a later one. */
+  private modelLoad = 0;
+  private walkmeshLoad = 0;
+
   private readonly walkmeshMatrix = new Matrix4();
   /**
    * Where the room stood when its walkmesh loaded. Room .wok vertices are in
@@ -87,9 +91,33 @@ export class ForgeRoom extends ForgeGameObject {
   onPropertyChange(property: string, newValue: any, oldValue: any){
     if(property === 'roomName'){
       if(newValue !== oldValue){
+        this.dropFiles();
         this.load();
       }
     }
+  }
+
+  /**
+   * Let go of everything read for the room's old name. Kept, its walkmesh
+   * would be saved under the new name when that room has none.
+   */
+  private dropFiles(): void {
+    this.modelLoad++;
+    this.walkmeshLoad++;
+    this.walkmesh = undefined;
+    this.walkmeshFromProject = false;
+    this.walkmeshEdited = false;
+    this.walkmeshExport = undefined;
+    this.walkmeshHighlightFace = -1;
+    this.doorways = new Set<string>();
+    this.modelFiles = undefined;
+    this.modelFromProject = false;
+    this.modelEdited = false;
+    this.modelTurned = false;
+    this.copiedFrom = undefined;
+    this.copiedWalkmesh = undefined;
+    this.context?.gpuWalkmeshes?.delete(this.walkmeshKey);
+    this.area?.invalidateWalkmeshCache?.();
   }
 
   setAmbientScale(scale: number){
@@ -161,15 +189,16 @@ export class ForgeRoom extends ForgeGameObject {
   }
 
   async loadModel(resRef = ''): Promise<KotOR.GpuOdysseyModel | undefined> {
-    //Check if the room name is NULL
-    if(KotOR.Utility.is2daNULL(this.roomName)){
-      return this.model;
-    }
-
+    const turn = ++this.modelLoad;
     if(this.model){
       this.model.removeFromParent();
       try{ this.model.dispose(); }catch(e){}
       this.model = undefined;
+    }
+
+    //Check if the room name is NULL
+    if(KotOR.Utility.is2daNULL(this.roomName)){
+      return undefined;
     }
 
     if(!ForgeState.hasGameData){
@@ -180,6 +209,7 @@ export class ForgeRoom extends ForgeGameObject {
       const name = String(resRef || this.roomName).toLowerCase();
       if(this.modelFiles?.name !== name){
         const project = await ForgeRoom.readProjectModel(name);
+        if(turn !== this.modelLoad) return undefined;
         this.modelFiles = project ? { name, ...project } : undefined;
         this.modelFromProject = !!project;
         this.modelEdited = false;
@@ -196,6 +226,10 @@ export class ForgeRoom extends ForgeGameObject {
         receiveShadow: true,
         aabbMeshes: true,
       });
+      if(turn !== this.modelLoad){
+        try{ room.dispose(); }catch(e){}
+        return undefined;
+      }
 
       this.model = room;
       this.model.userData.gameObject = this;
@@ -250,6 +284,7 @@ export class ForgeRoom extends ForgeGameObject {
     if(!ForgeState.hasGameData){
       return undefined;
     }
+    const turn = ++this.walkmeshLoad;
     try {
       const projectBuffer = gameOnly ? undefined : await ForgeRoom.readProjectWalkmesh(resRef);
       // A copy not yet saved has no walkmesh of its own: it starts from its source's.
@@ -259,6 +294,7 @@ export class ForgeRoom extends ForgeGameObject {
         ? (await ForgeRoom.readProjectWalkmesh(source)) ?? await KotOR.ResourceLoader.loadResource(KotOR.ResourceTypes.wok, source)
         : undefined);
       const buffer = projectBuffer ?? sourceBuffer ?? await KotOR.ResourceLoader.loadResource(KotOR.ResourceTypes.wok, resRef);
+      if(turn !== this.walkmeshLoad) return undefined;
       this.walkmeshFromProject = !!projectBuffer;
       this.walkmeshEdited = !!sourceBuffer;
       this.walkmesh = new KotOR.OdysseyWalkMesh(new KotOR.BinaryReader(buffer));
@@ -279,7 +315,8 @@ export class ForgeRoom extends ForgeGameObject {
       this.registerWalkmeshView();
       return this.walkmesh;
     }catch(e){
-      console.error(e);
+      // No walkmesh for a name since changed is no news.
+      if(turn === this.walkmeshLoad) console.error(e);
     }
     return undefined;
   }
@@ -307,9 +344,10 @@ export class ForgeRoom extends ForgeGameObject {
     if(!name) return undefined;
     try{
       const { ProjectFileSystem } = await import("@apps/forge/ProjectFileSystem");
-      if(!ProjectFileSystem.hasRoot()) return undefined;
-      if(!(await ProjectFileSystem.exists(`${name}.mdl`)) || !(await ProjectFileSystem.exists(`${name}.mdx`))) return undefined;
-      const [mdl, mdx] = await Promise.all([ProjectFileSystem.readFile(`${name}.mdl`), ProjectFileSystem.readFile(`${name}.mdx`)]);
+      const mdlPath = await ProjectFileSystem.locate(`${name}.mdl`);
+      const mdxPath = mdlPath && await ProjectFileSystem.locate(`${name}.mdx`);
+      if(!mdlPath || !mdxPath) return undefined;
+      const [mdl, mdx] = await Promise.all([ProjectFileSystem.readFile(mdlPath), ProjectFileSystem.readFile(mdxPath)]);
       return mdl?.length ? { mdl, mdx: mdx ?? new Uint8Array(0) } : undefined;
     }catch{
       return undefined;
@@ -513,8 +551,9 @@ export class ForgeRoom extends ForgeGameObject {
     if(!name) return undefined;
     try{
       const { ProjectFileSystem } = await import("@apps/forge/ProjectFileSystem");
-      if(!ProjectFileSystem.hasRoot() || !(await ProjectFileSystem.exists(`${name}.wok`))) return undefined;
-      const buffer = await ProjectFileSystem.readFile(`${name}.wok`);
+      const path = await ProjectFileSystem.locate(`${name}.wok`);
+      if(!path) return undefined;
+      const buffer = await ProjectFileSystem.readFile(path);
       return buffer?.length ? buffer : undefined;
     }catch{
       return undefined;
@@ -523,6 +562,7 @@ export class ForgeRoom extends ForgeGameObject {
 
   /** Take this walkmesh in place of the current one (undo and redo of paint). */
   replaceWalkmesh(buffer: Uint8Array, edited: boolean): void {
+    this.walkmeshLoad++;
     const wok = new KotOR.OdysseyWalkMesh(new KotOR.BinaryReader(buffer));
     wok.name = this.roomName;
     this.walkmesh = wok;

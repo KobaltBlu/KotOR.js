@@ -3,6 +3,7 @@ import {
   byteToRgb01,
   clamp01,
   hexToRgb01,
+  hsvForWheel,
   hsvToRgb01,
   rgb01ToHex,
   rgb01ToHsv,
@@ -34,5 +35,13 @@ describe("forgeColor", () => {
     expect(hsv.h).toBeCloseTo(0);
     expect(hsv.s).toBeCloseTo(1);
     expect(hsv.v).toBeCloseTo(1);
+  });
+
+  test("the wheel keeps the hue picked for a grey, and lets it go for another colour", () => {
+    const grey = { h: 200, s: 0, v: 0.5 };
+    expect(hsvForWheel(hsvToRgb01(grey), grey)).toEqual(grey);
+    const black = { h: 200, s: 0.7, v: 0 };
+    expect(hsvForWheel({ r: 0, g: 0, b: 0 }, black)).toEqual(black);
+    expect(hsvForWheel({ r: 1, g: 0, b: 0 }, grey).h).toBeCloseTo(0);
   });
 });

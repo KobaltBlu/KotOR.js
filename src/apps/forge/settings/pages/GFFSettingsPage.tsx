@@ -7,9 +7,9 @@
  */
 
 import React from "react";
-import { ForgeInput } from "@apps/forge/components/ui";
 import { ForgeCheckbox } from "@apps/forge/components/forge-checkbox/ForgeCheckbox";
 import { SettingRow } from "@apps/forge/settings/SettingRow";
+import { SettingNumberField } from "@apps/forge/settings/SettingFields";
 import { registerSettingsPage } from "@apps/forge/settings/settingsRegistry";
 import { useForgeSettings } from "@apps/forge/settings/useForgeSettings";
 import { forgeGffSettings } from "@apps/forge/settings/forgeEditorsSettings";
@@ -42,12 +42,11 @@ export function GFFSettingsPage() {
         description="Characters kept in the tree preview before truncation (8–200)."
         keywords={["gff", "preview", "truncate"]}
       >
-        <ForgeInput
-          type="number"
+        <SettingNumberField
           min={8}
           max={200}
           value={settings.previewMaxLength}
-          onChange={(e) => setSettings({ previewMaxLength: Number(e.target.value) })}
+          onCommit={(previewMaxLength) => setSettings({ previewMaxLength })}
           aria-label="Preview max length"
         />
       </SettingRow>

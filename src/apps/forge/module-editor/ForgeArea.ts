@@ -667,8 +667,8 @@ export class ForgeArea extends ForgeGameObject{
    * Project file first, then KEY/BIF Demand (incomplete modules restored from game data).
    */
   private async loadLayoutBuffer(layoutResRef: string): Promise<Uint8Array | undefined> {
-    const path = `${layoutResRef}.lyt`;
-    if(await ProjectFileSystem.exists(path)){
+    const path = await ProjectFileSystem.locate(`${layoutResRef}.lyt`);
+    if(path){
       try{
         const lyt = await ProjectFileSystem.readFile(path);
         if(lyt?.byteLength){
@@ -695,8 +695,8 @@ export class ForgeArea extends ForgeGameObject{
   }
 
   private async loadVisBuffer(layoutResRef: string): Promise<Uint8Array | undefined> {
-    const path = `${layoutResRef}.vis`;
-    if(await ProjectFileSystem.exists(path)){
+    const path = await ProjectFileSystem.locate(`${layoutResRef}.vis`);
+    if(path){
       try{
         const vis = await ProjectFileSystem.readFile(path);
         if(vis?.byteLength){
@@ -860,8 +860,8 @@ export class ForgeArea extends ForgeGameObject{
     if(!this.layout){
       return true;
     }
-    const lyt = await ProjectFileSystem.writeFile(`${areaName}.lyt`, this.layout.export());
-    const vis = await ProjectFileSystem.writeFile(`${areaName}.vis`, new TextEncoder().encode(this.buildVisText()));
+    const lyt = await ProjectFileSystem.writeFile(await ProjectFileSystem.placeFor(`${areaName}.lyt`), this.layout.export());
+    const vis = await ProjectFileSystem.writeFile(await ProjectFileSystem.placeFor(`${areaName}.vis`), new TextEncoder().encode(this.buildVisText()));
     if(!lyt || !vis){
       return false;
     }

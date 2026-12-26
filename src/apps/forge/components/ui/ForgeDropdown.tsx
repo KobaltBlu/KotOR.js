@@ -7,6 +7,7 @@ import React, {
   useRef,
   useState,
 } from "react";
+import { focusFirstMenuItem, moveMenuFocus } from "@apps/forge/components/common/menuFocus";
 import {
   applyDropdownPlacement,
   clearDropdownPlacement,
@@ -63,9 +64,29 @@ export function ForgeDropdown({
     };
   }, [setOpen]);
 
+  const onKeyDown = (e: React.KeyboardEvent) => {
+    const menu = rootRef.current?.querySelector(".forge-dropdown__menu");
+    if (!open || !menu) {
+      if (e.key === "ArrowDown") {
+        e.preventDefault();
+        e.stopPropagation();
+        setOpen(true);
+      }
+      return;
+    }
+    if (e.key === "Escape") {
+      setOpen(false);
+      rootRef.current?.querySelector<HTMLElement>("[aria-haspopup]")?.focus();
+    } else if (!moveMenuFocus(menu, e.key)) {
+      return;
+    }
+    e.preventDefault();
+    e.stopPropagation();
+  };
+
   return (
     <DropdownContext.Provider value={{ open, setOpen, toggle, rootRef, alignEnd: align === "end" }}>
-      <div ref={rootRef} className={`forge-dropdown ${align === "end" ? "forge-dropdown--end" : ""} ${className}`.trim()}>
+      <div ref={rootRef} onKeyDown={onKeyDown} className={`forge-dropdown ${align === "end" ? "forge-dropdown--end" : ""} ${className}`.trim()}>
         {children}
       </div>
     </DropdownContext.Provider>
@@ -78,6 +99,7 @@ export function ForgeDropdownToggle({
   as: As = "button",
   size: _size,
   variant: _variant,
+  onClick,
   ...rest
 }: React.ButtonHTMLAttributes<HTMLButtonElement> & { as?: any; size?: string; variant?: string }) {
   const ctx = useContext(DropdownContext);
@@ -85,9 +107,10 @@ export function ForgeDropdownToggle({
     <As
       type={As === "button" ? "button" : undefined}
       className={`${As === "button" ? "forge-btn forge-btn--sm" : ""} ${className}`.trim()}
+      aria-haspopup="menu"
       aria-expanded={ctx?.open ?? false}
       onClick={(e: React.MouseEvent) => {
-        rest.onClick?.(e as any);
+        onClick?.(e as any);
         ctx?.toggle();
       }}
       {...rest}
@@ -118,6 +141,10 @@ export function ForgeDropdownMenu({
       clearDropdownPlacement(menu);
     };
   }, [ctx?.open, ctx?.alignEnd, ctx?.rootRef, children]);
+
+  useEffect(() => {
+    if (ctx?.open) focusFirstMenuItem(menuRef.current);
+  }, [ctx?.open]);
 
   if (!ctx?.open) return null;
   return (

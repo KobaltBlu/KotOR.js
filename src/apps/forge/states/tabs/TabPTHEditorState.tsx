@@ -620,8 +620,8 @@ export class TabPTHEditorState extends TabState {
       // The LYT with the same name: the project's own first (a module made in
       // Forge isn't in the game's files), then the game's.
       let lytBuffer: Uint8Array | undefined;
-      const projectLyt = `${pthResref}.lyt`;
-      if(ProjectFileSystem.hasRoot() && await ProjectFileSystem.exists(projectLyt)){
+      const projectLyt = await ProjectFileSystem.locate(`${pthResref}.lyt`);
+      if(projectLyt){
         lytBuffer = await ProjectFileSystem.readFile(projectLyt);
       }
       if(!lytBuffer?.length){
