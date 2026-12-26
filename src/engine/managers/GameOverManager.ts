@@ -1,4 +1,4 @@
-import { isMultiplayerGuest, isMultiplayerHost, leaveMultiplayer } from "@engine/multiplayer/multiplayerRole";
+import { isMultiplayerGuest, isMultiplayerHost, leaveMultiplayer, startNotice, tellStoryEnded } from "@engine/multiplayer/multiplayerRole";
 import { GameState } from "@engine/runtime/GameState";
 import { GameEngineType } from "@core/enums/engine";
 import { EngineMode, EngineState } from "@engine/enums/engine";
@@ -107,10 +107,12 @@ export class GameOverManager {
   static TempDeathUpdate(delta: number = 0){
     // The host raises the fallen and ends the game for everyone.
     if(isMultiplayerGuest()) return;
+    // In an area just entered the others are still to come, so a fallen host is not the whole party.
+    if(startNotice()) return;
     if(this.gameOver) return;
     if(this.endGamePending) return;
     if(this.suspendTempDeath) return;
-    if(!GameState.module?.area) return;
+    if(!GameState.module?.area || !GameState.module.readyToProcessEvents) return;
     if(GameState.Mode == EngineMode.LOADING) return;
     if(GameState.MenuManager.activeModals.length > 0) return;
 
@@ -485,6 +487,7 @@ export class GameOverManager {
     if(!this.endGamePending) return;
     if(this.gameOver) return;
     this.endGamePending = false;
+    tellStoryEnded();
     this.QuitToMainMenu();
   }
 

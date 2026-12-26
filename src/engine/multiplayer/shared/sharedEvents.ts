@@ -32,6 +32,8 @@ export enum SharedEvent {
   Away = 17,
   /** Another player handed this one something. */
   Gift = 18,
+  /** The credits roll. */
+  Credits = 19,
 }
 
 export enum AwayReason {
@@ -39,6 +41,8 @@ export enum AwayReason {
   Minigame = 1,
   Pazaak = 2,
   Defeated = 3,
+  /** The story is over and the host is back in the main menu. */
+  Ended = 4,
 }
 
 export enum FlashPlace {
@@ -94,6 +98,7 @@ export const SHARED_CODECS = {
   }),
   [SharedEvent.CastChange]: struct({ serial: u32, stopped: bool, flightMs: f32 }),
   [SharedEvent.Gift]: struct({ from: text(64), item: text(256) }),
+  [SharedEvent.Credits]: struct({ isTransparent: bool }),
   [SharedEvent.Away]: struct({ reason: u8 }),
   [SharedEvent.Reputation]: struct({ sides: list(struct({ id: u32, towards: list(u8, 256) }), 256) }),
 } satisfies Record<SharedEvent, Codec<any>>;

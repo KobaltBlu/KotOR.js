@@ -256,7 +256,7 @@ export class MainMovies extends GameMenu {
   onMoviePicked(movie: MovieItem): void {
     if(!movie) return;
     if(movie.isCredits || !movie.name){
-      this.manager.MenuCredits.open();
+      this.manager.MenuCredits.startSequence();
       return;
     }
     GameState.VideoManager.playMovie(movie.name, true);

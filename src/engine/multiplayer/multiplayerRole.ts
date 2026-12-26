@@ -70,6 +70,10 @@ export interface MultiplayerHooks {
   /** Host: the game was saved in this folder and slot; `isLeaving` when on the way to another area. */
   saved?(dir: string, slot: number, name: string, isLeaving: boolean): Promise<void>;
   movies?: MovieHooks;
+  /** Host: a script ended the game, as at the end of the story. */
+  storyEnded?(): void;
+  /** Host: a script started the credits. */
+  credits?(isTransparent: boolean): void;
   /** Guest: a new level was asked for. Returns true when their character has to pick a Jedi class first. */
   picksPath?(creature: Creature): boolean;
   /** The other players this one can hand things to. */
@@ -225,6 +229,14 @@ export function showGift(from: string, item: string): void {
 
 export function sharedMovies(): MovieHooks | undefined {
   return hooks.movies;
+}
+
+export function tellStoryEnded(): void {
+  hooks.storyEnded?.();
+}
+
+export function tellCredits(isTransparent: boolean): void {
+  hooks.credits?.(isTransparent);
 }
 
 export function openRemoteScreen(creature: Creature, request: RemoteScreenRequest): void {

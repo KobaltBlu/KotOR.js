@@ -46,7 +46,9 @@ export class HostConversation {
   }
 
   get #isWaiting(): boolean {
-    return this.isOpen && GameState.CutsceneManager.state === ConversationState.WAITING_FOR_PC_CHOICE;
+    // A line that is held back until its actors are there comes without anyone answering.
+    const { state, pendingParticipantEntry } = GameState.CutsceneManager;
+    return this.isOpen && !pendingParticipantEntry && state === ConversationState.WAITING_FOR_PC_CHOICE;
   }
 
   /** True while the game itself carries out what was decided here. */

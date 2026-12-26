@@ -211,6 +211,8 @@ export class HostGame {
       heroMade: (begin) => this.#holdsNewGame(begin),
       holdsStart: () => this.#holdsStart(),
       movies: this.#movie,
+      storyEnded: () => this.#tellAll(SharedEvent.Away, encodeShared(SharedEvent.Away, { reason: AwayReason.Ended })),
+      credits: (isTransparent) => this.#tellAll(SharedEvent.Credits, encodeShared(SharedEvent.Credits, { isTransparent })),
       others: () => this.session.guests.filter((g) => g.connection && this.#seats.get(g.id)?.hero).map(({ id, name }) => ({ id, name })),
       give: (item, player) => {
         try{

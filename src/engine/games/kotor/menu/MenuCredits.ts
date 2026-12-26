@@ -4,6 +4,10 @@ import { GameState } from "@engine/runtime/GameState";
 import { GameMenu } from "@engine/gui";
 import type { GUIListBox } from "@engine/gui";
 import { TwoDAObject } from "@core/resource/TwoDAObject";
+import { GUINode } from "@engine/gui/GUINode";
+import type { GUISolidQuad } from "@engine/gui/GUIDrawState";
+import { commitGuiTransform } from "@engine/gui/guiMatrix";
+import { ResolutionManager } from "@engine/managers/ResolutionManager";
 
 /** How long each section takes to fade in. */
 const FADE_IN_SEC = 1.0;
@@ -51,12 +55,48 @@ export class MenuCredits extends GameMenu {
   private musicBuffer: ArrayBuffer | undefined;
   private musicPlaying: boolean = false;
   private closing: boolean = false;
+  /** Black behind the text, unless a script asked for the scene to show through. */
+  private backdrop = new GUINode();
 
   constructor(){
     super();
     this.gui_resref = 'credits';
     this.background = '';
     this.voidFill = false;
+    // Over everything else, also a screen that has faded to black.
+    this.isOverlayGUI = true;
+    this.backdrop.position.z = -7;
+    this.backdrop.userData.guiSolid = {
+      color: { r: 0, g: 0, b: 0 }, opacity: 1, minX: -0.5, maxX: 0.5, minY: -0.5, maxY: 0.5,
+    } satisfies GUISolidQuad;
+  }
+
+  /** Runs the credits from the start; scripts can ask whether they are still going. */
+  startSequence(isTransparent: boolean = false) {
+    if(this.bVisible) return;
+    this.backdrop.visible = !isTransparent;
+    if(GameState.module) GameState.module.creditSequenceInProgress = true;
+    this.open();
+  }
+
+  close() {
+    super.close();
+    if(GameState.module) GameState.module.creditSequenceInProgress = false;
+  }
+
+  resize() {
+    super.resize();
+    this.fitBackdrop();
+  }
+
+  setRenderOrderBias(bias: number) {
+    super.setRenderOrderBias(bias);
+    this.backdrop.renderOrder = bias - 7;
+  }
+
+  private fitBackdrop() {
+    this.backdrop.scale.set(ResolutionManager.getViewportWidth(), ResolutionManager.getViewportHeight(), 1);
+    commitGuiTransform(this.backdrop);
   }
 
   async menuControlInitializer(skipInit: boolean = false) {
@@ -183,6 +223,8 @@ export class MenuCredits extends GameMenu {
 
   show() {
     super.show();
+    if(!this.backdrop.parent) this.menuGroup.add(this.backdrop);
+    this.fitBackdrop();
     this.closing = false;
     this.loadCreditSections();
     this.currentIndex = 0;

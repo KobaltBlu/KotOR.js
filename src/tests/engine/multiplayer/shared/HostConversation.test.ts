@@ -88,6 +88,18 @@ describe('HostConversation', () => {
     expect(cutscene.onReplySelect).toHaveBeenCalledWith(replies[0]);
   });
 
+  it('asks for no answer while the next line waits for its actors', () => {
+    cutscene.currentReplies = [replies[0]];
+    cutscene.conversationEpoch = 2;
+    cutscene.pendingParticipantEntry = entries[0];
+    talk.update(0.1);
+    expect(talk.body()).toMatchObject({ waiting: false, replies: [] });
+    talk.move(GUEST, TalkMove.Reply, 0);
+    expect(cutscene.onReplySelect).not.toHaveBeenCalled();
+    cutscene.pendingParticipantEntry = undefined;
+    expect(talk.body().waiting).toBe(true);
+  });
+
   it('ends the conversation once the whole group wants to', () => {
     talk.move(GUEST, TalkMove.Leave);
     talk.update(0.1);

@@ -1,4 +1,4 @@
-import { isRemotelyPlayed, openRemoteScreen, RemoteScreen, remoteUserOf } from "@engine/multiplayer/multiplayerRole";
+import { isRemotelyPlayed, openRemoteScreen, RemoteScreen, remoteUserOf, tellCredits } from "@engine/multiplayer/multiplayerRole";
 import { withBagOf } from "@engine/multiplayer/bags/guestBags";
 import { privateSpeaker } from "@engine/multiplayer/private-talks/privateTalk";
 import { isGuestHero, isHeroArriving, partySeenBy, storyParty, walkerSeenBy } from "@engine/multiplayer/hero/storyParty";
@@ -7718,12 +7718,10 @@ NWScriptDefK1.Actions = {
     type: NWScriptDataType.VOID,
     args: [NWScriptDataType.INTEGER],
     action: function(this: NWScriptInstance, args: [number]){
-      if(GameState.module){
-        GameState.module.creditSequenceInProgress = true;
-      }
-      if(GameState.MenuManager?.MenuCredits){
-        GameState.MenuManager.MenuCredits.show();
-      }
+      if(GameState.module?.creditSequenceInProgress) return;
+      const isTransparent = !!args[0];
+      GameState.MenuManager.MenuCredits.startSequence(isTransparent);
+      tellCredits(isTransparent);
     }
   },
   519:{

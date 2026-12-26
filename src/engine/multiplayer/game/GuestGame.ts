@@ -20,8 +20,7 @@ import { storeSave } from "@engine/multiplayer/guest-saves/storeSave";
 import { OrderCollector } from "@engine/multiplayer/orders/OrderCollector";
 import { encodeOrder, makeOrder, OrderKind } from "@engine/multiplayer/orders/Order";
 import type { Order } from "@engine/multiplayer/orders/Order";
-import { decodeShared, SharedEvent } from "@engine/multiplayer/shared/sharedEvents";
-import type { AwayReason } from "@engine/multiplayer/shared/sharedEvents";
+import { AwayReason, decodeShared, SharedEvent } from "@engine/multiplayer/shared/sharedEvents";
 import { ConversationSeat, TalkMove } from "@engine/multiplayer/shared/ConversationSeat";
 import { conversationTable } from "@engine/multiplayer/shared/conversationTable";
 import { SharedReceiver } from "@engine/multiplayer/shared/SharedReceiver";
@@ -79,6 +78,8 @@ export class GuestGame {
   #training: 'path' | 'level' | '' = '';
   /** The player takes another level in the class they have. */
   #isPutOff = false;
+  /** The host's story has ended; this player goes once their credits are done. */
+  #isOver = false;
   #paused = false;
   #pauseReason: AutoPauseState = AutoPauseState.Generic;
   #input = 0;
@@ -109,7 +110,11 @@ export class GuestGame {
       movie: (movie) => this.#movie.receive(movie),
       world: (message) => this.#applier.receive(message.time, message.records),
       worldEvent: ({ type, body }) => {
-        if(type === SharedEvent.Away) events.hostAway?.(decodeShared(SharedEvent.Away, body).reason);
+        if(type === SharedEvent.Away){
+          const { reason } = decodeShared(SharedEvent.Away, body);
+          if(reason === AwayReason.Ended) this.#isOver = true;
+          else events.hostAway?.(reason);
+        }
         else this.#shared?.apply(type, body);
       },
       commandRefused: (refusal) => {
@@ -165,6 +170,17 @@ export class GuestGame {
     }).catch((e: unknown) => console.error('Could not open character creation', e));
   }
 
+  /** Back to the main menu like the host, but still in their game in case they load a save. */
+  #leaveStory(): void {
+    this.#isOver = false;
+    this.session.loadedSnapshot = 0;
+    this.#shared?.end();
+    this.#shared = undefined;
+    GameState.GameOverManager.LeaveGame();
+    this.#menus = GameState.MenuManager.MainMenu.Start();
+    this.events.hostAway?.(AwayReason.Ended);
+  }
+
   #tellMaking(): void {
     const isMaking = GameState.CharGenManager.isOpen();
     if(!this.session.lobby || isMaking === this.#isMaking) return;
@@ -189,6 +205,7 @@ export class GuestGame {
       while(this.#loading && !this.session.connection.closed){
         const { id, data } = this.#loading;
         this.#loading = undefined;
+        this.#isOver = false;
         this.#shared?.end();
         this.#shared = undefined;
         this.#applier = new WorldApplier();
@@ -244,6 +261,7 @@ export class GuestGame {
     this.session.update();
     if(this.#asked !== undefined && !this.#busy) this.makeHero(this.#asked);
     this.#tellMaking();
+    if(this.#isOver && !this.#busy && !GameState.MenuManager.MenuCredits.bVisible) this.#leaveStory();
     if(this.#busy || !this.session.loadedSnapshot || GameState.Mode === EngineMode.LOADING) return;
     // The host decides whether the game is paused, so a pause here is only a request.
     const paused = GameState.State === EngineState.PAUSED;

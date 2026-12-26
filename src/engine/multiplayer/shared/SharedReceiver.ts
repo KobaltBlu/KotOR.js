@@ -111,6 +111,7 @@ export class SharedReceiver {
         showGift(from, item);
         return;
       }
+      case SharedEvent.Credits: GameState.MenuManager.MenuCredits.startSequence(decodeShared(SharedEvent.Credits, data).isTransparent); return;
       case SharedEvent.Bark: this.#bark(decodeShared(SharedEvent.Bark, data));
     }
   }
