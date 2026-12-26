@@ -433,8 +433,8 @@ export class ActionCastSpell extends Action {
 
     // instant-cast bit path — 1500ms ATTACK anim, immediate SpellCastAndImpact
     if(this.isInstant){
-      const castTarget = combatRound.action?.target || this.target;
-      const castSpell = combatRound.action?.spell || this.spell;
+      const castTarget = this.target;
+      const castSpell = this.spell;
       if(!combatRound.roundStarted){
         combatRound.beginCombatRound();
       }
@@ -469,8 +469,8 @@ export class ActionCastSpell extends Action {
     }
 
     if(!combatRound.roundPaused) {
-      const castTarget = combatRound.action?.target || this.target;
-      const castSpell = combatRound.action?.spell || this.spell;
+      const castTarget = this.target;
+      const castSpell = this.spell;
       const pauseMs = this.spellPauseMs(castSpell);
 
       if(!combatRound.roundStarted){
