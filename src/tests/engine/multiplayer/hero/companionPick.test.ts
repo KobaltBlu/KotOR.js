@@ -2,7 +2,7 @@
  * @jest-environment node
  */
 import { afterEach, beforeEach, describe, expect, it } from '@jest/globals';
-import { checkPick, hasOpenPlace, isHostsCompanion, isPartyTaken, mostCompanions, NO_COMPANION, ownCompanion } from '@engine/multiplayer/hero/companionPick';
+import { checkPick, hasOpenPlace, isHostsCompanion, isPartyTaken, mostCompanions, NO_COMPANION, ownCompanion, setHostsCompanions } from '@engine/multiplayer/hero/companionPick';
 import { FIRST_HERO_NUMBER } from '@engine/multiplayer/hero/storyParty';
 import { setMultiplayerRole } from '@engine/multiplayer/multiplayerRole';
 import { GameState } from '@engine/runtime/GameState';
@@ -37,6 +37,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  setHostsCompanions(undefined);
   setMultiplayerRole('single');
   (GameState as any).PartyManager = before.party;
   (GameState as any).module = before.module;
@@ -68,6 +69,17 @@ describe('a guest on the party screen', () => {
     expect(isHostsCompanion(CARTH)).toBe(false);
     expect(isHostsCompanion(BASTILA)).toBe(true);
     expect(isPartyTaken()).toBe(false);
+  });
+
+  it('goes by what the host said when the story waits for a choice', () => {
+    party.party = [hero, host];
+    asGuest([hero.id]);
+    setHostsCompanions([CARTH]);
+    expect(isHostsCompanion(CARTH)).toBe(true);
+    expect(mostCompanions()).toBe(2);
+    expect(isPartyTaken()).toBe(false);
+    setHostsCompanions([CARTH, BASTILA]);
+    expect(isPartyTaken()).toBe(true);
   });
 
   it('has nobody to pick when the host filled both places', () => {
@@ -114,6 +126,13 @@ describe('the host, asked for a companion', () => {
     (GameState as any).module.area.unescapable = false;
     (GameState as any).CutsceneManager.active = true;
     expect(() => checkPick(MISSION, undefined)).toThrow('conversation');
+  });
+
+  it('allows a choice anywhere when the story asks for a party', () => {
+    (GameState as any).module.area.unescapable = true;
+    expect(hasOpenPlace()).toBe(false);
+    expect(hasOpenPlace(true)).toBe(true);
+    expect(() => checkPick(MISSION, undefined, true)).not.toThrow();
   });
 
   it('offers a place only when there is one and someone to fill it', () => {

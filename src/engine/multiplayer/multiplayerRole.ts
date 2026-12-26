@@ -86,8 +86,8 @@ export interface MultiplayerHooks {
   pazaak?: PazaakHooks;
   /** Guest: the object ids of their hero and companion. */
   characters?(): number[];
-  /** Host: the player is done choosing the party. */
-  partyPicked?(): void;
+  /** Host: the player is done choosing the party. True when `goOn`, which carries the story on, has to wait and is called later. */
+  partyPicked?(goOn?: () => void): boolean;
 }
 
 /** A movie that all players watch at the same time. */
@@ -234,8 +234,9 @@ export function askToPlay(creature?: { id: number }): void {
   if(id !== undefined) sendOrder(makeOrder(OrderKind.Play, { target: id }));
 }
 
-export function tellPartyPicked(): void {
-  hooks.partyPicked?.();
+/** True when `goOn` has to wait for a guest, and will be called later. */
+export function tellPartyPicked(goOn?: () => void): boolean {
+  return hooks.partyPicked?.(goOn) ?? false;
 }
 
 /** Hands one of an item to another player. */

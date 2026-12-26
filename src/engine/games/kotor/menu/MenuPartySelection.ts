@@ -1,5 +1,5 @@
 import { isMultiplayerGuest, sendOrder, tellPartyPicked } from "@engine/multiplayer/multiplayerRole";
-import { isHostsCompanion, isPartyTaken, mostCompanions, NO_COMPANION } from "@engine/multiplayer/hero/companionPick";
+import { isHostsCompanion, isPartyTaken, mostCompanions, NO_COMPANION, setHostsCompanions } from "@engine/multiplayer/hero/companionPick";
 import { makeOrder, OrderKind } from "@engine/multiplayer/orders/Order";
 import type { PadControlGlyph } from "@engine/gui/GameMenu";
 import { GameState } from "@engine/runtime/GameState";
@@ -205,6 +205,7 @@ export class MenuPartySelection extends GameMenu {
 
   hide() {
     super.hide();
+    setHostsCompanions(undefined);
     this.ignoreUnescapable = false;
     this.requireAccept = false;
     this.allowCancel = false;
@@ -234,6 +235,12 @@ export class MenuPartySelection extends GameMenu {
       this.ignoreUnescapable = true;
     }
     super.open();
+  }
+
+  /** The story waits for this guest to choose, or to go on without a companion. */
+  openForGuest(hostsCompanions: number[]){
+    setHostsCompanions(hostsCompanions);
+    this.open('', -1, -1, 1, true);
   }
 
   async show() {
@@ -284,7 +291,7 @@ export class MenuPartySelection extends GameMenu {
     if(!hasForced){
       this.selectedCount = GameState.PartyManager.CurrentMembers.length;
       for(let i = 0; i < max; i++){
-        if(GameState.PartyManager.IsNPCInParty(i)){
+        if(GameState.PartyManager.IsNPCInParty(i) || isHostsCompanion(i)){
           this.slotState[i].pendingSelected = true;
         }
       }
@@ -683,6 +690,9 @@ export class MenuPartySelection extends GameMenu {
   protected onBack(){
     if(!this.canBack()) return;
 
+    // The host waits for an answer.
+    if(isMultiplayerGuest() && this.requireAccept) sendOrder(makeOrder(OrderKind.PickCompanion, { value: NO_COMPANION }));
+
     if(this.allowCancel && this.onCloseScript instanceof NWScriptInstance){
       const script = this.onCloseScript;
       this.onCloseScript = undefined;
@@ -739,13 +749,15 @@ export class MenuPartySelection extends GameMenu {
     const wasRequireAccept = this.requireAccept;
     this.onCloseScript = undefined;
     this.close();
-    tellPartyPicked();
 
-    if(script instanceof NWScriptInstance){
-      // A script that opened the screen reads TRUE when the player finished it.
-      const scriptVar = (wasRequireAccept && completed) ? 1 : 0;
-      script.run(undefined, scriptVar);
+    if(!(script instanceof NWScriptInstance)){
+      tellPartyPicked();
+      return;
     }
+    // A script that opened the screen reads TRUE when the player finished it.
+    const scriptVar = (wasRequireAccept && completed) ? 1 : 0;
+    const goOn = () => script.run(undefined, scriptVar);
+    if(!tellPartyPicked(goOn)) goOn();
   }
 
   // --- Legacy helpers kept for subclasses / callers ---

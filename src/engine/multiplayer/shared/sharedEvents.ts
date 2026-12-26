@@ -108,7 +108,8 @@ export const SHARED_CODECS = {
   [SharedEvent.Credits]: struct({ isTransparent: bool }),
   [SharedEvent.Pazaak]: PAZAAK_BOARD,
   [SharedEvent.PazaakNews]: PAZAAK_NEWS,
-  [SharedEvent.OpenPlace]: struct({}),
+  /** `isLeaving` when the story waits for an answer; `taken` are the companions the host has. */
+  [SharedEvent.OpenPlace]: struct({ isLeaving: bool, taken: list(u8, 8) }),
   [SharedEvent.Away]: struct({ reason: u8 }),
   [SharedEvent.Reputation]: struct({ sides: list(struct({ id: u32, towards: list(u8, 256) }), 256) }),
 } satisfies Record<SharedEvent, Codec<any>>;

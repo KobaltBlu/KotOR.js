@@ -19,7 +19,7 @@ import { setMultiplayerRole, setRemoteCreatures, showGift } from "@engine/multip
 import { addHero, benchAll, benchHero, bringToLeader, campaignId, enterHero, findHero, heroName, isPresent, placeOf } from "@engine/multiplayer/hero/guestHeroes";
 import type { GuestHero } from "@engine/multiplayer/hero/guestHeroes";
 import { setFollowers } from "@engine/multiplayer/hero/followers";
-import { checkPick, hasOpenPlace, NO_COMPANION } from "@engine/multiplayer/hero/companionPick";
+import { checkPick, hasOpenPlace, NO_COMPANION, partyCompanions } from "@engine/multiplayer/hero/companionPick";
 import { makeHero } from "@engine/multiplayer/hero/makeHero";
 import { isAwaitingTraining, takeJediGear, trainHero } from "@engine/multiplayer/hero/jediTraining";
 import { isGuestHero, storyParty } from "@engine/multiplayer/hero/storyParty";
@@ -104,6 +104,8 @@ export class HostGame {
   #seats = new Map<number, Seat>();
   /** A guest's choice of companion is being carried out. */
   #picking = false;
+  /** The party is on its way out, once these guests have chosen a companion. */
+  #leaving?: { module: Module | undefined; choosing: Set<number>; goOn: () => void };
   /** The host has just been on the party screen, and guests have yet to hear of a place left open. */
   #tellsPlace = false;
   #capture = new WorldCapture();
@@ -181,8 +183,8 @@ export class HostGame {
       ...events,
       guestJoined: (guest) => { this.#join(guest); events.guestJoined?.(guest); },
       guestLoaded: (guest) => { this.#loaded(guest); events.guestLoaded?.(guest); },
-      guestLeft: (guest, reason) => { this.#pazaak.left(guest.id); this.#orders.forget(guest.id); this.#refreshRemote(); this.#movie.playersChanged(); events.guestLeft?.(guest, reason); this.#makersChanged(); },
-      guestRemoved: (guest) => { this.#pazaak.left(guest.id); this.#benchHero(guest.id); this.#seats.delete(guest.id); this.#refreshRemote(); events.guestRemoved?.(guest); this.#makersChanged(); },
+      guestLeft: (guest, reason) => { this.#pazaak.left(guest.id); this.#orders.forget(guest.id); this.#refreshRemote(); this.#movie.playersChanged(); events.guestLeft?.(guest, reason); this.#makersChanged(); this.#chose(guest.id); },
+      guestRemoved: (guest) => { this.#pazaak.left(guest.id); this.#benchHero(guest.id); this.#seats.delete(guest.id); this.#refreshRemote(); events.guestRemoved?.(guest); this.#makersChanged(); this.#chose(guest.id); },
       heroMade: (guest, choices) => this.#takeHero(guest, choices),
       makingHero: (guest, open) => {
         const seat = this.#seats.get(guest.id);
@@ -230,7 +232,11 @@ export class HostGame {
         else await this.#shareSave(dir, slot, name);
       },
       heroMade: (begin) => this.#holdsNewGame(begin),
-      partyPicked: () => { this.#tellsPlace = true; },
+      partyPicked: (goOn) => {
+        if(goOn) return this.#holdsExit(goOn);
+        this.#tellsPlace = true;
+        return false;
+      },
       holdsStart: () => this.#holdsStart() || this.#pazaak.notice(),
       movies: this.#movie,
       pazaak: this.#pazaak,
@@ -442,8 +448,9 @@ export class HostGame {
     const seat = this.#seats.get(playerId);
     if(!seat?.hero?.live) throw new OrderRefused('You are only watching');
     if(this.#picking) throw new OrderRefused('Someone else is joining the party');
-    if(npcId === (seat.companion ?? NO_COMPANION)) return;
-    checkPick(npcId, seat.companion);
+    const isAsked = !!this.#leaving?.choosing.has(playerId);
+    if(npcId === (seat.companion ?? NO_COMPANION)) return this.#chose(playerId);
+    checkPick(npcId, seat.companion, isAsked);
     const { PartyManager } = GameState;
     this.#picking = true;
     void (async () => {
@@ -456,7 +463,35 @@ export class HostGame {
         if(PartyManager.IsNPCInParty(npcId)) seat.companion = npcId;
       }
       this.#seatGuests();
-    })().catch((e: unknown) => console.error('Could not change a guest\'s companion', e)).finally(() => { this.#picking = false; });
+    })().catch((e: unknown) => console.error('Could not change a guest\'s companion', e)).finally(() => {
+      this.#picking = false;
+      this.#chose(playerId);
+    });
+  }
+
+  /** The story asked for a party and goes on from here: guests get to fill a place the host left. */
+  #holdsExit(goOn: () => void): boolean {
+    const guests = this.session.playing().filter((g) => this.#seats.get(g.id)?.hero?.live && this.#seats.get(g.id)?.companion === undefined);
+    if(!guests.length || !hasOpenPlace(true)) return false;
+    this.#leaving = { module: GameState.module, choosing: new Set(guests.map((g) => g.id)), goOn };
+    const data = encodeShared(SharedEvent.OpenPlace, { isLeaving: true, taken: partyCompanions() });
+    for(const guest of guests) this.session.sendEvent(guest, SharedEvent.OpenPlace, data);
+    GameState.MenuManager.InGameConfirm.showConfirmString(
+      `Waiting for ${listNames(guests.map((g) => g.name))} to choose a companion.\n\nGo on without one?`.replace(/[<>]/g, ''), () => this.#leave());
+    return true;
+  }
+
+  #chose(playerId: number): void {
+    const leaving = this.#leaving;
+    if(!leaving?.choosing.delete(playerId) || leaving.choosing.size) return;
+    GameState.MenuManager.InGameConfirm.close();
+    this.#leave();
+  }
+
+  #leave(): void {
+    const leaving = this.#leaving;
+    this.#leaving = undefined;
+    if(leaving && leaving.module === GameState.module) leaving.goOn();
   }
 
   /** A guest goes on as the other of their two characters. */
@@ -479,7 +514,7 @@ export class HostGame {
     this.#tellsPlace = false;
     if(!hasOpenPlace()) return;
     for(const guest of guests){
-      if(this.#seats.get(guest.id)?.companion === undefined) this.session.sendEvent(guest, SharedEvent.OpenPlace, encodeShared(SharedEvent.OpenPlace, {}));
+      if(this.#seats.get(guest.id)?.companion === undefined) this.session.sendEvent(guest, SharedEvent.OpenPlace, encodeShared(SharedEvent.OpenPlace, { isLeaving: false, taken: [] }));
     }
   }
 
@@ -650,7 +685,7 @@ export class HostGame {
     this.#trainHeroes();
     // Someone who joins or leaves in the middle of a scene moves like anyone else in it; guests would miss the rest if they loaded now.
     const stale = module !== this.#snapshotModule || this.#hasNewLeader() || (GameState.Mode !== EngineMode.DIALOG && this.#partyList() !== this.#snapshotParty);
-    if(!this.#taking && this.now() >= this.#nextSnapshot && this.#needsSnapshot(stale)) void this.#takeSnapshot(module);
+    if(!this.#taking && !this.#leaving && this.now() >= this.#nextSnapshot && this.#needsSnapshot(stale)) void this.#takeSnapshot(module);
 
     if(this.#paused !== this.#isHeld() || this.#pauseReason !== this.#whyPaused()) this.#sendPause();
     if(this.session.hostCreatureId !== (GameState.PartyManager.party[0]?.id ?? 0)) this.#seatGuests();
