@@ -141,6 +141,7 @@ function readLink(
   link.params = readParams(struct, "");
   link.params2 = readParams(struct, "b");
   link.isChild = readNumber(struct, "IsChild", 0);
+  link.plainComment = struct.hasField("Comment");
   link.comment = readString(struct, "Comment", "") || readString(struct, "LinkComment", "");
   return link;
 }
@@ -204,7 +205,6 @@ function readNode(
   node.plotIndex = readNumber(struct, "PlotIndex", -1);
   node.plotXPPercentage = readNumber(struct, "PlotXPPercentage", 1);
   node.nodeUnskippable = readNumber(struct, "NodeUnskippable", 0);
-  node.isChild = readNumber(struct, "IsChild", 0);
   node.alienRaceNode = readNumber(struct, "AlienRaceNode", 0);
   node.emotion = readNumber(struct, "Emotion", 4);
   node.facialAnimation = readNumber(struct, "FacialAnim", 0);
@@ -329,8 +329,8 @@ const structsOf = (struct: GFFStruct, label: string) => struct.getFieldByLabel(l
 /** Keep what the file held next to what an unedited save would write, so a save changes only what was edited. */
 function rememberSource(doc: ForgeDLGDocument, root: GFFStruct): void {
   const { entryIndex, replyIndex } = nodeIndexes(doc);
-  const rememberLinks = (links: ForgeDLGLink[], structs: GFFStruct[], indexes: Map<string, number>, k2: boolean) => {
-    links.forEach((link, i) => { link.source = gffSource(structs[i], writeLink(link, indexes, k2, i)); });
+  const rememberLinks = (links: ForgeDLGLink[], structs: GFFStruct[], indexes: Map<string, number>, k2: boolean, starts = false) => {
+    links.forEach((link, i) => { link.source = gffSource(structs[i], writeLink(link, indexes, k2, i, starts)); });
   };
   const rememberNodes = (nodes: ForgeDLGNode[], structs: GFFStruct[], indexes: Map<string, number>) => {
     nodes.forEach((node, i) => {
@@ -340,7 +340,7 @@ function rememberSource(doc: ForgeDLGDocument, root: GFFStruct): void {
   };
   rememberNodes(doc.entries, structsOf(root, "EntryList"), replyIndex);
   rememberNodes(doc.replies, structsOf(root, "ReplyList"), entryIndex);
-  rememberLinks(doc.startingLinks, structsOf(root, "StartingList"), entryIndex, doc.k2Present);
+  rememberLinks(doc.startingLinks, structsOf(root, "StartingList"), entryIndex, doc.k2Present, true);
   const written = new GFFStruct(-1);
   writeConversationFields(written, doc);
   doc.source = gffSource(root, written);
@@ -403,6 +403,7 @@ function writeLink(
   indexMap: Map<string, number>,
   k2: boolean,
   place: number,
+  starts = false,
 ): GFFStruct {
   const struct = new GFFStruct(place);
   const index = indexMap.has(link.targetId) ? indexMap.get(link.targetId)! : Math.max(0, link.unresolvedIndex);
@@ -413,9 +414,11 @@ function writeLink(
     addByte(struct, "Logic", link.logic);
   }
   writeLinkParams(struct, link, k2);
-  addByte(struct, "IsChild", link.isChild);
-  if (link.comment) {
-    addCExo(struct, "Comment", link.comment);
+  if (!starts) {
+    addByte(struct, "IsChild", link.isChild);
+  }
+  if (link.comment || (link.isChild && !starts)) {
+    addCExo(struct, link.plainComment ? "Comment" : "LinkComment", link.comment);
   }
   return struct;
 }
@@ -482,7 +485,6 @@ function writeNodeFields(node: ForgeDLGNode, k2: boolean, alienRaceOwner: number
   addInt(struct, "PlotIndex", node.plotIndex);
   addFloat(struct, "PlotXPPercentage", node.plotXPPercentage);
   addByte(struct, "NodeUnskippable", node.nodeUnskippable);
-  addByte(struct, "IsChild", node.isChild);
   if (writeK2) {
     addInt(struct, "AlienRaceNode", node.alienRaceNode);
     addInt(struct, "Emotion", node.emotion);
@@ -552,7 +554,7 @@ export function exportDlgGff(doc: ForgeDLGDocument): GFFObject {
   setGffList(root, "EntryList", lines(doc.entries, replyIndex));
   setGffList(root, "ReplyList", lines(doc.replies, entryIndex));
   setGffList(root, "StartingList", doc.startingLinks.map((link, i) =>
-    withGffSource(writeLink(link, entryIndex, doc.k2Present, i), link.source)));
+    withGffSource(writeLink(link, entryIndex, doc.k2Present, i, true), link.source)));
   gff.RootNode = root;
   return gff;
 }

@@ -43,7 +43,7 @@ describe("ForgeDLG", () => {
     expect(again.entries[0].links[0].targetId).toBe(again.replies[0].id);
   });
 
-  test("round-trips locstrings, scripts as resrefs, links, shared IsChild, and K2 extras", () => {
+  test("round-trips locstrings, scripts as resrefs, links, shared lines, and K2 extras", () => {
     const dlg = ForgeDLG.createUntitled(true);
     const entry = dlg.entries[0];
     const reply = dlg.replies[0];
@@ -65,8 +65,6 @@ describe("ForgeDLG", () => {
     const extra = dlg.addEntry();
     extra.text.addSubString("Shared target parent", 0);
     dlg.addLink(extra.id, reply.id);
-    dlg.restampIsChild();
-    expect(reply.isChild).toBe(1);
 
     const again = roundTrip(dlg);
     expect((GameState.NWScript.Load as jest.Mock)).not.toHaveBeenCalled();
@@ -85,7 +83,9 @@ describe("ForgeDLG", () => {
     const shared = again.replies[0];
     expect(locStringPreview(shared.text)).toBe("Player answer");
     expect(again.inboundCount(shared.id)).toBeGreaterThan(1);
-    expect(shared.isChild).toBe(1);
+    // The line stays with the link that had it. A node never says so itself.
+    expect(again.entries.map((node) => node.links[0].isChild)).toEqual([0, 1]);
+    expect(dlg.toGFF().RootNode.getFieldByLabel("ReplyList").getChildStructs()[0].hasField("IsChild")).toBe(false);
     expect((GameState.NWScript.Load as jest.Mock)).not.toHaveBeenCalled();
   });
 
@@ -187,6 +187,88 @@ describe("ForgeDLG", () => {
     expect(texts.get(dlg.replies[0].id)).toBe("Local reply");
     expect(resolveDlgLineText(dlg.entries[0].text, lookup)).toBe("Prefetched NPC line");
     expect(locStringPreview(dlg.entries[0].text)).toBe("{StrRef 101}");
+  });
+
+  describe("whose line it is", () => {
+    /** Two openings that share a reply, which leads on to a last line. */
+    const shared = () => {
+      const dlg = ForgeDLG.createUntitled(false);
+      const [first, reply] = [dlg.entries[0], dlg.replies[0]];
+      const second = dlg.addEntry();
+      dlg.addStartingLink(second.id);
+      dlg.addLink(second.id, reply.id);
+      const last = dlg.addEntry();
+      dlg.addLink(reply.id, last.id);
+      return { dlg, first, second, reply, last };
+    };
+    const written = (dlg: ForgeDLG, list: string, i: number, links: string) =>
+      dlg.toGFF().RootNode.getFieldByLabel(list).getChildStructs()[i].getFieldByLabel(links).getChildStructs()[0];
+
+    test("the other links are marked, with a comment, and starts aren't", () => {
+      const { dlg } = shared();
+      const [owner, other] = [written(dlg, "EntryList", 0, "RepliesList"), written(dlg, "EntryList", 1, "RepliesList")];
+      expect([owner, other].map((link) => link.getFieldByLabel("IsChild").getValue())).toEqual([0, 1]);
+      expect([owner, other].map((link) => link.hasField("LinkComment"))).toEqual([false, true]);
+      expect(other.hasField("Comment")).toBe(false);
+      expect(dlg.toGFF().RootNode.getFieldByLabel("StartingList").getChildStructs()[0].hasField("IsChild")).toBe(false);
+    });
+
+    test("another link takes over when the line's own one goes", () => {
+      const { dlg, first, second } = shared();
+      dlg.removeLink(first.links[0].id);
+      expect(second.links[0].isChild).toBe(0);
+      expect(written(dlg, "EntryList", 1, "RepliesList").hasField("LinkComment")).toBe(false);
+    });
+
+    test("deleting or retargeting the owner hands the line on", () => {
+      const deleted = shared();
+      deleted.dlg.deleteNode(deleted.first.id);
+      expect(deleted.second.links[0].isChild).toBe(0);
+      const moved = shared();
+      const other = moved.dlg.addReply();
+      moved.dlg.retargetLink(moved.first.links[0].id, other.id);
+      expect([moved.first.links[0].isChild, moved.second.links[0].isChild]).toEqual([0, 0]);
+    });
+
+    test("a start owns its line", () => {
+      const { dlg, reply, last } = shared();
+      const start = dlg.addStartingLink(last.id);
+      expect(reply.links[0].isChild).toBe(1);
+      dlg.removeLink(start.id);
+      expect(reply.links[0].isChild).toBe(0);
+    });
+
+    test("a file is saved as it was, and a link's comment stays where it was", () => {
+      const { dlg } = shared();
+      const before = dlg.toGFF();
+      const link = before.RootNode.getFieldByLabel("EntryList").getChildStructs()[1].getFieldByLabel("RepliesList").getChildStructs()[0];
+      link.getFieldByLabel("LinkComment").label = "Comment";
+      link.getFieldByLabel("Comment").setValue("mine");
+      const again = ForgeDLG.fromGFF(new GFFObject(before.getExportBuffer()));
+      expect(again.getExportBuffer()).toEqual(new GFFObject(before.getExportBuffer()).getExportBuffer());
+      again.entries[1].links[0].comment = "yours";
+      const saved = written(again, "EntryList", 1, "RepliesList");
+      expect(saved.getFieldByLabel("Comment").getValue()).toBe("yours");
+      expect(saved.hasField("LinkComment")).toBe(false);
+    });
+
+    test("tells which lines a deleted one leaves behind, and deletes them too", () => {
+      const { dlg, first, second, reply, last } = shared();
+      expect(dlg.strandedWithout(first.id)).toEqual([]);
+      expect(dlg.strandedWithout(reply.id)).toEqual([last.id]);
+      expect(dlg.deleteNodes([reply.id, ...dlg.strandedWithout(reply.id)])).toBe(2);
+      expect(dlg.allNodes().map((node) => node.id)).toEqual([first.id, second.id]);
+      expect([first, second].map((node) => dlg.getNode(node.id)!.links)).toEqual([[], []]);
+    });
+
+    test("lines that lead back to the deleted one are left behind too", () => {
+      const { dlg, first, second, reply, last } = shared();
+      const back = dlg.addReply();
+      dlg.addLink(last.id, back.id);
+      dlg.addLink(back.id, last.id);
+      expect(dlg.strandedWithout(reply.id).sort()).toEqual([back.id, last.id].sort());
+      expect(dlg.reachedIds()).toEqual(new Set([first.id, second.id, reply.id, last.id, back.id]));
+    });
   });
 
   test("reorders outbound links without changing targets", () => {

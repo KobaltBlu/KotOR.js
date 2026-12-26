@@ -35,8 +35,11 @@ export interface ForgeDLGLink {
   logic: number;
   params: ForgeDLGScriptParams;
   params2: ForgeDLGScriptParams;
+  /** 1 when the line it goes to belongs to another link. A line belongs to one link, or to its place in the starts. */
   isChild: number;
   comment: string;
+  /** The file has the comment as "Comment"; the games' own have "LinkComment". */
+  plainComment?: boolean;
   /** What the file held for this link; none for a new one. */
   source?: GffSource;
 }
@@ -81,7 +84,6 @@ export interface ForgeDLGNode {
   plotIndex: number;
   plotXPPercentage: number;
   nodeUnskippable: number;
-  isChild: number;
   alienRaceNode: number;
   emotion: number;
   facialAnimation: number;
@@ -182,7 +184,6 @@ export function createNode(id: string, kind: DLGNodeKind): ForgeDLGNode {
     plotIndex: -1,
     plotXPPercentage: 1,
     nodeUnskippable: 0,
-    isChild: 0,
     alienRaceNode: 0,
     emotion: 4,
     facialAnimation: 0,

@@ -1,4 +1,4 @@
-import { askConfirm } from "@apps/forge/messages/ForgeMessages";
+import { askDeleteLines, askConfirm } from "@apps/forge/messages/ForgeMessages";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { BaseTabProps } from "@apps/forge/interfaces/BaseTabProps";
 import { useEffectOnce } from "@apps/forge/helpers/useEffectOnce";
@@ -196,13 +196,29 @@ export const TabDLGEditor = function (props: BaseTabProps) {
       (inbound > 1
         ? `${inbound} links point at this node and will be removed.`
         : "Links pointing at this node will be removed.");
-    if (!(await askConfirm({ title: `Delete this ${kind.toLowerCase()}?`, message, confirmLabel: "Delete", danger: true }))) {
+    const title = `Delete this ${kind.toLowerCase()}?`;
+    const stranded = dlg.strandedWithout(nodeId);
+    const ids = [nodeId];
+    if (stranded.length) {
+      const answer = await askDeleteLines({
+        title,
+        message: `${message}\n\n${stranded.length === 1
+          ? "One line is only reached through it, and would never be heard if it stayed."
+          : `${stranded.length} lines are only reached through it, and would never be heard if they stayed.`}`,
+        stranded: stranded.length,
+      });
+      if (answer === "cancel") return;
+      if (answer === "all") ids.push(...stranded);
+    } else if (!(await askConfirm({ title, message, confirmLabel: "Delete", danger: true }))) {
       return;
     }
-    tab.mutate((d) => { d.deleteNode(nodeId); });
-    if (tab.selectedId === nodeId) {
-      tab.selectedId = dlg.startingLinks[0]?.targetId || dlg.entries[0]?.id;
-    }
+    tab.mutate((d) => {
+      d.deleteNodes(ids);
+      if (tab.selectedId && tab.selectedId !== "root" && !d.getNode(tab.selectedId)) {
+        tab.selectedId = d.startingLinks[0]?.targetId || d.entries[0]?.id;
+      }
+    });
+    setCrumb((c) => c.filter((id) => !ids.includes(id)));
     bump();
   };
 

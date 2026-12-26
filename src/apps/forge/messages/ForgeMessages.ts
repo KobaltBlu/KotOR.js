@@ -173,6 +173,24 @@ export async function askSaveChanges(options: { title: string; message?: string;
   return choice === "save" || choice === "discard" ? choice : "cancel";
 }
 
+export type DeleteLineAnswer = "all" | "one" | "cancel";
+
+/** Whether to delete the lines under a deleted one that nothing leads to any more. */
+export async function askDeleteLines(options: { title: string; message: string; stranded: number }): Promise<DeleteLineAnswer> {
+  const { title, message, stranded } = options;
+  if (!hosts) return window.confirm(`${title}\n\n${message}`) ? "one" : "cancel";
+  const { choice } = await ask({
+    title,
+    message,
+    choices: [
+      { id: "cancel", label: "Cancel" },
+      { id: "one", label: "Delete Only This Line" },
+      { id: "all", label: `Delete All ${stranded + 1}`, variant: "danger" },
+    ],
+  });
+  return choice === "all" || choice === "one" ? choice : "cancel";
+}
+
 export type RecoveryAnswer = "restore" | "discard" | "later";
 
 /** What to do with unsaved work that was left when Forge last closed. */

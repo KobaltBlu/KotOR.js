@@ -162,8 +162,11 @@ function LinkEditor(props: {
         <div className="dlg-link-card__head">
         <ForgeSelect
           value={link.targetId}
-          onChange={(e) => tab.mutate(() => { link.targetId = e.target.value; dlg.restampIsChild(); })}
+          onChange={(e) => tab.mutate((d) => { d.retargetLink(link.id, e.target.value); })}
         >
+          {targets.some((n) => n.id === link.targetId) ? null : (
+            <option value={link.targetId} disabled>Missing line {link.unresolvedIndex}</option>
+          )}
           {targets.map((n) => (
             <option key={n.id} value={n.id}>
               {n.id} · {formatDlgNodeLine(n, tab.textByNodeId).slice(0, 40) || n.speaker || wantKind}
