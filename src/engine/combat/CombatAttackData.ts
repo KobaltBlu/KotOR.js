@@ -24,7 +24,7 @@ import {
   scaleDamageChannels,
 } from "@engine/combat/damageMitigation";
 import { getDoorCuttingDamage } from "@engine/combat/doorCutting";
-import { getDamageIncreaseBonusesByChannel } from "@engine/effects/effectBonuses";
+import { getAttackEffectBonus, getDamageIncreaseBonusesByChannel } from "@engine/effects/effectBonuses";
 import type { EffectDamageShield } from "@engine/effects/EffectDamageShield";
 import { GameEffectType } from "@core/enums/effects/GameEffectType";
 import { ModuleItemProperty } from "@core/enums/module/ModuleItemProperty";
@@ -515,7 +515,7 @@ export class CombatAttackData {
         // Immunity / resistance / reduction key off the weapon's damage
         // type only (bludgeoning when unarmed), not bonus damage channels.
         const flags = (this.attackWeapon?.getDamageFlags?.() | 0) || 1;
-        let mitigated = mitigateDamageAmount(target, this.getTotalDamage(), flags, 0);
+        let mitigated = mitigateDamageAmount(target, this.getTotalDamage(), flags, this.getDamagePower(owner, target));
         // A door cutting weapon takes a door or placeable's whole HP.
         const cutting = getDoorCuttingDamage(this.attackWeapon, target);
         if(cutting !== undefined){
@@ -558,6 +558,18 @@ export class CombatAttackData {
   }
 
   /**
+   * What a hit has to get past damage reduction: the attack bonuses the
+   * attacker's effects give against this target. The games keep it in an
+   * unsigned byte, so a net penalty counts as a very high power.
+   */
+  getDamagePower(attacker: Creature, target: GameObject): number {
+    return getAttackEffectBonus(attacker, {
+      attackType: this.weaponAttackType || 1,
+      versus: target,
+    }) & 0xff;
+  }
+
+  /**
    * Build the damage a returned bolt does to the creature that fired it. The
    * rolled damage goes through the defender's protections first, then through
    * the shooter's own resistance and immunity.
@@ -567,7 +579,7 @@ export class CombatAttackData {
     if(!shooter || !defender || defender.plot) return undefined;
 
     const flags = (this.attackWeapon?.getDamageFlags?.() | 0) || 1;
-    let amount = mitigateDamageAmount(defender, this.getTotalDamage(), flags, 0);
+    let amount = mitigateDamageAmount(defender, this.getTotalDamage(), flags, this.getDamagePower(shooter, defender));
     amount = applyDamageResistance(shooter, amount, flags);
     amount = applyDamageImmunity(shooter, amount, flags);
     if(amount <= 0) return undefined;

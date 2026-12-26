@@ -92,7 +92,8 @@ export class EffectDamage extends GameEffect {
         flags = damageFlagsFromChannels(channels);
       }
       const power = Math.max(0, this.getInt(18) || 0);
-      amount = mitigateDamageAmount(this.object, amount, flags, power);
+      // Script damage of the highest power (6) ignores damage reduction.
+      amount = mitigateDamageAmount(this.object, amount, flags, power === 6 ? Infinity : power);
       // Mirror : write resolved total into every positive channel for last-damage state
       for(let i = 0; i < 15; i++){
         if(channels[i] >= 0) channels[i] = amount;

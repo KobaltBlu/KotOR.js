@@ -1,3 +1,4 @@
+import { END_ROUND_SCRIPT_INTERVAL_MS } from "@engine/combat/combatEngagement";
 import { Vector3 } from "@math";
 import { canUseForcePowersByAIState } from "@engine/module/creature/aiState";
 import { Action } from "@engine/actions/Action";
@@ -287,6 +288,8 @@ export class ActionCastSpell extends Action {
     if(!isCreature(this.owner)){
       return ActionStatus.FAILED;
     }
+
+    this.owner.endRoundScriptTimer = END_ROUND_SCRIPT_INTERVAL_MS;
 
     // : dead / plot / debilitated → RemoveSpellActionFromRound + ERROR
     if(this.isCasterBlocked(this.owner)){
