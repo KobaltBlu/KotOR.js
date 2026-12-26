@@ -6045,35 +6045,11 @@ NWScriptDefK1.Actions = {
     args: [NWScriptDataType.OBJECT, NWScriptDataType.INTEGER],
     defaults: [1, 0],
     action: function(this: NWScriptInstance, args: [GameObject, number]){
-      // oVersus (args[0]) is optional combat-target context; the subject is always OBJECT_SELF.
-      // EquipMostDamagingMeleeWeapon — used by GN_EquipAppropriateWeapon.
-      if(!isCreature(this.caller)){
+      if(!isCreature(this.caller) || this.caller.isSimpleCreature()){
         return;
       }
-
-      const creature = this.caller as Creature;
-      if(creature.isSimpleCreature()){
-        return;
-      }
-
-      const offHand = !!args[1];
-      const slot = offHand ? ModuleCreatureArmorSlot.LEFTHAND : ModuleCreatureArmorSlot.RIGHTHAND;
-      const equipped = offHand ? creature.equipment.LEFTHAND : creature.equipment.RIGHTHAND;
-      const weapon = creature.findMostDamagingMelee(offHand);
-      if(!weapon || weapon === equipped){
-        return;
-      }
-
-      // Same combat deferral as ActionEquipItem (opcode 32).
-      if(creature.combatData?.combatState && creature.combatRound){
-        creature.combatRound.addEquipAction(weapon, slot, false);
-      }else{
-        const action = new GameState.ActionFactory.ActionEquipItem();
-        action.setParameter(0, ActionParameterType.DWORD, weapon);
-        action.setParameter(1, ActionParameterType.INT, slot);
-        action.setParameter(2, ActionParameterType.INT, NW_FALSE);
-        creature.actionQueue.addFront(action);
-      }
+      const versus = isGameObject(args[0]) ? args[0] : undefined;
+      this.caller.equipMostDamagingMelee(versus, args[1] === NW_TRUE);
     }
   },
   400:{
@@ -6083,32 +6059,12 @@ NWScriptDefK1.Actions = {
     args: [NWScriptDataType.OBJECT],
     defaults: [1],
     action: function(this: NWScriptInstance, args: [GameObject]){
-      // oVersus (args[0]) is optional combat-target context; the subject is always OBJECT_SELF.
-      // EquipMostDamagingRangedWeapon — used by GN_EquipAppropriateWeapon.
-      if(!isCreature(this.caller)){
+      if(!isCreature(this.caller) || this.caller.isSimpleCreature()){
         return;
       }
-
-      const creature = this.caller as Creature;
-      if(creature.isSimpleCreature()){
-        return;
-      }
-
-      const equipped = creature.equipment.RIGHTHAND;
-      const weapon = creature.findMostDamagingRanged();
-      if(!weapon || weapon === equipped){
-        return;
-      }
-
-      const slot = ModuleCreatureArmorSlot.RIGHTHAND;
-      if(creature.combatData?.combatState && creature.combatRound){
-        creature.combatRound.addEquipAction(weapon, slot, false);
-      }else{
-        const action = new GameState.ActionFactory.ActionEquipItem();
-        action.setParameter(0, ActionParameterType.DWORD, weapon);
-        action.setParameter(1, ActionParameterType.INT, slot);
-        action.setParameter(2, ActionParameterType.INT, NW_FALSE);
-        creature.actionQueue.addFront(action);
+      const versus = isGameObject(args[0]) ? args[0] : undefined;
+      if(!this.caller.equipMostDamagingRanged(versus)){
+        this.caller.equipMostDamagingMelee(versus);
       }
     }
   },

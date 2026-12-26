@@ -178,6 +178,8 @@ export type DamageBonusOptions = {
   weaponAttackType?: number;
   /** What is being hit; bonuses against a race or alignment need it. */
   versus?: GameObject;
+  /** Only the bonuses tied to one kind of attack, as weapons give, or only the others. */
+  tied?: boolean;
 };
 
 /**
@@ -242,6 +244,7 @@ export function getDamageIncreaseBonusesByChannel(
     const channel = damageTypeFlagToChannel(e.getInt(1) | 0);
     const increase = e.type === GameEffectType.EffectDamageIncrease;
     const tied = (e.getInt(5) | 0) !== 0;
+    if(options.tied !== undefined && options.tied !== tied) continue;
     const spellId = getEffectSpell(e);
     if(tied ? increase : spellId === -1){
       add(code, channel, increase, tied);

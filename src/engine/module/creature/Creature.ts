@@ -2154,14 +2154,19 @@ export class Creature extends GameObject {
 
 
 
-  /** Best melee in possession; falls back to ranged. */
-  findMostDamagingMelee(offHand = false): Item | undefined {
-    return this.equipmentService.findMostDamagingMelee(offHand);
+  /** Draw the melee weapon that does the most damage to `target`. */
+  equipMostDamagingMelee(target?: GameObject, offHand = false){
+    this.equipmentService.equipMostDamagingMelee(target, offHand);
   }
 
-  /** Best ranged in possession; falls back to melee. */
-  findMostDamagingRanged(): Item | undefined {
-    return this.equipmentService.findMostDamagingRanged();
+  /** Draw the ranged weapon most likely to hit `target`; false when there is none better than the one in hand. */
+  equipMostDamagingRanged(target?: GameObject): boolean {
+    return this.equipmentService.equipMostDamagingRanged(target);
+  }
+
+  /** Take an item off by order; an off-hand weapon takes the place of a main-hand one. */
+  unequipItem(item: Item): boolean {
+    return this.equipmentService.unequipItem(item);
   }
 
   updateItems(delta = 0){
