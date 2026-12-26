@@ -371,8 +371,8 @@ export async function compileAllNssInProject(options: BulkCompileOptions = {}): 
         });
         continue;
       }
-      if (!raw || !raw.length) {
-        failures.push({ relativePath: relPath, messages: ["Empty or unreadable file."] });
+      if (!raw) {
+        failures.push({ relativePath: relPath, messages: ["Could not read file."] });
         continue;
       }
 

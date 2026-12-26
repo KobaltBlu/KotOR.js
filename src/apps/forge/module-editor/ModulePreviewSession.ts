@@ -10,7 +10,8 @@
 import * as KotOR from "@apps/forge/KotOR";
 import { ForgeState } from "@apps/forge/states/ForgeState";
 import { ProjectFileSystem } from "@apps/forge/ProjectFileSystem";
-import { buildProjectModuleErf } from "@apps/forge/helpers/exportProjectModule";
+import { notifyInfo } from "@apps/forge/messages/ForgeMessages";
+import { buildProjectModuleErf, describeModulePackProblems } from "@apps/forge/helpers/exportProjectModule";
 import {
   compileAllNssBeforeModulePack,
   formatBulkNssCompileFailure,
@@ -155,6 +156,9 @@ export class ModulePreviewSession {
     });
     if(!built.ok || !built.erf){
       return { ok: false, reason: built.reason || "Failed to pack module for preview.", skippedNss: built.skippedNss, areaResRef };
+    }
+    if(built.problems.length){
+      notifyInfo(`Not every file is in the preview as it is in the project:\n${describeModulePackProblems(built.problems, 5)}`);
     }
     return { ok: true, erf: built.erf, skippedNss: built.skippedNss, areaResRef };
   }

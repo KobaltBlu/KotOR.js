@@ -20,6 +20,15 @@ export interface PackProjectModuleOptions {
   projectName?: string;
 }
 
+/** Something in the project that can't go into the module the way it is. */
+export interface ModulePackProblem {
+  kind: "same-name" | "long-name" | "empty";
+  /** The files it is about. For `same-name`, the one that was packed comes first. */
+  files: string[];
+  /** Name the resource has in the module. */
+  packedAs?: string;
+}
+
 export interface PackProjectModuleResult {
   ok: boolean;
   reason?: string;
@@ -27,6 +36,7 @@ export interface PackProjectModuleResult {
   filename: string;
   resourceCount: number;
   erf?: ERFObject;
+  problems?: ModulePackProblem[];
 }
 
 export interface BuildProjectModuleERFResult {
@@ -37,6 +47,27 @@ export interface BuildProjectModuleERFResult {
   erf?: ERFObject;
   /** Project.nss files that were skipped (preview needs.ncs). */
   skippedNss: string[];
+  problems: ModulePackProblem[];
+}
+
+const MAX_RESREF = 16;
+
+const sameBytes = (a: Uint8Array, b: Uint8Array) =>
+  a.length === b.length && a.every((value, i) => value === b[i]);
+
+/** Say what is wrong with each file, one to a line. */
+export function describeModulePackProblems(problems: ModulePackProblem[], most = 10): string {
+  const lines = problems.map(({ kind, files, packedAs }) => {
+    if (kind === "same-name") {
+      return `• ${files.join(" and ")} would all be ${packedAs}. Only ${files[0]} is packed.`;
+    }
+    if (kind === "long-name") {
+      return `• ${files[0]} has more than ${MAX_RESREF} letters in its name. It is packed as ${packedAs}.`;
+    }
+    return `• ${files[0]} is empty, so it is left out.`;
+  });
+  const more = lines.length - most;
+  return [...lines.slice(0, most), ...(more > 0 ? [`…and ${more} more.`] : [])].join("\n");
 }
 
 function basename(filepath: string): string {
@@ -85,7 +116,9 @@ export async function buildProjectModuleErf(options: PackProjectModuleOptions): 
   erf.header.fileVersion = "V1.0";
   erf.header.localizedStringSize = 0;
 
-  let packed = 0;
+  const packed = new Map<string, { rel: string; resRef: string; resType: number; data: Uint8Array }>();
+  const sameName = new Map<string, string[]>();
+  const problems: ModulePackProblem[] = [];
   const skippedNss: string[] = [];
   const overrideFiles = Object.keys(options.overrides ?? {});
   // One entry per file, however its path is written.
@@ -98,8 +131,7 @@ export async function buildProjectModuleErf(options: PackProjectModuleOptions): 
   }
   // An override also stands in for the same resource kept elsewhere in the
   // project, such as an older compiled script beside its source.
-  const resourceOf = (rel: string) => basename(rel).toLowerCase().replace(/^(.{0,16}).*(\.[^.]+)$/, "$1$2");
-  const overridden = new Set([...overrides.keys()].map(resourceOf));
+  const overridden = new Set([...overrides.keys()].map(basename));
 
   for (let i = 0; i < files.length; i++) {
     const rel = normalizeRel(files[i]);
@@ -113,17 +145,35 @@ export async function buildProjectModuleErf(options: PackProjectModuleOptions): 
     if (!shouldPackProjectFile(rel)) {
       continue;
     }
-    if (!overrides.has(rel.toLowerCase()) && overridden.has(resourceOf(rel))) {
+    if (!overrides.has(rel.toLowerCase()) && overridden.has(basename(rel).toLowerCase())) {
       continue;
     }
-    const resRef = name.slice(0, dot).slice(0, 16);
+    const resRef = name.slice(0, dot).slice(0, MAX_RESREF);
+    const packedAs = `${resRef}.${ext}`.toLowerCase();
     const resType = ResourceTypes[ext];
     const data = overrides.get(rel.toLowerCase()) ?? await options.readFile(rel);
     if (!(data instanceof Uint8Array) || !data.byteLength) {
+      problems.push({ kind: "empty", files: [rel] });
       continue;
     }
+    if (dot > MAX_RESREF) {
+      problems.push({ kind: "long-name", files: [rel], packedAs });
+    }
+    const other = packed.get(packedAs);
+    if (other && !sameBytes(other.data, data)) {
+      sameName.set(packedAs, [...(sameName.get(packedAs) ?? [other.rel]), rel]);
+    }
+    // What the editors hold now goes before what is on disk.
+    if (!other || overrides.has(rel.toLowerCase()) || !overrides.has(other.rel.toLowerCase())) {
+      packed.set(packedAs, { rel, resRef, resType, data });
+    }
+  }
+  for (const [packedAs, rels] of sameName) {
+    const winner = packed.get(packedAs)!.rel;
+    problems.unshift({ kind: "same-name", files: [winner, ...rels.filter((rel) => rel !== winner)], packedAs });
+  }
+  for (const { resRef, resType, data } of packed.values()) {
     erf.addResource(resRef, resType, data);
-    packed++;
   }
 
   // A source whose compiled script was packed is not skipped.
@@ -131,25 +181,26 @@ export async function buildProjectModuleErf(options: PackProjectModuleOptions): 
     files
       .map((f) => basename(normalizeRel(f)).toLowerCase())
       .filter((name) => name.endsWith(".ncs"))
-      .map((name) => name.slice(0, -4).slice(0, 16))
+      .map((name) => name.slice(0, -4).slice(0, MAX_RESREF))
   );
   for (let i = skippedNss.length - 1; i >= 0; i--) {
-    const resRef = basename(skippedNss[i]).toLowerCase().replace(/\.nss$/, "").slice(0, 16);
+    const resRef = basename(skippedNss[i]).toLowerCase().replace(/\.nss$/, "").slice(0, MAX_RESREF);
     if (packedScripts.has(resRef)) {
       skippedNss.splice(i, 1);
     }
   }
 
-  if (!packed) {
-    return { ok: false, reason: "No packable module resources found.", filename, resourceCount: 0, skippedNss };
+  if (!packed.size) {
+    return { ok: false, reason: "No packable module resources found.", filename, resourceCount: 0, skippedNss, problems };
   }
 
   return {
     ok: true,
     filename,
-    resourceCount: packed,
+    resourceCount: packed.size,
     erf,
     skippedNss,
+    problems,
   };
 }
 
@@ -170,5 +221,6 @@ export async function packProjectModule(options: PackProjectModuleOptions): Prom
     filename: built.filename,
     resourceCount: built.resourceCount,
     erf: built.erf,
+    problems: built.problems,
   };
 }

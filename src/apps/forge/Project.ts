@@ -16,7 +16,7 @@ import { resolveProjectGame } from "@apps/forge/helpers/projectCreateOptions";
 import * as KotOR from "@apps/forge/KotOR";
 import { FileTypeManager } from "@apps/forge/FileTypeManager";
 import { openImportModuleWizard } from "@apps/forge/helpers/openImportModuleWizard";
-import { packProjectModule, type PackProjectModuleResult } from "@apps/forge/helpers/exportProjectModule";
+import { describeModulePackProblems, packProjectModule, type PackProjectModuleResult } from "@apps/forge/helpers/exportProjectModule";
 import {
   compileAllNssBeforeModulePack,
   formatBulkNssCompileFailure,
@@ -658,13 +658,26 @@ export class Project {
     }
 
     const files = await ProjectFileSystem.readdir("", { recursive: true });
-    return packProjectModule({
+    const packed = await packProjectModule({
       files,
       readFile: (rel) => ProjectFileSystem.readFile(rel),
       moduleTag: this.moduleEditor?.module?.tag || this.settings.name,
       projectName: this.settings.name,
       overrides: { ...compile.overrides, ...overrides },
     });
+    if(packed.ok && packed.problems?.length){
+      const count = packed.problems.length;
+      const build = await askConfirm({
+        title: `Build with ${count} file problem${count === 1 ? "" : "s"}?`,
+        message: `Not everything in the project can go into the module as it is:\n\n${describeModulePackProblems(packed.problems)}`,
+        confirmLabel: "Build Anyway",
+        danger: true,
+      });
+      if(!build){
+        return { ok: false, reason: "Build stopped: some files need a look.", filename: packed.filename, resourceCount: 0, cancelled: true };
+      }
+    }
+    return packed;
   }
 
   //Exports the finished project to a.mod file
