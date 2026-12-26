@@ -25,11 +25,13 @@ import {
   scaleDamageChannels,
 } from "@engine/combat/damageMitigation";
 import { createDamageLog, type AttackLog } from "@engine/combat/combatLog";
+import { getFeatDamageBonus, getStrengthDamage } from "@engine/combat/tslAttackBonuses";
 import { getDoorCuttingDamage } from "@engine/combat/doorCutting";
 import { getAttackEffectBonus, getDamageIncreaseBonusesByChannel } from "@engine/effects/effectBonuses";
 import type { EffectDamageShield } from "@engine/effects/EffectDamageShield";
 import { GameEffectType } from "@core/enums/effects/GameEffectType";
 import { ModuleItemProperty } from "@core/enums/module/ModuleItemProperty";
+import { GameEngineType } from "@core/enums/engine/GameEngineType";
 import { CombatMode } from "@core/enums/combat/CombatMode";
 import {
   damageTypeFlagToChannel,
@@ -278,13 +280,15 @@ export class CombatAttackData {
     if(this.log) this.log.damage = parts;
     if(isCritial) parts.critMultiplier = critMultiplier;
 
-    // Unarmed: roll weapon dice once per critical-hit multiplier
+    this.rangedAttack = !!this.attackWeapon?.isRangedWeapon();
+    const attackType = this.weaponAttackType || (this.attackWeapon ? 1 : 7);
+
+    // Roll weapon dice once per critical-hit multiplier
     if(!this.attackWeapon){
       const die = CombatAttackData.getUnarmedDamageDie(creature);
       for(let i = 0; i < critMultiplier; i++){
-        const unarmedRoll = die == 2 ? Dice.roll(1, DiceType.d2) : 1;
         const weighted = weightWeaponDiceRoll(
-          unarmedRoll,
+          die > 1 ? Dice.roll(1, `d${die}` as DiceType) : 1,
           die,
           creature,
           this.reactObject
@@ -292,33 +296,7 @@ export class CombatAttackData {
         this.damageList[DamageType.BLUDGEONING].addDamage(weighted);
         parts.channels[DamageType.BLUDGEONING] += weighted;
       }
-      const strMod = CombatAttackData.GetAbilityMod(creature.getSTR());
-      parts.strength = strMod * critMultiplier;
-      for(let i = 0; i < critMultiplier; i++){
-        if(strMod > 0) this.damageList[DamageType.PHYSICAL].addDamage(strMod);
-        else penalty -= strMod;
-      }
-      const unarmedChannels = getDamageIncreaseBonusesByChannel(creature, {
-        critMultiplier,
-        weaponAttackType: 7,
-        versus: this.reactObject,
-      });
-      for(let ch = 0; ch < unarmedChannels.length && ch < this.damageList.length; ch++){
-        const amount = unarmedChannels[ch];
-        if(amount > 0) this.damageList[ch].addDamage(amount);
-        else if(amount < 0) penalty -= amount;
-        CombatAttackData.noteEffectDamage(parts, ch, amount);
-      }
-      this.applyDamagePenalty(penalty);
-      this.ensureMinimumDamage();
-      this.updateKillingBlow();
-      return;
-    }
-
-    this.rangedAttack = !!this.attackWeapon.isRangedWeapon();
-
-    // Roll weapon dice once per critical-hit multiplier
-    if(!creature.isSimpleCreature()){
+    }else if(!creature.isSimpleCreature()){
       const maxDice = getWeaponMaxDice(this.attackWeapon);
       for(let i = 0; i < critMultiplier; i++){
         const baseRoll = this.attackWeapon.getBaseDamage();
@@ -330,17 +308,6 @@ export class CombatAttackData {
         );
         this.damageList[this.attackWeapon.getBaseDamageType()].addDamage(weighted);
         parts.channels[this.attackWeapon.getBaseDamageType()] += weighted;
-      }
-
-      // GetDamageBonus — combat-mode Power Attack (mode 2=+5, 3=+10)
-      // plus ResolveSpecialAttackDamageBonus (feat attack_type).
-      const modeDamage = CombatAttackData.getCombatModeDamageBonus(creature);
-      const specialDamage = (feat?.getDamageBonus?.() || 0) + modeDamage;
-      if(specialDamage > 0){
-        for(let i = 0; i < critMultiplier; i++){
-          this.damageList[DamageType.BASE].addDamage(specialDamage);
-        }
-        parts.bonus += specialDamage * critMultiplier;
       }
 
       const specBonus = this.calculateWeaponSpecBonus(creature, this.attackWeapon);
@@ -367,9 +334,27 @@ export class CombatAttackData {
       }
     }
 
-    // STR mod for non-ranged attacks (full amount per crit multiplier)
-    if(!this.rangedAttack){
-      const strMod = CombatAttackData.GetAbilityMod(creature.getSTR());
+    // Power attacks, bare hands included, and what feats add to every hit.
+    let bonusDamage = 0;
+    if(!this.attackWeapon || !creature.isSimpleCreature()){
+      bonusDamage += (feat?.getDamageBonus?.() || 0) + CombatAttackData.getCombatModeDamageBonus(creature);
+    }
+    bonusDamage += getFeatDamageBonus(
+      creature, attackType, this.rangedAttack, !!creature.combatRound?.isLightsaberEquipped?.(creature)
+    );
+    if(bonusDamage > 0){
+      this.damageList[DamageType.BASE].addDamage(bonusDamage * critMultiplier);
+      parts.bonus += bonusDamage * critMultiplier;
+    }
+
+    // Strength (once per crit multiplier)
+    const strMod = getStrengthDamage(
+      creature,
+      CombatAttackData.GetAbilityMod(creature.getSTR()),
+      this.rangedAttack,
+      !!creature.combatRound?.offHandTaken
+    );
+    if(strMod){
       parts.strength = strMod * critMultiplier;
       for(let i = 0; i < critMultiplier; i++){
         if(strMod > 0) this.damageList[DamageType.PHYSICAL].addDamage(strMod);
@@ -395,7 +380,7 @@ export class CombatAttackData {
     // EffectDamageIncrease / Decrease via iprp_damagecost (DAMAGE_BONUS_*)
     const effectChannels = getDamageIncreaseBonusesByChannel(creature, {
       critMultiplier,
-      weaponAttackType: this.weaponAttackType || 1,
+      weaponAttackType: attackType,
       versus: this.reactObject,
     });
     for(let ch = 0; ch < effectChannels.length && ch < this.damageList.length; ch++){
@@ -806,7 +791,9 @@ export class CombatAttackData {
   }
 
   /** Unarmed damage die: 1d2 for small creatures, otherwise 1. */
+  /** Sides of the bare-handed damage die: 1 in K1 (2 for small creatures), 4 in TSL. */
   static getUnarmedDamageDie(creature: Creature): number {
+    if(GameState.GameKey === GameEngineType.TSL) return 4;
     const size = creature?.getAppearance?.()?.sizecategory || 3;
     return size < 3 ? 2 : 1;
   }
@@ -817,8 +804,8 @@ export class CombatAttackData {
 
   /** GetDamageBonus combat-mode branch — modes 2/3. */
   static getCombatModeDamageBonus(creature: Creature): number {
-    if(creature.combatMode === CombatMode.MODE_2) return 5;
-    if(creature.combatMode === CombatMode.MODE_3) return 10;
+    if(creature.combatMode === CombatMode.MODE_2) return GameState.GameKey === GameEngineType.TSL ? 3 : 5;
+    if(creature.combatMode === CombatMode.MODE_3) return GameState.GameKey === GameEngineType.TSL ? 7 : 10;
     return 0;
   }
 

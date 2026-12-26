@@ -45,6 +45,13 @@ import { GameState } from "@engine/runtime/GameState";
 import { getAttackEffectBonus } from "@engine/effects/effectBonuses";
 import { BLASTER_DAMAGE_FLAG, isUnableToDeflect } from "@engine/combat/deflectionRules";
 import { getSlotAttackType } from "@engine/items/equippedItemEffects";
+import {
+  countFuryKill,
+  getCrushOppositionBonus,
+  getDualStrikeBonus,
+  getInspireFollowersBonus,
+  getPlayerCharismaBonus,
+} from "@engine/combat/tslAttackBonuses";
 import { createWeaponFeatEffects } from "@engine/combat/weaponFeatEffects";
 import { createWeaponOnHitEffects } from "@engine/combat/weaponOnHitEffects";
 import { AutoPauseState } from "@engine/enums/engine/AutoPauseState";
@@ -124,6 +131,7 @@ const SPELL_FORCE_REDIRECTION = 163;
 const CLASS_JEDI_WEAPONMASTER = 11;
 
 /** The weapon in hand cannot hurt this target. */
+const HITS = [AttackResult.HIT_SUCCESSFUL, AttackResult.CRITICAL_HIT, AttackResult.AUTOMATIC_HIT];
 const FEEDBACK_WEAPON_INEFFECTIVE = 0x75;
 const FEEDBACK_IMMUNE_CRITICAL = 0x7e;
 const FEEDBACK_IMMUNE_SNEAK = 0x86;
@@ -1837,6 +1845,13 @@ export class CombatRound {
       combatAction.target.onAttacked(combatAction.actionType);
     }
 
+    if(!combatAction.resultsCalculated){
+      const damage = this.attackList.slice(0, this.currentAttack)
+        .filter((attack) => HITS.includes(attack.attackResult))
+        .reduce((sum, attack) => sum + attack.getTotalDamage(), 0);
+      countFuryKill(creature, combatAction.target, damage);
+    }
+
     this.calculateRoundAnimations(creature, combatAction);
 
     let attackAnimation = creature.model?.odysseyAnimationMap?.get?.(
@@ -2080,13 +2095,14 @@ export class CombatRound {
 
   /**
    * Ability modifier for attack rolls. Ranged uses DEX; melee uses STR unless
-   * TSL Finesse feats allow the better of STR/DEX.
+   * TSL Finesse feats allow the better of STR/DEX. The melee feat covers
+   * lightsabers too, but never bare hands. Dexterity is no help to the helpless.
    */
   getAttackAbilityModifier(creature: Creature, weapon: Item | undefined): number {
     const strMod = CombatRound.GetMod(creature.getSTR());
     let dexMod = CombatRound.GetMod(creature.getDEX());
     const isTSL = GameState.GameKey == GameEngineType.TSL;
-    if(!isTSL && creature.isDebilitated?.()){
+    if(creature.isDebilitated?.()){
       dexMod = Math.min(dexMod, 0);
     }
     if(weapon?.isRangedWeapon()){
@@ -2097,13 +2113,14 @@ export class CombatRound {
       // K1: lightsabers always use the better of STR and DEX.
       return lightsaber ? Math.max(strMod, dexMod) : strMod;
     }
-    if(lightsaber){
-      return creature.getHasFeat(CombatFeatType.FINESSE_LIGHTSABERS) ? Math.max(strMod, dexMod) : strMod;
-    }
-    if(creature.getHasFeat(CombatFeatType.FINESSE_MELEE_WEAPONS)){
-      return Math.max(strMod, dexMod);
-    }
-    return strMod;
+    const wield = weapon?.getWeaponWield();
+    const finesse =
+      (lightsaber && creature.getHasFeat(CombatFeatType.FINESSE_LIGHTSABERS)) ||
+      (
+        (wield === WeaponWield.STUN_BATON || wield === WeaponWield.ONE_HANDED_SWORD || wield === WeaponWield.TWO_HANDED_SWORD) &&
+        creature.getHasFeat(CombatFeatType.FINESSE_MELEE_WEAPONS)
+      );
+    return finesse ? Math.max(strMod, dexMod) : strMod;
   }
 
   /**
@@ -2182,21 +2199,27 @@ export class CombatRound {
       effects += this.getLightsaberFormAttackBonus(creature, target);
     }
 
+    const crush = getCrushOppositionBonus(target);
+    const inspire = getInspireFollowersBonus(creature);
     const close: LogPart = [AttackPart.CLOSE_RANGE, closeRange];
     const melee: LogPart = [AttackPart.MELEE_ON_RANGED, onRanged];
+    const dualStrike: LogPart = [AttackPart.DUAL_STRIKE_TSL, getDualStrikeBonus(creature, combatAction.target)];
     const all: LogPart[] = [
       [AttackPart.BASE, base],
       [AttackPart.TWO_WEAPONS, twoWeapons - smallOffHand],
       [AttackPart.SMALL_OFF_HAND, smallOffHand],
       [AttackPart.FEAT, this.getFeatText(combatAction.feat?.id), -featPenalty],
       ...(targeting ? [targeting] : []),
-      ...(isTSL ? [close, melee, dueling] : [dueling, close, melee]),
+      ...(isTSL ? [close, melee, dueling, dualStrike] : [dueling, close, melee]),
       [
         this.attacksWithDexterity(creature, weapon) ? AttackPart.DEXTERITY : AttackPart.STRENGTH,
         this.getAttackAbilityModifier(creature, weapon),
       ],
       [AttackPart.WEAPON_FOCUS, weapon?.getAttackBonus() || 0],
+      [AttackPart.FEAT, this.getPowerText(crush.power), crush.amount],
+      [AttackPart.FEAT, this.getPowerText(inspire.power), inspire.amount],
       [AttackPart.EFFECTS, effects],
+      [AttackPart.PLAYER_CHARISMA_TSL, getPlayerCharismaBonus(creature)],
     ];
     parts.push(...all);
     return all.reduce((sum, part) => sum + Number(part[part.length - 1]), 0);
@@ -2206,6 +2229,12 @@ export class CombatRound {
   private attacksWithDexterity(creature: Creature, weapon: Item | undefined): boolean {
     if(weapon?.isRangedWeapon()) return true;
     return this.getAttackAbilityModifier(creature, weapon) !== CombatRound.GetMod(creature.getSTR());
+  }
+
+  /** Name of a power, for the log. */
+  private getPowerText(id: number): string {
+    const name = id ? GameState.SWRuleSet?.spells?.[id]?.name : undefined;
+    return typeof name === 'number' && name >= 0 ? tlkText(name) : '';
   }
 
   /** Name of a feat, for the log. */
