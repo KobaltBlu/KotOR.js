@@ -62,6 +62,8 @@ import { invalidatePthStaticEdgeTable } from "@engine/pathfinding/pthStaticEdgeT
 import type { Creature } from "@engine/module/creature/Creature";
 
 import { isCreature } from "@engine/module/guards/isCreature";
+import { isDoor } from "@engine/module/guards/isDoor";
+import { NWModuleObjectType } from "@core/enums/nwscript/NWModuleObjectType";
 import { getSavingThrowEffectBonus } from "@engine/effects/effectBonuses";
 import { Dice } from "@core/utility/Dice";
 import { DiceType } from "@core/enums/combat/DiceType";
@@ -150,7 +152,8 @@ export class Door extends GameObject {
     loop: false,
     started: false
   };
-  destroyAnimationPlayed: boolean = false;
+  /** True once a death effect has destroyed this door. */
+  deathApplied: boolean = false;
 
   /** Closed-state DWK (model0.dwk). */
   walkmeshClosed: OdysseyWalkMesh;
@@ -734,7 +737,23 @@ export class Door extends GameObject {
 
   }
 
-  destroyDoor(object: GameObject){
+  /**
+   * Death from a death effect; bashing only swings a door open. The door it
+   * is linked to goes with it.
+   */
+  applyDeath(){
+    if(this.deathApplied || this.destroyed) return;
+    this.deathApplied = true;
+    this.clearAllActions();
+    this.destroyDoor();
+    const tag = this.isLinked() ? this.linkedTo.trim() : '';
+    const linked = tag ? GameState.GameObjectManager.GetObjectByTag(tag, 0, NWModuleObjectType.DOOR) : undefined;
+    if(isDoor(linked) && !linked.deathApplied){
+      linked.addEffect(new GameState.GameEffectFactory.EffectDeath(), GameEffectDurationType.INSTANT);
+    }
+  }
+
+  destroyDoor(){
 
     const onDeath = this.scripts[ScriptHook.DoorOnDeath];
     if(onDeath){
@@ -904,6 +923,7 @@ export class Door extends GameObject {
       this.plot = true;
       this.setLocked(false);
       this.openDoor(damager);
+      if(isCreature(damager) && !damager.destroyed) damager.clearAllActions();
     }
 
     const instance = this.scripts[ScriptHook.DoorOnDamaged];
@@ -961,15 +981,6 @@ export class Door extends GameObject {
     // Idle doors keep DWK until open-state swap or matrix dirty (placeable pattern).
     if(this.walkmeshMatrixDirty || transitioning){
       this.syncWalkmeshMatrix();
-    }
-
-    if(this.isDead()){
-      if(!this.destroyAnimationPlayed){
-        this.destroyAnimationPlayed = true;
-        this.destroyDoor(this);
-      }
-    }else{
-      if(this.destroyAnimationPlayed) this.destroyAnimationPlayed = false;
     }
 
     this.action = this.actionQueue[0];

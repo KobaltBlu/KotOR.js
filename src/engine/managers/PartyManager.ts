@@ -13,6 +13,7 @@ import { GFFStruct } from "@core/resource/GFFStruct";
 import { ModuleCreatureArmorSlot } from "@core/enums/module/ModuleCreatureArmorSlot";
 import { ResourceLoader } from "@engine/loaders";
 import { GameEngineType } from "@core/enums/engine";
+import { SSFType } from "@core/enums/resource/SSFType";
 import { EngineMode, UIIconTimerType } from "@engine/enums/engine";
 import { CombatFeatType } from "@core/enums/combat/CombatFeatType";
 import { PartyManagerEvent } from "@core/types/PartyManagerEvent";
@@ -2031,6 +2032,15 @@ export class PartyManager {
 
   static #templateTag(template: GFFObject | undefined): string {
     return String(template?.RootNode?.getFieldByLabel?.('Tag')?.getValue?.() || '').toLowerCase();
+  }
+
+  /** Hand control to the next member still standing, who speaks up. */
+  static SwitchToNextLivingMember(): Creature | undefined {
+    const index = PartyManager.party.findIndex((pm, i) => i > 0 && pm && !pm.isDead());
+    if(index < 1) return undefined;
+    const leader = PartyManager.SwitchLeaderAtIndex(index);
+    leader?.playSoundSet([SSFType.SELECT_1, SSFType.SELECT_2, SSFType.SELECT_3][Math.floor(Math.random() * 3)]);
+    return leader;
   }
 
   /**

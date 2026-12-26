@@ -99,6 +99,7 @@ export class CreatureDeathCorpseService {
       const anyAlive = (this.runtime.getParty?.() ?? []).some((pm) => pm && pm !== this.host && !pm.isDead());
       if(anyAlive){
         GameState.AutoPauseManager.SignalAutoPauseEvent(AutoPauseState.PartyMemberKilled);
+        if(GameState.PartyManager.party[0] === this.host) GameState.PartyManager.SwitchToNextLivingMember();
       }
     }
 

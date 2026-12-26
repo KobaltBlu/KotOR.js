@@ -45,6 +45,7 @@ import type { Area } from "@engine/module/area/Area";
 import type { Creature } from "@engine/module/creature/Creature";
 import { DLGConversationType } from "@core/enums/dialog/DLGConversationType";
 import { SkillType } from "@core/enums/nwscript/SkillType";
+import { GameEngineType } from "@core/enums/engine/GameEngineType";
 import { ModulePlaceableObjectSound } from "@core/enums/module/ModulePlaceableObjectSound";
 import { AudioPriorityGroup } from "@core/enums/audio/AudioPriorityGroup";
 import { AudioEmitterType } from "@core/enums/audio/AudioEmitterType";
@@ -65,6 +66,9 @@ import {
   combineSavingThrow,
   rollSavingThrow,
 } from "@engine/module/saving-throw/savingThrowMath";
+
+/** TSL shows a broken container's contents only to a leader this close (m). */
+const TSL_BREAK_OPEN_RANGE = 3;
 
 interface AnimStateInfo {
   lastAnimState: ModulePlaceableAnimState;
@@ -265,9 +269,6 @@ export class Placeable extends GameObject {
    * On damaged — effect apply door/placeable BroadcastCombatStateToParty(attacker, INVALID).
    */
   override onDamaged(){
-    if(this.isDead())
-      return true;
-
     const damager = this.combatData.lastDamager ?? this.combatData.lastAttacker;
     if(isCreature(damager)){
       damager.broadcastCombatStateToParty();
@@ -277,6 +278,28 @@ export class Placeable extends GameObject {
     if(onDamaged){
       onDamaged.run(this);
     }
+
+    if(!this.isDead() || this.plot || this.deathApplied) return;
+    if(this.hasInventory){
+      this.breakOpen();
+    }else{
+      const death = new GameState.GameEffectFactory.EffectDeath();
+      death.setCreator(damager);
+      this.addEffect(death, GameEffectDurationType.INSTANT);
+    }
+    if(isCreature(damager) && !damager.destroyed) damager.clearAllActions();
+  }
+
+  /**
+   * A container at 0 vitality stays, unlocked and safe from more damage, and
+   * opens for the player. TSL only opens it for a leader within three meters.
+   */
+  private breakOpen(){
+    this.plot = true;
+    this.locked = false;
+    const leader = GameState.PartyManager.party[0];
+    if(GameState.GameKey === GameEngineType.TSL && !(leader?.position.distanceTo(this.position) < TSL_BREAK_OPEN_RANGE)) return;
+    this.swingOpen();
   }
 
   /** True once the death sequence has run for this placeable. */
@@ -398,11 +421,6 @@ export class Placeable extends GameObject {
     // this.setAnimationState(ModulePlaceableAnimState.CLOSE);
     // }
     // }
-
-    if(this.locked && this.getHP() <= 0){
-      this.locked = false;
-      this.setAnimationState(ModulePlaceableAnimState.CLOSE_OPEN);
-    }
 
     if(!(this.model instanceof GpuOdysseyModel))
       return;
@@ -696,18 +714,23 @@ export class Placeable extends GameObject {
       this.setOpenState(ModulePlaceableState.OPEN);
       this.triggerEvent(ModulePlaceableEvent.OPEN_END);
     }else{
-      if(!this.isOpen() && (this.state == ModulePlaceableState.CLOSED || this.state == ModulePlaceableState.DEFAULT)){
-        this.setAnimationState(ModulePlaceableAnimState.CLOSE_OPEN);
-        this.triggerEvent(ModulePlaceableEvent.OPEN_START);
-      }else{
-        this.setAnimationState(ModulePlaceableAnimState.OPEN);
-        this.triggerEvent(ModulePlaceableEvent.OPEN_END);
-      }
+      this.swingOpen();
     }
 
     const instance = this.scripts[ScriptHook.PlaceableOnUsed];
     if(!instance){ return; }
     instance.run(this);
+  }
+
+  /** Play the opening, then show the contents. */
+  private swingOpen(){
+    if(!this.isOpen() && (this.state == ModulePlaceableState.CLOSED || this.state == ModulePlaceableState.DEFAULT)){
+      this.setAnimationState(ModulePlaceableAnimState.CLOSE_OPEN);
+      this.triggerEvent(ModulePlaceableEvent.OPEN_START);
+    }else{
+      this.setAnimationState(ModulePlaceableAnimState.OPEN);
+      this.triggerEvent(ModulePlaceableEvent.OPEN_END);
+    }
   }
 
   attemptUnlockWithKey(object: GameObject){
