@@ -6,6 +6,7 @@ import { SSFType } from "@core/enums/resource/SSFType";
 import type { Creature } from "@engine/module/creature/Creature";
 
 import { isCreature } from "@engine/module/guards/isCreature";
+import { isDoor } from "@engine/module/guards/isDoor";
 import { isPlaceable } from "@engine/module/guards/isPlaceable";
 
 /**
@@ -66,7 +67,7 @@ export class EffectDeath extends GameEffect {
       creature.playSoundSet?.(SSFType.DEAD);
       creature.resetOverlayAnimationState?.();
       creature.setAnimationState?.(ModuleCreatureAnimState.DIE);
-    }else if(isPlaceable(this.object)){
+    }else if(isPlaceable(this.object) || isDoor(this.object)){
       this.object.applyDeath();
     }
   }
