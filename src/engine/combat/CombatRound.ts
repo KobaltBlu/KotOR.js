@@ -34,6 +34,7 @@ import {
   spawnWorldImpactVfx,
   VFX_COM_BLASTER_IMPACT_GROUND,
 } from "@engine/combat/rangedImpactVfx";
+import { playSpecialAttackVisual } from "@engine/combat/specialAttackVisuals";
 import { hasVisualLos } from "@engine/pathfinding/visualLos";
 import { GameState } from "@engine/runtime/GameState";
 import { getAttackEffectBonus } from "@engine/effects/effectBonuses";
@@ -2869,6 +2870,7 @@ export class CombatRound {
         cutscene: !!combatAction.resultsCalculated,
       });
       creature.playTwoDAAnimation( combatAction.swAnimation || this.action.swAnimation );
+      playSpecialAttackVisual(creature, combatAction.feat?.id ?? combatAction.featId, isRanged);
       creature.animationState.index = attackAnim;
       // Attack-flagged clips keep the round action as hit-timing payload.
       const attackClip = combatAction.swAnimation || this.action.swAnimation;
