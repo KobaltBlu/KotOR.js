@@ -2,16 +2,18 @@ import { GRASS_BLADE_SEGMENTS } from "@engine/managers/grass/grassDistribution";
 
 /**
  * Grass detail levels for weaker GPUs. Grass costs fill: overlapping cards
- * whose atlas is mostly transparent, alpha tested. High is the full look;
- * Medium and Low thin the clumps and trim each card to the part of its atlas
- * cell that can draw. Draw distance pulls the distance LOD in.
+ * whose atlas is mostly transparent, alpha tested. Every level draws only the
+ * part of each card its atlas cell needs. High is the full look: it keeps
+ * every texel that can draw. Medium and Low thin the clumps and trim closer,
+ * past the faint edges blades gain in the distance. Draw distance pulls the
+ * distance LOD in.
  */
 export interface GrassDetail {
   /** Fraction of each bin's clumps kept before the distance LOD (1 = all). */
   density: number;
   /** Distance LOD thresholds times this (1 = 22 / 55 / 110 m). */
   distanceScale: number;
-  /** Shrink each card to its atlas cell's visible span, row by row. */
+  /** Trim cards closer (computeGrassTrim) than the spans that hold every texel (computeGrassSpans). */
   trim: boolean;
 }
 
@@ -84,28 +86,108 @@ export function computeGrassTrim(alpha: Uint8Array, width: number, height: numbe
       }
       bands.push([min, max]);
     }
-    for (let r = 0; r < GRASS_TRIM_ROWS; r++) {
-      let min = cellW;
-      let max = -1;
-      for (const s of [r - 1, r]) {
-        if (s < 0 || s >= segs) continue;
-        min = Math.min(min, bands[s][0]);
-        max = Math.max(max, bands[s][1]);
+    // Texel x covers u in [x, x + 1] / cellW.
+    writeCardRows(out, cell, bands.map(([min, max]): Span => max < min ? EMPTY_SPAN
+      : [Math.max(0, (min - GRASS_TRIM_MARGIN) / cellW), Math.min(1, (max + 1 + GRASS_TRIM_MARGIN) / cellW)]));
+  }
+  return out;
+}
+
+/** The last mip the nearer of the two full tables covers (as in odysseyGrass.wgsl). */
+export const GRASS_NEAR_MIP = 3;
+
+/** A stretch of a cell's u, start to end; EMPTY_SPAN when nothing is in it. */
+type Span = readonly [number, number];
+const EMPTY_SPAN: Span = [1, 0];
+
+/** Turn the spans of a cell's bands into its rows, each covering the bands either side of it. */
+function writeCardRows(out: Uint8Array, cell: number, bands: readonly Span[]): void {
+  for (let r = 0; r < GRASS_TRIM_ROWS; r++) {
+    let start = 1;
+    let end = 0;
+    for (const s of [r - 1, r]) {
+      if (s < 0 || s >= bands.length || bands[s][0] > bands[s][1]) continue;
+      start = Math.min(start, bands[s][0]);
+      end = Math.max(end, bands[s][1]);
+    }
+    const o = (cell * GRASS_TRIM_ROWS + r) * 4;
+    out[o] = start > end ? 255 : Math.floor(start * 255);
+    out[o + 1] = start > end ? 0 : Math.ceil(end * 255);
+    out[o + 3] = 255;
+  }
+}
+
+/**
+ * The same table as computeGrassTrim, but holding everything the shader can
+ * draw while it samples mips 0 to `lastMip`: each mip is tested against the
+ * alpha test as the shader's boost lowers it by the next mip, and a texel
+ * reaches half a texel past its edges (bilinear filtering). `finerMips` is how
+ * many mips finer the uploaded atlas is than `alpha` (upscaled textures),
+ * which boosts the alpha that much further.
+ */
+export function computeGrassSpans(alpha: Uint8Array, width: number, height: number, alphaTest: number, lastMip: number, finerMips = 0): Uint8Array {
+  const out = new Uint8Array(GRASS_TRIM_ROWS * GRASS_TRIM_CELLS * 4);
+  const segs = GRASS_BLADE_SEGMENTS;
+  const bands = Array.from({ length: GRASS_TRIM_CELLS }, () => Array.from({ length: segs }, (): [number, number] => [1, 0]));
+  let level: ArrayLike<number> = alpha;
+  let w = width;
+  let h = height;
+  for (let mip = 0; mip <= lastMip; mip++) {
+    const threshold = (alphaTest / (1 + 0.25 * (mip + 1 + Math.max(0, finerMips)))) * 255;
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        if (level[y * w + x] < threshold) continue;
+        for (let cell = 0; cell < GRASS_TRIM_CELLS; cell++) {
+          // The texel's reach in the cell's own 0..1.
+          const u0 = Math.max(0, ((x - 0.5) / w) * 2 - (cell % 2));
+          const u1 = Math.min(1, ((x + 1.5) / w) * 2 - (cell % 2));
+          const v0 = Math.max(0, ((y - 0.5) / h) * 2 - Math.floor(cell / 2));
+          const v1 = Math.min(1, ((y + 1.5) / h) * 2 - Math.floor(cell / 2));
+          if (u0 >= u1 || v0 >= v1) continue;
+          for (let s = Math.floor(v0 * segs); s < segs && s < v1 * segs; s++) {
+            const band = bands[cell][s];
+            band[0] = Math.min(band[0], u0);
+            band[1] = Math.max(band[1], u1);
+          }
+        }
       }
-      const o = (cell * GRASS_TRIM_ROWS + r) * 4;
-      if (max < min) {
-        out[o] = 255;
-        out[o + 1] = 0;
-      } else {
-        // Texel x covers u in [x, x + 1] / cellW.
-        const start = Math.max(0, (min - GRASS_TRIM_MARGIN) / cellW);
-        const end = Math.min(1, (max + 1 + GRASS_TRIM_MARGIN) / cellW);
-        out[o] = Math.floor(start * 255);
-        out[o + 1] = Math.ceil(end * 255);
-      }
-      out[o + 3] = 255;
+    }
+    if (w === 1 && h === 1) break;
+    [level, w, h] = halveAlpha(level, w, h);
+  }
+  bands.forEach((spans, cell) => writeCardRows(out, cell, spans));
+  return out;
+}
+
+/** The next mip of an alpha channel: each texel the mean of the four it covers. */
+function halveAlpha(alpha: ArrayLike<number>, width: number, height: number): [Float32Array, number, number] {
+  const w = Math.max(1, width >> 1);
+  const h = Math.max(1, height >> 1);
+  const out = new Float32Array(w * h);
+  for (let y = 0; y < h; y++) {
+    const y0 = Math.min(height - 1, y * 2) * width;
+    const y1 = Math.min(height - 1, y * 2 + 1) * width;
+    for (let x = 0; x < w; x++) {
+      const x0 = Math.min(width - 1, x * 2);
+      const x1 = Math.min(width - 1, x * 2 + 1);
+      out[y * w + x] = (alpha[y0 + x0] + alpha[y0 + x1] + alpha[y1 + x0] + alpha[y1 + x1]) / 4;
     }
   }
+  return [out, w, h];
+}
+
+/** Tables the shader picks from, top to bottom: full to GRASS_NEAR_MIP, full at any mip, trimmed closer. */
+export const GRASS_TRIM_TABLES = 3;
+
+/** Every trim table of an atlas as one texture's texels (GRASS_TRIM_ROWS wide, GRASS_TRIM_CELLS rows a table). */
+export function grassTrimTables(alpha: Uint8Array, width: number, height: number, alphaTest: number, finerMips = 0): Uint8Array {
+  const tables = [
+    computeGrassSpans(alpha, width, height, alphaTest, GRASS_NEAR_MIP, finerMips),
+    computeGrassSpans(alpha, width, height, alphaTest, Infinity, finerMips),
+    computeGrassTrim(alpha, width, height, alphaTest),
+  ];
+  const out = new Uint8Array(tables.reduce((sum, table) => sum + table.length, 0));
+  tables.forEach((table, i) => out.set(table, i * table.length));
   return out;
 }
 

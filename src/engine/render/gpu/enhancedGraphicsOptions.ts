@@ -340,7 +340,7 @@ export const ENHANCED_GRAPHICS_OPTIONS: EnhancedGraphicsOption[] = [
   {
     key: INI_GRASS_QUALITY,
     label: 'Grass Quality',
-    description: 'How much grass grows and how it is drawn. High is the full look. Medium and Low thin the clumps out and draw each blade card only where it has grass, for smoother play on weaker graphics cards.',
+    description: 'How much grass grows and how it is drawn. High is the full look. Medium and Low thin the clumps out and trim faint blade edges, for smoother play on weaker graphics cards.',
     category: CATEGORY_WORLD,
     values: LOW_MEDIUM_HIGH,
     defaultValue: 2,

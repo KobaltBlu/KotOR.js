@@ -6,15 +6,15 @@
  */
 import { describe, expect, it } from "@jest/globals";
 import { Box3, Frustum, Matrix4, Sphere, Vector2, Vector3, WebGPUCoordinateSystem } from "@math";
-import { Instances, createShaderComposer, reflectBindings } from "@gpu";
+import { Instances, type Mesh, createShaderComposer, reflectBindings } from "@gpu";
 import { GRASS_BLADE_SEGMENTS, GRASS_CLUMP_CARDS } from "@engine/managers/grass/grassDistribution";
 import { binGrassPlacements, type GrassBladePlacement } from "@engine/managers/grass/grassPlacement";
-import { GRASS_INSTANCE_FLOATS, GpuGrass, GpuGrassCuller, createGrassClumpGeometry, grassTint, packGrassInstances, toHalf } from "@engine/render/gpu/GpuGrass";
-import { GRASS_CULL_RANGE_U32S, GRASS_CULL_REACH, collectGrassCullRanges, grassClumpExtent, type GrassCullBin } from "@engine/render/gpu/grassCulling";
+import { GRASS_INSTANCE_FLOATS, GRASS_RENDER_ORDER, GpuGrass, GpuGrassCuller, createGrassClumpGeometry, grassTint, packGrassInstances, toHalf } from "@engine/render/gpu/GpuGrass";
+import { GRASS_CULL_BUCKETS, GRASS_CULL_RANGE_U32S, GRASS_CULL_REACH, collectGrassCullRanges, grassClumpExtent, type GrassCullBin } from "@engine/render/gpu/grassCulling";
 import type { GpuTextureCache } from "@engine/render/gpu/GpuTextureCache";
 import {
-  GRASS_DETAIL_HIGH, GRASS_TRIM_BOOST, GRASS_TRIM_CELLS, GRASS_TRIM_MARGIN, GRASS_TRIM_ROWS,
-  computeGrassTrim, grassDetail, grassTrimCoverage,
+  GRASS_DETAIL_HIGH, GRASS_TRIM_BOOST, GRASS_TRIM_CELLS, GRASS_TRIM_MARGIN, GRASS_TRIM_ROWS, GRASS_NEAR_MIP, GRASS_TRIM_TABLES,
+  computeGrassSpans, computeGrassTrim, grassDetail, grassTrimTables, grassTrimCoverage,
 } from "@engine/render/gpu/grassDetail";
 import odysseyGrassSource from "@engine/render/gpu/shaders/odysseyGrass.wgsl";
 import odysseyGrassCullSource from "@engine/render/gpu/shaders/odysseyGrassCull.wgsl";
@@ -234,6 +234,75 @@ describe("grass detail", () => {
     }
   });
 
+  it("holds everything the shader can draw at the mips a full table covers", () => {
+    const size = 64;
+    const cell = size / 2;
+    const alphaTest = 0.4;
+    let seed = 11;
+    const random = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+    // Sparse, soft texels: many only pass once a mip's boost is added.
+    const alpha = Uint8Array.from({ length: size * size }, () => (random() < 0.12 ? Math.floor(random() * 256) : 0));
+    const mips: { data: ArrayLike<number>; size: number }[] = [{ data: alpha, size }];
+    while (mips[mips.length - 1].size > 1) {
+      const { data, size: w } = mips[mips.length - 1];
+      const half = w / 2;
+      mips.push({ size: half, data: Float32Array.from({ length: half * half }, (_, i) => {
+        const x = (i % half) * 2, y = Math.floor(i / half) * 2;
+        return (data[y * w + x] + data[y * w + x + 1] + data[(y + 1) * w + x] + data[(y + 1) * w + x + 1]) / 4;
+      }) });
+    }
+    const bilinear = (mip: number, u: number, v: number) => {
+      const { data, size: w } = mips[mip];
+      const x = u * w - 0.5, y = v * w - 0.5, fx = x - Math.floor(x), fy = y - Math.floor(y);
+      const at = (i: number, j: number) => data[Math.max(0, Math.min(w - 1, Math.floor(y) + j)) * w + Math.max(0, Math.min(w - 1, Math.floor(x) + i))];
+      return ((at(0, 0) * (1 - fx) + at(1, 0) * fx) * (1 - fy) + (at(0, 1) * (1 - fx) + at(1, 1) * fx) * fy) / 255;
+    };
+    for (const lastMip of [0, GRASS_NEAR_MIP, Infinity]) {
+      const table = computeGrassSpans(alpha, size, size, alphaTest, lastMip);
+      let drawn = 0;
+      for (let i = 0; i < 40000; i++) {
+        const u = random(), v = random();
+        const lod = random() * Math.min(lastMip, mips.length - 1);
+        const low = Math.floor(lod), high = Math.min(mips.length - 1, low + 1);
+        const texel = bilinear(low, u, v) * (1 - (lod - low)) + bilinear(high, u, v) * (lod - low);
+        if (texel * (1 + lod * 0.25) < alphaTest) continue;
+        drawn++;
+        const c = (u >= 0.5 ? 1 : 0) + (v >= 0.5 ? 2 : 0);
+        const cu = (u * size) % cell / cell, along = ((v * size) % cell / cell) * GRASS_BLADE_SEGMENTS;
+        const row = Math.min(GRASS_BLADE_SEGMENTS - 1, Math.floor(along));
+        const [a0, a1] = trimSpan(table, c, row), [b0, b1] = trimSpan(table, c, row + 1);
+        const f = along - row;
+        expect(cu).toBeGreaterThanOrEqual(a0 + (b0 - a0) * f - 1e-6);
+        expect(cu).toBeLessThanOrEqual(a1 + (b1 - a1) * f + 1e-6);
+      }
+      expect(drawn).toBeGreaterThan(100);
+    }
+  });
+
+  it("still leaves out the empty parts of a card, more so up close", () => {
+    const near = computeGrassSpans(testAtlas(), 64, 64, 0.4, GRASS_NEAR_MIP);
+    const any = computeGrassSpans(testAtlas(), 64, 64, 0.4, Infinity);
+    expect(grassTrimCoverage(near)).toBeLessThan(grassTrimCoverage(any));
+    // A finer upload boosts faint texels further, so never trims closer.
+    expect(grassTrimCoverage(computeGrassSpans(testAtlas(), 64, 64, 0.4, 1, 2))).toBeGreaterThanOrEqual(grassTrimCoverage(computeGrassSpans(testAtlas(), 64, 64, 0.4, 1)));
+    // The blade at 10..12 of 32 with half a texel of filtering.
+    const [start, end] = trimSpan(computeGrassSpans(testAtlas(), 64, 64, 0.4, 0), 0, 2);
+    expect(start).toBeCloseTo(9.5 / 32, 2);
+    expect(end).toBeCloseTo(13.5 / 32, 2);
+  });
+
+  it("stacks the tables the way the shader looks them up", () => {
+    const tables = grassTrimTables(testAtlas(), 64, 64, 0.4);
+    const length = GRASS_TRIM_ROWS * GRASS_TRIM_CELLS * 4;
+    expect(tables.length).toBe(GRASS_TRIM_TABLES * length);
+    expect(tables.slice(0, length)).toEqual(computeGrassSpans(testAtlas(), 64, 64, 0.4, GRASS_NEAR_MIP));
+    expect(tables.slice(length, length * 2)).toEqual(computeGrassSpans(testAtlas(), 64, 64, 0.4, Infinity));
+    expect(tables.slice(length * 2)).toEqual(computeGrassTrim(testAtlas(), 64, 64, 0.4));
+    expect(odysseyGrassSource).toContain(`const GRASS_CELLS = ${GRASS_TRIM_CELLS};`);
+    expect(odysseyGrassSource).toContain(`const GRASS_NEAR_MIP = ${GRASS_NEAR_MIP};`);
+    expect(odysseyGrassSource).toContain(`const GRASS_ROWS = ${GRASS_TRIM_ROWS};`);
+  });
+
   it("slides trimmed vertices along their own card, never past its edges", () => {
     const quadSize = 1.7;
     const geometry = createGrassClumpGeometry(quadSize);
@@ -260,7 +329,7 @@ describe("grass detail", () => {
     }
   });
 
-  it("binds the trim table at its slot and only trims, thins and pulls in when asked", async () => {
+  it("binds the trim tables at their slot and only trims closer, thins and pulls in when asked", async () => {
     const source = createShaderComposer().compose(odysseyGrassSource, { USE_TRIM: true, MAP_BINDING: 0, TRIMMAP_BINDING: 2 });
     const bindings = reflectBindings(source).filter((b) => b.group === 2).map((b) => `${b.binding}:${b.name}`).sort();
     expect(bindings).toEqual(["0:mapTexture", "1:mapSampler", "2:trimTexture"]);
@@ -353,7 +422,7 @@ describe("grass culling", () => {
     expect(furthest).toBeLessThanOrEqual(reach);
   });
 
-  it("dispatches one workgroup row per range", () => {
+  it("sorts every room's clumps in three steps, one workgroup row per range", () => {
     const calls: unknown[][] = [];
     const pass = {
       setPipeline: (): void => undefined,
@@ -361,7 +430,7 @@ describe("grass culling", () => {
       dispatchWorkgroups: (...args: unknown[]) => { calls.push(args); },
       end: () => calls.push(["end"]),
     };
-    const encoder = { beginComputePass: () => pass } as unknown as GPUCommandEncoder;
+    const encoder = { beginComputePass: () => pass, clearBuffer: (buffer: string) => { calls.push(["clear", buffer]); } } as unknown as GPUCommandEncoder;
     const device = {
       createShaderModule: () => ({}),
       createBindGroupLayout: () => ({}),
@@ -369,12 +438,13 @@ describe("grass culling", () => {
       createComputePipeline: () => ({}),
     } as unknown as GPUDevice;
     const culler = new GpuGrassCuller(device);
-    const busy = { cullWork: { group: {}, ranges: 3, widest: 130 } } as unknown as GpuGrass;
+    const busy = { cullWork: { group: {}, buckets: "busy", ranges: 3, widest: 130 } } as unknown as GpuGrass;
     const idle = { cullWork: null } as unknown as GpuGrass;
     culler.schedule(busy);
     culler.schedule(idle);
     culler.encode(encoder);
-    expect(calls).toEqual([[3, 3], ["end"]]);
+    // Count, find where each bucket starts, place.
+    expect(calls).toEqual([["clear", "busy"], [3, 3], [1], [3, 3], ["end"]]);
     calls.length = 0;
     culler.begin();
     culler.encode(encoder);
@@ -383,7 +453,20 @@ describe("grass culling", () => {
 
   it("binds the cull pass's params, ranges, clumps, packed list and draw arguments", () => {
     const bindings = reflectBindings(odysseyGrassCullSource).map((b) => `${b.group}:${b.binding}:${b.name}`).sort();
-    expect(bindings).toEqual(["0:0:params", "0:1:ranges", "0:2:source", "0:3:packed", "0:4:drawArgs"]);
+    expect(bindings).toEqual(["0:0:params", "0:1:ranges", "0:2:source", "0:3:packed", "0:4:drawArgs", "0:5:buckets", "0:6:bucketOf"]);
+    expect(odysseyGrassCullSource).toContain(`const BUCKETS = ${GRASS_CULL_BUCKETS};`);
+  });
+
+  it("draws rooms after other solid meshes, the nearest first", async () => {
+    const textures = { load: async (name: string) => ({ name, uploaded: { texture: {} as never, dimension: "2d" } }) } as unknown as GpuTextureCache;
+    const room = async (x: number) => (await GpuGrass.create({ offset: new Vector3(x, 0, 0), bins: binGrassPlacements([clump(0, 0), clump(2, 0)], 1000) }, { quadSize: 1 }, textures, fakeCuller(), null))!;
+    const rooms = [await room(40), await room(0)];
+    const order = (camera: Vector3) => rooms.map((grass) => {
+      grass.update(camera, null, { x: 0, y: 0, z: 0 }, null);
+      return (grass.group.children[0] as Mesh).renderOrder;
+    });
+    expect(order(new Vector3(1, 0, 0))).toEqual([GRASS_RENDER_ORDER + 39, GRASS_RENDER_ORDER]);
+    expect(order(new Vector3(50, 0, 0))).toEqual([GRASS_RENDER_ORDER + 8, GRASS_RENDER_ORDER + 48]);
   });
 
   it("only offers in-view bins to the cull pass and frees its buffers", async () => {

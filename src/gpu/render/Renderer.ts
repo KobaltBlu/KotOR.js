@@ -918,8 +918,8 @@ export class Renderer {
       // Opaque scene depth, for transparents that read it (soft particles).
       { binding: 7, visibility: ShaderStage.FRAGMENT, texture: { sampleType: 'depth' } },
       // Integrated volumetric fog (fog chunk) and its sampler.
-      { binding: 8, visibility: ShaderStage.FRAGMENT, texture: { sampleType: 'float', viewDimension: '3d' } },
-      { binding: 9, visibility: ShaderStage.FRAGMENT, sampler: { type: 'filtering' } },
+      { binding: 8, visibility: ShaderStage.VERTEX | ShaderStage.FRAGMENT, texture: { sampleType: 'float', viewDimension: '3d' } },
+      { binding: 9, visibility: ShaderStage.VERTEX | ShaderStage.FRAGMENT, sampler: { type: 'filtering' } },
       // Opaque scene colour, for transparents that read it (refracting water).
       { binding: 10, visibility: ShaderStage.FRAGMENT, texture: { sampleType: 'float' } },
       // Water ripple rings (enhanced water), see setWaterRipples.
