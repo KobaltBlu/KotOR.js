@@ -1,5 +1,4 @@
 import { isMultiplayerGuest, isMultiplayerHost, isRemotelyPlayed, openRemoteContainer } from "@engine/multiplayer/multiplayerRole";
-import { writeOutName } from "@engine/multiplayer/world/ownerName";
 import type { AreaRoom } from "@engine/module/area/AreaRoom";
 import { GpuOdysseyModel } from "@engine/render/gpu/GpuOdysseyModel";
 import { AudioEmitter } from "@engine/audio/AudioEmitter";
@@ -816,7 +815,6 @@ export class Placeable extends GameObject {
       this.loadInventory();
       this.loadScripts();
     }
-    writeOutName(this);
   }
 
   async loadModel(): Promise<GpuOdysseyModel> {
