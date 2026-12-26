@@ -128,4 +128,18 @@ describe('ItemSerializer', () => {
     // Infinite is contextual Store metadata — not part of the base item struct.
     expect(out.hasField('Infinite')).toBe(false);
   });
+
+  it('starts a new item full when its blueprint only stores Charges', () => {
+    const load = (charges: number, maxCharges?: number) => {
+      const gff = makeTemplate();
+      gff.RootNode.addField(new GFFField(GFFDataType.BYTE, 'Charges')).setValue(charges);
+      if(maxCharges !== undefined) gff.RootNode.addField(new GFFField(GFFDataType.BYTE, 'MaxCharges')).setValue(maxCharges);
+      const item = makeRuntimeItem();
+      itemSerializer.deserialize(item, gff);
+      return [item.charges, item.maxCharges];
+    };
+    expect(load(10)).toEqual([10, 10]);
+    expect(load(4, 10)).toEqual([4, 10]);
+    expect(load(4, 0)).toEqual([4, 4]);
+  });
 });
