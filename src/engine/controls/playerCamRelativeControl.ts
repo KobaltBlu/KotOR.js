@@ -113,7 +113,8 @@ export function createPlayerCamRelativeState(): PlayerCamRelativeState {
 
 /**
  * GetMaxSpeed / GetDriveAcceleration — activity_ bit 0 (stealth) uses
- * DriveAnimWalk + fixed accel 15; otherwise appearance DriveMaxSpeed / DRIVEACCl.
+ * DriveAnimWalk + fixed accel 15, unless the creature can run in stealth (TSL
+ * Stealth Run); otherwise appearance DriveMaxSpeed / DRIVEACCl.
  * Client activity mirrors server activity_ (UpdateLastUpdateObject flags 0x40).
  */
 export function resolvePlayerDriveLimits(

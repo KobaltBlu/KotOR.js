@@ -42,7 +42,6 @@ import {
   computeFollowStepBudget,
   getEffectiveFollowRate,
 } from "@engine/pathfinding/partyFollowStateMachine";
-import { CombatFeatType } from "@core/enums/combat/CombatFeatType";
 import { ActionType } from "@core/enums/actions/ActionType";
 import type { Creature } from "@engine/module/creature/Creature";
 
@@ -168,18 +167,18 @@ describe("getEffectiveFollowRate / computeFollowStepBudget", () => {
     expect(getEffectiveFollowRate(creature, true)).toBeCloseTo(5.4 * 1.5);
   });
 
-  it("stealth without STEALTH_RUN forces walk rate", () => {
+  it("a creature slowed by stealth walks", () => {
     const creature = makeCreature({
       stealthMode: true,
-      getHasFeat: () => false,
+      isSlowedByStealth: () => true,
     });
     expect(getEffectiveFollowRate(creature, true)).toBeCloseTo(1.7);
   });
 
-  it("STEALTH_RUN allows run while stealthed", () => {
+  it("a creature that can run in stealth still runs", () => {
     const creature = makeCreature({
       stealthMode: true,
-      getHasFeat: (feat: number) => feat === CombatFeatType.STEALTH_RUN,
+      isSlowedByStealth: () => false,
     });
     expect(getEffectiveFollowRate(creature, true)).toBeCloseTo(5.4);
   });

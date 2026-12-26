@@ -102,8 +102,8 @@ export function getWeightedDamageAmount(
   return rolled;
 }
 
-function isPcAttacker(attacker: Creature): boolean {
-  return !!(attacker.isPC || attacker.isPlayer);
+function isPlayerCharacter(creature: Creature): boolean {
+  return !!(creature.isPC || creature.isPlayer);
 }
 
 function isPartyTarget(target: GameObject | undefined): boolean {
@@ -126,11 +126,11 @@ export function weightWeaponDiceRoll(
 ): number {
   if(maxDice <= 0) return roll;
 
-  if(isPcAttacker(attacker) && !isPartyTarget(target)){
+  if(isPlayerCharacter(attacker) && !isPartyTarget(target)){
     const pct = getDifficultyOption(DiffSettingsOption.MinPCDamagePercent);
     return getWeightedDamageAmount(roll, maxDice, true, false, pct);
   }
-  if(!isPcAttacker(attacker) && isPartyTarget(target)){
+  if(!isPlayerCharacter(attacker) && isPartyTarget(target)){
     const pct = getDifficultyOption(DiffSettingsOption.MaxNPCDamagePercent);
     return getWeightedDamageAmount(roll, maxDice, false, true, pct);
   }
@@ -139,7 +139,8 @@ export function weightWeaponDiceRoll(
 
 /**
  * DoDamage — scale incoming party damage by difficultyopt
- * MULTIPLIER, then DiffSettings MinHP1 floor.
+ * MULTIPLIER, then DiffSettings MinHP1 floor. The floor keeps only the player's
+ * own character standing; companions can still be knocked out.
  */
 export function applyPartyDifficultyDamage(
   target: Creature,
@@ -153,7 +154,7 @@ export function applyPartyDifficultyDamage(
     dmg = Math.floor(dmg * mult);
   }
 
-  if(getDifficultyOption(DiffSettingsOption.MinHP1) === 1){
+  if(isPlayerCharacter(target) && getDifficultyOption(DiffSettingsOption.MinHP1) === 1){
     const hp = typeof target.getHP === 'function' ? target.getHP() : 0;
     if(hp - dmg < 1){
       dmg = Math.max(0, hp - 1);

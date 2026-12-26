@@ -14,6 +14,7 @@ import {
   getAttackEffectBonus,
   getForceResistanceBonus,
   getSavingThrowEffectBonus,
+  getSkillEffectBonus,
 } from '@engine/effects/effectBonuses';
 import { isCreatureBlind } from '@engine/effects/EffectBlindness';
 import { getForceBodyCostSplit } from "@engine/effects/EffectForceBody";
@@ -783,8 +784,7 @@ export class CreatureStatsService {
   ): number {
     const versus = isCreature(oVersus) ? oVersus : undefined;
     const base = this.getCreatureSavingThrowBase(kind);
-    let effectBonus = getSavingThrowEffectBonus(this.host, kind, nSaveType | 0, versus);
-    if(effectBonus > 20) effectBonus = 20;
+    const effectBonus = getSavingThrowEffectBonus(this.host, kind, nSaveType | 0, versus);
     const d20 = Dice.roll(1, DiceType.d20);
     if(rollSavingThrow(combineSavingThrow(base, effectBonus), nDC, d20)){
       return 1;
@@ -1095,19 +1095,7 @@ export class CreatureStatsService {
     }
 
     // Effect skill increase / decrease
-    if(this.host.effects?.length){
-      for(let i = 0; i < this.host.effects.length; i++){
-        const e = this.host.effects[i];
-        if(e?.type === GameEffectType.EffectSkillIncrease && e.getInt(0) === value){
-          rank += e.getInt(1) || 0;
-        }else if(e?.type === GameEffectType.EffectSkillDecrease){
-          const id = e.getInt(0);
-          if(id === value || id === 0xff){
-            rank -= e.getInt(1) || 0;
-          }
-        }
-      }
-    }
+    rank += getSkillEffectBonus(this.host, value);
 
     const keyRaw = skill.getKeyAbility?.() || skill.keyAbility || '';
     const keyNum = parseInt(String(keyRaw), 10);

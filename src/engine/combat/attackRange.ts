@@ -88,8 +88,8 @@ export function desiredAttackRange(
 
 /**
  * MaxAttackRange(targetId, engaged, findNearestEnemyOverride).
- * Melee: Desired + 0.5. Ranged: baseitems.MaxAttackRange, else 30.
- * FindNearestEnemy override: 20 for both melee and ranged (MaxCleaveRange = 22).
+ * Melee: Desired + 0.5, also when looking for the next enemy. Ranged: 20 when
+ * looking for the next enemy, else baseitems.MaxAttackRange, else 30.
  */
 export function maxAttackRange(
   attacker: Creature,
@@ -97,15 +97,15 @@ export function maxAttackRange(
   engaged: boolean = false,
   findNearestEnemyOverride: boolean = false
 ): number {
-  if(findNearestEnemyOverride){
-    return 20.0;
-  }
-
   const weapon = attacker.equipment?.RIGHTHAND;
   const ranged = !!weapon?.isRangedWeapon?.();
 
   if(!weapon || !ranged){
     return desiredAttackRange(attacker, target, engaged) + 0.5;
+  }
+
+  if(findNearestEnemyOverride){
+    return 20.0;
   }
 
   const max = weapon.getBaseItem?.()?.maxAttackRange ?? 0;

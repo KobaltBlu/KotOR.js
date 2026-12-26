@@ -753,37 +753,30 @@ export class CreatureCombatService {
     }
   }
 
-  pacifyCreature(){
-    const area = this.host.area;
-    if(!area?.creatures?.length) return;
-
-    for(let i = 0; i < area.creatures.length; i++){
-      const other = area.creatures[i];
+  /**
+   * Make creatures that attack this one, or cast at it, drop it and leave
+   * combat, party members included. `only` limits it to one creature.
+   */
+  pacifyCreature(only?: Creature){
+    const others = new Set<Creature>(only ? [only] : [
+      ...(this.host.area?.creatures ?? []),
+      ...(this.runtime.getParty?.() ?? []),
+    ]);
+    for(const other of others){
       if(!other || other === this.host) continue;
 
       const cd = other.combatData;
       const engaged =
         cd.lastAttackTarget === this.host ||
         cd.lastAttemptedAttackTarget === this.host ||
-        cd.lastAttacker === this.host ||
-        cd.lastDamager === this.host ||
         cd.lastHostileActor === this.host ||
         cd.lastSpellTarget === this.host ||
-        cd.lastAttemptedSpellTarget === this.host ||
-        cd.lastSpellAttacker === this.host;
-
+        cd.lastAttemptedSpellTarget === this.host;
       if(!engaged) continue;
 
       other.setCombatState(false);
-      if(cd.lastAttackTarget === this.host || cd.lastAttemptedAttackTarget === this.host){
-        other.clearTarget();
-      }
-      if(cd.lastAttacker === this.host) cd.lastAttacker = undefined;
-      if(cd.lastDamager === this.host) cd.lastDamager = undefined;
+      if(other.combatRound?.attackTarget === this.host) other.combatRound.attackTarget = undefined;
       if(cd.lastHostileActor === this.host) other.assignHostileActor(undefined, true);
-      if(cd.lastSpellTarget === this.host) cd.lastSpellTarget = undefined;
-      if(cd.lastAttemptedSpellTarget === this.host) cd.lastAttemptedSpellTarget = undefined;
-      if(cd.lastSpellAttacker === this.host) cd.lastSpellAttacker = undefined;
       other.clearHostileActionsVersus(this.host);
     }
   }

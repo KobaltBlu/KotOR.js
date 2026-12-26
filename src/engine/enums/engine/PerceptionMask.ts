@@ -14,4 +14,8 @@ export enum PerceptionMask {
   SEEN_AND_HEARD = 0x03,
   INAUDIBLE = 0x04, // ???
   INVISIBLE = 0x08, // ???
+  /** In a perception list: the viewer failed its save against the other's Sanctuary. */
+  SANCTUARY_HIDDEN = 0x04,
+  /** In a perception list: the viewer made that save and sees the other. */
+  SANCTUARY_NOTICED = 0x08,
 }

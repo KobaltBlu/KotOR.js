@@ -34,7 +34,7 @@ import { createEquippedItemEffects } from "@engine/items/equippedItemEffects";
 import { CombatActionType } from "@core/enums/combat/CombatActionType";
 import { CombatRoundAction, SpellCastInstance } from "@engine/combat";
 import { castAmmunitionProjectile } from "@engine/combat/CombatProjectile";
-import { isGrenadeItemType } from "@engine/combat/itemCastGrenade";
+import { hasWristLauncher, isGrenadeItemType, isThrownOrLaunchedItemType } from "@engine/combat/itemCastGrenade";
 import { resolveItemCastTiming } from "@engine/combat/itemCastTiming";
 import { setClientCombatMode } from "@engine/combat/combatEngagement";
 import {
@@ -1301,7 +1301,8 @@ export class Item extends GameObject {
       this.baseItem?.itemType,
       modeltype,
       distanceSq,
-      1500
+      1500,
+      hasWristLauncher(oCaster)
     );
     combatAction.animation = timing.animation;
     combatAction.animationTime = timing.pauseMs;
@@ -1312,7 +1313,7 @@ export class Item extends GameObject {
 
     // Hostile grenade use enables client combat mode so the action-queue UI
     // (ShowActionQueue) paints scheduled ITEM_CAST_SPELL entries.
-    if(isGrenadeItemType(this.baseItem?.itemType)){
+    if(isThrownOrLaunchedItemType(this.baseItem?.itemType)){
       setClientCombatMode(oCaster, true);
     }
 
@@ -1485,6 +1486,7 @@ export class Item extends GameObject {
         effect.setCreator(oCaster);
         effect.setInt(0, SkillType.COMPUTER_USE);
         effect.setInt(1, bonus);
+        effect.setInt(2, GameState.SWRuleSet.racialTypeCount);
         effect.setDurationType(GameEffectDurationType.TEMPORARY);
         effect.setDuration(120); // seconds — lasts through typical computer use
         oCaster.addEffect(effect);

@@ -2,6 +2,7 @@ import { ModuleItemProperty } from "@core/enums";
 import { BaseItemType } from "@core/enums/combat/BaseItemType";
 import { CombatFeatType } from "@core/enums/combat/CombatFeatType";
 import { SkillType } from "@core/enums/nwscript/SkillType";
+import { hasWristLauncher, ROCKET_ITEM_TYPE } from "@engine/combat/itemCastGrenade";
 import { GameState } from "@engine/runtime/GameState";
 import type { Creature } from "@engine/module/creature/Creature";
 import type { Item } from "@engine/module/Item";
@@ -331,10 +332,12 @@ export function isStealthDeviceItem(item: Item): boolean {
   );
 }
 
-export function isGrenadeHostileItem(item: Item): boolean {
+/** Grenades, and TSL rockets while a wrist launcher is worn. */
+export function isGrenadeHostileItem(item: Item, creature?: Creature): boolean {
   if(!item || item.plot) return false;
-  // CreateHostileItemEntry: item_type == 6 only.
-  return getItemType(item) === ItemTypeCategory.GRENADE;
+  const itemType = getItemType(item);
+  return itemType === ItemTypeCategory.GRENADE ||
+    (itemType === ROCKET_ITEM_TYPE && hasWristLauncher(creature));
 }
 
 /**

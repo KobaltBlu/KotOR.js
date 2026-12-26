@@ -4,6 +4,8 @@ import { Action } from "@engine/actions/Action";
 import { CombatActionType } from "@core/enums/combat/CombatActionType";
 import { ActionParameterType } from "@core/enums/actions/ActionParameterType";
 import { GameObjectConstant } from "@core/enums";
+import { GameEngineType } from "@core/enums/engine/GameEngineType";
+import { isThrownOrLaunchedItemType } from "@engine/combat/itemCastGrenade";
 import { GameState } from "@engine/runtime/GameState";
 import { CombatRound } from "@engine/combat/CombatRound";
 import { resolveSpellCastTarget, parseForceMenuIndex } from "@engine/combat/spellSelfTarget";
@@ -132,8 +134,9 @@ export class ActionCombat extends Action {
       }
 
       case CombatActionType.ITEM_CAST_SPELL: {
-        // Item cast: non-hostile spells clear a non-self object id but keep
-        // the scheduled position (grenade location casts).
+        // Item cast: a spell not marked as hostile loses a target other than
+        // the caster but keeps its position. TSL only does so for hostile
+        // items, and lets grenades and rockets keep their target.
         // Compare by id so a stamped self-target cannot be treated as "other".
         const rawTarget = combatAction.target;
         const ownerId = this.owner?.id;
@@ -143,7 +146,11 @@ export class ActionCombat extends Action {
           (rawTarget === this.owner || (!!ownerId && rawTarget.id === ownerId));
         let itemTargetId = rawTarget?.id || GameObjectConstant.OBJECT_INVALID;
         let posSource = rawTarget;
-        if(forceHostile < 1 && rawTarget && !isSelfTarget){
+        const keepsTarget = GameState.GameKey === GameEngineType.TSL && (
+          !(Number(combatAction.spell?.hostilesetting) | 0) ||
+          isThrownOrLaunchedItemType(combatAction.item?.baseItem?.itemType)
+        );
+        if(forceHostile < 1 && rawTarget && !isSelfTarget && !keepsTarget){
           itemTargetId = GameObjectConstant.OBJECT_INVALID;
           combatAction.target = undefined;
           // Keep rawTarget position for approach / grenade impact location.

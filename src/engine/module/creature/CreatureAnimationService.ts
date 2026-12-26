@@ -514,7 +514,7 @@ export class CreatureAnimationService {
       poisoned: this.host.isPoisoned(),
       diseased: this.host.isDiseased(),
       weaponType: this.host.getCombatAnimationWeaponType(),
-      stealth: !!this.host.stealthMode,
+      stealth: this.host.isSlowedByStealth(),
       gameKey: getDefaultRuntimeContext().getGameKey() === 'k2'
         ? GameEngineType.TSL
         : GameEngineType.KOTOR,

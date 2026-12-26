@@ -182,6 +182,7 @@ export enum ModuleCreatureAnimState {
   CAST_FURY = 10414,
   /** spells.2da CastAnim "crush" (TSL). */
   CAST_CRUSH = 10415,
+  WRIST_LAUNCH = 10417,
   SIT_CHAIR = 10424,
   SIT_CHAIR_DRUNK = 10425,
   SIT_CHAIR_PAZAAK = 10426,
