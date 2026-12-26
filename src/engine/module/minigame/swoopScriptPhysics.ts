@@ -8,6 +8,8 @@ import { Vector3 } from "@math";
 
 interface SwoopPhysics {
   setJumpSpeed(speed: number): void;
+  lateralAccel?: number;
+  player?: { accel_lateral_secs: number };
   physicsPrev?: { acceleration: Vector3 };
   physicsNext?: { acceleration: Vector3 };
 }
@@ -20,10 +22,14 @@ interface WorldPositioned {
 /**
  * SWMG_PlayerApplyForce: the force replaces the swoop's sideways speed (x)
  * and its jump speed (z). The race scripts use it to knock the swoop off an
- * obstacle it scraped along the side.
+ * obstacle it scraped along the side. The sideways value also becomes the
+ * lateral acceleration, so the swoop steers differently (not at all after a
+ * purely vertical push) until a script sets the acceleration again.
  */
 export function applySwoopPlayerForce(miniGame: SwoopPhysics, force: Vector3){
   miniGame.setJumpSpeed(force.z);
+  miniGame.lateralAccel = force.x;
+  if(miniGame.player){ miniGame.player.accel_lateral_secs = force.x; }
   if(miniGame.physicsPrev){ miniGame.physicsPrev.acceleration.x = force.x; }
   if(miniGame.physicsNext){ miniGame.physicsNext.acceleration.x = force.x; }
 }

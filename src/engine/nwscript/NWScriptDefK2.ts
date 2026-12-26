@@ -19,7 +19,7 @@ import type { Door } from "@engine/module/door/Door";
 import type { GameEffect } from "@engine/effects/GameEffect";
 import { NW_FALSE, NW_TRUE } from "@core/nwscript/nwscriptConstants";
 import { NWScriptDef } from "@core/nwscript/NWScriptDef";
-import { prepareStartConversation } from "@engine/nwscript/startConversation";
+import { pauseConversationFor, prepareStartConversation } from "@engine/nwscript/startConversation";
 import { changeAppearance } from "@engine/nwscript/changeAppearance";
 import { scheduleRemoveEffect } from "@engine/nwscript/scheduleRemoveEffect";
 import { isInRealCombat, setFakeCombatState } from "@engine/nwscript/fakeCombatState";
@@ -1633,7 +1633,7 @@ NWScriptDefK2.Actions = {
     action: function(this: NWScriptInstance, args: []){
       // ActionPauseConversation — sets
       // immediately (does not AddAction). Resume stays queued.
-      GameState.CutsceneManager.pauseConversation();
+      pauseConversationFor(this.caller);
     }
   },
   206: {
@@ -6933,7 +6933,7 @@ NWScriptDefK2.Actions = {
     args: [ NWScriptDataType.OBJECT ],
     action: function(this: NWScriptInstance, args: [GameObject]){
       if(isCreature(args[0])){
-        (args[0] as Creature).flourish();
+        (args[0] as Creature).flourishForScript();
       }
     }	
   },

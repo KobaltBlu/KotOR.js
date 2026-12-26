@@ -112,7 +112,9 @@ export class CreaturePerceptionService {
     const distance = this.host.position.distanceTo(creature.position);
     const sightRange = this.host.getPerceptionRangePrimary();
     const hearingRange = this.host.getPerceptionRangeSecondary();
-    const inRange = distance <= Math.max(sightRange, hearingRange);
+    // TSL can have a creature noticed from any distance.
+    const inSightRange = distance <= sightRange || !!creature.forceAlwaysUpdate;
+    const inRange = inSightRange || distance <= hearingRange;
     // Whoever the player controls sees through walls, and never loses sight.
     const inView = this.host === this.runtime.getCurrentPlayer?.()
       ? known || inRange
@@ -125,7 +127,7 @@ export class CreaturePerceptionService {
     if(known && inView){
       seen = !invisible;
     }else{
-      seen = inView && !invisible && distance <= sightRange && this.host.doSpotDetection(creature);
+      seen = inView && !invisible && inSightRange && this.host.doSpotDetection(creature);
       heard = distance <= hearingRange && this.host.doListenDetection(creature, invisible);
     }
     if(heard !== this.hasHeardObject(creature)){

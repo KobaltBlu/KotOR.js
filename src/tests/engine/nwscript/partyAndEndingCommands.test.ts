@@ -181,7 +181,8 @@ describe('SpawnAvailablePUP', () => {
     }) as any);
     find.mockClear();
     const puppet = creature();
-    GameObjectManager.AddObject(puppet);
+    puppet.id = 900;
+    GameObjectManager.ObjectList.set(puppet.id, puppet);
     puppet.load = jest.fn();
     puppet.loadModel = jest.fn(() => new Promise(() => undefined));
     PartyManager.Puppets = [{ available: true, gameObject: puppet }] as any;

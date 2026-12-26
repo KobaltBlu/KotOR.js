@@ -53,7 +53,8 @@ import {
 } from "@engine/nwscript/versusEffect";
 import { firstInPersistentObject, nextInPersistentObject } from "@engine/nwscript/persistentZone";
 import { NWScriptDef } from "@core/nwscript/NWScriptDef";
-import { prepareStartConversation, isConversationActive } from "@engine/nwscript/startConversation";
+import { prepareStartConversation, isConversationActive, pauseConversationFor } from "@engine/nwscript/startConversation";
+import { canCastForScript, isDebilitatedForScript } from "@engine/nwscript/creatureChecks";
 import { queueAssignCommand } from "@engine/nwscript/assignCommand";
 import { createGroundItem, createWaypoint, playCreatureEntrance, standCreatedCreature } from "@engine/nwscript/createObject";
 import { scheduleRemoveEffect } from "@engine/nwscript/scheduleRemoveEffect";
@@ -73,6 +74,7 @@ import { TalentObjectType } from "@engine/enums/engine/TalentObjectType";
 import { GameObjectConstant } from "@core/enums/module/GameObjectConstant";
 import { GameObjectType } from "@core/enums/module/GameObjectType";
 import { ModuleDoorOpenState } from "@core/enums/module/ModuleDoorOpenState";
+import { ModulePlaceableState } from "@core/enums/module/ModulePlaceableState";
 import { DLGObject } from "@engine/dialog/DLGObject";
 import { ResourceLoader } from "@engine/loaders";
 import { resolveBeginConversationDialog, resolveDialogStartOwner } from "@engine/actions/dialogStart";
@@ -520,7 +522,8 @@ NWScriptDefK1.Actions = {
     type: NWScriptDataType.OBJECT,
     args: [NWScriptDataType.OBJECT],
     action: function(this: NWScriptInstance, args: [GameObject]){
-      return GameState.module.area;
+      if(isArea(args[0])) return args[0];
+      return isGameObject(args[0]) ? args[0].area : undefined;
     }
   },
   25:{
@@ -529,7 +532,7 @@ NWScriptDefK1.Actions = {
     type: NWScriptDataType.OBJECT,
     args: [],
     action: function(this: NWScriptInstance, args: []){
-      return this.enteringObject;
+      return this.caller?.lastEnteringObject;
     }
   },
   26:{
@@ -615,13 +618,15 @@ NWScriptDefK1.Actions = {
     args: [NWScriptDataType.STRING, NWScriptDataType.OBJECT, NWScriptDataType.INTEGER],
     defaults: [null, 0, 1],
     action: async function(this: NWScriptInstance, args: [string, GameObject, number, number?]){
+      if(!isCreature(args[1]) && !isPlaceable(args[1]) && !isStore(args[1])) return undefined;
+      if(args[2] < 1) return undefined;
       const buffer = ResourceLoader.loadCachedResource(ResourceTypes['uti'], args[0]);
       if(buffer){
         const item = new GameState.Module.Area.Item(new GFFObject(buffer));
         // Load fully first: adding it to an inventory loads it, and loading
         // an item that is not loaded yet re-reads its template stack size.
         item.load();
-        item.setStackSize(args[2]);
+        item.setStackSize(Math.min(args[2], item.baseItem?.stacking || 1));
         if(GameState.PartyManager.party.indexOf(args[1] as any) > -1){
           const held = GameState.InventoryManager.acquireItem(item);
           if(held) notifyModuleItemAcquired(held, args[1]);
@@ -920,7 +925,7 @@ NWScriptDefK1.Actions = {
     args: [NWScriptDataType.INTEGER, NWScriptDataType.OBJECT, NWScriptDataType.INTEGER, NWScriptDataType.INTEGER, NWScriptDataType.INTEGER, NWScriptDataType.INTEGER, NWScriptDataType.INTEGER],
     defaults: [null, null, 0, 0, 0, 0, 0],
     action: function(this: NWScriptInstance, args: [number, GameObject, number, number, number, number, number]){
-      if(!isGameObject(this.caller)){
+      if(!isGameObject(this.caller) || !isGameObject(args[1])){
         return;
       }
 
@@ -931,8 +936,8 @@ NWScriptDefK1.Actions = {
         : (typeof (this.caller as Creature).getForceSpellClassIndex === 'function'
           ? (this.caller as Creature).getForceSpellClassIndex()
           : 0);
-      // Without bCheat the caster has to be able to pay for the power (both games).
-      if(!bCheat && isCreature(this.caller) && !(this.caller as Creature).hasForcePointsFor(new GameState.TalentSpell(args[0]))){
+      // Without bCheat the caster has to know the power and be able to pay for it (both games).
+      if(!bCheat && isCreature(this.caller) && !canCastForScript(this.caller, args[0])){
         return;
       }
       const action = new GameState.ActionFactory.ActionCastSpell();
@@ -3056,7 +3061,7 @@ NWScriptDefK1.Actions = {
         // (DialogObject also skips approach when action param3 stays 1.)
         const ignoreNames = [args[5], args[6], args[7], args[8], args[9], args[10]]
           .filter((s) => typeof s === 'string' && s.trim().length > 0);
-        this.caller.actionDialogObject( args[0], args[1], true, args[2], args[3], false, ignoreNames );
+        this.caller.actionDialogObject( args[0], args[1], true, args[2], args[3], false, ignoreNames, -1, -1, !!args[11] );
       }else{
         console.error('ActionStartConversation', 'Caller is not an instance of GameObject');
       }
@@ -3070,7 +3075,7 @@ NWScriptDefK1.Actions = {
     action: function(this: NWScriptInstance, args: []){
       // ActionPauseConversation — sets
       // immediately (does not AddAction). Resume stays queued.
-      GameState.CutsceneManager.pauseConversation();
+      pauseConversationFor(this.caller);
     }
   },
   206:{
@@ -3452,8 +3457,8 @@ NWScriptDefK1.Actions = {
         : (typeof (this.caller as Creature).getForceSpellClassIndex === 'function'
           ? (this.caller as Creature).getForceSpellClassIndex()
           : 0);
-      // Without bCheat the caster has to be able to pay for the power (both games).
-      if(!bCheat && isCreature(this.caller) && !(this.caller as Creature).hasForcePointsFor(new GameState.TalentSpell(args[0]))){
+      // Without bCheat the caster has to know the power and be able to pay for it (both games).
+      if(!bCheat && isCreature(this.caller) && !canCastForScript(this.caller, args[0])){
         return;
       }
       const action = new GameState.ActionFactory.ActionCastSpell();
@@ -6072,6 +6077,11 @@ NWScriptDefK1.Actions = {
         args[0].faction = GameState.FactionManager.factions.get(args[1]);
         args[0].factionId = args[1];
         GameState.FactionManager.AddCreatureToFaction(args[0]);
+      }else if(isPlaceable(args[0])){
+        const faction = GameState.FactionManager.factions.get(args[1]);
+        if(!faction) return;
+        args[0].faction = faction;
+        args[0].factionId = args[1];
       }
     }
   },
@@ -6449,11 +6459,10 @@ NWScriptDefK1.Actions = {
     type: NWScriptDataType.INTEGER,
     args: [NWScriptDataType.OBJECT],
     action: function(this: NWScriptInstance, args: [GameObject]){
-      if(isDoor(args[0]) || isPlaceable(args[0])){
-        return (args[0] as Door|Placeable).isOpen() ? NW_TRUE : NW_FALSE;
-      }else{
-        return 0;
-      }
+      // A destroyed door counts as open, a destroyed placeable does not.
+      if(isDoor(args[0])) return args[0].isPassable() ? NW_TRUE : NW_FALSE;
+      if(isPlaceable(args[0])) return args[0].getOpenState() == ModulePlaceableState.OPEN ? NW_TRUE : NW_FALSE;
+      return NW_FALSE;
     }
   },
   444:{
@@ -9720,7 +9729,8 @@ NWScriptDefK1.Actions = {
     type: NWScriptDataType.VOID,
     args: [NWScriptDataType.INTEGER],
     action: function(this: NWScriptInstance, args: [number]){
-      if(!isGameObject(this.caller)){
+      // Only a creature barks, and not while people are talking.
+      if(!isCreature(this.caller) || isConversationActive()){
         return;
       }
 
@@ -10064,7 +10074,7 @@ NWScriptDefK1.Actions = {
     type: NWScriptDataType.VOID,
     args: [],
     action: function(this: NWScriptInstance, args: []){
-      if(!isCreature(this.caller)) {
+      if(!isCreature(this.caller) || !this.caller.isPartyMember()) {
         return;
       }
 
@@ -10092,9 +10102,9 @@ NWScriptDefK1.Actions = {
     defaults: [0],
     action: function(this: NWScriptInstance, args: [GameObject]){
       if(isCreature(args[0])){
-        return args[0].isDebilitated();
+        return isDebilitatedForScript(args[0]) ? NW_TRUE : NW_FALSE;
       }
-      return 0;
+      return NW_FALSE;
     }
   },
   733:{

@@ -276,6 +276,7 @@ export class EventSignalEvent extends GameEvent {
         }
       break;
       case SignalEventType.OnObjectEnter:
+        obj.lastEnteringObject = this.getCaller();
         if(isTrigger(obj)){
           const onEnter = obj.getScriptInstance(ScriptHook.TriggerOnEnter);
           if(onEnter){
@@ -315,6 +316,7 @@ export class EventSignalEvent extends GameEvent {
             obj.trapTriggered = false;
             break;
           }
+          obj.lastEnteringObject = this.getCaller();
           const instance = obj.getScriptInstance(ScriptHook.TriggerOnTrapTriggered);
           if(instance){
             instance.enteringObject = this.getCaller();

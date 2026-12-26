@@ -119,6 +119,8 @@ export class CutsceneManager {
    * absent without blocking dialog entry send (ActionStartConversation ignore args).
    */
   static dialogNonDependantNames: Set<string> = new Set();
+  /** K1: the reply shots show the party leader instead of the player character. */
+  static leaderShownForReplies = false;
   static cutsceneMode: CutsceneMode = CutsceneMode.DIALOG;
 
   static conversation_name: string;
@@ -1482,6 +1484,7 @@ export class CutsceneManager {
     this.barkScreenY = -1;
     this.ignoreBarkRange = false;
     this.dialogNonDependantNames.clear();
+    this.leaderShownForReplies = false;
     this.ended = true;
     this.computerCameraPanel = false;
     this.lastDialogEntry = undefined;
@@ -2010,7 +2013,8 @@ export class CutsceneManager {
     // Prefer living party PC — listener.isPM alone can be a stale dead Player
     // parked at a companion's position after PartyManager.Player desync.
     const player =
-      GameState.PartyManager.getActivePlayer?.()
+      (this.leaderShownForReplies ? GameState.PartyManager.party[0] : undefined)
+      || GameState.PartyManager.getActivePlayer?.()
       || (this.listener && this.listener.isPM ? this.listener : undefined)
       || GameState.PartyManager.party[0]
       || this.listener;

@@ -84,6 +84,15 @@ export class TalentSkill extends TalentObject {
       return;
     }
 
+    // Scripts slip characters in and out of stealth this way; no stealth
+    // field generator is needed.
+    if(this.id == SkillType.STEALTH){
+      if(!isCreature(oCaster) || oCaster.getHP() <= 0 || !oCaster.getCanUseSkill(this.id)) return;
+      if(!oCaster.stealthMode && oCaster.combatData.combatState) return;
+      oCaster.setActivity(1, !oCaster.stealthMode);
+      return;
+    }
+
     if(this.id == SkillType.TREAT_INJURY || this.id == SkillType.REPAIR){
       if(!isCreature(oCaster)){
         return;

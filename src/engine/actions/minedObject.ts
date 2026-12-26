@@ -174,6 +174,7 @@ export function runMineEvent(target: MinedObject, causedBy: GameObject | undefin
     isDoor(target) ? ScriptHook.DoorOnTrapTriggered : ScriptHook.PlaceableOnTrapTriggered
   );
   if(instance){
+    target.lastEnteringObject = causedBy;
     instance.enteringObject = causedBy;
     instance.run(target);
   }

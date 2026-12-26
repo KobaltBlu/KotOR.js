@@ -749,6 +749,9 @@ export class Module {
       }
     }
 
+    // Module scripts run on the area, so it is asked who entered.
+    if(this.area){ this.area.lastEnteringObject = GameState.PartyManager.party[0]; }
+
     const onLoad = this.scripts[ScriptHook.ModuleOnLoad];
     if(onLoad){
       onLoad.enteringObject = GameState.PartyManager.party[0];

@@ -69,8 +69,12 @@ import {
 const FEEDBACK_NO_STEALTH_IN_COMBAT = 0x3c;
 /** How near the player must be to hear a battle cry, in metres. */
 const BATTLE_CRY_RANGE = 30;
+/** Seconds before a script can make the same creature flourish again. */
+const SCRIPT_FLOURISH_DELAY = 1;
 
 export class CreatureCombatService {
+  private flourishDelay = 0;
+
   constructor(
     private readonly host: Creature,
     private readonly runtime: GameObjectRuntimeContext = getDefaultRuntimeContext(),
@@ -476,6 +480,7 @@ export class CreatureCombatService {
   }
 
   updateExcitedDuration(delta = 0){
+    this.flourishDelay = Math.max(0, this.flourishDelay - delta);
     if(this.host.isDead()){
       if(this.host.excitedDuration > 0){
         this.host.excitedDuration = 0;
@@ -843,6 +848,16 @@ export class CreatureCombatService {
       if(cd.lastHostileActor === this.host) other.assignHostileActor(undefined, true);
       other.clearHostileActionsVersus(this.host);
     }
+  }
+
+  /**
+   * TSL CreatureFlourishWeapon: ignored for a second after the last one, so
+   * overlapping cutscene scripts don't restart the move.
+   */
+  flourishForScript(){
+    if(this.flourishDelay > 0 || this.host.getHP() <= 0) return;
+    this.flourish();
+    this.flourishDelay = SCRIPT_FLOURISH_DELAY;
   }
 
   flourish(){

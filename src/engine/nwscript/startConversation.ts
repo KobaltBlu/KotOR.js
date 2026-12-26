@@ -19,6 +19,23 @@ export function isConversationActive(): boolean {
 }
 
 /**
+ * ActionPauseConversation. A speaker who has died, or a party member who is
+ * down, can't hold the conversation open: it stops instead of waiting for a
+ * resume that will never come.
+ */
+export function pauseConversationFor(caller: GameObject | undefined): void {
+  if(!caller?.commandable) return;
+  const cutscene = GameState.CutsceneManager;
+  if(isCreature(caller) && caller.getHP() <= 0 && (caller.isDead() || caller.isPartyMember())){
+    if(cutscene.active && (caller === cutscene.owner || caller === cutscene.listener)){
+      cutscene.endConversation(true);
+    }
+    return;
+  }
+  cutscene.pauseConversation();
+}
+
+/**
  * ActionStartConversation clears the party leader's actions before the dialog
  * action is queued. TSL also clears the caller's own queue unless the script
  * passes bDontClearAllActions; K1 never clears the caller.

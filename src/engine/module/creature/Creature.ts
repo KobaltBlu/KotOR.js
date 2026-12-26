@@ -2370,6 +2370,11 @@ export class Creature extends GameObject {
     return this.combatService.flourish();
   }
 
+  /** Flourish asked for by a script (TSL). */
+  flourishForScript(){
+    return this.combatService.flourishForScript();
+  }
+
   /**
    * PlayDrawAnimation(FLOURISH / 0x2806) — UpdateVisibleWeapons on MainHand/OffHand
    * equip when not instant. Hides the model swap behind the new weapon's g*w1.

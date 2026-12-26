@@ -515,6 +515,7 @@ export class Encounter extends GameObject {
   }
 
   onEnter(object: GameObject){
+    this.lastEnteringObject = object;
     const nwscript = this.scripts[ScriptHook.EncounterOnEntered];
     if(!nwscript){ return; }
     nwscript.enteringObject = object;

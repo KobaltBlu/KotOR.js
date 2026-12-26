@@ -401,6 +401,7 @@ export class GameObject {
   lastSpellCaster: GameObject;
   lastSpellId: number = -1;
   lastSpellHarmful: boolean = false;
+  lastEnteringObject: GameObject;
   lastExitingObject: GameObject;
 
   private _conversation: DLGObject | undefined;
