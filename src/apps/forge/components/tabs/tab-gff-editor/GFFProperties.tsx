@@ -329,10 +329,9 @@ function GFFFieldProperties(props: { tab: TabGFFEditorState; field: KotOR.GFFFie
         <CExoLocStringEditor
           value={props.field.getCExoLocString()}
           onChange={(value) => {
-            props.tab.captureUndoSnapshot();
+            props.tab.captureCoalescedUndo(props.field.uuid);
             props.field.setCExoLocString(value);
             props.tab.markUnsaved();
-            props.tab.notifyTree();
           }}
         />
       );

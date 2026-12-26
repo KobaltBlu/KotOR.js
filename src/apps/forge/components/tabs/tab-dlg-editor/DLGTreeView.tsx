@@ -106,7 +106,7 @@ const DLGTreeLinkItem = memo(function DLGTreeLinkItem(props: {
           {
             id: "start",
             label: "Add as start",
-            disabled: kind !== "entry",
+            disabled: kind !== "entry" || props.dlg.isStart(props.link.targetId),
             onClick: () => kind === "entry" && props.onAddStart(props.link.targetId),
           },
           ...(node ? props.branchItems(node.id) : []),

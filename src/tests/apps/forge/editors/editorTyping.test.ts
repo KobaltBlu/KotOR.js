@@ -102,6 +102,17 @@ test("typing in a conversation field is one undo step, and structural edits are 
   expect(tab.undoHistory.undo).toHaveLength(3);
 });
 
+test("moving a link past the end of its list, or adding a start again, leaves nothing to undo", async () => {
+  const { dlg } = new editors.tabs.TabDLGEditorState() as any;
+  const tab = await openEditor(editors, "TabDLGEditorState", "talk", "dlg", dlg.getExportBuffer());
+  const [entry] = tab.dlg.entries;
+  const unsaved = tab.file.unsaved_changes;
+  tab.reorderLink(entry.id, entry.links[0].id, 1);
+  tab.addStart(entry.id);
+  expect(tab.canUndo).toBe(false);
+  expect(tab.file.unsaved_changes).toBe(unsaved);
+});
+
 describe("compiling a script", () => {
   const script = async (source: string) => {
     const { NWScriptParser } = require("@core/nwscript/compiler/NWScriptParser");

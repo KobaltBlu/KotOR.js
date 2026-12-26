@@ -5,8 +5,7 @@ import { ForgeCheckbox } from "@apps/forge/components/forge-checkbox/ForgeCheckb
 import { InfoBubble } from "@apps/forge/components/info-bubble/InfoBubble";
 import { ResRefInput } from "@apps/forge/components/resref-input/ResRefInput";
 import { ScriptResRefInput } from "@apps/forge/components/script-resref-input/ScriptResRefInput";
-import { ForgeButton, ForgeColorField, ForgeInput, ForgeSelect, ForgeTwoDAIndexField } from "@apps/forge/components/ui";
-import { isTslForgeGame } from "@apps/forge/dlg/dlgGame";
+import { ForgeButton, ForgeColorField, ForgeInput, ForgeNumberField, ForgeSelect, ForgeTwoDAIndexField } from "@apps/forge/components/ui";
 import { fitNumber } from "@apps/forge/helpers/gffForm";
 import { GFFDataType } from "@core/enums/resource/GFFDataType";
 import { formatDlgNodeLine } from "@apps/forge/dlg/dlgLocString";
@@ -74,11 +73,11 @@ function FieldRow(props: { label: string; info?: string; stacked?: boolean; chil
 function NumInput(props: { value: number; onChange: (n: number) => void; step?: number; unsigned?: boolean }) {
   const type = (props.step ?? 1) < 1 ? GFFDataType.FLOAT : props.unsigned ? GFFDataType.DWORD : GFFDataType.INT;
   return (
-    <ForgeInput
-      type="number"
-      step={props.step ?? 1}
-      value={Number.isFinite(props.value) ? props.value : 0}
-      onChange={(e) => props.onChange(fitNumber(type, Number(e.target.value)))}
+    <ForgeNumberField
+      className="forge-input"
+      step={String(props.step ?? 1)}
+      value={props.value}
+      onCommit={(n) => props.onChange(fitNumber(type, n))}
     />
   );
 }
@@ -173,8 +172,8 @@ function LinkEditor(props: {
             </option>
           ))}
         </ForgeSelect>
-        <ForgeButton type="button" size="sm" onClick={() => tab.mutate(() => { dlg.reorderLink(ownerId, link.id, -1); })}>↑</ForgeButton>
-        <ForgeButton type="button" size="sm" onClick={() => tab.mutate(() => { dlg.reorderLink(ownerId, link.id, 1); })}>↓</ForgeButton>
+        <ForgeButton type="button" size="sm" title="Move up" aria-label="Move up" disabled={!dlg.canReorderLink(ownerId, link.id, -1)} onClick={() => tab.reorderLink(ownerId, link.id, -1)}>↑</ForgeButton>
+        <ForgeButton type="button" size="sm" title="Move down" aria-label="Move down" disabled={!dlg.canReorderLink(ownerId, link.id, 1)} onClick={() => tab.reorderLink(ownerId, link.id, 1)}>↓</ForgeButton>
         <ForgeButton type="button" size="sm" onClick={() => tab.mutate(() => { dlg.removeLink(link.id); })}>Remove</ForgeButton>
         </div>
       </FieldRow>
@@ -192,23 +191,21 @@ function LinkEditor(props: {
               <option value={1}>OR</option>
             </ForgeSelect>
           </FieldRow>
+          <details className="dlg-details">
+            <summary>Link params</summary>
+            <ScriptParamsEditor
+              label="Link params"
+              params={link.params}
+              onChange={(next) => tab.mutate(() => { link.params = next; }, `${link.id}:params`)}
+            />
+            <ScriptParamsEditor
+              label="Link params 2"
+              params={link.params2}
+              onChange={(next) => tab.mutate(() => { link.params2 = next; }, `${link.id}:params2`)}
+            />
+          </details>
         </>
       ) : null}
-      <details className="dlg-details">
-        <summary>Link params</summary>
-        <ScriptParamsEditor
-          label="Link params"
-          params={link.params}
-          onChange={(next) => tab.mutate(() => { link.params = next; }, `${link.id}:params`)}
-        />
-        {showK2 ? (
-          <ScriptParamsEditor
-            label="Link params 2"
-            params={link.params2}
-            onChange={(next) => tab.mutate(() => { link.params2 = next; }, `${link.id}:params2`)}
-          />
-        ) : null}
-      </details>
     </div>
   );
 }
@@ -282,9 +279,9 @@ function RootInspector(props: { tab: TabDLGEditorState; dlg: ForgeDLG; showK2: b
           </FieldRow>
           <FieldRow label="PostProcOwner" info={DLG_HELP.postProcOwner}><NumInput value={dlg.postProcOwner} onChange={(n) => set("postProcOwner", n)} /></FieldRow>
           <ForgeCheckbox label="RecordNoVO" info={DLG_HELP.recordNoVO} value={!!dlg.recordNoVO} onChange={(v) => set("recordNoVO", v ? 1 : 0)} />
-          <ForgeCheckbox label="OldHitCheck" info={DLG_HELP.oldHitCheck} value={!!dlg.oldHitCheck} onChange={(v) => set("oldHitCheck", v ? 1 : 0)} />
         </>
       ) : null}
+      <ForgeCheckbox label="OldHitCheck" info={DLG_HELP.oldHitCheck} value={!!dlg.oldHitCheck} onChange={(v) => set("oldHitCheck", v ? 1 : 0)} />
       <div className="dlg-params__title">Stunt actors</div>
       {dlg.stuntList.map((stunt, i) => (
         <div key={i} className="dlg-stunt-card">
@@ -428,7 +425,7 @@ function NodeInspector(props: {
                   <ScriptParamsEditor label="Action params" params={node.scriptParams} onChange={(next) => patch((n) => { n.scriptParams = next; }, "scriptParams")} />
                 </details>
                 <FieldRow label="Script2" info={DLG_HELP.script2}>
-                  <ScriptResRefInput value={node.script2} onChange={(e) => patch((n) => { n.script2 = e.target.value; n.k2Present = true; }, "script2")} />
+                  <ScriptResRefInput value={node.script2} onChange={(e) => patch((n) => { n.script2 = e.target.value; }, "script2")} />
                 </FieldRow>
                 <details className="dlg-details">
                   <summary>Action params 2</summary>
@@ -571,7 +568,7 @@ export function DLGInspector(props: {
 }) {
   const tab = props.tab;
   const dlg = tab.dlg;
-  const showK2 = dlg.k2Present || isTslForgeGame();
+  const showK2 = dlg.k2Present;
   const node = tab.selectedId && tab.selectedId !== "root" ? dlg.getNode(tab.selectedId) : undefined;
   const [rootPane, setRootPane] = useState<"settings" | "starts">("settings");
 

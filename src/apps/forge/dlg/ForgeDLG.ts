@@ -135,7 +135,7 @@ export class ForgeDLG implements ForgeDLGDocument {
 
   static fromGFF(gff: GFFObject): ForgeDLG {
     const dlg = new ForgeDLG();
-    applyDocument(dlg, parseDlgGff(gff));
+    applyDocument(dlg, parseDlgGff(gff, isTslForgeGame()));
     dlg.rebuildIndex();
     return dlg;
   }
@@ -232,7 +232,8 @@ export class ForgeDLG implements ForgeDLGDocument {
   /** Point a link at another line. */
   retargetLink(linkId: string, targetId: string): boolean {
     const link = [this.startingLinks, ...this.allNodes().map((node) => node.links)].flat().find(({ id }) => id === linkId);
-    if (!link || !this.nodeIndex.has(targetId)) return false;
+    if (!link || !this.nodeIndex.has(targetId) || link.targetId === targetId) return false;
+    if (this.startingLinks.includes(link) && this.isStart(targetId)) return false;
     const before = link.targetId;
     link.targetId = targetId;
     link.isChild = this.startingLinks.includes(link) ? 0 : 1;
@@ -276,7 +277,14 @@ export class ForgeDLG implements ForgeDLGDocument {
     return node;
   }
 
+  isStart(id: string): boolean {
+    return this.startingLinks.some((link) => link.targetId === id);
+  }
+
+  /** Make a line a start. One that already is stays the start it was. */
   addStartingLink(targetId: string): ForgeDLGLink {
+    const already = this.startingLinks.find((link) => link.targetId === targetId);
+    if (already) return already;
     const link = createLink(this.allocId("l"), targetId);
     this.startingLinks.push(link);
     this.restampLinksTo([targetId]);
@@ -327,16 +335,24 @@ export class ForgeDLG implements ForgeDLGDocument {
     return false;
   }
 
+  /** The links of a line, or the starts for "start". */
+  linksOf(ownerId: string): ForgeDLGLink[] {
+    return ownerId === "start" ? this.startingLinks : this.getNode(ownerId)?.links ?? [];
+  }
+
+  canReorderLink(ownerId: string, linkId: string, direction: -1 | 1): boolean {
+    const list = this.linksOf(ownerId);
+    const index = list.findIndex((l) => l.id === linkId);
+    return index >= 0 && index + direction >= 0 && index + direction < list.length;
+  }
+
   reorderLink(ownerId: string, linkId: string, direction: -1 | 1): boolean {
-    const list = ownerId === "start" ? this.startingLinks : this.getNode(ownerId)?.links;
-    if (!list) {
+    if (!this.canReorderLink(ownerId, linkId, direction)) {
       return false;
     }
+    const list = this.linksOf(ownerId);
     const index = list.findIndex((l) => l.id === linkId);
     const next = index + direction;
-    if (index < 0 || next < 0 || next >= list.length) {
-      return false;
-    }
     const swap = list[index];
     list[index] = list[next];
     list[next] = swap;

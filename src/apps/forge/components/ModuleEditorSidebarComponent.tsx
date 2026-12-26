@@ -1784,7 +1784,7 @@ const AreaPropertiesEditor = function(props: { tab: TabModuleEditorState }){
 
       <CollapsibleSection title="Identity">
       <ScalarRow label="Name">
-        <CExoLocStringEditor value={area.name} onChange={(value) => { area.name = value; mark(); }} />
+        <CExoLocStringEditor value={area.name} onChange={(value) => { area.name = value; mark("are-name"); }} />
       </ScalarRow>
       <ScalarRow label="Tag">
         <TextField value={area.tag} onChange={(value) => { area.tag = value; mark("are-tag"); }} />
@@ -2414,10 +2414,10 @@ const ModulePropertiesEditor = function(props: { tab: TabModuleEditorState }){
 
       <CollapsibleSection title="Identity">
       <ScalarRow label="Name">
-        <CExoLocStringEditor value={module.name} onChange={(value) => { module.name = value; mark(); }} />
+        <CExoLocStringEditor value={module.name} onChange={(value) => { module.name = value; mark("mod-name"); }} />
       </ScalarRow>
       <ScalarRow label="Description">
-        <CExoLocStringEditor value={module.description} onChange={(value) => { module.description = value; mark(); }} />
+        <CExoLocStringEditor value={module.description} onChange={(value) => { module.description = value; mark("mod-description"); }} />
       </ScalarRow>
       <ScalarRow label="Tag">
         <TextField value={module.tag} onChange={(value) => { module.tag = value; mark("mod-tag"); }} />

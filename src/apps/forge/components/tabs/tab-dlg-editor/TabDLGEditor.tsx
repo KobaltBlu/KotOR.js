@@ -197,13 +197,8 @@ export const TabDLGEditor = function (props: BaseTabProps) {
       return;
     }
     const { ownerId } = addPicker;
-    tab.mutate((d) => {
-      if (ownerId === "start") {
-        d.addStartingLink(targetId);
-      } else {
-        d.addLink(ownerId, targetId);
-      }
-    });
+    if (ownerId === "start") tab.addStart(targetId);
+    else tab.mutate((d) => { d.addLink(ownerId, targetId); });
     setAddPicker(null);
     bump();
   };
@@ -214,7 +209,7 @@ export const TabDLGEditor = function (props: BaseTabProps) {
   };
 
   const reorderLink = (ownerId: string, linkId: string, direction: -1 | 1) => {
-    tab.mutate((d) => { d.reorderLink(ownerId, linkId, direction); });
+    tab.reorderLink(ownerId, linkId, direction);
     bump();
   };
 
@@ -430,11 +425,7 @@ export const TabDLGEditor = function (props: BaseTabProps) {
         e.preventDefault();
         showContextMenu(e.clientX, e.clientY, [
           { id: "select", label: "Select", onClick: () => select(node.id) },
-          { id: "start", label: "Add as start", disabled: node.kind !== "entry", onClick: () => {
-            if (node.kind === "entry") {
-              tab.mutate((d) => { d.addStartingLink(node.id); });
-            }
-          } },
+          { id: "start", label: "Add as start", disabled: node.kind !== "entry" || dlg.isStart(node.id), onClick: () => tab.addStart(node.id) },
           ...branchItems(node.id),
           { id: "del", label: "Delete", onClick: () => deleteNode(node.id) },
         ]);
@@ -485,7 +476,7 @@ export const TabDLGEditor = function (props: BaseTabProps) {
           onUnlink={unlink}
           onDeleteNode={deleteNode}
           branchItems={branchItems}
-          onAddStart={(nodeId) => tab.mutate((d) => { d.addStartingLink(nodeId); })}
+          onAddStart={(nodeId) => tab.addStart(nodeId)}
           onExpandStarts={() => {
             setExpanded((prev) => {
               const next = new Set(prev);

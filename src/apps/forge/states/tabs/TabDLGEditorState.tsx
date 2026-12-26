@@ -15,6 +15,9 @@ import { forgeDlgSettings } from "@apps/forge/settings/forgeEditorsSettings";
  * @license {@link https://www.gnu.org/licenses/gpl-3.0.txt|GPLv3}
  */
 
+/** A pause this long in typing, in milliseconds, starts a new undo step. */
+const TYPING_PAUSE = 1500;
+
 /** The copied lines, for all conversation tabs, and the tab they are from. */
 let clipboard: { branch: ForgeDLGBranch; from: TabDLGEditorState } | undefined;
 
@@ -105,7 +108,7 @@ export class TabDLGEditorState extends TabState {
 
   /** Edits with the same `coalesceKey` in quick succession (typing in a field) are one undo step. */
   mutate(fn: (dlg: ForgeDLG) => void, coalesceKey?: string): void {
-    if (coalesceKey) this.captureCoalescedUndo(coalesceKey);
+    if (coalesceKey) this.captureCoalescedUndo(coalesceKey, TYPING_PAUSE);
     else this.captureUndoSnapshot();
     fn(this.dlg);
     this.dlg.rebuildIndex();
@@ -115,6 +118,17 @@ export class TabDLGEditorState extends TabState {
     }
     this.processEventListener("onEditorFileChange", [this]);
     this.editorFileUpdated();
+  }
+
+  /** Move a link among its line's, or a start among the starts. At the end of the list there is nothing to do, or to undo. */
+  reorderLink(ownerId: string, linkId: string, direction: -1 | 1): void {
+    if (!this.dlg.canReorderLink(ownerId, linkId, direction)) return;
+    this.mutate((dlg) => { dlg.reorderLink(ownerId, linkId, direction); });
+  }
+
+  addStart(id: string): void {
+    if (this.dlg.isStart(id)) return;
+    this.mutate((dlg) => { dlg.addStartingLink(id); });
   }
 
   /** How many lines are copied, counting those under the copied one. */

@@ -1,7 +1,16 @@
-import React, { useState, useEffect } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import * as KotOR from "@apps/forge/KotOR";
 import { TLKSearchModal } from "@apps/forge/components/tlk-search-modal";
-import { forgeTlkLookup, resolveDlgLineText } from "@apps/forge/dlg/dlgLocString";
+import { forgeTlkLookup } from "@apps/forge/dlg/dlgLocString";
+import {
+  mainStringIndex,
+  ownStrings,
+  withMainText,
+  withString,
+  withStringAdded,
+  withStringRemoved,
+  withTalkString,
+} from "@apps/forge/helpers/locStringEdits";
 import {
   FORGE_LOC_GENDERS,
   FORGE_LOC_LANGUAGES,
@@ -15,9 +24,10 @@ export interface CExoLocStringEditorProps {
   /** Names the text for screen readers, where no visible label is tied to it. */
   ariaLabel?: string;
   value: KotOR.CExoLocString;
+  /** Called with each change as it is made, typing included. */
   onChange: (value: KotOR.CExoLocString) => void;
   label?: string;
-  /** Optional already-resolved preview (e.g. DLG text cache). */
+  /** What the talk table says, where the caller already looked it up (e.g. the dialog text cache). */
   preview?: string;
 }
 
@@ -32,141 +42,86 @@ export const CExoLocStringEditor: React.FC<CExoLocStringEditorProps> = ({
   preview,
 }) => {
   const [expanded, setExpanded] = useState(() => forgeBlueprintsSettings.get().autoExpandLocString);
-  const [resref, setResref] = useState(value.RESREF);
-  const [substrings, setSubstrings] = useState(value.getStrings());
   const [showTLKModal, setShowTLKModal] = useState(false);
-  
-  // Store original values when editor is opened
-  const [originalResref, setOriginalResref] = useState(value.RESREF);
-  const [originalSubstrings, setOriginalSubstrings] = useState(value.getStrings());
+  const textRef = useRef<HTMLTextAreaElement>(null);
+  const [focusText, setFocusText] = useState(false);
+
+  // What is shown until the owner hands the edited text back, which some do only on their next render.
+  const [edit, setEdit] = useState({ of: value, now: value });
+  // Forgotten once it is back, so an undo to the text before it shows that text.
+  if (edit.of !== value) setEdit({ of: value, now: value });
+  const loc = edit.of === value ? edit.now : value;
+  const commit = (next: KotOR.CExoLocString) => {
+    setEdit({ of: value, now: next });
+    onChange(next);
+  };
+
+  const { language, gender } = getLocalizationSettings();
+  const stringId = locStringId(language, gender);
+  const resref = loc.RESREF;
+  const substrings = ownStrings(loc);
+  const mainIndex = mainStringIndex(loc, stringId);
+  // The next language to add text for: the user's, or the first that has none.
+  const unusedId = [language, ...LANGUAGES.map((lang) => lang.id)]
+    .map((lang) => locStringId(lang, gender))
+    .find((id) => !substrings.some((sub) => sub.GetStringID() === id)) ?? stringId;
+  // With no text of its own, it says what the talk table does.
+  const fromTalkTable = resref > -1 && mainIndex < 0;
+  const talkText = resref > -1 ? forgeTlkLookup(resref) : undefined;
 
   useEffect(() => {
-    setResref(value.RESREF);
-    setSubstrings(value.getStrings());
-    if (!expanded) {
-      // Update originals when not editing
-      setOriginalResref(value.RESREF);
-      setOriginalSubstrings(value.getStrings());
-    }
-  }, [value, expanded]);
+    if (!focusText) return;
+    setFocusText(false);
+    textRef.current?.focus();
+  }, [focusText]);
 
-  const handleResrefChange = (newResref: number) => {
-    setResref(newResref);
-    
-    // If RESREF > -1, clear all substrings (mutual exclusion)
-    if (newResref > -1) {
-      setSubstrings([]);
-    }
+  const writeOwn = () => {
+    commit(talkText ? withMainText(loc, stringId, talkText) : withTalkString(loc, -1));
+    setFocusText(true);
   };
-
-  const handleTLKModalSelect = (index: number) => {
-    handleResrefChange(index);
-  };
-
-  const handleSubstringChange = (index: number, field: 'language' | 'gender' | 'str', newValue: any) => {
-    const updatedSubstrings = [...substrings];
-    // A copy, so Cancel still has the text as it was.
-    const substring = new KotOR.CExoLocSubString(substrings[index].GetStringID(), substrings[index].getString());
-    updatedSubstrings[index] = substring;
-    
-    if (field === 'language') {
-      substring.setLanguage(Number(newValue));
-    } else if (field === 'gender') {
-      substring.setGender(Number(newValue));
-    } else if (field === 'str') {
-      substring.setString(newValue);
-    }
-    
-    setSubstrings(updatedSubstrings);
-  };
-
-  const handleAddSubstring = () => {
-    const loc = getLocalizationSettings();
-    const newSubstring = new KotOR.CExoLocSubString(locStringId(loc.language, loc.gender), '');
-    const updatedSubstrings = [...substrings, newSubstring];
-    setSubstrings(updatedSubstrings);
-    
-    // When adding a substring, RESREF must be -1 (mutual exclusion)
-    setResref(-1);
-  };
-
-  const handleRemoveSubstring = (index: number) => {
-    const updatedSubstrings = substrings.filter((_, idx) => idx !== index);
-    setSubstrings(updatedSubstrings);
-  };
-
-  const handleSave = () => {
-    const newLocString = new KotOR.CExoLocString(resref);
-    substrings.forEach((sub, idx) => {
-      newLocString.addSubString(sub, idx);
-    });
-    onChange(newLocString);
-    setExpanded(false);
-  };
-
-  const handleCancel = () => {
-    // Revert to original values
-    setResref(originalResref);
-    setSubstrings([...originalSubstrings]);
-    setExpanded(false);
-  };
-
-  const resolved = preview ?? resolveDlgLineText(value);
-  const hasOverride = !!(value.getString(0)?.str);
-  const displayValue = resolved
-    ? (value.RESREF > -1 && !hasOverride ? `[${value.RESREF}] ${resolved}` : resolved)
-    : "";
-  const tlkText = resref > -1 ? forgeTlkLookup(resref) : undefined;
 
   return (
     <div className="cexoloc-editor">
       {label && <label className="cexoloc-label">{label}</label>}
       
       <div className="cexoloc-container">
-        {/* Main input showing current value */}
         <div className="cexoloc-main-input-row">
-          <input 
-            type="text" 
-            value={displayValue} 
-            readOnly 
-            className="cexoloc-display-input"
+          <textarea
+            ref={textRef}
+            rows={1}
+            maxLength={1024}
+            value={fromTalkTable ? talkText || preview || `{StrRef ${resref}}` : substrings[mainIndex]?.str ?? ""}
+            readOnly={fromTalkTable}
+            onChange={(e) => commit(withMainText(loc, stringId, e.target.value))}
+            className={`cexoloc-display-input${fromTalkTable ? " is-talk" : ""}`}
             aria-label={ariaLabel}
             placeholder="(empty)"
           />
-          {!expanded ? (
-            <button 
-              type="button"
-              onClick={() => setExpanded(true)}
-              className="cexoloc-toggle-button"
-            >
-              Edit
-            </button>
-          ) : (
-            <div className="cexoloc-button-group">
-              <button 
-                type="button"
-                onClick={handleSave}
-                className="cexoloc-save-button"
-              >
-                Save
-              </button>
-              <button 
-                type="button"
-                onClick={handleCancel}
-                className="cexoloc-cancel-button"
-              >
-                Cancel
-              </button>
-            </div>
-          )}
+          <button
+            type="button"
+            onClick={() => setExpanded(!expanded)}
+            className="cexoloc-toggle-button"
+            aria-expanded={expanded}
+            title="Other languages, and strings from the talk table"
+          >
+            {expanded ? "Less" : "More"}
+          </button>
         </div>
+        {fromTalkTable ? (
+          <div className="cexoloc-talk-row">
+            <span>Talk table string {resref}</span>
+            <button type="button" className="cexoloc-link-button" onClick={writeOwn} title="Give this its own text, starting from the talk table's">
+              Edit as own text
+            </button>
+          </div>
+        ) : null}
 
         {/* Expanded editor */}
         {expanded && (
           <div className="cexoloc-expanded">
             <div className="cexoloc-resref-section">
               <label className="cexoloc-resref-label">
-                TLK RESREF:
+                Talk table string:
               </label>
               
               <div className="cexoloc-resref-display">
@@ -174,22 +129,24 @@ export const CExoLocStringEditor: React.FC<CExoLocStringEditorProps> = ({
                   <div className="cexoloc-tlk-current">
                     <div className="cexoloc-tlk-info">
                       <span className="cexoloc-tlk-index">[{resref}]</span>
-                      <span className="cexoloc-tlk-text">{tlkText || `{StrRef ${resref}}`}</span>
+                      <span className="cexoloc-tlk-text">{talkText || `{StrRef ${resref}}`}</span>
                     </div>
                     <div className="cexoloc-tlk-actions">
                       <button 
                         type="button"
                         onClick={() => setShowTLKModal(true)}
                         className="cexoloc-inline-button cexoloc-search-icon-button"
-                        title="Search TLK strings"
+                        title="Search the talk table"
+                        aria-label="Search the talk table"
                       >
                         <i className="fa-solid fa-search"></i>
                       </button>
                       <button 
                         type="button"
-                        onClick={() => handleResrefChange(-1)}
+                        onClick={() => commit(withTalkString(loc, -1))}
                         className="cexoloc-inline-button cexoloc-clear-icon-button"
-                        title="Clear TLK reference and use custom strings"
+                        title="Stop using the talk table string"
+                        aria-label="Stop using the talk table string"
                       >
                         <i className="fa-solid fa-times"></i>
                       </button>
@@ -198,15 +155,15 @@ export const CExoLocStringEditor: React.FC<CExoLocStringEditorProps> = ({
                 ) : (
                   <div className="cexoloc-tlk-custom">
                     <div className="cexoloc-tlk-info">
-                      <span className="cexoloc-tlk-index">[-1]</span>
-                      <span className="cexoloc-tlk-text">Using custom strings</span>
+                      <span className="cexoloc-tlk-text">Not used</span>
                     </div>
                     <div className="cexoloc-tlk-actions">
                       <button 
                         type="button"
                         onClick={() => setShowTLKModal(true)}
                         className="cexoloc-inline-button cexoloc-search-icon-button"
-                        title="Search TLK strings"
+                        title="Search the talk table"
+                        aria-label="Search the talk table"
                       >
                         <i className="fa-solid fa-search"></i>
                       </button>
@@ -217,32 +174,32 @@ export const CExoLocStringEditor: React.FC<CExoLocStringEditorProps> = ({
               
               <small className="cexoloc-resref-hint">
                 {resref > -1 
-                  ? 'Using TLK reference (substrings disabled). Click search to find a different string or × to use custom strings.' 
-                  : 'Using custom strings. Add substrings below for different languages, or click search to use a TLK reference.'}
+                  ? 'The text comes from the talk table. Search for a different string, or clear it to write your own.' 
+                  : 'The text is its own. Add other languages below, or search the talk table for a string to use instead.'}
               </small>
             </div>
 
             <div className="cexoloc-substrings-section">
               <div className="cexoloc-substrings-header">
                 <label className="cexoloc-substrings-label">
-                  SubStrings ({substrings.length}):
+                  Own text ({substrings.length}):
                 </label>
                 <button 
                   type="button"
-                  onClick={handleAddSubstring}
+                  onClick={() => commit(withStringAdded(loc, unusedId))}
                   className="cexoloc-add-button"
                   disabled={resref > -1}
-                  title={resref > -1 ? "Cannot add substrings when using TLK reference" : "Add a new substring"}
+                  title={resref > -1 ? "Not while a talk table string is used" : "Add text for another language"}
                 >
-                  + Add SubString
+                  + Add language
                 </button>
               </div>
 
               {substrings.length === 0 && (
                 <div className="cexoloc-empty-state">
                   {resref > -1 
-                    ? 'Substrings disabled when using TLK reference. Set RESREF to -1 to add custom strings.'
-                    : 'No substrings. Add one to provide custom text.'}
+                    ? 'The talk table string is used. Clear it to write your own text.'
+                    : 'No text yet.'}
                 </div>
               )}
 
@@ -257,8 +214,9 @@ export const CExoLocStringEditor: React.FC<CExoLocStringEditorProps> = ({
                         Language:
                       </label>
                       <select 
+                        aria-label="Language"
                         value={substring.language}
-                        onChange={(e) => handleSubstringChange(index, 'language', e.target.value)}
+                        onChange={(e) => commit(withString(loc, index, { language: Number(e.target.value) }))}
                         className="cexoloc-substring-select"
                       >
                         {LANGUAGES.map(lang => (
@@ -271,8 +229,9 @@ export const CExoLocStringEditor: React.FC<CExoLocStringEditorProps> = ({
                         Gender:
                       </label>
                       <select 
+                        aria-label="Gender"
                         value={substring.gender}
-                        onChange={(e) => handleSubstringChange(index, 'gender', e.target.value)}
+                        onChange={(e) => commit(withString(loc, index, { gender: Number(e.target.value) }))}
                         className="cexoloc-substring-select"
                       >
                         {GENDERS.map(gender => (
@@ -283,9 +242,10 @@ export const CExoLocStringEditor: React.FC<CExoLocStringEditorProps> = ({
                     <div className="cexoloc-substring-remove-wrapper">
                       <button 
                         type="button"
-                        onClick={() => handleRemoveSubstring(index)}
+                        onClick={() => commit(withStringRemoved(loc, index))}
                         className="cexoloc-remove-button"
-                        title="Remove SubString"
+                        title="Remove this language"
+                        aria-label="Remove this language"
                       >
                         ×
                       </button>
@@ -296,8 +256,9 @@ export const CExoLocStringEditor: React.FC<CExoLocStringEditorProps> = ({
                       Text (max 1024 chars):
                     </label>
                     <textarea 
+                      aria-label="Text"
                       value={substring.str}
-                      onChange={(e) => handleSubstringChange(index, 'str', e.target.value)}
+                      onChange={(e) => commit(withString(loc, index, { str: e.target.value }))}
                       maxLength={1024}
                       rows={2}
                       className="cexoloc-substring-textarea"
@@ -317,7 +278,7 @@ export const CExoLocStringEditor: React.FC<CExoLocStringEditorProps> = ({
       <TLKSearchModal 
         isOpen={showTLKModal}
         onClose={() => setShowTLKModal(false)}
-        onSelect={handleTLKModalSelect}
+        onSelect={(index) => commit(withTalkString(loc, index))}
         currentResref={resref}
       />
     </div>

@@ -41,7 +41,8 @@ const K2_NODE_LABELS = [
 
 const K2_LINK_LABELS = ["Active2", "Logic", "Not2", "Param1b"];
 
-const K2_ROOT_LABELS = ["AlienRaceOwner", "RecordNoVO", "OldHitCheck", "PostProcOwner"];
+/** OldHitCheck isn't one: most of the first game's conversations have it too. */
+const K2_ROOT_LABELS = ["AlienRaceOwner", "RecordNoVO", "PostProcOwner"];
 
 function readString(struct: GFFStruct, label: string, fallback = ""): string {
   if (!struct.hasField(label)) {
@@ -229,7 +230,8 @@ function readNode(
   return node;
 }
 
-export function parseDlgGff(gff: GFFObject): ForgeDLGDocument {
+/** `forTsl`: the file is edited for the second game, even if it has none of its fields yet. */
+export function parseDlgGff(gff: GFFObject, forTsl = false): ForgeDLGDocument {
   const doc = createEmptyDocument();
   const root = gff.RootNode;
   if (!root) {
@@ -253,7 +255,7 @@ export function parseDlgGff(gff: GFFObject): ForgeDLGDocument {
   doc.recordNoVO = readNumber(root, "RecordNoVO", 0);
   doc.oldHitCheck = readNumber(root, "OldHitCheck", 0);
   doc.postProcOwner = readNumber(root, "PostProcOwner", 0);
-  doc.k2Present = hasAnyLabel(root, K2_ROOT_LABELS);
+  doc.k2Present = forTsl || hasAnyLabel(root, K2_ROOT_LABELS);
 
   if (root.hasField("StuntList")) {
     const stunts = root.getFieldByLabel("StuntList").getChildStructs();
@@ -379,7 +381,8 @@ function addCExo(struct: GFFStruct, label: string, value: string): void {
   struct.addField(new GFFField(GFFDataType.CEXOSTRING, label, value || ""));
 }
 
-function writeLinkParams(struct: GFFStruct, link: ForgeDLGLink, k2: boolean): void {
+/** Conditions take parameters in the second game only. */
+function writeLinkParams(struct: GFFStruct, link: ForgeDLGLink): void {
   addByte(struct, "Not", link.params.not);
   addInt(struct, "Param1", link.params.param1);
   addInt(struct, "Param2", link.params.param2);
@@ -387,15 +390,13 @@ function writeLinkParams(struct: GFFStruct, link: ForgeDLGLink, k2: boolean): vo
   addInt(struct, "Param4", link.params.param4);
   addInt(struct, "Param5", link.params.param5);
   addCExo(struct, "ParamStrA", link.params.string);
-  if (k2) {
-    addByte(struct, "Not2", link.params2.not);
-    addInt(struct, "Param1b", link.params2.param1);
-    addInt(struct, "Param2b", link.params2.param2);
-    addInt(struct, "Param3b", link.params2.param3);
-    addInt(struct, "Param4b", link.params2.param4);
-    addInt(struct, "Param5b", link.params2.param5);
-    addCExo(struct, "ParamStrB", link.params2.string);
-  }
+  addByte(struct, "Not2", link.params2.not);
+  addInt(struct, "Param1b", link.params2.param1);
+  addInt(struct, "Param2b", link.params2.param2);
+  addInt(struct, "Param3b", link.params2.param3);
+  addInt(struct, "Param4b", link.params2.param4);
+  addInt(struct, "Param5b", link.params2.param5);
+  addCExo(struct, "ParamStrB", link.params2.string);
 }
 
 function writeLink(
@@ -412,8 +413,8 @@ function writeLink(
   if (k2) {
     addResRef(struct, "Active2", link.active2);
     addByte(struct, "Logic", link.logic);
+    writeLinkParams(struct, link);
   }
-  writeLinkParams(struct, link, k2);
   if (!starts) {
     addByte(struct, "IsChild", link.isChild);
   }
@@ -527,9 +528,9 @@ function writeConversationFields(root: GFFStruct, doc: ForgeDLGDocument): void {
   if (k2) {
     addInt(root, "AlienRaceOwner", doc.alienRaceOwner);
     addByte(root, "RecordNoVO", doc.recordNoVO);
-    addByte(root, "OldHitCheck", doc.oldHitCheck);
     addInt(root, "PostProcOwner", doc.postProcOwner);
   }
+  addByte(root, "OldHitCheck", doc.oldHitCheck);
 
   const stuntList = new GFFField(GFFDataType.LIST, "StuntList");
   for (let i = 0; i < doc.stuntList.length; i++) {
