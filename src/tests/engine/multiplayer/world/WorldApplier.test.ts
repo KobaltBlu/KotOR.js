@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
+import { GFFObject } from '@core/resource/GFFObject';
 import { EngineMode } from '@engine/enums/engine/EngineMode';
 import { FIRST_HERO_NUMBER } from '@engine/multiplayer/hero/storyParty';
 import { emptyObjectState, ReplicaFlag, ReplicaKind } from '@engine/multiplayer/world/ObjectState';
@@ -96,5 +97,27 @@ describe('WorldApplier', () => {
     GameState.Mode = EngineMode.GUI;
     guest.leaveScene();
     expect(hero.position).toMatchObject({ x: 8, y: 9 });
+  });
+
+  it('turns a new placeable the way the host has it', () => {
+    const CHEST = 3;
+    const made: any[] = [];
+    class FakePlaceable {
+      rotation = { z: 0, set(_x: number, _y: number, z: number){ this.z = z; } };
+      load(){}
+      getBearing(){ return 2; }
+      loadModel(){ return new Promise(() => {}); }
+    }
+    const state = GameState as any;
+    state.Module = { Area: { Placeable: FakePlaceable } };
+    state.module = { area: { attachObject: (object: any) => made.push(object) } };
+    state.group = {};
+    const all = new Map([
+      [PLAYER, emptyObjectState(ReplicaKind.Creature)], [HERO, emptyObjectState(ReplicaKind.Creature)], [CHEST, emptyObjectState(ReplicaKind.Placeable)],
+    ]);
+    const template = new GFFObject().getExportBuffer();
+    for(const batch of host.update({ states: all, template: () => template }, now, { x: 0, y: 0 })) guest.receive(now, batch);
+    state.module = undefined;
+    expect(made.map((object) => object.rotation.z)).toEqual([2]);
   });
 });

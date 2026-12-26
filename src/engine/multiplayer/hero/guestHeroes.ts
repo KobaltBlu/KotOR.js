@@ -16,7 +16,7 @@ import {
 } from "@engine/multiplayer/guest-saves/multiplayerFile";
 import { COMPANION_GEAR_FIELD, companionGearPlaces, forgetCompanionGear, readPlaces } from "@engine/multiplayer/hero/companionGear";
 import { describeHero } from "@engine/multiplayer/hero/describeHero";
-import { forgetLockers, LOCKERS_FIELD, setLockers } from "@engine/multiplayer/hero/ownLocker";
+import { LOCKERS_FIELD } from "@engine/multiplayer/hero/ownLocker";
 import type { OwnLocker } from "@engine/multiplayer/hero/ownLocker";
 import { GameState } from "@engine/runtime/GameState";
 import { Vector3 } from "@math";
@@ -57,7 +57,6 @@ export function forgetGuestHeroes(): void {
   heroes.length = 0;
   campaign = '';
   forgetCompanionGear();
-  forgetLockers();
 }
 
 export function campaignId(): string {
@@ -174,7 +173,6 @@ export function enterHero(hero: GuestHero): void {
   creature.isPM = true;
   creature.npcId = hero.number;
   creature.load();
-  setLockers(creature, hero.lockers);
   creature.partyFollowInfo ??= createDefaultPartyFollowInfo();
   if(creature.getHP() < 1) creature.setHP(1);
   PartyManager.party.push(creature);

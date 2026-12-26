@@ -154,6 +154,7 @@ export class WorldApplier {
       kind === ReplicaKind.Creature ? new Creature(gff) : kind === ReplicaKind.Door ? new Door(gff) : new Placeable(gff);
     object.id = id;
     object.load();
+    if(object instanceof Placeable) object.rotation.set(0, 0, object.getBearing());
     area.attachObject(object);
     const group = kind === ReplicaKind.Creature ? GameState.group.creatures
       : kind === ReplicaKind.Door ? GameState.group.doors : GameState.group.placeables;

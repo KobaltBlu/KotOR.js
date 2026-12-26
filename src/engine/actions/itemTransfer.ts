@@ -5,7 +5,6 @@ import { GameState } from "@engine/runtime/GameState";
 import { StatusUpdate } from "@engine/rules/StatusSummary";
 import type { Item } from "@engine/module/Item";
 import { carrierOf, withBagOf } from "@engine/multiplayer/bags/guestBags";
-import { stow } from "@engine/multiplayer/hero/ownLocker";
 import { isGuestHero } from "@engine/multiplayer/hero/storyParty";
 import type { GameObject } from "@engine/module/game-object/GameObject";
 
@@ -374,9 +373,5 @@ export function giveItemNow(item: Item, target: GameObject): boolean {
     return true;
   }
   const moved = holder ? (asGuestHero(holder, () => releaseItemFromOwner(holder, item, -1)) ?? item) : item;
-  if (stow(holder, moved, target)) {
-    notifyModuleItemAcquired(moved, holder);
-    return true;
-  }
   return asGuestHero(target, () => acquireItem(target, moved, { from: holder }));
 }
