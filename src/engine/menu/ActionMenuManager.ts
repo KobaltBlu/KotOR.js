@@ -1,3 +1,4 @@
+import { checkForfeitOnForcePower } from "@engine/combat/battleCircle";
 import { GameState } from "@engine/runtime/GameState";
 import { ActionMenuPanel } from "@engine/menu/ActionMenuPanel";
 import { ActionMenuItem, ActionMenuDisabledReason, ACTION_MENU_DISABLED_REASON_STRREF } from "@engine/menu/ActionMenuItem";
@@ -1217,7 +1218,9 @@ export class ActionMenuManager {
       const castTarget = (defaultTarget === pc || menuItem.target === pc)
         ? pc
         : (target || pc);
+      const payable = pc.canAffordSpell(menuItem.talent);
       menuItem.talent.useTalentOnObject(castTarget, pc, { isUserAction: true });
+      if(payable) checkForfeitOnForcePower(pc);
       return;
     }
 

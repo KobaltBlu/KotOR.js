@@ -97,8 +97,14 @@ export type UseLimitationProp = {
   propertyName: number;
   subType: number;
   useable: boolean;
+  /** Number the property's cost table row holds (the score an ability limit asks for). */
+  costValueAmount?: number;
 };
 
+const IPRP_USE_LIMIT_SUBRACE = 0x3d;
+const IPRP_USE_LIMIT_GENDER = 0x3c;
+const IPRP_USE_LIMIT_CHARACTER = 0x3e;
+const IPRP_USE_LIMIT_ABILITY = 0x45;
 const IPRP_USE_LIMIT_ALIGN = 0x2b; // ModuleItemProperty.UseLimitationAlignmentGroup
 const IPRP_USE_LIMIT_CLASS = 0x2c;
 const IPRP_USE_LIMIT_RACIAL = 0x2d;
@@ -156,6 +162,84 @@ export function checkItemAlignmentRestrictions(
 }
 
 /**
+ * TSL alignment limits: any one that matches is enough, and they read the
+ * alignment value itself. 0 = anyone, 1 = neutral, 2 = light, 3 = dark,
+ * 4 = fully dark, 5 = fully light.
+ */
+export function checkItemAlignmentRestrictionsTSL(
+  props: UseLimitationProp[],
+  goodEvil: number,
+  hasProficiencyAll: boolean
+): boolean {
+  if(!hasUseableProp(props, IPRP_USE_LIMIT_ALIGN)) return true;
+  if(hasProficiencyAll) return true;
+  return props.some((p) => {
+    if(!p.useable || p.propertyName !== IPRP_USE_LIMIT_ALIGN) return false;
+    switch(p.subType){
+      case 0: return true;
+      case 1: return goodEvil > 40 && goodEvil < 60;
+      case 2: return goodEvil >= 60;
+      case 3: return goodEvil <= 40;
+      case 4: return goodEvil === 0;
+      case 5: return goodEvil === 100;
+      default: return false;
+    }
+  });
+}
+
+/**
+ * TSL gender limits: every one has to match. A limit to men or women also
+ * accepts creatures of the "both" gender (2).
+ */
+export function checkItemGenderRestrictions(props: UseLimitationProp[], gender: number): boolean {
+  return props.every((p) => {
+    if(!p.useable || p.propertyName !== IPRP_USE_LIMIT_GENDER) return true;
+    return p.subType === gender || ((p.subType === 0 || p.subType === 1) && gender === 2);
+  });
+}
+
+/**
+ * TSL limits to named characters: any one that matches is enough. Row 0 is the
+ * player's own character, the other rows of iprp_pc.2da name a creature tag.
+ */
+export function checkItemCharacterRestrictions(
+  props: UseLimitationProp[],
+  isPlayerCharacter: boolean,
+  tag: string,
+  expectedTag: (row: number) => string
+): boolean {
+  if(!hasUseableProp(props, IPRP_USE_LIMIT_CHARACTER)) return true;
+  return props.some((p) => {
+    if(!p.useable || p.propertyName !== IPRP_USE_LIMIT_CHARACTER) return false;
+    if(p.subType === 0) return isPlayerCharacter;
+    return expectedTag(p.subType).toLowerCase() === tag.toLowerCase();
+  });
+}
+
+/**
+ * TSL minimum ability scores, against the score without bonuses. Every one has
+ * to be met. A limit on Intelligence reads Constitution, as in the game.
+ */
+export function checkItemAbilityRestrictions(
+  props: UseLimitationProp[],
+  scores: { str: number, dex: number, con: number, wis: number, cha: number }
+): boolean {
+  const byRow = [scores.str, scores.dex, scores.con, scores.con, scores.wis, scores.cha];
+  return props.every((p) => {
+    if(!p.useable || p.propertyName !== IPRP_USE_LIMIT_ABILITY) return true;
+    const score = byRow[p.subType];
+    return score === undefined || score >= (p.costValueAmount ?? 0);
+  });
+}
+
+/** Robes and light suits Bao-Dur's arm doesn't fit in (TSL). */
+const BAO_DUR_REFUSED_BASE_ITEMS = new Set([0x23, 0x24, 0x25, 0x61, 0x62, 0x63, 0x64, 0x66]);
+
+export function passesBaoDurRestriction(tag: string, baseItemId: number): boolean {
+  return tag.toLowerCase() !== 'baodur' || !BAO_DUR_REFUSED_BASE_ITEMS.has(baseItemId);
+}
+
+/**
  * CheckItemClassRestrictions.
  * OR across UseLimitationClass props — any matching class passes.
  */
@@ -202,13 +286,22 @@ export function checkItemFeatRestrictions(
  */
 export function checkItemUseLimitationRacial(
   props: UseLimitationProp[],
-  race: number
+  race: number,
+  subraceIndex: number = 0,
+  checkSubrace: boolean = false
 ): boolean {
-  if(!hasUseableProp(props, IPRP_USE_LIMIT_RACIAL)) return true;
+  // TSL: a limit to a subrace counts beside the race ones, and never for droids
+  const limited = hasUseableProp(props, IPRP_USE_LIMIT_RACIAL) ||
+    (checkSubrace && hasUseableProp(props, IPRP_USE_LIMIT_SUBRACE));
+  if(!limited) return true;
   for(let i = 0; i < props.length; i++){
     const p = props[i];
-    if(!p.useable || p.propertyName !== IPRP_USE_LIMIT_RACIAL) continue;
-    if((p.subType & 0xff) === (race & 0xff)) return true;
+    if(!p.useable) continue;
+    if(p.propertyName === IPRP_USE_LIMIT_RACIAL && (p.subType & 0xff) === (race & 0xff)) return true;
+    if(
+      checkSubrace && p.propertyName === IPRP_USE_LIMIT_SUBRACE &&
+      race !== RACE_DROID && p.subType === subraceIndex
+    ) return true;
   }
   return false;
 }
@@ -238,7 +331,8 @@ export function checkItemRaceRestrictionsPure(
   subraceIndex: number,
   droidOrHuman: number,
   denySubrace: number,
-  props: UseLimitationProp[]
+  props: UseLimitationProp[],
+  checkSubrace: boolean = false
 ): boolean {
   const skipDoh = hasCastSpellSkipDroidOrHuman(props);
   if(!skipDoh && !passesDroidOrHumanRestriction(race, droidOrHuman)){
@@ -247,5 +341,5 @@ export function checkItemRaceRestrictionsPure(
   if(!passesDenySubraceMask(subraceIndex, denySubrace)){
     return false;
   }
-  return checkItemUseLimitationRacial(props, race);
+  return checkItemUseLimitationRacial(props, race, subraceIndex, checkSubrace);
 }

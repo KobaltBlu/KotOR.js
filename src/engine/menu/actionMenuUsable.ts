@@ -1,6 +1,7 @@
 import { ModuleItemProperty } from "@core/enums";
 import { BaseItemType } from "@core/enums/combat/BaseItemType";
 import { CombatFeatType } from "@core/enums/combat/CombatFeatType";
+import { GameEngineType } from "@core/enums/engine/GameEngineType";
 import { SkillType } from "@core/enums/nwscript/SkillType";
 import { GameState } from "@engine/runtime/GameState";
 import type { Creature } from "@engine/module/creature/Creature";
@@ -10,12 +11,17 @@ import {
   ItemTypeCategory,
   RACE_DROID,
   RACE_HUMAN,
+  checkItemAbilityRestrictions,
   checkItemAlignmentRestrictions,
+  checkItemAlignmentRestrictionsTSL,
+  checkItemCharacterRestrictions,
   checkItemClassRestrictions,
   checkItemFeatRestrictions,
+  checkItemGenderRestrictions,
   checkProficienciesPure,
   checkItemRaceRestrictionsPure,
   getSimpleAlignmentGoodEvil,
+  passesBaoDurRestriction,
   isMedicalItemType,
   isOtherCastSpellItemType,
   isSelfMedicalItemType,
@@ -93,6 +99,7 @@ function collectUseLimitationProps(item: Item): UseLimitationProp[] {
       propertyName: prop.propertyName | 0,
       subType: prop.subType | 0,
       useable: prop.isUseable(),
+      costValueAmount: parseInt(prop.getCostTableRow?.()?.value) || 0,
     });
   }
   return out;
@@ -107,17 +114,44 @@ export function passesItemRaceRestriction(creature: Creature, item: Item): boole
     creature.getSubraceIndex?.() ?? creature.subraceIndex ?? 0,
     item.baseItem?.droidOrHuman | 0,
     item.baseItem?.denySubrace | 0,
-    collectUseLimitationProps(item)
+    collectUseLimitationProps(item),
+    GameState.GameKey === GameEngineType.TSL
   );
+}
+
+/** Talk table lines that say why an item was refused. */
+const REFUSED_ALIGNMENT = 1512;
+const REFUSED_CLASS = 1513;
+const REFUSED_RACE = 1514;
+const REFUSED_GENDER = 47993;
+const REFUSED_ABILITY = 117590;
+const REFUSED_CHARACTER = 130591;
+/** Refused by a rule the game has no line for. */
+const REFUSED_SILENTLY = 0;
+
+/** Tag the given row of iprp_pc.2da names. */
+function getLimitedCharacterTag(row: number): string {
+  const tag = GameState.TwoDAManager?.datatables?.get('iprp_pc')?.rows?.[row]?.expectedtag;
+  return typeof tag === 'string' ? tag : '';
 }
 
 /**
  * CanUseItem UseLimitation gates
- * (alignment / class / race / feat). Weapon size + CheckProficiencies omitted
- * for personal-use HUD items (weapon_type typically 0).
+ * (alignment / class / race / feat, and TSL's gender / character / ability).
+ * Weapon size + CheckProficiencies omitted for personal-use HUD items
+ * (weapon_type typically 0).
  */
 export function canUseItemForMenu(creature: Creature, item: Item): boolean {
-  if(!creature || !item) return false;
+  return getUseLimitRefusal(creature, item) === undefined;
+}
+
+/**
+ * Talk table line of the first use limit the creature fails, 0 when that limit
+ * has no line, undefined when it may use the item.
+ */
+export function getUseLimitRefusal(creature: Creature, item: Item): number | undefined {
+  if(!creature || !item) return REFUSED_SILENTLY;
+  const isTSL = GameState.GameKey === GameEngineType.TSL;
   const props = collectUseLimitationProps(item);
   const hasProficiencyAll = !!creature.getHasFeat?.(CombatFeatType.PROFICIENCY_ALL);
   const classIds: number[] = [];
@@ -125,27 +159,43 @@ export function canUseItemForMenu(creature: Creature, item: Item): boolean {
   for(let i = 0; i < classes.length; i++){
     classIds.push(classes[i].id | 0);
   }
-  if(!checkItemAlignmentRestrictions(
-    props,
-    getSimpleAlignmentGoodEvil(creature.getGoodEvil?.() ?? creature.goodEvil ?? 50),
-    hasProficiencyAll
-  )){
-    return false;
+  const goodEvil = creature.getGoodEvil?.() ?? creature.goodEvil ?? 50;
+  const alignmentAllowed = isTSL
+    ? checkItemAlignmentRestrictionsTSL(props, goodEvil, hasProficiencyAll)
+    : checkItemAlignmentRestrictions(props, getSimpleAlignmentGoodEvil(goodEvil), hasProficiencyAll);
+  if(!alignmentAllowed){
+    return REFUSED_ALIGNMENT;
   }
   if(!checkItemClassRestrictions(props, classIds, hasProficiencyAll)){
-    return false;
+    return REFUSED_CLASS;
   }
   if(!passesItemRaceRestriction(creature, item)){
-    return false;
+    return REFUSED_RACE;
   }
   if(!checkItemFeatRestrictions(
     props,
     (featId) => !!creature.getHasFeat?.(featId),
     hasProficiencyAll
   )){
-    return false;
+    return REFUSED_SILENTLY;
   }
-  return true;
+  if(!isTSL){
+    return undefined;
+  }
+  if(!checkItemGenderRestrictions(props, creature.getGender?.() ?? 0)){
+    return REFUSED_GENDER;
+  }
+  const tag = creature.getTag?.() ?? creature.tag ?? '';
+  if(!checkItemCharacterRestrictions(props, !!creature.isPC, tag, getLimitedCharacterTag)){
+    return REFUSED_SILENTLY;
+  }
+  if(!checkItemAbilityRestrictions(props, creature)){
+    return REFUSED_ABILITY;
+  }
+  if(!passesBaoDurRestriction(tag, item.baseItemId)){
+    return REFUSED_CHARACTER;
+  }
+  return undefined;
 }
 
 /**
@@ -165,12 +215,19 @@ export function passesItemProficiencies(creature: Creature, item: Item): boolean
 
 /**
  * Equip gates in the order the game checks them: proficiency, then the item's
- * alignment / class / race / feat use limits. The PC-only min level and
- * the weapon size / hand checks are not covered here.
+ * use limits. The PC-only min level and the weapon size / hand checks are not
+ * covered here.
  */
 export function canCreatureEquipItem(creature: Creature, item: Item): boolean {
   if(!passesItemProficiencies(creature, item)) return false;
   return canUseItemForMenu(creature, item);
+}
+
+/** Tell the player why a party member can't put an item on. */
+export function reportEquipRefusal(creature: Creature, item: Item): void {
+  if(!creature.isPartyMember?.() || !passesItemProficiencies(creature, item)) return;
+  const strRef = getUseLimitRefusal(creature, item);
+  if(strRef) GameState.FeedbackMessageManager?.AddStrRef(strRef);
 }
 
 /**

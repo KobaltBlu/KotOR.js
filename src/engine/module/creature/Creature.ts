@@ -3116,7 +3116,7 @@ export class Creature extends GameObject {
     return 5;
   }
 
-  /** PC prestige multiplier (1 + 0.2 * tier) + CHA*3 bonus. */
+  /** PC prestige multiplier (1 + 0.2 * tier) + Charisma modifier * 3 bonus. */
   static #getPcPrestigeFactor(pc: Creature | undefined): { factor: number; bonus: number } {
     if(!pc){
       return { factor: 1.0, bonus: 0 };
@@ -3127,7 +3127,7 @@ export class Creature extends GameObject {
     const CLASS_PRESTIGE_B = 0x0f;
 
     const cha = typeof pc.getCHA === 'function' ? (pc.getCHA() | 0) : (pc.cha | 0);
-    const bonus = cha * 3;
+    const bonus = Math.floor((cha - 10) / 2) * 3;
     let tier = 0;
     const goodEvil = pc.getGoodEvil?.() ?? pc.goodEvil | 0;
 
@@ -3217,9 +3217,10 @@ export class Creature extends GameObject {
     if(combined > 100) combined = 100;
     if(combined < 0) combined = 0;
 
-    const inflNorm = ((combined - 50) * factor) / 50.0;
-    const pcNorm = ((pcAlign | 0) - 50) / 50.0;
-    const product = pcNorm * inflNorm;
+    // Single precision, as the result is cut to a whole number
+    const inflNorm = Math.fround(((combined - 50) * Math.fround(factor)) / 50.0);
+    const pcNorm = Math.fround(((pcAlign | 0) - 50) / 50.0);
+    const product = Math.fround(pcNorm * inflNorm);
 
     let next: number;
     if(product >= 0){
@@ -3228,7 +3229,7 @@ export class Creature extends GameObject {
       next = (product + 1.0) * baseNpc;
     }
 
-    this.setGoodEvilQuiet(clampAlign(Math.round(next)));
+    this.setGoodEvilQuiet(clampAlign(Math.fround(next)));
   }
 
   /**

@@ -7,6 +7,7 @@ import { WeaponWield } from '@core/enums/combat/WeaponWield';
 import { GFFObject } from '@core/resource/GFFObject';
 import { ExcitedDurationRow } from '@engine/combat/combatEngagement';
 import { CombatInformation } from '@engine/combat/CombatInformation';
+import { checkForfeitOnEquip } from '@engine/combat/battleCircle';
 import { isGrenadeItemType } from '@engine/combat/itemCastGrenade';
 import { getForceResistanceBonus } from '@engine/effects/effectBonuses';
 import { Item } from '@engine/module/Item';
@@ -316,6 +317,7 @@ export class CreatureEquipmentService {
     // An unawaited unequip reload races the awaited one and disposes hand weapons.
     this.host.unequipSlot(slot, false);
     item = item.onEquip(this.host, slot);
+    checkForfeitOnEquip(this.host, slot, item);
     if(GameState.module){
       GameState.module.lastItemEquipped = item;
     }
