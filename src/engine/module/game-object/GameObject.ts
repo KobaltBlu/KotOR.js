@@ -343,7 +343,7 @@ export class GameObject {
   playerCreated: boolean = false;
   /** TSL SetForceAlwaysUpdate — keep updating past 250m cutscene range. */
   forceAlwaysUpdate: boolean = false;
-  /** TSL EnableRendering — when false, skip drawing this object. */
+  /** TSL: off for something that is there but not drawn, such as an ambush waiting to appear. */
   enableRendering: boolean = true;
 
   //complex animation varaibles

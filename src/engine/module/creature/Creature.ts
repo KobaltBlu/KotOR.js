@@ -524,6 +524,8 @@ export class Creature extends GameObject {
   naturalAC: number;
   noPermDeath: number;
   notReorienting: number;
+  /** TSL: walks through other creatures, and they through it. */
+  ignoresCreatures: boolean = false;
   palletID: number;
   partyInteract: number;
   phenotype: number;
