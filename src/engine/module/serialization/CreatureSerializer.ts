@@ -120,6 +120,7 @@ export class CreatureSerializer implements GameObjectSerializer<Creature, GFFObj
     if (root.hasField('BodyBag')) target.bodyBag = readByte(root, 'BodyBag');
     if (root.hasField('BodyVariation')) target.bodyVariation = readByte(root, 'BodyVariation');
     if (root.hasField('Gold')) target.gold = readDword(root, 'Gold');
+    if (root.hasField('BlindSpot')) target.blindSpot = readFloat(root, 'BlindSpot');
     if (root.hasField('ChallengeRating')) target.challengeRating = readFloat(root, 'ChallengeRating');
     if (root.hasField('MultiplierSet')) target.multiplierSet = readByte(root, 'MultiplierSet');
     if (root.hasField('PCLevelAtSpawn')) target.pcLevelAtSpawn = readByte(root, 'PCLevelAtSpawn');
@@ -335,6 +336,7 @@ export class CreatureSerializer implements GameObjectSerializer<Creature, GFFObj
     addWord(gff.RootNode, 'Appearance_Type', source.appearance);
     addDword(gff.RootNode, 'AreaId', source.getSaveAreaId?.() || (source.savedAreaId >>> 0));
     addShort(gff.RootNode, 'ArmorClass', source.getAC());
+    if (context?.gameKey === 'k2') addFloat(gff.RootNode, 'BlindSpot', source.blindSpot);
     addByte(gff.RootNode, 'BodyBag', source.bodyBag);
     addByte(gff.RootNode, 'Cha', source.cha);
     addFloat(gff.RootNode, 'ChallengeRating', source.challengeRating);
