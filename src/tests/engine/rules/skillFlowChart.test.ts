@@ -208,6 +208,25 @@ describe("BuildSortedPowerList / CreatePowerChart", () => {
     expect(groups[0][0]?.id).toBe(30);
   });
 
+  it("lists every known tier in TSL whatever the Force points", () => {
+    const creature: SkillFlowCreature = {
+      getHasSpell: () => true,
+      getFP: () => 0,
+      getAdjustedForcePointCost: (s) => s.forcepoints ?? 0,
+    };
+    const chain = (isTSL: boolean) =>
+      createInGamePowerChart(creature, spells, isTSL).find((g) => g[0]?.id === 10)!.map((s) => s?.id);
+    expect(chain(true)).toEqual([10, 11, 12]);
+    expect(chain(false)).toEqual([10]);
+  });
+
+  it("lists known lightsaber and Force forms in TSL only", () => {
+    const form = makeSpell(259, { userType: 6, forcefriendly: 23, forcepriority: 0 });
+    const creature: SkillFlowCreature = { getHasSpell: (id) => id === 259 };
+    expect(createInGamePowerChart(creature, [push, form], true).map((g) => g[0]?.id)).toEqual([259]);
+    expect(createInGamePowerChart(creature, [push, form])).toEqual([]);
+  });
+
   it("excludes non-usertype-1 spells", () => {
     const item = makeSpell(99, { userType: 4, forcehostile: 0, forcepriority: 0 });
     expect(buildSortedPowerIds([item, push])).toEqual([1]);

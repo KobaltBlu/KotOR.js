@@ -39,10 +39,14 @@ describe('CreatureClass.getBaseAttackBonus', () => {
     expect(cls.getBaseAttackBonus()).toBe(0);
   });
 
-  test('getACBonus uses level-1 indexing', () => {
+  test('getACBonus reads the row of the level itself', () => {
     const cls = new CreatureClass();
-    cls.acbonuses = Array.from({ length: 20 }, (_, i) => i);
-    cls.setLevel(20);
-    expect(cls.getACBonus()).toBe(19);
+    cls.acbonuses = [2, 2, 2, 2, 2, 2, 4]; // acbonus.2da rows 0 to 6 for a K1 Jedi
+    cls.setLevel(5);
+    expect(cls.getACBonus()).toBe(2);
+    cls.setLevel(6);
+    expect(cls.getACBonus()).toBe(4);
+    cls.setLevel(7);
+    expect(cls.getACBonus()).toBe(0);
   });
 });
