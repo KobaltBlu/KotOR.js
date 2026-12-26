@@ -41,7 +41,7 @@ const ENCOUNTER_SCRIPT_KEYS = [
 
 /**
  * Encounter GIT/UTE serializer.
- * Geometry uses X/Y/Z labels (not PointXYZ).
+ * Geometry uses X/Y/Z labels (not PointXYZ) and is kept in world space.
  * Always hydrates fields when called — registration stays in the facade.
  */
 export class EncounterSerializer implements GameObjectSerializer<Encounter, GFFObject, GFFObject> {
@@ -54,7 +54,10 @@ export class EncounterSerializer implements GameObjectSerializer<Encounter, GFFO
       if (objectId !== undefined) target.id = objectId;
     }
 
-    GeometrySerializer.deserialize(target, root, 'XYZ');
+    if (root.hasField('XPosition')) target.position.x = readFloat(root, 'XPosition');
+    if (root.hasField('YPosition')) target.position.y = readFloat(root, 'YPosition');
+    if (root.hasField('ZPosition')) target.position.z = readFloat(root, 'ZPosition');
+    GeometrySerializer.deserialize(target, root, 'XYZ', target.position);
     SwVarTableSerializer.deserialize(target, root, { loadByteArray: false });
 
     if (root.hasField('CreatureList') && !target.creatureList.length) {
@@ -112,18 +115,14 @@ export class EncounterSerializer implements GameObjectSerializer<Encounter, GFFO
     if (root.hasField('Tag')) target.tag = readTag(root);
     if (root.hasField('TemplateResRef')) target.templateResRef = readResRef(root, 'TemplateResRef');
 
-    if (root.hasField('XPosition')) target.position.x = readFloat(root, 'XPosition');
-    if (root.hasField('YPosition')) target.position.y = readFloat(root, 'YPosition');
-    if (root.hasField('ZPosition')) target.position.z = readFloat(root, 'ZPosition');
-
     if (root.hasField('Commandable')) target.commandable = readBoolByte(root, 'Commandable');
     if (root.hasField('NumberSpawned')) target.numberSpawned = readInt(root, 'NumberSpawned');
     if (root.hasField('HeartbeatDay')) target.heartbeatDay = readDword(root, 'HeartbeatDay');
     if (root.hasField('HeartbeatTime')) target.heartbeatTime = readDword(root, 'HeartbeatTime');
     if (root.hasField('LastSpawnDay')) target.lastSpawnDay = readDword(root, 'LastSpawnDay');
     if (root.hasField('LastSpawnTime')) target.lastSpawnTime = readDword(root, 'LastSpawnTime');
-    if (root.hasField('LastEntered')) target.lastEntered = readDword(root, 'LastEntered');
-    if (root.hasField('LastLeft')) target.lastLeft = readDword(root, 'LastLeft');
+    if (root.hasField('LastEntered')) target.lastEnteredId = readDword(root, 'LastEntered');
+    if (root.hasField('LastLeft')) target.lastLeftId = readDword(root, 'LastLeft');
     if (root.hasField('Started')) target.started = readByte(root, 'Started');
     if (root.hasField('Exhausted')) target.exhausted = readBoolByte(root, 'Exhausted');
     if (root.hasField('CurrentSpawns')) target.currentSpawns = readInt(root, 'CurrentSpawns');
@@ -176,8 +175,8 @@ export class EncounterSerializer implements GameObjectSerializer<Encounter, GFFO
     addInt(gff.RootNode, 'CurrentSpawns', source.currentSpawns);
     addFloat(gff.RootNode, 'SpawnPoolActive', source.spawnPoolActive);
     addFloat(gff.RootNode, 'SpawnPoolRecovered', source.spawnPoolRecovered);
-    addDword(gff.RootNode, 'LastEntered', source.lastEntered);
-    addDword(gff.RootNode, 'LastLeft', source.lastLeft);
+    addDword(gff.RootNode, 'LastEntered', source.lastEntered?.id ?? source.lastEnteredId);
+    addDword(gff.RootNode, 'LastLeft', source.lastLeft?.id ?? source.lastLeftId);
     addInt(gff.RootNode, 'CustomScriptId', source.customScriptId);
     addInt(gff.RootNode, 'AreaListMaxSize', source.areaListMaxSize);
     addFloat(gff.RootNode, 'AreaPoints', source.areaPoints);
@@ -202,7 +201,7 @@ export class EncounterSerializer implements GameObjectSerializer<Encounter, GFFO
       }
     }
 
-    GeometrySerializer.writeField(gff.RootNode, source, 'XYZ', 0);
+    GeometrySerializer.writeField(gff.RootNode, source, 'XYZ', 0, source.position);
     SwVarTableSerializer.writeField(gff.RootNode, source);
     ScriptResRefSerializer.writeFields(gff.RootNode, source, ENCOUNTER_SCRIPT_KEYS, {
       preferLoadedName: true,

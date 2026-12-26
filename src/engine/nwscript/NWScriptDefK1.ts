@@ -4249,7 +4249,7 @@ NWScriptDefK1.Actions = {
     defaults: [null, 0],
     action: function(this: NWScriptInstance, args: [number, GameObject]){
       if(isEncounter(args[1])){
-        (args[1] as Encounter).active = (args[0] ? NW_TRUE : NW_FALSE);
+        (args[1] as Encounter).setActive(args[0]);
       }
     }
   },
@@ -4261,7 +4261,7 @@ NWScriptDefK1.Actions = {
     defaults: [0],
     action: function(this: NWScriptInstance, args: [GameObject]){
       if(isEncounter(args[0])){
-        return (args[0] as Encounter).maxCreatures;
+        return (args[0] as Encounter).respawns;
       }
     }
   },
@@ -4273,7 +4273,7 @@ NWScriptDefK1.Actions = {
     defaults: [null, 0],
     action: function(this: NWScriptInstance, args: [number, GameObject]){
       if(isEncounter(args[1])){
-        (args[1] as Encounter).maxCreatures = args[0];
+        (args[1] as Encounter).respawns = args[0];
       }
     }
   },
@@ -4485,7 +4485,7 @@ NWScriptDefK1.Actions = {
     defaults: [null, 0],
     action: function(this: NWScriptInstance, args: [number, GameObject]){
       if(isEncounter(args[1])){
-        (args[1] as Encounter).difficultyIndex = args[0];
+        (args[1] as Encounter).setDifficulty(args[0]);
       }
     }
   },
@@ -4497,7 +4497,7 @@ NWScriptDefK1.Actions = {
     defaults: [0],
     action: function(this: NWScriptInstance, args: [GameObject]){
       if(isEncounter(args[0])){
-        return (args[0] as Encounter).difficultyIndex;
+        return (args[0] as Encounter).difficulty;
       }
     }
   },
