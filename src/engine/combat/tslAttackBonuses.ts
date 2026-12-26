@@ -113,21 +113,39 @@ export function getStrengthDamage(attacker: Creature, strength: number, ranged: 
 const bestRank = (attacker: Creature, feats: CombatFeatType[]) =>
   feats.reduce((best, feat, i) => attacker.getHasFeat(feat) ? i + 1 : best, 0);
 
-/** Damage a hit gains from TSL's feats, the Makashi form and Fury. */
-export function getFeatDamageBonus(attacker: Creature, attackType: number, ranged: boolean, lightsaber: boolean): number {
+/** Damage TSL's Increased Combat Damage, Increased Melee Damage and Precise Shot feats add to every hit. */
+export function getTrainedDamageBonus(attacker: Creature, ranged: boolean): number {
   if(!isTSL()) return 0;
   const { INCREASE_COMBAT_DAMAGE_I: combat, INCREASE_MELEE_DAMAGE_I: melee } = CombatFeatType;
   let rank = bestRank(attacker, [combat, combat + 1, combat + 2]);
   if(!ranged) rank = Math.max(rank, bestRank(attacker, [melee, melee + 1, melee + 2]));
-  let bonus = rank * 2;
-  if(ranged) bonus += PRECISE_SHOTS.find(([feat]) => attacker.getHasFeat(feat))?.[1] ?? 0;
+  const precise = ranged ? PRECISE_SHOTS.find(([feat]) => attacker.getHasFeat(feat))?.[1] ?? 0 : 0;
+  return rank * 2 + precise;
+}
+
+/** Four-sided dice TSL's Echani Strike and Unarmed Specialist feats add to bare hands. */
+export function getUnarmedFeatDice(attacker: Creature): number[] {
+  if(!isTSL()) return [];
+  return [ECHANI_STRIKES, UNARMED_SPECIALIST].map((feats) => bestRank(attacker, feats)).filter((dice) => dice > 0);
+}
+
+/** TSL's Targeting feats: +1 to +10 to hit with a ranged weapon. */
+export function getTargetingFeat(attacker: Creature): CombatFeatType | undefined {
+  if(!isTSL()) return undefined;
+  for(let feat = CombatFeatType.XXXX_TARGETING_10; feat >= CombatFeatType.TARGETING_1; feat--){
+    if(attacker.getHasFeat(feat)) return feat;
+  }
+  return undefined;
+}
+
+/** Damage a hit gains from TSL's feats, the Makashi form and Fury. */
+export function getFeatDamageBonus(attacker: Creature, attackType: number, ranged: boolean, lightsaber: boolean): number {
+  if(!isTSL()) return 0;
+  let bonus = getTrainedDamageBonus(attacker, ranged);
   bonus += Math.max(0, attacker.furyKills ?? 0);
   if(lightsaber && attacker.getCurrentForm() === MAKASHI) bonus += 3;
   if(UNARMED_ATTACKS.includes(attackType)){
-    for(const feats of [ECHANI_STRIKES, UNARMED_SPECIALIST]){
-      const dice = bestRank(attacker, feats);
-      if(dice) bonus += Dice.roll(dice, DiceType.d4);
-    }
+    for(const dice of getUnarmedFeatDice(attacker)) bonus += Dice.roll(dice, DiceType.d4);
   }
   return bonus;
 }
