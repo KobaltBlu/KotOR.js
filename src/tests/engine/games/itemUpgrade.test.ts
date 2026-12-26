@@ -68,6 +68,7 @@ import {
   collectUpgradableItems,
   findUpgradeRowForType,
   getUpcrystalItemTemplate,
+  getSlotInfos,
   listCompatibleComponents,
 } from "@engine/games/itemUpgrade";
 import { releaseStoredCompanions, storeCompanionGear } from "@engine/games/companionGear";
@@ -98,6 +99,13 @@ describe('item upgrade rules', () => {
     expect(powerRows(lightsaber(2, 5))).toEqual([2, 5]);
     expect(powerRows(lightsaber(5))).toEqual([5, -1]);
     expect(powerRows(lightsaber())).toEqual([-1, -1]);
+  });
+
+  it('shows the crystal picture in the three empty crystal slots of a TSL saber', () => {
+    game.key = 'TSL';
+    const icons = getSlotInfos(UpgradeCategory.LIGHTSABER).map((slot) => slot.emptyIcon);
+    game.key = 'KOTOR';
+    expect(icons).toEqual(['i_powerc', 'i_powerc', 'i_powerc', 'i_lens', 'i_emitter', 'i_lsenergy']);
   });
 
   it('reads the colour crystal item a crystal row stands for', () => {

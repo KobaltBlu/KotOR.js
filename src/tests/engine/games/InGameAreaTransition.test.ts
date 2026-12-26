@@ -6,6 +6,7 @@ import { EngineMode } from "@engine/enums/engine/EngineMode";
 
 const mockGameState = {
   Mode: EngineMode.INGAME as EngineMode,
+  ResolutionManager: { getViewportHeight: () => 1000 },
   module: {
     area: {
       transPending: 0 as number,
@@ -32,6 +33,7 @@ jest.mock("@engine/gui", () => ({
     DockDesignX: 0x20,
     DockDesignY: 0x40,
   },
+  commitGuiTransform: () => {},
 }));
 
 jest.mock("@core/utility/BitWise", () => ({
@@ -118,5 +120,31 @@ describe("transition prompt text", () => {
     menu.SetDescription = jest.fn() as any;
     menu.setTransitionObject({ getTransitionDestin: () => "Dantooine - Courtyard" } as any);
     expect(menu.SetDescription).toHaveBeenCalledWith("Courtyard");
+  });
+});
+
+describe("transition prompt under a bark", () => {
+  it("sits right under the bark while there is one, then goes back to its own place", () => {
+    mockGameState.Mode = EngineMode.INGAME;
+    mockGameState.module.area.transPending = 0;
+    let barkBottom: number | undefined = undefined;
+    const menu = new InGameAreaTransition() as any;
+    Object.assign(menu, {
+      transitionObject: { id: 1 }, scale: 1,
+      manager: { InGameBark: { getScreenBottom: () => barkBottom } },
+      tGuiPanel: { extent: { height: 82 }, widget: { position: { y: 379 } }, updateScale: jest.fn() },
+      recalculatePosition: jest.fn(() => { menu.tGuiPanel.widget.position.y = 379; }),
+    });
+    menu.updateAreaTransitionGUI();
+    expect(menu.tGuiPanel.widget.position.y).toBe(379);
+    barkBottom = 180;
+    menu.updateAreaTransitionGUI();
+    // The panel's middle is 41 below its top edge, measured up from the middle of the screen.
+    expect(menu.tGuiPanel.widget.position.y).toBe(500 - 180 - 41);
+    barkBottom = undefined;
+    menu.updateAreaTransitionGUI();
+    menu.updateAreaTransitionGUI();
+    expect(menu.tGuiPanel.widget.position.y).toBe(379);
+    expect(menu.recalculatePosition).toHaveBeenCalledTimes(1);
   });
 });

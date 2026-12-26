@@ -70,6 +70,13 @@ export class InGameBark extends GameMenu {
     });
   }
   
+  /** How far down the screen the bark reaches, in pixels, or undefined when there is none. */
+  getScreenBottom(): number | undefined {
+    if(!this.isVisible()) return undefined;
+    const height = this.tGuiPanel.extent.height * this.scale;
+    return GameState.ResolutionManager.getViewportHeight() / 2 - this.tGuiPanel.widget.position.y + height / 2;
+  }
+
   bark(
     entry: DLGNode,
     screenX: number = -1,
@@ -136,6 +143,8 @@ export class InGameBark extends GameMenu {
           return;
         }
         if(!audioNode){
+          // Without the voice the lips stay still.
+          this.resetCurrentEntryLIP();
           this.bHasAudio = false;
           this.bAudioPlayed = true;
           return;
@@ -149,6 +158,7 @@ export class InGameBark extends GameMenu {
         };
       }).catch(() => {
         if(audioGeneration !== this.barkAudioGeneration){ return; }
+        this.resetCurrentEntryLIP();
         this.bHasAudio = false;
         this.bAudioPlayed = true;
       });

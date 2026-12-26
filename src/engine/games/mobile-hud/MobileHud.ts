@@ -378,6 +378,7 @@ export class MobileHud {
       const index = this.popupRows.length;
       const row = this.makeControl('MHUD_POPUP_ROW' + index, this.#nextPopupId++);
       this.setArt(row, 'row');
+      row.clickSound = '';
       row.addEventListener('click', (e) => {
         e.stopPropagation();
         this.chooseRow(index);

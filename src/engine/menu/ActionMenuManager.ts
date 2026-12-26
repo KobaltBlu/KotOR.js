@@ -4,6 +4,7 @@ import { isDoor } from "@engine/module/guards/isDoor";
 import { isPlaceable } from "@engine/module/guards/isPlaceable";
 import { GameState } from "@engine/runtime/GameState";
 import { ActionMenuPanel } from "@engine/menu/ActionMenuPanel";
+import { AutoPauseState } from "@engine/enums/engine/AutoPauseState";
 import { ActionMenuItem, ActionMenuDisabledReason, ACTION_MENU_DISABLED_REASON_STRREF } from "@engine/menu/ActionMenuItem";
 import type { GameObject } from "@engine/module/game-object/GameObject";
 import type { Creature } from "@engine/module/creature/Creature";
@@ -151,6 +152,12 @@ const WOOKIEE_RAGE = [
 /** How long a greyed-entry message stays up. */
 const DISABLED_FEEDBACK_SECONDS = 5;
 
+/** A used slot's icon takes this long to fade out, and as long again to come back. */
+const SLOT_BLINK_SECONDS = 0.1;
+
+/** The feedback line stays solid until this many seconds are left, then fades away. */
+const FEEDBACK_FADE_SECONDS = 2.5;
+
 /** TSL trap Force counters: Destroy Droid / Disable Droid / Shock (by mine strength). */
 const MINE_FORCE_SPELL_DESTROY = 0xd;
 const MINE_FORCE_SPELL_DISABLE = 0xc;
@@ -187,6 +194,9 @@ export class ActionMenuManager {
   /** Feedback line (TLK id) shown in the action description, and seconds left. */
   static feedbackStrRef: number = -1;
   static feedbackTimer: number = 0;
+
+  /** Slots whose action was just used, and the icon and seconds each has been blinking. */
+  static slotBlinks = new Map<string, { icon: string; elapsed: number }>();
 
   static ActionPanels: IActionPanelLists = {
     targetPanels: [],
@@ -1338,12 +1348,68 @@ export class ActionMenuManager {
     if(!ActionMenuManager.oPC){ return; }
 
     const action = ActionMenuManager.ActionPanels.targetPanels[index].getSelectedAction();
-    if(action){
-      if(!ActionMenuManager.oPC.clientCombatMode && action.enabled !== false && ActionMenuManager.startsCombatMessage(index)){
-        startCombatMessage();
-      }
-      ActionMenuManager.activateMenuItem(action, ActionMenuManager.oTarget);
+    if(!action){ return; }
+    if(action.enabled === false){
+      ActionMenuManager.playSound('gui_error');
+      return;
     }
+    ActionMenuManager.playSound('gui_actuse');
+    ActionMenuManager.blinkSlot(true, index, action.icon);
+    if(!ActionMenuManager.oPC.clientCombatMode && ActionMenuManager.startsCombatMessage(index)){
+      startCombatMessage();
+    }
+    ActionMenuManager.activateMenuItem(action, ActionMenuManager.oTarget);
+  }
+
+  private static playSound(name: string){
+    GameState.guiAudioEmitter?.playSoundFireAndForget?.(name);
+  }
+
+  /**
+   * Step a slot's action, as its arrows and the mouse wheel do. It counts as
+   * using the action menu even when there is nothing else to pick.
+   */
+  static stepSlot(isTarget: boolean, index: number, direction: number): boolean {
+    const panels = isTarget ? ActionMenuManager.ActionPanels.targetPanels : ActionMenuManager.ActionPanels.selfPanels;
+    const panel = panels[index];
+    if(!panel?.actions.length){ return false; }
+    GameState.AutoPauseManager?.SignalAutoPauseEvent(AutoPauseState.ActionMenuUsed);
+    const moved = direction < 0 ? panel.previousAction() : panel.nextAction();
+    if(moved){ ActionMenuManager.playSound('gui_actscroll'); }
+    return moved;
+  }
+
+  private static blinkSlot(isTarget: boolean, index: number, icon: string){
+    ActionMenuManager.slotBlinks.set((isTarget ? 'target' : 'self') + index, { icon, elapsed: 0 });
+  }
+
+  /** How visible a blinking slot's icon is, or undefined when it isn't blinking. */
+  static getSlotBlinkOpacity(isTarget: boolean, index: number, icon: string): number | undefined {
+    const key = (isTarget ? 'target' : 'self') + index;
+    const blink = ActionMenuManager.slotBlinks.get(key);
+    if(!blink){ return undefined; }
+    if(blink.icon !== icon){
+      ActionMenuManager.slotBlinks.delete(key);
+      return undefined;
+    }
+    const t = blink.elapsed / SLOT_BLINK_SECONDS;
+    return t < 1 ? 1 - t : Math.min(1, t - 1);
+  }
+
+  static updateSlotBlinks(delta: number){
+    for(const [key, blink] of ActionMenuManager.slotBlinks){
+      blink.elapsed += delta;
+      if(blink.elapsed >= SLOT_BLINK_SECONDS * 2){ ActionMenuManager.slotBlinks.delete(key); }
+    }
+  }
+
+  static getFeedbackOpacity(): number {
+    return Math.min(1, ActionMenuManager.feedbackTimer / FEEDBACK_FADE_SECONDS);
+  }
+
+  static clearFeedback(){
+    ActionMenuManager.feedbackStrRef = -1;
+    ActionMenuManager.feedbackTimer = 0;
   }
 
   static showFeedback(strRef: number, seconds: number){
@@ -1377,12 +1443,17 @@ export class ActionMenuManager {
 
     // Greyed entry: say why instead of acting.
     if(action.enabled === false){
+      ActionMenuManager.playSound('gui_error');
       const strRef = ACTION_MENU_DISABLED_REASON_STRREF[action.disabledReason | 0];
       if(strRef !== undefined){
         ActionMenuManager.showFeedback(strRef, DISABLED_FEEDBACK_SECONDS);
       }
       return;
     }
+
+    // In combat the order just joins the queue, without a sound.
+    if(!ActionMenuManager.oPC.clientCombatMode){ ActionMenuManager.playSound('gui_actuse'); }
+    ActionMenuManager.blinkSlot(false, index, action.icon);
 
     // GetSelfForcePowers stamps the controlled creature's object id onto
     // every entry; ForceMenuAction casts at that id — never the look-at target.

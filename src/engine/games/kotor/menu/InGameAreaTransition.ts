@@ -1,5 +1,5 @@
 import { EngineMode } from "@engine/enums/engine/EngineMode";
-import { GameMenu, GUIPanelCoordFlags } from "@engine/gui";
+import { GameMenu, GUIPanelCoordFlags, commitGuiTransform } from "@engine/gui";
 import type { GUILabel } from "@engine/gui";
 import type { GameObject } from "@engine/module/game-object/GameObject";
 import { GameState } from "@engine/runtime/GameState";
@@ -46,6 +46,8 @@ export class InGameAreaTransition extends GameMenu {
 
   /** Object currently driving the destination label. */
   transitionObject: GameObject;
+
+  private underBark = false;
 
   constructor(){
     super();
@@ -119,6 +121,25 @@ export class InGameAreaTransition extends GameMenu {
     if(!this.isVisible()){
       this.show();
     }
+    this.placeUnderBark();
+  }
+
+  /** The prompt sits right under a line someone is calling out, or else at its own height. */
+  private placeUnderBark(){
+    if(!this.tGuiPanel) return;
+    const top = this.manager?.InGameBark?.getScreenBottom();
+    if(top === undefined){
+      if(this.underBark) this.recalculatePosition();
+      this.underBark = false;
+      return;
+    }
+    this.underBark = true;
+    const height = this.tGuiPanel.extent.height * this.scale;
+    const y = Math.trunc(GameState.ResolutionManager.getViewportHeight() / 2 - top - height / 2);
+    if(this.tGuiPanel.widget.position.y === y) return;
+    this.tGuiPanel.widget.position.y = y;
+    commitGuiTransform(this.tGuiPanel.widget);
+    this.tGuiPanel.updateScale();
   }
 
   /**

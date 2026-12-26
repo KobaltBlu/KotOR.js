@@ -403,6 +403,24 @@ export class MenuComponent extends GameMenu {
 
   /* ---------- create view ---------- */
 
+  /** Left and right step through the filters on show, wrapping round. */
+  private stepFilter(by: number) {
+    const buttons = this.buyView ? this.createFilterButtons() : this.breakFilterButtons();
+    const picked = this.buyView ? this.createGroup : this.breakFilter;
+    const at = buttons.findIndex(([, filter]) => filter === picked);
+    const next = buttons[(at + by + buttons.length) % buttons.length][1];
+    if(this.buyView) this.onCreateFilter(next);
+    else this.onBreakFilter(next);
+  }
+
+  triggerControllerDLeftPress() {
+    this.stepFilter(-1);
+  }
+
+  triggerControllerDRightPress() {
+    this.stepFilter(1);
+  }
+
   /** Create filters only answer in the create view. */
   onCreateFilter(group: number) {
     if(!this.buyView) return;

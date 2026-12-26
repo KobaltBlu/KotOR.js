@@ -331,10 +331,9 @@ export class DLGNode {
     }
     // GiveDialogPlotXP
     this.awardPlotIndexXP();
-    // A line shown in parts is logged part by part, as it was shown.
-    const isPart = this.shownText !== undefined && this.shownText !== this.getOwnText();
-    const line = isPart ? this.shownText : this.text;
-    if(!line || (!isPart && this.isContinueDialog())){
+    // The log keeps each line, or part of a line, as it was shown: names filled in.
+    const line = this.getCompiledString();
+    if(!line){
       return;
     }
     try{
@@ -482,6 +481,8 @@ export class DLGNode {
         return true;
       }
     }catch(e){ }
+    // Without the voice the lips stay still.
+    this.resetLIP();
     if(voiced){
       this.onVoiceOverFailed();
     }else{

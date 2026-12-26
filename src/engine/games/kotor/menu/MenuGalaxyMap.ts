@@ -401,20 +401,30 @@ export class MenuGalaxyMap extends GameMenu {
     super.hide();
   }
 
+  private stepPlanet(forward: boolean) {
+    this.playGuiSound('gui_scroll');
+    if(forward) this.nextPlanet();
+    else this.prevPlanet();
+  }
+
   triggerControllerDLeftPress() {
-    this.prevPlanet();
+    this.stepPlanet(false);
   }
 
   triggerControllerDRightPress() {
-    this.nextPlanet();
+    this.stepPlanet(true);
+  }
+
+  triggerControllerDUpPress() {
+    this.stepPlanet(false);
+  }
+
+  triggerControllerDDownPress() {
+    this.stepPlanet(true);
   }
 
   triggerControllerLStickXPress(positive = false) {
-    if(positive){
-      this.nextPlanet();
-    }else{
-      this.prevPlanet();
-    }
+    this.stepPlanet(positive);
   }
 
 }

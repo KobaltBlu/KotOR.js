@@ -2,11 +2,10 @@ import { Anchor } from "@core/enums/gui/Anchor";
 import { GameState } from "@engine/runtime/GameState";
 import { LBL_MapView } from "@engine/gui";
 import type { GUILabel, GUIButton, GUICheckBox, GUIProgressBar } from "@engine/gui";
-import { InGameOverlay as K1_InGameOverlay } from "@engine/games/kotor/menu/InGameOverlay";
+import { InGameOverlay as K1_InGameOverlay, type SlotTooltips } from "@engine/games/kotor/menu/InGameOverlay";
 import { ActionMenuManager } from "@engine/menu/ActionMenuManager";
 import { TalentObject } from "@engine/talents";
 import { EngineMode } from "@engine/enums/engine/EngineMode";
-import { AutoPauseState } from "@engine/enums/engine/AutoPauseState";
 import type { OdysseyTexture } from "@engine/render/odyssey/OdysseyTexture";
 import { TextureLoader } from "@engine/loaders/TextureLoader";
 import { EngineModeController } from '@engine/runtime/EngineModeController';
@@ -27,8 +26,14 @@ const TLK_HELP_STEALTH = 247;
 const TLK_HELP_CLEAR_ACTION = 48800;
 const TLK_HELP_CANCEL_COMBAT = 109864;
 const TLK_HELP_SWITCH_WEAPONS = 49127;
+const TLK_HELP_SLOTS: SlotTooltips = {
+  up: 48784,
+  down: 48802,
+  self: [48803, 48804, 48805, 48806, 125001, 125002],
+  target: [48792, 48807, 48808],
+};
 
-const preloadTextures = ['enemy_bar', 'hostilearrow', 'friend_bar', 'friendlyarrow'];
+const preloadTextures = ['enemy_bar', 'hostilearrow', 'friend_bar', 'friendlyarrow', 'poison_bar'];
 const preloadTexturesMap = new Map<string, OdysseyTexture>();
 
 const ARROW_SCALE = 32;
@@ -336,16 +341,18 @@ export class InGameOverlay extends K1_InGameOverlay {
         control?.setKeymapAction(action).setTooltipText(GameState.TLKManager.GetStringById(strref).Value);
       }
 
+      this.setSlotTooltips(TLK_HELP_SLOTS);
+
       this.BTN_CHAR1.addEventListener('click', (e) => {
         this.onLeaderPortrait();
       });
 
       this.BTN_CHAR2.addEventListener('click', (e) => {
-        GameState.PartyManager.SwitchLeaderAtIndex(2);
+        this.leadFromPortrait(2);
       });
 
       this.BTN_CHAR3.addEventListener('click', (e) => {
-        GameState.PartyManager.SwitchLeaderAtIndex(1);
+        this.leadFromPortrait(3);
       });
 
       this.BTN_CLEARALL.addEventListener('click', (e) => {
@@ -363,25 +370,7 @@ export class InGameOverlay extends K1_InGameOverlay {
         this.onClearOneButtonPressed();
       });
 
-      this.LBL_QUEUE0.addEventListener('click', (e) => {
-        e.stopPropagation();
-        GameState.PartyManager.getCurrentPlayer().clearCombatAction();
-      });
-
-      this.LBL_QUEUE1.addEventListener('click', (e) => {
-        e.stopPropagation();
-        GameState.PartyManager.getCurrentPlayer().clearCombatActionAtIndex(0);
-      });
-
-      this.LBL_QUEUE2.addEventListener('click', (e) => {
-        e.stopPropagation();
-        GameState.PartyManager.getCurrentPlayer().clearCombatActionAtIndex(1);
-      });
-
-      this.LBL_QUEUE3.addEventListener('click', (e) => {
-        e.stopPropagation();
-        GameState.PartyManager.getCurrentPlayer().clearCombatActionAtIndex(2);
-      });
+      this.bindActionQueue();
 
       for(let i = 0; i < ActionMenuManager.TARGET_MENU_COUNT; i++){
 
@@ -392,16 +381,14 @@ export class InGameOverlay extends K1_InGameOverlay {
 
         this.getControlByName('BTN_TARGETUP'+i).addEventListener('click', (e) => {
           e.stopPropagation();
-          ActionMenuManager.ActionPanels.targetPanels[i].previousAction();
+          ActionMenuManager.stepSlot(true, i, -1);
           this.UpdateTargetUIIcon(i);
-          GameState.AutoPauseManager.SignalAutoPauseEvent(AutoPauseState.ActionMenuUsed);
         });
 
         this.getControlByName('BTN_TARGETDOWN'+i).addEventListener('click', (e) => {
           e.stopPropagation();
-          ActionMenuManager.ActionPanels.targetPanels[i].nextAction();
+          ActionMenuManager.stepSlot(true, i, 1);
           this.UpdateTargetUIIcon(i);
-          GameState.AutoPauseManager.SignalAutoPauseEvent(AutoPauseState.ActionMenuUsed);
         });
 
       }
@@ -415,16 +402,14 @@ export class InGameOverlay extends K1_InGameOverlay {
 
         this.getControlByName('BTN_ACTIONUP'+i).addEventListener('click', (e) => {
           e.stopPropagation();
-          ActionMenuManager.ActionPanels.selfPanels[i].previousAction();
+          ActionMenuManager.stepSlot(false, i, -1);
           this.UpdateSelfUIIcon(i);
-          GameState.AutoPauseManager.SignalAutoPauseEvent(AutoPauseState.ActionMenuUsed);
         });
 
         this.getControlByName('BTN_ACTIONDOWN'+i).addEventListener('click', (e) => {
           e.stopPropagation();
-          ActionMenuManager.ActionPanels.selfPanels[i].nextAction();
+          ActionMenuManager.stepSlot(false, i, 1);
           this.UpdateSelfUIIcon(i);
-          GameState.AutoPauseManager.SignalAutoPauseEvent(AutoPauseState.ActionMenuUsed);
         });
 
       }

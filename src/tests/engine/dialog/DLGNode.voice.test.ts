@@ -95,6 +95,17 @@ describe('DLGNode voice-over', () => {
     expect(node.checkList.voiceOverComplete).toBe(true);
   });
 
+  it('keeps the lips still when the voice cannot be played', async () => {
+    const { node, emitter } = line(1, 'n_missing');
+    const resetLIP = jest.spyOn(node, 'resetLIP').mockImplementation(() => {});
+    await node.playVoiceOver(emitter as any);
+    expect(resetLIP).not.toHaveBeenCalled();
+    emitter.playStreamWave.mockResolvedValue(undefined as any);
+    jest.spyOn(node as any, 'onVoiceOverFailed').mockImplementation(() => {});
+    expect(await node.playVoiceOver(emitter as any)).toBe(false);
+    expect(resetLIP).toHaveBeenCalledTimes(1);
+  });
+
   it('plays nothing without a sound', async () => {
     const { node, loadLIP, emitter } = line(0x80, '');
     expect(await node.playVoiceOver(emitter as any)).toBe(false);

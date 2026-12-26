@@ -107,6 +107,15 @@ export class MenuKeyboardMapping extends GameMenu {
     this.updateList();
   }
 
+  /** Left and right step through the three filters, wrapping round. */
+  triggerControllerDLeftPress(){
+    if(!this.capturing) this.setFilterPage((this.page + 2) % 3);
+  }
+
+  triggerControllerDRightPress(){
+    if(!this.capturing) this.setFilterPage((this.page + 1) % 3);
+  }
+
   applyFilterColors(){
     const set = (btn: GUIButton, active: boolean) => {
       if(!btn?.setTextColor) return;

@@ -259,6 +259,21 @@ export class MenuChemicals extends GameMenu {
 
   /* ---------- create view ---------- */
 
+  /** Left and right step through the create filters, wrapping round. */
+  private stepFilter(by: number) {
+    const buttons = this.filterButtons();
+    const at = buttons.findIndex(([, group]) => group === this.createGroup);
+    this.onCreateFilter(buttons[(at + by + buttons.length) % buttons.length][1]);
+  }
+
+  triggerControllerDLeftPress() {
+    this.stepFilter(-1);
+  }
+
+  triggerControllerDRightPress() {
+    this.stepFilter(1);
+  }
+
   /** Filters only answer in the create view. */
   onCreateFilter(group: number) {
     if(!this.buyView) return;

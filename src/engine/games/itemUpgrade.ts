@@ -82,9 +82,9 @@ const K1_SLOT_INFO: Record<UpgradeCategory, UpgradeSlotInfo[]> = {
 const K2_SLOT_INFO: Record<UpgradeCategory, UpgradeSlotInfo[]> = {
   [UpgradeCategory.NONE]: [],
   [UpgradeCategory.LIGHTSABER]: [
-    { upgradeType: 0, emptyIcon: 'i_lsenergy', nameStrRef: 0xbd59, isCrystal: false },
-    { upgradeType: -1, emptyIcon: 'i_lsenergy', nameStrRef: 0xbd58, isCrystal: true },
-    { upgradeType: 0, emptyIcon: 'i_lsenergy', nameStrRef: 0xbd59, isCrystal: false },
+    { upgradeType: 0, emptyIcon: 'i_powerc', nameStrRef: 0xbd59, isCrystal: false },
+    { upgradeType: -1, emptyIcon: 'i_powerc', nameStrRef: 0xbd58, isCrystal: true },
+    { upgradeType: 0, emptyIcon: 'i_powerc', nameStrRef: 0xbd59, isCrystal: false },
     { upgradeType: 1, emptyIcon: 'i_lens', nameStrRef: 0xbd50, isCrystal: false },
     { upgradeType: 2, emptyIcon: 'i_emitter', nameStrRef: 0xbd51, isCrystal: false },
     { upgradeType: 3, emptyIcon: 'i_lsenergy', nameStrRef: 0xbd52, isCrystal: false },

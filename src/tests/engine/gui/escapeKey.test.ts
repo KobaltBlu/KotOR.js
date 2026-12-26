@@ -44,7 +44,8 @@ jest.mock('@engine/module/Item', () => ({ Item: class {} }));
 jest.mock('@engine/module/creature/chargenPauseCycle', () => ({ chargenPauseCycle: {} }));
 jest.mock('@engine/games/CharGenClasses', () => ({ charGenClasses: {} }));
 jest.mock('@engine/games/itemUpgrade', () => ({
-  UpgradeCategory: { NONE: 0 },
+  UpgradeCategory: { NONE: 0, LIGHTSABER: 2 },
+  findCrystalRowForItem: (item: any) => item.getTag() === 'known' ? 0 : -1,
   getUpgradableType: () => 1,
   buildSessionSlots: (): unknown[] => [],
 }));
@@ -259,6 +260,24 @@ describe('workbench', () => {
     menu.openWithItem({ item: worn, equipped: true, equipSlot: 32, creature: { unequipSlot: () => {} } });
     expect(removeItem).toHaveBeenCalledWith(stock, 1);
     expect(menu.workingItem).toBe(worn);
+  });
+
+  it("doesn't open for a KotOR saber whose colour crystal isn't known", () => {
+    const opens = (key: string, tag: string) => {
+      const item = { getTag: () => tag, getStackSize: () => 1, getUpgradeSlot: () => -1 };
+      gameState.GameKey = key;
+      gameState.InventoryManager = { inventory: [item], removeItem: jest.fn() };
+      const menu = menuOf(MenuUpgrade);
+      menu.open = jest.fn();
+      menu.openWithItem({ item }, 2);
+      // The item stays in the pack when the screen doesn't open.
+      expect(gameState.InventoryManager.removeItem).toHaveBeenCalledTimes(menu.open.mock.calls.length);
+      return menu.open.mock.calls.length === 1;
+    };
+    expect(opens('KOTOR', 'known')).toBe(true);
+    expect(opens('KOTOR', 'odd')).toBe(false);
+    expect(opens('TSL', 'odd')).toBe(true);
+    gameState.GameKey = undefined;
   });
 
   it("takes an item straight off a companion who isn't in the party", () => {

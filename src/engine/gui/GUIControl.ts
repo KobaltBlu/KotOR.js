@@ -2260,6 +2260,9 @@ export class GUIControl {
     return this;
   }
 
+  /** Played when the mouse clicks this control; empty for controls that make their own sound. */
+  clickSound: string = 'gui_click';
+
   tooltipText: string = '';
   tooltipTimer: number = 3000;
   tooltipVisible: boolean = false;

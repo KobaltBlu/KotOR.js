@@ -723,7 +723,7 @@ export class IngameControls {
           Mouse.clickItem = null;
           GameState.MenuManager.activeGUIElement = control;
           control.processEventListener('click', [customEvent]);
-          GameState.guiAudioEmitter.playSoundFireAndForget('gui_click');
+          if(control.clickSound) GameState.guiAudioEmitter.playSoundFireAndForget(control.clickSound);
           Mouse.leftClick = false;
           EventManager.FireEvent('menu.click', {
             name: control.name,
@@ -1310,6 +1310,7 @@ export class IngameControls {
         GameState.MenuManager.InGameOverlay.onClearOneButtonPressed();
         return;
       }
+      GameState.guiAudioEmitter?.playSoundFireAndForget?.('gui_click');
       GameState.MenuManager.InGameOverlay.onClearAllButtonPressed();
     });
 
@@ -2105,7 +2106,7 @@ export class IngameControls {
 
   /**
    * HandleZMouse — wheel over action buttons
-   * cycles the matching ActionMenuPanel (BTN_TARGET* / BTN_ACTION*).
+   * cycles the matching ActionMenuPanel, as its arrows do.
    */
   cycleHoveredActionMenu(direction: number){
     const controls = this.MenuGetActiveUIElements();
@@ -2116,29 +2117,19 @@ export class IngameControls {
 
       let panelIndex = -1;
       let isTarget = false;
-      let match = name.match(/^BTN_TARGET(?:UP|DOWN)?(\d+)$/);
+      let match = name.match(/^(?:BTN|LBL)_TARGET(?:UP|DOWN)?(\d+)$/);
       if(match){
         isTarget = true;
         panelIndex = parseInt(match[1], 10);
       }else{
-        match = name.match(/^BTN_ACTION(?:UP|DOWN)?(\d+)$/);
+        match = name.match(/^(?:BTN|LBL)_ACTION(?:UP|DOWN)?(\d+)$/);
         if(match){
           panelIndex = parseInt(match[1], 10);
         }
       }
       if(panelIndex < 0) continue;
 
-      const panels = isTarget
-        ? GameState.ActionMenuManager.ActionPanels.targetPanels
-        : GameState.ActionMenuManager.ActionPanels.selfPanels;
-      const panel = panels?.[panelIndex];
-      if(!panel || panel.actions.length <= 1) return;
-
-      if(direction < 0){
-        panel.previousAction();
-      }else{
-        panel.nextAction();
-      }
+      GameState.ActionMenuManager.stepSlot(isTarget, panelIndex, direction);
       return;
     }
   }
@@ -2220,7 +2211,7 @@ export class IngameControls {
       const chosen = xbox.chosenSlot();
       if(chosen < 0) return;
       this.selectedActionPanelIndex = chosen;
-      xbox.cycleWithinSlot(chosen, direction);
+      if(xbox.cycleWithinSlot(chosen, direction)) GameState.guiAudioEmitter?.playSoundFireAndForget?.('gui_actscroll');
       GameState.AutoPauseManager.SignalAutoPauseEvent(AutoPauseState.ActionMenuUsed);
       return;
     }
@@ -2233,13 +2224,8 @@ export class IngameControls {
     const entry = this.getActionPanelAtSlot(this.selectedActionPanelIndex);
     if(!entry?.panel || entry.panel.actions.length <= 1) return;
 
-    if(direction < 0){
-      entry.panel.previousAction();
-    }else{
-      entry.panel.nextAction();
-    }
+    GameState.ActionMenuManager.stepSlot(entry.slot.isTarget, entry.slot.index, direction);
     this.refreshSelectedActionPanelUI(entry.slot.isTarget, entry.slot.index);
-    GameState.AutoPauseManager.SignalAutoPauseEvent(AutoPauseState.ActionMenuUsed);
   }
 
   activateSelectedActionPanel(){

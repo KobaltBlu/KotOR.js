@@ -89,6 +89,10 @@ export class CreatureDeathCorpseService {
   }
 
   onDeath(){
+    if((this.runtime.getParty?.() ?? [])[0] === this.host){
+      GameState.MenuManager?.CancelPopUps?.();
+    }
+
     this.host.weaponPowered(false);
 
     // Kill experience is awarded before the OnDeath script runs.

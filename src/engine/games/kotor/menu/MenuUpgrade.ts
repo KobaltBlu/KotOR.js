@@ -24,6 +24,7 @@ import {
   TLK_UPGRADE_LEVEL_TOO_LOW,
   TLK_NO_DESCRIPTION,
   buildSessionSlots,
+  findCrystalRowForItem,
   findInventoryItemByTag,
   findUpgradeRowForType,
   getCrystalTemplate,
@@ -392,6 +393,14 @@ export class MenuUpgrade extends GameMenu {
       ? category
       : getUpgradableType(source.item);
     if(this.category === UpgradeCategory.NONE || !source?.item){
+      return;
+    }
+    // In KotOR a saber whose colour crystal isn't known can't be worked on.
+    if(
+      this.category === UpgradeCategory.LIGHTSABER &&
+      GameState.GameKey === GameEngineType.KOTOR &&
+      findCrystalRowForItem(source.item) < 0
+    ){
       return;
     }
 

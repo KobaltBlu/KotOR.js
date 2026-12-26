@@ -30,9 +30,12 @@ import {
   clearActionIcon as clearActionIconUtil,
   clearAllCombatActions,
   clearOneCombatAction,
+  getQueuedOrders,
   getReticleScreenPoint as getReticleScreenPointUtil,
   getTargetMenuBounds as getTargetMenuBoundsUtil,
   getTargetMenuPoint as getTargetMenuPointUtil,
+  hasCurrentOrder,
+  partyPortraitFor,
   placeEdgeArrow,
   positionTargetMenu as positionTargetMenuUtil,
   type MenuPointScratch,
@@ -77,12 +80,28 @@ const TLK_TOOLTIP_MESSAGES  = 48223;
 const TLK_TOOLTIP_ABILITIES = 48224;
 const TLK_TOOLTIP_CHARACTER = 48225;
 
-const TLK_TOOLTIP_FRIENDLY_POWER = 48486;
-const TLK_TOOLTIP_FRIENDLY_ITEM = 48291;
-const TLK_TOOLTIP_FRIENDLY_NON_MEDICAL_ITEM = 48299;
-const TLK_TOOLTIP_FRIENDLY_MINE = 48295;
+/** Hover help for the action slots and their arrows. */
+export interface SlotTooltips {
+  up: number;
+  down: number;
+  self: number[];
+  target: number[];
+}
 
-const preloadTextures = ['enemy_bar', 'hostilearrow', 'friend_bar', 'friendlyarrow'];
+const TLK_TOOLTIP_SLOTS: SlotTooltips = {
+  up: 48465,
+  down: 48466,
+  self: [48486, 48291, 48299, 48295],
+  target: [48303, 48307, 48311],
+};
+
+const SELF_SLOT_KEYS = [KeyMapAction.PersonalPowerAct, KeyMapAction.PersonalMedicalAct, KeyMapAction.PersonalOtherAct, KeyMapAction.PersonalMinesAct];
+const TARGET_SLOT_KEYS = [KeyMapAction.TargetLeftAct, KeyMapAction.TargetMiddleAct, KeyMapAction.TargetRightAct];
+
+/** The frame around an action slot with nothing in it. */
+const EMPTY_SLOT_OPACITY = 0.5;
+
+const preloadTextures = ['enemy_bar', 'hostilearrow', 'friend_bar', 'friendlyarrow', 'poison_bar'];
 const preloadTexturesMap = new Map<string, OdysseyTexture>();
 
 /** Relative layout captured from GUI extents (Initialize). */
@@ -422,34 +441,12 @@ export class InGameOverlay extends GameMenu {
         }
       });
 
-      this.BTN_CHAR2.addEventListener('click', (e) => {
-        GameState.PartyManager.SwitchLeaderAtIndex(2);
-        switch(Math.floor(Math.random() * (4 - 1) + 1)){
-          case 2:
-            GameState.PartyManager.party[0].playSoundSet(SSFType.SELECT_2);
-          break;
-          case 3:
-            GameState.PartyManager.party[0].playSoundSet(SSFType.SELECT_3);
-          break;
-          default:
-            GameState.PartyManager.party[0].playSoundSet(SSFType.SELECT_1);
-          break;
-        }
+      this.BTN_CHAR2.addEventListener('click', () => {
+        if(this.leadFromPortrait(2)) this.playSelectSound();
       });
 
-      this.BTN_CHAR3.addEventListener('click', (e) => {
-        GameState.PartyManager.SwitchLeaderAtIndex(1);
-        switch(Math.floor(Math.random() * (4 - 1) + 1)){
-          case 2:
-            GameState.PartyManager.party[0].playSoundSet(SSFType.SELECT_2);
-          break;
-          case 3:
-            GameState.PartyManager.party[0].playSoundSet(SSFType.SELECT_3);
-          break;
-          default:
-            GameState.PartyManager.party[0].playSoundSet(SSFType.SELECT_1);
-          break;
-        }
+      this.BTN_CHAR3.addEventListener('click', () => {
+        if(this.leadFromPortrait(3)) this.playSelectSound();
       });
 
       // OnClearAllButtonPressed → ClearAllActions (keymap CancleCombat / 0xf0)
@@ -476,25 +473,7 @@ export class InGameOverlay extends GameMenu {
           .setTooltipText(GameState.TLKManager.TLKStrings[TLK_TOOLTIP_CLEARONE]?.Value ?? '');
       }
 
-      this.LBL_QUEUE0.addEventListener('click', (e) => {
-        e.stopPropagation();
-        GameState.PartyManager.getCurrentPlayer()?.clearCombatAction();
-      });
-
-      this.LBL_QUEUE1.addEventListener('click', (e) => {
-        e.stopPropagation();
-        GameState.PartyManager.getCurrentPlayer().clearCombatActionAtIndex(0);
-      });
-
-      this.LBL_QUEUE2.addEventListener('click', (e) => {
-        e.stopPropagation();
-        GameState.PartyManager.getCurrentPlayer().clearCombatActionAtIndex(1);
-      });
-
-      this.LBL_QUEUE3.addEventListener('click', (e) => {
-        e.stopPropagation();
-        GameState.PartyManager.getCurrentPlayer().clearCombatActionAtIndex(2);
-      });
+      this.bindActionQueue();
 
       for(let i = 0; i < GameState.ActionMenuManager.TARGET_MENU_COUNT; i++){
 
@@ -505,16 +484,14 @@ export class InGameOverlay extends GameMenu {
 
         this.getControlByName('BTN_TARGETUP'+i).addEventListener('click', (e) => {
           e.stopPropagation();
-          GameState.ActionMenuManager.ActionPanels.targetPanels[i].previousAction();
+          GameState.ActionMenuManager.stepSlot(true, i, -1);
           this.UpdateTargetUIIcon(i);
-          GameState.AutoPauseManager.SignalAutoPauseEvent(AutoPauseState.ActionMenuUsed);
         });
 
         this.getControlByName('BTN_TARGETDOWN'+i).addEventListener('click', (e) => {
           e.stopPropagation();
-          GameState.ActionMenuManager.ActionPanels.targetPanels[i].nextAction();
+          GameState.ActionMenuManager.stepSlot(true, i, 1);
           this.UpdateTargetUIIcon(i);
-          GameState.AutoPauseManager.SignalAutoPauseEvent(AutoPauseState.ActionMenuUsed);
         });
 
       }
@@ -528,34 +505,21 @@ export class InGameOverlay extends GameMenu {
 
         this.getControlByName('BTN_ACTIONUP'+i).addEventListener('click', (e) => {
           e.stopPropagation();
-          GameState.ActionMenuManager.ActionPanels.selfPanels[i].previousAction();
+          GameState.ActionMenuManager.stepSlot(false, i, -1);
           this.UpdateSelfUIIcon(i);
           this.UpdateActionDescription();
-          GameState.AutoPauseManager.SignalAutoPauseEvent(AutoPauseState.ActionMenuUsed);
         });
 
         this.getControlByName('BTN_ACTIONDOWN'+i).addEventListener('click', (e) => {
           e.stopPropagation();
-          GameState.ActionMenuManager.ActionPanels.selfPanels[i].nextAction();
+          GameState.ActionMenuManager.stepSlot(false, i, 1);
           this.UpdateSelfUIIcon(i);
           this.UpdateActionDescription();
-          GameState.AutoPauseManager.SignalAutoPauseEvent(AutoPauseState.ActionMenuUsed);
         });
 
       }
 
-      this.BTN_ACTION0.setKeymapAction(KeyMapAction.PersonalPowerAct).setTooltipText(
-        GameState.TLKManager.TLKStrings[TLK_TOOLTIP_FRIENDLY_POWER].Value
-      );
-      this.BTN_ACTION1.setKeymapAction(KeyMapAction.PersonalMedicalAct).setTooltipText(
-        GameState.TLKManager.TLKStrings[TLK_TOOLTIP_FRIENDLY_ITEM].Value
-      );
-      this.BTN_ACTION2.setKeymapAction(KeyMapAction.PersonalOtherAct).setTooltipText(
-        GameState.TLKManager.TLKStrings[TLK_TOOLTIP_FRIENDLY_NON_MEDICAL_ITEM].Value
-      );
-      this.BTN_ACTION3.setKeymapAction(KeyMapAction.PersonalMinesAct).setTooltipText(
-        GameState.TLKManager.TLKStrings[TLK_TOOLTIP_FRIENDLY_MINE].Value
-      );
+      this.setSlotTooltips(TLK_TOOLTIP_SLOTS);
 
       this.BTN_MINIMAP.addEventListener('click', (e) => {
         e.stopPropagation();
@@ -640,6 +604,75 @@ export class InGameOverlay extends GameMenu {
    */
   onClearAllButtonPressed() {
     clearAllCombatActions(GameState.PartyManager.getCurrentPlayer());
+    releaseCombatMessage();
+    GameState.ActionMenuManager.clearFeedback();
+  }
+
+  /** Clicking portrait 2 or 3 gives that companion the lead, unless they are down. */
+  protected leadFromPortrait(portrait: number): boolean {
+    const party = GameState.PartyManager.party;
+    const index = party.length < 3 ? 1 : portrait - 1;
+    if(!party[index] || party[index].isDead()) return false;
+    GameState.PartyManager.SwitchLeaderAtIndex(index);
+    return true;
+  }
+
+  private playSelectSound() {
+    const lines = [SSFType.SELECT_1, SSFType.SELECT_2, SSFType.SELECT_3];
+    GameState.PartyManager.party[0].playSoundSet(lines[Math.floor(Math.random() * lines.length)]);
+  }
+
+  /** Give the slots and their arrows hover help. They make their own sounds, so no click. */
+  protected setSlotTooltips(text: SlotTooltips) {
+    const set = (name: string, strRef: number, key?: KeyMapAction) => {
+      const control = this.getControlByName(name);
+      if(!control) return;
+      if(key !== undefined) control.setKeymapAction(key);
+      control.setTooltipText(GameState.TLKManager.GetStringById(strRef)?.Value ?? '');
+      control.clickSound = '';
+    };
+    const slots = (kind: string, icons: number[], keys: KeyMapAction[]) => icons.forEach((strRef, i) => {
+      set('LBL_' + kind + i, strRef, keys[i]);
+      set('BTN_' + kind + 'UP' + i, text.up, KeyMapAction.ActionMenuUp);
+      set('BTN_' + kind + 'DOWN' + i, text.down, KeyMapAction.ActionMenuDown);
+    });
+    slots('ACTION', text.self, SELF_SLOT_KEYS);
+    slots('TARGET', text.target, TARGET_SLOT_KEYS);
+  }
+
+  /** Light a slot's frame when it holds an action, and dim it when it doesn't. */
+  protected dimSlotFrame(name: string, filled: boolean) {
+    const frame = this.getControlByName(name);
+    if(frame) frame.borderAlpha = filled ? 1 : EMPTY_SLOT_OPACITY;
+  }
+
+  /** Clicking a queued order takes it off the queue. */
+  protected bindActionQueue() {
+    [this.LBL_QUEUE0, this.LBL_QUEUE1, this.LBL_QUEUE2, this.LBL_QUEUE3].forEach((label, i) => {
+      label.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const pc = GameState.PartyManager.getCurrentPlayer();
+        if(!pc) return;
+        const waiting = i - (hasCurrentOrder(pc) ? 1 : 0);
+        if(waiting >= 0) pc.clearCombatActionAtIndex(waiting);
+        else if(pc.combatRound.action) pc.clearCombatAction();
+      });
+    });
+  }
+
+  protected drawActionQueue(pc: Creature) {
+    const orders = getQueuedOrders(pc);
+    [this.LBL_QUEUE0, this.LBL_QUEUE1, this.LBL_QUEUE2, this.LBL_QUEUE3].forEach((label, i) => {
+      const icon = orders[i]?.icon;
+      if(!icon){
+        label.clearFillTexture();
+        return;
+      }
+      if(label.getFillTextureName() != icon){
+        void label.setFillTextureName(icon, true, { transparent: true });
+      }
+      label.setChromeOpacity(orders[i].opacity);
+    });
   }
 
   /**
@@ -799,6 +832,7 @@ export class InGameOverlay extends GameMenu {
 
   UpdateTargetUIIcon(index = 0) {
     const guiControl = this.getControlByName('LBL_TARGET' + index);
+    this.dimSlotFrame('BTN_TARGET' + index, GameState.ActionMenuManager.ActionPanels.targetPanels[index].actions.length > 0);
     if (!GameState.ActionMenuManager.ActionPanels.targetPanels[index].actions.length) {
       this.clearActionIcon(guiControl);
       return;
@@ -813,12 +847,15 @@ export class InGameOverlay extends GameMenu {
     if (guiControl.getFillTextureName() != action.icon) {
       void guiControl.setFillTextureName(action.icon, true, { transparent: true });
     }
-    this.applyActionIconEnabled(guiControl, action.enabled !== false);
+    // Nobody can act on the target while the leader is down.
+    this.applyActionIconEnabled(guiControl, action.enabled !== false && !GameState.ActionMenuManager.oPC?.isDead?.());
+    this.applySlotBlink(guiControl, true, index, action.icon);
   }
 
   UpdateSelfUIIcon(index = 0) {
     const guiControl = this.getControlByName('LBL_ACTION' + index);
     const action = GameState.ActionMenuManager.ActionPanels.selfPanels[index]?.getSelectedAction();
+    this.dimSlotFrame('BTN_ACTION' + index, !!action);
     if (!action) {
       this.clearActionIcon(guiControl);
       return;
@@ -829,7 +866,14 @@ export class InGameOverlay extends GameMenu {
     // A dead character's whole personal bar is greyed.
     const pc = GameState.ActionMenuManager.oPC;
     const lit = action.enabled !== false && !pc?.isDead?.();
-    applyActionIconEnabledUtil(guiControl, lit, true);
+    applyActionIconEnabledUtil(guiControl, lit);
+    this.applySlotBlink(guiControl, false, index, action.icon);
+  }
+
+  /** A slot blinks once when its action is used. */
+  protected applySlotBlink(guiControl: GUIButton, isTarget: boolean, index: number, icon: string) {
+    const opacity = GameState.ActionMenuManager.getSlotBlinkOpacity(isTarget, index, icon);
+    if (opacity !== undefined) guiControl.setChromeOpacity(opacity);
   }
 
   applyActionIconEnabled(guiControl: GUIButton, enabled: boolean){
@@ -932,9 +976,11 @@ export class InGameOverlay extends GameMenu {
     if(!this.LBL_ACTIONDESC) return;
     const manager = GameState.ActionMenuManager;
     let desc = '';
+    let opacity = 1;
 
     if(manager.feedbackTimer > 0 && manager.feedbackStrRef >= 0){
       desc = GameState.TLKManager.GetStringById(manager.feedbackStrRef)?.Value || '';
+      opacity = manager.getFeedbackOpacity();
     }else{
       let slot = -1;
       for(let i = 0; i < manager.SELF_MENU_COUNT; i++){
@@ -953,13 +999,34 @@ export class InGameOverlay extends GameMenu {
     }
 
     if(desc){
-      this.LBL_ACTIONDESC.setText(desc);
+      if(this.LBL_ACTIONDESC.text.text !== desc){
+        this.LBL_ACTIONDESC.setText(desc);
+        this.fitActionDescription();
+      }
+      if(this.LBL_ACTIONDESC.text.material) this.LBL_ACTIONDESC.text.material.uniforms.opacity.value = opacity;
       this.LBL_ACTIONDESC.show();
       this.LBL_ACTIONDESCBG?.show();
     }else{
       this.LBL_ACTIONDESC.hide();
       this.LBL_ACTIONDESCBG?.hide();
     }
+  }
+
+  /** The text and its box are as tall as the text, and grow upward from where their bottom edges sit. */
+  protected fitActionDescription(){
+    const label = this.LBL_ACTIONDESC;
+    // The touch HUD places the box itself.
+    if(this.mobileHud?.active) return;
+    const height = label.getIdealHeight();
+    if(!(height > 0)) return;
+    for(const control of [label, this.LBL_ACTIONDESCBG]){
+      if(!control || control.extent.height === height) continue;
+      control.extent.top += control.extent.height - height;
+      control.extent.height = height;
+      control.resizeControl();
+      control.recalculate();
+    }
+    label.updateTextGeometry(label.text.text);
   }
 
   /**
@@ -1121,18 +1188,17 @@ export class InGameOverlay extends GameMenu {
     const selected = GameState.CursorManager.selectedObject;
     const isHostile = GameState.CursorManager.isReticleHostile(selected);
 
-    if (isHostile) {
-      if (this.PB_HEALTH.getFillTextureName() != 'enemy_bar') {
-        this.PB_HEALTH.setFillTextureName('enemy_bar');
-        this.PB_HEALTH.setFillTexture(preloadTexturesMap.get('enemy_bar'));
-      }
-      this.namePlateArrowSprite.texture = 'hostilearrow';
-    } else {
-      if (this.PB_HEALTH.getFillTextureName() != 'friend_bar') {
-        this.PB_HEALTH.setFillTextureName('friend_bar');
-        this.PB_HEALTH.setFillTexture(preloadTexturesMap.get('friend_bar'));
-      }
-      this.namePlateArrowSprite.texture = 'friendlyarrow';
+    const healthBar = selected.isPoisoned?.() ? 'poison_bar' : isHostile ? 'enemy_bar' : 'friend_bar';
+    if (this.PB_HEALTH.getFillTextureName() != healthBar) {
+      this.PB_HEALTH.setFillTextureName(healthBar);
+      const texture = preloadTexturesMap.get(healthBar);
+      if (texture) this.PB_HEALTH.setFillTexture(texture);
+    }
+    this.namePlateArrowSprite.texture = isHostile ? 'hostilearrow' : 'friendlyarrow';
+    const slotFrame = isHostile ? 'lbl_miscroll_h' : 'lbl_miscroll_f';
+    for (let i = 0; i < GameState.ActionMenuManager.TARGET_MENU_COUNT; i++) {
+      const frame = this.getControlByName('BTN_TARGET' + i);
+      if (frame && frame.getFillTextureName() != slotFrame) void frame.setFillTextureName(slotFrame);
     }
 
     const nameLine = this.getTargetNameLine(selected);
@@ -1253,6 +1319,7 @@ export class InGameOverlay extends GameMenu {
     // Combat can end stealth without the button being pressed.
     const stealthed = !!GameState.PartyManager.getCurrentPlayer()?.stealthMode;
     if (this.TB_STEALTH && !!this.TB_STEALTH.value !== stealthed) this.TB_STEALTH.setValue(stealthed);
+    manager.updateSlotBlinks(delta);
     for (let i = 0; i < manager.SELF_MENU_COUNT; i++) {
       // Leaving a mode slot (behavior, form, implant) without clicking
       // drops the preview and shows the active mode again.
@@ -1427,6 +1494,7 @@ export class InGameOverlay extends GameMenu {
       GameState.ActionMenuManager.SetTarget(this._canShowTargetUI() ? GameState.CursorManager.selectedObject : undefined);
       GameState.ActionMenuManager.UpdateMenuActions();
       GameState.ActionMenuManager.updateFeedback(delta);
+      GameState.ActionMenuManager.updateSlotBlinks(delta);
       this.xboxHud.updateHud(delta);
       return;
     }
@@ -1469,15 +1537,7 @@ export class InGameOverlay extends GameMenu {
 
     for (let i = 0; i < GameState.PartyManager.party.length; i++) {
       let partyMember = GameState.PartyManager.party[i];
-      let id = i;
-      switch (i) {
-      case 1:
-        id = 2;
-        break;
-      case 2:
-        id = 1;
-        break;
-      }
+      const id = partyPortraitFor(i, GameState.PartyManager.party.length) - 1;
       this.TogglePartyMember(id, true);
       let pmBG = this.getControlByName('LBL_CHAR' + (id + 1));
       const portraitResRef = partyMember.getPortraitResRef();
@@ -1500,38 +1560,7 @@ export class InGameOverlay extends GameMenu {
     if (getClientCombatMode()) {
       this.showCombatUI();
       this.drawCombatMessage();
-      let action0 = oPC.combatRound.action;
-      let action1 = oPC.combatRound.scheduledActionList[0];
-      let action2 = oPC.combatRound.scheduledActionList[1];
-      let action3 = oPC.combatRound.scheduledActionList[2];
-      if (action0 != undefined) {
-        if (this.LBL_QUEUE0.getFillTextureName() != action0.iconResRef) {
-          void this.LBL_QUEUE0.setFillTextureName(action0.iconResRef, true, { transparent: true });
-        }
-      } else {
-        this.LBL_QUEUE0.clearFillTexture();
-      }
-      if (action1 != undefined) {
-        if (this.LBL_QUEUE1.getFillTextureName() != action1.iconResRef) {
-          void this.LBL_QUEUE1.setFillTextureName(action1.iconResRef, true, { transparent: true });
-        }
-      } else {
-        this.LBL_QUEUE1.clearFillTexture();
-      }
-      if (action2 != undefined) {
-        if (this.LBL_QUEUE2.getFillTextureName() != action2.iconResRef) {
-          void this.LBL_QUEUE2.setFillTextureName(action2.iconResRef, true, { transparent: true });
-        }
-      } else {
-        this.LBL_QUEUE2.clearFillTexture();
-      }
-      if (action3 != undefined) {
-        if (this.LBL_QUEUE3.getFillTextureName() != action3.iconResRef) {
-          void this.LBL_QUEUE3.setFillTextureName(action3.iconResRef, true, { transparent: true });
-        }
-      } else {
-        this.LBL_QUEUE3.clearFillTexture();
-      }
+      this.drawActionQueue(oPC);
     } else {
       if (this.LBL_QUEUE0?.isVisible()) releaseCombatMessage();
       this.hideCombatUI();

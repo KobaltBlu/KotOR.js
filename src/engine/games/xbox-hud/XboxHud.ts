@@ -13,7 +13,7 @@ import { isCreature } from "@engine/module/guards/isCreature";
 import { isDoor } from "@engine/module/guards/isDoor";
 import { isPlaceable } from "@engine/module/guards/isPlaceable";
 import { isTrigger } from "@engine/module/guards/isTrigger";
-import { applyActionIconEnabled, clearActionIcon } from "@engine/games/ingameOverlay";
+import { applyActionIconEnabled, clearActionIcon, getQueuedOrders, partyPortraitFor } from "@engine/games/ingameOverlay";
 import { portraitMark } from "@engine/games/portraitArrows";
 import {
   type XboxSlotPanel, type XboxTargetKind, chosenFilledSlot, entryMatches, nextFilledSlot, slotActionCount,
@@ -525,11 +525,12 @@ export class XboxHud extends GameMenu {
     return nextFilledSlot(this.slotCounts(), current, direction);
   }
 
-  /** Step the chosen slot's action. */
-  cycleWithinSlot(slot: number, direction: number){
+  /** Step the chosen slot's action. Returns true when it changed. */
+  cycleWithinSlot(slot: number, direction: number): boolean {
     const panels = this.slotPanels(slot);
-    if(slotActionCount(panels) <= 1) return;
+    if(slotActionCount(panels) <= 1) return false;
     this.activeSource[slot] = stepSlotAction(panels, this.activeSource[slot] ?? 0, direction);
+    return true;
   }
 
   /** Use the chosen slot's action. */
@@ -558,8 +559,7 @@ export class XboxHud extends GameMenu {
       return;
     }
     if(ref.isTarget){
-      const manager = GameState.ActionMenuManager;
-      if(manager.oPC) manager.activateMenuItem(picked.action, manager.oTarget);
+      GameState.ActionMenuManager.onTargetMenuAction(ref.index);
     }else{
       GameState.ActionMenuManager.onSelfMenuAction(ref.index);
     }
@@ -572,7 +572,8 @@ export class XboxHud extends GameMenu {
 
   updateSlots(){
     const chosen = this.chosenSlot();
-    const pcDead = !!GameState.ActionMenuManager.oPC?.isDead?.();
+    const manager = GameState.ActionMenuManager;
+    const pcDead = !!manager.oPC?.isDead?.();
     for(let i = 0; i < this.slots.length; i++){
       const slot = this.slots[i];
       const panels = this.slotPanels(i);
@@ -603,7 +604,10 @@ export class XboxHud extends GameMenu {
         this.activeSource[i] = picked.source;
         slot.icon?.show();
         this.setTexture(slot.icon, picked.action.icon);
-        applyActionIconEnabled(slot.icon as any, picked.action.enabled !== false && !(pcDead && this.slotRef(i, picked.source)?.isTarget === false));
+        const ref = this.slotRef(i, picked.source);
+        applyActionIconEnabled(slot.icon as any, picked.action.enabled !== false && !(pcDead && ref));
+        const blink = ref && manager.getSlotBlinkOpacity(ref.isTarget, ref.index, picked.action.icon);
+        if(blink !== undefined) slot.icon?.setChromeOpacity(blink);
       }else{
         clearActionIcon(slot.icon as any);
       }
@@ -616,7 +620,9 @@ export class XboxHud extends GameMenu {
     if(!desc) return;
     const manager = GameState.ActionMenuManager;
     let text = '';
+    let opacity = 1;
     if(manager.feedbackTimer > 0 && manager.feedbackStrRef >= 0){
+      opacity = manager.getFeedbackOpacity();
       text = GameState.TLKManager.GetStringById(manager.feedbackStrRef)?.Value || '';
     }else{
       const chosen = this.chosenSlot();
@@ -636,6 +642,7 @@ export class XboxHud extends GameMenu {
     }
     if(text){
       if(desc.text?.text != text) desc.setText(text);
+      if(desc.text?.material) desc.text.material.uniforms.opacity.value = opacity;
       this.fitTextBox(desc.getIdealHeight?.() || 17);
       desc.show();
       this.ctl('LBL_ACTIONDESCBG')?.show();
@@ -688,8 +695,7 @@ export class XboxHud extends GameMenu {
     for(let n = 1; n <= 3; n++) this.togglePartyMember(n, false);
     for(let i = 0; i < party.length && i < 3; i++){
       const member = party[i];
-      // Leader, then the second member top right, the third between them.
-      const n = i === 0 ? 1 : i === 1 ? 3 : 2;
+      const n = partyPortraitFor(i, party.length);
       this.togglePartyMember(n, true);
       const portrait = this.ctl('LBL_CHAR' + n);
       const resref = member.getPortraitResRef();
@@ -722,14 +728,15 @@ export class XboxHud extends GameMenu {
       return;
     }
     this.ctl('LBL_BG1')?.show();
-    const actions = [pc.combatRound.action, ...pc.combatRound.scheduledActionList.slice(0, 3)];
+    const orders = getQueuedOrders(pc);
     for(let i = 0; i < 4; i++){
       const label = this.ctl('LBL_QUEUE' + i);
       if(!label) continue;
       label.show();
-      const action = actions[i];
-      if(action){
-        this.setTexture(label, action.iconResRef);
+      const order = orders[i];
+      if(order?.icon){
+        this.setTexture(label, order.icon);
+        label.setChromeOpacity(order.opacity);
       }else{
         label.clearFillTexture();
       }

@@ -48,6 +48,17 @@ describe('letting go of a menu button', () => {
     expect(button.click).toHaveBeenCalledTimes(1);
   });
 
+  it('plays the control\'s click sound, or none for one that makes its own', () => {
+    const played = GameState.guiAudioEmitter.playSoundFireAndForget as jest.Mock;
+    for(const clickSound of ['gui_click', '']){
+      const button = Object.assign(control('LBL_ACTION0'), { clickSound });
+      press(10, [button]);
+      release(10, [button]);
+      expect(button.click).toHaveBeenCalledTimes(1);
+    }
+    expect(played.mock.calls).toEqual([['gui_click']]);
+  });
+
   it('does nothing when the pointer slid off, to another button, the screen or the world', () => {
     const button = control('BTN_NEWGAME');
     const other = control('BTN_LOADGAME');

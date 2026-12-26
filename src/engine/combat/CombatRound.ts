@@ -1672,6 +1672,7 @@ export class CombatRound {
     action.animationTime = 1500;
     action.item = item;
     action.inventorySlot = slot | 0;
+    action.iconResRef = 'i_equip';
     action.equipInstant = !!instant;
     this.scheduledActionList.unshift(action);
   }
@@ -1688,6 +1689,7 @@ export class CombatRound {
     action.animationTime = 1500;
     action.item = item;
     action.target = item;
+    action.iconResRef = 'i_unequip';
     action.equipInstant = !!instant;
     this.scheduledActionList.unshift(action);
   }

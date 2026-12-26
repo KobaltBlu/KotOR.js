@@ -63,6 +63,22 @@ describe('showing the parts', () => {
     expect(logged).toEqual(['One', 'Two']);
   });
 
+  it('logs lines with their names filled in, and none that are empty', () => {
+    const logged: string[] = [];
+    (GameState as any).DialogMessageManager = { AddEntry: (entry: any) => logged.push(entry.message) };
+    (GameState as any).PartyManager = {
+      party: [], ActualPlayerTemplate: { getFieldByLabel: () => ({ getValue: () => 'Tess' }) },
+    };
+    dialog.owner = { getName: () => 'Zhar' };
+    for(const text of ['Well met, <FirstName>. {bows}', '{nods}', '']){
+      const n = node(text);
+      n.awardPlotIndexXP = () => {};
+      enter(n);
+      n.updateJournal();
+    }
+    expect(logged).toEqual(['Well met, Tess.']);
+  });
+
   it('leaves replies alone', () => {
     enter(node('One ## Two'));
     expect(enter(node('A reply', DLGNodeType.REPLY))).toBe('A reply');

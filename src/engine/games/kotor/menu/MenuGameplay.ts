@@ -182,6 +182,23 @@ export class MenuGameplay extends GameMenu {
     this.setDescription(TLK_DESC_DIFFICULTY);
   }
 
+  /** Left and right change the difficulty while it is picked. */
+  protected stepDifficulty(button: GUIButton): boolean {
+    if(this.getPadFocus() !== this.BTN_DIFFICULTY) return false;
+    const before = this.selectedDifficulty;
+    button.click();
+    if(this.selectedDifficulty !== before) this.playGuiSound('gui_scroll');
+    return true;
+  }
+
+  triggerControllerDLeftPress(){
+    if(!this.stepDifficulty(this.BTN_DIFFLEFT)) super.triggerControllerDLeftPress();
+  }
+
+  triggerControllerDRightPress(){
+    if(!this.stepDifficulty(this.BTN_DIFFRIGHT)) super.triggerControllerDRightPress();
+  }
+
   /** Default: Normal difficulty, Autosave and Combat Movement on, the rest off. */
   resetToDefaults(){
     this.selectedDifficulty = this.difficultyList[1] ?? this.difficultyList[0];

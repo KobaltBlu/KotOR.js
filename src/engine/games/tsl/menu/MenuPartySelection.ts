@@ -100,6 +100,15 @@ export class MenuPartySelection extends K1_MenuPartySelection {
     this.readOnlyWhenUnescapable = true;
   }
 
+  /** Q and E go on to the screens either side, unless a script asked for the party. */
+  triggerControllerBumperLPress() {
+    if(!this.requireAccept) this.manager.MenuTop.BTN_ABI.click();
+  }
+
+  triggerControllerBumperRPress() {
+    if(!this.requireAccept) this.manager.MenuTop.BTN_JOU.click();
+  }
+
   async menuControlInitializer(skipInit: boolean = false) {
     await super.menuControlInitializer(true);
     if(skipInit) return;

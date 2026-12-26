@@ -243,6 +243,12 @@ export class MenuManager {
     }
   }
 
+  /** Cancel the message box or container window that is up, as when the controlled character dies. */
+  static CancelPopUps(){
+    if(MenuManager.InGameConfirm?.isVisible()) MenuManager.InGameConfirm.triggerEscapePress();
+    if(MenuManager.MenuContainer?.isVisible()) MenuManager.MenuContainer.close();
+  }
+
   /** Get the topmost menu in the active menu stack. */
   static GetCurrentMenu() : GameMenu | undefined {
     if(!MenuManager.activeMenus.length) return undefined;

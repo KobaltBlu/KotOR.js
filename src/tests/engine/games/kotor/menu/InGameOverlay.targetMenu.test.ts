@@ -24,6 +24,7 @@ const control = (width: number, height: number) => ({
   setText(text: string){ this.text.text = text; },
   getIdealHeight(){ return this.extent.height; },
   getFillTextureName: () => 'friend_bar',
+  setFillTextureName(){},
   setProgress(){},
   hitCheckMouse(x: number, y: number){
     const e = this.extent;
