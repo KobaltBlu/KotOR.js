@@ -5,6 +5,7 @@ import type { GUIProtoItem } from "@engine/gui/GUIProtoItem";
 import { GUIFeatItem } from "@engine/games/kotor/gui/GUIFeatItem";
 import type { Creature } from "@engine/module/creature/Creature";
 import { TalentFeat } from "@engine/talents";
+import { GameEngineType } from "@core/enums/engine";
 import { GameState } from "@engine/runtime/GameState";
 import { getBonusFeatPicksForLevel, getFeatPicksForLevel } from "@engine/rules/levelUp";
 import {
@@ -14,7 +15,8 @@ import {
   featRequirementsMet,
   hasFeatPrereqs,
 } from "@engine/rules/featChoice";
-import { companionFeatLevel, isFeatBarredForCompanion, isHiddenFeat } from "@engine/rules/grantedFeats";
+import { buildFeatChart } from "@engine/rules/featChart";
+import { isFeatBarredForCompanion, isHiddenFeat } from "@engine/rules/grantedFeats";
 import {
   SkillFlowStatus,
   getFeatId as resolveFeatId,
@@ -478,64 +480,14 @@ export class CharGenFeats extends GameMenu {
   }
 
   buildFeatList() {
-    const feats = GameState.SWRuleSet.feats;
-    const featCount = GameState.SWRuleSet.featCount;
-    const list = [];
-    const tag = this.creature?.getTag?.() || '';
-    if(this.creature){
-      const mainClass = this.featClass();
-      if(mainClass){
-        for (let i = 0; i < featCount; i++) {
-          const feat = feats[i];
-          if (!feat || feat.constant == '****') continue;
-          if (isFeatBarredForCompanion(feat, tag)) continue;
-          // A companion's own feats show although the class list leaves them out.
-          if (companionFeatLevel(feat, tag) > 0) {
-            list.push(feat);
-            continue;
-          }
-          if (!mainClass.isFeatAvailable(feat)) continue;
-          const status = mainClass.getFeatStatus(feat);
-          if (this.hasFeatOrChosen(i) || status == 0 || status == 1 || status == 2) {
-            list.push(feat);
-          }
-        }
-      }
-    }
-
-    const isUnsetPrereq = (id: any) => {
-      if(id == null || id === '****') return true;
-      const n = id | 0;
-      return n < 0 || n === 0xFFFFFFFF || !feats[n];
-    };
-    const groups = [];
-    for (let i = 0; i < list.length; i++) {
-      const feat = list[i];
-      // CreateFeatChart: only root feats (no prereq) start a group.
-      if (!isUnsetPrereq(feat.prereqFeat1) || !isUnsetPrereq(feat.prereqFeat2)) continue;
-
-      const group = [];
-      group.push(feat);
-      const rootId = this.getFeatId(feat);
-      for (let j = 0; j < featCount; j++) {
-        const chainFeat = feats[j];
-        if (!chainFeat || chainFeat.constant == '****') continue;
-        if (chainFeat.prereqFeat1 != rootId && chainFeat.prereqFeat2 != rootId) continue;
-        if (isFeatBarredForCompanion(chainFeat, tag)) continue;
-        if (!isUnsetPrereq(chainFeat.prereqFeat1) && !isUnsetPrereq(chainFeat.prereqFeat2)) {
-          group[2] = chainFeat;
-        } else {
-          group[1] = chainFeat;
-        }
-      }
-      if (group.length) {
-        groups.push(group);
-      }
-    }
-    groups.sort((groupa, groupb) => {
-      const a = groupa[0]?.toolsCategories ?? 0;
-      const b = groupb[0]?.toolsCategories ?? 0;
-      return a > b ? 1 : -1;
+    const cls = this.featClass();
+    const budget = this.pickBudget();
+    const groups = !this.creature || !cls ? [] : buildFeatChart(GameState.SWRuleSet.feats, {
+      cls,
+      tag: this.creature.getTag?.() || '',
+      hasFeat: (id) => this.hasFeatOrChosen(id),
+      bonusPicksOnly: budget.normal <= 0 && budget.bonus > 0,
+      isTSL: GameState.GameKey === GameEngineType.TSL,
     });
     this.LB_FEATS.setItems(groups);
     // Keep selection chrome after rebuild (e.g. after picking a prereq feat).

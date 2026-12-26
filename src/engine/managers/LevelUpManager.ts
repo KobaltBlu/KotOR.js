@@ -1,3 +1,4 @@
+import { GameEngineType } from "@core/enums/engine";
 import { GameState } from "@engine/runtime/GameState";
 import type { Creature } from "@engine/module/creature/Creature";
 import {
@@ -7,6 +8,7 @@ import {
   LevelUpAbilityIndex,
   levelStatRecordFromDraft,
   autoSpendSkillPoints,
+  useClassLevelForAutoLevelUp,
   addFeatToDraft,
   addSpellToDraft,
 } from "@engine/rules/levelUp";
@@ -335,13 +337,9 @@ export class LevelUpManager {
 
     // Ability bump already set to primary in beginLevelUpDraft when due.
 
-    autoSpendSkillPoints(creature, draft, (recom: number) => {
-      // Package-style: scan skills for matching recommended order via class package if present.
-      // Fallback: walk skill indices by recom rank.
-      const pkg = (cls as any).packageSkills as number[] | undefined;
-      if(pkg && pkg[recom - 1] != null) return pkg[recom - 1];
-      return recom - 1;
-    });
+    const byClassLevel = GameState.GameKey !== GameEngineType.TSL;
+    if(byClassLevel) useClassLevelForAutoLevelUp(creature, draft, cls);
+    autoSpendSkillPoints(creature, draft, GameState.CharGenManager.getRecommendedOrder(creature), GameState.GameKey);
 
     // Recommended feats
     const feats = GameState.SWRuleSet?.feats;
@@ -354,6 +352,7 @@ export class LevelUpManager {
           if(feat.getRecom?.(cls) != recom) continue;
           if(creature.getHasFeat(i) || draft.feats.indexOf(i) >= 0) continue;
           if(cls.isFeatAvailable && !cls.isFeatAvailable(feat)) continue;
+          if(byClassLevel && (feat.minCharLevel | 0) > draft.newClassLevel) continue;
           if(!LevelUpManager.canPickFeat(creature, draft, cls, i)) continue;
           if(addFeatToDraft(draft, i)){
             remaining = draft.featPicksRemaining;

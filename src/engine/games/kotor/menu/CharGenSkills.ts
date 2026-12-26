@@ -4,7 +4,7 @@ import { GameMenu } from "@engine/gui";
 import type { GUIListBox, GUILabel, GUIButton, GUIControl } from "@engine/gui";
 import {
   canDecreaseSkillRank,
-  canIncreaseSkillRank,
+  spendRecommendedSkillPoints,
   getMaxSkillRank,
   getSkillPointCost,
   isClassSkill,
@@ -287,28 +287,10 @@ export class CharGenSkills extends GameMenu {
     }
     const skillOrder = mgr.getRecommendedOrder(creature);
 
-    let guard = 0;
-    const maxIterations = mgr.availSkillPoints * SkillType.MAX_SKILLS + 8;
-    let spent = true;
-    while(mgr.availSkillPoints > 0 && spent && guard < maxIterations){
-      spent = false;
-      guard++;
-      for(let i = 0; i < SkillType.MAX_SKILLS; i++){
-        const skillIndex = skillOrder[i];
-        if(skillIndex < 0) continue;
-        if(mgr.availSkillPoints <= 0) break;
-        if(isSkillBlockedForCreature(creature, skillIndex)) continue;
-
-        const rank = mgr.getTempSkillRank(skillIndex);
-        if(!canIncreaseSkillRank(creature, skillIndex, rank, mgr.availSkillPoints, this.skillLevel())){
-          continue;
-        }
-        const cost = getSkillPointCost(creature, skillIndex, true);
-        mgr.setTempSkillRank(skillIndex, rank + 1);
-        mgr.availSkillPoints -= cost;
-        spent = true;
-      }
-    }
+    const ranks: number[] = [];
+    for(let i = 0; i < SkillType.MAX_SKILLS; i++) ranks.push(mgr.getTempSkillRank(i));
+    mgr.availSkillPoints = spendRecommendedSkillPoints(creature, skillOrder, ranks, mgr.availSkillPoints, this.skillLevel());
+    ranks.forEach((rank, i) => mgr.setTempSkillRank(i, rank));
   }
 
   selectSkill(skillId: number) {

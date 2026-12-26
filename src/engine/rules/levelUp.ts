@@ -4,8 +4,9 @@ import type { CreatureClass } from "@engine/combat/CreatureClass";
 import {
   computeSkillPointsGained,
   getCreatureIntelligence,
-  getSkillPointCost,
-  isSkillBlockedForCreature,
+  getCreatureRace,
+  spendRecommendedSkillPoints,
+  type SkillPointCreature,
 } from "@engine/rules/skillPoints";
 
 /**
@@ -235,47 +236,56 @@ export function beginLevelUpDraft(
 }
 
 /**
- * AutoLevelup skill spend — walk recommended skills and spend points.
- * `getRecommendedSkill(recom)` should return skill index or -1.
+ * AutoLevelup skill spend: the class's recommended skills in `order`, best
+ * first. K1 goes by the class being raised alone, for the cap and for what
+ * counts as a class skill; TSL by the whole character.
  */
 export function autoSpendSkillPoints(
   creature: LevelUpCreatureLike,
   draft: LevelUpDraft,
-  getRecommendedSkill: (recom: number) => number
+  order: number[],
+  gameKey: GameEngineType
 ): void {
-  let points = draft.skillPointsRemaining | 0;
-  const level = draft.newTotalLevel | 0;
-  for(let recom = 1; recom <= SkillType.MAX_SKILLS && points > 0; recom++){
-    const skillId = getRecommendedSkill(recom);
-    if(skillId < 0 || skillId >= SkillType.MAX_SKILLS) continue;
-    if(isSkillBlockedForCreature(creature as any, skillId)) continue;
-
-    const cost = getSkillPointCost(creature as any, skillId, true);
-    if(cost <= 0) continue;
-
-    const isCross = cost === 2;
-    let maxRank = level + 3;
-    if(isCross) maxRank = maxRank >> 1;
-
-    const baseline = creature.skills?.[skillId]?.rank | 0;
-    const already = draft.skillRankChanges[skillId] | 0;
-    let current = baseline + already;
-    let room = maxRank - current;
-    if(room <= 0) continue;
-
-    if(isCross){
-      let ranks = Math.min(room, Math.floor(points / 2));
-      if(ranks <= 0) continue;
-      draft.skillRankChanges[skillId] = already + ranks;
-      points -= ranks * 2;
-    }else{
-      let ranks = Math.min(room, points);
-      if(ranks <= 0) continue;
-      draft.skillRankChanges[skillId] = already + ranks;
-      points -= ranks;
-    }
+  const whole = creature as unknown as SkillPointCreature;
+  const byClass = gameKey !== GameEngineType.TSL;
+  const trainee: SkillPointCreature = !byClass ? whole : {
+    classes: creature.classes.filter((c) => c.id === draft.classId),
+    skills: whole.skills,
+    getRace: () => getCreatureRace(whole),
+    isOwnPlayerCharacter: () => !!whole.isOwnPlayerCharacter?.(),
+  };
+  const before = creature.skills.map((skill, i) => (skill?.rank | 0) + (draft.skillRankChanges[i] | 0));
+  const after = before.slice();
+  draft.skillPointsRemaining = spendRecommendedSkillPoints(
+    trainee, order, after, draft.skillPointsRemaining, byClass ? draft.newClassLevel : draft.newTotalLevel
+  );
+  for(let i = 0; i < after.length; i++){
+    draft.skillRankChanges[i] = (draft.skillRankChanges[i] | 0) + after[i] - before[i];
   }
-  draft.skillPointsRemaining = points;
+}
+
+/**
+ * K1's automatic level-up counts the level of the class being raised where the
+ * level-up screen counts the character's: the ability point comes every fourth
+ * class level, and a new class starts with its first level's skill points.
+ */
+export function useClassLevelForAutoLevelUp(
+  creature: LevelUpCreatureLike,
+  draft: LevelUpDraft,
+  cls: CreatureClass
+): void {
+  const hasAbility = shouldOfferAbilityBump(draft.newClassLevel);
+  draft.attributeIndex = hasAbility ? primaryAbilityToIndex(cls.primaryabil) : LevelUpAbilityIndex.NONE;
+  draft.defaultAttributeIndex = draft.attributeIndex;
+  draft.hasAbilityStep = hasAbility;
+  draft.skillPointsBudget = (creature.skillPoints | 0) + computeSkillPointsGained(
+    parseInt(String(cls.skillpointbase), 10) || 0,
+    getCreatureIntelligence(creature as any),
+    draft.newClassLevel,
+    GameEngineType.KOTOR
+  );
+  draft.skillPointsRemaining = draft.skillPointsBudget;
+  draft.hasSkillsStep = draft.skillPointsBudget > 0;
 }
 
 export function canChooseFeatOnDraft(

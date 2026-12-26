@@ -226,7 +226,7 @@ export class TalentSkill extends TalentObject {
         const classCodeLower = classCode.toLowerCase();
 
         const isClassSkill = TwoDAObject.normalizeValue(row[`${classCodeLower}_class`], 'boolean', false);
-        const recommendedLevel = TwoDAObject.normalizeValue(row[`${classCodeLower}_reco`], 'number', 0);
+        const recommendedLevel = TwoDAObject.normalizeValue(row[`${classCodeLower}_reco`], 'number', -1);
 
         const skillClass: SkillClass = {
           class: classCode,
@@ -249,7 +249,7 @@ export class TalentSkill extends TalentObject {
           const classCodeLower = classCode.toLowerCase();
 
           const isClassSkill = TwoDAObject.normalizeValue(row[`${classCodeLower}_class`], 'boolean', false);
-          const recommendedLevel = TwoDAObject.normalizeValue(row[`${classCodeLower}_reco`], 'number', 0);
+          const recommendedLevel = TwoDAObject.normalizeValue(row[`${classCodeLower}_reco`], 'number', -1);
 
           const skillClass: SkillClass = {
             class: classCode,
