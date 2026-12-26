@@ -388,6 +388,17 @@ export class GameObject {
   lastAoeEntered: GameObject;
   lastAoeExited: GameObject;
 
+  // What the last event of each kind was about. Scripts read these from the
+  // object, so its later and user-defined scripts still know.
+  lastPerceived: IPerceptionInfo;
+  lastSpeaker: GameObject;
+  lastListenPatternNumber: number = -1;
+  lastDisturbed: GameObject;
+  lastSpellCaster: GameObject;
+  lastSpellId: number = -1;
+  lastSpellHarmful: boolean = false;
+  lastExitingObject: GameObject;
+
   private _conversation: DLGObject | undefined;
   private _deferredConversation: { resref: string; buffer: Uint8Array } | undefined;
 

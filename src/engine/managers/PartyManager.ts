@@ -1548,6 +1548,23 @@ export class PartyManager {
   }
 
   /**
+   * A script sends a companion away; they stay where they stand. Nobody leaves
+   * an empty party, or in K1 while a companion is played instead of the player
+   * character. An available companion who is out of the party but in the area
+   * still loses their effects.
+   * @returns whether they were in the party
+   */
+  static DismissMember(npcId: number): boolean {
+    if(!PartyManager.CurrentMembers.length || !PartyManager.IsAvailable(npcId)) return false;
+    if(GameState.GameKey != GameEngineType.TSL && PartyManager.SwitchedPlayerNPC !== -1) return false;
+    if(!PartyManager.IsNPCInParty(npcId)){
+      const present = PartyManager.GetLiveNPCObject(npcId);
+      if(present) PartyManager.#settleLeavingMember(present);
+    }
+    return PartyManager.RemoveNPCById(npcId, true);
+  }
+
+  /**
    * Remove a specific party creature (when scripts pass an OBJECT into RemovePartyMember).
    */
   static RemovePartyMemberCreature(creature: Creature, leaveInWorld = false): boolean {
@@ -2508,6 +2525,22 @@ export class PartyManager {
    */
   static GetPMByNPCId(npcId: number = -1){
     return PartyManager.party.find( (obj) => obj.npcId == npcId);
+  }
+
+  /** A script puts the player character in the lead, back on their feet if they are down. */
+  static LeadWithPlayer(){
+    const party = PartyManager.party;
+    let index = party.indexOf(PartyManager.Player);
+    if(index < 0) index = party.findIndex((member) => member.isPlayer || member.npcId < 0);
+    const player = party[index];
+    if(!player) return;
+    if(player.isDead()){
+      const effect = new GameState.GameEffectFactory.EffectResurrection();
+      effect.setDurationType(GameEffectDurationType.INSTANT);
+      player.addEffect(effect, GameEffectDurationType.INSTANT);
+      player.isRaisable = true;
+    }
+    if(index > 0) PartyManager.SwitchLeaderAtIndex(index);
   }
 
   /**

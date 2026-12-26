@@ -2821,6 +2821,8 @@ export class Creature extends GameObject {
   override onDialog(oSpeaker: GameObject, listenPatternNumber = -1, conversation: DLGObject = undefined, matchedSubstrings: string[] = []){
     // EventHandler case 7: store captures on the object, then run OnDialogue.
     this.setMatchedSubstrings(matchedSubstrings || []);
+    this.lastSpeaker = oSpeaker;
+    this.lastListenPatternNumber = listenPatternNumber;
 
     let nwscript = this.scripts[ScriptHook.CreatureOnDialog];
     // : empty or "default" OnDialogue resref → k_hen_dialogue01 (written back into the slot).

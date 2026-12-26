@@ -287,6 +287,7 @@ export class EventSignalEvent extends GameEvent {
         }
       break;
       case SignalEventType.OnObjectExit:
+        obj.lastExitingObject = this.getCaller();
         if(isTrigger(obj)){
           const onExit = obj.getScriptInstance(ScriptHook.TriggerOnExit);
           if(onExit){

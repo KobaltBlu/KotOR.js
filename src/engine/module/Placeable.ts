@@ -240,6 +240,8 @@ export class Placeable extends GameObject {
    */
   override onDialog(oSpeaker: GameObject, listenPatternNumber = -1, conversation: DLGObject = undefined, matchedSubstrings: string[] = []): boolean {
     this.setMatchedSubstrings(matchedSubstrings || []);
+    this.lastSpeaker = oSpeaker;
+    this.lastListenPatternNumber = listenPatternNumber;
 
     let nwscript = this.scripts[ScriptHook.PlaceableOnDialog];
     const resRef = nwscript?.name || '';
@@ -652,6 +654,7 @@ export class Placeable extends GameObject {
   signalInventoryDisturbed(type: InventoryDisturbType, item: Item, disturber?: GameObject){
     this.lastInventoryDisturbType = type;
     this.lastInventoryDisturbItem = item;
+    this.lastDisturbed = disturber;
     const instance = this.scripts[ScriptHook.PlaceableOnInvDisturbed];
     if(instance){
       instance.lastDisturbed = disturber;

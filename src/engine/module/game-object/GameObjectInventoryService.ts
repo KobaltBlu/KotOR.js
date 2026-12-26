@@ -85,9 +85,10 @@ export class GameObjectInventoryService {
 
   addGold(nGold = 0): void {
     if(this.host.isPartyMember()) this.runtime.addGold?.(nGold);
+    else if(isCreature(this.host)) this.host.gold = Math.max(0, (this.host.gold | 0) + (nGold | 0));
   }
 
   removeGold(nGold = 0): void {
-    if(this.host.isPartyMember()) this.runtime.addGold?.(-Math.abs(nGold));
+    this.addGold(-Math.abs(nGold));
   }
 }

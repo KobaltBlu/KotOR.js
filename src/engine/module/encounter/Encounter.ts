@@ -522,6 +522,7 @@ export class Encounter extends GameObject {
   }
 
   onExit(object: GameObject){
+    this.lastExitingObject = object;
     const nwscript = this.scripts[ScriptHook.EncounterOnExit];
     if(!nwscript){ return; }
     nwscript.exitingObject = object;
