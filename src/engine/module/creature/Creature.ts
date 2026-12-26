@@ -463,6 +463,8 @@ export class Creature extends GameObject {
   challengeRating: number;
   /** TSL autobalance.2da row (0 = no autobalance); its CRMod adjusts kill experience. */
   multiplierSet: number;
+  /** Kills made during a TSL Fury, undefined outside one. */
+  furyKills?: number;
   /** TSL player level when this creature spawned; the base of its autobalanced challenge rating. */
   pcLevelAtSpawn: number;
   /**

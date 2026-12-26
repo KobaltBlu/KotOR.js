@@ -111,6 +111,8 @@ export const AttackPart = {
   STRENGTH: 0xa4aa,
   DEXTERITY: 0xa587,
   WEAPON_FOCUS: 0xa55b,
+  DUAL_STRIKE_TSL: 0xbc49,
+  PLAYER_CHARISMA_TSL: 0x1eee6,
   EFFECTS: 0xa55c,
 } as const;
 
