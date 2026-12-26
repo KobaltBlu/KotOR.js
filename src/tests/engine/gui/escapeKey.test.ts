@@ -251,4 +251,20 @@ describe('workbench', () => {
     expect(removeItem).toHaveBeenCalledWith(stock, 1);
     expect(menu.workingItem).toBe(worn);
   });
+
+  it("takes an item straight off a companion who isn't in the party", () => {
+    const stock = { getTag: () => 'blade' };
+    const worn: any = { getTag: () => 'blade', getStackSize: () => 1, getUpgradeSlot: () => -1 };
+    const removeItem = jest.fn();
+    gameState.InventoryManager = { inventory: [stock], removeItem, getItemByTag: () => stock };
+    gameState.PartyManager = { party: [] };
+    let leftToNobody = false;
+    const menu = menuOf(MenuUpgrade);
+    menu.open = jest.fn();
+    menu.openWithItem({ item: worn, equipped: true, equipSlot: 32, creature: { npcId: 2, unequipSlot: () => { leftToNobody = worn.removingFromPossessor; } } });
+    expect(leftToNobody).toBe(true);
+    expect(worn.removingFromPossessor).toBe(false);
+    expect(removeItem).not.toHaveBeenCalled();
+    expect(menu.workingItem).toBe(worn);
+  });
 });

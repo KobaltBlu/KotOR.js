@@ -1,4 +1,7 @@
 import { checkForfeitOnForcePower } from "@engine/combat/battleCircle";
+import { startCombatMessage } from "@engine/combat/combatMessages";
+import { isDoor } from "@engine/module/guards/isDoor";
+import { isPlaceable } from "@engine/module/guards/isPlaceable";
 import { GameState } from "@engine/runtime/GameState";
 import { ActionMenuPanel } from "@engine/menu/ActionMenuPanel";
 import { ActionMenuItem, ActionMenuDisabledReason, ACTION_MENU_DISABLED_REASON_STRREF } from "@engine/menu/ActionMenuItem";
@@ -632,6 +635,7 @@ export class ActionMenuManager {
         target: ActionMenuManager.oTarget,
         icon: item.getIcon(),
         enabled: isUsableItemActive(ActionMenuManager.oPC, item),
+        stackSize: item.getStackSize?.() ?? item.stackSize ?? 1,
         name: item.getName(),
       }));
     }
@@ -683,6 +687,7 @@ export class ActionMenuManager {
         target,
         icon: item.getIcon(),
         enabled: isUsableItemActive(ActionMenuManager.oPC, item),
+        stackSize: item.getStackSize?.() ?? item.stackSize ?? 1,
         name: item.getName(),
       }));
     }
@@ -702,6 +707,7 @@ export class ActionMenuManager {
         target,
         icon: item.getIcon(),
         enabled: isUsableItemActive(ActionMenuManager.oPC, item),
+        stackSize: item.getStackSize?.() ?? item.stackSize ?? 1,
         name: item.getName(),
       }));
     }
@@ -1312,11 +1318,21 @@ export class ActionMenuManager {
     }
   }
 
+  /** Any action on an enemy, or bashing a door or container, opens the combat status line. */
+  private static startsCombatMessage(index: number): boolean {
+    const target = ActionMenuManager.oTarget;
+    if(isCreature(target)) return target.isHostile(ActionMenuManager.oPC as GameObject);
+    return index === 0 && (isDoor(target) || isPlaceable(target));
+  }
+
   static onTargetMenuAction(index: number = 0){
     if(!ActionMenuManager.oPC){ return; }
 
     const action = ActionMenuManager.ActionPanels.targetPanels[index].getSelectedAction();
     if(action){
+      if(!ActionMenuManager.oPC.clientCombatMode && action.enabled !== false && ActionMenuManager.startsCombatMessage(index)){
+        startCombatMessage();
+      }
       ActionMenuManager.activateMenuItem(action, ActionMenuManager.oTarget);
     }
   }

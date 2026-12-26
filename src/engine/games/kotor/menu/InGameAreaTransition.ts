@@ -8,6 +8,15 @@ import { isDoor } from "@engine/module/guards/isDoor";
 import { isTrigger } from "@engine/module/guards/isTrigger";
 
 /**
+ * The place name the prompt shows: "Dantooine - Courtyard" reads "Courtyard".
+ * The first dash, the character after it and all before them are dropped.
+ */
+export function transitionPromptText(destination: string): string {
+  const dash = destination.indexOf('-');
+  return dash < 0 ? destination : destination.slice(dash + 2);
+}
+
+/**
  * InGameAreaTransition class.
  *
  * KotOR JS - A remake of the Odyssey Game Engine that powered KotOR I & II
@@ -72,7 +81,7 @@ export class InGameAreaTransition extends GameMenu {
     if(isDoor(object) || isTrigger(object)){
       if(this.transitionObject !== object){
         this.transitionObject = object;
-        this.SetDescription(object.getTransitionDestin());
+        this.SetDescription(transitionPromptText(object.getTransitionDestin()));
       }
     }
   }

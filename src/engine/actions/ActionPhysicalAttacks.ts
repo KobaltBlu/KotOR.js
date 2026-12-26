@@ -1,4 +1,5 @@
 import { END_ROUND_SCRIPT_INTERVAL_MS } from "@engine/combat/combatEngagement";
+import { CombatMessage, noteCombatApproach, setMemberCombatMessage } from "@engine/combat/combatMessages";
 import { CombatRound } from "@engine/combat/CombatRound";
 import {
   desiredAttackRange,
@@ -209,6 +210,7 @@ export class ActionPhysicalAttacks extends Action {
 
     this.owner.endRoundScriptTimer = END_ROUND_SCRIPT_INTERVAL_MS;
     this.owner.resetExcitedDuration();
+    setMemberCombatMessage(this.owner, CombatMessage.Engaged);
 
     // Dazed creatures (e.g. just after Force Push) give up the attack.
     if(!canAttackByAIState(this.owner)){
@@ -399,6 +401,7 @@ export class ActionPhysicalAttacks extends Action {
         // jumping or teleporting to the goal.
         actionMoveToTarget.setParameter(8, ActionParameterType.FLOAT, 0);
         this.owner.actionQueue.addFront(actionMoveToTarget);
+        noteCombatApproach(this.owner, target_position);
 
         return ActionStatus.COMPLETE;
       }

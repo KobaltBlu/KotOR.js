@@ -1,4 +1,5 @@
 import { isSameItem } from "@engine/items/itemStacking";
+import { isAwayFromParty, storeCompanionGear } from "@engine/games/companionGear";
 import type { PadControlGlyph } from "@engine/gui/GameMenu";
 import { GpuOdysseyModel } from "@engine/render/gpu/GpuOdysseyModel";
 import { GameModels } from "@engine/render/gpu/GameModels";
@@ -378,7 +379,12 @@ export class MenuUpgrade extends GameMenu {
     // Detach one unit of the item for the upgrade session (SplitItem
     // when stacked; otherwise remove from party repository / equipment).
     let working = source.item;
-    if(source.equipped && source.creature && source.equipSlot){
+    if(source.equipped && source.creature && source.equipSlot && isAwayFromParty(source.creature)){
+      // Off the party the item would land in the wearer's own bag: just take it off.
+      working.removingFromPossessor = true;
+      source.creature.unequipSlot(source.equipSlot);
+      working.removingFromPossessor = false;
+    }else if(source.equipped && source.creature && source.equipSlot){
       source.creature.unequipSlot(source.equipSlot);
       // unequip returns item to inventory; pull one unit out for editing.
       if((working.getStackSize?.() || 1) > 1){
@@ -865,9 +871,13 @@ export class MenuUpgrade extends GameMenu {
     const source = this.source;
     if(item){
       if(source?.equipped && source.creature && source.equipSlot && canCreatureEquipItem(source.creature, item)){
-        source.creature.equipItem(source.equipSlot, item);
-      }else if(GameState.InventoryManager.inventory.indexOf(item) < 0){
-        GameState.InventoryManager.addItem(item);
+        const wearer = source.creature;
+        void Promise.resolve(wearer.equipItem(source.equipSlot, item)).then(() => storeCompanionGear(wearer));
+      }else{
+        if(GameState.InventoryManager.inventory.indexOf(item) < 0){
+          GameState.InventoryManager.addItem(item);
+        }
+        storeCompanionGear(source?.creature);
       }
     }
     this.close();

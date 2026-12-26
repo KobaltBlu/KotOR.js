@@ -1,3 +1,4 @@
+import { noteCombatPathBlocked } from "@engine/combat/combatMessages";
 import { Vector3 } from "@math";
 import type { Creature } from "@engine/module/creature/Creature";
 import {
@@ -180,6 +181,7 @@ export function tickCreatureWalk(
               creature.locomotionScale = savedScale;
               return DriveUpdateResult.BLOCKED;
             }
+            noteCombatPathBlocked(creature);
             // buildPathAroundCreature return 0 → PauseReady + ResetAtEndOfPath
             // via walk frame distance return-1 / ARRIVED.
             // Clearing here drops a poisoned path (e.g. FindEntryAndExit miss) so

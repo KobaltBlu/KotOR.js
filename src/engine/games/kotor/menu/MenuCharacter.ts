@@ -15,6 +15,7 @@ import { armourDexLimit } from "@engine/items/armourDexLimit";
 import {
   CHARACTER_EFFECT_ICON_SLOTS,
   formatCharacterModifier,
+  nextLevelExperience,
   statBonusColour,
 } from "@engine/games/characterMenu";
 
@@ -289,8 +290,8 @@ export class MenuCharacter extends GameMenu {
 
     this.LBL_EXPERIENCE_STAT?.setText(String(character.experience | 0));
     // At the level cap there is no next level to show.
-    const neededXp = GameState.SWRuleSet?.expTable?.expList?.[character.getTotalClassLevel()];
-    const hasNextLevel = typeof neededXp === 'number' && neededXp >= 0;
+    const neededXp = nextLevelExperience(character.getTotalClassLevel(), GameState.SWRuleSet?.expTable?.expList);
+    const hasNextLevel = neededXp >= 0;
     this.LBL_NEEDED_XP?.setText(hasNextLevel ? String(neededXp) : '');
     if(hasNextLevel){
       this.LBL_NEEDED_XP?.show();

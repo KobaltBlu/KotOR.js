@@ -1088,6 +1088,7 @@ export class IngameControls {
     KeyMapper.Actions[KeyMapAction.ChangeChar].setProcessor( (keymap) => {
       if(!keymap.keyboardInput?.pressed && !keymap.gamepadInput?.pressed) return;
       GameState.PartyManager.ShiftLeader();
+      if(GameState.Mode === EngineMode.GUI) GameState.guiAudioEmitter?.playSoundFireAndForget?.('gui_scroll');
     });
 
     KeyMapper.Actions[KeyMapAction.Freelook].setProcessor( (keymap) => {

@@ -7,6 +7,7 @@ import type { Item } from "@engine/module/Item";
 import {
   UpgradeCategory,
   collectUpgradableItems,
+  findUpgradeItemWearer,
   keyToCategory,
   type UpgradeCategoryKey,
   type UpgradeItemSource,
@@ -136,19 +137,7 @@ export class MenuUpgradeItems extends GameMenu {
   }
 
   findEquippedCreature(item: Item): { creature: Creature; equipSlot: number } | undefined {
-    const party = GameState.PartyManager?.party || [];
-    for(let p = 0; p < party.length; p++){
-      const creature = party[p];
-      if(!creature) continue;
-      for(let slotBit = 0; slotBit < 20; slotBit++){
-        const slot = 1 << slotBit;
-        const equipped = creature.GetItemInSlot?.(slot) || creature.getItemInSlot?.(slot);
-        if(equipped === item){
-          return { creature, equipSlot: slot };
-        }
-      }
-    }
-    return undefined;
+    return findUpgradeItemWearer(item);
   }
 
   close() {

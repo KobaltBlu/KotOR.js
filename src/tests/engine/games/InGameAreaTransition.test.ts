@@ -38,7 +38,7 @@ jest.mock("@core/utility/BitWise", () => ({
   BitWise: { InstanceOfObject: () => true, InstanceOf: () => true },
 }));
 
-import { InGameAreaTransition } from "@engine/games/kotor/menu/InGameAreaTransition";
+import { InGameAreaTransition, transitionPromptText } from "@engine/games/kotor/menu/InGameAreaTransition";
 
 describe("InGameAreaTransition hide/show (engine UpdateAreaTransitionGUI)", () => {
   let menu: InGameAreaTransition;
@@ -102,5 +102,21 @@ describe("InGameAreaTransition hide/show (engine UpdateAreaTransitionGUI)", () =
     menu.updateAreaTransitionGUI();
     expect(menu.hide).toHaveBeenCalledTimes(1);
     expect(menu.transitionObject).toBeUndefined();
+  });
+});
+
+describe("transition prompt text", () => {
+  it("drops everything up to the first dash and the character after it", () => {
+    expect(transitionPromptText("Dantooine - Courtyard")).toBe("Courtyard");
+    expect(transitionPromptText("Taris - Upper City - South")).toBe("Upper City - South");
+    expect(transitionPromptText("Ebon Hawk")).toBe("Ebon Hawk");
+    expect(transitionPromptText("")).toBe("");
+  });
+
+  it("is what the menu writes for a door", () => {
+    const menu = new InGameAreaTransition();
+    menu.SetDescription = jest.fn() as any;
+    menu.setTransitionObject({ getTransitionDestin: () => "Dantooine - Courtyard" } as any);
+    expect(menu.SetDescription).toHaveBeenCalledWith("Courtyard");
   });
 });

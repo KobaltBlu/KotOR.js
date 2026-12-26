@@ -18,6 +18,13 @@ import { isCreature } from "@engine/module/guards/isCreature";
 import { isGameObject } from "@engine/module/guards/isGameObject";
 import { getClientCombatMode } from "@engine/combat/combatEngagement";
 import {
+  getCombatMessageColor,
+  getCombatMessageOpacity,
+  getCombatMessageStrRef,
+  releaseCombatMessage,
+  updateCombatMessage,
+} from "@engine/combat/combatMessages";
+import {
   TARGET_MENU_EDGE,
   applyActionIconEnabled as applyActionIconEnabledUtil,
   clearActionIcon as clearActionIconUtil,
@@ -40,6 +47,9 @@ import { partyVitalityFill } from "@engine/gui/partyVitalityFill";
 import { clearOrdersForClick } from "@engine/controls/clickOrders";
 
 const TLK_TOOLTIP_FULL_HEALTH = 42498;
+
+/** Seconds the target menu stays put after the mouse leaves it. */
+const TARGET_MENU_HOLD_SECONDS = 0.5;
 
 const TLK_TOOLTIP_SOLOMODE = 48035;
 const TLK_TOOLTIP_STEALTH = 247;
@@ -644,6 +654,19 @@ export class InGameOverlay extends GameMenu {
     this.LBL_QUEUE1?.show();
     this.LBL_QUEUE2?.show();
     this.LBL_QUEUE3?.show();
+    this.LBL_CMBTMSGBG?.show();
+    this.LBL_CMBTMODEMSG?.show();
+  }
+
+  /** The status line shown with the action queue: engaged, moving, blocked and so on. */
+  drawCombatMessage() {
+    const label = this.LBL_CMBTMODEMSG;
+    if(!label) return;
+    const text = GameState.TLKManager.GetStringById(getCombatMessageStrRef())?.Value || '';
+    if(label.text.text != text) label.setText(text);
+    const [r, g, b] = getCombatMessageColor();
+    if(label.text.color.r !== r || label.text.color.g !== g || label.text.color.b !== b) label.setTextColor(r, g, b);
+    if(label.text.material) label.text.material.uniforms.opacity.value = getCombatMessageOpacity();
   }
 
   hideCombatUI() {
@@ -812,6 +835,65 @@ export class InGameOverlay extends GameMenu {
       const control = this.getControlByName(prefix + index);
       return !!control?.hover && control.isVisible?.() !== false;
     });
+  }
+
+  /** The target slot under the mouse (icon, frame or arrows), or -1. */
+  getHoveredTargetSlot(): number {
+    for(let i = 0; i < GameState.ActionMenuManager.TARGET_MENU_COUNT; i++){
+      const hovered = ['LBL_TARGET', 'BTN_TARGET', 'BTN_TARGETUP', 'BTN_TARGETDOWN'].some((prefix) => {
+        const control = this.getControlByName(prefix + i);
+        return !!control?.hover && control.isVisible?.() !== false;
+      });
+      if(hovered) return i;
+    }
+    return -1;
+  }
+
+  /**
+   * The line over the target: its name, or the selected action of the target
+   * slot under the mouse, with "(N)" for stacks.
+   */
+  getTargetNameLine(target: GameObject): string {
+    const slot = this.mobileHud?.active ? -1 : this.getHoveredTargetSlot();
+    const action = GameState.ActionMenuManager.ActionPanels.targetPanels[slot]?.getSelectedAction();
+    if(!action) return target.getName();
+    return action.stackSize > 1 ? `${action.name} (${action.stackSize})` : action.name;
+  }
+
+  #targetMenuHovered = false;
+  #targetMenuHoldTimer = 0;
+  #targetMenuHeight = 0;
+
+  /** Whether the mouse is over any visible part of the floating target menu. */
+  isMouseOverTargetMenu(): boolean {
+    if(GameState.controls?.controllerHidesCursor) return false;
+    const local = this.tGuiPanel?.getPanelLocalMouse?.();
+    if(!local) return false;
+    const names = ['LBL_NAME', 'PB_HEALTH'];
+    if(GameState.ActionMenuManager.targetActionCount()){
+      for(let i = 0; i < GameState.ActionMenuManager.TARGET_MENU_COUNT; i++){
+        names.push('LBL_TARGET' + i, 'BTN_TARGET' + i, 'BTN_TARGETUP' + i, 'BTN_TARGETDOWN' + i);
+      }
+    }
+    return names.some((name) => {
+      const control = this.getControlByName(name);
+      return !!control?.isVisible?.() && control.hitCheckMouse(local.x, local.y);
+    });
+  }
+
+  /**
+   * Whether the target menu stays where it is: while the mouse is on it, so
+   * its buttons can't slide out from under the cursor, and briefly after.
+   */
+  holdsTargetMenu(delta: number): boolean {
+    const hovered = this.isMouseOverTargetMenu();
+    if(this.#targetMenuHovered && !hovered){
+      this.#targetMenuHoldTimer = TARGET_MENU_HOLD_SECONDS;
+    }else if(this.#targetMenuHoldTimer > 0){
+      this.#targetMenuHoldTimer = Math.max(0, this.#targetMenuHoldTimer - delta);
+    }
+    this.#targetMenuHovered = hovered;
+    return hovered || this.#targetMenuHoldTimer > 0;
   }
 
   /**
@@ -990,8 +1072,10 @@ export class InGameOverlay extends GameMenu {
     this.namePlateArrow.renderOrder = 5;
   }
 
-  UpdateTargetUIPanels() {
+  UpdateTargetUIPanels(delta = 0) {
     if (!this._canShowTargetUI()) {
+      this.#targetMenuHovered = false;
+      this.#targetMenuHoldTimer = 0;
       GameState.ActionMenuManager.SetTarget(undefined);
       this.LBL_NAME?.hide();
       this.LBL_NAMEBG?.hide();
@@ -1024,8 +1108,9 @@ export class InGameOverlay extends GameMenu {
       this.namePlateArrowSprite.texture = 'friendlyarrow';
     }
 
-    if (this.LBL_NAME.text.text != selected.getName()) {
-      this.LBL_NAME.setText(selected.getName(), 25);
+    const nameLine = this.getTargetNameLine(selected);
+    if (this.LBL_NAME.text.text != nameLine) {
+      this.LBL_NAME.setText(nameLine, 25);
     }
 
     let health = 100 * Math.min(Math.max(selected.getHP() / selected.getMaxHP(), 0), 1);
@@ -1058,7 +1143,11 @@ export class InGameOverlay extends GameMenu {
       ? (nameBottom + actionGap + actionButtonHeight)
       : (nameBottom + healthGap + healthHeight);
 
-    const menuPos = this.positionTargetMenu(point, menuWidth, menuHeight);
+    // Held under the mouse, the menu keeps its place and its bottom edge.
+    const menuPos = this.holdsTargetMenu(delta)
+      ? { x: this.targetScreenPosition.x, y: this.targetScreenPosition.y + this.#targetMenuHeight - menuHeight }
+      : this.positionTargetMenu(point, menuWidth, menuHeight);
+    this.#targetMenuHeight = menuHeight;
     this.targetScreenPosition.set(menuPos.x, menuPos.y, 0);
 
     this.LBL_NAME?.show();
@@ -1321,7 +1410,7 @@ export class InGameOverlay extends GameMenu {
     GameState.ActionMenuManager.SetPC(oPC);
     GameState.ActionMenuManager.SetTarget(GameState.CursorManager.selectedObject);
     GameState.ActionMenuManager.UpdateMenuActions();
-    this.UpdateTargetUIPanels();
+    this.UpdateTargetUIPanels(delta);
     this.UpdateSelfUIPanels(delta);
     this.UpdateHUDNotificationIcons(delta);
     const timingBar = GameState.GUITimingBarManager;
@@ -1383,8 +1472,10 @@ export class InGameOverlay extends GameMenu {
     }
     // ShowActionQueue(GetCombatMode) — client combat mode only
     // (not ExcitedDuration / SetCombatState timer / queue length).
+    updateCombatMessage(delta);
     if (getClientCombatMode()) {
       this.showCombatUI();
+      this.drawCombatMessage();
       let action0 = oPC.combatRound.action;
       let action1 = oPC.combatRound.scheduledActionList[0];
       let action2 = oPC.combatRound.scheduledActionList[1];
@@ -1418,6 +1509,7 @@ export class InGameOverlay extends GameMenu {
         this.LBL_QUEUE3.clearFillTexture();
       }
     } else {
+      if (this.LBL_QUEUE0?.isVisible()) releaseCombatMessage();
       this.hideCombatUI();
     }
 

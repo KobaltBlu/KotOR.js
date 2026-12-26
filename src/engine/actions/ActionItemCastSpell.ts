@@ -1,5 +1,6 @@
 import { logPowerUsed, sendFeedbackTo } from "@engine/combat/combatLog";
 import { END_ROUND_SCRIPT_INTERVAL_MS } from "@engine/combat/combatEngagement";
+import { CombatMessage, noteCombatApproach, setMemberCombatMessage } from "@engine/combat/combatMessages";
 import { Action } from "@engine/actions/Action";
 import { SpellCastInstance } from "@engine/combat";
 import { ActionParameterType } from "@core/enums/actions/ActionParameterType";
@@ -457,6 +458,8 @@ export class ActionItemCastSpell extends Action {
       return ActionStatus.ERROR;
     }
 
+    setMemberCombatMessage(this.owner, CombatMessage.Engaged);
+
     if(this.spellCastInstance){
       if(this.spellCastInstance.interrupted){
         this.spellCastInstance = undefined;
@@ -496,6 +499,7 @@ export class ActionItemCastSpell extends Action {
       actionMoveToTarget.setParameter(7, ActionParameterType.INT, 0);
       actionMoveToTarget.setParameter(8, ActionParameterType.FLOAT, 30.0);
       this.owner.actionQueue.addFront(actionMoveToTarget);
+      noteCombatApproach(this.owner, targetPosition);
       return ActionStatus.IN_PROGRESS;
     }
 

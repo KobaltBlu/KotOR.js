@@ -3,7 +3,7 @@
  *
  * Workbench upgrade rules on K1 upgrade.2da / upcrystals.2da rows.
  */
-import { afterEach, describe, expect, it, jest } from "@jest/globals";
+import { afterEach, beforeEach, describe, expect, it, jest } from "@jest/globals";
 
 function table(rows: Record<number, Record<string, unknown>>) {
   const withIndex: Record<number, Record<string, unknown>> = {};
@@ -27,6 +27,21 @@ const upcrystals = table({
 const inventory: any[] = [];
 const game = { key: 'KOTOR' };
 const party: any[] = [];
+/** Recruited companions by number. */
+const npcs: Record<number, any> = {};
+const switchedPlayer = { npc: -1 };
+const exported: any[] = [];
+const FromResRef = (resRef: string) => ({ getTag: () => resRef, getName: () => resRef });
+
+/** A companion built from a stored template: wears what the template lists. */
+class StoredCreature {
+  npcId = -1;
+  equipment: Record<number, any> = {};
+  constructor(public template: any){}
+  load(){ this.equipment = { ...this.template.equipped }; }
+  save(){ return { equipped: { ...this.equipment } }; }
+  getItemInSlot(slot: number){ return this.equipment[slot]; }
+}
 
 jest.mock('@engine/runtime/GameState', () => ({
   GameState: {
@@ -36,8 +51,14 @@ jest.mock('@engine/runtime/GameState', () => ({
     PartyManager: {
       get party() { return party; },
       get Player() { return party[1]; },
+      NPCS: npcs,
+      get SwitchedPlayerNPC() { return switchedPlayer.npc; },
+      GetLiveNPCObject: (): undefined => undefined,
+      findSpawnedNPC: (): undefined => undefined,
+      TemplateWithoutObjectIds: (template: any) => template,
+      ExportPartyMemberTemplate: (npcId: number, template: any) => { exported.push([npcId, template]); },
     },
-    Module: undefined as unknown,
+    Module: { Area: { get Creature(){ return StoredCreature; }, Item: { FromResRef } } },
   },
 }));
 
@@ -49,10 +70,11 @@ import {
   getUpcrystalItemTemplate,
   listCompatibleComponents,
 } from "@engine/games/itemUpgrade";
+import { releaseStoredCompanions, storeCompanionGear } from "@engine/games/companionGear";
 
 /** An item whose upgrade property maps it into a category, with a tag. */
 function item(tag: string, upgradeRow: number): any {
-  return { getTag: () => tag, properties: [{ upgradeType: upgradeRow }], getName: () => tag };
+  return { getTag: () => tag, properties: [{ upgradeType: upgradeRow }], getName: () => tag, upgradeLevel: 1, baseItem: { itemType: 4 } };
 }
 
 function creature(equipped: Record<number, any>): any {
@@ -89,7 +111,8 @@ describe('item upgrade rules', () => {
     const npcPistol = item('g_w_hvyblstr01', 17);
     const sword = item('g_w_lngswrd01', 13);
     inventory.splice(0, inventory.length, blaster, sword);
-    party.splice(0, party.length, creature({ 16: npcPistol }), creature({ 16: pcRifle }));
+    party.splice(0, party.length, Object.assign(creature({ 16: npcPistol }), { npcId: 0 }), creature({ 16: pcRifle }));
+    npcs[0] = { available: true, canSelect: true };
 
     const ranged = collectUpgradableItems(UpgradeCategory.RANGED);
     expect(ranged.map((s) => s.item)).toEqual([pcRifle, npcPistol, blaster]);
@@ -115,8 +138,75 @@ describe('item upgrade rules', () => {
     ]);
   });
 
+  describe('companions left behind', () => {
+    const pistol = item('g_w_hvyblstr01', 17);
+    const rifle = item('g_w_blstrrfl01', 16);
+
+    beforeEach(() => {
+      inventory.splice(0);
+      party.splice(0, party.length, Object.assign(creature({}), { npcId: 0 }), creature({}));
+      for(const key of Object.keys(npcs)) delete npcs[Number(key)];
+      npcs[3] = { available: true, canSelect: false, template: { equipped: { 16: pistol } } };
+      npcs[5] = { available: true, canSelect: true, template: { equipped: { 16: rifle } } };
+      npcs[6] = { available: false, canSelect: true, template: { equipped: { 16: item('g_w_blstrpstl01', 16) } } };
+      releaseStoredCompanions();
+      exported.length = 0;
+    });
+    afterEach(() => { game.key = 'KOTOR'; switchedPlayer.npc = -1; });
+
+    const listed = () => collectUpgradableItems(UpgradeCategory.RANGED).map((s) => s.item);
+
+    it('offers their gear: K1 only from those who can be picked, TSL from all recruited', () => {
+      expect(listed()).toEqual([rifle]);
+      game.key = 'TSL';
+      expect(listed()).toEqual([pistol, rifle]);
+    });
+
+    it('offers only the active party in TSL while a companion is played', () => {
+      game.key = 'TSL';
+      switchedPlayer.npc = 3;
+      expect(listed()).toEqual([]);
+      game.key = 'KOTOR';
+      expect(listed()).toEqual([rifle]);
+    });
+
+    it('keeps the changed gear in their stored template', () => {
+      const wearer: any = collectUpgradableItems(UpgradeCategory.RANGED)[0].creature;
+      const upgraded = item('g_w_blstrrfl01', 16);
+      wearer.equipment[16] = upgraded;
+      storeCompanionGear(wearer);
+      expect(npcs[5].template.equipped[16]).toBe(upgraded);
+      expect(exported).toEqual([[5, npcs[5].template]]);
+      releaseStoredCompanions();
+      expect(listed()).toEqual([upgraded]);
+    });
+  });
+
+  it('looks in the second weapon set and skips claws and hide in TSL only', () => {
+    const inSlots = Object.fromEntries([0x10, 0x4000, 0x20000, 0x40000, 0x80000].map((slot) => [slot, item('s' + slot, 16)]));
+    inventory.splice(0);
+    for(const key of Object.keys(npcs)) delete npcs[Number(key)];
+    party.splice(0, party.length, undefined, creature(inSlots));
+    const slots = () => collectUpgradableItems(UpgradeCategory.RANGED).map((s) => s.equipSlot);
+    expect(slots()).toEqual([0x10, 0x4000, 0x20000]);
+    game.key = 'TSL';
+    expect(slots()).toEqual([0x10, 0x40000, 0x80000]);
+    game.key = 'KOTOR';
+  });
+
   describe('TSL', () => {
     afterEach(() => { game.key = 'KOTOR'; });
+
+    it('puts the installed colour crystal in the lightsaber crystal slot', () => {
+      game.key = 'TSL';
+      const saber: any = { getTag: () => 'g_w_lghtsbr02', getName: () => 'Lightsaber', baseItemId: 8, getUpgradeSlot: () => -1 };
+      const slots = buildSessionSlots(saber, UpgradeCategory.LIGHTSABER);
+      const crystal = slots.find((s) => s.info.isCrystal);
+      expect(crystal?.component?.getTag()).toBe('g_w_sbrcrstl18');
+      const choices = listCompatibleComponents(saber, UpgradeCategory.LIGHTSABER, slots.indexOf(crystal!), slots);
+      expect(choices[0].item).toBe(crystal!.component);
+      expect(choices[0].label).toBe('g_w_sbrcrstl18');
+    });
 
     it('lists the colour crystals with no empty row, skipping the installed one', () => {
       game.key = 'TSL';

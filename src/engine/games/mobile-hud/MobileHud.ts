@@ -43,6 +43,8 @@ const FONT_ROW = 'dialogfont16x16';
 const MENU_BAR = ['BTN_MSG', 'BTN_JOU', 'BTN_MAP', 'BTN_OPT', 'BTN_CHAR', 'BTN_ABI', 'BTN_INV', 'LBL_MENUBG'];
 const ALWAYS_HIDDEN = [
   ...MENU_BAR, 'LBL_MOULDING2', 'LBL_MOULDING3', 'LBL_ARROW_MARGIN',
+  // The touch layout has no place for the combat status line.
+  'LBL_CMBTMODEMSG', 'LBL_CMBTMSGBG',
 ];
 const COMBAT_NAMES = [
   'LBL_COMBATBG1', 'LBL_COMBATBG2', 'LBL_COMBATBG3', 'LBL_QUEUE0', 'LBL_QUEUE1', 'LBL_QUEUE2', 'LBL_QUEUE3',

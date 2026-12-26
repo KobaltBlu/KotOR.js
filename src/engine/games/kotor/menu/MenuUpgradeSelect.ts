@@ -1,3 +1,4 @@
+import { releaseStoredCompanions } from "@engine/games/companionGear";
 import { Color } from "@math";
 import { GameState } from "@engine/runtime/GameState";
 import { GameMenu } from "@engine/gui";
@@ -148,6 +149,7 @@ export class MenuUpgradeSelect extends GameMenu {
     disableUpgrade?: boolean;
     createItemString?: string;
   }) {
+    releaseStoredCompanions();
     this.forcedItem = args?.forcedItem;
     this.skillCharacter = args?.skillCharacter;
     this.disableItemCreation = !!args?.disableItemCreation;

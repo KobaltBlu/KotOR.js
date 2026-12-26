@@ -49,6 +49,11 @@ export class DLGObject {
   /** Tagged speakers and listeners found so far in this conversation. */
   speakers: Map<string, GameObject | undefined> = new Map();
 
+  /** Parts of a "one ## two" line still to be shown by the entries that follow it. */
+  heldTextParts: string[] = [];
+  /** The conversation (epoch) heldTextParts belongs to. */
+  heldTextConversation: number;
+
   vo_id: string; //folder where the vo files reside
 
   scripts: DLGObjectScripts = {

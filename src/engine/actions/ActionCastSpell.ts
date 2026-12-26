@@ -1,6 +1,7 @@
 import { getForceBodyCostSplit } from "@engine/effects/EffectForceBody";
 import { logPowerUsed } from "@engine/combat/combatLog";
 import { END_ROUND_SCRIPT_INTERVAL_MS } from "@engine/combat/combatEngagement";
+import { CombatMessage, noteCombatApproach, setMemberCombatMessage } from "@engine/combat/combatMessages";
 import { Vector3 } from "@math";
 import { canUseForcePowersByAIState } from "@engine/module/creature/aiState";
 import { Action } from "@engine/actions/Action";
@@ -301,6 +302,8 @@ export class ActionCastSpell extends Action {
       return this.failCast(this.owner, ActionStatus.ERROR);
     }
 
+    setMemberCombatMessage(this.owner, CombatMessage.Engaged);
+
     if(this.spellCastInstance){
       // : ENTANGLED during cast gate aborts
       if(this.isEntangled(this.owner)){
@@ -387,6 +390,7 @@ export class ActionCastSpell extends Action {
       actionMoveToTarget.setParameter(7, ActionParameterType.INT, 0);
       actionMoveToTarget.setParameter(8, ActionParameterType.FLOAT, 30.0);
       this.owner.actionQueue.addFront(actionMoveToTarget);
+      noteCombatApproach(this.owner, this.targetPosition);
 
       return ActionStatus.IN_PROGRESS;
     }

@@ -1,3 +1,4 @@
+import { releaseStoredCompanions } from "@engine/games/companionGear";
 import { GameMenu } from "@engine/gui";
 import type { GUIButton, GUILabel, GUIListBox } from "@engine/gui";
 import { GUIInventoryItem } from "@engine/gui/proto-item/GUIInventoryItem";
@@ -216,6 +217,7 @@ export class MenuUpgradeSelect extends K1_MenuUpgradeSelect {
     disableUpgrade?: boolean;
     createItemString?: string;
   }) {
+    releaseStoredCompanions();
     this.forcedItem = args?.forcedItem;
     this.skillCharacter = args?.skillCharacter;
     this.disableItemCreation = !!args?.disableItemCreation;

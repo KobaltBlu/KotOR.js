@@ -51,6 +51,15 @@ export function formatCharacterModifier(mod: number): string {
   return mod > 0 ? `+${mod}` : String(mod);
 }
 
+/**
+ * The experience the level after `level` starts at, or -1 at the level cap,
+ * where exptable's last row holds 0xFFFFFFFF.
+ */
+export function nextLevelExperience(level: number, expList: ArrayLike<number> | undefined): number {
+  const needed = expList?.[level];
+  return typeof needed === 'number' ? needed | 0 : -1;
+}
+
 /** The TLK entry for a Jedi class's mastery bonus, or undefined for other classes. */
 export function forceMasteryStrRef(classId: number, dark: boolean): number | undefined {
   return (dark ? DARK_MASTERY_STRREF : LIGHT_MASTERY_STRREF)[classId];

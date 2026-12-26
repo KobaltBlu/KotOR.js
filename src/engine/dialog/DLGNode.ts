@@ -18,6 +18,7 @@ import { GameFolderLoader } from "@core/loaders/GameFolderLoader";
 import { ResourceLoader } from "@core/loaders/ResourceLoader";
 import { ResourceTypes } from "@core/resource/ResourceTypes";
 import type { DLGObject } from "@engine/dialog/DLGObject";
+import { splitDialogText } from "@engine/dialog/dialogTextParts";
 
 import { isCreature } from "@engine/module/guards/isCreature";
 
@@ -78,6 +79,8 @@ export class DLGNode {
   text: string;
   /** Talk table row of the text, -1 when it has none. */
   textStrRef: number = -1;
+  /** What an entry last put on screen (see takeShownText). */
+  private shownText: string;
   vo_resref: string;
   waitFlags: number;
   /** A silent line without its own delay that has wait flags: it is not held for the time it takes to read. */
@@ -204,6 +207,7 @@ export class DLGNode {
 
     this.elapsed = 0;
     this.fade.started = false;
+    this.shownText = this.nodeType == DLGNodeType.ENTRY ? this.takeShownText() : undefined;
     //Checklist
     this.resetChecklist();
   }
@@ -326,7 +330,10 @@ export class DLGNode {
     }
     // GiveDialogPlotXP
     this.awardPlotIndexXP();
-    if(!this.text || this.text.length == 0 || this.isContinueDialog()){
+    // A line shown in parts is logged part by part, as it was shown.
+    const isPart = this.shownText !== undefined && this.shownText !== this.getOwnText();
+    const line = isPart ? this.shownText : this.text;
+    if(!line || (!isPart && this.isContinueDialog())){
       return;
     }
     try{
@@ -338,7 +345,7 @@ export class DLGNode {
       console.log('saving', speaker.getName(), this.text);
       GameState.DialogMessageManager.AddEntry(
         new DialogMessageEntry(
-          speaker.getName(), this.text
+          speaker.getName(), line
         )
       )
     }catch(e){
@@ -498,7 +505,7 @@ export class DLGNode {
     // Animated cuts use a 0s delay in (SetDialogDelay(0.0) when camera dialog)
     const delaySec = this.dialog?.isAnimatedCutscene
       ? 0
-      : Math.max(0.01, DLGNode.estimateSpokenTimeSeconds(this.getCompiledString()));
+      : Math.max(0.01, DLGNode.estimateSpokenTimeSeconds(this.getOwnText()));
     this.setNodeDelay(delaySec * 1000);
   }
 
@@ -1222,9 +1229,34 @@ export class DLGNode {
     return cleaned.length * 0.11 + 1.0;
   }
 
+  /**
+   * The text this entry puts on screen. A line written in parts ("one ## two")
+   * shows its first part, and the entries after it show the other parts in
+   * place of their own text until none are left.
+   */
+  private takeShownText(): string {
+    const dialog = this.dialog;
+    const conversation = GameState.CutsceneManager?.conversationEpoch;
+    if(dialog.heldTextConversation !== conversation){
+      dialog.heldTextConversation = conversation;
+      dialog.heldTextParts = [];
+    }
+    if(!dialog.heldTextParts.length){
+      const ownText = this.getOwnText();
+      dialog.heldTextParts = splitDialogText(ownText) ?? [ownText];
+    }
+    return dialog.heldTextParts.shift().trim();
+  }
+
+  /** The text on screen for this node: see takeShownText. */
   getCompiledString(): string {
+    return this.shownText ?? this.getOwnText();
+  }
+
+  /** This node's own text with its tokens filled in. */
+  getOwnText(): string {
     let text = this.text;
-    text = text.split('##')[0].replaceAll(/\{.*?\}/ig, '').trim();
+    text = text.replaceAll(/\{.*?\}/ig, '').trim();
     //if(this.speaker instanceof Creature){
       text = text.replace(/<FullName>/gm, GameState.PartyManager.ActualPlayerTemplate?.getFieldByLabel('FirstName')?.getValue());
       text = text.replace(/<FirstName>/gm, GameState.PartyManager.ActualPlayerTemplate?.getFieldByLabel('FirstName')?.getValue());
@@ -1254,7 +1286,7 @@ export class DLGNode {
    * Check if a dialog entry is a continue dialog node
    */
   isContinueDialog() {
-    const parsedText = this.getCompiledString();
+    const parsedText = this.getOwnText();
     if (this.nodeType == DLGNodeType.REPLY) {
       return parsedText == '' && this.entries.length;
     } else if (this.nodeType == DLGNodeType.ENTRY) {
@@ -1267,7 +1299,7 @@ export class DLGNode {
    * Check if a dialog entry is an end dialog node
    */
   isEndDialog() {
-    const parsedText = this.getCompiledString();
+    const parsedText = this.getOwnText();
     if (this.nodeType == DLGNodeType.REPLY) {
       return parsedText == '' && !this.entries.length;
     } else if (this.nodeType == DLGNodeType.ENTRY) {

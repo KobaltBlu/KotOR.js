@@ -1,6 +1,7 @@
 import { BaseItemType } from "@core/enums/combat/BaseItemType";
 import { GameEngineType } from "@core/enums/engine/GameEngineType";
 import { GameState } from "@engine/runtime/GameState";
+import { gearOwners } from "@engine/games/companionGear";
 import type { Creature } from "@engine/module/creature/Creature";
 import type { Item } from "@engine/module/Item";
 import { TwoDAObject } from "@core/resource/TwoDAObject";
@@ -207,22 +208,35 @@ export function isItemUpgradable(item: Item): boolean {
   return getUpgradableType(item) !== UpgradeCategory.NONE;
 }
 
-/** Equipment slots the upgrade screens walk (slot bits 0..17). */
-export const UPGRADE_EQUIP_SLOT_COUNT = 0x12;
-
-/** The player first, then the other party members. */
-function upgradeCreatures(): Creature[] {
-  const party = (GameState.PartyManager?.party || []).filter(Boolean) as Creature[];
-  const player = GameState.PartyManager?.Player as Creature | undefined;
-  if(player && party.includes(player)){
-    return [player, ...party.filter((c) => c !== player)];
+/**
+ * Equipment slots the upgrade screens walk: slot bits 0..17 in K1. TSL adds the
+ * second weapon set (bits 18 and 19) and leaves out claws and hide.
+ */
+export function upgradeEquipSlots(): number[] {
+  const tsl = GameState.GameKey === GameEngineType.TSL;
+  const slots: number[] = [];
+  for(let bit = 0; bit < (tsl ? 20 : 18); bit++){
+    if(tsl && bit >= 14 && bit <= 17) continue;
+    slots.push(1 << bit);
   }
-  return party;
+  return slots;
+}
+
+/** Who wears `item`, and in which slot. */
+export function findUpgradeItemWearer(item: Item): { creature: Creature; equipSlot: number } | undefined {
+  const slots = upgradeEquipSlots();
+  for(const creature of gearOwners()){
+    for(const slot of slots){
+      const equipped = creature.GetItemInSlot?.(slot) || creature.getItemInSlot?.(slot);
+      if(equipped === item) return { creature, equipSlot: slot };
+    }
+  }
+  return undefined;
 }
 
 /**
  * Collect upgradable items as the item list orders them: each creature's
- * equipped items (the player, then the party, slot order), then the party
+ * equipped items (the player, then the companions, slot order), then the party
  * inventory.
  */
 export function collectUpgradableItems(filterCategory: UpgradeCategory = UpgradeCategory.NONE): UpgradeItemSource[] {
@@ -239,9 +253,9 @@ export function collectUpgradableItems(filterCategory: UpgradeCategory = Upgrade
     results.push({ item, equipped, creature, equipSlot });
   };
 
-  for(const creature of upgradeCreatures()){
-    for(let slotBit = 0; slotBit < UPGRADE_EQUIP_SLOT_COUNT; slotBit++){
-      const slot = 1 << slotBit;
+  const slots = upgradeEquipSlots();
+  for(const creature of gearOwners()){
+    for(const slot of slots){
       const equipped = creature.GetItemInSlot?.(slot) || creature.getItemInSlot?.(slot);
       if(equipped) consider(equipped, true, creature, slot);
     }
@@ -384,11 +398,9 @@ export function buildSessionSlots(item: Item, category: UpgradeCategory): Upgrad
 
     if(info.isCrystal){
       upgradeRow = findCrystalRowForItem(item);
-      if(GameState.GameKey !== GameEngineType.TSL){
-        // The installed colour crystal, handed back when another replaces it.
-        templateTag = getUpcrystalItemTemplate(upgradeRow);
-        component = ModuleItemFromTemplate(templateTag);
-      }
+      // The installed colour crystal, handed back when another replaces it.
+      templateTag = getUpcrystalItemTemplate(upgradeRow);
+      component = ModuleItemFromTemplate(templateTag);
     }else if(GameState.GameKey === GameEngineType.TSL){
       upgradeRow = item.getUpgradeSlot(i);
       if(upgradeRow >= 0){
