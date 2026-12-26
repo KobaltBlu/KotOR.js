@@ -1,3 +1,4 @@
+import { sendFeedbackTo } from "@engine/combat/combatLog";
 import { Action } from "@engine/actions/Action";
 import { ActionParameterType } from "@core/enums/actions/ActionParameterType";
 import { ActionStatus } from "@core/enums/actions/ActionStatus";
@@ -65,8 +66,7 @@ export class ActionCounterSpell extends Action {
       // (requeue Move + Check + CounterSpell). combatState stands in for the
       // "already fighting" gate.
       if(!this.owner.combatData?.combatState){
-        // SendFeedbackMessage(7) → CC 0xb → GetGUIString/TLK 0x595
-        GameState.FeedbackMessageManager.SendFeedbackMessage(7);
+        sendFeedbackTo(this.owner, 7);
         this.leaveStance(this.owner);
         return ActionStatus.ERROR;
       }

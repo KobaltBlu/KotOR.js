@@ -1,3 +1,4 @@
+import { logPoisoned } from "@engine/combat/combatLog";
 import { GameState } from "@engine/runtime/GameState";
 import { GameEffectType } from "@core/enums/effects/GameEffectType";
 import { GameEffectDurationType } from "@core/enums/effects/GameEffectDurationType";
@@ -117,6 +118,7 @@ export class EffectPoison extends GameEffect {
       return;
     }
 
+    logPoisoned(creature, Number(poison.name) || 0);
     creature.playSoundSet?.(SSFType.POISONED);
     this.setFloat(0, 2);
     this.applyPoisonDamage(1);

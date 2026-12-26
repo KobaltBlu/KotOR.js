@@ -1,3 +1,4 @@
+import { sendFeedbackToBoth } from "@engine/combat/combatLog";
 import { GameEffect } from "@engine/effects/GameEffect";
 import { GameEffectType } from "@core/enums/effects/GameEffectType";
 import { GameEffectSetStateType } from "@core/enums/effects/GameEffectSetStateType";
@@ -10,6 +11,11 @@ import {
 } from "@engine/effects/setStateEffect";
 
 import { isCreature } from "@engine/module/guards/isCreature";
+
+/** Message for a creature that is immune to a state. */
+const SET_STATE_IMMUNE_FEEDBACK: Readonly<Record<number, number>> = {
+  1: 0x89, 2: 0x80, 4: 0x8a, 5: 0x82, 6: 0x87, 8: 0xe3,
+};
 
 /**
  * EffectSetState — outer type 0x08 (onApply / onRemove).
@@ -46,6 +52,8 @@ export class EffectSetState extends GameEffect {
       : undefined;
 
     if(isSetStateImmune(creature, state, ignoreImmunity, versusCreature)){
+      const feedback = SET_STATE_IMMUNE_FEEDBACK[state];
+      if(feedback) sendFeedbackToBoth(creature, versusCreature, feedback, [creature]);
       return;
     }
 

@@ -1,3 +1,4 @@
+import { logKill } from "@engine/combat/combatLog";
 import { GameEngineType } from '@core/enums/engine/GameEngineType';
 import { FeedbackOption } from '@engine/enums/engine/FeedbackOption';
 import { TextSprite3DType } from '@engine/enums/engine/TextSprite3DType';
@@ -114,13 +115,17 @@ export function calculateDeathExperience(
   return (generalPercent || 0) * 0.01 * xpTableValue(xptable, row, column);
 }
 
+/** Kill experience with the per-NPC bonus applied. */
+function deathExperienceWithBonus(base: number, npcBonusPercent: number, partyNpcCount: number): number {
+  const xp = Math.fround(base);
+  return (npcBonusPercent | 0) > 0
+    ? Math.fround(xp * ((npcBonusPercent | 0) * 0.01 * partyNpcCount + 1))
+    : xp;
+}
+
 /** Experience the party receives: the per-NPC bonus applied, rounded up. */
 export function deathExperienceAward(base: number, npcBonusPercent: number, partyNpcCount: number): number {
-  let xp = Math.fround(base);
-  if((npcBonusPercent | 0) > 0){
-    xp = Math.fround(xp * ((npcBonusPercent | 0) * 0.01 * partyNpcCount + 1));
-  }
-  return Math.ceil(xp);
+  return Math.ceil(deathExperienceWithBonus(base, npcBonusPercent, partyNpcCount));
 }
 
 function rulesForGame(): DeathExperienceGameRules {
@@ -170,7 +175,11 @@ export function applyDeathExperience(creature: Creature): number {
     tableNumber(npc, rules.generalRow, 'percentxp') ?? 0,
   );
   const partyNpcCount = (PM.party ?? []).filter((m) => m && m !== PM.Player).length;
-  const award = deathExperienceAward(base, Math.trunc(tableNumber(npc, rules.npcBonusRow, 'percentxp') ?? 0), partyNpcCount);
+  const npcBonus = Math.trunc(tableNumber(npc, rules.npcBonusRow, 'percentxp') ?? 0);
+  const award = deathExperienceAward(base, npcBonus, partyNpcCount);
+
+  // The log rounds down what the party receives rounded up.
+  logKill(creature, creature.combatData?.lastDamager, deathExperienceWithBonus(base, npcBonus, partyNpcCount));
 
   PM.GiveXP(award, false);
 

@@ -108,8 +108,7 @@ export class MenuMessages extends GameMenu {
     GameState.FeedbackMessageManager.AddMessage(
       decoded,
       FeebackMessageColor.INFO,
-      128,
-      { bypassStatusSummary: true }
+      128
     );
     GameState.cameraHsMode = 1;
     this.show();

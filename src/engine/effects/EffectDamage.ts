@@ -4,11 +4,16 @@ import { GameObjectType } from "@core/enums/module/GameObjectType";
 import {
   damageFlagsFromChannels,
   mitigateDamageAmount,
+  reportAbsorptionTo,
   sumDamageChannels,
 } from "@engine/combat/damageMitigation";
+import { logDamage } from "@engine/combat/combatLog";
+import { damageTypeFlagToChannel } from "@engine/combat/damageBonus";
 import { applyPartyDifficultyDamage } from "@engine/combat/difficultySettings";
 import { GameState } from "@engine/runtime/GameState";
 import { BitWise } from "@core/utility/BitWise";
+import { DamageType } from "@core/enums/combat/DamageType";
+import { isCreature } from "@engine/module/guards/isCreature";
 
 /**
  * EffectDamage class.
@@ -60,6 +65,7 @@ export class EffectDamage extends GameEffect {
       }
       this.writeChannels(channels);
       this.resolvedDamage = 0;
+      this.logToParty(channels, 0);
       this.object.combatData.lastDamager = this.creator;
       this.object.combatData.lastAttacker = this.creator;
       this.object.assignHostileActor(this.creator);
@@ -73,6 +79,7 @@ export class EffectDamage extends GameEffect {
       }
       this.writeChannels(channels);
       this.resolvedDamage = 0;
+      this.logToParty(channels, 0);
       this.object.combatData.lastDamager = this.creator;
       this.object.combatData.lastAttacker = this.creator;
       this.object.assignHostileActor(this.creator);
@@ -93,7 +100,7 @@ export class EffectDamage extends GameEffect {
       }
       const power = Math.max(0, this.getInt(18) || 0);
       // Script damage of the highest power (6) ignores damage reduction.
-      amount = mitigateDamageAmount(this.object, amount, flags, power === 6 ? Infinity : power);
+      amount = mitigateDamageAmount(this.object, amount, flags, power === 6 ? Infinity : power, reportAbsorptionTo(this.object, this.creator));
       // Mirror : write resolved total into every positive channel for last-damage state
       for(let i = 0; i < 15; i++){
         if(channels[i] >= 0) channels[i] = amount;
@@ -102,6 +109,7 @@ export class EffectDamage extends GameEffect {
     }
 
     amount = Math.min(Math.max(amount, 0), 10000);
+    this.logToParty(channels, amount);
 
     // Test knob: scale outgoing damage from the PC / party members.
     const scale = GameState.DEBUG_PC_DAMAGE_SCALE;
@@ -134,6 +142,19 @@ export class EffectDamage extends GameEffect {
     if(amount > 0 && typeof this.object.onDamaged === 'function'){
       this.object.onDamaged();
     }
+  }
+
+  /** The log counts the part of a hit that has no kind of its own as the weapon's. */
+  private logToParty(channels: number[], total: number){
+    const typed = channels.slice(0, DamageType.BASE);
+    if(this.getInt(19) === 1){
+      const generic = channels.slice(DamageType.BASE).filter((value) => value >= 0);
+      if(generic.length){
+        const own = damageTypeFlagToChannel(Math.max(0, this.getInt(17) || 0) || 1);
+        typed[own] = Math.max(0, typed[own]) + generic.reduce((sum, value) => sum + value, 0);
+      }
+    }
+    logDamage(this.object, this.creator, typed, total, isCreature(this.object));
   }
 
   getChannelArray(): number[] {

@@ -4,6 +4,7 @@ import type { Creature } from "@engine/module/creature/Creature";
 import type { GameObject } from "@engine/module/game-object/GameObject";
 import type { TalentFeat } from "@engine/talents";
 import { formatTlkWithCustoms, tlkText } from "@engine/world/tlkTokens";
+import { logName, stateText } from "@engine/combat/combatLog";
 
 /**
  * TLK strrefs for SendAttackSummaryFeedback
@@ -38,8 +39,8 @@ export const AttackSummaryStrRef = {
   DEFLECTED: 0xa5ab,
   /** "Returned!" — attack_result == 9 (DEFLECTED / return damage) */
   RETURNED: 0xa5b5,
-  /** "<CUSTOM0> Force Resisted!" — onApply feedback */
-  FORCE_RESISTED: 0x96be,
+  /** "<CUSTOM0> <CUSTOM1>": the victim and the state it was put in */
+  STATE: 0xa42e,
 } as const;
 
 export interface AttackSummaryFeedbackInput {
@@ -57,21 +58,16 @@ export interface AttackSummaryFeedbackInput {
   sneakAttack?: boolean;
   /** Coup de grâce → "Death Blow!" */
   coupDeGrace?: boolean;
-  /** EffectAssuredHit (or equivalent) → "Automatic Hit!" */
+  /** Natural 20 → "Automatic Hit!" */
   automaticHit?: boolean;
+  /** Natural 1 → "Automatic Miss!" */
   automaticMiss?: boolean;
+  /** State the hit puts the victim in, or fails to. */
+  stateType?: number;
+  stateImmune?: boolean;
 }
 
 export { formatTlkWithCustoms, tlkText };
-
-function objectName(obj: GameObject | undefined): string {
-  if (!obj) return tlkText(0) || '';
-  try {
-    return obj.getName?.() || '';
-  } catch {
-    return '';
-  }
-}
 
 function featName(feat?: TalentFeat): string {
   if (!feat || feat.name == null || feat.name < 0) return '';
@@ -94,8 +90,8 @@ export function formatAttackSummaryFeedback(input: AttackSummaryFeedbackInput): 
   color: FeebackMessageColor;
 } {
   const hit = isHitGroup(input.attackResult);
-  const attackerName = objectName(input.attacker);
-  const defenderName = objectName(input.defender);
+  const attackerName = logName(input.attacker);
+  const defenderName = logName(input.defender);
 
   let message =
     formatTlkWithCustoms(AttackSummaryStrRef.BASE, [
@@ -139,8 +135,13 @@ export function formatAttackSummaryFeedback(input: AttackSummaryFeedbackInput): 
     message += tlkText(AttackSummaryStrRef.RETURNED) + ' ';
   }
 
+  const state = input.stateType ? stateText(input.stateType, !!input.stateImmune) : '';
+  if (state) {
+    message += formatTlkWithCustoms(AttackSummaryStrRef.STATE, [defenderName, state]);
+  }
+
   return {
     message: message.replace(/\s+$/, ''),
-    color: hit ? FeebackMessageColor.ATTACK : FeebackMessageColor.INFO,
+    color: FeebackMessageColor.ATTACK,
   };
 }
