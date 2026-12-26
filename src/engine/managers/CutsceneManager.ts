@@ -641,6 +641,18 @@ export class CutsceneManager {
     }
   }
 
+  /** Enemies drop every order they get while a conversation is on screen. */
+  static holdHostilesDuringDialog(){
+    if(!this.active || GameState.Mode !== EngineMode.DIALOG) return;
+    const leader = GameState.PartyManager.party[0];
+    if(!leader) return;
+    for(const creature of GameState.module?.area?.creatures ?? []){
+      if(GameState.PartyManager.party.indexOf(creature) >= 0 || creature.isDead()) continue;
+      if(!creature.isHostile(leader) || !creature.getCommadable()) continue;
+      creature.clearAllActions(true);
+    }
+  }
+
   static startConversation(
     dialog: DLGObject,
     owner: GameObject,
@@ -775,6 +787,8 @@ export class CutsceneManager {
     this.stopPartyLocomotionForDialog();
 
     EngineModeController.SetEngineMode(EngineMode.DIALOG);
+    // Enemies still in view afterwards count as newly sighted.
+    GameState.AutoPauseManager.ClearEnemySighted();
 
     //normal dialog entry
     this.cutsceneMode = (this.dialog.isAnimatedCutscene) ? CutsceneMode.ANIMATED : CutsceneMode.DIALOG;
@@ -2148,6 +2162,7 @@ export class CutsceneManager {
     });
 
     this.updateCamera(delta);
+    this.holdHostilesDuringDialog();
 
     // PauseConversation only blocks SendDialogEntry advance — keep
     // current-entry WaitFlags / VO / fade / camera ticking while paused.
