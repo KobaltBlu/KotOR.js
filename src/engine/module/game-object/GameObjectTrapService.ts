@@ -116,7 +116,7 @@ export class GameObjectTrapService {
     if(this.host.trapDetectedByIds.indexOf(detector.id) < 0){
       this.host.trapDetectedByIds.push(detector.id);
     }
-    this.host.trapDetected = true;
+    if(isCreature(detector) && detector.isPartyMember?.()) this.host.trapDetected = true;
     if(isCreature(detector)) (detector as Creature).lastTrapDetected = this.host;
     return true;
   }

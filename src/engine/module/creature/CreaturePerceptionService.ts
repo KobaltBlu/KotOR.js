@@ -1,9 +1,6 @@
 import { Vector3 } from "@math";
-import { AutoPauseState } from '@engine/enums/engine/AutoPauseState';
 import { GameEffectType } from '@core/enums/effects/GameEffectType';
-import { ModuleTriggerType } from '@core/enums/module/ModuleTriggerType';
 import { SkillType } from '@core/enums/nwscript/SkillType';
-import { MineSkillResult, resolvePassiveMineDetect } from '@engine/actions/mineSkill';
 import { drainHeardStringHead } from '@engine/combat/speakStringBroadcast';
 import { testStringAgainstPattern } from '@core/utility/listenPattern';
 import { Dice } from '@core/utility/Dice';
@@ -17,7 +14,6 @@ import {
 import { isCreatureBlind } from '@engine/effects/EffectBlindness';
 import type { EffectSanctuary } from '@engine/effects/EffectSanctuary';
 import { PerceptionMask } from '@engine/enums/engine/PerceptionMask';
-import { GameState } from '@engine/runtime/GameState';
 import type { Creature } from '@engine/module/creature/Creature';
 import type { GameObject } from '@engine/module/game-object/GameObject';
 import {
@@ -151,42 +147,6 @@ export class CreaturePerceptionService {
         this.host.notifyPerceptionSeenObject(creature, false);
       }
     }
-
-    // Passive trap detect — UpdateMineCheck:
-    // Awareness + d10 (or d10+10) vs DetectDC; not ActionFlagMine.
-    const detectMode = !!this.host.detectMode;
-    const range = detectMode ? 20.0 : 3.0;
-    for(let i = 0, triglen = this.host.area.triggers.length; i < triglen; i++){
-      const trig = this.host.area.triggers[i];
-      if(trig.type != ModuleTriggerType.TRAP){ continue; }
-      if(trig.trapDetected){ continue; }
-      if(!trig.trapDetectable && !(trig.setByPlayerParty && this.host.isPartyMember())){ continue; }
-
-      const distance = this.host.position.distanceTo(trig.position);
-      if(distance > range){ continue; }
-
-      if(trig.setByPlayerParty && this.host.isPartyMember()){
-        trig.detectTrap(this.host);
-        continue;
-      }
-
-      // Hostile / non-friendly traps only (reputation < 90).
-      if(typeof (this.host as any).isHostile === 'function' && !this.host.isHostile(trig as any)){
-        continue;
-      }
-
-      const check = resolvePassiveMineDetect(this.host, trig, { detectMode });
-      if(check.result === MineSkillResult.SUCCESS || check.result === MineSkillResult.OWNED){
-        trig.detectTrap(this.host);
-        if(
-          this.host == this.runtime.getCurrentPlayer?.() &&
-          check.result === MineSkillResult.SUCCESS
-        ){
-          GameState.AutoPauseManager.SignalAutoPauseEvent(AutoPauseState.MineSighted);
-        }
-      }
-    }
-
   }
 
   hasSeenObject(object: GameObject): boolean {
