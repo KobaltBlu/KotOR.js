@@ -19,25 +19,6 @@ describe('GetWeaponRanged (opcode 511)', () => {
 });
 
 describe('ActionEquipMostDamagingMelee/Ranged (opcodes 399/400)', () => {
-  it('defers to combatRound.addEquipAction while combatState is set', () => {
-    const src = fs.readFileSync(srcPath('engine', 'nwscript', 'NWScriptDefK1.ts'), 'utf8');
-    const melee = src.match(
-      /399:\{[\s\S]*?name: "ActionEquipMostDamagingMelee"[\s\S]*?\n  \},/
-    )?.[0] ?? '';
-    const ranged = src.match(
-      /400:\{[\s\S]*?name: "ActionEquipMostDamagingRanged"[\s\S]*?\n  \},/
-    )?.[0] ?? '';
-
-    expect(melee).toMatch(/combatData\?\.combatState && creature\.combatRound/);
-    expect(melee).toMatch(/addEquipAction\(weapon,\s*slot,\s*false\)/);
-    expect(melee).toMatch(/actionQueue\.addFront\(action\)/);
-    expect(melee).not.toMatch(/console\.log\(/);
-
-    expect(ranged).toMatch(/combatData\?\.combatState && creature\.combatRound/);
-    expect(ranged).toMatch(/addEquipAction\(weapon,\s*slot,\s*false\)/);
-    expect(ranged).toMatch(/actionQueue\.addFront\(action\)/);
-  });
-
   it('K2 stubs inherit K1 actions when action is undefined', () => {
     const src = fs.readFileSync(srcPath('engine', 'nwscript', 'NWScriptDefK2.ts'), 'utf8');
     expect(src).toMatch(

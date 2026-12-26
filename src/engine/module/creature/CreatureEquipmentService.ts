@@ -2,22 +2,46 @@ import { ModuleCreatureArmorSlot } from '@core/enums/module/ModuleCreatureArmorS
 import { GpuOdysseyModel } from "@engine/render/gpu/GpuOdysseyModel";
 import { ModuleCreatureAnimState } from '@core/enums/module/ModuleCreatureAnimState';
 import { GameObjectConstant } from '@core/enums/module/GameObjectConstant';
+import { ActionParameterType } from '@core/enums/actions/ActionParameterType';
 import { WeaponType } from '@core/enums/combat/WeaponType';
 import { WeaponWield } from '@core/enums/combat/WeaponWield';
 import { GFFObject } from '@core/resource/GFFObject';
 import { ExcitedDurationRow } from '@engine/combat/combatEngagement';
 import { CombatInformation } from '@engine/combat/CombatInformation';
 import { checkForfeitOnEquip } from '@engine/combat/battleCircle';
-import { isGrenadeItemType } from '@engine/combat/itemCastGrenade';
+import {
+  LOWEST_ATTACK_BONUS,
+  getMeleeWeaponScore,
+  getRangedWeaponScore,
+  getWeaponHand,
+  isLightEnoughForOffHand,
+  isMeleeWeapon,
+  isRangedWeapon,
+  withTrialWeapon,
+} from '@engine/combat/weaponChoice';
 import { getForceResistanceBonus } from '@engine/effects/effectBonuses';
 import { Item } from '@engine/module/Item';
 import { canCreatureEquipItem } from '@engine/menu/actionMenuUsable';
 import { GameState } from '@engine/runtime/GameState';
 import type { Creature } from '@engine/module/creature/Creature';
+import type { GameObject } from '@engine/module/game-object/GameObject';
 import {
   getDefaultRuntimeContext,
   type GameObjectRuntimeContext,
 } from '@engine/runtime/context';
+
+/** baseitems ItemType of a stealth field generator. */
+const STEALTH_UNIT_ITEM_TYPE = 0x2c;
+
+/** Slots an order can empty. */
+const UNEQUIP_SLOTS = ([
+  'HEAD', 'ARMOR', 'ARMS', 'IMPLANT', 'LEFTARMBAND', 'RIGHTARMBAND', 'LEFTHAND', 'BELT',
+  'RIGHTHAND', 'RIGHTHAND2', 'LEFTHAND2', 'CLAW1', 'CLAW2', 'CLAW3',
+] as const).map((name) => [name, ModuleCreatureArmorSlot[name]] as const);
+
+function isTwoHandedMelee(item: Item | undefined): boolean {
+  return item?.baseItem?.weaponWield === WeaponWield.TWO_HANDED_SWORD;
+}
 
 export class CreatureEquipmentService {
   constructor(
@@ -25,52 +49,85 @@ export class CreatureEquipmentService {
     private readonly runtime: GameObjectRuntimeContext = getDefaultRuntimeContext(),
   ) {}
 
-  private static isMeleeWeaponItem(item: Item | undefined): boolean {
-    if(!item?.baseItem) return false;
-    const wield = item.baseItem.weaponWield;
-    return (
-      wield === WeaponWield.STUN_BATON ||
-      wield === WeaponWield.ONE_HANDED_SWORD ||
-      wield === WeaponWield.TWO_HANDED_SWORD
-    );
-  }
-
-  private static isRangedWeaponItem(item: Item | undefined): boolean {
-    if(!item?.baseItem || isGrenadeItemType(item.baseItem.itemType)) return false;
-    const wield = item.baseItem.weaponWield;
-    return (
-      wield === WeaponWield.BLASTER_PISTOL ||
-      wield === WeaponWield.BLASTER_RIFLE ||
-      wield === WeaponWield.BLASTER_HEAVY
-    );
-  }
-
-  private collectWeaponCandidates(equipped: Item | undefined): Item[] {
-    const candidates = (this.host.getInventory() || []).filter((item): item is Item => !!item);
-    if(equipped && candidates.indexOf(equipped) < 0){
-      candidates.push(equipped);
+  /**
+   * Everything the creature could hold: what is in `inHand`, then what it
+   * carries. The party's shared items are kept in order of type and name.
+   */
+  private collectWeaponCandidates(inHand: Array<Item | undefined>): Item[] {
+    const candidates: Item[] = [];
+    for(const item of [...inHand, ...(this.host.getInventory() || [])]){
+      if(item && !candidates.includes(item)) candidates.push(item);
     }
-    const offHand = this.host.equipment?.LEFTHAND;
-    if(offHand && candidates.indexOf(offHand) < 0){
-      candidates.push(offHand);
+    if(this.host.isPartyMember?.()){
+      candidates.sort((a, b) => (a.baseItemId - b.baseItemId) || a.getName().localeCompare(b.getName()));
     }
     return candidates;
   }
 
-  private pickMostDamagingWeapon(
-    candidates: Item[],
-    predicate: (item: Item) => boolean
-  ): Item | undefined {
+  /**
+   * The melee weapon that does the most damage to `target`, judged with its
+   * bonuses on and against the target's protections. Of equal ones the last
+   * counts. While the other hand holds something, the main hand can't change.
+   */
+  findMostDamagingMelee(target?: GameObject, offHand = false): { item: Item, slot: number } | undefined {
+    const { RIGHTHAND, LEFTHAND } = this.host.equipment;
+    let slot: number = offHand ? ModuleCreatureArmorSlot.LEFTHAND : ModuleCreatureArmorSlot.RIGHTHAND;
+    let held = offHand ? LEFTHAND : RIGHTHAND;
+    let otherHand = offHand ? RIGHTHAND : LEFTHAND;
+    if(isRangedWeapon(held)){
+      held = undefined;
+      if(!offHand) otherHand = undefined;
+    }
+    if(offHand && !held && isTwoHandedMelee(RIGHTHAND)){
+      slot = ModuleCreatureArmorSlot.RIGHTHAND;
+      held = RIGHTHAND;
+      otherHand = undefined;
+    }
+    const main = slot === ModuleCreatureArmorSlot.LEFTHAND ? otherHand : undefined;
+    const off = slot === ModuleCreatureArmorSlot.LEFTHAND ? undefined : otherHand;
+    const emptied = [slot];
+    if(!main) emptied.push(ModuleCreatureArmorSlot.RIGHTHAND);
+    if(!off) emptied.push(ModuleCreatureArmorSlot.LEFTHAND);
+
+    let best: { item: Item, slot: number } | undefined;
+    let bestScore = 0;
+    for(const item of this.collectWeaponCandidates([RIGHTHAND, LEFTHAND].filter((worn) => worn !== main && worn !== off))){
+      if(!isMeleeWeapon(item)) continue;
+      const hand = getWeaponHand(item, slot, main, off);
+      if(!hand || !canCreatureEquipItem(this.host, item)) continue;
+      if(offHand && !isLightEnoughForOffHand(this.host, item)) continue;
+      const score = withTrialWeapon(this.host, item, hand, emptied, () =>
+        getMeleeWeaponScore(this.host, item, hand === ModuleCreatureArmorSlot.LEFTHAND, target));
+      if(score >= bestScore){
+        best = { item, slot: hand };
+        bestScore = score;
+      }
+    }
+    return best;
+  }
+
+  /**
+   * The ranged weapon with the best chance to hit `target`; the one in hand is
+   * kept unless another is better.
+   */
+  findMostDamagingRanged(target?: GameObject): Item | undefined {
+    const { RIGHTHAND, LEFTHAND } = this.host.equipment;
     let best: Item | undefined;
-    let bestScore = -1;
-    for(let i = 0; i < candidates.length; i++){
-      const item = candidates[i];
-      if(!item || !predicate(item)) continue;
-      // Only weapons the creature can actually equip are scored
-      // (e.g. no lightsaber without Weapon Proficiency: Lightsaber).
-      if(!canCreatureEquipItem(this.host, item)) continue;
-      const score = (item.baseItem?.dieToRoll || 0) * (item.baseItem?.numDice || 0);
-      if(!best || score > bestScore){
+    let bestScore = LOWEST_ATTACK_BONUS;
+    if(RIGHTHAND && isRangedWeapon(RIGHTHAND)){
+      best = RIGHTHAND;
+      bestScore = getRangedWeaponScore(this.host, RIGHTHAND, target);
+    }
+    // A weapon in the main hand is put away for this along with the off-hand one.
+    const off = RIGHTHAND ? undefined : LEFTHAND;
+    const emptied = [ModuleCreatureArmorSlot.RIGHTHAND, ModuleCreatureArmorSlot.LEFTHAND];
+    for(const item of this.collectWeaponCandidates(RIGHTHAND ? [RIGHTHAND, LEFTHAND] : [])){
+      if(!isRangedWeapon(item)) continue;
+      const hand = getWeaponHand(item, ModuleCreatureArmorSlot.RIGHTHAND, undefined, off);
+      if(!hand || !canCreatureEquipItem(this.host, item)) continue;
+      const score = withTrialWeapon(this.host, item, hand, emptied, () =>
+        getRangedWeaponScore(this.host, item, target));
+      if(score > bestScore){
         best = item;
         bestScore = score;
       }
@@ -78,21 +135,71 @@ export class CreatureEquipmentService {
     return best;
   }
 
-  findMostDamagingMelee(offHand = false): Item | undefined {
-    const equipped = offHand ? this.host.equipment.LEFTHAND : this.host.equipment.RIGHTHAND;
-    const candidates = this.collectWeaponCandidates(equipped);
-    return (
-      this.pickMostDamagingWeapon(candidates, CreatureEquipmentService.isMeleeWeaponItem) ||
-      this.pickMostDamagingWeapon(candidates, CreatureEquipmentService.isRangedWeaponItem)
-    );
+  /**
+   * Order the creature to draw its most damaging melee weapon. Ranged weapons
+   * are put away at once, even with no melee weapon to replace them.
+   */
+  equipMostDamagingMelee(target?: GameObject, offHand = false){
+    const choice = this.findMostDamagingMelee(target, offHand);
+    const slot = offHand ? ModuleCreatureArmorSlot.LEFTHAND : ModuleCreatureArmorSlot.RIGHTHAND;
+    if(isRangedWeapon(this.GetItemInSlot(slot) || undefined)){
+      this.host.unequipSlot(slot);
+      if(!offHand) this.host.unequipSlot(ModuleCreatureArmorSlot.LEFTHAND);
+    }
+    if(!choice || this.GetItemInSlot(choice.slot) === choice.item) return;
+    this.orderEquip(choice.item, choice.slot);
   }
 
-  findMostDamagingRanged(): Item | undefined {
-    const candidates = this.collectWeaponCandidates(this.host.equipment.RIGHTHAND);
-    return (
-      this.pickMostDamagingWeapon(candidates, CreatureEquipmentService.isRangedWeaponItem) ||
-      this.pickMostDamagingWeapon(candidates, CreatureEquipmentService.isMeleeWeaponItem)
-    );
+  /**
+   * Order the creature to draw its best ranged weapon, putting an off-hand
+   * weapon away.
+   * @returns false when it has none better than the one it holds
+   */
+  equipMostDamagingRanged(target?: GameObject): boolean {
+    const choice = this.findMostDamagingRanged(target);
+    const held = this.host.equipment.RIGHTHAND;
+    if(held && this.host.equipment.LEFTHAND) this.host.unequipSlot(ModuleCreatureArmorSlot.LEFTHAND);
+    if(!choice || choice === held) return false;
+    this.orderEquip(choice, ModuleCreatureArmorSlot.RIGHTHAND);
+    return true;
+  }
+
+  private orderEquip(item: Item, slot: number){
+    // In combat the change takes its turn in the round.
+    if(this.host.combatData?.combatState && this.host.combatRound){
+      this.host.combatRound.addEquipAction(item, slot, false);
+      return;
+    }
+    const action = new GameState.ActionFactory.ActionEquipItem();
+    action.setParameter(0, ActionParameterType.DWORD, item);
+    action.setParameter(1, ActionParameterType.INT, slot);
+    action.setParameter(2, ActionParameterType.INT, 0);
+    this.host.actionQueue.addFront(action);
+  }
+
+  /**
+   * Take an item off as an order does. When it leaves the main hand, a weapon
+   * in the off hand moves over to take its place.
+   */
+  unequipItem(item: Item): boolean {
+    for(const [name, slot] of UNEQUIP_SLOTS){
+      if(this.host.equipment[name] !== item) continue;
+      this.host.unequipSlot(slot);
+      const offName = name === 'RIGHTHAND' ? 'LEFTHAND' : (name === 'RIGHTHAND2' ? 'LEFTHAND2' : undefined);
+      const off = offName ? this.host.equipment[offName] : undefined;
+      if(offName && off?.baseItem?.weaponType){
+        // Straight from hand to hand, without passing through the inventory.
+        off.removingFromPossessor = true;
+        try{
+          this.host.unequipSlot(ModuleCreatureArmorSlot[offName]);
+        }finally{
+          off.removingFromPossessor = false;
+        }
+        void this.host.equipItem(slot, off);
+      }
+      return true;
+    }
+    return false;
   }
 
   updateItems(delta = 0){
@@ -386,6 +493,10 @@ export class CreatureEquipmentService {
   }
 
   unequipSlot(slot = 0x1, reloadModel: boolean = true){
+    // Without its generator the stealth field drops.
+    if(this.host.stealthMode && this.GetItemInSlot(slot)?.baseItem?.itemType === STEALTH_UNIT_ITEM_TYPE){
+      this.host.setStealthMode(false);
+    }
     try{
       switch(slot){
         case ModuleCreatureArmorSlot.IMPLANT:

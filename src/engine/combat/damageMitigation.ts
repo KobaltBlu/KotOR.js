@@ -73,7 +73,8 @@ export function applyDamageImmunity(
 export function applyDamageResistance(
   target: GameObject,
   damage: number,
-  damageFlags: number
+  damageFlags: number,
+  useUp: boolean = true
 ): number {
   if(damage <= 0 || !target) return Math.max(0, damage);
 
@@ -98,6 +99,7 @@ export function applyDamageResistance(
   if(limit > 0){
     absorb = Math.min(absorb, limit);
     const remaining = limit - absorb;
+    if(!useUp) return Math.max(0, damage - absorb);
     if(remaining <= 0){
       // Shield HP depleted — drop parent EffectForceShield so its VFX shell
       // (bumped-out progFX) is removed with the resistance package.
@@ -124,7 +126,8 @@ export function applyDamageResistance(
 export function applyDamageReduction(
   target: GameObject,
   damage: number,
-  attackPower: number
+  attackPower: number,
+  useUp: boolean = true
 ): number {
   if(damage <= 0 || !target) return Math.max(0, damage);
 
@@ -151,6 +154,7 @@ export function applyDamageReduction(
   if(limit > 0){
     absorb = Math.min(absorb, limit);
     const remaining = limit - absorb;
+    if(!useUp) return Math.max(0, damage - absorb);
     if(remaining <= 0){
       target.removeEffect(bestEffect);
     }else{
@@ -162,20 +166,22 @@ export function applyDamageReduction(
 }
 
 /**
- * Full mitigation chain. Returns remaining damage (>= 0).
+ * Full mitigation chain. Returns remaining damage (>= 0). With `useUp` off it
+ * only works the damage out: limited protections keep what they have left.
  */
 export function mitigateDamageAmount(
   target: GameObject,
   damage: number,
   damageFlags: number,
-  attackPower: number = 0
+  attackPower: number = 0,
+  useUp: boolean = true
 ): number {
   let amount = Math.max(0, damage);
   amount = applyDamageImmunity(target, amount, damageFlags);
-  amount = applyDamageResistance(target, amount, damageFlags);
+  amount = applyDamageResistance(target, amount, damageFlags, useUp);
   // skips DR when power tier == 6 (magical/max)
   if(attackPower !== 6){
-    amount = applyDamageReduction(target, amount, attackPower);
+    amount = applyDamageReduction(target, amount, attackPower, useUp);
   }
   return Math.max(0, amount);
 }
