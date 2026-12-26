@@ -1,5 +1,6 @@
 import * as monacoEditor from "monaco-editor/esm/vs/editor/editor.api";
 import { LYTObject } from "@core/resource/LYTObject";
+import { hasLytErrors, lytProblems } from "@apps/forge/helpers/lytProblems";
 
 /**
  * LYTLanguageService class.
@@ -117,6 +118,8 @@ export class LYTLanguageService {
       provideDocumentFormattingEdits: (model: monacoEditor.editor.ITextModel, options: monacoEditor.languages.FormattingOptions, token: monacoEditor.CancellationToken) => {
         try {
           const text = model.getValue();
+          // Written back, a value that isn't a number would become another one.
+          if (hasLytErrors(text)) return [];
           const encoder = new TextEncoder();
           const decoder = new TextDecoder();
           
@@ -148,66 +151,19 @@ export class LYTLanguageService {
     
     try {
       const encoder = new TextEncoder();
-      const lyt = new LYTObject(encoder.encode(text));
-      
-      // Validation is done during parsing - errors are thrown
-      // We could add additional validations here if needed
-      
-      // Additional validation: check if roomcount matches actual rooms
-      const lines = text.split('\n');
-      for(let i = 0; i < lines.length; i++){
-        const line = lines[i].trim();
-        if(line.startsWith('   roomcount ')){
-          const expectedCount = parseInt(line.substring('   roomcount '.length).trim());
-          if(!isNaN(expectedCount) && lyt.rooms.length !== expectedCount){
-            markers.push({
-              severity: monacoEditor.MarkerSeverity.Warning,
-              startLineNumber: i + 1,
-              startColumn: 1,
-              endLineNumber: i + 1,
-              endColumn: line.length + 1,
-              message: `Room count mismatch: declared ${expectedCount}, found ${lyt.rooms.length}`
-            });
-          }
-        } else if(line.startsWith('   doorhookcount ')){
-          const expectedCount = parseInt(line.substring('   doorhookcount '.length).trim());
-          if(!isNaN(expectedCount) && lyt.doorhooks.length !== expectedCount){
-            markers.push({
-              severity: monacoEditor.MarkerSeverity.Warning,
-              startLineNumber: i + 1,
-              startColumn: 1,
-              endLineNumber: i + 1,
-              endColumn: line.length + 1,
-              message: `Doorhook count mismatch: declared ${expectedCount}, found ${lyt.doorhooks.length}`
-            });
-          }
-        } else if(line.startsWith('   trackcount ')){
-          const expectedCount = parseInt(line.substring('   trackcount '.length).trim());
-          if(!isNaN(expectedCount) && lyt.tracks.length !== expectedCount){
-            markers.push({
-              severity: monacoEditor.MarkerSeverity.Warning,
-              startLineNumber: i + 1,
-              startColumn: 1,
-              endLineNumber: i + 1,
-              endColumn: line.length + 1,
-              message: `Track count mismatch: declared ${expectedCount}, found ${lyt.tracks.length}`
-            });
-          }
-        } else if(line.startsWith('   obstaclecount ')){
-          const expectedCount = parseInt(line.substring('   obstaclecount '.length).trim());
-          if(!isNaN(expectedCount) && lyt.obstacles.length !== expectedCount){
-            markers.push({
-              severity: monacoEditor.MarkerSeverity.Warning,
-              startLineNumber: i + 1,
-              startColumn: 1,
-              endLineNumber: i + 1,
-              endColumn: line.length + 1,
-              message: `Obstacle count mismatch: declared ${expectedCount}, found ${lyt.obstacles.length}`
-            });
-          }
-        }
+      // Throws on a line it can't read.
+      new LYTObject(encoder.encode(text));
+
+      for(const problem of lytProblems(text)){
+        markers.push({
+          severity: problem.severity === 'error' ? monacoEditor.MarkerSeverity.Error : monacoEditor.MarkerSeverity.Warning,
+          startLineNumber: problem.line,
+          startColumn: 1,
+          endLineNumber: problem.line,
+          endColumn: 1000, // End of line
+          message: problem.message,
+        });
       }
-      
     } catch (error: any) {
       // Parse error occurred
       const message = error?.message || 'Parse error';

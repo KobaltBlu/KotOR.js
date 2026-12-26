@@ -4,6 +4,8 @@ import { TabState } from "@apps/forge/states/tabs/TabState";
 import { EditorFile } from "@apps/forge/EditorFile";
 import { CameraFocusMode, UI3DRenderer, UI3DRendererEventListenerTypes } from "@apps/forge/UI3DRenderer";
 import BaseTabStateOptions from "@apps/forge/interfaces/BaseTabStateOptions";
+import { hasLytErrors } from "@apps/forge/helpers/lytProblems";
+import { LYTLanguageService } from "@apps/forge/states/LYTLanguageService";
 import * as KotOR from "@apps/forge/KotOR";
 import * as monacoEditor from "monaco-editor/esm/vs/editor/editor.api";
 import { TabLYTEditor } from "@apps/forge/components/tabs/tab-lyt-editor/TabLYTEditor";
@@ -371,7 +373,17 @@ export class TabLYTEditorState extends TabState {
     }, 300);
   }
 
+  /** Mark what is wrong in the text, and say it in the editor. */
+  private markProblems(): void {
+    const model = this.editor?.getModel();
+    if (!model || !this.monaco) return;
+    this.monaco.editor.setModelMarkers(model, 'lyt', LYTLanguageService.validateLYT(this.code));
+  }
+
   private syncLYTFromText(): void {
+    this.markProblems();
+    // A half-typed number would put the room somewhere else.
+    if (hasLytErrors(this.code)) return;
     try {
       const encoder = new TextEncoder();
       const newLyt = new KotOR.LYTObject(encoder.encode(this.code));
@@ -409,6 +421,7 @@ export class TabLYTEditorState extends TabState {
   setMonaco(monaco: typeof monacoEditor): void {
     this.monaco = monaco;
     this.setupEditorKeybindings();
+    this.markProblems();
   }
 
   private setupEditorKeybindings(): void {

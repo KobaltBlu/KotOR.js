@@ -89,7 +89,6 @@ export class TabPTHEditorState extends TabState {
 
     // Listen to transform controls changes to update point positions
     this.onTransformControlsChange = this.onTransformControlsChange.bind(this);
-    this.onTransformControlsMouseDown = this.onTransformControlsMouseDown.bind(this);
     if(this.ui3DRenderer.transformControls){
       this.bindTransformControlsHistory();
     } else {
@@ -209,7 +208,8 @@ export class TabPTHEditorState extends TabState {
     if(!controls) return;
     // 'change' also fires for selecting a point and pointing at the handles.
     controls.addEventListener('objectChange', this.onTransformControlsChange);
-    controls.addEventListener('mouseDown', this.onTransformControlsMouseDown);
+    controls.addEventListener('mouseDown', this.beginPointDrag);
+    controls.addEventListener('mouseUp', this.endPointDrag);
   }
 
   private markUnsaved(): void {
@@ -505,9 +505,21 @@ export class TabPTHEditorState extends TabState {
     this.notifyPathChanged();
   }
 
-  private onTransformControlsMouseDown(): void {
-    if(this.selectedPointIndex < 0) return;
-    this.captureCoalescedUndo(`pth-move:${this.selectedPointIndex}`);
+  /** Set while a point is being dragged: whether the drag has its undo step yet. */
+  private pointDrag?: { captured: boolean };
+
+  /** From here to `endPointDrag` every move is one undo step, however long it takes. */
+  beginPointDrag = (): void => { this.pointDrag = { captured: false }; };
+
+  endPointDrag = (): void => { this.pointDrag = undefined; };
+
+  private capturePointMove(index: number): void {
+    if(!this.pointDrag){
+      this.captureCoalescedUndo(`pth-move:${index}`);
+    }else if(!this.pointDrag.captured){
+      this.captureUndoSnapshot();
+      this.pointDrag.captured = true;
+    }
   }
 
   private onTransformControlsChange(): void {
@@ -519,7 +531,7 @@ export class TabPTHEditorState extends TabState {
     const point = this.points[this.selectedPointIndex];
     if(!point) return;
 
-    this.captureCoalescedUndo(`pth-move:${this.selectedPointIndex}`);
+    this.capturePointMove(this.selectedPointIndex);
 
     // Update point vector from mesh position
     point.vector.copy(mesh.position);
@@ -531,7 +543,7 @@ export class TabPTHEditorState extends TabState {
   movePointXY(index: number, x: number, y: number): void {
     const point = this.points[index];
     if(!point) return;
-    this.captureCoalescedUndo(`pth-move:${index}`);
+    this.capturePointMove(index);
     point.vector.x = x;
     point.vector.y = y;
     const mesh = this.pointMeshes[index];

@@ -72,17 +72,21 @@ export class ForgeMiniGame {
     if(!struct){
       return;
     }
-    this.bumpPlane = struct.getFieldByLabel('Bump_Plane').getValue();
-    this.cameraViewAngle = struct.getFieldByLabel('CameraViewAngle').getValue();
-    this.dof = struct.getFieldByLabel('DOF').getValue();
-    this.doBumping = struct.getFieldByLabel('DoBumping').getValue();
-    this.farClip = struct.getFieldByLabel('Far_Clip').getValue();
-    this.lateralAccel = struct.getFieldByLabel('LateralAccel').getValue();
-    this.movementPerSec = struct.getFieldByLabel('MovementPerSec').getValue();
+    // A setting the file leaves out keeps its default.
+    const read = (label: string, fallback: number): number => (
+      struct.hasField(label) ? struct.getFieldByLabel(label).getValue() : fallback
+    );
+    this.bumpPlane = read('Bump_Plane', this.bumpPlane);
+    this.cameraViewAngle = read('CameraViewAngle', this.cameraViewAngle);
+    this.dof = read('DOF', this.dof);
+    this.doBumping = read('DoBumping', this.doBumping);
+    this.farClip = read('Far_Clip', this.farClip);
+    this.lateralAccel = read('LateralAccel', this.lateralAccel);
+    this.movementPerSec = read('MovementPerSec', this.movementPerSec);
     this.music = ForgeMiniGame.parseMusicResRef(struct);
-    this.nearClip = struct.getFieldByLabel('Near_Clip').getValue();
-    this.type = struct.getFieldByLabel('Type').getValue();
-    this.useInertia = struct.getFieldByLabel('UseInertia').getValue();
+    this.nearClip = read('Near_Clip', this.nearClip);
+    this.type = read('Type', this.type);
+    this.useInertia = read('UseInertia', this.useInertia);
 
     if(struct.hasField('Mouse')){
       const mouseField = struct.getFieldByLabel('Mouse');

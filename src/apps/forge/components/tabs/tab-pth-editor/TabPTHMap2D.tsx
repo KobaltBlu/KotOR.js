@@ -163,6 +163,7 @@ export function TabPTHMap2D(props: { tab: TabPTHEditorState }) {
       if (index >= 0) {
         tab.selectPoint(index);
         dragRef.current = { index, moved: false };
+        tab.beginPointDrag();
       } else {
         tab.selectPoint(-1);
       }
@@ -229,6 +230,7 @@ export function TabPTHMap2D(props: { tab: TabPTHEditorState }) {
     };
     const onUp = () => {
       panRef.current = null;
+      if (dragRef.current) tab.endPointDrag();
       dragRef.current = null;
     };
     window.addEventListener("mousemove", onMove);

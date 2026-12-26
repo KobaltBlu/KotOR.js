@@ -170,7 +170,7 @@ export function ForgeFindDialog(props: ForgeFindDialogProps) {
         <ForgeButton variant="secondary" size="sm" onClick={onFindPrev} disabled={findPrevDisabled}>
           Previous
         </ForgeButton>
-        <ForgeButton variant="secondary" size="sm" onClick={onFindNext} disabled={findNextDisabled}>
+        <ForgeButton variant={isReplace ? "secondary" : "primary"} size="sm" onClick={onFindNext} disabled={findNextDisabled}>
           Next
         </ForgeButton>
         {isReplace ? (
@@ -182,11 +182,7 @@ export function ForgeFindDialog(props: ForgeFindDialogProps) {
               Replace All
             </ForgeButton>
           </>
-        ) : (
-          <ForgeButton variant="primary" size="sm" onClick={onFindNext} disabled={findNextDisabled}>
-            Find Next
-          </ForgeButton>
-        )}
+        ) : null}
         <ForgeButton variant="secondary" size="sm" onClick={onHide}>
           Close
         </ForgeButton>
