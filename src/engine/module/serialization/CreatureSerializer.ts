@@ -20,6 +20,7 @@ import {
   addWord,
   readBoolByte,
   readByte,
+  readChar,
   readDword,
   readFloat,
   readInt,
@@ -158,6 +159,11 @@ export class CreatureSerializer implements GameObjectSerializer<Creature, GFFObj
     if (root.hasField('GoodEvil')) {
       target.goodEvil = readByte(root, 'GoodEvil');
       target.baseGoodEvil = target.goodEvil;
+    }
+    // TSL companions keep their own alignment beside the one influence gives them.
+    if (root.hasField('BaseCNPCAlignment')) {
+      const base = readChar(root, 'BaseCNPCAlignment');
+      if (base >= 0) target.baseGoodEvil = Math.min(100, base);
     }
     if (root.hasField('Hologram')) target.isHologram = readBoolByte(root, 'Hologram');
     if (root.hasField('Interruptable')) target.interruptable = readByte(root, 'Interruptable');
@@ -424,6 +430,8 @@ export class CreatureSerializer implements GameObjectSerializer<Creature, GFFObj
     addByte(gff.RootNode, 'Gender', source.gender);
     addDword(gff.RootNode, 'Gold', source.gold || 0);
     addByte(gff.RootNode, 'GoodEvil', source.goodEvil);
+    const ownAlignment = source.getSavedOwnAlignment?.();
+    if (ownAlignment !== undefined) addChar(gff.RootNode, 'BaseCNPCAlignment', ownAlignment);
     addShort(gff.RootNode, 'HitPoints', source.hitPoints);
     addByte(gff.RootNode, 'Int', source.int);
     addByte(gff.RootNode, 'Interruptable', source.interruptable);
