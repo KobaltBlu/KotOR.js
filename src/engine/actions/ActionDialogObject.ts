@@ -8,10 +8,14 @@ import { GameState } from "@engine/runtime/GameState";
 import { resolveBeginConversationDialog, resolveDialogStartOwner } from "@engine/actions/dialogStart";
 import type { GameObject } from "@engine/module/game-object/GameObject";
 import { DLGObject } from "@engine/dialog/DLGObject";
-import { Utility } from "@core/utility/Utility";
+import type { Creature } from "@engine/module/creature/Creature";
+import { GameEngineType } from "@core/enums/engine/GameEngineType";
+import { getUseRange, isInUseRange } from "@engine/actions/useRange";
 import { Action } from "@engine/actions/Action";
 
 import { isCreature } from "@engine/module/guards/isCreature";
+import { isDoor } from "@engine/module/guards/isDoor";
+import { isPlaceable } from "@engine/module/guards/isPlaceable";
 import { isGameObject } from "@engine/module/guards/isGameObject";
 
 /**
@@ -36,7 +40,7 @@ export class ActionDialogObject extends Action {
     // 0 - dword: oTarget (speaker / target object id to converse with)
     // 1 - string: sDialogResRef (conversation dialog resref)
     // 2 - int: bPrivate (private conversation flag)
-    // 3 - int: nConversationType (conversation type, default 0)
+    // 3 - int: walk up until in use range (cleared once that walk is queued)
     // 4 - int: bIgnoreStartRange (1 = ignore start distance check)
     // 5 - dword: oListener (listener object id; OBJECT_INVALID = use owner)
     // 6 - string: sNameObjectToIgnore1 (dialog non-dependant list item 1)
@@ -48,6 +52,34 @@ export class ActionDialogObject extends Action {
     // 12 - float: fBarkScreenX (TSL bark screen coordinate X, -1 default)
     // 13 - float: fBarkScreenY (TSL bark screen coordinate Y, -1 default)
     // 14 - int: bUseLeader (TSL flag: 1 = route listener to party leader)
+  }
+
+  /**
+   * Nobody talks to or as the dead, to someone who takes no orders, or while
+   * the whole party is down. A downed party member is not dead.
+   */
+  private canConverse(): boolean {
+    const party = GameState.PartyManager.party;
+    const isGone = (object: GameObject) => {
+      if(isCreature(object)) return party.indexOf(object) < 0 && object.isDead();
+      if(isPlaceable(object) || isDoor(object)) return !object.plot && object.isDead();
+      return false;
+    };
+    if(isGone(this.owner) || isGone(this.target)) return false;
+    if(party.length && party.every((member) => member?.isDead())) return false;
+    return this.target.getCommadable();
+  }
+
+  /**
+   * A click walks up until in use range, once. Whoever cannot get that close
+   * (Greeta behind the counter) still talks from within 10 m.
+   */
+  private needsWalkUp(owner: Creature): boolean {
+    if(this.getParameter<number>(3)){
+      this.setParameter(3, ActionParameterType.INT, 0);
+      return !isInUseRange(owner, this.target, 1);
+    }
+    return owner.position.distanceTo(this.target.position) > 10;
   }
 
   update(delta: number = 0): ActionStatus {
@@ -96,6 +128,12 @@ export class ActionDialogObject extends Action {
       return ActionStatus.IN_PROGRESS;
     }
 
+    if(!this.canConverse()){
+      // Nothing will be said, so a fade held for the conversation lifts.
+      GameState.CutsceneManager.releaseWorldFadeHold();
+      return ActionStatus.FAILED;
+    }
+
     // TSL bUseLeader — force party leader as the conversation listener
     let effectiveListener = listener;
     if(bUseLeader && GameState.PartyManager?.party?.[0]){
@@ -104,16 +142,16 @@ export class ActionDialogObject extends Action {
 
     if(isCreature(this.owner))
     {
-      const distance = Utility.Distance2D(this.owner.position, this.target.position);
-      if(distance > 4.5 && !ignoreStartRange){
+      if(!ignoreStartRange && this.needsWalkUp(this.owner)){
+        const use = getUseRange(this.owner, this.target);
         const actionMoveToTarget = new GameState.ActionFactory.ActionMoveToPoint();
-        actionMoveToTarget.setParameter(0, ActionParameterType.FLOAT, this.target.position.x);
-        actionMoveToTarget.setParameter(1, ActionParameterType.FLOAT, this.target.position.y);
-        actionMoveToTarget.setParameter(2, ActionParameterType.FLOAT, this.target.position.z);
+        actionMoveToTarget.setParameter(0, ActionParameterType.FLOAT, use.point.x);
+        actionMoveToTarget.setParameter(1, ActionParameterType.FLOAT, use.point.y);
+        actionMoveToTarget.setParameter(2, ActionParameterType.FLOAT, use.point.z);
         actionMoveToTarget.setParameter(3, ActionParameterType.DWORD, this.owner.area?.id ?? this.target.area?.id ?? 0);
         actionMoveToTarget.setParameter(4, ActionParameterType.DWORD, this.target.id);
         actionMoveToTarget.setParameter(5, ActionParameterType.INT, 1);
-        actionMoveToTarget.setParameter(6, ActionParameterType.FLOAT, 4.5 );
+        actionMoveToTarget.setParameter(6, ActionParameterType.FLOAT, use.range + 1);
         actionMoveToTarget.setParameter(7, ActionParameterType.INT, 0);
         // Untimed: a walk-up that cannot reach the speaker gives up instead
         // of placing the walker on the speaker's spot.
@@ -130,6 +168,10 @@ export class ActionDialogObject extends Action {
 
     this.owner.heardStrings = [];
     this.target.heardStrings = [];
+
+    if(GameState.GameKey == GameEngineType.TSL && isCreature(this.target) && GameState.PartyManager.party.indexOf(this.target) >= 0){
+      this.target.rememberDialogFacing();
+    }
 
     // ActionDialogObject fires OnDialog on oObjectToConverseWith (creatures,
     // doors, placeables). Pass only an explicit resref DLG; blank leaves
