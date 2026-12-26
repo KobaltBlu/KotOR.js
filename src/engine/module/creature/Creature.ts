@@ -38,6 +38,7 @@ import { CreatureCombatService } from "@engine/module/creature/CreatureCombatSer
 import { CreatureDeathCorpseService } from "@engine/module/creature/CreatureDeathCorpseService";
 import { CreatureAnimationService } from "@engine/module/creature/CreatureAnimationService";
 import { CreatureModelService } from "@engine/module/creature/CreatureModelService";
+import { applyClothedAppearance } from "@engine/module/creature/clothedAppearance";
 import { CreatureEquipmentService } from "@engine/module/creature/CreatureEquipmentService";
 import type { CreaturePartyFollowInfo } from "@engine/module/creature/partyFollowInfo";
 export type { CreaturePartyFollowInfo } from "@engine/module/creature/partyFollowInfo";
@@ -3338,6 +3339,10 @@ export class Creature extends GameObject {
    */
   refreshAppearanceAlignment(oldGoodEvil: number){
     if(!this.isReady || !this.model) return;
+    if(this.equipment.ARMOR && applyClothedAppearance(this, this.equipment.ARMOR)){
+      void this.loadModel();
+      return;
+    }
     const headBand = (v: number) => Math.min(4, Math.floor(Math.min(v | 0, 50) / 10));
     const bodyEvil = (v: number) => (v | 0) < APPEARANCE_EVIL_BODY_ALIGN_MAX;
     if(
@@ -4557,6 +4562,7 @@ export class Creature extends GameObject {
       }
 
       this.parseEquipmentSlots();
+      if(this.equipment.ARMOR) applyClothedAppearance(this, this.equipment.ARMOR);
 
       const pendingSavedMaxHitPoints = (this as any)._pendingSavedMaxHitPoints;
       this.statsService.reconcileSavedVitals(pendingSavedMaxHitPoints);

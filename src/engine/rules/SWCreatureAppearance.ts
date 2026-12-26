@@ -187,6 +187,12 @@ export class SWCreatureAppearance {
     return { model, texture };
   }
 
+  /** The row a `&N` in the model column of this body letter switches to; 0 when it names a model. */
+  getRowSwitch(bodyIndex: number): number {
+    const { model } = this.getModelTexForIndex(bodyIndex);
+    return model.startsWith('&') ? parseInt(model.slice(1), 10) || 0 : 0;
+  }
+
   /**
    * SetAppearanceAlignment TEX*Evil prefix for the given body letter index.
    * K1 only has TEXAEVIL (no body variation). K2: B=2, I=9, L=0xC, N=0xE →
