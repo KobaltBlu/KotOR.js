@@ -1,6 +1,7 @@
 import type { GameObject } from '@engine/module/game-object/GameObject';
 import { GpuOdysseyModel } from "@engine/render/gpu/GpuOdysseyModel";
 import { isCreature } from '@engine/module/guards/isCreature';
+import { isProtectedFromDestroy } from '@engine/module/creature/destroyProtection';
 import { isPlaceable } from '@engine/module/guards/isPlaceable';
 import { NWScriptInstance } from '@engine/nwscript/NWScriptInstance';
 import {
@@ -23,6 +24,10 @@ export class GameObjectDestructionService {
   updateDestroy(delta: number = 0){
     if(!this.host.willDestroy || this.host.destroyed) return;
     this.host.timeSinceDestroyStarted += delta;
+    if(this.isKeptByProtection()){
+      this.host.willDestroy = false;
+      return;
+    }
     this.host.updateDestroyFade(delta);
     const fadeEnd = this.host.noFadeOnDestroy
       ? 0
@@ -30,6 +35,16 @@ export class GameObjectDestructionService {
     if(this.host.timeSinceDestroyStarted >= Math.max(this.host.delayUntilDestroy, fadeEnd)){
       this.host.destroy();
     }
+  }
+
+  /** Protection counts when the destroy delay runs out, not when it was ordered. */
+  private isKeptByProtection(): boolean {
+    const host = this.host;
+    if(!isCreature(host) || host.serverDestroyed) return false;
+    if(host.timeSinceDestroyStarted < host.delayUntilDestroy) return false;
+    if(!isProtectedFromDestroy(host)) return false;
+    host.corpseDestroyScheduled = false;
+    return true;
   }
 
   updateDestroyFade(_delta: number = 0){

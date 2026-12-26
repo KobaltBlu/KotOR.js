@@ -125,6 +125,20 @@ export class ActionCheckPath extends Action {
     this.owner.actionQueue.addFront(wait);
   }
 
+  /** Queue a move to an open spot further off, after a check's wait. */
+  protected queueMoveAway(away: Vector3, bRun: number){
+    this.queueMoveTo(
+      away.x, away.y, away.z,
+      this.owner.area?.id ?? 0,
+      GameObjectConstant.OBJECT_INVALID,
+      0,
+      0,
+      bRun,
+      false
+    );
+    this.queueCheckWait();
+  }
+
   /** Put a copy of this check back in the queue, to run after its move. */
   protected requeueCheck(check: Action){
     for(let i = 0; i < this.parameters.length; i++){
@@ -210,7 +224,7 @@ export class ActionCheckMoveAwayFromObject extends ActionCheckPath {
     //PARAMS
     // 0 - dword: object id to flee from
     // 1 - int: run vs walk
-    // 2 - float: flee distance threshold
+    // 2 - float: distance to put between them
     // 3 - int: remaining pathfinding retries
   }
 
@@ -219,16 +233,14 @@ export class ActionCheckMoveAwayFromObject extends ActionCheckPath {
       return ActionStatus.ERROR;
     }
     const fleeFrom = this.getParameter<GameObject>(0);
-    const range = this.getParameter<number>(1) || 10.0;
-    const bRun = this.getParameter<number>(2) ? 1 : 0;
-    // retry counter (param often 5–10); default 5
-    let retries = this.getParameter<number>(3);
-    if(typeof retries !== 'number') retries = 5;
+    const bRun = this.getParameter<number>(1) ? 1 : 0;
+    const range = this.getParameter<number>(2) || 0;
+    const retries = this.getParameter<number>(3) || 0;
 
     if(!isGameObject(fleeFrom)){
       return ActionStatus.ERROR;
     }
-    // Same-area gate 
+    this.dropOtherChecks(fleeFrom);
     if(fleeFrom.area && this.owner.area && fleeFrom.area !== this.owner.area){
       return ActionStatus.COMPLETE;
     }
@@ -237,35 +249,36 @@ export class ActionCheckMoveAwayFromObject extends ActionCheckPath {
     const dy = this.owner.position.y - fleeFrom.position.y;
     const dz = this.owner.position.z - fleeFrom.position.z;
     const distSq = dx * dx + dy * dy + dz * dz;
-    if(distSq >= range * range || retries < 1){
+    if(distSq > range * range || retries < 1){
       return ActionStatus.COMPLETE;
     }
 
     const away = findAwayVector(this.owner, fleeFrom.position, range);
-    if(!canPathToPoint(this.owner, away)){
-      return ActionStatus.ERROR;
-    }
 
     // Front-queue order → final queue: Wait, Move, Recheck
     const recheck = new GameState.ActionFactory.ActionCheckMoveAwayFromObject(undefined, this.groupId);
     recheck.setParameter(0, ActionParameterType.DWORD, fleeFrom.id);
-    recheck.setParameter(1, ActionParameterType.FLOAT, range);
-    recheck.setParameter(2, ActionParameterType.INT, bRun);
+    recheck.setParameter(1, ActionParameterType.INT, bRun);
+    recheck.setParameter(2, ActionParameterType.FLOAT, range);
     recheck.setParameter(3, ActionParameterType.INT, retries - 1);
     this.owner.actionQueue.addFront(recheck);
-
-    this.queueMoveTo(
-      away.x, away.y, away.z,
-      this.owner.area?.id ?? 0,
-      GameObjectConstant.OBJECT_INVALID,
-      1.0,
-      30.0,
-      bRun,
-      false
-    );
-
-    this.queueCheckWait();
+    this.queueMoveAway(away, bRun);
     return ActionStatus.COMPLETE;
+  }
+
+  /** Only the newest order to keep away from the same object counts. */
+  private dropOtherChecks(fleeFrom: GameObject){
+    const queue = this.owner.actionQueue;
+    for(let i = queue.length - 1; i >= 0; i--){
+      const other = queue[i];
+      if(
+        other && other !== this &&
+        other.type === ActionType.ActionCheckMoveAwayFromObject &&
+        other.parameters[0]?.value === fleeFrom.id
+      ){
+        queue.splice(i, 1);
+      }
+    }
   }
 }
 
@@ -575,8 +588,8 @@ export class ActionCheckMoveAwayFromLocation extends ActionCheckPath {
     if(typeof x !== 'number' || typeof y !== 'number'){
       return ActionStatus.ERROR;
     }
-    const range = this.getParameter<number>(3) || 10.0;
-    const bRun = this.getParameter<number>(4) ? 1 : 0;
+    const bRun = this.getParameter<number>(3) ? 1 : 0;
+    const range = this.getParameter<number>(4) || 0;
     const threatZ = typeof z === 'number' ? z : this.owner.position.z;
     const threat = new Vector3(x, y, threatZ);
 
@@ -584,35 +597,23 @@ export class ActionCheckMoveAwayFromLocation extends ActionCheckPath {
     const dy = this.owner.position.y - y;
     const dz = this.owner.position.z - threatZ;
     const distSq = dx * dx + dy * dy + dz * dz;
-    if(distSq >= range * range){
+    if(distSq > range * range){
       return ActionStatus.COMPLETE;
     }
 
     const away = findAwayVector(this.owner, threat, range);
-    if(!canPathToPoint(this.owner, away)){
-      return ActionStatus.ERROR;
-    }
 
-    // Re-queue check, move, wait → final Wait, Move, Recheck
+    // Front-queued: the wait runs first, then the move, then this check again.
+    // The tries are passed on but never run out for a place.
     const recheck = new GameState.ActionFactory.ActionCheckMoveAwayFromLocation(undefined, this.groupId);
     recheck.setParameter(0, ActionParameterType.FLOAT, x);
     recheck.setParameter(1, ActionParameterType.FLOAT, y);
     recheck.setParameter(2, ActionParameterType.FLOAT, threatZ);
-    recheck.setParameter(3, ActionParameterType.FLOAT, range);
-    recheck.setParameter(4, ActionParameterType.INT, bRun);
+    recheck.setParameter(3, ActionParameterType.INT, bRun);
+    recheck.setParameter(4, ActionParameterType.FLOAT, range);
+    recheck.setParameter(5, ActionParameterType.INT, this.getParameter<number>(5) || 0);
     this.owner.actionQueue.addFront(recheck);
-
-    this.queueMoveTo(
-      away.x, away.y, away.z,
-      this.owner.area?.id ?? 0,
-      GameObjectConstant.OBJECT_INVALID,
-      1.0,
-      30.0,
-      bRun,
-      false
-    );
-
-    this.queueCheckWait();
+    this.queueMoveAway(away, bRun);
     return ActionStatus.COMPLETE;
   }
 }
