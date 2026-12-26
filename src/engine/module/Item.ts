@@ -937,6 +937,10 @@ export class Item extends GameObject {
     return !!this.dropable;
   }
 
+  hasProperty(propertyName: ModuleItemProperty): boolean {
+    return this.properties.some((property) => property.isUseable() && property.is(propertyName));
+  }
+
   hasKeen(): boolean {
     for(let i = 0, len = this.properties.length; i < len; i++){
       if(this.properties[i].isUseable() && this.properties[i].is(ModuleItemProperty.Keen)){
