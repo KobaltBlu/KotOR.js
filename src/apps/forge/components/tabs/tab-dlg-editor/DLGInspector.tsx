@@ -1,4 +1,4 @@
-﻿import React, { useState } from "react";
+﻿import React, { useEffect, useRef, useState } from "react";
 import { CExoLocStringEditor } from "@apps/forge/components/cexolocstring-editor";
 import { useFieldLabel } from "@apps/forge/helpers/useFieldLabel";
 import { ForgeCheckbox } from "@apps/forge/components/forge-checkbox/ForgeCheckbox";
@@ -150,33 +150,34 @@ function LinkEditor(props: {
   link: ForgeDLGLink;
   showK2: boolean;
   tab: TabDLGEditorState;
+  onRequestLink: (ownerId: string, linkId?: string) => void;
 }) {
   const { dlg, link, showK2, tab } = props;
   const ownerId = props.owner === "start" ? "start" : props.owner.id;
-  const wantKind = props.owner === "start" || props.owner.kind === "reply" ? "entry" : "reply";
-  const targets = wantKind === "entry" ? dlg.entries : dlg.replies;
+  const target = dlg.getNode(link.targetId);
   return (
     <div className="dlg-link-card">
       <FieldRow label="Goes to" info={DLG_HELP.linkTarget}>
         <div className="dlg-link-card__head">
-        <ForgeSelect
-          value={link.targetId}
-          onChange={(e) => tab.mutate((d) => { d.retargetLink(link.id, e.target.value); })}
+        <button
+          type="button"
+          className="dlg-link-card__target"
+          title={target ? "Select this line" : undefined}
+          disabled={!target}
+          onClick={() => tab.select(link.targetId)}
         >
-          {targets.some((n) => n.id === link.targetId) ? null : (
-            <option value={link.targetId} disabled>Missing line {link.unresolvedIndex}</option>
-          )}
-          {targets.map((n) => (
-            <option key={n.id} value={n.id}>
-              {dlg.lineName(n.id)} · {formatDlgNodeLine(n, tab.textByNodeId).slice(0, 40) || n.speaker || wantKind}
-            </option>
-          ))}
-        </ForgeSelect>
+          {target
+            ? `${dlg.lineName(target.id)} · ${formatDlgNodeLine(target, tab.textByNodeId) || (target.links.length ? "(continue)" : "(end)")}`
+            : `Missing line ${link.unresolvedIndex ?? ""}`}
+        </button>
+        </div>
+      </FieldRow>
+      <div className="dlg-link-card__head">
+        <ForgeButton type="button" size="sm" onClick={() => props.onRequestLink(ownerId, link.id)}>Change…</ForgeButton>
         <ForgeButton type="button" size="sm" title="Move up" aria-label="Move up" disabled={!dlg.canReorderLink(ownerId, link.id, -1)} onClick={() => tab.reorderLink(ownerId, link.id, -1)}>↑</ForgeButton>
         <ForgeButton type="button" size="sm" title="Move down" aria-label="Move down" disabled={!dlg.canReorderLink(ownerId, link.id, 1)} onClick={() => tab.reorderLink(ownerId, link.id, 1)}>↓</ForgeButton>
         <ForgeButton type="button" size="sm" onClick={() => tab.mutate(() => { dlg.removeLink(link.id); })}>Remove</ForgeButton>
-        </div>
-      </FieldRow>
+      </div>
       <FieldRow label="Active" info={DLG_HELP.linkActive}>
         <ScriptResRefInput value={link.active} onChange={(e) => tab.mutate(() => { link.active = e.target.value; }, `${link.id}:active`)} />
       </FieldRow>
@@ -343,10 +344,20 @@ function NodeInspector(props: {
   dlg: ForgeDLG;
   node: ForgeDLGNode;
   showK2: boolean;
-  onRequestAdd: (ownerId: string, kind: "entry" | "reply") => void;
+  onRequestLink: (ownerId: string, linkId?: string) => void;
 }) {
   const { tab, dlg, node, showK2 } = props;
   const [pane, setPane] = useState<"line" | "links" | "scripts" | "stage">("line");
+  const paneRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!tab.wantsTextFocus) return;
+    if (pane !== "line") {
+      setPane("line");
+      return;
+    }
+    tab.wantsTextFocus = false;
+    paneRef.current?.querySelector("textarea")?.focus();
+  });
   const patch = (fn: (n: ForgeDLGNode) => void, field?: string) =>
     tab.mutate(() => fn(node), field && `${node.id}:${field}`);
   const waitBits: Array<{ bit: number; label: string; info: string }> = [
@@ -369,7 +380,7 @@ function NodeInspector(props: {
         value={pane}
         onChange={(id) => setPane(id as typeof pane)}
       />
-      <div className="dlg-inspector__body">
+      <div className="dlg-inspector__body" ref={paneRef}>
         {pane === "line" ? (
           <div className="dlg-inspector-pane">
             <FieldRow label="Line text" info={DLG_HELP.text} stacked>
@@ -418,15 +429,14 @@ function NodeInspector(props: {
         {pane === "links" ? (
           <div className="dlg-inspector-pane">
             {node.links.map((link) => (
-              <LinkEditor key={link.id} tab={tab} dlg={dlg} owner={node} link={link} showK2={showK2} />
+              <LinkEditor key={link.id} tab={tab} dlg={dlg} owner={node} link={link} showK2={showK2} onRequestLink={props.onRequestLink} />
             ))}
-            <ForgeButton
-              type="button"
-              size="sm"
-              onClick={() => props.onRequestAdd(node.id, node.kind === "entry" ? "reply" : "entry")}
-            >
-              Add link
-            </ForgeButton>
+            <div className="dlg-link-card__head">
+              <ForgeButton type="button" size="sm" title="Ctrl+Enter" onClick={() => tab.addLineUnder(node.id)}>
+                {node.kind === "entry" ? "Add reply" : "Add entry"}
+              </ForgeButton>
+              <ForgeButton type="button" size="sm" onClick={() => props.onRequestLink(node.id)}>Link existing…</ForgeButton>
+            </div>
           </div>
         ) : null}
         {pane === "scripts" ? (
@@ -580,7 +590,7 @@ function NodeInspector(props: {
 
 export function DLGInspector(props: {
   tab: TabDLGEditorState;
-  onRequestAdd: (ownerId: string, kind: "entry" | "reply") => void;
+  onRequestLink: (ownerId: string, linkId?: string) => void;
 }) {
   const tab = props.tab;
   const dlg = tab.dlg;
@@ -606,15 +616,12 @@ export function DLGInspector(props: {
           ) : (
             <div className="dlg-inspector-pane">
               {dlg.startingLinks.map((link) => (
-                <LinkEditor key={link.id} tab={tab} dlg={dlg} owner="start" link={link} showK2={showK2} />
+                <LinkEditor key={link.id} tab={tab} dlg={dlg} owner="start" link={link} showK2={showK2} onRequestLink={props.onRequestLink} />
               ))}
-              <ForgeButton
-                type="button"
-                size="sm"
-                onClick={() => props.onRequestAdd("start", "entry")}
-              >
-                Add start
-              </ForgeButton>
+              <div className="dlg-link-card__head">
+                <ForgeButton type="button" size="sm" onClick={() => tab.addLineUnder("start")}>Add start</ForgeButton>
+                <ForgeButton type="button" size="sm" onClick={() => props.onRequestLink("start")}>Link existing…</ForgeButton>
+              </div>
             </div>
           )}
         </div>
@@ -627,7 +634,7 @@ export function DLGInspector(props: {
       <InspectorBanner tab={tab}>
         {node.kind === "entry" ? "Entry" : "Reply"} {dlg.lineName(node.id).slice(1)}
       </InspectorBanner>
-      <NodeInspector tab={tab} dlg={dlg} node={node} showK2={showK2} onRequestAdd={props.onRequestAdd} />
+      <NodeInspector tab={tab} dlg={dlg} node={node} showK2={showK2} onRequestLink={props.onRequestLink} />
     </div>
   );
 }

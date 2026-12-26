@@ -6,17 +6,18 @@ import { LayoutContainer } from "@apps/forge/components/layout-container/LayoutC
 import { LayoutContainerProvider } from "@apps/forge/context/LayoutContainerContext";
 import { EditorMenu } from "@apps/forge/components/common/EditorMenu";
 import type { ForgeMenuItem as MenuItem } from "@apps/forge/components/common/forgeMenuItem";
-import { useContextMenu } from "@apps/forge/components/common/ContextMenu";
+import { useContextMenu, type ContextMenuItem } from "@apps/forge/components/common/ContextMenu";
 import { ForgeButton, ForgeInput } from "@apps/forge/components/ui";
 import { executeCommand, isCommandEnabled } from "@apps/forge/commands/forgeCommands";
 import { TabDLGEditorState } from "@apps/forge/states/tabs/TabDLGEditorState";
 import { dlgTreeRowId, findDlgTreePath } from "@apps/forge/dlg/dlgOutline";
+import type { DLGDirection } from "@apps/forge/dlg/dlgSteps";
 import { dlgConditionLabel } from "@apps/forge/dlg/dlgConditionLabel";
 import { formatDlgNodeLine } from "@apps/forge/dlg/dlgLocString";
 import { nextHit, searchDlgNodes, searchDlgSettings, type DLGSearchHit } from "@apps/forge/dlg/dlgSearch";
-import { DLGAddNodePicker } from "@apps/forge/components/tabs/tab-dlg-editor/DLGAddNodePicker";
 import { DLGFocusGraph } from "@apps/forge/components/tabs/tab-dlg-editor/DLGFocusGraph";
 import { DLGInspector } from "@apps/forge/components/tabs/tab-dlg-editor/DLGInspector";
+import { DLGLinePicker } from "@apps/forge/components/tabs/tab-dlg-editor/DLGLinePicker";
 import { DLG_TREE_ROOT, DLGTreeView } from "@apps/forge/components/tabs/tab-dlg-editor/DLGTreeView";
 import { DLGVirtualRows } from "@apps/forge/components/tabs/tab-dlg-editor/DLGVirtualRows";
 
@@ -41,13 +42,17 @@ export const TabDLGEditor = function (props: BaseTabProps) {
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set([DLG_TREE_ROOT]));
   const [walkthrough, setWalkthrough] = useState(false);
   const [crumb, setCrumb] = useState<string[]>([]);
-  const [addPicker, setAddPicker] = useState<{ ownerId: string; kind: "entry" | "reply" } | null>(null);
+  /** Choosing a line: to link under `ownerId`, or for the link `linkId` of it to go to. */
+  const [picker, setPicker] = useState<{ ownerId: string; linkId?: string } | null>(null);
   const { showContextMenu, ContextMenuComponent } = useContextMenu();
 
   const searchRef = useRef<HTMLInputElement>(null);
   const [onlyUnreached, setOnlyUnreached] = useState(false);
 
   const bump = useCallback(() => setVersion((v) => v + 1), []);
+
+  // What the keys do, as of the last render.
+  const actions = useRef({ plainKey: (_key: string, _target: HTMLElement | null): boolean => false });
 
   useEffectOnce(() => {
     tab.addEventListener("onEditorFileLoad", bump);
@@ -65,6 +70,17 @@ export const TabDLGEditor = function (props: BaseTabProps) {
         tab.step(e.key === "ArrowLeft" ? -1 : 1);
         return;
       }
+      const typing = !!target?.closest?.("input, textarea, select, [contenteditable=true]");
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key === "Enter") {
+        e.preventDefault();
+        if (e.shiftKey) tab.addLineBeside();
+        else tab.addLineUnder();
+        return;
+      }
+      if (!e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey && !typing && actions.current.plainKey(e.key, target)) {
+        e.preventDefault();
+        return;
+      }
       if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey) return;
       if (e.key.toLowerCase() === "f") {
         e.preventDefault();
@@ -72,7 +88,7 @@ export const TabDLGEditor = function (props: BaseTabProps) {
         searchRef.current?.select();
         return;
       }
-      if (target?.closest?.("input, textarea, select, [contenteditable=true], [role=dialog]")) return;
+      if (typing) return;
       const key = e.key.toLowerCase();
       if (key === "d") {
         // The browser would add a bookmark.
@@ -184,52 +200,14 @@ export const TabDLGEditor = function (props: BaseTabProps) {
     bump();
   };
 
-  const beginAdd = (ownerId?: string, kind?: "entry" | "reply") => {
-    let resolvedOwner = ownerId ?? (selectedId && selectedId !== "root" ? selectedId : "start");
-    let current = resolvedOwner === "start" ? undefined : dlg.getNode(resolvedOwner);
-    const resolvedKind = kind ?? (current?.kind === "entry" ? "reply" : "entry");
-    if (current && current.kind === resolvedKind) {
-      if (resolvedKind !== "entry") {
-        return;
-      }
-      resolvedOwner = "start";
-      current = undefined;
-    }
-    setAddPicker({ ownerId: current ? current.id : "start", kind: resolvedKind });
-  };
-
-  const addPickerOwnerLinks = addPicker
-    ? (addPicker.ownerId === "start" ? dlg.startingLinks : dlg.getNode(addPicker.ownerId)?.links || [])
-    : [];
-  const addPickerLinked = new Set(addPickerOwnerLinks.map((link) => link.targetId));
-
-  const createLinkedNode = () => {
-    if (!addPicker) {
-      return;
-    }
-    const { ownerId, kind } = addPicker;
-    tab.mutate((d) => {
-      const created = kind === "entry" ? d.addEntry() : d.addReply();
-      if (ownerId === "start") {
-        d.addStartingLink(created.id);
-      } else {
-        d.addLink(ownerId, created.id);
-      }
-      tab.selectedId = created.id;
-    });
-    setAddPicker(null);
-    bump();
-  };
-
-  const linkExistingNode = (targetId: string) => {
-    if (!addPicker) {
-      return;
-    }
-    const { ownerId } = addPicker;
-    if (ownerId === "start") tab.addStart(targetId);
-    else tab.mutate((d) => { d.addLink(ownerId, targetId); });
-    setAddPicker(null);
-    bump();
+  /** "reply" under an entry, "entry" under a reply or among the starts. */
+  const kindUnder = (ownerId: string) => (dlg.getNode(ownerId)?.kind === "entry" ? "reply" as const : "entry" as const);
+  const beginLink = (ownerId: string, linkId?: string) => setPicker({ ownerId, linkId });
+  const pickLine = (targetId: string) => {
+    if (!picker) return;
+    if (picker.linkId) tab.retargetLink(picker.linkId, targetId);
+    else tab.linkExisting(picker.ownerId, targetId);
+    setPicker(null);
   };
 
   const unlink = (linkId: string) => {
@@ -271,12 +249,7 @@ export const TabDLGEditor = function (props: BaseTabProps) {
     } else if (!(await askConfirm({ title, message, confirmLabel: "Delete", danger: true }))) {
       return;
     }
-    tab.mutate((d) => {
-      d.deleteNodes(ids);
-      if (tab.selectedId && tab.selectedId !== "root" && !d.getNode(tab.selectedId)) {
-        tab.selectedId = d.startingLinks[0]?.targetId || d.entries[0]?.id;
-      }
-    });
+    tab.deleteLines(ids);
     setCrumb((c) => c.filter((id) => !ids.includes(id)));
     bump();
   };
@@ -289,23 +262,93 @@ export const TabDLGEditor = function (props: BaseTabProps) {
       confirmLabel: "Delete",
       danger: true,
     }))) return;
-    tab.mutate((d) => {
-      d.deleteNodes(ids);
-      if (tab.selectedId && tab.selectedId !== "root" && !d.getNode(tab.selectedId)) {
-        tab.selectedId = d.startingLinks[0]?.targetId || d.entries[0]?.id;
-      }
-    });
+    tab.deleteLines(ids);
     setCrumb((c) => c.filter((id) => !ids.includes(id)));
     setOnlyUnreached(false);
     bump();
   };
 
-  /** Copy, paste and duplicate for a line's own menu. */
-  const branchItems = (id: string) => [
-    { id: "copy", label: "Copy with lines under it", onClick: () => { tab.copyBranch(id); } },
-    { id: "paste", label: "Paste under it", disabled: !tab.canPasteBranch(id), onClick: () => { tab.pasteBranch(id); } },
-    { id: "dup", label: "Duplicate", disabled: !tab.canDuplicateBranch(id), onClick: () => { tab.duplicateBranch(id); } },
-  ];
+  /** What a right click on a line offers, in every view. `link` is the one it was reached by, among those of `ownerId`. */
+  const lineMenu = (id: string, link?: { id: string; ownerId: string }): ContextMenuItem[] => {
+    const node = dlg.getNode(id);
+    if (!node) {
+      return link ? [
+        { id: "target", label: "Change Where It Goes…", onClick: () => beginLink(link.ownerId, link.id) },
+        { id: "unlink", label: "Unlink", onClick: () => unlink(link.id) },
+      ] : [];
+    }
+    const next = kindUnder(id);
+    return [
+      { id: "edit", label: "Edit Text", shortcut: "Enter", onClick: () => tab.editText(id) },
+      { id: "add", label: `Add ${next === "reply" ? "Reply" : "Entry"}`, shortcut: "Ctrl+Enter", onClick: () => tab.addLineUnder(id) },
+      { id: "link", label: `Link Existing ${next === "reply" ? "Reply" : "Entry"}…`, onClick: () => beginLink(id) },
+      ...(node.kind === "entry" ? [{ id: "start", label: "Add as Start", disabled: dlg.isStart(id), onClick: () => tab.addStart(id) }] : []),
+      { id: "s1", separator: true },
+      { id: "copy", label: "Copy with Lines Under It", shortcut: "Ctrl+C", onClick: () => { tab.copyBranch(id); } },
+      { id: "paste", label: "Paste Under It", shortcut: "Ctrl+V", disabled: !tab.canPasteBranch(id), onClick: () => { tab.pasteBranch(id); } },
+      { id: "dup", label: "Duplicate", shortcut: "Ctrl+D", disabled: !tab.canDuplicateBranch(id), onClick: () => { tab.duplicateBranch(id); } },
+      { id: "s2", separator: true },
+      ...(link ? [
+        { id: "up", label: "Move Earlier", disabled: !dlg.canReorderLink(link.ownerId, link.id, -1), onClick: () => reorderLink(link.ownerId, link.id, -1) },
+        { id: "down", label: "Move Later", disabled: !dlg.canReorderLink(link.ownerId, link.id, 1), onClick: () => reorderLink(link.ownerId, link.id, 1) },
+        { id: "target", label: "Change Where It Goes…", onClick: () => beginLink(link.ownerId, link.id) },
+        { id: "unlink", label: "Unlink", onClick: () => unlink(link.id) },
+      ] : []),
+      { id: "del", label: "Delete…", shortcut: "Del", onClick: () => { void deleteNode(id); } },
+    ];
+  };
+  const showLineMenu = (e: React.MouseEvent, id: string, link?: { id: string; ownerId: string }) => {
+    e.preventDefault();
+    e.stopPropagation();
+    showContextMenu(e.clientX, e.clientY, lineMenu(id, link));
+  };
+  const showStartsMenu = (e: React.MouseEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    showContextMenu(e.clientX, e.clientY, [
+      { id: "select", label: "Conversation Settings", onClick: () => select("root") },
+      { id: "add", label: "Add Start", onClick: () => tab.addLineUnder("start") },
+      { id: "link", label: "Link Existing Entry…", onClick: () => beginLink("start") },
+      { id: "paste", label: "Paste", disabled: !tab.canPasteBranch("start"), onClick: () => { tab.pasteBranch("start"); } },
+    ]);
+  };
+
+  const selectedLine = selectedId ? dlg.getNode(selectedId) : undefined;
+  const nextKind = kindUnder(selectedId ?? "start") === "reply" ? "Reply" : "Entry";
+
+  /** Delete, Enter and the arrows, when nothing on screen has its own use for them. */
+  actions.current.plainKey = (key, target) => {
+    if (key === "Delete") {
+      if (!selectedLine) return false;
+      void deleteNode(selectedLine.id);
+      return true;
+    }
+    // Buttons and rows keep their own keys, but for those of the lines themselves.
+    const onLines = !target || target === document.body || !!target.closest(".dlg-center");
+    if (!onLines || tab.viewMode === "tree") return false;
+    if (key === "Enter") {
+      if (!selectedLine || target?.closest("button")) return false;
+      tab.editText();
+      return true;
+    }
+    if (tab.viewMode === "catalog") {
+      const step = { ArrowDown: 1, ArrowUp: -1 }[key];
+      if (!step) return false;
+      const line = catalog[catalog.findIndex(({ node }) => node.id === selectedId) + step];
+      if (line) select(line.node.id);
+      return true;
+    }
+    const down = tab.graphLayout === "vertical";
+    const direction = {
+      ArrowUp: down ? "in" : "previous",
+      ArrowDown: down ? "out" : "next",
+      ArrowLeft: down ? "previous" : "in",
+      ArrowRight: down ? "next" : "out",
+    }[key] as DLGDirection | undefined;
+    if (!direction) return false;
+    tab.stepAlong(direction);
+    return true;
+  };
 
   const menuItems: MenuItem[] = [
     {
@@ -340,20 +383,12 @@ export const TabDLGEditor = function (props: BaseTabProps) {
           disabled: !tab.canDuplicateBranch(),
         },
         { separator: true },
-        { label: "Add Entry", onClick: () => beginAdd(undefined, "entry") },
-        {
-          label: "Add Reply",
-          onClick: () => beginAdd(undefined, "reply"),
-          disabled: !selectedId || selectedId === "root" || dlg.getNode(selectedId)?.kind !== "entry",
-        },
-        {
-          label: "Delete Node",
-          onClick: () => {
-            if (!selectedId || selectedId === "root") return;
-            deleteNode(selectedId);
-          },
-          disabled: !selectedId || selectedId === "root",
-        },
+        { label: selectedLine ? `Add ${nextKind} Under It` : "Add Start", shortcut: "Ctrl+Enter", onClick: () => tab.addLineUnder() },
+        { label: "Add Line Beside It", shortcut: "Ctrl+Shift+Enter", onClick: () => tab.addLineBeside(), disabled: !selectedLine },
+        { label: `Link Existing ${nextKind}...`, onClick: () => beginLink(selectedLine?.id ?? "start") },
+        ...(selectedLine ? [{ label: "Add Start", onClick: () => tab.addLineUnder("start") }] : []),
+        { label: "Edit Text", shortcut: "Enter", onClick: () => tab.editText(), disabled: !selectedLine },
+        { label: "Delete Line...", shortcut: "Del", onClick: () => { if (selectedLine) void deleteNode(selectedLine.id); }, disabled: !selectedLine },
       ],
     },
     {
@@ -475,6 +510,7 @@ export const TabDLGEditor = function (props: BaseTabProps) {
               className={`dlg-start-chip${selectedId === link.targetId ? " is-active" : ""}`}
               title={condition ? `${line}\nIf ${condition}` : line}
               onClick={() => select(link.targetId)}
+              onContextMenu={(e) => showLineMenu(e, link.targetId, { id: link.id, ownerId: "start" })}
             >
               {i + 1}. {line}
             </button>
@@ -508,15 +544,7 @@ export const TabDLGEditor = function (props: BaseTabProps) {
       type="button"
       className={`dlg-list-row dlg-list-row--${node.kind}${selectedId === node.id ? " is-selected" : ""}`}
       onClick={() => select(node.id)}
-      onContextMenu={(e) => {
-        e.preventDefault();
-        showContextMenu(e.clientX, e.clientY, [
-          { id: "select", label: "Select", onClick: () => select(node.id) },
-          { id: "start", label: "Add as start", disabled: node.kind !== "entry" || dlg.isStart(node.id), onClick: () => tab.addStart(node.id) },
-          ...branchItems(node.id),
-          { id: "del", label: "Delete", onClick: () => deleteNode(node.id) },
-        ]);
-      }}
+      onContextMenu={(e) => showLineMenu(e, node.id)}
     >
       <span className={`dlg-list-row__kind dlg-list-row__kind--${node.kind}`}>{dlg.lineName(node.id)}</span>
       <span className="dlg-list-row__text">{formatDlgNodeLine(node, tab.textByNodeId) || node.comment || (node.links.length ? "(continue)" : "(end)")}</span>
@@ -543,7 +571,11 @@ export const TabDLGEditor = function (props: BaseTabProps) {
           inboundTotal={(id) => dlg.inboundCount(id)}
           onSelect={select}
           onWalkTo={walkTo}
-          onAddChild={() => beginAdd()}
+          onAddChild={() => tab.addLineUnder()}
+          onLinkChild={() => beginLink(selectedLine?.id ?? "start")}
+          onEditText={() => tab.editText()}
+          onLineMenu={showLineMenu}
+          onStartsMenu={showStartsMenu}
           onReorderLink={reorderLink}
           onUnlink={unlink}
           onDeleteNode={deleteNode}
@@ -560,11 +592,8 @@ export const TabDLGEditor = function (props: BaseTabProps) {
           expanded={expanded}
           onToggle={toggleTreeRow}
           onSelect={select}
-          onRequestAdd={beginAdd}
-          onUnlink={unlink}
-          onDeleteNode={deleteNode}
-          branchItems={branchItems}
-          onAddStart={(nodeId) => tab.addStart(nodeId)}
+          onLineMenu={showLineMenu}
+          onStartsMenu={showStartsMenu}
           onExpandStarts={() => {
             setExpanded((prev) => {
               const next = new Set(prev);
@@ -577,7 +606,6 @@ export const TabDLGEditor = function (props: BaseTabProps) {
             });
           }}
           onCollapseAll={() => setExpanded(new Set([DLG_TREE_ROOT]))}
-          showContextMenu={showContextMenu}
         />
       ) : null}
       {tab.viewMode === "catalog" && onlyUnreached ? (
@@ -616,32 +644,29 @@ export const TabDLGEditor = function (props: BaseTabProps) {
       <EditorMenu tab={tab} items={menuItems} />
       <div className="tab-dlg-editor__body">
         <LayoutContainerProvider>
-          <LayoutContainer westContent={west} westSize={240} eastContent={<DLGInspector tab={tab} onRequestAdd={beginAdd} />} eastSize={380}>
+          <LayoutContainer westContent={west} westSize={240} eastContent={<DLGInspector tab={tab} onRequestLink={beginLink} />} eastSize={380}>
             {center}
           </LayoutContainer>
         </LayoutContainerProvider>
       </div>
       {ContextMenuComponent}
-      <DLGAddNodePicker
-        show={!!addPicker}
-        kind={addPicker?.kind || "entry"}
-        title={
-          !addPicker
-            ? "Add"
-            : addPicker.ownerId === "start"
-              ? "Add starting entry"
-              : addPicker.kind === "entry"
-                ? "Add entry"
-                : "Add reply"
-        }
-        nodes={addPicker?.kind === "reply" ? dlg.replies : dlg.entries}
-        nameOf={(id) => dlg.lineName(id)}
-        texts={tab.textByNodeId}
-        linkedIds={addPickerLinked}
-        onCreate={createLinkedNode}
-        onPick={linkExistingNode}
-        onHide={() => setAddPicker(null)}
-      />
+      {picker ? (
+        <DLGLinePicker
+          dlg={dlg}
+          kind={kindUnder(picker.ownerId)}
+          title={picker.linkId
+            ? "Change where the link goes"
+            : picker.ownerId === "start"
+              ? "Link an existing entry as a start"
+              : `Link an existing ${kindUnder(picker.ownerId)}`}
+          texts={tab.textByNodeId}
+          currentId={picker.linkId && dlg.linksOf(picker.ownerId).find((link) => link.id === picker.linkId)?.targetId}
+          linkedIds={new Set(dlg.linksOf(picker.ownerId).map((link) => link.targetId))}
+          once={picker.ownerId === "start"}
+          onPick={pickLine}
+          onHide={() => setPicker(null)}
+        />
+      ) : null}
     </div>
   );
 };

@@ -113,6 +113,59 @@ test("moving a link past the end of its list, or adding a start again, leaves no
   expect(tab.file.unsaved_changes).toBe(unsaved);
 });
 
+describe("writing a conversation", () => {
+  const openTalk = async () => {
+    const { dlg } = new editors.tabs.TabDLGEditorState() as any;
+    return await openEditor(editors, "TabDLGEditorState", "talk", "dlg", dlg.getExportBuffer()) as any;
+  };
+
+  test("a new line goes under the selected one, takes the cursor and is one undo step", async () => {
+    const tab = await openTalk();
+    const [entry] = tab.dlg.entries;
+    tab.select(entry.id);
+    tab.addLineUnder();
+    const made = tab.dlg.getNode(tab.selectedId);
+    expect(made.kind).toBe("reply");
+    expect(entry.links[1].targetId).toBe(made.id);
+    expect(tab.wantsTextFocus).toBe(true);
+    tab.undo();
+    expect(tab.dlg.replies).toHaveLength(1);
+    expect(tab.selectedId).toBe(entry.id);
+    expect(tab.canUndo).toBe(false);
+  });
+
+  test("a line beside another comes right after it, a start after a start", async () => {
+    const tab = await openTalk();
+    const [entry] = tab.dlg.entries;
+    tab.select(entry.id);
+    tab.addLineUnder();
+    const last = tab.selectedId;
+    tab.select(tab.dlg.replies[0].id);
+    tab.addLineBeside();
+    expect(entry.links.map((link: any) => link.targetId)).toEqual([tab.dlg.replies[0].id, tab.selectedId, last]);
+    tab.select(entry.id);
+    tab.addLineBeside();
+    expect(tab.dlg.startingLinks.map((link: any) => link.targetId)).toEqual([entry.id, tab.selectedId]);
+  });
+
+  test("deleting the selected line selects the one that led to it", async () => {
+    const tab = await openTalk();
+    const [entry] = tab.dlg.entries;
+    tab.select(entry.id);
+    tab.stepAlong("out");
+    expect(tab.selectedId).toBe(tab.dlg.replies[0].id);
+    tab.deleteLines([tab.selectedId]);
+    expect(tab.selectedId).toBe(entry.id);
+  });
+
+  test("a link sent to where it goes already leaves nothing to undo", async () => {
+    const tab = await openTalk();
+    const [link] = tab.dlg.entries[0].links;
+    tab.retargetLink(link.id, link.targetId);
+    expect(tab.canUndo).toBe(false);
+  });
+});
+
 describe("compiling a script", () => {
   const script = async (source: string) => {
     const { NWScriptParser } = require("@core/nwscript/compiler/NWScriptParser");

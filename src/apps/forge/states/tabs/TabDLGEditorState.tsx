@@ -5,6 +5,7 @@ import BaseTabStateOptions from "@apps/forge/interfaces/BaseTabStateOptions";
 import { TabDLGEditor } from "@apps/forge/components/tabs/tab-dlg-editor/TabDLGEditor";
 import { ForgeDLG, type ForgeDLGBranch } from "@apps/forge/dlg/ForgeDLG";
 import { changedLine } from "@apps/forge/dlg/dlgChange";
+import { parentOf, stepLine, type DLGDirection } from "@apps/forge/dlg/dlgSteps";
 import { DLGVisits } from "@apps/forge/dlg/dlgVisits";
 import { prefetchDlgNodeTexts } from "@apps/forge/dlg/dlgLocString";
 import { forgeDlgSettings } from "@apps/forge/settings/forgeEditorsSettings";
@@ -27,6 +28,10 @@ export class TabDLGEditorState extends TabState {
   tabName: string = "DLG";
   dlg: ForgeDLG = ForgeDLG.createUntitled();
   #selectedId: string | undefined;
+  /** The line the selected one was reached from, where that leads to it. */
+  private via: string | undefined;
+  /** Set for the selected line's text to take the cursor once it is on screen. */
+  wantsTextFocus = false;
   private visits = new DLGVisits();
   /** Which line was selected when each undo step was taken. */
   private selectedThen = new WeakMap<ForgeDLG, string>();
@@ -55,8 +60,20 @@ export class TabDLGEditorState extends TabState {
   }
 
   set selectedId(id: string | undefined) {
-    this.#selectedId = id;
+    this.follow(id);
     if (id) this.visits.visit(id);
+  }
+
+  private follow(id: string | undefined): void {
+    const from = this.#selectedId === "root" ? "start" : this.#selectedId;
+    if (id && from && parentOf(this.dlg, id, from) === from) this.via = from;
+    this.#selectedId = id;
+  }
+
+  /** The line that leads to the selected one, or "start". */
+  get parentId(): string | undefined {
+    const id = this.selectedId;
+    return id && this.dlg.getNode(id) ? parentOf(this.dlg, id, this.via) : undefined;
   }
 
   private isThere = (id: string): boolean => id === "root" || !!this.dlg.getNode(id);
@@ -69,7 +86,7 @@ export class TabDLGEditorState extends TabState {
   step(step: -1 | 1): boolean {
     const id = this.visits.go(step, this.isThere);
     if (!id) return false;
-    this.#selectedId = id;
+    this.follow(id);
     this.processEventListener("onEditorFileChange", [this]);
     return true;
   }
@@ -161,6 +178,63 @@ export class TabDLGEditorState extends TabState {
   reorderLink(ownerId: string, linkId: string, direction: -1 | 1): void {
     if (!this.dlg.canReorderLink(ownerId, linkId, direction)) return;
     this.mutate((dlg) => { dlg.reorderLink(ownerId, linkId, direction); });
+  }
+
+  /** Along the links, as the arrow keys do. */
+  stepAlong(direction: DLGDirection): boolean {
+    const id = stepLine(this.dlg, this.selectedId ?? "root", direction, this.via);
+    if (!id) return false;
+    this.select(id);
+    // In a loop the line it came back from may lead here too.
+    if (direction === "in") this.via = undefined;
+    return true;
+  }
+
+  /** Point a link at another line. */
+  retargetLink(linkId: string, targetId: string): void {
+    if (!this.dlg.canRetargetLink(linkId, targetId)) return;
+    this.mutate((dlg) => { dlg.retargetLink(linkId, targetId); });
+  }
+
+  /** Write a new line under this one, or a new start for "start" or "root", with the cursor in its text. */
+  addLineUnder(ownerId: string | undefined = this.selectedId, afterId?: string): void {
+    const owner = this.dlg.getNode(ownerId ?? "")?.id ?? "start";
+    this.mutate((dlg) => {
+      const line = dlg.getNode(owner)?.kind === "entry" ? dlg.addReply() : dlg.addEntry();
+      const link = dlg.addLink(owner, line.id);
+      const links = dlg.linksOf(owner);
+      const after = links.findIndex(({ targetId }) => targetId === afterId);
+      if (link && after >= 0) links.splice(after + 1, 0, ...links.splice(links.indexOf(link), 1));
+      this.selectedId = line.id;
+    });
+    this.editText();
+  }
+
+  /** Write a new line after the selected one, under the same line. */
+  addLineBeside(): void {
+    this.addLineUnder(this.parentId ?? "start", this.selectedId);
+  }
+
+  linkExisting(ownerId: string, targetId: string): void {
+    if (ownerId === "start") this.addStart(targetId);
+    else this.mutate((dlg) => { dlg.addLink(ownerId, targetId); });
+  }
+
+  /** Delete lines. When the selected one is among them, the line that led to it is selected. */
+  deleteLines(ids: string[]): void {
+    const parent = this.parentId;
+    this.mutate((dlg) => {
+      dlg.deleteNodes(ids);
+      if (this.selectedId && !this.isThere(this.selectedId)) {
+        this.selectedId = parent && this.isThere(parent) ? parent : dlg.startingLinks[0]?.targetId ?? "root";
+      }
+    });
+  }
+
+  /** Put the cursor in the text of the selected line. */
+  editText(id: string | undefined = this.selectedId): void {
+    this.wantsTextFocus = true;
+    this.select(id);
   }
 
   addStart(id: string): void {

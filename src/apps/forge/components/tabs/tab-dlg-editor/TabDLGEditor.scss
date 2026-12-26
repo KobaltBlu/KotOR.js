@@ -274,18 +274,29 @@
 .dlg-graph__add {
   position: absolute;
   z-index: 4;
+  display: flex;
+  gap: 6px;
   height: 36px;
-  border: 1px dashed var(--forge-accent);
-  background: color-mix(in srgb, var(--forge-bg) 80%, var(--forge-accent));
-  color: var(--forge-text-bright, var(--forge-text));
-  border-radius: 8px;
-  cursor: pointer;
-  font-size: 0.8rem;
   pointer-events: auto;
+
+  > button {
+    border: 1px dashed var(--forge-accent);
+    background: color-mix(in srgb, var(--forge-bg) 80%, var(--forge-accent));
+    color: var(--forge-text-bright, var(--forge-text));
+    border-radius: 8px;
+    cursor: pointer;
+    font-size: 0.8rem;
+    padding: 0 10px;
+    white-space: nowrap;
+
+    &:hover {
+      background: color-mix(in srgb, var(--forge-accent) 22%, var(--forge-bg));
+    }
+  }
 }
 
-.dlg-graph__add:hover {
-  background: color-mix(in srgb, var(--forge-accent) 22%, var(--forge-bg));
+.dlg-graph__add-new {
+  flex: 1;
 }
 
 .dlg-graph__more {
@@ -823,45 +834,45 @@
   min-height: 0;
 }
 
-.dlg-add-picker__create {
-  width: 100%;
-  margin-bottom: 10px;
-}
-
-.dlg-add-picker .dlg-rail__label {
-  margin: 4px 0 6px;
-}
-
-.dlg-add-picker__list {
+.dlg-line-picker__list {
+  position: relative;
+  height: 46vh;
   margin-top: 8px;
-  max-height: 46vh;
-  overflow: auto;
   border: 1px solid var(--forge-border);
   border-radius: 6px;
+  overflow: hidden;
 }
 
-.dlg-add-picker__list .dlg-list-row {
-  width: 100%;
-  height: auto;
-  min-height: 32px;
-  padding: 6px 8px;
-  border: 0;
-  border-bottom: 1px solid var(--forge-border);
-  background: transparent;
-  color: inherit;
-  justify-content: flex-start;
+.dlg-list-row:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.dlg-list-row:hover:not(:disabled, .is-selected) {
+  background: color-mix(in srgb, var(--forge-accent) 8%, transparent);
+}
+
+.dlg-link-card__target {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   text-align: left;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--forge-accent-text);
   cursor: pointer;
-}
 
-.dlg-add-picker__list .dlg-list-row:hover {
-  background: color-mix(in srgb, var(--forge-accent) 16%, transparent);
-}
+  &:hover:not(:disabled) {
+    text-decoration: underline;
+  }
 
-.dlg-add-picker__empty {
-  padding: 12px 8px;
-  font-size: 0.8rem;
-  color: var(--forge-text-muted, var(--forge-text));
+  &:disabled {
+    color: light-dark(#994747, #c45b5b);
+    cursor: default;
+  }
 }
 
 .dlg-unreached {

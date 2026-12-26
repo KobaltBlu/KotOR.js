@@ -27,6 +27,10 @@ export interface DLGFocusGraphProps {
   onSelect: (id: string) => void;
   onWalkTo: (id: string, link?: ForgeDLGLink) => void;
   onAddChild: () => void;
+  onLinkChild: () => void;
+  onEditText: () => void;
+  onLineMenu: (e: React.MouseEvent, nodeId: string, link?: { id: string; ownerId: string }) => void;
+  onStartsMenu: (e: React.MouseEvent) => void;
   onReorderLink: (ownerId: string, linkId: string, direction: -1 | 1) => void;
   onUnlink: (linkId: string) => void;
   onDeleteNode: (nodeId: string) => void;
@@ -105,6 +109,7 @@ function DLGNodeCard(props: {
   canUnlink?: boolean;
   canDelete?: boolean;
   onClick?: () => void;
+  onContextMenu?: (e: React.MouseEvent) => void;
   layout?: DLGGraphLayout;
   onMoveUp?: () => void;
   onMoveDown?: () => void;
@@ -130,6 +135,7 @@ function DLGNodeCard(props: {
     <div
       className={`dlg-card dlg-card--${kind}${isLink ? " dlg-card--link" : " dlg-card--node"}${props.selected ? " is-selected" : ""}`}
       onWheel={(e) => e.stopPropagation()}
+      onContextMenu={props.onContextMenu}
     >
       {isLink ? (
         <div className="dlg-card__linkbar">
@@ -294,6 +300,10 @@ export const DLGFocusGraph: React.FC<DLGFocusGraphProps> = ({
   onSelect,
   onWalkTo,
   onAddChild,
+  onLinkChild,
+  onEditText,
+  onLineMenu,
+  onStartsMenu,
   onReorderLink,
   onUnlink,
   onDeleteNode,
@@ -354,6 +364,7 @@ export const DLGFocusGraph: React.FC<DLGFocusGraphProps> = ({
   };
 
   const onPointerDown = (e: React.PointerEvent) => {
+    if (e.button === 2) return;
     if ((e.target as HTMLElement).closest(".dlg-card, .dlg-graph__add, .dlg-graph__layout")) {
       return;
     }
@@ -492,7 +503,7 @@ export const DLGFocusGraph: React.FC<DLGFocusGraphProps> = ({
               style={{ left: geom.inbound[i].left, top: geom.inbound[i].top }}
             >
               {edge.fromId === "start" ? (
-                <div className="dlg-card dlg-card--start dlg-card--link" onWheel={(e) => e.stopPropagation()}>
+                <div className="dlg-card dlg-card--start dlg-card--link" onWheel={(e) => e.stopPropagation()} onContextMenu={onStartsMenu}>
                   <div className="dlg-card__linkbar">
                     <span className="dlg-card__kind dlg-card__kind--link">
                       <i className="fa-solid fa-link" aria-hidden /> Link
@@ -524,6 +535,7 @@ export const DLGFocusGraph: React.FC<DLGFocusGraphProps> = ({
                   canUnlink
                   canDelete={!!edge.node}
                   onClick={() => clickEdge(edge, "in")}
+                  onContextMenu={(e) => edge.node && onLineMenu(e, edge.node.id)}
                   onUnlink={() => onUnlink(edge.link.id)}
                   onDelete={() => edge.node && onDeleteNode(edge.node.id)}
                 />
@@ -535,7 +547,7 @@ export const DLGFocusGraph: React.FC<DLGFocusGraphProps> = ({
             style={{ left: geom.center.left, top: geom.center.top }}
           >
             {selectedId === "root" || !neighborhood.center ? (
-              <div className="dlg-card dlg-card--start dlg-card--node is-selected" onWheel={(e) => e.stopPropagation()}>
+              <div className="dlg-card dlg-card--start dlg-card--node is-selected" onWheel={(e) => e.stopPropagation()} onContextMenu={onStartsMenu}>
                 <button type="button" className="dlg-card__hit" onClick={() => onSelect("root")}>
                   <div className="dlg-card__meta">
                     <span className="dlg-card__kind dlg-card__kind--start">Conversation</span>
@@ -555,6 +567,8 @@ export const DLGFocusGraph: React.FC<DLGFocusGraphProps> = ({
                 selected
                 shared={inboundTotal(neighborhood.center.id)}
                 canDelete
+                onClick={onEditText}
+                onContextMenu={(e) => onLineMenu(e, neighborhood.center!.id)}
                 onDelete={() => onDeleteNode(neighborhood.center!.id)}
               />
             )}
@@ -580,6 +594,7 @@ export const DLGFocusGraph: React.FC<DLGFocusGraphProps> = ({
                 canUnlink
                 canDelete={!!edge.node}
                 onClick={() => clickEdge(edge, "out")}
+                onContextMenu={(e) => onLineMenu(e, edge.link.targetId, { id: edge.link.id, ownerId })}
                 onMoveUp={() => onReorderLink(ownerId, edge.link.id, -1)}
                 onMoveDown={() => onReorderLink(ownerId, edge.link.id, 1)}
                 onUnlink={() => onUnlink(edge.link.id)}
@@ -587,18 +602,14 @@ export const DLGFocusGraph: React.FC<DLGFocusGraphProps> = ({
               />
             </div>
           ))}
-          <button
-            type="button"
-            className="dlg-graph__add"
-            style={{ left: geom.add.left, top: geom.add.top, width: CARD_W }}
-            onClick={(e) => {
-              e.stopPropagation();
-              onAddChild();
-            }}
-            onPointerDown={(e) => e.stopPropagation()}
-          >
-            <i className="fa-solid fa-plus" aria-hidden /> {addLabel}
-          </button>
+          <div className="dlg-graph__add" style={{ left: geom.add.left, top: geom.add.top, width: CARD_W }}>
+            <button type="button" className="dlg-graph__add-new" title="Ctrl+Enter" onClick={onAddChild}>
+              <i className="fa-solid fa-plus" aria-hidden /> {addLabel}
+            </button>
+            <button type="button" title="Link a line that is there already" onClick={onLinkChild}>
+              <i className="fa-solid fa-link" aria-hidden /> Link existing
+            </button>
+          </div>
         </div>
       </div>
       {(neighborhood.inboundHidden > 0 || neighborhood.outboundHidden > 0) ? (

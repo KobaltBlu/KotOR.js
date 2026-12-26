@@ -238,10 +238,19 @@ export class ForgeDLG implements ForgeDLGDocument {
   }
 
   /** Point a link at another line. */
+  private findLink(linkId: string): ForgeDLGLink | undefined {
+    return [this.startingLinks, ...this.allNodes().map((node) => node.links)].flat().find(({ id }) => id === linkId);
+  }
+
+  canRetargetLink(linkId: string, targetId: string): boolean {
+    const link = this.findLink(linkId);
+    return !!link && this.nodeIndex.has(targetId) && link.targetId !== targetId
+      && !(this.startingLinks.includes(link) && this.isStart(targetId));
+  }
+
   retargetLink(linkId: string, targetId: string): boolean {
-    const link = [this.startingLinks, ...this.allNodes().map((node) => node.links)].flat().find(({ id }) => id === linkId);
-    if (!link || !this.nodeIndex.has(targetId) || link.targetId === targetId) return false;
-    if (this.startingLinks.includes(link) && this.isStart(targetId)) return false;
+    const link = this.findLink(linkId);
+    if (!link || !this.canRetargetLink(linkId, targetId)) return false;
     const before = link.targetId;
     link.targetId = targetId;
     link.isChild = this.startingLinks.includes(link) ? 0 : 1;
