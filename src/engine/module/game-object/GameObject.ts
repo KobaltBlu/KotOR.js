@@ -426,7 +426,9 @@ export class GameObject {
   trapFlag: boolean;
   /** Pass AL — creature object ids that have detected this trap (DetectedBy lists). */
   trapDetectedByIds: number[] = [];
-  /** Visual / script “detected” latch (triggers); set by SetTrapDetectedBy / detectTrap. */
+  /** Marked for all to see by a successful flag action. */
+  trapFlagged: boolean = false;
+  /** Whether the party knows about this trap; what anyone else has spotted is only in trapDetectedByIds. */
   trapDetected: boolean = false;
   ownerDemolitions: number = -1;
   /** Creature that created/set this trap (GetTrapCreator). */

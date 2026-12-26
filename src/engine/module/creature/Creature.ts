@@ -139,7 +139,7 @@ import { TextSprite3D } from "@engine/render/TextSprite3D";
 import { UIIconTimerType } from "@engine/enums/engine/UIIconTimerType";
 import { ExperienceType } from "@engine/enums/engine/ExperienceType";
 import { ScriptHook } from "@core/enums/module/ScriptHook";
-import { MineSkillResult, resolvePassiveMineDetect } from "@engine/actions/mineSkill";
+import { CreatureMineSpotting } from "@engine/module/creature/CreatureMineSpotting";
 import { PerceptionMask } from "@engine/enums/engine/PerceptionMask";
 import {
   ExcitedDurationRow,
@@ -442,6 +442,8 @@ export class Creature extends GameObject {
    * (walk-back toward a goal behind the creature).
    */
   moveDirOverride: { x: number; y: number } | undefined;
+  /** Whether the last move was at a run. Stays set after stopping, until the next walk. */
+  lastMoveRan: boolean = false;
   /** creature vision/detect bits. */
   visionFlags: number = 0;
 
@@ -511,6 +513,7 @@ export class Creature extends GameObject {
   lastName: CExoLocString;
   /** — present for party members. */
   readonly creaturePerceptionService: CreaturePerceptionService;
+  readonly mineSpotting = new CreatureMineSpotting(this);
   readonly statsService: CreatureStatsService;
   readonly combatService: CreatureCombatService;
   readonly deathCorpseService: CreatureDeathCorpseService;
@@ -1142,6 +1145,7 @@ export class Creature extends GameObject {
     this.combatService.updateCombatTick(delta);
     this.creaturePerceptionService.updatePerceptionList(delta);
     this.creaturePerceptionService.updateListeningPatterns();
+    this.mineSpotting.update(delta);
 
     // Deferred effects (when deferEventUpdate was set)
     if(this.deferEventUpdate){
@@ -3654,8 +3658,9 @@ export class Creature extends GameObject {
    * Clear locomotion sticky state (walk / scale / override / tickCreatureWalk ramp).
    * Called from Action.dispose and clearAllActions.
    * @param resetPlayerControl When true (action dispose), also zero cam-relative axes/velocity.
+   * @param keepAnimation When true, a walk or run in progress is left playing.
    */
-  clearLocomotionState(resetPlayerControl: boolean = false){
+  clearLocomotionState(resetPlayerControl: boolean = false, keepAnimation: boolean = false){
     this.force = 0;
     this.speed = 0;
     this.walk = false;
@@ -3664,7 +3669,7 @@ export class Creature extends GameObject {
     resetWalkSpeedFactor(this);
     // creature walk update end-of-path: SetAnimation(10000 / PAUSE).
     // Walk/run clips are forced looping, so they never demote on their own.
-    this.clearLocomotionAnimation();
+    if(!keepAnimation) this.clearLocomotionAnimation();
     if(resetPlayerControl && this.playerControl){
       this.playerControl.active = false;
       this.playerControl.axisForward = 0;
@@ -3864,6 +3869,8 @@ export class Creature extends GameObject {
       }else{
         nextAnim = ModuleCreatureAnimState.WALKING;
       }
+      // Steering only counts for the player character; companions go by their walking orders.
+      if(this.isPC) this.lastMoveRan = nextAnim === ModuleCreatureAnimState.RUNNING;
       if(this.animationState.index !== nextAnim){
         this.setAnimationState(nextAnim);
       }

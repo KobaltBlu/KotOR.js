@@ -318,7 +318,11 @@ export class Trigger extends GameObject {
     }else if(!this.trapDetected){
       this.trapDetected = true;
     }
+    this.showTrapState();
+  }
 
+  /** The mine lights up once the party knows about it. */
+  showTrapState(){
     if(this.trapDetected){
       this.model?.playAnimation?.('detect', false);
     }else{
