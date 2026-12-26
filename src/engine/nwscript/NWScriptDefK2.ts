@@ -5209,8 +5209,10 @@ NWScriptDefK2.Actions = {
     comment: '671: BarkString\nthis will cause a creature to bark the strRef from the talk table\nIf creature is specefied as OBJECT_INVALID a general bark is made.',
     name: 'BarkString',
     type: NWScriptDataType.VOID,
-    args: [ NWScriptDataType.OBJECT, NWScriptDataType.INTEGER, NWScriptDataType.INTEGER ],
+    args: [ NWScriptDataType.OBJECT, NWScriptDataType.INTEGER, NWScriptDataType.INTEGER, NWScriptDataType.INTEGER ],
     defaults: [null, null, -1, -1],
+    // Scripts pass either two arguments or all four (the bark's left and top).
+    optionalArgs: 2,
     action: undefined
   },
   672: {
