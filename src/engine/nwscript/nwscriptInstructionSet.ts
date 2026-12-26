@@ -262,16 +262,30 @@ export function abortScriptOnBadArgument(script: NWScriptInstance, action: INWSc
   script.running = false;
 }
 
+/** The value of an optional argument the script left out. */
+function defaultArgument(script: NWScriptInstance, type: NWScriptDataType, value: number | string | number[]): any {
+  if(type === NWScriptDataType.OBJECT){
+    return value === 0 ? script.caller : undefined;
+  }
+  if(Array.isArray(value)){
+    return new Vector3(value[0], value[1], value[2]);
+  }
+  return value;
+}
+
 export const CALL_ACTION = function( this: NWScriptInstance, instruction: NWScriptInstruction ){
   const action_definition: INWScriptDefAction = instruction.actionDefinition;
   const args: any[] = [];
+  const argCount = instruction.argCount ?? action_definition.args.length;
 
-  let argCount = action_definition.args.length;
-  if(action_definition.optionalArgs && instruction.argCount < argCount){
-    argCount = Math.max(instruction.argCount, argCount - action_definition.optionalArgs);
-  }
-
-  for(let i = 0; i < argCount; i++){
+  for(let i = 0, len = action_definition.args.length; i < len; i++){
+    // Scripts compiled with an earlier command list pass fewer arguments. The
+    // optional ones they leave out were never put on the stack.
+    const omitted = i >= argCount ? action_definition.defaults?.[i] : undefined;
+    if(omitted !== undefined && omitted !== null){
+      args.push( defaultArgument(this, action_definition.args[i], omitted) );
+      continue;
+    }
     switch(action_definition.args[i]){
       case NWScriptDataType.OBJECT:
         args.push( this.stack.pop()?.value );

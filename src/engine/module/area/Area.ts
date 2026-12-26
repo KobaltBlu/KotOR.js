@@ -530,6 +530,8 @@ export class Area extends GameObject {
    * Determines if the player can escape to the hideout
    */
   unescapable: boolean = false;
+  /** TSL: travel out of the area is turned off. TSL's map offers no such travel, so only saves show it. */
+  disableTransit: boolean = false;
   /** The area was entered by loading a save, until its enter script has run. */
   enteredFromSave: boolean = false;
 
@@ -2500,6 +2502,9 @@ export class Area extends GameObject {
     struct.addField( new GFFField(GFFDataType.BYTE, 'TransPendNextID') ).setValue(this.transPendNextId | 0);
     struct.addField( new GFFField(GFFDataType.BYTE, 'TransPending') ).setValue(this.transPending | 0);
     struct.addField( new GFFField(GFFDataType.BYTE, 'Unescapable') ).setValue(this.unescapable);
+    if(GameState.GameKey === GameEngineType.TSL){
+      struct.addField( new GFFField(GFFDataType.BYTE, 'DisableTransit') ).setValue(this.disableTransit ? 1 : 0);
+    }
     return struct;
   }
 

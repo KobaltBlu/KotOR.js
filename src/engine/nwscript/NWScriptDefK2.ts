@@ -20,6 +20,9 @@ import type { GameEffect } from "@engine/effects/GameEffect";
 import { NW_FALSE, NW_TRUE } from "@core/nwscript/nwscriptConstants";
 import { NWScriptDef } from "@core/nwscript/NWScriptDef";
 import { prepareStartConversation } from "@engine/nwscript/startConversation";
+import { changeAppearance } from "@engine/nwscript/changeAppearance";
+import { scheduleRemoveEffect } from "@engine/nwscript/scheduleRemoveEffect";
+import { isInRealCombat, setFakeCombatState } from "@engine/nwscript/fakeCombatState";
 import { NWScriptDefK1 } from "@engine/nwscript/NWScriptDefK1";
 import { NWScriptInstance } from "@engine/nwscript/NWScriptInstance";
 import EngineLocation from "@engine/runtime/EngineLocation";
@@ -1608,7 +1611,7 @@ NWScriptDefK2.Actions = {
       if(isGameObject(this.caller)){
         // bDontClearAllActions (args[14]) only keeps the caller's own queue.
         // Nothing is queued while a conversation is active.
-        if(!prepareStartConversation(this.caller, GameState.PartyManager.party[0], !args[14])){
+        if(!prepareStartConversation(this.caller, GameState.PartyManager.party[0], !args[14], true)){
           return;
         }
         // pops bIgnoreStartRange then forces it to 1 before AddAction.
@@ -2512,7 +2515,11 @@ NWScriptDefK2.Actions = {
     type: NWScriptDataType.INTEGER,
     args: [ NWScriptDataType.OBJECT, NWScriptDataType.INTEGER ],
     defaults: [0, 0],
-    action: undefined
+    action: function(this: NWScriptInstance, args: [GameObject, number]){
+      if(!isCreature(args[0])) return NW_FALSE;
+      const inCombat = args[1] ? isInRealCombat(args[0]) : args[0].combatData.combatState;
+      return inCombat ? NW_TRUE : NW_FALSE;
+    }
   },
   321: {
     comment: '321: Get the last command (ASSOCIATE_COMMAND_*) issued to oAssociate.',
@@ -5194,7 +5201,6 @@ NWScriptDefK2.Actions = {
     args: [ NWScriptDataType.OBJECT, NWScriptDataType.INTEGER, NWScriptDataType.INTEGER, NWScriptDataType.INTEGER ],
     defaults: [null, null, -1, -1],
     // Scripts pass either two arguments or all four (the bark's left and top).
-    optionalArgs: 2,
     action: undefined
   },
   672: {
@@ -6244,11 +6250,7 @@ NWScriptDefK2.Actions = {
     args: [ NWScriptDataType.OBJECT, NWScriptDataType.INTEGER ],
     action: function(this: NWScriptInstance, args: [GameObject, number]){
       if(isCreature(args[0])){
-        const creature = args[0] as Creature;
-        creature.fakeCombatState = !!args[1];
-        if(creature.combatData){
-          creature.combatData.combatState = !!args[1];
-        }
+        setFakeCombatState(args[0], !!args[1]);
       }
     }
   },
@@ -6496,8 +6498,8 @@ NWScriptDefK2.Actions = {
     type: NWScriptDataType.VOID,
     args: [ NWScriptDataType.OBJECT, NWScriptDataType.OBJECT ],
     action: function(this: NWScriptInstance, args: [GameObject, GameObject]){
-      if(isGameObject(args[0])){
-        this.healTarget = args[1];
+      if(isCreature(args[0])){
+        args[0].healTarget = args[1];
       }
     }	
   },
@@ -6507,7 +6509,7 @@ NWScriptDefK2.Actions = {
     type: NWScriptDataType.OBJECT,
     args: [ NWScriptDataType.OBJECT ],
     action: function(this: NWScriptInstance, args: [Creature]){
-      return this.healTarget;
+      return isCreature(args[0]) ? args[0].healTarget : undefined;
     }	
   },
   815: {
@@ -6969,7 +6971,7 @@ NWScriptDefK2.Actions = {
     args: [ NWScriptDataType.OBJECT, NWScriptDataType.INTEGER ],
     action: function(this: NWScriptInstance, args: [GameObject, number]){
       if(isCreature(args[0])){
-        (args[0] as Creature).setAppearance(args[1] | 0);
+        changeAppearance(args[0], args[1] | 0);
       }
     }
   },
@@ -7083,7 +7085,8 @@ NWScriptDefK2.Actions = {
     args: [ NWScriptDataType.INTEGER ],
     defaults: [0],
     action: function(this: NWScriptInstance, args: [number]){
-      GameState.disableTransit = !!args[0];
+      const area = GameState.module?.area;
+      if(area) area.disableTransit = !!args[0];
     }
   },
   861: {
@@ -7171,11 +7174,10 @@ NWScriptDefK2.Actions = {
       if(!isGameObject(args[0])){
         return;
       }
-      const id = args[1] | 0;
-      const effects = args[0].effects?.slice?.() ?? [];
-      for(let i = 0; i < effects.length; i++){
-        if(effects[i]?.id === id){
-          args[0].removeEffect(effects[i]);
+      // The number is the effect's first value: which visual effect it is, for one.
+      for(const effect of args[0].effects.slice()){
+        if(effect?.getInt(0) === args[1]){
+          scheduleRemoveEffect(args[0], effect);
         }
       }
     }
@@ -7253,9 +7255,7 @@ NWScriptDefK2.Actions = {
     args: [ NWScriptDataType.OBJECT ],
     action: function(this: NWScriptInstance, args: [GameObject]){
       if(isCreature(args[0])){
-        return (args[0] as Creature).combatData?.combatQueue?.length
-          ? NW_TRUE
-          : NW_FALSE;
+        return args[0].actionQueue.length ? NW_TRUE : NW_FALSE;
       }
       return NW_FALSE;
     }

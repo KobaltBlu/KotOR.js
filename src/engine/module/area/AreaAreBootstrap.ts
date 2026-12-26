@@ -160,6 +160,7 @@ export class AreaAreBootstrap {
     area.sun.shadows = area.are.getFieldByLabel('SunShadows').getValue();
     area.tag = area.are.getFieldByLabel('Tag').getValue();
     area.unescapable = area.are.getFieldByLabel('Unescapable').getValue() ? true : false;
+    area.disableTransit = !!area.are.getFieldByLabel('DisableTransit')?.getValue();
     area.version = area.are.getFieldByLabel('Version').getValue();
     area.windPower = area.are.getFieldByLabel('WindPower').getValue();
     area.applyAreaWind();

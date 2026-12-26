@@ -107,7 +107,6 @@ export class NWScriptInstance {
   lastSpellAttacker: GameObject;
   lastSpell: TalentSpell;
   lastSpellHarmful: boolean;
-  healTarget: GameObject;
 
   lastDisturbed: GameObject;
 
@@ -462,7 +461,6 @@ export class NWScriptInstance {
     this.lastSpellAttacker = undefined;
     this.lastSpell = undefined;
     this.lastSpellHarmful = undefined;
-    this.healTarget = undefined;
     this.lastDisturbed = undefined;
 
     this.currentInstruction = undefined;
@@ -823,7 +821,6 @@ export class NWScriptInstance {
     instance.lastSpellAttacker = parentInstance.lastSpellAttacker;
     instance.lastSpell = parentInstance.lastSpell;
     instance.lastSpellHarmful = parentInstance.lastSpellHarmful;
-    instance.healTarget = parentInstance.healTarget;
     instance.lastDisturbed = parentInstance.lastDisturbed;
     instance.mgFollower = parentInstance.mgFollower;
     instance.mgObstacle = parentInstance.mgObstacle;

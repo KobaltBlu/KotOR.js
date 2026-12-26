@@ -130,7 +130,7 @@ export class CreatureCombatService {
     if(this.host.isPlayer || this.host.isPM || this.host.isPartyMember()) return;
 
     if(this.host.combatData?.combatState){
-      if(this.host.aiLevel !== AILevel.NORMAL && this.host.aiLevel !== AILevel.VERY_HIGH){
+      if(this.host.aiLevel < AILevel.NORMAL){
         scheduler.setAILevel(this.host, AILevel.NORMAL);
       }
       return;
@@ -290,7 +290,8 @@ export class CreatureCombatService {
     this.host.setCombatEngaged(ExcitedDurationRow.Damage);
   }
 
-  setCombatState(active: boolean, reason: number = ExcitedDurationRow.Damage){
+  setCombatState(active: boolean, reason: number = ExcitedDurationRow.Damage, fake: boolean = false){
+    this.host.fakeCombatState = active && fake;
     // A living creature's weapons follow its combat state: lightsabers ignite
     // when combat starts and power down when it ends, however it ends (the
     // combat timer running out, its target dying, a surrender).
@@ -408,6 +409,7 @@ export class CreatureCombatService {
     if(this.host.stealthMode && this.host.combatStateReason === ExcitedDurationRow.Damage){
       this.host.setStealthMode(false);
     }
+    if(this.host.fakeCombatState) return;
     this.host.combatStateTimer -= (1000 * delta);
     if(this.host.combatStateTimer <= 0){
       if(this.host.isActivelyPursuingCombatTarget()){

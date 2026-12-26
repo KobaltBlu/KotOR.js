@@ -158,8 +158,6 @@ export class GameState implements EngineContext {
    * Default TRUE to match; cheat console can toggle off for debug scripts.
    */
   static shipBuild = true;
-  /** TSL SetDisableTransit — blocks galaxy map transit when true. */
-  static disableTransit = false;
   /** TSL SetInputClass — current input class id. */
   static inputClass = 0;
   /** TSL EnableRain. */

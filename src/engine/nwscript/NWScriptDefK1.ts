@@ -4437,7 +4437,7 @@ NWScriptDefK1.Actions = {
       const result = target.reflexSave(nDC, nSaveType, oVersus);
       if(result !== 0){
         // TSL: Evasion leaves nothing of a saved hit.
-        const evades = GameState.GameKey === GameEngineType.TSL && isCreature(target) && target.getHasFeat(CombatFeatType.EVASION);
+        const evades = GameState.GameKey === GameEngineType.TSL && isCreature(args[1]) && args[1].getHasFeat(CombatFeatType.EVASION);
         damage = evades ? 0 : Math.floor(damage / 2);
         const vfx = new GameState.GameEffectFactory.EffectVisualEffect();
         vfx.setCreator(oVersus || this.caller);

@@ -378,8 +378,10 @@ export class Creature extends GameObject {
   retainedCorpseFadeRemaining: number = -1;
   /** Party stealth mode (stealth_mode). */
   stealthMode: boolean = false;
-  /** TSL SetFakeCombatState — combat anims without real combat. */
+  /** TSL SetFakeCombatState: a combat stance for show. It doesn't run out by itself. */
   fakeCombatState: boolean = false;
+  /** TSL SetHealTarget: who the healer AI means to heal. */
+  healTarget: GameObject = undefined;
   /** Last object targeted by ActionMoveToObject / ForceMove (GetAttemptedMovementTarget). */
   attemptedMovementTarget: GameObject = undefined;
   /**
@@ -1926,8 +1928,8 @@ export class Creature extends GameObject {
    * SetCombatState.
    * Active → refresh 8000ms timer; inactive → clear combat engagement.
    */
-  setCombatState(active: boolean, reason: number = ExcitedDurationRow.Damage){
-    return this.combatService.setCombatState(active, reason);
+  setCombatState(active: boolean, reason: number = ExcitedDurationRow.Damage, fake: boolean = false){
+    return this.combatService.setCombatState(active, reason, fake);
   }
 
   /**
