@@ -1862,25 +1862,27 @@ export class Creature extends GameObject {
       action.setParameter(0, ActionParameterType.DWORD, target.id );
       // bWalkStraight → open/safe walk location requireLOS (default TRUE)
       action.setParameter(1, ActionParameterType.INT, bWalkStraight | 0);
-      this.actionQueue.add(action);
+      this.actionQueue.addFront(action);
 
     }
 
   }
 
-  jumpToLocation(target: EngineLocation){
+  /** Queue a jump within the creature's own area, or make it the next thing it does. */
+  jumpToLocation(target: EngineLocation, next = false){
     if(target instanceof EngineLocation){
       let action = getDefaultRuntimeContext().createAction('ActionJumpToPoint');
       action.setParameter(0, ActionParameterType.FLOAT, target.position.x);
       action.setParameter(1, ActionParameterType.FLOAT, target.position.y);
       action.setParameter(2, ActionParameterType.FLOAT, target.position.z);
-      const areaId = target.area?.id ?? this.area?.id ?? 0;
+      const areaId = this.area?.id ?? target.area?.id ?? 0;
       action.setParameter(3, ActionParameterType.DWORD, areaId);
-      action.setParameter(4, ActionParameterType.INT, 0);
+      action.setParameter(4, ActionParameterType.INT, 1);
       action.setParameter(5, ActionParameterType.FLOAT, 20.0);
       action.setParameter(6, ActionParameterType.FLOAT, target.rotation.x);
       action.setParameter(7, ActionParameterType.FLOAT, target.rotation.y);
-      this.actionQueue.add(action);
+      if(next) this.actionQueue.addFront(action);
+      else this.actionQueue.add(action);
     }
 
   }

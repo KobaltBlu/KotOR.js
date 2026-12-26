@@ -1,6 +1,7 @@
 import { Action } from "@engine/actions/Action";
 import { ActionStatus, ActionType } from "@core/enums";
 import { ModuleCreatureAnimState } from "@core/enums/module/ModuleCreatureAnimState";
+import { layItemOnGround } from "@engine/module/groundItem";
 import { GameState } from "@engine/runtime/GameState";
 import type { Item } from "@engine/module/Item";
 import { notifyModuleItemLost } from "@engine/actions/itemTransfer";
@@ -64,17 +65,9 @@ export class ActionDropItem extends Action {
     dropped.position.x += Math.cos(this.owner.getFacing()) * 0.5;
     dropped.position.y += Math.sin(this.owner.getFacing()) * 0.5;
     dropped.load();
-    dropped.loadModel().then( (model: any) => {
-      if(!model){ return; }
-      model.userData.gameObject = dropped;
-      model.name = dropped.getTag();
-      GameState.group.placeables.add(model);
-      const area = this.owner.area;
-      if(area){
-        area.attachObject(dropped);
-        dropped.getCurrentRoom();
-      }
-    });
+    if(this.owner.area){
+      void layItemOnGround(dropped, this.owner.area);
+    }
 
     return ActionStatus.COMPLETE;
   }

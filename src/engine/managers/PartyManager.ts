@@ -2026,6 +2026,29 @@ export class PartyManager {
   }
 
   /**
+   * A script asks a creature to join as the companion in `slot`. Refused when
+   * two companions are along already, when the companion has not been met or
+   * is in the party, and when the creature is somebody else's companion. K1
+   * also refuses while the player character is switched to a companion.
+   */
+  static JoinParty(slot: number, creature: Creature): boolean {
+    const isTSL = GameState.GameKey == GameEngineType.TSL;
+    if(!isTSL && PartyManager.SwitchedPlayerNPC !== -1) return false;
+    const along = PartyManager.CurrentMembers.length;
+    if(along >= 2 || !PartyManager.IsAvailable(slot) || PartyManager.GetCurrentMemberByNPCId(slot)) return false;
+    for(let i = 0; i < PartyManager.MaxPartyCount; i++){
+      if(i !== slot && PartyManager.NPCS[i]?.gameObject === creature) return false;
+    }
+
+    PartyManager.AddCreatureToParty(slot, creature);
+    // The first to join a sneaking player waits behind.
+    if(!along && PartyManager.Player?.stealthMode){
+      GameState.SOLOMODE = true;
+    }
+    return true;
+  }
+
+  /**
    * Add a world creature to the list of Party Members and remove it from the creatures array
    * @param slot - The slot to add the creature to
    * @param creature - The creature to add to the list of Party Members

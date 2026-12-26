@@ -356,6 +356,15 @@ export class CreatureEquipmentService {
       case ModuleCreatureArmorSlot.CLAW3:
         return this.host.equipment.CLAW3;
       break;
+      case ModuleCreatureArmorSlot.HIDE:
+        return this.host.equipment.HIDE;
+      break;
+      case ModuleCreatureArmorSlot.RIGHTHAND2:
+        return this.host.equipment.RIGHTHAND2;
+      break;
+      case ModuleCreatureArmorSlot.LEFTHAND2:
+        return this.host.equipment.LEFTHAND2;
+      break;
       default:
         return null;
       break;

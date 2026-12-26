@@ -2237,7 +2237,7 @@ export class Area extends GameObject {
 
   /**
    * Load ground items (GIT List) — LoadItems / AddToArea after creatures.
-   * Scene placement matches ActionDropItem (model under placeables group).
+   * Shown the same way as items dropped later.
    */
   async loadItems(): Promise<void> {
     return AreaObjectSceneLoader.loadItems(this);

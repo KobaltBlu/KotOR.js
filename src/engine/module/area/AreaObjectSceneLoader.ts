@@ -4,6 +4,7 @@ import { GameObjectConstant } from "@core/enums/module/GameObjectConstant";
 import { invalidateStaticBlockerGrid } from "@engine/pathfinding/staticBlockerGrid";
 import type { Area } from "@engine/module/area/Area";
 import { AreaRoom } from "@engine/module/area/AreaRoom";
+import { showGroundItem } from "@engine/module/groundItem";
 import { GpuOdysseyModel } from "@engine/render/gpu/GpuOdysseyModel";
 import { OdysseyWalkMesh } from "@engine/odyssey/OdysseyWalkMesh";
 import { MDLLoader } from "@engine/loaders/MDLLoader";
@@ -309,7 +310,7 @@ export class AreaObjectSceneLoader {
 
   /**
    * Load ground items (GIT List) — scene placement after creatures.
-   * Placement matches ActionDropItem (model under placeables group).
+   * Shown the same way as items dropped later.
    */
   static async loadItems(
     area: Area,
@@ -322,15 +323,7 @@ export class AreaObjectSceneLoader {
         const item = area.items[i];
         item.placedInWorld = true;
         item.load();
-        const model = await item.loadModel();
-        if(!model){ continue; }
-        model.userData.gameObject = item;
-        model.name = item.getTag();
-        model.position.copy(item.position);
-        if(model.parent !== groups.placeables){
-          groups.placeables.add(model);
-        }
-        item.getCurrentRoom();
+        await showGroundItem(item, groups.placeables);
       }catch(e){
         console.error(e);
       }

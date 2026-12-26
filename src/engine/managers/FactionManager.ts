@@ -19,6 +19,7 @@ import { GameState } from "@engine/runtime/GameState";
 import { TwoDAManager } from "@core/managers/TwoDAManager";
 
 import { isArea } from "@engine/module/guards/isArea";
+import { isAreaOfEffect } from "@engine/module/guards/isAreaOfEffect";
 import { isCreature } from "@engine/module/guards/isCreature";
 import { isPlaceable } from "@engine/module/guards/isPlaceable";
 import { isTrigger } from "@engine/module/guards/isTrigger";
@@ -153,9 +154,13 @@ export class FactionManager {
     // -> 0-10 means oSource is hostile to oTarget
     // -> 11-89 means oSource is neutral to oTarget
     // -> 90-100 means oSource is friendly to oTarget
-    // GetReputation — missing faction → 0x32 (50)
+    // -> an invalid object or one without a faction is neutral (50)
     if(!(BitWise.InstanceOf(oSource?.objectType, GameObjectType.GameObject)) || !(BitWise.InstanceOf(oTarget?.objectType, GameObjectType.GameObject)))
-      return 0;
+      return 50;
+
+    // An area of effect stands for whoever made it.
+    if(isAreaOfEffect(oSource)) return FactionManager.GetReputation(oSource.creator, oTarget);
+    if(isAreaOfEffect(oTarget)) return FactionManager.GetReputation(oSource, oTarget.creator);
 
     if(oSource === oTarget) return ReputationConstant.FRIENDLY;
 
