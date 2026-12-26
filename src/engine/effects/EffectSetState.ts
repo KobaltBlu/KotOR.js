@@ -1,3 +1,4 @@
+import { isLinkImmune } from "@engine/effects/linkImmunity";
 import { sendFeedbackToBoth } from "@engine/combat/combatLog";
 import { GameEffect } from "@engine/effects/GameEffect";
 import { GameEffectType } from "@core/enums/effects/GameEffectType";
@@ -14,7 +15,7 @@ import { isCreature } from "@engine/module/guards/isCreature";
 
 /** Message for a creature that is immune to a state. */
 const SET_STATE_IMMUNE_FEEDBACK: Readonly<Record<number, number>> = {
-  1: 0x89, 2: 0x80, 4: 0x8a, 5: 0x82, 6: 0x87, 8: 0xe3,
+  1: 0x89, 2: 0x80, 4: 0x8a, 5: 0x82, 6: 0x87, 8: 0xe3, 14: 0x81, 18: 0x84,
 };
 
 /**
@@ -51,6 +52,7 @@ export class EffectSetState extends GameEffect {
       ? versus
       : undefined;
 
+    if(!ignoreImmunity && isLinkImmune(creature, this)) return;
     if(isSetStateImmune(creature, state, ignoreImmunity, versusCreature)){
       const feedback = SET_STATE_IMMUNE_FEEDBACK[state];
       if(feedback) sendFeedbackToBoth(creature, versusCreature, feedback, [creature]);
