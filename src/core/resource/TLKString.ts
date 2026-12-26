@@ -99,6 +99,13 @@ export class TLKString {
     return view.getFloat32(0, true);
   }
 
+  /** Seconds as SoundLength holds them: the bits of a 32-bit float. */
+  static soundLengthFromSeconds(seconds: number): number {
+    const view = new DataView(new ArrayBuffer(4));
+    view.setFloat32(0, Number.isFinite(seconds) ? Math.max(0, seconds) : 0, true);
+    return view.getUint32(0, true);
+  }
+
   setFlag(flag: TLKStringFlags, enabled: boolean): void {
     if (enabled) {
       this.flags |= flag;
@@ -124,22 +131,17 @@ export class TLKString {
     this.invalidateSearchCache();
   }
 
-  /** Update TEXT_PRESENT / SND_PRESENT / SNDLENGTH_PRESENT from current field values. */
-  syncFlagsFromContent(): void {
-    const text = (this.Value ?? '').replace(/\0[\s\S]*$/g, '');
-    const sound = String(this.SoundResRef ?? '').replace(/\0[\s\S]*$/g, '').trim();
-
-    this.flags &= ~(TLKStringFlags.TEXT_PRESENT | TLKStringFlags.SND_PRESENT | TLKStringFlags.SNDLENGTH_PRESENT);
-    if (text.length > 0) {
-      this.flags |= TLKStringFlags.TEXT_PRESENT;
-    }
-    if (sound.length > 0) {
-      this.flags |= TLKStringFlags.SND_PRESENT;
-    }
-    if ((this.SoundLength >>> 0) > 0) {
-      this.flags |= TLKStringFlags.SNDLENGTH_PRESENT;
-    }
-    this.flags >>>= 0;
+  /**
+   * Set or clear the flags of the fields that were edited, by whether they hold
+   * anything. The others stay: most of the games' strings are flagged as having
+   * a sound and a length while both are empty.
+   */
+  syncFlagsFromContent(edited: { text?: boolean, sound?: boolean, soundLength?: boolean }): void {
+    const has = (value: any) => String(value ?? '').replace(/\0[\s\S]*$/g, '').trim().length > 0;
+    const set = (flag: TLKStringFlags, on: boolean) => { this.flags = (on ? this.flags | flag : this.flags & ~flag) >>> 0; };
+    if (edited.text) set(TLKStringFlags.TEXT_PRESENT, String(this.Value ?? '').replace(/\0[\s\S]*$/g, '').length > 0);
+    if (edited.sound) set(TLKStringFlags.SND_PRESENT, has(this.SoundResRef));
+    if (edited.soundLength) set(TLKStringFlags.SNDLENGTH_PRESENT, (this.SoundLength >>> 0) > 0);
     this.invalidateSearchCache();
   }
 

@@ -43,7 +43,8 @@ export interface GffFormSection {
   list?: { path: string; empty: string; columns: GffFormField[] };
 }
 
-const RANGES: Partial<Record<GFFDataType, [number, number]>> = {
+/** What the whole number types can hold. */
+export const GFF_NUMBER_RANGES: Partial<Record<GFFDataType, [number, number]>> = {
   [GFFDataType.BYTE]: [0, 0xff],
   [GFFDataType.CHAR]: [-0x80, 0x7f],
   [GFFDataType.WORD]: [0, 0xffff],
@@ -54,7 +55,7 @@ const RANGES: Partial<Record<GFFDataType, [number, number]>> = {
 
 /** A number a field of this type can hold: the nearest one when `value` doesn't fit. */
 export function fitNumber(type: GFFDataType, value: number): number {
-  const range = RANGES[type];
+  const range = GFF_NUMBER_RANGES[type];
   if (!Number.isFinite(value)) return 0;
   return range ? Math.min(range[1], Math.max(range[0], Math.trunc(value))) : value;
 }

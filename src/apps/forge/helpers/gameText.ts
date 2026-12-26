@@ -7,7 +7,7 @@
  * @license {@link https://www.gnu.org/licenses/gpl-3.0.txt|GPLv3}
  */
 
-import { decodeWindows1252, encodeWindows1252 } from "@core/binary/windows1252";
+import { decodeWindows1252, encodeWindows1252, fitsWindows1252 } from "@core/binary/windows1252";
 
 export type TextEncodingName = "windows-1252" | "utf-8";
 
@@ -32,9 +32,6 @@ export function decodeGameText(bytes: Uint8Array | null | undefined): string {
 
 /** Text with characters Windows-1252 has no byte for is written as UTF-8 rather than lose them. */
 export function encodeGameText(text: string, encoding: TextEncodingName = "windows-1252"): Uint8Array {
-  if (encoding === "windows-1252") {
-    const bytes = encodeWindows1252(text);
-    if (decodeWindows1252(bytes) === text) return bytes;
-  }
+  if (encoding === "windows-1252" && fitsWindows1252(text)) return encodeWindows1252(text);
   return new TextEncoder().encode(text);
 }

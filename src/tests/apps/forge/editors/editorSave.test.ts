@@ -323,6 +323,24 @@ describe("files that aren't GFF", () => {
     expect(await tab.getExportBuffer("dialog", "tlk")).toEqual(before);
   });
 
+  test("changing a string's text leaves the flags of its empty sound alone", async () => {
+    const made = new TLKObject();
+    made.FileType = "TLK ";
+    made.FileVersion = "V3.0";
+    made.LanguageID = 0;
+    made.AddTLKString(new TLKString(7, "", 0, 0, 0, 3, 0, "one"));
+    const tab = await openEditor(editors, "TabTLKEditorState", "dialog", "tlk", made.toExportBuffer());
+    const entry = () => tab.tlkObject.TLKStrings[0];
+    tab.updateString(0, { Value: "uno" });
+    expect(entry().flags).toBe(7);
+    tab.updateString(0, { Value: "" });
+    expect(entry().flags).toBe(6);
+    tab.updateString(0, { SoundLength: TLKString.soundLengthFromSeconds(2.5) });
+    expect(entry().getDisplaySoundLength()).toBe(2.5);
+    tab.updateString(0, { SoundLength: 0 });
+    expect(entry().flags).toBe(2);
+  });
+
   test("lip sync", async () => {
     const made = new LIPObject(new Uint8Array(0));
     made.keyframes = [];
@@ -342,6 +360,77 @@ describe("files that aren't GFF", () => {
     const tab = await openEditor(editors, "TabTwoDAEditorState", "table", "2da", before);
     const after = await tab.getExportBuffer("table", "2da");
     expect(new TwoDAObject(after).rows).toEqual(new TwoDAObject(before).rows);
+  });
+
+  describe("text the games have no letters for", () => {
+    const save = async (answer: string, value: string) => {
+      const before = gffFile("UTI ", { TemplateResRef: [RESREF, "item"], Comment: [CEXOSTRING, "kept"] });
+      const tab = await openEditor(editors, "TabGFFEditorState", "item", "uti", before);
+      tab.gff.RootNode.getFieldByLabel("Comment").setValue(value);
+      const writes: Uint8Array[] = [];
+      tab.file.hasPlace = () => true;
+      tab.file.writeBuffer = async (bytes: Uint8Array) => { writes.push(bytes); return true; };
+      const { ForgeMessages } = require("@apps/forge/messages/ForgeMessages");
+      const asked: string[] = [];
+      ForgeMessages.attachHost();
+      const stop = ForgeMessages.subscribe(() => {
+        const question = ForgeMessages.getQuestion();
+        if (question) { asked.push(question.message); question.answer(answer); }
+      });
+      const ok = await tab.save();
+      stop();
+      return { ok, asked, writes: writes.map((bytes) => new GFFObject(bytes).RootNode.getFieldByLabel("Comment").getValue()) };
+    };
+
+    test("is asked about, each character once", async () => {
+      const { ok, asked, writes } = await save("cancel", "\u041f\u0440\u0438\u0432\u0435\u0442 \u0440 \u{1F600} caf\u00e9");
+      expect([ok, writes]).toEqual([false, []]);
+      expect(asked).toHaveLength(1);
+      expect(asked[0]).toContain("\u041f \u0440 \u0438 \u0432 \u0435 \u0442 \u{1F600}");
+      expect(asked[0]).not.toContain("\u00e9");
+    });
+
+    test("is saved when that is fine", async () => {
+      expect(await save("ok", "\u0416!")).toMatchObject({ ok: true, writes: ["?!"] });
+    });
+
+    test("other text is saved without asking", async () => {
+      expect(await save("cancel", "caf\u00e9 \u201cok\u201d")).toEqual({ ok: true, asked: [], writes: ["caf\u00e9 \u201cok\u201d"] });
+    });
+  });
+
+  describe("the interface editor", () => {
+    const control = (tag: string, parent: string, id: number): [number, Fields] =>
+      [0, { CONTROLTYPE: [INT, 4], ID: [INT, id], TAG: [CEXOSTRING, tag], Obj_Parent: [CEXOSTRING, parent] }];
+    const layoutFile = () => gffFile("GUI ", {
+      CONTROLTYPE: [INT, 2], TAG: [CEXOSTRING, "ROOT"],
+      CONTROLS: [LIST, [control("BTN", "ROOT", 1), control("BTN_A", "ROOT", 2), control("IN_BTN", "BTN", 3), control("IN_A", "BTN_A", 4)]],
+    });
+    const rename = async (path: string, names: string[]) => {
+      const tab = await openEditor(editors, "TabGUIEditorState", "menu", "gui", layoutFile());
+      tab.selectPath(path);
+      names.forEach((name) => tab.setSelectedScalar("TAG", CEXOSTRING, name, "tag"));
+      return tab.gff.RootNode.getFieldByLabel("CONTROLS").getChildStructs()
+        .map((child: GFFStruct) => [child.getFieldByLabel("TAG").getValue(), child.getFieldByLabel("Obj_Parent").getValue()]);
+    };
+
+    test("typing past another control's name doesn't take its children", async () => {
+      expect(await rename("controls/1", ["BTN_", "BTN", "BTN_", "BTN_C"])).toEqual([
+        ["BTN", "ROOT"], ["BTN_C", "ROOT"], ["IN_BTN", "BTN"], ["IN_A", "BTN_C"],
+      ]);
+    });
+
+    test("nor does clearing the name first", async () => {
+      expect(await rename("controls/1", ["", "N"])).toEqual([["BTN", "ROOT"], ["N", "ROOT"], ["IN_BTN", "BTN"], ["IN_A", "N"]]);
+    });
+  });
+
+  test("duplicating in the GFF editor leaves the clipboard alone", async () => {
+    const tab = await openEditor(editors, "TabGFFEditorState", "item", "uti", gffFile("UTI ", { A: [INT, 1], B: [INT, 2] }));
+    tab.copyPath("B");
+    tab.duplicatePath("A");
+    expect(await tab.pasteInto("")).toBe(true);
+    expect(tab.gff.RootNode.getFields().map((field: any) => [field.getLabel(), field.getValue()])).toEqual([["A", 1], ["A2", 1], ["B", 2], ["B2", 2]]);
   });
 
   const layout = [

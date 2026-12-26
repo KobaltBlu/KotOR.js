@@ -1,4 +1,4 @@
-import { notifyError } from "@apps/forge/messages/ForgeMessages";
+import { askConfirm, notifyError } from "@apps/forge/messages/ForgeMessages";
 import React from "react";
 import { TabState, TabStateEventListenerTypes, TabStateEventListeners } from "@apps/forge/states/tabs";
 import { EditorFile } from "@apps/forge/EditorFile";
@@ -428,7 +428,6 @@ export class TabGFFEditorState extends TabState {
   }
 
   async pasteInto(path?: string): Promise<boolean> {
-    const targetPath = path ?? this.selectedPath;
     let payload = getGffMemoryClipboard();
     try {
       const text = await navigator.clipboard?.readText?.();
@@ -440,9 +439,11 @@ export class TabGFFEditorState extends TabState {
     } catch {
       /* clipboard permission */
     }
-    if (!payload) {
-      return false;
-    }
+    return payload ? this.insertCopy(payload, path ?? this.selectedPath) : false;
+  }
+
+  /** Put a copy in at `targetPath`: inside a struct or list, after a field or a list's struct. */
+  private insertCopy(payload: GFFClipboardPayload, targetPath: string): boolean {
     const target = findGffNode(this.gff?.RootNode, targetPath);
     if (!target) {
       return false;
@@ -483,11 +484,13 @@ export class TabGFFEditorState extends TabState {
   }
 
   duplicatePath(path: string): void {
-    const payload = this.copyPath(path);
-    if (!payload) {
-      return;
+    const node = findGffNode(this.gff?.RootNode, path);
+    // What was copied before stays on the clipboard.
+    if (isGffField(node)) {
+      this.insertCopy({ kind: "field", field: serializeGffField(node) }, path);
+    } else if (isGffStruct(node)) {
+      this.insertCopy({ kind: "struct", struct: serializeGffStruct(node) }, path);
     }
-    void this.pasteInto(path);
   }
 
   changeFieldType(path: string, type: number): void {
@@ -547,7 +550,8 @@ export class TabGFFEditorState extends TabState {
       if ((error as { name?: string })?.name === "AbortError") {
         return;
       }
-      throw error;
+      console.error("exportJson", error);
+      notifyError(`The JSON was not exported. ${(error as Error)?.message || error}`);
     }
   }
 
@@ -557,12 +561,21 @@ export class TabGFFEditorState extends TabState {
       if (text === undefined) {
         return;
       }
-      this.applyDocumentJson(parseGffDocumentJson(text));
+      const doc = parseGffDocumentJson(text);
+      const [from, to] = [String(doc.fileType || "GFF ").trim(), String(this.gff?.FileType || "").trim()];
+      if (to && from !== to && !(await askConfirm({
+        title: `Replace this ${to} with a ${from}?`,
+        message: `The JSON is of a ${from} file, and this file is a ${to}. The game couldn't read it under its present name.`,
+        confirmLabel: "Replace",
+        danger: true,
+      }))) return;
+      this.applyDocumentJson(doc);
     } catch (error) {
       if ((error as { name?: string })?.name === "AbortError") {
         return;
       }
-      notifyError("Could not import GFF JSON.");
+      console.error("importJson", error);
+      notifyError(`The JSON was not imported, and nothing was changed. ${(error as Error)?.message || error}`);
     }
   }
 

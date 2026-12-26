@@ -7,6 +7,8 @@ import {
   SaveGameDocument,
   SaveGameDocumentSnapshot,
 } from "@apps/forge/savegame/SaveGameDocument";
+import { buildKeepingText, listLostCharacters } from "@apps/forge/helpers/lostCharacters";
+import { collectLostCharacters } from "@core/binary/windows1252";
 import { notifyError } from "@apps/forge/messages/ForgeMessages";
 import { ResourceTypes } from "@core/resource/ResourceTypes";
 
@@ -128,7 +130,8 @@ export class TabSaveGameEditorState extends TabState {
     };
     class TabPackedModuleGFFEditorState extends TabGFFEditorState {
       async save(): Promise<boolean> {
-        const exported = await this.getExportBuffer();
+        const exported = await buildKeepingText(this.file.getFilename(), () => this.getExportBuffer());
+        if (!exported) return false;
         const edits = this.file.edits;
         const ok = await writeBack(exported).catch((e): boolean => {
           console.error("TabPackedModuleGFFEditorState.save", e);
@@ -156,11 +159,14 @@ export class TabSaveGameEditorState extends TabState {
       return false;
     }
     const edits = this.file.edits;
-    const ok = await this.document.write().catch((e): boolean => {
+    const { result: ok, lost } = await collectLostCharacters(() => this.document.write().catch((e): boolean => {
       console.error("TabSaveGameEditorState.save", e);
       return false;
-    });
+    }));
     if (ok) {
+      if (lost.length) {
+        notifyError(`Saved, but the games' text can't hold these characters, so they became "?": ${listLostCharacters(lost)}`);
+      }
       this.file.markSaved(edits);
     } else {
       notifyError(`${this.tabName} was not saved: its files could not all be written. The save's folder may be read-only or open in another program.`);

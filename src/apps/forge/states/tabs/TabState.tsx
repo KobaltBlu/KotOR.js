@@ -1,3 +1,4 @@
+import { buildKeepingText } from "@apps/forge/helpers/lostCharacters";
 import { askSaveChanges, notifyError, notifySuccess } from "@apps/forge/messages/ForgeMessages";
 import { writeFileSafely } from "@core/filesystem/writeFileSafely";
 import React from "react";
@@ -623,15 +624,16 @@ export class TabState extends EventListenerModel {
     let reason = '';
     try{
       const pathInfo = pathParse(this.getSaveSuggestedName());
-      let saveBuffer: Uint8Array;
+      let saveBuffer: Uint8Array | undefined;
       try{
-        saveBuffer = await this.getExportBuffer(pathInfo.name, pathInfo.ext);
+        saveBuffer = await buildKeepingText(currentFile.getFilename(), () => this.getExportBuffer(pathInfo.name, pathInfo.ext));
       }catch(e: any){
         // Nothing is wrong with the place, so another one wouldn't help.
         console.error(e);
         notifyError(`${currentFile.getFilename()} was not saved. ${e?.message || e}`);
         return false;
       }
+      if(!saveBuffer) return false;
       const ok = await currentFile.writeBuffer(saveBuffer);
       if(ok){
         return true;
@@ -711,8 +713,8 @@ export class TabState extends EventListenerModel {
     const currentFile = this.getFile();
     const build = async (name: string) => {
       const pathInfo = pathParse(name);
-      const buffer = await this.getExportBuffer(pathInfo.name, options.ext ?? pathInfo.ext);
-      return { buffer, edits: currentFile.edits };
+      const buffer = await buildKeepingText(pathInfo.base || name, () => this.getExportBuffer(pathInfo.name, options.ext ?? pathInfo.ext));
+      return buffer && { buffer, edits: currentFile.edits };
     };
     try{
       if(KotOR.ApplicationProfile.ENV == KotOR.ApplicationEnvironment.ELECTRON){
@@ -727,6 +729,7 @@ export class TabState extends EventListenerModel {
         const path: string = savePath.filePath;
         return await whileExporting(async () => {
           const built = await build(path);
+          if(!built) return undefined;
           await writeFileSafely(path, built.buffer);
           return { path, ...built };
         });
@@ -741,6 +744,7 @@ export class TabState extends EventListenerModel {
       }
       return await whileExporting(async () => {
         const built = await build(handle.name);
+        if(!built) return undefined;
         const ws: FileSystemWritableFileStream = await handle.createWritable();
         await ws.write(built.buffer as any || new Uint8Array(0) as any);
         await ws.close();

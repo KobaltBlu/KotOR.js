@@ -12,6 +12,7 @@ import { CExoLocSubString } from "@core/resource/CExoLocSubString";
 import { GFFField } from "@core/resource/GFFField";
 import { GFFObject } from "@core/resource/GFFObject";
 import { GFFStruct } from "@core/resource/GFFStruct";
+import { GFF_NUMBER_RANGES } from "@apps/forge/helpers/gffForm";
 import {
   bytesToHex,
   clampGffLabel,
@@ -251,9 +252,73 @@ export function gffFromDocumentJson(doc: GFFDocumentJson): GFFObject {
 export function parseGffDocumentJson(text: string): GFFDocumentJson {
   const parsed = JSON.parse(text) as GFFDocumentJson;
   if (!parsed || typeof parsed !== "object" || !parsed.root) {
-    throw new Error("Not a GFF JSON document");
+    throw new Error("It has no \"root\", so it isn't a GFF exported from here.");
   }
+  checkStruct(parsed.root, "");
   return parsed;
+}
+
+const isObject = (value: unknown): value is Record<string, unknown> => !!value && typeof value === "object" && !Array.isArray(value);
+
+/** Throw, naming the field, when it holds what a file can't. A field with no value starts empty. */
+function checkValue(field: GFFSerializedField, path: string): void {
+  const { type, value } = field;
+  if (value === undefined || value === null) return;
+  const wrong = (needs: string): never => { throw new Error(`${path} is ${JSON.stringify(value)?.slice(0, 40)}, and needs ${needs}.`); };
+  const range = GFF_NUMBER_RANGES[type as GFFDataType];
+  if (range) {
+    // A byte that is read as signed may be written either way.
+    const [from, to] = type === GFFDataType.CHAR ? [range[0], 0xff] : range;
+    if (typeof value !== "number" || !Number.isInteger(value) || value < from || value > to) wrong(`a whole number from ${from} to ${to}`);
+    return;
+  }
+  const big = (from: bigint, to: bigint) => {
+    if (typeof value !== "string" || !/^-?\d+$/.test(value) || BigInt(value) < from || BigInt(value) > to) wrong(`a whole number from ${from} to ${to} in quotes`);
+  };
+  const parts = (...names: string[]) => {
+    if (!isObject(value) || names.some((name) => value[name] !== undefined && value[name] !== null && typeof value[name] !== "number")) wrong(`numbers for ${names.join(", ")}`);
+  };
+  switch (type) {
+    case GFFDataType.FLOAT:
+    case GFFDataType.DOUBLE:
+      if (typeof value !== "number") wrong("a number");
+      break;
+    case GFFDataType.DWORD64: big(0n, 2n ** 64n - 1n); break;
+    case GFFDataType.INT64: big(-(2n ** 63n), 2n ** 63n - 1n); break;
+    case GFFDataType.CEXOSTRING:
+    case GFFDataType.RESREF:
+      if (typeof value !== "string") wrong("text");
+      break;
+    case GFFDataType.VOID:
+      if (typeof value !== "string" || !hexToBytes(value)) wrong("bytes in hex");
+      break;
+    case GFFDataType.CEXOLOCSTRING:
+      if (!isObject(value)
+        || (value.resref !== undefined && typeof value.resref !== "number")
+        || (value.strings !== undefined && !(Array.isArray(value.strings) && value.strings.every((sub) => isObject(sub) && typeof (sub.str ?? "") === "string")))) {
+        wrong("a \"resref\" number and a list of \"strings\"");
+      }
+      break;
+    case GFFDataType.VECTOR: parts("x", "y", "z"); break;
+    case GFFDataType.ORIENTATION: parts("x", "y", "z", "w"); break;
+  }
+}
+
+function checkStruct(struct: unknown, path: string): void {
+  const name = path || "The root";
+  if (!isObject(struct)) throw new Error(`${name} isn't a struct.`);
+  const { type, fields = [] } = struct as unknown as GFFSerializedStruct;
+  if (type !== undefined && typeof type !== "number") throw new Error(`${name} has a type that isn't a number.`);
+  if (!Array.isArray(fields)) throw new Error(`${name} has no list of "fields".`);
+  fields.forEach((field: GFFSerializedField, i) => {
+    if (!isObject(field) || typeof field.label !== "string") throw new Error(`Field ${i + 1} of ${path || "the root"} has no "label".`);
+    const at = path ? `${path}.${field.label}` : field.label;
+    if (field.label.length > 16) throw new Error(`${at} has a label of more than 16 letters.`);
+    if (!GFF_FIELD_TYPES.some((known) => known.type === field.type)) throw new Error(`${at} has the type ${JSON.stringify(field.type)}, which no file has.`);
+    checkValue(field, at);
+    if (field.structs !== undefined && !Array.isArray(field.structs)) throw new Error(`${at} has "structs" that aren't a list.`);
+    field.structs?.forEach((child, n) => checkStruct(child, field.type === GFFDataType.LIST ? `${at}[${n}]` : at));
+  });
 }
 
 export function parseGffClipboardPayload(text: string): GFFClipboardPayload | undefined {

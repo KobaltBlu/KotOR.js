@@ -35,13 +35,48 @@ export function windows1252Byte(charCode: number): number {
   return CHAR_TO_BYTE.get(charCode) ?? WINDOWS1252_REPLACEMENT;
 }
 
+/** What is told about each character that had no byte, while {@link collectLostCharacters} runs. */
+const collectors = new Set<Set<string>>();
+
+/** Whether every character has a byte of its own, so the text comes back as it was. */
+export function fitsWindows1252(value: string): boolean {
+  for(let i = 0; i < value.length; i++){
+    if(!CHAR_TO_BYTE.has(value.charCodeAt(i))) return false;
+  }
+  return true;
+}
+
+/** Run `build`, and list the characters it wrote as '?' because they have no byte. */
+export async function collectLostCharacters<T>(build: () => T | Promise<T>): Promise<{ result: T, lost: string[] }> {
+  const lost = new Set<string>();
+  collectors.add(lost);
+  try{
+    return { result: await build(), lost: [...lost] };
+  }finally{
+    collectors.delete(lost);
+  }
+}
+
+function reportLost(value: string, at: number): void {
+  const code = value.charCodeAt(at);
+  // The second half of a pair was told of with the first.
+  if(code >= 0xDC00 && code <= 0xDFFF && at > 0 && (value.charCodeAt(at - 1) & 0xFC00) === 0xD800) return;
+  const character = String.fromCodePoint(value.codePointAt(at)!);
+  collectors.forEach((lost) => lost.add(character));
+}
+
 /** Encode a string to Windows-1252 bytes (one byte per UTF-16 code unit). */
 export function encodeWindows1252(value: string): Uint8Array {
   const out = new Uint8Array(value.length);
   for(let i = 0; i < value.length; i++){
     const code = value.charCodeAt(i);
     // ASCII and most of Latin-1 map to themselves; only look up the rest.
-    out[i] = (code < 0x80 || (code >= 0xA0 && code <= 0xFF)) ? code : windows1252Byte(code);
+    if(code < 0x80 || (code >= 0xA0 && code <= 0xFF)){
+      out[i] = code;
+      continue;
+    }
+    out[i] = windows1252Byte(code);
+    if(collectors.size && !CHAR_TO_BYTE.has(code)) reportLost(value, i);
   }
   return out;
 }

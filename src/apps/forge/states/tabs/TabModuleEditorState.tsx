@@ -70,6 +70,7 @@ import {
   nextBlueprintName,
   resetBlueprintFields as resetBlueprintFieldsInFile,
 } from "@apps/forge/module-editor/blueprints/blueprintClone";
+import { buildKeepingText } from "@apps/forge/helpers/lostCharacters";
 import { openBlueprintFile } from "@apps/forge/helpers/openBlueprintFile";
 import { ProjectFileSystem } from "@apps/forge/ProjectFileSystem";
 import { invalidateBlueprintSuggestCache } from "@apps/forge/helpers/blueprintResRefSuggest";
@@ -4566,10 +4567,11 @@ export class TabModuleEditorState extends TabState {
   }
 
   async save(): Promise<boolean> {
-    const buffers = this.serializeModuleBuffers();
-    if(!buffers){
+    if(!this.module?.area){
       return super.save();
     }
+    const buffers = await buildKeepingText("the module", () => this.serializeModuleBuffers());
+    if(!buffers) return false;
     const baseline = this.undoBaseline;
     let ok = true;
     if(this.file instanceof EditorFile){
