@@ -1,4 +1,5 @@
 import { ModuleItemProperty } from "@core/enums";
+import { GameEngineType } from "@core/enums/engine/GameEngineType";
 import { BaseItemType } from "@core/enums/combat/BaseItemType";
 import { CombatFeatType } from "@core/enums/combat/CombatFeatType";
 import { GameEngineType } from "@core/enums/engine/GameEngineType";
@@ -247,6 +248,10 @@ export function reportEquipRefusal(creature: Creature, item: Item): void {
  *   ItemTargeting 1 cast (or the mine path).
  *
  * Every pass ends in CanUseItem.
+ *
+ * TSL puts ItemType 0x19 in the medical slot too, and its medical items only
+ * ask whether the party has someone to use them on: a droid for repair kits, a
+ * human for the rest. What the leader can use does not matter.
  */
 export function isLeaderUsableItem(
   creature: Creature,
@@ -262,7 +267,13 @@ export function isLeaderUsableItem(
     const area = creature.area || (creature as any).module?.area;
     if(area?.restrictMode) return false;
 
-    if(
+    if(GameState.GameKey === GameEngineType.TSL){
+      if((mask & UsableItemMask.MEDICAL) && (isMedicalItemType(itemType) || itemType === ItemTypeCategory.OTHER)){
+        const cast = firstCastSpellProperty(item);
+        if(cast && !cast.isUseable()) return false;
+        return partyHasRace(itemType === ItemTypeCategory.MEDICAL_C ? RACE_DROID : RACE_HUMAN);
+      }
+    }else if(
       ((mask & UsableItemMask.MEDICAL) && isMedicalItemType(itemType)) ||
       ((mask & UsableItemMask.OTHER) && itemType === ItemTypeCategory.OTHER)
     ){
@@ -284,6 +295,10 @@ export function isLeaderUsableItem(
   const cast = firstCastSpellProperty(item);
   if(!cast) return false;
   return isLeaderUsableTargetingCast(creature, item, cast, itemType, fromEquipment, mask);
+}
+
+function partyHasRace(race: number): boolean {
+  return GameState.PartyManager.party.some((member) => member?.getRace() === race);
 }
 
 function isLeaderUsableMine(creature: Creature, item: Item): boolean {

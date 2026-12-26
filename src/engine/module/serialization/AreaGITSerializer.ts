@@ -52,6 +52,8 @@ export class AreaGITSerializer {
     for (let i = 0; i < area.creatures.length; i++) {
       const creature = area.creatures[i];
       if (!creature || creature.isRetainedCorpse || creature.serverDestroyed) continue;
+      // The party's puppets travel with the party table.
+      if (creature.isPuppet) continue;
       // Creature.save appends facade-owned party/player fields after base serialization.
       creatureList.addChildStruct(creature.save().RootNode);
     }

@@ -403,14 +403,29 @@ export class PartyManager {
     return list[0];
   }
 
-  /** Continue PC iterator after GetFirstPC / GetNextPC. */
+  /**
+   * Continue PC iterator after GetFirstPC / GetNextPC. KotOR only has the one
+   * player; TSL goes on with the companions, in the order they joined.
+   */
   static getNextPC(): Creature | undefined {
     const list = PartyManager.getPCIteratorList();
+    if(GameState.GameKey == GameEngineType.TSL){
+      list.push(...PartyManager.#companionsInJoinOrder(list[0]));
+    }
     PartyManager.pcIteratorIndex += 1;
     if(PartyManager.pcIteratorIndex < 0 || PartyManager.pcIteratorIndex >= list.length){
       return undefined;
     }
     return list[PartyManager.pcIteratorIndex];
+  }
+
+  static #companionsInJoinOrder(player: Creature | undefined): Creature[] {
+    return PartyManager.CurrentMembers
+      .filter((member) => PartyManager.IsAvailable(member.memberID))
+      .map((member) =>
+        PartyManager.GetPartyMemberByNPCId(member.memberID) ?? PartyManager.GetLiveNPCObject(member.memberID)
+      )
+      .filter((creature) => !!creature && creature !== player && creature !== PartyManager.Player);
   }
 
   /**
@@ -1315,6 +1330,25 @@ export class PartyManager {
     if(index >= 1) partyFollowPath.resetMember(index);
   }
 
+  static #revive(creature: Creature){
+    const effect = new GameState.GameEffectFactory.EffectResurrection();
+    effect.setDurationType(GameEffectDurationType.INSTANT);
+    creature.addEffect(effect, GameEffectDurationType.INSTANT);
+  }
+
+  /**
+   * Arriving in an area, other than by loading a save, ends sneaking and solo
+   * mode. The solo mode script does not run for it.
+   */
+  static LeaveStealthAndSolo(){
+    for(const creature of new Set([PartyManager.Player, ...PartyManager.party])){
+      if(!creature) continue;
+      creature.setActivity(1, false, 0);
+      creature.setStealthMode(false);
+    }
+    GameState.SOLOMODE = false;
+  }
+
   static async AddNPCById(npcId = 0){
     if(PartyManager.IsNPCInParty(npcId)){
       return;
@@ -1331,6 +1365,7 @@ export class PartyManager {
     const joined = PartyManager.GetPartyMemberByNPCId(npcId);
     if(joined){
       PartyManager.PlaceJoinedMemberNearLeader(joined);
+      PartyManager.BringPuppet(joined);
     }
   }
 
@@ -1397,13 +1432,17 @@ export class PartyManager {
   static #dismissPuppet(pupId = -1){
     const index = PartyManager.CurrentPuppets.findIndex((p) => p.puppetID === pupId);
     if(index < 0) return;
+    const puppet = PartyManager.GetLivePuppetObject(pupId);
+    if(puppet){
+      puppet.clearAllEffects();
+      puppet.isPuppet = false;
+      GameState.module?.aiScheduler?.setAILevel(puppet, AILevel.NORMAL);
+      PartyManager.#storePuppet(pupId);
+    }
     PartyManager.CurrentPuppets.splice(index, 1);
     PartyManager.PuppetCount = PartyManager.CurrentPuppets.length;
-    const pup = PartyManager.Puppets[pupId];
-    const object = pup?.gameObject;
-    if(!isCreature(object)) return;
-    pup.gameObject = undefined;
-    PartyManager.#fadeAway(object as Creature);
+    PartyManager.Puppets[pupId].gameObject = undefined;
+    if(puppet) PartyManager.#fadeAway(puppet);
   }
 
   /**
@@ -1467,15 +1506,16 @@ export class PartyManager {
       return false;
     }
 
-    const pmIndex = PartyManager.party.indexOf(partyMember);
-    if(pmIndex == -1){
-      PartyManager.RemoveCurrentMemberByNPCId(npcId);
+    // The player is not a companion, not even while playing as one.
+    if(partyMember === PartyManager.Player){
       return false;
     }
 
+    // Nobody but the player takes over from a leader who leaves.
+    if(partyMember === PartyManager.party[0]) PartyManager.HandLeadToPlayer();
     PartyManager.#settleLeavingMember(partyMember);
     partyMember.isPM = false;
-    PartyManager.party.splice(pmIndex, 1);
+    PartyManager.party.splice(PartyManager.party.indexOf(partyMember), 1);
     PartyManager.RemoveCurrentMemberByNPCId(npcId);
     PartyManager.RebuildPortraitOrder();
     PartyManager.#endSoloModeWhenAlone();
@@ -1509,9 +1549,10 @@ export class PartyManager {
     const npcId = creature.npcId;
     const pmIndex = PartyManager.party.indexOf(creature);
     if(pmIndex >= 0){
+      if(pmIndex === 0) PartyManager.HandLeadToPlayer();
       PartyManager.#settleLeavingMember(creature);
       creature.isPM = false;
-      PartyManager.party.splice(pmIndex, 1);
+      PartyManager.party.splice(PartyManager.party.indexOf(creature), 1);
       PartyManager.RebuildPortraitOrder();
 
       if(leaveInWorld){
@@ -1868,6 +1909,7 @@ export class PartyManager {
 
   /**
    * TSL SpawnAvailablePUP / SpawnPUP — load from AVAILPUP if needed, place at location.
+   * A puppet already in the area is moved there; a dead one comes back.
    * Does not add to the party puppet list (call AddPartyPuppet for that).
    */
   static SpawnAvailablePUP(pupId = 0, location?: EngineLocation): Creature | undefined {
@@ -1876,33 +1918,113 @@ export class PartyManager {
     const pup = PartyManager.Puppets[pupId];
     if(!pup?.available) return undefined;
 
-    let partyMember = pup.gameObject;
-    if(!isCreature(partyMember)){
-      if(!(pup.template instanceof GFFObject)) return undefined;
-      partyMember = new Creature(pup.template);
-      pup.gameObject = partyMember;
-    }
-
-    partyMember.clearAllActions();
-
     const area = location?.area || GameState.module?.area;
-    if(!area) return partyMember;
+    const live = PartyManager.GetLivePuppetObject(pupId);
+    const puppet = live ?? PartyManager.#buildPuppet(pupId, area);
+    if(!puppet) return undefined;
 
-    area.attachObject(partyMember);
-    partyMember.load();
-    const pos = location?.position?.clone?.() || location?.position || partyMember.position;
-    const facing = location?.getFacing?.() ?? partyMember.getFacing?.() ?? 0;
-    partyMember.loadModel().then( (model: GpuOdysseyModel) => {
-      partyMember.model.userData.gameObject = partyMember;
-      if(pos) partyMember.setPosition(pos);
-      partyMember.setFacing(facing, true);
-      partyMember.box = new Box3().setFromObject(partyMember.container);
+    if(puppet.getHP() < 1) PartyManager.#revive(puppet);
+    puppet.clearAllActions();
+    if(live && area && live.area !== area) area.attachObject(live);
+    PartyManager.#placePuppet(puppet, area, location);
+    if(!live){
+      void PartyManager.#showPuppet(puppet).then(() => puppet.onSpawn());
+    }
+    return puppet;
+  }
+
+  /** A puppet made from its stored template, as its slot's creature. */
+  static #buildPuppet(pupId: number, area: Area | undefined): Creature | undefined {
+    const pup = PartyManager.Puppets[pupId];
+    if(!(pup?.template instanceof GFFObject)) return undefined;
+    const puppet = new Creature(PartyManager.TemplateWithoutObjectIds(pup.template));
+    area?.attachObject(puppet);
+    puppet.load();
+    pup.gameObject = puppet;
+    return puppet;
+  }
+
+  static #placePuppet(puppet: Creature, area: Area | undefined, location: EngineLocation | undefined, radius = 20){
+    if(!location) return;
+    const spot = PartyManager.#spawnSpot(puppet, area, location, radius);
+    if(spot) puppet.setPosition(spot);
+    puppet.setFacing(location.getFacing?.() ?? puppet.getFacing(), true);
+    puppet.getCurrentRoom();
+  }
+
+  static async #showPuppet(puppet: Creature){
+    const model = await puppet.loadModel() ?? puppet.model;
+    if(model){
+      model.userData.gameObject = puppet;
       model.hasCollision = true;
-      GameState.group.creatures.add( partyMember.container );
-      partyMember.getCurrentRoom();
-      partyMember.onSpawn();
-    });
-    return partyMember;
+    }
+    puppet.box = new Box3().setFromObject(puppet.container);
+    GameState.group.creatures.add( puppet.container );
+    puppet.getCurrentRoom();
+  }
+
+  /** The puppet's creature in the current module, if it has one. */
+  static GetLivePuppetObject(pupId: number): Creature | undefined {
+    return PartyManager.#liveCreature(PartyManager.Puppets[pupId]?.gameObject);
+  }
+
+  /** Keep a puppet as it is now, for the next time it is spawned. */
+  static #storePuppet(pupId: number){
+    const puppet = PartyManager.GetLivePuppetObject(pupId);
+    if(!puppet) return;
+    const saved = puppet.save();
+    if(!(saved instanceof GFFObject)) return;
+    PartyManager.Puppets[pupId].template = saved;
+    void PartyManager.ExportPuppetTemplate(pupId, saved);
+  }
+
+  static #storePuppets(){
+    if(GameState.GameKey != GameEngineType.TSL) return;
+    for(let i = 0; i < PartyManager.MaxPuppetCount; i++){
+      if(PartyManager.Puppets[i]?.available) PartyManager.#storePuppet(i);
+    }
+  }
+
+  /** TSL: a companion who joins the party brings their puppet along (Bao-Dur's remote). */
+  static BringPuppet(owner: Creature): Creature | undefined {
+    if(GameState.GameKey != GameEngineType.TSL) return undefined;
+    const pupId = owner.assignedPuppetId ?? -1;
+    if(!PartyManager.Puppets[pupId]?.available) return undefined;
+    const puppet = PartyManager.SpawnAvailablePUP(pupId, owner.getLocation());
+    if(puppet) PartyManager.AddPartyPuppet(pupId, puppet);
+    return puppet;
+  }
+
+  /**
+   * TSL: the party's puppets come into the area with it. They arrive beside
+   * their owner, or where they were when a save is loaded.
+   */
+  static async LoadPuppets(area: Area, isLoadingSave = false){
+    if(GameState.GameKey != GameEngineType.TSL) return;
+    // Older saves of ours have the owner in the party without the puppet.
+    for(const member of PartyManager.party){
+      const pupId = member?.assignedPuppetId ?? -1;
+      if(PartyManager.Puppets[pupId]?.available && !PartyManager.CurrentPuppets.some((p) => p.puppetID === pupId)){
+        PartyManager.AddPartyPuppet(pupId);
+      }
+    }
+    for(const { puppetID } of PartyManager.CurrentPuppets.slice()){
+      if(!PartyManager.Puppets[puppetID]?.available || PartyManager.GetLivePuppetObject(puppetID)) continue;
+      try{
+        const puppet = PartyManager.#buildPuppet(puppetID, area);
+        if(!puppet) continue;
+        puppet.isPuppet = true;
+        GameState.module?.aiScheduler?.setAILevel(puppet, AILevel.VERY_HIGH);
+        if(!isLoadingSave){
+          if(puppet.getHP() < 1) PartyManager.#revive(puppet);
+          puppet.clearAllActions();
+          PartyManager.#placePuppet(puppet, area, PartyManager.GetPUPOwner(puppet)?.getLocation(), 10);
+        }
+        await PartyManager.#showPuppet(puppet);
+      }catch(e){
+        console.error(e);
+      }
+    }
   }
 
   /**
@@ -1999,9 +2121,14 @@ export class PartyManager {
     const pup = PartyManager.Puppets[pupId];
     if(!pup?.available) return false;
     if(PartyManager.CurrentPuppets.some((p) => p.puppetID === pupId)){
+      // Already along: a creature spawned anew takes the old one's place.
+      if(isCreature(object) && pup.gameObject === object){
+        object.isPuppet = true;
+        GameState.module?.aiScheduler?.setAILevel(object, AILevel.VERY_HIGH);
+      }
       return true;
     }
-    if(PartyManager.CurrentPuppets.length >= PartyManager.MaxPuppetCount) return false;
+    if(PartyManager.CurrentPuppets.length >= PartyManager.MaxNPCCount) return false;
     // : reject if another slot already caches this object id
     if(object && isCreature(object)){
       for(let i = 0; i < PartyManager.MaxPuppetCount; i++){
@@ -2011,6 +2138,9 @@ export class PartyManager {
       object.isPuppet = true;
     }else if(pup.gameObject){
       pup.gameObject.isPuppet = true;
+    }
+    if(pup.gameObject){
+      GameState.module?.aiScheduler?.setAILevel(pup.gameObject, AILevel.VERY_HIGH);
     }
     PartyManager.CurrentPuppets.push({ puppetID: pupId });
     PartyManager.PuppetCount = PartyManager.CurrentPuppets.length;
@@ -2087,6 +2217,7 @@ export class PartyManager {
     if(cIdx > -1){
       GameState.module.area.creatures.splice(cIdx, 1);
     }
+    PartyManager.BringPuppet(creature);
   }
 
   /**
@@ -2235,13 +2366,21 @@ export class PartyManager {
     const npcs = PartyManager.party.filter(
       (pm) => pm.npcId >= 0 && PartyManager.IsAvailable(pm.npcId)
     );
-    PartyManager.CurrentMembers = npcs.map((pm, i) => ({
-      isLeader: i == 0,
+    // Members stay in the order they joined, whoever leads now.
+    const joined = PartyManager.CurrentMembers.map((member) => member.memberID);
+    const order = (pm: Creature) => {
+      const index = joined.indexOf(pm.npcId);
+      return index < 0 ? joined.length : index;
+    };
+    npcs.sort((a, b) => order(a) - order(b));
+    PartyManager.CurrentMembers = npcs.map((pm) => ({
+      isLeader: pm === PartyManager.party[0],
       memberID: pm.npcId
     }));
     for(let i = 0; i < npcs.length; i++){
       PartyManager.SavePartyMember(npcs[i].npcId);
     }
+    PartyManager.#storePuppets();
   }
 
   /**
@@ -2307,8 +2446,18 @@ export class PartyManager {
     const previous = PartyManager.party[0];
     PartyManager.party.push( PartyManager.party.shift() );
     PartyManager.HandOverPerception(previous, PartyManager.party[0]);
+    PartyManager.ProcessEventListener('change', [PartyManager.party[0]]);
     PartyManager.UpdateLeader();
     PartyManager.#OnLeaderChanged();
+  }
+
+  /** Turn the party order until the player's own character leads. */
+  static HandLeadToPlayer(){
+    const party = PartyManager.party;
+    const isOwn = (pm: Creature) => pm === PartyManager.Player || pm.isPlayer || pm.npcId < 0;
+    for(let turns = party.findIndex(isOwn); turns > 0; turns--){
+      PartyManager.ShiftLeader();
+    }
   }
 
   /**
@@ -2574,7 +2723,10 @@ export class PartyManager {
    * that creature instead of building another.
    */
   static GetLiveNPCObject(npcId: number): Creature | undefined {
-    const obj = PartyManager.NPCS[npcId]?.gameObject;
+    return PartyManager.#liveCreature(PartyManager.NPCS[npcId]?.gameObject);
+  }
+
+  static #liveCreature(obj: Creature | undefined): Creature | undefined {
     if(!isCreature(obj)) return undefined;
     const creature = obj as Creature;
     if(creature.destroyed || creature.willDestroy || creature.serverDestroyed) return undefined;
@@ -2612,19 +2764,17 @@ export class PartyManager {
     partyMember.load();
     partyMember.npcId = npcId;
     npc.gameObject = partyMember;
-    if(partyMember.getHP() < 1){
-      const effect = new GameState.GameEffectFactory.EffectResurrection();
-      effect.setDurationType(GameEffectDurationType.INSTANT);
-      partyMember.addEffect(effect, GameEffectDurationType.INSTANT);
-    }
+    if(partyMember.getHP() < 1) PartyManager.#revive(partyMember);
     PartyManager.ApplySpawnCatchUp(partyMember, npcId);
     partyMember.handleAlignmentInfluence();
     partyMember.clearAllActions();
+    // In place at once: the rest of the script may already act on it, e.g. add
+    // it to the party, which puts its puppet beside it.
+    const spot = PartyManager.#spawnSpot(partyMember, area, location);
+    if(spot) partyMember.setPosition(spot);
+    partyMember.setFacing(location?.getFacing?.() ?? 0, true);
     partyMember.loadModel().then( (model: GpuOdysseyModel) => {
       partyMember.model.userData.gameObject = partyMember;
-      const spot = PartyManager.#spawnSpot(partyMember, area, location);
-      if(spot) partyMember.setPosition(spot);
-      partyMember.setFacing(location?.getFacing?.() ?? 0, true);
       partyMember.box = new Box3().setFromObject(partyMember.container);
       model.hasCollision = true;
       GameState.group.creatures.add( partyMember.container );
@@ -2634,12 +2784,12 @@ export class PartyManager {
     return partyMember;
   }
 
-  /** The free spot for a companion nearest to a location, up to 20 m away. */
-  static #spawnSpot(creature: Creature, area: Area | undefined, location: EngineLocation): Vector3 | undefined {
+  /** The free spot for a companion or puppet nearest to a location, up to 20 m away. */
+  static #spawnSpot(creature: Creature, area: Area | undefined, location: EngineLocation, radius = 20): Vector3 | undefined {
     const wanted = location?.position;
     if(!wanted || !area || !getRoomAtPoint(area, wanted)) return wanted;
     const spot = new Vector3();
-    findOpenWalkLocation(area, wanted, spot, { radius: 20, owner: creature });
+    findOpenWalkLocation(area, wanted, spot, { radius, owner: creature });
     return spot;
   }
 
@@ -3189,6 +3339,7 @@ export class PartyManager {
       if(!PartyManager.GetPartyMemberByNPCId(i) && !PartyManager.findSpawnedNPC(i)) continue;
       saves.push(PartyManager.SavePartyMember(i));
     }
+    PartyManager.#storePuppets();
     await Promise.all(saves);
   }
 

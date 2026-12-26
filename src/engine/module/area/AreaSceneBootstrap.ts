@@ -35,6 +35,7 @@ export class AreaSceneBootstrap {
       try { await AreaObjectSceneLoader.loadCreatures(area, context); } catch(e){ console.error(e); }
       try { await AreaPartyBootstrap.loadPlayer(area, context); } catch(e){ console.error(e); }
       try { await AreaPartyBootstrap.loadParty(area, context); } catch(e){ console.error(e); }
+      try { await AreaPartyBootstrap.settleArrival(area, context); } catch(e){ console.error(e); }
 
       context.setLoadProgress(20);
 

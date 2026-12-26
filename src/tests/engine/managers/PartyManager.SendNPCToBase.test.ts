@@ -58,6 +58,7 @@ describe('PartyManager.SendNPCToBase', () => {
     objects.clear();
     jest.spyOn(PartyManager, 'RebuildPortraitOrder').mockImplementation(() => undefined as any);
     jest.spyOn(PartyManager, 'ExportPartyMemberTemplate').mockResolvedValue(undefined as any);
+    jest.spyOn(PartyManager, 'ExportPuppetTemplate').mockResolvedValue(undefined as any);
     area = { creatures: [] as any[], attachObject: (c: any) => { area.creatures.push(c); } };
     (GameState as any).module = { area, aiScheduler: { setAILevel: () => {} } };
     (GameState as any).SOLOMODE = false;

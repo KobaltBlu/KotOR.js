@@ -289,6 +289,24 @@ describe('party table', () => {
     expect(PartyManager.NPCS[8].canSelect).toBeFalsy();
   });
 
+  test("a TSL save keeps the party's puppets", async () => {
+    jest.spyOn(PartyManager, 'ExportPuppetTemplate').mockResolvedValue(undefined);
+    start(TSL);
+    PartyManager.CurrentPuppets = [];
+    PartyManager.Puppets[0] = { available: false, select: true };
+    PartyManager.AddAvailablePUPByObject(0, creature());
+    expect(PartyManager.AddPartyPuppet(0, creature())).toBe(true);
+    const gff = await exported();
+    expect(entries(gff, 'PT_PUPPETS').map((s: any) => s.getFieldByLabel('PT_PUPPET_ID').getValue())).toEqual([0]);
+
+    start(TSL);
+    PartyManager.CurrentPuppets = [];
+    PartyManager.Puppets[0] = { available: false, select: true };
+    await PartyManager.Load(gff);
+    expect(PartyManager.CurrentPuppets).toEqual([{ puppetID: 0 }]);
+    expect(PartyManager.Puppets[0].available).toBe(true);
+  });
+
   test.each([['K1', KOTOR, 18], ['TSL', TSL, 23]] as const)('%s ends the Pazaak cards with the cheats-used flag', async (_n, game, cards) => {
     start(game);
     PartyManager.CheatUsed = true;

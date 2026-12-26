@@ -257,4 +257,18 @@ export class AreaPartyBootstrap {
     // CombatRound fromStruct may run before partners are registered — re-resolve now.
     area.resolveCombatRoundObjectReferences();
   }
+
+  /**
+   * Once the party stands in the area: its puppets join it, and unless a save
+   * is being loaded nobody arrives sneaking or in solo mode.
+   */
+  static async settleArrival(
+    area: Area,
+    context: AreaLoadContext = getDefaultAreaLoadContext(),
+  ): Promise<void> {
+    const partyManager = context.getPartyManager();
+    const isLoadingSave = context.isLoadingSave();
+    if(!isLoadingSave) partyManager.LeaveStealthAndSolo();
+    if(!area.miniGame) await partyManager.LoadPuppets(area, isLoadingSave);
+  }
 }
