@@ -1,3 +1,5 @@
+import { findAwayVector } from '@engine/pathfinding/awayVector';
+import { handOverBeforeDestroy, isProtectedFromDestroy } from '@engine/module/creature/destroyProtection';
 import { Box3, MathUtils, Vector2, Vector3 } from "@math";
 import { GpuOdysseyModel } from "@engine/render/gpu/GpuOdysseyModel";
 import EngineLocation from "@engine/runtime/EngineLocation";
@@ -169,6 +171,9 @@ function ActionFactoryGetAQActionID(type: number): number {
     default: return 65535;
   }
 }
+
+/** Times a creature told to run away looks for somewhere further off. */
+const MOVE_AWAY_TRIES = 10;
 
 /**
  * NWScriptDefK1 class.
@@ -464,37 +469,11 @@ NWScriptDefK1.Actions = {
       }
 
       const caller = this.caller as Creature;
-      const fleeFrom = args[0];
-      const bRun = !!args[1];
-      const range = args[2] || 10.0;
-
-      // Calculate a point that is range meters from fleeFrom, along the
-      // direction from fleeFrom through the caller
-      const dx = caller.position.x - fleeFrom.position.x;
-      const dy = caller.position.y - fleeFrom.position.y;
-      const dist = Math.sqrt(dx * dx + dy * dy) || 1.0;
-
-      // Already far enough away
-      if(dist >= range){
-        return;
-      }
-
-      const nx = dx / dist;
-      const ny = dy / dist;
-      const targetX = fleeFrom.position.x + nx * range;
-      const targetY = fleeFrom.position.y + ny * range;
-      const targetZ = caller.position.z;
-
-      const action = new GameState.ActionFactory.ActionMoveToPoint();
-      action.setParameter(0, ActionParameterType.FLOAT, targetX);
-      action.setParameter(1, ActionParameterType.FLOAT, targetY);
-      action.setParameter(2, ActionParameterType.FLOAT, targetZ);
-      action.setParameter(3, ActionParameterType.DWORD, GameState.module.area.id);
-      action.setParameter(4, ActionParameterType.DWORD, 0);
-      action.setParameter(5, ActionParameterType.INT, bRun ? 1 : 0);
-      action.setParameter(6, ActionParameterType.FLOAT, 1.0);
-      action.setParameter(7, ActionParameterType.INT, 0);
-      action.setParameter(8, ActionParameterType.FLOAT, 30.0);
+      const action = new GameState.ActionFactory.ActionCheckMoveAwayFromObject();
+      action.setParameter(0, ActionParameterType.DWORD, args[0].id);
+      action.setParameter(1, ActionParameterType.INT, args[1] ? 1 : 0);
+      action.setParameter(2, ActionParameterType.FLOAT, args[2]);
+      action.setParameter(3, ActionParameterType.INT, MOVE_AWAY_TRIES);
       caller.actionQueue.add(action);
     }
   },
@@ -3659,13 +3638,19 @@ NWScriptDefK1.Actions = {
       // The destroy event fires after fDelay. Unless bNoFade is set the model
       // then stays visible for fDelayUntilFade and fades out over two
       // seconds; the default arguments still fade.
+      if(isCreature(args[0]) && handOverBeforeDestroy(args[0])){
+        return;
+      }
+      // A protected creature stays as it is, and carries on, unless the
+      // protection is gone by the time the destroy event runs.
       if(isCreature(args[0]) || isPlaceable(args[0])){
-        const fDelay = typeof args[1] === 'number' && args[1] > 0 ? args[1] : 0;
-        const bNoFade = !!args[2];
         const fDelayUntilFade = typeof args[3] === 'number' && args[3] > 0 ? args[3] : 0;
-        args[0].setWillDestroy(true);
-        args[0].setNoFadeOnDestroy(bNoFade);
+        args[0].setNoFadeOnDestroy(!!args[2]);
         args[0].setFadeOutTime(fDelayUntilFade);
+      }
+      if((isCreature(args[0]) && !isProtectedFromDestroy(args[0])) || isPlaceable(args[0])){
+        const fDelay = typeof args[1] === 'number' && args[1] > 0 ? args[1] : 0;
+        args[0].setWillDestroy(true);
         args[0].setDelayUntilFade(fDelay);
         args[0].setDelayUntilDestroy(fDelay);
         return;
@@ -5445,29 +5430,32 @@ NWScriptDefK1.Actions = {
 
       const caller = this.caller as Creature;
       const from = args[0].position;
-      const bRun = !!args[1];
-      const range = args[2] || 10.0;
-
-      const dx = caller.position.x - from.x;
-      const dy = caller.position.y - from.y;
-      const dist = Math.sqrt(dx * dx + dy * dy) || 1.0;
-      if(dist >= range){
+      const range = args[2];
+      if(caller.position.distanceToSquared(from) > range * range){
         return;
       }
 
-      const nx = dx / dist;
-      const ny = dy / dist;
-      const action = new GameState.ActionFactory.ActionMoveToPoint();
-      action.setParameter(0, ActionParameterType.FLOAT, from.x + nx * range);
-      action.setParameter(1, ActionParameterType.FLOAT, from.y + ny * range);
-      action.setParameter(2, ActionParameterType.FLOAT, caller.position.z);
-      action.setParameter(3, ActionParameterType.DWORD, GameState.module.area.id);
-      action.setParameter(4, ActionParameterType.DWORD, 0);
-      action.setParameter(5, ActionParameterType.INT, bRun ? 1 : 0);
-      action.setParameter(6, ActionParameterType.FLOAT, 1.0);
-      action.setParameter(7, ActionParameterType.INT, 0);
-      action.setParameter(8, ActionParameterType.FLOAT, 30.0);
-      caller.actionQueue.add(action);
+      const away = findAwayVector(caller, from, range);
+      const move = new GameState.ActionFactory.ActionMoveToPoint();
+      move.setParameter(0, ActionParameterType.FLOAT, away.x);
+      move.setParameter(1, ActionParameterType.FLOAT, away.y);
+      move.setParameter(2, ActionParameterType.FLOAT, away.z);
+      move.setParameter(3, ActionParameterType.DWORD, caller.area?.id ?? GameState.module.area.id);
+      move.setParameter(4, ActionParameterType.DWORD, GameObjectConstant.OBJECT_INVALID);
+      move.setParameter(5, ActionParameterType.INT, args[1] ? 1 : 0);
+      move.setParameter(6, ActionParameterType.FLOAT, 0);
+      move.setParameter(7, ActionParameterType.INT, 0);
+      move.setParameter(8, ActionParameterType.FLOAT, 0);
+      caller.actionQueue.add(move);
+
+      const check = new GameState.ActionFactory.ActionCheckMoveAwayFromLocation();
+      check.setParameter(0, ActionParameterType.FLOAT, from.x);
+      check.setParameter(1, ActionParameterType.FLOAT, from.y);
+      check.setParameter(2, ActionParameterType.FLOAT, from.z);
+      check.setParameter(3, ActionParameterType.INT, args[1] ? 1 : 0);
+      check.setParameter(4, ActionParameterType.FLOAT, range);
+      check.setParameter(5, ActionParameterType.INT, MOVE_AWAY_TRIES);
+      caller.actionQueue.add(check);
     }
   },
   361:{

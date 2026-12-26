@@ -218,6 +218,14 @@ export class TalentFeat extends TalentObject {
   }
 
   getArmorClassPenalty(){
+    // Flurry costs less Defense in TSL, and Master Flurry none.
+    if(GameState.GameKey === GameEngineType.TSL){
+      switch(this.id){
+        case CombatFeatType.FLURRY: return 2;
+        case CombatFeatType.IMPROVED_FLURRY: return 1;
+        case CombatFeatType.MASTER_FLURRY: return 0;
+      }
+    }
     switch(this.id){
       case CombatFeatType.FLURRY:
       case CombatFeatType.RAPID_SHOT:

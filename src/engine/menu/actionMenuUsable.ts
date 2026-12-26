@@ -164,11 +164,13 @@ export function passesItemProficiencies(creature: Creature, item: Item): boolean
 }
 
 /**
- * Equip gates in the order the game checks them: proficiency, then the item's
+ * Equip gates in the order the game checks them: an item a script has locked
+ * (SetItemNonEquippable), proficiency, then the item's
  * alignment / class / race / feat use limits. The PC-only min level and
  * the weapon size / hand checks are not covered here.
  */
 export function canCreatureEquipItem(creature: Creature, item: Item): boolean {
+  if(item.nonEquippable) return false;
   if(!passesItemProficiencies(creature, item)) return false;
   return canUseItemForMenu(creature, item);
 }

@@ -290,7 +290,8 @@ export class ActionMoveToPoint extends Action {
     }
     const range = behindWall ? 0.1 : (this.getParameter<number>(6) || 0.1);
     const moveFlags = this.getParameter<number>(5) || 0;
-    const run = moveFlags & 0x01 ? true : false;
+    // Stealth or a speed limit turns an ordered run into a walk.
+    const run = (moveFlags & 0x01) !== 0 && !this.owner.limitMovementSpeed;
 
     this.real_target_position.copy(this.target_position);
 
