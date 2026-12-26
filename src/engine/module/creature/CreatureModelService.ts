@@ -18,6 +18,9 @@ import {
   type GameObjectRuntimeContext,
 } from '@engine/runtime/context';
 
+/** The saved head number that means a creature wears its own head. */
+const NO_COPIED_HEAD = 0xFF;
+
 export class CreatureModelService {
   constructor(
     private readonly host: Creature,
@@ -167,10 +170,21 @@ export class CreatureModelService {
   resolveAppearanceHeadId(): number {
     const appearance = this.host.creatureAppearance;
     if(!appearance) return -1;
-    if(this.host.useBackupHead){
-      return appearance.backuphead;
+    if(this.host.duplicatingHead >= 0 && this.host.duplicatingHead < NO_COPIED_HEAD){
+      return this.host.duplicatingHead;
     }
-    return appearance.normalhead;
+    return this.host.useBackupHead ? appearance.backuphead : appearance.normalhead;
+  }
+
+  /** Wear another creature's head on this body. The body and everything else stay as they are. */
+  copyHeadFrom(source: Creature): void {
+    const appearance = source.creatureAppearance;
+    if(!appearance) return;
+    const head = source.useBackupHead ? appearance.backuphead : appearance.normalhead;
+    const copied = head & 0xFF;
+    if(copied === this.host.duplicatingHead) return;
+    this.host.duplicatingHead = copied;
+    if(this.host.model) void this.host.loadModel();
   }
 
   playAppearanceDeathVFX(){

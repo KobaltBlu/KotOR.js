@@ -77,6 +77,8 @@ import { ResourceLoader } from "@engine/loaders";
 import { resolveBeginConversationDialog, resolveDialogStartOwner } from "@engine/actions/dialogStart";
 import { findItemHolder, giveItemNow, holdsItem, notifyModuleItemAcquired } from "@engine/actions/itemTransfer";
 import { queueEquipItem } from "@engine/actions/queueEquipItem";
+import { queueUnequipItem } from "@engine/actions/queueUnequipItem";
+import { resizeItemStack } from "@engine/actions/resizeItemStack";
 import { NW_FALSE, NW_TRUE } from "@core/nwscript/nwscriptConstants";
 import { formatNWScriptFloat } from "@core/nwscript/formatNWScriptFloat";
 import { CombatRound } from "@engine/combat/CombatRound";
@@ -102,7 +104,7 @@ import type { MiniGameGunBank } from "@engine/module/minigame/MiniGameGunBank";
 
 import { isArea } from "@engine/module/guards/isArea";
 import { isAreaOfEffect } from "@engine/module/guards/isAreaOfEffect";
-import { equipMostEffectiveArmour, refusesArmourChange } from "@engine/module/creature/bestArmour";
+import { equipMostEffectiveArmour } from "@engine/module/creature/bestArmour";
 import { isCreature } from "@engine/module/guards/isCreature";
 import { adjustReputationForScript } from "@engine/nwscript/adjustReputation";
 import { cancelCombatForScript } from "@engine/nwscript/cancelCombat";
@@ -660,7 +662,7 @@ NWScriptDefK1.Actions = {
     args: [NWScriptDataType.OBJECT, NWScriptDataType.INTEGER],
     defaults: [null, 0],
     action: function(this: NWScriptInstance, args: [GameObject, number]){
-      if(typeof args[0] !== 'object'){
+      if(!isItem(args[0])){
         return;
       }
 
@@ -668,20 +670,7 @@ NWScriptDefK1.Actions = {
         return;
       }
 
-      const obj = this.caller as Creature;
-      if(args[0] && args[0] === obj.equipment.ARMOR && refusesArmourChange(obj)) return;
-
-      const action = new GameState.ActionFactory.ActionUnequipItem();
-      action.setParameter(0, ActionParameterType.DWORD, args[0]);
-      action.setParameter(1, ActionParameterType.DWORD, undefined);
-      action.setParameter(2, ActionParameterType.INT, args[1] ? NW_TRUE : NW_FALSE);
-
-      // AddUnequipActions: defer to combat round while in combat (non-instant)
-      if(obj.combatData?.combatState && obj.combatRound && !args[1]){
-        obj.combatRound.addUnequipAction(args[0] as Item, false);
-      }else{
-        obj.actionQueue.addFront(action);
-      }
+      queueUnequipItem(this.caller, args[0], !!args[1]);
     }
   },
   34:{
@@ -2291,8 +2280,7 @@ NWScriptDefK1.Actions = {
     args: [NWScriptDataType.OBJECT, NWScriptDataType.INTEGER],
     action: function(this: NWScriptInstance, args: [GameObject, number]){
       if(isItem(args[0])){
-        const obj = args[0] as Item;
-        obj.setStackSize(args[1] || 1);
+        resizeItemStack(args[0], args[1]);
       }
     }
   },
@@ -7232,8 +7220,7 @@ NWScriptDefK1.Actions = {
     action: function(this: NWScriptInstance, args: [GameObject, GameObject]){
       if(!isCreature(args[0])) return;
       if(!isCreature(args[1])) return;
-      (args[0] as any).appearance = (args[1] as any).appearance;
-      return;
+      args[0].copyHeadFrom(args[1]);
     }
   },
   501:{
@@ -7497,17 +7484,16 @@ NWScriptDefK1.Actions = {
     type: NWScriptDataType.VOID,
     args: [NWScriptDataType.INTEGER],
     action: function(this: NWScriptInstance, args: [number]){
-      // K1 scripts historically pass a few non-row ids that map into tutorial.2da.
-      // Default: treat arg as 2DA row (CharGen ShowTutorialWindow(0x12), etc.).
+      // K1 scripts pass their own numbers, not tutorial.2da rows; any other number shows nothing.
       switch(args[0]){
         case 2: // Movement_Keys - end_m01aa - k_pend_pctut.ncs
           GameState.TutorialManager.showWindow(42);
           break;
+        case 1: // Return_To_Base - tar_m03aa - k_ptar_transhelp.ncs
+          GameState.TutorialManager.showWindow(40);
+          break;
         case 0: // Start_Swoop_Race - tar_m03mg - heartbeat.ncs
           GameState.TutorialManager.showWindow(9);
-          break;
-        default:
-          GameState.TutorialManager.showWindow(args[0]);
           break;
       }
     }
@@ -7871,7 +7857,10 @@ NWScriptDefK1.Actions = {
     defaults: [0, 1],
     action: function(this: NWScriptInstance, args: [GameObject, number]){
       if(isPlaceable(args[0])){
-        (args[0] as Placeable).lightState = args[1] ? true : false;
+        const placeable = args[0] as Placeable;
+        if(placeable.placeableAppearance?.haslight){
+          placeable.lightState = !!args[1];
+        }
       }
       return;
     }
@@ -7884,7 +7873,9 @@ NWScriptDefK1.Actions = {
     defaults: [0],
     action: function(this: NWScriptInstance, args: [GameObject]){
       if(isPlaceable(args[0])){
-        return (args[0] as Placeable).lightState ? NW_TRUE : NW_FALSE;
+        // A light is on until a script turns it off.
+        const placeable = args[0] as Placeable;
+        return placeable.placeableAppearance?.haslight && placeable.lightState !== false ? NW_TRUE : NW_FALSE;
       }
       return NW_FALSE;
     }
@@ -10111,9 +10102,9 @@ NWScriptDefK1.Actions = {
     args: [NWScriptDataType.INTEGER, NWScriptDataType.OBJECT],
     defaults: [null, 0],
     action: function(this: NWScriptInstance, args: [AttackResult, GameObject]){
-      if(isCreature(args[1])) {
-        args[1].combatData.lastAttackResult = args[0]; 
-      }
+      // Both games look for an object where the script passes the reason, so the
+      // command fails: nothing is set and the script stops here.
+      this.running = false;
     }
   },
   732:{
@@ -10306,9 +10297,9 @@ NWScriptDefK1.Actions = {
     type: NWScriptDataType.INTEGER,
     args: [NWScriptDataType.INTEGER],
     action: function(this: NWScriptInstance, args: [number]){
-      // checks Xbox LIVE package alias paths. KotOR.js has no live-content
-      // packages — always unavailable.
-      return NW_FALSE;
+      // The PC release of K1 ships with the first package (the Yavin station).
+      // The others were never released, and TSL has none.
+      return GameState.GameKey !== GameEngineType.TSL && args[0] === 1 ? NW_TRUE : NW_FALSE;
     }
   },
   749:{

@@ -4445,6 +4445,10 @@ export class Creature extends GameObject {
     return this.modelService.resolveAppearanceHeadId();
   }
 
+  copyHeadFrom(source: Creature): void {
+    this.modelService.copyHeadFrom(source);
+  }
+
   /**
    * death anim path — play appearance.DeathVFX (visualeffects.2da id).
    * EffectVisualEffect attaches to the model's impact node (DeathVFXNode default).
