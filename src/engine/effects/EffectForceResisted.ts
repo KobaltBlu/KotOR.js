@@ -1,10 +1,9 @@
+import { logForceResisted } from "@engine/combat/combatLog";
 import { GameEffect } from "@engine/effects/GameEffect";
 import { GameEffectType } from "@core/enums/effects/GameEffectType";
 import { ModuleCreatureAnimState } from "@core/enums/module/ModuleCreatureAnimState";
 import { GameEffectDurationType } from "@core/enums/effects/GameEffectDurationType";
 import { GameState } from "@engine/runtime/GameState";
-import { AttackSummaryStrRef } from "@engine/combat/attackSummaryFeedback";
-import { FeebackMessageColor } from "@engine/enums/engine/FeedbackMessageColor";
 
 import { isCreature } from "@engine/module/guards/isCreature";
 import { isGameObject } from "@engine/module/guards/isGameObject";
@@ -49,13 +48,7 @@ export class EffectForceResisted extends GameEffect {
       (this.object as any).setAnimationState?.(ModuleCreatureAnimState.FBLOCK);
     }
 
-    const target = this.getObject(0) || this.object;
-    const name = target?.getName?.() || '';
-    GameState.FeedbackMessageManager.AddStrRef(
-      AttackSummaryStrRef.FORCE_RESISTED,
-      [name],
-      FeebackMessageColor.INFO,
-    );
+    logForceResisted(this.getObject(0) || this.object, this.getCreator?.() || this.creator);
 
     // GetWasForcePowerSuccessful — clear on caster (effect creator)
     const creator = this.getCreator?.() || this.creator;

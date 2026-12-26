@@ -859,10 +859,7 @@ export class PartyManager {
       GameState.FeedbackMessageManager.ClearEntries();
       const entries = gff.RootNode.getFieldByLabel('PT_FB_MSG_LIST').getChildStructs();
       for(let i = 0; i < entries.length; i++){
-        GameState.FeedbackMessageManager.AddEntry(
-          FeedbackMessageEntry.FromStruct(entries[i]),
-          { bypassStatusSummary: true }
-        );
+        GameState.FeedbackMessageManager.AddEntry(FeedbackMessageEntry.FromStruct(entries[i]));
       }
     }
 

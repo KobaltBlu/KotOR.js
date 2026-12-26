@@ -1,3 +1,4 @@
+import type { LogPart } from "@engine/combat/combatLog";
 import { CreatureStealthVisuals } from "@engine/module/creature/CreatureStealthVisuals";
 import { GFFObject } from "@core/resource/GFFObject";
 import { GpuOdysseyModel } from "@engine/render/gpu/GpuOdysseyModel";
@@ -3483,8 +3484,8 @@ export class Creature extends GameObject {
    * @param touch - when true, omit armor / shield / natural equipment AC and
    * armor/shield effect AC (types 2–3); dodge + deflection still apply
    */
-  getArmorClassVersus(attacker?: Creature, touch = false): number {
-    return this.statsService.getArmorClassVersus(attacker, touch);
+  getArmorClassVersus(attacker?: Creature, touch = false, parts?: LogPart[]): number {
+    return this.statsService.getArmorClassVersus(attacker, touch, parts);
   }
 
   /**
