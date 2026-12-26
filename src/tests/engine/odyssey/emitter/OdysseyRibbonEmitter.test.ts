@@ -2,8 +2,8 @@ import { describe, expect, it } from "@jest/globals";
 import { Matrix4, Quaternion, Vector3 } from "@math";
 import { OdysseyModelControllerType } from "@core/enums/odyssey/OdysseyModelControllerType";
 import {
-  LIGHTNING_MAX_SAMPLES, LINKED_MIN_SAMPLES, OdysseyRibbonEmitter, RIBBON_LIFE, RIBBON_SAMPLE_FLOATS, RIBBON_SIZE_SCALE,
-  RIBBON_STRIP_END, RIBBON_V,
+  LIGHTNING_MAX_SAMPLES, OdysseyRibbonEmitter, RIBBON_LIFE, RIBBON_SAMPLE_FLOATS, RIBBON_SIZE_SCALE,
+  RIBBON_STRIP_END,
 } from "@engine/odyssey/emitter/OdysseyRibbonEmitter";
 import { supportsGpuEmitter } from "@engine/render/gpu/GpuParticles";
 
@@ -23,48 +23,14 @@ const at = (x: number, y = 0, z = 0) => new Matrix4().compose(new Vector3(x, y, 
 const sample = (e: OdysseyRibbonEmitter, i: number, field: number) => e.samples[i * RIBBON_SAMPLE_FLOATS + field];
 
 describe("OdysseyRibbonEmitter", () => {
-  it("takes linked trails and lightning", () => {
-    expect(OdysseyRibbonEmitter.supportsRibbon(emitterNode())).toBe(true);
+  it("takes lightning, whatever its render mode", () => {
+    expect(OdysseyRibbonEmitter.supportsRibbon(emitterNode({ updateMode: 'Lightning' }))).toBe(true);
+    expect(OdysseyRibbonEmitter.supportsRibbon(emitterNode())).toBe(false);
     expect(OdysseyRibbonEmitter.supportsRibbon(emitterNode({ renderMode: 'Normal', updateMode: 'Lightning' }))).toBe(true);
     expect(OdysseyRibbonEmitter.supportsRibbon(emitterNode({ renderMode: 'Normal' }))).toBe(false);
     expect(supportsGpuEmitter(emitterNode())).toBe(true);
     expect(supportsGpuEmitter(emitterNode({ renderMode: 'Normal', flags: { isP2P: true } }))).toBe(true);
     expect(supportsGpuEmitter(emitterNode({ renderMode: 'Normal', chunkResRef: 'chunk01' }))).toBe(true);
-  });
-
-  it("drops a linked sample every 1/birthRate seconds and ages it along the life curve", () => {
-    const e = new OdysseyRibbonEmitter(emitterNode({}, [[OdysseyModelControllerType.BirthRate, 10], [OdysseyModelControllerType.LifeExp, 1]]), seeded());
-    e.tick(0.1, at(0));
-    expect(e.sampleCount).toBe(0);
-    e.tick(0.1, at(1));
-    e.tick(0.1, at(2));
-    expect(e.sampleCount).toBe(3);
-    // Oldest first, the newest ends the strip.
-    expect(sample(e, 0, 0)).toBe(0);
-    expect(sample(e, 2, 0)).toBe(2);
-    expect(sample(e, 0, RIBBON_LIFE)).toBeCloseTo(0.2);
-    expect(sample(e, 2, RIBBON_LIFE)).toBe(0);
-    expect(sample(e, 2, RIBBON_STRIP_END)).toBe(1);
-    expect(sample(e, 1, RIBBON_STRIP_END)).toBe(0);
-    expect(sample(e, 0, RIBBON_V)).toBe(1);
-  });
-
-  it("recycles the oldest sample once the ring is full", () => {
-    const e = new OdysseyRibbonEmitter(emitterNode({}, [[OdysseyModelControllerType.BirthRate, 10], [OdysseyModelControllerType.LifeExp, 1]]), seeded());
-    for (let i = 0; i < LINKED_MIN_SAMPLES + 5; i++) e.tick(0.1, at(i));
-    expect(e.sampleCount).toBe(LINKED_MIN_SAMPLES);
-    expect(sample(e, LINKED_MIN_SAMPLES - 1, 0)).toBe(LINKED_MIN_SAMPLES + 4);
-    expect(sample(e, 0, 0)).toBe(5);
-  });
-
-  it("births trail-spawn samples by distance travelled and clears on detonate", () => {
-    const e = new OdysseyRibbonEmitter(emitterNode({ spaceType: 1 }, [[OdysseyModelControllerType.BirthRate, 4], [OdysseyModelControllerType.LifeExp, 1]]), seeded());
-    e.tick(0.01, at(0));
-    e.tick(0.01, at(1));
-    expect(e.sampleCount).toBe(4);
-    e.detonate();
-    e.tick(0.01, at(1));
-    expect(e.sampleCount).toBe(0);
   });
 
   it("draws no lightning without a target", () => {

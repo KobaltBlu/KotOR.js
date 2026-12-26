@@ -1,18 +1,22 @@
 // MDL emitter particles: one instance per particle slot, a unit quad
 // (corners in [-0.5, 0.5]) placed from the simulated record. Free slots
-// collapse outside the clip volume. Resting particles (state 3, bounced to a
-// stop) lie flat on the surface they hit, whatever the render mode, except
-// motion blur.
+// collapse outside the clip volume.
 //
 // Size, colour and alpha follow the emitter's start / mid / end keys over
-// each particle's life (percents x = 255: straight start -> end), the texture
-// is a gridX x gridY sheet played at fps from frameStart to frameEnd (looping
-// when the emitter loops or picks random start frames).
+// each particle's life; the texture is a gridX x gridY sheet showing the
+// record's frame, its top at the quad's upper edge.
 //
-// Render modes (axisY.w): 0 camera facing, rotating by particleRot * age;
-// 1 'Normal' (camera facing points); 2 flat on world XY; 3 upright in world
-// XZ; 4 in the emitter's local XY plane; 5 along the emitter's X and Z axes;
-// 6 motion blur, stretched from the tail to the head.
+// Render modes (axisY.w): 0 and 1 face the camera; 2 lies flat on world XY;
+// 3 stands on world Z, as wide as the camera's right; 4 lies in the emitter's
+// XY plane; 5 spans the particle's own X and Z axes; 6 is a streak from the
+// motion-blur tail to the head; 7 links each particle to the next one born.
+// Modes 0-4 turn anticlockwise by the particle's spin about the way they
+// face. A resting particle turns its width onto the surface it hit; splat
+// emitters lie down on it completely, and draw at their start size in the air
+// and their end size at rest, twice as large as other quads.
+//
+// Streaks and links are twice as wide as a quad of the same size, and twice
+// that again before the first and after the last of three curve keys.
 //
 // Colour and alpha are clamped to 0..1 and kept to 8 bits, like vertex
 // colours. PARTICLE_ALPHA_TEST (punch-through) drops texels whose alpha is
@@ -28,51 +32,13 @@
 @group(0) @binding(0) var<uniform> frame: FrameUniforms;
 #include <odyssey_soft_particles>
 #include <fog>
+#include <odyssey_particle_records>
 
 struct InstanceParams {
   objectIndex: u32,
   count: u32,
   pad0: u32,
   pad1: u32,
-};
-
-struct EmitterParams {
-  // rgb colour start, w emitter alpha x model alpha
-  colorStart: vec4<f32>,
-  // rgb colour mid, w dead space
-  colorMid: vec4<f32>,
-  // rgb colour end, w punch-through alpha reference
-  colorEnd: vec4<f32>,
-  // alpha start / mid / end, w particleRot (rad/s)
-  opacity: vec4<f32>,
-  // size start / mid / end, w 1 when the Y sizes apply
-  sizes: vec4<f32>,
-  // Y size start / mid / end, w fps
-  sizesY: vec4<f32>,
-  // percent start / mid / end, w loop
-  percents: vec4<f32>,
-  // grid columns, rows, frame start, frame end
-  grid: vec4<f32>,
-  // emitter world X axis, w 1 = random start frames
-  axisX: vec4<f32>,
-  // emitter world Y axis, w render mode
-  axisY: vec4<f32>,
-  // emitter world Z axis, w unused
-  axisZ: vec4<f32>,
-  // rgb unused, w soft-particle fade distance
-  tint: vec4<f32>,
-};
-
-struct Particle {
-  position: vec4<f32>,
-  velocity: vec4<f32>,
-  tail: vec4<f32>,
-  inherit: vec4<f32>,
-};
-
-struct ParticleBuffer {
-  emitter: EmitterParams,
-  particles: array<Particle>,
 };
 
 @group(1) @binding(0) var<uniform> instanceParams: InstanceParams;
@@ -99,28 +65,37 @@ struct VertexOutput {
   @location(4) distance: f32,
 };
 
-fn over_life(t: f32, keys: vec3<f32>, percents: vec3<f32>) -> f32 {
-  let u = clamp(t, 0.0, 1.0);
-  if (percents.x >= 254.5) { return mix(keys.x, keys.z, u); }
-  if (u >= percents.z) { return keys.z; }
-  if (u < percents.y) {
-    if (u < percents.x) { return keys.x; }
-    let d = percents.y - percents.x;
-    return mix(keys.x, keys.y, select(1.0, clamp((u - percents.x) / d, 0.0, 1.0), d > 1e-6));
-  }
-  let d = percents.z - percents.y;
-  return mix(keys.y, keys.z, select(1.0, clamp((u - percents.y) / d, 0.0, 1.0), d > 1e-6));
+const MODE_ALIGNED: i32 = 3;
+const MODE_PARTICLE_DIR: i32 = 5;
+const MODE_STREAK: i32 = 6;
+const MODE_LINKED: i32 = 7;
+
+struct Extent {
+  size: f32,
+  sizeY: f32,
+};
+
+fn extent_at(e: EmitterParams, t: f32) -> Extent {
+  let life = e.axisZ.w;
+  let size = over_life(t, life, e.sizes.xyz, e.percents.xyz);
+  return Extent(size, select(size, over_life(t, life, e.sizesY.xyz, e.percents.xyz), e.sizes.w > 0.5));
 }
 
-// A colour channel as an 8-bit vertex colour holds it.
-fn to_byte(v: f32) -> f32 {
-  return round(clamp(v, 0.0, 1.0) * 255.0) / 255.0;
+// Half width of a streak or link, and how far it runs past either end.
+fn strip_extent(e: EmitterParams, t: f32) -> vec2<f32> {
+  let x = extent_at(e, t);
+  let keyed = e.axisZ.w >= 0.0 && e.percents.x < 254.5;
+  let wide = select(1.0, 2.0, keyed && (t < e.percents.x || t >= e.percents.z));
+  return vec2<f32>(x.size, x.sizeY * 0.25) * wide;
 }
 
-fn rotate2(v: vec2<f32>, angle: f32) -> vec2<f32> {
-  let c = cos(angle);
-  let s = sin(angle);
-  return vec2<f32>(c * v.x - s * v.y, s * v.x + c * v.y);
+// A strip's direction on the camera plane: x its part along the camera's
+// right, y along its up, z how long it is there.
+fn strip_direction(motion: vec3<f32>, right: vec3<f32>, up: vec3<f32>) -> vec3<f32> {
+  let flat2 = vec2<f32>(dot(motion, right), dot(motion, up));
+  let len = length(flat2);
+  if (len <= 1e-5) { return vec3<f32>(0.0, 1.0, len); }
+  return vec3<f32>(flat2 / len, len);
 }
 
 @vertex
@@ -138,38 +113,25 @@ fn vs_main(input: VertexInput) -> VertexOutput {
     return out;
   }
   let age = p.position.w;
-  let maxAge = p.velocity.w;
+  let life = e.axisZ.w;
   let percents = e.percents.xyz;
-  let lifeT = select(age / maxAge, age, maxAge == -1.0);
-  let sizeT = select(lifeT, 1.0, maxAge == -1.0);
-  let size = over_life(sizeT, e.sizes.xyz, percents);
-  let sizeY = select(size, over_life(sizeT, e.sizesY.xyz, percents), e.sizes.w > 0.5);
-  var alpha = clamp(over_life(lifeT, e.opacity.xyz, percents), 0.0, 1.0) * e.colorStart.w;
+  let t = life_fraction(age, life);
+  var alpha = clamp(over_life(t, life, e.opacity.xyz, percents), 0.0, 1.0) * e.colorStart.w;
   let rgb = clamp(vec3<f32>(
-    over_life(lifeT, vec3<f32>(e.colorStart.x, e.colorMid.x, e.colorEnd.x), percents),
-    over_life(lifeT, vec3<f32>(e.colorStart.y, e.colorMid.y, e.colorEnd.y), percents),
-    over_life(lifeT, vec3<f32>(e.colorStart.z, e.colorMid.z, e.colorEnd.z), percents)), vec3<f32>(0.0), vec3<f32>(1.0));
+    over_life(t, life, vec3<f32>(e.colorStart.x, e.colorMid.x, e.colorEnd.x), percents),
+    over_life(t, life, vec3<f32>(e.colorStart.y, e.colorMid.y, e.colorEnd.y), percents),
+    over_life(t, life, vec3<f32>(e.colorStart.z, e.colorMid.z, e.colorEnd.z), percents)), vec3<f32>(0.0), vec3<f32>(1.0));
 
   // Texture sheet frame.
   let framesX = max(e.grid.x, 1.0);
   let framesY = max(e.grid.y, 1.0);
-  let startF = e.grid.z;
-  let endF = e.grid.w;
-  let span = max(endF - startF, 0.0) + 1.0;
-  let fps = e.sizesY.w;
-  let elapsed = select(0.0, floor(age * fps), fps > 0.0);
-  var frameNumber: f32;
-  if (e.axisX.w > 0.5) {
-    frameNumber = ((p.tail.w - startF) + elapsed) % span + startF;
-  } else if (e.percents.w >= 1.0) {
-    frameNumber = elapsed % span + startF;
-  } else {
-    frameNumber = min(startF + elapsed, endF);
-  }
+  var frameNumber = p.tail.w;
 #ifdef FRAME_BLEND
   // How far the particle is through its current frame.
-  let through = select(0.0, fract(age * fps), fps > 0.0);
+  let through = select(0.0, (age - p.spin.y) * e.sizesY.w, e.sizesY.w > 0.0);
 #ifdef FRAME_PASS
+  let startF = e.grid.z;
+  let endF = e.grid.w;
   var offset = 1.0;
   var weight = through * 0.5;
   if (FRAME_PASS == 2) { offset = -1.0; weight = 1.0 - through * 0.5; }
@@ -189,70 +151,75 @@ fn vs_main(input: VertexInput) -> VertexOutput {
   let row = floor((frameNumber - column) / framesX);
 
   let mode = i32(e.axisY.w + 0.5);
-  let corner = input.position.xy;
-  var cornerUv = input.uv;
+  let corner = input.position.xy * 2.0;
+  let upper = corner.y > 0.0;
+  let right = vec3<f32>(frame.view[0][0], frame.view[1][0], frame.view[2][0]);
+  let up = vec3<f32>(frame.view[0][1], frame.view[1][1], frame.view[2][1]);
   let center = p.position.xyz;
-  let spin = -e.opacity.w * age;
-  var world = center;
-  var clip: vec4<f32>;
-  // Camera-facing quads are placed in view space: their distance comes from there.
-  var viewDistance = -1.0;
-  if (p.inherit.w > 2.5 && mode != 6) {
-    // Resting (splat): the quad lies on the surface it stopped on, normal in velocity.xyz.
-    let n = normalize(p.velocity.xyz + vec3<f32>(1e-6));
-    let helper = select(vec3<f32>(1.0, 0.0, 0.0), vec3<f32>(0.0, 0.0, 1.0), abs(n.z) < 0.999);
-    let t = normalize(cross(helper, n));
-    let b = cross(n, t);
-    world = center + t * (corner.x * size) + b * (corner.y * sizeY);
-    clip = frame.viewProjection * vec4<f32>(world, 1.0);
-  } else if (mode == 6) {
-    let head = center;
-    let tail = p.tail.xyz;
-    let motion = head - tail;
-    let motionLen = length(motion);
-    let viewUp = vec3<f32>(frame.view[0][1], frame.view[1][1], frame.view[2][1]);
-    let viewRight = vec3<f32>(frame.view[0][0], frame.view[1][0], frame.view[2][0]);
-    let along = select(viewUp, motion / max(motionLen, 1e-5), motionLen > 1e-5);
-    let toCam = normalize(frame.cameraPosition.xyz - head);
-    var side = cross(along, toCam);
-    if (length(side) < 1e-5) { side = cross(along, viewRight); }
-    side = side / max(length(side), 1e-5);
-    let pad = select(size, sizeY, sizeY > 0.0) * 0.25;
-    world = mix(tail, head, corner.y + 0.5) + side * (corner.x * size * 2.0) + along * (corner.y * pad * 2.0);
-    clip = frame.viewProjection * vec4<f32>(world, 1.0);
-  } else if (mode == 2) {
-    let l = rotate2(vec2<f32>(corner.x * size, corner.y * sizeY), spin);
-    world = center + vec3<f32>(l, 0.0);
-    clip = frame.viewProjection * vec4<f32>(world, 1.0);
-  } else if (mode == 3) {
-    let l = rotate2(vec2<f32>(corner.x * size, corner.y * sizeY), spin);
-    world = center + vec3<f32>(l.x, 0.0, -l.y);
-    clip = frame.viewProjection * vec4<f32>(world, 1.0);
-  } else if (mode == 4) {
-    let l = rotate2(vec2<f32>(corner.x * size, corner.y * sizeY), spin);
-    world = center + e.axisX.xyz * l.x + e.axisY.xyz * l.y;
-    clip = frame.viewProjection * vec4<f32>(world, 1.0);
-  } else if (mode == 5) {
-    world = center + e.axisX.xyz * (corner.x * size) + e.axisZ.xyz * (corner.y * sizeY);
-    clip = frame.viewProjection * vec4<f32>(world, 1.0);
+  var world: vec3<f32>;
+  if (mode == MODE_LINKED) {
+    // From this particle to the next; the near edge is the far edge of the
+    // link before it, so the strip has no gaps.
+    let joined = !upper && input.instance > 0u;
+    let from_ = input.instance - select(0u, 1u, joined);
+    let a = buffer.particles[from_];
+    let b = buffer.particles[from_ + 1u];
+    let d = strip_direction(b.position.xyz - a.position.xyz, right, up);
+    let x = strip_extent(e, life_fraction(a.position.w, life));
+    let along = right * d.x + up * d.y;
+    let side = right * d.y - up * d.x;
+    let far = upper || joined;
+    world = select(a.position.xyz - along * x.y, b.position.xyz + along * x.y, far) + side * (corner.x * x.x);
+  } else if (mode == MODE_STREAK) {
+    let d = strip_direction(center - p.tail.xyz, right, up);
+    let x = strip_extent(e, t);
+    let along = right * d.x + up * d.y;
+    let side = right * d.y - up * d.x;
+    world = select(p.tail.xyz, center, upper) + along * (corner.y * x.y) + side * (corner.x * x.x);
+    // Long streaks fade towards the tail.
+    if (!upper) { alpha = alpha * min(1.0, x.x / max(d.z, 1e-5)); }
   } else {
-    var view = frame.view * vec4<f32>(center, 1.0);
-    if (mode == 1) {
-      view = vec4<f32>(view.xy + vec2<f32>(corner.x * size, corner.y * size), view.zw);
-      cornerUv = vec2<f32>(cornerUv.x, 1.0 - cornerUv.y);
-    } else {
-      view = vec4<f32>(view.xy + rotate2(vec2<f32>(corner.x * size, corner.y * sizeY), spin), view.zw);
+    let resting = p.inherit.w > 2.5;
+    let splat = e.axisX.w > 0.5;
+    var x = extent_at(e, t);
+    x.size = x.size * 0.5;
+    x.sizeY = x.sizeY * 0.5;
+    if (splat) {
+      x.size = select(e.sizes.x, e.sizes.z, resting);
+      let y = select(e.sizesY.x, e.sizesY.z, resting);
+      x.sizeY = select(y, x.size, y == 0.0);
     }
-    clip = frame.projection * view;
-    viewDistance = length(view.xyz);
+    var baseX = right;
+    var baseY = up;
+    if (mode == 2) { baseX = vec3<f32>(1.0, 0.0, 0.0); baseY = vec3<f32>(0.0, 1.0, 0.0); }
+    if (mode == 4) { baseX = e.axisX.xyz; baseY = e.axisY.xyz; }
+    let facing = cross(baseX, baseY);
+    let ownZ = quat_rotate(p.rotation, vec3<f32>(0.0, 0.0, 1.0));
+    if (resting) {
+      baseX = quat_rotate(p.rotation, vec3<f32>(1.0, 0.0, 0.0));
+      baseY = cross(ownZ, baseX);
+    }
+    var width = baseX * cos(p.spin.x) + baseY * sin(p.spin.x);
+    var height = cross(select(facing, ownZ, splat), width);
+    if (mode == MODE_ALIGNED) { height = vec3<f32>(0.0, 0.0, select(1.0, -1.0, up.z < 0.0)); }
+    if (mode == MODE_PARTICLE_DIR) {
+      width = quat_rotate(p.rotation, vec3<f32>(1.0, 0.0, 0.0));
+      height = ownZ;
+    }
+    world = center + width * (corner.x * x.size) + height * (corner.y * x.sizeY);
   }
-  out.position = clip;
-  out.distance = select(distance(world, frame.cameraPosition.xyz), viewDistance, viewDistance >= 0.0);
-  out.uv = vec2<f32>(cornerUv.x / framesX + column / framesX, 1.0 - (cornerUv.y / framesY + row / framesY));
+  out.position = frame.viewProjection * vec4<f32>(world, 1.0);
+  out.distance = distance(world, frame.cameraPosition.xyz);
+  out.uv = vec2<f32>((column + input.uv.x) / framesX, 1.0 - (row + 1.0 - input.uv.y) / framesY);
   out.color = vec4<f32>(to_byte(rgb.r), to_byte(rgb.g), to_byte(rgb.b), to_byte(alpha));
   out.alphaTest = e.colorEnd.w;
   out.softness = e.tint.w;
   return out;
+}
+
+// A colour channel as an 8-bit vertex colour holds it.
+fn to_byte(v: f32) -> f32 {
+  return round(clamp(v, 0.0, 1.0) * 255.0) / 255.0;
 }
 
 @fragment

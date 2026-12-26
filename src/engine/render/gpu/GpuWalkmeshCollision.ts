@@ -1,5 +1,6 @@
 import { Vector3, type Matrix4 } from "@math";
 import { BufferUsage, ShaderStage } from "@gpu";
+import type { SegmentTrace } from "@engine/odyssey/emitter/emitterMotion";
 
 /** Floats per BVH node: min.xyz, child-or-first; max.xyz, count (-1 = internal). */
 export const COLLISION_NODE_FLOATS = 8;
@@ -126,6 +127,52 @@ export function buildCollisionBvh(corners: Float32Array): CollisionBvh {
   return { nodes: new Float32Array(nodes), triangles, nodeCount: nodes.length / COLLISION_NODE_FLOATS, triangleCount: count };
 }
 
+const HIT_EPSILON = 1e-4;
+const EDGE_SLACK = 1e-4;
+
+/** The first face of `bvh` on the segment from + t x delta, by the rules of the simulation shader's trace. */
+export function traceCollisionBvh(bvh: CollisionBvh, from: Vector3, delta: Vector3, normal: Vector3): number | null {
+  const { nodes, triangles } = bvh;
+  const stack = [0];
+  let best = 1;
+  let hit = false;
+  const inverse = (v: number) => 1 / (Math.abs(v) < 1e-12 ? 1e-12 : v);
+  const ix = inverse(delta.x), iy = inverse(delta.y), iz = inverse(delta.z);
+  while (stack.length) {
+    const n = stack.pop()! * COLLISION_NODE_FLOATS;
+    const x0 = (nodes[n] - from.x) * ix, x1 = (nodes[n + 4] - from.x) * ix;
+    const y0 = (nodes[n + 1] - from.y) * iy, y1 = (nodes[n + 5] - from.y) * iy;
+    const z0 = (nodes[n + 2] - from.z) * iz, z1 = (nodes[n + 6] - from.z) * iz;
+    const near = Math.max(Math.min(x0, x1), Math.min(y0, y1), Math.min(z0, z1), 0);
+    const far = Math.min(Math.max(x0, x1), Math.max(y0, y1), Math.max(z0, z1), best);
+    if (near > far) continue;
+    const first = nodes[n + 3], count = nodes[n + 7];
+    if (count < 0) { stack.push(first + 1, first); continue; }
+    for (let k = 0; k < count; k++) {
+      const o = (first + k) * COLLISION_TRIANGLE_FLOATS;
+      const e1x = triangles[o + 4], e1y = triangles[o + 5], e1z = triangles[o + 6];
+      const e2x = triangles[o + 8], e2y = triangles[o + 9], e2z = triangles[o + 10];
+      const px = delta.y * e2z - delta.z * e2y, py = delta.z * e2x - delta.x * e2z, pz = delta.x * e2y - delta.y * e2x;
+      const det = e1x * px + e1y * py + e1z * pz;
+      if (Math.abs(det) < 1e-12) continue;
+      const sx = from.x - triangles[o], sy = from.y - triangles[o + 1], sz = from.z - triangles[o + 2];
+      const u = (sx * px + sy * py + sz * pz) / det;
+      if (u < -EDGE_SLACK || u > 1 + EDGE_SLACK) continue;
+      const qx = sy * e1z - sz * e1y, qy = sz * e1x - sx * e1z, qz = sx * e1y - sy * e1x;
+      const v = (delta.x * qx + delta.y * qy + delta.z * qz) / det;
+      if (v < -EDGE_SLACK || u + v > 1 + EDGE_SLACK) continue;
+      const t = (e2x * qx + e2y * qy + e2z * qz) / det;
+      if (t <= HIT_EPSILON || t >= best) continue;
+      best = t;
+      hit = true;
+      normal.set(triangles[o + 12], triangles[o + 13], triangles[o + 14]);
+    }
+  }
+  if (!hit) return null;
+  if (normal.dot(delta) > 0) normal.multiplyScalar(-1);
+  return best;
+}
+
 /**
  * The area's room walkmeshes (floors and walls) as a GPU BVH that the
  * particle simulation traces bouncing particles against. Bound as group 1
@@ -137,6 +184,9 @@ export class GpuWalkmeshCollision {
   /** True once an area's triangles are on the GPU. */
   loaded = false;
   triangleCount = 0;
+  private bvh: CollisionBvh;
+  /** Traces a particle's step on the CPU, for emitters that move there. */
+  readonly trace: SegmentTrace = (from, delta, normal) => traceCollisionBvh(this.bvh, from, delta, normal);
   private nodes: GPUBuffer;
   private triangles: GPUBuffer;
 
@@ -148,14 +198,15 @@ export class GpuWalkmeshCollision {
         { binding: 1, visibility: ShaderStage.COMPUTE, buffer: { type: 'read-only-storage' } },
       ],
     });
-    const empty = buildCollisionBvh(new Float32Array(0));
-    [this.nodes, this.triangles, this.group] = this.upload(empty);
+    this.bvh = buildCollisionBvh(new Float32Array(0));
+    [this.nodes, this.triangles, this.group] = this.upload(this.bvh);
   }
 
   /** Replace the collision world with these walkmeshes (area load). */
   setWalkmeshes(walkmeshes: Iterable<CollisionWalkmesh>): void {
     const bvh = buildCollisionBvh(collectWalkmeshTriangles(walkmeshes));
     this.release();
+    this.bvh = bvh;
     [this.nodes, this.triangles, this.group] = this.upload(bvh);
     this.triangleCount = bvh.triangleCount;
     this.loaded = bvh.triangleCount > 0;
