@@ -1535,6 +1535,11 @@ export class Creature extends GameObject {
       
     this.actionQueue.process( delta );
     this.action = this.actionQueue[0];
+    // With no orders and no round left, there is no target either.
+    if(!this.action && !this.combatRound?.roundStarted && !this.combatRound?.scheduledActionList?.length){
+      this.combatData?.forgetAttackTargets?.();
+      this.combatData?.forgetSpellTargets?.();
+    }
     if(!(this.action)){
       const currentPlayer = runtime.getCurrentPlayer?.();
       if(
@@ -2527,6 +2532,17 @@ export class Creature extends GameObject {
 
   positionChanged: boolean = false;
 
+  /** The line walked since the last position update. Being put somewhere else breaks it. */
+  walkedLine?: { from: Vector3; to: Vector3 };
+
+  addWalkedStep(from: Vector3, to: Vector3){
+    const walked = this.walkedLine;
+    this.walkedLine = {
+      from: walked?.to.equals(from) ? walked.from : from.clone(),
+      to: to.clone(),
+    };
+  }
+
   /**
    * Called when the creature's position changes
    */
@@ -2534,7 +2550,9 @@ export class Creature extends GameObject {
     this.positionChanged = false;
     // Keep cull / trigger AABB current when position changes outside setPosition.
     this.computeBoundingBox?.();
-    AreaSubAreaPositionFanout.update(this);
+    const walked = this.walkedLine;
+    this.walkedLine = undefined;
+    AreaSubAreaPositionFanout.update(this, walked?.to.equals(this.position) ? walked.from : undefined);
     // ProcessPoint on leader walk — feed party follow ring
     if(GameState.PartyManager.party[0] === this){
       GameState.PartyManager.processLeaderFollowPoint(this);
