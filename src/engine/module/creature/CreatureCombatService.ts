@@ -865,13 +865,29 @@ export class CreatureCombatService {
     return !!(this.host.combatData.combatState && this.host.combatStateReason === ExcitedDurationRow.Damage);
   }
 
-  weaponPowered(on: boolean = false): void {
+  /** Weapons a script has turned on or off stay that way until it lets go of them. */
+  private weaponPowerHeld = false;
+
+  /**
+   * SetLightsaberPowered: a script turns the weapons on or off, or lets the
+   * game decide again. In TSL nothing holds them there (hold = false): the next
+   * thing that switches them, such as a fight, does.
+   */
+  overrideWeaponPower(override: boolean, powered: boolean, transition: boolean, hold: boolean): void {
+    this.weaponPowerHeld = false;
+    if(!override){ return; }
+    this.weaponPowered(powered, transition);
+    this.weaponPowerHeld = hold;
+  }
+
+  weaponPowered(on: boolean = false, transition: boolean = true): void {
+    if(this.weaponPowerHeld){ return; }
     const weaponType = this.host.getCombatAnimationWeaponType();
     const isSimple = this.host.isSimpleCreature();
     if(isSimple || !weaponType){ return; }
 
-    this.host.equipment.LEFTHAND?.setPowered(on);
-    this.host.equipment.RIGHTHAND?.setPowered(on);
+    this.host.equipment.LEFTHAND?.setPowered(on, transition);
+    this.host.equipment.RIGHTHAND?.setPowered(on, transition);
   }
 
   isStealthCapable(): boolean {

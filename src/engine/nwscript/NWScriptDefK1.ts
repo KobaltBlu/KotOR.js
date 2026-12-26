@@ -6400,7 +6400,7 @@ NWScriptDefK1.Actions = {
     defaults: [null, null, 1, 0],
     action: function(this: NWScriptInstance, args: [GameObject, number, number, number]){
       if(isCreature(args[0])){
-        (args[0] as Creature).weaponPowered(true);
+        (args[0] as Creature).overrideWeaponPower(!!args[1], !!args[2], !!args[3], GameState.GameKey === GameEngineType.KOTOR);
       }
     }
   },
