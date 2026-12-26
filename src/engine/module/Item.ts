@@ -1452,6 +1452,7 @@ export class Item extends GameObject {
    * non-CastSpell props keep direct action enqueue.
    */
   useItemOnObject(oCaster: Creature, oTarget: GameObject, options: { isUserAction?: boolean } = {}){
+    if(oCaster?.getCommadable?.() === false) return;
     for(let i = 0, len = this.properties.length; i < len; i++){
       let property = this.properties[i];
       if(!property.isUseable()){ continue; }

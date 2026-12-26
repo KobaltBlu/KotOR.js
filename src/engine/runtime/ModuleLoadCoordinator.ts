@@ -91,7 +91,7 @@ export class ModuleLoadCoordinator {
   static clearPartyActions(){
     const party = GameState.PartyManager?.party || [];
     for(const member of party){
-      try{ member?.clearAllActions?.(true); }catch(e){ console.error(e); }
+      try{ member?.clearAllActions?.(member.getCommadable?.() !== false); }catch(e){ console.error(e); }
     }
   }
 

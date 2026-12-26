@@ -1,3 +1,5 @@
+import { getActiveSetStateType, isMobileSetState } from "@engine/effects/setStateEffect";
+import { HEARTBEAT_MIN_MS, resetHeartbeatTimer } from "@engine/module/creature/creatureHeartbeat";
 import { CreatureStealthVisuals } from "@engine/module/creature/CreatureStealthVisuals";
 import { CreatureConcealment } from "@engine/module/creature/CreatureConcealment";
 import { GFFObject } from "@core/resource/GFFObject";
@@ -328,6 +330,11 @@ export class Creature extends GameObject {
   head: GpuOdysseyModel;
   aiStyle: number;
   isCommandable: boolean;
+
+  /** Wait between the last heartbeat and the next. */
+  heartbeatIntervalMs: number = HEARTBEAT_MIN_MS;
+  /** The heartbeat runs on the next update, whatever the wait. */
+  heartbeatDue: boolean = false;
   bodyBag: number;
   /** Object id of the body-bag placeable spawned from this corpse (client link). */
   bodyBagObjectId: number = 0;
@@ -1071,7 +1078,8 @@ export class Creature extends GameObject {
       return;
     }
 
-    if(this.isDebilitated()) return;
+    // Fear and confusion don't stop a creature from walking.
+    if(this.isDebilitated() && !isMobileSetState(getActiveSetStateType(this))) return;
 
     const action = this.actionQueue?.[0];
     if(!action) return;
@@ -2536,6 +2544,16 @@ export class Creature extends GameObject {
   //---------------//
   // SCRIPT EVENTS
   //---------------//
+
+  /**
+   * A creature that spawns has its first heartbeat right away; one that comes
+   * back from a save waits its turn.
+   */
+  override onSpawn(runScript = true){
+    resetHeartbeatTimer(this);
+    this.heartbeatDue = runScript;
+    super.onSpawn(runScript);
+  }
 
   override triggerHeartbeat(){
     if(!this.canProcessHeartbeat()){ return; }

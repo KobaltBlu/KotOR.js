@@ -59,7 +59,7 @@ describe('K2 SetState subtypes 0x0E / 0x10–0x13', () => {
     expect(src).toMatch(/KNOCKDOWN/);
     expect(src).toMatch(/ambientForSetState/);
     expect(src).toMatch(/VFX_STUN/);
-    expect(src).toMatch(/DROID_SCRAMBLE[\s\S]*?DROID_SCRAMBLE|firesOnUserDefined/);
+    expect(src).toMatch(/DROID_SCRAMBLE[\s\S]*?DROID_SCRAMBLE|runsEndRoundScript/);
   });
 
   it('immunities cover knockdown / droid confused / mind trick', () => {

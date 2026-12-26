@@ -4,6 +4,7 @@ import { GameEffectSetStateType } from "@core/enums/effects/GameEffectSetStateTy
 import type { Creature } from "@engine/module/creature/Creature";
 import {
   applySetAIStateChild,
+  getActiveSetStateType,
   isSetStateImmune,
   rebalanceSetState,
   SET_STATE_OUTER_AI_STATE_MASK,
@@ -61,7 +62,10 @@ export class EffectSetState extends GameEffect {
       this.aiStateChild = undefined;
     }
     if(isCreature(this.object)){
-      rebalanceSetState(this.object as Creature);
+      const creature = this.object as Creature;
+      creature.setCommadable?.(1);
+      rebalanceSetState(creature);
+      if(getActiveSetStateType(creature) > 0) creature.setCommadable?.(0);
     }
   }
 }
