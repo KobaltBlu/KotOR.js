@@ -1,3 +1,4 @@
+import { sendFeedbackToBoth } from "@engine/combat/combatLog";
 import { GameEffect } from "@engine/effects/GameEffect";
 import { GameEffectType } from "@core/enums/effects/GameEffectType";
 import { GameEffectSetStateType } from "@core/enums/effects/GameEffectSetStateType";
@@ -36,6 +37,7 @@ export class EffectKnockdown extends GameEffect {
       return;
     }
     if(hasImmunityType(creature, IMMUNITY_KNOCKDOWN)){
+      sendFeedbackToBoth(creature, this.getCreator() as Creature | undefined, 0x81, [creature]);
       return;
     }
     // skip if already in knockdown SetState 0x0E

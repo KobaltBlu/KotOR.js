@@ -5623,12 +5623,7 @@ NWScriptDefK1.Actions = {
     type: NWScriptDataType.VOID,
     args: [NWScriptDataType.OBJECT, NWScriptDataType.STRING],
     action: function(this: NWScriptInstance, args: [GameObject, string]){
-      GameState.FeedbackMessageManager.AddMessage(
-        args[1],
-        FeebackMessageColor.INFO,
-        0,
-        { bypassStatusSummary: true },
-      );
+      GameState.FeedbackMessageManager.AddMessage(args[1], FeebackMessageColor.INFO);
     }
   },
   375:{

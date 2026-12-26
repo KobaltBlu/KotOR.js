@@ -1,3 +1,5 @@
+import { getForceBodyCostSplit } from "@engine/effects/EffectForceBody";
+import { logPowerUsed } from "@engine/combat/combatLog";
 import { END_ROUND_SCRIPT_INTERVAL_MS } from "@engine/combat/combatEngagement";
 import { Vector3 } from "@math";
 import { canUseForcePowersByAIState } from "@engine/module/creature/aiState";
@@ -265,6 +267,10 @@ export class ActionCastSpell extends Action {
         return false;
       }
       this.forceSpent = true;
+    }
+    if(!fake && !this.isCheat){
+      const split = getForceBodyCostSplit(this.owner.statsService.getForceBodyLevel(), this.owner.getAdjustedForcePointCost(castSpell));
+      logPowerUsed(this.owner, castSpell, { baseCost: castSpell.forcepoints | 0, cost: split.fp, vitality: split.hp });
     }
     const spellCastInstance = new SpellCastInstance(this.owner, castTarget as GameObject, castSpell);
     if(!castTarget){

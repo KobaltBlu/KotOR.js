@@ -1,3 +1,4 @@
+import { DefensePart, logSavingThrow, type LogPart } from "@engine/combat/combatLog";
 import { GameEffectType } from '@core/enums/effects/GameEffectType';
 import { isFlatFootedByAIState } from "@engine/module/creature/aiState";
 import { WeaponType } from '@core/enums/combat/WeaponType';
@@ -457,30 +458,35 @@ export class CreatureStatsService {
     return this.host.getArmorClassVersus(undefined, false);
   }
 
-  getArmorClassVersus(attacker?: Creature, touch = false): number {
+  /** @param parts - filled with what the total is made of, for the log */
+  getArmorClassVersus(attacker?: Creature, touch = false, parts?: LogPart[]): number {
     let ac = 10;
+    let classBonus = 0;
+    let armorBonus = 0;
+    let natural = 0;
+    let featBonus = 0;
 
     for(let i = 0; i < this.host.classes.length; i++){
-      ac += this.host.classes[i].getACBonus() || 0;
+      classBonus += this.host.classes[i].getACBonus() || 0;
     }
 
     // creaturesize.2da acattachmod by appearance.sizecategory
     const sizeCat = this.host.getAppearance()?.sizecategory ?? 3;
     const sizeRow = this.runtime.getSWRuleSet?.()?.creatureSizes?.[sizeCat];
     if(sizeRow && typeof sizeRow.acattachmod === 'number' && sizeRow.acattachmod !== -1){
-      ac += sizeRow.acattachmod;
+      natural += sizeRow.acattachmod;
     }
 
     if(!touch){
-      ac += this.host.naturalAC || 0;
+      natural += this.host.naturalAC || 0;
 
       const armor = this.host.equipment.ARMOR;
-      ac += armor?.getACBonus() || 0;
+      armorBonus += armor?.getACBonus() || 0;
 
       // Shield / off-hand AC item (non-weapon with AC)
       const leftHand = this.host.equipment.LEFTHAND;
       if(leftHand && leftHand.getWeaponType() == WeaponType.INVALID){
-        ac += leftHand.getACBonus() || 0;
+        armorBonus += leftHand.getACBonus() || 0;
       }
     }
 
@@ -508,7 +514,6 @@ export class CreatureStatsService {
     if(loseDex){
       dexBonus = Math.min(dexBonus, 0);
     }
-    ac += dexBonus;
 
     // Effect AC bonuses. int0=modifyType, int1=value
     // Touch: skip armor/shield enchantment (types 2–3); dodge/natural/deflection apply.
@@ -540,7 +545,9 @@ export class CreatureStatsService {
       }
     }
     // applies effect dodge even when DEX is denied; natural effects apply on touch.
-    ac += dodgeBonus + naturalBonus + armorEffect + shieldEffect + deflectEffect;
+    natural += naturalBonus;
+    armorBonus += armorEffect + shieldEffect;
+    const effectBonus = dodgeBonus + deflectEffect;
 
     // Dueling AC feat mod (GetTotalACFeatMod) — one-handed with free off-hand
     const rightHand = this.host.equipment.RIGHTHAND;
@@ -551,15 +558,22 @@ export class CreatureStatsService {
         rightHand.getWeaponWield() == WeaponWield.BLASTER_PISTOL ||
         rightHand.getWeaponWield() == WeaponWield.STUN_BATON)
     ){
-      if(this.host.getHasFeat(CombatFeatType.MASTER_DUELING)) ac += 3;
-      else if(this.host.getHasFeat(CombatFeatType.ADVANCED_DUELING)) ac += 2;
-      else if(this.host.getHasFeat(CombatFeatType.DUELING)) ac += 1;
+      if(this.host.getHasFeat(CombatFeatType.MASTER_DUELING)) featBonus = 3;
+      else if(this.host.getHasFeat(CombatFeatType.ADVANCED_DUELING)) featBonus = 2;
+      else if(this.host.getHasFeat(CombatFeatType.DUELING)) featBonus = 1;
     }
 
-    if(this.host.isDebilitated()){
-      ac -= 4;
-    }
-
+    const debilitated = this.host.isDebilitated() ? -4 : 0;
+    parts?.push(
+      [DefensePart.ARMOR, armorBonus],
+      [DefensePart.DEXTERITY, dexBonus],
+      [DefensePart.CLASS, classBonus],
+      [DefensePart.NATURAL, natural],
+      [DefensePart.EFFECTS, effectBonus],
+      [DefensePart.FEAT, featBonus],
+      [DefensePart.DEBILITATED, debilitated],
+    );
+    ac += armorBonus + dexBonus + classBonus + natural + effectBonus + featBonus + debilitated;
     return ac;
   }
 
@@ -786,6 +800,7 @@ export class CreatureStatsService {
     let effectBonus = getSavingThrowEffectBonus(this.host, kind, nSaveType | 0, versus);
     if(effectBonus > 20) effectBonus = 20;
     const d20 = Dice.roll(1, DiceType.d20);
+    logSavingThrow(this.host, versus, { kind, roll: d20, base, modifier: effectBonus, dc: nDC });
     if(rollSavingThrow(combineSavingThrow(base, effectBonus), nDC, d20)){
       return 1;
     }

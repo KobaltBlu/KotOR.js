@@ -330,4 +330,98 @@ describe('combat retail rules', () => {
       expect(attack.pendingOnHitEffects[0]).toMatchObject({ creator: fighter, ints: [0, 1] });
     });
   });
+
+  describe('what the log is told', () => {
+    const swing = (opts: { roll: number; weapon?: any; defense?: number; plot?: boolean; fighter?: any }) => {
+      const sword = opts.weapon ?? { ...makeWeapon({ damage: 5 }), hasKeen: () => false, properties: [] as any[] };
+      const fighter = opts.fighter ?? makeCreature({ right: sword, str: 14 });
+      const target = {
+        ...makeCreature({ position: new Vector3(1, 0, 0) }),
+        plot: !!opts.plot,
+        getTotalClassLevel: () => 6,
+        getArmorClassVersus: (_attacker: any, _touch: boolean, parts: any[]) => {
+          parts.push([1, 5]);
+          return opts.defense ?? 15;
+        },
+      };
+      const combat = new CombatRound(fighter);
+      fighter.combatRound = combat;
+      jest.spyOn(combat, 'queueOnHitEffects').mockImplementation(() => {});
+      combat.rollD20 = () => opts.roll;
+      combat.calculateWeaponAttack(fighter, sword, ModuleCreatureArmorSlot.RIGHTHAND, makeAction(target));
+      return { combat, attack: combat.attackList[0] };
+    };
+
+    it('the pieces of the attack roll add up to its modifier', () => {
+      const pistol = makeWeapon({ wield: WeaponWield.BLASTER_PISTOL, ranged: true });
+      const shooter = makeCreature({ right: pistol, dex: 16, feats: [CombatFeatType.DUELING] });
+      const target = makeCreature({ position: new Vector3(3, 0, 0) });
+      const parts: any[] = [];
+      const total = new CombatRound(shooter).getAttackModifierVersus(
+        shooter, pistol, ModuleCreatureArmorSlot.RIGHTHAND, makeAction(target), false, parts
+      );
+      expect(total).toBe(14);
+      expect(parts.filter((part) => part[part.length - 1]).map((part) => part[part.length - 1])).toEqual([1, 10, 3]);
+    });
+
+    it('keeps the roll, the defense and the damage by source', () => {
+      const { log } = swing({ roll: 14 }).attack;
+      expect(log).toMatchObject({ roll: 14, modifier: 2, natural1: false, natural20: false, defenseParts: [[1, 5]] });
+      expect(log?.damage).toMatchObject({ strength: 2, bonus: 0, critMultiplier: 0 });
+      expect(log?.damage.channels[DamageType.SLASHING]).toBe(5);
+    });
+
+    it('marks a natural 1, a natural 20 and its confirmed critical', () => {
+      expect(swing({ roll: 1, defense: 0 }).attack.log?.natural1).toBe(true);
+      const { log } = swing({ roll: 20 }).attack;
+      expect(log?.natural20).toBe(true);
+      expect(log?.threat).toEqual({ required: 20, total: 22, confirmed: true });
+      expect(log?.damage.critMultiplier).toBe(2);
+    });
+
+    it('is told once, when a swing lands or a shot leaves the muzzle', () => {
+      const landed = swing({ roll: 14 });
+      expect(landed.attack.log).toBeDefined();
+      landed.attack.applyDamageEffectToCreature = jest.fn() as any;
+      landed.combat.signalAttackResult(landed.attack);
+      expect(landed.attack.log).toBeUndefined();
+
+      const shot = swing({ roll: 14 });
+      shot.combat.launchBolt(shot.attack);
+      expect(shot.attack.log).toBeUndefined();
+    });
+
+    it('takes the protections off once, when the attack is rolled', () => {
+      const mitigate = jest.requireMock<any>('@engine/combat/damageMitigation').mitigateDamageAmount as jest.Mock;
+      mitigate.mockClear();
+      const { attack, combat } = swing({ roll: 14 });
+      expect(mitigate).toHaveBeenCalledTimes(1);
+      (attack.reactObject as any).addEffect = jest.fn();
+      attack.applyDamageEffectToCreature(combat.owner as any, attack.reactObject as any);
+      expect(mitigate).toHaveBeenCalledTimes(1);
+    });
+
+    it('a target that cannot be hurt takes nothing, of the weapon\'s kind only', () => {
+      const { attack } = swing({ roll: 14, plot: true });
+      const kinds = attack.damageList.map((entry, i) => entry.damageValue >= 0 ? [i, entry.damageValue] : undefined);
+      expect(kinds.filter(Boolean)).toEqual([[DamageType.SLASHING, 0], [DamageType.BASE, 0]]);
+      expect(attack.getTotalDamage()).toBe(0);
+    });
+
+    it('remembers that the weapon cannot hurt the target', () => {
+      expect(swing({ roll: 14 }).combat.weaponSucks).toBe(false);
+      expect(swing({ roll: 14, plot: true }).combat.weaponSucks).toBe(true);
+    });
+  });
+
+  it('counts TSL Superior Weapon Focus once', () => {
+    (GameState as any).GameKey = 'TSL';
+    // The weapon itself answers with the focus bonuses of its holder.
+    const saber = { ...makeWeapon({ baseItemId: 8 }), getAttackBonus: () => 4 };
+    const jedi = makeCreature({ right: saber, feats: [CombatFeatType.SUPER_WEAPON_FOCUS_LIGHTSABER_III] });
+    const target = makeCreature({ position: new Vector3(1, 0, 0) });
+    expect(new CombatRound(jedi).getAttackModifierVersus(
+      jedi, saber as any, ModuleCreatureArmorSlot.RIGHTHAND, makeAction(target)
+    )).toBe(4);
+  });
 });
