@@ -97,6 +97,18 @@ describe('PartyManager.getActivePlayer', () => {
     expect(PartyManager.Player).toBe(pc);
   });
 
+  test('a new leader takes over what the old one had noticed', () => {
+    const pc = makeCreature({ id: 1, isPlayer: true });
+    const carth = makeCreature({ id: 224, isPlayer: false, npcId: 2 });
+    const guard = makeCreature({ id: 9 });
+    pc.perceptionList = [{ object: carth, data: 3 }, { object: guard, data: 1 }];
+    pc.clearVisibleList = jest.fn();
+    carth.perceptionList = [{ object: pc, data: 3 }];
+    PartyManager.HandOverPerception(pc, carth);
+    expect(carth.perceptionList).toEqual([{ object: guard, data: 1 }]);
+    expect(pc.clearVisibleList).toHaveBeenCalledTimes(1);
+  });
+
   test('MakePlayerLeader rebinds orphaned Player then promotes PC over CNPC', () => {
     const carth = makeCreature({ id: 224, isPlayer: false, npcId: 2 });
     carth.position = { x: 10, y: 20, z: 0, clone() { return { ...this }; } };

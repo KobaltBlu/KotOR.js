@@ -89,6 +89,13 @@ describe('stealth detection', () => {
     expect(needed('doListenDetection', guard)).toBe(22); // 5 m away costs hearing 1
   });
 
+  it('cannot hear someone under a silence effect', () => {
+    guard.getSkillLevel = () => 80;
+    expect(guard.doListenDetection(player)).toBe(true);
+    player.effects.push({ type: GameEffectType.EffectSilence });
+    expect(guard.doListenDetection(player)).toBe(false);
+  });
+
   it('counts combat and standing still', () => {
     guard.combatData.combatState = true;
     expect(needed('doSpotDetection', guard)).toBe(31);
