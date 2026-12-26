@@ -1,8 +1,9 @@
+import { crc32, deflateSync } from "zlib";
 import { beforeAll, describe, expect, test } from "@jest/globals";
 import { Editors, loadEditors, openEditor } from "@/tests/apps/forge/editors/editorHarness";
 import {
   addLayer, buildTpcExportBuffer, compositeLayer, createUntitledDocument, DEFAULT_ENCODE_POLICY, flattenDocument,
-  replaceTpcTxi, restoreDocument, snapshotDocument, snapshotsOverLimit, type ImageDocument,
+  readPng, replaceTpcTxi, restoreDocument, snapshotDocument, snapshotsOverLimit, writePng, type ImageDocument,
 } from "@apps/forge/image";
 
 let editors: Editors;
@@ -196,5 +197,68 @@ describe("undo memory", () => {
     expect(snapshotsOverLimit(steps, bytes * 4)).toBe(0);
     expect(snapshotsOverLimit(steps, bytes * 2)).toBe(2);
     expect(snapshotsOverLimit(steps, 1)).toBe(3);
+  });
+});
+
+describe("PNG", () => {
+  const word = (n: number) => [n >>> 24, (n >>> 16) & 255, (n >>> 8) & 255, n & 255];
+  const chunk = (type: string, body: number[] | Uint8Array) => {
+    const named = Buffer.concat([Buffer.from(type), Buffer.from(body)]);
+    return Buffer.concat([Buffer.from(word(body.length)), named, Buffer.from(word(crc32(named)))]);
+  };
+  /** A PNG from its raw rows, each led by its filter byte. */
+  const png = (width: number, height: number, depth: number, color: number, rows: number[], more: Buffer[] = [], interlace = 0) => {
+    const data = deflateSync(Buffer.from(rows));
+    return new Uint8Array(Buffer.concat([
+      Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
+      chunk("IHDR", [...word(width), ...word(height), depth, color, 0, 0, interlace]),
+      ...more,
+      // In two parts, as most programs write them.
+      chunk("IDAT", data.subarray(0, 5)), chunk("IDAT", data.subarray(5)), chunk("IEND", []),
+    ]));
+  };
+  const read = (file: Uint8Array) => [...readPng(file).pixels];
+  const noise = (size: number) => Uint8Array.from({ length: size * size * 4 }, (_, i) => (i * i * 31 + i * 7) % 256);
+
+  test("a texture opened, saved and opened again keeps every byte", async () => {
+    for (const pixels of [shiny(16), noise(16)]) {
+      const tab = await openEditor(editors, "TabImageViewerState", "tex", "png", writePng(pixels, 16, 16));
+      expect([...tab.composite]).toEqual([...pixels]);
+      expect(read(await tab.getExportBuffer("tex", "png"))).toEqual([...pixels]);
+    }
+  });
+
+  test("every row filter is undone", () => {
+    const rows = [1, 10, 20, 5, 5, 2, 1, 1, 1, 1, 3, 10, 10, 10, 10, 4, 1, 1, 1, 1, 0, 7, 8, 9, 10];
+    expect(read(png(4, 5, 8, 0, rows)).filter((_, i) => i % 4 === 0)).toEqual([
+      10, 30, 35, 40, 11, 31, 36, 41, 15, 33, 44, 52, 16, 34, 45, 53, 7, 8, 9, 10,
+    ]);
+  });
+
+  test("16-bit, grey and few-colour files are read", () => {
+    expect(read(png(1, 1, 16, 6, [0, 255, 255, 128, 0, 0, 0, 0, 0]))).toEqual([255, 128, 0, 0]);
+    expect(read(png(2, 1, 8, 4, [0, 90, 0, 91, 255]))).toEqual([90, 90, 90, 0, 91, 91, 91, 255]);
+    expect(read(png(3, 1, 2, 0, [0, 0b00011100])).filter((_, i) => i % 4 === 0)).toEqual([0, 85, 255]);
+    expect(read(png(2, 1, 1, 3, [0, 0b01000000], [chunk("PLTE", [1, 2, 3, 4, 5, 6]), chunk("tRNS", [0])])))
+      .toEqual([1, 2, 3, 0, 4, 5, 6, 255]);
+    expect(read(png(2, 1, 8, 2, [0, 1, 2, 3, 4, 5, 6], [chunk("tRNS", [0, 1, 0, 2, 0, 3])])))
+      .toEqual([1, 2, 3, 0, 4, 5, 6, 255]);
+  });
+
+  test("an interlaced file is put back in order", () => {
+    // 3 by 3, each pixel its own index: passes 1, 4, 5, 6 and 7 hold any.
+    const rows = [0, 0, 0, 2, 0, 6, 8, 0, 1, 0, 7, 0, 3, 4, 5];
+    expect(read(png(3, 3, 8, 0, rows, [], 1)).filter((_, i) => i % 4 === 0)).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8]);
+  });
+
+  test("a damaged file is refused", () => {
+    const file = writePng(noise(8), 8, 8);
+    const flipped = file.slice();
+    flipped[60] ^= 1;
+    const tooFewRows = png(4, 4, 8, 0, [0, 1, 2, 3, 4]);
+    const noSuchColour = png(1, 1, 8, 3, [0, 5], [chunk("PLTE", [1, 2, 3])]);
+    for (const bad of [new Uint8Array(4), file.slice(0, 80), flipped, tooFewRows, noSuchColour]) {
+      expect(() => readPng(bad)).toThrow("It is damaged");
+    }
   });
 });

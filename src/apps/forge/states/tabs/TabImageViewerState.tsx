@@ -29,9 +29,11 @@ import {
   invertLayer,
   invertSelection,
   isLayerEditable,
+  isPng,
   mergeDown,
   moveLayer,
   readForgePsd,
+  readPng,
   replaceTpcTxi,
   resizeDocument,
   restoreDocument,
@@ -47,6 +49,7 @@ import {
   tpcDecodedToDisplayRgba,
   translateLayerPixels,
   writeForgePsd,
+  writePng,
   type ImageDocument,
   type ImageEastPane,
   type ImageRect,
@@ -126,13 +129,13 @@ export class TabImageViewerState extends TabState {
     return !!image && (image.kind === "png" || image.kind === "jpg" || image.kind === "jpeg");
   }
 
-  private static decodeImage(buffer: Uint8Array, kind: "png" | "jpg" | "jpeg"): Promise<ForgeRasterImage> {
+  /** The browser goes by what a file holds, not its name. */
+  private static decodeInBrowser(buffer: Uint8Array): Promise<ForgeRasterImage> {
     return new Promise<ForgeRasterImage>((resolve, reject) => {
       try {
-        const mimeType = kind === "png" ? "image/png" : "image/jpeg";
         const blobPart = new ArrayBuffer(buffer.byteLength);
         new Uint8Array(blobPart).set(buffer);
-        const blob = new Blob([blobPart], { type: mimeType });
+        const blob = new Blob([blobPart], { type: "image/jpeg" });
         const objectURL = URL.createObjectURL(blob);
         const img = new Image();
         img.onload = () => {
@@ -145,14 +148,14 @@ export class TabImageViewerState extends TabState {
             const ctx = canvas.getContext("2d");
             if (!ctx) {
               URL.revokeObjectURL(objectURL);
-              reject(new Error(`Failed to get 2d canvas context for ${kind.toUpperCase()} decode`));
+              reject(new Error("Failed to get 2d canvas context for image decode"));
               return;
             }
             ctx.drawImage(img, 0, 0, width, height);
             const rgba = ctx.getImageData(0, 0, width, height).data;
             URL.revokeObjectURL(objectURL);
             resolve({
-              kind,
+              kind: "jpg",
               header: { width, height, bitsPerPixel: 32 },
               pixelData: new Uint8Array(rgba),
             });
@@ -163,7 +166,7 @@ export class TabImageViewerState extends TabState {
         };
         img.onerror = () => {
           URL.revokeObjectURL(objectURL);
-          reject(new Error(`Failed to decode ${kind.toUpperCase()} image`));
+          reject(new Error("It is damaged, or not an image this editor can read."));
         };
         img.src = objectURL;
       } catch (e) {
@@ -342,8 +345,11 @@ export class TabImageViewerState extends TabState {
               tpc.txi?.info || "",
               encodePolicyFromTpc(tpc),
             ), new Uint8Array(response.buffer));
+          } else if (ext === "png" && isPng(response.buffer)) {
+            const png = readPng(response.buffer);
+            this.applyLoadedDocument(createDocumentFromRgba(png.pixels, png.width, png.height, ""));
           } else if (ext === "png" || ext === "jpg" || ext === "jpeg") {
-            const raster = await TabImageViewerState.decodeImage(response.buffer, ext === "jpeg" ? "jpeg" : ext);
+            const raster = await TabImageViewerState.decodeInBrowser(response.buffer);
             this.applyLoadedDocument(createDocumentFromRgba(
               raster.pixelData,
               raster.header.width,
@@ -698,7 +704,11 @@ export class TabImageViewerState extends TabState {
       return tga.toExportBuffer();
     }
 
-    if (normalizedExt == "png" || normalizedExt == "jpg" || normalizedExt == "jpeg") {
+    if (normalizedExt == "png") {
+      return writePng(pixelData, width, height);
+    }
+
+    if (normalizedExt == "jpg" || normalizedExt == "jpeg") {
       const canvas = document.createElement("canvas");
       canvas.width = width;
       canvas.height = height;
@@ -709,9 +719,8 @@ export class TabImageViewerState extends TabState {
       const imageData = ctx.createImageData(width, height);
       imageData.data.set(pixelData);
       ctx.putImageData(imageData, 0, 0);
-      const outputMime = normalizedExt == "png" ? "image/png" : "image/jpeg";
       const blob = await new Promise<Blob | null>((resolve) => {
-        canvas.toBlob((value) => resolve(value), outputMime, 0.92);
+        canvas.toBlob((value) => resolve(value), "image/jpeg", 0.92);
       });
       if (!blob) {
         return new Uint8Array(0);
