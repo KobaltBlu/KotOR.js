@@ -396,6 +396,8 @@ export class Creature extends GameObject {
   bodyFuel: boolean = false;
   /** Lightsaber Throw in progress */
   throwingLightsaber: boolean = false;
+  /** The lightsaber while it is in the air. */
+  thrownLightsaber: { dispose: () => void } | undefined;
   /** saber throw projectile rate */
   lightsaberThrowRate: number = 37;
   /**
