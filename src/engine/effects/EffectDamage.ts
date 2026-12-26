@@ -2,13 +2,23 @@ import { GameEffect } from "@engine/effects/GameEffect";
 import { GameEffectType } from "@core/enums/effects/GameEffectType";
 import { GameObjectType } from "@core/enums/module/GameObjectType";
 import {
+  applyDamageImmunity,
+  applyDamageReduction,
+  applyDamageResistance,
   damageFlagsFromChannels,
-  mitigateDamageAmount,
+  reportAbsorptionTo,
   sumDamageChannels,
 } from "@engine/combat/damageMitigation";
+import { logDamage } from "@engine/combat/combatLog";
+import { damageTypeFlagToChannel } from "@engine/combat/damageBonus";
 import { applyPartyDifficultyDamage } from "@engine/combat/difficultySettings";
 import { GameState } from "@engine/runtime/GameState";
 import { BitWise } from "@core/utility/BitWise";
+import { DamageType } from "@core/enums/combat/DamageType";
+import { isCreature } from "@engine/module/guards/isCreature";
+
+/** Bludgeoning, piercing, slashing and untyped weapon damage. */
+const PHYSICAL_DAMAGE_FLAGS = 0x4007;
 
 /**
  * EffectDamage class.
@@ -60,9 +70,12 @@ export class EffectDamage extends GameEffect {
       }
       this.writeChannels(channels);
       this.resolvedDamage = 0;
+      this.logToParty(channels, 0);
       this.object.combatData.lastDamager = this.creator;
       this.object.combatData.lastAttacker = this.creator;
       this.object.assignHostileActor(this.creator);
+      this.rememberAmounts(channels);
+      this.object.onDamaged?.(false);
       return;
     }
 
@@ -73,6 +86,7 @@ export class EffectDamage extends GameEffect {
       }
       this.writeChannels(channels);
       this.resolvedDamage = 0;
+      this.logToParty(channels, 0);
       this.object.combatData.lastDamager = this.creator;
       this.object.combatData.lastAttacker = this.creator;
       this.object.assignHostileActor(this.creator);
@@ -86,13 +100,18 @@ export class EffectDamage extends GameEffect {
       ? sumDamageChannels(channels)
       : (this.getInt(14) >= 0 ? this.getInt(14) : sumDamageChannels(channels));
 
-    if(!alreadyMitigated && amount > 0){
+    const scriptedHit = !alreadyMitigated && amount > 0;
+    if(scriptedHit){
       let flags = this.getInt(17);
       if(!flags || flags < 0){
         flags = damageFlagsFromChannels(channels);
       }
-      const power = Math.max(0, this.getInt(18) || 0);
-      amount = mitigateDamageAmount(this.object, amount, flags, power);
+      // Damage reduction only stops physical damage here, and the power a
+      // script asked for doesn't help it through.
+      const report = reportAbsorptionTo(this.object, this.creator);
+      amount = applyDamageImmunity(this.object, amount, flags, report);
+      amount = applyDamageResistance(this.object, amount, flags, report);
+      if(flags & PHYSICAL_DAMAGE_FLAGS) amount = applyDamageReduction(this.object, amount, 0, report);
       // Mirror : write resolved total into every positive channel for last-damage state
       for(let i = 0; i < 15; i++){
         if(channels[i] >= 0) channels[i] = amount;
@@ -101,6 +120,7 @@ export class EffectDamage extends GameEffect {
     }
 
     amount = Math.min(Math.max(amount, 0), 10000);
+    this.logToParty(channels, amount);
 
     // Test knob: scale outgoing damage from the PC / party members.
     const scale = GameState.DEBUG_PC_DAMAGE_SCALE;
@@ -120,19 +140,40 @@ export class EffectDamage extends GameEffect {
     this.object.combatData.lastDamager = this.creator;
     this.object.combatData.lastAttacker = this.creator;
     this.object.assignHostileActor(this.creator);
-    // GetLastDamageAmountByFlags / GetTotalDamageDealt state
+    this.rememberAmounts(channels);
+
+    // Script damage counts as a blow even when protections stopped all of it;
+    // a weapon hit that came to nothing doesn't.
+    if(amount > 0 || scriptedHit) this.object.onDamaged?.(amount > 0);
+  }
+
+  /** GetLastDamageAmountByFlags / GetTotalDamageDealt state */
+  private rememberAmounts(channels: number[]){
     const lastDmg = this.object.combatData.lastDamageAmounts;
-    if(lastDmg){
-      for(let i = 0; i < 15; i++){
-        lastDmg[i] = channels[i] >= 0 ? channels[i] : 0;
+    if(!lastDmg) return;
+    for(let i = 0; i < 15; i++){
+      lastDmg[i] = channels[i] >= 0 ? channels[i] : 0;
+    }
+  }
+
+  /** Damage of one kind that no resistance, immunity or damage shield answers to. */
+  setUnmitigated(channel: DamageType, amount: number){
+    this.setInt(channel, amount);
+    this.setInt(19, 1);
+    this.setInt(20, 1);
+  }
+
+  /** The log counts the part of a hit that has no kind of its own as the weapon's. */
+  private logToParty(channels: number[], total: number){
+    const typed = channels.slice(0, DamageType.BASE);
+    if(this.getInt(19) === 1){
+      const generic = channels.slice(DamageType.BASE).filter((value) => value >= 0);
+      if(generic.length){
+        const own = damageTypeFlagToChannel(Math.max(0, this.getInt(17) || 0) || 1);
+        typed[own] = Math.max(0, typed[own]) + generic.reduce((sum, value) => sum + value, 0);
       }
     }
-
-    // onApply schedules OnDamaged / door-placeable combat broadcast.
-    // Door/placeable onDamaged handlers BroadcastCombatStateToParty(attacker, INVALID).
-    if(amount > 0 && typeof this.object.onDamaged === 'function'){
-      this.object.onDamaged();
-    }
+    logDamage(this.object, this.creator, typed, total, isCreature(this.object));
   }
 
   getChannelArray(): number[] {

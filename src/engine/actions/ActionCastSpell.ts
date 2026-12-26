@@ -1,3 +1,6 @@
+import { getForceBodyCostSplit } from "@engine/effects/EffectForceBody";
+import { logPowerUsed } from "@engine/combat/combatLog";
+import { END_ROUND_SCRIPT_INTERVAL_MS } from "@engine/combat/combatEngagement";
 import { Vector3 } from "@math";
 import { canUseForcePowersByAIState } from "@engine/module/creature/aiState";
 import { Action } from "@engine/actions/Action";
@@ -265,6 +268,10 @@ export class ActionCastSpell extends Action {
       }
       this.forceSpent = true;
     }
+    if(!fake && !this.isCheat){
+      const split = getForceBodyCostSplit(this.owner.statsService.getForceBodyLevel(), this.owner.getAdjustedForcePointCost(castSpell));
+      logPowerUsed(this.owner, castSpell, { baseCost: castSpell.forcepoints | 0, cost: split.fp, vitality: split.hp });
+    }
     const spellCastInstance = new SpellCastInstance(this.owner, castTarget as GameObject, castSpell);
     if(!castTarget){
       spellCastInstance.targetLocation.copy(this.targetPosition);
@@ -287,6 +294,8 @@ export class ActionCastSpell extends Action {
     if(!isCreature(this.owner)){
       return ActionStatus.FAILED;
     }
+
+    this.owner.endRoundScriptTimer = END_ROUND_SCRIPT_INTERVAL_MS;
 
     // : dead / plot / debilitated → RemoveSpellActionFromRound + ERROR
     if(this.isCasterBlocked(this.owner)){
@@ -424,8 +433,8 @@ export class ActionCastSpell extends Action {
 
     // instant-cast bit path — 1500ms ATTACK anim, immediate SpellCastAndImpact
     if(this.isInstant){
-      const castTarget = combatRound.action?.target || this.target;
-      const castSpell = combatRound.action?.spell || this.spell;
+      const castTarget = this.target;
+      const castSpell = this.spell;
       if(!combatRound.roundStarted){
         combatRound.beginCombatRound();
       }
@@ -460,8 +469,8 @@ export class ActionCastSpell extends Action {
     }
 
     if(!combatRound.roundPaused) {
-      const castTarget = combatRound.action?.target || this.target;
-      const castSpell = combatRound.action?.spell || this.spell;
+      const castTarget = this.target;
+      const castSpell = this.spell;
       const pauseMs = this.spellPauseMs(castSpell);
 
       if(!combatRound.roundStarted){

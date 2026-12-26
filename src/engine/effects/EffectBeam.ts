@@ -2,6 +2,7 @@ import { GameEffect } from "@engine/effects/GameEffect";
 import { GameState } from "@engine/runtime/GameState";
 import { GameEffectDurationType } from "@core/enums/effects/GameEffectDurationType";
 import { GameEffectType } from "@core/enums/effects/GameEffectType";
+import { EffectLoopSound } from "@engine/effects/EffectLoopSound";
 import { MDLLoader } from "@engine/loaders";
 import { OdysseyModel } from "@engine/odyssey";
 import { GpuOdysseyModel } from "@engine/render/gpu/GpuOdysseyModel";
@@ -18,9 +19,11 @@ import type { GameObject } from "@engine/module/game-object/GameObject";
  * @license {@link https://www.gnu.org/licenses/gpl-3.0.txt|GPLv3}
  */
 export class EffectBeam extends GameEffect {
-  modelName: string;
+  /** Not set for a number no beam belongs to: nothing is drawn. */
+  modelName?: string;
   model: GpuOdysseyModel;
   visualEffect: any;
+  private loopSound: EffectLoopSound | undefined;
 
   constructor(){
     super();
@@ -88,14 +91,18 @@ export class EffectBeam extends GameEffect {
       case 615:
         this.modelName = 'v_stunray_dur';
       break;
-      default:
-        this.modelName = 'v_coldray_dur';
+      case 622:
+        this.modelName = 'v_flamep_dur';
+      break;
+      case 623:
+        this.modelName = 'v_flamepl_dur';
       break;
     }
     return this;
   }
 
   loadModel(): Promise<void> {
+    if(!this.modelName) return Promise.resolve();
     return new Promise<void>( ( resolve ) => {
       MDLLoader.loader.load(this.modelName)
       .then((mdl: OdysseyModel) => {
@@ -121,6 +128,9 @@ export class EffectBeam extends GameEffect {
 
     super.onApply();
     this.attachBeam();
+    this.loopSound = EffectLoopSound.fromCell(this.visualEffect?.soundduration);
+    const impactSound = this.visualEffect?.soundimpact;
+    if(impactSound && !impactSound.startsWith('***')) this.object?.audioEmitter?.playSoundFireAndForget?.(impactSound);
   }
 
   /** Hang the beam on the caster's body node, aimed at the target (once applied and loaded). */
@@ -179,6 +189,8 @@ export class EffectBeam extends GameEffect {
 
   onRemove(){
     super.onRemove();
+    this.loopSound?.stop();
+    this.loopSound = undefined;
     if(this.model instanceof GpuOdysseyModel){
       this.model.dispose();
       this.model = undefined;
@@ -191,6 +203,7 @@ export class EffectBeam extends GameEffect {
     if(this.durationEnded && this.getDurationType() == GameEffectDurationType.TEMPORARY){
       return;
     }
+    if(this.object?.position) this.loopSound?.update(this.object.position);
   }
 
   getCaster(){

@@ -20,6 +20,7 @@ import {
   addWord,
   readBoolByte,
   readByte,
+  readChar,
   readDword,
   readFloat,
   readInt,
@@ -160,6 +161,11 @@ export class CreatureSerializer implements GameObjectSerializer<Creature, GFFObj
       target.goodEvil = readByte(root, 'GoodEvil');
       target.baseGoodEvil = target.goodEvil;
     }
+    // TSL companions keep their own alignment beside the one influence gives them.
+    if (root.hasField('BaseCNPCAlignment')) {
+      const base = readChar(root, 'BaseCNPCAlignment');
+      if (base >= 0) target.baseGoodEvil = Math.min(100, base);
+    }
     if (root.hasField('Hologram')) target.isHologram = readBoolByte(root, 'Hologram');
     if (root.hasField('Interruptable')) target.interruptable = readByte(root, 'Interruptable');
     if (root.hasField('IsPC')) target.isPC = readByte(root, 'IsPC');
@@ -177,6 +183,7 @@ export class CreatureSerializer implements GameObjectSerializer<Creature, GFFObj
     if (root.hasField('ForceAlwaysUpdate')) target.forceAlwaysUpdate = readBoolByte(root, 'ForceAlwaysUpdate');
     if (!root.hasField('CurrentForce')) target.currentForce = target.forcePoints | 0;
 
+    if (root.hasField('Confused')) target.changedSides = readBoolByte(root, 'Confused');
     if (root.hasField('Min1HP')) target.min1HP = readBoolByte(root, 'Min1HP');
     if (root.hasField('NaturalAC')) target.naturalAC = readByte(root, 'NaturalAC');
     if (root.hasField('NoPermDeath')) target.noPermDeath = readByte(root, 'NoPermDeath');
@@ -426,6 +433,8 @@ export class CreatureSerializer implements GameObjectSerializer<Creature, GFFObj
     addByte(gff.RootNode, 'Gender', source.gender);
     addDword(gff.RootNode, 'Gold', source.gold || 0);
     addByte(gff.RootNode, 'GoodEvil', source.goodEvil);
+    const ownAlignment = source.getSavedOwnAlignment?.();
+    if (ownAlignment !== undefined) addChar(gff.RootNode, 'BaseCNPCAlignment', ownAlignment);
     addShort(gff.RootNode, 'HitPoints', source.hitPoints);
     addByte(gff.RootNode, 'Int', source.int);
     addByte(gff.RootNode, 'Interruptable', source.interruptable);
@@ -457,6 +466,7 @@ export class CreatureSerializer implements GameObjectSerializer<Creature, GFFObj
     addByte(gff.RootNode, 'MovementRate', source.getMovementRate());
     addByte(gff.RootNode, 'NaturalAC', source.naturalAC);
     if (context?.gameKey === 'k2') {
+      addByte(gff.RootNode, 'Confused', source.changedSides ? 1 : 0);
       addInt(gff.RootNode, 'BonusForcePoints', source.bonusForcePoints | 0);
       addInt(gff.RootNode, 'AssignedPup', source.assignedPuppetId ?? -1);
       addByte(gff.RootNode, 'ForceAlwaysUpdate', source.forceAlwaysUpdate ? 1 : 0);
@@ -486,7 +496,7 @@ export class CreatureSerializer implements GameObjectSerializer<Creature, GFFObj
     addInt(gff.RootNode, 'Phenotype', source.phenotype);
     addByte(gff.RootNode, 'Plot', source.plot);
     addWord(gff.RootNode, 'PortraitId', source.portraitId);
-    addShort(gff.RootNode, 'PregameCurrent', source.getHP() | 0);
+    addShort(gff.RootNode, 'PregameCurrent', source.getOwnHP() | 0);
     addByte(gff.RootNode, 'Race', source.race);
     addChar(gff.RootNode, 'RefSaveThrow', source.reflexSaveThrow);
 

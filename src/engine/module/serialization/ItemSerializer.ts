@@ -5,10 +5,12 @@ import { CExoLocString } from '@core/resource/CExoLocString';
 import type { Item } from '@engine/module/Item';
 import type { DeserializeContext, GameObjectSerializer, SerializeContext } from '@engine/module/serialization/types';
 import { gffRootOf } from '@engine/module/serialization/types';
+import { getDefaultRuntimeContext } from '@engine/runtime/context/defaultRuntimeContext';
 import {
   addByte,
   addDword,
   addFloat,
+  addInt,
   addLocString,
   addString,
   addWord,
@@ -79,8 +81,10 @@ export class ItemSerializer implements GameObjectSerializer<Item, any, GFFStruct
 
     const readUpgradeSlot = (label: keyof Item & string, field: string) => {
       if (!root.hasField(field)) return;
-      const v = readByte(root, field);
-      (target as any)[label] = v === 255 ? -1 : v;
+      // Saves from before the slots were numbers hold a byte, 255 for an empty one.
+      const isByte = root.getFieldByLabel(field).getType?.() === GFFDataType.BYTE;
+      const v = isByte ? readByte(root, field) : readInt(root, field);
+      (target as any)[label] = isByte && v === 255 ? -1 : v;
     };
     readUpgradeSlot('upgradeSlot0', 'UpgradeSlot0');
     readUpgradeSlot('upgradeSlot1', 'UpgradeSlot1');
@@ -128,15 +132,14 @@ export class ItemSerializer implements GameObjectSerializer<Item, any, GFFStruct
     addDword(itemStruct, 'Upgrades', source.upgrades);
 
     // TSL-only upgrade slots (K1 has no UpgradeLevel / UpgradeSlot* strings).
-    // Pass context.gameKey from the Item facade (maps GameState.GameKey).
-    if (context?.gameKey === 'k2') {
+    if ((context?.gameKey ?? getDefaultRuntimeContext().getGameKey()) === 'k2') {
       addByte(itemStruct, 'UpgradeLevel', source.upgradeLevel);
-      addByte(itemStruct, 'UpgradeSlot0', source.upgradeSlot0 === -1 ? 255 : source.upgradeSlot0);
-      addByte(itemStruct, 'UpgradeSlot1', source.upgradeSlot1 === -1 ? 255 : source.upgradeSlot1);
-      addByte(itemStruct, 'UpgradeSlot2', source.upgradeSlot2 === -1 ? 255 : source.upgradeSlot2);
-      addByte(itemStruct, 'UpgradeSlot3', source.upgradeSlot3 === -1 ? 255 : source.upgradeSlot3);
-      addByte(itemStruct, 'UpgradeSlot4', source.upgradeSlot4 === -1 ? 255 : source.upgradeSlot4);
-      addByte(itemStruct, 'UpgradeSlot5', source.upgradeSlot5 === -1 ? 255 : source.upgradeSlot5);
+      addInt(itemStruct, 'UpgradeSlot0', source.upgradeSlot0);
+      addInt(itemStruct, 'UpgradeSlot1', source.upgradeSlot1);
+      addInt(itemStruct, 'UpgradeSlot2', source.upgradeSlot2);
+      addInt(itemStruct, 'UpgradeSlot3', source.upgradeSlot3);
+      addInt(itemStruct, 'UpgradeSlot4', source.upgradeSlot4);
+      addInt(itemStruct, 'UpgradeSlot5', source.upgradeSlot5);
     }
 
     addByte(itemStruct, 'Dropable', source.isDropable() ? 1 : 0);
