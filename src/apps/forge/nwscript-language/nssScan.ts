@@ -8,7 +8,7 @@
  * @license {@link https://www.gnu.org/licenses/gpl-3.0.txt|GPLv3}
  */
 
-import { escapeRegExp, type NSSPosition, type NSSRange } from "./engineApiModel";
+import type { NSSPosition, NSSRange } from "./engineApiModel";
 
 export interface IncludeTarget {
   resource: string;
@@ -164,80 +164,6 @@ export function containingBlockEnd(text: string, functionBrace: number, offset: 
     else if (text[i] === "}") stack.pop();
   }
   return matchingBrace(text, stack.at(-1) ?? functionBrace);
-}
-
-export interface LocalIdentifier {
-  definition: NSSRange;
-  scope: NSSRange;
-}
-
-export function resolveLocalIdentifier(
-  text: string,
-  offset: number,
-  name: string,
-  positionFromOffset: (o: number) => NSSPosition,
-): LocalIdentifier | undefined {
-  const masked = maskNonCode(text);
-  const functionPattern = /\b[A-Za-z_]\w*\s+[A-Za-z_]\w*\s*\(([^;{}]*)\)\s*\{/g;
-
-  for (const match of masked.matchAll(functionPattern)) {
-    const headerStart = match.index ?? 0;
-    const openBrace = headerStart + match[0].lastIndexOf("{");
-    const closeBrace = matchingBrace(masked, openBrace);
-    if (closeBrace < 0 || offset < headerStart || offset > closeBrace) {
-      continue;
-    }
-
-    const candidates: Array<{ offset: number; scopeStart: number; scopeEnd: number }> = [];
-    const parameterText = match[1];
-    const parameterStart = headerStart + match[0].indexOf(parameterText);
-    const parameterPattern = /(?:^|,)\s*(?:const\s+)?[A-Za-z_]\w*\s+([A-Za-z_]\w*)/g;
-    for (const parameter of parameterText.matchAll(parameterPattern)) {
-      if (parameter[1] !== name) continue;
-      const relativeName = parameter[0].lastIndexOf(name);
-      const paramIndex = parameter.index ?? 0;
-      candidates.push({
-        offset: parameterStart + paramIndex + relativeName,
-        scopeStart: parameterStart + paramIndex + relativeName,
-        scopeEnd: closeBrace,
-      });
-    }
-
-    const body = masked.slice(openBrace + 1, closeBrace);
-    const declarationPattern = new RegExp(
-      `\\b(?:const\\s+)?[A-Za-z_]\\w*\\s+(${escapeRegExp(name)})\\b(?=\\s*(?:=|;|,))`,
-      "g",
-    );
-    for (const declaration of body.matchAll(declarationPattern)) {
-      const declarationOffset = openBrace + 1 + (declaration.index ?? 0) + declaration[0].lastIndexOf(name);
-      const blockEnd = containingBlockEnd(masked, openBrace, declarationOffset);
-      if (declarationOffset <= offset + name.length && offset <= blockEnd) {
-        candidates.push({
-          offset: declarationOffset,
-          scopeStart: declarationOffset,
-          scopeEnd: blockEnd,
-        });
-      }
-    }
-
-    const declaration = candidates.sort((a, b) => b.offset - a.offset)[0];
-    if (!declaration) {
-      return undefined;
-    }
-
-    return {
-      definition: {
-        start: positionFromOffset(declaration.offset),
-        end: positionFromOffset(declaration.offset + name.length),
-      },
-      scope: {
-        start: positionFromOffset(declaration.scopeStart),
-        end: positionFromOffset(declaration.scopeEnd),
-      },
-    };
-  }
-
-  return undefined;
 }
 
 export function nextArgEnd(text: string, start: number, close: number): number {

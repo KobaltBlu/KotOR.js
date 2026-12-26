@@ -22,6 +22,8 @@ import {
 } from "./engineApiModel";
 import { nssEditorApi } from "./NSSEditorApi";
 import type { NSSLanguageHost } from "./nssLanguageHost";
+import { collectLocals, isMemberName, localAt, localsVisibleAt, membersAtDot } from "./nssLocals";
+import { maskNonCode } from "./nssScan";
 import { NSS_CONTROL_SNIPPETS, NSS_KEYWORDS } from "./nssSnippets";
 
 const LANGUAGE_ID = "nwscript";
@@ -46,25 +48,23 @@ export function modelForEditor(
   const resref = documentResref(model, host);
   const text = model.getValue();
   const includes = tab?.resolvedIncludes ?? new Map<string, string>();
-  return nssEditorApi.getModel(
-    text,
-    resref,
-    includes,
-    `${model.uri.toString()}|${model.getVersionId()}|${[...includes.keys()].join(",")}`,
-  );
+  return nssEditorApi.getModel(text, resref, includes);
 }
 
-function dummyRange(): monacoEditor.IRange {
+/** The word being typed: what a suggestion replaces. The editor drops suggestions for any other line. */
+function typedRange(model: monacoEditor.editor.ITextModel, position: monacoEditor.IPosition): monacoEditor.IRange {
+  const word = model.getWordUntilPosition(position);
   return {
-    startLineNumber: 1,
-    startColumn: 1,
-    endLineNumber: 1,
-    endColumn: 1,
+    startLineNumber: position.lineNumber,
+    startColumn: word.startColumn,
+    endLineNumber: position.lineNumber,
+    endColumn: position.column,
   };
 }
 
 function snippetItem(
   snippet: { label: string; insertText: string; documentation: string; filterText?: string; sortText?: string },
+  range: monacoEditor.IRange,
 ): monacoEditor.languages.CompletionItem {
   return {
     label: snippet.label,
@@ -74,7 +74,7 @@ function snippetItem(
     documentation: snippet.documentation,
     filterText: snippet.filterText,
     sortText: snippet.sortText,
-    range: dummyRange(),
+    range,
   };
 }
 
@@ -87,7 +87,11 @@ function markdown(value: string): monacoEditor.IMarkdownString {
   return { value };
 }
 
-function createCompletionItem(symbol: EngineSymbol, api: EngineApiModel): monacoEditor.languages.CompletionItem {
+function createCompletionItem(
+  symbol: EngineSymbol,
+  api: EngineApiModel,
+  range: monacoEditor.IRange,
+): monacoEditor.languages.CompletionItem {
   if (symbol.kind === "function") {
     const detail = symbol.actionId !== undefined
       ? `${symbol.signature} · ACTION #${symbol.actionId}`
@@ -108,7 +112,7 @@ function createCompletionItem(symbol: EngineSymbol, api: EngineApiModel): monaco
         id: "editor.action.triggerParameterHints",
         title: "Show NWScript signature help",
       },
-      range: dummyRange(),
+      range,
     };
   }
 
@@ -125,7 +129,7 @@ function createCompletionItem(symbol: EngineSymbol, api: EngineApiModel): monaco
     documentation: markdown(renderSymbolDocumentation(symbol, api.source)),
     insertText: symbol.name,
     sortText: `${sourceSortPrefix(symbol.sourceKind)}_1_${symbol.name}`,
-    range: dummyRange(),
+    range,
   };
 }
 
@@ -167,9 +171,43 @@ function canAcceptArgument(fn: EngineFunction, argumentIndex: number): boolean {
 export function registerNssIntelliSense(host: NSSLanguageHost): void {
   monacoEditor.languages.registerCompletionItemProvider(LANGUAGE_ID, {
     triggerCharacters: ["."],
-    provideCompletionItems: (model) => {
+    provideCompletionItems: (model, position) => {
       const api = modelForEditor(model, host);
+      const range = typedRange(model, position);
+      const text = model.getValue();
+      const offset = model.getOffsetAt(position);
+
+      const members = membersAtDot(text, offset, (name, isCall) => {
+        const symbols = isCall ? api.functionsByName.get(name) : api.symbolsByName.get(name);
+        const symbol = symbols?.[0];
+        return symbol?.kind === "function" ? (isCall ? symbol.returnType : undefined) : symbol?.type;
+      }, [...(host.findTabForModel(model)?.resolvedIncludes?.values() ?? [])]);
+      if (members) {
+        return {
+          suggestions: members.map((member) => ({
+            label: { label: member.name, description: member.type },
+            kind: monacoEditor.languages.CompletionItemKind.Field,
+            insertText: member.name,
+            range,
+          })),
+          incomplete: false,
+        };
+      }
+
       const suggestions: monacoEditor.languages.CompletionItem[] = [];
+
+      for (const local of localsVisibleAt(collectLocals(text), offset)) {
+        // The name being declared right here isn't one to suggest.
+        if (local.offset === model.getOffsetAt({ lineNumber: range.startLineNumber, column: range.startColumn })) continue;
+        suggestions.push({
+          label: { label: local.name, description: local.type },
+          kind: monacoEditor.languages.CompletionItemKind.Variable,
+          detail: `${local.type} ${local.name}`,
+          insertText: local.name,
+          sortText: `0_0_${local.name}`,
+          range,
+        });
+      }
 
       for (const keyword of NSS_KEYWORDS) {
         suggestions.push({
@@ -177,7 +215,7 @@ export function registerNssIntelliSense(host: NSSLanguageHost): void {
           kind: monacoEditor.languages.CompletionItemKind.Keyword,
           insertText: keyword,
           sortText: `3_${keyword}`,
-          range: dummyRange(),
+          range,
         });
       }
 
@@ -188,16 +226,21 @@ export function registerNssIntelliSense(host: NSSLanguageHost): void {
           insertText: engineType.name,
           documentation: `Engine Type #${engineType.index + 1}:\n\n${engineType.name}`,
           sortText: `3_${engineType.name}`,
-          range: dummyRange(),
+          range,
         });
       }
 
       for (const snippet of NSS_CONTROL_SNIPPETS) {
-        suggestions.push(snippetItem(snippet));
+        // "#inc" is completed from its #, so the snippet doesn't add another.
+        const hash = snippet.insertText.startsWith("#")
+          && model.getLineContent(position.lineNumber)[range.startColumn - 2] === "#";
+        suggestions.push(hash
+          ? { ...snippetItem(snippet, { ...range, startColumn: range.startColumn - 1 }), filterText: `#${snippet.filterText ?? snippet.label}` }
+          : snippetItem(snippet, range));
       }
 
       for (const symbol of api.symbols) {
-        suggestions.push(createCompletionItem(symbol, api));
+        suggestions.push(createCompletionItem(symbol, api, range));
       }
 
       return { suggestions, incomplete: false };
@@ -211,6 +254,24 @@ export function registerNssIntelliSense(host: NSSLanguageHost): void {
         return undefined;
       }
 
+      const range = new monacoEditor.Range(position.lineNumber, word.startColumn, position.lineNumber, word.endColumn);
+      const text = model.getValue();
+      const start = model.getOffsetAt({ lineNumber: position.lineNumber, column: word.startColumn });
+      const masked = maskNonCode(text);
+      if (masked.slice(start, start + word.word.length) !== word.word || isMemberName(masked, start)) {
+        return undefined;
+      }
+      const local = localAt(collectLocals(text), word.word, start);
+      if (local) {
+        return {
+          range,
+          contents: [
+            markdown(`\`\`\`nwscript\n${local.type} ${local.name}\n\`\`\``),
+            markdown(local.kind === "parameter" ? "Parameter of this function" : "Variable of this function"),
+          ],
+        };
+      }
+
       const api = modelForEditor(model, host);
       const symbols = api.symbolsByName.get(word.word);
       if (!symbols?.length) {
@@ -219,12 +280,7 @@ export function registerNssIntelliSense(host: NSSLanguageHost): void {
 
       const contents = symbols.map((symbol) => markdown(renderSymbolDocumentation(symbol, api.source)));
       return {
-        range: new monacoEditor.Range(
-          position.lineNumber,
-          word.startColumn,
-          position.lineNumber,
-          word.endColumn,
-        ),
+        range,
         contents,
       };
     },

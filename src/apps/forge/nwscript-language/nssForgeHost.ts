@@ -11,12 +11,18 @@
 import { FileTypeManager } from "@apps/forge/FileTypeManager";
 import { loadNssSourceBuffer, resolveIncludesForNss } from "@apps/forge/helpers/ForgeNWScriptCompile";
 import { normalizeNssIncludeResref } from "@apps/forge/helpers/nssIncludeResref";
+import { askConfirm, notifyError, notifyInfo } from "@apps/forge/messages/ForgeMessages";
 import { ProjectFileSystem } from "@apps/forge/ProjectFileSystem";
 import { ForgeState } from "@apps/forge/states/ForgeState";
 import { ResourceTypes } from "@core/resource/ResourceTypes";
 import { decodeGameText, encodeGameText } from "@apps/forge/helpers/gameText";
 import type * as monacoEditor from "monaco-editor/esm/vs/editor/editor.api";
 import type { NSSEditorTabLike, NSSLanguageHost, ProjectNSSFile } from "./nssLanguageHost";
+
+function listPaths(paths: string[]): string {
+  const shown = paths.slice(0, 10).join("\n");
+  return paths.length > 10 ? `${shown}\nand ${paths.length - 10} more` : shown;
+}
 
 function isNssTab(tab: unknown): tab is NSSEditorTabLike {
   const candidate = tab as Partial<NSSEditorTabLike> | null | undefined;
@@ -90,6 +96,24 @@ export function createForgeNssLanguageHost(): NSSLanguageHost {
       } catch {
         return false;
       }
+    },
+
+    confirmRenameInFiles: (paths: string[], from: string, to: string) => askConfirm({
+      title: `Rename ${from} to ${to} in ${paths.length} more ${paths.length === 1 ? "file" : "files"}?`,
+      message: `These scripts use it and aren't open, so they are saved straight away:\n\n${listPaths(paths)}`,
+      confirmLabel: "Rename",
+    }),
+
+    renamedInFiles: (paths: string[], undo: () => Promise<string[]>) => {
+      const count = `${paths.length} ${paths.length === 1 ? "file that isn't" : "files that aren't"} open`;
+      notifyInfo(`Renamed in ${count}. Undo in the editor only changes open scripts.`, {
+        label: "Undo in Closed Files",
+        run: async () => {
+          const kept = await undo();
+          if (kept.length) notifyError(`Not undone, because they changed since or couldn't be saved:\n${listPaths(kept)}`);
+          else notifyInfo("Rename undone in the closed files.");
+        },
+      });
     },
 
     resolveIncludes: async (text: string) => {
