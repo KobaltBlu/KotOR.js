@@ -1,4 +1,5 @@
 import { GameEffect } from "@engine/effects/GameEffect";
+import { DecreaseImmunity, isDecreaseImmune } from "@engine/effects/refusal";
 import { GameEffectType } from "@core/enums/effects/GameEffectType";
 
 /**
@@ -20,6 +21,7 @@ export class EffectDamageImmunityDecrease extends GameEffect {
   onApply(){
     if(this.applied)
       return;
+    if((this.getInt(1) || 0) < 0 || this.object?.plot || isDecreaseImmune(this, DecreaseImmunity.DamageImmunity)) return this.refuse();
       
     super.onApply();
   }

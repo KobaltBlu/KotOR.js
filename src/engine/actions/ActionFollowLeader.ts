@@ -31,6 +31,7 @@ import { ModuleCreatureAnimState } from "@core/enums/module/ModuleCreatureAnimSt
 import { isCreature } from "@engine/module/guards/isCreature";
 import { teleportObject } from "@engine/movement/teleport";
 import { setMovementAuthority } from "@engine/movement/creatureMovementState";
+import { canMoveByAIState } from "@engine/module/creature/aiState";
 import { MovementAuthority } from "@engine/movement/types";
 
 const _followOffset = new Vector3();
@@ -75,6 +76,11 @@ export class ActionFollowLeader extends Action {
 
   private follow(delta: number): ActionStatus {
     if(!isCreature(this.owner)){
+      return ActionStatus.FAILED;
+    }
+
+    if(!canMoveByAIState(this.owner)){
+      this.parkIdle(this.owner);
       return ActionStatus.FAILED;
     }
 

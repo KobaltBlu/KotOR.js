@@ -1,4 +1,6 @@
 import { GameEffect } from "@engine/effects/GameEffect";
+import { GameEngineType } from "@core/enums/engine/GameEngineType";
+import { GameState } from "@engine/runtime/GameState";
 import { GameEffectType } from "@core/enums/effects/GameEffectType";
 
 /**
@@ -19,6 +21,7 @@ export class EffectMissChance extends GameEffect {
   onApply(){
     if(this.applied)
       return;
+    if(GameState.GameKey === GameEngineType.TSL && ((this.getInt(0) || 0) < 1 || (this.getInt(0) || 0) > 100)) return this.refuse();
       
     super.onApply();
   }

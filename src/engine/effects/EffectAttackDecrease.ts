@@ -1,4 +1,6 @@
 import { GameEffect } from "@engine/effects/GameEffect";
+import { DecreaseImmunity, refusesDecrease } from "@engine/effects/refusal";
+import { isCreature } from "@engine/module/guards/isCreature";
 import { GameEffectType } from "@core/enums/effects/GameEffectType";
 
 /**
@@ -23,6 +25,7 @@ export class EffectAttackDecrease extends GameEffect {
   onApply(){
     if(this.applied)
       return;
+    if(isCreature(this.object) && ((this.getInt(0) || 0) < 1 || refusesDecrease(this, DecreaseImmunity.Attack))) return this.refuse();
       
     super.onApply();
   }

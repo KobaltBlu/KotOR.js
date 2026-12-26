@@ -1,4 +1,5 @@
 import type { LogPart } from "@engine/combat/combatLog";
+import { canMoveByAIState } from "@engine/module/creature/aiState";
 import { CreatureStealthVisuals } from "@engine/module/creature/CreatureStealthVisuals";
 import { GFFObject } from "@core/resource/GFFObject";
 import { GpuOdysseyModel } from "@engine/render/gpu/GpuOdysseyModel";
@@ -1665,7 +1666,7 @@ export class Creature extends GameObject {
   }
 
   canMove(){
-    return !this.isParalyzed() && !this.isStunned() && (
+    return canMoveByAIState(this) && !this.isParalyzed() && !this.isStunned() && (
       this.animationState.index != ModuleCreatureAnimState.DEAD && 
       this.animationState.index != ModuleCreatureAnimState.DEAD1 && 
       this.animationState.index != ModuleCreatureAnimState.DIE && 

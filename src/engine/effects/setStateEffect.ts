@@ -216,8 +216,13 @@ export function applySetAIStateChild(
   const Ctor = GameState.GameEffectFactory?.EffectSetAIState;
   if(!Ctor) return undefined;
   const child: GameEffect = new Ctor();
-  copyMeta(parent, child);
   child.setInt(0, mask & 0xffff);
+  return applyChild(creature, parent, child);
+}
+
+/** Put a part of an effect on the creature, with the same maker and lifetime. */
+export function applyChild(creature: Creature, parent: GameEffect, child: GameEffect): GameEffect {
+  copyMeta(parent, child);
   creature.addEffect(child, child.getDurationType(), child.duration);
   return child;
 }
