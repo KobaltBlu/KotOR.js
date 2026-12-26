@@ -1362,7 +1362,7 @@ export class GameObject {
   /**
    * On damaged — virtual lifecycle hook; subtypes override.
    */
-  onDamaged(){
+  onDamaged(_hurt?: boolean): boolean | void {
     //stub
   }
 

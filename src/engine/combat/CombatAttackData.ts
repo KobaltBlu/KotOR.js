@@ -47,6 +47,9 @@ import {
   normalizeCombatObjectId,
 } from "@engine/combat/combatObjectId";
 
+/** Power Attack and its two better ranks. */
+const POWER_ATTACK_FEATS: readonly number[] = [17, 28, 83];
+
 /**
  * CombatAttackData class.
  * 
@@ -57,6 +60,9 @@ import {
  * @license {@link https://www.gnu.org/licenses/gpl-3.0.txt|GPLv3}
  */
 export class CombatAttackData {
+  /** Feat the attack was made with, -1 for a plain attack. */
+  private usedFeatId: number = -1;
+
   /**
    * The attack group for the attack
    */
@@ -276,6 +282,7 @@ export class CombatAttackData {
     // Damage that lowers the total (negative STR, EffectDamageDecrease).
     let penalty = 0;
     this.mitigated = false;
+    this.usedFeatId = feat?.id ?? -1;
     const parts = createDamageLog();
     if(this.log) this.log.damage = parts;
     if(isCritial) parts.critMultiplier = critMultiplier;
@@ -492,7 +499,8 @@ export class CombatAttackData {
     // type only (bludgeoning when unarmed), not bonus damage channels.
     const flags = this.getWeaponDamageFlags();
     let mitigated = mitigateDamageAmount(
-      target, this.getTotalDamage(), flags, this.getDamagePower(owner, target), reportAbsorptionTo?.(target, owner)
+      target, this.getTotalDamage(), flags, this.getDamagePower(owner, target), reportAbsorptionTo?.(target, owner),
+      this.isPowerAttack()
     );
     // A door cutting weapon takes a door or placeable's whole HP.
     const cutting = getDoorCuttingDamage(this.attackWeapon, target);
@@ -506,6 +514,10 @@ export class CombatAttackData {
     for(let i = 0; i < 15; i++){
       this.damageList[i].setDamage(channels[i]);
     }
+  }
+
+  private isPowerAttack(): boolean {
+    return POWER_ATTACK_FEATS.includes(this.usedFeatId);
   }
 
   /** Kind of damage the weapon does; bare hands bludgeon. */
@@ -583,7 +595,7 @@ export class CombatAttackData {
 
     const flags = this.getWeaponDamageFlags();
     const report = reportAbsorptionTo?.(defender, shooter);
-    let amount = mitigateDamageAmount(defender, this.getTotalDamage(), flags, this.getDamagePower(shooter, defender), report);
+    let amount = mitigateDamageAmount(defender, this.getTotalDamage(), flags, this.getDamagePower(shooter, defender), report, this.isPowerAttack());
     amount = applyDamageResistance(shooter, amount, flags);
     amount = applyDamageImmunity(shooter, amount, flags);
     if(amount <= 0) return undefined;
