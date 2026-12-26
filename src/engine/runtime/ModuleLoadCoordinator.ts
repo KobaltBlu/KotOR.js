@@ -348,7 +348,7 @@ export class ModuleLoadCoordinator {
 
   /**
    * Load every texture again behind the load screen, for a setting that
-   * changes how they load (AI Texture Upscaling): the GPU view is built anew
+   * changes how they load (Texture Quality, AI Texture Upscaling): the GPU view is built anew
    * on a fresh texture cache with every model rebuilt on it, and the load
    * screen stays up, its bar following the texture loads, until the area
    * draws whole. The menus underneath come back as they were.

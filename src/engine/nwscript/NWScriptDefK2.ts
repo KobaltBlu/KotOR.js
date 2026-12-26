@@ -5210,8 +5210,10 @@ NWScriptDefK2.Actions = {
     comment: '671: BarkString\nthis will cause a creature to bark the strRef from the talk table\nIf creature is specefied as OBJECT_INVALID a general bark is made.',
     name: 'BarkString',
     type: NWScriptDataType.VOID,
-    args: [ NWScriptDataType.OBJECT, NWScriptDataType.INTEGER, NWScriptDataType.INTEGER ],
+    args: [ NWScriptDataType.OBJECT, NWScriptDataType.INTEGER, NWScriptDataType.INTEGER, NWScriptDataType.INTEGER ],
     defaults: [null, null, -1, -1],
+    // Scripts pass either two arguments or all four (the bark's left and top).
+    optionalArgs: 2,
     action: undefined
   },
   672: {
@@ -6348,9 +6350,9 @@ NWScriptDefK2.Actions = {
     type: NWScriptDataType.VOID,
     args: [ NWScriptDataType.STRING, NWScriptDataType.INTEGER ],
     action: function(this: NWScriptInstance, args: [string, number]){
-      
-      if(typeof GameState.GlobalVariableManager.Globals.Number.has(args[0].toLowerCase()) !== 'undefined')
-      GameState.GlobalVariableManager.Globals.Number.get(args[0].toLowerCase()).value += parseInt(args[1] as any);
+      // Stops at the top of the range instead of wrapping round.
+      const sum = GameState.GlobalVariableManager.GetGlobalNumber(args[0]) + args[1];
+      GameState.GlobalVariableManager.SetGlobalNumber(args[0], Math.min(127, sum));
     }	
   },
   800: {
@@ -6359,8 +6361,8 @@ NWScriptDefK2.Actions = {
     type: NWScriptDataType.VOID,
     args: [ NWScriptDataType.STRING, NWScriptDataType.INTEGER ],
     action: function(this: NWScriptInstance, args: [string, number]){
-      if(typeof GameState.GlobalVariableManager.Globals.Number.has(args[0].toLowerCase()) !== 'undefined')
-      GameState.GlobalVariableManager.Globals.Number.get(args[0].toLowerCase()).value -= parseInt(args[1] as any);
+      const rest = GameState.GlobalVariableManager.GetGlobalNumber(args[0]) - args[1];
+      GameState.GlobalVariableManager.SetGlobalNumber(args[0], Math.max(-128, rest));
     }	
   },
   801: {
@@ -6938,8 +6940,7 @@ NWScriptDefK2.Actions = {
     type: NWScriptDataType.INTEGER,
     args: [ NWScriptDataType.INTEGER ],
     action: function(this: NWScriptInstance, args: [number]){
-      GameState.PartyManager.RemoveNPCById(args[0], true);
-      return 1;
+      return GameState.PartyManager.SendNPCToBase(args[0]) ? NW_TRUE : NW_FALSE;
     }	
   },
   847: {
