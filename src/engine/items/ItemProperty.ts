@@ -196,6 +196,8 @@ export class ItemProperty {
           costTableRow = this.costTableRandomCheck();
           return parseInt(costTableRow.amount);
         break;
+        case ModuleItemCostTable.Negative_Modifiers:
+          return parseInt(this.costTableRandomCheck().value);
         case ModuleItemCostTable.DancingScimitar:
           //Random Cost Check
           costTableRow = this.costTableRandomCheck();

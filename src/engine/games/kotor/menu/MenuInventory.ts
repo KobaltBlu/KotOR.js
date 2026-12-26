@@ -251,7 +251,7 @@ export class MenuInventory extends GameMenu {
       return;
     }
     this.LBL_VIT?.setText(currentPC.getHP() + '/' + currentPC.getMaxHP());
-    this.LBL_DEF?.setText(currentPC.getAC());
+    this.LBL_DEF?.setText(currentPC.getDisplayedAC());
     if(this.LBL_PORT && this.LBL_PORT.getFillTextureName() != currentPC.getPortraitResRef()){
       this.LBL_PORT.setFillTextureName(currentPC.getPortraitResRef());
     }

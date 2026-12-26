@@ -32,6 +32,7 @@ import {
   rollSavingThrow,
   savingThrowTypeToImmunity,
 } from '@engine/module/saving-throw/savingThrowMath';
+import type { Item } from '@engine/module/Item';
 import type { SWCreatureAppearance } from '@engine/rules/SWCreatureAppearance';
 import { TalentFeat } from '@engine/talents/TalentFeat';
 import { TalentObject } from '@engine/talents/TalentObject';
@@ -53,6 +54,11 @@ import {
   getDefaultRuntimeContext,
   type GameObjectRuntimeContext,
 } from '@engine/runtime/context';
+
+/** No penalty takes an ability score lower. */
+const MIN_ABILITY_SCORE = 3;
+/** TSL's Battle Precognition (spells.2da row). */
+const BATTLE_PRECOGNITION = 179;
 
 /** Feats that speed up recovery in TSL. */
 const FEAT_REGENERATE_FORCE = 143;
@@ -466,6 +472,11 @@ export class CreatureStatsService {
       netDefense(effects.deflection) + effects.dodge;
   }
 
+  /** Defense as the menus show it. TSL's Battle Precognition is on the sheet, but not in what scripts read. */
+  getDisplayedAC(): number {
+    return this.getAC() + this.getPrecognitionDefense();
+  }
+
   /**
    * Defense against an attack. A touch attack ignores natural Defense, the
    * armour itself, and penalties to armour and shield. Dodge and Dexterity count only against an attacker the defender
@@ -476,7 +487,8 @@ export class CreatureStatsService {
     const effects = getDefenseEffects(this.host);
     const versus = getDefenseEffectsVersus(this.host, attacker, damageFlags);
     let ac = this.getBaseDefense() + this.getDuelingDefense() +
-      versus.dodge + Math.max(effects.deflection.increase, versus.deflection);
+      versus.dodge + Math.max(effects.deflection.increase, versus.deflection) +
+      this.getFormDefense(attacker) + this.getPrecognitionDefense();
 
     if(touch){
       ac += effects.armour.increase + effects.shield.increase;
@@ -518,6 +530,28 @@ export class CreatureStatsService {
   /** The armour's own Defense. The bonuses on it work as effects, like those of any worn item. */
   private getArmourDefense(): number {
     return this.host.equipment.ARMOR?.baseItem?.baseAC || 0;
+  }
+
+  /** TSL lightsaber forms, with a lightsaber in the main hand. Most depend on whether the attacker is the one being fought. */
+  private getFormDefense(attacker: Creature): number {
+    if(GameState.GameKey !== GameEngineType.TSL || !this.host.equipment.RIGHTHAND?.isLightsaber()) return 0;
+    const { lastAttemptedAttackTarget, lastAttackTarget } = this.host.combatData ?? {};
+    const isTarget = attacker === lastAttemptedAttackTarget || attacker === lastAttackTarget;
+    switch(this.host.currentForm){
+      case LightsaberForm.SHII_CHO: return isTarget ? 0 : 3;
+      case LightsaberForm.SORESU: return isTarget ? 2 : 0;
+      case LightsaberForm.ATARU: return isTarget ? 3 : -2;
+      case LightsaberForm.SHIEN: return isTarget ? -5 : 0;
+      case LightsaberForm.NIMAN: return 1;
+      case LightsaberForm.JUYO: return isTarget ? -2 : -4;
+    }
+    return 0;
+  }
+
+  /** TSL Battle Precognition: Wisdom helps Defense while nothing worn on the body has Defense of its own. */
+  private getPrecognitionDefense(): number {
+    if(GameState.GameKey !== GameEngineType.TSL || this.getArmourDefense() || !this.host.getHasSpell(BATTLE_PRECOGNITION)) return 0;
+    return Math.max(0, getAbilityModifier(this.host.getWIS()));
   }
 
   private getDexDefense(): number {
@@ -597,109 +631,37 @@ export class CreatureStatsService {
     return (roll + atkBonus) >= touchAC ? 1 : 0;
   }
 
+  /** An ability score with everything that changes it. It never falls below 3. */
+  private getAbilityScore(ability: number, base: number): number {
+    return Math.max(MIN_ABILITY_SCORE, base + getAbilityEffectBonus(this.host, ability, this.getWornItems()));
+  }
+
+  /** What is worn or held; the second weapon set doesn't count. */
+  private getWornItems(): Item[] {
+    const { HEAD, ARMOR, ARMS, RIGHTHAND, LEFTHAND, LEFTARMBAND, RIGHTARMBAND, IMPLANT, BELT, CLAW1, CLAW2, CLAW3, HIDE } =
+      this.host.equipment;
+    return [HEAD, ARMOR, ARMS, RIGHTHAND, LEFTHAND, LEFTARMBAND, RIGHTARMBAND, IMPLANT, BELT, CLAW1, CLAW2, CLAW3, HIDE]
+      .filter(Boolean);
+  }
+
   getSTR(calculateBonuses = true){
-    if(!calculateBonuses){
-      return this.host.str;
-    }else{
-      return this.host.str +
-      (this.host.equipment.HEAD?.getSTRBonus() || 0) +
-      (this.host.equipment.ARMOR?.getSTRBonus() || 0) +
-      (this.host.equipment.ARMS?.getSTRBonus() || 0) +
-      (this.host.equipment.RIGHTHAND?.getSTRBonus() || 0) +
-      (this.host.equipment.LEFTHAND?.getSTRBonus() || 0) +
-      (this.host.equipment.LEFTARMBAND?.getSTRBonus() || 0) +
-      (this.host.equipment.RIGHTARMBAND?.getSTRBonus() || 0) +
-      (this.host.equipment.IMPLANT?.getSTRBonus() || 0) +
-      (this.host.equipment.BELT?.getSTRBonus() || 0) +
-      (this.host.equipment.CLAW1?.getSTRBonus() || 0) +
-      (this.host.equipment.CLAW2?.getSTRBonus() || 0) +
-      (this.host.equipment.HIDE?.getSTRBonus() || 0) +
-      getAbilityEffectBonus(this.host, 0);
-    }
+    return calculateBonuses ? this.getAbilityScore(0, this.host.str) : this.host.str;
   }
 
   getDEX(calculateBonuses = true){
-    if(!calculateBonuses){
-      return this.host.dex;
-    }else{
-      return this.host.dex +
-      (this.host.equipment.HEAD?.getDEXBonus() || 0) +
-      (this.host.equipment.ARMOR?.getDEXBonus() || 0) +
-      (this.host.equipment.ARMS?.getDEXBonus() || 0) +
-      (this.host.equipment.RIGHTHAND?.getDEXBonus() || 0) +
-      (this.host.equipment.LEFTHAND?.getDEXBonus() || 0) +
-      (this.host.equipment.LEFTARMBAND?.getDEXBonus() || 0) +
-      (this.host.equipment.RIGHTARMBAND?.getDEXBonus() || 0) +
-      (this.host.equipment.IMPLANT?.getDEXBonus() || 0) +
-      (this.host.equipment.BELT?.getDEXBonus() || 0) +
-      (this.host.equipment.CLAW1?.getDEXBonus() || 0) +
-      (this.host.equipment.CLAW2?.getDEXBonus() || 0) +
-      (this.host.equipment.HIDE?.getDEXBonus() || 0) +
-      getAbilityEffectBonus(this.host, 1);
-    }
+    return calculateBonuses ? this.getAbilityScore(1, this.host.dex) : this.host.dex;
   }
 
   getCON(calculateBonuses = true){
-    if(!calculateBonuses){
-      return this.host.con;
-    }else{
-      return this.host.con +
-      (this.host.equipment.HEAD?.getCONBonus() || 0) +
-      (this.host.equipment.ARMOR?.getCONBonus() || 0) +
-      (this.host.equipment.ARMS?.getCONBonus() || 0) +
-      (this.host.equipment.RIGHTHAND?.getCONBonus() || 0) +
-      (this.host.equipment.LEFTHAND?.getCONBonus() || 0) +
-      (this.host.equipment.LEFTARMBAND?.getCONBonus() || 0) +
-      (this.host.equipment.RIGHTARMBAND?.getCONBonus() || 0) +
-      (this.host.equipment.IMPLANT?.getCONBonus() || 0) +
-      (this.host.equipment.BELT?.getCONBonus() || 0) +
-      (this.host.equipment.CLAW1?.getCONBonus() || 0) +
-      (this.host.equipment.CLAW2?.getCONBonus() || 0) +
-      (this.host.equipment.HIDE?.getCONBonus() || 0) +
-      getAbilityEffectBonus(this.host, 2);
-    }
+    return calculateBonuses ? this.getAbilityScore(2, this.host.con) : this.host.con;
   }
 
   getCHA(calculateBonuses = true){
-    if(!calculateBonuses){
-      return this.host.cha;
-    }else{
-      return this.host.cha +
-      (this.host.equipment.HEAD?.getCHABonus() || 0) +
-      (this.host.equipment.ARMOR?.getCHABonus() || 0) +
-      (this.host.equipment.ARMS?.getCHABonus() || 0) +
-      (this.host.equipment.RIGHTHAND?.getCHABonus() || 0) +
-      (this.host.equipment.LEFTHAND?.getCHABonus() || 0) +
-      (this.host.equipment.LEFTARMBAND?.getCHABonus() || 0) +
-      (this.host.equipment.RIGHTARMBAND?.getCHABonus() || 0) +
-      (this.host.equipment.IMPLANT?.getCHABonus() || 0) +
-      (this.host.equipment.BELT?.getCHABonus() || 0) +
-      (this.host.equipment.CLAW1?.getCHABonus() || 0) +
-      (this.host.equipment.CLAW2?.getCHABonus() || 0) +
-      (this.host.equipment.HIDE?.getCHABonus() || 0) +
-      getAbilityEffectBonus(this.host, 5);
-    }
+    return calculateBonuses ? this.getAbilityScore(5, this.host.cha) : this.host.cha;
   }
 
   getWIS(calculateBonuses = true){
-    if(!calculateBonuses){
-      return this.host.wis;
-    }else{
-      return this.host.wis +
-      (this.host.equipment.HEAD?.getWISBonus() || 0) +
-      (this.host.equipment.ARMOR?.getWISBonus() || 0) +
-      (this.host.equipment.ARMS?.getWISBonus() || 0) +
-      (this.host.equipment.RIGHTHAND?.getWISBonus() || 0) +
-      (this.host.equipment.LEFTHAND?.getWISBonus() || 0) +
-      (this.host.equipment.LEFTARMBAND?.getWISBonus() || 0) +
-      (this.host.equipment.RIGHTARMBAND?.getWISBonus() || 0) +
-      (this.host.equipment.IMPLANT?.getWISBonus() || 0) +
-      (this.host.equipment.BELT?.getWISBonus() || 0) +
-      (this.host.equipment.CLAW1?.getWISBonus() || 0) +
-      (this.host.equipment.CLAW2?.getWISBonus() || 0) +
-      (this.host.equipment.HIDE?.getWISBonus() || 0) +
-      getAbilityEffectBonus(this.host, 4);
-    }
+    return calculateBonuses ? this.getAbilityScore(4, this.host.wis) : this.host.wis;
   }
 
   getFortitudeSave(){
@@ -811,24 +773,7 @@ export class CreatureStatsService {
   }
 
   getINT(calculateBonuses = true){
-    if(!calculateBonuses){
-      return this.host.int;
-    }else{
-      return this.host.int +
-      (this.host.equipment.HEAD?.getINTBonus() || 0) +
-      (this.host.equipment.ARMOR?.getINTBonus() || 0) +
-      (this.host.equipment.ARMS?.getINTBonus() || 0) +
-      (this.host.equipment.RIGHTHAND?.getINTBonus() || 0) +
-      (this.host.equipment.LEFTHAND?.getINTBonus() || 0) +
-      (this.host.equipment.LEFTARMBAND?.getINTBonus() || 0) +
-      (this.host.equipment.RIGHTARMBAND?.getINTBonus() || 0) +
-      (this.host.equipment.IMPLANT?.getINTBonus() || 0) +
-      (this.host.equipment.BELT?.getINTBonus() || 0) +
-      (this.host.equipment.CLAW1?.getINTBonus() || 0) +
-      (this.host.equipment.CLAW2?.getINTBonus() || 0) +
-      (this.host.equipment.HIDE?.getINTBonus() || 0) +
-      getAbilityEffectBonus(this.host, 3);
-    }
+    return calculateBonuses ? this.getAbilityScore(3, this.host.int) : this.host.int;
   }
 
   /** The number a target must reach to resist this creature's power `spellId`. */

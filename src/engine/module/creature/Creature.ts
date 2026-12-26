@@ -3463,6 +3463,11 @@ export class Creature extends GameObject {
     return this.statsService.getAC();
   }
 
+  /** Defense as the menus show it. */
+  getDisplayedAC(): number {
+    return this.statsService.getDisplayedAC();
+  }
+
   /**
    * Whether this creature currently SEES `object` (perception bit 0x01).
    * GetVisibleListElement bit_flags & 1 — match by object ref or saved ObjectId.

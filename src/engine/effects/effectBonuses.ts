@@ -1,6 +1,7 @@
 import { GameEffectType } from "@core/enums/effects/GameEffectType";
 import type { GameEffect } from "@engine/effects/GameEffect";
 import type { Creature } from "@engine/module/creature/Creature";
+import type { Item } from "@engine/module/Item";
 import type { GameObject } from "@engine/module/game-object/GameObject";
 import { CombatFeatType } from "@core/enums/combat/CombatFeatType";
 import { GameEngineType } from "@core/enums/engine/GameEngineType";
@@ -77,11 +78,10 @@ function getLimits(k1: BonusLimits, tsl: BonusLimits): BonusLimits {
 
 /**
  * Ability: int[0]=ABILITY_*, int[1]=amount. Only the highest bonus from each
- * item or spell counts; penalties all add up.
+ * item or spell counts; penalties all add up. Worn items share the limits.
  */
-export function getAbilityEffectBonus(object: GameObject, abilityId: number): number {
-  const effects = object?.effects;
-  if(!effects?.length) return 0;
+export function getAbilityEffectBonus(object: GameObject, abilityId: number, worn: Item[] = []): number {
+  const effects = object?.effects ?? [];
   const increases: GameEffect[] = [];
   let decrease = 0;
   for(const e of effects){
@@ -90,7 +90,12 @@ export function getAbilityEffectBonus(object: GameObject, abilityId: number): nu
     else if(e.type === GameEffectType.EffectAbilityDecrease) decrease += e.getInt(1) || 0;
   }
   const limits = getLimits({ increase: 20, decrease: 30 }, { increase: 60, decrease: 90 });
-  return Math.min(sumHighestPerSource(increases, 1), limits.increase) - Math.min(decrease, limits.decrease);
+  let increase = sumHighestPerSource(increases, 1);
+  for(const item of worn){
+    increase += item.getAbilityBonus(abilityId);
+    decrease += item.getAbilityPenalty(abilityId);
+  }
+  return Math.min(increase, limits.increase) - Math.min(decrease, limits.decrease);
 }
 
 /**
