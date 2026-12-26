@@ -12,6 +12,8 @@ import {
   type ForcePowerChooser,
   type ForcePowerRow,
 } from "@engine/rules/forcePowerChart";
+import "@engine/module";
+import { TalentSpell } from "@engine/talents/TalentSpell";
 
 /** id, label, level (guardian = consular = sentinel), prerequisites, light_recom, dark_recom. */
 function power(id: number, label: string, level: number, prerequisites: number[], light: number, dark: number): ForcePowerRow {
@@ -41,6 +43,14 @@ function chooser(over: Partial<ForcePowerChooser> & { owned?: number[]; picked?:
 }
 
 describe("force power chart", () => {
+  it("reads the Weapon Master's levels from TSL's column", () => {
+    const weaponMaster = 11;
+    const crush = TalentSpell.From2DA({ label: "FORCE_POWER_CRUSH_OPPOSITION_I", usertype: "1", weapmstr: "-1" });
+    const wave = TalentSpell.From2DA({ label: "FORCE_POWER_FORCE_WAVE", usertype: "1", weapmstr: "15" });
+    expect(forcePowerRequiredLevel(crush, weaponMaster)).toBeUndefined();
+    expect(forcePowerRequiredLevel(wave, weaponMaster)).toBe(15);
+  });
+
   it("rows start at a power without prerequisites and follow its tiers", () => {
     const rows = buildForcePowerChart(spells).map((row) => row.map((p) => p.label));
     expect(rows).toEqual([

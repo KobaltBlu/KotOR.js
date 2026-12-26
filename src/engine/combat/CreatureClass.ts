@@ -170,10 +170,10 @@ export class CreatureClass {
     return this.attackBonuses[this.level - 1]?.bab ?? 0;
   }
 
-  /** GetACBonus — acbonus.2da row at level-1. */
+  /** GetACBonus — the acbonus.2da row of the level itself, unlike attack and saves. */
   getACBonus(){
     if(this.level <= 0) return 0;
-    return this.acbonuses[this.level - 1] ?? 0;
+    return this.acbonuses[this.level] ?? 0;
   }
 
   /** GetFortSaveBonus — fort_saves[level-1]. */

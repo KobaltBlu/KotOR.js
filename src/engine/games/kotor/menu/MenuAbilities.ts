@@ -1,4 +1,5 @@
 import type { PadControlGlyph } from "@engine/gui/GameMenu";
+import { GameEngineType } from "@core/enums/engine/GameEngineType";
 import { GameState } from "@engine/runtime/GameState";
 import { GameMenu } from "@engine/gui";
 import type { GUIListBox, GUILabel, GUIButton } from "@engine/gui";
@@ -228,7 +229,7 @@ export class MenuAbilities extends GameMenu {
    */
   buildSpellsList(creature: Creature): any[][] {
     const spells = GameState.SWRuleSet?.spells ?? SWRuleSet.spells ?? [];
-    return createInGamePowerChart(creature, spells);
+    return createInGamePowerChart(creature, spells, GameState.GameKey === GameEngineType.TSL);
   }
 
   private tlk(strRef: number): string {
