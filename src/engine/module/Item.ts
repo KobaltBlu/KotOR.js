@@ -1691,6 +1691,40 @@ export class Item extends GameObject {
     return true;
   }
 
+  /** The latest special attack's visual; it rides on the weapon until the next one. */
+  private specialAttackModel: GpuOdysseyModel | undefined;
+  private specialAttackCount = 0;
+
+  /**
+   * Play a special attack's visual on this weapon.
+   * @param resRef - Model with an `impact` clip
+   * @param node - Weapon node it hangs from, '' for the weapon itself
+   */
+  async playSpecialAttackVisual(resRef: string, node: string): Promise<void> {
+    this.specialAttackModel?.dispose();
+    this.specialAttackModel = undefined;
+    const count = ++this.specialAttackCount;
+    try{
+      const mdl = await MDLLoader.loader.load(resRef);
+      const visual = await GameModels.create(mdl, { animatedByOwner: true, context: this.context });
+      const weapon = this.model;
+      const superseded = count !== this.specialAttackCount;
+      if(superseded || !(weapon instanceof GpuOdysseyModel) || (node && !weapon.hasNode(node))){
+        visual.dispose();
+        return;
+      }
+      weapon.mount(node, visual);
+      visual.playAnimation('impact');
+      this.specialAttackModel = visual;
+    }catch(e){
+      console.warn('Item.playSpecialAttackVisual', resRef, e);
+    }
+  }
+
+  updateSpecialAttackVisual(delta = 0){
+    this.specialAttackModel?.update(delta);
+  }
+
   static FromResRef(resRef: string): Item {
     const buffer = ResourceLoader.loadCachedResource(ResourceTypes['uti'], resRef);
     if(buffer){
@@ -1812,6 +1846,8 @@ export class Item extends GameObject {
 
   destroy(): void {
     this.removeFromPossessor();
+    this.specialAttackModel?.dispose();
+    this.specialAttackModel = undefined;
     super.destroy();
     if(this.placedInWorld){
       if(this.area) this.area.detachObject(this);
