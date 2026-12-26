@@ -66,6 +66,5 @@ export class TabHexEditorState extends TabState {
       this.file.unsaved_changes = true;
     }
     this.editorFileUpdated();
-    this.processEventListener("onEditorFileLoad", [this]);
   }
 }

@@ -10,6 +10,7 @@ import {
   asciiChar,
   byteToHex2,
   formatOffsetForDisplay,
+  moveHexCursor,
   offsetForRow,
   parseByteHex2,
   parseGoToOffset,
@@ -61,6 +62,7 @@ export const TabHexEditor = function (props: BaseTabProps) {
   const showAscii = hexSettings.showAscii;
   const uppercase = hexSettings.uppercase;
   const scrollRef = useRef<HTMLDivElement>(null);
+  const cancelEditRef = useRef(false);
   const dragAnchorRef = useRef<number | null>(null);
   const lastPaintedFocusRef = useRef<number | null>(null);
 
@@ -157,14 +159,33 @@ export const TabHexEditor = function (props: BaseTabProps) {
     (offset: number, hex2: string) => {
       const v = parseByteHex2(hex2);
       if (v === null) return;
-      if (bytes[offset] === v) return;
+      if (tab.bytes[offset] === v) return;
       tab.captureUndoSnapshot();
-      bytes[offset] = v;
+      tab.bytes[offset] = v;
       if (tab.file) tab.file.unsaved_changes = true;
       tab.editorFileUpdated();
       setDataVersion((x) => x + 1);
     },
-    [bytes, tab],
+    [tab],
+  );
+
+  const focusGrid = useCallback(() => scrollRef.current?.focus({ preventScroll: true }), []);
+
+  /** Put the cursor on a byte and bring its row into view. */
+  const moveCursor = useCallback(
+    (offset: number, extend = false) => {
+      setByteSelection((sel) => ({ anchor: extend && sel ? sel.anchor : offset, focus: offset }));
+      const el = scrollRef.current;
+      if (!el) return;
+      const top = rowIndexForOffset(offset, bytesPerRow) * ROW_HEIGHT;
+      if (top < el.scrollTop) {
+        el.scrollTop = top;
+      } else if (top + ROW_HEIGHT > el.scrollTop + el.clientHeight) {
+        el.scrollTop = top + ROW_HEIGHT - el.clientHeight;
+      }
+      syncVisibleRows();
+    },
+    [bytesPerRow, syncVisibleRows],
   );
 
   const onHexEditChange = useCallback(
@@ -173,20 +194,28 @@ export const TabHexEditor = function (props: BaseTabProps) {
       setEditCell({ offset, draft: filtered });
       if (filtered.length === 2) {
         commitByte(offset, filtered);
+        // On to the next byte, ready for its first digit.
+        moveCursor(Math.min(offset + 1, tab.bytes.length - 1));
+        focusGrid();
         setEditCell(null);
       }
     },
-    [commitByte],
+    [commitByte, focusGrid, moveCursor, tab],
   );
 
   const onHexEditBlur = useCallback(
     (offset: number, rawFromInput: string) => {
+      if (cancelEditRef.current) {
+        cancelEditRef.current = false;
+        setEditCell(null);
+        return;
+      }
       const draft = rawFromInput.replace(/[^0-9a-fA-F]/g, "").toUpperCase();
       if (draft.length === 2) {
         commitByte(offset, draft);
       } else if (draft.length === 1) {
         const n = parseHexNibble(draft);
-        if (n !== null) commitByte(offset, `${draft}0`);
+        if (n !== null) commitByte(offset, `0${draft}`);
       }
       setEditCell(null);
     },
@@ -194,7 +223,9 @@ export const TabHexEditor = function (props: BaseTabProps) {
   );
 
   const onVirtualMouseDown = useCallback((e: React.MouseEvent) => {
-    if (e.button !== 0) return;
+    if (e.button !== 0 || e.target instanceof HTMLInputElement) return;
+    // Takes the keyboard, and with it closes a byte that was being edited.
+    focusGrid();
     const o = byteOffsetFromClientPoint(e.clientX, e.clientY);
     if (o === null) {
       setByteSelection(null);
@@ -205,7 +236,42 @@ export const TabHexEditor = function (props: BaseTabProps) {
     dragAnchorRef.current = o;
     lastPaintedFocusRef.current = o;
     setByteSelection({ anchor: o, focus: o });
-  }, []);
+  }, [focusGrid]);
+
+  const onGridKeyDown = useCallback(
+    (e: React.KeyboardEvent<HTMLDivElement>) => {
+      if (e.target !== e.currentTarget || e.altKey) return;
+      const el = e.currentTarget;
+      const command = e.ctrlKey || e.metaKey;
+      const cursor = byteSelection?.focus;
+      if (!command && cursor !== undefined && (e.key === "Enter" || parseHexNibble(e.key) !== null)) {
+        e.preventDefault();
+        setByteSelection({ anchor: cursor, focus: cursor });
+        moveCursor(cursor);
+        setEditCell({
+          offset: cursor,
+          draft: e.key === "Enter" ? byteToHex2(tab.bytes[cursor], uppercase) : e.key.toUpperCase(),
+        });
+        return;
+      }
+      if (command && e.key !== "Home" && e.key !== "End") return;
+      const firstVisible = Math.min(
+        offsetForRow(Math.ceil(el.scrollTop / ROW_HEIGHT), bytesPerRow),
+        Math.max(0, tab.bytes.length - 1),
+      );
+      const to = moveHexCursor(e.key, cursor ?? firstVisible, {
+        byteLength: tab.bytes.length,
+        bytesPerRow,
+        pageRows: Math.max(1, Math.floor(el.clientHeight / ROW_HEIGHT) - 1),
+        toFileEnds: command,
+      });
+      if (to === null) return;
+      e.preventDefault();
+      // With nothing selected, an arrow starts at the first byte on screen.
+      moveCursor(cursor === undefined && e.key.startsWith("Arrow") ? firstVisible : to, e.shiftKey);
+    },
+    [byteSelection, bytesPerRow, moveCursor, tab, uppercase],
+  );
 
   const scrollToOffset = useCallback(
     (offset: number) => {
@@ -224,9 +290,12 @@ export const TabHexEditor = function (props: BaseTabProps) {
     if (off === null || byteLength === 0) return;
     const clamped = Math.min(off, Math.max(0, byteLength - 1));
     scrollToOffset(clamped);
+    setByteSelection({ anchor: clamped, focus: clamped });
     setShowGoTo(false);
     setGoToInput("");
-  }, [goToInput, byteLength, scrollToOffset]);
+    // Once the dialog has closed and given the keyboard back.
+    requestAnimationFrame(focusGrid);
+  }, [goToInput, byteLength, scrollToOffset, focusGrid]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -334,7 +403,11 @@ export const TabHexEditor = function (props: BaseTabProps) {
         if (offset >= byteLength) break;
         const b = bytes[offset] ?? 0;
         const selected = isOffsetInSelection(byteSelection, offset);
-        const cellClass = selected ? "tab-hex-editor__hex-pair tab-hex-editor__hex-pair--selected" : "tab-hex-editor__hex-pair";
+        const cellClass = [
+          "tab-hex-editor__hex-pair",
+          selected ? "tab-hex-editor__hex-pair--selected" : "",
+          byteSelection?.focus === offset ? "tab-hex-editor__hex-pair--cursor" : "",
+        ].filter(Boolean).join(" ");
         const asciiClass = selected
           ? "tab-hex-editor__ascii-char tab-hex-editor__ascii-char--selected"
           : "tab-hex-editor__ascii-char";
@@ -352,12 +425,24 @@ export const TabHexEditor = function (props: BaseTabProps) {
               aria-label={`Edit byte ${offset}`}
               value={editCell.draft}
               autoFocus
+              onFocus={(e) => {
+                cancelEditRef.current = false;
+                // A whole byte is replaced by typing; a first digit waits for its second.
+                const { value } = e.currentTarget;
+                e.currentTarget.setSelectionRange(value.length === 2 ? 0 : value.length, value.length);
+              }}
               onChange={(e) => onHexEditChange(offset, e.target.value)}
               onBlur={(e) => onHexEditBlur(offset, e.currentTarget.value)}
               onKeyDown={(e) => {
                 if (e.key === "Escape") {
+                  // Leaves the byte as it was: closing on blur would keep the digit.
                   e.stopPropagation();
+                  cancelEditRef.current = true;
+                  focusGrid();
                   setEditCell(null);
+                } else if (e.key === "Enter") {
+                  e.preventDefault();
+                  focusGrid();
                 }
               }}
             />,
@@ -409,7 +494,7 @@ export const TabHexEditor = function (props: BaseTabProps) {
       <EditorMenu tab={tab} items={menuItems} />
 
       <div className="tab-hex-editor__toolbar">
-        <span className="tab-hex-editor__status">{statusText}</span>
+        <span className="tab-hex-editor__status" aria-live="polite">{statusText}</span>
         <ForgeButton size="sm" variant="outline-secondary" disabled={!byteLength} onClick={() => setShowGoTo(true)}>
           Go to offset…
         </ForgeButton>
@@ -419,6 +504,10 @@ export const TabHexEditor = function (props: BaseTabProps) {
         ref={scrollRef}
         className="tab-hex-editor__scroll tab-hex-editor__scroll--with-toolbar"
         onScroll={onScroll}
+        tabIndex={0}
+        role="group"
+        aria-label="Bytes. Arrow keys move, two hex digits replace a byte."
+        onKeyDown={onGridKeyDown}
       >
         {byteLength === 0 ? (
           <p className="text-muted p-2">Empty file.</p>

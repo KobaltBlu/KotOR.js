@@ -87,3 +87,36 @@ export function parseGoToOffset(input: string): number | null {
   }
   return null;
 }
+
+/**
+ * Where a movement key takes the cursor from `offset`, or null when `key` doesn't move it.
+ * Arrows stop at the ends of the file; Page Up and Page Down keep the column when they can.
+ */
+export function moveHexCursor(
+  key: string,
+  offset: number,
+  options: { byteLength: number; bytesPerRow: number; pageRows: number; toFileEnds?: boolean },
+): number | null {
+  const { byteLength, bytesPerRow, pageRows, toFileEnds } = options;
+  const last = byteLength - 1;
+  if (last < 0) return null;
+  const rowStart = offset - (offset % bytesPerRow);
+  const byRows = (rows: number) => {
+    const target = offset + rows * bytesPerRow;
+    if (target < 0) return offset % bytesPerRow;
+    if (target <= last) return target;
+    // The last row can be shorter than the column we're in.
+    return rowIndexForOffset(last, bytesPerRow) > rowIndexForOffset(offset, bytesPerRow) ? last : offset;
+  };
+  switch (key) {
+    case "ArrowLeft": return Math.max(0, offset - 1);
+    case "ArrowRight": return Math.min(last, offset + 1);
+    case "ArrowUp": return offset < bytesPerRow ? offset : byRows(-1);
+    case "ArrowDown": return byRows(1);
+    case "PageUp": return byRows(-pageRows);
+    case "PageDown": return byRows(pageRows);
+    case "Home": return toFileEnds ? 0 : rowStart;
+    case "End": return toFileEnds ? last : Math.min(last, rowStart + bytesPerRow - 1);
+    default: return null;
+  }
+}
