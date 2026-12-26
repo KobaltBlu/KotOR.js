@@ -20,22 +20,58 @@ export interface UTXPreviewObject {
   setContext: (context: UI3DRenderer) => void;
   load: () => Promise<void> | void;
   container: KotOR.Gpu.Node;
+  model?: KotOR.GpuOdysseyModel;
 }
 
+interface PreviewSlot {
+  /** The object asked for last. */
+  wanted?: UTXPreviewObject;
+  shown?: UTXPreviewObject;
+}
+
+const slots = new WeakMap<UI3DRenderer, PreviewSlot>();
+
+function takeDown(renderer: UI3DRenderer, object: UTXPreviewObject): void {
+  renderer.detachObject(object.container);
+  try {
+    object.model?.dispose();
+  } catch (e) {
+    console.warn("attachUtxModelPreview: old model not released", e);
+  }
+}
+
+/** Show `object` in the preview, in place of the one shown before it. */
 export async function attachUtxModelPreview(
   renderer: UI3DRenderer,
   object: UTXPreviewObject
 ): Promise<void> {
   object.setContext(renderer);
+  const slot = slots.get(renderer) ?? {};
+  slots.set(renderer, slot);
+  slot.wanted = object;
   if (!utxShouldShow3DPreview()) {
     return;
   }
+  let loaded = false;
   try {
     await object.load();
-    renderer.attachObject(object.container, false);
+    loaded = true;
   } catch (e) {
     // The blueprint can be edited without its model.
     console.warn("attachUtxModelPreview: no preview", e);
+  }
+  if (slot.wanted !== object) {
+    if (slot.shown !== object) takeDown(renderer, object);
+    return;
+  }
+  // The old model stays up until its replacement is ready, so the preview doesn't blink.
+  if (slot.shown && slot.shown !== object) {
+    takeDown(renderer, slot.shown);
+    slot.shown = undefined;
+  }
+  if (loaded) {
+    renderer.attachObject(object.container, false);
+    slot.shown = object;
   }
 }
 

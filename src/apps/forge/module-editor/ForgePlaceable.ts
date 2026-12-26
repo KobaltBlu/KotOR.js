@@ -378,7 +378,11 @@ export class ForgePlaceable extends ForgeGameObject {
     return str.replace(/\0[\s\S]*$/g,'').toLowerCase();
   }
 
-  async loadModel(){
+  loadModel(): Promise<KotOR.GpuOdysseyModel> {
+    return this.loadLatestModel((outdated) => this.buildModel(outdated));
+  }
+
+  private async buildModel(outdated: () => boolean): Promise<KotOR.GpuOdysseyModel | undefined> {
     if(this.model){
       this.model.removeFromParent();
       try{ this.model.dispose(); }catch(e){}
@@ -398,7 +402,12 @@ export class ForgePlaceable extends ForgeGameObject {
         console.warn('ForgePlaceable: model failed to load', modelName, e);
       }
     }
-    this.walkmesh = modelName ? await loadObjectWalkmesh('pwk', modelName + '') : undefined;
+    const walkmesh = modelName ? await loadObjectWalkmesh('pwk', modelName + '') : undefined;
+    if(outdated()){
+      model?.dispose();
+      return undefined;
+    }
+    this.walkmesh = walkmesh;
     this.registerObjectWalkmesh(() => this.walkmesh);
     this.model = model ?? emptyForgeModel();
     this.container.add(this.model);

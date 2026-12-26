@@ -199,13 +199,18 @@ export class ForgeItem extends ForgeGameObject {
     return this.kBaseItem = twodaObject.getRowByIndex(this.baseItem);
   }
 
-  async loadModel(){
+  loadModel(): Promise<KotOR.GpuOdysseyModel> {
+    return this.loadLatestModel((outdated) => this.buildModel(outdated));
+  }
+
+  private async buildModel(outdated: () => boolean): Promise<KotOR.GpuOdysseyModel | undefined> {
     if(this.model){
       this.model.removeFromParent();
       try{ this.model.dispose(); }catch(e){}
     }
 
     if(!this.baseItem){
+      this.modelLoading = false;
       this.model = emptyForgeModel();
       return this.model;
     }
@@ -220,10 +225,12 @@ export class ForgeItem extends ForgeGameObject {
     }catch(e){
       console.error(e);
     }
-    this.model = model ?? emptyForgeModel();
-    if(model && this.context && this.context.scene){
-      this.context.scene.add(this.model);
+    if(outdated()){
+      model?.dispose();
+      return undefined;
     }
+    this.model = model ?? emptyForgeModel();
+    this.container.add(this.model);
     this.modelLoading = false;
     this.processEventListener('onModelChange', [this]);
     return this.model;

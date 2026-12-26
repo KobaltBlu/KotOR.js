@@ -361,7 +361,11 @@ export class ForgeDoor extends ForgeGameObject {
     return str.replace(/\0[\s\S]*$/g,'').toLowerCase();
   }
 
-  async loadModel(){
+  loadModel(): Promise<KotOR.GpuOdysseyModel> {
+    return this.loadLatestModel((outdated) => this.buildModel(outdated));
+  }
+
+  private async buildModel(outdated: () => boolean): Promise<KotOR.GpuOdysseyModel | undefined> {
     if(this.model){
       this.model.removeFromParent();
       try{ this.model.dispose(); }catch(e){}
@@ -383,7 +387,12 @@ export class ForgeDoor extends ForgeGameObject {
         console.error(e);
       }
     }
-    this.walkmeshClosed = modelName ? await loadObjectWalkmesh('dwk', modelName + '0') : undefined;
+    const walkmesh = modelName ? await loadObjectWalkmesh('dwk', modelName + '0') : undefined;
+    if(outdated()){
+      model?.dispose();
+      return undefined;
+    }
+    this.walkmeshClosed = walkmesh;
     this.registerObjectWalkmesh(() => this.walkmeshClosed);
     this.model = model ?? emptyForgeModel();
     this.modelLoading = false;

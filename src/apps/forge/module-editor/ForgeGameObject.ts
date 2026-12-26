@@ -116,6 +116,23 @@ export class ForgeGameObject extends EventListenerModel {
     this.templateResType = resType;
   }
 
+  private modelRequest?: Promise<KotOR.GpuOdysseyModel>;
+  private modelRequestId = 0;
+
+  /**
+   * Run `load` as the newest model load. An older one still running is told it is outdated,
+   * and gives its caller the newest model.
+   */
+  protected loadLatestModel(
+    load: (outdated: () => boolean) => Promise<KotOR.GpuOdysseyModel | undefined>
+  ): Promise<KotOR.GpuOdysseyModel> {
+    const id = ++this.modelRequestId;
+    const request: Promise<KotOR.GpuOdysseyModel> = load(() => id !== this.modelRequestId)
+      .then((model) => model ?? this.modelRequest!);
+    this.modelRequest = request;
+    return request;
+  }
+
   /**
    * Debounced blueprint reload so typing a resref does not thrash disk/KEY loads.
    */
