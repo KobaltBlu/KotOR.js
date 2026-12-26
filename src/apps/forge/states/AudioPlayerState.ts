@@ -8,6 +8,7 @@ import { pathParse } from "@apps/forge/helpers/PathParse";
 import { getSessionSettings } from "@apps/forge/settings/forgeSessionSettings";
 import { ForgeFileSystem, ForgeFileSystemResponseType } from "@apps/forge/ForgeFileSystem";
 import { forgeAudioSettings } from "@apps/forge/settings/forgeEditorsSettings";
+import { notifyError, notifySuccess } from "@apps/forge/messages/ForgeMessages";
 import { ForgeStatusBarState } from "@apps/forge/states/ForgeStatusBarState";
 import { AudioFileAudioType } from "@core/enums/audio/AudioFileAudioType";
 import { AudioFileWaveEncoding } from "@core/enums/audio/AudioFileWaveEncoding";
@@ -24,6 +25,9 @@ export type AudioPlayerEventListenerTypes =
   | "onOpen"
   | "onOstState"
   | "onFloatingMiniPlayerPrefs";
+
+/** How a load ended. `superseded`: something else was asked for meanwhile. */
+type LoadOutcome = "loaded" | "failed" | "superseded";
 
 export interface TabManagerEventListeners {
   onPlay: Function[];
@@ -92,7 +96,7 @@ export class AudioPlayerState {
   // this.gainNode.gain.value = 0.25;
   // this.source = AudioEngine.GetAudioEngine.audioCtx.createBufferSource;
   static file?: EditorFile;
-  static audioFile: KotOR.AudioFile;
+  static audioFile?: KotOR.AudioFile;
   static buffer: any;
 
   static eventListeners: TabManagerEventListeners = {
@@ -186,6 +190,8 @@ export class AudioPlayerState {
   /** Shuffle play order for OST and manual playlists. */
   static ostShuffle: boolean = false;
   private static ostStarting: boolean = false;
+  /** Counts what the player was asked to do, so a slow load can tell that it is no longer wanted. */
+  private static request: number = 0;
 
   private static shuffleInPlace(order: number[]): void {
     for (let i = order.length - 1; i > 0; i--) {
@@ -308,27 +314,38 @@ export class AudioPlayerState {
     AudioPlayerState.Stop();
 
     AudioPlayerState.file = file;
+    // Until this one is read, there is nothing to play: not the sound before it either.
+    AudioPlayerState.audioFile = undefined;
+    AudioPlayerState.buffer = null;
     if(file instanceof EditorFile){
+      AudioPlayerState.loading = true;
+      const failed = (e: unknown) => {
+        console.error(e);
+        if(AudioPlayerState.file !== file) return;
+        AudioPlayerState.file = undefined;
+        AudioPlayerState.loading = false;
+        AudioPlayerState.publishNowPlayingStatus();
+        notifyError(`${file.getFilename()} couldn't be opened.`);
+      };
       file.readFile().then( (response) => {
+        if(AudioPlayerState.file !== file) return;
         try{
           if(!response.buffer ){
             throw new Error('Audio Buffer is undefined');
           }
           AudioPlayerState.audioFile = new KotOR.AudioFile(response.buffer);
           AudioPlayerState.audioFile.filename = file.resref+'.'+file.ext;
-          if(AudioPlayerState.isPlaying()){
-            AudioPlayerState.Stop();
+          AudioPlayerState.publishNowPlayingStatus();
+          // Not if Stop was pressed meanwhile.
+          if(AudioPlayerState.loading){
+            AudioPlayerState.Play();
           }
-          if(AudioPlayerState.buffer){
-            AudioPlayerState.buffer = null;
-          }
-          AudioPlayerState.Play();
           AudioPlayerState.ProcessEventListener('onOpen', [AudioPlayerState.audioFile]);
         }
         catch (e) {
-          console.error(e);
+          failed(e);
         }
-      });
+      }, failed);
     }
   }
 
@@ -477,9 +494,10 @@ export class AudioPlayerState {
     AudioPlayerState.Stop();
   }
 
-  private static async loadGameMusicResRef(resRef: string, displayTitle: string): Promise<void> {
+  private static async loadGameMusicResRef(resRef: string, displayTitle: string, request: number): Promise<void> {
     const filePath = path.join("streammusic", `${resRef}.wav`);
     const buffer = await KotOR.GameFileSystem.readFile(filePath);
+    if (request !== AudioPlayerState.request) return;
     AudioPlayerState.file = undefined;
     AudioPlayerState.audioFile = new KotOR.AudioFile(buffer);
     AudioPlayerState.audioFile.filename = `${displayTitle} (${resRef})`;
@@ -488,8 +506,9 @@ export class AudioPlayerState {
     AudioPlayerState.emitOstState();
   }
 
-  private static async loadEditorFileForPlayback(file: EditorFile): Promise<void> {
+  private static async loadEditorFileForPlayback(file: EditorFile, request: number): Promise<void> {
     const response = await file.readFile();
+    if (request !== AudioPlayerState.request) return;
     if (!response.buffer) {
       throw new Error("Audio Buffer is undefined");
     }
@@ -504,27 +523,34 @@ export class AudioPlayerState {
   /**
    * Tries the track at `playCursor`; on missing file, advances in play order up to one full pass.
    */
-  private static async loadPlaylistCursorWithRetry(attempts = 0): Promise<boolean> {
+  private static async loadPlaylistCursorWithRetry(attempts = 0, request = ++AudioPlayerState.request): Promise<LoadOutcome> {
     const n = AudioPlayerState.playlist.length;
     if (!n || !AudioPlayerState.playOrder.length || attempts >= n) {
-      return false;
+      if (n && AudioPlayerState.ostMode) {
+        notifyError("None of the game's music files could be read.");
+      }
+      return "failed";
     }
     const physical = AudioPlayerState.playOrder[AudioPlayerState.playCursor];
     const t = AudioPlayerState.playlist[physical];
     if (!t) {
-      return false;
+      return "failed";
     }
     try {
       if (t.type === "stream_music") {
-        await AudioPlayerState.loadGameMusicResRef(t.resRef, t.title);
+        await AudioPlayerState.loadGameMusicResRef(t.resRef, t.title, request);
       } else {
-        await AudioPlayerState.loadEditorFileForPlayback(t.file);
+        await AudioPlayerState.loadEditorFileForPlayback(t.file, request);
       }
-      return true;
+      return request === AudioPlayerState.request ? "loaded" : "superseded";
     } catch (e) {
+      if (request !== AudioPlayerState.request) return "superseded";
       console.warn("Playlist: could not load track", t, e);
+      if (t.type === "editor_file") {
+        notifyError(`${t.title} couldn't be opened.`);
+      }
       AudioPlayerState.playCursor = (AudioPlayerState.playCursor + 1) % n;
-      return AudioPlayerState.loadPlaylistCursorWithRetry(attempts + 1);
+      return AudioPlayerState.loadPlaylistCursorWithRetry(attempts + 1, request);
     }
   }
 
@@ -534,9 +560,7 @@ export class AudioPlayerState {
     }
     const entries = AudioPlayerState.getAmbientMusicPlaylistEntries();
     if (!entries.length) {
-      console.warn(
-        "Ambient OST: no tracks in ambientmusic.2da (or table not loaded). Open a project / game assets first.",
-      );
+      notifyError("There's no game music to play. Load a game directory first.");
       return;
     }
     AudioPlayerState.ostStarting = true;
@@ -554,9 +578,12 @@ export class AudioPlayerState {
       AudioPlayerState.playCursor = 0;
       AudioPlayerState.Reset();
       AudioPlayerState.Stop();
-      const ok = await AudioPlayerState.loadPlaylistCursorWithRetry();
-      if (!ok) {
-        console.warn("Ambient OST: no streammusic files could be loaded.");
+      const outcome = await AudioPlayerState.loadPlaylistCursorWithRetry();
+      if (outcome === "superseded") {
+        AudioPlayerState.emitOstState();
+        return;
+      }
+      if (outcome === "failed") {
         AudioPlayerState.clearOstMode();
         return;
       }
@@ -575,8 +602,12 @@ export class AudioPlayerState {
     AudioPlayerState.playCursor =
       (AudioPlayerState.playCursor + delta + n) % n;
     AudioPlayerState.Stop();
-    const ok = await AudioPlayerState.loadPlaylistCursorWithRetry();
-    if (ok) {
+    const outcome = await AudioPlayerState.loadPlaylistCursorWithRetry();
+    if (outcome === "superseded") {
+      AudioPlayerState.emitOstState();
+      return;
+    }
+    if (outcome === "loaded") {
       AudioPlayerState.Play();
     } else if (AudioPlayerState.ostMode) {
       AudioPlayerState.stopAmbientMusicOst();
@@ -617,9 +648,12 @@ export class AudioPlayerState {
         );
         AudioPlayerState.Reset();
         AudioPlayerState.Stop();
-        const ok = await AudioPlayerState.loadPlaylistCursorWithRetry();
-        if (!ok) {
-          console.warn("Ambient OST: no streammusic files could be loaded.");
+        const outcome = await AudioPlayerState.loadPlaylistCursorWithRetry();
+        if (outcome === "superseded") {
+          AudioPlayerState.emitOstState();
+          return;
+        }
+        if (outcome === "failed") {
           AudioPlayerState.clearOstMode();
           return;
         }
@@ -637,8 +671,12 @@ export class AudioPlayerState {
     }
     AudioPlayerState.playCursor = pos;
     AudioPlayerState.Stop();
-    const ok = await AudioPlayerState.loadPlaylistCursorWithRetry();
-    if (ok) {
+    const outcome = await AudioPlayerState.loadPlaylistCursorWithRetry();
+    if (outcome === "superseded") {
+      AudioPlayerState.emitOstState();
+      return;
+    }
+    if (outcome === "loaded") {
       AudioPlayerState.Play();
     } else {
       AudioPlayerState.stopAmbientMusicOst();
@@ -662,8 +700,12 @@ export class AudioPlayerState {
     }
     AudioPlayerState.playCursor = pos;
     AudioPlayerState.Stop();
-    const ok = await AudioPlayerState.loadPlaylistCursorWithRetry();
-    if (ok) {
+    const outcome = await AudioPlayerState.loadPlaylistCursorWithRetry();
+    if (outcome === "superseded") {
+      AudioPlayerState.emitOstState();
+      return;
+    }
+    if (outcome === "loaded") {
       AudioPlayerState.Play();
     } else if (AudioPlayerState.ostMode) {
       AudioPlayerState.stopAmbientMusicOst();
@@ -689,7 +731,18 @@ export class AudioPlayerState {
         file,
       });
     }
-    AudioPlayerState.rebuildPlayOrder();
+    if (!AudioPlayerState.playOrder.length) {
+      AudioPlayerState.rebuildPlayOrder();
+    }
+    // New files go in after the one that is playing, which keeps its place.
+    for (let added = AudioPlayerState.playOrder.length; added < AudioPlayerState.playlist.length; added++) {
+      const order = AudioPlayerState.playOrder;
+      const first = Math.min(order.length, AudioPlayerState.playCursor + 1);
+      const at = AudioPlayerState.ostShuffle
+        ? first + Math.floor(Math.random() * (order.length - first + 1))
+        : order.length;
+      order.splice(at, 0, added);
+    }
     if (AudioPlayerState.playCursor >= AudioPlayerState.playOrder.length) {
       AudioPlayerState.playCursor = 0;
     }
@@ -735,10 +788,10 @@ export class AudioPlayerState {
     AudioPlayerState.emitOstState();
     if (wasCurrent) {
       AudioPlayerState.Stop();
-      void AudioPlayerState.loadPlaylistCursorWithRetry().then((ok) => {
-        if (ok) {
+      void AudioPlayerState.loadPlaylistCursorWithRetry().then((outcome) => {
+        if (outcome === "loaded") {
           AudioPlayerState.Play();
-        } else if (AudioPlayerState.ostMode) {
+        } else if (outcome === "failed" && AudioPlayerState.ostMode) {
           AudioPlayerState.stopAmbientMusicOst();
         }
       });
@@ -810,43 +863,39 @@ export class AudioPlayerState {
     return fn.includes(`(${ent.resRef})`);
   }
 
-  private static async ensurePlaylistEntryLoaded(): Promise<boolean> {
+  private static async ensurePlaylistEntryLoaded(request: number): Promise<LoadOutcome> {
     if (!AudioPlayerState.playlist.length || !AudioPlayerState.playOrder.length) {
-      return true;
+      return "loaded";
     }
-    if (AudioPlayerState.currentPlaylistEntryMatchesBuffer() && AudioPlayerState.buffer) {
-      return true;
+    if (AudioPlayerState.currentPlaylistEntryMatchesBuffer()) {
+      return "loaded";
     }
-    return AudioPlayerState.loadPlaylistCursorWithRetry();
+    return AudioPlayerState.loadPlaylistCursorWithRetry(0, request);
   }
 
-  static GetAudioBuffer(onBuffered?: Function){
-    if(AudioPlayerState.buffer == null){
-      AudioPlayerState.audioFile.getPlayableByteStream().then((data: Uint8Array) => {
-        try{
-          // decodeAudioData detaches what it's given, and these bytes can be the
-          // open file's own buffer (saved with the open tabs), so decode a copy.
-          const ab = data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength) as ArrayBuffer;
-          KotOR.AudioEngine.GetAudioEngine().audioCtx.decodeAudioData(ab, (buffer: any) => {
-            AudioPlayerState.buffer = buffer;
-            if(typeof onBuffered === 'function')
-              onBuffered(AudioPlayerState.buffer);
-          }, (error: any) => {
-            console.error("decodeAudioData error", error);
-
-            // AudioPlayerState.buffer = pcm.toAudioBuffer(data);
-            console.error('decodeAudioData failed; buffer unavailable', AudioPlayerState.buffer)
-            if(typeof onBuffered === 'function')
-              onBuffered(AudioPlayerState.buffer);
-          });
-        }catch( e ){
-
-        }
-      });
-    }else{
-      if(onBuffered != null)
-        onBuffered(AudioPlayerState.buffer);
+  /** Decode the open sound. Neither callback runs if another sound was opened meanwhile. */
+  static GetAudioBuffer(onBuffered?: (buffer: AudioBuffer) => void, onFailed?: (error: unknown) => void){
+    if(AudioPlayerState.buffer){
+      onBuffered?.(AudioPlayerState.buffer);
+      return;
     }
+    const audioFile = AudioPlayerState.audioFile;
+    if(!audioFile) return;
+    const decode = async (): Promise<AudioBuffer> => {
+      const data: Uint8Array = await audioFile.getPlayableByteStream();
+      // decodeAudioData detaches what it's given, and these bytes can be the
+      // open file's own buffer (saved with the open tabs), so decode a copy.
+      const ab = data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength) as ArrayBuffer;
+      return KotOR.AudioEngine.GetAudioEngine().audioCtx.decodeAudioData(ab);
+    };
+    void decode().then((buffer) => {
+      if(AudioPlayerState.audioFile !== audioFile) return;
+      AudioPlayerState.buffer = buffer;
+      onBuffered?.(buffer);
+    }, (error) => {
+      console.error("Audio could not be decoded", error);
+      if(AudioPlayerState.audioFile === audioFile) onFailed?.(error);
+    });
   }
 
   static isPlaying() {
@@ -882,73 +931,89 @@ export class AudioPlayerState {
   }
 
   static Play(){
-    AudioPlayerState.source = KotOR.AudioEngine.GetAudioEngine().audioCtx.createBufferSource();
-    AudioPlayerState.loading = false;
-    void AudioPlayerState.ensurePlaylistEntryLoaded().then((ready) => {
-      if (!ready && AudioPlayerState.playOrder.length > 0) {
+    const request = ++AudioPlayerState.request;
+    AudioPlayerState.loading = true;
+    void AudioPlayerState.ensurePlaylistEntryLoaded(request).then((outcome) => {
+      if (outcome === "superseded" || request !== AudioPlayerState.request) {
         return;
       }
-      if (!AudioPlayerState.loading) {
-        AudioPlayerState.GetAudioBuffer((data: any) => {
-          if (AudioPlayerState.source) {
-            AudioPlayerState.loading = false;
-            let offset = AudioPlayerState.pausedAt;
-            AudioPlayerState.source.buffer = AudioPlayerState.buffer;
-            AudioPlayerState.analyser =
-              KotOR.AudioEngine.GetAudioEngine().audioCtx.createAnalyser();
-            AudioPlayerState.analyser.fftSize = 128;
-            AudioPlayerState.source.connect(AudioPlayerState.analyser);
-            AudioPlayerState.analyser.connect(AudioPlayerState.gainNode);
-            AudioPlayerState.gainNode.connect(
-              KotOR.AudioEngine.musicChannel.getGainNode(),
-            );
-            AudioPlayerState.source.loop = false;
-            AudioPlayerState.source.start(0, offset);
-
-            AudioPlayerState.analyserBufferLength =
-              AudioPlayerState.analyser.frequencyBinCount;
-            AudioPlayerState.analyserData = new Uint8Array(
-              AudioPlayerState.analyserBufferLength,
-            );
-
-            AudioPlayerState.startedAt =
-              KotOR.AudioEngine.GetAudioEngine().audioCtx.currentTime - offset;
-            AudioPlayerState.pausedAt = 0;
-            AudioPlayerState.playing = true;
-
-            AudioPlayerState.source.onended = () => {
-              AudioPlayerState.Stop();
-              if (AudioPlayerState.loop && !AudioPlayerState.ostMode) {
-                AudioPlayerState.ProcessEventListener("onLoop");
-                AudioPlayerState.Play();
-                return;
-              }
-              const qn = AudioPlayerState.playOrder.length;
-              const advanceQueue =
-                qn > 0 && (AudioPlayerState.ostMode || qn > 1);
-              if (advanceQueue) {
-                AudioPlayerState.playCursor =
-                  (AudioPlayerState.playCursor + 1) % qn;
-                void AudioPlayerState.loadPlaylistCursorWithRetry().then((ok) => {
-                  if (
-                    ok &&
-                    (AudioPlayerState.ostMode ||
-                      AudioPlayerState.playOrder.length > 0)
-                  ) {
-                    AudioPlayerState.Play();
-                  } else if (AudioPlayerState.ostMode) {
-                    AudioPlayerState.stopAmbientMusicOst();
-                  }
-                });
-              }
-            };
-
-            AudioPlayerState.ResumeLoop();
-            AudioPlayerState.ProcessEventListener("onPlay");
-            AudioPlayerState.publishNowPlayingStatus();
-          }
-        });
+      if (outcome === "failed") {
+        AudioPlayerState.loading = false;
+        return;
       }
+      if (!AudioPlayerState.audioFile) {
+        // It plays when it has been read; with nothing open there is nothing to wait for.
+        AudioPlayerState.loading = !!AudioPlayerState.file;
+        return;
+      }
+      AudioPlayerState.GetAudioBuffer(() => {
+        if (request !== AudioPlayerState.request) {
+          return;
+        }
+        AudioPlayerState.releaseSource();
+        AudioPlayerState.source = KotOR.AudioEngine.GetAudioEngine().audioCtx.createBufferSource();
+        AudioPlayerState.loading = false;
+        let offset = AudioPlayerState.pausedAt;
+        AudioPlayerState.source.buffer = AudioPlayerState.buffer;
+        AudioPlayerState.analyser =
+          KotOR.AudioEngine.GetAudioEngine().audioCtx.createAnalyser();
+        AudioPlayerState.analyser.fftSize = 128;
+        AudioPlayerState.source.connect(AudioPlayerState.analyser);
+        AudioPlayerState.analyser.connect(AudioPlayerState.gainNode);
+        AudioPlayerState.gainNode.connect(
+          KotOR.AudioEngine.musicChannel.getGainNode(),
+        );
+        AudioPlayerState.source.loop = false;
+        AudioPlayerState.source.start(0, offset);
+
+        AudioPlayerState.analyserBufferLength =
+          AudioPlayerState.analyser.frequencyBinCount;
+        AudioPlayerState.analyserData = new Uint8Array(
+          AudioPlayerState.analyserBufferLength,
+        );
+
+        AudioPlayerState.startedAt =
+          KotOR.AudioEngine.GetAudioEngine().audioCtx.currentTime - offset;
+        AudioPlayerState.pausedAt = 0;
+        AudioPlayerState.playing = true;
+
+        AudioPlayerState.source.onended = () => {
+          AudioPlayerState.Stop();
+          if (AudioPlayerState.loop && !AudioPlayerState.ostMode) {
+            AudioPlayerState.ProcessEventListener("onLoop");
+            AudioPlayerState.Play();
+            return;
+          }
+          const qn = AudioPlayerState.playOrder.length;
+          const advanceQueue =
+            qn > 0 && (AudioPlayerState.ostMode || qn > 1);
+          if (advanceQueue) {
+            AudioPlayerState.playCursor =
+              (AudioPlayerState.playCursor + 1) % qn;
+            void AudioPlayerState.loadPlaylistCursorWithRetry().then((outcome) => {
+              if (
+                outcome === "loaded" &&
+                (AudioPlayerState.ostMode ||
+                  AudioPlayerState.playOrder.length > 0)
+              ) {
+                AudioPlayerState.Play();
+              } else if (outcome === "failed" && AudioPlayerState.ostMode) {
+                AudioPlayerState.stopAmbientMusicOst();
+              }
+            });
+          }
+        };
+
+        AudioPlayerState.ResumeLoop();
+        AudioPlayerState.ProcessEventListener("onPlay");
+        AudioPlayerState.publishNowPlayingStatus();
+      }, () => {
+        if (request !== AudioPlayerState.request) {
+          return;
+        }
+        AudioPlayerState.loading = false;
+        notifyError(`${AudioPlayerState.audioFile?.filename || "This file"} can't be played: it isn't a sound Forge can read.`);
+      });
     });
   }
 
@@ -971,7 +1036,7 @@ export class AudioPlayerState {
     AudioPlayerState.publishNowPlayingStatus();
   }
 
-  static Stop(options?: AudioPlayerStopOptions){
+  private static releaseSource(){
     try{
       if(AudioPlayerState.source){
         // stop schedules onended; clear first so user Stop / Pause / skip
@@ -981,6 +1046,13 @@ export class AudioPlayerState {
         AudioPlayerState.source.stop(0);
       }
     }catch(e){ /* loaded but never started, so there is nothing to stop */ }
+  }
+
+  static Stop(options?: AudioPlayerStopOptions){
+    // A sound still loading must not start after this.
+    AudioPlayerState.request++;
+    AudioPlayerState.loading = false;
+    AudioPlayerState.releaseSource();
     AudioPlayerState.pausedAt = 0;
     AudioPlayerState.startedAt = 0;
     AudioPlayerState.playing = false;
@@ -1079,51 +1151,60 @@ export class AudioPlayerState {
     return new Uint8Array(0);
   }
 
-  static async ExportAudio() {
-    const af = AudioPlayerState.audioFile;
-    if (!af) {
-      console.warn('ExportAudio: no audio file loaded');
-      return;
-    }
-
-    const exportData = await AudioPlayerState.getAudioExportBytes();
-    if (!exportData.length) {
-      console.warn('ExportAudio: no data to write');
-      return;
-    }
-
-    if(KotOR.ApplicationProfile.ENV == KotOR.ApplicationEnvironment.ELECTRON){
-      let payload = await dialog.showSaveDialog({
-        title: 'Export Audio File',
-        defaultPath: String(af.filename || 'export').replace(/\.(mp3|MP3)$/, '.wav'),
-        properties: ['createDirectory'],
-        filters: [
-          {name: 'Wave File', extensions: ['wav']},
-        ]
-      });
-
-      if(!payload.canceled && typeof payload.filePath != 'undefined'){
-        await writeFileSafely(payload.filePath, exportData);
-        console.log('AudioFile Saved', payload.filePath);
-      }
-    }else{
-      showSaveFilePicker({
-        suggestedName: String(af.filename || 'export.wav').replace(/\.(mp3|MP3)$/, '.wav'),
-        types: [{
-          description: 'WAV File',
-          accept: {'audio/wav': ['.wav']},
-        }]
-      } as SaveFilePickerOptions ).then( async (handle: FileSystemFileHandle) => {
-        if(handle){
-          const writable = await handle.createWritable();
-          await writable.write(exportData as any);
-          await writable.close();
-          console.log('AudioFile Saved', handle.name);
-        }
-      })
-    }
+  /** The open sound's name as a .wav file name. */
+  static getExportFilename(): string {
+    const name = String(AudioPlayerState.audioFile?.filename || '')
+      .replace(/\.(mp3|wav)$/i, '')
+      .replace(/[\\/:*?"<>|]/g, '')
+      .trim();
+    return `${name || 'export'}.wav`;
   }
 
+  static async ExportAudio(): Promise<void> {
+    if (!AudioPlayerState.audioFile) {
+      notifyError('Open a sound first, then export it.');
+      return;
+    }
+    const filename = AudioPlayerState.getExportFilename();
+    try {
+      const exportData = await AudioPlayerState.getAudioExportBytes();
+      if (!exportData.length) {
+        notifyError(`${filename} couldn't be exported: there's no sound in this file.`);
+        return;
+      }
+
+      if(KotOR.ApplicationProfile.ENV == KotOR.ApplicationEnvironment.ELECTRON){
+        const payload = await dialog.showSaveDialog({
+          title: 'Export Audio File',
+          defaultPath: filename,
+          properties: ['createDirectory'],
+          filters: [
+            {name: 'Wave File', extensions: ['wav']},
+          ]
+        });
+        if(!payload || payload.canceled || !payload.filePath) return;
+        await writeFileSafely(payload.filePath, exportData);
+        notifySuccess(`Exported to ${payload.filePath}.`);
+      }else{
+        const handle: FileSystemFileHandle = await showSaveFilePicker({
+          suggestedName: filename,
+          types: [{
+            description: 'WAV File',
+            accept: {'audio/wav': ['.wav']},
+          }]
+        } as SaveFilePickerOptions);
+        const writable = await handle.createWritable();
+        await writable.write(exportData as any);
+        await writable.close();
+        notifySuccess(`Exported to ${handle.name}.`);
+      }
+    } catch (e: any) {
+      // Closing the browser's picker is a cancel, not a failure.
+      if (e?.name === 'AbortError') return;
+      console.error('ExportAudio', e);
+      notifyError(`${filename} couldn't be exported: ${e?.message || e}`);
+    }
+  }
 
   static SetLoop(loop: boolean): void {
     AudioPlayerState.loop = !!loop;
@@ -1142,15 +1223,7 @@ export class AudioPlayerState {
     const duration = AudioPlayerState.GetDuration();
     const clamped = Math.max(0, Math.min(seconds, duration > 0 ? duration : seconds));
     const wasPlaying = AudioPlayerState.playing;
-    try {
-      if (AudioPlayerState.source) {
-        AudioPlayerState.source.onended = null;
-        AudioPlayerState.source.disconnect();
-        AudioPlayerState.source.stop(0);
-      }
-    } catch (e) {
-      /* ignore */
-    }
+    AudioPlayerState.releaseSource();
     AudioPlayerState.playing = false;
     AudioPlayerState.pausedAt = clamped;
     AudioPlayerState.startedAt = 0;
