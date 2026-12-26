@@ -14,7 +14,6 @@ import { GameEffectDurationType } from "@core/enums/effects/GameEffectDurationTy
 import { AttackResult } from "@core/enums/combat/AttackResult";
 import type { TalentFeat } from "@engine/talents/TalentFeat";
 import { CombatFeatType } from "@core/enums/combat/CombatFeatType";
-import { WeaponWield } from "@core/enums/combat/WeaponWield";
 import { Dice } from "@core/utility/Dice";
 import { DiceType } from "@core/enums/combat/DiceType";
 import {
@@ -26,6 +25,7 @@ import {
 } from "@engine/combat/damageMitigation";
 import { createDamageLog, type AttackLog } from "@engine/combat/combatLog";
 import { getFeatDamageBonus, getStrengthDamage } from "@engine/combat/tslAttackBonuses";
+import { getWeaponSpecializationBonus } from "@engine/combat/weaponTraining";
 import { getDoorCuttingDamage } from "@engine/combat/doorCutting";
 import { getAttackEffectBonus, getDamageIncreaseBonusesByChannel } from "@engine/effects/effectBonuses";
 import type { EffectDamageShield } from "@engine/effects/EffectDamageShield";
@@ -442,38 +442,7 @@ export class CombatAttackData {
    * @returns The weapon specialization bonus
    */
   calculateWeaponSpecBonus(creature: Creature, weapon: Item): number {
-    let bonus = 0;
-    if(!creature){ return 0; }
-    
-    switch(weapon.getWeaponWield()){
-      case WeaponWield.BLASTER_PISTOL:
-        if(creature.getHasFeat(CombatFeatType.WEAPON_SPEC_BLASTER)){
-          bonus += 2;
-        }
-      break;
-      case WeaponWield.BLASTER_RIFLE:
-        if(creature.getHasFeat(CombatFeatType.WEAPON_SPEC_BLASTER_RIFLE)){
-          bonus += 2;
-        }
-      break;
-      case WeaponWield.BLASTER_HEAVY:
-        if(creature.getHasFeat(CombatFeatType.WEAPON_SPEC_HEAVY_WEAPONS)){
-          bonus += 2;
-        }
-      break;
-      case WeaponWield.ONE_HANDED_SWORD:
-      case WeaponWield.TWO_HANDED_SWORD:
-      case WeaponWield.STUN_BATON:
-        if(weapon.baseItemId == 8 || weapon.baseItemId == 9 || weapon.baseItemId == 10){
-          if(creature.getHasFeat(CombatFeatType.WEAPON_SPEC_LIGHTSABER)){
-            bonus += 2;
-          }
-        }else if(creature.getHasFeat(CombatFeatType.WEAPON_SPEC_MELEE_WEAPONS)){
-          bonus += 2;
-        }
-      break;
-    }
-    return bonus;
+    return creature ? getWeaponSpecializationBonus(creature, weapon) : 0;
   }
 
   /**

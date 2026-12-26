@@ -1,4 +1,5 @@
 import type { PadControlGlyph } from "@engine/gui/GameMenu";
+import { GameEngineType } from "@core/enums/engine/GameEngineType";
 import { GameState } from "@engine/runtime/GameState";
 import { GameMenu } from "@engine/gui";
 import type { GUIListBox, GUILabel, GUIButton, GUIControl } from "@engine/gui";
@@ -590,42 +591,28 @@ export class MenuEquipment extends GameMenu {
   protected updateWeaponStatLabels(currentPC: Creature) {
     const rWeap = currentPC.GetItemInSlot(ModuleCreatureArmorSlot.RIGHTHAND);
     const lWeap = currentPC.GetItemInSlot(ModuleCreatureArmorSlot.LEFTHAND);
-    const bab = currentPC.getBaseAttackBonus();
     const twoHand = isTwoHandedWeapon(rWeap);
 
-    // Right hand (unarmed uses right-hand to-hit when no weapons — empty path)
-    if(rWeap){
-      const atk = getEquipScreenAttackBonus(currentPC, rWeap, false);
-      const dmg = getEquipScreenDamageRange(currentPC, rWeap);
-      this.setStatLabel(this.LBL_ATKR, dmg.max > 0 ? formatDamageRange(dmg.min, dmg.max) : '', false);
-      this.setStatLabel(this.LBL_TOHITR, formatAttackBonus(atk), atk > bab);
-    }else if(!lWeap){
-      const atk = getEquipScreenAttackBonus(currentPC, undefined, false);
-      this.setStatLabel(this.LBL_ATKR, '', false);
-      this.setStatLabel(this.LBL_TOHITR, formatAttackBonus(atk), atk > bab);
-    }else{
-      this.setStatLabel(this.LBL_ATKR, '', false);
-      this.setStatLabel(this.LBL_TOHITR, '', false);
-    }
+    this.showWeaponStats(currentPC, rWeap, false, this.LBL_ATKR, this.LBL_TOHITR);
 
-    // Left hand / two-hand mirror
-    if(twoHand && rWeap){
-      const atk = getEquipScreenAttackBonus(currentPC, rWeap, true);
-      const dmg = getEquipScreenDamageRange(currentPC, rWeap, true);
-      this.setStatLabel(this.LBL_ATKL, dmg.max > 0 ? formatDamageRange(dmg.min, dmg.max) : '', false);
-      this.setStatLabel(this.LBL_TOHITL, formatAttackBonus(atk), atk > bab);
-      this.setSlotIconAlpha(this.LBL_INV_WEAP_L, 0.25);
-    }else if(lWeap){
-      const atk = getEquipScreenAttackBonus(currentPC, lWeap, true);
-      const dmg = getEquipScreenDamageRange(currentPC, lWeap, true);
-      this.setStatLabel(this.LBL_ATKL, dmg.max > 0 ? formatDamageRange(dmg.min, dmg.max) : '', false);
-      this.setStatLabel(this.LBL_TOHITL, formatAttackBonus(atk), atk > bab);
-      this.setSlotIconAlpha(this.LBL_INV_WEAP_L, 1);
+    // A double weapon shows its second blade in the off hand.
+    const offWeapon = twoHand ? rWeap : lWeap;
+    if(offWeapon){
+      this.showWeaponStats(currentPC, offWeapon, true, this.LBL_ATKL, this.LBL_TOHITL);
     }else{
       this.setStatLabel(this.LBL_ATKL, '', false);
       this.setStatLabel(this.LBL_TOHITL, '', false);
-      this.setSlotIconAlpha(this.LBL_INV_WEAP_L, 1);
     }
+    this.setSlotIconAlpha(this.LBL_INV_WEAP_L, twoHand ? 0.25 : 1);
+  }
+
+  /** Damage and to-hit of one hand; without a weapon, of bare hands. K1 shows better numbers in green. */
+  private showWeaponStats(creature: Creature, weapon: Item | undefined, offHand: boolean, damage: GUILabel, toHit: GUILabel) {
+    const range = getEquipScreenDamageRange(creature, weapon, offHand);
+    const attack = getEquipScreenAttackBonus(creature, weapon, offHand);
+    const better = GameState.GameKey !== GameEngineType.TSL && !!weapon && attack > creature.getBaseAttackBonus();
+    this.setStatLabel(damage, formatDamageRange(range.min, range.max), !!weapon && range.better);
+    this.setStatLabel(toHit, formatAttackBonus(attack), better);
   }
 
   protected setStatLabel(label: GUILabel | undefined, text: string, better: boolean) {
