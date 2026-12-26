@@ -83,6 +83,7 @@ import { CreatureClassType } from "@core/enums/nwscript/CreatureClassType";
 import { TalkVolume } from "@engine/enums/engine/TalkVolume";
 import { FeebackMessageColor } from "@engine/enums/engine/FeedbackMessageColor";
 import { hasImmunityType } from "@engine/effects/hasteSlow";
+import { isLinkImmune } from "@engine/effects/linkImmunity";
 import { GameOverManager } from "@engine/managers/GameOverManager";
 import { setAreaTransitionBMP } from "@engine/movement/areaTransitionBmp";
 import { setCreatureFormation } from "@engine/pathfinding/partyFormation";
@@ -5902,39 +5903,7 @@ NWScriptDefK1.Actions = {
       if(!isCreature(target) || !effect){
         return NW_FALSE;
       }
-      const creature = target as Creature;
-      const check = (e: GameEffect): number => {
-        if(!e) return NW_FALSE;
-        if(e.type === GameEffectType.EffectLink){
-          const link = e as any;
-          if(check(link.effect1)) return NW_TRUE;
-          if(check(link.effect2)) return NW_TRUE;
-          return NW_FALSE;
-        }
-        if(e.type === GameEffectType.EffectVisualEffect){
-          return NW_FALSE;
-        }
-        // gameeffects.2da immunity columns 1..0x20 — walk EffectImmunity on the creature
-        const table = GameState.TwoDAManager?.datatables?.get?.('gameeffects');
-        if(table?.rows){
-          const row = table.rows[e.type];
-          if(row){
-            for(let imm = 0; imm < 0x21; imm++){
-              const col = row[`immunity${imm}`] ?? row[`Immunity${imm}`] ?? row[String(imm + 1)];
-              const flag = typeof col === 'number' ? col : parseInt(col, 10);
-              if(flag && creature.combatRound?.hasEffectImmunity?.(creature, imm)){
-                return NW_TRUE;
-              }
-            }
-          }
-        }
-        // Fallback: immunity type stored on EffectImmunity matching effect int[0] when used as type id
-        if(creature.combatRound?.hasEffectImmunity?.(creature, e.getInt?.(0) | 0)){
-          return NW_TRUE;
-        }
-        return NW_FALSE;
-      };
-      return check(effect);
+      return isLinkImmune(target as Creature, effect) ? NW_TRUE : NW_FALSE;
     }
   },
   391:{

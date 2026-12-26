@@ -2715,7 +2715,7 @@ export class CombatRound {
     immunityType: number,
     versus?: Creature
   ): boolean {
-    if(!creature || immunityType <= 0 || immunityType >= 0x21) return false;
+    if(!creature || immunityType < 0) return false;
     const raceCount = GameState.SWRuleSet?.racialTypeCount ?? 0;
     let versusRace = raceCount;
     let versusAlign = 0xffffffff;
@@ -2730,7 +2730,8 @@ export class CombatRound {
       if(effect.type != GameEffectType.EffectImmunity) continue;
       const type = effect.getInt(0);
       const race = effect.getInt(1);
-      const align = effect.getInt(2);
+      // Worn items leave this one unset: any alignment.
+      const align = effect.getInt(2) || 0;
       if(type != 0 && type != immunityType) continue;
       if(race != raceCount && race != versusRace) continue;
       if(align != 0 && align != versusAlign) continue;

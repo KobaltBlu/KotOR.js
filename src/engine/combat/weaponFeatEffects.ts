@@ -8,7 +8,7 @@ import { GameEffectSetStateType } from "@core/enums/effects/GameEffectSetStateTy
 import { GameEffectSubType } from "@core/enums/effects/GameEffectSubType";
 import { GameEngineType } from "@core/enums/engine/GameEngineType";
 import { Dice } from "@core/utility/Dice";
-import { hasImmunityType } from "@engine/effects/hasteSlow";
+import { isLinkImmune } from "@engine/effects/linkImmunity";
 import { GameState } from "@engine/runtime/GameState";
 import type { GameEffect } from "@engine/effects/GameEffect";
 import type { Creature } from "@engine/module/creature/Creature";
@@ -50,8 +50,6 @@ const SLOW_PERCENT = 50;
 const SLOW_SECONDS = 6;
 const KNOCKDOWN_SECONDS = 0.1;
 const SHIELD_REMOVAL_VISUAL = 8001;
-const IMMUNITY_SLOW = 9;
-const IMMUNITY_MOVEMENT_SPEED_DECREASE = 24;
 
 const UNARMED_ATTACKS = [7, 8];
 const BLASTERS = [WeaponWield.BLASTER_PISTOL, WeaponWield.BLASTER_RIFLE];
@@ -112,10 +110,10 @@ export function createWeaponFeatEffects(
     const damage = new factory.EffectDamage();
     damage.setUnmitigated(DamageType.ELECTRICAL, Dice.roll(strike, DiceType.d6));
     add(damage);
-    const immune = hasImmunityType(target, IMMUNITY_SLOW, attacker)
-      || hasImmunityType(target, IMMUNITY_MOVEMENT_SPEED_DECREASE, attacker);
-    if(!immune && percent() < STRIKE_CHANCE[strike] && !saves(level + STRIKE_DC)){
-      add(new factory.EffectMovementSpeedDecrease(), SLOW_SECONDS, SLOW_PERCENT).setSubType(GameEffectSubType.MAGICAL);
+    const slow = new factory.EffectMovementSpeedDecrease();
+    slow.setCreator(attacker);
+    if(!isLinkImmune(target, slow) && percent() < STRIKE_CHANCE[strike] && !saves(level + STRIKE_DC)){
+      add(slow, SLOW_SECONDS, SLOW_PERCENT).setSubType(GameEffectSubType.MAGICAL);
     }
   }
 
