@@ -120,3 +120,46 @@ export function moveHexCursor(
     default: return null;
   }
 }
+
+/** Bytes as text to copy: hex pairs ("4D 44 4C"), or the characters shown beside them. */
+export function bytesToText(bytes: Uint8Array, as: "hex" | "text", uppercase = true): string {
+  const parts: string[] = [];
+  for (const b of bytes) parts.push(as === "hex" ? byteToHex2(b, uppercase) : asciiChar(b));
+  return parts.join(as === "hex" ? " " : "");
+}
+
+/** What to look for: text a byte per character, or hex pairs with or without spaces, commas and 0x. Null when it isn't either. */
+export function parseSearchBytes(input: string, as: "hex" | "text"): Uint8Array | null {
+  if (as === "text") {
+    if (!input || /[^\u0000-\u00ff]/.test(input)) return null;
+    return Uint8Array.from(input, (ch) => ch.charCodeAt(0));
+  }
+  const digits = input.replace(/0x/gi, " ").replace(/[\s,]+/g, "");
+  if (!digits || digits.length % 2 || /[^0-9a-f]/i.test(digits)) return null;
+  return Uint8Array.from(digits.match(/../g)!, (pair) => parseInt(pair, 16));
+}
+
+const lowerByte = (b: number): number => (b >= 65 && b <= 90 ? b + 32 : b);
+
+/** The first place at or after `from` (before it, going back) where `needle` is, going round the end of the file. -1 when nowhere. */
+export function findBytes(
+  bytes: Uint8Array,
+  needle: Uint8Array,
+  from: number,
+  options: { back?: boolean; anyCase?: boolean } = {},
+): number {
+  const places = bytes.length - needle.length + 1;
+  if (!needle.length || places <= 0) return -1;
+  const same = options.anyCase
+    ? (a: number, b: number) => lowerByte(a) === lowerByte(b)
+    : (a: number, b: number) => a === b;
+  const step = options.back ? -1 : 1;
+  let at = options.back ? (from < 0 ? places - 1 : Math.min(from, places - 1)) : (from >= places ? 0 : Math.max(0, from));
+  for (let tried = 0; tried < places; tried++) {
+    let i = 0;
+    while (i < needle.length && same(bytes[at + i], needle[i])) i++;
+    if (i === needle.length) return at;
+    at = (at + step + places) % places;
+  }
+  return -1;
+}

@@ -9,6 +9,8 @@ export interface ExtractionResults {
   exportedFiles: string[];
   skippedFiles: string[];
   failedFiles: string[];
+  /** Export the skipped files again, over the ones there, and show how that went. */
+  replaceSkipped?: () => Promise<void>;
 }
 
 export class ModalExtractionResultsState extends ModalState {

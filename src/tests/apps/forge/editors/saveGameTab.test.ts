@@ -1,5 +1,6 @@
 import { afterEach, beforeAll, expect, jest, test } from "@jest/globals";
 import { Editors, loadEditors } from "@/tests/apps/forge/editors/editorHarness";
+import { setPartyLeader } from "@apps/forge/savegame/saveGameCodecs";
 import { companionName } from "@apps/forge/savegame/companionNames";
 
 let editors: Editors;
@@ -41,4 +42,12 @@ test("companions are named per game, and unknown rows keep their number", () => 
   expect(companionName(0, true)).toBe("Atton");
   expect(companionName(11, true)).toBe("Disciple");
   expect(companionName(9, false)).toBe("NPC 9");
+});
+
+test("a party has one leader, or none when the player's character leads", () => {
+  const members = [{ memberId: 0, isLeader: true }, { memberId: 3, isLeader: false }];
+  setPartyLeader({ members } as any, members[1]);
+  expect(members.map((member) => member.isLeader)).toEqual([false, true]);
+  setPartyLeader({ members } as any);
+  expect(members.map((member) => member.isLeader)).toEqual([false, false]);
 });

@@ -1,3 +1,4 @@
+import type { ModalExtractionProgressState } from "@apps/forge/states/modal/ModalExtractionProgressState";
 import { writeFileSafely } from "@core/filesystem/writeFileSafely";
 import BaseTabStateOptions from "@apps/forge/interfaces/BaseTabStateOptions";
 import { TabState, TabStateEventListenerTypes, TabStateEventListeners } from "@apps/forge/states/tabs";
@@ -1688,19 +1689,21 @@ export class TabModelViewerState extends TabState {
       return fetchModelBuffers(resref);
     };
 
-    const { exportedFiles, skippedFiles, failedFiles } = await exportCollectedAssets(
-      allModels, allTextures, target, overrideFetch,
-      (cur, tot, msg) => progress.setProgress(cur, tot, msg),
-    );
-
-    showExtractionResults({
-      modelName,
-      modelCount: allModels.size,
-      textureCount: allTextures.size,
-      exportedFiles,
-      skippedFiles,
-      failedFiles,
-    }, progress);
+    const run = async (shown: ModalExtractionProgressState, replace?: ReadonlySet<string>): Promise<void> => {
+      const written = await exportCollectedAssets(
+        allModels, allTextures, target, overrideFetch,
+        (cur, tot, msg) => shown.setProgress(cur, tot, msg),
+        replace,
+      );
+      showExtractionResults({
+        modelName,
+        modelCount: allModels.size,
+        textureCount: allTextures.size,
+        ...written,
+        replaceSkipped: () => run(createProgressModal(), new Set(written.skippedFiles)),
+      }, shown);
+    };
+    await run(progress);
   }
 
   /** The model as its file holds it: ASCII text, or a binary MDL and its MDX. */

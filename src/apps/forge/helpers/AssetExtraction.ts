@@ -528,6 +528,11 @@ export async function fetchModelBuffers(resref: string): Promise<{ mdl: Uint8Arr
   return undefined;
 }
 
+/**
+ * Put these assets in the folder. A file that is there already is left and
+ * listed as skipped. With `replace`, only the files it names are written, over
+ * the ones there.
+ */
 export function exportCollectedAssets(...args: Parameters<typeof writeCollectedAssets>): ReturnType<typeof writeCollectedAssets> {
   return whileExporting(() => writeCollectedAssets(...args));
 }
@@ -538,6 +543,7 @@ async function writeCollectedAssets(
   target: ExportTarget,
   fetchModelBuffersOverride?: (resref: string) => Promise<{ mdl: Uint8Array; mdx: Uint8Array } | undefined>,
   onProgress?: ProgressCallback,
+  replace?: ReadonlySet<string>,
 ): Promise<{ exportedFiles: string[]; skippedFiles: string[]; failedFiles: string[] }> {
   const exportedFiles: string[] = [];
   const skippedFiles: string[] = [];
@@ -545,6 +551,20 @@ async function writeCollectedAssets(
 
   const fetchMdl = fetchModelBuffersOverride || fetchModelBuffers;
   const progress = createThrottledProgress(onProgress);
+
+  if (replace) {
+    const names = new Set([...replace].map((file) => file.replace(/\.[^.]*$/, "")));
+    allModels = new Set([...allModels].filter((resref) => names.has(resref)));
+    allTextures = new Set([...allTextures].filter((resref) => names.has(resref)));
+  }
+  const put = async (filename: string, buffer: Uint8Array): Promise<void> => {
+    if (replace ? !replace.has(filename) : await fileExists(filename, target)) {
+      if (!replace) skippedFiles.push(filename);
+      return;
+    }
+    await writeFile(filename, buffer, target);
+    exportedFiles.push(filename);
+  };
 
   const totalItems = allModels.size + allTextures.size;
   let processed = 0;
@@ -555,26 +575,14 @@ async function writeCollectedAssets(
     try {
       const mdlName = `${resref}.mdl`;
       const mdxName = `${resref}.mdx`;
-      const mdlExists = await fileExists(mdlName, target);
-      const mdxExists = await fileExists(mdxName, target);
-      if (mdlExists && mdxExists) {
+      if (!replace && await fileExists(mdlName, target) && await fileExists(mdxName, target)) {
         skippedFiles.push(mdlName, mdxName);
         continue;
       }
       const buffers = await fetchMdl(resref);
       if (buffers) {
-        if (!mdlExists) {
-          await writeFile(mdlName, buffers.mdl, target);
-          exportedFiles.push(mdlName);
-        } else {
-          skippedFiles.push(mdlName);
-        }
-        if (!mdxExists) {
-          await writeFile(mdxName, buffers.mdx, target);
-          exportedFiles.push(mdxName);
-        } else {
-          skippedFiles.push(mdxName);
-        }
+        await put(mdlName, buffers.mdl);
+        await put(mdxName, buffers.mdx);
       } else {
         failedFiles.push(`${resref}.mdl/.mdx`);
       }
@@ -590,20 +598,9 @@ async function writeCollectedAssets(
     try {
       const result = await fetchTextureBuffer(resref);
       if (result) {
-        if (await fileExists(result.filename, target)) {
-          skippedFiles.push(result.filename);
-        } else {
-          await writeFile(result.filename, result.buffer, target);
-          exportedFiles.push(result.filename);
-        }
+        await put(result.filename, result.buffer);
         if (result.txi?.length) {
-          const txiName = `${resref}.txi`;
-          if (await fileExists(txiName, target)) {
-            skippedFiles.push(txiName);
-          } else {
-            await writeFile(txiName, result.txi, target);
-            exportedFiles.push(txiName);
-          }
+          await put(`${resref}.txi`, result.txi);
         }
       } else {
         failedFiles.push(resref);

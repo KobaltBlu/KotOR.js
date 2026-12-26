@@ -483,6 +483,11 @@ export function encodeGlobalVars(gff: GFFObject, globals: SaveGlobals): void {
   }
 }
 
+/** Make one companion the leader. Without one, the player's character leads. */
+export function setPartyLeader(party: SavePartyTable, leader?: SavePartyMember): void {
+  for (const member of party.members) member.isLeader = member === leader;
+}
+
 export function parsePartyTable(gff: GFFObject): SavePartyTable {
   const party = emptyParty();
   const root = gff.RootNode;

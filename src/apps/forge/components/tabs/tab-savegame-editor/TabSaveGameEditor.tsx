@@ -1,3 +1,4 @@
+import { setPartyLeader } from "@apps/forge/savegame/saveGameCodecs";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { BaseTabProps } from "@apps/forge/interfaces/BaseTabProps";
 import { TabSaveGameEditorState } from "@apps/forge/states/tabs/TabSaveGameEditorState";
@@ -365,7 +366,7 @@ export const TabSaveGameEditor = function (props: BaseTabProps) {
               value={member.isLeader}
               onChange={(value) => {
                 tab.markDirty();
-                member.isLeader = value;
+                setPartyLeader(party, value ? member : undefined);
                 tab.notifyView();
               }}
             />

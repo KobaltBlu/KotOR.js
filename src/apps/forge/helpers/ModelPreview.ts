@@ -17,6 +17,8 @@ const stillPreferred = (): boolean =>
 
 const MARGIN = 1.12;
 const MIN_DISTANCE = 0.2;
+/** A model whose size differs by no more than this part of it fits the view of the one before. */
+const SAME_SIZE = 0.05;
 
 /** How far away the camera has to be for a turning model of `size` to stay in view. */
 export function previewDistance(size: { x: number; y: number; z: number }, fovDeg: number, aspect: number): number {
@@ -39,9 +41,14 @@ export class ModelPreview {
   update(ui: UI3DRenderer, model: KotOR.Gpu.Node | undefined, delta: number = 0): void {
     if (!model || !ui.camera) return;
     if (this.framed !== model) {
+      // Undo and a new look swap the model: it goes on from the angle and the view there were.
+      const angle = this.framed?.rotation.z ?? 0;
+      const oldSize = this.framed && this.size.clone();
       if (!this.measure(model)) return;
+      model.rotation.z = angle;
       this.framed = model;
-      this.aim(ui);
+      if (!oldSize) this.aim(ui);
+      else if (oldSize.distanceTo(this.size) > SAME_SIZE * oldSize.length()) this.aim(ui, true);
     } else if (this.aspect !== ui.camera.aspect) {
       this.aim(ui);
     }
@@ -68,12 +75,16 @@ export class ModelPreview {
     return true;
   }
 
-  private aim(ui: UI3DRenderer): void {
+  /** Fit the model in view: from in front, or with `keepSide` from where the camera is. */
+  private aim(ui: UI3DRenderer, keepSide = false): void {
     const camera = ui.camera;
+    const side = new Vector3(0, 1, 0.25);
+    if (keepSide && ui.orbitControls) side.subVectors(camera.position, ui.orbitControls.target);
+    if (side.lengthSq() === 0) side.set(0, 1, 0.25);
     this.aspect = camera.aspect;
     const distance = previewDistance(this.size, camera.fov, camera.aspect);
     camera.up.set(0, 0, 1);
-    camera.position.set(0, 1, 0.25).normalize().multiplyScalar(distance);
+    camera.position.copy(side).normalize().multiplyScalar(distance);
     camera.lookAt(0, 0, 0);
     const { near, far } = focusNearFar(distance);
     camera.near = near;

@@ -61,6 +61,18 @@ export const ModalExtractionResults = (props: BaseModalProps) => {
         </div>
       </ForgeDialog.Body>
       <ForgeDialog.Footer>
+        {skipped > 0 && results.replaceSkipped && (
+          <ForgeButton
+            variant="secondary"
+            title="These files were in the folder already and were left as they are"
+            onClick={() => {
+              modal.close();
+              void results.replaceSkipped?.();
+            }}
+          >
+            Replace Skipped Files
+          </ForgeButton>
+        )}
         <ForgeButton variant="primary" onClick={handleClose}>Close</ForgeButton>
       </ForgeDialog.Footer>
     </ForgeDialog>
