@@ -6042,7 +6042,7 @@ NWScriptDefK2.Actions = {
         return 0;
       }
       if(isCreature(this.caller)){
-        return (this.caller as Creature).getAdjustedForcePointCost(spell);
+        return this.caller.getForcePowerPrice(spell).fp;
       }
       return (spell.forcepoints | 0) > 0 ? (spell.forcepoints | 0) : 0;
     }

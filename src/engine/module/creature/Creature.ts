@@ -3404,11 +3404,19 @@ export class Creature extends GameObject {
     return this.statsService.subtractFP(nAmount);
   }
 
-  /**
-   * GetAdjustedForcePoints — forceadjust.2da by alignment band.
-   */
+  /** Force points a power costs this creature, before Force Body. */
   getAdjustedForcePointCost(spell: { forcepoints?: number; goodEvil?: string }): number {
     return this.statsService.getAdjustedForcePointCost(spell);
+  }
+
+  /** What is taken for a power, in Force points and (under Force Body) vitality. */
+  getForcePowerPrice(spell: { forcepoints?: number; goodEvil?: string }): { fp: number; hp: number } {
+    return this.statsService.getForcePowerPrice(spell);
+  }
+
+  /** The Force points a power asks for, and whether there is vitality enough for Force Body's share. */
+  getForcePowerNeeds(spell: { forcepoints?: number; goodEvil?: string }): { fp: number; vitality: boolean } {
+    return this.statsService.getForcePowerNeeds(spell);
   }
 
   /**

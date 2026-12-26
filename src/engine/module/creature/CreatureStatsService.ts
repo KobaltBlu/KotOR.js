@@ -66,6 +66,11 @@ const FEAT_REGENERATE_VITALITY = 196;
 /** TSL Force forms (spells.2da rows) that speed up Force recovery. */
 const FORM_FORCE_FOCUS = 265;
 const FORM_FORCE_AFFINITY = 267;
+/** TSL Force forms that make powers cost more. */
+const COSTLY_FORMS = [266, 268];
+const COSTLY_FORM_FACTOR = Math.fround(1.2);
+/** What each point of Charisma modifier takes off TSL's penalty for a power of the other side. */
+const PENALTY_RELIEF = Math.fround(0.05);
 /** TSL's three Force Scream powers are harder to resist. */
 const FORCE_SCREAM_POWERS = [159, 160, 161];
 
@@ -359,7 +364,9 @@ export class CreatureStatsService {
     this.host.currentForce -= Math.min(remaining, this.getFP());
   }
 
+  /** Force points a power costs, before Force Body. */
   getAdjustedForcePointCost(spell: { forcepoints?: number; goodEvil?: string }): number {
+    if(GameState.GameKey === GameEngineType.TSL) return this.getTSLForcePointCost(spell);
     const base = typeof spell?.forcepoints === 'number' ? spell.forcepoints : (parseInt(String(spell?.forcepoints)) || 0);
     if(base <= 0) return 0;
     // NPCs outside party use base cost (arg2 == 0)
@@ -375,13 +382,53 @@ export class CreatureStatsService {
     if(!row) return base;
     const mult = alignment === 'G' ? row.goodcost : row.evilcost;
     if(!isFinite(mult) || mult <= 0) return base;
-    return Math.max(0, Math.floor(base * mult));
+    // The table is read in single precision and the fraction dropped: 20 at 0.7 is 13.
+    return Math.max(0, Math.trunc(base * Math.fround(mult)));
+  }
+
+  /**
+   * TSL also counts Charisma, a room strong in the Force (cheaper for the
+   * light side, dearer for the dark side) and two of the Force forms.
+   */
+  private getTSLForcePointCost(spell: { forcepoints?: number; goodEvil?: string }): number {
+    let cost = parseInt(String(spell?.forcepoints)) || 0;
+    if(cost <= 0) return 0;
+    const alignment = Math.floor(this.host.getGoodEvil() / 10);
+    if((this.host.isPartyMember() || this.host.isPC) && (spell.goodEvil === 'G' || spell.goodEvil === 'E')){
+      const row = this.runtime.getSWRuleSet?.().forceAdjustments[Math.min(10, Math.max(0, alignment))];
+      const listed = spell.goodEvil === 'G' ? row?.goodcost : row?.evilcost;
+      let factor = Number.isFinite(listed) && listed > 0 ? Math.fround(listed) : 1;
+      const charisma = getAbilityModifier(this.host.getCHA());
+      if(factor > 1 && charisma > 0) factor = Math.max(1, Math.fround(factor - charisma * PENALTY_RELIEF));
+      cost = Math.trunc(cost * factor);
+    }
+    const fromRoom = Math.trunc((this.host.room?.forceRating || 0) / 20);
+    if(alignment > 5) cost -= fromRoom;
+    else if(alignment < 5) cost += fromRoom;
+    cost = Math.max(1, cost);
+    return COSTLY_FORMS.includes(this.host.currentForm) ? Math.trunc(cost * COSTLY_FORM_FACTOR) : cost;
+  }
+
+  /** What is taken for a power: Force Body splits the cost between Force points and vitality. */
+  getForcePowerPrice(spell: { forcepoints?: number; goodEvil?: string }): { fp: number; hp: number } {
+    return getForceBodyCostSplit(this.getForceBodyLevel(), this.host.getAdjustedForcePointCost(spell));
+  }
+
+  /**
+   * What the character has to have to use a power. Under Force Body that is
+   * the part of the cost not paid in vitality, and more vitality than its share.
+   */
+  getForcePowerNeeds(spell: { forcepoints?: number; goodEvil?: string }): { fp: number; vitality: boolean } {
+    const cost = this.host.getAdjustedForcePointCost(spell);
+    if(this.getForceBodyLevel() < 0) return { fp: cost, vitality: true };
+    const { hp } = this.getForcePowerPrice(spell);
+    return { fp: cost - hp, vitality: this.host.getHP() - hp > 0 };
   }
 
   /**
    * Whether the creature can pay for a Force power it knows through a class:
    * current Force points must cover the cost (both games). Powers from items
-   * are not limited this way. Force Body pays from vitality, so it is left alone.
+   * are not limited this way.
    */
   canAffordSpell(spell: TalentSpell | null | undefined): boolean {
     if(!spell) return false;
@@ -389,11 +436,18 @@ export class CreatureStatsService {
     return this.hasForcePointsFor(spell);
   }
 
-  /** Current Force points cover the power's cost; Force Body pays from vitality instead. */
+  /** Force points, and vitality under Force Body, cover the power's cost. */
   hasForcePointsFor(spell: TalentSpell | null | undefined): boolean {
     if(!spell) return false;
-    if(this.getForceBodyLevel() >= 0) return true;
-    return this.host.getFP() >= this.host.getAdjustedForcePointCost(spell);
+    const needs = this.getForcePowerNeeds(spell);
+    return needs.vitality && this.host.getFP() >= needs.fp;
+  }
+
+  /** A power picked at random must leave a creature under Force Body more than 1 vitality. */
+  private canPickSpell(spell: TalentSpell): boolean {
+    if(this.getForceBodyLevel() < 0 || !this.isClassSpell(spell.id)) return this.canAffordSpell(spell);
+    const { fp, hp } = this.getForcePowerPrice(spell);
+    return this.host.getFP() >= fp && this.host.getHP() - hp > 1;
   }
 
   /** True when one of the creature's classes knows the power. */
@@ -413,8 +467,7 @@ export class CreatureStatsService {
 
   unreadySpell(spell: { forcepoints?: number; goodEvil?: string } | null | undefined): boolean {
     if(!spell) return false;
-    const cost = this.host.getAdjustedForcePointCost(spell);
-    const split = getForceBodyCostSplit(this.getForceBodyLevel(), cost);
+    const split = this.getForcePowerPrice(spell);
     const temporary = this.host.temporaryForce | 0;
     if(temporary >= split.fp){
       this.host.temporaryForce = temporary - split.fp;
@@ -1267,7 +1320,7 @@ export class CreatureStatsService {
       return matches.length ? matches[Math.floor(Math.random() * matches.length)] : undefined;
     };
 
-    const powers = () => pick(this.getSpells().filter((s) => this.canAffordSpell(s)));
+    const powers = () => pick(this.getSpells().filter((s) => this.canPickSpell(s)));
     const feats = () => pick(this.host.feats);
 
     return Math.random() < 0.5 ? (powers() ?? feats()) : (feats() ?? powers());

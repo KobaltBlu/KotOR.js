@@ -287,8 +287,17 @@ export class MenuAbilities extends GameMenu {
     this.LB_DESC?.setItem?.(description || null);
   }
 
+  /** What the character's alignment adds to or takes off a power's listed cost. */
+  protected getPowerCostChange(creature: Creature, _spell: any, base: number, goodEvil: string): number {
+    if(goodEvil !== 'G' && goodEvil !== 'E') return 0;
+    const row = GameState.SWRuleSet.forceAdjustments[Math.min(10, Math.max(0, Math.floor(creature.getGoodEvil() / 10)))];
+    const mult = goodEvil === 'G' ? row?.goodcost : row?.evilcost;
+    // The adjusted cost rounds to the nearest point.
+    return isFinite(mult) && mult > 0 ? Math.floor(base * mult + 0.5) - base : 0;
+  }
+
   /**
-   * Show a power's Force point cost, adjusted for the character's alignment.
+   * Show a power's Force point cost, adjusted for the character.
    */
   selectPower(spell: any) {
     if(!spell){
@@ -300,18 +309,10 @@ export class MenuAbilities extends GameMenu {
     const base = parseInt(String(spell.forcepoints ?? spell.forcePoints ?? 0), 10) || 0;
     const goodEvil = String(spell.goodevil ?? spell.goodEvil ?? '-').toUpperCase().charAt(0);
 
-    let delta = 0;
+    const delta = creature ? this.getPowerCostChange(creature, spell, base, goodEvil) : 0;
     let alignPrefix = '';
     if(creature && (goodEvil === 'G' || goodEvil === 'E')){
       const band = Math.min(10, Math.max(0, Math.floor(creature.getGoodEvil() / 10)));
-      const row = GameState.SWRuleSet.forceAdjustments[band];
-      if(row){
-        const mult = goodEvil === 'G' ? row.goodcost : row.evilcost;
-        if(isFinite(mult) && mult > 0){
-          // The adjusted cost rounds to the nearest point.
-          delta = Math.floor(base * mult + 0.5) - base;
-        }
-      }
       if(!this.powerCostShowsAlignment){
         alignPrefix = '';
       }else if(band < 5){
