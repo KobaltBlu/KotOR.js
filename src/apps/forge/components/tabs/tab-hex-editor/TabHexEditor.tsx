@@ -288,9 +288,9 @@ export const TabHexEditor = function (props: BaseTabProps) {
     setShowFind(true);
   }, []);
 
-  /** Keys that work anywhere in the tab. */
-  const onTabKeyDown = useCallback(
-    (e: React.KeyboardEvent) => {
+  // Keys for the open tab, wherever the focus is.
+  useEffect(() => {
+    const onTabKeyDown = (e: KeyboardEvent) => {
       const command = (e.ctrlKey || e.metaKey) && !e.altKey;
       if (command && !e.shiftKey && e.key.toLowerCase() === "f" && byteLength) {
         e.preventDefault();
@@ -299,9 +299,10 @@ export const TabHexEditor = function (props: BaseTabProps) {
         e.preventDefault();
         findNext(e.shiftKey);
       }
-    },
-    [byteLength, findInput, findNext, openFind],
-  );
+    };
+    tab.addEventListener("onKeyDown", onTabKeyDown);
+    return () => tab.removeEventListener("onKeyDown", onTabKeyDown);
+  }, [byteLength, findInput, findNext, openFind, tab]);
 
   const onGridKeyDown = useCallback(
     (e: React.KeyboardEvent<HTMLDivElement>) => {
@@ -583,7 +584,7 @@ export const TabHexEditor = function (props: BaseTabProps) {
       : `${byteLength.toLocaleString()} byte${byteLength === 1 ? "" : "s"}${selectionLabel ? ` · ${selectionLabel}` : ""}`;
 
   return (
-    <div className="tab-hex-editor" style={{height: '100%', overflow: 'hidden'}} onKeyDown={onTabKeyDown}>
+    <div className="tab-hex-editor" style={{height: '100%', overflow: 'hidden'}}>
       <EditorMenu tab={tab} items={menuItems} />
 
       <div className="tab-hex-editor__toolbar">
@@ -613,7 +614,11 @@ export const TabHexEditor = function (props: BaseTabProps) {
 
       <ForgeFindDialog
         show={showFind}
-        onHide={() => setShowFind(false)}
+        onHide={() => {
+          setShowFind(false);
+          // Once the dialog has given the focus back: what was found can be copied right away.
+          window.setTimeout(() => scrollRef.current?.focus(), 0);
+        }}
         findValue={findInput}
         onFindValueChange={(value) => {
           setFindInput(value);
