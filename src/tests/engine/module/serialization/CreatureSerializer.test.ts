@@ -125,6 +125,7 @@ describe('CreatureSerializer', () => {
       combatRound: { roundStarted: false },
       listeningPatterns: [],
       partyFollowInfo: follow,
+      currentForm: 260,
       levelStats: [level],
       isPM: true,
       isPC: 1,
@@ -154,6 +155,7 @@ describe('CreatureSerializer', () => {
     const saved = creatureSerializer.serialize(source as any);
     const hydrated = makeTarget();
     creatureSerializer.deserialize(hydrated, saved);
+    expect(hydrated.currentForm).toBe(260);
 
     expect(hydrated.partyFollowInfo.followObject).toBe(0x4444);
     expect(hydrated.partyFollowInfo.followLocation.toArray()).toEqual([1, 2, 3]);

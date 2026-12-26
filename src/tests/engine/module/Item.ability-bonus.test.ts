@@ -3,7 +3,10 @@
  * Bonuses from different items still add up.
  * @jest-environment node
  */
-import { describe, expect, it } from '@jest/globals';
+import { afterEach, describe, expect, it } from '@jest/globals';
+import { GameEffectType } from '@core/enums/effects/GameEffectType';
+import { GameEngineType } from '@core/enums/engine/GameEngineType';
+import { GameState } from '@engine/runtime/GameState';
 import { ItemProperty } from '@engine/items/ItemProperty';
 import { Item } from '@engine/module/Item';
 import { ModuleItemProperty } from '@core/enums/module/ModuleItemProperty';
@@ -13,14 +16,14 @@ import { createTestRuntimeContext } from '@engine/runtime/context';
 const CON = 2;
 const WIS = 4;
 
-type Bonus = { ability: number; value: number; upgradeType?: number };
+type Bonus = { ability: number; value: number; upgradeType?: number; penalty?: boolean };
 
 function makeItem(bonuses: Bonus[], upgrades = 0): Item {
   const item = Object.create(Item.prototype) as Item;
   item.upgrades = upgrades;
-  item.properties = bonuses.map(({ ability, value, upgradeType = 255 }) => {
+  item.properties = bonuses.map(({ ability, value, upgradeType = 255, penalty }) => {
     const property = Object.create(ItemProperty.prototype) as ItemProperty;
-    Object.assign(property, { item, propertyName: ModuleItemProperty.Ability, subType: ability, upgradeType, useable: 1 });
+    Object.assign(property, { item, propertyName: penalty ? ModuleItemProperty.DecreaseAbilityScore : ModuleItemProperty.Ability, subType: ability, upgradeType, useable: 1 });
     property.getValue = () => value;
     return property;
   });
@@ -55,5 +58,35 @@ describe('attribute bonuses on one item', () => {
       },
     };
     expect(new CreatureStatsService(host, createTestRuntimeContext()).getCON()).toBe(19);
+  });
+});
+
+describe('what a creature wears', () => {
+  const stats = (con: number, bonuses: Bonus[], effects: any[] = []) => {
+    const host: any = { con, effects, equipment: { HEAD: makeItem(bonuses) } };
+    return new CreatureStatsService(host, createTestRuntimeContext());
+  };
+  const spell = (type: number, amount: number): any =>
+    ({ type, getInt: (i: number) => [CON, amount][i] ?? 0, getSpellId: () => -1, getCreator: (): undefined => undefined });
+  afterEach(() => { GameState.GameKey = GameEngineType.KOTOR; });
+
+  it('can lower an attribute', () => {
+    expect(stats(14, [{ ability: CON, value: -4, penalty: true }]).getCON()).toBe(10);
+    expect(stats(14, [{ ability: CON, value: -4, penalty: true }, { ability: CON, value: 2 }]).getCON()).toBe(12);
+    expect(stats(14, [{ ability: WIS, value: -4, penalty: true }]).getCON()).toBe(14);
+    expect(stats(14, [{ ability: CON, value: -4, penalty: true }]).getCON(false)).toBe(14);
+  });
+
+  it('shares the limit with other bonuses', () => {
+    const worn = [{ ability: CON, value: 8 }];
+    GameState.GameKey = GameEngineType.KOTOR;
+    expect(stats(14, worn, [spell(GameEffectType.EffectAbilityIncrease, 16)]).getCON()).toBe(34);
+    GameState.GameKey = GameEngineType.TSL;
+    expect(stats(14, worn, [spell(GameEffectType.EffectAbilityIncrease, 16)]).getCON()).toBe(38);
+  });
+
+  it('never takes an attribute below 3', () => {
+    expect(stats(10, [], [spell(GameEffectType.EffectAbilityDecrease, 9)]).getCON()).toBe(3);
+    expect(stats(8, [{ ability: CON, value: -6, penalty: true }]).getCON()).toBe(3);
   });
 });
