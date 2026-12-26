@@ -41,7 +41,7 @@ export class EffectSetState extends GameEffect {
       return;
     }
     const creature = this.object as Creature;
-    if(creature.plot || creature.isDead?.()){
+    if(creature.isDead?.()){
       return;
     }
 

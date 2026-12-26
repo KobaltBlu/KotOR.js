@@ -8,13 +8,29 @@ import { GameState } from "@engine/runtime/GameState";
 import type { Creature } from "@engine/module/creature/Creature";
 import { hasImmunityType } from "@engine/effects/hasteSlow";
 import { IMMUNITY_KNOCKDOWN } from "@engine/effects/setStateEffect";
+import { GameEngineType } from "@core/enums/engine/GameEngineType";
 import { Vector3 } from "@math";
 
 import { isCreature } from "@engine/module/guards/isCreature";
 
+/** The pose for a fall: away from an attacker in front of the creature, or not. */
+export function knockdownPose(creature: Creature, attacker?: Creature): ModuleCreatureAnimState {
+  if(!attacker) return ModuleCreatureAnimState.KNOCKED_DOWN2;
+  const toAttacker = attacker.position.clone().sub(creature.position).normalize();
+  const facing = creature.getFacingVector?.() || new Vector3(
+    Math.cos(creature.facing + Math.PI / 2),
+    Math.sin(creature.facing + Math.PI / 2),
+    0
+  );
+  return toAttacker.dot(facing) < 0.707
+    ? ModuleCreatureAnimState.KNOCKED_DOWN
+    : ModuleCreatureAnimState.KNOCKED_DOWN2;
+}
+
 /**
  * EffectKnockdown — onApply.
- * Immunity 0x1C; pause combat; play fall anim; apply companion SetState 0x0E.
+ * Immunity 0x1C; pause combat; play fall anim. TSL also applies the knockdown
+ * state; K1 only stops the creature from taking orders until it is up.
  *
  * @file EffectKnockdown.ts
  */
@@ -36,8 +52,10 @@ export class EffectKnockdown extends GameEffect {
     if(creature.plot || creature.isDead?.()){
       return;
     }
-    if(hasImmunityType(creature, IMMUNITY_KNOCKDOWN)){
-      sendFeedbackToBoth(creature, this.getCreator() as Creature | undefined, 0x81, [creature]);
+    const creator = this.getCreator();
+    const attacker = isCreature(creator) ? creator as Creature : undefined;
+    if(hasImmunityType(creature, IMMUNITY_KNOCKDOWN, attacker)){
+      sendFeedbackToBoth(creature, attacker, 0x81, [creature]);
       return;
     }
     // skip if already in knockdown SetState 0x0E
@@ -53,30 +71,12 @@ export class EffectKnockdown extends GameEffect {
       round.pauseRound(this.getCreator() || creature, 0);
     }
 
-    // Facing vs creator: behind (dot < 0.707) → KNOCKED_DOWN2, else KNOCKED_DOWN
-    let fromBehind = false;
-    const creator = this.getCreator();
-    if(isCreature(creator)){
-      const toSelf = creature.position.clone().sub((creator as Creature).position);
-      toSelf.z = 0;
-      if(toSelf.lengthSq() > 0.0001){
-        toSelf.normalize();
-        const facing = creature.getFacingVector?.() || new Vector3(
-          Math.cos(creature.facing + Math.PI / 2),
-          Math.sin(creature.facing + Math.PI / 2),
-          0
-        );
-        facing.z = 0;
-        if(facing.lengthSq() > 0.0001){
-          facing.normalize();
-          fromBehind = toSelf.dot(facing) < 0.707;
-        }
-      }
-    }
+    creature.setAnimationState?.(knockdownPose(creature, attacker));
 
-    creature.setAnimationState?.(
-      fromBehind ? ModuleCreatureAnimState.KNOCKED_DOWN2 : ModuleCreatureAnimState.KNOCKED_DOWN
-    );
+    if(GameState.GameKey != GameEngineType.TSL){
+      creature.setCommadable?.(0);
+      return;
+    }
 
     // apply SetState type 8, int0=0x0E (companion hold)
     const setState = new GameState.GameEffectFactory.EffectSetState();
@@ -98,6 +98,7 @@ export class EffectKnockdown extends GameEffect {
       return;
     }
     const creature = this.object as Creature;
+    if(GameState.GameKey != GameEngineType.TSL) creature.setCommadable?.(1);
     const round = creature.combatRound;
     if(round){
       round.infinitePause = false;
