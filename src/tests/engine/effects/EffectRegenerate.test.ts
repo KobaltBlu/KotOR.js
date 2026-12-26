@@ -39,7 +39,7 @@ beforeEach(() => {
   mockState.GameEffectFactory = { EffectHeal, EffectHealForcePoints };
   wearer = {
     objectType: GameObjectType.Creature, addEffect: jest.fn(),
-    hp: 10, getHP(){ return this.hp; }, getMaxHP: () => 20,
+    hp: 10, getHP(){ return this.hp; }, getOwnHP(){ return this.hp; }, getMaxHP: () => 20,
     fp: 10, getFP(){ return this.fp; }, getMaxFP: () => 20,
   };
 });
