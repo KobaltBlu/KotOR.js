@@ -641,7 +641,7 @@ function parseEmitterBody(em: OdysseyModelNodeEmitter, s: MDLAsciiTokenStream): 
     else if (w === "blastradius") em.blastRadius = s.takeNumber();
     else if (w === "blastlength") em.blastLength = s.takeNumber();
     else if (w === "numbranches") em.branchCount = s.takeInt();
-    else if (w === "controlptsmoothing") em.controlPTSmoothing = s.takeNumber();
+    else if (w === "controlptsmoothing") em.controlPTSmoothing = s.takeInt();
     else if (w === "xgrid") em.gridX = s.takeInt();
     else if (w === "ygrid") em.gridY = s.takeInt();
     else if (w === "spawntype") em.spaceType = s.takeInt();

@@ -5,7 +5,7 @@ export const PARTICLE_FLOATS = 24;
 /**
  * Record layout: position xyz + age, velocity xyz + (unused), tail xyz +
  * sheet frame, inherited velocity xyz + state, rotation xyzw, spin angle +
- * frame clock + two unused.
+ * frame clock + strip start + strip size.
  */
 export const PARTICLE_POSITION = 0;
 export const PARTICLE_AGE = 3;
@@ -20,6 +20,10 @@ export const PARTICLE_ROTATION = 16;
 export const PARTICLE_SPIN = 20;
 /** Age the next sheet frame is counted from. */
 export const PARTICLE_FRAME_CLOCK = 21;
+/** Linked: 1 on the first particle of a strip, which nothing before it joins on to. */
+export const PARTICLE_STRIP_START = 22;
+/** Linked: the strip's share of the emitter's sizes (0 = all of it). */
+export const PARTICLE_STRIP_SCALE = 23;
 
 /** Record state: free slot. */
 export const PARTICLE_DEAD = 0;
@@ -129,12 +133,13 @@ export function roundEven(v: number): number {
  * Ordered sheets then set the clock to frame / fps, counted from frame 0 of
  * the whole sheet, so a sheet that starts late lingers; random-start sheets
  * set it to the age, dropping the time left over, and wrap either way.
+ * True when a step was due.
  */
-export function stepSheetFrame(d: Float32Array, o: number, v: EmitterMotionValues, flags: number, random: () => number): void {
-  if (!(v.fps > 0) || v.frameStart === v.frameEnd) return;
+export function stepSheetFrame(d: Float32Array, o: number, v: EmitterMotionValues, flags: number, random: () => number): boolean {
+  if (!(v.fps > 0) || v.frameStart === v.frameEnd) return false;
   const interval = 1 / v.fps;
   const since = d[o + PARTICLE_AGE] - d[o + PARTICLE_FRAME_CLOCK];
-  if (since < interval) return;
+  if (since < interval) return false;
   const wraps = (flags & SIM_FRAME_RANDOM) !== 0;
   const first = roundEven(v.frameStart);
   const last = roundEven(v.frameEnd);
@@ -157,6 +162,7 @@ export function stepSheetFrame(d: Float32Array, o: number, v: EmitterMotionValue
   const undying = v.life < 0;
   if (undying) d[o + PARTICLE_AGE] = 0;
   d[o + PARTICLE_FRAME_CLOCK] = wraps ? d[o + PARTICLE_AGE] : frame * interval;
+  return true;
 }
 
 /** Fold an offset into the weather box the way a truncating fmod does. */

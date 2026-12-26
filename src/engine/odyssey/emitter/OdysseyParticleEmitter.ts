@@ -62,9 +62,9 @@ const _trailDir = new Vector3();
  * fountain, explosion and single update modes, and the lifetime of every
  * particle slot. Standard motion is left to the renderer's simulation:
  * `tick` reports the records born this step (`writeSlots`) and the emitter
- * pose change the simulation needs (`step`). Point-to-point and linked
- * emitters move their particles here instead (`selfMoved`): their records
- * stay packed in birth order and every one is reported each tick.
+ * pose change the simulation needs (`step`). Point-to-point, linked and
+ * lightning emitters move their particles here instead (`selfMoved`): their
+ * records stay packed in order and every one is reported each tick.
  *
  * Lifetimes are tracked in float32 exactly as a float32 simulation ages
  * them, so a slot this class sees as free is free in the simulation too.
@@ -187,14 +187,14 @@ export class OdysseyParticleEmitter implements IAnimatedEmitter {
       const frame = controller.data?.[0];
       if (frame) this.applyController(controller.type, frame);
     });
-    this.selfMoved = !!node.flags?.isP2P || node.renderMode === 'Linked';
+    this.selfMoved = !!node.flags?.isP2P || node.renderMode === 'Linked' || node.updateMode === 'Lightning';
     // Quads of size 0 stay invisible; chunks without a size draw their model as authored.
     this.unsizedChunk = this.hasChunk && !(this.sizes[0] > 0 || this.sizes[1] > 0 || this.sizes[2] > 0);
     if (this.unsizedChunk) this.sizes.fill(1);
     this.ensureCapacity(this.requiredCapacity());
   }
 
-  /** Emitter kinds this class simulates (not lightning: see OdysseyRibbonEmitter). */
+  /** Emitter kinds this class simulates (not lightning: see OdysseyLightningEmitter). */
   static supports(node: OdysseyModelNodeEmitter): boolean {
     return node.updateMode !== 'Lightning';
   }
@@ -362,7 +362,8 @@ export class OdysseyParticleEmitter implements IAnimatedEmitter {
     return pull;
   }
 
-  private signedCents(range: number): number {
+  /** A random share of `range` hundredths, either way. */
+  protected signedCents(range: number): number {
     const j = Math.floor(this.random() * range);
     return (this.random() < 0.5 ? -j : j) * 0.01;
   }
@@ -439,7 +440,7 @@ export class OdysseyParticleEmitter implements IAnimatedEmitter {
   }
 
   /** Report every packed record. */
-  private reportAll(): void {
+  protected reportAll(): void {
     this.writeSlots.length = this.liveCount;
     for (let i = 0; i < this.liveCount; i++) this.writeSlots[i] = i;
   }
@@ -597,7 +598,7 @@ export class OdysseyParticleEmitter implements IAnimatedEmitter {
   }
 
   /** The first frame of the sheet, or any frame of the range for random-start emitters. */
-  private birthFrame(): number {
+  protected birthFrame(): number {
     const start = Math.trunc(this.frameStart);
     if (!this.node.flags?.isRandom) return start;
     const range = Math.abs(Math.trunc(this.frameEnd - this.frameStart) + 1);
@@ -673,7 +674,7 @@ export class OdysseyParticleEmitter implements IAnimatedEmitter {
     return Math.min(MAX_FIRST_CAPACITY, Math.max(8, life * rate * 2));
   }
 
-  private ensureCapacity(capacity: number): void {
+  protected ensureCapacity(capacity: number): void {
     if (capacity <= this.capacity) return;
     const grow = <T extends Float32Array | Uint8Array>(old: T, make: (n: number) => T): T => { const next = make(capacity); next.set(old); return next; };
     this.ages = grow(this.ages, (n) => new Float32Array(n));

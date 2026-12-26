@@ -365,7 +365,7 @@ export class OdysseyModelBinaryMDLWriter {
     buf.f32(at + 4, e.blastRadius);
     buf.f32(at + 8, e.blastLength);
     buf.u32(at + 12, e.branchCount ?? 0);
-    buf.f32(at + 16, e.controlPTSmoothing);
+    buf.u32(at + 16, e.controlPTSmoothing ?? 0);
     buf.u32(at + 20, e.gridX ?? 0);
     buf.u32(at + 24, e.gridY ?? 0);
     buf.u32(at + 28, e.spaceType ?? 0);

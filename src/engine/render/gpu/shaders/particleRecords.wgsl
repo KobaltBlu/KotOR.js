@@ -40,7 +40,8 @@ struct Particle {
   inherit: vec4<f32>,
   // orientation at birth; resting, +Z onto the surface
   rotation: vec4<f32>,
-  // x spin angle, y age the sheet frame is counted from
+  // x spin angle, y age the sheet frame is counted from; linked: z 1 on the
+  // first of a strip, w the strip's share of the sizes (0 = all)
   spin: vec4<f32>,
 };
 
