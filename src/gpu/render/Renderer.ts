@@ -2306,10 +2306,9 @@ export class Renderer {
       execute: ({ encoder, camera }) => {
         if (!this.volumetricActive) return;
         const shadows = this.shadows;
-        this.volumetric.encode(encoder, camera, this.environment.volumetricFog, this.lights.count, {
-          key: `${this.lights.generation}|${shadows.generation}`,
+        this.volumetric.encode(encoder, camera, this.environment.volumetricFog, this.lights, {
+          key: `${shadows.generation}`,
           frame: this.frameBuffer.handle,
-          lights: this.lights.buffer.handle,
           shadowData: shadows.uniforms.handle,
           shadowMaps: shadows.arrayView(),
           shadowSampler: this.samplers.get(SHADOW_SAMPLER),

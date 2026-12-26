@@ -7,6 +7,7 @@ import { Texture } from '../core/Texture';
 import type { ShaderComposer } from '../shaders/ShaderComposer';
 import { shaderSources } from '../shaders';
 import type { GPUCamera } from './GPUCamera';
+import { LIGHT_FLOATS, type LightBuffer } from './LightBuffer';
 
 /** Froxel grid size: screen tiles across, down, and depth slices. */
 export const VOLUMETRIC_GRID = { width: 160, height: 90, slices: 64 } as const;
@@ -38,11 +39,39 @@ export function volumetricRange(fogFar: number): [number, number, number] {
   return [VOLUMETRIC_NEAR, far, Math.log(far / VOLUMETRIC_NEAR)];
 }
 
+/** Lights glow in the fog only within their reach: those not down to 1/26 by this distance (area-wide fill and sun lights) are left out. */
+export const GLOW_REACH = 60;
+const GLOW_MIN_QUADRATIC = 25 / (GLOW_REACH * GLOW_REACH);
+/** Groups of four lights the fog has room for (as in volumetricFog.wgsl). */
+export const GLOW_LIGHT_GROUPS = 512;
+/** Floats per group: x, y, z, quadratic attenuation, r, g and b of four lights. */
+export const GLOW_GROUP_FLOATS = 28;
+
+/**
+ * Gather the lights that glow in the fog into groups of four, component by
+ * component, for the shader to take four at a time. Returns the number of
+ * groups; the last is filled up with black lights.
+ */
+export function packGlowLights(lights: Pick<LightBuffer, 'count' | 'records'>, out: Float32Array): number {
+  const { count, records } = lights;
+  const room = Math.floor(out.length / GLOW_GROUP_FLOATS) * 4;
+  let packed = 0;
+  for (let i = 0; i < count && packed < room; i++) {
+    const from = i * LIGHT_FLOATS;
+    // Ambient-only lights do not glow either.
+    if (records[from + 7] > 0.5 || records[from + 3] < GLOW_MIN_QUADRATIC) continue;
+    const to = (packed >> 2) * GLOW_GROUP_FLOATS + (packed & 3);
+    if ((packed & 3) === 0) out.fill(0, to, to + GLOW_GROUP_FLOATS);
+    for (let c = 0; c < 7; c++) out[to + c * 4] = records[from + c];
+    packed++;
+  }
+  return Math.ceil(packed / 4);
+}
+
 /** Frame resources the inject pass reads; `key` changes when any is replaced. */
 export interface VolumetricFrameResources {
   key: string;
   frame: GPUBuffer;
-  lights: GPUBuffer;
   shadowData: GPUBuffer;
   shadowMaps: GPUTextureView;
   shadowSampler: GPUSampler;
@@ -63,6 +92,8 @@ export class VolumetricFog {
   private readonly integrateLayout: GPUBindGroupLayout;
   private readonly params: Buffer;
   private readonly paramsData = new Float32Array(PARAMS_BYTES / 4);
+  private readonly glow: Buffer;
+  private readonly glowData = new Float32Array(GLOW_LIGHT_GROUPS * GLOW_GROUP_FLOATS);
   private readonly inverse = new Matrix4();
   private scatter: Texture | null = null;
   private integrated: Texture | null = null;
@@ -82,7 +113,6 @@ export class VolumetricFog {
       label: 'volumetric-frame',
       entries: [
         { binding: 0, visibility: compute, buffer: { type: 'uniform' } },
-        { binding: 3, visibility: compute, buffer: { type: 'read-only-storage' } },
         { binding: 4, visibility: compute, buffer: { type: 'uniform' } },
         { binding: 5, visibility: compute, texture: { sampleType: 'depth', viewDimension: '2d-array' } },
         { binding: 6, visibility: compute, sampler: { type: 'comparison' } },
@@ -93,6 +123,7 @@ export class VolumetricFog {
       entries: [
         { binding: 0, visibility: compute, buffer: { type: 'uniform' } },
         { binding: 1, visibility: compute, storageTexture: { access: 'write-only', format: 'rgba16float', viewDimension: '3d' } },
+        { binding: 4, visibility: compute, buffer: { type: 'uniform' } },
       ],
     });
     this.integrateLayout = device.createBindGroupLayout({
@@ -114,6 +145,7 @@ export class VolumetricFog {
       compute: { module: shader.module, entryPoint: 'cs_integrate' },
     });
     this.params = new Buffer(device, { label: 'volumetric-params', size: PARAMS_BYTES, usage: BufferUsage.UNIFORM | BufferUsage.COPY_DST });
+    this.glow = new Buffer(device, { label: 'volumetric-glow', size: this.glowData.byteLength, usage: BufferUsage.UNIFORM | BufferUsage.COPY_DST });
     // Bound until the fog first runs: clear air (nothing gathered, full transmittance).
     this.placeholder = new Texture(device, {
       label: 'volumetric-off', size: [1, 1, 1], dimension: '3d', format: 'rgba16float',
@@ -141,6 +173,7 @@ export class VolumetricFog {
       entries: [
         { binding: 0, resource: { buffer: this.params.handle } },
         { binding: 1, resource: scatter.createView({ dimension: '3d' }) },
+        { binding: 4, resource: { buffer: this.glow.handle } },
       ],
     });
     this.integrateGroup = this.device.createBindGroup({
@@ -163,7 +196,7 @@ export class VolumetricFog {
   }
 
   /** Record this frame's inject and integrate dispatches. */
-  encode(encoder: GPUCommandEncoder, camera: GPUCamera, settings: VolumetricFogSettings, lightCount: number, resources: VolumetricFrameResources): void {
+  encode(encoder: GPUCommandEncoder, camera: GPUCamera, settings: VolumetricFogSettings, lights: LightBuffer, resources: VolumetricFrameResources): void {
     this.ensureVolumes();
     if (!this.frameGroup || this.frameGroupKey !== resources.key) {
       this.frameGroupKey = resources.key;
@@ -171,17 +204,18 @@ export class VolumetricFog {
         label: 'volumetric-frame', layout: this.frameLayout,
         entries: [
           { binding: 0, resource: { buffer: resources.frame } },
-          { binding: 3, resource: { buffer: resources.lights } },
           { binding: 4, resource: { buffer: resources.shadowData } },
           { binding: 5, resource: resources.shadowMaps },
           { binding: 6, resource: resources.shadowSampler },
         ],
       });
     }
+    const groups = packGlowLights(lights, this.glowData);
+    if (groups) this.device.queue.writeBuffer(this.glow.handle, 0, this.glowData, 0, groups * GLOW_GROUP_FLOATS);
     const { width, height, slices } = VOLUMETRIC_GRID;
     const d = this.paramsData;
     d.set(this.inverse.copy(camera.viewProjectionMatrix).invert().elements, 0);
-    d[16] = width; d[17] = height; d[18] = slices; d[19] = lightCount;
+    d[16] = width; d[17] = height; d[18] = slices; d[19] = groups;
     d[20] = settings.anisotropy; d[21] = settings.lightScale; d[22] = settings.noise; d[23] = settings.shadowDarkness;
     this.device.queue.writeBuffer(this.params.handle, 0, d);
 
@@ -201,5 +235,6 @@ export class VolumetricFog {
     this.integrated?.dispose();
     this.placeholder.dispose();
     this.params.dispose();
+    this.glow.dispose();
   }
 }

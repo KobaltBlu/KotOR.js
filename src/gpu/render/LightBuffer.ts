@@ -32,6 +32,9 @@ export class LightBuffer {
   private listWords = 0;
   private readonly listOffsets = new Map<readonly number[], number>();
 
+  /** The staged lights, LIGHT_FLOATS each, `count` of them (then their lists). */
+  get records(): Float32Array { return this.data; }
+
   constructor(readonly device: GPUDevice, initialCapacity = 64) {
     this.buffer = this.allocate(initialCapacity);
   }

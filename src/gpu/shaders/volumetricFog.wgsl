@@ -11,17 +11,25 @@
 #include <common>
 #include <shadows>
 
-struct FogLight {
-  position: vec4<f32>,
-  color: vec4<f32>,
+// Four of the lights that glow in the fog, one in each component: where they
+// are, their quadratic attenuation and their colour.
+struct GlowLights {
+  x: vec4<f32>,
+  y: vec4<f32>,
+  z: vec4<f32>,
+  quadratic: vec4<f32>,
+  r: vec4<f32>,
+  g: vec4<f32>,
+  b: vec4<f32>,
 };
+// GLOW_LIGHT_GROUPS in VolumetricFog.ts.
+const GLOW_LIGHT_GROUPS = 512;
 
 @group(0) @binding(0) var<uniform> frame: FrameUniforms;
-@group(0) @binding(3) var<storage, read> fogLights: array<FogLight>;
 
 struct VolumeParams {
   inverseViewProjection: mat4x4<f32>,
-  // x width, y height, z slices, w light count.
+  // x width, y height, z slices, w groups of four glow lights.
   grid: vec4<f32>,
   // x phase anisotropy, y light scale, z density noise, w shadowed fog darkness.
   look: vec4<f32>,
@@ -31,11 +39,7 @@ struct VolumeParams {
 @group(1) @binding(1) var scatterOut: texture_storage_3d<rgba16float, write>;
 @group(1) @binding(2) var scatterIn: texture_3d<f32>;
 @group(1) @binding(3) var integratedOut: texture_storage_3d<rgba16float, write>;
-
-// Lights glow in the fog only within their reach: those attenuating to 1/26
-// beyond this distance (area-wide fill and sun lights) are left out.
-const GLOW_REACH = 60.0;
-const GLOW_MIN_QUADRATIC = 25.0 / (GLOW_REACH * GLOW_REACH);
+@group(1) @binding(4) var<uniform> glowLights: array<GlowLights, GLOW_LIGHT_GROUPS>;
 
 // Distance from the eye to slice edge k (0 .. slices).
 fn slice_edge(k: f32) -> f32 {
@@ -117,6 +121,8 @@ fn cs_inject(@builtin(global_invocation_id) id: vec3<u32>) {
   let k = f32(id.z);
   let d0 = select(slice_edge(k), 0.0, id.z == 0u);
   let d1 = slice_edge(k + 1.0);
+  // Nothing is in the air before the fog starts (cs_integrate passes over it too).
+  if (d1 <= frame.fogParams.x) { return; }
   let position = eye + ray * (0.5 * (d0 + d1));
 
   // Drifting density: slow wind through two octaves of noise.
@@ -126,7 +132,7 @@ fn cs_inject(@builtin(global_invocation_id) id: vec3<u32>) {
   let extinction = optical_depth(d0, d1) * density / max(d1 - d0, 1e-4);
 
   // Scattered light: the fog colour, darker inside the sun's shadow, plus
-  // sun forward-scatter and the glow around the frame's point lights.
+  // sun forward-scatter and the glow around the frame's point lights (glowLights).
   let fogColor = frame.fogColor.rgb;
   var radiance = fogColor;
   let scale = params.look.y;
@@ -136,14 +142,15 @@ fn cs_inject(@builtin(global_invocation_id) id: vec3<u32>) {
     let forward = phase(dot(ray, normalize(frame.sunDirection.xyz)), params.look.x);
     radiance += frame.sunColor.rgb * fogColor * visibility * forward * scale * 0.12;
   }
-  let lightCount = u32(grid.w);
-  for (var i = 0u; i < lightCount; i++) {
-    let light = fogLights[i];
-    if (light.color.w > 0.5 || light.position.w < GLOW_MIN_QUADRATIC) { continue; }
-    let toLight = light.position.xyz - position;
-    let d2 = dot(toLight, toLight);
-    let atten = 1.0 / (1.0 + light.position.w * d2);
-    radiance += light.color.rgb * atten * atten * scale * 0.5;
+  let groups = u32(grid.w);
+  for (var i = 0u; i < groups; i++) {
+    let lights = glowLights[i];
+    let x = lights.x - position.x;
+    let y = lights.y - position.y;
+    let z = lights.z - position.z;
+    let atten = 1.0 / (1.0 + lights.quadratic * (x * x + y * y + z * z));
+    let glow = atten * atten * (scale * 0.5);
+    radiance += vec3<f32>(dot(lights.r, glow), dot(lights.g, glow), dot(lights.b, glow));
   }
   textureStore(scatterOut, id, vec4<f32>(radiance, extinction));
 }
@@ -159,6 +166,10 @@ fn cs_integrate(@builtin(global_invocation_id) id: vec3<u32>) {
     let k = f32(z);
     let d0 = select(slice_edge(k), 0.0, z == 0u);
     let d1 = slice_edge(k + 1.0);
+    if (d1 <= frame.fogParams.x) {
+      textureStore(integratedOut, vec3<u32>(id.xy, z), vec4<f32>(gathered, transmittance));
+      continue;
+    }
     let froxel = textureLoad(scatterIn, vec3<u32>(id.xy, z), 0);
     let stepT = exp(-froxel.a * (d1 - d0));
     gathered += transmittance * froxel.rgb * (1.0 - stepT);
