@@ -1,6 +1,9 @@
+import { GameEngineType } from "@core/enums/engine/GameEngineType";
 import { GameEffectType } from "@core/enums/effects/GameEffectType";
 import type { GameEffect } from "@engine/effects/GameEffect";
 import type { GameObject } from "@engine/module/game-object/GameObject";
+import { FEAT_WOOKIEE_TOUGHNESS, FEAT_WOOKIEE_TOUGHNESS_II, FEAT_WOOKIEE_TOUGHNESS_III } from "@engine/rules/hitPointBonus";
+import { GameState } from "@engine/runtime/GameState";
 import { damageWord, sendFeedbackToBoth, type LogValue } from "@engine/combat/combatLog";
 
 /**
@@ -14,6 +17,14 @@ import { damageWord, sendFeedbackToBoth, type LogValue } from "@engine/combat/co
  */
 
 const CHANNEL_COUNT = 15;
+
+const FEAT_IMPROVED_TOUGHNESS = 123;
+/** TSL's Ignore Pain and Inner Strength; only the best one counts. */
+const PAIN_FEATS = [
+  { feats: [152, 171], percent: 15 },
+  { feats: [151, 170], percent: 10 },
+  { feats: [150, 169], percent: 5 },
+];
 
 /** Messages about damage that never arrived. */
 const FEEDBACK_IMMUNITY = 0x3e;
@@ -56,23 +67,55 @@ function collectEffects(object: GameObject, type: GameEffectType): GameEffect[] 
   return effects.filter(e => e?.type === type);
 }
 
-/** Net percent of these kinds of damage the target shrugs off. */
+/** Percent of each kind of damage the target shrugs off, -100 to 100. Below 0 it is hurt more. */
+function damageImmunities(target: GameObject): number[] {
+  const percents: number[] = new Array(CHANNEL_COUNT).fill(0);
+  const add = (type: GameEffectType, sign: number) => {
+    for(const effect of collectEffects(target, type)){
+      const flags = effect.getInt(0) || 0;
+      // An effect counts for the first kind of damage it names
+      const kind = percents.findIndex((_, i) => (flags & (1 << i)) !== 0);
+      if(kind >= 0) percents[kind] += sign * (effect.getInt(1) || 0);
+    }
+  };
+  add(GameEffectType.EffectDamageImmunityIncrease, 1);
+  add(GameEffectType.EffectDamageImmunityDecrease, -1);
+  return percents.map((percent) => Math.max(-100, Math.min(100, percent)));
+}
+
+/**
+ * Percent a hit of these kinds loses. The least protected kind decides, but one
+ * without any protection at all gives way to the next kind.
+ */
 function damageImmunityPercent(target: GameObject, damageFlags: number): number {
-  let percent = 0;
-  for(const effect of collectEffects(target, GameEffectType.EffectDamageImmunityIncrease)){
-    const flags = effect.getInt(0) || 0;
-    if((flags & damageFlags) !== 0){
-      percent += effect.getInt(1) || 0;
-    }
-  }
-  for(const effect of collectEffects(target, GameEffectType.EffectDamageImmunityDecrease)){
-    const flags = effect.getInt(0) || 0;
-    if((flags & damageFlags) !== 0){
-      percent -= effect.getInt(1) || 0;
-    }
+  let lowest = 0;
+  damageImmunities(target).forEach((percent, i) => {
+    if((damageFlags & (1 << i)) !== 0 && (lowest === 0 || percent < lowest)) lowest = percent;
+  });
+  return lowest;
+}
+
+/** Any immunity stops at least 1 point; a weakness gives a negative amount. */
+function immunityAbsorbs(percent: number, damage: number): number {
+  const absorbed = Math.trunc(percent * damage / 100);
+  return percent > 0 ? Math.max(1, absorbed) : absorbed;
+}
+
+/** What the target's toughness feats take off a hit. */
+function toughnessAbsorbs(target: GameObject, damage: number): number {
+  const has = (feat: number): boolean => !!(target as { getHasFeat?(id: number): boolean }).getHasFeat?.(feat);
+  if(GameState.GameKey !== GameEngineType.TSL){
+    return (has(FEAT_IMPROVED_TOUGHNESS) ? 2 : 0) + (has(FEAT_WOOKIEE_TOUGHNESS) ? 2 : 0);
   }
 
-  return percent;
+  let left = damage;
+  const tier = PAIN_FEATS.find(({ feats }) => feats.some(has));
+  if(tier) left -= Math.trunc(left * tier.percent / 100);
+  if(has(FEAT_IMPROVED_TOUGHNESS)) left -= Math.max(2, Math.trunc(left * 10 / 100));
+  if(has(FEAT_WOOKIEE_TOUGHNESS_III)) left -= 8 + Math.trunc(Math.max(0, left - 8) * 10 / 100);
+  else if(has(FEAT_WOOKIEE_TOUGHNESS_II)) left -= 5 + Math.trunc(Math.max(0, left - 5) * 5 / 100);
+  else if(has(FEAT_WOOKIEE_TOUGHNESS)) left -= 2;
+  return damage - left;
 }
 
 /**
@@ -110,7 +153,8 @@ function bestDamageReduction(target: GameObject): GameEffect | undefined {
 }
 
 /**
- * Apply percent immunity for matching damage flags. Returns remaining damage.
+ * Apply percent immunity for matching damage flags. Returns remaining damage,
+ * which is more than before for a target weak to it.
  */
 export function applyDamageImmunity(
   target: GameObject,
@@ -121,14 +165,14 @@ export function applyDamageImmunity(
   if(damage <= 0 || !target) return Math.max(0, damage);
 
   const percent = damageImmunityPercent(target, damageFlags);
-  if(percent <= 0) return damage;
-  const remaining = percent >= 100 ? 0 : Math.max(0, Math.floor(damage * (100 - percent) / 100));
-  report?.(FEEDBACK_IMMUNITY, [Math.max(1, damage - remaining), damageWord(damageFlags)]);
-  return remaining;
+  const absorbed = immunityAbsorbs(percent, damage);
+  if(percent > 0) report?.(FEEDBACK_IMMUNITY, [absorbed, damageWord(damageFlags)]);
+  return damage - absorbed;
 }
 
 /**
- * Best matching DAMAGERESISTANCE; consume limit pool. Returns remaining damage.
+ * Best matching DAMAGERESISTANCE, which consumes its limit pool, then the
+ * toughness feats. Returns remaining damage.
  */
 export function applyDamageResistance(
   target: GameObject,
@@ -139,8 +183,9 @@ export function applyDamageResistance(
 ): number {
   if(damage <= 0 || !target) return Math.max(0, damage);
 
+  const toughness = toughnessAbsorbs(target, damage);
   const bestEffect = bestDamageResistance(target, damageFlags);
-  if(!bestEffect) return damage;
+  if(!bestEffect) return Math.max(0, damage - toughness);
 
   const limit = bestEffect.getInt(2) || 0;
   const wear = damage * resistanceWear(target, bestEffect, damageFlags, powerAttack);
@@ -168,7 +213,7 @@ export function applyDamageResistance(
     report?.(FEEDBACK_RESISTANCE, [Math.min(absorbs, wear)]);
   }
 
-  return Math.max(0, damage - absorbs);
+  return Math.max(0, damage - toughness - absorbs);
 }
 
 /**
@@ -203,12 +248,14 @@ export function applyDamageReduction(
 
 /** Whether a hit this hard would hurt the target at all. Uses nothing up. */
 export function wouldHurt(target: GameObject, damage: number, damageFlags: number, attackPower: number = 0): boolean {
-  let amount = Math.floor(damage * (100 - Math.max(0, damageImmunityPercent(target, damageFlags))) / 100);
+  let amount = damage - immunityAbsorbs(damageImmunityPercent(target, damageFlags), damage);
+  const toughness = toughnessAbsorbs(target, amount);
   const resistance = bestDamageResistance(target, damageFlags);
   if(resistance){
     const wear = amount * resistanceWear(target, resistance, damageFlags, false);
     amount -= drawOnPool(resistance.getInt(1), resistance.getInt(2) || 0, wear).absorbs;
   }
+  amount = Math.max(0, amount - toughness);
   const reduction = bestDamageReduction(target);
   if(reduction && attackPower < (reduction.getInt(1) || 0)){
     amount -= drawOnPool(reduction.getInt(0), reduction.getInt(2) || 0, amount).absorbs;
