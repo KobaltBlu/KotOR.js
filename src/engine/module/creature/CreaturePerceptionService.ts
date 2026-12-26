@@ -16,6 +16,7 @@ import {
 } from '@engine/effects/effectBonuses';
 import { isCreatureBlind } from '@engine/effects/EffectBlindness';
 import type { EffectSanctuary } from '@engine/effects/EffectSanctuary';
+import { getSanctuaryState, rollSanctuarySave } from '@engine/effects/sanctuary';
 import { PerceptionMask } from '@engine/enums/engine/PerceptionMask';
 import { GameState } from '@engine/runtime/GameState';
 import type { Creature } from '@engine/module/creature/Creature';
@@ -236,10 +237,9 @@ export class CreaturePerceptionService {
           ? this.host.isHostile(target)
           : (this.host.factionId !== target.factionId);
         if(!hostile) continue;
-        const dc = (e as EffectSanctuary).getWillDC?.() || e.getInt(4) || 0;
-        if(dc <= 0 || !this.host.willSave(dc, 0, target)){
-          return true;
-        }
+        const state = getSanctuaryState(this.host, target);
+        if(state === 'hidden') return true;
+        if(!state && !rollSanctuarySave(this.host, target, (e as EffectSanctuary).getWillDC())) return true;
       }
     }
 

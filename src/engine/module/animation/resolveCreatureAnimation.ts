@@ -121,6 +121,7 @@ const DIRECT_ANIMATION_ROWS: Partial<Record<ModuleCreatureAnimState, number>> = 
   [ModuleCreatureAnimState.POINT_DOWN]: 470,
   [ModuleCreatureAnimState.SCANNING]: 471,
   [ModuleCreatureAnimState.SHRUG]: 472,
+  [ModuleCreatureAnimState.WRIST_LAUNCH]: 536,
   [ModuleCreatureAnimState.SIT_CHAIR]: 316,
   [ModuleCreatureAnimState.SIT_CHAIR_DRUNK]: 317,
   [ModuleCreatureAnimState.SIT_CHAIR_PAZAAK]: 318,

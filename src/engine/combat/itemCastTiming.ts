@@ -3,7 +3,7 @@ import { ItemTypeCategory } from "@engine/menu/actionMenuItemRules";
 import {
   GRENADE_PAUSE_MS,
   canPlayGrenadeThrowAnim,
-  isGrenadeItemType,
+  isThrownOrLaunchedItemType,
   resolveGrenadeGateMs,
   resolveGrenadeThrowAnim,
 } from "@engine/combat/itemCastGrenade";
@@ -104,10 +104,11 @@ export function resolveItemCastTiming(
   itemType: number | undefined,
   modeltype: string | undefined,
   distanceSq: number,
-  spellCastTimeMs: number
+  spellCastTimeMs: number,
+  wristLauncher: boolean = false
 ): ItemCastTimingResolved {
-  if(isGrenadeItemType(itemType)){
-    const animation = resolveGrenadeThrowAnim(modeltype, distanceSq);
+  if(isThrownOrLaunchedItemType(itemType)){
+    const animation = resolveGrenadeThrowAnim(modeltype, distanceSq, wristLauncher);
     return {
       grenade: true,
       animOnTarget: false,

@@ -2106,8 +2106,8 @@ export class Creature extends GameObject {
    * PacifyCreature
    * area creatures that have this as a combat/hostile ref leave combat vs us.
    */
-  pacifyCreature(){
-    return this.combatService.pacifyCreature();
+  pacifyCreature(only?: Creature){
+    return this.combatService.pacifyCreature(only);
   }
 
   getModelAnimationByName(name: string): OdysseyModelAnimation {
@@ -3742,6 +3742,12 @@ export class Creature extends GameObject {
     this.settleWalkableAttachment();
   }
 
+  /** Stealth means creeping, except with the TSL Stealth Run feat. */
+  isSlowedByStealth(): boolean {
+    if(!this.stealthMode) return false;
+    return !(GameState.GameKey === GameEngineType.TSL && this.getHasFeat(CombatFeatType.STEALTH_RUN));
+  }
+
   /**
    * Control — RK4 accel/drag + turn + DriveAnimationUpdate gate.
    */
@@ -3752,7 +3758,7 @@ export class Creature extends GameObject {
     const walking = !!ctrl.walking;
     // GetMaxSpeed / GetDriveAcceleration: activity_ bit 0 = stealth, not detect
     const limits = resolvePlayerDriveLimits(
-      !!this.stealthMode,
+      this.isSlowedByStealth(),
       appearance?.driveaccl ?? 0,
       appearance?.drivemaxspeed ?? 0,
       appearance?.driveanimwalk ?? 0
@@ -3791,7 +3797,7 @@ export class Creature extends GameObject {
     // SetSWAnimationSpeed(mag, 0): total |v|; 0 when |v| <= 1
     let animMoveSpeed = playerSetSWAnimationSpeedMag(step.speed);
     // DriveAnimationUpdate: stealth clamps to drive_anim_walk before gate
-    if(this.stealthMode && animMoveSpeed > 0){
+    if(animMoveSpeed > 0 && this.isSlowedByStealth()){
       const walkCap = coalesceDriveAnimWalk(appearance?.driveanimwalk ?? 0);
       if(animMoveSpeed > walkCap) animMoveSpeed = walkCap;
     }
@@ -3857,7 +3863,7 @@ export class Creature extends GameObject {
     // frame (setAnimationState clears started) is not.
     if(animMoveSpeed > 0){
       let nextAnim: ModuleCreatureAnimState;
-      if(isDriveAnimRunning(animMoveSpeed, driveMax) && !walking && !this.stealthMode){
+      if(isDriveAnimRunning(animMoveSpeed, driveMax) && !walking && !this.isSlowedByStealth()){
         nextAnim = ModuleCreatureAnimState.RUNNING;
       }else if(ctrl.axisForward < -0.2){
         nextAnim = ModuleCreatureAnimState.WALKING_BACK;
