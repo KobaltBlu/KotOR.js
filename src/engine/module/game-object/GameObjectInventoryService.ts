@@ -1,4 +1,5 @@
 import type { Item } from '@engine/module/Item';
+import { stackOnto } from '@engine/items/itemStacking';
 import type { GameObject } from '@engine/module/game-object/GameObject';
 import {
   getDefaultRuntimeContext,
@@ -26,47 +27,33 @@ export class GameObjectInventoryService {
    */
   addItem(item: Item){
     item.load();
-    const tag = (item.getTag() || '').toLowerCase();
-    const maxStack = (item.baseItem?.stacking | 0) || 1;
-    let remaining = item.getStackSize() | 0;
-    let lastMerged: Item = undefined;
-
-    for(let i = 0; i < this.host.inventory.length && remaining > 0; i++){
-      const existing = this.host.inventory[i];
-      if((existing.getTag() || '').toLowerCase() !== tag) continue;
-      const room = maxStack - (existing.getStackSize() | 0);
-      if(room <= 0) continue;
-      const add = Math.min(room, remaining);
-      existing.setStackSize((existing.getStackSize() | 0) + add);
-      remaining -= add;
-      lastMerged = existing;
-    }
-    if(remaining <= 0){
+    const stack = stackOnto(this.host.inventory, item);
+    if(stack){
       item.setStackSize(0);
-      const stored = lastMerged || item;
-      stored.setPossessor?.(this.host);
-      return stored;
+      stack.setPossessor?.(this.host);
+      return stack;
     }
-    item.setStackSize(remaining);
     this.host.inventory.push(item);
     item.setPossessor?.(this.host);
     return item;
   }
 
+  /** Takes nCount out and returns them: the item itself when none is left, else a copy split off its stack. */
   removeItem(item: Item, nCount = 1): Item {
-    return this.removeItemByTag(item.getTag(), nCount);
+    if(!this.host.inventory.includes(item)) return this.removeItemByTag(item.getTag(), nCount);
+    return this.takeFrom(item, nCount);
   }
 
   removeItemByTag(sTag = '', nCount = 1): Item {
     const existing = this.host.getItemByTag(sTag);
-    if(!existing) return undefined;
-    const idx = this.host.inventory.indexOf(existing);
-    if(nCount < existing.getStackSize()){
-      existing.setStackSize(existing.getStackSize() - nCount);
-    }else{
-      this.host.inventory.splice(idx, 1);
-    }
-    return existing.clone();
+    return existing ? this.takeFrom(existing, nCount) : undefined;
+  }
+
+  private takeFrom(item: Item, nCount: number): Item {
+    if(nCount < item.getStackSize()) return item.split(nCount);
+    const idx = this.host.inventory.indexOf(item);
+    if(idx >= 0) this.host.inventory.splice(idx, 1);
+    return item;
   }
 
   getItem(item: Item): Item {

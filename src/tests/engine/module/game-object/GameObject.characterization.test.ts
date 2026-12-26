@@ -24,7 +24,10 @@ function makeItem(tag: string, stack: number, maxStack = 10): Item {
     getStackSize: () => stackSize,
     setStackSize: (value: number) => { stackSize = value; },
   };
-  item.clone = jest.fn(() => makeItem(tag, stackSize, maxStack));
+  item.split = jest.fn((count: number) => {
+    stackSize -= count;
+    return makeItem(tag, count, maxStack);
+  });
   return item as Item;
 }
 
@@ -41,7 +44,7 @@ describe('GameObject characterization', () => {
     expect(owner.inventory).toEqual([existing, incoming]);
   });
 
-  it('removes from the first matching stack and returns a clone', () => {
+  it('removes part of a stack and returns that part', () => {
     const owner = new GameObject();
     const item = makeItem('parts', 5);
     owner.inventory.push(item);
@@ -50,7 +53,7 @@ describe('GameObject characterization', () => {
 
     expect(item.getStackSize()).toBe(3);
     expect(removed).not.toBe(item);
-    expect(removed.getStackSize()).toBe(3);
+    expect(removed.getStackSize()).toBe(2);
     expect(owner.inventory).toEqual([item]);
   });
 

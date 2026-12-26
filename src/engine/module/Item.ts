@@ -799,17 +799,26 @@ export class Item extends GameObject {
 
   }
 
+  /** Take nCount off this stack as an item of its own. */
+  split(nCount = 1): Item {
+    const taken = this.clone();
+    taken.setStackSize(nCount);
+    this.setStackSize(this.getStackSize() - nCount);
+    return taken;
+  }
+
+  /** A single item in the state this one is in now. */
   clone(): Item {
-    // SplitItem: the copy gets its own template, and stays loaded so a later
-    // InventoryManager.addItem can't re-read stack size / upgrades from it.
+    // The copy gets its own template, and stays loaded so that adding it to an
+    // inventory can't re-read its state from there.
     const template = this.template instanceof GFFObject
       ? new GFFObject(this.template.getExportBuffer())
       : this.template;
     const nItem = new Item(template);
     nItem.initProperties();
+    nItem.copyStateFrom(this);
     nItem.stackSize = 1;
-    nItem.copyUpgradeStateFrom(this);
-    nItem.loaded = this.loaded;
+    nItem.loaded = true;
     return nItem;
   }
 
@@ -1241,6 +1250,39 @@ export class Item extends GameObject {
     if(rowIndex < 0 || rowIndex > 31) return false;
     const flag = 1 << rowIndex;
     return ((this.upgrades || 0) & flag) === flag;
+  }
+
+  /**
+   * Everything a copy of an item takes over. Whether it is a plot item, stolen
+   * or new stays behind, and the copy can always be dropped or pickpocketed.
+   */
+  private copyStateFrom(source: Item): void {
+    this.baseItemId = source.baseItemId;
+    this.baseItem = source.baseItem;
+    this.weaponSound = source.weaponSound;
+    this.tag = source.tag;
+    this.localizedName = source.localizedName;
+    this.description = source.description;
+    this.descIdentified = source.descIdentified;
+    this.identified = source.identified;
+    this.infinite = source.infinite;
+    this.nonEquippable = source.nonEquippable;
+    this.addCost = source.addCost;
+    this.cost = source.cost;
+    this.charges = source.charges;
+    this.maxCharges = source.maxCharges;
+    this.modelVariation = source.modelVariation;
+    this.bodyVariation = source.bodyVariation;
+    this.textureVariation = source.textureVariation;
+    this.plot = false;
+    this.stolen = 0;
+    this.newItem = 0;
+    this.dropable = 1;
+    this.pickpocketable = 1;
+    this.copyUpgradeStateFrom(source);
+    this.properties = source.properties.map((prop) =>
+      Object.assign(Object.create(Object.getPrototypeOf(prop)) as ItemProperty, prop, { item: this })
+    );
   }
 
   copyUpgradeStateFrom(source: Item): void {
@@ -1760,8 +1802,7 @@ export class Item extends GameObject {
     console.log('Item.onEquip', oCreature, this);
     let equipped: Item = this;
     if((this.getStackSize?.() ?? 1) > 1){
-      this.setStackSize(this.getStackSize() - 1);
-      equipped = this.clone();
+      equipped = this.split(1);
     }else if(GameState.PartyManager.party.indexOf(oCreature) >= 0){
       GameState.InventoryManager.removeItem(this);
     }else{

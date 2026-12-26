@@ -1,3 +1,4 @@
+import { stackOnto } from "@engine/items/itemStacking";
 import { GFFDataType } from "@core/enums/resource/GFFDataType";
 import { GFFField } from "@core/resource/GFFField";
 import { GFFObject } from "@core/resource/GFFObject";
@@ -183,30 +184,16 @@ export class InventoryManager {
     }else{
       GameState.UINotificationManager.EnableUINotificationIconType(UIIconTimerType.ITEM_RECEIVED);
       item.load();
-      let hasItem = InventoryManager.getItemByTag(item.getTag());
-      // stacks only identical items; differently upgraded variants must not merge.
-      const canStack = hasItem && InventoryManager.canStackItems(hasItem as Item, item);
-      if(hasItem && canStack){
-
-        // Sanitize legacy Infinite flags left on party stacks from store buys.
-        (hasItem as Item).setInfinite(0);
-
-        if(!limitOne){
-          (hasItem as Item).setStackSize((hasItem as Item).getStackSize() + item.getStackSize());
-        }else{
-          (hasItem as Item).setStackSize((hasItem as Item).getStackSize() + 1);
-        }
-
-        return hasItem as Item;
-      }else{
-
-        if(limitOne)
-          item.setStackSize(1);
-
-        InventoryManager.inventory.push(item);
-        item.setPossessor(GameState.PartyManager.Player);
-        return item;
+      if(limitOne) item.setStackSize(1);
+      const stack = stackOnto(InventoryManager.inventory, item);
+      if(stack){
+        // Older saves can hold party stacks still marked as endless store stock.
+        stack.setInfinite(0);
+        return stack;
       }
+      InventoryManager.inventory.push(item);
+      item.setPossessor(GameState.PartyManager.Player);
+      return item;
     }
 
   }
@@ -250,9 +237,8 @@ export class InventoryManager {
   }
 
   /**
-   * Remove items from the party inventory. Given an Item, returns a single-item
-   * copy of what was taken (the same as a creature's removeItem) so callers
-   * such as a drop can place it in the world.
+   * Remove items from the party inventory. Given an Item, returns what was
+   * taken: the item itself when none is left, else a copy split off its stack.
    */
   static removeItem(item?: string|Item, nCount = 1): Item | undefined {
     if(typeof item === 'string'){
@@ -263,10 +249,9 @@ export class InventoryManager {
         GameState.UINotificationManager.EnableUINotificationIconType(UIIconTimerType.ITEM_LOST);
         if(nCount >= item.getStackSize()){
           InventoryManager.inventory.splice(idx, 1);
-        }else{
-          item.setStackSize( (item.getStackSize() - nCount) || 1 );
+          return item;
         }
-        return item.clone();
+        return item.split(nCount);
       }else{
         //Item not in inventory
       }
@@ -283,18 +268,6 @@ export class InventoryManager {
         return item;
     }
     return false;
-  }
-
-  /** Items with different upgrade state must not stack together. */
-  static canStackItems(a: Item, b: Item): boolean {
-    if(!a || !b) return false;
-    if((a.getTag?.() || '').toLowerCase() !== (b.getTag?.() || '').toLowerCase()) return false;
-    if((a.upgrades || 0) !== (b.upgrades || 0)) return false;
-    if((a.upgradeLevel || 0) !== (b.upgradeLevel || 0)) return false;
-    for(let i = 0; i < 6; i++){
-      if((a.getUpgradeSlot?.(i) ?? -1) !== (b.getUpgradeSlot?.(i) ?? -1)) return false;
-    }
-    return true;
   }
 
   static itemFromJSON(json: any = {}){

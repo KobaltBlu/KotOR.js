@@ -596,14 +596,7 @@ export class CreatureEquipmentService {
     if(!item.load()){
       return;
     }
-    let hasItem = this.host.getItemByTag(item.getTag());
-    if(hasItem){
-      hasItem.setStackSize(hasItem.getStackSize() + 1);
-      return hasItem;
-    }else{
-      this.host.inventory.push(item);
-      return item;
-    }
+    return this.host.addItem(item);
   }
 
   syncCombatInformationForSave(){
