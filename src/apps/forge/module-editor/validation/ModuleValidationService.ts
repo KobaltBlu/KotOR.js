@@ -6,6 +6,8 @@
  * @license {@link https://www.gnu.org/licenses/gpl-3.0.txt|GPLv3}
  */
 
+import { decodeGameText } from "@apps/forge/helpers/gameText";
+import { hasNssEntryPoint } from "@apps/forge/helpers/nssSource";
 import { EventListenerModel } from "@apps/forge/EventListenerModel";
 import type { ForgeModule } from "@apps/forge/module-editor/ForgeModule";
 import type { ForgeArea } from "@apps/forge/module-editor/ForgeArea";
@@ -66,17 +68,19 @@ function tagIsInstanceField(object: ForgeGameObject): boolean {
 
 export class ModuleValidationService extends EventListenerModel {
   private lastReport: ValidationReport = emptyValidationReport();
-  private running = false;
+  private running: Promise<void> = Promise.resolve();
 
   getReport(): ValidationReport {
     return this.lastReport;
   }
 
   async validateModule(module: ForgeModule | undefined): Promise<ValidationReport> {
-    if (this.running) {
-      return this.lastReport;
-    }
-    this.running = true;
+    // A run under way may have read what has changed since: wait, then look again.
+    const previous = this.running;
+    let finish = (): void => undefined;
+    const current = new Promise<void>((resolve) => { finish = resolve; });
+    this.running = previous.then(() => current);
+    await previous;
     const start = typeof performance !== "undefined" ? performance.now() : Date.now();
     try {
       const issues: ValidationIssue[] = [];
@@ -96,7 +100,7 @@ export class ModuleValidationService extends EventListenerModel {
       this.processEventListener("onValidationCompleted", [this.lastReport]);
       return this.lastReport;
     } finally {
-      this.running = false;
+      finish();
     }
   }
 
@@ -121,17 +125,16 @@ export class ModuleValidationService extends EventListenerModel {
           fix: { kind: "delete-objects", label: "Delete" },
         }));
       }
-      if (typeof (object as any).geometry !== "undefined") {
-        const geometry = (object as any).geometry;
-        if (Array.isArray(geometry) && geometry.length > 0 && geometry.length < 3) {
-          issues.push(issue("warning", "geometry", `${objectName(object)} has fewer than 3 vertices.`, {
-            objectUuid: objectKey(object),
-            objectTag: tag || undefined,
-            objects: [object],
-            fixHint: "Add vertices in the inspector, or delete the object.",
-            fix: { kind: "delete-objects", label: "Delete" },
-          }));
-        }
+      // Triggers and encounters are areas: with fewer than 3 corners nothing can be inside.
+      const { vertices } = object as { vertices?: unknown };
+      if (Array.isArray(vertices) && vertices.length < 3) {
+        issues.push(issue("warning", "geometry", `${objectName(object)} has fewer than 3 vertices.`, {
+          objectUuid: objectKey(object),
+          objectTag: tag || undefined,
+          objects: [object],
+          fixHint: "Add vertices in the inspector, or delete the object.",
+          fix: { kind: "delete-objects", label: "Delete" },
+        }));
       }
     }
     const taken = new Set(tagCounts.keys());
@@ -463,8 +466,9 @@ export class ModuleValidationService extends EventListenerModel {
       return;
     }
     let lower: Set<string>;
+    let entries: string[];
     try {
-      const entries = await ProjectFileSystem.readdir("", { recursive: true });
+      entries = await ProjectFileSystem.readdir("", { recursive: true });
       lower = new Set(entries.map((e) => e.replace(/\\/g, "/").replace(/^\/+/, "").toLowerCase()));
     } catch (error) {
       issues.push(issue("info", "script", "Could not scan project scripts for missing NCS files."));
@@ -472,7 +476,7 @@ export class ModuleValidationService extends EventListenerModel {
     }
     this.validatePath(area, lower, issues);
     this.validateMap(area, lower, issues);
-    this.validateScripts(lower, issues);
+    await this.validateScripts(entries, lower, issues);
   }
 
   /**
@@ -540,13 +544,17 @@ export class ModuleValidationService extends EventListenerModel {
     }
   }
 
-  private validateScripts(lower: Set<string>, issues: ValidationIssue[]): void {
+  private async validateScripts(entries: string[], lower: Set<string>, issues: ValidationIssue[]): Promise<void> {
     const missing: string[] = [];
-    for (const script of lower) {
+    for (const entry of entries) {
+      const script = entry.replace(/\\/g, "/").replace(/^\/+/, "").toLowerCase();
       if (!script.endsWith(".nss") || script.endsWith("nwscript.nss") || script.startsWith("ncs/")) continue;
       // Compiled next to the script, or into the project's ncs folder.
       const sibling = script.replace(/\.nss$/, ".ncs");
       if (!lower.has(sibling) && !lower.has(compiledNcsPathForProjectNss(script).toLowerCase())) {
+        // A script that is only there to be included has nothing to compile.
+        const source = await ProjectFileSystem.readFile(entry).catch((): undefined => undefined);
+        if (source && !hasNssEntryPoint(decodeGameText(source))) continue;
         missing.push(script);
       }
     }

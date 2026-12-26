@@ -20,7 +20,7 @@ export class CommandHistory extends EventListenerModel {
   private coalesceKey: string | null = null;
   private coalesceTimer: ReturnType<typeof setTimeout> | undefined;
   private maxDepth: number;
-  private executing = false;
+  private pending: Promise<void> = Promise.resolve();
 
   constructor(maxDepth: number = 200) {
     super();
@@ -86,40 +86,37 @@ export class CommandHistory extends EventListenerModel {
     return command;
   }
 
-  async undo(): Promise<boolean> {
-    if (!this.canUndo || this.executing) {
-      return false;
-    }
-    const command = this.undoStack.pop()!;
-    this.executing = true;
-    try {
-      await command.undo();
-      this.redoStack.push(command);
-      this.clearCoalesce();
-      this.processEventListener("onUndoApplied", [command]);
-      this.processEventListener("onHistoryChanged", [this]);
-      return true;
-    } finally {
-      this.executing = false;
-    }
+  /** Undo the last command. Asked for again before it is done, the next one follows. */
+  undo(): Promise<boolean> {
+    return this.enqueue(() => this.step("undo"));
   }
 
-  async redo(): Promise<boolean> {
-    if (!this.canRedo || this.executing) {
+  redo(): Promise<boolean> {
+    return this.enqueue(() => this.step("redo"));
+  }
+
+  private enqueue(run: () => Promise<boolean>): Promise<boolean> {
+    const result = this.pending.then(run);
+    this.pending = result.then((): void => undefined, (): void => undefined);
+    return result;
+  }
+
+  private async step(direction: "undo" | "redo"): Promise<boolean> {
+    const from = direction === "undo" ? this.undoStack : this.redoStack;
+    const to = direction === "undo" ? this.redoStack : this.undoStack;
+    const command = from[from.length - 1];
+    if (!command) {
       return false;
     }
-    const command = this.redoStack.pop()!;
-    this.executing = true;
-    try {
-      await command.redo();
-      this.undoStack.push(command);
-      this.clearCoalesce();
-      this.processEventListener("onRedoApplied", [command]);
-      this.processEventListener("onHistoryChanged", [this]);
-      return true;
-    } finally {
-      this.executing = false;
-    }
+    // Kept until it is done, so one that fails can be tried again.
+    await command[direction]();
+    const at = from.lastIndexOf(command);
+    if (at >= 0) from.splice(at, 1);
+    to.push(command);
+    this.clearCoalesce();
+    this.processEventListener(direction === "undo" ? "onUndoApplied" : "onRedoApplied", [command]);
+    this.processEventListener("onHistoryChanged", [this]);
+    return true;
   }
 
   clear(): void {

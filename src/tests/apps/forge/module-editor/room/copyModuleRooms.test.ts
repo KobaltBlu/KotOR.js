@@ -122,4 +122,30 @@ describe('copying a module\'s rooms', () => {
     expect(result.renamed.get('m01aa_01a')).toBe('newmod_02a');
     expect('newmod_02a.mdl' in project).toBe(true);
   });
+
+  it.each([
+    ['newmod_01a.mdx', 'the room is left as it was'],
+    ['m01aa.lyt', 'every room is left as it was'],
+    ['m01aa.are', 'every room is left as it was'],
+  ])('when %s can\'t be saved, %s', async (bad) => {
+    const one = buildTestModelBuffers({ name: 'm01aa_01a', meshName: 'floor', texture: 'lmy_floor' });
+    const start = {
+      'm01aa.lyt': text(LYT.replace('roomcount 2', 'roomcount 1').replace(/ +m01aa_02a 30 20 0\n/, '')),
+      'm01aa.are': areWithRooms(['m01aa_01a']),
+      'm01aa_01a.mdl': one.mdl, 'm01aa_01a.mdx': one.mdx, 'm01aa_01a.wok': new Uint8Array([1]),
+    };
+    const { project, files } = memoryFiles({ ...start }, { 'm01aa.vis': text(VIS) });
+    const write = files.writeFile;
+    let failed = false;
+    files.writeFile = async (path, data) => {
+      if(path === bad && !failed){ failed = true; return false; }
+      return write(path, data);
+    };
+    const result = await copyModuleRooms({ area: 'm01aa', prefix: 'newmod', files });
+    expect(result.renamed.size).toBe(0);
+    expect(result.skipped).toHaveLength(1);
+    expect(result.skipped[0]).toContain(bad);
+    expect(Object.keys(project).sort()).toEqual(Object.keys(start).sort());
+    for(const [path, data] of Object.entries(start)) expect(read(project[path])).toBe(read(data));
+  });
 });

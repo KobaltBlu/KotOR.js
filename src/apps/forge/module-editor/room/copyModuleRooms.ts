@@ -64,16 +64,42 @@ async function readEither(files: ModuleRoomFiles, name: string, ext: string): Pr
   return data?.length ? { data, fromProject: false } : undefined;
 }
 
+interface FileWrite {
+  path: string;
+  data: Uint8Array;
+  /** What the project's file holds now; undefined when it has none. */
+  before?: Uint8Array;
+}
+
+/**
+ * Write these files, all or none: when one can't be saved, the ones before it
+ * (and what there is of it) are put back as they were, and its path returned.
+ */
+async function writeAll(files: ModuleRoomFiles, writes: FileWrite[]): Promise<string | undefined> {
+  for(let i = 0; i < writes.length; i++){
+    if(await files.writeFile(writes[i].path, writes[i].data).catch(() => false)) continue;
+    for(const { path, before } of writes.slice(0, i + 1)){
+      if(before) await files.writeFile(path, before).catch(() => false);
+      else if(await files.exists(path)) await files.unlink(path);
+    }
+    return writes[i].path;
+  }
+  return undefined;
+}
+
 /**
  * Copy the area's rooms under names of the project's own, and point the
- * layout, VIS and ARE at the copies. A room whose model can't be read is
- * left as it is.
+ * layout, VIS and ARE at the copies. A room whose model can't be read,
+ * or whose copy can't be saved, is left as it is.
  */
 export async function copyModuleRooms(options: CopyModuleRoomsOptions): Promise<CopyModuleRoomsResult> {
   const { files } = options;
   const area = options.area.toLowerCase();
   const renamed = new Map<string, string>();
   const skipped: string[] = [];
+  const copies: string[] = [];
+  /** The project's files that the copies take the place of. */
+  const replaced: string[] = [];
   const layoutFile = await readEither(files, area, "lyt");
   if(!layoutFile) return { renamed, skipped: [`${area}.lyt: the area has no layout`] };
   const layout = new LYTObject(layoutFile.data);
@@ -106,22 +132,36 @@ export async function copyModuleRooms(options: CopyModuleRoomsOptions): Promise<
       continue;
     }
     const wok = await readEither(files, source, "wok");
-    await files.writeFile(`${name}.mdl`, copy.mdl);
-    await files.writeFile(`${name}.mdx`, copy.mdx);
-    if(wok) await files.writeFile(`${name}.wok`, wok.data);
-    // The module's own files under the old name would stand in for the game's room.
+    const parts: [string, Uint8Array][] = [[`${name}.mdl`, copy.mdl], [`${name}.mdx`, copy.mdx]];
+    if(wok) parts.push([`${name}.wok`, wok.data]);
+    const unsaved = await writeAll(files, parts.map(([path, data]) => ({ path, data })));
+    if(unsaved){
+      skipped.push(`${source}: ${unsaved} couldn't be saved`);
+      continue;
+    }
+    copies.push(...parts.map(([path]) => path));
     for(const [ext, file] of [["mdl", mdl], ["mdx", mdx], ["wok", wok]] as const){
-      if(file?.fromProject) await files.unlink(`${source}.${ext}`);
+      if(file?.fromProject) replaced.push(`${source}.${ext}`);
     }
     renamed.set(source, name);
   }
   if(!renamed.size) return { renamed, skipped };
 
-  await files.writeFile(`${area}.lyt`, encodeLatin1(renameLeadingRoomNames(decoder.decode(layoutFile.data), renamed)));
+  const index: FileWrite[] = [];
+
+  index.push({
+    path: `${area}.lyt`,
+    data: encodeLatin1(renameLeadingRoomNames(decoder.decode(layoutFile.data), renamed)),
+    before: layoutFile.fromProject ? layoutFile.data : undefined,
+  });
   const vis = await readEither(files, area, "vis");
   if(vis){
     // Room names in a VIS lead their lines, the rooms each sees indented beneath.
-    await files.writeFile(`${area}.vis`, encodeLatin1(renameLeadingRoomNames(decoder.decode(vis.data), renamed)));
+    index.push({
+      path: `${area}.vis`,
+      data: encodeLatin1(renameLeadingRoomNames(decoder.decode(vis.data), renamed)),
+      before: vis.fromProject ? vis.data : undefined,
+    });
   }
   const areFile = await readEither(files, area, "are");
   if(areFile){
@@ -136,8 +176,16 @@ export async function copyModuleRooms(options: CopyModuleRoomsOptions): Promise<
         changed = true;
       }
     }
-    if(changed) await files.writeFile(`${area}.are`, are.getExportBuffer());
+    if(changed) index.push({ path: `${area}.are`, data: are.getExportBuffer(), before: areFile.fromProject ? areFile.data : undefined });
   }
+  const unsaved = await writeAll(files, index);
+  if(unsaved){
+    // The area still names the rooms it had, so the copies are of no use.
+    for(const path of copies) await files.unlink(path);
+    return { renamed: new Map(), skipped: [...skipped, `every room: ${unsaved} couldn't be saved`] };
+  }
+  // Last, with everything saved: under the old name they would stand in for the game's rooms.
+  for(const path of replaced) await files.unlink(path);
   return { renamed, skipped };
 }
 

@@ -263,6 +263,8 @@ export class TabModuleEditorState extends TabState {
   selectedGameObject: ForgeGameObject | undefined;
   selectedGameObjects: ForgeGameObject[] = [];
   private snapshotRestore: Promise<void> = Promise.resolve();
+  /** The state the undo or redo under way ends at. */
+  private restoringTo: ModuleEditorSnapshot | undefined;
   private ctrlSnapToggle: boolean = false;
   private shiftSelecting: boolean = false;
   private pathOverlayGroup: KotOR.Gpu.Group = new KotOR.Gpu.Group();
@@ -4270,7 +4272,9 @@ export class TabModuleEditorState extends TabState {
   }
 
   protected captureUndoState(): ModuleEditorSnapshot | undefined {
-    return this.serializeModuleBuffers();
+    // While an undo or redo is still loading, the state is the one it goes to,
+    // not the half-loaded module.
+    return this.restoringTo ?? this.serializeModuleBuffers();
   }
 
   /**
@@ -4288,9 +4292,14 @@ export class TabModuleEditorState extends TabState {
   }
 
   protected applyUndoState(state: ModuleEditorSnapshot): void {
+    this.restoringTo = state;
     this.snapshotRestore = this.snapshotRestore
       .then(() => this.applyModuleSnapshot(state))
-      .catch((error) => console.error('Failed to restore module editor snapshot', error));
+      .catch((error) => {
+        console.error('Failed to restore module editor snapshot', error);
+        notifyError(`The module couldn't be put back as it was: ${error instanceof Error ? error.message : String(error)}`);
+      })
+      .then(() => { if(this.restoringTo === state) this.restoringTo = undefined; });
   }
 
   /**
