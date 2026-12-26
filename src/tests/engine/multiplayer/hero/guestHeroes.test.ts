@@ -174,17 +174,6 @@ describe('guests\' heroes', () => {
     expect(things(anna)).toEqual(['medpac']);
   });
 
-  it('keep what a script put away for them, in every container', async () => {
-    const hero = heroFor('Anna', nobody);
-    for(const [area, tag, thing] of [['end_m01aa', 'end_locker01', 'sword'], ['lev_m40aa', 'lev40_ptylocker', 'robe']]){
-      hero.lockers.push({ area, tag, things: [new FakeItem(templateOf(thing)) as any] });
-    }
-    await saveGuestHeroes('save');
-    await loadGuestHeroes('save');
-    expect(heroFor('Anna', nobody).lockers.map(({ area, tag, things: inside }) => [area, tag, inside.map((item: any) => item.tag)]))
-      .toEqual([['end_m01aa', 'end_locker01', ['sword']], ['lev_m40aa', 'lev40_ptylocker', ['robe']]]);
-  });
-
   it('are new until a mod has welcomed them, even after loading', async () => {
     expect(heroFor('Anna', nobody).isNew).toBe(true);
     await saveGuestHeroes('save');

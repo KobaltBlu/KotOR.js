@@ -35,6 +35,7 @@ jest.mock('@engine/pathfinding/openWalkLocation', () => ({ findOpenWalkLocation:
 jest.mock('@engine/combat/attackRange', () => ({ getPathPersonalSpace: () => 0.5 }));
 
 import { PartyManager } from '@engine/managers/PartyManager';
+import { setMultiplayerRole } from '@engine/multiplayer/multiplayerRole';
 
 function member(npcId: number){
   const c: any = {
@@ -75,5 +76,30 @@ describe('PartyManager.GiveXP plot notice', () => {
     expect(carth.experience).toBeGreaterThan(0);
     expect(PartyManager.XPPool).toBe(100);
     expect(enableIcon).not.toHaveBeenCalled();
+  });
+
+  test('a guest only sees the icon, as the host sends the totals', () => {
+    setMultiplayerRole('guest');
+    try{
+      PartyManager.GiveXP(100);
+    }finally{
+      setMultiplayerRole('single');
+    }
+    expect([pc.experience, carth.experience, PartyManager.XPPool]).toEqual([0, 0, 0]);
+    expect(enableIcon).toHaveBeenCalledTimes(1);
+  });
+
+  test('a companion who joins catches up on the host only', () => {
+    PartyManager.XPPool = 1000;
+    carth.getXP = () => carth.experience;
+    setMultiplayerRole('guest');
+    try{
+      PartyManager.ApplySpawnCatchUp(carth, 2);
+    }finally{
+      setMultiplayerRole('single');
+    }
+    expect(carth.experience).toBe(0);
+    PartyManager.ApplySpawnCatchUp(carth, 2);
+    expect(carth.experience).toBeGreaterThan(0);
   });
 });

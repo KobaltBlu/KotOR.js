@@ -11,14 +11,11 @@ import type { Bag } from "@engine/multiplayer/bags/guestBags";
 import { findOpenWalkLocation } from "@engine/pathfinding/openWalkLocation";
 import { FIRST_HERO_NUMBER } from "@engine/multiplayer/hero/storyParty";
 import {
-  describeLocker, LIGHTSABER_FIELD, INFO_FILE, MULTIPLAYER_FILE, NEW_FIELD, newMultiplayerFile, readLocker, readMultiplayerFile, replaceList, setText,
+  LIGHTSABER_FIELD, INFO_FILE, MULTIPLAYER_FILE, NEW_FIELD, newMultiplayerFile, readMultiplayerFile, replaceList, setText,
   structsIn, textOf, ROBE_FIELD,
 } from "@engine/multiplayer/guest-saves/multiplayerFile";
 import { describeGlobals, GLOBALS_FIELD, readGlobals } from "@engine/multiplayer/guest-saves/ownGlobals";
-import { COMPANION_GEAR_FIELD, companionGearPlaces, forgetCompanionGear, readPlaces } from "@engine/multiplayer/hero/companionGear";
 import { describeHero } from "@engine/multiplayer/hero/describeHero";
-import { LOCKERS_FIELD } from "@engine/multiplayer/hero/ownLocker";
-import type { OwnLocker } from "@engine/multiplayer/hero/ownLocker";
 import type { OwnGlobals } from "@engine/multiplayer/private-talks/privateTalk";
 import { GameState } from "@engine/runtime/GameState";
 import { Vector3 } from "@math";
@@ -37,8 +34,6 @@ export interface GuestHero {
   live?: Creature;
   /** What this player carries, apart from story items and credits, which everyone shares. */
   readonly bag: Bag;
-  /** The containers in which they alone find some things. */
-  readonly lockers: OwnLocker[];
   /** What private talks have set for this player alone. */
   readonly globals: OwnGlobals;
   /** Has yet to be given what a multiplayer mod has for a new hero. */
@@ -60,7 +55,6 @@ const isHere = (hero: GuestHero): boolean =>
 export function forgetGuestHeroes(): void {
   heroes.length = 0;
   campaign = '';
-  forgetCompanionGear();
 }
 
 export function campaignId(): string {
@@ -87,7 +81,7 @@ export function findHero(owner: string, taken: (hero: GuestHero) => boolean, cur
 
 /** Takes in a character that was just made. */
 export function addHero(owner: string, template: GFFObject): GuestHero {
-  const hero: GuestHero = { owner, number: FIRST_HERO_NUMBER + heroes.length, template, module: '', bag: [], lockers: [], globals: new Map(), isNew: true };
+  const hero: GuestHero = { owner, number: FIRST_HERO_NUMBER + heroes.length, template, module: '', bag: [], globals: new Map(), isNew: true };
   heroes.push(hero);
   return hero;
 }
@@ -97,8 +91,6 @@ export async function saveGuestHeroes(dir: string): Promise<void> {
   if(!heroes.length) return;
   const file = newMultiplayerFile(await GameFileSystem.readFile(path.join(dir, INFO_FILE)));
   setText(file.RootNode, 'Campaign', campaignId());
-  const places = companionGearPlaces();
-  if(places.length) setText(file.RootNode, COMPANION_GEAR_FIELD, places.join());
   const list = file.RootNode.addField(new GFFField(GFFDataType.LIST, 'Heroes'));
   for(const hero of heroes){
     if(hero.live) hero.template = describeHero(hero.live);
@@ -108,7 +100,6 @@ export async function saveGuestHeroes(dir: string): Promise<void> {
     entry.addField(new GFFField(GFFDataType.STRUCT, 'Character')).addChildStruct(hero.template.RootNode);
     const items = entry.addField(new GFFField(GFFDataType.LIST, 'ItemList'));
     for(const item of hero.bag) items.addChildStruct(item.save());
-    replaceList(entry, LOCKERS_FIELD, hero.lockers.map((locker) => describeLocker(locker, locker.things.map((item) => item.save()))));
     replaceList(entry, GLOBALS_FIELD, describeGlobals(hero.globals));
     for(const [label, isGiven] of [[ROBE_FIELD, hero.hasRobe], [LIGHTSABER_FIELD, hero.hasLightsaber], [NEW_FIELD, hero.isNew]] as const){
       if(isGiven) entry.addField(new GFFField(GFFDataType.BYTE, label)).setValue(1);
@@ -132,7 +123,6 @@ export async function loadGuestHeroes(dir: string): Promise<void> {
   const file = readMultiplayerFile(await GameFileSystem.readFile(name), await GameFileSystem.readFile(path.join(dir, INFO_FILE)));
   if(!file) return;
   campaign = textOf(file, 'Campaign');
-  forgetCompanionGear(readPlaces(textOf(file, COMPANION_GEAR_FIELD)));
   for(const entry of structsIn(file, 'Heroes')){
     heroes.push({
       owner: textOf(entry, 'Owner'), number: FIRST_HERO_NUMBER + heroes.length, module: textOf(entry, 'Module'),
@@ -140,7 +130,6 @@ export async function loadGuestHeroes(dir: string): Promise<void> {
       bag: structsIn(entry, 'ItemList').map(itemFrom),
       hasRobe: entry.hasField(ROBE_FIELD), hasLightsaber: entry.hasField(LIGHTSABER_FIELD),
       isNew: entry.hasField(NEW_FIELD), globals: readGlobals(entry),
-      lockers: structsIn(entry, LOCKERS_FIELD).map((locker) => ({ ...readLocker(locker), things: structsIn(locker, 'ItemList').map(itemFrom) })),
     });
   }
 }
@@ -174,7 +163,7 @@ export function enterHero(hero: GuestHero): void {
   const creature: Creature = new GameState.Module.Area.Creature(hero.template);
   hero.live = creature;
   // Their things may have missed an area change while they were away.
-  for(const item of [...hero.bag, ...hero.lockers.flatMap(({ things }) => things)]) GameState.GameObjectManager.RegisterObject(item);
+  for(const item of hero.bag) GameState.GameObjectManager.RegisterObject(item);
   creature.isPM = true;
   creature.npcId = hero.number;
   creature.load();

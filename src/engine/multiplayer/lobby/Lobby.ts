@@ -1,5 +1,5 @@
 import { MultiplayerManager } from "@engine/multiplayer/game/MultiplayerManager";
-import { isStandInLeading } from "@engine/multiplayer/hero/captivity";
+import { isStandInLeading } from "@engine/multiplayer/hero/standIn";
 import { readInviteCode, showInviteCode } from "@engine/multiplayer/lobby/inviteCode";
 import { HostedLobby, joinHostedLobby } from "@engine/multiplayer/lobby/LobbyClient";
 import { lobbyService, playerName } from "@engine/multiplayer/lobby/lobbySettings";

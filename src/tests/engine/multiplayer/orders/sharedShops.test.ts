@@ -37,7 +37,7 @@ beforeEach(() => {
   orders = new GuestOrders({ of: () => 0 } as any, {
     creatureOf: (id) => ({ id: 100 + id }) as any,
     resend: () => {}, talk: () => {}, askToSave: () => {}, give: () => {}, known: () => new Map(),
-    bagOf: (id) => bags[id], ownContents: () => undefined,
+    bagOf: (id) => bags[id],
     share: (guest, _kind, data) => {
       const { open, stock, ...rest } = decodeShared(SharedEvent.Screen, data);
       endless = rest.endless;

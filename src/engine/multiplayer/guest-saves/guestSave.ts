@@ -5,14 +5,12 @@ import { GFFObject } from "@core/resource/GFFObject";
 import { GFFStruct } from "@core/resource/GFFStruct";
 import { ResourceTypes } from "@core/resource/ResourceTypes";
 import {
-  describeLocker, INFO_FILE, LIGHTSABER_FIELD, MULTIPLAYER_FILE, newMultiplayerFile, numberOf, readLocker, readMultiplayerFile, replaceList, ROBE_FIELD,
+  INFO_FILE, LIGHTSABER_FIELD, MULTIPLAYER_FILE, newMultiplayerFile, numberOf, readMultiplayerFile, replaceList, ROBE_FIELD,
   setField, setText, structsIn, textOf,
 } from "@engine/multiplayer/guest-saves/multiplayerFile";
 
 import { describeGlobals, GLOBALS_FIELD, readGlobals, swapGlobals } from "@engine/multiplayer/guest-saves/ownGlobals";
-import { COMPANION_GEAR_FIELD, readPlaces } from "@engine/multiplayer/hero/companionGear";
 import { CRYSTAL_TAG, JEDI_PATHS } from "@engine/multiplayer/hero/jediTraining";
-import { LOCKERS_FIELD, PRISON_AREA } from "@engine/multiplayer/hero/ownLocker";
 import { isPrivateItem } from "@engine/multiplayer/private-talks/privateThings";
 
 export type SaveFiles = Map<string, Uint8Array>;
@@ -92,28 +90,6 @@ const hasJediGear = (host: GFFStruct, items: GFFStruct[]): boolean =>
 
 const isStoryItem = (item: GFFStruct): boolean => numberOf(item, 'Plot') !== 0 && !isPrivateItem(textOf(item, 'Tag'));
 
-/** Puts these things into the container in place of the host's own, and returns those and the places the companion's gear is in now. What the party shares stays: story items, and a companion's gear in the given places. */
-async function swapLocker(world: ERFObject, areaName: string, tag: string, things: GFFStruct[], places: number[]): Promise<{ items: GFFStruct[]; places: number[] } | undefined> {
-  const start = world.keyList.find(({ resRef, resType }) => resType === ResourceTypes.sav && resRef.toLowerCase() === areaName);
-  if(!start) return undefined;
-  const area = await openArchive(await world.getResourceBufferByResRef(start.resRef, start.resType));
-  const layout = area.keyList.find(({ resType }) => resType === ResourceTypes.git);
-  if(!layout) return undefined;
-  const git = new GFFObject(await area.getResourceBufferByResRef(layout.resRef, layout.resType));
-  const locker = structsIn(git.RootNode, 'Placeable List').find((p) => textOf(p, 'Tag').toLowerCase() === tag);
-  if(!locker) return undefined;
-  const before = structsIn(locker, 'ItemList').map(copyOf);
-  const isShared = (item: GFFStruct) => isStoryItem(item) || places.includes(before.indexOf(item));
-  const shared = before.filter(isShared);
-  replaceList(locker, 'ItemList', [...things.map(copyOf), ...shared]);
-  area.addResource(layout.resRef, layout.resType, git.getExportBuffer());
-  world.addResource(start.resRef, start.resType, area.getExportBuffer());
-  return {
-    items: before.filter((item) => !isShared(item)),
-    places: shared.flatMap((item, i) => places.includes(before.indexOf(item)) ? [things.length + i] : []),
-  };
-}
-
 /**
  * Turns the save the host just made into one of the same moment in which the
  * guest's hero is the main character. It is an ordinary save of an ordinary
@@ -164,24 +140,10 @@ export async function makeGuestSave(host: SaveFiles, request: GuestSaveRequest):
     world.addResource(resRef, resType, area.getExportBuffer());
   }
   if(!hostHero) throw new Error('The save has no main character');
-  const places = readPlaces(textOf(extra!, COMPANION_GEAR_FIELD));
-  const hostLockers: GFFStruct[] = [];
-  let hostPlaces: number[] = [];
-  let isRobbedHere = false;
-  for(const locker of structsIn(own, LOCKERS_FIELD)){
-    const { area, tag } = readLocker(locker);
-    isRobbedHere ||= area === last;
-    const changed = await swapLocker(world, area, tag, structsIn(locker, 'ItemList'), area === PRISON_AREA ? places : []);
-    if(!changed) continue;
-    hostLockers.push(describeLocker({ area, tag }, changed.items));
-    if(area === PRISON_AREA) hostPlaces = changed.places;
-  }
-
   const stock = new GFFObject(await world.getResourceBufferByResRef('inventory', ResourceTypes.res));
   const hostItems = structsIn(stock.RootNode, 'ItemList');
-  // All that was the players' is locked away, so what is in the bag is what the companion found, and stays with them.
-  const isCompanions = isStandIn && isRobbedHere;
-  replaceList(stock.RootNode, 'ItemList', [...structsIn(own, 'ItemList').map(copyOf), ...hostItems.filter((item) => isCompanions || isStoryItem(item))]);
+  // While a companion is on their own, the bag is theirs to use, and stays with them.
+  replaceList(stock.RootNode, 'ItemList', [...structsIn(own, 'ItemList').map(copyOf), ...hostItems.filter((item) => isStandIn || isStoryItem(item))]);
   world.addResource('inventory', ResourceTypes.res, stock.getExportBuffer());
   files.set('SAVEGAME.sav', world.getExportBuffer());
 
@@ -207,14 +169,12 @@ export async function makeGuestSave(host: SaveFiles, request: GuestSaveRequest):
 
   const next = newMultiplayerFile(infoData);
   setText(next.RootNode, 'Origin', request.origin);
-  if(hostPlaces.length) setText(next.RootNode, COMPANION_GEAR_FIELD, hostPlaces.join());
   const hostEntry = new GFFStruct();
   setText(hostEntry, 'Owner', request.hostName);
   setText(hostEntry, 'Module', textOf(own, 'Module'));
   hostEntry.addField(new GFFField(GFFDataType.STRUCT, 'Character')).addChildStruct(asGuest(hostHero, hero));
-  replaceList(hostEntry, 'ItemList', hostItems.filter((item) => !isCompanions && !isStoryItem(item)).map(copyOf));
+  replaceList(hostEntry, 'ItemList', hostItems.filter((item) => !isStandIn && !isStoryItem(item)).map(copyOf));
   if(hasJediGear(hostHero, hostItems)) for(const label of [ROBE_FIELD, LIGHTSABER_FIELD]) setField(hostEntry, GFFDataType.BYTE, label, 1);
-  replaceList(hostEntry, LOCKERS_FIELD, hostLockers);
   replaceList(hostEntry, GLOBALS_FIELD, describeGlobals(swapped?.before ?? new Map()));
   replaceList(next.RootNode, 'Heroes', [hostEntry, ...others]);
   files.set(MULTIPLAYER_FILE, next.getExportBuffer());

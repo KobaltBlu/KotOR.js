@@ -225,7 +225,7 @@ export class GuestGame {
 
   get creature(): Creature | undefined {
     const id = this.session.self?.creatureId;
-    return id ? GameState.PartyManager.party.find((c) => c?.id === id) : undefined;
+    return id ? GameState.PartyManager.party.find((c) => c?.id === id && !c.destroyed) : undefined;
   }
 
   /** The guest's own character leads the party on this machine, so the camera and controls follow it. */

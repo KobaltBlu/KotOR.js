@@ -28,11 +28,8 @@ import { HostMovie } from "@engine/multiplayer/movies/HostMovie";
 import { HOST_PLAYER_ID, HostSession } from "@engine/multiplayer/session/HostSession";
 import type { GameIdentity, Guest, HostEvents } from "@engine/multiplayer/session/HostSession";
 import type { Item } from "@engine/module/Item";
-import { watchLocker } from "@engine/multiplayer/hero/companionGear";
-import { isStandInLeading, lockUp } from "@engine/multiplayer/hero/captivity";
+import { isStandInLeading } from "@engine/multiplayer/hero/standIn";
 import { welcomeHero } from "@engine/multiplayer/mods/newHeroScript";
-import { ownContents } from "@engine/multiplayer/hero/ownLocker";
-import { suitUp } from "@engine/multiplayer/hero/partyDisguise";
 import { contentsKey } from "@engine/multiplayer/orders/takeFrom";
 import { GuestOrders } from "@engine/multiplayer/orders/GuestOrders";
 import { makeGuestSave } from "@engine/multiplayer/guest-saves/guestSave";
@@ -122,7 +119,6 @@ export class HostGame {
     share: (guest, kind, data) => this.session.sendEvent(guest, kind, data),
     known: (playerId) => this.#seats.get(playerId)?.shared?.items ?? new Map(),
     bagOf: (playerId) => this.#seats.get(playerId)?.hero?.bag,
-    ownContents: (playerId, container) => ownContents(this.#seats.get(playerId)?.hero?.lockers, container),
     give: (from, item, to) => this.#give(from, item, to),
     askToSave: (guest) => this.#askToSave(guest),
     talk: (playerId, move, reply) => this.#conversation.move(playerId, move, reply),
@@ -386,16 +382,6 @@ export class HostGame {
     }
   }
 
-  /** What befalls the player happens to the others' heroes too. */
-  #shareFate(): void {
-    watchLocker(isStandInLeading());
-    for(const { hero } of this.#seats.values()){
-      if(!hero?.live) continue;
-      lockUp(hero);
-      suitUp(hero.live);
-    }
-  }
-
   #tellGift(guest: Guest, from: string, item: string): void {
     this.session.sendEvent(guest, SharedEvent.Gift, encodeShared(SharedEvent.Gift, { from, item: clipText(item, 256) }));
   }
@@ -581,7 +567,6 @@ export class HostGame {
     this.#enterHeroes();
     this.#gatherHeroes(module);
     this.#trainHeroes();
-    this.#shareFate();
     // Someone who joins or leaves in the middle of a scene moves like anyone else in it; guests would miss the rest if they loaded now.
     const stale = module !== this.#snapshotModule || this.#hasNewLeader() || (GameState.Mode !== EngineMode.DIALOG && this.#partyList() !== this.#snapshotParty);
     if(!this.#taking && this.now() >= this.#nextSnapshot && this.#needsSnapshot(stale)) void this.#takeSnapshot(module);

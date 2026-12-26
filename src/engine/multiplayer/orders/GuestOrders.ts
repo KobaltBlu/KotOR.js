@@ -48,8 +48,6 @@ interface Desk {
   resend(playerId: number, withItems: boolean): void;
   share(guest: Guest, kind: SharedEvent, data: Uint8Array): void;
   bagOf(playerId: number): Bag | undefined;
-  /** What this player finds in a container that holds something else for everyone. */
-  ownContents(playerId: number, container: GameObject): Item[] | undefined;
   /** Items this player already has. */
   known(playerId: number): Map<number, string>;
   talk(playerId: number, move: TalkMove, reply: number): void;
@@ -85,14 +83,10 @@ export class GuestOrders {
       if(open.container.destroyed){
         this.#containers.delete(guest.id);
         this.desk.share(guest, SharedEvent.Container, encodeShared(SharedEvent.Container, { object: open.container.id, open: false, items: [] }));
-      }else if(contentsKey(this.#contents(guest.id, open.container)) !== open.shown){
+      }else if(contentsKey(open.container.inventory as Item[]) !== open.shown){
         this.#showContainer(guest);
       }
     }
-  }
-
-  #contents(playerId: number, container: GameObject): Item[] {
-    return this.desk.ownContents(playerId, container) ?? container.inventory as Item[];
   }
 
   openScreen(guest: Guest, request: RemoteScreenRequest): void {
@@ -227,7 +221,7 @@ export class GuestOrders {
       return;
     }
     if(container.position.distanceTo(creature.position) > CONTAINER_REACH) throw new OrderRefused('That is too far away');
-    const contents = this.#contents(guest.id, container);
+    const contents = container.inventory as Item[];
     if(order.kind === OrderKind.TakeAll){
       takeFrom(container, contents, contents.slice(), creature);
       this.#close(guest.id, creature);
@@ -267,7 +261,7 @@ export class GuestOrders {
     const open = this.#containers.get(guest.id);
     if(!open) return;
     const known = this.desk.known(guest.id);
-    const contents = this.#contents(guest.id, open.container);
+    const contents = open.container.inventory as Item[];
     open.shown = contentsKey(contents);
     const items = contents.map((item) => shareItem(item, known));
     this.desk.share(guest, SharedEvent.Container, encodeShared(SharedEvent.Container, { object: open.container.id, open: true, items }));

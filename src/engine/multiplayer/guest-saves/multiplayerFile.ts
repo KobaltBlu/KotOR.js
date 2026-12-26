@@ -36,17 +36,6 @@ export function replaceList(struct: GFFStruct, label: string, items: GFFStruct[]
   for(const item of items) list.addChildStruct(item);
 }
 
-/** One player's own things in a container, with where it is. */
-export function describeLocker({ area, tag }: { area: string, tag: string }, items: GFFStruct[]): GFFStruct {
-  const locker = new GFFStruct();
-  setText(locker, 'Area', area);
-  setText(locker, 'Tag', tag);
-  replaceList(locker, 'ItemList', items);
-  return locker;
-}
-
-export const readLocker = (locker: GFFStruct): { area: string, tag: string } => ({ area: textOf(locker, 'Area'), tag: textOf(locker, 'Tag') });
-
 /** Tells one moment of a game from another, so a file left beside a different save is not used. */
 export function stampOf(info: Uint8Array): string {
   const { RootNode } = new GFFObject(info);

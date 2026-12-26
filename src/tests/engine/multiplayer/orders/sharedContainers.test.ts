@@ -20,7 +20,6 @@ const area = {};
 
 let box: any;
 let bags: Record<number, any[]>;
-let own: Record<number, any[]>;
 let hostBag: any[];
 let sent: { guest: number; open: boolean; items: number[] }[];
 let orders: GuestOrders;
@@ -31,7 +30,6 @@ const run = (guest: any, kind: OrderKind, fields = {}) => orders.run(guest, kind
 beforeEach(() => {
   sent = [];
   bags = { 1: [], 2: [] };
-  own = {};
   hostBag = [];
   box = {
     id: 9, objectType: GameObjectType.Placeable, area, position: at, destroyed: false, inventory: [thing(21), thing(22), thing(23)],
@@ -44,7 +42,7 @@ beforeEach(() => {
   orders = new GuestOrders({ of: () => 0 } as any, {
     creatureOf: (id) => ({ id: 100 + id, position: at }) as any,
     resend: () => {}, talk: () => {}, askToSave: () => {}, give: () => {}, known: () => new Map(),
-    bagOf: (id) => bags[id], ownContents: (id) => own[id],
+    bagOf: (id) => bags[id],
     share: (guest, kind, data) => {
       const body = decodeShared(SharedEvent.Container, data);
       expect(kind).toBe(SharedEvent.Container);
@@ -100,18 +98,5 @@ describe('a container two guests look into', () => {
     box.destroyed = true;
     orders.refreshContainers([anna, ben]);
     expect([seenBy(anna)?.open, seenBy(ben)?.open]).toEqual([false, false]);
-  });
-});
-
-describe('a container with something of each player\'s own', () => {
-  it('leaves what the others find in it alone', () => {
-    own[1] = [thing(31)];
-    orders.openContainer(anna, box);
-    expect(seenBy(anna)?.items).toEqual([31]);
-    run(anna, OrderKind.TakeAll);
-    expect(bags[1].map((i) => i.id)).toEqual([31]);
-    expect(own[1]).toEqual([]);
-    expect(box.inventory.length).toBe(3);
-    expect(box.itemsTaken).not.toHaveBeenCalled();
   });
 });

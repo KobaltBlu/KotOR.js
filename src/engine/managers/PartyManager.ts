@@ -2766,6 +2766,8 @@ export class PartyManager {
 
   /** A party NPC spawning in catches up to its share of the party's experience. */
   static ApplySpawnCatchUp(creature: Creature, npcId: number){
+    // On a guest they come with the experience the host gave them.
+    if(isMultiplayerGuest()) return;
     const award = spawnCatchUp(PartyManager.XPPool | 0, PartyManager.NPCPercentXP(npcId), creature.getXP());
     if(award <= 0) return;
     PartyManager.ReceiveExperience(creature, award, npcId);
@@ -2800,6 +2802,12 @@ export class PartyManager {
   static GiveXP(nXP = 0, plotNotice = true){
     const amount = nXP | 0;
     if(amount <= 0){ return; }
+
+    // A guest replays the conversation that awards it, but the host sends everyone's totals.
+    if(isMultiplayerGuest()){
+      if(plotNotice) GameState.UINotificationManager.EnableUINotificationIconType(UIIconTimerType.PLOT_XP_RECEIVED);
+      return;
+    }
 
     PartyManager.XPPool = (PartyManager.XPPool | 0) + amount;
 
