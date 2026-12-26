@@ -16,7 +16,6 @@ import {
 } from '@engine/effects/effectBonuses';
 import { maxAttackRange } from '@engine/combat/attackRange';
 import { isStationaryAnimation } from '@engine/module/animation/animation2daFlag';
-import { ModuleCreatureAnimState } from '@core/enums/module/ModuleCreatureAnimState';
 import { hasVisualLos } from '@engine/pathfinding/visualLos';
 import { isCreatureBlind } from '@engine/effects/EffectBlindness';
 import type { EffectSanctuary } from '@engine/effects/EffectSanctuary';
@@ -389,7 +388,7 @@ export class CreaturePerceptionService {
     if(this.host.combatData?.combatState) score -= 10;
     if(this.isStandingStill(target)) score -= 5;
     if(this.isStandingStill(this.host)) score += 5;
-    if(this.isTSL() && this.host.animationState?.index === ModuleCreatureAnimState.RUNNING) score -= 5;
+    if(this.isTSL() && this.host.lastMoveRan) score -= 5;
     return score;
   }
 

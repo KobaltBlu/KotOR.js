@@ -126,7 +126,7 @@ describe('stealth detection', () => {
   });
 
   it('makes a running TSL guard less watchful', () => {
-    guard.animationState.index = ModuleCreatureAnimState.RUNNING;
+    guard.lastMoveRan = true;
     expect(needed('doSpotDetection', guard)).toBe(21);
     gameKey = 'k2';
     expect(needed('doSpotDetection', guard)).toBe(26);

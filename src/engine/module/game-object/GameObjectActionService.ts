@@ -57,6 +57,7 @@ export class GameObjectActionService {
   }
 
   cancelLocomotionActions(){
+    let cancelled = false;
     for(let i = this.host.actionQueue.length - 1; i >= 0; i--){
       const action = this.host.actionQueue[i];
       if(!action) continue;
@@ -69,11 +70,13 @@ export class GameObjectActionService {
         ActionType.ActionJumpToObject,
         ActionType.ActionRandomWalk,
       ].includes(action.type)){
+        cancelled = true;
         this.host.actionQueue.splice(i, 1).map((queued) => queued.dispose());
       }
     }
     this.host.setComputedPath(undefined);
-    (this.host as any).clearLocomotionState?.(false);
+    // Steering by hand cancels every frame; with no order to cancel, the walk or run goes on.
+    (this.host as any).clearLocomotionState?.(false, !cancelled);
   }
 
   clearCombatAction(combatAction: CombatRoundAction = undefined){
