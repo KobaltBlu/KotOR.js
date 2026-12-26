@@ -21,6 +21,7 @@ import { NW_FALSE, NW_TRUE } from "@core/nwscript/nwscriptConstants";
 import { NWScriptDef } from "@core/nwscript/NWScriptDef";
 import { pauseConversationFor, prepareStartConversation } from "@engine/nwscript/startConversation";
 import { changeAppearance } from "@engine/nwscript/changeAppearance";
+import { leaveUnattributed } from "@engine/nwscript/effectCreation";
 import { scheduleRemoveEffect } from "@engine/nwscript/scheduleRemoveEffect";
 import { isInRealCombat, setFakeCombatState } from "@engine/nwscript/fakeCombatState";
 import { NWScriptDefK1 } from "@engine/nwscript/NWScriptDefK1";
@@ -4365,11 +4366,7 @@ NWScriptDefK2.Actions = {
     args: [ NWScriptDataType.OBJECT ],
     defaults: [0],
     action: function(this: NWScriptInstance, args: [GameObject]){
-      const target = (typeof args[0] != 'undefined') ? args[0] : this.caller;
-      if(!isGameObject(target)){
-        return undefined;
-      }
-      return target.getLastHostileActor();
+      return isGameObject(args[0]) ? args[0].getLastHostileActor() : undefined;
     }
   },
   557: {
@@ -5432,7 +5429,7 @@ NWScriptDefK2.Actions = {
     action: function(this: NWScriptInstance, args: []){
       // EffectWhirlwind — SetState int0=10
       const effect = new GameState.GameEffectFactory.EffectSetState();
-      effect.setCreator(this.caller);
+      leaveUnattributed(effect);
       effect.setSpellId(this.getSpellId());
       effect.setInt(0, 10);
       return effect.initialize();

@@ -43,6 +43,11 @@ export class EffectDeath extends GameEffect {
       return;
     }
 
+    // A creature that is already down keeps its first killer.
+    if(!isCreature(this.object) || !(this.object as Creature).deathStarted){
+      this.object.combatData.lastKiller = this.getCreator();
+    }
+
     if(isCreature(this.object)) clearAIStateMask(this.object as Creature);
 
     // Absolute HP — Creature.setHP must invert the same formula as getHP

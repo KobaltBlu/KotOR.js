@@ -50,6 +50,8 @@ export class CombatData {
   initiative: number;
   lastDamager: GameObject;
   lastAttacker: GameObject;
+  /** Who caused the object's last death (GetLastKiller); nobody until it has died. */
+  lastKiller: GameObject | undefined;
   /**
    * module object.last_hostile_actor_id — set by assign hostile actor on
    * attacked / damage / harmful spell-at. Used by get hostile actor (not

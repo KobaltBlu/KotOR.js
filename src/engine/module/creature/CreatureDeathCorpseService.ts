@@ -60,6 +60,7 @@ export class CreatureDeathCorpseService {
       this.host.deathAnimationPlayed = false;
       this.host.deathStarted = true;
       this.host.clearAllActions();
+      this.host.combatData.lastKiller = this.host.combatData.lastDamager;
       this.host.onDeath();
       this.host.playAppearanceDeathVFX();
       this.host.playSoundSet(SSFType.DEAD);

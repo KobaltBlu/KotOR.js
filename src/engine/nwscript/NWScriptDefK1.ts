@@ -58,6 +58,7 @@ import { canCastForScript, isDebilitatedForScript } from "@engine/nwscript/creat
 import { queueAssignCommand } from "@engine/nwscript/assignCommand";
 import { createGroundItem, createWaypoint, playCreatureEntrance, standCreatedCreature } from "@engine/nwscript/createObject";
 import { scheduleRemoveEffect } from "@engine/nwscript/scheduleRemoveEffect";
+import { leaveUnattributed, scriptVisualEffectId } from "@engine/nwscript/effectCreation";
 import { isModuleSignalTarget, moduleLocalTarget } from "@engine/nwscript/moduleSignal";
 import { NWScriptDataType } from "@core/enums/nwscript/NWScriptDataType";
 import { EngineMode } from "@engine/enums/engine/EngineMode";
@@ -2401,7 +2402,7 @@ NWScriptDefK1.Actions = {
     args: [],
     action: function(this: NWScriptInstance, args: []){
       let effect = new GameState.GameEffectFactory.EffectSetState();
-      effect.setCreator(this.caller);
+      leaveUnattributed(effect);
       effect.setSpellId(this.getSpellId());
       effect.setInt(0, 7); // Choke State
       return effect.initialize();
@@ -2699,7 +2700,7 @@ NWScriptDefK1.Actions = {
       let effect = new GameState.GameEffectFactory.EffectVisualEffect();
       effect.setCreator(this.caller);
       effect.setSpellId(this.getSpellId());
-      effect.setInt(0, args[0]);
+      effect.setInt(0, scriptVisualEffectId(args[0]));
       effect.setInt(2, args[1] ? NW_TRUE : NW_FALSE);
       return effect.initialize();
     }
@@ -3341,7 +3342,7 @@ NWScriptDefK1.Actions = {
     args: [],
     action: function(this: NWScriptInstance, args: []){
       let effect = new GameState.GameEffectFactory.EffectBodyFuel();
-      effect.setCreator(this.caller);
+      leaveUnattributed(effect);
       effect.setSpellId(this.getSpellId());
       return effect.initialize();
     }
@@ -3417,7 +3418,7 @@ NWScriptDefK1.Actions = {
     type: NWScriptDataType.INTEGER,
     args: [NWScriptDataType.FLOAT],
     action: function(this: NWScriptInstance, args: [number]){
-      return parseInt(args[0] as any);
+      return args[0] | 0;
     }
   },
   232:{
@@ -4147,8 +4148,10 @@ NWScriptDefK1.Actions = {
     defaults: [0],
     action: function(this: NWScriptInstance, args: [GameObject]){
       if(isEncounter(args[0])){
-        return (args[0] as Encounter).active;
+        return (args[0] as Encounter).active ? 1 : 0;
       }
+      // Both games answer 1 when there is no such encounter.
+      return 1;
     }
   },
   277:{
@@ -4173,6 +4176,7 @@ NWScriptDefK1.Actions = {
       if(isEncounter(args[0])){
         return (args[0] as Encounter).respawns;
       }
+      return 1;
     }
   },
   279:{
@@ -4195,8 +4199,9 @@ NWScriptDefK1.Actions = {
     defaults: [0],
     action: function(this: NWScriptInstance, args: [GameObject]){
       if(isEncounter(args[0])){
-        return (args[0] as Encounter).currentSpawns;
+        return (args[0] as Encounter).currentSpawns || 0;
       }
+      return 1;
     }
   },
   281:{
@@ -4409,6 +4414,7 @@ NWScriptDefK1.Actions = {
       if(isEncounter(args[0])){
         return (args[0] as Encounter).difficulty;
       }
+      return 1;
     }
   },
   298:{
@@ -4737,7 +4743,7 @@ NWScriptDefK1.Actions = {
     type: NWScriptDataType.FLOAT,
     args: [NWScriptDataType.OBJECT, NWScriptDataType.OBJECT],
     action: function(this: NWScriptInstance, args: [GameObject, GameObject]){
-        if(isGameObject(args[1])){
+        if(isGameObject(args[0]) && isGameObject(args[1])){
           return new Vector2( args[0].position.x, args[0].position.y)
             .distanceTo( new Vector2( args[1].position.x, args[1].position.y ) );
         }else{
@@ -5383,7 +5389,7 @@ NWScriptDefK1.Actions = {
     type: NWScriptDataType.OBJECT,
     args: [],
     action: function(this: NWScriptInstance, args: []){
-      return this.caller.combatData.lastAttemptedAttackTarget;
+      return isCreature(this.caller) ? (this.caller as Creature).combatData.lastAttemptedAttackTarget : undefined;
     }
   },
   362:{
@@ -5503,7 +5509,7 @@ NWScriptDefK1.Actions = {
     args: [NWScriptDataType.INTEGER],
     action: function(this: NWScriptInstance, args: [number]){
       let effect = new GameState.GameEffectFactory.EffectDamageForcePoints();
-      effect.setCreator(this.caller);
+      leaveUnattributed(effect);
       effect.setSpellId(this.getSpellId());
       effect.setInt(0, args[0]);
       return effect.initialize();
@@ -5516,7 +5522,7 @@ NWScriptDefK1.Actions = {
     args: [NWScriptDataType.INTEGER],
     action: function(this: NWScriptInstance, args: [number]){
       let effect = new GameState.GameEffectFactory.EffectHealForcePoints();
-      effect.setCreator(this.caller);
+      leaveUnattributed(effect);
       effect.setSpellId(this.getSpellId());
       effect.setInt(0, args[0]);
       return effect.initialize();
@@ -5537,7 +5543,7 @@ NWScriptDefK1.Actions = {
     type: NWScriptDataType.OBJECT,
     args: [],
     action: function(this: NWScriptInstance, args: []){
-      return this.caller.combatData.lastAttemptedSpellTarget;
+      return isCreature(this.caller) ? (this.caller as Creature).combatData.lastAttemptedSpellTarget : undefined;
     }
   },
   376:{
@@ -5813,7 +5819,7 @@ NWScriptDefK1.Actions = {
     args: [],
     action: function(this: NWScriptInstance, args: []){
       let effect = new GameState.GameEffectFactory.EffectSetState();
-      effect.setCreator(this.caller);
+      leaveUnattributed(effect);
       effect.setSpellId(this.getSpellId());
       effect.setInt(0, 3); // Droid Stun State
       return effect.initialize();
@@ -6396,12 +6402,12 @@ NWScriptDefK1.Actions = {
     type: NWScriptDataType.OBJECT,
     args: [],
     action: function(this: NWScriptInstance, args: []){
-      // GetLastKiller â€” killer id
       if(!isGameObject(this.caller)){
         return undefined;
       }
-      const data = (this.caller as any).combatData;
-      return data?.lastDamager ?? data?.lastAttacker ?? undefined;
+      const data = this.caller.combatData;
+      if(isCreature(this.caller)) return data?.lastKiller;
+      return data?.lastKiller ?? data?.lastDamager;
     }
   },
   438:{
@@ -6843,7 +6849,7 @@ NWScriptDefK1.Actions = {
     action: function(this: NWScriptInstance, args: []){
       console.log('EffectHorrified', this.caller);
       let effect = new GameState.GameEffectFactory.EffectSetState();
-      effect.setCreator(this.caller);
+      leaveUnattributed(effect);
       effect.setSpellId(this.getSpellId());
       effect.setInt(0, 8);
       return effect.initialize();
@@ -6952,8 +6958,9 @@ NWScriptDefK1.Actions = {
     args: [NWScriptDataType.OBJECT],
     action: function(this: NWScriptInstance, args: [GameObject]){
       if(isCreature(args[0])){
-        return (args[0] as Creature).getAppearance().sizecategory;
+        return (args[0] as Creature).getAppearance()?.sizecategory || 0;
       }
+      return 0;
     }
   },
   480:{
@@ -8024,12 +8031,7 @@ NWScriptDefK1.Actions = {
     args: [NWScriptDataType.OBJECT],
     defaults: [0],
     action: function(this: NWScriptInstance, args: [GameObject]){
-      // GetLastHostileActor — last_hostile_actor_id only
-      const target = (typeof args[0] != 'undefined') ? args[0] : this.caller;
-      if(!isGameObject(target)){
-        return undefined;
-      }
-      return target.getLastHostileActor();
+      return isGameObject(args[0]) ? args[0].getLastHostileActor() : undefined;
     }
   },
   557:{
@@ -8052,7 +8054,7 @@ NWScriptDefK1.Actions = {
       if(isArea(args[0])){
         return (args[0] as Area).audio.music.day;
       }
-      return -1;
+      return 0;
     }
   },
   559:{
@@ -8064,7 +8066,7 @@ NWScriptDefK1.Actions = {
       if(isArea(args[0])){
         return (args[0] as Area).audio.music.night;
       }
-      return -1;
+      return 0;
     }
   },
   560:{
@@ -8180,7 +8182,7 @@ NWScriptDefK1.Actions = {
       if(isArea(args[0])){
         return (args[0] as Area).audio.music.battle;
       }
-      return -1;
+      return 0;
     }
   },
   570:{
@@ -9439,7 +9441,7 @@ NWScriptDefK1.Actions = {
     args: [],
     action: function(this: NWScriptInstance, args: []){
       let effect = new GameState.GameEffectFactory.EffectPsychicStatic();
-      effect.setCreator(this.caller);
+      leaveUnattributed(effect);
       effect.setSpellId(this.getSpellId());
       return effect.initialize();
     }
@@ -9757,7 +9759,7 @@ NWScriptDefK1.Actions = {
     defaults: [null, 1, 1, 0],
     action: function(this: NWScriptInstance, args: [GameObject, GameObject, GameObject, number]){
       let effect = new GameState.GameEffectFactory.EffectLightSaberThrow();
-      effect.setCreator(this.caller);
+      leaveUnattributed(effect);
       effect.setSpellId(this.getSpellId());
       if(args[0]) effect.setObject(0, args[0]);
       if(args[1]) effect.setObject(1, args[1]);
@@ -9774,7 +9776,7 @@ NWScriptDefK1.Actions = {
     args: [],
     action: function(this: NWScriptInstance, args: []){
       let effect = new GameState.GameEffectFactory.EffectSetState();
-      effect.setCreator(this.caller);
+      leaveUnattributed(effect);
       effect.setSpellId(this.getSpellId());
       effect.setInt(0, 10); // Whirlwind State
       return effect.initialize();
