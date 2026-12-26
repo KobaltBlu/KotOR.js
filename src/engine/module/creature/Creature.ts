@@ -4652,7 +4652,7 @@ export class Creature extends GameObject {
     if(resref != ''){
       if(this.audioEmitter){
         this.audioEmitter.setPriorityGroupId(this.getSoundSetPriorityGroup());
-        this.audioEmitter.playSoundFireAndForget(resref);
+        this.audioEmitter.playSoundFireAndForget(resref, true);
       }
     }
   }

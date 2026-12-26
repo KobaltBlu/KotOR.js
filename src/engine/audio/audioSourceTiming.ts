@@ -39,8 +39,8 @@ export function stopSourceAt(source: AudioBufferSourceNode, when: number): void 
   if (timing) timing.stopAt = when;
 }
 
-/** Fields some callers hang on a source (its resref, its voice slot). */
-const CARRIED_FIELDS = ['name', '__priorityVoiceId'];
+/** Fields some callers hang on a source (its resref, its voice slot, whether it is streamed). */
+const CARRIED_FIELDS = ['name', '__priorityVoiceId', '__streamed'];
 
 /**
  * Where a source started at `timing` would be in its buffer after `elapsed`

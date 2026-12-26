@@ -48,6 +48,11 @@ export class AudioEmitter {
   isActive: boolean = true;
   isLooping: boolean = false;
   /**
+   * A looping placed sound. The games stream these, and a streamed sound fades
+   * in a straight line with distance; every other sound drops off faster.
+   */
+  isStreamed: boolean = false;
+  /**
    * UTS Continuous. When false, sequence stops after last sound
    * and deactivates (GetNextSound → SetIsActive(0)). Default true matches
    * prior wrap behavior for non-UTS emitters.
@@ -167,11 +172,36 @@ export class AudioEmitter {
 
   private writePannerPosition(x: number, y: number, z: number): void {
     const panner = this.mainNode as PannerNode;
-    panner.positionX.value = x;
-    panner.positionY.value = y;
-    panner.positionZ.value = z;
+    for(const node of [panner, this.streamNode]){
+      if(!node){ continue; }
+      node.positionX.value = x;
+      node.positionY.value = y;
+      node.positionZ.value = z;
+    }
     const written = this.pannerWritten;
     written.node = panner; written.x = x; written.y = y; written.z = z;
+  }
+
+  /** Second panner, for the streamed sounds (voices) of an emitter whose other sounds are not. */
+  private streamNode?: PannerNode;
+
+  private dropStreamNode(): void {
+    try{ this.streamNode?.disconnect(); }catch(e){}
+    this.streamNode = undefined;
+  }
+
+  /** The node a sound plays into: streamed sounds fade differently with distance. */
+  private outputFor(streamed: boolean): AudioNode {
+    if(!streamed || this.isStreamed || this.type !== AudioEmitterType.POSITIONAL || !(this.mainNode instanceof PannerNode)){ return this.mainNode; }
+    if(!this.streamNode){
+      this.streamNode = this.engine.audioCtx.createPanner();
+      this.setPannerDistances(this.streamNode, true);
+      this.streamNode.positionX.value = this.mainNode.positionX.value;
+      this.streamNode.positionY.value = this.mainNode.positionY.value;
+      this.streamNode.positionZ.value = this.mainNode.positionZ.value;
+      this.streamNode.connect(this.gainNode);
+    }
+    return this.streamNode;
   }
 
   setDisabled(disabled: boolean): void {
@@ -221,19 +251,26 @@ export class AudioEmitter {
   }
 
   /**
-   * Miles-like 3D falloff via Web Audio linear distance model:
-   * full level until refDistance (min), silent at maxDistance.
-   * SetDistance stores min/max range; range gate uses max.
+   * Full level up to minDistance. Beyond it a sound plays at
+   * minDistance / distance, and stops past maxDistance (updateListenerRange).
+   * A streamed sound falls in a straight line to silence at maxDistance.
    */
   applyPannerDistances(): void {
     if(!(this.mainNode instanceof PannerNode)){ return; }
+    this.setPannerDistances(this.mainNode, this.isStreamed);
+    if(this.streamNode){
+      this.setPannerDistances(this.streamNode, true);
+    }
+  }
+
+  private setPannerDistances(panner: PannerNode, streamed: boolean): void {
     const minD = Math.max(0.01, this.minDistance || 0.01);
     const maxD = Math.max(minD, this.maxDistance || minD);
-    this.mainNode.panningModel = 'equalpower';
-    this.mainNode.distanceModel = 'linear';
-    this.mainNode.refDistance = minD;
-    this.mainNode.maxDistance = maxD;
-    this.mainNode.rolloffFactor = 1;
+    panner.panningModel = 'equalpower';
+    panner.distanceModel = streamed ? 'linear' : 'inverse';
+    panner.refDistance = minD;
+    panner.maxDistance = maxD;
+    panner.rolloffFactor = 1;
   }
 
   getPriorityFadeTime(): number {
@@ -282,8 +319,15 @@ export class AudioEmitter {
     if(!inRange){
       const wantsResume = this.isLooping || this.sounds.length > 0;
       this.suspendForCullOrDisable(wantsResume);
-    }else if(!this.disabled && this.isActive){
-      this.tryResumeAfterCullOrDisable();
+    }else if(!this.disabled){
+      // Going out of range turned the level down; a door or a creature has no
+      // sound of its own to resume that would turn it up again.
+      if(this.gainNode){
+        this.gainNode.gain.value = this.getVolume();
+      }
+      if(this.isActive){
+        this.tryResumeAfterCullOrDisable();
+      }
     }
   }
 
@@ -425,6 +469,7 @@ export class AudioEmitter {
 
     switch(this.type){
       case AudioEmitterType.POSITIONAL:
+        this.dropStreamNode();
         this.mainNode = this.engine.audioCtx.createPanner();
         this.setPosition( this.position.x, this.position.y, this.position.z + this.elevation );
         this.applyPannerDistances();
@@ -556,6 +601,7 @@ export class AudioEmitter {
     this.gainNode = ctx.createGain();
     this.gainNode.gain.value = gainValue;
     this.pannerNode = ctx.createPanner();
+    this.dropStreamNode();
     if(oldMain && oldMain !== oldGain){
       try{ oldMain.disconnect(); }catch(e){}
       this.mainNode = ctx.createPanner();
@@ -575,9 +621,9 @@ export class AudioEmitter {
       return;
     }
     if(this.currentSound){
-      this.currentSound = moveSource(this.currentSound, this.mainNode);
+      this.currentSound = moveSource(this.currentSound, this.outputFor(!!(this.currentSound as any).__streamed));
     }
-    this.ffsounds = this.ffsounds.map((sound) => moveSource(sound, this.mainNode));
+    this.ffsounds = this.ffsounds.map((sound) => moveSource(sound, this.outputFor(!!(sound as any).__streamed)));
   }
 
   private acquireVoice(
@@ -647,7 +693,8 @@ export class AudioEmitter {
     this.releaseVoiceId(voiceId);
   }
 
-  async playSoundFireAndForget(resRef = ''): Promise<AudioBufferSourceNode>{
+  /** @param streamed - a creature's voice line. Files named c_, n_ or p_ are streamed too. */
+  async playSoundFireAndForget(resRef = '', streamed = false): Promise<AudioBufferSourceNode>{
     this.rebindContext();
     if(resRef == '****' || !resRef?.length){ return; }
     if(this.disabled || !this.isWithinListenerRange()){ return; }
@@ -695,8 +742,9 @@ export class AudioEmitter {
 
       this.ffsounds.push(sound);
 
+      (sound as any).__streamed = streamed || /^[cnp]_/i.test(resRef);
       sound.buffer = buffer;
-      sound.connect(this.mainNode);
+      sound.connect(this.outputFor((sound as any).__streamed));
       startSource(sound, this.engine.audioCtx.currentTime);
       sound.onended = this.onFireAndForgetEnded;
       return sound;
@@ -799,8 +847,9 @@ export class AudioEmitter {
       this.currentSound = this.engine.audioCtx.createBufferSource();
       this.currentSound.buffer = buffer;
       (this.currentSound as any).name = resRef;
+      (this.currentSound as any).__streamed = true;
       startSource(this.currentSound, this.engine.audioCtx.currentTime);
-      this.currentSound.connect(this.mainNode);
+      this.currentSound.connect(this.outputFor(true));
       this.currentSound.onended = () => {
         if(generation === this.streamWaveGeneration){
           this.releaseCurrentVoice();
