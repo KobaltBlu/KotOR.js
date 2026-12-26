@@ -28,6 +28,7 @@ import { OdysseyLightSettings } from "@engine/render/OdysseyLightSettings";
 import { MDLLoader } from "@engine/loaders/MDLLoader";
 import { GpuGrass, GpuGrassCuller, GpuGrassGusts, GpuGrassTrample, registerGrassShader } from "@engine/render/gpu/GpuGrass";
 import { GpuParticleSystem, registerParticleShader, type ParticleChunk } from "@engine/render/gpu/GpuParticles";
+import type { WindSample } from "@engine/odyssey/emitter/emitterMotion";
 import { GpuWeather } from "@engine/render/gpu/GpuWeather";
 import { layoutRoomGrass } from "@engine/managers/grass/grassPlacement";
 import { grassDetail, type GrassDetail } from "@engine/render/gpu/grassDetail";
@@ -828,7 +829,7 @@ export class GpuAreaView {
     this.disposed = true;
     cancelAnimationFrame(this.frameHandle);
     this.particles.collision.dispose();
-    this.particles.pointWind.dispose();
+    this.particles.wind.dispose();
     this.renderer.dispose();
     this.trample?.dispose();
     this.grassGusts?.dispose();
@@ -1400,11 +1401,14 @@ export class GpuAreaView {
     model.worldVisibleOnly = true;
   }
 
+  private readonly windSample: WindSample = (position, seconds) => GameState.windManager.getGlobalWind(position, seconds);
+
   private syncParticleEnvironment(): void {
     const env = this.particles.environment;
     env.cameraPosition!.copy(this.camera.position);
-    env.windLevel = GameState.windManager?.windLevel ?? 0;
-    this.particles.setPointWinds(GameState.windManager?.pointSourceWinds ?? []);
+    const wind = GameState.windManager;
+    env.wind = wind?.blowing ? this.windSample : null;
+    if (wind) this.particles.wind.update(wind);
   }
 
   /** Grow the area's ARE grass over the room's grass faces. */

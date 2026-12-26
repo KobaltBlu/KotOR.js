@@ -47,8 +47,8 @@ export const SIM_LOOP = 128;
 export const SIM_BOUNCE = 512;
 /** Weather: live particles wrap in X/Y around the camera (WEATHER_WRAP_HALF either side). */
 export const SIM_WEATHER = 1024;
-/** Wind-affected standard motion: pushed by the frame's point-source gusts. */
-export const SIM_POINT_WIND = 2048;
+/** Carried by the area's wind and gusts. */
+export const SIM_WIND = 2048;
 /** Sheets count from each particle's last step and wrap (random start frames). */
 export const SIM_FRAME_RANDOM = 4096;
 /** Every sheet step picks any frame of the range. */
@@ -67,6 +67,9 @@ const STANDARD_BOUNCE_LIFT = 0.002;
 /** First surface on the segment `from` + t x `delta`, t in 0..1; the normal faces `from`. */
 export type SegmentTrace = (from: Vector3, delta: Vector3, normal: Vector3) => number | null;
 
+/** How far the wind carries something at `position` in `seconds`. */
+export type WindSample = (position: Vector3, seconds: number) => { x: number; y: number; z: number };
+
 /** What moves an emitter's particles for one step. */
 export interface EmitterMotionStep {
   delta: number;
@@ -81,7 +84,8 @@ export interface EmitterMotionStep {
   objectPosition: Vector3;
   previousObjectPosition: Vector3;
   objectDeltaRotation: Quaternion;
-  wind: Vector3;
+  /** The area wind for particles moved here, or null. */
+  wind: WindSample | null;
   blur: number;
   weatherCenter: Vector3;
 }
@@ -210,7 +214,8 @@ export function moveParticles(d: Float32Array, count: number, s: EmitterMotionSt
     _tail.set(d[o + PARTICLE_TAIL], d[o + PARTICLE_TAIL + 1], d[o + PARTICLE_TAIL + 2]);
     follow(s, pull);
     _start.copy(_pos);
-    _pos.addScaledVector(_vel, dt).add(s.wind);
+    _pos.addScaledVector(_vel, dt);
+    if (s.wind && s.flags & SIM_WIND) _pos.add(_d.copy(s.wind(_start, dt) as Vector3));
 
     if (pull && !pull.curved) {
       const reach = pull.threshold * pull.threshold;

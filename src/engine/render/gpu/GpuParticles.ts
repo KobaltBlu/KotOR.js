@@ -9,7 +9,7 @@ import { TXIBlending } from "@core/enums/graphics/txi/TXIBlending";
 import odysseyParticleSource from "@engine/render/gpu/shaders/odysseyParticle.wgsl";
 import odysseyParticleSimSource from "@engine/render/gpu/shaders/odysseyParticleSim.wgsl";
 import odysseyChunkSource from "@engine/render/gpu/shaders/odysseyChunk.wgsl";
-import { GpuPointWind, type PointWindSource } from "@engine/render/gpu/GpuPointWind";
+import { GpuAreaWind } from "@engine/render/gpu/GpuAreaWind";
 import particleRecordsSource from "@engine/render/gpu/shaders/particleRecords.wgsl";
 import softParticlesSource from "@engine/render/gpu/shaders/softParticles.wgsl";
 import { OdysseyLightningEmitter } from "@engine/odyssey/emitter/OdysseyLightningEmitter";
@@ -239,7 +239,7 @@ export function packSimParams(emitter: OdysseyParticleEmitter, out: Float32Array
   out[4] = s.position.x; out[5] = s.position.y; out[6] = s.position.z; out[7] = s.blur;
   out[8] = s.previousPosition.x; out[9] = s.previousPosition.y; out[10] = s.previousPosition.z; out[11] = Math.abs(1 - s.delta);
   out[12] = s.deltaRotation.x; out[13] = s.deltaRotation.y; out[14] = s.deltaRotation.z; out[15] = s.deltaRotation.w;
-  out[16] = s.wind.x; out[17] = s.wind.y; out[18] = s.wind.z; out[19] = v.life;
+  out[16] = 0; out[17] = 0; out[18] = 0; out[19] = v.life;
   out[20] = s.objectDelta.x; out[21] = s.objectDelta.y; out[22] = s.objectDelta.z; out[23] = v.spin;
   out[24] = s.partDelta.x; out[25] = s.partDelta.y; out[26] = s.partDelta.z; out[27] = 0;
   out[28] = v.fps; out[29] = v.frameStart; out[30] = v.frameEnd; out[31] = Math.random() * 1e6;
@@ -261,11 +261,11 @@ export class GpuParticleSystem implements ComputeJob {
   readonly emitters = new Set<GpuEmitter>();
   /** Loads chunk-emitter models; chunk emitters stay hidden without one. */
   chunkLoader: ParticleChunkLoader | null = null;
-  readonly environment: ParticleEnvironment = { cameraPosition: new Vector3(), windLevel: 0 };
+  readonly environment: ParticleEnvironment = { cameraPosition: new Vector3(), wind: null };
   /** Area walkmesh that bouncing particles collide with. */
   readonly collision: GpuWalkmeshCollision;
-  /** Point-source gusts wind-affected particles drift away from. */
-  readonly pointWind: GpuPointWind;
+  /** The area's wind and gusts that wind-affected particles drift with. */
+  readonly wind: GpuAreaWind;
   private readonly layout: GPUBindGroupLayout;
   private readonly pipeline: GPUComputePipeline;
   readonly quad: Geometry;
@@ -281,10 +281,10 @@ export class GpuParticleSystem implements ComputeJob {
       ],
     });
     this.collision = new GpuWalkmeshCollision(device);
-    this.pointWind = new GpuPointWind(device);
+    this.wind = new GpuAreaWind(device);
     this.pipeline = device.createComputePipeline({
       label: 'odyssey-particle-sim',
-      layout: device.createPipelineLayout({ bindGroupLayouts: [this.layout, this.collision.layout, this.pointWind.layout] }),
+      layout: device.createPipelineLayout({ bindGroupLayouts: [this.layout, this.collision.layout, this.wind.layout] }),
       compute: { module, entryPoint: 'cs_main' },
     });
     this.quad = createParticleQuad();
@@ -296,12 +296,6 @@ export class GpuParticleSystem implements ComputeJob {
       layout: this.layout,
       entries: [{ binding: 0, resource: { buffer: sim } }, { binding: 1, resource: { buffer: particles } }],
     });
-  }
-
-  /** This frame's gusts; call before ticking emitters. */
-  setPointWinds(sources: readonly PointWindSource[]): void {
-    this.pointWind.update(sources);
-    this.environment.pointWind = this.pointWind.count > 0;
   }
 
   /** Dispose every emitter (area switch). */
@@ -318,7 +312,7 @@ export class GpuParticleSystem implements ComputeJob {
         pass = encoder.beginComputePass({ label: 'odyssey-particles', timestampWrites: timestampWrites?.('particles') });
         pass.setPipeline(this.pipeline);
         pass.setBindGroup(1, this.collision.group);
-        pass.setBindGroup(2, this.pointWind.group);
+        pass.setBindGroup(2, this.wind.group);
       }
       pass.setBindGroup(0, emitter.simGroup);
       pass.dispatchWorkgroups(Math.ceil(count / WORKGROUP));
@@ -444,7 +438,7 @@ export class GpuEmitter implements GpuEmitterHandle {
     const env = this.system.environment;
     const { collision } = this.system;
     const surroundings: EmitterEnvironment = {
-      cameraPosition: env.cameraPosition, windLevel: env.windLevel, pointWind: env.pointWind, rootZ, object, collision: collision.loaded, trace: collision.trace,
+      cameraPosition: env.cameraPosition, wind: env.wind, rootZ, object, collision: collision.loaded, trace: collision.trace,
     };
     const queue = this.system.device.queue;
     if (this.warmFirst) {

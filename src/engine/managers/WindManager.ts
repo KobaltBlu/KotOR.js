@@ -6,6 +6,11 @@ const WIND_GRID_CELLS = WIND_GRID_SIZE * WIND_GRID_SIZE;
 const MAX_POINT_SOURCES = 16;
 const NOISE_PERIOD = 2.0;
 const DEG2RAD = Math.PI / 180;
+/**
+ * The original games push by a gust's full strength every frame, however
+ * long the frame. Here it is what they do at this many frames a second.
+ */
+const GUST_FRAME_RATE = 60;
 
 export interface PointSourceWind {
   position: Vector3;
@@ -167,14 +172,13 @@ export class WindManager {
   }
 
   private noiseIndex(coord: number): number {
-    const i = Math.floor(coord);
-    return Math.abs(i * 4) % WIND_GRID_SIZE;
+    return Math.abs(Math.trunc(coord) * 4) % WIND_GRID_SIZE;
   }
 
   private sampleBlendedNoise(x: number, y: number): number {
     const ix = this.noiseIndex(x);
     const iy = this.noiseIndex(y);
-    const idx = iy * WIND_GRID_SIZE + ix;
+    const idx = ix * WIND_GRID_SIZE + iy;
     const current = this.currentNoiseField[idx];
     const next = this.nextNoiseField[idx];
     return current + (next - current) * this.noiseAlpha;
@@ -195,6 +199,7 @@ export class WindManager {
     return this.rotateVectorByTrigLookup(base, horizontalDev, verticalDev);
   }
 
+  /** Turn about the vertical by `horizontalDev` and tilt by `verticalDev`, in steps of a 32nd of a circle. */
   private rotateVectorByTrigLookup(v: Vector3, horizontalDev: number, verticalDev: number): Vector3 {
     const step = Math.PI / 16;
     const hIdx = Math.round(horizontalDev / step) & 31;
@@ -205,9 +210,9 @@ export class WindManager {
     const vs = Math.sin(vIdx * step);
 
     const qw = vc * hc;
-    const qx = vc * hs;
-    const qy = vs * hc;
-    const qz = -vs * hs;
+    const qx = vs * hc;
+    const qy = vs * hs;
+    const qz = vc * hs;
 
     const u = new Vector3(qx, qy, qz);
     const result = new Vector3();
@@ -251,10 +256,23 @@ export class WindManager {
     return mag > 5.0 ? 5.0 / mag : 1.0;
   }
 
+  /** Any wind at all: the area's, or a gust. */
+  get blowing(): boolean {
+    return this.globalWind.lengthSq() > 0 || this.pointSourceWinds.length > 0;
+  }
+
+  /** The present noise grid, blended between the last one and the next. */
+  writeNoise(out: Float32Array, offset = 0): void {
+    for (let i = 0; i < WIND_GRID_CELLS; i++) {
+      out[offset + i] = this.currentNoiseField[i] + (this.nextNoiseField[i] - this.currentNoiseField[i]) * this.noiseAlpha;
+    }
+  }
+
+  /** How far the wind and gusts carry something at `position` in `scale` seconds. */
   getGlobalWind(position: Vector3, scale: number): Vector3 {
     const noise = this.sampleBlendedNoise(position.x, position.y);
     this._scratchWind.copy(this.globalWind).multiplyScalar(scale * noise);
-    this._scratchWind.add(this.pointSourceWindVector(position));
+    this._scratchWind.addScaledVector(this.pointSourceWindVector(position), scale * GUST_FRAME_RATE);
 
     if (this._scratchWind.lengthSq() < 1e-12 && this.globalWind.lengthSq() < 1e-12) {
       return new Vector3();

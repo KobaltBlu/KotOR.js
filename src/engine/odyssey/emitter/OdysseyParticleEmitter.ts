@@ -6,16 +6,14 @@ import {
   PARTICLE_AGE, PARTICLE_ALIVE, PARTICLE_FLOATS, PARTICLE_FRAME, PARTICLE_FRAME_CLOCK, PARTICLE_INHERIT, PARTICLE_NEWBORN,
   PARTICLE_POSITION, PARTICLE_ROTATION, PARTICLE_SPIN, PARTICLE_STATE, PARTICLE_TAIL, PARTICLE_VELOCITY,
   SIM_BOUNCE, SIM_FRAME_ANY, SIM_FRAME_RANDOM, SIM_INHERIT, SIM_INHERIT_LOCAL, SIM_INHERIT_PART, SIM_INHERIT_VEL, SIM_LOOP,
-  SIM_MOTION_BLUR, SIM_POINT_WIND, SIM_ROTATE_INHERIT, SIM_SINGLE, SIM_WEATHER,
-  moveParticles, roundEven, type EmitterMotionValues, type EmitterPull, type SegmentTrace,
+  SIM_MOTION_BLUR, SIM_ROTATE_INHERIT, SIM_SINGLE, SIM_WEATHER, SIM_WIND,
+  moveParticles, roundEven, type EmitterMotionValues, type EmitterPull, type SegmentTrace, type WindSample,
 } from "@engine/odyssey/emitter/emitterMotion";
 
 export * from "@engine/odyssey/emitter/emitterMotion";
 
 /** Simulation steps are clamped to this (a long frame never launches particles across the map). */
 export const EMITTER_MAX_DT = 0.1;
-/** Area wind blows along world (1, 1, 0) at windLevel × 0.01 per second. */
-export const EMITTER_WIND_DIRECTION = new Vector3(1, 1, 0);
 /** Steps, and seconds per step, an emitter runs before its scene is first drawn. */
 export const EMITTER_WARM_STEPS = 100;
 export const EMITTER_WARM_DELTA = 0.1;
@@ -29,10 +27,8 @@ const SHEET_ANY_FRAME = 0x1000;
 export interface EmitterEnvironment {
   /** Camera world position (birth dead-space clamp). */
   cameraPosition?: Vector3;
-  /** Area wind level (0..2). */
-  windLevel?: number;
-  /** Point-source gusts are blowing this frame (wind-affected particles feel them). */
-  pointWind?: boolean;
+  /** The area's wind and gusts while any blow (wind-affected particles drift with them). */
+  wind?: WindSample | null;
   /** World Z of the emitter's model root (tall-emitter fade). */
   rootZ?: number;
   /** World matrix of the model the emitter belongs to; the emitter's own when missing. */
@@ -140,8 +136,8 @@ export class OdysseyParticleEmitter implements IAnimatedEmitter {
     deltaRotation: new Quaternion(),
     /** Emitter world orientation (billboard axes). */
     rotation: new Quaternion(),
-    /** Wind displacement this step. */
-    wind: new Vector3(),
+    /** The wind this step, for a wind-affected emitter. */
+    wind: null as WindSample | null,
     /** Motion-blur tail catch-up fraction. */
     blur: 0,
     /** Emitter-wide alpha (tall-emitter fade). */
@@ -278,10 +274,9 @@ export class OdysseyParticleEmitter implements IAnimatedEmitter {
       simFlags |= SIM_WEATHER;
       step.weatherCenter.copy(env.cameraPosition);
     }
-    if (flags.affectedByWind && env.pointWind) simFlags |= SIM_POINT_WIND;
+    step.wind = flags.affectedByWind ? env.wind ?? null : null;
+    if (step.wind) simFlags |= SIM_WIND;
     step.flags = simFlags;
-    const wind = flags.affectedByWind ? (env.windLevel ?? 0) * 0.01 : 0;
-    step.wind.copy(EMITTER_WIND_DIRECTION).multiplyScalar(wind > 1e-6 ? wind * dt : 0);
     step.alpha = this.fadeAlpha(env.rootZ);
 
     this.ensureCapacity(this.requiredCapacity());

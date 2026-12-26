@@ -26,9 +26,11 @@
 // the camera with a truncating fmod, so the FX stays with the view as its
 // models follow the camera; the motion-blur tail moves along.
 //
-// Wind-affected motion also drifts away from each point-source gust (group 2)
-// it is inside: by (radius - d) / radius * strength per second along the
-// direction from the centre, d the largest axis distance.
+// Wind-affected particles also drift with the area's wind (group 2), sampled
+// where they were: wind * dt * noise of their square metre, plus each gust
+// they are inside, (radius - d) / radius * strength away from its centre every
+// 60th of a second, d the largest axis distance; then the whole is turned
+// about the vertical and tilted by up to half the wind's range, by the noise.
 #include <odyssey_particle_records>
 
 struct SimParams {
@@ -40,8 +42,8 @@ struct SimParams {
   previous: vec4<f32>,
   // rotation from last step's emitter orientation to this one
   deltaRotation: vec4<f32>,
-  // xyz wind displacement this step, w particle life
-  wind: vec4<f32>,
+  // w particle life
+  life: vec4<f32>,
   // xyz distance the owning object moved, w particleRot
   objectDelta: vec4<f32>,
   // xyz distance the emitter moved
@@ -63,35 +65,55 @@ const SIM_ROTATE_INHERIT: u32 = 64u;
 const SIM_LOOP: u32 = 128u;
 const SIM_BOUNCE: u32 = 512u;
 const SIM_WEATHER: u32 = 1024u;
-const SIM_POINT_WIND: u32 = 2048u;
+const SIM_WIND: u32 = 2048u;
 const SIM_FRAME_RANDOM: u32 = 4096u;
 const SIM_FRAME_ANY: u32 = 8192u;
 const MAX_POINT_WINDS: u32 = 16u;
 
-struct PointWinds {
-  // x gust count
+struct AreaWind {
+  // x gust count, y turn and z tilt range (radians)
   count: vec4<f32>,
   // xyz centre, w radius
   sources: array<vec4<f32>, 16>,
   // x strength
   strengths: array<vec4<f32>, 16>,
+  // xyz metres a second
+  wind: vec4<f32>,
+  noise: array<vec4<f32>, 64>,
 };
-@group(2) @binding(0) var<uniform> pointWinds: PointWinds;
+@group(2) @binding(0) var<uniform> areaWind: AreaWind;
 
 fn point_wind(pos: vec3<f32>) -> vec3<f32> {
   var result = vec3<f32>(0.0);
-  let count = min(u32(pointWinds.count.x), MAX_POINT_WINDS);
+  let count = min(u32(areaWind.count.x), MAX_POINT_WINDS);
   for (var i = 0u; i < count; i++) {
-    let src = pointWinds.sources[i];
+    let src = areaWind.sources[i];
     let delta = pos - src.xyz;
     let d = max(max(abs(delta.x), abs(delta.y)), abs(delta.z));
     let len = length(delta);
     if (d < src.w && len > 1e-8) {
-      result += delta * (((src.w - d) / src.w) * pointWinds.strengths[i].x / len);
+      result += delta * (((src.w - d) / src.w) * areaWind.strengths[i].x / len);
     }
   }
   return result;
 }
+
+fn wind_noise(row: u32, column: u32) -> f32 {
+  let cell = row * 16u + column;
+  return areaWind.noise[cell / 4u][cell % 4u];
+}
+
+/// How far the wind carries something at `pos` in `dt` seconds.
+fn area_wind(pos: vec3<f32>, dt: f32) -> vec3<f32> {
+  let cell = vec2<u32>(abs(vec2<i32>(trunc(pos.xy)) * 4)) % vec2<u32>(16u);
+  let noise = wind_noise(cell.x, cell.y);
+  let v = areaWind.wind.xyz * (dt * noise) + point_wind(pos) * (dt * 60.0);
+  let turn = round((noise - 0.5) * areaWind.count.y / WIND_TURN_STEP) * WIND_TURN_STEP;
+  let tilt = round((wind_noise(cell.y, cell.x) - 0.5) * areaWind.count.z / WIND_TURN_STEP) * WIND_TURN_STEP;
+  let q = vec4<f32>(cos(turn) * sin(tilt), sin(turn) * sin(tilt), sin(turn) * cos(tilt), cos(turn) * cos(tilt));
+  return v + 2.0 * cross(q.xyz, cross(q.xyz, v) + q.w * v);
+}
+const WIND_TURN_STEP: f32 = 0.19634954;
 const WEATHER_HALF: f32 = 5.0;
 
 // One axis of the weather wrap: offset from the centre folded into about
@@ -290,14 +312,14 @@ fn move_particle(p: ptr<function, Particle>, flags: u32, dt: f32) {
     tail = tail + sim.partDelta.xyz;
   }
 
+  let before = pos;
   pos = pos + vel * dt;
   if ((flags & SIM_INHERIT_VEL) != 0u) {
     let inherit = (*p).inherit.xyz;
     pos = pos + inherit * dt;
     (*p).inherit = vec4<f32>(inherit * sim.previous.w, (*p).inherit.w);
   }
-  if ((flags & SIM_POINT_WIND) != 0u) { pos = pos + point_wind(pos) * dt; }
-  pos = pos + sim.wind.xyz;
+  if ((flags & SIM_WIND) != 0u) { pos = pos + area_wind(before, dt); }
   vel.z = vel.z - sim.step.y * dt;
   (*p).position = vec4<f32>(pos, (*p).position.w);
   (*p).velocity = vec4<f32>(vel, 0.0);
@@ -326,7 +348,7 @@ fn cs_main(@builtin(global_invocation_id) id: vec3<u32>) {
   }
   let dt = sim.step.x;
   let flags = u32(sim.step.z);
-  let life = sim.wind.w;
+  let life = sim.life.w;
   var age = p.position.w;
   if ((flags & SIM_SINGLE) != 0u) {
     age = age + dt;
