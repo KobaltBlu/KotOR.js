@@ -118,6 +118,7 @@ export class GameObjectEffectService {
   }
 
   clearAllEffects(retainSelfBuffs: boolean = false){
+    if(this.host.effects.length) this.host.setCommadable?.(1);
     for(const effect of this.host.effects.slice()){
       if(!effect) continue;
       const duration = effect.getDurationType?.() ?? (effect.subType & 0x07);

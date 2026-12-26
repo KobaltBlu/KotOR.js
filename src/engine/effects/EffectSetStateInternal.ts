@@ -30,8 +30,8 @@ import {
  * @file EffectSetStateInternal.ts
  */
 
-/** States that fire CreatureOnUserDefined onRemove. */
-function firesOnUserDefined(state: number): boolean {
+/** States whose end runs the creature's end-of-round script. */
+function runsEndRoundScript(state: number): boolean {
   return (
     state === GameEffectSetStateType.CONFUSED ||
     (state >= GameEffectSetStateType.DROID_STUN && state <= GameEffectSetStateType.WHIRLWIND) ||
@@ -60,10 +60,16 @@ export class EffectSetStateInternal extends GameEffect {
     const state = this.getInt(0) | 0;
     this.elapsed = 0;
 
-    // ForcePush keeps its action queue / combat round running.
+    // The state's own script starts driving the creature at once.
+    creature.heartbeatDue = true;
+
+    // ForcePush keeps its action queue / combat round running. Every other
+    // state drops the creature's orders and takes no new ones.
     if(state !== GameEffectSetStateType.FORCEPUSH){
+      creature.setCommadable?.(1);
       creature.clearAllActions?.(true);
       creature.combatRound?.clearActions?.();
+      creature.setCommadable?.(0);
     }
 
     this.applyChildEffects(creature, state);
@@ -89,13 +95,12 @@ export class EffectSetStateInternal extends GameEffect {
       const state = this.getInt(0) | 0;
       if(state === GameEffectSetStateType.FORCEPUSH){
         // The 0.1 s push state ends long before the slide / land / get-up;
-        // only the user-defined script and visible list run here.
+        // only the end-of-round script and visible list run here.
         if(!isForcePushRecovering(creature)){
           this.clearAmbient(creature, state);
         }
-        if(firesOnUserDefined(state)){
-          const onUserDefined = creature.scripts?.[ScriptHook.CreatureOnUserDefined];
-          onUserDefined?.run?.(creature, 0);
+        if(runsEndRoundScript(state)){
+          creature.scripts?.[ScriptHook.CreatureOnEndRound]?.run?.(creature);
         }
         creature.clearVisibleList?.();
         for(let i = 0; i < this.children.length; i++){
@@ -113,9 +118,8 @@ export class EffectSetStateInternal extends GameEffect {
         );
       }
 
-      if(firesOnUserDefined(state)){
-        const onUserDefined = creature.scripts?.[ScriptHook.CreatureOnUserDefined];
-        onUserDefined?.run?.(creature, 0);
+      if(runsEndRoundScript(state)){
+        creature.scripts?.[ScriptHook.CreatureOnEndRound]?.run?.(creature);
       }
       creature.clearVisibleList?.();
     }

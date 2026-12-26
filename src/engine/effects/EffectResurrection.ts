@@ -40,6 +40,7 @@ export class EffectResurrection extends GameEffect {
       creature.setHP(1);
     }
 
+    creature.setCommadable?.(1);
     creature.clearAllActions?.(true);
     // restores listening / ambient anim authority; clear our death pipeline flags
     // and any KeepCorpse shell so AIUpdate (excited timer, movement) runs again.

@@ -1,3 +1,4 @@
+import { refusesOrder } from "@engine/nwscript/uncommandableOrders";
 import { Vector3 } from "@math";
 import { NWScriptDataType } from "@core/enums/nwscript/NWScriptDataType";
 import { INWScriptDefAction } from "@core/interface/nwscript/INWScriptDefAction";
@@ -309,6 +310,11 @@ export const CALL_ACTION = function( this: NWScriptInstance, instruction: NWScri
         console.warn('UNKNOWN ARG', action_definition, args);
       break;
     }
+  }
+
+  // A command that returns a value always runs; none of the refused ones do.
+  if(action_definition.type === NWScriptDataType.VOID && refusesOrder(this.caller, action_definition.name, args)){
+    return;
   }
 
   if(typeof action_definition.action === 'function'){

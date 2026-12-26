@@ -62,7 +62,7 @@ describe('Whirlwind / Crush / Wave port wiring', () => {
     expect(src).toMatch(/aiStateMaskForSetState/);
   });
 
-  it('OnRemove OnUserDefined includes CRUSH', () => {
+  it('the end-of-round script runs when CRUSH ends', () => {
     const src = fs.readFileSync(
       srcPath('engine', 'effects', 'EffectSetStateInternal.ts'),
       'utf8'
