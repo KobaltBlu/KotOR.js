@@ -116,5 +116,9 @@ export enum GameEffectType {
   EffectVPRegenModifier = 0x71,
   /** K2 EffectFactionModifier — type 0x73. */
   EffectFactionModifier = 0x73,
+  /** K2 Shield Breaker — type 0x74. */
+  EffectDestroyShields = 0x74,
+  /** K2 Assassin Protocol — type 0x75. */
+  EffectAssassinate = 0x75,
   EffectInvalidEffect
 };

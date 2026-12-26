@@ -40,6 +40,8 @@ export * from "@engine/effects/EffectForceFizzle";
 export * from "@engine/effects/EffectForceJump";
 export * from "@engine/effects/EffectForceJumpDelayed";
 export * from "@engine/effects/EffectForcePushed";
+export * from "@engine/effects/EffectDestroyShields";
+export * from "@engine/effects/EffectAssassinate";
 export * from "@engine/effects/EffectForceResisted";
 export * from "@engine/effects/EffectForceResistanceDecrease";
 export * from "@engine/effects/EffectForceResistanceIncrease";
