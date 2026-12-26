@@ -117,6 +117,8 @@ export const TLK_UPGRADES_LABEL = 0xa42a;
 export const TLK_UPGRADE_CANT_EQUIP = 0xa5f9;
 /** TSL: the component needs a higher item upgrade level. */
 export const TLK_UPGRADE_LEVEL_TOO_LOW = 0x1c7e9;
+/** TLK 32172: shown for a component without a description. */
+export const TLK_NO_DESCRIPTION = 0x7dac;
 
 export function categoryToKey(category: UpgradeCategory): UpgradeCategoryKey {
   switch(category){
@@ -523,10 +525,7 @@ export function listCompatibleComponents(
     if(!table) return choices;
     const currentRow = findCrystalRowForItem(item);
     const installed = sessionSlots[slotIndex]?.component;
-    // The installed crystal's tag (TSL keeps the crystal item in the saber).
-    const currentTag = GameState.GameKey === GameEngineType.TSL
-      ? (installed?.getTag?.() || item.getTag?.() || '').toLowerCase()
-      : getUpcrystalItemTemplate(currentRow);
+    const currentTag = (installed?.getTag?.() || getUpcrystalItemTemplate(currentRow)).toLowerCase();
     const keys = Object.keys(table.rows);
     // The currently installed crystal comes first.
     choices.push({

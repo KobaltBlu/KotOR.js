@@ -19,6 +19,12 @@ import { rgbArgs } from "@engine/gui/guiTextPalette";
 
 const STR_SLOT_DISABLED = 125554; // You cannot equip or remove an item from this slot.
 
+/** The Ebon Hawk, where the screen goes through every companion aboard. */
+const CREW_MODULE = '003ebo';
+const CREW_SLOTS = 12;
+/** The leader rather than a companion. */
+const LEADER = -1;
+
 /**
  * MenuEquipment class.
  *
@@ -89,10 +95,6 @@ export class MenuEquipment extends K1_MenuEquipment {
     this.voidFill = true;
   }
 
-  protected getActiveCreature(): Creature {
-    return GameState.PartyManager.party[this.currentNPCIndex];
-  }
-
   async menuControlInitializer(skipInit: boolean = false) {
     await super.menuControlInitializer(true);
     if(skipInit) return;
@@ -126,8 +128,6 @@ export class MenuEquipment extends K1_MenuEquipment {
         }
       });
       this._button_b = this.BTN_BACK;
-      this._button_x = this.BTN_SWAPWEAPONS;
-      this._button_y = this.BTN_NEXTNPC;
 
       this.bindLockedSlotButton(this.BTN_INV_IMPLANT, ModuleCreatureArmorSlot.IMPLANT);
       this.bindLockedSlotButton(this.BTN_INV_HEAD, ModuleCreatureArmorSlot.HEAD);
@@ -155,18 +155,12 @@ export class MenuEquipment extends K1_MenuEquipment {
 
       this.BTN_PREVNPC.addEventListener('click', (e) => {
         e.stopPropagation();
-        if(this.equipmentSelectionActive) return;
-        if(GameState.PartyManager.party.length > 1){
-          GameState.PartyManager.SwitchLeaderAtIndex(GameState.PartyManager.party.length - 1);
-        }
+        this.stepCrew(-1);
       });
 
       this.BTN_NEXTNPC.addEventListener('click', (e) => {
         e.stopPropagation();
-        if(this.equipmentSelectionActive) return;
-        if(GameState.PartyManager.party.length > 1){
-          GameState.PartyManager.SwitchLeaderAtIndex(1);
-        }
+        this.stepCrew(1);
       });
 
       this.BTN_SWAPWEAPONS.addEventListener('click', (e) => {
@@ -177,11 +171,58 @@ export class MenuEquipment extends K1_MenuEquipment {
       GameState.PartyManager.AddEventListener('change', () => {
         if(!this.isVisible()) return;
         this.currentNPCIndex = 0;
+        this.showCompanion(LEADER);
         this.updateCharacterStats();
       });
 
       resolve();
     });
+  }
+
+  /** The companion on show aboard the Ebon Hawk, or the leader. */
+  private shownNPC = LEADER;
+
+  protected isCrewArea(): boolean {
+    return String(GameState.module?.filename ?? '').toLowerCase() === CREW_MODULE;
+  }
+
+  private companionOf(npcId: number): Creature | undefined {
+    const manager = GameState.PartyManager;
+    if(npcId === LEADER || !manager.IsAvailable(npcId)) return undefined;
+    return manager.GetPartyMemberByNPCId(npcId) ?? manager.findSpawnedNPC(npcId);
+  }
+
+  protected getActiveCreature(): Creature {
+    return this.companionOf(this.shownNPC) ?? GameState.PartyManager.party[this.currentNPCIndex];
+  }
+
+  /** Put a companion on the screen and the menu bar; their gear trades with the party's items. */
+  private showCompanion(npcId: number) {
+    this.shownNPC = npcId;
+    const companion = this.companionOf(npcId);
+    GameState.PartyManager.equippingCrew = companion;
+    (this.manager?.MenuTop as MenuTop | undefined)?.showCompanion(companion);
+  }
+
+  /** The next companion here in that direction, with the leader between the last and the first. */
+  private stepCrew(step: 1 | -1) {
+    if(this.equipmentSelectionActive || !this.isCrewArea()) return;
+    let npcId = this.shownNPC;
+    do{
+      npcId += step;
+      if(npcId >= CREW_SLOTS) npcId = LEADER;
+      else if(npcId < LEADER) npcId = CREW_SLOTS - 1;
+    }while(npcId !== LEADER && !this.companionOf(npcId));
+    this.showCompanion(npcId);
+    this.updateCharacterStats();
+  }
+
+  nextCrewMember(): boolean {
+    if(this.equipmentSelectionActive) return true;
+    if(!this.isCrewArea()) return false;
+    this.stepCrew(1);
+    GameState.guiAudioEmitter?.playSoundFireAndForget?.('gui_scroll');
+    return true;
   }
 
   private bindLockedSlotButton(btn: GUIButton, slot: ModuleCreatureArmorSlot) {
@@ -223,18 +264,28 @@ export class MenuEquipment extends K1_MenuEquipment {
     this.updateInventoryDisplay(true);
   }
 
-  /** The arrows, and the change buttons on the menu bar, are away while an item is chosen. */
+  /**
+   * The Ebon Hawk has the companion arrows, everywhere else the weapon swap.
+   * Both, and the change buttons on the menu bar, are away while an item is chosen.
+   */
   updatePartyMemberButtons() {
     const show = !this.equipmentSelectionActive;
-    for(const button of [this.BTN_PREVNPC, this.BTN_NEXTNPC]){
-      if(show) button?.show();
+    const crew = this.isCrewArea();
+    const toggle = (button: GUIButton | undefined, visible: boolean) => {
+      if(visible) button?.show();
       else button?.hide();
-    }
+    };
+    toggle(this.BTN_PREVNPC, show && crew);
+    toggle(this.BTN_NEXTNPC, show && crew);
+    toggle(this.BTN_SWAPWEAPONS, show && !crew);
+    this._button_x = crew ? undefined : this.BTN_SWAPWEAPONS;
+    this._button_y = crew ? this.BTN_NEXTNPC : undefined;
     (this.manager?.MenuTop as MenuTop | undefined)?.showChangeButtons(show);
   }
 
   hide() {
     super.hide();
+    if(this.shownNPC !== LEADER) this.showCompanion(LEADER);
     (this.manager?.MenuTop as MenuTop | undefined)?.showChangeButtons(true);
   }
 
@@ -269,7 +320,6 @@ export class MenuEquipment extends K1_MenuEquipment {
       this.LBL_INV_WEAP_R2?.show();
       this.BTN_INV_WEAP_L2?.show();
       this.BTN_INV_WEAP_R2?.show();
-      this.BTN_SWAPWEAPONS?.show();
       this.updateSlotLock();
     }else{
       this.LBL_BACK1?.hide();
@@ -292,7 +342,6 @@ export class MenuEquipment extends K1_MenuEquipment {
       this.LBL_INV_WEAP_R2?.hide();
       this.BTN_INV_WEAP_L2?.hide();
       this.BTN_INV_WEAP_R2?.hide();
-      this.BTN_SWAPWEAPONS?.hide();
     }
   }
 
@@ -471,6 +520,7 @@ export class MenuEquipment extends K1_MenuEquipment {
 
   show() {
     this.currentNPCIndex = 0;
+    this.shownNPC = LEADER;
     super.show();
   }
 

@@ -514,6 +514,8 @@ export class GameMenu {
   open(){
     this.manager.Add(this);
     this.show();
+    const top = this.manager.MenuTop;
+    if(top && this.childMenu === top) top.onTabOpened();
   }
 
   remove(){

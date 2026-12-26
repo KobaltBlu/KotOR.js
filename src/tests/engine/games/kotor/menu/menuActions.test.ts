@@ -134,6 +134,7 @@ describe('equipment screen', () => {
 
   it('TSL: puts its arrows and the menu bar\'s change buttons away while an item is chosen', () => {
     gs.GameKey = GameEngineType.TSL;
+    gs.module = { filename: '003EBO' };
     PartyManager.party = [{}, {}] as any;
     const top = new TSLMenuTop() as any;
     top.BTN_CHANGE2 = control();

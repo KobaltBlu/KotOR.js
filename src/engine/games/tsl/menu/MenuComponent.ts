@@ -133,7 +133,7 @@ export class MenuComponent extends GameMenu {
   declare LBL_BAR3: GUILabel;
 
   skillCharacter: Creature | undefined;
-  createGroup: number = COMPONENT_CREATE_GROUPS.ARMOR;
+  createGroup: number = COMPONENT_CREATE_GROUPS.MISC;
   breakFilter: number = BREAK_FILTERS.ALL;
   /** true = create view (recipe list); false = breakdown view (inventory). */
   buyView: boolean = true;
@@ -239,7 +239,7 @@ export class MenuComponent extends GameMenu {
     this.override2DA = (args?.createItemString || '').trim().toLowerCase();
     this.closesWorkbench = !!args?.closesWorkbench;
     this.skillFactor = craftSkillFactor(this.getSkillRank(SKILL_REPAIR));
-    this.createGroup = COMPONENT_CREATE_GROUPS.ARMOR;
+    this.createGroup = COMPONENT_CREATE_GROUPS.MISC;
     this.breakFilter = BREAK_FILTERS.ALL;
     this.buyView = true;
     super.open();

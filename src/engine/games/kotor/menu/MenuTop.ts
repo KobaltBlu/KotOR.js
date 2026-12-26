@@ -1,5 +1,10 @@
 import { GameMenu } from "@engine/gui";
 import type { GUIControl, GUIButton } from "@engine/gui";
+import { GameEngineType } from "@core/enums/engine/GameEngineType";
+import { GameState } from "@engine/runtime/GameState";
+
+/** The Endar Spire's script that moves Trask's lessons on as the player goes through the menus. */
+const SCREEN_CHANGE_SCRIPT = 'k_pend_screenchg';
 
 /**
  * MenuTop class.
@@ -40,53 +45,14 @@ export class MenuTop extends GameMenu {
     await super.menuControlInitializer();
     if(skipInit) return;
     return new Promise<void>((resolve, reject) => {
-      this.BTN_MSG.addEventListener('click', (e) => {
-        e.stopPropagation();
-        this.CloseAllOtherMenus();
-        this.manager.MenuMessages.open();
-      });
-
-      this.BTN_JOU.addEventListener('click', (e) => {
-        e.stopPropagation();
-        this.CloseAllOtherMenus();
-        this.manager.MenuJournal.open();
-      });
-
-      this.BTN_MAP.addEventListener('click', (e) => {
-        e.stopPropagation();
-        this.CloseAllOtherMenus();
-        this.manager.MenuMap.open();
-      });
-
-      this.BTN_OPT.addEventListener('click', (e) => {
-        e.stopPropagation();
-        this.CloseAllOtherMenus();
-        this.manager.MenuOptions.open();
-      });
-
-      this.BTN_CHAR.addEventListener('click', (e) => {
-        e.stopPropagation();
-        this.CloseAllOtherMenus();
-        this.manager.MenuCharacter.open();
-      });
-
-      this.BTN_ABI.addEventListener('click', (e) => {
-        e.stopPropagation();
-        this.CloseAllOtherMenus();
-        this.manager.MenuAbilities.open();
-      });
-
-      this.BTN_INV.addEventListener('click', (e) => {
-        e.stopPropagation();
-        this.CloseAllOtherMenus();
-        this.manager.MenuInventory.open();
-      });
-
-      this.BTN_EQU.addEventListener('click', (e) => {
-        e.stopPropagation();
-        this.CloseAllOtherMenus();
-        this.manager.MenuEquipment.open();
-      });
+      this.bindTab(this.BTN_MSG, () => this.manager.MenuMessages);
+      this.bindTab(this.BTN_JOU, () => this.manager.MenuJournal);
+      this.bindTab(this.BTN_MAP, () => this.manager.MenuMap);
+      this.bindTab(this.BTN_OPT, () => this.manager.MenuOptions);
+      this.bindTab(this.BTN_CHAR, () => this.manager.MenuCharacter);
+      this.bindTab(this.BTN_ABI, () => this.manager.MenuAbilities);
+      this.bindTab(this.BTN_INV, () => this.manager.MenuInventory);
+      this.bindTab(this.BTN_EQU, () => this.manager.MenuEquipment);
 
       // LBLH_* are GUI overlays — decorative, not mouse targets.
       // Drive their hover chrome from the paired BTN (GetIsSelectable skips labels).
@@ -103,6 +69,22 @@ export class MenuTop extends GameMenu {
       this.recalculatePosition();
       resolve();
     });
+  }
+
+  /** Clicking a tab brings up its screen; the tab already open stays as it is. */
+  protected bindTab(btn: GUIButton, menu: () => GameMenu){
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if(this.manager.GetCurrentMenu() === menu()) return;
+      this.CloseAllOtherMenus();
+      menu().open();
+    });
+  }
+
+  /** One of the in-game screens came up. Only the first game runs a script for it. */
+  onTabOpened(){
+    if(GameState.GameKey === GameEngineType.TSL) return;
+    GameState.NWScript?.Load(SCREEN_CHANGE_SCRIPT)?.run();
   }
 
   /**

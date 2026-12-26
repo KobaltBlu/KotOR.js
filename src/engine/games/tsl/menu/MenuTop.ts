@@ -67,55 +67,19 @@ export class MenuTop extends K1_MenuTop {
     await super.menuControlInitializer(true);
     if(skipInit) return;
     return new Promise<void>((resolve, reject) => {
-
-      this.BTN_MSG.addEventListener('click', (e) => {
-        e.stopPropagation();
-        this.CloseAllOtherMenus();
-        this.manager.MenuPartySelection.open();
-      });
-
-      this.BTN_JOU.addEventListener('click', (e) => {
-        e.stopPropagation();
-        this.CloseAllOtherMenus();
-        this.manager.MenuJournal.open();
-      });
-
+      this.bindTab(this.BTN_MSG, () => this.manager.MenuPartySelection);
+      this.bindTab(this.BTN_JOU, () => this.manager.MenuJournal);
       this.BTN_MAP.addEventListener('click', (e) => {
         e.stopPropagation();
-        if(GameState.PartyManager.DisableMap) return;
+        if(GameState.PartyManager.DisableMap || this.manager.GetCurrentMenu() === this.manager.MenuMap) return;
         this.CloseAllOtherMenus();
         this.manager.MenuMap.open();
       });
-
-      this.BTN_OPT.addEventListener('click', (e) => {
-        e.stopPropagation();
-        this.CloseAllOtherMenus();
-        this.manager.MenuOptions.open();
-      });
-
-      this.BTN_CHAR.addEventListener('click', (e) => {
-        e.stopPropagation();
-        this.CloseAllOtherMenus();
-        this.manager.MenuCharacter.open();
-      });
-
-      this.BTN_ABI.addEventListener('click', (e) => {
-        e.stopPropagation();
-        this.CloseAllOtherMenus();
-        this.manager.MenuAbilities.open();
-      });
-
-      this.BTN_INV.addEventListener('click', (e) => {
-        e.stopPropagation();
-        this.CloseAllOtherMenus();
-        this.manager.MenuInventory.open();
-      });
-
-      this.BTN_EQU.addEventListener('click', (e) => {
-        e.stopPropagation();
-        this.CloseAllOtherMenus();
-        this.manager.MenuEquipment.open();
-      });
+      this.bindTab(this.BTN_OPT, () => this.manager.MenuOptions);
+      this.bindTab(this.BTN_CHAR, () => this.manager.MenuCharacter);
+      this.bindTab(this.BTN_ABI, () => this.manager.MenuAbilities);
+      this.bindTab(this.BTN_INV, () => this.manager.MenuInventory);
+      this.bindTab(this.BTN_EQU, () => this.manager.MenuEquipment);
 
       this.bindTopHighlight(this.BTN_EQU, this.LBLH_EQU, () => this.manager.MenuEquipment);
       this.bindTopHighlight(this.BTN_INV, this.LBLH_INV, () => this.manager.MenuInventory);
@@ -198,9 +162,22 @@ export class MenuTop extends K1_MenuTop {
     }
   }
 
+  /** A companion the equipment screen shows in the leader's place. */
+  protected shownCompanion: Creature | undefined;
+
+  showCompanion(companion: Creature | undefined) {
+    this.shownCompanion = companion;
+    this.UpdatePartyUI();
+  }
+
+  /** Who the bar shows in place `nth`. */
+  protected characterAt(nth: number): Creature | undefined {
+    return (nth === 0 && this.shownCompanion) || GameState.PartyManager.party[nth];
+  }
+
   UpdatePartyUI() {
     for (let i = 0; i < GameState.PartyManager.MaxSize; i++) {
-      const partyMember = GameState.PartyManager.party[i];
+      const partyMember = this.characterAt(i);
       if(!partyMember){
         this.TogglePartyMember(i, false);
         continue;
@@ -220,7 +197,7 @@ export class MenuTop extends K1_MenuTop {
   }
 
   TogglePartyMember(nth = 0, bVisible = false) {
-    const character = GameState.PartyManager.party[nth];
+    const character = this.characterAt(nth);
     switch (nth) {
       case 0:
         this.getControlByName('LBL_CMBTEFCTRED' + (nth + 1)).hide();

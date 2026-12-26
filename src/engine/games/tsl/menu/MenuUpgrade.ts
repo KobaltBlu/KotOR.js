@@ -2,7 +2,7 @@ import type { GUIListBox, GUILabel, GUIButton } from "@engine/gui";
 import { MenuUpgrade as K1_MenuUpgrade } from "@engine/games/kotor/menu/MenuUpgrade";
 import type { Item } from "@engine/module/Item";
 import { GameState } from "@engine/runtime/GameState";
-import { UpgradeCategory, getSlotCount, getSlotInfos, listCompatibleComponents, tlk } from "@engine/games/itemUpgrade";
+import { UpgradeCategory, UpgradeComponentChoice, getSlotCount, getSlotInfos, listCompatibleComponents, tlk } from "@engine/games/itemUpgrade";
 
 /**
  * MenuUpgrade class — TSL upgrade_p with six lightsaber slots.
@@ -71,8 +71,7 @@ export class MenuUpgrade extends K1_MenuUpgrade {
       this.BTN_OK?.addEventListener('click', (e) => {
         e.stopPropagation();
         // Confirm the currently highlighted component list selection.
-        const selected = (this.LB_ITEMS as any)?.selectedItem
-          || (this.LB_ITEMS as any)?.activeItem;
+        const selected = this.LB_ITEMS?.selectedItem?.node;
         if(selected){
           this.onComponentSelected(selected);
         }
@@ -178,6 +177,16 @@ export class MenuUpgrade extends K1_MenuUpgrade {
       ? ''
       : this.workingItem?.getKeyedPropertyString?.(slot.upgradeRow) || '';
     this.LBL_PROPERTY?.setText(keyed);
+  }
+
+  /** One box describes every kind of item. */
+  setDescription(text: string) {
+    this.LB_DESC?.setItem(text || null);
+  }
+
+  /** The component's properties and text, as in the inventory. */
+  protected getComponentDescription(choice: UpgradeComponentChoice): string {
+    return choice.item.getPropertyDescription();
   }
 
   /** FinishUpgrading hands back to the upgrade selector, not the K1 item list. */
