@@ -11,8 +11,8 @@ const FADE_IN_SEC = 1.0;
 const FADE_HOLD_END_SEC = 3.0;
 /** Next-text trigger while faded out (fadingUp == 0) at 2s. */
 const FADE_NEXT_SEC = 2.0;
-/** scroll interval numerator: 305 / listbox height. */
-const SCROLL_INTERVAL_NUMERATOR = 305.0;
+/** Seconds the last section takes to scroll by, whatever its length. */
+const SCROLL_DURATION_SEC = 305.0;
 
 enum CreditsMode {
   Fade = 1,
@@ -45,7 +45,8 @@ export class MenuCredits extends GameMenu {
   /** Fade / scroll accumulators. */
   fadeTimer: number = 0;
   scrollTimer: number = 0;
-  scrollInterval: number = 0.5;
+  /** Seconds between two one-pixel scroll steps; 0 until the text is laid out. */
+  scrollInterval: number = 0;
   /** The music played over the credits. */
   musicResRef: string = 'credits';
   private musicBuffer: ArrayBuffer | undefined;
@@ -122,23 +123,17 @@ export class MenuCredits extends GameMenu {
     this.LB_CREDITS.show();
   }
 
+  /** Show the last section between enough blank lines to start and end on an empty list. */
   protected showScrollText() {
-    const lines: string[] = [];
-    // Leading padding roughly matching height / font padding.
-    for(let i = 0; i < 8; i++) lines.push(' ');
-    for(const strRef of this.sectionStrRefs){
-      const text = this.getString(strRef);
-      if(text){
-        for(const line of text.split(/\r?\n/)){
-          lines.push(line.length ? line : ' ');
-        }
-        lines.push(' ');
-      }
-    }
-    for(let i = 0; i < 8; i++) lines.push(' ');
-    this.LB_CREDITS.setItems(lines, { requestNoSelect: true } as any);
-    this.LB_CREDITS.scroll = 0;
-    this.LB_CREDITS.show();
+    const list = this.LB_CREDITS;
+    const blankLines = Math.floor(list.extent.height / list.getFontHeight()) + 1;
+    this.scrollInterval = 0;
+    this.scrollTimer = 0;
+    list.scrollStepPixels = 1;
+    const text = this.getString(this.sectionStrRefs[this.sectionStrRefs.length - 1]);
+    // Only lines with a character in them count towards the text's height.
+    list.setItem(' \n'.repeat(blankLines) + text + '\n '.repeat(blankLines));
+    list.show();
     this.setListOpacity(1);
   }
 
@@ -155,9 +150,6 @@ export class MenuCredits extends GameMenu {
     const atLast = this.currentIndex >= count - 1;
     if(atLast){
       this.mode = CreditsMode.Scroll;
-      const height = Math.max(1, this.LB_CREDITS?.extent?.height || 480);
-      this.scrollInterval = SCROLL_INTERVAL_NUMERATOR / height;
-      this.scrollTimer = 0;
       this.showScrollText();
       this.currentIndex = count;
       return;
@@ -192,8 +184,6 @@ export class MenuCredits extends GameMenu {
 
     if(this.sectionStrRefs.length < 2){
       this.mode = CreditsMode.Scroll;
-      const height = Math.max(1, this.LB_CREDITS?.extent?.height || 480);
-      this.scrollInterval = SCROLL_INTERVAL_NUMERATOR / height;
       this.showScrollText();
     }else{
       this.mode = CreditsMode.Fade;
@@ -245,7 +235,9 @@ export class MenuCredits extends GameMenu {
   /** Scroll the last section, then close once the music ends. */
   protected updateScrolling(delta: number) {
     const lb = this.LB_CREDITS;
-    if(!lb) return;
+    // The text's height is known once the list has laid it out.
+    if(!lb || lb.bitFlags.layoutDirty) return;
+    if(!this.scrollInterval) this.scrollInterval = SCROLL_DURATION_SEC / Math.max(1, lb.itemHeight);
 
     if(lb.scroll >= lb.maxScroll){
       // waits for music end, then closes the panel chain.

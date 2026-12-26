@@ -1087,6 +1087,9 @@ export class IngameControls {
     //ChangeLeader
     KeyMapper.Actions[KeyMapAction.ChangeChar].setProcessor( (keymap) => {
       if(!keymap.keyboardInput?.pressed && !keymap.gamepadInput?.pressed) return;
+      // Aboard the Ebon Hawk the character screens go through the crew instead.
+      const menu = GameState.MenuManager?.GetCurrentMenu?.() as { nextCrewMember?(): boolean } | undefined;
+      if(GameState.Mode === EngineMode.GUI && menu?.nextCrewMember?.()) return;
       GameState.PartyManager.ShiftLeader();
       if(GameState.Mode === EngineMode.GUI) GameState.guiAudioEmitter?.playSoundFireAndForget?.('gui_scroll');
     });

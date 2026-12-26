@@ -631,6 +631,11 @@ export class MobileHud {
   afterUpdate(){
     for(const name of ALWAYS_HIDDEN) this.ctl(name)?.hide();
     this.ctl('LBL_MOULDING1')?.hide();
+    // The rings come and go with the party mode and stealth buttons they frame.
+    for(const [name, ring] of [['TB_SOLO', this.rings[1]], ['TB_STEALTH', this.rings[2]]] as const){
+      if(this.ctl(name)?.isVisible()) ring?.show();
+      else ring?.hide();
+    }
     const panels = GameState.ActionMenuManager?.ActionPanels?.selfPanels ?? [];
     for(let i = 0; i < this.selfCount; i++){
       this.ctl('BTN_ACTIONUP' + i)?.hide();

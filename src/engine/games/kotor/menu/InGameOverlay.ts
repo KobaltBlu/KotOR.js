@@ -43,6 +43,11 @@ import {
 import { MobileHud } from "@engine/games/mobile-hud/MobileHud";
 import { XboxHud } from "@engine/games/xbox-hud/XboxHud";
 import { GUINode } from "@engine/gui/GUINode";
+import { GUI_CONTROL_RENDER_ORDER } from "@engine/gui/GUIControl";
+import { createGuiSpriteNode, setGuiSpriteTexture, type GUISpriteNode } from "@engine/gui/guiSpriteNode";
+import { portraitArrowTops, portraitMark } from "@engine/games/portraitArrows";
+import type { Creature } from "@engine/module/creature/Creature";
+import { EngineState } from "@engine/enums/engine/EngineState";
 import { partyVitalityFill } from "@engine/gui/partyVitalityFill";
 import { clearOrdersForClick } from "@engine/controls/clickOrders";
 
@@ -52,6 +57,8 @@ const TLK_TOOLTIP_FULL_HEALTH = 42498;
 const TARGET_MENU_HOLD_SECONDS = 0.5;
 
 const TLK_TOOLTIP_SOLOMODE = 48035;
+/** "To use Stealth, you must turn Solo Mode on. Do you wish to turn Solo Mode on?" */
+const TLK_STEALTH_NEEDS_SOLO = 37890;
 const TLK_TOOLTIP_STEALTH = 247;
 const TLK_TOOLTIP_PAUSE = 48019;
 /** clear_all_button / CancleCombat tooltip */
@@ -228,6 +235,9 @@ export class InGameOverlay extends GameMenu {
   namePlateArrow: GUINode;
   /** Its draw data; the texture flips between the friendly and hostile arrow. */
   readonly namePlateArrowSprite: GUISprite = { texture: 'friendlyarrow', color: { r: 1, g: 1, b: 1 }, opacity: 1, minX: -0.5, maxX: 0.5, minY: -0.5, maxY: 0.5 };
+
+  /** The effect arrows drawn over the party portraits, by the layout arrow they copy. */
+  readonly #effectArrows = new Map<string, GUISpriteNode[]>();
 
   /** GUI layout gaps / width from GUI init. */
   targetMenuLayout: TargetMenuLayout;
@@ -688,6 +698,8 @@ export class InGameOverlay extends GameMenu {
     if (!bVisible) {
       this.getControlByName('LBL_CMBTEFCTRED' + (nth + 1))?.hide();
       this.getControlByName('LBL_CMBTEFCTINC' + (nth + 1))?.hide();
+      this.drawEffectArrows(nth, true, 0);
+      this.drawEffectArrows(nth, false, 0);
       this.getControlByName('LBL_LEVELUP' + (nth + 1))?.hide();
       this.getControlByName('LBL_LVLUPBG' + (nth + 1))?.hide();
       this.getControlByName('LBL_DEBILATATED' + (nth + 1))?.hide();
@@ -703,36 +715,87 @@ export class InGameOverlay extends GameMenu {
       this.getControlByName('LBL_BACK' + (nth + 1))?.show();
       this.getControlByName('PB_FORCE' + (nth + 1))?.show();
       this.getControlByName('PB_VIT' + (nth + 1))?.show();
-      if (!GameState.module.area.miniGame && GameState.PartyManager.party[nth]) {
-        switch (nth) {
-        case 0:
-          if (GameState.PartyManager.party[nth].canLevelUp()) {
-            // SetPulsingAlpha(1, 0, 1) — fill only
-            this.getControlByName('LBL_LEVELUP1')?.setPulsingAlpha(true, false, true);
-            this.getControlByName('LBL_LEVELUP1')?.show();
-          } else {
-            this.getControlByName('LBL_LEVELUP1')?.hide();
-          }
-          break;
-        case 1:
-          if (GameState.PartyManager.party[nth].canLevelUp()) {
-            this.getControlByName('LBL_LEVELUP3')?.setPulsingAlpha(true, false, true);
-            this.getControlByName('LBL_LEVELUP3')?.show();
-          } else {
-            this.getControlByName('LBL_LEVELUP3')?.hide();
-          }
-          break;
-        case 2:
-          if (GameState.PartyManager.party[nth].canLevelUp()) {
-            this.getControlByName('LBL_LEVELUP2')?.setPulsingAlpha(true, false, true);
-            this.getControlByName('LBL_LEVELUP2')?.show();
-          } else {
-            this.getControlByName('LBL_LEVELUP2')?.hide();
-          }
-          break;
-        }
-      }
     }
+  }
+
+  /** Mark a party portrait: a waiting level, or else a debilitating effect. */
+  protected markPartyMember(nth: number, member: Creature) {
+    const mark = portraitMark(member, !GameState.module.area.miniGame);
+    const levelUp = this.getControlByName('LBL_LEVELUP' + (nth + 1));
+    if (mark === 'levelup') {
+      // Only the picture pulses, not the frame.
+      levelUp?.setPulsingAlpha(true, false, true);
+      levelUp?.show();
+      this.getControlByName('LBL_LVLUPBG' + (nth + 1))?.show();
+    } else {
+      levelUp?.hide();
+      this.getControlByName('LBL_LVLUPBG' + (nth + 1))?.hide();
+    }
+    const debilitated = this.getControlByName('LBL_DEBILATATED' + (nth + 1));
+    if (mark === 'debilitated') debilitated?.show();
+    else debilitated?.hide();
+
+    // One arrow for each helpful and each harmful effect, on an unmarked portrait.
+    const icons = mark === 'none' ? member.effectIconList : [];
+    this.drawEffectArrows(nth, true, icons.filter((icon) => icon.good === true).length);
+    this.drawEffectArrows(nth, false, icons.filter((icon) => icon.good === false).length);
+  }
+
+  /** Lay `count` arrows over a party portrait; the layout's own arrow gives their art and size. */
+  protected drawEffectArrows(nth: number, good: boolean, count: number) {
+    const name = (good ? 'LBL_CMBTEFCTINC' : 'LBL_CMBTEFCTRED') + (nth + 1);
+    const arrows = this.#effectArrows.get(name) ?? [];
+    this.#effectArrows.set(name, arrows);
+    const base = this.getControlByName(name);
+    const portrait = this.getControlByName('LBL_CHAR' + (nth + 1));
+    // Where the layout file puts them; the touch HUD moves and enlarges the real controls.
+    const baseRect = this.mobileHud?.originalRect(name);
+    const portraitRect = this.mobileHud?.originalRect('LBL_CHAR' + (nth + 1));
+    const tops = base && portrait && baseRect && portraitRect
+      ? portraitArrowTops(count, {
+        good,
+        leader: nth === 0,
+        portraitHeight: portraitRect.height,
+        restTop: baseRect.top - portraitRect.top,
+      })
+      : [];
+
+    while (arrows.length < tops.length) {
+      const arrow = createGuiSpriteNode();
+      this.tGuiPanel.widget.add(arrow.node);
+      arrows.push(arrow);
+    }
+    arrows.forEach((arrow, i) => {
+      if (i >= tops.length) {
+        arrow.node.visible = false;
+        return;
+      }
+      const scale = portrait.extent.height / portraitRect.height;
+      const portraitTop = portrait.widget.position.y + portrait.extent.height / 2;
+      setGuiSpriteTexture(arrow, base.getFillTextureName());
+      arrow.node.renderOrder = this.renderOrderBias + GUI_CONTROL_RENDER_ORDER;
+      arrow.node.position.x = base.widget.position.x;
+      arrow.node.position.y = portraitTop - (tops[i] + baseRect.height / 2) * scale;
+      arrow.node.scale.set(baseRect.width * scale, baseRect.height * scale, 1);
+      commitGuiTransform(arrow.node);
+    });
+  }
+
+  /**
+   * Keep the pause, solo and stealth buttons in step with the game: solo is
+   * there only with companions, stealth only for someone who can use it.
+   */
+  protected syncToggleButtons() {
+    const set = (button: GUICheckBox | undefined, on: boolean, visible = true) => {
+      if (!button) return;
+      if (visible) button.show();
+      else button.hide();
+      if (!!Number(button.value) !== on) button.setValue(on);
+    };
+    const pc = GameState.PartyManager.getCurrentPlayer();
+    set(this.TB_PAUSE, GameState.State === EngineState.PAUSED);
+    set(this.TB_SOLO, !!GameState.SOLOMODE, GameState.PartyManager.party.length > 1);
+    set(this.TB_STEALTH, !!pc?.stealthMode, !!pc?.isStealthCapable?.());
   }
 
   SetMapTexture(sTexture = '') {
@@ -810,23 +873,14 @@ export class InGameOverlay extends GameMenu {
     const partyCount = GameState.PartyManager?.party?.length || 1;
     if(!GameState.SOLOMODE && partyCount > 1 && !pc.stealthMode){
       // Entering stealth with companions requires solo mode confirmation
-      this.manager.InGameConfirm.showConfirmDialog(
-        TLK_TOOLTIP_SOLOMODE,
-        () => {
-          GameState.PartyManager.setSoloMode(true);
-          this.TB_SOLO?.setValue?.(true);
-          pc.toggleStealthMode();
-          this.TB_STEALTH?.setValue?.(pc.stealthMode);
-        },
-        () => {
-          this.TB_STEALTH?.setValue?.(pc.stealthMode);
-        }
-      );
+      this.manager.InGameConfirm.showConfirmDialog(TLK_STEALTH_NEEDS_SOLO, () => {
+        GameState.PartyManager.setSoloMode(true);
+        pc.toggleStealthMode();
+      });
       return;
     }
 
     pc.toggleStealthMode();
-    this.TB_STEALTH?.setValue?.(pc.stealthMode);
   }
 
   /** Whether the mouse is over personal slot `index` (icon, frame or arrows). */
@@ -1464,12 +1518,9 @@ export class InGameOverlay extends GameMenu {
       }
       vitality.setProgress(Math.min(Math.max(partyMember.getHP() / partyMember.getMaxHP(), 0), 1) * 100);
       (this.getControlByName('PB_FORCE' + (id + 1)) as GUIProgressBar).setProgress(Math.min(Math.max(partyMember.getFP() / partyMember.getMaxFP(), 0), 1) * 100);
-      if (partyMember.isDebilitated()) {
-        this.getControlByName('LBL_DEBILATATED' + (id + 1))?.show();
-      } else {
-        this.getControlByName('LBL_DEBILATATED' + (id + 1))?.hide();
-      }
+      this.markPartyMember(id, partyMember);
     }
+    this.syncToggleButtons();
     // ShowActionQueue(GetCombatMode) — client combat mode only
     // (not ExcitedDuration / SetCombatState timer / queue length).
     updateCombatMessage(delta);

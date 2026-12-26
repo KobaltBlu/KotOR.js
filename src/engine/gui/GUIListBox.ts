@@ -119,8 +119,10 @@ export class GUIListBox extends GUIControl {
   itemHeight: number = 0;
   /** 1-based page scroll for oversized single items (scroll_position). */
   scrollPosition: number = 1;
-  /** Viewport height / font height when in oversized mode. */
+  /** Viewport height / scroll step when in oversized mode. */
   pageCount: number = 1;
+  /** Pixels one scroll step moves an oversized item; a line of text when unset. */
+  scrollStepPixels: number | undefined;
   listColor: Vector3 = new Vector3(0, 0, 0);
   /** Explicit override; when unset, heights are compared during organize. */
   forceVariableItemHeight: boolean | undefined;
@@ -822,7 +824,7 @@ export class GUIListBox extends GUIControl {
     return (a - b) + 1;
   }
 
-  private getFontHeight(): number {
+  getFontHeight(): number {
     const src = this.children[0] || this.protoItem;
     if (src?.guiFont?.height) {
       return src.guiFont.height;
@@ -992,9 +994,9 @@ export class GUIListBox extends GUIControl {
       if (itemsPerPage === 0) {
         // Oversized: drive scrollbar in page units (scroll_position / getPagesToScroll)
         if (vh < (this.padding + this.itemHeight)) {
-          const fontH = this.getFontHeight();
-          if (fontH !== 0) {
-            this.pageCount = vh / fontH;
+          const step = this.scrollStepPixels ?? this.getFontHeight();
+          if (step !== 0) {
+            this.pageCount = vh / step;
           }
         }
         if (this.scrollbar) {
@@ -1024,9 +1026,9 @@ export class GUIListBox extends GUIControl {
       }
 
       if (vh < (this.padding + this.itemHeight) && count > 0) {
-        const fontH = this.getFontHeight();
-        if (fontH !== 0) {
-          this.pageCount = vh / fontH;
+        const step = this.scrollStepPixels ?? this.getFontHeight();
+        if (step !== 0) {
+          this.pageCount = vh / step;
         }
       }
 

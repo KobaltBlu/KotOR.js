@@ -168,6 +168,12 @@ export class InGameOverlay extends K1_InGameOverlay {
     this.voidFill = false;
   }
 
+  /** The leader's portrait opens their equipment, or the character sheet when a level is waiting. */
+  onLeaderPortrait() {
+    if(GameState.PartyManager.party[0]?.canLevelUp()) this.manager.MenuCharacter.open();
+    else this.manager.MenuEquipment.open();
+  }
+
   async menuControlInitializer(skipInit: boolean = false) {
     await super.menuControlInitializer(true);
     if(skipInit) return;
@@ -331,7 +337,7 @@ export class InGameOverlay extends K1_InGameOverlay {
       }
 
       this.BTN_CHAR1.addEventListener('click', (e) => {
-        this.manager.MenuEquipment.open()
+        this.onLeaderPortrait();
       });
 
       this.BTN_CHAR2.addEventListener('click', (e) => {

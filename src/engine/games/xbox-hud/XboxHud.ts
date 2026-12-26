@@ -14,6 +14,7 @@ import { isDoor } from "@engine/module/guards/isDoor";
 import { isPlaceable } from "@engine/module/guards/isPlaceable";
 import { isTrigger } from "@engine/module/guards/isTrigger";
 import { applyActionIconEnabled, clearActionIcon } from "@engine/games/ingameOverlay";
+import { portraitMark } from "@engine/games/portraitArrows";
 import {
   type XboxSlotPanel, type XboxTargetKind, chosenFilledSlot, entryMatches, nextFilledSlot, slotActionCount,
   slotSelectedAction, stepSlotAction, weaponSwapStrRef, xboxSlotLayout, placeableUseStrRef, TLK_OPEN,
@@ -696,14 +697,15 @@ export class XboxHud extends GameMenu {
       (this.ctl('PB_VIT' + n) as GUIProgressBar)?.setProgress(Math.min(Math.max(member.getHP() / member.getMaxHP(), 0), 1) * 100);
       (this.ctl('PB_FORCE' + n) as GUIProgressBar)?.setProgress(Math.min(Math.max(member.getFP() / member.getMaxFP(), 0), 1) * 100);
       const levelUp = this.ctl('LBL_LEVELUP' + n);
-      if(!GameState.module?.area?.miniGame && member.canLevelUp()){
+      const mark = portraitMark(member, !GameState.module?.area?.miniGame);
+      if(mark === 'levelup'){
         levelUp?.setPulsingAlpha(true, false, true);
         levelUp?.show();
       }else{
         levelUp?.hide();
       }
       const debilitated = this.ctl('LBL_DEBILATATED' + n);
-      if(member.isDebilitated()) debilitated?.show(); else debilitated?.hide();
+      if(mark === 'debilitated') debilitated?.show(); else debilitated?.hide();
     }
   }
 

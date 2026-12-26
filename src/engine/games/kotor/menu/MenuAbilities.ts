@@ -29,6 +29,7 @@ import {
 } from "@engine/games/abilitiesMenu";
 import { guiTextPalette, K1_TEXT_PALETTE } from "@engine/gui/guiTextPalette";
 import { statBonusColour } from "@engine/games/characterMenu";
+import { CrewSwitcher } from "@engine/games/crewSwitcher";
 
 export type { SkillFlowCreature, SpellSubRadialFields };
 
@@ -97,6 +98,8 @@ export class MenuAbilities extends GameMenu {
   filter: AbilityFilter = AbilityFilter.SKILLS;
   /** KotOR names the alignment a power favours in its cost label; TSL just says "Cost". */
   protected powerCostShowsAlignment = true;
+  /** Whose abilities are on show. */
+  crew = new CrewSwitcher();
   /** The feat focused in the feat chart. */
   selectedFeat: TalentFeat | any = null;
   /** The power focused in the power chart. */
@@ -140,6 +143,7 @@ export class MenuAbilities extends GameMenu {
 
       this.BTN_CHANGE1?.addEventListener('click', (e) => {
         e.stopPropagation();
+        if(this.crew.isActive()) return;
         if(GameState.PartyManager.party.length > 1){
           GameState.PartyManager.SwitchLeaderAtIndex(1);
           this.refreshAfterPartyChange();
@@ -147,11 +151,14 @@ export class MenuAbilities extends GameMenu {
       });
       this.BTN_CHANGE2?.addEventListener('click', (e) => {
         e.stopPropagation();
+        if(this.crew.isActive()) return;
         if(GameState.PartyManager.party.length > 2){
           GameState.PartyManager.SwitchLeaderAtIndex(2);
           this.refreshAfterPartyChange();
         }
       });
+
+      this.crew.bind(this, () => this.refreshAfterPartyChange());
 
       GameState.PartyManager.AddEventListener('change', () => {
         if(!this.isVisible()) return;
@@ -167,6 +174,11 @@ export class MenuAbilities extends GameMenu {
    * Mirrors MenuCharacter / MenuEquipment — K1 abilities.gui uses these controls.
    */
   updatePartyMemberButtons() {
+    if(this.crew.isActive()){
+      this.crew.draw(this);
+      return;
+    }
+    this.crew.drawArrows(this, false);
     this.BTN_CHANGE1?.hide();
     this.BTN_CHANGE2?.hide();
     for(let i = 0; i < GameState.PartyManager.party.length; i++){
@@ -183,8 +195,17 @@ export class MenuAbilities extends GameMenu {
     }
   }
 
+  /** The change-character key: true when it moved on to the next of the crew. */
+  nextCrewMember(): boolean {
+    if(!this.crew.isActive()) return false;
+    this.crew.next();
+    GameState.guiAudioEmitter?.playSoundFireAndForget?.('gui_scroll');
+    this.refreshAfterPartyChange();
+    return true;
+  }
+
   updateSelectedPortrait() {
-    const creature = GameState.PartyManager.party[0];
+    const creature = this.crew.creature();
     if(!creature || !this.LBL_PORTRAIT) return;
     const portraitResRef = creature.getPortraitResRef();
     if(this.LBL_PORTRAIT.getFillTextureName() != portraitResRef){
@@ -200,6 +221,8 @@ export class MenuAbilities extends GameMenu {
 
   show() {
     super.show();
+    this.crew.reset();
+    this.crew.refresh();
     this.manager.MenuTop?.LBLH_ABI?.onHoverIn?.();
     this.updateSelectedPortrait();
     this.updatePartyMemberButtons();
@@ -207,7 +230,7 @@ export class MenuAbilities extends GameMenu {
   }
 
   getFilteredItems(): any[] {
-    const creature = GameState.PartyManager.party[0];
+    const creature = this.crew.creature();
     if(!creature) return [];
     switch(this.filter){
       case AbilityFilter.SKILLS:
@@ -267,7 +290,7 @@ export class MenuAbilities extends GameMenu {
    * Show a skill's rank, bonus, total and description.
    */
   selectSkill(skill: TalentSkill) {
-    const creature = GameState.PartyManager.party[0];
+    const creature = this.crew.creature();
     if(!creature || !skill){
       this.clearDetailPanel();
       return;
@@ -311,7 +334,7 @@ export class MenuAbilities extends GameMenu {
       return;
     }
 
-    const creature = GameState.PartyManager.party[0];
+    const creature = this.crew.creature();
     const base = parseInt(String(spell.forcepoints ?? spell.forcePoints ?? 0), 10) || 0;
     const goodEvil = String(spell.goodevil ?? spell.goodEvil ?? '-').toUpperCase().charAt(0);
 
@@ -412,8 +435,23 @@ export class MenuAbilities extends GameMenu {
     return undefined;
   }
 
+  /**
+   * Only a character whose newest class is a Jedi one has a Powers view; the
+   * others fall back to their skills.
+   */
+  protected updatePowersTab(): void {
+    const classes = this.crew.creature()?.classes?.filter(Boolean) ?? [];
+    if(classes[classes.length - 1]?.isJedi?.()){
+      this.BTN_POWERS?.show();
+      return;
+    }
+    this.BTN_POWERS?.hide();
+    if(this.filter === AbilityFilter.POWERS) this.filter = AbilityFilter.SKILLS;
+  }
+
   updateFilter(){
     if(!this.LB_ABILITY) return;
+    this.updatePowersTab();
 
     this.LB_ABILITY.show();
     this.LB_DESC?.hide();

@@ -100,10 +100,7 @@ export class MenuCharacter extends K1_MenuCharacter {
 
       this.BTN_AUTO.addEventListener('click', (e) => {
         e.stopPropagation();
-        if(GameState.PartyManager.getCurrentPlayer().canLevelUp()){
-          GameState.LevelUpManager.autoLevelUp(GameState.PartyManager.getCurrentPlayer());
-          this.updateCharacterStats(GameState.PartyManager.getCurrentPlayer());
-        }
+        this.askAutoLevelUp();
       });
       this._button_x = this.BTN_AUTO;
 

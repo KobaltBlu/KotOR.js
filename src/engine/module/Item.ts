@@ -2053,6 +2053,12 @@ export class Item extends GameObject {
     return this.possessor;
   }
 
+  /** Whether the creature's equipment comes from the party's items and goes back to them. */
+  private tradesWithParty(oCreature: Creature): boolean {
+    const manager = GameState.PartyManager;
+    return manager.party.indexOf(oCreature) >= 0 || (!!oCreature && manager.equippingCrew === oCreature);
+  }
+
   /**
    * Takes this item out of the holder's inventory to equip it. From a stack,
    * one item splits off and that copy is what gets equipped, so every equipped
@@ -2063,7 +2069,7 @@ export class Item extends GameObject {
     let equipped: Item = this;
     if((this.getStackSize?.() ?? 1) > 1){
       equipped = this.split(1);
-    }else if(GameState.PartyManager.party.indexOf(oCreature) >= 0){
+    }else if(this.tradesWithParty(oCreature)){
       GameState.InventoryManager.removeItem(this);
     }else{
       oCreature.removeItem(this, 1);
@@ -2104,7 +2110,7 @@ export class Item extends GameObject {
       this.setPossessor(undefined);
       return;
     }
-    if(GameState.PartyManager.party.indexOf(oCreature) >= 0){
+    if(this.tradesWithParty(oCreature)){
       GameState.InventoryManager.addItem(this);
     }else{
       oCreature.addItem(this);

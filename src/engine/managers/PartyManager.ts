@@ -161,6 +161,8 @@ export class PartyManager {
   static partyTableTemplate: GFFObject;
 
   static party: Creature[] = [];
+  /** A companion outside the party whose equipment is being changed from the party's items. */
+  static equippingCrew: Creature | undefined;
   static aiStyle = 0;
 
   /**

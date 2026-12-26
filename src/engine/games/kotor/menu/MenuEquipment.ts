@@ -39,6 +39,7 @@ import {
   isTwoHandedWeapon,
 } from "@engine/games/equipmentMenu";
 import { rgbArgs } from "@engine/gui/guiTextPalette";
+import { CrewSwitcher } from "@engine/games/crewSwitcher";
 
 type EquipListNode = Item | GUIItemEquipped | GUIItemNone;
 
@@ -110,6 +111,8 @@ export class MenuEquipment extends GameMenu {
   previouslyEquippedOffHandSlot: ModuleCreatureArmorSlot = null;
   /** True while a preview change is outstanding (revert on Back). */
   previewActive: boolean = false;
+  /** Whose equipment is on show. */
+  crew = new CrewSwitcher();
   /** Suppress recursive preview while rebuilding the list selection. */
   private _suppressPreview: boolean = false;
 
@@ -121,7 +124,7 @@ export class MenuEquipment extends GameMenu {
   }
 
   protected getActiveCreature(): Creature {
-    return GameState.PartyManager.party[0];
+    return this.crew.creature();
   }
 
   async menuControlInitializer(skipInit: boolean = false) {
@@ -178,16 +181,20 @@ export class MenuEquipment extends GameMenu {
 
       this.BTN_CHANGE1.addEventListener('click', (e) => {
         e.stopPropagation();
+        if(this.crew.isActive()) return;
         if(GameState.PartyManager.party.length > 0){
           GameState.PartyManager.SwitchLeaderAtIndex(1);
         }
       });
       this.BTN_CHANGE2.addEventListener('click', (e) => {
         e.stopPropagation();
+        if(this.crew.isActive()) return;
         if(GameState.PartyManager.party.length > 1){
           GameState.PartyManager.SwitchLeaderAtIndex(2);
         }
       });
+
+      this.crew.bind(this, () => this.showCrewMember());
 
       GameState.PartyManager.AddEventListener('change', () => {
         if(!this.isVisible()) return;
@@ -195,6 +202,22 @@ export class MenuEquipment extends GameMenu {
       });
       resolve();
     });
+  }
+
+  /** Show the chosen crew member; what they wear trades with the party's items. */
+  protected showCrewMember() {
+    GameState.PartyManager.equippingCrew = this.crew.crewMember();
+    this.updateCharacterStats();
+  }
+
+  /** The change-character key: true when it is handled here, for the crew. */
+  nextCrewMember(): boolean {
+    if(!this.crew.isActive()) return false;
+    if(this.equipmentSelectionActive) return true;
+    this.crew.next();
+    GameState.guiAudioEmitter?.playSoundFireAndForget?.('gui_scroll');
+    this.showCrewMember();
+    return true;
   }
 
   protected bindSlotButton(btn: GUIButton, slot: ModuleCreatureArmorSlot) {
@@ -415,10 +438,8 @@ export class MenuEquipment extends GameMenu {
       this.LBL_CANTEQUIP?.hide();
       this.BTN_EQUIP.disableSelection = false;
       this.BTN_EQUIP?.setTextColor(...rgbArgs(equipStandardColor()));
-      if(!this.equipmentSelectionActive){
-        for(const lbl of combatLabels){
-          lbl?.show();
-        }
+      for(const lbl of combatLabels){
+        lbl?.show();
       }
     }
   }
@@ -485,8 +506,8 @@ export class MenuEquipment extends GameMenu {
       this.LBL_PORT_BORD?.hide();
       this.LBL_SLOTNAME?.hide();
       this.LBL_TXTBAR?.hide();
-      this.showCombatStatLabels(false);
     }
+    this.updatePartyMemberButtons();
 
     this.selectedItem = undefined;
     if(!this.equipmentSelectionActive){
@@ -705,9 +726,16 @@ export class MenuEquipment extends GameMenu {
     this.updatePartyMemberButtons();
   }
 
+  /** The change buttons, which are away while an item is being chosen. */
   updatePartyMemberButtons(){
+    if(this.crew.isActive()){
+      this.crew.draw(this, !this.equipmentSelectionActive);
+      return;
+    }
+    this.crew.drawArrows(this, false);
     this.BTN_CHANGE1?.hide();
     this.BTN_CHANGE2?.hide();
+    if(this.equipmentSelectionActive) return;
     for (let i = 0; i < GameState.PartyManager.party.length; i++) {
       if (i == 0) { continue; }
       
@@ -727,6 +755,9 @@ export class MenuEquipment extends GameMenu {
 
   show() {
     super.show();
+    this.crew.reset();
+    this.crew.refresh();
+    GameState.PartyManager.equippingCrew = undefined;
     this.manager.MenuTop.LBLH_EQU.onHoverIn();
     this.equipmentSelectionActive = false;
     this.previewActive = false;
@@ -736,6 +767,11 @@ export class MenuEquipment extends GameMenu {
     this.updateList();
     this.updateCharacterStats();
     this.updatePartyMemberButtons();
+  }
+
+  hide() {
+    super.hide();
+    GameState.PartyManager.equippingCrew = undefined;
   }
 
   triggerControllerAPress() {
