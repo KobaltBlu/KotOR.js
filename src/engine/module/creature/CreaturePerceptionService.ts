@@ -60,6 +60,21 @@ export class CreaturePerceptionService {
     this.host.onDialog(str.speaker, patternNum, undefined, matchedSubstrings);
   }
 
+  /**
+   * Hearing is tracked apart from sight: a creature in plain view is heard too,
+   * and one that has left earshot stops being heard. Walls do not matter.
+   */
+  private updateHearing(creature: Creature, distance: number, detected: boolean){
+    const heard = distance < this.host.getPerceptionRangeSecondary() && detected;
+    if(!heard && !this.hasHeardObject(creature)) return;
+    this.host.notifyPerceptionHeardObject(creature, heard);
+  }
+
+  private hasHeardObject(object: GameObject): boolean {
+    const entry = this.host.perceptionList?.find((o) => o.object === object);
+    return !!(entry && (entry.data & PerceptionMask.HEARD));
+  }
+
   updatePerceptionList(delta = 0){
 
     if(this.host.isDead())
@@ -103,6 +118,7 @@ export class CreaturePerceptionService {
       let distance = this.host.position.distanceTo(creature.position);
       const stealthed = creature.isStealthedOrInvisible();
       const detected = !stealthed || this.host.doStealthDetection(creature);
+      this.updateHearing(creature, distance, detected);
       if(distance < this.host.getPerceptionRangePrimary() && this.host.hasLineOfSight(creature) && detected){
         if((this.runtime.getParty?.() ?? []).indexOf(this.host) == -1){
           if(this.host.isHostile(creature)){
@@ -110,10 +126,6 @@ export class CreaturePerceptionService {
           }
         }
         this.host.notifyPerceptionSeenObject(creature, true);
-      }else if(distance < this.host.getPerceptionRangeSecondary() && detected){
-        // Listen does not require LOS in; still require contested detect while stealthed
-        this.host.notifyPerceptionSeenObject(creature, false);
-        this.host.notifyPerceptionHeardObject(creature, true);
       }else{
         this.host.notifyPerceptionSeenObject(creature, false);
       }
@@ -136,6 +148,7 @@ export class CreaturePerceptionService {
       let distance = this.host.position.distanceTo(creature.position);
       const stealthed = creature.isStealthedOrInvisible();
       const detected = !stealthed || this.host.doStealthDetection(creature);
+      this.updateHearing(creature, distance, detected);
       if(distance < this.host.getPerceptionRangePrimary() && this.host.hasLineOfSight(creature) && detected){
         if((this.runtime.getParty?.() ?? []).indexOf(this.host) == -1){
           if(this.host.isHostile(creature)){
@@ -144,9 +157,6 @@ export class CreaturePerceptionService {
 
           this.host.notifyPerceptionSeenObject(creature, true);
         }
-      }else if(distance < this.host.getPerceptionRangeSecondary() && detected){
-        this.host.notifyPerceptionSeenObject(creature, false);
-        this.host.notifyPerceptionHeardObject(creature, true);
       }else{
         this.host.notifyPerceptionSeenObject(creature, false);
       }

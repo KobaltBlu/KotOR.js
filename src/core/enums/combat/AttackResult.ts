@@ -20,4 +20,6 @@ export enum AttackResult {
 
   PARRIED         = 8,
   DEFLECTED       = 9,
+  /** Turned aside by an energy shield. */
+  REFLECTED       = 10,
 }

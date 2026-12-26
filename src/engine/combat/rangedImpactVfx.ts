@@ -98,7 +98,8 @@ export function signalRangedImpactVfx(
     attack.attackResult === AttackResult.CRITICAL_HIT ||
     attack.attackResult === AttackResult.AUTOMATIC_HIT ||
     attack.attackResult === AttackResult.DEFLECTED ||
-    attack.attackResult === AttackResult.PARRIED;
+    attack.attackResult === AttackResult.PARRIED ||
+    attack.attackResult === AttackResult.REFLECTED;
 
   if(hit && attack.reactObject){
     applyHitImpactVfx(attack.reactObject, attack.attackWeapon as any);

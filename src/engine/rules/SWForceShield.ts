@@ -8,6 +8,12 @@ export class SWForceShield {
   resistance: number = 0;
   amount: number = 0;
   vulnerflags: number = 0;
+  /** How far from the body bolts stop, by appearance row (appearance_0N / radius_0N). */
+  appearanceRadii: Map<number, number> = new Map();
+
+  getRadius(appearance: number): number {
+    return this.appearanceRadii.get(appearance) ?? 0;
+  }
 
   static From2DA(row: any = {}): SWForceShield {
     const shield = new SWForceShield();
@@ -17,6 +23,11 @@ export class SWForceShield {
     shield.resistance = TwoDAObject.normalizeValue(row.resistance, 'number', 0) as number;
     shield.amount = TwoDAObject.normalizeValue(row.amount, 'number', 0) as number;
     shield.vulnerflags = TwoDAObject.normalizeValue(row.vulnerflags, 'number', 0) as number;
+    for(let i = 1; i <= 4; i++){
+      const appearance = TwoDAObject.normalizeValue(row[`appearance_0${i}`], 'number', -1) as number;
+      if(appearance < 0) continue;
+      shield.appearanceRadii.set(appearance, TwoDAObject.normalizeValue(row[`radius_0${i}`], 'number', 0) as number);
+    }
     return shield;
   }
 }

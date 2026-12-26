@@ -11,25 +11,31 @@ import { PerceptionMask } from "@engine/enums/engine/PerceptionMask";
  */
 
 export type SpeakStringNotifyPlan = {
+  /** Metres. */
   range: number;
+  /** Listeners farther than {@link SILENT_TALK_EARSHOT} must also see the speaker. */
+  needsSight: boolean;
   notifyCreatures: boolean;
   notifyParty: boolean;
 };
 
+/** Within this many metres a silent talk is heard without seeing the speaker. */
+export const SILENT_TALK_EARSHOT = 10;
+
 export function getSpeakStringNotifyPlan(volume: TalkVolume): SpeakStringNotifyPlan {
   switch(volume){
     case TalkVolume.TALK:
-      return { range: 5, notifyCreatures: true, notifyParty: true };
+      return { range: 1000, needsSight: false, notifyCreatures: true, notifyParty: true };
     case TalkVolume.WHISPER:
-      return { range: 2, notifyCreatures: true, notifyParty: true };
+      return { range: 3, needsSight: false, notifyCreatures: true, notifyParty: true };
     case TalkVolume.SHOUT:
-      return { range: 40, notifyCreatures: true, notifyParty: true };
+      return { range: 250, needsSight: false, notifyCreatures: true, notifyParty: true };
     case TalkVolume.SILENT_TALK:
-      return { range: 20, notifyCreatures: true, notifyParty: true };
+      return { range: 35, needsSight: true, notifyCreatures: true, notifyParty: true };
     case TalkVolume.SILENT_SHOUT:
-      return { range: 1000, notifyCreatures: true, notifyParty: true };
+      return { range: 1000, needsSight: false, notifyCreatures: true, notifyParty: true };
     default:
-      return { range: 5, notifyCreatures: false, notifyParty: false };
+      return { range: 5, needsSight: false, notifyCreatures: false, notifyParty: false };
   }
 }
 
@@ -40,7 +46,8 @@ export function getSpeakStringNotifyPlan(volume: TalkVolume): SpeakStringNotifyP
  */
 export function listenerHearsSpeaker(
   listener: { perceptionList?: Array<{ object?: unknown; data?: number }> },
-  speaker: unknown
+  speaker: unknown,
+  needsSight: boolean = false
 ): boolean {
   if(!listener || !speaker || listener === speaker) return true;
   const list = listener.perceptionList;
@@ -48,7 +55,7 @@ export function listenerHearsSpeaker(
   for(let i = 0; i < list.length; i++){
     const entry = list[i];
     if(entry?.object === speaker && (entry.data & PerceptionMask.HEARD)){
-      return true;
+      return !needsSight || !!(entry.data & PerceptionMask.SEEN);
     }
   }
   return false;

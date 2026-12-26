@@ -39,13 +39,31 @@ import { PerceptionMask } from '@engine/enums/engine/PerceptionMask';
 describe('getSpeakStringNotifyPlan', () => {
   it('notifies party on SILENT_TALK and TALK (not only SHOUT)', () => {
     expect(getSpeakStringNotifyPlan(TalkVolume.SILENT_TALK)).toEqual({
-      range: 20,
+      range: 35,
+      needsSight: true,
       notifyCreatures: true,
       notifyParty: true,
     });
     expect(getSpeakStringNotifyPlan(TalkVolume.TALK).notifyParty).toBe(true);
     expect(getSpeakStringNotifyPlan(TalkVolume.WHISPER).notifyParty).toBe(true);
     expect(getSpeakStringNotifyPlan(TalkVolume.SHOUT).notifyParty).toBe(true);
+  });
+});
+
+describe('how far each volume carries', () => {
+  it.each([
+    [TalkVolume.TALK, 1000],
+    [TalkVolume.WHISPER, 3],
+    [TalkVolume.SHOUT, 250],
+    [TalkVolume.SILENT_TALK, 35],
+    [TalkVolume.SILENT_SHOUT, 1000],
+  ])('volume %s reaches %s m', (volume, range) => {
+    expect(getSpeakStringNotifyPlan(volume).range).toBe(range);
+  });
+
+  it('asks for sight only on a silent talk', () => {
+    expect(getSpeakStringNotifyPlan(TalkVolume.TALK).needsSight).toBe(false);
+    expect(getSpeakStringNotifyPlan(TalkVolume.SHOUT).needsSight).toBe(false);
   });
 });
 
@@ -66,6 +84,14 @@ describe('listenerHearsSpeaker', () => {
     expect(listenerHearsSpeaker(listener, speaker)).toBe(false);
     listener.perceptionList[0].data |= PerceptionMask.HEARD;
     expect(listenerHearsSpeaker(listener, speaker)).toBe(true);
+  });
+
+  it('can also ask that the listener sees the speaker', () => {
+    const speaker = {};
+    const listener = { perceptionList: [{ object: speaker, data: PerceptionMask.HEARD }] };
+    expect(listenerHearsSpeaker(listener, speaker, true)).toBe(false);
+    listener.perceptionList[0].data |= PerceptionMask.SEEN;
+    expect(listenerHearsSpeaker(listener, speaker, true)).toBe(true);
   });
 });
 

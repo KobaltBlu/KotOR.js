@@ -233,6 +233,16 @@ export class CombatAttackData {
   projectileSpawned: boolean = false;
 
   /**
+   * Which of the ammunition's looks and sounds the bolt uses: 1 for the Power Blast feats, else 0.
+   */
+  projectileVariant: number = 0;
+
+  /**
+   * Flight time in ms of a parried or shield-reflected bolt from the defender to where it ends.
+   */
+  deflectedTravelMs: number = 0;
+
+  /**
    * Constructor for the CombatAttackData class
    */
   constructor(){
@@ -603,6 +613,8 @@ export class CombatAttackData {
     this.damageApplyDelay = -1;
     this.damageApplied = false;
     this.projectileSpawned = false;
+    this.projectileVariant = 0;
+    this.deflectedTravelMs = 0;
     this.pendingOnHitEffects.length = 0;
     for(let i = 0; i < this.damageList.length; i++){
       this.damageList[i].reset();
