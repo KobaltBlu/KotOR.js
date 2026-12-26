@@ -36,7 +36,7 @@ beforeEach(() => {
   (GameState as any).PartyManager = { Gold: 25, AddGold: (n: number) => { (GameState as any).PartyManager.Gold += n; } };
   orders = new GuestOrders({ of: () => 0 } as any, {
     creatureOf: (id) => ({ id: 100 + id }) as any,
-    resend: () => {}, talk: () => {}, pazaak: () => {}, askToSave: () => {}, give: () => {}, known: () => new Map(),
+    resend: () => {}, talk: () => {}, pazaak: () => {}, pickCompanion: () => {}, play: () => {}, askToSave: () => {}, give: () => {}, known: () => new Map(),
     bagOf: (id) => bags[id],
     share: (guest, _kind, data) => {
       const { open, stock, ...rest } = decodeShared(SharedEvent.Screen, data);

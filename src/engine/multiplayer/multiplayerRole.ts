@@ -13,6 +13,7 @@ import { GameState } from "@engine/runtime/GameState";
 import { makeOrder, OrderKind } from "@engine/multiplayer/orders/Order";
 import type { Order } from "@engine/multiplayer/orders/Order";
 import type { PazaakHooks } from "@engine/multiplayer/pazaak/PazaakHooks";
+import { guestLeaderOf } from "@engine/multiplayer/hero/followers";
 import { heroWhoSpokeTo } from "@engine/multiplayer/hero/heroTalk";
 import { privateSpeaker } from "@engine/multiplayer/private-talks/privateTalk";
 import type { ConversationLook, TalkMove } from "@engine/multiplayer/shared/ConversationSeat";
@@ -144,6 +145,11 @@ export function setRemoteCreatures(ids: Iterable<number>): void {
 /** A person on another machine plays this creature, so the AI leaves it alone. */
 export function isRemotelyPlayed(creature: { id: number } | undefined): boolean {
   return !!creature && remoteCreatures.has(creature.id);
+}
+
+/** One of a guest's characters: the one they play, or their other one, who follows it. */
+export function isGuestsOwn(creature: { id: number } | undefined): boolean {
+  return isRemotelyPlayed(creature) || !!guestLeaderOf(creature);
 }
 
 export function driveRemoteCreature(creature: Creature, delta: number): boolean {
@@ -278,7 +284,8 @@ export function remoteUserOf(caller: unknown): Creature | undefined {
   if(!privateSpeaker() && isRemotelyPlayed(caller as Creature | undefined)) return caller as Creature;
   const user = privateSpeaker() ?? (caller as { lastUsedBy?: Creature } | undefined)?.lastUsedBy
     ?? heroWhoSpokeTo(caller) ?? GameState.CutsceneManager.listener;
-  return isRemotelyPlayed(user) ? user as Creature : undefined;
+  // A hero stays the one the script is about while their guest plays a companion.
+  return isGuestsOwn(user) ? user as Creature : undefined;
 }
 
 /** The host's own camera may be elsewhere; the rooms around a guest are live too. */

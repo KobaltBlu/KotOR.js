@@ -11,7 +11,7 @@ import type { Bag } from "@engine/multiplayer/bags/guestBags";
 import { findOpenWalkLocation } from "@engine/pathfinding/openWalkLocation";
 import { FIRST_HERO_NUMBER } from "@engine/multiplayer/hero/storyParty";
 import {
-  LIGHTSABER_FIELD, INFO_FILE, MULTIPLAYER_FILE, NEW_FIELD, newMultiplayerFile, readMultiplayerFile, replaceList, setText,
+  COMPANION_FIELD, LIGHTSABER_FIELD, INFO_FILE, MULTIPLAYER_FILE, NEW_FIELD, newMultiplayerFile, numberOf, readMultiplayerFile, replaceList, setField, setText,
   structsIn, textOf, ROBE_FIELD,
 } from "@engine/multiplayer/guest-saves/multiplayerFile";
 import { describeGlobals, GLOBALS_FIELD, readGlobals } from "@engine/multiplayer/guest-saves/ownGlobals";
@@ -32,6 +32,8 @@ export interface GuestHero {
   /** The area the template's position belongs to; empty when it has to be placed anew. */
   module: string;
   live?: Creature;
+  /** The companion this player has besides their hero, whichever of the two they play. */
+  companion?: number;
   /** What this player carries, apart from story items and credits, which everyone shares. */
   readonly bag: Bag;
   /** What private talks have set for this player alone. */
@@ -104,6 +106,7 @@ export async function saveGuestHeroes(dir: string): Promise<void> {
     for(const [label, isGiven] of [[ROBE_FIELD, hero.hasRobe], [LIGHTSABER_FIELD, hero.hasLightsaber], [NEW_FIELD, hero.isNew]] as const){
       if(isGiven) entry.addField(new GFFField(GFFDataType.BYTE, label)).setValue(1);
     }
+    if(hero.companion !== undefined) setField(entry, GFFDataType.INT, COMPANION_FIELD, hero.companion);
     list.addChildStruct(entry);
   }
   await GameFileSystem.writeFile(path.join(dir, MULTIPLAYER_FILE), file.getExportBuffer());
@@ -128,6 +131,7 @@ export async function loadGuestHeroes(dir: string): Promise<void> {
       owner: textOf(entry, 'Owner'), number: FIRST_HERO_NUMBER + heroes.length, module: textOf(entry, 'Module'),
       template: GFFObject.FromStruct(entry.getFieldByLabel('Character').getChildStructs()[0]),
       bag: structsIn(entry, 'ItemList').map(itemFrom),
+      companion: entry.hasField(COMPANION_FIELD) ? numberOf(entry, COMPANION_FIELD) : undefined,
       hasRobe: entry.hasField(ROBE_FIELD), hasLightsaber: entry.hasField(LIGHTSABER_FIELD),
       isNew: entry.hasField(NEW_FIELD), globals: readGlobals(entry),
     });

@@ -78,8 +78,6 @@ const partyKey = (creature: Creature) => creature.npcId ?? PLAYER_CHARACTER;
 interface Seat {
   /** The party member this guest plays, kept across areas; undefined while watching. */
   member?: number;
-  /** The companion this guest has besides their hero, whichever of the two they play. */
-  companion?: number;
   /** The character made for this guest. */
   hero?: GuestHero;
   /** The last character they made, for any game that has none of theirs. */
@@ -140,7 +138,7 @@ export class HostGame {
   #pazaak = new HostPazaak({
     self: HOST_PLAYER_ID,
     playerOf: (creature) => creature && creature === GameState.PartyManager.Player ? HOST_PLAYER_ID : this.#playerOf(creature)?.id,
-    creatureOf: (playerId) => this.creatureOf(playerId),
+    creatureOf: (playerId) => this.#seats.get(playerId)?.hero?.live ?? this.creatureOf(playerId),
     tell: (playerId, kind, data) => {
       const guest = this.session.playing().find((g) => g.id === playerId);
       if(guest) this.session.sendEvent(guest, kind, data);
@@ -336,7 +334,9 @@ export class HostGame {
     const party = GameState.PartyManager.party.filter((c) => !!c);
     const taken = new Set<number>(party.length ? [partyKey(party[0])] : []);
     for(const seat of this.#seats.values()){
-      if(seat.companion !== undefined && (taken.has(seat.companion) || !party.some((c) => partyKey(c) === seat.companion))) seat.companion = undefined;
+      const companion = seat.hero?.companion;
+      // While an area loads nobody is there yet.
+      if(seat.hero && companion !== undefined && party.length && (taken.has(companion) || !party.some((c) => partyKey(c) === companion))) seat.hero.companion = undefined;
       if(seat.member === undefined) continue;
       // The host leads with this one now, or it left the party.
       if(taken.has(seat.member) || !party.some((c) => partyKey(c) === seat.member)) seat.member = undefined;
@@ -429,38 +429,25 @@ export class HostGame {
     for(const member of party) if(isGuestHero(member)) bringToLeader(member);
   }
 
-  /** Lets the host choose who plays whom. A companion stays with the guest when they go back to their hero. */
-  assign(playerId: number, creature: Creature | undefined): void {
-    const seat = this.#seats.get(playerId);
-    if(!seat || creature === GameState.PartyManager.party[0]) return;
-    const member = creature && partyKey(creature);
-    for(const other of this.#seats.values()) if(other !== seat && other.member === member) other.member = seat.member;
-    seat.member = member;
-    if(creature && !isGuestHero(creature)){
-      for(const other of this.#seats.values()) if(other.companion === member) other.companion = undefined;
-      seat.companion = member;
-    }
-    this.#refreshRemote();
-  }
-
   /** Puts a guest's choice in the party in place of the companion they had. */
   #pickCompanion(playerId: number, npcId: number): void {
     const seat = this.#seats.get(playerId);
-    if(!seat?.hero?.live) throw new OrderRefused('You are only watching');
+    const hero = seat?.hero;
+    if(!hero?.live) throw new OrderRefused('You are only watching');
     if(this.#picking) throw new OrderRefused('Someone else is joining the party');
     const isAsked = !!this.#leaving?.choosing.has(playerId);
-    if(npcId === (seat.companion ?? NO_COMPANION)) return this.#chose(playerId);
-    checkPick(npcId, seat.companion, isAsked);
+    if(npcId === (hero.companion ?? NO_COMPANION)) return this.#chose(playerId);
+    checkPick(npcId, hero.companion, isAsked);
     const { PartyManager } = GameState;
     this.#picking = true;
     void (async () => {
       // So that they come back as they are now.
       await PartyManager.SaveSpawnedMembers();
-      if(seat.companion !== undefined) PartyManager.RemoveNPCById(seat.companion);
-      seat.companion = undefined;
+      if(hero.companion !== undefined) PartyManager.RemoveNPCById(hero.companion);
+      hero.companion = undefined;
       if(npcId !== NO_COMPANION){
         await PartyManager.AddNPCById(npcId);
-        if(PartyManager.IsNPCInParty(npcId)) seat.companion = npcId;
+        if(PartyManager.IsNPCInParty(npcId)) hero.companion = npcId;
       }
       this.#seatGuests();
     })().catch((e: unknown) => console.error('Could not change a guest\'s companion', e)).finally(() => {
@@ -471,7 +458,7 @@ export class HostGame {
 
   /** The story asked for a party and goes on from here: guests get to fill a place the host left. */
   #holdsExit(goOn: () => void): boolean {
-    const guests = this.session.playing().filter((g) => this.#seats.get(g.id)?.hero?.live && this.#seats.get(g.id)?.companion === undefined);
+    const guests = this.session.playing().filter((g) => this.#seats.get(g.id)?.hero?.live && this.#seats.get(g.id)?.hero?.companion === undefined);
     if(!guests.length || !hasOpenPlace(true)) return false;
     this.#leaving = { module: GameState.module, choosing: new Set(guests.map((g) => g.id)), goOn };
     const data = encodeShared(SharedEvent.OpenPlace, { isLeaving: true, taken: partyCompanions() });
@@ -498,11 +485,12 @@ export class HostGame {
   #play(playerId: number, id: number): void {
     const seat = this.#seats.get(playerId);
     if(GameState.CutsceneManager.active) throw new OrderRefused('Wait until the conversation is over');
-    const creature = GameState.PartyManager.party.find((c) => c?.id === id && (c === seat?.hero?.live || partyKey(c) === seat?.companion));
+    const creature = GameState.PartyManager.party.find((c) => c?.id === id && (c === seat?.hero?.live || partyKey(c) === seat?.hero?.companion));
     if(!seat || !creature) throw new OrderRefused('That is not your character');
     if(creature.isDead()) throw new OrderRefused('They are down');
     seat.walk.clear();
-    this.assign(playerId, creature);
+    seat.member = partyKey(creature);
+    this.#refreshRemote();
   }
 
   /** Lets guests without a companion know that there is room for one. */
@@ -514,7 +502,7 @@ export class HostGame {
     this.#tellsPlace = false;
     if(!hasOpenPlace()) return;
     for(const guest of guests){
-      if(this.#seats.get(guest.id)?.companion === undefined) this.session.sendEvent(guest, SharedEvent.OpenPlace, encodeShared(SharedEvent.OpenPlace, { isLeaving: false, taken: [] }));
+      if(this.#seats.get(guest.id)?.hero?.companion === undefined) this.session.sendEvent(guest, SharedEvent.OpenPlace, encodeShared(SharedEvent.OpenPlace, { isLeaving: false, taken: [] }));
     }
   }
 
@@ -524,7 +512,7 @@ export class HostGame {
   }
 
   #playerOf(creature: { id: number } | undefined): Guest | undefined {
-    return creature && this.session.guests.find((g) => this.creatureOf(g.id)?.id === creature.id);
+    return creature && this.session.guests.find((g) => this.creatureOf(g.id)?.id === creature.id || g.characters.includes(creature.id));
   }
 
   #refreshRemote(): void {
@@ -533,7 +521,7 @@ export class HostGame {
     for(const guest of this.session.guests){
       const creature = this.creatureOf(guest.id);
       const seat = this.#seats.get(guest.id);
-      const companion = GameState.PartyManager.party.find((c) => c && partyKey(c) === seat?.companion);
+      const companion = GameState.PartyManager.party.find((c) => c && partyKey(c) === seat?.hero?.companion);
       const own = [seat?.hero?.live, companion].filter((c): c is Creature => !!c);
       this.session.assign(guest.id, creature?.id ?? 0, own.map((c) => c.id));
       // The AI plays for a guest who is away or still loading.
@@ -547,7 +535,7 @@ export class HostGame {
     this.#handOutBags();
   }
 
-  /** A guest's hero always uses their bag, and a companion does while a guest plays them. What private talks set belongs to the hero alone. */
+  /** A guest's hero always uses their bag, and their companion does while the guest is here. What private talks set belongs to the hero alone. */
   #handOutBags(): void {
     const owners = new Map<number, Bag>();
     const globals = new Map<number, OwnGlobals>();
@@ -556,7 +544,10 @@ export class HostGame {
       if(hero.live) owners.set(hero.live.id, hero.bag);
       if(hero.live) globals.set(hero.live.id, hero.globals);
       const played = this.creatureOf(playerId);
-      if(played && this.walks.has(played.id)) owners.set(played.id, hero.bag);
+      if(!played || !this.walks.has(played.id)) continue;
+      owners.set(played.id, hero.bag);
+      const own = GameState.PartyManager.party.find((c) => c && partyKey(c) === hero.companion);
+      if(own) owners.set(own.id, hero.bag);
     }
     setBagOwners(owners);
     setGlobalOwners(globals);

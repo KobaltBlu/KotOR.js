@@ -5,7 +5,7 @@ import { GFFObject } from "@core/resource/GFFObject";
 import { GFFStruct } from "@core/resource/GFFStruct";
 import { ResourceTypes } from "@core/resource/ResourceTypes";
 import {
-  INFO_FILE, LIGHTSABER_FIELD, MULTIPLAYER_FILE, newMultiplayerFile, numberOf, readMultiplayerFile, replaceList, ROBE_FIELD,
+  COMPANION_FIELD, INFO_FILE, LIGHTSABER_FIELD, MULTIPLAYER_FILE, newMultiplayerFile, numberOf, readMultiplayerFile, replaceList, ROBE_FIELD,
   setField, setText, structsIn, textOf,
 } from "@engine/multiplayer/guest-saves/multiplayerFile";
 
@@ -175,6 +175,10 @@ export async function makeGuestSave(host: SaveFiles, request: GuestSaveRequest):
   hostEntry.addField(new GFFField(GFFDataType.STRUCT, 'Character')).addChildStruct(asGuest(hostHero, hero));
   replaceList(hostEntry, 'ItemList', hostItems.filter((item) => !isStandIn && !isStoryItem(item)).map(copyOf));
   if(hasJediGear(hostHero, hostItems)) for(const label of [ROBE_FIELD, LIGHTSABER_FIELD]) setField(hostEntry, GFFDataType.BYTE, label, 1);
+  // Whoever was neither this guest's nor another's came with the host.
+  const claimed = heroes.map((entry) => numberOf(entry, COMPANION_FIELD, -1));
+  const hosts = structsIn(party.RootNode, 'PT_MEMBERS').map((member) => numberOf(member, 'PT_MEMBER_ID', -1)).find((id) => id >= 0 && !claimed.includes(id));
+  if(hosts !== undefined && !isStandIn) setField(hostEntry, GFFDataType.INT, COMPANION_FIELD, hosts);
   replaceList(hostEntry, GLOBALS_FIELD, describeGlobals(swapped?.before ?? new Map()));
   replaceList(next.RootNode, 'Heroes', [hostEntry, ...others]);
   files.set(MULTIPLAYER_FILE, next.getExportBuffer());

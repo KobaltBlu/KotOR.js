@@ -1,7 +1,7 @@
-import { isRemotelyPlayed, openRemoteScreen, RemoteScreen, remoteUserOf, tellCredits } from "@engine/multiplayer/multiplayerRole";
+import { isGuestsOwn, openRemoteScreen, RemoteScreen, remoteUserOf, tellCredits } from "@engine/multiplayer/multiplayerRole";
 import { withBagOf } from "@engine/multiplayer/bags/guestBags";
 import { privateSpeaker } from "@engine/multiplayer/private-talks/privateTalk";
-import { isGuestHero, isHeroArriving, partySeenBy, storyParty, walkerSeenBy } from "@engine/multiplayer/hero/storyParty";
+import { heroOf, isGuestHero, isHeroArriving, partySeenBy, storyParty, walkerSeenBy } from "@engine/multiplayer/hero/storyParty";
 import { Box3, MathUtils, Vector2, Vector3 } from "@math";
 import { GpuOdysseyModel } from "@engine/render/gpu/GpuOdysseyModel";
 import EngineLocation from "@engine/runtime/EngineLocation";
@@ -3921,7 +3921,9 @@ NWScriptDefK1.Actions = {
     type: NWScriptDataType.OBJECT,
     args: [],
     action: function(this: NWScriptInstance, args: []){
-      return this.listenPatternSpeaker;
+      const speaker = this.listenPatternSpeaker;
+      // A guest who plays a companion speaks as their hero. Any other pattern is a shout, which is the companion's own.
+      return this.listenPatternNumber === -1 ? heroOf(speaker) ?? speaker : speaker;
     }
   },
   255:{
@@ -4093,7 +4095,7 @@ NWScriptDefK1.Actions = {
     action: function(this: NWScriptInstance, args: []){
       // ShowLevelUpGUI â†’ ShowLevelUpGUI
       const speaker = privateSpeaker();
-      if(speaker && isRemotelyPlayed(speaker)){
+      if(speaker && isGuestsOwn(speaker)){
         if(!speaker.canLevelUp()) return NW_FALSE;
         openRemoteScreen(speaker, { screen: RemoteScreen.LevelUp });
         return NW_TRUE;
@@ -5696,7 +5698,7 @@ NWScriptDefK1.Actions = {
       }
       const store = args[0] as Store;
       const menu = GameState.MenuManager.MenuStore;
-      const remote = isRemotelyPlayed(args[1]);
+      const remote = isGuestsOwn(args[1]);
       if(remote){
         openRemoteScreen(args[1], { screen: RemoteScreen.Store, target: store.id, markUp: args[2], markDown: args[3] });
       }else{

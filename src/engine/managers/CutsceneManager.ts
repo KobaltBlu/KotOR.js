@@ -1,5 +1,5 @@
 import { isMultiplayerGuest, isTalkShared, shareBark } from "@engine/multiplayer/multiplayerRole";
-import { leaveHeroPlace, listenForHero, privateOwnerOf, takeHeroPlace } from "@engine/multiplayer/hero/heroTalk";
+import { leaveHeroPlace, listenAsOwner, listenForHero, privateOwnerOf, takeHeroPlace } from "@engine/multiplayer/hero/heroTalk";
 import { storyParty } from "@engine/multiplayer/hero/storyParty";
 import { TalkMove } from "@engine/multiplayer/shared/ConversationSeat";
 import type { OdysseyFace3 } from "@engine/render/odyssey/OdysseyFace3";
@@ -696,7 +696,7 @@ export class CutsceneManager {
   ) {
     const isPrivate = !!privateConversation || this.startsPrivately;
     const privateOwner = isPrivate ? privateOwnerOf(listener, owner) : undefined;
-    if(!privateOwner) listener = listenForHero(listener);
+    listener = privateOwner ? listenAsOwner(listener, privateOwner) : listenForHero(listener);
     // Party-leader dialog: StartGlobalFade(0, 0, 0.75) then wait while
     // IsGlobalFading before position-swap + ChangeCharacter + StartDialog.
     if(!privateOwner && this.needsPartyDialogLeaderSwitch(owner, listener)){

@@ -1,7 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it } from '@jest/globals';
-import { leaveHeroPlace, listenForHero, privateOwnerOf, takeHeroPlace } from '@engine/multiplayer/hero/heroTalk';
+import { setFollowers } from '@engine/multiplayer/hero/followers';
+import { leaveHeroPlace, listenAsOwner, listenForHero, privateOwnerOf, takeHeroPlace } from '@engine/multiplayer/hero/heroTalk';
 import { FIRST_HERO_NUMBER } from '@engine/multiplayer/hero/storyParty';
 import { remoteUserOf, setMultiplayerRole, setRemoteCreatures } from '@engine/multiplayer/multiplayerRole';
+import { NWScriptDefK1 } from '@engine/nwscript/NWScriptDefK1';
 import { GameState } from '@engine/runtime/GameState';
 
 const standAt = (npcId: number, x: number): any => ({
@@ -46,6 +48,53 @@ describe('a conversation a guest\'s hero starts', () => {
     expect(privateOwnerOf(master, player)).toBe(player);
     expect(privateOwnerOf(master)).toBeUndefined();
     setMultiplayerRole('single');
+  });
+
+  describe('while the guest plays a companion', () => {
+    let juhani: any;
+    beforeEach(() => {
+      juhani = { ...standAt(5, 40), id: 7 };
+      hero.id = 8;
+      (GameState as any).PartyManager.party = [player, hero, juhani];
+      setFollowers(new Map([[hero.id, juhani]]));
+    });
+    afterEach(() => setFollowers(new Map()));
+
+    it('is with the player, in the companion\'s place', () => {
+      expect(listenForHero(juhani)).toBe(player);
+      takeHeroPlace();
+      expect([player.position.x, hero.position.x, juhani.position.x]).toEqual([40, 20, 0]);
+      leaveHeroPlace();
+      expect([player.position.x, hero.position.x, juhani.position.x]).toEqual([0, 20, 40]);
+    });
+
+    it('is the hero\'s own when it is private', () => {
+      const master = standAt(2, 5);
+      setMultiplayerRole('host');
+      expect(privateOwnerOf(juhani, master)).toBe(hero);
+      setMultiplayerRole('single');
+      expect(listenAsOwner(juhani, hero)).toBe(hero);
+      takeHeroPlace();
+      expect([hero.position.x, juhani.position.x, player.position.x]).toEqual([40, 20, 0]);
+      leaveHeroPlace();
+      expect([hero.position.x, juhani.position.x]).toEqual([20, 40]);
+      // A script may name the hero, who is not where the guest is.
+      expect(listenAsOwner(hero, hero)).toBe(hero);
+      takeHeroPlace();
+      expect([hero.position.x, juhani.position.x]).toEqual([40, 20]);
+    });
+  });
+
+  it('is known to scripts as the hero\'s, but a companion\'s shout is their own', () => {
+    const juhani: any = { id: 7 };
+    hero.id = 8;
+    (GameState as any).PartyManager.party = [player, hero, juhani];
+    const lastSpeaker = (listenPatternNumber: number) =>
+      (NWScriptDefK1.Actions as any)[254].action.call({ listenPatternSpeaker: juhani, listenPatternNumber }, []);
+    expect(lastSpeaker(-1)).toBe(juhani);
+    setFollowers(new Map([[hero.id, juhani]]));
+    expect([lastSpeaker(-1), lastSpeaker(3)]).toEqual([hero, juhani]);
+    setFollowers(new Map());
   });
 
   it('moves nobody when someone else is spoken to', () => {

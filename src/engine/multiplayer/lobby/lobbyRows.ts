@@ -69,7 +69,7 @@ function askService(screen: LobbyScreen): void {
 
 function guestPage(screen: LobbyScreen, player: PlayerEntry): LobbyRow[] {
   return [
-    row(`Plays: ${characterOf(player) || 'nobody'}`, GameState.module ? 'Pick to give them the next party member.' : 'You can choose once your game is running.', () => Lobby.changeCharacter(player.id)),
+    row(`Plays: ${characterOf(player) || 'nobody'}`, 'To let them have a companion too, leave a place open on the party screen.'),
     row(`Remove ${player.name}`, 'Sends them out of the game. They have to ask again to come back.', () => {
       GameState.MenuManager.InGameConfirm.showConfirmString(plain(`Remove ${player.name} from the game?`), () => { Lobby.remove(player.id); screen.openPlayer(undefined); });
     }),

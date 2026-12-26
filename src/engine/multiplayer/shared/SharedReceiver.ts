@@ -7,6 +7,7 @@ import type { Creature } from "@engine/module/creature/Creature";
 import type { GameObject } from "@engine/module/game-object/GameObject";
 import type { Item } from "@engine/module/Item";
 import type { Store } from "@engine/module/Store";
+import { ownHero } from "@engine/multiplayer/hero/storyParty";
 import { RemoteScreen, showGift } from "@engine/multiplayer/multiplayerRole";
 import { makeOrder, OrderKind } from "@engine/multiplayer/orders/Order";
 import type { Order } from "@engine/multiplayer/orders/Order";
@@ -89,11 +90,11 @@ export class SharedReceiver {
         const { creature, experience } = decodeShared(SharedEvent.Experience, data);
         const member = object(creature) as Creature | undefined;
         if(member) member.experience = experience;
-        this.#openLevelUp();
+        this.openLevelUp();
         return;
       }
       case SharedEvent.Dialog: this.dialog.apply(decodeShared(SharedEvent.Dialog, data)); return;
-      case SharedEvent.Growth: this.#grow(decodeShared(SharedEvent.Growth, data)); this.#openLevelUp(); return;
+      case SharedEvent.Growth: this.#grow(decodeShared(SharedEvent.Growth, data)); this.openLevelUp(); return;
       case SharedEvent.Screen: this.#screen(decodeShared(SharedEvent.Screen, data)); return;
       case SharedEvent.Reputation:
         for(const { id, towards } of decodeShared(SharedEvent.Reputation, data).sides){
@@ -298,10 +299,15 @@ export class SharedReceiver {
     if(grown.id !== id) GameState.GameObjectManager.RemoveObjectById(grown.id);
   }
 
+  /** The story gave their hero a level to take, which has to wait until they play them again. */
+  get owesLevel(): boolean {
+    return this.#owesLevel;
+  }
+
   /** What a level needs may arrive after the word that one is due. */
-  #openLevelUp(): void {
-    const hero = GameState.PartyManager.party[0];
-    if(!this.#owesLevel || !hero?.canLevelUp()) return;
+  openLevelUp(): void {
+    const hero = ownHero() ?? GameState.PartyManager.party[0];
+    if(!this.#owesLevel || hero !== GameState.PartyManager.party[0] || !hero?.canLevelUp()) return;
     this.#owesLevel = false;
     GameState.LevelUpManager.showLevelUpGUI(hero);
   }
@@ -327,7 +333,7 @@ export class SharedReceiver {
     }
     if(body.screen === RemoteScreen.LevelUp){
       this.#owesLevel = true;
-      this.#openLevelUp();
+      this.openLevelUp();
       return;
     }
     for(const item of body.stock) this.#item(item);

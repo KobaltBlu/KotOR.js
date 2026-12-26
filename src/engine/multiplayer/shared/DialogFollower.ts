@@ -4,7 +4,7 @@ import { DLGObject } from "@engine/dialog/DLGObject";
 import type { DLGNode } from "@engine/dialog/DLGNode";
 import { EngineMode } from "@engine/enums/engine/EngineMode";
 import type { Creature } from "@engine/module/creature/Creature";
-import { inTalk } from "@engine/multiplayer/hero/storyParty";
+import { inTalk, ownHero } from "@engine/multiplayer/hero/storyParty";
 import type { ConversationSeat, DialogBody } from "@engine/multiplayer/shared/ConversationSeat";
 import { EngineModeController } from "@engine/runtime/EngineModeController";
 import { GameState } from "@engine/runtime/GameState";
@@ -58,7 +58,7 @@ export class DialogFollower {
     const listener = GetClientObjectById.call(GameState.GameObjectManager, body.listener);
     const speaker = body.speaker ? GetClientObjectById.call(GameState.GameObjectManager, body.speaker) as Creature | undefined : undefined;
     if(speaker) cutscene.beginFollowing(dialog, owner, listener ?? speaker, speaker);
-    else cutscene.beginFollowing(dialog, inTalk(owner), inTalk(listener) ?? GameState.PartyManager.party[0]);
+    else cutscene.beginFollowing(dialog, inTalk(owner), inTalk(listener) ?? ownHero() ?? GameState.PartyManager.party[0]);
     EngineModeController.SetEngineMode(EngineMode.DIALOG);
     cutscene.cutsceneMode = dialog.isAnimatedCutscene ? CutsceneMode.ANIMATED : CutsceneMode.DIALOG;
     void Promise.all([dialog.loadStuntCamera(), dialog.loadStuntActors(), dialog.loadBackgroundMusic()]).then(() => {

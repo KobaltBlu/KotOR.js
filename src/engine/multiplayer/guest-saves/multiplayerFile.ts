@@ -11,6 +11,8 @@ const FILE_VERSION = 1;
 /** Set on a hero who was already given these as a Jedi. */
 export const ROBE_FIELD = 'HasRobe';
 export const LIGHTSABER_FIELD = 'HasLightsaber';
+/** The number of the companion who is this hero's player's own. */
+export const COMPANION_FIELD = 'Companion';
 /** Set on a hero whom no multiplayer mod has welcomed yet. */
 export const NEW_FIELD = 'IsNew';
 

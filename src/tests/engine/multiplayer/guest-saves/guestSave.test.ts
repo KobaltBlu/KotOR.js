@@ -171,6 +171,20 @@ describe('a guest\'s own save', () => {
     expect(structsIn(entry, 'ItemList').map((i) => textOf(i, 'Tag'))).toEqual(['host_rifle']);
   });
 
+  it('gives everyone the companion they came with', async () => {
+    const files = hostSave();
+    const table = rootOf(files.get('PARTYTABLE.res'));
+    replaceList(table, 'PT_MEMBERS', [struct({}, { PT_MEMBER_ID: 5 }), struct({}, { PT_MEMBER_ID: 2 })]);
+    files.set('PARTYTABLE.res', fileOf(table));
+    const extra = GFFObject.FromStruct(extraIn(files));
+    extra.FileType = 'MPS ';
+    setField(structsIn(extra.RootNode, 'Heroes')[0], GFFDataType.INT, 'Companion', 5);
+    files.set('MULTIPLAYER.res', extra.getExportBuffer());
+    const save = await makeGuestSave(files, request);
+    expect(structsIn(extraIn(save), 'Heroes').map((entry) => numberOf(entry, 'Companion', -1))).toEqual([2]);
+    expect(structsIn(rootOf(save.get('PARTYTABLE.res')), 'PT_MEMBERS').map((m) => numberOf(m, 'PT_MEMBER_ID'))).toEqual([5, 2]);
+  });
+
   it('says the host\'s hero has their Jedi gear once the lightsaber is built', async () => {
     const givenTo = async (classId: number, things: GFFStruct[]) => {
       const host = player(10);

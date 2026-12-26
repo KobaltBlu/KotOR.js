@@ -193,6 +193,14 @@ describe('guests\' heroes', () => {
     expect(heroFor('Anna', nobody)).toMatchObject({ hasRobe: true, hasLightsaber: false });
   });
 
+  it('have the same companion after loading', async () => {
+    heroFor('Anna', nobody).companion = 0;
+    heroFor('Ben', nobody);
+    await saveGuestHeroes('save');
+    await loadGuestHeroes('save');
+    expect([heroFor('Anna', nobody).companion, heroFor('Ben', nobody).companion]).toEqual([0, undefined]);
+  });
+
   it('leave a save made without guests as it always was', async () => {
     await saveGuestHeroes('save');
     expect(written()).toEqual([]);

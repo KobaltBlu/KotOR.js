@@ -238,16 +238,6 @@ export class Lobby {
     );
   }
 
-  /** Gives the player the next party member nobody else plays. */
-  static changeCharacter(playerId: number): void {
-    const host = MultiplayerManager.host;
-    if(!host) return;
-    const free = GameState.PartyManager.party.slice(1).filter((c) => !!c);
-    const now = free.findIndex((c) => c.id === host.creatureOf(playerId)?.id);
-    host.assign(playerId, free[(now + 1) % free.length]);
-    host.session.sendLobby();
-  }
-
   static remove(playerId: number): void {
     MultiplayerManager.host?.session.remove(playerId);
   }

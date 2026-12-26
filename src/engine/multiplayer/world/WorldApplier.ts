@@ -4,7 +4,7 @@ import type { Door } from "@engine/module/door/Door";
 import type { GameObject } from "@engine/module/game-object/GameObject";
 import type { Placeable } from "@engine/module/Placeable";
 import { EngineMode } from "@engine/enums/engine/EngineMode";
-import { isGuestHero } from "@engine/multiplayer/hero/storyParty";
+import { isGuestHero, ownHero } from "@engine/multiplayer/hero/storyParty";
 import { heldItems } from "@engine/multiplayer/world/heldItems";
 import { emptyObjectState, ReplicaFlag, ReplicaKind } from "@engine/multiplayer/world/ObjectState";
 import type { ObjectState } from "@engine/multiplayer/world/ObjectState";
@@ -199,7 +199,7 @@ export class WorldApplier {
   /** Returns the guest's hero to their own place after a scene, even if the game stays paused. */
   leaveScene(): void {
     if(!this.#standsIn || GameState.Mode === EngineMode.DIALOG) return;
-    const hero = GameState.GameObjectManager.GetClientObjectById(this.ownCreatureId) as Creature | undefined;
+    const hero = ownHero();
     if(hero) this.drive(hero, 0);
   }
 
@@ -222,9 +222,9 @@ export class WorldApplier {
       this.#matchVitals(creature, replica.state);
       this.#matchPower(creature, replica.state);
     }
+    if(isGuestHero(creature) && creature === ownHero() && this.#standIn(creature)) return true;
     const now = this.now();
     if(creature.id === this.ownCreatureId){
-      if(isGuestHero(creature) && this.#standIn(creature)) return true;
       const control = creature.playerControl;
       if(control?.active || Math.hypot(control?.velX ?? 0, control?.velY ?? 0) > 0) this.#ownMovedAt = now;
       if(now - this.#ownMovedAt < OWN_MOVE_GRACE) return false;

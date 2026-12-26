@@ -4,7 +4,7 @@ import { EngineMode } from "@engine/enums/engine/EngineMode";
 import type { Creature } from "@engine/module/creature/Creature";
 import type { GameObject } from "@engine/module/game-object/GameObject";
 import { guestLeaderOf } from "@engine/multiplayer/hero/followers";
-import { isMultiplayerGuest, isMultiplayerHost, isRemotelyPlayed } from "@engine/multiplayer/multiplayerRole";
+import { guestCharacters, isGuestsOwn, isMultiplayerGuest, isMultiplayerHost, isRemotelyPlayed } from "@engine/multiplayer/multiplayerRole";
 import { GameState } from "@engine/runtime/GameState";
 
 /** Heroes made for guests carry numbers from here on, well above every companion's. */
@@ -19,11 +19,18 @@ export function storyParty(party = GameState.PartyManager.party): Creature[] {
   return party.some(isGuestHero) ? party.filter((member) => !isGuestHero(member)) : party;
 }
 
-/** This player's own hero, on the machine of a guest who has one. */
+/** This player's own hero, on the machine of a guest who has one, whoever they play right now. */
 export function ownHero(): Creature | undefined {
   if(!isMultiplayerGuest()) return undefined;
-  const leader = GameState.PartyManager.party[0];
-  return isGuestHero(leader) ? leader : undefined;
+  const { party } = GameState.PartyManager;
+  if(isGuestHero(party[0])) return party[0];
+  return party.find((member) => isGuestHero(member) && guestCharacters().includes(member.id));
+}
+
+/** Host: the hero of the guest who plays this character. */
+export function heroOf(creature: GameObject | undefined): Creature | undefined {
+  if(isGuestHero(creature)) return creature;
+  return creature && GameState.PartyManager.party.find((member) => isGuestHero(member) && guestLeaderOf(member) === creature);
 }
 
 /** Whose name the conversation uses for the player, when it is not the main character's. */
@@ -41,7 +48,7 @@ export function inTalk<T extends GameObject | undefined>(object: T): T | Creatur
 /** What another player's character wears is theirs to change. */
 export function isDressedHere(creature: Creature): boolean {
   if(isMultiplayerGuest()) return creature === GameState.PartyManager.party[0];
-  return !isMultiplayerHost() || !(isGuestHero(creature) || isRemotelyPlayed(creature));
+  return !isMultiplayerHost() || !(isGuestHero(creature) || isGuestsOwn(creature));
 }
 
 /** In a conversation the other players' heroes stay out of the picture, as each would stand in the same place. A private one shows whose it is. */

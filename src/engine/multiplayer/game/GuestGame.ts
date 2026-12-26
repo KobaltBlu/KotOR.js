@@ -2,7 +2,7 @@ import { EngineMode } from "@engine/enums/engine/EngineMode";
 import { AutoPauseState } from "@engine/enums/engine/AutoPauseState";
 import { EngineState } from "@engine/enums/engine/EngineState";
 import type { Creature } from "@engine/module/creature/Creature";
-import { setMultiplayerRole, setRemoteCreatures } from "@engine/multiplayer/multiplayerRole";
+import { askToPlay, setMultiplayerRole, setRemoteCreatures } from "@engine/multiplayer/multiplayerRole";
 import { GuestMovie } from "@engine/multiplayer/movies/GuestMovie";
 import { GuestSession } from "@engine/multiplayer/session/GuestSession";
 import type { GuestEvents } from "@engine/multiplayer/session/GuestSession";
@@ -13,7 +13,7 @@ import { pathRows } from "@engine/multiplayer/hero/pathRows";
 import { choicesOf } from "@engine/multiplayer/hero/makeHero";
 import { GuestPazaak } from "@engine/multiplayer/pazaak/GuestPazaak";
 import { WatchingEye } from "@engine/multiplayer/game/WatchingEye";
-import { isGuestHero } from "@engine/multiplayer/hero/storyParty";
+import { isGuestHero, ownHero } from "@engine/multiplayer/hero/storyParty";
 import { GameplayCapture } from "@engine/render/GameplayCapture";
 import { PICTURE_FILE } from "@engine/multiplayer/guest-saves/multiplayerFile";
 import { unpackSave } from "@engine/multiplayer/guest-saves/packSave";
@@ -38,6 +38,8 @@ const TALK_ORDERS: Record<TalkMove, OrderKind> = {
 const MOVE_INTERVAL = 0.05;
 /** Seconds a new character has to stay the same before the player is told. */
 const SETTLE_TIME = 1;
+/** Seconds between asking again to go on as the hero. */
+const HERO_CALL_INTERVAL = 2;
 
 export interface GuestGameEvents extends GuestEvents {
   /** The party member this player has now, or undefined while there is none for them. */
@@ -78,6 +80,7 @@ export class GuestGame {
   #changedAt = 0;
   /** What was last brought up by itself about becoming a Jedi. */
   #training: 'path' | 'level' | '' = '';
+  #nextCall = 0;
   /** The player takes another level in the class they have. */
   #isPutOff = false;
   /** The host's story has ended; this player goes once their credits are done. */
@@ -259,10 +262,27 @@ export class GuestGame {
     const creature = this.creature;
     this.#applier.ownCreatureId = creature?.id ?? 0;
     const party = GameState.PartyManager.party;
+    const before = party[0];
     setRemoteCreatures([]);
     if(creature && party[0] !== creature) GameState.PartyManager.SwitchLeaderAtIndex(party.indexOf(creature));
     setRemoteCreatures(party.filter((c) => c && c !== creature).map((c) => c.id));
     this.#shared?.dressStandIns();
+    if(creature && creature !== before) this.#refreshMenus();
+  }
+
+  /** The other menus notice by themselves that someone else leads. */
+  #refreshMenus(): void {
+    const { MenuManager } = GameState;
+    for(const menu of [MenuManager.MenuCharacter, MenuManager.MenuInventory]){
+      if(menu?.isVisible()) void menu.show();
+    }
+  }
+
+  /** Has them go on as their hero, for what only the hero can do. */
+  #callHero(hero: Creature): void {
+    if(this.now() < this.#nextCall) return;
+    this.#nextCall = this.now() + HERO_CALL_INTERVAL;
+    askToPlay(hero);
   }
 
   /** Call once a frame, after the game has moved. */
@@ -295,9 +315,15 @@ export class GuestGame {
 
   /** Once the story has trained the player: asks for a class, then opens the first level in it. */
   #continueTraining(): void {
-    const { creature } = this;
-    if(!creature || GameState.Mode !== EngineMode.INGAME) return;
+    const creature = ownHero();
+    if(!creature || !this.creature || GameState.Mode !== EngineMode.INGAME) return;
     const step = isAwaitingTraining(creature) ? 'path' : isGuestHero(creature) && !isTaughtInPerson() && isNewJedi(creature) ? 'level' : '';
+    if(creature !== this.creature){
+      if((step && !this.#isPutOff) || this.#shared?.owesLevel) this.#callHero(creature);
+      return;
+    }
+    // One that came while they played their companion.
+    this.#shared?.openLevelUp();
     if(step === this.#training) return;
     this.#training = step;
     if(step === 'path') this.#picksPath(creature);

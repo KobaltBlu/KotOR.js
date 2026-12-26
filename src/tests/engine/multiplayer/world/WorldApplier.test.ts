@@ -1,7 +1,8 @@
-import { beforeEach, describe, expect, it, jest } from '@jest/globals';
+import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { GFFObject } from '@core/resource/GFFObject';
 import { EngineMode } from '@engine/enums/engine/EngineMode';
 import { FIRST_HERO_NUMBER } from '@engine/multiplayer/hero/storyParty';
+import { setMultiplayerRole } from '@engine/multiplayer/multiplayerRole';
 import { emptyObjectState, ReplicaFlag, ReplicaKind } from '@engine/multiplayer/world/ObjectState';
 import type { ObjectState } from '@engine/multiplayer/world/ObjectState';
 import { WorldApplier } from '@engine/multiplayer/world/WorldApplier';
@@ -48,8 +49,11 @@ const tell = (states: Record<number, Partial<ObjectState>>) => {
   for(const batch of host.update({ states: all, template: () => new Uint8Array() }, now, { x: 0, y: 0 })) guest.receive(now, batch);
 };
 
+afterEach(() => setMultiplayerRole('single'));
+
 beforeEach(() => {
   now = 100;
+  setMultiplayerRole('guest');
   jest.spyOn(OdysseyModelAnimation, 'GetAnimation2DA').mockReturnValue(undefined);
   player = new FakeCreature(PLAYER, -1);
   hero = new FakeCreature(HERO, FIRST_HERO_NUMBER);
