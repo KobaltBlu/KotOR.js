@@ -4,6 +4,7 @@ import { TabUTEEditorState } from "@apps/forge/states/tabs/TabUTEEditorState";
 import { EncounterDifficulty } from "@apps/forge/interfaces/EncounterDifficulty";
 import { CreatureListEntry } from "@apps/forge/interfaces/CreatureListEntry";
 import * as KotOR from "@apps/forge/KotOR";
+import { fitNumber } from "@apps/forge/helpers/gffForm";
 import { FormField } from "@apps/forge/components/form-field/FormField";
 import { CExoLocStringEditor } from "@apps/forge/components/cexolocstring-editor/CExoLocStringEditor";
 import { ForgeCheckbox } from "@apps/forge/components/forge-checkbox/ForgeCheckbox";
@@ -347,7 +348,7 @@ export const TabUTEEditor = function(props: BaseTabProps){
                                 type="number" 
                                 aria-label={`Appearance, row ${index + 1}`}
                                 value={creature.appearance} 
-                                onChange={(e) => onUpdateCreature(index, 'appearance', parseInt(e.target.value) || 0)}
+                                onChange={(e) => onUpdateCreature(index, 'appearance', fitNumber(KotOR.GFFDataType.INT, parseInt(e.target.value) || 0))}
                                 className="tab-ute-editor__creature-input"
                               />
                             </td>

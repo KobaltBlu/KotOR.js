@@ -19,6 +19,8 @@ import {
   useBlueprintInfo,
 } from "@apps/forge/components/ModuleEditorInspectorParts";
 import { CExoLocStringEditor } from "@apps/forge/components/cexolocstring-editor/CExoLocStringEditor";
+import { GFFDataType } from "@core/enums/resource/GFFDataType";
+import { fitNumber } from "@apps/forge/helpers/gffForm";
 import { ForgeColorField, ForgeNumberField, ForgeScrubLabel, ForgeTwoDAIndexField, ForgeVector3Field } from "@apps/forge/components/ui";
 import { ForgeCreature } from "@apps/forge/module-editor/ForgeCreature";
 import { ForgeCamera } from "@apps/forge/module-editor/ForgeCamera";
@@ -1669,8 +1671,10 @@ function ScalarRow(props: { label: string; children: React.ReactNode }){
   );
 }
 
-function NumberField(props: { value: number; onChange: (value: number) => void; step?: string }){
-  return <ForgeNumberField step={props.step || "1"} value={props.value} onCommit={props.onChange} />;
+/** `type` is how the file stores the number: a decimal with a `step`, else a whole number. */
+function NumberField(props: { value: number; onChange: (value: number) => void; step?: string; type?: GFFDataType }){
+  const type = props.type ?? (props.step ? GFFDataType.FLOAT : GFFDataType.INT);
+  return <ForgeNumberField step={props.step || "1"} value={props.value} onCommit={(value) => props.onChange(fitNumber(type, value))} />;
 }
 
 function TextField(props: { value: string; onChange: (value: string) => void; maxLength?: number }){
@@ -1789,7 +1793,7 @@ const AreaPropertiesEditor = function(props: { tab: TabModuleEditorState }){
         <TextField value={area.comments} onChange={(value) => { area.comments = value; mark("comments"); }} />
       </ScalarRow>
       <ScalarRow label="Load Screen ID">
-        <NumberField value={area.loadScreenId} onChange={(value) => { area.loadScreenId = value; mark("loadScreenId"); }} />
+        <NumberField type={GFFDataType.WORD} value={area.loadScreenId} onChange={(value) => { area.loadScreenId = value; mark("loadScreenId"); }} />
       </ScalarRow>
       <ScalarRow label="Creator ID">
         <NumberField value={area.creatorId} onChange={(value) => { area.creatorId = value; mark("creatorId"); }} />
@@ -1798,7 +1802,7 @@ const AreaPropertiesEditor = function(props: { tab: TabModuleEditorState }){
         <NumberField value={area.id} onChange={(value) => { area.id = value; mark("are-id"); }} />
       </ScalarRow>
       <ScalarRow label="Version">
-        <NumberField value={area.version} onChange={(value) => { area.version = value; mark("are-version"); }} />
+        <NumberField type={GFFDataType.DWORD} value={area.version} onChange={(value) => { area.version = value; mark("are-version"); }} />
       </ScalarRow>
 </CollapsibleSection>
 
@@ -1843,13 +1847,13 @@ const AreaPropertiesEditor = function(props: { tab: TabModuleEditorState }){
         <BoolField value={area.stealthXPEnabled} onChange={(value) => { area.stealthXPEnabled = value; mark(); }} />
       </ScalarRow>
       <ScalarRow label="Stealth XP Loss">
-        <NumberField value={area.stealthXPLoss} onChange={(value) => { area.stealthXPLoss = value; mark("stealthXPLoss"); }} />
+        <NumberField type={GFFDataType.DWORD} value={area.stealthXPLoss} onChange={(value) => { area.stealthXPLoss = value; mark("stealthXPLoss"); }} />
       </ScalarRow>
       <ScalarRow label="Stealth XP Max">
-        <NumberField value={area.stealthXPMax} onChange={(value) => { area.stealthXPMax = value; mark("stealthXPMax"); }} />
+        <NumberField type={GFFDataType.DWORD} value={area.stealthXPMax} onChange={(value) => { area.stealthXPMax = value; mark("stealthXPMax"); }} />
       </ScalarRow>
       <ScalarRow label="Flags">
-        <NumberField value={area.flags} onChange={(value) => { area.flags = value; mark("flags"); }} />
+        <NumberField type={GFFDataType.DWORD} value={area.flags} onChange={(value) => { area.flags = value; mark("flags"); }} />
       </ScalarRow>
       <ScalarRow label="Alpha Test">
         <NumberField value={area.alphaTest} step="0.01" onChange={(value) => { area.alphaTest = value; mark("alphaTest"); }} />
@@ -1861,7 +1865,7 @@ const AreaPropertiesEditor = function(props: { tab: TabModuleEditorState }){
         <TextField value={area.defaultEnvMap} maxLength={16} onChange={(value) => { area.defaultEnvMap = value; mark("defaultEnvMap"); }} />
       </ScalarRow>
       <ScalarRow label="Lighting Scheme">
-        <NumberField value={area.lightingScheme} onChange={(value) => { area.lightingScheme = value; mark("lightingScheme"); }} />
+        <NumberField type={GFFDataType.BYTE} value={area.lightingScheme} onChange={(value) => { area.lightingScheme = value; mark("lightingScheme"); }} />
       </ScalarRow>
       <ScalarRow label="Mod Listen Check">
         <NumberField value={area.modListenCheck} onChange={(value) => { area.modListenCheck = value; mark("modListenCheck"); }} />
@@ -1870,7 +1874,7 @@ const AreaPropertiesEditor = function(props: { tab: TabModuleEditorState }){
         <NumberField value={area.modSpotCheck} onChange={(value) => { area.modSpotCheck = value; mark("modSpotCheck"); }} />
       </ScalarRow>
       <ScalarRow label="Shadow Opacity">
-        <NumberField value={area.shadowOpacity} onChange={(value) => { area.shadowOpacity = value; mark("shadowOpacity"); }} />
+        <NumberField type={GFFDataType.BYTE} value={area.shadowOpacity} onChange={(value) => { area.shadowOpacity = value; mark("shadowOpacity"); }} />
       </ScalarRow>
       <ScalarRow label="Dyn Ambient">
         <DwordColorField value={area.dynamicAmbientColor} onChange={(value) => { area.dynamicAmbientColor = value; mark(); }} />
@@ -2179,13 +2183,13 @@ const AreaPropertiesEditor = function(props: { tab: TabModuleEditorState }){
             MovementPerSec defaults differ by type (swoop ≈ 6, turret ≈ 90); existing values are not overwritten.
           </div>
           <ScalarRow label="Bump Plane">
-            <NumberField value={miniGame.bumpPlane} onChange={(value) => { miniGame.bumpPlane = value; mark("mg-bumpPlane"); }} />
+            <NumberField type={GFFDataType.DWORD} value={miniGame.bumpPlane} onChange={(value) => { miniGame.bumpPlane = value; mark("mg-bumpPlane"); }} />
           </ScalarRow>
           <ScalarRow label="Camera View Angle">
             <NumberField value={miniGame.cameraViewAngle} step="0.01" onChange={(value) => { miniGame.cameraViewAngle = value; mark("mg-cameraViewAngle"); }} />
           </ScalarRow>
           <ScalarRow label="DOF">
-            <NumberField value={miniGame.dof} onChange={(value) => { miniGame.dof = value; mark("mg-dof"); }} />
+            <NumberField type={GFFDataType.DWORD} value={miniGame.dof} onChange={(value) => { miniGame.dof = value; mark("mg-dof"); }} />
           </ScalarRow>
           <ScalarRow label="Do Bumping">
             <BoolField value={!!miniGame.doBumping} onChange={(value) => { miniGame.doBumping = value ? 1 : 0; mark(); }} />
@@ -2236,13 +2240,13 @@ const AreaPropertiesEditor = function(props: { tab: TabModuleEditorState }){
           {miniGame.mouse ? (
             <>
               <ScalarRow label="Mouse Axis X">
-                <NumberField value={miniGame.mouse.axisX} onChange={(value) => {
+                <NumberField type={GFFDataType.DWORD} value={miniGame.mouse.axisX} onChange={(value) => {
                   miniGame.mouse!.axisX = value;
                   mark("mg-mouse-axisX");
                 }} />
               </ScalarRow>
               <ScalarRow label="Mouse Axis Y">
-                <NumberField value={miniGame.mouse.axisY} onChange={(value) => {
+                <NumberField type={GFFDataType.DWORD} value={miniGame.mouse.axisY} onChange={(value) => {
                   miniGame.mouse!.axisY = value;
                   mark("mg-mouse-axisY");
                 }} />

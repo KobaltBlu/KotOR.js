@@ -1,3 +1,4 @@
+import { fitNumber } from "@apps/forge/helpers/gffForm";
 import { ForgeNumberField } from "@apps/forge/components/ui/ForgeNumberField";
 import { pressable } from "@apps/forge/helpers/pressable";
 import { FormField } from "@apps/forge/components/form-field/FormField";
@@ -290,7 +291,7 @@ export const TabUTCEditor = function(props: BaseTabProps){
 
   const onUpdateClassListField = (setter: (value: number) => void, property: 'class' | 'level') => {
     return (e: React.ChangeEvent<HTMLInputElement> | React.ChangeEvent<HTMLSelectElement>) => {
-      const raw = parseInt(e.target.value) || 0;
+      const raw = fitNumber(property === 'level' ? KotOR.GFFDataType.BYTE : KotOR.GFFDataType.WORD, parseInt(e.target.value) || 0);
       setter(raw);
       if(tab.creature.classList[0]){
         const updated = [...tab.creature.classList];

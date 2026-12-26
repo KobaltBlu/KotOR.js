@@ -7,6 +7,8 @@
  */
 
 import React from "react";
+import { GFFDataType } from "@core/enums/resource/GFFDataType";
+import { fitNumber } from "@apps/forge/helpers/gffForm";
 import { ForgeButton, ForgeInput } from "@apps/forge/components/ui";
 import "@/apps/forge/components/tabs/tab-utc-editor/UTCGFFStructList.scss";
 
@@ -14,6 +16,8 @@ export interface UTCGFFNumberColumn<K extends string = string> {
   key: K;
   label: string;
   min?: number;
+  /** How the file stores it. */
+  type: GFFDataType;
 }
 
 export interface UTCGFFStructListProps<T extends Record<string, number>> {
@@ -26,14 +30,14 @@ export interface UTCGFFStructListProps<T extends Record<string, number>> {
 }
 
 export function UTCGFFStructList<T extends Record<string, number>>(props: UTCGFFStructListProps<T>) {
-  const onFieldChange = (rowIndex: number, key: Extract<keyof T, string>, raw: string) => {
+  const onFieldChange = (rowIndex: number, column: UTCGFFNumberColumn<Extract<keyof T, string>>, raw: string) => {
     const next = props.rows.map((row, index) => {
       if (index !== rowIndex) {
         return row;
       }
       return {
         ...row,
-        [key]: parseInt(raw, 10) || 0,
+        [column.key]: fitNumber(column.type, parseInt(raw, 10) || 0),
       };
     });
     props.onChange(next);
@@ -72,7 +76,7 @@ export function UTCGFFStructList<T extends Record<string, number>>(props: UTCGFF
                       min={column.min ?? 0}
                       value={row[column.key] ?? 0}
                       aria-label={`${column.label} ${rowIndex}`}
-                      onChange={(e) => onFieldChange(rowIndex, column.key, e.target.value)}
+                      onChange={(e) => onFieldChange(rowIndex, column, e.target.value)}
                     />
                   </td>
                 ))}

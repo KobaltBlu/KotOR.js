@@ -554,7 +554,7 @@ export class ForgeCreature extends ForgeGameObject {
       this.bodyVariation = root.getFieldByLabel('BodyVariation').getValue() || 0;
     }
     if(root.hasField('Cha')){
-      this.cha = root.getFieldByLabel('Cha').getValue() || 10;
+      this.cha = root.getFieldByLabel('Cha').getValue() ?? 10;
     }
     if(root.hasField('ChallengeRating')){
       this.challengeRating = root.getFieldByLabel('ChallengeRating').getValue() || 0;
@@ -582,7 +582,7 @@ export class ForgeCreature extends ForgeGameObject {
       this.comment = root.getFieldByLabel('Comment').getValue() || '';
     }
     if(root.hasField('Con')){
-      this.con = root.getFieldByLabel('Con').getValue() || 10;
+      this.con = root.getFieldByLabel('Con').getValue() ?? 10;
     }
     if(root.hasField('Conversation')){
       this.conversation = root.getFieldByLabel('Conversation').getValue() || '';
@@ -600,7 +600,7 @@ export class ForgeCreature extends ForgeGameObject {
       this.description = root.getFieldByLabel('Description').getCExoLocString() || new KotOR.CExoLocString();
     }
     if(root.hasField('Dex')){
-      this.dex = root.getFieldByLabel('Dex').getValue() || 10;
+      this.dex = root.getFieldByLabel('Dex').getValue() ?? 10;
     }
     if(root.hasField('Disarmable')){
       this.disarmable = root.getFieldByLabel('Disarmable').getValue() || false;
@@ -684,7 +684,7 @@ export class ForgeCreature extends ForgeGameObject {
       this.hitPoints = root.getFieldByLabel('HitPoints').getValue() || 0;
     }
     if(root.hasField('Int')){
-      this.int = root.getFieldByLabel('Int').getValue() || 10;
+      this.int = root.getFieldByLabel('Int').getValue() ?? 10;
     }
     if(root.hasField('Interruptable')){
       this.interruptable = root.getFieldByLabel('Interruptable').getValue() || false;
@@ -806,7 +806,7 @@ export class ForgeCreature extends ForgeGameObject {
       }) || [];
     }
     if(root.hasField('Str')){
-      this.str = root.getFieldByLabel('Str').getValue() || 10;
+      this.str = root.getFieldByLabel('Str').getValue() ?? 10;
     }
     if(root.hasField('Subrace')){
       this.subrace = root.getFieldByLabel('Subrace').getValue() || '';
@@ -829,10 +829,10 @@ export class ForgeCreature extends ForgeGameObject {
       this.textureVar = root.getFieldByLabel('TextureVar').getValue() || 1;
     }
     if(root.hasField('WalkRate')){
-      this.walkRate = root.getFieldByLabel('WalkRate').getValue() || 7;
+      this.walkRate = root.getFieldByLabel('WalkRate').getValue() ?? 7;
     }
     if(root.hasField('Wis')){
-      this.wis = root.getFieldByLabel('Wis').getValue() || 10;
+      this.wis = root.getFieldByLabel('Wis').getValue() ?? 10;
     }
     if(root.hasField('fortbonus')){
       this.fortbonus = root.getFieldByLabel('fortbonus').getValue() || 0;

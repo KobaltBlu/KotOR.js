@@ -7,6 +7,8 @@ import { ResRefInput } from "@apps/forge/components/resref-input/ResRefInput";
 import { ScriptResRefInput } from "@apps/forge/components/script-resref-input/ScriptResRefInput";
 import { ForgeButton, ForgeColorField, ForgeInput, ForgeSelect, ForgeTwoDAIndexField } from "@apps/forge/components/ui";
 import { isTslForgeGame } from "@apps/forge/dlg/dlgGame";
+import { fitNumber } from "@apps/forge/helpers/gffForm";
+import { GFFDataType } from "@core/enums/resource/GFFDataType";
 import { formatDlgNodeLine } from "@apps/forge/dlg/dlgLocString";
 import type { ForgeDLG } from "@apps/forge/dlg/ForgeDLG";
 import { DLG_HELP } from "@apps/forge/dlg/dlgInspectorHelp";
@@ -69,13 +71,14 @@ function FieldRow(props: { label: string; info?: string; stacked?: boolean; chil
   );
 }
 
-function NumInput(props: { value: number; onChange: (n: number) => void; step?: number }) {
+function NumInput(props: { value: number; onChange: (n: number) => void; step?: number; unsigned?: boolean }) {
+  const type = (props.step ?? 1) < 1 ? GFFDataType.FLOAT : props.unsigned ? GFFDataType.DWORD : GFFDataType.INT;
   return (
     <ForgeInput
       type="number"
       step={props.step ?? 1}
       value={Number.isFinite(props.value) ? props.value : 0}
-      onChange={(e) => props.onChange(Number(e.target.value))}
+      onChange={(e) => props.onChange(fitNumber(type, Number(e.target.value)))}
     />
   );
 }
@@ -113,7 +116,8 @@ function UnsetNumberField(props: {
         <NumInput
           value={props.value}
           step={props.step}
-          onChange={(n) => props.onChange(props.unsigned ? (n >>> 0) : n)}
+          unsigned={props.unsigned}
+          onChange={props.onChange}
         />
       ) : null}
     </div>
@@ -538,7 +542,7 @@ function NodeInspector(props: {
             ))}
             <div className="dlg-params__title">Quest / plot</div>
             <FieldRow label="Quest" info={DLG_HELP.quest}><TextInput value={node.quest} onChange={(s) => patch((n) => { n.quest = s; }, "quest")} /></FieldRow>
-            <FieldRow label="QuestEntry" info={DLG_HELP.questEntry}><NumInput value={node.questEntry} onChange={(n) => patch((item) => { item.questEntry = n; }, "questEntry")} /></FieldRow>
+            <FieldRow label="QuestEntry" info={DLG_HELP.questEntry}><NumInput unsigned value={node.questEntry} onChange={(n) => patch((item) => { item.questEntry = n; }, "questEntry")} /></FieldRow>
             <FieldRow label="PlotIndex" info={DLG_HELP.plotIndex}>
               <ForgeTwoDAIndexField
                 table="plot"

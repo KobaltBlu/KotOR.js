@@ -12,6 +12,8 @@ import { ForgeMGEnemy } from "@apps/forge/module-editor/ForgeMGEnemy";
 import { ForgeMGGunBank } from "@apps/forge/module-editor/ForgeMGGunBank";
 import { ForgeMGObstacle } from "@apps/forge/module-editor/ForgeMGObstacle";
 import type { IModelListItem } from "@core/interface/module/minigame/IModelListItem";
+import { GFFDataType } from "@core/enums/resource/GFFDataType";
+import { fitNumber } from "@apps/forge/helpers/gffForm";
 import { ForgeNumberField } from "@apps/forge/components/ui";
 
 type MarkFn = (coalesceKey?: string) => void;
@@ -25,15 +27,19 @@ function ScalarRow(props: { label: string; children: React.ReactNode }){
   );
 }
 
-function NumberField(props: { value: number; onChange: (value: number) => void; step?: string }){
-  return <ForgeNumberField step={props.step || "1"} value={props.value} onCommit={props.onChange} />;
+/** `type` is how the file stores the number: a decimal with a `step`, else a whole number. */
+function NumberField(props: { value: number; onChange: (value: number) => void; step?: string; type?: GFFDataType }){
+  const type = props.type ?? (props.step ? GFFDataType.FLOAT : GFFDataType.INT);
+  return <ForgeNumberField step={props.step || "1"} value={props.value} onCommit={(value) => props.onChange(fitNumber(type, value))} />;
 }
 
+/** A resource name, which the file cuts at 16 letters. */
 function TextField(props: { value: string; onChange: (value: string) => void }){
   return (
     <input
       className="property-editor-input"
       type="text"
+      maxLength={16}
       value={props.value}
       onChange={(e) => props.onChange(e.target.value)}
     />
@@ -129,7 +135,7 @@ function GunBankEditor(props: {
   return (
     <div className="git-instance-properties-editor__nested">
       <ScalarRow label="Bank ID">
-        <NumberField value={bank.bankID} onChange={(v) => { bank.bankID = v; mark(`${keyPrefix}-id`); }} />
+        <NumberField type={GFFDataType.DWORD} value={bank.bankID} onChange={(v) => { bank.bankID = v; mark(`${keyPrefix}-id`); }} />
       </ScalarRow>
       <ScalarRow label="Gun Model">
         <TextField value={bank.gunModel} onChange={(v) => { bank.gunModel = v; mark(`${keyPrefix}-gm`); }} />
@@ -160,7 +166,7 @@ function GunBankEditor(props: {
         <TextField value={bullet.collisionSound} onChange={(v) => { bullet.collisionSound = v; mark(`${keyPrefix}-cs`); }} />
       </ScalarRow>
       <ScalarRow label="Damage">
-        <NumberField value={bullet.damage} onChange={(v) => { bullet.damage = v; mark(`${keyPrefix}-dmg`); }} />
+        <NumberField type={GFFDataType.DWORD} value={bullet.damage} onChange={(v) => { bullet.damage = v; mark(`${keyPrefix}-dmg`); }} />
       </ScalarRow>
       <ScalarRow label="Lifespan">
         <NumberField step="0.01" value={bullet.lifespan} onChange={(v) => { bullet.lifespan = v; mark(`${keyPrefix}-ls`); }} />
@@ -172,7 +178,7 @@ function GunBankEditor(props: {
         <NumberField step="0.01" value={bullet.speed} onChange={(v) => { bullet.speed = v; mark(`${keyPrefix}-spd`); }} />
       </ScalarRow>
       <ScalarRow label="Target Type">
-        <NumberField value={bullet.targetType} onChange={(v) => { bullet.targetType = v; mark(`${keyPrefix}-tt`); }} />
+        <NumberField type={GFFDataType.DWORD} value={bullet.targetType} onChange={(v) => { bullet.targetType = v; mark(`${keyPrefix}-tt`); }} />
       </ScalarRow>
     </div>
   );
@@ -236,10 +242,10 @@ function PlayerEditor(props: { player: ForgeMGPlayer; mark: MarkFn }){
         <NumberField step="0.01" value={player.maximum_speed} onChange={(v) => { player.maximum_speed = v; mark("mg-p-maxs"); }} />
       </ScalarRow>
       <ScalarRow label="Hit Points">
-        <NumberField value={player.hit_points} onChange={(v) => { player.hit_points = v; mark("mg-p-hp"); }} />
+        <NumberField type={GFFDataType.DWORD} value={player.hit_points} onChange={(v) => { player.hit_points = v; mark("mg-p-hp"); }} />
       </ScalarRow>
       <ScalarRow label="Max HPs">
-        <NumberField value={player.max_hps} onChange={(v) => { player.max_hps = v; mark("mg-p-mhp"); }} />
+        <NumberField type={GFFDataType.DWORD} value={player.max_hps} onChange={(v) => { player.max_hps = v; mark("mg-p-mhp"); }} />
       </ScalarRow>
       <ScalarRow label="Sphere Radius">
         <NumberField step="0.01" value={player.sphere_radius} onChange={(v) => { player.sphere_radius = v; mark("mg-p-sr"); }} />
@@ -278,10 +284,10 @@ function EnemyEditor(props: { enemy: ForgeMGEnemy; index: number; mark: MarkFn; 
         <TextField value={enemy.trackName} onChange={(v) => { enemy.trackName = v; mark(`mg-e${index}-track`); }} />
       </ScalarRow>
       <ScalarRow label="Hit Points">
-        <NumberField value={enemy.hit_points} onChange={(v) => { enemy.hit_points = v; mark(`mg-e${index}-hp`); }} />
+        <NumberField type={GFFDataType.DWORD} value={enemy.hit_points} onChange={(v) => { enemy.hit_points = v; mark(`mg-e${index}-hp`); }} />
       </ScalarRow>
       <ScalarRow label="Max HPs">
-        <NumberField value={enemy.max_hps} onChange={(v) => { enemy.max_hps = v; mark(`mg-e${index}-mhp`); }} />
+        <NumberField type={GFFDataType.DWORD} value={enemy.max_hps} onChange={(v) => { enemy.max_hps = v; mark(`mg-e${index}-mhp`); }} />
       </ScalarRow>
       <ScalarRow label="Bump Damage">
         <NumberField value={enemy.bump_damage} onChange={(v) => { enemy.bump_damage = v; mark(`mg-e${index}-bd`); }} />
@@ -293,7 +299,7 @@ function EnemyEditor(props: { enemy: ForgeMGEnemy; index: number; mark: MarkFn; 
         <NumberField value={enemy.num_loops} onChange={(v) => { enemy.num_loops = v; mark(`mg-e${index}-nl`); }} />
       </ScalarRow>
       <ScalarRow label="Trigger">
-        <NumberField value={enemy.trigger} onChange={(v) => { enemy.trigger = v; mark(`mg-e${index}-tr`); }} />
+        <NumberField type={GFFDataType.BYTE} value={enemy.trigger} onChange={(v) => { enemy.trigger = v; mark(`mg-e${index}-tr`); }} />
       </ScalarRow>
       <ScalarRow label="Invince Period">
         <NumberField step="0.01" value={enemy.invince_period} onChange={(v) => { enemy.invince_period = v; mark(`mg-e${index}-ip`); }} />

@@ -3,6 +3,8 @@ import { BaseTabProps } from "@apps/forge/interfaces/BaseTabProps";
 import { TabSaveGameEditorState } from "@apps/forge/states/tabs/TabSaveGameEditorState";
 import { EditorMenu } from "@apps/forge/components/common/EditorMenu";
 import type { ForgeMenuItem as MenuItem } from "@apps/forge/components/common/forgeMenuItem";
+import { GFFDataType } from "@core/enums/resource/GFFDataType";
+import { fitNumber } from "@apps/forge/helpers/gffForm";
 import { ForgeButton, ForgeInput, ForgeSelect } from "@apps/forge/components/ui";
 import { ForgeCheckbox } from "@apps/forge/components/forge-checkbox/ForgeCheckbox";
 import { SubTabHost } from "@apps/forge/components/sub-tab-host";
@@ -227,7 +229,7 @@ export const TabSaveGameEditor = function (props: BaseTabProps) {
               value={nfo.timePlayed}
               onChange={(e) => {
                 tab.markDirty("nfo.timePlayed");
-                nfo.timePlayed = Number(e.target.value) || 0;
+                nfo.timePlayed = fitNumber(GFFDataType.DWORD, Number(e.target.value) || 0);
                 tab.notifyView();
               }}
             />
@@ -301,7 +303,7 @@ export const TabSaveGameEditor = function (props: BaseTabProps) {
             value={party.gold}
             onChange={(e) => {
               tab.markDirty("party.gold");
-              party.gold = Number(e.target.value) || 0;
+              party.gold = fitNumber(GFFDataType.DWORD, Number(e.target.value) || 0);
               tab.notifyView();
             }}
           />
@@ -315,7 +317,7 @@ export const TabSaveGameEditor = function (props: BaseTabProps) {
                 value={party.chemicalCount}
                 onChange={(e) => {
                   tab.markDirty("party.chemical");
-                  party.chemicalCount = Number(e.target.value) || 0;
+                  party.chemicalCount = fitNumber(GFFDataType.DWORD, Number(e.target.value) || 0);
                   tab.notifyView();
                 }}
               />
@@ -331,7 +333,7 @@ export const TabSaveGameEditor = function (props: BaseTabProps) {
                 value={party.componentCount}
                 onChange={(e) => {
                   tab.markDirty("party.component");
-                  party.componentCount = Number(e.target.value) || 0;
+                  party.componentCount = fitNumber(GFFDataType.DWORD, Number(e.target.value) || 0);
                   tab.notifyView();
                 }}
               />
@@ -430,7 +432,7 @@ export const TabSaveGameEditor = function (props: BaseTabProps) {
               value={npc.influence}
               onChange={(e) => {
                 tab.markDirty(`party.npc.${index}.inf`);
-                npc.influence = Number(e.target.value);
+                npc.influence = fitNumber(GFFDataType.INT, Number(e.target.value));
                 tab.notifyView();
               }}
             />
@@ -462,7 +464,7 @@ export const TabSaveGameEditor = function (props: BaseTabProps) {
           value={row.value}
           onChange={(e) => {
             tab.markDirty(`glob.num.${row.name}`);
-            row.value = Number(e.target.value) || 0;
+            row.value = fitNumber(GFFDataType.BYTE, Number(e.target.value) || 0);
             tab.notifyView();
           }}
         />
@@ -577,7 +579,7 @@ export const TabSaveGameEditor = function (props: BaseTabProps) {
               value={entry.state}
               onChange={(e) => {
                 tab.markDirty(`jnl.${index}.state`);
-                entry.state = Number(e.target.value) || 0;
+                entry.state = fitNumber(GFFDataType.INT, Number(e.target.value) || 0);
                 tab.notifyView();
               }}
             />
@@ -586,7 +588,7 @@ export const TabSaveGameEditor = function (props: BaseTabProps) {
               value={entry.date}
               onChange={(e) => {
                 tab.markDirty(`jnl.${index}.date`);
-                entry.date = Number(e.target.value) || 0;
+                entry.date = fitNumber(GFFDataType.DWORD, Number(e.target.value) || 0);
                 tab.notifyView();
               }}
             />
@@ -595,7 +597,7 @@ export const TabSaveGameEditor = function (props: BaseTabProps) {
               value={entry.time}
               onChange={(e) => {
                 tab.markDirty(`jnl.${index}.time`);
-                entry.time = Number(e.target.value) || 0;
+                entry.time = fitNumber(GFFDataType.DWORD, Number(e.target.value) || 0);
                 tab.notifyView();
               }}
             />

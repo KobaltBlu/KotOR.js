@@ -2,6 +2,7 @@ import React, { useState, useCallback, useEffect } from "react";
 import { BaseTabProps } from "@apps/forge/interfaces/BaseTabProps";
 import { TabUTIEditorState, ItemPropertyEntry } from "@apps/forge/states/tabs";
 import * as KotOR from "@apps/forge/KotOR";
+import { fitNumber } from "@apps/forge/helpers/gffForm";
 import { FormField } from "@apps/forge/components/form-field/FormField";
 import { CExoLocStringEditor } from "@apps/forge/components/cexolocstring-editor/CExoLocStringEditor";
 import { ForgeCheckbox } from "@apps/forge/components/forge-checkbox/ForgeCheckbox";
@@ -126,16 +127,16 @@ export const TabUTIEditor = function(props: BaseTabProps){
   const renderPropertyRow = (property: ItemPropertyEntry, index: number) => (
     <tr key={`item-property-${index}`}>
       <td>
-        <input type="number" min={0} max={255} aria-label={`Property, row ${index + 1}`} value={property.propertyName} onChange={(e) => onPropertyFieldChange(index, 'propertyName', parseInt(e.target.value) || 0)} />
+        <input type="number" min={0} max={65535} aria-label={`Property, row ${index + 1}`} value={property.propertyName} onChange={(e) => onPropertyFieldChange(index, 'propertyName', fitNumber(KotOR.GFFDataType.WORD, parseInt(e.target.value) || 0))} />
       </td>
       <td>
-        <input type="number" min={0} max={65535} aria-label={`Subtype, row ${index + 1}`} value={property.subtype} onChange={(e) => onPropertyFieldChange(index, 'subtype', parseInt(e.target.value) || 0)} />
+        <input type="number" min={0} max={65535} aria-label={`Subtype, row ${index + 1}`} value={property.subtype} onChange={(e) => onPropertyFieldChange(index, 'subtype', fitNumber(KotOR.GFFDataType.WORD, parseInt(e.target.value) || 0))} />
       </td>
       <td>
-        <input type="number" min={0} max={255} aria-label={`Cost Table, row ${index + 1}`} value={property.costTable} onChange={(e) => onPropertyFieldChange(index, 'costTable', parseInt(e.target.value) || 0)} />
+        <input type="number" min={0} max={255} aria-label={`Cost Table, row ${index + 1}`} value={property.costTable} onChange={(e) => onPropertyFieldChange(index, 'costTable', fitNumber(KotOR.GFFDataType.BYTE, parseInt(e.target.value) || 0))} />
       </td>
       <td>
-        <input type="number" min={0} max={65535} aria-label={`Cost Value, row ${index + 1}`} value={property.costValue} onChange={(e) => onPropertyFieldChange(index, 'costValue', parseInt(e.target.value) || 0)} />
+        <input type="number" min={0} max={65535} aria-label={`Cost Value, row ${index + 1}`} value={property.costValue} onChange={(e) => onPropertyFieldChange(index, 'costValue', fitNumber(KotOR.GFFDataType.WORD, parseInt(e.target.value) || 0))} />
       </td>
       <td>
         <input type="number" min={0} max={255} aria-label={`Param Table, row ${index + 1}`} value={property.param1} onChange={(e) => onPropertyFieldChange(index, 'param1', clampByte(parseInt(e.target.value) || 0))} />

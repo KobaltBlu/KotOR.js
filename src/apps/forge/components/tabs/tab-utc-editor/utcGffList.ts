@@ -6,6 +6,8 @@
  * @license {@link https://www.gnu.org/licenses/gpl-3.0.txt|GPLv3}
  */
 
+import { GFFDataType } from "@core/enums/resource/GFFDataType";
+
 export interface UTCGFFFeatRow {
   Feat: number;
 }
@@ -61,19 +63,19 @@ export function skillGffRowsToRanks(rows: UTCGFFSkillRankRow[] | undefined): num
   return (rows || []).map((row) => row.Rank || 0);
 }
 
-export const UTC_FEAT_GFF_COLUMNS = [{ key: "Feat" as const, label: "Feat" }];
+export const UTC_FEAT_GFF_COLUMNS = [{ key: "Feat" as const, label: "Feat", type: GFFDataType.WORD }];
 export const UTC_KNOWN_SPELL_GFF_COLUMNS = [
-  { key: "spell" as const, label: "Spell" },
-  { key: "spellMetaMagic" as const, label: "SpellMetaMagic" },
-  { key: "spellFlags" as const, label: "SpellFlags" },
+  { key: "spell" as const, label: "Spell", type: GFFDataType.WORD },
+  { key: "spellMetaMagic" as const, label: "SpellMetaMagic", type: GFFDataType.BYTE },
+  { key: "spellFlags" as const, label: "SpellFlags", type: GFFDataType.BYTE },
 ];
 export const UTC_SPEC_ABILITY_GFF_COLUMNS = [
-  { key: "spell" as const, label: "Spell" },
-  { key: "spellCasterLevel" as const, label: "SpellCasterLevel" },
-  { key: "spellFlags" as const, label: "SpellFlags" },
+  { key: "spell" as const, label: "Spell", type: GFFDataType.WORD },
+  { key: "spellCasterLevel" as const, label: "SpellCasterLevel", type: GFFDataType.BYTE },
+  { key: "spellFlags" as const, label: "SpellFlags", type: GFFDataType.BYTE },
 ];
 export const UTC_CLASS_GFF_COLUMNS = [
-  { key: "class" as const, label: "Class" },
-  { key: "level" as const, label: "ClassLevel" },
+  { key: "class" as const, label: "Class", type: GFFDataType.WORD },
+  { key: "level" as const, label: "ClassLevel", type: GFFDataType.BYTE },
 ];
-export const UTC_SKILL_GFF_COLUMNS = [{ key: "Rank" as const, label: "Rank" }];
+export const UTC_SKILL_GFF_COLUMNS = [{ key: "Rank" as const, label: "Rank", type: GFFDataType.WORD }];

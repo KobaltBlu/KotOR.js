@@ -152,3 +152,47 @@ describe("compiling a script", () => {
     expect(tab.getSouthTabManager().tabs.map((t: any) => t.isClosable)).toEqual([false, false, false]);
   });
 });
+
+describe("numbers a blueprint can't hold", () => {
+  const typed = (value: string): any => ({ target: { value } });
+  const KINDS: Array<[string, string, string, string[]]> = [
+    ["TabUTCEditorState", "utc", "creature", [
+      "bodyBag", "cha", "con", "dex", "int", "str", "wis", "goodEvil", "naturalAC", "perceptionRange", "subraceIndex",
+      "appearanceType", "factionID", "portraitId", "soundSetFile", "currentHitPoints", "hitPoints", "maxHitPoints",
+      "fortbonus", "refbonus", "willbonus", "phenotype", "walkRate",
+    ]],
+    ["TabUTDEditorState", "utd", "door", ["closeLockDC", "openLockDC", "hardness", "hp", "fort", "ref", "will", "factionId", "animationState"]],
+    ["TabUTEEditorState", "ute", "encounter", ["faction", "maxCreatures", "recCreatures", "resetTime", "respawns", "paletteID"]],
+    ["TabUTIEditorState", "uti", "item", ["cost", "addCost", "charges", "stackSize", "modelVariation"]],
+    ["TabUTMEditorState", "utm", "store", ["markUp", "markDown"]],
+    ["TabUTPEditorState", "utp", "placeable", ["hp", "hardness", "fort", "openLockDC", "trapDetectDC"]],
+    ["TabUTTEditorState", "utt", "trigger", ["faction", "loadScreenID", "portraitId", "trapDetectDC", "disarmDC", "cursor"]],
+  ];
+
+  test.each(KINDS)("%s saves the number it shows", async (state, ext, owner, properties) => {
+    const blank = new editors.KotOR.GFFObject();
+    blank.FileType = `${ext.toUpperCase()} `;
+    const buffer = blank.getExportBuffer();
+    const wrong: string[] = [];
+    for(const property of properties){
+      for(const text of ["1000000000000", "-1000000000000"]){
+        const tab = await openEditor(editors, state as any, "zz", ext, buffer.slice());
+        let shown: number | undefined;
+        tab[owner].createNumberFieldHandler((value: number) => { shown = value; }, property, tab[owner], tab)(typed(text));
+        const saved = await openEditor(editors, state as any, "zz", ext, await tab.getExportBuffer("zz", ext));
+        const inFile = saved[owner][property];
+        if(shown === undefined || inFile !== shown) wrong.push(`${property} ${text}: shows ${shown}, saves ${inFile}`);
+      }
+    }
+    expect(wrong).toEqual([]);
+  });
+
+  test("the nearest number is kept", async () => {
+    const tab = await openEditor(editors, "TabUTCEditorState", "zz", "utc", new Uint8Array(0));
+    const type = (property: string, value: string) => {
+      tab.creature.createNumberFieldHandler(() => undefined, property, tab.creature, tab)(typed(value));
+      return tab.creature[property];
+    };
+    expect([type("str", "300"), type("hitPoints", "40000"), type("naturalAC", "-1"), type("willbonus", "-3")]).toEqual([255, 32767, 0, -3]);
+  });
+});

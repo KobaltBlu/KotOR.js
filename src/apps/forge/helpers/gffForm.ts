@@ -52,7 +52,7 @@ const RANGES: Partial<Record<GFFDataType, [number, number]>> = {
   [GFFDataType.INT]: [-0x80000000, 0x7fffffff],
 };
 
-/** A number the field can hold. */
+/** A number a field of this type can hold: the nearest one when `value` doesn't fit. */
 export function fitNumber(type: GFFDataType, value: number): number {
   const range = RANGES[type];
   if (!Number.isFinite(value)) return 0;

@@ -2,6 +2,7 @@ import React, { useState, useEffect, useCallback } from "react"
 import { BaseTabProps } from "@apps/forge/interfaces/BaseTabProps"
 import { TabUTMEditorState } from "@apps/forge/states/tabs/TabUTMEditorState";
 import * as KotOR from "@apps/forge/KotOR";
+import { fitNumber } from "@apps/forge/helpers/gffForm";
 import { FormField } from "@apps/forge/components/form-field/FormField";
 import { CExoLocStringEditor } from "@apps/forge/components/cexolocstring-editor/CExoLocStringEditor";
 import { ForgeCheckbox } from "@apps/forge/components/forge-checkbox/ForgeCheckbox";
@@ -233,7 +234,7 @@ export const TabUTMEditor = function(props: BaseTabProps){
                                 min="0" 
                                 aria-label={`Position X, row ${index + 1}`}
                                 value={item.reposPosX} 
-                                onChange={(e) => onItemFieldChange(index, 'reposPosX', parseInt(e.target.value) || 0)}
+                                onChange={(e) => onItemFieldChange(index, 'reposPosX', fitNumber(KotOR.GFFDataType.WORD, parseInt(e.target.value) || 0))}
                                 className="form-control"
                                 placeholder="0"
                               />
@@ -244,7 +245,7 @@ export const TabUTMEditor = function(props: BaseTabProps){
                                 min="0" 
                                 aria-label={`Position Y, row ${index + 1}`}
                                 value={item.reposPosY} 
-                                onChange={(e) => onItemFieldChange(index, 'reposPosY', parseInt(e.target.value) || 0)}
+                                onChange={(e) => onItemFieldChange(index, 'reposPosY', fitNumber(KotOR.GFFDataType.WORD, parseInt(e.target.value) || 0))}
                                 className="form-control"
                                 placeholder="0"
                               />

@@ -1,4 +1,5 @@
 import { cloneGffStruct, gffSource, mergeGffStruct, withGffSource, type GffSource } from "@apps/forge/helpers/gffMerge";
+import { fitBlueprintNumber } from "@apps/forge/module-editor/blueprintNumbers";
 import { EventListenerModel } from "@apps/forge/EventListenerModel";
 import * as KotOR from "@apps/forge/KotOR";
 import { Box3, Color, Euler, LinearSRGBColorSpace, Matrix4, Quaternion, Sphere, Vector3 } from "@math";
@@ -533,10 +534,10 @@ export class ForgeGameObject extends EventListenerModel {
   };
   
   /**
-   * Clamps a number to valid WORD range (1-65535)
+   * Clamps a number to valid WORD range (0-65535)
    */
   clampWord = (value: number): number => {
-    return Math.max(1, Math.min(0xFFFF, value || 1));
+    return Math.max(0, Math.min(0xFFFF, value));
   };
   
   /**
@@ -551,7 +552,7 @@ export class ForgeGameObject extends EventListenerModel {
   ) => {
     return (e: FieldChangeEvent) => {
       const raw = parseInt(e.target.value) || 0;
-      const value = parser(raw);
+      const value = fitBlueprintNumber(String(property), parser(raw));
       setter(value);
       instance.setProperty(property as keyof T, value);
       tab.updateFile({ coalesceKey: String(property) });
@@ -584,7 +585,7 @@ export class ForgeGameObject extends EventListenerModel {
     return (e: FieldChangeEvent) => {
       const raw = parseInt(e.target.value) || 0;
       const value = instance.getProperty(property) as number[];
-      value[index] = raw;
+      value[index] = fitBlueprintNumber(String(property), raw);
       setter([...value]);
       instance.setProperty(property as keyof T, value);
       tab.updateFile({ coalesceKey: `${String(property)}:${index}` });
@@ -605,7 +606,7 @@ export class ForgeGameObject extends EventListenerModel {
   };
   
   /**
-   * Creates a handler for updating WORD fields (1-65535)
+   * Creates a handler for updating WORD fields (0-65535)
    */
   createWordFieldHandler = <T extends ForgeGameObject>(
     setter: (value: number) => void,
