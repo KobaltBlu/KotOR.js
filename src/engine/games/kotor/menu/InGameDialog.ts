@@ -84,7 +84,7 @@ export class InGameDialog extends GameMenu {
     this.replyListHeight = this.LB_REPLIES.extent.height;
     this.LB_REPLIES.onClicked = (_entry: DLGNode, _control: any, index: number) => {
       if (index < 0) return;
-      GameState.CutsceneManager.selectReplyAtIndex(index);
+      GameState.CutsceneManager.selectReplyAtIndex(index, false);
     }
 
     this.topBar = new GUINode();
@@ -286,7 +286,7 @@ export class InGameDialog extends GameMenu {
       return;
     }
     if (!this.LB_REPLIES.selectedItem) return;
-    this.LB_REPLIES.selectedItem.click();
+    GameState.CutsceneManager.selectReplyAtIndex(this.LB_REPLIES.selectionIndex);
   }
 
   triggerControllerStartPress() {

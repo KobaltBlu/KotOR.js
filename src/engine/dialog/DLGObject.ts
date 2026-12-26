@@ -3,7 +3,7 @@ import type { Creature } from "@engine/module/creature/Creature";
 import type { GameObject } from "@engine/module/game-object/GameObject";
 import { GpuOdysseyModel } from "@engine/render/gpu/GpuOdysseyModel";
 import { GameModels } from "@engine/render/gpu/GameModels";
-import { DLGNode } from "@engine/dialog/DLGNode";
+import { DLGNode, DummyScriptInstance } from "@engine/dialog/DLGNode";
 import { GFFObject } from "@core/resource/GFFObject";
 import { ResourceTypes } from "@core/resource/ResourceTypes";
 import { Box3 } from "@math";
@@ -76,7 +76,7 @@ export class DLGObject {
   alienRaceOwner: number;
   /** DLG root DelayEntry — default entry delay in seconds when node Delay is -1. */
   delayEntry: number = 0;
-  /** DLG root DelayReply — default reply delay in seconds. */
+  /** DLG root DelayReply, which neither game uses: replies take DelayEntry too. */
   delayReply: number = 0;
 
   constructor(resref = ''){
@@ -190,7 +190,7 @@ export class DLGObject {
     if(this.gff.RootNode.hasField('ReplyList')){
       const replies = this.gff.RootNode.getFieldByLabel('ReplyList').getChildStructs();
       for(let i = 0; i < replies.length; i++){
-        let node = DLGNode.FromDialogStruct(replies[i], this, this.delayReply);
+        let node = DLGNode.FromDialogStruct(replies[i], this, this.delayEntry);
         node.nodeType = DLGNodeType.REPLY;
         this.replyList.push( node );
       }
@@ -292,7 +292,7 @@ export class DLGObject {
         if(struct.hasField('Active')){
           const resref = struct.getFieldByLabel('Active').getValue();
           if(resref){
-            linkNode.isActive = GameState.NWScript.Load(resref);
+            linkNode.isActive = GameState.NWScript.Load(resref) || new DummyScriptInstance(null);
             if(linkNode.isActive){
               linkNode.isActive.name = resref;
             }
@@ -302,7 +302,7 @@ export class DLGObject {
         if(struct.hasField('Active2')){
           const resref = struct.getFieldByLabel('Active2').getValue();
           if(resref){
-            linkNode.isActive2 = GameState.NWScript.Load(resref);
+            linkNode.isActive2 = GameState.NWScript.Load(resref) || new DummyScriptInstance(null);
             if(linkNode.isActive2){
               linkNode.isActive2.name = resref;
             }
@@ -317,6 +317,17 @@ export class DLGObject {
       }
     }
 
+  }
+
+  /**
+   * Both games refuse a conversation with a link that has no index or one past
+   * the count of the lines it points at. One equal to the count gets by.
+   */
+  hasBrokenLinks(): boolean {
+    const broken = (links: DLGNode[], count: number) => links.some((link) => (link.index >>> 0) > count);
+    return broken(this.startingList, this.entryList.length)
+      || this.entryList.some((entry) => broken(entry.replies, this.replyList.length))
+      || this.replyList.some((reply) => broken(reply.entries, this.entryList.length));
   }
 
   getReplyByIndex( index = -1 ){
@@ -585,6 +596,10 @@ export class DLGObject {
         if(buffer){
           this.gff = new GFFObject(buffer);
           this.init();
+          if(this.hasBrokenLinks()){
+            reject();
+            return;
+          }
           resolve();
         }else{
           reject();
@@ -595,10 +610,15 @@ export class DLGObject {
     });
   }
 
-  static FromGFFObject(gff: GFFObject): DLGObject {
+  /** Undefined when the conversation cannot be used. */
+  static FromGFFObject(gff: GFFObject): DLGObject | undefined {
     const dlg = new DLGObject();
     dlg.gff = gff;
     dlg.init();
+    if(dlg.hasBrokenLinks()){
+      console.warn('DLGObject: a link points past the end of its list');
+      return undefined;
+    }
     return dlg;
   }
 

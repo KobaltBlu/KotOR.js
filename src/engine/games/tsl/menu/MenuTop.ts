@@ -169,6 +169,7 @@ export class MenuTop extends K1_MenuTop {
   }
 
   onTabUpdate(delta: number) {
+    super.onTabUpdate(delta);
     if(!this.characterAt(0)) return;
     this.UpdatePartyUI();
     // The bar itself isn't updated with the screens, so the marks pulse here.

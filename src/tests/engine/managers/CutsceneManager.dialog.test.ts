@@ -127,7 +127,7 @@ describe('CutsceneManager.computeEntryDelaySeconds', () => {
     expect(CutsceneManager.computeEntryDelaySeconds(entry)).toBe(0.01);
   });
 
-  test('uses spoken estimate for non-empty text when Delay unset', () => {
+  test('uses the reading time in whole seconds for non-empty text when Delay unset', () => {
     CutsceneManager.cutsceneMode = CutsceneMode.DIALOG;
     const entry = new DLGNode() as any;
     entry.delay = DLGNode.DELAY_UNSET;
@@ -135,7 +135,7 @@ describe('CutsceneManager.computeEntryDelaySeconds', () => {
     entry.text = 'Hi';
     entry.sound = '';
     entry.vo_resref = '';
-    const expected = Math.max(0.01, 'Hi'.length * 0.11 + 1.0);
+    const expected = 1; // 2 * 0.11 + 1 = 1.22
     expect(CutsceneManager.computeEntryDelaySeconds(entry)).toBeCloseTo(expected, 5);
   });
 

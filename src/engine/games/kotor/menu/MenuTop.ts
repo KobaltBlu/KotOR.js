@@ -2,6 +2,7 @@ import { GameMenu } from "@engine/gui";
 import type { GUIControl, GUIButton } from "@engine/gui";
 import { GameEngineType } from "@core/enums/engine/GameEngineType";
 import { GameState } from "@engine/runtime/GameState";
+import { pulseJournalMark } from "@engine/games/journalMark";
 
 /** The Endar Spire's script that moves Trask's lessons on as the player goes through the menus. */
 const SCREEN_CHANGE_SCRIPT = 'k_pend_screenchg';
@@ -94,7 +95,11 @@ export class MenuTop extends GameMenu {
   }
 
   /** Runs each frame while one of the in-game screens is up. */
-  onTabUpdate(_delta: number){}
+  onTabUpdate(delta: number){
+    // The bar itself isn't updated with the screens, so the mark pulses here.
+    pulseJournalMark(this.LBLH_JOU);
+    this.LBLH_JOU?.update(delta);
+  }
 
   /** One of the in-game screens came up. Only the first game runs a script for it. */
   onTabOpened(){

@@ -17,6 +17,7 @@ import { NWScriptEventType } from '@core/enums/nwscript/NWScriptEventType';
 import { GFFDataType } from '@core/enums/resource/GFFDataType';
 import { GFFField } from '@core/resource/GFFField';
 import { GFFStruct } from '@core/resource/GFFStruct';
+import { EventFeedbackMessage } from '@engine/events/EventFeedbackMessage';
 import { GameEventFactory } from '@engine/events/GameEventFactory';
 import { NWScriptEventFactory } from '@engine/nwscript/events/NWScriptEventFactory';
 import { NWScript } from '@engine/nwscript/NWScript';
@@ -145,4 +146,19 @@ describe('saved events', () => {
     back.eventDataFromStruct(old);
     expect([back.impactScript, back.impactPosition.x]).toEqual(['k_old', 7]);
   });
+});
+
+it('a waiting feedback message keeps its type and values', () => {
+  const event = new EventFeedbackMessage();
+  event.messageType = 3;
+  event.intList = [42, 7];
+  event.objectList = [5];
+  event.stringList = ['Bastila'];
+  event.exportCallerId = () => 1;
+  event.exportObjectId = () => 1;
+  const data = event.export().getFieldByLabel('EventData').getChildStructs()[0];
+  expect(data.getFieldByLabel('ObjectIDList').getChildStructs()).toHaveLength(1);
+  const loaded = new EventFeedbackMessage();
+  loaded.eventDataFromStruct(data);
+  expect([loaded.messageType, loaded.intList, loaded.objectList, loaded.stringList]).toEqual([3, [42, 7], [5], ['Bastila']]);
 });

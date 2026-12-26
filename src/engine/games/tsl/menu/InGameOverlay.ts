@@ -3,6 +3,7 @@ import { GameState } from "@engine/runtime/GameState";
 import { LBL_MapView } from "@engine/gui";
 import type { GUILabel, GUIButton, GUICheckBox, GUIProgressBar } from "@engine/gui";
 import { InGameOverlay as K1_InGameOverlay, type SlotTooltips } from "@engine/games/kotor/menu/InGameOverlay";
+import { pulseJournalMark } from "@engine/games/journalMark";
 import { ActionMenuManager } from "@engine/menu/ActionMenuManager";
 import { TalentObject } from "@engine/talents";
 import { EngineMode } from "@engine/enums/engine/EngineMode";
@@ -459,6 +460,11 @@ export class InGameOverlay extends K1_InGameOverlay {
     this.BTN_TARGETDOWN0.flipY();
     this.BTN_TARGETDOWN1.flipY();
     this.BTN_TARGETDOWN2.flipY();
+  }
+
+  update(delta = 0) {
+    pulseJournalMark(this.BTN_JOU);
+    super.update(delta);
   }
 
   resize() {

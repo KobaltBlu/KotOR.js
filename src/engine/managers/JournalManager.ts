@@ -158,6 +158,11 @@ export class JournalManager {
     summary.UpdateStatus(entry?.isComplete?.() ? StatusUpdate.QUEST_COMPLETE_SOUND : StatusUpdate.NEW_QUEST_SOUND);
   }
 
+  /** Whether a quest was added or updated since the player last looked at it. */
+  static HasNewEntries(): boolean {
+    return JournalManager.Entries.some((entry) => entry.isNew);
+  }
+
   static RemoveJournalQuestEntry(szPlotID: string = ''): boolean {
     const entry = JournalManager.GeJournalEntryByTag(szPlotID);
     const index = JournalManager.Entries.indexOf(entry);

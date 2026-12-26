@@ -341,6 +341,7 @@ describe('equipment screen', () => {
     const effect = { type: GameEffectType.EffectDamageIncrease, applied: true, getInt: (i: number) => [2, 1, 28][i] ?? 0 };
     gs.SWRuleSet = { racialTypeCount: 28 };
     const figures = (Menu: any, raise: boolean) => {
+      gs.GameKey = Menu === TSLMenuEquipment ? 'TSL' : 'KOTOR';
       const hero = open(Menu);
       if(raise) hero.effects.push(effect);
       worn.set(Slot.RIGHTHAND, sword);

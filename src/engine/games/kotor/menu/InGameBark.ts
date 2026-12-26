@@ -1,7 +1,6 @@
 import { EngineMode } from "@engine/enums/engine/EngineMode";
 import { GameMenu, commitGuiTransform } from "@engine/gui";
 import type { GUILabel } from "@engine/gui";
-import { Vector3 } from "@math";
 import { GameState } from "@engine/runtime/GameState";
 import { DLGNodeType } from "@core/enums";
 import { DLGNode } from "@engine/dialog/DLGNode";
@@ -13,6 +12,11 @@ import { AudioPriorityGroup } from "@core/enums/audio/AudioPriorityGroup";
 import { GameEngineType } from "@core/enums/engine/GameEngineType";
 import { computeHeightAtPoint } from "@engine/pathfinding/openWalkLocation";
 import type { GameObject } from "@engine/module/game-object/GameObject";
+
+/** Kept clear of the bubble at each side of the screen. */
+const SAFE_MARGIN = 48;
+/** From the bubble's edge to its text. */
+const TEXT_INSET = 5;
 
 /**
  * InGameBark class.
@@ -43,6 +47,13 @@ export class InGameBark extends GameMenu {
   /** Who barks. Without one the bark has no position and no range. */
   speaker: GameObject;
   ignoreRange: boolean = false;
+  /** Where the bubble goes, and how wide it is beside the minimap. */
+  private layoutLeft = 0;
+  private layoutTop = 0;
+  private layoutWidth = 0;
+  /** The corner a script asked for (TSL); -1 keeps the layout's. */
+  private screenX = -1;
+  private screenY = -1;
   /** Cancels in-flight playStreamWave callbacks when a newer bark replaces them. */
   private barkAudioGeneration: number = 0;
 
@@ -59,15 +70,51 @@ export class InGameBark extends GameMenu {
   async menuControlInitializer(skipInit: boolean = false) {
     await super.menuControlInitializer();
     if(skipInit) return;
-    return new Promise<void>((resolve, reject) => {
-      this.LBL_BARKTEXT.addEventListener('click', (e) => {
-        e.stopPropagation();
-        this.bHasAudio = false;
-        this.bAudioPlayed = true;
-        this.barkTimer = 0;
-      });
-      resolve();
-    });
+    this.rememberLayout();
+  }
+
+  protected rememberLayout(){
+    const extent = this.tGuiPanel.extent;
+    this.layoutLeft = extent.left;
+    this.layoutTop = extent.top;
+    this.layoutWidth = extent.width;
+  }
+
+  /**
+   * Put the bubble at its corner. It runs the width of the screen while the
+   * minimap is off, and is as tall as its text.
+   */
+  private placeBark(textChanged = false){
+    const viewportWidth = GameState.ResolutionManager.getViewportWidth();
+    const viewportHeight = GameState.ResolutionManager.getViewportHeight();
+    const room = Math.trunc(viewportWidth / this.scale) - SAFE_MARGIN * 2;
+    const left = this.screenX != -1 ? this.screenX / this.scale : this.layoutLeft;
+    const top = this.screenY != -1 ? this.screenY / this.scale : this.layoutTop;
+    let width = GameState.MenuManager.InGameOverlay?.LBL_MAPBORDER?.isVisible() ? this.layoutWidth : room;
+    if(GameState.GameKey == GameEngineType.TSL){
+      width = Math.min(width, room - left);
+    }
+
+    const panel = this.tGuiPanel;
+    const label = this.LBL_BARKTEXT;
+    if(textChanged || panel.extent.width != width){
+      label.extent.width = width - TEXT_INSET * 2;
+      label.updateTextGeometry(label.getText());
+      label.extent.height = Math.ceil(label.textSize.y);
+      label.placeText();
+      label.widget.position.set(0, 0, label.widget.position.z);
+      commitGuiTransform(label.widget);
+      panel.extent.width = width;
+      panel.extent.height = label.extent.height + TEXT_INSET * 2;
+      panel.resizeControl();
+    }
+    const x = -viewportWidth / 2 + (left + width / 2) * this.scale;
+    const y = viewportHeight / 2 - (top + panel.extent.height / 2) * this.scale;
+    if(panel.widget.position.x != x || panel.widget.position.y != y){
+      panel.widget.position.x = x;
+      panel.widget.position.y = y;
+      commitGuiTransform(panel.widget);
+    }
   }
   
   /** How far down the screen the bark reaches, in pixels, or undefined when there is none. */
@@ -111,24 +158,9 @@ export class InGameBark extends GameMenu {
     this.barkTimer = outText.length * 0.11 + 1;
     this.show();
     this.LBL_BARKTEXT.setText(entry.getOwnText());
-    let size = new Vector3();
-    this.LBL_BARKTEXT.text.geometry.boundingBox?.getSize(size);
-    this.tGuiPanel.extent.height = Math.ceil(size.y) + 14;
-    this.tGuiPanel.resizeControl();
-    // TSL ActionStartConversation nBarkX/nBarkY — left/top corner override (−1 = default).
-    const width = this.tGuiPanel.extent.width * this.scale;
-    const height = this.tGuiPanel.extent.height * this.scale;
-    if(screenX >= 0 && screenY >= 0){
-      const halfW = GameState.ResolutionManager.getViewportWidth() / 2;
-      const halfH = GameState.ResolutionManager.getViewportHeight() / 2;
-      this.tGuiPanel.widget.position.x = -halfW + screenX + width / 2;
-      this.tGuiPanel.widget.position.y = halfH - screenY - height / 2;
-    }else{
-      this.tGuiPanel.widget.position.x = -GameState.ResolutionManager.getViewportWidth() / 2 + width / 2 + 10 * this.scale;
-      this.tGuiPanel.widget.position.y = GameState.ResolutionManager.getViewportHeight() / 2 - height / 2 - 134 * this.scale;
-    }
-    commitGuiTransform(this.tGuiPanel.widget);
-    this.LBL_BARKTEXT.setText(entry.getOwnText());
+    this.screenX = screenX;
+    this.screenY = screenY;
+    this.placeBark(true);
 
     const voResRef = entry.getBarkSoundResRef();
     if (voResRef) {
@@ -219,6 +251,7 @@ export class InGameBark extends GameMenu {
       this.close();
       return;
     }
+    if(this.currentEntry){ this.placeBark(); }
     this.barkTimer = Math.max(0, this.barkTimer - delta);
     // The voice was cut off for being out of earshot: the text stays to be read.
     if(this.audioNode && this.audioEmitter?.currentSound !== this.audioNode){

@@ -92,10 +92,7 @@ export class InGameComputerCam extends GameMenu {
     }
   }
 
-  /**
-   * SetLiveFeedMessageVisible
-   * hidden when CamVidEffect is -2 or 10.
-   */
+  /** Whether the shot's message shows; TSL hides it for CamVidEffect -2 and 10. */
   setLiveFeedVisible(visible: boolean) {
     if(!this.LBL_LIVEFEED){ return; }
     if(visible){

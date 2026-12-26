@@ -1004,10 +1004,18 @@ export class CutsceneManager {
     if(!this.currentEntry.skippable) { return; }
     if(this.currentEntry.checkList.isSkipped){ return; }
     if(this.currentEntry.repliesShown){ return; }
+    if(this.isWaitingForBars()){ return; }
     this.currentEntry.checkList.isSkipped = true;
     this.audioEmitter.stop();
     this.currentEntry.resetLIP();
     this.showReplies(this.currentEntry);
+  }
+
+  /** The first line is not on screen, and cannot be skipped, until the black bars are in. */
+  static isWaitingForBars(): boolean {
+    if(this.dialog?.getConversationType() == DLGConversationType.COMPUTER){ return false; }
+    const menu = GameState.MenuManager.InGameDialog;
+    return !!menu?.canLetterbox && !menu.letterBoxed;
   }
 
   /**
@@ -1140,8 +1148,8 @@ export class CutsceneManager {
       if(entry.noReadingTime){
         return 0.01;
       }
-      // SetDialogDelay floors the spoken-time estimate to 0.01s
-      return Math.max(0.01, DLGNode.estimateSpokenTimeSeconds(entry.getCompiledString()));
+      // The reading time counts in whole seconds, and is at least 0.01.
+      return Math.max(0.01, Math.trunc(DLGNode.estimateSpokenTimeSeconds(entry.getCompiledString())));
     }
 
     if((entry.delay >>> 0) === DLGNode.DELAY_UNSET){
@@ -1174,8 +1182,9 @@ export class CutsceneManager {
   /**
    * Select a reply at an index
    * @param index - The index of the reply to select
+   * @param sound - Play the click; a mouse click on the row has its own
    */
-  static selectReplyAtIndex(index: number) {
+  static selectReplyAtIndex(index: number, sound: boolean = true) {
     if(this.replySelectLocked){
       return;
     }
@@ -1188,6 +1197,9 @@ export class CutsceneManager {
     if(this.state != ConversationState.WAITING_FOR_PC_CHOICE){
       console.warn('CutsceneManager.selectReplyAtIndex: Not in waiting for pc choice state');
       return;
+    }
+    if(sound && !this.paused){
+      GameState.guiAudioEmitter?.playSoundFireAndForget('gui_click');
     }
     this.onReplySelect(reply);
   }
@@ -2487,7 +2499,8 @@ export class CutsceneManager {
       // Re-apply each tick like Control type-6 (stored shot → dialog cam).
       this.setPlaceableCamera(this.cameraState.cameraID);
       if(isComputer){
-        const camVid = this.currentEntry?.camVidEffect ?? -1;
+        // The shot, and with it the message, stays while the replies are listed.
+        const camVid = (this.currentEntry ?? this.lastDialogEntry)?.camVidEffect ?? -1;
         GameState.MenuManager.InGameComputerCam.setLiveFeedVisible(
           this.isComputerLiveFeedVisible(camVid)
         );

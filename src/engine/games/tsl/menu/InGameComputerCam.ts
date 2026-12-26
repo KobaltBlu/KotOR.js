@@ -32,4 +32,10 @@ export class InGameComputerCam extends K1_InGameComputerCam {
     });
   }
 
+  /** The "return to interface" message is the one that comes and goes here. */
+  setLiveFeedVisible(visible: boolean) {
+    if(visible) this.LBL_RETURN?.show();
+    else this.LBL_RETURN?.hide();
+  }
+
 }

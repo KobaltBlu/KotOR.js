@@ -58,6 +58,10 @@ export function createDefaultLabelOrProtoItemRow(
   ctrl.offset = list.offset;
   ctrl.node = node;
   ctrl.setList(list);
+  const borderColor = ctrl.defaultColor.clone();
+  if (list.rowTextColor) {
+    ctrl.defaultColor.copy(list.rowTextColor);
+  }
 
   const widget = ctrl.createControl();
   ctrl.setTextColor(ctrl.defaultColor.r, ctrl.defaultColor.g, ctrl.defaultColor.b);
@@ -67,7 +71,7 @@ export function createDefaultLabelOrProtoItemRow(
   list.itemGroup.add(widget);
 
   ctrl.setHighlightColor(ctrl.defaultHighlightColor.r, ctrl.defaultHighlightColor.g, ctrl.defaultHighlightColor.b);
-  ctrl.setBorderColor(ctrl.defaultColor.r, ctrl.defaultColor.g, ctrl.defaultColor.b);
+  ctrl.setBorderColor(borderColor.r, borderColor.g, borderColor.b);
 
   // Scroll-only description rows: hit-test OK, no hover hilight/pulse chrome.
   if (list.bitFlags.noSelectMode) {
