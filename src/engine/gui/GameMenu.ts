@@ -947,7 +947,8 @@ export class GameMenu {
   activatePadControl(control: GUIControl){
     if(this.isPadListBox(control)){
       const row = control.selectedItem ?? control.children[Math.max(0, control.selectionIndex)];
-      row?.click();
+      if(row && (control as GUIListBox).onActivated) (control as GUIListBox).activateSelected();
+      else row?.click();
       return;
     }
     if(this.isPadSlider(control)) return;

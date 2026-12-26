@@ -16,6 +16,7 @@ import { WeaponWield } from "@core/enums/combat/WeaponWield";
 import { ActionType } from "@core/enums/actions/ActionType";
 import { ActionParameterType } from "@core/enums/actions/ActionParameterType";
 import { WeaponType } from "@core/enums/combat/WeaponType";
+import { DamageType } from "@core/enums/combat/DamageType";
 import { DiceType } from "@core/enums/combat/DiceType";
 import { GameEngineType } from "@core/enums/engine/GameEngineType";
 import { FeedbackOption } from "@engine/enums/engine/FeedbackOption";
@@ -23,6 +24,7 @@ import { GameEffectDurationType } from "@core/enums/effects/GameEffectDurationTy
 import { TextSprite3D } from "@engine/render/TextSprite3D";
 import { CombatAttackData } from "@engine/combat/CombatAttackData";
 import type { CombatRoundAction } from "@engine/combat/CombatRoundAction";
+import type { LastRound } from "@engine/combat/CombatData";
 import { CombatRoundAction as CombatRoundActionClass } from "@engine/combat/CombatRoundAction";
 import { queueAttackActions } from "@engine/combat/attackActionQueue";
 import { duelLog, duelWho } from "@engine/combat/duelDebug";
@@ -39,16 +41,40 @@ import {
   spawnWorldImpactVfx,
   VFX_COM_BLASTER_IMPACT_GROUND,
 } from "@engine/combat/rangedImpactVfx";
+import { playSpecialAttackVisual } from "@engine/combat/specialAttackVisuals";
 import { hasVisualLos } from "@engine/pathfinding/visualLos";
 import { GameState } from "@engine/runtime/GameState";
 import { getAttackEffectBonus } from "@engine/effects/effectBonuses";
+import { BLASTER_DAMAGE_FLAG, isUnableToDeflect } from "@engine/combat/deflectionRules";
 import { getSlotAttackType } from "@engine/items/equippedItemEffects";
+import {
+  countFuryKill,
+  getCrushOppositionBonus,
+  getDualStrikeBonus,
+  getInspireFollowersBonus,
+  getPlayerCharismaBonus,
+  getTargetingFeat,
+} from "@engine/combat/tslAttackBonuses";
+import { createWeaponFeatEffects } from "@engine/combat/weaponFeatEffects";
 import { createWeaponOnHitEffects } from "@engine/combat/weaponOnHitEffects";
 import { AutoPauseState } from "@engine/enums/engine/AutoPauseState";
 import { GFFField } from "@core/resource/GFFField";
 import { GFFDataType } from "@core/enums/resource/GFFDataType";
 import { GameObjectConstant } from "@core/enums/module/GameObjectConstant";
 import type { TalentFeat } from "@engine/talents";
+import {
+  AttackPart,
+  DeflectionPart,
+  StateResult,
+  createAttackLog,
+  duringAttack,
+  logAttack,
+  sendFeedbackTo,
+  type LogPart,
+} from "@engine/combat/combatLog";
+import { wouldHurt } from "@engine/combat/damageMitigation";
+import { getDifficultyOptMultiplier, getWeaponMaxDice } from "@engine/combat/difficultySettings";
+import { tlkText } from "@engine/world/tlkTokens";
 import { formatAttackSummaryFeedback, AttackSummaryStrRef } from "@engine/combat/attackSummaryFeedback";
 import {
   lookupCombatObjectById,
@@ -106,6 +132,12 @@ export type PendingDischargeVisual = {
 const SPELL_FORCE_DEFLECTION = 162;
 const SPELL_FORCE_REDIRECTION = 163;
 const CLASS_JEDI_WEAPONMASTER = 11;
+
+/** The weapon in hand cannot hurt this target. */
+const HITS = [AttackResult.HIT_SUCCESSFUL, AttackResult.CRITICAL_HIT, AttackResult.AUTOMATIC_HIT];
+const FEEDBACK_WEAPON_INEFFECTIVE = 0x75;
+const FEEDBACK_IMMUNE_CRITICAL = 0x7e;
+const FEEDBACK_IMMUNE_SNEAK = 0x86;
 
 /**
  * CombatRound class.
@@ -618,6 +650,11 @@ export class CombatRound {
   attackID: number = 0;
   attackGroup: number = 0;
   spellCastRound: boolean = false;
+  /**
+   * The Force power cast in this round, 0 for an item use, undefined when
+   * neither. Kept apart from the order, which is dropped once the cast is done.
+   */
+  castPowerId?: number;
   deflectArrow: boolean = true;
   weaponSucks: boolean = false;
   dodgeTarget: GameObject;
@@ -859,6 +896,7 @@ export class CombatRound {
     // ResetCombatAnimations READY snap so cutscene poses are preserved.
     this.resultsCalculated = !!this.action?.resultsCalculated;
     this.spellCastRound = false;
+    this.castPowerId = undefined;
     this.roundLength = CombatRound.ROUND_LENGTH;
     this.offHandTaken = false;
     this.extraTaken = false;
@@ -1020,27 +1058,31 @@ export class CombatRound {
     const scriptedRound = !!this.resultsCalculated;
     this.roundStarted = false;
     const combatData = this.owner.combatData;
-    combatData.lastCombatFeatUsed = undefined;
     combatData.lastForcePowerUsed = undefined;
+    const previousRound = combatData.lastRound;
+    // A round is an attack unless a power or item was used in it.
+    const lastRound: LastRound = { ...previousRound, action: 3 };
+    if(this.castPowerId !== undefined){
+      lastRound.action = 4;
+      lastRound.forcePower = this.castPowerId;
+    }
+    this.castPowerId = undefined;
 
     if(this.action){
       if(
         this.action.actionType == CombatActionType.ATTACK ||
         this.action.actionType == CombatActionType.ATTACK_USE_FEAT
       ){
-        combatData.lastAttackAction = ActionType.ActionPhysicalAttacks;
         combatData.lastAttackResult = this.action.attackResult;
-        if(this.action.feat){
-          combatData.lastCombatFeatUsed = this.action.feat;
+        if(this.action.feat && !(this.owner as Creature).equipment?.RIGHTHAND?.isRangedWeapon?.()){
+          lastRound.feat = this.action.feat.id;
         }
       }else if(this.action.actionType == CombatActionType.CAST_SPELL){
-        combatData.lastAttackAction = ActionType.ActionCastSpell;
         combatData.lastAttemptedSpellTarget = this.action.target;
         if(this.action.spell){
           combatData.lastForcePowerUsed = this.action.spell;
         }
       }else if(this.action.actionType == CombatActionType.ITEM_CAST_SPELL){
-        combatData.lastAttackAction = ActionType.ActionItemCastSpell;
         combatData.lastAttemptedSpellTarget = this.action.target;
         if(this.action.spell){
           combatData.lastForcePowerUsed = this.action.spell;
@@ -1083,6 +1125,15 @@ export class CombatRound {
     const moving = headAction?.type === ActionType.ActionMoveToPoint;
     const runEndRoundScript = normalEnd && !scriptedRound && !controlled && !ownerDead && !moving;
     this.owner.onCombatRoundEnd(runEndRoundScript);
+
+    // Only now does the round count as the last one: the script that just ran
+    // was still told about the round before it. If it left combat there is
+    // nothing to remember.
+    if(combatData.lastRound === previousRound){
+      const lastTarget = combatData.lastAttackTarget;
+      lastRound.target = lastTarget?.isDead?.() ? undefined : lastTarget;
+      combatData.lastRound = lastRound;
+    }
 
     // Body Fuel at end combat round: temporary FP = max FP
     if(isCreature(this.owner) && this.owner.bodyFuel){
@@ -1153,13 +1204,14 @@ export class CombatRound {
    * @param delta - The delta time to update the round for
    */
   update(delta: number = 0){
+    const deltaMs = delta * 1000;
+    // A blow on its way lands even when the round is over or was cut short.
+    this.processPendingDamage(deltaMs);
+
     // A pause also runs down outside a started round: an equip/unequip
     // dispatched between rounds pauses the round, and if the pause never
     // expired the creature would stay in combat with its queue blocked.
     if(!this.roundStarted && !this.roundPaused) return;
-
-    const deltaMs = delta * 1000;
-    this.processPendingDamage(deltaMs);
 
     if(this.roundPaused){
       // Engaged slave whose master object is gone: end the round
@@ -1291,6 +1343,7 @@ export class CombatRound {
    * place it flies on to, picked as the defender's own missed shot at the shooter.
    */
   launchBolt(attack: CombatAttackData){
+    this.reportAttack(attack);
     const shooter = this.owner as Creature;
     const defender = attack.reactObject;
     if(
@@ -1333,6 +1386,7 @@ export class CombatRound {
     attack.damageApplyDelay = -1;
 
     const owner = this.owner as Creature;
+    this.reportAttack(attack);
     const scripted = !!this.resultsCalculated;
     // ResolveOnHitVisuals — skipped on resultsCalculated (ResolveDamage scripted)
     if(!scripted){
@@ -1419,8 +1473,9 @@ export class CombatRound {
    * SetSpellCastRound
    * marks this round as a spell cast and stores the spell id on the creature.
    */
-  setSpellCastRound(_spellId: number = -1, _metaFlag: number = 0){
+  setSpellCastRound(spellId: number = -1, _metaFlag: number = 0){
     this.spellCastRound = true;
+    this.castPowerId = spellId;
   }
 
   /**
@@ -1671,10 +1726,13 @@ export class CombatRound {
   /**
    * ClearAllAttacks
    * reset AttackList[5] swing data. Does **not** clear the scheduled action list.
+   * A blow already on its way still lands.
    */
   clearAllAttacks(){
     for(let i = 0; i < this.attackList.length; i++){
-      this.attackList[i]?.reset?.();
+      const attack = this.attackList[i];
+      if(attack && attack.damageApplyDelay >= 0 && !attack.damageApplied) continue;
+      attack?.reset?.();
     }
   }
 
@@ -1818,6 +1876,13 @@ export class CombatRound {
       combatAction.target.combatData.lastAttacker = creature;
       creature.combatData.lastAttackResult = combatAction.attackResult;
       combatAction.target.onAttacked(combatAction.actionType);
+    }
+
+    if(!combatAction.resultsCalculated){
+      const damage = this.attackList.slice(0, this.currentAttack)
+        .filter((attack) => HITS.includes(attack.attackResult))
+        .reduce((sum, attack) => sum + attack.getTotalDamage(), 0);
+      countFuryKill(creature, combatAction.target, damage);
     }
 
     this.calculateRoundAnimations(creature, combatAction);
@@ -2044,14 +2109,14 @@ export class CombatRound {
   }
 
   /**
-   * ResolveMeleeAttack coup_de_grace gate:
-   * target creature debilitated/dying, total level < 5, not party-UI path → Automatic Hit.
+   * K1 only: a melee hit on a helpless creature below level 5 that isn't in
+   * the party always lands and kills.
    */
-  shouldCoupDeGrace(target: Creature): boolean {
-    if(!target) return false;
+  shouldCoupDeGrace(target: Creature, rangedAttack: boolean): boolean {
+    if(!target || rangedAttack || GameState.GameKey === GameEngineType.TSL) return false;
     if(GameState.PartyManager?.party?.indexOf(target) >= 0) return false;
     if(target.getTotalClassLevel() >= 5) return false;
-    return !!(target.isDebilitated?.() || (typeof target.getHP === 'function' && target.getHP() <= 0));
+    return !!target.isDebilitated?.();
   }
 
   /**
@@ -2063,13 +2128,14 @@ export class CombatRound {
 
   /**
    * Ability modifier for attack rolls. Ranged uses DEX; melee uses STR unless
-   * TSL Finesse feats allow the better of STR/DEX.
+   * TSL Finesse feats allow the better of STR/DEX. The melee feat covers
+   * lightsabers too, but never bare hands. Dexterity is no help to the helpless.
    */
   getAttackAbilityModifier(creature: Creature, weapon: Item | undefined): number {
     const strMod = CombatRound.GetMod(creature.getSTR());
     let dexMod = CombatRound.GetMod(creature.getDEX());
     const isTSL = GameState.GameKey == GameEngineType.TSL;
-    if(!isTSL && creature.isDebilitated?.()){
+    if(creature.isDebilitated?.()){
       dexMod = Math.min(dexMod, 0);
     }
     if(weapon?.isRangedWeapon()){
@@ -2080,51 +2146,52 @@ export class CombatRound {
       // K1: lightsabers always use the better of STR and DEX.
       return lightsaber ? Math.max(strMod, dexMod) : strMod;
     }
-    if(lightsaber){
-      return creature.getHasFeat(CombatFeatType.FINESSE_LIGHTSABERS) ? Math.max(strMod, dexMod) : strMod;
-    }
-    if(creature.getHasFeat(CombatFeatType.FINESSE_MELEE_WEAPONS)){
-      return Math.max(strMod, dexMod);
-    }
-    return strMod;
+    const wield = weapon?.getWeaponWield();
+    const finesse =
+      (lightsaber && creature.getHasFeat(CombatFeatType.FINESSE_LIGHTSABERS)) ||
+      (
+        (wield === WeaponWield.STUN_BATON || wield === WeaponWield.ONE_HANDED_SWORD || wield === WeaponWield.TWO_HANDED_SWORD) &&
+        creature.getHasFeat(CombatFeatType.FINESSE_MELEE_WEAPONS)
+      );
+    return finesse ? Math.max(strMod, dexMod) : strMod;
   }
 
   /**
    * Full to-hit modifier vs target.
    * @param offHandSwing - true for the off-hand swing of a dual-wield / double-weapon round
+   * @param parts - filled with what the modifier is made of, for the log
    */
   getAttackModifierVersus(
     creature: Creature,
     weapon: Item | undefined,
     weaponSlot: ModuleCreatureArmorSlot,
     combatAction: CombatRoundAction,
-    offHandSwing: boolean = weaponSlot == ModuleCreatureArmorSlot.LEFTHAND
+    offHandSwing: boolean = weaponSlot == ModuleCreatureArmorSlot.LEFTHAND,
+    parts: LogPart[] = []
   ): number {
     const isTSL = GameState.GameKey == GameEngineType.TSL;
     const ranged = !!weapon?.isRangedWeapon();
     const target = isCreature(combatAction.target) ? combatAction.target as Creature : undefined;
 
-    let modifier = creature.getBaseAttackBonus();
-    modifier += this.getAttackAbilityModifier(creature, weapon);
-    modifier += weapon?.getAttackBonus() || 0;
-
-    modifier += this.calculateTwoWeaponModifier(creature, offHandSwing);
-    modifier += this.getDuelingAttackBonus(creature);
-
-    // Special-attack feat to-hit penalty
-    if(combatAction.feat){
-      modifier -= combatAction.feat.getAttackPenalty() || 0;
-    }
+    const base = creature.getBaseAttackBonus();
+    const twoWeapons = this.calculateTwoWeaponModifier(creature, offHandSwing);
+    const smallOffHand = !offHandSwing && this.hasLightOffHand(creature) ? 2 : 0;
+    const featModifier = combatAction.feat?.getAttackModifier(weapon) || 0;
+    const duelingFeat = this.getDuelingFeat(creature);
+    const dueling: LogPart = [AttackPart.FEAT, this.getFeatText(duelingFeat), this.getDuelingAttackBonus(creature)];
+    let closeRange = 0;
+    let onRanged = 0;
+    let targeting: LogPart | undefined;
 
     if(ranged && combatAction.target?.position){
       const distSq = creature.position.distanceToSquared(combatAction.target.position);
       if(distSq <= 25){
         if(!isTSL){
           // Point-blank shots get +10.
-          modifier += 10;
+          closeRange = 10;
         }else{
-          if(creature.getHasFeat(CombatFeatType.CLOSE_COMBAT)) modifier += 1;
-          if(creature.getHasFeat(CombatFeatType.IMPROVED_CLOSE_COMBAT)) modifier += 1;
+          if(creature.getHasFeat(CombatFeatType.CLOSE_COMBAT)) closeRange += 1;
+          if(creature.getHasFeat(CombatFeatType.IMPROVED_CLOSE_COMBAT)) closeRange += 1;
         }
       }
     }
@@ -2134,40 +2201,72 @@ export class CombatRound {
       const targetWeapon = target.equipment?.RIGHTHAND;
       if(targetWeapon?.isRangedWeapon()){
         if(!isTSL){
-          modifier += 10;
+          onRanged = 10;
         }else{
           let bonus = 6;
           if(target.getHasFeat(CombatFeatType.CLOSE_COMBAT)) bonus -= 2;
           if(target.getHasFeat(CombatFeatType.IMPROVED_CLOSE_COMBAT)) bonus -= 2;
-          modifier += bonus;
+          onRanged = bonus;
         }
       }
     }
 
-    if(isTSL){
-      if(ranged){
-        for(let feat = CombatFeatType.XXXX_TARGETING_10; feat >= CombatFeatType.TARGETING_1; feat--){
-          if(creature.getHasFeat(feat)){
-            modifier += feat - CombatFeatType.TARGETING_1 + 1;
-            break;
-          }
-        }
-      }
-      if(this.isLightsaberEquipped(creature)){
-        if(creature.getHasFeat(CombatFeatType.SUPER_WEAPON_FOCUS_LIGHTSABER_III)) modifier += 3;
-        else if(creature.getHasFeat(CombatFeatType.SUPER_WEAPON_FOCUS_LIGHTSABER_II)) modifier += 2;
-        else if(creature.getHasFeat(CombatFeatType.SUPER_WEAPON_FOCUS_LIGHTSABER_I)) modifier += 1;
-        modifier += this.getLightsaberFormAttackBonus(creature, target);
-      }
+    const targetingFeat = ranged ? getTargetingFeat(creature) : undefined;
+    if(targetingFeat !== undefined){
+      targeting = [AttackPart.FEAT, this.getFeatText(targetingFeat), targetingFeat - CombatFeatType.TARGETING_1 + 1];
     }
 
-    // EffectAttackIncrease / EffectAttackDecrease
-    modifier += getAttackEffectBonus(creature, {
+    // EffectAttackIncrease / EffectAttackDecrease, and the TSL lightsaber forms
+    let effects = getAttackEffectBonus(creature, {
       attackType: CombatRound.getWeaponAttackType(weapon, weaponSlot),
       versus: target,
     });
+    if(isTSL && this.isLightsaberEquipped(creature)){
+      effects += this.getLightsaberFormAttackBonus(creature, target);
+    }
 
-    return modifier;
+    const crush = getCrushOppositionBonus(target);
+    const inspire = getInspireFollowersBonus(creature);
+    const close: LogPart = [AttackPart.CLOSE_RANGE, closeRange];
+    const melee: LogPart = [AttackPart.MELEE_ON_RANGED, onRanged];
+    const dualStrike: LogPart = [AttackPart.DUAL_STRIKE_TSL, getDualStrikeBonus(creature, combatAction.target)];
+    const all: LogPart[] = [
+      [AttackPart.BASE, base],
+      [AttackPart.TWO_WEAPONS, twoWeapons - smallOffHand],
+      [AttackPart.SMALL_OFF_HAND, smallOffHand],
+      [AttackPart.FEAT, this.getFeatText(combatAction.feat?.id), featModifier],
+      ...(targeting ? [targeting] : []),
+      ...(isTSL ? [close, melee, dueling, dualStrike] : [dueling, close, melee]),
+      [
+        this.attacksWithDexterity(creature, weapon) ? AttackPart.DEXTERITY : AttackPart.STRENGTH,
+        this.getAttackAbilityModifier(creature, weapon),
+      ],
+      [AttackPart.WEAPON_FOCUS, weapon?.getAttackBonus() || 0],
+      [AttackPart.FEAT, this.getPowerText(crush.power), crush.amount],
+      [AttackPart.FEAT, this.getPowerText(inspire.power), inspire.amount],
+      [AttackPart.EFFECTS, effects],
+      [AttackPart.PLAYER_CHARISMA_TSL, getPlayerCharismaBonus(creature)],
+    ];
+    parts.push(...all);
+    return all.reduce((sum, part) => sum + Number(part[part.length - 1]), 0);
+  }
+
+  /** Whether the ability behind the swing is Dexterity, as getAttackAbilityModifier picks it. */
+  private attacksWithDexterity(creature: Creature, weapon: Item | undefined): boolean {
+    if(weapon?.isRangedWeapon()) return true;
+    return this.getAttackAbilityModifier(creature, weapon) !== CombatRound.GetMod(creature.getSTR());
+  }
+
+  /** Name of a power, for the log. */
+  private getPowerText(id: number): string {
+    const name = id ? GameState.SWRuleSet?.spells?.[id]?.name : undefined;
+    return typeof name === 'number' && name >= 0 ? tlkText(name) : '';
+  }
+
+  /** Name of a feat, for the log. */
+  private getFeatText(id: number | undefined): string {
+    const name = id === undefined ? undefined : GameState.SWRuleSet?.feats?.[id]?.name;
+    return typeof name === 'number' && name >= 0 ? tlkText(name) : '';
   }
 
   /**
@@ -2175,9 +2274,19 @@ export class CombatRound {
    * off hand (TSL also counts fighting unarmed).
    */
   getDuelingAttackBonus(creature: Creature): number {
+    switch(this.getDuelingFeat(creature)){
+      case CombatFeatType.MASTER_DUELING: return 3;
+      case CombatFeatType.ADVANCED_DUELING: return 2;
+      case CombatFeatType.DUELING: return 1;
+    }
+    return 0;
+  }
+
+  /** Best dueling feat that counts with what the creature holds. */
+  private getDuelingFeat(creature: Creature): CombatFeatType | undefined {
     const right = creature.equipment?.RIGHTHAND;
     const left = creature.equipment?.LEFTHAND;
-    if(left) return 0;
+    if(left) return undefined;
     let qualifies = false;
     if(right){
       const wield = right.getWeaponWield();
@@ -2185,11 +2294,9 @@ export class CombatRound {
     }else{
       qualifies = GameState.GameKey == GameEngineType.TSL;
     }
-    if(!qualifies) return 0;
-    if(creature.getHasFeat(CombatFeatType.MASTER_DUELING)) return 3;
-    if(creature.getHasFeat(CombatFeatType.ADVANCED_DUELING)) return 2;
-    if(creature.getHasFeat(CombatFeatType.DUELING)) return 1;
-    return 0;
+    if(!qualifies) return undefined;
+    return [CombatFeatType.MASTER_DUELING, CombatFeatType.ADVANCED_DUELING, CombatFeatType.DUELING]
+      .find((feat) => creature.getHasFeat(feat));
   }
 
   /** TSL lightsaber form to-hit bonuses (caller checks a lightsaber is equipped). */
@@ -2345,9 +2452,7 @@ export class CombatRound {
     }
 
     if(offItem.getWeaponType() == WeaponType.INVALID) return 0;
-    const doubleWeapon = offItem.getWeaponWield() == WeaponWield.TWO_HANDED_SWORD;
-    const relativeSize = ((offItem.getBaseItem()?.weaponSize as number) || 0) - this.getCreatureSize(creature);
-    let modifier = (relativeSize == -1 || doubleWeapon) ? -4 : -6;
+    let modifier = this.hasLightOffHand(creature) ? -4 : -6;
     if(creature.getHasFeat(CombatFeatType.TWO_WEAPON_MASTERY)){
       modifier += 4;
     }else if(creature.getHasFeat(CombatFeatType.TWO_WEAPON_ADVANCED)){
@@ -2364,6 +2469,15 @@ export class CombatRound {
       }
     }
     return modifier;
+  }
+
+  /** A small off-hand weapon, or a double weapon, makes the main hand's penalty 2 less. */
+  private hasLightOffHand(creature: Creature): boolean {
+    if(!creature || creature.isSimpleCreature()) return false;
+    const offItem = this.getTwoWeaponOffItem(creature);
+    if(!offItem || offItem.getWeaponType() == WeaponType.INVALID) return false;
+    if(offItem.getWeaponWield() == WeaponWield.TWO_HANDED_SWORD) return true;
+    return ((offItem.getBaseItem()?.weaponSize as number) || 0) - this.getCreatureSize(creature) == -1;
   }
 
   /**
@@ -2399,15 +2513,22 @@ export class CombatRound {
     target: Creature,
     rangedAttack: boolean,
     outCanDeflect?: { value: boolean },
-    shield?: { weapon: Item | undefined, row: number }
+    shield?: { weapon: Item | undefined, row: number },
+    weapon: Item | undefined = shield?.weapon
   ): boolean {
     if(!rangedAttack || !target) return false;
     if(target.isDead?.()) return false;
     if(outCanDeflect) outCanDeflect.value = true;
 
     const isTSL = GameState.GameKey == GameEngineType.TSL;
-    const helpless = !!target.isDebilitated?.() || !!target.getDeadTemp?.();
-    const throwing = !!target.hasEffect?.(GameEffectType.EffectLightSaberThrow);
+    const helpless = isTSL
+      ? isUnableToDeflect(target)
+      : !!target.isDebilitated?.() || !!target.getDeadTemp?.();
+    // TSL's Force Redirection still guards a Jedi whose lightsaber is in the air.
+    const throwing = !!target.hasEffect?.(GameEffectType.EffectLightSaberThrow) &&
+      !(isTSL && target.getHasSpell(SPELL_FORCE_REDIRECTION));
+    // In TSL the training only works against blaster fire.
+    const stoppable = !isTSL || !!((weapon?.getDamageFlags?.() ?? 0) & BLASTER_DAMAGE_FLAG);
 
     const hasJediDefense =
       target.getHasFeat(CombatFeatType.JEDI_DEFENSE) ||
@@ -2417,6 +2538,7 @@ export class CombatRound {
     if(hasJediDefense && !helpless){
       if(
         !throwing &&
+        stoppable &&
         this.isLightsaberEquipped(target) &&
         this.areFacingEachOther(attacker, target)
       ){
@@ -2560,7 +2682,7 @@ export class CombatRound {
     if(!isCreature(target)) return false;
 
     const canDeflect = { value: true };
-    if(!this.isProjectileParryable(attacker, target, attack.rangedAttack, canDeflect)){
+    if(!this.isProjectileParryable(attacker, target, attack.rangedAttack, canDeflect, undefined, attack.attackWeapon)){
       return false;
     }
 
@@ -2574,26 +2696,30 @@ export class CombatRound {
       return true;
     }
 
-    // Opposed roll: d20 + BAB + DEX + Jedi Defense (+3/+6) + deflection effects
-    let defenderRoll = this.rollD20();
-    defenderRoll += target.getBaseAttackBonus();
-    defenderRoll += CombatRound.GetMod(target.getDEX());
-    defenderRoll += this.getBlasterDeflectionBonus(target);
-
+    // Opposed roll: d20 + BAB + Jedi Defense (+3/+6) + deflection effects. No ability counts.
+    const parts: LogPart[] = [[DeflectionPart.ROLL, this.rollD20()]];
+    const addFeat = (feat: CombatFeatType, amount: number) => {
+      parts.push([DeflectionPart.FEAT, this.getFeatText(feat), amount]);
+    };
     if(target.getHasFeat(CombatFeatType.MASTER_JEDI_DEFENSE)){
-      defenderRoll += 6;
+      addFeat(CombatFeatType.MASTER_JEDI_DEFENSE, 6);
     }else if(target.getHasFeat(CombatFeatType.ADVANCED_JEDI_DEFENSE)){
-      defenderRoll += 3;
+      addFeat(CombatFeatType.ADVANCED_JEDI_DEFENSE, 3);
     }
-
+    let otherBonus = this.getBlasterDeflectionBonus(target);
     if(GameState.GameKey == GameEngineType.TSL){
       if(target.getHasSpell(SPELL_FORCE_REDIRECTION)){
-        defenderRoll += 3;
+        const name = GameState.SWRuleSet?.spells?.[SPELL_FORCE_REDIRECTION]?.name;
+        parts.push([DeflectionPart.FEAT, typeof name === 'number' && name >= 0 ? tlkText(name) : '', 3]);
       }
-      defenderRoll += this.getWeaponMasterDeflectBonus(target);
-      defenderRoll += this.getLightsaberFormDeflectionBonus(target);
-      defenderRoll -= this.getPreciseShotDeflectionPenalty(attacker);
+      addFeat(CombatFeatType.DEFLECT, this.getWeaponMasterDeflectBonus(target));
+      const preciseShot = this.getPreciseShotDeflectionPenalty(attacker);
+      addFeat(CombatFeatType.PRECISE_SHOT_I, -preciseShot);
+      otherBonus += this.getLightsaberFormDeflectionBonus(target);
     }
+    parts.push([DeflectionPart.BASE, target.getBaseAttackBonus()], [DeflectionPart.ITEMS, otherBonus]);
+    const defenderRoll = parts.reduce((sum, part) => sum + Number(part[part.length - 1]), 0);
+    if(attack.log) attack.log.deflection = { total: defenderRoll, parts };
 
     if(defenderRoll < attackTotal){
       return false;
@@ -2621,7 +2747,7 @@ export class CombatRound {
     immunityType: number,
     versus?: Creature
   ): boolean {
-    if(!creature || immunityType <= 0 || immunityType >= 0x21) return false;
+    if(!creature || immunityType < 0) return false;
     const raceCount = GameState.SWRuleSet?.racialTypeCount ?? 0;
     let versusRace = raceCount;
     let versusAlign = 0xffffffff;
@@ -2636,7 +2762,8 @@ export class CombatRound {
       if(effect.type != GameEffectType.EffectImmunity) continue;
       const type = effect.getInt(0);
       const race = effect.getInt(1);
-      const align = effect.getInt(2);
+      // Worn items leave this one unset: any alignment.
+      const align = effect.getInt(2) || 0;
       if(type != 0 && type != immunityType) continue;
       if(race != raceCount && race != versusRace) continue;
       if(align != 0 && align != versusAlign) continue;
@@ -2671,6 +2798,8 @@ export class CombatRound {
         this.hasEffectImmunity(target, 30, attacker) ||
         this.hasEffectImmunity(target, 31, attacker)
       ){
+        sendFeedbackTo(attacker, FEEDBACK_IMMUNE_SNEAK, [target]);
+        sendFeedbackTo(target, FEEDBACK_IMMUNE_SNEAK, [target]);
         return false;
       }
       attack.sneakAttack = true;
@@ -2730,11 +2859,23 @@ export class CombatRound {
     weaponSlot: ModuleCreatureArmorSlot,
     combatAction: CombatRoundAction
   ) {
-    if(this.currentAttack >= this.attackList.length){
-      return;
-    }
+    const attack = this.attackList[this.currentAttack];
+    if(!attack) return;
+    attack.log = createAttackLog();
+    attack.log.feat = combatAction.feat;
+    attack.log.offHand = !!this.offHandTaken;
+    duringAttack(attack.log, () => this.rollWeaponAttack(creature, weapon, weaponSlot, combatAction));
+  }
+
+  private rollWeaponAttack(
+    creature: Creature,
+    weapon: Item | undefined,
+    weaponSlot: ModuleCreatureArmorSlot,
+    combatAction: CombatRoundAction
+  ) {
     const swingIndex = this.currentAttack;
     const attack = this.attackList[this.currentAttack];
+    const log = attack.log;
     let isCritical = false;
 
     attack.reactObject = combatAction.target;
@@ -2757,19 +2898,12 @@ export class CombatRound {
         attack.setScriptedCutsceneDamage(combatAction.attackDamage, weapon);
       }
       this.turnMissedAttack(creature, attack, combatAction);
-      this.logAttackResult(
-        creature,
-        weapon,
-        combatAction,
-        attack.attackResult == AttackResult.CRITICAL_HIT,
-        false
-      );
       this.currentAttack++;
       return;
     }
 
     const naturalRoll = this.rollD20();
-    const attackMod = this.getAttackModifierVersus(creature, weapon, weaponSlot, combatAction, this.offHandTaken);
+    const attackMod = this.getAttackModifierVersus(creature, weapon, weaponSlot, combatAction, this.offHandTaken, log.attackParts);
     const attackTotal = naturalRoll + attackMod;
     const hasAssuredHit = creature.hasEffect(GameEffectType.EffectAssuredHit);
 
@@ -2778,15 +2912,17 @@ export class CombatRound {
       : undefined;
     // ResolveAttackRoll — AC only via GetArmorClassVersus on creatures; else 0
     const targetAC = targetCreature
-      ? targetCreature.getArmorClassVersus(creature, false)
+      ? targetCreature.getArmorClassVersus(creature, false, log.defenseParts)
       : 0;
 
     attack.toHitTotal = attackTotal;
     attack.targetDefense = targetAC;
+    log.roll = naturalRoll;
+    log.modifier = attackMod;
 
     if(targetCreature){
       this.resolveSneakAttack(creature, targetCreature, attack);
-      if(this.shouldCoupDeGrace(targetCreature)){
+      if(this.shouldCoupDeGrace(targetCreature, attack.rangedAttack)){
         attack.coupDeGrace = true;
       }
     }
@@ -2795,9 +2931,17 @@ export class CombatRound {
     if(attack.coupDeGrace){
       combatAction.attackResult = AttackResult.AUTOMATIC_HIT;
       attack.attackResult = AttackResult.AUTOMATIC_HIT;
+      log.roll = 20;
+      attack.toHitTotal = log.roll + attackMod;
       attack.calculateDamage(creature, false, combatAction.feat);
-      this.logAttackResult(creature, weapon, combatAction, false, false);
+      this.mitigateAttack(creature, attack);
       this.queueOnHitEffects(creature, combatAction, attack, swingIndex);
+      const death = new GameState.GameEffectFactory.EffectDeath();
+      death.setDurationType(GameEffectDurationType.INSTANT);
+      death.setCreator(creature);
+      death.setInt(0, 0);
+      death.setInt(1, 1);
+      attack.pendingOnHitEffects.push(death);
       this.currentAttack++;
       return;
     }
@@ -2823,7 +2967,9 @@ export class CombatRound {
       }else if(naturalRoll == 1 || !wouldHit){
         combatAction.attackResult = AttackResult.MISS;
         attack.attackResult = AttackResult.MISS;
+        log.natural1 = naturalRoll == 1;
       }else if(threatens){
+        log.natural20 = naturalRoll == 20;
         let confirmRoll = this.rollD20();
         // TSL Juyo: +4 on critical confirmation while lightsaber equipped
         if(
@@ -2834,13 +2980,23 @@ export class CombatRound {
           confirmRoll += 4;
         }
         const confirmed = (confirmRoll + attackMod) >= targetAC;
+        log.threat = {
+          required: weapon ? this.getCriticalThreatRoll(weapon, combatAction.feat, creature) : 20,
+          total: confirmRoll + attackMod,
+          confirmed,
+        };
+        attack.criticalThreat = confirmed ? 1 : 0;
         // Crit immunity converts a confirmed crit into a normal hit
-        isCritical = confirmed && !(
-          targetCreature && this.hasEffectImmunity(targetCreature, 31, creature)
-        );
+        const immune = !!targetCreature && this.hasEffectImmunity(targetCreature, 31, creature);
+        isCritical = confirmed && !immune;
+        if(confirmed && immune){
+          sendFeedbackTo(creature, FEEDBACK_IMMUNE_CRITICAL, [targetCreature]);
+          sendFeedbackTo(targetCreature, FEEDBACK_IMMUNE_CRITICAL, [targetCreature]);
+        }
         combatAction.attackResult = isCritical ? AttackResult.CRITICAL_HIT : AttackResult.HIT_SUCCESSFUL;
         attack.attackResult = combatAction.attackResult;
         attack.calculateDamage(creature, isCritical, combatAction.feat);
+        if(confirmed) log.damage.critMultiplier = this.getCriticalHitMultiplier(weapon, combatAction.feat, creature);
       }else{
         combatAction.attackResult = AttackResult.HIT_SUCCESSFUL;
         attack.attackResult = AttackResult.HIT_SUCCESSFUL;
@@ -2849,9 +3005,36 @@ export class CombatRound {
     }
 
     this.turnMissedAttack(creature, attack, combatAction);
-    this.logAttackResult(creature, weapon, combatAction, isCritical, hasAssuredHit);
+    this.mitigateAttack(creature, attack);
     this.queueOnHitEffects(creature, combatAction, attack, swingIndex);
     this.currentAttack++;
+  }
+
+  /**
+   * Take the target's protections off a hit's damage. When nothing is left and
+   * the weapon could never hurt this target, the attacker is told once a round.
+   */
+  private mitigateAttack(creature: Creature, attack: CombatAttackData){
+    if(
+      attack.attackResult !== AttackResult.HIT_SUCCESSFUL &&
+      attack.attackResult !== AttackResult.CRITICAL_HIT &&
+      attack.attackResult !== AttackResult.AUTOMATIC_HIT
+    ){
+      return;
+    }
+    const target = attack.reactObject;
+    attack.mitigateFor(creature, target);
+    if(!target || this.weaponSucks || attack.getTotalDamage() > 0) return;
+    if(!target.plot){
+      const weapon = attack.attackWeapon;
+      const { channels, strength, specialization, bonus, misc } = attack.log?.damage ?? createAttackLog().damage;
+      const elemental = channels.reduce((sum, value, i) => i >= DamageType.UNIVERSAL ? sum + value : sum, 0);
+      const dice = weapon ? getWeaponMaxDice(weapon) : CombatAttackData.getUnarmedDamageDie(creature);
+      const most = dice + elemental + strength + specialization + bonus + misc;
+      if(wouldHurt(target, most, attack.getWeaponDamageFlags(), attack.getDamagePower(creature, target))) return;
+    }
+    sendFeedbackTo(creature, FEEDBACK_WEAPON_INEFFECTIVE);
+    this.weaponSucks = true;
   }
 
   /**
@@ -2880,10 +3063,28 @@ export class CombatRound {
         ...createWeaponOnHitEffects(creature, combatAction.target, attack.attackWeapon ?? creature.equipment?.ARMS)
       );
     }
-    if(swingIndex !== 0 || !combatAction?.feat) return;
-    const onHit = combatAction.feat.impactTarget?.(creature, combatAction.target);
+    if(swingIndex !== 0) return;
+    const onHit = combatAction?.feat?.impactTarget?.(creature, combatAction.target);
+    let state = 0;
     if(onHit){
       attack.pendingOnHitEffects.push(onHit);
+      state = onHit.getInt(0) | 0;
+    }
+    if(isCreature(combatAction?.target)){
+      const feats = createWeaponFeatEffects(creature, combatAction.target, {
+        result,
+        attackType: attack.weaponAttackType,
+        wield: attack.attackWeapon?.getWeaponWield?.() ?? 0,
+        ranged: attack.rangedAttack,
+        featId: combatAction.feat?.id ?? 0,
+        stateApplied: !!state,
+      });
+      attack.pendingOnHitEffects.push(...feats.effects);
+      state = feats.state ?? state;
+    }
+    if(state){
+      attack.setStateType = state;
+      if(attack.log) attack.log.state = { type: state, result: StateResult.APPLIED };
     }
   }
 
@@ -2926,7 +3127,7 @@ export class CombatRound {
     // row), or GetClientMeleeAnimation via calculateAttackAnimation for cutscene
     // rows / live melee feats (Power Attack → f*a3, Flurry → f*a2, Crit → f*a1).
     // Basic engaged choreography (c*aN) stays below when no feat stamped a name.
-    // Force Jump stamps a bare featId (no talent) for the f*a4 leap-strike.
+    // Force Jump picks the f*a4 leap-strike.
     if(
       combatAction.resultsCalculated ||
       (!creatureCombatAnim && (combatAction.feat || combatAction.featId > 0) && !combatAction.animationName)
@@ -2978,6 +3179,7 @@ export class CombatRound {
         cutscene: !!combatAction.resultsCalculated,
       });
       creature.playTwoDAAnimation( combatAction.swAnimation || this.action.swAnimation );
+      playSpecialAttackVisual(creature, combatAction.feat?.id ?? combatAction.featId, isRanged);
       creature.animationState.index = attackAnim;
       // Attack-flagged clips keep the round action as hit-timing payload.
       const attackClip = combatAction.swAnimation || this.action.swAnimation;
@@ -3536,46 +3738,44 @@ export class CombatRound {
   }
 
   /**
-   * Log the attack result to the Messages feedback buffer.
-   * matches engine behavior SendAttackSummaryFeedback → CC 0x12 TLK assembly.
+   * Tell the player how an attack went. A shot is told when it leaves the
+   * muzzle, a swing when it lands, and each only once.
    */
-  /**
-   * Log the attack result to the Messages feedback buffer.
-   * matches engine behavior SendAttackSummaryFeedback → CC 0x12 TLK assembly.
-   */
-  logAttackResult(creature: Creature, _weapon: Item | undefined, combatAction: CombatRoundAction, isCritical: boolean, hasAssuredHit: boolean) {
-    const { FeedbackMessageManager } = GameState;
-
-    const attack = this.currentAttack < this.attackList.length
-      ? this.attackList[this.currentAttack]
-      : undefined;
-
-    const critical =
-      isCritical ||
-      combatAction.attackResult === AttackResult.CRITICAL_HIT ||
-      (!!attack && attack.attackResult === AttackResult.CRITICAL_HIT);
-
-    const { message, color } = formatAttackSummaryFeedback({
-      attacker: creature,
-      defender: combatAction.target ?? attack?.reactObject,
-      attackResult: combatAction.attackResult,
-      toHitTotal: attack?.toHitTotal ?? 0,
-      targetDefense: attack?.targetDefense ?? (combatAction.target?.getAC?.() ?? 0),
-      damage: attack?.getTotalDamage?.() ?? combatAction.attackDamage ?? 0,
-      feat: combatAction.feat,
-      critical,
-      sneakAttack: !!attack?.sneakAttack,
-      coupDeGrace: !!attack?.coupDeGrace,
-      automaticHit: hasAssuredHit && !attack?.coupDeGrace,
-      automaticMiss: false,
+  reportAttack(attack: CombatAttackData){
+    const log = attack?.log;
+    if(!log) return;
+    attack.log = undefined;
+    const owner = this.owner as Creature;
+    const target = attack.reactObject;
+    const damage = attack.getTotalDamage();
+    logAttack({
+      attacker: owner,
+      defender: target,
+      defenderIsCreature: isCreature(target),
+      log,
+      result: attack.attackResult,
+      attackTotal: attack.toHitTotal,
+      defense: attack.targetDefense,
+      damage,
+      summary: () => formatAttackSummaryFeedback({
+        attacker: owner,
+        defender: target,
+        attackResult: attack.attackResult,
+        toHitTotal: attack.toHitTotal,
+        targetDefense: attack.targetDefense,
+        // The difficulty scales what the party takes.
+        damage: isCreature(target) && target.isPartyMember()
+          ? Math.trunc(damage * getDifficultyOptMultiplier())
+          : damage,
+        feat: log.feat,
+        critical: !!log.threat?.confirmed || attack.attackResult === AttackResult.CRITICAL_HIT,
+        sneakAttack: attack.sneakAttack,
+        coupDeGrace: attack.coupDeGrace,
+        automaticHit: log.natural20,
+        automaticMiss: log.natural1,
+        stateType: attack.setStateType,
+      }).message,
     });
-
-    // TSL keeps attack results in its own combat log rather than the feedback list.
-    if(GameState.GameKey === GameEngineType.TSL){
-      GameState.PartyManager.AddCombatMessage(message, color);
-      return;
-    }
-    FeedbackMessageManager.AddMessage(message, color);
   }
 
   /**
