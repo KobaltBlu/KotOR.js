@@ -1,6 +1,5 @@
 import { GameEffectType } from '@core/enums/effects/GameEffectType';
 import { isFlatFootedByAIState } from "@engine/module/creature/aiState";
-import { WeaponType } from '@core/enums/combat/WeaponType';
 import { WeaponWield } from '@core/enums/combat/WeaponWield';
 import { CombatFeatType } from '@core/enums/combat/CombatFeatType';
 import { ExperienceType } from '@engine/enums/engine/ExperienceType';
@@ -16,6 +15,7 @@ import {
   getSavingThrowEffectBonus,
   getSkillEffectBonus,
 } from '@engine/effects/effectBonuses';
+import { getDefenseEffects, getDefenseEffectsVersus, netDefense } from '@engine/effects/defenseEffects';
 import { isCreatureBlind } from '@engine/effects/EffectBlindness';
 import { getForceBodyCostSplit } from "@engine/effects/EffectForceBody";
 import { hasImmunityType } from '@engine/effects/hasteSlow';
@@ -60,6 +60,9 @@ const FEAT_REGENERATE_VITALITY = 196;
 /** TSL Force forms (spells.2da rows) that speed up Force recovery. */
 const FORM_FORCE_FOCUS = 265;
 const FORM_FORCE_AFFINITY = 267;
+/** TSL's three Force Scream powers are harder to resist. */
+const FORCE_SCREAM_POWERS = [159, 160, 161];
+
 /** Slowest recovery either game works with, per second. */
 const MIN_REGEN_RATE = 0.0001;
 
@@ -454,11 +457,45 @@ export class CreatureStatsService {
     }
   }
 
+  /** Defense as the character screen shows it: against no one in particular. */
   getAC(){
-    return this.host.getArmorClassVersus(undefined, false);
+    const effects = getDefenseEffects(this.host);
+    return this.getBaseDefense() + this.getDexDefense() + this.getDuelingDefense() +
+      (this.host.naturalAC || 0) + netDefense(effects.natural) +
+      this.getArmourDefense() + netDefense(effects.armour) + netDefense(effects.shield) +
+      netDefense(effects.deflection) + effects.dodge;
   }
 
-  getArmorClassVersus(attacker?: Creature, touch = false): number {
+  /**
+   * Defense against an attack. A touch attack ignores natural Defense, the
+   * armour itself, and penalties to armour and shield. Dodge and Dexterity count only against an attacker the defender
+   * can see; a poor Dexterity still hurts against an invisible one.
+   */
+  getArmorClassVersus(attacker?: Creature, touch = false, damageFlags = 1): number {
+    if(!attacker) return this.getAC();
+    const effects = getDefenseEffects(this.host);
+    const versus = getDefenseEffectsVersus(this.host, attacker, damageFlags);
+    let ac = this.getBaseDefense() + this.getDuelingDefense() +
+      versus.dodge + Math.max(effects.deflection.increase, versus.deflection);
+
+    if(touch){
+      ac += effects.armour.increase + effects.shield.increase;
+    }else{
+      ac += (this.host.naturalAC || 0) + netDefense(effects.natural) + this.getArmourDefense() +
+        netDefense(effects.armour) + netDefense(effects.shield);
+    }
+
+    const dexterity = this.getDexDefense();
+    if(this.host.isInvisibleToObserver(attacker)){
+      ac += Math.min(dexterity, 0);
+    }else if(this.host.hasSeenObject(attacker)){
+      ac += dexterity + effects.dodge;
+    }
+    return ac;
+  }
+
+  /** What every Defense total starts from: 10, the class bonuses and the penalty for being helpless. */
+  private getBaseDefense(): number {
     let ac = 10;
 
     for(let i = 0; i < this.host.classes.length; i++){
@@ -472,29 +509,18 @@ export class CreatureStatsService {
       ac += sizeRow.acattachmod;
     }
 
-    if(!touch){
-      ac += this.host.naturalAC || 0;
-
-      const armor = this.host.equipment.ARMOR;
-      ac += armor?.getACBonus() || 0;
-
-      // Shield / off-hand AC item (non-weapon with AC)
-      const leftHand = this.host.equipment.LEFTHAND;
-      if(leftHand && leftHand.getWeaponType() == WeaponType.INVALID){
-        ac += leftHand.getACBonus() || 0;
-      }
+    if(this.host.isDebilitated()){
+      ac -= 4;
     }
+    return ac;
+  }
 
-    // Flat-footed / can't see attacker: deny positive DEX (negative still hurts).
-    // : GetInvisible(attacker, defender) || !(SEEN bit) → no GetDEXMod / dodge field.
-    // A dazed AI state (e.g. just after Force Push) is flat-footed against everyone.
-    const loseDex =
-      isFlatFootedByAIState(this.host as any) ||
-      (
-        !!attacker &&
-        (this.host.isInvisibleToObserver(attacker) || !this.host.hasSeenObject(attacker))
-      );
+  /** The armour's own Defense. The bonuses on it work as effects, like those of any worn item. */
+  private getArmourDefense(): number {
+    return this.host.equipment.ARMOR?.baseItem?.baseAC || 0;
+  }
 
+  private getDexDefense(): number {
     const armor = this.host.equipment.ARMOR;
     let dexBonus = Math.floor((this.host.getDEX() - 10) / 2);
     if(this.host.isDebilitated()){
@@ -506,62 +532,29 @@ export class CreatureStatsService {
         dexBonus = Math.min(dexBonus, maxDex);
       }
     }
-    if(loseDex){
+    // A dazed AI state (e.g. just after Force Push) is flat-footed against everyone.
+    if(isFlatFootedByAIState(this.host as any)){
       dexBonus = Math.min(dexBonus, 0);
     }
-    ac += dexBonus;
+    return dexBonus;
+  }
 
-    // Effect AC bonuses. int0=modifyType, int1=value
-    // Touch: skip armor/shield enchantment (types 2–3); dodge/natural/deflection apply.
-    let dodgeBonus = 0;
-    let naturalBonus = 0;
-    let armorEffect = 0;
-    let shieldEffect = 0;
-    let deflectEffect = 0;
-    for(let i = 0; i < this.host.effects.length; i++){
-      const effect = this.host.effects[i];
-      if(
-        effect.type != GameEffectType.EffectACIncrease &&
-        effect.type != GameEffectType.EffectACDecrease
-      ) continue;
-      const modType = effect.getInt(0);
-      const value = effect.getInt(1) || 0;
-      const signed = effect.type == GameEffectType.EffectACIncrease ? value : -value;
-      switch(modType){
-        case 0: dodgeBonus += signed; break;     // AC_DODGE_BONUS
-        case 1: naturalBonus += signed; break;   // AC_NATURAL_BONUS
-        case 2: // AC_ARMOUR_ENCHANTMENT (max)
-          if(!touch) armorEffect = Math.max(armorEffect, signed);
-          break;
-        case 3: // AC_SHIELD_ENCHANTMENT (max)
-          if(!touch) shieldEffect = Math.max(shieldEffect, signed);
-          break;
-        case 4: deflectEffect = Math.max(deflectEffect, signed); break;
-        default: dodgeBonus += signed; break;
-      }
+  /**
+   * Dueling feats need one single-handed melee weapon or pistol and a free
+   * hand. In TSL they also work with both hands empty.
+   */
+  private getDuelingDefense(): number {
+    const { RIGHTHAND: rightHand, LEFTHAND: leftHand } = this.host.equipment;
+    if(leftHand) return 0;
+    if(rightHand){
+      const wield = rightHand.getWeaponWield();
+      if(wield !== WeaponWield.ONE_HANDED_SWORD && wield !== WeaponWield.BLASTER_PISTOL) return 0;
+    }else if(GameState.GameKey !== GameEngineType.TSL){
+      return 0;
     }
-    // applies effect dodge even when DEX is denied; natural effects apply on touch.
-    ac += dodgeBonus + naturalBonus + armorEffect + shieldEffect + deflectEffect;
-
-    // Dueling AC feat mod (GetTotalACFeatMod) — one-handed with free off-hand
-    const rightHand = this.host.equipment.RIGHTHAND;
-    const leftHand = this.host.equipment.LEFTHAND;
-    if(
-      rightHand && !leftHand &&
-      (rightHand.getWeaponWield() == WeaponWield.ONE_HANDED_SWORD ||
-        rightHand.getWeaponWield() == WeaponWield.BLASTER_PISTOL ||
-        rightHand.getWeaponWield() == WeaponWield.STUN_BATON)
-    ){
-      if(this.host.getHasFeat(CombatFeatType.MASTER_DUELING)) ac += 3;
-      else if(this.host.getHasFeat(CombatFeatType.ADVANCED_DUELING)) ac += 2;
-      else if(this.host.getHasFeat(CombatFeatType.DUELING)) ac += 1;
-    }
-
-    if(this.host.isDebilitated()){
-      ac -= 4;
-    }
-
-    return ac;
+    if(this.host.getHasFeat(CombatFeatType.MASTER_DUELING)) return 3;
+    if(this.host.getHasFeat(CombatFeatType.ADVANCED_DUELING)) return 2;
+    return this.host.getHasFeat(CombatFeatType.DUELING) ? 1 : 0;
   }
 
   doTouchAttack(target: GameObject, ranged = false): number {
@@ -776,6 +769,15 @@ export class CreatureStatsService {
     return abilityMod + gffBonus + this.getClassSavingThrowBonus(kind);
   }
 
+  /** TSL: a room strong in the Force helps the light side resist and hinders the dark side. */
+  private addRoomForceRating(bonus: number): number {
+    if(GameState.GameKey !== GameEngineType.TSL) return bonus;
+    const rating = this.host.room?.forceRating || 0;
+    if(this.host.goodEvil >= 60) bonus += rating;
+    else if(this.host.goodEvil < 41) bonus -= rating;
+    return Math.min(bonus, 60);
+  }
+
   private savingThrowRoll(
     kind: number,
     nDC: number,
@@ -784,7 +786,7 @@ export class CreatureStatsService {
   ): number {
     const versus = isCreature(oVersus) ? oVersus : undefined;
     const base = this.getCreatureSavingThrowBase(kind);
-    const effectBonus = getSavingThrowEffectBonus(this.host, kind, nSaveType | 0, versus);
+    const effectBonus = this.addRoomForceRating(getSavingThrowEffectBonus(this.host, kind, nSaveType | 0, versus));
     const d20 = Dice.roll(1, DiceType.d20);
     if(rollSavingThrow(combineSavingThrow(base, effectBonus), nDC, d20)){
       return 1;
@@ -829,19 +831,16 @@ export class CreatureStatsService {
     }
   }
 
-  getSpellSaveDC(){
+  /** The number a target must reach to resist this creature's power `spellId`. */
+  getSpellSaveDC(spellId = -1){
+    const tsl = GameState.GameKey === GameEngineType.TSL;
     const wisMod = Math.floor((this.host.getWIS() - 10) / 2);
     const chaMod = Math.floor((this.host.getCHA() - 10) / 2);
     let dc = 5 + this.host.getTotalClassLevel() + wisMod + chaMod;
-    if(this.host.getHasFeat(CombatFeatType.FORCE_FOCUS_MASTERY)){
-      return dc + 4;
-    }
-    if(this.host.getHasFeat(CombatFeatType.FORCE_FOCUS_ADVANCED)){
-      return dc + 2;
-    }
-    if(this.host.getHasFeat(CombatFeatType.FORCE_FOCUS)){
-      return dc + 1;
-    }
+    if(tsl && FORCE_SCREAM_POWERS.includes(spellId)) dc += 5;
+    if(this.host.getHasFeat(CombatFeatType.FORCE_FOCUS_MASTERY)) return dc + 4;
+    if(this.host.getHasFeat(CombatFeatType.FORCE_FOCUS_ADVANCED)) return dc + (tsl ? 3 : 2);
+    if(this.host.getHasFeat(CombatFeatType.FORCE_FOCUS)) return dc + (tsl ? 2 : 1);
     return dc;
   }
 

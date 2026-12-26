@@ -66,6 +66,29 @@ function makeItem(props: Array<{ name: number; sub?: number; cost?: number; tabl
 const list = (item: any, slot: number): any[] =>
   createEquippedItemEffects(item, slot).map((e: any) => [e.type, Array.from(e.ints, (v) => v ?? 0)]);
 
+describe('Defense from worn items', () => {
+  const ANY = 0x4007;
+
+  it('works from any slot, as a dodge bonus', () => {
+    expect(list(makeItem([{ name: P.Armor, cost: 2 }]), Slot.BELT)).toEqual([[T.EffectACIncrease, [0, 2, RACES, 0, 0, ANY]]]);
+  });
+
+  it('keeps bonuses against an alignment, a race or a kind of damage to those', () => {
+    const item = makeItem([
+      { name: P.ArmorAlignmentGroup, sub: 3, cost: 1 }, { name: P.ArmorRacialGroup, sub: 5, cost: 2 }, { name: P.ArmorDamageType, sub: 2, cost: 1 },
+    ]);
+    expect(list(item, Slot.LEFTARMBAND)).toEqual([
+      [T.EffectACIncrease, [0, 1, RACES, 0, 3, ANY]],
+      [T.EffectACIncrease, [0, 2, 5, 0, 0, ANY]],
+      [T.EffectACIncrease, [0, 1, RACES, 0, 0, 2]],
+    ]);
+  });
+
+  it('lowers the kind of Defense the penalty names', () => {
+    expect(list(makeItem([{ name: P.DecreaseAC, sub: 2, cost: 1 }]), Slot.ARMOR)).toEqual([[T.EffectACDecrease, [2, 1, RACES, 0, 0, ANY]]]);
+  });
+});
+
 describe('createEquippedItemEffects', () => {
   it('makes effects that last while worn and belong to the item', () => {
     const item = makeItem([{ name: P.ImprovedSavingThrows, cost: 3 }]);

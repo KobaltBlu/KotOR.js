@@ -1764,13 +1764,13 @@ NWScriptDefK1.Actions = {
     args: [],
     action: function(this: NWScriptInstance, args: []){
       if(isCreature(this.caller)){
-        return (this.caller as Creature).getSpellSaveDC();
+        return (this.caller as Creature).getSpellSaveDC(this.getSpellId());
       }
       if(isAreaOfEffect(this.caller)){
         const aoe = this.caller as AreaEffect;
         const creator = aoe.creator;
         if(isCreature(creator)){
-          return (creator as Creature).getSpellSaveDC();
+          return (creator as Creature).getSpellSaveDC(this.getSpellId());
         }
         return aoe.spellSaveDC ?? 14;
       }

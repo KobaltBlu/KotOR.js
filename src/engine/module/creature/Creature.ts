@@ -3474,11 +3474,11 @@ export class Creature extends GameObject {
   /**
    * GetArmorClassVersus.
    * @param attacker - creature rolling the attack (for invis / SEEN gates)
-   * @param touch - when true, omit armor / shield / natural equipment AC and
-   * armor/shield effect AC (types 2–3); dodge + deflection still apply
+   * @param touch - when true, leave out natural Defense and armour
+   * @param damageFlags - the damage the attacker's weapon does
    */
-  getArmorClassVersus(attacker?: Creature, touch = false): number {
-    return this.statsService.getArmorClassVersus(attacker, touch);
+  getArmorClassVersus(attacker?: Creature, touch = false, damageFlags = 1): number {
+    return this.statsService.getArmorClassVersus(attacker, touch, damageFlags);
   }
 
   /**
@@ -3567,8 +3567,8 @@ export class Creature extends GameObject {
    * CalculateSpellSaveDC
    * 5 + total level + WIS mod + CHA mod + Force Focus (+1/+2/+4).
    */
-  getSpellSaveDC(){
-    return this.statsService.getSpellSaveDC();
+  getSpellSaveDC(spellId = -1){
+    return this.statsService.getSpellSaveDC(spellId);
   }
 
   getSpellCasterLevel(){
