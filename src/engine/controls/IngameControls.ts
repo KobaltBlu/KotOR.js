@@ -89,11 +89,18 @@ function resolvePlayerForwardAxis(): number {
   return forward;
 }
 
+/** The arrow keys steer minigames alongside the player's own keys: the two add up, to at most 1. */
+function addMinigameArrows(axis: number, positive: KeyMapAction, negative: KeyMapAction): number {
+  if(KeyMapper.Actions[positive]?.keyboardInput?.down) axis += 1;
+  if(KeyMapper.Actions[negative]?.keyboardInput?.down) axis -= 1;
+  return Math.max(-1, Math.min(1, axis));
+}
+
 /**
  * Build swoop/turret lateral axis from A+D together (same race-avoidance as resolveKeyboardForwardAxis).
  * Keys contribute ±1 to the minigame lateral axis.
  */
-function resolveMinigameKeyAxisX(): number {
+export function resolveMinigameKeyAxisX(): number {
   const left = !!KeyMapper.Actions[KeyMapAction.MGActionLeft]?.keyboardInput?.down
     || !!KeyMapper.Actions[KeyMapAction.MGActionLeft]?.gamepadInput?.pressed;
   const right = !!KeyMapper.Actions[KeyMapAction.MGActionRight]?.keyboardInput?.down
@@ -101,13 +108,13 @@ function resolveMinigameKeyAxisX(): number {
   let x = 0;
   if(left) x -= 1;
   if(right) x += 1;
-  return x;
+  return addMinigameArrows(x, KeyMapAction.ArrowRight, KeyMapAction.ArrowLeft);
 }
 
 /**
  * Turret pitch axis from W+S / d-pad up+down.
  */
-function resolveMinigameKeyAxisZ(): number {
+export function resolveMinigameKeyAxisZ(): number {
   const up = !!KeyMapper.Actions[KeyMapAction.MGActionUp]?.keyboardInput?.down
     || !!KeyMapper.Actions[KeyMapAction.MGActionUp]?.gamepadInput?.pressed;
   const down = !!KeyMapper.Actions[KeyMapAction.MGActionDown]?.keyboardInput?.down
@@ -115,7 +122,7 @@ function resolveMinigameKeyAxisZ(): number {
   let z = 0;
   if(up) z += 1;
   if(down) z -= 1;
-  return z;
+  return addMinigameArrows(z, KeyMapAction.ArrowUp, KeyMapAction.ArrowDown);
 }
 
 /**
@@ -548,7 +555,7 @@ export class IngameControls {
       }
 
       // Block GUI and in-game selection while a movie is playing
-      if(GameState.VideoManager.isMoviePlaying() && event.button == 0){
+      if(GameState.VideoManager.isMoviePlaying() && Mouse.mapBrowserButton(event.button) === 'left'){
         if(this.isGameCanvasMouseTarget(event)){
           GameState.VideoManager.skipMovie();
         }
@@ -703,28 +710,28 @@ export class IngameControls {
       }
     }
 
-    // Fire click on the control that received mousedown — do not require the
-    // cursor to still be over it. Floating target menus move with the camera
-    // (edge-turn / focus), so a re-hit-test between down and up drops clicks.
+    // Letting go anywhere but on the pressed control takes the press back.
     if(
       BitWise.InstanceOf(Mouse.clickItem?.objectType, GUIControlTypeMask.GUIControl) &&
       Mouse.clickItem.widget?.visible &&
       !(Mouse.clickItem.widget.parent instanceof Scene)
     ){
       clickCaptured = true;
-      try{
-        const control = Mouse.clickItem;
-        Mouse.clickItem = null;
-        GameState.MenuManager.activeGUIElement = control;
-        control.processEventListener('click', [customEvent]);
-        GameState.guiAudioEmitter.playSoundFireAndForget('gui_click');
-        Mouse.leftClick = false;
-        EventManager.FireEvent('menu.click', {
-          name: control.name,
-          menu: control.menu.constructor.name
-        });
-      }catch(e){
-        console.error(e);
+      const control = Mouse.clickItem;
+      if(this.isReleaseOver(control, clientX, clientY)){
+        try{
+          Mouse.clickItem = null;
+          GameState.MenuManager.activeGUIElement = control;
+          control.processEventListener('click', [customEvent]);
+          GameState.guiAudioEmitter.playSoundFireAndForget('gui_click');
+          Mouse.leftClick = false;
+          EventManager.FireEvent('menu.click', {
+            name: control.name,
+            menu: control.menu.constructor.name
+          });
+        }catch(e){
+          console.error(e);
+        }
       }
     }
     Mouse.doubleClick = false;
@@ -774,6 +781,21 @@ export class IngameControls {
 
     Mouse.downItem = undefined;
     Mouse.clickItem = undefined;
+  }
+
+  /**
+   * Is the pointer still on the control it pressed, or on something inside it?
+   * A pointer that has not moved counts as on it: the floating target menu
+   * slides with the camera under a still mouse.
+   */
+  private isReleaseOver(control: GUIControl, clientX: number, clientY: number): boolean {
+    if(!Mouse.movedSincePress(clientX, clientY)) return true;
+    return this.MenuGetActiveUIElements().some((over) => {
+      for(let at: GUIControl | undefined = over; at; at = at.parent){
+        if(at === control) return true;
+      }
+      return false;
+    });
   }
 
   /**

@@ -1768,6 +1768,19 @@ export class AudioEngine {
     }
   }
 
+  /** Sound is going to a frame-stepped capture. */
+  static get isCapturing(): boolean {
+    return !!AudioEngine.engines[0]?.capture;
+  }
+
+  /** Stop every sound where it is, or let them all go on from there. */
+  static HoldAllSounds(hold: boolean){
+    const ctx = AudioEngine.engines[0]?.audioCtx as AudioContext | undefined;
+    if(!ctx) return;
+    const done = hold ? ctx.suspend?.() : ctx.resume?.();
+    done?.catch?.((e: unknown) => console.warn('AudioEngine: could not ' + (hold ? 'hold' : 'resume') + ' sounds', e));
+  }
+
   static OnWindowFocusChange(focused: boolean){
     if(focused === AudioEngine.focused) return;
     AudioEngine.focused = focused;

@@ -89,6 +89,11 @@ export class Mouse {
     Mouse.lastPressY = clientY;
   }
 
+  /** Has the pointer left the spot of the last primary press? */
+  static movedSincePress(clientX: number, clientY: number): boolean {
+    return clientX !== Mouse.lastPressX || clientY !== Mouse.lastPressY;
+  }
+
   /** g_bShiftActionState — full-stack give/transfer when true. */
   static shiftKey: boolean = false;
 

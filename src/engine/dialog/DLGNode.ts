@@ -1008,8 +1008,10 @@ export class DLGNode {
     }
 
     if(struct.hasField('Text')){
-      node.text = struct.getFieldByLabel('Text').getValue();
-      node.textStrRef = struct.getFieldByLabel('Text').getCExoLocString()?.getRESREF() ?? -1;
+      const text = struct.getFieldByLabel('Text');
+      const playerGender = GameState.PartyManager?.ActualPlayerTemplate?.getFieldByLabel('Gender')?.getValue();
+      node.text = text.getCExoLocString()?.getValue(playerGender === 1 ? 1 : 0) ?? text.getValue();
+      node.textStrRef = text.getCExoLocString()?.getRESREF() ?? -1;
     }
 
     if(struct.hasField('Delay')){

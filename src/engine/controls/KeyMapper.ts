@@ -530,6 +530,7 @@ export class KeyMapper {
     const remappedKeys = Object.fromEntries(
       Object.entries( (iniConfig.getProperty('Keymapping') || {})).map(([k, v]) => [k.toLowerCase(), v])
     );
+    const unassigned = new Set<Keymap>();
     for(let i = 0; i < KeyMapper.ACTIONS_ALL.length; i++){
       const keyMap = KeyMapper.ACTIONS_ALL[i];
 
@@ -541,6 +542,10 @@ export class KeyMapper {
       const action: KeyInput = (keyboard.action as any)[language0ToKeyCode(keyMap.language0)];
       if(action){
         keyMap.keyboardInput = action;
+      }else if(remappedKeys[keyMap.label] === 0){
+        // The player gave its key to another action: it answers to none until it gets a new one.
+        keyMap.keyboardInput = undefined;
+        unassigned.add(keyMap);
       }
     }
 
@@ -549,7 +554,7 @@ export class KeyMapper {
     const bindMgDefault = (action: KeyMapAction, key: KeyInput | undefined) => {
       if(!key){ return; }
       const map = KeyMapper.Actions[action];
-      if(map && !map.keyboardInput){
+      if(map && !map.keyboardInput && !unassigned.has(map)){
         map.keyboardInput = key;
       }
     };
@@ -641,7 +646,7 @@ export class KeyMapper {
     KeyMapper.Actions[KeyMapAction.ResolutionScaleReset].keyboardInput = keyboard.action.Numpad0;
 
     //Movie
-    KeyMapper.Actions[KeyMapAction.MovieSkip].keyboardInput = keyboard.action.Space;
+    KeyMapper.Actions[KeyMapAction.MovieSkip].keyboardInput = keyboard.action.Escape;
 
   }
 
@@ -757,13 +762,13 @@ export class KeyMapper {
 export function language0ToKeyCode(language0: number): string {
   switch(language0){
     case 9:
-      return 'UpArrow'; 
+      return 'ArrowUp'; 
     case 7:
-      return 'LeftArrow'; 
+      return 'ArrowLeft'; 
     case 8:
-      return 'RightArrow'; 
+      return 'ArrowRight'; 
     case 10:
-      return 'DownArrow'; 
+      return 'ArrowDown'; 
     case 11:
       return 'Numpad1'; 
     case 12:
@@ -951,10 +956,10 @@ export enum KeyCodeToLanguage0 {
   BracketLeft =     undefined, 
   Quote =           undefined, 
   Equal =           undefined,
-  UpArrow =         9,  //Up
-  LeftArrow =       7, //Left
-  RightArrow =      8, //Right
-  DownArrow =       10,  //Down
+  ArrowUp =         9,  //Up
+  ArrowLeft =       7, //Left
+  ArrowRight =      8, //Right
+  ArrowDown =       10,  //Down
   Numpad1 =         11, //NUM 1
   Numpad2 =         12, //NUM 2
   Numpad3 =         13, //NUM 3

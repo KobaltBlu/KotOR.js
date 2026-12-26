@@ -5,6 +5,7 @@ import { asExtentInt, truncDiv } from "@engine/gui/GUICoord";
 import { TXI } from "@core/resource/TXI";
 import { OdysseyTexture } from "@engine/render/odyssey/OdysseyTexture";
 import { createQuadElements as createIndicies } from "@engine/render/quadIndices";
+import { WINDOWS1252_REPLACEMENT, windows1252Byte } from "@core/binary/windows1252";
 import { GUITextGeometry } from "@engine/gui/GUINode";
 
 /** Draw UV inset to reduce atlas bleeding. */
@@ -68,9 +69,15 @@ export class GUIFont {
 
   /**
    * TextOutA / WrapStrings clamp char index to the smaller UV array size.
+   * Symbols sit at the byte the text file holds, so curly quotes, dashes and the
+   * like (bytes 0x80-0x9F) go back from their Unicode code to that byte.
    */
   getChar(charCode: number): GUIFontChar {
     let idx = charCode | 0;
+    if(idx > 0xFF){
+      const byte = windows1252Byte(idx);
+      if(byte !== WINDOWS1252_REPLACEMENT) idx = byte;
+    }
     const ulLen = this.txi?.upperleftcoords?.length ?? 0;
     const lrLen = this.txi?.lowerrightcoords?.length ?? 0;
     if(lrLen > 0 && idx >= lrLen){

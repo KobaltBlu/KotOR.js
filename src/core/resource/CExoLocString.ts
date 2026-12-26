@@ -57,12 +57,13 @@ export class CExoLocString {
     return this.strings.length;
   }
 
-  getValue(){
+  /** @param gender - of the character addressed (1 is female); only translated games word lines by it. */
+  getValue(gender: number = 0){
     if(this.strings.length){
       return this.strings[0].str;
     }else{
       if(this.RESREF > -1)
-        return TLKManager.TLKStrings[this.RESREF]?.getDisplayText() ?? '';
+        return TLKManager.GetStringById(this.RESREF, gender)?.getDisplayText() ?? '';
       else
         return '';
     }

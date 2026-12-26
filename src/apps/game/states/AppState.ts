@@ -540,10 +540,12 @@ export class AppState {
 
     window.addEventListener('blur', (e) => {
       KotOR.AudioEngine.OnWindowFocusChange(false);
+      KotOR.onWindowFocusChange(false);
     });
 
     window.addEventListener('focus', (e) => {
       KotOR.AudioEngine.OnWindowFocusChange(true);
+      KotOR.onWindowFocusChange(true);
     });
 
     AppState.processEventListener('on-game-loaded', []);

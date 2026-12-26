@@ -82,6 +82,8 @@ export class TLKManager {
 
   static TLKStrings: TLKString[] = [];
   static TLKObject: TLKObject;
+  /** dialogF.tlk: lines worded for a female character, in translated games that ship one. */
+  static FeminineTLKObject: TLKObject | undefined;
 
   /**
    * @param lazy - build each string the first time it is read instead of all up front.
@@ -92,10 +94,30 @@ export class TLKManager {
     TLKManager.TLKObject = new TLKObject();
     TLKManager.TLKObject.loadFromBuffer(buffer, { lazy });
     TLKManager.TLKStrings = TLKManager.TLKObject.TLKStrings;
+    TLKManager.FeminineTLKObject = await TLKManager.loadFeminineTable();
     return TLKManager.TLKObject;
   }
 
-  static GetStringById(index: number = 0): TLKString {
+  /** English has no feminine wording, so its table is not looked for. */
+  private static async loadFeminineTable(): Promise<TLKObject | undefined> {
+    if(!TLKManager.TLKObject.LanguageID) return undefined;
+    try{
+      if(!(await GameFileSystem.exists('dialogF.tlk'))) return undefined;
+      const table = new TLKObject();
+      table.loadFromBuffer(await GameFileSystem.readFile('dialogF.tlk'), { lazy: true });
+      return table;
+    }catch(e){
+      console.warn('TLKManager: dialogF.tlk could not be read', e);
+      return undefined;
+    }
+  }
+
+  /** @param gender - 1 reads the feminine table first, and the normal one when it lacks the line. */
+  static GetStringById(index: number = 0, gender: number = 0): TLKString {
+    if(gender === 1){
+      const feminine = TLKManager.FeminineTLKObject?.TLKStrings[index];
+      if(feminine) return feminine;
+    }
     return TLKManager.TLKStrings[index];
   }
 

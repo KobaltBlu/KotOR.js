@@ -28,10 +28,10 @@ export interface KeyboardKeyActions {
   Delete:          KeyInput; 
   PageDown:        KeyInput; 
   PageUp:          KeyInput; 
-  UpArrow:         KeyInput; 
-  DownArrow:       KeyInput; 
-  LeftArrow:       KeyInput; 
-  RightArrow:      KeyInput; 
+  ArrowUp:         KeyInput; 
+  ArrowDown:       KeyInput; 
+  ArrowLeft:       KeyInput; 
+  ArrowRight:      KeyInput; 
   MetaLeft:        KeyInput; 
   Insert:          KeyInput; 
   Pause:           KeyInput; 

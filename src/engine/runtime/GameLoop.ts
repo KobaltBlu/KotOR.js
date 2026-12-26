@@ -1,4 +1,5 @@
 import { Vector3 } from "@math";
+import { isHeldForFocus } from "@engine/runtime/focusPause";
 import { shouldSkipIntro } from "@engine/runtime/skipIntroOption";
 
 import { GameState } from "@engine/runtime/GameState";
@@ -381,13 +382,13 @@ export class GameLoop {
       GameState.scene_cursor_holder.visible = false;
     }
     GameLoop.updateLeaderVideoEffect(true);
-    GameState.CutsceneManager.update(delta);
+    if(!isHeldForFocus()) GameState.CutsceneManager.update(delta);
     if(GameState.State == EngineState.PAUSED || GameState.MenuManager.activeModals.length){
       GameState.module.tickPaused(delta);
     }else{
       GameState.module.tick(delta);
     }
-    if(GameState.MenuManager.InGameBark?.bVisible){
+    if(GameState.MenuManager.InGameBark?.bVisible && !isHeldForFocus()){
       GameState.MenuManager.InGameBark.update(delta);
     }
     GameLoop.updateViewportFrustum();
