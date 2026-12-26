@@ -4,7 +4,7 @@ import { dlgConditionLabel } from "@apps/forge/dlg/dlgConditionLabel";
 import { CARD, CENTER_CARD, fitPan, fitScale, placeGraph, zoomAt, type Point, type Size } from "@apps/forge/dlg/dlgGraphLayout";
 import { buildFocusNeighborhood, type DLGNeighborhoodEdge } from "@apps/forge/dlg/dlgNeighborhood";
 import type { ForgeDLG } from "@apps/forge/dlg/ForgeDLG";
-import { DLG_NEIGHBOR_CAP, type ForgeDLGLink, type ForgeDLGNode } from "@apps/forge/dlg/ForgeDLGTypes";
+import { DLG_NEIGHBOR_CAP, type ForgeDLGNode } from "@apps/forge/dlg/ForgeDLGTypes";
 import type { DLGGraphLayout } from "@apps/forge/settings/forgeEditorsSettings";
 
 /**
@@ -24,7 +24,6 @@ export interface DLGFocusGraphProps {
   texts: ReadonlyMap<string, string>;
   inboundTotal: (id: string) => number;
   onSelect: (id: string) => void;
-  onWalkTo: (id: string, link?: ForgeDLGLink) => void;
   onAddChild: () => void;
   onLinkChild: () => void;
   onEditText: () => void;
@@ -33,7 +32,6 @@ export interface DLGFocusGraphProps {
   onReorderLink: (ownerId: string, linkId: string, direction: -1 | 1) => void;
   onUnlink: (linkId: string) => void;
   onDeleteNode: (nodeId: string) => void;
-  walkthrough: boolean;
   layout: DLGGraphLayout;
   onLayoutChange: (layout: DLGGraphLayout) => void;
 }
@@ -173,7 +171,6 @@ export const DLGFocusGraph: React.FC<DLGFocusGraphProps> = ({
   texts,
   inboundTotal,
   onSelect,
-  onWalkTo,
   onAddChild,
   onLinkChild,
   onEditText,
@@ -182,7 +179,6 @@ export const DLGFocusGraph: React.FC<DLGFocusGraphProps> = ({
   onReorderLink,
   onUnlink,
   onDeleteNode,
-  walkthrough,
   layout,
   onLayoutChange,
 }) => {
@@ -325,10 +321,6 @@ export const DLGFocusGraph: React.FC<DLGFocusGraphProps> = ({
     const id = role === "in" ? edge.fromId : edge.link.targetId;
     if (id === "start") {
       onSelect("root");
-      return;
-    }
-    if (walkthrough && role === "out") {
-      onWalkTo(edge.link.targetId, edge.link);
       return;
     }
     onSelect(id);

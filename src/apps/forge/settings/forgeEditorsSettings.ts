@@ -153,6 +153,8 @@ export interface ForgeBlueprintsSettings {
 
 export interface ForgeDLGSettings {
   viewMode: DLGViewMode;
+  /** Play each line's voice clip in the walkthrough. */
+  walkVoices: boolean;
   graphLayout: DLGGraphLayout;
 }
 
@@ -288,6 +290,7 @@ export const DEFAULT_FORGE_BLUEPRINTS_SETTINGS: ForgeBlueprintsSettings = {
 
 export const DEFAULT_FORGE_DLG_SETTINGS: ForgeDLGSettings = {
   viewMode: "graph",
+  walkVoices: true,
   graphLayout: "vertical",
 };
 
@@ -525,6 +528,7 @@ export function sanitizeDlgSettings(value: unknown): ForgeDLGSettings {
   const raw = asSettingsRecord(value);
   return {
     viewMode: sanitizeEnum(raw.viewMode, ["graph", "tree", "catalog"] as const, DEFAULT_FORGE_DLG_SETTINGS.viewMode),
+    walkVoices: sanitizeBoolean(raw.walkVoices, DEFAULT_FORGE_DLG_SETTINGS.walkVoices),
     graphLayout: sanitizeEnum(raw.graphLayout, ["horizontal", "vertical"] as const, DEFAULT_FORGE_DLG_SETTINGS.graphLayout),
   };
 }

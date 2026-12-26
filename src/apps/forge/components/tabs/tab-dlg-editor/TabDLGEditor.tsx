@@ -14,11 +14,13 @@ import { dlgTreeRowId, findDlgTreePath } from "@apps/forge/dlg/dlgOutline";
 import type { DLGDirection } from "@apps/forge/dlg/dlgSteps";
 import { dlgConditionLabel } from "@apps/forge/dlg/dlgConditionLabel";
 import { formatDlgNodeLine } from "@apps/forge/dlg/dlgLocString";
+import { keepWalk, startWalk, type DLGWalk } from "@apps/forge/dlg/dlgWalk";
 import { nextHit, searchDlgNodes, searchDlgSettings, type DLGSearchHit } from "@apps/forge/dlg/dlgSearch";
 import { DLGFocusGraph } from "@apps/forge/components/tabs/tab-dlg-editor/DLGFocusGraph";
 import { DLGInspector } from "@apps/forge/components/tabs/tab-dlg-editor/DLGInspector";
 import { DLGLinePicker } from "@apps/forge/components/tabs/tab-dlg-editor/DLGLinePicker";
 import { DLG_TREE_ROOT, DLGTreeView } from "@apps/forge/components/tabs/tab-dlg-editor/DLGTreeView";
+import { DLGWalkthrough } from "@apps/forge/components/tabs/tab-dlg-editor/DLGWalkthrough";
 import { DLGVirtualRows } from "@apps/forge/components/tabs/tab-dlg-editor/DLGVirtualRows";
 
 import "@/apps/forge/components/tabs/tab-dlg-editor/TabDLGEditor.scss";
@@ -40,8 +42,7 @@ export const TabDLGEditor = function (props: BaseTabProps) {
   const [query, setQuery] = useState("");
   const [activeQuery, setActiveQuery] = useState("");
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set([DLG_TREE_ROOT]));
-  const [walkthrough, setWalkthrough] = useState(false);
-  const [crumb, setCrumb] = useState<string[]>([]);
+  const [begunWalk, setWalk] = useState<DLGWalk | null>(null);
   /** Choosing a line: to link under `ownerId`, or for the link `linkId` of it to go to. */
   const [picker, setPicker] = useState<{ ownerId: string; linkId?: string } | null>(null);
   const { showContextMenu, ContextMenuComponent } = useContextMenu();
@@ -189,15 +190,11 @@ export const TabDLGEditor = function (props: BaseTabProps) {
     if (id) select(id);
   };
 
-  const walkTo = (id: string) => {
-    const node = dlg.getNode(id);
-    setCrumb((c) => c.concat(id));
-    if (node?.kind === "reply" && node.links.length === 1) {
-      tab.select(node.links[0].targetId);
-    } else {
-      tab.select(id);
-    }
-    bump();
+  const walk = useMemo(() => begunWalk && keepWalk(dlg, begunWalk), [begunWalk, dlg, version]);
+  const goOnWalk = (next: DLGWalk) => {
+    setWalk(next);
+    const at = next.trail[next.trail.length - 1];
+    if (at) select(at);
   };
 
   /** "reply" under an entry, "entry" under a reply or among the starts. */
@@ -250,7 +247,6 @@ export const TabDLGEditor = function (props: BaseTabProps) {
       return;
     }
     tab.deleteLines(ids);
-    setCrumb((c) => c.filter((id) => !ids.includes(id)));
     bump();
   };
 
@@ -263,7 +259,6 @@ export const TabDLGEditor = function (props: BaseTabProps) {
       danger: true,
     }))) return;
     tab.deleteLines(ids);
-    setCrumb((c) => c.filter((id) => !ids.includes(id)));
     setOnlyUnreached(false);
     bump();
   };
@@ -283,6 +278,7 @@ export const TabDLGEditor = function (props: BaseTabProps) {
       { id: "add", label: `Add ${next === "reply" ? "Reply" : "Entry"}`, shortcut: "Ctrl+Enter", onClick: () => tab.addLineUnder(id) },
       { id: "link", label: `Link Existing ${next === "reply" ? "Reply" : "Entry"}…`, onClick: () => beginLink(id) },
       ...(node.kind === "entry" ? [{ id: "start", label: "Add as Start", disabled: dlg.isStart(id), onClick: () => tab.addStart(id) }] : []),
+      { id: "walk", label: "Walk Through from Here", onClick: () => goOnWalk(startWalk(dlg, id)) },
       { id: "s1", separator: true },
       { id: "copy", label: "Copy with Lines Under It", shortcut: "Ctrl+C", onClick: () => { tab.copyBranch(id); } },
       { id: "paste", label: "Paste Under It", shortcut: "Ctrl+V", disabled: !tab.canPasteBranch(id), onClick: () => { tab.pasteBranch(id); } },
@@ -402,6 +398,7 @@ export const TabDLGEditor = function (props: BaseTabProps) {
           onClick: () => showUnreached(!(onlyUnreached && tab.viewMode === "catalog")),
           checked: onlyUnreached && tab.viewMode === "catalog",
         },
+        { label: "Walkthrough", onClick: () => { if (walk) setWalk(null); else goOnWalk(startWalk(dlg)); }, checked: !!walk },
         { separator: true },
         {
           label: "Horizontal graph",
@@ -527,14 +524,10 @@ export const TabDLGEditor = function (props: BaseTabProps) {
       <ForgeButton
         type="button"
         size="sm"
-        onClick={() => {
-          const start = dlg.startingLinks[0]?.targetId;
-          setWalkthrough((w) => !w);
-          setCrumb(start ? [start] : []);
-          if (start) select(start);
-        }}
+        aria-pressed={!!walk}
+        onClick={() => { if (walk) setWalk(null); else goOnWalk(startWalk(dlg)); }}
       >
-        {walkthrough ? "Stop walkthrough" : "Walkthrough"}
+        {walk ? "Stop walkthrough" : "Walkthrough"}
       </ForgeButton>
     </div>
   );
@@ -554,15 +547,6 @@ export const TabDLGEditor = function (props: BaseTabProps) {
 
   const center = (
     <div className="dlg-center">
-      {crumb.length && walkthrough ? (
-        <div className="dlg-crumb">
-          {crumb.map((id) => (
-            <button key={id} type="button" className="dlg-crumb__item" onClick={() => select(id)}>
-              {formatDlgNodeLine(dlg.getNode(id), tab.textByNodeId).slice(0, 24) || dlg.lineName(id)}
-            </button>
-          ))}
-        </div>
-      ) : null}
       {tab.viewMode === "graph" ? (
         <DLGFocusGraph
           dlg={dlg}
@@ -570,7 +554,6 @@ export const TabDLGEditor = function (props: BaseTabProps) {
           texts={tab.textByNodeId}
           inboundTotal={(id) => dlg.inboundCount(id)}
           onSelect={select}
-          onWalkTo={walkTo}
           onAddChild={() => tab.addLineUnder()}
           onLinkChild={() => beginLink(selectedLine?.id ?? "start")}
           onEditText={() => tab.editText()}
@@ -579,7 +562,6 @@ export const TabDLGEditor = function (props: BaseTabProps) {
           onReorderLink={reorderLink}
           onUnlink={unlink}
           onDeleteNode={deleteNode}
-          walkthrough={walkthrough}
           layout={tab.graphLayout}
           onLayoutChange={(next) => { tab.setView({ graphLayout: next }); }}
         />
@@ -645,7 +627,20 @@ export const TabDLGEditor = function (props: BaseTabProps) {
       <div className="tab-dlg-editor__body">
         <LayoutContainerProvider>
           <LayoutContainer westContent={west} westSize={240} eastContent={<DLGInspector tab={tab} onRequestLink={beginLink} />} eastSize={380}>
-            {center}
+            <div className="dlg-main">
+              {center}
+              {walk ? (
+                <DLGWalkthrough
+                  dlg={dlg}
+                  texts={tab.textByNodeId}
+                  walk={walk}
+                  selectedId={selectedId}
+                  onWalk={goOnWalk}
+                  onSelect={select}
+                  onClose={() => setWalk(null)}
+                />
+              ) : null}
+            </div>
           </LayoutContainer>
         </LayoutContainerProvider>
       </div>
