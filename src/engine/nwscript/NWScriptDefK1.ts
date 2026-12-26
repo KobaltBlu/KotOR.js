@@ -4593,15 +4593,10 @@ NWScriptDefK1.Actions = {
     args: [NWScriptDataType.INTEGER, NWScriptDataType.OBJECT],
     defaults: [null, 0],
     action: function(this: NWScriptInstance, args: [number, GameObject]){
-      if(isGameObject(args[1])){
-        for(let i = 0, len = args[1].effects.length; i < len; i++){
-          const effect = args[1].effects[i];
-          if(effect.getSpellId() == args[0]){
-            return NW_TRUE;
-          }
-        }
-      }
-      return NW_FALSE;
+      // -1 marks an effect no spell made (an item's, a feat's). Scripts pass it
+      // for "no spell", and the answer is always no.
+      if(args[0] == -1 || !isGameObject(args[1])){ return NW_FALSE; }
+      return args[1].effects.some((effect) => effect.spellId == args[0]) ? NW_TRUE : NW_FALSE;
     }
   },
   305:{
