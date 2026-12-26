@@ -43,9 +43,7 @@ export class MenuGameOver extends GameMenu {
         if(this.buttonEnableDelay > 0) return;
         // With no saves the button does nothing.
         if(!GameOverManager.HasSaves()) return;
-        const pc = GameState.PartyManager.party[0];
-        if(pc) GameState.module?.notifyRespawnButtonPresser?.(pc);
-        GameOverManager.LoadMostRecentSave();
+        void GameOverManager.LoadMostRecentSave();
       });
 
       this.BTN_LOADGAME?.addEventListener('click', (e) => {

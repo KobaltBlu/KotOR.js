@@ -25,6 +25,10 @@ import {
 import { guiTextPalette, rgbArgs } from "@engine/gui/guiTextPalette";
 import { applyLevelUpTitle } from "@engine/games/kotor/menu/levelUpTitle";
 
+/** "You must use Add Feat to select your new feats before continuing." */
+const TLK_FEATS_LEFT = 48215;
+const TLK_FEATS_LEFT_TSL = 48730;
+
 /**
  * CharGenFeats class.
  *
@@ -89,7 +93,11 @@ export class CharGenFeats extends GameMenu {
 
       this.BTN_ACCEPT?.addEventListener('click', (e) => {
         e.stopPropagation();
-        if(this.selectionsRemaining > 0) return;
+        if(this.selectionsRemaining > 0 && this.hasFeatToChoose()){
+          const isTSL = GameState.GameKey == GameEngineType.TSL;
+          this.manager.InGameConfirm?.fromStringRef(isTSL ? TLK_FEATS_LEFT_TSL : TLK_FEATS_LEFT);
+          return;
+        }
         if(this.levelUpMode){
           this.levelUpAcceptCallback?.();
           this.levelUpAcceptCallback = undefined;
@@ -433,6 +441,11 @@ export class CharGenFeats extends GameMenu {
     const slots = [...this.chosenFeats, featId].map((id) => featPickSlots(cls.getFeatStatus?.(feats[id])));
     const budget = this.pickBudget();
     return featPicksFit(slots, budget.normal, budget.bonus);
+  }
+
+  /** Whether any feat can still be picked. Picks with nothing left to spend them on are lost. */
+  private hasFeatToChoose(): boolean {
+    return GameState.SWRuleSet.feats.some((feat: any) => !!feat && feat.constant != '****' && this.canChooseFeat(feat));
   }
 
   /** Take the class's recommended feats, in recommended order, with the picks left. */

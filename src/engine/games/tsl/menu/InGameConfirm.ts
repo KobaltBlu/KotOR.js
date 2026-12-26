@@ -35,11 +35,7 @@ export class InGameConfirm extends K1_InGameConfirm {
 
       this.BTN_OK.addEventListener('click', (e) => {
         e.stopPropagation();
-        console.log('BTN_OK clicked', this.onOk);
-        if(typeof this.onOk === 'function'){
-          this.onOk();
-        }
-        this.close();
+        this.pressOk();
       });
       this._button_a = this.BTN_OK;
 

@@ -209,9 +209,9 @@ export class MenuSaveLoad extends GameMenu {
     super.show();
     this.selectedControl = this.LB_GAMES;
     this.reloadSaves();
-    if(!SaveGame.allNFORequested()){
+    if(!SaveGame.allNFORead()){
       // Save names, times and sort order come from savenfo.res: refresh once read.
-      SaveGame.loadAllNFO().then(() => this.reloadSaves());
+      SaveGame.loadAllNFO().then(() => this.onSavesRead());
     }
 
     const tlk = GameState.TLKManager;
@@ -222,7 +222,7 @@ export class MenuSaveLoad extends GameMenu {
       this.BTN_SAVELOAD.setText(tlk.GetStringById(MenuSaveLoad.STRREF_LOAD)?.Value ?? '');
       this.LBL_PANELNAME?.setText?.(tlk.GetStringById(MenuSaveLoad.STRREF_TITLE_LOAD)?.Value ?? '');
       // Nothing to load: back out and say so.
-      if(!this.getSaveGames().length){
+      if(!SaveGame.saves.length){
         this.close();
         this.manager.InGameConfirm.fromStringRef(MenuSaveLoad.STRREF_NO_SAVES);
         return;
@@ -243,6 +243,10 @@ export class MenuSaveLoad extends GameMenu {
       saves = SaveGame.saves.slice();
     }
     return saves;
+  }
+
+  protected onSavesRead(){
+    this.reloadSaves();
   }
 
   reloadSaves(){

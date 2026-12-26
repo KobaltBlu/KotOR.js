@@ -177,6 +177,7 @@ export class SaveGame {
   }
 
   #nfoLoading?: Promise<void>;
+  #nfoRead: boolean = false;
 
   /** Read savenfo.res once; later calls wait on the same read. */
   ensureNFO(): Promise<void> {
@@ -191,9 +192,9 @@ export class SaveGame {
     await Promise.all(SaveGame.saves.map((save) => save.ensureNFO()));
   }
 
-  /** True once every listed save's savenfo.res has been asked for. */
-  static allNFORequested(): boolean {
-    return SaveGame.saves.every((save) => !!save.#nfoLoading);
+  /** True once every listed save's savenfo.res has been read. */
+  static allNFORead(): boolean {
+    return SaveGame.saves.every((save) => save.#nfoRead);
   }
 
   /**
@@ -308,6 +309,8 @@ export class SaveGame {
       this.SCREENSHOT = this.savenfo.RootNode.hasField('SCREENSHOT') ? String(this.savenfo.getFieldByLabel('SCREENSHOT').getValue() || '') : '';
     }catch(e){
       console.error(e);
+    }finally{
+      this.#nfoRead = true;
     }
   }
 
@@ -1309,9 +1312,7 @@ export class SaveGame {
       new DataView(timestampBuf.buffer).setBigUint64(0, fileTime, true);
       nfo.RootNode.addField(new GFFField(GFFDataType.DWORD64, 'TIMESTAMP')).setData(timestampBuf);
 
-      const pc = GameState.PartyManager.Player || GameState.PartyManager.getCurrentPlayer();
-      const pcName = (pc && typeof pc.getName === 'function') ? (pc.getName() || '') : '';
-      nfo.RootNode.addField(new GFFField(GFFDataType.CEXOSTRING, 'PCNAME')).setValue(pcName);
+      nfo.RootNode.addField(new GFFField(GFFDataType.CEXOSTRING, 'PCNAME')).setValue(GameState.PartyManager.GetPlayerName());
       nfo.RootNode.addField(new GFFField(GFFDataType.DWORD, 'SAVENUMBER')).setValue(saveNumber | 0);
       for(let i = 0; i < 10; i++){
         nfo.RootNode.addField(new GFFField(GFFDataType.BYTE, 'STORYHINT'+i)).setValue(GameState.PartyManager.StoryHints[i] | 0);
@@ -1552,17 +1553,24 @@ export class SaveGame {
   }
 
   /**
-   * Most recent save for game-over "Load Last Save" (TSL LaunchMostRecentSave).
-   * Prefers newest TIMESTAMP; falls back to highest folder id.
+   * Most recent save, or with a name the most recent one of that character
+   * (TSL saves carry the player's name). The save this game was loaded from is
+   * always that character's: one made while playing a companion may carry the
+   * companion's name. Prefers newest TIMESTAMP; falls back to highest folder
+   * id. The savenfo.res files must have been read.
    */
-  static GetMostRecentSave(): SaveGame | undefined {
-    if(!SaveGame.saves?.length) return undefined;
+  static GetMostRecentSave(pcName?: string): SaveGame | undefined {
+    const wanted = pcName?.toLowerCase();
+    const saves = (SaveGame.saves ?? []).filter((save) => {
+      if(!save) return false;
+      return wanted === undefined || save === GameState.SaveGame || (save.PCNAME || '').toLowerCase() === wanted;
+    });
+    if(!saves.length) return undefined;
 
     let best: SaveGame | undefined;
     let bestTime = -1;
-    for(let i = 0; i < SaveGame.saves.length; i++){
-      const save = SaveGame.saves[i];
-      if(!save) continue;
+    for(let i = 0; i < saves.length; i++){
+      const save = saves[i];
       const t = save.TIMESTAMP instanceof Date ? save.TIMESTAMP.getTime() : 0;
       if(t > bestTime){
         bestTime = t;
@@ -1573,7 +1581,7 @@ export class SaveGame {
     if(best) return best;
 
     // Fallback: highest numeric folder prefix
-    return [...SaveGame.saves].sort((a, b) => {
+    return saves.sort((a, b) => {
       const na = parseInt(a.folderName?.split(' - ')[0] || '0', 10) || 0;
       const nb = parseInt(b.folderName?.split(' - ')[0] || '0', 10) || 0;
       return nb - na;

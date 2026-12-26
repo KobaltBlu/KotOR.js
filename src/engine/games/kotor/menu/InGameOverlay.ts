@@ -48,6 +48,8 @@ const TLK_TOOLTIP_PAUSE = 48019;
 const TLK_TOOLTIP_CLEARALL = 48518;
 /** clear_one_button / ClearOneAction tooltip */
 const TLK_TOOLTIP_CLEARONE = 48456;
+/** tutorial.2da row shown before the first queued action is cleared. */
+const TUTORIAL_CLEAR_ACTION = 32;
 
 const TLK_TOOLTIP_QUEST     = 48218;
 const TLK_TOOLTIP_EQUIPMENT = 48219;
@@ -626,7 +628,9 @@ export class InGameOverlay extends GameMenu {
    * RemoveLastAction from the combat round; if the schedule was empty, ClearAllActions(1).
    */
   onClearOneButtonPressed() {
-    clearOneCombatAction(GameState.PartyManager.getCurrentPlayer());
+    const clear = () => clearOneCombatAction(GameState.PartyManager.getCurrentPlayer());
+    if(this.BTN_CLEARONE?.isVisible() && GameState.TutorialManager?.showWindow?.(TUTORIAL_CLEAR_ACTION, clear)) return;
+    clear();
   }
 
   showCombatUI() {

@@ -46,7 +46,7 @@ beforeEach(() => {
   G = GameState as any;
   G.GameKey = GameEngineType.TSL;
   G.module = { area: {}, filename: '001ebo', save: jest.fn(async () => undefined) };
-  G.PartyManager = { party: [member(30)], Export: jest.fn(async () => undefined), StoryHints: [], CheatUsed: false, GameplayHint: 0, StoryHint: 0, Player: member(30) };
+  G.PartyManager = { party: [member(30)], Export: jest.fn(async () => undefined), StoryHints: [], CheatUsed: false, GameplayHint: 0, StoryHint: 0, Player: member(30), GetPlayerName: () => 'Exile' };
   G.isLoadingSave = false;
   G.loadingModule = false;
   ModuleLoadCoordinator.skipAutoSave = false;

@@ -9,12 +9,16 @@ import { addSpellToDraft, removeSpellFromDraft } from "@engine/rules/levelUp";
 import {
   buildForcePowerChart,
   canChooseForcePower,
+  isPlayerOnlyPower,
   recommendedForcePowers,
   type ForcePowerChooser,
 } from "@engine/rules/forcePowerChart";
 import type { TalentSpell } from "@engine/talents/TalentSpell";
 import { SkillFlowStatus } from "@engine/gui/proto-item/protoItemVisuals";
 import { guiTextPalette, rgbArgs } from "@engine/gui/guiTextPalette";
+
+/** "Only the main character can select this feat." */
+const TLK_MAIN_CHARACTER_ONLY = 42470;
 
 /**
  * MenuPowerLevelUp — (pwrlvlup) the level-up force power chart: each row a
@@ -109,6 +113,7 @@ export class MenuPowerLevelUp extends GameMenu {
     return {
       classId: draft.classId,
       totalLevel: draft.newTotalLevel,
+      isPlayer: LevelUpManager.isPlayersCharacter(creature),
       picksRemaining: draft.powerPicksRemaining | 0,
       owns: (id) => !!creature.getHasSpell?.(id) || (draft.grantedSpells || []).indexOf(id) >= 0,
       chosen: (id) => draft.spellsAdded.indexOf(id) >= 0,
@@ -142,6 +147,12 @@ export class MenuPowerLevelUp extends GameMenu {
     return SkillFlowStatus.Locked;
   }
 
+  /** A power a companion can't learn; choosing it says why. */
+  private isBarred(spell: TalentSpell | null | undefined): boolean {
+    const chooser = this.chooser();
+    return !!spell && !!chooser && !chooser.isPlayer && isPlayerOnlyPower(spell.id) && !chooser.owns(spell.id);
+  }
+
   /** Highlight a power: its name and description, and the Select button's state. */
   selectFeat(spell: TalentSpell) {
     this.selectedFeat = spell;
@@ -168,7 +179,7 @@ export class MenuPowerLevelUp extends GameMenu {
     if(!btn) return;
     const status = this.getFeatSlotStatus(this.selectedFeat as TalentSpell);
     const enabled = status === SkillFlowStatus.Available || status === SkillFlowStatus.Chosen;
-    btn.disableSelection = !enabled;
+    btn.disableSelection = !enabled && !this.isBarred(this.selectedFeat as TalentSpell);
     if(enabled){
       btn.setBorderColor?.(...rgbArgs(guiTextPalette().selectBorder));
       btn.setTextColor?.(...rgbArgs(guiTextPalette().standard));
@@ -196,6 +207,7 @@ export class MenuPowerLevelUp extends GameMenu {
     }else if(status === SkillFlowStatus.Available){
       addSpellToDraft(draft, spell.id);
     }else{
+      if(this.isBarred(spell)) this.manager.InGameConfirm?.fromStringRef(TLK_MAIN_CHARACTER_ONLY);
       return;
     }
     this.updateRemaining();

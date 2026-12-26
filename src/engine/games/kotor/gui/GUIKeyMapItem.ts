@@ -10,8 +10,6 @@ import { guiTextPalette, rgbArgs } from "@engine/gui/guiTextPalette";
 
 /** colorPurple (dirty / pending remap border). */
 const COLOR_PURPLE = { r: 0.95, g: 0, b: 0.85 };
-/** TLK 0xBC10 — unassigned key display. */
-const TLK_UNASSIGNED = 0xbc10;
 
 /**
  * GUIKeyMapItem class.
@@ -82,7 +80,7 @@ export class GUIKeyMapItem extends GUIProtoItem {
       this.buttonKey.setExtentTop(0);
       this.buttonKey.setExtentWidth(iconWidth);
       this.buttonKey.setExtentHeight(protoHeight);
-      this.buttonKey.setText(this.getDisplayKeyText());
+      this.buttonKey.setText(this.node.editCharacter);
       this.buttonKey.autoCalculatePosition = false;
       if(this.node.descstrref >= 0){
         this.buttonKey.setTooltipText(GameState.TLKManager.GetStringById(this.node.descstrref)?.Value || '');
@@ -112,20 +110,8 @@ export class GUIKeyMapItem extends GUIProtoItem {
     return this.widget;
   }
 
-  getDisplayKeyText(): string {
-    const lang = this.node.editLanguage0;
-    if(!lang){
-      return GameState.TLKManager.GetStringById(TLK_UNASSIGNED)?.Value || '';
-    }
-    return (this.node.editCharacter || '').toLocaleUpperCase();
-  }
-
-  setKeyText(key: string){
-    this.buttonKey?.setText(key ? key.toLocaleUpperCase() : (GameState.TLKManager.GetStringById(TLK_UNASSIGNED)?.Value || ''));
-  }
-
   refreshKeyDisplay(){
-    this.setKeyText(this.node.editLanguage0 ? this.node.editCharacter : '');
+    this.buttonKey?.setText(this.node.editCharacter);
     this.applyBindingColors();
   }
 

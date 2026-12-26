@@ -29,6 +29,13 @@ const CLASS_LEVEL_COLUMNS: Readonly<Record<number, string>> = {
   16: 'assassin',
 };
 
+/** Affect Mind and Dominate Mind: only the player's character can learn them. */
+const PLAYER_ONLY_POWERS: ReadonlySet<number> = new Set([6, 14]);
+
+export function isPlayerOnlyPower(spellId: number): boolean {
+  return PLAYER_ONLY_POWERS.has(spellId);
+}
+
 export function isForcePower(spell: ForcePowerRow | null | undefined): spell is ForcePowerRow {
   return !!spell && spell.userType === 1 && spell.label !== '****';
 }
@@ -72,6 +79,8 @@ export interface ForcePowerChooser {
   classId: number;
   /** Character level after this level-up. */
   totalLevel: number;
+  /** The player's own character, not a companion. */
+  isPlayer: boolean;
   picksRemaining: number;
   owns(id: number): boolean;
   chosen(id: number): boolean;
@@ -81,6 +90,7 @@ export interface ForcePowerChooser {
 export function canChooseForcePower(spell: ForcePowerRow, chooser: ForcePowerChooser): boolean {
   if (!isForcePower(spell)) return false;
   if (chooser.owns(spell.id) || chooser.chosen(spell.id)) return false;
+  if (!chooser.isPlayer && isPlayerOnlyPower(spell.id)) return false;
   if (chooser.picksRemaining <= 0) return false;
   const level = forcePowerRequiredLevel(spell, chooser.classId);
   if (level === undefined || level > chooser.totalLevel) return false;

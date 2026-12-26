@@ -169,6 +169,7 @@ export class MenuLevelUp extends GameMenu {
     if(i >= 0 && i < STEP_COUNT){
       this.clearStep(i);
       this.currentStep = i;
+      if(back) this.manager.CharGenMain?.updateAttributes?.();
     }
     this.applyStepVisibility();
   }

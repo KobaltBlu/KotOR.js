@@ -36,7 +36,7 @@ spells[60] = { id: 60, label: "SPECIAL_ABILITY_BATTLE_MEDITATION", userType: 2, 
 function chooser(over: Partial<ForcePowerChooser> & { owned?: number[]; picked?: number[] } = {}): ForcePowerChooser {
   const owned = new Set(over.owned ?? []), picked = new Set(over.picked ?? []);
   return {
-    classId: 3, totalLevel: 8, picksRemaining: 1,
+    classId: 3, totalLevel: 8, isPlayer: true, picksRemaining: 1,
     owns: (id) => owned.has(id), chosen: (id) => picked.has(id),
     ...over,
   };
@@ -83,5 +83,15 @@ describe("force power chart", () => {
     expect(light).toEqual(["FORCE_POWER_STUN", "FORCE_POWER_FORCE_PUSH"]);
     const dark = recommendedForcePowers(spells, chooser({ picksRemaining: 2, totalLevel: 9 }), 10).map((p) => p.label);
     expect(dark).toEqual(["FORCE_POWER_SHOCK", "FORCE_POWER_LIGHTNING"]);
+  });
+
+  it("keeps Affect Mind and Dominate Mind for the player's own character", () => {
+    const affect = power(6, "FORCE_POWER_AFFECT_MIND", 0, [], 28, 29);
+    const dominate = power(14, "FORCE_POWER_DOMINATE", 6, [6], 29, 30);
+    expect(canChooseForcePower(affect, chooser())).toBe(true);
+    expect(canChooseForcePower(dominate, chooser({ owned: [6] }))).toBe(true);
+    expect(canChooseForcePower(affect, chooser({ isPlayer: false }))).toBe(false);
+    expect(canChooseForcePower(dominate, chooser({ isPlayer: false, owned: [6] }))).toBe(false);
+    expect(canChooseForcePower(spells[23]!, chooser({ isPlayer: false }))).toBe(true);
   });
 });

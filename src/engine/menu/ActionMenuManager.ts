@@ -83,6 +83,18 @@ const EQUIP_FORCE_SLOTS: (keyof Creature['equipment'])[] = [
   'RIGHTHAND2', 'LEFTHAND2', 'CLAW1', 'CLAW2', 'CLAW3',
 ];
 
+/** tutorial.2da rows shown the first time an action is used. */
+const TUTORIAL_COMBAT_FEAT = 0;
+const TUTORIAL_GRENADE = 1;
+const TUTORIAL_SET_MINE = 2;
+const TUTORIAL_FRIENDLY_POWER = 3;
+const TUTORIAL_HOSTILE_POWER = 4;
+const TUTORIAL_BASH = 33;
+/** Classes that use the Force. */
+const FORCE_CLASS_IDS = new Set([3, 4, 5, 11, 12, 13, 14, 15, 16]);
+/** TSL abilities listed among the powers that have no tutorial (Wookiee Rage, droid confusion). */
+const TUTORIAL_EXEMPT_POWERS = new Set([0xc9, 0x10d, 0x10f, 0x110, 0x111]);
+
 /** TSL GetStances / GetMenuInfo form spell id range (0x102–0x10C). */
 const STANCE_FORM_SPELL_MIN = 0x102;
 const STANCE_FORM_SPELL_MAX = 0x10c;
@@ -1171,6 +1183,37 @@ export class ActionMenuManager {
   }
 
   /**
+   * The first use of a kind of action brings up its tutorial instead; the action
+   * goes ahead when the box closes.
+   */
+  static tutorialInterrupts(menuItem: ActionMenuItem, target: GameObject | undefined, pc: Creature): boolean {
+    const tutorials = GameState.TutorialManager;
+    if(!tutorials) return false;
+    const perform = () => ActionMenuManager.activateMenuItem(menuItem, target);
+
+    if(menuItem.talent instanceof TalentFeat) return tutorials.showWindow(TUTORIAL_COMBAT_FEAT, perform);
+
+    if(menuItem.action?.type === ActionType.ActionPhysicalAttacks){
+      return isCreature(target) ? tutorials.interruptAttack(perform) : tutorials.showWindow(TUTORIAL_BASH, perform);
+    }
+
+    if(menuItem.action){
+      // KotOR has no such tutorial. TSL's box does not go on to set the mine; it has to be chosen again.
+      return menuItem.action.type === ActionType.ActionSetMine && GameState.GameKey === GameEngineType.TSL
+        && tutorials.showWindow(TUTORIAL_SET_MINE);
+    }
+
+    if(menuItem.talent instanceof TalentSpell){
+      if(menuItem.item || TUTORIAL_EXEMPT_POWERS.has(menuItem.talent.id)) return false;
+      if(!pc.classes?.some((c) => FORCE_CLASS_IDS.has(c.id))) return false;
+      const hostile = menuItem.talent.forcehostile >= 0;
+      return tutorials.showWindow(hostile ? TUTORIAL_HOSTILE_POWER : TUTORIAL_FRIENDLY_POWER, perform);
+    }
+
+    return !!menuItem.item && isGrenadeHostileItem(menuItem.item) && tutorials.showWindow(TUTORIAL_GRENADE, perform);
+  }
+
+  /**
    * player input: ActionManager(1) only when **not** already in combat
    * (HandlePlayerToServerInputMessage UseItem case 9 / CastSpell case 0x12).
    * Attack case 2 calls AddAttackActions with clear=0 so the combat-round
@@ -1215,6 +1258,8 @@ export class ActionMenuManager {
       );
       return;
     }
+
+    if(ActionMenuManager.tutorialInterrupts(menuItem, target, pc)) return;
 
     // Picking a lock interrupts a fight; attacks, powers and items join the running round.
     if(!pc.combatData?.combatState || menuItem.action?.type === ActionType.ActionUnlockObject){

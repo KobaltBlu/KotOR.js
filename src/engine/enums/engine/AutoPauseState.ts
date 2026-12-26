@@ -16,6 +16,8 @@ export enum AutoPauseState {
   Generic = 0,
   /** Enemy Sighted auto-pause (hides LBL_PRESS). */
   EnemySighted = 1,
+  /** A tutorial box is open: the world stops, without the pause banner. */
+  Tutorial = 2,
   /**
    * Manual / combat pause overlay (TB_PAUSE, pause key via SetPausedByCombat(..., 4)).
    * Not an Autopause Options bit.

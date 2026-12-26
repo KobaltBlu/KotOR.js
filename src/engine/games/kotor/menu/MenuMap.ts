@@ -96,7 +96,7 @@ export class MenuMap extends GameMenu {
 
       this.BTN_RETURN.addEventListener('click', (e) => {
         e.stopPropagation();
-        if(GameState.TutorialManager?.showWindow?.(TUTORIAL_RETURN)) return;
+        if(GameState.TutorialManager?.showWindow?.(TUTORIAL_RETURN, () => this.askReturnToEbonHawk())) return;
         this.askReturnToEbonHawk();
       });
 

@@ -2554,7 +2554,12 @@ export class Creature extends GameObject {
     }
 
     if(this.isHostile(callee) && !this.isDead()){
-      GameState.PartyManager.getCurrentPlayer().playerAttackCreature(this, undefined);
+      const attacker = GameState.PartyManager.getCurrentPlayer();
+      const attack = () => {
+        if(GameState.TutorialManager?.interruptAttack?.(attack)) return;
+        attacker.playerAttackCreature(this, undefined);
+      };
+      attack();
     }else if(this.isDead() && this.canLootAsCorpse(callee)){
       this.clearAllActions();
       GameState.PartyManager.getCurrentPlayer().actionUseObject(this.getLootUseTarget() as GameObject);

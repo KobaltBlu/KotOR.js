@@ -506,10 +506,30 @@ export class GameOverManager {
     return !!SaveGame.GetMostRecentSave();
   }
 
-  /** Load the most recent save; if it fails, say so. */
-  static LoadMostRecentSave(): boolean {
-    const save = SaveGame.GetMostRecentSave();
-    if(!save) return false;
+  static #findingLastSave: boolean = false;
+
+  /**
+   * Load the current character's most recent save. With none, or if it fails,
+   * say so: another character's game is never loaded.
+   */
+  static async LoadMostRecentSave(): Promise<boolean> {
+    if(this.#findingLastSave) return false;
+    this.#findingLastSave = true;
+    try{
+      // Whose save it is, and its time, come from savenfo.res.
+      await SaveGame.loadAllNFO();
+    }finally{
+      this.#findingLastSave = false;
+    }
+    // The player may have chosen something else meanwhile.
+    if(!this.gameOver) return false;
+    const save = SaveGame.GetMostRecentSave(GameState.PartyManager.GetPlayerName());
+    if(!save){
+      GameState.MenuManager.InGameConfirm?.fromStringRef(this.STRREF_NO_SAVE);
+      return false;
+    }
+    const pc = GameState.PartyManager.party[0];
+    if(pc) GameState.module?.notifyRespawnButtonPresser?.(pc);
     this.Reset();
     GameState.FadeOverlayManager.Stop();
     GameState.MenuManager.ClearMenus();

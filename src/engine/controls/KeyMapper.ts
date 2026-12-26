@@ -4,6 +4,7 @@ import { AnalogInput } from "@engine/controls/AnalogInput";
 import { GamePad } from "@engine/controls/GamePad";
 import { KeyInput } from "@engine/controls/KeyInput";
 import { Keyboard } from "@engine/controls/Keyboard";
+import { keyDisplayName } from "@engine/controls/keyNames";
 import { KeyMapAction } from "@core/enums/controls/KeyMapAction";
 import { TwoDAManager } from "@core/managers/TwoDAManager";
 import type { INIConfig } from "@engine/runtime/INIConfig";
@@ -27,9 +28,8 @@ export class Keymap {
   language0:    number  =  0; //keycode?
   /** Language0 from keymap.2da before INI remap (ResetToDefault source). */
   defaultLanguage0: number = 0;
+  /** The bound key's name, as game texts show it. */
   character:    string  = '';
-  /** Character string from keymap.2da before INI remap. */
-  defaultCharacter: string = '';
   page:         number  =  0;
   sortpos:      number  = -1;
   name:         string  = '';
@@ -81,19 +81,7 @@ export class Keymap {
   /** Begin a key-mapper edit session from the live binding. */
   beginEditSession(){
     this.editLanguage0 = this.language0;
-    if(this.language0 === this.defaultLanguage0){
-      this.editCharacter = this.character || this.defaultCharacter;
-    }else{
-      // Deferred import avoided — display helper lives on the menu; use character / keycode fallback.
-      const code = language0ToKeyCode(this.language0);
-      if(code?.startsWith('Key') && code.length === 4){
-        this.editCharacter = code.slice(3);
-      }else if(code?.startsWith('Digit') && code.length === 6){
-        this.editCharacter = code.slice(5);
-      }else{
-        this.editCharacter = this.character || this.defaultCharacter;
-      }
-    }
+    this.editCharacter = keyDisplayName(this.language0);
     this.editDirty = false;
   }
 
@@ -118,7 +106,6 @@ export class Keymap {
     if(typeof row.forcedisplay !== 'undefined') keymap.forcedisplay = row.forcedisplay  == '****' ? false : parseInt(row.forcedisplay) ? true : false;
 
     keymap.defaultLanguage0 = keymap.language0;
-    keymap.defaultCharacter = keymap.character;
     keymap.editLanguage0 = keymap.language0;
     keymap.editCharacter = keymap.character;
     keymap.editDirty = false;
@@ -549,6 +536,7 @@ export class KeyMapper {
       if(typeof remappedKeys[keyMap.label] === 'number'){
         keyMap.language0 = remappedKeys[keyMap.label] as number;
       }
+      keyMap.character = keyDisplayName(keyMap.language0);
 
       const action: KeyInput = (keyboard.action as any)[language0ToKeyCode(keyMap.language0)];
       if(action){

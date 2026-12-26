@@ -53,6 +53,8 @@ export class MainMusic extends GameMenu {
   /** Planet unlock flags 0..10 from Game Options.UnlockedPlanetSongs; planet 0 always unlocked. */
   unlockedPlanets: boolean[] = [];
   musicList: MusicItem[] = [];
+  /** Counts songs asked for, so one that loads late does not start. */
+  private playRequest = 0;
 
   constructor(){
     super();
@@ -100,7 +102,6 @@ export class MainMusic extends GameMenu {
 
       this.BTN_BACK.addEventListener('click', (e) => {
         e.stopPropagation();
-        this.stopMusic();
         this.close();
       });
       this._button_b = this.BTN_BACK;
@@ -181,12 +182,15 @@ export class MainMusic extends GameMenu {
    */
   async onPlayPicked(): Promise<void> {
     if(!this.musicList.length || !this.selected) return;
+    const request = ++this.playRequest;
     try{
       const engine = AudioEngine.GetAudioEngine();
       if(engine.areaMusicDayAudioEmitter.playing){
         await engine.areaMusicDayAudioEmitter.fadeOutAndStop(0.5);
       }
       const data = await AudioLoader.LoadMusic(this.selected.filename);
+      // Another song was picked, or the screen closed, while this one loaded.
+      if(request !== this.playRequest) return;
       engine.setAudioBuffer('BACKGROUND_MUSIC_DAY', data.buffer as ArrayBuffer, this.selected.filename);
       await engine.areaMusicDayAudioEmitter.play(this.loop);
       this.LBL_TRACKNAME.setText(GameState.TLKManager.GetStringById(this.selected.strrefname).Value || '');
@@ -257,8 +261,11 @@ export class MainMusic extends GameMenu {
     }
   }
 
+  /** The song stops at once, so the title music the main menu starts next is not faded out with it. */
   close(){
-    void this.stopMusic();
+    this.playRequest++;
+    AudioEngine.GetAudioEngine().areaMusicDayAudioEmitter.stop(false);
+    this.LBL_TRACKNAME.setText('');
     super.close();
   }
 

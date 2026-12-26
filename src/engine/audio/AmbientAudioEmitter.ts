@@ -52,6 +52,9 @@ export class AmbientAudioEmitter extends EventListener {
 
   private priorityVoiceId: number = undefined;
 
+  /** How many times play() has started something here. */
+  private playCount: number = 0;
+
   constructor(engine: AudioEngine){
     super();
     this.engine = engine;
@@ -161,6 +164,7 @@ export class AmbientAudioEmitter extends EventListener {
       this.stop();
     }
 
+    this.playCount++;
     this.refreshPriorityGroupVolume();
 
     if(this.priorityGroupId != null && this.engine?.priorityManager){
@@ -312,9 +316,11 @@ export class AmbientAudioEmitter extends EventListener {
     }
     this.fadeOut(duration);
     const ms = Math.max(0, duration * 1000) + 32;
+    const fading = this.playCount;
     return new Promise((resolve) => {
       AudioClock.setTimeout(() => {
-        this.stop(false);
+        // Something else may have started here since; it plays on.
+        if(this.playCount === fading) this.stop(false);
         resolve();
       }, ms);
     });

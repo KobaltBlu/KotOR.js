@@ -305,10 +305,7 @@ export class CharGenMain extends GameMenu {
     this.updateAttributes();
   }
 
-  updateAttributes() {
-    const creature = this.getDisplayCreature();
-    if(!creature) return;
-
+  private updateNumbers(creature: Creature) {
     this.STR_AB_LBL?.setText(String(creature.str | 0));
     this.DEX_AB_LBL?.setText(String(creature.dex | 0));
     this.CON_AB_LBL?.setText(String(creature.con | 0));
@@ -323,6 +320,15 @@ export class CharGenMain extends GameMenu {
     this.NEW_FORT_LBL?.setText(String(fort));
     this.NEW_REFL_LBL?.setText(String(refl));
     this.NEW_WILL_LBL?.setText(String(will));
+  }
+
+  updateAttributes() {
+    const creature = this.getDisplayCreature();
+    if(!creature) return;
+
+    // While levelling up the numbers are those of the new level.
+    if(this.levelUpMode) LevelUpManager.withDraftApplied(creature, () => this.updateNumbers(creature));
+    else this.updateNumbers(creature);
 
     this.LBL_NAME?.setText(creature.getName() || '');
 

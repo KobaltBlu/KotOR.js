@@ -5,11 +5,14 @@ import { MenuSaveLoad as K1_MenuSaveLoad, NewSaveItem } from "@engine/games/koto
 import { MenuSaveLoadMode } from "@core/enums/gui/MenuSaveLoadMode";
 import { GUISaveGameItem } from "@engine/games/tsl/gui/GUISaveGameItem";
 import { SaveGame } from "@engine/save/SaveGame";
+import { Module } from "@engine/module/Module";
 import { TextureLoader } from "@engine/loaders";
 import { OdysseyTexture } from "@engine/render/odyssey/OdysseyTexture";
 
 /** "Time played", with the hours and minutes filled in. */
 const TLK_TIME_PLAYED = 48755;
+/** "No Saves", where the picture goes when the chosen character has none. */
+const TLK_NO_SAVES = 128527;
 
 /**
  * MenuSaveLoad class.
@@ -130,57 +133,37 @@ export class MenuSaveLoad extends K1_MenuSaveLoad {
     });
   }
 
-  getSaveGames(): SaveGame[] {
-    let saves: SaveGame[] = [];
-
-    if (this.mode == MenuSaveLoadMode.SAVEGAME) {
-      saves = SaveGame.saves.slice().filter(save => {
-        return !save.getIsQuickSave() && !save.getIsAutoSave();
-      });
-      // Newest saves first.
-      saves = saves.sort((a, b) => {
-        const ta = a.TIMESTAMP instanceof Date ? a.TIMESTAMP.getTime() : 0;
-        const tb = b.TIMESTAMP instanceof Date ? b.TIMESTAMP.getTime() : 0;
-        return tb - ta;
-      });
-      saves.unshift(new NewSaveItem());
-    }else{
-      saves = SaveGame.saves.slice();
-      const special = saves.filter(save => {
-        return save.getIsQuickSave() || save.getIsAutoSave();
-      });
-
-      const manual = saves.filter(save => {
-        return !save.getIsQuickSave() && !save.getIsAutoSave();
-      }).sort((a, b) => {
-        const ta = a.TIMESTAMP instanceof Date ? a.TIMESTAMP.getTime() : 0;
-        const tb = b.TIMESTAMP instanceof Date ? b.TIMESTAMP.getTime() : 0;
-        return tb - ta;
-      });
-      saves = [...special, ...manual];
-    }
-
-    this.filters = saves.filter((save) => {
-      return !save.getIsQuickSave() && !save.getIsAutoSave() && !save.isNewSave && !!save.PCNAME;
-    }).map((save) => {
-      return save.PCNAME;
-    }).filter((pcname, index, array) => {
-      return array.indexOf(pcname) === index;
+  /** Every save this screen can list, whoever it belongs to, newest first. */
+  protected getAllSaveGames(): SaveGame[] {
+    const saves = SaveGame.saves.filter((save) => {
+      return this.mode != MenuSaveLoadMode.SAVEGAME || (!save.getIsQuickSave() && !save.getIsAutoSave());
     });
+    const time = (save: SaveGame) => save.TIMESTAMP instanceof Date ? save.TIMESTAMP.getTime() : 0;
+    return saves.sort((a, b) => time(b) - time(a));
+  }
 
-    if(this.filters.length){
-      if(this.cFilterIndex >= this.filters.length){
-        this.cFilterIndex = 0;
-      }
-      const filterName = this.filters[this.cFilterIndex];
-      saves = saves.filter((save) => {
-        // Always keep New Save / quick / auto; filter manuals by PC name.
-        if(save instanceof NewSaveItem || save.isNewSave) return true;
-        if(save.getIsQuickSave() || save.getIsAutoSave()) return true;
-        return save.PCNAME == filterName;
-      });
-    }
+  /**
+   * One filter for each character with a save. In a game the screen starts on
+   * the current character, even with no save yet; from the main menu it starts
+   * on whoever saved last.
+   */
+  protected startFilters(){
+    this.filters = [...new Set(this.getAllSaveGames().map((save) => save.PCNAME).filter((name) => !!name))];
+    this.cFilterIndex = 0;
+    if(!(GameState.module instanceof Module)) return;
+    const current = GameState.PartyManager.GetPlayerName();
+    if(!current) return;
+    const index = this.filters.indexOf(current);
+    if(index >= 0) this.cFilterIndex = index;
+    else this.filters.unshift(current);
+  }
 
+  getSaveGames(): SaveGame[] {
+    let saves = this.getAllSaveGames();
+    const name = this.filters[this.cFilterIndex];
+    // A save that names nobody is listed for everyone.
+    if(name) saves = saves.filter((save) => !save.PCNAME || save.PCNAME === name);
+    if(this.mode == MenuSaveLoadMode.SAVEGAME) saves.unshift(new NewSaveItem());
     return saves;
   }
 
@@ -192,22 +175,22 @@ export class MenuSaveLoad extends K1_MenuSaveLoad {
     if (this.selected instanceof SaveGame && !(this.selected instanceof NewSaveItem)) {
       this.LBL_PCNAME.setText(this.selected.PCNAME || '');
       this.LBL_TIMEPLAYED.setText(this.formatTimePlayed(this.selected));
+    }else if(!this.selected && this.mode == MenuSaveLoadMode.LOADGAME){
+      this.LBL_SCREENSHOT.setText(GameState.TLKManager.GetStringById(TLK_NO_SAVES)?.Value ?? '');
     }
 
-    if(this.BTN_FILTER){
-      if(this.filters.length > 1){
-        this.BTN_FILTER.show();
-        const label = this.filters[this.cFilterIndex] || '';
-        this.BTN_FILTER.setText?.(label);
-      }else{
-        this.BTN_FILTER.hide();
-      }
-    }
+    this.BTN_FILTER?.setText?.(this.filters[this.cFilterIndex] || '');
   }
 
   show() {
+    this.startFilters();
     super.show();
     TextureLoader.LoadQueue();
+  }
+
+  protected onSavesRead(){
+    this.startFilters();
+    super.onSavesRead();
   }
 
   /** LB / RB change which saves are listed. */

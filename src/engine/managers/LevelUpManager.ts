@@ -135,6 +135,42 @@ export class LevelUpManager {
   }
 
   /**
+   * Read the creature as this level-up leaves it so far: the new class level,
+   * its vitality, and the ability point once it is spent. The creature itself
+   * is put back before this returns.
+   */
+  static withDraftApplied<T>(creature: Creature, read: () => T): T {
+    const draft = LevelUpManager.draft;
+    const cls = draft && creature === LevelUpManager.creature ? LevelUpManager.draftClass(creature, draft) : undefined;
+    if(!draft || !cls) return read();
+    const { str, dex, con, int, wis, cha, hitPoints, levelStats } = creature;
+    const level = cls.level;
+    const spent = LevelUpManager.abilityStepDone ? draft.attributeIndex : LevelUpAbilityIndex.NONE;
+    try{
+      cls.level = draft.newClassLevel;
+      creature.levelStats = [...(levelStats || []), levelStatRecordFromDraft(draft)];
+      creature.hitPoints = (hitPoints | 0) + (draft.hpChange | 0);
+      LevelUpManager.spendAbilityPoint(creature, spent);
+      return read();
+    }finally{
+      cls.level = level;
+      Object.assign(creature, { str, dex, con, int, wis, cha, hitPoints, levelStats });
+    }
+  }
+
+  private static spendAbilityPoint(creature: Creature, index: LevelUpAbilityIndex) {
+    switch(index){
+      case LevelUpAbilityIndex.STR: creature.str = (creature.str | 0) + 1; break;
+      case LevelUpAbilityIndex.DEX: creature.dex = (creature.dex | 0) + 1; break;
+      case LevelUpAbilityIndex.CON: creature.con = (creature.con | 0) + 1; break;
+      case LevelUpAbilityIndex.INT: creature.int = (creature.int | 0) + 1; break;
+      case LevelUpAbilityIndex.WIS: creature.wis = (creature.wis | 0) + 1; break;
+      case LevelUpAbilityIndex.CHA: creature.cha = (creature.cha | 0) + 1; break;
+      default: break;
+    }
+  }
+
+  /**
    * Apply a pending level draft (LevelUp).
    */
   public static applyLevelUp(creature: Creature, draft: LevelUpDraft): boolean {
@@ -163,15 +199,7 @@ export class LevelUpManager {
     creature.hitPoints = (creature.hitPoints | 0) + (draft.hpChange | 0);
     creature.forcePoints = (creature.forcePoints | 0) + (draft.fpChange | 0);
 
-    switch(draft.attributeIndex){
-      case LevelUpAbilityIndex.STR: creature.str = (creature.str | 0) + 1; break;
-      case LevelUpAbilityIndex.DEX: creature.dex = (creature.dex | 0) + 1; break;
-      case LevelUpAbilityIndex.CON: creature.con = (creature.con | 0) + 1; break;
-      case LevelUpAbilityIndex.INT: creature.int = (creature.int | 0) + 1; break;
-      case LevelUpAbilityIndex.WIS: creature.wis = (creature.wis | 0) + 1; break;
-      case LevelUpAbilityIndex.CHA: creature.cha = (creature.cha | 0) + 1; break;
-      default: break;
-    }
+    LevelUpManager.spendAbilityPoint(creature, draft.attributeIndex);
 
     for(let i = 0; i < draft.skillRankChanges.length; i++){
       const delta = draft.skillRankChanges[i] | 0;
@@ -263,6 +291,11 @@ export class LevelUpManager {
     if(!featRequirementsMet(feat, chooser)) return false;
     const slots = [...draft.feats, featId].map((id) => featPickSlots(cls.getFeatStatus(GameState.SWRuleSet.feats[id])));
     return featPicksFit(slots, draft.normalFeatPicks | 0, draft.bonusFeatPicks | 0);
+  }
+
+  /** The character being played, not a companion. */
+  static isPlayersCharacter(creature: Creature): boolean {
+    return !!(creature as { isPlayer?: boolean }).isPlayer || creature === GameState.PartyManager.Player;
   }
 
   /** The class a draft levels. */
@@ -377,6 +410,7 @@ export class LevelUpManager {
         const picks = recommendedForcePowers(spells, {
           classId: draft.classId,
           totalLevel: draft.newTotalLevel,
+          isPlayer: LevelUpManager.isPlayersCharacter(creature),
           picksRemaining: draft.powerPicksRemaining,
           owns: (id) => !!creature.getHasSpell(id),
           chosen: (id) => draft.spellsAdded.indexOf(id) >= 0,

@@ -666,6 +666,17 @@ export class PartyManager {
     GameState.PazaakManager?.ResetCollection?.();
   }
 
+  /** The name of the player's own character, also while a companion is played in their place. */
+  static GetPlayerName(): string {
+    const template = PartyManager.ActualPlayerTemplate?.RootNode;
+    const part = (label: string) => String(template?.getFieldByLabel(label)?.getValue() || '');
+    const first = part('FirstName');
+    const last = part('LastName');
+    if(first || last) return last ? `${first} ${last}` : first;
+    const pc = PartyManager.Player || PartyManager.getCurrentPlayer();
+    return pc?.getName?.() || '';
+  }
+
   /**
    * Forget the game that was running, on quitting to the main menu and before
    * a new game starts. Call it once the module is gone.
@@ -677,6 +688,7 @@ export class PartyManager {
     PartyManager.PlayerTemplate = undefined;
     PartyManager.ActualPlayerTemplate = undefined;
     PartyManager.partyTableTemplate = undefined;
+    GameState.SaveGame = undefined;
     PartyManager.PortraitOrder = [];
     GameState.InventoryManager.clearInventory();
     GameState.time = 0;
@@ -1125,9 +1137,7 @@ export class PartyManager {
 
       // TSL SaveTableInfo — puppets + components/chemicals + influence + swoops
       if(GameState.GameKey == GameEngineType.TSL){
-        const pc = GameState.PartyManager.Player || PartyManager.getCurrentPlayer();
-        const pcName = (pc && typeof pc.getName === 'function') ? (pc.getName() || '') : '';
-        partytable.RootNode.addField(new GFFField(GFFDataType.CEXOSTRING, 'PT_PCNAME')).setValue(pcName);
+        partytable.RootNode.addField(new GFFField(GFFDataType.CEXOSTRING, 'PT_PCNAME')).setValue(PartyManager.GetPlayerName());
         // SaveTableInfo — PT_SWOOP1..3 only.
         partytable.RootNode.addField(new GFFField(GFFDataType.DWORD, 'PT_SWOOP1')).setValue(
           (GameState.PartyManager.SwoopUpgrade1 | 0) >>> 0
