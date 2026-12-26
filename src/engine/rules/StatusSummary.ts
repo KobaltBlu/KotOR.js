@@ -9,6 +9,10 @@
  * @license {@link https://www.gnu.org/licenses/gpl-3.0.txt|GPLv3}
  */
 
+import { GFFDataType } from "@core/enums/resource/GFFDataType";
+import { GFFField } from "@core/resource/GFFField";
+import type { GFFStruct } from "@core/resource/GFFStruct";
+
 /** UpdateStatus ids. */
 export enum StatusUpdate {
   JOURNAL = 0,
@@ -61,6 +65,21 @@ export const SS_LIGHT_ALIGN_SOUND = 0x200;
 export const SS_CREDITS_NET = 0x400;
 /** Bits cleared when the summary has been shown. */
 const SS_RESET_MASK = 0x7ff;
+
+/** The flags as TSL saves them, one field each. */
+const SAVED_FLAGS: readonly (readonly [string, number])[] = [
+  ['DISPLAYSPENDING', SS_DISPLAY_PENDING],
+  ['ITEMRECEIVED', SS_ITEM_RECEIVED],
+  ['ITEMLOST', SS_ITEM_LOST],
+  ['JOURNAL', SS_JOURNAL],
+  ['CREDITSNET', SS_CREDITS_NET],
+  ['SOUNDPENDING', SS_SOUND_PENDING],
+  ['LEVELUPSOUND', SS_LEVEL_UP_SOUND],
+  ['NEWQUESTSOUND', SS_NEW_QUEST_SOUND],
+  ['COMPLETESOUND', SS_COMPLETE_SOUND],
+  ['DARKALIGNSOUND', SS_DARK_ALIGN_SOUND],
+  ['LIGHTALIGNSOUND', SS_LIGHT_ALIGN_SOUND],
+];
 
 /** guisounds.2da rows. */
 export const GUI_SOUND_LEVEL_UP = 12;
@@ -282,6 +301,46 @@ export class StatusSummaryState {
     if(this.maxFpLost) rows.push({ row: StatusRow.MAX_FP_LOST });
 
     return rows;
+  }
+
+  /** Write what is waiting to be shown (TSL). The names of items received are not kept. */
+  save(struct: GFFStruct){
+    const add = (type: GFFDataType, label: string, value: number) => {
+      struct.addField(new GFFField(type, label)).setValue(value);
+    };
+    for(const [label, flag] of SAVED_FLAGS){
+      add(GFFDataType.BYTE, label, this.flags & flag ? 1 : 0);
+    }
+    add(GFFDataType.BYTE, 'LIGHTSHIFT', this.lightShift);
+    add(GFFDataType.BYTE, 'DARKSHIFT', this.darkShift);
+    add(GFFDataType.INT, 'CREDITS', this.credits);
+    add(GFFDataType.INT, 'XP', this.xp);
+    add(GFFDataType.INT, 'STEALTHXP', this.stealthXp);
+    add(GFFDataType.INT, 'SUPPRESSED', this.suppressed);
+    add(GFFDataType.INT, 'INFGAIN', this.influenceGained);
+    add(GFFDataType.INT, 'INFLOST', this.influenceLost);
+    add(GFFDataType.INT, 'MAXFPGAIN', this.maxFpGained);
+    add(GFFDataType.INT, 'MAXFPLOST', this.maxFpLost);
+  }
+
+  /** Read back what was waiting to be shown; fields a save lacks read as nothing. */
+  load(struct: GFFStruct){
+    const read = (label: string) => struct.hasField(label) ? Number(struct.getFieldByLabel(label).getValue()) | 0 : 0;
+    this.flags = 0;
+    for(const [label, flag] of SAVED_FLAGS){
+      if(read(label)) this.flags |= flag;
+    }
+    this.lightShift = read('LIGHTSHIFT');
+    this.darkShift = read('DARKSHIFT');
+    this.credits = read('CREDITS');
+    this.xp = read('XP');
+    this.stealthXp = read('STEALTHXP');
+    this.suppressed = read('SUPPRESSED');
+    this.influenceGained = read('INFGAIN');
+    this.influenceLost = read('INFLOST');
+    this.maxFpGained = read('MAXFPGAIN');
+    this.maxFpLost = read('MAXFPLOST');
+    this.itemsReceived = [];
   }
 
   /** Everything has been shown: start over (the suppression count carries on). */

@@ -34,6 +34,7 @@ import {
   spawnWorldImpactVfx,
   VFX_COM_BLASTER_IMPACT_GROUND,
 } from "@engine/combat/rangedImpactVfx";
+import { playHitSparks } from "@engine/combat/hitSparks";
 import { hasVisualLos } from "@engine/pathfinding/visualLos";
 import { GameState } from "@engine/runtime/GameState";
 import { getAttackEffectBonus } from "@engine/effects/effectBonuses";
@@ -1306,6 +1307,7 @@ export class CombatRound {
     if(!scripted){
       CombatRound.resolveOnHitVisuals(attack, owner);
     }
+    playHitSparks(attack, owner);
 
     // Melee damage — floaty only for player attacker
     const showFloaty = CombatRound.shouldShowCombatFloaty(owner);

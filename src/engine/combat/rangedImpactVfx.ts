@@ -1,4 +1,4 @@
-import { Vector3 } from "@math";
+import { Vector3, type Quaternion } from "@math";
 import { GameEffectDurationType } from "@core/enums/effects/GameEffectDurationType";
 import { AttackResult } from "@core/enums/combat/AttackResult";
 import { GameState } from "@engine/runtime/GameState";
@@ -48,7 +48,8 @@ function getRangedImpactVfxId(weapon: GameObject | undefined): number {
 export function spawnWorldImpactVfx(
   vfxId: number,
   position: Vector3,
-  context: any = GameState
+  context: any = GameState,
+  orientation?: Quaternion
 ): void {
   const table = GameState.TwoDAManager?.datatables?.get('visualeffects');
   const row = table?.getByID?.(vfxId);
@@ -58,6 +59,7 @@ export function spawnWorldImpactVfx(
   MDLLoader.loader.load(String(resRef)).then((mdl: OdysseyModel) => {
     GameModels.create(mdl, { context }).then((model: GpuOdysseyModel) => {
       model.position.copy(position);
+      if(orientation) model.quaternion.copy(orientation);
       (GameState.group?.effects ?? GameState.scene).add(model);
       try{
         model.playAnimation('impact');

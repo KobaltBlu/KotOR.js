@@ -11,6 +11,7 @@ import { GFFDataType } from "@core/enums/resource/GFFDataType";
 import { GameFileSystem } from "@core/filesystem/GameFileSystem";
 import { Faction } from "@engine/world/Faction";
 import { Reputation } from "@engine/world/Reputation";
+import { SWFaction } from "@engine/rules/SWFaction";
 import { ReputationConstant } from "@engine/enums/engine/ReputationConstant";
 import { BitWise } from "@core/utility/BitWise";
 import { GameObjectType } from "@core/enums/module/GameObjectType";
@@ -201,92 +202,33 @@ export class FactionManager {
     //Clear the factions list
     FactionManager.Init();
 
-    const swFactions = GameState.SWRuleSet?.factions;
-    if(swFactions?.length){
-      FactionManager.FACTION_COUNT = swFactions.length;
-      for(let i = 0; i < swFactions.length; i++){
-        const sw = swFactions[i];
-        if(!sw) continue;
-        const faction = new Faction();
-        faction.id = sw.id;
-        faction.label = sw.label;
-        faction.global = 1;
-        FactionManager.factions.set(faction.id, faction);
-        faction.initReputations(FactionManager.FACTION_COUNT, ReputationConstant.FRIENDLY);
+    let swFactions = GameState.SWRuleSet?.factions;
+    if(!swFactions?.length){
+      // The rules have not loaded repute.2da yet
+      const repute2DA = TwoDAManager.datatables.get('repute');
+      if(!repute2DA) return;
+      swFactions = [];
+      for(let i = 0; i < repute2DA.RowCount; i++){
+        swFactions.push(SWFaction.From2DA(repute2DA.rows[i], repute2DA.columns));
       }
-
-      FactionManager.factions.forEach( (faction1, faction1_id) => {
-        const swRow = swFactions[faction1_id];
-        for(let faction2_id = 0; faction2_id < FactionManager.FACTION_COUNT; faction2_id++){
-          const faction2 = FactionManager.factions.get(faction2_id);
-          const repKey = (faction2?.label || '').toLocaleLowerCase();
-          let reputation = swRow?.getReputation?.(repKey) ?? 0;
-          if(typeof reputation !== 'number' || isNaN(reputation)) reputation = 0;
-
-          if(faction1_id == 0){
-            if(faction2_id == 0){
-              faction1.reputations[faction2_id].reputation = ReputationConstant.FRIENDLY;
-            }else{
-              faction1.reputations[faction2_id].reputation = reputation;
-            }
-          }else{
-            if(faction2_id == 0){
-              faction1.reputations[faction2_id] = faction2.reputations[faction1_id];
-            }else{
-              if(faction1_id == faction2_id){
-                faction1.reputations[faction2_id].reputation = reputation;
-              }else{
-                faction1.reputations[faction2_id] = faction2.reputations[faction1_id];
-                faction1.reputations[faction2_id].reputation = reputation;
-              }
-            }
-          }
-        }
-      });
-      return;
     }
 
-    // Fallback when SWRuleSet has not loaded repute yet
-    let repute2DA = TwoDAManager.datatables.get('repute');
-    if(repute2DA){
-      FactionManager.FACTION_COUNT = repute2DA.RowCount;
-      let twoDA_factions = repute2DA.rows;
-      for(let i = 0, len = repute2DA.RowCount; i < len; i++){
-        let faction = Faction.From2DARow(twoDA_factions[i]);
-        if(faction){
-          FactionManager.factions.set(faction.id, faction);
-          faction.initReputations(FactionManager.FACTION_COUNT, ReputationConstant.FRIENDLY);
-        }
+    FactionManager.FACTION_COUNT = swFactions.length;
+    for(const sw of swFactions){
+      if(!sw) continue;
+      const faction = new Faction();
+      faction.id = sw.id;
+      faction.label = sw.label;
+      faction.global = 1;
+      faction.initReputations(FactionManager.FACTION_COUNT, ReputationConstant.FRIENDLY);
+      // Each faction has its own opinion of every other one.
+      for(let i = 0; i < FactionManager.FACTION_COUNT; i++){
+        if(sw.id === 0 && i === 0) continue;
+        faction.setReputation(i, sw.getReputation(i));
       }
-
-      FactionManager.factions.forEach( (faction1, faction1_id) => {
-        let twoDA_row = twoDA_factions[faction1_id];
-        for(let faction2_id = 0; faction2_id < FactionManager.FACTION_COUNT; faction2_id++){
-          const faction2 = FactionManager.factions.get(faction2_id);
-          let _2DARep = twoDA_row[faction2.label.toLocaleLowerCase()];
-          let reputation = !isNaN(parseInt(_2DARep)) ? parseInt(_2DARep) : 0;
-
-          if(faction1_id == 0){
-            if(faction2_id == 0){
-              faction1.reputations[faction2_id].reputation = ReputationConstant.FRIENDLY;
-            }else{
-              faction1.reputations[faction2_id].reputation = reputation;
-            }
-          }else{
-            if(faction2_id == 0){
-              faction1.reputations[faction2_id] = faction2.reputations[faction1_id];
-            }else{
-              if(faction1_id == faction2_id){
-                faction1.reputations[faction2_id].reputation = reputation;
-              }else{
-                faction1.reputations[faction2_id] = faction2.reputations[faction1_id];
-                faction1.reputations[faction2_id].reputation = reputation;
-              }
-            }
-          }
-        }
-      });
+      FactionManager.factions.set(faction.id, faction);
     }
+    FactionManager.linkPlayerReputations();
   }
 
   static LoadFAC( gff: GFFObject ){

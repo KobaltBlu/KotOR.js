@@ -527,7 +527,7 @@ export class SWRuleSet {
       SWRuleSet.factionCount = factions.RowCount;
       SWRuleSet.factions = new Array(SWRuleSet.factionCount);
       for(let i = 0; i < factions.RowCount; i++){
-        SWRuleSet.factions[i] = SWFaction.From2DA(factions.rows[i]);
+        SWRuleSet.factions[i] = SWFaction.From2DA(factions.rows[i], factions.columns);
       }
     }
 

@@ -9885,8 +9885,7 @@ NWScriptDefK1.Actions = {
     type: NWScriptDataType.INTEGER,
     args: [NWScriptDataType.INTEGER],
     action: function(this: NWScriptInstance, args: [number]){
-      GameState.PartyManager.RemoveAvailableNPC(args[0]);
-      return NW_TRUE;
+      return GameState.PartyManager.RemoveAvailableNPC(args[0]) ? NW_TRUE : NW_FALSE;
     }
   },
   696:{
