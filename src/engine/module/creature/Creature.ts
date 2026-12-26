@@ -2332,6 +2332,11 @@ export class Creature extends GameObject {
     return this.combatService.weaponPowered(on);
   }
 
+  /** A script switches the weapons on or off, or (override false) lets the game decide again. */
+  overrideWeaponPower(override: boolean, powered: boolean, transition: boolean, hold: boolean): void {
+    return this.combatService.overrideWeaponPower(override, powered, transition, hold);
+  }
+
   setLIP(lip: LIPObject){
     //console.log(lip);
     this.lipObject = lip;

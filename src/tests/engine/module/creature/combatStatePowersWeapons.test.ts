@@ -22,6 +22,41 @@ function setCombatState(host: any, active: boolean){
   CreatureCombatService.prototype.setCombatState.call({ host } as any, active);
 }
 
+describe('a script switches the weapons', () => {
+  const armed = () => {
+    const saber = { setPowered: jest.fn() };
+    const service: any = Object.create(CreatureCombatService.prototype);
+    service.host = { getCombatAnimationWeaponType: () => 2, isSimpleCreature: () => false, equipment: { RIGHTHAND: saber } };
+    return { saber, service };
+  };
+
+  it('turns them off, or on, at once or with a transition', () => {
+    const { saber, service } = armed();
+    service.overrideWeaponPower(true, false, false, true);
+    expect(saber.setPowered).toHaveBeenLastCalledWith(false, false);
+    service.overrideWeaponPower(true, true, true, true);
+    expect(saber.setPowered).toHaveBeenLastCalledWith(true, true);
+  });
+
+  it('holds them against the game until the script lets go', () => {
+    const { saber, service } = armed();
+    service.overrideWeaponPower(true, false, false, true);
+    service.weaponPowered(true);
+    expect(saber.setPowered).toHaveBeenCalledTimes(1);
+    service.overrideWeaponPower(false, true, false, true);
+    expect(saber.setPowered).toHaveBeenCalledTimes(1);
+    service.weaponPowered(true);
+    expect(saber.setPowered).toHaveBeenLastCalledWith(true, true);
+  });
+
+  it('does not hold them in TSL', () => {
+    const { saber, service } = armed();
+    service.overrideWeaponPower(true, false, false, false);
+    service.weaponPowered(true);
+    expect(saber.setPowered).toHaveBeenLastCalledWith(true, true);
+  });
+});
+
 describe('setCombatState powers weapons', () => {
   it('powers weapons down when combat ends', () => {
     const bastila = creature(true);

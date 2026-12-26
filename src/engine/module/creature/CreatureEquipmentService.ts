@@ -325,15 +325,23 @@ export class CreatureEquipmentService {
     switch(slot){
       case ModuleCreatureArmorSlot.RIGHTHAND:
         this.host.equipment.RIGHTHAND = item;
+        // The model it had in another hand is out of the scene.
+        item.model = undefined;
         await item.loadModel();
         if(item.model instanceof GpuOdysseyModel)
           this.host.model?.attachToHook('rhand', item.model);
+        // Turned on while its model was still loading.
+        if(item.poweredDesired) item.setPowered(true);
         return;
       case ModuleCreatureArmorSlot.LEFTHAND:
         this.host.equipment.LEFTHAND = item;
+        // The model it had in another hand is out of the scene.
+        item.model = undefined;
         await item.loadModel();
         if(item.model instanceof GpuOdysseyModel)
           this.host.model?.attachToHook('lhand', item.model);
+        // Turned on while its model was still loading.
+        if(item.poweredDesired) item.setPowered(true);
         return;
       case ModuleCreatureArmorSlot.RIGHTHAND2:
         this.host.equipment.RIGHTHAND2 = item;

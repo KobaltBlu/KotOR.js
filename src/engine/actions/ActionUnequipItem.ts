@@ -34,6 +34,10 @@ export class ActionUnequipItem extends Action {
 
     const item = this.getParameter<Item>(0);
 
+    if(item?.poweredDesired){
+      item.setPowered?.(false, !this.getParameter<number>(2));
+    }
+
     if(this.owner.equipment.HEAD == item){
       this.owner.unequipSlot(ModuleCreatureArmorSlot.HEAD);
     }else if(this.owner.equipment.ARMOR == item){
