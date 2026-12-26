@@ -445,6 +445,7 @@ export class AudioEmitter {
     for(let i = 0; i < this.sounds.length; i++){
       await this.loadSounds(i);
     }
+    if(this.isDestroyed) return;
     if(this.isActive && this.isWithinListenerRange() && !this.disabled){
       this.start();
     }else if(this.isActive && this.sounds.length){

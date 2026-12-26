@@ -1375,8 +1375,8 @@ export class AudioEngine {
    */
   reset(){
     //Clean up the emitters
-    for(let i = 0; i < this.emitters.length; i++)
-      this.emitters[i].destroy();
+    for(const emitter of [...this.emitters]) // each leaves the list as it is destroyed
+      emitter.destroy();
 
     this.emitters = [];
     this.priorityManager.clear();
