@@ -1,4 +1,4 @@
-﻿import React, { useEffect, useRef, useState } from "react";
+﻿import React, { useEffect, useId, useRef, useState } from "react";
 import { CExoLocStringEditor } from "@apps/forge/components/cexolocstring-editor";
 import { useFieldLabel } from "@apps/forge/helpers/useFieldLabel";
 import { ForgeCheckbox } from "@apps/forge/components/forge-checkbox/ForgeCheckbox";
@@ -10,6 +10,7 @@ import { fitNumber } from "@apps/forge/helpers/gffForm";
 import { GFFDataType } from "@core/enums/resource/GFFDataType";
 import { formatDlgNodeLine } from "@apps/forge/dlg/dlgLocString";
 import type { ForgeDLG } from "@apps/forge/dlg/ForgeDLG";
+import { dialogNames } from "@apps/forge/dlg/dlgNames";
 import { DLG_HELP } from "@apps/forge/dlg/dlgInspectorHelp";
 import { DLG_DELAY_UNSET, type ForgeDLGLink, type ForgeDLGNode, type ForgeDLGScriptParams } from "@apps/forge/dlg/ForgeDLGTypes";
 import {
@@ -17,6 +18,7 @@ import {
   dialogAnimationRowIndex,
   dialogAnimationStoreValue,
 } from "@apps/forge/helpers/twoDAIndexOptions";
+import { findQuest, loadJournalQuests, type JournalQuest } from "@apps/forge/helpers/journalQuests";
 import { TabDLGEditorState } from "@apps/forge/states/tabs/TabDLGEditorState";
 
 /**
@@ -70,12 +72,13 @@ function FieldRow(props: { label: string; info?: string; stacked?: boolean; chil
   );
 }
 
-function NumInput(props: { value: number; onChange: (n: number) => void; step?: number; unsigned?: boolean }) {
+function NumInput(props: { value: number; onChange: (n: number) => void; step?: number; unsigned?: boolean; list?: string }) {
   const type = (props.step ?? 1) < 1 ? GFFDataType.FLOAT : props.unsigned ? GFFDataType.DWORD : GFFDataType.INT;
   return (
     <ForgeNumberField
       className="forge-input"
       step={String(props.step ?? 1)}
+      list={props.list}
       value={props.value}
       onCommit={(n) => props.onChange(fitNumber(type, n))}
     />
@@ -90,6 +93,61 @@ function TextInput(props: { value: string; onChange: (s: string) => void; maxLen
       value={props.value || ""}
       onChange={(e) => props.onChange(e.target.value)}
     />
+  );
+}
+
+/** A tag, with those the dialog already has to pick from. */
+function NameInput(props: { dlg: ForgeDLG; value: string; onChange: (s: string) => void }) {
+  const listId = useId();
+  return (
+    <>
+      <ForgeInput type="text" list={listId} value={props.value || ""} onChange={(e) => props.onChange(e.target.value)} />
+      <datalist id={listId}>
+        {dialogNames(props.dlg, props.value).map((name) => <option key={name} value={name} />)}
+      </datalist>
+    </>
+  );
+}
+
+function QuestFields(props: {
+  quest: string;
+  entry: number;
+  onQuest: (quest: string) => void;
+  onEntry: (entry: number) => void;
+}) {
+  const listId = useId();
+  const [quests, setQuests] = useState<JournalQuest[] | undefined>(undefined);
+  useEffect(() => {
+    let gone = false;
+    void loadJournalQuests().then((found) => { if (!gone) setQuests(found); });
+    return () => { gone = true; };
+  }, []);
+  const quest = findQuest(quests ?? [], props.quest);
+  const entry = quest?.entries.find(({ id }) => id === props.entry);
+  const unknown = !!quests?.length && !!props.quest.trim();
+  return (
+    <>
+      <FieldRow label="Quest" info={DLG_HELP.quest}>
+        <div className="dlg-unset-number">
+          <ForgeInput type="text" list={`${listId}-quests`} value={props.quest} onChange={(e) => props.onQuest(e.target.value)} />
+          {quest?.name ? <span className="dlg-field__hint">{quest.name}</span> : null}
+          {unknown && !quest ? <span className="dlg-field__hint">Not in the journal</span> : null}
+          <datalist id={`${listId}-quests`}>
+            {quests?.map(({ tag, name }) => <option key={tag} value={tag}>{name}</option>)}
+          </datalist>
+        </div>
+      </FieldRow>
+      <FieldRow label="QuestEntry" info={DLG_HELP.questEntry}>
+        <div className="dlg-unset-number">
+          <NumInput unsigned list={`${listId}-entries`} value={props.entry} onChange={props.onEntry} />
+          {entry?.text ? <span className="dlg-field__hint dlg-field__hint--text" title={entry.text}>{entry.text}</span> : null}
+          {quest && !entry ? <span className="dlg-field__hint">Not a state of this quest</span> : null}
+          <datalist id={`${listId}-entries`}>
+            {quest?.entries.map(({ id, text }) => <option key={id} value={id}>{text.slice(0, 80)}</option>)}
+          </datalist>
+        </div>
+      </FieldRow>
+    </>
   );
 }
 
@@ -180,6 +238,9 @@ function LinkEditor(props: {
       </div>
       <FieldRow label="Active" info={DLG_HELP.linkActive}>
         <ScriptResRefInput value={link.active} onChange={(e) => tab.mutate(() => { link.active = e.target.value; }, `${link.id}:active`)} />
+      </FieldRow>
+      <FieldRow label="Comment" info={DLG_HELP.linkComment}>
+        <TextInput value={link.comment} onChange={(s) => tab.mutate(() => { link.comment = s; }, `${link.id}:comment`)} />
       </FieldRow>
       {showK2 ? (
         <>
@@ -287,7 +348,7 @@ function RootInspector(props: { tab: TabDLGEditorState; dlg: ForgeDLG; showK2: b
       {dlg.stuntList.map((stunt, i) => (
         <div key={i} className="dlg-stunt-card">
           <FieldRow label="Participant" info={DLG_HELP.stuntParticipant}>
-            <TextInput value={stunt.participant} onChange={(s) => tab.mutate(() => { dlg.stuntList[i].participant = s; }, `stunt:${i}:participant`)} />
+            <NameInput dlg={dlg} value={stunt.participant} onChange={(s) => tab.mutate(() => { dlg.stuntList[i].participant = s; }, `stunt:${i}:participant`)} />
           </FieldRow>
           <FieldRow label="Stunt model" info={DLG_HELP.stuntModel}>
             <ResRefInput kind="mdl" placeholder="Stunt MDL" value={stunt.stuntModel} onChange={(e) => tab.mutate(() => { dlg.stuntList[i].stuntModel = e.target.value; }, `stunt:${i}:stuntModel`)} />
@@ -323,12 +384,24 @@ function InspectorTabs(props: {
   value: string;
   onChange: (id: string) => void;
 }) {
+  const onKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    const by = { ArrowLeft: -1, ArrowRight: 1 }[e.key];
+    if (!by || e.altKey || e.ctrlKey || e.metaKey) return;
+    e.preventDefault();
+    const at = props.tabs.findIndex(({ id }) => id === props.value);
+    const next = (at + by + props.tabs.length) % props.tabs.length;
+    props.onChange(props.tabs[next].id);
+    (e.currentTarget.children[next] as HTMLElement).focus();
+  };
   return (
-    <div className="dlg-inspector__tabs">
+    <div className="dlg-inspector__tabs" role="tablist" aria-label="Details" onKeyDown={onKeyDown}>
       {props.tabs.map((tab) => (
         <button
           key={tab.id}
           type="button"
+          role="tab"
+          aria-selected={props.value === tab.id}
+          tabIndex={props.value === tab.id ? 0 : -1}
           className={`dlg-inspector__tab${props.value === tab.id ? " is-active" : ""}`}
           onClick={() => props.onChange(tab.id)}
         >
@@ -380,7 +453,7 @@ function NodeInspector(props: {
         value={pane}
         onChange={(id) => setPane(id as typeof pane)}
       />
-      <div className="dlg-inspector__body" ref={paneRef}>
+      <div className="dlg-inspector__body" role="tabpanel" ref={paneRef}>
         {pane === "line" ? (
           <div className="dlg-inspector-pane">
             <FieldRow label="Line text" info={DLG_HELP.text} stacked>
@@ -390,16 +463,16 @@ function NodeInspector(props: {
                 onChange={(value) => patch((n) => { n.text = value; }, "text")}
               />
             </FieldRow>
-            <FieldRow label="Speaker" info={DLG_HELP.speaker}><TextInput value={node.speaker} onChange={(s) => patch((n) => { n.speaker = s; }, "speaker")} /></FieldRow>
-            <FieldRow label="Listener" info={DLG_HELP.listener}><TextInput value={node.listener} onChange={(s) => patch((n) => { n.listener = s; }, "listener")} /></FieldRow>
+            <FieldRow label="Speaker" info={DLG_HELP.speaker}><NameInput dlg={dlg} value={node.speaker} onChange={(s) => patch((n) => { n.speaker = s; }, "speaker")} /></FieldRow>
+            <FieldRow label="Listener" info={DLG_HELP.listener}><NameInput dlg={dlg} value={node.listener} onChange={(s) => patch((n) => { n.listener = s; }, "listener")} /></FieldRow>
             <FieldRow label="Comment" info={DLG_HELP.comment}><TextInput value={node.comment} onChange={(s) => patch((n) => { n.comment = s; }, "comment")} /></FieldRow>
             <ForgeCheckbox label="Unskippable" info={DLG_HELP.unskippable} value={!!node.nodeUnskippable} onChange={(v) => patch((n) => { n.nodeUnskippable = v ? 1 : 0; })} />
             <div className="dlg-params__title">Voice / sound</div>
             <FieldRow label="VO_ResRef" info={DLG_HELP.voResRef}>
-              <ResRefInput kind="wav" placeholder="VO wav" value={node.voResRef} onChange={(e) => patch((n) => { n.voResRef = e.target.value; }, "voResRef")} />
+              <ResRefInput playable kind="wav" placeholder="VO wav" value={node.voResRef} onChange={(e) => patch((n) => { n.voResRef = e.target.value; }, "voResRef")} />
             </FieldRow>
             <FieldRow label="Sound" info={DLG_HELP.sound}>
-              <ResRefInput kind="wav" placeholder="Sound wav" value={node.sound} onChange={(e) => patch((n) => { n.sound = e.target.value; }, "sound")} />
+              <ResRefInput playable kind="wav" placeholder="Sound wav" value={node.sound} onChange={(e) => patch((n) => { n.sound = e.target.value; }, "sound")} />
             </FieldRow>
             {showK2 ? (
               <>
@@ -513,7 +586,7 @@ function NodeInspector(props: {
                 </FieldRow>
                 <FieldRow label="Participant" info={DLG_HELP.animParticipant}>
                   <div className="dlg-inline-row">
-                    <TextInput value={animRow.participant} onChange={(s) => patch((item) => { item.animations[i].participant = s; }, `animation:${i}`)} />
+                    <NameInput dlg={dlg} value={animRow.participant} onChange={(s) => patch((item) => { item.animations[i].participant = s; }, `animation:${i}`)} />
                     <ForgeButton type="button" size="sm" onClick={() => patch((item) => { item.animations.splice(i, 1); })}>Remove</ForgeButton>
                   </div>
                 </FieldRow>
@@ -567,8 +640,12 @@ function NodeInspector(props: {
               />
             ))}
             <div className="dlg-params__title">Quest / plot</div>
-            <FieldRow label="Quest" info={DLG_HELP.quest}><TextInput value={node.quest} onChange={(s) => patch((n) => { n.quest = s; }, "quest")} /></FieldRow>
-            <FieldRow label="QuestEntry" info={DLG_HELP.questEntry}><NumInput unsigned value={node.questEntry} onChange={(n) => patch((item) => { item.questEntry = n; }, "questEntry")} /></FieldRow>
+            <QuestFields
+              quest={node.quest}
+              entry={node.questEntry}
+              onQuest={(s) => patch((n) => { n.quest = s; }, "quest")}
+              onEntry={(id) => patch((n) => { n.questEntry = id; }, "questEntry")}
+            />
             <FieldRow label="PlotIndex" info={DLG_HELP.plotIndex}>
               <ForgeTwoDAIndexField
                 table="plot"
@@ -610,7 +687,7 @@ export function DLGInspector(props: {
           value={rootPane}
           onChange={(id) => setRootPane(id as typeof rootPane)}
         />
-        <div className="dlg-inspector__body">
+        <div className="dlg-inspector__body" role="tabpanel">
           {rootPane === "settings" ? (
             <RootInspector tab={tab} dlg={dlg} showK2={showK2} />
           ) : (

@@ -28,6 +28,7 @@ export const DLG_HELP = {
   paramN: "Number passed into the matching script as a script parameter (1 through 5). Scripts read these with GetScriptParameter.",
   paramString: "String passed into the matching script along with the numeric parameters.",
   linkTarget: "Next line this reply or continue leads to. Order in the list is the on-screen order of player replies.",
+  linkComment: "Designer note on this link only. Never shown in game.",
   linkActive: "Condition script. If it returns false, this choice is hidden. Empty means the choice is always offered.",
   linkActive2: "Second condition for Knights of the Old Republic II. Combined with Active using Logic.",
   linkLogic: "How Active and Active2 combine when both are set. AND requires both true; OR requires either true. A single condition is evaluated on its own.",

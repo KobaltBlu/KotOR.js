@@ -710,7 +710,14 @@
 .dlg-field__hint {
   font-size: 0.72rem;
   color: var(--forge-text-muted, var(--forge-text));
-  white-space: nowrap;
+  overflow-wrap: anywhere;
+}
+
+.dlg-field__hint--text {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+  overflow: hidden;
 }
 
 .dlg-unset-number {

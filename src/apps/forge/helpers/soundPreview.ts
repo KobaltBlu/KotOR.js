@@ -7,6 +7,21 @@
  */
 
 import * as KotOR from "@apps/forge/KotOR";
+import { ProjectFileSystem } from "@apps/forge/ProjectFileSystem";
+
+/** The project's own sound, else the game's: voice clips are in folders of folders, which only its index knows. */
+async function loadSound(resRef: string): Promise<Uint8Array | undefined> {
+  const own = await ProjectFileSystem.locate(`${resRef}.wav`);
+  if (own) {
+    const bytes = await ProjectFileSystem.readFile(own);
+    return new KotOR.AudioFile(bytes).getPlayableByteStream();
+  }
+  try {
+    return await KotOR.AudioLoader.LoadStreamWave(resRef);
+  } catch {
+    return KotOR.AudioLoader.LoadSound(resRef);
+  }
+}
 
 export class SoundPreview {
   /** Counts plays and stops, so a sound that loads after the next one was asked for never starts. */
@@ -21,7 +36,7 @@ export class SoundPreview {
     this.stop();
     const request = this.request;
     try {
-      const data = await KotOR.AudioLoader.LoadSound(resRef);
+      const data = await loadSound(resRef);
       if (request !== this.request) return false;
       if (!data?.byteLength) throw new Error("Sound not found");
       const { audioCtx } = KotOR.AudioEngine.GetAudioEngine();
