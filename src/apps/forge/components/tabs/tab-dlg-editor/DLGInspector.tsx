@@ -168,7 +168,7 @@ function LinkEditor(props: {
           )}
           {targets.map((n) => (
             <option key={n.id} value={n.id}>
-              {n.id} · {formatDlgNodeLine(n, tab.textByNodeId).slice(0, 40) || n.speaker || wantKind}
+              {dlg.lineName(n.id)} · {formatDlgNodeLine(n, tab.textByNodeId).slice(0, 40) || n.speaker || wantKind}
             </option>
           ))}
         </ForgeSelect>
@@ -296,6 +296,22 @@ function RootInspector(props: { tab: TabDLGEditorState; dlg: ForgeDLG; showK2: b
       ))}
       <ForgeButton type="button" size="sm" onClick={() => tab.mutate(() => { dlg.stuntList.push({ participant: "", stuntModel: "" }); })}>
         Add stunt
+      </ForgeButton>
+    </div>
+  );
+}
+
+/** What is selected, and the way back to what was. */
+function InspectorBanner(props: { tab: TabDLGEditorState; children: React.ReactNode }) {
+  const { tab } = props;
+  return (
+    <div className="dlg-inspector__banner">
+      <span className="dlg-inspector__title">{props.children}</span>
+      <ForgeButton type="button" size="sm" title="Back (Alt+Left)" aria-label="Back to the line selected before" disabled={!tab.canStep(-1)} onClick={() => tab.step(-1)}>
+        <i className="fa-solid fa-arrow-left" aria-hidden />
+      </ForgeButton>
+      <ForgeButton type="button" size="sm" title="Forward (Alt+Right)" aria-label="Forward again" disabled={!tab.canStep(1)} onClick={() => tab.step(1)}>
+        <i className="fa-solid fa-arrow-right" aria-hidden />
       </ForgeButton>
     </div>
   );
@@ -575,7 +591,7 @@ export function DLGInspector(props: {
   if (!node) {
     return (
       <div className="dlg-inspector">
-        <div className="dlg-inspector__banner">Conversation</div>
+        <InspectorBanner tab={tab}>Conversation</InspectorBanner>
         <InspectorTabs
           tabs={[
             { id: "settings", label: "Settings" },
@@ -608,9 +624,9 @@ export function DLGInspector(props: {
 
   return (
     <div className="dlg-inspector">
-      <div className="dlg-inspector__banner">
-        {node.kind === "entry" ? "Entry" : "Reply"} · {node.id}
-      </div>
+      <InspectorBanner tab={tab}>
+        {node.kind === "entry" ? "Entry" : "Reply"} {dlg.lineName(node.id).slice(1)}
+      </InspectorBanner>
       <NodeInspector tab={tab} dlg={dlg} node={node} showK2={showK2} onRequestAdd={props.onRequestAdd} />
     </div>
   );

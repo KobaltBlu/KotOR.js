@@ -56,6 +56,68 @@
   color: var(--forge-text-muted, var(--forge-text));
 }
 
+.dlg-results {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.dlg-results__bar {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 0.75rem;
+  color: var(--forge-text-muted, var(--forge-text));
+
+  > span {
+    flex: 1 1 auto;
+  }
+}
+
+.dlg-hit {
+  display: block;
+  flex-shrink: 0;
+  white-space: normal;
+  text-align: left;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: inherit;
+  padding: 4px 6px;
+  font-size: 0.78rem;
+  cursor: pointer;
+
+  &:hover {
+    background: color-mix(in srgb, var(--forge-accent) 10%, transparent);
+  }
+
+  &.is-selected {
+    background: color-mix(in srgb, var(--forge-accent) 22%, transparent);
+  }
+}
+
+.dlg-hit__text {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+
+.dlg-hit__why {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--forge-text-muted, var(--forge-text));
+}
+
+.dlg-empty {
+  position: relative;
+  padding: 24px;
+  text-align: center;
+  color: var(--forge-text-muted, var(--forge-text));
+}
+
 .dlg-starts {
   display: flex;
   flex-direction: column;
@@ -483,7 +545,7 @@
 }
 
 .dlg-list-row__kind {
-  flex: 0 0 1.4rem;
+  flex: 0 0 2.6rem;
   font-size: 0.7rem;
   font-weight: 700;
   color: var(--forge-accent-text);
@@ -568,7 +630,14 @@
   border-left: 1px solid var(--forge-border);
 }
 
+.dlg-inspector__title {
+  flex: 1 1 auto;
+}
+
 .dlg-inspector__banner {
+  display: flex;
+  align-items: center;
+  gap: 4px;
   flex: 0 0 auto;
   padding: 8px 12px;
   font-weight: 600;

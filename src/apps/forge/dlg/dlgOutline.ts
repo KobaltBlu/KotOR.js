@@ -41,7 +41,7 @@ function nodeLabel(
   if (locStringIsEmpty(node.text) && !node.links.length) {
     return "(end)";
   }
-  return node.speaker || node.id;
+  return node.speaker || kind;
 }
 
 export function dlgNodeTreeLabel(

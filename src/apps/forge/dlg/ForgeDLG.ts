@@ -132,6 +132,7 @@ export class ForgeDLG implements ForgeDLGDocument {
   source?: ForgeDLGDocument["source"];
 
   private nodeIndex = new Map<string, ForgeDLGNode>();
+  private numbers = new Map<string, number>();
 
   static fromGFF(gff: GFFObject): ForgeDLG {
     const dlg = new ForgeDLG();
@@ -166,12 +167,19 @@ export class ForgeDLG implements ForgeDLGDocument {
 
   rebuildIndex(): void {
     this.nodeIndex.clear();
-    for (let i = 0; i < this.entries.length; i++) {
-      this.nodeIndex.set(this.entries[i].id, this.entries[i]);
+    this.numbers.clear();
+    for (const nodes of [this.entries, this.replies]) {
+      nodes.forEach((node, i) => {
+        this.nodeIndex.set(node.id, node);
+        this.numbers.set(node.id, i);
+      });
     }
-    for (let i = 0; i < this.replies.length; i++) {
-      this.nodeIndex.set(this.replies[i].id, this.replies[i]);
-    }
+  }
+
+  /** What a line is called: E or R and its place in the file's list, as other tools and the links in the file number it. */
+  lineName(id: string): string {
+    const number = this.numbers.get(id);
+    return number === undefined ? "" : `${this.nodeIndex.get(id)!.kind === "entry" ? "E" : "R"}${number}`;
   }
 
   allNodes(): ForgeDLGNode[] {
@@ -264,7 +272,7 @@ export class ForgeDLG implements ForgeDLGDocument {
   addEntry(): ForgeDLGNode {
     const node = createNode(this.allocId("e"), "entry");
     node.k2Present = this.k2Present;
-    this.entries.push(node);
+    this.numbers.set(node.id, this.entries.push(node) - 1);
     this.nodeIndex.set(node.id, node);
     return node;
   }
@@ -272,7 +280,7 @@ export class ForgeDLG implements ForgeDLGDocument {
   addReply(): ForgeDLGNode {
     const node = createNode(this.allocId("r"), "reply");
     node.k2Present = this.k2Present;
-    this.replies.push(node);
+    this.numbers.set(node.id, this.replies.push(node) - 1);
     this.nodeIndex.set(node.id, node);
     return node;
   }

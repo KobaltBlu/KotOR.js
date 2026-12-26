@@ -16,6 +16,8 @@ export interface DLGAddNodePickerProps {
   kind: "entry" | "reply";
   title: string;
   nodes: ForgeDLGNode[];
+  /** A line's number in the file, "E12". */
+  nameOf: (nodeId: string) => string;
   texts?: ReadonlyMap<string, string>;
   linkedIds?: ReadonlySet<string>;
   onCreate: () => void;
@@ -42,12 +44,12 @@ export function DLGAddNodePicker(props: DLGAddNodePickerProps) {
       const line = formatDlgNodeLine(node, props.texts).toLowerCase();
       return (
         line.indexOf(q) >= 0 ||
-        node.id.toLowerCase().indexOf(q) >= 0 ||
+        props.nameOf(node.id).toLowerCase() === q ||
         node.speaker.toLowerCase().indexOf(q) >= 0 ||
         node.comment.toLowerCase().indexOf(q) >= 0
       );
     });
-  }, [props.nodes, props.texts, query]);
+  }, [props.nodes, props.texts, props.nameOf, query]);
 
   return (
     <ForgeDialog show={props.show} onHide={props.onHide} size="sm" className="dlg-add-picker">
@@ -85,9 +87,9 @@ export function DLGAddNodePicker(props: DLGAddNodePickerProps) {
                   onClick={() => props.onPick(node.id)}
                 >
                   <span className={`dlg-list-row__kind dlg-list-row__kind--${node.kind}`}>
-                    {node.kind === "entry" ? "E" : "R"}
+                    {props.nameOf(node.id)}
                   </span>
-                  <span className="dlg-list-row__text">{preview || node.speaker || node.id}</span>
+                  <span className="dlg-list-row__text">{preview || node.speaker || props.nameOf(node.id)}</span>
                   {linked ? <span className="dlg-chip">linked</span> : null}
                 </button>
               );

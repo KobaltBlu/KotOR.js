@@ -1,5 +1,5 @@
 import { askDeleteLines, askConfirm } from "@apps/forge/messages/ForgeMessages";
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { BaseTabProps } from "@apps/forge/interfaces/BaseTabProps";
 import { useEffectOnce } from "@apps/forge/helpers/useEffectOnce";
 import { LayoutContainer } from "@apps/forge/components/layout-container/LayoutContainer";
@@ -11,14 +11,14 @@ import { ForgeButton, ForgeInput } from "@apps/forge/components/ui";
 import { executeCommand, isCommandEnabled } from "@apps/forge/commands/forgeCommands";
 import { TabDLGEditorState } from "@apps/forge/states/tabs/TabDLGEditorState";
 import { dlgTreeRowId, findDlgTreePath } from "@apps/forge/dlg/dlgOutline";
+import { dlgConditionLabel } from "@apps/forge/dlg/dlgConditionLabel";
 import { formatDlgNodeLine } from "@apps/forge/dlg/dlgLocString";
-import { searchDlgNodes } from "@apps/forge/dlg/dlgSearch";
+import { nextHit, searchDlgNodes, searchDlgSettings, type DLGSearchHit } from "@apps/forge/dlg/dlgSearch";
 import { DLGAddNodePicker } from "@apps/forge/components/tabs/tab-dlg-editor/DLGAddNodePicker";
 import { DLGFocusGraph } from "@apps/forge/components/tabs/tab-dlg-editor/DLGFocusGraph";
 import { DLGInspector } from "@apps/forge/components/tabs/tab-dlg-editor/DLGInspector";
 import { DLG_TREE_ROOT, DLGTreeView } from "@apps/forge/components/tabs/tab-dlg-editor/DLGTreeView";
 import { DLGVirtualRows } from "@apps/forge/components/tabs/tab-dlg-editor/DLGVirtualRows";
-import type { ForgeDLGNode } from "@apps/forge/dlg/ForgeDLGTypes";
 
 import "@/apps/forge/components/tabs/tab-dlg-editor/TabDLGEditor.scss";
 
@@ -29,6 +29,9 @@ import "@/apps/forge/components/tabs/tab-dlg-editor/TabDLGEditor.scss";
  * @author KobaltBlu <https://github.com/KobaltBlu>
  * @license {@link https://www.gnu.org/licenses/gpl-3.0.txt|GPLv3}
  */
+
+/** How many matches the list beside the graph shows; the catalog has them all. */
+const LISTED_HITS = 100;
 
 export const TabDLGEditor = function (props: BaseTabProps) {
   const tab = props.tab as TabDLGEditorState;
@@ -41,6 +44,7 @@ export const TabDLGEditor = function (props: BaseTabProps) {
   const [addPicker, setAddPicker] = useState<{ ownerId: string; kind: "entry" | "reply" } | null>(null);
   const { showContextMenu, ContextMenuComponent } = useContextMenu();
 
+  const searchRef = useRef<HTMLInputElement>(null);
   const [onlyUnreached, setOnlyUnreached] = useState(false);
 
   const bump = useCallback(() => setVersion((v) => v + 1), []);
@@ -54,7 +58,20 @@ export const TabDLGEditor = function (props: BaseTabProps) {
     tab.addEventListener("onTabShow", bump);
     const onKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
-      if (e.defaultPrevented || !(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey) return;
+      if (e.defaultPrevented || target?.closest?.("[role=dialog]")) return;
+      if (e.altKey && !e.ctrlKey && !e.shiftKey && (e.key === "ArrowLeft" || e.key === "ArrowRight")) {
+        // The browser would leave the page.
+        e.preventDefault();
+        tab.step(e.key === "ArrowLeft" ? -1 : 1);
+        return;
+      }
+      if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey) return;
+      if (e.key.toLowerCase() === "f") {
+        e.preventDefault();
+        searchRef.current?.focus();
+        searchRef.current?.select();
+        return;
+      }
       if (target?.closest?.("input, textarea, select, [contenteditable=true], [role=dialog]")) return;
       const key = e.key.toLowerCase();
       if (key === "d") {
@@ -90,15 +107,19 @@ export const TabDLGEditor = function (props: BaseTabProps) {
 
   const unreached = useMemo(() => dlg.unreachedNodes(), [dlg, version]);
 
+  const hits = useMemo(
+    () => searchDlgNodes(dlg, activeQuery, tab.textByNodeId),
+    [dlg, activeQuery, version, tab.textByNodeId],
+  );
   const catalog = useMemo(
     () => {
-      const hits = searchDlgNodes(dlg, activeQuery, tab.textByNodeId);
       if (!onlyUnreached) return hits;
       const shown = new Set(unreached);
       return hits.filter(({ node }) => shown.has(node));
     },
-    [dlg, activeQuery, version, tab.textByNodeId, onlyUnreached, unreached],
+    [hits, onlyUnreached, unreached],
   );
+  const settingsHit = searchDlgSettings(dlg, activeQuery);
 
   const showUnreached = (on: boolean) => {
     setOnlyUnreached(on);
@@ -142,6 +163,14 @@ export const TabDLGEditor = function (props: BaseTabProps) {
   const select = (id: string | undefined) => {
     tab.select(id);
     bump();
+  };
+
+  /** To the next or previous match of what is typed, even before the list has caught up with it. */
+  const stepHit = (step: 1 | -1) => {
+    setActiveQuery(query.trim());
+    const ids = searchDlgNodes(dlg, query, tab.textByNodeId).map(({ node }) => node.id);
+    const id = query.trim() ? nextHit(ids, selectedId, step) : undefined;
+    if (id) select(id);
   };
 
   const walkTo = (id: string) => {
@@ -352,10 +381,56 @@ export const TabDLGEditor = function (props: BaseTabProps) {
           disabled: tab.viewMode !== "graph",
         },
         { separator: true },
+        { label: "Back", shortcut: "Alt+Left", onClick: () => { tab.step(-1); }, disabled: !tab.canStep(-1) },
+        { label: "Forward", shortcut: "Alt+Right", onClick: () => { tab.step(1); }, disabled: !tab.canStep(1) },
+        { label: "Find", shortcut: "Ctrl+F", onClick: () => searchRef.current?.focus() },
         { label: "Conversation settings", onClick: () => select("root") },
       ],
     },
   ];
+
+  const hitAt = hits.findIndex(({ node }) => node.id === selectedId);
+  const resultsRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    resultsRef.current?.querySelector(".dlg-hit.is-selected")?.scrollIntoView({ block: "nearest" });
+  }, [hitAt]);
+  const searchResults = (
+    <div className="dlg-results" ref={resultsRef}>
+      <div className="dlg-results__bar">
+        <span role="status">
+          {hits.length === 0
+            ? (settingsHit ? "No lines match" : "No matches")
+            : hitAt >= 0 ? `${hitAt + 1} of ${hits.length}` : hits.length === 1 ? "1 match" : `${hits.length} matches`}
+        </span>
+        <ForgeButton type="button" size="sm" title="Previous match (Shift+Enter)" aria-label="Previous match" disabled={!hits.length} onClick={() => stepHit(-1)}>
+          <i className="fa-solid fa-chevron-up" aria-hidden />
+        </ForgeButton>
+        <ForgeButton type="button" size="sm" title="Next match (Enter)" aria-label="Next match" disabled={!hits.length} onClick={() => stepHit(1)}>
+          <i className="fa-solid fa-chevron-down" aria-hidden />
+        </ForgeButton>
+      </div>
+      {settingsHit ? (
+        <button type="button" className={`dlg-hit${selectedId === "root" ? " is-selected" : ""}`} onClick={() => select("root")}>
+          <span className="dlg-hit__text">Conversation settings</span>
+          <span className="dlg-hit__why">{settingsHit}</span>
+        </button>
+      ) : null}
+      {hits.slice(0, LISTED_HITS).map(({ node, why }) => (
+        <button key={node.id} type="button" className={`dlg-hit${selectedId === node.id ? " is-selected" : ""}`} onClick={() => select(node.id)}>
+          <span className="dlg-hit__text">
+            <span className={`dlg-list-row__kind dlg-list-row__kind--${node.kind}`}>{dlg.lineName(node.id)}</span>{" "}
+            {formatDlgNodeLine(node, tab.textByNodeId) || (node.links.length ? "(continue)" : "(end)")}
+          </span>
+          {why ? <span className="dlg-hit__why">{why}</span> : null}
+        </button>
+      ))}
+      {hits.length > LISTED_HITS ? (
+        <ForgeButton type="button" size="sm" onClick={() => { setOnlyUnreached(false); tab.viewMode = "catalog"; bump(); }}>
+          Show all {hits.length} in the catalog
+        </ForgeButton>
+      ) : null}
+    </div>
+  );
 
   const west = (
     <div className="dlg-rail">
@@ -365,6 +440,7 @@ export const TabDLGEditor = function (props: BaseTabProps) {
             key={mode}
             type="button"
             className={`dlg-rail__mode${tab.viewMode === mode ? " is-active" : ""}`}
+            aria-pressed={tab.viewMode === mode}
             onClick={() => { tab.viewMode = mode; bump(); }}
           >
             {mode}
@@ -372,22 +448,32 @@ export const TabDLGEditor = function (props: BaseTabProps) {
         ))}
       </div>
       <ForgeInput
+        ref={searchRef}
         type="search"
         placeholder="Search lines, tags, scripts…"
+        aria-label="Search the conversation"
+        title="Enter goes to the next match, Shift+Enter to the previous one"
         value={query}
         onChange={(e) => setQuery(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key !== "Enter") return;
+          e.preventDefault();
+          stepHit(e.shiftKey ? -1 : 1);
+        }}
       />
+      {activeQuery ? searchResults : <>
       <div className="dlg-rail__label">Starts</div>
       <div className="dlg-starts">
         {dlg.startingLinks.map((link, i) => {
           const node = dlg.getNode(link.targetId);
-          const line = formatDlgNodeLine(node, tab.textByNodeId) || node?.speaker || link.targetId;
+          const line = formatDlgNodeLine(node, tab.textByNodeId) || node?.speaker || dlg.lineName(link.targetId) || "Missing line";
+          const condition = dlgConditionLabel(link);
           return (
             <button
               key={link.id}
               type="button"
               className={`dlg-start-chip${selectedId === link.targetId ? " is-active" : ""}`}
-              title={line}
+              title={condition ? `${line}\nIf ${condition}` : line}
               onClick={() => select(link.targetId)}
             >
               {i + 1}. {line}
@@ -395,6 +481,7 @@ export const TabDLGEditor = function (props: BaseTabProps) {
           );
         })}
       </div>
+      </>}
       <ForgeButton type="button" size="sm" onClick={() => select("root")}>Conversation</ForgeButton>
       {unreached.length ? (
         <ForgeButton type="button" size="sm" onClick={() => showUnreached(true)}>
@@ -416,7 +503,7 @@ export const TabDLGEditor = function (props: BaseTabProps) {
     </div>
   );
 
-  const renderCatalogRow = (node: ForgeDLGNode) => (
+  const renderCatalogRow = ({ node, why }: DLGSearchHit) => (
     <button
       type="button"
       className={`dlg-list-row dlg-list-row--${node.kind}${selectedId === node.id ? " is-selected" : ""}`}
@@ -431,8 +518,9 @@ export const TabDLGEditor = function (props: BaseTabProps) {
         ]);
       }}
     >
-      <span className={`dlg-list-row__kind dlg-list-row__kind--${node.kind}`}>{node.kind === "entry" ? "E" : "R"}</span>
-      <span className="dlg-list-row__text">{formatDlgNodeLine(node, tab.textByNodeId) || node.comment || node.id}</span>
+      <span className={`dlg-list-row__kind dlg-list-row__kind--${node.kind}`}>{dlg.lineName(node.id)}</span>
+      <span className="dlg-list-row__text">{formatDlgNodeLine(node, tab.textByNodeId) || node.comment || (node.links.length ? "(continue)" : "(end)")}</span>
+      {why ? <span className="dlg-chip">{why}</span> : null}
     </button>
   );
 
@@ -442,7 +530,7 @@ export const TabDLGEditor = function (props: BaseTabProps) {
         <div className="dlg-crumb">
           {crumb.map((id) => (
             <button key={id} type="button" className="dlg-crumb__item" onClick={() => select(id)}>
-              {formatDlgNodeLine(dlg.getNode(id), tab.textByNodeId).slice(0, 24) || id}
+              {formatDlgNodeLine(dlg.getNode(id), tab.textByNodeId).slice(0, 24) || dlg.lineName(id)}
             </button>
           ))}
         </div>
@@ -511,10 +599,14 @@ export const TabDLGEditor = function (props: BaseTabProps) {
         <DLGVirtualRows
           key={onlyUnreached ? "unreached" : "all"}
           className={onlyUnreached ? "dlg-virtual-rows--under-bar" : undefined}
-          items={catalog.map((h) => h.node)}
+          items={catalog}
           rowHeight={36}
-          renderRow={(node) => renderCatalogRow(node)}
+          showIndex={catalog.findIndex(({ node }) => node.id === selectedId)}
+          renderRow={renderCatalogRow}
         />
+      ) : null}
+      {tab.viewMode === "catalog" && !catalog.length && activeQuery ? (
+        <div className="dlg-empty">No lines match “{activeQuery}”.</div>
       ) : null}
     </div>
   );
@@ -543,6 +635,7 @@ export const TabDLGEditor = function (props: BaseTabProps) {
                 : "Add reply"
         }
         nodes={addPicker?.kind === "reply" ? dlg.replies : dlg.entries}
+        nameOf={(id) => dlg.lineName(id)}
         texts={tab.textByNodeId}
         linkedIds={addPickerLinked}
         onCreate={createLinkedNode}

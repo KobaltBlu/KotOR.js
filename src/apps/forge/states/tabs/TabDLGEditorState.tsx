@@ -4,6 +4,8 @@ import { EditorFile } from "@apps/forge/EditorFile";
 import BaseTabStateOptions from "@apps/forge/interfaces/BaseTabStateOptions";
 import { TabDLGEditor } from "@apps/forge/components/tabs/tab-dlg-editor/TabDLGEditor";
 import { ForgeDLG, type ForgeDLGBranch } from "@apps/forge/dlg/ForgeDLG";
+import { changedLine } from "@apps/forge/dlg/dlgChange";
+import { DLGVisits } from "@apps/forge/dlg/dlgVisits";
 import { prefetchDlgNodeTexts } from "@apps/forge/dlg/dlgLocString";
 import { forgeDlgSettings } from "@apps/forge/settings/forgeEditorsSettings";
 
@@ -24,7 +26,10 @@ let clipboard: { branch: ForgeDLGBranch; from: TabDLGEditorState } | undefined;
 export class TabDLGEditorState extends TabState {
   tabName: string = "DLG";
   dlg: ForgeDLG = ForgeDLG.createUntitled();
-  selectedId: string | undefined;
+  #selectedId: string | undefined;
+  private visits = new DLGVisits();
+  /** Which line was selected when each undo step was taken. */
+  private selectedThen = new WeakMap<ForgeDLG, string>();
   viewMode: "graph" | "tree" | "catalog" = "graph";
   graphLayout: "horizontal" | "vertical" = forgeDlgSettings.get().graphLayout;
   walkthrough = false;
@@ -44,19 +49,49 @@ export class TabDLGEditorState extends TabState {
     ];
   }
 
+  /** The selected line, or "root" for the conversation's settings. */
+  get selectedId(): string | undefined {
+    return this.#selectedId;
+  }
+
+  set selectedId(id: string | undefined) {
+    this.#selectedId = id;
+    if (id) this.visits.visit(id);
+  }
+
+  private isThere = (id: string): boolean => id === "root" || !!this.dlg.getNode(id);
+
+  canStep(step: -1 | 1): boolean {
+    return this.visits.peek(step, this.isThere) !== undefined;
+  }
+
+  /** Back (-1) to the line selected before this one, or forward (1) again. */
+  step(step: -1 | 1): boolean {
+    const id = this.visits.go(step, this.isThere);
+    if (!id) return false;
+    this.#selectedId = id;
+    this.processEventListener("onEditorFileChange", [this]);
+    return true;
+  }
+
   protected captureUndoState(): ForgeDLG | undefined {
     if (!this.dlg) {
       return undefined;
     }
-    return this.dlg.clone();
+    const state = this.dlg.clone();
+    if (this.selectedId) this.selectedThen.set(state, this.selectedId);
+    return state;
   }
 
   protected applyUndoState(state: ForgeDLG): void {
     if (!state) {
       return;
     }
+    const before = this.dlg;
     this.dlg = state.clone();
     this.refreshTexts();
+    // Show what it changed.
+    this.selectedId = changedLine(before, this.dlg, this.selectedThen.get(state)) ?? this.selectedId;
     if (this.selectedId && !this.dlg.getNode(this.selectedId) && this.selectedId !== "root") {
       this.selectedId = this.dlg.startingLinks[0]?.targetId || this.dlg.entries[0]?.id;
     }
@@ -83,6 +118,7 @@ export class TabDLGEditorState extends TabState {
         if (emptyNew) {
           this.dlg = ForgeDLG.createUntitled();
           this.refreshTexts();
+          this.visits.clear();
           this.selectedId = this.dlg.startingLinks[0]?.targetId || this.dlg.entries[0]?.id;
           this.clearUndoHistory();
           this.processEventListener("onEditorFileLoad", [this]);
@@ -92,6 +128,7 @@ export class TabDLGEditorState extends TabState {
         this.loadEditorFile(file, 'gff', (response) => {
           this.dlg = ForgeDLG.fromBuffer(response.buffer);
           this.refreshTexts();
+          this.visits.clear();
           this.selectedId = this.dlg.startingLinks[0]?.targetId || this.dlg.entries[0]?.id;
           this.clearUndoHistory();
           this.processEventListener("onEditorFileLoad", [this]);

@@ -1,4 +1,4 @@
-import React, { memo } from "react";
+import React, { memo, useEffect, useRef } from "react";
 import type { ContextMenuItem } from "@apps/forge/components/common/ContextMenu";
 import { ForgeTreeView } from "@apps/forge/components/tree-view/ForgeTreeView";
 import { ListItemNode } from "@apps/forge/components/tree-view/ListItemNode";
@@ -149,8 +149,26 @@ const DLGTreeLinkItem = memo(function DLGTreeLinkItem(props: {
 export function DLGTreeView(props: DLGTreeViewProps) {
   const rootExpanded = props.expanded.has(DLG_TREE_ROOT);
   const hasStarts = props.dlg.startingLinks.length > 0;
+  const treeRef = useRef<HTMLDivElement>(null);
+  const shownId = useRef<string | undefined>(undefined);
+
+  // Another line was selected: scroll to it, once the lines it is under are open.
+  useEffect(() => {
+    if (shownId.current === props.selectedId) return;
+    const view = treeRef.current?.querySelector(".forgeTreeView")?.getBoundingClientRect();
+    const rows = [...treeRef.current?.querySelectorAll(".tree-item.selected > .tree-node-content") ?? []];
+    if (!view || !rows.length) return;
+    shownId.current = props.selectedId;
+    // A shared line is in several places. One of them on screen is enough.
+    const isVisible = (row: Element) => {
+      const { top, bottom } = row.getBoundingClientRect();
+      return top >= view.top && bottom <= view.bottom;
+    };
+    if (!rows.some(isVisible)) rows[0].scrollIntoView({ block: "center" });
+  }, [props.selectedId, props.expanded]);
+
   return (
-    <div className="dlg-tree">
+    <div className="dlg-tree" ref={treeRef}>
       <div className="dlg-tree__toolbar">
         <ForgeButton type="button" size="sm" onClick={props.onExpandStarts}>Expand starts</ForgeButton>
         <ForgeButton type="button" size="sm" onClick={props.onCollapseAll}>Collapse all</ForgeButton>

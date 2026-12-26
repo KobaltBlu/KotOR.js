@@ -90,6 +90,8 @@ function kindName(kind: string): string {
 
 function DLGNodeCard(props: {
   node: ForgeDLGNode | undefined;
+  /** Its number in the file, "E12". */
+  name?: string;
   kindHint?: string;
   role?: "node" | "link";
   link?: ForgeDLGLink;
@@ -143,7 +145,7 @@ function DLGNodeCard(props: {
       <button type="button" className="dlg-card__hit" title={copy.body} onClick={props.onClick}>
         <div className="dlg-card__meta">
           <span className={`dlg-card__kind dlg-card__kind--${kind}`}>{kindName(kind)}</span>
-          {props.node?.id ? <span className="dlg-card__id">{props.node.id}</span> : null}
+          {props.name ? <span className="dlg-card__id">{props.name}</span> : null}
         </div>
         <div className="dlg-card__title">{copy.title}</div>
         <div className="dlg-card__body">{copy.body}</div>
@@ -513,6 +515,7 @@ export const DLGFocusGraph: React.FC<DLGFocusGraphProps> = ({
               ) : (
                 <DLGNodeCard
                   node={edge.node}
+                  name={edge.node && dlg.lineName(edge.node.id)}
                   role="link"
                   link={edge.link}
                   texts={texts}
@@ -546,6 +549,7 @@ export const DLGFocusGraph: React.FC<DLGFocusGraphProps> = ({
             ) : (
               <DLGNodeCard
                 node={neighborhood.center}
+                name={dlg.lineName(neighborhood.center.id)}
                 role="node"
                 texts={texts}
                 selected
@@ -563,6 +567,7 @@ export const DLGFocusGraph: React.FC<DLGFocusGraphProps> = ({
             >
               <DLGNodeCard
                 node={edge.node}
+                name={edge.node && dlg.lineName(edge.node.id)}
                 role="link"
                 link={edge.link}
                 texts={texts}
