@@ -65,6 +65,21 @@ describe('AreaPartyBootstrap switched player', () => {
     expect(partyManager.party).toEqual([t3]);
   });
 
+  test('a companion who left while nobody was spawned leaves no empty slot', async () => {
+    const { partyManager, context } = makeContext(-1);
+    const player = { npcId: -1 };
+    let leader: unknown;
+    partyManager.CurrentMembers = [];
+    partyManager.Player = player;
+    partyManager.party = [undefined, player];
+    partyManager.resetFollowPath = (pm: unknown) => { leader = pm; };
+    const plainArea: any = { ...area, assignArea: () => {}, resolveCombatRoundObjectReferences: () => {} };
+    (player as any).getCurrentRoom = () => {};
+    await AreaPartyBootstrap.loadParty(plainArea, context);
+    expect(partyManager.party).toEqual([player]);
+    expect(leader).toBe(player);
+  });
+
   test('a switched-in player keeps its NPC id across a module load', async () => {
     const { partyManager, context } = makeContext(8);
     const t3: any = Object.assign(new (Creature as any)(), {

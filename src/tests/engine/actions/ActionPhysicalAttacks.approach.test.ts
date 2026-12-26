@@ -301,6 +301,7 @@ describe('ActionPhysicalAttacks approach queue', () => {
     };
     (owner as any).setFacing = jest.fn();
     (owner as any).playSoundSet = jest.fn();
+    (owner as any).getFeat = (id: number) => ({ id });
     const target = makeTarget(new Vector3(15, 0, 0));
     const action = new ActionPhysicalAttacks();
     (action as any).owner = owner;
@@ -313,6 +314,7 @@ describe('ActionPhysicalAttacks approach queue', () => {
     expect(queued.length).toBe(0);
     expect(action.getParameter<number>(6)).toBe(CombatFeatType.FORCE_JUMP_MASTERY);
     expect((owner as any).combatRound.action.featId).toBe(CombatFeatType.FORCE_JUMP_MASTERY);
+    expect((owner as any).combatRound.action.feat.id).toBe(CombatFeatType.FORCE_JUMP_MASTERY);
     expect(startCombatRound).toHaveBeenCalled();
     expect(status).toBe(ActionStatus.COMPLETE);
   });
@@ -340,6 +342,7 @@ describe('ActionPhysicalAttacks approach queue', () => {
     };
     (owner as any).setFacing = jest.fn();
     (owner as any).playSoundSet = jest.fn();
+    (owner as any).getFeat = (id: number) => ({ id });
     const target = makeTarget(new Vector3(15, 0, 0));
     const action = new ActionPhysicalAttacks();
     (action as any).owner = owner;
@@ -359,6 +362,7 @@ describe('ActionPhysicalAttacks approach queue', () => {
     );
     const owner = makeOwner(new Vector3(0, 0, 0));
     (owner as any).getHasFeat = () => false;
+    (owner as any).getFeat = (id: number) => ({ id });
     const target = makeTarget(new Vector3(15, 0, 0));
     const action = new ActionPhysicalAttacks();
     (action as any).owner = owner;

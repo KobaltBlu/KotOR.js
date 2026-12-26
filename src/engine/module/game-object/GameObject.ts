@@ -258,6 +258,8 @@ export class GameObject {
   currentHP: number = 0;
 
   factionId: number = 0;
+  /** On another side for as long as an effect lasts. */
+  changedSides: boolean = false;
   faction: Faction;
 
   effects: GameEffect[] = [];
@@ -1362,7 +1364,7 @@ export class GameObject {
   /**
    * On damaged — virtual lifecycle hook; subtypes override.
    */
-  onDamaged(){
+  onDamaged(_hurt?: boolean): boolean | void {
     //stub
   }
 
