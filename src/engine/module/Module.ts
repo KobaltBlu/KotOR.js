@@ -579,6 +579,12 @@ export class Module {
     this.eventQueue.push(event);
   }
 
+  /** Events to save: those waiting in the queue, and powers still on their way. */
+  getEventsToSave(): GameEvent[] {
+    const impacts = (this.area?.spellInstances ?? []).map((cast) => cast.createImpactEvent());
+    return [...this.eventQueue, ...impacts.filter((event) => event !== undefined)];
+  }
+
   tick(delta = 0){
 
     if(this.readyToProcessEvents){

@@ -153,14 +153,18 @@ export function getAttackEffectBonus(
   return total;
 }
 
-/** Force resistance amount: int[0]=amount */
+const MAX_FORCE_RESISTANCE = 128;
+
+/** Force resistance: the highest bonus less the highest penalty. int[0]=amount */
 export function getForceResistanceBonus(object: GameObject): number {
-  return getEffectBonusSum(
-    object,
-    GameEffectType.EffectForceResistanceIncrease,
-    GameEffectType.EffectForceResistanceDecrease,
-    0
-  );
+  let bonus = 0;
+  let penalty = 0;
+  for(const effect of object?.effects ?? []){
+    const amount = Math.min(effect.getInt(0) | 0, MAX_FORCE_RESISTANCE);
+    if(effect.type === GameEffectType.EffectForceResistanceIncrease) bonus = Math.max(bonus, amount);
+    else if(effect.type === GameEffectType.EffectForceResistanceDecrease) penalty = Math.max(penalty, amount);
+  }
+  return Math.max(0, bonus - penalty);
 }
 
 /**

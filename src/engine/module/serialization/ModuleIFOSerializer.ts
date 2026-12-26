@@ -29,7 +29,7 @@ export class ModuleIFOSerializer {
       creatureList.addChildStruct(root);
     }
 
-    EventQueueSerializer.writeField(ifo.RootNode, module.eventQueue);
+    EventQueueSerializer.writeField(ifo.RootNode, module.getEventsToSave?.() ?? module.eventQueue);
 
     const areaList = ifo.RootNode.addField(new GFFField(GFFDataType.LIST, 'Mod_Area_list'));
     if (module.area) {
