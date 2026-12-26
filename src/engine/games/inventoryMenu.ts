@@ -60,6 +60,8 @@ export const STR_INV_NOT_USEABLE = 0xa5f6;
 export const STR_INV_FULL_HEALTH = 0xa603;
 /** TLK 48494: the whole party is already at full health. */
 export const STR_INV_SQUAD_FULL_HEALTH = 0xbd6e;
+/** TLK 48731: the same in TSL. */
+export const STR_INV_SQUAD_FULL_HEALTH_TSL = 0xbe5b;
 
 /** The datapad item type (the Datapads filter). */
 export const ITEM_TYPE_DATAPAD = 0x18;
@@ -253,7 +255,8 @@ export function getInventoryItemCanUse(
     }
   }
 
-  if(isSquadMedicalItemType(itemType)){
+  // TSL lets a droid use a squad kit whoever is hurt.
+  if(isSquadMedicalItemType(itemType) && !(isK2 && race === RACE_DROID)){
     const members = GameState.PartyManager?.party?.length
       ? GameState.PartyManager.party
       : [creature];
@@ -266,7 +269,7 @@ export function getInventoryItemCanUse(
       }
     }
     if(!anyInjured){
-      return { canUse: 0, denyStrRef: STR_INV_SQUAD_FULL_HEALTH };
+      return { canUse: 0, denyStrRef: isK2 ? STR_INV_SQUAD_FULL_HEALTH_TSL : STR_INV_SQUAD_FULL_HEALTH };
     }
   }
 

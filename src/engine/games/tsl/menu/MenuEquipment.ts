@@ -2,12 +2,17 @@ import { ModuleCreatureArmorSlot } from "@core/enums/module/ModuleCreatureArmorS
 import type { GUILabel, GUIButton, GUIListBox } from "@engine/gui";
 import type { Creature } from "@engine/module/creature/Creature";
 import type { Item } from "@engine/module/Item";
-import { MenuEquipment as K1_MenuEquipment } from "@engine/games/kotor/menu/MenuEquipment";
+import { MenuEquipment as K1_MenuEquipment, type EquipListNode } from "@engine/games/kotor/menu/MenuEquipment";
+import type { MenuTop } from "@engine/games/tsl/menu/MenuTop";
 import { GameState } from "@engine/runtime/GameState";
+import { GUIItemEquipped } from "@engine/gui/proto-item/GUIItemEquipped";
+import { GUIItemNone } from "@engine/gui/proto-item/GUIItemNone";
 import { GUIInventoryItem } from "@engine/gui/proto-item/GUIInventoryItem";
 import {
   equipStandardColor,
   getEmptySlotIcon,
+  getOffHandSlotForMain,
+  isLargeWeapon,
   isTwoHandedWeapon,
 } from "@engine/games/equipmentMenu";
 import { rgbArgs } from "@engine/gui/guiTextPalette";
@@ -146,9 +151,11 @@ export class MenuEquipment extends K1_MenuEquipment {
       this.LB_ITEMS.onSelected = (item: Item | any) => {
         this.updateSelected(item);
       };
+      this.LB_ITEMS.onActivated = () => this.commitEquipmentSelection();
 
       this.BTN_PREVNPC.addEventListener('click', (e) => {
         e.stopPropagation();
+        if(this.equipmentSelectionActive) return;
         if(GameState.PartyManager.party.length > 1){
           GameState.PartyManager.SwitchLeaderAtIndex(GameState.PartyManager.party.length - 1);
         }
@@ -156,6 +163,7 @@ export class MenuEquipment extends K1_MenuEquipment {
 
       this.BTN_NEXTNPC.addEventListener('click', (e) => {
         e.stopPropagation();
+        if(this.equipmentSelectionActive) return;
         if(GameState.PartyManager.party.length > 1){
           GameState.PartyManager.SwitchLeaderAtIndex(1);
         }
@@ -213,6 +221,29 @@ export class MenuEquipment extends K1_MenuEquipment {
     if(left1) await currentPC.equipItem(ModuleCreatureArmorSlot.LEFTHAND2, left1);
 
     this.updateInventoryDisplay(true);
+  }
+
+  /** The arrows, and the change buttons on the menu bar, are away while an item is chosen. */
+  updatePartyMemberButtons() {
+    const show = !this.equipmentSelectionActive;
+    for(const button of [this.BTN_PREVNPC, this.BTN_NEXTNPC]){
+      if(show) button?.show();
+      else button?.hide();
+    }
+    (this.manager?.MenuTop as MenuTop | undefined)?.showChangeButtons(show);
+  }
+
+  hide() {
+    super.hide();
+    (this.manager?.MenuTop as MenuTop | undefined)?.showChangeButtons(true);
+  }
+
+  /** A two-handed weapon needs the left hand, which some bodies have locked. */
+  protected needsLockedOffHand(node: EquipListNode): boolean {
+    const offSlot = getOffHandSlotForMain(this.slot);
+    if(!offSlot || node instanceof GUIItemNone) return false;
+    const item = node instanceof GUIItemEquipped ? node.node : node;
+    return isLargeWeapon(item) && this.isSlotLocked(offSlot);
   }
 
   updateList() {

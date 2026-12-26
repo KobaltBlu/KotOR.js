@@ -4,6 +4,7 @@ import { ModuleCreatureArmorSlot } from "@core/enums/module/ModuleCreatureArmorS
 import { GameMenu } from "@engine/gui";
 import type { GUIListBox, GUILabel, GUIButton } from "@engine/gui";
 import { GUIInventoryItem } from "@engine/gui/proto-item/GUIInventoryItem";
+import { GUIItemEquipped } from "@engine/gui/proto-item/GUIItemEquipped";
 import type { Creature, } from "@engine/module/creature/Creature";
 import type { Item } from "@engine/module/Item";
 import { notifyModuleItemAcquired, notifyModuleItemLost } from "@engine/actions/itemTransfer";
@@ -211,13 +212,13 @@ export class MenuStore extends GameMenu {
     super.open();
   }
 
-  /** expensive threshold: GetSkillRank(0)*50; sell capped at 250. */
+  /** A trade above 50 credits a level of the leader asks first; selling never needs more than 250. */
   getExpensiveThreshold(forSell: boolean): number {
-    const pc = this.creature || GameState.PartyManager.party[0];
+    const pc = GameState.PartyManager.party[0];
     if(!pc){
       return forSell ? 250 : 50;
     }
-    const threshold = ((pc.getSkillLevel(0) | 0) & 0xff) * 50;
+    const threshold = (pc.getTotalClassLevel() & 0xff) * 50;
     if(forSell){
       return threshold > 250 ? 250 : threshold;
     }
@@ -323,7 +324,7 @@ export class MenuStore extends GameMenu {
    * description and price, not only a click.
    */
   bindListSelection(){
-    const onListSelected = (item: Item) => {
+    const onListSelected = (item: Item | GUIItemEquipped) => {
       if(item) this.onItemSelected(item);
     };
     if(this.LB_SHOPITEMS) this.LB_SHOPITEMS.onSelected = onListSelected;
@@ -333,7 +334,8 @@ export class MenuStore extends GameMenu {
     if(this.LB_INVITEMS) this.LB_INVITEMS.onActivated = () => this.onAccept();
   }
 
-  onItemSelected(item: Item){
+  onItemSelected(node: Item | GUIItemEquipped){
+    const item = node instanceof GUIItemEquipped ? node.node : node;
     this.updateSelectedItemLabels(item);
     this.LB_DESCRIPTION.setItem(item.getPropertyDescription());
     this.LB_DESCRIPTION.show();
@@ -373,6 +375,23 @@ export class MenuStore extends GameMenu {
     this.show();
   }
 
+  /**
+   * Trade, then put the list back where it was, on the same row or the last
+   * one. Buying in TSL goes to the first row instead.
+   */
+  protected tradeKeepingPlace(list: GUIListBox, trade: () => void, keepRow = true){
+    const top = list.topVisibleIndex;
+    const row = list.selectionIndex;
+    trade();
+    list.setTopVisible(top);
+    if(keepRow) list.setSelectedIndex(Math.min(row, list.children.length - 1));
+  }
+
+  protected askExpensive(strRef: number, threshold: number, onOk: () => void){
+    const text = GameState.TLKManager.GetStringById(strRef).Value.replace(/<CUSTOM0>/g, String(threshold));
+    GameState.MenuManager.InGameConfirm.showConfirmString(text, onOk);
+  }
+
   onAccept(){
     if(!this.storeObject) return;
 
@@ -388,13 +407,13 @@ export class MenuStore extends GameMenu {
         return;
       }
       const threshold = this.getExpensiveThreshold(false);
+      const keepRow = GameState.GameKey != GameEngineType.TSL;
+      const buy = () => this.tradeKeepingPlace(this.LB_SHOPITEMS, () => this.buyItem(item), keepRow);
       if(price > threshold){
-        GameState.MenuManager.InGameConfirm.showConfirmDialog(TLK_CONFIRM_BUY, () => {
-          this.buyItem(item);
-        });
+        this.askExpensive(TLK_CONFIRM_BUY, threshold, buy);
         return;
       }
-      this.buyItem(item);
+      buy();
       return;
     }
 
@@ -405,13 +424,12 @@ export class MenuStore extends GameMenu {
     const item = selected as Item;
     const price = this.getItemSellPrice(item);
     const threshold = this.getExpensiveThreshold(true);
+    const sell = () => this.tradeKeepingPlace(this.LB_INVITEMS, () => this.sellItem(item));
     if(price > threshold){
-      GameState.MenuManager.InGameConfirm.showConfirmDialog(TLK_CONFIRM_SELL, () => {
-        this.sellItem(item);
-      });
+      this.askExpensive(TLK_CONFIRM_SELL, threshold, sell);
       return;
     }
-    this.sellItem(item);
+    sell();
   }
 
   getFilteredShopInventory(): Item[] {
@@ -419,7 +437,7 @@ export class MenuStore extends GameMenu {
     return this.sortStoreItems(inv);
   }
 
-  getFilteredSellInventory(): Item[] {
+  getFilteredSellInventory(): (Item | GUIItemEquipped)[] {
     const inv = GameState.InventoryManager.getSellableInventory().filter((item) => this.checkFilter(item));
     // Infinite is store-stock only; clear any leaked flags on party items before display.
     for(let i = 0; i < inv.length; i++){

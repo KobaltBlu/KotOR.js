@@ -20,6 +20,7 @@ import {
   STR_EQUIP_RESTRICTED,
   STR_NOTHING_AVAILABLE,
   STR_OFFHAND_BLOCKED,
+  STR_OFFHAND_LOCKED,
   STR_SELECT_TITLE,
   STR_WEAPON_CONFLICT,
   TUTORIAL_EQUIP_SLOT,
@@ -39,9 +40,10 @@ import {
   isTwoHandedWeapon,
 } from "@engine/games/equipmentMenu";
 import { rgbArgs } from "@engine/gui/guiTextPalette";
+import { FeedbackOption } from "@engine/enums/engine/FeedbackOption";
 import { CrewSwitcher } from "@engine/games/crewSwitcher";
 
-type EquipListNode = Item | GUIItemEquipped | GUIItemNone;
+export type EquipListNode = Item | GUIItemEquipped | GUIItemNone;
 
 type EquipCanUseNode = EquipListNode & { equipCanUse?: number };
 
@@ -178,6 +180,7 @@ export class MenuEquipment extends GameMenu {
       this.LB_ITEMS.onSelected = (item: EquipListNode) => {
         this.updateSelected(item);
       };
+      this.LB_ITEMS.onActivated = () => this.commitEquipmentSelection();
 
       this.BTN_CHANGE1.addEventListener('click', (e) => {
         e.stopPropagation();
@@ -210,10 +213,13 @@ export class MenuEquipment extends GameMenu {
     this.updateCharacterStats();
   }
 
-  /** The change-character key: true when it is handled here, for the crew. */
+  /**
+   * The change-character key: true when it is handled here, for the crew. It
+   * does nothing while an item is being chosen.
+   */
   nextCrewMember(): boolean {
-    if(!this.crew.isActive()) return false;
     if(this.equipmentSelectionActive) return true;
+    if(!this.crew.isActive()) return false;
     this.crew.next();
     GameState.guiAudioEmitter?.playSoundFireAndForget?.('gui_scroll');
     this.showCrewMember();
@@ -336,10 +342,19 @@ export class MenuEquipment extends GameMenu {
     }
   }
 
+  /** Whether the item needs an off hand this character can't use (TSL only). */
+  protected needsLockedOffHand(_item: EquipListNode): boolean {
+    return false;
+  }
+
   /** Picking an entry in the list puts it on to preview it. */
   async previewEquipSelection(item: EquipListNode) {
     if(this._suppressPreview || !this.equipmentSelectionActive || !this.slot) return;
 
+    if(this.needsLockedOffHand(item)){
+      this.showCantEquipMessage(true, STR_OFFHAND_LOCKED);
+      return;
+    }
     const canUse = (item as EquipCanUseNode).equipCanUse ?? 1;
     if(canUse === 2){
       this.showCantEquipMessage(true, STR_CANT_EQUIP);
@@ -554,6 +569,8 @@ export class MenuEquipment extends GameMenu {
     const mainWeapon = getMainWeaponForOffHandSlot(slot, getInSlot);
     const offWeapon = getOffWeaponForMainHandSlot(slot, getInSlot);
 
+    const hideUnequippable = GameState.FeedbackMessageManager?.GetFeedbackTypeEnabled(FeedbackOption.HideUnequippable);
+
     this._suppressPreview = true;
     this.LB_ITEMS.mutate(tx => {
       tx.clear();
@@ -564,6 +581,8 @@ export class MenuEquipment extends GameMenu {
       for (let i = 0; i < inv.length; i++) {
         const item = inv[i] as Item & { equipCanUse?: number };
         item.equipCanUse = getItemEquipCanUse(item, slot, mainWeapon, offWeapon, currentPC);
+        // A clash with the other hand (3) stays listed; only what can't be worn at all goes.
+        if(hideUnequippable && item.equipCanUse === 2) continue;
         tx.add(item);
       }
     });

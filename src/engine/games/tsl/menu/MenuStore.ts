@@ -1,7 +1,21 @@
 import type { PadControlGlyph } from "@engine/gui/GameMenu";
 import type { GUILabel, GUIListBox, GUIButton } from "@engine/gui";
+import { ModuleCreatureArmorSlot } from "@core/enums/module/ModuleCreatureArmorSlot";
+import { GUIItemEquipped } from "@engine/gui/proto-item/GUIItemEquipped";
+import type { Item } from "@engine/module/Item";
 import { GameState } from "@engine/runtime/GameState";
 import { MenuStore as K1_MenuStore, StoreFilter } from "@engine/games/kotor/menu/MenuStore";
+
+/** Selling something the leader wears. */
+const TLK_CONFIRM_SELL_WORN = 105896;
+const TLK_CANT_SELL_WORN = 125628;
+
+const WORN_SLOT_BITS = 20;
+const CREATURE_SLOTS =
+  ModuleCreatureArmorSlot.CLAW1 |
+  ModuleCreatureArmorSlot.CLAW2 |
+  ModuleCreatureArmorSlot.CLAW3 |
+  ModuleCreatureArmorSlot.HIDE;
 
 /** The accept button has its own strings here; 32130/32132 only title the list. */
 const TLK_BUY_ITEM = 125552;
@@ -71,6 +85,50 @@ export class MenuStore extends K1_MenuStore {
     this.BTN_MISC?.addEventListener('click', (e) => {
       e.stopPropagation();
       this.setStoreFilter(StoreFilter.MISC);
+    });
+  }
+
+  /** What the leader wears comes first, then the bag. */
+  getFilteredSellInventory(): (Item | GUIItemEquipped)[] {
+    const leader = GameState.PartyManager.party[0];
+    const worn: GUIItemEquipped[] = [];
+    for(let bit = 0; leader && bit < WORN_SLOT_BITS; bit++){
+      const slot = 1 << bit;
+      if(slot & CREATURE_SLOTS) continue;
+      const item = leader.GetItemInSlot(slot);
+      if(item && !item.plot && this.checkFilter(item)) worn.push(new GUIItemEquipped(item));
+    }
+    return [...worn, ...super.getFilteredSellInventory()];
+  }
+
+  onAccept(){
+    const selected = this.sellMode ? this.LB_INVITEMS?.selectedItem?.node : undefined;
+    if(this.storeObject && selected instanceof GUIItemEquipped){
+      this.sellWornItem(selected.node);
+      return;
+    }
+    super.onAccept();
+  }
+
+  /** Worn items always ask, whatever the price, unless the slot can't be emptied. */
+  protected sellWornItem(item: Item){
+    const leader = GameState.PartyManager.party[0];
+    let slot = 0;
+    for(let bit = 0; bit < WORN_SLOT_BITS && !slot; bit++){
+      if(leader.GetItemInSlot(1 << bit) === item) slot = 1 << bit;
+    }
+    if(!slot) return;
+    const locked = leader.creatureAppearance?.equipslotslocked ?? 0;
+    if(locked !== -1 && (locked & slot)){
+      GameState.MenuManager.InGameConfirm.fromStringRef(TLK_CANT_SELL_WORN);
+      return;
+    }
+    GameState.MenuManager.InGameConfirm.showConfirmDialog(TLK_CONFIRM_SELL_WORN, () => {
+      leader.unequipSlot(slot);
+      // Taken off, it may have joined a stack already in the bag.
+      const bag = GameState.InventoryManager.getInventory();
+      const held = bag.includes(item) ? item : GameState.InventoryManager.getItemByTag(item.getTag());
+      if(held) this.sellItem(held);
     });
   }
 

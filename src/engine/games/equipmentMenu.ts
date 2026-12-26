@@ -44,6 +44,8 @@ export const STR_CANT_EQUIP = 38450;
 export const STR_WEAPON_CONFLICT = 42271;
 /** TLK: Offhand blocked by large weapon. */
 export const STR_OFFHAND_BLOCKED = 42344;
+/** TLK (TSL): the left hand is locked, so no two-handed weapon. */
+export const STR_OFFHAND_LOCKED = 125569;
 /** TLK: Nothing available for this slot. */
 export const STR_NOTHING_AVAILABLE = 42345;
 /** TLK: no equipping while wearing an enviro-suit (areas with restricted equipment). */

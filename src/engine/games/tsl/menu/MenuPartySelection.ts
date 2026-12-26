@@ -84,6 +84,8 @@ export class MenuPartySelection extends K1_MenuPartySelection {
   declare BTN_BACK: GUIButton;
   declare BTN_DONE: GUIButton;
 
+  protected playerLeadsOnOpen = false;
+
   char: Creature;
   previewNpcId: number = -1;
   LBL_3D_VIEW: any;

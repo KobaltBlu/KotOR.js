@@ -15,7 +15,10 @@ import {
   type InventoryListNode,
   unwrapInventoryListNode,
 } from "@engine/games/inventoryMenu";
+import type { GUIRGB } from "@engine/gui/guiTextPalette";
 import { TLK_ITEM_USE_COMBAT_ROUND } from "@engine/module/Item";
+
+const USE_BUTTON_GREY: GUIRGB = { r: 0.5, g: 0.5, b: 0.5 };
 
 /** Tutorial window shown when the inventory opens. */
 const TUTORIAL_INVENTORY = 20;
@@ -176,9 +179,7 @@ export class MenuInventory extends GameMenu {
     if(!nodes.length){
       this.selected = undefined;
       this.LB_DESCRIPTION?.setItem('');
-      if(this.BTN_USEITEM){
-        this.BTN_USEITEM.disableSelection = true;
-      }
+      this.updateUseButton();
     }else{
       const selectedCtrl = this.LB_ITEMS.children[selectIndex];
       this.selected = (selectedCtrl?.node ?? nodes[selectIndex]) as InventoryListNode;
@@ -204,18 +205,18 @@ export class MenuInventory extends GameMenu {
     const item = unwrapInventoryListNode(this.selected);
     if(!pc || !item) return;
 
-    // In combat each character uses one item a round.
-    if(pc.isHostileCombatEngaged?.() && (pc.instantItemCooldownMs || 0) > 0){
-      GameState.MenuManager.InGameConfirm.fromStringRef(TLK_ITEM_USE_COMBAT_ROUND);
-      return;
-    }
-
     if(!this.canUseSelectedItem()){
       // Why it can't be used (can't equip, not usable, already at full health…).
       const strRef = this.selected.inventoryDenyStrRef | 0;
       if(strRef){
         GameState.MenuManager.InGameConfirm.fromStringRef(strRef);
       }
+      return;
+    }
+
+    // In combat each character uses one item a round.
+    if(pc.isHostileCombatEngaged?.() && (pc.instantItemCooldownMs || 0) > 0){
+      GameState.MenuManager.InGameConfirm.fromStringRef(TLK_ITEM_USE_COMBAT_ROUND);
       return;
     }
 
@@ -240,9 +241,23 @@ export class MenuInventory extends GameMenu {
     }else{
       this.LB_DESCRIPTION?.setItem('');
     }
-    if(this.BTN_USEITEM){
-      this.BTN_USEITEM.disableSelection = !this.canUseSelectedItem();
+    this.updateUseButton();
+  }
+
+  private useButtonColor: GUIRGB | undefined;
+
+  /** Greyed for an item that can't be used, but still pressed to hear why. */
+  protected updateUseButton(){
+    const button = this.BTN_USEITEM;
+    if(!button) return;
+    button.disableSelection = !this.selected;
+    if(!this.useButtonColor){
+      const { r, g, b } = button.defaultColor;
+      this.useButtonColor = { r, g, b };
     }
+    const { r, g, b } = this.canUseSelectedItem() ? this.useButtonColor : USE_BUTTON_GREY;
+    button.defaultColor.setRGB(r, g, b);
+    if(!button.hover) button.setTextColor(r, g, b);
   }
 
   updateCharacterStats(){

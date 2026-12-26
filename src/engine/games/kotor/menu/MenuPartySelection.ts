@@ -123,6 +123,11 @@ export class MenuPartySelection extends GameMenu {
    * any refusal is the "can't join" message.
    */
   protected readOnlyWhenUnescapable = false;
+  /**
+   * KotOR hands control to the player's own character when the screen opens,
+   * TSL only when accepting takes a companion out of the party.
+   */
+  protected playerLeadsOnOpen = true;
   scriptName: string;
   onCloseScript: NWScriptInstance;
 
@@ -179,11 +184,21 @@ export class MenuPartySelection extends GameMenu {
   protected wireNpcButton(npcId: number){
     const btn = this.getControlByName('BTN_NPC' + npcId);
     if(!(btn instanceof GUIControl)) return;
-    // Hovering only lights a slot up and never moves the focus.
+    btn.addEventListener('hover', () => this.onHoverNpc(npcId));
     btn.addEventListener('click', (e) => {
       e.stopPropagation();
       this.onClickNpc(npcId);
     });
+  }
+
+  /** Pointing at a portrait shows that member; Add / Remove then acts on them. */
+  onHoverNpc(npcId: number){
+    if(npcId === this.selectedNPC) return;
+    if(!GameState.PartyManager.IsAvailable(npcId)){
+      this.onEnterUnavailable();
+      return;
+    }
+    void this.onEnterNPC(npcId);
   }
 
   /**
@@ -233,6 +248,7 @@ export class MenuPartySelection extends GameMenu {
     super.show();
     // Before anyone is swapped out, so they come back as they are now.
     void GameState.PartyManager.SaveSpawnedMembers().catch((e) => console.error(e));
+    if(this.playerLeadsOnOpen) GameState.PartyManager.HandLeadToPlayer();
     const hasForced = this.forceNPC1 > -1 || this.forceNPC2 > -1;
     this.initSlotState(hasForced);
     this.updateCanModify();
@@ -405,6 +421,9 @@ export class MenuPartySelection extends GameMenu {
     this.LBL_NPC_NAME.show();
     this.LBL_NPC_LEVEL.show();
 
+    const slot = this.slotState[npcId];
+    this.setAddRemoveLabel(!slot?.pendingSelected);
+
     await this.updatePreview(npcId, creature);
 
     // Temp template creatures (not a live companion) must be disposed after use.
@@ -412,12 +431,11 @@ export class MenuPartySelection extends GameMenu {
       this.previewTemps.delete(creature);
       try { creature.destroy(); }catch(e){}
     }
-
-    const slot = this.slotState[npcId];
-    this.setAddRemoveLabel(!slot?.pendingSelected);
   }
 
+  /** Nobody to show, and nobody for Add / Remove to act on. */
   protected onEnterUnavailable(){
+    this.selectedNPC = -1;
     this.LBL_NPC_NAME.hide();
     this.LBL_NPC_LEVEL.hide();
     this.LBL_3D.hide();
@@ -445,6 +463,8 @@ export class MenuPartySelection extends GameMenu {
     }
     if(this.LBL_3D.getFillTextureName() != resref){
       await this.LBL_3D.setFillTextureName(resref);
+      // The pointer has moved on to someone else.
+      if(this.selectedNPC !== npcId) return;
     }
     this.LBL_3D.show();
   }
@@ -713,10 +733,13 @@ export class MenuPartySelection extends GameMenu {
     const max = GameState.PartyManager.MaxPartyCount;
 
     // Removals first
+    let handedOver = this.playerLeadsOnOpen;
     for(let i = 0; i < max; i++){
       const slot = this.slotState[i];
       if(!slot) continue;
       if(slot.partyIndex != -1 && !slot.pendingSelected){
+        if(!handedOver) GameState.PartyManager.HandLeadToPlayer();
+        handedOver = true;
         GameState.PartyManager.RemoveNPCById(i);
         slot.partyIndex = -1;
       }
@@ -819,7 +842,12 @@ export class MenuPartySelection extends GameMenu {
     // Fallback: walk available slots in a fixed 3-column grid when the GUI file gives no neighbours.
     const max = GameState.PartyManager.MaxPartyCount;
     const cols = 3;
-    if(this.selectedNPC < 0 || this.selectedNPC >= max) return;
+    if(this.selectedNPC < 0){
+      const first = this.findFirstAvailableNPC();
+      if(first > -1) void this.onEnterNPC(first);
+      return;
+    }
+    if(this.selectedNPC >= max) return;
     const row = Math.floor(this.selectedNPC / cols);
     const col = this.selectedNPC % cols;
     const candidates: number[] = [];

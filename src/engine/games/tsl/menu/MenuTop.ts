@@ -187,6 +187,17 @@ export class MenuTop extends K1_MenuTop {
     }
   }
 
+  /** Whether the change buttons may show; the equipment screen puts them away. */
+  protected changeButtonsShown = true;
+
+  showChangeButtons(show: boolean) {
+    this.changeButtonsShown = show;
+    for(const [index, button] of [this.BTN_CHANGE2, this.BTN_CHANGE3].entries()){
+      if(show && GameState.PartyManager.party[index + 1]) button?.show();
+      else button?.hide();
+    }
+  }
+
   UpdatePartyUI() {
     for (let i = 0; i < GameState.PartyManager.MaxSize; i++) {
       const partyMember = GameState.PartyManager.party[i];
@@ -260,7 +271,7 @@ export class MenuTop extends K1_MenuTop {
             this.getControlByName('LBL_LEVELUP' + (nth + 1)).hide();
           }
           this.getControlByName('LBL_CHAR' + (nth + 1)).show();
-          this.getControlByName('BTN_CHANGE' + (nth + 1)).show();
+          if(this.changeButtonsShown) this.getControlByName('BTN_CHANGE' + (nth + 1)).show();
         }
       break;
     }
