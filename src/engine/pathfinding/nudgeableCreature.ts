@@ -1,46 +1,35 @@
 import type { Creature } from "@engine/module/creature/Creature";
-import { ActionType } from "@core/enums/actions/ActionType";
+import { GameEngineType } from "@core/enums/engine/GameEngineType";
 import { GameState } from "@engine/runtime/GameState";
 
 /**
- * Approximate isCreatureNudgeable.
+ * Whether a walking creature may push another out of its way
+ * (nudgeFriendlyCreatures) or has to treat it as an obstacle.
  *
- * Returns true when `other` is a soft friendly that may be pushed
- * (nudgeFriendlyCreatures) rather than treated as a hard path blocker.
- *
- * gates:
- * - reputation > 9
- * - other is non-party / non-player-UI — mirrored as !isPartyMember
- * - Party / player-UI mover: never bumps world creatures out of the way
- * - NPC mover: other not player, empty action queue, round not paused
+ * - An NPC may push an idle friend that isn't in the party or fighting.
+ * - Followers push nobody.
+ * - The leader pushes nobody in K1; in TSL it pushes its own companions and
+ *   puppets, so they can't shut it in.
  *
  * @file nudgeableCreature.ts
  */
 
-/** Front-of-queue actions that make a creature non-bumpable for the PC. */
-const BUSY_ACTIONS: number[] = [
-  ActionType.ActionPhysicalAttacks, // 0x0C
-  ActionType.ActionCastSpell,       // 0x0F
-  ActionType.ActionItemCastSpell,   // 0x2E
-  ActionType.ActionCombat,          // 0x3F
-];
-
-function getPlayerCreature(): Creature | undefined {
-  const pc = GameState.PartyManager.getCurrentPlayer?.() as Creature | undefined;
-  if(pc) return pc;
-  return GameState.PartyManager?.party?.[0];
+function isInParty(creature: Creature): boolean {
+  if(creature.isPartyMember?.()) return true;
+  return (GameState.PartyManager?.party?.indexOf(creature) ?? -1) >= 0;
 }
 
-/** Party / player-UI creatures are never bump targets. */
-function isPartyUiCreature(creature: Creature): boolean {
-  if(creature.isPartyMember?.()) return true;
-  const party = GameState.PartyManager?.party;
-  return !!(party && party.indexOf(creature) >= 0);
+/** TSL's leader and one of its own. */
+export function isLeaderPushingParty(self: Creature | undefined, other: Creature | undefined): boolean {
+  if(!self || !other || self === other || other.isDead?.()) return false;
+  if(GameState.GameKey !== GameEngineType.TSL) return false;
+  if(GameState.PartyManager?.party?.[0] !== self) return false;
+  return isInParty(other) || other.isPuppet === true;
 }
 
 /**
- * @param self Pathfinding / moving creature
- * @param other Candidate blocker
+ * @param self the walking creature
+ * @param other the creature in its way
  */
 export function isCreatureNudgeable(
   self: Creature | undefined,
@@ -48,32 +37,10 @@ export function isCreatureNudgeable(
 ): boolean {
   if(!self || !other || self === other) return false;
   if(other.isDead?.()) return false;
+  if(isLeaderPushingParty(self, other)) return true;
+  if(isInParty(other) || isInParty(self)) return false;
+  if(!((self.getReputation?.(other) ?? 0) > 9)) return false;
 
-  // : GetReputation(self, other) > 9
-  const rep = typeof self.getReputation === 'function'
-    ? self.getReputation(other)
-    : 0;
-  if(!(rep > 9)) return false;
-
-  // : party / player-UI creatures are not bumpable
-  if(isPartyUiCreature(other)) return false;
-  // Party followers use FollowLeader direct-line recovery, not world-creature pushes.
-  if(isPartyUiCreature(self)) return false;
-
-  const player = getPlayerCreature();
-  const front = other.actionQueue?.[0] as { type?: number } | undefined;
-  const frontType = front?.type;
-
-  if(player && player === self){
-    // Player mover: busy combat/cast → not bumpable; otherwise require empty party-UI bit
-    if(frontType != null && BUSY_ACTIONS.indexOf(frontType) >= 0){
-      return false;
-    }
-    return false;
-  }
-
-  // NPC mover: bumpable if other isn't the player, idle queue, round not paused
-  if(player && player === other) return false;
   if(other.actionQueue && other.actionQueue.length > 0) return false;
   if(other.combatRound?.roundPaused) return false;
   return true;

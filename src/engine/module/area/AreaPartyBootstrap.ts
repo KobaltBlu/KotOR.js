@@ -230,6 +230,9 @@ export class AreaPartyBootstrap {
     }
     // PositionParty → ResetAllFollowData after placing the party.
     partyManager.resetFollowPath(partyManager.party[0]);
+    for(const pm of partyManager.party){
+      partyManager.QueueFollowLeader(pm);
+    }
     // Attach every party member to a room (companions skip this in LoadPartyMember;
     // controlled NPC as party[0] must have a room for UpdateRoom VIS).
     for(let i = 0; i < partyManager.party.length; i++){

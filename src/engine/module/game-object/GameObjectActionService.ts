@@ -34,6 +34,7 @@ export class GameObjectActionService {
       this.host.combatRound.resetCombatAnimations?.(0);
     }
     this.host.setComputedPath(undefined);
+    this.runtime.onActionsCleared?.(this.host);
     if(skipUnclearable){
       for(let i = this.host.actionQueue.length - 1; i >= 0; i--){
         const action = this.host.actionQueue[i];

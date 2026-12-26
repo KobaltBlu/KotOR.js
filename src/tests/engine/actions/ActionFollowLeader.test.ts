@@ -1,249 +1,91 @@
 /**
- * FollowLeader action-level locomotion regressions.
+ * The follow order itself; how a follower moves is in partyFollowStateMachine.test.ts.
  * @jest-environment node
  */
 import { beforeEach, describe, expect, it, jest } from "@jest/globals";
 import { Vector3 } from "@math";
 
-const mockParty: unknown[] = [];
-const mockGameState = {
-  Mode: 1,
-  SOLOMODE: false,
-  PartyManager: {
-    FollowState: 0,
-    party: mockParty,
-    getFormationOffsets: () => [
-      { x: 0, y: 0 },
-      { x: 1.5, y: -0.7 },
-      { x: -1.5, y: 0.8 },
-    ],
-    GetFollowPosition: () => new Vector3(2, 0, 0),
-    teleportFollowForward: (..._args: any[]): boolean => false,
-  },
-  SWRuleSet: {
-    ranges: {
-      14: { primaryRange: 5.0 },
-      15: { primaryRange: 8.0 },
-    },
-  },
-  GameObjectManager: { GetObjectById: (): undefined => undefined },
-  module: undefined as undefined,
-  ActionFactory: {
-    ActionJumpToPoint: class {
-      setParameter(){}
-    },
-  },
+const mockParty: any[] = [];
+const mockGameState: any = {
+  Mode: 1, SOLOMODE: false, GameObjectManager: { GetObjectById: (id: number) => ({ id }) },
+  PartyManager: { party: mockParty, WaitForPath: jest.fn() },
 };
-
+const mockStep = jest.fn();
 jest.mock("@engine/runtime/GameState", () => ({ GameState: mockGameState }));
-
-jest.mock("@engine/render/odyssey", () => ({
-  OdysseyModel3D: class {},
-  OdysseyObject3D: class {},
-  OdysseyLight3D: class {},
-}));
-
-jest.mock("@engine/pathfinding/walkLineClear", () => ({
-  hasWalkLineClear: () => ({
-    ok: true,
-    code: 1,
-    clearPoint: new Vector3(),
-    clearT: 1,
-  }),
-  WalkLineHitCode: { Ok: 1, Fail: 0, NonWalk: -1, DetailedBlock: -2, Creature: -3 },
-}));
-
-jest.mock("@engine/pathfinding/safeWalkPoint", () => ({
-  isSafeWalkPoint: () => true,
-}));
-
-jest.mock("@engine/pathfinding/partySeparation", () => ({
-  partySoftSeparate: () => {},
-}));
-
-jest.mock("@engine/combat/attackRange", () => ({
-  getPathPersonalSpace: () => 0.5,
-  getCreaturePersonalSpace: () => 0.5,
+jest.mock("@engine/pathfinding/partyFollowStateMachine", () => ({
+  stepPartyFollow: (...a: unknown[]) => mockStep(...a),
 }));
 
 import { ActionFollowLeader } from "@engine/actions/ActionFollowLeader";
+import { ActionCheckMoveToFollowRadius } from "@engine/actions/ActionCheckPath";
 import { ActionStatus } from "@core/enums/actions/ActionStatus";
-import { ModuleCreatureAnimState } from "@core/enums/module/ModuleCreatureAnimState";
+import { ActionParameterType } from "@core/enums/actions/ActionParameterType";
 import { GameObjectType } from "@core/enums/module/GameObjectType";
-import { PartyFollowState } from "@engine/pathfinding/partyFollow";
-import { partyFollowPath } from "@engine/pathfinding/PartyFollowPath";
+import { EngineMode } from "@engine/enums/engine/EngineMode";
 
-function angleDelta(a: number, b: number): number {
-  return Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b)));
+function creature(id: number): any {
+  return {
+    id,
+    objectType: GameObjectType.Creature,
+    position: new Vector3(),
+    area: { id: 5 },
+    speed: 3,
+    setComputedPath: jest.fn(),
+    clearLocomotionAnimation: jest.fn(),
+    isDead: () => false,
+  };
 }
 
-describe("ActionFollowLeader locomotion facing", () => {
-  beforeEach(() => {
-    mockParty.length = 0;
-    mockGameState.Mode = 1;
-    mockGameState.SOLOMODE = false;
-    mockGameState.PartyManager.GetFollowPosition = () => new Vector3(2, 0, 0);
-    mockGameState.PartyManager.teleportFollowForward = () => false;
-    partyFollowPath.reset();
-  });
+const leader = creature(1), first = creature(2), second = creature(3);
 
-  function makeCreature(id: number, x: number, y: number){
-    const creature = {
-      id,
-      objectType: GameObjectType.Creature,
-      position: new Vector3(x, y, 0),
-      rotation: { z: 0 },
-      area: {
-        id: 1,
-        creatures: [] as any[],
-        isPointWalkable: () => true,
-        getNearestWalkablePoint: (p: Vector3) => p.clone(),
-      },
-      partyFollowInfo: { inSafetyRange: 0 },
-      pathBlockFailCount: 0,
-      blockingTimer: 0,
-      collisionTimer: 0,
-      walkSpeedFactor: 0.8,
-      locomotionScale: 1,
-      force: 0,
-      speed: 0,
-      walk: false,
-      moveDirOverride: undefined as any,
-      helperColor: 0,
-      forceVector: new Vector3(),
-      actionQueue: { addFront: jest.fn() },
-      getComputedPath: jest.fn(() => undefined),
-      setComputedPath: jest.fn(),
-      setAnimationState: jest.fn(),
-      clearLocomotionAnimation: jest.fn(),
-      clearLocomotionState: jest.fn(),
-      setFacing: jest.fn(),
-      setPosition(v: Vector3 | number, yy = 0, zz = 0){
-        if(typeof v === "object"){
-          creature.position.copy(v);
-        }else{
-          creature.position.set(v, yy, zz);
-        }
-      },
-      getWalkSpeed: () => 1.7,
-      getRunSpeed: () => 5.4,
-      isDead: () => false,
-      isDebilitated: () => false,
-      isPartyMember: () => true,
-    };
-    return creature;
+beforeEach(() => {
+  mockParty.splice(0, mockParty.length, leader, first, second);
+  mockGameState.Mode = EngineMode.INGAME;
+  mockGameState.SOLOMODE = false;
+  mockStep.mockClear();
+  mockGameState.PartyManager.WaitForPath.mockClear();
+});
+
+describe("ActionFollowLeader", () => {
+  function run(owner: any){
+    const action = new ActionFollowLeader();
+    action.setOwner(owner);
+    return action.update(0.1);
   }
 
-  it("keeps active Offset facing on the path sample instead of looking at leader", () => {
-    const leader = makeCreature(1, 0, 10);
-    const follower = makeCreature(2, 0, 0);
-    mockParty.push(leader, follower);
-
-    const action = new ActionFollowLeader();
-    action.setOwner(follower as any);
-    const runtime = (action as any).followRuntime;
-    runtime.state = PartyFollowState.Offset;
-    runtime.lastSampleX = follower.position.x;
-    runtime.lastSampleY = follower.position.y;
-    runtime.lastSampleZ = follower.position.z;
-    runtime.pathPointX = follower.position.x;
-    runtime.pathPointY = follower.position.y;
-    runtime.pathPointZ = follower.position.z;
-
-    const status = action.update(1 / 60);
-
-    expect(status).toBe(ActionStatus.IN_PROGRESS);
-    expect(runtime.offsetStepped).toBe(true);
-    expect(follower.setAnimationState).toHaveBeenCalledWith(ModuleCreatureAnimState.RUNNING);
-    expect(follower.setAnimationState).not.toHaveBeenCalledWith(ModuleCreatureAnimState.PAUSE);
-    expect(follower.clearLocomotionAnimation).not.toHaveBeenCalled();
-
-    const facingCalls = follower.setFacing.mock.calls;
-    const lastFacing = facingCalls[facingCalls.length - 1]?.[0] as number;
-    const towardPathSample = (Math.PI * 3) / 2;
-    const towardLeader = 0;
-    expect(angleDelta(lastFacing, towardPathSample)).toBeLessThan(0.00001);
-    expect(angleDelta(lastFacing, towardLeader)).toBeGreaterThan(0.1);
+  it("follows with the data of the owner's party slot, and never ends by itself", () => {
+    expect(run(second)).toBe(ActionStatus.IN_PROGRESS);
+    expect(mockStep).toHaveBeenCalledWith(second, leader, 2, 0.1);
   });
 
-  it("uses FollowLeader ring recovery without enqueueing a hard jump", () => {
-    const leader = makeCreature(1, 0, 0);
-    const follower = makeCreature(2, 20, 0);
-    mockParty.push(leader, follower);
-    const ringDest = new Vector3(4, -1, 0);
-    const teleportFollowForward = jest.fn((_owner: unknown, dest: Vector3) => {
-      dest.copy(ringDest);
-      return true;
-    });
-    const getFollowPosition = jest.fn(() => new Vector3(99, 99, 0));
-    mockGameState.PartyManager.teleportFollowForward = teleportFollowForward;
-    mockGameState.PartyManager.GetFollowPosition = getFollowPosition;
+  it("ends for the leader itself and in solo mode, standing still", () => {
+    expect(run(leader)).toBe(ActionStatus.COMPLETE);
+    mockGameState.SOLOMODE = true;
+    first.speed = 3;
+    expect(run(first)).toBe(ActionStatus.COMPLETE);
+    expect(first.speed).toBe(0);
+    expect(mockStep).not.toHaveBeenCalled();
+  });
+});
 
-    const action = new ActionFollowLeader();
-    action.setOwner(follower as any);
-    const runtime = (action as any).followRuntime;
-    runtime.state = PartyFollowState.Teleport;
+describe("ActionCheckMoveToFollowRadius", () => {
+  function run(x: number, areaId = 5){
+    const action = new ActionCheckMoveToFollowRadius();
+    action.setOwner(first);
+    [x, 0, 0].forEach((v, i) => action.setParameter(i, ActionParameterType.FLOAT, v));
+    action.setParameter(3, ActionParameterType.DWORD, areaId);
+    action.setParameter(6, ActionParameterType.FLOAT, 0.5);
+    return action.update(0.1);
+  }
 
-    const status = action.update(1 / 60);
-
-    expect(status).toBe(ActionStatus.IN_PROGRESS);
-    expect(teleportFollowForward).toHaveBeenCalledWith(follower, expect.any(Vector3));
-    expect(getFollowPosition).toHaveBeenCalledTimes(1);
-    expect(follower.position).toEqual(ringDest);
-    expect(follower.actionQueue.addFront).not.toHaveBeenCalled();
-    expect(runtime.state).toBe(PartyFollowState.MovingToPath);
+  it("lets a follower that got there go on", () => {
+    expect(run(0.5)).toBe(ActionStatus.COMPLETE);
+    expect(mockGameState.PartyManager.WaitForPath).not.toHaveBeenCalled();
   });
 
-  it("does not clear Offset locomotion on brief zero-step frames (slide thrash)", () => {
-    const leader = makeCreature(1, 0, 0);
-    const follower = makeCreature(2, 1.5, -0.7);
-    mockParty.push(leader, follower);
-    mockGameState.PartyManager.GetFollowPosition = () => follower.position.clone();
-
-    // Keep Advance/lateral on the follower's feet so Offset produces no step.
-    const advanceSpy = jest
-      .spyOn(partyFollowPath, "advancePointOnPath")
-      .mockImplementation((_budget, _slot, _sample, out) => {
-        out.copy(follower.position);
-        return 0;
-      });
-    const lateralSpy = jest
-      .spyOn(partyFollowPath, "applyFormationLateral")
-      .mockImplementation((_slot, _x, _y, _z, _bearing, out) => {
-        out.copy(follower.position);
-      });
-
-    const action = new ActionFollowLeader();
-    action.setOwner(follower as any);
-    const runtime = (action as any).followRuntime;
-    runtime.state = PartyFollowState.Offset;
-    runtime.lastSampleX = follower.position.x;
-    runtime.lastSampleY = follower.position.y;
-    runtime.lastSampleZ = follower.position.z;
-    runtime.pathPointX = follower.position.x;
-    runtime.pathPointY = follower.position.y;
-    runtime.pathPointZ = follower.position.z;
-    runtime.goalX = follower.position.x;
-    runtime.goalY = follower.position.y;
-    runtime.goalZ = follower.position.z;
-    runtime.offsetStepped = false;
-    runtime.offsetIdleTime = 0;
-
-    try {
-      // Brief zero-step frames must not demote run/walk (AnimRun transtime thrash).
-      action.update(1 / 60);
-      expect(runtime.state).toBe(PartyFollowState.Offset);
-      expect(runtime.offsetStepped).toBe(false);
-      expect(runtime.offsetIdleTime).toBeGreaterThan(0);
-      expect(runtime.offsetIdleTime).toBeLessThan(0.25);
-      expect(follower.clearLocomotionAnimation).not.toHaveBeenCalled();
-
-      // After the idle hold, soft-park may clear sticky loco.
-      action.update(0.3);
-      expect(follower.clearLocomotionAnimation).toHaveBeenCalled();
-    } finally {
-      advanceSpy.mockRestore();
-      lateralSpy.mockRestore();
-    }
+  it("has one that didn't, or is in another area, wait for the trail again", () => {
+    expect(run(0.6)).toBe(ActionStatus.COMPLETE);
+    expect(run(0, 6)).toBe(ActionStatus.COMPLETE);
+    expect(mockGameState.PartyManager.WaitForPath).toHaveBeenCalledTimes(2);
   });
 });

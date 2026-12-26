@@ -56,6 +56,8 @@ export interface PresentationContext {
   areShadowsEnabled(): boolean;
   getCurrentCameraPosition(): any | undefined;
   cancelTimingBarFor(object: any): void;
+  /** All of an object's orders were cleared. */
+  onActionsCleared(object: any): void;
   getAreaTransitionController(): {
     setTransitionObject(object: any): void;
     unsetTransitionObject(object: any): void;

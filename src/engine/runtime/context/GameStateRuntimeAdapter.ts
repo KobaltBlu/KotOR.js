@@ -160,6 +160,10 @@ export class GameStateRuntimeAdapter implements GameObjectRuntimeContext {
     return GameState.currentCamera ? GameState.currentCameraPosition : undefined;
   }
 
+  onActionsCleared(object: any): void {
+    GameState.PartyManager?.OnActionsCleared?.(object);
+  }
+
   cancelTimingBarFor(object: any): void {
     GameState.GUITimingBarManager?.cancelFor?.(object);
   }

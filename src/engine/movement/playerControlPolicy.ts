@@ -146,14 +146,13 @@ export function resolvePlayerControlStep(
   });
   if(!creatures.clear){
     const blocker = resolveBlocker(area, creatures.hit?.creatureId);
-    if(blocker){
-      nudgeFriendlyCreatures(creature, blocker, _ideal, origin);
-    }
+    // Those the leader may push step aside while it walks on.
+    const pushed = !!blocker && nudgeFriendlyCreatures(creature, blocker, _ideal, origin);
     const retry = testCreatureMovement(area, origin, _ideal, {
       owner: creature,
       ...PLAYER_CREATURE_OPTS,
     });
-    if(!retry.clear){
+    if(!pushed && !retry.clear){
       const resolved = tryCreatureResponse(
         area,
         creature,

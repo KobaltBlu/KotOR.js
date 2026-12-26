@@ -20,6 +20,8 @@ import { isInUseRange, getUseRange } from "@engine/actions/useRange";
 import { isCreature } from "@engine/module/guards/isCreature";
 import { isGameObject } from "@engine/module/guards/isGameObject";
 
+const _followSpot = new Vector3();
+
 /** Seconds a move check waits before its next try. */
 const CHECK_WAIT_S = 0.3;
 /** The same wait for the creature the player controls. */
@@ -663,9 +665,21 @@ export class ActionCheckMoveToFollowRadius extends ActionCheckPath {
     // 6 - float: follow distance radius
   }
 
+  /** A follower that did not get back to the trail starts over; the order itself always ends. */
   update(delta: number = 0): ActionStatus {
-    const target = this.getParameter<GameObject>(0);
-    const range = this.getParameter<number>(1) || 2.0;
-    return this.queueMoveToObject(target, range);
+    const owner = this.owner;
+    if(!isCreature(owner) || owner.isDead()) return ActionStatus.FAILED;
+    const area = this.getParameter<GameObject | number>(3);
+    const areaId = typeof area === 'number' ? area : area?.id;
+    _followSpot.set(
+      this.getParameter<number>(0) || 0,
+      this.getParameter<number>(1) || 0,
+      this.getParameter<number>(2) || 0
+    );
+    const radius = (this.getParameter<number>(6) || 0) + 0.01;
+    if(owner.area?.id !== areaId || owner.position.distanceTo(_followSpot) > radius){
+      GameState.PartyManager.WaitForPath(owner);
+    }
+    return ActionStatus.COMPLETE;
   }
 }
