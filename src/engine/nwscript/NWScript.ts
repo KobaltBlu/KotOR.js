@@ -190,6 +190,26 @@ export class NWScript extends NCSProgram {
     return script.newInstance();
   }
 
+  /**
+   * Reads a loaded script again, for everything in the module that has it.
+   * What is still running or waiting for its delay finishes with the old one.
+   */
+  static Refresh(scriptName = '') {
+    const script = NWScript.scripts.get(scriptName);
+    const buffer = script && ResourceLoader.loadCachedResource(ResourceTypes['ncs'], scriptName);
+    if (!buffer) {
+      return;
+    }
+    script.instructions = new NWScript(buffer, { actionsMap: script.actionsMap }).instructions;
+    for (const instance of script.instances) {
+      if (instance.running || instance.isStoreState || instance.disposeAfterRun) {
+        continue;
+      }
+      instance.instructions = script.instructions;
+      instance.globalCache = null;
+    }
+  }
+
   static Reload() {
     NWScript.scripts.forEach((script, key) => {
       if (script.isGlobal) {
