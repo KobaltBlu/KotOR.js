@@ -255,6 +255,40 @@ export class CutsceneManager {
     }
   }
 
+  /**
+   * Before the PC takes over a conversation: everyone stops, members 30 m or
+   * more behind catch up, and a downed PC gets up. False when the PC is
+   * fighting.
+   */
+  static gatherPartyForDialogSwitch(): boolean {
+    const party = GameState.PartyManager.party;
+    const player = GameState.PartyManager.Player;
+    if(player?.isHostileCombatEngaged?.()) return false;
+    const leader = party[0];
+    leader?.clearAllActions?.(true);
+    for(let i = 1; i < party.length; i++){
+      const member = party[i];
+      member?.clearAllActions?.(true);
+      if(!member?.position || member.position.distanceTo(leader.position) < 30) continue;
+      GameState.PartyManager.PlaceJoinedMemberNearLeader(member);
+    }
+    if(player?.isDead?.()){
+      player.addEffect(new GameState.GameEffectFactory.EffectResurrection());
+    }
+    return true;
+  }
+
+  /** Bring the picture back when it was held dark for a conversation. */
+  static releaseWorldFadeHold() {
+    if(!GameState.holdWorldFadeInForDialog) return;
+    GameState.holdWorldFadeInForDialog = false;
+    GameState.FadeOverlayManager.FadeIn(
+      GameState.FadeOverlayManager.HOLD_WORLD_FADE_IN_LENGTH,
+      0, 0, 0,
+      GameState.FadeOverlayManager.HOLD_WORLD_FADE_IN_WAIT
+    );
+  }
+
   /** NWScript CancelPostDialogCharacterSwitch (757). */
   static cancelPostDialogCharacterSwitch() {
     this.postDialogLeader = undefined;
@@ -662,6 +696,12 @@ export class CutsceneManager {
         barkScreenX: typeof barkScreenX === 'number' ? barkScreenX : -1,
         barkScreenY: typeof barkScreenY === 'number' ? barkScreenY : -1,
       };
+      // The player character cannot drop out of a fight to take over.
+      if(!this.gatherPartyForDialogSwitch()){
+        this.pendingPartyDialogSwitch = undefined;
+        this.releaseWorldFadeHold();
+        return;
+      }
       GameState.holdWorldFadeInForDialog = true;
       GameState.FadeOverlayManager.FadeOut(
         GameState.FadeOverlayManager.PARTY_DIALOG_SWITCH_FADE_OUT_LENGTH,

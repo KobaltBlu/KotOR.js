@@ -2741,11 +2741,24 @@ export class Creature extends GameObject {
    */
   override onEndDialog(){
     const nwscript = this.scripts[ScriptHook.CreatureOnEndDialog];
-    if(!nwscript){ return; }
-    // Wrappers hardcode KOTOR_DEFAULT_EVENT_ON_GLOBAL_DIALOGUE_END (1011).
-    // Party templates leave this slot empty.
-    const script_num = (GameState.PartyManager.party.indexOf(this) > -1) ? 2011 : 1011;
-    nwscript.run(this, script_num);
+    if(nwscript){
+      // Wrappers hardcode KOTOR_DEFAULT_EVENT_ON_GLOBAL_DIALOGUE_END (1011).
+      // Party templates leave this slot empty.
+      const script_num = (GameState.PartyManager.party.indexOf(this) > -1) ? 2011 : 1011;
+      nwscript.run(this, script_num);
+    }
+    const before = this.beforeDialog;
+    this.beforeDialog = undefined;
+    if(before?.position.equals(this.position)){
+      this.setFacing(before.facing, true);
+    }
+  }
+
+  private beforeDialog: { position: Vector3, facing: number } | undefined;
+
+  /** TSL party members turn back once a conversation ends, unless they moved. */
+  rememberDialogFacing(){
+    this.beforeDialog = { position: this.position.clone(), facing: this.getFacing() };
   }
 
   override onAttacked(attackType: CombatActionType){

@@ -1266,9 +1266,9 @@ export class PartyManager {
   static #joinOpen = new Vector3();
 
   /**
-   * A companion picked on the party selection screen appears beside the
-   * leader (on the follow trail, or in formation), facing the leader's way,
-   * with no leftover actions or path.
+   * A companion picked on the party selection screen, or left far behind when
+   * a conversation starts, appears beside the leader (on the follow trail, or
+   * in formation), facing the leader's way, with no leftover actions or path.
    */
   static PlaceJoinedMemberNearLeader(creature: Creature){
     const leader = PartyManager.party[0];

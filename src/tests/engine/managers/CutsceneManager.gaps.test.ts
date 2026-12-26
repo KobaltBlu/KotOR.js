@@ -164,6 +164,7 @@ jest.mock('@engine/gui', () => ({
   },
 }));
 
+import { Vector3 } from '@math';
 import { CutsceneManager } from '@engine/managers/CutsceneManager';
 import { ConversationState } from '@core/enums/dialog/ConversationState';
 import { InGameComputer } from '@engine/games/kotor/menu/InGameComputer';
@@ -276,6 +277,42 @@ describe('CutsceneManager party-dialog leader switch fade', () => {
     expect(CutsceneManager.pendingPartyDialogSwitch).toBeDefined();
     expect(GameState.holdWorldFadeInForDialog).toBe(true);
     expect(GameState.FadeOverlayManager.FadeOut).toHaveBeenCalledWith(0.75, 0, 0, 0, 0);
+  });
+
+  describe('the party before the PC takes over', () => {
+    const at = (x: number, over: any = {}) => ({
+      ...cnpcLeader, position: new Vector3(x, 0, 0), clearAllActions: jest.fn(), ...over,
+    }) as any;
+    const start = (leader: any) => CutsceneManager.startConversation({ resref: 'test' } as any, npc as any, leader);
+
+    test('members 30 m or more behind catch up, nearer ones stay', () => {
+      const leader = at(0), near = at(29), far = at(30, { ...pc });
+      GameState.PartyManager.party = [leader, near, far];
+      const place = (GameState.PartyManager as any).PlaceJoinedMemberNearLeader = jest.fn();
+      start(leader);
+      expect(place.mock.calls).toEqual([[far]]);
+      for(const member of [leader, near, far]) expect(member.clearAllActions).toHaveBeenCalledWith(true);
+    });
+
+    test('a downed PC gets up', () => {
+      class Up {}
+      (GameState as any).GameEffectFactory = { EffectResurrection: Up };
+      const downed = at(1, { ...pc, isDead: () => true, addEffect: jest.fn() });
+      GameState.PartyManager.party = [at(0), downed];
+      GameState.PartyManager.Player = downed;
+      start(GameState.PartyManager.party[0]);
+      expect(downed.addEffect).toHaveBeenCalledWith(expect.any(Up));
+    });
+
+    test('a PC in a fight does not take over', () => {
+      const fighting = at(1, { ...pc, isHostileCombatEngaged: () => true });
+      GameState.PartyManager.party = [at(0), fighting];
+      GameState.PartyManager.Player = fighting;
+      start(GameState.PartyManager.party[0]);
+      expect(CutsceneManager.pendingPartyDialogSwitch).toBeUndefined();
+      expect(CutsceneManager.active).toBe(false);
+      expect(GameState.FadeOverlayManager.FadeOut).not.toHaveBeenCalled();
+    });
   });
 
   test('tickPendingPartyDialogSwitch waits while fading then swaps and resumes', () => {
