@@ -6347,9 +6347,9 @@ NWScriptDefK2.Actions = {
     type: NWScriptDataType.VOID,
     args: [ NWScriptDataType.STRING, NWScriptDataType.INTEGER ],
     action: function(this: NWScriptInstance, args: [string, number]){
-      
-      if(typeof GameState.GlobalVariableManager.Globals.Number.has(args[0].toLowerCase()) !== 'undefined')
-      GameState.GlobalVariableManager.Globals.Number.get(args[0].toLowerCase()).value += parseInt(args[1] as any);
+      // Stops at the top of the range instead of wrapping round.
+      const sum = GameState.GlobalVariableManager.GetGlobalNumber(args[0]) + args[1];
+      GameState.GlobalVariableManager.SetGlobalNumber(args[0], Math.min(127, sum));
     }	
   },
   800: {
@@ -6358,8 +6358,8 @@ NWScriptDefK2.Actions = {
     type: NWScriptDataType.VOID,
     args: [ NWScriptDataType.STRING, NWScriptDataType.INTEGER ],
     action: function(this: NWScriptInstance, args: [string, number]){
-      if(typeof GameState.GlobalVariableManager.Globals.Number.has(args[0].toLowerCase()) !== 'undefined')
-      GameState.GlobalVariableManager.Globals.Number.get(args[0].toLowerCase()).value -= parseInt(args[1] as any);
+      const rest = GameState.GlobalVariableManager.GetGlobalNumber(args[0]) - args[1];
+      GameState.GlobalVariableManager.SetGlobalNumber(args[0], Math.max(-128, rest));
     }	
   },
   801: {

@@ -307,6 +307,7 @@ export class CreatureCombatService {
           this.host.combatRound.endCombatRound({ skipQueueAttackActions: true });
         }
       }
+      this.host.combatData.forgetLastRound?.();
       // Client combat camera follows SetCombatMode, not SetCombatState.
       return;
     }

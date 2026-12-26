@@ -1,9 +1,8 @@
 import type { Creature } from "@engine/module/creature/Creature";
 import type { GameObject } from "@engine/module/game-object/GameObject";
-import type { TalentFeat, TalentSpell } from "@engine/talents";
+import type { TalentSpell } from "@engine/talents";
 import { ICombatAction } from "@engine/interface/combat/ICombatAction";
 import { AttackResult } from "@core/enums/combat/AttackResult";
-import { ActionType } from "@core/enums/actions/ActionType";
 import { WeaponType } from "@core/enums/combat/WeaponType";
 
 import { isCreature } from "@engine/module/guards/isCreature";
@@ -17,6 +16,20 @@ import { isCreature } from "@engine/module/guards/isCreature";
  * @author KobaltBlu <https://github.com/KobaltBlu>
  * @license {@link https://www.gnu.org/licenses/gpl-3.0.txt|GPLv3}
  */
+
+/** What scripts are told about a creature's last finished round. */
+export interface LastRound {
+  target?: GameObject;
+  /** 3: attacked, 4: used a Force power or an item, -1: no round yet. */
+  action: number;
+  /** Feat of the last melee attack made with one; ranged feats are not kept. */
+  feat: number;
+  /** Last Force power; an item use counts as 0. */
+  forcePower: number;
+}
+
+const NO_ROUND: LastRound = { target: undefined, action: -1, feat: 0, forcePower: -1 };
+
 export class CombatData {
   object: GameObject;
   
@@ -25,9 +38,8 @@ export class CombatData {
   lastSpellTarget: GameObject;
   lastAttemptedSpellTarget: GameObject;
   lastSpellAttacker: GameObject;
-  lastAttackAction: ActionType;
+  lastRound: LastRound = { ...NO_ROUND };
 
-  lastCombatFeatUsed: TalentFeat;
   lastForcePowerUsed: TalentSpell;
   lastAttackResult: AttackResult;
   combatQueue: ICombatAction[] = [];
@@ -67,7 +79,6 @@ export class CombatData {
 
   initialize(){
     this.lastAttackObject = undefined;
-    this.lastAttackAction = ActionType.ActionInvalid;
     this.lastForcePowerUsed = undefined;
     this.lastForcePowerSuccess = false;
   }
@@ -83,6 +94,11 @@ export class CombatData {
     this.lastAttackTarget = undefined;
     this.lastSpellTarget = undefined;
     this.lastAttemptedSpellTarget = undefined;
+  }
+
+  /** Leaving combat forgets the last round. */
+  forgetLastRound(){
+    this.lastRound = { ...NO_ROUND };
   }
 
   clearTarget(target: GameObject){

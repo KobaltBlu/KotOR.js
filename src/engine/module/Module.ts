@@ -40,6 +40,7 @@ import { ModuleSaveTable } from "@engine/save/ModuleSaveTable";
 import { AIScheduler } from "@engine/runtime/AIScheduler";
 import { getDefaultRuntimeContext } from "@engine/runtime/context";
 import type { EffectAreaOfEffect } from "@engine/effects/EffectAreaOfEffect";
+import type { EffectLink } from "@engine/effects/EffectLink";
 import { ModuleIFOSerializer } from "@engine/module/serialization/ModuleIFOSerializer";
 import { EventQueueSerializer } from "@engine/module/serialization/EventQueueSerializer";
 import { SwVarTableSerializer } from "@engine/module/serialization/SwVarTableSerializer";
@@ -525,17 +526,35 @@ export class Module {
   addEffect(effect?: GameEffect, lLocation?: EngineLocation){
     if(!(effect instanceof GameEffect)){ return; }
 
+    // Linked effects are placed one by one, each lasting as long as the link.
+    if(effect.type === GameEffectType.EffectLink && lLocation){
+      const linked = effect as EffectLink;
+      for(const child of [linked.effect1, linked.effect2]){
+        if(!child) continue;
+        child.setCreator(linked.getCreator());
+        child.setSpellId(linked.getSpellId());
+        child.setDurationType(linked.getDurationType());
+        child.setDuration(linked.getDuration());
+        child.setExpireDay(linked.expireDay);
+        child.setExpireTime(linked.expireTime);
+        this.addEffect(child, lLocation);
+      }
+      return;
+    }
+
     // location AOE: spawn AreaEffect at lLocation
     if(effect.type === GameEffectType.EffectAreaOfEffect && lLocation){
       const aoeEffect = effect as EffectAreaOfEffect;
       aoeEffect.applyLocation = lLocation;
-      effect.setCreator(this.area as any);
       effect.setAttachedObject(this as any);
       effect.loadModel();
       effect.onApply(this as any);
       this.effects.push(effect);
       return;
     }
+
+    // A bare location has nobody to hurt, heal or hinder.
+    if(effect.type !== GameEffectType.EffectVisualEffect && effect.type !== GameEffectType.EffectSummonCreature){ return; }
 
     effect.loadModel();
     const object: any = {
@@ -564,7 +583,6 @@ export class Module {
 
     object.model.position.copy(lLocation.position);
 
-    effect.setCreator(object);
     // Attach to the location node, not the module — impact models hang off
     // object.model so the VFX renders at lLocation.
     effect.setAttachedObject(object);

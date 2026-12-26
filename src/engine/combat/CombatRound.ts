@@ -23,6 +23,7 @@ import { GameEffectDurationType } from "@core/enums/effects/GameEffectDurationTy
 import { TextSprite3D } from "@engine/render/TextSprite3D";
 import { CombatAttackData } from "@engine/combat/CombatAttackData";
 import type { CombatRoundAction } from "@engine/combat/CombatRoundAction";
+import type { LastRound } from "@engine/combat/CombatData";
 import { CombatRoundAction as CombatRoundActionClass } from "@engine/combat/CombatRoundAction";
 import { queueAttackActions } from "@engine/combat/attackActionQueue";
 import { duelLog, duelWho } from "@engine/combat/duelDebug";
@@ -607,6 +608,11 @@ export class CombatRound {
   attackID: number = 0;
   attackGroup: number = 0;
   spellCastRound: boolean = false;
+  /**
+   * The Force power cast in this round, 0 for an item use, undefined when
+   * neither. Kept apart from the order, which is dropped once the cast is done.
+   */
+  castPowerId?: number;
   deflectArrow: boolean = true;
   weaponSucks: boolean = false;
   dodgeTarget: GameObject;
@@ -848,6 +854,7 @@ export class CombatRound {
     // ResetCombatAnimations READY snap so cutscene poses are preserved.
     this.resultsCalculated = !!this.action?.resultsCalculated;
     this.spellCastRound = false;
+    this.castPowerId = undefined;
     this.roundLength = CombatRound.ROUND_LENGTH;
     this.offHandTaken = false;
     this.extraTaken = false;
@@ -1009,27 +1016,31 @@ export class CombatRound {
     const scriptedRound = !!this.resultsCalculated;
     this.roundStarted = false;
     const combatData = this.owner.combatData;
-    combatData.lastCombatFeatUsed = undefined;
     combatData.lastForcePowerUsed = undefined;
+    const previousRound = combatData.lastRound;
+    // A round is an attack unless a power or item was used in it.
+    const lastRound: LastRound = { ...previousRound, action: 3 };
+    if(this.castPowerId !== undefined){
+      lastRound.action = 4;
+      lastRound.forcePower = this.castPowerId;
+    }
+    this.castPowerId = undefined;
 
     if(this.action){
       if(
         this.action.actionType == CombatActionType.ATTACK ||
         this.action.actionType == CombatActionType.ATTACK_USE_FEAT
       ){
-        combatData.lastAttackAction = ActionType.ActionPhysicalAttacks;
         combatData.lastAttackResult = this.action.attackResult;
-        if(this.action.feat){
-          combatData.lastCombatFeatUsed = this.action.feat;
+        if(this.action.feat && !(this.owner as Creature).equipment?.RIGHTHAND?.isRangedWeapon?.()){
+          lastRound.feat = this.action.feat.id;
         }
       }else if(this.action.actionType == CombatActionType.CAST_SPELL){
-        combatData.lastAttackAction = ActionType.ActionCastSpell;
         combatData.lastAttemptedSpellTarget = this.action.target;
         if(this.action.spell){
           combatData.lastForcePowerUsed = this.action.spell;
         }
       }else if(this.action.actionType == CombatActionType.ITEM_CAST_SPELL){
-        combatData.lastAttackAction = ActionType.ActionItemCastSpell;
         combatData.lastAttemptedSpellTarget = this.action.target;
         if(this.action.spell){
           combatData.lastForcePowerUsed = this.action.spell;
@@ -1072,6 +1083,15 @@ export class CombatRound {
     const moving = headAction?.type === ActionType.ActionMoveToPoint;
     const runEndRoundScript = normalEnd && !scriptedRound && !controlled && !ownerDead && !moving;
     this.owner.onCombatRoundEnd(runEndRoundScript);
+
+    // Only now does the round count as the last one: the script that just ran
+    // was still told about the round before it. If it left combat there is
+    // nothing to remember.
+    if(combatData.lastRound === previousRound){
+      const lastTarget = combatData.lastAttackTarget;
+      lastRound.target = lastTarget?.isDead?.() ? undefined : lastTarget;
+      combatData.lastRound = lastRound;
+    }
 
     // Body Fuel at end combat round: temporary FP = max FP
     if(isCreature(this.owner) && this.owner.bodyFuel){
@@ -1384,8 +1404,9 @@ export class CombatRound {
    * SetSpellCastRound
    * marks this round as a spell cast and stores the spell id on the creature.
    */
-  setSpellCastRound(_spellId: number = -1, _metaFlag: number = 0){
+  setSpellCastRound(spellId: number = -1, _metaFlag: number = 0){
     this.spellCastRound = true;
+    this.castPowerId = spellId;
   }
 
   /**

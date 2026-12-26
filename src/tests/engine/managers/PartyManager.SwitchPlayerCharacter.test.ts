@@ -12,7 +12,7 @@ jest.mock('@engine/runtime/GameState', () => ({
 jest.mock('@engine/module/creature/Creature', () => ({
   Creature: class {
     area: any; position = { copy: () => {} }; quaternion = { copy: () => {} };
-    load(){} clearAllActions(){} loadScripts(){}
+    load(){} clearAllActions(){} loadScripts(){} getPortraitResRef(){ return ''; }
     loadModel(){ return new Promise(() => {}); }
   },
   createDefaultPartyFollowInfo: () => ({}),
@@ -20,7 +20,7 @@ jest.mock('@engine/module/creature/Creature', () => ({
 jest.mock('@engine/module/PlayerCharacter', () => ({
   PlayerCharacter: class {
     area: any; position = { copy: () => {} }; quaternion = { copy: () => {} };
-    load(){} clearAllActions(){} loadScripts(){}
+    load(){} clearAllActions(){} loadScripts(){} getPortraitResRef(){ return ''; }
     loadModel(){ return new Promise(() => {}); }
   },
 }));
@@ -41,7 +41,7 @@ describe('PartyManager.SwitchPlayerCharacter', () => {
   test("the new character joins the old character's area", () => {
     const area = { assignArea: jest.fn((o: any) => { o.area = area; }) };
     const clone = () => ({ clone: () => ({}) });
-    PartyManager.NPCS[8] = { template: {} } as any;
+    PartyManager.NPCS[8] = { available: true, template: {} } as any;
     PartyManager.Player = { area, position: clone(), quaternion: clone(), isPlayer: false, destroy: () => {} } as any;
 
     const t3 = PartyManager.SwitchPlayerCharacter(8) as any;
@@ -57,7 +57,7 @@ describe('PartyManager.SwitchPlayerCharacter', () => {
     const clone = () => ({ clone: () => ({}) });
     const destroy = jest.fn();
     const old = { area, position: clone(), quaternion: clone(), isPlayer: false, destroy } as any;
-    PartyManager.NPCS[6] = { template: {} } as any;
+    PartyManager.NPCS[6] = { available: true, template: {} } as any;
     PartyManager.Player = old;
     PartyManager.party = [old];
 
@@ -75,7 +75,7 @@ describe('PartyManager.SwitchPlayerCharacter', () => {
     const clone = () => ({ clone: () => ({}) });
     const area = { assignArea: jest.fn() };
     const old = { area, position: clone(), quaternion: clone(), isPlayer: false, destroy: () => {} } as any;
-    PartyManager.NPCS[6] = { template: {} } as any;
+    PartyManager.NPCS[6] = { available: true, template: {} } as any;
     PartyManager.Player = old;
     const later = { userData: {} as any, hasCollision: false };
     const spawn = jest.fn();
@@ -107,7 +107,7 @@ describe('PartyManager.SwitchPlayerCharacter', () => {
     const stripped = new GFFObject();
     PartyManager.SwitchedPlayerNPC = -1;
     PartyManager.ActualPlayerTemplate = new GFFObject();
-    PartyManager.NPCS[1] = { template: new GFFObject() } as any;
+    PartyManager.NPCS[1] = { available: true, template: new GFFObject() } as any;
     const pc = character(stripped);
     PartyManager.Player = pc;
 
@@ -122,7 +122,7 @@ describe('PartyManager.SwitchPlayerCharacter', () => {
     const export_ = jest.spyOn(PartyManager, 'ExportPartyMemberTemplate').mockResolvedValue(undefined as any);
     PartyManager.SwitchedPlayerNPC = 1;
     PartyManager.ActualPlayerTemplate = new GFFObject();
-    PartyManager.NPCS[1] = { template: new GFFObject() } as any;
+    PartyManager.NPCS[1] = { available: true, template: new GFFObject() } as any;
     PartyManager.Player = character(missionNow);
 
     PartyManager.SwitchPlayerCharacter(-1);
@@ -141,5 +141,48 @@ describe('PartyManager.SwitchPlayerCharacter', () => {
     expect(PartyManager.SwitchPlayerCharacter(-1)).toBe(pc);
     expect(pc.save).not.toHaveBeenCalled();
     expect(pc.destroy).not.toHaveBeenCalled();
+  });
+
+  test('a companion who is not available can not be played', () => {
+    const pc = character(new GFFObject());
+    PartyManager.Player = pc;
+    PartyManager.party = [pc];
+    PartyManager.NPCS[2] = { available: false, template: new GFFObject() } as any;
+
+    expect(PartyManager.SwitchPlayerCharacter(2)).toBeUndefined();
+    expect(PartyManager.Player).toBe(pc);
+    expect(PartyManager.SwitchedPlayerNPC).toBe(-1);
+    expect(pc.destroy).not.toHaveBeenCalled();
+  });
+
+  test('a companion standing in the area takes over as they are, and the rest leave', () => {
+    const pc = character(new GFFObject());
+    const other = { npcId: 4 } as any;
+    const area = { creatures: [] as any[] };
+    const companion = {
+      npcId: 2, area, currentHP: 7, position: { x: 12 },
+      container: { removeFromParent: jest.fn() }, getPortraitResRef: () => '',
+    } as any;
+    area.creatures.push(companion);
+    PartyManager.Player = pc;
+    PartyManager.party = [pc, other];
+    PartyManager.NPCS[2] = { available: true, template: new GFFObject() } as any;
+    const live = jest.spyOn(PartyManager, 'GetLiveNPCObject').mockReturnValue(companion);
+    const leave = jest.spyOn(PartyManager, 'RemovePartyMemberCreature').mockImplementation((pm: any) => {
+      PartyManager.party = PartyManager.party.filter((o) => o !== pm);
+      return true;
+    });
+    const reset = jest.spyOn(PartyManager, 'resetFollowPath').mockImplementation(() => {});
+    try {
+      expect(PartyManager.SwitchPlayerCharacter(2)).toBe(companion);
+      expect(PartyManager.Player).toBe(companion);
+      expect(PartyManager.party).toEqual([companion]);
+      expect(leave).toHaveBeenCalledWith(other);
+      expect([companion.currentHP, companion.position.x]).toEqual([7, 12]);
+      expect(area.creatures).toEqual([]);
+      expect(pc.destroy).toHaveBeenCalled();
+    } finally {
+      live.mockRestore(); leave.mockRestore(); reset.mockRestore();
+    }
   });
 });

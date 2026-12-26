@@ -126,6 +126,14 @@ function getGunBank(obj: GameObject, index: number): MiniGameGunBank | undefined
   return undefined;
 }
 
+/** The area given, or the one the caller is in; the module itself is in none. */
+function areaToWalk(instance: NWScriptInstance, area: GameObject): Area | undefined {
+  if(isArea(area)){ return area as Area; }
+  if(instance.moduleSelf){ return undefined; }
+  const caller = instance.caller;
+  return isArea(caller) ? caller as Area : caller?.area;
+}
+
 /**
  * GetAQActionIDByID (K1 + TSL extras).
  * Check* path actions are not acceptable (return 65535) â€” GetCurrentAction walks past them.
@@ -1558,7 +1566,7 @@ NWScriptDefK1.Actions = {
     args: [NWScriptDataType.OBJECT, NWScriptDataType.INTEGER],
     defaults: [1, 1],
     action: function(this: NWScriptInstance, args: [Area, number]){
-      return GameState.GameObjectManager.GetFirstObjectInArea( args[0], args[1] );
+      return GameState.GameObjectManager.GetFirstObjectInArea( areaToWalk(this, args[0]), args[1] );
     }
   },
   94:{
@@ -1568,7 +1576,7 @@ NWScriptDefK1.Actions = {
     args: [NWScriptDataType.OBJECT, NWScriptDataType.INTEGER],
     defaults: [1, 1],
     action: function(this: NWScriptInstance, args: [Area, number]){
-      return GameState.GameObjectManager.GetNextObjectInArea( args[0], args[1] );
+      return GameState.GameObjectManager.GetNextObjectInArea( areaToWalk(this, args[0]), args[1] );
     }
   },
   95:{
@@ -1995,7 +2003,11 @@ NWScriptDefK1.Actions = {
     args: [NWScriptDataType.INTEGER, NWScriptDataType.FLOAT, NWScriptDataType.LOCATION, NWScriptDataType.INTEGER, NWScriptDataType.INTEGER, NWScriptDataType.VECTOR],
     defaults: [null, null, null, 0, 1, [0, 0, 0]],
     action: function(this: NWScriptInstance, args: [number, number, EngineLocation, number, number, Vector3]){
-      this.objectInShapeResults = GameState.GameObjectManager.GetObjectsInShape(args[0], args[1], args[2], !!args[3], args[4], args[5]);
+      // Spell cylinders (0) and spell cones (3) always start at the caller,
+      // whatever origin the script gives.
+      const fromCaller = (args[0] === 0 || args[0] === 3) && isGameObject(this.caller);
+      const origin = fromCaller ? this.caller.position : args[5];
+      this.objectInShapeResults = GameState.GameObjectManager.GetObjectsInShape(args[0], args[1], args[2], !!args[3], args[4], origin);
       this.objectInSphapeIndex.set(args[0], 0);
       return this.objectInShapeResults[0];
     }
@@ -3279,6 +3291,7 @@ NWScriptDefK1.Actions = {
     args: [NWScriptDataType.INTEGER, NWScriptDataType.EFFECT, NWScriptDataType.LOCATION, NWScriptDataType.FLOAT],
     defaults: [null, null, null, 0],
     action: function(this: NWScriptInstance, args: [number, GameEffect, EngineLocation, number]){
+      if(!args[1] || !args[2]){ return; }
       // The script keeps its effect value; the location gets a copy of its own.
       const effect = args[1].copy();
       effect.setDurationType(args[0]);
@@ -10170,10 +10183,9 @@ NWScriptDefK1.Actions = {
     defaults: [0],
     action: function(this: NWScriptInstance, args: [GameObject]){
       if(isCreature(args[0])){
-        return args[0].combatData.lastAttackTarget;
-      }else{
-        return this.caller.combatData.lastAttackTarget;
+        return args[0].combatData.lastRound.target;
       }
+      return undefined;
     }
   },
   722:{
@@ -10183,16 +10195,7 @@ NWScriptDefK1.Actions = {
     args: [NWScriptDataType.OBJECT],
     defaults: [0],
     action: function(this: NWScriptInstance, args: [GameObject]){
-      if(isGameObject(args[0])){
-        switch(args[0].combatData.lastAttackAction){
-          case ActionType.ActionPhysicalAttacks:
-            return 3;
-          case ActionType.ActionCastSpell:
-          case ActionType.ActionItemCastSpell:
-            return 4;
-        }
-      }
-      return -1;
+      return isCreature(args[0]) ? args[0].combatData.lastRound.action : 0;
     }
   },
   723:{
@@ -10202,12 +10205,7 @@ NWScriptDefK1.Actions = {
     args: [NWScriptDataType.OBJECT],
     defaults: [0],
     action: function(this: NWScriptInstance, args: [GameObject]){
-      if(isCreature(args[0])){
-        if(args[0].combatData.lastForcePowerUsed){
-          return args[0].combatData.lastForcePowerUsed.id;
-        }
-      }
-      return -1;
+      return isCreature(args[0]) ? args[0].combatData.lastRound.forcePower : 0;
     }
   },
   724:{
@@ -10217,12 +10215,7 @@ NWScriptDefK1.Actions = {
     args: [NWScriptDataType.OBJECT],
     defaults: [0],
     action: function(this: NWScriptInstance, args: [GameObject]){
-      if(isCreature(args[0])){
-        if(args[0].combatData.lastCombatFeatUsed){
-          return args[0].combatData.lastCombatFeatUsed.id;
-        }
-      }
-      return -1;
+      return isCreature(args[0]) ? args[0].combatData.lastRound.feat : 0;
     }
   },
   725:{

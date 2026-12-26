@@ -788,8 +788,6 @@ export class Creature extends GameObject {
     this.combatData.lastHostileActor = undefined;
     //Last creature who attacked this creature with a spell
     this.combatData.lastSpellAttacker = undefined;
-    //Last Combat Feat Used
-    this.combatData.lastCombatFeatUsed = undefined;
     //Last Force Power Used
     this.combatData.lastForcePowerUsed = undefined;
     //Last Attack Result
@@ -939,7 +937,6 @@ export class Creature extends GameObject {
     // SetAnimation runs after ReadStatsFromGff (LoadCreature).
     this.combatData.combatActionTimer = 3; 
     this.combatData.combatState = false;
-    this.combatData.lastAttackAction = ActionType.ActionInvalid;
     this.blockingTimer = 0;
     this.walkSpeedFactor = 0;
     this.pathBlockFailCount = 0;

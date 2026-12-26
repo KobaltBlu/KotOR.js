@@ -123,6 +123,18 @@ describe('Sound Continuous + Play active', () => {
     expect(lastEmitter.sounds).toEqual(['oneshot']);
   });
 
+  test('stop switches the sound off, so a time-of-day change leaves it silent', () => {
+    const sound = Object.create(Sound.prototype) as Sound;
+    sound.active = true;
+    sound.audioEmitter = { isActive: true, start: startFn, stop: stopFn } as any;
+
+    sound.stop();
+
+    expect(sound.active).toBe(false);
+    expect(sound.audioEmitter.isActive).toBe(false);
+    expect(stopFn).toHaveBeenCalled();
+  });
+
   test('start reactivates after fadeAndStop', () => {
     const sound = Object.create(Sound.prototype) as Sound;
     sound.audioEmitter = {

@@ -19,7 +19,6 @@ import { PerceptionMask } from "@engine/enums/engine/PerceptionMask";
 import { GameState } from "@engine/runtime/GameState";
 import { ModuleTriggerType } from "@core/enums/module/ModuleTriggerType";
 import { ModuleDoorOpenState } from "@core/enums/module/ModuleDoorOpenState";
-import { hasVisualLos } from "@engine/pathfinding/visualLos";
 import { FollowerCamera } from "@engine/render/FollowerCamera";
 import { AutoPauseState } from "@engine/enums/engine/AutoPauseState";
 import { EngineState } from "@engine/enums/engine/EngineState";
@@ -352,30 +351,42 @@ export class GameObjectManager {
     );
   }
 
+  /** Unit vector from a to b; +X when they are the same spot, in both games. */
+  static #direction(a: Vector3, b: Vector3): Vector3 {
+    const dir = b.clone().sub(a);
+    return dir.length() < 1e-9 ? dir.set(1, 0, 0) : dir.normalize();
+  }
+
+  /** Nearest spot to `point` on the endless line through origin and end. */
+  static #onAxis(point: Vector3, origin: Vector3, end: Vector3): Vector3 {
+    const axis = end.clone().sub(origin);
+    const lengthSq = axis.lengthSq();
+    const along = lengthSq ? point.clone().sub(origin).dot(axis) / lengthSq : 0;
+    return origin.clone().addScaledVector(axis, along);
+  }
+
   /**
-   * case 0 — corridor from origin to target end, 1.5m off-axis radius.
+   * case 0 — corridor `length` long from origin toward the target, 1.5m either
+   * side. The target only gives the direction.
    */
   static isInSpellCylinder(
     point: Vector3,
     origin: Vector3,
-    end: Vector3,
+    target: Vector3,
     length: number
   ): boolean {
-    const axis = end.clone().sub(origin);
-    const axisLen = axis.length();
-    if(axisLen < 1e-5){
-      return GameObjectManager.isInSphere(point, origin, 1.5);
-    }
-    axis.multiplyScalar(1 / axisLen);
-    const toPoint = point.clone().sub(origin);
-    const along = toPoint.dot(axis);
-    if(along < 0 || along > Math.max(length, axisLen)) return false;
-    const closest = origin.clone().addScaledVector(axis, along);
+    if(!GameObjectManager.isInSphere(point, origin, length)) return false;
+    const dir = target.distanceToSquared(origin) < 1e-8
+      ? new Vector3(0, 1, 0)
+      : GameObjectManager.#direction(origin, target);
+    if(dir.dot(GameObjectManager.#direction(origin, point)) < 0) return false;
+    const closest = GameObjectManager.#onAxis(point, origin, origin.clone().add(dir));
     return point.distanceToSquared(closest) <= SPELLCYLINDER_RADIUS_SQ;
   }
 
   /**
-   * case 1 — cone that widens toward the end.
+   * case 1 — cone that widens toward the end. Both games work out its width
+   * from how far the spot is from the area's 0,0,0, not from the cone's tip.
    */
   static isInCone(
     point: Vector3,
@@ -383,20 +394,17 @@ export class GameObjectManager {
     end: Vector3,
     size: number
   ): boolean {
-    const axis = end.clone().sub(origin);
-    const axisLen = axis.length();
+    const axisLen = end.distanceTo(origin);
     if(axisLen < 1e-5) return false;
-    const toPoint = point.clone().sub(origin);
-    const dir = axis.clone().multiplyScalar(1 / axisLen);
-    const along = toPoint.dot(dir);
-    if(along <= 0 || along > axisLen) return false;
-    const closest = origin.clone().addScaledVector(dir, along);
-    const radiusAt = (along / axisLen) * size;
+    const dir = GameObjectManager.#direction(origin, end);
+    if(dir.dot(GameObjectManager.#direction(origin, point)) <= 0) return false;
+    const closest = GameObjectManager.#onAxis(point, origin, end);
+    const radiusAt = closest.length() * size / axisLen;
     return point.distanceToSquared(closest) <= radiusAt * radiusAt;
   }
 
   /**
-   * case 3 — forward cone with cosθ ≥ 0.866 and distance ≤ size.
+   * case 3 — forward cone with cosθ ≥ 0.866, reaching `size` along its axis.
    */
   static isInSpellCone(
     point: Vector3,
@@ -404,15 +412,9 @@ export class GameObjectManager {
     end: Vector3,
     size: number
   ): boolean {
-    const axis = end.clone().sub(origin);
-    const axisLen = axis.length();
-    if(axisLen < 1e-5) return false;
-    const toPoint = point.clone().sub(origin);
-    const distSq = toPoint.lengthSq();
-    if(distSq > size * size) return false;
-    const dir = axis.multiplyScalar(1 / axisLen);
-    const toDir = toPoint.normalize();
-    return dir.dot(toDir) >= SPELLCONE_MIN_DOT;
+    const dir = GameObjectManager.#direction(origin, end);
+    if(dir.dot(GameObjectManager.#direction(origin, point)) < SPELLCONE_MIN_DOT) return false;
+    return GameObjectManager.isInSphere(GameObjectManager.#onAxis(point, origin, end), origin, size);
   }
 
   /**
@@ -755,101 +757,28 @@ export class GameObjectManager {
     });
   }
 
-  public static GetFirstObjectInArea(oArea = this.module.area, oType = 0){
-
-    if(!(BitWise.InstanceOf(oArea?.objectType, GameObjectType.Area))){
-      console.error(oArea);
-      oArea = this.module.area;
-    }
-      
-
-    GameObjectManager.objSearchIndex = 0;
-
-    let results: GameObject[] = [];
-    if((oType & NWModuleObjectType.CREATURE) == NWModuleObjectType.CREATURE){
-      results = results.concat(this.module.area.creatures);
-    }
-    if((oType & NWModuleObjectType.ITEM) == NWModuleObjectType.ITEM){
-      results = results.concat(this.module.area.items);
-    }
-    if((oType & NWModuleObjectType.TRIGGER) == NWModuleObjectType.TRIGGER){
-      results = results.concat(this.module.area.triggers);
-    }
-    if((oType & NWModuleObjectType.DOOR) == NWModuleObjectType.DOOR){
-      results = results.concat(this.module.area.doors);
-    }
-    if((oType & NWModuleObjectType.AOE) == NWModuleObjectType.AOE){
-      results = results.concat(this.module.area.areaOfEffects);
-    }
-    if((oType & NWModuleObjectType.CREATURE) == NWModuleObjectType.CREATURE){
-      results = results.concat(this.module.area.creatures);
-    }
-    if((oType & NWModuleObjectType.WAYPOINT) == NWModuleObjectType.WAYPOINT){
-      results = results.concat(this.module.area.waypoints);
-    }
-    if((oType & NWModuleObjectType.PLACEABLE) == NWModuleObjectType.PLACEABLE){
-      results = results.concat(this.module.area.placeables);
-    }
-    if((oType & NWModuleObjectType.STORE) == NWModuleObjectType.STORE){
-      results = results.concat(this.module.area.stores);
-    }
-    if((oType & NWModuleObjectType.ENCOUNTER) == NWModuleObjectType.ENCOUNTER){
-      results = results.concat(this.module.area.encounters);
-    }
-    if((oType & NWModuleObjectType.SOUND) == NWModuleObjectType.SOUND){
-      results = results.concat(this.module.area.sounds);
-    }
-
-    if(results.length){
-      return results[GameObjectManager.objSearchIndex];
-    }
-    return undefined;
+  /** Restart the walk over an area's objects, west to east. */
+  public static GetFirstObjectInArea(oArea: Area, oType = NWModuleObjectType.ALL): GameObject {
+    oArea?.ensureGameObjectsSorted();
+    GameObjectManager.objSearchIndex = -1;
+    return GameObjectManager.GetNextObjectInArea(oArea, oType);
   }
 
-  public static GetNextObjectInArea(oArea = this.module.area, oType = 0){
-    if(!(BitWise.InstanceOf(oArea?.objectType, GameObjectType.Area))){
-      console.error(oArea);
-      oArea = this.module.area;
-    }
-    ++GameObjectManager.objSearchIndex;
-
-    let results: GameObject[] = [];
-    if((oType & NWModuleObjectType.CREATURE) == NWModuleObjectType.CREATURE){
-      results = results.concat(this.module.area.creatures);
-    }
-    if((oType & NWModuleObjectType.ITEM) == NWModuleObjectType.ITEM){
-      results = results.concat(this.module.area.items);
-    }
-    if((oType & NWModuleObjectType.TRIGGER) == NWModuleObjectType.TRIGGER){
-      results = results.concat(this.module.area.triggers);
-    }
-    if((oType & NWModuleObjectType.DOOR) == NWModuleObjectType.DOOR){
-      results = results.concat(this.module.area.doors);
-    }
-    if((oType & NWModuleObjectType.AOE) == NWModuleObjectType.AOE){
-      results = results.concat(this.module.area.areaOfEffects);
-    }
-    if((oType & NWModuleObjectType.CREATURE) == NWModuleObjectType.CREATURE){
-      results = results.concat(this.module.area.creatures);
-    }
-    if((oType & NWModuleObjectType.WAYPOINT) == NWModuleObjectType.WAYPOINT){
-      results = results.concat(this.module.area.waypoints);
-    }
-    if((oType & NWModuleObjectType.PLACEABLE) == NWModuleObjectType.PLACEABLE){
-      results = results.concat(this.module.area.placeables);
-    }
-    if((oType & NWModuleObjectType.STORE) == NWModuleObjectType.STORE){
-      results = results.concat(this.module.area.stores);
-    }
-    if((oType & NWModuleObjectType.ENCOUNTER) == NWModuleObjectType.ENCOUNTER){
-      results = results.concat(this.module.area.encounters);
-    }
-    if((oType & NWModuleObjectType.SOUND) == NWModuleObjectType.SOUND){
-      results = results.concat(this.module.area.sounds);
-    }
-
-    if(GameObjectManager.objSearchIndex < results.length-1){
-      return results[GameObjectManager.objSearchIndex];
+  public static GetNextObjectInArea(oArea: Area, oType = NWModuleObjectType.ALL): GameObject {
+    const objects = oArea?.gameObjects || [];
+    while(++GameObjectManager.objSearchIndex < objects.length){
+      const object = objects[GameObjectManager.objSearchIndex] as GameObject & {
+        destroyed?: boolean;
+        serverDestroyed?: boolean;
+        isRetainedCorpse?: boolean;
+      };
+      // Same as GetObjectsInShape: these are only kept for display.
+      if(object.destroyed || object.serverDestroyed || object.isRetainedCorpse){
+        continue;
+      }
+      if(GameObjectManager.getNWObjectTypeMask(object) & oType){
+        return object;
+      }
     }
     return undefined;
   }
@@ -1043,8 +972,12 @@ export class GameObjectManager {
     });
   }
 
+  /**
+   * Objects in the shape, west to east. Both games take the line-of-sight
+   * argument and never use it, so walls do not hide anything here.
+   */
   public static GetObjectsInShape(
-    shape = -1, size = 1, target: EngineLocation, lineOfSight = false, oType = -1, origin = new Vector3
+    shape = -1, size = 1, target: EngineLocation, _lineOfSight = false, oType = -1, origin = new Vector3
   ) : GameObject[] {
 
     let object_pool: GameObject[] = [];
@@ -1112,10 +1045,11 @@ export class GameObjectManager {
     }
 
     const center = target?.position || new Vector3();
-    const originPos =
-      (origin && (origin.x !== 0 || origin.y !== 0 || origin.z !== 0))
-        ? origin
-        : center;
+    const originPos = origin || center;
+    // Both cones also stop `size` past their two ends, measured west to east.
+    const cone = shape === ShapeType.CONE || shape === ShapeType.SPELLCONE;
+    const west = cone ? Math.min(originPos.x, center.x) - size : -Infinity;
+    const east = cone ? Math.max(originPos.x, center.x) + size : Infinity;
 
     for(let i = 0, len = object_pool.length; i < len; i++){
       if(BitWise.InstanceOf(object_pool[i]?.objectType, GameObjectType.GameObject)){
@@ -1131,23 +1065,18 @@ export class GameObjectManager {
         if(listed.destroyed || listed.serverDestroyed || listed.isRetainedCorpse){
           continue;
         }
-        if(!GameObjectManager.isPointInShape(shape, object_pool[i].position, center, size, originPos)){
+        const position = object_pool[i].position;
+        if(position.x < west || position.x > east){
           continue;
         }
-        if(lineOfSight){
-          const from = originPos;
-          if(!hasVisualLos(this.module?.area, from, object_pool[i].position, {
-            ignoreObject: object_pool[i],
-            eyeHeight: 1.5,
-          })){
-            continue;
-          }
+        if(!GameObjectManager.isPointInShape(shape, position, center, size, originPos)){
+          continue;
         }
         results.push(object_pool[i]);
       }
     }
 
-    return results;
+    return results.sort((a, b) => (a.position.x - b.position.x) || ((a.id | 0) - (b.id | 0)));
   }
 
   public static GetAttackerByIndex(oTarget: GameObject, index: number = 0): GameObject {

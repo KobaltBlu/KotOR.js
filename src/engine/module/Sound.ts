@@ -318,7 +318,11 @@ export class Sound extends GameObject {
   stop(fadeTime: number = 0): Sound {
     fadeTime = Math.max(0, fadeTime);
 
+    // Switched off until played again: a change of day or a save must not
+    // bring it back.
+    this.active = false;
     if(this.audioEmitter){
+      this.audioEmitter.isActive = false;
       this.audioEmitter.stop(fadeTime);
     }
     return this;

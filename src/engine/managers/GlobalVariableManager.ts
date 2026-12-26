@@ -91,16 +91,21 @@ export class GlobalVariableManager {
     return false;
   }
 
+  /** Both games keep a global number in one signed byte, so 128 becomes -128. */
+  static #toSignedByte(value: number): number {
+    return (value << 24) >> 24;
+  }
+
   public static SetGlobalNumber(name:string = '', value:number = 0){
     let key = GlobalVariableManager.Globals.Number.get(name.toLocaleLowerCase());
     if(key){
-      key.value = Math.floor(value);
+      key.value = GlobalVariableManager.#toSignedByte(value);
     }
   }
 
   public static GetGlobalNumber(name:string = ''): number {
     let key = GlobalVariableManager.Globals.Number.get(name.toLocaleLowerCase());
-    if(key) return key.value;
+    if(key) return GlobalVariableManager.#toSignedByte(key.value);
 
     return 0;
   }
