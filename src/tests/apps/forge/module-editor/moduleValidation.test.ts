@@ -5,6 +5,7 @@ jest.mock("@apps/forge/KotOR", () => ({}));
 jest.mock("@apps/forge/ProjectFileSystem", () => ({
   ProjectFileSystem: {
     hasRoot: () => true,
+    modifiedTime: async () => 1000,
     readdir: async () => Object.keys(project),
     readFile: async (path: string) => {
       if (!(path in project)) throw new Error(`no ${path}`);

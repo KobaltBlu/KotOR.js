@@ -142,6 +142,20 @@ export class ProjectFileSystem {
     });
   }
 
+  /** When a file was last written, in milliseconds; undefined when it can't be told. */
+  static async modifiedTime(filepath: string): Promise<number | undefined> {
+    try{
+      if(this.useHandleBackend()){
+        const handle = await this.open(filepath);
+        return handle ? (await handle.getFile()).lastModified : undefined;
+      }
+      if(!this.rootDirectoryPath) return undefined;
+      return (await fs.promises.stat(path.join(this.rootDirectoryPath, filepath))).mtimeMs;
+    }catch{
+      return undefined;
+    }
+  }
+
   // Override writeFile to use project directory
   static async writeFile(filepath: string, data: Uint8Array): Promise<boolean> {
     const ok = await this.writeFileBytes(filepath, data).catch((e): boolean => {

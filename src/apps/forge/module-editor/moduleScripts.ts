@@ -146,23 +146,39 @@ export async function indexProjectScripts(): Promise<{ nss: Map<string, string>;
 export type ScriptLocation = 'project' | 'game' | 'missing';
 
 const gameScriptCache = new Map<string, Promise<boolean>>();
+const gameConversationCache = new Map<string, Promise<boolean>>();
+
+/** Forget what the game was found to have (another game was opened, say). */
+export function clearGameScriptLookups(): void {
+  gameScriptCache.clear();
+  gameConversationCache.clear();
+}
+
+/**
+ * Whether the game has a file, looked up once. A missing one is looked for
+ * again next time: it may have been added to Override since.
+ */
+function lookUpOnce(cache: Map<string, Promise<boolean>>, resref: string, look: () => Promise<boolean>): Promise<boolean> {
+  const known = cache.get(resref);
+  if(known) return known;
+  const pending = look().catch(() => false);
+  cache.set(resref, pending);
+  void pending.then((found) => {
+    if(!found && cache.get(resref) === pending) cache.delete(resref);
+  });
+  return pending;
+}
+
+/** In the game's archives, or in Override (also when put there after Forge started). */
+async function gameHasFile(resType: number, resref: string): Promise<boolean> {
+  const found = await KotOR.ResourceLoader.loadResource(resType, resref).catch((): undefined => undefined);
+  return !!(found ?? await KotOR.ResourceLoader.searchOverride(resType, resref))?.length;
+}
 
 /** Whether the game has this compiled script (archives or Override). */
 export function gameHasScript(resref: string): Promise<boolean> {
   const lower = String(resref || '').toLowerCase();
-  let pending = gameScriptCache.get(lower);
-  if(!pending){
-    pending = (async () => {
-      try{
-        const buffer = await KotOR.ResourceLoader.loadResource(KotOR.ResourceTypes.ncs, lower);
-        return !!buffer?.length;
-      }catch{
-        return false;
-      }
-    })();
-    gameScriptCache.set(lower, pending);
-  }
-  return pending;
+  return lookUpOnce(gameScriptCache, lower, () => gameHasFile(KotOR.ResourceTypes.ncs, lower));
 }
 
 /** Where a script named in a slot comes from. */
@@ -214,25 +230,12 @@ export async function indexProjectFiles(ext: string): Promise<Map<string, string
   return out;
 }
 
-const gameConversationCache = new Map<string, Promise<boolean>>();
-
 /** Whether the game has this conversation. */
 export function gameHasConversation(resref: string): Promise<boolean> {
   const lower = String(resref || '').toLowerCase();
-  let pending = gameConversationCache.get(lower);
-  if(!pending){
-    pending = (async () => {
-      if(findModuleArchiveWith(lower, KotOR.ResourceTypes.dlg)) return true;
-      try{
-        const buffer = await KotOR.ResourceLoader.loadResource(KotOR.ResourceTypes.dlg, lower);
-        return !!buffer?.length;
-      }catch{
-        return false;
-      }
-    })();
-    gameConversationCache.set(lower, pending);
-  }
-  return pending;
+  return lookUpOnce(gameConversationCache, lower, async () => (
+    !!findModuleArchiveWith(lower, KotOR.ResourceTypes.dlg) || gameHasFile(KotOR.ResourceTypes.dlg, lower)
+  ));
 }
 
 /** Where a conversation an object names comes from. */

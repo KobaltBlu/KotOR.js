@@ -25,6 +25,8 @@ import { ModalScriptBrowserState } from "@apps/forge/states/modal/ModalScriptBro
 import * as KotOR from "@apps/forge/KotOR";
 import { ForgeInitializer } from "@apps/forge/ForgeInitializer";
 import { NWScriptLanguageService } from "@apps/forge/states/NWScriptLanguageService";
+import { clearGameScriptLookups } from "@apps/forge/module-editor/moduleScripts";
+import { clearGameModuleTargets } from "@apps/forge/module-editor/moduleTransitions";
 import { LYTLanguageService } from "@apps/forge/states/LYTLanguageService";
 import { TXILanguageService } from "@apps/forge/states/TXILanguageService";
 import { RecentProject } from "@apps/forge/RecentProject";
@@ -291,6 +293,8 @@ export class ForgeState {
     ModalBlueprintBrowserState.invalidateCache();
     ModalResRefBrowserState.invalidateKeyCache();
     ModalScriptBrowserState.invalidateKeyCache();
+    clearGameScriptLookups();
+    clearGameModuleTargets();
   }
 
   /**
