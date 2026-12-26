@@ -65,6 +65,7 @@ interface ItemPropertyDescriptionProperty {
 interface ItemPropertyDescriptionHost {
   properties: ItemPropertyDescriptionProperty[];
   baseItem: BaseItem;
+  baseItemId?: number;
   upgrades?: number;
   maxCharges?: number;
   getUsedActivePropertyUsesLeft?: (propertyIndex: number) => number;
@@ -85,6 +86,15 @@ const STR_VULNERABILITY = 41898;
 const STR_FORCE_RESIST = 41930;
 const STR_RESTRICTED_TO = 41934;
 const STR_REQUIRED_FEATS = 38536;
+const STR_REQUIRED_ATTRIBUTES = 117597;
+/** "Minimum Strength" to "Minimum Charisma". */
+const STR_MINIMUM_ATTRIBUTE = [117591, 117592, 117593, 117594, 117595, 117596];
+const STR_REQUIRED_GENDER = 47995;
+const STR_REQUIRED_RACE = 48013;
+const STR_USABLE_BY = 48026;
+const STR_CANNOT_EQUIP = 130590;
+const STR_BAO_DUR = 102045;
+const STR_WHEN_UNARMED = 114160;
 /** TLK: Damage (0x7a99) */
 const STR_DAMAGE = 31385;
 /** TLK: Range (0x96a5) */
@@ -291,12 +301,59 @@ function addFeatRequirements(item: ItemPropertyDescriptionHost, out: string[]) {
   append(out, '\n');
 }
 
+const GAUNTLETS = 45;
+const NPC_BAO_DUR = 1;
+/** Robes and body armour that leave no room for Bao-Dur's arm. */
+const NOT_FOR_BAO_DUR = [35, 36, 37, 97, 98, 99, 102];
+
+/** A heading and one line for each limit of a kind; nothing without one. */
+function addRequirementLines(out: string[], heading: number, lines: string[]) {
+  if(!lines.length) return;
+  append(out, `${tlk(heading)}:\n`);
+  for(const line of lines) append(out, `${line}\n`);
+  append(out, '\n');
+}
+
+function addAttributeRequirements(item: ItemPropertyDescriptionHost, out: string[]) {
+  const costs = GameState.TwoDAManager?.datatables?.get('iprp_attribcost');
+  addRequirementLines(out, STR_REQUIRED_ATTRIBUTES, propsOfType(item, ModuleItemProperty.UseLimitationAttribute).map((prop) => {
+    const label = STR_MINIMUM_ATTRIBUTE[prop.subType | 0];
+    const minimum = parseInt(String(costs?.rows?.[prop.costValue | 0]?.value ?? ''), 10) || 0;
+    return label ? `${tlk(label)}: ${minimum}` : String(minimum);
+  }));
+}
+
+/** Who may use the item: gender, race, and the player or a companion. */
+function addWearerRequirements(item: ItemPropertyDescriptionHost, out: string[]) {
+  const names = (property: number) => propsOfType(item, property)
+    .map((prop) => getPropertyStrings(property, prop.subType | 0, 0xffff, 0xff).subtype);
+  addRequirementLines(out, STR_REQUIRED_GENDER, names(ModuleItemProperty.UseLimitationGender));
+  addRequirementLines(out, STR_REQUIRED_RACE, names(ModuleItemProperty.UseLimitationSubrace));
+  addRequirementLines(out, STR_USABLE_BY, propsOfType(item, ModuleItemProperty.UseLimitationCharacter).map((prop) =>
+    (prop.subType | 0) === 0
+      ? GameState.PartyManager?.Player?.getName?.() || ''
+      : getPropertyStrings(prop.propertyName, prop.subType | 0, 0xffff, 0xff).subtype));
+}
+
+/** Once he has joined, robes and some armour say that Bao-Dur can't wear them. */
+function addBaoDurRestriction(item: ItemPropertyDescriptionHost, out: string[]) {
+  if(!NOT_FOR_BAO_DUR.includes(item.baseItemId ?? -1)) return;
+  if((GameState.PartyManager?.getInfluence?.(NPC_BAO_DUR) ?? -1) === -1) return;
+  addRequirementLines(out, STR_CANNOT_EQUIP, [tlk(STR_BAO_DUR)]);
+}
+
+/** TSL's gauntlets add to bare-handed blows, so they read like a weapon. */
+function isTSLGauntlets(item: ItemPropertyDescriptionHost): boolean {
+  return GameState.GameKey === GameEngineType.TSL && item.baseItemId === GAUNTLETS;
+}
+
 /** AddDamageProperties — base damage line + bonus damage summaries. */
 function addDamageProperties(item: ItemPropertyDescriptionHost, out: string[]) {
-  append(out, `${tlk(STR_DAMAGE)}: `);
+  const isTSL = GameState.GameKey === GameEngineType.TSL;
+  const heading = `${tlk(STR_DAMAGE)}: `;
 
   if(hasProperty(item, ModuleItemProperty.DamageNone)){
-    append(out, '0\n');
+    append(out, `${heading}${isTSL ? 1 : 0}\n`);
     return;
   }
 
@@ -305,11 +362,8 @@ function addDamageProperties(item: ItemPropertyDescriptionHost, out: string[]) {
   const die = base?.dieToRoll || 0;
   let min = numDice;
   let max = numDice * die;
-  const flags = (base?.damageFlags || 0) || 8;
+  const flags = (base?.damageFlags || 0) || (isTSL ? 1 : 8);
   const typeStr = getDamageTypeString(flags);
-  if(typeStr){
-    append(out, `${typeStr}, `);
-  }
 
   for(const prop of usableProperties(item)){
     const id = prop.propertyName;
@@ -330,7 +384,14 @@ function addDamageProperties(item: ItemPropertyDescriptionHost, out: string[]) {
     }
   }
 
-  append(out, `${min}-${max}\n\n`);
+  if(!isTSL){
+    append(out, `${heading}${typeStr ? `${typeStr}, ` : ''}${min}-${max}\n\n`);
+  }else if(max !== 0){
+    // Gauntlets show what they add; anything without damage shows no line.
+    append(out, isTSLGauntlets(item)
+      ? `${heading}${typeStr ? `${typeStr} ` : ''}+${max}\n\n`
+      : `${heading}${typeStr ? `${typeStr}, ` : ''}${Math.max(min, 1)}-${max}\n\n`);
+  }
 
   // Extra damage (Damage / alignment / racial) not folded into base type.
   addExtraDamageLine(item, out, ModuleItemProperty.DamageAlignmentGroup);
@@ -452,10 +513,11 @@ function addAttackModifierProperties(item: ItemPropertyDescriptionHost, out: str
   }
 
   const label = tlk(STR_ATTACK_BONUS);
+  const unarmed = isTSLGauntlets(item) ? tlk(STR_WHEN_UNARMED) : '';
   if(bonus < 0){
-    append(out, `${label}: -${Math.abs(bonus)}\n`);
+    append(out, `${label}: -${Math.abs(bonus)}${unarmed}\n`);
   }else if(bonus > 0){
-    append(out, `${label}: +${bonus}\n`);
+    append(out, `${label}: +${bonus}${unarmed}\n`);
   }
 
   const hasTyped =
@@ -746,13 +808,21 @@ function getItemPropertyDescription(item: ItemPropertyDescriptionHost): string {
   const parts: string[] = [];
   const itemType = item.baseItem?.itemType ?? -1;
 
-  // skips item_type 0x2E and grenades (6).
-  if(itemType !== 0x2e && itemType !== 6){
+  const isTSL = GameState.GameKey === GameEngineType.TSL;
+  const gauntlets = isTSLGauntlets(item);
+
+  // Crystals, grenades and (TSL) rockets show their text alone.
+  if(itemType !== 0x2e && itemType !== 6 && !(isTSL && itemType === 0x31)){
+    if(isTSL) addAttributeRequirements(item, parts);
     addFeatRequirements(item, parts);
-    if((item.baseItem?.weaponType || 0) !== 0){
+    if(isTSL){
+      addWearerRequirements(item, parts);
+      addBaoDurRestriction(item, parts);
+    }
+    if((item.baseItem?.weaponType || 0) !== 0 || gauntlets){
       addDamageProperties(item, parts);
       addRangeProperties(item, parts);
-      addCriticalThreatProperties(item, parts);
+      if(!gauntlets) addCriticalThreatProperties(item, parts);
       addOnHitProperties(item, parts);
       addWeaponSizeProperties(item, parts);
     }
