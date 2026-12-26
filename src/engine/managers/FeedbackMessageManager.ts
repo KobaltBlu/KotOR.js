@@ -96,6 +96,7 @@ export class FeedbackMessageManager {
     // Heal action — GUI-string mapped TLKs (fallback message if missing)
     0x37: 0x5c1,
     0x38: 0x5c2,
+    0x3c: 0x5ac,  // You cannot enter stealth mode while in combat.
     0x52: 0x5b5,  // You triggered a Mine!
     // 0xd = already-locked etc. needs object context — callers use dedicated paths
   };

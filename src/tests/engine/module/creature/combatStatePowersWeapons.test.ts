@@ -15,6 +15,7 @@ function creature(inCombat: boolean, opts: { dead?: boolean; deadTemp?: boolean 
     isDead: () => !!opts.dead,
     getDeadTemp: () => !!opts.deadTemp,
     weaponPowered: jest.fn(),
+    isPartyMember: () => true,
   };
 }
 

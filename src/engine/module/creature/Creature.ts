@@ -381,6 +381,8 @@ export class Creature extends GameObject {
    * Affects passive mine range/bonus and contested Awareness vs Stealth.
    */
   detectMode: boolean = true;
+  /** TSL: degrees behind this creature where the player is harder to spot. */
+  blindSpot: number = 120;
   /** Silence / Psychic Static */
   silenced: boolean = false;
   /** Deafness flag (perception / ASF parent) */
@@ -4085,8 +4087,13 @@ export class Creature extends GameObject {
     return this.creaturePerceptionService.doSpotDetection(target);
   }
 
-  doListenDetection(target: Creature): boolean {
-    return this.creaturePerceptionService.doListenDetection(target);
+  /** Listen check: can this creature hear one in stealth? */
+  doListenDetection(target: Creature, invisible = false): boolean {
+    return this.creaturePerceptionService.doListenDetection(target, invisible);
+  }
+
+  getHideDice(){
+    return this.creaturePerceptionService.getHideDice();
   }
 
   /**
