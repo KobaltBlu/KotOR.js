@@ -58,6 +58,7 @@ beforeEach(() => {
   state.PartyManager = { Player: player, party: [hero, player] };
   state.GameObjectManager = { GetClientObjectById: (id: number) => objects.get(id) };
   state.Mode = EngineMode.INGAME;
+  state.CutsceneManager = {};
   host = new WorldView([[PLAYER, ReplicaKind.Creature], [HERO, ReplicaKind.Creature]]);
   guest = new WorldApplier(() => now);
   guest.ownCreatureId = HERO;
@@ -85,6 +86,15 @@ describe('WorldApplier', () => {
     tell({ [PLAYER]: { flags: 0 }, [HERO]: {} });
     guest.drive(player as any, 0);
     expect(saber.poweredDesired).toBe(false);
+  });
+
+  it('leaves the hero where they are in a private conversation', () => {
+    (GameState as any).CutsceneManager = { privateOwner: hero };
+    tell({ [PLAYER]: { x: 5, y: 5 }, [HERO]: { x: 8, y: 9 } });
+    now += 1;
+    GameState.Mode = EngineMode.DIALOG;
+    guest.drive(hero as any, 0);
+    expect(hero.position).toMatchObject({ x: 8, y: 9 });
   });
 
   it('takes the hero out of the scene when it ends, though the game is paused', () => {

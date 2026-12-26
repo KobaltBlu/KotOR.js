@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { InventoryManager } from '@engine/managers/InventoryManager';
 import { bagHolding, carriedBy, mainBag, openBag, setBagOwners, withBag, withBagOf } from '@engine/multiplayer/bags/guestBags';
+import { setPrivateThings } from '@engine/multiplayer/private-talks/privateThings';
 import { GameState } from '@engine/runtime/GameState';
 
 class FakeItem {
@@ -48,6 +49,15 @@ describe('guests\' bags', () => {
     withBagOf(guest, () => { add('stim'); add('datapad', true); });
     expect(tags(bag)).toEqual(['rifle', 'stim']);
     expect(tags(InventoryManager.inventory)).toEqual(['sword', 'passcard', 'medpac', 'datapad']);
+  });
+
+  it('keep a story item that every player has their own of', () => {
+    setPrivateThings(['item crystal']);
+    withBagOf(guest, () => add('crystal', true));
+    expect(tags(bag)).toEqual(['rifle', 'crystal']);
+    expect(tags(InventoryManager.inventory)).toEqual(['sword', 'passcard', 'medpac']);
+    expect(InventoryManager.findElsewhere('crystal')).toBeUndefined();
+    setPrivateThings([]);
   });
 
   it('do not stack a guest\'s items onto the host\'s', () => {

@@ -35,7 +35,7 @@ describe('SharedView', () => {
 describe('shared events', () => {
   it('survive the trip', () => {
     const dialog = {
-      open: true, conversation: 3, resref: 'dan13_zhar', owner: 5, listener: 6, line: 2, entry: 14, waiting: true, replies: [3, 9],
+      open: true, conversation: 3, resref: 'dan13_zhar', owner: 5, listener: 6, speaker: 6, line: 2, entry: 14, waiting: true, replies: [3, 9],
       voting: true, seconds: 12, voters: [{ player: 1, picked: true }], skips: [0], leaves: [1],
     };
     expect(decodeShared(SharedEvent.Dialog, encodeShared(SharedEvent.Dialog, dialog))).toEqual(dialog);

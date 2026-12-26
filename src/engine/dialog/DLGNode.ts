@@ -1,4 +1,4 @@
-import { ownHero } from "@engine/multiplayer/hero/storyParty";
+import { namedInTalk } from "@engine/multiplayer/hero/storyParty";
 import { AudioEmitter } from "@engine/audio";
 import { DLGNodeType } from "@core/enums/dialog/DLGNodeType";
 import { DLGNodeEngineType } from "@core/enums/dialog/DLGNodeEngineType";
@@ -16,7 +16,7 @@ import { DLGCameraAngle } from "@core/enums/dialog/DLGCameraAngle";
 import type { DLGObject } from "@engine/dialog/DLGObject";
 
 import { isCreature } from "@engine/module/guards/isCreature";
-import { withBag } from "@engine/multiplayer/bags/guestBags";
+import { isApart, withTalk } from "@engine/multiplayer/private-talks/privateTalk";
 
 class DummyScriptInstance extends NWScriptInstance {
   name: string = 'SWG_DUMMY_SCRIPT';
@@ -177,12 +177,12 @@ export class DLGNode {
 
     if(this.listenerTag != ''){
       if(this.listenerTag == 'PLAYER'){
-        this.listener = GameState.PartyManager.party[0];
+        this.listener = GameState.CutsceneManager.playerInTalk;
       }else{
         this.listener = GameState.GameObjectManager.GetObjectByTag(this.listenerTag);
       }
     }else{
-      this.listener = GameState.PartyManager.party[0];
+      this.listener = GameState.CutsceneManager.playerInTalk;
     }
 
     if(typeof this.listener == 'undefined'){
@@ -229,7 +229,7 @@ export class DLGNode {
   }
 
   runScripts(){
-    withBag(GameState.CutsceneManager?.bag, () => {
+    withTalk(GameState.CutsceneManager, () => {
       this.runScript1();
       this.runScript2();
     });
@@ -277,7 +277,13 @@ export class DLGNode {
    * SendDialogReplies — Logic 0=AND, 1=OR;
    * a single present Active script is evaluated alone.
    */
-  runActiveScripts(){
+  runActiveScripts(): boolean {
+    // Only a private talk's conditions are asked on behalf of whoever started it.
+    const talk = GameState.CutsceneManager;
+    return talk?.privateOwner ? withTalk(talk, () => this.runConditions()) : this.runConditions();
+  }
+
+  private runConditions(): boolean {
     const hasActive1 = !!this.isActive;
     const hasActive2 = !!this.isActive2;
     if(hasActive1 && hasActive2){
@@ -307,6 +313,8 @@ export class DLGNode {
   }
 
   updateJournal(){
+    // What a guest does alone is not the story everyone shares.
+    if(isApart(GameState.CutsceneManager?.privateOwner)) return;
     const speaker = this.speaker || (this.nodeType == DLGNodeType.REPLY ? GameState.PartyManager.getCurrentPlayer() : this.speaker);
     if(this.quest){
       const allowOverrideHigher = false;
@@ -1159,7 +1167,7 @@ export class DLGNode {
     let text = this.text;
     text = text.split('##')[0].replaceAll(/\{.*?\}/ig, '').trim();
     //if(this.speaker instanceof Creature){
-      text = text.replace(/<FullName>/gm, ownHero()?.getName() ?? GameState.PartyManager.ActualPlayerTemplate?.getFieldByLabel('FirstName')?.getValue());
+      text = text.replace(/<FullName>/gm, namedInTalk()?.getName() ?? GameState.PartyManager.ActualPlayerTemplate?.getFieldByLabel('FirstName')?.getValue());
       text = text.replace(/<FirstName>/gm, GameState.PartyManager.ActualPlayerTemplate?.getFieldByLabel('FirstName')?.getValue());
       text = text.replace(/<LastName>/gm, GameState.PartyManager.ActualPlayerTemplate?.getFieldByLabel('LastName')?.getValue());
       text = text.replace(/<CUSTOM(\d+)>/gm, function(match, p1, offset, string){

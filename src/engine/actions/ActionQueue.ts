@@ -3,6 +3,7 @@ import { ActionType } from "@core/enums/actions/ActionType";
 import type { GameObject } from "@engine/module/game-object/GameObject";
 import type { Action } from "@engine/actions/Action";
 import { bagOf, withBag } from "@engine/multiplayer/bags/guestBags";
+import { withPrivateSpeaker } from "@engine/multiplayer/private-talks/privateTalk";
 
 /**
  * ActionQueue class.
@@ -146,7 +147,7 @@ export class ActionQueue extends Array {
     const action = this[0];
     if(!action){ return; }
     action.owner = this.owner;
-    const status = withBag(action.bag ?? bagOf(this.owner), () => action.update( delta ));
+    const status = withPrivateSpeaker(action.privateSpeaker, () => withBag(action.bag ?? bagOf(this.owner), () => action.update( delta )));
     if(status == ActionStatus.IN_PROGRESS){
       return;
     }

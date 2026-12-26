@@ -43,6 +43,8 @@ export class SharedReceiver {
   #work: Promise<void> = Promise.resolve();
   #dressing = 0;
   #ended = false;
+  /** A script opened the level-up screen for this player. */
+  #owesLevel = false;
   /** Something was named that isn't here; the host is asked for everything again. */
   #missing = false;
 
@@ -87,10 +89,11 @@ export class SharedReceiver {
         const { creature, experience } = decodeShared(SharedEvent.Experience, data);
         const member = object(creature) as Creature | undefined;
         if(member) member.experience = experience;
+        this.#openLevelUp();
         return;
       }
       case SharedEvent.Dialog: this.dialog.apply(decodeShared(SharedEvent.Dialog, data)); return;
-      case SharedEvent.Growth: this.#grow(decodeShared(SharedEvent.Growth, data)); return;
+      case SharedEvent.Growth: this.#grow(decodeShared(SharedEvent.Growth, data)); this.#openLevelUp(); return;
       case SharedEvent.Screen: this.#screen(decodeShared(SharedEvent.Screen, data)); return;
       case SharedEvent.Reputation:
         for(const { id, towards } of decodeShared(SharedEvent.Reputation, data).sides){
@@ -285,6 +288,14 @@ export class SharedReceiver {
     if(grown.id !== id) GameState.GameObjectManager.RemoveObjectById(grown.id);
   }
 
+  /** What a level needs may arrive after the word that one is due. */
+  #openLevelUp(): void {
+    const hero = GameState.PartyManager.party[0];
+    if(!this.#owesLevel || !hero?.canLevelUp()) return;
+    this.#owesLevel = false;
+    GameState.LevelUpManager.showLevelUpGUI(hero);
+  }
+
   #screen(body: SharedBody<SharedEvent.Screen>): void {
     const { MenuManager, PartyManager } = GameState;
     if(body.screen === RemoteScreen.Store){
@@ -304,6 +315,12 @@ export class SharedReceiver {
       menu.open();
       return;
     }
+    if(body.screen === RemoteScreen.LevelUp){
+      this.#owesLevel = true;
+      this.#openLevelUp();
+      return;
+    }
+    for(const item of body.stock) this.#item(item);
     if(body.screen === RemoteScreen.Chemicals){
       MenuManager.MenuChemicals?.open({ character: PartyManager.party[0] });
       return;

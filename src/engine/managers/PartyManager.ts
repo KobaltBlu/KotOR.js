@@ -1,5 +1,6 @@
 import { isMultiplayerGuest, isMultiplayerHost, isRemotelyPlayed } from "@engine/multiplayer/multiplayerRole";
 import { isGuestHero, ownHero, storyParty } from "@engine/multiplayer/hero/storyParty";
+import { privateSpeaker } from "@engine/multiplayer/private-talks/privateTalk";
 import { forgetGuestHeroes } from "@engine/multiplayer/hero/guestHeroes";
 import { GameState } from "@engine/runtime/GameState";
 import { GpuOdysseyModel } from "@engine/render/gpu/GpuOdysseyModel";
@@ -382,12 +383,16 @@ export class PartyManager {
    * player list for GetFirstPC / GetNextPC.
    * Prefer living active PC; fall back to party[0]/Player when unset
    * (minigame loads can leave party empty but keep Player).
-   * In a hosted game the guests' heroes come after the host's.
+   * In a hosted game the guests' heroes come after the host's. For the scripts
+   * of a private talk the player whose talk it is comes first.
    */
   static getPCIteratorList(): Creature[] {
     const active = PartyManager.getActivePlayer();
     if(active){
-      return isMultiplayerHost() ? [active, ...PartyManager.party.filter((member) => member !== active && isGuestHero(member))] : [active];
+      if(!isMultiplayerHost()) return [active];
+      const players = [active, ...PartyManager.party.filter((member) => member !== active && isGuestHero(member))];
+      const speaker = privateSpeaker();
+      return speaker && players.includes(speaker) ? [speaker, ...players.filter((player) => player !== speaker)] : players;
     }
     if(PartyManager.Player){
       return [PartyManager.Player];

@@ -1,6 +1,7 @@
 import EngineLocation from "@engine/runtime/EngineLocation";
 import { IEngineGlobals } from "@engine/interface/engine/IEngineGlobals";
 import { TwoDAManager } from "@core/managers/TwoDAManager";
+import { readOwnGlobal, writeOwnGlobal } from "@engine/multiplayer/private-talks/privateTalk";
 
 export type GlobalVariableCatalogType = 'Boolean' | 'Number' | 'String' | 'Location';
 
@@ -77,7 +78,7 @@ export class GlobalVariableManager {
   
   public static SetGlobalBoolean(name = '', value = false){
     let key = GlobalVariableManager.Globals.Boolean.get(name.toLocaleLowerCase());
-    if(key){
+    if(key && !writeOwnGlobal('Boolean', key.name, !!value)){
       key.value = value ? true : false;
     }
   }
@@ -85,7 +86,7 @@ export class GlobalVariableManager {
   public static GetGlobalBoolean(name = ''): boolean {
     let key = GlobalVariableManager.Globals.Boolean.get(name.toLocaleLowerCase());
     if(key){
-      return key.value ? true : false;
+      return readOwnGlobal<boolean>('Boolean', key.name) ?? !!key.value;
     }
 
     return false;
@@ -93,28 +94,28 @@ export class GlobalVariableManager {
 
   public static SetGlobalNumber(name:string = '', value:number = 0){
     let key = GlobalVariableManager.Globals.Number.get(name.toLocaleLowerCase());
-    if(key){
+    if(key && !writeOwnGlobal('Number', key.name, Math.floor(value))){
       key.value = Math.floor(value);
     }
   }
 
   public static GetGlobalNumber(name:string = ''): number {
     let key = GlobalVariableManager.Globals.Number.get(name.toLocaleLowerCase());
-    if(key) return key.value;
+    if(key) return readOwnGlobal<number>('Number', key.name) ?? key.value;
 
     return 0;
   }
 
   public static SetGlobalString(name:string = '', value: string = ''){
     let key = GlobalVariableManager.Globals.String.get(name.toLocaleLowerCase());
-    if(key){
+    if(key && !writeOwnGlobal('String', key.name, value)){
       key.value = value;
     }
   }
 
   public static GetGlobalString(name:string = ''): string {
     let key = GlobalVariableManager.Globals.String.get(name.toLocaleLowerCase());
-    if(key) return key.value;
+    if(key) return readOwnGlobal<string>('String', key.name) ?? key.value;
 
     return '';
   }

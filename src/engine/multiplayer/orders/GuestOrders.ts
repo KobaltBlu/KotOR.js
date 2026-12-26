@@ -13,6 +13,7 @@ import { upgradeItem } from "@engine/multiplayer/orders/upgradeItem";
 import { LEVEL_CHOICES, unpackWork, UPGRADE_CHOICES } from "@engine/multiplayer/orders/workOrders";
 import { withBag } from "@engine/multiplayer/bags/guestBags";
 import type { Bag } from "@engine/multiplayer/bags/guestBags";
+import { isItem } from "@engine/module/guards/isItem";
 import { RemoteScreen } from "@engine/multiplayer/multiplayerRole";
 import type { RemoteScreenRequest } from "@engine/multiplayer/multiplayerRole";
 import { buyFromStore, sellToStore, StoreBuySellFlag } from "@engine/items/storeTrade";
@@ -101,12 +102,14 @@ export class GuestOrders {
 
   #showScreen(guest: Guest, request: RemoteScreenRequest, open: boolean): void {
     const store = request.screen === RemoteScreen.Store ? this.#store(request) : undefined;
+    const target = request.screen === RemoteScreen.Workbench && request.target ? GameState.GameObjectManager.GetClientObjectById(request.target) : undefined;
     const known = this.desk.known(guest.id);
     if(store) this.#stock.set(guest.id, contentsKey(store.inventory as Item[]));
     this.desk.share(guest, SharedEvent.Screen, encodeShared(SharedEvent.Screen, {
       screen: request.screen, open, target: request.target ?? 0, markUp: request.markUp ?? 0, markDown: request.markDown ?? 0,
       noCreate: !!request.noCreate, noUpgrade: !!request.noUpgrade, recipes: request.recipes ?? '',
-      stock: (store?.inventory ?? []).map((item) => shareItem(item, known)),
+      // The one item to work on may be new to them.
+      stock: (store?.inventory ?? [target].filter(isItem)).map((item) => shareItem(item as Item, known)),
       endless: (store?.inventory ?? []).filter((item) => item.isInfinite()).map((item) => item.id),
     }));
   }

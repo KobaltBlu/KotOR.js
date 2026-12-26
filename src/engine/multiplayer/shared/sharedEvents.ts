@@ -61,6 +61,8 @@ export const SHARED_CODECS = {
   [SharedEvent.Experience]: struct({ creature: u32, experience: u32 }),
   [SharedEvent.Dialog]: struct({
     open: bool, conversation: u32, resref: text(32), owner: u32, listener: u32,
+    /** Whose private conversation it is, by object id; 0 when it is everyone's. */
+    speaker: u32,
     line: u32, entry: i32, waiting: bool, replies: list(u16, 256),
     /** Everyone picks a reply and rolls for it. */
     voting: bool,

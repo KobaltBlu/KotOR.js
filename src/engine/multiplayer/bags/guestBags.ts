@@ -1,4 +1,5 @@
 import type { Item } from "@engine/module/Item";
+import { isPrivateItem } from "@engine/multiplayer/private-talks/privateThings";
 import { GameState } from "@engine/runtime/GameState";
 
 /**
@@ -32,7 +33,8 @@ export function mainBag(): Bag {
   return open?.main ?? GameState.InventoryManager.inventory;
 }
 
-const isStoryItem = (item: Item): boolean => !!item.plot;
+/** Everyone's, unless a mod gives each player their own of it. */
+const isStoryItem = (item: Item): boolean => !!item.plot && !isPrivateItem(item.getTag());
 
 function putAway(): void {
   if(!open) return;

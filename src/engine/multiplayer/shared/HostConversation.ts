@@ -1,5 +1,6 @@
 import { ConversationState } from "@core/enums/dialog/ConversationState";
 import type { DLGNode } from "@engine/dialog/DLGNode";
+import type { Creature } from "@engine/module/creature/Creature";
 import { pathOf } from "@engine/multiplayer/hero/jediTraining";
 import { TalkMove } from "@engine/multiplayer/shared/ConversationSeat";
 import type { DialogBody } from "@engine/multiplayer/shared/ConversationSeat";
@@ -8,7 +9,10 @@ import { encodeShared, SharedEvent } from "@engine/multiplayer/shared/sharedEven
 import type { SharedTopic } from "@engine/multiplayer/shared/SharedView";
 import { GameState } from "@engine/runtime/GameState";
 
-/** On the host: follows the conversation line by line. Everyone has the same say in what the player answers. */
+/** Seconds a player may leave the others waiting for an answer in their private conversation. */
+export const PRIVATE_PATIENCE = 180;
+
+/** On the host: follows the conversation line by line. Everyone has the same say in what the player answers, except in a private one. */
 export class HostConversation {
   #line = 0;
   #entry?: DLGNode;
@@ -17,9 +21,24 @@ export class HostConversation {
   #skips = new Set<number>();
   #leaves = new Set<number>();
   #acting = false;
+  #waited = 0;
 
-  /** `players` gives everyone in the game, the host first. `trained` hears who picked which Jedi class for themselves. */
-  constructor(private players: () => number[], private trained: (player: number, classId: number) => void = () => {}){}
+  /**
+   * `players` gives everyone in the game, the host first. `trained` hears who picked which Jedi class for themselves.
+   * `playerOf` tells who plays the owner of a private conversation.
+   */
+  constructor(
+    private players: () => number[], private trained: (player: number, classId: number) => void = () => {},
+    private playerOf: (creature: Creature) => number | undefined = () => undefined,
+  ){}
+
+  /** Everyone with a say in this conversation. */
+  #voices(): number[] {
+    const { privateOwner } = GameState.CutsceneManager;
+    if(!privateOwner) return this.players();
+    const owner = this.playerOf(privateOwner);
+    return this.players().filter((player) => player === owner);
+  }
 
   get isOpen(): boolean {
     const { active, dialog, currentEntry, lastDialogEntry } = GameState.CutsceneManager;
@@ -53,11 +72,21 @@ export class HostConversation {
       this.#skips.clear();
       this.#leaves.clear();
       this.#vote = undefined;
+      this.#waited = 0;
     }
     this.#epoch = conversationEpoch;
     this.#entry = currentEntry;
     if(!this.isOpen) return;
-    const players = this.players();
+    const players = this.#voices();
+    const isPrivate = !!cutscene.privateOwner;
+    if(isPrivate){
+      if(this.#isWaiting) this.#waited += delta;
+      // Nobody else can answer for them. They can start it again later.
+      if(!players.length || this.#waited > PRIVATE_PATIENCE){
+        this.#act(() => cutscene.endConversation(true));
+        return;
+      }
+    }
     const everyone = (wishers: Set<number>) => wishers.size > 0 && players.every((player) => wishers.has(player));
     if(everyone(this.#leaves)){
       this.#leaves.clear();
@@ -69,7 +98,7 @@ export class HostConversation {
       return;
     }
     // With one thing to say there is nothing to roll for.
-    if(cutscene.currentReplies.length < 2) return;
+    if(isPrivate || cutscene.currentReplies.length < 2) return;
     this.#vote ??= new ReplyVote();
     if(cutscene.paused) return;
     // Which kind of Jedi to become is everyone's own choice; the story follows the host's.
@@ -94,18 +123,18 @@ export class HostConversation {
 
   /** Takes what a player asked for. */
   move(player: number, move: TalkMove, reply = -1): void {
-    if(!this.isOpen || !this.players().includes(player)) return;
+    if(!this.isOpen || !this.#voices().includes(player)) return;
     if(move === TalkMove.Leave) this.#leaves.add(player);
     else if(move === TalkMove.Skip){
       if(!this.#isWaiting) this.#skips.add(player);
     }else if(this.#isWaiting && GameState.CutsceneManager.currentReplies[reply]){
       if(this.#vote) this.#vote.pick(player, reply);
-      else if(GameState.CutsceneManager.currentReplies.length < 2) this.#answer(reply);
+      else if(GameState.CutsceneManager.privateOwner || GameState.CutsceneManager.currentReplies.length < 2) this.#answer(reply);
     }
   }
 
   body(): DialogBody {
-    const { dialog, currentEntry, lastDialogEntry, conversationEpoch, owner, listener, currentReplies } = GameState.CutsceneManager;
+    const { dialog, currentEntry, lastDialogEntry, conversationEpoch, owner, listener, currentReplies, privateOwner } = GameState.CutsceneManager;
     const open = this.isOpen;
     const waiting = this.#isWaiting;
     const vote = waiting ? this.#vote : undefined;
@@ -115,6 +144,7 @@ export class HostConversation {
       resref: open ? dialog.resref : '',
       owner: open ? owner?.id ?? 0 : 0,
       listener: open ? listener?.id ?? 0 : 0,
+      speaker: open ? privateOwner?.id ?? 0 : 0,
       line: open ? this.#line : 0,
       entry: open ? dialog.entryList.indexOf((currentEntry ?? lastDialogEntry)!) : -1,
       waiting,
@@ -122,7 +152,7 @@ export class HostConversation {
       voting: !!vote,
       seconds: vote?.secondsLeft ?? 0,
       // The others learn that someone picked, but not what.
-      voters: open ? this.players().map((player) => ({ player, picked: !!vote?.picks.has(player) })) : [],
+      voters: open ? this.#voices().map((player) => ({ player, picked: !!vote?.picks.has(player) })) : [],
       skips: open ? [...this.#skips] : [],
       leaves: open ? [...this.#leaves] : [],
     };

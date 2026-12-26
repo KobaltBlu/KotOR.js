@@ -115,6 +115,25 @@ describe('a guest\'s own save', () => {
     expect([...mentions(save, 'Hostname'), ...mentions(save, 'host_rifle'), ...mentions(save, 'po_host')]).toEqual([]);
   });
 
+  it('has the story as it is for them, and the host\'s way of it in the extra file', async () => {
+    const host = hostSave();
+    const globals = new GFFObject();
+    list(globals.RootNode, 'CatNumber', [struct({ Name: 'PLOT' }), struct({ Name: 'PATH' })]);
+    globals.RootNode.addField(new GFFField(GFFDataType.VOID, 'ValBoolean')).setData(new Uint8Array(1));
+    globals.RootNode.addField(new GFFField(GFFDataType.VOID, 'ValNumber')).setData(new Uint8Array([4, 1]));
+    host.set('GLOBALVARS.res', globals.getExportBuffer());
+    const extra = GFFObject.FromStruct(extraIn(host));
+    extra.FileType = 'MPS ';
+    list(structsIn(extra.RootNode, 'Heroes')[0], 'Globals', [struct({ Name: 'PATH', Type: 'Number', Value: '3' })]);
+    host.set('MULTIPLAYER.res', extra.getExportBuffer());
+
+    const save = await makeGuestSave(host, request);
+    expect([...rootOf(save.get('GLOBALVARS.res')).getFieldByLabel('ValNumber').getVoid()]).toEqual([4, 3]);
+    const [hostEntry] = structsIn(extraIn(save), 'Heroes');
+    expect(structsIn(hostEntry, 'Globals').map((g) => [textOf(g, 'Name'), textOf(g, 'Value')])).toEqual([['PATH', '1']]);
+    expect([...rootOf(host.get('GLOBALVARS.res')).getFieldByLabel('ValNumber').getVoid()]).toEqual([4, 1]);
+  });
+
   it('puts them where they stood, and where the host was in areas they missed', async () => {
     const save = await makeGuestSave(hostSave(), request);
     expect(numberOf((await mainIn(save, 'end_m01aa'))[0], 'XPosition')).toBe(12);

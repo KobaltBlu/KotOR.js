@@ -1,5 +1,5 @@
 import { isMultiplayerGuest, isTalkShared, shareBark } from "@engine/multiplayer/multiplayerRole";
-import { leaveHeroPlace, listenForHero, takeHeroPlace } from "@engine/multiplayer/hero/heroTalk";
+import { leaveHeroPlace, listenForHero, privateOwnerOf, takeHeroPlace } from "@engine/multiplayer/hero/heroTalk";
 import { storyParty } from "@engine/multiplayer/hero/storyParty";
 import { TalkMove } from "@engine/multiplayer/shared/ConversationSeat";
 import type { OdysseyFace3 } from "@engine/render/odyssey/OdysseyFace3";
@@ -65,8 +65,9 @@ import {
   isDialogAnimation,
 } from "@engine/module/animation/animation2daFlag";
 import { EngineModeController } from '@engine/runtime/EngineModeController';
-import { openBag, withBag } from "@engine/multiplayer/bags/guestBags";
+import { bagOf, openBag, withBag } from "@engine/multiplayer/bags/guestBags";
 import type { Bag } from "@engine/multiplayer/bags/guestBags";
+import { rememberGlobals, withTalk } from "@engine/multiplayer/private-talks/privateTalk";
 
 /** SendDialogEntryNode AnimList retry window (0x5dc = 1500ms). */
 export const DIALOG_PARTICIPANT_RETRY_MS = 0x5dc;
@@ -117,6 +118,18 @@ export class CutsceneManager {
   static dialogAlienVOPrng: DialogAlienVOPrngState | undefined;
   /** When true, conversation is private (scripted bPrivateConversation). */
   static privateConversation: boolean = false;
+  /** True while OnDialog runs for a conversation that is to be private. */
+  static startsPrivately: boolean = false;
+  /** Multiplayer: the player whose private conversation this is. The others only watch. */
+  static privateOwner: Creature | undefined;
+  /** Undoes what a private conversation set for its owner alone. */
+  static undoPrivate: (() => void) | undefined;
+
+  /** Whoever has the player's part in the conversation. */
+  static get playerInTalk(): Creature {
+    return this.privateOwner ?? GameState.PartyManager.party[0];
+  }
+
   /**
    * dialog_non_dependant_list — participant names that may be
    * absent without blocking dialog entry send (ActionStartConversation ignore args).
@@ -467,7 +480,7 @@ export class CutsceneManager {
     const key = (participant || '').toLocaleLowerCase();
     if(!key){ return undefined; }
     if(key === 'player'){
-      return GameState.PartyManager.party[0];
+      return this.playerInTalk;
     }
     if(key === 'owner'){
       return this.owner || this.dialog?.owner;
@@ -622,18 +635,13 @@ export class CutsceneManager {
   /**
    * Cancel path movers and zero cam-relative WASD/stick state on the active party.
    * Dialog mode still ticks creatures; sticky axes otherwise keep the PC coasting.
-   * Private conversations only park speaker/listener (N16).
    */
   static stopPartyLocomotionForDialog() {
     const party = GameState.PartyManager?.party;
     if(!party?.length) return;
-    const privateConvo = this.privateConversation;
     for(let i = 0; i < party.length; i++){
       const member = party[i];
       if(!isCreature(member) || member.destroyed) continue;
-      if(privateConvo && !this.isDialogParticipant(member)){
-        continue;
-      }
       const creature = member as Creature;
       creature.cancelLocomotionActions();
       creature.clearLocomotionState(true);
@@ -652,7 +660,8 @@ export class CutsceneManager {
   }
 
   /** Multiplayer guest: gets ready to show a conversation the host is running. */
-  static beginFollowing(dialog: DLGObject, owner: GameObject, listener: GameObject) {
+  static beginFollowing(dialog: DLGObject, owner: GameObject, listener: GameObject, privateOwner?: Creature) {
+    this.privateOwner = privateOwner;
     this.active = true;
     this.conversationEpoch++;
     this.owner = dialog.owner = owner;
@@ -685,15 +694,17 @@ export class CutsceneManager {
     barkScreenX: number = -1,
     barkScreenY: number = -1,
   ) {
-    listener = listenForHero(listener);
+    const isPrivate = !!privateConversation || this.startsPrivately;
+    const privateOwner = isPrivate ? privateOwnerOf(listener, owner) : undefined;
+    if(!privateOwner) listener = listenForHero(listener);
     // Party-leader dialog: StartGlobalFade(0, 0, 0.75) then wait while
     // IsGlobalFading before position-swap + ChangeCharacter + StartDialog.
-    if(this.needsPartyDialogLeaderSwitch(owner, listener)){
+    if(!privateOwner && this.needsPartyDialogLeaderSwitch(owner, listener)){
       this.pendingPartyDialogSwitch = {
         dialog,
         owner,
         listener: listener ?? GameState.PartyManager.party[0],
-        privateConversation: !!privateConversation,
+        privateConversation: isPrivate,
         ignoreObjectNames: ignoreObjectNames || [],
         bag: openBag(),
         barkScreenX: typeof barkScreenX === 'number' ? barkScreenX : -1,
@@ -707,11 +718,13 @@ export class CutsceneManager {
       return;
     }
     this.pendingPartyDialogSwitch = undefined;
-    this.bag = openBag();
+    this.bag = privateOwner ? bagOf(privateOwner) : openBag();
+    this.privateOwner = privateOwner;
+    this.undoPrivate = privateOwner && rememberGlobals(privateOwner);
 
     this.active = true;
     this.conversationEpoch++;
-    this.privateConversation = !!privateConversation;
+    this.privateConversation = isPrivate;
     this.setDialogNonDependantNames(ignoreObjectNames);
     this.barkScreenX = typeof barkScreenX === 'number' ? barkScreenX : -1;
     this.barkScreenY = typeof barkScreenY === 'number' ? barkScreenY : -1;
@@ -824,7 +837,7 @@ export class CutsceneManager {
       !!this.listener?.isPM &&
       !this.listener.isPlayer &&
       this.listener !== GameState.PartyManager?.Player;
-    if(listenerIsCNPC && !GameState.PartyManager.IsPlayerPartyLeader()){
+    if(listenerIsCNPC && !this.privateOwner && !GameState.PartyManager.IsPlayerPartyLeader()){
       const speakTarget = this.owner as { partyInteract?: number | boolean };
       if(!speakTarget?.partyInteract){
         this.makePlayerLeaderForDialog();
@@ -1409,13 +1422,14 @@ export class CutsceneManager {
         // The conversation went away with its owner.
       }else if (!aborted) {
         if(this.dialog.scripts.onEndConversation){
-          withBag(this.bag, () => this.dialog.scripts.onEndConversation.run(this.owner, 0));
+          withTalk(this, () => this.dialog.scripts.onEndConversation.run(this.owner, 0));
         }
       }else{
         console.log('CutsceneManager.endConversation: onEndConversationAbort', this.dialog.scripts.onEndConversationAbort);
         if(this.dialog.scripts.onEndConversationAbort){
-          withBag(this.bag, () => this.dialog.scripts.onEndConversationAbort.run(this.owner, 0));
+          withTalk(this, () => this.dialog.scripts.onEndConversationAbort.run(this.owner, 0));
         }
+        this.undoPrivate?.();
       }
       this.dialog.releaseStuntActors();
       // SetDialogDelay — re-show equipped items at conversation end
@@ -1452,6 +1466,8 @@ export class CutsceneManager {
     // (unless CancelPostDialogCharacterSwitch).
     this.restorePostDialogLeader();
     leaveHeroPlace();
+    this.privateOwner = undefined;
+    this.undoPrivate = undefined;
 
     // overlay stop when leaving dialog (SetOverlayAnimation arg3=0).
     const stopOverlayOn = (obj: GameObject | undefined) => {
@@ -1858,8 +1874,9 @@ export class CutsceneManager {
     if(!destroyed && !dead && !notInParty){ return; }
 
     GameState.PartyManager.syncPlayerToActivePartyPC?.();
-    const active = GameState.PartyManager.getActivePlayer?.()
-      || GameState.PartyManager.party[0];
+    const active = this.privateOwner
+      ?? GameState.PartyManager.getActivePlayer?.()
+      ?? GameState.PartyManager.party[0];
     if(active && active !== listener){
       this.listener = active;
       if(this.dialog){
@@ -1882,7 +1899,8 @@ export class CutsceneManager {
     // Prefer living party PC — listener.isPM alone can be a stale dead Player
     // parked at a companion's position after PartyManager.Player desync.
     const player =
-      GameState.PartyManager.getActivePlayer?.()
+      this.privateOwner
+      || GameState.PartyManager.getActivePlayer?.()
       || (this.listener && this.listener.isPM ? this.listener : undefined)
       || GameState.PartyManager.party[0]
       || this.listener;

@@ -1,11 +1,15 @@
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
 import * as path from 'path';
 import { GameFileSystem } from '@core/filesystem/GameFileSystem';
+import { ResourceLoader } from '@core/loaders/ResourceLoader';
 import { ERFObject } from '@core/resource/ERFObject';
-import { hasMultiplayerMods, isMultiplayerMod, multiplayerArchives } from '@engine/multiplayer/mods/multiplayerMods';
+import { ResourceTypes } from '@core/resource/ResourceTypes';
+import { addToRunningModule, hasMultiplayerMods, isMultiplayerMod, multiplayerArchives } from '@engine/multiplayer/mods/multiplayerMods';
 import { welcomeHero } from '@engine/multiplayer/mods/newHeroScript';
 import { NEW_HERO_HOOK, walkerSeenBy } from '@engine/multiplayer/hero/storyParty';
 import { setMultiplayerRole } from '@engine/multiplayer/multiplayerRole';
+import { isPrivateGlobal } from '@engine/multiplayer/private-talks/privateThings';
+import { NWScript } from '@engine/nwscript/NWScript';
 import { GameState } from '@engine/runtime/GameState';
 
 let installed: string[];
@@ -28,6 +32,38 @@ describe('multiplayer mods', () => {
     setMultiplayerRole(role);
     expect(fileNames(await multiplayerArchives('END_M01AA'))).toEqual(['end_m01aa_mp.mod', 'global_mp.mod']);
     expect(fileNames(await multiplayerArchives('tar_m02aa'))).toEqual(['global_mp.mod']);
+  });
+
+  it('say what each player has for themselves, whichever module they are for', async () => {
+    const list = new TextEncoder().encode('global DAN_PATH_STATE');
+    jest.spyOn(ERFObject.prototype, 'getResource').mockImplementation(function(this: ERFObject){ return (path.basename(this.resource_path) === 'end_m01aa_mp.mod' ? {} : undefined) as any; });
+    jest.spyOn(ERFObject.prototype, 'getResourceBufferByResRef').mockResolvedValue(list);
+    setMultiplayerRole('guest');
+    await multiplayerArchives('tar_m02aa');
+    expect(isPrivateGlobal('dan_path_state')).toBe(true);
+    setMultiplayerRole('single');
+    await multiplayerArchives('tar_m02aa');
+    expect(isPrivateGlobal('dan_path_state')).toBe(false);
+  });
+
+  it('take over from scripts that were loaded before the game was opened', async () => {
+    const script = (...actions: number[]) => {
+      const code = actions.flatMap((action) => [5, 0, action >> 8, action & 255, 0]);
+      return new Uint8Array([...Buffer.from('NCS V1.0'), 0x42, 0, 0, 0, code.length + 13, ...code]);
+    };
+    const load = jest.spyOn(ResourceLoader, 'loadCachedResource').mockReturnValue(script(0));
+    jest.spyOn(ResourceLoader, 'AddModuleArchives').mockImplementation(async () => { load.mockReturnValue(script(0, 1)); });
+    (GameState as any).module = { filename: 'end_m01aa' };
+    jest.spyOn(ERFObject.prototype, 'load').mockImplementation(async function(this: ERFObject){
+      this.keyList = [{ resRef: 'K_Changed', resType: ResourceTypes.ncs }] as any;
+      return this;
+    });
+    const [idle, waiting, other] = [NWScript.Load('k_changed'), NWScript.Load('k_changed'), NWScript.Load('k_other')];
+    waiting.isStoreState = true;
+    setMultiplayerRole('host');
+    await addToRunningModule();
+    expect([idle, waiting, other, NWScript.Load('k_changed')].map((one) => one.instructions.size)).toEqual([2, 1, 1, 2]);
+    NWScript.scripts.clear();
   });
 
   it('are told from other files', async () => {

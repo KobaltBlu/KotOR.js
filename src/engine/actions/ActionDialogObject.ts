@@ -10,6 +10,7 @@ import type { GameObject } from "@engine/module/game-object/GameObject";
 import { DLGObject } from "@engine/dialog/DLGObject";
 import { Utility } from "@core/utility/Utility";
 import { Action } from "@engine/actions/Action";
+import { isMultiplayerHost } from "@engine/multiplayer/multiplayerRole";
 
 import { isCreature } from "@engine/module/guards/isCreature";
 import { isGameObject } from "@engine/module/guards/isGameObject";
@@ -141,7 +142,13 @@ export class ActionDialogObject extends Action {
     GameState.CutsceneManager.setDialogNonDependantNames(ignoreNames);
     if(typeof this.target.onDialog === 'function'){
       const epoch = GameState.CutsceneManager.conversationEpoch;
-      this.target.onDialog(this.owner, -1, this.conversation);
+      // OnDialog starts the conversation without being told whether it is private.
+      GameState.CutsceneManager.startsPrivately = bPrivate;
+      try{
+        this.target.onDialog(this.owner, -1, this.conversation);
+      }finally{
+        GameState.CutsceneManager.startsPrivately = false;
+      }
       if(
         // onDialog may have switched the mode, so don't trust the narrowing from above.
         (GameState.Mode as EngineMode) == EngineMode.DIALOG ||
@@ -152,6 +159,8 @@ export class ActionDialogObject extends Action {
       }
     }
 
+    if(this.isAnsweredPrivately()) return ActionStatus.COMPLETE;
+
     // No OnDialog script / dialog not started — same ownership/resref rules as BeginConversation.
     const dialogOwner = resolveDialogStartOwner(this.target, this.owner);
     const other = dialogOwner === this.target ? (effectiveListener || this.owner) : this.target;
@@ -161,6 +170,11 @@ export class ActionDialogObject extends Action {
     }
     GameState.CutsceneManager.startConversation(dialog, dialogOwner, other, bPrivate, ignoreNames, barkScreenX, barkScreenY);
     return ActionStatus.COMPLETE;
+  }
+
+  /** Whether the target is about to start a private conversation instead of the one asked for here. */
+  private isAnsweredPrivately(): boolean {
+    return isMultiplayerHost() && !!this.target.actionQueue?.some((action) => action instanceof ActionDialogObject && !!action.getParameter<number>(2));
   }
 
 }

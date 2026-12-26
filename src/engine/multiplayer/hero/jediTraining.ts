@@ -8,11 +8,15 @@ import { mainBag, withBag } from "@engine/multiplayer/bags/guestBags";
 import type { GuestHero } from "@engine/multiplayer/hero/guestHeroes";
 import { isGuestHero } from "@engine/multiplayer/hero/storyParty";
 import { OrderRefused } from "@engine/multiplayer/orders/OrderRefused";
+import { isPrivateItem } from "@engine/multiplayer/private-talks/privateThings";
+import { Planetary } from "@engine/world/Planetary";
 import { GameState } from "@engine/runtime/GameState";
 
 /**
  * In the first game the story turns the player into a Jedi. Guests' heroes are
- * trained along with them, each on the path their own player picks.
+ * trained along with them, each on the path their own player picks. This is for
+ * games without a mod that lets every player go through the training, and for
+ * guests who come when it can no longer be reached.
  */
 interface JediPath {
   classId: number;
@@ -32,10 +36,21 @@ export const CRYSTAL_TAG = 'dan13_plotcrys';
 
 export const isJedi = (creature: Creature): boolean => creature.classes.some((cls) => cls.isJedi());
 
+const DANTOOINE = 3;
+
+/** Once Dantooine is gone it is still on the galaxy map, but nobody can go there. */
+function isDantooineGone(): boolean {
+  const planet = Planetary.planets?.[DANTOOINE];
+  return !!planet?.enabled && !planet.selectable;
+}
+
+/** Whether a mod has every player trained by the masters themselves: then each has a crystal of their own. */
+export const isTaughtInPerson = (): boolean => isPrivateItem(CRYSTAL_TAG) && !isDantooineGone();
+
 /** The story has trained the player, but not yet this guest's hero. */
 export function isAwaitingTraining(creature: Creature | undefined): creature is Creature {
   const { Player } = GameState.PartyManager;
-  return GameState.GameKey !== GameEngineType.TSL && isGuestHero(creature) && !!Player && isJedi(Player) && !isJedi(creature);
+  return !isTaughtInPerson() && GameState.GameKey !== GameEngineType.TSL && isGuestHero(creature) && !!Player && isJedi(Player) && !isJedi(creature);
 }
 
 /** Trained, with the first level as a Jedi still to take. */
@@ -72,6 +87,10 @@ export function trainHero(creature: Creature, classId: number): void {
 export function takeJediGear(hero: GuestHero): Item[] {
   const { live } = hero;
   if(!live || GameState.GameKey === GameEngineType.TSL || !isJedi(live)) return [];
+  if(isTaughtInPerson()){
+    hero.hasRobe = hero.hasLightsaber = true;
+    return [];
+  }
   const given: Item[] = [];
   const give = (name: string, slot: number) => {
     const item: Item | undefined = GameState.Module.Area.Item.FromResRef(name);

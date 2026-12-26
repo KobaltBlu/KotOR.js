@@ -419,7 +419,7 @@ export class DLGObject {
       let creature: GameObject | undefined;
 
       if(key === 'player'){
-        creature = GameState.PartyManager.party[0];
+        creature = GameState.CutsceneManager.playerInTalk;
       }else if(key === 'owner'){
         creature = this.owner;
       }else{

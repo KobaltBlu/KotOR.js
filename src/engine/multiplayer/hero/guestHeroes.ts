@@ -14,10 +14,12 @@ import {
   describeLocker, LIGHTSABER_FIELD, INFO_FILE, MULTIPLAYER_FILE, NEW_FIELD, newMultiplayerFile, readLocker, readMultiplayerFile, replaceList, setText,
   structsIn, textOf, ROBE_FIELD,
 } from "@engine/multiplayer/guest-saves/multiplayerFile";
+import { describeGlobals, GLOBALS_FIELD, readGlobals } from "@engine/multiplayer/guest-saves/ownGlobals";
 import { COMPANION_GEAR_FIELD, companionGearPlaces, forgetCompanionGear, readPlaces } from "@engine/multiplayer/hero/companionGear";
 import { describeHero } from "@engine/multiplayer/hero/describeHero";
 import { LOCKERS_FIELD } from "@engine/multiplayer/hero/ownLocker";
 import type { OwnLocker } from "@engine/multiplayer/hero/ownLocker";
+import type { OwnGlobals } from "@engine/multiplayer/private-talks/privateTalk";
 import { GameState } from "@engine/runtime/GameState";
 import { Vector3 } from "@math";
 
@@ -37,6 +39,8 @@ export interface GuestHero {
   readonly bag: Bag;
   /** The containers in which they alone find some things. */
   readonly lockers: OwnLocker[];
+  /** What private talks have set for this player alone. */
+  readonly globals: OwnGlobals;
   /** Has yet to be given what a multiplayer mod has for a new hero. */
   isNew?: boolean;
   /** What they were already given as a Jedi. */
@@ -83,7 +87,7 @@ export function findHero(owner: string, taken: (hero: GuestHero) => boolean, cur
 
 /** Takes in a character that was just made. */
 export function addHero(owner: string, template: GFFObject): GuestHero {
-  const hero: GuestHero = { owner, number: FIRST_HERO_NUMBER + heroes.length, template, module: '', bag: [], lockers: [], isNew: true };
+  const hero: GuestHero = { owner, number: FIRST_HERO_NUMBER + heroes.length, template, module: '', bag: [], lockers: [], globals: new Map(), isNew: true };
   heroes.push(hero);
   return hero;
 }
@@ -105,6 +109,7 @@ export async function saveGuestHeroes(dir: string): Promise<void> {
     const items = entry.addField(new GFFField(GFFDataType.LIST, 'ItemList'));
     for(const item of hero.bag) items.addChildStruct(item.save());
     replaceList(entry, LOCKERS_FIELD, hero.lockers.map((locker) => describeLocker(locker, locker.things.map((item) => item.save()))));
+    replaceList(entry, GLOBALS_FIELD, describeGlobals(hero.globals));
     for(const [label, isGiven] of [[ROBE_FIELD, hero.hasRobe], [LIGHTSABER_FIELD, hero.hasLightsaber], [NEW_FIELD, hero.isNew]] as const){
       if(isGiven) entry.addField(new GFFField(GFFDataType.BYTE, label)).setValue(1);
     }
@@ -134,7 +139,7 @@ export async function loadGuestHeroes(dir: string): Promise<void> {
       template: GFFObject.FromStruct(entry.getFieldByLabel('Character').getChildStructs()[0]),
       bag: structsIn(entry, 'ItemList').map(itemFrom),
       hasRobe: entry.hasField(ROBE_FIELD), hasLightsaber: entry.hasField(LIGHTSABER_FIELD),
-      isNew: entry.hasField(NEW_FIELD),
+      isNew: entry.hasField(NEW_FIELD), globals: readGlobals(entry),
       lockers: structsIn(entry, LOCKERS_FIELD).map((locker) => ({ ...readLocker(locker), things: structsIn(locker, 'ItemList').map(itemFrom) })),
     });
   }

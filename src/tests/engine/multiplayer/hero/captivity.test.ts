@@ -27,7 +27,7 @@ beforeEach(() => {
 
 const robe = { tag: 'robe' };
 const medpac = { tag: 'medpac' };
-const key = { tag: 'key', plot: 1 };
+const key = { tag: 'key', plot: 1, getTag: () => 'key' };
 
 describe('a captured hero', () => {
   it('loses all they wear and carry to a locker', () => {

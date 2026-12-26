@@ -12,6 +12,7 @@ import type { GameObject } from "@engine/module/game-object/GameObject";
 import { GameState } from "@engine/runtime/GameState";
 import { makeOrder, OrderKind } from "@engine/multiplayer/orders/Order";
 import type { Order } from "@engine/multiplayer/orders/Order";
+import { privateSpeaker } from "@engine/multiplayer/private-talks/privateTalk";
 import type { ConversationLook, TalkMove } from "@engine/multiplayer/shared/ConversationSeat";
 
 type Role = 'single' | 'host' | 'guest';
@@ -21,6 +22,7 @@ export enum RemoteScreen {
   Store = 1,
   Workbench = 2,
   Chemicals = 3,
+  LevelUp = 4,
 }
 
 export interface RemoteScreenRequest {
@@ -229,10 +231,10 @@ export function openRemoteScreen(creature: Creature, request: RemoteScreenReques
   hooks.screen?.(creature, request);
 }
 
-/** Whoever used or spoke to the script's object, when a guest plays them. */
+/** Whoever the script is about: the one in a private talk, or who used or spoke to its object. Only when a guest plays them. */
 export function remoteUserOf(caller: unknown): Creature | undefined {
   if(role !== 'host') return undefined;
-  const user = (caller as { lastUsedBy?: Creature } | undefined)?.lastUsedBy ?? GameState.CutsceneManager.listener;
+  const user = privateSpeaker() ?? (caller as { lastUsedBy?: Creature } | undefined)?.lastUsedBy ?? GameState.CutsceneManager.listener;
   return isRemotelyPlayed(user) ? user as Creature : undefined;
 }
 

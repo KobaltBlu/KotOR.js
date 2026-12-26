@@ -6,6 +6,7 @@ import { GFFField } from "@core/resource/GFFField";
 import { GFFStruct } from "@core/resource/GFFStruct";
 import { GameEvent } from "@engine/events/GameEvent";
 import { openBag, withBag } from "@engine/multiplayer/bags/guestBags";
+import { privateSpeaker, withPrivateSpeaker } from "@engine/multiplayer/private-talks/privateTalk";
 
 /**
  * EventTimedEvent class.
@@ -20,6 +21,8 @@ export class EventTimedEvent extends GameEvent {
   offset: number;
   /** The guest's bag in use when this was set off. */
   readonly bag = openBag();
+  /** The player whose private talk set this off. */
+  readonly privateSpeaker = privateSpeaker();
 
   constructor(){
     super();
@@ -67,7 +70,7 @@ export class EventTimedEvent extends GameEvent {
     if(!this.script){ return; }
     this.script.setCaller(this.getCaller());
     this.script.seekTo(this.offset);
-    withBag(this.bag, () => this.script.runScript());
+    withPrivateSpeaker(this.privateSpeaker, () => withBag(this.bag, () => this.script.runScript()));
   }
 
   export(){

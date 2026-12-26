@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from '@jest/globals';
 import { ModuleTriggerType } from '@core/enums/module/ModuleTriggerType';
 import { ScriptHook } from '@core/enums/module/ScriptHook';
 import { EngineMode } from '@engine/enums/engine/EngineMode';
-import { FIRST_HERO_NUMBER, isHeroArriving, inTalk, isOutOfShot, ownHero, storyParty, walkerSeenBy } from '@engine/multiplayer/hero/storyParty';
+import { FIRST_HERO_NUMBER, isHeroArriving, inTalk, isOutOfShot, namedInTalk, ownHero, storyParty, walkerSeenBy } from '@engine/multiplayer/hero/storyParty';
 import { setMultiplayerRole } from '@engine/multiplayer/multiplayerRole';
 import { GameState } from '@engine/runtime/GameState';
 
@@ -16,6 +16,7 @@ const lead = (...party: any[]) => { (GameState as any).PartyManager = { party, P
 
 beforeEach(() => {
   lead(player, mine, other, trask);
+  (GameState as any).CutsceneManager = {};
   GameState.Mode = EngineMode.DIALOG;
   setMultiplayerRole('host');
 });
@@ -56,6 +57,19 @@ describe('guests\' heroes', () => {
     expect(inTalk(player)).toBe(mine);
     expect(inTalk(trask)).toBe(trask);
     expect([player, trask, mine, other].map(isOutOfShot)).toEqual([true, false, false, true]);
+  });
+
+  it('are seen in their own private conversation, by everyone', () => {
+    (GameState as any).CutsceneManager = { privateOwner: mine };
+    const seen = () => [player, trask, mine, other, sith].map((one) => !isOutOfShot(one));
+    expect(seen()).toEqual([false, true, true, false, true]);
+    expect(namedInTalk()).toBe(mine);
+    setMultiplayerRole('guest');
+    lead(other, player, mine, trask);
+    expect(seen()).toEqual([false, true, true, false, true]);
+    (GameState as any).CutsceneManager = { privateOwner: player };
+    expect(seen()).toEqual([true, true, false, false, true]);
+    expect(namedInTalk()).toBe(player);
   });
 
   it('leave the player in view for a guest who plays a companion', () => {

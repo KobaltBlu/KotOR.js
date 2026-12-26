@@ -13,6 +13,8 @@ import type { Creature } from "@engine/module/creature/Creature";
 import { commitMovement, resolvePlayerControlStep } from "@engine/movement";
 import { carriedBy, mainBag, setBagOwners } from "@engine/multiplayer/bags/guestBags";
 import type { Bag } from "@engine/multiplayer/bags/guestBags";
+import { setGlobalOwners } from "@engine/multiplayer/private-talks/privateTalk";
+import type { OwnGlobals } from "@engine/multiplayer/private-talks/privateTalk";
 import { setMultiplayerRole, setRemoteCreatures, showGift } from "@engine/multiplayer/multiplayerRole";
 import { addHero, benchAll, benchHero, bringToLeader, campaignId, enterHero, findHero, heroName, isPresent, placeOf } from "@engine/multiplayer/hero/guestHeroes";
 import type { GuestHero } from "@engine/multiplayer/hero/guestHeroes";
@@ -110,7 +112,7 @@ export class HostGame {
   #conversation = new HostConversation(() => [HOST_PLAYER_ID, ...this.session.playing().map((g) => g.id)], (player, classId) => {
     const seat = this.#seats.get(player);
     if(seat) seat.path = classId;
-  });
+  }, (creature) => creature === GameState.PartyManager.Player ? HOST_PLAYER_ID : this.#playerOf(creature)?.id);
   #seat = new ConversationSeat(conversationTable(() => this.session.players(), () => HOST_PLAYER_ID, () => this.now()));
   #seatMark = '';
   #lastUpdate = 0;
@@ -443,16 +445,19 @@ export class HostGame {
     this.#handOutBags();
   }
 
-  /** A guest's hero always uses their bag, and a companion does while a guest plays them. */
+  /** A guest's hero always uses their bag, and a companion does while a guest plays them. What private talks set belongs to the hero alone. */
   #handOutBags(): void {
     const owners = new Map<number, Bag>();
+    const globals = new Map<number, OwnGlobals>();
     for(const [playerId, { hero }] of this.#seats){
       if(!hero) continue;
       if(hero.live) owners.set(hero.live.id, hero.bag);
+      if(hero.live) globals.set(hero.live.id, hero.globals);
       const played = this.creatureOf(playerId);
       if(played && this.walks.has(played.id)) owners.set(played.id, hero.bag);
     }
     setBagOwners(owners);
+    setGlobalOwners(globals);
   }
 
   #loaded(guest: Guest): void {
@@ -756,6 +761,7 @@ export class HostGame {
     this.session.close(reason);
     benchAll();
     setBagOwners(new Map());
+    setGlobalOwners(new Map());
     setMultiplayerRole('single');
   }
 }

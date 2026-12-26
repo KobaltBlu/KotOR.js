@@ -1,5 +1,6 @@
 import { isRemotelyPlayed, openRemoteScreen, RemoteScreen, remoteUserOf } from "@engine/multiplayer/multiplayerRole";
 import { withBagOf } from "@engine/multiplayer/bags/guestBags";
+import { privateSpeaker } from "@engine/multiplayer/private-talks/privateTalk";
 import { isGuestHero, isHeroArriving, partySeenBy, storyParty, walkerSeenBy } from "@engine/multiplayer/hero/storyParty";
 import { Box3, MathUtils, Vector2, Vector3 } from "@math";
 import { GpuOdysseyModel } from "@engine/render/gpu/GpuOdysseyModel";
@@ -3306,7 +3307,7 @@ NWScriptDefK1.Actions = {
       // a companion included after the player switches to them (the Taris
       // Sith base door opens when T3-M4, under control, walks up to it).
       const controlled = GameState.PartyManager.party?.[0] ?? GameState.PartyManager.getPCIteratorList()[0];
-      return (args[0] && (args[0] === controlled || isHeroArriving(this, args[0]))) ? NW_TRUE : NW_FALSE;
+      return (args[0] && (args[0] === controlled || args[0] === privateSpeaker() || isHeroArriving(this, args[0]))) ? NW_TRUE : NW_FALSE;
     }
   },
   218:{
@@ -4091,7 +4092,13 @@ NWScriptDefK1.Actions = {
     args: [],
     action: function(this: NWScriptInstance, args: []){
       // ShowLevelUpGUI â†’ ShowLevelUpGUI
-      return GameState.LevelUpManager?.showLevelUpGUI?.() ? NW_TRUE : NW_FALSE;
+      const speaker = privateSpeaker();
+      if(speaker && isRemotelyPlayed(speaker)){
+        if(!speaker.canLevelUp()) return NW_FALSE;
+        openRemoteScreen(speaker, { screen: RemoteScreen.LevelUp });
+        return NW_TRUE;
+      }
+      return GameState.LevelUpManager?.showLevelUpGUI?.(speaker) ? NW_TRUE : NW_FALSE;
     }
   },
   266:{

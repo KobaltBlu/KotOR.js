@@ -1,6 +1,7 @@
 import type { Creature } from "@engine/module/creature/Creature";
 import type { GameObject } from "@engine/module/game-object/GameObject";
 import { isGuestHero } from "@engine/multiplayer/hero/storyParty";
+import { isMultiplayerHost } from "@engine/multiplayer/multiplayerRole";
 import { GameState } from "@engine/runtime/GameState";
 
 /** Metres the player may have been moved for the swap to still be undone afterwards. */
@@ -8,6 +9,12 @@ const SAME_PLACE = 1;
 
 let speaker: Creature | undefined;
 let swapped: { hero: Creature; x: number; y: number } | undefined;
+
+/** The player among these whose conversation it is when it is private. In a game for one it makes no difference. */
+export function privateOwnerOf(...people: GameObject[]): Creature | undefined {
+  if(!isMultiplayerHost()) return undefined;
+  return people.find((one): one is Creature => isGuestHero(one) || one === GameState.PartyManager.Player);
+}
 
 /** A guest's hero is spoken to: the story talks to the player, as it does when a companion starts a conversation. */
 export function listenForHero(listener: GameObject): GameObject {

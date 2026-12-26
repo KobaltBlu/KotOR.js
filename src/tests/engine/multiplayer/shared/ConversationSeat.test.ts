@@ -6,7 +6,7 @@ const NAMES = ['Luke', 'Bastila', 'Carth'];
 const voter = (player: number, picked = false) => ({ player, picked });
 
 const body = (changes: Partial<DialogBody> = {}): DialogBody => ({
-  open: true, conversation: 1, resref: 'talk', owner: 50, listener: 10, line: 1, entry: 0, waiting: true, replies: [0, 1],
+  open: true, conversation: 1, resref: 'talk', owner: 50, listener: 10, speaker: 0, line: 1, entry: 0, waiting: true, replies: [0, 1],
   voting: false, seconds: 0, voters: [], skips: [], leaves: [], ...changes,
 });
 
@@ -17,6 +17,16 @@ function sit(self: number) {
 }
 
 describe('ConversationSeat', () => {
+  it('leaves a private conversation to whoever started it', () => {
+    const talk = body({ speaker: 11, voters: [voter(1)] });
+    const others = sit(0).seat;
+    others.take(talk);
+    expect(others.look()).toEqual({ canPick: false, marked: -1, notice: 'Only Bastila can answer here.' });
+    const own = sit(1).seat;
+    own.take(talk);
+    expect(own.look()).toEqual({ canPick: true, marked: -1, notice: '' });
+  });
+
   it('lets everyone pick once when the group votes', () => {
     const { seat, clock } = sit(1);
     seat.take(body({ voting: true, voters: [voter(0), voter(1)] }));

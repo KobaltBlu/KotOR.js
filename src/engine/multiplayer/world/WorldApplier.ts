@@ -172,11 +172,11 @@ export class WorldApplier {
 
   /**
    * In a conversation this player sees their own hero in the place of the host's
-   * character: standing there and moving the same way.
+   * character: standing there and moving the same way. In a private one everyone is themselves.
    */
   #standIn(hero: Creature): boolean {
     const player = GameState.PartyManager.Player;
-    const actor = GameState.Mode === EngineMode.DIALOG && player && player !== hero ? this.#replicas.get(player.id) : undefined;
+    const actor = GameState.Mode === EngineMode.DIALOG && !GameState.CutsceneManager.privateOwner && player && player !== hero ? this.#replicas.get(player.id) : undefined;
     if(!actor){
       const own = this.#replicas.get(hero.id);
       if(this.#standsIn && own) own.clipPending = true;

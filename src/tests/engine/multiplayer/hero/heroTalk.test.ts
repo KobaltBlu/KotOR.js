@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it } from '@jest/globals';
-import { leaveHeroPlace, listenForHero, takeHeroPlace } from '@engine/multiplayer/hero/heroTalk';
+import { leaveHeroPlace, listenForHero, privateOwnerOf, takeHeroPlace } from '@engine/multiplayer/hero/heroTalk';
 import { FIRST_HERO_NUMBER } from '@engine/multiplayer/hero/storyParty';
+import { setMultiplayerRole } from '@engine/multiplayer/multiplayerRole';
 import { GameState } from '@engine/runtime/GameState';
 
 const standAt = (npcId: number, x: number): any => ({
@@ -35,6 +36,16 @@ describe('a conversation a guest\'s hero starts', () => {
     player.setPosition(80, 0, 0);
     leaveHeroPlace();
     expect([player.position.x, hero.position.x]).toEqual([80, 0]);
+  });
+
+  it('is the hero\'s own when it is private, on the host\'s machine', () => {
+    const master = standAt(2, 5);
+    expect(privateOwnerOf(hero, master)).toBeUndefined();
+    setMultiplayerRole('host');
+    expect(privateOwnerOf(hero, master)).toBe(hero);
+    expect(privateOwnerOf(master, player)).toBe(player);
+    expect(privateOwnerOf(master)).toBeUndefined();
+    setMultiplayerRole('single');
   });
 
   it('moves nobody when someone else is spoken to', () => {

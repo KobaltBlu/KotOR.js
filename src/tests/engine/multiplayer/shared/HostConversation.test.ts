@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { ConversationState } from '@core/enums/dialog/ConversationState';
 import { TalkMove } from '@engine/multiplayer/shared/ConversationSeat';
-import { HostConversation } from '@engine/multiplayer/shared/HostConversation';
+import { HostConversation, PRIVATE_PATIENCE } from '@engine/multiplayer/shared/HostConversation';
 import { decodeShared, SharedEvent } from '@engine/multiplayer/shared/sharedEvents';
 import { GameState } from '@engine/runtime/GameState';
 
@@ -107,6 +107,55 @@ describe('HostConversation', () => {
     talk.move(HOST, TalkMove.Skip);
     talk.update(0.1);
     expect(cutscene.playerSkipEntry).toHaveBeenCalledTimes(1);
+  });
+
+  describe('in private', () => {
+    beforeEach(() => {
+      cutscene.privateOwner = bastila;
+      talk = new HostConversation(() => players, undefined, (creature: any) => creature === bastila ? GUEST : HOST);
+      talk.update(0);
+    });
+
+    it('takes answers from the owner alone, at once', () => {
+      expect(talk.body()).toMatchObject({ speaker: bastila.id, voting: false, voters: [{ player: GUEST }] });
+      talk.move(HOST, TalkMove.Reply, 0);
+      talk.update(0.1);
+      expect(cutscene.onReplySelect).not.toHaveBeenCalled();
+      talk.move(GUEST, TalkMove.Reply, 1);
+      expect(cutscene.onReplySelect.mock.calls).toEqual([[replies[1]]]);
+    });
+
+    it('lets only the owner skip and leave', () => {
+      speaking();
+      talk.move(HOST, TalkMove.Skip);
+      talk.move(HOST, TalkMove.Leave);
+      talk.update(0.1);
+      expect(cutscene.playerSkipEntry).not.toHaveBeenCalled();
+      expect(cutscene.endConversation).not.toHaveBeenCalled();
+      talk.move(GUEST, TalkMove.Skip);
+      talk.update(0.1);
+      expect(cutscene.playerSkipEntry).toHaveBeenCalledTimes(1);
+      talk.move(GUEST, TalkMove.Leave);
+      talk.update(0.1);
+      expect(cutscene.endConversation).toHaveBeenCalledWith(true);
+    });
+
+    it('is broken off when the owner is gone', () => {
+      players = [HOST];
+      talk.update(0.1);
+      expect(cutscene.endConversation).toHaveBeenCalledWith(true);
+    });
+
+    it('is broken off when the owner never answers, but not while someone speaks or the game is paused', () => {
+      speaking();
+      talk.update(PRIVATE_PATIENCE * 2);
+      Object.assign(cutscene, { currentEntry: undefined, currentReplies: replies, state: ConversationState.WAITING_FOR_PC_CHOICE });
+      talk.update(PRIVATE_PATIENCE);
+      talk.update(0);
+      expect(cutscene.endConversation).not.toHaveBeenCalled();
+      talk.update(1);
+      expect(cutscene.endConversation).toHaveBeenCalledWith(true);
+    });
   });
 
   it('sends the whole state of the vote', () => {

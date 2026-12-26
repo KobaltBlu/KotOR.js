@@ -45,9 +45,15 @@ export class ConversationSeat {
   /** Everyone picks once; after that there are only the others to wait for. */
   get canPick(): boolean {
     const body = this.#body;
+    if(this.#isWatching(body)) return false;
     if(!body?.voting) return true;
     const self = this.table.self();
     return this.#pick < 0 && body.voters.some((v) => v.player === self && !v.picked);
+  }
+
+  /** This conversation is another player's alone. */
+  #isWatching(body?: DialogBody): boolean {
+    return !!body?.speaker && !body.voters.some((v) => v.player === this.table.self());
   }
 
   picked(reply: number): void {
@@ -61,6 +67,7 @@ export class ConversationSeat {
   }
 
   #notice(body: DialogBody): string {
+    if(this.#isWatching(body)) return body.voters.length ? `Only ${this.table.nameOf(body.voters[0].player)} can answer here.` : '';
     const self = this.table.self();
     return this.#wishNotice(body, body.leaves, self, 'end this conversation')
       || (body.waiting ? this.#choiceNotice(body, self) : this.#wishNotice(body, body.skips, self, 'skip this line'));

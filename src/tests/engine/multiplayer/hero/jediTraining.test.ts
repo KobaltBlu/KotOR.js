@@ -4,6 +4,8 @@ import { ModuleCreatureArmorSlot } from '@core/enums/module/ModuleCreatureArmorS
 import { CreatureClass } from '@engine/combat/CreatureClass';
 import { isAwaitingTraining, isNewJedi, takeJediGear, trainHero } from '@engine/multiplayer/hero/jediTraining';
 import { FIRST_HERO_NUMBER } from '@engine/multiplayer/hero/storyParty';
+import { setPrivateThings } from '@engine/multiplayer/private-talks/privateThings';
+import { Planetary } from '@engine/world/Planetary';
 import { GameState } from '@engine/runtime/GameState';
 
 const SOLDIER = 0;
@@ -50,6 +52,22 @@ describe('a guest\'s hero', () => {
     expect(isAwaitingTraining(someone(3, classOf(SOLDIER, 4)))).toBe(false);
     (GameState as any).GameKey = GameEngineType.TSL;
     expect(isAwaitingTraining(hero)).toBe(false);
+  });
+
+  it('goes to the masters when a mod has them teach everyone, for as long as Dantooine is there', () => {
+    setPrivateThings(['item dan13_plotcrys']);
+    const { classes } = hero;
+    expect(isAwaitingTraining(hero)).toBe(false);
+    hero.classes = [classOf(SOLDIER, 2), classOf(GUARDIAN, 1)];
+    expect(takeJediGear(guestHero)).toEqual([]);
+    hero.classes = classes;
+    Planetary.planets = [undefined, undefined, undefined, { enabled: true, selectable: false }] as any;
+    expect(isAwaitingTraining(hero)).toBe(true);
+    hero.classes = [classOf(SOLDIER, 2), classOf(GUARDIAN, 1)];
+    // The masters gave them theirs.
+    expect(takeJediGear(guestHero)).toEqual([]);
+    Planetary.planets = [];
+    setPrivateThings([]);
   });
 
   it('becomes a Jedi with the first level still to take', () => {

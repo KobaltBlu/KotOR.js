@@ -3,6 +3,7 @@ import { DLGConversationType } from "@core/enums/dialog/DLGConversationType";
 import { DLGObject } from "@engine/dialog/DLGObject";
 import type { DLGNode } from "@engine/dialog/DLGNode";
 import { EngineMode } from "@engine/enums/engine/EngineMode";
+import type { Creature } from "@engine/module/creature/Creature";
 import { inTalk } from "@engine/multiplayer/hero/storyParty";
 import type { ConversationSeat, DialogBody } from "@engine/multiplayer/shared/ConversationSeat";
 import { EngineModeController } from "@engine/runtime/EngineModeController";
@@ -54,7 +55,10 @@ export class DialogFollower {
     this.#waiting = false;
     const cutscene = GameState.CutsceneManager;
     cutscene.stopPartyLocomotionForDialog();
-    cutscene.beginFollowing(dialog, inTalk(owner), inTalk(GetClientObjectById.call(GameState.GameObjectManager, body.listener)) ?? GameState.PartyManager.party[0]);
+    const listener = GetClientObjectById.call(GameState.GameObjectManager, body.listener);
+    const speaker = body.speaker ? GetClientObjectById.call(GameState.GameObjectManager, body.speaker) as Creature | undefined : undefined;
+    if(speaker) cutscene.beginFollowing(dialog, owner, listener ?? speaker, speaker);
+    else cutscene.beginFollowing(dialog, inTalk(owner), inTalk(listener) ?? GameState.PartyManager.party[0]);
     EngineModeController.SetEngineMode(EngineMode.DIALOG);
     cutscene.cutsceneMode = dialog.isAnimatedCutscene ? CutsceneMode.ANIMATED : CutsceneMode.DIALOG;
     void Promise.all([dialog.loadStuntCamera(), dialog.loadStuntActors(), dialog.loadBackgroundMusic()]).then(() => {

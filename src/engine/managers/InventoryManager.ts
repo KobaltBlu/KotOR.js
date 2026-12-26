@@ -12,6 +12,7 @@ import { BaseItemType } from "@core/enums/combat/BaseItemType";
 import { UIIconTimerType } from "@engine/enums/engine/UIIconTimerType";
 import { GameEngineType } from "@core/enums/engine/GameEngineType";
 import { bagHolding, carriedElsewhere, mainBag, openBag } from "@engine/multiplayer/bags/guestBags";
+import { isPrivateItem } from "@engine/multiplayer/private-talks/privateThings";
 // import { PartyManager } from "@engine/managers/PartyManager";
 
 /** "Acquired <CUSTOM0> Components." / "Acquired <CUSTOM0> Chemicals." */
@@ -290,6 +291,7 @@ export class InventoryManager {
   /** An item one of the other players carries, for quests that ask after it. */
   static findElsewhere(sTag = ''): Item | undefined {
     const tag = sTag.toLowerCase();
+    if(isPrivateItem(tag)) return undefined;
     return carriedElsewhere().find((item) => item.getTag().toLowerCase() === tag);
   }
 

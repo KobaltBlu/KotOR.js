@@ -25,6 +25,12 @@ export function ownHero(): Creature | undefined {
   return isGuestHero(leader) ? leader : undefined;
 }
 
+/** Whose name the conversation uses for the player, when it is not the main character's. */
+export function namedInTalk(): Creature | undefined {
+  const { privateOwner } = GameState.CutsceneManager;
+  return privateOwner && (isMultiplayerGuest() || isGuestHero(privateOwner)) ? privateOwner : ownHero();
+}
+
 /** Who plays the player's part in a conversation on this machine: each player sees their own hero in it. */
 export function inTalk<T extends GameObject | undefined>(object: T): T | Creature {
   const { Player } = GameState.PartyManager;
@@ -37,9 +43,11 @@ export function isDressedHere(creature: Creature): boolean {
   return !isMultiplayerHost() || !(isGuestHero(creature) || isRemotelyPlayed(creature));
 }
 
-/** In a conversation the other players' heroes stay out of the picture, as each would stand in the same place. */
+/** In a conversation the other players' heroes stay out of the picture, as each would stand in the same place. A private one shows whose it is. */
 export function isOutOfShot(object: GameObject): boolean {
   if(!object.isPM || GameState.Mode !== EngineMode.DIALOG || !(isMultiplayerHost() || isMultiplayerGuest())) return false;
+  const { privateOwner } = GameState.CutsceneManager;
+  if(privateOwner) return object !== privateOwner && (isGuestHero(object) || object === GameState.PartyManager.Player);
   const own = ownHero();
   if(isGuestHero(object)) return object !== own;
   return !!own && object === GameState.PartyManager.Player;

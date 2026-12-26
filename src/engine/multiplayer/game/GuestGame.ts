@@ -8,7 +8,7 @@ import { GuestSession } from "@engine/multiplayer/session/GuestSession";
 import type { GuestEvents } from "@engine/multiplayer/session/GuestSession";
 import type { GameIdentity } from "@engine/multiplayer/session/HostSession";
 import { enterSavedHeroes } from "@engine/multiplayer/hero/guestHeroes";
-import { isAwaitingTraining, isNewJedi } from "@engine/multiplayer/hero/jediTraining";
+import { isAwaitingTraining, isNewJedi, isTaughtInPerson } from "@engine/multiplayer/hero/jediTraining";
 import { pathRows } from "@engine/multiplayer/hero/pathRows";
 import { choicesOf } from "@engine/multiplayer/hero/makeHero";
 import { WatchingEye } from "@engine/multiplayer/game/WatchingEye";
@@ -270,7 +270,7 @@ export class GuestGame {
   #continueTraining(): void {
     const { creature } = this;
     if(!creature || GameState.Mode !== EngineMode.INGAME) return;
-    const step = isAwaitingTraining(creature) ? 'path' : isGuestHero(creature) && isNewJedi(creature) ? 'level' : '';
+    const step = isAwaitingTraining(creature) ? 'path' : isGuestHero(creature) && !isTaughtInPerson() && isNewJedi(creature) ? 'level' : '';
     if(step === this.#training) return;
     this.#training = step;
     if(step === 'path') this.#picksPath(creature);

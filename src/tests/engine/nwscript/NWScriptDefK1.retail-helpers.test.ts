@@ -11,6 +11,7 @@
 import { afterEach, describe, expect, it, jest } from '@jest/globals';
 import * as fs from 'fs';
 import { isHeroArriving } from '@engine/multiplayer/hero/storyParty';
+import { privateSpeaker } from '@engine/multiplayer/private-talks/privateTalk';
 import { srcPath } from '@/tests/helpers/paths';
 
 const src = fs.readFileSync(srcPath('engine', 'nwscript', 'NWScriptDefK1.ts'), 'utf8');
@@ -19,7 +20,7 @@ function actionFor(name: string, GameState: any): (args: any[]) => any {
   const re = new RegExp(`name: "${name}",[\\s\\S]*?action: function\\([^)]*\\)\\{([\\s\\S]*?)\\r?\\n    \\}\\r?\\n  \\},`);
   const match = src.match(re);
   if(!match) throw new Error(`${name} not found`);
-  return new Function('GameState', 'NW_TRUE', 'NW_FALSE', 'isHeroArriving', 'args', match[1]).bind(null, GameState, 1, 0, isHeroArriving) as any;
+  return new Function('GameState', 'NW_TRUE', 'NW_FALSE', 'isHeroArriving', 'privateSpeaker', 'args', match[1]).bind(null, GameState, 1, 0, isHeroArriving, privateSpeaker) as any;
 }
 
 describe('NWScript K1 retail helpers', () => {

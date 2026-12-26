@@ -9,9 +9,11 @@ import {
   setField, setText, structsIn, textOf,
 } from "@engine/multiplayer/guest-saves/multiplayerFile";
 
+import { describeGlobals, GLOBALS_FIELD, readGlobals, swapGlobals } from "@engine/multiplayer/guest-saves/ownGlobals";
 import { COMPANION_GEAR_FIELD, readPlaces } from "@engine/multiplayer/hero/companionGear";
 import { CRYSTAL_TAG, JEDI_PATHS } from "@engine/multiplayer/hero/jediTraining";
 import { LOCKERS_FIELD, PRISON_AREA } from "@engine/multiplayer/hero/ownLocker";
+import { isPrivateItem } from "@engine/multiplayer/private-talks/privateThings";
 
 export type SaveFiles = Map<string, Uint8Array>;
 
@@ -30,6 +32,7 @@ export interface GuestSaveRequest {
 }
 
 const PORTRAITS = 3;
+const GLOBALS_FILE = 'GLOBALVARS.res';
 /** Where someone stands, which stays the host's when the guest was not in that area. */
 const PLACE = ['XPosition', 'YPosition', 'ZPosition', 'XOrientation', 'YOrientation', 'ZOrientation'];
 /** What only the main character's entry has. */
@@ -87,7 +90,7 @@ const hasJediGear = (host: GFFStruct, items: GFFStruct[]): boolean =>
   structsIn(host, 'ClassList').some((cls) => JEDI_PATHS.some(({ classId }) => classId === numberOf(cls, 'Class'))) &&
   !items.some((item) => textOf(item, 'Tag').toLowerCase() === CRYSTAL_TAG);
 
-const isStoryItem = (item: GFFStruct): boolean => numberOf(item, 'Plot') !== 0;
+const isStoryItem = (item: GFFStruct): boolean => numberOf(item, 'Plot') !== 0 && !isPrivateItem(textOf(item, 'Tag'));
 
 /** Puts these things into the container in place of the host's own, and returns those and the places the companion's gear is in now. What the party shares stays: story items, and a companion's gear in the given places. */
 async function swapLocker(world: ERFObject, areaName: string, tag: string, things: GFFStruct[], places: number[]): Promise<{ items: GFFStruct[]; places: number[] } | undefined> {
@@ -168,10 +171,10 @@ export async function makeGuestSave(host: SaveFiles, request: GuestSaveRequest):
   for(const locker of structsIn(own, LOCKERS_FIELD)){
     const { area, tag } = readLocker(locker);
     isRobbedHere ||= area === last;
-    const swapped = await swapLocker(world, area, tag, structsIn(locker, 'ItemList'), area === PRISON_AREA ? places : []);
-    if(!swapped) continue;
-    hostLockers.push(describeLocker({ area, tag }, swapped.items));
-    if(area === PRISON_AREA) hostPlaces = swapped.places;
+    const changed = await swapLocker(world, area, tag, structsIn(locker, 'ItemList'), area === PRISON_AREA ? places : []);
+    if(!changed) continue;
+    hostLockers.push(describeLocker({ area, tag }, changed.items));
+    if(area === PRISON_AREA) hostPlaces = changed.places;
   }
 
   const stock = new GFFObject(await world.getResourceBufferByResRef('inventory', ResourceTypes.res));
@@ -182,15 +185,22 @@ export async function makeGuestSave(host: SaveFiles, request: GuestSaveRequest):
   world.addResource('inventory', ResourceTypes.res, stock.getExportBuffer());
   files.set('SAVEGAME.sav', world.getExportBuffer());
 
+  // The story as this guest has it. The others keep theirs, which they no longer share with the main character.
+  const globals = readGlobals(own);
+  const swapped = globals.size ? swapGlobals(need(GLOBALS_FILE), globals) : undefined;
+  if(swapped) files.set(GLOBALS_FILE, swapped.data);
+  const others = heroes.filter((entry) => entry !== own).map(copyOf);
+  if(swapped) for(const other of others) replaceList(other, GLOBALS_FIELD, describeGlobals(new Map([...swapped.before, ...readGlobals(other)])));
+
   const info = new GFFObject(need(INFO_FILE));
   setText(info.RootNode, 'SAVEGAMENAME', request.title);
   if(info.RootNode.hasField('PCNAME')) setText(info.RootNode, 'PCNAME', request.heroName);
   if(!isStandIn && request.hostPortrait >= 0){
-    const others: string[] = [];
+    const portraits: string[] = [];
     for(let i = 0; i < PORTRAITS; i++){
-      if(i !== request.hostPortrait && info.RootNode.hasField(`PORTRAIT${i}`)) others.push(textOf(info.RootNode, `PORTRAIT${i}`));
+      if(i !== request.hostPortrait && info.RootNode.hasField(`PORTRAIT${i}`)) portraits.push(textOf(info.RootNode, `PORTRAIT${i}`));
     }
-    [request.heroPortrait, ...others].forEach((name, i) => setField(info.RootNode, GFFDataType.RESREF, `PORTRAIT${i}`, name));
+    [request.heroPortrait, ...portraits].forEach((name, i) => setField(info.RootNode, GFFDataType.RESREF, `PORTRAIT${i}`, name));
   }
   const infoData = info.getExportBuffer();
   files.set(INFO_FILE, infoData);
@@ -205,7 +215,8 @@ export async function makeGuestSave(host: SaveFiles, request: GuestSaveRequest):
   replaceList(hostEntry, 'ItemList', hostItems.filter((item) => !isCompanions && !isStoryItem(item)).map(copyOf));
   if(hasJediGear(hostHero, hostItems)) for(const label of [ROBE_FIELD, LIGHTSABER_FIELD]) setField(hostEntry, GFFDataType.BYTE, label, 1);
   replaceList(hostEntry, LOCKERS_FIELD, hostLockers);
-  replaceList(next.RootNode, 'Heroes', [hostEntry, ...heroes.filter((entry) => entry !== own).map(copyOf)]);
+  replaceList(hostEntry, GLOBALS_FIELD, describeGlobals(swapped?.before ?? new Map()));
+  replaceList(next.RootNode, 'Heroes', [hostEntry, ...others]);
   files.set(MULTIPLAYER_FILE, next.getExportBuffer());
   return files;
 }

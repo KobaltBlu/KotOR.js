@@ -4,7 +4,7 @@ import { giveItem } from '@engine/multiplayer/orders/giveItem';
 import { GameState } from '@engine/runtime/GameState';
 
 const thing = (tag: string, stack = 1, plot = 0): any => ({
-  tag, plot, stack, getStackSize(){ return this.stack; }, setStackSize(n: number){ this.stack = n; }, clone(){ return thing(tag, this.stack, plot); },
+  tag, plot, stack, getTag: () => tag, getStackSize(){ return this.stack; }, setStackSize(n: number){ this.stack = n; }, clone(){ return thing(tag, this.stack, plot); },
 });
 const list = (bag: any[]) => bag.map((i) => `${i.tag} ${i.stack}`);
 

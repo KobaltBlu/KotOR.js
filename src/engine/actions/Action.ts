@@ -20,6 +20,7 @@ import {
 import { isCreature } from "@engine/module/guards/isCreature";
 import { isGameObject } from "@engine/module/guards/isGameObject";
 import { openBag } from "@engine/multiplayer/bags/guestBags";
+import { privateSpeaker } from "@engine/multiplayer/private-talks/privateTalk";
 
 /**
  * Base class for all game actions in the engine.
@@ -48,6 +49,9 @@ export class Action {
 
   /** The guest's bag in use when this was asked for, which its items go to and come from. */
   readonly bag = openBag();
+
+  /** The player whose private talk this was asked for in. */
+  readonly privateSpeaker = privateSpeaker();
 
   /** The object performing the action */
   owner: GameObject;
