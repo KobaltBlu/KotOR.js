@@ -1,7 +1,7 @@
 import { CombatRound } from "@engine/combat/CombatRound";
 import { type CreatureClass } from "@engine/combat/CreatureClass";
 import { EffectACDecrease, EffectSetState } from "@engine/effects";
-import { isSetStateImmune } from "@engine/effects/setStateEffect";
+import { isLinkImmune } from "@engine/effects/linkImmunity";
 import { CombatFeatType } from "@core/enums/combat/CombatFeatType";
 import { TalentObjectType } from "@engine/enums/engine";
 import { GameEffectDurationType } from "@core/enums/effects";
@@ -352,7 +352,7 @@ export class TalentFeat extends TalentObject {
     stun.setCreator(attacker);
     this.applyTemporaryExpire(stun, FEAT_STUN_DURATION_SEC);
 
-    if(isSetStateImmune(defender, GameEffectSetStateType.CUT_SCENE_STUNNED, false, attacker)){
+    if(isLinkImmune(defender, stun)){
       return undefined;
     }
     // FortitudeSave (SavingThrowRoll type 1) — apply only on failure

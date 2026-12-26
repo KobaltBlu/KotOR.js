@@ -76,6 +76,7 @@ import { WeaponWield } from '@core/enums/combat/WeaponWield';
 import { WeaponType } from '@core/enums/combat/WeaponType';
 import { ModuleCreatureArmorSlot } from '@core/enums/module/ModuleCreatureArmorSlot';
 import { GameObjectType } from '@core/enums/module/GameObjectType';
+import { GameEffectType } from '@core/enums/effects/GameEffectType';
 import { GameState } from '@engine/runtime/GameState';
 import { mitigateDamageAmount } from '@engine/combat/damageMitigation';
 
@@ -328,6 +329,17 @@ describe('combat retail rules', () => {
       jest.spyOn(round, 'hasEffectImmunity').mockReturnValue(true);
       expect(round.resolveSneakAttack(attacker, target, new CombatAttackData())).toBe(false);
     });
+  });
+
+  it('immunity from a worn item counts against everyone', () => {
+    const races = GameState.SWRuleSet?.racialTypeCount ?? 0;
+    const worn = [1, races];
+    const target: any = { effects: [{ type: GameEffectType.EffectImmunity, getInt: (i: number) => worn[i] }] };
+    const round = new CombatRound(makeCreature());
+    const enemy: any = { race: 6, getGoodEvil: () => 10 };
+    expect(round.hasEffectImmunity(target, 1)).toBe(true);
+    expect(round.hasEffectImmunity(target, 1, enemy)).toBe(true);
+    expect(round.hasEffectImmunity(target, 2, enemy)).toBe(false);
   });
 
   describe('coup de grace', () => {

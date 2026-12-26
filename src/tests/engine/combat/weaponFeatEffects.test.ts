@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals
 const mockState: any = { SWRuleSet: { racialTypeCount: 26 } };
 const mockImmune = jest.fn((..._args: any[]) => false);
 jest.mock('@engine/runtime/GameState', () => ({ GameState: mockState }));
-jest.mock('@engine/effects/hasteSlow', () => ({ hasImmunityType: (...a: any[]) => mockImmune(...a) }));
+jest.mock('@engine/effects/linkImmunity', () => ({ isLinkImmune: (...a: any[]) => mockImmune(...a) }));
 
 import { AttackResult } from '@core/enums/combat/AttackResult';
 import { CombatFeatType as F } from '@core/enums/combat/CombatFeatType';
