@@ -8,6 +8,9 @@ import { GameEffectType } from "@core/enums/effects/GameEffectType";
  */
 export const AI_STATE_ALL = 0xffff;
 
+/** Walking, by order or by the player's hand, needs this bit. */
+export const AI_STATE_MOVE = 0x02;
+
 /** Physical attacks need both bits; without them the attack action fails. */
 export const AI_STATE_ATTACK_MASK = 0x84;
 
@@ -37,6 +40,10 @@ function hasAllBits(creature: AIStateHost | undefined, bits: number): boolean {
 
 export function canAttackByAIState(creature: AIStateHost | undefined): boolean {
   return hasAllBits(creature, AI_STATE_ATTACK_MASK);
+}
+
+export function canMoveByAIState(creature: AIStateHost | undefined): boolean {
+  return hasAllBits(creature, AI_STATE_MOVE);
 }
 
 export function canUseForcePowersByAIState(creature: AIStateHost | undefined): boolean {

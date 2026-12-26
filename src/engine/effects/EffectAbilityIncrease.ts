@@ -1,4 +1,5 @@
 import { GameEffect } from "@engine/effects/GameEffect";
+import { canTakeAbilityChange } from "@engine/effects/refusal";
 import { GameEffectType } from "@core/enums/effects/GameEffectType";
 
 /**
@@ -23,9 +24,7 @@ export class EffectAbilityIncrease extends GameEffect {
   onApply(){
     if(this.applied)
       return;
-    // onApply: reject non-positive amount
-    if((this.getInt(1) || 0) <= 0)
-      return;
+    if(!canTakeAbilityChange(this) || (this.getInt(1) || 0) < 1) return this.refuse();
     super.onApply();
   }
 

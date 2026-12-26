@@ -30,6 +30,10 @@ export class GameObjectEffectService {
       effect.setAttachedObject(this.host);
       effect.onApply(this.host);
     }
+    // What the owner no longer takes (it can't be hurt now) goes.
+    if(this.host.effects.some((effect) => effect?.refused)){
+      this.host.effects = this.host.effects.filter((effect) => !effect?.refused);
+    }
   }
 
   resolveEffectObjectReferences(){

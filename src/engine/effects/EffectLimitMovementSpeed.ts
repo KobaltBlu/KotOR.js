@@ -19,6 +19,7 @@ export class EffectLimitMovementSpeed extends GameEffect {
   onApply(){
     if(this.applied)
       return;
+    if(isCreature(this.object) && this.object.plot) return this.refuse();
     super.onApply();
     if(isCreature(this.object)){
       (this.object as Creature).limitMovementSpeed = true;

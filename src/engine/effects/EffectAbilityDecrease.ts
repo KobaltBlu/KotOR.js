@@ -1,4 +1,5 @@
 import { GameEffect } from "@engine/effects/GameEffect";
+import { canTakeAbilityChange, DecreaseImmunity, refusesDecrease } from "@engine/effects/refusal";
 import { GameEffectType } from "@core/enums/effects/GameEffectType";
 
 /**
@@ -23,6 +24,7 @@ export class EffectAbilityDecrease extends GameEffect {
   onApply(){
     if(this.applied)
       return;
+    if(!canTakeAbilityChange(this) || (this.getInt(1) || 0) < 1 || refusesDecrease(this, DecreaseImmunity.Ability)) return this.refuse();
       
     super.onApply();
   }
