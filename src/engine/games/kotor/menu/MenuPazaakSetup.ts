@@ -158,14 +158,18 @@ export class MenuPazaakSetup extends GameMenu {
        * Available cards
        */
       for(let i = 0; i < PazaakCards.MAX_CARDS; i++){
-        const card = GameState.PazaakManager.Cards.get(i);
-        if(card){
+        if(GameState.PazaakManager.Cards.get(i)){
           const button = this.getCardButton(i);
           if(!button){
             continue;
           }
           button.swapBorderAndHighlightOnHover = false;
           button.addEventListener('click', () => {
+            // Loading a save replaces the cards.
+            const card = GameState.PazaakManager.Cards.get(i);
+            if(!card){
+              return;
+            }
             this.selectedCard = i;
             console.log(`PazaakSetup: Selected card ${i}, count: ${card.count}`);
             if(card.count <= 0){
@@ -228,7 +232,7 @@ export class MenuPazaakSetup extends GameMenu {
     }
     for(let i = 0; i < PazaakSideDeckSlots.MAX_SLOTS; i++){
       const card = GameState.PazaakManager.PlayerSideDeck.get(i);
-      if(card && card != PazaakCards.INVALID){
+      if(card !== undefined && card != PazaakCards.INVALID){
         this.knownCards.set(card, true);
       }
     }
