@@ -48,4 +48,10 @@ describe('updateModelVisibility (in game)', () => {
     new GameObjectPresentationService(host, { getMode: () => EngineMode.INGAME } as any).updateModelVisibility();
     expect(host.model.wasOffscreen).toBe(true);
   });
+
+  it.each([EngineMode.INGAME, EngineMode.DIALOG])('stays hidden while rendering is switched off (mode %s)', (mode) => {
+    const host: any = { model: { visible: true }, enableRendering: false, isOnScreen: () => true, isPartyMember: () => true };
+    new GameObjectPresentationService(host, { getMode: () => mode } as any).updateModelVisibility();
+    expect(host.model.visible).toBe(false);
+  });
 });
