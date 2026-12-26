@@ -18,9 +18,9 @@ import { ResourceTypes } from "@core/resource/ResourceTypes";
 import { TalentSpell } from "@engine/talents";
 import { GameModels } from "@engine/render/gpu/GameModels";
 import { GameObjectType } from "@core/enums/module/GameObjectType";
-import { CombatFeatType } from "@core/enums/combat/CombatFeatType";
 import { Dice } from "@core/utility/Dice";
 import { ItemProperty } from "@engine/items/ItemProperty";
+import { getWeaponFocusBonus } from "@engine/combat/weaponTraining";
 import { GameState } from "@engine/runtime/GameState";
 import { ModuleCreatureArmorSlot } from "@core/enums/module/ModuleCreatureArmorSlot";
 import { getDefaultRuntimeContext } from "@engine/runtime/context";
@@ -1084,48 +1084,7 @@ export class Item extends GameObject {
 
   /** To-hit bonus the holder's weapon feats give with this item. Its own properties work as effects on the wearer. */
   getAttackBonus(): number {
-    let bonus = 0;
-
-    if(isCreature(this.possessor)){
-      switch(this.getWeaponWield()){
-        case WeaponWield.BLASTER_PISTOL:
-          if(this.possessor.getHasFeat(CombatFeatType.WEAPON_FOCUS_BLASTER)){
-            bonus += 1;
-          }
-        break;
-        case WeaponWield.BLASTER_RIFLE:
-          if(this.possessor.getHasFeat(CombatFeatType.WEAPON_FOCUS_BLASTER_RIFLE)){
-            bonus += 1;
-          }
-        break;
-        case WeaponWield.BLASTER_HEAVY:
-          if(this.possessor.getHasFeat(CombatFeatType.WEAPON_FOCUS_HEAVY_WEAPONS)){
-            bonus += 1;
-          }
-        break;
-        case WeaponWield.ONE_HANDED_SWORD:
-        case WeaponWield.TWO_HANDED_SWORD:
-        case WeaponWield.STUN_BATON:
-          if(this.baseItemId == 8 || this.baseItemId == 9 || this.baseItemId == 10){
-            if(this.possessor.getHasFeat(CombatFeatType.WEAPON_FOCUS_LIGHTSABER)){
-              bonus += 1;
-            }
-            // TSL Superior Weapon Focus: Lightsaber I/II/III → +1/+2/+3 (stacks with Focus)
-            if(this.possessor.getHasFeat(CombatFeatType.SUPER_WEAPON_FOCUS_LIGHTSABER_III)){
-              bonus += 3;
-            }else if(this.possessor.getHasFeat(CombatFeatType.SUPER_WEAPON_FOCUS_LIGHTSABER_II)){
-              bonus += 2;
-            }else if(this.possessor.getHasFeat(CombatFeatType.SUPER_WEAPON_FOCUS_LIGHTSABER_I)){
-              bonus += 1;
-            }
-          }else if(this.possessor.getHasFeat(CombatFeatType.WEAPON_FOCUS_MELEE_WEAPONS)){
-            bonus += 1;
-          }
-        break;
-      }
-    }
-
-    return bonus;
+    return isCreature(this.possessor) ? getWeaponFocusBonus(this.possessor, this) : 0;
   }
 
   getBaseDamage(){

@@ -51,6 +51,7 @@ import {
   getDualStrikeBonus,
   getInspireFollowersBonus,
   getPlayerCharismaBonus,
+  getTargetingFeat,
 } from "@engine/combat/tslAttackBonuses";
 import { createWeaponFeatEffects } from "@engine/combat/weaponFeatEffects";
 import { createWeaponOnHitEffects } from "@engine/combat/weaponOnHitEffects";
@@ -2179,15 +2180,9 @@ export class CombatRound {
       }
     }
 
-    if(isTSL){
-      if(ranged){
-        for(let feat = CombatFeatType.XXXX_TARGETING_10; feat >= CombatFeatType.TARGETING_1; feat--){
-          if(creature.getHasFeat(feat)){
-            targeting = [AttackPart.FEAT, this.getFeatText(feat), feat - CombatFeatType.TARGETING_1 + 1];
-            break;
-          }
-        }
-      }
+    const targetingFeat = ranged ? getTargetingFeat(creature) : undefined;
+    if(targetingFeat !== undefined){
+      targeting = [AttackPart.FEAT, this.getFeatText(targetingFeat), targetingFeat - CombatFeatType.TARGETING_1 + 1];
     }
 
     // EffectAttackIncrease / EffectAttackDecrease, and the TSL lightsaber forms
