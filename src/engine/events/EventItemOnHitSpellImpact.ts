@@ -1,51 +1,21 @@
-import { GameEvent } from "@engine/events/GameEvent";
 import { GameEventType } from "@core/enums/events/GameEventType";
-import { GFFDataType } from "@core/enums/resource/GFFDataType";
-import { GFFField } from "@core/resource/GFFField";
-import { GFFStruct } from "@core/resource/GFFStruct";
+import { EventSpellImpact } from "@engine/events/EventSpellImpact";
 
 /**
- * EventItemOnHitSpellImpact class.
- * 
+ * EventItemOnHitSpellImpact class: a power set off by a weapon hit. It waits,
+ * lands and is saved like a cast one.
+ *
  * KotOR JS - A remake of the Odyssey Game Engine that powered KotOR I & II
- * 
+ *
  * @file EventItemOnHitSpellImpact.ts
  * @author KobaltBlu <https://github.com/KobaltBlu>
  * @license {@link https://www.gnu.org/licenses/gpl-3.0.txt|GPLv3}
  */
-export class EventItemOnHitSpellImpact extends GameEvent {
+export class EventItemOnHitSpellImpact extends EventSpellImpact {
 
   constructor(){
     super();
-
-    //Event Type
     this.type = GameEventType.EventItemOnHitSpellImpact;
-
-  }
-
-  eventDataFromStruct(struct: GFFStruct){
-    if(struct instanceof GFFStruct){
-      
-    }
-  }
-
-  execute(){
-    
-  }
-
-  export(){
-    let struct = new GFFStruct( 0xABCD );
-
-    struct.addField( new GFFField(GFFDataType.DWORD, 'CallerId') ).setValue( this.exportCallerId() );
-    struct.addField( new GFFField(GFFDataType.DWORD, 'Day') ).setValue(this.day);
-    let eventData = struct.addField( new GFFField(GFFDataType.STRUCT, 'EventData') );
-    //eventData.addChildStruct(this.script.saveEventSituation);
-    struct.addField( new GFFField(GFFDataType.DWORD, 'EventId') ).setValue(this.type);
-    struct.addField( new GFFField(GFFDataType.DWORD, 'ObjectId') ).setValue( this.exportObjectId() );
-    struct.addField( new GFFField(GFFDataType.DWORD, 'Time') ).setValue(this.time);
-
-    return struct;
   }
 
 }
-
