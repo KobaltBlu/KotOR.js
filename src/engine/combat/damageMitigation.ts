@@ -6,7 +6,9 @@ import { damageWord, sendFeedbackToBoth, type LogValue } from "@engine/combat/co
 /**
  * -shaped damage mitigation (onApply / GetDamageRoll):
  * Immunity → Resistance → Reduction.
- * Resistance int[0]=flags, int[1]=amount, int[2]=limit (0=infinite).
+ * Resistance int[0]=flags, int[1]=amount, int[2]=limit (0=infinite),
+ * int[3]=damage kinds that wear it down twice as fast, int[4]=1 for an energy
+ * shield in TSL, which power attacks wear down faster.
  * Reduction int[0]=amount, int[1]=bypass power, int[2]=limit.
  * Immunity Increase int[0]=flags, int[1]=percent.
  */
@@ -73,6 +75,24 @@ function damageImmunityPercent(target: GameObject, damageFlags: number): number 
   return percent;
 }
 
+/**
+ * What a protection takes off a hit and what is left of its limited pool. The
+ * whole hit wears the pool down, not just the part it stopped; the hit that
+ * empties it is still met by everything that was left.
+ */
+function drawOnPool(perHit: number, limit: number, drain: number): { absorbs: number; left: number } {
+  if(limit <= 0) return { absorbs: perHit, left: 0 };
+  if(limit <= drain) return { absorbs: limit, left: 0 };
+  return { absorbs: perHit, left: limit - drain };
+}
+
+/** How many times over a hit counts against a resistance's pool. */
+function resistanceWear(target: GameObject, resistance: GameEffect, damageFlags: number, powerAttack: boolean): number {
+  const weak = collectEffects(target, GameEffectType.EffectDamageResistance)
+    .some((effect) => ((effect.getInt(3) || 0) & damageFlags) !== 0);
+  return 1 + (weak ? 1 : 0) + (powerAttack && resistance.getInt(4) === 1 ? 1 : 0);
+}
+
 /** Best resistance to these kinds of damage. */
 function bestDamageResistance(target: GameObject, damageFlags: number): GameEffect | undefined {
   return collectEffects(target, GameEffectType.EffectDamageResistance)
@@ -82,13 +102,11 @@ function bestDamageResistance(target: GameObject, damageFlags: number): GameEffe
     ), undefined);
 }
 
-/** Best damage reduction, unless the attack is powerful enough to get past it. */
-function bestDamageReduction(target: GameObject, attackPower: number): GameEffect | undefined {
-  const best = collectEffects(target, GameEffectType.EffectDamageReduction)
+function bestDamageReduction(target: GameObject): GameEffect | undefined {
+  return collectEffects(target, GameEffectType.EffectDamageReduction)
     .reduce<GameEffect | undefined>((top, effect) => (
       (effect.getInt(0) || 0) > (top?.getInt(0) || 0) ? effect : top
     ), undefined);
-  return best && attackPower < (best.getInt(1) || 0) ? best : undefined;
 }
 
 /**
@@ -116,7 +134,8 @@ export function applyDamageResistance(
   target: GameObject,
   damage: number,
   damageFlags: number,
-  report?: AbsorptionReport
+  report?: AbsorptionReport,
+  powerAttack: boolean = false
 ): number {
   if(damage <= 0 || !target) return Math.max(0, damage);
 
@@ -124,13 +143,13 @@ export function applyDamageResistance(
   if(!bestEffect) return damage;
 
   const limit = bestEffect.getInt(2) || 0;
-  let absorb = Math.min(bestEffect.getInt(1), damage);
+  const wear = damage * resistanceWear(target, bestEffect, damageFlags, powerAttack);
+  const { absorbs, left } = drawOnPool(bestEffect.getInt(1), limit, wear);
 
   if(limit > 0){
-    absorb = Math.min(absorb, limit);
-    const remaining = limit - absorb;
-    report?.(FEEDBACK_RESISTANCE_LEFT, [absorb, remaining]);
-    if(remaining <= 0){
+    const shown = Math.min(absorbs, wear);
+    report?.(FEEDBACK_RESISTANCE_LEFT, [shown, limit - shown]);
+    if(left <= 0){
       // Shield HP depleted — drop parent EffectForceShield so its VFX shell
       // (bumped-out progFX) is removed with the resistance package.
       const spellId = bestEffect.getSpellId();
@@ -143,17 +162,18 @@ export function applyDamageResistance(
         }
       }
     }else{
-      bestEffect.setInt(2, remaining);
+      bestEffect.setInt(2, left);
     }
   }else{
-    report?.(FEEDBACK_RESISTANCE, [absorb]);
+    report?.(FEEDBACK_RESISTANCE, [Math.min(absorbs, wear)]);
   }
 
-  return Math.max(0, damage - absorb);
+  return Math.max(0, damage - absorbs);
 }
 
 /**
- * Best DAMAGEREDUCTION; only applies when attackPower < effect bypass power (int[1]).
+ * Best DAMAGEREDUCTION; only helps when attackPower < effect bypass power
+ * (int[1]), but any hit wears a limited one down.
  */
 export function applyDamageReduction(
   target: GameObject,
@@ -163,38 +183,35 @@ export function applyDamageReduction(
 ): number {
   if(damage <= 0 || !target) return Math.max(0, damage);
 
-  const bestEffect = bestDamageReduction(target, attackPower);
+  const bestEffect = bestDamageReduction(target);
   if(!bestEffect) return damage;
 
   const limit = bestEffect.getInt(2) || 0;
-  let absorb = Math.min(bestEffect.getInt(0), damage);
-
+  const { absorbs, left } = drawOnPool(bestEffect.getInt(0), limit, damage);
   if(limit > 0){
-    absorb = Math.min(absorb, limit);
-    const remaining = limit - absorb;
-    report?.(FEEDBACK_REDUCTION_LEFT, [absorb, remaining]);
-    if(remaining <= 0){
-      target.removeEffect(bestEffect);
-    }else{
-      bestEffect.setInt(2, remaining);
-    }
-  }else{
-    report?.(FEEDBACK_REDUCTION, [absorb]);
+    if(left <= 0) target.removeEffect(bestEffect);
+    else bestEffect.setInt(2, left);
   }
+  if(attackPower >= (bestEffect.getInt(1) || 0)) return damage;
 
-  return Math.max(0, damage - absorb);
+  const shown = Math.min(absorbs, damage);
+  if(limit > 0) report?.(FEEDBACK_REDUCTION_LEFT, [shown, limit - shown]);
+  else report?.(FEEDBACK_REDUCTION, [shown]);
+
+  return Math.max(0, damage - absorbs);
 }
 
 /** Whether a hit this hard would hurt the target at all. Uses nothing up. */
 export function wouldHurt(target: GameObject, damage: number, damageFlags: number, attackPower: number = 0): boolean {
   let amount = Math.floor(damage * (100 - Math.max(0, damageImmunityPercent(target, damageFlags))) / 100);
-  for(const [effect, index] of [
-    [bestDamageResistance(target, damageFlags), 1],
-    [bestDamageReduction(target, attackPower), 0],
-  ] as [GameEffect | undefined, number][]){
-    if(!effect) continue;
-    const limit = effect.getInt(2) || 0;
-    amount -= limit > 0 ? Math.min(limit, effect.getInt(index)) : effect.getInt(index);
+  const resistance = bestDamageResistance(target, damageFlags);
+  if(resistance){
+    const wear = amount * resistanceWear(target, resistance, damageFlags, false);
+    amount -= drawOnPool(resistance.getInt(1), resistance.getInt(2) || 0, wear).absorbs;
+  }
+  const reduction = bestDamageReduction(target);
+  if(reduction && attackPower < (reduction.getInt(1) || 0)){
+    amount -= drawOnPool(reduction.getInt(0), reduction.getInt(2) || 0, amount).absorbs;
   }
   return amount > 0;
 }
@@ -207,11 +224,12 @@ export function mitigateDamageAmount(
   damage: number,
   damageFlags: number,
   attackPower: number = 0,
-  report?: AbsorptionReport
+  report?: AbsorptionReport,
+  powerAttack: boolean = false
 ): number {
   let amount = Math.max(0, damage);
   amount = applyDamageImmunity(target, amount, damageFlags, report);
-  amount = applyDamageResistance(target, amount, damageFlags, report);
+  amount = applyDamageResistance(target, amount, damageFlags, report, powerAttack);
   amount = applyDamageReduction(target, amount, attackPower, report);
   return Math.max(0, amount);
 }

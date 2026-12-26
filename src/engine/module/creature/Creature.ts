@@ -2781,14 +2781,18 @@ export class Creature extends GameObject {
     nwscript.run(this, script_num);
   }
 
-  override onDamaged(){
+  /** @param hurt - false when the blow took no vitality */
+  override onDamaged(hurt: boolean = true){
     if(this.isDead())
       return true;
 
     // effect apply — creatures do not BroadcastCombatStateToParty
     // (engagement is OnAttacked / harmful OnSpellCastAt). Door/placeable path is on
     // GameObject.onDamaged. Refresh ExcitedDuration Damage row when HP is lost.
-    this.setExcitedState(ExcitedDurationRow.Damage);
+    if(hurt) this.setExcitedState(ExcitedDurationRow.Damage);
+
+    // Whoever the player is controlling, and their own character, don't react on their own.
+    if(this === GameState.PartyManager.Player || this === GameState.PartyManager.getCurrentPlayer()) return true;
 
     const nwscript = this.scripts[ScriptHook.CreatureOnDamaged];
     if(!nwscript){ return true; }

@@ -11,6 +11,14 @@ export class SWForceShield {
   /** How far from the body bolts stop, by appearance row (appearance_0N / radius_0N). */
   appearanceRadii: Map<number, number> = new Map();
 
+  /** Shell drawn on some bodies, by appearance row (appearance_0N / visualeffect_0N). */
+  appearanceVisuals: Map<number, number> = new Map();
+
+  /** visualeffects.2da row of the shell for this body. */
+  getVisual(appearance: number | undefined): number {
+    return this.appearanceVisuals.get(appearance ?? -1) ?? this.visualeffectdef;
+  }
+
   getRadius(appearance: number): number {
     return this.appearanceRadii.get(appearance) ?? 0;
   }
@@ -27,6 +35,8 @@ export class SWForceShield {
       const appearance = TwoDAObject.normalizeValue(row[`appearance_0${i}`], 'number', -1) as number;
       if(appearance < 0) continue;
       shield.appearanceRadii.set(appearance, TwoDAObject.normalizeValue(row[`radius_0${i}`], 'number', 0) as number);
+      const visual = TwoDAObject.normalizeValue(row[`visualeffect_0${i}`], 'number', -1) as number;
+      if(visual >= 0 && !shield.appearanceVisuals.has(appearance)) shield.appearanceVisuals.set(appearance, visual);
     }
     return shield;
   }
