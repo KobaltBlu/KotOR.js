@@ -74,15 +74,38 @@ export class CombatData {
 
   /**
    * Explicit combat-target teardown (SetCombatState(0) / cancelCombat).
-   * Not used by ClearAllActions — attack/spell targets are kept so
-   * OnEndRound AI (GN_EquipAppropriateWeapon) can still read GetAttackTarget.
    */
   reset(){
     this.initialize();
+    this.forgetAttackTargets();
+    this.forgetSpellTargets();
+  }
+
+  forgetAttackTargets(){
     this.lastAttemptedAttackTarget = undefined;
     this.lastAttackTarget = undefined;
+  }
+
+  forgetSpellTargets(){
     this.lastSpellTarget = undefined;
     this.lastAttemptedSpellTarget = undefined;
+  }
+
+  /**
+   * An order was thrown away before it finished. Dropping an attack or a power
+   * forgets who it was meant for; an attack still waiting in the round's
+   * schedule is not an order yet and leaves the targets alone.
+   */
+  onOrderCleared(type: ActionType){
+    switch(type){
+      case ActionType.ActionPhysicalAttacks:
+        this.forgetAttackTargets();
+      break;
+      case ActionType.ActionCastSpell:
+      case ActionType.ActionItemCastSpell:
+        this.forgetSpellTargets();
+      break;
+    }
   }
 
   clearTarget(target: GameObject){

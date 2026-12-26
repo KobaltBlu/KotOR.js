@@ -26,6 +26,8 @@ import {
   TriggerPolicy,
   containsXYAabb,
   containsXYPolygon,
+  crossesXYPolygon,
+  type XYPoint,
 } from "@engine/module/occupancy";
 
 
@@ -359,6 +361,7 @@ export class Trigger extends GameObject {
    * Whether a point is inside the trigger. Both games treat a trap trigger
    * as a sphere of TRAP_TRIGGER_RADIUS around its position, whatever its
    * polygon; other triggers test the bounding box first, then the polygon.
+   * One drawn as a single line has no inside; it can only be crossed.
    * The polygon test is a standard even-odd test, not the game's own
    * routine, so the game's loading-zone quirk is not reproduced.
    */
@@ -370,7 +373,7 @@ export class Trigger extends GameObject {
       return dx * dx + dy * dy + dz * dz <= TRAP_TRIGGER_RADIUS * TRAP_TRIGGER_RADIUS;
     }
     if(!containsXYAabb(point, this.box.min, this.box.max)) return false;
-    return this.worldVertices.length < 3 || containsXYPolygon(point, this.worldVertices);
+    return containsXYPolygon(point, this.worldVertices);
   }
 
   isInsideBoundingBox(object: GameObject): boolean {
@@ -489,6 +492,20 @@ export class Trigger extends GameObject {
       this.containsPoint(object.position),
       this.occupancyPolicy
     );
+  }
+
+  isCrossedBy(from: XYPoint, to: XYPoint): boolean {
+    return crossesXYPolygon(from, to, this.worldVertices);
+  }
+
+  /**
+   * The object walked over the trigger's outline within one step and ended up
+   * on the side it came from: in and out again, or out and in again.
+   */
+  onCrossed(object: GameObject, isInside: boolean){
+    if(isInside) this.occupancyPolicy.onExit(object);
+    this.occupancyPolicy.onEnter(object);
+    if(!isInside) this.occupancyPolicy.onExit(object);
   }
 
   onEnter(object?: GameObject){

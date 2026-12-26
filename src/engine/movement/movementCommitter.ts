@@ -87,6 +87,7 @@ export function commitMovement(
   creature.position.x = final.x;
   creature.position.y = final.y;
   creature.position.z = final.z;
+  creature.addWalkedStep?.(origin, final);
   // Scene matrixWorldAutoUpdate is off — push local+world immediately so feet
   // Z is visible this frame (deferred flush alone left characters floating).
   commitWorldTransform(creature.container);

@@ -31,6 +31,7 @@ import {
   readTag,
   readWord,
 } from '@engine/module/serialization/gffFields';
+import { directionFromYaw } from '@engine/movement/facing';
 import { SwVarTableSerializer } from '@engine/module/serialization/SwVarTableSerializer';
 import { NamedVarTableSerializer } from '@engine/module/serialization/NamedVarTableSerializer';
 import { PositionOrientationTransform } from '@engine/module/serialization/transforms/PositionOrientationTransform';
@@ -534,9 +535,9 @@ export class CreatureSerializer implements GameObjectSerializer<Creature, GFFObj
     addFloat(gff.RootNode, 'YPosition', source.position.y);
     addFloat(gff.RootNode, 'ZPosition', source.position.z);
 
-    const theta = source.rotation.z * Math.PI;
-    addFloat(gff.RootNode, 'XOrientation', 1 * Math.cos(theta));
-    addFloat(gff.RootNode, 'YOrientation', 1 * Math.sin(theta));
+    const facing = directionFromYaw(source.rotation.z);
+    addFloat(gff.RootNode, 'XOrientation', facing.x);
+    addFloat(gff.RootNode, 'YOrientation', facing.y);
     addFloat(gff.RootNode, 'ZOrientation', 0);
 
     addShort(gff.RootNode, 'fortbonus', source.fortbonus);

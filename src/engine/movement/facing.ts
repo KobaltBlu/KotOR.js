@@ -25,6 +25,11 @@ export function yawToward(fromX: number, fromY: number, toX: number, toY: number
   return Math.atan2(toY - fromY, toX - fromX) - Math.PI / 2;
 }
 
+/** The direction a model yaw points in, as saves store it. */
+export function directionFromYaw(yaw: number): { x: number; y: number } {
+  return { x: -Math.sin(yaw), y: Math.cos(yaw) };
+}
+
 /** Script degrees (counter-clockwise from east) → model yaw. */
 export function yawFromDegrees(degrees: number): number {
   return wrapRadians(degrees * DEG_TO_RAD - Math.PI / 2);

@@ -12,6 +12,35 @@ export function containsXYAabb(
     point.y >= min.y && point.y <= max.y;
 }
 
+/** Whether two line pieces cross or touch on the XY plane. Parallel ones never do. */
+export function segmentsCrossXY(
+  a: XYPoint,
+  b: XYPoint,
+  c: XYPoint,
+  d: XYPoint
+): boolean {
+  const abx = b.x - a.x, aby = b.y - a.y;
+  const cdx = d.x - c.x, cdy = d.y - c.y;
+  const det = abx * cdy - cdx * aby;
+  if(det === 0) return false;
+  const acx = c.x - a.x, acy = c.y - a.y;
+  const t = (acx * cdy - cdx * acy) / det;
+  const u = (acx * aby - abx * acy) / det;
+  return t >= 0 && t <= 1 && u >= 0 && u <= 1;
+}
+
+/** Whether a walked line touches any side of a polygon. */
+export function crossesXYPolygon(
+  from: XYPoint,
+  to: XYPoint,
+  vertices: readonly XYPoint[]
+): boolean {
+  for(let i = 0, j = vertices.length - 1; i < vertices.length; j = i++){
+    if(segmentsCrossXY(from, to, vertices[j], vertices[i])) return true;
+  }
+  return false;
+}
+
 export function containsXYCircle(
   point: XYPoint,
   center: XYPoint,
