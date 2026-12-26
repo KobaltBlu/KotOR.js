@@ -5,6 +5,14 @@ import { Vector3 } from "@math";
 import { GameState } from "@engine/runtime/GameState";
 import { DLGNodeType } from "@core/enums";
 import { DLGNode } from "@engine/dialog/DLGNode";
+import { AudioEmitter } from "@engine/audio/AudioEmitter";
+import { AudioEngine } from "@engine/audio/AudioEngine";
+import { AudioEmitterType } from "@core/enums/audio/AudioEmitterType";
+import { AudioEngineChannel } from "@core/enums/audio/AudioEngineChannel";
+import { AudioPriorityGroup } from "@core/enums/audio/AudioPriorityGroup";
+import { GameEngineType } from "@core/enums/engine/GameEngineType";
+import { computeHeightAtPoint } from "@engine/pathfinding/openWalkLocation";
+import type { GameObject } from "@engine/module/game-object/GameObject";
 
 /**
  * InGameBark class.
@@ -22,13 +30,19 @@ export class InGameBark extends GameMenu {
   isOverlayGUI = true;
   acceptsPadInput = false;
 
-  static BARK_TIMER: number = 3;
+  /** A bark ends once the party leader is this many metres from its speaker. */
+  static readonly BARK_RANGE = 6;
+  /** Seconds left to read the text; it runs while the voice plays too. */
   barkTimer: number = 0;
   bHasAudio: boolean = false;
   bAudioPlayed: boolean = false;
 
   audioNode: AudioBufferSourceNode;
+  audioEmitter: AudioEmitter;
   currentEntry: DLGNode;
+  /** Who barks. Without one the bark has no position and no range. */
+  speaker: GameObject;
+  ignoreRange: boolean = false;
   /** Cancels in-flight playStreamWave callbacks when a newer bark replaces them. */
   private barkAudioGeneration: number = 0;
 
@@ -55,7 +69,12 @@ export class InGameBark extends GameMenu {
     });
   }
   
-  bark(entry: DLGNode, screenX: number = -1, screenY: number = -1) {
+  bark(
+    entry: DLGNode,
+    screenX: number = -1,
+    screenY: number = -1,
+    options: { speaker?: GameObject; ignoreRange?: boolean } = {},
+  ) {
 
     const outText = this.gameStringParse(entry.text);
     console.log('bark', entry, outText);
@@ -71,11 +90,17 @@ export class InGameBark extends GameMenu {
     if(entry.dialog){
       entry.initProperties();
     }
+    // The barking object moves its lips, whoever the line names.
+    if(options.speaker){
+      entry.speaker = options.speaker;
+    }
     this.currentEntry = entry;
+    this.speaker = options.speaker;
+    this.ignoreRange = !!options.ignoreRange;
 
     this.bHasAudio = false;
     this.bAudioPlayed = false;
-    this.barkTimer = InGameBark.BARK_TIMER;
+    this.barkTimer = outText.length * 0.11 + 1;
     this.show();
     this.LBL_BARKTEXT.setText(entry.text);
     let size = new Vector3();
@@ -95,17 +120,14 @@ export class InGameBark extends GameMenu {
     commitGuiTransform(this.tGuiPanel.widget);
     this.LBL_BARKTEXT.setText(entry.text);
 
-    const baseVo = entry.getVoiceResRef();
-    if (!!baseVo?.length) {
-      // BarkOneLine: SoundExists bit2 → append rand()%3+1 on a local copy
-      const voResRef = ((entry.soundExists & 2) !== 0)
-        ? `${baseVo}${((Math.random() * 3) | 0) + 1}`
-        : baseVo;
+    const voResRef = entry.getBarkSoundResRef();
+    if (voResRef) {
       this.bHasAudio = true;
       this.bAudioPlayed = false;
       console.log('lip', voResRef);
       void entry.loadLIP(voResRef);
-      GameState.CutsceneManager.audioEmitter.playStreamWave(voResRef).then((audioNode) => {
+      this.audioEmitter = this.createAudioEmitter();
+      this.audioEmitter.playStreamWave(voResRef).then((audioNode) => {
         if(audioGeneration !== this.barkAudioGeneration){
           try { audioNode?.stop?.(0); } catch { /* superseded */ }
           return;
@@ -140,25 +162,61 @@ export class InGameBark extends GameMenu {
     this.bark(entry);
   }
 
-  barkFromStringRef(strRef: number){
+  /** The voice comes from where the speaker stands as the bark starts. */
+  private createAudioEmitter(): AudioEmitter {
+    const emitter = new AudioEmitter(AudioEngine.GetAudioEngine(), AudioEngineChannel.VO);
+    const speaker = this.speaker;
+    emitter.type = speaker ? AudioEmitterType.POSITIONAL : AudioEmitterType.GLOBAL;
+    emitter.setPriorityGroupId(AudioPriorityGroup.BARK_BUBBLES);
+    emitter.setVolume(127);
+    if(speaker){
+      const { x, y } = speaker.position;
+      let z = speaker.position.z;
+      if(GameState.GameKey == GameEngineType.TSL){
+        z = Math.max(z, computeHeightAtPoint(speaker.area, speaker.position) + 0.5);
+      }
+      emitter.setPosition(x, y, z);
+    }
+    emitter.load();
+    return emitter;
+  }
+
+  /** The speaker is gone, or the party leader has walked away from it. */
+  private isOutOfRange(): boolean {
+    const leader = GameState.PartyManager.party[0];
+    if(!this.speaker || !leader){ return false; }
+    if(this.speaker.destroyed){ return true; }
+    return !this.ignoreRange
+      && leader.position.distanceToSquared(this.speaker.position) >= InGameBark.BARK_RANGE * InGameBark.BARK_RANGE;
+  }
+
+  barkFromStringRef(strRef: number, screenX: number = -1, screenY: number = -1, speaker?: GameObject){
     const tlkString = GameState.TLKManager.GetStringById(strRef);
     if(!tlkString){ return; }
     const entry = new DLGNode();
     entry.nodeType = DLGNodeType.ENTRY;
     entry.text = tlkString.Value;
-    this.bark(entry);
+    entry.textStrRef = strRef;
+    this.bark(entry, screenX, screenY, { speaker });
   }
 
   update(delta = 0){
     super.update(delta);
+    if(this.currentEntry && this.isOutOfRange()){
+      this.close();
+      return;
+    }
+    this.barkTimer = Math.max(0, this.barkTimer - delta);
+    // The voice was cut off for being out of earshot: the text stays to be read.
+    if(this.audioNode && this.audioEmitter?.currentSound !== this.audioNode){
+      this.bHasAudio = this.bAudioPlayed;
+    }
     if(this.bHasAudio){
       if(this.bAudioPlayed){
         this.close();
       }
     }else{
-      this.barkTimer -= delta;
-      if(this.barkTimer < 0){ this.barkTimer = 0; }
-      if(!this.barkTimer){ 
+      if(!this.barkTimer){
         this.close();
       }else{
         this.show();
@@ -172,12 +230,16 @@ export class InGameBark extends GameMenu {
     this.stopBarkAudio();
     this.resetCurrentEntryLIP();
     this.currentEntry = undefined;
+    this.speaker = undefined;
+    this.ignoreRange = false;
     this.bHasAudio = false;
     this.bAudioPlayed = false;
     this.barkTimer = 0;
   }
 
   stopBarkAudio(){
+    this.audioEmitter?.destroy();
+    this.audioEmitter = undefined;
     if(!this.audioNode){ return; }
     this.audioNode.onended = undefined;
     try {

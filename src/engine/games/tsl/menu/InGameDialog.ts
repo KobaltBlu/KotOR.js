@@ -1,8 +1,5 @@
-import { GameState } from "@engine/runtime/GameState";
-import type { GUISolidQuad } from "@engine/gui/GUIDrawState";
 import type { GUILabel, GUIListBox } from "@engine/gui";
 import { InGameDialog as K1_InGameDialog } from "@engine/games/kotor/menu/InGameDialog";
-import { GUINode } from "@engine/gui/GUINode";
 
 /**
  * InGameDialog class.
@@ -13,9 +10,6 @@ import { GUINode } from "@engine/gui/GUINode";
  * @author KobaltBlu <https://github.com/KobaltBlu>
  * @license {@link https://www.gnu.org/licenses/gpl-3.0.txt|GPLv3}
  */
-
-/** The letterbox bars as plain draw data. */
-const LETTERBOX_SOLID: GUISolidQuad = { color: { r: 0, g: 0, b: 0 }, opacity: 1, minX: -0.5, maxX: 0.5, minY: -0.5, maxY: 0.5 };
 
 export class InGameDialog extends K1_InGameDialog {
 
@@ -36,26 +30,8 @@ export class InGameDialog extends K1_InGameDialog {
       this.LBL_MESSAGE.setText('');
       this.LBL_MESSAGE.setTextColor(this.LBL_MESSAGE.defaultColor.r, this.LBL_MESSAGE.defaultColor.g, this.LBL_MESSAGE.defaultColor.b);
 
-      this.LB_REPLIES.extent.left = -(GameState.ResolutionManager.getViewportWidth()/2) + this.LB_REPLIES.extent.width/2 + 16;
-      this.LB_REPLIES.extent.top = (GameState.ResolutionManager.getViewportHeight()/2) - this.LB_REPLIES.extent.height/2;
-      this.LB_REPLIES.calculatePosition();
-      this.LB_REPLIES.calculateBox();
       this.LB_REPLIES.padding = 5;
-      this.LB_REPLIES.onClicked = (_entry: any, _control: any, index: number) => {
-        if (index < 0) return;
-        GameState.CutsceneManager.selectReplyAtIndex(index);
-      }
-
-      this.topBar = new GUINode();
-      this.bottomBar = new GUINode();
-
-      // Renderer-neutral: a solid black unit quad (scaled to the bar).
-      this.topBar.userData.guiSolid = this.bottomBar.userData.guiSolid = LETTERBOX_SOLID;
-
-      this.resetLetterBox();
-
-      this.tGuiPanel.widget.add(this.topBar);
-      this.tGuiPanel.widget.add(this.bottomBar);
+      this.initializeLayout();
       resolve();
     });
   }

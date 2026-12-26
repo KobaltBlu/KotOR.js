@@ -36,7 +36,7 @@ export class ActionBarkString extends Action {
       // Feed hear pipeline so GetHeardString / dialog listeners work.
       this.owner?.speakString(text, TalkVolume.TALK);
     }
-    GameState.MenuManager.InGameBark.barkFromStringRef(strRef);
+    GameState.MenuManager.InGameBark.barkFromStringRef(strRef, -1, -1, this.owner);
     return ActionStatus.COMPLETE;
   }
 

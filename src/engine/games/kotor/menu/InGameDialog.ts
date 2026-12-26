@@ -1,8 +1,10 @@
 import { GameState } from "@engine/runtime/GameState";
 import type { GUISolidQuad } from "@engine/gui/GUIDrawState";
 import { GameMenu, commitGuiTransform } from "@engine/gui";
-import type { GUIListBox, GUILabel } from "@engine/gui";
-import { Box2, Vector2 } from "@math";
+import type { GUIControl, GUIListBox, GUILabel } from "@engine/gui";
+import { Anchor } from "@core/enums/gui/Anchor";
+import { GUIControlAlignment } from "@core/enums/gui/GUIControlAlignment";
+import { GameEngineType } from "@core/enums/engine/GameEngineType";
 import { CutsceneMode } from "@core/enums/dialog/CutsceneMode";
 import { DLGNode } from "@engine/dialog/DLGNode";
 import { ConversationState } from "@core/enums/dialog/ConversationState";
@@ -11,8 +13,14 @@ import { FeedbackOption } from "@engine/enums/engine/FeedbackOption";
 import { EngineModeController } from '@engine/runtime/EngineModeController';
 import { GUINode } from "@engine/gui/GUINode";
 import { replyNumbersHidden, replyRowText } from "@engine/gui/dialogReplyText";
-
-const LETTERBOX_HEIGHT = 100;
+import {
+  DIALOG_TOP_MARGIN,
+  dialogBarHeight,
+  dialogPanelRect,
+  dialogReplyListHeight,
+  dialogTopTextRect,
+  type DialogRect,
+} from "@engine/gui/dialogLayout";
 
 /**
  * InGameDialog class.
@@ -37,6 +45,14 @@ export class InGameDialog extends GameMenu {
   letterBoxed: boolean;
   topBar: GUINode;
   bottomBar: GUINode;
+  /** How far the bars have slid in, 0 to 1. */
+  barSlide: number = 0;
+  topBarHeight: number = 0;
+  bottomBarHeight: number = 0;
+  /** The replies are listed, with the line repeated above them. */
+  showingReplies: boolean = false;
+  /** Reply list height in the layout file. */
+  replyListHeight: number = 0;
 
   // GameMenu.show applies this.engineMode — must be DIALOG, not GUI default
   engineMode: EngineMode = EngineMode.DIALOG;
@@ -57,27 +73,34 @@ export class InGameDialog extends GameMenu {
       this.LBL_MESSAGE.setText('');
       this.LBL_MESSAGE.setTextColor(this.LBL_MESSAGE.defaultColor.r, this.LBL_MESSAGE.defaultColor.g, this.LBL_MESSAGE.defaultColor.b);
 
-      this.LB_REPLIES.extent.left = -(GameState.ResolutionManager.getViewportWidth()/2) + this.LB_REPLIES.extent.width/2 + 16;
-      this.LB_REPLIES.extent.top = (GameState.ResolutionManager.getViewportHeight()/2) - this.LB_REPLIES.extent.height/2;
-      this.LB_REPLIES.calculatePosition();
-      this.LB_REPLIES.calculateBox();
-      this.LB_REPLIES.onClicked = (_entry: DLGNode, _control: any, index: number) => {
-        if (index < 0) return;
-        GameState.CutsceneManager.selectReplyAtIndex(index);
-      }
-
-      this.topBar = new GUINode();
-      this.bottomBar = new GUINode();
-
-      // Renderer-neutral: a solid black unit quad (scaled to the bar).
-      this.topBar.userData.guiSolid = this.bottomBar.userData.guiSolid = LETTERBOX_SOLID;
-
-      this.resetLetterBox();
-
-      this.tGuiPanel.widget.add(this.topBar);
-      this.tGuiPanel.widget.add(this.bottomBar);
+      this.initializeLayout();
       resolve();
     });
+  }
+
+  /** Set up the reply list, the bars and where everything sits (both games). */
+  protected initializeLayout(){
+    this.replyListHeight = this.LB_REPLIES.extent.height;
+    this.LB_REPLIES.onClicked = (_entry: DLGNode, _control: any, index: number) => {
+      if (index < 0) return;
+      GameState.CutsceneManager.selectReplyAtIndex(index);
+    }
+
+    this.topBar = new GUINode();
+    this.bottomBar = new GUINode();
+
+    // Renderer-neutral: a solid black unit quad (scaled to the bar).
+    this.topBar.userData.guiSolid = this.bottomBar.userData.guiSolid = LETTERBOX_SOLID;
+
+    this.tGuiPanel.widget.add(this.topBar);
+    this.tGuiPanel.widget.add(this.bottomBar);
+    this.resetLetterBox();
+    this.updateTextPosition(true);
+  }
+
+  open(){
+    this.resetLetterBox();
+    super.open();
   }
 
   show(){
@@ -111,16 +134,20 @@ export class InGameDialog extends GameMenu {
 
   setDialogMode(state: ConversationState) {
     if(state == ConversationState.LISTENING_TO_SPEAKER){
-      // feedback Subtitles option gates speaker line; replies stay visible
-      const showSubtitles = GameState.FeedbackMessageManager.GetFeedbackTypeEnabled(FeedbackOption.Subtitles);
+      // Subtitles off hides only lines the player can follow by ear.
+      const showSubtitles = GameState.FeedbackMessageManager.GetFeedbackTypeEnabled(FeedbackOption.Subtitles)
+        || !!GameState.CutsceneManager.currentEntry?.isTextForced();
       this.LBL_MESSAGE.setText(showSubtitles ? GameState.CutsceneManager.lastSpokenString : '');
       this.LB_REPLIES.hide();
       this.LB_REPLIES.setItems([]);
       this.updateTextPosition(true);
     }else{
+      // The line above the replies shows whether or not subtitles are on.
+      this.LBL_MESSAGE.setText(GameState.CutsceneManager.lastSpokenString);
       this.updateTextPosition(false);
       this.LB_REPLIES.show();
       this.LB_REPLIES.updateList();
+      this.LB_REPLIES.setSelectedControl(0, false);
     }
   }
 
@@ -130,78 +157,121 @@ export class InGameDialog extends GameMenu {
     this.refreshReplyNumbers();
   }
 
+  /** The bars take half a second to slide in; the first line waits for them. */
   updateLetterBox(delta: number = 0){
     if(!this.canLetterbox || this.letterBoxed) return;
 
-    if (GameState.CutsceneManager.cutsceneMode == CutsceneMode.ANIMATED) {
-      this.bottomBar.position.y = -(GameState.ResolutionManager.getViewportHeight() / 2) + LETTERBOX_HEIGHT / 2;
-      this.topBar.position.y = GameState.ResolutionManager.getViewportHeight() / 2 - LETTERBOX_HEIGHT / 2;
-      commitGuiTransform(this.bottomBar);
-      commitGuiTransform(this.topBar);
-      this.letterBoxed = true;
-      this.LBL_MESSAGE.show();
-      return;
-    }
-
-    if (this.bottomBar.position.y < -(GameState.ResolutionManager.getViewportHeight() / 2) + LETTERBOX_HEIGHT / 2) {
-      this.bottomBar.position.y += 5;
-      this.topBar.position.y -= 5;
-      commitGuiTransform(this.bottomBar);
-      commitGuiTransform(this.topBar);
+    this.barSlide = GameState.CutsceneManager.cutsceneMode == CutsceneMode.ANIMATED
+      ? 1
+      : Math.min(1, this.barSlide + 2 * Math.min(delta, 0.5));
+    this.layoutBars();
+    if (this.barSlide < 1) {
       this.LBL_MESSAGE.hide();
     } else {
-      this.bottomBar.position.y = -(GameState.ResolutionManager.getViewportHeight() / 2) + LETTERBOX_HEIGHT / 2;
-      this.topBar.position.y = GameState.ResolutionManager.getViewportHeight() / 2 - LETTERBOX_HEIGHT / 2;
-      commitGuiTransform(this.bottomBar);
-      commitGuiTransform(this.topBar);
       this.letterBoxed = true;
       this.LBL_MESSAGE.show();
     }
   }
 
+  /**
+   * Put the line where it belongs: at the top of the bottom panel while it is
+   * spoken, at the foot of the top bar once the replies are listed. The bars
+   * grow to fit it.
+   */
   updateTextPosition(isListening: boolean = false) {
-    if (typeof this.LBL_MESSAGE.text.geometry !== 'undefined') {
-      this.LBL_MESSAGE.text.geometry.computeBoundingBox();
-      let bb = this.LBL_MESSAGE.text.geometry.boundingBox;
-      let height = Math.abs(bb.min.y) + Math.abs(bb.max.y);
-      let width = Math.abs(bb.min.x) + Math.abs(bb.max.x);
-      if (isListening) {
-        this.LBL_MESSAGE.widget.position.y = -GameState.ResolutionManager.getViewportHeight() / 2 + 50;
-      } else {
-        this.LBL_MESSAGE.widget.position.y = GameState.ResolutionManager.getViewportHeight() / 2 - 50;
-      }
-      commitGuiTransform(this.LBL_MESSAGE.widget);
-      this.LBL_MESSAGE.box = new Box2(new Vector2(this.LBL_MESSAGE.widget.position.x - width / 2, this.LBL_MESSAGE.widget.position.y - height / 2), new Vector2(this.LBL_MESSAGE.widget.position.x + width / 2, this.LBL_MESSAGE.widget.position.y + height / 2));
+    if(!this.topBar) return;
+    this.showingReplies = !isListening;
+    const width = GameState.ResolutionManager.getViewportWidth();
+    const height = GameState.ResolutionManager.getViewportHeight();
+    const isTSL = GameState.GameKey == GameEngineType.TSL;
+    const vertical = isListening ? GUIControlAlignment.VerticalTop : GUIControlAlignment.VerticalBottom;
+
+    // Wrap the line to its new width first: its height decides the rest.
+    this.LBL_MESSAGE.setTextAlignment(GUIControlAlignment.HorizontalCenter | vertical);
+    this.LBL_MESSAGE.extent.width = dialogPanelRect(width, height, 0, isTSL).width;
+    const text = this.LBL_MESSAGE.getText();
+    this.LBL_MESSAGE.updateTextGeometry(text);
+    const textHeight = text ? this.LBL_MESSAGE.textSize.y : 0;
+
+    if (isListening) {
+      const panel = dialogPanelRect(width, height, textHeight, isTSL);
+      this.placeControl(this.LBL_MESSAGE, panel);
+      this.placeReplyList(panel);
+      this.bottomBarHeight = height - panel.top;
+    } else {
+      const topText = dialogTopTextRect(width, height, textHeight);
+      this.placeControl(this.LBL_MESSAGE, topText);
+      this.topBarHeight = Math.max(0, topText.height + DIALOG_TOP_MARGIN);
     }
+    this.LBL_MESSAGE.placeText();
+    this.layoutBars();
+  }
+
+  /** The replies start at the top of the bottom panel and are as wide as it. */
+  private placeReplyList(panel: DialogRect){
+    const list = this.LB_REPLIES;
+    this.placeControl(list, {
+      left: panel.left,
+      top: panel.top,
+      width: panel.width,
+      height: dialogReplyListHeight(this.replyListHeight, list.protoItem?.guiFont?.height ?? 0),
+    });
+    // New rows are made, wrapped and measured at the template's width.
+    list.protoItem?.control.getFieldByLabel('EXTENT')?.getChildStructs()[0]
+      ?.getFieldByLabel('WIDTH')?.setValue(list.getViewportWidth() - list.padding * 2);
+    list.calculateBox();
+  }
+
+  /** Place a control by screen pixels, whatever size the layout file's panel has. */
+  private placeControl(control: GUIControl, rect: DialogRect){
+    control.anchor = Anchor.User;
+    control.extent.left = rect.left;
+    control.extent.top = rect.top;
+    control.extent.width = rect.width;
+    control.extent.height = rect.height;
+    control.resizeControl();
+    control.calculatePosition();
+  }
+
+  private layoutBars(){
+    const width = GameState.ResolutionManager.getViewportWidth();
+    const height = GameState.ResolutionManager.getViewportHeight();
+    const top = Math.trunc(this.topBarHeight * this.barSlide);
+    const bottom = Math.trunc(this.bottomBarHeight * this.barSlide);
+    this.topBar.visible = top > 0;
+    this.bottomBar.visible = bottom > 0;
+    this.topBar.scale.set(width, Math.max(1, top), 1);
+    this.bottomBar.scale.set(width, Math.max(1, bottom), 1);
+    this.topBar.position.y = (height - top) / 2;
+    this.bottomBar.position.y = (bottom - height) / 2;
+    commitGuiTransform(this.topBar);
+    commitGuiTransform(this.bottomBar);
   }
 
   resize() {
-    this.resetLetterBox();
     this.recalculatePosition();
-    this.updateTextPosition();
   }
 
   recalculatePosition() {
-    this.LB_REPLIES.extent.left = -(GameState.ResolutionManager.getViewportWidth() / 2) + this.LB_REPLIES.extent.width / 2 + 16;
-    this.LB_REPLIES.extent.top = GameState.ResolutionManager.getViewportHeight() / 2 - this.LB_REPLIES.extent.height / 2;
-    this.LB_REPLIES.calculatePosition();
-    this.LB_REPLIES.calculateBox();
-    this.resetLetterBox();
+    if(!this.topBar) return;
+    const width = GameState.ResolutionManager.getViewportWidth();
+    const height = GameState.ResolutionManager.getViewportHeight();
+    this.topBarHeight = Math.max(0, dialogBarHeight(width, height));
+    const showingReplies = this.showingReplies;
+    this.updateTextPosition(true);
+    if(showingReplies) this.updateTextPosition(false);
+    this.LB_REPLIES.updateList();
   }
 
+  /** Take the bars off screen, ready to slide in. */
   resetLetterBox() {
     this.letterBoxed = false;
-    this.topBar.scale.x = this.bottomBar.scale.x = GameState.ResolutionManager.getViewportWidth();
-    this.topBar.scale.y = this.bottomBar.scale.y = LETTERBOX_HEIGHT;
-    if (!this.letterBoxed) {
-      this.topBar.position.y = GameState.ResolutionManager.getViewportHeight() / 2 + LETTERBOX_HEIGHT / 2;
-      this.bottomBar.position.y = -this.topBar.position.y;
-    } else {
-      this.bottomBar.position.y = -(GameState.ResolutionManager.getViewportHeight() / 2) + LETTERBOX_HEIGHT / 2;
-      this.topBar.position.y = GameState.ResolutionManager.getViewportHeight() / 2 - LETTERBOX_HEIGHT / 2;
-    }
-    commitGuiTransform(this.topBar);
-    commitGuiTransform(this.bottomBar);
+    this.barSlide = 0;
+    this.topBarHeight = Math.max(0, dialogBarHeight(
+      GameState.ResolutionManager.getViewportWidth(),
+      GameState.ResolutionManager.getViewportHeight()
+    ));
+    this.layoutBars();
   }
 
   /** A picks the highlighted reply, or skips the current line while an NPC speaks. */

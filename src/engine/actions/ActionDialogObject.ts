@@ -139,6 +139,7 @@ export class ActionDialogObject extends Action {
     // Bark one-liners endConversation immediately (active=false, Mode stays INGAME),
     // so also watch conversationEpoch for BeginConversation that already barked.
     GameState.CutsceneManager.setDialogNonDependantNames(ignoreNames);
+    GameState.CutsceneManager.ignoreBarkRange = !!ignoreStartRange;
     if(typeof this.target.onDialog === 'function'){
       const epoch = GameState.CutsceneManager.conversationEpoch;
       this.target.onDialog(this.owner, -1, this.conversation);

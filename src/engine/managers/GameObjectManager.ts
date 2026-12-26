@@ -739,6 +739,37 @@ export class GameObjectManager {
     });
   }
 
+  /**
+   * The object a conversation means by a tag: the closest one in the origin's
+   * area, within radius metres when one is given.
+   *
+   * Both games walk the area from low X to high X and compare each squared
+   * distance with the plain distance of the best match so far. A later match
+   * therefore only wins when it is much closer, or when both are very near.
+   * In TSL an object set to always update counts from any distance.
+   */
+  public static GetConversationObjectByTag(tag: string, origin: GameObject, radius = 0): GameObject | undefined {
+    const name = (tag || '').toLowerCase();
+    const area = origin?.area;
+    if(!name || !area || !origin.position){
+      return undefined;
+    }
+    const isTSL = GameState.GameKey == GameEngineType.TSL;
+    let limited = radius !== 0;
+    let limit = radius * radius;
+    let found: GameObject | undefined;
+    area.ensureGameObjectsSorted();
+    for(const object of area.gameObjects){
+      if(object.destroyed || (object.getTag?.() || '').toLowerCase() !== name){ continue; }
+      const distSq = object.position.distanceToSquared(origin.position);
+      if(limited && distSq > limit && !(isTSL && object.forceAlwaysUpdate)){ continue; }
+      found = object;
+      limit = Math.sqrt(distSq);
+      limited = true;
+    }
+    return found;
+  }
+
   public static GetNearestObject(oType = 0, oObject: GameObject, iNum = 0){
     const area = this.module?.area;
     if(!area || !oObject?.position){

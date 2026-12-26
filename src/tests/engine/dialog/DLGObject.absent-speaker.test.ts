@@ -7,28 +7,33 @@
 import { describe, expect, it, jest } from '@jest/globals';
 
 const objects: any[] = [];
-jest.mock('@engine/runtime/GameState', () => ({
-  GameState: {
-    GameObjectManager: {
-      GetObjectByTag: (tag: string, n = 0) =>
-        objects.filter(o => o.tag.toLowerCase() === tag.toLowerCase())[n],
-    },
-  },
-}));
+jest.mock('@engine/runtime/GameState', () => ({ GameState: {} }));
+jest.mock('@engine/managers/PartyManager', () => ({ PartyManager: {} }));
+jest.mock('@engine/render/FollowerCamera', () => ({ FollowerCamera: {} }));
+jest.mock('@engine/managers/ResolutionManager', () => ({ ResolutionManager: { addResolution: () => {} } }));
+jest.mock('@engine/pathfinding/visualLos', () => ({ hasVisualLos: () => true }));
 
+import { GameState } from '@engine/runtime/GameState';
+import { GameObjectManager } from '@engine/managers/GameObjectManager';
 import { DLGObject } from '@engine/dialog/DLGObject';
+
+(GameState as any).GameObjectManager = GameObjectManager;
 
 function at(x: number, y: number){
   return { x, y, z: 0, distanceToSquared(o: any){ return (o.x - x) ** 2 + (o.y - y) ** 2; } };
 }
 
-const area = {};
-const otherArea = {};
+const area = {
+  ensureGameObjectsSorted(){},
+  get gameObjects(){ return objects.filter(o => o.area === area); },
+} as any;
+const otherArea = {} as any;
 const owner = { getTag: () => 'tat18_starspeak', area, position: at(0, 0) };
 
 function dialog(speakers: string[]){
   const dlg = Object.create(DLGObject.prototype) as DLGObject;
   (dlg as any).owner = owner;
+  dlg.speakers = new Map();
   (dlg as any).entryList = speakers.map(speakerTag => ({ speakerTag }));
   return dlg;
 }

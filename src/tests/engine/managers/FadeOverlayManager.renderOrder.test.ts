@@ -28,6 +28,20 @@ describe('FadeOverlayManager render order', () => {
     expect(FadeOverlayManager.FADE_RENDER_ORDER).toBeLessThan(modalBase - 6);
   });
 
+  it('puts a dialog fade under every menu until it ends or another fade starts', () => {
+    const { plane, FADE_RENDER_ORDER } = FadeOverlayManager;
+
+    FadeOverlayManager.DialogFade(true, 1);
+    // The first menu's own background sits at -6.
+    expect(plane.renderOrder).toBeLessThan(-6);
+    FadeOverlayManager.EndDialogFade();
+    expect(plane.renderOrder).toBe(FADE_RENDER_ORDER);
+
+    FadeOverlayManager.DialogFade(true, 1);
+    FadeOverlayManager.FadeOut(1);
+    expect(plane.renderOrder).toBe(FADE_RENDER_ORDER);
+  });
+
   it('writes no depth, so depth-tested GUI quads drawn after it still show', () => {
     expect(FadeOverlayManager.material.depthWrite).toBe(false);
     expect(FadeOverlayManager.material.depthTest).toBe(false);

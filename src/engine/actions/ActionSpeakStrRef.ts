@@ -45,7 +45,7 @@ export class ActionSpeakStrRef extends Action {
     this.owner.speakString(text, volume);
 
     if(volume !== TalkVolume.SILENT_TALK && volume !== TalkVolume.SILENT_SHOUT){
-      GameState.MenuManager.InGameBark.barkFromStringRef(strRef);
+      GameState.MenuManager.InGameBark.barkFromString(text);
     }
 
     return ActionStatus.COMPLETE;

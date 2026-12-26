@@ -184,6 +184,8 @@ export class CutsceneManager {
   /** TSL ActionStartConversation nBarkX/nBarkY (−1 = default layout). */
   static barkScreenX: number = -1;
   static barkScreenY: number = -1;
+  /** The conversation was started from any distance, so in K1 its bark stays up at any distance. */
+  static ignoreBarkRange: boolean = false;
   /**
    * The party member who led the party when they started a conversation with
    * a non-PartyInteract object and the PC took the lead for it. They become
@@ -440,13 +442,26 @@ export class CutsceneManager {
   static playBarkEntry(entry: DLGNode) {
     this.cutsceneMode = CutsceneMode.BARK;
     entry.initProperties();
-    GameState.MenuManager.InGameBark.bark(entry, this.barkScreenX, this.barkScreenY);
+    GameState.MenuManager.InGameBark.bark(entry, this.barkScreenX, this.barkScreenY, {
+      speaker: this.getBarkSpeaker(),
+      ignoreRange: this.ignoreBarkRange && GameState.GameKey != GameEngineType.TSL,
+    });
     entry.runScripts();
     const reply = this.dialog?.getReplyByIndex(entry.replies[0]?.index);
     if(reply){
       reply.runScripts();
     }
     this.endConversation();
+  }
+
+  /**
+   * A bark comes from the speaker of the first entry in the file, whichever
+   * entry is barked (both games do this).
+   */
+  static getBarkSpeaker(): GameObject | undefined {
+    const tag = this.dialog?.getEntryByIndex(0)?.speakerTag;
+    if(!tag){ return this.owner; }
+    return GameState.GameObjectManager.GetConversationObjectByTag(tag, GameState.PartyManager.party[0]);
   }
 
   /**
@@ -468,7 +483,7 @@ export class CutsceneManager {
     if(key === 'npc2'){
       return GameState.PartyManager.party[2];
     }
-    return GameState.GameObjectManager.GetObjectByTag(participant);
+    return GameState.GameObjectManager.GetConversationObjectByTag(participant, this.owner || this.dialog?.owner);
   }
 
   /**
@@ -740,6 +755,7 @@ export class CutsceneManager {
     this.dialog = dialog;
     this.dialog.owner = this.owner;
     this.dialog.listener = this.listener;
+    this.dialog.speakers = new Map();
 
     //todo trigger updateTextPosition
     this.isListening = true;
@@ -1319,6 +1335,7 @@ export class CutsceneManager {
     this.dialogAnimParticipants = [];
     this.barkScreenX = -1;
     this.barkScreenY = -1;
+    this.ignoreBarkRange = false;
     this.dialogNonDependantNames.clear();
     this.ended = true;
     this.computerCameraPanel = false;
