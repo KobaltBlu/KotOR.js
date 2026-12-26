@@ -681,13 +681,16 @@ export class Placeable extends GameObject {
         this.playObjectSound(ModulePlaceableObjectSound.OPENED);
       break;
       case ModulePlaceableEvent.OPEN_END:
-        // : has_inventory = !corpse, but corpse bags with items remain useable
-        if(this.hasInventory || (this.isCorpse && this.inventory.length > 0)){
+        if(this.isContainer()){
           GameState.MenuManager.MenuContainer.AttachContainer(this);
           GameState.MenuManager.MenuContainer.open();
+          this.scripts[ScriptHook.PlaceableOnOpen]?.run(this);
         }
-
-        this.scripts[ScriptHook.PlaceableOnOpen]?.run(this)
+        if(this.openingFor){
+          const user = this.openingFor;
+          this.openingFor = undefined;
+          this.runUsedScript(user);
+        }
         // Settle pose: deferred static-chart rebake (animated parts stay nearest-lit).
       break;
       case ModulePlaceableEvent.CLOSE_START:
@@ -700,15 +703,51 @@ export class Placeable extends GameObject {
     }
   }
 
-  use(object: GameObject){
+  /** Who set off the opening under way; OnUsed runs for them once it ends. */
+  private openingFor?: GameObject;
 
-    this.lastUsedBy = object;
+  /** Holds things to take. Corpse bags count while something is left in them. */
+  private isContainer(): boolean {
+    return this.hasInventory || (this.isCorpse && this.inventory.length > 0);
+  }
+
+  private isOnShow(): boolean {
+    const menu = GameState.MenuManager?.MenuContainer;
+    return menu?.container === this && !!menu.isVisible?.();
+  }
+
+  private runUsedScript(user: GameObject){
+    this.lastUsedBy = user;
+    this.scripts[ScriptHook.PlaceableOnUsed]?.run(this);
+  }
+
+  /**
+   * Only containers have a lock to beat and a lid to open, and only the
+   * character the player controls gets to see inside. Anything else just runs
+   * its OnUsed script, which does the rest.
+   */
+  use(object: GameObject){
+    if(!this.isContainer()){
+      this.runUsedScript(object);
+      return;
+    }
 
     this.attemptUnlockWithKey(object);
-
     if(this.isLocked()){
       this.playObjectSound(ModulePlaceableObjectSound.LOCKED);
-    }else if(this.isBodyBag){
+      this.runUsedScript(object);
+      return;
+    }
+
+    if(object !== GameState.PartyManager.getCurrentPlayer()){
+      this.playObjectSound(ModulePlaceableObjectSound.OPENED);
+      this.runUsedScript(object);
+      return;
+    }
+
+    if(this.isOnShow()) return;
+    this.openingFor = object;
+    if(this.isBodyBag){
       // Body bags (often hidden under KeepCorpse, or used before EventSpawnBodyBag
       // loads the model) skip open anim — open inventory immediately.
       this.setOpenState(ModulePlaceableState.OPEN);
@@ -716,10 +755,6 @@ export class Placeable extends GameObject {
     }else{
       this.swingOpen();
     }
-
-    const instance = this.scripts[ScriptHook.PlaceableOnUsed];
-    if(!instance){ return; }
-    instance.run(this);
   }
 
   /** Play the opening, then show the contents. */
