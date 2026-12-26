@@ -7,6 +7,7 @@ import { ActionParameterType } from "@core/enums/actions/ActionParameterType";
 import { ActionType } from "@core/enums/actions/ActionType";
 import { GameEffectDurationType } from "@core/enums/effects/GameEffectDurationType";
 import { GameEffectSubType } from "@core/enums/effects/GameEffectSubType";
+import { getEffectTypeConstant } from "@engine/effects/effectTypeConstant";
 import { GameEffectType } from "@core/enums/effects/GameEffectType";
 import { ModuleCreatureArmorSlot } from "@core/enums/module/ModuleCreatureArmorSlot";
 import { NWModuleObjectType } from "@core/enums/nwscript/NWModuleObjectType";
@@ -2620,11 +2621,7 @@ NWScriptDefK1.Actions = {
     type: NWScriptDataType.INTEGER,
     args: [NWScriptDataType.EFFECT],
     action: function(this: NWScriptInstance, args: [GameEffect]){
-      if(typeof args[0] != 'undefined'){
-        return args[0].type || GameEffectType.EffectInvalidEffect;
-      }else{
-        return GameEffectType.EffectInvalidEffect;
-      }
+      return getEffectTypeConstant(args[0]);
     }
   },
   171:{
