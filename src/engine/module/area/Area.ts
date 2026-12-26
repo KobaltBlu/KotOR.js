@@ -44,6 +44,7 @@ import { IGrassProperties } from "@core/interface/area/IGrassProperties";
 import { IAreaDirtLayer, IAreaDirtProperties } from "@core/interface/area/IAreaDirtProperties";
 import { SpellCastInstance } from "@engine/combat/SpellCastInstance";
 import { CombatProjectile } from "@engine/combat/CombatProjectile";
+import type { ThrownLightsaber } from "@engine/combat/ThrownLightsaber";
 import { TextSprite3D } from "@engine/render/TextSprite3D";
 import { GameObject } from "@engine/module/game-object/GameObject";
 import { AreaEffect } from "@engine/module/AreaEffect";
@@ -540,7 +541,7 @@ export class Area extends GameObject {
   restrictMode: number;
 
   spellInstances: SpellCastInstance[] = [];
-  combatProjectiles: CombatProjectile[] = [];
+  combatProjectiles: (CombatProjectile | ThrownLightsaber)[] = [];
   textSprites: TextSprite3D[] = [];
 
   roomWalkmeshes: OdysseyWalkMesh[] = [];
@@ -1452,7 +1453,7 @@ export class Area extends GameObject {
     this.spellInstances.push(spellInstance);
   }
 
-  attachCombatProjectile(projectile: CombatProjectile){
+  attachCombatProjectile(projectile: CombatProjectile | ThrownLightsaber){
     if(!projectile) return;
     this.combatProjectiles.push(projectile);
   }
