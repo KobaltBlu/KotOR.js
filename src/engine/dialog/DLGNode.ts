@@ -80,6 +80,8 @@ export class DLGNode {
   textStrRef: number = -1;
   vo_resref: string;
   waitFlags: number;
+  /** A silent line without its own delay that has wait flags: it is not held for the time it takes to read. */
+  noReadingTime: boolean = false;
   /** Runtime entry timer in ms (set by CutsceneManager via setNodeDelay). */
   nodeDelayMs: number = 0;
   elapsed: number = 0;
@@ -1182,6 +1184,7 @@ export class DLGNode {
           // leave delay unset; SendDialogEntry will use spoken-time estimate
         }else{
           this.delay = delayDefault;
+          this.noReadingTime = true;
         }
       }else{
         this.delay = delayDefault;

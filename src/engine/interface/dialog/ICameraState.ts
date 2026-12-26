@@ -20,8 +20,10 @@ export interface ICameraState {
   cameraAnimation: number;
   currentCameraAnimation: OdysseyModelAnimation;
   currentCameraAnimationElapsed: number;
-  /** Cached GetSideUnobstructed result (1 or 2); cleared on each entry shot. */
+  /** Side the current shot is taken from (1 or 2). */
   dialogCamSide?: number;
+  /** Whether the current shot was blocked when it was set; undefined until it has been checked. */
+  shotBlocked?: boolean;
   /** CamHeightOffset from active entry/reply (SetShot field3). */
   camHeightOffset?: number;
   /** TarHeightOffset from active entry/reply (SetShot field4). */

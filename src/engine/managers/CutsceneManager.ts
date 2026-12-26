@@ -26,6 +26,7 @@ import { ICameraState } from "@engine/interface/dialog/ICameraState";
 import { AudioEmitter } from "@engine/audio/AudioEmitter";
 import { ICameraParticipant } from "@engine/interface/dialog/ICameraParticipant";
 import {
+  areDialogParticipantsTogether,
   computeDialogCameraShot,
   dlgAngleToShotType,
   DIALOG_CAMERA_FOV,
@@ -43,6 +44,7 @@ import {
   applyAspyrPlaceableCameraHack,
   type DialogPseudoRandomState,
 } from "@engine/managers/cutscene/dialogCamera";
+import { dialogShotHit } from "@engine/managers/cutscene/dialogShotSight";
 import {
   advanceAlienVOTake,
   createDialogAlienVOPrngState,
@@ -416,6 +418,7 @@ export class CutsceneManager {
   static clearPendingDialog() {
     this.pendingAdvance = false;
     this.pendingEntry = undefined;
+    this.pendingReplyWait = undefined;
   }
 
   /** Clear SendDialogEntryNode participant-retry window. */
@@ -809,6 +812,7 @@ export class CutsceneManager {
     this.dialog.owner = this.owner;
     this.dialog.listener = this.listener;
     this.dialog.speakers = new Map();
+    this.dialogCameraSides = [];
 
     //todo trigger updateTextPosition
     this.isListening = true;
@@ -1132,6 +1136,10 @@ export class CutsceneManager {
       if(this.cutsceneMode == CutsceneMode.ANIMATED){
         return 0;
       }
+      // Silent lines with wait flags are held by those alone.
+      if(entry.noReadingTime){
+        return 0.01;
+      }
       // SetDialogDelay floors the spoken-time estimate to 0.01s
       return Math.max(0.01, DLGNode.estimateSpokenTimeSeconds(entry.getCompiledString()));
     }
@@ -1201,6 +1209,7 @@ export class CutsceneManager {
     }else{
       GameState.MenuManager.InGameDialog.setDialogMode(ConversationState.LISTENING_TO_SPEAKER);
     }
+    const gestures = this.getReplyGestures(reply);
     reply.updateJournal();
     reply.runScripts();
     const entry = this.getNextEntry(reply.entries);
@@ -1208,6 +1217,40 @@ export class CutsceneManager {
       this.showEntry(entry);
     }else{
       this.endConversation();
+    }
+    this.playReplyGestures(gestures, entry);
+  }
+
+  /**
+   * The gestures of a reply the player picked. The next line follows at once and
+   * settles everyone again, so only animations that play once are ever seen.
+   */
+  static getReplyGestures(reply: DLGNode): { actor: GameObject; animation: number }[] {
+    if(this.cutsceneMode == CutsceneMode.ANIMATED || !reply.animations?.length || !reply.getCompiledString()){
+      return [];
+    }
+    const table = GameState.TwoDAManager.datatables.get('dialoganimations');
+    const gestures: { actor: GameObject; animation: number }[] = [];
+    for(const { participant, animation } of reply.animations){
+      const row = animation >= 10000 ? table?.getByID(animation - 10000) : undefined;
+      if(!row || !isAnimation2DAFlagSet(row.fireforget) || !isAnimation2DAFlagSet(row.dialog)){ continue; }
+      const actor = participant ? this.resolveDialogParticipantObject(participant) : undefined;
+      if(actor){ gestures.push({ actor, animation }); }
+    }
+    return gestures;
+  }
+
+  /** Play a picked reply's gestures over the next line, or on past the end of the conversation. */
+  static playReplyGestures(gestures: { actor: GameObject; animation: number }[], entry: DLGNode | undefined) {
+    for(const { actor, animation } of gestures){
+      if(!this.canPlayDialogAnimations(actor)){ continue; }
+      if(entry?.animations?.some((a) => a.participant && this.resolveDialogParticipantObject(a.participant) === actor)){ continue; }
+      if(!this.active && isCreature(actor)){
+        (actor as Creature).setAnimationState(animation);
+        continue;
+      }
+      const clip = actor.animationConstantToAnimation(animation);
+      if(clip){ actor.dialogPlayAnimation(clip); }
     }
   }
 
@@ -1253,11 +1296,12 @@ export class CutsceneManager {
     // (blank PC nodes); otherwise index filtering would show an empty list.
     const selectable = available.filter((r) => !r.isContinueDialog());
     if (isContinueDialog || (selectable.length == 0 && available.every((r) => r.isContinueDialog()))) {
+      this.startReplyFade(reply);
       reply.updateJournal();
       reply.runScripts();
       const nextEntry = this.getNextEntry(reply.entries);
       if(nextEntry){
-        this.showEntry(nextEntry);
+        this.waitForBlankReply(reply, nextEntry);
       }else{
         this.endConversation();
       }
@@ -1311,6 +1355,56 @@ export class CutsceneManager {
     pushDialogSnapshotToDebugger();
   }
 
+  /** The next line, held back until the blank reply before it has finished. */
+  static pendingReplyWait: { reply: DLGNode; entry: DLGNode; remainingMs: number } | undefined = undefined;
+
+  /** A blank reply picked for the player plays its fade; a reply the player picks does not. */
+  static startReplyFade(reply: DLGNode) {
+    if(!reply.fade?.type){ return; }
+    reply.fade.started = false;
+    reply.processFadeOverlay();
+  }
+
+  /**
+   * A blank reply holds the next line back for its wait flags, and for its
+   * delay when it waits for sound. Animated cutscenes keep only the delay.
+   */
+  static waitForBlankReply(reply: DLGNode, entry: DLGNode) {
+    const waitsForSound = (reply.waitFlags & DLGNode.WAIT_VOICE) !== 0;
+    const delay = reply.delay >>> 0;
+    const remainingMs = waitsForSound && delay !== DLGNode.DELAY_UNSET ? delay * 1000 : 0;
+    if(remainingMs <= 0 && !this.isReplyWaiting(reply)){
+      this.showEntry(entry);
+      return;
+    }
+    this.state = ConversationState.LISTENING_TO_SPEAKER;
+    this.currentReplies = [];
+    this.pendingReplyWait = { reply, entry, remainingMs };
+  }
+
+  /** Whether the camera, animation or fade a blank reply waits for is still going. */
+  static isReplyWaiting(reply: DLGNode): boolean {
+    if(this.cutsceneMode == CutsceneMode.ANIMATED){ return false; }
+    if((reply.waitFlags & DLGNode.WAIT_FADE) && !GameState.FadeOverlayManager.isFadeDone()){
+      return true;
+    }
+    if((reply.waitFlags & DLGNode.WAIT_ANIM) && this.dialogAnimParticipants.some((actor) => this.isDialogAnimationPlaying(actor))){
+      return true;
+    }
+    return !!(reply.waitFlags & DLGNode.WAIT_CAMERA)
+      && this.cameraState.mode == CameraMode.ANIMATED
+      && !!this.dialog.animatedCamera?.animationManager?.currentAnimation;
+  }
+
+  static tickReplyWait(delta: number = 0) {
+    const wait = this.pendingReplyWait;
+    if(!wait){ return; }
+    wait.remainingMs -= delta * 1000;
+    if(wait.remainingMs > 0 || this.isReplyWaiting(wait.reply)){ return; }
+    this.pendingReplyWait = undefined;
+    this.showEntry(wait.entry);
+  }
+
   /**
    * Objects whose end-dialogue script runs when a conversation ends.
    *
@@ -1350,6 +1444,7 @@ export class CutsceneManager {
   static endConversation(aborted = false, runEndScripts = true) {
     const wasBark = this.cutsceneMode == CutsceneMode.BARK;
     const hadPendingPartySwitch = !!this.pendingPartyDialogSwitch;
+    this.dialogCameraSides = [];
     // Capture before teardown — ScriptEndDialogu / k_def_endconv (master 1011)
     const speakers: GameObject[] = [];
     const pushSpeaker = (obj: GameObject | undefined) => {
@@ -1791,8 +1886,6 @@ export class CutsceneManager {
     }
     const fov = entry.camFieldOfView;
     const cameraAnimation = entry.cameraAnimation;
-    // Cache side once per shot (AddCalculatedLineOfAction)
-    this.cameraState.dialogCamSide = undefined;
     this.cameraState.camHeightOffset = entry.camHeightOffset ?? 0;
     this.cameraState.tarHeightOffset = entry.tarHeightOffset ?? 0;
     this.cameraState.closeUpExtra = 0;
@@ -1899,7 +1992,6 @@ export class CutsceneManager {
       angle = DLGCameraAngle.ANGLE_SPEAKER_BEHIND_PLAYER;
     }
 
-    this.cameraState.dialogCamSide = undefined;
     this.cameraState.camHeightOffset = reply.camHeightOffset ?? 0;
     this.cameraState.tarHeightOffset = reply.tarHeightOffset ?? 0;
     this.cameraState.closeUpExtra = 0;
@@ -2091,6 +2183,8 @@ export class CutsceneManager {
       (nAngle == DLGCameraAngle.ANGLE_RANDOM)
         ? DLGCameraAngle.ANGLE_SPEAKER_BEHIND_PLAYER
         : nAngle;
+    // The new shot is checked for obstacles when it is first framed
+    this.cameraState.shotBlocked = undefined;
     // Force reframing next update
     this.cameraState.listener.position = undefined;
     this.cameraState.speaker.position = undefined;
@@ -2221,6 +2315,8 @@ export class CutsceneManager {
         }
       }
     }
+
+    this.tickReplyWait(delta);
 
     // UpdateDialog — flush deferred advance once unpaused.
     this.flushPendingDialog();
@@ -2420,43 +2516,12 @@ export class CutsceneManager {
         speaker.participant.rotation.z
       );
 
-      switch (this.cameraState.cameraAngle) {
-        case DLGCameraAngle.ANGLE_SPEAKER:
-          this.updateCameraAngleSpeaker(delta);
-          break;
-        case DLGCameraAngle.ANGLE_SPEAKER_BEHIND_PLAYER:
-          this.updateCameraAngleSpeakerBehindPlayer(delta);
-          break;
-        case DLGCameraAngle.ANGLE_SPEAKER_AND_PLAYER_SIDE:
-          this.updateCameraAngleTwoShot(delta);
-          break;
-        case DLGCameraAngle.ANGLE_FOCUS_PLAYER:
-          // UpdateShotCamera: angle 5 skips SetShot — hold framing
-          break;
-        default:
-          // Unresolved ANGLE_RANDOM (0) or unknown — frame as speaker
-          this.updateCameraAngleSpeaker(delta);
-          break;
+      // Angle 5 holds the framing it had.
+      if(this.cameraState.cameraAngle != DLGCameraAngle.ANGLE_FOCUS_PLAYER){
+        this.applyDialogCameraShot(dlgAngleToShotType(this.cameraState.cameraAngle));
       }
       return;
     }
-  }
-
-  /**
-   * Same-room gate for dialog shots that interpolate across both participants
-   * (OTS / two-shot). Cross-room pairs make GetCameraParameters type 2/3 pull
-   * the camera outside the module; HitCheck then sets and
-   * reframes as type 1 — we short-circuit to that outcome when rooms differ.
-   */
-  static validateCameraParticipants(){
-    const listener = this.cameraState.listener.participant;
-    const speaker = this.cameraState.speaker.participant;
-    if(!listener || !speaker){
-      return false;
-    }
-    if(!listener.room || !speaker.room || (listener?.room !== speaker?.room))
-      return false;
-    return true;
   }
 
   /**
@@ -2495,21 +2560,23 @@ export class CutsceneManager {
 
   static #tmpDialogCamPos = new Vector3();
   static #tmpDialogCamLook = new Vector3();
+  static #tmpDialogCamBetween = new Vector3();
+
+  /** Side of each speaker and listener pair framed so far in this conversation. */
+  static dialogCameraSides: { speaker: GameObject; listener: GameObject; side: number }[] = [];
+  static readonly DIALOG_CAMERA_SIDE_LIMIT = 4;
 
   /**
-   * Apply GetCameraParameters framing  to camera_dialog.
-   * Side from AddCalculatedLineOfAction / GetSideUnobstructed (cached per entry).
-   * On HitCheck failure, sets and reframes as type-1 close-up.
+   * Frame the camera's speaker and listener on camera_dialog. Whether something
+   * blocks the shot is checked once, when it is first framed; a blocked shot is
+   * a close-up from then on, until the next shot is set.
    * OldHitCheck (DLGObject) → body position instead of CAMERAHOOK (Control).
    */
-  static applyDialogCameraShot(
-    shotType: number,
-    speakerPos: Vector3,
-    listenerPos: Vector3,
-    swapParticipants = false
-  ){
-    const sp = swapParticipants ? listenerPos : speakerPos;
-    const lp = swapParticipants ? speakerPos : listenerPos;
+  static applyDialogCameraShot(shotType: number){
+    const speakerObj = this.cameraState.speaker.participant;
+    const listenerObj = this.cameraState.listener.participant;
+    const sp = this.getDialogFramingPosition(speakerObj);
+    const lp = this.getDialogFramingPosition(listenerObj);
     const heightBias = this.cameraState.camHeightOffset ?? 0;
     const focusHeightBias = this.cameraState.tarHeightOffset ?? 0;
     let closeUpExtra = 0;
@@ -2518,18 +2585,7 @@ export class CutsceneManager {
     }else{
       this.cameraState.closeUpExtra = 0;
     }
-    if(this.cameraState.dialogCamSide == null){
-      this.cameraState.dialogCamSide = this.pickDialogCameraSide(sp, lp);
-    }
-    const side = this.cameraState.dialogCamSide;
-    let collided = false;
 
-    const speakerObj = swapParticipants
-      ? this.cameraState.listener.participant
-      : this.cameraState.speaker.participant;
-    const listenerObj = swapParticipants
-      ? this.cameraState.speaker.participant
-      : this.cameraState.listener.participant;
     const spApp = isCreature(speakerObj)
       ? (speakerObj as Creature).getAppearance()?.id ?? -1
       : -1;
@@ -2547,36 +2603,25 @@ export class CutsceneManager {
       spApp, lpApp, shotType, modded, aspyrVanilla
     );
 
-    computeDialogCameraShot(
+    const frame = () => computeDialogCameraShot(
       shotType, sp, lp,
       this.#tmpDialogCamPos, this.#tmpDialogCamLook,
       {
-        side, heightBias, focusHeightBias, closeUpExtra,
+        side: this.cameraState.dialogCamSide,
+        collided: this.cameraState.shotBlocked,
+        heightBias, focusHeightBias, closeUpExtra,
         aspyrDistanceOverride: aspyr.distance,
         aspyrHeightOverride: aspyr.height,
         aspyrAngleOverrideDeg: aspyr.angleDeg,
       }
     );
-
-    if(this.checkDialogCameraObstruction(shotType, this.#tmpDialogCamPos, this.#tmpDialogCamLook, sp, lp)){
-      collided = true;
-      computeDialogCameraShot(
-        1, sp, lp,
-        this.#tmpDialogCamPos, this.#tmpDialogCamLook,
-        { collided: true, side, heightBias, focusHeightBias }
-      );
-      // Pull camera in along look↔cam when the fallback shot is still obstructed.
-      const maxDist = this.#tmpDialogCamPos.distanceTo(this.#tmpDialogCamLook);
-      if(maxDist > 0.01){
-        const adjusted = this.adjustCameraDistanceForCollision(
-          this.#tmpDialogCamPos, this.#tmpDialogCamLook, maxDist
-        );
-        if(adjusted < maxDist - 1e-3){
-          this.#tmpCamDir.copy(this.#tmpDialogCamPos).sub(this.#tmpDialogCamLook).normalize();
-          this.#tmpDialogCamPos.copy(this.#tmpDialogCamLook).addScaledVector(this.#tmpCamDir, adjusted);
-        }
-      }
+    if(this.cameraState.shotBlocked === undefined){
+      this.cameraState.dialogCamSide = this.getDialogCameraSide(speakerObj, listenerObj, sp, lp);
+      frame();
+      this.cameraState.shotBlocked = areDialogParticipantsTogether(sp, lp)
+        || this.countDialogCameraHits(shotType, this.#tmpDialogCamPos, sp, lp) > 0;
     }
+    frame();
 
     const fov = this.cameraState.camFieldOfView;
     GameState.camera_dialog.fov =
@@ -2586,7 +2631,6 @@ export class CutsceneManager {
     // (not Node.lookAt, which can introduce non-Aurora roll).
     this.applyDialogCameraLookAt(this.#tmpDialogCamPos, this.#tmpDialogCamLook);
     GameState.camera_dialog.updateProjectionMatrix();
-    return !collided;
   }
 
   /**
@@ -2617,128 +2661,63 @@ export class CutsceneManager {
   }
 
   /**
-   * GetSideUnobstructed — pick yaw side 1 vs 2 by comparing
-   * HitCheck counts for type-2/3 shots on each side. Side 2 wins ties.
-   * Type-3 shots count up to 3 rays when OldHitCheck is clear (SetShot).
+   * The side to frame a pair from. Up to four pairs keep the side first picked
+   * for them, and the same pair the other way round gets the other side, so the
+   * camera stays on one side of the two between lines and replies.
+   */
+  static getDialogCameraSide(speaker: GameObject, listener: GameObject, speakerPos: Vector3, listenerPos: Vector3): number {
+    for(const pair of this.dialogCameraSides){
+      if(pair.speaker === speaker && pair.listener === listener){ return pair.side; }
+      if(pair.speaker === listener && pair.listener === speaker){ return pair.side === 2 ? 1 : 2; }
+    }
+    const pair = { speaker, listener, side: this.pickDialogCameraSide(speakerPos, listenerPos) };
+    if(this.dialogCameraSides.length < this.DIALOG_CAMERA_SIDE_LIMIT){
+      this.dialogCameraSides.push(pair);
+    }else{
+      this.dialogCameraSides[0] = pair;
+    }
+    return pair.side;
+  }
+
+  /**
+   * Pick the side with less in the way of its two-shot, its shot over the
+   * listener's shoulder and the matching one over the speaker's, which is taken
+   * from the opposite side. Side 2 wins ties.
    */
   static pickDialogCameraSide(speakerPos: Vector3, listenerPos: Vector3): number {
-    let hitsSide1 = 0;
-    let hitsSide2 = 0;
-    const tmpPos = new Vector3();
-    const tmpLook = new Vector3();
-    for(const type of [2, 3]){
-      for(const side of [1, 2] as const){
-        computeDialogCameraShot(
-          type, speakerPos, listenerPos,
-          tmpPos, tmpLook,
-          { side }
-        );
-        const hits = this.countDialogCameraHits(type, tmpPos, tmpLook, speakerPos, listenerPos);
-        if(side === 1) hitsSide1 += hits;
-        else hitsSide2 += hits;
-      }
-    }
-    return hitsSide1 < hitsSide2 ? 1 : 2;
+    const pos = new Vector3();
+    const look = new Vector3();
+    const heightBias = this.cameraState.camHeightOffset ?? 0;
+    const focusHeightBias = this.cameraState.tarHeightOffset ?? 0;
+    const hits = (type: number, side: number, sp: Vector3, lp: Vector3) => {
+      computeDialogCameraShot(type, sp, lp, pos, look, { side, heightBias, focusHeightBias });
+      return this.countDialogCameraHits(type, pos, sp, lp);
+    };
+    const [side1, side2] = [1, 2].map((side) =>
+      hits(3, side, speakerPos, listenerPos)
+      + hits(2, side, speakerPos, listenerPos)
+      + hits(2, 3 - side, listenerPos, speakerPos));
+    return side1 < side2 ? 1 : 2;
   }
 
   /**
-   * SetShot obstruction count — type 3 uses midpoint + speaker + listener
-   * rays when OldHitCheck is unset; other shots use a single look↔camera ray.
+   * What is in the way of a shot. The camera must be seen from the speaker's
+   * head; for a two-shot from between the two and, unless OldHitCheck is set,
+   * from both heads.
    */
-  static countDialogCameraHits(
-    shotType: number,
-    cameraPosition: Vector3,
-    lookPosition: Vector3,
-    speakerPos: Vector3,
-    listenerPos: Vector3
-  ): number {
-    let hits = 0;
-    if(this.checkCameraCollision(cameraPosition, lookPosition)) hits++;
-    if((shotType | 0) === 3 && !this.dialog?.oldHitCheck){
-      if(this.checkCameraCollision(cameraPosition, speakerPos)) hits++;
-      if(this.checkCameraCollision(cameraPosition, listenerPos)) hits++;
-    }
-    return hits;
-  }
-
-  static checkDialogCameraObstruction(
-    shotType: number,
-    cameraPosition: Vector3,
-    lookPosition: Vector3,
-    speakerPos: Vector3,
-    listenerPos: Vector3
-  ): boolean {
-    return this.countDialogCameraHits(
-      shotType, cameraPosition, lookPosition, speakerPos, listenerPos
-    ) > 0;
-  }
-
-  /** Speaker front — GetCameraParameters shot type 1. */
-  static updateCameraAngleSpeaker(_delta: number = 0){
+  static countDialogCameraHits(shotType: number, cameraPos: Vector3, speakerPos: Vector3, listenerPos: Vector3): number {
     const speaker = this.cameraState.speaker.participant;
     const listener = this.cameraState.listener.participant;
-    this.applyDialogCameraShot(
-      dlgAngleToShotType(DLGCameraAngle.ANGLE_SPEAKER),
-      this.getDialogFramingPosition(speaker),
-      this.getDialogFramingPosition(listener)
+    const hit = (from: Vector3) => dialogShotHit(
+      GameState.module?.area, GameState.PartyManager.party, from, cameraPos, [speaker, listener]
     );
-  }
+    if((shotType | 0) !== 3){ return hit(speakerPos); }
 
-  /**
-   * Over-the-shoulder — shot type 2; collision → type 1.
-   * Different rooms: HitCheck forces → type-1 close-up; our
-   * walkmesh approx can miss below-floor OTS pulls across the map, so gate here.
-   */
-  static updateCameraAngleSpeakerBehindPlayer(_delta: number = 0){
-    const speaker = this.cameraState.speaker.participant;
-    const listener = this.cameraState.listener.participant;
-    if(!this.validateCameraParticipants()){
-      this.cameraState.cameraAngle = DLGCameraAngle.ANGLE_SPEAKER;
-      this.updateCameraAngleSpeaker();
-      return;
-    }
-    const ok = this.applyDialogCameraShot(
-      dlgAngleToShotType(DLGCameraAngle.ANGLE_SPEAKER_BEHIND_PLAYER),
-      this.getDialogFramingPosition(speaker),
-      this.getDialogFramingPosition(listener)
-    );
-    if(!ok){
-      this.cameraState.cameraAngle = DLGCameraAngle.ANGLE_SPEAKER;
-    }
-  }
-
-  /** Two-shot — shot type 3; collision / different room → OTS (then type 1 if needed). */
-  static updateCameraAngleTwoShot(_delta: number = 0){
-    const speaker = this.cameraState.speaker.participant;
-    const listener = this.cameraState.listener.participant;
-    if(!this.validateCameraParticipants()){
-      this.cameraState.cameraAngle = DLGCameraAngle.ANGLE_SPEAKER_BEHIND_PLAYER;
-      this.updateCameraAngleSpeakerBehindPlayer();
-      return;
-    }
-    const ok = this.applyDialogCameraShot(
-      dlgAngleToShotType(DLGCameraAngle.ANGLE_SPEAKER_AND_PLAYER_SIDE),
-      this.getDialogFramingPosition(speaker),
-      this.getDialogFramingPosition(listener)
-    );
-    if(!ok){
-      this.cameraState.cameraAngle = DLGCameraAngle.ANGLE_SPEAKER_BEHIND_PLAYER;
-      this.updateCameraAngleSpeakerBehindPlayer();
-    }
-  }
-
-  /**
-   * Angle 5 holds framing (UpdateShotCamera early-out). Kept for callers that
-   * still invoke an explicit listener close-up; frames camera speaker as type 1.
-   */
-  static updateListenerCamera(_delta: number = 0){
-    const speaker = this.cameraState.speaker.participant;
-    const listener = this.cameraState.listener.participant;
-    this.applyDialogCameraShot(
-      1,
-      this.getDialogFramingPosition(speaker),
-      this.getDialogFramingPosition(listener)
-    );
+    const between = this.#tmpDialogCamBetween.copy(speaker.position).add(listener.position).multiplyScalar(0.5);
+    const speakerHeight = speaker.getCameraHeight();
+    between.z += 0.1 + speakerHeight + (speakerHeight - listener.getCameraHeight()) * 0.5;
+    const hits = hit(between);
+    return this.dialog?.oldHitCheck ? hits : hits + hit(speakerPos) + hit(listenerPos);
   }
 
   static #tmpMPVec3 = new Vector3();
@@ -2756,73 +2735,6 @@ export class CutsceneManager {
     this.#tmpMPVec3.z = pointA.z + (pointB.z - pointA.z) * percentage;
 
     return this.#tmpMPVec3;
-  }
-
-  /**
-   * checkCameraCollision
-   * Walkmesh approximation of SceneHitCheck — tests the
-   * complete target↔camera segment against **all** area room walkmeshes
-   * (CheckAABBAll loop) plus closed doors. Participant-only rooms missed
-   * geometry when the camera sat in a third room (e.g. OTS across the map).
-   * Full model-AABB HitCheck remains a residual.
-   */
-  static checkCameraCollision(cameraPosition: Vector3, targetPosition: Vector3): boolean {
-    if (!GameState.module?.area) {
-      return false;
-    }
-
-    const area = GameState.module.area;
-    const raycaster = GameState.raycaster;
-    const dist = cameraPosition.distanceTo(targetPosition);
-    if(dist < 1e-4){ return false; }
-
-    // SceneHitCheck walks every room via CheckAABBAll.
-    const aabbFaces: any[] = [];
-    const rooms = area.rooms || [];
-    for(let i = 0, il = rooms.length; i < il; i++){
-      const room: any = rooms[i];
-      if(room?.collisionManager?.walkmesh?.aabbNodes?.length){
-        aabbFaces.push({
-          object: room,
-          faces: room.collisionManager.walkmesh.faces
-        });
-      }
-    }
-
-    for (let j = 0, jl = area.doors.length; j < jl; j++) {
-      const door = area.doors[j];
-      if (door?.collisionManager?.walkmesh && !door.isOpen()) {
-        aabbFaces.push({
-          object: door,
-          faces: door.collisionManager.walkmesh.faces
-        });
-      }
-    }
-
-    if(!aabbFaces.length){ return false; }
-
-    const dir = this.#tmpCamDir;
-    // Camera → target
-    dir.copy(targetPosition).sub(cameraPosition).normalize();
-    raycaster.set(cameraPosition, dir);
-    raycaster.far = dist;
-    for (let k = 0, kl = aabbFaces.length; k < kl; k++) {
-      const castableFaces = aabbFaces[k];
-      const intersects = castableFaces.object.collisionManager.walkmesh.raycast(raycaster, castableFaces.faces) || [];
-      if (intersects.length > 0) return true;
-    }
-
-    // Target → camera (complete segment parity with Scene HitCheck)
-    dir.copy(cameraPosition).sub(targetPosition).normalize();
-    raycaster.set(targetPosition, dir);
-    raycaster.far = dist;
-    for (let k = 0, kl = aabbFaces.length; k < kl; k++) {
-      const castableFaces = aabbFaces[k];
-      const intersects = castableFaces.object.collisionManager.walkmesh.raycast(raycaster, castableFaces.faces) || [];
-      if (intersects.length > 0) return true;
-    }
-
-    return false;
   }
 
   static #tmpViewDir = new Vector3();
@@ -2851,84 +2763,6 @@ export class CutsceneManager {
       if(walkmesh && !door.isOpen() && walkmesh.raycast(raycaster, walkmesh.faces).length){ return true; }
     }
     return false;
-  }
-
-  /**
-   * adjustCameraDistanceForCollision
-   * Adjusts camera distance based on walkmesh collision detection (similar to FollowerCamera)
-   * @param cameraPosition - The proposed camera position
-   * @param targetPosition - The target position to look at
-   * @param maxDistance - The maximum desired distance
-   * @returns The adjusted distance (may be less than maxDistance if collision detected)
-   */
-  static adjustCameraDistanceForCollision(cameraPosition: Vector3, targetPosition: Vector3, maxDistance: number): number {
-    if (!GameState.module?.area) {
-      return maxDistance;
-    }
-
-    const speaker = this.cameraState.speaker.participant;
-    const listener = this.cameraState.listener.participant;
-
-    const area = GameState.module.area;
-    const raycaster = GameState.raycaster;
-
-    // Calculate direction from target to camera
-    const direction = cameraPosition.clone().sub(targetPosition).normalize();
-
-    // Set up raycaster for collision detection
-    raycaster.set(targetPosition, direction);
-    raycaster.far = maxDistance;
-
-    // Collect walkmesh faces for collision testing
-    const aabbFaces: any[] = [];
-
-    // Add room walkmesh faces
-    if (speaker.room?.collisionManager?.walkmesh?.aabbNodes?.length) {
-      aabbFaces.push({
-        object: speaker.room,
-        faces: speaker.room.collisionManager.walkmesh.faces
-      });
-    }
-
-    if (listener.room !== speaker.room) {
-      if (listener.room?.collisionManager?.walkmesh?.aabbNodes?.length) {
-        aabbFaces.push({
-          object: listener.room,
-          faces: listener.room.collisionManager.walkmesh.faces
-        });
-      }
-    }
-
-    // Add door walkmesh faces (closed doors only)
-    for (let j = 0, jl = area.doors.length; j < jl; j++) {
-      const door = area.doors[j];
-      if (door?.collisionManager?.walkmesh && !door.isOpen()) {
-        aabbFaces.push({
-          object: door,
-          faces: door.collisionManager.walkmesh.faces
-        });
-      }
-    }
-
-    // Test for collisions and adjust distance (similar to FollowerCamera logic)
-    let adjustedDistance = maxDistance;
-
-    for (let k = 0, kl = aabbFaces.length; k < kl; k++) {
-      const castableFaces = aabbFaces[k];
-      const intersects = castableFaces.object.collisionManager.walkmesh.raycast(raycaster, castableFaces.faces) || [];
-
-      if (intersects.length > 0) {
-        for (let i = 0; i < intersects.length; i++) {
-          const intersect = intersects[i];
-          // If intersection is closer than current distance, adjust it (with 0.75 multiplier like FollowerCamera)
-          if (intersect.distance < adjustedDistance) {
-            adjustedDistance = intersect.distance * 0.75;
-          }
-        }
-      }
-    }
-
-    return adjustedDistance;
   }
 
   static #eventListeners: Map<string, Function[]> = new Map();

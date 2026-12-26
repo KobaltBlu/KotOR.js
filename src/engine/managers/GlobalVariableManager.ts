@@ -70,6 +70,22 @@ export class GlobalVariableManager {
     }
   }
 
+  /** Put every variable back to false, 0, empty or no location, keeping the catalogue. */
+  public static ClearValues(){
+    const globals = GlobalVariableManager.Globals;
+    globals.Boolean.forEach((entry) => entry.value = false);
+    globals.Number.forEach((entry) => entry.value = 0);
+    globals.String.forEach((entry) => entry.value = '');
+    globals.Location.forEach((entry) => entry.value = new EngineLocation());
+  }
+
+  /** Add a variable found in a save to the catalogue, unless it is already there. */
+  public static addToCatalog(name: string, type: GlobalVariableCatalogType){
+    const key = name.toLowerCase();
+    if(GlobalVariableManager.Catalog.some((e) => e.type === type && e.name.toLowerCase() === key)){ return; }
+    GlobalVariableManager.Catalog.push({ name, type });
+  }
+
   /** Catalog entries of a given type in identifier / globalcat row order. */
   public static getCatalogByType(type: GlobalVariableCatalogType): GlobalVariableCatalogEntry[] {
     return GlobalVariableManager.Catalog.filter((e) => e.type === type);

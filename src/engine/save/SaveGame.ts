@@ -633,6 +633,9 @@ export class SaveGame {
     const data = await GameFileSystem.readFile(path.join(this.directory, 'GLOBALVARS.res'));
     this.globalVars = new GFFObject(data);
 
+    // A variable the save does not have starts from nothing, not from the last game's value.
+    GameState.GlobalVariableManager.ClearValues();
+
     let numBytes = new BinaryReader(this.globalVars.RootNode.getFieldByLabel('ValNumber').getVoid());
     let catNumbers = this.globalVars.getFieldByLabel('CatNumber').getChildStructs();
     for(let i = 0; i < catNumbers.length; i++){
@@ -712,22 +715,18 @@ export class SaveGame {
       }
     }
 
-    // Rebuild Catalog from Cat* list order so load→save preserves identifier order
+    // The catalogue stays globalcat.2da's; variables only the save has go after it.
     const GVM = GameState.GlobalVariableManager;
-    const catalog: { name: string; type: 'Boolean' | 'Number' | 'String' | 'Location' }[] = [];
     const pushCat = (structs: any[], type: 'Boolean' | 'Number' | 'String' | 'Location') => {
       for(let i = 0; i < structs.length; i++){
         const name = structs[i]?.getFieldByLabel?.('Name')?.getValue?.();
-        if(name) catalog.push({ name, type });
+        if(name) GVM.addToCatalog(name, type);
       }
     };
     pushCat(catBooleans || [], 'Boolean');
     pushCat(catNumbers || [], 'Number');
     pushCat(catLocations || [], 'Location');
     pushCat(catStrings || [], 'String');
-    if(catalog.length){
-      GVM.Catalog = catalog;
-    }
   }
 
   /**

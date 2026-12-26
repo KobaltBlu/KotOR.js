@@ -352,6 +352,19 @@ export class DLGObject {
     return undefined;
   }
 
+  /**
+   * The line spoken by SpeakOneLinerConversation: the first starting entry with
+   * no speaker named, a passing condition and no replies.
+   */
+  getOneLinerEntry(): DLGNode | undefined {
+    for(const link of this.startingList){
+      const entry = this.entryList[link.index];
+      if(!entry || entry.speakerTag){ continue; }
+      if(link.runActiveScripts() && !entry.replies.length){ return entry; }
+    }
+    return undefined;
+  }
+
   /** Speakers further than this from the conversation owner cannot take part. */
   static readonly SPEAKER_RANGE = 1000;
 

@@ -279,42 +279,28 @@ export class MenuJournal extends GameMenu {
       return this.mode === JournalQuestMode.COMPLETED ? complete : !complete;
     });
 
-    return entries.sort( (a, b) => {
-      if(this.sort == JournalSort.NAME){
-        let nameA = a.category?.name?.getTLKValue?.()?.toLocaleLowerCase?.() ?? '';
-        let nameB = b.category?.name?.getTLKValue?.()?.toLocaleLowerCase?.() ?? '';
-        if (nameA < nameB) {
-          return -1;
-        }
-        if (nameA > nameB) {
-          return 1;
-        }
-        
-        return 0;
-      }else if(this.sort == JournalSort.RECIEVED){
-        return GameState.JournalManager.compareReceived(a, b);
-      }else if(this.sort == JournalSort.PRIORITY){
-        if ((a.category?.priority ?? 0) < (b.category?.priority ?? 0)) {
-          return -1;
-        }
-        if ((a.category?.priority ?? 0) > (b.category?.priority ?? 0)) {
-          return 1;
-        }
-        
-        return 0;
-      }else if(this.sort == JournalSort.PLANET){
-        if ((a.category?.planet_id ?? 0) < (b.category?.planet_id ?? 0)) {
-          return -1;
-        }
-        if ((a.category?.planet_id ?? 0) > (b.category?.planet_id ?? 0)) {
-          return 1;
-        }
-        
-        return 0;
-      }
+    return entries.sort((a, b) => this.compareEntries(a, b));
+  }
 
-      return 0;
-    });
+  /**
+   * Names run A to Z, capitals first. The other orders put the newest quest
+   * first: on its own, among quests of one priority (lowest number first), or
+   * among quests of one planet (highest planet first).
+   */
+  protected compareEntries(a: JournalEntry, b: JournalEntry): number {
+    if(this.sort == JournalSort.NAME){
+      const nameA = a.category?.name?.getTLKValue?.() ?? '';
+      const nameB = b.category?.name?.getTLKValue?.() ?? '';
+      return nameA < nameB ? -1 : nameA > nameB ? 1 : 0;
+    }
+    const newestFirst = GameState.JournalManager.compareReceived(b, a);
+    if(this.sort == JournalSort.PRIORITY){
+      return ((a.category?.priority ?? 0) - (b.category?.priority ?? 0)) || newestFirst;
+    }
+    if(this.sort == JournalSort.PLANET){
+      return ((b.category?.planet_id ?? 0) - (a.category?.planet_id ?? 0)) || newestFirst;
+    }
+    return newestFirst;
   }
 
   triggerControllerBumperLPress() {

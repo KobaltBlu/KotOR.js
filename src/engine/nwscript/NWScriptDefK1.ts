@@ -6271,9 +6271,7 @@ NWScriptDefK1.Actions = {
       dlg.listener = isGameObject(args[1])
         ? args[1]
         : this.caller;
-      const idx = dlg.getNextEntryIndex(dlg.startingList);
-      if(idx === undefined) return;
-      const entry = dlg.getEntryByIndex(idx);
+      const entry = dlg.getOneLinerEntry();
       if(!entry) return;
       GameState.MenuManager.InGameBark?.bark?.(entry);
       entry.runScript1?.();

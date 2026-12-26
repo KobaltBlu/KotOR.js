@@ -218,6 +218,11 @@ export function getCameraAnimationName(animationId: number): string {
   return 'cut' + ('000' + num).slice(-3) + suffix;
 }
 
+/** Whether a shot's two participants are in the same place, so there is no line between them to frame. */
+export function areDialogParticipantsTogether(speaker: Vector3, listener: Vector3): boolean {
+  return speaker.distanceToSquared(listener) < 1e-8;
+}
+
 /**
  * Compute dialog camera position + look-at from speaker/listener hooks.
  * `speaker` / `listener` should already be CAMERAHOOK (or height-adjusted) points.
@@ -232,16 +237,19 @@ export function computeDialogCameraShot(
 ): DialogCameraShotResult {
   const heightBias = opts.heightBias ?? 0;
   const focusHeightBias = opts.focusHeightBias ?? 0;
-  const closeUpExtra = opts.closeUpExtra ?? 0;
+  let closeUpExtra = opts.closeUpExtra ?? 0;
   const side = opts.side ?? 1;
   let type = shotType | 0;
+  // A blocked shot is a close-up without the animation's extra distance.
   if(opts.collided) type = 1;
 
   let sp = speaker.clone();
   let lp = listener.clone();
 
-  // Coincident participants — nudges listener
-  if(sp.distanceToSquared(lp) < 1e-8){
+  // Participants in the same place are always framed as a close-up.
+  const samePlace = areDialogParticipantsTogether(sp, lp);
+  if(samePlace){
+    type = 1;
     lp.x += 1.5;
     lp.y += 1.5;
     lp.z += 0.1;
@@ -273,8 +281,10 @@ export function computeDialogCameraShot(
 
   const dist = lp.distanceTo(sp);
 
-  if(type === 1 || opts.collided){
-    // Close-up: face speaker, slight pull toward listener, ±30° yaw
+  if(type === 1){
+    // Close-up: face speaker, slight pull toward listener, ±30° yaw. The
+    // listener counts as being at the speaker's height, so the shot is level.
+    if(opts.collided || samePlace) closeUpExtra = 0;
     yawDeg = side === 2 ? -30 : 30;
     const along = new Vector3(sp.x - lp.x, sp.y - lp.y, 0);
     if(along.lengthSq() < 1e-8) along.set(1, 0, 0);
@@ -283,25 +293,21 @@ export function computeDialogCameraShot(
     outLook.set(
       sp.x - along.x * 0.2,
       sp.y - along.y * 0.2,
-      sp.z - along.z * 0.2 - 0.04 + focusHeightBias
+      sp.z - 0.04 + focusHeightBias
     );
 
-    const toListener = new Vector3().subVectors(sp, lp);
-    const rotated = rotateYaw(toListener, yawDeg);
-    rotated.normalize();
+    // Extra distance for a large gesture moves the camera back and drops the
+    // point it looks at, but not the camera itself.
+    const drop = closeUpExtra * 0.2;
+    outLook.z -= drop;
 
-    let pull = 0.5;
-    if(!opts.collided){
-      pull = closeUpExtra * 0.2 + 0.5;
-      outLook.z -= closeUpExtra * 0.2;
-    }
-
+    const rotated = rotateYaw(along, yawDeg);
+    const pull = closeUpExtra + 0.5;
     outPos.set(
       outLook.x - rotated.x * pull,
       outLook.y - rotated.y * pull,
-      outLook.z - rotated.z * pull
+      outLook.z + heightBias + drop
     );
-    outPos.z += heightBias;
     return { position: outPos, lookAt: outLook };
   }
 

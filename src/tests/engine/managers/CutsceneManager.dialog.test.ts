@@ -138,6 +138,15 @@ describe('CutsceneManager.computeEntryDelaySeconds', () => {
     const expected = Math.max(0.01, 'Hi'.length * 0.11 + 1.0);
     expect(CutsceneManager.computeEntryDelaySeconds(entry)).toBeCloseTo(expected, 5);
   });
+
+  test('a silent line held by its wait flags has no reading time', () => {
+    CutsceneManager.cutsceneMode = CutsceneMode.DIALOG;
+    const entry = new DLGNode() as any;
+    entry.waitFlags = 1;
+    entry.text = 'The camera decides how long this stays.';
+    entry.noReadingTime = true;
+    expect(CutsceneManager.computeEntryDelaySeconds(entry)).toBe(0.01);
+  });
 });
 
 describe('CutsceneManager dialog talk/listen defaults (SetDialogAnimations)', () => {
