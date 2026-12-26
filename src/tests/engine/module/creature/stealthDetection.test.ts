@@ -55,7 +55,7 @@ function makeCreature(x: number, stealth: number, awareness: number): any {
   }
   creature.service = service;
   creature.look = (delta = 0) => {
-    creature.perceptionTimer = 3;
+    service.requestLook();
     service.updatePerceptionList(delta);
     return creature.perceptionList[0]?.data ?? 0;
   };

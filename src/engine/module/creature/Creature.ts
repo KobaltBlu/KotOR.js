@@ -1,4 +1,5 @@
 import { CreatureStealthVisuals } from "@engine/module/creature/CreatureStealthVisuals";
+import { CreatureConcealment } from "@engine/module/creature/CreatureConcealment";
 import { GFFObject } from "@core/resource/GFFObject";
 import { GpuOdysseyModel } from "@engine/render/gpu/GpuOdysseyModel";
 import type { ModelPlayEvent } from "@engine/render/sceneNode";
@@ -496,6 +497,7 @@ export class Creature extends GameObject {
   forceShieldTexture = '';
   /** Stealth sound, shell or distortion, and the cloak-off flash. */
   readonly stealthVisuals = new CreatureStealthVisuals(this);
+  readonly concealment = new CreatureConcealment(this);
   experience: number;
   feats: TalentFeat[];
   firstName: CExoLocString;
@@ -1176,6 +1178,12 @@ export class Creature extends GameObject {
     }
   }
 
+  /** A hidden creature is not drawn until the player's character notices it. */
+  updateModelVisibility(){
+    super.updateModelVisibility();
+    if(this.model && this.concealment.isHidden()) this.model.visible = false;
+  }
+
   updatePaused(delta: number = 0){
     if(!this.spawned) return;
     // Allow PC/party room attach while paused so auto-pause cannot leave a blank VIS
@@ -1209,6 +1217,7 @@ export class Creature extends GameObject {
     }
 
     this.stealthVisuals.update(delta);
+    this.concealment.update(delta);
 
     // Converted to KeepCorpse during updateDestroy this frame
     if(this.isRetainedCorpse){
@@ -1546,6 +1555,11 @@ export class Creature extends GameObject {
 
   updateListeningPatterns(){
     return this.creaturePerceptionService.updateListeningPatterns();
+  }
+
+  /** Look at everyone nearby on the next update instead of waiting for the next look. */
+  requestLook(){
+    this.creaturePerceptionService.requestLook();
   }
 
   updatePerceptionList(delta = 0){
@@ -2765,6 +2779,7 @@ export class Creature extends GameObject {
     if(isCreature(attacker)){
       attacker.broadcastCombatStateToParty(this);
       attacker.removeCombatInvisibilityEffects();
+      if(this === GameState.PartyManager.getCurrentPlayer()) attacker.creaturePerceptionService.hurryStealthLoss();
     }
     this.broadcastCombatStateToParty(
       isGameObject(attacker)
@@ -4066,6 +4081,11 @@ export class Creature extends GameObject {
    * Get whether the creature is stealthed or invisible.
    * @returns True if the creature is stealthed or invisible, false otherwise.
    */
+  /** Whether this creature sees or hears the other. */
+  hasNoticed(object: GameObject): boolean {
+    return this.creaturePerceptionService.hasNoticed(object);
+  }
+
   isStealthedOrInvisible(): boolean {
     return this.creaturePerceptionService.isStealthedOrInvisible();
   }

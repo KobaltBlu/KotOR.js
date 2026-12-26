@@ -14,6 +14,9 @@ import {
   type GameObjectRuntimeContext,
 } from '@engine/runtime/context';
 
+/** ranges.2da rows that replace a creature's own perception range. */
+const PerceptionRow = { DEFAULT: 11, PLAYER: 12, COMBAT: 18 } as const;
+
 export class GameObjectPerceptionService {
   private readonly tmpPositionA = new Vector3();
   private readonly tmpPositionB = new Vector3();
@@ -23,14 +26,27 @@ export class GameObjectPerceptionService {
     private readonly runtime: GameObjectRuntimeContext = getDefaultRuntimeContext(),
   ) {}
 
+  /**
+   * The ranges.2da row in use: whoever leads the party looks as far as the
+   * player does, companions use the default, and anyone else in a fight looks
+   * further than usual.
+   */
+  private getPerceptionRange(){
+    const own = this.host.perceptionRange;
+    if(!isCreature(this.host)) return own;
+    const ranges = this.runtime.getSWRuleSet?.()?.ranges;
+    if(this.host === this.runtime.getCurrentPlayer?.()) return ranges?.[PerceptionRow.PLAYER] ?? own;
+    if(this.host.combatData?.combatState) return ranges?.[PerceptionRow.COMBAT] ?? own;
+    if(this.host.isPartyMember?.()) return ranges?.[PerceptionRow.DEFAULT] ?? own;
+    return own;
+  }
+
   getPerceptionRangePrimary(){
-    if(!this.host.perceptionRange){ return 1; }
-    return this.host.perceptionRange.primaryRange;
+    return this.getPerceptionRange()?.primaryRange ?? 1;
   }
 
   getPerceptionRangeSecondary(){
-    if(!this.host.perceptionRange){ return 1; }
-    return this.host.perceptionRange.secondaryRange;
+    return this.getPerceptionRange()?.secondaryRange ?? 1;
   }
 
   /**
@@ -78,13 +94,6 @@ export class GameObjectPerceptionService {
         };
         this.host.perceptionList.push(newObject);
         triggerOnNotice = true;
-        if(object.isPlayer && this.host.isHostile(object)){
-          this.host.area?.subtractStealthXP();
-        }
-      }else{
-        if(object.isPlayer && this.host.isHostile(object)){
-          this.host.area?.addStealthXP();
-        }
       }
     }
 
@@ -128,13 +137,6 @@ export class GameObjectPerceptionService {
         };
         this.host.perceptionList.push(newObject);
         triggerOnNotice = true;
-        if(object.isPlayer && this.host.isHostile(object)){
-          this.host.area?.subtractStealthXP();
-        }
-      }else{
-        if(object.isPlayer && this.host.isHostile(object)){
-          this.host.area?.addStealthXP();
-        }
       }
     }
 

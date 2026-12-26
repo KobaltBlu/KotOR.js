@@ -1,5 +1,6 @@
 import { Vector3 } from "@math";
 import { AutoPauseState } from '@engine/enums/engine/AutoPauseState';
+import { GameEffectSetStateType } from '@core/enums/effects/GameEffectSetStateType';
 import { GameEffectType } from '@core/enums/effects/GameEffectType';
 import { ModuleTriggerType } from '@core/enums/module/ModuleTriggerType';
 import { SkillType } from '@core/enums/nwscript/SkillType';
@@ -28,6 +29,19 @@ import {
   type GameObjectRuntimeContext,
 } from '@engine/runtime/context';
 
+/** Seconds between looks at everyone nearby. The player's party is looked for all the time. */
+const LOOK_INTERVAL = 4;
+const PLAYER_LOOK_INTERVAL = 0.2;
+
+/** Seconds between looks for mines. */
+const MINE_LOOK_INTERVAL = 3;
+
+/** Seconds from being noticed until the area's stealth experience drops. */
+const STEALTH_LOSS_DELAY = 6;
+
+/** TSL: how near an enemy has to be, in metres squared, to break a Mind Trick. */
+const MIND_TRICK_BREAK_RANGE_SQ = 10;
+
 /** How long a creature keeps its stealth and awareness dice before rolling again. */
 const DETECTION_DICE_MS = 20000;
 
@@ -49,6 +63,10 @@ export class CreaturePerceptionService {
     listen: Dice.roll(1, DiceType.d10),
   };
   private detectionDiceAge = DETECTION_DICE_MS;
+  private looked = false;
+  private mineTimer = MINE_LOOK_INTERVAL;
+  /** Seconds until this creature noticing the player costs stealth experience (0 = not counting). */
+  private stealthLossTimer = 0;
 
   constructor(
     private readonly host: Creature,
@@ -77,31 +95,92 @@ export class CreaturePerceptionService {
     return this.detectionDice;
   }
 
+  /** Look at everyone again on the next update. */
+  requestLook(){
+    this.looked = false;
+  }
+
   /**
    * Hearing is tracked apart from sight: a creature in plain view is heard too,
    * and one that has left earshot stops being heard. Walls only matter for a
    * creature in stealth.
    *
-   * A creature already in view stays seen when it enters stealth, until it
-   * leaves sight; only then does it have to be spotted again.
+   * What is already in view stays as it was noticed, even when it enters
+   * stealth, until it leaves sight; only then does it have to be found again.
    */
   private perceive(creature: Creature): boolean {
-    const distance = this.host.position.distanceTo(creature.position);
-    const inView = distance < this.host.getPerceptionRangePrimary() && this.host.hasLineOfSight(creature);
-    const inEarshot = distance < this.host.getPerceptionRangeSecondary();
-    let seen = inView;
-    let heard = inEarshot;
-    if(creature.isStealthedOrInvisible()){
-      const invisible = this.host.isInvisibleToObserver(creature);
-      if(!inView || invisible || !this.hasSeenObject(creature)){
-        seen = inView && !invisible && this.host.doSpotDetection(creature);
-        heard = inEarshot && this.host.doListenDetection(creature, invisible);
-      }
+    const party = this.runtime.getParty?.() ?? [];
+    if(party.includes(this.host) && party.includes(creature)){
+      // Companions always know where one another are.
+      if(!this.hasHeardObject(creature)) this.host.notifyPerceptionHeardObject(creature, true);
+      return true;
     }
-    if(heard || this.hasHeardObject(creature)){
+
+    const known = this.hasSeenObject(creature);
+    const distance = this.host.position.distanceTo(creature.position);
+    const sightRange = this.host.getPerceptionRangePrimary();
+    const hearingRange = this.host.getPerceptionRangeSecondary();
+    const inRange = distance <= Math.max(sightRange, hearingRange);
+    // Whoever the player controls sees through walls, and never loses sight.
+    const inView = this.host === this.runtime.getCurrentPlayer?.()
+      ? known || inRange
+      : inRange && this.host.hasLineOfSight(creature);
+    const invisible = isCreatureBlind(this.host) ||
+      (creature.isStealthedOrInvisible() && this.host.isInvisibleToObserver(creature));
+
+    let seen: boolean;
+    let heard = this.hasHeardObject(creature);
+    if(known && inView){
+      seen = !invisible;
+    }else{
+      seen = inView && !invisible && distance <= sightRange && this.host.doSpotDetection(creature);
+      heard = distance <= hearingRange && this.host.doListenDetection(creature, invisible);
+    }
+    if(heard !== this.hasHeardObject(creature)){
       this.host.notifyPerceptionHeardObject(creature, heard);
     }
     return seen;
+  }
+
+  /** Look at one creature: update what is known of it, and run what follows from noticing it. */
+  private lookAt(creature: Creature){
+    if(!creature || creature === this.host) return;
+    const known = this.hasSeenObject(creature);
+    const seen = !creature.isDead() && this.perceive(creature);
+    if(seen !== known) this.host.notifyPerceptionSeenObject(creature, seen);
+    if(creature.isDead()) return;
+
+    if(seen && !known && (creature.isPC || creature === this.runtime.getCurrentPlayer?.())){
+      this.stealthLossTimer = STEALTH_LOSS_DELAY;
+    }
+    if(this.isTSL() && (seen || this.hasHeardObject(creature))) this.breakMindTrick(creature);
+  }
+
+  /** TSL: a tricked guard or scrambled droid comes round when an enemy stands right by it. */
+  private breakMindTrick(creature: Creature){
+    const tricks = (this.host.effects ?? []).filter((effect) => effect?.type === GameEffectType.EffectSetState &&
+      (effect.getInt(0) === GameEffectSetStateType.MIND_TRICK || effect.getInt(0) === GameEffectSetStateType.DROID_SCRAMBLE));
+    if(!tricks.length || creature.stealthMode || !this.host.isHostile(creature)) return;
+    if(this.host.position.distanceToSquared(creature.position) > MIND_TRICK_BREAK_RANGE_SQ) return;
+    for(const effect of tricks) this.host.removeEffect(effect);
+  }
+
+  /** Attacking the player settles it: no need to wait out the delay. */
+  hurryStealthLoss(){
+    if(this.stealthLossTimer > 0) this.stealthLossTimer = Number.MIN_VALUE;
+  }
+
+  private updateStealthLoss(delta: number){
+    if(this.stealthLossTimer <= 0) return;
+    const area = this.host.area;
+    if(!area?.stealthXPEnabled){
+      this.stealthLossTimer = 0;
+      return;
+    }
+    this.stealthLossTimer -= delta;
+    if(this.stealthLossTimer > 0) return;
+    this.stealthLossTimer = 0;
+    area.loseStealthXP();
   }
 
   private hasHeardObject(object: GameObject): boolean {
@@ -114,82 +193,40 @@ export class CreaturePerceptionService {
     if(this.host.isDead())
       return true;
 
-    if(this.host.room){
-      if(!this.host.room.model?.userData?.visActive){
-        return;
-      }
-    }
-
     if(!this.host.spawned || !getDefaultRuntimeContext().isReadyToProcessEvents()){
       return;
     }
 
     this.detectionDiceAge += delta * 1000;
 
-    if(this.host.perceptionTimer < 3){
-      this.host.perceptionTimer += 1 * delta;
-      return;
-    }
-
-    this.host.perceptionTimer = 0;
     this.rollDetectionDice();
+    this.updateStealthLoss(delta);
 
-    //Check modules creatures
     const creatures = this.host.area?.creatures;
     if(!creatures){
       return;
     }
-    let creatureLen = creatures.length;
-    for(let i = 0; i < creatureLen; i++ ){
-      let creature = creatures[i];
-      //creature cannot perceive itself
-      if(this.host == creature){
-        continue;
-      }
 
-      if(creature.isDead()){
-        this.host.notifyPerceptionSeenObject(creature, false);
-        continue;
-      }
+    const party = this.runtime.getParty?.() ?? [];
+    const inParty = party.includes(this.host);
+    this.host.perceptionTimer += delta;
+    const lookAround = !this.looked ||
+      this.host.perceptionTimer >= (this.host.isPC ? PLAYER_LOOK_INTERVAL : LOOK_INTERVAL);
 
-      if(this.perceive(creature)){
-        if((this.runtime.getParty?.() ?? []).indexOf(this.host) == -1){
-          if(this.host.isHostile(creature)){
-            this.host.resetExcitedDuration();
-          }
-        }
-        this.host.notifyPerceptionSeenObject(creature, true);
-      }else{
-        this.host.notifyPerceptionSeenObject(creature, false);
+    if(!inParty || lookAround){
+      for(const member of [...party]) this.lookAt(member);
+    }
+    if(lookAround){
+      this.looked = true;
+      this.host.perceptionTimer = 0;
+      for(const creature of [...creatures]){
+        if(!party.includes(creature)) this.lookAt(creature);
       }
     }
 
-    //Check party creatures
-    let partyLen = (this.runtime.getParty?.() ?? []).length;
-    for(let i = 0; i < partyLen; i++ ){
-      let creature = (this.runtime.getParty?.() ?? [])[i];
-      //creature cannot perceive itself
-      if(this.host == creature){
-        continue;
-      }
-
-      if(creature.isDead()){
-        this.host.notifyPerceptionSeenObject(creature, false);
-        continue;
-      }
-
-      if(this.perceive(creature)){
-        if((this.runtime.getParty?.() ?? []).indexOf(this.host) == -1){
-          if(this.host.isHostile(creature)){
-            this.host.resetExcitedDuration();
-          }
-
-          this.host.notifyPerceptionSeenObject(creature, true);
-        }
-      }else{
-        this.host.notifyPerceptionSeenObject(creature, false);
-      }
-    }
+    this.mineTimer += delta;
+    if(this.mineTimer < MINE_LOOK_INTERVAL) return;
+    this.mineTimer = 0;
 
     // Passive trap detect — UpdateMineCheck:
     // Awareness + d10 (or d10+10) vs DetectDC; not ActionFlagMine.
@@ -226,6 +263,10 @@ export class CreaturePerceptionService {
       }
     }
 
+  }
+
+  hasNoticed(object: GameObject): boolean {
+    return this.hasSeenObject(object) || this.hasHeardObject(object);
   }
 
   hasSeenObject(object: GameObject): boolean {
@@ -321,6 +362,7 @@ export class CreaturePerceptionService {
    */
   doListenDetection(target: Creature, invisible = false): boolean {
     if(!target) return false;
+    if(target.hasEffect?.(GameEffectType.EffectSilence)) return false;
     const distance = this.host.position.distanceTo(target.position);
     if(invisible){
       if(target.hasEffect?.(GameEffectType.EffectSanctuary)) return false;

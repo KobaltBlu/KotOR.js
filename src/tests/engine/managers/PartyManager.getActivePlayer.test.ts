@@ -100,6 +100,7 @@ describe('PartyManager.getActivePlayer', () => {
   test('MakePlayerLeader rebinds orphaned Player then promotes PC over CNPC', () => {
     const carth = makeCreature({ id: 224, isPlayer: false, npcId: 2 });
     carth.position = { x: 10, y: 20, z: 0, clone() { return { ...this }; } };
+    carth.clearVisibleList = jest.fn();
     carth.setPosition = jest.fn((p: any) => { Object.assign(carth.position, p); });
     const pc = makeCreature({ id: 647, isPlayer: true });
     pc.position = { x: 100, y: 200, z: 0, clone() { return { ...this }; } };

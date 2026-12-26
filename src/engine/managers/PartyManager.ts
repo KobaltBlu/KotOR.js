@@ -1235,8 +1235,10 @@ export class PartyManager {
       return PartyManager.party[0];
     }
 
+    const previous = PartyManager.party[0];
     const pm = PartyManager.party.splice(index, 1)[0];
     PartyManager.party.unshift(pm);
+    PartyManager.HandOverPerception(previous, pm);
     PartyManager.ProcessEventListener('change', [pm]);
     PartyManager.UpdateLeader();
     PartyManager.resetFollowPath(pm);
@@ -2037,11 +2039,23 @@ export class PartyManager {
   }
 
   /**
+   * The new leader takes over what the old one had noticed, so nothing known
+   * to the player is lost; the old leader starts afresh with its own senses.
+   */
+  static HandOverPerception(previous: Creature, next: Creature){
+    if(!previous || !next || previous === next) return;
+    next.perceptionList = (previous.perceptionList ?? []).filter((entry) => entry.object !== next);
+    previous.clearVisibleList();
+  }
+
+  /**
    * Shift the current leader to the end of the party array
    * @returns void
    */
   static ShiftLeader(){
+    const previous = PartyManager.party[0];
     PartyManager.party.push( PartyManager.party.shift() );
+    PartyManager.HandOverPerception(previous, PartyManager.party[0]);
     PartyManager.UpdateLeader();
     PartyManager.resetFollowPath(PartyManager.party[0]);
   }
