@@ -4,7 +4,7 @@ import { AudioPriorityGroup } from "@core/enums/audio/AudioPriorityGroup";
 import { AudioEngine } from "@engine/audio/AudioEngine";
 import { AudioLoader } from "@engine/audio/AudioLoader";
 import { AudioClock } from "@engine/audio/AudioClock";
-import { moveSource, onOtherContext, startSource, stopSourceAt } from "@engine/audio/audioSourceTiming";
+import { moveSource, onOtherContext, pauseSource, resumeSource, startSource, stopSourceAt } from "@engine/audio/audioSourceTiming";
 import { GameState } from "@engine/runtime/GameState";
 import {
   getPathBlockageWeight,
@@ -815,9 +815,31 @@ export class AudioEmitter {
     }
   }
 
+  /** Where the current sound was paused, and what waits for its end. */
+  private pausedSound: { offset: number; onended: AudioBufferSourceNode['onended'] } | undefined;
+
+  /** Hold the current sound where it is until `resumeCurrentSound`. */
+  pauseCurrentSound(){
+    if(!this.currentSound || this.pausedSound){ return; }
+    const onended = this.currentSound.onended;
+    this.pausedSound = { offset: pauseSource(this.currentSound), onended };
+  }
+
+  /** Play a paused sound on. Returns the source it now plays from. */
+  resumeCurrentSound(): AudioBufferSourceNode {
+    const paused = this.pausedSound;
+    this.pausedSound = undefined;
+    if(paused && this.currentSound && this.mainNode){
+      this.currentSound = resumeSource(this.currentSound, paused.offset, this.mainNode);
+      this.currentSound.onended = paused.onended;
+    }
+    return this.currentSound;
+  }
+
   async playStreamWave(resRef =''): Promise<AudioBufferSourceNode> {
     this.rebindContext();
     const generation = ++this.streamWaveGeneration;
+    this.pausedSound = undefined;
     this.disposeCurrentSound();
     this.releaseCurrentVoice();
 

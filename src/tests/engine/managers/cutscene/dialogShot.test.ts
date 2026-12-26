@@ -10,7 +10,8 @@ import { Vector3 } from '@math';
 import { GameState } from '@engine/runtime/GameState';
 import { CutsceneManager } from '@engine/managers/CutsceneManager';
 import { computeDialogCameraShot } from '@engine/managers/cutscene/dialogCamera';
-import { DialogShotHit, dialogShotHit } from '@engine/managers/cutscene/dialogShotSight';
+import { DLGCameraAngle } from '@core/enums/dialog/DLGCameraAngle';
+import { DialogShotHit, dialogShotHit, dialogShotHitDistance } from '@engine/managers/cutscene/dialogShotSight';
 import { OdysseyModelNodeType } from '@core/enums/odyssey/OdysseyModelNodeType';
 
 function shot(type: number, speaker: Vector3, listener: Vector3, opts: any = {}){
@@ -79,6 +80,11 @@ describe('dialogShotHit', () => {
     hidden.model.visible = false;
     const skin = wall('near', OdysseyModelNodeType.Mesh | OdysseyModelNodeType.Skin);
     expect(dialogShotHit(area({ creatures: [speaker, hidden, skin] }), [], from, to, [speaker])).toBe(DialogShotHit.NONE);
+  });
+
+  it('measures to the nearest thing in the way', () => {
+    expect(dialogShotHitDistance(area({ doors: [wall('near')] }), [], from, to, [])).toBeCloseTo(1, 4);
+    expect(dialogShotHitDistance(area({ doors: [wall('far')] }), [], from, to, [])).toBeUndefined();
   });
 
   it('does not reach past the camera', () => {
@@ -163,6 +169,49 @@ describe('framing a conversation', () => {
     expect(frame(a, b, 3).distanceTo(blocked)).toBeCloseTo(0, 5);
     nextShot();
     expect(frame(a, b, 3).distanceTo(blocked)).toBeGreaterThan(0.5);
+  });
+
+  it('with OldHitCheck a blocked two-shot stays one, stopped short of what is in the way', () => {
+    CutsceneManager.dialog = { oldHitCheck: true } as any;
+    const clear = frame(a, b, 3);
+    const look = shot(3, new Vector3(0, 0, 1.7), new Vector3(0, 3, 1.7)).look;
+    expect(clear.distanceTo(look)).toBeGreaterThan(4);
+
+    nextShot();
+    const way = clear.clone().sub(look).normalize();
+    // A wall across x on the camera's side, facing the two.
+    const x = Math.sign(clear.x) * 2;
+    const block = wall('near') as any;
+    block.model.children[0].odysseyModelNode.vertices = [x, -9, -9, x, 9, -9, x, 0, 9];
+    block.model.children[0].odysseyModelNode.faceIndices = x > 0 ? [0, 2, 1] : [0, 1, 2];
+    block.model.children[0].odysseyModelNode.boundingBox = { min: new Vector3(x, -9, -9), max: new Vector3(x, 9, 9) };
+    G.module.area.placeables = [block];
+    const stopped = frame(a, b, 3);
+    expect(CutsceneManager.cameraState.shotBlocked).toBe(true);
+    expect(stopped.distanceTo(look)).toBeCloseTo(Math.abs(2 / way.x) - 0.1, 3);
+  });
+
+  it('with OldHitCheck a close-up lifts both by the speaker\'s height and ignores the gesture range', () => {
+    const standingHeights = { speaker: 2.4, listener: 1 };
+    const high = shot(1, new Vector3(0, 0, 0), new Vector3(0, 3, 0), { standingHeights, closeUpExtra: 2.6 });
+    expect(high.flat).toBeCloseTo(0.5, 5);
+    expect(high.pos.z).toBeCloseTo(2.36, 5);
+    const slope = shot(1, new Vector3(0, 0, 0), new Vector3(0, 3, 3), { standingHeights });
+    expect(slope.pos.z).toBeGreaterThan(slope.look.z + 0.3);
+  });
+
+  it('a two-shot after a two-shot keeps the first one', () => {
+    const c = person(9, 9);
+    const state = CutsceneManager.cameraState as any;
+    const set = (speaker: any, listener: any, angle: DLGCameraAngle, height = 0) => {
+      state.camHeightOffset = height;
+      CutsceneManager.setDialogCamera(angle);
+      return frame(speaker, listener, angle);
+    };
+    const first = set(a, b, DLGCameraAngle.ANGLE_SPEAKER_AND_PLAYER_SIDE);
+    expect(set(a, c, DLGCameraAngle.ANGLE_SPEAKER_AND_PLAYER_SIDE, 2).distanceTo(first)).toBeCloseTo(0, 5);
+    set(a, c, DLGCameraAngle.ANGLE_SPEAKER);
+    expect(set(a, c, DLGCameraAngle.ANGLE_SPEAKER_AND_PLAYER_SIDE, 2).distanceTo(first)).toBeGreaterThan(1);
   });
 
   it('a clear shot stays when something later stands in the way', () => {

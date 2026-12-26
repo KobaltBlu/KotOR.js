@@ -94,6 +94,8 @@ export class GUIListBox extends GUIControl {
   protoItem: GUIControl;
   /** Text colour of rows that are not selected, instead of the game's usual one. */
   rowTextColor: Color | undefined;
+  /** Text colour of the selected row, instead of the game's usual one. */
+  rowHighlightColor: Color | undefined;
   hasScrollBar: boolean;
   _scrollbar: GFFStruct;
   itemGroup: GUIGroup;

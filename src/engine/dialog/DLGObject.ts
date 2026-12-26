@@ -504,13 +504,6 @@ export class DLGObject {
         creature.setFacing?.(0, true);
       }
 
-      if(
-        (this.unequipItems || this.unequipHeadItem) &&
-        isCreature(creature)
-      ){
-        GameState.CutsceneManager.hideEquippedItemsForDialog(creature as Creature);
-      }
-
       actor.gameObject = creature;
       creature.setCutsceneMode?.(true);
 

@@ -7,6 +7,9 @@ import { beforeEach, describe, expect, it } from '@jest/globals';
 import '@engine/module';
 import { GlobalVariableManager as GVM } from '@engine/managers/GlobalVariableManager';
 import EngineLocation from '@engine/runtime/EngineLocation';
+import { GameEngineType } from '@core/enums/engine/GameEngineType';
+import { GameState } from '@engine/runtime/GameState';
+import { TwoDAManager } from '@core/managers/TwoDAManager';
 
 describe('GlobalVariableManager on load', () => {
   beforeEach(() => {
@@ -32,5 +35,30 @@ describe('GlobalVariableManager on load', () => {
     expect(GVM.Catalog.map((e) => `${e.type} ${e.name}`)).toEqual([
       'Boolean DAN_OPEN', 'Number K_STAR_MAP', 'Number MOD_COUNT', 'Number DAN_OPEN',
     ]);
+  });
+});
+
+describe('GlobalVariableManager from globalcat.2da', () => {
+  const read = (game: GameEngineType, rows: [string, string][]) => {
+    const { GameKey } = GameState as any;
+    const table = TwoDAManager.datatables.get('globalcat');
+    (GameState as any).GameKey = game;
+    TwoDAManager.datatables.set('globalcat', { RowCount: rows.length, rows: rows.map(([name, type]) => ({ name, type })) } as any);
+    GVM.Init();
+    (GameState as any).GameKey = GameKey;
+    TwoDAManager.datatables.set('globalcat', table);
+  };
+
+  it('takes the first of a repeated name, reads types in any case and leaves out long names', () => {
+    read(GameEngineType.KOTOR, [
+      ['DAN_OPEN', 'boolean'], ['dan_open', 'Number'], ['x'.repeat(21), 'NUMBER'], ['x'.repeat(22), 'Number'],
+    ]);
+    expect([...GVM.Globals.Boolean.keys()]).toEqual(['dan_open']);
+    expect([...GVM.Globals.Number.keys()]).toEqual(['x'.repeat(21)]);
+  });
+
+  it.each([[GameEngineType.KOTOR, 500], [GameEngineType.TSL, 1000]])('game %s holds %s numbers', (game, limit) => {
+    read(game, Array.from({ length: 1200 }, (_, i): [string, string] => [`n${i}`, 'Number']));
+    expect(GVM.Globals.Number.size).toBe(limit);
   });
 });

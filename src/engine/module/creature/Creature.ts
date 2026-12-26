@@ -1574,7 +1574,7 @@ export class Creature extends GameObject {
           }
         }else{
           // With the head only: the body turns as part of following.
-          this.lookAtObject = currentPlayer;
+          this.lookAt(currentPlayer, 8);
         }
       }
     }
@@ -2505,8 +2505,9 @@ export class Creature extends GameObject {
     }
   }
 
-  lookAt(oObject: GameObject | undefined){
-    return this.animationService.lookAt(oObject);
+  /** Turn the head to an object no further off than `range` metres. */
+  lookAt(oObject: GameObject | undefined, range?: number){
+    return this.animationService.lookAt(oObject, range);
   }
 
   faceInDialog(partner: GameObject){
@@ -2536,8 +2537,6 @@ export class Creature extends GameObject {
     return super.getReticleNode();
   }
 
-  static readonly HEAD_TRACKING_H_SPEED = Math.PI * 2;
-  static readonly HEAD_TRACKING_V_SPEED = Math.PI * 0.25;
   lookAtPosition: Vector3 = new Vector3();
 
   /** Unwind look compose on hturn when tracking has no valid target. */

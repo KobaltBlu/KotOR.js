@@ -62,6 +62,10 @@ export function createDefaultLabelOrProtoItemRow(
   if (list.rowTextColor) {
     ctrl.defaultColor.copy(list.rowTextColor);
   }
+  const highlightColor = ctrl.defaultHighlightColor.clone();
+  if (list.rowHighlightColor) {
+    ctrl.defaultHighlightColor.copy(list.rowHighlightColor);
+  }
 
   const widget = ctrl.createControl();
   ctrl.setTextColor(ctrl.defaultColor.r, ctrl.defaultColor.g, ctrl.defaultColor.b);
@@ -70,7 +74,7 @@ export function createDefaultLabelOrProtoItemRow(
 
   list.itemGroup.add(widget);
 
-  ctrl.setHighlightColor(ctrl.defaultHighlightColor.r, ctrl.defaultHighlightColor.g, ctrl.defaultHighlightColor.b);
+  ctrl.setHighlightColor(highlightColor.r, highlightColor.g, highlightColor.b);
   ctrl.setBorderColor(borderColor.r, borderColor.g, borderColor.b);
 
   // Scroll-only description rows: hit-test OK, no hover hilight/pulse chrome.

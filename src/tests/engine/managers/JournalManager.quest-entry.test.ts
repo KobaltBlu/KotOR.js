@@ -103,6 +103,30 @@ describe("JournalManager.AddJournalQuestEntry", () => {
     expect(JournalManager.GetJournalEntryState("czerka_attack")).toBe(0);
   });
 
+  it("keeps the first state of a quest missing from global.jrl, and says nothing about it", () => {
+    JournalManager.AddJournalQuestEntry("unknown_quest", 5);
+    expect(JournalManager.AddJournalQuestEntry("unknown_quest", 9)).toBe(true);
+    expect(JournalManager.GetJournalEntryState("unknown_quest")).toBe(5);
+    expect(updateStatus).not.toHaveBeenCalled();
+  });
+
+  it("keeps the last text when the new state has none, and saves the new state", () => {
+    JournalManager.AddJournalQuestEntry("czerka_attack", 30);
+    JournalManager.AddJournalQuestEntry("czerka_attack", 33);
+    const entry = JournalManager.GeJournalEntryByTag("czerka_attack");
+    expect(entry.entry.id).toBe(30);
+    expect(entry.toStruct().getFieldByLabel("JNL_State").getValue()).toBe(33);
+  });
+
+  it("announces a removed quest", () => {
+    JournalManager.AddJournalQuestEntry("czerka_attack", 10);
+    updateStatus.mockClear();
+    expect(JournalManager.RemoveJournalQuestEntry("czerka_attack")).toBe(true);
+    expect(updateStatus).toHaveBeenCalledTimes(2);
+    expect(JournalManager.RemoveJournalQuestEntry("czerka_attack")).toBe(false);
+    expect(updateStatus).toHaveBeenCalledTimes(2);
+  });
+
   it("re-awards the last entry XP when the new state has no global.jrl entry", () => {
     JournalManager.AddJournalQuestEntry("czerka_attack", 30);
     expect(giveXP).toHaveBeenLastCalledWith(100);

@@ -72,9 +72,15 @@ export class EngineModeController {
       }
     }
 
-    if(mode != EngineMode.INGAME){
-      if(GameState.MenuManager.InGameBark)
-        GameState.MenuManager.InGameBark.close();
+    if(mode == EngineMode.INGAME){
+      GameState.MenuManager.InGameBark?.resume();
+    }else{
+      // A menu only holds a bark back; anything else ends it.
+      if(mode == EngineMode.GUI){
+        GameState.MenuManager.InGameBark?.pause();
+      }else{
+        GameState.MenuManager.InGameBark?.close();
+      }
   
       if(GameState.MenuManager.InGameAreaTransition)
         GameState.MenuManager.InGameAreaTransition.hideAreaTransition();

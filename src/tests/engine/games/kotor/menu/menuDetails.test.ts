@@ -232,6 +232,7 @@ describe('equipment screen', () => {
     rows = [];
     menu = new Menu();
     const hero = {
+      getHasFeat: () => false,
       combatRound: { getAttackAbilityModifier: () => 0, calculateTwoWeaponModifier: () => 0, getDuelingAttackBonus: () => 0 },
       effects: [] as any[], getRace: () => 6, GetItemInSlot: (slot: number) => worn.get(slot),
       equipItem: async (slot: number, item: any) => { worn.set(slot, item); }, unequipSlot: (slot: number) => { worn.delete(slot); },
@@ -341,7 +342,7 @@ describe('equipment screen', () => {
     const effect = { type: GameEffectType.EffectDamageIncrease, applied: true, getInt: (i: number) => [2, 1, 28][i] ?? 0 };
     gs.SWRuleSet = { racialTypeCount: 28 };
     const figures = (Menu: any, raise: boolean) => {
-      gs.GameKey = Menu === TSLMenuEquipment ? 'TSL' : 'KOTOR';
+      gs.GameKey = Menu === TSLMenuEquipment ? GameEngineType.TSL : GameEngineType.KOTOR;
       const hero = open(Menu);
       if(raise) hero.effects.push(effect);
       worn.set(Slot.RIGHTHAND, sword);

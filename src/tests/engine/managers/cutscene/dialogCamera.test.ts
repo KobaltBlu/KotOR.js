@@ -7,6 +7,7 @@ import { Quaternion, Vector3 } from "@math";
 import {
   isAspyrCarthDialogCameraHack,
   applyAspyrPlaceableCameraHack,
+  computeDialogCameraShot,
   resolveAspyrAppearanceCameraOverrides,
   isLoopingDialogStuntAnimation,
 } from '@engine/managers/cutscene/dialogCamera';
@@ -92,11 +93,27 @@ describe('resolveAspyrAppearanceCameraOverrides', () => {
   it('returns empty overrides when vanilla hacks are disabled', () => {
     // 0x121 speaker / 0x122 listener / type 3 would otherwise override.
     const overrides = resolveAspyrAppearanceCameraOverrides(0x121, 0x122, 3, false, false);
-    expect(overrides).toEqual({ distance: 0, height: 0, angleDeg: 0 });
+    expect(overrides).toEqual({ lookFraction: 0, pullBack: 0, angleDeg: 0 });
   });
 
   it('applies the appearance-pair override when enabled', () => {
     const overrides = resolveAspyrAppearanceCameraOverrides(0x121, 0x122, 3, false, true);
-    expect(overrides).toEqual({ distance: 0, height: 1, angleDeg: 70 });
+    expect(overrides).toEqual({ lookFraction: 0, pullBack: 1, angleDeg: 70 });
+  });
+
+  it('replaces the shot constants, still mirrored for side 2', () => {
+    const speaker = new Vector3(0, 0, 1.7);
+    const listener = new Vector3(0, 3, 1.7);
+    const over = resolveAspyrAppearanceCameraOverrides(0x122, 0x121, 2, false, true);
+    const frame = (side: number) => computeDialogCameraShot(2, speaker, listener, new Vector3(), new Vector3(), {
+      side, lookFractionOverride: over.lookFraction, pullBackOverride: over.pullBack, yawOverrideDeg: over.angleDeg,
+    });
+    const { position, lookAt } = frame(1);
+    // Looks 0.8 of the way to the speaker from 0.6 of their distance, plus 0.15, 120 degrees round.
+    expect(lookAt.y).toBeCloseTo(0.6, 5);
+    const flat = new Vector3(position.x - lookAt.x, position.y - lookAt.y, 0);
+    expect(flat.length()).toBeCloseTo(3 * 0.6 + 0.15, 2);
+    expect(Math.abs(Math.atan2(flat.x, flat.y) * 180 / Math.PI)).toBeCloseTo(120, 1);
+    expect(frame(2).position.x).toBeCloseTo(-position.x, 5);
   });
 });

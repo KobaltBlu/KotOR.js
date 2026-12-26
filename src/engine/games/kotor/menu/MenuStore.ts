@@ -213,6 +213,7 @@ export class MenuStore extends GameMenu {
 
   open(){
     this.initializeStoreType();
+    GameState.MenuManager.InGameBark?.close();
     super.open();
   }
 

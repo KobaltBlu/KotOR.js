@@ -5,7 +5,7 @@
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 
 jest.mock('@engine/runtime/GameState', () => ({ GameState: {} }));
-jest.mock('@engine/gui', () => ({ GameMenu: class { close(){} show(){} update(){} }, commitGuiTransform(){} }));
+jest.mock('@engine/gui', () => ({ GameMenu: class { bVisible = false; close(){ this.bVisible = false; } hide(){ this.bVisible = false; } show(){ this.bVisible = true; } update(){} }, commitGuiTransform(){} }));
 jest.mock('@engine/audio/AudioEngine', () => ({ AudioEngine: { GetAudioEngine: () => ({}) } }));
 const emitters: any[] = [];
 let play: (resref: string) => Promise<any>;
@@ -18,6 +18,8 @@ jest.mock('@engine/audio/AudioEmitter', () => ({
     setPosition = jest.fn();
     load = jest.fn();
     destroy = jest.fn();
+    pauseCurrentSound = jest.fn();
+    resumeCurrentSound(){ return this.currentSound = { ...this.currentSound, resumed: true }; }
     async playStreamWave(resref: string){ return this.currentSound = await play(resref); }
   },
 }));
@@ -102,6 +104,32 @@ describe('bark bubble', () => {
     node.onended();
     menu.update(0.1);
     expect(menu.currentEntry).toBeUndefined();
+  });
+
+  it('waits behind an open menu and comes back with its voice', async () => {
+    const node: any = { stop(){} };
+    play = async () => node;
+    const menu = bubble();
+    menu.bark(line('Hi', 'n_vo'));
+    menu.pause();
+    await settle();
+    expect(menu.bVisible).toBe(false);
+    expect(emitters[0].pauseCurrentSound).toHaveBeenCalledTimes(2);
+    menu.resume();
+    expect(menu.bVisible).toBe(true);
+    expect(menu.audioNode.resumed).toBe(true);
+    menu.update(5);
+    expect(menu.currentEntry).toBeDefined();
+    menu.audioNode.onended();
+    menu.update(0.1);
+    expect(menu.currentEntry).toBeUndefined();
+  });
+
+  it('does not come back when no bark was held', () => {
+    const menu = bubble();
+    menu.pause();
+    menu.resume();
+    expect(menu.bVisible).toBeFalsy();
   });
 
   it('counts the time a missing voice took to fail', async () => {

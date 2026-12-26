@@ -355,6 +355,7 @@ export class MenuGalaxyMap extends GameMenu {
 
   /** Show the planets the party knows of and the selected one. */
   show() {
+    GameState.MenuManager.InGameBark?.close();
     super.show();
 
     // TSL compares against this on Accept.

@@ -82,6 +82,13 @@ const TURN_FROM_POSES: ReadonlySet<ModuleCreatureAnimState> = new Set([
   ...TALK_AND_LISTEN_POSES,
 ]);
 
+/** Metres a creature looks across unless told otherwise. */
+const LOOK_RANGE = 10;
+/** Seconds the head takes over a turn. */
+const LOOK_BLEND_TIME = 0.25;
+/** No neck turns further than this, whatever its appearance says. */
+const LOOK_MAX_ANGLE = 89 * Math.PI / 180;
+
 export class CreatureAnimationService {
   private poseBeforeTurn: ModuleCreatureAnimState = ModuleCreatureAnimState.PAUSE;
 
@@ -1067,9 +1074,20 @@ export class CreatureAnimationService {
     return combatAnimationWeaponDigit(this.host.equipment, this.host.isSimpleCreature());
   }
 
-  lookAt(oObject: GameObject | undefined){
+  lookAt(oObject: GameObject | undefined, range = LOOK_RANGE){
+    if(oObject && this.host.position.distanceTo(oObject.position) > range){
+      // KotOR looks away from whatever it was watching; TSL keeps watching it.
+      if(GameState.GameKey != GameEngineType.TSL){ this.host.lookAtObject = undefined; }
+      return;
+    }
     this.host.lookAtObject = oObject;
+    this.lookRange = range;
   }
+
+  /** How far away the looked-at object may get before the look ends. */
+  private lookRange = LOOK_RANGE;
+  /** The turn TSL eases back from once a look ends, and the time left for it. */
+  private readonly lookRelease = { yaw: 0, pitch: 0, left: 0 };
 
   /**
    * Face someone in conversation, at once rather than by turning. Close by,
@@ -1092,10 +1110,12 @@ export class CreatureAnimationService {
   /** Where the head looks from (its hturn bone, in the world). */
   private readonly headOrigin = new Vector3();
 
-  private unwindHeadTrackingLook(){
+  private unwindHeadTrackingLook(delta: number){
     if(!(this.host.model instanceof GpuOdysseyModel) || !this.host.model.hturn_g) return;
-    this.host.headTrackingAngle = 0;
-    this.host.headTrackingPitch = 0;
+    const release = this.lookRelease;
+    release.left = GameState.GameKey == GameEngineType.TSL ? Math.max(0, release.left - delta) : 0;
+    this.host.headTrackingAngle = release.yaw * release.left / LOOK_BLEND_TIME;
+    this.host.headTrackingPitch = release.pitch * release.left / LOOK_BLEND_TIME;
     this.applyHeadLook();
   }
 
@@ -1114,19 +1134,22 @@ export class CreatureAnimationService {
 
   updateHeadTracking(delta: number){
     if(!this.host.lookAtObject){
-      this.unwindHeadTrackingLook();
+      this.unwindHeadTrackingLook(delta);
       return;
     }
-    if(this.host.lookAtObject === this.host || this.host.lookAtObject.isDead()){
+    if(
+      this.host.lookAtObject === this.host || this.host.lookAtObject.isDead() ||
+      this.host.position.distanceTo(this.host.lookAtObject.position) > this.lookRange
+    ){
       this.host.lookAtObject = undefined;
-      this.unwindHeadTrackingLook();
+      this.unwindHeadTrackingLook(delta);
       return;
     }
     if(!(this.host.model instanceof GpuOdysseyModel) || !this.host.model.hturn_g){
       return;
     }
     if(!this.host.headTrackingEnabled){
-      this.unwindHeadTrackingLook();
+      this.unwindHeadTrackingLook(delta);
       return;
     }
 
@@ -1140,7 +1163,7 @@ export class CreatureAnimationService {
       this.host.lookAtPosition.copy(target.position);
     }else{
       this.host.lookAtObject = undefined;
-      this.unwindHeadTrackingLook();
+      this.unwindHeadTrackingLook(delta);
       return;
     }
     // Measured from the head itself, as posed.
@@ -1156,28 +1179,18 @@ export class CreatureAnimationService {
     const relativeYaw = Utility.NormalizeRadian(worldAngleToTarget - bodyFacing);
     const elevation = Math.atan2(dz, horizontalDist);
 
-    // Past its reach the head holds at the limit rather than giving up.
-    const reach = this.host.headMaxHorizontalAngle;
-    const targetYaw = Math.max(-reach, Math.min(reach, relativeYaw));
-    const targetPitch = headLookPitch(elevation, headWorldPitch(hturn.matrixWorld), appliedHeadLookPitch(hturn), this.host.headMaxVerticalAngle);
+    // Someone further round is still followed, as far as the neck allows.
+    const maxYaw = Math.min(this.host.headMaxHorizontalAngle, LOOK_MAX_ANGLE);
+    const maxPitch = Math.min(this.host.headMaxVerticalAngle, LOOK_MAX_ANGLE);
+    const targetYaw = Math.max(-maxYaw, Math.min(maxYaw, relativeYaw));
+    const targetPitch = headLookPitch(elevation, headWorldPitch(hturn.matrixWorld), appliedHeadLookPitch(hturn), maxPitch);
 
-    const CreatureClass = this.host.constructor as any;
-    const stepH = CreatureClass.HEAD_TRACKING_H_SPEED * delta;
-    const stepV = CreatureClass.HEAD_TRACKING_V_SPEED * delta;
-
-    const yawDiff = Utility.NormalizeRadian(targetYaw - this.host.headTrackingAngle);
-    if(Math.abs(yawDiff) <= stepH){
-      this.host.headTrackingAngle = targetYaw;
-    }else{
-      this.host.headTrackingAngle += Math.sign(yawDiff) * stepH;
-    }
-
-    const pitchDiff = targetPitch - this.host.headTrackingPitch;
-    if(Math.abs(pitchDiff) <= stepV){
-      this.host.headTrackingPitch = targetPitch;
-    }else{
-      this.host.headTrackingPitch += Math.sign(pitchDiff) * stepV;
-    }
+    const blend = Math.min(1, delta / LOOK_BLEND_TIME);
+    this.host.headTrackingAngle += (targetYaw - this.host.headTrackingAngle) * blend;
+    this.host.headTrackingPitch += (targetPitch - this.host.headTrackingPitch) * blend;
+    this.lookRelease.yaw = this.host.headTrackingAngle;
+    this.lookRelease.pitch = this.host.headTrackingPitch;
+    this.lookRelease.left = LOOK_BLEND_TIME;
 
     // Do not force idle axes to 0 - that wipes female neck/hturn bind cancel
     // (+/-0.1745) after anim and makes Model B heads look down (p_bastilah).

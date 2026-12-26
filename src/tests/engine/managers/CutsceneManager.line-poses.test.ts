@@ -15,6 +15,7 @@ import { CutsceneMode } from '@core/enums/dialog/CutsceneMode';
 import { DLGConversationType } from '@core/enums/dialog/DLGConversationType';
 import { EngineMode } from '@engine/enums/engine/EngineMode';
 import { DLGNode } from '@engine/dialog/DLGNode';
+import { Vector3 } from '@math';
 import { CutsceneManager } from '@engine/managers/CutsceneManager';
 import { Creature } from '@engine/module/creature/Creature';
 import { CreatureAnimationService } from '@engine/module/creature/CreatureAnimationService';
@@ -76,7 +77,7 @@ function makeCreature(tag: string): any {
   };
   const creature: any = Object.create(Creature.prototype);
   Object.assign(creature, {
-    objectType: GameObjectType.Creature, tag, model,
+    objectType: GameObjectType.Creature, tag, model, position: new Vector3(),
     combatData: { combatState: false }, speed: 0,
     animationState: { index: PAUSE, animation: CLIPS[PAUSE], started: false, speed: 1 },
   });

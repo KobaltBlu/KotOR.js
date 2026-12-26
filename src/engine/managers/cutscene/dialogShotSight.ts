@@ -35,22 +35,44 @@ export function dialogShotHit(
   to: Vector3,
   ignore: (GameObject | undefined)[],
 ): DialogShotHit {
+  return firstHit(area, party, from, to, ignore).hit;
+}
+
+/** How far along the line the first thing in its way is, or undefined when nothing is. */
+export function dialogShotHitDistance(
+  area: Area | undefined,
+  party: GameObject[],
+  from: Vector3,
+  to: Vector3,
+  ignore: (GameObject | undefined)[],
+): number | undefined {
+  const { hit, distance } = firstHit(area, party, from, to, ignore);
+  return hit === DialogShotHit.NONE ? undefined : distance;
+}
+
+function firstHit(
+  area: Area | undefined,
+  party: GameObject[],
+  from: Vector3,
+  to: Vector3,
+  ignore: (GameObject | undefined)[],
+): { hit: DialogShotHit; distance: number } {
   const length = from.distanceTo(to);
-  if(!area || length < 1e-4){ return DialogShotHit.NONE; }
+  if(!area || length < 1e-4){ return { hit: DialogShotHit.NONE, distance: length }; }
 
   const direction = _direction.copy(to).sub(from).normalize();
   _raycaster.set(from, direction);
   _raycaster.far = length;
 
   let hit = DialogShotHit.NONE;
-  let nearest = length;
+  let distance = length;
   const facesStart = (face: OdysseyFace3) => face.normal.dot(direction) < 0;
   for(const room of area.rooms || []){
     const walkmesh = room?.collisionManager?.walkmesh;
     if(!walkmesh?.aabbNodes?.length){ continue; }
     for(const found of walkmesh.raycast(_raycaster, walkmesh.faces, facesStart)){
       hit = DialogShotHit.ROOM;
-      nearest = Math.min(nearest, found.distance);
+      distance = Math.min(distance, found.distance);
     }
   }
 
@@ -59,30 +81,33 @@ export function dialogShotHit(
   ]);
   for(const object of objects){
     if(ignore.includes(object)){ continue; }
-    if(modelHit(object?.model, from, nearest)){ return DialogShotHit.OBJECT; }
+    const found = modelHit(object?.model, from, distance);
+    if(found > distance){ continue; }
+    hit = DialogShotHit.OBJECT;
+    distance = found;
   }
-  return hit;
+  return { hit, distance };
 }
 
-/** Whether the line from `from` along the current direction meets the model within `length`. */
-function modelHit(model: GameObject['model'] | undefined, from: Vector3, length: number): boolean {
-  if(!model || model.visible === false || model.distortion){ return false; }
+/** How far along the current direction the line from `from` meets the model, or Infinity when it doesn't within `length`. */
+function modelHit(model: GameObject['model'] | undefined, from: Vector3, length: number): number {
+  if(!model || model.visible === false || model.distortion){ return Infinity; }
   model.updateWorldMatrix?.(true, false);
   model.updateMatrixWorld?.(true);
 
-  let found = false;
+  let found = Infinity;
   model.traverse((node: any) => {
     const mesh = node.odysseyModelNode as OdysseyModelNodeMesh | undefined;
-    if(found || !mesh?.vertices?.length || !mesh.faceIndices?.length){ return; }
+    if(!mesh?.vertices?.length || !mesh.faceIndices?.length){ return; }
     // Skins and lightsaber blades never block a shot.
     if(mesh.nodeType & OdysseyModelNodeType.Skin){ return; }
     if((mesh.nodeType & OdysseyModelNodeType.Saber) === OdysseyModelNodeType.Saber){ return; }
-    found = meshHit(mesh, node.matrixWorld, from, length);
+    found = Math.min(found, meshHit(mesh, node.matrixWorld, from, length));
   });
   return found;
 }
 
-function meshHit(mesh: OdysseyModelNodeMesh, matrixWorld: Matrix4, from: Vector3, length: number): boolean {
+function meshHit(mesh: OdysseyModelNodeMesh, matrixWorld: Matrix4, from: Vector3, length: number): number {
   _inverse.copy(matrixWorld).invert();
   const ray = _raycaster.ray.clone();
   _localEnd.copy(from).addScaledVector(ray.direction, length).applyMatrix4(_inverse);
@@ -91,10 +116,11 @@ function meshHit(mesh: OdysseyModelNodeMesh, matrixWorld: Matrix4, from: Vector3
   if(mesh.boundingBox){
     _box.min.copy(mesh.boundingBox.min);
     _box.max.copy(mesh.boundingBox.max);
-    if(!ray.intersectsBox(_box)){ return false; }
+    if(!ray.intersectsBox(_box)){ return Infinity; }
   }
 
   const localLength = ray.origin.distanceTo(_localEnd);
+  let nearest = Infinity;
   const { vertices, faceIndices } = mesh;
   const corner = (index: number, out: Vector3) =>
     out.set(vertices[index * 3], vertices[index * 3 + 1], vertices[index * 3 + 2]);
@@ -102,9 +128,10 @@ function meshHit(mesh: OdysseyModelNodeMesh, matrixWorld: Matrix4, from: Vector3
     corner(faceIndices[i], _a);
     corner(faceIndices[i + 1], _b);
     corner(faceIndices[i + 2], _c);
-    if(ray.intersectTriangle(_a, _b, _c, true, _point) && _point.distanceTo(ray.origin) <= localLength){
-      return true;
+    if(ray.intersectTriangle(_a, _b, _c, true, _point)){
+      const distance = _point.distanceTo(ray.origin);
+      if(distance <= localLength){ nearest = Math.min(nearest, length * distance / localLength); }
     }
   }
-  return false;
+  return nearest;
 }

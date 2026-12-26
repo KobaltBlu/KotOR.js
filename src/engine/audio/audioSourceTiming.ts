@@ -61,6 +61,33 @@ export function bufferPosition(
   return position;
 }
 
+/** Silence a playing source for now. Returns where it was, for `resumeSource`. */
+export function pauseSource(source: AudioBufferSourceNode): number {
+  const timing = timings.get(source);
+  const duration = source.buffer?.duration ?? 0;
+  const elapsed = (source.context?.currentTime ?? 0) - (timing?.startAt ?? 0);
+  const offset = timing
+    ? bufferPosition(timing, elapsed, source.playbackRate.value, duration, source.loop, source.loopStart, source.loopEnd)
+    : 0;
+  source.onended = null;
+  try { source.stop(0); } catch { /* not started or already stopped */ }
+  return Math.min(offset, duration);
+}
+
+/** A copy of a paused source, playing on from `offset` into `destination`. */
+export function resumeSource(source: AudioBufferSourceNode, offset: number, destination: AudioNode): AudioBufferSourceNode {
+  const copy = destination.context.createBufferSource();
+  copy.buffer = source.buffer;
+  copy.loop = source.loop;
+  copy.playbackRate.value = source.playbackRate.value;
+  for (const field of CARRIED_FIELDS) {
+    if (field in source) (copy as any)[field] = (source as any)[field];
+  }
+  copy.connect(destination);
+  startSource(copy, destination.context.currentTime, offset);
+  return copy;
+}
+
 /**
  * Replace `source` with a copy on `destination`'s context that plays on from
  * the same point, keeping its `onended` handler (which then fires for the

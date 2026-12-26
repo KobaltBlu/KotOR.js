@@ -42,9 +42,10 @@ import {
   isDialogGameModded,
   isAspyrCarthDialogCameraHack,
   applyAspyrPlaceableCameraHack,
+  type DialogCameraShotOptions,
   type DialogPseudoRandomState,
 } from "@engine/managers/cutscene/dialogCamera";
-import { dialogShotHit } from "@engine/managers/cutscene/dialogShotSight";
+import { dialogShotHit, dialogShotHitDistance } from "@engine/managers/cutscene/dialogShotSight";
 import {
   advanceAlienVOTake,
   createDialogAlienVOPrngState,
@@ -106,6 +107,8 @@ export class CutsceneManager {
   static conversationEpoch: number = 0;
   /** pseudo-random camera angle state. */
   static dialogCameraPrng: DialogPseudoRandomState | undefined;
+  /** Angles picked for lines and replies that leave theirs open; a repeat keeps its shot. */
+  static randomAngles: Map<DLGNode, DLGCameraAngle> = new Map();
   /** TSL alien VO take PRNG (InitializePseudoRandomAlienVOVariation). */
   static dialogAlienVOPrng: DialogAlienVOPrngState | undefined;
   /** When true, conversation is private (scripted bPrivateConversation). */
@@ -477,20 +480,28 @@ export class CutsceneManager {
     this.flushPendingDialog();
   }
 
-  /** One-line bark display + end (used by startConversation and deferred load flush). */
+  /**
+   * One-line bark display + end (used by startConversation and deferred load flush).
+   * The conversation is over once the bubble is up, before the line's own
+   * scripts run. A blank line shows no bubble and runs no end scripts.
+   */
   static playBarkEntry(entry: DLGNode) {
     this.cutsceneMode = CutsceneMode.BARK;
     entry.initProperties();
+    const reply = this.dialog?.getReplyByIndex(entry.replies[0]?.index);
+    if(!entry.getCompiledString()){
+      this.endConversation(false, false);
+      entry.runScripts();
+      reply?.runScripts();
+      return;
+    }
     GameState.MenuManager.InGameBark.bark(entry, this.barkScreenX, this.barkScreenY, {
       speaker: this.getBarkSpeaker(),
       ignoreRange: this.ignoreBarkRange && GameState.GameKey != GameEngineType.TSL,
     });
-    entry.runScripts();
-    const reply = this.dialog?.getReplyByIndex(entry.replies[0]?.index);
-    if(reply){
-      reply.runScripts();
-    }
     this.endConversation();
+    entry.runScripts();
+    reply?.runScripts();
   }
 
   /**
@@ -580,14 +591,18 @@ export class CutsceneManager {
     return true;
   }
 
+  /** Participants named by their part rather than a tag. A line never waits for them. */
+  static readonly DIALOG_ROLE_NAMES = ['player', 'owner', 'npc1', 'npc2'];
+
   /**
-   * SendDialogEntryNode required-participant gate.
+   * Whether everyone the line's animations name by tag is there.
    * StuntList actors need gameObject + model + CUT animations.
    */
   static areRequiredEntryParticipantsReady(entry: DLGNode): boolean {
     if(!entry?.animations?.length){ return true; }
     return this.areRequiredDialogParticipantsReady(entry.animations, {
-      isNonDependant: (name) => this.isDialogNonDependant(name),
+      isNonDependant: (name) => this.isDialogNonDependant(name)
+        || this.DIALOG_ROLE_NAMES.includes(name.toLocaleLowerCase()),
       getStuntActor: (name) => this.dialog?.stuntActors?.get(name.toLocaleLowerCase()),
       getLiveObject: (name) => this.resolveDialogParticipantObject(name),
     });
@@ -816,6 +831,8 @@ export class CutsceneManager {
     this.dialog.listener = this.listener;
     this.dialog.speakers = new Map();
     this.dialogCameraSides = [];
+    this.cameraState.shotType = 0;
+    this.randomAngles.clear();
 
     //todo trigger updateTextPosition
     this.isListening = true;
@@ -887,8 +904,6 @@ export class CutsceneManager {
     ]).then(() => {
       // The conversation was ended (or another one started) while it loaded.
       if(this.dialog !== started) return;
-      // Apply root UnequipItems/UnequipHItem outside the stunt-actor path too
-      this.applyDialogUnequipFlags();
       switch (this.dialog.getConversationType()) {
         case DLGConversationType.COMPUTER:
           console.log('CutsceneManager.startConversation: Computer');
@@ -919,28 +934,14 @@ export class CutsceneManager {
   }
 
   /**
-   * Apply root UnequipItems / UnequipHItem to dialog participants (party leader
-   * + owner/listener creatures) when not already handled via stunt actors.
+   * With UnequipItems / UnequipHItem, everyone puts their things away with the
+   * first line or list of replies they take part in.
    */
-  static applyDialogUnequipFlags(){
-    if(!this.dialog || (!this.unequipItems && !this.unequipHeadItem)){
-      return;
-    }
-    const seen = new Set<Creature>();
-    const tryUnequip = (obj: GameObject | undefined) => {
-      if(!isCreature(obj)) return;
-      const creature = obj as Creature;
-      if(seen.has(creature)) return;
-      seen.add(creature);
-      this.hideEquippedItemsForDialog(creature);
-    };
-    tryUnequip(GameState.PartyManager?.party?.[0]);
-    tryUnequip(this.owner);
-    tryUnequip(this.listener);
-    if(this.dialog.stuntActors){
-      for(const actor of this.dialog.stuntActors.values()){
-        tryUnequip(actor.gameObject);
-      }
+  static applyDialogUnequipFlags(node: DLGNode, others: (GameObject | undefined)[]){
+    if(!this.unequipItems && !this.unequipHeadItem){ return; }
+    const listed = (node.animations || []).map((a) => a.participant ? this.resolveDialogParticipantObject(a.participant) : undefined);
+    for(const object of [...others, ...listed]){
+      if(isCreature(object)){ this.hideEquippedItemsForDialog(object as Creature); }
     }
   }
 
@@ -950,11 +951,10 @@ export class CutsceneManager {
    */
   static hideEquippedItemsForDialog(creature: Creature){
     if(!creature || (!this.unequipItems && !this.unequipHeadItem)) return;
+    if(this.dialogUnequippedCreatures.includes(creature)) return;
     if(typeof creature.hideEquippedItemsForDialog === 'function'){
       creature.hideEquippedItemsForDialog(this.unequipItems, this.unequipHeadItem);
-      if(this.dialogUnequippedCreatures.indexOf(creature) < 0){
-        this.dialogUnequippedCreatures.push(creature);
-      }
+      this.dialogUnequippedCreatures.push(creature);
     }else{
       if(this.unequipItems) creature.UnequipItems();
       if(this.unequipHeadItem) creature.UnequipHeadItem();
@@ -1040,6 +1040,7 @@ export class CutsceneManager {
     this.lastDialogEntry = entry;
     this.currentEntry.repliesShown = false;
     entry.initProperties();
+    this.applyDialogUnequipFlags(entry, [entry.speaker, entry.listener, GameState.PartyManager.party[0]]);
 
     // HandleDialogEntry: release module-load hold with StartGlobalFade(1, 0, 1)
     if(GameState.holdWorldFadeInForDialog){
@@ -1086,9 +1087,8 @@ export class CutsceneManager {
     //scripts
     entry.runScripts();
 
-    //replies
-    const replies = this.dialog.getAvailableReplies(entry);
-    this.currentReplies = replies;
+    // Which replies there are is settled once the line is over.
+    this.currentReplies = [];
 
     // GetStartEntryOneLiner + SendDialogEntry alien take append
     if(this.dialogAlienVOPrng){
@@ -1099,15 +1099,8 @@ export class CutsceneManager {
     //vo
     entry.playVoiceOver(this.audioEmitter);
 
-
     if(this.dialog.getConversationType() == DLGConversationType.COMPUTER){
-      if(entry.isContinueDialog() && !isComputerCameraEntry){
-        this.onReplySelect(replies[0]);
-      }else{
-        GameState.MenuManager.InGameComputer.setReplies(replies);
-      }
-    }else{
-      GameState.MenuManager.InGameDialog.setReplies(replies);
+      GameState.MenuManager.InGameComputer.setReplies([]);
     }
     pushDialogSnapshotToDebugger();
   }
@@ -1290,6 +1283,11 @@ export class CutsceneManager {
       return;
     }
 
+    for(const node of available){
+      this.applyDialogUnequipFlags(node, [node.listenerTag ? this.resolveDialogParticipantObject(node.listenerTag) : undefined]);
+    }
+    this.resolveReplyAngles(available);
+
     const reply = available[0];
     const isContinueDialog = available.length == 1 && reply.isContinueDialog();
     const isEndDialog = available.length == 1 && reply.isEndDialog();
@@ -1422,16 +1420,16 @@ export class CutsceneManager {
    * A bark tells only its owner. A conversation that ends normally tells every
    * creature (party included) and placeable in the owner's area, not only its
    * speakers: bystanders the conversation turned hostile start their fight from
-   * that script. An aborted conversation keeps to its speakers.
+   * that script. An aborted conversation tells no one.
    */
   static collectEndDialogTargets(speakers: GameObject[], wasBark: boolean, aborted: boolean): GameObject[] {
+    if(aborted){
+      return [];
+    }
     if(wasBark){
       return speakers.slice(0, 1);
     }
     const targets = speakers.slice();
-    if(aborted){
-      return targets;
-    }
     const push = (obj: GameObject | undefined) => {
       if(obj && targets.indexOf(obj) < 0) targets.push(obj);
     };
@@ -1907,10 +1905,10 @@ export class CutsceneManager {
    * SetAnimatedCamera (anim id must be 1000..0x6BF).
    */
   static setEntryCamera(entry: DLGNode){
-    let angle = entry.cameraAngle;
-    // SendDialogEntryNode resolves ANGLE_RANDOM + advances PRNG
+    let angle = this.randomAngles.get(entry) ?? entry.cameraAngle;
     if(this.dialogCameraPrng){
       angle = resolveEntryCameraAngle(angle, this.dialogCameraPrng);
+      if(entry.cameraAngle == DLGCameraAngle.ANGLE_RANDOM){ this.randomAngles.set(entry, angle); }
     }else if(angle == DLGCameraAngle.ANGLE_RANDOM){
       angle = DLGCameraAngle.ANGLE_SPEAKER_BEHIND_PLAYER;
     }
@@ -1987,6 +1985,20 @@ export class CutsceneManager {
   }
 
   /**
+   * Every list of replies moves the random angles on, a single blank one too,
+   * and settles the angle of those that leave it open.
+   */
+  static resolveReplyAngles(replies: DLGNode[]){
+    if(!this.dialogCameraPrng){ return; }
+    const angle = resolveReplyCameraAngle(DLGCameraAngle.ANGLE_RANDOM, this.dialogCameraPrng);
+    for(const reply of replies){
+      if(reply.cameraAngle == DLGCameraAngle.ANGLE_RANDOM && !this.randomAngles.has(reply)){
+        this.randomAngles.set(reply, angle);
+      }
+    }
+  }
+
+  /**
    * ShowDialogReplies — swap so player is speaker, then
    * UpdateShotCamera with the first reply's camera angle / heights / id.
    * Non-placeable reply shots clear the fullscreen video look; placeable
@@ -2015,10 +2027,8 @@ export class CutsceneManager {
         : reply.getVideoEffect()
     );
 
-    let angle = reply.cameraAngle;
-    if(this.dialogCameraPrng){
-      angle = resolveReplyCameraAngle(angle, this.dialogCameraPrng);
-    }else if(angle == DLGCameraAngle.ANGLE_RANDOM){
+    let angle = this.randomAngles.get(reply) ?? reply.cameraAngle;
+    if(angle == DLGCameraAngle.ANGLE_RANDOM){
       angle = DLGCameraAngle.ANGLE_SPEAKER_BEHIND_PLAYER;
     }
 
@@ -2141,6 +2151,7 @@ export class CutsceneManager {
       this.currentEntry.checkList.cameraAnimationComplete = false;
     }
     this.cameraState.mode = CameraMode.ANIMATED;
+    this.cameraState.shotType = 0;
     this.cameraState.cameraAnimation = nCamera;
     GameState.currentCamera = GameState.camera_animated;
     // SetAnimatedCamera SetClipDist(0.1, 10000)
@@ -2213,8 +2224,13 @@ export class CutsceneManager {
       (nAngle == DLGCameraAngle.ANGLE_RANDOM)
         ? DLGCameraAngle.ANGLE_SPEAKER_BEHIND_PLAYER
         : nAngle;
-    // The new shot is checked for obstacles when it is first framed
-    this.cameraState.shotBlocked = undefined;
+    // A two-shot right after another keeps everything about the first one.
+    // Any other new shot is checked for obstacles when it is first framed.
+    const shotType = dlgAngleToShotType(this.cameraState.cameraAngle);
+    if(shotType !== 3 || this.cameraState.shotType !== 3){
+      this.cameraState.shotBlocked = undefined;
+    }
+    this.cameraState.shotType = shotType;
     // Force reframing next update
     this.cameraState.listener.position = undefined;
     this.cameraState.speaker.position = undefined;
@@ -2246,6 +2262,7 @@ export class CutsceneManager {
 
     this.applyPlaceableShotToDialogCamera(src);
     this.cameraState.mode = CameraMode.PLACEABLE;
+    this.cameraState.shotType = 6;
     this.cameraState.cameraID = nCamera;
     // Reply phase clears currentEntry — keep any swap already applied by setReplyCamera.
     this.bindCameraParticipantsFromActiveNode();
@@ -2599,16 +2616,24 @@ export class CutsceneManager {
   /**
    * Frame the camera's speaker and listener on camera_dialog. Whether something
    * blocks the shot is checked once, when it is first framed; a blocked shot is
-   * a close-up from then on, until the next shot is set.
-   * OldHitCheck (DLGObject) → body position instead of CAMERAHOOK (Control).
+   * a close-up from then on, until the next shot is set. With OldHitCheck it
+   * keeps its framing, and the camera stops short of whatever is in the way.
    */
   static applyDialogCameraShot(shotType: number){
-    const speakerObj = this.cameraState.speaker.participant;
-    const listenerObj = this.cameraState.listener.participant;
+    if(!this.cameraState.shot || this.cameraState.shotBlocked === undefined){
+      this.cameraState.shot = {
+        speaker: this.cameraState.speaker.participant,
+        listener: this.cameraState.listener.participant,
+        camHeightOffset: this.cameraState.camHeightOffset ?? 0,
+        tarHeightOffset: this.cameraState.tarHeightOffset ?? 0,
+      };
+    }
+    const {
+      speaker: speakerObj, listener: listenerObj,
+      camHeightOffset: heightBias, tarHeightOffset: focusHeightBias,
+    } = this.cameraState.shot;
     const sp = this.getDialogFramingPosition(speakerObj);
     const lp = this.getDialogFramingPosition(listenerObj);
-    const heightBias = this.cameraState.camHeightOffset ?? 0;
-    const focusHeightBias = this.cameraState.tarHeightOffset ?? 0;
     let closeUpExtra = 0;
     if((shotType | 0) === 1){
       closeUpExtra = this.cameraState.closeUpExtra ?? 0;
@@ -2633,25 +2658,32 @@ export class CutsceneManager {
       spApp, lpApp, shotType, modded, aspyrVanilla
     );
 
+    const framing = {
+      heightBias, focusHeightBias,
+      lookFractionOverride: aspyr.lookFraction,
+      pullBackOverride: aspyr.pullBack,
+      yawOverrideDeg: aspyr.angleDeg,
+    };
     const frame = () => computeDialogCameraShot(
       shotType, sp, lp,
       this.#tmpDialogCamPos, this.#tmpDialogCamLook,
       {
+        ...framing, closeUpExtra,
         side: this.cameraState.dialogCamSide,
         collided: this.cameraState.shotBlocked,
-        heightBias, focusHeightBias, closeUpExtra,
-        aspyrDistanceOverride: aspyr.distance,
-        aspyrHeightOverride: aspyr.height,
-        aspyrAngleOverrideDeg: aspyr.angleDeg,
+        standingHeights: this.getDialogStandingHeights(speakerObj, listenerObj),
       }
     );
     if(this.cameraState.shotBlocked === undefined){
-      this.cameraState.dialogCamSide = this.getDialogCameraSide(speakerObj, listenerObj, sp, lp);
+      this.cameraState.dialogCamSide = this.getDialogCameraSide(speakerObj, listenerObj, sp, lp, framing);
       frame();
       this.cameraState.shotBlocked = areDialogParticipantsTogether(sp, lp)
         || this.countDialogCameraHits(shotType, this.#tmpDialogCamPos, sp, lp) > 0;
     }
     frame();
+    if(this.dialog?.oldHitCheck && this.cameraState.shotBlocked){
+      this.stopDialogCameraShort(this.#tmpDialogCamPos, this.#tmpDialogCamLook, speakerObj, listenerObj);
+    }
 
     const fov = this.cameraState.camFieldOfView;
     GameState.camera_dialog.fov =
@@ -2677,17 +2709,25 @@ export class CutsceneManager {
   }
 
   /**
-   * Framing point for dialog shots — Control:
-   * OldHitCheck uses object position + object camera height; otherwise
-   * CAMERAHOOK (with height fallback).
+   * Framing point for dialog shots: where someone stands with OldHitCheck,
+   * otherwise their CAMERAHOOK (with height fallback).
    */
   static getDialogFramingPosition(obj: GameObject): Vector3 {
-    if(this.dialog?.oldHitCheck){
-      const position = obj.position.clone();
-      position.z += obj.getCameraHeight();
-      return position;
-    }
-    return obj.getCameraHookPosition().clone();
+    return (this.dialog?.oldHitCheck ? obj.position : obj.getCameraHookPosition()).clone();
+  }
+
+  static getDialogStandingHeights(speaker: GameObject, listener: GameObject): { speaker: number; listener: number } | undefined {
+    if(!this.dialog?.oldHitCheck){ return undefined; }
+    return { speaker: speaker.getCameraHeight(), listener: listener.getCameraHeight() };
+  }
+
+  /** Put the camera a tenth of a unit in front of the first thing between it and the point it looks at. */
+  static stopDialogCameraShort(pos: Vector3, look: Vector3, speaker: GameObject, listener: GameObject){
+    const distance = dialogShotHitDistance(
+      GameState.module?.area, GameState.PartyManager.party, look, pos, [speaker, listener]
+    );
+    if(distance === undefined){ return; }
+    pos.sub(look).normalize().multiplyScalar(distance - 0.1).add(look);
   }
 
   /**
@@ -2695,12 +2735,12 @@ export class CutsceneManager {
    * for them, and the same pair the other way round gets the other side, so the
    * camera stays on one side of the two between lines and replies.
    */
-  static getDialogCameraSide(speaker: GameObject, listener: GameObject, speakerPos: Vector3, listenerPos: Vector3): number {
+  static getDialogCameraSide(speaker: GameObject, listener: GameObject, speakerPos: Vector3, listenerPos: Vector3, framing: DialogCameraShotOptions = {}): number {
     for(const pair of this.dialogCameraSides){
       if(pair.speaker === speaker && pair.listener === listener){ return pair.side; }
       if(pair.speaker === listener && pair.listener === speaker){ return pair.side === 2 ? 1 : 2; }
     }
-    const pair = { speaker, listener, side: this.pickDialogCameraSide(speakerPos, listenerPos) };
+    const pair = { speaker, listener, side: this.pickDialogCameraSide(speakerPos, listenerPos, framing) };
     if(this.dialogCameraSides.length < this.DIALOG_CAMERA_SIDE_LIMIT){
       this.dialogCameraSides.push(pair);
     }else{
@@ -2714,13 +2754,13 @@ export class CutsceneManager {
    * listener's shoulder and the matching one over the speaker's, which is taken
    * from the opposite side. Side 2 wins ties.
    */
-  static pickDialogCameraSide(speakerPos: Vector3, listenerPos: Vector3): number {
+  static pickDialogCameraSide(speakerPos: Vector3, listenerPos: Vector3, framing: DialogCameraShotOptions = {}): number {
     const pos = new Vector3();
     const look = new Vector3();
-    const heightBias = this.cameraState.camHeightOffset ?? 0;
-    const focusHeightBias = this.cameraState.tarHeightOffset ?? 0;
+    const { speaker, listener } = this.cameraState;
+    const standingHeights = this.getDialogStandingHeights(speaker.participant, listener.participant);
     const hits = (type: number, side: number, sp: Vector3, lp: Vector3) => {
-      computeDialogCameraShot(type, sp, lp, pos, look, { side, heightBias, focusHeightBias });
+      computeDialogCameraShot(type, sp, lp, pos, look, { ...framing, side, standingHeights });
       return this.countDialogCameraHits(type, pos, sp, lp);
     };
     const [side1, side2] = [1, 2].map((side) =>
@@ -2733,15 +2773,18 @@ export class CutsceneManager {
   /**
    * What is in the way of a shot. The camera must be seen from the speaker's
    * head; for a two-shot from between the two and, unless OldHitCheck is set,
-   * from both heads.
+   * from both heads. With OldHitCheck a single speaker is seen from the ground.
    */
   static countDialogCameraHits(shotType: number, cameraPos: Vector3, speakerPos: Vector3, listenerPos: Vector3): number {
-    const speaker = this.cameraState.speaker.participant;
-    const listener = this.cameraState.listener.participant;
+    const { speaker, listener } = this.cameraState.shot ?? {
+      speaker: this.cameraState.speaker.participant, listener: this.cameraState.listener.participant,
+    };
     const hit = (from: Vector3) => dialogShotHit(
       GameState.module?.area, GameState.PartyManager.party, from, cameraPos, [speaker, listener]
     );
-    if((shotType | 0) !== 3){ return hit(speakerPos); }
+    if((shotType | 0) !== 3){
+      return hit(this.dialog?.oldHitCheck ? speakerPos.clone().setZ(speakerPos.z + 0.1) : speakerPos);
+    }
 
     const between = this.#tmpDialogCamBetween.copy(speaker.position).add(listener.position).multiplyScalar(0.5);
     const speakerHeight = speaker.getCameraHeight();

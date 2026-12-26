@@ -54,6 +54,8 @@ export class InGameBark extends GameMenu {
   /** The corner a script asked for (TSL); -1 keeps the layout's. */
   private screenX = -1;
   private screenY = -1;
+  /** Held back while a menu is open. */
+  private paused = false;
   /** Cancels in-flight playStreamWave callbacks when a newer bark replaces them. */
   private barkAudioGeneration: number = 0;
 
@@ -149,6 +151,7 @@ export class InGameBark extends GameMenu {
     if(options.speaker){
       entry.speaker = options.speaker;
     }
+    this.paused = false;
     this.currentEntry = entry;
     this.speaker = options.speaker;
     this.ignoreRange = !!options.ignoreRange;
@@ -188,6 +191,7 @@ export class InGameBark extends GameMenu {
             this.bAudioPlayed = true;
           }
         };
+        if(this.paused){ this.audioEmitter.pauseCurrentSound(); }
       }).catch(() => {
         if(audioGeneration !== this.barkAudioGeneration){ return; }
         this.resetCurrentEntryLIP();
@@ -270,8 +274,27 @@ export class InGameBark extends GameMenu {
     }
   }
 
+  /** Hide the bubble and hold its voice while a menu is open. */
+  pause(){
+    if(!this.currentEntry || this.paused){ return; }
+    this.paused = true;
+    this.hide();
+    this.audioEmitter?.pauseCurrentSound();
+  }
+
+  /** The menu closed: the bubble comes back and its voice plays on. */
+  resume(){
+    if(!this.paused){ return; }
+    this.paused = false;
+    if(this.audioNode && this.audioEmitter){
+      this.audioNode = this.audioEmitter.resumeCurrentSound();
+    }
+    this.show();
+  }
+
   close(){
     super.close();
+    this.paused = false;
     this.barkAudioGeneration++;
     this.stopBarkAudio();
     this.resetCurrentEntryLIP();

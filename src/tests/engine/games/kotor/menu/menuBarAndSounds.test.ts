@@ -121,6 +121,7 @@ describe.each([['KotOR', MenuTop, GameEngineType.KOTOR], ['TSL', TSLMenuTop, Gam
 
   it.each([['store', MenuStore], ['galaxy map', MenuGalaxyMap]] as [string, any][])('sounds for the %s', async (_screen, Type) => {
     const { manager } = await buildManager(Top);
+    gs.MenuManager = manager;
     const menu = new Type();
     menu.manager = manager;
     menu.initializeStoreType = () => {};
@@ -163,6 +164,7 @@ describe('TSL menu bar', () => {
     gs.GameKey = GameEngineType.TSL;
     ({ top, manager } = await buildManager(TSLMenuTop));
     drawn = [];
+    gs.JournalManager = { HasNewEntries: () => false };
     // top_p.gui
     const controls: Record<string, any> = {
       LBL_CHAR1: control(548, 479, 70, 70), LBL_CMBTEFCTINC1: control(553, 506, 18, 18), LBL_CMBTEFCTRED1: control(596, 506, 18, 18),

@@ -66,8 +66,11 @@ export class JournalEntry {
   load(): void {
     this.category = GameState.JournalManager.GetCategoryByTag(this.plot_id);
     if(this.category){
-      this.entry = this.category.getEntryById(this.state);
-      if(!this.entry){
+      // A state global.jrl does not have leaves the text of the last one.
+      const entry = this.category.getEntryById(this.state);
+      if(entry){
+        this.entry = entry;
+      }else{
         console.warn(`JournalEntry.load: Invalid State "${this.state}"`);
       }
     }else{
@@ -91,7 +94,7 @@ export class JournalEntry {
     struct.addField(new GFFField(GFFDataType.DWORD, 'JNL_Date', this.date));
     struct.addField(new GFFField(GFFDataType.DWORD, 'JNL_Time', this.time));
     struct.addField(new GFFField(GFFDataType.CEXOSTRING, 'JNL_PlotID', this.category?.tag ?? this.plot_id));
-    struct.addField(new GFFField(GFFDataType.INT, 'JNL_State', this.entry?.id ?? this.state));
+    struct.addField(new GFFField(GFFDataType.INT, 'JNL_State', this.state));
     return struct;
   }
 
