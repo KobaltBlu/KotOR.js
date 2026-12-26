@@ -53,6 +53,25 @@ export function occlusionDistanceFade(radius: number, projectionYY: number, heig
   const t = Math.min(Math.max((pixels - start) / (end - start), 0), 1);
   return t * t * (3 - 2 * t);
 }
+/** Occlusion taps a pixel takes (OCCLUSION_SAMPLES in the shader). */
+export const OCCLUSION_SAMPLES = 12;
+
+/** How far each tap is turned around the normal, and off it before the pixel's noise: a fixed random scatter, in turns. */
+const TAP_TURNS = [0.566406, 0.039063, 0.46875, 0.949219, 0.335938, 0.824219, 0.602539, 0.875366, 0.381348, 0.142578, 0.853516, 0.6875];
+const TAP_TILTS = [0.875, 0.984375, 0.566406, 0.40625, 0.488281, 0.566406, 0.211914, 0.756836, 0.972656, 0.039063, 0.839844, 0.226563];
+
+/**
+ * The taps' directions and reach (nearer ones weighted in), as the shader's
+ * TAP_ constants hold them. They are written out there, not worked out per
+ * pixel: that costs time, and graphics cards round the maths differently.
+ */
+export function occlusionTaps(): { cos: number; sin: number; tilt: number; reach: number }[] {
+  return TAP_TURNS.map((turn, i) => {
+    const near = (i + 1) / OCCLUSION_SAMPLES;
+    return { cos: Math.cos(turn * Math.PI * 2), sin: Math.sin(turn * Math.PI * 2), tilt: TAP_TILTS[i], reach: 0.1 + 0.9 * near * near };
+  });
+}
+
 /** How far contact shadows march toward the light, and how thick an occluder is assumed. */
 export const CONTACT_LENGTH = 0.35;
 export const CONTACT_THICKNESS = 0.25;

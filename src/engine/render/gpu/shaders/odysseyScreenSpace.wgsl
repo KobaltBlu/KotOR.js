@@ -123,7 +123,7 @@ fn vs_main(@builtin(vertex_index) vertex: u32) -> @builtin(position) vec4<f32> {
 }
 
 fn depth_size() -> vec2<i32> {
-  return vec2<i32>(textureDimensions(depthTexture));
+  return vec2<i32>(u.viewport.xy);
 }
 
 fn load_depth(pixel: vec2<i32>) -> f32 {
@@ -135,11 +135,42 @@ fn is_background(depth: f32) -> bool {
   return abs(depth - u.depth.x) < 1e-7;
 }
 
+// The projections are perspective ones, turned about by nothing but the
+// temporal AA offset, so most of their terms are 0 and left out below.
+
 // View-space position of a point at uv (0..1, top-left origin) and depth.
 fn view_position_at(uv: vec2<f32>, depth: f32) -> vec3<f32> {
-  let ndc = vec4<f32>(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0, depth, 1.0);
-  let p = u.inverseProjection * ndc;
-  return p.xyz / p.w;
+  let m = u.inverseProjection;
+  let x = m[0][0] * (uv.x * 2.0 - 1.0) + m[3][0];
+  let y = m[1][1] * (1.0 - uv.y * 2.0) + m[3][1];
+  return vec3<f32>(x, y, m[2][2] * depth + m[3][2]) / (m[2][3] * depth + m[3][3]);
+}
+
+// The z of view_position_at, which takes only the depth.
+fn view_z_at(depth: f32) -> f32 {
+  let m = u.inverseProjection;
+  return (m[2][2] * depth + m[3][2]) / (m[2][3] * depth + m[3][3]);
+}
+
+// The depths at four points (uv), fetched together, as view-space z. The
+// background comes out at the far plane, behind everything.
+fn view_z_at_each(x: vec4<f32>, y: vec4<f32>) -> vec4<f32> {
+  let last = depth_size() - 1;
+  let px = clamp(vec4<i32>(floor(x * u.viewport.x)), vec4<i32>(0), vec4<i32>(last.x));
+  let py = clamp(vec4<i32>(floor(y * u.viewport.y)), vec4<i32>(0), vec4<i32>(last.y));
+  let depth = vec4<f32>(
+    textureLoad(depthTexture, vec2<i32>(px.x, py.x), 0),
+    textureLoad(depthTexture, vec2<i32>(px.y, py.y), 0),
+    textureLoad(depthTexture, vec2<i32>(px.z, py.z), 0),
+    textureLoad(depthTexture, vec2<i32>(px.w, py.w), 0),
+  );
+  let m = u.inverseProjection;
+  return (m[2][2] * depth + m[3][2]) / (m[2][3] * depth + m[3][3]);
+}
+
+// Which of four points (uv, view-space z) are on screen.
+fn on_screen(x: vec4<f32>, y: vec4<f32>, z: vec4<f32>) -> vec4<bool> {
+  return (z < vec4<f32>(0.0)) & (x >= vec4<f32>(0.0)) & (x <= vec4<f32>(1.0)) & (y >= vec4<f32>(0.0)) & (y <= vec4<f32>(1.0));
 }
 
 fn pixel_uv(pixel: vec2<i32>) -> vec2<f32> {
@@ -150,11 +181,17 @@ fn view_position(pixel: vec2<i32>) -> vec3<f32> {
   return view_position_at(pixel_uv(pixel), load_depth(pixel));
 }
 
+// A view-space point or direction with the projection folded in: -xy / z is
+// how far its uv is from the screen's centre, z stays the view's.
+fn to_screen(p: vec3<f32>) -> vec3<f32> {
+  let m = u.projection;
+  return vec3<f32>(0.5 * (m[0][0] * p.x + m[2][0] * p.z), -0.5 * (m[1][1] * p.y + m[2][1] * p.z), p.z);
+}
+
 // uv of a view-space point; z of the result is its clip w (behind the camera when <= 0).
 fn project(p: vec3<f32>) -> vec3<f32> {
-  let clip = u.projection * vec4<f32>(p, 1.0);
-  let ndc = clip.xy / clip.w;
-  return vec3<f32>(ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5, clip.w);
+  let q = to_screen(p);
+  return vec3<f32>(q.xy / -q.z + 0.5, -q.z);
 }
 
 fn uv_pixel(uv: vec2<f32>) -> vec2<i32> {
@@ -191,10 +228,6 @@ fn pixel_noise(pixel: vec2<i32>, frame: f32) -> f32 {
   return fract(52.9829189 * fract(dot(p, vec2<f32>(0.06711056, 0.00583715))));
 }
 
-fn hash(n: f32) -> f32 {
-  return fract(sin(n * 12.9898) * 43758.5453);
-}
-
 // How much occlusion a surface takes from how many pixels the radius covers
 // there (OCCLUSION_FADE_PIXELS): under a pixel the taps only find the depth
 // next door, and the per-frame noise makes far scenery shimmer.
@@ -220,6 +253,56 @@ fn occlusion_bias(radius: f32, p: vec3<f32>, n: vec3<f32>) -> f32 {
   return 0.02 * radius + pixel_footprint(p) * (1.0 + slope);
 }
 
+// The occlusion taps, four at a time: the direction each takes around the
+// normal, how far the pixel's noise turns it off the normal, and how much of
+// the radius it reaches (nearer taps weighted in). GpuScreenSpace.ts makes
+// them (occlusionTaps).
+const TAP_COS = array<vec4<f32>, 3>(
+  vec4<f32>(-0.91421039, 0.97003049, -0.98078528, 0.94952867),
+  vec4<f32>(-0.51410544, 0.44961273, -0.79953750, 0.70873101),
+  vec4<f32>(-0.73474034, 0.62486010, 0.60551292, -0.38268343),
+);
+const TAP_SIN = array<vec4<f32>, 3>(
+  vec4<f32>(-0.40523988, 0.24298323, 0.19509032, -0.31368025),
+  vec4<f32>(0.85772699, -0.89322359, -0.60061617, -0.70547882),
+  vec4<f32>(0.67834846, 0.78073674, -0.79583548, -0.92387953),
+);
+const TAP_TILT = array<vec4<f32>, 3>(
+  vec4<f32>(0.87500000, 0.98437500, 0.56640600, 0.40625000),
+  vec4<f32>(0.48828100, 0.56640600, 0.21191400, 0.75683600),
+  vec4<f32>(0.97265600, 0.03906300, 0.83984400, 0.22656300),
+);
+const TAP_REACH = array<vec4<f32>, 3>(
+  vec4<f32>(0.10625000, 0.12500000, 0.15625000, 0.20000000),
+  vec4<f32>(0.25625000, 0.32500000, 0.40625000, 0.50000000),
+  vec4<f32>(0.60625000, 0.72500000, 0.85625000, 1.00000000),
+);
+
+// How much of four taps is blocked. `middle` is the surface, the others the
+// frame around its normal (`out`), all through to_screen.
+fn occlusion_taps(group: i32, noise: f32, middle: vec3<f32>, across: vec3<f32>, along: vec3<f32>, out: vec3<f32>, radius: f32, bias: f32) -> f32 {
+  // Cosine-weighted hemisphere directions.
+  var cosines = TAP_COS;
+  var sines = TAP_SIN;
+  var tilts = TAP_TILT;
+  var reaches = TAP_REACH;
+  let r = fract(tilts[group] + noise);
+  let side = sqrt(r);
+  let a = cosines[group] * side;
+  let b = sines[group] * side;
+  let c = sqrt(1.0 - r);
+  let reach = radius * reaches[group];
+  let z = middle.z + (across.z * a + along.z * b + out.z * c) * reach;
+  let inverse = -1.0 / z;
+  let x = (middle.x + (across.x * a + along.x * b + out.x * c) * reach) * inverse + 0.5;
+  let y = (middle.y + (across.y * a + along.y * b + out.y * c) * reach) * inverse + 0.5;
+  let scene = view_z_at_each(x, y);
+  // In front of the sample (nearer the camera) and within the radius.
+  let blocking = on_screen(x, y, z) & (scene >= z + bias);
+  let near = min(radius / max(abs(middle.z - scene), vec4<f32>(1e-4)), vec4<f32>(1.0));
+  return dot(select(vec4<f32>(0.0), near * near * (3.0 - 2.0 * near), blocking), vec4<f32>(1.0));
+}
+
 fn occlusion(pixel: vec2<i32>, p: vec3<f32>, n: vec3<f32>) -> f32 {
   let radius = u.occlusion.x;
   let fade = occlusion_distance_fade(radius, p);
@@ -231,33 +314,14 @@ fn occlusion(pixel: vec2<i32>, p: vec3<f32>, n: vec3<f32>) -> f32 {
   let t0 = normalize(cross(helper, n));
   let b0 = cross(n, t0);
   let angle = noise * 6.2831853;
-  let t = t0 * cos(angle) + b0 * sin(angle);
-  let b = cross(n, t);
+  let across = to_screen(t0 * cos(angle) + b0 * sin(angle));
+  let along = to_screen(b0 * cos(angle) - t0 * sin(angle));
+  let middle = to_screen(p);
+  let out = to_screen(n);
   var occluded = 0.0;
-  for (var i = 0u; i < OCCLUSION_SAMPLES; i++) {
-    let fi = f32(i);
-    // A cosine-weighted hemisphere direction, nearer samples weighted in.
-    let r1 = fract(hash(fi + 1.0) + noise);
-    let r2 = hash(fi * 7.0 + 3.0);
-    let phi = r2 * 6.2831853;
-    let s = sqrt(r1);
-    let dir = t * (cos(phi) * s) + b * (sin(phi) * s) + n * sqrt(max(0.0, 1.0 - r1));
-    var scale = (fi + 1.0) / f32(OCCLUSION_SAMPLES);
-    scale = mix(0.1, 1.0, scale * scale);
-    let q = p + dir * radius * scale;
-    let projected = project(q);
-    let onScreen = projected.z > 0.0 && all(projected.xy >= vec2<f32>(0.0)) && all(projected.xy <= vec2<f32>(1.0));
-    if (onScreen) {
-      let sceneDepth = load_depth(uv_pixel(projected.xy));
-      if (!is_background(sceneDepth)) {
-        let scene = view_position_at(projected.xy, sceneDepth);
-        // In front of the sample (nearer the camera) and within the radius.
-        let blocking = select(0.0, 1.0, scene.z >= q.z + bias);
-        let range = smoothstep(0.0, 1.0, radius / max(abs(p.z - scene.z), 1e-4));
-        occluded += blocking * range;
-      }
-    }
-  }
+  occluded += occlusion_taps(0, noise, middle, across, along, out, radius, bias);
+  occluded += occlusion_taps(1, noise, middle, across, along, out, radius, bias);
+  occluded += occlusion_taps(2, noise, middle, across, along, out, radius, bias);
   let ao = 1.0 - occluded / f32(OCCLUSION_SAMPLES) * fade;
   return pow(clamp(ao, 0.0, 1.0), u.occlusion.y);
 }
@@ -279,18 +343,25 @@ fn contact_shadow(pixel: vec2<i32>, p: vec3<f32>, n: vec3<f32>) -> f32 {
   let noise = pixel_noise(pixel, 17.0);
   let start = p + n * 0.01;
   var lit = 1.0;
-  for (var i = 0u; i < CONTACT_STEPS; i++) {
-    let f = (f32(i) + noise) / f32(CONTACT_STEPS);
-    let q = start + toLight * reach * f;
-    let projected = project(q);
-    if (projected.z <= 0.0 || any(projected.xy < vec2<f32>(0.0)) || any(projected.xy > vec2<f32>(1.0))) { break; }
-    let sceneDepth = load_depth(uv_pixel(projected.xy));
-    let scene = view_position_at(projected.xy, sceneDepth);
-    let gap = scene.z - q.z;
-    if (!is_background(sceneDepth) && gap > 0.005 && gap < thickness) {
-      // Fade toward the end of the march and the screen edges.
-      let edge = min(min(projected.x, 1.0 - projected.x), min(projected.y, 1.0 - projected.y));
-      lit = 1.0 - (1.0 - f) * smoothstep(0.0, 0.05, edge) * facing;
+  let origin = to_screen(start);
+  let ray = to_screen(toLight * reach);
+  // Four steps at a time; the first to end the march decides.
+  for (var i = 0u; i < CONTACT_STEPS; i += 4u) {
+    let f = (vec4<f32>(0.0, 1.0, 2.0, 3.0) + f32(i) + noise) / f32(CONTACT_STEPS);
+    let z = origin.z + ray.z * f;
+    let inverse = -1.0 / z;
+    let x = (origin.x + ray.x * f) * inverse + 0.5;
+    let y = (origin.y + ray.y * f) * inverse + 0.5;
+    let gap = view_z_at_each(x, y) - z;
+    let seen = on_screen(x, y, z);
+    let ends = !seen | ((gap > vec4<f32>(0.005)) & (gap < vec4<f32>(thickness)));
+    if (any(ends)) {
+      let k = select(select(select(3u, 2u, ends.z), 1u, ends.y), 0u, ends.x);
+      if (seen[k]) {
+        // Fade toward the end of the march and the screen edges.
+        let edge = min(min(x[k], 1.0 - x[k]), min(y[k], 1.0 - y[k]));
+        lit = 1.0 - (1.0 - f[k]) * smoothstep(0.0, 0.05, edge) * facing;
+      }
       break;
     }
   }
@@ -439,7 +510,7 @@ fn fs_reflection(@builtin(position) position: vec4<f32>) -> ReflectionOutput {
       if (!is_background(light.a)) {
         // Glow is a sheet with no depth of its own: it is seen only where
         // the ray passes through it, between this sample and the last.
-        let z = view_position_at(gp.xy, light.a).z;
+        let z = view_z_at(light.a);
         let before = z - (start.z + r.z * t0);
         let after = z - g.z;
         if (before * after <= 0.0 || abs(after) < GLOW_THICKNESS) {
@@ -449,8 +520,7 @@ fn fs_reflection(@builtin(position) position: vec4<f32>) -> ReflectionOutput {
     }
     let sceneDepth = load_depth(uv_pixel(projected.xy));
     if (!is_background(sceneDepth)) {
-      let scene = view_position_at(projected.xy, sceneDepth);
-      let gap = scene.z - q.z;
+      let gap = view_z_at(sceneDepth) - q.z;
       // Within the surface's depth a hit is sure; up to twice it, fading,
       // so a pixel does not flip between a hit and a miss as the noise moves.
       let thickness = reflection_thickness(q) + span;
@@ -472,8 +542,7 @@ fn fs_reflection(@builtin(position) position: vec4<f32>) -> ReflectionOutput {
     let mid = 0.5 * (lo + hi);
     let q = start + r * mid;
     let projected = project(q);
-    let scene = view_position_at(projected.xy, load_depth(uv_pixel(projected.xy)));
-    if (scene.z - q.z > 0.0) { hi = mid; } else { lo = mid; }
+    if (view_z_at(load_depth(uv_pixel(projected.xy))) - q.z > 0.0) { hi = mid; } else { lo = mid; }
   }
   let hit = project(start + r * hi);
   let hitPixel = uv_pixel(hit.xy);
@@ -563,12 +632,14 @@ fn blurred_occlusion(pixel: vec2<i32>, depth: f32) -> f32 {
   for (var y = -1; y <= 1; y++) {
     for (var x = -1; x <= 1; x++) {
       let q = clamp(pixel + vec2<i32>(x, y) * 2, vec2<i32>(0), depth_size() - 1);
-      let qz = view_position(q).z;
+      // The settled occlusion and how far away its surface is (0 for the sky).
+      let there = textureLoad(occlusionTexture, q, 0).rg;
+      let away = select(there.g, 1e6, there.g <= 0.0);
       // Depth gaps against how far apart neighbours on one surface can be
       // there: a fixed gap in metres stops a distant wall blurring at all.
       let tolerance = 0.125 + pixel_footprint(p) * 4.0;
-      let w = 1.0 / (1.0 + abs(qz - p.z) / tolerance);
-      sum += textureLoad(occlusionTexture, q, 0).r * w;
+      let w = 1.0 / (1.0 + abs(away + p.z) / tolerance);
+      sum += there.r * w;
       weight += w;
     }
   }
@@ -587,7 +658,7 @@ fn smoothed_reflection(pixel: vec2<i32>, depth: f32) -> vec4<f32> {
   for (var y = -2; y <= 2; y++) {
     for (var x = -2; x <= 2; x++) {
       let q = clamp(pixel + vec2<i32>(x, y), vec2<i32>(0), min(size, depth_size()) - 1);
-      let qz = view_position(q).z;
+      let qz = view_z_at(load_depth(q));
       let w = 1.0 / (1.0 + abs(qz - p.z) / tolerance);
       sum += textureLoad(reflectionTexture, q, 0) * w;
       weight += w;
