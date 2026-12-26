@@ -49,6 +49,7 @@ import { getActiveSetStateType } from '@engine/effects/setStateEffect';
 import { resolveOverlayStopFlags } from '@engine/module/animation/resolvePlaybackMode';
 import { TalentFeat } from '@engine/talents/TalentFeat';
 import { TalentObject } from '@engine/talents/TalentObject';
+import type { TalentSkill } from '@engine/talents/TalentSkill';
 import { TalentSpell } from '@engine/talents/TalentSpell';
 import { TalentObjectType } from '@engine/enums/engine/TalentObjectType';
 import { UIIconTimerType } from '@engine/enums/engine/UIIconTimerType';
@@ -681,7 +682,10 @@ export class CreatureCombatService {
     if((talent.objectType & TalentObjectType.TalentSpell) !== 0){
       // A power the creature carries as an item (a grenade, a medpac) is
       // used from that item; only otherwise is it cast as a spell.
-      const carried = findItemForPower(this.host, talent.id);
+      const chosen = talent.item as Item | undefined;
+      const carried = chosen && talent.itemPropertyIndex >= 0
+        ? { item: chosen, propertyIndex: talent.itemPropertyIndex }
+        : findItemForPower(this.host, talent.id);
       if(carried){
         carried.item.scheduleItemCastSpell(this.host, oTarget, talent.id, {
           activePropertyIndex: carried.propertyIndex,
@@ -705,11 +709,7 @@ export class CreatureCombatService {
     }
 
     if((talent.objectType & TalentObjectType.TalentSkill) !== 0){
-      if(talent.id == 6){ //Security
-        action = getDefaultRuntimeContext().createAction('ActionUnlockObject');
-        action.setParameter(0, ActionParameterType.DWORD, oTarget.id || GameObjectConstant.OBJECT_INVALID);
-        this.host.actionQueue.add(action);
-      }
+      (talent as TalentSkill).useTalentOnObject(oTarget, this.host);
     }
     return action;
   }

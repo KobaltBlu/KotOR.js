@@ -6777,7 +6777,7 @@ NWScriptDefK2.Actions = {
     args: [ NWScriptDataType.OBJECT ],
     action: function(this: NWScriptInstance, args: [GameObject]){
       if(isCreature(args[0])){
-        return (args[0] as Creature).getPersonalSpace()
+        return (args[0] as Creature).getCreaturePersonalSpace()
       }else{
         return 0.0;
       }

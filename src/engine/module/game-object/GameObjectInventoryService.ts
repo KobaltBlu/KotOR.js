@@ -1,6 +1,7 @@
 import type { Item } from '@engine/module/Item';
 import { stackOnto } from '@engine/items/itemStacking';
 import type { GameObject } from '@engine/module/game-object/GameObject';
+import { isCreature } from '@engine/module/guards/isCreature';
 import {
   getDefaultRuntimeContext,
   type GameObjectRuntimeContext,
@@ -77,7 +78,9 @@ export class GameObjectInventoryService {
   }
 
   getGold(): number {
-    return this.host.isPartyMember() ? this.runtime.getGold?.() ?? 0 : 0;
+    if(this.host.isPartyMember()) return this.runtime.getGold?.() ?? 0;
+    // Everyone else carries their own credits.
+    return isCreature(this.host) ? this.host.gold | 0 : 0;
   }
 
   addGold(nGold = 0): void {

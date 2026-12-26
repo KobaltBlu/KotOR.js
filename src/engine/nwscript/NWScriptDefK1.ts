@@ -53,6 +53,7 @@ import {
 import { NWScriptDef } from "@core/nwscript/NWScriptDef";
 import { prepareStartConversation, isConversationActive } from "@engine/nwscript/startConversation";
 import { queueAssignCommand } from "@engine/nwscript/assignCommand";
+import { scheduleRemoveEffect } from "@engine/nwscript/scheduleRemoveEffect";
 import { isModuleSignalTarget, moduleLocalTarget } from "@engine/nwscript/moduleSignal";
 import { NWScriptDataType } from "@core/enums/nwscript/NWScriptDataType";
 import { EngineMode } from "@engine/enums/engine/EngineMode";
@@ -108,7 +109,7 @@ import { isItem } from "@engine/module/guards/isItem";
 import { isMGEnemy } from "@engine/module/guards/isMGEnemy";
 import { isMGObstacle } from "@engine/module/guards/isMGObstacle";
 import { isMGPlayer } from "@engine/module/guards/isMGPlayer";
-import { resolveScriptAnimationConstant } from "@engine/module/animation/resolveScriptAnimationConstant";
+import { resolveCommandAnimation } from "@engine/module/animation/resolveScriptAnimationConstant";
 import { isGameObject } from "@engine/module/guards/isGameObject";
 import { degreesFromYaw, yawFromDegrees } from "@engine/movement/facing";
 import { isPlaceable } from "@engine/module/guards/isPlaceable";
@@ -131,6 +132,15 @@ function getGunBank(obj: GameObject, index: number): MiniGameGunBank | undefined
     return (obj as MiniGamePlayer|MiniGameEnemy).gunBanks?.[index];
   }
   return undefined;
+}
+
+/** What a script's animation number plays on this object in the running game. */
+function scriptAnimationFor(object: GameObject, id: number): number {
+  return resolveCommandAnimation(id, {
+    creature: isCreature(object),
+    placeable: isPlaceable(object),
+    modelType: isCreature(object) ? object.creatureAppearance?.modeltype : undefined,
+  }, GameState.GameKey === GameEngineType.TSL);
 }
 
 /** The area given, or the one the caller is in; the module itself is in none. */
@@ -783,10 +793,8 @@ NWScriptDefK1.Actions = {
     args: [NWScriptDataType.OBJECT, NWScriptDataType.INTEGER],
     defaults: [null, 0],
     action: function(this: NWScriptInstance, args: [GameObject, number]){
-      if(isCreature(args[0])){
+      if(isCreature(this.caller) && (isCreature(args[0]) || isDoor(args[0]) || isPlaceable(args[0]))){
         this.caller.attackCreature(args[0]);
-      }else{
-        console.error('ActionAttack target undefined')
       }
     }
   },
@@ -832,7 +840,7 @@ NWScriptDefK1.Actions = {
       }
 
       const action = new GameState.ActionFactory.ActionPlayAnimation();
-      action.setParameter(0, ActionParameterType.INT, resolveScriptAnimationConstant(args[0]));
+      action.setParameter(0, ActionParameterType.INT, scriptAnimationFor(this.caller, args[0]));
       action.setParameter(1, ActionParameterType.FLOAT, args[1] || 1.0);
       action.setParameter(2, ActionParameterType.FLOAT, args[2]);
       this.caller.actionQueue.add(action);
@@ -1460,7 +1468,7 @@ NWScriptDefK1.Actions = {
     type: NWScriptDataType.EFFECT,
     args: [NWScriptDataType.OBJECT],
     action: function(this: NWScriptInstance, args: [GameObject]){
-      if(isCreature(args[0])){
+      if(isGameObject(args[0])){
         const index = nextListedEffect(args[0].effects, 0);
         this.creatureEffectIndex.set(args[0].id, index);
         return args[0].effects[index];
@@ -1475,7 +1483,7 @@ NWScriptDefK1.Actions = {
     type: NWScriptDataType.EFFECT,
     args: [NWScriptDataType.OBJECT],
     action: function(this: NWScriptInstance, args: [GameObject]){
-      if(isCreature(args[0])){
+      if(isGameObject(args[0])){
         const nextId = nextListedEffect(args[0].effects, (this.creatureEffectIndex.get(args[0].id) ?? -1) + 1);
         this.creatureEffectIndex.set(args[0].id, nextId);
         return args[0].effects[nextId];
@@ -1490,8 +1498,8 @@ NWScriptDefK1.Actions = {
     type: NWScriptDataType.VOID,
     args: [NWScriptDataType.OBJECT, NWScriptDataType.EFFECT],
     action: function(this: NWScriptInstance, args: [GameObject, GameEffect]){
-      if(isCreature(args[0]) && typeof args[1] === 'object'){
-        args[0].removeEffect(args[1]);
+      if(isGameObject(args[0]) && args[1] && typeof args[1] === 'object'){
+        scheduleRemoveEffect(args[0], args[1]);
       }
     }
   },
@@ -4583,7 +4591,7 @@ NWScriptDefK1.Actions = {
     action: function(this: NWScriptInstance, args: [number, number, number]){
       if(isGameObject(this.caller)){
         let action = new GameState.ActionFactory.ActionPlayAnimation();
-        action.setParameter(0, ActionParameterType.INT, resolveScriptAnimationConstant(args[0]))
+        action.setParameter(0, ActionParameterType.INT, scriptAnimationFor(this.caller, args[0]))
         action.setParameter(1, ActionParameterType.FLOAT, args[1])
         action.setParameter(2, ActionParameterType.FLOAT, args[2])
         this.caller.actionQueue.addFront(action);
@@ -4689,7 +4697,7 @@ NWScriptDefK1.Actions = {
     type: NWScriptDataType.VOID,
     args: [NWScriptDataType.TALENT, NWScriptDataType.OBJECT],
     action: function(this: NWScriptInstance, args: [TalentObject, GameObject]){
-      if(isCreature(this.caller))
+      if(isCreature(this.caller) && isCreature(args[1]))
         (this.caller as Creature).useTalent(args[0], args[1]);
     }
   },
@@ -4709,7 +4717,7 @@ NWScriptDefK1.Actions = {
       const talent = args[0];
       const location = args[1];
 
-      // Spells at a location use the cast-spell location path (handles range itself).
+      // Only powers can be used on a spot; a feat or skill needs a creature.
       if(talent.objectType & TalentObjectType.TalentSpell){
         const classIndex = typeof (this.caller as Creature).getForceSpellClassIndex === 'function'
           ? (this.caller as Creature).getForceSpellClassIndex()
@@ -4730,20 +4738,6 @@ NWScriptDefK1.Actions = {
         this.caller.actionQueue.add(action);
         return;
       }
-
-      // Feats/skills: close distance, then use talent once in range.
-      const action = new GameState.ActionFactory.ActionMoveToPoint();
-      action.setParameter(0, ActionParameterType.FLOAT, location.position.x);
-      action.setParameter(1, ActionParameterType.FLOAT, location.position.y);
-      action.setParameter(2, ActionParameterType.FLOAT, location.position.z);
-      action.setParameter(3, ActionParameterType.DWORD, GameState.module.area.id);
-      action.setParameter(4, ActionParameterType.DWORD, GameObjectConstant.OBJECT_INVALID);
-      action.setParameter(5, ActionParameterType.INT, 1);
-      action.setParameter(6, ActionParameterType.FLOAT, 1.5);
-      action.setParameter(7, ActionParameterType.INT, 0);
-      action.setParameter(8, ActionParameterType.FLOAT, 30.0);
-      this.caller.actionQueue.add(action);
-      (this.caller as Creature).useTalent(talent, this.caller);
     }
   },
   311:{
@@ -5683,7 +5677,7 @@ NWScriptDefK1.Actions = {
     defaults: [null, 0],
     action: function(this: NWScriptInstance, args: [number, GameObject]){
       if(isCreature(args[1])){
-        return (args[1] as Creature).getHasSpell(args[0]) ? NW_TRUE : NW_FALSE;
+        return (args[1] as Creature).canCastKnownSpell(args[0]) ? NW_TRUE : NW_FALSE;
       }else{
         return NW_FALSE;
       }
@@ -6285,7 +6279,7 @@ NWScriptDefK1.Actions = {
     args: [NWScriptDataType.OBJECT],
     defaults: [0],
     action: function(this: NWScriptInstance, args: [GameObject]){
-      return args[0].getGold();
+      return isGameObject(args[0]) ? args[0].getGold() : 0;
     }
   },
   419:{

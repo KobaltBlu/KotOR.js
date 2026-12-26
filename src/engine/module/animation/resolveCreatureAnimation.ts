@@ -76,7 +76,6 @@ const DIRECT_ANIMATION_ROWS: Partial<Record<ModuleCreatureAnimState, number>> = 
   [ModuleCreatureAnimState.THROW_LOW]: 58,
   [ModuleCreatureAnimState.UNLOCK_CONTAINER]: 48,
   [ModuleCreatureAnimState.DISABLE_MINE]: 51,
-  [ModuleCreatureAnimState.WALK_STEALTH]: 5,
   [ModuleCreatureAnimState.UNLOCK_DOOR2]: 47,
   [ModuleCreatureAnimState.UNLOCK_CONTAINER2]: 48,
   [ModuleCreatureAnimState.ACTIVATE_ITEM2]: 38,
@@ -85,6 +84,9 @@ const DIRECT_ANIMATION_ROWS: Partial<Record<ModuleCreatureAnimState, number>> = 
   [ModuleCreatureAnimState.PRONE]: 79,
   [ModuleCreatureAnimState.SET_MINE]: 52,
   [ModuleCreatureAnimState.DISABLE_MINE2]: 51,
+  [ModuleCreatureAnimState.DISABLE_MINE3]: 51,
+  [ModuleCreatureAnimState.OPEN]: 310,
+  [ModuleCreatureAnimState.CLOSED]: 333,
   [ModuleCreatureAnimState.CUSTOM01]: 346,
   [ModuleCreatureAnimState.FBLOCK]: 355,
   [ModuleCreatureAnimState.WELD]: 360,
@@ -121,8 +123,10 @@ const DIRECT_ANIMATION_ROWS: Partial<Record<ModuleCreatureAnimState, number>> = 
   [ModuleCreatureAnimState.SIT_CHAIR]: 316,
   [ModuleCreatureAnimState.SIT_CHAIR_DRUNK]: 317,
   [ModuleCreatureAnimState.SIT_CHAIR_PAZAAK]: 318,
-  [ModuleCreatureAnimState.SIT_CHAIR_COMP1]: 316,
-  [ModuleCreatureAnimState.SIT_CHAIR_COMP2]: 316,
+  [ModuleCreatureAnimState.SIT_CHAIR_COMP1]: 319,
+  [ModuleCreatureAnimState.SIT_CHAIR_COMP2]: 320,
+  [ModuleCreatureAnimState.MEDITATE_SIT]: 457,
+  [ModuleCreatureAnimState.MEDITATE_STAND]: 458,
   [ModuleCreatureAnimState.CUT_HANDS]: 557,
   [ModuleCreatureAnimState.L_HAND_CHOP]: 558,
   [ModuleCreatureAnimState.COLLAPSE]: 559,
@@ -270,6 +274,9 @@ export function resolveCreatureAnimation(
       }
       return animations[4];
 
+    case ModuleCreatureAnimState.WALK_STEALTH:
+      return animations[context.simple ? 253 : STEALTH_WALK_ROW];
+
     // COMBAT READY
     case ModuleCreatureAnimState.READY:
     case ModuleCreatureAnimState.READY_ALT:
@@ -338,6 +345,11 @@ export function resolveCreatureAnimation(
 
     case ModuleCreatureAnimState.DROID_UTILITY_USE_LP:
       return animations[context.gameKey == GameEngineType.TSL ? 538 : 393];
+  }
+
+  // Anything below the engine constants is an animations.2da row number.
+  if(animationConstant > 0 && animationConstant < 10000){
+    return animations[animationConstant];
   }
 
   console.warn(`resolveCreatureAnimation: Unhandled animation constant ${animationConstant}`);

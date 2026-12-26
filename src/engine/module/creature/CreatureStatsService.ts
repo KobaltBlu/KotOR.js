@@ -493,6 +493,11 @@ export class CreatureStatsService {
     return this.host.getFP() >= fp && this.host.getHP() - hp > 1;
   }
 
+  /** GetHasSpell for scripts: a class knows the power and its Force cost can be paid now. */
+  canCastKnownSpell(id = 0): boolean {
+    return this.isClassSpell(id) && this.host.getFP() >= this.host.getAdjustedForcePointCost(this.host.getSpell(id));
+  }
+
   /** True when one of the creature's classes knows the power. */
   isClassSpell(id = 0): boolean {
     for(let i = 0; i < this.host.classes.length; i++){

@@ -53,7 +53,8 @@ export class ActionPlayAnimation extends Action {
       this.animationType = this.time == -1 ? ActionPlayAnimationType.LOOPING : this.time == 0 ? ActionPlayAnimationType.FIRE_AND_FORGET : ActionPlayAnimationType.TIMED;
     }
 
-    if(this.animation < 10000){
+    // A creature can also be given a plain animations.2da row number.
+    if(!(this.animation >= (isCreature(this.owner) ? 1 : 10000))){
       console.error('ActionPlayAnimation Invalid animation', this.owner.getName(), this.animation, this);
       return ActionStatus.FAILED;
     }

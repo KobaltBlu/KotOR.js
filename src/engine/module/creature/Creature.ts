@@ -4265,6 +4265,10 @@ export class Creature extends GameObject {
     return this.statsService.getHasSpell(id);
   }
 
+  canCastKnownSpell(id = 0): boolean {
+    return this.statsService.canCastKnownSpell(id);
+  }
+
   /**
    * Set the active Jedi Form spell id if the creature knows it.
    */
@@ -4319,7 +4323,7 @@ export class Creature extends GameObject {
     this.isListening = bVal ? true : false;
   }
 
-  /** NWScript GetPersonalSpace — appearance.perspace. */
+  /** appearance.perspace. */
   getPersonalSpace(){
     return this.creatureAppearance?.perspace ?? 1;
   }
