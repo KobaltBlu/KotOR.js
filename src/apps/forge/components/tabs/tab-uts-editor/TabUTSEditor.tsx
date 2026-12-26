@@ -1,6 +1,6 @@
 import { ForgeNumberField } from "@apps/forge/components/ui/ForgeNumberField";
 import { SubTab, SubTabHost } from "@apps/forge/components/sub-tab-host/SubTabHost";
-import React, { useRef, useState, useEffect, useCallback } from "react"
+import React, { useState, useEffect, useCallback } from "react"
 import { BaseTabProps } from "@apps/forge/interfaces/BaseTabProps"
 import { TabUTSEditorState } from "@apps/forge/states/tabs";
 import * as KotOR from "@apps/forge/KotOR";
@@ -8,6 +8,8 @@ import "@/apps/forge/components/tabs/tab-uts-editor/tab-uts-editor.scss";
 import { ForgeTwoDAIndexField } from "@apps/forge/components/ui";
 import { CExoLocStringEditor } from "@apps/forge/components/cexolocstring-editor/CExoLocStringEditor";
 import { FormField } from "@apps/forge/components/form-field/FormField";
+import { notifyError } from "@apps/forge/messages/ForgeMessages";
+import { SoundPreview } from "@apps/forge/helpers/soundPreview";
 import { ForgeSound } from "@apps/forge/module-editor/ForgeSound";
 import { openResRefBrowser } from "@apps/forge/helpers/openGameResRefPicker";
 import { useForgeHasGameData } from "@apps/forge/helpers/useForgeHasGameData";
@@ -45,7 +47,8 @@ export const TabUTSEditor = function(props: BaseTabProps){
   const [hours, setHours] = useState<number>(0);
   const [times, setTimes] = useState<number>(0);
 
-  const audioBugfferRef = useRef<AudioBufferSourceNode|null>(null);
+  const [soundPreview] = useState(() => new SoundPreview());
+  useEffect(() => () => soundPreview.stop(), [soundPreview]);
 
   const onBtnAddSound = (resRef: string) => {
     tab.addSound(resRef);
@@ -58,32 +61,16 @@ export const TabUTSEditor = function(props: BaseTabProps){
 
   const onBtnPlaySound = (e: React.MouseEvent<HTMLButtonElement>, index: number) => {
     e.preventDefault();
-    
-    if(audioBugfferRef.current){
-      audioBugfferRef.current.disconnect();
-      audioBugfferRef.current = null;
-    }
-
     const resRef = sounds[index];
-    KotOR.AudioLoader.LoadSound(resRef).then((data: any) => {
-      return KotOR.AudioEngine.GetAudioEngine().audioCtx.decodeAudioData(data.buffer as ArrayBuffer).then((buffer: AudioBuffer) => {
-        const bufferSourceNode = KotOR.AudioEngine.GetAudioEngine().audioCtx.createBufferSource();
-        bufferSourceNode.buffer = buffer;
-        bufferSourceNode.connect(KotOR.AudioEngine.sfxChannel.getGainNode());
-        bufferSourceNode.start(0, 0);
-        audioBugfferRef.current = bufferSourceNode;
-      });
-    }).catch((error) => {
+    soundPreview.play(resRef).catch((error) => {
       console.warn(`Failed to play sound ${resRef}`, error);
+      notifyError(`${resRef} couldn't be played. ${error?.message || error}`);
     });
   }
 
   const onBtnStopSound = (e: React.MouseEvent<HTMLButtonElement>, index: number) => {
     e.preventDefault();
-    if(audioBugfferRef.current){
-      audioBugfferRef.current.disconnect();
-      audioBugfferRef.current = null;
-    }
+    soundPreview.stop();
   }
 
   const onBtnMoveUpSound = (e: React.MouseEvent<HTMLButtonElement>, index: number) => {

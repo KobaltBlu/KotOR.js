@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 import { BaseTabProps } from "@apps/forge/interfaces/BaseTabProps";
 import { useEffectOnce } from "@apps/forge/helpers/useEffectOnce";
 import { TabSSFEditorState } from "@apps/forge/states/tabs/TabSSFEditorState";
+import { SoundPreview } from "@apps/forge/helpers/soundPreview";
 import { EditorMenu } from "@apps/forge/components/common/EditorMenu";
 import type { ForgeMenuItem as MenuItem } from "@apps/forge/components/common/forgeMenuItem";
 import { ForgeButton, ForgeSpinner, ForgeInput } from "@apps/forge/components/ui";
@@ -24,30 +25,13 @@ export const TabSSFEditor = function (props: BaseTabProps) {
   const [previewPlayingSlot, setPreviewPlayingSlot] = useState<SSFType | null>(null);
   const [previewErrors, setPreviewErrors] = useState<Record<number, string>>({});
 
-  /** Same pattern as TabUTSEditor: Web Audio through sfx bus (not HTML audio / blob URLs). */
-  const bufferSourceRef = useRef<AudioBufferSourceNode | null>(null);
-
-  const stopWebAudioPreview = useCallback(() => {
-    if (bufferSourceRef.current) {
-      try {
-        bufferSourceRef.current.stop();
-      } catch {
-        /* already stopped */
-      }
-      try {
-        bufferSourceRef.current.disconnect();
-      } catch {
-        /* ignore */
-      }
-      bufferSourceRef.current = null;
-    }
-    setPreviewPlayingSlot(null);
-    setPreviewLoadingSlot(null);
-  }, []);
+  const [soundPreview] = useState(() => new SoundPreview(() => setPreviewPlayingSlot(null)));
 
   const stopPreview = useCallback(() => {
-    stopWebAudioPreview();
-  }, [stopWebAudioPreview]);
+    soundPreview.stop();
+    setPreviewPlayingSlot(null);
+    setPreviewLoadingSlot(null);
+  }, [soundPreview]);
 
   useEffect(() => {
     return () => {
@@ -142,7 +126,7 @@ export const TabSSFEditor = function (props: BaseTabProps) {
         return;
       }
 
-      stopWebAudioPreview();
+      stopPreview();
       setPreviewErrors((p) => {
         const next = { ...p };
         delete next[slot];
@@ -151,39 +135,15 @@ export const TabSSFEditor = function (props: BaseTabProps) {
       setPreviewLoadingSlot(slot);
 
       try {
-        const data = await KotOR.AudioLoader.LoadSound(resRef);
-        if (data == null || !data.byteLength) {
-          throw new Error("Sound not found");
-        }
-
-        const audioCtx = KotOR.AudioEngine.GetAudioEngine().audioCtx;
-        if (audioCtx.state === "suspended") {
-          await audioCtx.resume();
-        }
-
-        const u8 = data instanceof Uint8Array ? data : new Uint8Array(data as ArrayBuffer);
-        const pcmBuffer = u8.buffer.slice(u8.byteOffset, u8.byteOffset + u8.byteLength) as ArrayBuffer;
-        const audioBuffer = await audioCtx.decodeAudioData(pcmBuffer);
-
-        const bufferSourceNode = audioCtx.createBufferSource();
-        bufferSourceNode.buffer = audioBuffer;
-        bufferSourceNode.connect(KotOR.AudioEngine.sfxChannel.getGainNode());
-        bufferSourceNode.onended = () => {
-          bufferSourceRef.current = null;
-          setPreviewPlayingSlot(null);
-        };
-        bufferSourceNode.start(0, 0);
-        bufferSourceRef.current = bufferSourceNode;
+        if (!(await soundPreview.play(resRef))) return;
         setPreviewPlayingSlot(slot);
       } catch (e: unknown) {
         const msg = e instanceof Error ? e.message : "Load failed";
         setPreviewErrors((p) => ({ ...p, [slot]: msg }));
-        stopWebAudioPreview();
-      } finally {
-        setPreviewLoadingSlot(null);
       }
+      setPreviewLoadingSlot(null);
     },
-    [tab, previewPlayingSlot, stopPreview, stopWebAudioPreview],
+    [tab, previewPlayingSlot, soundPreview, stopPreview],
   );
 
   const ssf = tab.ssfObject;

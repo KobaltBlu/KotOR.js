@@ -143,6 +143,47 @@ describe("the queue", () => {
     expect(started).toEqual([30]);
   });
 
+  describe("taking the current song out", () => {
+    const three = () => {
+      player.appendEditorFilesToPlaylist([1, 2, 3].map((n) => ready(`s${n}`, n * 10)));
+      player.playOrder = [2, 0, 1];
+    };
+
+    test("the next one in order takes over", async () => {
+      three();
+      player.playCursor = 1;
+      player.Play();
+      await settle();
+      player.removePlaylistPhysicalIndex(0);
+      await settle();
+      expect(started).toEqual([10, 20]);
+      expect(player.playOrder).toEqual([1, 0]);
+      expect(player.playCursor).toBe(1);
+    });
+
+    test("nothing starts when it was stopped", async () => {
+      three();
+      player.playCursor = 2;
+      player.removePlaylistPhysicalIndex(1);
+      await settle();
+      expect(started).toEqual([]);
+      expect(player.playOrder).toEqual([1, 0]);
+      expect(player.playCursor).toBe(0);
+    });
+
+    test("another one leaves the current one playing", async () => {
+      three();
+      player.playCursor = 1;
+      player.Play();
+      await settle();
+      player.removePlaylistPhysicalIndex(2);
+      await settle();
+      expect(started).toEqual([10]);
+      expect(player.playOrder).toEqual([0, 1]);
+      expect(player.playCursor).toBe(0);
+    });
+  });
+
   test("adding songs while shuffled keeps your place and what has played", () => {
     player.ostShuffle = true;
     player.appendEditorFilesToPlaylist([1, 2, 3, 4].map((n) => ready(`s${n}`, n)));

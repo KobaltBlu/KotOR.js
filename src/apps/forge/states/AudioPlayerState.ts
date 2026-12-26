@@ -756,12 +756,9 @@ export class AudioPlayerState {
     ) {
       return;
     }
-    const playingPhys = AudioPlayerState.getCurrentOstPhysicalIndex();
-    const playingId =
-      playingPhys >= 0 && playingPhys < AudioPlayerState.playlist.length
-        ? AudioPlayerState.playlist[playingPhys].id
-        : undefined;
-    const wasCurrent = playingPhys === physicalIndex;
+    const at = AudioPlayerState.playOrder.indexOf(physicalIndex);
+    const wasCurrent = at >= 0 && at === AudioPlayerState.playCursor;
+    const wasPlaying = AudioPlayerState.playing || AudioPlayerState.loading;
     AudioPlayerState.playlist.splice(physicalIndex, 1);
     if (!AudioPlayerState.playlist.length) {
       if (AudioPlayerState.ostMode) {
@@ -774,22 +771,21 @@ export class AudioPlayerState {
       AudioPlayerState.emitOstState();
       return;
     }
-    AudioPlayerState.rebuildPlayOrder();
-    if (playingId) {
-      const np = AudioPlayerState.playlist.findIndex((e) => e.id === playingId);
-      AudioPlayerState.playCursor =
-        np >= 0 ? AudioPlayerState.playOrder.indexOf(np) : 0;
-    } else {
-      AudioPlayerState.playCursor = Math.min(
-        AudioPlayerState.playCursor,
-        AudioPlayerState.playOrder.length - 1,
-      );
+    // The others keep their order. The one after the current one takes its place, or the first after the last.
+    AudioPlayerState.playOrder = AudioPlayerState.playOrder
+      .filter((physical) => physical !== physicalIndex)
+      .map((physical) => (physical > physicalIndex ? physical - 1 : physical));
+    if (at >= 0 && at < AudioPlayerState.playCursor) {
+      AudioPlayerState.playCursor--;
+    }
+    if (AudioPlayerState.playCursor >= AudioPlayerState.playOrder.length) {
+      AudioPlayerState.playCursor = 0;
     }
     AudioPlayerState.emitOstState();
     if (wasCurrent) {
       AudioPlayerState.Stop();
       void AudioPlayerState.loadPlaylistCursorWithRetry().then((outcome) => {
-        if (outcome === "loaded") {
+        if (outcome === "loaded" && wasPlaying) {
           AudioPlayerState.Play();
         } else if (outcome === "failed" && AudioPlayerState.ostMode) {
           AudioPlayerState.stopAmbientMusicOst();
