@@ -36,6 +36,7 @@ import { ViewHistory } from './ViewHistory';
 import { VOLUMETRIC_GRID, VolumetricFog, createVolumetricFogSettings, volumetricRange } from './VolumetricFog';
 import { LightBuffer } from './LightBuffer';
 import { OutlineEffect } from './OutlineEffect';
+import { ShadowCasters } from './ShadowCasters';
 import { MAX_SHADOW_MAPS, SHADOW_MAP_FORMAT, ShadowMaps } from './ShadowMaps';
 
 /** Targets that exist only while MSAA is on. */
@@ -384,6 +385,8 @@ interface InstanceResources {
 /** Depth-only pipeline for a shadow caster. */
 interface ShadowDrawState {
   pipelineKey: string;
+  /** Its pipeline's place in the order shadows are drawn in. */
+  group: number;
   descriptor: () => GPURenderPipelineDescriptor;
   pipeline: GPURenderPipeline | null;
   slots: readonly string[];
@@ -744,7 +747,9 @@ export class Renderer {
   private readonly glowItems: DrawItem[] = [];
   /** Screen bounds of this frame's glowItems (see OpaqueEffectInputs.glowBounds). */
   private readonly glowBounds: ScreenBounds = new Float32Array(4);
-  private readonly casters: DrawItem[] = [];
+  private readonly casters = new ShadowCasters<DrawItem>();
+  /** The number each shadow pipeline goes by (ShadowDrawState.group). */
+  private readonly shadowGroups = new Map<string, number>();
   private readonly overlayItems: DrawItem[] = [];
   /** Frame the overlay depth was last drawn (distortion clears it otherwise). */
   private overlayFrame = -1;
@@ -1351,7 +1356,8 @@ export class Renderer {
     this.distortionMasks.length = 0;
     this.glowItems.length = 0;
     clearScreenBounds(this.glowBounds);
-    this.casters.length = 0;
+    const casters = this.casters;
+    casters.begin(this.shadows);
     this.overlayItems.length = 0;
     this.culler?.reset();
     this.skinner.reset();
@@ -1484,7 +1490,15 @@ export class Renderer {
         else expandScreenBounds(this.glowBounds, world, camera.viewProjectionMatrix);
       }
       if (instances) this.syncInstances(instances, index, item);
-      else if (mesh.castShadow && !transparent && material.blending !== 'additive') this.casters.push(item);
+      else if (casters.wanted && mesh.castShadow && !transparent && material.blending !== 'additive' && mesh.shadowDrawCount !== 0) {
+        const shadow = this.shadowState(item);
+        if (shadow) {
+          // Asked for even when it lands in no map yet: ready by the time it does.
+          shadow.pipeline ??= this.pipelines.requestRender(shadow.pipelineKey, shadow.descriptor) ?? null;
+          // A deformed shape can reach past its bounds (sure ones cost more than the draw), and one that places itself is not where they are.
+          casters.add(item, shadow.group, state.skinned || mesh.placesItself ? null : world);
+        }
+      }
     }
     objects.upload(base + firstChanged, lastChanged - firstChanged + 1);
     if (motion && dynamic.length) {
@@ -2295,7 +2309,7 @@ export class Renderer {
           });
           pass.setBindGroup(0, group);
           pass.setBindGroup(1, this.shadowLayerGroups[layer]);
-          for (const item of this.casters) this.drawShadowItem(pass, item);
+          for (const list of this.casters.groups(layer)) for (const item of list) this.drawShadowItem(pass, item);
           pass.end();
         }
       },
@@ -2334,8 +2348,11 @@ export class Renderer {
       const strip = mesh.topology === 'triangle-strip' || mesh.topology === 'line-strip';
       const indexFormat: GPUIndexFormat = geometry.index instanceof Uint32Array ? 'uint32' : 'uint16';
       const pipelineKey = `shadow|${program.key}|${vertex.key}|${mesh.topology}|${geometry.index ? indexFormat : '-'}`;
+      let group = this.shadowGroups.get(pipelineKey);
+      if (group === undefined) this.shadowGroups.set(pipelineKey, group = this.shadowGroups.size);
       const state: ShadowDrawState = {
         pipelineKey,
+        group,
         pipeline: null,
         slots: vertex.slots,
         streams: [],
@@ -2362,27 +2379,20 @@ export class Renderer {
 
   private drawShadowItem(pass: GPURenderPassEncoder, item: DrawItem): void {
     const count = item.mesh.shadowDrawCount;
-    if (count === 0) return;
-    const state = this.shadowState(item);
-    if (!state) return;
-    const pipeline = state.pipeline ??= this.pipelines.requestRender(state.pipelineKey, state.descriptor) ?? null;
+    const state = item.state.shadow!;
+    const pipeline = state.pipeline;
     if (!pipeline) return;
     const record = item.record;
     const bound = this.bound;
     bound.setPipeline(pass, pipeline);
-    if (item.skinBase >= 0) {
-      const output = this.skinner.output.handle;
-      const streams = resolveStreams(state, record, true);
-      for (let slot = 0; slot < streams.length; slot++) {
-        const pooled = streams[slot];
-        if (pooled === null) bound.setVertexBuffer(pass, slot, output, item.skinBase * SKINNED_VERTEX_STRIDE);
-        else bound.setVertexBuffer(pass, slot, pooled.buffer.handle, record.baseVertex * pooled.stride!);
-      }
-    } else {
+    const skinned = item.skinBase >= 0;
+    // A shadow draws from positions alone. The skinned ones share a buffer, so its first vertex tells them apart.
+    if (skinned) bound.setVertexBuffer(pass, 0, this.skinner.output.handle);
+    else {
       const streams = resolveStreams(state, record, false);
       for (let slot = 0; slot < streams.length; slot++) bound.setVertexBuffer(pass, slot, streams[slot]!.buffer.handle);
     }
-    const baseVertex = item.skinBase >= 0 ? 0 : record.baseVertex;
+    const baseVertex = skinned ? item.skinBase : record.baseVertex;
     if (record.index) {
       bound.setIndexBuffer(pass, record.index.buffer.handle, record.indexFormat!);
       pass.drawIndexed(count, 1, record.firstIndex + item.mesh.drawStart, baseVertex, item.objectIndex);
