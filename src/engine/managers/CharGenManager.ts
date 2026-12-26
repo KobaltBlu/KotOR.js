@@ -252,33 +252,12 @@ export class CharGenManager {
     CharGenManager.cha = creature.cha;
     CharGenManager.availPoints = 0;
 
-    const savingTable = GameState.TwoDAManager.datatables.get(classData.savingthrowtable?.toLowerCase());
-    const savingRow = savingTable?.rows?.[0];
-    if(savingRow){
-      creature.fortbonus = parseInt(String(savingRow.fortsave), 10) || 0;
-      creature.willbonus = parseInt(String(savingRow.willsave), 10) || 0;
-      creature.refbonus = parseInt(String(savingRow.refsave), 10) || 0;
-    }
-
     creature.feats = [];
     CharGenManager.applyGrantedFeats(creature, classData);
     CharGenManager.applyDefaultPackageFeats(creature, classData, 1);
     CharGenManager.applyDefaultPackageSkills(creature);
 
     GameState.MenuManager.CharGenMain?.updateAttributes?.();
-  }
-
-  /** Apply class savingthrowtable row 0 (shared by quick + custom paths). */
-  static applyClassSavingThrows(creature: PlayerCharacter, classData?: CreatureClass) {
-    const cls = classData || CharGenManager.getSelectedClassData();
-    if(!creature || !cls) return;
-    const savingTable = GameState.TwoDAManager.datatables.get(cls.savingthrowtable?.toLowerCase());
-    const savingRow = savingTable?.rows?.[0];
-    if(savingRow){
-      creature.fortbonus = parseInt(String(savingRow.fortsave), 10) || 0;
-      creature.willbonus = parseInt(String(savingRow.willsave), 10) || 0;
-      creature.refbonus = parseInt(String(savingRow.refsave), 10) || 0;
-    }
   }
 
   /**

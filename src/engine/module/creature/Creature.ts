@@ -454,9 +454,6 @@ export class Creature extends GameObject {
   fortbonus: number;
   refbonus: number;
   willbonus: number;
-  fortitudeSaveThrow: number;
-  reflexSaveThrow: number;
-  willSaveThrow: number;
 
   challengeRating: number;
   /** TSL autobalance.2da row (0 = no autobalance); its CRMod adjusts kill experience. */
@@ -810,9 +807,6 @@ export class Creature extends GameObject {
     this.fortbonus = 0;
     this.refbonus = 0;
     this.willbonus = 0;
-    this.fortitudeSaveThrow = 0;
-    this.reflexSaveThrow = 0;
-    this.willSaveThrow = 0;
 
     this.appearance = 0;
     this.pm_Appearance = 0;
@@ -3516,7 +3510,7 @@ export class Creature extends GameObject {
 
   /**
    * Get the fortitude save — GetFortSavingThrow.
-   * CON + FortSaveThrow + class/conditioning + effects.
+   * CON + own bonus + class/conditioning + effects.
    */
   getFortitudeSave(){
     return this.statsService.getFortitudeSave();

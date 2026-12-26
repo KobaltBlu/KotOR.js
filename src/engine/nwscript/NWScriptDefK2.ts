@@ -6728,8 +6728,8 @@ NWScriptDefK2.Actions = {
     args: [ NWScriptDataType.OBJECT, NWScriptDataType.INTEGER ],
     action: function(this: NWScriptInstance, args: [GameObject, number]){
       if(isCreature(args[0])){
-        (args[0] as Creature).refbonus =
-          ((args[0] as Creature).refbonus | 0) + (args[1] | 0);
+        // Kept as a signed byte.
+        args[0].refbonus = (((args[0].refbonus | 0) + (args[1] | 0)) << 24) >> 24;
       }
     }
   },
@@ -6740,8 +6740,8 @@ NWScriptDefK2.Actions = {
     args: [ NWScriptDataType.OBJECT, NWScriptDataType.INTEGER ],
     action: function(this: NWScriptInstance, args: [GameObject, number]){
       if(isCreature(args[0])){
-        (args[0] as Creature).fortbonus =
-          ((args[0] as Creature).fortbonus | 0) + (args[1] | 0);
+        // Kept as a signed byte.
+        args[0].fortbonus = (((args[0].fortbonus | 0) + (args[1] | 0)) << 24) >> 24;
       }
     }
   },
@@ -6752,8 +6752,8 @@ NWScriptDefK2.Actions = {
     args: [ NWScriptDataType.OBJECT, NWScriptDataType.INTEGER ],
     action: function(this: NWScriptInstance, args: [GameObject, number]){
       if(isCreature(args[0])){
-        (args[0] as Creature).willbonus =
-          ((args[0] as Creature).willbonus | 0) + (args[1] | 0);
+        // Kept as a signed byte.
+        args[0].willbonus = (((args[0].willbonus | 0) + (args[1] | 0)) << 24) >> 24;
       }
     }
   },
