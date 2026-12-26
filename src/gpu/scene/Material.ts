@@ -1,3 +1,4 @@
+import { restingChanges } from './restingChanges';
 import type { MaterialSlot } from '../render/MaterialRegistry';
 import { Color } from '@math';
 import type { ShaderDefineValue } from '../shaders/ShaderComposer';
@@ -45,6 +46,8 @@ export class Material {
   private _visible = true;
   /** On a mesh a collector sorted once (set by SceneCollector): what it was sorted by is counted below. */
   collected = false;
+  /** On a mesh at rest (RestingObjects): becoming opaque is counted. */
+  resting = false;
   /** Bumped when a collected material is shown, hidden, made (non-)transparent or given a texture of another device. */
   static collectChanges = 0;
   blending: MaterialBlending = 'normal';
@@ -115,6 +118,7 @@ export class Material {
   set transparent(value: boolean) {
     if (value === this._transparent) return;
     this._transparent = value;
+    if (this.resting) { this.resting = false; restingChanges.count++; }
     if (this.collected) Material.collectChanges++;
   }
 

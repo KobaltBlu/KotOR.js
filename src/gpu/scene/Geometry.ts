@@ -1,3 +1,4 @@
+import { restingChanges } from './restingChanges';
 import type { GeometryAllocation } from '../render/GeometryPool';
 import { Box3, Sphere, Vector3 } from '@math';
 import type { VertexAttributeSource } from '../render/VertexLayout';
@@ -48,6 +49,9 @@ export class Geometry {
   boundingBox: Box3 | null = null;
   revision = 0;
   version = 0;
+  /** Drawn by a mesh at rest (RestingObjects): a change of its bounds is counted, here too. */
+  resting = false;
+  restless = 0;
   name = '';
   /** Its ranges in the pool that drew it last (kept by GeometryPool). */
   allocation: GeometryAllocation | null = null;
@@ -56,9 +60,16 @@ export class Geometry {
     this.attributes.set(name, { array, itemSize, ...options });
     this.revision++;
     if (this.bundled) Geometry.bundledChanges++;
+    if (this.resting) this.woke();
     this.boundingSphere = null;
     this.boundingBox = null;
     return this;
+  }
+
+  private woke(): void {
+    this.resting = false;
+    this.restless++;
+    restingChanges.count++;
   }
 
   getAttribute(name: string): GeometryAttribute | undefined {
@@ -105,6 +116,7 @@ export class Geometry {
     if (array) (this.arrayVersions ??= new Map()).set(array, this.version);
     else this.wholeVersion = this.version;
     if (this.bundled) Geometry.bundledChanges++;
+    if (this.resting) this.woke();
     this.boundingSphere = null;
     this.boundingBox = null;
   }

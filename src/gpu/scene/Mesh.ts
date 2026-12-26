@@ -1,3 +1,4 @@
+import { restingChanges } from './restingChanges';
 import { Node } from './Node';
 import type { Vector3 } from '@math';
 import type { Geometry } from './Geometry';
@@ -16,6 +17,8 @@ export class Mesh extends Node {
   bundled = false;
   /** Bumped when a bundled mesh's geometry, material, topology, overlay or static version changes. */
   static bundledChanges = 0;
+  /** Passed over by the renderer while it stands still out of view (RestingObjects): what it is drawn from is counted when it changes. */
+  resting = false;
   private _geometry: Geometry;
   private _material: Material;
   private _topology: MeshTopology = 'triangle-list';
@@ -62,6 +65,7 @@ export class Mesh extends Node {
   set geometry(value: Geometry) {
     if (value === this._geometry) return;
     this._geometry = value;
+    if (this.resting) this.woke();
     if (this.bundled) Mesh.bundledChanges++;
   }
 
@@ -69,6 +73,7 @@ export class Mesh extends Node {
   set material(value: Material) {
     if (value === this._material) return;
     this._material = value;
+    if (this.resting) this.woke();
     if (this.bundled) Mesh.bundledChanges++;
     if (this.collected) Node.collectChanges++;
   }
@@ -116,6 +121,7 @@ export class Mesh extends Node {
   set skin(value: Skin | null) {
     if (value === this._skin) return;
     this._skin = value;
+    if (this.resting) this.woke();
     if (this.collected) Node.collectChanges++;
   }
 
@@ -124,6 +130,7 @@ export class Mesh extends Node {
   set dangly(value: Dangly | null) {
     if (value === this._dangly) return;
     this._dangly = value;
+    if (this.resting) this.woke();
     if (this.collected) Node.collectChanges++;
   }
 
@@ -132,7 +139,13 @@ export class Mesh extends Node {
   set instances(value: Instances | null) {
     if (value === this._instances) return;
     this._instances = value;
+    if (this.resting) this.woke();
     if (this.collected) Node.collectChanges++;
+  }
+
+  private woke(): void {
+    this.resting = false;
+    restingChanges.count++;
   }
 
   /** First index (indexed) or vertex drawn: `drawRange` when set, else the geometry's. */

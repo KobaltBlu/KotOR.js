@@ -11,6 +11,40 @@ export function maxScaleOnAxis(m: Matrix4): number {
   return Math.sqrt(Math.max(sx, sy, sz));
 }
 
+/** A frustum's planes laid out flat, to test many spheres against. */
+export class FrustumPlanes {
+  private readonly values = new Float64Array(24);
+
+  set(frustum: Frustum): void {
+    const v = this.values;
+    for (let i = 0; i < 6; i++) {
+      const { normal, constant } = frustum.planes[i];
+      const o = i * 4;
+      v[o] = normal.x; v[o + 1] = normal.y; v[o + 2] = normal.z; v[o + 3] = constant;
+    }
+  }
+
+  /**
+   * A plane the sphere lies wholly outside of, or -1 when the frustum may see
+   * it (Frustum.intersectsSphere). `first` is tried first: what was out of
+   * view last frame is mostly still past the same plane.
+   */
+  outside(sphere: Sphere, first = 0): number {
+    const { x, y, z } = sphere.center;
+    return this.outsideAt(x, y, z, sphere.radius, first);
+  }
+
+  outsideAt(x: number, y: number, z: number, radius: number, first: number): number {
+    const v = this.values, negRadius = -radius;
+    const f = first * 4;
+    if (v[f] * x + v[f + 1] * y + v[f + 2] * z + v[f + 3] < negRadius) return first;
+    for (let o = 0; o < 24; o += 4) {
+      if (v[o] * x + v[o + 1] * y + v[o + 2] * z + v[o + 3] < negRadius) return o >> 2;
+    }
+    return -1;
+  }
+}
+
 /** Transform a local bounding sphere to world space (radius scaled by the largest axis scale). */
 export function worldBoundingSphere(local: Sphere, matrixWorld: Matrix4, out: Sphere = new Sphere()): Sphere {
   const e = matrixWorld.elements;

@@ -30,6 +30,8 @@ export class SceneCollector {
   /** Static meshes by bundle group, in the order walked. */
   readonly staticLists = new Map<string | number, Mesh[]>();
   readonly dynamic: Mesh[] = [];
+  /** Counts the frames that collected other static lists than the one before (at least one per such frame). */
+  staticChanges = 0;
   private readonly fills = new Map<string | number, StaticFill>();
   /** The fill used last: a room's meshes come in a run. */
   private last: StaticFill | null = null;
@@ -49,7 +51,11 @@ export class SceneCollector {
       if (fill.count === 0) {
         this.fills.delete(fill.key);
         this.staticLists.delete(fill.key);
-      } else if (fill.list.length !== fill.count) fill.list.length = fill.count;
+        this.staticChanges++;
+      } else if (fill.list.length !== fill.count) {
+        fill.list.length = fill.count;
+        this.staticChanges++;
+      }
     }
     if (this.dynamic.length !== this.dynamicCount) this.dynamic.length = this.dynamicCount;
   }
@@ -61,7 +67,8 @@ export class SceneCollector {
     if (!material.visible || !this.texturesOnDevice(material)) return;
     if (isBundled(mesh, material)) {
       const fill = this.fill(mesh.bundleGroup);
-      fill.list[fill.count++] = mesh;
+      if (fill.list[fill.count] !== mesh) { fill.list[fill.count] = mesh; this.staticChanges++; }
+      fill.count++;
     } else {
       this.dynamic[this.dynamicCount++] = mesh;
     }
@@ -90,7 +97,9 @@ export class SceneCollector {
     for (const { key, meshes } of sorted.statics) {
       const fill = this.fill(key), list = fill.list;
       let count = fill.count;
-      for (let i = 0; i < meshes.length; i++) list[count++] = meshes[i];
+      for (let i = 0; i < meshes.length; i++, count++) {
+        if (list[count] !== meshes[i]) { list[count] = meshes[i]; this.staticChanges++; }
+      }
       fill.count = count;
     }
     const from = sorted.dynamic, dynamic = this.dynamic;

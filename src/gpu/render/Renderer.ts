@@ -16,7 +16,8 @@ import { Node } from '../scene/Node';
 import { shaderSources } from '../shaders';
 import type { ShaderDefineValue } from '../shaders/ShaderComposer';
 import { BoundState } from './BoundState';
-import { clearScreenBounds, expandScreenBounds, fillScreenBounds, meshBoundingSphere, type ScreenBounds } from './Culling';
+import { RestingObjects, type PreviousModel } from './RestingObjects';
+import { FrustumPlanes, clearScreenBounds, expandScreenBounds, fillScreenBounds, meshBoundingSphere, type ScreenBounds } from './Culling';
 import { GeometryPool, type GeometryRecord, type PooledBuffer } from './GeometryPool';
 import type { GPUCamera } from './GPUCamera';
 import { GpuCuller, INDIRECT_ARGS_BYTES } from './GpuCuller';
@@ -435,13 +436,6 @@ function resolveStreams(state: { slots: readonly string[]; streams: (PooledBuffe
 
 const isMeshNode = (node: Node): boolean => (node as Mesh).isMesh === true;
 
-/** A mesh's model matrix at the frame it was last prepared, and the world version it was copied at (-1: none to go by). */
-interface PreviousModel {
-  frame: number;
-  version: number;
-  matrix: Float32Array;
-}
-
 /** A dynamic object as its staged data was last written: the mesh, its world matrix's version and its local bounds. */
 interface PlacedObject {
   mesh: Mesh | null;
@@ -457,6 +451,21 @@ interface PlacedObject {
   /** The mesh's entry in `motionOf`, the map of the camera it was looked up for. */
   motion: PreviousModel | null;
   motionOf: WeakMap<Mesh, PreviousModel> | null;
+  /** Its object data is staged as it stands; false while it moves about undrawn. */
+  staged: boolean;
+  /** The frustum plane it was last found outside of. */
+  outside: number;
+  /** This frame's findings: the camera may see it, and it moved since the last. */
+  inView: boolean;
+  moved: boolean;
+  /**
+   * Its mesh had no instances to draw but a pipeline ready for them, for the
+   * material's stateVersion and textureSlotsVersion here and the target
+   * formats of `idleRound` (-1: none).
+   */
+  idle: number;
+  idleSlots: number;
+  idleRound: number;
 }
 
 interface DrawItem {
@@ -685,6 +694,12 @@ export class Renderer {
   private readonly dynamicRecords: GeometryRecord[] = [];
   /** What each dynamic object's staged data was written from, by position in `dynamic`. */
   private readonly placed: PlacedObject[] = [];
+  /** The frame camera's view volume. */
+  private readonly planes = new FrustumPlanes();
+  private readonly resting = new RestingObjects();
+  /** The places prepared for drawing this frame. */
+  private readonly drawnPlaces: number[] = [];
+  private readonly instanceParams = new Uint32Array(4);
   /** The object index `placed` starts at. */
   private placedBase = -1;
   /** drawState's target-format keys, by overlay * 2 + normals, and the settings they were built from. */
@@ -1318,14 +1333,12 @@ export class Renderer {
     for (const list of this.staticLists.values()) staticTotal += list.length;
     const objects = this.objects;
     const grewForStatic = objects.ensureCapacity(staticTotal + this.dynamic.length);
-    const reassigned = this.bundles.sync(this.staticLists, this.recorder);
+    const reassigned = this.bundles.sync(this.staticLists, this.recorder, this.collector.staticChanges);
     // Allocate every static geometry now: growing the pool later in the frame
     // (while recording bundles) would leave earlier bundles and skin jobs
     // pointing at the retired buffers. The sync did it when nothing changed.
     if (reassigned) for (const list of this.staticLists.values()) for (const mesh of list) this.geometries.get(mesh.geometry);
-    const dynamic = this.dynamic, records = this.dynamicRecords;
-    records.length = dynamic.length;
-    for (let i = 0; i < dynamic.length; i++) records[i] = this.geometries.get(dynamic[i].geometry);
+    const dynamic = this.dynamic;
     if (reassigned || grewForStatic) objects.upload(0, this.bundles.staticCount);
 
     // Dynamic objects follow the prefix.
@@ -1342,7 +1355,8 @@ export class Renderer {
     this.overlayItems.length = 0;
     this.culler?.reset();
     this.skinner.reset();
-    const frustum = camera.frustum;
+    const planes = this.planes;
+    planes.set(camera.frustum);
     const motion = this.motionVectors;
     if (motion) this.ensureMotionModels(objects.capacity);
     let pooled = 0;
@@ -1354,12 +1368,67 @@ export class Renderer {
     const kept = this.placedBase === base;
     this.placedBase = base;
     let firstChanged = kept && !objectsReplaced ? dynamic.length : 0, lastChanged = kept && !objectsReplaced ? -1 : dynamic.length - 1;
+    const idleRound = this.idleFormats();
+    // First what the frame draws, so that the rest costs no more than a look.
+    const resting = this.resting, drawn = this.drawnPlaces;
+    let drawnCount = 0;
+    resting.begin(dynamic.length, motion ? this.previousModels : null, this.motionFrame, kept);
     for (let i = 0; i < dynamic.length; i++) {
       const mesh = dynamic[i];
-      const material = mesh.material;
-      const index = base + i;
-      const materialIndex = this.materials.acquire(material);
+      if (resting.rests(i, mesh, planes)) { stats.culled++; continue; }
+      const material = mesh.material, instances = mesh.instances;
+      if (instances !== null && instances.count <= 0 && !instances.indirect && kept && i < placed.length) {
+        // An emitter between bursts, looked at before.
+        const last = placed[i];
+        if (last.mesh === mesh && last.idle === material.stateVersion && last.idleSlots === material.textureSlotsVersion && last.idleRound === idleRound) continue;
+      }
       const local = this.localSphere(mesh);
+      const place = placed[i] ??= { mesh: null, worldVersion: -1, x: 0, y: 0, z: 0, radius: 0, world: new Sphere(), settled: -1, motion: null, motionOf: null, staged: false, outside: 0, inView: false, moved: false, idle: -1, idleSlots: -1, idleRound: -1 };
+      const world = place.world;
+      const center = local.center;
+      const still = kept && place.mesh === mesh && place.worldVersion === mesh.worldVersion && mesh.matrixWorldAutoUpdate === true;
+      if (!still || place.x !== center.x || place.y !== center.y || place.z !== center.z || place.radius !== local.radius) {
+        if (!still) { place.settled = -1; place.motionOf = null; }
+        if (place.mesh !== mesh) place.idle = -1;
+        place.mesh = mesh; place.worldVersion = mesh.worldVersion;
+        place.x = center.x; place.y = center.y; place.z = center.z; place.radius = local.radius;
+        place.staged = false;
+        meshBoundingSphere(mesh, local, world);
+      }
+      const transparent = material.transparent;
+      // Instances (particles, grass) draw no motion from their model matrix.
+      place.moved = motion && instances === null && this.notePreviousModel(mesh, base + i, place);
+      if (world.radius < 0) continue;
+      const outside = planes.outside(world, place.outside);
+      place.inView = outside < 0;
+      if (outside >= 0) {
+        place.outside = outside;
+        stats.culled++;
+        if (transparent || mesh.overlay || this.culler === null || instances) {
+          if (!motion || place.settled === mesh.worldVersion) resting.rest(i, mesh, world, outside, motion ? place.motion : null);
+          continue;
+        }
+      }
+      drawn[drawnCount++] = i;
+    }
+    // Every geometry drawn is allocated before any is used: growing the pool replaces its buffers.
+    const records = this.dynamicRecords;
+    for (let n = 0; n < drawnCount; n++) records[n] = this.geometries.get(dynamic[drawn[n]].geometry);
+    for (let n = 0; n < drawnCount; n++) {
+      const i = drawn[n], index = base + i;
+      const mesh = dynamic[i], place = placed[i], world = place.world;
+      const material = mesh.material, transparent = material.transparent, instances = mesh.instances;
+      const state = this.drawState(mesh);
+      if (state === FAILED) continue;
+      const pipeline = state.pipeline ??= this.pipelines.requestRender(state.pipelineKey, state.descriptor) ?? null;
+      if (!pipeline) { stats.pendingDraws++; continue; }
+      // Nothing to draw (an emitter between bursts), though its pipeline is kept ready.
+      if (instances && instances.count <= 0 && !instances.indirect) {
+        place.idle = material.stateVersion; place.idleSlots = material.textureSlotsVersion; place.idleRound = idleRound;
+        continue;
+      }
+      // It draws: its object data must be what it is now.
+      const materialIndex = this.materials.acquire(material);
       const lights = mesh.lights;
       const lightCount = lights ? lights.length : 0;
       let lightList = 0;
@@ -1367,41 +1436,17 @@ export class Renderer {
         if (lights !== lastLights) { lastLights = lights; lastList = this.lights.listOffset(lights!); }
         lightList = lastList;
       }
-      const place = placed[i] ??= { mesh: null, worldVersion: -1, x: 0, y: 0, z: 0, radius: 0, world: new Sphere(), settled: -1, motion: null, motionOf: null };
-      const world = place.world;
-      const center = local.center;
       let changed = true;
-      const still = kept && place.mesh === mesh && place.worldVersion === mesh.worldVersion && mesh.matrixWorldAutoUpdate === true;
-      if (still && place.x === center.x && place.y === center.y && place.z === center.z && place.radius === local.radius) {
-        changed = objects.writeDraw(index, materialIndex, lightList, lightCount);
-      } else {
-        if (!still) { place.settled = -1; place.motionOf = null; }
-        place.mesh = mesh; place.worldVersion = mesh.worldVersion;
-        place.x = center.x; place.y = center.y; place.z = center.z; place.radius = local.radius;
-        meshBoundingSphere(mesh, local, world);
+      if (place.staged) changed = objects.writeDraw(index, materialIndex, lightList, lightCount);
+      else {
         objects.write(index, mesh.matrixWorld, world, materialIndex, 0, lightList, lightCount);
+        place.staged = true;
       }
       if (changed) {
         if (i < firstChanged) firstChanged = i;
         if (i > lastChanged) lastChanged = i;
       }
-      const moved = motion && this.notePreviousModel(mesh, index, place);
-      if (world.radius < 0) continue;
-      const transparent = material.transparent;
-      const gpuCull = !transparent && !mesh.overlay && this.culler !== null && !mesh.instances;
-      const inView = frustum.intersectsSphere(world);
-      if (!inView) {
-        stats.culled++;
-        if (!gpuCull) continue;
-      }
-      const state = this.drawState(mesh);
-      if (state === FAILED) continue;
-      const pipeline = state.pipeline ??= this.pipelines.requestRender(state.pipelineKey, state.descriptor) ?? null;
-      if (!pipeline) { stats.pendingDraws++; continue; }
-      // Nothing to draw (an emitter between bursts), though its pipeline is kept ready.
-      const instances = mesh.instances;
-      if (instances && instances.count <= 0 && !instances.indirect) continue;
-      const record = records[i];
+      const record = records[n];
       const item = this.itemPool[pooled] ??= {} as DrawItem;
       pooled++;
       item.mesh = mesh;
@@ -1418,27 +1463,27 @@ export class Renderer {
         : boundsSortDepth(world.center.distanceTo(camera.position), world.radius);
       item.depth -= mesh.sortBias;
       item.indirect = -1;
-      item.moved = moved;
-      item.inView = inView;
+      item.moved = place.moved;
+      item.inView = place.inView;
       item.skinBase = !state.skinned ? -1 : mesh.dangly ? this.skinner.addDangly(mesh.dangly) : this.skinner.add(mesh.geometry, record, mesh.skin!);
       if (material.distortionMask) {
         this.distortionMasks.push(item);
-        if (mesh.instances) this.syncInstances(mesh.instances, index, item);
+        if (instances) this.syncInstances(instances, index, item);
         continue;
       }
       if (mesh.overlay) {
         this.overlayItems.push(item);
-        if (mesh.instances) this.syncInstances(mesh.instances, index, item);
+        if (instances) this.syncInstances(instances, index, item);
         continue;
       }
       (transparent ? this.transparent : this.opaque).push(item);
       if (transparent && state.glowKey) {
         this.glowItems.push(item);
         // An instanced mesh's sphere does not hold its instances.
-        if (mesh.instances) fillScreenBounds(this.glowBounds);
+        if (instances) fillScreenBounds(this.glowBounds);
         else expandScreenBounds(this.glowBounds, world, camera.viewProjectionMatrix);
       }
-      if (mesh.instances) this.syncInstances(mesh.instances, index, item);
+      if (instances) this.syncInstances(instances, index, item);
       else if (mesh.castShadow && !transparent && material.blending !== 'additive') this.casters.push(item);
     }
     objects.upload(base + firstChanged, lastChanged - firstChanged + 1);
@@ -1512,7 +1557,9 @@ export class Renderer {
     const current = mesh.matrixWorld.elements;
     if (entry === null) {
       entry = models.get(mesh) ?? null;
-      if (entry === null) models.set(mesh, entry = { frame: -2, version: -1, matrix: new Float32Array(16) });
+      if (entry === null) models.set(mesh, entry = { frame: -2, version: -1, matrix: new Float32Array(16), resting: -1 });
+      // It rested at another place until now.
+      else if (entry.resting >= 0) this.resting.wake(entry.resting);
       place.motion = entry;
       place.motionOf = models;
     }
@@ -1761,6 +1808,18 @@ export class Renderer {
     return this.rebuildDrawState(mesh, formats, skinned, samples, normals, motion);
   }
 
+  /** A number that stands while the formats draw states are made for do. */
+  private idleFormats(): number {
+    this.formatKey(false, false, false);
+    const last = this.idleFor;
+    if (last.keys !== this.formatKeys || last.normals !== this.sceneNormals || last.motion !== this.forwardMotion) {
+      last.keys = this.formatKeys; last.normals = this.sceneNormals; last.motion = this.forwardMotion;
+      last.round++;
+    }
+    return last.round;
+  }
+  private readonly idleFor = { keys: null as string[] | null, normals: false, motion: false, round: 0 };
+
   /** The target-format part of a draw state key. */
   private formatKey(overlay: boolean, normals: boolean, motion: boolean): string {
     const depthCompare = this.camera?.depthCompare ?? 'greater';
@@ -1957,7 +2016,9 @@ export class Renderer {
     if (resources.objectIndex !== objectIndex || resources.count !== instances.count) {
       resources.objectIndex = objectIndex;
       resources.count = instances.count;
-      this.device.queue.writeBuffer(resources.uniform.handle, 0, new Uint32Array([objectIndex, instances.count, 0, 0]));
+      const params = this.instanceParams;
+      params[0] = objectIndex; params[1] = instances.count;
+      this.device.queue.writeBuffer(resources.uniform.handle, 0, params);
     }
   }
 

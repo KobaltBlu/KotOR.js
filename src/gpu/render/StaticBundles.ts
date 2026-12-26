@@ -91,22 +91,28 @@ export class StaticBundles {
   private geometryChanges = -1;
   private materialChanges = -1;
   private materialDataChanges = -1;
+  /** `listChanges` as of the last time the lists were found to hold the synced meshes (-1: not since a full pass). */
+  private heldChanges = -1;
   /** drawFormat() as of the last full pass; null while one must follow (new groups, a mesh that can't be drawn). */
   private syncedFormat: string | null = null;
 
   /**
    * Bring groups in line with this frame's static meshes. Returns true if the
-   * static prefix was reassigned (the caller must upload it).
+   * static prefix was reassigned (the caller must upload it). `listChanges`
+   * counts the changes of the lists, which are then compared only after one
+   * (SceneCollector.staticChanges; -1 compares them every time).
    */
-  sync(lists: ReadonlyMap<string | number, readonly Mesh[]>, recorder: BundleRecorder): boolean {
+  sync(lists: ReadonlyMap<string | number, readonly Mesh[]>, recorder: BundleRecorder, listChanges = -1): boolean {
     const format = recorder.drawFormat?.() ?? null;
-    if (format !== null && format === this.syncedFormat && this.meshChanges === Mesh.bundledChanges && this.geometryChanges === Geometry.bundledChanges && this.materialChanges === Material.bundledChanges && this.holds(lists)) {
+    if (format !== null && format === this.syncedFormat && this.meshChanges === Mesh.bundledChanges && this.geometryChanges === Geometry.bundledChanges && this.materialChanges === Material.bundledChanges && ((listChanges >= 0 && listChanges === this.heldChanges) || this.holds(lists))) {
+      this.heldChanges = listChanges;
       if (this.materialDataChanges !== Material.bundledDataChanges) {
         this.materialDataChanges = Material.bundledDataChanges;
         for (const group of this.groups.values()) for (const mesh of group.meshes) recorder.materialIndex(mesh);
       }
       return false;
     }
+    this.heldChanges = -1;
     this.meshChanges = Mesh.bundledChanges;
     this.geometryChanges = Geometry.bundledChanges;
     this.materialChanges = Material.bundledChanges;

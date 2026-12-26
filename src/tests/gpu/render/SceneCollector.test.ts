@@ -112,4 +112,25 @@ describe('SceneCollector', () => {
     frame(c, scene, roots);
     expect(c.staticLists.get('room0')).not.toContain(meshes[0]);
   });
+
+  it('counts the frames that collect other static lists', () => {
+    let seed = 9;
+    const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+    const { scene, roots, meshes } = world(), c = new SceneCollector(device);
+    let last = '', changes = -1, same = 0, other = 0;
+    for (let i = 0; i < 2000; i++) {
+      const mesh = meshes[Math.floor(random() * meshes.length)], act = random();
+      if (act < 0.1) mesh.visible = !mesh.visible;
+      else if (act < 0.15) mesh.material.transparent = !mesh.material.transparent;
+      else if (act < 0.2) mesh.bundleGroup = `room${Math.floor(random() * 4)}`;
+      else if (act < 0.25) scene.children[Math.floor(random() * 4)].visible = random() < 0.6;
+      frame(c, scene, roots);
+      const now = JSON.stringify([...c.staticLists].map(([key, list]) => [key, list.map((m) => m.name)]).sort());
+      if (now !== last) { expect(c.staticChanges).not.toBe(changes); other++; }
+      else { expect(c.staticChanges).toBe(changes); same++; }
+      last = now;
+      changes = c.staticChanges;
+    }
+    expect(Math.min(same, other)).toBeGreaterThan(50);
+  });
 });
