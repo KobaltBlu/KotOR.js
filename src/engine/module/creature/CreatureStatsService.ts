@@ -714,21 +714,21 @@ export class CreatureStatsService {
 
   private getCreatureSavingThrowBase(kind: number): number {
     let abilityMod = 0;
-    let gffBonus = 0;
+    let ownBonus = 0;
     if(kind === 1){
       abilityMod = CombatRound.GetMod(this.host.getCON());
-      gffBonus = this.host.fortitudeSaveThrow | 0;
+      ownBonus = this.host.fortbonus | 0;
     }else if(kind === 2){
       abilityMod = CombatRound.GetMod(this.host.getDEX());
       if(this.host.isDebilitated?.() && abilityMod > 0){
         abilityMod = 0;
       }
-      gffBonus = this.host.reflexSaveThrow | 0;
+      ownBonus = this.host.refbonus | 0;
     }else{
       abilityMod = CombatRound.GetMod(this.host.getWIS());
-      gffBonus = this.host.willSaveThrow | 0;
+      ownBonus = this.host.willbonus | 0;
     }
-    return abilityMod + gffBonus + this.getClassSavingThrowBonus(kind);
+    return abilityMod + ownBonus + this.getClassSavingThrowBonus(kind);
   }
 
   /** TSL: a room strong in the Force helps the light side resist and hinders the dark side. */

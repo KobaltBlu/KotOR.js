@@ -26,6 +26,7 @@ import {
   readLocString,
   readObjectId,
   readResRef,
+  readChar,
   readShort,
   readString,
   readTag,
@@ -252,9 +253,16 @@ export class CreatureSerializer implements GameObjectSerializer<Creature, GFFObj
 
     PositionOrientationTransform.deserialize(target, root);
 
-    if (root.hasField('FortSaveThrow')) target.fortitudeSaveThrow = readByte(root, 'FortSaveThrow');
-    if (root.hasField('RefSaveThrow')) target.reflexSaveThrow = readByte(root, 'RefSaveThrow');
-    if (root.hasField('WillSaveThrow')) target.willSaveThrow = readByte(root, 'WillSaveThrow');
+    // The *SaveThrow fields hold finished totals, written for display only.
+    // Older saves of ours left them at zero for a character created here, and
+    // kept that character's level 1 class saves in the bonus fields.
+    const totals = ['FortSaveThrow', 'RefSaveThrow', 'WillSaveThrow'];
+    const staleBonuses = totals.every((label) => root.hasField(label) && !readChar(root, label));
+    if (!staleBonuses) {
+      if (root.hasField('fortbonus')) target.fortbonus = readChar(root, 'fortbonus');
+      if (root.hasField('refbonus')) target.refbonus = readChar(root, 'refbonus');
+      if (root.hasField('willbonus')) target.willbonus = readChar(root, 'willbonus');
+    }
     if (root.hasField('SubraceIndex')) target.subraceIndex = readByte(root, 'SubraceIndex');
 
     SwVarTableSerializer.deserialize(target, root);
@@ -423,7 +431,7 @@ export class CreatureSerializer implements GameObjectSerializer<Creature, GFFObj
       source.firstName instanceof CExoLocString ? source.firstName : new CExoLocString(),
     );
     addShort(gff.RootNode, 'ForcePoints', source.forcePoints | 0);
-    addChar(gff.RootNode, 'FortSaveThrow', source.fortitudeSaveThrow);
+    addChar(gff.RootNode, 'FortSaveThrow', source.getFortitudeSave());
     addByte(gff.RootNode, 'Gender', source.gender);
     addDword(gff.RootNode, 'Gold', source.gold || 0);
     addByte(gff.RootNode, 'GoodEvil', source.goodEvil);
@@ -489,7 +497,7 @@ export class CreatureSerializer implements GameObjectSerializer<Creature, GFFObj
     addWord(gff.RootNode, 'PortraitId', source.portraitId);
     addShort(gff.RootNode, 'PregameCurrent', source.getHP() | 0);
     addByte(gff.RootNode, 'Race', source.race);
-    addChar(gff.RootNode, 'RefSaveThrow', source.reflexSaveThrow);
+    addChar(gff.RootNode, 'RefSaveThrow', source.getReflexSave());
 
     SwVarTableSerializer.writeField(gff.RootNode, source);
 
@@ -527,7 +535,7 @@ export class CreatureSerializer implements GameObjectSerializer<Creature, GFFObj
     addByte(gff.RootNode, 'Tail', source.tail | 0);
     addByte(gff.RootNode, 'UseBackupHead', source.useBackupHead ? 1 : 0);
     NamedVarTableSerializer.writeField(gff.RootNode, source);
-    addChar(gff.RootNode, 'WillSaveThrow', source.willSaveThrow);
+    addChar(gff.RootNode, 'WillSaveThrow', source.getWillSave());
     addByte(gff.RootNode, 'Wings', source.wings | 0);
     addByte(gff.RootNode, 'Wis', source.wis);
 

@@ -213,3 +213,10 @@ describe('TSL Battle Precognition', () => {
     expect(total()).toEqual([BASE, BASE]);
   });
 });
+
+describe('saving throw totals', () => {
+  it('add the creature\'s own bonus once, whatever its sign', () => {
+    const c = creature({ fortbonus: 4, refbonus: -1, willbonus: 3 });
+    expect([c.stats.getFortitudeSave(), c.stats.getReflexSave(), c.stats.getWillSave()]).toEqual([4, 1, 5]);
+  });
+});
