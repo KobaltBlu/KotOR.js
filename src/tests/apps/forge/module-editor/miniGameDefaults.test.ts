@@ -23,4 +23,21 @@ describe("a minigame with a setting left out", () => {
     expect(read.movementPerSec).toBe(label === "MovementPerSec" ? new ForgeMiniGame().movementPerSec : 45);
     expect(read.exportToGFFStruct().hasField(label)).toBe(true);
   });
+
+  test("a player or enemy model entry can leave out its settings too", () => {
+    const { GFFStruct } = require("@core/resource/GFFStruct");
+    const models = () => {
+      const named = new GFFStruct();
+      named.addRESREF("Model", "m_ship");
+      return [named, new GFFStruct()];
+    };
+    const fighter = () => { const struct = new GFFStruct(); struct.addList("Models", models()); return struct; };
+    const game = new GFFStruct();
+    game.addList("Player", [fighter()]);
+    game.addList("Enemies", [fighter()]);
+    const read = new ForgeMiniGame(game);
+    const expected = [{ model: "m_ship", rotating: false }, { model: "", rotating: false }];
+    expect(read.player.modelProps).toEqual(expected);
+    expect(read.enemies[0].modelProps).toEqual(expected);
+  });
 });
