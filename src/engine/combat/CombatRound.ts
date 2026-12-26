@@ -45,6 +45,7 @@ import { GameState } from "@engine/runtime/GameState";
 import { getAttackEffectBonus } from "@engine/effects/effectBonuses";
 import { BLASTER_DAMAGE_FLAG, isUnableToDeflect } from "@engine/combat/deflectionRules";
 import { getSlotAttackType } from "@engine/items/equippedItemEffects";
+import { createWeaponFeatEffects } from "@engine/combat/weaponFeatEffects";
 import { createWeaponOnHitEffects } from "@engine/combat/weaponOnHitEffects";
 import { AutoPauseState } from "@engine/enums/engine/AutoPauseState";
 import { GFFField } from "@core/resource/GFFField";
@@ -3006,12 +3007,28 @@ export class CombatRound {
         ...createWeaponOnHitEffects(creature, combatAction.target, attack.attackWeapon ?? creature.equipment?.ARMS)
       );
     }
-    if(swingIndex !== 0 || !combatAction?.feat) return;
-    const onHit = combatAction.feat.impactTarget?.(creature, combatAction.target);
+    if(swingIndex !== 0) return;
+    const onHit = combatAction?.feat?.impactTarget?.(creature, combatAction.target);
+    let state = 0;
     if(onHit){
       attack.pendingOnHitEffects.push(onHit);
-      attack.setStateType = onHit.getInt(0) | 0;
-      if(attack.log) attack.log.state = { type: attack.setStateType, result: StateResult.APPLIED };
+      state = onHit.getInt(0) | 0;
+    }
+    if(isCreature(combatAction?.target)){
+      const feats = createWeaponFeatEffects(creature, combatAction.target, {
+        result,
+        attackType: attack.weaponAttackType,
+        wield: attack.attackWeapon?.getWeaponWield?.() ?? 0,
+        ranged: attack.rangedAttack,
+        featId: combatAction.feat?.id ?? 0,
+        stateApplied: !!state,
+      });
+      attack.pendingOnHitEffects.push(...feats.effects);
+      state = feats.state ?? state;
+    }
+    if(state){
+      attack.setStateType = state;
+      if(attack.log) attack.log.state = { type: state, result: StateResult.APPLIED };
     }
   }
 
