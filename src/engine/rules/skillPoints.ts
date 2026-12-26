@@ -1,8 +1,20 @@
 import { GameEngineType } from "@core/enums/engine";
 import { SkillType } from "@core/enums/nwscript/SkillType";
+import { CombatFeatType } from "@core/enums/combat/CombatFeatType";
 
 /** Race id for droids (GetIcon race == 5). */
 const RACE_DROID = 5;
+
+/** TSL feats that make a skill a class skill whatever the class. */
+const CLASS_SKILL_FEATS: Partial<Record<SkillType, CombatFeatType>> = {
+  [SkillType.COMPUTER_USE]: CombatFeatType.CLASS_SKILL_COMPUTER_USE,
+  [SkillType.DEMOLITIONS]: CombatFeatType.CLASS_SKILL_DEMOLITIONS,
+  [SkillType.STEALTH]: CombatFeatType.CLASS_SKILL_STEALTH,
+  [SkillType.AWARENESS]: CombatFeatType.CLASS_SKILL_AWARENESS,
+  [SkillType.REPAIR]: CombatFeatType.CLASS_SKILL_REPAIR,
+  [SkillType.SECURITY]: CombatFeatType.CLASS_SKILL_SECURITY,
+  [SkillType.TREAT_INJURY]: CombatFeatType.CLASS_SKILL_TREAT_INJURY,
+};
 
 export interface SkillPointClass {
   skillpointbase: number | string;
@@ -13,8 +25,9 @@ export interface SkillPointClass {
 export interface SkillPointTalent {
   rank: number;
   droidCanUse?: boolean;
+  npcCanUse?: boolean;
   canAllClassesUse?: () => boolean;
-  classData: Map<string, { isClassSkill: boolean }>;
+  classData: Map<string, { isClassSkill: boolean; recommendedLevel?: number }>;
 }
 
 export interface SkillPointCreature {
@@ -25,6 +38,10 @@ export interface SkillPointCreature {
   getTotalClassLevel?: (subtractNegatives?: boolean) => number;
   getINT?: (calculateBonuses?: boolean) => number;
   int?: number;
+  getTag?: () => string;
+  getHasFeat?: (id: number) => boolean;
+  /** The player's own character, who may take any skill. */
+  isOwnPlayerCharacter?: () => boolean;
 }
 
 /** TLK: Class Skill */
@@ -109,6 +126,8 @@ export function getSkillPointsForLevel(
 export function isClassSkill(creature: SkillPointCreature, skillId: number): boolean {
   const skill = creature.skills?.[skillId];
   if(!skill) return false;
+  const feat = CLASS_SKILL_FEATS[skillId as SkillType];
+  if(feat !== undefined && creature.getHasFeat?.(feat)) return true;
   for(let i = 0; i < (creature.classes?.length || 0); i++){
     const table = creature.classes[i]?.skillstable;
     if(!table) continue;
@@ -132,7 +151,6 @@ export function getSkillPointCost(
 
   const allClasses = !!(skill.canAllClassesUse?.() || (skill as any).allClassesCanUse);
   let listedForClass = false;
-  let classSkill = false;
 
   for(let i = 0; i < (creature.classes?.length || 0); i++){
     const table = creature.classes[i]?.skillstable;
@@ -140,9 +158,6 @@ export function getSkillPointCost(
     const data = skill.classData.get(table) || skill.classData.get(table.toLowerCase());
     if(data){
       listedForClass = true;
-      if(data.isClassSkill){
-        classSkill = true;
-      }
     }
   }
 
@@ -150,7 +165,7 @@ export function getSkillPointCost(
     return 0;
   }
 
-  const cost = classSkill ? 1 : 2;
+  const cost = isClassSkill(creature, skillId) ? 1 : 2;
   return increasing ? cost : -cost;
 }
 
@@ -170,23 +185,64 @@ export function getCreatureRace(creature: SkillPointCreature): number {
   return (creature.race | 0);
 }
 
-/** CharGen droid blocks Stealth / Persuade / Treat Injury. */
+/**
+ * Whether this character may not train the skill. The player may train any;
+ * companions only those skills.2da opens to them, with a further column for
+ * droids. G0-T0 is the droid that can learn Stealth.
+ */
 export function isSkillBlockedForCreature(creature: SkillPointCreature, skillId: number): boolean {
   const skill = creature.skills?.[skillId];
   if(!skill) return true;
-  if(getCreatureRace(creature) !== RACE_DROID) return false;
+  if(creature.isOwnPlayerCharacter?.()) return false;
+  if(skill.npcCanUse === false) return true;
+  if(getCreatureRace(creature) !== RACE_DROID || skill.droidCanUse !== false) return false;
+  return !(skillId === SkillType.STEALTH && creature.getTag?.()?.toLowerCase() === 'g0t0');
+}
 
-  if(
-    skillId === SkillType.STEALTH ||
-    skillId === SkillType.PERSUADE ||
-    skillId === SkillType.TREAT_INJURY
-  ){
-    return true;
+/**
+ * The skill a class recommends in `place` (1 is first), -1 when none. A place
+ * the table skips goes to one of the skills marked 0, never to a blank one.
+ */
+export function getRecommendedSkill(skills: SkillPointTalent[], skillsTable: string, place: number): number {
+  let unplaced = -1;
+  let found = -1;
+  for(let i = 0; i < skills.length; i++){
+    const data = skills[i]?.classData.get(skillsTable) || skills[i]?.classData.get(skillsTable.toLowerCase());
+    const recommended = data?.recommendedLevel ?? -1;
+    if(recommended === place) return i;
+    if(recommended === 0 && unplaced !== place){
+      found = i;
+      unplaced++;
+    }
   }
-  if(skill.droidCanUse === false){
-    return true;
+  return found;
+}
+
+/**
+ * Spends points on the recommended skills, best first: each is raised as far
+ * as its cap or the points allow before the next one gets any. Changes `ranks`
+ * and returns the points left.
+ */
+export function spendRecommendedSkillPoints(
+  creature: SkillPointCreature,
+  order: number[],
+  ranks: number[],
+  points: number,
+  level?: number
+): number {
+  let left = points | 0;
+  for(const skillId of order){
+    if(left <= 0) break;
+    if(skillId < 0 || isSkillBlockedForCreature(creature, skillId)) continue;
+    const cost = getSkillPointCost(creature, skillId, true);
+    if(cost <= 0) continue;
+    const room = getMaxSkillRank(creature, skillId, level) - (ranks[skillId] | 0);
+    const gained = Math.min(room, Math.floor(left / cost));
+    if(gained <= 0) continue;
+    ranks[skillId] = (ranks[skillId] | 0) + gained;
+    left -= gained * cost;
   }
-  return false;
+  return left;
 }
 
 export function canIncreaseSkillRank(
