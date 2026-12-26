@@ -126,9 +126,11 @@ export class MenuChemicals extends GameMenu {
 
       if(this.LB_SHOPITEMS){
         this.LB_SHOPITEMS.onSelected = (node: any) => this.onShopEntered(node as ChemicalShopChoice);
+        this.LB_SHOPITEMS.onActivated = () => this.onAccept();
       }
       if(this.LB_INVITEMS){
         this.LB_INVITEMS.onSelected = (node: any) => this.onInvEntered(node as Item);
+        this.LB_INVITEMS.onActivated = () => this.onAccept();
       }
 
       for(const [btn, group] of this.filterButtons()){

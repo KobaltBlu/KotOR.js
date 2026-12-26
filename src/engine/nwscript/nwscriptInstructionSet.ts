@@ -265,8 +265,12 @@ export const CALL_ACTION = function( this: NWScriptInstance, instruction: NWScri
   const action_definition: INWScriptDefAction = instruction.actionDefinition;
   const args: any[] = [];
 
+  let argCount = action_definition.args.length;
+  if(action_definition.optionalArgs && instruction.argCount < argCount){
+    argCount = Math.max(instruction.argCount, argCount - action_definition.optionalArgs);
+  }
 
-  for(let i = 0, len = action_definition.args.length; i < len; i++){
+  for(let i = 0; i < argCount; i++){
     switch(action_definition.args[i]){
       case NWScriptDataType.OBJECT:
         args.push( this.stack.pop()?.value );

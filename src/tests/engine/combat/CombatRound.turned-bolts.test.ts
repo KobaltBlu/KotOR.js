@@ -72,6 +72,7 @@ import { WeaponType } from '@core/enums/combat/WeaponType';
 import { ModuleCreatureArmorSlot } from '@core/enums/module/ModuleCreatureArmorSlot';
 import { GameObjectType } from '@core/enums/module/GameObjectType';
 import { GameState } from '@engine/runtime/GameState';
+import { CreatureStance } from '@engine/enums/engine/CreatureStance';
 import { spawnCombatProjectile } from '@engine/combat/CombatProjectile';
 
 type WeaponOpts = {
@@ -232,5 +233,66 @@ describe('which bolt an attack fires', () => {
 
   it('is the ordinary one without a feat', () => {
     expect(CombatRound.getProjectileVariant(makeAction(undefined))).toBe(0);
+  });
+});
+
+describe('who can turn a bolt', () => {
+  beforeEach(() => { (GameState as any).GameKey = 'TSL'; });
+  const BLASTER = 0x1000, ION = 0x800;
+  const shot = (flags: number) => {
+    const shooter = makeShooter();
+    shooter.equipment.RIGHTHAND = makeWeapon({ ranged: true, damageFlags: flags });
+    return shooter;
+  };
+  const parries = (defender: any, flags = BLASTER) => {
+    const shooter = shot(flags);
+    return new CombatRound(shooter).isProjectileParryable(shooter, defender, true, undefined, undefined, shooter.equipment.RIGHTHAND);
+  };
+  const jedi = (state = 0) => {
+    const defender = makeDefender({ jedi: true, saber: true, debilitated: state !== 0 });
+    defender.getDebilitatedState = () => state;
+    return defender;
+  };
+
+  it('Jedi Defense stops only blaster fire in TSL, anything in K1', () => {
+    expect(parries(jedi())).toBe(true);
+    expect(parries(jedi(), ION)).toBe(false);
+    (GameState as any).GameKey = 'KOTOR';
+    expect(parries(jedi(), ION)).toBe(true);
+  });
+
+  it('a confused Jedi still can in TSL, not in K1; a stunned one never', () => {
+    expect(parries(jedi(1))).toBe(true);
+    expect(parries(jedi(4))).toBe(false);
+    (GameState as any).GameKey = 'KOTOR';
+    expect(parries(jedi(1))).toBe(false);
+  });
+
+  it('a meditating Jedi can\'t', () => {
+    const meditating = jedi();
+    meditating.stance = CreatureStance.MEDITATIVE;
+    expect(parries(meditating)).toBe(false);
+  });
+
+  it('a Jedi whose lightsaber is in the air can only with Force Redirection', () => {
+    const thrower = jedi();
+    thrower.hasEffect = () => true;
+    expect(parries(thrower)).toBe(false);
+    thrower.getHasSpell = (id: number) => id === 163;
+    expect(parries(thrower)).toBe(true);
+  });
+
+  it('is rolled without the defender\'s Dexterity', () => {
+    (GameState as any).GameKey = 'KOTOR';
+    const shooter = shot(BLASTER);
+    const nimble = jedi();
+    nimble.getDEX = () => 30;
+    const attack = new CombatAttackData();
+    attack.rangedAttack = true;
+    attack.attackWeapon = shooter.equipment.RIGHTHAND;
+    const round = new CombatRound(shooter);
+    round.rollD20 = () => 10;
+    // 10 + 0 for the defender against 15 for the shot.
+    expect(round.resolveDefensiveEffects(shooter, nimble, attack, makeAction(nimble), 15, true)).toBe(false);
   });
 });

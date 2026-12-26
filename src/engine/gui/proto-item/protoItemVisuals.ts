@@ -2,6 +2,7 @@ import { GameEngineType } from "@core/enums/engine";
 import { GUIControlAlignment } from "@core/enums/gui/GUIControlAlignment";
 import type { IUniformMaterial } from "@engine/gui/GUIMaterial";
 import { GameState } from "@engine/runtime/GameState";
+import type { GUIProtoItem } from "@engine/gui/GUIProtoItem";
 import type { GUIControl } from "@engine/gui/GUIControl";
 import type { GUIButton } from "@engine/gui/GUIButton";
 import { TextureType } from "@core/enums/loaders/TextureType";
@@ -105,6 +106,8 @@ export function applyProtoSelectVisuals(
     buttonLabel?: GUIButton;
     buttonIcon?: GUIButton;
     hexSprite?: TintedGUISprite;
+    /** Pulse the selected text; left out, the row decides (GUIProtoItem.pulsesSelectedText). */
+    pulseText?: boolean;
     /** Row border / highlight colours (text keeps the defaults). */
     chrome?: { border: { r: number; g: number; b: number }; highlight: { r: number; g: number; b: number } } | null;
   },
@@ -119,6 +122,8 @@ export function applyProtoSelectVisuals(
     ctrl.hideBorder();
     // list selection — SetPulsingAlpha(1, 1, 0): edges only
     ctrl.setPulsingAlpha(true, true, false);
+    const pulseText = opts?.pulseText ?? !!(ctrl as GUIProtoItem).pulsesSelectedText?.();
+    ctrl.setTextPulsing(pulseText);
     ctrl.text.color.copy(hi);
     if(ctrl.text.material?.uniforms?.diffuse){
       ctrl.text.material.uniforms.diffuse.value = ctrl.text.color;
@@ -130,6 +135,7 @@ export function applyProtoSelectVisuals(
       opts.buttonLabel.hideBorder();
       opts.buttonLabel.setHighlightColor(edgeHi.r, edgeHi.g, edgeHi.b);
       opts.buttonLabel.setPulsingAlpha(true, true, false);
+      opts.buttonLabel.setTextPulsing(pulseText);
       opts.buttonLabel.text.color.copy(hi);
       if(opts.buttonLabel.text.material?.uniforms?.diffuse){
         opts.buttonLabel.text.material.uniforms.diffuse.value = opts.buttonLabel.text.color;
