@@ -2,45 +2,12 @@ import { createForgeNssLanguageHost } from "@apps/forge/nwscript-language/nssFor
 import { registerNssLanguageFeatures } from "@apps/forge/nwscript-language/nssLanguageFeatures";
 import { nssEditorApi } from "@apps/forge/nwscript-language/NSSEditorApi";
 import { NWScriptParser } from "@core/nwscript/compiler/NWScriptParser";
-import { NWScriptASTCodeGen } from "@core/nwscript/compiler/NWScriptASTCodeGen";
+import { formatNss } from "@apps/forge/nwscript-language/nssFormat";
+import { notifyInfo } from "@apps/forge/messages/ForgeMessages";
 import { ForgeState } from "@apps/forge/states/ForgeState";
 import { decodeGameText } from "@apps/forge/helpers/gameText";
 import * as monacoEditor from "monaco-editor/esm/vs/editor/editor.api";
 import type { FunctionNode, StructNode, VariableListNode, VariableNode } from "@core/nwscript/compiler/ASTTypes";
-
-// Format NWScript code using AST
-function formatNWScript(code: string, options: monacoEditor.languages.FormattingOptions = { tabSize: 2, insertSpaces: true }): string {
-  try {
-    const parser = new NWScriptParser(ForgeState.nwScriptParser?.nwscript_source, code);
-    // Parse the code into an AST using the AST builder directly
-    // We don't need engine types for formatting - just the structure
-    const ast = parser.parseAST(code);
-    
-    if (!ast) {
-      // If parsing fails, return original code
-      console.warn('AST formatting failed, returning original');
-      return code;
-    }
-    
-    // Generate formatted code from AST
-    console.log('AST formatting successful, generating code from AST');
-    const codeGen = new NWScriptASTCodeGen({
-      tabSize: options.tabSize || 2,
-      insertSpaces: options.insertSpaces !== false,
-    });
-    
-    return codeGen.generate(ast);
-  } catch (error: any) {
-    // If anything goes wrong, return original code
-    // Don't log parse errors - they're expected when formatting incomplete/incorrect code
-    // Only log unexpected errors (not parse errors)
-    if (error?.name !== 'NWScriptASTBuilderError' && error?.type !== 'parse') {
-      console.warn('AST formatting failed, returning original code:', error);
-    }
-    console.error(error);
-    return code;
-  }
-}
 
 export class NWScriptLanguageService {
 
@@ -331,12 +298,15 @@ export class NWScriptLanguageService {
           insertSpaces: insertSpaces
         };
         
-        const formatted = formatNWScript(text, formatOptions);
-        
-        if (formatted !== text) {
+        const formatted = formatNss(text, formatOptions);
+        if (formatted.ok === false) {
+          notifyInfo(`This script can't be formatted yet: ${formatted.reason} (line ${formatted.line}).`);
+          return [];
+        }
+        if (formatted.text !== text) {
           return [{
             range: model.getFullModelRange(),
-            text: formatted
+            text: formatted.text
           }];
         }
         return [];

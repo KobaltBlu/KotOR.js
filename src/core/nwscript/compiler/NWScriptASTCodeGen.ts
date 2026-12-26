@@ -212,10 +212,15 @@ export class NWScriptASTCodeGen {
     return result;
   }
 
+  /** A lone statement can go without braces, unless a later `else` could then join an `if` inside it. */
+  private fitsWithoutBraces(statements: StatementNode[]): boolean {
+    return statements.length === 1 && !['block', 'if', 'while', 'for', 'do'].includes(statements[0].type);
+  }
+
   private generateIf(ifNode: IfNode): string {
     let result = this.indent() + 'if (' + this.generateExpression(ifNode.condition) + ')';
     
-    if (ifNode.statements.length === 1 && ifNode.statements[0].type !== 'block') {
+    if (this.fitsWithoutBraces(ifNode.statements)) {
       // Single statement, no braces
       result += ' ';
       const savedIndent = this.indentLevel;
@@ -235,7 +240,7 @@ export class NWScriptASTCodeGen {
     // Handle else ifs
     for (const elseIf of ifNode.elseIfs) {
       result += '\n' + this.indent() + 'else if (' + this.generateExpression(elseIf.condition) + ')';
-      if (elseIf.statements.length === 1 && elseIf.statements[0].type !== 'block') {
+      if (this.fitsWithoutBraces(elseIf.statements)) {
         result += ' ';
         const savedIndent = this.indentLevel;
         this.indentLevel = 0;
@@ -255,7 +260,7 @@ export class NWScriptASTCodeGen {
     // Handle else
     if (ifNode.else) {
       result += '\n' + this.indent() + 'else';
-      if (ifNode.else.statements.length === 1 && ifNode.else.statements[0].type !== 'block') {
+      if (this.fitsWithoutBraces(ifNode.else.statements)) {
         result += ' ';
         const savedIndent = this.indentLevel;
         this.indentLevel = 0;
@@ -277,7 +282,7 @@ export class NWScriptASTCodeGen {
 
   private generateWhile(whileNode: WhileNode): string {
     let result = this.indent() + 'while (' + this.generateExpression(whileNode.condition) + ')';
-    if (whileNode.statements.length === 1 && whileNode.statements[0].type !== 'block') {
+    if (this.fitsWithoutBraces(whileNode.statements)) {
       result += ' ';
       const savedIndent = this.indentLevel;
       this.indentLevel = 0;
@@ -297,7 +302,7 @@ export class NWScriptASTCodeGen {
 
   private generateDoWhile(doWhile: DoWhileNode): string {
     let result = this.indent() + 'do';
-    if (doWhile.statements.length === 1 && doWhile.statements[0].type !== 'block') {
+    if (this.fitsWithoutBraces(doWhile.statements)) {
       result += ' ';
       const savedIndent = this.indentLevel;
       this.indentLevel = 0;
@@ -335,7 +340,7 @@ export class NWScriptASTCodeGen {
     }
     result += ')';
     
-    if (forNode.statements.length === 1 && forNode.statements[0].type !== 'block') {
+    if (this.fitsWithoutBraces(forNode.statements)) {
       result += ' ';
       const savedIndent = this.indentLevel;
       this.indentLevel = 0;
@@ -586,7 +591,7 @@ export class NWScriptASTCodeGen {
   }
 
   private generateDataType(datatype: DataTypeNode): string {
-    return datatype.value;
+    return datatype.struct ? 'struct ' + datatype.struct : datatype.value;
   }
 
   private indent(): string {
