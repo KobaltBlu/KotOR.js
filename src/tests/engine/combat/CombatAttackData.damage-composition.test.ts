@@ -2,7 +2,7 @@
  * Damage composition: combat-mode Power Attack + Massive Criticals.
  * @jest-environment node
  */
-import { describe, expect, it, jest } from '@jest/globals';
+import { afterEach, describe, expect, it, jest } from '@jest/globals';
 
 jest.mock('@engine/runtime/GameState', () => ({
   GameState: {
@@ -28,6 +28,7 @@ import { CombatMode } from '@core/enums/combat/CombatMode';
 import { ModuleItemProperty } from '@core/enums/module/ModuleItemProperty';
 import { GameEffectType } from '@core/enums/effects/GameEffectType';
 import { getDamageIncreaseBonusesByChannel } from '@engine/effects/effectBonuses';
+import { GameState } from '@engine/runtime/GameState';
 
 describe('getCombatModeDamageBonus', () => {
   it('maps mode 2 → +5 and mode 3 → +10 (GetDamageBonus)', () => {
@@ -68,5 +69,37 @@ describe('damage bonuses limited to one hand', () => {
     expect(total(2)).toBe(5);
     expect(total(6)).toBe(3);
     expect(total(7)).toBe(1);
+  });
+});
+
+describe('general damage bonuses on a critical hit', () => {
+  const effect = (type: GameEffectType, amount: number, hand: number) => ({
+    type, applied: true, getInt: (i: number) => [amount, 1, 0, 0, 0, hand][i],
+  });
+  const total = (effects: any[]) => getDamageIncreaseBonusesByChannel(
+    { effects } as any, { weaponAttackType: 1, critMultiplier: 3, maximize: true },
+  ).reduce((a, b) => a + b, 0);
+  const bonus = (amount: number, hand = 0) => effect(GameEffectType.EffectDamageIncrease, amount, hand);
+
+  afterEach(() => { (GameState as any).GameKey = 'KOTOR'; });
+
+  it('are multiplied in K1, flat or dice', () => {
+    (GameState as any).GameKey = 'KOTOR';
+    expect(total([bonus(4)])).toBe(12);
+    expect(total([bonus(6)])).toBe(18);
+  });
+
+  it('count once in TSL', () => {
+    (GameState as any).GameKey = 'TSL';
+    expect(total([bonus(4)])).toBe(4);
+    expect(total([bonus(6)])).toBe(6);
+  });
+
+  it('leave a weapon\'s own bonuses alone: dice again, flat once, in both games', () => {
+    for(const key of ['KOTOR', 'TSL']){
+      (GameState as any).GameKey = key;
+      expect(total([bonus(4, 1)])).toBe(4);
+      expect(total([bonus(6, 1)])).toBe(18);
+    }
   });
 });

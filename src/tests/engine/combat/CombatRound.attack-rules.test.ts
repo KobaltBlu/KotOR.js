@@ -69,6 +69,7 @@ jest.mock('@engine/combat/damageMitigation', () => ({
 import { Vector3 } from "@math";
 import { CombatRound } from '@engine/combat/CombatRound';
 import { CombatAttackData } from '@engine/combat/CombatAttackData';
+import { AttackResult } from '@core/enums/combat/AttackResult';
 import { CombatFeatType } from '@core/enums/combat/CombatFeatType';
 import { DamageType } from '@core/enums/combat/DamageType';
 import { WeaponWield } from '@core/enums/combat/WeaponWield';
@@ -281,6 +282,52 @@ describe('combat retail rules', () => {
       const round = new CombatRound(attacker);
       jest.spyOn(round, 'hasEffectImmunity').mockReturnValue(true);
       expect(round.resolveSneakAttack(attacker, target, new CombatAttackData())).toBe(false);
+    });
+  });
+
+  describe('coup de grace', () => {
+    const victim = (level: number, debilitated = true) => ({ ...makeCreature({ debilitated }), getTotalClassLevel: () => level });
+    const round = () => new CombatRound(makeCreature());
+
+    it('needs a helpless creature below level 5 and a melee attack', () => {
+      expect(round().shouldCoupDeGrace(victim(4), false)).toBe(true);
+      expect(round().shouldCoupDeGrace(victim(5), false)).toBe(false);
+      expect(round().shouldCoupDeGrace(victim(4, false), false)).toBe(false);
+      expect(round().shouldCoupDeGrace(victim(4), true)).toBe(false);
+    });
+
+    it('spares party members', () => {
+      const companion = victim(4);
+      (GameState.PartyManager as any).party = [companion];
+      expect(round().shouldCoupDeGrace(companion, false)).toBe(false);
+      (GameState.PartyManager as any).party = [];
+    });
+
+    it('never happens in TSL', () => {
+      (GameState as any).GameKey = 'TSL';
+      expect(round().shouldCoupDeGrace(victim(1), false)).toBe(false);
+    });
+
+    it('hits whatever the roll and kills', () => {
+      class EffectDeath {
+        ints: number[] = [];
+        creator: any;
+        setDurationType(){}
+        setCreator(c: any){ this.creator = c; }
+        setInt(i: number, v: number){ this.ints[i] = v; }
+      }
+      (GameState as any).GameEffectFactory = { EffectDeath };
+      const sword = { ...makeWeapon({ damage: 5 }), hasKeen: () => false, properties: [] as any[] };
+      const fighter = makeCreature({ right: sword });
+      const combat = new CombatRound(fighter);
+      jest.spyOn(combat, 'queueOnHitEffects').mockImplementation(() => {});
+      combat.rollD20 = () => 1;
+      const target = { ...victim(2), getArmorClassVersus: () => 50 };
+      combat.calculateWeaponAttack(fighter, sword, ModuleCreatureArmorSlot.RIGHTHAND, makeAction(target));
+      const attack = combat.attackList[0];
+      expect(attack.attackResult).toBe(AttackResult.AUTOMATIC_HIT);
+      expect(attack.pendingOnHitEffects).toHaveLength(1);
+      expect(attack.pendingOnHitEffects[0]).toMatchObject({ creator: fighter, ints: [0, 1] });
     });
   });
 });

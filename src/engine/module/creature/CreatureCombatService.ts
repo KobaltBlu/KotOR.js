@@ -14,6 +14,7 @@ import { WeaponWield } from '@core/enums/combat/WeaponWield';
 import { GameEffectDurationType } from '@core/enums/effects/GameEffectDurationType';
 import { GameEffectSetStateType } from '@core/enums/effects/GameEffectSetStateType';
 import { GameEffectType } from '@core/enums/effects/GameEffectType';
+import { GameEngineType } from '@core/enums/engine/GameEngineType';
 import { ModuleCreatureAmbientState } from '@core/enums/module/ModuleCreatureAmbientState';
 import { AILevel } from '@core/enums/module/AILevel';
 import { ModuleCreatureAnimState } from '@core/enums/module/ModuleCreatureAnimState';
@@ -29,6 +30,7 @@ import {
 } from '@engine/combat';
 import {
   COMBAT_STATE_DURATION_MS,
+  END_ROUND_SCRIPT_INTERVAL_MS,
   ExcitedDurationRow,
   getExcitedDurationMs,
   hasLivingCombatTarget,
@@ -96,6 +98,7 @@ export class CreatureCombatService {
    */
   updateCombatTick(delta = 0){
     this.updateCombatStateTimer(delta);
+    this.updateEndRoundScript(delta);
     this.updateExcitedDuration(delta);
     updateClientCombatMode(this.host);
     this.updateCombat(delta);
@@ -385,6 +388,21 @@ export class CreatureCombatService {
       }
       this.host.weaponPowered(false);
     }
+  }
+
+  /**
+   * TSL runs the end-of-round script every 3 seconds of combat in which the
+   * creature neither attacks, casts, uses an item nor holds a total defense,
+   * the controlled character included. Each of those starts the count again.
+   */
+  updateEndRoundScript(delta = 0){
+    if(GameState.GameKey !== GameEngineType.TSL) return;
+    if(!this.host.combatData.combatState || this.host.isDead()) return;
+    if(this.host.endRoundScriptTimer <= 0){
+      this.host.runEndRoundScript();
+      this.host.endRoundScriptTimer = END_ROUND_SCRIPT_INTERVAL_MS;
+    }
+    this.host.endRoundScriptTimer -= 1000 * delta;
   }
 
   isActivelyPursuingCombatTarget(): boolean {

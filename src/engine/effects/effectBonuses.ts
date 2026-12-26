@@ -1,4 +1,5 @@
 import { GameEffectType } from "@core/enums/effects/GameEffectType";
+import { GameEngineType } from "@core/enums/engine/GameEngineType";
 import type { GameEffect } from "@engine/effects/GameEffect";
 import type { GameObject } from "@engine/module/game-object/GameObject";
 import { GameState } from "@engine/runtime/GameState";
@@ -200,7 +201,8 @@ export function attackTypeMatches(limit: number, attackType: number): boolean {
  * only left out when the attack is known to be another kind.
  *
  * A critical hit rolls bonus dice again. A flat bonus tied to one kind of
- * attack, as weapons give, is only added once. Of the bonuses that aren't tied,
+ * attack, as weapons give, is only added once, and in TSL a bonus that isn't
+ * tied is too, dice or not. Of the bonuses that aren't tied,
  * the highest from each spell counts for every damage type; of the penalties
  * that are, only the worst.
  */
@@ -214,12 +216,14 @@ export function getDamageIncreaseBonusesByChannel(
   const versus = describeVersus(options.versus);
   // Effects of which only the highest code counts, by the group they compete in.
   const highest = new Map<string, { code: number; channel: number; increase: boolean; tied: boolean }>();
+  const untiedMultiplies = GameState.GameKey !== GameEngineType.TSL;
   const add = (code: number, channel: number, increase: boolean, tied: boolean) => {
     if(tied && !increase){
       channels[channel] -= code;
       return;
     }
-    const amount = resolveDamageBonusCode(code, tied && code < 6 ? { ...options, critMultiplier: 1 } : options);
+    const multiplies = tied ? code >= 6 : untiedMultiplies;
+    const amount = resolveDamageBonusCode(code, multiplies ? options : { ...options, critMultiplier: 1 });
     channels[channel] += increase ? amount : -amount;
   };
 

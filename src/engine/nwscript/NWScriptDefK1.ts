@@ -420,7 +420,9 @@ NWScriptDefK1.Actions = {
     args: [],
     action: function(this: NWScriptInstance, args: []){
       if(isCreature(this.caller)){
+        if(!this.caller.area || !this.caller.getCommadable()) return;
         const action = new GameState.ActionFactory.ActionRandomWalk();
+        action.setHome(this.caller.position, this.caller.area.id);
         this.caller.actionQueue.add(action);
       }
     }
@@ -5696,6 +5698,10 @@ NWScriptDefK1.Actions = {
     args: [],
     action: function(this: NWScriptInstance, args: []){
       if(!isCreature(this.caller)){
+        return;
+      }
+
+      if((this.caller as Creature).getIsPC?.()){
         return;
       }
 

@@ -1,6 +1,7 @@
 import { Action } from "@engine/actions/Action";
 import { ActionStatus } from "@core/enums/actions/ActionStatus";
 import { ActionType } from "@core/enums/actions/ActionType";
+import { GameState } from "@engine/runtime/GameState";
 import { isCreature } from "@engine/module/guards/isCreature";
 
 /**
@@ -29,13 +30,12 @@ export class ActionSurrenderToEnemies extends Action {
       return ActionStatus.FAILED;
     }
 
-    // == 1 → FAILED (plot/immortal gate)
-    if(this.owner.plot){
+    // Only the controlled character refuses.
+    if(this.owner === GameState.PartyManager.getCurrentPlayer()){
       return ActionStatus.FAILED;
     }
 
     this.owner.surrenderToEnemies(false);
-    this.owner.setCommandable(false);
     return ActionStatus.COMPLETE;
   }
 

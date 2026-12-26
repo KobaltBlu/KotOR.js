@@ -1,3 +1,4 @@
+import { END_ROUND_SCRIPT_INTERVAL_MS } from "@engine/combat/combatEngagement";
 import { CombatRound } from "@engine/combat/CombatRound";
 import {
   desiredAttackRange,
@@ -199,6 +200,7 @@ export class ActionPhysicalAttacks extends Action {
     }
 
 
+    this.owner.endRoundScriptTimer = END_ROUND_SCRIPT_INTERVAL_MS;
     this.owner.resetExcitedDuration();
 
     // Dazed creatures (e.g. just after Force Push) give up the attack.

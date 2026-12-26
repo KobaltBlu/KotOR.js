@@ -1,3 +1,4 @@
+import { END_ROUND_SCRIPT_INTERVAL_MS } from "@engine/combat/combatEngagement";
 import { Action } from "@engine/actions/Action";
 import { SpellCastInstance } from "@engine/combat";
 import { ActionParameterType } from "@core/enums/actions/ActionParameterType";
@@ -366,6 +367,10 @@ export class ActionItemCastSpell extends Action {
   }
 
   update(delta: number = 0): ActionStatus {
+    if(isCreature(this.owner)){
+      this.owner.endRoundScriptTimer = END_ROUND_SCRIPT_INTERVAL_MS;
+    }
+
     // Self-stamped casts: prefer this.owner when DWORD id matches this.owner.id so a
     // colliding ObjectList entry (companion on PLAYER_ID) cannot become MoveTo.
     const targetParam = this.parameters[0];

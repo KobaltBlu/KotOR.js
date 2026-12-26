@@ -173,10 +173,7 @@ export function mitigateDamageAmount(
   let amount = Math.max(0, damage);
   amount = applyDamageImmunity(target, amount, damageFlags);
   amount = applyDamageResistance(target, amount, damageFlags);
-  // skips DR when power tier == 6 (magical/max)
-  if(attackPower !== 6){
-    amount = applyDamageReduction(target, amount, attackPower);
-  }
+  amount = applyDamageReduction(target, amount, attackPower);
   return Math.max(0, amount);
 }
 
