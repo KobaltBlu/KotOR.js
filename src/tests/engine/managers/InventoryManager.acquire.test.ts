@@ -9,6 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, jest } from "@jest/globals
 class FakeItem {
   newItem = 0;
   stack = 1;
+  baseItem = { stacking: 99 };
   constructor(public tag: string) {}
   initProperties() {}
   setInfinite() {}

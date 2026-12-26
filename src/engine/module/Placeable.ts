@@ -881,17 +881,7 @@ export class Placeable extends GameObject {
   loadItem( template: GFFObject){
     let item = new GameState.Module.Area.Item(template);
     item.initProperties();
-    item.load();
-    let hasItem = this.getItemByTag(item.getTag());
-    if(hasItem){
-      hasItem.setStackSize(hasItem.getStackSize() + 1);
-      hasItem.setPossessor(this);
-      return hasItem;
-    }else{
-      this.inventory.push(item);
-      item.setPossessor(this);
-      return item;
-    }
+    return this.addItem(item);
   }
 
   /**
