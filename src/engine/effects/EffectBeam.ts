@@ -18,7 +18,8 @@ import type { GameObject } from "@engine/module/game-object/GameObject";
  * @license {@link https://www.gnu.org/licenses/gpl-3.0.txt|GPLv3}
  */
 export class EffectBeam extends GameEffect {
-  modelName: string;
+  /** Not set for a number no beam belongs to: nothing is drawn. */
+  modelName?: string;
   model: GpuOdysseyModel;
   visualEffect: any;
 
@@ -88,14 +89,18 @@ export class EffectBeam extends GameEffect {
       case 615:
         this.modelName = 'v_stunray_dur';
       break;
-      default:
-        this.modelName = 'v_coldray_dur';
+      case 622:
+        this.modelName = 'v_flamep_dur';
+      break;
+      case 623:
+        this.modelName = 'v_flamepl_dur';
       break;
     }
     return this;
   }
 
   loadModel(): Promise<void> {
+    if(!this.modelName) return Promise.resolve();
     return new Promise<void>( ( resolve ) => {
       MDLLoader.loader.load(this.modelName)
       .then((mdl: OdysseyModel) => {

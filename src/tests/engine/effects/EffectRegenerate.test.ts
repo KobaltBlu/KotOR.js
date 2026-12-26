@@ -16,6 +16,7 @@ const mockState: any = {
 jest.mock('@engine/runtime/GameState', () => ({ GameState: mockState }));
 
 import { GameEffectDurationType } from '@core/enums/effects/GameEffectDurationType';
+import { GameObjectType } from '@core/enums/module/GameObjectType';
 import { EffectHeal } from '@engine/effects/EffectHeal';
 import { EffectHealForcePoints } from '@engine/effects/EffectHealForcePoints';
 import { EffectRegenerate } from '@engine/effects/EffectRegenerate';
@@ -36,7 +37,11 @@ function regenerate(property: number): EffectRegenerate {
 beforeEach(() => {
   mockClock.now = 0;
   mockState.GameEffectFactory = { EffectHeal, EffectHealForcePoints };
-  wearer = { addEffect: jest.fn() };
+  wearer = {
+    objectType: GameObjectType.Creature, addEffect: jest.fn(),
+    hp: 10, getHP(){ return this.hp; }, getMaxHP: () => 20,
+    fp: 10, getFP(){ return this.fp; }, getMaxFP: () => 20,
+  };
 });
 
 describe('EffectRegenerate', () => {
@@ -65,5 +70,23 @@ describe('EffectRegenerate', () => {
     expect(heal).toBeInstanceOf(EffectHealForcePoints);
     expect(heal.getDurationType()).toBe(GameEffectDurationType.INSTANT);
     expect(heal.discardAfterApply).toBe(true);
+  });
+
+  it('waits while there is nothing to regain, and gives the fallen nothing', () => {
+    const vitality = regenerate(35);
+    const force = regenerate(54);
+    mockClock.now = 6000;
+    wearer.hp = 20;
+    wearer.fp = 20;
+    vitality.update(0);
+    force.update(0);
+    wearer.hp = 0;
+    wearer.fp = 10;
+    vitality.update(0);
+    force.update(0);
+    expect(wearer.addEffect).not.toHaveBeenCalled();
+    wearer.hp = 19;
+    vitality.update(0);
+    expect(wearer.addEffect).toHaveBeenCalledTimes(1);
   });
 });

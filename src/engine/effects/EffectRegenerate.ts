@@ -1,5 +1,7 @@
 import { GameEffectDurationType } from "@core/enums/effects/GameEffectDurationType";
 import { GameEffectType } from "@core/enums/effects/GameEffectType";
+import { GameEngineType } from "@core/enums/engine/GameEngineType";
+import { isCreature } from "@engine/module/guards/isCreature";
 import { GameState } from "@engine/runtime/GameState";
 import { GameEffect } from "@engine/effects/GameEffect";
 
@@ -35,8 +37,17 @@ export class EffectRegenerate extends GameEffect {
     this.setInt(3, GameState.module.timeManager.pauseTime);
   }
 
+  /** The fallen and those with nothing to regain get no beat. */
+  private isNeeded(): boolean {
+    const target = this.object;
+    if(!target || target.getHP() <= 0) return false;
+    if(this.getInt(4) === 54) return isCreature(target) && target.getFP() < target.getMaxFP();
+    return target.getHP() < target.getMaxHP();
+  }
+
   update(delta = 0){
     super.update(delta);
+    if(!this.isNeeded()) return;
 
     const milliseconds_elapsed = GameState.module.timeManager.getMilisecondsElapsed(this.getInt(2), this.getInt(3));
     if(milliseconds_elapsed >= this.getInt(1)){
@@ -53,6 +64,7 @@ export class EffectRegenerate extends GameEffect {
         eHealFP.setExpireDay(0);
         eHealFP.setExpireTime(0);
         eHealFP.setInt(0, this.getInt(0));
+        eHealFP.setInt(1, this.getInt(4));
         eHealFP.initialize();
         this.object.addEffect(eHealFP);
         eHealFP.setSkipOnLoad(true);
@@ -67,6 +79,8 @@ export class EffectRegenerate extends GameEffect {
         eHeal.setExpireDay(0);
         eHeal.setExpireTime(0);
         eHeal.setInt(0, this.getInt(0));
+        // TSL doesn't log every beat of a regeneration.
+        if(GameState.GameKey === GameEngineType.TSL) eHeal.setInt(2, 1);
         eHeal.initialize();
         this.object.addEffect(eHeal);
         eHeal.setSkipOnLoad(true);

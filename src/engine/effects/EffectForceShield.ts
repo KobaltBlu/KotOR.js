@@ -1,5 +1,7 @@
 import { GameState } from "@engine/runtime/GameState";
 import { GameEffectType } from "@core/enums/effects/GameEffectType";
+import { GameEngineType } from "@core/enums/engine/GameEngineType";
+import { isCreature } from "@engine/module/guards/isCreature";
 import { GameEffect } from "@engine/effects/GameEffect";
 import type { SWForceShield } from "@engine/rules/SWForceShield";
 
@@ -37,6 +39,11 @@ export class EffectForceShield extends GameEffect {
     if(this.applied)
       return;
 
+    // Only creatures carry a shield, and only one: a new one takes the old one's place.
+    if(!isCreature(this.object)) return;
+    const worn = this.object.effects.find((effect) => effect !== this && effect.type === GameEffectType.EffectForceShield);
+    if(worn) this.object.removeEffect(worn);
+
     super.onApply();
     
     let eVisualEffect = new GameState.GameEffectFactory.EffectVisualEffect();
@@ -46,7 +53,7 @@ export class EffectForceShield extends GameEffect {
     eVisualEffect.setDuration(this.duration);
     eVisualEffect.setExpireDay(this.expireDay);
     eVisualEffect.setExpireTime(this.expireTime);
-    eVisualEffect.setInt(0, this.forceShield.visualeffectdef);
+    eVisualEffect.setInt(0, this.forceShield.getVisual(this.object.appearance));
     eVisualEffect.initialize();
     this.object.addEffect(eVisualEffect);
     eVisualEffect.setSkipOnLoad(true);
@@ -68,6 +75,7 @@ export class EffectForceShield extends GameEffect {
     eDamageResistEffect.setInt(1, this.forceShield.resistance);
     eDamageResistEffect.setInt(2, this.forceShield.amount);
     eDamageResistEffect.setInt(3, this.forceShield.vulnerflags);
+    if(GameState.GameKey === GameEngineType.TSL) eDamageResistEffect.setInt(4, 1);
 
   }
 
