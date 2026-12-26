@@ -394,9 +394,9 @@ export const TabDLGEditor = function (props: BaseTabProps) {
     {
       label: "View",
       children: [
-        { label: "Graph", onClick: () => { tab.viewMode = "graph"; bump(); }, checked: tab.viewMode === "graph" },
-        { label: "Tree", onClick: () => { tab.viewMode = "tree"; bump(); }, checked: tab.viewMode === "tree" },
-        { label: "Catalog", onClick: () => { tab.viewMode = "catalog"; bump(); }, checked: tab.viewMode === "catalog" },
+        { label: "Graph", onClick: () => { tab.setView({ viewMode: "graph" }); }, checked: tab.viewMode === "graph" },
+        { label: "Tree", onClick: () => { tab.setView({ viewMode: "tree" }); }, checked: tab.viewMode === "tree" },
+        { label: "Catalog", onClick: () => { tab.setView({ viewMode: "catalog" }); }, checked: tab.viewMode === "catalog" },
         {
           label: "Unreachable Lines",
           onClick: () => showUnreached(!(onlyUnreached && tab.viewMode === "catalog")),
@@ -405,13 +405,13 @@ export const TabDLGEditor = function (props: BaseTabProps) {
         { separator: true },
         {
           label: "Horizontal graph",
-          onClick: () => { tab.graphLayout = "horizontal"; bump(); },
+          onClick: () => { tab.setView({ graphLayout: "horizontal" }); },
           checked: tab.graphLayout === "horizontal",
           disabled: tab.viewMode !== "graph",
         },
         {
           label: "Vertical graph",
-          onClick: () => { tab.graphLayout = "vertical"; bump(); },
+          onClick: () => { tab.setView({ graphLayout: "vertical" }); },
           checked: tab.graphLayout === "vertical",
           disabled: tab.viewMode !== "graph",
         },
@@ -476,7 +476,7 @@ export const TabDLGEditor = function (props: BaseTabProps) {
             type="button"
             className={`dlg-rail__mode${tab.viewMode === mode ? " is-active" : ""}`}
             aria-pressed={tab.viewMode === mode}
-            onClick={() => { tab.viewMode = mode; bump(); }}
+            onClick={() => { tab.setView({ viewMode: mode }); }}
           >
             {mode}
           </button>
@@ -581,7 +581,7 @@ export const TabDLGEditor = function (props: BaseTabProps) {
           onDeleteNode={deleteNode}
           walkthrough={walkthrough}
           layout={tab.graphLayout}
-          onLayoutChange={(next) => { tab.graphLayout = next; bump(); }}
+          onLayoutChange={(next) => { tab.setView({ graphLayout: next }); }}
         />
       ) : null}
       {tab.viewMode === "tree" ? (

@@ -8,7 +8,7 @@ import { changedLine } from "@apps/forge/dlg/dlgChange";
 import { parentOf, stepLine, type DLGDirection } from "@apps/forge/dlg/dlgSteps";
 import { DLGVisits } from "@apps/forge/dlg/dlgVisits";
 import { prefetchDlgNodeTexts } from "@apps/forge/dlg/dlgLocString";
-import { forgeDlgSettings } from "@apps/forge/settings/forgeEditorsSettings";
+import { forgeDlgSettings, type DLGGraphLayout, type DLGViewMode, type ForgeDLGSettings } from "@apps/forge/settings/forgeEditorsSettings";
 
 /**
  * Conversation editor tab for.dlg GFF files.
@@ -35,8 +35,8 @@ export class TabDLGEditorState extends TabState {
   private visits = new DLGVisits();
   /** Which line was selected when each undo step was taken. */
   private selectedThen = new WeakMap<ForgeDLG, string>();
-  viewMode: "graph" | "tree" | "catalog" = "graph";
-  graphLayout: "horizontal" | "vertical" = forgeDlgSettings.get().graphLayout;
+  viewMode: DLGViewMode = forgeDlgSettings.get().viewMode;
+  graphLayout: DLGGraphLayout = forgeDlgSettings.get().graphLayout;
   walkthrough = false;
   textByNodeId: Map<string, string> = new Map();
 
@@ -74,6 +74,13 @@ export class TabDLGEditorState extends TabState {
   get parentId(): string | undefined {
     const id = this.selectedId;
     return id && this.dlg.getNode(id) ? parentOf(this.dlg, id, this.via) : undefined;
+  }
+
+  /** Change the view of this tab, and of those opened after it. */
+  setView(view: Partial<ForgeDLGSettings>): void {
+    Object.assign(this, view);
+    forgeDlgSettings.set(view);
+    this.processEventListener("onEditorFileChange", [this]);
   }
 
   private isThere = (id: string): boolean => id === "root" || !!this.dlg.getNode(id);

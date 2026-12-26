@@ -63,6 +63,7 @@ export type HexOffsetDisplay = "hex" | "dec";
 export type HexBytesPerRow = 8 | 16 | 32;
 export type TwoDACellWrap = "clip" | "wrap";
 export type DLGGraphLayout = "horizontal" | "vertical";
+export type DLGViewMode = "graph" | "tree" | "catalog";
 export type ImageFilterMode = "nearest" | "linear";
 export type ImageDefaultZoom = "fit" | "100";
 
@@ -151,6 +152,7 @@ export interface ForgeBlueprintsSettings {
 }
 
 export interface ForgeDLGSettings {
+  viewMode: DLGViewMode;
   graphLayout: DLGGraphLayout;
 }
 
@@ -285,6 +287,7 @@ export const DEFAULT_FORGE_BLUEPRINTS_SETTINGS: ForgeBlueprintsSettings = {
 };
 
 export const DEFAULT_FORGE_DLG_SETTINGS: ForgeDLGSettings = {
+  viewMode: "graph",
   graphLayout: "vertical",
 };
 
@@ -521,6 +524,7 @@ export function sanitizeBlueprintsSettings(value: unknown): ForgeBlueprintsSetti
 export function sanitizeDlgSettings(value: unknown): ForgeDLGSettings {
   const raw = asSettingsRecord(value);
   return {
+    viewMode: sanitizeEnum(raw.viewMode, ["graph", "tree", "catalog"] as const, DEFAULT_FORGE_DLG_SETTINGS.viewMode),
     graphLayout: sanitizeEnum(raw.graphLayout, ["horizontal", "vertical"] as const, DEFAULT_FORGE_DLG_SETTINGS.graphLayout),
   };
 }

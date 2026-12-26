@@ -191,12 +191,13 @@
   position: absolute;
   left: 50%;
   top: 50%;
-  transform-origin: center center;
+  transform-origin: 0 0;
 }
 
 .dlg-graph__svg {
   position: absolute;
-  inset: 0;
+  left: 0;
+  top: 0;
   overflow: visible;
   pointer-events: none;
 }
@@ -232,12 +233,12 @@
 
 .dlg-graph__slot {
   position: absolute;
-  width: 280px;
   pointer-events: auto;
 }
 
 .dlg-graph__col-label {
   position: absolute;
+  white-space: nowrap;
   font-size: var(--forge-font-size-sm);
   letter-spacing: 0.06em;
   text-transform: uppercase;
@@ -265,6 +266,12 @@
   cursor: pointer;
 }
 
+.dlg-graph__fit {
+  width: 48px;
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+}
+
 .dlg-graph__layout-btn.is-active {
   border-color: var(--forge-accent);
   color: var(--forge-text-bright, var(--forge-text));
@@ -276,7 +283,7 @@
   z-index: 4;
   display: flex;
   gap: 6px;
-  height: 36px;
+  height: 32px;
   pointer-events: auto;
 
   > button {
@@ -320,34 +327,40 @@
 
 .dlg-card {
   --dlg-kind: var(--forge-accent);
-  width: 280px;
-  min-height: 168px;
-  display: flex;
-  flex-direction: column;
-  text-align: left;
-  border-radius: 10px;
+  position: relative;
+  height: 100%;
+  border-radius: 8px;
   border: 1px solid var(--forge-border);
-  border-left: 5px solid var(--dlg-kind);
+  border-left: 4px solid var(--dlg-kind);
   background: var(--forge-bg-elevated, var(--forge-bg));
   color: inherit;
-  box-shadow: 0 8px 24px color-mix(in srgb, #000 28%, transparent);
   overflow: hidden;
 }
 
 .dlg-card__hit {
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  flex: 1;
-  min-height: 0;
-  width: 100%;
+  align-items: stretch;
   justify-content: flex-start;
+  gap: 4px;
+  width: 100%;
+  height: 100%;
   text-align: left;
-  padding: 8px 10px 6px;
+  padding: 7px 10px;
   border: 0;
   background: transparent;
   color: inherit;
   cursor: pointer;
+
+  &:hover {
+    background: color-mix(in srgb, var(--dlg-kind) 10%, transparent);
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--forge-accent);
+    outline-offset: -3px;
+    border-radius: 6px;
+  }
 }
 
 .dlg-card--entry {
@@ -363,98 +376,57 @@
 .dlg-card--start {
   --dlg-kind: var(--forge-text-muted, var(--forge-border));
   border-style: dashed;
-  border-left-style: dashed;
-}
-
-.dlg-card--link {
-  box-shadow: none;
-  outline: 1px dashed color-mix(in srgb, #9b6bde 70%, var(--forge-border));
-  outline-offset: -1px;
 }
 
 .dlg-card--node.is-selected {
-  outline: 2px solid var(--dlg-kind, var(--forge-accent));
-  outline-offset: 0;
-}
-
-.dlg-card--link.is-selected {
-  outline: 2px solid #9b6bde;
-}
-
-.dlg-card__linkbar {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  flex-wrap: wrap;
-  padding: 5px 8px 4px;
-  background: color-mix(in srgb, #9b6bde 22%, var(--forge-bg));
-  border-bottom: 1px dashed color-mix(in srgb, #9b6bde 55%, var(--forge-border));
+  border-color: var(--dlg-kind);
+  outline: 1px solid var(--dlg-kind);
 }
 
 .dlg-card__meta {
   display: flex;
-  justify-content: space-between;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
+  flex: 0 0 auto;
   font-size: var(--forge-font-size-sm);
-  letter-spacing: 0.04em;
 }
 
 .dlg-card__kind {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 1px 7px;
-  border-radius: 999px;
-  font-size: var(--forge-font-size-sm);
+  flex: 0 0 auto;
   font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-  border: 1px solid color-mix(in srgb, var(--dlg-kind, var(--forge-accent)) 55%, var(--forge-border));
-  background: color-mix(in srgb, var(--dlg-kind, var(--forge-accent)) 18%, transparent);
+  font-variant-numeric: tabular-nums;
   color: var(--forge-text-bright, var(--forge-text));
 }
 
 .dlg-card__kind--entry {
-  --dlg-kind: #c9963a;
+  color: light-dark(#795a23, #d9a94e);
 }
 
 .dlg-card__kind--reply {
-  --dlg-kind: #4a9fc9;
+  color: light-dark(#2f6681, #6bb5da);
 }
 
-.dlg-card__kind--link {
-  --dlg-kind: #9b6bde;
-}
-
-.dlg-card__kind--start {
-  --dlg-kind: var(--forge-text-muted, var(--forge-text));
-}
-
-.dlg-card__id {
-  opacity: 0.7;
-  text-transform: none;
-  font-variant-numeric: tabular-nums;
-}
-
-.dlg-card__title {
-  font-weight: 600;
-  color: var(--forge-text-bright, var(--forge-text));
-  overflow-wrap: anywhere;
+.dlg-card__mark {
+  flex: 0 0 auto;
+  white-space: nowrap;
+  color: var(--forge-text-muted, var(--forge-text));
 }
 
 .dlg-card__body {
-  flex: 1;
-  min-height: 4.8em;
-  max-height: 7.8em;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
   font-size: 0.8rem;
   line-height: 1.35;
-  white-space: pre-wrap;
   overflow-wrap: anywhere;
-  overflow: auto;
+  white-space: normal;
+
+  .dlg-card--node & {
+    -webkit-line-clamp: 6;
+  }
 }
 
-.dlg-card__chips,
 .dlg-list-row {
   display: flex;
   gap: 4px;
@@ -462,16 +434,25 @@
   flex-wrap: wrap;
 }
 
+// Over the card's text, while the card is pointed at or has the focus.
 .dlg-card__actions {
+  position: absolute;
+  right: 6px;
+  bottom: 6px;
   display: flex;
   gap: 2px;
-  padding: 0 8px 8px;
-  pointer-events: auto;
+  opacity: 0;
+  pointer-events: none;
+
+  .dlg-card:hover &,
+  .dlg-card:focus-within & {
+    opacity: 1;
+    pointer-events: auto;
+  }
 }
 
 .dlg-card__act {
-  flex: 1;
-  min-width: 0;
+  width: 28px;
   height: 24px;
   border: 1px solid var(--forge-border);
   border-radius: 4px;
@@ -486,8 +467,12 @@
 }
 
 .dlg-card__act:disabled {
-  opacity: 0.35;
+  color: var(--forge-text-muted, var(--forge-text));
   cursor: default;
+
+  i {
+    opacity: 0.35;
+  }
 }
 
 .dlg-card__act.is-danger:hover:not(:disabled) {

@@ -1,6 +1,7 @@
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { formatDlgNodeLine, locStringIsEmpty } from "@apps/forge/dlg/dlgLocString";
 import { dlgConditionLabel } from "@apps/forge/dlg/dlgConditionLabel";
+import { CARD, CENTER_CARD, fitPan, fitScale, placeGraph, zoomAt, type Point, type Size } from "@apps/forge/dlg/dlgGraphLayout";
 import { buildFocusNeighborhood, type DLGNeighborhoodEdge } from "@apps/forge/dlg/dlgNeighborhood";
 import type { ForgeDLG } from "@apps/forge/dlg/ForgeDLG";
 import { DLG_NEIGHBOR_CAP, type ForgeDLGLink, type ForgeDLGNode } from "@apps/forge/dlg/ForgeDLGTypes";
@@ -14,10 +15,8 @@ import type { DLGGraphLayout } from "@apps/forge/settings/forgeEditorsSettings";
  * @license {@link https://www.gnu.org/licenses/gpl-3.0.txt|GPLv3}
  */
 
-const CARD_W = 280;
-const CARD_H = 220;
-const COL_GAP = 88;
-const ROW_GAP = 24;
+/** How much a button or key zooms. */
+const ZOOM_STEP = 1.2;
 
 export interface DLGFocusGraphProps {
   dlg: ForgeDLG;
@@ -44,15 +43,13 @@ function cardBody(node: ForgeDLGNode | undefined, texts?: ReadonlyMap<string, st
     return { title: "Broken link", body: "Target node is missing." };
   }
   const preview = formatDlgNodeLine(node, texts).replace(/\s+/g, " ").trim();
-  const kind = node.kind === "entry" ? "NPC" : "PC";
   let body = preview;
   if (!body && locStringIsEmpty(node.text) && node.links.length) {
     body = "Continue";
   } else if (!body) {
     body = "End conversation";
   }
-  const title = node.speaker || (node.kind === "reply" ? "Player" : kind);
-  return { title, body };
+  return { title: node.speaker, body };
 }
 
 function ActionBtn(props: {
@@ -67,6 +64,7 @@ function ActionBtn(props: {
       type="button"
       className={`dlg-card__act${props.danger ? " is-danger" : ""}`}
       title={props.title}
+      aria-label={props.title}
       disabled={props.disabled}
       onClick={(e) => {
         e.preventDefault();
@@ -82,23 +80,12 @@ function ActionBtn(props: {
   );
 }
 
-function kindName(kind: string): string {
-  if (kind === "reply") {
-    return "Reply";
-  }
-  if (kind === "start") {
-    return "Start";
-  }
-  return "Entry";
-}
-
 function DLGNodeCard(props: {
   node: ForgeDLGNode | undefined;
   /** Its number in the file, "E12". */
   name?: string;
   kindHint?: string;
   role?: "node" | "link";
-  link?: ForgeDLGLink;
   selected?: boolean;
   shared?: number;
   condition?: string;
@@ -119,49 +106,27 @@ function DLGNodeCard(props: {
   const copy = cardBody(props.node, props.texts);
   const kind = props.node?.kind || props.kindHint || "entry";
   const isLink = props.role === "link";
-  const chips: string[] = [];
-  if (props.node?.script) {
-    chips.push(`do ${props.node.script}`);
-  }
-  if (props.node?.voResRef) {
-    chips.push("VO");
-  }
-  if (!isLink && props.shared && props.shared > 1) {
-    chips.push(`×${props.shared}`);
-  }
   const hasActions = props.canReorder || props.canUnlink || props.canDelete;
-  const reuse = !!props.link && (props.link.isChild > 0 || (props.shared || 0) > 1);
+  const shared = (props.shared ?? 0) > 1;
+  const title = copy.title && kind === "entry" ? `${copy.title}:` : copy.title;
   return (
     <div
       className={`dlg-card dlg-card--${kind}${isLink ? " dlg-card--link" : " dlg-card--node"}${props.selected ? " is-selected" : ""}`}
-      onWheel={(e) => e.stopPropagation()}
       onContextMenu={props.onContextMenu}
     >
-      {isLink ? (
-        <div className="dlg-card__linkbar">
-          <span className="dlg-card__kind dlg-card__kind--link">
-            <i className="fa-solid fa-link" aria-hidden /> Link
-          </span>
-          {props.condition ? (
-            <span className="dlg-chip dlg-chip--cond" title={props.condition}>if {props.condition}</span>
-          ) : null}
-          {reuse ? <span className="dlg-chip" title="Points at a shared node">reuse</span> : null}
-        </div>
-      ) : null}
-      <button type="button" className="dlg-card__hit" title={copy.body} onClick={props.onClick}>
+      <button type="button" className="dlg-card__hit" title={props.selected ? "Edit the text" : copy.body} onClick={props.onClick}>
         <div className="dlg-card__meta">
-          <span className={`dlg-card__kind dlg-card__kind--${kind}`}>{kindName(kind)}</span>
-          {props.name ? <span className="dlg-card__id">{props.name}</span> : null}
+          <span className={`dlg-card__kind dlg-card__kind--${kind}`}>{props.name || "Missing"}</span>
+          {props.condition ? (
+            <span className="dlg-chip dlg-chip--cond" title={`Only if ${props.condition}`}>if {props.condition}</span>
+          ) : null}
+          {props.node?.script ? <span className="dlg-chip" title={`Runs ${props.node.script}`}>{props.node.script}</span> : null}
+          {props.node?.voResRef ? <i className="fa-solid fa-volume-high dlg-card__mark" title={`Voice: ${props.node.voResRef}`} role="img" aria-label="Has a voice clip" /> : null}
+          {shared ? <span className="dlg-card__mark" title={`${props.shared} links lead here`}><i className="fa-solid fa-link" aria-hidden /> {props.shared}</span> : null}
         </div>
-        <div className="dlg-card__title">{copy.title}</div>
-        <div className="dlg-card__body">{copy.body}</div>
-        {chips.length ? (
-          <div className="dlg-card__chips">
-            {chips.slice(0, 3).map((chip) => (
-              <span key={chip} className="dlg-chip">{chip}</span>
-            ))}
-          </div>
-        ) : null}
+        <div className="dlg-card__body">
+          {title ? <strong>{title} </strong> : null}{copy.body}
+        </div>
       </button>
       {hasActions ? (
         <div className="dlg-card__actions">
@@ -193,96 +158,6 @@ function DLGNodeCard(props: {
   );
 }
 
-interface SlotPoint {
-  left: number;
-  top: number;
-}
-
-interface GraphGeometry {
-  width: number;
-  height: number;
-  center: SlotPoint;
-  inbound: SlotPoint[];
-  outbound: SlotPoint[];
-  add: SlotPoint;
-  inLabel: SlotPoint;
-  outLabel: SlotPoint;
-}
-
-function stackOffsets(count: number, size: number, gap: number): number[] {
-  if (count <= 0) {
-    return [];
-  }
-  const total = count * size + (count - 1) * gap;
-  const start = -total / 2;
-  const offsets: number[] = [];
-  for (let i = 0; i < count; i++) {
-    offsets.push(start + i * (size + gap));
-  }
-  return offsets;
-}
-
-function graphGeometry(layout: DLGGraphLayout, inboundCount: number, outboundCount: number): GraphGeometry {
-  if (layout === "vertical") {
-    const laneCount = Math.max(inboundCount, outboundCount, 1);
-    const addH = 36;
-    const addGap = 12;
-    const width = Math.max(CARD_W + 200, laneCount * (CARD_W + ROW_GAP) + 160);
-    const height = CARD_H * 3 + COL_GAP * 2 + addH + addGap + 160;
-    const cx = width / 2;
-    const cy = height / 2;
-    const center = { left: cx - CARD_W / 2, top: cy - CARD_H / 2 };
-    const inboundTop = center.top - CARD_H - COL_GAP;
-    const addTop = center.top + CARD_H + addGap;
-    const outboundTop = addTop + addH + COL_GAP;
-    const inboundX = stackOffsets(inboundCount, CARD_W, ROW_GAP);
-    const outboundX = stackOffsets(outboundCount, CARD_W, ROW_GAP);
-    const inbound = inboundX.map((x) => ({ left: cx + x, top: inboundTop }));
-    const outbound = outboundX.map((x) => ({ left: cx + x, top: outboundTop }));
-    return {
-      width,
-      height,
-      center,
-      inbound,
-      outbound,
-      add: {
-        left: center.left,
-        top: addTop,
-      },
-      inLabel: { left: inbound[0]?.left ?? center.left, top: inboundTop - 22 },
-      outLabel: { left: (outboundCount ? outbound[0].left : center.left), top: outboundTop - 22 },
-    };
-  }
-
-  const height = Math.max(
-    CARD_H + 180,
-    Math.max(inboundCount, outboundCount + 1, 1) * (CARD_H + ROW_GAP) + 180,
-  );
-  const width = CARD_W * 3 + COL_GAP * 2 + 120;
-  const cx = width / 2;
-  const cy = height / 2;
-  const center = { left: cx - CARD_W / 2, top: cy - CARD_H / 2 };
-  const inboundLeft = center.left - CARD_W - COL_GAP;
-  const outboundLeft = center.left + CARD_W + COL_GAP;
-  const inboundY = stackOffsets(inboundCount, CARD_H, ROW_GAP);
-  const outboundY = stackOffsets(Math.max(outboundCount, 1), CARD_H, ROW_GAP);
-  const inbound = inboundY.map((y) => ({ left: inboundLeft, top: cy + y }));
-  const outbound = outboundY.map((y) => ({ left: outboundLeft, top: cy + y }));
-  return {
-    width,
-    height,
-    center,
-    inbound,
-    outbound,
-    add: {
-      left: outboundLeft,
-      top: outboundCount ? cy + outboundY[outboundCount - 1] + CARD_H + 8 : cy - 18,
-    },
-    inLabel: { left: inboundLeft, top: (inbound[0]?.top ?? center.top) - 22 },
-    outLabel: { left: outboundLeft, top: (outboundCount ? outbound[0].top : center.top) - 22 },
-  };
-}
-
 function edgePath(x0: number, y0: number, x1: number, y1: number, layout: DLGGraphLayout): string {
   if (layout === "vertical") {
     const mid = (y0 + y1) / 2;
@@ -312,19 +187,25 @@ export const DLGFocusGraph: React.FC<DLGFocusGraphProps> = ({
   onLayoutChange,
 }) => {
   const viewportRef = useRef<HTMLDivElement>(null);
-  const [pan, setPan] = useState({ x: 0, y: 0, scale: 1 });
+  const [view, setView] = useState<Size>({ width: 0, height: 0 });
+  // Unset, the view fits itself to the cards: until it is zoomed, or moved for the line it was moved on.
+  const [zoom, setZoom] = useState<number | undefined>(undefined);
+  const [moved, setMoved] = useState<{ of: string | undefined; pan: Point } | undefined>(undefined);
   const drag = useRef<{ x: number; y: number; px: number; py: number } | null>(null);
   // How many links each side shows; more on request, back to the start for another line.
   const [shown, setShown] = useState({ of: selectedId, cap: DLG_NEIGHBOR_CAP });
   const cap = shown.of === selectedId ? shown.cap : DLG_NEIGHBOR_CAP;
 
-  useEffect(() => {
-    setPan({ x: 0, y: 0, scale: 1 });
-  }, [layout]);
-
-  useEffect(() => {
-    setPan((prev) => ({ x: 0, y: 0, scale: prev.scale }));
-  }, [selectedId]);
+  useLayoutEffect(() => {
+    const el = viewportRef.current;
+    if (!el) return;
+    const measure = () => setView({ width: el.clientWidth, height: el.clientHeight });
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
 
   const neighborhood = useMemo(() => {
     if (!selectedId) {
@@ -348,8 +229,9 @@ export const DLGFocusGraph: React.FC<DLGFocusGraphProps> = ({
 
   const inbound = neighborhood.inbound;
   const outbound = neighborhood.outbound;
-  const geom = graphGeometry(layout, inbound.length, outbound.length);
-  const { width, height, center } = geom;
+  const geom = placeGraph(layout, inbound.length, outbound.length, view);
+  const scale = zoom ?? fitScale(geom.bounds, view);
+  const pan = moved && moved.of === selectedId ? moved.pan : fitPan(geom.bounds, view, scale);
   const ownerId = selectedId || "start";
   const addLabel = !selectedId
     ? "Add starting entry"
@@ -357,11 +239,34 @@ export const DLGFocusGraph: React.FC<DLGFocusGraphProps> = ({
       ? "Add entry"
       : "Add reply";
 
-  const onWheel = (e: React.WheelEvent) => {
-    e.preventDefault();
-    const next = Math.min(2.2, Math.max(0.4, pan.scale * (e.deltaY > 0 ? 0.92 : 1.08)));
-    setPan({ ...pan, scale: next });
+  const zoomBy = (factor: number, at: Point = { x: 0, y: 0 }) => {
+    const next = zoomAt(pan, scale, factor, at);
+    setZoom(next.scale);
+    setMoved({ of: selectedId, pan: next.pan });
   };
+  const fit = () => {
+    setZoom(undefined);
+    setMoved(undefined);
+  };
+
+  const zoomRef = useRef(zoomBy);
+  zoomRef.current = zoomBy;
+  // React's own wheel listener can't keep the page from scrolling.
+  useEffect(() => {
+    const el = viewportRef.current;
+    if (!el) return;
+    const onWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      const box = el.getBoundingClientRect();
+      const by = e.deltaY * (e.deltaMode === 1 ? 33 : 1);
+      zoomRef.current(Math.exp(Math.max(-200, Math.min(200, -by)) * 0.0012), {
+        x: e.clientX - box.left - box.width / 2,
+        y: e.clientY - box.top - box.height / 2,
+      });
+    };
+    el.addEventListener("wheel", onWheel, { passive: false });
+    return () => el.removeEventListener("wheel", onWheel);
+  }, []);
 
   const onPointerDown = (e: React.PointerEvent) => {
     if (e.button === 2) return;
@@ -376,10 +281,12 @@ export const DLGFocusGraph: React.FC<DLGFocusGraphProps> = ({
     if (!drag.current) {
       return;
     }
-    setPan({
-      ...pan,
-      x: drag.current.px + (e.clientX - drag.current.x),
-      y: drag.current.py + (e.clientY - drag.current.y),
+    setMoved({
+      of: selectedId,
+      pan: {
+        x: drag.current.px + (e.clientX - drag.current.x),
+        y: drag.current.py + (e.clientY - drag.current.y),
+      },
     });
   };
 
@@ -398,54 +305,20 @@ export const DLGFocusGraph: React.FC<DLGFocusGraphProps> = ({
     );
   };
 
+  const down = layout === "vertical";
   inbound.forEach((edge, i) => {
-    const slot = geom.inbound[i];
+    const { x, y } = geom.inbound[i];
     const kind = edge.fromId === "start" ? "start" : (edge.node?.kind || "entry");
-    if (layout === "vertical") {
-      toEdge(
-        slot.left + CARD_W / 2,
-        slot.top + CARD_H,
-        center.left + CARD_W / 2,
-        center.top,
-        `in-${edge.link.id}`,
-        kind,
-        !!dlgConditionLabel(edge.link),
-      );
-    } else {
-      toEdge(
-        slot.left + CARD_W,
-        slot.top + CARD_H / 2,
-        center.left,
-        center.top + CARD_H / 2,
-        `in-${edge.link.id}`,
-        kind,
-        !!dlgConditionLabel(edge.link),
-      );
-    }
+    const gated = !!dlgConditionLabel(edge.link);
+    if (down) toEdge(x + CARD.width / 2, y + CARD.height, 0, -CENTER_CARD.height / 2, `in-${edge.link.id}`, kind, gated);
+    else toEdge(x + CARD.width, y + CARD.height / 2, -CENTER_CARD.width / 2, 0, `in-${edge.link.id}`, kind, gated);
   });
   outbound.forEach((edge, i) => {
-    const slot = geom.outbound[i];
-    if (layout === "vertical") {
-      toEdge(
-        center.left + CARD_W / 2,
-        center.top + CARD_H,
-        slot.left + CARD_W / 2,
-        slot.top,
-        `out-${edge.link.id}`,
-        edge.node?.kind || "reply",
-        !!dlgConditionLabel(edge.link),
-      );
-    } else {
-      toEdge(
-        center.left + CARD_W,
-        center.top + CARD_H / 2,
-        slot.left,
-        slot.top + CARD_H / 2,
-        `out-${edge.link.id}`,
-        edge.node?.kind || "reply",
-        !!dlgConditionLabel(edge.link),
-      );
-    }
+    const { x, y } = geom.outbound[i];
+    const kind = edge.node?.kind || "reply";
+    const gated = !!dlgConditionLabel(edge.link);
+    if (down) toEdge(0, CENTER_CARD.height / 2, x + CARD.width / 2, y, `out-${edge.link.id}`, kind, gated);
+    else toEdge(CENTER_CARD.width / 2, 0, x, y + CARD.height / 2, `out-${edge.link.id}`, kind, gated);
   });
 
   const clickEdge = (edge: DLGNeighborhoodEdge, role: "in" | "out") => {
@@ -471,53 +344,40 @@ export const DLGFocusGraph: React.FC<DLGFocusGraphProps> = ({
     <div
       ref={viewportRef}
       className={`dlg-graph dlg-graph--${layout}`}
-      onWheel={onWheel}
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
       onPointerUp={onPointerUp}
     >
       <div
         className="dlg-graph__world"
-        style={{
-          width,
-          height,
-          marginLeft: -width / 2,
-          marginTop: -height / 2,
-          transform: `translate(${pan.x}px, ${pan.y}px) scale(${pan.scale})`,
-        }}
+        style={{ transform: `translate(${pan.x}px, ${pan.y}px) scale(${scale})` }}
       >
-        <svg className="dlg-graph__svg" width={width} height={height} viewBox={`0 0 ${width} ${height}`}>
+        <svg className="dlg-graph__svg" width={1} height={1}>
           {lines}
         </svg>
-        <div className="dlg-graph__layer" style={{ width, height }}>
-          <div className="dlg-graph__col-label" style={{ left: geom.inLabel.left, top: geom.inLabel.top }}>
-            Incoming links
-          </div>
-          <div className="dlg-graph__col-label" style={{ left: geom.outLabel.left, top: geom.outLabel.top }}>
-            Outgoing links
-          </div>
+        <div className="dlg-graph__layer">
+          {inbound.length ? (
+            <div className="dlg-graph__col-label" style={{ left: geom.inLabel.x, top: geom.inLabel.y }}>Leads here</div>
+          ) : null}
+          {outbound.length ? (
+            <div className="dlg-graph__col-label" style={{ left: geom.outLabel.x, top: geom.outLabel.y }}>{selectedId ? "Goes on to" : "Starts"}</div>
+          ) : null}
           {inbound.map((edge, i) => (
             <div
               key={edge.link.id}
               className="dlg-graph__slot"
-              style={{ left: geom.inbound[i].left, top: geom.inbound[i].top }}
+              style={{ left: geom.inbound[i].x, top: geom.inbound[i].y, ...CARD }}
             >
               {edge.fromId === "start" ? (
-                <div className="dlg-card dlg-card--start dlg-card--link" onWheel={(e) => e.stopPropagation()} onContextMenu={onStartsMenu}>
-                  <div className="dlg-card__linkbar">
-                    <span className="dlg-card__kind dlg-card__kind--link">
-                      <i className="fa-solid fa-link" aria-hidden /> Link
-                    </span>
-                    {dlgConditionLabel(edge.link) ? (
-                      <span className="dlg-chip dlg-chip--cond">if {dlgConditionLabel(edge.link)}</span>
-                    ) : null}
-                  </div>
+                <div className="dlg-card dlg-card--start dlg-card--link" onContextMenu={onStartsMenu}>
                   <button type="button" className="dlg-card__hit" onClick={() => onSelect("root")}>
                     <div className="dlg-card__meta">
                       <span className="dlg-card__kind dlg-card__kind--start">Start</span>
+                      {dlgConditionLabel(edge.link) ? (
+                        <span className="dlg-chip dlg-chip--cond">if {dlgConditionLabel(edge.link)}</span>
+                      ) : null}
                     </div>
-                    <div className="dlg-card__title">Starting list</div>
-                    <div className="dlg-card__body">Conversation entry point</div>
+                    <div className="dlg-card__body">The conversation can start here</div>
                   </button>
                   <div className="dlg-card__actions">
                     <ActionBtn title="Unlink start" icon="fa-link-slash" onClick={() => onUnlink(edge.link.id)} />
@@ -528,7 +388,6 @@ export const DLGFocusGraph: React.FC<DLGFocusGraphProps> = ({
                   node={edge.node}
                   name={edge.node && dlg.lineName(edge.node.id)}
                   role="link"
-                  link={edge.link}
                   texts={texts}
                   shared={edge.node ? inboundTotal(edge.node.id) : 0}
                   condition={dlgConditionLabel(edge.link)}
@@ -544,16 +403,16 @@ export const DLGFocusGraph: React.FC<DLGFocusGraphProps> = ({
           ))}
           <div
             className="dlg-graph__slot"
-            style={{ left: geom.center.left, top: geom.center.top }}
+            style={{ left: -CENTER_CARD.width / 2, top: -CENTER_CARD.height / 2, ...CENTER_CARD }}
           >
             {selectedId === "root" || !neighborhood.center ? (
-              <div className="dlg-card dlg-card--start dlg-card--node is-selected" onWheel={(e) => e.stopPropagation()} onContextMenu={onStartsMenu}>
+              <div className="dlg-card dlg-card--start dlg-card--node is-selected" onContextMenu={onStartsMenu}>
                 <button type="button" className="dlg-card__hit" onClick={() => onSelect("root")}>
                   <div className="dlg-card__meta">
                     <span className="dlg-card__kind dlg-card__kind--start">Conversation</span>
                   </div>
-                  <div className="dlg-card__title">{dlg.voId || "Root"}</div>
                   <div className="dlg-card__body">
+                    {dlg.voId ? <strong>{dlg.voId} </strong> : null}
                     {dlg.entries.length} entries · {dlg.replies.length} replies
                   </div>
                 </button>
@@ -577,13 +436,12 @@ export const DLGFocusGraph: React.FC<DLGFocusGraphProps> = ({
             <div
               key={edge.link.id}
               className="dlg-graph__slot"
-              style={{ left: geom.outbound[i].left, top: geom.outbound[i].top }}
+              style={{ left: geom.outbound[i].x, top: geom.outbound[i].y, ...CARD }}
             >
               <DLGNodeCard
                 node={edge.node}
                 name={edge.node && dlg.lineName(edge.node.id)}
                 role="link"
-                link={edge.link}
                 texts={texts}
                 shared={edge.node ? inboundTotal(edge.node.id) : 0}
                 condition={dlgConditionLabel(edge.link)}
@@ -602,7 +460,7 @@ export const DLGFocusGraph: React.FC<DLGFocusGraphProps> = ({
               />
             </div>
           ))}
-          <div className="dlg-graph__add" style={{ left: geom.add.left, top: geom.add.top, width: CARD_W }}>
+          <div className="dlg-graph__add" style={{ left: geom.add.x, top: geom.add.y, width: CENTER_CARD.width }}>
             <button type="button" className="dlg-graph__add-new" title="Ctrl+Enter" onClick={onAddChild}>
               <i className="fa-solid fa-plus" aria-hidden /> {addLabel}
             </button>
@@ -630,10 +488,21 @@ export const DLGFocusGraph: React.FC<DLGFocusGraphProps> = ({
         </button>
       ) : null}
       <div className="dlg-graph__layout" onPointerDown={(e) => e.stopPropagation()}>
+        <button type="button" className="dlg-graph__layout-btn" title="Zoom out" aria-label="Zoom out" onClick={() => zoomBy(1 / ZOOM_STEP)}>
+          <i className="fa-solid fa-minus" aria-hidden />
+        </button>
+        <button type="button" className="dlg-graph__layout-btn dlg-graph__fit" title="Fit all cards in view" aria-label="Fit all cards in view" onClick={fit}>
+          {Math.round(scale * 100)}%
+        </button>
+        <button type="button" className="dlg-graph__layout-btn" title="Zoom in" aria-label="Zoom in" onClick={() => zoomBy(ZOOM_STEP)}>
+          <i className="fa-solid fa-plus" aria-hidden />
+        </button>
         <button
           type="button"
           className={`dlg-graph__layout-btn${layout === "horizontal" ? " is-active" : ""}`}
           title="Horizontal layout"
+          aria-label="Horizontal layout"
+          aria-pressed={layout === "horizontal"}
           onClick={() => setLayout("horizontal")}
         >
           <i className="fa-solid fa-arrows-left-right" aria-hidden />
@@ -642,6 +511,8 @@ export const DLGFocusGraph: React.FC<DLGFocusGraphProps> = ({
           type="button"
           className={`dlg-graph__layout-btn${layout === "vertical" ? " is-active" : ""}`}
           title="Vertical layout"
+          aria-label="Vertical layout"
+          aria-pressed={layout === "vertical"}
           onClick={() => setLayout("vertical")}
         >
           <i className="fa-solid fa-arrows-up-down" aria-hidden />
