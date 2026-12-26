@@ -1,3 +1,4 @@
+import { applyBlood } from "@engine/effects/bloodEffect";
 import { GameEffect } from "@engine/effects/GameEffect";
 import { GameEffectType } from "@core/enums/effects/GameEffectType";
 import { GameEffectDurationType } from "@core/enums/effects/GameEffectDurationType";
@@ -75,7 +76,7 @@ export class EffectHitPointChangeWhenDying extends GameEffect {
       creature.addHP(1);
     }else if(rate < 0){
       creature.addHP(-1);
-      this.applyBloodVfx(creature);
+      applyBlood(creature, this.getCreator());
     }
 
     // K1 GetPlayerIsDying always 0 → no reapply. Death if already dead.
@@ -86,20 +87,5 @@ export class EffectHitPointChangeWhenDying extends GameEffect {
       death.setInt(1, 1);
       creature.addEffect(death, GameEffectDurationType.INSTANT);
     }
-  }
-
-  private applyBloodVfx(creature: Creature){
-    const color = String(creature.getAppearance()?.bloodcolr || '').toUpperCase();
-    let vfxId = 0;
-    if(color === 'R') vfxId = 0x9e;
-    else if(color === 'G') vfxId = 0x9f;
-    else if(color === 'Y') vfxId = 0xa0;
-    if(!vfxId) return;
-
-    const vfx = new GameState.GameEffectFactory.EffectVisualEffect();
-    vfx.setCreator(this.getCreator());
-    vfx.setDurationType(GameEffectDurationType.INSTANT);
-    vfx.setInt(0, vfxId);
-    creature.addEffect(vfx, GameEffectDurationType.INSTANT);
   }
 }

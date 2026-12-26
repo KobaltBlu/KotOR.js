@@ -35,7 +35,7 @@ function someone(hp = 50, extra: Record<string, unknown> = {}): any {
   return {
     creature: true, objectType: GameObjectType.GameObject,
     effects: [], hp, appearance: 1, combatData: { lastDamageAmounts: [] },
-    getHP(){ return this.hp; }, getMaxHP: () => 100, addHP(n: number){ this.hp += n; }, subtractHP(n: number){ this.hp -= n; },
+    getHP(){ return this.hp; }, getOwnHP(){ return this.hp; }, getMaxHP: () => 100, addHP(n: number){ this.hp += n; }, subtractHP(n: number){ this.hp -= n; },
     fp: 10, getFP(){ return this.fp; }, getMaxFP: () => 40, addFP(n: number){ this.fp += n; },
     assignHostileActor(){}, onDamaged: jest.fn(),
     addEffect(e: any){ e.setAttachedObject(this); e.onApply(this); if(e.applied) this.effects.push(e); },

@@ -27,7 +27,7 @@ function creature(game: 'k1' | 'k2', over: any = {}): any {
     party: true, dead: false, hpRegenRemainder: 0, fpRegenRemainder: 0,
     combatData: { combatState: false }, combatStateReason: ExcitedDurationRow.None,
     isDead(){ return this.dead; }, isPartyMember(){ return this.party; },
-    getHP(){ return this.hp; }, getMaxHP(){ return this.maxHP; },
+    getHP(){ return this.hp; }, getOwnHP(){ return this.hp; }, getMaxHP(){ return this.maxHP; },
     getFP(){ return this.temporaryForce + this.currentForce; }, getMaxFP(){ return this.maxFP; },
     getCON(){ return this.con; }, getWIS(){ return this.wis; },
     getHasFeat(id: number){ return this.featIds.includes(id); },

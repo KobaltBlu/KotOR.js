@@ -48,6 +48,7 @@ export class EffectDeath extends GameEffect {
     // Absolute HP — Creature.setHP must invert the same formula as getHP
     // (beast/wookiee subrace uses hitPoints+currentHitPoints).
     this.object.setHP(-11);
+    if(isCreature(this.object)) this.object.temporaryHitPoints = 0;
 
     if(
       isCreature(this.object) &&
