@@ -3,11 +3,10 @@ import { GpuOdysseyModel } from "@engine/render/gpu/GpuOdysseyModel";
 import { AudioLoader } from "@engine/audio/AudioLoader";
 import { GameEngineType } from "@core/enums/engine";
 import {
-  canIncreaseSkillRank,
   computeSkillPointsGained,
   getCreatureSkillPointBase,
-  getSkillPointCost,
-  isSkillBlockedForCreature,
+  getRecommendedSkill,
+  spendRecommendedSkillPoints,
 } from "@engine/rules/skillPoints";
 import { ModuleCreatureArmorSlot } from "@core/enums/module/ModuleCreatureArmorSlot";
 import { GFFDataType } from "@core/enums/resource/GFFDataType";
@@ -333,28 +332,9 @@ export class CharGenManager {
     CharGenManager.availSkillPoints = CharGenManager.getMaxSkillPoints();
     const skillOrder = CharGenManager.getRecommendedOrder(creature);
 
-    let guard = 0;
-    const maxIterations = CharGenManager.availSkillPoints * SkillType.MAX_SKILLS + 8;
-    let spent = true;
-    while(CharGenManager.availSkillPoints > 0 && spent && guard < maxIterations){
-      spent = false;
-      guard++;
-      for(let i = 0; i < SkillType.MAX_SKILLS; i++){
-        const skillIndex = skillOrder[i];
-        if(skillIndex < 0) continue;
-        if(CharGenManager.availSkillPoints <= 0) break;
-        if(isSkillBlockedForCreature(creature, skillIndex)) continue;
-
-        const rank = CharGenManager.getTempSkillRank(skillIndex);
-        if(!canIncreaseSkillRank(creature, skillIndex, rank, CharGenManager.availSkillPoints)){
-          continue;
-        }
-        const cost = getSkillPointCost(creature, skillIndex, true);
-        CharGenManager.setTempSkillRank(skillIndex, rank + 1);
-        CharGenManager.availSkillPoints -= cost;
-        spent = true;
-      }
-    }
+    const ranks = new Array(SkillType.MAX_SKILLS).fill(0);
+    CharGenManager.availSkillPoints = spendRecommendedSkillPoints(creature, skillOrder, ranks, CharGenManager.availSkillPoints);
+    ranks.forEach((rank, i) => CharGenManager.setTempSkillRank(i, rank));
     CharGenManager.applyTempSkillsToCreature();
   }
 
@@ -696,20 +676,7 @@ export class CharGenManager {
     const classCode = cls?.skillstable || '';
     const skills = GameState.SWRuleSet?.skills;
     if(skills?.length && classCode){
-      for(let i = 0; i < 8 && i < skills.length; i++){
-        const skill = skills[i];
-        const data =
-          skill?.classData?.get(classCode) ||
-          skill?.classData?.get(classCode.toLowerCase());
-        const recom = data?.recommendedLevel | 0;
-        if(recom > 0){
-          const order = recom - 1;
-          if(order >= 0 && order < 8){
-            skillOrder[order] = i;
-          }
-        }
-      }
-      return skillOrder;
+      return skillOrder.map((_, i) => getRecommendedSkill(skills, classCode, i + 1));
     }
 
     const table = TwoDAManager.datatables.get('skills');

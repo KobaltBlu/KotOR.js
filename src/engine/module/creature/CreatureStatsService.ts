@@ -54,6 +54,8 @@ import {
 } from '@engine/runtime/context';
 
 /** Feats that speed up recovery in TSL. */
+/** TSL Force Camouflage, its improved and its master rank. */
+const FORCE_CAMOUFLAGE = [156, 157, 158] as const;
 const FEAT_REGENERATE_FORCE = 143;
 const FEAT_REGENERATE_VITALITY = 196;
 /** TSL Force forms (spells.2da rows) that speed up Force recovery. */
@@ -1060,6 +1062,7 @@ export class CreatureStatsService {
       : value;
     const skill = this.host.skills[skillId];
     if(!skill) return false;
+    if(skillId === SkillType.STEALTH && this.canAlwaysSneak()) return true;
     if(!skill.isUntrained()){
       // stores ranks as signed bytes; 0xff is -1, not 255 ranks.
       return ((skill.rank << 24) >> 24) > 0;
@@ -1076,6 +1079,21 @@ export class CreatureStatsService {
     return false;
   }
 
+  /** TSL: Force Camouflage and the Personal Cloaking Shield open Stealth to anyone. */
+  private canAlwaysSneak(): boolean {
+    if(GameState.GameKey !== GameEngineType.TSL) return false;
+    return FORCE_CAMOUFLAGE.some((id) => this.host.getHasSpell?.(id))
+      || !!this.host.getHasFeat?.(CombatFeatType.PERSONAL_CLOAKING_SHIELD);
+  }
+
+  /** TSL: what the better ranks of Force Camouflage add to Stealth. */
+  private getForceCamouflageBonus(): number {
+    if(GameState.GameKey !== GameEngineType.TSL) return 0;
+    const [, improved, master] = FORCE_CAMOUFLAGE;
+    if(this.host.getHasSpell?.(master)) return 8;
+    return this.host.getHasSpell?.(improved) ? 4 : 0;
+  }
+
   getSkillRank(value: number, raw: boolean = false){
     const skills = this.host.skills;
     if(!skills || value < 0 || value >= skills.length){
@@ -1087,6 +1105,11 @@ export class CreatureStatsService {
 
     if(raw){
       return CreatureStatsService.clampSkillRank(rank);
+    }
+
+    if(value === SkillType.STEALTH && rank === 0 && GameState.GameKey === GameEngineType.TSL
+      && this.host.getHasSpell?.(FORCE_CAMOUFLAGE[0])){
+      rank = 1;
     }
 
     // Trained-only skills with no ranks contribute nothing.
@@ -1155,6 +1178,7 @@ export class CreatureStatsService {
     }
 
     rank += this.getSkillFeatBonus(value);
+    if(value === SkillType.STEALTH) rank += this.getForceCamouflageBonus();
 
     return CreatureStatsService.clampSkillRank(rank);
   }
