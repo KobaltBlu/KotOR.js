@@ -10,6 +10,7 @@
  */
 
 import * as KotOR from "@apps/forge/KotOR";
+import { sanitizeResRef } from "@apps/forge/helpers/resRefName";
 import { ProjectFileSystem } from "@apps/forge/ProjectFileSystem";
 
 export type BlueprintExt = "utc" | "utd" | "ute" | "uti" | "utm" | "utp" | "uts" | "utt" | "utw";
@@ -39,7 +40,7 @@ function resTypeOf(ext: BlueprintExt): number {
   return (KotOR.ResourceTypes as unknown as Record<string, number>)[ext];
 }
 
-/** A typed name as a resref: lower case letters, digits and underscores, 16 at most. */
+/** A name for a new blueprint: lower case letters, digits and underscores, 16 at most. */
 export function cleanBlueprintResRef(name: string): string {
   return String(name ?? "").trim().toLowerCase().replace(/[^a-z0-9_]/g, "").slice(0, RESREF_MAX);
 }
@@ -383,7 +384,7 @@ export async function copyBlueprintIntoProject(resref: string, ext: BlueprintExt
   if (!ProjectFileSystem.hasRoot()) {
     throw new Error("Open a project first.");
   }
-  const lower = cleanBlueprintResRef(resref);
+  const lower = sanitizeResRef(resref.trim());
   const located = await locateBlueprint(lower, ext);
   if (located.location === "project" && located.path) return located.path;
   if (!located.buffer) throw new Error(`There's no blueprint named ${lower}.${ext} to copy.`);

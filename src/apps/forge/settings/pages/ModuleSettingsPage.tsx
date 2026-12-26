@@ -52,17 +52,6 @@ export function ModuleSettingsPage() {
         />
       </SettingRow>
       <SettingRow
-        label="Command history"
-        description="Named transactional undo for transforms and edits (snapshot fallback remains)."
-        keywords={["module", "undo", "history", "command"]}
-      >
-        <ForgeCheckbox
-          label=""
-          value={settings.commandHistoryEnabled}
-          onChange={(value) => setModuleSettings({ commandHistoryEnabled: value })}
-        />
-      </SettingRow>
-      <SettingRow
         label="Show viewport toolbar"
         description="Select / move / rotate / scale / place tools above the scene."
         keywords={["module", "toolbar", "gizmo"]}

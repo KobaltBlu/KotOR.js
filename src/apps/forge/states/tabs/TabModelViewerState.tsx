@@ -1750,6 +1750,9 @@ export class TabModelViewerState extends TabState {
     const file = this.getFile();
     if (!this.odysseyModel || !file) return false;
     if (!file.hasPlace()) return this.saveWithoutPlace();
+    const answer = await this.mayOverwrite([file], { elsewhere: true });
+    if (answer === 'elsewhere') return this.saveAs();
+    if (answer === 'cancel') return false;
     try {
       await this.followFilename(file.getFilename());
       const files = this.writeModelFiles();

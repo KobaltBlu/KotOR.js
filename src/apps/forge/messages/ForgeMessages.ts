@@ -173,6 +173,27 @@ export async function askSaveChanges(options: { title: string; message?: string;
   return choice === "save" || choice === "discard" ? choice : "cancel";
 }
 
+export type OverwriteAnswer = "overwrite" | "elsewhere" | "cancel";
+
+/** Whether to save over files that something else has changed since they were opened. */
+export async function askOverwriteChanged(names: string[], options: { elsewhere?: boolean } = {}): Promise<OverwriteAnswer> {
+  const [it, was] = names.length === 1 ? ["it", "was"] : ["them", "were"];
+  const title = `Overwrite ${names.join(", ")}?`;
+  const message = `${names.length === 1 ? "The file" : "These files"} ${was} changed outside this tab since you opened ${it}. `
+    + `Overwriting loses those changes.`;
+  if (!hosts) return window.confirm(`${title}\n\n${message}`) ? "overwrite" : "cancel";
+  const { choice } = await ask({
+    title,
+    message,
+    choices: [
+      { id: "cancel", label: "Cancel" },
+      ...(options.elsewhere ? [{ id: "elsewhere", label: "Save As..." }] : []),
+      { id: "overwrite", label: "Overwrite", variant: "danger" as const },
+    ],
+  });
+  return choice === "overwrite" || choice === "elsewhere" ? choice : "cancel";
+}
+
 export type DeleteLineAnswer = "all" | "one" | "cancel";
 
 /** Whether to delete the lines under a deleted one that nothing leads to any more. */

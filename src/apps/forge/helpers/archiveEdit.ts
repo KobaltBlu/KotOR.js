@@ -10,6 +10,7 @@
 import { ERFObject } from "@core/resource/ERFObject";
 import { ResourceTypes } from "@core/resource/ResourceTypes";
 import { RIMObject } from "@core/resource/RIMObject";
+import { RESREF_CHARACTERS, resRefProblem } from "@apps/forge/helpers/resRefName";
 import { archiveEntries, type BrowsableArchive } from "@apps/forge/helpers/browsableArchive";
 
 export interface ArchiveFile {
@@ -29,7 +30,7 @@ export function archiveNameFor(filename: string): { resRef: string; resType: num
   if (typeof resType !== "number") return { problem: ext ? `the game has no ".${ext}" files` : "it has no extension" };
   if (!resRef) return { problem: "it has no name" };
   if (resRef.length > 16) return { problem: "names can have up to 16 characters" };
-  if (!/^[a-z0-9_-]+$/.test(resRef)) return { problem: "names can only have letters, numbers, - and _" };
+  if (resRefProblem(resRef)) return { problem: `names can only have ${RESREF_CHARACTERS}` };
   return { resRef, resType };
 }
 

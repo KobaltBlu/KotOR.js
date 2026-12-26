@@ -1,5 +1,6 @@
 import { cloneGffStruct, gffSource, mergeGffStruct, withGffSource, type GffSource } from "@apps/forge/helpers/gffMerge";
 import { fitBlueprintNumber } from "@apps/forge/module-editor/blueprintNumbers";
+import { sanitizeResRef } from "@apps/forge/helpers/resRefName";
 import { EventListenerModel } from "@apps/forge/EventListenerModel";
 import * as KotOR from "@apps/forge/KotOR";
 import { Box3, Color, Euler, LinearSRGBColorSpace, Matrix4, Quaternion, Sphere, Vector3 } from "@math";
@@ -536,12 +537,7 @@ export class ForgeGameObject extends EventListenerModel {
     console.error(`setGITInstance not implemented for ${this.constructor.name}`);
   }
 
-  /**
-   * Sanitizes a string to be a valid ResRef (max 16 chars, lowercase, alphanumeric + underscore only)
-   */
-  sanitizeResRef = (value: string): string => {
-    return value.substring(0, 16).toLowerCase().replace(/[^a-z0-9_]/g, '');
-  };
+  sanitizeResRef = sanitizeResRef;
   
   /**
    * Clamps a number to valid BYTE range (0-255)

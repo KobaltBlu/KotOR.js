@@ -7,8 +7,6 @@
  */
 
 export * from "@apps/forge/module-editor/kernel/EditorMode";
-export * from "@apps/forge/module-editor/kernel/EditorCommand";
-export * from "@apps/forge/module-editor/kernel/CommandHistory";
 export * from "@apps/forge/module-editor/kernel/SelectionService";
 export * from "@apps/forge/module-editor/kernel/ToolService";
 export * from "@apps/forge/module-editor/kernel/PickService";

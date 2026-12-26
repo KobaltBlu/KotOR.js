@@ -25,6 +25,20 @@ export interface StoredEditorFile extends EditorFileOptions {
   isBlueprint?: boolean;
   /** `buffer` holds edits that were never saved. */
   unsaved?: boolean;
+  /** What the file on disk was when it was opened, to tell later whether it has changed. */
+  onDisk?: string;
+  onDisk2?: string;
+}
+
+/** Short enough to keep, and different when the bytes are. */
+function fingerprint(data: Uint8Array): string {
+  let a = 0x811c9dc5;
+  let b = 5381;
+  for(let i = 0; i < data.length; i++){
+    a = Math.imul(a ^ data[i], 0x01000193);
+    b = (Math.imul(b, 33) + data[i]) | 0;
+  }
+  return `${data.length}.${(a >>> 0).toString(36)}.${(b >>> 0).toString(36)}`;
 }
 
 export interface EditorFileReadResponse {
@@ -75,6 +89,9 @@ export class EditorFile extends EventListenerModel {
 
   /** The bytes as last read or written, to tell them from edits an editor put in `buffer`. */
   #syncedBuffer?: Uint8Array;
+  /** The file on disk as last read or written ({@link fingerprint}), and its pair. Unset when it wasn't. */
+  #onDisk?: string;
+  #onDisk2?: string;
   /** Counts edits, so a save can tell whether more were made while it was writing. */
   #edits: number = 0;
 
@@ -252,6 +269,8 @@ export class EditorFile extends EventListenerModel {
       ...(keepBytes ? { buffer: this.buffer } : {}),
       ...((keepBytes || lonePair) && this.buffer2 ? { buffer2: this.buffer2 } : {}),
       ...(edits ? { unsaved: true } : {}),
+      ...(this.#onDisk ? { onDisk: this.#onDisk } : {}),
+      ...(this.#onDisk2 ? { onDisk2: this.#onDisk2 } : {}),
     };
   }
 
@@ -292,6 +311,8 @@ export class EditorFile extends EventListenerModel {
     if(!edited) this.buffer = saved.buffer;
     this.buffer2 = saved.buffer2;
     this.#syncedBuffer = saved.buffer;
+    this.#onDisk = fingerprint(saved.buffer);
+    this.#onDisk2 = saved.buffer2?.length ? fingerprint(saved.buffer2) : undefined;
     this.unsaved_changes = edited;
   }
 
@@ -309,6 +330,8 @@ export class EditorFile extends EventListenerModel {
     const { buffer, buffer2 } = this;
     this.retarget({ path: EditorFile.referenceURIForProjectRelative(path), buffer, buffer2 });
     this.useProjectFileSystem = true;
+    this.#onDisk = undefined;
+    this.#onDisk2 = undefined;
     this.unsaved_changes = true;
   }
 
@@ -605,6 +628,8 @@ export class EditorFile extends EventListenerModel {
         trackRecent: p.trackRecent,
       });
       EditorFile.overlayHydratedTransientState(f, p);
+      f.#onDisk = (p as StoredEditorFile).onDisk;
+      f.#onDisk2 = (p as StoredEditorFile).onDisk2;
       if((p as StoredEditorFile).unsaved && f.buffer.length){
         f.unsaved_changes = true;
       }
@@ -635,11 +660,44 @@ export class EditorFile extends EventListenerModel {
 
   async readFile(): Promise<EditorFileReadResponse> {
     const held = this.buffer;
+    const held2 = this.buffer2;
     const response = await this.readFromSource();
     if(this.buffer !== held){
       this.#syncedBuffer = this.buffer;
+      this.#onDisk = this.buffer && fingerprint(this.buffer);
+    }
+    if(this.buffer2 !== held2){
+      this.#onDisk2 = this.buffer2 && fingerprint(this.buffer2);
     }
     return response;
+  }
+
+  /**
+   * Whether the file is no longer what Forge last read or wrote: another
+   * program, or another tab, has changed it. Saving would lose that. False
+   * when there is no telling, as for a file that is gone.
+   */
+  async changedOnDisk(): Promise<boolean> {
+    if(!this.hasPlace()) return false;
+    const differs = async (path: string, handle: FileSystemFileHandle | undefined, was?: string) => {
+      if(was === undefined) return false;
+      const now = await this.readPlace(path, handle).catch((): undefined => undefined);
+      return !!now && fingerprint(now) !== was;
+    };
+    return await differs(this.path, this.handle, this.#onDisk)
+      || await differs(this.path2, this.handle2, this.#onDisk2);
+  }
+
+  /** The bytes where {@link writeTo} would write, now. */
+  private async readPlace(path: string, handle: FileSystemFileHandle | undefined): Promise<Uint8Array | undefined> {
+    if(this.useProjectFileSystem) return path ? await ProjectFileSystem.readFile(path) : undefined;
+    if(this.useGameFileSystem) return path ? await KotOR.GameFileSystem.readFile(path) : undefined;
+    if(KotOR.ApplicationProfile.ENV == KotOR.ApplicationEnvironment.ELECTRON){
+      return path ? new Uint8Array(await fs.promises.readFile(path)) : undefined;
+    }
+    // Not asked for here: saving asks to write, which covers reading.
+    if(!handle || (await handle.queryPermission({ mode: 'read' })) !== 'granted') return undefined;
+    return new Uint8Array(await (await handle.getFile()).arrayBuffer());
   }
 
   private async readFromSource(): Promise<EditorFileReadResponse> {
@@ -1095,6 +1153,7 @@ export class EditorFile extends EventListenerModel {
       // An editor may have put newer edits in `buffer` meanwhile.
       if(edits === this.#edits) this.buffer = data;
       this.#syncedBuffer = data;
+      this.#onDisk = fingerprint(data);
       this.markSaved(edits);
       EditorFile.notifyWritten(this);
     }
@@ -1131,6 +1190,7 @@ export class EditorFile extends EventListenerModel {
     const ok = await this.writeTo(this.path2, this.handle2, data);
     if(ok){
       this.buffer2 = data;
+      this.#onDisk2 = fingerprint(data);
     }
     return ok;
   }

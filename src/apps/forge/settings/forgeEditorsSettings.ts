@@ -124,7 +124,6 @@ export interface ForgeModuleSettings {
   /** Enable Unity/Unreal-inspired workbench chrome (hierarchy / assets / problems). */
   workbenchEnabled: boolean;
   /** Prefer transactional command history; fall back to full snapshots when false. */
-  commandHistoryEnabled: boolean;
   /** Autosave recovery snapshots into.forge/recovery. */
   autosaveEnabled: boolean;
   /** Autosave interval in seconds. */
@@ -264,7 +263,6 @@ export const DEFAULT_FORGE_MODULE_SETTINGS: ForgeModuleSettings = {
     waypoint: true,
   },
   workbenchEnabled: true,
-  commandHistoryEnabled: true,
   autosaveEnabled: true,
   autosaveIntervalSec: 120,
   sidebarSceneHeight: 280,
@@ -467,10 +465,6 @@ export function sanitizeModuleSettings(value: unknown): ForgeModuleSettings {
   return {
     helpers: sanitizeHelpers(raw.helpers),
     workbenchEnabled: sanitizeBoolean(raw.workbenchEnabled, DEFAULT_FORGE_MODULE_SETTINGS.workbenchEnabled),
-    commandHistoryEnabled: sanitizeBoolean(
-      raw.commandHistoryEnabled,
-      DEFAULT_FORGE_MODULE_SETTINGS.commandHistoryEnabled,
-    ),
     autosaveEnabled: sanitizeBoolean(raw.autosaveEnabled, DEFAULT_FORGE_MODULE_SETTINGS.autosaveEnabled),
     autosaveIntervalSec: sanitizeInteger(
       raw.autosaveIntervalSec,

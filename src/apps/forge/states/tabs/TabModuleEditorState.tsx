@@ -9,6 +9,7 @@ import { entryCameraDistance } from "@apps/forge/helpers/entryCameraDistance";
 import { FloorFollower, floorBelow } from "@apps/forge/module-editor/FloorFollower";
 import { LoadedObjects, sameBytes } from "@apps/forge/module-editor/LoadedObjects";
 import { cameraFacing, type PreviewSpawnPoint } from "@apps/forge/module-editor/previewSpawn";
+import { sanitizeResRef } from "@apps/forge/helpers/resRefName";
 import { wrapAngle } from "@apps/forge/module-editor/angles";
 import { humanizeKey, objectsLabel } from "@apps/forge/helpers/historyLabels";
 import { createHelperNode, type HelperNode } from "@apps/forge/module-editor/ForgeGameObject";
@@ -45,7 +46,6 @@ import {
 } from "@apps/forge/settings/forgeEditorsSettings";
 import { ModuleEditorTabMode } from "@apps/forge/enum/ModuleEditorTabMode";
 import {
-  CommandHistory,
   EditorTool,
   PerformanceBaseline,
   PickService,
@@ -81,7 +81,6 @@ import type { ValidationIssue, ValidationReport } from "@apps/forge/module-edito
 import { executeCommand } from "@apps/forge/commands/forgeCommands";
 import type { ScreenRect } from "@apps/forge/module-editor/kernel/PickService";
 import { EditorMode } from "@apps/forge/module-editor/kernel/EditorMode";
-import type { EditorCommandDescriptor } from "@apps/forge/module-editor/kernel/EditorCommand";
 import { ProjectVFS } from "@apps/forge/module-editor/vfs/ProjectVFS";
 import { DEFAULT_MODULE_WORKSPACE, type ModuleWorkspaceState } from "@apps/forge/module-editor/workspace/ModuleWorkspaceState";
 import { TabModuleEditorControlMode, GameObjectType } from "@apps/forge/states/tabs/TabModuleEditorTypes";
@@ -278,7 +277,6 @@ export class TabModuleEditorState extends TabState {
   private floorFollower = new FloorFollower<KotOR.Gpu.Node>((x, y, fromZ) => this.castFloorDown(x, y, fromZ));
 
   /** Phase 0+ editor kernel services. */
-  readonly commandHistory = new CommandHistory();
   /** The module as of the last recorded edit (or load / undo). */
   private undoBaseline: ModuleEditorSnapshot | undefined;
   /** The module as last loaded or saved; back at it (by undo) the tab is clean again. */
@@ -617,24 +615,6 @@ export class TabModuleEditorState extends TabState {
     setModuleSettings({ workspace: next });
     this.processEventListener("onWorkspaceChanged", [next]);
     return next;
-  }
-
-  /**
-   * Push a named transactional command. Still captures a snapshot when
-   * command history is disabled or as a compatibility safety net.
-   */
-  pushEditorCommand(descriptor: EditorCommandDescriptor, captureSnapshot = true): void {
-    const settings = forgeModuleSettings.get();
-    if (settings.commandHistoryEnabled) {
-      this.commandHistory.push(descriptor);
-    }
-    if (captureSnapshot && !settings.commandHistoryEnabled) {
-      if (descriptor.coalesceKey) {
-        this.captureCoalescedUndo(descriptor.coalesceKey);
-      } else {
-        this.captureUndoSnapshot();
-      }
-    }
   }
 
   /** The live objects an issue is about (those still in the area). */
@@ -2709,7 +2689,7 @@ export class TabModuleEditorState extends TabState {
    * its own placement and instance values. Returns how many changed.
    */
   replaceBlueprint(objects: ForgeGameObject[], resref: string, ext: BlueprintExt): number {
-    const next = cleanBlueprintResRef(resref);
+    const next = sanitizeResRef(resref.trim());
     if(!next) return 0;
     const targets = objects.filter((object) => this.blueprintExtOf(object) === ext
       && String(object.templateResRef || '').toLowerCase() !== next);
@@ -4570,6 +4550,8 @@ export class TabModuleEditorState extends TabState {
     if(!this.module?.area){
       return super.save();
     }
+    const files = [this.file, this.areFile, this.gitFile].filter((file) => file instanceof EditorFile);
+    if((await this.mayOverwrite(files)) === 'cancel') return false;
     const buffers = await buildKeepingText("the module", () => this.serializeModuleBuffers());
     if(!buffers) return false;
     const baseline = this.undoBaseline;

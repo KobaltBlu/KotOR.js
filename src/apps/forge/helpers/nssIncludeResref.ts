@@ -6,7 +6,7 @@
  * @license {@link https://www.gnu.org/licenses/gpl-3.0.txt|GPLv3}
  */
 
-const NSS_INCLUDE_RE = /#include\s*"?([\w.]+)"?/gi;
+const NSS_INCLUDE_RE = /#include\s*"?([\w.+!-]+)"?/gi;
 
 /** `#include "k_inc_generic.nss"` → `k_inc_generic`. */
 export function normalizeNssIncludeResref(raw: string): string {

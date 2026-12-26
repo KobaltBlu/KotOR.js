@@ -1,13 +1,9 @@
 import React from "react";
 import * as KotOR from "@apps/forge/KotOR";
 import { TabState, UpdateFileOptions } from "@apps/forge/states/tabs/TabState";
+import { sanitizeResRef } from "@apps/forge/helpers/resRefName";
 
-/**
- * Sanitizes a string to be a valid ResRef (max 16 chars, lowercase, alphanumeric + underscore only)
- */
-export const sanitizeResRef = (value: string): string => {
-  return value.substring(0, 16).toLowerCase().replace(/[^a-z0-9_]/g, '');
-};
+export { sanitizeResRef };
 
 /**
  * Clamps a number to valid BYTE range (0-255)

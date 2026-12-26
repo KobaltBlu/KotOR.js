@@ -1,4 +1,5 @@
 import { askText, notifyError } from "@apps/forge/messages/ForgeMessages";
+import { resRefProblem, sanitizeResRef } from "@apps/forge/helpers/resRefName";
 import { PropertyRow } from "@apps/forge/components/PropertyRow";
 import React, { useEffect, useState } from "react";
 import * as KotOR from "@apps/forge/KotOR";
@@ -55,14 +56,14 @@ async function newScriptForSlot(current: string, owner: string, event: string): 
   const suggested = String(current || '').trim().toLowerCase() || suggestScriptResRef(owner, event);
   const typed = await askText({
     title: `New ${event} script`,
-    label: 'Name (up to 16 letters, digits and _)',
+    label: 'Name (up to 16 characters)',
     value: suggested,
     maxLength: 16,
     confirmLabel: 'Create',
-    problem: (value) => /^\w+$/.test(value.trim()) ? undefined : 'Use only letters, digits and _.',
+    problem: resRefProblem,
   });
   if(typed == null) return undefined;
-  const resref = typed.trim().toLowerCase().replace(/[^a-z0-9_]/g, '').slice(0, 16);
+  const resref = sanitizeResRef(typed.trim());
   if(!resref) return undefined;
   const rel = await createProjectScript(resref, event);
   if(!rel){
@@ -122,7 +123,7 @@ export function ScriptSlotField(props: {
         value={value}
         readOnly={readOnly}
         title={location ? `${value}: ${LOCATION_TEXT[location]}` : undefined}
-        onChange={(e) => onChange?.(e.target.value.toLowerCase().replace(/[^a-z0-9_]/g, "").slice(0, 16))}
+        onChange={(e) => onChange?.(sanitizeResRef(e.target.value))}
       />
       {!readOnly ? (
         <button className="forge-btn" title="Browse scripts" onClick={() => openScriptBrowser((resref) => onChange?.(resref), value)}>…</button>

@@ -1,6 +1,7 @@
 import { buildKeepingText } from "@apps/forge/helpers/lostCharacters";
-import { askSaveChanges, notifyError, notifySuccess } from "@apps/forge/messages/ForgeMessages";
+import { askOverwriteChanged, askSaveChanges, notifyError, notifySuccess } from "@apps/forge/messages/ForgeMessages";
 import { writeFileSafely } from "@core/filesystem/writeFileSafely";
+import type { OverwriteAnswer } from "@apps/forge/messages/ForgeMessages";
 import React from "react";
 import { DEFAULT_HISTORY_LABEL } from "@apps/forge/helpers/historyLabels";
 import { whileExporting } from "@apps/forge/helpers/runningExports";
@@ -616,11 +617,31 @@ export class TabState extends EventListenerModel {
     //stub method to be overridden by subclasses
   }
 
-  async save() {
+  #overwriteQuestion?: Promise<OverwriteAnswer>;
+
+  /**
+   * Whether saving may go ahead over `files`: asks when any has changed on
+   * disk since it was opened. Saving again meanwhile waits for the same answer.
+   */
+  protected mayOverwrite(files: EditorFile[], options: { elsewhere?: boolean } = {}): Promise<OverwriteAnswer> {
+    this.#overwriteQuestion ??= (async (): Promise<OverwriteAnswer> => {
+      const changed = [];
+      for(const file of files){
+        if(await file.changedOnDisk()) changed.push(file.getFilename());
+      }
+      return changed.length ? askOverwriteChanged(changed, options) : 'overwrite';
+    })().finally(() => { this.#overwriteQuestion = undefined; });
+    return this.#overwriteQuestion;
+  }
+
+  async save(): Promise<boolean> {
     const currentFile = this.getFile();
     if(!currentFile.hasPlace()){
       return this.saveWithoutPlace();
     }
+    const answer = await this.mayOverwrite([currentFile], { elsewhere: true });
+    if(answer === 'elsewhere') return this.saveAs();
+    if(answer === 'cancel') return false;
     let reason = '';
     try{
       const pathInfo = pathParse(this.getSaveSuggestedName());
