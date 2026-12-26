@@ -50,6 +50,7 @@ export class InGameBark extends GameMenu {
     super();
     // Laid out against the screen edges, not a centred 800x600 panel.
     this.scaleToViewport = false;
+    this.scaleWithText = true;
     this.gui_resref = 'barkbubble';
     this.background = '';
     this.voidFill = false;
@@ -102,23 +103,25 @@ export class InGameBark extends GameMenu {
     this.bAudioPlayed = false;
     this.barkTimer = outText.length * 0.11 + 1;
     this.show();
-    this.LBL_BARKTEXT.setText(entry.text);
+    this.LBL_BARKTEXT.setText(entry.getOwnText());
     let size = new Vector3();
     this.LBL_BARKTEXT.text.geometry.boundingBox?.getSize(size);
     this.tGuiPanel.extent.height = Math.ceil(size.y) + 14;
     this.tGuiPanel.resizeControl();
     // TSL ActionStartConversation nBarkX/nBarkY — left/top corner override (−1 = default).
+    const width = this.tGuiPanel.extent.width * this.scale;
+    const height = this.tGuiPanel.extent.height * this.scale;
     if(screenX >= 0 && screenY >= 0){
       const halfW = GameState.ResolutionManager.getViewportWidth() / 2;
       const halfH = GameState.ResolutionManager.getViewportHeight() / 2;
-      this.tGuiPanel.widget.position.x = -halfW + screenX + this.tGuiPanel.extent.width / 2;
-      this.tGuiPanel.widget.position.y = halfH - screenY - this.tGuiPanel.extent.height / 2;
+      this.tGuiPanel.widget.position.x = -halfW + screenX + width / 2;
+      this.tGuiPanel.widget.position.y = halfH - screenY - height / 2;
     }else{
-      this.tGuiPanel.widget.position.x = -GameState.ResolutionManager.getViewportWidth() / 2 + this.tGuiPanel.extent.width / 2 + 10;
-      this.tGuiPanel.widget.position.y = GameState.ResolutionManager.getViewportHeight() / 2 - this.tGuiPanel.extent.height / 2 - 134;
+      this.tGuiPanel.widget.position.x = -GameState.ResolutionManager.getViewportWidth() / 2 + width / 2 + 10 * this.scale;
+      this.tGuiPanel.widget.position.y = GameState.ResolutionManager.getViewportHeight() / 2 - height / 2 - 134 * this.scale;
     }
     commitGuiTransform(this.tGuiPanel.widget);
-    this.LBL_BARKTEXT.setText(entry.text);
+    this.LBL_BARKTEXT.setText(entry.getOwnText());
 
     const voResRef = entry.getBarkSoundResRef();
     if (voResRef) {

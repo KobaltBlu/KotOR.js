@@ -52,6 +52,7 @@ import { GpuGUI3DView } from "@engine/render/gpu/GpuGUI3DView";
 import { GUI_MASK_PREFIX, GUI_RENDER_TARGETS, GUI_RENDER_TARGET_PREFIX } from "@engine/gui/GUIDrawState";
 import { GpuGUITargets } from "@engine/render/gpu/GpuGUITargets";
 import { GpuGUIDrawList, type GUISceneNode, type GUIWorldSprites } from "@engine/render/gpu/GpuGUIDrawList";
+import { fontPicture } from "@engine/gui/screenTextScale";
 import { GpuAspectMask } from "@engine/render/gpu/GpuAspectMask";
 import { GpuFilmGrain } from "@engine/render/gpu/GpuFilmGrain";
 import { GpuPictureLayers, type PictureLayer } from "@engine/render/gpu/GpuPictureLayers";
@@ -725,6 +726,7 @@ export class GpuAreaView {
       throw error;
     }
     const view = new GpuAreaView(canvas, gpu);
+    GpuGUIDrawList.fontPicture = fontPicture;
     GpuAreaView.instance = view;
     // Models built for an earlier view (disabled, or its device lost) move onto this one.
     view.rebindGameModels();

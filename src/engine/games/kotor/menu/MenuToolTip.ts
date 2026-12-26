@@ -1,4 +1,3 @@
-import { GameState } from "@engine/runtime/GameState";
 import { GameMenu } from "@engine/gui";
 import type { GUIControl, GUILabel } from "@engine/gui";
 
@@ -19,6 +18,7 @@ export class MenuToolTip extends GameMenu {
     super();
     // Laid out against the screen edges, not a centred 800x600 panel.
     this.scaleToViewport = false;
+    this.scaleWithText = true;
     this.gui_resref = 'tooltip8x6';
     this.background = '';
     this.voidFill = false;
@@ -31,8 +31,8 @@ export class MenuToolTip extends GameMenu {
     if(skipInit) return;
     return new Promise<void>((resolve, reject) => {
       this.addEventListener('resize', () => {
-        this.width = GameState.ResolutionManager.getViewportWidth();
-        this.height = GameState.ResolutionManager.getViewportHeight();
+        this.width = this.viewWidth;
+        this.height = this.viewHeight;
         this.tGuiPanel.extent.width = this.width;
         this.tGuiPanel.extent.height = this.height;
         this.recalculatePosition();
@@ -47,15 +47,18 @@ export class MenuToolTip extends GameMenu {
   showToolTip(text: string, x: number = 0, y: number = 0, control: GUIControl) {
     if(this.isVisible()) return;
     this.currentControl = control;
-    this.width = GameState.ResolutionManager.getViewportWidth();
-    this.height = GameState.ResolutionManager.getViewportHeight();
+    this.applyViewportScale();
+    x /= this.scale;
+    y /= this.scale;
+    this.width = this.viewWidth;
+    this.height = this.viewHeight;
     this.tGuiPanel.extent.width = this.width;
     this.tGuiPanel.extent.height = this.height;
     this.recalculatePosition();
     this.tooltip.extent.width = 99999;
     this.tooltip.setText(text);
     const textSize = this.tooltip.getTextSize();
-    const width = textSize.x + (this.padding * 2);
+    const width = Math.ceil(textSize.x) + (this.padding * 2);
     const height = textSize.y + (this.padding * 2);
     const maxX = this.width - width;
     const maxY = this.height - height;
@@ -72,8 +75,8 @@ export class MenuToolTip extends GameMenu {
 
   show() {
     super.show();
-    this.width = GameState.ResolutionManager.getViewportWidth();
-    this.height = GameState.ResolutionManager.getViewportHeight();
+    this.width = this.viewWidth;
+    this.height = this.viewHeight;
     this.tGuiPanel.extent.width = this.width;
     this.tGuiPanel.extent.height = this.height;
     this.recalculatePosition();

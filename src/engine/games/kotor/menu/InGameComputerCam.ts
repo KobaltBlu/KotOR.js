@@ -27,6 +27,7 @@ export class InGameComputerCam extends GameMenu {
     super();
     // Laid out against the screen edges, not a centred 800x600 panel.
     this.scaleToViewport = false;
+    this.scaleWithText = true;
     this.gui_resref = 'computercamera';
     this.background = '';
     this.voidFill = false;

@@ -43,6 +43,7 @@ import {
 import { MobileHud } from "@engine/games/mobile-hud/MobileHud";
 import { XboxHud } from "@engine/games/xbox-hud/XboxHud";
 import { GUINode } from "@engine/gui/GUINode";
+import { applyGUIScale } from "@engine/gui/guiScaleOption";
 import { EffectArrows } from "@engine/games/effectArrows";
 import { portraitMark } from "@engine/games/portraitArrows";
 import type { Creature } from "@engine/module/creature/Creature";
@@ -1559,6 +1560,7 @@ export class InGameOverlay extends GameMenu {
   }
 
   resize() {
+    applyGUIScale();
     this.recalculatePosition();
     this.xboxHud?.resize();
     if (this.mobileHud?.active) {

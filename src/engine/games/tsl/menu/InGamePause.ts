@@ -3,6 +3,7 @@ import { AutoPauseState } from "@engine/enums/engine/AutoPauseState";
 import type { GUILabel, GUIButton } from "@engine/gui";
 import { InGamePause as K1_InGamePause } from "@engine/games/kotor/menu/InGamePause";
 import { XboxPause } from "@engine/games/xbox-hud/XboxPause";
+import { screenTextScale } from "@engine/gui/screenTextScale";
 
 /** SetPauseReason TLK ids (TSL). */
 const TLK_PAUSE_GENERIC = 0x5e4;
@@ -119,10 +120,11 @@ export class InGamePause extends K1_InGamePause {
 
   recalculatePosition() {
     if(!this.tGuiPanel){ return; }
+    this.setBannerScale(screenTextScale());
     this.tGuiPanel.extent.left =
-      (GameState.ResolutionManager.getViewportWidth() / 2) - (this.tGuiPanel.extent.width / 2) - 5;
+      (this.viewWidth / 2) - (this.tGuiPanel.extent.width / 2) - 5;
     this.tGuiPanel.extent.top =
-      (-GameState.ResolutionManager.getViewportHeight() / 2) + (this.tGuiPanel.extent.height / 2) + this.bannerTop(45);
+      (-this.viewHeight / 2) + (this.tGuiPanel.extent.height / 2) + this.bannerTop(45 * this.scale) / this.scale;
     this.tGuiPanel.recalculate();
   }
 

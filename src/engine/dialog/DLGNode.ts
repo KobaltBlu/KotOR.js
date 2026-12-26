@@ -19,6 +19,7 @@ import { ResourceLoader } from "@core/loaders/ResourceLoader";
 import { ResourceTypes } from "@core/resource/ResourceTypes";
 import type { DLGObject } from "@engine/dialog/DLGObject";
 import { splitDialogText } from "@engine/dialog/dialogTextParts";
+import { expandGameTokens } from "@engine/dialog/gameTextTokens";
 
 import { isCreature } from "@engine/module/guards/isCreature";
 
@@ -1257,18 +1258,7 @@ export class DLGNode {
 
   /** This node's own text with its tokens filled in. */
   getOwnText(): string {
-    let text = this.text;
-    text = text.replaceAll(/\{.*?\}/ig, '').trim();
-    //if(this.speaker instanceof Creature){
-      text = text.replace(/<FullName>/gm, GameState.PartyManager.ActualPlayerTemplate?.getFieldByLabel('FirstName')?.getValue());
-      text = text.replace(/<FirstName>/gm, GameState.PartyManager.ActualPlayerTemplate?.getFieldByLabel('FirstName')?.getValue());
-      text = text.replace(/<LastName>/gm, GameState.PartyManager.ActualPlayerTemplate?.getFieldByLabel('LastName')?.getValue());
-      text = text.replace(/<CUSTOM(\d+)>/gm, function(match, p1, offset, string){
-        return GameState.module.getCustomToken(parseInt(p1));
-      });
-    //}
-
-    return text;
+    return expandGameTokens(this.text.replaceAll(/\{.*?\}/ig, '').trim(), true);
   }
 
   /**

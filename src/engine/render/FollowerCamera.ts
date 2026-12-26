@@ -119,10 +119,10 @@ export class FollowerCamera {
   static tiltSpeed: number = 0;
   static rotation: number = 90;
   /**
-   * Browser pixels ≈ full DirectInput unit for UpdateCamera mouse deltas
-   * (GetMouseDelta clamps raw DI to [-1,1] before × GetMouseSenSetting).
+   * Mouse movement in one frame that counts as a full turn step: the movement
+   * is divided by this, held to [-1, 1] and multiplied by the sensitivity.
    */
-  static readonly MOUSE_DELTA_NORMALIZE_PX = 25;
+  static readonly MOUSE_DELTA_NORMALIZE_PX = 100;
   /** Cached from camerastyle MinTurnRate / MaxTurnRate for CamRelative Control */
   static minTurnRateDeg: number = FollowerCamera.DEFAULT_MIN_TURN_RATE_DEG;
   static maxTurnRateDeg: number = FollowerCamera.DEFAULT_MAX_TURN_RATE_DEG;
@@ -613,13 +613,12 @@ export class FollowerCamera {
    * TurnCamera(dx * GetMouseSenSetting), TiltCamera(dy * GetMouseSenSetting).
    * dx/dy are pixel movement this frame (browser); normalized like DI [-1,1].
    */
-  static applyMouseLookDelta(dx: number, dy: number, sensitivityDeg?: number){
+  static applyMouseLookDelta(dx: number, dy: number, sensitivityDeg?: number, norm: number = FollowerCamera.MOUSE_DELTA_NORMALIZE_PX){
     if(!dx && !dy) return;
 
     const sens = typeof sensitivityDeg === 'number'
       ? sensitivityDeg
       : Mouse.getSensitivityDegrees();
-    const norm = FollowerCamera.MOUSE_DELTA_NORMALIZE_PX;
     let nx = dx / norm;
     let ny = dy / norm;
     if(nx > 1) nx = 1;

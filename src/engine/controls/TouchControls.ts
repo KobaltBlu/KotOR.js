@@ -26,6 +26,8 @@ import {
 
 const INI_TOUCH_SENSITIVITY = 'Game Options.Touch Sensitivity';
 const INI_AUTO_RUN = 'Game Options.Auto Run';
+/** A finger travels less than a mouse, so a drag turns the camera four times as far. */
+const TOUCH_LOOK_NORMALIZE_PX = 25;
 
 function ensurePlayerControl(creature: Creature){
   if(!creature.playerControl){
@@ -316,12 +318,12 @@ export class TouchControls {
     if(!step) return;
     if((GameState.clientCameraMode | 0) === ClientCameraMode.NAVIGATE){
       const sens = Mouse.getSensitivityDegrees();
-      let nx = step / FollowerCamera.MOUSE_DELTA_NORMALIZE_PX;
+      let nx = step / TOUCH_LOOK_NORMALIZE_PX;
       if(nx > 1) nx = 1;
       else if(nx < -1) nx = -1;
       FollowerCamera.setNavigateAxes(-nx * (sens / 30));
     }else{
-      FollowerCamera.applyMouseLookDelta(step, 0);
+      FollowerCamera.applyMouseLookDelta(step, 0, undefined, TOUCH_LOOK_NORMALIZE_PX);
     }
   }
 

@@ -663,20 +663,11 @@ export class GUIControl {
     if(this.hasBorder){
       let border = control.getFieldByLabel('BORDER')?.getChildStructs()[0];
       if(border){
-        if(border.hasField('COLOR')){
-          let color = border.getFieldByLabel('COLOR')?.getVector();
-          if(color && (color.x * color.y * color.z) < 1 ){
-            if(this.border.color){
-              this.border.color.setRGB(color.x, color.y, color.z);
-              this.chrome.material.uniforms.diffuse.value.set(this.border.color);
-              this.chrome.material.uniforms.fillDiffuse.value.set(this.border.color);
-            }
-          }
-        }
-
-        if(typeof this.border.color === 'undefined'){
-          this.border.color = new Color(1, 1, 1); //this.defaultColor;
-        }
+        // The layout's colour is used as it is; a border without one is white.
+        const color = border.getFieldByLabel('COLOR')?.getVector();
+        this.border.color.setRGB(color?.x ?? 1, color?.y ?? 1, color?.z ?? 1);
+        this.chrome.material.uniforms.diffuse.value.set(this.border.color);
+        this.chrome.material.uniforms.fillDiffuse.value.set(this.border.color);
 
         this.border.dimension = border.getFieldByLabel('DIMENSION')?.getValue() || 0;
         this.border.corner = border.getFieldByLabel('CORNER')?.getValue();
@@ -727,19 +718,8 @@ export class GUIControl {
     if(this.hasHighlight){
       let highlight = control.getFieldByLabel('HILIGHT')?.getChildStructs()[0];
       if(highlight){
-        if(highlight.hasField('COLOR')){
-          let color = highlight.getFieldByLabel('COLOR')?.getVector();
-          if(color && (color.x * color.y * color.z) < 1 ){
-            if(this.highlight.color){
-              this.highlight.color.setRGB(color.x, color.y, color.z);
-              this.chrome.material.uniforms.highlightDiffuse.value.set(this.highlight.color);
-            }
-          }
-        }
-
-        if(typeof this.highlight.color === 'undefined'){
-          this.highlight.color = new Color(1, 1, 1); //this.defaultColor;
-        }
+        const color = highlight.getFieldByLabel('COLOR')?.getVector();
+        this.highlight.color.setRGB(color?.x ?? 1, color?.y ?? 1, color?.z ?? 1);
 
         this.highlight.dimension = highlight.getFieldByLabel('DIMENSION')?.getValue() || 0;
         this.highlight.corner = highlight.getFieldByLabel('CORNER')?.getValue() || '';

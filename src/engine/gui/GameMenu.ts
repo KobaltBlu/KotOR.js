@@ -38,11 +38,13 @@ import {
 } from "@engine/gui/guiVoid";
 import { getSpaceMenus } from "@engine/gui/spaceMenuOption";
 import { keyTokenText } from "@engine/controls/padKeyName";
+import { expandGameTokens } from "@engine/dialog/gameTextTokens";
 import { Color, Vector2 } from "@math";
 import { EngineModeController } from '@engine/runtime/EngineModeController';
 import { GUIGroup, GUINode } from "@engine/gui/GUINode";
 import { GameEngineType } from "@core/enums/engine";
 import { getMenuViewportScale } from "@engine/gui/menuViewportScale";
+import { screenTextScale } from "@engine/gui/screenTextScale";
 import { GpuAreaView } from "@engine/render/gpu/GpuAreaView";
 
 /** Names each menu's void target uniquely. */
@@ -126,6 +128,8 @@ export class GameMenu {
    * Screen-anchored overlays (HUD, dialog bars, barks, tooltips) set false.
    */
   scaleToViewport: boolean | null = null;
+  /** Grow with the size TSL draws its text at (screen-anchored panels). */
+  scaleWithText: boolean = false;
   enablePositionScaling: boolean = false;
   isOverlayGUI: boolean = false;
   /**
@@ -785,14 +789,25 @@ export class GameMenu {
     ]);
   }
 
+  /** Viewport width in the panel's own units. */
+  protected get viewWidth(): number {
+    return ResolutionManager.getViewportWidth() / (this.scale || 1);
+  }
+
+  /** Viewport height in the panel's own units. */
+  protected get viewHeight(): number {
+    return ResolutionManager.getViewportHeight() / (this.scale || 1);
+  }
+
   shouldScaleToViewport(): boolean {
     return this.scaleToViewport ?? GameState.GameKey == GameEngineType.TSL;
   }
 
   /** Set the panel's viewport scale; true when it changed. */
   applyViewportScale(): boolean {
-    if(!this.tGuiPanel?.widget || !this.shouldScaleToViewport()) return false;
-    const scale = getMenuViewportScale(ResolutionManager.getViewportWidth(), ResolutionManager.getViewportHeight());
+    if(!this.tGuiPanel?.widget || !(this.scaleWithText || this.shouldScaleToViewport())) return false;
+    const scale = this.scaleWithText ? screenTextScale()
+      : getMenuViewportScale(ResolutionManager.getViewportWidth(), ResolutionManager.getViewportHeight());
     if(scale === this.scale) return false;
     this.scale = scale;
     this.tGuiPanel.widget.scale.set(scale, scale, 1.0);
@@ -1382,9 +1397,7 @@ export class GameMenu {
 
   gameStringParse(text: string){
     text = text.split('##')[0].replaceAll(/\{.*?\}/ig, '').trim();
-    text = text.replace(/<FullName>/gm, GameState.PartyManager.ActualPlayerTemplate?.getFieldByLabel('FirstName')?.getValue());
-    text = text.replace(/<FirstName>/gm, GameState.PartyManager.ActualPlayerTemplate?.getFieldByLabel('FirstName')?.getValue());
-    text = text.replace(/<LastName>/gm, GameState.PartyManager.ActualPlayerTemplate?.getFieldByLabel('LastName')?.getValue());
+    if(!text.includes('<')) return text;
 
     // Token substitution has one token per name. keymap.2da can share names
     // (Pause = PauseKey non-remappable + Space remappable); remappable wins.
@@ -1401,12 +1414,7 @@ export class GameMenu {
       text = text.replace(keymap.tokenRegEx, keyTokenText(keymap));
     });
 
-    // Menus load before any module exists; an unset token reads as empty.
-    text = text.replace(/<CUSTOM(\d+)>/gm, function(match, p1, offset, string){
-      return GameState.module?.getCustomToken(parseInt(p1)) ?? '';
-    });
-
-    return text;
+    return expandGameTokens(text);
   }
 
 }

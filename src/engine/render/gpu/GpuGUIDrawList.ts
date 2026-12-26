@@ -104,6 +104,9 @@ interface Item {
  * (render order, then back to front, then tree order), batched by texture.
  */
 export class GpuGUIDrawList {
+  /** Picks the picture a font is drawn from. */
+  static fontPicture: (font: string) => string = (font) => font;
+
   vertices = new Float32Array(0);
   vertexCount = 0;
   readonly batches: GUIBatch[] = [];
@@ -392,10 +395,11 @@ export class GpuGUIDrawList {
   private textItem(text: GUITextSource, order: number, z: number, seq: number): void {
     const layout = text.layout, uniforms = text.material?.uniforms;
     if (!layout?.indices.length || !uniforms || text.material?.visible === false) return;
-    const font = textureName(uniforms.map);
-    if (!font) return;
+    const map = textureName(uniforms.map);
+    if (!map) return;
+    const font = GpuGUIDrawList.fontPicture(map);
     const item = this.item(order, z, seq, font, null);
-    const { positions, uvs, indices } = layout;
+    const { positions, uvs, indices, white } = layout;
     const tint = uniforms.diffuse.value, alpha = uniforms.opacity.value;
     // Each glyph is four corners; its rect in the atlas rides in the highlight
     // tint so the shader keeps every sample inside it.
@@ -417,7 +421,7 @@ export class GpuGUIDrawList {
         }
         rect.r = u0; rect.g = v0; rect.b = u1; rectV1 = v1;
       }
-      this.vertex(item, positions[v * 2], positions[v * 2 + 1], uvs[v * 2], uvs[v * 2 + 1], tint, alpha, rect, rectV1, GUI_MODE_GLYPH, 1);
+      this.vertex(item, positions[v * 2], positions[v * 2 + 1], uvs[v * 2], uvs[v * 2 + 1], white?.[glyph] ? WHITE : tint, alpha, rect, rectV1, GUI_MODE_GLYPH, 1);
     }
     this.snapToPixels(item);
     this.out.push(item);
@@ -458,6 +462,7 @@ export class GpuGUIDrawList {
   }
 }
 
+const WHITE: GUIRgb = { r: 1, g: 1, b: 1 };
 const QUAD_ORDER = [0, 2, 1, 2, 3, 1] as const;
 
 /** Lower-cased texture names: the GUI draws the same few every frame. */

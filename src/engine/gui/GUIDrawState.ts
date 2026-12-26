@@ -173,4 +173,6 @@ export interface GUITextLayout {
   positions: Float32Array;
   uvs: Float32Array;
   indices: Uint16Array | Uint32Array;
+  /** 1 for each glyph drawn white whatever the text's colour; unset when there are none. */
+  white?: Uint8Array;
 }

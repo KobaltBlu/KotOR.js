@@ -175,7 +175,7 @@ export class InGamePause extends GameMenu {
     return Math.max(offset, belowTopRightButtons(width, height));
   }
 
-  private setBannerScale(scale: number){
+  protected setBannerScale(scale: number){
     const widget = this.tGuiPanel?.widget;
     if(!widget || this.scale === scale) return;
     this.scale = scale;

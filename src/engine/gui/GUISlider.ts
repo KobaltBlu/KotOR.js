@@ -39,6 +39,10 @@ export class GUISlider extends GUIControl{
   value: number;
   thumb: { texture: string; sprite: GUISpriteNode; mesh: GUISpriteNode['node']; width: number; height: number; };
   direction: GUISliderDirection = GUISliderDirection.Horizontal;
+  /** Steps from one end to the other (MAXVALUE). */
+  maxValue: number = 100;
+  /** The thumb is held and follows the mouse. */
+  dragging: boolean = false;
 
   constructor(menu: GameMenu, control: GFFStruct, parent: GUIControl, scale: boolean = false){
     super(menu, control, parent, scale);
@@ -49,6 +53,7 @@ export class GUISlider extends GUIControl{
     this.scrollMax = 1;
     this.mouseOffset = {x: 0, y: 0};
     this.value = 0.50;
+    this.maxValue = Number(this.control.getFieldByLabel('MAXVALUE')?.getValue()) || 100;
 
     this.thumb = {
       texture: '',
@@ -104,31 +109,64 @@ export class GUISlider extends GUIControl{
     }
 
     this.addEventListener('mouseMove', () => {
-      this.mouseInside();
+      if(this.dragging) this.dragToMouse();
     })
 
-    this.addEventListener('click', (e) =>{
-      e.stopPropagation();
-      const local = this.getPanelLocalMouse();
-      const hit = this.hitCheckSlider(local.x, local.y);
-      if (hit === SliderHit.MISS) return;
-      this.mouseInside();
-    });
-
+    // A press beside the thumb moves it one step; only a press on the thumb drags it.
     this.addEventListener('mouseDown', (e) => {
       e.stopPropagation();
+      this.dragging = false;
+      if(this.disableSelection) return;
       const local = this.getPanelLocalMouse();
       const hit = this.hitCheckSlider(local.x, local.y);
-      if (hit === SliderHit.MISS) return;
-      this.mouseInside();
+      if(hit === SliderHit.MISS) return;
+      if(hit === SliderHit.THUMB){
+        this.dragging = true;
+      }else if(GameState.controls?.touchInputActive){
+        // A finger covers the thumb, so a touch anywhere on the bar takes hold of it.
+        this.dragging = true;
+        this.dragToMouse();
+      }else{
+        const towardsEnd = (hit === SliderHit.AFTER) === (this.direction == GUISliderDirection.Horizontal);
+        this.stepValue(towardsEnd ? 1 : -1);
+      }
     });
 
     this.addEventListener('mouseUp', () => {
-      this.mouseInside();
+      this.dragging = false;
     });
 
     this.setValue(this.value);
 
+  }
+
+  /** Pressing a slider acts at once, so it has no click event of its own. */
+  isClickable(){
+    return this.isVisible() && !this.disableSelection;
+  }
+
+  /** Move by whole steps, with a sound when the value changed. */
+  stepValue(steps: number){
+    const at = Math.round((Number(this.value) || 0) * this.maxValue);
+    const next = Math.max(0, Math.min(this.maxValue, at + steps));
+    if(next === at) return;
+    this.setValue(next / this.maxValue);
+    GameState.guiAudioEmitter?.playSoundFireAndForget?.('gui_scroll');
+  }
+
+  /** Whole steps across the full length of the bar, cut off rather than rounded. */
+  private dragToMouse(){
+    if(this.disableSelection) return;
+    const local = this.getPanelLocalMouse();
+    const horizontal = this.direction == GUISliderDirection.Horizontal;
+    const length = asExtentInt(horizontal ? this.extent.width : this.extent.height);
+    if(length <= 0) return;
+    const at = horizontal
+      ? asExtentInt(local.x) - asExtentInt(this.extent.left)
+      : asExtentInt(local.y) - asExtentInt(this.extent.top);
+    const step = truncDiv(this.maxValue * Math.max(0, Math.min(length, at)), length);
+    const value = (horizontal ? step : this.maxValue - step) / this.maxValue;
+    if(value !== this.value) this.setValue(value);
   }
 
   refreshRenderOrder(){
@@ -184,56 +222,6 @@ export class GUISlider extends GUIControl{
     return SliderHit.MISS;
   }
 
-  mouseInside(){
-    if(this.disableSelection) return;
-
-    const local = this.getPanelLocalMouse();
-    const left = asExtentInt(this.extent.left);
-    const top = asExtentInt(this.extent.top);
-    const w = asExtentInt(this.extent.width);
-    const h = asExtentInt(this.extent.height);
-
-    let value = this.value;
-    let valueChanged = false;
-
-    if(this.direction == GUISliderDirection.Horizontal){
-      const thumbW = asExtentInt(this.thumb.width);
-      const maxWidth = Math.max(0, w - thumbW);
-      let lx = asExtentInt(local.x) - left - truncDiv(thumbW, 2);
-      if (lx < 0) lx = 0;
-      if (lx > maxWidth) lx = maxWidth;
-      const scrollX = maxWidth > 0 ? lx / maxWidth : 0;
-      this.thumb.mesh.position.x = asExtentInt(maxWidth * (scrollX - 0.5));
-      this.thumb.mesh.position.y = 0;
-      commitGuiTransform(this.thumb.mesh);
-      valueChanged = (scrollX != this.value);
-      value = scrollX;
-    }else{
-      const thumbH = asExtentInt(this.thumb.height);
-      const maxHeight = Math.max(0, h - thumbH);
-      // Panel Y-down: top = high value end for vertical (matches setValue)
-      let ly = asExtentInt(local.y) - top - truncDiv(thumbH, 2);
-      if (ly < 0) ly = 0;
-      if (ly > maxHeight) ly = maxHeight;
-      const scrollY = maxHeight > 0 ? 1 - (ly / maxHeight) : 0;
-      this.thumb.mesh.position.x = 0;
-      this.thumb.mesh.position.y = asExtentInt(maxHeight * (scrollY - 0.5));
-      commitGuiTransform(this.thumb.mesh);
-      valueChanged = (scrollY != this.value);
-      value = scrollY;
-    }
-
-    this.value = value;
-
-    if(this.iniProperty){
-      GameState.iniConfig.setProperty(this.iniProperty, (this.value * 100) | 0);
-    }
-
-    if(valueChanged && typeof this.onValueChanged === 'function')
-      this.onValueChanged(this.value);
-
-  }
-
   setValue(value = 0){
 
     this.value = value;
@@ -258,7 +246,7 @@ export class GUISlider extends GUIControl{
     }
 
     if(this.iniProperty){
-      GameState.iniConfig.setProperty(this.iniProperty, (this.value * 100) | 0);
+      GameState.iniConfig.setProperty(this.iniProperty, Math.round(this.value * 100));
     }
     
     if(typeof this.onValueChanged === 'function')
