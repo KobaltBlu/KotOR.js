@@ -538,20 +538,21 @@ export class Module {
     }
 
     effect.loadModel();
+    const effects = this.effects;
     const object: any = {
       context: GameState,
       model: new Group(),
       position: lLocation.position,
-      effects: [] as GameEffect[],
-      dispose: function(){
-        this.onRemove();
-        this.removeEffect(this);
-      },
+      effects: [effect] as GameEffect[],
+      // The placeholder only carries this effect and leaves with it.
       removeEffect: function(effect: GameEffect){
-        let index = this.effects.indexOf(effect);
-        if(index >= 0){
-          this.effects.splice(index, 1);
-        }
+        const own = this.effects.indexOf(effect);
+        if(own < 0) return;
+        this.effects.splice(own, 1);
+        const index = effects.indexOf(effect);
+        if(index >= 0) effects.splice(index, 1);
+        effect.onRemove();
+        this.model.removeFromParent();
       }
     };
 
@@ -568,10 +569,9 @@ export class Module {
     // Attach to the location node, not the module — impact models hang off
     // object.model so the VFX renders at lLocation.
     effect.setAttachedObject(object);
-    effect.onApply(object);
-    this.effects.push(effect);
-
     GameState.group.effects.add(object.model);
+    this.effects.push(effect);
+    effect.onApply(object);
   }
 
   addEvent(event: GameEvent){
