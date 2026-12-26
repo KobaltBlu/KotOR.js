@@ -19,6 +19,8 @@ import { TwoDAManager } from "@core/managers/TwoDAManager";
 
 import { isArea } from "@engine/module/guards/isArea";
 import { isCreature } from "@engine/module/guards/isCreature";
+import { isPlaceable } from "@engine/module/guards/isPlaceable";
+import { isTrigger } from "@engine/module/guards/isTrigger";
 
 const blacklist = ['(Row Label)', '__index', 'label'];
 
@@ -399,6 +401,20 @@ export class FactionManager {
         });
       }
     });
+  }
+
+  /**
+   * Put an object on another side. Creatures and doors drop their orders, and
+   * a living creature looks at everyone around it afresh.
+   */
+  static moveToFaction(object: GameObject, factionId: number): void {
+    FactionManager.RemoveCreatureFromFaction(object);
+    object.factionId = factionId;
+    object.faction = FactionManager.factions.get(factionId);
+    if(isPlaceable(object) || isTrigger(object)) return;
+    FactionManager.AddCreatureToFaction(object);
+    object.clearAllActions(true);
+    if(isCreature(object) && !object.isDead() && !object.getDeadTemp()) object.clearVisibleList();
   }
 
   /**
