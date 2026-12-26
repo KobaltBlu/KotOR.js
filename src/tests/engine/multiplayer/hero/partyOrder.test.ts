@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { PartyManager } from '@engine/managers/PartyManager';
+import { setFollowers } from '@engine/multiplayer/hero/followers';
 import { FIRST_HERO_NUMBER } from '@engine/multiplayer/hero/storyParty';
 import { setMultiplayerRole, setRemoteCreatures } from '@engine/multiplayer/multiplayerRole';
 import { GameState } from '@engine/runtime/GameState';
@@ -18,6 +19,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   setMultiplayerRole('single');
+  setFollowers(new Map());
   PartyManager.party = [];
   jest.restoreAllMocks();
 });
@@ -41,6 +43,16 @@ describe('the party\'s order with a guest\'s hero in it', () => {
   it('passes over companions someone else plays', () => {
     setMultiplayerRole('host');
     setRemoteCreatures([carth.id]);
+    PartyManager.ShiftLeader();
+    expect(order()).toEqual([3, 1, 2, 4]);
+  });
+
+  it('passes over a guest\'s companion while the guest plays their hero', () => {
+    setMultiplayerRole('host');
+    setRemoteCreatures([hero.id]);
+    setFollowers(new Map([[carth.id, hero]]));
+    PartyManager.SwitchLeaderAtIndex(1);
+    expect(order()).toEqual([1, 2, 3, 4]);
     PartyManager.ShiftLeader();
     expect(order()).toEqual([3, 1, 2, 4]);
   });

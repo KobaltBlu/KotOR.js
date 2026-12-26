@@ -14,7 +14,8 @@ import {
   type PartyFollowRuntime,
 } from "@engine/pathfinding/partyFollow";
 import { getFollowRateScale, pathApproachScale, walkSpeedFactorRamp } from "@engine/pathfinding/locomotion";
-import { partyFollowPath, FOLLOW_RING_SIZE } from "@engine/pathfinding/PartyFollowPath";
+import { FOLLOW_RING_SIZE } from "@engine/pathfinding/PartyFollowPath";
+import { trailOf, trailSlotOf } from "@engine/pathfinding/followTrail";
 import { isPthThinLineClear } from "@engine/pathfinding/pthEdgeClear";
 import { probeDriveStepClear } from "@engine/pathfinding/driveStepClear";
 import { isCreatureCapsuleClear } from "@engine/pathfinding/creatureCapsuleClear";
@@ -161,6 +162,7 @@ export function stepPartyFollowState(
   offset: Vector3,
   delta: number
 ): FollowStepResult {
+  const trail = trailOf(owner);
   const distLeader = Utility.Distance2D(owner.position, leader.position);
   const distOffset = Utility.Distance2D(owner.position, offset);
 
@@ -175,7 +177,7 @@ export function stepPartyFollowState(
     distOffset,
     runtime.state,
     runtime.stuckTimer,
-    partyFollowPath.count
+    trail.count
   );
   if(entry === PartyFollowState.Teleport){
     runtime.state = PartyFollowState.Teleport;
@@ -264,18 +266,18 @@ function handleWaitingForPath(
   leader: Creature,
   offset: Vector3
 ): FollowStepResult {
+  const trail = trailOf(owner);
   void offset;
   // Hold until the trail ring is warm enough
-  if(partyFollowPath.count <= FOLLOW_RING_WARM_COUNT){
+  if(trail.count <= FOLLOW_RING_WARM_COUNT){
     runtime.stuckCounter = 0;
     runtime.stuckTimer = 0;
     return { continueInner: false, teleport: false };
   }
 
-  const partyIndex = GameState.PartyManager?.party?.indexOf(owner) ?? 1;
-  const idx = partyIndex >= 1 && partyIndex <= 2 ? partyIndex : 1;
+  const idx = trailSlotOf(owner);
 
-  if(!partyFollowPath.pickWaitingForPathGoal(idx, _center)){
+  if(!trail.pickWaitingForPathGoal(idx, _center)){
     return { continueInner: false, teleport: false };
   }
 
@@ -299,7 +301,7 @@ function handleWaitingForPath(
     owner.partyFollowInfo.inSafetyRange = 0;
   }
 
-  if(!partyFollowPath.getApproachGoal(idx, _lateral)){
+  if(!trail.getApproachGoal(idx, _lateral)){
     _lateral.copy(_center);
   }
   runtime.goalX = _lateral.x;
@@ -364,13 +366,13 @@ function handleWaitDest(
   owner: Creature,
   delta: number = 0
 ): FollowStepResult {
+  const trail = trailOf(owner);
   // Do not clear stuckCounter here — WaitDest hold/thrash must still
   // accumulate toward Reset / Teleport when the companion never advances.
-  const partyIdx = GameState.PartyManager?.party?.indexOf?.(owner) ?? -1;
-  const slot = partyIdx === 2 ? 2 : 1;
-  const writeHead = partyFollowPath.writeHead;
-  let cursor = partyFollowPath.memberCursor[slot] ?? 0;
-  const goalIdx = partyFollowPath.memberGoalIndex[slot] ?? cursor;
+  const slot = trailSlotOf(owner);
+  const writeHead = trail.writeHead;
+  let cursor = trail.memberCursor[slot] ?? 0;
+  const goalIdx = trail.memberGoalIndex[slot] ?? cursor;
 
   // Walk forward from cursor toward writeHead looking for goalIdx
   let i = cursor;
@@ -397,7 +399,7 @@ function handleWaitDest(
   if(foundGoal && goalIdx === cursor){
     // At goal index: stay waiting if pathPoint is closer to ring[cursor]
     // than Recalc goal (dist² compare)
-    const p = partyFollowPath.points[cursor];
+    const p = trail.points[cursor];
     if(p){
       const dPath =
         (p.x - runtime.pathPointX) ** 2 +
@@ -449,6 +451,7 @@ function handleOffset(
   distLeader: number,
   distOffset: number
 ): FollowStepResult {
+  const trail = trailOf(owner);
   // Offset success path clears stuck counters
   runtime.stuckTimer = 0;
   runtime.stuckCounter = 0;
@@ -459,8 +462,7 @@ function handleOffset(
     return { continueInner: true, teleport: false };
   }
 
-  const partyIdx = GameState.PartyManager?.party?.indexOf?.(owner) ?? -1;
-  const slot = partyIdx === 2 ? 2 : 1;
+  const slot = trailSlotOf(owner);
 
   const run = shouldFollowRun(distLeader, distOffset, runtime.wasRunning);
   runtime.wasRunning = run;
@@ -478,7 +480,7 @@ function handleOffset(
     Math.abs(runtime.pathPointY) < 1e-8 &&
     Math.abs(runtime.pathPointZ) < 1e-8
   ){
-    if(partyFollowPath.getFollowGoal(slot, _center)){
+    if(trail.getFollowGoal(slot, _center)){
       runtime.pathPointX = _center.x;
       runtime.pathPointY = _center.y;
       runtime.pathPointZ = _center.z;
@@ -491,7 +493,7 @@ function handleOffset(
 
   _sample.set(runtime.pathPointX, runtime.pathPointY, runtime.pathPointZ);
   const idxBox = { value: 0 };
-  partyFollowPath.advancePointOnPath(budget, slot, _sample, _center, idxBox);
+  trail.advancePointOnPath(budget, slot, _sample, _center, idxBox);
   runtime.pathPointX = _center.x;
   runtime.pathPointY = _center.y;
   runtime.pathPointZ = _center.z;
@@ -499,15 +501,15 @@ function handleOffset(
   // Offset: lerp formation laterals between ring[idx] and ring[idx−1]
   const idx = idxBox.value;
   const prevIdx = idx > 0 ? idx - 1 : FOLLOW_RING_SIZE - 1;
-  const curr = partyFollowPath.points[idx];
-  const prev = partyFollowPath.points[prevIdx];
+  const curr = trail.points[idx];
+  const prev = trail.points[prevIdx];
   const bearingCurr = curr?.bearing ?? 0;
   const bearingPrev = prev?.bearing ?? bearingCurr;
-  partyFollowPath.applyFormationLateral(
+  trail.applyFormationLateral(
     slot, curr?.x ?? _center.x, curr?.y ?? _center.y, curr?.z ?? _center.z, bearingCurr, _lateral
   );
   if(prev && curr){
-    partyFollowPath.applyFormationLateral(
+    trail.applyFormationLateral(
       slot, prev.x, prev.y, prev.z, bearingPrev, _tmp
     );
     const segDx = curr.x - prev.x;
@@ -525,7 +527,7 @@ function handleOffset(
     );
   }
   // Prefer live follow position only when ring is cold
-  if(partyFollowPath.count <= FOLLOW_RING_WARM_COUNT){
+  if(trail.count <= FOLLOW_RING_WARM_COUNT){
     _lateral.copy(offset);
   }else if(Utility.Distance2D(_lateral, offset) > FOLLOW_REPATH){
     _lateral.copy(offset);
@@ -609,14 +611,14 @@ function handleMoving(
   distLeader: number,
   distOffset: number
 ): FollowStepResult {
+  const trail = trailOf(owner);
   // Enter Offset only at/under comfort (hysteresis vs FOLLOW_REPATH leave)
   if(distOffset <= FOLLOW_COMFORT){
     runtime.stuckTimer = 0;
     runtime.state = PartyFollowState.Offset;
     // Seed path cursor from recalculated center for trail advance
-    const partyIdx = GameState.PartyManager?.party?.indexOf?.(owner) ?? -1;
-    const slot = partyIdx === 2 ? 2 : 1;
-    if(partyFollowPath.getFollowGoal(slot, _center)){
+    const slot = trailSlotOf(owner);
+    if(trail.getFollowGoal(slot, _center)){
       runtime.pathPointX = _center.x;
       runtime.pathPointY = _center.y;
       runtime.pathPointZ = _center.z;

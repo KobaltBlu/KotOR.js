@@ -34,6 +34,8 @@ import { GameObjectConstant } from "@core/enums/module/GameObjectConstant";
 import { AILevel } from "@core/enums/module/AILevel";
 import { getPathPersonalSpace } from "@engine/combat/attackRange";
 import { partyFollowPath } from "@engine/pathfinding/PartyFollowPath";
+import { trailOf } from "@engine/pathfinding/followTrail";
+import { guestLeaderOf } from "@engine/multiplayer/hero/followers";
 import { findOpenWalkLocation } from "@engine/pathfinding/openWalkLocation";
 import { hasWalkLineClear } from "@engine/pathfinding/walkLineClear";
 import { computeJoinPosition } from "@engine/managers/partyJoinPlacement";
@@ -1250,7 +1252,7 @@ export class PartyManager {
     }
 
     // Someone else is playing this one, or is on their way back to it.
-    if(isRemotelyPlayed(PartyManager.party[index]) || (isMultiplayerHost() && isGuestHero(PartyManager.party[index]))) return PartyManager.party[0];
+    if(isRemotelyPlayed(PartyManager.party[index]) || guestLeaderOf(PartyManager.party[index]) || (isMultiplayerHost() && isGuestHero(PartyManager.party[index]))) return PartyManager.party[0];
 
     const pm = PartyManager.party.splice(index, 1)[0];
     PartyManager.party.unshift(pm);
@@ -2077,7 +2079,7 @@ export class PartyManager {
     const [...story] = storyParty(PartyManager.party);
     do{
       story.push(story.shift());
-    }while(++turns < story.length && isRemotelyPlayed(story[0]));
+    }while(++turns < story.length && (isRemotelyPlayed(story[0]) || guestLeaderOf(story[0])));
     const heroes = PartyManager.party.filter(isGuestHero);
     PartyManager.party.splice(0, PartyManager.party.length, ...story, ...heroes);
     PartyManager.UpdateLeader();
@@ -2632,11 +2634,15 @@ export class PartyManager {
    * current position so WaitingForPath does not chase a live ±1.5m lateral.
    */
   static GetFollowPositionAtIndex(idx: number = 1){
-    const leader = PartyManager.party[0];
     const creature = PartyManager.party[idx];
 
     if(!creature)
       return new Vector3();
+
+    const guestLeader = guestLeaderOf(creature);
+    const leader = guestLeader ?? PartyManager.party[0];
+    const trail = trailOf(creature);
+    if(guestLeader) idx = 1;
 
     const area = creature.area ?? GameState.module?.area;
     const snapWalkable = (point: Vector3) => {
@@ -2651,15 +2657,15 @@ export class PartyManager {
     };
 
     // WaitingForPath holds until count > 4 — keep cold goals at feet
-    if(partyFollowPath.count <= 4){
+    if(trail.count <= 4){
       return this.#tmpFollowPosition.copy(creature.position);
     }
 
-    if(idx >= 1 && idx <= 2 && partyFollowPath.getApproachGoal(idx, this.#tmpFollowPosition)){
+    if(idx >= 1 && idx <= 2 && trail.getApproachGoal(idx, this.#tmpFollowPosition)){
       return snapWalkable(this.#tmpFollowPosition);
     }
 
-    if(idx >= 1 && idx <= 2 && partyFollowPath.getFollowGoal(idx, this.#tmpFollowPosition)){
+    if(idx >= 1 && idx <= 2 && trail.getFollowGoal(idx, this.#tmpFollowPosition)){
       return snapWalkable(this.#tmpFollowPosition);
     }
 
@@ -2688,7 +2694,7 @@ export class PartyManager {
   static teleportFollowForward(creature: Creature, out: Vector3): boolean {
     const idx = PartyManager.party.indexOf(creature);
     if(idx < 1) return false;
-    return partyFollowPath.teleportForward(idx, creature.area, out);
+    return trailOf(creature).teleportForward(guestLeaderOf(creature) ? 1 : idx, creature.area, out);
   }
 
   /** npc.2da PercentXP for a party slot (undefined when the row has none). */

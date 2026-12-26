@@ -3,6 +3,7 @@ import { ScriptHook } from "@core/enums/module/ScriptHook";
 import { EngineMode } from "@engine/enums/engine/EngineMode";
 import type { Creature } from "@engine/module/creature/Creature";
 import type { GameObject } from "@engine/module/game-object/GameObject";
+import { guestLeaderOf } from "@engine/multiplayer/hero/followers";
 import { isMultiplayerGuest, isMultiplayerHost, isRemotelyPlayed } from "@engine/multiplayer/multiplayerRole";
 import { GameState } from "@engine/runtime/GameState";
 
@@ -61,12 +62,24 @@ interface RunningScript {
 /** Scripts that answer someone using their door or container. */
 const USE_HOOKS = new Set<string>([ScriptHook.DoorOnFailToOpen, ScriptHook.DoorOnOpen, ScriptHook.DoorOnClick, ScriptHook.PlaceableOnUsed]);
 
+/** Scripts that decide how a character fights, follows and answers calls for help. */
+const BEHAVIOUR_HOOKS = new Set<string>([
+  ScriptHook.CreatureOnHeartbeat, ScriptHook.CreatureOnNotice, ScriptHook.CreatureOnEndRound, ScriptHook.CreatureOnAttacked,
+  ScriptHook.CreatureOnDamaged, ScriptHook.CreatureOnBlocked, ScriptHook.CreatureOnDialog, ScriptHook.CreatureOnSpellAt,
+]);
+
 /**
  * The party with its leader first, as a script sees it. Some doors open only
  * for the right leader, so to them a guest leads when their companion does the using.
+ * A guest's characters behave as if the one their guest plays were leading.
  */
 export function partySeenBy(script: RunningScript): Creature[] {
   const party = storyParty();
+  if(isMultiplayerHost() && BEHAVIOUR_HOOKS.has(script.scriptKey ?? '')){
+    const self = script.caller as Creature | undefined;
+    const leader = isRemotelyPlayed(self) ? self : guestLeaderOf(self);
+    return leader ? [leader, ...party.filter((member) => member !== leader)] : party;
+  }
   const user = USE_HOOKS.has(script.scriptKey ?? '') ? (script.caller as { lastUsedBy?: Creature } | undefined)?.lastUsedBy : undefined;
   if(!isMultiplayerHost() || !user || !isRemotelyPlayed(user) || !party.includes(user)) return party;
   return [user, ...party.filter((member) => member !== user)];

@@ -1,3 +1,5 @@
+import { guestLeaderOf } from "@engine/multiplayer/hero/followers";
+import { extendGuestTrails } from "@engine/pathfinding/followTrail";
 import { driveRemoteCreature, isRemotelyPlayed, openRemoteContainer, sharedPazaak } from "@engine/multiplayer/multiplayerRole";
 import { CreatureStealthVisuals } from "@engine/module/creature/CreatureStealthVisuals";
 import { GFFObject } from "@core/resource/GFFObject";
@@ -1522,7 +1524,7 @@ export class Creature extends GameObject {
     this.actionQueue.process( delta );
     this.action = this.actionQueue[0];
     if(!(this.action)){
-      const currentPlayer = runtime.getCurrentPlayer?.();
+      const currentPlayer = guestLeaderOf(this) ?? runtime.getCurrentPlayer?.();
       if(
         this.isPartyMember() &&
         this != currentPlayer &&
@@ -2520,6 +2522,7 @@ export class Creature extends GameObject {
     if(GameState.PartyManager.party[0] === this){
       GameState.PartyManager.processLeaderFollowPoint(this);
     }
+    extendGuestTrails(this);
   }
 
   //---------------//

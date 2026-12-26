@@ -1,3 +1,4 @@
+import { guestLeaderOf } from "@engine/multiplayer/hero/followers";
 import { isRemotelyPlayed } from "@engine/multiplayer/multiplayerRole";
 import { ActionParameterType } from "@core/enums/actions/ActionParameterType";
 import { ActionStatus } from "@core/enums/actions/ActionStatus";
@@ -93,7 +94,7 @@ export class ActionFollowLeader extends Action {
       return ActionStatus.COMPLETE;
     }
 
-    const leader = GameState.PartyManager.party[0];
+    const leader = guestLeaderOf(this.owner) ?? GameState.PartyManager.party[0];
     if(!leader || leader === this.owner){
       this.parkIdle(this.owner);
       return ActionStatus.COMPLETE;
@@ -276,7 +277,7 @@ export class ActionFollowLeader extends Action {
     const dx = dest.x - owner.position.x;
     const dy = dest.y - owner.position.y;
     if(dx * dx + dy * dy < 0.25){
-      const leader = GameState.PartyManager.party[0];
+      const leader = guestLeaderOf(owner) ?? GameState.PartyManager.party[0];
       if(leader){
         dest.copy(leader.position);
         if(area?.getNearestWalkablePoint){

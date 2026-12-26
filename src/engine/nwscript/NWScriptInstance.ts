@@ -834,6 +834,8 @@ export class NWScriptInstance {
     //console.log('executeScript', args);
     // instance.name = parentInstance.name;
     instance.parentUUID = parentInstance.uuid;
+    // The instance is used again and again, for one event after another.
+    instance.scriptKey = parentInstance.scriptKey;
     instance.lastPerceived = parentInstance.lastPerceived;
     instance.listenPatternNumber = parentInstance.listenPatternNumber;
     instance.listenPatternSpeaker = parentInstance.listenPatternSpeaker;

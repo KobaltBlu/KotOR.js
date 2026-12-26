@@ -18,6 +18,7 @@ import type { OwnGlobals } from "@engine/multiplayer/private-talks/privateTalk";
 import { setMultiplayerRole, setRemoteCreatures, showGift } from "@engine/multiplayer/multiplayerRole";
 import { addHero, benchAll, benchHero, bringToLeader, campaignId, enterHero, findHero, heroName, isPresent, placeOf } from "@engine/multiplayer/hero/guestHeroes";
 import type { GuestHero } from "@engine/multiplayer/hero/guestHeroes";
+import { setFollowers } from "@engine/multiplayer/hero/followers";
 import { makeHero } from "@engine/multiplayer/hero/makeHero";
 import { isAwaitingTraining, takeJediGear, trainHero } from "@engine/multiplayer/hero/jediTraining";
 import { isGuestHero, storyParty } from "@engine/multiplayer/hero/storyParty";
@@ -76,6 +77,8 @@ const partyKey = (creature: Creature) => creature.npcId ?? PLAYER_CHARACTER;
 interface Seat {
   /** The party member this guest plays, kept across areas; undefined while watching. */
   member?: number;
+  /** The companion this guest has besides their hero, whichever of the two they play. */
+  companion?: number;
   /** The character made for this guest. */
   hero?: GuestHero;
   /** The last character they made, for any game that has none of theirs. */
@@ -319,6 +322,7 @@ export class HostGame {
     const party = GameState.PartyManager.party.filter((c) => !!c);
     const taken = new Set<number>(party.length ? [partyKey(party[0])] : []);
     for(const seat of this.#seats.values()){
+      if(seat.companion !== undefined && (taken.has(seat.companion) || !party.some((c) => partyKey(c) === seat.companion))) seat.companion = undefined;
       if(seat.member === undefined) continue;
       // The host leads with this one now, or it left the party.
       if(taken.has(seat.member) || !party.some((c) => partyKey(c) === seat.member)) seat.member = undefined;
@@ -411,13 +415,17 @@ export class HostGame {
     for(const member of party) if(isGuestHero(member)) bringToLeader(member);
   }
 
-  /** Lets the host choose who plays whom. */
+  /** Lets the host choose who plays whom. A companion stays with the guest when they go back to their hero. */
   assign(playerId: number, creature: Creature | undefined): void {
     const seat = this.#seats.get(playerId);
     if(!seat || creature === GameState.PartyManager.party[0]) return;
     const member = creature && partyKey(creature);
     for(const other of this.#seats.values()) if(other !== seat && other.member === member) other.member = seat.member;
     seat.member = member;
+    if(creature && !isGuestHero(creature)){
+      for(const other of this.#seats.values()) if(other.companion === member) other.companion = undefined;
+      seat.companion = member;
+    }
     this.#refreshRemote();
   }
 
@@ -432,6 +440,7 @@ export class HostGame {
 
   #refreshRemote(): void {
     this.walks.clear();
+    const followers = new Map<number, Creature>();
     for(const guest of this.session.guests){
       const creature = this.creatureOf(guest.id);
       const seat = this.#seats.get(guest.id);
@@ -439,7 +448,10 @@ export class HostGame {
       // The AI plays for a guest who is away or still loading.
       if(!creature || !seat || !guest.connection || !guest.loadedSnapshot) continue;
       this.walks.set(creature.id, seat.walk);
+      const companion = GameState.PartyManager.party.find((c) => c && partyKey(c) === seat.companion);
+      for(const other of [seat.hero?.live, companion]) if(other && other !== creature) followers.set(other.id, creature);
     }
+    setFollowers(followers);
     this.session.hostCreatureId = GameState.PartyManager.party[0]?.id ?? 0;
     setRemoteCreatures(this.walks.keys());
     this.#handOutBags();
@@ -763,6 +775,7 @@ export class HostGame {
     benchAll();
     setBagOwners(new Map());
     setGlobalOwners(new Map());
+    setFollowers(new Map());
     setMultiplayerRole('single');
   }
 }
