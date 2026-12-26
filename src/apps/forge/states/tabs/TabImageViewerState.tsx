@@ -30,6 +30,8 @@ import {
   invertSelection,
   isLayerEditable,
   isPng,
+  canMergeDown,
+  canvasChangeLosses,
   mergeDown,
   moveLayer,
   readForgePsd,
@@ -57,6 +59,8 @@ import {
   type ImageSnapshot,
   type ImageToolId,
 } from "@apps/forge/image";
+import type { ImageLayer } from "@apps/forge/image/imageTypes";
+import { askConfirm, notifyInfo } from "@apps/forge/messages/ForgeMessages";
 import { flipYInPlace, grayToRgba, rgbToRgba, sampleRgba, swapRB } from "@apps/forge/image/imageIo";
 import { assertWholeTga, assertWholeTpc } from "@apps/forge/helpers/imageFileChecks";
 
@@ -117,6 +121,7 @@ export class TabImageViewerState extends TabState {
   private dragOrigin = { x: 0, y: 0 };
   private lastStroke = { x: 0, y: 0 };
   private moveStartPixels: Uint8ClampedArray | null = null;
+  private moveStartParts: Pick<ImageLayer, "mask" | "overflow"> = {};
   /** The pointer left the pixel it was pressed on. */
   private dragMoved = false;
   /** The latest undo snapshot: the next one shares its unchanged tiles. */
@@ -254,6 +259,17 @@ export class TabImageViewerState extends TabState {
     this.editorFileUpdated();
   }
 
+  /** Change the canvas itself. Asks first when that would lose parts of a PSD. */
+  private async changeCanvas(action: string, fn: (doc: ImageDocument) => void): Promise<void> {
+    const losses = canvasChangeLosses(this.document);
+    if (losses.length && !(await askConfirm({
+      title: `${action} this image?`,
+      message: `Some of this PSD can't be kept:\n\n${losses.join("\n")}\n\nUndo brings it back.`,
+      confirmLabel: action,
+    }))) return;
+    this.mutate(fn);
+  }
+
   /** Change only what is selected: that can be undone, but there is nothing to save. */
   private select(fn: (doc: ImageDocument) => void): void {
     this.captureUndoSnapshot();
@@ -357,7 +373,7 @@ export class TabImageViewerState extends TabState {
               "",
             ));
           } else if (ext === "psd") {
-            this.applyLoadedDocument(readForgePsd(response.buffer));
+            this.applyLoadedDocument(readForgePsd(response.buffer, notifyInfo));
           } else {
             this.applyLoadedDocument(createUntitledDocument(256, 256));
           }
@@ -526,6 +542,7 @@ export class TabImageViewerState extends TabState {
       this.dragKind = "move";
       this.dragOrigin = { x, y };
       this.moveStartPixels = new Uint8ClampedArray(layer.pixels);
+      this.moveStartParts = { mask: layer.mask, overflow: layer.overflow };
       return;
     }
     if (this.tool === "brush" || this.tool === "eraser") {
@@ -564,6 +581,8 @@ export class TabImageViewerState extends TabState {
           this.captureUndoSnapshot();
         }
         layer.pixels = new Uint8ClampedArray(this.moveStartPixels);
+        layer.mask = this.moveStartParts.mask;
+        layer.overflow = this.moveStartParts.overflow;
         translateLayerPixels(layer, this.document, x - this.dragOrigin.x, y - this.dragOrigin.y);
         this.refreshComposite();
         this.notifyUi();
@@ -582,7 +601,7 @@ export class TabImageViewerState extends TabState {
       if (this.dragMoved) this.select((doc) => setSelectionRect(doc, rect));
       else if (this.document.selection) this.select(deselect);
     } else if (this.dragKind === "crop" && rect) {
-      if (this.dragMoved) this.mutate((doc) => cropDocument(doc, rect));
+      if (this.dragMoved) void this.changeCanvas("Crop", (doc) => cropDocument(doc, rect));
     } else if (this.dragKind === "move" && this.dragMoved) {
       if (this.file instanceof EditorFile) this.file.unsaved_changes = true;
       this.syncImageHeader();
@@ -644,16 +663,22 @@ export class TabImageViewerState extends TabState {
   newLayer(): void { this.mutate((doc) => { addLayer(doc); }); }
   duplicateActiveLayer(): void { this.mutate((doc) => { duplicateLayer(doc); }); }
   deleteActiveLayer(): void { this.mutate((doc) => { deleteLayer(doc); }); }
-  mergeActiveDown(): void { this.mutate((doc) => { mergeDown(doc); }); }
+  mergeActiveDown(): void {
+    if (!canMergeDown(this.document)) {
+      notifyInfo("There is no layer to merge into: it has to be an ordinary layer right below this one, in the same group.");
+      return;
+    }
+    this.mutate((doc) => { mergeDown(doc); });
+  }
   moveActiveLayer(direction: 1 | -1): void { this.mutate((doc) => { moveLayer(doc, direction); }); }
   flatten(): void { this.mutate((doc) => { flattenLayers(doc); }); }
   selectAll(): void { this.select(selectAll); }
   deselect(): void { if (this.document.selection) this.select(deselect); }
   invertSelection(): void { this.select(invertSelection); }
-  flipH(): void { this.mutate((doc) => { flipDocumentHorizontal(doc); }); }
-  flipV(): void { this.mutate((doc) => { flipDocumentVertical(doc); }); }
-  rotate90(): void { this.mutate((doc) => { rotateDocument90(doc, 1); }); }
-  rotate180(): void { this.mutate((doc) => { rotateDocument90(doc, 2); }); }
+  flipH(): void { void this.changeCanvas("Flip", (doc) => { flipDocumentHorizontal(doc); }); }
+  flipV(): void { void this.changeCanvas("Flip", (doc) => { flipDocumentVertical(doc); }); }
+  rotate90(): void { void this.changeCanvas("Rotate", (doc) => { rotateDocument90(doc, 1); }); }
+  rotate180(): void { void this.changeCanvas("Rotate", (doc) => { rotateDocument90(doc, 2); }); }
   invert(): void {
     this.mutate((doc) => {
       const layer = getActiveLayer(doc);
@@ -666,8 +691,8 @@ export class TabImageViewerState extends TabState {
       if (isLayerEditable(layer)) desaturateLayer(layer, doc);
     });
   }
-  resize(width: number, height: number): void { this.mutate((doc) => { resizeDocument(doc, width, height); }); }
-  canvasResize(width: number, height: number): void { this.mutate((doc) => { canvasSize(doc, width, height); }); }
+  resize(width: number, height: number): void { void this.changeCanvas("Resize", (doc) => { resizeDocument(doc, width, height); }); }
+  canvasResize(width: number, height: number): void { void this.changeCanvas("Resize", (doc) => { canvasSize(doc, width, height); }); }
 
   /** The TPC as opened with the TXI text of now, while its pixels and format are unchanged. */
   private exportWithOpenedPixels(): Uint8Array | undefined {

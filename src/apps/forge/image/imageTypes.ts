@@ -47,6 +47,28 @@ export interface ImageLayer {
   editable: boolean;
   /** Original PSD blend when it is not one of Forge's modes. */
   foreignBlend?: string;
+  /** Shows only on what the first layer below that isn't clipped itself covers. */
+  clipping?: boolean;
+  mask?: ImageMask;
+  overflow?: ImageOverflow;
+}
+
+/** How much of a layer or group shows, 0 to 255, for each pixel of the canvas. */
+export interface ImageMask {
+  pixels: Uint8Array;
+  /** The value beyond the canvas. */
+  outside: number;
+  /** The mask as the PSD has it, while this one is still the same. */
+  psd?: Pick<Layer, "mask" | "realMask" | "vectorMask">;
+}
+
+/** A picture that is larger than the canvas or lies partly off it, and where. Where it is on the canvas, the layer's own pixels count. */
+export interface ImageOverflow {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  pixels: Uint8ClampedArray;
 }
 
 /** Live ag-psd tree kept so unknown Photoshop features can round-trip. */
