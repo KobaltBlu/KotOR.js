@@ -42,6 +42,7 @@ import {
 import { hasVisualLos } from "@engine/pathfinding/visualLos";
 import { GameState } from "@engine/runtime/GameState";
 import { getAttackEffectBonus } from "@engine/effects/effectBonuses";
+import { BLASTER_DAMAGE_FLAG, isUnableToDeflect } from "@engine/combat/deflectionRules";
 import { getSlotAttackType } from "@engine/items/equippedItemEffects";
 import { createWeaponOnHitEffects } from "@engine/combat/weaponOnHitEffects";
 import { AutoPauseState } from "@engine/enums/engine/AutoPauseState";
@@ -2038,14 +2039,14 @@ export class CombatRound {
   }
 
   /**
-   * ResolveMeleeAttack coup_de_grace gate:
-   * target creature debilitated/dying, total level < 5, not party-UI path → Automatic Hit.
+   * K1 only: a melee hit on a helpless creature below level 5 that isn't in
+   * the party always lands and kills.
    */
-  shouldCoupDeGrace(target: Creature): boolean {
-    if(!target) return false;
+  shouldCoupDeGrace(target: Creature, rangedAttack: boolean): boolean {
+    if(!target || rangedAttack || GameState.GameKey === GameEngineType.TSL) return false;
     if(GameState.PartyManager?.party?.indexOf(target) >= 0) return false;
     if(target.getTotalClassLevel() >= 5) return false;
-    return !!(target.isDebilitated?.() || (typeof target.getHP === 'function' && target.getHP() <= 0));
+    return !!target.isDebilitated?.();
   }
 
   /**
@@ -2393,15 +2394,22 @@ export class CombatRound {
     target: Creature,
     rangedAttack: boolean,
     outCanDeflect?: { value: boolean },
-    shield?: { weapon: Item | undefined, row: number }
+    shield?: { weapon: Item | undefined, row: number },
+    weapon: Item | undefined = shield?.weapon
   ): boolean {
     if(!rangedAttack || !target) return false;
     if(target.isDead?.()) return false;
     if(outCanDeflect) outCanDeflect.value = true;
 
     const isTSL = GameState.GameKey == GameEngineType.TSL;
-    const helpless = !!target.isDebilitated?.() || !!target.getDeadTemp?.();
-    const throwing = !!target.hasEffect?.(GameEffectType.EffectLightSaberThrow);
+    const helpless = isTSL
+      ? isUnableToDeflect(target)
+      : !!target.isDebilitated?.() || !!target.getDeadTemp?.();
+    // TSL's Force Redirection still guards a Jedi whose lightsaber is in the air.
+    const throwing = !!target.hasEffect?.(GameEffectType.EffectLightSaberThrow) &&
+      !(isTSL && target.getHasSpell(SPELL_FORCE_REDIRECTION));
+    // In TSL the training only works against blaster fire.
+    const stoppable = !isTSL || !!((weapon?.getDamageFlags?.() ?? 0) & BLASTER_DAMAGE_FLAG);
 
     const hasJediDefense =
       target.getHasFeat(CombatFeatType.JEDI_DEFENSE) ||
@@ -2411,6 +2419,7 @@ export class CombatRound {
     if(hasJediDefense && !helpless){
       if(
         !throwing &&
+        stoppable &&
         this.isLightsaberEquipped(target) &&
         this.areFacingEachOther(attacker, target)
       ){
@@ -2554,7 +2563,7 @@ export class CombatRound {
     if(!isCreature(target)) return false;
 
     const canDeflect = { value: true };
-    if(!this.isProjectileParryable(attacker, target, attack.rangedAttack, canDeflect)){
+    if(!this.isProjectileParryable(attacker, target, attack.rangedAttack, canDeflect, undefined, attack.attackWeapon)){
       return false;
     }
 
@@ -2568,10 +2577,9 @@ export class CombatRound {
       return true;
     }
 
-    // Opposed roll: d20 + BAB + DEX + Jedi Defense (+3/+6) + deflection effects
+    // Opposed roll: d20 + BAB + Jedi Defense (+3/+6) + deflection effects. No ability counts.
     let defenderRoll = this.rollD20();
     defenderRoll += target.getBaseAttackBonus();
-    defenderRoll += CombatRound.GetMod(target.getDEX());
     defenderRoll += this.getBlasterDeflectionBonus(target);
 
     if(target.getHasFeat(CombatFeatType.MASTER_JEDI_DEFENSE)){
@@ -2780,7 +2788,7 @@ export class CombatRound {
 
     if(targetCreature){
       this.resolveSneakAttack(creature, targetCreature, attack);
-      if(this.shouldCoupDeGrace(targetCreature)){
+      if(this.shouldCoupDeGrace(targetCreature, attack.rangedAttack)){
         attack.coupDeGrace = true;
       }
     }
@@ -2792,6 +2800,12 @@ export class CombatRound {
       attack.calculateDamage(creature, false, combatAction.feat);
       this.logAttackResult(creature, weapon, combatAction, false, false);
       this.queueOnHitEffects(creature, combatAction, attack, swingIndex);
+      const death = new GameState.GameEffectFactory.EffectDeath();
+      death.setDurationType(GameEffectDurationType.INSTANT);
+      death.setCreator(creature);
+      death.setInt(0, 0);
+      death.setInt(1, 1);
+      attack.pendingOnHitEffects.push(death);
       this.currentAttack++;
       return;
     }

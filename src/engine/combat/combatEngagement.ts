@@ -14,6 +14,9 @@ export enum ExcitedDurationRow {
 /** SetCombatState(true) always refreshes the combat timer to 8000ms. */
 export const COMBAT_STATE_DURATION_MS = 8000;
 
+/** TSL: combat time between two runs of the end-of-round script. */
+export const END_ROUND_SCRIPT_INTERVAL_MS = 3000;
+
 /** Fallback ExcitedDuration.2da DURATION values when 2DA missing. */
 const EXCITED_DURATION_FALLBACK_MS: Record<number, number> = {
   [ExcitedDurationRow.None]: 0,

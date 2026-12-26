@@ -51,6 +51,7 @@ import { testStringAgainstPattern } from "@core/utility/listenPattern";
 import { drainHeardStringHead } from "@engine/combat/speakStringBroadcast";
 import { EngineMode } from "@engine/enums/engine/EngineMode";
 import { GameEngineType } from "@core/enums/engine/GameEngineType";
+import { END_ROUND_SCRIPT_INTERVAL_MS } from "@engine/combat/combatEngagement";
 import { getDefaultRuntimeContext } from "@engine/runtime/context";
 import { ActionType } from "@core/enums/actions/ActionType";
 import { ActionParameterType } from "@core/enums/actions/ActionParameterType";
@@ -673,6 +674,8 @@ export class Creature extends GameObject {
   excitedDuration: number;
   /** Combat engagement timer (ms).; SetCombatState refreshes to 8000. */
   combatStateTimer: number;
+  /** TSL: milliseconds of combat left until the end-of-round script runs again. */
+  endRoundScriptTimer: number = END_ROUND_SCRIPT_INTERVAL_MS;
   /** ResolveInitiative — non-party AI combat refresh pending. */
   combatAiRefreshPending: boolean = false;
   /** 1=Damage, 2=SpellCast; Damage sticks over SpellCast. */
@@ -2565,10 +2568,13 @@ export class Creature extends GameObject {
     // Keep the dead check so corpses never re-run OnEndRound AI.
     if(!runScript || this.isDead())
       return true;
-    
+
+    this.runEndRoundScript();
+  }
+
+  runEndRoundScript(){
     const nwscript = this.scripts[ScriptHook.CreatureOnEndRound];
-    if(!nwscript){ return true; }
-    nwscript.run(this);
+    nwscript?.run(this);
   }
 
   /**
