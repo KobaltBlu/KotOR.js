@@ -72,6 +72,13 @@ const GENERATE_PLAYER_SPELL_LABELS: readonly string[] = [
   'LIGHTSABER_THROW',
 ];
 
+/** ranges.2da rows. */
+const RANGE_PERCEPTION_DEFAULT = 11;
+const RANGE_PERCEPTION_PLAYER = 12;
+const RANGE_PARTY_ESCAPE = 16;
+/** How close a companion counts as being with the leader, in metres. */
+const COMPANION_NEAR_RANGE = 5;
+
 /** Combat feats granted to the generated test PC (Guardian L20). */
 const GENERATE_PLAYER_FEATS: readonly CombatFeatType[] = [
   CombatFeatType.WEAPON_PROF_LIGHTSABER,
@@ -1562,6 +1569,7 @@ export class PartyManager {
     if(partyMember === PartyManager.party[0]) PartyManager.HandLeadToPlayer();
     PartyManager.#settleLeavingMember(partyMember);
     partyMember.isPM = false;
+    partyMember.partyFollowInfo = undefined;
     PartyManager.party.splice(PartyManager.party.indexOf(partyMember), 1);
     PartyManager.RemoveCurrentMemberByNPCId(npcId);
     PartyManager.RebuildPortraitOrder();
@@ -1616,6 +1624,7 @@ export class PartyManager {
       if(pmIndex === 0) PartyManager.HandLeadToPlayer();
       PartyManager.#settleLeavingMember(creature);
       creature.isPM = false;
+      creature.partyFollowInfo = undefined;
       PartyManager.party.splice(PartyManager.party.indexOf(creature), 1);
       PartyManager.RebuildPortraitOrder();
 
@@ -2498,8 +2507,14 @@ export class PartyManager {
    */
   static HandOverPerception(previous: Creature, next: Creature){
     if(!previous || !next || previous === next) return;
-    next.perceptionList = (previous.perceptionList ?? []).filter((entry) => entry.object !== next);
+    // Everyone's list starts with themselves.
+    const own = (creature: Creature) => (creature.perceptionList ?? []).filter((entry) => entry.object === creature);
+    const noticed = (previous.perceptionList ?? []).filter((entry) => entry.object !== previous && entry.object !== next);
+    next.perceptionList = [...own(next), ...noticed.map((entry) => ({ ...entry }))];
+    const self = own(previous);
     previous.clearVisibleList();
+    previous.perceptionList = [...self, ...(previous.perceptionList ?? []).filter((entry) => entry.object !== previous)];
+    PartyManager.#sensingLeader = next;
   }
 
   /**
@@ -2522,6 +2537,62 @@ export class PartyManager {
     for(let turns = party.findIndex(isOwn); turns > 0; turns--){
       PartyManager.ShiftLeader();
     }
+    PartyManager.UpdateLeaderSenses();
+  }
+
+  /** Who led when the senses were last handed out. */
+  static #sensingLeader: Creature | undefined;
+
+  /**
+   * Whoever leads sees as far as the player does, the others as far as anyone.
+   */
+  static UpdateLeaderSenses(){
+    const party = PartyManager.party;
+    const leader = party[0];
+    if(!leader) return;
+
+    const ranges = GameState.SWRuleSet?.ranges;
+    party.forEach((member, i) => {
+      const range = ranges?.[i === 0 ? RANGE_PERCEPTION_PLAYER : RANGE_PERCEPTION_DEFAULT];
+      if(member && range) member.perceptionRange = range;
+    });
+
+    const previous = PartyManager.#sensingLeader;
+    PartyManager.#sensingLeader = leader;
+    if(previous && party.indexOf(previous) >= 0) PartyManager.HandOverPerception(previous, leader);
+  }
+
+  /** Seconds since a companion was last told to catch up. */
+  static #retreatTimer = 0;
+
+  /**
+   * Once a frame: tell companions when they come within 5m of the leader, when
+   * they leave it again, and, once a second, when they are 25m or more away.
+   */
+  static UpdateCompanionDistances(delta: number){
+    const leader = PartyManager.party[0];
+    if(!leader) return;
+
+    const escape = GameState.SWRuleSet?.ranges?.[RANGE_PARTY_ESCAPE];
+    PartyManager.#retreatTimer += delta;
+    const retreatDue = !!escape && PartyManager.#retreatTimer >= escape.secondaryRange;
+    let retreated = false;
+
+    for(const member of PartyManager.party.slice(1)){
+      if(!member) continue;
+      const follow = member.partyFollowInfo ??= createDefaultPartyFollowInfo();
+      const distanceSq = member.position.distanceToSquared(leader.position);
+      if(retreatDue && distanceSq >= escape.primaryRange ** 2){
+        retreated = true;
+        GameState.NWScript?.Run?.('k_hen_retreat', member);
+      }
+      const near = distanceSq <= COMPANION_NEAR_RANGE ** 2 ? 1 : 0;
+      if(near !== follow.inSafetyRange){
+        follow.inSafetyRange = near;
+        GameState.NWScript?.Run?.(near ? 'k_hen_enter5m' : 'k_hen_exit5m', member);
+      }
+    }
+    if(retreated) PartyManager.#retreatTimer = 0;
   }
 
   /**

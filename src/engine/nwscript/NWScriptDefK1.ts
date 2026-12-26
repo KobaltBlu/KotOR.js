@@ -2722,7 +2722,7 @@ NWScriptDefK1.Actions = {
       if(isCreature(args[0])){
         let faction = GameState.FactionManager.GetCreatureFaction(args[0]);
         if(faction){
-          return faction.getWeakestMember(!!args[1]);
+          return faction.getWeakestMember(args[1] ? args[0] : undefined);
         }
       }
       return undefined;
@@ -2738,7 +2738,7 @@ NWScriptDefK1.Actions = {
       if(isCreature(args[0])){
         let faction = GameState.FactionManager.GetCreatureFaction(args[0]);
         if(faction){
-          return faction.getStrongestMember(!!args[1]);
+          return faction.getStrongestMember(args[1] ? args[0] : undefined);
         }
       }
       return undefined;
@@ -2754,7 +2754,7 @@ NWScriptDefK1.Actions = {
       if(isCreature(args[0])){
         let faction = GameState.FactionManager.GetCreatureFaction(args[0]);
         if(faction){
-          return faction.getMostDamagedMember(!!args[1]);
+          return faction.getMostDamagedMember(args[1] ? args[0] : undefined);
         }
       }
       return undefined;
@@ -2770,7 +2770,7 @@ NWScriptDefK1.Actions = {
       if(isCreature(args[0])){
         let faction = GameState.FactionManager.GetCreatureFaction(args[0]);
         if(faction){
-          return faction.getLeastDamagedMember(!!args[1]);
+          return faction.getLeastDamagedMember(args[1] ? args[0] : undefined);
         }
       }
       return undefined;
@@ -2894,7 +2894,7 @@ NWScriptDefK1.Actions = {
       if(isCreature(args[0])){
         let faction = GameState.FactionManager.GetCreatureFaction(args[0]);
         if(faction){
-          return faction.getWorstACMember(!!args[1]);
+          return faction.getWorstACMember(args[1] ? args[0] : undefined);
         }
       }
 
@@ -2911,7 +2911,7 @@ NWScriptDefK1.Actions = {
       if(isCreature(args[0])){
         let faction = GameState.FactionManager.GetCreatureFaction(args[0]);
         if(faction){
-          return faction.getBestACMember(!!args[1]);
+          return faction.getBestACMember(args[1] ? args[0] : undefined);
         }
       }
 
@@ -5649,8 +5649,7 @@ NWScriptDefK1.Actions = {
       if(isCreature(args[0])){
         let faction = GameState.FactionManager.GetCreatureFaction(args[0]);
         if(faction){
-          this.factionMemberIndex.set(faction.id, 0);
-          return faction.getFactionMemberByIndex(0, !!args[1]);
+          return faction.getFirstMember(!!args[1]);
         }
       }
       return undefined;
@@ -5666,9 +5665,7 @@ NWScriptDefK1.Actions = {
       if(isCreature(args[0])){
         let faction = GameState.FactionManager.GetCreatureFaction(args[0]);
         if(faction){
-          const nextId = this.factionMemberIndex.get(faction.id) + 1;
-          this.factionMemberIndex.set(faction.id, nextId);
-          return faction.getFactionMemberByIndex(nextId, !!args[1]);
+          return faction.getNextMember(!!args[1]);
         }
       }
       return undefined;

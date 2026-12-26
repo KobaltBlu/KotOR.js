@@ -236,6 +236,7 @@ import { isPlaceable } from "@engine/module/guards/isPlaceable";
 import { isCombatMovementBlocked } from "@engine/controls/gameplayOptions";
 import { tickHeldMovement } from "@engine/controls/heldMovement";
 import { canFaceToward } from "@engine/module/facingMinDistance";
+import { playHitSounds } from "@engine/combat/hitSounds";
 import { BODY_FALL_MAX_DISTANCE, BODY_FALL_MIN_DISTANCE, bodyFallSound } from "@engine/module/creature/bodyFallSound";
 import { creatureTurnStep, turnStepDirection } from "@engine/movement/facing";
 
@@ -2281,13 +2282,9 @@ export class Creature extends GameObject {
     
     const appearance = this.creatureAppearance;
     const swingSounds = this.getPlaySwingWeaponSound();
-    const rhSounds = this.equipment.RIGHTHAND?.weaponSound;
-    const lhSounds = this.equipment.LEFTHAND?.weaponSound;
     const footstepSounds = GameState.SWRuleSet.footSteps[appearance.footsteptype];
 
     let weaponSoundResRef = '';
-    let rhWeaponSoundResRef = '';
-    let lhWeaponSoundResRef = '';
     let footstepSoundResRef = '';
     let footstepIsLooping = false;
 
@@ -2339,8 +2336,7 @@ export class Creature extends GameObject {
           this.combatData.combatAction.target.damage(this.combatData.combatAction.damage, this);
         }
 
-        rhWeaponSoundResRef = rhSounds?.getLeatherResRef() || '';
-        lhWeaponSoundResRef = lhSounds?.getLeatherResRef() || '';
+        playHitSounds(this, this.combatRound?.attackList?.[0]);
       break;
     }
 
@@ -2354,14 +2350,6 @@ export class Creature extends GameObject {
     if(weaponSoundResRef){
       this.audioEmitter.setPriorityGroupId(AudioPriorityGroup.COMBAT);
       this.audioEmitter.playSoundFireAndForget(weaponSoundResRef);
-    }else if(rhWeaponSoundResRef || lhWeaponSoundResRef){
-      this.audioEmitter.setPriorityGroupId(AudioPriorityGroup.COMBAT);
-      if(rhWeaponSoundResRef){
-        this.audioEmitter.playSoundFireAndForget(rhWeaponSoundResRef);
-      }
-      if(lhWeaponSoundResRef && lhWeaponSoundResRef !== rhWeaponSoundResRef){
-        this.audioEmitter.playSoundFireAndForget(lhWeaponSoundResRef);
-      }
     }
   }
 

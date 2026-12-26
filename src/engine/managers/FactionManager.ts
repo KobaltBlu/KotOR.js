@@ -76,7 +76,7 @@ export class FactionManager {
       }else{
         let faction = FactionManager.GetCreatureFaction(creature);
         if(faction){
-          return faction.getStrongestMember();
+          return faction.getLeader();
         }
       }
     }

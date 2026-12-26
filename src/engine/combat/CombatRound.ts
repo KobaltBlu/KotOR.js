@@ -85,7 +85,7 @@ import {
 import { Vector3 } from "@math";
 
 import { isCreature } from "@engine/module/guards/isCreature";
-import { isAttackAnimation, isParryAnimation } from "@engine/module/animation/animation2daFlag";
+import { isAttackAnimation } from "@engine/module/animation/animation2daFlag";
 import { isItem } from "@engine/module/guards/isItem";
 
 /** reaxn_delay ≈ distance * (1000/42) ms. */
@@ -3290,26 +3290,6 @@ export class CombatRound {
           target.animationState.index = reaction;
         }else{
           target.setAnimationState(reaction);
-        }
-        // Parry-classified defender clip: parry hit-sound path + optional abort of attacker FF.
-        if(
-          reaction === ModuleCreatureAnimState.PARRY &&
-          (
-            isParryAnimation(mapped) ||
-            isParryAnimation(target.animationState?.animation)
-          )
-        ){
-          const swingSounds =
-            creature.equipment?.RIGHTHAND?.weaponSound ||
-            creature.equipment?.LEFTHAND?.weaponSound;
-          const parryResRef = swingSounds?.getHitParryResRef?.() || '';
-          if(parryResRef && creature.audioEmitter){
-            creature.audioEmitter.playSoundFireAndForget(parryResRef);
-          }
-          if(creature.getAppearance?.()?.abortonparry){
-            creature.model?.animationManager?.stopOverlayAnimation?.(0x80);
-            creature.setAnimationState(ModuleCreatureAnimState.READY);
-          }
         }
         // always decrements defender round length when reaction plays
         if(target.combatRound){

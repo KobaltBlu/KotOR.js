@@ -1071,7 +1071,9 @@ export class SaveGame {
 
     await SaveGame.cleanSaveFolder(save_dir);
 
-    await GameState.module.save(true);
+    // On entering a module the one being left is already stored, and dropped
+    // again if it isn't to be kept; storing it here would bring it back.
+    if(!pcAutoSave) await GameState.module.save(true);
     if(showUI) GameState.MenuManager.LoadScreen.setProgress(50);
 
     await CurrentGame.ExportToSaveFolder( save_dir );

@@ -126,6 +126,8 @@ describe('writeSaveFolder', () => {
     expect(nfo).toHaveBeenCalledWith('Saves/000001 - AUTOSAVE', '', 1, transition, '002ebo');
     expect(pifo).toHaveBeenCalledTimes(1);
     expect(shot).not.toHaveBeenCalled();
+    // The module being left was stored on the way out, and may since have been dropped.
+    expect(G.module.save).not.toHaveBeenCalled();
   });
 
   it('a normal save takes a screenshot and has no pifo', async () => {
@@ -136,6 +138,7 @@ describe('writeSaveFolder', () => {
     expect(nfo).toHaveBeenCalledWith('Saves/000001 - AUTOSAVE', '', 1, false, undefined);
     expect(pifo).not.toHaveBeenCalled();
     expect(shot).toHaveBeenCalledTimes(1);
+    expect(G.module.save).toHaveBeenCalledWith(true);
   });
 });
 

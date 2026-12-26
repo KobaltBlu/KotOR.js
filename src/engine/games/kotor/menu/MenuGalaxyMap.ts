@@ -321,7 +321,7 @@ export class MenuGalaxyMap extends GameMenu {
     do {
       if(planetId > 15){ planetId = 0; }
       const planet = Planetary.GetPlanetByIndex(planetId);
-      if(planet?.enabled && planet?.selectable){
+      if(Planetary.CanPick(planet)){
         Planetary.SetSelectedPlanet(planetId);
         break;
       }
@@ -342,7 +342,7 @@ export class MenuGalaxyMap extends GameMenu {
     do {
       if(planetId < 0){ planetId = 15; }
       const planet = Planetary.GetPlanetByIndex(planetId);
-      if(planet?.enabled && planet?.selectable){
+      if(Planetary.CanPick(planet)){
         Planetary.SetSelectedPlanet(planetId);
         break;
       }

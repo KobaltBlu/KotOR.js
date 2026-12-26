@@ -14,6 +14,7 @@ import { GFFStruct } from "@core/resource/GFFStruct";
  * @license {@link https://www.gnu.org/licenses/gpl-3.0.txt|GPLv3}
  */
 export class EventControllerRumble extends GameEvent {
+  value: number = 0;
 
   constructor(){
     super();
@@ -25,7 +26,7 @@ export class EventControllerRumble extends GameEvent {
 
   eventDataFromStruct(struct: GFFStruct){
     if(struct instanceof GFFStruct){
-      
+      this.value = struct.getFieldByLabel('Value')?.getValue() ?? 0;
     }
   }
 
@@ -33,18 +34,14 @@ export class EventControllerRumble extends GameEvent {
     
   }
 
-  export(){
-    let struct = new GFFStruct( 0xABCD );
-
-    struct.addField( new GFFField(GFFDataType.DWORD, 'CallerId') ).setValue( this.exportCallerId() );
-    struct.addField( new GFFField(GFFDataType.DWORD, 'Day') ).setValue(this.day);
-    let eventData = struct.addField( new GFFField(GFFDataType.STRUCT, 'EventData') );
-    //eventData.addChildStruct(this.script.saveEventSituation);
-    struct.addField( new GFFField(GFFDataType.DWORD, 'EventId') ).setValue(this.type);
-    struct.addField( new GFFField(GFFDataType.DWORD, 'ObjectId') ).setValue( this.exportObjectId() );
-    struct.addField( new GFFField(GFFDataType.DWORD, 'Time') ).setValue(this.time);
-
+  saveEventData(){
+    const struct = new GFFStruct(0xFFFF);
+    struct.addField( new GFFField(GFFDataType.INT, 'Value') ).setValue(this.value);
     return struct;
+  }
+
+  export(){
+    return this.exportWith(this.saveEventData());
   }
 
 }

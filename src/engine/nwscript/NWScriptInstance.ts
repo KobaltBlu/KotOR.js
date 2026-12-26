@@ -121,7 +121,6 @@ export class NWScriptInstance {
   objectInventoryIndex: Map<number, number> = new Map<number, number>();
   creatureEffectIndex: Map<number, number> = new Map<number, number>();
   creatureAttackerIndex: Map<number, number> = new Map<number, number>();
-  factionMemberIndex: Map<number, number> = new Map<number, number>();
   objectInSphapeIndex: Map<number, number> = new Map<number, number>();
   objectInShapeResults: GameObject[] = [];
 
@@ -482,7 +481,6 @@ export class NWScriptInstance {
     this.objectInventoryIndex.clear()
     this.creatureEffectIndex.clear()
     this.creatureAttackerIndex.clear()
-    this.factionMemberIndex.clear()
     this.objectInSphapeIndex.clear()
     this.objectInShapeResults = [];
 
@@ -535,7 +533,6 @@ export class NWScriptInstance {
     this.objectInventoryIndex = new Map<number, number>();
     this.creatureEffectIndex = new Map<number, number>();
     this.creatureAttackerIndex = new Map<number, number>();
-    this.factionMemberIndex = new Map<number, number>();
     this.objectInSphapeIndex = new Map<number, number>();
     this.objectInShapeResults = [];
   }
