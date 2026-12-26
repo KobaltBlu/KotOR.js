@@ -125,7 +125,10 @@ export class GuestGame {
         else if(!this.#shared) return;
         else if(type === SharedEvent.Pazaak) this.#pazaak.show(decodeShared(SharedEvent.Pazaak, body));
         else if(type === SharedEvent.PazaakNews) this.#pazaak.news(decodeShared(SharedEvent.PazaakNews, body));
-        else this.#shared.apply(type, body);
+        else{
+          this.#shared.apply(type, body);
+          if(type === SharedEvent.Party) this.#partyChanged();
+        }
       },
       commandRefused: (refusal) => {
         this.#pazaak.refused();
@@ -267,7 +270,17 @@ export class GuestGame {
     if(creature && party[0] !== creature) GameState.PartyManager.SwitchLeaderAtIndex(party.indexOf(creature));
     setRemoteCreatures(party.filter((c) => c && c !== creature).map((c) => c.id));
     this.#shared?.dressStandIns();
-    if(creature && creature !== before) this.#refreshMenus();
+    if(!creature || creature === before) return;
+    this.#refreshMenus();
+    // Whoever had it open is no longer theirs.
+    const { MenuContainer } = GameState.MenuManager;
+    if(MenuContainer?.bVisible) MenuContainer.close();
+  }
+
+  #partyChanged(): void {
+    this.#takeCharacter();
+    const { MenuPartySelection } = GameState.MenuManager;
+    if(MenuPartySelection?.isVisible()) void MenuPartySelection.show();
   }
 
   /** The other menus notice by themselves that someone else leads. */

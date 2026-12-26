@@ -175,6 +175,6 @@ describe('HostConversation', () => {
     talk.move(GUEST, TalkMove.Reply, 1);
     talk.update(0.1);
     const topic = talk.topic();
-    expect(decodeShared(SharedEvent.Dialog, topic.encode(new Map()))).toMatchObject({ ...talk.body(), seconds: expect.any(Number) });
+    expect(decodeShared(SharedEvent.Dialog, topic.encode(new Map(), new Set()))).toMatchObject({ ...talk.body(), seconds: expect.any(Number) });
   });
 });

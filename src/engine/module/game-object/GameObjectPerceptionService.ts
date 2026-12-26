@@ -5,6 +5,7 @@ import { PerceptionMask } from '@engine/enums/engine/PerceptionMask';
 import { TalkVolume } from '@engine/enums/engine';
 import type { Creature } from '@engine/module/creature/Creature';
 import type { GameObject } from '@engine/module/game-object/GameObject';
+import { isTooFarToHelp } from '@engine/multiplayer/hero/callsForHelp';
 import { isCreature } from '@engine/module/guards/isCreature';
 import type { NWScriptInstance } from '@engine/nwscript/NWScriptInstance';
 import { hasVisualLos } from '@engine/pathfinding/visualLos';
@@ -189,7 +190,7 @@ export class GameObjectPerceptionService {
     if(plan.notifyParty){
       const party = this.runtime.getParty?.() ?? [];
       for(let i = 0, len = party.length; i < len; i++){
-        pushHeard(party[i], false);
+        if(!isTooFarToHelp(party[i], this.host)) pushHeard(party[i], false);
       }
     }
 

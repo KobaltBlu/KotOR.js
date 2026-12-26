@@ -15,11 +15,11 @@ import { carriedBy, mainBag, setBagOwners } from "@engine/multiplayer/bags/guest
 import type { Bag } from "@engine/multiplayer/bags/guestBags";
 import { setGlobalOwners } from "@engine/multiplayer/private-talks/privateTalk";
 import type { OwnGlobals } from "@engine/multiplayer/private-talks/privateTalk";
-import { setMultiplayerRole, setRemoteCreatures, showGift } from "@engine/multiplayer/multiplayerRole";
+import { isGuestsOwn, setMultiplayerRole, setRemoteCreatures, showGift } from "@engine/multiplayer/multiplayerRole";
 import { addHero, benchAll, benchHero, bringToLeader, campaignId, enterHero, findHero, heroName, isPresent, placeOf } from "@engine/multiplayer/hero/guestHeroes";
 import type { GuestHero } from "@engine/multiplayer/hero/guestHeroes";
 import { setFollowers } from "@engine/multiplayer/hero/followers";
-import { checkPick, hasOpenPlace, NO_COMPANION, partyCompanions } from "@engine/multiplayer/hero/companionPick";
+import { checkPick, hasOpenPlace, NO_COMPANION, partyCompanions, travellingCompanions } from "@engine/multiplayer/hero/companionPick";
 import { makeHero } from "@engine/multiplayer/hero/makeHero";
 import { isAwaitingTraining, takeJediGear, trainHero } from "@engine/multiplayer/hero/jediTraining";
 import { isGuestHero, storyParty } from "@engine/multiplayer/hero/storyParty";
@@ -47,6 +47,7 @@ import { QueueSerials } from "@engine/multiplayer/shared/QueueSerials";
 import { commonTopics, queueTopic, stockTopic } from "@engine/multiplayer/shared/sharedTopics";
 import type { SharedTopic } from "@engine/multiplayer/shared/SharedView";
 import { VisualSender } from "@engine/multiplayer/shared/VisualSender";
+import { partyTopics } from "@engine/multiplayer/shared/partyTopics";
 import { SharedView } from "@engine/multiplayer/shared/SharedView";
 import { saveInMemory, takeSnapshot } from "@engine/multiplayer/snapshot/gameSnapshot";
 import type { ReplicaKind } from "@engine/multiplayer/world/ObjectState";
@@ -70,7 +71,9 @@ const SNAPSHOT_RETRY = 5;
 const LONGEST_FRAME = 0.25;
 /** Seconds a new area waits for guests who are still loading it. */
 const LONGEST_GATHERING = 45;
-/** Metres; a player who gets this far in one frame was put there by a script, and guests' heroes come along. */
+/** Seconds; guests can't be kept waiting for a model that never loads. */
+const LONGEST_WAIT = 3;
+/** Metres; a player who gets this far in one frame was put there by a script, and guests' characters come along. */
 const SCRIPTED_JUMP = 5;
 
 const partyKey = (creature: Creature) => creature.npcId ?? PLAYER_CHARACTER;
@@ -109,7 +112,12 @@ export class HostGame {
   #capture = new WorldCapture();
   #nextCapture = 0;
   #snapshotModule?: Module;
-  #snapshotParty = '';
+  /** Players' characters when the snapshot was made. */
+  #snapshotPlayers = '';
+  /** Everyone in the party as guests know it. */
+  #knownParty = '';
+  /** When guests hear of a new companion even if there is no model yet; 0 while nobody is on the way. */
+  #waitUntil = 0;
   #snapshot?: Uint8Array;
   #present: [number, ReplicaKind][] = [];
   /** Belongings as they were in the snapshot, which guests therefore already have. */
@@ -373,7 +381,8 @@ export class HostGame {
       seat.isAsked = seat.isMaking = false;
       if(isAway) continue;
       enterHero(seat.hero);
-      seat.member = seat.hero.number;
+      // They go on as the companion they played in the area before.
+      if(seat.member === undefined || seat.member !== seat.hero.companion) seat.member = seat.hero.number;
       entered = true;
     }
     if(!entered) return;
@@ -418,7 +427,7 @@ export class HostGame {
     this.session.sendEvent(guest, SharedEvent.Gift, encodeShared(SharedEvent.Gift, { from, item: clipText(item, 256) }));
   }
 
-  /** Heroes follow when a script moves the player somewhere else. */
+  /** Guests' characters follow when a script moves the player somewhere else. */
   #gatherHeroes(module: Module): void {
     const { Player, party } = GameState.PartyManager;
     if(!Player || GameState.Mode === EngineMode.DIALOG) return;
@@ -426,7 +435,7 @@ export class HostGame {
     const before = this.#playerAt;
     this.#playerAt = { module, x, y };
     if(before?.module !== module || Math.hypot(x - before.x, y - before.y) < SCRIPTED_JUMP) return;
-    for(const member of party) if(isGuestHero(member)) bringToLeader(member);
+    for(const member of party) if(isGuestHero(member) || isGuestsOwn(member)) bringToLeader(member);
   }
 
   /** Puts a guest's choice in the party in place of the companion they had. */
@@ -571,19 +580,21 @@ export class HostGame {
     try{
       this.#capture.capture(module.area, GameState.PartyManager.party);
       // Someone may leave the party while the save is being made; the next look at the party then sees it.
+      const players = this.#playerList();
       const party = this.#partyList();
       const present = [...this.#capture.states].map(([id, s]): [number, ReplicaKind] => [id, s.kind]);
       const shared = new SharedView();
       // Guests know the items in it, but each is told what they carry themselves.
       const stock = { ...stockTopic(mainBag()), key: 'snapshot' };
-      shared.update([stock, ...commonTopics()], () => undefined);
+      shared.update([...partyTopics(), stock, ...commonTopics()], () => undefined);
       const data = await takeSnapshot();
       if(GameState.module !== module) return;
       this.#present = present;
       this.#sharedInSnapshot = shared;
       this.#snapshot = data;
       this.#snapshotModule = module;
-      this.#snapshotParty = party;
+      this.#snapshotPlayers = players;
+      this.#knownParty = party;
       this.session.beginSnapshot();
       // The scene goes on once everyone can see it.
       if(GameState.Mode === EngineMode.DIALOG) this.#startedIn = undefined;
@@ -655,11 +666,40 @@ export class HostGame {
   /** A script made the host someone else, as the second game does before its first scene. */
   #hasNewLeader(): boolean {
     const [leader] = GameState.PartyManager.party;
-    return !!leader && !this.#snapshotParty.split(',').includes(String(leader.id));
+    return !!leader && !this.#knownParty.split(',').includes(String(leader.id));
   }
 
-  #partyList(): string {
-    return GameState.PartyManager.party.map((c) => c?.id ?? 0).sort((a, b) => a - b).join();
+  #partyList(party = GameState.PartyManager.party): string {
+    return party.map((c) => c?.id ?? 0).sort((a, b) => a - b).join();
+  }
+
+  #playerList(): string {
+    const companions = travellingCompanions();
+    return this.#partyList(GameState.PartyManager.party.filter((c) => !companions.includes(c)));
+  }
+
+  /** Companions come and go while guests play on. Not in a scene, where they move like anyone else in it. False while one is still on the way. */
+  #followCompanions(): boolean {
+    if(GameState.Mode === EngineMode.DIALOG) return true;
+    const party = this.#partyList();
+    if(party === this.#knownParty){
+      this.#waitUntil = 0;
+      return true;
+    }
+    const now = this.now();
+    this.#waitUntil ||= now + LONGEST_WAIT;
+    if(now < this.#waitUntil && travellingCompanions().some((c) => !c.model)) return false;
+    this.#waitUntil = 0;
+    this.#knownParty = party;
+    const before = this.session.guests.map((g) => this.#seats.get(g.id)?.member);
+    this.#seatGuests();
+    this.session.guests.forEach(({ id }, i) => {
+      const seat = this.#seats.get(id);
+      if(seat?.member === before[i]) return;
+      this.#orders.forget(id);
+      seat?.walk.clear();
+    });
+    return true;
   }
 
   /** Call once a frame, after the game has moved. */
@@ -674,8 +714,9 @@ export class HostGame {
     this.#enterHeroes();
     this.#gatherHeroes(module);
     this.#trainHeroes();
-    // Someone who joins or leaves in the middle of a scene moves like anyone else in it; guests would miss the rest if they loaded now.
-    const stale = module !== this.#snapshotModule || this.#hasNewLeader() || (GameState.Mode !== EngineMode.DIALOG && this.#partyList() !== this.#snapshotParty);
+    const isComplete = module !== this.#snapshotModule || this.#followCompanions();
+    // Guests would miss the rest of a scene if they loaded now.
+    const stale = module !== this.#snapshotModule || this.#hasNewLeader() || (GameState.Mode !== EngineMode.DIALOG && this.#playerList() !== this.#snapshotPlayers);
     if(!this.#taking && !this.#leaving && this.now() >= this.#nextSnapshot && this.#needsSnapshot(stale)) void this.#takeSnapshot(module);
 
     if(this.#paused !== this.#isHeld() || this.#pauseReason !== this.#whyPaused()) this.#sendPause();
@@ -688,7 +729,7 @@ export class HostGame {
     this.#watchContainers();
     this.#watchBelongings();
     // Guests are still in the area before this one, where the same numbers belong to other things.
-    if(module !== this.#snapshotModule || now < this.#nextCapture) return;
+    if(module !== this.#snapshotModule || !isComplete || now < this.#nextCapture) return;
     this.#nextCapture = now + NEAR_INTERVAL;
     const playing = this.session.playing();
     if(!playing.length) return;
@@ -700,7 +741,9 @@ export class HostGame {
     }
     const shared = this.#topics();
     for(const guest of playing){
-      const view = this.#seats.get(guest.id)?.view;
+      const seat = this.#seats.get(guest.id);
+      if(seat?.shared) this.#shareParty(guest, seat.shared);
+      const view = seat?.view;
       const viewer = (this.creatureOf(guest.id) ?? GameState.PartyManager.party[0]).position;
       for(const records of view?.update(this.#capture, now, viewer) ?? []) this.session.sendWorld(guest, now, records);
       const own = this.creatureOf(guest.id);
@@ -709,6 +752,14 @@ export class HostGame {
         own ? [stockTopic(carriedBy(own)), ...topics, queueTopic(own, this.#serials)] : topics,
         (kind, data) => this.session.sendEvent(guest, kind, data));
     }
+  }
+
+  #shareParty(guest: Guest, shared: SharedView): void {
+    if(GameState.Mode === EngineMode.DIALOG) return;
+    const before = new Set(shared.companions);
+    shared.update(partyTopics(), (kind, data) => this.session.sendEvent(guest, kind, data));
+    // What lasts on them is not in their file.
+    for(const id of shared.companions) if(!before.has(id)) shared.forget(`looks:${id}`);
   }
 
   /** What one player takes disappears for the others looking into the same container. */

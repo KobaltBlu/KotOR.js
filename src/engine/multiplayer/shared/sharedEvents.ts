@@ -41,6 +41,10 @@ export enum SharedEvent {
   PazaakNews = 21,
   /** The host left a place in the party for this player to fill. */
   OpenPlace = 22,
+  /** The companions in the party. */
+  Party = 23,
+  /** Whether a companion can be picked. */
+  Roster = 24,
 }
 
 export enum AwayReason {
@@ -110,6 +114,9 @@ export const SHARED_CODECS = {
   [SharedEvent.PazaakNews]: PAZAAK_NEWS,
   /** `isLeaving` when the story waits for an answer; `taken` are the companions the host has. */
   [SharedEvent.OpenPlace]: struct({ isLeaving: bool, taken: list(u8, 8) }),
+  /** `data` is empty for those the guest already has. */
+  [SharedEvent.Party]: struct({ members: list(struct({ id: u32, npcId: u8, data: bytes }), 8) }),
+  [SharedEvent.Roster]: struct({ npcId: u8, isAvailable: bool, isSelectable: bool, data: bytes }),
   [SharedEvent.Away]: struct({ reason: u8 }),
   [SharedEvent.Reputation]: struct({ sides: list(struct({ id: u32, towards: list(u8, 256) }), 256) }),
 } satisfies Record<SharedEvent, Codec<any>>;

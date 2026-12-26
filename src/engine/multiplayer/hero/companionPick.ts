@@ -18,6 +18,11 @@ export function setHostsCompanions(npcIds: number[] | undefined): void {
 
 const companions = (): Creature[] => GameState.PartyManager.party.filter(isCompanion);
 
+/** Every companion in the party except one who stands in for the main character. */
+export function travellingCompanions(): Creature[] {
+  return companions().filter((c) => c !== GameState.PartyManager.Player);
+}
+
 /** The number of the companion this guest has; undefined for anyone else. */
 export function ownCompanion(): number | undefined {
   if(!isMultiplayerGuest() || told) return undefined;

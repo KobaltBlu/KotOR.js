@@ -25,7 +25,7 @@ describe('looksTopic', () => {
       visual(2, 'F', GameEffectDurationType.TEMPORARY),
       visual(3, 'D', GameEffectDurationType.INSTANT),
     ]));
-    const body = decodeShared(SharedEvent.Looks, topic.encode(new Map()));
+    const body = decodeShared(SharedEvent.Looks, topic.encode(new Map(), new Set()));
     expect(body).toMatchObject({ object: 7, speed: 1.5 });
     expect(body.lasting.map((e) => [e.row, e.id])).toEqual([[1, 41]]);
   });

@@ -16,6 +16,7 @@ import type { ConversationSeat } from "@engine/multiplayer/shared/ConversationSe
 import { DialogFollower } from "@engine/multiplayer/shared/DialogFollower";
 import { decodeShared, SharedEvent } from "@engine/multiplayer/shared/sharedEvents";
 import type { SharedBody, SharedItem, SharedQueueEntry } from "@engine/multiplayer/shared/sharedEvents";
+import { followParty, followRoster } from "@engine/multiplayer/shared/followParty";
 import { VisualPlayer } from "@engine/multiplayer/shared/VisualPlayer";
 import { GEAR_SLOTS, gearIn } from "@engine/multiplayer/shared/sharedTopics";
 import { GameState } from "@engine/runtime/GameState";
@@ -52,16 +53,29 @@ export class SharedReceiver {
   constructor(private collector: OrderCollector, seat: ConversationSeat){
     this.dialog = new DialogFollower(seat);
     for(const item of GameState.InventoryManager.inventory) this.#items.set(item.id, item);
-    for(const creature of [...GameState.PartyManager.party, ...(GameState.module?.area?.creatures ?? [])]){
-      if(!creature) continue;
-      for(const slot of GEAR_SLOTS){
-        const item = gearIn(creature, slot);
-        if(item) this.#items.set(item.id, item);
-      }
-    }
+    for(const creature of [...GameState.PartyManager.party, ...(GameState.module?.area?.creatures ?? [])]) if(creature) this.#knowGear(creature);
     for(const creature of GameState.PartyManager.party){
       if(creature) this.#gear.set(creature.id, this.#worn(creature));
     }
+  }
+
+  #knowGear(creature: Creature): void {
+    for(const slot of GEAR_SLOTS){
+      const item = gearIn(creature, slot);
+      if(item) this.#items.set(item.id, item);
+    }
+  }
+
+  #party(body: SharedBody<SharedEvent.Party>): void {
+    const { joined, isMissing, ready } = followParty(body);
+    if(isMissing) this.#missing = true;
+    for(const creature of joined){
+      this.#knowGear(creature);
+      this.#gear.set(creature.id, this.#worn(creature));
+    }
+    const { party } = GameState.PartyManager;
+    for(const id of [...this.#gear.keys()]) if(!party.some((c) => c?.id === id)) this.#gear.delete(id);
+    this.#work = this.#work.then(() => ready).then((): void => {}, (e: unknown) => console.error('Multiplayer: could not show a companion', e));
   }
 
   /** Call once this player leads the party, as stand-ins take after them. */
@@ -93,6 +107,8 @@ export class SharedReceiver {
         this.openLevelUp();
         return;
       }
+      case SharedEvent.Party: this.#party(decodeShared(SharedEvent.Party, data)); return;
+      case SharedEvent.Roster: followRoster(decodeShared(SharedEvent.Roster, data)); return;
       case SharedEvent.Dialog: this.dialog.apply(decodeShared(SharedEvent.Dialog, data)); return;
       case SharedEvent.Growth: this.#grow(decodeShared(SharedEvent.Growth, data)); this.openLevelUp(); return;
       case SharedEvent.Screen: this.#screen(decodeShared(SharedEvent.Screen, data)); return;
