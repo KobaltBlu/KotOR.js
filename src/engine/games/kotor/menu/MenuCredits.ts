@@ -164,6 +164,7 @@ export class MenuCredits extends GameMenu {
     this.musicPlaying = false;
     try{
       const data = await AudioLoader.LoadMusic(this.musicResRef);
+      if(!this.bVisible) return;
       this.musicBuffer = data.buffer as ArrayBuffer;
       AudioEngine.GetAudioEngine().setAudioBuffer('BACKGROUND_MUSIC_DAY', this.musicBuffer, this.musicResRef);
       AudioEngine.GetAudioEngine().areaMusicDayAudioEmitter.play();
@@ -171,6 +172,20 @@ export class MenuCredits extends GameMenu {
     }catch(_e){
       this.musicPlaying = false;
     }
+  }
+
+  /** The music ends with the credits; the title music they covered comes back. */
+  protected stopCreditsMusic() {
+    if(!this.musicPlaying) return;
+    this.musicPlaying = false;
+    AudioEngine.GetAudioEngine().areaMusicDayAudioEmitter.stop(false);
+    const title = this.manager?.MainMenu;
+    if(title && this.manager.activeMenus.includes(title)) title.playTheme();
+  }
+
+  hide() {
+    super.hide();
+    this.stopCreditsMusic();
   }
 
   show() {

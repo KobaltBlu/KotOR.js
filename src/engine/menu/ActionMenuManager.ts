@@ -1359,6 +1359,7 @@ export class ActionMenuManager {
       startCombatMessage();
     }
     ActionMenuManager.activateMenuItem(action, ActionMenuManager.oTarget);
+    ActionMenuManager.notePausedOrder();
   }
 
   private static playSound(name: string){
@@ -1459,6 +1460,15 @@ export class ActionMenuManager {
     // every entry; ForceMenuAction casts at that id — never the look-at target.
     action.target = ActionMenuManager.oPC;
     ActionMenuManager.activateMenuItem(action, ActionMenuManager.oPC);
+    ActionMenuManager.notePausedOrder();
+  }
+
+  /** An order given in combat while the game has paused itself changes the banner to say it joined the queue. */
+  private static notePausedOrder(){
+    const autoPause = GameState.AutoPauseManager;
+    if(autoPause?.AutoPaused && ActionMenuManager.oPC?.clientCombatMode){
+      autoPause.CurrentReason = AutoPauseState.ActionAddedToQueue;
+    }
   }
 
   /**

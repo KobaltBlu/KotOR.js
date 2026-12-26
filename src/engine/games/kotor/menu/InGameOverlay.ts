@@ -1,4 +1,5 @@
 import { GameState } from "@engine/runtime/GameState";
+import { Mouse } from "@engine/controls/Mouse";
 import { FollowerCamera } from "@engine/render/FollowerCamera";
 import { EngineMode } from "@engine/enums/engine/EngineMode";
 import { FeedbackOption } from "@engine/enums/engine/FeedbackOption";
@@ -34,7 +35,6 @@ import {
   getReticleScreenPoint as getReticleScreenPointUtil,
   getTargetMenuBounds as getTargetMenuBoundsUtil,
   getTargetMenuPoint as getTargetMenuPointUtil,
-  hasCurrentOrder,
   partyPortraitFor,
   placeEdgeArrow,
   positionTargetMenu as positionTargetMenuUtil,
@@ -473,12 +473,11 @@ export class InGameOverlay extends GameMenu {
           .setTooltipText(GameState.TLKManager.TLKStrings[TLK_TOOLTIP_CLEARONE]?.Value ?? '');
       }
 
-      this.bindActionQueue();
-
       for(let i = 0; i < GameState.ActionMenuManager.TARGET_MENU_COUNT; i++){
 
         this.getControlByName('LBL_TARGET'+i).addEventListener('click', (e) => {
           e.stopPropagation();
+          this.clearQueueOnShift();
           GameState.ActionMenuManager.onTargetMenuAction(i);
         });
 
@@ -500,6 +499,7 @@ export class InGameOverlay extends GameMenu {
 
         this.getControlByName('LBL_ACTION'+i).addEventListener('click', (e) => {
           e.stopPropagation();
+          this.clearQueueOnShift();
           GameState.ActionMenuManager.onSelfMenuAction(i);
         });
 
@@ -646,18 +646,9 @@ export class InGameOverlay extends GameMenu {
     if(frame) frame.borderAlpha = filled ? 1 : EMPTY_SLOT_OPACITY;
   }
 
-  /** Clicking a queued order takes it off the queue. */
-  protected bindActionQueue() {
-    [this.LBL_QUEUE0, this.LBL_QUEUE1, this.LBL_QUEUE2, this.LBL_QUEUE3].forEach((label, i) => {
-      label.addEventListener('click', (e) => {
-        e.stopPropagation();
-        const pc = GameState.PartyManager.getCurrentPlayer();
-        if(!pc) return;
-        const waiting = i - (hasCurrentOrder(pc) ? 1 : 0);
-        if(waiting >= 0) pc.clearCombatActionAtIndex(waiting);
-        else if(pc.combatRound.action) pc.clearCombatAction();
-      });
-    });
+  /** Shift and a click on an action slot drops every order first, even when the slot is empty. */
+  protected clearQueueOnShift() {
+    if(Mouse.shiftKey) this.onClearAllButtonPressed();
   }
 
   protected drawActionQueue(pc: Creature) {

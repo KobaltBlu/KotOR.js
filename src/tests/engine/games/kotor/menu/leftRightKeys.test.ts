@@ -31,8 +31,9 @@ it('the arrow keys move through the menu on top, left and right not in a convers
   const pressed: string[] = [];
   const menu = Object.fromEntries(['Up', 'Down', 'Left', 'Right'].map((dir) => [`triggerControllerD${dir}Press`, () => pressed.push(dir)]));
   const controls = Object.create(IngameControls.prototype) as IngameControls;
-  (GameState as any).MenuManager = { GetForegroundMenu: () => menu };
-  const press = () => ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'KeyW'].map((code) => controls.pressMenuArrow(code));
+  controls.getTopInputModal = () => undefined;
+  (GameState as any).MenuManager = { GetCurrentMenu: () => ({ ...menu, padTarget: () => ({ ownsMenuKey: () => false }) }) };
+  const press = () => ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'KeyW'].map((code) => controls.pressMenuKey({ code } as KeyboardEvent));
   GameState.Mode = EngineMode.GUI;
   expect(press()).toEqual([true, true, true, true, false]);
   expect(pressed.splice(0)).toEqual(['Up', 'Down', 'Left', 'Right']);

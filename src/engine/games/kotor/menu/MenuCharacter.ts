@@ -2,6 +2,7 @@ import type { PadControlGlyph } from "@engine/gui/GameMenu";
 import { GameModels } from "@engine/render/gpu/GameModels";
 import { GpuOdysseyModel } from "@engine/render/gpu/GpuOdysseyModel";
 import { GameState } from "@engine/runtime/GameState";
+import { Mouse } from "@engine/controls/Mouse";
 import { GameMenu, LBL_3DView } from "@engine/gui";
 import type { GUILabel, GUIButton, GUISlider, GUIControl } from "@engine/gui";
 import { MDLLoader, TextureLoader } from "@engine/loaders";
@@ -15,6 +16,7 @@ import { armourDexLimit } from "@engine/items/armourDexLimit";
 import {
   CHARACTER_EFFECT_ICON_SLOTS,
   formatCharacterModifier,
+  labelChangeButtons,
   nextLevelExperience,
   statBonusColour,
 } from "@engine/games/characterMenu";
@@ -24,6 +26,10 @@ import { formatTlkWithCustoms } from "@engine/world/tlkTokens";
 
 /** "This will automatically level you up from level X to level Y. Are you sure?" */
 const STRREF_AUTO_LEVEL_UP = 36811;
+
+/** How far one step turns the model, and how often a held button repeats it. */
+const PORTRAIT_TURN_DEGREES = 10;
+const PORTRAIT_TURN_SECONDS = 0.1;
 
 /**
  * MenuCharacter class.
@@ -109,6 +115,11 @@ export class MenuCharacter extends GameMenu {
   portraitGen: number = 0;
   /** How far BTN_3DCHAR and the right stick have turned the model. */
   portraitYaw: number = 0;
+  /** The turn repeating while a mouse button is held on the model: -1 left button, 1 right, 0 none. */
+  protected portraitTurn: number = 0;
+  protected portraitTurnTimer: number = 0;
+  /** Whose model was last put in the view. */
+  protected portraitOf?: Creature;
   /** Whose sheet is on show. */
   crew = new CrewSwitcher();
 
@@ -174,13 +185,11 @@ export class MenuCharacter extends GameMenu {
         }
       });
 
+      labelChangeButtons(this);
+
       this.crew.bind(this, () => this.showCharacter());
 
-      // Clicking the model turns it 10 degrees.
-      this.BTN_3DCHAR?.addEventListener('click', (e) => {
-        e.stopPropagation();
-        this.rotatePortrait(10);
-      });
+      this.bindPortraitTurning();
 
       GameState.PartyManager.AddEventListener('change', () => {
         if (!this.bVisible) return;
@@ -264,6 +273,32 @@ export class MenuCharacter extends GameMenu {
     );
   }
 
+  /** The left button turns the model one way and the right the other, at once and then again and again while held. */
+  protected bindPortraitTurning() {
+    this.BTN_3DCHAR?.addEventListener('click', (e) => e.stopPropagation());
+    this.BTN_3DCHAR?.addEventListener('mouseDown', () => this.startPortraitTurn(-1));
+    this.BTN_3DCHAR?.addEventListener('rightMouseDown', () => this.startPortraitTurn(1));
+  }
+
+  protected startPortraitTurn(direction: number) {
+    this.portraitTurn = direction;
+    this.portraitTurnTimer = PORTRAIT_TURN_SECONDS;
+    this.rotatePortrait(direction * PORTRAIT_TURN_DEGREES);
+  }
+
+  protected updatePortraitTurn(delta: number) {
+    if(!this.portraitTurn) return;
+    if(!(this.portraitTurn < 0 ? Mouse.leftDown : Mouse.rightDown)){
+      this.portraitTurn = 0;
+      return;
+    }
+    this.portraitTurnTimer -= delta;
+    while(this.portraitTurnTimer < 0){
+      this.portraitTurnTimer += PORTRAIT_TURN_SECONDS;
+      this.rotatePortrait(this.portraitTurn * PORTRAIT_TURN_DEGREES);
+    }
+  }
+
   /** Turn the character model about its upright axis. */
   rotatePortrait(yawDeg: number) {
     if(!this.char) return;
@@ -284,6 +319,7 @@ export class MenuCharacter extends GameMenu {
     super.update(delta);
     if (!this.bVisible)
       return;
+    this.updatePortraitTurn(delta);
     if (this.char)
       this.char.update(delta);
     try {
@@ -300,6 +336,7 @@ export class MenuCharacter extends GameMenu {
     this.LBL_VITALITY_STAT?.setText(character.getHP() + '/' + character.getMaxHP());
     this.LBL_DEFENSE_STAT?.setText(character.getDisplayedAC());
     this.colourStat(this.LBL_DEFENSE_STAT, this.defenseColourDelta(character));
+    this.colourStat(this.LBL_VITALITY_STAT, getEffectBonusSum(character, GameEffectType.EffectTemporaryHitPoints, GameEffectType.EffectTemporaryHitPoints, 0));
 
     // Only Jedi have Force points to show.
     const jedi = character.classes.some((c) => c?.isJedi?.());
@@ -362,10 +399,6 @@ export class MenuCharacter extends GameMenu {
     this.LBL_LEVEL2?.setText(second ? String(second.level) : '');
     for(const label of [this.LBL_CLASS1, this.LBL_LEVEL1]) first ? label?.show() : label?.hide();
     for(const label of [this.LBL_CLASS2, this.LBL_LEVEL2]) second ? label?.show() : label?.hide();
-    if(this.LBL_CLASS1 && first){
-      this.LBL_CLASS1.extent.top = 98;
-      this.LBL_CLASS1.recalculate();
-    }
   }
 
   /** Colour a stat green (or orange) for a bonus and red for a penalty. */
@@ -461,6 +494,8 @@ export class MenuCharacter extends GameMenu {
       this.manager.MenuScriptSelect.close();
     }
     this.clearPortraitChar();
+    this.portraitTurn = 0;
+    this.portraitOf = undefined;
     super.hide();
   }
 
@@ -470,6 +505,10 @@ export class MenuCharacter extends GameMenu {
    */
   updateCharacterPortrait( creature: Creature ){
     if(!creature || !this._3dView) return;
+
+    // Each character starts out facing the player.
+    if(creature !== this.portraitOf) this.portraitYaw = 0;
+    this.portraitOf = creature;
 
     // Light side at the top of the slider.
     const goodEvil = creature.getGoodEvil?.() ?? creature.goodEvil | 0;

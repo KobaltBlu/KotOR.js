@@ -28,7 +28,7 @@ import {
   type SpellSubRadialFields,
 } from "@engine/games/abilitiesMenu";
 import { guiTextPalette, K1_TEXT_PALETTE } from "@engine/gui/guiTextPalette";
-import { statBonusColour } from "@engine/games/characterMenu";
+import { labelChangeButtons, statBonusColour } from "@engine/games/characterMenu";
 import { CrewSwitcher } from "@engine/games/crewSwitcher";
 
 export type { SkillFlowCreature, SpellSubRadialFields };
@@ -96,6 +96,8 @@ export class MenuAbilities extends GameMenu {
   BTN_CHANGE2: GUIButton;
 
   filter: AbilityFilter = AbilityFilter.SKILLS;
+  /** The skill chosen in the skill list. */
+  selectedSkill: TalentSkill | null = null;
   /** KotOR names the alignment a power favours in its cost label; TSL just says "Cost". */
   protected powerCostShowsAlignment = true;
   /** Whose abilities are on show. */
@@ -158,6 +160,8 @@ export class MenuAbilities extends GameMenu {
         }
       });
 
+      labelChangeButtons(this);
+
       this.crew.bind(this, () => this.refreshAfterPartyChange());
 
       GameState.PartyManager.AddEventListener('change', () => {
@@ -213,7 +217,15 @@ export class MenuAbilities extends GameMenu {
     }
   }
 
+  /** Another character starts each view at its first entry; the same one keeps what was chosen. */
+  protected forgetChoices() {
+    this.selectedSkill = null;
+    this.selectedPower = null;
+    this.selectedFeat = null;
+  }
+
   refreshAfterPartyChange() {
+    this.forgetChoices();
     this.updateSelectedPortrait();
     this.updatePartyMemberButtons();
     this.updateFilter();
@@ -221,6 +233,7 @@ export class MenuAbilities extends GameMenu {
 
   show() {
     super.show();
+    this.forgetChoices();
     this.crew.reset();
     this.crew.refresh();
     this.manager.MenuTop?.LBLH_ABI?.onHoverIn?.();
@@ -290,6 +303,7 @@ export class MenuAbilities extends GameMenu {
    * Show a skill's rank, bonus, total and description.
    */
   selectSkill(skill: TalentSkill) {
+    this.selectedSkill = skill || null;
     const creature = this.crew.creature();
     if(!creature || !skill){
       this.clearDetailPanel();
@@ -413,6 +427,14 @@ export class MenuAbilities extends GameMenu {
     }
   }
 
+  /** The entry chosen before, if the chart still has it, with its row brought into view. */
+  private keptInChart(items: any[][], kept: any): any | undefined {
+    const row = kept ? items.findIndex((group) => group?.includes(kept)) : -1;
+    if(row < 0) return undefined;
+    if(row > this.LB_ABILITY.bottomVisibleIndex) this.LB_ABILITY.setTopVisible(row);
+    return kept;
+  }
+
   private firstPowerInList(items: any[][]): any | undefined {
     for(let i = 0; i < items.length; i++){
       const group = items[i];
@@ -459,6 +481,7 @@ export class MenuAbilities extends GameMenu {
     this.LB_DESC?.setItem?.(null);
     this.LB_DESC_FEATS?.setItem?.(null);
     const items = this.getFilteredItems();
+    const kept = this.filter === AbilityFilter.POWERS ? this.selectedPower : this.selectedFeat;
 
     // Selected tab in the highlight colour (KotOR's pure yellow), the others in the standard colour.
     const palette = guiTextPalette();
@@ -490,7 +513,7 @@ export class MenuAbilities extends GameMenu {
         this.LB_ABILITY.onSelected = (skill: TalentSkill) => {
           this.selectSkill(skill);
         };
-        this.LB_ABILITY.setItems(items.length ? items : [], items.length ? { selectIndex: 0 } : undefined);
+        this.LB_ABILITY.setItems(items, items.length ? { selectIndex: Math.max(0, items.indexOf(this.selectedSkill)) } : undefined);
         GameState.TutorialManager?.showWindow?.(TUTORIAL_SKILLS);
       break;
       case AbilityFilter.POWERS:
@@ -511,8 +534,8 @@ export class MenuAbilities extends GameMenu {
         };
         this.LB_ABILITY.setItems(items);
         {
-          const first = this.firstPowerInList(items as any[][]);
-          if(first) this.selectPower(first);
+          const chosen = this.keptInChart(items, kept) ?? this.firstPowerInList(items as any[][]);
+          if(chosen) this.selectPower(chosen);
           else this.clearDetailPanel();
         }
         GameState.TutorialManager?.showWindow?.(TUTORIAL_POWERS);
@@ -534,8 +557,8 @@ export class MenuAbilities extends GameMenu {
         };
         this.LB_ABILITY.setItems(items);
         {
-          const first = this.firstFeatInList(items as any[][]);
-          if(first) this.selectFeat(first);
+          const chosen = this.keptInChart(items, kept) ?? this.firstFeatInList(items as any[][]);
+          if(chosen) this.selectFeat(chosen);
           else this.clearDetailPanel();
         }
         GameState.TutorialManager?.showWindow?.(TUTORIAL_FEATS);

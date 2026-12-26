@@ -158,12 +158,13 @@ export class GameLoop {
     }
 
     GameState.controls.Update(delta);
-    // No cursor over movies, the legal screen, or a GUI frame with no menu up
+    // No cursor over movies, the credits, the legal screen, or a GUI frame with no menu up
     // yet (the main menu opening after the intro).
     GameState.scene_cursor_holder.visible =
       GameState.Mode != EngineMode.MOVIE &&
       GameState.Mode != EngineMode.LEGAL &&
       !(GameState.Mode == EngineMode.GUI && !GameState.MenuManager.hasOpenMenu()) &&
+      !GameState.MenuManager.MenuCredits?.isVisible() &&
       !GameState.controls?.controllerHidesCursor;
 
     // Keep loading queued textures under movies and the legal screen too, so

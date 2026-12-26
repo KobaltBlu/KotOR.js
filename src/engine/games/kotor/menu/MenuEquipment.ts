@@ -16,7 +16,6 @@ import {
   STR_CANCEL,
   STR_ARMOR_IN_COMBAT,
   STR_CANT_EQUIP,
-  STR_EQUIP,
   STR_EQUIP_RESTRICTED,
   STR_NOTHING_AVAILABLE,
   STR_OFFHAND_BLOCKED,
@@ -39,6 +38,8 @@ import {
   isOffHandSlot,
   isTwoHandedWeapon,
 } from "@engine/games/equipmentMenu";
+import { canCreatureEquipItem } from "@engine/menu/actionMenuUsable";
+import { labelChangeButtons } from "@engine/games/characterMenu";
 import { rgbArgs } from "@engine/gui/guiTextPalette";
 import { FeedbackOption } from "@engine/enums/engine/FeedbackOption";
 import { CrewSwitcher } from "@engine/games/crewSwitcher";
@@ -102,6 +103,8 @@ export class MenuEquipment extends GameMenu {
 
   defaultControl: GUIControl;
   slot: ModuleCreatureArmorSlot = null;
+  /** The slot last pointed at or opened, whose name and items show outside selection mode. */
+  activeSlot: ModuleCreatureArmorSlot = ModuleCreatureArmorSlot.ARMOR;
   equipmentSelectionActive: boolean = false;
   selectedItem: EquipListNode = undefined;
 
@@ -197,6 +200,8 @@ export class MenuEquipment extends GameMenu {
         }
       });
 
+      labelChangeButtons(this);
+
       this.crew.bind(this, () => this.showCrewMember());
 
       GameState.PartyManager.AddEventListener('change', () => {
@@ -227,6 +232,7 @@ export class MenuEquipment extends GameMenu {
   }
 
   protected bindSlotButton(btn: GUIButton, slot: ModuleCreatureArmorSlot) {
+    btn.setPulsingAlpha(true, false, true);
     btn.addEventListener('click', (e) => {
       e.stopPropagation();
       this.onSelectSlot(slot);
@@ -253,18 +259,14 @@ export class MenuEquipment extends GameMenu {
       return;
     }
 
-    if(isOffHandSlot(slot)){
-      const mainSlot = slot === ModuleCreatureArmorSlot.LEFTHAND2
-        ? ModuleCreatureArmorSlot.RIGHTHAND2
-        : ModuleCreatureArmorSlot.RIGHTHAND;
-      const mainWeapon = currentPC.GetItemInSlot(mainSlot);
-      if(isLargeWeapon(mainWeapon)){
-        GameState.MenuManager.InGameConfirm.fromStringRef(STR_OFFHAND_BLOCKED);
-        return;
-      }
+    // The second weapon set opens anyway, with every off-hand item listed as a clash.
+    if(slot === ModuleCreatureArmorSlot.LEFTHAND && isLargeWeapon(currentPC.GetItemInSlot(ModuleCreatureArmorSlot.RIGHTHAND))){
+      GameState.MenuManager.InGameConfirm.fromStringRef(STR_OFFHAND_BLOCKED);
+      return;
     }
 
     this.slot = slot;
+    this.activeSlot = slot;
     this.equipmentSelectionActive = true;
     this.previewActive = false;
     this.previouslyEquipped = currentPC.GetItemInSlot(slot);
@@ -297,6 +299,7 @@ export class MenuEquipment extends GameMenu {
     this.updateSelected(undefined);
     this.updateList();
     this.updateInventoryDisplay();
+    this.updateListHover(this.activeSlot);
   }
 
   /**
@@ -314,6 +317,7 @@ export class MenuEquipment extends GameMenu {
     this.updateSelected(undefined);
     this.updateList();
     this.updateInventoryDisplay();
+    this.updateListHover(this.activeSlot);
   }
 
   protected clearPreviewSnapshot() {
@@ -388,6 +392,7 @@ export class MenuEquipment extends GameMenu {
         }
       }
       currentPC.unequipSlot(this.slot);
+      this.playGuiSound('gui_invdrop');
       this.updateInventoryDisplay();
       return;
     }
@@ -404,6 +409,7 @@ export class MenuEquipment extends GameMenu {
     if(targetItem === currentEquipped) return;
 
     this.previewActive = true;
+    this.playGuiSound('gui_invselect');
 
     // LARGE main-hand preview unequips offhand (weapon_size == 4).
     if(isMainHandSlot(this.slot) && isLargeWeapon(targetItem)){
@@ -461,6 +467,7 @@ export class MenuEquipment extends GameMenu {
 
   updateListHover(slot: number) {
     if(!slot || this.equipmentSelectionActive) return;
+    this.activeSlot = slot;
     this.setSlotName(slot);
     this.populateItemList(slot, false);
   }
@@ -496,7 +503,6 @@ export class MenuEquipment extends GameMenu {
       this.showCombatStatLabels(true);
     } else {
       this.BTN_EQUIP?.show();
-      this.BTN_EQUIP?.setText(GameState.TLKManager.GetStringById(STR_EQUIP).Value);
       this.BTN_BACK?.setText(GameState.TLKManager.GetStringById(STR_CANCEL).Value);
       this.LB_DESC?.show();
       this.BTN_INV_IMPLANT?.hide();
@@ -563,10 +569,12 @@ export class MenuEquipment extends GameMenu {
     const currentPC = this.getActiveCreature();
     if(!currentPC) return;
 
-    const inv = GameState.InventoryManager.getInventory(slot, currentPC);
     const equipped = currentPC.GetItemInSlot(slot);
     const getInSlot = (s: ModuleCreatureArmorSlot) => currentPC.GetItemInSlot(s);
     const mainWeapon = getMainWeaponForOffHandSlot(slot, getInSlot);
+    // A large weapon leaves nothing to offer for the hand it takes up.
+    const inv = slot === ModuleCreatureArmorSlot.LEFTHAND && isLargeWeapon(mainWeapon)
+      ? [] : GameState.InventoryManager.getInventory(slot, currentPC);
     const offWeapon = getOffWeaponForMainHandSlot(slot, getInSlot);
 
     const hideUnequippable = GameState.FeedbackMessageManager?.GetFeedbackTypeEnabled(FeedbackOption.HideUnequippable);
@@ -581,8 +589,8 @@ export class MenuEquipment extends GameMenu {
       for (let i = 0; i < inv.length; i++) {
         const item = inv[i] as Item & { equipCanUse?: number };
         item.equipCanUse = getItemEquipCanUse(item, slot, mainWeapon, offWeapon, currentPC);
-        // A clash with the other hand (3) stays listed; only what can't be worn at all goes.
-        if(hideUnequippable && item.equipCanUse === 2) continue;
+        // A clash with the other hand stays listed; only what can't be worn at all goes.
+        if(hideUnequippable && !canCreatureEquipItem(currentPC, item)) continue;
         tx.add(item);
       }
     });
@@ -643,7 +651,6 @@ export class MenuEquipment extends GameMenu {
       this.setStatLabel(this.LBL_ATKL, '', false);
       this.setStatLabel(this.LBL_TOHITL, '', false);
     }
-    this.setSlotIconAlpha(this.LBL_INV_WEAP_L, twoHand ? 0.25 : 1);
   }
 
   /** Damage and to-hit of one hand; without a weapon, of bare hands. K1 shows better numbers in green. */
@@ -662,9 +669,22 @@ export class MenuEquipment extends GameMenu {
     label.setTextColor(c.r, c.g, c.b);
   }
 
-  protected setSlotIconAlpha(label: GUILabel | undefined, alpha: number) {
+  /**
+   * Draw a slot's item. A large or two-handed weapon in the main hand also
+   * shows, faded, in the off hand it takes up.
+   */
+  protected drawSlotIcon(slot: ModuleCreatureArmorSlot, label: GUILabel | undefined, currentPC: Creature, force: boolean) {
     if(!label) return;
-    label.setChromeOpacity(alpha);
+    const main = getMainWeaponForOffHandSlot(slot, (s) => currentPC.GetItemInSlot(s));
+    const mirrored = isLargeWeapon(main) || isTwoHandedWeapon(main);
+    const item = mirrored ? main : currentPC.GetItemInSlot(slot);
+    const icon = item
+      ? 'i' + item.baseItem.itemClass + '_' + ('000' + item.getModelVariation()).slice(-3)
+      : getEmptySlotIcon(slot, currentPC.getRace());
+    if(force || label.getFillTextureName() != icon){
+      label.setFillTextureName(icon);
+    }
+    if(isOffHandSlot(slot)) label.borderAlpha = mirrored ? 0.25 : 1;
   }
 
   updateSlotIcons(force: boolean = false) {
@@ -690,22 +710,7 @@ export class MenuEquipment extends GameMenu {
     ];
 
     for(const [slot, lbl] of slots){
-      if(!lbl) continue;
-      const item = currentPC.GetItemInSlot(slot);
-      let icon: string;
-      if(item){
-        icon = 'i' + item.baseItem.itemClass + '_' + ('000' + item.getModelVariation()).slice(-3);
-      }else{
-        icon = getEmptySlotIcon(slot, race);
-      }
-      if(force || lbl.getFillTextureName() != icon){
-        lbl.setFillTextureName(icon);
-      }
-    }
-
-    // Two-hand dimming applied in updateWeaponStatLabels
-    if(!isTwoHandedWeapon(currentPC.GetItemInSlot(ModuleCreatureArmorSlot.RIGHTHAND))){
-      this.setSlotIconAlpha(this.LBL_INV_WEAP_L, 1);
+      this.drawSlotIcon(slot, lbl, currentPC, force);
     }
   }
 
@@ -743,6 +748,7 @@ export class MenuEquipment extends GameMenu {
     this.updateInventoryDisplay(true);
     this.updateList();
     this.updatePartyMemberButtons();
+    this.updateListHover(this.activeSlot);
   }
 
   /** The change buttons, which are away while an item is being chosen. */

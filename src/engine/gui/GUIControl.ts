@@ -143,6 +143,7 @@ export class GUIControl {
     mouseIn:    [],
     mouseOut:   [],
     mouseDown:  [],
+    rightMouseDown: [],
     mouseMove:  [],
     mouseUp:    [],
     hover:      []

@@ -1,6 +1,8 @@
 import { GameEngineType } from "@core/enums/engine/GameEngineType";
+import { KeyMapAction } from "@core/enums/controls/KeyMapAction";
 import { GameState } from "@engine/runtime/GameState";
 import { guiTextPalette, type GUIRGB } from "@engine/gui/guiTextPalette";
+import type { GUIButton } from "@engine/gui/GUIButton";
 
 /**
  * Character screen helpers.
@@ -18,6 +20,9 @@ const K1_PENALTY: GUIRGB = Object.freeze({ r: 1, g: 0, b: 0 });
 /** TSL: raised stats are orange, lowered ones dark red. */
 const TSL_BONUS: GUIRGB = Object.freeze({ r: 0.95, g: 0.66, b: 0.3 });
 const TSL_PENALTY: GUIRGB = Object.freeze({ r: 0.74, g: 0.11, b: 0 });
+
+/** TLK: "Change Character" */
+const STRREF_CHANGE_CHARACTER = 38693;
 
 /** Effect icons the KotOR character screen has room for (LBL_GOOD1–10); LBL_MORE marks the rest. */
 export const CHARACTER_EFFECT_ICON_SLOTS = 10;
@@ -58,6 +63,15 @@ export function formatCharacterModifier(mod: number): string {
 export function nextLevelExperience(level: number, expList: ArrayLike<number> | undefined): number {
   const needed = expList?.[level];
   return typeof needed === 'number' ? needed | 0 : -1;
+}
+
+/** KotOR names the change buttons of its character screens; the first also shows the key for it. */
+export function labelChangeButtons(menu: { BTN_CHANGE1?: GUIButton; BTN_CHANGE2?: GUIButton }): void {
+  if(GameState.GameKey === GameEngineType.TSL) return;
+  const text = GameState.TLKManager.GetStringById(STRREF_CHANGE_CHARACTER)?.Value ?? '';
+  menu.BTN_CHANGE1?.setTooltipText(text);
+  menu.BTN_CHANGE2?.setTooltipText(text);
+  menu.BTN_CHANGE1?.setKeymapAction(KeyMapAction.ChangeChar);
 }
 
 /** The TLK entry for a Jedi class's mastery bonus, or undefined for other classes. */

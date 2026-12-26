@@ -270,7 +270,7 @@ describe('TSL equipment screen', () => {
     const pc: any = { getName: () => 'Exile', getBaseAttackBonus: () => 3, getSTR: () => 10, getDEX: () => 10, effects: [], getHasFeat: () => false, combatRound: { getAttackAbilityModifier: () => 0, calculateTwoWeaponModifier: () => 0, getDuelingAttackBonus: () => 0 }, GetItemInSlot: (): any => undefined, getAC: () => 10 };
     menu.getActiveCreature = () => pc;
     menu.setStatLabel = jest.fn();
-    for(const name of ['updateInventoryDisplay', 'updateList', 'updateSlotIcons', 'updateCharacterStats', 'updatePartyMemberButtons']) menu[name] = jest.fn();
+    for(const name of ['updateInventoryDisplay', 'updateList', 'updateSlotIcons', 'updateCharacterStats', 'updatePartyMemberButtons', 'updateListHover']) menu[name] = jest.fn();
     menu.LB_DESC.setItem = menu.LB_ITEMS.setItems = () => {};
     menu.refreshCharacterPanel();
     menu.updateWeaponStatLabels(pc);

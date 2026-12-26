@@ -65,7 +65,7 @@ export class InGamePause extends GameMenu {
       case AutoPauseState.ActionMenuUsed: return TLK_PAUSE_ACTION_MENU;
       case AutoPauseState.NewTargetSelected: return TLK_PAUSE_NEW_TARGET;
       case AutoPauseState.PartyMemberKilled: return TLK_PAUSE_PARTY_KILLED;
-      case AutoPauseState.UnusedReason10: return TLK_PAUSE_REASON10;
+      case AutoPauseState.ActionAddedToQueue: return TLK_PAUSE_REASON10;
       case AutoPauseState.MineSighted: return TLK_PAUSE_MINE;
       default: return TLK_PAUSE_GENERIC;
     }
@@ -183,6 +183,15 @@ export class InGamePause extends GameMenu {
     commitGuiTransform(widget);
   }
 
+  /** During a swoop race or a turret fight the banner is in the middle of the screen. */
+  protected centreInMiniGame(): boolean {
+    if(!GameState.module?.area?.miniGame) return false;
+    this.tGuiPanel.extent.left = 0;
+    this.tGuiPanel.extent.top = 0;
+    this.tGuiPanel.recalculate();
+    return true;
+  }
+
   /**
    * Top-right of the viewport. Root panel position is extent.left / -extent.top
    * when parent size equals panel size (GameMenu centers the widget at 0,0).
@@ -195,6 +204,7 @@ export class InGamePause extends GameMenu {
     // With the console HUD up, the banner is drawn at the HUD's scale, as
     // TSL's console banner is; the PC banner keeps its pixel size.
     this.setBannerScale(consoleSpot ? xboxPausePlacement(TSL_PAUSE_X_RECT, width, height).scale : 1);
+    if(this.centreInMiniGame()) return;
     if(consoleSpot){
       // Where TSL's console banner sits: near the top, right of centre,
       // between the target box and the minimap.

@@ -370,12 +370,11 @@ export class InGameOverlay extends K1_InGameOverlay {
         this.onClearOneButtonPressed();
       });
 
-      this.bindActionQueue();
-
       for(let i = 0; i < ActionMenuManager.TARGET_MENU_COUNT; i++){
 
         this.getControlByName('LBL_TARGET'+i).addEventListener('click', (e) => {
           e.stopPropagation();
+          this.clearQueueOnShift();
           ActionMenuManager.onTargetMenuAction(i);
         });
 
@@ -397,6 +396,7 @@ export class InGameOverlay extends K1_InGameOverlay {
 
         this.getControlByName('LBL_ACTION'+i).addEventListener('click', (e) => {
           e.stopPropagation();
+          this.clearQueueOnShift();
           ActionMenuManager.onSelfMenuAction(i);
         });
 

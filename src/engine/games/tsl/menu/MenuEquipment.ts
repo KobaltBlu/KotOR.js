@@ -10,7 +10,6 @@ import { GUIItemNone } from "@engine/gui/proto-item/GUIItemNone";
 import { GUIInventoryItem } from "@engine/gui/proto-item/GUIInventoryItem";
 import {
   equipStandardColor,
-  getEmptySlotIcon,
   getOffHandSlotForMain,
   isLargeWeapon,
   isTwoHandedWeapon,
@@ -411,36 +410,7 @@ export class MenuEquipment extends K1_MenuEquipment {
     ];
 
     for(const [slot, lbl] of slots){
-      if(!lbl) continue;
-      const item = currentPC.GetItemInSlot(slot);
-      let icon: string;
-      if(item){
-        icon = 'i' + item.baseItem.itemClass + '_' + ('000' + item.getModelVariation()).slice(-3);
-      }else{
-        icon = getEmptySlotIcon(slot, race);
-      }
-      if(force || lbl.getFillTextureName() != icon){
-        lbl.setFillTextureName(icon);
-      }
-    }
-
-    if(!isTwoHandedWeapon(currentPC.GetItemInSlot(ModuleCreatureArmorSlot.RIGHTHAND))){
-      this.setSlotIconAlpha(this.LBL_INV_WEAP_L, 1);
-    }
-    if(!isTwoHandedWeapon(currentPC.GetItemInSlot(ModuleCreatureArmorSlot.RIGHTHAND2))){
-      this.setSlotIconAlpha(this.LBL_INV_WEAP_L2, 1);
-    }
-  }
-
-  protected updateWeaponStatLabels(currentPC: Creature) {
-    super.updateWeaponStatLabels(currentPC);
-
-    // Config-2 two-hand dimming
-    const rWeap2 = currentPC.GetItemInSlot(ModuleCreatureArmorSlot.RIGHTHAND2);
-    if(isTwoHandedWeapon(rWeap2)){
-      this.setSlotIconAlpha(this.LBL_INV_WEAP_L2, 0.25);
-    }else{
-      this.setSlotIconAlpha(this.LBL_INV_WEAP_L2, 1);
+      this.drawSlotIcon(slot, lbl, currentPC, force);
     }
   }
 
@@ -468,6 +438,7 @@ export class MenuEquipment extends K1_MenuEquipment {
     this.LB_ITEMS?.setItems([]);
     this.updateInventoryDisplay(true);
     this.updateList();
+    this.updateListHover(this.activeSlot);
   }
 
   private isSlotLocked(slot: ModuleCreatureArmorSlot): boolean {

@@ -1,5 +1,6 @@
 import { GameState } from "@engine/runtime/GameState";
 import { AutoPauseState } from "@engine/enums/engine/AutoPauseState";
+import { MiniGameType } from "@engine/enums/engine/MiniGameType";
 import type { GUILabel, GUIButton } from "@engine/gui";
 import { InGamePause as K1_InGamePause } from "@engine/games/kotor/menu/InGamePause";
 import { XboxPause } from "@engine/games/xbox-hud/XboxPause";
@@ -16,6 +17,8 @@ const TLK_PAUSE_REASON10 = 0xbe5e;
 const TLK_PAUSE_MINE = 0xbe5f;
 /** TSL rewrites LBL_PRESS when shown. */
 const TLK_PRESS_CONTINUE = 0x21477;
+const TLK_PRESS_FORFEIT = 136309;
+const TLK_PRESS_UNPAUSE = 136318;
 
 /**
  * InGamePause class.
@@ -71,7 +74,7 @@ export class InGamePause extends K1_InGamePause {
     const text = (strRef: number) => GameState.TLKManager.GetStringById(strRef)?.Value ?? '';
     this.xbox?.setText(
       text(this.getPauseStrRef(reason)),
-      this.shouldShowPressLabel(reason) ? text(TLK_PRESS_CONTINUE) : undefined,
+      this.shouldShowPressLabel(reason) ? text(this.getPressStrRef()) : undefined,
     );
   }
 
@@ -100,27 +103,40 @@ export class InGamePause extends K1_InGamePause {
     if(this.xbox?.bVisible) this.xbox.resize();
   }
 
+  /** The second line: how to go on, or in a race how to give up. */
+  protected getPressStrRef(): number {
+    const miniGame = GameState.module?.area?.miniGame;
+    if(!miniGame) return TLK_PRESS_CONTINUE;
+    return miniGame.type === MiniGameType.SWOOPRACE ? TLK_PRESS_FORFEIT : TLK_PRESS_UNPAUSE;
+  }
+
+  protected shouldShowPressLabel(reason: AutoPauseState | number): boolean {
+    return !!GameState.module?.area?.miniGame || super.shouldShowPressLabel(reason);
+  }
+
   protected getPauseStrRef(reason: AutoPauseState | number): number {
+    if(GameState.module?.area?.miniGame) return TLK_PAUSE_GENERIC;
     switch(reason as number){
       case AutoPauseState.EnemySighted: return TLK_PAUSE_ENEMY;
       case AutoPauseState.CombatRoundEnd: return TLK_PAUSE_END_ROUND;
       case AutoPauseState.ActionMenuUsed: return TLK_PAUSE_ACTION_MENU;
       case AutoPauseState.NewTargetSelected: return TLK_PAUSE_NEW_TARGET;
       case AutoPauseState.PartyMemberKilled: return TLK_PAUSE_PARTY_KILLED;
-      case AutoPauseState.UnusedReason10: return TLK_PAUSE_REASON10;
+      case AutoPauseState.ActionAddedToQueue: return TLK_PAUSE_REASON10;
       case AutoPauseState.MineSighted: return TLK_PAUSE_MINE;
       default: return TLK_PAUSE_GENERIC;
     }
   }
 
   protected applyPressLabelText(){
-    const pressText = GameState.TLKManager.GetStringById(TLK_PRESS_CONTINUE)?.Value;
+    const pressText = GameState.TLKManager.GetStringById(this.getPressStrRef())?.Value;
     if(pressText) this.LBL_PRESS?.setText(pressText);
   }
 
   recalculatePosition() {
     if(!this.tGuiPanel){ return; }
     this.setBannerScale(screenTextScale());
+    if(this.centreInMiniGame()) return;
     this.tGuiPanel.extent.left =
       (this.viewWidth / 2) - (this.tGuiPanel.extent.width / 2) - 5;
     this.tGuiPanel.extent.top =

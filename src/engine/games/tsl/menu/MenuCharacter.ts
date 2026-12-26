@@ -138,11 +138,7 @@ export class MenuCharacter extends K1_MenuCharacter {
         }
       });
 
-      // Clicking the model turns it, as in the first game.
-      this.BTN_3DCHAR?.addEventListener('click', (e) => {
-        e.stopPropagation();
-        this.rotatePortrait(10);
-      });
+      this.bindPortraitTurning();
 
       GameState.PartyManager.AddEventListener('change', () => {
         if (!this.bVisible) return;

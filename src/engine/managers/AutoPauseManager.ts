@@ -110,7 +110,7 @@ export class AutoPauseManager {
       case AutoPauseState.ActionMenuUsed:
       case AutoPauseState.NewTargetSelected:
       case AutoPauseState.PartyMemberKilled:
-      case AutoPauseState.UnusedReason10:
+      case AutoPauseState.ActionAddedToQueue:
       case AutoPauseState.MineSighted:
         return true;
       default:

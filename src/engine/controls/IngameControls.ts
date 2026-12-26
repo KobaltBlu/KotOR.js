@@ -432,6 +432,7 @@ export class IngameControls {
       const logical = Mouse.mapBrowserButton(event.button);
       Mouse.updateButtonStateFromEvent(event);
       this.primaryDownAt(event.clientX, event.clientY, !!event.shiftKey, logical === 'left', event.target == this.element);
+      if(logical === 'right') this.rightDownOnGui();
       if(
         logical === 'left' && event.target == this.element &&
         GameState.Mode == EngineMode.MINIGAME &&
@@ -674,6 +675,14 @@ export class IngameControls {
    * Primary (logical left) release at a client position: GUI mouseUp/click,
    * then world selection / use on the in-game overlay.
    */
+  /** Tell the topmost control under the pointer that takes it about a right press. */
+  rightDownOnGui(){
+    for(const control of this.MenuGetActiveUIElements()){
+      if(!control.isVisible()) continue;
+      if(control.processEventListener('rightMouseDown')) return;
+    }
+  }
+
   primaryUpAt(clientX: number, clientY: number){
     Mouse.leftClick = true;
 
@@ -1705,6 +1714,8 @@ export class IngameControls {
     if(!modal && mode != EngineMode.GUI && mode != EngineMode.DIALOG) return false;
     // In a conversation Enter skips the line or takes the reply (DialogSkip).
     if(isEnter && !modal && mode == EngineMode.DIALOG) return false;
+    // Left and right have nothing to do in a conversation.
+    if(!modal && mode == EngineMode.DIALOG && (e.code === 'ArrowLeft' || e.code === 'ArrowRight')) return false;
 
     const menu = modal ?? GameState.MenuManager.GetCurrentMenu();
     if(!menu || menu.padTarget().ownsMenuKey(e)) return false;

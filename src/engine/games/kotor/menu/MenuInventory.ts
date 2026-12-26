@@ -1,3 +1,4 @@
+import { labelChangeButtons } from "@engine/games/characterMenu";
 import { GameMenu } from "@engine/gui";
 import type { GUIListBox, GUILabel, GUIButton } from "@engine/gui";
 import { Item } from "@engine/module/Item";
@@ -87,6 +88,7 @@ export class MenuInventory extends GameMenu {
 
       this.LB_ITEMS.offset.x = 0;
 
+      labelChangeButtons(this);
       this.BTN_CHANGE1?.addEventListener('click', (e) => {
         e.stopPropagation();
         if(GameState.PartyManager.party.length > 0){

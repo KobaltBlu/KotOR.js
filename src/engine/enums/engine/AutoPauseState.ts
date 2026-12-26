@@ -31,8 +31,8 @@ export enum AutoPauseState {
   NewTargetSelected = 8,
   /** Party Killed. */
   PartyMemberKilled = 9,
-  /** Present in SetPauseReason only (no SetAutoPaused call site in). */
-  UnusedReason10 = 10,
+  /** An order was given during an auto-pause in combat; never pauses by itself. */
+  ActionAddedToQueue = 10,
   /** Mine Sighted auto-pause (hides LBL_PRESS). */
   MineSighted = 11,
 }

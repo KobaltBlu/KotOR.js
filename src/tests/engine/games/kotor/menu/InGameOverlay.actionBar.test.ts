@@ -6,6 +6,9 @@ import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 jest.mock('@engine/nwscript/NWScript', () => ({ NWScript: class {} }));
 import '@engine/module';
 import { GameState } from '@engine/runtime/GameState';
+import { GameMenu } from '@engine/gui/GameMenu';
+import { TextureLoader } from '@engine/loaders';
+import { Mouse } from '@engine/controls/Mouse';
 import { ActionMenuManager } from '@engine/menu/ActionMenuManager';
 import { CombatRound } from '@engine/combat/CombatRound';
 import { CreatureStance } from '@engine/enums/engine/CreatureStance';
@@ -142,18 +145,37 @@ describe('action queue', () => {
     expect(round.scheduledActionList.map((action) => action.iconResRef)).toEqual(['i_unequip', 'i_equip']);
   });
 
-  it('removes the order that was clicked', () => {
-    const player = { ...pc(undefined, [order('a'), order('b')]), clearCombatAction: jest.fn(), clearCombatActionAtIndex: jest.fn() };
-    gs.PartyManager = { getCurrentPlayer: () => player };
-    hud.bindActionQueue();
-    controls.LBL_QUEUE0.click();
-    expect(player.clearCombatActionAtIndex).toHaveBeenLastCalledWith(0);
-    expect(player.clearCombatAction).not.toHaveBeenCalled();
-    player.combatRound.action = order('c');
-    controls.LBL_QUEUE0.click();
-    expect(player.clearCombatAction).toHaveBeenCalledTimes(1);
-    controls.LBL_QUEUE2.click();
-    expect(player.clearCombatActionAtIndex).toHaveBeenLastCalledWith(1);
+  it.each([['KotOR', InGameOverlay], ['TSL', TSL_InGameOverlay]])('%s: only shows the orders; Shift and a click on a slot clears them first', async (_name, Type) => {
+    // Any control the setup touches, answering whatever it is asked.
+    const anything = (known: any = {}): any => {
+      const self: any = new Proxy(function(){} as any, {
+        get: (_t, key) => key === 'then' || typeof key === 'symbol' ? undefined : key in known ? known[key] : (known[key] = anything()),
+        set: (_t, key, value) => { known[key] = value; return true; },
+        apply: () => self,
+      });
+      return self;
+    };
+    jest.spyOn(GameMenu.prototype, 'menuControlInitializer').mockResolvedValue(undefined as never);
+    jest.spyOn(TextureLoader, 'Load').mockResolvedValue(undefined as never);
+    make(Type);
+    const byName = (name: string) => controls[name] ??= anything();
+    const set = new Proxy(hud, { get: (target, key) => typeof key === 'string' && target[key] === undefined && /^(BTN|LBL|TB|PB|LB)_/.test(key) ? byName(key) : Reflect.get(target, key) });
+    Object.assign(hud, { getControlByName: byName, tGuiPanel: anything(), xboxHud: anything(), recalculatePosition(){}, hideCombatUI(){}, manager: anything() });
+    gs.TLKManager.TLKStrings = new Proxy({}, { get: () => ({ Value: '' }) });
+    await set.menuControlInitializer();
+    expect([0, 1, 2, 3].map((i) => controls['LBL_QUEUE' + i].listeners.length)).toEqual([0, 0, 0, 0]);
+
+    const done: string[] = [];
+    hud.onClearAllButtonPressed = () => done.push('clear');
+    jest.spyOn(ActionMenuManager, 'onTargetMenuAction').mockImplementation((i) => { done.push('target' + i); });
+    jest.spyOn(ActionMenuManager, 'onSelfMenuAction').mockImplementation((i) => { done.push('self' + i); });
+    controls.LBL_TARGET1.click();
+    Mouse.shiftKey = true;
+    controls.LBL_TARGET1.click();
+    controls.LBL_ACTION2.click();
+    Mouse.shiftKey = false;
+    jest.restoreAllMocks();
+    expect(done).toEqual(['target1', 'clear', 'target1', 'clear', 'self2']);
   });
 
   it('is drawn with its icons and brightness', () => {

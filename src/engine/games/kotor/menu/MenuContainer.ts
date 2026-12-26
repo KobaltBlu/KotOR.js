@@ -50,6 +50,8 @@ export class MenuContainer extends GameMenu {
   container: GameObject;
   mode: MenuContainerMode = MenuContainerMode.TAKE_ITEMS;
   selectedItem: Item;
+  /** Whether there was anything inside when the screen opened. */
+  protected openedWithItems = false;
 
   constructor(){
     super();
@@ -135,6 +137,7 @@ export class MenuContainer extends GameMenu {
 
   show() {
     super.show();
+    this.openedWithItems = !!this.container?.inventory?.length;
     this.setMode(MenuContainerMode.TAKE_ITEMS);
   }
 
@@ -175,15 +178,18 @@ export class MenuContainer extends GameMenu {
     this.refreshItemList(false);
   }
 
-  /** SetContainer message selection for take mode. */
+  /** TSL says a body's inventory is empty rather than a container: a creature, its remains, or anything that is searched. */
+  protected isSearchedTarget(): boolean {
+    if(GameState.GameKey != GameEngineType.TSL) return false;
+    if(this.container instanceof GameState.Module.Area.Creature) return true;
+    const placeable = this.container as any;
+    return !!placeable?.isBodyBag || !!placeable?.getAppearance?.()?.usesearch;
+  }
+
+  /** The heading for taking; it keeps to what was inside when the screen opened. */
   getTakeModeMessage(): string {
-    const inventory = this.container?.inventory;
-    const empty = !Array.isArray(inventory) || inventory.length === 0;
-    if(empty){
-      if(
-        GameState.GameKey == GameEngineType.TSL &&
-        this.container instanceof GameState.Module.Area.Creature
-      ){
+    if(!this.openedWithItems){
+      if(this.isSearchedTarget()){
         return GameState.TLKManager.GetStringById(STR_TARGET_INVENTORY_EMPTY).Value;
       }
       return GameState.TLKManager.GetStringById(STR_CONTAINER_EMPTY).Value;
@@ -201,6 +207,13 @@ export class MenuContainer extends GameMenu {
     const previous = preserveSelection ? this.selectedItem : null;
     this.LB_ITEMS.setProtoBuilder(GUIInventoryItem);
     const inventory = this.getModeInventory();
+    // Everything is taken at once, so there is nothing to pick.
+    if(this.mode == MenuContainerMode.TAKE_ITEMS){
+      this.selectedItem = null;
+      this.LB_ITEMS.setItems(inventory, { requestNoSelect: true });
+      return;
+    }
+    this.LB_ITEMS.setNoSelectMode(false);
     if(previous && inventory.indexOf(previous) >= 0){
       this.selectedItem = previous;
     }else if(inventory.length > 0){
@@ -217,13 +230,13 @@ export class MenuContainer extends GameMenu {
     }
   }
 
-  /** Input handling OK in take mode — loot all and close. */
+  /** Take everything and close. A container that opened empty just closes, even with something given to it since. */
   takeAllItems(){
     this.LB_ITEMS.setItems([]);
-    if(
+    if(this.openedWithItems && (
       this.container instanceof GameState.Module.Area.Placeable ||
       this.container instanceof GameState.Module.Area.Creature
-    ){
+    )){
       this.container.retrieveInventory();
     }
     // Do not placeable.close() here — this.close() → closeContainerObject() does it once.
