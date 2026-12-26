@@ -6,6 +6,16 @@ import { GameState } from "@engine/runtime/GameState";
 
 import { isDoor } from "@engine/module/guards/isDoor";
 import { isTrigger } from "@engine/module/guards/isTrigger";
+import { guiTextPalette, type GUIRGB } from "@engine/gui/guiTextPalette";
+
+/** The icon and its backing, and the place name, in one state of the prompt. */
+export interface TransitionPromptColours {
+  icon: GUIRGB;
+  text: GUIRGB;
+}
+
+const GREY: GUIRGB = { r: 0.5, g: 0.5, b: 0.5 };
+const WHITE: GUIRGB = { r: 1, g: 1, b: 1 };
 
 /**
  * The place name the prompt shows: "Dantooine - Courtyard" reads "Courtyard".
@@ -121,6 +131,7 @@ export class InGameAreaTransition extends GameMenu {
     if(!this.isVisible()){
       this.show();
     }
+    this.colourPrompt();
     this.placeUnderBark();
   }
 
@@ -140,6 +151,26 @@ export class InGameAreaTransition extends GameMenu {
     this.tGuiPanel.widget.position.y = y;
     commitGuiTransform(this.tGuiPanel.widget);
     this.tGuiPanel.updateScale();
+  }
+
+  /** The prompt's colours when the party can go through, and greyed out when it can't. */
+  protected promptColours(canTravel: boolean): TransitionPromptColours {
+    return canTravel
+      ? { icon: WHITE, text: guiTextPalette().standard }
+      : { icon: GREY, text: GREY };
+  }
+
+  /** What the prompt was last coloured for. */
+  private colouredFor?: boolean;
+
+  private colourPrompt(){
+    const canTravel = GameState.PartyManager.CanPartyTravel();
+    if(canTravel === this.colouredFor) return;
+    const { icon, text } = this.promptColours(canTravel);
+    this.colouredFor = canTravel;
+    this.LBL_TEXTBG.setBorderColor(icon.r, icon.g, icon.b);
+    this.LBL_ICON.setBorderColor(icon.r, icon.g, icon.b);
+    this.LBL_DESCRIPTION.setTextColor(text.r, text.g, text.b);
   }
 
   /**

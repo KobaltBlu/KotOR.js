@@ -87,6 +87,15 @@ describe("ModuleTimeManager", () => {
     expect(manager.minutesPerHour).toBe(5);
   });
 
+  test("the clock keeps up with frames that are not whole milliseconds", () => {
+    const manager = new ModuleTimeManager();
+    manager.setMinutesPerHour(2);
+    for(let frame = 0; frame < 6000; frame++) manager.update(1 / 144);
+    // 6000 frames of 6.944ms; dropping the fractions would give 36000.
+    expect(Math.abs(manager.pauseTime - 41667)).toBeLessThanOrEqual(3);
+    expect(Number.isInteger(manager.pauseTime)).toBe(true);
+  });
+
   test("elapsed time is not truncated to a signed 32-bit integer", () => {
     const manager = new ModuleTimeManager();
     manager.pauseDay = 1000;

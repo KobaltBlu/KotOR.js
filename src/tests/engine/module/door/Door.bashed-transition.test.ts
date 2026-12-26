@@ -26,7 +26,7 @@ describe('Door transition when walked through', () => {
   let load: jest.SpiedFunction<typeof ModuleLoadCoordinator.LoadModuleWithAreaTransitionFade>;
 
   function arrange(){
-    (GameState as any).PartyManager = { getCurrentPlayer: () => leader };
+    (GameState as any).PartyManager = { getCurrentPlayer: () => leader, CanPartyTravel: () => true };
     (GameState as any).Mode = EngineMode.INGAME;
     load = jest.spyOn(ModuleLoadCoordinator, 'LoadModuleWithAreaTransitionFade').mockImplementation((() => {}) as any);
   }

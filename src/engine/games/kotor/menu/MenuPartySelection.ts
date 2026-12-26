@@ -16,6 +16,8 @@ const TLK_LEVEL = 32154;
 const TLK_CONFIRM_PARTY = 38328;
 const TLK_CONFIRM_PARTY_SINGLE = 38329;
 const TLK_DENY_MODIFY = 108426;
+const TLK_DENY_UNCONSCIOUS = 126693;
+const TLK_DENY_COMBAT = 126692;
 const TLK_DENY_SELECT = 42376;
 const TLK_DENY_REMOVE = 108425;
 const TLK_DENY_FORCED = 42406;
@@ -326,9 +328,19 @@ export class MenuPartySelection extends GameMenu {
       this.canModify = true;
       return;
     }
-    const unescapable = !!GameState.module?.area?.unescapable;
-    this.canModify = !unescapable || this.ignoreUnescapable || this.requireAccept;
+    // TSL: nor while someone is down or fighting, unless a script opened the screen.
+    this.canModify = true;
     this.denyModifyStrRef = TLK_DENY_MODIFY;
+    if(this.ignoreUnescapable || this.requireAccept) return;
+    if(GameState.module?.area?.unescapable){
+      this.canModify = false;
+    }else if(!GameState.PartyManager.IsPartyHealthy()){
+      this.canModify = false;
+      this.denyModifyStrRef = TLK_DENY_UNCONSCIOUS;
+    }else if(GameState.PartyManager.IsPartyInCombat()){
+      this.canModify = false;
+      this.denyModifyStrRef = TLK_DENY_COMBAT;
+    }
   }
 
   protected updateBackButton(hasForced: boolean){

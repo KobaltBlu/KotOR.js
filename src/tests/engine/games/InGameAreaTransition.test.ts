@@ -4,9 +4,12 @@
 import { beforeEach, describe, expect, it, jest } from "@jest/globals";
 import { EngineMode } from "@engine/enums/engine/EngineMode";
 
+let mockCanTravel = true;
 const mockGameState = {
   Mode: EngineMode.INGAME as EngineMode,
   ResolutionManager: { getViewportHeight: () => 1000 },
+  GameKey: 'KOTOR',
+  PartyManager: { CanPartyTravel: () => mockCanTravel },
   module: {
     area: {
       transPending: 0 as number,
@@ -48,8 +51,12 @@ describe("InGameAreaTransition hide/show (engine UpdateAreaTransitionGUI)", () =
   beforeEach(() => {
     mockGameState.Mode = EngineMode.INGAME;
     mockGameState.module.area.transPending = 0;
+    mockCanTravel = true;
     menu = new InGameAreaTransition();
     menu.bVisible = false;
+    menu.LBL_ICON = { setBorderColor: jest.fn() } as any;
+    menu.LBL_TEXTBG = { setBorderColor: jest.fn() } as any;
+    menu.LBL_DESCRIPTION = { setTextColor: jest.fn() } as any;
     jest.spyOn(menu, "show");
     jest.spyOn(menu, "hide");
   });
@@ -60,6 +67,19 @@ describe("InGameAreaTransition hide/show (engine UpdateAreaTransitionGUI)", () =
     expect(menu.show).toHaveBeenCalledTimes(1);
     expect(menu.hide).not.toHaveBeenCalled();
     expect(menu.bVisible).toBe(true);
+  });
+
+  it("greys the prompt out while the party can't travel, and back again once it can", () => {
+    menu.transitionObject = { id: 1 } as any;
+    mockCanTravel = false;
+    menu.updateAreaTransitionGUI();
+    expect(menu.LBL_ICON.setBorderColor).toHaveBeenLastCalledWith(0.5, 0.5, 0.5);
+    expect(menu.LBL_TEXTBG.setBorderColor).toHaveBeenLastCalledWith(0.5, 0.5, 0.5);
+    expect(menu.LBL_DESCRIPTION.setTextColor).toHaveBeenLastCalledWith(0.5, 0.5, 0.5);
+    mockCanTravel = true;
+    menu.updateAreaTransitionGUI();
+    expect(menu.LBL_ICON.setBorderColor).toHaveBeenLastCalledWith(1, 1, 1);
+    expect(menu.LBL_DESCRIPTION.setTextColor).toHaveBeenLastCalledWith(0, 0.658824, 0.980392);
   });
 
   it("does not re-show when already visible", () => {
@@ -130,7 +150,7 @@ describe("transition prompt under a bark", () => {
     let barkBottom: number | undefined = undefined;
     const menu = new InGameAreaTransition() as any;
     Object.assign(menu, {
-      transitionObject: { id: 1 }, scale: 1,
+      transitionObject: { id: 1 }, scale: 1, colourPrompt: jest.fn(),
       manager: { InGameBark: { getScreenBottom: () => barkBottom } },
       tGuiPanel: { extent: { height: 82 }, widget: { position: { y: 379 } }, updateScale: jest.fn() },
       recalculatePosition: jest.fn(() => { menu.tGuiPanel.widget.position.y = 379; }),

@@ -112,6 +112,10 @@ export class ModuleLoadCoordinator {
         sMovie6: sMovie6
       });
       GameState.loadingModule = true;
+      // While the party and everything in the area is still there to act on.
+      if(!GameState.isLoadingSave){
+        try{ GameState.module?.area?.runOnExitScript?.(); }catch(e){ console.error(e); }
+      }
       // Destination ARE not loaded yet — fall back to load_<module> / loadscreens row / custom
       const loadBg = consumeAreaTransitionLoadBackground(name, 0);
       await GameState.MenuManager.LoadScreen.setLoadBackground(loadBg);

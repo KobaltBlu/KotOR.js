@@ -307,7 +307,7 @@ export function resolveCreatureAnimation(
       return context.simple ? animations[253] : animations[291];
 
     case ModuleCreatureAnimState.DAMAGED:
-      return animations[damagedAnimationRow(context.weaponType)];
+      return context.simple ? animations[280] : animations[damagedAnimationRow(context.weaponType)];
 
     case ModuleCreatureAnimState.BLASTER_DEFLECTION_1H:
       return animations[blasterDeflection1HAnimationRow(context.weaponType)];

@@ -20,6 +20,8 @@ export class ModuleCalendar {
   milisecond = 0;
   pauseDay = 0;
   pauseTime = 0;
+  /** Played time not yet a whole millisecond, in microseconds. */
+  private leftoverMicroseconds = 0;
 
   clone(){
     let calendar = new ModuleCalendar();
@@ -37,7 +39,11 @@ export class ModuleCalendar {
   }
 
   advanceDeltaTime(delta = 0){
-    this.advanceDayAndTime(0, Math.trunc(ModuleCalendar.MILISECONDS_IN_SECOND * delta));
+    // Frames are rarely whole milliseconds long: what is left over counts towards the next one.
+    const elapsed = this.leftoverMicroseconds + Math.round(delta * 1000000);
+    const milliseconds = Math.trunc(elapsed / 1000);
+    this.leftoverMicroseconds = elapsed - milliseconds * 1000;
+    this.advanceDayAndTime(0, milliseconds);
   }
 
   advanceDayAndTime(day = 0, milliseconds = 0){

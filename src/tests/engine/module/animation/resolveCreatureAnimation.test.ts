@@ -102,13 +102,16 @@ describe('resolveCreatureAnimation', () => {
   });
 
   it('maps ready / damaged / blaster / wield / flourish via row helpers', () => {
-    const animations = makeTable([249, 303, 109, 110, 378, 91]);
+    const animations = makeTable([249, 303, 280, 109, 110, 378, 91]);
     expect(
       resolveCreatureAnimation(ModuleCreatureAnimState.READY, healthy, animations)
     ).toBe(animations[249]);
     expect(
       resolveCreatureAnimation(ModuleCreatureAnimState.DAMAGED, healthy, animations)
     ).toBe(animations[303]);
+    expect(
+      resolveCreatureAnimation(ModuleCreatureAnimState.DAMAGED, { ...healthy, simple: true, weaponType: 4 }, animations)
+    ).toBe(animations[280]);
     expect(
       resolveCreatureAnimation(ModuleCreatureAnimState.BLASTER_DEFLECTION_1H, { ...healthy, weaponType: 2 }, animations)
     ).toBe(animations[109]);

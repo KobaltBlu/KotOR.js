@@ -1,0 +1,83 @@
+/**
+ * Which archives a module loads from, and whose copy of a resource wins.
+ * @jest-environment node
+ */
+import '@engine/module';
+import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
+import { Module } from '@engine/module/Module';
+import { CurrentGame } from '@engine/save/CurrentGame';
+import { GameState } from '@engine/runtime/GameState';
+import { GameEngineType } from '@core/enums/engine/GameEngineType';
+import { ERFObject } from '@core/resource/ERFObject';
+import { RIMObject } from '@core/resource/RIMObject';
+import { ResourceLoader } from '@core/loaders/ResourceLoader';
+import { ResourceTypes } from '@core/resource/ResourceTypes';
+import { CacheScope } from '@core/enums/resource/CacheScope';
+import { GameFileSystem } from '@core/filesystem/GameFileSystem';
+
+const named = (proto: object, name: string): any => Object.assign(Object.create(proto), { name });
+
+function arrange(over: { saved?: boolean; mod?: boolean }){
+  const give = (key: string, archive: any) => jest.spyOn(Module as any, key).mockImplementation(async () => archive);
+  jest.spyOn(CurrentGame, 'IsModuleSaved').mockResolvedValue(!!over.saved);
+  jest.spyOn(CurrentGame, 'GetModuleRim').mockResolvedValue(named(ERFObject.prototype, 'sav'));
+  give('GetModuleMod', over.mod ? named(ERFObject.prototype, 'mod') : undefined);
+  give('GetModuleRimA', named(RIMObject.prototype, 'rim'));
+  give('GetModuleRimB', named(RIMObject.prototype, 'rim_s'));
+  give('GetModuleLips', named(ERFObject.prototype, 'lips'));
+  give('GetModuleLipsLoc', named(ERFObject.prototype, 'loc'));
+  give('GetModuleDLG', named(ERFObject.prototype, 'dlg'));
+}
+const archives = async () => (await Module.GetModuleArchives('danm13')).map((archive: any) => archive.name);
+
+describe('module archives', () => {
+  const key = GameState.GameKey;
+  beforeEach(() => { GameState.GameKey = GameEngineType.KOTOR; });
+  afterEach(() => { jest.restoreAllMocks(); GameState.GameKey = key; });
+
+  it('come from the .rim files when there is no .mod', async () => {
+    arrange({});
+    expect(await archives()).toEqual(['rim', 'rim_s', 'lips', 'loc']);
+    GameState.GameKey = GameEngineType.TSL;
+    expect(await archives()).toEqual(['rim', 'rim_s', 'lips', 'loc', 'dlg']);
+  });
+
+  it('come from the .rim files when the .mod is looked for on disk and is not there', async () => {
+    arrange({});
+    (Module.GetModuleMod as any).mockRestore();
+    const missing = Object.assign(new Error('no such file'), { code: 'ENOENT' });
+    const open = jest.spyOn(GameFileSystem, 'open').mockRejectedValue(missing);
+    expect(await archives()).toEqual(['rim', 'rim_s', 'lips', 'loc']);
+    expect(open.mock.calls.map((call) => String(call[0]).replace(/\\/g, '/'))).toEqual(['modules/danm13.mod']);
+  });
+
+  it('come from the .mod alone when there is one, in both games', async () => {
+    arrange({ mod: true });
+    expect(await archives()).toEqual(['mod', 'lips', 'loc']);
+    GameState.GameKey = GameEngineType.TSL;
+    expect(await archives()).toEqual(['mod', 'lips', 'loc']);
+  });
+
+  it('put the saved state before either', async () => {
+    arrange({ saved: true });
+    expect(await archives()).toEqual(['sav', 'rim_s', 'lips', 'loc']);
+    arrange({ saved: true, mod: true });
+    expect(await archives()).toEqual(['sav', 'mod', 'lips', 'loc']);
+  });
+
+  it("keep the first archive's copy, however slowly it reads", async () => {
+    const archive = (text: string, delayMs: number): any => ({
+      resources: [{ resRef: 'M13AA', resType: ResourceTypes.git }],
+      getResourceBuffer: () => new Promise((resolve) => setTimeout(() => resolve(new TextEncoder().encode(text)), delayMs)),
+    });
+    const cached = () => new TextDecoder().decode(
+      ResourceLoader.CacheScopes[CacheScope.MODULE].get(ResourceTypes.git)!.get('m13aa'));
+    const first = (delayMs: number) => Object.setPrototypeOf(archive('first', delayMs), RIMObject.prototype);
+    const second = (delayMs: number) => Object.setPrototypeOf(archive('second', delayMs), RIMObject.prototype);
+    ResourceLoader.InitCache?.();
+    await ResourceLoader.InitModuleCache([first(20), second(0)]);
+    expect(cached()).toBe('first');
+    await ResourceLoader.InitModuleCache([first(0), second(20)]);
+    expect(cached()).toBe('first');
+  });
+});

@@ -249,7 +249,9 @@ export class Module {
    */
   _doUpdateFlip: number = 1;
   /** Elapsed ms since last module heartbeat (5999ms threshold). */
-  _moduleHeartbeatElapsedMs: number = 0;
+  /** World time of the last heartbeat; unset until the module's first turn. */
+  _moduleHeartbeatDay: number = 0;
+  _moduleHeartbeatTime: number = 0;
   _moduleHeartbeatInitialized: boolean = false;
 
   constructor(){
@@ -638,27 +640,30 @@ export class Module {
   doUpdate(delta: number = 0){
     if(this._doUpdateFlip){
       this._doUpdateFlip = 0;
-      this.aiUpdate(delta);
+      this.aiUpdate();
     }else{
       this._doUpdateFlip = 1;
       if(this.area){
-        this.area.aiUpdate(delta);
+        this.area.aiUpdate();
       }
     }
   }
 
   /**
-   * AIUpdate — Mod_OnHeartbeat every 5999ms.
+   * AIUpdate — Mod_OnHeartbeat every 5999ms of world time. The module only
+   * gets every other frame, so its own frames' lengths would run at half speed.
    */
-  aiUpdate(delta: number = 0){
+  aiUpdate(){
+    const clock = this.timeManager;
     if(!this._moduleHeartbeatInitialized){
       this._moduleHeartbeatInitialized = true;
-      this._moduleHeartbeatElapsedMs = 0;
+      this._moduleHeartbeatDay = clock.pauseDay;
+      this._moduleHeartbeatTime = clock.pauseTime;
       return;
     }
-    this._moduleHeartbeatElapsedMs += 1000 * delta;
-    if(this._moduleHeartbeatElapsedMs > 5999){
-      this._moduleHeartbeatElapsedMs = 0;
+    if(clock.getMilisecondsElapsed(this._moduleHeartbeatDay, this._moduleHeartbeatTime) > 5999){
+      this._moduleHeartbeatDay = clock.pauseDay;
+      this._moduleHeartbeatTime = clock.pauseTime;
       const onHeartbeat = this.scripts[ScriptHook.ModuleOnHeartbeat];
       if(onHeartbeat){
         try{
@@ -886,6 +891,8 @@ export class Module {
     try{
       const mod = new ERFObject(resource_path);
       await mod.load();
+      // Most modules have no .mod; reading one that isn't there gives an empty archive.
+      if(!mod.resources.length){ return undefined; }
       console.log('Module.GetModuleMod success', resource_path);
       return mod;
     }catch(e){
@@ -966,11 +973,17 @@ export class Module {
     }
   }
 
+  /**
+   * The archives a module loads from, the one that wins first: its saved state,
+   * then its .mod if there is one, otherwise its .rim files. A .mod stands on
+   * its own, so nothing from the .rim files (or TSL's _dlg.erf) mixes with it.
+   */
   static async GetModuleArchives(modName = ''): Promise<(RIMObject|ERFObject)[]> {
     const archives: any[] = [];
     let archive = undefined;
 
     const isModuleSaved = await CurrentGame.IsModuleSaved(modName);
+    let hasMod = false;
 
     try{
       if(isModuleSaved){
@@ -978,29 +991,22 @@ export class Module {
         if(archive instanceof ERFObject){
           archives.push(archive);
         }
+      }
 
-        //Locate the module's MOD file
-        archive = await Module.GetModuleMod(modName);
-        if(archive instanceof ERFObject){
-          archives.push(archive);
-        }
+      //Locate the module's MOD file
+      archive = await Module.GetModuleMod(modName);
+      if(archive instanceof ERFObject){
+        hasMod = true;
+        archives.push(archive);
+      }
 
-        //Locate the module's RIM_S file
-        archive = await Module.GetModuleRimB(modName);
-        if(archive instanceof RIMObject){
-          archives.push(archive);
-        }
-      }else{
-        //Locate the module's MOD file
-        archive = await Module.GetModuleMod(modName);
-        if(archive instanceof ERFObject){
-          archives.push(archive);
-        }
-
+      if(!hasMod){
         //Locate the module's RIM file
-        archive = await Module.GetModuleRimA(modName);
-        if(archive instanceof RIMObject){
-          archives.push(archive);
+        if(!isModuleSaved){
+          archive = await Module.GetModuleRimA(modName);
+          if(archive instanceof RIMObject){
+            archives.push(archive);
+          }
         }
 
         //Locate the module's RIM_S file
@@ -1023,8 +1029,8 @@ export class Module {
       }
 
       //Locate the module's dialog MOD file (TSL)
-      if(GameState.GameKey == GameEngineType.TSL){
-      archive = await Module.GetModuleDLG(modName);
+      if(GameState.GameKey == GameEngineType.TSL && !hasMod){
+        archive = await Module.GetModuleDLG(modName);
         if(archive instanceof ERFObject){
           archives.push(archive);
         }

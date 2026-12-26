@@ -1,5 +1,6 @@
 import { ScriptHook } from "@core/enums/module/ScriptHook";
 import { AreaMapSerializer } from "@engine/module/serialization/AreaMapSerializer";
+import { readRoomPartSounds } from "@engine/module/area/RoomPartSounds";
 import { AreaRoom } from "@engine/module/area/AreaRoom";
 import { MiniGame } from "@engine/module/minigame/MiniGame";
 import type { Area, AreaScriptKeys } from "@engine/module/area/Area";
@@ -137,6 +138,7 @@ export class AreaAreBootstrap {
       if(strt.hasField('ForceRating')){
         room.forceRating = area.are.getFieldByLabel('ForceRating', strt.getFields()).getValue() | 0;
       }
+      room.partSounds = readRoomPartSounds(strt);
       area.rooms.push(room);
     }
 

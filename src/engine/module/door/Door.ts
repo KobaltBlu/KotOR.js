@@ -77,7 +77,7 @@ import {
   logAlertzelkOnOpen,
   shouldLogAlertzelkOnOpen,
 } from "@engine/module/door/doorOnOpenDiagnostics";
-import { ModuleLoadCoordinator } from '@engine/runtime/ModuleLoadCoordinator';
+import { enterModuleTransition } from "@engine/module/moduleTransition";
 import { DoorTransitionProximity } from "@engine/module/occupancy";
 
 interface AnimStateInfo {
@@ -1191,7 +1191,7 @@ export class Door extends GameObject {
     if(this.getLinkedToModule() && !(GameState.Mode == EngineMode.DIALOG) && this.isPassable()){
       // Align with Trigger / tryUseInterAreaTransition: party leader loads
       // even when click-to-move left `controlled` unset for the frame.
-      ModuleLoadCoordinator.LoadModuleWithAreaTransitionFade(this.getLinkedToModule().toLowerCase(), this.getLinkedTo().toLowerCase());
+      enterModuleTransition(object, this.getLinkedToModule(), this.getLinkedTo());
     }
   }
 

@@ -212,8 +212,11 @@ export class Area extends GameObject {
   visObject: VISObject;
   layout: LYTObject;
   areaMap: AreaMap;
-  /** Elapsed ms since last area OnHeartbeat (5999ms). */
-  _areaHeartbeatElapsedMs: number = 0;
+  /** World time of the area's last turn and last OnHeartbeat (every 5999ms). */
+  _areaTurnDay: number = 0;
+  _areaTurnTime: number = 0;
+  _areaHeartbeatDay: number = 0;
+  _areaHeartbeatTime: number = 0;
   _areaHeartbeatInitialized: boolean = false;
   frameLosCache: Map<string, boolean> = new Map();
   /** Frame-local memo for getWalkCandidatesForBox (cleared each AIScheduler tick).
@@ -629,19 +632,27 @@ export class Area extends GameObject {
   }
 
   /**
-   * AIUpdate — weather re-roll + OnHeartbeat every 5999ms.
+   * AIUpdate — weather re-roll + OnHeartbeat every 5999ms, both by the world
+   * clock: the area only gets every other frame.
    */
-  aiUpdate(delta: number = 0){
-    this.weather?.aiUpdate?.(delta);
+  aiUpdate(){
+    const clock = this.module.timeManager;
+    const sinceLastTurn = this._areaHeartbeatInitialized
+      ? clock.getMilisecondsElapsed(this._areaTurnDay, this._areaTurnTime)
+      : 0;
+    this._areaTurnDay = clock.pauseDay;
+    this._areaTurnTime = clock.pauseTime;
+    this.weather?.aiUpdate?.(sinceLastTurn / 1000);
 
     if(!this._areaHeartbeatInitialized){
       this._areaHeartbeatInitialized = true;
-      this._areaHeartbeatElapsedMs = 0;
+      this._areaHeartbeatDay = clock.pauseDay;
+      this._areaHeartbeatTime = clock.pauseTime;
       return;
     }
-    this._areaHeartbeatElapsedMs += 1000 * delta;
-    if(this._areaHeartbeatElapsedMs > 5999){
-      this._areaHeartbeatElapsedMs = 0;
+    if(clock.getMilisecondsElapsed(this._areaHeartbeatDay, this._areaHeartbeatTime) > 5999){
+      this._areaHeartbeatDay = clock.pauseDay;
+      this._areaHeartbeatTime = clock.pauseTime;
       const onHeartbeat = this.scripts[ScriptHook.AreaOnHeartbeat];
       if(onHeartbeat){
         try{
@@ -2305,6 +2316,14 @@ export class Area extends GameObject {
     }
   }
 
+  /** The player is leaving for another module: the area's OnExit script, with them as the one leaving. */
+  runOnExitScript(){
+    const nwscript = this.scripts[ScriptHook.AreaOnExit];
+    if(!nwscript){ return; }
+    nwscript.exitingObject = GameState.PartyManager.party[0] ?? GameState.PartyManager.Player;
+    nwscript.run(this, 0);
+  }
+
   override triggerUserDefinedEvent(event: NWScriptEvent){
     this.runUserDefinedScript(event, this.scripts[ScriptHook.AreaOnUserDefined]);
   }
@@ -2533,7 +2552,9 @@ export class Area extends GameObject {
     return nearest_point;
   }
 
+  /** Turning restricted mode on brings the whole party out of stealth. */
   setRestrictMode( restrictMode = 0 ){
+    if(restrictMode && restrictMode !== this.restrictMode) GameState.PartyManager.LeaveStealth();
     this.restrictMode = restrictMode;
   }
 

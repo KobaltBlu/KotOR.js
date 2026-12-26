@@ -15,12 +15,10 @@ import type { Creature } from "@engine/module/creature/Creature";
 
 /** "Map Note", put before the selected note's text. */
 const TLK_MAP_NOTE = 349;
-/** Why the party can't leave: the area won't let it, it's split up, or enemies have seen it. */
+/** Why the party can't leave: the area won't let it, it isn't fit to travel, or enemies have seen it. */
 const TLK_CANT_LEAVE_AREA = 38451;
 const TLK_PARTY_APART = 38452;
 const TLK_ENEMIES_NEAR = 38462;
-/** The party counts as together within 30m of the character in control. */
-const PARTY_TOGETHER_RANGE = 30;
 /** Tutorials: the map, and the Return button. */
 const TUTORIAL_MAP = 13;
 const TUTORIAL_RETURN = 39;
@@ -164,16 +162,15 @@ export class MenuMap extends GameMenu {
 
   /**
    * Whether the party can leave from here. It can't in an area that forbids it,
-   * when anyone is more than 30m from the character in control, or while an
-   * enemy has eyes on a party member.
+   * while it is split up (KotOR) or someone is down (TSL), or while an enemy
+   * has eyes on a party member.
    */
   protected updateLeaveState(){
     const party = GameState.PartyManager.party.filter((c) => !!c);
-    const leader = GameState.PartyManager.getCurrentPlayer?.() ?? party[0];
     this.cantLeaveStrRef = 0;
     if(GameState.module?.area?.unescapable){
       this.cantLeaveStrRef = TLK_CANT_LEAVE_AREA;
-    }else if(leader && party.some((c) => c.position.distanceTo(leader.position) > PARTY_TOGETHER_RANGE)){
+    }else if(!GameState.PartyManager.CanPartyTravel()){
       this.cantLeaveStrRef = TLK_PARTY_APART;
     }else if(this.enemyHasSeenParty(party)){
       this.cantLeaveStrRef = TLK_ENEMIES_NEAR;

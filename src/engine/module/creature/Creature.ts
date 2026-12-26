@@ -236,6 +236,7 @@ import { isPlaceable } from "@engine/module/guards/isPlaceable";
 import { isCombatMovementBlocked } from "@engine/controls/gameplayOptions";
 import { tickHeldMovement } from "@engine/controls/heldMovement";
 import { canFaceToward } from "@engine/module/facingMinDistance";
+import { BODY_FALL_MAX_DISTANCE, BODY_FALL_MIN_DISTANCE, bodyFallSound } from "@engine/module/creature/bodyFallSound";
 import { creatureTurnStep, turnStepDirection } from "@engine/movement/facing";
 
 
@@ -2301,6 +2302,16 @@ export class Creature extends GameObject {
           footstepSoundResRef = isRolling ? footstepSounds.getRollingResRef() : footstepSounds.getSurfaceSoundResRef(this.collisionManager.surfaceId);
           footstepIsLooping = isRolling;
         }
+      break;
+      case 'snd_hitground': {
+        const fallSound = bodyFallSound(appearance.soundapptype, this.collisionManager.surfaceId);
+        if(fallSound){
+          this.audioEmitter.setPriorityGroupId(AudioPriorityGroup.UNMASKABLE_SOUND);
+          this.audioEmitter.setMinDistance(BODY_FALL_MIN_DISTANCE);
+          this.audioEmitter.setMaxDistance(BODY_FALL_MAX_DISTANCE);
+          this.audioEmitter.playSoundFireAndForget(fallSound);
+        }
+      }
       break;
       case 'swingshort':
         weaponSoundResRef = swingSounds?.getSwingShortResRef() || '';

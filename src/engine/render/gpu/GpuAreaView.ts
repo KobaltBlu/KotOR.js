@@ -6,6 +6,8 @@ import { GameState } from "@engine/runtime/GameState";
 import { GameEngineType } from "@core/enums/engine/GameEngineType";
 import type { Area } from "@engine/module/area/Area";
 import type { AreaRoom } from "@engine/module/area/AreaRoom";
+import { restingPartLocator } from "@engine/module/area/RoomPartSounds";
+import type { ModelPlayEvent } from "@engine/render/sceneNode";
 import type { GameObject } from "@engine/module/game-object/GameObject";
 import { ODYSSEY_STATIC_SHADER, buildGpuModel, registerOdysseyShaders } from "@engine/render/gpu/GpuModelBuilder";
 import { GpuScreenSpace } from "@engine/render/gpu/GpuScreenSpace";
@@ -1394,7 +1396,10 @@ export class GpuAreaView {
    * the live model's copies of those stay hidden.
    */
   private async buildRoomAnimator(room: AreaRoom, name: string, source: OdysseyModel, animated: ReadonlySet<string>, roomObjects: ReadonlySet<OdysseyModelNode>): Promise<void> {
-    if (!animated.size && !roomHasEmitters(source) && !roomHasReferences(source)) return;
+    if (!animated.size && !roomHasEmitters(source) && !roomHasReferences(source) && !room.partSounds.some((sound) => sound.event)) {
+      room.startPartSounds(restingPartLocator(source, room.position));
+      return;
+    }
     const model = await GpuOdysseyModel.create(source, this.textures, { static: true, receiveShadow: true, roomLighting: true, roomObjects, particles: this.particles });
     if (this.disposed || this.area !== GameState.module?.area) {
       model.disposeEmitters();
@@ -1412,6 +1417,8 @@ export class GpuAreaView {
     this.roomAnimators.set(name, model);
     // Animated water (a running stream) is built here, not in the static room.
     model.updateMatrixWorld(true);
+    room.startPartSounds((part, out) => model.getNodeWorldPosition(part, out));
+    model.addEventListener('playEvent' as never, ((event: ModelPlayEvent) => room.soundingParts?.onEvent(event.event)) as never);
     this.waterSurfaces.addRoom(model);
     model.warmEmitters();
   }
@@ -1428,8 +1435,10 @@ export class GpuAreaView {
       if (!model.visible) continue;
       const script = room.scriptAnimation;
       if (script && model.getOverlayName()?.toLowerCase() !== script) model.playOverlay(script, true);
-      this.cullAnimatorPaths(model, frustum);
+      // Parts that sound are heard out of view too, so they are always posed.
+      this.cullAnimatorPaths(model, room.soundingParts ? null : frustum);
       model.update(this.worldDelta);
+      room.soundingParts?.update();
       model.prepareFrame(this.worldDelta);
     }
   }

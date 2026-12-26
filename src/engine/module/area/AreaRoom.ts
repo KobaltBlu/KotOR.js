@@ -22,6 +22,7 @@ import { BitWise } from "@core/utility/BitWise";
 import { VISObject } from "@core/resource/VISObject";
 import { IVISRoom } from "@core/interface";
 import { CollisionContext } from "@engine/movement/CollisionContext";
+import { RoomPartSounds, type RoomPartLocator, type RoomPartSound } from "@engine/module/area/RoomPartSounds";
 
 type CollisionPlaceableBVHEntry = {
   placeable: Placeable;
@@ -110,6 +111,10 @@ export class AreaRoom {
   disableWeather: boolean = false;
   /** ARE Rooms.ForceRating (TSL): how strongly the Force runs in this room, a percentage. */
   forceRating: number = 0;
+  /** ARE Rooms.PartSounds: what the room model's parts sound like. */
+  partSounds: RoomPartSound[] = [];
+  /** Those sounds, once the room's model is up. */
+  soundingParts?: RoomPartSounds;
   /** scriptloopNN clip PlayRoomAnimation last started (loops forever), or '' for none. */
   scriptAnimation = '';
   roomName: string;
@@ -162,6 +167,12 @@ export class AreaRoom {
   }
   set collisionManager(value: CollisionContext){
     this.collisionContext = value;
+  }
+
+  /** The room's model is up: give its parts their sounds. */
+  startPartSounds(locate: RoomPartLocator){
+    this.soundingParts?.destroy();
+    this.soundingParts = this.partSounds.length ? new RoomPartSounds(this.partSounds, locate) : undefined;
   }
 
   setAmbientScale(scale: number){
@@ -568,6 +579,9 @@ export class AreaRoom {
   }
 
   destroy(): void {
+    this.soundingParts?.destroy();
+    this.soundingParts = undefined;
+
     try{
       this.container?.removeFromParent();
     }catch(e){}

@@ -153,6 +153,7 @@ export class ResourceLoader {
     }));
   }
 
+  /** Cache what the module's archives hold; of two resources alike, the earlier archive's is kept. */
   static async InitModuleCache(archives: (RIMObject|ERFObject)[]){
     ResourceLoader.ClearCache(CacheScope.MODULE);
     this.ModuleArchives = archives;
@@ -161,17 +162,15 @@ export class ResourceLoader {
     console.log(`InitModuleCache: Start`);
 
     const scope = ResourceLoader.CacheScopes[CacheScope.MODULE];
-    await Promise.all(archives.map(async (archive) => {
+    const loaded = await Promise.all(archives.map(async (archive) => {
+      const entries: [number, string, Uint8Array][] = [];
       if(isRIMArchive(archive) || archive instanceof RIMObject){
         const resources = archive.resources;
         for(let i = 0; i < resources.length; i++){
           const resource = resources[i];
           const buffer = await archive.getResourceBuffer(resource);
           // console.log('InitModuleCache: RIM', resource.resRef.toLocaleLowerCase, buffer);
-          scope.get(resource.resType)?.set(
-            resource.resRef.toLocaleLowerCase(),
-            buffer
-          );
+          entries.push([resource.resType, resource.resRef.toLocaleLowerCase(), buffer]);
         }
       }else if(isERFArchive(archive) || (archive as unknown) instanceof ERFObject){
         const keyList = archive.keyList;
@@ -179,15 +178,16 @@ export class ResourceLoader {
           const key = keyList[i];
           const buffer = await archive.getResourceBufferByResRef(key.resRef, key.resType);
           // console.log('InitModuleCache: ERF', resource.resRef.toLocaleLowerCase, buffer);
-          scope.get(key.resType)?.set(
-            key.resRef.toLocaleLowerCase(),
-            buffer
-          );
+          entries.push([key.resType, key.resRef.toLocaleLowerCase(), buffer]);
         }
       }else{
         console.warn('InitModuleCache: unrecognized archive type', archive);
       }
+      return entries;
     }));
+    for(const [resType, resRef, buffer] of loaded.reverse().flat()){
+      scope.get(resType)?.set(resRef, buffer);
+    }
 
     let end = Date.now();
     console.log(`InitModuleCache: End - ${((end-start)/1000)}s`);

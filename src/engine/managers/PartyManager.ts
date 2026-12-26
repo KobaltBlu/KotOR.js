@@ -113,6 +113,9 @@ const GENERATE_PLAYER_FEATS: readonly CombatFeatType[] = [
 /** Skill ranks: Computer Use, Demolitions, Stealth, Awareness, Persuade, Repair, Security, Treat Injury */
 const GENERATE_PLAYER_SKILL_RANKS: readonly number[] = [20, 10, 10, 20, 20, 10, 10, 20];
 
+/** How close (metres) KotOR's party keeps to the character in control to count as together. */
+const PARTY_TOGETHER_RANGE = 30;
+
 export interface CurrentMember {
   isLeader: boolean,
   memberID: number
@@ -1353,12 +1356,44 @@ export class PartyManager {
    * mode. The solo mode script does not run for it.
    */
   static LeaveStealthAndSolo(){
+    PartyManager.LeaveStealth();
+    GameState.SOLOMODE = false;
+  }
+
+  /** The player and everyone in the party stop sneaking. */
+  static LeaveStealth(){
     for(const creature of new Set([PartyManager.Player, ...PartyManager.party])){
       if(!creature) continue;
       creature.setActivity(1, false, 0);
       creature.setStealthMode(false);
     }
-    GameState.SOLOMODE = false;
+  }
+
+  /** Everyone within 30m of the character in control. */
+  static IsPartyTogether(): boolean {
+    const leader = PartyManager.getCurrentPlayer();
+    if(!leader) return false;
+    return PartyManager.party.every((member) =>
+      !member || member.position.distanceToSquared(leader.position) <= PARTY_TOGETHER_RANGE ** 2);
+  }
+
+  /** The player and everyone in the party still on their feet. */
+  static IsPartyHealthy(): boolean {
+    if(!PartyManager.Player) return false;
+    return [PartyManager.Player, ...PartyManager.party].every((member) => !member || member.getHP() >= 1);
+  }
+
+  /** Anyone in the party fighting. */
+  static IsPartyInCombat(): boolean {
+    return PartyManager.party.some((member) => !!member?.isHostileCombatEngaged());
+  }
+
+  /**
+   * Whether the party can leave for another module: KotOR wants it together,
+   * TSL doesn't mind the distance but wants nobody down.
+   */
+  static CanPartyTravel(): boolean {
+    return GameState.GameKey == GameEngineType.TSL ? PartyManager.IsPartyHealthy() : PartyManager.IsPartyTogether();
   }
 
   static async AddNPCById(npcId = 0){

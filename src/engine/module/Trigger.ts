@@ -16,7 +16,7 @@ import { ModuleDoorAnimState, SignalEventType } from "@core/enums";
 import { ScriptHook } from "@core/enums/module/ScriptHook";
 import { NWScriptEvent } from "@engine/nwscript/events";
 import type { NWScriptInstance } from "@engine/nwscript/NWScriptInstance";
-import { ModuleLoadCoordinator } from '@engine/runtime/ModuleLoadCoordinator';
+import { enterModuleTransition } from "@engine/module/moduleTransition";
 import { getDefaultRuntimeContext } from "@engine/runtime/context";
 import { GameObjectLoadPipeline } from "@engine/module/serialization/GameObjectLoadPipeline";
 import { triggerSerializer } from "@engine/module/serialization/TriggerSerializer";
@@ -537,7 +537,7 @@ export class Trigger extends GameObject {
       }
     }else if(this.linkedToModule && (runtime.getMode() != EngineMode.DIALOG)){
       if(object == runtime.getCurrentPlayer?.()){
-        ModuleLoadCoordinator.LoadModuleWithAreaTransitionFade(this.linkedToModule.toLowerCase(), this.linkedTo.toLowerCase());
+        enterModuleTransition(object, this.linkedToModule, this.linkedTo);
       }
       return;
     }
