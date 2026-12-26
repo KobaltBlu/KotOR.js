@@ -144,6 +144,13 @@ export class EffectDamage extends GameEffect {
     }
   }
 
+  /** Damage of one kind that no resistance, immunity or damage shield answers to. */
+  setUnmitigated(channel: DamageType, amount: number){
+    this.setInt(channel, amount);
+    this.setInt(19, 1);
+    this.setInt(20, 1);
+  }
+
   /** The log counts the part of a hit that has no kind of its own as the weapon's. */
   private logToParty(channels: number[], total: number){
     const typed = channels.slice(0, DamageType.BASE);
