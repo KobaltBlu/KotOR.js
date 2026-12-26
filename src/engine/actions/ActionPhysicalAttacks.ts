@@ -306,6 +306,7 @@ export class ActionPhysicalAttacks extends Action {
           this.setParameter(6, ActionParameterType.INT, featOut.featId);
           if(combatRound?.action){
             combatRound.action.featId = featOut.featId;
+            combatRound.action.feat = this.owner.getFeat(featOut.featId);
           }
           forceJumped = true;
         }
