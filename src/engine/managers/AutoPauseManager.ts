@@ -195,6 +195,11 @@ export class AutoPauseManager {
     return true;
   }
 
+  /** The next enemy in view pauses again. */
+  static ClearEnemySighted(){
+    this.enemySightedLatchUntil = 0;
+  }
+
   /** enemy-sighted latch stays armed while the hostile remains visible. */
   static RefreshEnemySightedLatch(){
     if(this.enemySightedLatchUntil > 0){

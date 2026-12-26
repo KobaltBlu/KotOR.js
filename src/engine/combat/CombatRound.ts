@@ -1142,13 +1142,14 @@ export class CombatRound {
    * @param delta - The delta time to update the round for
    */
   update(delta: number = 0){
+    const deltaMs = delta * 1000;
+    // A blow on its way lands even when the round is over or was cut short.
+    this.processPendingDamage(deltaMs);
+
     // A pause also runs down outside a started round: an equip/unequip
     // dispatched between rounds pauses the round, and if the pause never
     // expired the creature would stay in combat with its queue blocked.
     if(!this.roundStarted && !this.roundPaused) return;
-
-    const deltaMs = delta * 1000;
-    this.processPendingDamage(deltaMs);
 
     if(this.roundPaused){
       // Engaged slave whose master object is gone: end the round
@@ -1630,10 +1631,13 @@ export class CombatRound {
   /**
    * ClearAllAttacks
    * reset AttackList[5] swing data. Does **not** clear the scheduled action list.
+   * A blow already on its way still lands.
    */
   clearAllAttacks(){
     for(let i = 0; i < this.attackList.length; i++){
-      this.attackList[i]?.reset?.();
+      const attack = this.attackList[i];
+      if(attack && attack.damageApplyDelay >= 0 && !attack.damageApplied) continue;
+      attack?.reset?.();
     }
   }
 
