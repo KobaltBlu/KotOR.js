@@ -64,7 +64,10 @@ export class ItemSerializer implements GameObjectSerializer<Item, any, GFFStruct
     if (root.hasField('Infinite')) target.infinite = readByte(root, 'Infinite');
     if (root.hasField('InventoryRes')) target.inventoryRes = readResRef(root, 'InventoryRes');
     if (root.hasField('LocalizedName')) target.localizedName = readLocString(root, 'LocalizedName') as any;
-    if (root.hasField('MaxCharges')) target.maxCharges = readByte(root, 'MaxCharges');
+    // Blueprints only store Charges: a new item starts full. Older saves hold 0.
+    const maxCharges = root.hasField('MaxCharges') ? readByte(root, 'MaxCharges') : 0;
+    if (maxCharges > 0) target.maxCharges = maxCharges;
+    else if (!target.maxCharges && root.hasField('Charges')) target.maxCharges = target.charges;
     if (root.hasField('ModelVariation')) target.modelVariation = readByte(root, 'ModelVariation');
     if (root.hasField('NewItem')) target.newItem = readByte(root, 'NewItem');
     if (root.hasField('NonEquippable')) target.nonEquippable = readByte(root, 'NonEquippable');
