@@ -501,6 +501,10 @@ export class CutsceneManager {
     this.dialogAnimParticipants = [];
     this.listedAnimations.clear();
     this.dialogNonDependantNames.clear();
+    // What the conversation put away or turned down does not stay so in the next module.
+    this.showEquippedItemsAfterDialog();
+    AudioEngine.engines?.[0]?.stopDuckingMusicAndAmbientSounds?.();
+    this.leaderShownForReplies = false;
     this.dialog = undefined as any;
     this.owner = undefined as any;
     this.listener = undefined as any;
