@@ -536,14 +536,14 @@ export class CreatureCombatService {
   }
 
   /**
-   * Player attack input: queue the attack, then retarget the attempted
-   * attack target when the order is for a different enemy.
+   * Player attack input: queue the attack, then remember the order when it is
+   * for a different enemy.
    */
   playerAttackCreature(target: GameObject, feat?: TalentFeat){
     if(!target || target.isDead()) return;
     this.attackCreature(target, feat);
     this.joinPlayerAttack(target);
-    this.host.combatData.setAttemptedAttackTargetFromPlayerInput(target);
+    this.host.combatData.setPlayerOrderedTarget(target);
   }
 
   /** TSL: companions with nothing to attack take on the enemy the player picked, unless in solo mode. */
@@ -556,6 +556,7 @@ export class CreatureCombatService {
       const member = party[i];
       if(member === this.host || member.isDead() || member.combatData.lastAttemptedAttackTarget) continue;
       member.attackCreature(target);
+      member.combatData.playerOrderedTarget = target;
     }
   }
 
@@ -879,6 +880,13 @@ export class CreatureCombatService {
     if(this.flourishDelay > 0 || this.host.getHP() <= 0) return;
     this.flourish();
     this.flourishDelay = SCRIPT_FLOURISH_DELAY;
+  }
+
+  /** The same second holds back another weapon swap by the player. False while it runs. */
+  startSwapDelay(): boolean {
+    if(this.flourishDelay > 0) return false;
+    this.flourishDelay = SCRIPT_FLOURISH_DELAY;
+    return true;
   }
 
   flourish(){

@@ -28,9 +28,7 @@ export class CombatInformationNode {
     }
     struct.addField(new GFFField(GFFDataType.BYTE, 'WeaponWield')).setValue(this.weaponWield | 0);
     struct.addField(new GFFField(GFFDataType.BYTE, 'VersusGoodEvil')).setValue(this.versusGoodEvil | 0);
-    struct.addField(new GFFField(GFFDataType.BYTE, 'VersusRace')).setValue(
-      this.versusRace | (GameState.SWRuleSet?.racialTypeCount ?? 0)
-    );
+    struct.addField(new GFFField(GFFDataType.BYTE, 'VersusRace')).setValue(this.versusRace & 0xff);
     return struct;
   }
 

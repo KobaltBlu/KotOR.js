@@ -61,6 +61,7 @@ function startedRound(owner = makeFighter()): CombatRound {
   const round = new CombatRound(owner);
   round.attackList = Array.from({ length: 5 }, () => new CombatAttackData());
   round.roundStarted = true;
+  round.master = true;
   round.roundLength = 3000;
   return round;
 }

@@ -162,6 +162,7 @@ describe('ActionPhysicalAttacks approach queue', () => {
       force: 0,
       speed: 0,
       combatRound: undefined as any,
+      combatData: {},
       actionQueue: {
         addFront: (a: unknown) => { queued.unshift(a); },
       },

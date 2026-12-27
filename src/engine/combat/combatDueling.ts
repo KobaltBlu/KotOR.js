@@ -80,16 +80,16 @@ export function isOdysseyDuelCreature(creature: Creature | undefined): boolean {
 }
 
 /**
- * Party-leader focus gate: last-spell and attempted-attack must be empty or us.
+ * Party-leader focus gate: last-spell and the player's own order must be empty or us.
  */
 function partyLeaderFocusAllowsEngaged(
   attacker: Creature,
   lastSpell: GameObject | undefined,
-  attempted: GameObject | undefined
+  ordered: GameObject | undefined
 ): boolean {
   const spellOk = !lastSpell || lastSpell === attacker;
-  const attemptedOk = !attempted || attempted === attacker;
-  return spellOk && attemptedOk;
+  const orderOk = !ordered || ordered === attacker;
+  return spellOk && orderOk;
 }
 
 /**
@@ -104,17 +104,17 @@ export function resolveEngagedState(
   if(!targetCreature) return false;
 
   const targetRound = targetCreature.combatRound;
-  const targetLastAttack = targetCreature.combatData?.lastAttackTarget;
-  const targetLastSpell = targetCreature.combatData?.lastSpellTarget;
   const targetAttempted = targetCreature.combatData?.lastAttemptedAttackTarget;
-  const noAttackTarget = !targetLastAttack;
+  const targetLastSpell = targetCreature.combatData?.lastSpellTarget;
+  const targetOrdered = targetCreature.combatData?.playerOrderedTarget;
+  const noAttackTarget = !targetAttempted;
   const roundStarted = !!targetRound?.roundStarted;
 
   let engaged = false;
   if(!roundStarted && noAttackTarget){
     engaged = true;
   }
-  if(targetLastAttack === attacker || targetLastSpell === attacker){
+  if(targetAttempted === attacker || targetLastSpell === attacker){
     engaged = true;
   }
   if(roundStarted && noAttackTarget){
@@ -122,19 +122,19 @@ export function resolveEngagedState(
   }
 
   // Party leader as target — GetCharacter(0) special case:
-  // third-party last-attack clears; otherwise keep only when last-spell and
-  // attempted-attack are empty or point at this attacker.
+  // attacking a third party clears; otherwise keep only when last-spell and
+  // the player's order are empty or point at this attacker.
   const partyLeader = GameState.PartyManager?.party?.[0];
   if(partyLeader && targetCreature === partyLeader){
     if(noAttackTarget){
       if(!targetLastSpell){
         engaged = false;
       }
-      if(!partyLeaderFocusAllowsEngaged(attacker, targetLastSpell, targetAttempted)){
+      if(!partyLeaderFocusAllowsEngaged(attacker, targetLastSpell, targetOrdered)){
         engaged = false;
       }
-    }else if(targetLastAttack === attacker){
-      if(!partyLeaderFocusAllowsEngaged(attacker, targetLastSpell, targetAttempted)){
+    }else if(targetAttempted === attacker){
+      if(!partyLeaderFocusAllowsEngaged(attacker, targetLastSpell, targetOrdered)){
         engaged = false;
       }
     }else{
@@ -171,16 +171,9 @@ export function resolveMasterState(
     return true;
   }
 
-  // Deadlock guard (not in the game): if the target is already
-  // driving this exact pair as master, yield so both sides do not infinitePause.
-  const targetRound = targetCreature.combatRound;
-  if(targetRound?.engaged && targetRound?.master && targetRound?.duelPartner === attacker){
-    return false;
-  }
-
-  const targetLastAttack = targetCreature.combatData?.lastAttackTarget;
-  let master = !targetLastAttack;
-  if(targetLastAttack === attacker && !targetCreature.combatRound?.master){
+  const targetAttempted = targetCreature.combatData?.lastAttemptedAttackTarget;
+  let master = !targetAttempted;
+  if(targetAttempted === attacker && !targetCreature.combatRound?.master){
     master = true;
   }
   return master;

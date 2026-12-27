@@ -36,6 +36,8 @@ export class CombatData {
   
   lastAttemptedAttackTarget: GameObject;
   lastAttackTarget: GameObject;
+  /** An enemy the player ordered an attack on, kept until the round moves on to it. */
+  playerOrderedTarget: GameObject | undefined;
   /** Last creature told to attack this one while it led the party. */
   orderedAttacker: GameObject;
   lastSpellTarget: GameObject;
@@ -151,14 +153,14 @@ export class CombatData {
   }
 
   /**
-   * Player attack input: after the attack is queued, a target other than the
-   * current attack target becomes the attempted target. This is what lets the
+   * Player attack input, after the attack is queued: remember an order for
+   * someone other than the target already being attacked. This is what lets the
    * party leader break away from a duel partner when ordered onto a new enemy.
    */
-  setAttemptedAttackTargetFromPlayerInput(target: GameObject): void {
+  setPlayerOrderedTarget(target: GameObject): void {
     if(!target) return;
-    if(this.lastAttackTarget !== target){
-      this.lastAttemptedAttackTarget = target;
+    if(this.lastAttemptedAttackTarget !== target){
+      this.playerOrderedTarget = target;
     }
   }
 

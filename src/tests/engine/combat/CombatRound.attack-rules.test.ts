@@ -153,6 +153,12 @@ describe('combat retail rules', () => {
     effectChannels.value = [];
   });
 
+  it('gives an off-hand attack by the weapons held, whatever the body', () => {
+    const droid = makeCreature({ right: makeWeapon(), left: makeWeapon() });
+    droid.isSimpleCreature = () => true;
+    expect(new CombatRound(droid).calculateOffHandAttacks(droid)).toBe(1);
+  });
+
   describe('to-hit modifiers', () => {
     it('applies dueling with a blaster pistol but not a stun baton', () => {
       const target = makeCreature({ position: new Vector3(20, 0, 0) });

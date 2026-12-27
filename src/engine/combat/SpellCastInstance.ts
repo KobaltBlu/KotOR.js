@@ -32,6 +32,7 @@ import { EventBroadcastSafeProjectile } from "@engine/events/EventBroadcastSafeP
 import { createSpellImpactEvent } from "@engine/events/EventSpellImpact";
 import type { EventSpellImpact } from "@engine/events/EventSpellImpact";
 import { ProjectilePath } from "@core/enums/combat/ProjectilePath";
+import { playSoundAt } from "@engine/audio/playSoundAt";
 import { AudioPriorityGroup } from "@core/enums/audio/AudioPriorityGroup";
 import { SWGrenadeSound } from "@engine/rules/SWGrenadeSound";
 
@@ -274,33 +275,18 @@ export class SpellCastInstance {
 
   static playGrenadeBounceSoundAt(
     surfaceId: number,
-    position: Vector3,
-    emitterOwner?: GameObject
+    position: Vector3
   ): void {
     const resref = SpellCastInstance.getGrenadeSoundBySurfaceId(surfaceId)?.getSoundResRef();
-    if(!resref) return;
-
-    const emitter = emitterOwner?.audioEmitter;
-    if(emitter && typeof emitter.playSound === 'function'){
-      emitter.setPosition?.(position.x, position.y, position.z);
-      emitter.playSound(resref);
-      return;
-    }
-
-    const area = GameState.module?.area as any;
-    if(area?.audioEmitter?.playSound){
-      area.audioEmitter.setPosition?.(position.x, position.y, position.z);
-      area.audioEmitter.playSound(resref);
-    }
+    if(resref) void playSoundAt(resref, position, AudioPriorityGroup.COMBAT);
   }
 
   static playGrenadeBounceAtPosition(
-    position: Vector3,
-    emitterOwner?: GameObject
+    position: Vector3
   ): void {
     const surfaceId = SpellCastInstance.resolveSurfaceIdAtPosition(position);
     if(surfaceId < 0) return;
-    SpellCastInstance.playGrenadeBounceSoundAt(surfaceId, position, emitterOwner);
+    SpellCastInstance.playGrenadeBounceSoundAt(surfaceId, position);
   }
 
   /**
@@ -710,8 +696,7 @@ export class SpellCastInstance {
       if(next.surfaceId >= 0){
         SpellCastInstance.playGrenadeBounceSoundAt(
           next.surfaceId,
-          waypoints[this.grenadeLeg - 1].position,
-          this.owner
+          waypoints[this.grenadeLeg - 1].position
         );
       }
     }

@@ -181,6 +181,9 @@ export function queueAttackActions(
   }
 
   creature.attackCreature(next);
+  if(creature.combatData.playerOrderedTarget === next){
+    creature.combatData.playerOrderedTarget = undefined;
+  }
 
   // AddAttackAction / QueueAttackActions: clear lastAttacker when
   // it equals the (re)queued target so hits cannot keep pulling focus.

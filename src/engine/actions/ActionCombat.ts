@@ -249,7 +249,7 @@ export class ActionCombat extends Action {
       }
 
       case CombatActionType.SWITCH_WEAPONS: {
-        combatRound.pauseRound(this.owner, pauseMs);
+        // Changing over takes no time from the round.
         const switchAction = new GameState.ActionFactory.ActionSwitchWeapons();
         switchAction.isUserAction = combatAction.isUserAction;
         this.owner.actionQueue.unshift(switchAction);

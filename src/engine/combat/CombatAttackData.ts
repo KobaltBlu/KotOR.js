@@ -114,9 +114,9 @@ export class CombatAttackData {
   concealment: boolean = false;
 
   /**
-   * Whether the attack is a type attack
+   * The combat feat the attack was made with, 0 for a plain one
    */
-  attackType: boolean = false;
+  attackType: number = 0;
 
   /**
    * The attack mode for the attack
@@ -636,6 +636,7 @@ export class CombatAttackData {
     this.attackWeapon = undefined;
     this.gloves = undefined;
     this.attackResult = AttackResult.MISS;
+    this.attackType = 0;
     this.rangedAttack = false;
     this.damageApplyDelay = -1;
     this.damageApplied = false;
@@ -669,7 +670,7 @@ export class CombatAttackData {
     struct.addField(new GFFField(GFFDataType.WORD, 'ReaxnAnimation')).setValue(this.reaxnAnimation || 0);
     struct.addField(new GFFField(GFFDataType.WORD, 'ReaxnAnimLength')).setValue(this.reaxnAnimLength || 0);
     struct.addField(new GFFField(GFFDataType.BYTE, 'Concealment')).setValue(this.concealment ? 1 : 0);
-    struct.addField(new GFFField(GFFDataType.WORD, 'AttackType')).setValue(this.attackType ? 1 : 0);
+    struct.addField(new GFFField(GFFDataType.WORD, 'AttackType')).setValue(this.attackType || 0);
     struct.addField(new GFFField(GFFDataType.BYTE, 'AttackMode')).setValue(this.attackMode || 0);
     struct.addField(new GFFField(GFFDataType.INT, 'RangedAttack')).setValue(this.rangedAttack ? 1 : 0);
     struct.addField(new GFFField(GFFDataType.INT, 'SneakAttack')).setValue(this.sneakAttack ? 1 : 0);
@@ -713,7 +714,7 @@ export class CombatAttackData {
     this.reaxnAnimation = get('ReaxnAnimation', 10001);
     this.reaxnAnimLength = get('ReaxnAnimLength');
     this.concealment = !!get('Concealment');
-    this.attackType = !!get('AttackType');
+    this.attackType = get('AttackType');
     this.attackMode = get('AttackMode');
     this.rangedAttack = !!get('RangedAttack');
     this.sneakAttack = !!get('SneakAttack');

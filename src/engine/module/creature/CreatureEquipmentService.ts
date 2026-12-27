@@ -20,6 +20,8 @@ import {
   isRangedWeapon,
   withTrialWeapon,
 } from '@engine/combat/weaponChoice';
+import { CombatAttackData } from '@engine/combat/CombatAttackData';
+import { describeAttackEffects, describeDamageEffects } from '@engine/combat/combatInformationLists';
 import { getForceResistanceBonus } from '@engine/effects/effectBonuses';
 import { Item } from '@engine/module/Item';
 import { canCreatureEquipItem } from '@engine/menu/actionMenuUsable';
@@ -808,13 +810,15 @@ export class CreatureEquipmentService {
       /* keep prior */
     }
 
+    info.unarmedDamDice = 1;
+    info.unarmedDamDie = CombatAttackData.getUnarmedDamageDie(this.host);
+    info.attackList = describeAttackEffects(this.host.effects);
+    info.damageList = describeDamageEffects(this.host.effects);
+
     if(right){
       info.onHandCritRng = right.getCriticalThreatRangeMin?.() ?? info.onHandCritRng;
       info.onHandCritMult = (right.getBaseItem?.()?.criticalHitMultiplier || 2) & 0xff;
     }else{
-      // Unarmed defaults — CombatAttackData uses 1d4
-      info.unarmedDamDice = info.unarmedDamDice || 1;
-      info.unarmedDamDie = info.unarmedDamDie || 4;
       info.onHandCritRng = info.onHandCritRng || 20;
       info.onHandCritMult = info.onHandCritMult || 2;
     }

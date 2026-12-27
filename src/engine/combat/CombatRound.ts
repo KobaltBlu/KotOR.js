@@ -992,11 +992,7 @@ export class CombatRound {
    */
   calculateOffHandAttacks(creature: Creature): number {
     this.offHandAttacks = 0;
-    if(!creature || creature.isSimpleCreature()){
-      return 0;
-    }
-
-    const mainHand = creature.equipment.RIGHTHAND;
+    const mainHand = creature?.equipment.RIGHTHAND;
     if(!mainHand){
       return 0;
     }
@@ -1227,11 +1223,13 @@ export class CombatRound {
     if(!this.roundStarted && !this.roundPaused) return;
 
     if(this.roundPaused){
-      // Engaged slave whose master object is gone: end the round
-      // (pause tick still runs under infinitePause; missing master expires it).
+      // Whoever the round waits on is gone: end it. That is the duel's leader,
+      // or the target of a round fought outside a duel. The tick that uses up
+      // the pause doesn't look.
       if(
-        this.engaged &&
+        (this.roundStarted || this.engaged) &&
         !this.master &&
+        (this.infinitePause || this.pauseTimer > deltaMs) &&
         this.isDuelMasterMissing()
       ){
         this.flushPendingDamage();
@@ -1282,7 +1280,7 @@ export class CombatRound {
   }
 
   /**
-   * Engaged slave with no resolvable master object (destroyed / invalid id).
+   * The object that sets this round's pace no longer exists.
    */
   isDuelMasterMissing(): boolean {
     if(!this.masterID){
@@ -2943,6 +2941,7 @@ export class CombatRound {
     attack.reactObject = combatAction.target;
     attack.attackWeapon = weapon;
     attack.attackGroup = this.attackGroup;
+    attack.attackType = Math.max(0, combatAction.featId || 0);
     attack.rangedAttack = !!(weapon?.isRangedWeapon());
     attack.sneakAttack = false;
     attack.coupDeGrace = false;
@@ -3399,10 +3398,6 @@ export class CombatRound {
     struct.addField(new GFFField(GFFDataType.INT, 'Engaged')).setValue(this.engaged ? 1 : 0);
     struct.addField(new GFFField(GFFDataType.INT, 'Master')).setValue(this.master ? 1 : 0);
     struct.addField(new GFFField(GFFDataType.DWORD, 'MasterID')).setValue(objId(this.masterID));
-    // DuelPartner is not written by K1 SaveCombatRound 
-    if(GameState.GameKey == GameEngineType.TSL){
-      struct.addField(new GFFField(GFFDataType.DWORD, 'DuelPartner')).setValue(objId(this.duelPartner));
-    }
     struct.addField(new GFFField(GFFDataType.BYTE, 'RoundPaused')).setValue(this.roundPaused ? 1 : 0);
     struct.addField(new GFFField(GFFDataType.DWORD, 'RoundPausedBy')).setValue(objId(this.roundPausedBy));
     struct.addField(new GFFField(GFFDataType.BYTE, 'InfinitePause')).setValue(this.infinitePause ? 1 : 0);
@@ -3451,11 +3446,7 @@ export class CombatRound {
     }
 
     const schedList = struct.addField(new GFFField(GFFDataType.LIST, 'SchedActionList'));
-    // actions linked-list includes the in-flight head; JS keeps that on `action`
-    // after ActionCombat.shift — prepend so mid-combat saves do not drop it.
-    if(this.action){
-      schedList.addChildStruct(this.action.toStruct(0xDAEA));
-    }
+    // Only what still waits its turn; the action under way has left the list.
     for(let i = 0; i < this.scheduledActionList.length; i++){
       schedList.addChildStruct(this.scheduledActionList[i].toStruct(0xDAEA));
     }
@@ -3605,7 +3596,7 @@ export class CombatRound {
       this.scheduledActionList[i]?.resolveObjectReferences();
     }
 
-    // K1 does not persist DuelPartner; reconstruct from MasterID / targets when engaged.
+    // Neither game saves the duel partner; reconstruct from MasterID / targets when engaged.
     if(this.engaged && !this.duelPartner){
       if(!this.master && this.masterID){
         this.duelPartner = this.masterID;
@@ -3717,7 +3708,8 @@ export class CombatRound {
         creature.combatData.lastAttemptedAttackTarget = fallback;
         this.attackTarget = fallback;
         this.setAttackTarget(fallback);
-        queueAttackActions(creature);
+        // A round that already had its swing asks for the next one as it ends.
+        if(!this.currentAttack) queueAttackActions(creature);
       }
       return;
     }

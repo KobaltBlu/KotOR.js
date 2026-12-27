@@ -825,6 +825,7 @@ export class Creature extends GameObject {
 
     //Last target this creature attempted to attack
     this.combatData.lastAttemptedAttackTarget = undefined;
+    this.combatData.playerOrderedTarget = undefined;
     //Last target attacked by this creature
     this.combatData.lastAttackTarget = undefined;
     //Last target attacked with a spell by this creature
@@ -2379,6 +2380,10 @@ export class Creature extends GameObject {
   /** Flourish asked for by a script (TSL). */
   flourishForScript(){
     return this.combatService.flourishForScript();
+  }
+
+  startSwapDelay(): boolean {
+    return this.combatService.startSwapDelay();
   }
 
   /**

@@ -282,6 +282,21 @@ describe('switching weapons (TSL)', () => {
     expect(fighter.combatRound.scheduledActionList.map((a: any) => a.actionType)).toEqual([CombatActionType.SWITCH_WEAPONS]);
   });
 
+  it('takes no time from the round, and a second press has to wait a second', () => {
+    const fighter = creature();
+    fighter.combatData.combatState = true;
+    orderSwitchWeapons(fighter);
+    orderSwitchWeapons(fighter);
+    expect(fighter.combatRound.scheduledActionList).toHaveLength(1);
+    fighter.actionQueue[0].update(0);
+    expect(queued(fighter)[0]).toBe(ActionType.ActionSwitchWeapons);
+    expect(fighter.combatRound.roundPaused).toBe(false);
+
+    fighter.updateExcitedDuration(1);
+    orderSwitchWeapons(fighter);
+    expect(fighter.combatRound.scheduledActionList).toHaveLength(1);
+  });
+
   it('puts a pistol away with its sound when the other set is empty', () => {
     const player = creature(), pistol: any = { baseItem: { itemType: 1, invSoundType: 6 }, setPowered: jest.fn() };
     PartyManager.party = [player];

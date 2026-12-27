@@ -41,6 +41,7 @@ describe('knockdown and the combat round', () => {
   it('pauses it for as long as the creature is down', () => {
     const { round } = knockDown();
     round.roundStarted = true;
+    round.master = true;
     for(let i = 0; i < 10; i++) round.update(1);
     expect(round.roundPaused).toBe(true);
     expect(round.timer).toBe(0);

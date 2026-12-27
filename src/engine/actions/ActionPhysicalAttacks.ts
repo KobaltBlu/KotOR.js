@@ -500,6 +500,7 @@ export class ActionPhysicalAttacks extends Action {
 
     if(combatRound.roundStarted){
       combatRound.actionsBegun++;
+      this.owner.combatData.lastAttemptedAttackTarget = this.target;
 
       if(isGameObject(combatRound.newAttackTarget)){
         const retarget = combatRound.newAttackTarget;

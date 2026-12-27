@@ -13,6 +13,8 @@ import type { CombatAttackData } from "@engine/combat/CombatAttackData";
 import { AudioPriorityGroup } from "@core/enums/audio/AudioPriorityGroup";
 import { AttackResult } from "@core/enums/combat/AttackResult";
 import { GameEffectType } from "@core/enums/effects/GameEffectType";
+import { isDoor } from "@engine/module/guards/isDoor";
+import { isPlaceable } from "@engine/module/guards/isPlaceable";
 import { spawnWorldImpactVfx, VFX_COM_BLASTER_IMPACT_GROUND } from "@engine/combat/rangedImpactVfx";
 
 /**
@@ -100,8 +102,15 @@ export function getAmmunitionTypeRow(weapon: Item | undefined): AmmunitionTypeRo
   );
 }
 
+/** Doors and placeables have an impact point named after their own model. */
+function getImpactNodeName(target: GameObject): string {
+  if(isPlaceable(target)) return `${target.model?.name ?? ''}_impact`;
+  if(isDoor(target)) return `${target.model?.name ?? ''}impc`;
+  return 'impact';
+}
+
 /**
- * hit aim: model node "impact", else position.z + 1.25.
+ * hit aim: the target's impact node, else position.z + 1.25.
  */
 export function getProjectileImpactPosition(
   target: GameObject | undefined,
@@ -113,7 +122,7 @@ export function getProjectileImpactPosition(
   }
 
   const model = (target as Creature).model;
-  if(tryModelNodeWorldPos(model, ['impact'], out)){
+  if(tryModelNodeWorldPos(model, [getImpactNodeName(target)], out)){
     return out;
   }
 
