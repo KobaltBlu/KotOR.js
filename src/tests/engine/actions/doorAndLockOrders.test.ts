@@ -241,6 +241,20 @@ describe('free look', () => {
     leader.aiUpdate(0.01);
     expect(change).toHaveBeenCalledWith(EngineMode.INGAME);
   });
+
+  it('leaves everybody else to get on with their orders', () => {
+    const other = creature();
+    other.isReady = true;
+    PartyManager.party = [creature()];
+    state.Mode = EngineMode.FREELOOK;
+    state.module = { readyToProcessEvents: true };
+    order(ActionFactory.ActionWait, other, 2);
+    other.aiUpdate(0.6);
+    expect(other.actionQueue.length).toBe(1);
+    other.aiUpdate(0.6);
+    expect(other.actionQueue.length).toBe(0);
+    expect(state.Mode).toBe(EngineMode.FREELOOK);
+  });
 });
 
 describe('cutting through a door (TSL)', () => {

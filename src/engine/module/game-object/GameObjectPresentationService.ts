@@ -111,7 +111,7 @@ export class GameObjectPresentationService {
         return;
       }
     }
-    if(mode == EngineMode.INGAME){
+    if(mode == EngineMode.INGAME || mode == EngineMode.FREELOOK){
       // A room the VIS pass hid hides its objects outright: no bounds refresh
       // or frustum test (moving creatures would otherwise rebuild bounds every tick).
       if(this.host.room && !this.inActiveRoom()){

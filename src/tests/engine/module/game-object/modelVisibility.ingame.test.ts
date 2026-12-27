@@ -55,6 +55,18 @@ describe('updateModelVisibility (in game)', () => {
     expect(setup(true, false).host.model.visible).toBe(false);
   });
 
+  it('goes on in free look, for everybody but the one looking', () => {
+    const at = (id: number, onScreen: boolean, visActive = true) => {
+      const host: any = { id, model: { visible: !onScreen }, room: { model: { userData: { visActive } } }, isOnScreen: () => onScreen };
+      new GameObjectPresentationService(host, { getMode: () => EngineMode.FREELOOK, getCurrentPlayer: () => ({ id: 1 }) } as any).updateModelVisibility();
+      return host.model.visible;
+    };
+    expect(at(1, true)).toBe(false);
+    expect(at(2, true)).toBe(true);
+    expect(at(2, false)).toBe(false);
+    expect(at(2, true, false)).toBe(false);
+  });
+
   it('keeps models that carry lights or particles live off screen', () => {
     const host: any = { model: { visible: true, shinesOffScreen: true }, room: { model: { userData: { visActive: true } } }, isOnScreen: () => false };
     const service = new GameObjectPresentationService(host, { getMode: () => EngineMode.INGAME } as any);

@@ -31,7 +31,7 @@ export class CreatureConcealment {
     if(host.isDead() || host.isPartyMember() || !host.isStealthedOrInvisible()) return false;
     const runtime = getDefaultRuntimeContext();
     const mode = runtime.getMode();
-    if(mode !== EngineMode.INGAME && mode !== EngineMode.DIALOG) return false;
+    if(mode !== EngineMode.INGAME && mode !== EngineMode.FREELOOK && mode !== EngineMode.DIALOG) return false;
     const viewer = runtime.getCurrentPlayer?.() as Creature | undefined;
     return !!viewer && viewer !== host && !viewer.hasNoticed(host);
   }

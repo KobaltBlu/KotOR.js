@@ -1197,7 +1197,7 @@ export class Creature extends GameObject {
     }
 
     const mode = getDefaultRuntimeContext().getMode();
-    if(mode != EngineMode.INGAME && mode != EngineMode.MINIGAME && mode != EngineMode.DIALOG){
+    if(mode != EngineMode.INGAME && mode != EngineMode.FREELOOK && mode != EngineMode.MINIGAME && mode != EngineMode.DIALOG){
       this._creatureLocoThisFrame = false;
       return;
     }
@@ -1319,7 +1319,7 @@ export class Creature extends GameObject {
     this.sphere.radius = this.getHitDistance() * 2;
 
     const mode = getDefaultRuntimeContext().getMode();
-    if(mode == EngineMode.INGAME || mode == EngineMode.MINIGAME || mode == EngineMode.DIALOG){
+    if(mode == EngineMode.INGAME || mode == EngineMode.FREELOOK || mode == EngineMode.MINIGAME || mode == EngineMode.DIALOG){
 
       updateRollingSound(this);
 
