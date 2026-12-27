@@ -33,6 +33,10 @@ export class ActionUnequipItem extends Action {
 
     const item = this.getParameter<Item>(0);
 
+    if(item?.poweredDesired){
+      item.setPowered?.(false, !this.getParameter<number>(2));
+    }
+
     if(!item || !this.owner.unequipItem(item)){
       return ActionStatus.FAILED;
     }

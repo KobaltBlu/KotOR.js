@@ -52,9 +52,12 @@ export class ActionEquipItem extends Action {
         }
         slot = plan.slot;
         if(plan.clearOffHand){
+          LEFTHAND?.setPowered?.(false, !instant);
           this.owner.unequipSlot(ModuleCreatureArmorSlot.LEFTHAND, false);
         }
       }
+      // The weapon being put away is turned off first, with its sound.
+      this.owner.GetItemInSlot?.(slot)?.setPowered?.(false, !instant);
       // Stamp hand slots sync inside equipItem; model load continues async.
       void this.owner.equipItem(slot, item);
 

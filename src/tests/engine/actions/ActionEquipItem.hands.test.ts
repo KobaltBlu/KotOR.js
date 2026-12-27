@@ -48,6 +48,18 @@ describe('ActionEquipItem with weapons', () => {
     expect(owner.equipItem).toHaveBeenCalledWith(MAIN, rifle);
   });
 
+  it('turns both lightsabers off, with their sound, before they are put away', () => {
+    const saber = () => ({ ...weapon(WeaponWield.ONE_HANDED_SWORD, false), setPowered: jest.fn() });
+    const main = saber();
+    const off = saber();
+    owner.equipment = { RIGHTHAND: main, LEFTHAND: off };
+    owner.GetItemInSlot = (slot: number) => slot === MAIN ? main : off;
+    run(weapon(WeaponWield.BLASTER_RIFLE, true, MAIN), MAIN);
+    expect(main.setPowered).toHaveBeenCalledWith(false, true);
+    expect(off.setPowered).toHaveBeenCalledWith(false, true);
+    expect(off.setPowered.mock.invocationCallOrder[0]).toBeLessThan(owner.unequipSlot.mock.invocationCallOrder[0]);
+  });
+
   it('sends an off-hand order to the empty main hand', () => {
     const sword = weapon(WeaponWield.ONE_HANDED_SWORD, false);
     run(sword, OFF);

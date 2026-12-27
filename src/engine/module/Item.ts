@@ -1,3 +1,4 @@
+import { Vector3 } from "@math";
 import { GameObject } from "@engine/module/game-object/GameObject";
 import { GpuOdysseyModel } from "@engine/render/gpu/GpuOdysseyModel";
 import type { Creature } from "@engine/module/creature/Creature";
@@ -20,6 +21,7 @@ import { GameModels } from "@engine/render/gpu/GameModels";
 import { GameObjectType } from "@core/enums/module/GameObjectType";
 import { Dice } from "@core/utility/Dice";
 import { ItemProperty } from "@engine/items/ItemProperty";
+import { PoweredItemSound } from "@engine/items/PoweredItemSound";
 import { getWeaponFocusBonus } from "@engine/combat/weaponTraining";
 import { GameState } from "@engine/runtime/GameState";
 import { ModuleCreatureArmorSlot } from "@core/enums/module/ModuleCreatureArmorSlot";
@@ -29,6 +31,7 @@ import { itemSerializer } from "@engine/module/serialization/ItemSerializer";
 import { ItemPropertySerializer } from "@engine/module/serialization/ItemPropertySerializer";
 import { ItemInstanceOverlay } from "@engine/module/serialization/ItemInstanceOverlay";
 import { GameEngineType } from "@core/enums/engine/GameEngineType";
+import { EngineMode } from "@engine/enums/engine/EngineMode";
 import { ActionParameterType, ActionType, GameEffectDurationType, ModuleCreatureAnimState, SkillType } from "@core/enums";
 import { createEquippedItemEffects } from "@engine/items/equippedItemEffects";
 import { CombatActionType } from "@core/enums/combat/CombatActionType";
@@ -1854,13 +1857,24 @@ export class Item extends GameObject {
    * Set the weapon powered state and update the powered animation.
    * PowerItem plays powerup then queues powered (flag 0x20 follow-up).
    * @param powered - Whether the weapon should be powered
+   * @param transition - false switches at once: no blade growing or shrinking,
+   * and no sound for it
    */
-  setPowered(powered: boolean){
-    if(!(this.model instanceof GpuOdysseyModel)){ return; }
+  setPowered(powered: boolean, transition = true){
     this.poweredDesired = powered;
+    this.updatePoweredSound(powered, transition);
+    if(!(this.model instanceof GpuOdysseyModel)){ return; }
     const currentAnimL = this.model.animationManager.currentAnimation || this.model.odysseyAnimationMap.get('off');
     if(!currentAnimL){ return; }
     const name = (currentAnimL.name || '').toLowerCase();
+
+    if(!transition){
+      const alreadyThere = powered ? ['powerup', 'powered'] : ['powerdown', 'off'];
+      if(alreadyThere.includes(name)){ return; }
+      this.pendingPoweredAnim = false;
+      this.model.playAnimation(powered ? 'powered' : 'off', true);
+      return;
+    }
 
     //power up
     if(powered){
@@ -1897,6 +1911,23 @@ export class Item extends GameObject {
         this.model.playAnimation('off', true);
       break;
     }
+  }
+
+  private poweredSound?: PoweredItemSound;
+
+  private updatePoweredSound(powered: boolean, transition: boolean){
+    if(this.baseItem?.poweredItem !== 1){ return; }
+    if(powered){
+      // Nothing is heard while an area loads or in a minigame.
+      if(!(this.model instanceof GpuOdysseyModel)){ return; }
+      if(GameState.Mode === EngineMode.LOADING || GameState.module?.area?.miniGame){ return; }
+      this.poweredSound ??= new PoweredItemSound(this.baseItem);
+    }
+    if(!this.poweredSound){ return; }
+    const at = this.model instanceof GpuOdysseyModel
+      ? this.model.getWorldPosition(new Vector3())
+      : this.possessor?.position ?? this.position;
+    void this.poweredSound.setOn(powered, at, transition);
   }
 
   /**
@@ -2067,6 +2098,7 @@ export class Item extends GameObject {
   onUnEquip(oCreature: Creature){
     console.log('Item.onUnEquip', oCreature, this);
     oCreature.removeEffectsByCreator(this);
+    if(this.poweredDesired){ this.setPowered(false, false); }
     // A destroyed item only leaves its slot; it goes to no inventory.
     if(this.removingFromPossessor){
       this.setPossessor(undefined);
@@ -2082,6 +2114,8 @@ export class Item extends GameObject {
 
   destroy(): void {
     this.removeFromPossessor();
+    this.poweredSound?.dispose();
+    this.poweredSound = undefined;
     this.specialAttackModel?.dispose();
     this.specialAttackModel = undefined;
     super.destroy();

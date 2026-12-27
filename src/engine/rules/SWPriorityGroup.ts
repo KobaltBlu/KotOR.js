@@ -49,10 +49,10 @@ export class SWPriorityGroup {
   fadetime: number = 0;
 
   /** For placed Sound objects instances, the MaxDistance overrides this 2da value */
-  maxvolumedist: number = 20;
+  maxvolumedist: number = 10;
 
   /** For placed Sound objects instances, the MinDistance overrides this 2da value */
-  minvolumedist: number = 10;
+  minvolumedist: number = 20;
 
   /** Pitch variance in octaves when playing sounds of this priority. Range is 0 to 1.0. For placed Sound objects instances, the PitchVariance overrides this 2da value. */
   playbackvariance: number = 0;
@@ -132,9 +132,9 @@ export class SWPriorityGroup {
         ? 0
         : TwoDAObject.normalizeValue(row.fadetime, 'number', 0) as number;
 
-    // K1: maxvolumedist/minvolumedist. K2: *_pc preferred. blanks → 20 / 10.
-    group.maxvolumedist = SWPriorityGroup.readNumber(row, ['maxvolumedist', 'maxvolumedist_pc'], 20);
-    group.minvolumedist = SWPriorityGroup.readNumber(row, ['minvolumedist', 'minvolumedist_pc'], 10);
+    // K1: maxvolumedist/minvolumedist. K2: *_pc preferred. blanks → 10 / 20.
+    group.maxvolumedist = SWPriorityGroup.readNumber(row, ['maxvolumedist', 'maxvolumedist_pc'], 10);
+    group.minvolumedist = SWPriorityGroup.readNumber(row, ['minvolumedist', 'minvolumedist_pc'], 20);
 
     if(row.hasOwnProperty('playbackvariance'))
       group.playbackvariance = SWPriorityGroup.isBlank2DACell(row.playbackvariance)
