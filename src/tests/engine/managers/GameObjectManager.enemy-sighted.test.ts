@@ -121,6 +121,15 @@ describe('GameObjectManager.canSeeObject', () => {
     GameObjectManager.Reset();
   });
 
+  it('looks at a placeable from the height of its appearance', () => {
+    const los = jest.fn((..._args: any[]) => true);
+    const player = makeCreature({ id: 1, hasLineOfSight: los });
+    const thing = (appearance: any) => ({ objectType: GameObjectType.Placeable, getAppearance: () => appearance });
+    GameObjectManager.canSeeObject(player as any, thing({ canseeheight: 0.5 }) as any);
+    GameObjectManager.canSeeObject(player as any, thing(undefined) as any);
+    expect(los.mock.calls.map((call) => call[2].eyeHeight)).toEqual([0.5, 1.5]);
+  });
+
   it('queries LOS from player to target with ignorePerceptionRange', () => {
     const playerLos = jest.fn((..._args: any[]) => true);
     const enemyLos = jest.fn(() => false);

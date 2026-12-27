@@ -1253,7 +1253,7 @@ export class GameObjectManager {
     if(!player || !obj) return false;
     return player.hasLineOfSight(obj, NEAREST_OBJECT_RANGE, {
       ignorePerceptionRange: true,
-      eyeHeight: 1.5,
+      eyeHeight: isPlaceable(obj) ? obj.getAppearance()?.canseeheight ?? 1.5 : 1.5,
     });
   }
 

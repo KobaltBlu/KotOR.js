@@ -225,6 +225,7 @@ export class Sound extends GameObject {
     this.audioEmitter.position.x = this.position.x;
     this.audioEmitter.position.y = this.position.y;
     this.audioEmitter.position.z = this.position.z;
+    this.startingHeight = this.position.z;
     this.audioEmitter.randomX = this.randomPosition ? this.randomRangeX || 0 : 0;
     this.audioEmitter.randomY = this.randomPosition ? this.randomRangeY || 0 : 0;
     this.audioEmitter.randomZ = 0;
@@ -278,12 +279,16 @@ export class Sound extends GameObject {
     }
   }
 
+  /** The height the sound was placed at. */
+  private startingHeight: number = 0;
+
+  /** Both games play a moved sound its starting height above the new place. */
   setPosition(x: number = 0, y: number = 0, z: number = 0): Sound {
     this.position.x = x;
     this.position.y = y;
     this.position.z = z;
     if(this.audioEmitter){
-      this.audioEmitter.setPosition(x, y, z);
+      this.audioEmitter.setPosition(x, y, z + this.startingHeight);
     }
     return this;
   }

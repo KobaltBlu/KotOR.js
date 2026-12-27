@@ -189,6 +189,10 @@ const MINE_FORCE_SPELL_SHOCK = 0x2f;
 
 /** "Security": the unlock entry's name. */
 const TLK_SECURITY = 0x149;
+const TLK_BASH = 368;
+const TLK_DISABLE_MINE = 370;
+const TLK_ATTACK = 375;
+const TLK_RECOVER_MINE = 1531;
 
 /**
  * ActionMenuManager class.
@@ -765,7 +769,7 @@ export class ActionMenuManager {
         icon: item.getIcon(),
         enabled: isUsableItemActive(ActionMenuManager.oPC, item),
         id: (item.id | 0) | ENTRY_ID_ITEM,
-        stackSize: item.getStackSize?.() ?? item.stackSize ?? 1,
+        stackSize: Math.max(item.getStackSize?.() ?? item.stackSize ?? 1, item.charges | 0),
         name: item.getName(),
       }));
     }
@@ -834,7 +838,6 @@ export class ActionMenuManager {
    */
   static populateTrapMineForcePowers(trapType: number){
     if(!ActionMenuManager.oPC || !ActionMenuManager.oTarget) return;
-    if(ActionMenuManager.areaIsRestricted()) return;
 
     const strength = getMineStrengthLevel(trapType);
     if(strength < 0) return;
@@ -1039,6 +1042,10 @@ export class ActionMenuManager {
       if(ActionMenuManager.oTarget instanceof GameState.Module.Area.Placeable){
         const placeable = ActionMenuManager.oTarget;
         // Object-update 0x10 client bits: Locked + Plot (not Useable/NotBlastable).
+        // Without an inventory a hostile one takes powers (and items in TSL) in place of lock work.
+        const hostile = !placeable.hasInventory &&
+          !!placeable.getAppearance()?.hostile &&
+          placeable.isHostile(ActionMenuManager.oPC as GameObject);
         if(placeable.isLocked()){
           // Slot 0 Bash: Locked && !Plot && !restrict. Grey only companion/PartyInteract.
           if(!restricted && !placeable.plot){
@@ -1058,14 +1065,14 @@ export class ActionMenuManager {
               },
               target: placeable,
               icon: 'i_attack',
-              name: 'Bash',
+              name: ActionMenuManager.tlkName(TLK_BASH, 'Bash'),
               id: ENTRY_ID_BASH,
               enabled: bashEnabled,
             }));
           }
 
           // Slot 1 Security (+ TSL spikes / ItemTargeting==2 use-items).
-          if(bCanUseSecurity){
+          if(bCanUseSecurity && placeable.hasInventory){
             const action = new GameState.ActionFactory.ActionUnlockObject();
             action.setOwner(ActionMenuManager.oPC as GameObject);
             action.setParameter(0, ActionParameterType.DWORD, placeable);
@@ -1083,15 +1090,12 @@ export class ActionMenuManager {
           }
 
           // Slot 2 TSL plant mines.
-          if(isTSL){
+          if(isTSL && !hostile){
             ActionMenuManager.populateDoorOrPlaceableMines(placeable, 0xbc34);
           }
-        }else if(
-          !placeable.hasInventory &&
-          !!placeable.getAppearance()?.hostile &&
-          placeable.isHostile(ActionMenuManager.oPC as GameObject)
-        ){
-          // Unlocked hostile placeable (placeables.2da Hostile): slot 1 Force; TSL slot 2 hostile items.
+        }
+        if(hostile){
+          // Hostile placeable (placeables.2da Hostile): slot 1 Force; TSL slot 2 hostile items.
           ActionMenuManager.populateHostileForcePowers();
           if(isTSL){
             ActionMenuManager.populateHostileItems();
@@ -1131,7 +1135,7 @@ export class ActionMenuManager {
               },
               target: door,
               icon: 'i_attack',
-              name: 'Bash',
+              name: ActionMenuManager.tlkName(TLK_BASH, 'Bash'),
               id: ENTRY_ID_BASH,
             }));
           }
@@ -1185,7 +1189,7 @@ export class ActionMenuManager {
               talent: undefined
             },
             icon: 'i_attack',
-            name: 'Attack',
+            name: ActionMenuManager.tlkName(TLK_ATTACK, 'Attack'),
             id: ENTRY_ID_ATTACK,
           }));
 
@@ -1196,7 +1200,8 @@ export class ActionMenuManager {
 
       }else if(ActionMenuManager.oTarget instanceof GameState.Module.Area.Trigger){
         if(ActionMenuManager.oTarget.type == ModuleTriggerType.TRAP){
-          if(bCanUseDemolitions && ActionMenuManager.oTarget.trapDisarmable){
+          // Offered for any hostile mine; one that can't be disarmed says so when tried.
+          if(bCanUseDemolitions && ActionMenuManager.oTarget.isHostile(ActionMenuManager.oPC as GameObject)){
             const action = new GameState.ActionFactory.ActionDisarmMine();
             action.setOwner(ActionMenuManager.oPC as GameObject);
             action.setParameter(0, ActionParameterType.DWORD, this.oTarget);
@@ -1204,7 +1209,7 @@ export class ActionMenuManager {
               action: action,
               target: ActionMenuManager.oTarget,
               icon: 'i_disablemine',
-              name: 'Disable Mine',
+              name: ActionMenuManager.tlkName(TLK_DISABLE_MINE, 'Disable Mine'),
               id: ENTRY_ID_DISABLE_MINE,
             }));
           }
@@ -1217,7 +1222,7 @@ export class ActionMenuManager {
               action: action,
               target: ActionMenuManager.oTarget,
               icon: 'i_recovermine',
-              name: 'Recover Mine',
+              name: ActionMenuManager.tlkName(TLK_RECOVER_MINE, 'Recover Mine'),
               id: ENTRY_ID_RECOVER_MINE,
             }));
           }
@@ -1362,8 +1367,8 @@ export class ActionMenuManager {
     if(ActionMenuManager.tooManyMines(menuItem, target, pc)) return;
     if(ActionMenuManager.tutorialInterrupts(menuItem, target, pc)) return;
 
-    // Picking a lock interrupts a fight; attacks, powers and items join the running round.
-    if(!pc.combatData?.combatState || menuItem.action?.type === ActionType.ActionUnlockObject){
+    // Picking a door's lock interrupts a fight; a container's lock, attacks, powers and items join the running round.
+    if(!pc.combatData?.combatState || (menuItem.action?.type === ActionType.ActionUnlockObject && isDoor(target))){
       pc.clearAllActions(true);
     }
 

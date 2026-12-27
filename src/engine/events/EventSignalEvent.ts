@@ -12,7 +12,8 @@ import EngineLocation from "@engine/runtime/EngineLocation";
 import { GameState } from "@engine/runtime/GameState";
 import type { Creature } from "@engine/module/creature/Creature";
 import type { Item } from "@engine/module/Item";
-import { disarmMinedObject, isSafeFromGroundMines, runMineEvent } from "@engine/actions/minedObject";
+import { FeedbackMessageManager } from "@engine/managers/FeedbackMessageManager";
+import { FEEDBACK_MINE_TRIGGERED, disarmMinedObject, isSafeFromGroundMines, runMineEvent } from "@engine/actions/minedObject";
 import { runTriggerOnDisarmScript } from "@engine/actions/mineSkill";
 
 import { isCreature } from "@engine/module/guards/isCreature";
@@ -317,6 +318,9 @@ export class EventSignalEvent extends GameEvent {
             break;
           }
           obj.lastEnteringObject = this.getCaller();
+          if(this.getCaller() === GameState.PartyManager.party[0]){
+            FeedbackMessageManager.SendFeedbackMessage(FEEDBACK_MINE_TRIGGERED);
+          }
           const instance = obj.getScriptInstance(ScriptHook.TriggerOnTrapTriggered);
           if(instance){
             instance.enteringObject = this.getCaller();

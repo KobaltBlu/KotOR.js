@@ -64,7 +64,7 @@ describe.each([['KotOR', GameEngineType.KOTOR], ['TSL', GameEngineType.TSL]])('%
     expect(shown()).toBe('feat' + FLURRY);
     feats = [];
     point(enemy());
-    expect(shown()).toBe('Attack');
+    expect(shown()).toBe('text375');
   });
 
   it('keeps the choice from one enemy to the next', () => {
@@ -75,14 +75,14 @@ describe.each([['KotOR', GameEngineType.KOTOR], ['TSL', GameEngineType.TSL]])('%
     expect(shown()).toBe('feat' + POWER_ATTACK);
     slot(0).nextAction();
     point(enemy());
-    expect(shown()).toBe('Attack');
+    expect(shown()).toBe('text375');
   });
 
   it('keeps the choice for enemies apart from the one for locked things', () => {
     point(enemy());
     slot(0).nextAction();
     point(container());
-    expect(shown()).toBe('Bash');
+    expect(shown()).toBe('text368');
     expect(slot(0).selectedId).not.toBe(POWER_ATTACK | 0x10000000);
     point(undefined);
     point(enemy());
@@ -115,7 +115,7 @@ describe.each([['KotOR', GameEngineType.KOTOR], ['TSL', GameEngineType.TSL]])('%
     hud.popupEntries = hud.entriesFor('target', 0);
     hud.chooseRow(2);
     expect(used).toHaveBeenCalledWith(0);
-    expect(shown()).toBe('Attack');
+    expect(shown()).toBe('text375');
   });
 });
 

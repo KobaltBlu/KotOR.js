@@ -327,13 +327,8 @@ export class Placeable extends GameObject {
       attacker.broadcastCombatStateToParty();
       attacker.removeCombatInvisibilityEffects();
     }
-    const isSpell = attackType == CombatActionType.CAST_SPELL || attackType == CombatActionType.ITEM_CAST_SPELL;
-    const onAttacked = this.scripts[
-      isSpell ? ScriptHook.PlaceableOnSpellCastAt : ScriptHook.PlaceableOnMeleeAttacked
-    ];
-    if(onAttacked){
-      onAttacked.run(this);
-    }
+    // Powers have their own event, see triggerSpellCastAtEvent.
+    this.scripts[ScriptHook.PlaceableOnMeleeAttacked]?.run(this);
     setOffMineByAttack(this, attackType);
   }
 

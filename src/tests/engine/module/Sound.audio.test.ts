@@ -186,4 +186,15 @@ describe('Sound Continuous + Play active', () => {
     expect(sound.audioEmitter.isActive).toBe(true);
     expect(startFn).toHaveBeenCalled();
   });
+
+  test('a moved sound plays its starting height above the new place', async () => {
+    const sound: any = new Sound(undefined as any, { } as any);
+    sound.soundResRefs = [];
+    sound.position = { x: 1, y: 2, z: 3 };
+    await sound.loadSound();
+    lastEmitter.setPosition = jest.fn();
+    sound.setPosition(10, 20, 30);
+    expect(lastEmitter.setPosition).toHaveBeenCalledWith(10, 20, 33);
+    expect(sound.position).toEqual({ x: 10, y: 20, z: 30 });
+  });
 });

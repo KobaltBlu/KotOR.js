@@ -71,6 +71,10 @@ export class AudioEmitter {
   maxDistance: number = 1;
   volume: number = 127;
   volumeVariation: number = 0;
+  /** What the variation added to the volume of the sound playing now. */
+  private volumeOffset: number = 0;
+  /** Placed with its area: the first sound comes after a pause, not at once. */
+  private waitBeforeFirst: boolean = false;
   soundIndex: number = 0;
   playbackRate: number = 1;
   playbackRateVariation: number = 0;
@@ -451,7 +455,7 @@ export class AudioEmitter {
     if(this.gainNode){
       this.gainNode.gain.value = this.getVolume();
     }
-    this.start();
+    this.begin();
   }
 
   private stopAllFireAndForget(): void {
@@ -499,8 +503,11 @@ export class AudioEmitter {
       await this.loadSounds(i);
     }
     if(this.isDestroyed) return;
+    // Sounds without a usable file have no turn in the list.
+    this.sounds = this.sounds.filter((resRef) => this.buffers.has(resRef));
+    this.waitBeforeFirst = true;
     if(this.isActive && this.isWithinListenerRange() && !this.disabled){
-      this.start();
+      this.begin();
     }else if(this.isActive && this.sounds.length){
       this.pendingResume = true;
       this.inListenerRange = this.isWithinListenerRange();
@@ -923,7 +930,15 @@ export class AudioEmitter {
     }
   }
 
+  /** Play the list from its first sound, now. */
   start(): void {
+    this.soundIndex = 0;
+    this.waitBeforeFirst = false;
+    this.begin();
+  }
+
+  /** Play from where the list is. */
+  private begin(): void {
     if(!this.sounds.length){
       return;
     }
@@ -948,24 +963,29 @@ export class AudioEmitter {
   }
 
   /**
-   * Advance playlist index after a oneshot ends.
+   * Advance playlist index after a oneshot ends. The list plays in order; a
+   * random one is shuffled each time it starts over, so every sound has one turn a round.
    * @returns false when Continuous=0 and the list is exhausted (empty resref).
    */
   advanceToNextSound(): boolean {
     if(!this.sounds.length){ return false; }
-    if(this.isRandom){
-      this.soundIndex = Math.floor(Math.random() * this.sounds.length);
-      return true;
-    }
     this.soundIndex++;
     if(this.soundIndex >= this.sounds.length){
       if(!this.isContinuous){
         this.soundIndex = Math.max(0, this.sounds.length - 1);
         return false;
       }
+      if(this.isRandom) this.shuffleSounds();
       this.soundIndex = 0;
     }
     return true;
+  }
+
+  private shuffleSounds(): void {
+    for(let i = this.sounds.length - 1; i > 0; i--){
+      const j = Math.floor(Math.random() * (i + 1));
+      [this.sounds[i], this.sounds[j]] = [this.sounds[j], this.sounds[i]];
+    }
   }
 
   getNextSoundIndex(): number {
@@ -974,7 +994,8 @@ export class AudioEmitter {
   }
 
   getDelayInSeconds(): number {
-    return this.interationCount == 0 ? 0 : (this.interval + this.getRandomVariation(this.intervalVariation))/1000;
+    if(!this.interval || (this.interationCount == 0 && !this.waitBeforeFirst)) return 0;
+    return Math.max(0, this.interval + this.getRandomVariation(this.intervalVariation)) / 1000;
   }
 
   getPlaybackRate(): number {
@@ -1023,7 +1044,7 @@ export class AudioEmitter {
     if(this.disabled){
       return 0;
     }
-    let gain = (this.volume + this.getRandomVariation(this.volumeVariation)) / 127;
+    let gain = Math.max(0, Math.min(127, this.volume + (this.volumeOffset || 0))) / 127;
     gain *= this.priorityGroupVolume / 127;
     // Render multiplies playing/streaming sources by ambient scale.
     // Apply to SFX channel emitters (area AmbientScale from UpdateRoom).
@@ -1082,6 +1103,9 @@ export class AudioEmitter {
     const resRef = this.sounds[this.soundIndex];
     const delay = this.getDelayInSeconds();
     this.interationCount++;
+    this.waitBeforeFirst = false;
+    // Loops play at their exact volume.
+    this.volumeOffset = this.isLooping ? 0 : this.getRandomVariation(this.volumeVariation);
     this.currentSound = this.engine.audioCtx.createBufferSource();
     this.currentSound.buffer = this.buffers.get(resRef);
     this.currentSound.loop = (this.sounds.length == 1 && this.isLooping);
@@ -1090,12 +1114,8 @@ export class AudioEmitter {
     this.gainNode.gain.value = this.getVolume();
 
     if(this.type == AudioEmitterType.POSITIONAL && (this.mainNode instanceof PannerNode)){
-      let px = this.position.x, py = this.position.y;
-      if(this.isRandomPosition){
-        px += this.getRandomVariation(this.randomX);
-        py += this.getRandomVariation(this.randomY);
-      }
-      this.writePannerPosition(px, py, this.position.z + this.elevation);
+      // The random position range is never used by either game.
+      this.writePannerPosition(this.position.x, this.position.y, this.position.z + this.elevation);
     }
 
     const canExecuteCallback = !this.currentSound?.loop;

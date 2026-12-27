@@ -888,9 +888,8 @@ export class Door extends GameObject {
       attacker.removeCombatInvisibilityEffects();
     }
 
-    const isSpellAttack = attackType == CombatActionType.CAST_SPELL || attackType == CombatActionType.ITEM_CAST_SPELL;
-    const instance = this.scripts[!isSpellAttack ? ScriptHook.DoorOnMeleeAttacked : ScriptHook.DoorOnSpellCastAt];
-    instance?.run(this);
+    // Powers have their own event, see triggerSpellCastAtEvent.
+    this.scripts[ScriptHook.DoorOnMeleeAttacked]?.run(this);
     setOffMineByAttack(this, attackType);
   }
 

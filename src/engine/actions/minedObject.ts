@@ -37,7 +37,7 @@ const ATTACK_TRIGGER_RANGE = 4;
 /** Reputation from which the object counts as friendly. */
 const FRIENDLY_REPUTATION = 90;
 const IMMUNITY_TRAP = 5;
-const FEEDBACK_MINE_TRIGGERED = 0x52;
+export const FEEDBACK_MINE_TRIGGERED = 0x52;
 const TLK_BLAST_FAILED = 128533;
 const TLK_BLAST_SUCCEEDED = 128534;
 const TLK_BLAST_ATTEMPT = 128535;
