@@ -786,7 +786,7 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel, I
           material.markStateChanged();
         }
         const target = this.emitterTarget ?? reference;
-        emitter.update(delta, node.matrixWorld, rootZ, target ? target.matrixWorld : null, this.opacity);
+        emitter.update(delta, node.matrixWorld, rootZ, target ? target.matrixWorld : null, this.opacity, this.matrixWorld);
       }
     }
     for (const child of this.attachments) child.prepareFrame(delta);
@@ -907,6 +907,8 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel, I
     node.add(child);
     if (!this.attachments.includes(child)) this.attachments.push(child);
     child.mountedOn = this;
+    // A weapon drawn (or loaded) in stealth ripples like the hand holding it.
+    child.setDistortion(this.distortion);
     child.setScreenReflections(this.screenReflections);
     return true;
   }
@@ -915,6 +917,7 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel, I
     const index = this.attachments.indexOf(child);
     if (index >= 0) this.attachments.splice(index, 1);
     if (child.mountedOn === this) child.mountedOn = null;
+    child.setDistortion(false);
     child.removeFromParent();
   }
 
@@ -989,16 +992,14 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel, I
     return this.animationManager.currentAnimation?.name;
   }
 
-  /** 'detonate' fires the index-th explosion emitter; other events go to game logic as 'playEvent'. */
-  playEvent(name: string, index: number): void {
+  /** 'detonate' fires every explosion emitter of the model; other events go to game logic as 'playEvent'. */
+  playEvent(name: string): void {
     if (name !== 'detonate') {
       this.dispatchEvent({ type: 'playEvent', event: name } as never);
       return;
     }
-    let i = 0;
     for (const { emitter } of this.emitters) {
-      if (emitter.control.updateMode !== 'Explosion') continue;
-      if (i++ === index) emitter.control.detonate();
+      if (emitter.control.updateMode === 'Explosion') emitter.control.detonate();
     }
   }
 
@@ -1026,6 +1027,18 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel, I
     if (this.distortion) return true;
     const classification = Number(this.sourceModel.modelHeader?.classification ?? 0);
     return (classification & OdysseyModelClass.TILE) !== 0;
+  }
+
+  /**
+   * The model's scene is about to be drawn for the first time: its emitters
+   * (and its attachments') that have not run yet start with their smoke and
+   * flames already full.
+   */
+  warmEmitters(): void {
+    for (const { emitter } of this.emitters) emitter.warm();
+    for (const child of this.attachments) child.warmEmitters();
+    for (const rider of this.riders) rider.warmEmitters();
+    this.head?.warmEmitters();
   }
 
   /** Stop simulating this model's emitters (and its attachments'); call when it is removed. */
