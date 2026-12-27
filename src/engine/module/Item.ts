@@ -1139,6 +1139,17 @@ export class Item extends GameObject {
     return bonus;
   }
 
+  /** What the item takes off an ability score, as a positive number. */
+  getAbilityPenalty(ability: number): number {
+    let penalty = 0;
+    for(const property of this.properties){
+      if(property.isUseable() && property.is(ModuleItemProperty.DecreaseAbilityScore, ability)){
+        penalty -= property.getValue() || 0;
+      }
+    }
+    return penalty;
+  }
+
   getSTRBonus(): number {
     return this.getAbilityBonus(0);
   }

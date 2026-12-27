@@ -154,6 +154,7 @@ export class CreatureSerializer implements GameObjectSerializer<Creature, GFFObj
     }
 
     if (root.hasField('FirstName')) target.firstName = readLocString(root, 'FirstName') as any;
+    if (root.hasField('CurrentForm')) target.currentForm = readDword(root, 'CurrentForm');
     if (root.hasField('Deity')) target.deity = readString(root, 'Deity');
     if (root.hasField('Description')) target.description = readLocString(root, 'Description') as any;
     if (root.hasField('ForcePoints')) target.forcePoints = readShort(root, 'ForcePoints');
@@ -347,6 +348,8 @@ export class CreatureSerializer implements GameObjectSerializer<Creature, GFFObj
     if (context?.gameKey === 'k2') addFloat(gff.RootNode, 'BlindSpot', source.blindSpot);
     addByte(gff.RootNode, 'BodyBag', source.bodyBag);
     addByte(gff.RootNode, 'Cha', source.cha);
+    // Only TSL has forms.
+    if (source.currentForm) addDword(gff.RootNode, 'CurrentForm', source.currentForm);
     addFloat(gff.RootNode, 'ChallengeRating', source.challengeRating);
 
     const classList = gff.RootNode.addField(new GFFField(GFFDataType.LIST, 'ClassList'));

@@ -33,7 +33,7 @@ function creature(over: any = {}): any {
     seen: true, invisible: false, debilitated: false, room: { forceRating: 0 },
     getAppearance: (): undefined => undefined, getDEX(){ return this.dex; }, getWIS(){ return this.wis; }, getCHA: () => 10, getCON: () => 10,
     getTotalClassLevel: () => 5, isDebilitated(){ return this.debilitated; }, getGoodEvil(){ return this.goodEvil; },
-    getHasFeat(id: number){ return this.feats.includes(id); },
+    getHasFeat(id: number){ return this.feats.includes(id); }, getHasSpell: () => false,
     isInvisibleToObserver(){ return this.invisible; }, hasSeenObject(){ return this.seen; },
     ...over,
   };
@@ -125,7 +125,7 @@ describe.each(games)('Defense in %s', (_name, key) => {
     };
     const over = {
       naturalAC: 3, classes: [{ getACBonus: () => 4 }], feats: [CombatFeatType.DUELING],
-      equipment: { ARMOR: { baseItem: { baseAC: 6, dexBonus: 8 } }, RIGHTHAND: { getWeaponWield: () => WeaponWield.BLASTER_PISTOL } },
+      equipment: { ARMOR: { baseItem: { baseAC: 6, dexBonus: 8 } }, RIGHTHAND: { isLightsaber: () => false, getWeaponWield: () => WeaponWield.BLASTER_PISTOL } },
       effects: [up(ARMOUR, 2), up(NATURAL, 1), up(DODGE, 2), up(DEFLECTION, 3)],
     };
 
@@ -197,5 +197,62 @@ describe('saving throws in a room strong in the Force', () => {
     expect(all()).toEqual([0, 0, 0, 0]);
     mockState.GameKey = GameEngineType.TSL;
     expect(all()).toEqual([4, 0, 0, -4]);
+  });
+});
+
+describe('TSL lightsaber forms', () => {
+  const saber = { isLightsaber: () => true, getWeaponWield: () => WeaponWield.ONE_HANDED_SWORD };
+  const sword = { ...saber, isLightsaber: () => false };
+  const other = creature();
+  const withForm = (currentForm: number, by: any, over: any = {}) =>
+    against({ currentForm, equipment: { RIGHTHAND: saber }, combatData: { lastAttackTarget: attacker }, ...over }, false, 4, by);
+  beforeEach(() => { mockState.GameKey = GameEngineType.TSL; });
+
+  it.each([
+    ['Shii-Cho', 258, 0, 3], ['Makashi', 259, 0, 0], ['Soresu', 260, 2, 0], ['Ataru', 261, 3, -2],
+    ['Shien', 262, -5, 0], ['Niman', 263, 1, 1], ['Juyo', 264, -2, -4],
+  ])('%s changes Defense against the target and against others', (_name, form, target, others) => {
+    expect(withForm(form, attacker)).toBe(target);
+    expect(withForm(form, attacker, { combatData: { lastAttemptedAttackTarget: attacker } })).toBe(target);
+    expect(withForm(form, other)).toBe(others);
+  });
+
+  it('need a lightsaber in the main hand', () => {
+    expect(withForm(263, attacker, { equipment: { RIGHTHAND: sword } })).toBe(0);
+    expect(withForm(263, attacker, { equipment: { RIGHTHAND: sword, LEFTHAND: saber } })).toBe(0);
+  });
+
+  it('are not on the character screen, and K1 has none', () => {
+    const jedi = creature({ currentForm: 263, equipment: { RIGHTHAND: saber }, getHasSpell: () => false });
+    expect(jedi.stats.getDisplayedAC()).toBe(BASE);
+    mockState.GameKey = GameEngineType.KOTOR;
+    expect(withForm(263, attacker)).toBe(0);
+  });
+});
+
+describe('TSL Battle Precognition', () => {
+  const seer = (over: any = {}) => creature({ wis: 18, getHasSpell: (id: number) => id === 179, ...over });
+  const total = (over: any = {}) => [seer(over).stats.getDisplayedAC(), seer(over).stats.getArmorClassVersus(attacker)];
+  beforeEach(() => { mockState.GameKey = GameEngineType.TSL; });
+
+  it('adds the Wisdom modifier without armour, or in a robe', () => {
+    expect(total()).toEqual([BASE + 4, BASE + 4]);
+    expect(total({ equipment: { ARMOR: { baseItem: { baseAC: 0, dexBonus: 8 } } } })).toEqual([BASE + 4, BASE + 4]);
+    expect(total({ equipment: { ARMOR: { baseItem: { baseAC: 6, dexBonus: 8 } } } })).toEqual([BASE + 6, BASE + 6]);
+    expect(seer().stats.getAC()).toBe(BASE);
+  });
+
+  it('counts as an effect in the log, like a lightsaber form', () => {
+    const parts: any[] = [];
+    const jedi = seer({ currentForm: 263, equipment: { RIGHTHAND: { isLightsaber: () => true, getWeaponWield: () => WeaponWield.ONE_HANDED_SWORD } } });
+    const total = jedi.stats.getArmorClassVersus(attacker, false, 4, parts);
+    expect(Object.fromEntries(parts)[DefensePart.EFFECTS]).toBe(5);
+    expect(10 + parts.reduce((sum, [, amount]) => sum + amount, 0)).toBe(total);
+  });
+
+  it('never lowers Defense, and K1 has no such power', () => {
+    expect(total({ wis: 6 })).toEqual([BASE, BASE]);
+    mockState.GameKey = GameEngineType.KOTOR;
+    expect(total()).toEqual([BASE, BASE]);
   });
 });

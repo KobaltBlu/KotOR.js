@@ -584,7 +584,7 @@ export class MenuEquipment extends GameMenu {
 
     this.updateSlotIcons(force);
     this.updateWeaponStatLabels(currentPC);
-    this.LBL_DEF?.setText(String(currentPC.getAC()));
+    this.LBL_DEF?.setText(String(currentPC.getDisplayedAC()));
     this.LBL_VITALITY?.setText(currentPC.getHP() + '/' + currentPC.getMaxHP());
   }
 

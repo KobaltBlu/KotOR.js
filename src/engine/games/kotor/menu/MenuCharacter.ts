@@ -257,7 +257,7 @@ export class MenuCharacter extends GameMenu {
     this.updateClassLabels(character);
 
     this.LBL_VITALITY_STAT?.setText(character.getHP() + '/' + character.getMaxHP());
-    this.LBL_DEFENSE_STAT?.setText(character.getAC());
+    this.LBL_DEFENSE_STAT?.setText(character.getDisplayedAC());
     this.colourStat(this.LBL_DEFENSE_STAT, this.defenseColourDelta(character));
 
     // Only Jedi have Force points to show.
