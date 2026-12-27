@@ -79,7 +79,7 @@ function isOpenExitDoor(door: Door): boolean {
 function isInSight(area: Area, player: GameObject, eyeZ: number, hit: XYPoint, exit: GameObject): boolean {
   _eye.set(player.position.x, player.position.y, eyeZ);
   _seen.set(hit.x, hit.y, eyeZ);
-  if(!hasVisualLos(area, _eye, _seen, { eyeHeight: 0, ignoreSource: player, ignoreObject: exit })) return false;
+  if(!hasVisualLos(area, _eye, _seen, { eyeHeight: 0, ignoreSource: player, ignoreObject: exit, bothSides: true })) return false;
   _floorHit.set(hit.x, hit.y, player.position.z);
   return isStaticWalkClearDetailed(area, player.position, _floorHit, { personalSpace: 0.001, meshOnly: true }).clear;
 }

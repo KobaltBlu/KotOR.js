@@ -6603,7 +6603,7 @@ NWScriptDefK2.Actions = {
       const clear = hasVisualLos(area, fromV, toV, {
         ignoreSource: isGameObject(args[2]) ? args[2] : undefined,
         ignoreObject: isGameObject(args[3]) ? args[3] : undefined,
-        exactPoints: true,
+        eyeHeight: 0,
       });
       return clear ? NW_TRUE : NW_FALSE;
     }

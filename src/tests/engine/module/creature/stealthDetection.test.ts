@@ -5,7 +5,7 @@
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 
 let gameKey = 'k1';
-let wall: { thickness: number } | undefined;
+let wall: { thickness: number, oneSided?: boolean } | undefined;
 jest.mock('@engine/runtime/GameState', () => ({ GameState: {} }));
 jest.mock('@engine/runtime/context', () => ({
   getDefaultRuntimeContext: () => ({
@@ -15,7 +15,7 @@ jest.mock('@engine/runtime/context', () => ({
 }));
 jest.mock('@engine/pathfinding/visualLos', () => ({
   hasVisualLos: (_area: unknown, from: { x: number }, to: { x: number }, options: any) => {
-    if(!wall) return true;
+    if(!wall || (wall.oneSided && from.x > to.x)) return true;
     options.hitPoint.set(from.x < to.x ? 5 : 5 + wall.thickness, 0, 0);
     return false;
   },
@@ -135,6 +135,10 @@ describe('stealth detection', () => {
   it('hears less through walls, more where the area carries sound, and small things poorly', () => {
     wall = { thickness: 2.5 };
     expect(needed('doListenDetection', guard)).toBe(32);
+    // Met from one side only, 5 m from the middle of the map.
+    wall.oneSided = true;
+    expect(needed('doListenDetection', guard)).toBe(47);
+    wall.oneSided = false;
     guard.area.flags = 1;
     expect(needed('doListenDetection', guard)).toBe(24);
     wall = undefined;

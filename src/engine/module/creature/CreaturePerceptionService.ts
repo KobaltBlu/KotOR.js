@@ -400,16 +400,16 @@ export class CreaturePerceptionService {
   /**
    * What is in the way muffles sound: -2 indoors, or -5 for each whole metre
    * of it outdoors, measured between the points where it is met from each side.
+   * When only one side is met, both games measure from the middle of the map.
    */
   private getWallModifier(target: Creature): number {
     const area = this.host.area;
     if(!area) return 0;
     const near = new Vector3();
     const far = new Vector3();
-    const clear = hasVisualLos(area, this.host.position, target.position, {
+    hasVisualLos(area, this.host.position, target.position, {
       ignoreSource: this.host, ignoreObject: target, hitPoint: near,
     });
-    if(clear) return 0;
     hasVisualLos(area, target.position, this.host.position, {
       ignoreSource: target, ignoreObject: this.host, hitPoint: far,
     });

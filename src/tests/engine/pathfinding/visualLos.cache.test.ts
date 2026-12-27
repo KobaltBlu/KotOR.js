@@ -8,10 +8,8 @@ jest.mock("@engine/runtime/GameState", () => ({
 }));
 
 describe("hasVisualLos spatial filtering and memo", () => {
-  it("raycasts only candidate faces and memoizes the result for the frame", () => {
-    const candidateFace = { materialIndex: 0 };
-    const getFacesInBox = jest.fn(() => [candidateFace]);
-    const raycast = jest.fn((..._args: any[]): any[] => []);
+  it("tests only candidate faces and memoizes the result for the frame", () => {
+    const getFacesInBox = jest.fn((): any[] => []);
     const area = {
       doors: [],
       placeables: [],
@@ -21,9 +19,9 @@ describe("hasVisualLos spatial filtering and memo", () => {
           collisionManager: {
             walkmesh: {
               aabbNodes: [{}],
-              faces: [{ materialIndex: 0 }, { materialIndex: 1 }],
+              vertices: [new Vector3(1, 5, -9), new Vector3(1, 0, 9), new Vector3(1, -5, -9)],
+              faces: [{ a: 0, b: 1, c: 2, blocksLineOfSight: true }, { a: 2, b: 1, c: 0, blocksLineOfSight: true }],
               getFacesInBox,
-              raycast,
             },
           },
         },
@@ -37,8 +35,6 @@ describe("hasVisualLos spatial filtering and memo", () => {
     expect(hasVisualLos(area, from, to, { eyeHeight: 1, ignoreSource: { id: 1 } as any })).toBe(true);
 
     expect(getFacesInBox).toHaveBeenCalledTimes(1);
-    expect(raycast).toHaveBeenCalledTimes(1);
-    expect(raycast.mock.calls[0][1]).toEqual([candidateFace]);
   });
 
   it("sees past placeables when asked, and keeps the two answers apart", () => {
@@ -53,7 +49,7 @@ describe("hasVisualLos spatial filtering and memo", () => {
   });
 
   it("does not reuse memoized results after the frame cache is cleared", () => {
-    const raycast = jest.fn((..._args: any[]): any[] => []);
+    const getFacesInBox = jest.fn((): any[] => []);
     const area = {
       doors: [],
       placeables: [],
@@ -64,8 +60,7 @@ describe("hasVisualLos spatial filtering and memo", () => {
             walkmesh: {
               aabbNodes: [{}],
               faces: [{}],
-              getFacesInBox: jest.fn(() => [{}]),
-              raycast,
+              getFacesInBox,
             },
           },
         },
@@ -76,6 +71,6 @@ describe("hasVisualLos spatial filtering and memo", () => {
     area.frameLosCache.clear();
     hasVisualLos(area, new Vector3(0, 0, 0), new Vector3(2, 0, 0), { eyeHeight: 1 });
 
-    expect(raycast).toHaveBeenCalledTimes(2);
+    expect(getFacesInBox).toHaveBeenCalledTimes(2);
   });
 });

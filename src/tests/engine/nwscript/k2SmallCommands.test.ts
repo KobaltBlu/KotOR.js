@@ -190,7 +190,7 @@ describe('line of sight between exact points', () => {
   const faces = [{ a: 0, b: 1, c: 2 }, { a: 3, b: 4, c: 5 }].map((face) => ({ ...face, blocksLineOfSight: true }));
   const scene = (): any => ({ doors: [], placeables: [], rooms: [{ collisionManager: { walkmesh: { faces, vertices } } }] });
   const sees = (from: number[], to: number[]) =>
-    hasVisualLos(scene(), new Vector3(...from), new Vector3(...to), { exactPoints: true });
+    hasVisualLos(scene(), new Vector3(...from), new Vector3(...to), { eyeHeight: 0 });
 
   it('is clear along the floor and stopped by the front of a wall', () => {
     expect(sees([0, 0, 0], [3, 0, 0])).toBe(true);
