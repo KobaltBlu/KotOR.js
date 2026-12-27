@@ -189,9 +189,14 @@ export class GUIControl {
   hover: boolean;
   swapBorderAndHighlightOnHover = true;
 
+  /** Text pulse asked for by the menu or by a selected list row. */
+  protected runtimePulseText = false;
+  /** Text pulse while a button is pointed at or focused. */
+  protected activePulseText = false;
+
   /**
    * Runtime pulse enable. Assigning true pulses edge + fill + text together;
-   * use setPulsingAlpha when edge/fill must differ (HUD fill-only, etc.).
+   * use setPulsingAlpha for the border alone and setTextPulsing for the text.
    */
   get pulsing(): boolean {
     return this._pulsing;
@@ -200,6 +205,7 @@ export class GUIControl {
     this._pulsing = !!value;
     this.runtimePulseEdge = this._pulsing;
     this.runtimePulseFill = this._pulsing;
+    this.runtimePulseText = this._pulsing;
   }
 
   extent: IGUIControlExtent = {
@@ -304,7 +310,7 @@ export class GUIControl {
 
     if(GameState.GameKey == GameEngineType.TSL){
       this.defaultColor = new Color(0.10196078568697, 0.69803923368454, 0.549019634723663);
-      this.defaultHighlightColor = new Color(0.800000011920929, 0.800000011920929, 0.6980392336845398);
+      this.defaultHighlightColor = new Color(0.7, 0.7, 0.6);
       this.defaultLockedColor = new Color(1, 0, 0);
     }
 
@@ -1132,6 +1138,8 @@ export class GUIControl {
       this._pulsing ||
       this.runtimePulseEdge ||
       this.runtimePulseFill ||
+      this.runtimePulseText ||
+      this.activePulseText ||
       (this.border.pulsing | 0) ||
       (this.highlight.pulsing | 0) ||
       (this.text.pulsing | 0)
@@ -1141,7 +1149,8 @@ export class GUIControl {
   /**
    * (enable, pulseEdge, pulseFill).
    * Edge/fill map to Draw bits (GFF PULSING bit0 / bit1). Prefer this when edge and
-   * fill must differ (HUD icons are fill-only; key-capture is both).
+   * fill must differ (HUD icons are fill-only; key-capture is both). The text
+   * stays steady: see setTextPulsing.
    */
   setPulsingAlpha(
     enable: boolean | number,
@@ -1152,6 +1161,12 @@ export class GUIControl {
     this._pulsing = on;
     this.runtimePulseEdge = on && !!pulseEdge;
     this.runtimePulseFill = on && !!pulseFill;
+    this.runtimePulseText = false;
+  }
+
+  /** Pulse the text alone, leaving the border as it is. */
+  setTextPulsing(enable: boolean){
+    this.runtimePulseText = !!enable;
   }
 
   update(delta: number){
@@ -1171,7 +1186,7 @@ export class GUIControl {
     const pulseFill =
       this.runtimePulseFill ||
       !!((useHighlightPulse ? highlightFlags : borderFlags) & 2);
-    const pulseText = this._pulsing || !!textFlags;
+    const pulseText = this.runtimePulseText || (this.activePulseText && !this.disableSelection) || !!textFlags;
 
     if(pulseEdge || pulseFill || pulseText){
       const pulseAlpha = GameState.MenuManager.pulseOpacity * opacity;

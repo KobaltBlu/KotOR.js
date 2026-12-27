@@ -49,6 +49,7 @@ import { EngineModeController } from '@engine/runtime/EngineModeController';
 import { GameplayCapture } from '@engine/render/GameplayCapture';
 import { ingameMouseLookY, isCombatMovementBlocked } from "@engine/controls/gameplayOptions";
 import { isGameKeyTarget } from "@engine/controls/gameKeyTarget";
+import { clearOrdersForClick } from "@engine/controls/clickOrders";
 import { gameConsole, isConsoleToggleKey, isDebugMenuKey } from "@engine/console/GameConsole";
 
 const MENU_ARROW_KEYS = ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'];
@@ -605,7 +606,7 @@ export class IngameControls {
    * listener and touch input; button state must already be set by the caller.
    * Non-primary presses only refresh the cursor position and clear GUI state.
    */
-  primaryDownAt(clientX: number, clientY: number, shift: boolean, isPrimary: boolean = true, onCanvas: boolean = true){
+  primaryDownAt(clientX: number, clientY: number, shift: boolean, isPrimary: boolean = true, onCanvas: boolean = true, doubleClickSlop?: number){
     if(!Mouse.pointerLock){
       Mouse.Update(clientX, clientY);
     }
@@ -624,6 +625,7 @@ export class IngameControls {
     if(!isPrimary){
       return;
     }
+    Mouse.registerPress(clientX, clientY, doubleClickSlop);
     const uiControls = this.MenuGetActiveUIElements();
     for(let i = 0; i < uiControls.length; i++){
       if(!customEvent.propagate)
@@ -676,6 +678,7 @@ export class IngameControls {
     if(GameState.noClickTimer){
       Mouse.downItem = undefined;
       Mouse.clickItem = undefined;
+      Mouse.doubleClick = false;
       return;
     }
 
@@ -724,6 +727,7 @@ export class IngameControls {
         console.error(e);
       }
     }
+    Mouse.doubleClick = false;
 
     let selectedObject = clickCaptured;
 
@@ -740,13 +744,8 @@ export class IngameControls {
 
             if(GameState.CursorManager.selectedObject == gameObject && distance <= distanceThreshold){
               if(typeof gameObject.onClick === 'function'){
-                // case-2 attack → AddAttackActions(clear=0) appends with no
-                // ClearAllActions. Only clear the action queue when not already
-                // fighting (exploration → combat), matching ActionManager(1).
                 const pc = GameState.PartyManager.getCurrentPlayer();
-                if(!pc.combatData?.combatState){
-                  pc.clearAllActions(true);
-                }
+                clearOrdersForClick(pc, gameObject);
                 gameObject.onClick(pc);
               }else{
                 let distance = GameState.PartyManager.getCurrentPlayer().position.distanceTo(gameObject.position);

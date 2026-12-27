@@ -254,6 +254,20 @@ describe('GameMenu pad fallback', () => {
     expect(menu.selectedControl).toBe(ok);
   });
 
+  it("A on a list runs the row's own action, unless the row is disabled", () => {
+    const list = fakeList('LB_ITEMS', 0, 100, 2);
+    list.onActivated = jest.fn();
+    list.activateSelected = () => list.onActivated(list.selectionIndex);
+    const menu = makeMenu([list]);
+    menu.triggerControllerDDownPress();
+    menu.triggerControllerAPress();
+    expect(list.onActivated).toHaveBeenCalledTimes(1);
+    expect(list.children[0].clicks).toBe(0);
+    list.children[0].disableSelection = true;
+    menu.triggerControllerAPress();
+    expect(list.onActivated).toHaveBeenCalledTimes(1);
+  });
+
   it('A on a list runs the menu A button when it has one', () => {
     const list = fakeList('LB_ITEMS', 0, 100, 2);
     const accept = fakeControl('BTN_ACCEPT', 0, -200);

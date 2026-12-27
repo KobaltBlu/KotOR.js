@@ -996,7 +996,15 @@ export class GameMenu {
   /** Press the focused control: a list box presses its selected row. */
   activatePadControl(control: GUIControl){
     if(this.isPadListBox(control)){
-      this.pressControl(control.selectedItem ?? control.children[Math.max(0, control.selectionIndex)]);
+      const row = control.selectedItem ?? control.children[Math.max(0, control.selectionIndex)];
+      const list = control as GUIListBox;
+      if(row && list.onActivated){
+        if(row.disableSelection) return;
+        GameState.guiAudioEmitter?.playSoundFireAndForget?.('gui_click');
+        list.activateSelected();
+      }else{
+        this.pressControl(row);
+      }
       return;
     }
     if(this.isPadSlider(control)) return;

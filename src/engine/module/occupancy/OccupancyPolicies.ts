@@ -51,24 +51,24 @@ export class AreaEffectPolicy implements OccupancyTransitionHooks<GameObject> {
 export class EncounterPolicy implements OccupancyTransitionHooks<GameObject> {
   constructor(
     private readonly encounter: Encounter,
-    private readonly onHostileEnter: () => void
+    private readonly startWave: (object: GameObject) => void
   ) {}
 
   onEnter(object: GameObject): void {
-    // Membership is unconditional; encounter behavior is hostile-only.
-    if(!this.encounter.isHostile(object)) return;
+    // Anyone sets off the scripts; only hostile creatures start a wave, and it
+    // is built before the script runs.
     object.lastTriggerEntered = this.encounter;
     this.encounter.lastObjectEntered = object;
-    this.encounter.onEnter(object);
-    this.encounter.triggered = true;
     this.encounter.lastEntered = object;
-    this.onHostileEnter();
+    this.encounter.triggered = true;
+    this.startWave(object);
+    this.encounter.onEnter(object);
   }
 
   onExit(object: GameObject): void {
-    if(!this.encounter.isHostile(object)) return;
     object.lastTriggerExited = this.encounter;
     this.encounter.lastObjectExited = object;
+    this.encounter.lastLeft = object;
     this.encounter.onExit(object);
   }
 }
