@@ -396,7 +396,7 @@ describe('combat retail rules', () => {
         ...makeCreature({ position: new Vector3(1, 0, 0) }),
         plot: !!opts.plot,
         getTotalClassLevel: () => 6,
-        getArmorClassVersus: (_attacker: any, _touch: boolean, parts: any[]) => {
+        getArmorClassVersus: (_attacker: any, _touch: boolean, _damage: number, parts: any[]) => {
           parts.push([1, 5]);
           return opts.defense ?? 15;
         },

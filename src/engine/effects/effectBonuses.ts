@@ -174,7 +174,7 @@ export function getSavingThrowEffectBonus(
 type Versus = { raceCount: number; race: number; alignment: number };
 
 /** The race and good/evil code (1 neutral, 2 light, 3 dark) a bonus limited to one of them is compared with. */
-function describeVersus(versus?: GameObject): Versus {
+export function describeVersus(versus?: GameObject): Versus {
   const raceCount = GameState.SWRuleSet?.racialTypeCount ?? 0;
   if(!versus) return { raceCount, race: raceCount, alignment: 0 };
   const race = (versus as any).getRace?.() ?? (versus as any).race ?? raceCount;

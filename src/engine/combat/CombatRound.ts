@@ -2912,7 +2912,7 @@ export class CombatRound {
       : undefined;
     // ResolveAttackRoll — AC only via GetArmorClassVersus on creatures; else 0
     const targetAC = targetCreature
-      ? targetCreature.getArmorClassVersus(creature, false, log.defenseParts)
+      ? targetCreature.getArmorClassVersus(creature, false, weapon?.getDamageFlags?.() || 1, log.defenseParts)
       : 0;
 
     attack.toHitTotal = attackTotal;
