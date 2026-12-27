@@ -32,7 +32,7 @@
 // USE_ENVMAP_MIX mixes the texture and its envmap by the texture's alpha
 // instead of adding the envmap to it.
 // USE_FORCE_SHIELD pushes vertices 0.02 out along their normals (the
-// bumped-out force shield shell drawn over a skinned mesh).
+// bumped-out force shield shell drawn over a body part).
 // USE_LIGHTMAP_LIGHTING (with USE_LIGHTMAP and USE_LIGHTING: runtime-baked
 // placeables) adds the object's point lights and self-illumination to the
 // baked irradiance, saturating at white. Otherwise lightmapped surfaces add the frame's

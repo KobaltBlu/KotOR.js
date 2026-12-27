@@ -298,8 +298,8 @@ export function buildSkinMesh(node: OdysseyModelNodeSkin, textures: GpuTextureCa
 }
 
 /**
- * Bumped-out force shield shell over a skinned mesh: the same geometry and
- * bone palette, pushed out along the normals, unlit and added to the scene
+ * Bumped-out force shield shell over a mesh, rigid or skinned: the same
+ * geometry, bone palette and sway, pushed out along the normals, unlit and added to the scene
  * with the shield texture.
  */
 export function buildForceShieldMesh(source: Mesh, texture: string, textures: GpuTextureCache): Mesh {
@@ -318,6 +318,7 @@ export function buildForceShieldMesh(source: Mesh, texture: string, textures: Gp
   const shell = new Mesh(source.geometry, material);
   shell.name = `${source.name}_forceshield`;
   shell.skin = source.skin;
+  shell.dangly = source.dangly;
   shell.position.copy(source.position);
   shell.quaternion.copy(source.quaternion);
   shell.scale.copy(source.scale);

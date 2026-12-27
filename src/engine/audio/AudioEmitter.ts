@@ -15,6 +15,8 @@ import {
 
 const GAIN_RAMP_TIME = 0.25;
 const PRIORITY_GROUP_DEFAULT = 23;
+/** Positional sounds play at their level to this power, which brings quiet ones up. */
+const POSITIONAL_VOLUME_POWER = 0.6;
 
 enum AudioEmitterState {
   STOPPED = 0,
@@ -183,10 +185,13 @@ export class AudioEmitter {
 
   /** Second panner, for the streamed sounds (voices) of an emitter whose other sounds are not. */
   private streamNode?: PannerNode;
+  private streamGain?: GainNode;
 
   private dropStreamNode(): void {
     try{ this.streamNode?.disconnect(); }catch(e){}
+    try{ this.streamGain?.disconnect(); }catch(e){}
     this.streamNode = undefined;
+    this.streamGain = undefined;
   }
 
   /** The node a sound plays into: streamed sounds fade differently with distance. */
@@ -198,7 +203,10 @@ export class AudioEmitter {
       this.streamNode.positionX.value = this.mainNode.positionX.value;
       this.streamNode.positionY.value = this.mainNode.positionY.value;
       this.streamNode.positionZ.value = this.mainNode.positionZ.value;
-      this.streamNode.connect(this.gainNode);
+      this.streamGain = this.engine.audioCtx.createGain();
+      this.streamGain.gain.value = this.streamLift();
+      this.streamNode.connect(this.streamGain);
+      this.streamGain.connect(this.gainNode);
     }
     return this.streamNode;
   }
@@ -308,6 +316,7 @@ export class AudioEmitter {
       return;
     }
     const inRange = this.isWithinListenerRange();
+    if(inRange && inRange === this.inListenerRange){ this.updateStreamLift(); }
     if(inRange === this.inListenerRange){
       if(inRange && this.pendingResume && !this.disabled && this.isActive){
         this.tryResumeAfterCullOrDisable();
@@ -977,6 +986,39 @@ export class AudioEmitter {
     return this.playbackRate + this.getRandomVariation(this.playbackRateVariation);
   }
 
+  /** The player's volume setting this emitter's bus applies after it. */
+  private busLevel(): number {
+    const channel = this.channel === AudioEngineChannel.VO ? AudioEngine.voChannel
+      : this.channel === AudioEngineChannel.MUSIC ? AudioEngine.musicChannel
+      : this.channel === AudioEngineChannel.GUI ? AudioEngine.guiChannel
+      : this.channel === AudioEngineChannel.MOVIE ? AudioEngine.movieChannel : AudioEngine.sfxChannel;
+    const level = channel?.getGain?.();
+    return level > 0 ? level : 1;
+  }
+
+  /**
+   * What puts a streamed sound's straight fade with distance (its panner) and
+   * whatever stands in the way on the curve positional sounds play on.
+   */
+  private streamLift(): number {
+    const blocked = Math.max(0.01, obstructionVolumeScale(this.obstructionFactor));
+    const minD = this.minDistance, maxD = this.maxDistance;
+    const left = maxD > minD ? (maxD - Math.sqrt(this.getListenerDistanceSq())) / (maxD - minD) : 1;
+    return Math.pow(blocked * Math.max(0.01, Math.min(1, left)), POSITIONAL_VOLUME_POWER - 1);
+  }
+
+  private appliedLift = 1;
+
+  /** Follow the listener with the streamed sound's distance curve. */
+  private updateStreamLift(): void {
+    if(!this.isStreamed && !this.streamGain){ return; }
+    const lift = this.streamLift();
+    if(this.streamGain){ this.streamGain.gain.value = lift; }
+    if(!this.isStreamed || !this.gainNode || Math.abs(lift - this.appliedLift) < 0.01){ return; }
+    this.gainNode.gain.value *= lift / this.appliedLift;
+    this.appliedLift = lift;
+  }
+
   getVolume(): number {
     if(this.disabled){
       return 0;
@@ -990,9 +1032,17 @@ export class AudioEmitter {
     }
     // oneshot SetVolume does not multiply by K2 music/ambient duck scale
     // (only streaming SetVolume does for music/4/5).
-    // DoObstructionWork / AIL_set_sample_obstruction → volume × (1 − factor).
+    // A sound with a place in the world plays on a curve: everything that sets
+    // its level, the player's volume too, goes to the power 0.6. The bus
+    // applies that volume itself, so it is taken out again here.
     if(this.type === AudioEmitterType.POSITIONAL){
+      const bus = this.busLevel();
+      gain = Math.pow(Math.max(0, gain * bus), POSITIONAL_VOLUME_POWER) / bus;
       gain *= obstructionVolumeScale(this.obstructionFactor);
+      if(this.isStreamed){
+        this.appliedLift = this.streamLift();
+        gain *= this.appliedLift;
+      }
     }
     return gain;
   }

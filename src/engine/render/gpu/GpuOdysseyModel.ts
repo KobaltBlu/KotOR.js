@@ -1105,11 +1105,12 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel, I
       for (const shell of this.shieldShells) shell.parent?.remove(shell);
       this.shieldShells.length = 0;
       if (texture && this.textures) {
-        for (const binding of this.skins) {
-          const parent = binding.mesh.parent;
-          if (!parent) continue;
-          const shell = buildForceShieldMesh(binding.mesh, texture, this.textures);
-          shell.lights = binding.mesh.lights;
+        for (const mesh of this.meshes) {
+          const parent = mesh.parent;
+          const source = mesh.userData.odysseyModelNode as OdysseyModelNode | undefined;
+          if (!parent || ((source?.nodeType ?? 0) & OdysseyModelNodeType.Saber) === OdysseyModelNodeType.Saber) continue;
+          const shell = buildForceShieldMesh(mesh, texture, this.textures);
+          shell.lights = mesh.lights;
           parent.add(shell);
           this.shieldShells.push(shell);
         }

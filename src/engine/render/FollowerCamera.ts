@@ -1019,6 +1019,13 @@ export class FollowerCamera {
     return Utility.NormalizeRadian(facing - HALF_PI);
   }
 
+  /** The follow camera swings behind whoever takes the lead, unless there is fighting or a conversation. */
+  static turnBehindNewLeader(leader: GameObject | undefined): void {
+    if(!leader || GameState.clientCameraMode !== ClientCameraMode.ON_A_STICK) return;
+    if(GameState.Mode === EngineMode.DIALOG || GameState.Mode === EngineMode.MINIGAME) return;
+    FollowerCamera.facing = FollowerCamera.behindFacing(leader);
+  }
+
   static shortestAngleDiff(from: number, to: number): number {
     let diff = to - from;
     diff = ((diff + Math.PI) % (2 * Math.PI) + (2 * Math.PI)) % (2 * Math.PI) - Math.PI;

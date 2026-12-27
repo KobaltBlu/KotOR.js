@@ -1,5 +1,6 @@
 import type { Vector3Like } from "@math";
 import { AreaSoundtrack, AREA_MUSIC_FADE_MS, AMBIENT_SOUND_FADE_MS } from "@engine/audio/AreaSoundtrack";
+import { AudioEmitterType } from "@core/enums/audio/AudioEmitterType";
 import type { AudioEmitter } from "@engine/audio/AudioEmitter";
 import { AudioEngineMode } from "@core/enums/audio/AudioEngineMode";
 import { IAreaAudioProperties } from "@core/interface/area/IAreaAudioProperties";
@@ -370,10 +371,23 @@ export class AudioEngine {
 
   static set GAIN_VO(value){
     AudioEngine.voChannel.setGain(value);
+    AudioEngine.refreshPositionalVolumes();
   }
 
   static set GAIN_SFX(value){
     AudioEngine.sfxChannel.setGain(value);
+    AudioEngine.refreshPositionalVolumes();
+  }
+
+  /** Sounds with a place in the world put the volume setting on a curve of their own. */
+  private static refreshPositionalVolumes(): void {
+    for(const engine of AudioEngine.engines){
+      for(const emitter of engine.emitters ?? []){
+        if(emitter?.gainNode && emitter.type === AudioEmitterType.POSITIONAL && emitter.isWithinListenerRange()){
+          emitter.gainNode.gain.value = emitter.getVolume();
+        }
+      }
+    }
   }
 
   static set GAIN_GUI(value){

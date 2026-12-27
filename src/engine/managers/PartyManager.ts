@@ -1316,6 +1316,7 @@ export class PartyManager {
   /** The new leader takes orders again, and the others let it get away before they follow. */
   static #OnLeaderChanged(){
     partyFollowPath.leaderChanged();
+    GameState.FollowerCamera?.turnBehindNewLeader?.(PartyManager.party[0]);
     GameState.NWScript?.Run?.('k_hen_leadchng', PartyManager.party[0]);
   }
 
