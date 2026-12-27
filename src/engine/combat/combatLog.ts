@@ -119,6 +119,7 @@ const Str = {
   MISC_DAMAGE_TSL: 0x1bc74,
   FORCE_RESISTED: 0x96c6,
   FORCE_RESIST_BREAKDOWN: 0xa423,
+  POISON: 0xa3ae,
   POISONED: 0xbb01,
   STEALTH_SPOTTED: 0x9487,
   STEALTH_BREAKDOWN: 0xa48a,
@@ -189,6 +190,9 @@ const STATE_TEXT_TSL: Readonly<Record<number, number>> = {
 const CHANNEL_TEXT = [
   0x58f, 0x58f, 0x58f, 0x58e, 0x5a0, 0x5a1, 0x5a2, 0x5a3, 0x5a4, 0x5a5, 0x5a6, 0x5a7, 0x5a8,
 ];
+
+/** Poison is a kind of damage of its own, past the channels. */
+const POISON_FLAG = 0x2000;
 
 const isTSL = () => GameState.GameKey === GameEngineType.TSL;
 
@@ -271,12 +275,18 @@ const FEEDBACK_IMMUNITY = 0x3e;
 const FEEDBACK_ABILITY_REDUCED = 0x8e;
 const ABILITY_NAMES = [0xd3, 0xd4, 0xd5, 0xd7, 0xd6, 0xd8];
 
-function showNumbered(readers: (GameObject | undefined)[], id: number, customs: LogValue[]){
+function playerReads(readers: (GameObject | undefined)[]): boolean {
   const player = leader();
-  if(!player || !readers.includes(player)) return;
-  const texts = customs.map((value) => typeof value === 'object' ? logName(value) : String(value));
-  // The last blank of this one is a kind of damage, given by its flags.
-  if(id === FEEDBACK_IMMUNITY && typeof customs[2] === 'number') texts[2] = damageWord(customs[2]);
+  return !!player && readers.includes(player);
+}
+
+function showNumbered(readers: (GameObject | undefined)[], id: number, customs: LogValue[]){
+  if(!playerReads(readers)) return;
+  let texts = customs.map((value) => typeof value === 'object' ? logName(value) : String(value));
+  // Its text names the kind of damage, given by its flags, but not the amount.
+  if(id === FEEDBACK_IMMUNITY){
+    texts = [texts[0], typeof customs[2] === 'number' ? damageWord(customs[2]) : texts[2]];
+  }
   GameState.FeedbackMessageManager?.SendFeedbackMessage?.(id, texts);
 }
 
@@ -302,6 +312,32 @@ export function sendFeedbackToBoth(
   first: GameObject | undefined, second: GameObject | undefined, id: number, customs: LogValue[] = []
 ){
   sendNumbered([first, second], id, customs);
+}
+
+function showAbilityReduced(
+  readers: (GameObject | undefined)[], victim: LogValue, ability: number, amount: number, seconds: number
+){
+  if(!playerReads(readers)) return;
+  showNumbered(readers, FEEDBACK_ABILITY_REDUCED, [
+    victim, tlkText(ABILITY_NAMES[ability] ?? 0), amount, Math.trunc(seconds),
+  ]);
+}
+
+/** A hit took points off an ability for a while. */
+export function logAbilityReduced(
+  victim: GameObject, attacker: GameObject, ability: number, amount: number, seconds: number
+){
+  const readers = [victim, attacker];
+  deliver({
+    data: {
+      messageType: FeedbackMessageType.BOTH,
+      intList: [FEEDBACK_ABILITY_REDUCED, ability, amount],
+      floatList: [seconds],
+      objectList: [victim.id],
+    },
+    readers,
+    send: () => showAbilityReduced(readers, victim, ability, amount, seconds),
+  });
 }
 
 /**
@@ -351,8 +387,8 @@ export function tellQueuedFeedback(
     data.messageType === FeedbackMessageType.DEFENDER ? [defender] : [defender, attacker];
   const customs: LogValue[] = [...data.objectList.map((object) => logName(objectOf(object))), ...values];
   if(id === FEEDBACK_ABILITY_REDUCED){
-    customs[1] = tlkText(ABILITY_NAMES[values[0]] ?? 0);
-    customs[3] = Math.trunc(data.floatList?.[0] ?? 0);
+    showAbilityReduced(readers, customs[0], values[0], values[1], data.floatList?.[0] ?? 0);
+    return;
   }
   showNumbered(readers, id, customs);
 }
@@ -364,7 +400,7 @@ export function damageWord(flags: number): string {
   for(let i = 0; i < CHANNEL_TEXT.length; i++){
     if(flags & (1 << i)) return formatTlkWithCustoms(CHANNEL_TEXT[i], ['']);
   }
-  return '';
+  return flags & POISON_FLAG ? formatTlkWithCustoms(Str.POISON, ['']) : '';
 }
 
 /** "energy 12", "fire 4": every channel in use, the physical three as one. */
@@ -439,8 +475,7 @@ export function logSavingThrow(
 }
 
 function showSavingThrow(readers: (GameObject | undefined)[], creature: GameObject | undefined, save: SavingThrowLog){
-  const player = leader();
-  if(!player || !readers.includes(player)) return;
+  if(!playerReads(readers)) return;
   const total = save.roll + save.base + save.modifier;
   const parts =
     (save.base ? format([Str.SAVE_BASE, save.base]) : '') +

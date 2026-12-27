@@ -3,6 +3,7 @@ import { GameEffectSetStateType } from "@core/enums/effects/GameEffectSetStateTy
 import { GameEngineType } from "@core/enums/engine/GameEngineType";
 import { ModuleItemCostTable } from "@core/enums/module/ModuleItemCostTable";
 import { ModuleItemProperty } from "@core/enums/module/ModuleItemProperty";
+import { logAbilityReduced } from "@engine/combat/combatLog";
 import { GameState } from "@engine/runtime/GameState";
 import { hasImmunityType } from "@engine/effects/hasteSlow";
 import { isSetStateImmune } from "@engine/effects/setStateEffect";
@@ -66,6 +67,7 @@ const ON_HIT_STATES: Record<number, { state: number; impact?: number; visuals: n
 /** Save DC when the property names none. */
 const DEFAULT_DC = 20;
 const ABILITY_DAMAGE_SECONDS = 30;
+const ABILITY_DAMAGE_POINTS = 1;
 const IMMUNITY_SLOW = 9;
 const KNOCKDOWN_SECONDS = 0.1;
 
@@ -127,7 +129,7 @@ function build(attacker: Creature, target: Creature, type: OnHitType, param: num
       return [
         visual(0x5b, ABILITY_DAMAGE_SECONDS),
         link(
-          make(new factory.EffectAbilityDecrease(), TEMPORARY, ABILITY_DAMAGE_SECONDS, param, 1),
+          make(new factory.EffectAbilityDecrease(), TEMPORARY, ABILITY_DAMAGE_SECONDS, param, ABILITY_DAMAGE_POINTS),
           TEMPORARY, ABILITY_DAMAGE_SECONDS, icon(0x1c, TEMPORARY, ABILITY_DAMAGE_SECONDS)
         ),
       ];
@@ -180,6 +182,9 @@ export function createWeaponOnHitEffects(attacker: Creature, target: Creature, w
     const dc = getCostTableNumber(ModuleItemCostTable.OnHitDC_saves, property.costValue) || DEFAULT_DC;
     if(savesAgainst(target, attacker, type, dc) || isImmune(target, attacker, type)) continue;
     effects.push(...build(attacker, target, type, property.param1Value, rounds * (isTSL ? 3 : 6)));
+    if(type === OnHitType.ABILITY_DAMAGE){
+      logAbilityReduced(target, attacker, property.param1Value, ABILITY_DAMAGE_POINTS, ABILITY_DAMAGE_SECONDS);
+    }
   }
   return effects;
 }
