@@ -60,6 +60,7 @@ import { isModuleSignalTarget, moduleLocalTarget } from "@engine/nwscript/module
 import { NWScriptDataType } from "@core/enums/nwscript/NWScriptDataType";
 import { EngineMode } from "@engine/enums/engine/EngineMode";
 import { GameEngineType } from "@core/enums/engine/GameEngineType";
+import { difficultyMineDC } from "@engine/actions/mineSkill";
 import { CreatureClass } from "@engine/combat/CreatureClass";
 import { CombatFeatType } from "@core/enums/combat/CombatFeatType";
 import { isAutoLevelUpNPCs } from "@engine/controls/gameplayOptions";
@@ -7744,7 +7745,8 @@ NWScriptDefK1.Actions = {
     args: [NWScriptDataType.OBJECT],
     action: function(this: NWScriptInstance, args: [GameObject]){
       if(isGameObject(args[0])){
-        return args[0].trapDisarmDC;
+        const dc = args[0].trapDisarmDC ?? (args[0] as any).disarmDC ?? 0;
+        return GameState.GameKey === GameEngineType.TSL ? difficultyMineDC(dc) : dc;
       }
       return NW_FALSE;
     }
@@ -7756,7 +7758,8 @@ NWScriptDefK1.Actions = {
     args: [NWScriptDataType.OBJECT],
     action: function(this: NWScriptInstance, args: [GameObject]){
       if(isGameObject(args[0])){
-        return args[0].trapDetectDC;
+        const dc = args[0].trapDetectDC ?? 0;
+        return GameState.GameKey === GameEngineType.TSL ? difficultyMineDC(dc) : dc;
       }
       return NW_FALSE;
     }

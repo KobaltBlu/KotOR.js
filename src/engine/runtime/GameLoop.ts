@@ -16,6 +16,7 @@ import { GpuOdysseyModel } from "@engine/render/gpu/GpuOdysseyModel";
 import { flushWorldMatrices } from "@engine/render/worldMatrix";
 import { GameStateEvents } from "@engine/runtime/GameStateEvents";
 import { soundListener } from "@engine/runtime/soundListener";
+import { findAreaExitAhead } from "@engine/module/occupancy/areaExitPrompt";
 import { AutoPauseManager } from "@engine/managers";
 import { flushGuiMatrices } from "@engine/gui/guiMatrix";
 import { EngineModeController } from '@engine/runtime/EngineModeController';
@@ -24,6 +25,8 @@ import { PresentTimings } from "@engine/debug/PresentTimings";
 
 /** How far ahead of the camera conversations gather their lights (metres). */
 const DIALOG_LIGHT_FOCUS_DISTANCE = 5;
+
+const exitLookDirection = new Vector3();
 
 /**
  * Main update loop, mode ticks, and viewport/shadow prep before render.
@@ -230,8 +233,10 @@ export class GameLoop {
       GameState.FadeOverlayManager.Update(delta);
     }
 
-    if(GameState.MenuManager.InGameAreaTransition)
+    if(GameState.MenuManager.InGameAreaTransition){
+      GameLoop.updateAreaExitPrompt();
       GameState.MenuManager.InGameAreaTransition.updateAreaTransitionGUI();
+    }
 
     const { position, forward, up } = soundListener();
     AudioEngine.GetAudioEngine().update(delta, position, forward, up);
@@ -297,6 +302,17 @@ export class GameLoop {
 
   static UpdateGUI(_delta: number = 0): void {
     //NOP
+  }
+
+  /** The prompt names whichever way out the player is looking at. */
+  private static updateAreaExitPrompt(): void {
+    const area = GameState.module?.area;
+    if(!area || !GameState.currentCamera || GameState.Mode !== EngineMode.INGAME) return;
+    const player = GameState.PartyManager.getCurrentPlayer();
+    exitLookDirection.set(0, 0, -1).applyQuaternion(GameState.currentCamera.quaternion);
+    GameState.MenuManager.InGameAreaTransition.setTransitionObject(
+      player ? findAreaExitAhead(area, player, exitLookDirection, GameState.GameKey === GameEngineType.TSL) : undefined
+    );
   }
 
   static updateViewportFrustum(): void {

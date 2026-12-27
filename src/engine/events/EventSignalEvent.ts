@@ -12,7 +12,7 @@ import EngineLocation from "@engine/runtime/EngineLocation";
 import { GameState } from "@engine/runtime/GameState";
 import type { Creature } from "@engine/module/creature/Creature";
 import type { Item } from "@engine/module/Item";
-import { disarmMinedObject, runMineEvent } from "@engine/actions/minedObject";
+import { disarmMinedObject, isSafeFromGroundMines, runMineEvent } from "@engine/actions/minedObject";
 
 import { isCreature } from "@engine/module/guards/isCreature";
 import { isAreaEffect } from "@engine/module/guards/isAreaEffect";
@@ -306,6 +306,11 @@ export class EventSignalEvent extends GameEvent {
         if(isDoor(obj) || isPlaceable(obj)){
           runMineEvent(obj, this.getCaller(), this.ints);
         }else if(isTrigger(obj)){
+          // Even a botched disarm doesn't set it off for someone mines spare.
+          if(isSafeFromGroundMines(this.getCaller())){
+            obj.trapTriggered = false;
+            break;
+          }
           const instance = obj.getScriptInstance(ScriptHook.TriggerOnTrapTriggered);
           if(instance){
             instance.enteringObject = this.getCaller();

@@ -107,6 +107,18 @@ export class AudioLoader {
     throw new Error(`LoadStreamSound: could not read "${resRef}.wav" from streamsounds / streamwaves / streamvoice / Override`);
   }
 
+  /** The sting that ends a fight. TSL looks among the music before the sounds. */
+  static async LoadStinger (resRef: string, musicFirst: boolean) {
+    if(musicFirst){
+      try{
+        return await AudioLoader.LoadMusic(resRef);
+      }catch{
+        /* not among the music */
+      }
+    }
+    return AudioLoader.LoadStreamSound(resRef);
+  }
+
   static async LoadStreamWave (resRef: string) {
     let snd = ResourceLoader.getResource(ResourceTypes['wav'], resRef);
     if(!snd && GameFolderLoader.isIndexingStreamAudio){

@@ -18,6 +18,7 @@ import { NWScriptEvent } from "@engine/nwscript/events";
 import type { NWScriptInstance } from "@engine/nwscript/NWScriptInstance";
 import { enterModuleTransition } from "@engine/module/moduleTransition";
 import { getDefaultRuntimeContext } from "@engine/runtime/context";
+import { isSafeFromGroundMines } from "@engine/actions/minedObject";
 import { GameObjectLoadPipeline } from "@engine/module/serialization/GameObjectLoadPipeline";
 import { triggerSerializer } from "@engine/module/serialization/TriggerSerializer";
 import {
@@ -407,7 +408,8 @@ export class Trigger extends GameObject {
   }
 
   canTrigger(object: GameObject): boolean {
-    return this.isHostile(object) && (!this.triggered || !this.trapOneShot);
+    return this.isHostile(object) && (!this.triggered || !this.trapOneShot) &&
+      !isSafeFromGroundMines(object);
   }
 
   /**

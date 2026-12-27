@@ -70,6 +70,8 @@ import {
 
 /** TSL shows a broken container's contents only to a leader this close (m). */
 const TSL_BREAK_OPEN_RANGE = 3;
+/** placeableobjsnds.2da row of a corpse. */
+const CORPSE_SOUND_ROW = 53;
 
 interface AnimStateInfo {
   lastAnimState: ModulePlaceableAnimState;
@@ -578,12 +580,26 @@ export class Placeable extends GameObject {
     return this.placeableAppearance;
   }
 
+  /**
+   * The placeableobjsnds.2da row this placeable sounds like. K1: a loot bag
+   * whose corpse still lies there sounds like a corpse being searched.
+   */
+  private getSoundRow(): number {
+    if(
+      GameState.GameKey !== GameEngineType.TSL && this.isBodyBag && !this.isBodyBagVisible &&
+      this.area?.corpseCache?.hasSourceCreatureId(this.sourceCreatureId)
+    ){
+      return CORPSE_SOUND_ROW;
+    }
+    return this.getAppearance()?.soundapptype;
+  }
+
   getObjectSounds(){
     let result = {"__rowlabel":-1,"label":"","armortype":"","opened":"****","closed":"****","destroyed":"****","used":"****","locked":"****"};
     const apppearance = this.getAppearance();
     if(!apppearance) return result;
 
-    const soundIdx = apppearance.soundapptype;
+    const soundIdx = this.getSoundRow();
     if(!isNaN(soundIdx) && soundIdx >= 0){
       const table = GameState.TwoDAManager.datatables.get('placeableobjsnds');
       if(table && typeof table.rows[soundIdx] !== 'undefined'){
@@ -662,7 +678,28 @@ export class Placeable extends GameObject {
     }
   }
 
+  /** The sound that goes with leaving one lasting pose for another, if any. */
+  private getPoseChangeSound(from: ModulePlaceableAnimState, to: ModulePlaceableAnimState): ModulePlaceableObjectSound | undefined {
+    if(from === to || this.isCorpse || !this.model) return undefined;
+    if(to === ModulePlaceableAnimState.DEAD) return ModulePlaceableObjectSound.DESTROYED;
+    const isSwitchPose = (state: ModulePlaceableAnimState) =>
+      state === ModulePlaceableAnimState.ACTIVATE || state === ModulePlaceableAnimState.DEACTIVATE;
+    const hasClip = (state: ModulePlaceableAnimState) => {
+      const name = this.animationConstantToAnimation(state)?.name?.toLowerCase().trim();
+      return !!name && !!this.model.odysseyAnimationMap?.has(name);
+    };
+    if(isSwitchPose(to)){
+      return hasClip(to) ? ModulePlaceableObjectSound.USED : undefined;
+    }
+    if(to === ModulePlaceableAnimState.DEFAULT && isSwitchPose(from)){
+      return hasClip(from) && hasClip(to) ? ModulePlaceableObjectSound.USED : undefined;
+    }
+    return undefined;
+  }
+
   setAnimationState(animState: ModulePlaceableAnimState = ModulePlaceableAnimState.DEFAULT){
+    const sound = this.getPoseChangeSound(this.animStateInfo.currentAnimState, animState);
+    if(sound !== undefined) this.playObjectSound(sound);
     this.animStateInfo.currentAnimState = animState;
     this.animState = animState;
     this.animStateInfo.lastAnimState = this.animState;

@@ -1317,7 +1317,7 @@ export class Area extends GameObject {
       const resRef = row?.[key];
       if(!resRef || resRef === '****') continue;
       try{
-        const data = await AudioLoader.LoadStreamSound(resRef);
+        const data = await AudioLoader.LoadStinger(resRef, GameState.GameKey === GameEngineType.TSL);
         stingerBuffers.push(data.buffer as ArrayBuffer);
       }catch(e){
         console.warn('Battle Stinger not found', resRef, e);

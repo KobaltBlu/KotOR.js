@@ -1,3 +1,4 @@
+import { GameEngineType } from "@core/enums/engine/GameEngineType";
 import { matchNextHeardString } from "@engine/combat/speakStringBroadcast";
 import { GameObject } from "@engine/module/game-object/GameObject";
 import { GpuOdysseyModel } from "@engine/render/gpu/GpuOdysseyModel";
@@ -1197,16 +1198,10 @@ export class Door extends GameObject {
 
   onEnter(object: GameObject){
     object.lastDoorEntered = this;
-    if(this.getLinkedToModule() && this.isPassable()){
-      GameState.MenuManager.InGameAreaTransition.setTransitionObject(this);
-    }
   }
 
   onExit(object: GameObject){
     object.lastDoorEntered = undefined;
-    if(this.getLinkedToModule()){
-      GameState.MenuManager.InGameAreaTransition.unsetTransitionObject(this);
-    }
   }
 
   load(){
@@ -1216,6 +1211,8 @@ export class Door extends GameObject {
         refField: 'TemplateResRef',
         resourceKey: 'utd',
         runtimeResRef: this.getTemplateResRef(),
+        // K1 doors go by their template's tag; TSL lets the area rename them.
+        blueprintWins: GameState.GameKey === GameEngineType.TSL ? [] : ['Tag'],
       });
       if(!merged){
         console.error('Failed to load Door template');

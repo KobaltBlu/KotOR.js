@@ -1,5 +1,6 @@
 import { ScriptHook, SignalEventType, SkillType } from "@core/enums";
 import { CombatActionType } from "@core/enums/combat/CombatActionType";
+import { CombatFeatType } from "@core/enums/combat/CombatFeatType";
 import { GameEngineType } from "@core/enums/engine/GameEngineType";
 import { hasImmunityType } from "@engine/effects/hasteSlow";
 import { FeedbackMessageManager } from "@engine/managers/FeedbackMessageManager";
@@ -83,6 +84,20 @@ export function signalTrapTriggered(target: GameObject, triggerer: GameObject){
     (target as any).trapTriggered = true;
   }
   queueMineEvent(target, triggerer, [1]);
+}
+
+/**
+ * True for a creature no mine on the ground goes off for: one immune to traps,
+ * and in TSL one with Mine Immunity or, in the party, one led by a character
+ * with Point Guard.
+ */
+export function isSafeFromGroundMines(creature: GameObject): boolean {
+  if(!isCreature(creature)) return false;
+  if(hasImmunityType(creature, IMMUNITY_TRAP)) return true;
+  if(GameState.GameKey !== GameEngineType.TSL) return false;
+  if(creature.getHasFeat(CombatFeatType.MINE_IMMUNITY)) return true;
+  return !!creature.isPartyMember() &&
+    !!GameState.PartyManager.getCurrentPlayer()?.getHasFeat(CombatFeatType.POINT_GUARD);
 }
 
 /** Lock blasting bonus for a mine, by its traps.2da row (TSL). */

@@ -29,6 +29,23 @@ export function segmentsCrossXY(
   return t >= 0 && t <= 1 && u >= 0 && u <= 1;
 }
 
+/** As {@link segmentsCrossXY}, also giving the point where they meet (its z is left alone). */
+export function segmentCrossingXY(
+  a: XYPoint,
+  b: XYPoint,
+  c: XYPoint,
+  d: XYPoint,
+  out: XYPoint
+): boolean {
+  if(!segmentsCrossXY(a, b, c, d)) return false;
+  const abx = b.x - a.x, aby = b.y - a.y;
+  const cdx = d.x - c.x, cdy = d.y - c.y;
+  const t = ((c.x - a.x) * cdy - cdx * (c.y - a.y)) / (abx * cdy - cdx * aby);
+  out.x = a.x + abx * t;
+  out.y = a.y + aby * t;
+  return true;
+}
+
 /** Whether a walked line touches any side of a polygon. */
 export function crossesXYPolygon(
   from: XYPoint,

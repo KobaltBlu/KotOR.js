@@ -49,13 +49,14 @@ export function commitMovement(
   });
 
   // Linked open door cross: warp without applying XY (retail reject-through-door).
-  // Also queue OnClicked so DoorOnClick scripts still run.
+  // OnClick scripts are for doors that lead nowhere else (both games).
   if(result.blockAfterDoorSignal && result.crossedTransition){
     const door = result.crossedTransition;
     if(isDoor(door) && door.getLinkedToModule?.() && door.isPassable?.()){
       door.transitNPC(creature);
+    }else{
+      signalDoorClicked(creature, door);
     }
-    signalDoorClicked(creature, door);
     applyContact(creature, result, context);
     creature.speed = 0;
     creature.force = 0;
