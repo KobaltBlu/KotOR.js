@@ -6,6 +6,7 @@ import { EngineMode } from "@engine/enums/engine/EngineMode";
 import { EngineState } from "@engine/enums/engine/EngineState";
 import { AudioEngine } from "@engine/audio/AudioEngine";
 import { SoundMode } from "@core/enums/audio/SoundMode";
+import { GameEngineType } from "@core/enums/engine/GameEngineType";
 
 /**
  * AutoPauseManager class.
@@ -143,7 +144,10 @@ export class AutoPauseManager {
       this.CurrentReason = reason;
       GameState.State = EngineState.PAUSED;
       // SetPausedByCombat(1) → SetSoundMode(2) — SFX pause, music stays.
-      AudioEngine.SetSoundMode(SoundMode.PAUSE, 0);
+      // TSL keeps the sounds of the world going behind an open container.
+      if(reason !== AutoPauseState.Container || GameState.GameKey !== GameEngineType.TSL){
+        AudioEngine.SetSoundMode(SoundMode.PAUSE, 0);
+      }
       if(typeof this.onPauseStateChange === 'function'){
         this.onPauseStateChange(reason);
       }

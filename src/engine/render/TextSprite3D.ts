@@ -82,13 +82,16 @@ export class TextSprite3D {
 
     switch(type){
       case TextSprite3DType.FRIENDLY:
-        this.color.setRGB(0, 1, 0);
+        this.color.setRGB(0.28, 0.92, 0.11);
       break;
       case TextSprite3DType.HOSTILE:
-        this.color.setRGB(1, 0, 0);
+        this.color.setRGB(0.74, 0.11, 0);
       break;
       case TextSprite3DType.INFORMATION:
-        this.color.setRGB(0.5, 0, 0.5);
+        this.color.setRGB(0.95, 0, 0.85);
+      break;
+      case TextSprite3DType.LEVEL:
+        this.color.setRGB(0.98, 0.45, 0);
       break;
       default:
         this.color.setRGB(1, 1, 1);

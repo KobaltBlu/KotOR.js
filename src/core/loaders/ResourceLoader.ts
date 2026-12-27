@@ -74,6 +74,27 @@ export class ResourceLoader {
   /** Override files known by name but not read yet: resType -> resref -> path. */
   static OverrideFiles: Map<number, Map<string, string>> = new Map();
 
+  /** patch.erf: its files come after Override and before everything else. */
+  static PatchArchive: ERFObject | undefined;
+  static PatchFiles: Map<number, Map<string, Uint8Array>> = new Map();
+
+  /** Textures are read from the archive when asked for; the rest is small and kept. */
+  static async setPatchArchive(archive: ERFObject | undefined): Promise<void> {
+    ResourceLoader.PatchArchive = archive;
+    ResourceLoader.PatchFiles = new Map();
+    for(const key of archive?.keyList ?? []){
+      if(key.resType === ResourceTypes['tpc']) continue;
+      let byRef = ResourceLoader.PatchFiles.get(key.resType);
+      if(!byRef){ byRef = new Map(); ResourceLoader.PatchFiles.set(key.resType, byRef); }
+      byRef.set(key.resRef.toLocaleLowerCase(), await archive.getResourceBufferByResRef(key.resRef, key.resType));
+    }
+  }
+
+  static getPatchFile(resId: number, resRef: string): Uint8Array | undefined {
+    if(ResourceLoader.OverrideFiles.get(resId)?.has(resRef)) return undefined;
+    return ResourceLoader.PatchFiles.get(resId)?.get(resRef);
+  }
+
   /** Note an override file so loadResource reads it on first request. */
   static registerOverrideFile(resId: number, resRef: string, file: string){
     let byRef = ResourceLoader.OverrideFiles.get(resId);
@@ -287,6 +308,9 @@ export class ResourceLoader {
     if(ResourceLoader.CacheScopes[CacheScope.OVERRIDE].get(resId).has(resRef)){
       return ResourceLoader.CacheScopes[CacheScope.OVERRIDE].get(resId).get(resRef);
     }
+
+    const patched = ResourceLoader.getPatchFile(resId, resRef);
+    if(patched) return patched;
 
     if(ResourceLoader.CacheScopes[CacheScope.MODULE].get(resId).has(resRef)){
       return ResourceLoader.CacheScopes[CacheScope.MODULE].get(resId).get(resRef);

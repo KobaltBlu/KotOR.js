@@ -1,3 +1,4 @@
+import { rememberTitleScreen } from "@engine/games/tsl/titleScreen";
 import * as path from "path";
 import { findLastLoadedSave, lastLoadedSaveKey } from "@engine/save/lastLoadedSave";
 import { GFFObject } from "@core/resource/GFFObject";
@@ -1161,6 +1162,7 @@ export class SaveGame {
     const save_dir_name = Utility.PadInt(save_id, 6)+' - Game'+(save_id-1);
     const save_dir = await SaveGame.ensureSlotFolder(save_dir_name);
     await SaveGame.writeSaveFolder(save_dir, save_dir_name, name, save_id, true);
+    rememberTitleScreen();
   }
 
   /**

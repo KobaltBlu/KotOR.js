@@ -2561,6 +2561,7 @@ export class Creature extends GameObject {
 
     if(this.isHostile(callee) && !this.isDead()){
       const attacker = GameState.PartyManager.getCurrentPlayer();
+      if(attacker?.area?.restrictMode) return;
       const attack = () => {
         if(GameState.TutorialManager?.interruptAttack?.(attack)) return;
         attacker.playerAttackCreature(this, undefined);

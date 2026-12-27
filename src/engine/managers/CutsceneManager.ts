@@ -869,6 +869,7 @@ export class CutsceneManager {
     // Stop party locomotion before DIALOG mode. Cam-relative axes/velocity stay
     // sticky after key-map switch, and module still ticks during dialog.
     this.stopPartyLocomotionForDialog();
+    if(GameState.MenuManager.MenuContainer?.isVisible?.()) GameState.MenuManager.MenuContainer.close();
 
     EngineModeController.SetEngineMode(EngineMode.DIALOG);
     // Enemies still in view afterwards count as newly sighted.

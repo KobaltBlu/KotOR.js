@@ -1,6 +1,7 @@
 import * as path from "path";
 import { GameFileSystem } from "@core/filesystem/GameFileSystem";
 import { ResourceLoader } from "@core/loaders/ResourceLoader";
+import { ERFObject } from "@core/resource/ERFObject";
 import { ResourceTypes } from "@core/resource/ResourceTypes";
 import { CacheScope } from "@core/enums/resource/CacheScope";
 
@@ -105,6 +106,15 @@ export class GameFolderLoader {
         });
       }
     }
+  }
+
+  /** The first game's updates come in patch.erf, whose files replace the ones the game shipped with. */
+  static async loadPatch(): Promise<void> {
+    if(!(await GameFileSystem.exists('patch.erf'))){
+      await ResourceLoader.setPatchArchive(undefined);
+      return;
+    }
+    await ResourceLoader.setPatchArchive(await new ERFObject('patch.erf').load());
   }
 
   /**

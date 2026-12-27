@@ -19,7 +19,6 @@ import { WeaponType } from "@core/enums/combat/WeaponType";
 import { DamageType } from "@core/enums/combat/DamageType";
 import { DiceType } from "@core/enums/combat/DiceType";
 import { GameEngineType } from "@core/enums/engine/GameEngineType";
-import { FeedbackOption } from "@engine/enums/engine/FeedbackOption";
 import { GameEffectDurationType } from "@core/enums/effects/GameEffectDurationType";
 import { TextSprite3D } from "@engine/render/TextSprite3D";
 import { CombatAttackData } from "@engine/combat/CombatAttackData";
@@ -42,6 +41,7 @@ import {
   VFX_COM_BLASTER_IMPACT_GROUND,
 } from "@engine/combat/rangedImpactVfx";
 import { playHitFlinch, playHitSparks } from "@engine/combat/hitSparks";
+import { showsNumbersFor } from "@engine/combat/floatingNumbers";
 import { playSpecialAttackVisual } from "@engine/combat/specialAttackVisuals";
 import { hasVisualLos } from "@engine/pathfinding/visualLos";
 import { GameState } from "@engine/runtime/GameState";
@@ -186,15 +186,7 @@ export class CombatRound {
    * DEBUG_COMBAT_FLOATY_ALL_ATTACKERS restores pre-alignment (any attacker).
    */
   static shouldShowCombatFloaty(attacker: GameObject | undefined): boolean {
-    if(!attacker) return false;
-    if(!GameState.FeedbackMessageManager.GetFeedbackTypeEnabled(FeedbackOption.FloatingNumbers)){
-      return false;
-    }
-    if(GameState.DEBUG_COMBAT_FLOATY_ALL_ATTACKERS){
-      return true;
-    }
-    const player = GameState.PartyManager.getCurrentPlayer();
-    return !!player && attacker === player;
+    return showsNumbersFor(attacker);
   }
 
   /**
@@ -1440,9 +1432,6 @@ export class CombatRound {
         attack.reactObject as Creature,
         { scriptedResults: scripted }
       );
-      if(attack.reactObject && showFloaty){
-        TextSprite3D.CreateOnObject(attack.reactObject, attack.getTotalDamage().toString(), TextSprite3DType.HOSTILE, 1500);
-      }
     }else if(
       (attack.attackResult == AttackResult.MISS || attack.attackResult == AttackResult.REFLECTED) &&
       attack.reactObject

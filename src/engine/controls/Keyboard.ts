@@ -128,7 +128,8 @@ export class Keyboard {
 
   onKeyDown(e: KeyboardEvent) {
     const code = e.code as KeyboardAction;
-    if(e.shiftKey || e.ctrlKey || e.altKey || e.metaKey){
+    // Shift, Ctrl and Alt don't change what a key does, but the system's own combinations are left alone.
+    if(e.metaKey || (e.altKey && code == KeyboardAction.Tab)){
       return;
     }
 
@@ -137,9 +138,14 @@ export class Keyboard {
       e.preventDefault();
     }
 
-    if(input){
+    // Holding a key down is one press; the few actions that repeat time it themselves.
+    if(input && !e.repeat){
       input.keyDown();
     }
+  }
+
+  isShiftHeld(): boolean {
+    return !!(this.action.ShiftLeft?.down || this.action.ShiftRight?.down);
   }
 
   onKeyUp(e: KeyboardEvent){

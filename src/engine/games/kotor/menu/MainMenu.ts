@@ -169,8 +169,12 @@ export class MainMenu extends GameMenu {
     }
   }
 
+  /** Get the 3D view ready for a new visit to the title screen. */
+  protected async prepareScene(): Promise<void> {}
+
   async Start(){
     this.manager.ClearMenus();
+    await this.prepareScene().catch((e) => console.error(e));
     const music = AudioLoader.LoadMusic(this.bgMusicResRef);
     // Show the menu whole: its textures finish loading first, then everything
     // appears on the same frame.

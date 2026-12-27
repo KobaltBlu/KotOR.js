@@ -69,7 +69,7 @@ describe('auto level-up', () => {
     expect(showConfirmString.mock.calls[0][0]).toBe('from level 3 to level 6');
     expect(autoLevelUp).not.toHaveBeenCalled();
     (showConfirmString.mock.calls[0][1] as () => void)();
-    expect(autoLevelUp).toHaveBeenCalledWith(hero);
+    expect(autoLevelUp).toHaveBeenCalledWith(hero, false);
     expect(menu.updateCharacterStats).toHaveBeenCalledWith(hero);
   });
 });

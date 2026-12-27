@@ -1,3 +1,4 @@
+import { rememberTitleScreen } from "@engine/games/tsl/titleScreen";
 import { EngineState } from "@engine/enums/engine/EngineState";
 import { MenuSaveLoadMode } from "@core/enums/gui/MenuSaveLoadMode";
 import { GameState } from "@engine/runtime/GameState";
@@ -101,6 +102,7 @@ export class MenuOptions extends K1_MenuOptions {
 
       this.BTN_QUIT.addEventListener('click', () => {
         GameState.MenuManager.InGameConfirm.showConfirmDialog(42348, () => {
+          rememberTitleScreen();
           ModuleLoadCoordinator.UnloadModule();
           GameState.State = EngineState.RUNNING;
                 

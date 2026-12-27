@@ -508,7 +508,7 @@ export class GameMenu {
   }
 
   /** One of the in-game menu's screens, with the shared tab bar. */
-  protected isTabScreen(): boolean {
+  isTabScreen(): boolean {
     return !!this.childMenu && this.childMenu === this.manager?.MenuTop;
   }
 

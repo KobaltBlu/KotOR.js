@@ -4,6 +4,7 @@ import { ResourceTypes } from "@core/resource/ResourceTypes";
 import { GameFileSystem } from "@core/filesystem/GameFileSystem";
 import { ERFManager } from "@core/managers/ERFManager";
 import { KEYManager } from "@core/managers/KEYManager";
+import { ResourceLoader } from "@core/loaders/ResourceLoader";
 import { OdysseyCompressedTexture } from "@engine/render/odyssey";
 import { IFindTPCResult } from "@core/interface/graphics/IFindTPCResult";
 import { TextureLoaderState } from "@engine/loaders/TextureLoaderState";
@@ -25,6 +26,10 @@ export class TPCLoader {
   
   async findTPC( resRef: string ): Promise<IFindTPCResult> {
     resRef = resRef.toLocaleLowerCase();
+
+    const patch = ResourceLoader.PatchArchive;
+    const patched = patch?.getResourceInfo(resRef, ResourceTypes['tpc']);
+    if(patched) return { pack: TextureLoaderState.TextureQuality || 2, buffer: await patch.getResourceBuffer(patched) };
 
     const guiPack = await ERFManager.getERF('swpc_tex_gui');
     let erfResource = guiPack?.getResourceInfo(resRef, ResourceTypes['tpc']);

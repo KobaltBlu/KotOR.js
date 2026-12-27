@@ -4,6 +4,7 @@ import { EngineMode } from "@engine/enums/engine/EngineMode";
 import { AudioEngine } from "@engine/audio/AudioEngine";
 import { YUVFrame, computeBinkFrameLayout, binkChromaVisibleWidth } from "@engine/video/BinkVideoDecoder";
 import { MainMovies } from "@engine/games/kotor/menu/MainMovies";
+import { noteQueuedMovie } from "@engine/games/tsl/titleScreen";
 import { SoundMode } from "@core/enums/audio/SoundMode";
 import { EngineModeController } from '@engine/runtime/EngineModeController';
 import type { MovieFrame } from "@engine/video/MovieFrame";
@@ -156,6 +157,7 @@ export class VideoManager {
    */
   static queueMovie(movieName: string, skippable: boolean = false): void {
     if (!movieName) return;
+    noteQueuedMovie(movieName);
     this.movieQueue.push({ name: movieName, skippable });
   }
 

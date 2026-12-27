@@ -16,6 +16,7 @@ import { CharGenAttribute } from "@core/enums/chargen/CharGenAttribute";
 import { TalentFeat } from "@engine/talents/TalentFeat";
 import { TalentSpell } from "@engine/talents/TalentSpell";
 import type { CreatureClass } from "@engine/combat/CreatureClass";
+import { floatLevel } from "@engine/combat/floatingNumbers";
 import { recommendedForcePowers } from "@engine/rules/forcePowerChart";
 import { ScriptHook } from "@core/enums/module/ScriptHook";
 import { isFeatBarredForCompanion, isFeatGrantedAt } from "@engine/rules/grantedFeats";
@@ -350,9 +351,10 @@ export class LevelUpManager {
 
   /**
    * AutoLevelup — build recommended draft and apply.
-   * Loops while XP remains sufficient for another level.
+   * Loops while XP remains sufficient for another level. The new level floats
+   * over the creature, except when asked for on the character screen.
    */
-  public static autoLevelUp(creature: Creature){
+  public static autoLevelUp(creature: Creature, showLevel = true){
     let leveled = false;
     while(creature.canLevelUp()){
       const draft = LevelUpManager.buildAutoLevelUpDraft(creature);
@@ -360,6 +362,7 @@ export class LevelUpManager {
       if(!LevelUpManager.applyLevelUp(creature, draft)) break;
       leveled = true;
     }
+    if(leveled && showLevel) floatLevel(creature, creature.getTotalClassLevel());
     return leveled;
   }
 

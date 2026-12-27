@@ -1,3 +1,4 @@
+import { rememberTitleScreen } from "@engine/games/tsl/titleScreen";
 import { GameState } from "@engine/runtime/GameState";
 import { GameMenu } from "@engine/gui";
 import type { GUIListBox, GUILabel, GUIButton } from "@engine/gui";
@@ -137,6 +138,7 @@ export class MainMovies extends GameMenu {
     }
     GameState.iniConfig.setProperty(key, byte);
     GameState.iniConfig.save();
+    rememberTitleScreen();
   }
 
   protected stripMovieExtension(filename: string): string {

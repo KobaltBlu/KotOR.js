@@ -257,7 +257,7 @@ export class MenuCharacter extends GameMenu {
     if(!this.canLevelUpHere()) return;
     const levels = [character.getTotalClassLevel(), character.getEffectiveLevel()].map(String);
     this.manager.InGameConfirm.showConfirmString(formatTlkWithCustoms(STRREF_AUTO_LEVEL_UP, levels), () => {
-      GameState.LevelUpManager.autoLevelUp(character);
+      GameState.LevelUpManager.autoLevelUp(character, false);
       this.updateCharacterStats(character);
     });
   }

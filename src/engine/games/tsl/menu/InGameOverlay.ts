@@ -12,6 +12,7 @@ import { TextureLoader } from "@engine/loaders/TextureLoader";
 import { EngineModeController } from '@engine/runtime/EngineModeController';
 import { GUINode } from "@engine/gui/GUINode";
 import { KeyMapAction } from "@core/enums/controls/KeyMapAction";
+import { askSoloMode } from "@engine/menu/soloModeQuery";
 
 const TLK_HELP_EQUIP = 31387;
 const TLK_HELP_INVENTORY = 48621;
@@ -299,7 +300,7 @@ export class InGameOverlay extends K1_InGameOverlay {
 
       this.TB_SOLO.addEventListener('click', (e) => {
         e.stopPropagation();
-        GameState.PartyManager.setSoloMode(!GameState.SOLOMODE);
+        askSoloMode();
       });
 
       this.TB_STEALTH.addEventListener('click', (e) => {

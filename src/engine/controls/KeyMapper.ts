@@ -48,8 +48,11 @@ export class Keymap {
   icfreelook: boolean = false;
   icmovie:    boolean = false;
 
+  /** Held down, the action happens again after `repeatwait` ms and then every `repeatrate` ms. */
+  repeatable: boolean = false;
   repeatwait: number = -1;
   repeatrate: number = -1;
+  private repeatTimer: number = 0;
   scale:      number =  0;
   scalemag:   number =  0;
   scaleexp:   number =  0;
@@ -64,6 +67,20 @@ export class Keymap {
 
   setProcessor(callback: KeymapProcessorCallback){
     this.processCallback = callback;
+  }
+
+  /** Whether the action happens this frame: on the press and, for a repeating one, while the key stays down. */
+  fires(delta: number = 0): boolean {
+    if(this.gamepadInput?.pressed) return true;
+    if(this.keyboardInput?.pressed){
+      this.repeatTimer = this.repeatwait;
+      return true;
+    }
+    if(!this.repeatable || !(this.repeatrate > 0) || !this.keyboardInput?.down) return false;
+    this.repeatTimer -= delta * 1000;
+    if(this.repeatTimer > 0) return false;
+    this.repeatTimer = this.repeatrate;
+    return true;
   }
 
   /** keymap category_flags from ICPC* columns. */
@@ -117,6 +134,7 @@ export class Keymap {
     if(typeof row.icfreelook !== 'undefined')   keymap.icfreelook   = row.icfreelook    == '****' ? false : parseInt(row.icfreelook) ? true : false;
     if(typeof row.icmovie !== 'undefined')      keymap.icmovie      = row.icmovie       == '****' ? false : parseInt(row.icmovie) ? true : false;
 
+    if(typeof row.repeatable !== 'undefined')   keymap.repeatable   = row.repeatable    == '****' ? false : parseInt(row.repeatable) ? true : false;
     if(typeof row.repeatwait !== 'undefined')   keymap.repeatwait   = row.repeatwait    == '****' ? -1    : parseInt(row.repeatwait);
     if(typeof row.repeatrate !== 'undefined')   keymap.repeatrate   = row.repeatrate    == '****' ? -1    : parseInt(row.repeatrate);
     if(typeof row.scale !== 'undefined')        keymap.scale        = row.scale         == '****' ?  0    : parseInt(row.scale);

@@ -32,6 +32,7 @@ import { GameObjectConstant } from "@core/enums/module/GameObjectConstant";
 import { AILevel } from "@core/enums/module/AILevel";
 import { ActionType } from "@core/enums/actions/ActionType";
 import type { GameObject } from "@engine/module/game-object/GameObject";
+import { rememberFormerLeaderTarget } from "@engine/combat/combatEngagement";
 import { getPathPersonalSpace } from "@engine/combat/attackRange";
 import { partyFollowPath } from "@engine/pathfinding/PartyFollowPath";
 import { PartyFollowState } from "@engine/pathfinding/partyFollow";
@@ -1306,6 +1307,7 @@ export class PartyManager {
     while(PartyManager.party[0] !== pm){
       PartyManager.party.push(PartyManager.party.shift());
     }
+    rememberFormerLeaderTarget(previous);
     PartyManager.HandOverPerception(previous, pm);
     PartyManager.ProcessEventListener('change', [pm]);
     PartyManager.UpdateLeader();

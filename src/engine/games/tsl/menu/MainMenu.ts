@@ -10,6 +10,8 @@ import { OdysseyModel } from "@engine/odyssey";
 import { ApplicationProfile } from "@core/utility/ApplicationProfile";
 import { WebAppWindow } from "@core/utility/WebAppWindow";
 import { MainMenu as K1_MainMenu } from "@engine/games/kotor/menu/MainMenu";
+import { PLAYER_TITLE_SCENE, titlePlayer, titleScene, titleSceneModel } from "@engine/games/tsl/titleScreen";
+import type { Item } from "@engine/module";
 
 /** Band, as a fraction of the 3D view, over which its edges fade out. */
 const MAIN_MENU_EDGE_FADE = 0.12;
@@ -42,6 +44,9 @@ export class MainMenu extends K1_MainMenu {
   declare BTN_EXIT: GUIButton;
 
   bgMusicResRef: string = 'mus_sion';
+
+  protected shownScene: number | undefined;
+  protected titlePlayerModel: GpuOdysseyModel | undefined;
 
   constructor(){
     super();
@@ -120,25 +125,63 @@ export class MainMenu extends K1_MainMenu {
       // The figure's scene is 4:3: fade its sides into the mist.
       this.fadeEdgesOverVoid(this.LBL_3DVIEW, MAIN_MENU_EDGE_FADE);
 
-      MDLLoader.loader.load('mainmenu01')
-      .then((mdl: OdysseyModel) => {
-        GameModels.create(mdl, {
-          context: this._3dView
-        }).then((model: GpuOdysseyModel) => {
-          this._3dViewModel = model;
-
-          this._3dView.camera.position.copy(model.camerahook.position);
-          this._3dView.camera.quaternion.copy(model.camerahook.quaternion);
-
-          this._3dView.addModel(this._3dViewModel);
-          TextureLoader.LoadQueue().then(() => {
-            this._3dViewModel.playAnimation(0, true);
-            this._3dViewModel.update(1.0);
-            resolve();
-          }).catch(() => resolve());
-        }).catch(() => resolve());
-      }).catch(() => resolve());
+      this.prepareScene().then(resolve, (e) => {
+        console.error(e);
+        resolve();
+      });
     });
+  }
+
+  /** The title scene follows the story so far; the last one has the player's character in it. */
+  protected async prepareScene(): Promise<void> {
+    const scene = titleScene();
+    if(this.shownScene !== scene){
+      const mdl: OdysseyModel = await MDLLoader.loader.load(titleSceneModel(scene));
+      const model = await GameModels.create(mdl, { context: this._3dView }) as GpuOdysseyModel;
+      const previous = this._3dViewModel;
+      if(previous){
+        this._3dView.removeModel(previous);
+        previous.dispose();
+      }
+      this.shownScene = scene;
+      this._3dViewModel = model;
+      this._3dView.camera.position.copy(model.camerahook.position);
+      this._3dView.camera.quaternion.copy(model.camerahook.quaternion);
+      this._3dView.addModel(model);
+    }
+    await this.showTitlePlayer(scene === PLAYER_TITLE_SCENE);
+    await TextureLoader.LoadQueue();
+    this._3dViewModel.playAnimation(0, true);
+    this._3dViewModel.update(1.0);
+    this.titlePlayerModel?.playAnimation('pause1', true);
+    this.titlePlayerModel?.update(1.0);
+  }
+
+  protected async showTitlePlayer(wanted: boolean): Promise<void> {
+    if(this.titlePlayerModel){
+      this._3dView.removeModel(this.titlePlayerModel);
+      this.titlePlayerModel.dispose();
+      this.titlePlayerModel = undefined;
+    }
+    if(!wanted) return;
+    const look = titlePlayer();
+    const creature = new GameState.Module.Area.Creature();
+    creature.gender = look.gender;
+    creature.setAppearance(look.appearance);
+    creature.setContext(this._3dView);
+    if(look.bodyVariation > 0){
+      const letter = String.fromCharCode(64 + look.bodyVariation);
+      creature.equipment.ARMOR = {
+        getBodyVariation: () => letter,
+        getTextureVariation: () => look.textureVariation || 1,
+      } as Item;
+    }
+    const model = await creature.loadModel() as GpuOdysseyModel;
+    model.position.copy(this._3dViewModel.position);
+    // The character looks toward the camera.
+    model.rotation.set(0, 0, Math.PI);
+    this.titlePlayerModel = model;
+    this._3dView.addModel(model);
   }
 
   update(delta = 0) {

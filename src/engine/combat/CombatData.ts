@@ -36,6 +36,8 @@ export class CombatData {
   
   lastAttemptedAttackTarget: GameObject;
   lastAttackTarget: GameObject;
+  /** Last creature told to attack this one while it led the party. */
+  orderedAttacker: GameObject;
   lastSpellTarget: GameObject;
   lastAttemptedSpellTarget: GameObject;
   lastSpellAttacker: GameObject;
@@ -93,11 +95,16 @@ export class CombatData {
     this.initialize();
     this.forgetAttackTargets();
     this.forgetSpellTargets();
+    this.forgetOrderedAttacker();
   }
 
   forgetAttackTargets(){
     this.lastAttemptedAttackTarget = undefined;
     this.lastAttackTarget = undefined;
+  }
+
+  forgetOrderedAttacker(){
+    this.orderedAttacker = undefined;
   }
 
   forgetSpellTargets(){

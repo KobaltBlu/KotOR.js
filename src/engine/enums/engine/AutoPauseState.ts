@@ -18,6 +18,8 @@ export enum AutoPauseState {
   EnemySighted = 1,
   /** A tutorial box is open: the world stops, without the pause banner. */
   Tutorial = 2,
+  /** A container is open: the world stops, without the pause banner. */
+  Container = 3,
   /**
    * Manual / combat pause overlay (TB_PAUSE, pause key via SetPausedByCombat(..., 4)).
    * Not an Autopause Options bit.

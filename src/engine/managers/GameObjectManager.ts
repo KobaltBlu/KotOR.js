@@ -1328,6 +1328,11 @@ export class GameObjectManager {
     return this.playerSelectableObjects;
   }
 
+  /** The short moment after the selected enemy died in which the next target is picked. */
+  static isTargetChanging(): boolean {
+    return this.#targetChanging > 0;
+  }
+
   /** True when object is a trap trigger suitable for mine first-sight force-pick. */
   static #isMineTarget(obj: GameObject): boolean {
     return (

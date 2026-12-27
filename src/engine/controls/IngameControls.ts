@@ -29,7 +29,7 @@ import { GamepadQuickMenu, type QuickMenuAvailability, type QuickMenuEntry } fro
 import { Mouse } from "@engine/controls/Mouse";
 import { minigamePrimaryPress } from "@engine/controls/minigamePrimaryPress";
 import { padCameraLookAllowed } from "@engine/controls/padCameraLook";
-import { KeyMapper } from "@engine/controls/KeyMapper";
+import { KeyMapper, type Keymap } from "@engine/controls/KeyMapper";
 import type { KeyInput } from "@engine/controls/KeyInput";
 import { AnalogInput } from "@engine/controls/AnalogInput";
 import { TGAObject } from "@core/resource/TGAObject";
@@ -51,7 +51,19 @@ import { GameplayCapture } from '@engine/render/GameplayCapture';
 import { ingameMouseLookY, isCombatMovementBlocked } from "@engine/controls/gameplayOptions";
 import { isGameKeyTarget } from "@engine/controls/gameKeyTarget";
 import { clearOrdersForClick } from "@engine/controls/clickOrders";
+import { nextScreenshotName } from "@engine/controls/screenshotName";
+import { getClientCombatMode } from "@engine/combat/combatEngagement";
+import { askSoloMode } from "@engine/menu/soloModeQuery";
 import { gameConsole, isConsoleToggleKey, isDebugMenuKey } from "@engine/console/GameConsole";
+
+/** Quick load is held back this long after a quick save. */
+const QUICKLOAD_HOLD_MS = 1000;
+
+/** "You can't access the Start Menu while controlling an unconscious character." */
+const TLK_NO_MENU_WHILE_DOWN = 42628;
+
+const TUTORIAL_PAUSE = 6;
+const TUTORIAL_OPTIONS = 7;
 
 const MENU_ARROW_KEYS = ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'];
 
@@ -379,7 +391,9 @@ export class IngameControls {
        * Generate a TGA Screenshot of the Game canvas and export it to the game directory
        */
       if(e.key == 'PrintScreen'){
-        if(GameState.iniConfig.getProperty('Game Options.EnableScreenShot') != 1){
+        // TSL takes them whatever the option says.
+        const isK1 = GameState.GameKey == GameEngineType.KOTOR;
+        if(isK1 && GameState.iniConfig.getProperty('Game Options.EnableScreenShot') != 1){
           return;
         }
         const width = GameState.ResolutionManager.getViewportWidth();
@@ -389,17 +403,7 @@ export class IngameControls {
 
         void (async () => {
           const tga = TGAObject.FromCanvas(await ssCanvas);
-          /**
-           * Generate the export filename
-           */
-          const count = (await GameFileSystem.readdir('')).filter( (file) => {
-            return !!file.match(/KotOR\d{4}.tga/);
-          }).length;
-          const isK1 = GameState.GameKey == 'KOTOR';
-          const ssName = isK1 ? 'KotOR' : 'K2_';
-          const ssNumber = "00000" + count;
-          const ssMaxDigits = isK1 ? 4 : 5;
-          const ssFilename = `${ssName}${ssNumber.substring(ssNumber.length-ssMaxDigits)}.tga`;
+          const ssFilename = nextScreenshotName(await GameFileSystem.readdir(''), isK1);
 
           /**
            * Export the generated TGAObject as a TGA Image
@@ -442,6 +446,7 @@ export class IngameControls {
 
       const logical = Mouse.mapBrowserButton(event.button);
       Mouse.updateButtonStateFromEvent(event);
+      if(logical === 'left') this.pressTurnsCamera = Mouse.isCameraHoldDesired();
       this.primaryDownAt(event.clientX, event.clientY, !!event.shiftKey, logical === 'left', event.target == this.element);
       if(logical === 'right') this.rightDownOnGui();
       if(
@@ -593,6 +598,7 @@ export class IngameControls {
         return;
       }
 
+      if(Mouse.isCameraHoldDesired()) this.pressTurnsCamera = true;
       this.primaryUpAt(event.clientX, event.clientY);
     });
 
@@ -725,8 +731,13 @@ export class IngameControls {
     }
   }
 
+  /** The mouse is turning the camera, so a click means nothing to the world. */
+  private pressTurnsCamera = false;
+
   primaryUpAt(clientX: number, clientY: number){
     Mouse.leftClick = true;
+    const turnsCamera = this.pressTurnsCamera;
+    this.pressTurnsCamera = false;
 
     if(!Mouse.pointerLock){
       Mouse.Update( clientX, clientY );
@@ -800,17 +811,16 @@ export class IngameControls {
     let selectedObject = clickCaptured;
 
     if(!clickCaptured && (GameState.Mode != EngineMode.DIALOG)){
-      if(GameState.Mode == EngineMode.INGAME && GameState.MenuManager.GetCurrentMenu() == GameState.MenuManager.InGameOverlay){
+      if(GameState.Mode == EngineMode.INGAME && !turnsCamera && GameState.MenuManager.GetCurrentMenu() == GameState.MenuManager.InGameOverlay){
         const gameObject = GameState.CursorManager.onMouseHitInteractive();
         if(BitWise.InstanceOf(gameObject?.objectType, GameObjectType.GameObject)){
           if(gameObject.isUseable() && gameObject != GameState.PartyManager.getCurrentPlayer()){
 
             selectedObject = true;
 
-            const distance = GameState.PartyManager.getCurrentPlayer().position.distanceTo(gameObject.position);
-            const distanceThreshold = 20;
-
-            if(GameState.CursorManager.selectedObject == gameObject && distance <= distanceThreshold){
+            // A second click carries out the default action, however far off the target is.
+            if(GameState.CursorManager.selectedObject == gameObject){
+              GameState.guiAudioEmitter?.playSoundFireAndForget?.('gui_actuse');
               if(typeof gameObject.onClick === 'function'){
                 const pc = GameState.PartyManager.getCurrentPlayer();
                 clearOrdersForClick(pc, gameObject);
@@ -1170,11 +1180,12 @@ export class IngameControls {
     //ChangeLeader
     KeyMapper.Actions[KeyMapAction.ChangeChar].setProcessor( (keymap) => {
       if(!keymap.keyboardInput?.pressed && !keymap.gamepadInput?.pressed) return;
+      if(this.leaveFreeLook()) return;
       // Aboard the Ebon Hawk the character screens go through the crew instead.
       const menu = GameState.MenuManager?.GetCurrentMenu?.() as { nextCrewMember?(): boolean } | undefined;
       if(GameState.Mode === EngineMode.GUI && menu?.nextCrewMember?.()) return;
-      GameState.PartyManager.ShiftLeader();
-      if(GameState.Mode === EngineMode.GUI) GameState.guiAudioEmitter?.playSoundFireAndForget?.('gui_scroll');
+      GameState.PartyManager.SwitchToNextLivingMember();
+      GameState.guiAudioEmitter?.playSoundFireAndForget?.(GameState.Mode === EngineMode.GUI ? 'gui_scroll' : 'gui_actuse');
     });
 
     KeyMapper.Actions[KeyMapAction.Freelook].setProcessor( (keymap) => {
@@ -1268,16 +1279,18 @@ export class IngameControls {
       }
     })
 
-    KeyMapper.Actions[KeyMapAction.SelectNext].setProcessor( (keymap) => {
-      if(!keymap.keyboardInput?.pressed && !keymap.gamepadInput?.pressed) return;
+    KeyMapper.Actions[KeyMapAction.SelectNext].setProcessor( (keymap, delta = 0) => {
+      if(!keymap.fires(delta)) return;
+      if(this.leaveFreeLook()) return;
       // E rises while flying; do not cycle targets underneath.
       if((GameState.clientCameraMode | 0) === ClientCameraMode.NAVIGATE) return;
       GameState.ActionMenuManager.cancelPartyItem();
       GameState.GameObjectManager.selectNearestObject(false);
     });
 
-    KeyMapper.Actions[KeyMapAction.SelectPrev].setProcessor( (keymap) => {
-      if(!keymap.keyboardInput?.pressed && !keymap.gamepadInput?.pressed) return;
+    KeyMapper.Actions[KeyMapAction.SelectPrev].setProcessor( (keymap, delta = 0) => {
+      if(!keymap.fires(delta)) return;
+      if(this.leaveFreeLook()) return;
       // Q sinks while flying; do not cycle targets underneath.
       if((GameState.clientCameraMode | 0) === ClientCameraMode.NAVIGATE) return;
       GameState.ActionMenuManager.cancelPartyItem();
@@ -1327,27 +1340,43 @@ export class IngameControls {
         popup.triggerEscapePress();
         return;
       }
+      this.leaveFreeLook();
+      if(this.isLeaderDown()){
+        if(!GameState.GameOverManager?.GetGameOver?.()){
+          GameState.MenuManager.InGameConfirm.fromStringRef(TLK_NO_MENU_WHILE_DOWN);
+        }
+        return;
+      }
       switch(GameState.Mode){
         case EngineMode.GUI:
           GameState.MenuManager.GetCurrentMenu()?.triggerEscapePress();
         break;
         default:
           GameState.MenuManager.MenuOptions.open();
+          GameState.TutorialManager?.showWindow?.(TUTORIAL_OPTIONS);
         break;
       }
     });
 
-    KeyMapper.Actions[KeyMapAction.Pause1].setProcessor( (keymap) => {
+    const onPauseKey = (keymap: Keymap) => {
       if(!keymap.keyboardInput?.pressed && !keymap.gamepadInput?.pressed) return;
 
+      this.leaveFreeLook();
+      if(GameState.MenuManager.MenuContainer?.isVisible?.()) return;
       const currentMenu = GameState.MenuManager.GetCurrentMenu();
       if(currentMenu == GameState.MenuManager.InGameOverlay){
         // Pause key — same as the pause overlay button
         GameState.AutoPauseManager.ToggleManualPause();
+        const paused = GameState.State == EngineState.PAUSED;
+        if(!paused || !GameState.TutorialManager?.showWindow?.(TUTORIAL_PAUSE)){
+          GameState.guiAudioEmitter?.playSoundFireAndForget?.('gui_actuse');
+        }
       }else if( currentMenu == GameState.MenuManager.InGameConfirm){
         GameState.MenuManager.InGameConfirm.close();
       }
-    });
+    };
+    KeyMapper.Actions[KeyMapAction.Pause1].setProcessor(onPauseKey);
+    KeyMapper.Actions[KeyMapAction.Pause]?.setProcessor(onPauseKey);
 
     KeyMapper.Actions[KeyMapAction.Flourish].setProcessor( (keymap) => {
       if(!keymap.keyboardInput?.pressed && !keymap.gamepadInput?.pressed) return;
@@ -1363,6 +1392,7 @@ export class IngameControls {
         if(keymap.gamepadInput?.pressed) this.toggleFreelook();
         return;
       }
+      if(this.quitPausedSwoopRace()) return;
       if(GameState.Mode != EngineMode.INGAME) return;
       if(GameState.MenuManager.GetCurrentMenu() != GameState.MenuManager.InGameOverlay) return;
       if(keymap.gamepadInput?.pressed){
@@ -1373,6 +1403,7 @@ export class IngameControls {
         GameState.MenuManager.InGameOverlay.onClearOneButtonPressed();
         return;
       }
+      if(!getClientCombatMode()) return;
       GameState.guiAudioEmitter?.playSoundFireAndForget?.('gui_click');
       GameState.MenuManager.InGameOverlay.onClearAllButtonPressed();
     });
@@ -1459,8 +1490,9 @@ export class IngameControls {
     });
     KeyMapper.Actions[KeyMapAction.PartyActive]?.setProcessor( (keymap) => {
       if(!keymap.keyboardInput?.pressed && !keymap.gamepadInput?.pressed) return;
-      if(GameState.Mode != EngineMode.INGAME) return;
-      GameState.PartyManager.setSoloMode(!GameState.SOLOMODE);
+      if(this.leaveFreeLook()) return;
+      if(GameState.Mode != EngineMode.INGAME || this.getTopInputModal()) return;
+      askSoloMode();
     });
     KeyMapper.Actions[KeyMapAction.SwitchWeaps]?.setProcessor( (keymap) => {
       if(!keymap.keyboardInput?.pressed && !keymap.gamepadInput?.pressed) return;
@@ -1473,37 +1505,44 @@ export class IngameControls {
     // HUD action-menu activate (Personal*/Target*Act digit binds)
     const actionMenuPressed = (keymap: { keyboardInput?: { pressed?: boolean }; gamepadInput?: { pressed?: boolean } }) =>
       !!(keymap.keyboardInput?.pressed || keymap.gamepadInput?.pressed);
+    // With Shift held a slot key picks the slot's next action instead of using it.
+    const useSlot = (isTarget: boolean, index: number) => {
+      const actions = GameState.ActionMenuManager;
+      if(this.keyboard.isShiftHeld()) actions.stepSlot(isTarget, index, 1);
+      else if(isTarget) actions.onTargetMenuAction(index);
+      else actions.onSelfMenuAction(index);
+    };
     const actionMenuInGame = () =>
       GameState.Mode == EngineMode.INGAME &&
       GameState.MenuManager.GetCurrentMenu() == GameState.MenuManager.InGameOverlay;
 
     KeyMapper.Actions[KeyMapAction.PersonalPowerAct].setProcessor( (keymap) => {
       if(!actionMenuPressed(keymap) || !actionMenuInGame()) return;
-      GameState.ActionMenuManager.onSelfMenuAction(0);
+      useSlot(false, 0);
     });
     KeyMapper.Actions[KeyMapAction.PersonalMedicalAct].setProcessor( (keymap) => {
       if(!actionMenuPressed(keymap) || !actionMenuInGame()) return;
-      GameState.ActionMenuManager.onSelfMenuAction(1);
+      useSlot(false, 1);
     });
     KeyMapper.Actions[KeyMapAction.PersonalOtherAct].setProcessor( (keymap) => {
       if(!actionMenuPressed(keymap) || !actionMenuInGame()) return;
-      GameState.ActionMenuManager.onSelfMenuAction(2);
+      useSlot(false, 2);
     });
     KeyMapper.Actions[KeyMapAction.PersonalMinesAct].setProcessor( (keymap) => {
       if(!actionMenuPressed(keymap) || !actionMenuInGame()) return;
-      GameState.ActionMenuManager.onSelfMenuAction(3);
+      useSlot(false, 3);
     });
     KeyMapper.Actions[KeyMapAction.TargetLeftAct].setProcessor( (keymap) => {
       if(!actionMenuPressed(keymap) || !actionMenuInGame()) return;
-      GameState.ActionMenuManager.onTargetMenuAction(0);
+      useSlot(true, 0);
     });
     KeyMapper.Actions[KeyMapAction.TargetMiddleAct].setProcessor( (keymap) => {
       if(!actionMenuPressed(keymap) || !actionMenuInGame()) return;
-      GameState.ActionMenuManager.onTargetMenuAction(1);
+      useSlot(true, 1);
     });
     KeyMapper.Actions[KeyMapAction.TargetRightAct].setProcessor( (keymap) => {
       if(!actionMenuPressed(keymap) || !actionMenuInGame()) return;
-      GameState.ActionMenuManager.onTargetMenuAction(2);
+      useSlot(true, 2);
     });
 
     KeyMapper.Actions[KeyMapAction.FlyUp].setProcessor( (keymap, delta = 0) => {
@@ -1548,67 +1587,37 @@ export class IngameControls {
       ViewportController.EventOnResize();
     });
 
-    KeyMapper.Actions[KeyMapAction.Equip].setProcessor( (keymap) => {
-      if(!keymap.keyboardInput?.pressed && !keymap.gamepadInput?.pressed) return;
-      if(GameState.Mode != EngineMode.INGAME) return;
-      GameState.MenuManager.MenuEquipment.open();
-    });
+    KeyMapper.Actions[KeyMapAction.Equip].setProcessor( (keymap) => this.pressScreenKey(keymap, GameState.MenuManager.MenuEquipment) );
 
-    KeyMapper.Actions[KeyMapAction.Inventory].setProcessor( (keymap) => {
-      if(!keymap.keyboardInput?.pressed && !keymap.gamepadInput?.pressed) return;
-      if(GameState.Mode != EngineMode.INGAME) return;
-      GameState.MenuManager.MenuInventory.open();
-    });
+    KeyMapper.Actions[KeyMapAction.Inventory].setProcessor( (keymap) => this.pressScreenKey(keymap, GameState.MenuManager.MenuInventory) );
 
-    KeyMapper.Actions[KeyMapAction.Character].setProcessor( (keymap) => {
-      if(!keymap.keyboardInput?.pressed && !keymap.gamepadInput?.pressed) return;
-      if(GameState.Mode != EngineMode.INGAME) return;
-      GameState.MenuManager.MenuCharacter.open();
-    });
+    KeyMapper.Actions[KeyMapAction.Character].setProcessor( (keymap) => this.pressScreenKey(keymap, GameState.MenuManager.MenuCharacter) );
 
-    KeyMapper.Actions[KeyMapAction.SkillsAndFeats].setProcessor( (keymap) => {
-      if(!keymap.keyboardInput?.pressed && !keymap.gamepadInput?.pressed) return;
-      if(GameState.Mode != EngineMode.INGAME) return;
-      GameState.MenuManager.MenuAbilities.open();
-    });
+    KeyMapper.Actions[KeyMapAction.SkillsAndFeats].setProcessor( (keymap) => this.pressScreenKey(keymap, GameState.MenuManager.MenuAbilities) );
 
 
-    KeyMapper.Actions[KeyMapAction.Messages].setProcessor( (keymap) => {
-      if(!keymap.keyboardInput?.pressed && !keymap.gamepadInput?.pressed) return;
-      if(GameState.Mode != EngineMode.INGAME) return;
-      GameState.MenuManager.MenuMessages.open();
-    });
+    KeyMapper.Actions[KeyMapAction.Messages].setProcessor( (keymap) => this.pressScreenKey(keymap, GameState.MenuManager.MenuMessages) );
 
 
-    KeyMapper.Actions[KeyMapAction.Quests].setProcessor( (keymap) => {
-      if(!keymap.keyboardInput?.pressed && !keymap.gamepadInput?.pressed) return;
-      if(GameState.Mode != EngineMode.INGAME) return;
-      GameState.MenuManager.MenuJournal.open();
-    });
+    KeyMapper.Actions[KeyMapAction.Quests].setProcessor( (keymap) => this.pressScreenKey(keymap, GameState.MenuManager.MenuJournal) );
 
 
-    KeyMapper.Actions[KeyMapAction.Map].setProcessor( (keymap) => {
-      if(!keymap.keyboardInput?.pressed && !keymap.gamepadInput?.pressed) return;
-      if(GameState.Mode != EngineMode.INGAME) return;
-      GameState.MenuManager.MenuMap.open();
-    });
+    KeyMapper.Actions[KeyMapAction.Map].setProcessor( (keymap) => this.pressScreenKey(keymap, GameState.MenuManager.MenuMap) );
 
-    KeyMapper.Actions[KeyMapAction.Options].setProcessor( (keymap) => {
-      if(!keymap.keyboardInput?.pressed && !keymap.gamepadInput?.pressed) return;
-      if(GameState.Mode != EngineMode.INGAME) return;
-      GameState.MenuManager.MenuOptions.open();
-    });
+    KeyMapper.Actions[KeyMapAction.Options].setProcessor( (keymap) => this.pressScreenKey(keymap, GameState.MenuManager.MenuOptions) );
 
     // DoQuickSave / DoQuickLoad
     KeyMapper.Actions[KeyMapAction.Quicksave]?.setProcessor( (keymap) => {
       if(!keymap.keyboardInput?.pressed && !keymap.gamepadInput?.pressed) return;
       if(GameState.Mode != EngineMode.INGAME) return;
+      this.quickLoadHeldUntil = Date.now() + QUICKLOAD_HOLD_MS;
       void SaveGame.QuickSave();
     });
 
     KeyMapper.Actions[KeyMapAction.QUICKLOAD]?.setProcessor( (keymap) => {
       if(!keymap.keyboardInput?.pressed && !keymap.gamepadInput?.pressed) return;
       if(GameState.Mode != EngineMode.INGAME) return;
+      if(Date.now() < this.quickLoadHeldUntil) return;
       void SaveGame.QuickLoad();
     });
 
@@ -1622,8 +1631,55 @@ export class IngameControls {
     });
   }
 
+  /** Quick load waits this long after a quick save. */
+  private quickLoadHeldUntil = 0;
+
+  /** Go back to the normal camera. True when free look was on. */
+  leaveFreeLook(): boolean {
+    if(GameState.Mode != EngineMode.FREELOOK) return false;
+    this.toggleFreelook();
+    return true;
+  }
+
+  isLeaderDown(): boolean {
+    return !!GameState.PartyManager?.getCurrentPlayer?.()?.isDead?.();
+  }
+
+  /** The key of one of the in-game screens: opens it, goes over to it from another one, or closes it. */
+  pressScreenKey(keymap: Keymap, menu: GameMenu){
+    if(!keymap.keyboardInput?.pressed && !keymap.gamepadInput?.pressed) return;
+    this.leaveFreeLook();
+    if(this.isLeaderDown() || this.getTopInputModal()) return;
+    const manager = GameState.MenuManager;
+    if(GameState.Mode == EngineMode.INGAME){
+      menu.open();
+      return;
+    }
+    if(GameState.Mode != EngineMode.GUI) return;
+    const current = manager.GetCurrentMenu();
+    if(!current?.isTabScreen()) return;
+    if(current === menu) menu.close();
+    else manager.MenuTop.changeTab(menu);
+  }
+
+  /** TSL: the cancel combat key gives up a swoop race that is paused. */
+  quitPausedSwoopRace(): boolean {
+    if(GameState.GameKey != GameEngineType.TSL || GameState.Mode != EngineMode.MINIGAME) return false;
+    if(GameState.State != EngineState.PAUSED) return false;
+    if(GameState.module?.area?.miniGame?.type !== MiniGameType.SWOOPRACE) return false;
+    GameState.GlobalVariableManager.SetGlobalBoolean('GBL_QUIT_SWOOP', true);
+    GameState.AutoPauseManager.Unpause();
+    return true;
+  }
+
   /** Enter or leave free look (freelook key, pad quick menu). */
   toggleFreelook(){
+    // It only starts for a leader standing idle in a running game.
+    if(GameState.Mode != EngineMode.FREELOOK && (GameState.clientCameraMode | 0) !== ClientCameraMode.NAVIGATE){
+      const pc = GameState.PartyManager.getCurrentPlayer();
+      if(!pc || pc.actionQueue.length || GameState.State == EngineState.PAUSED) return;
+      if(GameState.GameOverManager?.GetGameOver?.()) return;
+    }
     // freelook key: hsMode==1 → SetNavigateCamera + hsMode++
     if(GameState.cameraHsMode === 1
       && (GameState.clientCameraMode | 0) !== ClientCameraMode.FREELOOK
@@ -1684,12 +1740,13 @@ export class IngameControls {
         this.toggleFreelook();
         break;
       case 'solo':
-        GameState.PartyManager.setSoloMode(!GameState.SOLOMODE);
+        askSoloMode();
         break;
       case 'stealth':
         GameState.MenuManager.InGameOverlay?.onStealthToggle?.();
         break;
       case 'quicksave':
+        this.quickLoadHeldUntil = Date.now() + QUICKLOAD_HOLD_MS;
         void SaveGame.QuickSave();
         break;
       case 'menu':
@@ -2147,6 +2204,14 @@ export class IngameControls {
     const vpW = GameState.ResolutionManager.getViewportWidth();
     const edge = Math.max(2, Math.floor(vpW * 0.02));
     const x = Mouse.positionViewport.x;
+    // TSL also looks up and down, unless a controller is plugged in.
+    if(GameState.GameKey == GameEngineType.TSL && !GamePad.CurrentGamePad){
+      const vpH = GameState.ResolutionManager.getViewportHeight();
+      const edgeV = Math.max(2, Math.floor(vpH * 0.02));
+      const y = Mouse.positionViewport.y;
+      if(y <= edgeV) FollowerCamera.tiltDir = 1;
+      else if(y >= vpH - edgeV) FollowerCamera.tiltDir = -1;
+    }
     if(x <= edge){
       FollowerCamera.clearFocusObject();
       FollowerCamera.turning = true;

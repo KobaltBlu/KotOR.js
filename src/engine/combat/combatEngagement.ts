@@ -1,3 +1,4 @@
+import { isCreature } from "@engine/module/guards/isCreature";
 import { FollowerCamera } from "@engine/render/FollowerCamera";
 import { GameState } from "@engine/runtime/GameState";
 
@@ -48,6 +49,7 @@ export type ClientCombatModeCreature = {
     lastAttemptedAttackTarget?: { isDead?: () => boolean } | null;
     lastSpellTarget?: { isDead?: () => boolean } | null;
     lastAttemptedSpellTarget?: { isDead?: () => boolean } | null;
+    orderedAttacker?: { isDead?: () => boolean } | null;
   };
   combatRound?: {
     attackTarget?: { isDead?: () => boolean } | null;
@@ -96,6 +98,52 @@ export function hasLivingCombatTarget(
   return false;
 }
 
+type HeldTarget = {
+  isDead?: () => boolean;
+  isHostile?: (target?: any) => boolean;
+  isLocked?: () => boolean;
+  objectType?: number;
+  destroyed?: boolean;
+  serverDestroyed?: boolean;
+};
+
+/** What each party member was attacking when it stopped leading. */
+const formerLeaderTargets = new WeakMap<object, HeldTarget>();
+
+/** Called when the party changes leader: the one stepping back keeps the target it was attacking. */
+export function rememberFormerLeaderTarget(creature: ClientCombatModeCreature | undefined | null): void {
+  if(!creature) return;
+  const target = creature.combatData?.lastAttackTarget as HeldTarget | null | undefined;
+  if(target){
+    formerLeaderTargets.set(creature, target);
+  }else{
+    formerLeaderTargets.delete(creature);
+  }
+}
+
+/**
+ * Both games: once on, combat mode stays on while the member still has a
+ * hostile creature or a locked door or container picked out. For the leader
+ * that is the selected object, and the moment after a kill in which the next
+ * target is being chosen counts too. Someone who has turned on the member also
+ * holds it, unless they have since made peace.
+ */
+export function targetHoldsCombatMode(creature: ClientCombatModeCreature): boolean {
+  const leader = creature === GameState.PartyManager.getCurrentPlayer?.();
+  if(leader && GameState.GameObjectManager?.isTargetChanging?.()){
+    return true;
+  }
+  const held = (leader
+    ? GameState.CursorManager?.selectedObject
+    : formerLeaderTargets.get(creature)) as HeldTarget | undefined;
+  if(isLivingCombatOid(held)){
+    if(held.isLocked?.()) return true;
+    if(isCreature(held as any) && held.isHostile?.(creature)) return true;
+  }
+  const attacker = creature.combatData?.orderedAttacker as HeldTarget | null | undefined;
+  return isLivingCombatOid(attacker) && !!attacker.isHostile?.(creature);
+}
+
 /**
  * (0/1).
  * Per-creature bit; when the creature is the controlled PC, also sets
@@ -118,7 +166,8 @@ export function setClientCombatMode(
 
 /**
  * UpdateCombatMode (creature living-target path).
- * On while living attack/spell targets exist; off when none remain.
+ * On while living attack/spell targets exist; off when none remain and
+ * nothing else holds it.
  */
 export function updateClientCombatMode(
   creature: ClientCombatModeCreature | undefined | null
@@ -132,7 +181,7 @@ export function updateClientCombatMode(
     setClientCombatMode(creature, true);
     return;
   }
-  if(creature.clientCombatMode){
+  if(creature.clientCombatMode && !targetHoldsCombatMode(creature)){
     setClientCombatMode(creature, false);
   }
 }

@@ -1,6 +1,8 @@
 import { InventoryDisturbType } from "@core/enums/nwscript/InventoryDisturbType";
 import { GameState } from "@engine/runtime/GameState";
 import { EngineMode } from "@engine/enums/engine/EngineMode";
+import { EngineState } from "@engine/enums/engine/EngineState";
+import { AutoPauseState } from "@engine/enums/engine/AutoPauseState";
 import { GameEngineType } from "@core/enums/engine/GameEngineType";
 import { GameMenu, GUILabel, GUIListBox, GUIButton } from "@engine/gui";
 import type { Item } from "@engine/module/Item";
@@ -52,6 +54,7 @@ export class MenuContainer extends GameMenu {
   selectedItem: Item;
   /** Whether there was anything inside when the screen opened. */
   protected openedWithItems = false;
+  private pausedWorld = false;
 
   constructor(){
     super();
@@ -128,11 +131,26 @@ export class MenuContainer extends GameMenu {
 
   open() {
     super.open();
+    this.stopWorld();
   }
 
   close() {
     super.close();
+    this.resumeWorld();
     this.closeContainerObject();
+  }
+
+  /** The world waits while a container is open. */
+  protected stopWorld() {
+    if(GameState.State !== EngineState.RUNNING) return;
+    GameState.AutoPauseManager.SetPausedByCombat(true, AutoPauseState.Container);
+    this.pausedWorld = true;
+  }
+
+  protected resumeWorld() {
+    if(!this.pausedWorld) return;
+    this.pausedWorld = false;
+    if(GameState.State === EngineState.PAUSED) GameState.AutoPauseManager.SetPausedByCombat(false);
   }
 
   show() {

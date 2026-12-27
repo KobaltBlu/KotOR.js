@@ -14,6 +14,7 @@ import { SSFType } from "@core/enums/resource/SSFType";
 import { TalentObject } from "@engine/talents";
 import { AutoPauseState } from "@engine/enums/engine/AutoPauseState";
 import { KeyMapAction } from "@core/enums/controls/KeyMapAction";
+import { askSoloMode } from "@engine/menu/soloModeQuery";
 import type { GameObject } from "@engine/module/game-object/GameObject";
 import { isCreature } from "@engine/module/guards/isCreature";
 import { isGameObject } from "@engine/module/guards/isGameObject";
@@ -421,7 +422,7 @@ export class InGameOverlay extends GameMenu {
 
       this.TB_SOLO.addEventListener('click', (e) => {
         e.stopPropagation();
-        GameState.PartyManager.setSoloMode(!GameState.SOLOMODE);
+        askSoloMode();
       }).setKeymapAction(KeyMapAction.PartyActive).setTooltipText(
         GameState.TLKManager.TLKStrings[TLK_TOOLTIP_SOLOMODE].Value
       );

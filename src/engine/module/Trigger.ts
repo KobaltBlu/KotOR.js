@@ -14,6 +14,10 @@ import { EngineMode } from "@engine/enums/engine/EngineMode";
 import { GameObjectType } from "@core/enums/module/GameObjectType";
 import { ModuleDoorAnimState, SignalEventType } from "@core/enums";
 import { ScriptHook } from "@core/enums/module/ScriptHook";
+import { SkillType } from "@core/enums/nwscript/SkillType";
+import { ActionParameterType } from "@core/enums/actions/ActionParameterType";
+import { isCreature } from "@engine/module/guards/isCreature";
+import type { Creature } from "@engine/module/creature/Creature";
 import { NWScriptEvent } from "@engine/nwscript/events";
 import type { NWScriptInstance } from "@engine/nwscript/NWScriptInstance";
 import { enterModuleTransition } from "@engine/module/moduleTransition";
@@ -405,6 +409,21 @@ export class Trigger extends GameObject {
 
   isUseable(): boolean {
     return this.type == ModuleTriggerType.TRAP && !this.detonating;
+  }
+
+  /** Only a character with the Demolitions skill can disable or recover a mine. */
+  canBeWorkedOnBy(creature: Creature): boolean {
+    return this.type == ModuleTriggerType.TRAP && creature.getCanUseSkill(SkillType.DEMOLITIONS);
+  }
+
+  /** Clicking a mine disables it if it is hostile, and picks it up if it isn't. */
+  onClick(callee: GameObject){
+    if(!isCreature(callee) || !this.canBeWorkedOnBy(callee)) return;
+    const action = this.isHostile(callee)
+      ? new GameState.ActionFactory.ActionDisarmMine()
+      : new GameState.ActionFactory.ActionRecoverMine();
+    action.setParameter(0, ActionParameterType.DWORD, this);
+    callee.actionQueue.add(action);
   }
 
   canTrigger(object: GameObject): boolean {

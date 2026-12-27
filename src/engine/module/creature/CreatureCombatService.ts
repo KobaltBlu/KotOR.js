@@ -596,6 +596,10 @@ export class CreatureCombatService {
 
     this.host.combatRound.addAction(combatAction);
 
+    if(target === GameState.PartyManager.getCurrentPlayer?.()){
+      (target as Creature).combatData.orderedAttacker = this.host;
+    }
+
     // AddAttackActions → BroadcastCombatStateToParty(this.host, this.host.id)
     this.host.broadcastCombatStateToParty(this.host);
     // ActionMenuAttack → SetCombatMode(1) on the attacker

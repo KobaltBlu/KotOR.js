@@ -9,6 +9,7 @@ import {
   reportAbsorptionTo,
   sumDamageChannels,
 } from "@engine/combat/damageMitigation";
+import { floatDamageDone, floatDamageTaken } from "@engine/combat/floatingNumbers";
 import { logDamage } from "@engine/combat/combatLog";
 import { damageTypeFlagToChannel } from "@engine/combat/damageBonus";
 import { applyPartyDifficultyDamage } from "@engine/combat/difficultySettings";
@@ -62,6 +63,7 @@ export class EffectDamage extends GameEffect {
     }
 
     const channels = this.getChannelArray();
+    const fallen = !!this.object.isDead?.();
 
     // Plot / immortal: zero damage (zeroes non-negative channels)
     if(this.object.plot){
@@ -71,6 +73,7 @@ export class EffectDamage extends GameEffect {
       this.writeChannels(channels);
       this.resolvedDamage = 0;
       this.logToParty(channels, 0);
+      if(!fallen) floatDamageDone(this.object, this.creator, 0);
       this.object.combatData.lastDamager = this.creator;
       this.object.assignHostileActor(this.creator);
       this.rememberAmounts(channels);
@@ -120,6 +123,9 @@ export class EffectDamage extends GameEffect {
     amount = Math.min(Math.max(amount, 0), 10000);
     this.logToParty(channels, amount);
 
+    if(!fallen && (amount > 0 || scriptedHit)) floatDamageDone(this.object, this.creator, amount);
+
+    const reached = amount > 0;
     // Test knob: scale outgoing damage from the PC / party members.
     const scale = GameState.DEBUG_PC_DAMAGE_SCALE;
     if(scale !== 1 && scale >= 0 && this.creator && GameState.PartyManager?.party?.indexOf(this.creator as any) >= 0){
@@ -132,6 +138,10 @@ export class EffectDamage extends GameEffect {
     }
 
     this.resolvedDamage = amount;
+    if(!fallen && reached){
+      const lent = Math.max(0, (this.object as any).temporaryHitPoints | 0);
+      floatDamageTaken(this.object, this.creator, Math.max(0, amount - lent));
+    }
     if(amount > 0){
       this.object.subtractHP(amount);
     }

@@ -28,6 +28,17 @@ describe('orders when the selected object is clicked', () => {
     expect(pc.clearAllActions).not.toHaveBeenCalled();
   });
 
+  it('leaves the orders alone for a mine the character has no skill for', () => {
+    const mine = (skilled: boolean) => ({
+      objectType: GameObjectType.GameObject | GameObjectType.Trigger, canBeWorkedOnBy: () => skilled,
+    }) as any;
+    const pc = player(false);
+    clearOrdersForClick(pc, mine(false));
+    expect(pc.clearAllActions).not.toHaveBeenCalled();
+    clearOrdersForClick(pc, mine(true));
+    expect(pc.clearAllActions).toHaveBeenCalledWith(true);
+  });
+
   it('starts a fresh fight outside combat', () => {
     const pc = player(false);
     clearOrdersForClick(pc, creature(true));

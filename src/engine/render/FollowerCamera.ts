@@ -117,6 +117,8 @@ export class FollowerCamera {
   static tiltUp: number = 30;
   static tiltDown: number = 30;
   static tiltSpeed: number = 0;
+  /** Looking up (1) or down (-1) this tick, from the screen's top and bottom edges. */
+  static tiltDir: number = 0;
   static rotation: number = 90;
   /**
    * Mouse movement in one frame that counts as a full turn step: the movement
@@ -1782,6 +1784,21 @@ export class FollowerCamera {
     }
   }
 
+  /** Tilt at the camera style's speed, no farther than the style lets it. */
+  static applyTilt(delta: number){
+    const dir = FollowerCamera.tiltDir;
+    FollowerCamera.tiltDir = 0;
+    if(!dir) return;
+    const step = MathUtils.degToRad(FollowerCamera.tiltSpeed) * delta;
+    if(dir > 0){
+      const max = FollowerCamera.stylePitch + MathUtils.degToRad(Math.abs(FollowerCamera.tiltUp));
+      FollowerCamera.pitch = Math.min(FollowerCamera.pitch + step, Math.max(FollowerCamera.pitch, max));
+    }else{
+      const min = FollowerCamera.stylePitch - MathUtils.degToRad(Math.abs(FollowerCamera.tiltDown));
+      FollowerCamera.pitch = Math.max(FollowerCamera.pitch - step, Math.min(FollowerCamera.pitch, min));
+    }
+  }
+
   static update(delta: number = 0, area: Area){
     if(FollowerCamera.deathCamActive){
       FollowerCamera.updateDeathCamera(delta);
@@ -1819,6 +1836,7 @@ export class FollowerCamera {
     // Keyboard / stick yaw ramp — Keyboard Camera DPS / Accel / Decel
     if(allowPlayerYaw){
       FollowerCamera.applyTurnRamp(delta);
+      FollowerCamera.applyTilt(delta);
     }else{
       FollowerCamera.speed = 0;
     }
