@@ -7,6 +7,8 @@ import { GFFObject } from "@core/resource/GFFObject";
 import { Box3, Vector3 } from "@math";
 
 import { NWScriptInstance } from "@engine/nwscript/NWScriptInstance";
+import { GameEngineType } from "@core/enums/engine/GameEngineType";
+import { MiniGameType } from "@engine/enums/engine/MiniGameType";
 import { GameState } from "@engine/runtime/GameState";
 import { getDefaultRuntimeContext } from "@engine/runtime/context";
 import { OdysseyModel, OdysseyModelAnimationManager } from "@engine/odyssey";
@@ -70,7 +72,7 @@ export class MiniGameEnemy extends GameObject {
   /** Id of the collision sphere in {@link DebugDraw} (drawn with the collision helpers). */
   readonly debugDrawId = DebugDraw.newId('MiniGameEnemy');
   sphere_radius: number;
-  hit_points: number;
+  hit_points: number = 100;
   died: any;
   invince_period: number;
   accel_secs: any;
@@ -81,7 +83,7 @@ export class MiniGameEnemy extends GameObject {
   /** Swoop accel ceiling when present in ARE; not the track playback speed. */
   maximum_speed: number = 0;
   minimum_speed: number = 0;
-  num_loops: any;
+  num_loops: number = 1;
   /** bit0 — Go sets, Stop clears. */
   running: boolean = false;
   /** True when track model was created for this follower. */
@@ -203,7 +205,8 @@ export class MiniGameEnemy extends GameObject {
     if(!want){ return; }
     const cur = this.track.animationManager?.currentAnimation;
     if(!cur || cur !== want){
-      this.track.playAnimation(want, true);
+      // On its last loop the track plays once and stops at the end.
+      this.track.playAnimation(want, this.num_loops !== 1);
     }
   }
 
@@ -276,7 +279,7 @@ export class MiniGameEnemy extends GameObject {
 
     if(this.track instanceof GpuOdysseyModel){
       if(this.alive && this.running){
-        this.ensureTrackAnimation();
+        if(this.num_loops !== 1){ this.ensureTrackAnimation(); }
         // SetSpeed/Go: rate = speed*0.01 — never fall back to 1 when speed is 0.
         const rate = this.trackAnimRate;
         this.track.update(delta * rate);
@@ -700,8 +703,8 @@ export class MiniGameEnemy extends GameObject {
       }
     }
     const info = this.lastBulletHit;
-    if((info.targetType & MG_TARGET_ENEMY) !== 0 && info.damage){
-      this.adjustHitPoints(-info.damage, 0);
+    if((info.targetType & MG_TARGET_ENEMY) !== 0){
+      this.adjustHitPoints(-info.damage || 0, 0);
     }
     void playMG3DOneShot(info.collisionSound, info.point, false);
   }
@@ -753,6 +756,8 @@ export class MiniGameEnemy extends GameObject {
         return;
       }
     }
+    // Without a script, an obstacle does nothing in a TSL race.
+    if(GameState.GameKey == GameEngineType.TSL && getDefaultRuntimeContext().getModule()?.area?.miniGame?.type === MiniGameType.SWOOPRACE){ return; }
     if(this.alive){
       this.die(false);
     }
@@ -808,15 +813,7 @@ export class MiniGameEnemy extends GameObject {
 
     if(this.template.RootNode.hasField('Gun_Banks')){
       const gun_banks = this.template.getFieldByLabel('Gun_Banks').getChildStructs();
-      for(let i = 0; i < gun_banks.length; i++){
-        this.gunBanks.push(
-          new MiniGameGunBank(
-            GFFObject.FromStruct(gun_banks[i]),
-            this,
-            false
-          )
-        );
-      }
+      this.gunBanks.push(...MiniGameGunBank.fromStructs(gun_banks, this, false));
     }
 
     this.hydrateScriptResRefsFromStruct(

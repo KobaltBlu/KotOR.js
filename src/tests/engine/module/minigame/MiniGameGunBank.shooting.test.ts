@@ -146,3 +146,50 @@ describe("the player's shots", () => {
     expect(fire(GameEngineType.TSL, false).speed).toBe(0.2);
   });
 });
+
+describe('a list of gun banks', () => {
+  const struct = (fields: Record<string, any>): any => ({
+    hasField: (label: string) => label in fields,
+    getFieldByLabel: (label: string) => label in fields ? { getValue: () => fields[label], getFieldStruct: () => fields[label] } : undefined,
+  });
+  const bullet = { Bullet_Model: 'mgb_a', Damage: 1, Lifespan: 1, Rate_Of_Fire: 1, Speed: 1, Target_Type: 1 };
+  const { Speed, ...unfinished } = bullet;
+  const entry = (id: number, more: Record<string, any> = {}) => struct({ BankID: id, Gun_Model: 'mgg_a', Bullet: struct(bullet), ...more });
+
+  beforeEach(() => { (jest.requireMock('@core/resource/GFFObject') as any).GFFObject.FromStruct = (s: any) => s; });
+
+  it('keeps the BankIDs and leaves out repeated and unfinished entries', () => {
+    const banks = MiniGameGunBank.fromStructs(
+      [entry(4), entry(1), entry(4), entry(2, { Gun_Model: '' }), entry(3, { Bullet: struct(unfinished) }), struct({})], {} as any, true
+    );
+    expect(banks.map((bank) => bank.bankID)).toEqual([4, 1]);
+  });
+
+  it("needs the aiming values for an enemy's bank", () => {
+    const aim = { Sensing_Radius: 1, Horiz_Spread: 1, Vert_Spread: 1 };
+    expect(MiniGameGunBank.fromStructs([entry(0), entry(1, aim)], {} as any, false).map((bank) => bank.bankID)).toEqual([1]);
+  });
+});
+
+describe('changing a gun bank by script', () => {
+  it('moves a running wait by the change in the time between shots', () => {
+    const { bank } = bankFacing(0);
+    Object.assign(bank, { proto_bullet: { rate_of_fire: 2 }, gunFireTimers: [1.5, 0, 0.2] });
+    bank.setRateOfFire(1);
+    expect(bank.gunFireTimers).toEqual([0.5, 0, 0]);
+    bank.setRateOfFire(-1);
+    expect(bank.proto_bullet.rate_of_fire).toBe(1);
+  });
+
+  it('puts the new gun on the same mount', async () => {
+    const { bank, gun } = bankFacing(0);
+    const mount = gun.parent!;
+    const fresh = new Node();
+    Object.assign(bank, { gunHooks: [undefined], dyingGunFlags: [false], gunFireTimers: [1], gunEventHandlers: [undefined], pendingFallbackFire: [false] });
+    bank.addGun = async (at: Node) => { at.add(fresh); (bank.guns as any[]).push(fresh); bank.gunFireTimers.push(0); return true; };
+    await bank.setGunModel('mgg_b');
+    expect(bank.guns).toEqual([fresh]);
+    expect(mount.children).toEqual([fresh]);
+    expect(bank.gunFireTimers).toEqual([0]);
+  });
+});

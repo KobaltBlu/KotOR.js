@@ -140,14 +140,14 @@ export class MiniGamePlayer extends GameObject {
    * Applied to container local position for type 1.
    */
   playerOffset: Vector3;
-  hit_points: any;
+  hit_points: number = 100;
   max_hps: any;
   onCreateRun: boolean;
   sphere_radius: number;
   invince_period: number;
   bump_damage: any;
   cameraRotate: any;
-  num_loops: any;
+  num_loops: number = 1;
   /** Last HP delta for SWMG_GetLastHPChange / OnDamage. */
   lastHPChange: number = 0;
   /** AdjustPosition bank level −10..10 for BankL/R_## anims. */
@@ -376,7 +376,8 @@ export class MiniGamePlayer extends GameObject {
       this.track.odysseyAnimations?.[0];
     if(!want){ return; }
     if(!cur || cur !== want){
-      this.track.playAnimation(want, true);
+      // On its last loop the track plays once and stops at the end.
+      this.track.playAnimation(want, this.num_loops !== 1);
     }
   }
 
@@ -906,6 +907,10 @@ export class MiniGamePlayer extends GameObject {
       }
     }
 
+    // A TSL swoop stays level while its steering is switched off, as before the start.
+    const miniGame = getDefaultRuntimeContext().getModule()?.area?.miniGame;
+    if(GameState.GameKey == GameEngineType.TSL && miniGame?.type === MiniGameType.SWOOPRACE && miniGame.lateralAccel === 0){ return; }
+
     const level = MiniGamePlayer.bankMagnitudeToLevel(this.bankMagnitude);
     if(level === this.bankLevel){ return; }
     this.bankLevel = level;
@@ -1264,7 +1269,8 @@ export class MiniGamePlayer extends GameObject {
 
   /**
    * KeepInTunnel / TSL.
-   * Type 1: clamp offset to origin±tunnel. Type 2 infinite: wrap degrees 0–360.
+   * Type 1: clamp offset to origin±tunnel. Type 2 infinite: degrees past 359 lose a full turn,
+   * those below 0 gain one.
    */
   keepInTunnel(offset: Vector3){
     const type = getDefaultRuntimeContext().getModule()?.area?.miniGame?.type;
@@ -1285,7 +1291,7 @@ export class MiniGamePlayer extends GameObject {
       }
       if(type === MiniGameType.TURRET){
         if(value < 0){ return value + 360; }
-        if(value >= 360){ return value - 360; }
+        if(value > 359){ return value - 360; }
       }
       return value;
     };
@@ -1401,6 +1407,25 @@ export class MiniGamePlayer extends GameObject {
     }
   }
 
+  /** Place the player in the tunnel: metres in a race, degrees in a turret. */
+  setOffset(offset: { x: number; y: number; z: number }){
+    this.playerOffset.set(offset.x, offset.y, offset.z);
+    this.keepInTunnel(this.playerOffset);
+    if(getDefaultRuntimeContext().getModule()?.area?.miniGame?.type === MiniGameType.TURRET){
+      this.applyTurretOffsetRotation();
+    }else{
+      this.applySwoopTunnelOffset();
+    }
+  }
+
+  /** The centre of the tunnel. Until the player starts moving, they sit on it. */
+  setOrigin(origin: { x: number; y: number; z: number }){
+    this.origin.x = origin.x;
+    this.origin.y = origin.y;
+    this.origin.z = origin.z;
+    if(!this.running){ this.playerOffset.set(origin.x, origin.y, origin.z); }
+  }
+
   /**
    * Turret aim: playerOffset is degrees (ori controllers 0x3ea/0x3eb).
    * Sync container.rotation (radians) from offset after KeepInTunnel.
@@ -1480,7 +1505,10 @@ export class MiniGamePlayer extends GameObject {
   }
 
   playAnimation(name = '', bLooping = 0, bQueue = 0, bOverlay = 0){
-    playMiniGameAnimation(this.animationManagers, this.models, name, !!bLooping, !!bQueue, !!bOverlay);
+    // A turret's camera is a model of its own and plays the same clips, such as the HUD's.
+    const camera = this.camera;
+    const models = camera instanceof GpuOdysseyModel && !this.models.includes(camera) ? [...this.models, camera] : this.models;
+    playMiniGameAnimation(this.animationManagers, models, name, !!bLooping, !!bQueue, !!bOverlay);
   }
 
   removeAnimation(name = ''){
@@ -2037,8 +2065,8 @@ export class MiniGamePlayer extends GameObject {
       }
     }
     const info = this.lastBulletHit;
-    if((info.targetType & MG_TARGET_PLAYER) !== 0 && info.damage){
-      this.adjustHitPoints(-info.damage, 0);
+    if((info.targetType & MG_TARGET_PLAYER) !== 0){
+      this.adjustHitPoints(-info.damage || 0, 0);
     }
     void playMG3DOneShot(info.collisionSound, info.point, true);
   }
@@ -2252,6 +2280,8 @@ export class MiniGamePlayer extends GameObject {
         return;
       }
     }
+    // Without a script, an obstacle does nothing in a TSL race.
+    if(GameState.GameKey == GameEngineType.TSL && getDefaultRuntimeContext().getModule()?.area?.miniGame?.type === MiniGameType.SWOOPRACE){ return; }
     if(this.alive){
       this.die(false);
     }
@@ -2338,15 +2368,7 @@ export class MiniGamePlayer extends GameObject {
 
     if(this.template.RootNode.hasField('Gun_Banks')){
       const gun_banks = this.template.getFieldByLabel('Gun_Banks').getChildStructs();
-      for(let i = 0; i < gun_banks.length; i++){
-        this.gunBanks.push(
-          new MiniGameGunBank(
-            GFFObject.FromStruct(gun_banks[i]),
-            this,
-            true
-          )
-        );
-      }
+      this.gunBanks.push(...MiniGameGunBank.fromStructs(gun_banks, this, true));
     }
 
     this.hydrateScriptResRefsFromStruct(

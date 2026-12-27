@@ -377,6 +377,86 @@ describe('Swoop bank animation — M1', () => {
   });
 });
 
+describe('What TSL does differently', () => {
+  const GameState = (jest.requireMock('@engine/runtime/GameState') as any).GameState;
+  afterEach(() => {
+    GameState.GameKey = 'KOTOR';
+    mockMiniGame.type = 1;
+    delete mockMiniGame.lateralAccel;
+  });
+
+  it('keeps the swoop level while steering is switched off', () => {
+    const lean = (game: string, lateralAccel: number) => {
+      GameState.GameKey = game;
+      mockMiniGame.lateralAccel = lateralAccel;
+      const p = makePlayer();
+      Object.assign(p, { bankMagnitude: 0, bankLevel: 0, bankDecayLatched: false });
+      for(let i = 0; i < 20; i++){ p.updateBankAnimation(1, 1 / 60); }
+      return p.bankLevel;
+    };
+    expect(lean('TSL', 0)).toBe(0);
+    expect(lean('TSL', 60)).toBe(10);
+    expect(lean('KOTOR', 0)).toBe(10);
+  });
+
+  it('lets an obstacle without a script kill, except in a TSL race', () => {
+    const dies = (game: string, type: number) => {
+      GameState.GameKey = game;
+      mockMiniGame.type = type;
+      const p = makePlayer(), e = makeEnemy();
+      p.die = jest.fn() as any;
+      e.die = jest.fn() as any;
+      p.onHitObstacle({} as any, true);
+      e.onHitObstacle(true);
+      return [(p.die as any).mock.calls.length, (e.die as any).mock.calls.length];
+    };
+    expect(dies('KOTOR', MiniGameType.SWOOPRACE)).toEqual([1, 1]);
+    expect(dies('TSL', MiniGameType.SWOOPRACE)).toEqual([0, 0]);
+    expect(dies('TSL', MiniGameType.TURRET)).toEqual([1, 1]);
+  });
+});
+
+describe('The last lap', () => {
+  it('plays the track once instead of looping it', () => {
+    const { GpuOdysseyModel } = jest.requireMock('@engine/render/gpu/GpuOdysseyModel') as any;
+    for(const f of [makePlayer(), makeEnemy()]){
+      const track = Object.assign(new GpuOdysseyModel(), { odysseyAnimations: [{}], animationManager: {}, playAnimation: jest.fn() });
+      (f as any).track = track;
+      for(const [loops, loop] of [[1, false], [-1, true], [3, true]] as [number, boolean][]){
+        f.num_loops = loops;
+        f.ensureTrackAnimation();
+        expect(track.playAnimation).toHaveBeenLastCalledWith(track.odysseyAnimations[0], loop);
+      }
+    }
+  });
+});
+
+describe('Where scripts put the player', () => {
+  it('keeps a turret offset in range and turns the turret by it', () => {
+    mockMiniGame.type = MiniGameType.TURRET;
+    const p = makePlayer();
+    Object.assign(p, {
+      playerOffset: new Vector3(), rotation: new Vector3(), origin: { x: 0, y: 0, z: 0 },
+      tunnel: { neg: { x: -10, y: 0, z: 0 }, pos: { x: 45, y: 0, z: 0 } }, tunnelInfinite: { x: 0, y: 0, z: 1 },
+    });
+    p.setOffset({ x: 90, y: 0, z: 180 });
+    expect(p.playerOffset.toArray()).toEqual([45, 0, 180]);
+    expect(p.rotation.z).toBeCloseTo(Math.PI);
+    mockMiniGame.type = 1;
+  });
+
+  it('moves the player with the origin only until they start', () => {
+    const p = makePlayer();
+    Object.assign(p, { playerOffset: new Vector3(), origin: { x: 0, y: 0, z: 0 } });
+    p.setOrigin({ x: 1, y: 2, z: 3 });
+    expect(p.playerOffset.toArray()).toEqual([1, 2, 3]);
+    p.running = true;
+    p.setOrigin({ x: 9, y: 9, z: 9 });
+    expect(p.playerOffset.toArray()).toEqual([1, 2, 3]);
+    expect(p.origin.x).toBe(9);
+  });
+});
+
 describe('Player fire / OnFire — M3', () => {
   it('fire() only fires gun banks; OnFire is left to the startfire event', () => {
     const p = makePlayer();
@@ -418,6 +498,39 @@ describe('Bullet dispatch — M4', () => {
     expect(hits).not.toHaveBeenCalledWith(shooter);
     expect(other.hit_points).toBe(3);
     expect(other.lastBulletHit.shooter).toBe(shooter);
+  });
+
+  it('removes the obstacle it hits in TSL, after a second hit', () => {
+    const GameState = (jest.requireMock('@engine/runtime/GameState') as any).GameState;
+    const run = (game: string) => {
+      GameState.GameKey = game;
+      const obstacle = { onHitBullet: jest.fn(), lastBulletHit: createBulletHitInfo() };
+      Object.assign(mockMiniGame, { player: undefined, enemies: [], obstacles: [obstacle], recordBulletHit: jest.fn(), destroyMiniGameObject: jest.fn() });
+      const b = makeBullet(undefined);
+      (b as any).hitsObstacle = () => true;
+      b.doHitCheck();
+      return [obstacle.onHitBullet.mock.calls.length, mockMiniGame.destroyMiniGameObject.mock.calls.length];
+    };
+    expect(run('KOTOR')).toEqual([1, 0]);
+    expect(run('TSL')).toEqual([2, 1]);
+    GameState.GameKey = 'KOTOR';
+  });
+
+  it('vanishes without a blast in the Onderon turret fight', () => {
+    const GameState = (jest.requireMock('@engine/runtime/GameState') as any).GameState;
+    const explodes = (game: string, filename: string) => {
+      GameState.GameKey = game;
+      GameState.module.filename = filename;
+      const b = makeBullet(undefined);
+      b.life = 0;
+      (b as any).model = Object.assign(new Node(), { odysseyAnimationMap: new Map([['explode', { length: 2 }]]), playAnimation: jest.fn() });
+      b.playExplodeThenCull();
+      return b.exploding;
+    };
+    expect(explodes('TSL', '505OND')).toBe(false);
+    expect(explodes('TSL', '421DXN')).toBe(true);
+    delete GameState.module.filename;
+    GameState.GameKey = 'KOTOR';
   });
 
   it('explodes at the point of impact, pointing away from the surface', () => {

@@ -2,6 +2,7 @@ import { Camera, PerspectiveCamera } from "@gpu/scene/Camera";
 import { Node } from "@gpu/scene/Node";
 import { Box3, Euler, MathUtils, Quaternion, Raycaster, Vector3 } from "@math";
 import { GameState } from "@engine/runtime/GameState";
+import { GameEngineType } from "@core/enums/engine/GameEngineType";
 import { EngineMode } from "@engine/enums/engine/EngineMode";
 import { ClientCameraMode } from "@engine/enums/engine/ClientCameraMode";
 import { Utility } from "@core/utility/Utility";
@@ -164,10 +165,10 @@ export class FollowerCamera {
    */
   static readonly FREELOOK_PAD_SPEED = 2.5;
 
-  /** Keyboard turn rate state — RK4 acceleration / Keyboard Camera DPS path */
+  /** Turn speed in radians a second, positive to the left. It counts as stopped below minSpeed. */
   static speed: number = 0;
   static maxSpeed: number = MathUtils.degToRad(FollowerCamera.DEFAULT_KEYBOARD_DPS);
-  static minSpeed: number = 0;
+  static minSpeed: number = MathUtils.degToRad(0.1);
   static accelRad: number = MathUtils.degToRad(FollowerCamera.DEFAULT_KEYBOARD_ACCEL);
   static decelRad: number = MathUtils.degToRad(FollowerCamera.DEFAULT_KEYBOARD_DECEL);
 
@@ -1191,7 +1192,7 @@ export class FollowerCamera {
 
     // Player keyboard/stick yaw this frame was already applied to facing.
     // Fold that motion into the combat orbit offset, then re-anchor on the axis.
-    if(FollowerCamera.speed > 0){
+    if(FollowerCamera.speed !== 0){
       FollowerCamera.combatOrbitOffset = FollowerCamera.shortestAngleDiff(
         axisYaw,
         FollowerCamera.facing
@@ -1779,27 +1780,25 @@ export class FollowerCamera {
   }
 
   /**
-   * One tick of the keyboard / stick yaw: ramp the turn speed toward
-   * Keyboard Camera DPS while turning, ease it off when not, and turn the
-   * facing by it in the held direction.
+   * One tick of the keyboard / stick yaw. The turn speed closes in on Keyboard
+   * Camera DPS along a curve while turning, and fades out the same way when not.
+   * TSL counts no more than 0.2 s a frame.
    */
   static applyTurnRamp(delta: number){
-    if(FollowerCamera.turning && FollowerCamera.speed < FollowerCamera.maxSpeed){
-      FollowerCamera.speed += FollowerCamera.accelRad * delta;
-      if(FollowerCamera.speed > FollowerCamera.maxSpeed){
-        FollowerCamera.speed = FollowerCamera.maxSpeed;
-      }
-    }else if(FollowerCamera.speed > FollowerCamera.minSpeed){
-      FollowerCamera.speed -= FollowerCamera.decelRad * delta;
-      if(FollowerCamera.speed < 0){
-        FollowerCamera.speed = 0;
-      }
-    }
+    const dt = GameState.GameKey == GameEngineType.TSL ? Math.min(delta, 0.2) : delta;
+    const { turning, maxSpeed } = FollowerCamera;
+    const target = turning ? FollowerCamera.dir * maxSpeed : 0;
+    const rate = (turning ? FollowerCamera.accelRad : FollowerCamera.decelRad) / maxSpeed;
+    const gap = FollowerCamera.speed - target;
+    if(!target && !gap){ return; }
 
-    if(FollowerCamera.speed > 0){
-      FollowerCamera.facing = Utility.NormalizeRadian(
-        FollowerCamera.facing + (FollowerCamera.speed * FollowerCamera.dir) * delta
-      );
+    const left = Math.exp(-rate * dt);
+    FollowerCamera.facing = Utility.NormalizeRadian(
+      FollowerCamera.facing + target * dt + gap * (1 - left) / rate
+    );
+    FollowerCamera.speed = target + gap * left;
+    if(!turning && Math.abs(FollowerCamera.speed) < FollowerCamera.minSpeed){
+      FollowerCamera.speed = 0;
     }
   }
 

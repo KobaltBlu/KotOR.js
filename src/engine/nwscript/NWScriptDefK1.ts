@@ -120,6 +120,7 @@ import { isItem } from "@engine/module/guards/isItem";
 import { isMGEnemy } from "@engine/module/guards/isMGEnemy";
 import { isMGObstacle } from "@engine/module/guards/isMGObstacle";
 import { isMGPlayer } from "@engine/module/guards/isMGPlayer";
+import { setBulletTarget, setBulletValue, setFollowerValue, setTargetingValue, setTrackLoops } from "@engine/module/minigame/miniGameLimits";
 import { resolveCommandAnimation } from "@engine/module/animation/resolveScriptAnimationConstant";
 import { isGameObject } from "@engine/module/guards/isGameObject";
 import { degreesFromYaw, yawFromDegrees } from "@engine/movement/facing";
@@ -140,7 +141,7 @@ import { StatusUpdate } from '@engine/rules/StatusSummary';
  */
 function getGunBank(obj: GameObject, index: number): MiniGameGunBank | undefined {
   if(isMGPlayer(obj) || isMGEnemy(obj)){
-    return (obj as MiniGamePlayer|MiniGameEnemy).gunBanks?.[index];
+    return (obj as MiniGamePlayer|MiniGameEnemy).gunBanks?.find((bank) => bank?.bankID === index);
   }
   return undefined;
 }
@@ -8827,7 +8828,7 @@ NWScriptDefK1.Actions = {
     args: [NWScriptDataType.OBJECT, NWScriptDataType.INTEGER],
     action: function(this: NWScriptInstance, args: [GameObject, number]){
       if(isMGPlayer(args[0]) || isMGEnemy(args[0]) || isMGObstacle(args[0])){
-        (args[0] as MiniGamePlayer|MiniGameEnemy|MiniGameObstacle).max_hps = args[1];
+        if(args[1] > 0){ (args[0] as MiniGamePlayer|MiniGameEnemy|MiniGameObstacle).max_hps = args[1]; }
       }
     }
   },
@@ -8850,7 +8851,7 @@ NWScriptDefK1.Actions = {
     args: [NWScriptDataType.OBJECT, NWScriptDataType.FLOAT],
     action: function(this: NWScriptInstance, args: [GameObject, number]){
       if(isMGPlayer(args[0]) || isMGEnemy(args[0])){
-        (args[0] as MiniGamePlayer|MiniGameEnemy).sphere_radius = args[1];
+        setFollowerValue(args[0] as MiniGamePlayer|MiniGameEnemy, 'sphere_radius', args[1]);
       }
     }
   },
@@ -8873,7 +8874,7 @@ NWScriptDefK1.Actions = {
     args: [NWScriptDataType.OBJECT, NWScriptDataType.INTEGER],
     action: function(this: NWScriptInstance, args: [GameObject, number]){
       if(isMGPlayer(args[0]) || isMGEnemy(args[0])){
-        (args[0] as MiniGamePlayer|MiniGameEnemy).num_loops = args[1];
+        setTrackLoops(args[0] as MiniGamePlayer|MiniGameEnemy, args[1], isMGPlayer(args[0]));
       }
     }
   },
@@ -8910,7 +8911,8 @@ NWScriptDefK1.Actions = {
     args: [NWScriptDataType.OBJECT],
     action: function(this: NWScriptInstance, args: [GameObject]){
       if(isMGPlayer(args[0]) || isMGEnemy(args[0])){
-        return (args[0] as MiniGamePlayer|MiniGameEnemy).gunBanks?.length || 0;
+        // Banks are counted up to the highest BankID, gaps included.
+        return Math.max(0, ...((args[0] as MiniGamePlayer|MiniGameEnemy).gunBanks ?? []).map((bank) => bank.bankID + 1));
       }
       return 0;
     }
@@ -9005,7 +9007,7 @@ NWScriptDefK1.Actions = {
     action: function(this: NWScriptInstance, args: [GameObject, number, string]){
       const bank = getGunBank(args[0], args[1]);
       if(bank){
-        bank.gunModel = args[2] || '';
+        void bank.setGunModel(args[2] || '');
       }
     }
   },
@@ -9028,9 +9030,7 @@ NWScriptDefK1.Actions = {
     args: [NWScriptDataType.OBJECT, NWScriptDataType.INTEGER, NWScriptDataType.FLOAT],
     action: function(this: NWScriptInstance, args: [GameObject, number, number]){
       const bank = getGunBank(args[0], args[1]);
-      if(bank?.proto_bullet){
-        bank.proto_bullet.rate_of_fire = args[2] || 0;
-      }
+      bank?.setRateOfFire(args[2]);
     }
   },
   636:{
@@ -9041,7 +9041,7 @@ NWScriptDefK1.Actions = {
     action: function(this: NWScriptInstance, args: [GameObject, number, number]){
       const bank = getGunBank(args[0], args[1]);
       if(bank?.proto_bullet){
-        bank.proto_bullet.lifespan = args[2] || 0;
+        setBulletValue(bank.proto_bullet, 'lifespan', args[2]);
       }
     }
   },
@@ -9053,7 +9053,7 @@ NWScriptDefK1.Actions = {
     action: function(this: NWScriptInstance, args: [GameObject, number, number]){
       const bank = getGunBank(args[0], args[1]);
       if(bank?.proto_bullet){
-        bank.proto_bullet.speed = args[2] || 0;
+        setBulletValue(bank.proto_bullet, 'speed', args[2]);
       }
     }
   },
@@ -9065,7 +9065,7 @@ NWScriptDefK1.Actions = {
     action: function(this: NWScriptInstance, args: [GameObject, number, number]){
       const bank = getGunBank(args[0], args[1]);
       if(bank?.proto_bullet){
-        bank.proto_bullet.target_type = args[2] || 0;
+        setBulletTarget(bank.proto_bullet, args[2]);
       }
     }
   },
@@ -9155,18 +9155,7 @@ NWScriptDefK1.Actions = {
     type: NWScriptDataType.VOID,
     args: [NWScriptDataType.VECTOR],
     action: function(this: NWScriptInstance, args: [Vector3]){
-      const player = GameState.module.area.miniGame.player;
-      if(GameState.module.area.miniGame.type == 2){
-        player.rotation.set(
-          MathUtils.degToRad(args[0].x),
-          MathUtils.degToRad(args[0].y),
-          MathUtils.degToRad(args[0].z)
-        );
-      }else{
-        player.playerOffset.copy(args[0]);
-        player.keepInTunnel(player.playerOffset);
-        player.applySwoopTunnelOffset();
-      }
+      GameState.module.area.miniGame.player.setOffset(args[0]);
     }
   },
   648:{
@@ -9175,8 +9164,8 @@ NWScriptDefK1.Actions = {
     type: NWScriptDataType.VOID,
     args: [NWScriptDataType.FLOAT],
     action: function(this: NWScriptInstance, args: [number]){
-      GameState.module.area.miniGame.player.invince = args[0];
-      GameState.module.area.miniGame.player.invince_period = args[0];
+      // Only the length of the next protection; one that is running is left alone.
+      setFollowerValue(GameState.module.area.miniGame.player, 'invince_period', args[0]);
     }
   },
   649:{
@@ -9195,6 +9184,8 @@ NWScriptDefK1.Actions = {
     type: NWScriptDataType.VOID,
     args: [NWScriptDataType.FLOAT],
     action: function(this: NWScriptInstance, args: [number]){
+      // TSL takes any speed and acceleration here, K1 none below 0.
+      if(GameState.GameKey != GameEngineType.TSL && !(args[0] >= 0)){ return; }
       GameState.module.area.miniGame.player.speed_min = args[0];
     }
   },
@@ -9204,6 +9195,7 @@ NWScriptDefK1.Actions = {
     type: NWScriptDataType.VOID,
     args: [NWScriptDataType.FLOAT],
     action: function(this: NWScriptInstance, args: [number]){
+      if(GameState.GameKey != GameEngineType.TSL && !(args[0] >= 0)){ return; }
       GameState.module.area.miniGame.player.accelPerSec = args[0];
     }
   },
@@ -9257,10 +9249,7 @@ NWScriptDefK1.Actions = {
     type: NWScriptDataType.VOID,
     args: [NWScriptDataType.VECTOR],
     action: function(this: NWScriptInstance, args: [Vector3]){
-      const o = GameState.module.area.miniGame.player.origin;
-      o.x = args[0].x;
-      o.y = args[0].y;
-      o.z = args[0].z;
+      GameState.module.area.miniGame.player.setOrigin(args[0]);
     }
   },
   657:{
@@ -9310,7 +9299,7 @@ NWScriptDefK1.Actions = {
     args: [NWScriptDataType.OBJECT, NWScriptDataType.INTEGER, NWScriptDataType.FLOAT],
     action: function(this: NWScriptInstance, args: [GameObject, number, number]){
       const bank = getGunBank(args[0], args[1]);
-      if(bank) bank.horizSpread = args[2];
+      if(bank) setTargetingValue(bank, 'horizSpread', args[2]);
     }
   },
   662:{
@@ -9320,7 +9309,7 @@ NWScriptDefK1.Actions = {
     args: [NWScriptDataType.OBJECT, NWScriptDataType.INTEGER, NWScriptDataType.FLOAT],
     action: function(this: NWScriptInstance, args: [GameObject, number, number]){
       const bank = getGunBank(args[0], args[1]);
-      if(bank) bank.vertSpread = args[2];
+      if(bank) setTargetingValue(bank, 'vertSpread', args[2]);
     }
   },
   663:{
@@ -9330,7 +9319,7 @@ NWScriptDefK1.Actions = {
     args: [NWScriptDataType.OBJECT, NWScriptDataType.INTEGER, NWScriptDataType.FLOAT],
     action: function(this: NWScriptInstance, args: [GameObject, number, number]){
       const bank = getGunBank(args[0], args[1]);
-      if(bank) bank.sensingRadius = args[2];
+      if(bank) setTargetingValue(bank, 'sensingRadius', args[2]);
     }
   },
   664:{
@@ -9340,7 +9329,7 @@ NWScriptDefK1.Actions = {
     args: [NWScriptDataType.OBJECT, NWScriptDataType.INTEGER, NWScriptDataType.FLOAT],
     action: function(this: NWScriptInstance, args: [GameObject, number, number]){
       const bank = getGunBank(args[0], args[1]);
-      if(bank) bank.inaccuracy = args[2];
+      if(bank) setTargetingValue(bank, 'inaccuracy', args[2]);
     }
   },
   665:{
@@ -9381,7 +9370,7 @@ NWScriptDefK1.Actions = {
     type: NWScriptDataType.VOID,
     args: [NWScriptDataType.FLOAT],
     action: function(this: NWScriptInstance, args: [number]){
-      GameState.module.area.miniGame.player.speed_max = args[0];
+      if(args[0] >= 0){ GameState.module.area.miniGame.player.speed_max = args[0]; }
     }
   },
   669:{

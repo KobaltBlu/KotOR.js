@@ -235,11 +235,9 @@ export class MiniGameObstacle extends GameObject {
     onAnimEvent.run(this, 0);
   }
 
+  /** The games read an obstacle's OnCreate script but never run it. */
   onCreate(){
     this.spawned = true;
-    const onCreate = this.scripts[ScriptHook.MGObstacleOnCreate];
-    if(!onCreate){ return; }
-    onCreate.run(this, 0);
   }
 
   override triggerHeartbeat(){

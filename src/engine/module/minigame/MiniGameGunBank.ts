@@ -9,6 +9,7 @@ import { GameObjectType } from "@core/enums/module/GameObjectType";
 import { MDLLoader } from "@engine/loaders";
 import { OdysseyModel } from "@engine/odyssey";
 import { GFFObject } from "@core/resource/GFFObject";
+import type { GFFStruct } from "@core/resource/GFFStruct";
 
 import { MiniGameGunBullet } from "@engine/module/minigame/MiniGameGunBullet";
 import type { MiniGamePlayer } from "@engine/module/minigame/MiniGamePlayer";
@@ -86,6 +87,56 @@ export class MiniGameGunBank extends GameObject {
 
     this.proto_bullet = undefined;
 
+  }
+
+  /**
+   * The banks of a Gun_Banks list. An entry with something missing is left
+   * out, and so is one whose BankID is already taken.
+   */
+  static fromStructs(structs: GFFStruct[], owner: GameObject, isPlayer: boolean): MiniGameGunBank[] {
+    const taken = new Set<number>();
+    const banks: MiniGameGunBank[] = [];
+    for(const struct of structs){
+      const id = Number(struct.getFieldByLabel('BankID')?.getValue() ?? -1) | 0;
+      if(id < 0 || taken.has(id) || !MiniGameGunBank.isComplete(struct, isPlayer)){ continue; }
+      taken.add(id);
+      const bank = new MiniGameGunBank(GFFObject.FromStruct(struct), owner, isPlayer);
+      bank.bankID = id;
+      banks.push(bank);
+    }
+    return banks;
+  }
+
+  private static isComplete(struct: GFFStruct, isPlayer: boolean): boolean {
+    const field = struct.getFieldByLabel('Bullet');
+    const bullet = field?.getFieldStruct?.() || field?.getChildStructs?.()?.[0];
+    const isNamed = (from: GFFStruct, label: string) => !!String(from.getFieldByLabel(label)?.getValue() ?? '').replace(/\0[\s\S]*$/g, '').trim();
+    return !!bullet && isNamed(struct, 'Gun_Model') && isNamed(bullet, 'Bullet_Model')
+      && ['Damage', 'Lifespan', 'Rate_Of_Fire', 'Speed', 'Target_Type'].every((label) => bullet.hasField(label))
+      && (isPlayer || ['Sensing_Radius', 'Horiz_Spread', 'Vert_Spread'].every((label) => struct.hasField(label)));
+  }
+
+  /** Change the time between shots. A wait that is already running moves by the difference. */
+  setRateOfFire(rate: number){
+    const bullet = this.proto_bullet;
+    if(!bullet || !(rate >= 0)){ return; }
+    const old = bullet.rate_of_fire || 0;
+    bullet.rate_of_fire = rate;
+    this.gunFireTimers = this.gunFireTimers.map((wait) => wait > 0 && wait < old ? Math.max(0, wait - (old - rate)) : wait);
+  }
+
+  /** Put another gun model on each mount, in place of the one that is there. */
+  async setGunModel(resref: string): Promise<void> {
+    this.gunModel = resref;
+    for(const old of [...this.guns]){
+      const mount = old.parent;
+      if(!mount || !(await this.addGun(mount))){ continue; }
+      if(this.disabled){
+        this.removeGunAt(this.guns.length - 1);
+        return;
+      }
+      this.removeGunAt(this.guns.indexOf(old));
+    }
   }
 
   /** Enemy banks always track the player, whatever their Sensing_Radius; the player's never do. */
@@ -418,7 +469,7 @@ export class MiniGameGunBank extends GameObject {
       return;
     }
     const bullet = new MiniGameGunBullet( this.bulletTemplate, this );
-    bullet.load().then( () => {
+    bullet.load(this.proto_bullet).then( () => {
       if(this.disabled || !hook || !bullet.model){ return; }
       // Fire callback — GetPartPosition(bullethook) → pos + ori.
       hook.updateMatrixWorld?.(true);

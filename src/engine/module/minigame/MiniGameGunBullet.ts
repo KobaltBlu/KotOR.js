@@ -16,6 +16,7 @@ import type { MiniGameObstacle } from "@engine/module/minigame/MiniGameObstacle"
 import { hitCheckPart, type MGHitCheckOut } from "@engine/module/minigame/MGHitCheck";
 import type { MGBulletHitInfo } from "@engine/module/minigame/MGBulletHit";
 import { MiniGameType } from "@engine/enums/engine/MiniGameType";
+import { GameEngineType } from "@core/enums/engine/GameEngineType";
 import { EventUserDefined } from "@engine/nwscript/events";
 import { AREA_BULLET_MODULE, findShotTarget, shotHitsWalkmesh } from "@engine/module/minigame/areaBulletHit";
 
@@ -150,6 +151,11 @@ export class MiniGameGunBullet extends GameObject {
       const obstacle = mg.obstacles[i];
       if(this.hitsObstacle(obstacle)){
         this.applyHitObstacle(obstacle);
+        // In TSL the obstacle is hit a second time and goes with the shot.
+        if(GameState.GameKey == GameEngineType.TSL){
+          obstacle.onHitBullet?.(this, false);
+          mg.destroyMiniGameObject(obstacle);
+        }
         return;
       }
     }
@@ -295,6 +301,8 @@ export class MiniGameGunBullet extends GameObject {
    * HitCheckBullet explode path — play "explode" if present, else dispose next frame.
    */
   playExplodeThenCull(){
+    // In Onderon's turret fight shots just vanish.
+    if(GameState.GameKey == GameEngineType.TSL && ['505ond', 'module000'].includes(GameState.module?.filename?.toLowerCase())){ return; }
     const model = this.model as GpuOdysseyModel | undefined;
     const anim = model?.odysseyAnimationMap?.get?.('explode');
     if(!anim || !model){
@@ -323,8 +331,18 @@ export class MiniGameGunBullet extends GameObject {
     
   }
 
-  load(){
+  /** @param settings the bank's own bullet, which scripts may have changed. */
+  load(settings?: MiniGameGunBullet){
     this.initProperties();
+    if(settings){
+      this.model_name = settings.model_name;
+      this.collision_sound = settings.collision_sound;
+      this.damage_amt = settings.damage_amt;
+      this.lifespan = settings.lifespan;
+      this.rate_of_fire = settings.rate_of_fire;
+      this.speed = settings.speed;
+      this.target_type = settings.target_type;
+    }
     return new Promise<void>( (resolve, reject) => {
       this.loadModel().then( () => {
         resolve();
