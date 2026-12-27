@@ -1,6 +1,6 @@
 /**
- * How near to a waypoint a walk ends, walked for real on a small floor: 12 by
- * 12 metres with a wall across the middle, open at one end.
+ * How near to a waypoint or a door a walk ends, walked for real on a small floor:
+ * 12 by 12 metres with a wall across the middle, open at one end.
  * @jest-environment node
  */
 import '@engine/module';
@@ -12,6 +12,7 @@ import { ActionParameterType } from "@core/enums/actions/ActionParameterType";
 import { GameObjectType } from "@core/enums/module/GameObjectType";
 import { GameEngineType } from "@core/enums/engine/GameEngineType";
 import { ActionMoveToPoint } from "@engine/actions/ActionMoveToPoint";
+import { isInUseRange, queueMoveIntoUseRange } from "@engine/actions/useRange";
 import { Area } from "@engine/module/area/Area";
 import { AreaPath } from "@engine/module/area/AreaPath";
 import { SurfaceMaterial } from "@engine/movement/SurfaceMaterial";
@@ -68,6 +69,35 @@ function addPerson(area: any, id: number, x: number, y: number): any {
 const ROUND_THE_WALL: [number, number][] = [[2, 3], [10.5, 3], [10.5, 9], [2, 9]];
 const RANGE = 2.5;
 const WAYPOINT_ID = 900;
+
+const DOOR_ID = 901;
+
+/** Orders a walk to a door used from x, y until it is in reach; `orders` counts the walks that took. */
+function walkToDoor(area: any, walker: any, x: number, y: number){
+  const point = new Vector3(x, y, 0);
+  const door: any = {
+    id: DOOR_ID, objectType: GameObjectType.GameObject | GameObjectType.Door, position: point.clone(), area,
+    transitionLine: { closestPointToPoint: (_from: Vector3, _clamp: boolean, out: Vector3) => out.copy(point) },
+    isOpen: () => false, isLocked: () => false,
+  };
+  const find = (id: number) => id === DOOR_ID ? door : undefined;
+  (GameState as any).GameObjectManager = { GetObjectById: find, GetClientObjectById: find };
+  walker.hasLineOfSight = () => true;
+  const queue: any[] = [];
+  walker.actionQueue.addFront = (action: any) => { action.owner = walker; queue.unshift(action); };
+  let orders = 0;
+  for(let tick = 0; tick < 600 && !isInUseRange(walker, door); tick++){
+    resetPathPlanBudget();
+    area.frameLosCache.clear();
+    area.frameWalkCandidateCache.clear();
+    if(!queue.length){
+      queueMoveIntoUseRange(walker, door);
+      orders++;
+    }
+    if(queue[0].update(DT) !== ActionStatus.IN_PROGRESS) queue.shift();
+  }
+  return { inReach: isInUseRange(walker, door), orders };
+}
 
 /** `onTick` runs before each step. */
 function walkToWaypoint(area: any, walker: any, x: number, y: number, onTick: (tick: number) => void = () => {}){
@@ -151,5 +181,16 @@ describe("walking to a waypoint", () => {
     const walk = walkToWaypoint(area, walker, 9, 9);
     expect(walk.status).toBe(ActionStatus.COMPLETE);
     expect(walk.left).toBeCloseTo(2, 5);
+  });
+
+  // Nobody fits on these use points: they are 20 cm from the wall.
+  it.each([[3, 3], [6, 1], [9, 3], [2, 5]])("gets a door in reach from %d, %d", (x, y) => {
+    const area = makeFloor(SIZE, []);
+    expect(walkToDoor(area, addPerson(area, 1, x, y), 6, 5.8)).toEqual({ inReach: true, orders: 1 });
+  });
+
+  it("gets a door in reach round a bend", () => {
+    const area = makeFloor(9, ROUND_THE_WALL);
+    expect(walkToDoor(area, addPerson(area, 1, 2.3, 2.9), 3, 7.2).inReach).toBe(true);
   });
 });

@@ -95,10 +95,13 @@ const PLAN_FAILED_WAIT_JITTER_S = 2.0;
  * A dest on a walkmesh island the walker is not on (the walkable top of a
  * morgue slab a corpse lies on) cannot be planned to: look for one off it,
  * or failing that the closest point the walker can reach.
+ *
+ * A spot within `reach` of the dest comes first: a door is no use from further.
  */
 function snapCapsuleSafeDest(
   owner: Creature,
-  dest: Vector3
+  dest: Vector3,
+  reach = Infinity
 ): void {
   const area = owner.area;
   if(!area) return;
@@ -107,13 +110,15 @@ function snapCapsuleSafeDest(
     && isStrandedWalkGoal(area.findWalkFaceAt(dest), walkerFace);
   if(!stranded && isSafeWalkPoint(area, dest, owner)) return;
   const perspace = getPathPersonalSpace(owner) || 0.5;
-  const accept = stranded ? (p: Vector3) => !isWalkIslandFace(area.findWalkFaceAt(p)) : undefined;
-  const findOpen = () => findOpenWalkLocation(area, dest, _safeDest, {
+  const onFloor = stranded ? (p: Vector3) => !isWalkIslandFace(area.findWalkFaceAt(p)) : undefined;
+  const search = (accept?: (p: Vector3) => boolean) => findOpenWalkLocation(area, dest, _safeDest, {
     radius: Math.max(2, perspace * 2),
     personalSpace: perspace,
     owner,
     accept,
   });
+  const inReach = (p: Vector3) => Utility.Distance2D(p, dest) <= reach && (!onFloor || onFloor(p));
+  const findOpen = () => (Number.isFinite(reach) && search(inReach)) || search(onFloor);
   if(findOpen()){
     dest.copy(_safeDest);
     return;
@@ -431,6 +436,7 @@ export class ActionMoveToPoint extends Action {
         this.keepPlannedGoal();
       }else{
         if(toWaypoint) this.chooseWaypointStop(this.owner, askedRange, behindWall);
+        else if(useRangeTarget && !isCreature(this.target)) this.aimForUseRange(this.owner, askedRange, behindWall);
         if(!this.aimsAtRangeEdge) this.resolveGoal(this.owner, chaseLive);
       }
       this.calculatePath();
@@ -614,17 +620,33 @@ export class ActionMoveToPoint extends Action {
     this.aimsAtRangeEdge = false;
     const area = owner.area;
     if(!area) return;
-    const distance = Utility.Distance2D(owner.position, this.target_position);
-    if(!behindWall && distance > range){
-      // A little inside, so that the walk ends within range.
-      _rangeEdge.lerpVectors(this.target_position, owner.position, Math.max(0, range - 2 * ON_WAYPOINT) / distance);
-      if(hasClearWalkLine(area, owner.position, _rangeEdge, owner)){
-        this.aimsAtRangeEdge = isSafeWalkPoint(area, _rangeEdge, owner);
-        if(this.aimsAtRangeEdge) this.target_position.copy(_rangeEdge);
-        return;
-      }
-    }
+    if(!behindWall && this.aimAtRangeEdge(owner, range)) return;
     this.goesUpToWaypoint = setsOff && isSafeWalkPoint(area, this.target_position, owner);
+  }
+
+  /**
+   * A walk to a door or an object ends where it comes within reach, if the
+   * walker can go straight there. Its use point is often too tight to stand
+   * on, and an open spot nearby can be too far off to use it from.
+   */
+  private aimForUseRange(owner: Creature, range: number, behindWall: boolean): void {
+    this.aimsAtRangeEdge = false;
+    if(!behindWall && owner.area) this.aimAtRangeEdge(owner, range);
+  }
+
+  /**
+   * Aim at the spot where the goal comes within range.
+   * @returns false when no clear straight line leads there.
+   */
+  private aimAtRangeEdge(owner: Creature, range: number): boolean {
+    const distance = Utility.Distance2D(owner.position, this.target_position);
+    if(distance <= range) return false;
+    // A little inside, so that the walk ends within range.
+    _rangeEdge.lerpVectors(this.target_position, owner.position, Math.max(0, range - 2 * ON_WAYPOINT) / distance);
+    if(!hasClearWalkLine(owner.area, owner.position, _rangeEdge, owner)) return false;
+    this.aimsAtRangeEdge = isSafeWalkPoint(owner.area, _rangeEdge, owner);
+    if(this.aimsAtRangeEdge) this.target_position.copy(_rangeEdge);
+    return true;
   }
 
   /** The way is blocked: a plan round it leads to the goal itself. */
@@ -649,7 +671,8 @@ export class ActionMoveToPoint extends Action {
     }else if(area && typeof area.getNearestWalkablePoint === 'function' && typeof area.isPointWalkable !== 'function'){
       this.target_position.copy(area.getNearestWalkablePoint(this.target_position, 0.05));
     }
-    snapCapsuleSafeDest(owner, this.target_position);
+    const reach = this.useRangeTarget && !isCreature(this.target) ? this.getParameter<number>(6) : undefined;
+    snapCapsuleSafeDest(owner, this.target_position, reach || Infinity);
     if(!chaseLive) this.rememberResolvedGoal(owner);
   }
 
