@@ -246,8 +246,9 @@ export function applyDamageReduction(
   return Math.max(0, damage - absorbs);
 }
 
-/** Whether a hit this hard would hurt the target at all. Uses nothing up. */
-export function wouldHurt(target: GameObject, damage: number, damageFlags: number, attackPower: number = 0): boolean {
+/** What a hit this hard would do to the target, protections included. Uses nothing up. */
+export function estimateDamage(target: GameObject, damage: number, damageFlags: number, attackPower: number = 0): number {
+  if(damage <= 0) return 0;
   let amount = damage - immunityAbsorbs(damageImmunityPercent(target, damageFlags), damage);
   const toughness = toughnessAbsorbs(target, amount);
   const resistance = bestDamageResistance(target, damageFlags);
@@ -260,7 +261,12 @@ export function wouldHurt(target: GameObject, damage: number, damageFlags: numbe
   if(reduction && attackPower < (reduction.getInt(1) || 0)){
     amount -= drawOnPool(reduction.getInt(0), reduction.getInt(2) || 0, amount).absorbs;
   }
-  return amount > 0;
+  return Math.max(0, amount);
+}
+
+/** Whether a hit this hard would hurt the target at all. Uses nothing up. */
+export function wouldHurt(target: GameObject, damage: number, damageFlags: number, attackPower: number = 0): boolean {
+  return estimateDamage(target, damage, damageFlags, attackPower) > 0;
 }
 
 /**
