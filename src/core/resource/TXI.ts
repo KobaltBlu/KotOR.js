@@ -153,11 +153,7 @@ export class TXI {
       if(typeof args[1] != 'undefined')
         args[1] = args[1].trim();
 
-      // TPC mip leftovers can glue printable junk onto the first TXI line
-      // (e.g. fx_static → "1((blending additive"). Strip to the trailing directive.
-      const rawKey = (args[0] || '').trim().toLowerCase();
-      const keyMatch = rawKey.match(/[a-z][a-z0-9_]*$/i);
-      const key = keyMatch ? keyMatch[0].toLowerCase() : rawKey;
+      const key = args[0] || '';
 
       switch(key){
         /*case 'isbumpmap':
