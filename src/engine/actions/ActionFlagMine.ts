@@ -90,6 +90,7 @@ export class ActionFlagMine extends Action {
 
     const check = resolveMineSkillCheck(this.owner, this.target, { flag: true });
     if(check.result === MineSkillResult.SUCCESS || check.result === MineSkillResult.OWNED){
+      this.target.trapFlagged = true;
       markTrapDetected(this.target, this.owner);
     }
 

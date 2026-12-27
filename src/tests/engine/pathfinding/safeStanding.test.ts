@@ -80,6 +80,16 @@ describe("ensureSafeStandingPosition", () => {
     );
   });
 
+  it("tries the preferred spots first, then any safe one", () => {
+    mockIsSafeWalkPoint.mockReturnValue(false);
+    const prefer = () => false;
+    mockFindOpenWalkLocation.mockImplementation((...args: any[]) => !args[3].accept);
+    const creature = { position: new Vector3(10, 10, 0), area: {} } as unknown as Creature;
+
+    expect(ensureSafeStandingPosition(creature, prefer)).toBe(true);
+    expect(mockFindOpenWalkLocation.mock.calls.map((c: any[]) => c[3].accept)).toEqual([prefer, undefined]);
+  });
+
   it("returns false when open-walk search finds nothing", () => {
     mockIsSafeWalkPoint.mockReturnValue(false);
     mockFindOpenWalkLocation.mockReturnValue(false);

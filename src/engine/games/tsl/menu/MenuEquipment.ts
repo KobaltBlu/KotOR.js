@@ -7,11 +7,7 @@ import { GameState } from "@engine/runtime/GameState";
 import { GUIInventoryItem } from "@engine/gui/proto-item/GUIInventoryItem";
 import {
   equipStandardColor,
-  formatAttackBonus,
-  formatDamageRange,
   getEmptySlotIcon,
-  getEquipScreenAttackBonus,
-  getEquipScreenDamageRange,
   isTwoHandedWeapon,
 } from "@engine/games/equipmentMenu";
 import { rgbArgs } from "@engine/gui/guiTextPalette";
@@ -357,48 +353,7 @@ export class MenuEquipment extends K1_MenuEquipment {
   }
 
   protected updateWeaponStatLabels(currentPC: Creature) {
-    const rWeap = currentPC.GetItemInSlot(ModuleCreatureArmorSlot.RIGHTHAND);
-    const lWeap = currentPC.GetItemInSlot(ModuleCreatureArmorSlot.LEFTHAND);
-    const bab = currentPC.getBaseAttackBonus();
-    const twoHand = isTwoHandedWeapon(rWeap);
-
-    this.LBL_ATTACKMOD?.setText(formatAttackBonus(bab));
-
-    if(rWeap){
-      const atk = getEquipScreenAttackBonus(currentPC, rWeap, false);
-      const dmg = getEquipScreenDamageRange(currentPC, rWeap);
-      const dmgStr = dmg.max > 0 ? formatDamageRange(dmg.min, dmg.max) : '-';
-      this.setStatLabel(this.LBL_ATKR, dmgStr === '-' ? '' : dmgStr, false);
-      this.setStatLabel(this.LBL_TOHITR, formatAttackBonus(atk), atk > bab);
-      this.LBL_DAMAGE?.setText(dmgStr);
-    }else if(!lWeap){
-      const atk = getEquipScreenAttackBonus(currentPC, undefined, false);
-      this.setStatLabel(this.LBL_ATKR, '', false);
-      this.setStatLabel(this.LBL_TOHITR, formatAttackBonus(atk), atk > bab);
-      this.LBL_DAMAGE?.setText('-');
-    }else{
-      this.setStatLabel(this.LBL_ATKR, '', false);
-      this.setStatLabel(this.LBL_TOHITR, '-', false);
-      this.LBL_DAMAGE?.setText('-');
-    }
-
-    if(twoHand && rWeap){
-      const atk = getEquipScreenAttackBonus(currentPC, rWeap, true);
-      const dmg = getEquipScreenDamageRange(currentPC, rWeap, true);
-      this.setStatLabel(this.LBL_ATKL, dmg.max > 0 ? formatDamageRange(dmg.min, dmg.max) : '', false);
-      this.setStatLabel(this.LBL_TOHITL, formatAttackBonus(atk), atk > bab);
-      this.setSlotIconAlpha(this.LBL_INV_WEAP_L, 0.25);
-    }else if(lWeap){
-      const atk = getEquipScreenAttackBonus(currentPC, lWeap, true);
-      const dmg = getEquipScreenDamageRange(currentPC, lWeap, true);
-      this.setStatLabel(this.LBL_ATKL, dmg.max > 0 ? formatDamageRange(dmg.min, dmg.max) : '', false);
-      this.setStatLabel(this.LBL_TOHITL, formatAttackBonus(atk), atk > bab);
-      this.setSlotIconAlpha(this.LBL_INV_WEAP_L, 1);
-    }else{
-      this.setStatLabel(this.LBL_ATKL, '', false);
-      this.setStatLabel(this.LBL_TOHITL, '-', false);
-      this.setSlotIconAlpha(this.LBL_INV_WEAP_L, 1);
-    }
+    super.updateWeaponStatLabels(currentPC);
 
     // Config-2 two-hand dimming
     const rWeap2 = currentPC.GetItemInSlot(ModuleCreatureArmorSlot.RIGHTHAND2);

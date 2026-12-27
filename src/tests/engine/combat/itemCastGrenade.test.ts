@@ -11,6 +11,10 @@ import {
   GRENADE_THROW_HIGH_GATE_MS,
   GRENADE_THROW_LOW_GATE_MS,
   canPlayGrenadeThrowAnim,
+  convertGrenadeSpellId,
+  hasWristLauncher,
+  isThrownAtSpot,
+  isThrownOrLaunchedItemType,
   isGrenadeItemType,
   resolveGrenadeGateMs,
   resolveGrenadeThrowAnim,
@@ -62,6 +66,38 @@ describe('grenade throw animation', () => {
       .toBe(ModuleCreatureAnimState.READY);
     expect(resolveGrenadeThrowAnim('S', sq(30)))
       .toBe(ModuleCreatureAnimState.READY);
+  });
+});
+
+describe('wrist launcher', () => {
+  const launcher = { baseItem: { itemType: 48 } };
+  const wearer: any = { equipment: { LEFTARMBAND: launcher } };
+  const bare: any = { equipment: { LEFTARMBAND: { baseItem: { itemType: 0x14 } } } };
+
+  it('is found on either forearm', () => {
+    expect(hasWristLauncher(wearer)).toBe(true);
+    expect(hasWristLauncher({ equipment: { RIGHTARMBAND: launcher } } as any)).toBe(true);
+    expect(hasWristLauncher(bare)).toBe(false);
+    expect(hasWristLauncher(undefined)).toBe(false);
+  });
+
+  it('turns grenade powers into launched ones', () => {
+    expect([87, 95, 186, 187].map((id) => convertGrenadeSpellId(wearer, id))).toEqual([246, 254, 255, 256]);
+    expect(convertGrenadeSpellId(wearer, 193)).toBe(193);
+    expect(convertGrenadeSpellId(bare, 87)).toBe(87);
+  });
+
+  it('fires with its own arm movement and timing, at the target itself', () => {
+    const anim = resolveGrenadeThrowAnim('B', sq(3), true);
+    expect(anim).toBe(ModuleCreatureAnimState.WRIST_LAUNCH);
+    expect(resolveGrenadeGateMs(anim)).toBe(950);
+    expect(isThrownAtSpot(6, 87)).toBe(true);
+    expect(isThrownAtSpot(6, 246)).toBe(false);
+    expect(isThrownAtSpot(49, 193)).toBe(false);
+  });
+
+  it('counts rockets as something to fire, not the launcher', () => {
+    expect([6, 49, 48].map(isThrownOrLaunchedItemType)).toEqual([true, true, false]);
   });
 });
 

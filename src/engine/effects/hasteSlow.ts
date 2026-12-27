@@ -45,7 +45,7 @@ export function hasImmunityType(
   immunityType: number,
   versus?: Creature
 ): boolean {
-  if(!creature || immunityType <= 0 || immunityType >= 0x21) return false;
+  if(!creature || immunityType < 0) return false;
   // Prefer CombatRound GetEffectImmunity (race/align filters) when available
   if(creature.combatRound?.hasEffectImmunity){
     return creature.combatRound.hasEffectImmunity(creature, immunityType, versus);
@@ -58,7 +58,7 @@ export function hasImmunityType(
     const type = effect.getInt(0);
     if(type !== 0 && type !== immunityType) continue;
     const race = effect.getInt(1);
-    if(race !== raceCount && versus && race !== (versus.getRace?.() ?? versus.race)) continue;
+    if(race !== raceCount && race !== (versus?.getRace?.() ?? versus?.race)) continue;
     return true;
   }
   return false;

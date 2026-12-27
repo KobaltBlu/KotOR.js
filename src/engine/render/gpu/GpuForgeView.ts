@@ -292,7 +292,7 @@ export class GpuForgeView {
     const material = this.materialOf(root, modelNode);
     if (!material || !(await this.textures.load(resref).catch((): null => null))) return false;
     const lightmap = modelNode.hasLightmap ? (modelNode.textureMap2 || '').toLowerCase() : '';
-    await applyOdysseyTextures(material, resref, lightmap, this.textures, '', '', false, bumpMeshOf(modelNode));
+    await applyOdysseyTextures(material, resref, lightmap, this.textures, '', undefined, false, bumpMeshOf(modelNode));
     return true;
   }
 
