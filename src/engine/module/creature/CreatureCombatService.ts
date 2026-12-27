@@ -518,7 +518,21 @@ export class CreatureCombatService {
   playerAttackCreature(target: GameObject, feat?: TalentFeat){
     if(!target || target.isDead()) return;
     this.attackCreature(target, feat);
+    this.joinPlayerAttack(target);
     this.host.combatData.setAttemptedAttackTargetFromPlayerInput(target);
+  }
+
+  /** TSL: companions with nothing to attack take on the enemy the player picked, unless in solo mode. */
+  private joinPlayerAttack(target: GameObject){
+    if(GameState.GameKey !== GameEngineType.TSL || GameState.SOLOMODE) return;
+    if(!BitWise.InstanceOf(target.objectType, GameObjectType.Creature)) return;
+    const party = this.runtime.getParty?.() ?? [];
+    if(party.indexOf(this.host) < 0) return;
+    for(let i = 1; i < party.length; i++){
+      const member = party[i];
+      if(member === this.host || member.isDead() || member.combatData.lastAttemptedAttackTarget) continue;
+      member.attackCreature(target);
+    }
   }
 
   attackCreature(

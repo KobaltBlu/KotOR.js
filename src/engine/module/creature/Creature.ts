@@ -3648,6 +3648,10 @@ export class Creature extends GameObject {
     return this.statsService.getName();
   }
 
+  getFullName(){
+    return this.statsService.getFullName();
+  }
+
   getAppearance(): SWCreatureAppearance | undefined {
     return this.statsService.getAppearance();
   }
