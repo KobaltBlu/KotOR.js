@@ -1433,8 +1433,9 @@ export class FollowerCamera {
     origin: Vector3,
     maxDist: number
   ): number {
-    const creatures: any[] = [...(area?.creatures ?? []), ...(GameState.PartyManager?.party ?? [])];
-    if(!creatures.length || maxDist <= 0) return maxDist;
+    const creatures: any[] = area?.creatures ?? [], party: any[] = GameState.PartyManager?.party ?? [];
+    const count = creatures.length + party.length;
+    if(!count || maxDist <= 0) return maxDist;
 
     const dirX = Math.cos(FollowerCamera.facing);
     const dirY = Math.sin(FollowerCamera.facing);
@@ -1446,18 +1447,19 @@ export class FollowerCamera {
 
     while(changed && guard++ < 16){
       changed = false;
-      for(let i = 0, n = creatures.length; i < n; i++){
-        const c = creatures[i];
+      for(let i = 0; i < count; i++){
+        const c = i < creatures.length ? creatures[i] : party[i - creatures.length];
         if(!c || c === followee || c.destroyed || c.willDestroy) continue;
         const radius = FollowerCamera.getCameraPersonalSpace(c);
         if(!(radius > 0)) continue;
-        const near = getPathPersonalSpace(c);
-        if((c.position.x - origin.x) ** 2 + (c.position.y - origin.y) ** 2 <= near * near) continue;
 
         const dx = camX - c.position.x;
         const dy = camY - c.position.y;
         const r2 = radius * radius;
         if(dx * dx + dy * dy >= r2) continue;
+
+        const near = getPathPersonalSpace(c);
+        if((c.position.x - origin.x) ** 2 + (c.position.y - origin.y) ** 2 <= near * near) continue;
 
         // Pull end point just outside the circle along the ray from origin
         const ox = origin.x;
