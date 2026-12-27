@@ -5,6 +5,7 @@ import type { GameObject } from "@engine/module/game-object/GameObject";
 import type { Creature } from "@engine/module/creature/Creature";
 import type { Door } from "@engine/module/door/Door";
 import type { Placeable } from "@engine/module/Placeable";
+import { getOpenLockDC } from "@engine/actions/lockPicking";
 import { isCreature } from "@engine/module/guards/isCreature";
 import { isDoor } from "@engine/module/guards/isDoor";
 import { isPlaceable } from "@engine/module/guards/isPlaceable";
@@ -58,7 +59,7 @@ export function isObjectActionPossible(
         return false;
       }
       const rank = creature.getSkillRank(SkillType.SECURITY);
-      return rank >= 1 && (object.openLockDC & 0xff) <= rank + 20;
+      return rank >= 1 && getOpenLockDC(object) <= rank + 20;
     }
     case OBJECT_ACTION_BASH:
       return !object.plot;

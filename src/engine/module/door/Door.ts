@@ -1,3 +1,4 @@
+import { matchNextHeardString } from "@engine/combat/speakStringBroadcast";
 import { GameObject } from "@engine/module/game-object/GameObject";
 import { GpuOdysseyModel } from "@engine/render/gpu/GpuOdysseyModel";
 import { DebugDraw, DebugDrawChannel } from "@engine/debug/DebugDraw";
@@ -5,6 +6,7 @@ import type { AreaRoom } from "@engine/module/area/AreaRoom";
 import { AudioEmitter } from "@engine/audio/AudioEmitter";
 import { GameState } from "@engine/runtime/GameState";
 import { findKeyForLock, removeUsedKey } from "@engine/module/lockKey";
+import { rememberPlayerLevel } from "@engine/actions/lockPicking";
 import { getDefaultRuntimeContext } from "@engine/runtime/context";
 import { SSFType } from "@core/enums/resource/SSFType";
 import { NWScriptInstance } from "@engine/nwscript/NWScriptInstance";
@@ -49,7 +51,7 @@ import { GameEffectType } from "@core/enums/effects/GameEffectType";
 /** Seconds between a door's death and its removal from the area. */
 export const DOOR_DESTROY_DELAY_SEC = 2;
 import { GameEffectDurationType } from "@core/enums/effects/GameEffectDurationType";
-import { ModulePlaceableObjectSound, SkillType } from "@core/enums";
+import { ModulePlaceableObjectSound } from "@core/enums";
 import { CombatActionType } from "@core/enums/combat/CombatActionType";
 import { setOffMineByAttack } from "@engine/actions/minedObject";
 import { ScriptHook } from "@core/enums/module/ScriptHook";
@@ -62,6 +64,8 @@ import { invalidatePthStaticEdgeTable } from "@engine/pathfinding/pthStaticEdgeT
 import type { Creature } from "@engine/module/creature/Creature";
 
 import { isCreature } from "@engine/module/guards/isCreature";
+import { isDoor } from "@engine/module/guards/isDoor";
+import { NWModuleObjectType } from "@core/enums/nwscript/NWModuleObjectType";
 import { getSavingThrowEffectBonus } from "@engine/effects/effectBonuses";
 import { Dice } from "@core/utility/Dice";
 import { DiceType } from "@core/enums/combat/DiceType";
@@ -122,6 +126,8 @@ export class Door extends GameObject {
   /** TSL lock preset; {@link openLockDC} applies only to the custom one. */
   openLockDiff: number | undefined;
   openLockDiffMod: number | undefined;
+  /** TSL: the player's level when this lock was first active, 0 before that. */
+  pcLevelAtSpawn: number = 0;
   paletteID: number;
   ref: number;
   secretDoorDC: number;
@@ -150,7 +156,8 @@ export class Door extends GameObject {
     loop: false,
     started: false
   };
-  destroyAnimationPlayed: boolean = false;
+  /** True once a death effect has destroyed this door. */
+  deathApplied: boolean = false;
 
   /** Closed-state DWK (model0.dwk). */
   walkmeshClosed: OdysseyWalkMesh;
@@ -646,31 +653,6 @@ export class Door extends GameObject {
     }
   }
 
-  attemptUnlock(object: GameObject){
-    if(!BitWise.InstanceOf(object?.objectType, GameObjectType.GameObject)){
-      return false;
-    }
-    
-    const nSecuritySkill = object.getSkillLevel(SkillType.SECURITY);
-    if(this.isLocked() && !this.keyRequired && nSecuritySkill >= 1){
-      let d20 = 20;//d20 rolls are auto 20's outside of combat
-      let skillCheck = (((object.getWIS()/2) + nSecuritySkill) + d20) - this.openLockDC;
-      if(skillCheck >= 1 && nSecuritySkill >= 1){
-        this.unlock(object);
-        if(BitWise.InstanceOf(object?.objectType, GameObjectType.Creature)){
-          object.playSoundSet(SSFType.UNLOCK_SUCCESS);
-        }
-      }else{
-        if(BitWise.InstanceOf(object?.objectType, GameObjectType.Creature)){
-          object.playSoundSet(SSFType.UNLOCK_FAIL);
-        }
-      }
-    }
-        
-    this.use(object);
-    return true;
-  }
-
   openDoor(object: GameObject){
 
     /*
@@ -734,7 +716,23 @@ export class Door extends GameObject {
 
   }
 
-  destroyDoor(object: GameObject){
+  /**
+   * Death from a death effect; bashing only swings a door open. The door it
+   * is linked to goes with it.
+   */
+  applyDeath(){
+    if(this.deathApplied || this.destroyed) return;
+    this.deathApplied = true;
+    this.clearAllActions();
+    this.destroyDoor();
+    const tag = this.isLinked() ? this.linkedTo.trim() : '';
+    const linked = tag ? GameState.GameObjectManager.GetObjectByTag(tag, 0, NWModuleObjectType.DOOR) : undefined;
+    if(isDoor(linked) && !linked.deathApplied){
+      linked.addEffect(new GameState.GameEffectFactory.EffectDeath(), GameEffectDurationType.INSTANT);
+    }
+  }
+
+  destroyDoor(){
 
     const onDeath = this.scripts[ScriptHook.DoorOnDeath];
     if(onDeath){
@@ -844,6 +842,7 @@ export class Door extends GameObject {
 
   override triggerHeartbeat(){
     if(!this.canProcessHeartbeat()){ return; }
+    rememberPlayerLevel(this);
     const onHeartbeat = this.scripts[ScriptHook.DoorOnHeartbeat];
     if(!onHeartbeat){ return; }
     onHeartbeat.run(this);
@@ -904,6 +903,7 @@ export class Door extends GameObject {
       this.plot = true;
       this.setLocked(false);
       this.openDoor(damager);
+      if(isCreature(damager) && !damager.destroyed) damager.clearAllActions();
     }
 
     const instance = this.scripts[ScriptHook.DoorOnDamaged];
@@ -947,6 +947,7 @@ export class Door extends GameObject {
   update(delta = 0){
     
     super.update(delta);
+    matchNextHeardString(this);
     const transitioning = this.isTransitioningAnimState();
     const needsModelUpdate =
       transitioning ||
@@ -961,15 +962,6 @@ export class Door extends GameObject {
     // Idle doors keep DWK until open-state swap or matrix dirty (placeable pattern).
     if(this.walkmeshMatrixDirty || transitioning){
       this.syncWalkmeshMatrix();
-    }
-
-    if(this.isDead()){
-      if(!this.destroyAnimationPlayed){
-        this.destroyAnimationPlayed = true;
-        this.destroyDoor(this);
-      }
-    }else{
-      if(this.destroyAnimationPlayed) this.destroyAnimationPlayed = false;
     }
 
     this.action = this.actionQueue[0];
@@ -1246,7 +1238,7 @@ export class Door extends GameObject {
           static: !!this.static,
           useTweakColor: !!this.useTweakColor,
           castShadow: false,
-          receiveShadow: true,
+          receiveShadow: false,
         }).then((door: GpuOdysseyModel) => {
           if(this.model instanceof GpuOdysseyModel){
             this.model.removeFromParent();

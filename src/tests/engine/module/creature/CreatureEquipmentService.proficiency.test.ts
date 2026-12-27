@@ -29,7 +29,10 @@ function weapon(tag: string, wield: number, dice: number, die: number, reqFeat: 
   return {
     tag,
     properties: [] as any[],
+    getWeaponWield: () => wield,
     baseItem: {
+      weaponType: 1,
+      rangedWeapon: false,
       weaponWield: wield,
       numDice: dice,
       dieToRoll: die,
@@ -55,6 +58,8 @@ function makeHost(feats: number[], inventory: any[]){
     goodEvil: 50,
     getInventory: () => inventory,
     getHasFeat: (id: number) => feats.includes(id),
+    getSTR: () => 10,
+    effects: [] as any[],
   };
 }
 
@@ -83,19 +88,19 @@ describe('CreatureEquipmentService most damaging melee', () => {
   it('skips a lightsaber the creature is not proficient with', () => {
     const host = makeHost([FEAT_MELEE], [saber, vibro]);
     const service = new CreatureEquipmentService(host as any, createTestRuntimeContext());
-    expect(service.findMostDamagingMelee()).toBe(vibro);
+    expect(service.findMostDamagingMelee()?.item).toBe(vibro);
   });
 
   it('picks the lightsaber once the creature has the feat', () => {
     const host = makeHost([FEAT_MELEE, FEAT_LIGHTSABER], [saber, vibro]);
     const service = new CreatureEquipmentService(host as any, createTestRuntimeContext());
-    expect(service.findMostDamagingMelee()).toBe(saber);
+    expect(service.findMostDamagingMelee()?.item).toBe(saber);
   });
 
   it('picks the lightsaber with Proficiency All', () => {
     const host = makeHost([FEAT_PROFICIENCY_ALL], [saber, vibro]);
     const service = new CreatureEquipmentService(host as any, createTestRuntimeContext());
-    expect(service.findMostDamagingMelee()).toBe(saber);
+    expect(service.findMostDamagingMelee()?.item).toBe(saber);
   });
 });
 

@@ -7,6 +7,7 @@ import { Color, Vector2, Vector3 } from "@math";
 import { TextureLoader } from "@engine/loaders/TextureLoader";
 import { OdysseyTexture } from "@engine/render/odyssey/OdysseyTexture";
 import { GameState } from "@engine/runtime/GameState";
+import { Mouse } from "@engine/controls/Mouse";
 import { GameEngineType } from "@core/enums/engine";
 import { GUIControlTypeMask } from "@core/enums/gui/GUIControlTypeMask";
 import { GUIProtoItem } from "@engine/gui/GUIProtoItem";
@@ -87,6 +88,8 @@ export class GUIListBox extends GUIControl {
   GUIProtoItemClass: typeof GUIProtoItem;
   onSelected: (node: any, control: GUIControl, index: number) => void;
   onClicked: (node: any, control: GUIControl, index: number) => void;
+  /** Double click on a row of a click-to-select list, or the pad's press on it. */
+  onActivated?: (node: any, control: GUIControl, index: number) => void;
   hasProtoItem: boolean;
   protoItem: GUIControl;
   hasScrollBar: boolean;
@@ -614,7 +617,7 @@ export class GUIListBox extends GUIControl {
         }
         ctrl.addEventListener('click', (e) => {
           e.stopPropagation();
-          this.select(ctrl);
+          this.clickRow(ctrl);
           if (typeof options.onClick === 'function') {
             options.onClick(node, ctrl);
           }
@@ -680,6 +683,21 @@ export class GUIListBox extends GUIControl {
       this.scrollbar.setCurValue(this.topVisibleIndex);
     }
     this.markListRttDirty();
+  }
+
+  /** A click on a row: a double click in a click-to-select list also activates it. */
+  clickRow(control: GUIControl): void {
+    this.select(control);
+    if ((this.bitFlags.selectOnLeftClick || this.protoClickSelects) && Mouse.doubleClick) {
+      this.activateSelected();
+    }
+  }
+
+  /** Run the selected row's own action (use, buy, load...). */
+  activateSelected(): void {
+    const control = this.children[this.selectionIndex];
+    if(!control || control.disableSelection) return;
+    this.onActivated?.(control.node, control, this.selectionIndex);
   }
 
   /**

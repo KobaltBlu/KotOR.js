@@ -3,4 +3,6 @@ export interface CreatureListEntry {
   resref: string;
   cr: number;
   singleSpawn: boolean;
+  /** TSL only. */
+  guaranteedCount?: number;
 }

@@ -29,7 +29,7 @@ import { ShaderLibrary } from './ShaderLibrary';
 import { StaticBundles, type BundleRecorder } from './StaticBundles';
 import { createFrameUniformsLayout } from './standardLayouts';
 import { resolveVertexLayout, type VertexAttributeSource } from './VertexLayout';
-import { GpuSkinner, SKINNED_VERTEX_STRIDE, isSkinnable } from './GpuSkinner';
+import { GpuSkinner, SKINNED_VERTEX_STRIDE, isSkinnable, skinnedRecordOf } from './GpuSkinner';
 import { ViewHistory } from './ViewHistory';
 import { VOLUMETRIC_GRID, VolumetricFog, createVolumetricFogSettings, volumetricRange } from './VolumetricFog';
 import { LightBuffer } from './LightBuffer';
@@ -68,7 +68,7 @@ export interface RendererOptions {
    * scenes whose hidden content nobody reads world matrices from.
    */
   visibleMatricesOnly?: boolean;
-  /** Shadow map resolution per layer (default 2048). */
+  /** Shadow map resolution per layer (default 4096). */
   shadowMapSize?: number;
 }
 
@@ -87,7 +87,8 @@ export class RenderEnvironment {
   readonly clearColor = new Color(0, 0, 0);
   clearAlpha = 1;
   readonly ambientColor = new Color(0.2, 0.2, 0.2);
-  readonly sun = { enabled: false, direction: new Vector3(0, 0, 1), color: new Color(1, 1, 1) };
+  /** `bump`: the sun is also staged as the scene's bump light, which bumped surfaces shade with instead. */
+  readonly sun = { enabled: false, bump: false, direction: new Vector3(0, 0, 1), color: new Color(1, 1, 1) };
   readonly fog = { enabled: false, color: new Color(0, 0, 0), near: 0, far: 1000 };
   /**
    * Volumetric fog in place of the linear fog while `fog` is on: the same
@@ -403,6 +404,9 @@ interface DrawItem {
 const SKINNED_ATTRIBUTES: Record<string, VertexAttributeSource> = {
   position: { itemSize: 3, format: 'float32x3', stride: SKINNED_VERTEX_STRIDE, offset: 0 },
   normal: { itemSize: 3, format: 'float32x3', stride: SKINNED_VERTEX_STRIDE, offset: 12 },
+  bumpX: { itemSize: 3, format: 'float32x3', stride: SKINNED_VERTEX_STRIDE, offset: 0 },
+  bumpY: { itemSize: 3, format: 'float32x3', stride: SKINNED_VERTEX_STRIDE, offset: 12 },
+  bumpZ: { itemSize: 3, format: 'float32x3', stride: SKINNED_VERTEX_STRIDE, offset: 0 },
 };
 
 /** A skinned mesh's motion draw: this frame's and last frame's skinned positions. */
@@ -611,6 +615,8 @@ export class Renderer {
   readonly outline: OutlineEffect;
   private readonly staticLists = new Map<string | number, Mesh[]>();
   private readonly dynamic: Mesh[] = [];
+  /** Casters that only draw into the shadow maps. */
+  private readonly shadowOnly: Mesh[] = [];
   private readonly opaque: DrawItem[] = [];
   private readonly transparent: DrawItem[] = [];
   private readonly distortionMasks: DrawItem[] = [];
@@ -626,6 +632,8 @@ export class Renderer {
   private shadowFrameGroup: GPUBindGroup | null = null;
   private shadowFrameKey = -1;
   private readonly itemPool: DrawItem[] = [];
+  /** Items the last render filled. */
+  private itemsInUse = 0;
   private presentGroup: GPUBindGroup | null = null;
   /** The present pass's parameters: x the display gamma. */
   private presentParams: Buffer | null = null;
@@ -718,7 +726,7 @@ export class Renderer {
     this.materials = new MaterialRegistry(device);
     this.objects = new ObjectDataBuffer(device);
     this.lights = new LightBuffer(device);
-    this.shadows = new ShadowMaps(device, options.shadowMapSize ?? 2048);
+    this.shadows = new ShadowMaps(device, options.shadowMapSize);
     this.targets = new RenderTargets(device);
 
     this.frameData = this.frameLayout.createArrayBuffer();
@@ -935,7 +943,7 @@ export class Renderer {
     const stats = this.stats;
     stats.frame = this.frame++;
     stats.pendingPipelines = this.pipelines.pendingCount;
-    stats.objects = this.bundles.staticCount + this.dynamic.length;
+    stats.objects = this.bundles.staticCount + this.dynamic.length + this.shadowOnly.length;
     stats.materials = this.materials.size;
   }
 
@@ -1190,6 +1198,7 @@ export class Renderer {
   private beginCollect(): void {
     for (const list of this.staticLists.values()) list.length = 0;
     this.dynamic.length = 0;
+    this.shadowOnly.length = 0;
   }
 
   private endCollect(): void {
@@ -1209,7 +1218,12 @@ export class Renderer {
 
   private readonly collectNode = (node: Node): void => {
     const mesh = node as Mesh;
-    if (!mesh.isMesh || !mesh.material.visible || !this.texturesOnDevice(mesh.material)) return;
+    if (!mesh.isMesh) return;
+    if (mesh.shadowOnly) {
+      if (mesh.castShadow) this.shadowOnly.push(mesh);
+      return;
+    }
+    if (!mesh.material.visible || !this.texturesOnDevice(mesh.material)) return;
     if (mesh.static && !mesh.skin && !mesh.dangly && !mesh.instances && !mesh.material.transparent) {
       let list = this.staticLists.get(mesh.bundleGroup);
       if (!list) this.staticLists.set(mesh.bundleGroup, list = []);
@@ -1235,6 +1249,23 @@ export class Renderer {
     return ok;
   }
 
+  /** Casters no colour pass draws: `first` is their first object index, `pooled` the first free draw item. */
+  private prepareShadowOnly(first: number, pooled: number): void {
+    for (let i = 0; i < this.shadowOnly.length; i++) {
+      const mesh = this.shadowOnly[i];
+      const [lights0, lights1] = this.lights.pushList(null);
+      this.objects.write(first + i, mesh.matrixWorld, worldBoundingSphere(this.localSphere(mesh), mesh.matrixWorld, _sphere), 0, 0, lights0, lights1);
+      const item = this.itemPool[pooled + i] ??= {} as DrawItem;
+      item.mesh = mesh;
+      item.record = this.geometries.get(mesh.geometry);
+      item.objectIndex = first + i;
+      item.indirect = -1;
+      item.skinBase = -1;
+      item.moved = false;
+      this.casters.push(item);
+    }
+  }
+
   private prepareObjects(camera: GPUCamera): void {
     const stats = this.stats;
     stats.drawCalls = 0;
@@ -1246,18 +1277,20 @@ export class Renderer {
     let staticTotal = 0;
     for (const list of this.staticLists.values()) staticTotal += list.length;
     const objects = this.objects;
-    const grewForStatic = objects.ensureCapacity(staticTotal + this.dynamic.length);
+    const dynamicCount = this.dynamic.length + this.shadowOnly.length;
+    const grewForStatic = objects.ensureCapacity(staticTotal + dynamicCount);
     const reassigned = this.bundles.sync(this.staticLists, this.recorder);
     // Allocate every static geometry now: growing the pool later in the frame
     // (while recording bundles) would leave earlier bundles and skin jobs
     // pointing at the retired buffers.
     for (const list of this.staticLists.values()) for (const mesh of list) this.geometries.get(mesh.geometry);
     for (const mesh of this.dynamic) this.geometries.get(mesh.geometry);
+    for (const mesh of this.shadowOnly) this.geometries.get(mesh.geometry);
     if (reassigned || grewForStatic) objects.upload(0, this.bundles.staticCount);
 
     // Dynamic objects follow the prefix.
     const base = this.bundles.staticCount;
-    if (objects.ensureCapacity(base + this.dynamic.length)) objects.upload(0, base);
+    if (objects.ensureCapacity(base + dynamicCount)) objects.upload(0, base);
     this.opaque.length = 0;
     this.transparent.length = 0;
     this.distortionMasks.length = 0;
@@ -1324,9 +1357,14 @@ export class Renderer {
         else expandScreenBounds(this.glowBounds, world, camera.viewProjectionMatrix);
       }
       if (mesh.instances) this.syncInstances(mesh.instances, index, item);
-      else if (mesh.castShadow && !transparent && mesh.material.blending !== 'additive') this.casters.push(item);
+      else if (mesh.castShadow) this.casters.push(item);
     }
-    objects.upload(base, this.dynamic.length);
+    this.prepareShadowOnly(base + this.dynamic.length, pooled);
+    // Items left over from a busier frame would keep that scene's models alive.
+    const itemsUsed = pooled + this.shadowOnly.length;
+    for (let i = itemsUsed; i < this.itemsInUse; i++) this.itemPool[i] = {} as DrawItem;
+    this.itemsInUse = itemsUsed;
+    objects.upload(base, dynamicCount);
     if (motion && this.dynamic.length) {
       this.device.queue.writeBuffer(this.motionModels!.handle, base * 64, this.motionModelData.buffer, base * 64, this.dynamic.length * 64);
     }
@@ -1554,7 +1592,7 @@ export class Renderer {
     const sun = env.sun;
     const d = sun.direction;
     layout.write(data, 'sunDirection', [d.x, d.y, d.z, sun.enabled ? 1 : 0]);
-    layout.write(data, 'sunColor', [sun.color.r, sun.color.g, sun.color.b, 1]);
+    layout.write(data, 'sunColor', [sun.color.r, sun.color.g, sun.color.b, sun.bump ? 2 : 1]);
     layout.write(data, 'ambientColor', [env.ambientColor.r, env.ambientColor.g, env.ambientColor.b, 1]);
     const fog = env.fog;
     layout.write(data, 'fogColor', [fog.color.r, fog.color.g, fog.color.b, fog.enabled ? 1 : 0]);
@@ -1856,7 +1894,7 @@ export class Renderer {
       for (let slot = 0; slot < state.slots.length; slot++) {
         const name = state.slots[slot];
         if (name in SKINNED_ATTRIBUTES) {
-          bound.setVertexBuffer(encoder, slot, output, skinBase * SKINNED_VERTEX_STRIDE);
+          bound.setVertexBuffer(encoder, slot, output, (skinBase + skinnedRecordOf(name) * record.vertexCount) * SKINNED_VERTEX_STRIDE);
         } else {
           const pooled = record.attributeBuffers.get(name)!;
           bound.setVertexBuffer(encoder, slot, pooled.buffer.handle, record.baseVertex * pooled.stride!);

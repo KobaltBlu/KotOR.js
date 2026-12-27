@@ -1,7 +1,7 @@
 import { Vector3 } from "@math";
 import { GizmoLines, ShadowGizmoRole, addLightGizmo, addShadowLightGizmo, type GizmoLight } from "@engine/debug/LightGizmos";
 import type { GpuOdysseyLight } from "@engine/render/gpu/GpuOdysseyModel";
-import type { GpuLightPool } from "@engine/render/gpu/GpuLightPool";
+import type { GpuLightPool, PoolLight } from "@engine/render/gpu/GpuLightPool";
 
 /** Which light gizmos to draw (the LIGHT_HELPERS / LIGHT_HELPERS_BOUND_ONLY / SHADOW_LIGHTS debug toggles). */
 export interface LightGizmoOptions {
@@ -13,7 +13,7 @@ export interface LightGizmoOptions {
 /** A scene light seen through the gizmo interface, with the pool's and shadow pass's fades. */
 class GizmoView implements GizmoLight {
   readonly worldPosition = new Vector3();
-  light!: GpuOdysseyLight;
+  light!: PoolLight;
   fadeFactor = 0;
   shadowFadeFactor = 0;
   castShadow = false;
@@ -21,9 +21,9 @@ class GizmoView implements GizmoLight {
   get color() { return this.light.color; }
   get isAmbient() { return this.light.isAmbient; }
   getRadius(): number { return this.light.radius; }
-  getShadowRadius(): number { return this.light.shadowRadius > 0 ? this.light.shadowRadius : this.light.radius; }
+  getShadowRadius(): number { return this.light.shadowRadius || this.light.radius; }
 
-  set(light: GpuOdysseyLight, fade: number, shadowFade: number): this {
+  set(light: PoolLight, fade: number, shadowFade: number): this {
     this.light = light;
     light.getWorldPosition(this.worldPosition);
     this.worldPosition.z += light.verticalDisplacement ?? 0;
@@ -47,7 +47,7 @@ export class GpuLightGizmos {
   update(
     all: Iterable<GpuOdysseyLight>,
     pool: GpuLightPool,
-    shadowLights: readonly { light: GpuOdysseyLight; fade: number }[],
+    shadowLights: readonly { light: PoolLight; fade: number }[],
     focus: Vector3,
     options: LightGizmoOptions,
   ): void {

@@ -12,7 +12,6 @@ export * from "@engine/pathfinding/gridPath";
 export * from "@engine/pathfinding/pathAroundCreature";
 export * from "@engine/pathfinding/visualLos";
 export * from "@engine/pathfinding/pathBlockageWeight";
-export * from "@engine/pathfinding/partySeparation";
 export * from "@engine/pathfinding/safeWalkPoint";
 export * from "@engine/pathfinding/openWalkLocation";
 export * from "@engine/pathfinding/playerVisibility";

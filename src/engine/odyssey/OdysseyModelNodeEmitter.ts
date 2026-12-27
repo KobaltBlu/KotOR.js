@@ -39,6 +39,7 @@ export class OdysseyModelNodeEmitter extends OdysseyModelNode {
   depthTexturePadding: number = 0;
   nFlags: number;
   branchCount: number;
+  /** Whole-number switch: lightning slides from shape to shape when it is not 0. */
   controlPTSmoothing: number;
 
   flags: IOdysseyModelEmitterFlags = {
@@ -74,7 +75,7 @@ export class OdysseyModelNodeEmitter extends OdysseyModelNode {
 
     //lightning
     this.branchCount = this.odysseyModel.mdlReader.readUInt32();
-    this.controlPTSmoothing = this.odysseyModel.mdlReader.readSingle();
+    this.controlPTSmoothing = this.odysseyModel.mdlReader.readUInt32();
 
     this.gridX = this.odysseyModel.mdlReader.readUInt32();
     this.gridY = this.odysseyModel.mdlReader.readUInt32();

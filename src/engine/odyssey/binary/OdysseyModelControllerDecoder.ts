@@ -280,10 +280,7 @@ export class OdysseyModelControllerDecoder {
             frame.y = data[controller.dataValueIndex + (r * controller.columnCount) + 1];
             frame.z = data[controller.dataValueIndex + (r * controller.columnCount) + 2];
 
-            if(frame.x < 0) frame.x = 1.0 + frame.x;
-            if(frame.y < 0) frame.y = 1.0 + frame.y;
-            if(frame.z < 0) frame.z = 1.0 + frame.z;
-
+            // Negative channels stay as authored: such a light darkens what it reaches.
             controller.data[r] = frame
           }
         break;
