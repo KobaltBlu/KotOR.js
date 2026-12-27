@@ -7,6 +7,7 @@ import { LevelUpManager } from "@engine/managers/LevelUpManager";
 import type { Creature } from "@engine/module/creature/Creature";
 import { LevelUpAbilityIndex, LevelUpStep, clearLevelUpStep } from "@engine/rules/levelUp";
 import { guiTextPalette, rgbArgs } from "@engine/gui/guiTextPalette";
+import { setButtonText } from "@engine/games/kotor/menu/charGenSteps";
 
 /** "Your character has gained enough experience to advance a level." */
 const FEEDBACK_LEVEL_GAINED = 0x0b;
@@ -337,7 +338,8 @@ export class MenuLevelUp extends GameMenu {
   /**
    * Show the steps this level has, numbered in order. The current step is the
    * only one that can be clicked: its circle pulses and its name and number
-   * are highlighted.
+   * are highlighted. The others, and Back when it can't be used, are switched
+   * off.
    */
   applyStepVisibility() {
     const d = LevelUpManager.draft;
@@ -361,10 +363,9 @@ export class MenuLevelUp extends GameMenu {
       numLbl?.setText?.(String(num));
       const current = i === this.currentStep;
       if(btn) btn.disableSelection = !current;
-      const color = rgbArgs(current ? palette.highlight : palette.standard);
-      btn?.defaultColor?.setRGB(...color);
-      btn?.setTextColor?.(...color);
-      numLbl?.setTextColor?.(...color);
+      const color = current ? palette.highlight : palette.switchedOff;
+      setButtonText(btn, color);
+      numLbl?.setTextColor?.(...rgbArgs(color));
       if(current){
         lbl?.showHighlight?.();
         lbl?.setPulsingAlpha?.(true, false, true);
@@ -377,7 +378,7 @@ export class MenuLevelUp extends GameMenu {
     const canGoBack = this.currentStep !== this.firstStep || LevelUpManager.canCancel;
     if(this.BTN_BACK){
       this.BTN_BACK.disableSelection = !canGoBack;
-      this.BTN_BACK.setTextColor?.(...rgbArgs(palette.standard));
+      setButtonText(this.BTN_BACK, canGoBack ? palette.standard : palette.disabled);
     }
     if(this.BTN_CANCEL){
       if(LevelUpManager.canCancel) this.BTN_CANCEL.show();
