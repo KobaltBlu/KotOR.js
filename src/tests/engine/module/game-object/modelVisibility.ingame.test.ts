@@ -34,7 +34,7 @@ describe('updateModelVisibility (in game)', () => {
   });
 
   it('shows an object whose own room is hidden while it stands in the box of a room that shows', () => {
-    const room = (visActive: boolean, min: number, max: number) => ({ model: { userData: { visActive } }, box: new Box3(new Vector3(min, 0, 0), new Vector3(max, 10, 1)) });
+    const room = (visActive: boolean, min: number, max: number) => ({ model: { userData: { visActive } }, objectBox: new Box3(new Vector3(min, 0, 0), new Vector3(max, 10, 1)) });
     const hidden = room(false, 0, 10);
     const shown = room(true, 8, 20);
     const host: any = { model: { visible: false }, room: hidden, area: { rooms: [hidden, shown] }, position: new Vector3(9, 5, 50), isOnScreen: () => true };
@@ -48,6 +48,14 @@ describe('updateModelVisibility (in game)', () => {
     expect(visible()).toBe(true);
     shown.model.userData.visActive = false;
     expect(visible()).toBe(false);
+  });
+
+  it('keeps an object hidden behind a sky that covers it: a sky holds nothing', () => {
+    const hidden = { model: { userData: { visActive: false } }, objectBox: new Box3(new Vector3(0, 0, 0), new Vector3(10, 10, 1)) };
+    const sky = { model: { userData: { visActive: true } }, box: new Box3(new Vector3(-99, -99, 0), new Vector3(99, 99, 99)), objectBox: new Box3() };
+    const host: any = { model: { visible: true }, room: hidden, area: { rooms: [hidden, sky] }, position: new Vector3(5, 5, 0), isOnScreen: () => true };
+    new GameObjectPresentationService(host, { getMode: () => EngineMode.INGAME } as any).updateModelVisibility();
+    expect(host.model.visible).toBe(false);
   });
 
   it('follows the frustum test in a visible room', () => {

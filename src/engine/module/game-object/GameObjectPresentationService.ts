@@ -86,7 +86,7 @@ export class GameObjectPresentationService {
     for(const room of rooms){
       const shows = !!room?.model?.userData?.visActive;
       active ||= shows;
-      const bounds = room?.box;
+      const bounds = room?.objectBox;
       if(!bounds || bounds.isEmpty()) continue;
       if(x < bounds.min.x || x > bounds.max.x || y < bounds.min.y || y > bounds.max.y) continue;
       if(shows) return true;

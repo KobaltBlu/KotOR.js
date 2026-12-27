@@ -127,6 +127,8 @@ export class AreaRoom {
   roomName: string;
   visObject: VISObject;
   box: Box3;
+  /** What stands in the room, by its middle seen from above; empty when the room holds nothing (a sky). */
+  readonly objectBox = new Box3();
   area: Area;
   position: Vector3;
   /** The room's model as the game sees it (MDL, VIS state, bounds); the area view draws it. */
@@ -483,6 +485,7 @@ export class AreaRoom {
     this.model.userData.gameObject = this;
     this.container.add(this.model);
     this.model.computeWorldBounds(this.box);
+    this.model.computeObjectBounds(this.objectBox);
 
     //Load the walkmesh
     try{
@@ -536,6 +539,7 @@ export class AreaRoom {
 
     if(this.model){
       this.model.computeWorldBounds(this.box);
+      this.model.computeObjectBounds(this.objectBox);
     }
 
     if(this.box?.isEmpty?.()){

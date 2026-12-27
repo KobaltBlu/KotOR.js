@@ -4,6 +4,7 @@ import type { OdysseyModel } from "@engine/odyssey/OdysseyModel";
 import type { OdysseyModelAnimation } from "@engine/odyssey/OdysseyModelAnimation";
 import type { OdysseyModelNode } from "@engine/odyssey/OdysseyModelNode";
 import type { OdysseyWalkMesh } from "@engine/odyssey/OdysseyWalkMesh";
+import { OdysseyModelNodeType } from "@core/enums/odyssey/OdysseyModelNodeType";
 import { startsWithRoom } from "@engine/module/area/roomLoopClips";
 
 const _one = new Vector3(1, 1, 1);
@@ -48,19 +49,41 @@ export class AreaRoomModel extends Node {
     if (root) expandByNode(root, this.matrixWorld, out);
     return out;
   }
+
+  /**
+   * The box that decides what stands in the room, written into `out`: its
+   * meshes without background scenery. A room nobody can walk in (a sky) holds
+   * nothing, so its box stays empty.
+   */
+  computeObjectBounds(out: Box3): Box3 {
+    out.makeEmpty();
+    const root = this.sourceModel.rootNode;
+    if (!root || !hasFloor(root)) return out;
+    this.updateWorldMatrix(true, false);
+    expandByNode(root, this.matrixWorld, out, isForeground);
+    return out;
+  }
 }
 
-function expandByNode(node: OdysseyModelNode, parentWorld: Matrix4, out: Box3): void {
+type MeshNode = OdysseyModelNode & { vertices?: ArrayLike<number>; backgroundGeometry?: boolean };
+
+const isForeground = (node: MeshNode): boolean => !node.backgroundGeometry;
+
+function hasFloor(node: OdysseyModelNode): boolean {
+  return (node.nodeType & OdysseyModelNodeType.AABB) === OdysseyModelNodeType.AABB || (node.children ?? []).some(hasFloor);
+}
+
+function expandByNode(node: OdysseyModelNode, parentWorld: Matrix4, out: Box3, counts?: (node: MeshNode) => boolean): void {
   const world = new Matrix4().compose(
     node.position as Vector3,
     node.quaternion as Quaternion,
     _one,
   ).premultiply(parentWorld);
-  const vertices = (node as OdysseyModelNode & { vertices?: ArrayLike<number> }).vertices;
-  if (vertices?.length) {
+  const vertices = (node as MeshNode).vertices;
+  if (vertices?.length && (!counts || counts(node))) {
     for (let i = 0; i + 2 < vertices.length; i += 3) {
       out.expandByPoint(_vertex.set(vertices[i], vertices[i + 1], vertices[i + 2]).applyMatrix4(world));
     }
   }
-  for (const child of node.children ?? []) expandByNode(child, world, out);
+  for (const child of node.children ?? []) expandByNode(child, world, out, counts);
 }

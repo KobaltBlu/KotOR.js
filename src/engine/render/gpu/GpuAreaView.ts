@@ -1787,7 +1787,7 @@ export class GpuAreaView {
     const { x, y } = light.position;
     let placed = false;
     for (const room of rooms) {
-      const { min, max } = room.box;
+      const { min, max } = room.objectBox;
       if (x < min.x || y < min.y || x > max.x || y > max.y) continue;
       placed = true;
       this.addRoomLight(room, light);
