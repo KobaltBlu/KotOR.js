@@ -189,17 +189,19 @@ export class CursorManager {
 	/**
 	 * pixel size from distance².
 	 * Creatures shrink with ×48 toward min 16; doors/placeables/triggers ×32 toward min 32.
+	 * Both get there at 30 m, but in TSL objects are already at their smallest from 10 m.
 	 */
 	static getReticlePixelSize(distSq: number, kind: ReticleKind): number {
 		const base = 0x40;
-		if(distSq >= RETICLE_MAX_DISTANCE_SQ){
+		const nearObject = kind === 'object' && GameState.GameKey === GameEngineType.TSL;
+		if(distSq >= (nearObject ? 100 : RETICLE_MAX_DISTANCE_SQ)){
 			return kind === 'creature' ? 0x10 : 0x20;
 		}
 		if(distSq > 25){
 			const shrink = kind === 'creature' ? 48 : 32;
 			return Math.max(
 				kind === 'creature' ? 0x10 : 0x20,
-				base - Math.floor((Math.sqrt(distSq) - 5) * 0.04 * shrink)
+				base - Math.floor((Math.sqrt(distSq) - 5) * (nearObject ? 0.2 : 0.04) * shrink)
 			);
 		}
 		return base;

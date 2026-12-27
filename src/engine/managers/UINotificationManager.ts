@@ -1,7 +1,8 @@
 import { UIIconTimerType } from "@engine/enums/engine/UIIconTimerType";
 import { GameState } from "@engine/runtime/GameState";
 
-const UI_TIMER_DURATION = 10;
+/** Seconds an icon flashes. */
+const UI_TIMER_DURATION = 4;
 
 /**
  * UINotificationManager class.
@@ -47,15 +48,19 @@ export class UINotificationManager {
         break;
       case UIIconTimerType.LIGHT_SHIFT:
         this.LightShiftTimer = UI_TIMER_DURATION;
+        this.DarkShiftTimer = 0;
         break;  
       case UIIconTimerType.DARK_SHIFT:
         this.DarkShiftTimer = UI_TIMER_DURATION;
+        this.LightShiftTimer = 0;
         break;
       case UIIconTimerType.PLOT_XP_RECEIVED:
         this.PlotXPReceivedTimer = UI_TIMER_DURATION;
+        this.StealthXPReceivedTimer = 0;
         break;  
       case UIIconTimerType.STEALTH_XP_RECEIVED:
         this.StealthXPReceivedTimer = UI_TIMER_DURATION;
+        this.PlotXPReceivedTimer = 0;
         break;
     }
   }

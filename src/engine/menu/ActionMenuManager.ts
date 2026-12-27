@@ -1,5 +1,6 @@
 import { checkForfeitOnForcePower } from "@engine/combat/battleCircle";
 import { startCombatMessage } from "@engine/combat/combatMessages";
+import { setClientCombatMode } from "@engine/combat/combatEngagement";
 import { isDoor } from "@engine/module/guards/isDoor";
 import { isPlaceable } from "@engine/module/guards/isPlaceable";
 import { GameState } from "@engine/runtime/GameState";
@@ -1483,10 +1484,17 @@ export class ActionMenuManager {
     }
     ActionMenuManager.playSound('gui_actuse');
     ActionMenuManager.blinkSlot(true, index, action.icon);
-    if(!ActionMenuManager.oPC.clientCombatMode && ActionMenuManager.startsCombatMessage(index)){
+    const pc = ActionMenuManager.oPC;
+    const target = ActionMenuManager.oTarget;
+    const wasFighting = pc.clientCombatMode;
+    if(!wasFighting && ActionMenuManager.startsCombatMessage(index)){
       startCombatMessage();
     }
-    ActionMenuManager.activateMenuItem(action, ActionMenuManager.oTarget);
+    ActionMenuManager.activateMenuItem(action, target);
+    // Any action on an enemy, a power or an item too, is the start of a fight.
+    if(!wasFighting && isCreature(target) && target.isHostile(pc as GameObject)){
+      setClientCombatMode(pc, true);
+    }
     ActionMenuManager.notePausedOrder();
   }
 

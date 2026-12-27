@@ -50,6 +50,11 @@ export class MenuFeedback extends K1_MenuFeedback {
     this.voidFill = true;
   }
 
+  async menuControlInitializer(skipInit: boolean = false) {
+    await super.menuControlInitializer(skipInit);
+    this.BTN_DEFAULT?.growToText(3);
+  }
+
   protected getFeedbackOptions() {
     return FEEDBACK_OPTIONS;
   }

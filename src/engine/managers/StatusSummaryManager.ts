@@ -115,7 +115,7 @@ export class StatusSummaryManager {
     if(state.displayPending && panelEnabled && panel){
       this.playPendingSounds();
       const rows = state.rows(statusText);
-      this.flash(rows.map((r) => r.row));
+      this.flash(rows.map((r) => r.row), true);
       panel.onClosed = () => this.afterSummary();
       panel.open();
       panel.setRows(rows, state.lightShift > state.darkShift);
@@ -125,7 +125,7 @@ export class StatusSummaryManager {
       return;
     }
     this.playPendingSounds();
-    this.flash(state.rows(() => '').map((r) => r.row));
+    this.flash(state.rows(() => '').map((r) => r.row), false);
     state.reset();
     this.afterSummary();
   }
@@ -159,10 +159,18 @@ export class StatusSummaryManager {
     }
   }
 
-  private static flash(rows: StatusRow[]){
+  /**
+   * Only the side that gained more flashes, and neither when they are even.
+   * Credits that came to nothing flash only beside the panel.
+   */
+  private static flash(rows: StatusRow[], panelShown: boolean){
     const icons = GameState.UINotificationManager;
     if(!icons) return;
+    const { darkShift, lightShift, credits } = this.state;
     for(const row of rows){
+      if(row === StatusRow.DARK_SIDE && darkShift <= lightShift) continue;
+      if(row === StatusRow.LIGHT_SIDE && lightShift <= darkShift) continue;
+      if(row === StatusRow.CREDITS && !credits && !panelShown) continue;
       const icon = ROW_ICONS[row];
       if(icon !== undefined) icons.EnableUINotificationIconType(icon);
     }
@@ -171,7 +179,7 @@ export class StatusSummaryManager {
   private static playPendingSounds(){
     const state = this.state;
     // Only TSL marks an alignment shift with a sound and a visual on the
-    // player; KotOR plays just the level up and quest sounds.
+    // party's leader; KotOR plays just the level up and quest sounds.
     const tsl = GameState.GameKey == GameEngineType.TSL;
     if(!tsl) state.clearAlignmentSounds();
     const sounds = GameState.TwoDAManager?.datatables?.get('guisounds');
@@ -180,12 +188,12 @@ export class StatusSummaryManager {
       if(resref && resref !== '****') void GameState.guiAudioEmitter?.playSound?.(resref);
     }
     const vfx = state.pendingAlignmentVfx();
-    const pc = GameState.PartyManager?.Player;
-    if(vfx !== undefined && pc){
+    const leader = GameState.PartyManager?.party?.[0];
+    if(vfx !== undefined && leader){
       const effect = new GameState.GameEffectFactory.EffectVisualEffect();
-      effect.setCreator(pc);
+      effect.setCreator(leader);
       effect.setInt(0, vfx);
-      pc.addEffect(effect);
+      leader.addEffect(effect);
     }
     state.clearAlignmentSounds();
   }

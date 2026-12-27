@@ -49,6 +49,7 @@ export class MenuSound extends K1_MenuSound {
 
   async menuControlInitializer(skipInit: boolean = false) {
     await super.menuControlInitializer(true);
+    this.BTN_DEFAULT?.growToText(3);
     if(skipInit) return;
     this.BTN_ADVANCED.addEventListener('click', (e) => {
       this.manager.MenuSoundAdvanced.open();

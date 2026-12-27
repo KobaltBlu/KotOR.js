@@ -32,6 +32,9 @@ export class TextSprite3D {
 
   static HEIGHT: number = 0.1;
 
+  /** Newer texts on the same object it takes to push a text off. */
+  static readonly MAX_RAISES = 6;
+
   /** Text sprites not yet disposed (floating text and object labels), for the renderer. */
   static readonly live = new Set<TextSprite3D>();
 
@@ -77,6 +80,7 @@ export class TextSprite3D {
   expired: boolean = false;
   disposed: boolean = false;
   position: Vector3 = new Vector3(0, 0, 0);
+  private raises: number = 0;
 
   constructor( text: string = '', type: TextSprite3DType = TextSprite3DType.NEUTRAL ){
 
@@ -262,6 +266,13 @@ export class TextSprite3D {
 
   setInitialPosition(position: Vector3) {
     this.position.copy(position);
+  }
+
+  /** A newer text came up under this one: move up a line, or go once pushed too far. */
+  raise(){
+    this.raises++;
+    this.position.z += TextSprite3D.HEIGHT;
+    if(this.raises >= TextSprite3D.MAX_RAISES) this.expired = true;
   }
 
 }

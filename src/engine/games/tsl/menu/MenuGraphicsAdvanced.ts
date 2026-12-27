@@ -64,6 +64,11 @@ export class MenuGraphicsAdvanced extends K1_MenuGraphicsAdvanced {
     this.voidFill = true;
   }
 
+  async menuControlInitializer(skipInit: boolean = false) {
+    await super.menuControlInitializer(skipInit);
+    this.BTN_DEFAULT?.growToText(3);
+  }
+
   protected getDescAntiAlias(): number { return TLK_ANTI_ALIAS; }
   protected getDescTexQual(): number { return TLK_TEX_QUAL; }
   protected getDescAnisotropy(): number { return TLK_ANISOTROPY; }

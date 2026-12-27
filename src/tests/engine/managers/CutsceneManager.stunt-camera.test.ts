@@ -152,6 +152,7 @@ describe('CutsceneManager.setEntryCamera without the camera animation', () => {
     animMap.clear();
     animMap.set('cut001w', { name: 'cut001w' });
     CutsceneManager.dialog = {
+      getConversationType: () => 0,
       animatedCamera: new (GpuOdysseyModel as unknown as new () => GpuOdysseyModel)(),
     } as any;
     CutsceneManager.dialogCameraPrng = undefined as any;

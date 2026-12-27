@@ -5317,6 +5317,8 @@ NWScriptDefK1.Actions = {
     defaults: [1],
     action: function(this: NWScriptInstance, args: [GameObject]){
       const oItem = args[0];
+      // Anything but an item (or nothing at all) opens no screen.
+      if(isGameObject(oItem) && !isItem(oItem)) return;
       const forcedItem = isItem(oItem)
         ? (oItem as Item)
         : undefined;
@@ -5623,7 +5625,8 @@ NWScriptDefK1.Actions = {
       menu.setBonusMarkUp(args[2]);
       menu.setBonusMarkDown(args[3]);
       // sellMode / Examine visibility set by MenuStore.initializeStoreType (BuySellFlag)
-      menu.open();
+      // Nothing opens over another screen or a conversation, but the store still counts as opened.
+      if(!GameState.MenuManager.hasGuiPauseMenu() && !GameState.CutsceneManager.holdsScreens()) menu.open();
       // also queues SignalEvent OnOpen (0x16) on the store
       const openResRef = typeof store.onOpenStore === 'string' ? store.onOpenStore : store.onOpenStore?.name;
       if(openResRef){
@@ -7410,6 +7413,7 @@ NWScriptDefK1.Actions = {
     type: NWScriptDataType.VOID,
     args: [NWScriptDataType.INTEGER],
     action: function(this: NWScriptInstance, args: [number]){
+      GameState.VideoEffectManager.setByScript = true;
       GameState.VideoEffectManager.SetVideoEffect(!isNaN(args[0]) ? args[0] : -1);
     }
   },
@@ -7429,6 +7433,7 @@ NWScriptDefK1.Actions = {
     type: NWScriptDataType.VOID,
     args: [],
     action: function(this: NWScriptInstance, args: []){
+      GameState.VideoEffectManager.setByScript = false;
       GameState.VideoEffectManager.SetVideoEffect(-1);
     }
   },
@@ -10202,6 +10207,7 @@ NWScriptDefK1.Actions = {
     type: NWScriptDataType.VOID,
     args: [NWScriptDataType.INTEGER],
     action: function(this: NWScriptInstance, args: [number]){
+      if(GameState.MenuManager.hasGuiPauseMenu() || GameState.CutsceneManager.holdsScreens()) return;
       Planetary.SetSelectedPlanet(args[0]);
       GameState.MenuManager.MenuGalaxyMap.open();
     }

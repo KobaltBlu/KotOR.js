@@ -318,11 +318,14 @@ export class AreaMap {
     return { x: gridX, y: gridY, valid: true };
   }
 
-  /** The notes the player can step through: switched on, and in a part of the map already seen unless `anywhere`. */
+  /**
+   * The notes the player can step through, from east to west: switched on, and
+   * in a part of the map already seen unless `anywhere`.
+   */
   getRevealedMapNotes(anywhere = false){
     return this.mapNotes.filter( (note) => {
       return note.mapNoteEnabled && (anywhere || this.isMapPositionExplored(note.position.x, note.position.y));
-    })
+    }).sort((a, b) => a.position.x - b.position.x).reverse();
   }
 
   isMapPositionExplored(x: number = 0, y: number = 0){

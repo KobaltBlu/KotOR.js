@@ -2135,9 +2135,28 @@ export class GUIControl {
     }
   }
 
+  /** Control heights kept free beside the text; 0 leaves the layout's width. */
+  protected textRoom = 0;
+
+  /** Make the control wide enough for its text and `heights` of its own height, growing to the right. */
+  growToText(heights: number){
+    this.textRoom = heights;
+    if(this.text.texture) this.buildText();
+  }
+
+  private fitWidthToText(){
+    if(!this.textRoom || !this.guiFont) return;
+    const width = this.guiFont.getWordWidth(this.text.text) + this.textRoom * this.extent.height;
+    if(width <= this.extent.width) return;
+    this.setExtentWidth(width);
+    this.resizeControl();
+    this.calculatePosition();
+  }
+
   buildText(){
     if(!this.text.texture)
       return;
+    this.fitWidthToText();
 
     if(this.text.mesh.parent)
       this.text.mesh.parent.remove(this.text.mesh);

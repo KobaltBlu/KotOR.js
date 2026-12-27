@@ -15,6 +15,8 @@ export class DialogMessageManager {
   static Entries: DialogMessageEntry[] = [];
 
   static AddEntry(entry: DialogMessageEntry){
+    // Lines without text are not logged.
+    if(!entry.message) return;
     DialogMessageManager.Entries.push(entry);
     while(DialogMessageManager.Entries.length > DialogMessageManager.MAX_ENTRIES) DialogMessageManager.Entries.shift();
   }

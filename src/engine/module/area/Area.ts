@@ -738,21 +738,11 @@ export class Area extends GameObject {
       }
     }
 
-    const textSpriteIndexer = new Map();
     for(let i = 0, textSpriteCount = this.textSprites.length; i < textSpriteCount; i++){
       const sprite = this.textSprites[i];
       if(!sprite) continue;
-
-      if(!textSpriteIndexer.has(sprite.owner.id)){
-        textSpriteIndexer.set(sprite.owner.id, 0);
-      }
-      const index = textSpriteIndexer.get(sprite.owner.id);
-
       sprite.container.position.copy(sprite.position);
-      sprite.container.position.z = sprite.position.z + (0.1 * index);
-
       sprite.update(delta);
-      textSpriteIndexer.set(sprite.owner.id, index + 1);
     }
 
     let textSpriteIndex = this.textSprites.length;
@@ -1373,6 +1363,9 @@ export class Area extends GameObject {
 
   attachTextSprite3D(sprite: TextSprite3D){
     if(!sprite) return;
+    for(const older of this.textSprites){
+      if(older && older.owner === sprite.owner) older.raise();
+    }
     GameState.group.effects.add(sprite.container);
     commitWorldTransform(sprite.container);
     this.textSprites.push(sprite);

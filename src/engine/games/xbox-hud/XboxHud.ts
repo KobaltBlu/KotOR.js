@@ -669,7 +669,7 @@ export class XboxHud extends GameMenu {
     this.LBL_INDICATE?.show();
     this.LBL_NAME?.show();
     this.PB_HEALTH?.show();
-    const name = selected.getName();
+    const name = isPlaceable(selected) ? selected.getTargetName() : selected.getName();
     if(this.LBL_NAME && this.LBL_NAME.text.text != name) this.LBL_NAME.setText(name);
     const max = selected.getMaxHP?.() || 0;
     const health = max > 0 ? 100 * Math.min(Math.max(selected.getHP() / max, 0), 1) : 0;

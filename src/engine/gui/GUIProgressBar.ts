@@ -39,6 +39,13 @@ export class GUIProgressBar extends GUIControl {
   progressChrome: IGUIControlChrome;
   hasProgress: boolean;
 
+  /** Colour of the filled part. */
+  setBarColor(color: { r: number; g: number; b: number }){
+    this.progress.color.setRGB(color.r, color.g, color.b);
+    this.progressChrome.material.uniforms.diffuse.value.copy(this.progress.color);
+    this.progressChrome.material.uniforms.fillDiffuse.value.copy(this.progress.color);
+  }
+
   constructor(menu: GameMenu, control: GFFStruct, parent: GUIControl, scale: boolean = false){
     super(menu, control, parent, scale);
     this.objectType |= GUIControlTypeMask.GUIProgressBar;

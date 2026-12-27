@@ -43,6 +43,11 @@ export class MenuAutoPause extends K1_MenuAutoPause {
     this.voidFill = true;
   }
 
+  async menuControlInitializer(skipInit: boolean = false) {
+    await super.menuControlInitializer(skipInit);
+    this.BTN_DEFAULT?.growToText(3);
+  }
+
   protected getAutoPauseOptions() {
     return [
       { control: 'CB_ENDROUND' as const, ini: 'Autopause Options.End Of Combat Round', type: AutoPauseState.CombatRoundEnd, desc: TLK_DESC_ENDROUND },

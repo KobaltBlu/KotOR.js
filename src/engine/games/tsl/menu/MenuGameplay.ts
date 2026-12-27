@@ -58,6 +58,7 @@ export class MenuGameplay extends K1_MenuGameplay {
 
   async menuControlInitializer(skipInit: boolean = false) {
     await super.menuControlInitializer(true);
+    this.BTN_DEFAULT?.growToText(3);
     if(skipInit) return;
     return new Promise<void>((resolve, reject) => {
 

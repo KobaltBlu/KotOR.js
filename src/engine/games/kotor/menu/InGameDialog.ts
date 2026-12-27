@@ -83,7 +83,7 @@ export class InGameDialog extends GameMenu {
   protected initializeLayout(){
     this.replyListHeight = this.LB_REPLIES.extent.height;
     this.LB_REPLIES.onClicked = (_entry: DLGNode, _control: any, index: number) => {
-      if (index < 0) return;
+      if (index < 0 || GameState.CutsceneManager.isAcceptHeld()) return;
       GameState.CutsceneManager.selectReplyAtIndex(index, false);
     }
 
@@ -285,7 +285,7 @@ export class InGameDialog extends GameMenu {
       }
       return;
     }
-    if (!this.LB_REPLIES.selectedItem) return;
+    if (!this.LB_REPLIES.selectedItem || GameState.CutsceneManager.isAcceptHeld()) return;
     GameState.CutsceneManager.selectReplyAtIndex(this.LB_REPLIES.selectionIndex);
   }
 

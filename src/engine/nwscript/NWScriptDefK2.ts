@@ -2767,6 +2767,8 @@ NWScriptDefK2.Actions = {
     args: [ NWScriptDataType.OBJECT, NWScriptDataType.OBJECT, NWScriptDataType.INTEGER, NWScriptDataType.INTEGER, NWScriptDataType.STRING ],
     defaults: [1, 1, 0, 0, ''],
     action: function(this: NWScriptInstance, args: [GameObject, GameObject, number, number, string]){
+      // Anything but an item (or nothing at all) opens no screen.
+      if(isGameObject(args[0]) && !isItem(args[0])) return;
       const forcedItem = isItem(args[0])
         ? (args[0] as Item)
         : undefined;

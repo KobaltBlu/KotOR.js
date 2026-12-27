@@ -1,4 +1,5 @@
 import { GameState } from "@engine/runtime/GameState";
+import { isPlaceable } from "@engine/module/guards/isPlaceable";
 import { Mouse } from "@engine/controls/Mouse";
 import { FollowerCamera } from "@engine/render/FollowerCamera";
 import { EngineMode } from "@engine/enums/engine/EngineMode";
@@ -52,7 +53,7 @@ import { EffectArrows } from "@engine/games/effectArrows";
 import { portraitMark } from "@engine/games/portraitArrows";
 import type { Creature } from "@engine/module/creature/Creature";
 import { EngineState } from "@engine/enums/engine/EngineState";
-import { partyVitalityFill } from "@engine/gui/partyVitalityFill";
+import { partyVitalityColour, partyVitalityFill } from "@engine/gui/partyVitalityFill";
 import { clearOrdersForClick, isWalkingToTalk } from "@engine/controls/clickOrders";
 import { menuButtonsHidden } from "@engine/gui/interfaceOptions";
 
@@ -949,7 +950,7 @@ export class InGameOverlay extends GameMenu {
     if(targetFeedbackTimer > 0) return GameState.TLKManager.GetStringById(targetFeedbackStrRef)?.Value || '';
     const slot = this.mobileHud?.active ? -1 : this.getHoveredTargetSlot();
     const action = GameState.ActionMenuManager.ActionPanels.targetPanels[slot]?.getSelectedAction();
-    if(!action) return target.getName();
+    if(!action) return isPlaceable(target) ? target.getTargetName() : target.getName();
     return action.stackSize > 1 ? `${action.name} (${action.stackSize})` : action.name;
   }
 
@@ -1572,6 +1573,8 @@ export class InGameOverlay extends GameMenu {
       if (vitalityFill && vitality.getFillTextureName() != vitalityFill) {
         void vitality.setFillTextureName(vitalityFill);
       }
+      const vitalityColour = partyVitalityColour(partyMember.isPoisoned());
+      if (vitalityColour) vitality.setBarColor(vitalityColour);
       vitality.setProgress(Math.min(Math.max(partyMember.getHP() / partyMember.getMaxHP(), 0), 1) * 100);
       (this.getControlByName('PB_FORCE' + (id + 1)) as GUIProgressBar).setProgress(Math.min(Math.max(partyMember.getFP() / partyMember.getMaxFP(), 0), 1) * 100);
       this.markPartyMember(id, partyMember);

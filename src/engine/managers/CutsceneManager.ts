@@ -68,6 +68,9 @@ import { EngineModeController } from '@engine/runtime/EngineModeController';
 /** SendDialogEntryNode AnimList retry window (0x5dc = 1500ms). */
 export const DIALOG_PARTICIPANT_RETRY_MS = 0x5dc;
 
+/** How long clicks and Enter are ignored after a line starts or ends. */
+const ACCEPT_HOLD_MS = 750;
+
 export interface DialogParticipantReadyActor {
   participant: string;
   gameObject?: { model?: unknown } | undefined;
@@ -163,6 +166,28 @@ export class CutsceneManager {
    * reply the moment SendDialogReplies shows the list (k_hcar E9 etc.).
    */
   static replySelectLocked: boolean = false;
+
+  /** Clicks and Enter do nothing until this time (performance.now), so one press can't skip two lines. */
+  static acceptHeldUntil: number = 0;
+
+  static holdAccept(){
+    this.acceptHeldUntil = performance.now() + ACCEPT_HOLD_MS;
+  }
+
+  static isAcceptHeld(): boolean {
+    return performance.now() < this.acceptHeldUntil;
+  }
+
+  /** The reply being handled leads nowhere: the conversation is as good as over. */
+  static closing: boolean = false;
+
+  /** A conversation is going on that keeps scripts from opening a store or the galaxy map. */
+  static holdsScreens(): boolean {
+    return this.active && this.cutsceneMode != CutsceneMode.BARK && !this.closing;
+  }
+
+  /** The animation list of the line or picked reply before this one. */
+  static previousAnimations: { participant: string; animation: number }[] = [];
 
   static audioEmitter: AudioEmitter;
 
@@ -790,6 +815,10 @@ export class CutsceneManager {
     this.clearPendingDialog();
     this.dialogAnimParticipants = [];
     this.listedAnimations.clear();
+    this.previousAnimations = [];
+    this.closing = false;
+    this.acceptHeldUntil = 0;
+    this.cameraState.closeUpExtra = 0;
     this.ended = false;
     // ActionStartConversation — promote VERY_LOW participants to LOW
     for(const participant of [owner, listener]){
@@ -1014,6 +1043,7 @@ export class CutsceneManager {
    * @param currentEntry - The entry to skip
    */
   static playerSkipEntry(currentEntry: DLGNode) {
+    if(this.isAcceptHeld()) { return; }
     if(!this.currentEntry) { return; }
     if(this.paused) { return; }
     // Root Skippable gates all entry skips; NodeUnskippable still applies per node
@@ -1052,6 +1082,7 @@ export class CutsceneManager {
       return;
     }
     this.clearPendingDialog();
+    this.holdAccept();
     const lastEntry = this.lastDialogEntry;
     this.currentEntry = entry;
     this.lastDialogEntry = entry;
@@ -1069,16 +1100,18 @@ export class CutsceneManager {
       );
     }
 
-    const isComputerCameraEntry = this.dialog.getConversationType() == DLGConversationType.COMPUTER && entry.cameraAngle == DLGCameraAngle.ANGLE_PLACEABLE_CAMERA;
+    const isComputer = this.dialog.getConversationType() == DLGConversationType.COMPUTER;
+    const isComputerCameraEntry = isComputer && entry.cameraAngle == DLGCameraAngle.ANGLE_PLACEABLE_CAMERA;
+    const leavesComputerCamera = this.computerCameraPanel && !isComputerCameraEntry;
     this.computerCameraPanel = isComputerCameraEntry;
     this.state = ConversationState.LISTENING_TO_SPEAKER;
     if (GameState.Mode != EngineMode.DIALOG)
       return;
-    GameState.VideoEffectManager.SetVideoEffect(
-      isComputerCameraEntry
-        ? this.resolveComputerCamVidEffect(entry)
-        : entry.getVideoEffect()
-    );
+    if(isComputerCameraEntry){
+      this.applyComputerVideoEffect(entry);
+    }else if(leavesComputerCamera){
+      this.clearVideoEffect();
+    }
     this.lastSpokenString = entry.getCompiledString();
     if(this.dialog.getConversationType() == DLGConversationType.COMPUTER){
       GameState.MenuManager.InGameComputer.setEntry(entry);
@@ -1182,6 +1215,39 @@ export class CutsceneManager {
     return v;
   }
 
+  /** Take the full-screen look off for a new shot. TSL leaves one a script switched on. */
+  static clearVideoEffect(){
+    const effects = GameState.VideoEffectManager;
+    if(GameState.GameKey == GameEngineType.TSL && effects.setByScript){ return; }
+    effects.SetVideoEffect(-1);
+  }
+
+  /** The look of a computer's live feed. KotOR keeps the current one for a feed that asks for none. */
+  static applyComputerVideoEffect(node: DLGNode){
+    const effect = this.resolveComputerCamVidEffect(node);
+    if(effect != -1){
+      GameState.VideoEffectManager.SetVideoEffect(effect);
+    }else if(GameState.GameKey == GameEngineType.TSL){
+      this.clearVideoEffect();
+    }
+  }
+
+  /**
+   * The full-screen look of a new shot. KotOR looks only at placed cameras,
+   * which keep the current look unless they name one; every other shot clears
+   * it. In TSL any shot can name a look, and one that doesn't clears it.
+   */
+  static applyShotVideoEffect(node: DLGNode, angle: DLGCameraAngle){
+    if(this.dialog?.getConversationType() == DLGConversationType.COMPUTER){ return; }
+    const isTSL = GameState.GameKey == GameEngineType.TSL;
+    const isPlaced = angle == DLGCameraAngle.ANGLE_PLACEABLE_CAMERA;
+    if(node.camVidEffect >= 0 && (isTSL || isPlaced)){
+      GameState.VideoEffectManager.SetVideoEffect(node.camVidEffect);
+    }else if(isTSL || !isPlaced){
+      this.clearVideoEffect();
+    }
+  }
+
   /**
    * SetLiveFeedMessageVisible — hide when CamVidEffect is -2 or 10.
    */
@@ -1232,6 +1298,8 @@ export class CutsceneManager {
       GameState.MenuManager.InGameDialog.setDialogMode(ConversationState.LISTENING_TO_SPEAKER);
     }
     const gestures = this.getReplyGestures(reply);
+    this.previousAnimations = reply.animations ?? [];
+    this.closing = !reply.entries?.length;
     reply.updateJournal();
     reply.runScripts();
     const entry = this.getNextEntry(reply.entries);
@@ -1281,6 +1349,7 @@ export class CutsceneManager {
    * 0 available → end; 1 continue/end → auto; else show PC choices.
    */
   static showReplies(entry: DLGNode) {
+    this.holdAccept();
     this.state = ConversationState.WAITING_FOR_PC_CHOICE;
     if(entry){
       this.lastDialogEntry = entry;
@@ -1312,6 +1381,7 @@ export class CutsceneManager {
     //End Dialog
     if (isEndDialog) {
       // Blank replies picked for the player count as chosen: quest and plot XP first.
+      this.closing = true;
       reply.updateJournal();
       reply.runScripts();
       this.endConversation();
@@ -1336,6 +1406,7 @@ export class CutsceneManager {
 
     if(!selectable.length){
       // Available replies were end-nodes only (empty text, no entries).
+      this.closing = true;
       reply.updateJournal();
       reply.runScripts();
       this.endConversation();
@@ -1487,6 +1558,7 @@ export class CutsceneManager {
 
     this.pendingPartyDialogSwitch = undefined;
     this.active = false;
+    this.closing = false;
     this.paused = false;
     this.replySelectLocked = false;
     this.clearPendingDialog();
@@ -1648,12 +1720,17 @@ export class CutsceneManager {
    * their stunt model in both animated cutscenes and normal dialogs; other
    * participants resolve PLAYER / OWNER / NPC1 / NPC2 before tags.
    */
-  static playParticipantAnimations(entry: DLGNode) {
+  static playParticipantAnimations(
+    entry: DLGNode,
+    carriesOn: (actor: GameObject, participant: { participant: string; animation: number }) => boolean = () => false
+  ) {
     for (let i = 0; i < entry.animations.length; i++) {
       const participant = entry.animations[i];
       if(!participant.participant){ continue; }
       const stuntKey = participant.participant.toLocaleLowerCase();
       if (this.dialog?.stuntActors.has(stuntKey)) {
+        const stuntObject = this.dialog.stuntActors.get(stuntKey)?.gameObject;
+        if(stuntObject && carriesOn(stuntObject, participant)){ continue; }
         this.playStuntParticipantAnimation(participant);
         continue;
       }
@@ -1665,6 +1742,7 @@ export class CutsceneManager {
         }
         continue;
       }
+      if(carriesOn(actor, participant)){ continue; }
       if (participant.animation >= 10000) {
         if (actor.animationConstantToAnimation(participant.animation)) {
           this.beginListedAnimation(actor, participant.animation);
@@ -1683,6 +1761,13 @@ export class CutsceneManager {
         }
       }
     }
+  }
+
+  /** The line before lists the same animation for them: they carry on with it instead of starting over. */
+  static isAnimationRepeated(participant: { participant: string; animation: number }): boolean {
+    const name = participant.participant.toLocaleLowerCase();
+    const last = this.previousAnimations.find((listed) => (listed.participant || '').toLocaleLowerCase() == name);
+    return last?.animation === participant.animation;
   }
 
   /** Note a listed creature's animation. It idles under a cutscene clip, and once that is over. */
@@ -1791,10 +1876,19 @@ export class CutsceneManager {
   static setEntryAnimations(entry: DLGNode) {
     const listed = this.getListedParticipants(entry);
     this.resetDialogIdleAnimations(this.dialogAnimParticipants.filter((actor) => !listed.has(actor)));
+    const lastActors = this.dialogAnimParticipants;
+    const lastListed = new Map(this.listedAnimations);
     this.dialogAnimParticipants = [];
     this.listedAnimations.clear();
 
-    this.playParticipantAnimations(entry);
+    this.playParticipantAnimations(entry, (actor, participant) => {
+      if(!lastActors.includes(actor) || !this.isAnimationRepeated(participant)){ return false; }
+      this.registerDialogAnimParticipant(actor);
+      const listedLast = lastListed.get(actor);
+      if(listedLast){ this.listedAnimations.set(actor, listedLast); }
+      return true;
+    });
+    this.previousAnimations = entry.animations;
 
     const { speaker, listener } = this.currentEntry;
     if(isCreature(listener) && !listed.has(listener) && this.canPlayDialogAnimations(listener)){
@@ -1932,7 +2026,6 @@ export class CutsceneManager {
     const cameraAnimation = entry.cameraAnimation;
     this.cameraState.camHeightOffset = entry.camHeightOffset ?? 0;
     this.cameraState.tarHeightOffset = entry.tarHeightOffset ?? 0;
-    this.cameraState.closeUpExtra = 0;
     this.cameraState.camFieldOfView = entry.camFieldOfView;
 
     // Animated cut: try SetAnimatedCamera when anim id in range; else shot framing
@@ -1945,6 +2038,7 @@ export class CutsceneManager {
     // No camera animation is playing, so there is none to wait for (the
     // camera model may not have the one the entry names).
     entry.checkList.cameraAnimationComplete = true;
+    if(angle != DLGCameraAngle.ANGLE_FOCUS_PLAYER){ this.applyShotVideoEffect(entry, angle); }
 
     if(angle == DLGCameraAngle.ANGLE_PLACEABLE_CAMERA){
       // Placeable uses CameraID only (LoadDialogCamera clears id unless angle==6)
@@ -1968,9 +2062,7 @@ export class CutsceneManager {
     }
 
     this.setDialogCamera(angle);
-    if(angle == DLGCameraAngle.ANGLE_SPEAKER){
-      this.cameraState.closeUpExtra = this.resolveCloseUpExtra(entry, entry.speaker);
-    }
+    this.holdCloseUp(angle == DLGCameraAngle.ANGLE_SPEAKER ? this.resolveCloseUpExtra(entry, entry.speaker) : 0);
   }
 
   /**
@@ -2037,12 +2129,10 @@ export class CutsceneManager {
     const isComputerCameraReply =
       this.dialog?.getConversationType() == DLGConversationType.COMPUTER
       && reply.cameraAngle == DLGCameraAngle.ANGLE_PLACEABLE_CAMERA;
-    if(isComputerCameraReply) this.computerCameraPanel = true;
-    GameState.VideoEffectManager.SetVideoEffect(
-      isComputerCameraReply
-        ? this.resolveComputerCamVidEffect(reply)
-        : reply.getVideoEffect()
-    );
+    if(isComputerCameraReply){
+      this.computerCameraPanel = true;
+      this.applyComputerVideoEffect(reply);
+    }
 
     let angle = this.randomAngles.get(reply) ?? reply.cameraAngle;
     if(angle == DLGCameraAngle.ANGLE_RANDOM){
@@ -2051,7 +2141,6 @@ export class CutsceneManager {
 
     this.cameraState.camHeightOffset = reply.camHeightOffset ?? 0;
     this.cameraState.tarHeightOffset = reply.tarHeightOffset ?? 0;
-    this.cameraState.closeUpExtra = 0;
     this.cameraState.camFieldOfView = reply.camFieldOfView;
 
     // Angle 5: restore pre-swap participants and skip SetShot
@@ -2073,6 +2162,7 @@ export class CutsceneManager {
     if(useAnimated && this.trySetAnimatedCamera(reply.cameraAnimation, reply.camFieldOfView)){
       return;
     }
+    this.applyShotVideoEffect(reply, angle);
 
     if(angle == DLGCameraAngle.ANGLE_PLACEABLE_CAMERA){
       this.setPlaceableCamera(reply.cameraID);
@@ -2089,8 +2179,18 @@ export class CutsceneManager {
     if(player && prevSpeaker){
       this.setCameraParticipants(prevSpeaker, player);
     }
-    if(angle == DLGCameraAngle.ANGLE_SPEAKER){
-      this.cameraState.closeUpExtra = this.resolveCloseUpExtra(reply, player);
+    this.holdCloseUp(angle == DLGCameraAngle.ANGLE_SPEAKER ? this.resolveCloseUpExtra(reply, player) : 0);
+  }
+
+  /**
+   * A close-up steps back to make room for the speaker's gesture, and stays as
+   * far back for the close-ups that follow until one needs no room.
+   */
+  static holdCloseUp(range: number){
+    if(Math.abs(range) < 0.001){
+      this.cameraState.closeUpExtra = 0;
+    }else if(!((this.cameraState.closeUpExtra ?? 0) > 0)){
+      this.cameraState.closeUpExtra = range;
     }
   }
 
@@ -2103,7 +2203,7 @@ export class CutsceneManager {
     if(!table) return 0;
 
     const speakerTag = (speaker.getTag?.() || '').toLowerCase();
-    let animId = 0;
+    let animId: number = ModuleCreatureAnimState.TALK_NORMAL;
     for(let i = 0; i < node.animations.length; i++){
       const a = node.animations[i];
       const p = String(a.participant || '').toLowerCase();
@@ -2495,7 +2595,7 @@ export class CutsceneManager {
    * the highlighted reply (the first when none is highlighted).
    */
   static playerAccept(): void {
-    if(!this.active) return;
+    if(!this.active || this.isAcceptHeld()) return;
     if(this.isListening){
       this.playerSkipEntry(this.currentEntry);
       return;
@@ -2504,6 +2604,7 @@ export class CutsceneManager {
     if(this.dialog?.getConversationType() == DLGConversationType.COMPUTER){
       if(this.computerCameraPanel){
         this.computerCameraPanel = false;
+        this.clearVideoEffect();
         this.syncComputerPanels(true);
         return;
       }
@@ -2654,8 +2755,6 @@ export class CutsceneManager {
     let closeUpExtra = 0;
     if((shotType | 0) === 1){
       closeUpExtra = this.cameraState.closeUpExtra ?? 0;
-    }else{
-      this.cameraState.closeUpExtra = 0;
     }
 
     const spApp = isCreature(speakerObj)

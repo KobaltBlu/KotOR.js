@@ -71,6 +71,10 @@ import {
 } from "@engine/module/saving-throw/savingThrowMath";
 import { sendFeedbackTo } from "@engine/combat/combatLog";
 
+/** "Empty" and "Nothing", after the name of a container with nothing in it. */
+const STRREF_EMPTY = 125550;
+const STRREF_NOTHING = 125551;
+
 /** TSL shows a broken container's contents only to a leader this close (m). */
 const TSL_BREAK_OPEN_RANGE = 3;
 /** placeableobjsnds.2da row of a corpse. */
@@ -481,7 +485,14 @@ export class Placeable extends GameObject {
   }
 
   getName(){
-    return this.hasInventory && !this.getInventory().length ? this.name + ' (Empty)' : this.name;
+    return this.name;
+  }
+
+  /** The name over it while targeted. TSL adds that there is nothing in it. */
+  getTargetName(): string {
+    if(GameState.GameKey != GameEngineType.TSL || !this.hasInventory || this.getInventory().length) return this.getName();
+    const strRef = Number(this.getAppearance()?.usesearch) ? STRREF_NOTHING : STRREF_EMPTY;
+    return `${this.getName()} (${GameState.TLKManager.GetStringById(strRef)?.Value ?? ''})`;
   }
 
   getX(){

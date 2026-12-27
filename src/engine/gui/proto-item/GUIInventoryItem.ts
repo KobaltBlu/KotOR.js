@@ -138,8 +138,11 @@ export class GUIInventoryItem extends GUIProtoItem {
 
       this.iconSprite = createGuiSpriteNode();
       this.spriteGroup = new GUIGroup();
-      this.iconSprite.node.scale.x = asExtentInt(iconWidth * 0.9);
-      this.iconSprite.node.scale.y = asExtentInt(iconHeight * 0.9);
+      // TSL's store draws the picture as large as its frame.
+      const fillsFrame = GameState.GameKey == GameEngineType.TSL && getItemRowList(this.menu.gui_resref) === 'store';
+      const iconScale = fillsFrame ? 1 : 0.9;
+      this.iconSprite.node.scale.x = asExtentInt(iconWidth * iconScale);
+      this.iconSprite.node.scale.y = asExtentInt(iconHeight * iconScale);
       this.iconSprite.node.position.z = 2;
       commitGuiTransform(this.iconSprite.node);
 

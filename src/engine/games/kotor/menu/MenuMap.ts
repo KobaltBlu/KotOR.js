@@ -237,7 +237,9 @@ export class MenuMap extends GameMenu {
     this.manager.MenuTop.LBLH_MAP.onHoverIn();
 
     this.LBL_Area?.setText(GameState.module?.area?.areaName?.getValue?.() ?? '');
-    this.miniMap.mapNoteSelected = this.miniMap.areaMap.getRevealedMapNotes(this.miniMap.revealsEveryNote())[0];
+    // The westernmost note comes up first.
+    const notes = this.miniMap.areaMap.getRevealedMapNotes(this.miniMap.revealsEveryNote());
+    this.miniMap.mapNoteSelected = notes[notes.length - 1];
     this.setMapNote(this.miniMap.mapNoteSelected?.mapNote?.getValue?.() ?? '');
 
     this.updateLeaveState();
@@ -269,6 +271,7 @@ export class MenuMap extends GameMenu {
 
   /** Select the previous (-1) or next (+1) revealed map note. */
   cycleMapNote(step: number) {
+    GameState.guiAudioEmitter?.playSoundFireAndForget?.('gui_scroll');
     const notes = this.miniMap?.areaMap?.getRevealedMapNotes?.(this.miniMap.revealsEveryNote?.()) || [];
     if(!notes.length) return;
     const at = notes.indexOf(this.miniMap.mapNoteSelected);
@@ -278,7 +281,6 @@ export class MenuMap extends GameMenu {
     const note = notes[index];
     this.miniMap.mapNoteSelected = note;
     this.setMapNote(note?.mapNote?.getValue?.() ?? '');
-    GameState.guiAudioEmitter?.playSoundFireAndForget?.('gui_scroll');
   }
 
   /** Left / right step through map notes. */
