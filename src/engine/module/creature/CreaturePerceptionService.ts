@@ -13,6 +13,10 @@ import {
   DETECT_FLAG_ULTRA_VISION,
   getDetectFlags,
 } from '@engine/effects/effectBonuses';
+import { maxAttackRange } from '@engine/combat/attackRange';
+import { isStationaryAnimation } from '@engine/module/animation/animation2daFlag';
+import { ModuleCreatureAnimState } from '@core/enums/module/ModuleCreatureAnimState';
+import { hasVisualLos } from '@engine/pathfinding/visualLos';
 import { isCreatureBlind } from '@engine/effects/EffectBlindness';
 import type { EffectSanctuary } from '@engine/effects/EffectSanctuary';
 import { PerceptionMask } from '@engine/enums/engine/PerceptionMask';
@@ -24,7 +28,28 @@ import {
   type GameObjectRuntimeContext,
 } from '@engine/runtime/context';
 
+/** How long a creature keeps its stealth and awareness dice before rolling again. */
+const DETECTION_DICE_MS = 20000;
+
+/** An area with either bit set is indoors, where one wall muffles as much as any. */
+const AREA_ENCLOSED = 0x1 | 0x2;
+
+/** Listen modifier by the size of the hidden creature (creaturesize.2da rows). */
+const LISTEN_SIZE_MODIFIER: Readonly<Record<number, number>> = { 1: -8, 2: -4, 4: 4, 5: 8 };
+
 export class CreaturePerceptionService {
+  /**
+   * The dice this creature hides and searches with. Sight and hearing use
+   * their own, and each is kept for 20 seconds rather than rolled per check.
+   */
+  private readonly detectionDice = {
+    hideFromSight: Dice.roll(1, DiceType.d10),
+    hideFromHearing: Dice.roll(1, DiceType.d10),
+    spot: Dice.roll(1, DiceType.d10),
+    listen: Dice.roll(1, DiceType.d10),
+  };
+  private detectionDiceAge = DETECTION_DICE_MS;
+
   constructor(
     private readonly host: Creature,
     private readonly runtime: GameObjectRuntimeContext = getDefaultRuntimeContext(),
@@ -34,14 +59,49 @@ export class CreaturePerceptionService {
     matchNextHeardString(this.host);
   }
 
+  private rollDetectionDice(){
+    if(this.detectionDiceAge < DETECTION_DICE_MS) return;
+    this.detectionDiceAge = 0;
+    const dice = this.detectionDice;
+    if(this.host.stealthMode){
+      dice.hideFromSight = Dice.roll(1, DiceType.d10) + 10;
+      dice.hideFromHearing = Dice.roll(1, DiceType.d10) + 10;
+    }
+    const die = this.host.detectMode ? DiceType.d20 : DiceType.d10;
+    dice.spot = Dice.roll(1, die);
+    dice.listen = Dice.roll(1, die);
+  }
+
+  /** The dice this creature is hiding with, for the creature looking for it. */
+  getHideDice(){
+    return this.detectionDice;
+  }
+
   /**
    * Hearing is tracked apart from sight: a creature in plain view is heard too,
-   * and one that has left earshot stops being heard. Walls do not matter.
+   * and one that has left earshot stops being heard. Walls only matter for a
+   * creature in stealth.
+   *
+   * A creature already in view stays seen when it enters stealth, until it
+   * leaves sight; only then does it have to be spotted again.
    */
-  private updateHearing(creature: Creature, distance: number, detected: boolean){
-    const heard = distance < this.host.getPerceptionRangeSecondary() && detected;
-    if(!heard && !this.hasHeardObject(creature)) return;
-    this.host.notifyPerceptionHeardObject(creature, heard);
+  private perceive(creature: Creature): boolean {
+    const distance = this.host.position.distanceTo(creature.position);
+    const inView = distance < this.host.getPerceptionRangePrimary() && this.host.hasLineOfSight(creature);
+    const inEarshot = distance < this.host.getPerceptionRangeSecondary();
+    let seen = inView;
+    let heard = inEarshot;
+    if(creature.isStealthedOrInvisible()){
+      const invisible = this.host.isInvisibleToObserver(creature);
+      if(!inView || invisible || !this.hasSeenObject(creature)){
+        seen = inView && !invisible && this.host.doSpotDetection(creature);
+        heard = inEarshot && this.host.doListenDetection(creature, invisible);
+      }
+    }
+    if(heard || this.hasHeardObject(creature)){
+      this.host.notifyPerceptionHeardObject(creature, heard);
+    }
+    return seen;
   }
 
   private hasHeardObject(object: GameObject): boolean {
@@ -64,12 +124,15 @@ export class CreaturePerceptionService {
       return;
     }
 
+    this.detectionDiceAge += delta * 1000;
+
     if(this.host.perceptionTimer < 3){
       this.host.perceptionTimer += 1 * delta;
       return;
     }
 
     this.host.perceptionTimer = 0;
+    this.rollDetectionDice();
 
     //Check modules creatures
     const creatures = this.host.area?.creatures;
@@ -89,11 +152,7 @@ export class CreaturePerceptionService {
         continue;
       }
 
-      let distance = this.host.position.distanceTo(creature.position);
-      const stealthed = creature.isStealthedOrInvisible();
-      const detected = !stealthed || this.host.doStealthDetection(creature);
-      this.updateHearing(creature, distance, detected);
-      if(distance < this.host.getPerceptionRangePrimary() && this.host.hasLineOfSight(creature) && detected){
+      if(this.perceive(creature)){
         if((this.runtime.getParty?.() ?? []).indexOf(this.host) == -1){
           if(this.host.isHostile(creature)){
             this.host.resetExcitedDuration();
@@ -119,11 +178,7 @@ export class CreaturePerceptionService {
         continue;
       }
 
-      let distance = this.host.position.distanceTo(creature.position);
-      const stealthed = creature.isStealthedOrInvisible();
-      const detected = !stealthed || this.host.doStealthDetection(creature);
-      this.updateHearing(creature, distance, detected);
-      if(distance < this.host.getPerceptionRangePrimary() && this.host.hasLineOfSight(creature) && detected){
+      if(this.perceive(creature)){
         if((this.runtime.getParty?.() ?? []).indexOf(this.host) == -1){
           if(this.host.isHostile(creature)){
             this.host.resetExcitedDuration();
@@ -239,66 +294,107 @@ export class CreaturePerceptionService {
     if(!target.isStealthedOrInvisible()) return true;
 
     const hideRank = target.getSkillLevel?.(SkillType.STEALTH) || 0;
-    if(hideRank < 1 && !target.stealthMode){
+    if(hideRank === 0 || !target.stealthMode){
       return true;
     }
 
-    const hideDice = Dice.roll(1, DiceType.d10);
-    let awareness = this.host.getSkillLevel?.(SkillType.AWARENESS) || 0;
-    const detectMode = !!this.host.detectMode;
-    if(!detectMode){
-      awareness = Math.floor(awareness / 2);
-    }
-    const spotDice = Dice.roll(1, DiceType.d10);
+    let score = this.getSearchScore(this.detectionDice.spot, target)
+      - hideRank - target.getHideDice().hideFromSight;
 
-    let score = awareness + spotDice - hideRank - hideDice;
-
-    const toTarget = target.position.clone().sub(this.host.position);
-    toTarget.z = 0;
-    if(toTarget.lengthSq() > 0.0001){
-      toTarget.normalize();
-      const facing = this.host.getFacingVector?.() || new Vector3(0, 1, 0);
-      facing.z = 0;
-      if(facing.lengthSq() > 0.0001){
-        facing.normalize();
-        const dot = toTarget.x * facing.x + toTarget.y * facing.y;
-        if(dot < -0.707){
-          score -= 5;
-        }
-      }
+    // Only the player's own character is harder to spot from behind.
+    const player = this.runtime.getCurrentPlayer?.();
+    if(target === player && this.host !== player){
+      score += this.getBehindModifier(target);
     }
 
-    if(this.host.combatData?.combatState || this.host.combatRound?.roundStarted){
-      score -= 10;
-    }
-
-    const targetMoving = (target.force || 0) > 0.01 || (target.speed || 0) > 0.01;
-    const observerMoving = (this.host.force || 0) > 0.01 || (this.host.speed || 0) > 0.01;
-    if(!targetMoving) score -= 5;
-    if(!observerMoving) score += 5;
-
-    const dist = this.host.position.distanceTo(target.position);
-    const distFactor = dist / 3;
+    const distFactor = this.host.position.distanceTo(target.position) / 3;
     if(distFactor > 2){
-      score -= Math.floor(distFactor - 2);
+      score -= Math.trunc(distFactor - 2);
     }
 
     return score >= 1;
   }
 
-  doListenDetection(target: Creature): boolean {
-    return this.host.doSpotDetection(target);
+  /**
+   * Can this creature hear one in stealth? An unseen (invisible) creature is
+   * only heard within weapon reach, and one under a sanctuary not at all.
+   */
+  doListenDetection(target: Creature, invisible = false): boolean {
+    if(!target) return false;
+    const distance = this.host.position.distanceTo(target.position);
+    if(invisible){
+      if(target.hasEffect?.(GameEffectType.EffectSanctuary)) return false;
+      if(distance > maxAttackRange(this.host, target)) return false;
+    }
+    if(!target.isStealthedOrInvisible()) return true;
+
+    const hideRank = target.getSkillLevel?.(SkillType.STEALTH) || 0;
+    if(hideRank === 0 || !target.stealthMode) return true;
+
+    const score = this.getSearchScore(this.detectionDice.listen, target)
+      - hideRank - target.getHideDice().hideFromHearing
+      + (this.host.area?.modListenCheck || 0)
+      + this.getWallModifier(target)
+      - Math.trunc(distance / 3)
+      + (LISTEN_SIZE_MODIFIER[target.getAppearance?.()?.sizecategory ?? 3] ?? 0);
+    return score >= 1;
   }
 
+  /** The part of a spot or listen check that both share. */
+  private getSearchScore(die: number, target: Creature): number {
+    const awareness = this.host.getSkillLevel?.(SkillType.AWARENESS) || 0;
+    let score = die + (this.host.detectMode ? awareness : Math.trunc(awareness / 2));
+    if(this.host.combatData?.combatState) score -= 10;
+    if(this.isStandingStill(target)) score -= 5;
+    if(this.isStandingStill(this.host)) score += 5;
+    if(this.isTSL() && this.host.animationState?.index === ModuleCreatureAnimState.RUNNING) score -= 5;
+    return score;
+  }
+
+  private isStandingStill(creature: Creature): boolean {
+    return isStationaryAnimation(creature.animationState?.animation);
+  }
+
+  /** K1: -5 in the rear quarter. TSL: -10 within the creature's own blind spot. */
+  private getBehindModifier(target: Creature): number {
+    const facing = this.host.getFacingVector?.();
+    if(!facing) return 0;
+    const toTarget = target.position.clone().sub(this.host.position);
+    if(toTarget.lengthSq() <= 0) return 0;
+    const dot = toTarget.normalize().dot(facing.clone().normalize());
+    if(!this.isTSL()) return dot <= -0.707 ? -5 : 0;
+    const angle = Math.acos(Math.max(-1, Math.min(1, dot))) * 180 / Math.PI;
+    return angle >= Math.max(0, 180 - this.host.blindSpot / 2) ? -10 : 0;
+  }
+
+  /**
+   * What is in the way muffles sound: -2 indoors, or -5 for each whole metre
+   * of it outdoors, measured between the points where it is met from each side.
+   */
+  private getWallModifier(target: Creature): number {
+    const area = this.host.area;
+    if(!area) return 0;
+    const near = new Vector3();
+    const far = new Vector3();
+    const clear = hasVisualLos(area, this.host.position, target.position, {
+      ignoreSource: this.host, ignoreObject: target, hitPoint: near,
+    });
+    if(clear) return 0;
+    hasVisualLos(area, target.position, this.host.position, {
+      ignoreSource: target, ignoreObject: this.host, hitPoint: far,
+    });
+    const thickness = near.distanceTo(far);
+    if(thickness <= 0) return 0;
+    return (area.flags & AREA_ENCLOSED) ? -2 : -5 * Math.trunc(thickness);
+  }
+
+  private isTSL(): boolean {
+    return getDefaultRuntimeContext().getGameKey?.() === 'k2';
+  }
+
+  /** Could this creature notice the target right now, by sight or by ear? */
   doStealthDetection(target: Creature): boolean {
-    // Effect invisibility / sanctuary not pierced → cannot detect
-    if(this.host.isInvisibleToObserver(target)){
-      return false;
-    }
-    if(!target.isStealthedOrInvisible()){
-      return true;
-    }
-    // Contested hide for stealth mode (and residual invis that was pierced)
-    return this.host.doSpotDetection(target) || this.host.doListenDetection(target);
+    const invisible = this.host.isInvisibleToObserver(target);
+    return (!invisible && this.host.doSpotDetection(target)) || this.host.doListenDetection(target, invisible);
   }
 }

@@ -94,6 +94,7 @@ export class ActionCombat extends Action {
         attackAction.setParameter(8, ActionParameterType.INT, combatAction.resultsCalculated ? combatAction.attackResult : 4);
         attackAction.setParameter(9, ActionParameterType.INT, combatAction.resultsCalculated ? combatAction.attackDamage : 0);
         attackAction.isUserAction = combatAction.isUserAction;
+        this.owner.combatService?.onAttackStarted();
         this.owner.actionQueue.unshift(attackAction);
         return ActionStatus.WAITING;
       }

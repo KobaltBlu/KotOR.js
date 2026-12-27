@@ -900,6 +900,8 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel, I
     node.add(child);
     if (!this.attachments.includes(child)) this.attachments.push(child);
     child.mountedOn = this;
+    // A weapon drawn (or loaded) in stealth ripples like the hand holding it.
+    child.setDistortion(this.distortion);
     child.setScreenReflections(this.screenReflections);
     return true;
   }
@@ -908,6 +910,7 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel, I
     const index = this.attachments.indexOf(child);
     if (index >= 0) this.attachments.splice(index, 1);
     if (child.mountedOn === this) child.mountedOn = null;
+    child.setDistortion(false);
     child.removeFromParent();
   }
 
