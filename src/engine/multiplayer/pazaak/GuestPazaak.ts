@@ -9,7 +9,7 @@ import type { Creature } from "@engine/module/creature/Creature";
 import { makeOrder, OrderKind } from "@engine/multiplayer/orders/Order";
 import type { Order } from "@engine/multiplayer/orders/Order";
 import { packWork } from "@engine/multiplayer/orders/workOrders";
-import { PAZAAK_CHOICES, PazaakRole, PazaakStage, showTable, watchQuestion } from "@engine/multiplayer/pazaak/pazaakBoard";
+import { PAZAAK_CHOICES, PazaakRole, PazaakStage, quitQuestion, showTable, watchQuestion } from "@engine/multiplayer/pazaak/pazaakBoard";
 import type { PazaakBoard } from "@engine/multiplayer/pazaak/pazaakBoard";
 import { PazaakMove } from "@engine/multiplayer/pazaak/PazaakHooks";
 import type { PazaakHooks } from "@engine/multiplayer/pazaak/PazaakHooks";
@@ -52,7 +52,7 @@ export class GuestPazaak implements PazaakHooks {
     MenuManager.MenuPazaakGame.open();
   }
 
-  #pickCards({ collection, deck, maxWager }: PazaakBoard): void {
+  #pickCards({ collection, deck, maxWager, notice }: PazaakBoard): void {
     const { PazaakManager, MenuManager } = GameState;
     const left = [...collection];
     for(let slot = 0; slot < PazaakSideDeckSlots.MAX_SLOTS; slot++){
@@ -67,6 +67,7 @@ export class GuestPazaak implements PazaakHooks {
     PazaakManager.MaxWager = PazaakManager.Wager = maxWager;
     this.#closeMenus();
     MenuManager.MenuPazaakSetup.open();
+    if(notice) MenuManager.InGameConfirm.fromString(notice);
   }
 
   news({ sound, message, words }: SharedBody<SharedEvent.PazaakNews>): void {
@@ -126,6 +127,10 @@ export class GuestPazaak implements PazaakHooks {
 
   isShown(): boolean {
     return true;
+  }
+
+  quitQuestion(): string {
+    return quitQuestion(this.#board?.wager ?? 0);
   }
 
   isBusy(): boolean {

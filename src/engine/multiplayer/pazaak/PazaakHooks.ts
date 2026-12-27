@@ -30,6 +30,8 @@ export interface PazaakHooks {
   move(move: PazaakMove, hand?: number, flipped?: boolean, swapped?: boolean): boolean;
   /** The board on this screen only shows a match that is run somewhere else. */
   isShown(): boolean;
+  /** What to ask this player before they give up during the match. Empty for the game's own words. */
+  quitQuestion(): string;
   /** Nothing can be clicked now, whoever's turn it is. */
   isBusy(): boolean;
   isWatching(): boolean;

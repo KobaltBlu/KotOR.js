@@ -74,6 +74,10 @@ export enum OrderKind {
   PlayerAction = 48,
   /** Trading: `value` is the move, `item` the number of the trade and `extra` the revision agreed to; `data` holds the offer. */
   Trade = 49,
+  /** Answer request number `item` of another player: `value` is 1 for yes. */
+  Answer = 50,
+  /** Challenge player `value` to Pazaak for `extra` credits. */
+  Challenge = 51,
 }
 
 /** One instruction. Which fields matter depends on the kind; the rest stay 0. */

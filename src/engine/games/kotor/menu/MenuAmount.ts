@@ -11,6 +11,8 @@ export interface AmountQuestion {
   have: string;
   most: () => number;
   first: number;
+  /** One when left out. */
+  least?: number;
   isCredits?: boolean;
   /** On the button that takes the amount. */
   confirm: string;
@@ -69,6 +71,18 @@ export class MenuAmount extends GameMenu {
       e.stopPropagation();
       this.step(moreCredits, moreItems);
     });
+    this.addEventListener('keydown', (e: KeyboardEvent) => {
+      const button = e.code === 'Enter' || e.code === 'NumpadEnter' ? this.BTN_WAGER
+        : e.code === 'ArrowRight' || e.code === 'ArrowUp' ? this.BTN_MORE
+        : e.code === 'ArrowLeft' || e.code === 'ArrowDown' ? this.BTN_LESS : undefined;
+      if(!button) return;
+      e.preventDefault();
+      button.click();
+    });
+  }
+
+  isAsking(question: AmountQuestion | undefined): boolean {
+    return !!question && this.question === question && this.isVisible();
   }
 
   ask(question: AmountQuestion): void {
@@ -81,7 +95,7 @@ export class MenuAmount extends GameMenu {
   private step(credits: Step, items: (by: number) => Step): void {
     if(!this.question) return;
     const next = this.question.isCredits ? credits : items(Mouse.shiftKey ? 10 : 1);
-    this.pick(next(this.amount, this.question.most()));
+    this.pick(next(this.amount, this.question.most(), this.question.least ?? 1));
   }
 
   show(): void {
@@ -94,7 +108,7 @@ export class MenuAmount extends GameMenu {
 
   private pick(amount: number): void {
     const most = this.question?.most() ?? 0;
-    this.amount = Math.max(1, Math.min(amount, most));
+    this.amount = Math.max(this.question?.least ?? 1, Math.min(amount, most));
     this.LBL_WAGERVAL.setText(String(this.amount));
     this.LBL_MAXIMUM.setText(`${this.question?.have}: ${most}`);
   }

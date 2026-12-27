@@ -57,6 +57,8 @@ interface Desk {
   play(playerId: number, creature: number): void;
   playerAction(playerId: number, creature: number, action: string): void;
   trade(playerId: number, order: Order): void;
+  answer(playerId: number, request: number, isYes: boolean): void;
+  challenge(playerId: number, rival: number, wager: number): void;
   /** Hands something from the bag in use to another player. */
   give(from: number, item: Item | undefined, to: number, count: number): void;
   /** Hands credits of the player whose bag is in use to another. */
@@ -160,6 +162,8 @@ export class GuestOrders {
       case OrderKind.GiveCredits: this.desk.giveCredits(guest.id, order.extra, order.value); return;
       case OrderKind.PlayerAction: this.desk.playerAction(guest.id, order.target, new TextDecoder().decode(order.data)); return;
       case OrderKind.Trade: this.desk.trade(guest.id, order); return;
+      case OrderKind.Answer: this.desk.answer(guest.id, order.item, order.value === 1); return;
+      case OrderKind.Challenge: this.desk.challenge(guest.id, order.value, order.extra); return;
       case OrderKind.Pazaak: this.desk.pazaak(guest.id, order); return;
       case OrderKind.AskToSave: this.desk.askToSave(guest); return;
       case OrderKind.PickCompanion: this.desk.pickCompanion(guest.id, order.value); return;

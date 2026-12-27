@@ -3,6 +3,7 @@ import { EngineMode } from '@engine/enums/engine/EngineMode';
 import { mainBag, setBagOwners, withBag } from '@engine/multiplayer/bags/guestBags';
 import { makeOrder, OrderKind } from '@engine/multiplayer/orders/Order';
 import { packWork } from '@engine/multiplayer/orders/workOrders';
+import { HostRequests } from '@engine/multiplayer/player-actions/HostRequests';
 import { HostTrade } from '@engine/multiplayer/trade/HostTrade';
 import { TRADE_OFFER, TradeMove, TradeStage } from '@engine/multiplayer/trade/tradeTypes';
 import { GameState } from '@engine/runtime/GameState';
@@ -23,9 +24,8 @@ let anna: any;
 let ben: any;
 let people: any[];
 let news: string[];
-let time: number;
-let pazaak: boolean;
 let breaksOn: string;
+let requests: HostRequests;
 let trade: HostTrade;
 
 beforeEach(() => {
@@ -44,17 +44,17 @@ beforeEach(() => {
   ben = { items: [], credits: 0 };
   people = NAMES.map(() => ({ isDead: () => false, combatData: { combatState: false } }));
   news = [];
-  time = 0;
-  pazaak = false;
   breaksOn = '';
   Object.assign(GameState as any, {
     InventoryManager: manager, PartyManager: party, Mode: EngineMode.INGAME, CutsceneManager: { active: false }, loadingModule: false, module: {},
   });
   setBagOwners(new Map([[1, anna], [2, ben]]));
-  trade = new HostTrade({
-    nameOf: (player) => NAMES[player], bagOf: (player) => [undefined, anna, ben][player], charactersOf: (player) => people[player] ? [people[player]] : [],
-    isPlayingPazaak: () => pazaak, tell: (player, { words, received }) => { news.push(`${NAMES[player]}: ${words}${received ? ' +' : ''}`); },
-  }, () => time);
+  const nameOf = (player: number) => NAMES[player];
+  const tell = (player: number, { words, received }: { words: string; received: boolean }) => { news.push(`${NAMES[player]}: ${words}${received ? ' +' : ''}`); };
+  requests = new HostRequests({
+    nameOf, tell, charactersOf: (player) => [people[player]], isPlayingPazaak: () => false, isTrading: (player) => trade.isTrading(player),
+  }, () => 0);
+  trade = new HostTrade({ nameOf, tell, bagOf: (player) => [undefined, anna, ben][player] }, requests);
 });
 
 const does = (player: number, value: TradeMove, fields = {}) => {
@@ -67,70 +67,35 @@ const offers = (player: number, items: [any, number][], credits = 0) =>
 const accepts = (player: number, revision = trade.lookFor(player).revision) => does(player, TradeMove.Accept, { extra: revision });
 const stages = () => [HOST, ANNA].map((player) => trade.lookFor(player).stage);
 const belongings = () => ({ host: list(mainBag()), gold: GameState.PartyManager.Gold, anna: list(anna.items), credits: anna.credits });
-const begin = () => { trade.ask(HOST, ANNA); does(ANNA, TradeMove.Yes); news = []; };
+const says = (player: number, isYes: boolean) => requests.answer(player, requests.lookFor(player).serial, isYes);
+const begin = () => { trade.ask(HOST, ANNA); says(ANNA, true); news = []; };
 
 describe('asking', () => {
   it('opens the trade for both once the other says yes', () => {
     trade.ask(ANNA, HOST);
-    expect(stages()).toEqual([TradeStage.Asked, TradeStage.Asking]);
-    // Only the one who was asked can answer.
-    does(ANNA, TradeMove.Yes);
-    expect(stages()).toEqual([TradeStage.Asked, TradeStage.Asking]);
-    does(HOST, TradeMove.Yes);
+    expect(requests.lookFor(HOST).question).toBe('Anna would like to trade with you.\n\nTrade now?');
+    expect(stages()).toEqual([TradeStage.None, TradeStage.None]);
+    says(HOST, true);
     expect(stages()).toEqual([TradeStage.Trading, TradeStage.Trading]);
     expect(news).toEqual(['Anna: You asked Luke to trade.']);
+    expect([trade.obstacle(HOST, ANNA), trade.obstacle(BEN, ANNA)]).toEqual(['You are already trading', 'Anna is trading with someone else']);
   });
 
-  it('tells the one who asked about a no, and about no answer', () => {
+  it('takes asking back as a yes', () => {
     trade.ask(HOST, ANNA);
-    does(ANNA, TradeMove.No);
-    trade.ask(HOST, ANNA);
-    time = 60;
-    trade.update();
-    expect(stages()).toEqual([TradeStage.None, TradeStage.None]);
-    expect(news.filter((n) => !n.includes('You asked'))).toEqual(['Luke: Anna doesn\'t want to trade now.', 'Luke: Anna didn\'t answer.']);
-  });
-
-  it('takes asking back as a yes, and nobody else can join in', () => {
-    trade.ask(HOST, ANNA);
-    expect(trade.obstacle(HOST, ANNA)).toBe('Waiting for Anna to answer');
-    expect(trade.obstacle(BEN, ANNA)).toBe('Anna is trading with someone else');
-    expect(() => trade.ask(BEN, ANNA)).toThrow('Anna is trading with someone else');
+    expect(trade.obstacle(ANNA, HOST)).toBe('');
     trade.ask(ANNA, HOST);
     expect(stages()).toEqual([TradeStage.Trading, TradeStage.Trading]);
-  });
-
-  it('is not possible while something else goes on', () => {
-    const why = (change: () => void, back: () => void) => { change(); const text = trade.obstacle(HOST, ANNA); back(); return text; };
-    const state = GameState as any;
-    expect(why(() => { people[1].combatData.combatState = true; }, () => { people[1].combatData.combatState = false; })).toBe('You can\'t trade during a fight');
-    expect(why(() => { state.CutsceneManager.active = true; }, () => { state.CutsceneManager.active = false; })).toBe('Wait until the conversation is over');
-    expect(why(() => { state.Mode = EngineMode.MOVIE; }, () => { state.Mode = EngineMode.INGAME; })).toBe('You can\'t trade right now');
-    expect(why(() => { pazaak = true; }, () => { pazaak = false; })).toBe('Wait until the game of Pazaak is over');
-    expect(why(() => { people[1] = undefined; }, () => { people[1] = people[2]; })).toBe('That player isn\'t here');
-    expect(trade.obstacle(HOST, ANNA)).toBe('');
-  });
-
-  it('is not possible while an enemy goes for one of them', () => {
-    const enemy: any = { isDead: () => false, combatData: { combatState: true, lastAttemptedAttackTarget: people[1] } };
-    (GameState as any).module = { area: { creatures: [enemy] } };
-    expect(trade.obstacle(HOST, ANNA)).toBe('You can\'t trade during a fight');
-    // Someone else's fight is no reason.
-    enemy.combatData.lastAttemptedAttackTarget = {};
-    expect(trade.obstacle(HOST, ANNA)).toBe('');
-    Object.assign(enemy, { isDead: () => true });
-    enemy.combatData.lastAttemptedAttackTarget = people[1];
-    expect(trade.obstacle(HOST, ANNA)).toBe('');
   });
 
   it('waits for the end of a conversation when a script asks', () => {
     (GameState as any).CutsceneManager.active = true;
     trade.askLater(HOST, ANNA);
-    trade.update();
-    expect(stages()).toEqual([TradeStage.None, TradeStage.None]);
+    requests.update();
+    expect(requests.lookFor(ANNA).serial).toBe(0);
     (GameState as any).CutsceneManager.active = false;
-    trade.update();
-    expect(stages()).toEqual([TradeStage.Asking, TradeStage.Asked]);
+    requests.update();
+    expect(requests.lookFor(ANNA).serial).toBe(1);
   });
 });
 
@@ -226,7 +191,7 @@ describe('the swap', () => {
 
   it('works between two guests, and leaves the host\'s things alone', () => {
     trade.ask(ANNA, BEN);
-    does(BEN, TradeMove.Yes);
+    says(BEN, true);
     offers(ANNA, [[anna.items[1], 1]], 20);
     accepts(ANNA);
     accepts(BEN);

@@ -29,6 +29,7 @@ import { dropSnapshotFolders, loadSnapshot } from "@engine/multiplayer/snapshot/
 import type { Transport } from "@engine/multiplayer/transport/Transport";
 import { actionsOn } from "@engine/multiplayer/player-actions/playerAction";
 import type { PlayerActions } from "@engine/multiplayer/player-actions/playerAction";
+import { RequestScreen } from "@engine/multiplayer/player-actions/RequestScreen";
 import { TradeScreen } from "@engine/multiplayer/trade/TradeScreen";
 import { WorldApplier } from "@engine/multiplayer/world/WorldApplier";
 import { GameState } from "@engine/runtime/GameState";
@@ -66,6 +67,7 @@ export class GuestGame {
   });
   #pazaak = new GuestPazaak((order) => this.#send(order));
   #trade = new TradeScreen((order) => this.#send(order));
+  #requests = new RequestScreen((order) => this.#send(order));
   #playerActions?: PlayerActions;
   #busy = false;
   /** What this player's own character is called, once it was made. */
@@ -137,7 +139,9 @@ export class GuestGame {
           const look = decodeShared(SharedEvent.Trade, body);
           this.#trade.show({ ...look, theirs: this.#shared.show(look.theirs) });
         }
-        else if(type === SharedEvent.TradeNews) this.#trade.tell(decodeShared(SharedEvent.TradeNews, body));
+        else if(type === SharedEvent.PlayerNews) this.#requests.tell(decodeShared(SharedEvent.PlayerNews, body));
+        else if(type === SharedEvent.Request) this.#requests.show(decodeShared(SharedEvent.Request, body));
+        else if(type === SharedEvent.PickWager) this.#requests.askWager(decodeShared(SharedEvent.PickWager, body));
         else if(type === SharedEvent.PazaakNews) this.#pazaak.news(decodeShared(SharedEvent.PazaakNews, body));
         else{
           this.#shared.apply(type, body);
@@ -326,6 +330,7 @@ export class GuestGame {
       this.#showPause();
       this.session.requestPause(paused);
     }
+    this.#requests.update();
     this.#trade.update();
     this.#announceCharacter();
     this.#applier.leaveScene();
@@ -433,6 +438,7 @@ export class GuestGame {
   }
 
   #leaveTrade(): void {
+    this.#requests.end();
     this.#trade.end();
     this.#playerActions = undefined;
   }

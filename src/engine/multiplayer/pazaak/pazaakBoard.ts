@@ -39,6 +39,9 @@ export const PAZAAK_BOARD = struct({
   /** The characters of those who play, by object id. */
   players: list(u32, 2),
   maxWager: i32,
+  /** What two players play for, when they were not asked about it before. */
+  notice: text(128),
+  wager: u32,
   /** How many of each card there are to pick from, and the side deck picked last time. */
   collection: list(u32, PazaakCards.MAX_CARDS), deck: list(i32, PazaakSideDeckSlots.MAX_SLOTS),
   turn: u8, state: i32, busy: bool, tables: list(table, 2),
@@ -123,6 +126,10 @@ export function isDeckFrom(collection: readonly number[], deck: readonly number[
 /** The game reads <...> in its text as a token to fill in, and names may hold anything. */
 export function plain(words: string): string {
   return words.replace(/[<>]/g, '');
+}
+
+export function quitQuestion(wager: number): string {
+  return wager > 0 ? `If you give up now, you lose your wager of ${wager} credits.\n\nGive up?` : '';
 }
 
 export function watchQuestion(player: string, opponent: string): string {

@@ -25,6 +25,11 @@ describe('picking how many credits', () => {
     expect(walk(2, 173, fewerCredits, 3)).toEqual([2, 1, 173, 150]);
     expect([moreCredits(1, 1), fewerCredits(1, 1)]).toEqual([1, 1]);
   });
+
+  it('goes down to nothing where that is allowed', () => {
+    expect([moreCredits(0, 50, 0), moreCredits(50, 50, 0), fewerCredits(1, 50, 0), fewerCredits(0, 50, 0)]).toEqual([1, 0, 0, 50]);
+    expect([moreCredits(0, 0, 0), fewerCredits(0, 0, 0)]).toEqual([0, 0]);
+  });
 });
 
 describe('picking how many items', () => {

@@ -1,5 +1,6 @@
 import { PAZAAK_BOARD, PAZAAK_NEWS } from "@engine/multiplayer/pazaak/pazaakBoard";
 import { PLAYER_ACTIONS } from "@engine/multiplayer/player-actions/playerAction";
+import { PLAYER_NEWS, REQUEST, WAGER_PROMPT } from "@engine/multiplayer/player-actions/playerRequest";
 import { OFFERED_ITEMS } from "@engine/multiplayer/trade/tradeTypes";
 import { bool, bytes, f32, i32, list, struct, text, u16, u32, u8 } from "@engine/multiplayer/wire/codec";
 import type { Codec, CodecValue } from "@engine/multiplayer/wire/codec";
@@ -51,8 +52,12 @@ export enum SharedEvent {
   PlayerActions = 25,
   /** The trade this player is in, as they see it. */
   Trade = 26,
-  /** How a trade went. */
-  TradeNews = 27,
+  /** How something between players went. */
+  PlayerNews = 27,
+  /** What another player asks this one. */
+  Request = 28,
+  /** Pick a wager for a challenge. */
+  PickWager = 29,
 }
 
 export enum AwayReason {
@@ -133,7 +138,9 @@ export const SHARED_CODECS = {
     stage: u8, serial: u32, partner: text(64), revision: u32, edit: u32, items: OFFERED_ITEMS, credits: u32, accepted: bool,
     theirs: list(item, 1024), theirCredits: u32, theyAccepted: bool,
   }),
-  [SharedEvent.TradeNews]: struct({ words: text(256), received: bool }),
+  [SharedEvent.PlayerNews]: PLAYER_NEWS,
+  [SharedEvent.Request]: REQUEST,
+  [SharedEvent.PickWager]: WAGER_PROMPT,
   [SharedEvent.Away]: struct({ reason: u8 }),
   [SharedEvent.Reputation]: struct({ sides: list(struct({ id: u32, towards: list(u8, 256) }), 256) }),
 } satisfies Record<SharedEvent, Codec<any>>;

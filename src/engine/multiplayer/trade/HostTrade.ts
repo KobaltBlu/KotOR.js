@@ -1,38 +1,24 @@
-import { EngineMode } from "@engine/enums/engine/EngineMode";
 import type { Item } from "@engine/module/Item";
 import { withBag } from "@engine/multiplayer/bags/guestBags";
 import type { Bag } from "@engine/multiplayer/bags/guestBags";
 import type { Order } from "@engine/multiplayer/orders/Order";
-import { OrderRefused } from "@engine/multiplayer/orders/OrderRefused";
 import { unpackWork } from "@engine/multiplayer/orders/workOrders";
+import type { HostRequests } from "@engine/multiplayer/player-actions/HostRequests";
+import type { PlayerNews } from "@engine/multiplayer/player-actions/playerRequest";
 import { encodeShared, SharedEvent } from "@engine/multiplayer/shared/sharedEvents";
 import { shareItem } from "@engine/multiplayer/shared/sharedTopics";
 import type { SharedTopic } from "@engine/multiplayer/shared/SharedView";
 import { swapOffers, whatIsLeft } from "@engine/multiplayer/trade/swapOffers";
 import { stackOf, TRADE_OFFER, TradeMove, TradeStage } from "@engine/multiplayer/trade/tradeTypes";
 import type { Offer, TradeLook } from "@engine/multiplayer/trade/tradeTypes";
-import type { ClientCombatModeCreature } from "@engine/combat/combatEngagement";
 import { GameState } from "@engine/runtime/GameState";
 
-/** Seconds until a question that nobody answers is taken back. */
-const ANSWER_TIME = 60;
-
-export interface TradeNews {
-  words: string;
-  /** This player was given something. */
-  received: boolean;
-}
-
-type Fighter = ClientCombatModeCreature & { isDead(): boolean; combatData?: { combatState?: boolean } };
+const WHAT = 'trade';
 
 export interface TradeDesk {
   nameOf(player: number): string;
   bagOf(player: number): Bag | undefined;
-  /** Everyone this player plays. Empty while they are not in the game. */
-  charactersOf(player: number): Fighter[];
-  /** The players are busy with something that is not a trade. */
-  isPlayingPazaak(): boolean;
-  tell(player: number, news: TradeNews): void;
+  tell(player: number, news: PlayerNews): void;
 }
 
 interface Side {
@@ -44,22 +30,12 @@ interface Side {
   accepted?: number;
 }
 
-/** The one who asked comes first. */
 interface Trade {
   sides: [Side, Side];
   serial: number;
-  isOpen: boolean;
   revision: number;
   module: unknown;
-  until: number;
 }
-
-/** An enemy on the way to someone fights before they do. */
-const isAttacked = (characters: readonly unknown[]): boolean => !!GameState.module?.area?.creatures.some((enemy: Fighter) => {
-  const { combatData, combatRound } = enemy;
-  return combatData?.combatState && !enemy.isDead() && !characters.includes(enemy)
-    && [combatRound?.attackTarget, combatData.lastAttemptedAttackTarget, combatData.lastAttackTarget].some((target) => target && characters.includes(target));
-});
 
 const noTrade = (): TradeLook => ({
   stage: TradeStage.None, serial: 0, partner: '', revision: 0, edit: 0, items: [], credits: 0, accepted: false,
@@ -74,59 +50,43 @@ const noTrade = (): TradeLook => ({
 export class HostTrade {
   #trades: Trade[] = [];
   #count = 0;
-  /** What scripts asked for while something else went on. */
-  #waiting: { from: number; to: number; module: unknown }[] = [];
 
-  constructor(private desk: TradeDesk, private now: () => number){}
+  constructor(private desk: TradeDesk, private requests: HostRequests){}
 
   #of(player: number): Trade | undefined {
     return this.#trades.find(({ sides }) => sides.some((side) => side.player === player));
   }
 
-  /** Why these two can't trade while things are as they are; empty when they can. */
-  #hindrance(from: number, to: number): string {
-    const both = [from, to].map((player) => this.desk.charactersOf(player));
-    if(GameState.Mode === EngineMode.DIALOG || GameState.CutsceneManager.active) return 'Wait until the conversation is over';
-    if(GameState.loadingModule || (GameState.Mode !== EngineMode.INGAME && GameState.Mode !== EngineMode.GUI)) return 'You can\'t trade right now';
-    if(both.some((characters) => !characters.length)) return 'That player isn\'t here';
-    if(this.desk.isPlayingPazaak()) return 'Wait until the game of Pazaak is over';
-    if(both.flat().some((c) => c.combatData?.combatState) || isAttacked(both.flat())) return 'You can\'t trade during a fight';
-    if(both.flat().some((c) => c.isDead())) return 'You can\'t trade while someone is down';
-    return '';
+  isTrading(player: number): boolean {
+    return !!this.#of(player);
   }
 
   /** Why `from` can't ask `to` now; empty when they can. */
   obstacle(from: number, to: number): string {
-    const hindrance = this.#hindrance(from, to);
-    if(hindrance) return hindrance;
-    const own = this.#of(from);
-    const theirs = this.#of(to);
-    if(own && own === theirs && !own.isOpen){
-      // Asking someone who has asked is as good as a yes.
-      return own.sides[1].player === from ? '' : `Waiting for ${this.desk.nameOf(to)} to answer`;
-    }
-    if(own) return 'You are already trading';
-    return theirs ? `${this.desk.nameOf(to)} is trading with someone else` : '';
+    // Asking someone who has asked is as good as a yes.
+    return this.requests.isAskedBack(from, to, WHAT) ? this.requests.hindrance(from, to, WHAT) : this.requests.obstacle(from, to, WHAT);
   }
 
   ask(from: number, to: number): void {
-    const why = this.obstacle(from, to);
-    if(why) throw new OrderRefused(why);
-    const known = this.#of(from);
-    if(known){
-      known.isOpen = true;
+    if(this.requests.isAskedBack(from, to, WHAT)){
+      this.requests.agree(from, to, WHAT);
       return;
     }
-    const side = (player: number): Side => ({ player, offer: { items: [], credits: 0 }, edit: 0 });
-    this.#trades.push({
-      sides: [side(from), side(to)], serial: ++this.#count, isOpen: false, revision: 1, module: GameState.module, until: this.now() + ANSWER_TIME,
+    const [asker, asked] = [from, to].map((player) => this.desk.nameOf(player));
+    this.requests.ask(from, to, {
+      what: WHAT, asked: `You asked ${asked} to trade.`, question: `${asker} would like to trade with you.\n\nTrade now?`,
+      refused: `${asked} doesn't want to trade now.`, agreed: () => this.#begin(from, to),
     });
-    this.desk.tell(from, { words: `You asked ${this.desk.nameOf(to)} to trade.`, received: false });
   }
 
   /** For a script. In a conversation it waits for the end of that. */
   askLater(from: number, to: number): void {
-    if(!this.#waiting.some((w) => w.from === from && w.to === to)) this.#waiting.push({ from, to, module: GameState.module });
+    this.requests.later(from, to, WHAT, () => this.ask(from, to));
+  }
+
+  #begin(from: number, to: number): void {
+    const side = (player: number): Side => ({ player, offer: { items: [], credits: 0 }, edit: 0 });
+    this.#trades.push({ sides: [side(from), side(to)], serial: ++this.#count, revision: 1, module: GameState.module });
   }
 
   /** `words` are for each of the two; undefined for one who needs no telling. */
@@ -143,26 +103,18 @@ export class HostTrade {
     // It ended while this was on its way, and they are told of that anyway.
     if(!trade || trade.serial !== order.item) return;
     const own = trade.sides.find((side) => side.player === player)!;
-    const isAsked = trade.sides[1] === own;
     switch(order.value as TradeMove){
-      case TradeMove.Yes:
-        if(isAsked) trade.isOpen = true;
-        return;
-      case TradeMove.No:
-        if(isAsked && !trade.isOpen) this.#end(trade, (id, partner) => id === player ? undefined : `${partner} doesn't want to trade now.`);
-        return;
       case TradeMove.Leave:
         this.#end(trade, (id, partner) => id === player ? undefined : `${partner} has left the trade.`);
         return;
       case TradeMove.Offer: {
-        if(!trade.isOpen) return;
         const { edit, items, credits } = unpackWork(TRADE_OFFER, order.data);
         own.edit = edit;
         this.#change(trade, own, whatIsLeft({ bag: this.desk.bagOf(player), offer: { items, credits } }));
         return;
       }
       case TradeMove.Accept:
-        if(!trade.isOpen || order.extra !== trade.revision) return;
+        if(order.extra !== trade.revision) return;
         own.accepted = trade.revision;
         this.#finish(trade);
     }
@@ -199,17 +151,9 @@ export class HostTrade {
   update(): void {
     for(const trade of [...this.#trades]){
       const [a, b] = trade.sides;
-      const why = trade.module !== GameState.module || GameState.loadingModule ? 'You are leaving the area' : this.#hindrance(a.player, b.player);
+      const why = trade.module !== GameState.module || GameState.loadingModule ? 'You are leaving the area' : this.requests.hindrance(a.player, b.player, WHAT);
       if(why) this.#end(trade, () => `The trade is off. ${why}.`);
-      else if(!trade.isOpen && this.now() >= trade.until) this.#end(trade, (id, partner) => id === a.player ? `${partner} didn't answer.` : undefined);
-      else if(trade.isOpen) this.#check(trade);
-    }
-    if(!this.#waiting.length || GameState.CutsceneManager.active || GameState.Mode === EngineMode.DIALOG) return;
-    for(const { from, to, module } of this.#waiting.splice(0)){
-      if(module !== GameState.module) continue;
-      const why = this.obstacle(from, to);
-      if(why) this.desk.tell(from, { words: `${why}.`, received: false });
-      else this.ask(from, to);
+      else this.#check(trade);
     }
   }
 
@@ -235,7 +179,7 @@ export class HostTrade {
     const own = trade.sides[seat];
     const other = trade.sides[1 - seat];
     return {
-      stage: trade.isOpen ? TradeStage.Trading : seat === 0 ? TradeStage.Asking : TradeStage.Asked,
+      stage: TradeStage.Trading,
       serial: trade.serial, partner: this.desk.nameOf(other.player), revision: trade.revision, edit: own.edit,
       ...own.offer, accepted: own.accepted === trade.revision,
       theirs: this.#offeredBy(other).map(({ item, count }) => stackOf(item, count)),

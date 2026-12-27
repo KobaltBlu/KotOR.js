@@ -19,12 +19,14 @@ const HOST = 0;
 const GUEST = 1;
 const luke: any = { id: 10, getName: () => 'Luke', getGold: () => gold, addGold: (n: number) => { gold += n; } };
 const anna: any = { id: 11, getName: () => 'Anna', getGold: () => annaGold, addGold: (n: number) => { annaGold += n; } };
+const annaBag: any = { items: [], get credits(){ return annaGold; }, set credits(n: number){ annaGold = n; } };
 const niklos: any = { id: 50, getName: () => 'Niklos' };
 const DECK = [0, 0, 1, 1, 2, 2, 3, 3, 4, 4];
 
 let gold: number;
 let annaGold: number;
 let ended: { won: boolean; first: unknown }[];
+let reports: string[];
 let news: { player: number; sound: string; message: number; words: string }[];
 let rolls: number[];
 let table: HostPazaak;
@@ -39,9 +41,11 @@ beforeEach(() => {
   news = [];
   rolls = [80, 20];
   confirm = { fromStringRef: jest.fn(), fromString: jest.fn(), showConfirmString: jest.fn(), isVisible: () => false };
+  reports = [];
+  const party: any = { Player: luke, get Gold(){ return gold; }, set Gold(n: number){ gold = n; }, AddGold: (n: number) => { gold += n; } };
   Object.assign(GameState as any, {
     GameKey: GameEngineType.KOTOR, PazaakManager, module: { area: {} }, Mode: 1,
-    PartyManager: { Player: luke }, CutsceneManager: { active: false }, StatusSummaryManager: undefined,
+    PartyManager: party, InventoryManager: { inventory: [] }, CutsceneManager: { active: false }, StatusSummaryManager: undefined,
     guiAudioEmitter: { playSoundFireAndForget: jest.fn() },
     MenuManager: { InGameConfirm: confirm, MenuPazaakSetup: menu(), MenuPazaakGame: menu(), MenuPazaakWager: menu() },
   });
@@ -51,6 +55,8 @@ beforeEach(() => {
   table = new HostPazaak({
     self: HOST, playerOf: (c) => c === luke ? HOST : c === anna ? GUEST : undefined, creatureOf: () => anna,
     tell: (player, kind, data) => { if(kind === SharedEvent.PazaakNews) news.push({ player, ...decodeShared(SharedEvent.PazaakNews, data) }); },
+    bagOf: (player) => player === GUEST ? annaBag : undefined, creditsOf: (player) => player === GUEST ? annaGold : gold,
+    report: (player, words) => { reports.push(`${player === HOST ? 'Luke' : 'Anna'}: ${words}`); },
   }, () => rolls.shift()!);
   setMultiplayerRole('host', { pazaak: table });
 });
@@ -209,15 +215,22 @@ describe('the host\'s own game', () => {
 });
 
 describe('player versus player', () => {
-  const begin = (challenger: unknown, rival: unknown) => {
-    start(challenger, rival);
+  const begin = (challenger: unknown, rival: unknown, wager = 0) => {
+    start(challenger, rival, wager);
+    ready();
+  };
+  const ready = () => {
     DECK.forEach((id, slot) => { PazaakManager.PlayerSideDeck.set(slot, id); });
     pick();
+    // The guest was first, and is told why nothing happens yet.
+    expect(reports.pop()).toBe('Anna: Luke is picking cards for Pazaak.');
     table.ready();
     expect(confirm.fromString).not.toHaveBeenCalled();
     table.update(0);
   };
   const read = () => { send(PazaakMove.GoOn); confirm.onOk(); };
+  const challenge = (from: number, to: number, wager: number) => { table.challenge(from, to, wager); table.update(0); };
+  const forfeit = (side: number) => { read(); settle(); PazaakManager.AddForfeitAction(side); settle(); };
 
   it('rolls where both see it, again on a tie, and the highest goes first', () => {
     rolls = [50, 50, 12, 90];
@@ -259,7 +272,74 @@ describe('player versus player', () => {
     expect(ended).toEqual([{ won: true, first: anna }]);
     expect([annaGold, gold]).toEqual([60, 100]);
     expect(news.at(-1)?.words).toBe('Luke has left the match.');
+    // Closing that box is no move in a match.
+    expect(() => send(PazaakMove.GoOn)).not.toThrow();
     expect(PazaakManager.IsVersus).toBe(false);
+  });
+
+  it('pays the winner of a challenge from the loser\'s purse, whoever that is, and runs no script', () => {
+    challenge(HOST, GUEST, 30);
+    expect(seen()).toMatchObject({ stage: PazaakStage.PickingCards, maxWager: 0, notice: '' });
+    ready();
+    expect(news[0].words).toContain('The wager is 30 credits.');
+    expect(table.quitQuestion()).toContain('30 credits');
+    expect(seen().wager).toBe(30);
+    forfeit(0);
+    expect([gold, annaGold]).toEqual([70, 90]);
+    expect(reports).toEqual(['Anna: You won 30 credits from Luke.', 'Luke: You lost 30 credits to Anna.']);
+    rolls = [80, 20];
+    confirm.fromString.mockClear();
+    challenge(GUEST, HOST, 60);
+    ready();
+    forfeit(1);
+    expect([gold, annaGold]).toEqual([130, 30]);
+    expect(ended).toEqual([]);
+  });
+
+  it('never takes more than the loser has by then, and nothing in a friendly game', () => {
+    challenge(HOST, GUEST, 50);
+    ready();
+    annaGold = 20;
+    forfeit(1);
+    expect([gold, annaGold]).toEqual([120, 0]);
+    rolls = [80, 20];
+    reports = [];
+    confirm.fromString.mockClear();
+    challenge(HOST, GUEST, 0);
+    ready();
+    expect(news.at(-1)?.words).not.toContain('wager');
+    expect(table.quitQuestion()).toBe('');
+    forfeit(0);
+    expect([gold, annaGold, reports]).toEqual([120, 0, []]);
+  });
+
+  it('costs nothing before the match, on a lost connection or when the area changes', () => {
+    challenge(HOST, GUEST, 50);
+    send(PazaakMove.Quit);
+    confirm.fromString.mockClear();
+    challenge(HOST, GUEST, 50);
+    ready();
+    read();
+    settle();
+    table.left(GUEST);
+    rolls = [80, 20];
+    confirm.fromString.mockClear();
+    challenge(HOST, GUEST, 50);
+    ready();
+    (GameState as any).module = { area: {} };
+    table.update(0);
+    expect([gold, annaGold, reports, table.isShown()]).toEqual([100, 60, [], false]);
+  });
+
+  it('plays for the wager a script sets, as far as both can pay it, and tells both first', () => {
+    start(anna, luke, 500);
+    expect(seen().notice).toBe('Luke and Anna play Pazaak for 60 credits.');
+    expect(confirm.fromString).toHaveBeenCalledWith('Luke and Anna play Pazaak for 60 credits.');
+    confirm.fromString.mockClear();
+    ready();
+    forfeit(0);
+    expect([gold, annaGold]).toEqual([40, 120]);
+    expect(ended).toEqual([{ won: true, first: anna }]);
   });
 });
 

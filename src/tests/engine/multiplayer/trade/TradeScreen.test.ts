@@ -26,7 +26,6 @@ beforeEach(() => {
   hasWindow = true;
   const menu = () => { const m: any = { isOpen: false, isVisible: () => m.isOpen, close: jest.fn(() => { m.isOpen = false; }), refresh: jest.fn() }; return m; };
   box = menu();
-  box.showConfirmString = jest.fn((_text: string, onOk: () => void, onCancel: () => void): void => { Object.assign(box, { isOpen: true, onOk, onCancel }); });
   box.fromString = jest.fn();
   window = menu();
   Object.assign(GameState as any, {
@@ -34,37 +33,6 @@ beforeEach(() => {
     MenuManager: { InGameConfirm: box, MenuTrade: window, openTrade: jest.fn(async () => { window.isOpen = hasWindow; return hasWindow; }) },
   });
   screen = new TradeScreen((order) => { sent.push(order); });
-});
-
-describe('the question', () => {
-  it('is asked once, when no menu is in the way', () => {
-    screen.show(look({ stage: TradeStage.Asked }));
-    (GameState as any).Mode = EngineMode.GUI;
-    screen.update();
-    expect(box.showConfirmString).not.toHaveBeenCalled();
-    (GameState as any).Mode = EngineMode.INGAME;
-    screen.update();
-    box.isOpen = false;
-    screen.update();
-    expect(box.showConfirmString).toHaveBeenCalledTimes(1);
-    box.onOk();
-    box.onCancel();
-    expect(moves()).toEqual(['Yes', 'No']);
-  });
-
-  it('goes away when it is taken back, but leaves other boxes alone', () => {
-    screen.show(look({ stage: TradeStage.Asked }));
-    screen.update();
-    screen.show(look({ stage: TradeStage.None }));
-    expect(box.isOpen).toBe(false);
-    box.onOk();
-    expect(sent.length).toBe(1);
-    screen.show(look({ stage: TradeStage.Asked, serial: 2 }));
-    screen.update();
-    Object.assign(box, { onOk: (): void => undefined, isOpen: true });
-    screen.show(look({ stage: TradeStage.None, serial: 0 }));
-    expect(box.isOpen).toBe(true);
-  });
 });
 
 describe('the window', () => {
@@ -83,20 +51,6 @@ describe('the window', () => {
     expect(window.isOpen).toBe(false);
     screen.update();
     expect(moves()).toEqual(['Leave']);
-  });
-
-  it('tells how it went once the player is out of the menu', async () => {
-    const barkFromString = jest.fn();
-    (GameState as any).MenuManager.InGameBark = { barkFromString };
-    await open();
-    (GameState as any).Mode = EngineMode.GUI;
-    screen.tell({ words: 'You traded with Anna.', received: false });
-    screen.update();
-    expect(barkFromString).not.toHaveBeenCalled();
-    (GameState as any).Mode = EngineMode.INGAME;
-    screen.update();
-    screen.update();
-    expect(barkFromString.mock.calls).toEqual([['You traded with Anna.']]);
   });
 
   it('leaves the trade when the mod with the window is missing', async () => {

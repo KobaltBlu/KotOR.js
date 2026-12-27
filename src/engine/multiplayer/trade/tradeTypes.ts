@@ -5,22 +5,16 @@ import type { CodecValue } from "@engine/multiplayer/wire/codec";
 /** How far a trade is, as one of the two sees it. Sent, so never renumber one. */
 export enum TradeStage {
   None = 0,
-  /** Has asked, and waits for the answer. */
-  Asking = 1,
-  /** Was asked. */
-  Asked = 2,
-  Trading = 3,
+  Trading = 1,
 }
 
 /** What a player does in a trade. Sent, so never renumber one. */
 export enum TradeMove {
-  Yes = 1,
-  No = 2,
   /** Puts up something else than before. */
-  Offer = 3,
+  Offer = 1,
   /** Agrees to both offers as they were at one revision. */
-  Accept = 4,
-  Leave = 5,
+  Accept = 2,
+  Leave = 3,
 }
 
 export const OFFERED_ITEMS = list(struct({ id: u32, count: u32 }), 1024);

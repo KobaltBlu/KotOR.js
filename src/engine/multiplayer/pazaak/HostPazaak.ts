@@ -3,11 +3,12 @@ import { PazaakSideDeckSlots } from "@core/enums/minigames/PazaakSideDeckSlots";
 import { PazaakTurnMode } from "@core/enums/minigames/PazaakTurnMode";
 import { EngineMode } from "@engine/enums/engine/EngineMode";
 import type { Creature } from "@engine/module/creature/Creature";
+import type { Bag } from "@engine/multiplayer/bags/guestBags";
 import type { Order } from "@engine/multiplayer/orders/Order";
 import { OrderRefused } from "@engine/multiplayer/orders/OrderRefused";
 import { unpackWork } from "@engine/multiplayer/orders/workOrders";
 import {
-  acrossMessage, acrossSound, isDeckFrom, packTable, PAZAAK_CHOICES, PazaakRole, PazaakStage, plain, watchQuestion,
+  acrossMessage, acrossSound, isDeckFrom, packTable, PAZAAK_CHOICES, PazaakRole, PazaakStage, plain, quitQuestion, watchQuestion,
 } from "@engine/multiplayer/pazaak/pazaakBoard";
 import type { PazaakBoard } from "@engine/multiplayer/pazaak/pazaakBoard";
 import { PazaakMove } from "@engine/multiplayer/pazaak/PazaakHooks";
@@ -16,6 +17,8 @@ import { withPrivateSpeaker } from "@engine/multiplayer/private-talks/privateTal
 import { throwDie } from "@engine/multiplayer/shared/ReplyVote";
 import { encodeShared, SharedEvent } from "@engine/multiplayer/shared/sharedEvents";
 import type { SharedTopic } from "@engine/multiplayer/shared/SharedView";
+import { swapOffers } from "@engine/multiplayer/trade/swapOffers";
+import { clipText } from "@engine/multiplayer/wire/messages";
 import { GameState } from "@engine/runtime/GameState";
 
 interface Desk {
@@ -24,6 +27,10 @@ interface Desk {
   playerOf(creature: Creature | undefined): number | undefined;
   creatureOf(player: number): Creature | undefined;
   tell(player: number, kind: SharedEvent, data: Uint8Array): void;
+  bagOf(player: number): Bag | undefined;
+  creditsOf(player: number): number;
+  /** Tells a player how it went, once they are out of the menus. */
+  report(player: number, words: string): void;
 }
 
 interface Side {
@@ -48,6 +55,9 @@ interface Match {
   words?: string;
   /** The side that gave up. */
   quitter?: number;
+  /** What two players play for. It stays in their purses until the match is won. */
+  wager: number;
+  notice: string;
 }
 
 const nameOf = (creature: Creature | undefined): string => (creature?.getName() || '').slice(0, 60);
@@ -66,6 +76,8 @@ export class HostPazaak implements PazaakHooks {
   #decks = new Map<number, number[]>();
   /** The host has a game of their own going. */
   #isOwn = false;
+  /** The match about to start is a challenge, whose wager both know. */
+  #isChallenge = false;
 
   constructor(private desk: Desk, private roll: () => number = throwDie){}
 
@@ -85,16 +97,41 @@ export class HostPazaak implements PazaakHooks {
     const isTurned = rival === self;
     const sides: [Side, Side] = rival === undefined ? [side(starter), { name: nameOf(PazaakManager.Opponent) }]
       : isTurned ? [side(rival), side(starter)] : [side(starter), side(rival)];
+    let wager = 0;
     if(rival !== undefined){
-      // Players don't play each other for credits yet.
+      wager = Math.max(0, Math.min(PazaakManager.MaxWager, this.desk.creditsOf(starter), this.desk.creditsOf(rival)));
       PazaakManager.IsVersus = true;
+      // The game's own wager is between one player and the house.
       PazaakManager.MaxWager = PazaakManager.Wager = 0;
     }
     this.#match = {
       sides, starter: isTurned ? PazaakTurnMode.OPPONENT : PazaakTurnMode.PLAYER, area: GameState.module?.area,
       isOpen: false, isPlaying: false, readers: new Set(),
+      wager, notice: wager && !this.#isChallenge ? plain(`${sides[0].name} and ${sides[1].name} play Pazaak for ${wager} credits.`) : '',
     };
     return true;
+  }
+
+  /** Two players agreed to a match, with no script behind it. */
+  challenge(from: number, to: number, wager: number): void {
+    const { PazaakManager } = GameState;
+    const { self, creatureOf } = this.desk;
+    const heroOf = (player: number) => player === self ? GameState.PartyManager.Player : creatureOf(player);
+    const rival = heroOf(to);
+    if(!rival) return;
+    PazaakManager.EndScript = '';
+    PazaakManager.EndScriptInstance = undefined;
+    PazaakManager.MaxWager = PazaakManager.Wager = wager;
+    PazaakManager.ShowTutorial = false;
+    PazaakManager.SetOpponent(rival);
+    this.#isChallenge = true;
+    PazaakManager.StartGame(from === self ? undefined : creatureOf(from));
+    this.#isChallenge = false;
+  }
+
+  /** Whether the party has a side deck's worth of cards. */
+  hasCards(): boolean {
+    return this.#collection().reduce((sum, count) => sum + count, 0) >= PazaakSideDeckSlots.MAX_SLOTS;
   }
 
   #sideOf(player: number): number {
@@ -134,7 +171,10 @@ export class HostPazaak implements PazaakHooks {
     if(!match.isOpen){
       if(GameState.Mode === EngineMode.DIALOG || CutsceneManager.active) return;
       match.isOpen = true;
-      if(this.#sideOf(this.desk.self) >= 0) MenuManager.MenuPazaakSetup.open();
+      if(this.#sideOf(this.desk.self) >= 0){
+        MenuManager.MenuPazaakSetup.open();
+        if(match.notice) MenuManager.InGameConfirm.fromString(match.notice);
+      }
     }
     if(match.words){
       this.#announce(0, match.words);
@@ -161,7 +201,7 @@ export class HostPazaak implements PazaakHooks {
     const first = rolls[0] > rolls[1] ? 0 : 1;
     GameState.PazaakManager.PlayerOpensNextSet = first === 0;
     const [left, right] = match.sides;
-    match.words = plain(`${left.name} rolls ${rolls[0]}. ${right.name} rolls ${rolls[1]}.\n\n${match.sides[first].name} goes first.`);
+    match.words = plain(`${left.name} rolls ${rolls[0]}. ${right.name} rolls ${rolls[1]}.\n\n${match.sides[first].name} goes first.${match.wager ? `\n\nThe wager is ${match.wager} credits.` : ''}`);
   }
 
   #isHostAtBoard(): boolean {
@@ -214,6 +254,10 @@ export class HostPazaak implements PazaakHooks {
     return !!this.#match;
   }
 
+  quitQuestion(): string {
+    return quitQuestion(this.#match?.wager ?? 0);
+  }
+
   isBusy(): boolean {
     return !!this.#match && (!this.#match.isPlaying || !!this.#match.words || this.#match.readers.size > 0 || this.isWatching());
   }
@@ -256,8 +300,27 @@ export class HostPazaak implements PazaakHooks {
   over(): boolean {
     const match = this.#match;
     if(!match) return false;
+    this.#pay(match, GameState.PazaakManager.Won ? 0 : 1);
     this.#finish(GameState.PazaakManager.Won === (match.starter === PazaakTurnMode.PLAYER));
     return true;
+  }
+
+  /** The loser's credits go to the winner. Nobody pays more than they have. */
+  #pay({ sides, wager }: Match, winner: number): void {
+    const won = sides[winner];
+    const lost = sides[1 - winner];
+    if(!wager || won.player === undefined || lost.player === undefined) return;
+    const credits = Math.min(wager, this.desk.creditsOf(lost.player));
+    if(credits <= 0) return;
+    const { bagOf, report } = this.desk;
+    try{
+      swapOffers({ bag: bagOf(lost.player), offer: { items: [], credits } }, { bag: bagOf(won.player), offer: { items: [], credits: 0 } });
+    }catch(e){
+      console.error('A wager could not be paid', e);
+      return;
+    }
+    report(won.player, `You won ${credits} credits from ${lost.name}.`);
+    report(lost.player, `You lost ${credits} credits to ${won.name}.`);
   }
 
   /** Someone plays, at a match or against the game. */
@@ -331,13 +394,14 @@ export class HostPazaak implements PazaakHooks {
       return;
     }
     const match = this.#match;
+    if(move === PazaakMove.GoOn){
+      // The last box is often read after the match.
+      match?.readers.delete(player);
+      return;
+    }
     const table = this.#sideOf(player);
     if(!match?.isOpen || table < 0) throw new OrderRefused('You are not playing Pazaak');
     const { PazaakManager } = GameState;
-    if(move === PazaakMove.GoOn){
-      match.readers.delete(player);
-      return;
-    }
     if(move === PazaakMove.Quit){
       match.quitter = table;
       if(!match.isPlaying) this.#finish(false);
@@ -354,6 +418,8 @@ export class HostPazaak implements PazaakHooks {
       this.#decks.set(player, deck);
       match.sides[table].deck = deck;
       if(PazaakManager.MaxWager > 0) PazaakManager.Wager = Math.max(PazaakManager.MinWager, Math.min(wager, PazaakManager.MaxWager));
+      const other = match.sides[1 - table];
+      if(other.player !== undefined && !other.deck) this.desk.report(player, `${other.name} is picking cards for Pazaak.`);
       this.#beginWhenReady();
       return;
     }
@@ -396,7 +462,7 @@ export class HostPazaak implements PazaakHooks {
     const { PazaakManager, PartyManager, MenuManager } = GameState;
     const match = this.#match;
     const board: PazaakBoard = {
-      stage: PazaakStage.None, role: PazaakRole.None, game: this.#games, names: [], players: [], maxWager: 0,
+      stage: PazaakStage.None, role: PazaakRole.None, game: this.#games, names: [], players: [], maxWager: 0, notice: '', wager: match?.wager ?? 0,
       collection: [], deck: [], turn: 0, state: 0, busy: true, tables: [],
     };
     if(!match?.isOpen && !this.#isOwn) return board;
@@ -415,6 +481,7 @@ export class HostPazaak implements PazaakHooks {
     if(board.stage === PazaakStage.PickingCards){
       if(seat < 0) return board;
       board.maxWager = PazaakManager.MaxWager;
+      board.notice = clipText(match?.notice ?? '', 128);
       board.collection = this.#collection();
       board.deck = this.#lastDeck(player, board.collection);
       return board;

@@ -241,11 +241,13 @@ export class MenuPazaakGame extends GameMenu {
       return;
     }
     GameState.guiAudioEmitter?.playSoundFireAndForget?.('gui_click');
-    GameState.MenuManager.InGameConfirm.showConfirmDialog(
-      TLK_FORFEIT_PAZAAK_CONFIRM,
-      () => { GameState.PazaakManager.AddForfeitAction(); },
-      () => {}
-    );
+    const forfeit = () => { GameState.PazaakManager.AddForfeitAction(); };
+    const question = sharedPazaak()?.quitQuestion();
+    if(question){
+      GameState.MenuManager.InGameConfirm.showConfirmString(question, forfeit, () => {});
+      return;
+    }
+    GameState.MenuManager.InGameConfirm.showConfirmDialog(TLK_FORFEIT_PAZAAK_CONFIRM, forfeit, () => {});
   }
 
   /**
