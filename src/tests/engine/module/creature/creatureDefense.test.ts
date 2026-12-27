@@ -12,6 +12,7 @@ import { WeaponWield } from '@core/enums/combat/WeaponWield';
 import { GameEffectType as T } from '@core/enums/effects/GameEffectType';
 import { GameEngineType } from '@core/enums/engine/GameEngineType';
 import { Dice } from '@core/utility/Dice';
+import { DefensePart } from '@engine/combat/combatLog';
 import { CreatureStatsService } from '@engine/module/creature/CreatureStatsService';
 import { createTestRuntimeContext } from '@engine/runtime/context';
 
@@ -114,6 +115,40 @@ describe.each(games)('Defense in %s', (_name, key) => {
     const equipment = Object.fromEntries(Object.entries(hands as Record<string, number>).map(([slot, wield]) => [slot, { getWeaponWield: () => wield }]));
     expect(sheet({ equipment, feats: [CombatFeatType.MASTER_DUELING] })).toBe(bonus);
   });
+
+  describe('what the log is told', () => {
+    const { ARMOR, DEXTERITY, CLASS, NATURAL: NATURE, EFFECTS, FEAT, DEBILITATED } = DefensePart;
+    const explain = (over: any) => {
+      const parts: any[] = [];
+      const total = creature(over).stats.getArmorClassVersus(attacker, false, 4, parts);
+      return { total, parts: Object.fromEntries(parts), sum: 10 + parts.reduce((sum, [, amount]) => sum + amount, 0) };
+    };
+    const over = {
+      naturalAC: 3, classes: [{ getACBonus: () => 4 }], feats: [CombatFeatType.DUELING],
+      equipment: { ARMOR: { baseItem: { baseAC: 6, dexBonus: 8 } }, RIGHTHAND: { isLightsaber: () => false, getWeaponWield: () => WeaponWield.BLASTER_PISTOL } },
+      effects: [up(ARMOUR, 2), up(NATURAL, 1), up(DODGE, 2), up(DEFLECTION, 3)],
+    };
+
+    it('names every piece of the total', () => {
+      const { total, parts, sum } = explain(over);
+      expect(parts).toEqual({ [ARMOR]: 8, [DEXTERITY]: 2, [CLASS]: 4, [NATURE]: 4, [EFFECTS]: 5, [FEAT]: 1, [DEBILITATED]: 0 });
+      expect(sum).toBe(total);
+    });
+
+    it('shows what being helpless or caught unseen costs', () => {
+      const helpless = explain({ ...over, debilitated: true });
+      expect(helpless.parts).toMatchObject({ [DEXTERITY]: 0, [DEBILITATED]: -4 });
+      expect(helpless.sum).toBe(helpless.total);
+      const unseen = explain({ ...over, seen: false });
+      expect(unseen.parts).toMatchObject({ [DEXTERITY]: 0, [EFFECTS]: 3 });
+      expect(unseen.sum).toBe(unseen.total);
+    });
+
+    it('counts a shield bonus without naming it', () => {
+      const { total, sum } = explain({ ...over, effects: [up(SHIELD, 2)] });
+      expect(total - sum).toBe(2);
+    });
+  });
 });
 
 describe('a dodge bonus limited to one kind of damage', () => {
@@ -205,6 +240,14 @@ describe('TSL Battle Precognition', () => {
     expect(total({ equipment: { ARMOR: { baseItem: { baseAC: 0, dexBonus: 8 } } } })).toEqual([BASE + 4, BASE + 4]);
     expect(total({ equipment: { ARMOR: { baseItem: { baseAC: 6, dexBonus: 8 } } } })).toEqual([BASE + 6, BASE + 6]);
     expect(seer().stats.getAC()).toBe(BASE);
+  });
+
+  it('counts as an effect in the log, like a lightsaber form', () => {
+    const parts: any[] = [];
+    const jedi = seer({ currentForm: 263, equipment: { RIGHTHAND: { isLightsaber: () => true, getWeaponWield: () => WeaponWield.ONE_HANDED_SWORD } } });
+    const total = jedi.stats.getArmorClassVersus(attacker, false, 4, parts);
+    expect(Object.fromEntries(parts)[DefensePart.EFFECTS]).toBe(5);
+    expect(10 + parts.reduce((sum, [, amount]) => sum + amount, 0)).toBe(total);
   });
 
   it('never lowers Defense, and K1 has no such power', () => {

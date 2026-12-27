@@ -1,4 +1,9 @@
+import { getActiveSetStateType, isMobileSetState } from "@engine/effects/setStateEffect";
+import { HEARTBEAT_MIN_MS, resetHeartbeatTimer } from "@engine/module/creature/creatureHeartbeat";
+import type { LogPart } from "@engine/combat/combatLog";
+import { canMoveByAIState } from "@engine/module/creature/aiState";
 import { CreatureStealthVisuals } from "@engine/module/creature/CreatureStealthVisuals";
+import { CreatureConcealment } from "@engine/module/creature/CreatureConcealment";
 import { GFFObject } from "@core/resource/GFFObject";
 import { GpuOdysseyModel } from "@engine/render/gpu/GpuOdysseyModel";
 import type { ModelPlayEvent } from "@engine/render/sceneNode";
@@ -38,6 +43,7 @@ import { CreatureCombatService } from "@engine/module/creature/CreatureCombatSer
 import { CreatureDeathCorpseService } from "@engine/module/creature/CreatureDeathCorpseService";
 import { CreatureAnimationService } from "@engine/module/creature/CreatureAnimationService";
 import { CreatureModelService } from "@engine/module/creature/CreatureModelService";
+import { applyClothedAppearance } from "@engine/module/creature/clothedAppearance";
 import { CreatureEquipmentService } from "@engine/module/creature/CreatureEquipmentService";
 import type { CreaturePartyFollowInfo } from "@engine/module/creature/partyFollowInfo";
 export type { CreaturePartyFollowInfo } from "@engine/module/creature/partyFollowInfo";
@@ -51,6 +57,7 @@ import { testStringAgainstPattern } from "@core/utility/listenPattern";
 import { drainHeardStringHead } from "@engine/combat/speakStringBroadcast";
 import { EngineMode } from "@engine/enums/engine/EngineMode";
 import { GameEngineType } from "@core/enums/engine/GameEngineType";
+import { END_ROUND_SCRIPT_INTERVAL_MS } from "@engine/combat/combatEngagement";
 import { getDefaultRuntimeContext } from "@engine/runtime/context";
 import { ActionType } from "@core/enums/actions/ActionType";
 import { ActionParameterType } from "@core/enums/actions/ActionParameterType";
@@ -327,6 +334,11 @@ export class Creature extends GameObject {
   head: GpuOdysseyModel;
   aiStyle: number;
   isCommandable: boolean;
+
+  /** Wait between the last heartbeat and the next. */
+  heartbeatIntervalMs: number = HEARTBEAT_MIN_MS;
+  /** The heartbeat runs on the next update, whatever the wait. */
+  heartbeatDue: boolean = false;
   bodyBag: number;
   /** Object id of the body-bag placeable spawned from this corpse (client link). */
   bodyBagObjectId: number = 0;
@@ -381,6 +393,8 @@ export class Creature extends GameObject {
    * Affects passive mine range/bonus and contested Awareness vs Stealth.
    */
   detectMode: boolean = true;
+  /** TSL: degrees behind this creature where the player is harder to spot. */
+  blindSpot: number = 120;
   /** Silence / Psychic Static */
   silenced: boolean = false;
   /** Deafness flag (perception / ASF parent) */
@@ -393,6 +407,8 @@ export class Creature extends GameObject {
   bodyFuel: boolean = false;
   /** Lightsaber Throw in progress */
   throwingLightsaber: boolean = false;
+  /** The lightsaber while it is in the air. */
+  thrownLightsaber: { dispose: () => void } | undefined;
   /** saber throw projectile rate */
   lightsaberThrowRate: number = 37;
   /**
@@ -442,6 +458,8 @@ export class Creature extends GameObject {
    * (walk-back toward a goal behind the creature).
    */
   moveDirOverride: { x: number; y: number } | undefined;
+  /** Whether the last move was at a run. Stays set after stopping, until the next walk. */
+  lastMoveRan: boolean = false;
   /** creature vision/detect bits. */
   visionFlags: number = 0;
 
@@ -458,6 +476,8 @@ export class Creature extends GameObject {
   challengeRating: number;
   /** TSL autobalance.2da row (0 = no autobalance); its CRMod adjusts kill experience. */
   multiplierSet: number;
+  /** Kills made during a TSL Fury, undefined outside one. */
+  furyKills?: number;
   /** TSL player level when this creature spawned; the base of its autobalanced challenge rating. */
   pcLevelAtSpawn: number;
   /**
@@ -484,6 +504,8 @@ export class Creature extends GameObject {
   /** Active Jedi Form spell id (TSL); 0 = none. */
   currentForm: number;
   currentHitPoints: number;
+  /** Vitality from effects such as combat stims: goes first when hurt, and goes away with the effect. */
+  temporaryHitPoints = 0;
   deity: string;
   disarmable: number;
   isHologram: boolean;
@@ -491,6 +513,7 @@ export class Creature extends GameObject {
   forceShieldTexture = '';
   /** Stealth sound, shell or distortion, and the cloak-off flash. */
   readonly stealthVisuals = new CreatureStealthVisuals(this);
+  readonly concealment = new CreatureConcealment(this);
   experience: number;
   feats: TalentFeat[];
   firstName: CExoLocString;
@@ -670,6 +693,8 @@ export class Creature extends GameObject {
   excitedDuration: number;
   /** Combat engagement timer (ms).; SetCombatState refreshes to 8000. */
   combatStateTimer: number;
+  /** TSL: milliseconds of combat left until the end-of-round script runs again. */
+  endRoundScriptTimer: number = END_ROUND_SCRIPT_INTERVAL_MS;
   /** ResolveInitiative — non-party AI combat refresh pending. */
   combatAiRefreshPending: boolean = false;
   /** 1=Damage, 2=SpellCast; Damage sticks over SpellCast. */
@@ -785,8 +810,6 @@ export class Creature extends GameObject {
     this.combatData.lastHostileActor = undefined;
     //Last creature who attacked this creature with a spell
     this.combatData.lastSpellAttacker = undefined;
-    //Last Combat Feat Used
-    this.combatData.lastCombatFeatUsed = undefined;
     //Last Force Power Used
     this.combatData.lastForcePowerUsed = undefined;
     //Last Attack Result
@@ -933,7 +956,6 @@ export class Creature extends GameObject {
     // SetAnimation runs after ReadStatsFromGff (LoadCreature).
     this.combatData.combatActionTimer = 3; 
     this.combatData.combatState = false;
-    this.combatData.lastAttackAction = ActionType.ActionInvalid;
     this.blockingTimer = 0;
     this.walkSpeedFactor = 0;
     this.pathBlockFailCount = 0;
@@ -1059,7 +1081,8 @@ export class Creature extends GameObject {
       return;
     }
 
-    if(this.isDebilitated()) return;
+    // Fear and confusion don't stop a creature from walking.
+    if(this.isDebilitated() && !isMobileSetState(getActiveSetStateType(this))) return;
 
     const action = this.actionQueue?.[0];
     if(!action) return;
@@ -1168,6 +1191,12 @@ export class Creature extends GameObject {
     }
   }
 
+  /** A hidden creature is not drawn until the player's character notices it. */
+  updateModelVisibility(){
+    super.updateModelVisibility();
+    if(this.model && this.concealment.isHidden()) this.model.visible = false;
+  }
+
   updatePaused(delta: number = 0){
     if(!this.spawned) return;
     // Allow PC/party room attach while paused so auto-pause cannot leave a blank VIS
@@ -1201,6 +1230,7 @@ export class Creature extends GameObject {
     }
 
     this.stealthVisuals.update(delta);
+    this.concealment.update(delta);
 
     // Converted to KeepCorpse during updateDestroy this frame
     if(this.isRetainedCorpse){
@@ -1508,6 +1538,11 @@ export class Creature extends GameObject {
       
     this.actionQueue.process( delta );
     this.action = this.actionQueue[0];
+    // With no orders and no round left, there is no target either.
+    if(!this.action && !this.combatRound?.roundStarted && !this.combatRound?.scheduledActionList?.length){
+      this.combatData?.forgetAttackTargets?.();
+      this.combatData?.forgetSpellTargets?.();
+    }
     if(!(this.action)){
       const currentPlayer = runtime.getCurrentPlayer?.();
       if(
@@ -1538,6 +1573,11 @@ export class Creature extends GameObject {
 
   updateListeningPatterns(){
     return this.creaturePerceptionService.updateListeningPatterns();
+  }
+
+  /** Look at everyone nearby on the next update instead of waiting for the next look. */
+  requestLook(){
+    this.creaturePerceptionService.requestLook();
   }
 
   updatePerceptionList(delta = 0){
@@ -1653,7 +1693,7 @@ export class Creature extends GameObject {
   }
 
   canMove(){
-    return !this.isParalyzed() && !this.isStunned() && (
+    return canMoveByAIState(this) && !this.isParalyzed() && !this.isStunned() && (
       this.animationState.index != ModuleCreatureAnimState.DEAD && 
       this.animationState.index != ModuleCreatureAnimState.DEAD1 && 
       this.animationState.index != ModuleCreatureAnimState.DIE && 
@@ -2005,6 +2045,10 @@ export class Creature extends GameObject {
 
   playOverlayAnimation(NWScriptAnimId = -1){
     return this.animationService.playOverlayAnimation(NWScriptAnimId);
+  }
+
+  playBoltDeflection(){
+    return this.animationService.playBoltDeflection();
   }
 
   /**
@@ -2481,6 +2525,8 @@ export class Creature extends GameObject {
       this.clearAllActions();
       GameState.PartyManager.getCurrentPlayer().actionUseObject(this.getLootUseTarget() as GameObject);
     }else if(!this.isDead()){
+      // Someone fighting on the wrong side for a while has nothing to say.
+      if(this.changedSides) return;
       this.clearAllActions();
       if(this.getConversation() && this.getConversation().resref){
         GameState.PartyManager.getCurrentPlayer().actionDialogObject(this, this.getConversation().resref, false, undefined, undefined, true);
@@ -2491,6 +2537,17 @@ export class Creature extends GameObject {
 
   positionChanged: boolean = false;
 
+  /** The line walked since the last position update. Being put somewhere else breaks it. */
+  walkedLine?: { from: Vector3; to: Vector3 };
+
+  addWalkedStep(from: Vector3, to: Vector3){
+    const walked = this.walkedLine;
+    this.walkedLine = {
+      from: walked?.to.equals(from) ? walked.from : from.clone(),
+      to: to.clone(),
+    };
+  }
+
   /**
    * Called when the creature's position changes
    */
@@ -2498,7 +2555,9 @@ export class Creature extends GameObject {
     this.positionChanged = false;
     // Keep cull / trigger AABB current when position changes outside setPosition.
     this.computeBoundingBox?.();
-    AreaSubAreaPositionFanout.update(this);
+    const walked = this.walkedLine;
+    this.walkedLine = undefined;
+    AreaSubAreaPositionFanout.update(this, walked?.to.equals(this.position) ? walked.from : undefined);
     // ProcessPoint on leader walk — feed party follow ring
     if(GameState.PartyManager.party[0] === this){
       GameState.PartyManager.processLeaderFollowPoint(this);
@@ -2508,6 +2567,16 @@ export class Creature extends GameObject {
   //---------------//
   // SCRIPT EVENTS
   //---------------//
+
+  /**
+   * A creature that spawns has its first heartbeat right away; one that comes
+   * back from a save waits its turn.
+   */
+  override onSpawn(runScript = true){
+    resetHeartbeatTimer(this);
+    this.heartbeatDue = runScript;
+    super.onSpawn(runScript);
+  }
 
   override triggerHeartbeat(){
     if(!this.canProcessHeartbeat()){ return; }
@@ -2559,10 +2628,13 @@ export class Creature extends GameObject {
     // Keep the dead check so corpses never re-run OnEndRound AI.
     if(!runScript || this.isDead())
       return true;
-    
+
+    this.runEndRoundScript();
+  }
+
+  runEndRoundScript(){
     const nwscript = this.scripts[ScriptHook.CreatureOnEndRound];
-    if(!nwscript){ return true; }
-    nwscript.run(this);
+    nwscript?.run(this);
   }
 
   /**
@@ -2735,11 +2807,24 @@ export class Creature extends GameObject {
    */
   override onEndDialog(){
     const nwscript = this.scripts[ScriptHook.CreatureOnEndDialog];
-    if(!nwscript){ return; }
-    // Wrappers hardcode KOTOR_DEFAULT_EVENT_ON_GLOBAL_DIALOGUE_END (1011).
-    // Party templates leave this slot empty.
-    const script_num = (GameState.PartyManager.party.indexOf(this) > -1) ? 2011 : 1011;
-    nwscript.run(this, script_num);
+    if(nwscript){
+      // Wrappers hardcode KOTOR_DEFAULT_EVENT_ON_GLOBAL_DIALOGUE_END (1011).
+      // Party templates leave this slot empty.
+      const script_num = (GameState.PartyManager.party.indexOf(this) > -1) ? 2011 : 1011;
+      nwscript.run(this, script_num);
+    }
+    const before = this.beforeDialog;
+    this.beforeDialog = undefined;
+    if(before?.position.equals(this.position)){
+      this.setFacing(before.facing, true);
+    }
+  }
+
+  private beforeDialog: { position: Vector3, facing: number } | undefined;
+
+  /** TSL party members turn back once a conversation ends, unless they moved. */
+  rememberDialogFacing(){
+    this.beforeDialog = { position: this.position.clone(), facing: this.getFacing() };
   }
 
   override onAttacked(attackType: CombatActionType){
@@ -2753,6 +2838,7 @@ export class Creature extends GameObject {
     if(isCreature(attacker)){
       attacker.broadcastCombatStateToParty(this);
       attacker.removeCombatInvisibilityEffects();
+      if(this === GameState.PartyManager.getCurrentPlayer()) attacker.creaturePerceptionService.hurryStealthLoss();
     }
     this.broadcastCombatStateToParty(
       isGameObject(attacker)
@@ -2766,14 +2852,18 @@ export class Creature extends GameObject {
     nwscript.run(this, script_num);
   }
 
-  override onDamaged(){
+  /** @param hurt - false when the blow took no vitality */
+  override onDamaged(hurt: boolean = true){
     if(this.isDead())
       return true;
 
     // effect apply — creatures do not BroadcastCombatStateToParty
     // (engagement is OnAttacked / harmful OnSpellCastAt). Door/placeable path is on
     // GameObject.onDamaged. Refresh ExcitedDuration Damage row when HP is lost.
-    this.setExcitedState(ExcitedDurationRow.Damage);
+    if(hurt) this.setExcitedState(ExcitedDurationRow.Damage);
+
+    // Whoever the player is controlling, and their own character, don't react on their own.
+    if(this === GameState.PartyManager.Player || this === GameState.PartyManager.getCurrentPlayer()) return true;
 
     const nwscript = this.scripts[ScriptHook.CreatureOnDamaged];
     if(!nwscript){ return true; }
@@ -2875,7 +2965,7 @@ export class Creature extends GameObject {
   }
 
   retrieveInventory(){
-    GameState.InventoryManager.acquireItems(this.inventory, this);
+    GameState.InventoryManager.acquireItems(this.inventory);
   }
 
   isUseable(){
@@ -3084,7 +3174,6 @@ export class Creature extends GameObject {
     }
     this.refreshAppearanceAlignment(oldValue);
     this.updateAlignmentMastery();
-    this.fanoutAlignmentInfluenceIfPC();
   }
 
   /**
@@ -3099,6 +3188,11 @@ export class Creature extends GameObject {
     this.updateAlignmentMastery();
   }
 
+  /** The alignment underneath the player's influence, which only TSL saves. */
+  getSavedOwnAlignment(): number | undefined {
+    return GameState.GameKey === GameEngineType.TSL ? this.baseGoodEvil : undefined;
+  }
+
   /** Prestige tier from class level (HandleAlignmentInfluence). */
   static #prestigeTierFromLevel(level: number): number {
     const lv = level | 0;
@@ -3110,7 +3204,7 @@ export class Creature extends GameObject {
     return 5;
   }
 
-  /** PC prestige multiplier (1 + 0.2 * tier) + CHA*3 bonus. */
+  /** PC prestige multiplier (1 + 0.2 * tier) + three times the Charisma modifier. */
   static #getPcPrestigeFactor(pc: Creature | undefined): { factor: number; bonus: number } {
     if(!pc){
       return { factor: 1.0, bonus: 0 };
@@ -3120,8 +3214,7 @@ export class Creature extends GameObject {
     const CLASS_PRESTIGE_A = 0x0c;
     const CLASS_PRESTIGE_B = 0x0f;
 
-    const cha = typeof pc.getCHA === 'function' ? (pc.getCHA() | 0) : (pc.cha | 0);
-    const bonus = cha * 3;
+    const bonus = getAbilityModifier(pc.getCHA()) * 3;
     let tier = 0;
     const goodEvil = pc.getGoodEvil?.() ?? pc.goodEvil | 0;
 
@@ -3151,78 +3244,38 @@ export class Creature extends GameObject {
   }
 
   /**
-   * Handle the alignment influence for the creature.
-   * Kreia: influence.2da (SWRuleSet) + PC align + prestige math → goodEvil.
-   * Other CNPCs: goodEvil = baseGoodEvil.
+   * TSL: work a companion's alignment out again. It leans from the companion's
+   * own alignment towards the player's side as influence grows past 50, and
+   * towards the opposite side below that. Kreia always keeps her own.
    */
   handleAlignmentInfluence(){
-    if(GameState.GameKey !== GameEngineType.TSL){
-      return;
-    }
-
-    const clampAlign = (v: number) => {
-      if(v < 0) return 0;
-      if(v > 100) return 100;
-      return v | 0;
-    };
-
+    if(GameState.GameKey !== GameEngineType.TSL) return;
     const tag = (this.getTag?.() || this.tag || '').toLowerCase();
-    if(tag !== 'kreia'){
-      const base = typeof this.baseGoodEvil === 'number'
-        ? this.baseGoodEvil
-        : (this.goodEvil | 0);
-      this.setGoodEvilQuiet(clampAlign(base));
+    if(tag === 'kreia'){
+      this.setGoodEvilQuiet(this.baseGoodEvil);
       return;
     }
 
     const row = GameState.SWRuleSet?.GetInfluenceByTag?.(tag);
-    if(!row){
-      return;
-    }
-
-    let npcId = -1;
-    if(typeof this.npcId === 'number' && this.npcId >= 0){
-      npcId = this.npcId | 0;
-    }else{
-      npcId = GameState.PartyManager.npcIdFromTag(tag);
-    }
-    if(npcId < 0){
-      npcId = GameState.PartyManager.npcIdFromTag('kreia');
-    }
+    if(!row) return;
+    const npcId = this.npcId >= 0 ? this.npcId : GameState.PartyManager.npcIdFromTag(tag);
+    if(npcId < 0) return;
 
     let influence = GameState.PartyManager.getInfluence(npcId);
     if(influence === -1){
-      influence = clampAlign(row.baseInfluence);
+      influence = row.baseInfluence | 0;
       GameState.PartyManager.InfluenceMap.set(npcId, influence);
     }
 
-    const pcAlign = GameState.GlobalVariableManager?.GetGlobalNumber?.('G_PC_Align_Val') ?? 50;
-    const pc =
-      GameState.PartyManager.Player ||
-      GameState.PartyManager.getCurrentPlayer?.() ||
-      GameState.PartyManager.party?.[0];
-    const { factor, bonus } = Creature.#getPcPrestigeFactor(pc);
-
-    const baseNpc = typeof this.baseGoodEvil === 'number'
-      ? this.baseGoodEvil
-      : (this.goodEvil | 0);
-
-    let combined = (influence | 0) + (bonus | 0);
-    if(combined > 100) combined = 100;
-    if(combined < 0) combined = 0;
-
-    const inflNorm = ((combined - 50) * factor) / 50.0;
-    const pcNorm = ((pcAlign | 0) - 50) / 50.0;
-    const product = pcNorm * inflNorm;
-
-    let next: number;
-    if(product >= 0){
-      next = baseNpc + (100 - baseNpc) * product;
-    }else{
-      next = (product + 1.0) * baseNpc;
-    }
-
-    this.setGoodEvilQuiet(clampAlign(Math.round(next)));
+    const pcAlign = GameState.GlobalVariableManager.GetGlobalNumber('G_PC_Align_Val');
+    const { factor, bonus } = Creature.#getPcPrestigeFactor(GameState.PartyManager.Player);
+    // Single precision throughout: the result is cut off, not rounded, so the
+    // last digit matters.
+    const lean = Math.fround(Math.min(100, Math.max(0, influence + bonus)) - 50) * Math.fround(factor) / 50;
+    const pull = Math.fround(Math.fround((pcAlign - 50) / 50) * Math.fround(lean));
+    const base = this.baseGoodEvil;
+    const next = Math.fround(pull > 0 ? (100 - base) * pull + base : (pull + 1) * base);
+    this.setGoodEvilQuiet(Math.trunc(next));
   }
 
   /**
@@ -3230,71 +3283,58 @@ export class Creature extends GameObject {
    * @param value - The amount to add to the alignment.
    */
   addGoodEvil(value: number = 0){
-    const oldValue = this.goodEvil;
-    this.goodEvil += value;
-    if(this.goodEvil < 0) this.goodEvil = 0;
-    if(this.goodEvil > 100) this.goodEvil = 100;
-    if(this.isPartyMember()){
-      GameState.UINotificationManager.EnableUINotificationIconType(value >= 0 ? UIIconTimerType.LIGHT_SHIFT : UIIconTimerType.DARK_SHIFT);
-    }
-    this.refreshAppearanceAlignment(oldValue);
-    this.updateAlignmentMastery();
-    this.fanoutAlignmentInfluenceIfPC();
+    this.shiftAlignment(value);
   }
 
   /**
    * Adjusts the alignment of the creature.
    * @param value - The amount to adjust the alignment by.
    * @param alignment - The alignment to adjust the creature's alignment to. 1 = NEUTRAL, 2 = LIGHT, 3 = DARK
+   * @param quiet - TSL: leave the story's record of the player's alignment, and the companions, alone.
    */
-  adjustAlignment(value: number = 0, alignment: number = 0){
-    value = Math.abs(value);
-    const oldValue = this.goodEvil;
-    let alignmentShifted = 0
+  adjustAlignment(value: number = 0, alignment: number = 0, quiet: boolean = false){
+    let shift = 0;
     if(alignment == 1){
-      /**
-       * Shifted to DARK
-       */
-      if(this.goodEvil > 50){
-        this.goodEvil -= value;
-        if(this.goodEvil < 50){
-          this.goodEvil = 50;
-        }
-        alignmentShifted = 3;
-      }
-      /**
-       * Shifted to LIGHT
-       */
-      else{
-        this.goodEvil += value;
-        if(this.goodEvil > 50){
-          this.goodEvil = 50;
-        }
-        alignmentShifted = 2;
-      }
+      shift = this.goodEvil > 50 ? -Math.min(value, this.goodEvil - 50) : Math.min(value, 50 - this.goodEvil);
+    }else if(alignment == 2){
+      shift = value;
+    }else if(alignment == 3){
+      shift = -value;
     }
-    /**
-     * Shift light
-     */
-    else if(alignment == 2){
-      this.goodEvil += value;
-      alignmentShifted = 2;
+    if(shift && !quiet && GameState.GameKey === GameEngineType.TSL && this.isPlayerCharacter()){
+      const total = shift > 0 ? 'G_PC_Light_Total' : 'G_PC_Dark_Total';
+      const globals = GameState.GlobalVariableManager;
+      globals.SetGlobalNumber(total, Math.min(127, globals.GetGlobalNumber(total) + Math.abs(shift)));
     }
-    /**
-     * Shift dark
-     */
-    else if(alignment == 3){
-      this.goodEvil -= value;
-      alignmentShifted = 3;
+    this.shiftAlignment(shift, quiet);
+  }
+
+  /** The player's own character, not a companion switched in for them. */
+  isPlayerCharacter(): boolean {
+    return this.playerCreated || (this === GameState.PartyManager?.Player && !(GameState.PartyManager.SwitchedPlayerNPC >= 0));
+  }
+
+  /**
+   * Moves the alignment. In TSL a companion's own alignment moves, and what it
+   * shows follows from that and the player's influence. The player's is noted
+   * for the story and passed on to the companions.
+   */
+  private shiftAlignment(shift: number, quiet = false){
+    const clamp = (value: number) => Math.min(100, Math.max(0, value));
+    const isTSL = GameState.GameKey === GameEngineType.TSL;
+    if(shift && !quiet && this.isPartyMember()){
+      GameState.UINotificationManager.EnableUINotificationIconType(shift > 0 ? UIIconTimerType.LIGHT_SHIFT : UIIconTimerType.DARK_SHIFT);
     }
-    if(this.goodEvil < 0) this.goodEvil = 0;
-    if(this.goodEvil > 100) this.goodEvil = 100;
-    if(this.isPartyMember() && (alignmentShifted == 2 || alignmentShifted == 3)){
-      GameState.UINotificationManager.EnableUINotificationIconType(alignmentShifted == 2 ? UIIconTimerType.LIGHT_SHIFT : UIIconTimerType.DARK_SHIFT);
+    if(isTSL && this.isPartyMember() && !this.isPlayerCharacter()){
+      this.baseGoodEvil = clamp(this.baseGoodEvil + shift);
+      this.handleAlignmentInfluence();
+      return;
     }
-    this.refreshAppearanceAlignment(oldValue);
-    this.updateAlignmentMastery();
-    this.fanoutAlignmentInfluenceIfPC();
+    this.setGoodEvilQuiet(clamp(this.goodEvil + shift));
+    if(isTSL && !quiet && this.isPlayerCharacter()){
+      GameState.GlobalVariableManager.SetGlobalNumber('G_PC_Align_Val', this.goodEvil);
+      GameState.PartyManager.fanoutAlignmentInfluenceFromPC();
+    }
   }
 
   /**
@@ -3314,24 +3354,15 @@ export class Creature extends GameObject {
   }
 
   /**
-   * TSL: when the PC's alignment changes, refresh companion HandleAlignmentInfluence.
-   */
-  fanoutAlignmentInfluenceIfPC(){
-    if(GameState.GameKey !== GameEngineType.TSL){
-      return;
-    }
-    if(!(this.getIsPC?.() || this.isPC || this === GameState.PartyManager?.Player)){
-      return;
-    }
-    GameState.PartyManager.fanoutAlignmentInfluenceFromPC?.();
-  }
-
-  /**
    * SetAppearanceAlignment — reload body/head when GoodEvil crosses
    * headtex bands or the TEX*Evil threshold (GoodEvil < 0x29).
    */
   refreshAppearanceAlignment(oldGoodEvil: number){
     if(!this.isReady || !this.model) return;
+    if(this.equipment.ARMOR && applyClothedAppearance(this, this.equipment.ARMOR)){
+      void this.loadModel();
+      return;
+    }
     const headBand = (v: number) => Math.min(4, Math.floor(Math.min(v | 0, 50) / 10));
     const bodyEvil = (v: number) => (v | 0) < APPEARANCE_EVIL_BODY_ALIGN_MAX;
     if(
@@ -3364,6 +3395,11 @@ export class Creature extends GameObject {
 
   getHP(){
     return this.statsService.getHP();
+  }
+
+  /** Vitality without what effects lend. */
+  getOwnHP(){
+    return this.statsService.getOwnHP();
   }
 
   getMaxHP(){
@@ -3484,8 +3520,8 @@ export class Creature extends GameObject {
    * @param touch - when true, leave out natural Defense and armour
    * @param damageFlags - the damage the attacker's weapon does
    */
-  getArmorClassVersus(attacker?: Creature, touch = false, damageFlags = 1): number {
-    return this.statsService.getArmorClassVersus(attacker, touch, damageFlags);
+  getArmorClassVersus(attacker?: Creature, touch = false, damageFlags = 1, parts?: LogPart[]): number {
+    return this.statsService.getArmorClassVersus(attacker, touch, damageFlags, parts);
   }
 
   /**
@@ -3661,8 +3697,9 @@ export class Creature extends GameObject {
    * Clear locomotion sticky state (walk / scale / override / tickCreatureWalk ramp).
    * Called from Action.dispose and clearAllActions.
    * @param resetPlayerControl When true (action dispose), also zero cam-relative axes/velocity.
+   * @param keepAnimation When true, a walk or run in progress is left playing.
    */
-  clearLocomotionState(resetPlayerControl: boolean = false){
+  clearLocomotionState(resetPlayerControl: boolean = false, keepAnimation: boolean = false){
     this.force = 0;
     this.speed = 0;
     this.walk = false;
@@ -3671,7 +3708,7 @@ export class Creature extends GameObject {
     resetWalkSpeedFactor(this);
     // creature walk update end-of-path: SetAnimation(10000 / PAUSE).
     // Walk/run clips are forced looping, so they never demote on their own.
-    this.clearLocomotionAnimation();
+    if(!keepAnimation) this.clearLocomotionAnimation();
     if(resetPlayerControl && this.playerControl){
       this.playerControl.active = false;
       this.playerControl.axisForward = 0;
@@ -3877,6 +3914,8 @@ export class Creature extends GameObject {
       }else{
         nextAnim = ModuleCreatureAnimState.WALKING;
       }
+      // Steering only counts for the player character; companions go by their walking orders.
+      if(this.isPC) this.lastMoveRan = nextAnim === ModuleCreatureAnimState.RUNNING;
       if(this.animationState.index !== nextAnim){
         this.setAnimationState(nextAnim);
       }
@@ -4073,6 +4112,11 @@ export class Creature extends GameObject {
    * Get whether the creature is stealthed or invisible.
    * @returns True if the creature is stealthed or invisible, false otherwise.
    */
+  /** Whether this creature sees or hears the other. */
+  hasNoticed(object: GameObject): boolean {
+    return this.creaturePerceptionService.hasNoticed(object);
+  }
+
   isStealthedOrInvisible(): boolean {
     return this.creaturePerceptionService.isStealthedOrInvisible();
   }
@@ -4094,8 +4138,13 @@ export class Creature extends GameObject {
     return this.creaturePerceptionService.doSpotDetection(target);
   }
 
-  doListenDetection(target: Creature): boolean {
-    return this.creaturePerceptionService.doListenDetection(target);
+  /** Listen check: can this creature hear one in stealth? */
+  doListenDetection(target: Creature, invisible = false): boolean {
+    return this.creaturePerceptionService.doListenDetection(target, invisible);
+  }
+
+  getHideDice(){
+    return this.creaturePerceptionService.getHideDice();
   }
 
   /**
@@ -4570,6 +4619,7 @@ export class Creature extends GameObject {
       }
 
       this.parseEquipmentSlots();
+      if(this.equipment.ARMOR) applyClothedAppearance(this, this.equipment.ARMOR);
 
       const pendingSavedMaxHitPoints = (this as any)._pendingSavedMaxHitPoints;
       this.statsService.reconcileSavedVitals(pendingSavedMaxHitPoints);
@@ -4665,7 +4715,7 @@ export class Creature extends GameObject {
     if(resref != ''){
       if(this.audioEmitter){
         this.audioEmitter.setPriorityGroupId(this.getSoundSetPriorityGroup());
-        this.audioEmitter.playSoundFireAndForget(resref);
+        this.audioEmitter.playSoundFireAndForget(resref, true);
       }
     }
   }

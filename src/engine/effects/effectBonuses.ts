@@ -1,10 +1,10 @@
 import { GameEffectType } from "@core/enums/effects/GameEffectType";
+import { GameEngineType } from "@core/enums/engine/GameEngineType";
 import type { GameEffect } from "@engine/effects/GameEffect";
 import type { Creature } from "@engine/module/creature/Creature";
 import type { Item } from "@engine/module/Item";
 import type { GameObject } from "@engine/module/game-object/GameObject";
 import { CombatFeatType } from "@core/enums/combat/CombatFeatType";
-import { GameEngineType } from "@core/enums/engine/GameEngineType";
 import { isItem } from "@engine/module/guards/isItem";
 import { GameState } from "@engine/runtime/GameState";
 import {
@@ -236,14 +236,18 @@ export function getAttackEffectBonus(
   return total;
 }
 
-/** Force resistance amount: int[0]=amount */
+const MAX_FORCE_RESISTANCE = 128;
+
+/** Force resistance: the highest bonus less the highest penalty. int[0]=amount */
 export function getForceResistanceBonus(object: GameObject): number {
-  return getEffectBonusSum(
-    object,
-    GameEffectType.EffectForceResistanceIncrease,
-    GameEffectType.EffectForceResistanceDecrease,
-    0
-  );
+  let bonus = 0;
+  let penalty = 0;
+  for(const effect of object?.effects ?? []){
+    const amount = Math.min(effect.getInt(0) | 0, MAX_FORCE_RESISTANCE);
+    if(effect.type === GameEffectType.EffectForceResistanceIncrease) bonus = Math.max(bonus, amount);
+    else if(effect.type === GameEffectType.EffectForceResistanceDecrease) penalty = Math.max(penalty, amount);
+  }
+  return Math.max(0, bonus - penalty);
 }
 
 /**
@@ -284,7 +288,8 @@ export function attackTypeMatches(limit: number, attackType: number): boolean {
  * only left out when the attack is known to be another kind.
  *
  * A critical hit rolls bonus dice again. A flat bonus tied to one kind of
- * attack, as weapons give, is only added once. Of the bonuses that aren't tied,
+ * attack, as weapons give, is only added once, and in TSL a bonus that isn't
+ * tied is too, dice or not. Of the bonuses that aren't tied,
  * the highest from each spell counts for every damage type; of the penalties
  * that are, only the worst.
  */
@@ -298,12 +303,14 @@ export function getDamageIncreaseBonusesByChannel(
   const versus = describeVersus(options.versus);
   // Effects of which only the highest code counts, by the group they compete in.
   const highest = new Map<string, { code: number; channel: number; increase: boolean; tied: boolean }>();
+  const untiedMultiplies = GameState.GameKey !== GameEngineType.TSL;
   const add = (code: number, channel: number, increase: boolean, tied: boolean) => {
     if(tied && !increase){
       channels[channel] -= code;
       return;
     }
-    const amount = resolveDamageBonusCode(code, tied && code < 6 ? { ...options, critMultiplier: 1 } : options);
+    const multiplies = tied ? code >= 6 : untiedMultiplies;
+    const amount = resolveDamageBonusCode(code, multiplies ? options : { ...options, critMultiplier: 1 });
     channels[channel] += increase ? amount : -amount;
   };
 

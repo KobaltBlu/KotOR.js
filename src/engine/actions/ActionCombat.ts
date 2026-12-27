@@ -12,6 +12,23 @@ import { resolveSpellCastTarget, parseForceMenuIndex } from "@engine/combat/spel
 import { isCreature } from "@engine/module/guards/isCreature";
 import { isGameObject } from "@engine/module/guards/isGameObject";
 import { isForcePushRecovering } from "@engine/pathfinding/forcePushLoco";
+import { GameEffectSetStateType } from "@core/enums/effects/GameEffectSetStateType";
+import { getActiveSetStateType } from "@engine/effects/setStateEffect";
+import type { Creature } from "@engine/module/creature/Creature";
+
+const COMMANDED_ACTIONS: ReadonlySet<number> = new Set([
+  CombatActionType.ATTACK,
+  CombatActionType.ATTACK_USE_FEAT,
+  CombatActionType.CAST_SPELL,
+  CombatActionType.ITEM_CAST_SPELL,
+]);
+
+function attacksInConfusion(creature: Creature, type: CombatActionType): boolean {
+  if(GameState.GameKey !== GameEngineType.TSL) return false;
+  if(type !== CombatActionType.ATTACK && type !== CombatActionType.ATTACK_USE_FEAT) return false;
+  const state = getActiveSetStateType(creature);
+  return state === GameEffectSetStateType.CONFUSED || state === GameEffectSetStateType.DROID_CONFUSED;
+}
 
 /**
  * ActionCombat class.
@@ -72,6 +89,11 @@ export class ActionCombat extends Action {
     }
 
     combatRound.action = combatAction;
+    // A creature that can't be commanded lets the order go. TSL's confused ones still attack.
+    if(!this.owner.getCommadable() && COMMANDED_ACTIONS.has(combatAction.actionType) && !attacksInConfusion(this.owner, combatAction.actionType)){
+      combatRound.action = undefined;
+      return scheduledActionList.length || combatRound.roundStarted ? ActionStatus.IN_PROGRESS : ActionStatus.COMPLETE;
+    }
     const pauseMs = Math.max(0, combatAction.animationTime || CombatRound.ROUND_LENGTH);
 
     switch(combatAction.actionType){
@@ -96,6 +118,7 @@ export class ActionCombat extends Action {
         attackAction.setParameter(8, ActionParameterType.INT, combatAction.resultsCalculated ? combatAction.attackResult : 4);
         attackAction.setParameter(9, ActionParameterType.INT, combatAction.resultsCalculated ? combatAction.attackDamage : 0);
         attackAction.isUserAction = combatAction.isUserAction;
+        this.owner.combatService?.onAttackStarted();
         this.owner.actionQueue.unshift(attackAction);
         return ActionStatus.WAITING;
       }

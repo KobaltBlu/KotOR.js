@@ -27,9 +27,9 @@ export class EffectSanctuary extends GameEffect {
 
     if(!isCreature(this.object)) return;
     const self = this.object as Creature;
-    self.perceptionTimer = 3;
+    self.requestLook();
     for(const viewer of getViewers(self)){
-      viewer.perceptionTimer = 3;
+      viewer.requestLook();
       if(viewer.perceptionList?.some((entry) => entry.object === self)){
         rollSanctuarySave(viewer, self, this.getWillDC());
       }
@@ -41,7 +41,7 @@ export class EffectSanctuary extends GameEffect {
     const self = this.object as Creature;
     if(self.effects?.some((e) => e !== this && e?.type === GameEffectType.EffectSanctuary)) return;
     for(const viewer of getViewers(self)){
-      viewer.perceptionTimer = 3;
+      viewer.requestLook();
       const entry = viewer.perceptionList?.find((o) => o.object === self);
       if(entry) entry.data &= ~SANCTUARY_BITS;
     }

@@ -90,6 +90,7 @@ jest.mock('@engine/render/TextSprite3D', () => ({
 }));
 
 jest.mock('@engine/combat/CombatProjectile', () => ({
+  getActiveForceShield: () => 0,
   getProjectileImpactPosition: () => ({ x: 1, y: 2, z: 3, clone: () => ({ x: 1, y: 2, z: 3 }) }),
   spawnCombatProjectile: jest.fn(),
 }));
@@ -173,6 +174,7 @@ function makeTarget() {
     combatData: { lastAttacker: undefined },
     onAttacked: jest.fn(),
     getAC: () => 10,
+    getHasFeat: () => false,
   } as any;
 }
 

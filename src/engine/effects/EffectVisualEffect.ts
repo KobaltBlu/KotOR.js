@@ -3,6 +3,7 @@ import { GameEffectDurationType } from "@core/enums/effects/GameEffectDurationTy
 import { GameEffectType } from "@core/enums/effects/GameEffectType";
 import { GameObjectType } from "@core/enums/module/GameObjectType";
 import { GameState } from "@engine/runtime/GameState";
+import { EffectLoopSound } from "@engine/effects/EffectLoopSound";
 import { MDLLoader } from "@engine/loaders";
 // import { TwoDAManager } from "@engine/managers";
 import type { Creature } from "@engine/module/creature/Creature";
@@ -11,6 +12,7 @@ import { GpuOdysseyModel } from "@engine/render/gpu/GpuOdysseyModel";
 import { GameModels } from "@engine/render/gpu/GameModels";
 import { BitWise } from "@core/utility/BitWise";
 import { Utility } from "@core/utility/Utility";
+import { Quaternion, Vector3 } from "@math";
 import { GameEffect } from "@engine/effects/GameEffect";
 import {
   MOTION_BLUR_PROGFX_ENABLE,
@@ -20,6 +22,46 @@ import { MotionBlurController } from '@engine/render/MotionBlurController';
 
 /** Hard-coded visual: draw the object as a screen distortion. */
 const PROGFX_DISTORTION = 1800;
+
+/**
+ * Hard-coded visuals that show a model: a Force power that fizzled or was
+ * resisted, and worn things (medal, Revan's masks, TSL's breath mask).
+ */
+const PROGFX_MODELS: Readonly<Record<number, { model: string; node: string }>> = {
+  1200: { model: 'v_fizzle_imp', node: 'headconjure' },
+  1201: { model: 'v_fizzle_imp', node: 'handconjure' },
+  1202: { model: 'v_fresist_imp', node: 'impact' },
+  1700: { model: 'v_medal_dur', node: 'medalhook' },
+  1701: { model: 'v_revmask1_dur', node: 'revmask1hook' },
+  1702: { model: 'v_revmask2_dur', node: 'revmask2hook' },
+  1703: { model: 'v_mthmst', node: 'maskhook' },
+};
+const PROGFX_FIZZLE = 1201;
+const PROGFX_RESISTED = 1202;
+
+/** How long a finished one-shot model stays, so its last particles can fade. */
+const FADE_MS = 3000;
+/** How long a one-shot model without an impact animation is shown before it fades. */
+const NO_IMPACT_MS = 1000;
+
+type ImpactKey = 'impact_model' | 'impact_root_model' | 'impact_head_model';
+const IMPACT_KEYS: readonly ImpactKey[] = ['impact_model', 'impact_root_model', 'impact_head_model'];
+
+/** Where an effect's models sit on a creature, and the node endings on a door or placeable. */
+type AttachPoint = 'ground' | 'impact' | 'head';
+const CREATURE_NODES: Readonly<Record<AttachPoint, string>> = { ground: '', impact: 'impact', head: 'talkdummy' };
+const DOOR_ENDINGS: Readonly<Record<AttachPoint, string>> = { ground: 'grnd', impact: 'impc', head: 'hhit' };
+const PLACEABLE_ENDINGS: Readonly<Record<AttachPoint, string>> = { ground: '_ground', impact: '_impact', head: '_head_hit' };
+
+/** Where a model is in its life; `left` is unset while it loops until the effect ends. */
+interface ImpactClock {
+  phase: 'impact' | 'duration' | 'fade';
+  left?: number;
+}
+
+const _facing = new Quaternion();
+const _hostFacing = new Quaternion();
+const _up = new Vector3(0, 0, 1);
 
 /**
  * EffectVisualEffect class.
@@ -36,9 +78,11 @@ export class EffectVisualEffect extends GameEffect {
   impact_model: GpuOdysseyModel;
   impact_root_model: GpuOdysseyModel;
   impact_head_model: GpuOdysseyModel;
-  impactTimer: number;
-  impactRootTimer: number;
-  impactHeadTimer: number;
+  /** The row's looping sound. */
+  private loopSound: EffectLoopSound | undefined;
+  /** The model of a hard-coded visual. */
+  private progfx_model: GpuOdysseyModel | undefined;
+  private readonly impactClocks: Partial<Record<ImpactKey, ImpactClock>> = {};
   /** Set in onRemove — async MDL loads must not attach after dispose. */
   private disposed: boolean = false;
   /** In-flight impact/root/head/progFX model loads. */
@@ -86,74 +130,27 @@ export class EffectVisualEffect extends GameEffect {
       return;
     }
 
+    if(this.object?.position) this.loopSound?.update(this.object.position);
+
     // Update — impact progFX expires after ~1s
     if(this.impactProgFXTimerMs != null && this.impactProgFXTimerMs >= 0){
       this.impactProgFXTimerMs -= 1000 * delta;
       if(this.impactProgFXTimerMs <= 0){
         this.impactProgFXTimerMs = -1;
         this.removeBumpedOutShell();
+        this.disposeProgFXModel();
         this.tryFinishFireAndForget();
+        if(this.disposed) return;
       }
     }
-
-    //Impact Node
-    if(this.impact_model){
-      if(this.impactTimer == undefined){
-        this.impactTimer = 3000;
-        if(this.isOneShot()){
-          this.impact_model.playAnimation('impact');
-        }else if(this.visualEffect?.type_fd == 'D'){
-          this.impact_model.playAnimation('duration', true);
-        }
-      }
-
-      if(this.impactTimer <= 0){
-        this.disposeImpactModel('impact_model');
-        this.tryFinishFireAndForget();
-      }else{
-        this.impact_model.update(delta);
-        this.impactTimer -= 1000 * delta;
-      }
+    if(this.progfx_model){
+      this.faceResistedPower();
+      this.progfx_model.update(delta);
     }
 
-    //Root Node
-    if(this.impact_root_model){
-      if(this.impactRootTimer == undefined){
-        this.impactRootTimer = 3000;
-        if(this.isOneShot()){
-          this.impact_root_model.playAnimation('impact');
-        }else if(this.visualEffect?.type_fd == 'D'){
-          this.impact_root_model.playAnimation('duration', true);
-        }
-      }
-
-      if(this.impactRootTimer <= 0){
-        this.disposeImpactModel('impact_root_model');
-        this.tryFinishFireAndForget();
-      }else{
-        this.impact_root_model.update(delta);
-        this.impactRootTimer -= 1000 * delta;
-      }
-    }
-
-    //Head Conjure
-    if(this.impact_head_model){
-      if(this.impactHeadTimer == undefined){
-        this.impactHeadTimer = 3000;
-        if(this.isOneShot()){
-          this.impact_head_model.playAnimation('impact');
-        }else if(this.visualEffect?.type_fd == 'D'){
-          this.impact_head_model.playAnimation('duration', true);
-        }
-      }
-
-      if(this.impactHeadTimer <= 0){
-        this.disposeImpactModel('impact_head_model');
-        this.tryFinishFireAndForget();
-      }else{
-        this.impact_head_model.update(delta);
-        this.impactHeadTimer -= 1000 * delta;
-      }
+    for(const key of IMPACT_KEYS){
+      this.updateImpactModel(key, delta);
+      if(this.disposed) return;
     }
 
     if(this.model){
@@ -191,7 +188,48 @@ export class EffectVisualEffect extends GameEffect {
 
   }
 
-  private disposeImpactModel(key: 'impact_model' | 'impact_root_model' | 'impact_head_model'){
+  /**
+   * A model plays its impact animation once. One that lasts then loops
+   * "duration" until the effect ends; a one-shot fades and goes.
+   */
+  private updateImpactModel(key: ImpactKey, delta: number){
+    const model = this[key];
+    if(!model) return;
+    let clock = this.impactClocks[key];
+    if(!clock){
+      const impact = model.playAnimation('impact');
+      if(!impact && !this.isOneShot()){
+        model.playAnimation('duration', true);
+        clock = { phase: 'duration' };
+      }else{
+        clock = { phase: 'impact', left: impact ? impact.length * 1000 : NO_IMPACT_MS };
+      }
+      this.impactClocks[key] = clock;
+    }else if(clock.left != undefined){
+      clock.left -= 1000 * delta;
+      if(clock.left <= 0){
+        if(clock.phase == 'fade'){
+          this.disposeImpactModel(key);
+          this.tryFinishFireAndForget();
+          return;
+        }
+        if(this.isOneShot()){
+          clock.phase = 'fade';
+          clock.left += FADE_MS;
+        }else{
+          model.playAnimation('duration', true);
+          clock.phase = 'duration';
+          clock.left = undefined;
+        }
+      }
+    }
+    if(Number(this.visualEffect.orientationoff) && model.parent){
+      model.quaternion.copy(model.parent.getWorldQuaternion(_hostFacing).invert());
+    }
+    model.update(delta);
+  }
+
+  private disposeImpactModel(key: ImpactKey){
     const model = this[key];
     if(model instanceof GpuOdysseyModel){
       try{ model.dispose(); }catch(_e){ /* ignore */ }
@@ -215,7 +253,7 @@ export class EffectVisualEffect extends GameEffect {
     if(!this.isOneShot()) return;
     if(this.pendingImpactLoads > 0) return;
     if(this.impactProgFXTimerMs != null && this.impactProgFXTimerMs >= 0) return;
-    if(this.impact_model || this.impact_root_model || this.impact_head_model || this.model) return;
+    if(this.impact_model || this.impact_root_model || this.impact_head_model || this.progfx_model || this.model) return;
     if(this.object && this.object.effects?.includes(this)){
       this.object.removeEffect(this);
     }else{
@@ -244,6 +282,9 @@ export class EffectVisualEffect extends GameEffect {
       return;
     }
 
+    this.shakeCamera();
+    this.loopSound = EffectLoopSound.fromCell(this.visualEffect.soundduration);
+
     if(BitWise.InstanceOf(this.object?.objectType, GameObjectType.Creature)){
 
       const oneShot = this.isOneShot();
@@ -270,6 +311,7 @@ export class EffectVisualEffect extends GameEffect {
 
     }else if(typeof this.object != 'undefined'){
       this.impact();
+      this.tryFinishFireAndForget();
     }
 
     this.applied = true;
@@ -277,23 +319,12 @@ export class EffectVisualEffect extends GameEffect {
 
   getImpactRootModel(){
     if(BitWise.InstanceOf(this.object?.objectType, GameObjectType.Creature)){
-      const creature = this.object as Creature;
-      switch(creature.getAppearance().sizecategory){
-        case 1: //TINY
-          return this.visualEffect.imp_root_s_node;
-        case 2: //SMALL
-          return this.visualEffect.imp_root_s_node;
-        case 3: //MEDIUM
-          return this.visualEffect.imp_root_m_node;
-        case 4: //LARGE
-          return this.visualEffect.imp_root_l_node;
-        case 5: //HUGE
-          return this.visualEffect.imp_root_h_node;
-      }
-      return '****';
-    }else{
-      return this.visualEffect.imp_root_m_node;
+      const size = Number((this.object as Creature).getAppearance().sizecategory);
+      const { imp_root_h_node: huge, imp_root_l_node: large, imp_root_m_node: medium } = this.visualEffect;
+      const models = size == 5 ? [huge, large, medium] : size == 4 ? [large, medium] : [medium];
+      return models.find((name: string) => name && name != '****') ?? '****';
     }
+    return this.visualEffect.imp_root_m_node;
   }
 
   impact(){
@@ -318,8 +349,9 @@ export class EffectVisualEffect extends GameEffect {
               }
               this.impact_model = model;
               if(this.object.model){
-                const attachNodeName = (this.getString(0) || 'impact').toLowerCase();
-                this.mountOn(model, this.object.model.hasNode?.(attachNodeName) ? attachNodeName : 'impact');
+                const attachNodeName = this.getString(0)?.toLowerCase();
+                const node = attachNodeName && this.object.model.hasNode?.(attachNodeName) ? attachNodeName : this.getAttachNode('impact');
+                if(!this.mountOn(model, node)) this.dropImpactModel('impact_model');
               }else{
                 this.impact_model.dispose();
                 this.impact_model = undefined;
@@ -360,7 +392,7 @@ export class EffectVisualEffect extends GameEffect {
           }
           this.impact_root_model = model;
           if(this.object.model){
-            this.mountOn(model, '');
+            if(!this.mountOn(model, this.getAttachNode('ground'))) this.dropImpactModel('impact_root_model');
           }else{
             this.impact_root_model.dispose();
             this.impact_root_model = undefined;
@@ -389,14 +421,7 @@ export class EffectVisualEffect extends GameEffect {
               return;
             }
             this.impact_head_model = model;
-            const host = this.object.model;
-            const hook = host?.hasNode?.('headconjure') ? 'headconjure' : host?.hasNode?.('headhook') ? 'headhook' : '';
-            if(hook){
-              this.mountOn(model, hook);
-            }else{
-              this.impact_head_model.dispose();
-              this.impact_head_model = undefined;
-            }
+            if(!this.object.model || !this.mountOn(model, this.getAttachNode('head'))) this.dropImpactModel('impact_head_model');
           }).catch(() => { this.endImpactLoad(); });
         }
       ).catch(() => { this.endImpactLoad(); });
@@ -404,17 +429,36 @@ export class EffectVisualEffect extends GameEffect {
   }
 
   /**
-   * Hang an impact model on a node of the object's model (its root for '' or
-   * a node it lacks). It rides there and this effect animates it; a location
-   * effect's placeholder simply holds it.
+   * The node a model hangs on. Doors and placeables name theirs after their
+   * own model, without its "dor_" or "plc_" start.
    */
-  private mountOn(model: GpuOdysseyModel, node: string){
+  private getAttachNode(point: AttachPoint): string {
+    const type = this.object?.objectType;
+    const endings = BitWise.InstanceOf(type, GameObjectType.Door) ? DOOR_ENDINGS
+      : BitWise.InstanceOf(type, GameObjectType.Placeable) ? PLACEABLE_ENDINGS : undefined;
+    return endings ? (this.object.model?.names?.[0] ?? '').slice(4) + endings[point] : CREATURE_NODES[point];
+  }
+
+  /**
+   * Hang an impact model on a node of the object's model (its root for '').
+   * It rides there and this effect animates it; a location effect's
+   * placeholder simply holds it. False when the object has no such node: the
+   * model is not shown then.
+   */
+  private mountOn(model: GpuOdysseyModel, node: string): boolean {
     const host = this.object.model;
     if(host instanceof GpuOdysseyModel){
+      if(node && !host.hasNode(node)) return false;
       host.mount(node, model);
     }else{
       (host as unknown as { add(child: GpuOdysseyModel): void }).add(model);
     }
+    return true;
+  }
+
+  private dropImpactModel(key: ImpactKey){
+    this.disposeImpactModel(key);
+    this.tryFinishFireAndForget();
   }
 
   getProgFXTexture(progFX = 1400){
@@ -462,12 +506,64 @@ export class EffectVisualEffect extends GameEffect {
     creature.forceShieldTexture = '';
   }
 
+  /** The row's own camera shake, felt wherever the effect is. */
+  private shakeCamera(){
+    if(Number(this.visualEffect.shaketype) !== 2) return;
+    GameState.CameraShakeManager?.shake(
+      Number(this.visualEffect.shakedelay) || 0,
+      Number(this.visualEffect.shakeduration) || 0
+    );
+  }
+
+  /** Show the model of a hard-coded visual on the creature. */
+  private loadProgFXModel(progFX: number){
+    const visual = PROGFX_MODELS[progFX];
+    if(!visual) return;
+    this.beginImpactLoad();
+    MDLLoader.loader.load(visual.model)
+    .then((mdl: OdysseyModel) => GameModels.create(mdl, { animatedByOwner: true, context: this.object.context }))
+    .then((model: GpuOdysseyModel) => {
+      this.endImpactLoad();
+      if(this.disposed || !this.object?.model){
+        model.dispose();
+        this.tryFinishFireAndForget();
+        return;
+      }
+      this.progfx_model = model;
+      if(!this.mountOn(model, visual.node)){
+        this.disposeProgFXModel();
+        this.tryFinishFireAndForget();
+        return;
+      }
+      const impact = model.playAnimation('impact');
+      if(this.isOneShot()) this.impactProgFXTimerMs = progFX === PROGFX_FIZZLE && impact ? impact.length * 1000 : 1000;
+    }).catch(() => { this.endImpactLoad(); this.tryFinishFireAndForget(); });
+  }
+
+  /** A resisted power flashes on the side it came from. */
+  private faceResistedPower(){
+    const creator = this.getCreator();
+    const parent = this.progfx_model?.parent;
+    if(Number(this.visualEffect.progfx_impact) !== PROGFX_RESISTED || !creator?.position || !parent) return;
+    const x = creator.position.x - this.object.position.x;
+    const y = creator.position.y - this.object.position.y;
+    if(!x && !y) return;
+    _facing.setFromAxisAngle(_up, Math.atan2(-x, y));
+    this.progfx_model!.quaternion.copy(parent.getWorldQuaternion(_hostFacing).invert().multiply(_facing));
+  }
+
+  private disposeProgFXModel(){
+    this.progfx_model?.dispose();
+    this.progfx_model = undefined;
+  }
+
   progFX_Impact(){
     if(this.visualEffect.progfx_impact == '****')
       return;
     this.applyBumpedOutShell(this.visualEffect.progfx_impact);
     this.applyMotionBlurProgFX(this.visualEffect.progfx_impact);
     this.applyDistortionProgFX(this.visualEffect.progfx_impact);
+    this.loadProgFXModel(Number(this.visualEffect.progfx_impact));
     // default — impact hardcoded VFX lasts 1000ms
     if(this.bumpedOutShell){
       this.impactProgFXTimerMs = 1000;
@@ -480,6 +576,7 @@ export class EffectVisualEffect extends GameEffect {
     this.applyBumpedOutShell(this.visualEffect.progfx_duration);
     this.applyMotionBlurProgFX(this.visualEffect.progfx_duration);
     this.applyDistortionProgFX(this.visualEffect.progfx_duration);
+    this.loadProgFXModel(Number(this.visualEffect.progfx_duration));
   }
 
   /**
@@ -538,6 +635,9 @@ export class EffectVisualEffect extends GameEffect {
     this.removeBumpedOutShell();
     this.removeMotionBlurProgFX();
     this.removeDistortionProgFX();
+    this.disposeProgFXModel();
+    this.loopSound?.stop();
+    this.loopSound = undefined;
 
     if(this.model instanceof GpuOdysseyModel){
       this.model.dispose();

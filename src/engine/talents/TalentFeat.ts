@@ -1,13 +1,15 @@
 import { CombatRound } from "@engine/combat/CombatRound";
 import { type CreatureClass } from "@engine/combat/CreatureClass";
 import { EffectACDecrease, EffectSetState } from "@engine/effects";
-import { isSetStateImmune } from "@engine/effects/setStateEffect";
+import { isLinkImmune } from "@engine/effects/linkImmunity";
 import { CombatFeatType } from "@core/enums/combat/CombatFeatType";
 import { TalentObjectType } from "@engine/enums/engine";
 import { GameEffectDurationType } from "@core/enums/effects";
 import { GameEffectSetStateType } from "@core/enums/effects/GameEffectSetStateType";
 import { GameEngineType } from "@core/enums/engine/GameEngineType";
 import { GFFDataType } from "@core/enums/resource/GFFDataType";
+import { ModuleItemProperty } from "@core/enums/module/ModuleItemProperty";
+import type { Item } from "@engine/module/Item";
 import { GameState } from "@engine/runtime/GameState";
 import { TwoDAManager } from "@core/managers/TwoDAManager";
 import type { Creature } from "@engine/module/creature/Creature";
@@ -239,41 +241,54 @@ export class TalentFeat extends TalentObject {
     return 0;
   }
 
-  getAttackPenalty(){
-    // Master Flurry has no to-hit penalty in TSL
+  /** What the move adds to or takes off the attack roll. */
+  getAttackModifier(weapon?: Item): number {
+    const isTSL = GameState.GameKey === GameEngineType.TSL;
+    const rapidShot = isTSL && weapon?.hasProperty(ModuleItemProperty.RapidShotBonus) ? 1 : 0;
     switch(this.id){
       case CombatFeatType.FLURRY:
+        return -4;
       case CombatFeatType.RAPID_SHOT:
-        return 4;
+        return -4 + rapidShot;
       case CombatFeatType.IMPROVED_FLURRY:
+        return -2;
       case CombatFeatType.IMPROVED_RAPID_SHOT:
-        return 2;
+        return -2 + rapidShot;
       case CombatFeatType.MASTER_FLURRY:
-        return GameState.GameKey == GameEngineType.TSL ? 0 : 1;
+        return isTSL ? 0 : -1;
       case CombatFeatType.MASTER_RAPID_SHOT:
-        return 1;
+        return -1 + rapidShot;
       case CombatFeatType.POWER_ATTACK:
       case CombatFeatType.IMPROVED_POWER_ATTACK:
       case CombatFeatType.MASTER_POWER_ATTACK:
       case CombatFeatType.POWER_BLAST:
       case CombatFeatType.IMPROVED_POWER_BLAST:
       case CombatFeatType.MASTER_POWER_BLAST:
-        return 3;
+        return -3;
+      case CombatFeatType.SNIPER_SHOT:
+      case CombatFeatType.IMPROVED_SNIPER_SHOT:
+      case CombatFeatType.MASTER_SNIPER_SHOT:
+        return isTSL && weapon?.hasProperty(ModuleItemProperty.SniperBonus) ? 4 : 0;
+      case CombatFeatType.FORCE_JUMP_ADVANCED:
+        return 2;
+      case CombatFeatType.FORCE_JUMP_MASTERY:
+        return 4;
     }
     return 0;
   }
 
   getDamageBonus(){
+    const isTSL = GameState.GameKey === GameEngineType.TSL;
     switch(this.id){
       case CombatFeatType.POWER_ATTACK:
       case CombatFeatType.POWER_BLAST:
-        return 5;
+        return isTSL ? 3 : 5;
       case CombatFeatType.IMPROVED_POWER_ATTACK:
       case CombatFeatType.IMPROVED_POWER_BLAST:
-        return 8;
+        return isTSL ? 7 : 8;
       case CombatFeatType.MASTER_POWER_ATTACK:
       case CombatFeatType.MASTER_POWER_BLAST:
-        return 10;
+        return isTSL ? 12 : 10;
       case CombatFeatType.FORCE_JUMP_ADVANCED:
         return 2;
       case CombatFeatType.FORCE_JUMP_MASTERY:
@@ -337,7 +352,7 @@ export class TalentFeat extends TalentObject {
     stun.setCreator(attacker);
     this.applyTemporaryExpire(stun, FEAT_STUN_DURATION_SEC);
 
-    if(isSetStateImmune(defender, GameEffectSetStateType.CUT_SCENE_STUNNED, false, attacker)){
+    if(isLinkImmune(defender, stun)){
       return undefined;
     }
     // FortitudeSave (SavingThrowRoll type 1) — apply only on failure
