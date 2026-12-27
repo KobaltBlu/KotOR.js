@@ -458,7 +458,7 @@ export class Module {
 
     // Limbo creatures (LoadLimboCreatures)
     this.limboCreatures = [];
-    if(isLoadingSave && ifo.RootNode.hasField('Creature List')){
+    if(ifo.RootNode.hasField('Creature List')){
       const limboList = ifo.getFieldByLabel('Creature List').getChildStructs();
       for(let i = 0; i < limboList.length; i++){
         const strt = limboList[i];

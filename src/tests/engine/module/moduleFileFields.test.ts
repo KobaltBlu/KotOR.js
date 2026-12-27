@@ -4,6 +4,7 @@
  */
 import '@engine/module';
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
+import { Creature } from '@engine/module/creature/Creature';
 import { Module } from '@engine/module/Module';
 import { GameState } from '@engine/runtime/GameState';
 import { GameObjectManager } from '@engine/managers/GameObjectManager';
@@ -67,6 +68,18 @@ describe('a module file', () => {
     expect(GameObjectManager.GetNextObjectId()).toBe(5000);
     load(moduleFile({ Mod_NextObjId0: 300, Mod_IsSaveGame: 1 }));
     expect(GameObjectManager.GetNextObjectId()).toBe(5001);
+  });
+
+  it('brings back creatures that were in no area, on returning as well as on loading a save', () => {
+    const creatureLoad = jest.spyOn(Creature.prototype, 'load').mockImplementation(() => {});
+    const ifo = moduleFile({ Mod_IsSaveGame: 1 });
+    ifo.RootNode.addField(new GFFField(GFFDataType.LIST, 'Creature List')).addChildStruct(new GFFStruct(4));
+    const returning = load(ifo);
+    expect(returning.limboCreatures).toHaveLength(1);
+    expect(creatureLoad).toHaveBeenCalledTimes(1);
+    const loading = new Module();
+    loading.setFromIFO(ifo, true);
+    expect(loading.limboCreatures).toHaveLength(1);
   });
 
   it('is stored with the counters of before the unload', () => {
