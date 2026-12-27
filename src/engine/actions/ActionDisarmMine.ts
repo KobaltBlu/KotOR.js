@@ -13,7 +13,6 @@ import { isPlaceable } from "@engine/module/guards/isPlaceable";
 import { isTrigger } from "@engine/module/guards/isTrigger";
 import {
   awardMineExperience,
-  fadeDestroyTrap,
   MineSkillResult,
   reportMineCheck,
   resolveMineSkillCheck,
@@ -97,7 +96,7 @@ export class ActionDisarmMine extends Action {
       }
 
       signalTrapDisarm(this.target, this.owner);
-      fadeDestroyTrap(this.target);
+      this.target.shutDown();
       // Your own mine is no challenge, but still counts.
       awardMineExperience(this.owner, check.result === MineSkillResult.OWNED ? 0 : check.dc);
       stopBar();

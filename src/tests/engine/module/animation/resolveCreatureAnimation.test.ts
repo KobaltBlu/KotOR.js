@@ -219,6 +219,16 @@ describe('resolveCreatureAnimation', () => {
     warn.mockRestore();
   });
 
+  it('walks where a run would look wrong, armed or not', () => {
+    const animations = makeTable([0, 1, 2, 4, 253, 255, 338, 345]);
+    const slow = { ...healthy, slowRunner: true };
+    for(const context of [slow, { ...slow, simple: true }, { ...slow, weaponType: 2 }, { ...slow, injured: true }]){
+      expect(resolveCreatureAnimation(ModuleCreatureAnimState.RUNNING, context, animations))
+        .toBe(resolveCreatureAnimation(ModuleCreatureAnimState.WALKING, context, animations));
+    }
+    expect(resolveCreatureAnimation(ModuleCreatureAnimState.RUNNING, { ...slow, simple: true }, animations)).toBe(animations[253]);
+  });
+
   it('walks and runs with the stealth walk while stealthed', () => {
     const animations = makeTable([0, 1, 2, 4, 5, 338, 345]);
     const stealthed = { ...healthy, stealth: true };

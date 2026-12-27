@@ -2,6 +2,7 @@ import { ModuleCreatureAnimState } from '@core/enums/module/ModuleCreatureAnimSt
 import { ModuleTriggerType } from '@core/enums/module/ModuleTriggerType';
 import { MineSkillResult, resolvePassiveMineDetect } from '@engine/actions/mineSkill';
 import { AutoPauseState } from '@engine/enums/engine/AutoPauseState';
+import { logMineSpotted } from '@engine/combat/combatLog';
 import type { Creature } from '@engine/module/creature/Creature';
 import type { GameObject } from '@engine/module/game-object/GameObject';
 import type { Trigger } from '@engine/module/Trigger';
@@ -72,7 +73,9 @@ export class CreatureMineSpotting {
       return;
     }
     if(!trap.trapDetectable || this.isFriendly(trap)) return;
-    if(resolvePassiveMineDetect(this.host, trap, { detectMode: searching }).result !== MineSkillResult.SUCCESS) return;
+    const check = resolvePassiveMineDetect(this.host, trap, { detectMode: searching });
+    if(check.result !== MineSkillResult.SUCCESS) return;
+    if(!trap.trapFlagged) logMineSpotted(this.host, trap, check);
     this.reveal(trap);
     if(this.host === this.runtime.getCurrentPlayer?.()){
       GameState.AutoPauseManager.SignalAutoPauseEvent(AutoPauseState.MineSighted);

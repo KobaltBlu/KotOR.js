@@ -2,6 +2,7 @@ import { Vector3 } from "@math";
 import { GameEffectSetStateType } from '@core/enums/effects/GameEffectSetStateType';
 import { GameEffectType } from '@core/enums/effects/GameEffectType';
 import { SkillType } from '@core/enums/nwscript/SkillType';
+import { logStealthSpotted } from '@engine/combat/combatLog';
 import { matchNextHeardString } from '@engine/combat/speakStringBroadcast';
 import { Dice } from '@core/utility/Dice';
 import { DiceType } from '@core/enums/combat/DiceType';
@@ -292,21 +293,27 @@ export class CreaturePerceptionService {
       return true;
     }
 
-    let score = this.getSearchScore(this.detectionDice.spot, target)
-      - hideRank - target.getHideDice().hideFromSight;
+    const roll = this.detectionDice.spot;
+    const hideRoll = target.getHideDice().hideFromSight;
+    let score = this.getSearchScore(roll, target) - hideRank - hideRoll;
 
     // Only the player's own character is harder to spot from behind.
     const player = this.runtime.getCurrentPlayer?.();
-    if(target === player && this.host !== player){
-      score += this.getBehindModifier(target);
-    }
-
+    const behind = target === player && this.host !== player ? this.getBehindModifier(target) : 0;
     const distFactor = this.host.position.distanceTo(target.position) / 3;
-    if(distFactor > 2){
-      score -= Math.trunc(distFactor - 2);
-    }
+    const distance = distFactor > 2 ? -Math.trunc(distFactor - 2) : 0;
+    score += behind + distance;
+    if(score < 1) return false;
 
-    return score >= 1;
+    logStealthSpotted(this.host, target, {
+      roll, hideRoll, behind, distance,
+      awareness: this.getSearchRank(),
+      stealth: hideRank,
+      standingStill: this.isStandingStill(this.host) ? 5 : 0,
+      targetStandingStill: this.isStandingStill(target) ? 5 : 0,
+      combat: this.host.combatData?.combatState ? -10 : 0,
+    });
+    return true;
   }
 
   /**
@@ -337,13 +344,18 @@ export class CreaturePerceptionService {
 
   /** The part of a spot or listen check that both share. */
   private getSearchScore(die: number, target: Creature): number {
-    const awareness = this.host.getSkillLevel?.(SkillType.AWARENESS) || 0;
-    let score = die + (this.host.detectMode ? awareness : Math.trunc(awareness / 2));
+    let score = die + this.getSearchRank();
     if(this.host.combatData?.combatState) score -= 10;
     if(this.isStandingStill(target)) score -= 5;
     if(this.isStandingStill(this.host)) score += 5;
     if(this.isTSL() && this.host.lastMoveRan) score -= 5;
     return score;
+  }
+
+  /** Awareness counts for half while not searching. */
+  private getSearchRank(): number {
+    const awareness = this.host.getSkillLevel?.(SkillType.AWARENESS) || 0;
+    return this.host.detectMode ? awareness : Math.trunc(awareness / 2);
   }
 
   private isStandingStill(creature: Creature): boolean {

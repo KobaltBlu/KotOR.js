@@ -95,6 +95,10 @@ const Str = {
   MISC_DAMAGE_TSL: 0x1bc74,
   FORCE_RESISTED: 0x96c6,
   POISONED: 0xbb01,
+  STEALTH_SPOTTED: 0x9487,
+  STEALTH_BREAKDOWN: 0xa48a,
+  AWARENESS_BREAKDOWN: 0xa48b,
+  MINE_SPOTTED: 0xa494,
   USES: 0x7e24,
   FORCE_SPENT: 0xa416,
   COST_CHANGE: 0xa418,
@@ -129,6 +133,14 @@ export const DefensePart = {
   DEBILITATED: 0xa5bb,
 } as const;
 
+/** What moves a look for someone in stealth, in the order the log names them. */
+const SpotPart = {
+  STANDING_STILL: 0xa48d,
+  DISTANCE: 0xa48e,
+  BEHIND: 0xa48f,
+  COMBAT: 0xa491,
+} as const;
+
 /** The pieces of a deflection roll. */
 export const DeflectionPart = {
   ROLL: 0xa54c,
@@ -145,7 +157,7 @@ const STATE_TEXT: Readonly<Record<number, number>> = {
 const STATE_IMMUNE_OFFSET = 0x29;
 /** TSL names these too. */
 const STATE_TEXT_TSL: Readonly<Record<number, number>> = {
-  14: 0xbc32, 15: 0xbd9d, 18: 0x1bc7e, 19: 0x1e582,
+  14: 0xbc32, 15: 0xbd9d, 16: 0xa42f, 18: 0x1bc7e, 19: 0x1e582,
 };
 
 /** Word for each damage channel; the first three share one. */
@@ -196,7 +208,7 @@ function leader(): Creature | undefined {
 }
 
 /** Whether something this creature is part of is told to the player. */
-export function reachesParty(creature: GameObject | undefined): boolean {
+export function reachesParty(creature: GameObject | undefined, range = PARTY_LOG_RANGE): boolean {
   const player = leader();
   if(!creature || !player) return false;
   if(creature === player) return true;
@@ -208,7 +220,7 @@ export function reachesParty(creature: GameObject | undefined): boolean {
     return false;
   }
   if(creature.area !== player.area) return false;
-  return creature.position.distanceToSquared(player.position) <= PARTY_LOG_RANGE * PARTY_LOG_RANGE;
+  return creature.position.distanceToSquared(player.position) <= range * range;
 }
 
 /** The attack being worked out; what it causes is told once it lands. */
@@ -364,6 +376,47 @@ export function logForceResisted(target: GameObject | undefined, caster: GameObj
 export function logPoisoned(creature: GameObject, poisonName: number){
   if(!reachesParty(creature)) return;
   postLogLine(format([Str.POISONED, logName(creature), tlkText(poisonName)]), { combat: true });
+}
+
+/** Someone in the party, however far off, notices a mine. */
+export function logMineSpotted(finder: Creature, mine: GameObject, check: { roll: number; skill: number; dc: number }){
+  if(!reachesParty(finder, Infinity)) return;
+  const name = logName(finder);
+  const total = check.roll + check.skill;
+  postLogLine(format([Str.MINE_SPOTTED, name, logName(mine), total, check.dc]), { highlight: true });
+  postLogLine(format([Str.AWARENESS_BREAKDOWN, name, total, check.roll, check.skill]));
+}
+
+export interface StealthSpotCheck {
+  roll: number;
+  awareness: number;
+  standingStill: number;
+  distance: number;
+  behind: number;
+  combat: number;
+  hideRoll: number;
+  stealth: number;
+  targetStandingStill: number;
+}
+
+/** Someone in stealth is seen. TSL says nothing of it, nor does KotOR of a companion. */
+export function logStealthSpotted(observer: Creature, target: Creature, check: StealthSpotCheck){
+  const player = leader();
+  if(isTSL() || !player || (observer !== player && target !== player)) return;
+  const awareness = check.roll + check.awareness + check.standingStill + check.distance + check.behind + check.combat;
+  const stealth = check.hideRoll + check.stealth + check.targetStandingStill;
+  const [seer, hidden] = [logName(observer), logName(target)];
+  const parts = (list: LogPart[]) => list.filter(([, value]) => value !== 0).map((part) => ` + ${format(part)}`).join('');
+  postLogLine(format([Str.STEALTH_SPOTTED, seer, hidden, awareness, stealth]), { highlight: true });
+  postLogLine(format([Str.AWARENESS_BREAKDOWN, seer, awareness, check.roll, check.awareness]) + parts([
+    [SpotPart.STANDING_STILL, check.standingStill],
+    [SpotPart.DISTANCE, check.distance],
+    [SpotPart.BEHIND, check.behind],
+    [SpotPart.COMBAT, check.combat],
+  ]));
+  postLogLine(format([Str.STEALTH_BREAKDOWN, hidden, stealth, check.hideRoll, check.stealth]) + parts([
+    [SpotPart.STANDING_STILL, check.targetStandingStill],
+  ]));
 }
 
 /** "is stunned", or "is not stunned" when the victim is immune. */

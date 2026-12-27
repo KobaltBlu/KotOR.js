@@ -19,6 +19,12 @@ const TLK: Record<number, string> = {
   0xa42e: '<CUSTOM0> <CUSTOM1>', 0xa430: 'is stunned', 0xa459: 'is not stunned',
   0xa43a: '<CUSTOM0> <CUSTOM1> with attack on <CUSTOM2>', 0xa43b: 'succeeds', 0xa43c: 'fails',
   0xa487: '<CUSTOM0> with <CUSTOM1> vs. Defense <CUSTOM2> for damage <CUSTOM3>. ', 0xa495: 'Hit', 0xa496: 'Miss',
+  0x9487: '<CUSTOM0> successfully detects <CUSTOM1>: awareness <CUSTOM2> vs. stealth <CUSTOM3>',
+  0xa48a: '<CUSTOM0> Stealth Breakdown: <CUSTOM1> = roll <CUSTOM2> + stealth skill rank <CUSTOM3>',
+  0xa48b: '<CUSTOM0> Awareness Breakdown: <CUSTOM1> = roll <CUSTOM2> + awareness skill rank <CUSTOM3>',
+  0xa48d: 'standing still modifier <CUSTOM0>', 0xa48e: 'distance modifier <CUSTOM0>',
+  0xa48f: 'rear arc modifier <CUSTOM0>', 0xa491: 'combat modifier <CUSTOM0>',
+  0xa494: '<CUSTOM0> successfully detects <CUSTOM1>: awareness <CUSTOM2> vs. DC <CUSTOM3>',
   0xa4a2: 'Attack Breakdown: <CUSTOM0> <CUSTOM1> =',
   0xa4a4: 'Threat Breakdown: Roll <CUSTOM0> vs. required <CUSTOM1> - 20, threat <CUSTOM2> with Attack <CUSTOM3> vs. Defense <CUSTOM4>.',
   0xa4a5: 'Defense Breakdown: <CUSTOM0> = base 10', 0xa4a6: 'Damage Breakdown: <CUSTOM0> = <CUSTOM1>',
@@ -46,7 +52,8 @@ import { AttackResult } from '@core/enums/combat/AttackResult';
 import { GameEngineType } from '@core/enums/engine/GameEngineType';
 import { GameEffectType } from '@core/enums/effects/GameEffectType';
 import {
-  AttackPart, DefensePart, createAttackLog, duringAttack, logAttack, logDamage, logKill, logPowerUsed, logSavingThrow,
+  AttackPart, DefensePart, createAttackLog, duringAttack, logAttack, logDamage, logKill, logMineSpotted, logPowerUsed,
+  logSavingThrow, logStealthSpotted,
   sendFeedbackTo, sendFeedbackToBoth,
 } from '@engine/combat/combatLog';
 import { formatAttackSummaryFeedback } from '@engine/combat/attackSummaryFeedback';
@@ -69,6 +76,42 @@ beforeEach(() => {
   combatList.length = 0;
   [revan, bastila, sith] = [creature('Revan'), creature('Bastila', 10), creature('Sith', 5)];
   state.PartyManager.party = [revan, bastila];
+});
+
+describe('spotting things', () => {
+  const check = {
+    roll: 15, awareness: 4, standingStill: 5, distance: -1, behind: 0, combat: -10,
+    hideRoll: 3, stealth: 6, targetStandingStill: 5,
+  };
+
+  it('tells of a mine any companion in the area finds, however far off', () => {
+    const mine = creature('Frag Mine');
+    logMineSpotted(creature('Stranger'), mine, { roll: 12, skill: 9, dc: 20 });
+    expect(lines()).toEqual([]);
+    bastila.position.x = 500;
+    logMineSpotted(bastila, mine, { roll: 12, skill: 9, dc: 20 });
+    expect(lines()).toEqual([
+      'Bastila successfully detects Frag Mine: awareness 21 vs. DC 20',
+      'Bastila Awareness Breakdown: 21 = roll 12 + awareness skill rank 9',
+    ]);
+  });
+
+  it('shows both sides of seeing someone in stealth', () => {
+    logStealthSpotted(sith, revan, { ...check, awareness: 14 });
+    expect(lines()).toEqual([
+      'Sith successfully detects Revan: awareness 23 vs. stealth 14',
+      'Sith Awareness Breakdown: 23 = roll 15 + awareness skill rank 14 + standing still modifier 5'
+        + ' + distance modifier -1 + combat modifier -10',
+      'Revan Stealth Breakdown: 14 = roll 3 + stealth skill rank 6 + standing still modifier 5',
+    ]);
+  });
+
+  it('says nothing when only a companion is seen, or in TSL', () => {
+    logStealthSpotted(sith, bastila, check);
+    state.GameKey = GameEngineType.TSL;
+    logStealthSpotted(sith, revan, check);
+    expect(lines()).toEqual([]);
+  });
 });
 
 const swing = (log = createAttackLog(), attacker = revan, defender = sith, damage = 14) => logAttack({

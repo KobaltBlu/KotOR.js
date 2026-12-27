@@ -4,7 +4,8 @@
  */
 import { describe, expect, it, jest } from '@jest/globals';
 import { GameObjectType } from '@core/enums/module/GameObjectType';
-import { clearOrdersForClick } from '@engine/controls/clickOrders';
+import { ActionType } from '@core/enums/actions/ActionType';
+import { clearOrdersForClick, isWalkingToTalk } from '@engine/controls/clickOrders';
 
 const player = (fighting: boolean) => ({ combatData: { combatState: fighting }, clearAllActions: jest.fn() }) as any;
 const creature = (hostile: boolean, dead = false) =>
@@ -37,6 +38,14 @@ describe('orders when the selected object is clicked', () => {
     expect(pc.clearAllActions).not.toHaveBeenCalled();
     clearOrdersForClick(pc, mine(true));
     expect(pc.clearAllActions).toHaveBeenCalledWith(true);
+  });
+
+  it('takes no clicks on the way to talk to someone', () => {
+    const doing = (...types: ActionType[]) => ({ actionQueue: types.map((type) => ({ type })) }) as any;
+    expect(isWalkingToTalk(doing(ActionType.ActionMoveToPoint, ActionType.ActionDialogObject))).toBe(true);
+    expect(isWalkingToTalk(doing(ActionType.ActionMoveToPoint))).toBe(false);
+    expect(isWalkingToTalk(doing())).toBe(false);
+    expect(isWalkingToTalk(undefined)).toBe(false);
   });
 
   it('starts a fresh fight outside combat', () => {

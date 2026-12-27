@@ -46,6 +46,11 @@ export const VFX_COM_SHIELD_REFLECT = 0xfab; // 4011
 /** A defender swings at a bolt this long before it arrives. */
 const DEFLECT_SWING_LEAD_MS = 110;
 
+/** Results whose bolt reaches its target's body. */
+const HIT_RESULTS: ReadonlySet<AttackResult> = new Set([
+  AttackResult.HIT_SUCCESSFUL, AttackResult.CRITICAL_HIT, AttackResult.AUTOMATIC_HIT, AttackResult.ATTACK_RESISTED,
+]);
+
 const _tmpOrigin = new Vector3();
 const _tmpTarget = new Vector3();
 const _tmpPosition = new Vector3();
@@ -156,34 +161,45 @@ export type ProjectileSecondLeg = {
   turnVfx?: number;
 };
 
-function getMuzzleHookPosition(
+type MuzzleHook = { model: GpuOdysseyModel, node: string };
+
+/** Where a shot leaves from, written to `out`, and the node there if there is one. */
+function findMuzzleHook(
   creature: Creature,
   offHand: boolean,
   out: Vector3
-): Vector3 {
+): MuzzleHook | undefined {
   const weapon = offHand ? creature.equipment?.LEFTHAND : creature.equipment?.RIGHTHAND;
-  const weaponModel = weapon?.model;
-
-  // : rbullet/lbullet on creature, else bullethook on equipped weapon
-  if(offHand){
-    if(tryModelNodeWorldPos(creature.model, ['lbullet', 'bullethook', 'bullethook0', 'gunhook0'], out)){
-      return out;
+  const places: [IModelHandle | undefined, string[]][] = [
+    [creature.model, [offHand ? 'lbullet' : 'rbullet', 'bullethook', 'bullethook0', 'gunhook0']],
+    [weapon?.model, ['bullethook', 'bullethook0', 'gunhook0', 'rbullet', 'lbullet']],
+    [creature.model, [offHand ? 'lhand' : 'rhand']],
+  ];
+  for(const [model, nodes] of places){
+    for(const node of nodes){
+      if(tryModelNodeWorldPos(model, [node], out)) return { model: model as GpuOdysseyModel, node };
     }
-  }else if(tryModelNodeWorldPos(creature.model, ['rbullet', 'bullethook', 'bullethook0', 'gunhook0'], out)){
-    return out;
-  }
-
-  if(tryModelNodeWorldPos(weaponModel, ['bullethook', 'bullethook0', 'gunhook0', 'rbullet', 'lbullet'], out)){
-    return out;
-  }
-
-  if(tryModelNodeWorldPos(creature.model, [offHand ? 'lhand' : 'rhand'], out)){
-    return out;
   }
 
   out.copy(creature.position);
   out.z += 1.2;
-  return out;
+  return undefined;
+}
+
+/** The flash rides on the node the shot left from, turned the way the gun points. */
+function showMuzzleFlash(flash: GpuOdysseyModel, hook: MuzzleHook | undefined, origin: Vector3){
+  if(!hook?.model.attachToHook?.(hook.node, flash)){
+    flash.position.copy(origin);
+    GameState.group.effects.add(flash);
+  }
+  playMuzzleFlashAnimation(flash);
+  setTimeout(() => {
+    try{
+      if(flash.mountedOn) flash.mountedOn.detachFromHook(flash);
+      else flash.removeFromParent();
+      flash.dispose();
+    }catch(_e){ /* ignore */ }
+  }, 400);
 }
 
 function playShotSound(resRef: string, position: Vector3, creature: Creature){
@@ -261,7 +277,8 @@ export class CombatProjectile {
   deflector: GameObject | undefined;
   /** Defender who still has to swing at this bolt. */
   swingBy: Creature | undefined;
-  private returningTo: GameObject | undefined;
+  /** Creature the bolt keeps aiming at: the one it hits, or the shooter it goes back to. */
+  following: GameObject | undefined;
   /** Mark left where a turned bolt ends. */
   splat: { remainingMs: number, position: Vector3 } | undefined;
 
@@ -293,7 +310,7 @@ export class CombatProjectile {
     const leg = this.secondLeg!;
     this.secondLeg = undefined;
     this.deflector = undefined;
-    this.returningTo = leg.follow;
+    this.following = leg.follow;
     const leftMs = this.durationMs - this.elapsedMs;
     this.getPosition(this.origin);
     this.target.copy(leg.target);
@@ -320,8 +337,8 @@ export class CombatProjectile {
         }
       }
     }
-    if(this.returningTo){
-      getProjectileImpactPosition(this.returningTo, this.target);
+    if(this.following && !this.following.destroyed){
+      getProjectileImpactPosition(this.following, this.target);
     }
   }
 
@@ -490,7 +507,7 @@ export function spawnCombatProjectile(
   const shotSound = pickRowResRef(ammo as any, `shotsound${variant}`);
 
   const offHand = attack.weaponAttackType === 2;
-  getMuzzleHookPosition(owner, offHand, _tmpOrigin);
+  const muzzleHook = findMuzzleHook(owner, offHand, _tmpOrigin);
 
   _tmpTarget.set(
     attack.rangedTargetX || 0,
@@ -509,6 +526,7 @@ export function spawnCombatProjectile(
   projectile.target.copy(_tmpTarget);
   projectile.durationMs = Math.max(1, attack.reaxnDelay || 1);
   projectile.impactSound = pickRowResRef(ammo as any, `impactsound${variant}`);
+  if(HIT_RESULTS.has(attack.attackResult)) projectile.following = attack.reactObject;
   setTurnedBoltPath(projectile, attack);
 
   const area = owner.area;
@@ -552,15 +570,7 @@ export function spawnCombatProjectile(
     MDLLoader.loader.load(muzzle).then((mdl: OdysseyModel) => {
       GameModels.create(mdl, { context: owner.context || GameState }).then(async (flash: GpuOdysseyModel) => {
         try{ await flash.ready; }catch(_e){ /* ignore */ }
-        flash.position.copy(flashOrigin);
-        GameState.group.effects.add(flash);
-        playMuzzleFlashAnimation(flash);
-        setTimeout(() => {
-          try{
-            if(flash.parent) flash.parent.remove(flash);
-            flash.dispose();
-          }catch(_e){ /* ignore */ }
-        }, 400);
+        showMuzzleFlash(flash, muzzleHook, flashOrigin);
       }).catch(() => {});
     }).catch(() => {});
   }

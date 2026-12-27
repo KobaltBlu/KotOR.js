@@ -86,6 +86,8 @@ const TURN_FROM_POSES: ReadonlySet<ModuleCreatureAnimState> = new Set([
 
 /** Metres a creature looks across unless told otherwise. */
 const LOOK_RANGE = 10;
+/** Slower than this share of its run stride, a creature walks when told to run. */
+const SLOW_RUN_SHARE = 0.37;
 /** Seconds the head takes over a turn. */
 const LOOK_BLEND_TIME = 0.25;
 /** No neck turns further than this, whatever its appearance says. */
@@ -581,6 +583,12 @@ export class CreatureAnimationService {
     return this.host.combatData.combatState ? ModuleCreatureAnimState.READY : ModuleCreatureAnimState.PAUSE;
   }
 
+  /** Few creatures move this slowly for the length of their stride: small droids, brith, drexl. */
+  private isSlowRunner(): boolean {
+    const stride = this.host.creatureAppearance?.rundist || 0;
+    return stride > 0 && this.host.getRunSpeed() < SLOW_RUN_SHARE * stride;
+  }
+
   private getAnimationResolveContext(): CreatureAnimationContext {
     return {
       simple: this.host.isSimpleCreature(),
@@ -589,6 +597,7 @@ export class CreatureAnimationService {
       diseased: this.host.isDiseased(),
       weaponType: this.host.getCombatAnimationWeaponType(),
       stealth: this.host.isSlowedByStealth(),
+      slowRunner: this.isSlowRunner(),
       gameKey: getDefaultRuntimeContext().getGameKey() === 'k2'
         ? GameEngineType.TSL
         : GameEngineType.KOTOR,

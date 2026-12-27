@@ -50,7 +50,7 @@ import { EngineModeController } from '@engine/runtime/EngineModeController';
 import { GameplayCapture } from '@engine/render/GameplayCapture';
 import { ingameMouseLookY, isCombatMovementBlocked } from "@engine/controls/gameplayOptions";
 import { isGameKeyTarget } from "@engine/controls/gameKeyTarget";
-import { clearOrdersForClick } from "@engine/controls/clickOrders";
+import { clearOrdersForClick, isWalkingToTalk } from "@engine/controls/clickOrders";
 import { nextScreenshotName } from "@engine/controls/screenshotName";
 import { getClientCombatMode } from "@engine/combat/combatEngagement";
 import { askSoloMode } from "@engine/menu/soloModeQuery";
@@ -823,7 +823,8 @@ export class IngameControls {
 
     if(!clickCaptured && (GameState.Mode != EngineMode.DIALOG)){
       if(GameState.Mode == EngineMode.INGAME && !turnsCamera && GameState.MenuManager.GetCurrentMenu() == GameState.MenuManager.InGameOverlay){
-        const gameObject = GameState.CursorManager.onMouseHitInteractive();
+        const gameObject = isWalkingToTalk(GameState.PartyManager.getCurrentPlayer())
+          ? undefined : GameState.CursorManager.onMouseHitInteractive();
         if(BitWise.InstanceOf(gameObject?.objectType, GameObjectType.GameObject)){
           if(gameObject.isUseable() && gameObject != GameState.PartyManager.getCurrentPlayer()){
 

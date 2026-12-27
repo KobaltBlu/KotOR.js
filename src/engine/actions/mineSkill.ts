@@ -16,10 +16,10 @@ import { isTrigger } from "@engine/module/guards/isTrigger";
 
 import { FeedbackMessageManager } from "@engine/managers/FeedbackMessageManager";
 import { findKeyForLock, removeUsedKey } from "@engine/module/lockKey";
-import { FEEDBACK_MINE_TRIGGERED, fadeDestroyTrap } from "@engine/actions/minedObject";
+import { FEEDBACK_MINE_TRIGGERED } from "@engine/actions/minedObject";
 import type { Trigger } from "@engine/module/Trigger";
 
-export { fadeDestroyTrap, signalTrapTriggered } from "@engine/actions/minedObject";
+export { signalTrapTriggered } from "@engine/actions/minedObject";
 
 export enum MineSkillResult {
   SUCCESS = 0,
@@ -271,7 +271,7 @@ export function setOffGroundMine(mine: Trigger, creature: GameObject | undefined
     mine.lastDisarmedBy = creature;
     runTriggerOnDisarmScript(mine);
     if(mine.isDestroyable === false) mine.trapTriggered = false;
-    else fadeDestroyTrap(mine);
+    else mine.shutDown();
     return;
   }
   mine.lastEnteringObject = creature as GameObject;

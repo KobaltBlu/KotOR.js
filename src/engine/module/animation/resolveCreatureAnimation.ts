@@ -289,6 +289,9 @@ export function resolveCreatureAnimation(
       return animations[1];
 
     case ModuleCreatureAnimState.RUNNING:
+      if(context.slowRunner){
+        return resolveCreatureAnimation(ModuleCreatureAnimState.WALKING, context, animations);
+      }
       if(context.simple){
         return animations[255];
       }

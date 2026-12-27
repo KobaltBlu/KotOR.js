@@ -203,23 +203,32 @@ export class Trigger extends GameObject {
   /** This mine comes from an area file or a save, not planted just now. */
   trapFromFile: boolean = false;
 
-  /** The mine is going off: it is only a visual until its explosion ends. */
-  detonating: boolean = false;
+  /** The mine is going off or shutting down: it is only a visual until that has played. */
+  spent: boolean = false;
 
   /** Blow the mine up: explosion sound and animation, then it is gone. */
   detonate(){
-    if(this.detonating || this.destroyed) return;
+    if(this.spent || this.destroyed) return;
     if(this.isDestroyable === false){
       this.trapTriggered = false;
       return;
     }
-    this.detonating = true;
+    this.spent = true;
     this.trapTriggered = true;
     this.audioEmitter?.playSound(this.trapExplosionSound);
     const explosion = this.trapModel?.playAnimation('activate', false);
     const seconds = explosion?.length ?? 0;
     this.setFadeOutTime(seconds);
     this.setDelayUntilDestroy(seconds);
+    this.setWillDestroy(true);
+  }
+
+  /** Disarmed or picked up: the mine shuts down, then it is gone. */
+  shutDown(){
+    if(this.spent || this.destroyed) return;
+    this.spent = true;
+    this.noFadeOnDestroy = true;
+    this.setDelayUntilDestroy(this.trapModel?.playAnimation('deactivate', false)?.length ?? 0);
     this.setWillDestroy(true);
   }
 
@@ -421,7 +430,7 @@ export class Trigger extends GameObject {
   }
 
   isUseable(): boolean {
-    return this.type == ModuleTriggerType.TRAP && !this.detonating;
+    return this.type == ModuleTriggerType.TRAP && !this.spent;
   }
 
   /** Only a character with the Demolitions skill can disable or recover a mine. */
@@ -485,8 +494,8 @@ export class Trigger extends GameObject {
 
     if(this.trapModel){
       this.trapModel.update(delta);
-      if(this.detonating){
-        // The explosion plays out by itself.
+      if(this.spent){
+        // Its last animation plays out by itself.
       }else if(this.trapDetected && this.trapModel.animationManager.currentAnimation?.name != 'detect'){
         this.trapModel.playAnimation('detect', false);
       }else if(!this.trapDetected && this.trapModel.animationManager.currentAnimation?.name != 'default'){
@@ -560,7 +569,7 @@ export class Trigger extends GameObject {
   }
 
   onEnter(object?: GameObject){
-    if(!object || this.detonating){ return; }
+    if(!object || this.spent){ return; }
     console.log('Trigger.onEnter', this.type,  this.getTag());
     const runtime = getDefaultRuntimeContext();
     // A mine only runs its scripts when it goes off.

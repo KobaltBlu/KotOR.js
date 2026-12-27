@@ -53,7 +53,7 @@ import { portraitMark } from "@engine/games/portraitArrows";
 import type { Creature } from "@engine/module/creature/Creature";
 import { EngineState } from "@engine/enums/engine/EngineState";
 import { partyVitalityFill } from "@engine/gui/partyVitalityFill";
-import { clearOrdersForClick } from "@engine/controls/clickOrders";
+import { clearOrdersForClick, isWalkingToTalk } from "@engine/controls/clickOrders";
 import { menuButtonsHidden } from "@engine/gui/interfaceOptions";
 
 const TLK_TOOLTIP_FULL_HEALTH = 42498;
@@ -1613,7 +1613,7 @@ export class InGameOverlay extends GameMenu {
   }
 
   triggerControllerAPress() {
-    if (GameState.CursorManager.selectedObject) {
+    if (GameState.CursorManager.selectedObject && !isWalkingToTalk(GameState.PartyManager.getCurrentPlayer())) {
       if (typeof GameState.CursorManager.selectedObject.onClick === 'function') {
         const pc = GameState.PartyManager.getCurrentPlayer();
         clearOrdersForClick(pc, GameState.CursorManager.selectedObject);

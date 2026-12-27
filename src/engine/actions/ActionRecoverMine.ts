@@ -17,7 +17,6 @@ import { isPlaceable } from "@engine/module/guards/isPlaceable";
 import { isTrigger } from "@engine/module/guards/isTrigger";
 import {
   awardMineExperience,
-  fadeDestroyTrap,
   MineSkillResult,
   reportMineCheck,
   resolveMineSkillCheck,
@@ -121,7 +120,7 @@ export class ActionRecoverMine extends Action {
       }
     }
 
-    fadeDestroyTrap(this.target);
+    this.target.shutDown();
     if(check.result !== MineSkillResult.OWNED) awardMineExperience(this.owner, check.dc);
     stopBar();
     return ActionStatus.COMPLETE;

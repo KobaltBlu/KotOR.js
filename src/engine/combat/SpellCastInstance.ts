@@ -26,7 +26,7 @@ import {
   type GrenadeWaypoint,
 } from "@engine/combat/spellProjectileMotion";
 import { areaGrenadeGroundProbe } from "@engine/combat/grenadeGroundProbe";
-import { playSpellProjectileTravelAnimation } from "@engine/combat/CombatProjectile";
+import { playSpellProjectileTravelAnimation, PROJECTILE_IMPACT_Z_OFFSET } from "@engine/combat/CombatProjectile";
 import type { Item } from "@engine/module/Item";
 import { EventBroadcastSafeProjectile } from "@engine/events/EventBroadcastSafeProjectile";
 import { createSpellImpactEvent } from "@engine/events/EventSpellImpact";
@@ -57,7 +57,6 @@ const PROJECTILE_HOOKS_HAND = ['handconjure', 'rhand'] as const;
 const PROJECTILE_HOOKS_HEAD = ['headconjure', 'headhook', 'head', 'rhand'] as const;
 const PROJECTILE_HOOKS_RHAND = ['rhand', 'handconjure'] as const;
 const PROJECTILE_HOOKS_LHAND = ['lhand', 'rhand'] as const;
-const PROJECTILE_HOOKS_DEFAULT = ['rhand', 'handconjure'] as const;
 
 export class SpellCastInstance {
 
@@ -371,12 +370,9 @@ export class SpellCastInstance {
   }
 
   /**
-   * HandleServerToPlayerSafeProjectileSpell projspwnpoint byte:
-   * 1/hand → handconjure, 2/head → headconjure, 3/rhand → rhand, else root.
-   */
-  /**
    * Hook names for spells.2da projspwnpoint, most specific first. Only the
-   * first one the caster model has is used.
+   * first one the caster model has is used; a spell without a spawn point
+   * leaves from the caster's own position.
    */
   private resolveProjectileHook(): readonly string[] | undefined {
     const spawn = String(this.spell?.projspwnpoint ?? '').toLowerCase().trim();
@@ -387,16 +383,16 @@ export class SpellCastInstance {
       ? asNum
       : spawn;
     let names: readonly string[];
-    if(kind === 1 || kind === 'hand' || kind === 'handconjure' || kind === 'throw' || !spawn || spawn === '****'){
+    if(kind === 1 || kind === 'hand' || kind === 'handconjure'){
       names = PROJECTILE_HOOKS_HAND;
     }else if(kind === 2 || kind === 'head' || kind === 'headconjure'){
       names = PROJECTILE_HOOKS_HEAD;
-    }else if(kind === 3 || kind === 'rhand' || kind === 'right'){
+    }else if(kind === 3 || kind === 'throw' || kind === 'rhand' || kind === 'right'){
       names = PROJECTILE_HOOKS_RHAND;
     }else if(kind === 'lhand' || kind === 'left'){
       names = PROJECTILE_HOOKS_LHAND;
     }else{
-      names = PROJECTILE_HOOKS_DEFAULT;
+      return undefined;
     }
     return model.hasNode(names) ? names : undefined;
   }
@@ -719,6 +715,14 @@ export class SpellCastInstance {
     }
   }
 
+  /** TSL's rockets, darts and launched grenades fly at the body of their target, wherever it goes. */
+  private aimAtMovingTarget(){
+    if(GameState.GameKey !== GameEngineType.TSL || (this.spell?.itemtargeting | 0) !== 3) return;
+    if(!this.target || this.target.destroyed) return;
+    this.projectileTarget.copy(this.target.position);
+    this.projectileTarget.z += PROJECTILE_IMPACT_Z_OFFSET;
+  }
+
   private syncProjectileOrientation(from: Vector3, to: Vector3){
     if(!this.projectile) return;
     faceAlongFlight(this.projectile, from, to);
@@ -898,6 +902,8 @@ export class SpellCastInstance {
         const flight = Math.max(1, this.flightDurationMs);
         this.castTimeProgress = Math.min(1, Math.max(0, this.castTime / flight));
       }
+
+      if(this.projectile) this.aimAtMovingTarget();
 
       if(this.projectile && !this.projectileDistance){
         this.projectileDistance = this.projectileTarget.clone().sub(this.projectileOrigin);

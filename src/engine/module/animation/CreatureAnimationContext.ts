@@ -17,6 +17,8 @@ export interface CreatureAnimationContext {
   weaponType: number;
   /** In stealth mode: walking and running use the stealth walk. */
   stealth?: boolean;
+  /** So slow for its stride that a run would look wrong: running uses the walk. */
+  slowRunner?: boolean;
   /** K1 vs TSL row selection (e.g. droid utility). */
   gameKey: GameEngineType;
 }

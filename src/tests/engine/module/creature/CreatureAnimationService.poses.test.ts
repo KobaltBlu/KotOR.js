@@ -111,6 +111,18 @@ const through = (state: S, clips = 1) => {
   return played;
 };
 
+describe("a creature told to run", () => {
+  it.each([
+    ["a mouse droid", 2.5, 10, true],
+    ["a human", 5.4, 5.4, false],
+    ["one just fast enough", 3.7, 10, false],
+  ])("%s", (_what, speed, rundist, slowRunner) => {
+    host.creatureAppearance = { modeltype: "F", rundist };
+    host.getRunSpeed = () => speed;
+    expect(host.animationService.getAnimationResolveContext()).toMatchObject({ slowRunner });
+  });
+});
+
 describe("held poses", () => {
   it.each([
     ["meditating", S.MEDITATE, ["kneel", "meditate"], ["-kneel", "pause1"]],
