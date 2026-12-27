@@ -45,6 +45,8 @@ export interface CreatureWalkOptions {
   followScale?: number;
   /** pathfind state — UseRange early-out target id. */
   useRangeTargetId?: number;
+  /** The walk ends where somebody shuts the way; a chase tries again. */
+  givesUp?: boolean;
 }
 
 /**
@@ -176,7 +178,7 @@ export function tickCreatureWalk(
           creature.pathBlockFailCount = fails;
           creature.walkBumpCount = (creature.walkBumpCount | 0) + 1;
           if(fails < 6){
-            const wayRound = goRoundCreature(creature, blocker as Creature);
+            const wayRound = goRoundCreature(creature, blocker as Creature, options.givesUp);
             if(wayRound.newOrders){
               creature.locomotionScale = savedScale;
               return DriveUpdateResult.BLOCKED;
@@ -195,7 +197,7 @@ export function tickCreatureWalk(
             creature.setAnimationState?.(ModuleCreatureAnimState.PAUSE);
             creature.locomotionScale = savedScale;
             creature.blockingTimer = (creature.blockingTimer || 0) + 1;
-            return DriveUpdateResult.BLOCKED;
+            return wayRound.shut ? DriveUpdateResult.SHUT : DriveUpdateResult.BLOCKED;
           }else{
             // : clear path / pause after 6 fails
             creature.setComputedPath?.(undefined);

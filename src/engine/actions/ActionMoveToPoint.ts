@@ -339,12 +339,7 @@ export class ActionMoveToPoint extends Action {
     }else{
       this.target = this.getParameter<GameObject>(4);
     }
-    const chaseLive = !!(
-      this.target &&
-      isCreature(this.target) &&
-      typeof this.target.isDead === 'function' &&
-      !this.target.isDead()
-    );
+    const chaseLive = this.isChase();
     // Use-object / MoveToObject set param-4 to the use target.
     // Walk-update use-range early-out stops locomotion once in range —
     // Move must complete then too, or OpenDoor/UseObject sit
@@ -534,7 +529,10 @@ export class ActionMoveToPoint extends Action {
         // Walked into a door that is still swinging open: stand and wait.
         this.driveStallTime = 0;
         this.pauseWalkInPlace(this.owner);
-      }else if(walkResult === CreatureWalkResult.BLOCKED && !chaseLive && this.owner.walkBumpCount >= MAX_WALK_BUMPS){
+      }else if(
+        walkResult === CreatureWalkResult.SHUT ||
+        (walkResult === CreatureWalkResult.BLOCKED && !chaseLive && this.owner.walkBumpCount >= MAX_WALK_BUMPS)
+      ){
         this.stopMoving(this.owner);
         this.setComputedPath(undefined);
         return ActionStatus.COMPLETE;
@@ -703,6 +701,11 @@ export class ActionMoveToPoint extends Action {
     return ActionStatus.COMPLETE;
   }
 
+  /** Going after somebody alive, not to a place. */
+  private isChase(): boolean {
+    return !!this.target && isCreature(this.target) && typeof this.target.isDead === 'function' && !this.target.isDead();
+  }
+
   private hasMoveTimeout(): boolean {
     const moveTimeout = this.getParameter<number>(8);
     return typeof moveTimeout === 'number' && moveTimeout > 0;
@@ -763,6 +766,7 @@ export class ActionMoveToPoint extends Action {
       remainingDistance: remaining,
       allowWalkBack,
       useRangeTargetId: this.useRangeTarget ? this.pathFindInfo?.targetObjectId : undefined,
+      givesUp: !this.isChase(),
     });
   }
 

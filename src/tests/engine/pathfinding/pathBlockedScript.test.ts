@@ -158,6 +158,39 @@ describe("a walker's way is blocked", () => {
     return walker;
   }
 
+  it("ends the walk at the first one it cannot get round", () => {
+    const area = makeFloor(5, 7);
+    const walker = addPerson(area, 1, 2, 6);
+    expect(walkInto(area, walker, addPerson(area, 2, 6, 6))).toBe(ActionStatus.COMPLETE);
+    expect(walker.walkBumpCount).toBe(1);
+    expect(walker.position.x).toBeGreaterThan(4.5);
+    expect(walker.position.x).toBeLessThan(6);
+  });
+
+  it("keeps going after somebody alive, whoever shuts the way", () => {
+    const area = makeFloor(5, 7);
+    const walker = addPerson(area, 1, 2, 6);
+    walker.hasLineOfSight = () => false;
+    const prey = Object.assign(addPerson(area, 3, 10, 6), { isDead: () => false });
+    (GameState as any).GameObjectManager.GetClientObjectById = () => prey;
+    expect(walkInto(area, walker, addPerson(area, 2, 6, 6))).toBe(ActionStatus.IN_PROGRESS);
+    expect(walker.walkBumpCount).toBeGreaterThan(1);
+  });
+
+  it("gives up on somebody met again in the same place, but goes round one who moved", () => {
+    const area = makeFloor();
+    const other = addPerson(area, 2, 6, 6);
+    const walker = addPerson(area, 1, 4.5, 6);
+    const meetAgain = () => {
+      walker.path = ComputedPath.FromVector3List([new Vector3(10, 6, 0)]);
+      return goRoundCreature(walker, other, true);
+    };
+    expect(meetAgain()).toMatchObject({ spliced: true, shut: false });
+    expect(meetAgain()).toMatchObject({ spliced: false, shut: true });
+    other.position.x = 6.2;
+    expect(meetAgain()).toMatchObject({ spliced: true, shut: false });
+  });
+
   it("hears that there is no way round, with no enemy named", () => {
     const area = makeFloor(5, 7);
     meet(area, [addPerson(area, 2, 6, 6)]);

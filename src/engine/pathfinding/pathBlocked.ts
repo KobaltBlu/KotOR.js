@@ -23,6 +23,8 @@ export type WayRound = {
   spliced: boolean;
   /** The script gave the walker something else to do. */
   newOrders: boolean;
+  /** The walk ends here. Only for a walk that gives up. */
+  shut: boolean;
 };
 
 export function isPathEnemy(other: Creature, walker: Creature): boolean {
@@ -39,24 +41,34 @@ export function runPathBlockedScript(walker: Creature, blocker: Creature, enemy?
   if(state.blockingObject === blocker) state.blockingObject = contact;
 }
 
-/** The script hears of somebody once for each place it finds them in. */
-function isNewInTheWay(walker: Creature, blocker: Creature): boolean {
+/** The walker met this one before, and it still stands in the same place. */
+function isStillInTheWay(walker: Creature, blocker: Creature): boolean {
   const last = walker.reportedInTheWay;
   const { x, y } = blocker.position;
-  if(last && last.id === blocker.id && Math.hypot(last.x - x, last.y - y) < SAME_PLACE) return false;
+  return !!last && last.id === blocker.id && Math.hypot(last.x - x, last.y - y) < SAME_PLACE;
+}
+
+/** The script hears of somebody once for each place it finds them in. */
+function isNewInTheWay(walker: Creature, blocker: Creature): boolean {
+  if(isStillInTheWay(walker, blocker)) return false;
+  const { x, y } = blocker.position;
   walker.reportedInTheWay = { id: blocker.id, x, y };
   return (walker.walkBumpCount | 0) < MAX_REPORTED_BUMPS;
 }
 
-/** A step met somebody who doesn't make way: go round them. */
-export function goRoundCreature(walker: Creature, blocker: Creature): WayRound {
+/**
+ * A step met somebody who doesn't make way: go round them. A walk that gives up
+ * ends when no way leads round, or when it meets them in the same place again.
+ */
+export function goRoundCreature(walker: Creature, blocker: Creature, givesUp = false): WayRound {
+  if(givesUp && isStillInTheWay(walker, blocker)) return { spliced: false, newOrders: false, shut: true };
   const order = walker.actionQueue?.[0];
   const hasNewOrders = () => walker.actionQueue?.[0] !== order;
   const report = isNewInTheWay(walker, blocker);
 
   if(report && isPathEnemy(blocker, walker)){
     runPathBlockedScript(walker, blocker, blocker);
-    if(hasNewOrders()) return { spliced: false, newOrders: true };
+    if(hasNewOrders()) return { spliced: false, newOrders: true, shut: false };
   }
 
   const way = buildPathAroundCreature(walker, blocker);
@@ -65,5 +77,7 @@ export function goRoundCreature(walker: Creature, blocker: Creature): WayRound {
     if(way.spliced && enemy && isPathEnemy(enemy, walker)) runPathBlockedScript(walker, blocker, enemy);
     else if(way.bothWaysShut) runPathBlockedScript(walker, blocker);
   }
-  return { spliced: way.spliced, newOrders: hasNewOrders() };
+  const shut = givesUp && !way.spliced;
+  if(shut) walker.reportedInTheWay = undefined;
+  return { spliced: way.spliced, newOrders: hasNewOrders(), shut };
 }

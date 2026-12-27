@@ -71,7 +71,7 @@ function addPerson(area: any, id: number, x: number, y: number): any {
 type Walk = { status: ActionStatus; end: Vector3; walked: number; closest: number };
 
 /** @param lateBudget The first tick has no time left for planning. */
-function walkTo(area: any, walker: any, x: number, y: number, lateBudget = false): Walk {
+function walkTo(area: any, walker: any, x: number, y: number, lateBudget = false, eachTick: (tick: number) => void = () => {}): Walk {
   const move: any = new ActionMoveToPoint();
   move.owner = walker;
   // The leader, whom nobody steps aside for.
@@ -89,6 +89,7 @@ function walkTo(area: any, walker: any, x: number, y: number, lateBudget = false
     if(!tick && lateBudget) clock += 1000;
     area.frameLosCache.clear();
     area.frameWalkCandidateCache.clear();
+    eachTick(tick);
     const before = walker.position.clone();
     status = move.update(DT);
     walked += before.distanceTo(walker.position);
@@ -152,13 +153,24 @@ describe("walking through a crowd", () => {
   });
 
   it("gives the order up after walking into people six times", () => {
+    const area = makeFloor(0, []);
+    const pest = addPerson(area, 10, 11, 1);
+    const walker = addPerson(area, 1, 6, 1);
+    // Somebody keeps stepping in front of the walker.
+    const walk = walkTo(area, walker, 6, 11, false, (tick) => {
+      if(tick % 6 === 5) pest.position.set(walker.position.x, walker.position.y + 0.95, 0);
+    });
+    expect(walk.status).toBe(ActionStatus.COMPLETE);
+    expect(walker.walkBumpCount).toBe(6);
+    expect(walk.end.distanceTo(new Vector3(6, 11, 0))).toBeGreaterThan(1);
+  });
+
+  it("gives the order up sooner when the same people stand in the same place", () => {
     const area = makeFloor(9, ROUND_THE_WALL);
     [[9.9, 5.5], [11.1, 6.6], [11.1, 3.9], [10.5, 5.4]].forEach(([x, y], i) => addPerson(area, 10 + i, x, y));
     const walker = addPerson(area, 1, 2.3, 2.9);
-    const walk = walkTo(area, walker, 2, 9);
-    expect(walk.status).toBe(ActionStatus.COMPLETE);
-    expect(walker.walkBumpCount).toBe(6);
-    expect(walk.end.distanceTo(new Vector3(2, 9, 0))).toBeGreaterThan(5);
+    expect(walkTo(area, walker, 2, 9).status).toBe(ActionStatus.COMPLETE);
+    expect(walker.walkBumpCount).toBeLessThan(6);
   });
 
   it("stays put when a wall cuts the goal off", () => {
