@@ -8,7 +8,7 @@ import { KeyMapAction } from '@core/enums/controls/KeyMapAction';
 import { TwoDAManager } from '@core/managers/TwoDAManager';
 import { Keyboard } from '@engine/controls/Keyboard';
 import { KeyMapper } from '@engine/controls/KeyMapper';
-import { resolveMinigameKeyAxisX, resolveMinigameKeyAxisZ } from '@engine/controls/IngameControls';
+import { resolveMinigameKeyAxisX, resolveMinigameKeyAxisZ, resolveSwoopSteering } from '@engine/controls/IngameControls';
 import { MenuKeyboardMapping } from '@engine/games/kotor/menu/MenuKeyboardMapping';
 import { GameState } from '@engine/runtime/GameState';
 
@@ -65,6 +65,13 @@ describe('arrow keys', () => {
     expect(resolveMinigameKeyAxisX()).toBe(1);
     keyboard.onKeyUp(key('KeyD'));
     expect(resolveMinigameKeyAxisX()).toBe(0);
+  });
+
+  it('give way to the mouse and stick on a TSL swoop, and add to the stick on a K1 one', () => {
+    expect(resolveSwoopSteering(true, 10, 0.25, -1)).toBe(0.75);
+    expect(resolveSwoopSteering(true, -90, 0, 1)).toBe(-1);
+    expect(resolveSwoopSteering(true, 0, 0, 1)).toBe(1);
+    expect(resolveSwoopSteering(false, 10, 0.25, -1)).toBe(-0.75);
   });
 
   it('work for an action set to one in the ini', () => {

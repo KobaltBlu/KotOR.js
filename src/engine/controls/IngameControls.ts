@@ -141,6 +141,16 @@ function isMinigameYAxisReversed(): boolean {
 const MG_MOUSE_POLL_SCALE = 20;
 
 /**
+ * Swoop steering, -1 to 1. K1 adds the stick and the keys. TSL steers with the
+ * mouse and the stick, and reads the keys only when neither moves.
+ */
+export function resolveSwoopSteering(isTSL: boolean, mouseX: number, stickX: number, keyX: number): number {
+  const clamp = (value: number) => Math.max(-1, Math.min(1, value));
+  if(!isTSL) return clamp(stickX + keyX);
+  return clamp(mouseX / MG_MOUSE_POLL_SCALE + stickX) || clamp(keyX);
+}
+
+/**
  * IngameControls class.
  *
  * KotOR JS - A remake of the Odyssey Game Engine that powered KotOR I & II
@@ -500,7 +510,7 @@ export class IngameControls {
         GameState.Mode == EngineMode.FREELOOK ||
         (
           GameState.Mode == EngineMode.MINIGAME &&
-          GameState.module?.area?.miniGame?.type === MiniGameType.TURRET
+          this.minigameUsesMouse()
         );
 
       if(trackLookDeltas && (event.movementX || event.movementY)){
@@ -666,6 +676,30 @@ export class IngameControls {
         }
       }
     }
+  }
+
+  /** Turrets aim with the mouse in both games; only TSL steers a swoop with it. */
+  private minigameUsesMouse(): boolean {
+    const type = GameState.module?.area?.miniGame?.type;
+    return type === MiniGameType.TURRET || (type === MiniGameType.SWOOPRACE && GameState.GameKey == GameEngineType.TSL);
+  }
+
+  /** Put the cursor back in the middle each frame, unless the game is paused. */
+  private recentreMinigameMouse(){
+    if(GameState.State != EngineState.RUNNING){
+      Mouse.OldMouseX = Mouse.MouseX;
+      Mouse.OldMouseY = Mouse.MouseY;
+      return;
+    }
+    const cx = (this.element?.clientWidth || window.innerWidth) * 0.5;
+    const cy = (this.element?.clientHeight || window.innerHeight) * 0.5;
+    const ox = this.element?.offsetLeft || 0;
+    const oy = this.element?.offsetTop || 0;
+    Mouse.Update(ox + cx, oy + cy);
+    Mouse.MouseX = cx;
+    Mouse.MouseY = cy;
+    Mouse.OldMouseX = cx;
+    Mouse.OldMouseY = cy;
   }
 
   /** Send a held primary-button drag to the GUI control that took the press (sliders, scrollbars). */
@@ -1994,9 +2028,9 @@ export class IngameControls {
         const reverseY = isMinigameYAxisReversed();
 
         if(mg.type === MiniGameType.SWOOPRACE){
-          // Stick and keys sum, then clamp to ±1
-          const x = Math.max(-1, Math.min(1, stickX + keyX));
-          mg.updateAxis(x, 0, 0, delta);
+          const mouseX = this.minigameUsesMouse() ? Mouse.MouseX - Mouse.OldMouseX : 0;
+          mg.updateAxis(resolveSwoopSteering(GameState.GameKey == GameEngineType.TSL, mouseX, stickX, keyX), 0, 0, delta);
+          if(this.minigameUsesMouse()) this.recentreMinigameMouse();
           // Swoop accelerate (W / MGActionUp / pad up) → OnAccelerate every frame while held.
           // onaccelerate.ncs gates on MIN_RACE_GEAR / speed thresholds (gear 0 → 1+).
           // TSL only: K1 never runs OnAccelerate from held input —
@@ -2028,18 +2062,7 @@ export class IngameControls {
             if(reverseY){ my = -my; }
             mg.updateMouse(mx, my, delta);
           }
-          // recenter cursor unless combat-paused.
-          if(GameState.State == EngineState.RUNNING){
-            const cx = (this.element?.clientWidth || window.innerWidth) * 0.5;
-            const cy = (this.element?.clientHeight || window.innerHeight) * 0.5;
-            const ox = this.element?.offsetLeft || 0;
-            const oy = this.element?.offsetTop || 0;
-            Mouse.Update(ox + cx, oy + cy);
-            Mouse.MouseX = cx;
-            Mouse.MouseY = cy;
-            Mouse.OldMouseX = cx;
-            Mouse.OldMouseY = cy;
-          }
+          this.recentreMinigameMouse();
         }
       }
     }
