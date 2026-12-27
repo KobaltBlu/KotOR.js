@@ -155,7 +155,7 @@ export class GameObjectActionService {
     action.setParameter(3, ActionParameterType.INT, nConvoType);
     action.setParameter(4, ActionParameterType.INT, ignoreStartRange ? 1 : 0);
     action.setParameter(5, ActionParameterType.DWORD,
-      bUseLeader && this.runtime.getParty?.()?.[0]
+      bUseLeader && this.runtime.getGameKey() === 'k2' && this.runtime.getParty?.()?.[0]
         ? this.runtime.getParty()[0].id
         : GameObjectConstant.OBJECT_INVALID);
     for(let i = 0; i < 6; i++){

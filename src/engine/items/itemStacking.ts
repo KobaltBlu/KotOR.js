@@ -58,6 +58,26 @@ export function placeInOrder(inventory: Item[], item: Item): void {
   inventory.splice(at < 0 ? inventory.length : at, 0, item);
 }
 
+/** A store's stock as it opens: dearest first, equal prices as listed. */
+export function sortStock(stock: Item[]): void {
+  stock.sort((a, b) => b.getGoldPieceValue() - a.getGoldPieceValue());
+}
+
+/**
+ * Put a newly arrived item on a store's shelf. One at least as dear as the
+ * first goes in front. Any other goes just ahead of the last item that costs
+ * more, which is where both games put it.
+ */
+export function placeInStock(stock: Item[], item: Item): void {
+  const cost = item.getGoldPieceValue();
+  let at = 0;
+  if(stock.length && cost < stock[0].getGoldPieceValue()){
+    at = stock.length - 1;
+    while(at > 0 && stock[at].getGoldPieceValue() <= cost) at--;
+  }
+  stock.splice(at, 0, item);
+}
+
 /**
  * Put as much of `item` as fits onto the stacks in `inventory` that match it.
  * Returns the stack that took the last of it, or undefined when some is left

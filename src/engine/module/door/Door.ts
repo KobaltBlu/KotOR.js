@@ -9,7 +9,6 @@ import { GameState } from "@engine/runtime/GameState";
 import { FEEDBACK_KEY_USED, findKeyForLock, removeUsedKey } from "@engine/module/lockKey";
 import { rememberPlayerLevel, reportLocked } from "@engine/actions/lockPicking";
 import { getDefaultRuntimeContext } from "@engine/runtime/context";
-import { SSFType } from "@core/enums/resource/SSFType";
 import { NWScriptInstance } from "@engine/nwscript/NWScriptInstance";
 import { NWScriptEvent } from "@engine/nwscript/events";
 import { ExcitedDurationRow } from "@engine/combat/combatEngagement";
@@ -630,14 +629,12 @@ export class Door extends GameObject {
     if(this.isLocked() && this.keyName.length){
       const keyItem = findKeyForLock(object, this.keyName);
       if(keyItem){
-        this.unlock(object);
+        // A key opens it quietly: no OnUnlock script and nothing said.
+        this.setLocked(false);
         sendFeedbackTo(object, FEEDBACK_KEY_USED);
         if(this.autoRemoveKey){
           removeUsedKey(object, keyItem);
         }
-        object.playSoundSet(SSFType.UNLOCK_SUCCESS);
-      }else if(this.keyRequired){
-        object.playSoundSet(SSFType.UNLOCK_FAIL);
       }
     }
 

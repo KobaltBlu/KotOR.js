@@ -122,13 +122,14 @@ export class ActionUnlockObject extends Action {
         playAnim.setParameter(0, ActionParameterType.INT, animId);
         playAnim.setParameter(1, ActionParameterType.FLOAT, 1.0);
         playAnim.setParameter(2, ActionParameterType.FLOAT, 1.5);
+        // The lockpick is heard a moment into the work, for the player only.
+        playAnim.setParameter(3, ActionParameterType.INT, 1);
         this.owner.actionQueue.addFront(playAnim);
       }
 
-      // Player only: a 1500 ms timing bar, unlock type, and its sound.
+      // Player only: a 1500 ms timing bar, unlock type.
       if(this.owner === GameState.PartyManager.getCurrentPlayer()){
-        this.target.audioEmitter?.playSound('gui_lockpick');
-        GameState.GUITimingBarManager?.startMs?.(0x5dc, 'Unlock', this.owner, 8);
+        GameState.GUITimingBarManager?.startMs?.(0x5dc, 'Unlock', this.owner, 7);
       }
       return ActionStatus.IN_PROGRESS;
     }

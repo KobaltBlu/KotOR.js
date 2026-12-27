@@ -25,7 +25,8 @@ export class GameObjectEffectService {
         this.host.effects.splice(i, 1);
       }
     }
-    for(const effect of this.host.effects){
+    // A copy: applying one effect can put another ahead of it.
+    for(const effect of this.host.effects.slice()){
       if(!effect) continue;
       effect.initialize();
       effect.setAttachedObject(this.host);
@@ -80,7 +81,15 @@ export class GameObjectEffectService {
       effect.type === GameEffectType.EffectResurrection ||
       effect.type === GameEffectType.EffectHeal
     ) return;
-    this.host.effects.push(effect);
+    this.insertInOrder(effect);
+  }
+
+  /** The list is kept in order of effect type, the newest last among its own kind. */
+  private insertInOrder(effect: GameEffect){
+    const effects = this.host.effects;
+    let at = effects.length;
+    while(at > 0 && effects[at - 1]?.type > effect.type) at--;
+    effects.splice(at, 0, effect);
   }
 
   /**

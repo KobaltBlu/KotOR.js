@@ -187,6 +187,11 @@ export class Action {
     }
   }
 
+  /** The parameters a save keeps. */
+  protected getSavedParameters(): ActionParameter[] {
+    return this.parameters;
+  }
+
   /**
    * Serialize this action to a GFF ActionList child struct.
    */
@@ -196,7 +201,7 @@ export class Action {
     struct.addField(new GFFField(GFFDataType.WORD, 'GroupActionId', this.groupId));
 
     // Only emit defined params; NumParams must match list length (LoadActionQueue loops NumParams)
-    const definedParams = this.parameters.filter((p) => !!p);
+    const definedParams = this.getSavedParameters().filter((p) => !!p);
     struct.addField(new GFFField(GFFDataType.WORD, 'NumParams', definedParams.length));
 
     const params = struct.addField(new GFFField(GFFDataType.LIST, 'Paramaters'));

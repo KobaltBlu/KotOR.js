@@ -294,6 +294,14 @@ export class EffectVisualEffect extends GameEffect {
     }
 
     this.shakeCamera();
+
+    // Shown as a miss it plays far from its target, out of sight, in both games.
+    if(this.getInt(2) === 1){
+      this.applied = true;
+      this.discardAfterApply = true;
+      return;
+    }
+
     this.loopSound = EffectLoopSound.fromCell(this.visualEffect.soundduration);
 
     if(BitWise.InstanceOf(this.object?.objectType, GameObjectType.Creature)){

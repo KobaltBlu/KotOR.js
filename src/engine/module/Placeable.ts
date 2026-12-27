@@ -13,7 +13,6 @@ import { GameState } from "@engine/runtime/GameState";
 import { FEEDBACK_KEY_USED, findKeyForLock, removeUsedKey } from "@engine/module/lockKey";
 import { rememberPlayerLevel, reportLocked } from "@engine/actions/lockPicking";
 import { getDefaultRuntimeContext } from "@engine/runtime/context";
-import { SSFType } from "@core/enums/resource/SSFType";
 import type { SWAnimation } from "@engine/rules/SWAnimation";
 import { NWScript } from "@engine/nwscript/NWScript";
 import { NWScriptInstance } from "@engine/nwscript/NWScriptInstance";
@@ -849,14 +848,12 @@ export class Placeable extends GameObject {
     if(!this.isLocked() || !this.keyName.length){ return; }
     const keyItem = findKeyForLock(object, this.keyName);
     if(keyItem){
-      this.unlock(object);
+      // A key opens it quietly: no OnUnlock script and nothing said.
+      this.locked = false;
       sendFeedbackTo(object, FEEDBACK_KEY_USED);
       if(this.autoRemoveKey){
         removeUsedKey(object, keyItem);
       }
-      object.playSoundSet(SSFType.UNLOCK_SUCCESS);
-    }else if(this.keyRequired){
-      object.playSoundSet(SSFType.UNLOCK_FAIL);
     }
   }
 

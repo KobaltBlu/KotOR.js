@@ -15,10 +15,11 @@ import { CombatData } from "@engine/combat/CombatData";
 import type { EffectLink } from "@engine/effects";
 import type { GameEffect } from "@engine/effects/GameEffect";
 import EngineLocation from "@engine/runtime/EngineLocation";
+import { GameEngineType } from "@core/enums/engine/GameEngineType";
 import { ActionParameterType } from "@core/enums/actions/ActionParameterType";
 import { GameEffectType } from "@core/enums/effects/GameEffectType";
 import { GameState } from "@engine/runtime/GameState";
-import { swVarTableSize } from "@engine/module/serialization/SwVarTableSerializer";
+import { isLocalBooleanIndex, swVarTableSize } from "@engine/module/serialization/SwVarTableSerializer";
 import { IEffectIconListItem } from "@engine/interface/module/IEffectIconListItem";
 import { SSFType } from "@core/enums/resource/SSFType";
 import { NWScriptEvent } from "@engine/nwscript/events";
@@ -345,7 +346,8 @@ export class GameObject {
    */
   isDeadSelectable: boolean = false;
   isDestroyable: boolean = true;
-  isRaisable: boolean = true;
+  /** A new object can be raised in TSL, but not in K1. */
+  isRaisable: boolean = GameState.GameKey === GameEngineType.TSL;
   playerCreated: boolean = false;
   /** TSL SetForceAlwaysUpdate — keep updating past 250m cutscene range. */
   forceAlwaysUpdate: boolean = false;
@@ -704,22 +706,21 @@ export class GameObject {
       // Both games keep running the effect list until the object is gone, so
       // timed effects kept through death (beams) still run out on a corpse.
       if(this.willDestroy && !this.destroyed){
-        const effects = this.effects.slice();
-        for(let i = 0, len = effects.length; i < len; i++){
-          const effect = effects[i];
-          if(effect && this.effects.indexOf(effect) >= 0) effect.update(delta);
-        }
+        this.updateEffects(delta);
       }
       return;
     }
 
     this.scriptService.updateHeartbeat(delta);
 
-    if(!this.deferEventUpdate){
-      for(let i = 0, len = this.effects.length; i < len; i++){
-        const effect = this.effects[i];
-        if(effect) effect.update(delta);
-      }
+    if(!this.deferEventUpdate) this.updateEffects(delta);
+  }
+
+  /** Each effect once, even when one adds or removes others as it runs. */
+  protected updateEffects(delta = 0){
+    if(!this.effects.length) return;
+    for(const effect of this.effects.slice()){
+      if(effect && this.effects.indexOf(effect) >= 0) effect.update(delta);
     }
   }
 
@@ -2193,6 +2194,7 @@ export class GameObject {
    * @returns
    */
   getLocalBoolean(index: number){
+    if(!isLocalBooleanIndex(index)) return false;
     return !!this._locals.Booleans[index];
   }
 
@@ -2211,6 +2213,7 @@ export class GameObject {
    * @param bool
    */
   setLocalBoolean(index: number, bool: boolean){
+    if(!isLocalBooleanIndex(index)) return;
     this._locals.Booleans[index] = !!bool;
   }
 

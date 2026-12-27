@@ -1003,10 +1003,11 @@ export class Item extends GameObject {
   infinite: any;
   inventoryRes: any;
   stackSize: any;
-  charges: any;
+  /** 50 unless the item says otherwise. */
+  charges: any = 50;
   deleting: any;
   dropable: any;
-  identified: any;
+  identified: any = 1;
   maxCharges: any;
   newItem: any;
   nonEquippable: any;
@@ -1103,7 +1104,8 @@ export class Item extends GameObject {
   addUpgradeProperties(component: Item, slot: number): void {
     if(!component) return;
     for(const prop of component.properties || []){
-      if(!prop) continue;
+      // Only what works by itself carries over, not what has to be used.
+      if(!prop || isActiveProperty(prop.propertyName)) continue;
       const copy = ItemPropertySerializer.deserialize(ItemPropertySerializer.serialize(prop), this);
       copy.propUpgrade = slot + 1;
       this.properties.push(copy);

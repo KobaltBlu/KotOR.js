@@ -6,6 +6,7 @@ import { getDefaultRuntimeContext } from "@engine/runtime/context";
 import { GameObjectLoadPipeline } from "@engine/module/serialization/GameObjectLoadPipeline";
 import { GameObjectInitFinalizer } from "@engine/module/serialization/GameObjectInitFinalizer";
 import { storeSerializer } from "@engine/module/serialization/StoreSerializer";
+import { isSameItem, placeInStock, sortStock, stackOnto } from "@engine/items/itemStacking";
 import type { NestedItemEntry } from "@engine/module/serialization/NestedItemListSerializer";
 // import { GameObjectManager } from "@engine/managers";
 
@@ -33,7 +34,8 @@ export class Store extends GameObject {
     this.objectType |= GameObjectType.Store;
     
     this.template = gff;
-    this.buySellFlag = -1;
+    // Buys and sells unless its template says otherwise.
+    this.buySellFlag = 3;
     this.markDown = 0;
     this.markUp = 0;
     this.onOpenStore = null;
@@ -98,9 +100,12 @@ export class Store extends GameObject {
           moduleItem.destroy();
           continue;
         }
-        const stacked = this.addItem(moduleItem);
-        stacked.setPossessor(this);
+        const stacked = stackOnto(this.inventory, moduleItem);
+        if(stacked) moduleItem.setStackSize(0);
+        else this.inventory.push(moduleItem);
+        (stacked ?? moduleItem).setPossessor(this);
       }
+      sortStock(this.inventory);
     }
 
 
@@ -108,6 +113,23 @@ export class Store extends GameObject {
       needsRegister,
       register: () => runtime.register(this),
     });
+  }
+
+  /**
+   * Take an item into stock. One the store already has joins it, or is simply
+   * gone when the store never runs out of them. Returns the item that holds it.
+   */
+  addItem(item: Item): Item {
+    item.load();
+    const held = this.getItemByTag(item.getTag());
+    if(held && held !== item && isSameItem(held, item)){
+      if(!held.isInfinite()) held.setStackSize((held.getStackSize() | 0) + (item.getStackSize() | 0));
+      item.setStackSize(0);
+      return held;
+    }
+    placeInStock(this.inventory, item);
+    item.setPossessor(this);
+    return item;
   }
 
   destroy(): void {

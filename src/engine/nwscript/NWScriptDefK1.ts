@@ -131,6 +131,7 @@ import { isStore } from "@engine/module/guards/isStore";
 import { isTrigger } from "@engine/module/guards/isTrigger";
 import { INVALID_STANDARD_FACTION, getStandardFaction } from "@engine/nwscript/standardFaction";
 import { isWaypoint } from "@engine/module/guards/isWaypoint";
+import { refusesLockOrder } from '@engine/actions/lockOrders';
 import { ModuleLoadCoordinator } from '@engine/runtime/ModuleLoadCoordinator';
 import { MotionBlurController } from '@engine/render/MotionBlurController';
 import { StatusUpdate } from '@engine/rules/StatusSummary';
@@ -7038,6 +7039,7 @@ NWScriptDefK1.Actions = {
       if(!isDoor(args[0]) && !isPlaceable(args[0])){
         return;
       }
+      if(refusesLockOrder(this.caller, true)) return;
 
       const action = new GameState.ActionFactory.ActionUnlockObject();
       action.setParameter(0, ActionParameterType.DWORD, args[0]);
@@ -7053,6 +7055,7 @@ NWScriptDefK1.Actions = {
       if(!isDoor(args[0]) && !isPlaceable(args[0])){
         return;
       }
+      if(refusesLockOrder(this.caller, false)) return;
 
       const action = new GameState.ActionFactory.ActionLockObject();
       action.setParameter(0, ActionParameterType.DWORD, args[0]);

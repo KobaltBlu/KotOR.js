@@ -82,6 +82,14 @@ export class ActionDialogObject extends Action {
     return owner.position.distanceTo(this.target.position) > 10;
   }
 
+  /**
+   * Both games save only the first six and have room for thirteen when loading;
+   * the rest is about the conversation screen and is not kept.
+   */
+  protected getSavedParameters(){
+    return this.parameters.slice(0, 6);
+  }
+
   update(delta: number = 0): ActionStatus {
     this.target = this.getParameter<GameObject>(0);
     const conversation_resref: string = this.getParameter<string>(1) || '';

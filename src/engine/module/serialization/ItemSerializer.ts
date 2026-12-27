@@ -57,6 +57,9 @@ export class ItemSerializer implements GameObjectSerializer<Item, any, GFFStruct
     if (root.hasField('DELETING')) target.deleting = readBoolByte(root, 'DELETING');
     if (root.hasField('DescIdentified')) target.descIdentified = readLocString(root, 'DescIdentified') as any;
     if (root.hasField('Description')) target.description = readLocString(root, 'Description') as any;
+    // An item with only one of its two descriptions uses it for both.
+    if (!root.hasField('DescIdentified') && root.hasField('Description')) target.descIdentified = target.description;
+    if (!root.hasField('Description') && root.hasField('DescIdentified')) target.description = target.descIdentified;
 
     if (root.hasField('Dropable')) target.dropable = readByte(root, 'Dropable');
     else if (target.dropable === undefined || target.dropable === null) target.dropable = 0;
@@ -69,8 +72,10 @@ export class ItemSerializer implements GameObjectSerializer<Item, any, GFFStruct
     // Blueprints only store Charges: a new item starts full. Older saves hold 0.
     const maxCharges = root.hasField('MaxCharges') ? readByte(root, 'MaxCharges') : 0;
     if (maxCharges > 0) target.maxCharges = maxCharges;
-    else if (!target.maxCharges && root.hasField('Charges')) target.maxCharges = target.charges;
+    // The bare reference an item starts from says nothing about its charges yet.
+    else if (!target.maxCharges && (root.hasField('Charges') || root.hasField('BaseItem'))) target.maxCharges = target.charges;
     if (root.hasField('ModelVariation')) target.modelVariation = readByte(root, 'ModelVariation');
+    else if (root.hasField('ModelPart1')) target.modelVariation = readByte(root, 'ModelPart1');
     if (root.hasField('NewItem')) target.newItem = readByte(root, 'NewItem');
     if (root.hasField('NonEquippable')) target.nonEquippable = readByte(root, 'NonEquippable');
     if (root.hasField('Pickpocketable')) target.pickpocketable = readByte(root, 'Pickpocketable');
@@ -114,7 +119,8 @@ export class ItemSerializer implements GameObjectSerializer<Item, any, GFFStruct
 
     itemStruct.addField(new GFFField(GFFDataType.INT, 'BaseItem')).setValue(source.getBaseItemId());
     addString(itemStruct, 'Tag', source.tag);
-    addByte(itemStruct, 'Identified', source.identified);
+    // Both games always save an item as identified.
+    addByte(itemStruct, 'Identified', 1);
     addLocString(
       itemStruct,
       'Description',

@@ -35,6 +35,18 @@ function cellsEqual(a: any, b: any): boolean {
   return a?.value === b?.value;
 }
 
+const EVENT_LISTS = ['intList', 'floatList', 'objectList', 'stringList'] as const;
+
+/** Two events are equal when they carry the same values; their type is not looked at. */
+function eventsEqual(a: any, b: any): boolean {
+  if(a === b) return true;
+  return EVENT_LISTS.every((name) => {
+    const left: any[] = a?.[name] ?? [];
+    const right: any[] = b?.[name] ?? [];
+    return left.length === right.length && left.every((value, i) => value === right[i]);
+  });
+}
+
 /**
  * INC and DEC change a cell only for type byte 3 and only when it holds an int, wrapping at
  * 32 bits; anything else is left as it is.
@@ -504,6 +516,9 @@ export const CALL_EQUAL= function( this: NWScriptInstance, instruction: NWScript
           this.stack.push( NW_FALSE, NWScriptDataType.INTEGER )//TRUE
         }
       break;
+      case NWScriptTypes.EVEV:
+        this.stack.push( eventsEqual(this.var1, this.var2) ? NW_TRUE : NW_FALSE, NWScriptDataType.INTEGER );
+      break;
       default:
         console.warn('EQUAL: Missing Type', instruction.type);
       break;
@@ -587,6 +602,9 @@ export const CALL_NEQUAL = function( this: NWScriptInstance, instruction: NWScri
         }else{
           this.stack.push( NW_FALSE, NWScriptDataType.INTEGER )//TRUE
         }
+      break;
+      case NWScriptTypes.EVEV:
+        this.stack.push( eventsEqual(this.var1, this.var2) ? NW_FALSE : NW_TRUE, NWScriptDataType.INTEGER );
       break;
       default:
         console.warn('NEQUAL: Missing Type', instruction.type);

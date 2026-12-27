@@ -1199,12 +1199,7 @@ export class Creature extends GameObject {
     this.mineSpotting.update(delta);
 
     // Deferred effects (when deferEventUpdate was set)
-    if(this.deferEventUpdate){
-      for(let i = 0, len = this.effects.length; i < len; i++){
-        const effect = this.effects[i];
-        if(effect) effect.update(delta);
-      }
-    }
+    if(this.deferEventUpdate) this.updateEffects(delta);
 
     this.statsService.updateRegen(delta);
     this.combatService.adjustAILevel();

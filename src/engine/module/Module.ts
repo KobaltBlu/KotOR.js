@@ -47,7 +47,7 @@ import type { EffectAreaOfEffect } from "@engine/effects/EffectAreaOfEffect";
 import type { EffectLink } from "@engine/effects/EffectLink";
 import { ModuleIFOSerializer } from "@engine/module/serialization/ModuleIFOSerializer";
 import { EventQueueSerializer } from "@engine/module/serialization/EventQueueSerializer";
-import { SwVarTableSerializer } from "@engine/module/serialization/SwVarTableSerializer";
+import { isLocalBooleanIndex, SwVarTableSerializer } from "@engine/module/serialization/SwVarTableSerializer";
 
 export interface ModuleExpansionEntry {
   name: CExoLocString;
@@ -532,6 +532,7 @@ export class Module {
 
   /** module SWVarTable — Get/SetLocalBoolean on GetModule */
   getLocalBoolean(index: number){
+    if(!isLocalBooleanIndex(index)) return false;
     return !!this._locals.Booleans[index];
   }
 
@@ -540,6 +541,7 @@ export class Module {
   }
 
   setLocalBoolean(index: number, bool: boolean){
+    if(!isLocalBooleanIndex(index)) return;
     this._locals.Booleans[index] = !!bool;
   }
 

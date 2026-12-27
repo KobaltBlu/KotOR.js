@@ -1,5 +1,6 @@
 import { GameState } from "@engine/runtime/GameState";
 import { ActionUnlockObject } from "@engine/actions/ActionUnlockObject";
+import { refusesLockOrder } from "@engine/actions/lockOrders";
 import { ActionParameterType } from "@core/enums/actions/ActionParameterType";
 import { BaseItemType } from "@core/enums/combat/BaseItemType";
 import { TalentObjectType } from "@engine/enums/engine/TalentObjectType";
@@ -61,6 +62,7 @@ export class TalentSkill extends TalentObject {
     this.oCaster = oCaster;
     this.oTarget = oTarget;
     if(this.id == SkillType.SECURITY){
+      if(refusesLockOrder(oCaster, true)) return;
       const action = new ActionUnlockObject();
       action.setParameter(0, ActionParameterType.DWORD, this.oTarget.id || GameObjectConstant.OBJECT_INVALID);
       action.setParameter(1, ActionParameterType.DWORD, oItemUsed || GameObjectConstant.OBJECT_INVALID);
