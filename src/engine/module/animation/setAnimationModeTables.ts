@@ -15,6 +15,7 @@ export const SET_ANIMATION_OVERLAY_IDS: ReadonlySet<number> = new Set([
   0x2798,
   0x27aa, 0x27ab,
   0x283e,
+  0x28b1,
 ]);
 
 /**

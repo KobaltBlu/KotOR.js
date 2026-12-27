@@ -24,7 +24,7 @@ jest.mock("@engine/runtime/GameState", () => ({
   GameState: {
     Module: { Area: { Item: FakeItem } },
     UINotificationManager: { EnableUINotificationIconType: () => {} },
-    PartyManager: { Player: {} },
+    PartyManager: { Player: {}, getCurrentPlayer: () => 'leader' },
   },
 }));
 jest.mock("@engine/save/CurrentGame", () => ({ CurrentGame: {} }));
@@ -63,14 +63,13 @@ describe("InventoryManager.acquireItem", () => {
 describe("InventoryManager.acquireItems", () => {
   beforeEach(() => { InventoryManager.inventory = []; notifyModuleItemAcquired.mockClear(); });
 
-  it("fires the module acquire script for each looted item, from the container", () => {
-    const corpse = { tag: "tar04_sithcorpse" };
+  it("fires the module acquire script for each looted item, held by the leader", () => {
     const serum = new FakeItem("tar04_rakghoulserum");
     const medpac = new FakeItem("g_i_medeqpmnt01");
-    InventoryManager.acquireItems([serum, medpac] as any, corpse as any);
-    expect(notifyModuleItemAcquired.mock.calls.map(([item, from]: any) => [item.tag, from])).toEqual([
-      ["g_i_medeqpmnt01", corpse],
-      ["tar04_rakghoulserum", corpse],
+    InventoryManager.acquireItems([serum, medpac] as any);
+    expect(notifyModuleItemAcquired.mock.calls.map(([item, holder]: any) => [item.tag, holder])).toEqual([
+      ["g_i_medeqpmnt01", "leader"],
+      ["tar04_rakghoulserum", "leader"],
     ]);
   });
 
@@ -95,10 +94,10 @@ describe("container loot wiring", () => {
   // Placeable/Creature have window-dependent import graphs; check they loot via acquireItems.
   const fs = require("fs") as typeof import("fs");
   const { srcPath } = require("@/tests/helpers/paths");
-  it.each(["Placeable.ts", "creature/Creature.ts"])("%s retrieveInventory loots via acquireItems as the source", (file) => {
+  it.each(["Placeable.ts", "creature/Creature.ts"])("%s retrieveInventory loots via acquireItems", (file) => {
     const src: string = fs.readFileSync(srcPath("engine", "module", file), "utf8");
     const body = src.match(/\n {2}retrieveInventory\(\)\{[\s\S]*?\n {2}\}/)?.[0] ?? "";
-    expect(body).toMatch(/InventoryManager\.acquireItems\(this\.inventory, this\)/);
+    expect(body).toMatch(/InventoryManager\.acquireItems\(this\.inventory\)/);
     expect(body).not.toMatch(/for\(let i = 0; i < stackSize/);
   });
 });

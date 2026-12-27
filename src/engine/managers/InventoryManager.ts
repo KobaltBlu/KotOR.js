@@ -1,6 +1,8 @@
 import { GFFDataType } from "@core/enums/resource/GFFDataType";
 import { GFFField } from "@core/resource/GFFField";
 import { GFFObject } from "@core/resource/GFFObject";
+import { ResourceTypes } from "@core/resource/ResourceTypes";
+import { ResourceLoader } from "@engine/loaders";
 import * as path from "path";
 import { CurrentGame } from "@engine/save/CurrentGame";
 import type { Creature } from "@engine/module/creature/Creature";
@@ -9,6 +11,7 @@ import type { GameObject } from "@engine/module/game-object/GameObject";
 import { notifyModuleItemAcquired } from "@engine/actions/itemTransfer";
 import { GameState } from "@engine/runtime/GameState";
 import { BaseItemType } from "@core/enums/combat/BaseItemType";
+import { ModuleCreatureArmorSlot } from "@core/enums/module/ModuleCreatureArmorSlot";
 import { UIIconTimerType } from "@engine/enums/engine/UIIconTimerType";
 import { GameEngineType } from "@core/enums/engine/GameEngineType";
 // import { PartyManager } from "@engine/managers/PartyManager";
@@ -17,6 +20,10 @@ import { GameEngineType } from "@core/enums/engine/GameEngineType";
 const TLK_ACQUIRED_COMPONENTS = 128117;
 const TLK_ACQUIRED_CHEMICALS = 128118;
 const MAX_CRAFTING_MATERIAL = 999999999;
+
+const SIDE_DECK_RESREF = 'g_i_pazsidebd001';
+/** baseitems ItemType of the Pazaak side deck. */
+const ITEM_TYPE_SIDE_DECK = 0x2b;
 
 /**
  * InventoryManager class.
@@ -106,8 +113,14 @@ export class InventoryManager {
     
   }
 
+  /**
+   * TSL's second weapon set takes the same weapons as the first; items only
+   * name the first set's slots.
+   */
   static isItemUsableInSlot( item: Item, slot: any ): boolean {
     let baseItem = item.baseItem;
+    if(slot === ModuleCreatureArmorSlot.RIGHTHAND2) slot |= ModuleCreatureArmorSlot.RIGHTHAND;
+    if(slot === ModuleCreatureArmorSlot.LEFTHAND2) slot |= ModuleCreatureArmorSlot.LEFTHAND;
     return (baseItem.equipableSlots & slot || baseItem.equipableSlots === slot) ? true : false;
   }
 
@@ -154,6 +167,13 @@ export class InventoryManager {
     return true;
   }
 
+  /** The first card the party picks up comes with the box to keep them in. */
+  static addSideDeck(){
+    if(InventoryManager.inventory.some((item) => item.baseItem?.itemType === ITEM_TYPE_SIDE_DECK)) return;
+    const buffer = ResourceLoader.loadCachedResource(ResourceTypes.uti, SIDE_DECK_RESREF);
+    if(buffer) InventoryManager.addItem(new GFFObject(buffer));
+  }
+
   static addItem(template: GFFObject|Item = new GFFObject(), limitOne = false): Item {
 
     let item: Item;
@@ -178,7 +198,11 @@ export class InventoryManager {
       GameState.PartyManager.AddGold(item.getStackSize());
       GameState.UINotificationManager.EnableUINotificationIconType(UIIconTimerType.CREDITS_RECEIVED);
     }else if(item.getBaseItemId() == BaseItemType.PAZAAK_CARD){
-      GameState.PazaakManager.AddCard(item.getModelVariation(), item.getStackSize());
+      GameState.PazaakManager.AddCard(
+        GameState.PazaakManager.CardFromModelVariation(item.getModelVariation()),
+        item.getStackSize()
+      );
+      InventoryManager.addSideDeck();
       GameState.UINotificationManager.EnableUINotificationIconType(UIIconTimerType.ITEM_RECEIVED);
     }else{
       GameState.UINotificationManager.EnableUINotificationIconType(UIIconTimerType.ITEM_RECEIVED);
@@ -226,13 +250,13 @@ export class InventoryManager {
   /**
    * Loot a container: move every item into the party inventory once, whole
    * stack at a time, emptying `items`. Each item fires the module's
-   * OnAcquireItem with `from` as the object it came from (e.g. the rakghoul
-   * serum journal update on the dead Sith in the Taris Undercity).
+   * OnAcquireItem (e.g. the rakghoul serum journal update on the dead Sith in
+   * the Taris Undercity).
    */
-  static acquireItems(items: Item[], from?: GameObject){
+  static acquireItems(items: Item[]){
     while(items.length){
       const item = InventoryManager.acquireItem(items.pop());
-      if(item) notifyModuleItemAcquired(item, from);
+      if(item) notifyModuleItemAcquired(item, GameState.PartyManager.getCurrentPlayer());
     }
   }
 

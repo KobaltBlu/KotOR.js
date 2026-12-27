@@ -747,7 +747,8 @@ export class SWRuleSet {
    */
   static setIniConfig(iniConfig: INIConfig) {
     if(iniConfig.getProperty('Game Options.Difficulty Level')){
-      const difficulty = iniConfig.getProperty('Game Options.Difficulty Level');
+      // The file holds text; everything that compares the setting expects a number.
+      const difficulty = Number(iniConfig.getProperty('Game Options.Difficulty Level'));
       if(SWRuleSet.difficulty[difficulty]){
         SWRuleSet.currentDifficulty = difficulty;
       }

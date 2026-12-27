@@ -11,6 +11,14 @@ interface RumbleSample {
   timeMax: number;
 }
 
+/** Seconds in one swing of a camera shake, and its largest turn in degrees. */
+const SHAKE_PERIOD = 0.03;
+const SHAKE_DEGREES = 40 * Math.PI / 180;
+
+const _turn = new Quaternion();
+const _up = new Vector3(0, 0, 1);
+const _right = new Vector3(1, 0, 0);
+
 /**
  * CameraShakeManager class.
  *
@@ -33,6 +41,40 @@ export class CameraShakeManager {
   static lsamples: RumbleSample[] = [];
   static rsamples: RumbleSample[] = [];
   static time: number = 0;
+  /** A visual effect's shake: seconds to wait, seconds left and seconds in all. */
+  static shakeDelay: number = 0;
+  static shakeLeft: number = 0;
+  static shakeLength: number = 0;
+
+  /** Shake the camera, unless a longer shake is still going. */
+  static shake(delay: number, duration: number) {
+    if(!(duration > 0) || CameraShakeManager.shakeLeft > duration) return;
+    CameraShakeManager.shakeDelay = delay;
+    CameraShakeManager.shakeLeft = duration;
+    CameraShakeManager.shakeLength = duration;
+  }
+
+  /**
+   * Small random turns, strongest at the start and end of the shake.
+   * A camera that follows an animated shot does not take part.
+   */
+  private static updateShake(delta: number, camera: Camera) {
+    if(CameraShakeManager.shakeLeft <= 0) return;
+    if(CameraShakeManager.shakeDelay > 0){
+      const waited = Math.min(delta, CameraShakeManager.shakeDelay);
+      CameraShakeManager.shakeDelay -= waited;
+      delta -= waited;
+      if(CameraShakeManager.shakeDelay > 0) return;
+    }
+    const left = CameraShakeManager.shakeLeft;
+    CameraShakeManager.shakeLeft = Math.max(0, left - delta);
+    if(!CameraShakeManager.shakeLeft || camera === GameState.camera_animated) return;
+    const swing = Math.sin(left * 2 * Math.PI / SHAKE_PERIOD)
+      * (Math.cos(left * 2 * Math.PI / CameraShakeManager.shakeLength) + 1) / 2
+      * SHAKE_DEGREES * Math.PI / 180;
+    if(Math.random() < 0.5) camera.quaternion.premultiply(_turn.setFromAxisAngle(_up, -swing));
+    if(Math.random() < 0.5) camera.quaternion.multiply(_turn.setFromAxisAngle(_right, -swing));
+  }
 
   /**
    * No-op. Pre-shake pose is cached in update after FollowerCamera has run.
@@ -92,6 +134,7 @@ export class CameraShakeManager {
 
       // Cache post-FollowerCamera pose before rumble so afterRender only undoes shake
       CameraShakeManager.cache.position.copy(GameState.currentCamera.position);
+      CameraShakeManager.cache.quaternion.copy(GameState.currentCamera.quaternion);
       CameraShakeManager.cacheCamera = GameState.currentCamera;
       CameraShakeManager.position.set(0, 0, 0);
 
@@ -140,6 +183,7 @@ export class CameraShakeManager {
 
       CameraShakeManager.position.applyQuaternion(GameState.currentCamera.quaternion);
       GameState.currentCamera.position.add(CameraShakeManager.position);
+      CameraShakeManager.updateShake(delta, GameState.currentCamera);
 
       CameraShakeManager.active = (CameraShakeManager.lsamples.length > 0 || CameraShakeManager.rsamples.length > 0);
     }
@@ -155,6 +199,7 @@ export class CameraShakeManager {
       const camera = CameraShakeManager.cacheCamera;
       if(!camera) return;
       camera.position.copy(CameraShakeManager.cache.position);
+      camera.quaternion.copy(CameraShakeManager.cache.quaternion);
       CameraShakeManager.cacheCamera = null;
     }
   }
