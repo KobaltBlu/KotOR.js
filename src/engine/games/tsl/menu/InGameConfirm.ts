@@ -41,11 +41,7 @@ export class InGameConfirm extends K1_InGameConfirm {
 
       this.BTN_CANCEL.addEventListener('click', (e) => {
         e.stopPropagation();
-        console.log('BTN_CANCEL clicked', this.onCancel);
-        if(typeof this.onCancel === 'function'){
-          this.onCancel();
-        }
-        this.close();
+        this.pressCancel();
       });
 
       this.tGuiPanel.extent.top = 0;

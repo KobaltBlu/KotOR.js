@@ -47,6 +47,7 @@ import {
   selectTopmostHitChildIndex,
   truncDiv,
 } from "@engine/gui/GUICoord";
+import type { IGUIDragSource } from "@engine/gui/GUIDrag";
 import { borderInnerExtent } from "@engine/gui/borderInnerExtent";
 import { borderSideExtent } from "@engine/gui/borderSideExtent";
 import { ResolutionManager } from "@engine/managers/ResolutionManager";
@@ -153,8 +154,15 @@ export class GUIControl {
   defaultHighlightColor: Color;
   defaultLockedColor: Color;
 
+  /** Set when the mouse can pick this control's picture up. */
+  drag?: IGUIDragSource;
+
   allowClick: boolean = true;
   disableSelection: boolean = false;
+  /** Keep a disabled control from drawing at half opacity. */
+  fullOpacityWhenDisabled: boolean = false;
+  /** Overlay hover (swapBorderAndHighlightOnHover off): pulse the highlight's fill alone. */
+  pulseHighlightFill: boolean = false;
   disableHover: boolean = false;
   /** When set on a list row, overrides GameMenu hover suppression for custom PROTOITEM presenters. */
   listRowSuppressGameMenuHover?: boolean;
@@ -1151,7 +1159,10 @@ export class GUIControl {
   }
 
   update(delta: number){
-    const opacity = this.disableSelection ? 0.5 : 1;
+    if(this.pulseHighlightFill && this.chrome?.material){
+      this.chrome.material.uniforms.highlightFillOpacity.value = GameState.MenuManager.pulseOpacity;
+    }
+    const opacity = this.disableSelection && !this.fullOpacityWhenDisabled ? 0.5 : 1;
     // : m_fPulsingAlpha when enable + edge/fill bits set.
     // GFF PULSING → SetPulsingAlpha(nonzero, bit0, bit1): bit0 = edges/corners, bit1 = fill.
     // Runtime flags from `pulsing = true` / setPulsingAlpha; GFF bits still apply.
@@ -1202,7 +1213,7 @@ export class GUIControl {
   }
 
   resetPulse(){
-    const opacity = this.disableSelection ? 0.5 : 1;
+    const opacity = this.disableSelection && !this.fullOpacityWhenDisabled ? 0.5 : 1;
     if(this.chrome?.material){
       this.chrome.material.uniforms.edgeOpacity.value = opacity * this.borderAlpha;
       this.chrome.material.uniforms.fillOpacity.value = opacity * this.borderAlpha;
@@ -1406,6 +1417,16 @@ export class GUIControl {
     }
     this.borderFillEnabled = false;
     this.highlightFillEnabled = false;
+    this.syncChromeEnableFlags();
+  }
+
+  /** Take the border's fill away, leaving the highlight's as it is. */
+  clearBorderFill(){
+    this.border.fill.texture = '';
+    this.borderFillEnabled = false;
+    if(this.chrome?.material){
+      bindChromeTexture(this.chrome.material, 'fillMap', null);
+    }
     this.syncChromeEnableFlags();
   }
 

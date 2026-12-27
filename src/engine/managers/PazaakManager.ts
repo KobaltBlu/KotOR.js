@@ -22,6 +22,7 @@ import {
   lastPlayedValue,
   previewBoardFlip,
   resolveSideCardDelta,
+  playedCardLabel,
   sideCardDisplayLabel,
 } from "@engine/minigames/pazaakSideCard";
 import {
@@ -33,6 +34,7 @@ import {
 import {
   PazaakTutorial,
   PazaakTutorialAction,
+  type PazaakHelp,
 } from "@engine/minigames/PazaakTutorial";
 
 /** Sentinel score for a busted total. */
@@ -190,7 +192,29 @@ enum PazaakActionType {
   END_ROUND = 7,
   END_GAME = 8,
   AI_DETERMINE_MOVE = 9,
-  SHOW_MESSAGE = 10
+  SHOW_MESSAGE = 10,
+  SET_OVER_HELP = 11
+}
+
+/** What the player may still do on their turn. */
+export enum PazaakPlayerPhase {
+  /** Not the player's turn, or it is ending. */
+  CLOSED = 0,
+  /** A card was drawn: play a hand card, end the turn or stand. */
+  OPEN = 1,
+  /** A hand card was played: end the turn or stand. */
+  CARD_PLAYED = 2,
+}
+
+/** Seconds a button flashes after its action is taken. */
+export const PAZAAK_FLASH_TIME = 0.8;
+/** Seconds before a finished turn hands over. */
+const TURN_END_WAIT = 0.4;
+
+export interface IPazaakButtonFlash {
+  /** Seconds left. */
+  time: number;
+  player: boolean;
 }
 
 enum PazaakActionPropertyType {
@@ -276,6 +300,21 @@ export class PazaakManager {
   static TurnMode: PazaakTurnMode = PazaakTurnMode.PLAYER;
   static Actions: IPazaakAction[] = [];
   static TargetWins: number = 3;
+  static PlayerPhase: PazaakPlayerPhase = PazaakPlayerPhase.CLOSED;
+  /** The side whose turn light is on; a side that already stands does not get it. */
+  static TurnLight: PazaakTurnMode = PazaakTurnMode.PLAYER;
+  /** The result of the set is known and shown. */
+  static SetOver: boolean = false;
+  /** The buttons flashing for an action just taken. */
+  static ButtonFlashes: { endTurn?: IPazaakButtonFlash, stand?: IPazaakButtonFlash } = {};
+  /** The player placed the wager; quitting TSL's setup screen then loses all of it. */
+  static WagerPlaced: boolean = false;
+
+  /** The setup screen's copy of the collection: cards not in its side deck. */
+  static SetupCards: Map<PazaakCards, number> = new Map<PazaakCards, number>();
+  /** The setup screen's side deck, kept once the match starts. */
+  static SetupSideDeck: Map<PazaakSideDeckSlots, PazaakCards> = new Map<PazaakSideDeckSlots, PazaakCards>();
+
   /** Current step of the AI's turn (see PazaakAIResult). */
   static AIState: number = 0;
 
@@ -357,6 +396,7 @@ export class PazaakManager {
     this.TotalMainDeckCards = PazaakManager.Config.data.mainDeckCards.length;
     this.TotalSideDeckCards = PazaakManager.Config.data.sideDeckCards.length;
     this.Won = false;
+    this.WagerPlaced = false;
     this.TurnMode = PazaakTurnMode.PLAYER;
     for(let j = 0; j < 2; j++){
       this.Tables[j].points = 0;
@@ -485,40 +525,69 @@ export class PazaakManager {
   }
 
   /**
-   * Move a card to the side deck
+   * The setup screen opens on a copy: the party's counts include the cards in
+   * its side deck, so those are taken out, and a slot whose card is no longer
+   * owned is emptied.
+   */
+  static BeginSetup(){
+    for(let i = 0; i < PazaakCards.MAX_CARDS; i++){
+      this.SetupCards.set(i, this.Cards.get(i)?.count ?? 0);
+    }
+    for(let i = 0; i < PazaakSideDeckSlots.MAX_SLOTS; i++){
+      const card = this.PlayerSideDeck.get(i) ?? PazaakCards.INVALID;
+      const left = this.SetupCards.get(card) ?? 0;
+      if(left > 0){
+        this.SetupCards.set(card, left - 1);
+      }
+      this.SetupSideDeck.set(i, left > 0 ? card : PazaakCards.INVALID);
+    }
+  }
+
+  /** Keep the side deck chosen on the setup screen. */
+  static CommitSetup(){
+    for(let i = 0; i < PazaakSideDeckSlots.MAX_SLOTS; i++){
+      this.PlayerSideDeck.set(i, this.SetupSideDeck.get(i) ?? PazaakCards.INVALID);
+    }
+  }
+
+  /**
+   * Put a card in a side deck slot on the setup screen; the card it replaces
+   * goes back to the available ones.
    * @param card - The card to move
-   * @param sideDeckIndex - The index of the side deck card to move
+   * @param sideDeckIndex - The slot it goes in
    */
   static MoveCardToSideDeck(card: PazaakCards, sideDeckIndex: number){
-    const currentSDCard = this.PlayerSideDeck.get(sideDeckIndex);
-    //If the side deck card is valid, add it to the main deck
-    if(currentSDCard != PazaakCards.INVALID && currentSDCard < PazaakCards.MAX_CARDS){
-      this.AddCard(currentSDCard, 1);
-    }
-    //Set the side deck card to the new card
-    this.PlayerSideDeck.set(sideDeckIndex, card);
-    this.RemoveCard(card, 1);
+    const left = this.SetupCards.get(card) ?? 0;
+    if(left <= 0){ return; }
+    this.SetupCards.set(card, left - 1);
+    this.MoveSideDeckCardToMainDeck(sideDeckIndex);
+    this.SetupSideDeck.set(sideDeckIndex, card);
   }
 
   /**
-   * Move a side deck card to the main deck
-   * @param sideDeckIndex - The index of the side deck card to move
+   * Empty a side deck slot on the setup screen.
+   * @param sideDeckIndex - The slot to empty
    */
   static MoveSideDeckCardToMainDeck(sideDeckIndex: number){
-    const card = this.PlayerSideDeck.get(sideDeckIndex);
-    //If the side deck card is valid, add it to the main deck
-    if(card != PazaakCards.INVALID && card < PazaakCards.MAX_CARDS){
-      this.AddCard(card, 1);
+    const card = this.SetupSideDeck.get(sideDeckIndex);
+    if(card != undefined && card != PazaakCards.INVALID){
+      this.SetupCards.set(card, (this.SetupCards.get(card) ?? 0) + 1);
     }
-    //Set the side deck card to an invalid value to clear the slot
-    this.PlayerSideDeck.set(sideDeckIndex, PazaakCards.INVALID);
+    this.SetupSideDeck.set(sideDeckIndex, PazaakCards.INVALID);
+  }
+
+  /** Swap two side deck slots on the setup screen. */
+  static SwapSideDeckCards(a: number, b: number){
+    const card = this.SetupSideDeck.get(a);
+    this.SetupSideDeck.set(a, this.SetupSideDeck.get(b));
+    this.SetupSideDeck.set(b, card);
   }
 
   /**
-   * True once all ten player side deck slots hold a card.
+   * True once all ten slots of the setup screen's side deck hold a card.
    */
   static IsSideDeckComplete(): boolean {
-    return isPazaakSideDeckComplete(this.PlayerSideDeck);
+    return isPazaakSideDeckComplete(this.SetupSideDeck);
   }
 
   /**
@@ -553,9 +622,13 @@ export class PazaakManager {
     if(GameState.MenuManager?.MenuPazaakSetup?.bVisible){
       GameState.MenuManager.MenuPazaakSetup.close();
     }
-    // Quitting before the match starts counts as a loss with nothing wagered,
-    // and still reports back through the end script.
+    // Quitting before the match starts counts as a loss and still reports back
+    // through the end script. It is free in K1; TSL takes the wager, which is a
+    // single credit until the player has placed one.
     this.Won = false;
+    if(this.IsTSL){
+      this.settleWager(this.WagerPlaced ? this.Wager : 1);
+    }
     this.runEndScript();
   }
 
@@ -563,6 +636,20 @@ export class PazaakManager {
   static getPlayerGold(): number {
     const player = GameState.PartyManager?.Player;
     return player ? Math.max(player.getGold() | 0, 0) : 0;
+  }
+
+  /**
+   * Pay out or collect a wager. A game without a wager (MaxWager of zero or
+   * less) leaves the player's credits alone.
+   */
+  static settleWager(wager: number){
+    const player = GameState.PartyManager?.Player;
+    if(!player || this.MaxWager <= 0 || wager <= 0){ return; }
+    const winnings = pazaakWinnings(this.Won, wager, player.getGold());
+    if(winnings !== 0){
+      player.addGold(winnings);
+      GameState.StatusSummaryManager?.UpdateStatus(StatusUpdate.CREDITS, winnings);
+    }
   }
 
   /**
@@ -612,6 +699,9 @@ export class PazaakManager {
       }
       console.log(`PazaakManager: Begin round... ${opener == PazaakTurnMode.PLAYER ? 'Player' : 'Opponent'} starts first.`);
       this.TurnMode = opener;
+      this.SetOver = false;
+      this.PlayerPhase = PazaakPlayerPhase.CLOSED;
+      PazaakTutorial.beginSet();
       for(let i = 0; i < this.Tables.length; i++){
         this.Tables[i].points = 0;
         this.Tables[i].stand = false;
@@ -621,7 +711,13 @@ export class PazaakManager {
           this.Tables[i].cardArea.set(j, undefined);
         }
       }
-      this.AddActionFront(this.TurnMode, PazaakActionType.BEGIN_TURN, [opener]);
+      if(opener == PazaakTurnMode.OPPONENT){
+        // An opponent who opens the set just starts playing.
+        this.AIState = 0;
+        this.AddActionFront(opener, PazaakActionType.AI_DETERMINE_MOVE, [opener]);
+      }else{
+        this.AddActionFront(opener, PazaakActionType.BEGIN_TURN, [opener]);
+      }
       actionStatus = ActionStatus.COMPLETE;
     }
     /**
@@ -633,18 +729,22 @@ export class PazaakManager {
       const table = this.Tables[tableIndex];
       table.handCardPlayed = false;
       if(table.stand){
-        this.AddActionFront(tableIndex, PazaakActionType.END_TURN, [tableIndex, 1]);
-      }else if(tableIndex == PazaakTurnMode.OPPONENT){
-        // The AI's turn always starts with its draw step.
-        this.AIState = 0;
-        this.AddActionFront(tableIndex, PazaakActionType.AI_DETERMINE_MOVE, [tableIndex]);
-        this.AddActionFront(tableIndex, PazaakActionType.WAIT, [0.5, 0]);
-        this.AddActionFront(tableIndex, PazaakActionType.PLAY_GUI_SOUND, ['mgs_startturn']);
-        this.queueTutorialHelp(PazaakTutorial.beginEnemyTurnHelpIfNeeded());
+        // A side that stands is passed over without a word.
+        this.AddActionFront(tableIndex, PazaakActionType.END_TURN, [tableIndex, 1, 1]);
       }else{
-        this.AddActionFront(tableIndex, PazaakActionType.DRAW_CARD, [tableIndex]);
-        this.AddActionFront(tableIndex, PazaakActionType.WAIT, [0.5, 0]);
-        this.AddActionFront(tableIndex, PazaakActionType.PLAY_GUI_SOUND, ['mgs_startturn']);
+        this.TurnLight = tableIndex;
+        this.playSound('mgs_startturn');
+        if(tableIndex == PazaakTurnMode.OPPONENT){
+          // The AI's turn always starts with its draw step.
+          this.AIState = 0;
+          this.AddActionFront(tableIndex, PazaakActionType.AI_DETERMINE_MOVE, [tableIndex]);
+        }else{
+          this.AddActionFront(tableIndex, PazaakActionType.DRAW_CARD, [tableIndex]);
+        }
+        this.AddActionFront(tableIndex, PazaakActionType.WAIT, [this.IsTSL ? 0.1 : 0.4, 0]);
+        if(tableIndex == PazaakTurnMode.OPPONENT){
+          this.queueTutorialHelp(PazaakTutorial.beginEnemyTurnHelpIfNeeded());
+        }
       }
       actionStatus = ActionStatus.COMPLETE;
     }
@@ -662,6 +762,12 @@ export class PazaakManager {
       // Standing is permanent for the rest of the set; ending a turn never clears it.
       if(bStanding){
         table.stand = true;
+      }
+
+      const passedOver = this.GetActionPropertyAsNumber(0, 2) == 1;
+      this.PlayerPhase = PazaakPlayerPhase.CLOSED;
+      if(tableIndex == PazaakTurnMode.PLAYER && !passedOver){
+        this.queueTutorialHelp(PazaakTutorial.beginPlayerTotalHelp(table.points));
       }
 
       if(table.stand){
@@ -703,62 +809,37 @@ export class PazaakManager {
       // -1 tied, 0 player wins, 1 opponent wins
       const result = this.determineSetWinner();
 
-      // Bump the score, then play the set/match sound as the result box opens.
+      // Bump the score and play the set/match sound as the result box opens.
       // The match-deciding set says "match" rather than "set"; a tie has no sound.
       let winCountAfter = 0;
-      if(result == PazaakTurnMode.PLAYER){
-        winCountAfter = ++this.Tables[PazaakTurnMode.PLAYER].winCount;
-        this.AddAction(this.TurnMode, PazaakActionType.PLAY_GUI_SOUND, [
-          pazaakSetOrMatchSfx('player', winCountAfter, this.TargetWins)
-        ]);
-      }else if(result == PazaakTurnMode.OPPONENT){
-        winCountAfter = ++this.Tables[PazaakTurnMode.OPPONENT].winCount;
-        this.AddAction(this.TurnMode, PazaakActionType.PLAY_GUI_SOUND, [
-          pazaakSetOrMatchSfx('opponent', winCountAfter, this.TargetWins)
-        ]);
+      this.SetOver = true;
+      if(result != -1){
+        winCountAfter = ++this.Tables[result].winCount;
+        this.playSound(pazaakSetOrMatchSfx(
+          result == PazaakTurnMode.PLAYER ? 'player' : 'opponent', winCountAfter, this.TargetWins
+        ));
       }
-      this.AddAction(this.TurnMode, PazaakActionType.SHOW_MESSAGE, [
-        pazaakSetResultMessage(result, winCountAfter, this.TargetWins)
-      ]);
 
-      if(this.Tables[PazaakTurnMode.PLAYER].winCount >= this.TargetWins){
-        if(PazaakTutorial.enabled){
-          // The tutorial shows its match-over help and ends the game when closed.
-          this.queueTutorialHelp(PazaakTutorial.beginMatchOverHelp());
-        }else{
-          this.AddAction(this.TurnMode, PazaakActionType.END_GAME, [PazaakTurnMode.PLAYER]);
-        }
-      }else if(this.Tables[PazaakTurnMode.OPPONENT].winCount >= this.TargetWins){
-        if(PazaakTutorial.enabled){
-          this.queueTutorialHelp(PazaakTutorial.beginMatchOverHelp());
-        }else{
-          this.AddAction(this.TurnMode, PazaakActionType.END_GAME, [PazaakTurnMode.OPPONENT]);
-        }
+      // The help and what comes next wait until the result box is closed.
+      const matchOver = winCountAfter >= this.TargetWins;
+      this.AddAction(this.TurnMode, PazaakActionType.SET_OVER_HELP, [matchOver ? 1 : 0]);
+      if(matchOver){
+        this.AddAction(this.TurnMode, PazaakActionType.END_GAME, [result]);
       }else{
-        if(PazaakTutorial.enabled){
-          this.queueTutorialHelp(PazaakTutorial.beginNextSetHelp());
-        }
         this.AddAction(this.TurnMode, PazaakActionType.BEGIN_ROUND);
       }
+      GameState.MenuManager.InGameConfirm.fromStringRef(pazaakSetResultMessage(result, winCountAfter, this.TargetWins));
+      actionStatus = ActionStatus.COMPLETE;
+    }
+    else if(action.type == PazaakActionType.SET_OVER_HELP){
+      const matchOver = this.GetActionPropertyAsNumber(0, 0) == 1;
+      this.queueTutorialHelp(matchOver ? PazaakTutorial.beginMatchOverHelp() : PazaakTutorial.beginNextSetHelp());
       actionStatus = ActionStatus.COMPLETE;
     }
     else if(action.type == PazaakActionType.END_GAME){
       const winner = this.GetActionPropertyAsNumber(0, 0);
       this.Won = winner == PazaakTurnMode.PLAYER;
-      // A MaxWager of zero or less leaves the player's credits untouched.
-      if(this.MaxWager > 0 && this.Wager > 0){
-        // Winning pays the wager; losing costs it, but never below zero credits.
-        const player = GameState.PartyManager.Player;
-        const gold = player ? player.getGold() : 0;
-        const winnings = pazaakWinnings(this.Won, this.Wager, gold);
-        if(player && winnings !== 0){
-          player.addGold(winnings);
-          GameState.StatusSummaryManager?.UpdateStatus(StatusUpdate.CREDITS, winnings);
-        }
-        console.log(`PazaakManager: End game ${winner == PazaakTurnMode.PLAYER ? 'Player' : 'Opponent'} wins! | ${winnings} gold`);
-      }else{
-        console.log(`PazaakManager: End game ${winner == PazaakTurnMode.PLAYER ? 'Player' : 'Opponent'} wins! | credits muted (MaxWager<=0)`);
-      }
+      this.settleWager(this.Wager);
       GameState.MenuManager.MenuPazaakGame.close();
       this.runEndScript();
       actionStatus = ActionStatus.COMPLETE;
@@ -772,40 +853,34 @@ export class PazaakManager {
       const table = this.Tables[tableIndex];
       console.log(`PazaakManager: Draw card ${tableIndex == 0 ? 'Player' : 'Opponent'}`);
 
-      const cardDrawn = this.addGameCard(table, this.drawMainDeckCard()) >= 0;
-      if(tableIndex == PazaakTurnMode.PLAYER){
-        this.applyPlayerLeadStand();
-      }
+      this.addGameCard(table, this.drawMainDeckCard());
+      this.playSound('mgs_drawmain');
 
       // A bust does not end the set on its own: the player may still recover with a
       // side card, and the set resolves once the turn ends.
+      if(table.points > this.TargetPoints){
+        this.playSound('mgs_warnbust');
+      }
+
       if(tableIndex == PazaakTurnMode.PLAYER){
+        this.PlayerPhase = PazaakPlayerPhase.OPEN;
+        const standing = table.stand;
+        if(!standing){
+          this.applyPlayerLeadStand();
+        }
         if(table.stand){
           this.AddActionFront(tableIndex, PazaakActionType.END_TURN, [tableIndex, 1]);
-        }else{
-          this.AddActionFront(tableIndex, PazaakActionType.WAIT, [1, 0]);
         }
-        if(table.points > this.TargetPoints){
-          this.AddActionFront(tableIndex, PazaakActionType.PLAY_GUI_SOUND, ['mgs_warnbust']);
+        // Reaching 20 or filling the board holds a moment; taking the lead does not.
+        if(standing){
+          this.AddActionFront(tableIndex, PazaakActionType.WAIT, [TURN_END_WAIT, 0]);
+          if(!this.IsTSL){
+            this.flashButton('stand', true);
+          }
         }
-        if(cardDrawn){
-          this.AddActionFront(tableIndex, PazaakActionType.PLAY_GUI_SOUND, ['mgs_drawmain']);
-        }
+        this.queueTutorialHelp(PazaakTutorial.beginDrawnCardHelpIfNeeded());
       }else{
-        this.AddActionFront(tableIndex, PazaakActionType.WAIT, [1, 0]);
-        if(table.points > this.TargetPoints){
-          this.AddActionFront(tableIndex, PazaakActionType.PLAY_GUI_SOUND, ['mgs_warnbust']);
-        }
-        this.AddActionFront(tableIndex, PazaakActionType.PLAY_GUI_SOUND, ['mgs_drawmain']);
-      }
-      if(tableIndex == PazaakTurnMode.PLAYER && cardDrawn){
-        // First draw shows the drawn-card help; later draws show bust / twenty help.
-        const drawnHelp = PazaakTutorial.beginDrawnCardHelpIfNeeded();
-        if(drawnHelp){
-          this.queueTutorialHelp(drawnHelp);
-        }else{
-          this.queueTutorialHelp(PazaakTutorial.beginTotalHelp(table.points));
-        }
+        this.waitForOpponent();
       }
       actionStatus = ActionStatus.COMPLETE;
     }
@@ -821,53 +896,28 @@ export class PazaakManager {
       console.log(`PazaakManager: Play hand card ${tableIndex == 0 ? 'Player' : 'Opponent'} ${handIndex} ${flipped ? 'flipped' : 'not flipped'} ${swapped ? 'swapped' : ''}`);
 
       const table = this.Tables[tableIndex];
-      const cardIndex = table.handCards.get(handIndex);
-      if(cardIndex == undefined || cardIndex == PazaakCards.INVALID){
-        console.error(`PazaakManager: Invalid hand card ${handIndex}`);
-        this.Actions.splice(this.Actions.indexOf(action), 1);
-        return;
+      if(this.placeHandCard(tableIndex, handIndex, flipped, swapped)){
+        this.playSound('mgs_playside');
       }
 
-      const template: IPazaakCard = this.Config.data.sideDeckCards[cardIndex];
-      if(template && this.getFirstEmptySlot(table) >= 0){
-        // Flip specials act on the board before the flip card itself is placed.
-        if(cardIndex === PazaakCards.FLIP_2_AND_4){
-          applyBoardFlip(table, [2, 4]);
-        }else if(cardIndex === PazaakCards.FLIP_3_AND_6){
-          applyBoardFlip(table, [3, 6]);
-        }
-
-        const delta = resolveSideCardDelta(template, cardIndex, flipped, swapped, table);
-        const label = sideCardDisplayLabel(template, cardIndex, flipped, swapped);
-        if(cardIndex === PazaakCards.TIE_BREAKER){
-          table.tieBreaker = true;
-        }
-
-        this.addGameCard(table, {
-          ...template,
-          flipped,
-          cardId: cardIndex,
-          playedValue: delta,
-          modifierLabel: cardIndex === PazaakCards.DOUBLE && delta !== 0
-            ? (delta > 0 ? `+${delta}` : `${delta}`)
-            : label
-        });
-        table.handCards.set(handIndex, PazaakCards.INVALID);
-        table.flipCards.set(handIndex, false);
-        table.swapValueCards.set(handIndex, false);
-        table.handCardPlayed = true;
-        if(tableIndex == PazaakTurnMode.PLAYER){
+      if(tableIndex == PazaakTurnMode.PLAYER){
+        // Played from the tutorial's warning, a card takes effect without the wait.
+        const warned = this.GetActionPropertyAsNumber(0, 4) == 1;
+        this.PlayerPhase = PazaakPlayerPhase.CARD_PLAYED;
+        if(!warned && !table.stand){
           this.applyPlayerLeadStand();
         }
+        // A player who reaches 20, fills the board, or (TSL) takes the lead over a
+        // standing opponent stands automatically.
+        if(table.stand){
+          this.AddActionFront(tableIndex, PazaakActionType.END_TURN, [tableIndex, 1]);
+        }
+        if(!warned){
+          this.AddActionFront(tableIndex, PazaakActionType.WAIT, [TURN_END_WAIT, 0]);
+        }
+      }else{
+        this.waitForOpponent();
       }
-
-      // A player who reaches 20, fills the board, or (TSL) takes the lead over a
-      // standing opponent stands automatically. The AI's next step handles its own.
-      if(tableIndex == PazaakTurnMode.PLAYER && table.stand){
-        this.AddActionFront(tableIndex, PazaakActionType.END_TURN, [tableIndex, 1]);
-      }
-      this.AddActionFront(tableIndex, PazaakActionType.WAIT, [1, 0]);
-      this.AddActionFront(tableIndex, PazaakActionType.PLAY_GUI_SOUND, ['mgs_playside']);
 
       actionStatus = ActionStatus.COMPLETE;
     }
@@ -884,7 +934,6 @@ export class PazaakManager {
         case PazaakAIResult.DRAW:
           this.AddActionFront(tableIndex, PazaakActionType.AI_DETERMINE_MOVE, [tableIndex]);
           this.AddActionFront(tableIndex, PazaakActionType.DRAW_CARD, [tableIndex]);
-          this.AddActionFront(tableIndex, PazaakActionType.WAIT, [0.4, 0]);
           break;
         case PazaakAIResult.PLAY_SIDE:
           this.AddActionFront(tableIndex, PazaakActionType.AI_DETERMINE_MOVE, [tableIndex]);
@@ -894,13 +943,21 @@ export class PazaakManager {
             decision.flipped ? 1 : 0,
             decision.swapped ? 1 : 0
           ]);
-          this.AddActionFront(tableIndex, PazaakActionType.WAIT, [0.4, 0]);
           break;
         case PazaakAIResult.STAND:
+          this.Tables[tableIndex].stand = true;
+          this.playSound('gui_click');
+          if(!this.IsTSL){
+            this.flashButton('stand', false);
+          }
           this.AddActionFront(tableIndex, PazaakActionType.END_TURN, [tableIndex, 1]);
+          this.AddActionFront(tableIndex, PazaakActionType.WAIT, [TURN_END_WAIT, 0]);
           break;
         case PazaakAIResult.PASS:
+          this.playSound('gui_click');
+          this.flashButton('endTurn', false);
           this.AddActionFront(tableIndex, PazaakActionType.END_TURN, [tableIndex, 0]);
+          this.AddActionFront(tableIndex, PazaakActionType.WAIT, [TURN_END_WAIT, 0]);
           break;
         case PazaakAIResult.DONE:
         default:
@@ -919,6 +976,77 @@ export class PazaakManager {
     if(actionStatus == ActionStatus.COMPLETE){
       this.Actions.splice(this.Actions.indexOf(action), 1);
     }
+  }
+
+  static playSound(name: string){
+    GameState.guiAudioEmitter?.playSoundFireAndForget(name);
+  }
+
+  /** Hold the opponent's card on the table a moment before its next step. */
+  private static waitForOpponent(){
+    const tableIndex = PazaakTurnMode.OPPONENT;
+    this.AddActionFront(tableIndex, PazaakActionType.WAIT, [this.IsTSL ? 0.2 : 0.8, 0]);
+    this.queueTutorialHelp(PazaakTutorial.beginTwentyHelp(this.Tables[tableIndex].points));
+  }
+
+  static flashButton(button: 'endTurn' | 'stand', player: boolean){
+    this.ButtonFlashes[button] = { time: PAZAAK_FLASH_TIME, player };
+  }
+
+  static updateButtonFlashes(delta: number){
+    for(const button of ['endTurn', 'stand'] as const){
+      const flash = this.ButtonFlashes[button];
+      if(flash && (flash.time -= delta) < 0){
+        this.ButtonFlashes[button] = undefined;
+      }
+    }
+  }
+
+  /** The player may play a hand card now. */
+  static canPlayHandCard(): boolean {
+    return this.PlayerPhase == PazaakPlayerPhase.OPEN && !this.Tables[PazaakTurnMode.PLAYER].stand;
+  }
+
+  /** The player may end the turn or stand now. */
+  static canEndTurn(): boolean {
+    return this.PlayerPhase != PazaakPlayerPhase.CLOSED && !this.Tables[PazaakTurnMode.PLAYER].stand;
+  }
+
+  /**
+   * Move a hand card to the board and apply what it does.
+   * @returns false when there is no such card or no room for it
+   */
+  private static placeHandCard(tableIndex: number, handIndex: number, flipped: boolean, swapped: boolean): boolean {
+    const table = this.Tables[tableIndex];
+    const cardIndex = table.handCards.get(handIndex);
+    const template = this.Config.data.sideDeckCards[cardIndex];
+    if(!template || this.getFirstEmptySlot(table) < 0){
+      return false;
+    }
+    // Flip specials act on the board before the flip card itself is placed.
+    if(cardIndex === PazaakCards.FLIP_2_AND_4){
+      applyBoardFlip(table, [2, 4]);
+    }else if(cardIndex === PazaakCards.FLIP_3_AND_6){
+      applyBoardFlip(table, [3, 6]);
+    }
+
+    const delta = resolveSideCardDelta(template, cardIndex, flipped, swapped, table);
+    if(cardIndex === PazaakCards.TIE_BREAKER){
+      table.tieBreaker = true;
+    }
+
+    this.addGameCard(table, {
+      ...template,
+      flipped,
+      cardId: cardIndex,
+      playedValue: delta,
+      modifierLabel: playedCardLabel(template, cardIndex, flipped, delta)
+    });
+    table.handCards.set(handIndex, PazaakCards.INVALID);
+    table.flipCards.set(handIndex, false);
+    table.swapValueCards.set(handIndex, false);
+    table.handCardPlayed = true;
+    return true;
   }
 
   static GetActionPropertyAsString(actionIndex: number, propertyIndex: number): string {
@@ -1232,6 +1360,10 @@ export class PazaakManager {
     this.MainDeck = [];
     this.MainDeckIndex = -1;
     this.PlayerOpensNextSet = true;
+    this.PlayerPhase = PazaakPlayerPhase.CLOSED;
+    this.TurnLight = PazaakTurnMode.PLAYER;
+    this.SetOver = false;
+    this.ButtonFlashes = {};
 
     this.ClearActions();
     this.AddAction(this.TurnMode, PazaakActionType.BEGIN_ROUND);
@@ -1249,13 +1381,15 @@ export class PazaakManager {
   /**
    * Play a card from the player's hand
    * @param handIndex - The index of the card to play
+   * @param warned - The player accepted the tutorial's warning about it
    */
-  static AddPlayHandCardAction(tableIndex: number, handIndex: number, flipped: boolean = false, swapped: boolean = false){
+  static AddPlayHandCardAction(tableIndex: number, handIndex: number, flipped: boolean = false, swapped: boolean = false, warned: boolean = false){
     this.AddActionFront(tableIndex, PazaakActionType.PLAY_HAND_CARD, [
       tableIndex,
       handIndex,
       flipped ? 1 : 0,
-      swapped ? 1 : 0
+      swapped ? 1 : 0,
+      warned ? 1 : 0
     ]);
   }
 
@@ -1268,29 +1402,28 @@ export class PazaakManager {
   }
 
   /**
-   * Show tutorial help in an OK-only InGameConfirm.
-   * ProcessActionQueue is already paused while the confirm is visible.
+   * Show tutorial help. The action queue holds while its box is open.
    */
-  static queueTutorialHelp(strRef: number){
-    if(!strRef){ return; }
-    const confirm = GameState.MenuManager?.InGameConfirm;
-    if(!confirm){ return; }
-    confirm.showConfirmDialog(
-      strRef,
-      () => { PazaakManager.onTutorialHelpClosed(strRef); },
-      () => { PazaakManager.onTutorialHelpClosed(strRef); }
+  static queueTutorialHelp(help: PazaakHelp | undefined){
+    if(!help){ return; }
+    GameState.MenuManager?.InGameConfirm?.showHelp(
+      help.pages,
+      (accepted: boolean) => { PazaakManager.onTutorialHelpClosed(help, accepted); },
+      help.okText,
+      help.cancelText
     );
-    confirm.showCancel = false;
-    confirm.resizeModal?.();
   }
 
   /**
    * React to a tutorial help dialog being closed.
    */
-  static onTutorialHelpClosed(closedStrRef: number){
-    const result = PazaakTutorial.onHelpClosed(closedStrRef);
+  static onTutorialHelpClosed(help: PazaakHelp, accepted: boolean){
+    const result = PazaakTutorial.onHelpClosed(help, accepted);
     switch(result.action){
-      case PazaakTutorialAction.FORCE_STAND:
+      case PazaakTutorialAction.END_TURN:
+        this.AddEndTurnAction(PazaakTurnMode.PLAYER);
+        break;
+      case PazaakTutorialAction.STAND:
         this.AddStandAction(PazaakTurnMode.PLAYER);
         break;
       case PazaakTutorialAction.PLAY_SIDE: {
@@ -1299,7 +1432,7 @@ export class PazaakManager {
           const table = this.Tables[PazaakTurnMode.PLAYER];
           const flipped = !!table.flipCards.get(handIndex);
           const swapped = !!table.swapValueCards.get(handIndex);
-          this.AddPlayHandCardAction(PazaakTurnMode.PLAYER, handIndex, flipped, swapped);
+          this.AddPlayHandCardAction(PazaakTurnMode.PLAYER, handIndex, flipped, swapped, true);
           PazaakTutorial.pendingHandIndex = -1;
         }
         break;
@@ -1317,24 +1450,27 @@ export class PazaakManager {
       default:
         break;
     }
-    if(result.nextStrRef){
-      this.queueTutorialHelp(result.nextStrRef);
-    }
+    this.queueTutorialHelp(result.next);
   }
 
   /**
-   * End the turn
+   * End the turn, after a moment
    */
   static AddEndTurnAction(tableIndex: number){
     this.ClearActions();
+    this.PlayerPhase = PazaakPlayerPhase.CLOSED;
+    this.AddAction(tableIndex, PazaakActionType.WAIT, [TURN_END_WAIT, 0]);
     this.AddAction(tableIndex, PazaakActionType.END_TURN, [tableIndex, 0]);
   }
 
   /**
    * Player stands
    */
-  static AddStandAction(tableIndex: number  ){
+  static AddStandAction(tableIndex: number){
     this.ClearActions();
+    this.PlayerPhase = PazaakPlayerPhase.CLOSED;
+    this.Tables[tableIndex].stand = true;
+    this.AddAction(tableIndex, PazaakActionType.WAIT, [TURN_END_WAIT, 0]);
     this.AddAction(tableIndex, PazaakActionType.END_TURN, [tableIndex, 1]);
   }
 

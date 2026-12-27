@@ -55,6 +55,7 @@ export function createGuiUniforms(): Record<string, GUIUniform> {
     fillDiffuse: { value: new Color(1, 1, 1) },
     edgeOpacity: { value: 1 },
     fillOpacity: { value: 1 },
+    highlightFillOpacity: { value: 1 },
     enableFrame: { value: 1 },
     enableFill: { value: 1 },
     fillFlipY: { value: 0 },

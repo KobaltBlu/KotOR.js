@@ -9,6 +9,7 @@ import { TwoDAObject } from "@core/resource/TwoDAObject";
 
 const TLK_OK = 1580;
 const TLK_CONTINUE = 38623;
+const TLK_BACK = 38624;
 
 /**
  * InGameConfirm class.
@@ -37,6 +38,10 @@ export class InGameConfirm extends GameMenu {
   private tutorialPage: number = 0;
   /** What the tutorial interrupted. */
   private tutorialPerform?: () => void;
+  /** A paged help box (the Pazaak tutorial): its pages, its texts and what closing it does. */
+  private help?: { pages: readonly number[], page: number, okText?: number, cancelText?: number, onClose: (accepted: boolean) => void };
+  /** The layout's own Cancel text, while a help box shows another. */
+  private cancelText?: string;
   /** The tutorial stopped the world, so closing it sets it going again. */
   private tutorialPaused: boolean = false;
 
@@ -72,11 +77,7 @@ export class InGameConfirm extends GameMenu {
 
       this.BTN_CANCEL.addEventListener('click', (e) => {
         e.stopPropagation();
-        console.log('BTN_CANCEL clicked', this.onCancel);
-        if(typeof this.onCancel === 'function'){
-          this.onCancel();
-        }
-        this.close();
+        this.pressCancel();
       });
       this._button_b = this.BTN_CANCEL;
 
@@ -88,6 +89,14 @@ export class InGameConfirm extends GameMenu {
 
   /** A tutorial turns its page first; what it interrupted runs once the box is gone. */
   protected pressOk(){
+    if(this.help){
+      if(this.help.page < this.help.pages.length - 1){
+        this.showHelpPage(this.help.page + 1);
+      }else{
+        this.closeHelp(true);
+      }
+      return;
+    }
     if(this.tutorialRow >= 0 && this.showTutorialPage(this.tutorialRow, this.tutorialPage + 1)){
       this.recalculatePosition();
       this.LB_MESSAGE.updateList();
@@ -101,6 +110,70 @@ export class InGameConfirm extends GameMenu {
     perform?.();
   }
 
+  protected pressCancel(){
+    if(this.help){
+      if(this.help.page > 0){
+        this.showHelpPage(this.help.page - 1);
+      }else{
+        this.closeHelp(false);
+      }
+      return;
+    }
+    if(typeof this.onCancel === 'function'){
+      this.onCancel();
+    }
+    this.close();
+  }
+
+  /**
+   * Show help pages: Continue turns to the next, Back to the one before. Given
+   * a cancel text, the first page asks a question instead. `onClose` runs once
+   * the box is gone, so it may open the next one.
+   */
+  showHelp(pages: readonly number[], onClose: (accepted: boolean) => void, okText?: number, cancelText?: number){
+    if(!pages.length){ return; }
+    this.endTutorial();
+    this.help = { pages, page: 0, okText, cancelText, onClose };
+    this.onOk = () => {};
+    this.onCancel = () => {};
+    this.showHelpPage(0);
+    this.open();
+  }
+
+  private showHelpPage(page: number){
+    const help = this.help!;
+    help.page = page;
+    this.LB_MESSAGE.extent.top = 0;
+    this.LB_MESSAGE.setItem(GameState.TLKManager.GetStringById(help.pages[page]).Value);
+    this.messageBoxHeight = this.LB_MESSAGE.children[0].textSize.y;
+    this.LB_MESSAGE.extent.height = this.LB_MESSAGE.height = this.messageBoxHeight;
+    this.LB_MESSAGE.resizeControl();
+    this.showOk = true;
+    this.showCancel = page > 0 || help.cancelText !== undefined;
+    this.cancelText ??= this.BTN_CANCEL?.getText();
+    this.setOkText(help.okText ?? TLK_CONTINUE);
+    this.BTN_CANCEL?.setText(GameState.TLKManager.GetStringById(page > 0 ? TLK_BACK : help.cancelText ?? TLK_BACK).Value);
+    this.resizeModal();
+    this.recalculatePosition();
+    this.LB_MESSAGE.updateList();
+  }
+
+  private closeHelp(accepted: boolean){
+    const onClose = this.help!.onClose;
+    this.close();
+    onClose(accepted);
+  }
+
+  private endHelp(){
+    if(!this.help) return;
+    this.help = undefined;
+    this.setOkText(TLK_OK);
+    if(this.cancelText !== undefined){
+      this.BTN_CANCEL?.setText(this.cancelText);
+      this.cancelText = undefined;
+    }
+  }
+
   close(){
     super.close();
     this.endTutorial();
@@ -111,6 +184,7 @@ export class InGameConfirm extends GameMenu {
   }
 
   private endTutorial(){
+    this.endHelp();
     if(this.tutorialRow < 0) return;
     this.tutorialRow = -1;
     this.tutorialPage = 0;

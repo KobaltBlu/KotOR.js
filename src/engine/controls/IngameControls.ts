@@ -15,6 +15,7 @@ import { BitWise } from "@core/utility/BitWise";
 import { GameObjectType } from "@core/enums/module/GameObjectType";
 import { ClientCameraMode } from "@engine/enums/engine/ClientCameraMode";
 import { GUIControlTypeMask } from "@core/enums/gui/GUIControlTypeMask";
+import { GUIDrag } from "@engine/gui/GUIDrag";
 import { GUIControlEventFactory } from "@engine/gui/GUIControlEventFactory";
 import { Keyboard } from "@engine/controls/Keyboard";
 import { GamePad } from "@engine/controls/GamePad";
@@ -545,6 +546,9 @@ export class IngameControls {
         GameState.scene_cursor_holder.visible = true;
       }
 
+      if(Mouse.leftDown && Mouse.clickItem?.drag){
+        GUIDrag.track(Mouse.clickItem, event.clientX, event.clientY);
+      }
       this.forwardDragToDownItem();
     });
 
@@ -573,6 +577,9 @@ export class IngameControls {
 
       // Only logical left release drives GUI / world click / dialog skip
       if(logical !== 'left'){
+        if(logical === 'right'){
+          GameState.MenuManager.GetForegroundMenu()?.onRightClick();
+        }
         return;
       }
 
@@ -624,6 +631,7 @@ export class IngameControls {
 
     const customEvent = GUIControlEventFactory.generateEventObject();
 
+    GUIDrag.cancel();
     Mouse.downItem = null;
     Mouse.clickItem = null;
     Mouse.shiftKey = !!shift;
@@ -688,6 +696,16 @@ export class IngameControls {
 
     if(!Mouse.pointerLock){
       Mouse.Update( clientX, clientY );
+    }
+
+    // Letting go of a dragged picture drops it instead of clicking.
+    if(GUIDrag.active){
+      Mouse.downItem = undefined;
+      Mouse.clickItem = undefined;
+      Mouse.doubleClick = false;
+      Mouse.leftClick = false;
+      GUIDrag.drop();
+      return;
     }
 
     //If the NoClickTimer is active then we will return out of this function

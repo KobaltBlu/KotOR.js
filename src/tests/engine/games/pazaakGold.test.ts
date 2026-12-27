@@ -8,6 +8,7 @@ import { PazaakConfig as PazaakConfig_TSL } from '@engine/games/tsl/minigames/pa
 import type { IPazaakTable } from '@core/interface/minigames/IPazaakTable';
 import {
   applyBoardFlip,
+  playedCardLabel,
   previewBoardFlip,
   resolveSideCardDelta,
   sideCardDisplayLabel,
@@ -49,7 +50,7 @@ describe('TSL Pazaak gold specials', () => {
     const card = side[PazaakCards.PLUS_MINUS_1_OR_2];
     expect(resolveSideCardDelta(card, PazaakCards.PLUS_MINUS_1_OR_2, false, false, table)).toBe(1);
     expect(resolveSideCardDelta(card, PazaakCards.PLUS_MINUS_1_OR_2, true, true, table)).toBe(-2);
-    expect(sideCardDisplayLabel(card, PazaakCards.PLUS_MINUS_1_OR_2, false, true)).toBe('+2');
+    expect(sideCardDisplayLabel(card, PazaakCards.PLUS_MINUS_1_OR_2, false, true)).toBe('2');
   });
 
   it('Tie Breaker ±1T', () => {
@@ -58,6 +59,16 @@ describe('TSL Pazaak gold specials', () => {
     expect(resolveSideCardDelta(card, PazaakCards.TIE_BREAKER, false, false, table)).toBe(1);
     expect(resolveSideCardDelta(card, PazaakCards.TIE_BREAKER, true, false, table)).toBe(-1);
     expect(sideCardDisplayLabel(card, PazaakCards.TIE_BREAKER, true, false)).toBe('-1T');
+  });
+
+  it('played specials show their value', () => {
+    const label = (id: PazaakCards, flipped: boolean, value: number) => playedCardLabel(side[id], id, flipped, value);
+    expect(label(PazaakCards.DOUBLE, false, 5)).toBe('5');
+    expect(label(PazaakCards.DOUBLE, false, 0)).toBe('D');
+    expect(label(PazaakCards.FLIP_2_AND_4, false, 0)).toBe('0');
+    expect(label(PazaakCards.PLUS_MINUS_1_OR_2, true, -1)).toBe('-1');
+    expect(label(PazaakCards.TIE_BREAKER, true, -1)).toBe('-1T');
+    expect(label(PazaakCards.PLUS_MINUS_3, false, 3)).toBe('+3');
   });
 
   it('Double copies last played value', () => {
@@ -85,13 +96,20 @@ describe('TSL Pazaak gold specials', () => {
     other.cardArea.set(0, card(4));
     other.points = 4;
 
-    expect(previewBoardFlip(own, [2, 4])).toBe(-2);
+    own.cardArea.set(4, { ...card(2), name: 'plus/minus', cardId: PazaakCards.PLUS_MINUS_2, reversible: true, modifier: [2, -2], modifierLabel: '+2' });
+    own.points = 12;
+
+    expect(previewBoardFlip(own, [2, 4])).toBe(-4);
     applyBoardFlip(own, [2, 4]);
     expect(own.cardArea.get(0)!.playedValue).toBe(-2);
     expect(own.cardArea.get(1)!.playedValue).toBe(-4);
     expect(own.cardArea.get(2)!.playedValue).toBe(-2);
     expect(own.cardArea.get(3)!.playedValue).toBe(6);
-    expect(own.points).toBe(-2);
+    expect(own.cardArea.get(4)!.playedValue).toBe(-2);
+    expect(own.points).toBe(-4);
+    // Only the plus/minus card turns over and keeps a signed text.
+    expect([0, 1, 4].map((i) => own.cardArea.get(i)!.modifierLabel)).toEqual(['-2', '-4', '-2']);
+    expect([0, 1, 4].map((i) => !!own.cardArea.get(i)!.flipped)).toEqual([false, false, true]);
     expect(other.cardArea.get(0)!.playedValue).toBe(4);
     expect(other.points).toBe(4);
   });

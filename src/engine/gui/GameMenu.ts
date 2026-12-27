@@ -754,6 +754,16 @@ export class GameMenu {
     return [overlay.scrim];
   }
 
+  /** The right mouse button was released over the menu. */
+  onRightClick(): void {}
+
+  /** Is the cursor over `control`, whether or not it can be clicked or is showing? */
+  isCursorOver(control: GUIControl | undefined): boolean {
+    if(!control) return false;
+    const local = control.getPanelLocalMouse();
+    return control.hitCheckMouse(local.x, local.y);
+  }
+
   setScale(scale = 1.0){
 
     this.scale = scale;

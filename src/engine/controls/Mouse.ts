@@ -89,9 +89,9 @@ export class Mouse {
     Mouse.lastPressY = clientY;
   }
 
-  /** Has the pointer left the spot of the last primary press? */
-  static movedSincePress(clientX: number, clientY: number): boolean {
-    return clientX !== Mouse.lastPressX || clientY !== Mouse.lastPressY;
+  /** Is the pointer more than `slop` pixels from the last primary press, on either axis? */
+  static movedSincePress(clientX: number, clientY: number, slop: number = 0): boolean {
+    return Math.abs(clientX - Mouse.lastPressX) > slop || Math.abs(clientY - Mouse.lastPressY) > slop;
   }
 
   /** g_bShiftActionState — full-stack give/transfer when true. */

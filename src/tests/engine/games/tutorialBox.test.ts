@@ -24,7 +24,7 @@ beforeEach(() => {
   jest.restoreAllMocks();
   jest.spyOn(GameMenu.prototype, 'open').mockImplementation(function(this: any){ this.bVisible = true; });
   jest.spyOn(GameMenu.prototype, 'close').mockImplementation(function(this: any){ this.bVisible = false; });
-  const button = () => ({ text: '', setText(text: string){ this.text = text; }, show(){}, hide(){} });
+  const button = () => ({ text: '', setText(text: string){ this.text = text; }, getText(){ return this.text; }, show(){}, hide(){} });
   box = Object.create(InGameConfirm.prototype);
   Object.assign(box, {
     tutorialRow: -1, tutorialPage: 0, tutorialPaused: false,
@@ -32,6 +32,7 @@ beforeEach(() => {
     LB_MESSAGE: { extent: {}, children: [{ textSize: { y: 40 } }], text: '', setItem(text: string){ this.text = text; }, resizeControl(){}, updateList(){} },
     resizeModal(){}, recalculatePosition(){},
   });
+  box.BTN_CANCEL.text = 'Cancel';
   G.GameKey = GameEngineType.KOTOR;
   G.Mode = EngineMode.INGAME;
   G.State = EngineState.RUNNING;
@@ -79,6 +80,37 @@ describe('tutorial box', () => {
     G.TutorialWindowTracker[34] = true;
     box.pressOk();
     expect(TutorialManager.showWindow(34, performed as any)).toBe(false);
+  });
+});
+
+describe('Pazaak help box', () => {
+  it('turns pages forward and back and reports the last one', () => {
+    const closed = jest.fn();
+    box.showHelp([1, 2], closed);
+    expect([box.LB_MESSAGE.text, box.BTN_OK.text, box.showCancel]).toEqual(['tlk 1', 'tlk 38623', false]);
+    box.pressOk();
+    expect([box.LB_MESSAGE.text, box.BTN_CANCEL.text, box.showCancel]).toEqual(['tlk 2', 'tlk 38624', true]);
+    box.pressCancel();
+    expect([box.LB_MESSAGE.text, box.showCancel]).toEqual(['tlk 1', false]);
+    box.pressOk();
+    expect(closed).not.toHaveBeenCalled();
+    box.pressOk();
+    expect(closed.mock.calls).toEqual([[true]]);
+    expect([box.bVisible, box.BTN_OK.text, box.BTN_CANCEL.text]).toEqual([false, 'tlk 1580', 'Cancel']);
+  });
+
+  it('opens the next box from the one that closed', () => {
+    box.showHelp([1], () => box.showHelp([2], () => {}));
+    box.pressOk();
+    expect([box.bVisible, box.LB_MESSAGE.text]).toEqual([true, 'tlk 2']);
+  });
+
+  it('asks a question with its own buttons', () => {
+    const closed = jest.fn();
+    box.showHelp([1], closed, 32333, 38626);
+    expect([box.BTN_OK.text, box.BTN_CANCEL.text, box.showCancel]).toEqual(['tlk 32333', 'tlk 38626', true]);
+    box.pressCancel();
+    expect(closed.mock.calls).toEqual([[false]]);
   });
 });
 

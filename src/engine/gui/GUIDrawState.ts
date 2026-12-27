@@ -66,6 +66,8 @@ export interface GUIChromeState {
   opacity: GUIValue<number>;
   edgeOpacity: GUIValue<number>;
   fillOpacity: GUIValue<number>;
+  /** Extra opacity of the highlight's fill. */
+  highlightFillOpacity?: GUIValue<number>;
   /** 1 while hovered. */
   hovered: GUIValue<number>;
   /** 0 swaps border for highlight, 1 lays the highlight over the border. */

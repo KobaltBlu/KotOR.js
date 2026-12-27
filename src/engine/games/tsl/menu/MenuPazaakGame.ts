@@ -3,7 +3,6 @@ import { MenuPazaakGame as K1_MenuPazaakGame } from "@engine/games/kotor/menu/Me
 import { GameState } from "@engine/runtime/GameState";
 import { PazaakTurnMode } from "@core/enums/minigames/PazaakTurnMode";
 import { PazaakHandSlots } from "@core/enums/minigames/PazaakHandSlots";
-import { PazaakTutorial } from "@engine/minigames/PazaakTutorial";
 import { PazaakCards } from "@core/enums/minigames/PazaakCards";
 import { isFlippablePazaakCard } from "@engine/minigames/pazaakRules";
 
@@ -126,9 +125,6 @@ export class MenuPazaakGame extends K1_MenuPazaakGame {
         if(!btn){ continue; }
         const handIndex = i;
         btn.addEventListener('click', () => {
-          if(this.noClicks() || GameState.PazaakManager.Tables[0].handCardPlayed){
-            return;
-          }
           this.changeHandCard(PazaakTurnMode.PLAYER, handIndex);
         });
       }
@@ -143,6 +139,9 @@ export class MenuPazaakGame extends K1_MenuPazaakGame {
       resolve();
     });
   }
+
+  protected readonly playsOnDoubleClick = false;
+  protected readonly flashesOnStand = false;
 
   roundOffTexture = 'pz_rounds_off';
 
@@ -179,22 +178,6 @@ export class MenuPazaakGame extends K1_MenuPazaakGame {
     return this.getControlByName(`BTN_CHANGE${cardIndex}`) as GUIButton | undefined;
   }
 
-  playHandCard(tableIndex: number, cardIndex: number){
-    const table = GameState.PazaakManager.Tables[tableIndex];
-    const flipped = !!table.flipCards.get(cardIndex);
-    const swapped = !!table.swapValueCards.get(cardIndex);
-    // Tutorial: warn if tutorial + total < 13.
-    if(tableIndex === PazaakTurnMode.PLAYER && PazaakTutorial.enabled){
-      if(table.points < 13){
-        GameState.PazaakManager.queueTutorialHelp(
-          PazaakTutorial.beginPlaySideLowWarn(cardIndex)
-        );
-        return;
-      }
-    }
-    GameState.PazaakManager.AddPlayHandCardAction(tableIndex, cardIndex, flipped, swapped);
-  }
-
   rebuild(){
     super.rebuild();
 
@@ -226,7 +209,6 @@ export class MenuPazaakGame extends K1_MenuPazaakGame {
         // Only the ±1/±2 card (negateModifier in config) can CHANGE.
         if(slot === PazaakCards.PLUS_MINUS_1_OR_2){
           changeBtn.show();
-          changeBtn.disableSelection = this.noClicks() || table.handCardPlayed;
         }else{
           changeBtn.hide();
         }

@@ -1,4 +1,5 @@
 import type { PadControlGlyph } from "@engine/gui/GameMenu";
+import { Mouse } from "@engine/controls/Mouse";
 import { GameState } from "@engine/runtime/GameState";
 import { GameMenu } from "@engine/gui";
 import type { GUILabel, GUIButton } from "@engine/gui";
@@ -9,6 +10,10 @@ const TLK_MAX_WAGER = 32321;
 const TLK_YOUR_CREDITS = 38600;
 /** TLK 42424: "Quit Pazaak?" confirmation */
 const TLK_QUIT_PAZAAK_CONFIRM = 42424;
+
+/** Seconds a wager button is held before it repeats, and between repeats. */
+const WAGER_REPEAT_DELAY = 0.5;
+const WAGER_REPEAT_INTERVAL = 1 / 15;
 
 /**
  * MenuPazaakWager class.
@@ -57,23 +62,54 @@ export class MenuPazaakWager extends GameMenu {
       });
 
       /**
-       * BTN_LESS: Decrease the wager
+       * BTN_LESS / BTN_MORE: a press changes the wager by one, and holding the
+       * button keeps changing it. Pad clicks carry no mouse event.
        */
-      this.BTN_LESS.addEventListener('click', () => {
-        GameState.PazaakManager.DecreaseWager();
-        this.rebuild();
-      });
-
-      /**
-       * BTN_MORE: Increase the wager
-       */
-      this.BTN_MORE.addEventListener('click', () => {
-        GameState.PazaakManager.IncreaseWager();
-        this.rebuild();
-      });
+      for(const [button, amount] of [[this.BTN_LESS, -1], [this.BTN_MORE, 1]] as const){
+        button.addEventListener('mouseDown', () => {
+          this.heldAmount = amount;
+          this.repeatTimer = WAGER_REPEAT_DELAY;
+          this.changeWager(amount);
+        });
+        button.addEventListener('mouseUp', () => { this.heldAmount = 0; });
+        button.addEventListener('click', (event: unknown, mouseEvent?: unknown) => {
+          if(!mouseEvent) this.changeWager(amount);
+        });
+      }
 
       resolve();
     });
+  }
+
+  /** The held button's change to the wager, 0 when neither is held. */
+  private heldAmount = 0;
+  private repeatTimer = 0;
+
+  private changeWager(amount: number){
+    const before = GameState.PazaakManager.Wager;
+    if(amount > 0){
+      GameState.PazaakManager.IncreaseWager(amount);
+    }else{
+      GameState.PazaakManager.DecreaseWager(-amount);
+    }
+    if(GameState.PazaakManager.Wager !== before){
+      GameState.guiAudioEmitter?.playSoundFireAndForget?.('gui_scroll');
+    }
+    this.rebuild();
+  }
+
+  update(delta: number){
+    super.update(delta);
+    if(!this.heldAmount) return;
+    if(!Mouse.leftDown){
+      this.heldAmount = 0;
+      return;
+    }
+    this.repeatTimer -= delta;
+    while(this.repeatTimer <= 0){
+      this.repeatTimer += WAGER_REPEAT_INTERVAL;
+      this.changeWager(this.heldAmount);
+    }
   }
 
   /**
@@ -95,6 +131,7 @@ export class MenuPazaakWager extends GameMenu {
    */
   private handleWagerClicked(){
     GameState.guiAudioEmitter?.playSoundFireAndForget?.('gui_click');
+    GameState.PazaakManager.WagerPlaced = true;
     this.close();
   }
 
@@ -104,6 +141,7 @@ export class MenuPazaakWager extends GameMenu {
 
   show() {
     super.show();
+    this.heldAmount = 0;
     this.rebuild();
   }
 

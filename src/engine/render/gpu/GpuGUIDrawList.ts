@@ -309,6 +309,7 @@ export class GpuGUIDrawList {
       const highlight = mode !== 0 && maps.hasHighlight.value > 0.5 ? textureName(maps.highlightMap) : null;
       if (!border && !highlight) continue;
       const alpha = frame ? s.edgeOpacity.value : s.fillOpacity.value;
+      const highlightAlpha = frame ? alpha : alpha * (s.highlightFillOpacity?.value ?? 1);
       const tint = frame ? s.diffuse.value : s.fillDiffuse.value;
       const highlightTint = frame ? s.highlightDiffuse.value : s.fillDiffuse.value;
       const item = this.item(order, z, seq, border, highlight);
@@ -328,7 +329,7 @@ export class GpuGUIDrawList {
           continue;
         }
         this.vertex(item, positions[v * 2], positions[v * 2 + 1], uvs[v * 2], flip ? 1 - uvs[v * 2 + 1] : uvs[v * 2 + 1],
-          tint, border ? alpha : 0, highlightTint, highlight ? alpha : 0, mode, opacity);
+          tint, border ? alpha : 0, highlightTint, highlight ? highlightAlpha : 0, mode, opacity);
       }
       this.out.push(item);
     }
