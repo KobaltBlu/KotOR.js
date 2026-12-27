@@ -579,7 +579,9 @@ export class AudioEmitter {
       }catch(e){}
       this.releaseVoiceId((sound as any).__priorityVoiceId);
     }
+    const hadSounds = this.ffsounds.length > 0;
     this.ffsounds.length = 0;
+    if(hadSounds) this.onOneShotGone?.();
   }
 
   async load(): Promise<void> {
@@ -680,6 +682,9 @@ export class AudioEmitter {
   ffsounds: AudioBufferSourceNode[] = [];
 
   /** A oneshot finished: free it and its voice. Reads the source from the event, so it still works after the source is moved to another context. */
+  /** Told whenever a one-off sound is gone: played out, cut off for another, or out of earshot. */
+  onOneShotGone?: () => void;
+
   private onFireAndForgetEnded = (event: Event): void => {
     const sound = event.target as AudioBufferSourceNode;
     try{ sound.disconnect(); }catch(e){}
@@ -687,6 +692,7 @@ export class AudioEmitter {
     const index = this.ffsounds.indexOf(sound);
     if(index >= 0) this.ffsounds.splice(index, 1);
     this.releaseVoiceId((sound as any).__priorityVoiceId);
+    this.onOneShotGone?.();
   };
 
   /** Play a sound, or hold it at its start while the game's sounds are paused. */
@@ -809,6 +815,7 @@ export class AudioEmitter {
         sound.stop(0);
       }catch(e){}
       this.ffsounds.splice(i, 1);
+      this.onOneShotGone?.();
       break;
     }
     this.releaseVoiceId(voiceId);

@@ -17,15 +17,13 @@ export async function playSoundAt(resRef: string, position: Vector3, group: Audi
   emitter.type = AudioEmitterType.POSITIONAL;
   emitter.setPriorityGroupId(group);
   emitter.setPosition(position.x, position.y, position.z);
+  // The sound can be cut off as well as play out. Wait a moment before removing
+  // the emitter: the engine may be going through its emitters right now.
+  emitter.onOneShotGone = () => {
+    emitter.onOneShotGone = undefined;
+    void Promise.resolve().then(() => emitter.destroy());
+  };
   await emitter.load();
   const sound = await emitter.playSoundFireAndForget(resRef);
-  if(!sound){
-    emitter.destroy();
-    return;
-  }
-  const onended = sound.onended;
-  sound.onended = (event) => {
-    onended?.call(sound, event);
-    emitter.destroy();
-  };
+  if(!sound) emitter.destroy();
 }
