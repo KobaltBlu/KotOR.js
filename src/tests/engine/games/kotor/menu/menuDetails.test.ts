@@ -232,8 +232,8 @@ describe('equipment screen', () => {
     rows = [];
     menu = new Menu();
     const hero = {
-      getHasFeat: () => false,
-      combatRound: { getAttackAbilityModifier: () => 0, calculateTwoWeaponModifier: () => 0, getDuelingAttackBonus: () => 0 },
+      getHasFeat: () => false, clearAllActions: () => {},
+      combatRound: { clearActions: () => {}, getAttackAbilityModifier: () => 0, calculateTwoWeaponModifier: () => 0, getDuelingAttackBonus: () => 0 },
       effects: [] as any[], getRace: () => 6, GetItemInSlot: (slot: number) => worn.get(slot),
       equipItem: async (slot: number, item: any) => { worn.set(slot, item); }, unequipSlot: (slot: number) => { worn.delete(slot); },
       getBaseAttackBonus: () => 1, getSTR: () => 10, getDEX: () => 10, getAC: () => 10, getHP: () => 1, getMaxHP: () => 1, getPortraitResRef: () => 'po',

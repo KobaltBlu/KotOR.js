@@ -205,6 +205,16 @@ describe('SpawnAvailablePUP', () => {
   });
 });
 
+it.each([[388, [0]], [554, [1, 1, 0, 'Help']]])('the panel command %i shows nothing and the game goes on', (id, args) => {
+  const over = jest.spyOn(GameOverManager, 'SetGameOver');
+  state.MenuManager = { ClearMenus: jest.fn(), InGameConfirm: { fromString: jest.fn(), fromStringRef: jest.fn() } };
+  run(id as number, undefined, new Creature(new GFFObject()), ...(args as any[]));
+  expect(over).not.toHaveBeenCalled();
+  expect(state.MenuManager.ClearMenus).not.toHaveBeenCalled();
+  expect(state.MenuManager.InGameConfirm.fromString).not.toHaveBeenCalled();
+  expect(state.MenuManager.InGameConfirm.fromStringRef).not.toHaveBeenCalled();
+});
+
 describe('EndGame in K1', () => {
   let quit: any, fade: any, confirm: any;
   beforeEach(() => {

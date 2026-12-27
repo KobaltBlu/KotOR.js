@@ -2,6 +2,7 @@ import { GameState } from "@engine/runtime/GameState";
 import { InventoryManager } from "@engine/managers/InventoryManager";
 import { Item } from "@engine/module/Item";
 import { GFFObject } from "@core/resource/GFFObject";
+import { GameEffectDurationType } from "@core/enums/effects/GameEffectDurationType";
 import { ResourceLoader } from "@engine/loaders";
 import { ResourceTypes } from "@core/resource/ResourceTypes";
 import { KEYManager } from "@core/managers/KEYManager";
@@ -272,11 +273,21 @@ export class CheatConsoleManager {
     CheatConsoleManager.giveItem(CheatConsoleManager.RESREF_SITH_ARMOR, 1);
   }
 
-  /** heal — full vitals on controlled PC. */
+  /**
+   * heal: gets the controlled character up, which also drops its orders and
+   * gives control back, then restores all vitality and Force points.
+   */
   static heal(){
     const player = GameState.PartyManager.getCurrentPlayer();
     if(player){
-      player.setHP(player.getMaxHP());
+      const instant = GameEffectDurationType.INSTANT;
+      const resurrection = new GameState.GameEffectFactory.EffectResurrection();
+      resurrection.setDurationType(instant);
+      player.addEffect(resurrection, instant);
+      const heal = new GameState.GameEffectFactory.EffectHeal();
+      heal.setDurationType(instant);
+      heal.setInt(0, player.getMaxHP());
+      player.addEffect(heal, instant);
       player.setFP(player.getMaxFP());
     }
   }

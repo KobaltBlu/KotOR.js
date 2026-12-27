@@ -13,7 +13,7 @@ import { MenuJournal } from '@engine/games/kotor/menu/MenuJournal';
 enum JournalSort { RECEIVED, NAME, PRIORITY, PLANET }
 
 const quest = (name: string, date: number, time: number, priority: number, planet_id: number) => ({
-  date, time, category: { name: { getTLKValue: () => name }, priority, planet_id },
+  date, time, category: { name: { getValue: () => name }, priority, planet_id },
 }) as any;
 
 const quests = [
@@ -26,7 +26,7 @@ const quests = [
 function order(sort: JournalSort){
   const menu = Object.create(MenuJournal.prototype) as any;
   Object.defineProperty(menu, 'sort', { value: sort });
-  return [...quests].sort((a, b) => menu.compareEntries(a, b)).map((q) => q.category.name.getTLKValue());
+  return [...quests].sort((a, b) => menu.compareEntries(a, b)).map((q) => q.category.name.getValue());
 }
 
 describe('MenuJournal order', () => {

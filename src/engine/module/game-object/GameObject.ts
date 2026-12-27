@@ -455,6 +455,8 @@ export class GameObject {
   ownerDemolitions: number = -1;
   /** Creature that created/set this trap (GetTrapCreator). */
   trapCreator: GameObject = undefined;
+  /** The setter's object id in a saved area, until the creature is found again. */
+  trapCreatorId: number | undefined;
   /** Tag of key that disarms this trap (GetTrapKeyTag); often same as KeyName. */
   trapKeyTag: string = '';
   /** Last object that disarmed a trap on this door/placeable/trigger. */

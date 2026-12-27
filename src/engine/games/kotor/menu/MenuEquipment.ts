@@ -326,11 +326,23 @@ export class MenuEquipment extends GameMenu {
     this.previouslyEquippedOffHandSlot = null;
   }
 
+  /**
+   * Changing equipment drops what the character was told to do. In a fight it
+   * goes back to a plain attack on the one it was fighting.
+   */
+  protected resetOrders(creature: Creature) {
+    const target = creature.combatRound?.attackTarget;
+    creature.clearAllActions(true);
+    creature.combatRound?.clearActions();
+    if(creature.combatData?.combatState && target) creature.attackCreature(target);
+  }
+
   protected async revertPreview() {
     const currentPC = this.getActiveCreature();
     if(!currentPC || !this.slot) return;
 
     const current = currentPC.GetItemInSlot(this.slot);
+    if((current ?? undefined) !== (this.previouslyEquipped ?? undefined)) this.resetOrders(currentPC);
     if(this.previouslyEquipped){
       if(current !== this.previouslyEquipped){
         await currentPC.equipItem(this.slot, this.previouslyEquipped);
@@ -379,6 +391,7 @@ export class MenuEquipment extends GameMenu {
     if(item instanceof GUIItemNone){
       if(!currentEquipped) return;
       this.previewActive = true;
+      this.resetOrders(currentPC);
       // Unequipping main hand with offhand — also drops offhand.
       if(isMainHandSlot(this.slot)){
         const offSlot = getOffHandSlotForMain(this.slot);
@@ -409,6 +422,7 @@ export class MenuEquipment extends GameMenu {
     if(targetItem === currentEquipped) return;
 
     this.previewActive = true;
+    this.resetOrders(currentPC);
     this.playGuiSound('gui_invselect');
 
     // LARGE main-hand preview unequips offhand (weapon_size == 4).

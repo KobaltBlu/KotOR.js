@@ -822,7 +822,7 @@ export class Module {
     }
   }
 
-  /** Pass AL — set lastRespawnButtonPresser + Mod_OnSpawnBtnDn (ModuleAccess 0x174). */
+  /** The respawn button's script. Neither game has such a button, so nothing calls this. */
   notifyRespawnButtonPresser(creature: Creature){
     if(!creature) return;
     this.lastRespawnButtonPresser = creature;
@@ -858,8 +858,9 @@ export class Module {
     this.customTokens.set(tokenNumber, tokenValue);
   }
 
-  getCustomToken(tokenNumber: any){
-    return this.customTokens.get(tokenNumber) || `<Missing CustomToken ${tokenNumber}>`;
+  /** The token's text, which can be blank; undefined when it was never set. */
+  getCustomToken(tokenNumber: any): string | undefined {
+    return this.customTokens.get(tokenNumber);
   }
 
   initEventQueue(){

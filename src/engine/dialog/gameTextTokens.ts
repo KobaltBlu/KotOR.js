@@ -69,7 +69,7 @@ function tslNamePart(last: boolean): string {
 
 function tokenValue(token: string): string | undefined {
   const custom = /^CUSTOM(\d+)$/.exec(token);
-  if(custom) return GameState.module?.getCustomToken(parseInt(custom[1])) ?? '';
+  if(custom) return GameState.module?.getCustomToken(parseInt(custom[1])) ?? UNRECOGNIZED_TOKEN;
 
   const row = findRow(token);
   const kind = row ? Number(row.actioncode) : NAME_KINDS[token];

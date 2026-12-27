@@ -35,7 +35,7 @@ export class JournalEntry {
   }
 
   getName(): string {
-    return this.category?.name?.getTLKValue?.() ?? '';
+    return this.category?.name?.getValue() ?? '';
   }
 
   /** Used by default list PROTOITEM rows (`setText(node)` → `toString`). */
@@ -44,7 +44,7 @@ export class JournalEntry {
   }
 
   getEntryText(): string {
-    return this.entry?.text?.getTLKValue?.() ?? '';
+    return this.entry?.text?.getValue() ?? '';
   }
 
   /**

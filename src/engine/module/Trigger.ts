@@ -479,6 +479,21 @@ export class Trigger extends GameObject {
    */
   protected updateRoomAttachment(_delta: number = 0){}
 
+  /** A mine is on the side its setter is on now, for as long as the setter exists. */
+  private followSetterFaction(){
+    const setter = this.trapCreator;
+    if(this.type != ModuleTriggerType.TRAP || !isCreature(setter) || setter.destroyed) return;
+    const faction = setter.faction?.id ?? setter.factionId;
+    if((this.faction?.id ?? this.factionId) !== faction) GameState.FactionManager.moveToFaction(this, faction);
+  }
+
+  /** Find a loaded mine's setter again, once every creature is in the area. */
+  resolveTrapCreator(){
+    if(this.trapCreator || !this.trapCreatorId) return;
+    const setter = GameState.GameObjectManager.GetObjectById(this.trapCreatorId);
+    if(isCreature(setter)) this.trapCreator = setter;
+  }
+
   update(delta = 0){
     
     super.update(delta);
@@ -486,6 +501,7 @@ export class Trigger extends GameObject {
     // update; it has no action queue or room left after that.
     if(this.destroyed) return;
 
+    this.followSetterFaction();
     if(!this.room) this.getCurrentRoom();
     try{
       if(!this.room.model?.userData?.visActive)

@@ -8,6 +8,9 @@ import { CheatConsoleManager } from '@engine/managers/CheatConsoleManager';
 import { GameState } from '@engine/runtime/GameState';
 import { PartyManager } from '@engine/managers/PartyManager';
 import { Creature } from '@engine/module/creature/Creature';
+import { GameEffectFactory } from '@engine/effects/GameEffectFactory';
+import { GameEffectType } from '@core/enums/effects/GameEffectType';
+import { GameEffectDurationType } from '@core/enums/effects/GameEffectDurationType';
 
 const giveXP = jest.fn();
 let player: any;
@@ -44,6 +47,18 @@ describe('addexp and addlevel', () => {
     CheatConsoleManager.addLevel();
     expect(giveXP).toHaveBeenCalledTimes(1);
   });
+});
+
+it('heal gets the controlled character up first, then heals it in full', () => {
+  const applied: any[] = [];
+  (GameState as any).GameEffectFactory = GameEffectFactory;
+  Object.assign(companion, { getMaxHP: () => 48, getMaxFP: () => 30, setFP: jest.fn(), addEffect: (effect: any, type: number) => applied.push([effect.type, type, effect.getInt(0) ?? 0]) });
+  CheatConsoleManager.heal();
+  expect(applied).toEqual([
+    [GameEffectType.EffectResurrection, GameEffectDurationType.INSTANT, 0],
+    [GameEffectType.EffectHeal, GameEffectDurationType.INSTANT, 48],
+  ]);
+  expect(companion.setFP).toHaveBeenCalledWith(30);
 });
 
 describe('invulnerability', () => {

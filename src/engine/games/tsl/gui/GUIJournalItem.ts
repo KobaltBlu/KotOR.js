@@ -22,7 +22,7 @@ export class GUIJournalItem extends GUIProtoItem {
 
   createControl(){
     try{
-      const name = this.node?.getName?.() || this.node?.category?.name?.getTLKValue?.() || '';
+      const name = this.node?.getName?.() || '';
       this.setText(name);
       super.createControl();
     }catch(e){

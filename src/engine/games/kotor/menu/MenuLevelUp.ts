@@ -8,6 +8,9 @@ import type { Creature } from "@engine/module/creature/Creature";
 import { LevelUpAbilityIndex, LevelUpStep, clearLevelUpStep } from "@engine/rules/levelUp";
 import { guiTextPalette, rgbArgs } from "@engine/gui/guiTextPalette";
 
+/** "Your character has gained enough experience to advance a level." */
+const FEEDBACK_LEVEL_GAINED = 0x0b;
+
 /** "You have been granted the following feats:" */
 const TLK_GRANTED_FEATS = 42258;
 /** "You have been granted the following Force powers:" */
@@ -232,6 +235,10 @@ export class MenuLevelUp extends GameMenu {
     this.close();
     if(ok){
       GameState.MenuManager.MenuCharacter?.updateCharacterStats?.(creature);
+    }
+    // Another level is waiting; only the controlled character's is logged.
+    if(creature?.canLevelUp() && creature === GameState.PartyManager.getCurrentPlayer()){
+      GameState.FeedbackMessageManager?.SendFeedbackMessage(FEEDBACK_LEVEL_GAINED);
     }
   }
 

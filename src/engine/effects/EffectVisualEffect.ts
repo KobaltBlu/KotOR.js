@@ -95,7 +95,8 @@ export class EffectVisualEffect extends GameEffect {
   /** The model of a hard-coded visual. */
   private progfx_model: GpuOdysseyModel | undefined;
   private readonly impactClocks: Partial<Record<ImpactKey, ImpactClock>> = {};
-  /** Set in onRemove — async MDL loads must not attach after dispose. */
+  private removed: boolean = false;
+  /** Set once the visual is taken down — async MDL loads must not attach after dispose. */
   private disposed: boolean = false;
   /** In-flight impact/root/head/progFX model loads. */
   private pendingImpactLoads: number = 0;
@@ -111,6 +112,12 @@ export class EffectVisualEffect extends GameEffect {
   private motionBlurActive: boolean = false;
   /** ApplyDistortion — this effect turned its object's distortion on. */
   private distortionActive: boolean = false;
+  /**
+   * The effect whose models and sound this one keeps going. An object shows a
+   * lasting visual once however many effects carry it: the first draws it, the
+   * others have none, and the last to end takes it down.
+   */
+  private display: EffectVisualEffect | undefined;
 
   constructor(){
     super();
@@ -141,6 +148,12 @@ export class EffectVisualEffect extends GameEffect {
     if(this.durationEnded && this.getDurationType() == GameEffectDurationType.TEMPORARY){
       return;
     }
+
+    this.display?.updateDisplay(delta);
+  }
+
+  private updateDisplay(delta: number){
+    if(this.disposed) return;
 
     if(this.object?.position) this.loopSound?.update(this.object.position);
 
@@ -260,6 +273,16 @@ export class EffectVisualEffect extends GameEffect {
     return this.getDurationType() == GameEffectDurationType.INSTANT;
   }
 
+  /** Stays on the object until its effect ends. Beams go by who holds them, not only by their row. */
+  private isLasting(): boolean {
+    return !!this.visualEffect && !this.isOneShot() && this.visualEffect.type_fd != 'B' && this.getInt(2) !== 1;
+  }
+
+  private isSameVisual(other: GameEffect): other is EffectVisualEffect {
+    return other !== this && other instanceof EffectVisualEffect && !other.removed &&
+      other.applied && other.isLasting() && other.getInt(0) === this.getInt(0);
+  }
+
   /** One-shot: remove effect once all impact models / impact progFX finish. */
   private tryFinishFireAndForget(){
     if(this.disposed) return;
@@ -294,6 +317,12 @@ export class EffectVisualEffect extends GameEffect {
       this.applied = true;
       return;
     }
+
+    if(this.isLasting() && this.object?.effects?.some((other) => this.isSameVisual(other) && other.display)){
+      this.applied = true;
+      return;
+    }
+    this.display = this;
 
     this.shakeCamera();
 
@@ -659,6 +688,16 @@ export class EffectVisualEffect extends GameEffect {
   }
 
   onRemove(){
+    this.removed = true;
+    const display = this.display;
+    this.display = undefined;
+    if(!display) return;
+    const next = this.isLasting() ? this.object?.effects?.find((other) => this.isSameVisual(other)) : undefined;
+    if(next) (next as EffectVisualEffect).display = display;
+    else display.takeDown();
+  }
+
+  private takeDown(){
     this.disposed = true;
     this.impactProgFXTimerMs = -1;
     this.removeBumpedOutShell();

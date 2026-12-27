@@ -153,9 +153,38 @@ describe('equipment screen', () => {
     expect(shown()).toEqual([true, true, true, false]);
   });
 
+  it('drops the character\'s orders for new equipment, and in a fight goes back to a plain attack', async () => {
+    const foe = {};
+    const hero: any = {
+      GetItemInSlot: (): any => undefined, equipItem: jest.fn(async () => {}), attackCreature: jest.fn(),
+      clearAllActions: jest.fn(), combatRound: { attackTarget: foe, clearActions: jest.fn() }, combatData: { combatState: false },
+    };
+    PartyManager.party = [hero];
+    const menu = new MenuEquipment() as any;
+    Object.assign(menu, { equipmentSelectionActive: true, slot: Slot.RIGHTHAND, showCantEquipMessage: jest.fn(), updateInventoryDisplay: jest.fn() });
+    const pick = (equipCanUse: number) => menu.previewEquipSelection(Object.assign(item({ base: { weaponSize: 3 } }), { equipCanUse }));
+    await pick(2);
+    expect(hero.clearAllActions).not.toHaveBeenCalled();
+    await pick(1);
+    expect(hero.clearAllActions).toHaveBeenCalledWith(true);
+    expect(hero.combatRound.clearActions).toHaveBeenCalledTimes(1);
+    expect(hero.attackCreature).not.toHaveBeenCalled();
+    hero.combatData.combatState = true;
+    await pick(1);
+    expect(hero.attackCreature.mock.calls).toEqual([[foe]]);
+
+    // Backing out counts only when something had changed.
+    hero.unequipSlot = jest.fn();
+    await menu.revertPreview();
+    expect(hero.attackCreature).toHaveBeenCalledTimes(1);
+    hero.GetItemInSlot = () => ({});
+    await menu.revertPreview();
+    expect(hero.attackCreature).toHaveBeenCalledTimes(2);
+  });
+
   it('TSL: refuses a two-handed weapon when the left hand is locked', async () => {
     const equipItem = jest.fn(async () => {});
-    const hero: any = { GetItemInSlot: (): any => undefined, equipItem, creatureAppearance: { equipslotslocked: Slot.LEFTHAND } };
+    const hero: any = { GetItemInSlot: (): any => undefined, equipItem, clearAllActions: jest.fn(), creatureAppearance: { equipslotslocked: Slot.LEFTHAND } };
     PartyManager.party = [hero];
     const refusal = async (Menu: any, slot: number, weaponSize: number) => {
       const menu = new Menu() as any;

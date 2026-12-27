@@ -5777,12 +5777,7 @@ NWScriptDefK1.Actions = {
     type: NWScriptDataType.VOID,
     args: [NWScriptDataType.OBJECT, NWScriptDataType.INTEGER],
     action: function(this: NWScriptInstance, args: [GameObject, number]){
-      const panel = args[1] | 0;
-      GameOverManager.PopUpGUIPanel(args[0], panel);
-      if(panel !== 0){
-        console.warn('PopUpGUIPanel: unhandled panel', args[1]);
-      }
-      return;
+      // Neither game shows anything for it.
     }
   },
   389:{
@@ -8039,13 +8034,7 @@ NWScriptDefK1.Actions = {
     args: [NWScriptDataType.OBJECT, NWScriptDataType.INTEGER, NWScriptDataType.INTEGER, NWScriptDataType.INTEGER, NWScriptDataType.STRING],
     defaults: [null, 1, 1, 0, ""],
     action: function(this: NWScriptInstance, args: [GameObject, number, number, number, string]){
-      GameOverManager.PopUpDeathGUIPanel(
-        args[0],
-        !!args[1],
-        !!args[2],
-        args[3] | 0,
-        args[4] ?? '',
-      );
+      // Neither game shows anything for it.
     }
   },
   555:{

@@ -12,6 +12,7 @@ import { ApplicationProfile } from "@core/utility/ApplicationProfile";
 import { GameEngineType } from "@core/enums/engine";
 import { EngineMode } from "@engine/enums/engine";
 import type { MenuManager } from "@engine/managers/MenuManager";
+import { ModuleTriggerType } from "@core/enums/module/ModuleTriggerType";
 import { GameState } from "@engine/runtime/GameState";
 import { GameObjectType } from "@core/enums/module/GameObjectType";
 import { BitWise } from "@core/utility/BitWise";
@@ -255,7 +256,7 @@ export class CursorManager {
 		}
 
 		if(isTrigger(object)){
-			return !!object.isHostile?.(viewer);
+			return object.type == ModuleTriggerType.TRAP && CursorManager.isUnfriendlyTrap(object, viewer);
 		}
 
 		return false;
@@ -265,6 +266,10 @@ export class CursorManager {
 	private static hasVisibleHostileTrap(object: Door | Placeable, viewer: GameObject): boolean {
 		if(!object.trapFlag) return false;
 		if(!object.trapDetected && !object.isTrapDetectedBy(viewer as Creature)) return false;
+		return CursorManager.isUnfriendlyTrap(object, viewer);
+	}
+
+	private static isUnfriendlyTrap(object: GameObject, viewer: GameObject): boolean {
 		if(GameState.FactionManager.GetReputation(object, viewer) >= 90) return false;
 		const objectFaction = object.faction?.id ?? object.factionId ?? 0;
 		const viewerFaction = viewer.faction?.id ?? (viewer as Creature).factionId ?? 0;

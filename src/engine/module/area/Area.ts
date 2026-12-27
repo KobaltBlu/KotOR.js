@@ -2068,6 +2068,7 @@ export class Area extends GameObject {
    * Call after loadCreatures + loadParty so GetObjectById can find duel partners.
    */
   resolveCombatRoundObjectReferences(){
+    for(const trigger of this.triggers || []) trigger?.resolveTrapCreator?.();
     const creatures = [
       ...(this.creatures || []),
       ...(GameState.PartyManager?.party || []),

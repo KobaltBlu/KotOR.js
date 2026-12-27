@@ -300,8 +300,8 @@ export class MenuJournal extends GameMenu {
    */
   protected compareEntries(a: JournalEntry, b: JournalEntry): number {
     if(this.sort == JournalSort.NAME){
-      const nameA = a.category?.name?.getTLKValue?.() ?? '';
-      const nameB = b.category?.name?.getTLKValue?.() ?? '';
+      const nameA = a.category?.name?.getValue() ?? '';
+      const nameB = b.category?.name?.getValue() ?? '';
       return nameA < nameB ? -1 : nameA > nameB ? 1 : 0;
     }
     const newestFirst = GameState.JournalManager.compareReceived(b, a);

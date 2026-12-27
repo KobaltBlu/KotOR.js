@@ -1,7 +1,6 @@
-import { GFFDataType } from '@core/enums/resource/GFFDataType';
-import { GFFField } from '@core/resource/GFFField';
 import { GFFObject } from '@core/resource/GFFObject';
 import { CExoLocString } from '@core/resource/CExoLocString';
+import { GameObjectConstant } from '@core/enums/module/GameObjectConstant';
 import { ScriptHook } from '@core/enums/module/ScriptHook';
 import { getDefaultRuntimeContext } from '@engine/runtime/context';
 import type { Trigger } from '@engine/module/Trigger';
@@ -62,6 +61,7 @@ export class TriggerSerializer implements GameObjectSerializer<Trigger, GFFObjec
     }
 
     if (root.hasField('AutoRemoveKey')) target.autoRemoveKey = readByte(root, 'AutoRemoveKey');
+    if (root.hasField('CreatorId')) target.trapCreatorId = readDword(root, 'CreatorId');
     if (root.hasField('Commandable')) target.commandable = readBoolByte(root, 'Commandable', true);
     if (root.hasField('Cursor')) target.cursor = readByte(root, 'Cursor');
 
@@ -129,7 +129,7 @@ export class TriggerSerializer implements GameObjectSerializer<Trigger, GFFObjec
     ActionListSerializer.writeField(gff.RootNode, source as any);
     addByte(gff.RootNode, 'AutoRemoveKey', source.autoRemoveKey);
     addByte(gff.RootNode, 'Commandable', source.commandable);
-    gff.RootNode.addField(new GFFField(GFFDataType.DWORD, 'CreatorId')).setValue(2130706432);
+    addDword(gff.RootNode, 'CreatorId', source.trapCreator?.id ?? source.trapCreatorId ?? GameObjectConstant.OBJECT_INVALID);
     addByte(gff.RootNode, 'Cursor', source.cursor);
     addDword(gff.RootNode, 'Faction', source.faction ? source.faction.id : source.factionId);
 

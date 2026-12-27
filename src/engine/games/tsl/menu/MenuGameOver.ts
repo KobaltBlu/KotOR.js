@@ -51,8 +51,6 @@ export class MenuGameOver extends GameMenu {
         if(this.buttonEnableDelay > 0) return;
         // With no saves the button does nothing.
         if(!GameOverManager.HasSaves()) return;
-        const pc = GameState.PartyManager.party[0];
-        if(pc) GameState.module?.notifyRespawnButtonPresser?.(pc);
         GameOverManager.OpenLoadGameFromDeath();
       });
 
@@ -70,29 +68,8 @@ export class MenuGameOver extends GameMenu {
   }
 
   /** Show the box and lock its buttons briefly. */
-  openDeath(options?: {
-    respawnEnabled?: boolean;
-    waitForHelpEnabled?: boolean;
-    message?: string;
-  }){
+  openDeath(){
     this.buttonEnableDelay = GameOverManager.BUTTON_ENABLE_DELAY;
-
-    // A script can hide Last Save and Load Game.
-    void options?.waitForHelpEnabled;
-    const respawn = options?.respawnEnabled !== false;
-    if(this.BTN_LASTSAVE){
-      if(respawn) this.BTN_LASTSAVE.show();
-      else this.BTN_LASTSAVE.hide();
-    }
-    if(this.BTN_LOADGAME){
-      if(respawn) this.BTN_LOADGAME.show();
-      else this.BTN_LOADGAME.hide();
-    }
-
-    if(options?.message && this.LBL_MESSAGE){
-      this.LBL_MESSAGE.setText(options.message);
-    }
-
     this.open();
   }
 

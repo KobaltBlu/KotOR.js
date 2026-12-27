@@ -5,12 +5,16 @@
  */
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 
+const mockSetter: any = { id: 77, objectType: 0, factionId: 3, faction: { id: 3 } };
 const load = jest.fn((name: string) => ({ name, bindOwner: jest.fn() }));
 jest.mock('@engine/nwscript/NWScript', () => ({ NWScript: { Load: (name: string) => load(name) } }));
 jest.mock('@engine/runtime/GameState', () => ({
   GameState: {
-    GameObjectManager: { RegisterObject: jest.fn() },
-    FactionManager: { factions: new Map() },
+    GameObjectManager: { RegisterObject: jest.fn(), GetObjectById: (id: number) => (id === 77 ? mockSetter : undefined) },
+    FactionManager: {
+      factions: new Map(),
+      moveToFaction: (object: any, id: number) => { object.factionId = id; object.faction = { id }; },
+    },
     SWRuleSet: { portraits: [] as unknown[], traps: [] as unknown[] },
     TLKManager: { GetStringById: () => ({ Value: '' }) },
   },
@@ -18,6 +22,7 @@ jest.mock('@engine/runtime/GameState', () => ({
 
 import { GFFDataType } from '@core/enums/resource/GFFDataType';
 import { GameEngineType } from '@core/enums/engine/GameEngineType';
+import { GameObjectType } from '@core/enums/module/GameObjectType';
 import { ScriptHook } from '@core/enums/module/ScriptHook';
 import { GFFField } from '@core/resource/GFFField';
 import { GFFObject } from '@core/resource/GFFObject';
@@ -62,6 +67,28 @@ describe('a mine from an area file or a save', () => {
     const again = new Trigger(loadMine().save());
     again.initProperties();
     expect([again.trapDetectDC, again.trapDisarmDC]).toEqual([30, 25]);
+  });
+
+  it('remembers who set it, and follows their side while they exist', () => {
+    mockSetter.objectType = GameObjectType.GameObject | GameObjectType.Creature;
+    const mine = loadMine();
+    expect(mine.save().RootNode.getFieldByLabel('CreatorId').getValue()).toBe(0x7f000000);
+    mine.trapCreator = mockSetter;
+    const again = new Trigger(mine.save());
+    again.initProperties();
+    again.resolveTrapCreator();
+    expect(again.trapCreator).toBe(mockSetter);
+
+    again.room = {} as any;
+    again.update(0);
+    expect(again.factionId).toBe(3);
+    mockSetter.faction = { id: 5 };
+    again.update(0);
+    expect(again.factionId).toBe(5);
+    mockSetter.destroyed = true;
+    mockSetter.faction = { id: 1 };
+    again.update(0);
+    expect(again.factionId).toBe(5);
   });
 
   it('saves the setter\'s skill in TSL', () => {

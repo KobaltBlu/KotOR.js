@@ -91,6 +91,12 @@ describe('words in brackets', () => {
     expect(expandGameTokens('<Sigh> <UNRECOGNIZED TOKEN> 1 < 2')).toBe('<Sigh> <UNRECOGNIZED TOKEN> 1 < 2');
   });
 
+  it('show nothing for a blank custom token, and mark one that was never set', () => {
+    const tokens = new Map([[1, '']]);
+    (GameState as any).module = { getCustomToken: (n: number) => tokens.get(n) };
+    expect(line('a<CUSTOM1>b<CUSTOM2>')).toBe('ab<UNRECOGNIZED TOKEN>');
+  });
+
   it('keep custom tokens and leave key names to the menu', () => {
     expect(line('<CUSTOM42>, press <Equip>')).toBe('token 42, press <Equip>');
   });

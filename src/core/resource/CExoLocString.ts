@@ -57,10 +57,18 @@ export class CExoLocString {
     return this.strings.length;
   }
 
-  /** @param gender - of the character addressed (1 is female); only translated games word lines by it. */
+  /**
+   * Text stored in the string itself wins over the talk table: the game's own
+   * language first, then English, then whichever comes first.
+   * @param gender - of the character addressed (1 is female); only translated games word lines by it.
+   */
   getValue(gender: number = 0){
-    if(this.strings.length){
-      return this.strings[0].str;
+    const stored = this.strings.filter((string) => !!string);
+    if(stored.length){
+      const language = TLKManager.TLKObject?.LanguageID || 0;
+      const id = language ? language * 2 + gender : 0;
+      const own = stored.find((string) => string.StringID === id) ?? stored.find((string) => string.StringID === 0);
+      return (own ?? stored[0]).str;
     }else{
       if(this.RESREF > -1)
         return TLKManager.GetStringById(this.RESREF, gender)?.getDisplayText() ?? '';

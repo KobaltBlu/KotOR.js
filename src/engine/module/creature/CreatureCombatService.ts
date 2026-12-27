@@ -62,6 +62,7 @@ import { GameState } from '@engine/runtime/GameState';
 import type { Creature } from '@engine/module/creature/Creature';
 import { GameObject } from '@engine/module/game-object/GameObject';
 import { isCreature } from '@engine/module/guards/isCreature';
+import { isDoor } from '@engine/module/guards/isDoor';
 import type { Item } from '@engine/module/Item';
 import { findItemForPower } from '@engine/combat/itemForPower';
 import {
@@ -79,6 +80,15 @@ const PARTY_ALERT_RANGE = 30;
 const TSL_COMBAT_LOCAL_NUMBER = 8;
 /** Seconds before a script can make the same creature flourish again. */
 const SCRIPT_FLOURISH_DELAY = 1;
+
+/** Scripts set this flag on Darth Nihilus while the player may not attack him (TSL). */
+const NIHILUS_OFF_LIMITS_FLAG = 52;
+
+function isOffLimits(target: GameObject): boolean {
+  return GameState.GameKey === GameEngineType.TSL &&
+    target.getTag?.()?.toLowerCase() === 'darthnihilus' &&
+    !!target.getLocalBoolean(NIHILUS_OFF_LIMITS_FLAG);
+}
 
 export class CreatureCombatService {
   private flourishDelay = 0;
@@ -540,7 +550,7 @@ export class CreatureCombatService {
    * for a different enemy.
    */
   playerAttackCreature(target: GameObject, feat?: TalentFeat){
-    if(!target || target.isDead()) return;
+    if(!target || target.isDead() || isOffLimits(target)) return;
     this.attackCreature(target, feat);
     this.joinPlayerAttack(target);
     this.host.combatData.setPlayerOrderedTarget(target);
@@ -588,6 +598,10 @@ export class CreatureCombatService {
       target = (this.runtime.getParty?.() ?? [])[0];
 
     if(target.isDead())
+      return;
+
+    // A door that stands open is no longer worth hitting.
+    if(isDoor(target) && target.isPassable())
       return;
 
     // AddAttackActions — sticky GetAttemptedAttackTarget

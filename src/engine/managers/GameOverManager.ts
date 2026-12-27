@@ -5,7 +5,6 @@ import { GameEffectDurationType } from "@core/enums/effects/GameEffectDurationTy
 import { FadeOverlayState } from "@engine/enums/engine/FadeOverlayState";
 import { MenuSaveLoadMode } from "@core/enums/gui/MenuSaveLoadMode";
 import { PerceptionMask } from "@engine/enums/engine/PerceptionMask";
-import { GameObjectType } from "@core/enums/module/GameObjectType";
 import { NWScript } from "@engine/nwscript/NWScript";
 import { SaveGame } from "@engine/save/SaveGame";
 import { FactionManager } from "@engine/managers/FactionManager";
@@ -13,7 +12,6 @@ import { FollowerCamera } from "@engine/render/FollowerCamera";
 import { findOpenWalkLocation } from "@engine/pathfinding/openWalkLocation";
 import type { Creature } from "@engine/module/creature/Creature";
 import type { GameObject } from "@engine/module/game-object/GameObject";
-import { BitWise } from "@core/utility/BitWise";
 import { Vector3 } from "@math";
 import { ModuleLoadCoordinator } from '@engine/runtime/ModuleLoadCoordinator';
 import { EngineModeController } from '@engine/runtime/EngineModeController';
@@ -415,88 +413,6 @@ export class GameOverManager {
     }
   }
 
-  /**
-   * The PopUpGUIPanel script command: only the death panel (0) does anything.
-   */
-  static PopUpGUIPanel(oPC: GameObject | undefined, guiPanel: number){
-    GameState.PartyManager.LastGuiPanel = guiPanel | 0;
-    if(guiPanel !== 0) return;
-    this.PopUpDeathGUIPanel(oPC, true, true, 0, '');
-  }
-
-  /**
-   * The PopUpDeathGUIPanel script command. Its respawn flag shows or hides
-   * TSL's Last Save and Load Game;
-   * K1 uses the death confirm modal (optional help text overrides TLK).
-   */
-  static PopUpDeathGUIPanel(
-    oPC: GameObject | undefined,
-    respawnButtonEnabled: boolean = true,
-    waitForHelpButtonEnabled: boolean = true,
-    helpStringRef: number = 0,
-    helpString: string = '',
-  ){
-    void waitForHelpButtonEnabled; // there is no Wait For Help button
-    if(!oPC) return;
-    if(BitWise.InstanceOf(oPC.objectType, GameObjectType.Creature)){
-      if(!(oPC as Creature).getIsPC() && GameState.PartyManager.party.indexOf(oPC as Creature) < 0){
-        return;
-      }
-    }else{
-      return;
-    }
-
-    let message = helpString?.trim() ?? '';
-    if(!message && helpStringRef > 0){
-      message = GameState.TLKManager.GetStringById(helpStringRef)?.Value ?? '';
-    }
-
-    if(GameState.GameKey == GameEngineType.TSL){
-      if(!this.gameOver){
-        this.SetGameOver(true);
-        this.deathElapsed = 0;
-        GameState.MenuManager.ClearMenus();
-        const camTarget =
-          this.lastPartyMemberKilled ||
-          GameState.PartyManager.party.find((p) => p?.isDead()) ||
-          GameState.PartyManager.party[0] ||
-          oPC;
-        FollowerCamera.beginDeathCamera(camTarget);
-        GameState.FadeOverlayManager.FadeOut(
-          GameState.FadeOverlayManager.DEATH_FADE_LENGTH,
-          0, 0, 0,
-          GameState.FadeOverlayManager.DEATH_FADE_WAIT
-        );
-      }
-      GameState.MenuManager.MenuGameOver?.openDeath({
-        respawnEnabled: respawnButtonEnabled,
-        waitForHelpEnabled: waitForHelpButtonEnabled,
-        message,
-      });
-      return;
-    }
-
-    // K1: the death message, or the script's own text.
-    const confirm = GameState.MenuManager.InGameConfirm;
-    if(!confirm) return;
-    if(message){
-      confirm.fromString(message);
-      confirm.onOk = () => { this.QuitToMainMenu(); };
-    }else{
-      this.showK1DeathMessage();
-      confirm.onOk = () => { this.QuitToMainMenu(); };
-    }
-    if(!this.gameOver){
-      this.SetGameOver(true);
-      this.deathElapsed = 0;
-      GameState.FadeOverlayManager.FadeOut(
-        GameState.FadeOverlayManager.DEATH_FADE_LENGTH,
-        0, 0, 0,
-        GameState.FadeOverlayManager.DEATH_FADE_WAIT
-      );
-    }
-  }
-
   /** Input while the game is over hurries the fade. */
   static OnDeathSequenceInput(){
     if(!this.gameOver) return;
@@ -558,8 +474,6 @@ export class GameOverManager {
       GameState.MenuManager.InGameConfirm?.fromStringRef(this.STRREF_NO_SAVE);
       return false;
     }
-    const pc = GameState.PartyManager.party[0];
-    if(pc) GameState.module?.notifyRespawnButtonPresser?.(pc);
     this.Reset();
     GameState.FadeOverlayManager.Stop();
     GameState.MenuManager.ClearMenus();

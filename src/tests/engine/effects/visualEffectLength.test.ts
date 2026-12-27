@@ -48,6 +48,7 @@ const settle = async () => { for(let i = 0; i < 10; i++) await Promise.resolve()
 const start = async (row: any, duration = Duration.INSTANT, objectType = 0) => {
   const effect: any = new EffectVisualEffect();
   effect.visualEffect = { ...ROW, ...row };
+  effect.setInt(0, 0);
   effect.setDurationType(duration);
   const object: any = {
     objectType, effects: [effect], model: { add: jest.fn() }, position: new Vector3(),
@@ -123,6 +124,55 @@ describe('visual effect models', () => {
   it('asks for the shake in its row', async () => {
     await start({ shaketype: '2', shakedelay: '****', shakeduration: '1' });
     expect(mockShake).toHaveBeenCalledWith(0, 1);
+  });
+});
+
+describe('two effects with the same lasting visual', () => {
+  const shield = { type_fd: 'D', imp_impact_node: 'v_shield', shaketype: '2', shakedelay: '0', shakeduration: '1' };
+  const addSecond = async (object: any, row: any = shield, id = 0) => {
+    const second: any = new EffectVisualEffect();
+    second.visualEffect = { ...ROW, ...row };
+    second.setInt(0, id);
+    second.setDurationType(Duration.PERMANENT);
+    second.object = object;
+    second.onApply();
+    object.effects.push(second);
+    await settle();
+    return second;
+  };
+  beforeEach(() => { mockClips.v_shield = { impact: 1, duration: 2 }; });
+
+  it('show it once, until the last of them ends', async () => {
+    const { effect, object } = await start(shield, Duration.PERMANENT);
+    const model = effect.impact_model;
+    const second = await addSecond(object);
+    expect(second.impact_model).toBeUndefined();
+    expect(mockShake).toHaveBeenCalledTimes(1);
+
+    object.effects = [second];
+    effect.onRemove();
+    expect(model.dispose).not.toHaveBeenCalled();
+    for(let i = 0; i < 20; i++) second.update(0.1);
+    expect(model.played).toEqual(['impact', 'duration']);
+    object.effects = [];
+    second.onRemove();
+    expect(model.dispose).toHaveBeenCalledTimes(1);
+  });
+
+  it('lose nothing when the later one ends first', async () => {
+    const { effect, object } = await start(shield, Duration.PERMANENT);
+    const second = await addSecond(object);
+    object.effects = [effect];
+    second.onRemove();
+    expect(effect.impact_model.dispose).not.toHaveBeenCalled();
+    const third = await addSecond(object);
+    expect(third.impact_model).toBeUndefined();
+  });
+
+  it('are drawn side by side when the visuals differ, or play only once', async () => {
+    const { object } = await start(shield, Duration.PERMANENT);
+    expect((await addSecond(object, shield, 7)).impact_model).toBeDefined();
+    expect((await addSecond(object, { ...shield, type_fd: 'F' })).impact_model).toBeDefined();
   });
 });
 
