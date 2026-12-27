@@ -5,7 +5,7 @@ import { AudioEmitter } from "@engine/audio/AudioEmitter";
 import { BinaryReader } from "@core/binary/BinaryReader";
 import { ModulePlaceableAnimState } from "@core/enums/module/ModulePlaceableAnimState";
 import { ModulePlaceableState } from "@core/enums/module/ModulePlaceableState";
-import { resolvePlaceableAnimation } from "@engine/module/animation/resolvePlaceableAnimation";
+import { placeableLeadInRow, resolvePlaceableAnimation } from "@engine/module/animation/resolvePlaceableAnimation";
 import { resolveCreatureAnimation } from "@engine/module/animation/resolveCreatureAnimation";
 import type { CreatureAnimationContext } from "@engine/module/animation/CreatureAnimationContext";
 import { GFFDataType } from "@core/enums/resource/GFFDataType";
@@ -80,6 +80,11 @@ interface AnimStateInfo {
   currentAnimState: ModulePlaceableAnimState;
   loop: boolean;
   started: boolean;
+  /** How fast a script asked for the clip. */
+  speed?: number;
+  /** Clip that leads from the last pose into this one, until it has played. */
+  leadIn?: string;
+  leadInStarted?: boolean;
 };
 
 enum ModulePlaceableEvent {
@@ -437,6 +442,7 @@ export class Placeable extends GameObject {
     }
 
     let currentAnimation = this.model.getAnimationName();
+    if(this.playLeadIn(this.model)) return;
     if(!this.animStateInfo.currentAnimState) this.setAnimationState(ModulePlaceableAnimState.DEFAULT);
     if(this.animStateInfo.currentAnimState){
       let animation = this.animationConstantToAnimation(this.animStateInfo.currentAnimState);
@@ -445,7 +451,7 @@ export class Placeable extends GameObject {
           if(!this.animStateInfo.started){
             this.animStateInfo.started = true;
             const aLooping = (!animation.fireforget && animation.looping);
-            this.getModel().playAnimation(animation.name?.toLowerCase(), aLooping);
+            this.getModel().playAnimation(animation.name?.toLowerCase(), aLooping, this.animStateInfo.speed ?? 1);
           }else{
             //Animation completed
             switch(this.animStateInfo.currentAnimState){
@@ -676,6 +682,16 @@ export class Placeable extends GameObject {
   }
 
   /** The sound that goes with leaving one lasting pose for another, if any. */
+  /** Play the clip that leads into the new pose. True while it runs; a model without it goes straight on. */
+  private playLeadIn(model: GpuOdysseyModel): boolean {
+    const { leadIn, leadInStarted } = this.animStateInfo;
+    if(!leadIn) return false;
+    this.animStateInfo.leadInStarted = true;
+    if(leadInStarted ? model.getAnimationName() === leadIn : model.playAnimation(leadIn, false)) return true;
+    this.animStateInfo.leadIn = undefined;
+    return false;
+  }
+
   private getPoseChangeSound(from: ModulePlaceableAnimState, to: ModulePlaceableAnimState): ModulePlaceableObjectSound | undefined {
     if(from === to || this.isCorpse || !this.model) return undefined;
     if(to === ModulePlaceableAnimState.DEAD) return ModulePlaceableObjectSound.DESTROYED;
@@ -695,6 +711,12 @@ export class Placeable extends GameObject {
   }
 
   setAnimationState(animState: ModulePlaceableAnimState = ModulePlaceableAnimState.DEFAULT){
+    const leadIn = placeableLeadInRow(this.animStateInfo.currentAnimState, animState);
+    this.animStateInfo.leadIn = leadIn === undefined
+      ? undefined
+      : GameState.SWRuleSet?.animationIdMap?.get(leadIn)?.name?.toLowerCase();
+    this.animStateInfo.leadInStarted = false;
+    this.animStateInfo.speed = 1;
     const sound = this.getPoseChangeSound(this.animStateInfo.currentAnimState, animState);
     if(sound !== undefined) this.playObjectSound(sound);
     this.animStateInfo.currentAnimState = animState;

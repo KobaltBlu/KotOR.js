@@ -30,4 +30,17 @@ describe('ActionUnequipItem', () => {
     expect(action.update(0)).toBe(ActionStatus.COMPLETE);
     expect(owner.unequipSlot).toHaveBeenCalledWith(ModuleCreatureArmorSlot.ARMOR);
   });
+
+  it('shows the weapon change only for a hand, and only when it is not instant', () => {
+    const [sword, mask]: any[] = [{}, {}];
+    const drawn = (item: any, instant: number) => {
+      const owner: any = { equipment: { RIGHTHAND: sword, HEAD: mask }, unequipItem: () => true, playDrawAnimation: jest.fn() };
+      const action = new ActionUnequipItem();
+      action.owner = owner;
+      action.getParameter = ((index: number) => index === 0 ? item : instant) as any;
+      action.update(0);
+      return owner.playDrawAnimation.mock.calls.length;
+    };
+    expect([drawn(sword, 0), drawn(sword, 1), drawn(mask, 0)]).toEqual([1, 0, 0]);
+  });
 });

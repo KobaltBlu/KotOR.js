@@ -2329,6 +2329,8 @@ export class GameObject {
        * false-block short door/placeable interactions.
        */
       skipRoomWalkmesh?: boolean;
+      /** Placeables in between do not block the view. */
+      seePastPlaceables?: boolean;
     }
   ){
     return this.perceptionService.hasLineOfSight(oTarget, max_distance, opts);

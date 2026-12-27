@@ -305,6 +305,7 @@ export class CharGenClass extends GameMenu {
         const _3dView = GameState.CharGenManager.lbl_3d_views.get(i);
         const creature = GameState.CharGenManager.creatures.get(i);
         if (creature) {
+          chargenPauseCycle(creature, delta);
           creature.update(delta);
         }
         const modelCenter = this._modelCenters[i];

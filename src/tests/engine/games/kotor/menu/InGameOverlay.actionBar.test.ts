@@ -54,6 +54,7 @@ const make = (Type: any) => {
 
 beforeEach(() => {
   gs.ActionMenuManager = ActionMenuManager;
+  gs.FeedbackMessageManager = { getTargetText: (): string | undefined => undefined };
   gs.TLKManager = { GetStringById: (id: number) => ({ Value: 'text' + id }) };
   ActionMenuManager.InitActionMenuPanels();
   ActionMenuManager.slotBlinks.clear();

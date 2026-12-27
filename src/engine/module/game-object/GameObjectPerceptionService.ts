@@ -258,6 +258,8 @@ export class GameObjectPerceptionService {
        * false-block short door/placeable interactions.
        */
       skipRoomWalkmesh?: boolean;
+      /** Placeables in between do not block the view. */
+      seePastPlaceables?: boolean;
     }
   ){
     if(!this.host.spawned || !this.runtime.isReadyToProcessEvents())
@@ -326,6 +328,7 @@ export class GameObjectPerceptionService {
       eyeHeight,
       ignoreSource: this.host,
       ignoreObject,
+      seePastPlaceables: opts?.seePastPlaceables,
     });
   }
 }

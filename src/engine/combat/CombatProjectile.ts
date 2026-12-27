@@ -1,4 +1,5 @@
 import { Vector3 } from "@math";
+import { faceAlongFlight } from "@engine/combat/faceAlongFlight";
 import type { IModelHandle } from "@engine/interface/odyssey/IModelHandle";
 import { GameState } from "@engine/runtime/GameState";
 import { MDLLoader } from "@engine/loaders";
@@ -47,7 +48,7 @@ const DEFLECT_SWING_LEAD_MS = 110;
 
 const _tmpOrigin = new Vector3();
 const _tmpTarget = new Vector3();
-const _tmpDir = new Vector3();
+const _tmpPosition = new Vector3();
 
 function pickResRef(...candidates: (string | undefined | null)[]): string {
   for(let i = 0; i < candidates.length; i++){
@@ -276,10 +277,7 @@ export class CombatProjectile {
     if(!this.model) return;
     const u = t ?? this.flightT();
     this.model.position.lerpVectors(this.origin, this.target, u);
-    _tmpDir.copy(this.target).sub(this.origin);
-    if(_tmpDir.lengthSq() > 0.0001){
-      this.model.lookAt(this.target);
-    }
+    faceAlongFlight(this.model, this.origin, this.target);
   }
 
   /** Where the bolt is right now. */
@@ -317,7 +315,7 @@ export class CombatProjectile {
       getProjectileDeflectPosition(this.deflector, this.target);
       if(this.secondLeg){
         const radius = this.secondLeg.shieldRadius;
-        if(this.flightT() >= 1 || (radius > 0 && this.getPosition(_tmpDir).distanceTo(this.target) <= radius)){
+        if(this.flightT() >= 1 || (radius > 0 && this.getPosition(_tmpPosition).distanceTo(this.target) <= radius)){
           this.beginSecondLeg();
         }
       }

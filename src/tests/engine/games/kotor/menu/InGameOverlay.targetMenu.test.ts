@@ -37,6 +37,7 @@ describe('target menu under the mouse', () => {
   let mouse: { x: number; y: number };
   let point: { x: number; y: number };
   let panels: any[];
+  let told: string | undefined;
   const target = { getName: () => 'Sith Trooper', getHP: () => 5, getMaxHP: () => 10 };
 
   beforeEach(() => {
@@ -45,6 +46,8 @@ describe('target menu under the mouse', () => {
     panels = [0, 1, 2].map(() => ({ actions: [] as any[], getSelectedAction(){ return this.actions[0]; } }));
     gs.controls = undefined;
     gs.CursorManager = { selectedObject: target, isReticleHostile: () => false };
+    gs.FeedbackMessageManager = { getTargetText: () => told };
+    told = undefined;
     gs.ActionMenuManager = {
       TARGET_MENU_COUNT: 3,
       ActionPanels: { targetPanels: panels },
@@ -117,6 +120,10 @@ describe('target menu under the mouse', () => {
     hud.LBL_TARGET2.hover = true;
     hud.UpdateTargetUIPanels(0.1);
     expect(hud.LBL_NAME.text.text).toBe('Frag Grenade (4)');
+    told = 'Resisted';
+    hud.UpdateTargetUIPanels(0.1);
+    expect(hud.LBL_NAME.text.text).toBe('Resisted');
+    told = undefined;
     hud.LBL_TARGET2.hover = false;
     hud.UpdateTargetUIPanels(0.1);
     expect(hud.LBL_NAME.text.text).toBe('Sith Trooper');

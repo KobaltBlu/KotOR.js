@@ -631,6 +631,7 @@ export class Module {
       GameState.PartyManager.UpdateLeaderSenses();
       GameState.PartyManager.UpdateCompanionDistances(delta);
       GameState.PartyManager.updateFollow(delta);
+      GameState.FeedbackMessageManager.updateTargetTexts(delta);
 
       // Budgeted AI + event drain + creature loco
       this.aiScheduler.update(delta);

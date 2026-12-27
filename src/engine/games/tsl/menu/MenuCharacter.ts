@@ -21,6 +21,14 @@ import { forceMasteryStrRef } from "@engine/games/characterMenu";
  */
 export class MenuCharacter extends K1_MenuCharacter {
 
+  protected portraitCameraHooks(): Record<string, string> {
+    return { ...super.portraitCameraHooks(), '3cfd': 'camerahookt' };
+  }
+
+  protected portraitDroidTags(): string[] {
+    return [...super.portraitDroidTags(), '3cfd'];
+  }
+
   declare LBL_BAR6: GUILabel;
   declare LBL_STATSBORDER: GUILabel;
   declare LBL_MORE_BACK: GUILabel;
@@ -160,7 +168,7 @@ export class MenuCharacter extends K1_MenuCharacter {
           try{
             this._3dViewModel = model;
             this._3dView.addModel(this._3dViewModel);
-            this.attachPortraitCamera();
+            this.attachPortraitCamera(this.portraitOf);
           }catch(e){
             console.error(e);
             resolve();

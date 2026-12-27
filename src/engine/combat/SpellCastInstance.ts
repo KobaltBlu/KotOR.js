@@ -1,3 +1,4 @@
+import { faceAlongFlight } from "@engine/combat/faceAlongFlight";
 import type { GameObject } from "@engine/module/game-object/GameObject";
 import type { Creature } from "@engine/module/creature/Creature";
 import type { TalentSpell } from "@engine/talents";
@@ -720,9 +721,7 @@ export class SpellCastInstance {
 
   private syncProjectileOrientation(from: Vector3, to: Vector3){
     if(!this.projectile) return;
-    if(to.distanceToSquared(from) > 0.0001){
-      this.projectile.lookAt(to);
-    }
+    faceAlongFlight(this.projectile, from, to);
   }
 
   /** For a saved game: the impact still to come once the power has left the caster. */

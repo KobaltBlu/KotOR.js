@@ -37,9 +37,11 @@ export class ActionUnequipItem extends Action {
       item.setPowered?.(false, !this.getParameter<number>(2));
     }
 
+    const inHand = !!item && (this.owner.equipment?.RIGHTHAND === item || this.owner.equipment?.LEFTHAND === item);
     if(!item || !this.owner.unequipItem(item)){
       return ActionStatus.FAILED;
     }
+    if(inHand && !this.getParameter<number>(2)) this.owner.playDrawAnimation();
 
     return ActionStatus.COMPLETE;
   }

@@ -885,17 +885,7 @@ export class CreatureCombatService {
 
     if(moving){
       // Body/head overlay (G*F1, overlay=1) — drive keeps walk/run on base slot.
-      const wieldOverlay = this.host.animationConstantToAnimation(ModuleCreatureAnimState.MELEE_WIELD);
-      if(wieldOverlay?.name){
-        this.host.overlayAnimationState = {
-          animationIndex: ModuleCreatureAnimState.MELEE_WIELD,
-          animationName: wieldOverlay.name.toLowerCase(),
-          animation: wieldOverlay,
-          started: false,
-          speed: 1,
-          stopFlag: resolveOverlayStopFlags(ModuleCreatureAnimState.MELEE_WIELD),
-        };
-      }
+      this.playWieldOverlay();
       // does not play body g*w1 clips on weapon MDLs here — PowerItem only.
       return;
     }
@@ -918,6 +908,20 @@ export class CreatureCombatService {
     };
   }
 
+  /** Swing the weapon with the upper body only, so the legs go on walking. */
+  private playWieldOverlay(){
+    const wieldOverlay = this.host.animationConstantToAnimation(ModuleCreatureAnimState.MELEE_WIELD);
+    if(!wieldOverlay?.name) return;
+    this.host.overlayAnimationState = {
+      animationIndex: ModuleCreatureAnimState.MELEE_WIELD,
+      animationName: wieldOverlay.name.toLowerCase(),
+      animation: wieldOverlay,
+      started: false,
+      speed: 1,
+      stopFlag: resolveOverlayStopFlags(ModuleCreatureAnimState.MELEE_WIELD),
+    };
+  }
+
   playDrawAnimation(){
     if(this.host.isSimpleCreature()){ return; }
     const weaponType = this.host.getCombatAnimationWeaponType();
@@ -926,6 +930,11 @@ export class CreatureCombatService {
     // EquipItem → SetCombatState(1, 2) for hand slots when not instant.
     this.host.setCombatState(true, ExcitedDurationRow.SpellCast);
     this.host.weaponPowered(true);
+
+    if(GameState.GameKey === GameEngineType.TSL && this.host.isFlourishMoving()){
+      this.playWieldOverlay();
+      return;
+    }
 
     const draw = this.host.animationConstantToAnimation(ModuleCreatureAnimState.FLOURISH);
     // PlayDrawAnimation always uses 1500ms (0x5dc), not clip length.

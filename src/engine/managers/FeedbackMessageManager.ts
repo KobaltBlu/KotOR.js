@@ -14,7 +14,8 @@ import { SkillCheckName, SkillCheckResult } from "@engine/enums/engine/SkillChec
 const FEEDBACK_JOURNAL_UPDATED = 0xb8;
 /** A longer text drops the skill's name. */
 const SKILL_FLOATY_MAX_LENGTH = 20;
-const SKILL_FLOATY_MS = 5000;
+/** How long a text takes the place of its object's name in the target menu. */
+const TARGET_TEXT_SECONDS = 5;
 
 /**
  * FeedbackMessageManager class.
@@ -124,8 +125,8 @@ export class FeedbackMessageManager {
 
   /**
    * A skill check by the creature the player controls. Nobody else's is told.
-   * `target` is the lock or mine it was made on: a check on one also floats
-   * its outcome over it.
+   * `target` is the lock or mine it was made on: a check on one also shows
+   * its outcome in place of its name.
    */
   static BroadcastSkillData(data: {
     creature?: GameObject;
@@ -154,10 +155,10 @@ export class FeedbackMessageManager {
     if(!data.target || !outcome) return;
     const full = `${tlkText(data.skillBroadcastId)} *${outcome}*`;
     const text = full.length > SKILL_FLOATY_MAX_LENGTH ? `*${outcome}*` : full;
-    TextSprite3D.CreateOnObject(data.target, text, TextSprite3DType.INFORMATION, SKILL_FLOATY_MS);
+    this.setTargetText(data.target, text);
   }
 
-  /** The word floated over a lock or a mine after a check on it, if any. */
+  /** The word shown for a lock or a mine after a check on it, if any. */
   private static skillCheckFloaty(skill: number, result: SkillCheckResult): string {
     const mine = skill === SkillCheckName.DISABLE_MINE || skill === SkillCheckName.RECOVER_MINE;
     const setMine = skill === SkillCheckName.SET_MINE && GameState.GameKey === GameEngineType.TSL;
@@ -188,9 +189,28 @@ export class FeedbackMessageManager {
     postLogLine(text, { combat: this.isCombatFeedback(feedbackId) });
   }
 
+  static readonly targetTexts = new Map<GameObject, { text: string; seconds: number }>();
+
+  private static setTargetText(target: GameObject, text: string){
+    if(text) this.targetTexts.set(target, { text, seconds: TARGET_TEXT_SECONDS });
+  }
+
+  /** The text shown in place of an object's name, if one is. */
+  static getTargetText(target: GameObject): string | undefined {
+    return this.targetTexts.get(target)?.text;
+  }
+
+  /** Runs with the game's own time, so a pause holds the texts. */
+  static updateTargetTexts(delta: number){
+    for(const [target, entry] of this.targetTexts){
+      entry.seconds -= delta;
+      if(entry.seconds <= 0 || target.destroyed) this.targetTexts.delete(target);
+    }
+  }
+
   /**
-   * Float a row of feedbacktext.2da over an object: 0 Resisted, 1 Immune,
-   * 2 Saved. It shows even with floating numbers off, and is not logged.
+   * Show a row of feedbacktext.2da in place of an object's name: 0 Resisted,
+   * 1 Immune, 2 Saved. It shows even with floating numbers off, and is not logged.
    */
   static DisplayFeedBackText(target: GameObject | undefined, textConstant: number){
     if(!target) return;
@@ -198,7 +218,7 @@ export class FeedbackMessageManager {
     if(!row) return;
     const strRef = parseInt(String(row.strref ?? ''), 10) || 0;
     const text = strRef > 0 ? tlkText(strRef) : 'BAD STRREF';
-    if(text) TextSprite3D.CreateOnObject(target, text, TextSprite3DType.INFORMATION, 1500);
+    this.setTargetText(target, text);
   }
 
   /**

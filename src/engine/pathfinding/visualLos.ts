@@ -37,6 +37,8 @@ export function hasVisualLos(
     ignoreSource?: GameObject;
     eyeHeight?: number;
     hitPoint?: Vector3;
+    /** Leave placeables out: a crate or a console does not hide what stands behind it. */
+    seePastPlaceables?: boolean;
   } = {}
 ): boolean {
   if(!area) return true;
@@ -50,7 +52,7 @@ export function hasVisualLos(
   const ignoreA = options.ignoreSource?.id ?? '';
   const ignoreB = options.ignoreObject?.id ?? '';
   const cacheKey = canMemoize
-    ? [a.x, a.y, a.z, b.x, b.y, b.z, eye, ignoreA, ignoreB].map((value) =>
+    ? [a.x, a.y, a.z, b.x, b.y, b.z, eye, ignoreA, ignoreB, options.seePastPlaceables ? 'p' : ''].map((value) =>
       typeof value === 'number' ? value.toFixed(3) : value
     ).join('|')
     : '';
@@ -64,6 +66,10 @@ export function hasVisualLos(
   const ignoreIds: number[] = [];
   if(options.ignoreSource?.id != null) ignoreIds.push(options.ignoreSource.id);
   if(options.ignoreObject?.id != null) ignoreIds.push(options.ignoreObject.id);
+
+  if(options.seePastPlaceables){
+    for(const placeable of area.placeables ?? []) ignoreIds.push(placeable.id);
+  }
 
   // step 1: static walk blockers (detailed) @ 0.001 (static objects)
   const walkHit = createWalkHitInfo();

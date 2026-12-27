@@ -36,6 +36,8 @@ export class CombatRoundAction {
   numAttacks: number = 0;
   actionType: CombatActionType = CombatActionType.INVALID;
   target: GameObject;
+  /** Where the item goes when it was aimed at a spot instead of at the target itself. */
+  targetPosition?: { x: number; y: number; z: number };
   /** Saved Target DWORD — kept for post-load re-resolve (PerceptionList pattern). */
   targetObjectId: number = 0;
   /** 1 when a change of target may move this attack to the new one. */

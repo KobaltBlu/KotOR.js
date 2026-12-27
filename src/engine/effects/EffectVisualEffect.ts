@@ -20,6 +20,17 @@ import {
 } from "@engine/render/shaders/pass/FrameBufferEffectGates";
 import { MotionBlurController } from '@engine/render/MotionBlurController';
 
+/** Glowing shells on each creature, oldest first. Only the newest shows; the one below returns when it ends. */
+const shells = new WeakMap<Creature, { effect: object; texture: string }[]>();
+
+function showNewestShell(creature: Creature): void {
+  // The renderer draws the shell from this texture.
+  creature.forceShieldTexture = shells.get(creature)?.at(-1)?.texture ?? '';
+}
+
+/** How many running effects distort each object. */
+const distorters = new WeakMap<object, number>();
+
 /** Hard-coded visual: draw the object as a screen distortion. */
 const PROGFX_DISTORTION = 1800;
 
@@ -490,9 +501,10 @@ export class EffectVisualEffect extends GameEffect {
       return;
 
     const creature = this.object as Creature;
-    const fx_tex = this.getProgFXTexture(id);
-    creature.forceShieldTexture = fx_tex;
-    // The WebGPU view draws the shell from forceShieldTexture.
+    const others = shells.get(creature) ?? [];
+    shells.set(creature, others);
+    others.push({ effect: this, texture: this.getProgFXTexture(id) });
+    showNewestShell(creature);
     this.bumpedOutShell = true;
   }
 
@@ -503,7 +515,9 @@ export class EffectVisualEffect extends GameEffect {
     if(!BitWise.InstanceOf(this.object?.objectType, GameObjectType.Creature))
       return;
     const creature = this.object as Creature;
-    creature.forceShieldTexture = '';
+    const own = shells.get(creature)?.findIndex((shell) => shell.effect === this) ?? -1;
+    if(own >= 0) shells.get(creature)!.splice(own, 1);
+    showNewestShell(creature);
   }
 
   /** The row's own camera shake, felt wherever the effect is. */
@@ -611,6 +625,7 @@ export class EffectVisualEffect extends GameEffect {
       return;
     if(!this.object || this.distortionActive)
       return;
+    distorters.set(this.object, (distorters.get(this.object) ?? 0) + 1);
     this.object.distortion = true;
     this.distortionActive = true;
   }
@@ -619,7 +634,10 @@ export class EffectVisualEffect extends GameEffect {
   private removeDistortionProgFX(){
     if(!this.distortionActive) return;
     this.distortionActive = false;
-    if(this.object) this.object.distortion = false;
+    if(!this.object) return;
+    const left = Math.max(0, (distorters.get(this.object) ?? 0) - 1);
+    distorters.set(this.object, left);
+    this.object.distortion = left > 0;
   }
 
   /** RemoveHardCodedVisualEffect → RemoveMotionBlur. */

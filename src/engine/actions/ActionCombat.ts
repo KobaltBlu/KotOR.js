@@ -173,7 +173,8 @@ export class ActionCombat extends Action {
           !(Number(combatAction.spell?.hostilesetting) | 0) ||
           isThrownOrLaunchedItemType(combatAction.item?.baseItem?.itemType)
         );
-        if(forceHostile < 1 && rawTarget && !isSelfTarget && !keepsTarget){
+        const spot = combatAction.targetPosition;
+        if(rawTarget && !isSelfTarget && (spot || (forceHostile < 1 && !keepsTarget))){
           itemTargetId = GameObjectConstant.OBJECT_INVALID;
           combatAction.target = undefined;
           // Keep rawTarget position for approach / grenade impact location.
@@ -187,9 +188,9 @@ export class ActionCombat extends Action {
         const itemSpellAction = new GameState.ActionFactory.ActionItemCastSpell();
         itemSpellAction.setParameter(0, ActionParameterType.DWORD, itemTargetId);
         itemSpellAction.setParameter(1, ActionParameterType.DWORD, posSource?.area?.id || this.owner?.area?.id || GameObjectConstant.OBJECT_INVALID);
-        itemSpellAction.setParameter(2, ActionParameterType.FLOAT, posSource?.position?.x || 0);
-        itemSpellAction.setParameter(3, ActionParameterType.FLOAT, posSource?.position?.y || 0);
-        itemSpellAction.setParameter(4, ActionParameterType.FLOAT, posSource?.position?.z || 0);
+        itemSpellAction.setParameter(2, ActionParameterType.FLOAT, (spot ?? posSource?.position)?.x || 0);
+        itemSpellAction.setParameter(3, ActionParameterType.FLOAT, (spot ?? posSource?.position)?.y || 0);
+        itemSpellAction.setParameter(4, ActionParameterType.FLOAT, (spot ?? posSource?.position)?.z || 0);
         itemSpellAction.setParameter(5, ActionParameterType.INT, combatAction.spell ? combatAction.spell.id : 0);
         itemSpellAction.setParameter(6, ActionParameterType.INT, combatAction.domainLevel);
         itemSpellAction.setParameter(7, ActionParameterType.FLOAT, 1.0);

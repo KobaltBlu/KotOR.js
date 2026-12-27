@@ -9,6 +9,7 @@ import type { Creature, } from "@engine/module/creature/Creature";
 import type { Item } from "@engine/module/Item";
 import { notifyModuleItemAcquired, notifyModuleItemLost } from "@engine/actions/itemTransfer";
 import type { Store } from "@engine/module/Store";
+import { isSameItem } from "@engine/items/itemStacking";
 
 import { isItem } from "@engine/module/guards/isItem";
 import { isStore } from "@engine/module/guards/isStore";
@@ -27,6 +28,9 @@ export enum StoreBuySellFlag {
   SELL_ONLY = 2,
   BUY_AND_SELL = 3,
 }
+
+/** Worn slots that hold a creature's own claws and hide. */
+const NATURAL_SLOTS = ['CLAW1', 'CLAW2', 'CLAW3', 'HIDE'];
 
 const TLK_CANT_AFFORD = 41950;
 const TLK_INFINITE = 41951;
@@ -231,47 +235,31 @@ export class MenuStore extends GameMenu {
   }
 
   countPartyOnHand(item: Item): number {
-    const tag = (item.getTag?.() || '').toLowerCase();
-    if(!tag) return 0;
     let count = 0;
-    const inv = GameState.InventoryManager.getInventory();
-    for(let i = 0; i < inv.length; i++){
-      const invItem = inv[i];
-      if((invItem.getTag?.() || '').toLowerCase() === tag){
-        count += invItem.getStackSize?.() || 1;
-      }
+    for(const held of GameState.InventoryManager.getInventory()){
+      if(isSameItem(held, item)) count += held.getStackSize?.() || 1;
     }
     const party = GameState.PartyManager.party || [];
     for(let p = 0; p < Math.min(3, party.length); p++){
       const member = party[p];
       if(!member?.equipment) continue;
-      const eq = member.equipment as Record<string, Item | undefined>;
-      for(const key of Object.keys(eq)){
-        const equipped = eq[key];
-        if(equipped && (equipped.getTag?.() || '').toLowerCase() === tag){
-          count += equipped.getStackSize?.() || 1;
-        }
+      // Each worn slot counts once, and natural weapons and hides not at all.
+      for(const [slot, equipped] of Object.entries(member.equipment as Record<string, Item | undefined>)){
+        if(equipped && !NATURAL_SLOTS.includes(slot) && isSameItem(equipped, item)) count++;
       }
     }
     return count;
   }
 
   countStoreStock(item: Item): number {
-    const tag = (item.getTag?.() || '').toLowerCase();
-    if(!tag || !this.storeObject) return 0;
+    if(!this.storeObject) return 0;
     let count = 0;
     const inv = this.storeObject.getInventory();
     for(let i = 0; i < inv.length; i++){
       const storeItem = inv[i];
-      if(storeItem.isInfinite?.()){
-        if((storeItem.getTag?.() || '').toLowerCase() === tag){
-          return -1;
-        }
-        continue;
-      }
-      if((storeItem.getTag?.() || '').toLowerCase() === tag){
-        count += storeItem.getStackSize?.() || 1;
-      }
+      if(!isSameItem(storeItem, item)) continue;
+      if(storeItem.isInfinite?.()) return -1;
+      count += storeItem.getStackSize?.() || 1;
     }
     return count;
   }

@@ -262,12 +262,23 @@ export class MenuCharacter extends GameMenu {
     });
   }
 
+  /** Companions whose build needs a camera hook of its own, by tag. */
+  protected portraitCameraHooks(): Record<string, string> {
+    return { t3m4: 'camerahookt', hk47: 'camerahookh', zaalbar: 'camerahookz' };
+  }
+
+  /** Droids that stand still in the 3D view, whatever their alignment. */
+  protected portraitDroidTags(): string[] {
+    return ['t3m4', 'hk47'];
+  }
+
   /** Hang the view camera from the model's camera hook at the character's head height. */
   attachPortraitCamera(creature?: Creature) {
     if(!this._3dView || !this._3dViewModel?.camerahook) return;
     const headHeight = creature?.getCameraHeight?.() ?? 1.5;
+    const ownHook = this.portraitCameraHooks()[creature?.getTag?.().toLowerCase() ?? ''];
     this._3dView.attachCameraToHook(
-      this._3dViewModel.camerahook,
+      (ownHook && this._3dViewModel.nodes.get(ownHook)) || this._3dViewModel.camerahook,
       { x: 0, y: 0, z: headHeight },
       true,
     );
@@ -541,7 +552,7 @@ export class MenuCharacter extends GameMenu {
       portraitAttachRoot?.add(this.char);
       void TextureLoader.LoadQueue().then(() => {
         if(gen !== this.portraitGen || !this.char) return;
-        this.char.playAnimation(this.getPortraitIdleAnim(goodEvil), true);
+        this.char.playAnimation(this.getPortraitIdleAnim(goodEvil, creature), true);
         this.char.update(1.0);
       });
     });
@@ -550,33 +561,16 @@ export class MenuCharacter extends GameMenu {
   /** The light-room animation for the character's alignment. */
   playCharRecAlignmentAnim(goodEvil: number) {
     if(!this._3dViewModel) return;
-    let anim = 'align10';
-    if (goodEvil >= 95) anim = 'good';
-    else if (goodEvil >= 90) anim = 'align18';
-    else if (goodEvil >= 85) anim = 'align17';
-    else if (goodEvil >= 80) anim = 'align16';
-    else if (goodEvil >= 75) anim = 'align15';
-    else if (goodEvil >= 70) anim = 'align14';
-    else if (goodEvil >= 65) anim = 'align13';
-    else if (goodEvil >= 60) anim = 'align12';
-    else if (goodEvil >= 55) anim = 'align11';
-    else if (goodEvil >= 50) anim = 'align10';
-    else if (goodEvil >= 45) anim = 'align9';
-    else if (goodEvil >= 40) anim = 'align8';
-    else if (goodEvil >= 35) anim = 'align7';
-    else if (goodEvil >= 30) anim = 'align6';
-    else if (goodEvil >= 25) anim = 'align5';
-    else if (goodEvil >= 20) anim = 'align4';
-    else if (goodEvil >= 15) anim = 'align3';
-    else if (goodEvil >= 10) anim = 'align2';
-    else if (goodEvil >= 5) anim = 'align1';
-    else anim = 'evil';
-    this._3dViewModel.playAnimation(anim);
+    let anim = `align${Math.floor(goodEvil / 5) + 1}`;
+    if(goodEvil <= 0) anim = 'evil';
+    else if(goodEvil >= 100) anim = 'good';
+    if(!this._3dViewModel.playAnimation(anim)) this._3dViewModel.playAnimation(this.getPortraitIdleAnim(goodEvil));
     this._3dViewModel.update(1.0);
   }
 
-  /** The character's idle pose: good, neutral or evil. */
-  getPortraitIdleAnim(goodEvil: number): string {
+  /** The character's idle pose: good, neutral or evil. Some droids have only their ordinary one. */
+  getPortraitIdleAnim(goodEvil: number, creature?: Creature): string {
+    if (this.portraitDroidTags().includes(creature?.getTag?.().toLowerCase() ?? '')) return 'pause1';
     if (goodEvil >= 60) return 'good';
     if (goodEvil >= 40) return 'neutral';
     return 'evil';

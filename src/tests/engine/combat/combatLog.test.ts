@@ -278,13 +278,13 @@ describe('message list', () => {
     expect(lines()).toEqual(['Revan success Treat Injury: 20 (roll 14 + Treat Injury 6) vs. DC 15']);
   });
 
-  it('floats the outcome of a check on a lock or a mine over it', () => {
+  it('shows the outcome of a check on a lock or a mine in place of its name', () => {
     const lock: any = {};
     const check = { creature: revan, target: lock, roll: 20, rank: 1, dc: 30, autoFlag: 1 };
     const floated = (skillBroadcastId: number, result: number) => {
-      (TextSprite3D.CreateOnObject as jest.Mock).mockClear();
+      FeedbackMessageManager.targetTexts.clear();
       FeedbackMessageManager.BroadcastSkillData({ ...check, skillBroadcastId, rankName: 0x144, result });
-      return (TextSprite3D.CreateOnObject as jest.Mock).mock.calls.map((call) => call[1]);
+      return [...FeedbackMessageManager.targetTexts.values()].map((entry) => entry.text);
     };
     expect(floated(0x149, 0)).toEqual(['Security *failure*']);
     expect(floated(0x149, 1)).toEqual([]);
@@ -298,7 +298,6 @@ describe('message list', () => {
     expect(lines()).toHaveLength(5);
     state.GameKey = GameEngineType.TSL;
     expect(floated(0x5fa, 3)).toEqual(['*Skill Too Low*']);
-    (TextSprite3D.CreateOnObject as jest.Mock).mockClear();
   });
 
   it('a journal update names the quest', () => {
@@ -306,13 +305,18 @@ describe('message list', () => {
     expect(lines()).toEqual(['Journal Updated: The Hidden Bek Base']);
   });
 
-  it('a feedback text only floats, whatever the floating number setting', () => {
+  it('a feedback text takes the place of the name for five seconds, whatever the floating number setting', () => {
     state.TwoDAManager = { datatables: new Map([['feedbacktext', { rows: [{ strref: '32' }, { strref: '0' }] }]]) };
     FeedbackMessageManager.FeedbackOptions.FloatingNumbers = false;
     FeedbackMessageManager.DisplayFeedBackText(sith, 0);
+    expect(FeedbackMessageManager.getTargetText(sith)).toBe('Stun');
     FeedbackMessageManager.DisplayFeedBackText(sith, 1);
     FeedbackMessageManager.FeedbackOptions.FloatingNumbers = true;
-    expect((TextSprite3D.CreateOnObject as jest.Mock).mock.calls.map((call) => call[1])).toEqual(['Stun', 'BAD STRREF']);
+    FeedbackMessageManager.updateTargetTexts(4.9);
+    expect(FeedbackMessageManager.getTargetText(sith)).toBe('BAD STRREF');
+    FeedbackMessageManager.updateTargetTexts(0.2);
+    expect(FeedbackMessageManager.getTargetText(sith)).toBeUndefined();
+    expect(TextSprite3D.CreateOnObject).not.toHaveBeenCalled();
     expect(lines()).toEqual([]);
   });
 });

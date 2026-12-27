@@ -935,6 +935,8 @@ export class InGameOverlay extends GameMenu {
    * slot under the mouse, with "(N)" for stacks. Why a greyed action was refused comes first.
    */
   getTargetNameLine(target: GameObject): string {
+    const told = GameState.FeedbackMessageManager.getTargetText(target);
+    if(told) return told;
     const { targetFeedbackTimer, targetFeedbackStrRef } = GameState.ActionMenuManager;
     if(targetFeedbackTimer > 0) return GameState.TLKManager.GetStringById(targetFeedbackStrRef)?.Value || '';
     const slot = this.mobileHud?.active ? -1 : this.getHoveredTargetSlot();

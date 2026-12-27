@@ -530,7 +530,9 @@ export class ActionPhysicalAttacks extends Action {
         TURN_SPEED_FAST
       );
 
-      const attack_sound = MathUtils.randInt(0, 2);
+      // The player's own character shouts with every attack, anyone else with one in five.
+      const shouts = this.owner === GameState.PartyManager.Player || MathUtils.randInt(0, 4) === 0;
+      const attack_sound = shouts ? MathUtils.randInt(0, 2) : -1;
       switch(attack_sound){
         case 1:
           this.owner.playSoundSet(SSFType.ATTACK_2);

@@ -126,6 +126,7 @@ import { WeaponType } from "@core/enums/combat/WeaponType";
 import { CombatFeatType } from "@core/enums/combat/CombatFeatType";
 import { AutoPauseState } from "@engine/enums/engine/AutoPauseState";
 import { AudioEngine } from "@engine/audio/AudioEngine";
+import { LipSyncPlayer } from "@engine/audio/LipSyncPlayer";
 import { GameObjectType } from "@core/enums/module/GameObjectType";
 import { BitWise } from "@core/utility/BitWise";
 import { GameObjectConstant } from "@core/enums/module/GameObjectConstant";
@@ -2409,9 +2410,8 @@ export class Creature extends GameObject {
     return this.combatService.overrideWeaponPower(override, powered, transition, hold);
   }
 
-  setLIP(lip: LIPObject){
-    //console.log(lip);
-    this.lipObject = lip;
+  setLIP(lip: LIPObject | undefined){
+    this.lipObject = lip && LipSyncPlayer.isComplete(lip) ? lip : undefined;
   }
 
   getClosesetOpenSpot(oObject: GameObject){

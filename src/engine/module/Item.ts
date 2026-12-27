@@ -1512,6 +1512,14 @@ export class Item extends GameObject {
     const combatAction = new CombatRoundAction();
     combatAction.actionType = CombatActionType.ITEM_CAST_SPELL;
     combatAction.target = oTarget;
+    // In K1 a grenade ordered by the player goes where the target stood at that moment.
+    if(
+      options.isUserAction && GameState.GameKey !== GameEngineType.TSL &&
+      oTarget && oTarget !== oCaster && isThrownOrLaunchedItemType(this.baseItem?.itemType)
+    ){
+      const { x, y, z } = oTarget.position;
+      combatAction.targetPosition = { x, y, z };
+    }
     combatAction.item = this;
     combatAction.activePropertyIndex = options.activePropertyIndex ?? 0;
     combatAction.domainLevel = 1;

@@ -3,6 +3,7 @@ import { ActionType } from "@core/enums/actions/ActionType";
 import { Action } from "@engine/actions/Action";
 
 import { isCreature } from "@engine/module/guards/isCreature";
+import { isPlaceable } from "@engine/module/guards/isPlaceable";
 enum ActionPlayAnimationType
 {
   LOOPING = 0,
@@ -68,6 +69,7 @@ export class ActionPlayAnimation extends Action {
         }
       }else{
         this.owner.setAnimationState(this.animation);
+        if(isPlaceable(this.owner)) this.owner.animStateInfo.speed = this.speed || 1;
       }
     }
 

@@ -2,6 +2,11 @@ import { Quaternion, Vector3 } from "@math";
 import { LIPObject } from "@core/resource/LIPObject";
 import { OdysseyModelControllerType } from "@core/enums/odyssey/OdysseyModelControllerType";
 
+const LIP_SHAPES = 16;
+const _lastShape = new Quaternion();
+const _nextShape = new Quaternion();
+const _key = new Quaternion();
+
 const _restPosition = new Vector3();
 const _restQuaternion = new Quaternion();
 
@@ -117,26 +122,22 @@ export class LipSyncPlayer {
       anim._quaternion.x = anim._quaternion.y = anim._quaternion.z = 0;
       anim._quaternion.w = 1;
       node.controllers.forEach((controller: any) => {
-        let last_frame = controller.data[last.shape];
-        let next_frame = controller.data[next.shape];
-        if (!last_frame) {
-          last_frame = controller.data[0];
-        }
-        if (!next_frame) {
-          next_frame = controller.data[0];
-        }
-
-        // Only interpolate when a previous frame exists
-        if (!last_frame) return;
+        if (!controller.data?.length) return;
+        const rotates = controller.type === OdysseyModelControllerType.Orientation;
+        const last_frame = LipSyncPlayer.sampleShape(controller.data, last.shape, anim.length, rotates, _lastShape);
+        const next_frame = LipSyncPlayer.sampleShape(controller.data, next.shape, anim.length, rotates, _nextShape);
         switch (controller.type) {
           case OdysseyModelControllerType.Position:
             if (weight < 1) _restPosition.copy(modelNode.position);
             if (modelNode.controllers?.get(OdysseyModelControllerType.Position)) {
               anim._position.copy(modelNode.controllers.get(OdysseyModelControllerType.Position).data[0] as any);
             }
-            modelNode.position.copy(last_frame);
+            modelNode.position.set(last_frame.x, last_frame.y, last_frame.z);
             modelNode.position.add(anim._position);
-            modelNode.position.lerp(anim._position.add(next_frame), fl);
+            anim._position.x += next_frame.x;
+            anim._position.y += next_frame.y;
+            anim._position.z += next_frame.z;
+            modelNode.position.lerp(anim._position, fl);
             if (weight < 1) modelNode.position.lerp(_restPosition, 1 - weight);
             break;
           case OdysseyModelControllerType.Orientation:
@@ -155,6 +156,31 @@ export class LipSyncPlayer {
       });
     }
     return posed;
+  }
+
+  /**
+   * The talk clip holds the sixteen mouth shapes one after another. A shape is
+   * the clip at that sixteenth of its length, between two keys where it falls so.
+   */
+  private static sampleShape(keys: any[], shape: number, length: number, rotates: boolean, out: Quaternion): Quaternion {
+    const time = (shape + 1) / LIP_SHAPES * length;
+    let i = 0;
+    while (i + 1 < keys.length && keys[i + 1].time <= time) i++;
+    const from = keys[i];
+    const to = keys[i + 1];
+    out.set(from.x, from.y, from.z, rotates ? from.w : 0);
+    if (!to || time <= from.time) return out;
+    const t = (time - from.time) / (to.time - from.time);
+    if (rotates) return out.slerp(_key.set(to.x, to.y, to.z, to.w), t);
+    return out.set(from.x + (to.x - from.x) * t, from.y + (to.y - from.y) * t, from.z + (to.z - from.z) * t, 0);
+  }
+
+  /** The games play a lip file only when its keys run from the very start to the end. */
+  static isComplete(lip: LIPObject): boolean {
+    const keys = lip?.keyframes;
+    if (!keys?.length) return false;
+    const end = keys[keys.length - 1].time / lip.duration;
+    return keys[0].time === 0 && end >= 0.99999 && end < 1.00001;
   }
 
   private static talkClip(model: LipSyncModelHost): any {
