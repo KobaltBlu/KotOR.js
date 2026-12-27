@@ -8,7 +8,7 @@ import { GUIInventoryItem } from "@engine/gui/proto-item/GUIInventoryItem";
 import { GUIItemNone } from "@engine/gui/proto-item/GUIItemNone";
 import { ModuleCreatureArmorSlot } from "@core/enums/module/ModuleCreatureArmorSlot";
 import { Item } from "@engine/module/Item";
-import { findInBag } from "@engine/items/itemStacking";
+import { findInBag, isSameItem } from "@engine/items/itemStacking";
 import type { Creature } from "@engine/module/creature/Creature";
 import {
   equipStandardColor,
@@ -335,8 +335,12 @@ export class MenuEquipment extends GameMenu {
     if(creature.combatData?.combatState && target) creature.attackCreature(target);
   }
 
-  /** Put on an item from the bag. One taken off earlier may have joined a stack there, so it comes from that. */
-  protected putOn(creature: Creature, slot: number, item: Item): Promise<void> {
+  /**
+   * Put on an item from the bag. One taken off earlier may have joined a stack there, so it comes from that.
+   * If one just like it is worn already, that is the one, split off such a stack.
+   */
+  protected async putOn(creature: Creature, slot: number, item: Item): Promise<void> {
+    if(isSameItem(creature.GetItemInSlot(slot), item)) return;
     const bag = GameState.InventoryManager?.getInventory() ?? [];
     return creature.equipItem(slot, findInBag(bag, item) ?? item);
   }

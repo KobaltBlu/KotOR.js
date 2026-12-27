@@ -111,6 +111,21 @@ describe.each([['KotOR', MenuEquipment], ['TSL', TSLMenuEquipment]])('%s: trying
     expect(worn(hero)).toEqual({ RIGHTHAND: 'sword', LEFTHAND: 'dagger' });
   });
 
+  // Taken off, the pair becomes one stack, and what is put on again is split off it.
+  it.each([1, 2])('makes no third of a pair when the old one is picked again %i times', async (picks) => {
+    Object.assign(hero.equipment, { RIGHTHAND: make('sword'), LEFTHAND: make('sword') });
+    const rifle = make('rifle', 4);
+    InventoryManager.inventory = [rifle];
+    const menu = choose(Slot.RIGHTHAND);
+    const old = hero.equipment.RIGHTHAND;
+    void menu.previewEquipSelection(rifle);
+    for(let i = 0; i < picks; i++) void menu.previewEquipSelection(old);
+    expect([worn(hero), bag()]).toEqual([{ RIGHTHAND: 'sword', LEFTHAND: 'sword' }, ['rifle']]);
+    void menu.cancelEquipmentSelection();
+    await settle();
+    expect([worn(hero), bag()]).toEqual([{ RIGHTHAND: 'sword', LEFTHAND: 'sword' }, ['rifle']]);
+  });
+
   it('is kept when another screen is opened', async () => {
     jest.spyOn(GameMenu.prototype, 'hide').mockImplementation(() => {});
     hero.equipment.ARMOR = make('robe');
