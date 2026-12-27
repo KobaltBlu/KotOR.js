@@ -90,6 +90,8 @@ export class GUIInventoryItem extends GUIProtoItem {
       this.buttonLabel = new GUIButton(this.menu, this.control, this, this.scale);
       this.buttonLabel.setExtentLeft(5);
       this.buttonLabel.setExtentWidth(labelWidth);
+      // The layout's sample row is taller or shorter, and the first row would take its height.
+      this.buttonLabel.setExtentHeight(iconHeight);
       if(!isContainer){
         this.buttonLabel.setTextAlignment(GUIControlAlignment.HorizontalCenter | GUIControlAlignment.VerticalCenter);
       }else{
