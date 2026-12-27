@@ -2,6 +2,7 @@ import { GameMenu } from "@engine/gui";
 import type { GUILabel, GUIListBox, GUIButton, GUIControl } from "@engine/gui";
 import { GUIInventoryItem } from "@engine/gui/proto-item/GUIInventoryItem";
 import { GameState } from "@engine/runtime/GameState";
+import { CRAFT_FILTER, CRAFT_FILTER_PICKED, CRAFT_SKILL_TOO_LOW } from "@engine/games/tsl/craftColors";
 import { InventoryManager } from "@engine/managers/InventoryManager";
 import type { Creature } from "@engine/module/creature/Creature";
 import type { Item } from "@engine/module/Item";
@@ -41,8 +42,6 @@ const TLK_BREAKDOWN_CONFIRM = 0x1e4d4;
 /** "Infinite" */
 const TLK_INFINITE = 0xa3df;
 
-const FILTER_COLOR_YELLOW = { r: 1, g: 1, b: 0 };
-const SKILL_COLOR_HIDDEN = { r: 0.5, g: 0.5, b: 0.5 };
 
 interface ChemicalShopChoice {
   recipe: CraftRecipeRow;
@@ -107,7 +106,6 @@ export class MenuChemicals extends GameMenu {
   selectedInv: Item | undefined;
   /** Treat Injury rank / 20, at most 1. */
   skillFactor: number = 0;
-  filterBaseColors = new Map<GUIButton, { r: number; g: number; b: number }>();
   relatedSkillColor: { r: number; g: number; b: number } | undefined;
 
   constructor(){
@@ -287,16 +285,12 @@ export class MenuChemicals extends GameMenu {
     this.populateShop();
   }
 
-  /** The picked group's text is yellow; the others keep the layout colour. */
   updateFilterButtons() {
     for(const [btn, group] of this.filterButtons()){
       if(!btn) continue;
       const picked = this.createGroup === group;
       btn.selected = picked;
-      const base = this.filterBaseColors.get(btn) || btn.defaultColor?.clone?.();
-      if(base && !this.filterBaseColors.has(btn)) this.filterBaseColors.set(btn, base);
-      const c = picked ? FILTER_COLOR_YELLOW : base;
-      if(!c) continue;
+      const c = picked ? CRAFT_FILTER_PICKED : CRAFT_FILTER;
       btn.defaultColor?.setRGB?.(c.r, c.g, c.b);
       btn.setTextColor?.(c.r, c.g, c.b);
     }
@@ -368,7 +362,7 @@ export class MenuChemicals extends GameMenu {
         this.relatedSkillColor = c ? { r: c.r, g: c.g, b: c.b } : { r: 1, g: 1, b: 1 };
       }
       this.LBL_RELATEDSKILL.setText?.(`${skillName} (${this.getSkillRank(recipe.baseSkill)})`);
-      const c = choice.usable ? this.relatedSkillColor : SKILL_COLOR_HIDDEN;
+      const c = choice.usable ? this.relatedSkillColor : CRAFT_SKILL_TOO_LOW;
       this.LBL_RELATEDSKILL.setTextColor?.(c.r, c.g, c.b);
     }
 

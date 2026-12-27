@@ -28,6 +28,7 @@ import {
 import { CARET_GAP, caretSize, chevronBars } from "@engine/gui/dropdown/dropDownCaret";
 import { jumpIndex, placePopup, typeAheadIndex } from "@engine/gui/dropdown/dropDownPopup";
 import { fontForSize } from "@engine/gui/interfaceOptions";
+import { guiTextPalette } from "@engine/gui/guiTextPalette";
 
 /** One choice in a drop-down. */
 export interface GUIDropDownItem<T = unknown> {
@@ -72,6 +73,7 @@ export class GUIDropDownList extends GUIListBox {
   backing: GUINode | undefined;
   /** Distance from a row's left edge to its text. */
   rowTextInset: number | undefined;
+  hideIdleScrollBar = true;
 
   /** Put a solid colour under the list's frame and rows. */
   setBacking(color: DropDownRgb, opacity: number){
@@ -364,13 +366,13 @@ export class GUIDropDown extends GUIButton implements MenuOverlayOwner {
   private refreshCaretLook(){
     const lit = this.isOpen || this.pressed || this.hover;
     const fixed = this.dropDownChrome?.caret.color;
-    const c = fixed ?? (lit ? this.defaultHighlightColor : this.defaultColor);
-    const opacity = this.disableSelection ? 0.5 : 1;
+    const c = this.disableSelection ? guiTextPalette().switchedOff
+      : fixed ?? (lit ? this.defaultHighlightColor : this.defaultColor);
     for(const part of this.caretParts){
       const look = (part.userData.guiSolid ?? part.userData.guiSprite) as { color: DropDownRgb; opacity: number } | undefined;
       if(!look) continue;
       look.color = { r: c.r, g: c.g, b: c.b };
-      look.opacity = opacity;
+      look.opacity = 1;
     }
   }
 
@@ -420,13 +422,9 @@ export class GUIDropDown extends GUIButton implements MenuOverlayOwner {
     this.refreshCaretLook();
   }
 
-  update(delta: number){
-    super.update(delta);
-    // The caret dims with the rest of a disabled control.
-    const dim = this.disableSelection ? 0.5 : 1;
-    const part = this.caretParts[0];
-    const look = (part?.userData.guiSolid ?? part?.userData.guiSprite) as { opacity: number } | undefined;
-    if(look && look.opacity !== dim) this.refreshCaretLook();
+  onEnabledChanged(enabled: boolean){
+    super.onEnabledChanged(enabled);
+    this.refreshCaretLook();
   }
 
   // ---------------------------------------------------------------------------

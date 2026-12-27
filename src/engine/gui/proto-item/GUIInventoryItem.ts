@@ -2,6 +2,7 @@ import { GameMenu, GUIButton, GUIControl, GUILabel, GUIProtoItem } from "@engine
 import type { GUIListBox } from "@engine/gui/GUIListBox";
 import type { ProtoRowExtent } from "@engine/gui/GUIProtoItem";
 import { GameState } from "@engine/runtime/GameState";
+import { TSL_TEXT_PALETTE, rgbArgs } from "@engine/gui/guiTextPalette";
 import { GameEngineType } from "@core/enums/engine";
 import { asExtentInt, truncDiv } from "@engine/gui/GUICoord";
 import { commitGuiTransform } from "@engine/gui/guiMatrix";
@@ -104,10 +105,11 @@ export class GUIInventoryItem extends GUIProtoItem {
       if(this.node?.__upgradeLocked || this.node?.__unusable){
         // Hover and deselect put the row's default colour back, so grey that
         // too; the selected colour stays the highlight.
-        this.defaultColor?.setRGB?.(0.5, 0.5, 0.5);
-        this.buttonLabel.defaultColor?.setRGB?.(0.5, 0.5, 0.5);
-        this.buttonLabel.setBorderColor?.(0.5, 0.5, 0.5);
-        this.buttonLabel.setTextColor(0.5, 0.5, 0.5);
+        const grey: [number, number, number] = this.node.__unusable ? rgbArgs(TSL_TEXT_PALETTE.disabled) : [0.5, 0.5, 0.5];
+        this.defaultColor?.setRGB?.(...grey);
+        this.buttonLabel.defaultColor?.setRGB?.(...grey);
+        this.buttonLabel.setBorderColor?.(...grey);
+        this.buttonLabel.setTextColor(...grey);
       }
       _buttonWidget.position.x = truncDiv(protoWidth - asExtentInt(this.buttonLabel.extent.width), 2);
       _buttonWidget.position.y = 0;

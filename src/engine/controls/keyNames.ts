@@ -36,10 +36,15 @@ const KEY_NAMES_TSL: Record<number, { word: KeyWord; english: string }> = {
   89: { word: KeyWord.CAPS_LOCK, english: 'Caps Lock' },
 };
 
+/** Whether a key with this keymap.2da number exists; an action without one is on no key. */
+export function hasKeyName(language0: number): boolean {
+  return language0 >= FIRST_KEY && language0 <= LAST_KEY;
+}
+
 /** What the game calls the key with this keymap.2da number, on the key mapping screen and in its texts. */
 export function keyDisplayName(language0: number): string {
   const isTSL = ApplicationProfile.GameKey === GameEngineType.TSL;
-  if(!(language0 >= FIRST_KEY && language0 <= LAST_KEY)){
+  if(!hasKeyName(language0)){
     return TLKManager.GetStringById(isTSL ? TLK_NONE_SET_TSL : TLK_NONE_SET)?.Value ?? '';
   }
   const own = isTSL ? KEY_NAMES_TSL[language0] : undefined;

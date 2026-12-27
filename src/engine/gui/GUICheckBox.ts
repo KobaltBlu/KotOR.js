@@ -392,9 +392,11 @@ export class GUICheckBox extends GUIControl{
   }
 
   onHoverOut(){
+    this.mouseOver = false;
+    this.setTooltipVisible(false);
     if(this.selected && this.isLitBySelection()) return;
     this.hover = false;
-    this.pulsing = false;
+    this.activePulseText = false;
 
     this.text.material.uniforms.diffuse.value.set(this.defaultColor);
 
@@ -407,12 +409,13 @@ export class GUICheckBox extends GUIControl{
 
   /** `silent` lights the box without the hover sound (its list plays it). */
   onHoverIn(silent: boolean = false){
+    this.mouseOver = true;
     if(!this.selected && this.isLitBySelection()) return;
     if(!this.hover && typeof this.onHover === 'function')
       this.onHover();
 
     this.hover = true;
-    this.pulsing = true;
+    this.activePulseText = true;
 
     this.text.material.uniforms.diffuse.value.set(this.defaultHighlightColor);
 

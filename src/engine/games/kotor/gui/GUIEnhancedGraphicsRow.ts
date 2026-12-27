@@ -273,7 +273,7 @@ export class GUIEnhancedGraphicsRow extends GUIProtoItem {
     if(this.slider){
       this.placeThumb();
       this.slider.disableSelection = !!node.disabled;
-      this.slider.setChromeOpacity(alpha);
+      this.slider.borderAlpha = alpha;
       this.slider.thumb.sprite.sprite.opacity = alpha;
     }
     const last = node.values.length - 1;

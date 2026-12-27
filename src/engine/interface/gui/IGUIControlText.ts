@@ -23,6 +23,8 @@ export interface IGUIControlText {
   pulsing: number
   /** Glyph quads of the current text (renderer-neutral). */
   layout?: GUITextLayout,
+  /** The glyphs drawn when the text is too tall for its box; all of them otherwise. */
+  lines?: { first: number; end: number },
   /** Black outline around the letters. */
   outline?: boolean,
 

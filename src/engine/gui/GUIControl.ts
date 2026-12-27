@@ -14,6 +14,12 @@ import { TextureLoader } from "@engine/loaders";
 import { TextureType } from "@core/enums/loaders/TextureType";
 import { GameEngineType } from "@core/enums/engine";
 import { KeyMapper, Mouse } from "@engine/controls";
+import { hasKeyName, keyDisplayName } from "@engine/controls/keyNames";
+import { EngineMode } from "@engine/enums/engine/EngineMode";
+import { TooltipGate } from "@engine/gui/tooltipGate";
+import { visibleTextLines } from "@engine/gui/textOverflow";
+import { FILL_TILED, tileFillQuads } from "@engine/gui/chromeGeometry";
+import { guiTextPalette } from "@engine/gui/guiTextPalette";
 import { IGUIControlColors } from "@engine/interface/gui/IGUIControlColors";
 import { GUIControlTypeMask } from "@core/enums/gui/GUIControlTypeMask";
 import { GUIControlEventFactory } from "@engine/gui/GUIControlEventFactory";
@@ -56,6 +62,7 @@ import {
   bindChromeTexture,
   chromeWorldQuadsFromRings,
   chromeFrameDimension,
+  fillTileSize,
   chromeTextureGuiSize,
   createGuiChrome,
   GUI_HOVER_MODE_OVERLAY,
@@ -159,9 +166,27 @@ export class GUIControl {
   drag?: IGUIDragSource;
 
   allowClick: boolean = true;
-  disableSelection: boolean = false;
-  /** Keep a disabled control from drawing at half opacity. */
-  fullOpacityWhenDisabled: boolean = false;
+  private _disableSelection: boolean = false;
+  /** Switched off: it can't be pointed at or pressed. Buttons and labels also change their text colour. */
+  get disableSelection(): boolean {
+    return this._disableSelection;
+  }
+  set disableSelection(value: boolean) {
+    const changed = !!this._disableSelection !== !!value;
+    this._disableSelection = !!value;
+    if(changed) this.onEnabledChanged(!value);
+  }
+
+  /** The control was switched on or off. */
+  onEnabledChanged(_enabled: boolean): void {}
+
+  /** The text colour of a control that was just switched on or off. */
+  protected applyEnabledTextColor(enabled: boolean): void {
+    if(!this.text?.material || !this.defaultColor) return;
+    const c = enabled ? this.defaultColor : guiTextPalette().switchedOff;
+    this.setTextColor(c.r, c.g, c.b);
+  }
+
   /** Overlay hover (swapBorderAndHighlightOnHover off): pulse the highlight's fill alone. */
   pulseHighlightFill: boolean = false;
   disableHover: boolean = false;
@@ -811,7 +836,11 @@ export class GUIControl {
     }
 
     if(this.border.fill.texture != ''){
-      enqueueChrome(this.border.fill.texture, 'fillMap');
+      enqueueChrome(this.border.fill.texture, 'fillMap', (texture) => {
+        if(this.border.fillstyle !== FILL_TILED) return;
+        this.fillTile = fillTileSize(texture);
+        this.resizeControl();
+      });
     }else{
       bindChromeTexture(this.chrome.material, 'fillMap', null);
     }
@@ -912,7 +941,17 @@ export class GUIControl {
   }
 
   mouseOver: boolean = false;
+  /** A row of a list whose rows are picked by clicking them; pointing at one does nothing but show its tooltip. */
+  private isClickPickedRow(): boolean {
+    return !!this.list && this.parent === this.list && !this.list.shouldHoverSelect();
+  }
+
   onHoverOut(){
+    if(this.isClickPickedRow()){
+      this.mouseOver = false;
+      this.setTooltipVisible(false);
+      return;
+    }
     this.hover = false;
     this.mouseOver = false;
     if(this.disableSelection || this.disableHover){
@@ -931,6 +970,7 @@ export class GUIControl {
   /** `silent` restores a highlight without the hover sound. */
   onHoverIn(silent: boolean = false){
     this.mouseOver = true;
+    if(this.isClickPickedRow()) return;
     if(this.disableSelection || this.disableHover){
       this.hover = false;
       return;
@@ -1175,7 +1215,6 @@ export class GUIControl {
     if(this.pulseHighlightFill && this.chrome?.material){
       this.chrome.material.uniforms.highlightFillOpacity.value = GameState.MenuManager.pulseOpacity;
     }
-    const opacity = this.disableSelection && !this.fullOpacityWhenDisabled ? 0.5 : 1;
     // : m_fPulsingAlpha when enable + edge/fill bits set.
     // GFF PULSING → SetPulsingAlpha(nonzero, bit0, bit1): bit0 = edges/corners, bit1 = fill.
     // Runtime flags from `pulsing = true` / setPulsingAlpha; GFF bits still apply.
@@ -1194,8 +1233,8 @@ export class GUIControl {
     const pulseText = this.runtimePulseText || (this.activePulseText && !this.disableSelection) || !!textFlags;
 
     if(pulseEdge || pulseFill || pulseText){
-      const pulseAlpha = GameState.MenuManager.pulseOpacity * opacity;
-      const solidAlpha = opacity;
+      const pulseAlpha = GameState.MenuManager.pulseOpacity;
+      const solidAlpha = 1;
 
       if(this.chrome?.material){
         this.chrome.material.uniforms.edgeOpacity.value = (pulseEdge ? pulseAlpha : solidAlpha) * this.borderAlpha;
@@ -1218,24 +1257,56 @@ export class GUIControl {
       this.children[i].update(delta);
     }
 
-    //Tooltip timer
-    this.tooltipTimer = (this.mouseOver ? this.tooltipTimer + (1000 *delta) : 0);
+    this.updateTooltip(delta);
+    // The box changed size after its text was cut to fit.
+    if(this.text.lines && this.placedHeight !== this.extent.height) this.placeText();
+  }
+
+  /** Show the tooltip once the pointer has rested here for three seconds. */
+  private updateTooltip(delta: number){
+    if(!this.mouseOver){
+      this.tooltipWatching = false;
+      this.tooltipTimer = 0;
+      return;
+    }
+    if(!this.tooltipWatching){
+      this.tooltipWatching = true;
+      this.tooltipTimer = 0;
+      this.tooltipPresses = TooltipGate.presses;
+      this.tooltipWheelTurns = TooltipGate.wheelTurns;
+    }
+    if(this.tooltipWheelTurns !== TooltipGate.wheelTurns){
+      this.tooltipWheelTurns = TooltipGate.wheelTurns;
+      this.tooltipTimer = 0;
+      this.setTooltipVisible(false);
+      // Scrolling a list also lifts the hold a press put on its rows.
+      if(this.list) this.tooltipPresses = TooltipGate.presses;
+    }
+    if(this.tooltipPresses !== TooltipGate.presses){
+      this.tooltipTimer = 0;
+      this.setTooltipVisible(false);
+      return;
+    }
+    if(GameState.Mode === EngineMode.FREELOOK){
+      this.setTooltipVisible(false);
+      return;
+    }
+    this.tooltipTimer += 1000 * delta;
     if(this.tooltipTimer > 3000 && this.tooltipText != '' && tooltipsEnabled()){
       this.setTooltipVisible(true);
     }
   }
 
   resetPulse(){
-    const opacity = this.disableSelection && !this.fullOpacityWhenDisabled ? 0.5 : 1;
     if(this.chrome?.material){
-      this.chrome.material.uniforms.edgeOpacity.value = opacity * this.borderAlpha;
-      this.chrome.material.uniforms.fillOpacity.value = opacity * this.borderAlpha;
+      this.chrome.material.uniforms.edgeOpacity.value = this.borderAlpha;
+      this.chrome.material.uniforms.fillOpacity.value = this.borderAlpha;
       this.chrome.material.uniforms.opacity.value = 1;
       this.chrome.material.uniformsNeedUpdate = true;
     }
 
     if(this.text.material){
-      this.text.material.uniforms.opacity.value = 1 * opacity;
+      this.text.material.uniforms.opacity.value = 1;
       this.setTextColor(this.text.color.r, this.text.color.g, this.text.color.b);
     }
 
@@ -1400,6 +1471,10 @@ export class GUIControl {
     }
 
     bindChromeTexture(this.chrome.material, 'fillMap', isOdysseyTexture(map) ? map : null);
+    if(this.fillTile){
+      this.fillTile = undefined;
+      this.resizeControl();
+    }
     this.borderFillEnabled = isOdysseyTexture(map);
     this.syncChromeEnableFlags();
   }
@@ -2118,6 +2193,9 @@ export class GUIControl {
     };
   }
 
+  /** Size of the picture a tiled fill repeats. */
+  private fillTile?: { width: number; height: number };
+
   /** Build the single chrome mesh (8 frame quads + fill) with shared ring seams. */
   buildChrome(){
     const ew = asExtentInt(this.extent.width);
@@ -2128,6 +2206,7 @@ export class GUIControl {
     // Rings shrink from the right; fillOffset is baked into outerR (no extra X nudge).
     // flipLeft: translate the whole mesh so the missing strip sits on the left.
     this.chrome.quads = chromeWorldQuadsFromRings(ew, eh, dim, shrink, 0);
+    if(this.fillTile) this.chrome.quads = tileFillQuads(this.chrome.quads, this.fillTile.width, this.fillTile.height);
     if(this.chrome.mesh){
       this.chrome.mesh.position.z = this.zOffset;
       this.chrome.mesh.position.x = this.flipLeft() ? shrink : 0;
@@ -2236,6 +2315,9 @@ export class GUIControl {
 
   }
 
+  /** The control's height when its text was last placed. */
+  private placedHeight: number = 0;
+
   /** Position the laid-out text in the control's inner box by its alignment (no re-measure). */
   placeText(){
     if(this.text.geometry && this.text.geometry.boundingBox){
@@ -2263,6 +2345,14 @@ export class GUIControl {
         this.text.mesh.position.y = -truncDiv(innerH, 2) + textH;
       break;
     }
+
+    // Lists cut their rows off themselves.
+    this.placedHeight = this.extent.height;
+    const lineStep = this.guiFont?.lineStep ?? 0;
+    const lines = this.parent && BitWise.InstanceOfObject(this.parent, GUIControlTypeMask.GUIListBox) ? null
+      : visibleTextLines(this.guiFont?.builtLines?.length ?? 0, lineStep, innerH, vertical);
+    this.text.lines = lines ? this.guiFont.glyphRange(lines.first, lines.end) : undefined;
+    if(lines) this.text.mesh.position.y = truncDiv(innerH, 2) - lines.top + lines.first * lineStep;
     commitGuiTransform(this.text.mesh);
   }
 
@@ -2325,24 +2415,29 @@ export class GUIControl {
   tooltipText: string = '';
   tooltipTimer: number = 3000;
   tooltipVisible: boolean = false;
+  /** Pointed at since the last update, and the mouse presses and wheel turns there had been by then. */
+  private tooltipWatching: boolean = false;
+  private tooltipPresses: number = 0;
+  private tooltipWheelTurns: number = 0;
   setTooltipText(text: string){
-    if(this.keymapAction){
-      const action = KeyMapper.Actions[this.keymapAction];
-      if(action){
-        text += ` | ${action.character}`;
-      }
-    }
     const isChanged = text !== this.tooltipText;
     this.tooltipText = text;
-    if(isChanged && this.tooltipVisible) GameState.MenuManager.MenuToolTip.changeText(text, this);
+    if(isChanged && this.tooltipVisible) GameState.MenuManager.MenuToolTip.changeText(this.getTooltip(), this);
     return this;
+  }
+
+  /** The tooltip with the key its action is on now, if it has one. */
+  getTooltip(): string {
+    const action = this.keymapAction ? KeyMapper.Actions[this.keymapAction] : undefined;
+    if(!action || !hasKeyName(action.language0)) return this.tooltipText;
+    return `${this.tooltipText} : ${keyDisplayName(action.language0)}`;
   }
 
   setTooltipVisible(visible: boolean){
     const isChanged = this.tooltipVisible != visible;
     this.tooltipVisible = visible;
     if(this.tooltipVisible && isChanged){
-      GameState.MenuManager.MenuToolTip.showToolTip(this.tooltipText, Mouse.positionViewport.x, Mouse.positionViewport.y, this);
+      GameState.MenuManager.MenuToolTip.showToolTip(this.getTooltip(), Mouse.positionViewport.x, Mouse.positionViewport.y, this);
     }else if(!this.tooltipVisible && isChanged){
       GameState.MenuManager.MenuToolTip.hide();
     }
@@ -2409,8 +2504,8 @@ export class GUIControl {
   }
 
   /**
-   * GetIdealHeight — line count < 0x10 → GetHeight()+1, else GetHeight(-1).
-   * Uses built wrap lines + text mesh height as GetHeight.
+   * The height the text needs: its own, and one more pixel for a font under
+   * 16 pixels tall.
    */
   getIdealHeight(): number {
     if(!this.text?.geometry || !this.guiFont){
@@ -2422,10 +2517,7 @@ export class GUIControl {
       return 0;
     }
     const h = asExtentInt(this.textSize.y);
-    if(lineCount < 0x10){
-      return h + 1;
-    }
-    return h;
+    return this.guiFont.height < 16 ? h + 1 : h;
   }
 
   _onCreate(){

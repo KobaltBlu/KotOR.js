@@ -160,7 +160,6 @@ export class MenuPazaakSetup extends GameMenu {
         }
         button.swapBorderAndHighlightOnHover = false;
         button.pulseHighlightFill = true;
-        button.fullOpacityWhenDisabled = true;
         button.addEventListener('click', () => {
           this.selectedCard = i;
           for(let j = 0; j < PazaakSideDeckSlots.MAX_SLOTS; j++){

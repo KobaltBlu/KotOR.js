@@ -74,8 +74,8 @@ describe('GUIFont text layout', () => {
     expect(wrapped('T3-M4 is', 55).map((l) => l[0])).toEqual(['T3-M4', 'is']);
   });
 
-  it('splits a word longer than the box, always moving on', () => {
-    expect(wrapped('oooooo', 25).map((l) => l[0])).toEqual(['oo', 'oo', 'oo']);
+  it('splits a word longer than the box with a hyphen, always moving on', () => {
+    expect(wrapped('oooooo', 35)).toEqual([['oo-', 25], ['oo-', 25], ['oo', 19]]);
     expect(wrapped('ooo', 2).map((l) => l[0])).toEqual(['o', 'o', 'o']);
   });
 

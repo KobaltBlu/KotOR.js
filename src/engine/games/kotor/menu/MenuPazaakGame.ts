@@ -130,7 +130,6 @@ export class MenuPazaakGame extends GameMenu {
         const button = this.getHandCardButton(PazaakTurnMode.PLAYER, i);
         button.swapBorderAndHighlightOnHover = false;
         button.pulseHighlightFill = true;
-        button.fullOpacityWhenDisabled = true;
         button.addEventListener('click', (event: unknown, mouseEvent?: unknown) => {
           if(!mouseEvent || !this.playsOnDoubleClick || Mouse.doubleClick){
             this.playHandCard(PazaakTurnMode.PLAYER, i);
@@ -151,7 +150,6 @@ export class MenuPazaakGame extends GameMenu {
 
         const npcButton = this.getHandCardButton(PazaakTurnMode.OPPONENT, i);
         npcButton.swapBorderAndHighlightOnHover = false;
-        npcButton.fullOpacityWhenDisabled = true;
       }
 
       /**

@@ -1,6 +1,7 @@
 import { AudioEngine } from "@engine/audio/AudioEngine";
 import { GameState } from "@engine/runtime/GameState";
 import { GameMenu } from "@engine/gui";
+import { guiTextPalette, rgbArgs } from "@engine/gui/guiTextPalette";
 import type { GUIListBox, GUILabel, GUIButton, GUICheckBox } from "@engine/gui";
 import {
   INI_EAX, INI_FORCE_SOFTWARE, MAX_EAX_LEVEL, isForceSoftware, readEaxLevel,
@@ -141,6 +142,8 @@ export class MenuSoundAdvanced extends GameMenu {
     for(const control of [this.BTN_EAX, this.BTN_EAXLEFT, this.BTN_EAXRIGHT]){
       if(control) control.disableSelection = !enabled;
     }
+    // The level's name is greyed more than its arrows in TSL.
+    if(!enabled) this.BTN_EAX?.setTextColor(...rgbArgs(guiTextPalette().disabled));
     if(level <= 0) this.BTN_EAXLEFT?.hide(); else this.BTN_EAXLEFT?.show();
     if(level >= MAX_EAX_LEVEL) this.BTN_EAXRIGHT?.hide(); else this.BTN_EAXRIGHT?.show();
   }

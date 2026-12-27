@@ -2,6 +2,7 @@ import { GameMenu } from "@engine/gui";
 import type { GUILabel, GUIListBox, GUIButton, GUIControl } from "@engine/gui";
 import { GUIInventoryItem } from "@engine/gui/proto-item/GUIInventoryItem";
 import { GameState } from "@engine/runtime/GameState";
+import { CRAFT_FILTER, CRAFT_FILTER_PICKED, CRAFT_SKILL_TOO_LOW } from "@engine/games/tsl/craftColors";
 import { InventoryManager } from "@engine/managers/InventoryManager";
 import { ResourceLoader } from "@core/loaders/ResourceLoader";
 import { ResourceTypes } from "@core/resource/ResourceTypes";
@@ -58,8 +59,6 @@ const ITEM_TYPE_DATAPAD = 0x18;
 const EQUIP_WEAPON_SLOTS = 0x30;
 const EQUIP_ARMOR_SLOTS = 0x78b;
 
-const FILTER_COLOR_YELLOW = { r: 1, g: 1, b: 0 };
-const SKILL_COLOR_HIDDEN = { r: 0.5, g: 0.5, b: 0.5 };
 
 export const BREAK_FILTERS = { ALL: 0, WEAPONS: 1, ARMOR: 2, USEABLE: 3, MISC: 4 } as const;
 
@@ -149,7 +148,6 @@ export class MenuComponent extends GameMenu {
   overrideTables = new Map<string, TwoDAObject | null>();
   /** Opened straight from a create-only workbench: the button reads Close. */
   closesWorkbench: boolean = false;
-  filterBaseColors = new Map<GUIButton, { r: number; g: number; b: number }>();
   relatedSkillColor: { r: number; g: number; b: number } | undefined;
 
   constructor(){
@@ -384,16 +382,12 @@ export class MenuComponent extends GameMenu {
     control.setText?.(tlk(strRef));
   }
 
-  /** Picked filter text yellow, the others the layout colour. */
   paintFilters(buttons: [GUIButton, number][], picked: number) {
     for(const [btn, value] of buttons){
       if(!btn) continue;
       const isPicked = value === picked;
       btn.selected = isPicked;
-      const base = this.filterBaseColors.get(btn) || btn.defaultColor?.clone?.();
-      if(base && !this.filterBaseColors.has(btn)) this.filterBaseColors.set(btn, base);
-      const c = isPicked ? FILTER_COLOR_YELLOW : base;
-      if(!c) continue;
+      const c = isPicked ? CRAFT_FILTER_PICKED : CRAFT_FILTER;
       btn.defaultColor?.setRGB?.(c.r, c.g, c.b);
       btn.setTextColor?.(c.r, c.g, c.b);
     }
@@ -496,7 +490,7 @@ export class MenuComponent extends GameMenu {
         this.relatedSkillColor = c ? { r: c.r, g: c.g, b: c.b } : { r: 1, g: 1, b: 1 };
       }
       this.LBL_RELATEDSKILL.setText?.(`${skillName} (${this.getSkillRank(recipe.baseSkill)})`);
-      const c = choice.usable ? this.relatedSkillColor : SKILL_COLOR_HIDDEN;
+      const c = choice.usable ? this.relatedSkillColor : CRAFT_SKILL_TOO_LOW;
       this.LBL_RELATEDSKILL.setTextColor?.(c.r, c.g, c.b);
     }
 

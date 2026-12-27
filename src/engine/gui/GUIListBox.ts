@@ -34,6 +34,7 @@ import {
 } from "@engine/gui/GUICoord";
 import { commitGuiTransform, flushGuiMatrices, freezeGuiObject } from "@engine/gui/guiMatrix";
 import { ScrollBarHit } from "@engine/gui/GUIScrollBar";
+import { oversizedScrollValue } from "@engine/gui/scrollBarThumb";
 import {
   listBoxLeftoverStretch,
   snapshotListBoxExtent,
@@ -103,6 +104,8 @@ export class GUIListBox extends GUIControl {
   scene: GUINode;
   scrollbar: GUIScrollBar;
   scrollWrapper: GUIGroup;
+  /** Hide the scroll bar while everything fits, as message boxes and conversation replies do. */
+  hideIdleScrollBar: boolean = false;
   width: number;
   height: number;
   clearColor: Color;
@@ -294,7 +297,7 @@ export class GUIListBox extends GUIControl {
     if (this.scrollbar && this.scrollWrapper?.visible) {
       // Scrollbar is not in children — must update chrome enable flags / pulse itself.
       this.scrollbar.update();
-      this.scrollbar.updateArrowPulse(delta);
+      this.scrollbar.updateArrowPulse();
       this.scrollbar.updateHoldRepeat(delta);
     }
 
@@ -1004,9 +1007,7 @@ export class GUIListBox extends GUIControl {
           }
         }
         if (this.scrollbar) {
-          const pages = this.getPagesToScroll();
-          this.scrollbar.setMaxValue(Math.max(1, pages), this.bitFlags.noSelectMode);
-          this.scrollbar.setVisibleValue(1);
+          this.syncOversizedScrollBar(vh);
         }
       } else {
         let maxVal = (count - itemsPerPage) + 1;
@@ -1259,6 +1260,15 @@ export class GUIListBox extends GUIControl {
     }
   }
 
+  /** One item taller than the list: the thumb measures pixels, though scrolling still goes by steps. */
+  private syncOversizedScrollBar(viewHeight: number): void {
+    const hidden = Math.max(0, this.itemHeight - viewHeight);
+    const pages = Math.max(1, this.getPagesToScroll());
+    this.scrollbar.setMaxValue(hidden + 1, this.bitFlags.noSelectMode);
+    this.scrollbar.setVisibleValue(viewHeight);
+    this.scrollbar.setCurValue(oversizedScrollValue(this.scrollPosition, pages, hidden));
+  }
+
   /**
    * OrganizeOversized.
    */
@@ -1280,10 +1290,7 @@ export class GUIListBox extends GUIControl {
     }
 
     if (this.scrollbar) {
-      this.scrollbar.setMaxValue(pages, this.bitFlags.noSelectMode);
-      this.scrollbar.setVisibleValue(1);
-      // Map 1-based scrollPosition onto 0..max for thumb (cur 0 = top)
-      this.scrollbar.setCurValue(this.scrollPosition - 1);
+      this.syncOversizedScrollBar(vh);
       this.scrollbar.layoutThumb();
       this.scrollbar.syncArrowVisibility();
     }
@@ -1665,8 +1672,9 @@ export class GUIListBox extends GUIControl {
       ? this.getPagesToScroll() > 1
       : (this.scrollbar.maxValue > 1);
 
-    this.bitFlags.scrollbarVisible = needsScrolling;
-    this.scrollWrapper.visible = needsScrolling && this.bitFlags.scrollbarVisible;
+    // A full bar stays with nothing to scroll; one with only arrows has none to show then.
+    this.bitFlags.scrollbarVisible = needsScrolling || !(this.hideIdleScrollBar || this.scrollbar.drawMode);
+    this.scrollWrapper.visible = this.bitFlags.scrollbarVisible;
 
     if(this.scrollbar.widget) {
       this.scrollbar.widget.visible = this.scrollWrapper.visible;

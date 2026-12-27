@@ -28,6 +28,8 @@ export interface GUIChromeSource {
 /** A text mesh's glyph layout and material state. */
 export interface GUITextSource {
   layout?: GUITextLayout;
+  /** The glyphs to draw, from `first` up to `end`; all of them when absent. */
+  lines?: { first: number; end: number };
   /** Draw the text in black one unit off each corner first. */
   outline?: boolean;
   material?: { visible?: boolean; uniforms?: GUITextState };
@@ -443,7 +445,10 @@ export class GpuGUIDrawList {
     // tint so the shader keeps every sample inside it.
     const rect = { r: 0, g: 0, b: 0 };
     let rectGlyph = -1, rectV1 = 0;
-    for (const [dx, dy, black] of text.outline ? OUTLINED_PASSES : PLAIN_PASSES) for (let i = 0; i < indices.length; i++) {
+    // Six indices to a glyph.
+    const from = text.lines ? text.lines.first * 6 : 0;
+    const to = text.lines ? Math.min(indices.length, text.lines.end * 6) : indices.length;
+    for (const [dx, dy, black] of text.outline ? OUTLINED_PASSES : PLAIN_PASSES) for (let i = from; i < to; i++) {
       const v = indices[i];
       const glyph = v >> 2;
       if (glyph !== rectGlyph) {

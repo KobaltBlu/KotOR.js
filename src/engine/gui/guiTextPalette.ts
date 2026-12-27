@@ -13,6 +13,8 @@ export interface GUITextPalette {
   readonly selectBorder: GUIRGB;
   /** Text of something that can't be changed or used. */
   readonly disabled: GUIRGB;
+  /** Text of a button or label that is switched off. */
+  readonly switchedOff: GUIRGB;
 }
 
 /** The border of something that can't be changed or used, in both games. */
@@ -24,6 +26,7 @@ export const K1_TEXT_PALETTE: GUITextPalette = Object.freeze({
   highlight: Object.freeze({ r: 0.980392, g: 1, b: 0 }),
   selectBorder: Object.freeze({ r: 0.980392, g: 1, b: 0 }),
   disabled: Object.freeze({ r: 0, g: 0.33, b: 0.49 }),
+  switchedOff: Object.freeze({ r: 0, g: 0.33, b: 0.49 }),
 });
 
 /** TSL: teal text, pale khaki highlight, dark teal select border. */
@@ -32,6 +35,7 @@ export const TSL_TEXT_PALETTE: GUITextPalette = Object.freeze({
   highlight: Object.freeze({ r: 0.7, g: 0.7, b: 0.6 }),
   selectBorder: Object.freeze({ r: 0.05, g: 0.35, b: 0.27 }),
   disabled: Object.freeze({ r: 0.4, g: 0.4, b: 0.3 }),
+  switchedOff: Object.freeze({ r: 0.13, g: 0.9, b: 0.7 }),
 });
 
 /** The text palette of `gameKey` (the running game by default). */

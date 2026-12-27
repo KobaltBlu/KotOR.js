@@ -17,6 +17,7 @@ import { GameObjectType } from "@core/enums/module/GameObjectType";
 import { ClientCameraMode } from "@engine/enums/engine/ClientCameraMode";
 import { GUIControlTypeMask } from "@core/enums/gui/GUIControlTypeMask";
 import { GUIDrag } from "@engine/gui/GUIDrag";
+import { TooltipGate } from "@engine/gui/tooltipGate";
 import { GUIControlEventFactory } from "@engine/gui/GUIControlEventFactory";
 import { Keyboard } from "@engine/controls/Keyboard";
 import { GamePad } from "@engine/controls/GamePad";
@@ -614,6 +615,7 @@ export class IngameControls {
       }
       // Sideways scrolling is not a wheel step.
       if(!e.deltaY) return;
+      TooltipGate.onWheel();
       if(e.deltaY < 0){
         if(BitWise.InstanceOf(GameState.MenuManager.hoveredGUIElement?.objectType, GUIControlTypeMask.GUIListBox)){
           (GameState.MenuManager.hoveredGUIElement as GUIListBox).scrollUp();
@@ -654,6 +656,7 @@ export class IngameControls {
 
     const customEvent = GUIControlEventFactory.generateEventObject();
 
+    TooltipGate.onPress();
     GUIDrag.cancel();
     Mouse.downItem = null;
     Mouse.clickItem = null;

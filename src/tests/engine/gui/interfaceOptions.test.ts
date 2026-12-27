@@ -25,7 +25,8 @@ describe('interface options', () => {
     expect(fontForSize('dialogfont16x16')).toBe('dialogfont16x16a');
     on.delete(FeedbackOption.UseSmallFonts);
     expect(fontForSize('fnt_d16x16a')).toBe('fnt_d16x16b');
-    expect(fontForSize('dialogfont16x16a')).toBe('dialogfont16x16');
+    expect(fontForSize('dialogfont16x16a')).toBe('dialogfont16x16b');
+    expect(fontForSize('dialogfont10x10')).toBe('dialogfont10x10b');
   });
 
   it('leaves the second game and other fonts alone', () => {
@@ -34,6 +35,8 @@ describe('interface options', () => {
     gs.GameKey = GameEngineType.TSL;
     expect(fontForSize('dialogfont16x16b')).toBe('dialogfont16x16b');
     expect(fontForSize('fnt_d16x16')).toBe('fnt_d16x16b');
+    expect(fontForSize('dialogfont16x16')).toBe('dialogfont16x16b');
+    expect(fontForSize('dialogfont32x32')).toBe('dialogfont32x32b');
   });
 
   it('follows the tooltip and menu button options', () => {

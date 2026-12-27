@@ -82,6 +82,7 @@ export class InGameComputer extends GameMenu {
 
   async menuControlInitializer(skipInit: boolean = false) {
     await super.menuControlInitializer();
+    if(this.LB_REPLIES) this.LB_REPLIES.hideIdleScrollBar = true;
     if(skipInit) return;
     return new Promise<void>((resolve) => {
       // The line and the replies are written in the layout's own colour.

@@ -8,6 +8,7 @@ import type { GUIListBox } from "@engine/gui/GUIListBox";
 import type { GameMenu } from "@engine/gui/GameMenu";
 import { GUIControlType } from "@core/enums/gui/GUIControlType";
 import { asExtentInt, hitCheckMouseLocal, truncDiv } from "@engine/gui/GUICoord";
+import { arrowPulseAlpha } from "@engine/gui/arrowPulse";
 import { commitGuiTransform } from "@engine/gui/guiMatrix";
 import type { GUISprite } from "@engine/gui/GUIDrawState";
 import {
@@ -71,11 +72,6 @@ export class GUIScrollBar extends GUIControl{
   private holdHit: ScrollBarHit = ScrollBarHit.MISS;
   private holdRepeatTimer = 0.5;
   private readonly HOLD_REPEAT_INTERVAL = 0.1;
-
-  /** Shared arrow alpha pulse (UpdateArrowPulsing). */
-  private static arrowPulseTime = 0.75;
-  private static arrowPulseUp = true;
-  private static arrowAlpha = 1.0;
 
   constructor(menu: GameMenu, control: GFFStruct, parent: GUIControl, scale: boolean = false){
     super(menu, control, parent, scale);
@@ -357,7 +353,7 @@ export class GUIScrollBar extends GUIControl{
     this.thumb.scale.x = size.width;
 
     const denom = Math.max(1, this.maxValue - 1);
-    const t = this.maxValue <= 1 ? 0 : this.currentValue / denom;
+    const t = this.maxValue <= 1 ? 0 : Math.min(1, this.currentValue / denom);
     this.thumb.position.y = scrollBarThumbCenterY(size.travel, t);
 
     if (isNaN(this.thumb.position.y)) {
@@ -396,23 +392,10 @@ export class GUIScrollBar extends GUIControl{
     }
   }
 
-  /**
-   * UpdateArrowPulsing — the shared arrow alpha both arrow sprites read.
-   */
-  updateArrowPulse(delta: number): void {
+  /** Take the arrow pulse every scroll bar shares. */
+  updateArrowPulse(): void {
     if (!this.list?.bitFlags?.animateScrollArrows) return;
-
-    GUIScrollBar.arrowPulseTime -= delta;
-    if (GUIScrollBar.arrowPulseTime <= 0) {
-      GUIScrollBar.arrowPulseUp = !GUIScrollBar.arrowPulseUp;
-      GUIScrollBar.arrowPulseTime = 0.75;
-    }
-    const from = GUIScrollBar.arrowPulseUp ? 1.0 : 0.2;
-    const to = GUIScrollBar.arrowPulseUp ? 0.2 : 1.0;
-    GUIScrollBar.arrowAlpha =
-      (from - to) * (0.75 - GUIScrollBar.arrowPulseTime) * (1.3333334) + to;
-
-    this.arrowOpacity.value = GUIScrollBar.arrowAlpha;
+    this.arrowOpacity.value = arrowPulseAlpha();
   }
 
   /** Begin hold-repeat for arrow/page (mouse capture path). */

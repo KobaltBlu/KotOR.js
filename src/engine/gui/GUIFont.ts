@@ -199,14 +199,25 @@ export class GUIFont {
         pushLine(start, breakAt + 1, breakWidth);
         start = breakAt + 1;
       }else{
-        // One word longer than the line: split it, keeping at least one character.
-        const end = Math.max(i, start + 1);
-        pushLine(start, end, this.getCharsWidth(chars.slice(start, end)));
+        // One word longer than the line: split it a character early to make room
+        // for a hyphen, keeping at least one character.
+        const end = Math.max(i - 1, start + 1);
+        const part = chars.slice(start, end);
+        if(i - 1 > start) part.push(this.getChar(HYPHEN));
+        out.push({chars: part, width: this.getCharsWidth(part), y: lineY});
+        lineY -= this.lineStep;
         start = end;
       }
     }
 
     return lineY;
+  }
+
+  /** The glyphs of the built lines from `firstLine` up to, not including, `endLine`. */
+  glyphRange(firstLine: number, endLine: number): { first: number; end: number } {
+    const count = (lines: Line[]) => lines.reduce((sum, line) => sum + line.chars.length, 0);
+    const first = count(this.builtLines.slice(0, firstLine));
+    return { first, end: first + count(this.builtLines.slice(firstLine, endLine)) };
   }
 
   /**

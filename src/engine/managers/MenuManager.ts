@@ -7,6 +7,7 @@ import type { GUIControl, GameMenu } from "@engine/gui";
 import { MenuVirtualKeyboard } from "@engine/gui/keyboard/MenuVirtualKeyboard";
 import { auditGuiMatrices, flushGuiMatrices } from "@engine/gui/guiMatrix";
 import { applyGUIScale } from "@engine/gui/guiScaleOption";
+import { advanceArrowPulse } from "@engine/gui/arrowPulse";
 import { ActionMenuManager } from "@engine/menu/ActionMenuManager";
 import { EngineState } from "@engine/enums/engine/EngineState";
 import { PerformanceMonitor } from "@core/utility/PerformanceMonitor";
@@ -328,6 +329,8 @@ export class MenuManager {
     const from = MenuManager.pulseAscending ? 0.4 : 1.0;
     const to = MenuManager.pulseAscending ? 1.0 : 0.4;
     MenuManager.pulseOpacity = (to - from) * (HALF_CYCLE - MenuManager.pulse) * (1 / HALF_CYCLE) + from;
+
+    advanceArrowPulse(delta);
 
     // InGameOverlay lives on activeMenus (isOverlayGUI is false). Do not
     // special-case update here — that doubled LBL_MapView 120² RTT each frame.

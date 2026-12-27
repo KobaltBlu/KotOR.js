@@ -114,6 +114,7 @@ export class InGameConfirm extends GameMenu {
     };
     this.LBL_ICON?.setFillColor(1, 1, 1);
     this.LBL_ICON?.hide();
+    if(this.LB_MESSAGE) this.LB_MESSAGE.hideIdleScrollBar = true;
     if(skipInit) return;
     return new Promise<void>((resolve, reject) => {
       this.defaultExtent.width = this.tGuiPanel.extent.width;
