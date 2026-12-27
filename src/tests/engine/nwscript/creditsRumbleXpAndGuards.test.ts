@@ -234,7 +234,7 @@ describe('credits a script starts', () => {
     jest.spyOn(MenuManager, 'Resize').mockImplementation(() => undefined);
     const mode = jest.spyOn(AudioEngine, 'SetSoundMode').mockImplementation(() => undefined);
     const active = MenuManager.activeMenus, tip = MenuManager.MenuToolTip;
-    MenuManager.MenuToolTip = { hide(){} } as any;
+    MenuManager.MenuToolTip = { hide(){}, setRenderOrderBias(){} } as any;
     try{
       state.Mode = EngineMode.INGAME;
       MenuManager.activeMenus = [];
