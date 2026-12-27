@@ -23,6 +23,7 @@ const DRAWN_OVER_SOMETHING: Record<string, string> = {
   MenuTop: 'the tab bar over the in-game menus',
   MenuDebug: 'the debug panel over the game',
   MenuKeyboardEntry: 'a key prompt over Keyboard Mapping',
+  MenuTradeItems: 'the items to add, over the trade window',
   CharGenCustomPanel: 'a panel over CharGenMain',
   CharGenQuickOrCustom: 'a panel over CharGenMain',
   CharGenQuickPanel: 'a panel over CharGenMain',

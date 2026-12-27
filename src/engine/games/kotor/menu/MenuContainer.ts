@@ -84,14 +84,7 @@ export class MenuContainer extends GameMenu {
 
       this.BTN_GIVEITEMS.addEventListener('click', (e) => {
         e.stopPropagation();
-        switch(this.mode){
-          case MenuContainerMode.TAKE_ITEMS:
-            this.setMode(MenuContainerMode.GIVE_ITEMS);
-            break;
-          case MenuContainerMode.GIVE_ITEMS:
-            this.setMode(MenuContainerMode.TAKE_ITEMS);
-            break;
-        }
+        this.onSwitchMode();
       });
       this._button_x = this.BTN_GIVEITEMS;
 
@@ -118,6 +111,10 @@ export class MenuContainer extends GameMenu {
 
       resolve();
     });
+  }
+
+  protected onSwitchMode(): void {
+    this.setMode(this.mode == MenuContainerMode.TAKE_ITEMS ? MenuContainerMode.GIVE_ITEMS : MenuContainerMode.TAKE_ITEMS);
   }
 
   hide() {

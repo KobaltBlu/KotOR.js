@@ -7,6 +7,7 @@ import type { GUIControl, GameMenu } from "@engine/gui";
 import { MenuVirtualKeyboard } from "@engine/gui/keyboard/MenuVirtualKeyboard";
 import { auditGuiMatrices, flushGuiMatrices } from "@engine/gui/guiMatrix";
 import { applyGUIScale } from "@engine/gui/guiScaleOption";
+import type { TradeOffer } from "@engine/games/tradeOffer";
 import { ActionMenuManager } from "@engine/menu/ActionMenuManager";
 import { EngineState } from "@engine/enums/engine/EngineState";
 import { PerformanceMonitor } from "@core/utility/PerformanceMonitor";
@@ -95,6 +96,8 @@ export class MenuManager {
   static MenuPazaakWager: KOTOR.MenuPazaakWager;
   static MenuPazaakGame: KOTOR.MenuPazaakGame;
   static MenuSendCredits?: KOTOR.MenuSendCredits;
+  static MenuTrade?: KOTOR.MenuTrade;
+  static MenuTradeItems?: KOTOR.MenuTradeItems;
   static MenuPazaakSetup: KOTOR.MenuPazaakSetup;
   static MenuResolutions: KOTOR.MenuResolutions;
   static MenuSaveLoad: KOTOR.MenuSaveLoad;
@@ -602,6 +605,26 @@ export class MenuManager {
     );
     MenuManager.MenuSendCredits = await MenuManager.#sendCredits as KOTOR.MenuSendCredits;
     MenuManager.MenuSendCredits.openFor(player);
+  }
+
+  /** Opens the trade window. False without the multiplayer mod, which has its layout. */
+  static async openTrade(partner: string): Promise<boolean> {
+    if(!MenuManager.MenuTrade){
+      const menu = await MenuManager.GameMenuLoader(KOTOR.MenuTrade) as KOTOR.MenuTrade;
+      if(!menu.tGuiPanel) return false;
+      MenuManager.MenuTrade = menu;
+    }
+    MenuManager.MenuTrade.openFor(partner);
+    return true;
+  }
+
+  static #tradeItems?: Promise<GameMenu>;
+  static async openTradeItems(offer: TradeOffer, changed: () => void): Promise<void> {
+    MenuManager.#tradeItems ??= MenuManager.GameMenuLoader(
+      GameState.GameKey == GameEngineType.TSL ? TSL.MenuTradeItems : KOTOR.MenuTradeItems
+    );
+    MenuManager.MenuTradeItems = await MenuManager.#tradeItems as KOTOR.MenuTradeItems;
+    if(MenuManager.MenuTrade?.isVisible()) MenuManager.MenuTradeItems.openFor(offer, changed);
   }
 
   static async LoadInGameMenus(){

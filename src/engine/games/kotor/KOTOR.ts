@@ -51,6 +51,8 @@ export * from "@engine/games/kotor/menu/MenuPazaakGame";
 export * from "@engine/games/kotor/menu/MenuPazaakSetup";
 export * from "@engine/games/kotor/menu/MenuPazaakWager";
 export * from "@engine/games/kotor/menu/MenuSendCredits";
+export * from "@engine/games/kotor/menu/MenuTrade";
+export * from "@engine/games/kotor/menu/MenuTradeItems";
 export * from "@engine/games/kotor/menu/MenuPowerLevelUp";
 export * from "@engine/games/kotor/menu/MenuQuestItem";
 export * from "@engine/games/kotor/menu/MenuResolutions";
