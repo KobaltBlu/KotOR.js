@@ -12,6 +12,8 @@ import { detectGameInFolder, GameDetection, KOTOR_GAME_NAMES, KotorGame, otherKo
 export type GameFolderProblem =
   /** The folder has no chitin.key and no install inside it. */
   | { kind: 'not-install'; folder: string }
+  /** A Mac .app with no game in it, such as the shortcut Steam makes. */
+  | { kind: 'app-without-game'; folder: string }
   /** The folder holds the other game (TSL picked on the K1 page, or the reverse). */
   | { kind: 'other-game'; folder: string; game: KotorGame }
   /** The folder has a chitin.key from another game entirely (Jade Empire, NWN…). */
@@ -171,7 +173,7 @@ export async function checkGameFolder<T extends CheckableDirectory>(dir: T, expe
     if(installs.length > 1){
       return { problem: { kind: 'several-installs', folder: dir.name, installs: installs.map((i) => i.name) } };
     }
-    return { problem: { kind: 'not-install', folder: dir.name } };
+    return { problem: byName };
   }
 
   // Keep the installs of this page's game; report the closest miss otherwise.
@@ -195,12 +197,13 @@ export async function checkGameFolder<T extends CheckableDirectory>(dir: T, expe
     // Several copies of the other game: say which game they are; the player picks one there.
     return { problem: { ...(otherGames[0].problem as GameFolderProblem & { kind: 'other-game' }), folder: dir.name } };
   }
-  return { problem: { kind: 'not-install', folder: dir.name } };
+  return { problem: byName };
 }
 
 /** The problem for a folder without chitin.key, judged from its name alone. */
 export function problemForFolderName(folder: string): GameFolderProblem {
   if(INSTALL_SUBFOLDERS.has(String(folder || '').toLowerCase())) return { kind: 'inside-install', folder };
+  if(isMacApp(folder)) return { kind: 'app-without-game', folder };
   return { kind: 'not-install', folder };
 }
 
@@ -211,6 +214,8 @@ export function describeGameFolderProblem(problem: GameFolderProblem): string {
   switch(problem.kind){
     case 'not-install':
       return `${quoted(problem.folder)} isn’t a game install: it has no chitin.key. Choose the folder that has chitin.key, data and modules in it.`;
+    case 'app-without-game':
+      return `${quoted(problem.folder)} doesn’t have the game’s files in it. It may be a Steam shortcut. In Steam, right-click the game, choose Manage, then Browse local files, and choose the folder that opens.`;
     case 'inside-install':
       return `${quoted(problem.folder)} is a folder inside the game install. Choose the folder one level up, the one that has chitin.key in it.`;
     case 'other-game':
