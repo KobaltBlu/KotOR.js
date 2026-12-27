@@ -11,6 +11,7 @@ import type { CreatureAnimationContext } from "@engine/module/animation/Creature
 import { GFFDataType } from "@core/enums/resource/GFFDataType";
 import { GameState } from "@engine/runtime/GameState";
 import { findKeyForLock, removeUsedKey } from "@engine/module/lockKey";
+import { rememberPlayerLevel } from "@engine/actions/lockPicking";
 import { getDefaultRuntimeContext } from "@engine/runtime/context";
 import { SSFType } from "@core/enums/resource/SSFType";
 import type { SWAnimation } from "@engine/rules/SWAnimation";
@@ -45,7 +46,6 @@ import { Item } from "@engine/module/Item";
 import type { Area } from "@engine/module/area/Area";
 import type { Creature } from "@engine/module/creature/Creature";
 import { DLGConversationType } from "@core/enums/dialog/DLGConversationType";
-import { SkillType } from "@core/enums/nwscript/SkillType";
 import { GameEngineType } from "@core/enums/engine/GameEngineType";
 import { ModulePlaceableObjectSound } from "@core/enums/module/ModulePlaceableObjectSound";
 import { AudioPriorityGroup } from "@core/enums/audio/AudioPriorityGroup";
@@ -117,6 +117,8 @@ export class Placeable extends GameObject {
   /** TSL lock preset; {@link openLockDC} applies only to the custom one. */
   openLockDiff: number | undefined;
   openLockDiffMod: number | undefined;
+  /** TSL: the player's level when this lock was first active, 0 before that. */
+  pcLevelAtSpawn: number = 0;
   paletteID: number;
   partyInteract: boolean;
   ref: number;
@@ -332,6 +334,7 @@ export class Placeable extends GameObject {
 
   override triggerHeartbeat(){
     if(!this.canProcessHeartbeat()){ return; }
+    rememberPlayerLevel(this);
     const onHeartbeat = this.scripts[ScriptHook.PlaceableOnHeartbeat];
     if(!onHeartbeat){ return; }
     onHeartbeat.run(this);
@@ -806,31 +809,6 @@ export class Placeable extends GameObject {
     instance.run(this);
   }
 
-  attemptUnlock(object: GameObject){
-    if(!BitWise.InstanceOf(object?.objectType, GameObjectType.Creature)){
-      return false;
-    }
-
-    const nSecuritySkill = object.getSkillLevel(SkillType.SECURITY);
-    if(this.isLocked() && !this.keyRequired && nSecuritySkill >= 1){
-      let d20 = 20;//d20 rolls are auto 20's outside of combat
-      let skillCheck = (((object.getWIS()/2) + nSecuritySkill) + d20) - this.openLockDC;
-      if(skillCheck >= 1 && nSecuritySkill >= 1){
-        this.unlock(object);
-        if(BitWise.InstanceOf(object?.objectType, GameObjectType.Creature)){
-          object.playSoundSet(SSFType.UNLOCK_SUCCESS);
-        }
-      }else{
-        if(BitWise.InstanceOf(object?.objectType, GameObjectType.Creature)){
-          object.playSoundSet(SSFType.UNLOCK_FAIL);
-        }
-      }
-    }
-
-    this.use(object);
-    return true;
-  }
-
   close(object: GameObject){
     this.lastObjectClosed = object;
     if(this.isOpen() && this.state == ModulePlaceableState.OPEN){
@@ -914,6 +892,7 @@ export class Placeable extends GameObject {
       ScriptHook.PlaceableOnDialog,
       ScriptHook.PlaceableOnDisarm,
       ScriptHook.PlaceableOnEndDialogue,
+      ScriptHook.PlaceableOnFailToOpen,
       ScriptHook.PlaceableOnHeartbeat,
       ScriptHook.PlaceableOnInvDisturbed,
       ScriptHook.PlaceableOnLock,

@@ -1,3 +1,4 @@
+import { clearAllConfusion } from "@engine/menu/confusionPowers";
 import { GameState } from "@engine/runtime/GameState";
 import { AudioEngine, AudioEmitter } from "@engine/audio";
 import { AudioEngineChannel } from "@core/enums/audio/AudioEngineChannel";
@@ -148,6 +149,7 @@ export class ModuleLoadCoordinator {
           // before they are stored, so a walk or door use started in the old
           // module does not carry into the new one (or into its saves).
           ModuleLoadCoordinator.clearPartyActions();
+          clearAllConfusion();
           try{ await GameState.module.save(true); }catch(e){
             console.error(e);
           }

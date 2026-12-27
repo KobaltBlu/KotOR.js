@@ -21,7 +21,7 @@ function jedi(over: any = {}) {
   const host: any = {
     align: 50, cha: 10, fp: 100, hp: 100, room: { forceRating: 0 }, currentForm: 0, effects: [], feats: [], party: true, isPC: false, powers: [], equipment: {},
     getGoodEvil(){ return this.align; }, getCHA(){ return this.cha; }, getFP(){ return this.fp; }, getHP(){ return this.hp; },
-    isPartyMember(){ return this.party; },
+    isPartyMember(){ return this.party; }, isDead: () => false,
     ...over,
   };
   host.classes = [{ getSpells: () => host.powers }];
@@ -87,9 +87,11 @@ describe('TSL Force Body', () => {
     expect(body(11, 9).canAffordSpell(power)).toBe(false);
   });
 
-  it('a creature choosing at random keeps more than 1 vitality', () => {
+  it('a creature choosing for itself keeps more than 1 vitality', () => {
     expect(body(12, 10).getRandomTalent(0x1101)).toBe(power);
     expect(body(11, 10).getRandomTalent(0x1101)).toBeUndefined();
+    expect(body(12, 10).getTalentBest(0x1101, 20)).toBe(power);
+    expect(body(11, 10).getTalentBest(0x1101, 20)).toBeUndefined();
   });
 
   it('the higher levels take 40% and 30% from vitality', () => {

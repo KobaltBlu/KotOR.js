@@ -2,17 +2,11 @@ import { GameEffect } from "@engine/effects/GameEffect";
 import { isCreature } from "@engine/module/guards/isCreature";
 import { GameState } from "@engine/runtime/GameState";
 import { GameEffectType } from "@core/enums/effects/GameEffectType";
-
-/** Set by the confusion powers so only one of each runs at a time. */
-const ACTIVE_FLAGS: Readonly<Record<number, string>> = {
-  184: '000_Beast_Conf_Active',
-  200: '000_Human_Conf_Active',
-  269: '000_Droid_Conf_Active',
-};
+import { clearConfusion } from "@engine/menu/confusionPowers";
 
 /**
- * EffectFactionModifier — type 0x73 (script command EffectFactionModifier).
- * int[0] = faction modifier value.
+ * EffectFactionModifier: whoever has it fights for another faction until it
+ * ends (the TSL Confusion powers).
  *
  * @file EffectFactionModifier.ts
  */
@@ -44,8 +38,7 @@ export class EffectFactionModifier extends GameEffect {
   onRemove(){
     super.onRemove();
     const target = this.object;
-    const flag = ACTIVE_FLAGS[this.getSpellId()];
-    if(flag) GameState.GlobalVariableManager.SetGlobalNumber(flag, 0);
+    clearConfusion(this.getSpellId());
     if(!target || !this.applied) return;
     target.changedSides = false;
     GameState.FactionManager.moveToFaction(target, this.getInt(1) | 0);
