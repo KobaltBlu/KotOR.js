@@ -20,6 +20,14 @@ export class TXI {
   isCompressed: boolean;
   bumpMapScaling: number;
   isbumpmap: boolean;
+  /** How strongly the bump light shades through this bump map; used only while isDiffuseBumpMap. */
+  diffuseBumpIntensity: number;
+  /** How strongly this bump map shines; used only while isSpecularBumpMap. */
+  specularBumpIntensity: number;
+  /** The colour a bump map's shine starts from, before the light's own colour. */
+  specularColor: {r: number, g: number, b: number};
+  isDiffuseBumpMap: boolean;
+  isSpecularBumpMap: boolean;
   bumpMapTexture: any;
   envMapTexture: any;
   /** TXI envmapalpha — one-pass fragment output alpha (default 1). */
@@ -45,6 +53,21 @@ export class TXI {
   numx: number;
   numy: number;
   fps: number;
+  /** Moving textures (proceduretype water, arturo, random): per-channel scale and offset of the heights. */
+  channelScale: number[];
+  channelTranslate: number[];
+  /** Whether the heights bend the texture's own picture, by how many texels, and whether they turn the direction. */
+  distort: number;
+  distortAngle: number;
+  distortionAmplitude: number;
+  speed: number;
+  /** The water field's two phases, in degrees a second. */
+  forceCycleSpeed: number;
+  angleCycleSpeed: number;
+  waterWidth: number;
+  waterHeight: number;
+  arturoWidth: number;
+  arturoHeight: number;
   info: string;
 
   constructor(info: Uint8Array|Uint8Array|string = ''){
@@ -57,6 +80,11 @@ export class TXI {
 
     this.bumpMapScaling = 1;
     this.isbumpmap = false;
+    this.diffuseBumpIntensity = 1;
+    this.specularBumpIntensity = 1;
+    this.specularColor = {r: 1, g: 1, b: 1};
+    this.isDiffuseBumpMap = true;
+    this.isSpecularBumpMap = true;
     this.bumpMapTexture = null;
     this.envMapTexture = null;
     this.envMapAlpha = 1;
@@ -83,6 +111,19 @@ export class TXI {
     this.numx = 0;
     this.numy = 0;
     this.fps = 1;
+
+    this.channelScale = [];
+    this.channelTranslate = [];
+    this.distort = 0;
+    this.distortAngle = 1;
+    this.distortionAmplitude = 5;
+    this.speed = 1;
+    this.forceCycleSpeed = 57.29578;
+    this.angleCycleSpeed = 2.864789;
+    this.waterWidth = 31;
+    this.waterHeight = 31;
+    this.arturoWidth = 15;
+    this.arturoHeight = 15;
 
     this.info = '';
 
@@ -120,6 +161,21 @@ export class TXI {
         break;*/
         case 'isbumpmap':
           this.isbumpmap = parseInt(args[1]) ? true : false;
+        break;
+        case 'isdiffusebumpmap':
+          this.isDiffuseBumpMap = parseInt(args[1]) ? true : false;
+        break;
+        case 'isspecularbumpmap':
+          this.isSpecularBumpMap = parseInt(args[1]) ? true : false;
+        break;
+        case 'diffusebumpintensity':
+          this.diffuseBumpIntensity = parseFloat(args[1]) || 0;
+        break;
+        case 'specularbumpintensity':
+          this.specularBumpIntensity = parseFloat(args[1]) || 0;
+        break;
+        case 'specularcolor':
+          this.specularColor = {r: parseFloat(args[1]) || 0, g: parseFloat(args[2]) || 0, b: parseFloat(args[3]) || 0};
         break;
         case 'islightmap':
           this.textureType = TXITexType.LIGHTMAP;
@@ -190,6 +246,10 @@ export class TXI {
               this.isAnimated = false;
               this.procedureType = TXIPROCEDURETYPE.WATER;
             break;
+            case 'arturo':
+              this.isAnimated = false;
+              this.procedureType = TXIPROCEDURETYPE.ARTURO;
+            break;
             case 'random':
               this.procedureType = TXIPROCEDURETYPE.RANDOM;
             break;
@@ -220,6 +280,60 @@ export class TXI {
           // ParseField — Parse_float
           this.fps = parseFloat(args[1]);
           if(isNaN(this.fps) || this.fps <= 0) this.fps = 1;
+        break;
+
+        // Moving textures
+        case 'channelscale':
+        case 'channeltranslate': {
+          const count = parseInt(args[1]) || 0;
+          const values: number[] = [];
+          for(let n = 1; n <= count && i + n < lines.length; n++) values.push(parseFloat(lines[i + n]) || 0);
+          if(key === 'channelscale') this.channelScale = values;
+          else this.channelTranslate = values;
+          i += count;
+        }
+        break;
+        case 'channelscale0':
+        case 'channelscale1':
+        case 'channelscale2':
+        case 'channelscale3':
+          this.channelScale[parseInt(key.slice(-1))] = parseFloat(args[1]) || 0;
+        break;
+        case 'channeltranslate0':
+        case 'channeltranslate1':
+        case 'channeltranslate2':
+        case 'channeltranslate3':
+          this.channelTranslate[parseInt(key.slice(-1))] = parseFloat(args[1]) || 0;
+        break;
+        case 'distort':
+          this.distort = parseInt(args[1]) || 0;
+        break;
+        case 'distortangle':
+          this.distortAngle = parseInt(args[1]) || 0;
+        break;
+        case 'distortionamplitude':
+          this.distortionAmplitude = parseFloat(args[1]) || 0;
+        break;
+        case 'speed':
+          this.speed = parseFloat(args[1]) || 0;
+        break;
+        case 'forcecyclespeed':
+          this.forceCycleSpeed = parseFloat(args[1]) || 0;
+        break;
+        case 'anglecyclespeed':
+          this.angleCycleSpeed = parseFloat(args[1]) || 0;
+        break;
+        case 'waterwidth':
+          this.waterWidth = Math.max(1, parseInt(args[1]) || 0);
+        break;
+        case 'waterheight':
+          this.waterHeight = Math.max(1, parseInt(args[1]) || 0);
+        break;
+        case 'arturowidth':
+          this.arturoWidth = Math.max(1, parseInt(args[1]) || 0);
+        break;
+        case 'arturoheight':
+          this.arturoHeight = Math.max(1, parseInt(args[1]) || 0);
         break;
 
         //FONTS

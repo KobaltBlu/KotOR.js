@@ -1,5 +1,6 @@
 import { TalkVolume } from "@engine/enums/engine/TalkVolume";
 import { PerceptionMask } from "@engine/enums/engine/PerceptionMask";
+import { testStringAgainstPattern } from "@core/utility/listenPattern";
 
 /**
  * SpeakString / BroadcastDialog notify plan (volume → range + who hears).
@@ -11,25 +12,31 @@ import { PerceptionMask } from "@engine/enums/engine/PerceptionMask";
  */
 
 export type SpeakStringNotifyPlan = {
+  /** Metres. */
   range: number;
-  notifyCreatures: boolean;
+  /** Listeners farther than {@link SILENT_TALK_EARSHOT} must also see the speaker. */
+  needsSight: boolean;
+  notifyArea: boolean;
   notifyParty: boolean;
 };
+
+/** Within this many metres a silent talk is heard without seeing the speaker. */
+export const SILENT_TALK_EARSHOT = 10;
 
 export function getSpeakStringNotifyPlan(volume: TalkVolume): SpeakStringNotifyPlan {
   switch(volume){
     case TalkVolume.TALK:
-      return { range: 5, notifyCreatures: true, notifyParty: true };
+      return { range: 1000, needsSight: false, notifyArea: true, notifyParty: true };
     case TalkVolume.WHISPER:
-      return { range: 2, notifyCreatures: true, notifyParty: true };
+      return { range: 3, needsSight: false, notifyArea: true, notifyParty: true };
     case TalkVolume.SHOUT:
-      return { range: 40, notifyCreatures: true, notifyParty: true };
+      return { range: 250, needsSight: false, notifyArea: true, notifyParty: true };
     case TalkVolume.SILENT_TALK:
-      return { range: 20, notifyCreatures: true, notifyParty: true };
+      return { range: 35, needsSight: true, notifyArea: true, notifyParty: true };
     case TalkVolume.SILENT_SHOUT:
-      return { range: 1000, notifyCreatures: true, notifyParty: true };
+      return { range: 1000, needsSight: false, notifyArea: true, notifyParty: true };
     default:
-      return { range: 5, notifyCreatures: false, notifyParty: false };
+      return { range: 5, needsSight: false, notifyArea: false, notifyParty: false };
   }
 }
 
@@ -40,7 +47,8 @@ export function getSpeakStringNotifyPlan(volume: TalkVolume): SpeakStringNotifyP
  */
 export function listenerHearsSpeaker(
   listener: { perceptionList?: Array<{ object?: unknown; data?: number }> },
-  speaker: unknown
+  speaker: unknown,
+  needsSight: boolean = false
 ): boolean {
   if(!listener || !speaker || listener === speaker) return true;
   const list = listener.perceptionList;
@@ -48,10 +56,33 @@ export function listenerHearsSpeaker(
   for(let i = 0; i < list.length; i++){
     const entry = list[i];
     if(entry?.object === speaker && (entry.data & PerceptionMask.HEARD)){
-      return true;
+      return !needsSight || !!(entry.data & PerceptionMask.SEEN);
     }
   }
   return false;
+}
+
+type Listener = {
+  isDead?: () => boolean;
+  isListening?: boolean;
+  heardStrings: { speaker: unknown; string: string }[];
+  listeningPatterns: { pattern: string; number: number }[];
+  onDialog(speaker: unknown, patternNumber: number, conversation: undefined, matched: string[]): boolean;
+};
+
+/**
+ * Take the oldest heard line and run the object's dialog script for the first
+ * pattern it matches. A line that matches nothing is dropped.
+ */
+export function matchNextHeardString(listener: Listener): void {
+  if(!listener.isListening || !listener.heardStrings.length || listener.isDead?.()) return;
+  const heard = drainHeardStringHead(listener.heardStrings);
+  for(const { pattern, number } of listener.listeningPatterns){
+    const result = testStringAgainstPattern(pattern, heard.string);
+    if(!result.matched) continue;
+    listener.onDialog(heard.speaker, number, undefined, result.substrings);
+    return;
+  }
 }
 
 /**

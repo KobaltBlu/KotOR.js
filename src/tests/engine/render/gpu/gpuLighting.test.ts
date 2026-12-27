@@ -3,19 +3,20 @@
  *
  * Dynamic lighting on the WebGPU path: the frame light buffer, per-object
  * light indices, which MDL meshes are lit, MDL light nodes and the
- * nearest-light selection for dynamic objects.
+ * selection of lights for dynamic objects.
  */
 import { describe, expect, it } from "@jest/globals";
 import { Quaternion, Vector3 } from "@math";
-import { LIGHT_FLOATS, LightBuffer, createShaderComposer, reflectBindings, reflectVertexInputs } from "@gpu";
+import { LIGHT_FLOATS, LightBuffer, createShaderComposer, reflectBindings, reflectVertexInputs, type Mesh } from "@gpu";
 import { BoundControllerKind } from "@engine/odyssey/BoundControllerKind";
 import { OdysseyModelControllerType } from "@core/enums/odyssey/OdysseyModelControllerType";
 import { OdysseyModelMDXFlag } from "@core/enums/odyssey/OdysseyModelMDXFlag";
 import { OdysseyModelNodeType } from "@core/enums/odyssey/OdysseyModelNodeType";
 import type { OdysseyModel } from "@engine/odyssey/OdysseyModel";
-import { createOdysseyMaterial, isOdysseyMeshLit } from "@engine/render/gpu/GpuModelBuilder";
+import { buildGpuModel, createOdysseyMaterial, isOdysseyMeshLit } from "@engine/render/gpu/GpuModelBuilder";
 import { GpuOdysseyLight, GpuOdysseyModel } from "@engine/render/gpu/GpuOdysseyModel";
-import { collectStaticModelLights, selectObjectLights, stageLights } from "@engine/render/gpu/GpuSceneLights";
+import { AreaSunLight, collectStaticModelLights, fadeObjectLights, selectObjectLights, stageLights, type ObjectLightFades } from "@engine/render/gpu/GpuSceneLights";
+import { GpuLightPool } from "@engine/render/gpu/GpuLightPool";
 import type { GpuTextureCache } from "@engine/render/gpu/GpuTextureCache";
 import { odysseyQuadraticAttenuation } from "@engine/render/odysseyLighting";
 import odysseyStaticSource from "@engine/render/gpu/shaders/odysseyStatic.wgsl";
@@ -155,6 +156,32 @@ describe("lit MDL meshes", () => {
     expect(Array.from(material.params.slice(3, 6)).map((v) => +v.toFixed(5))).toEqual([0.1, 0.2, 0.3]);
     expect(createOdysseyMaterial(meshNode(), textures, []).defines.USE_LIGHTING).toBeUndefined();
   });
+
+  it("lights what stands in a room as an object, and the walls around it as a room", async () => {
+    const wall = meshNode({ name: "wall" }), palm = meshNode({ name: "palm" });
+    const rootNode = { ...meshNode({ name: "m41ad_03b", children: [wall, palm] }), nodeType: OdysseyModelNodeType.Header };
+    const model = { rootNode, names: ["m41ad_03b"], animations: [] as unknown[], geometryHeader: { modelName: "m41ad_03b" }, modelHeader: { superModelName: "NULL" } } as unknown as OdysseyModel;
+    const room = await buildGpuModel(model, { textures, static: true, roomLighting: true, roomObjects: new Set([palm]) });
+    const meshes = new Map<string, Mesh>();
+    room.traverse((node) => { if ((node as Mesh).isMesh) meshes.set(node.name, node as Mesh); });
+    expect(meshes.get("wall")!.material.defines).toMatchObject({ USE_DYNAMIC_ONLY_LIGHTS: true });
+    expect(meshes.get("wall")!.material.defines.USE_LIGHTING).toBeUndefined();
+    expect(meshes.get("wall")!.static).toBe(true);
+    expect(meshes.get("palm")!.material.defines).toMatchObject({ USE_LIGHTING: true });
+    expect(meshes.get("palm")!.material.defines.USE_DYNAMIC_ONLY_LIGHTS).toBeUndefined();
+    // Its lights change as they flicker and move, so it can't be recorded once.
+    expect(meshes.get("palm")!.static).toBe(false);
+  });
+
+  it("adds an object's light to the bake of a lightmapped part standing in a room", () => {
+    const part = meshNode({ hasLightmap: true, textureMap2: "lm" });
+    expect(createOdysseyMaterial(part, textures, [], { static: true, roomLighting: true, roomObjects: new Set([part]) }).defines.USE_OBJECT_LIGHTMAP).toBe(true);
+    expect(createOdysseyMaterial(part, textures, [], { static: true, roomLighting: true }).defines.USE_OBJECT_LIGHTMAP).toBeUndefined();
+    const defines = { USE_NORMAL: true, USE_UV: true, USE_MAP: true, USE_LIGHTING: true, USE_LIGHTMAP: true, USE_LIGHTMAP_CLAMP: true };
+    const composer = createShaderComposer();
+    expect(composer.compose(odysseyStaticSource, { ...defines, USE_OBJECT_LIGHTMAP: true })).toMatch(/objectLight \+= frame\.sunColor/);
+    expect(composer.compose(odysseyStaticSource, defines)).not.toMatch(/objectLight/);
+  });
 });
 
 describe("MDL lights", () => {
@@ -191,24 +218,94 @@ describe("MDL lights", () => {
   });
 });
 
-describe("nearest-light selection", () => {
-  it("takes the first three lights whose reach covers the object, in staging order", () => {
-    const { device } = fakeDevice();
-    const buffer = new LightBuffer(device);
-    buffer.begin();
-    const at = (x: number, extra: Record<string, unknown> = {}) => {
-      const p = new Vector3(x, 0, 0);
-      return new GpuOdysseyLight({ getWorldPosition: (out) => out.copy(p) }, lightNode(`l${x}`, extra));
-    };
-    // Radius 4 + object light radius 2 = reach 6.
-    const lights = [at(20), at(5), at(-5, { dynamicFlag: 0, affectDynamicFlag: 0 }), at(1), at(-3), at(2)];
-    const staged = stageLights(buffer, lights);
-    expect(staged.map((s) => s.index)).toEqual([0, 1, 2, 3, 4]);
-    expect(buffer.read(1)).toEqual([5, 0, 0, odysseyQuadraticAttenuation(4), 1, 0.5, 0.25, 0]);
-    expect(selectObjectLights(staged, new Vector3())).toEqual([1, 2, 3]);
+describe("an object's lights", () => {
+  const at = (x: number, extra: Record<string, unknown> = {}, y = 0, z = 0) => {
+    const p = new Vector3(x, y, z);
+    return new GpuOdysseyLight({ getWorldPosition: (out) => out.copy(p) }, lightNode(`l${x}`, extra));
+  };
+  const buffer = () => {
+    const made = new LightBuffer(fakeDevice().device);
+    made.begin();
+    return made;
+  };
+
+  it("stages coloured lights that affect objects", () => {
+    const lights = buffer();
+    const staged = stageLights(lights, [at(20), at(5), at(-5, { dynamicFlag: 0, affectDynamicFlag: 0 }), at(1, { color: { r: 0, g: 0, b: 0 }, controllers: new Map() }), at(-3)]);
+    expect(staged.map((s) => s.position.x)).toEqual([20, 5, -3]);
+    expect(lights.read(1)).toEqual([5, 0, 0, odysseyQuadraticAttenuation(4), 1, 0.5, 0.25, 0]);
+  });
+
+  it("takes the best three whose radius covers the object, not the first three", () => {
+    // Radius 4: the light at 5 is out of reach.
+    const staged = stageLights(buffer(), [at(5), at(3.5), at(-3), at(2), at(1)]);
+    expect(selectObjectLights(staged, new Vector3())).toEqual([4, 3, 2]);
     expect(selectObjectLights(staged, new Vector3(30, 0, 0))).toEqual([]);
     // Light Count above three: every light in reach, up to the limit.
-    expect(selectObjectLights(staged, new Vector3(), [], 6)).toEqual([1, 2, 3, 4]);
-    expect(selectObjectLights(staged, new Vector3(), [], Number.POSITIVE_INFINITY)).toEqual([1, 2, 3, 4]);
+    expect(selectObjectLights(staged, new Vector3(), [], 4)).toEqual([4, 3, 2, 1]);
+    expect(selectObjectLights(staged, new Vector3(), [], Number.POSITIVE_INFINITY)).toEqual([4, 3, 2, 1]);
+  });
+
+  it("ranks priority over type over nearness, and leaves height out", () => {
+    const near = at(1, { lightPriority: 5, dynamicFlag: 1 });
+    const second = at(3, { lightPriority: 2, dynamicFlag: 2 }, 0, 50);
+    const first = at(3, { lightPriority: 2, dynamicFlag: 1 });
+    const staged = stageLights(buffer(), [near, second, first]);
+    expect(selectObjectLights(staged, new Vector3()).map((i) => staged[i].light)).toEqual([first, second, near]);
+  });
+
+  it("eases fading lights in and out over a third of a second and switches the others", () => {
+    const fading = at(1, { fadingLightFlag: 1 }), steady = at(2, { fadingLightFlag: 0 });
+    const fades: ObjectLightFades = new Map();
+    const frame = (x: number, delta: number) => {
+      const lights = buffer();
+      const staged = stageLights(lights, [fading, steady]);
+      return fadeObjectLights(lights, staged, new Vector3(x, 0, 0), fades, delta).map((i) => lights.read(i)[4]);
+    };
+    expect(frame(0, 0.1)).toEqual([1]);
+    expect(frame(0, 0.1).map((v) => +v.toFixed(2))).toEqual([0.3, 1]);
+    expect(frame(0, 1)).toEqual([1, 1]);
+    // Out of reach of both: the steady one goes at once.
+    expect(frame(50, 0.1).map((v) => +v.toFixed(2))).toEqual([0.7]);
+    expect(frame(50, 0.5)).toEqual([]);
+    expect(fades.size).toBe(0);
+  });
+
+  it("holds a slot for a light that is still fading out", () => {
+    const old = at(-3, { fadingLightFlag: 1 });
+    const others = [at(4, { fadingLightFlag: 1 }), at(5, { fadingLightFlag: 1 }), at(6, { fadingLightFlag: 1 })];
+    const fades: ObjectLightFades = new Map([[old, 1]]);
+    const lights = buffer();
+    const staged = stageLights(lights, [old, ...others]);
+    fadeObjectLights(lights, staged, new Vector3(5, 0, 0), fades, 0.1);
+    expect([...fades.keys()]).toHaveLength(3);
+    expect(fades.get(old)).toBeCloseTo(0.7);
+    fadeObjectLights(lights, staged, new Vector3(5, 0, 0), fades, 0.5);
+    expect(fades.size).toBe(3);
+    expect(others.every((light) => fades.has(light))).toBe(true);
+  });
+});
+
+describe("room lights", () => {
+  it("keeps a light the room animates as its running copy", () => {
+    const node = (name: string) => ({ ...lightNode(name), position: { x: 1, y: 2, z: 3 }, quaternion: { x: 0, y: 0, z: 0, w: 1 }, children: [] });
+    const model = { rootNode: { name: "root", nodeType: 1, position: { x: 0, y: 0, z: 0 }, quaternion: { x: 0, y: 0, z: 0, w: 1 }, children: [node("Blink"), node("lamp")] } };
+    const running = new GpuOdysseyLight({ getWorldPosition: (out) => out.set(9, 9, 9) }, lightNode("blink"));
+    const lights = collectStaticModelLights(model as never, new Vector3(10, 0, 0), (name) => name === "blink" ? running : undefined);
+    expect(lights[0]).toBe(running);
+    expect(lights[1].getWorldPosition(new Vector3()).toArray()).toEqual([11, 2, 3]);
+  });
+
+  it("puts the sun first among them only while it has a colour", () => {
+    const sun = new AreaSunLight(false);
+    expect(sun.lit).toBe(false);
+    sun.color.setRGB(0.1, 0.1, 0.1);
+    expect(sun.lit).toBe(true);
+    const lamp = { color: { r: 1, g: 1, b: 1 }, radius: 5, priority: 2, isAmbient: false, dynamicType: 1, isFading: false, getWorldPosition: (out: Vector3) => out.set(0, 0, 0) };
+    const pool = new GpuLightPool();
+    pool.update([lamp, sun], { x: 0, y: 0, z: 0 }, 0.1);
+    expect(pool.bound).toEqual([sun, lamp]);
+    expect(pool.bump.map((l) => l.light)).toEqual([sun]);
+    expect(pool.lightmap.map((l) => l.light)).toEqual([sun, lamp]);
   });
 });

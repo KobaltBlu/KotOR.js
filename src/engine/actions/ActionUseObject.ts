@@ -88,12 +88,13 @@ export class ActionUseObject extends Action {
     this.owner.setAnimationState(ModuleCreatureAnimState.IDLE);
     this.owner.force = 0;
     this.owner.speed = 0;
-    if(isPlaceable(this.target) && this.target.useable && setOffMineByUse(this.target, this.owner)){
+    if(isPlaceable(this.target) && (!this.target.useable || setOffMineByUse(this.target, this.owner))){
       return ActionStatus.FAILED;
     }
     this.owner.setFacingObject(this.target);
 
-    if(this.target != GameState.PartyManager.Player){
+    // Doors and the living are walked up to and nothing more
+    if(isPlaceable(this.target) || (isCreature(this.target) && (this.target.isDead() || this.target.isRetainedCorpse))){
       this.target.use(this.owner);
     }
 

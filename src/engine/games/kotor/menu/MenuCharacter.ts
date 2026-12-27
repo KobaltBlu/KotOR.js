@@ -8,6 +8,7 @@ import { MDLLoader, TextureLoader } from "@engine/loaders";
 import type { Creature } from "@engine/module/creature/Creature";
 import { Box3 } from "@math";
 import { OdysseyModel } from "@engine/odyssey";
+import { GameEngineType } from "@core/enums/engine/GameEngineType";
 import { GameEffectType } from "@core/enums/effects/GameEffectType";
 import { getEffectBonusSum, getSavingThrowEffectBonus } from "@engine/effects/effectBonuses";
 import { armourDexLimit } from "@engine/items/armourDexLimit";
@@ -257,8 +258,8 @@ export class MenuCharacter extends GameMenu {
     this.updateClassLabels(character);
 
     this.LBL_VITALITY_STAT?.setText(character.getHP() + '/' + character.getMaxHP());
-    this.LBL_DEFENSE_STAT?.setText(character.getAC());
-    this.colourStat(this.LBL_DEFENSE_STAT, getEffectBonusSum(character, GameEffectType.EffectACIncrease, GameEffectType.EffectACDecrease, 1));
+    this.LBL_DEFENSE_STAT?.setText(character.getDisplayedAC());
+    this.colourStat(this.LBL_DEFENSE_STAT, this.defenseColourDelta(character));
 
     // Only Jedi have Force points to show.
     const jedi = character.classes.some((c) => c?.isJedi?.());
@@ -332,6 +333,12 @@ export class MenuCharacter extends GameMenu {
     if(!label) return;
     const c = statBonusColour(delta);
     label.setTextColor(c.r, c.g, c.b);
+  }
+
+  /** How far effects move Defense. TSL never colours it. */
+  protected defenseColourDelta(character: Creature): number {
+    if(GameState.GameKey === GameEngineType.TSL) return 0;
+    return getEffectBonusSum(character, GameEffectType.EffectACIncrease, GameEffectType.EffectACDecrease, 1);
   }
 
   /** The most DEX bonus the worn armour allows, if it limits it. */
