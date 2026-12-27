@@ -11,7 +11,7 @@ export const ShadowGizmoRole = {
 /** What a light gizmo needs from a light. */
 export interface GizmoLight {
   worldPosition: Vector3;
-  color: Color;
+  color: { readonly r: number; readonly g: number; readonly b: number };
   isAmbient?: boolean;
   castShadow?: boolean;
   fadeFactor: number;
