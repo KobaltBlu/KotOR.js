@@ -41,7 +41,8 @@ function cameraDistance(followeeRoom: any, rooms: any[], originZ: number){
   const followee = { room: followeeRoom, position: new Vector3(), getFacing: () => 0 } as any;
   const area = { rooms, doors: [], creatures: [] } as any;
   FollowerCamera.facing = 0;
-  const origin = new Vector3(0, 0, originZ);
+  // The lines start at the head, below the height the camera style adds.
+  const origin = new Vector3(0, 0, originZ - 0.45);
   const out = FollowerCamera.hitCheckCamera(area, followee, origin, new Vector3(3.2, 0, originZ), new Vector3());
   return Math.hypot(out.x - origin.x, out.y - origin.y);
 }
@@ -55,6 +56,18 @@ describe('FollowerCamera.hitCheckCamera', () => {
   it('stops at a wall whose walkmesh tops out just under the camera line', () => {
     const room = wallRoom(0.58, 2.0);
     expect(cameraDistance(room, [room], 2.08)).toBeLessThan(1);
+  });
+
+  it('comes in by the longest blocked line and rises as it does', () => {
+    const room = wallRoom(1.6, 10);
+    const followee = { room, position: new Vector3() } as any;
+    const area = { rooms: [room], doors: [], creatures: [] } as any;
+    const head = new Vector3(0, 0, 1.5);
+    const out = FollowerCamera.hitCheckCamera(area, followee, head, new Vector3(3.2, 0, 1.5), new Vector3());
+    // Half of every line is behind the wall; the side ones are a little longer.
+    const blocked = Math.hypot(3.2, 0.35) / 2;
+    expect(out.x).toBeCloseTo(3.2 - blocked, 4);
+    expect(out.z).toBeCloseTo(1.5 + 0.5 * blocked / 3.2, 4);
   });
 
   it('stops at a wall that belongs to the neighbouring room', () => {

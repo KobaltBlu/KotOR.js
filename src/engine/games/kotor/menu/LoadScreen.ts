@@ -5,6 +5,7 @@ import type { GUILabel, GUIProgressBar } from "@engine/gui";
 import { TwoDAObject } from "@core/resource/TwoDAObject";
 import { AudioEngine } from "@engine/audio/AudioEngine";
 import { SoundMode } from "@core/enums/audio/SoundMode";
+import { stopLoadMusic } from "@engine/audio/coverMusic";
 
 /** loading label TLK (LoadScreen show). */
 const TLK_LOADING = 42493;
@@ -224,6 +225,7 @@ export class LoadScreen extends GameMenu {
     super.hide();
     GameState.FadeOverlayManager.plane.visible = true;
     this.setProgress(0);
+    stopLoadMusic();
     // StartSounds / load complete: SetSoundMode(0)
     if(this.soundModeHeld){
       AudioEngine.SetSoundMode(SoundMode.POP, 0);

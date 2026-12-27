@@ -2177,7 +2177,8 @@ export class IngameControls {
       const rx = this.gamePad.stick_r_x.value;
       const ry = this.gamePad.stick_r_y.value;
       if(rx || ry){
-        const speed = FollowerCamera.FREELOOK_PAD_SPEED;
+        // TSL's own rates are already as fast as a stick wants.
+        const speed = GameState.GameKey === GameEngineType.TSL ? 1 : FollowerCamera.FREELOOK_PAD_SPEED;
         FollowerCamera.setFreeLookAxes(
           rx ? -rx * speed : 0,
           ry ? -ry * speed : 0

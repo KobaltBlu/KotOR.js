@@ -1707,7 +1707,7 @@ export class GameObject {
 
   /**
    * Creature/object forward as an EngineLocation orientation vector.
-   * Matches EngineLocation.setFacing and FollowerCamera.getCreatureForwardXY:
+   * Matches EngineLocation.setFacing:
    * (−sin(θ), cos(θ)) for model yaw θ (rotation.z).
    * GetLocation / GetScriptLocation copies this live orientation.
    * @param bearing model yaw in radians (defaults to this.rotation.z)

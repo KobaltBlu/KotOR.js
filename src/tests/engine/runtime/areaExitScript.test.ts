@@ -15,7 +15,7 @@ describe('area OnExit', () => {
   const kept = { ...GameState } as any;
   afterEach(() => {
     jest.restoreAllMocks();
-    for(const key of ['module', 'PartyManager', 'MenuManager', 'FadeOverlayManager', 'isLoadingSave', 'loadingModule']){
+    for(const key of ['module', 'VideoManager', 'PartyManager', 'MenuManager', 'FadeOverlayManager', 'isLoadingSave', 'loadingModule']){
       (GameState as any)[key] = kept[key];
     }
   });
@@ -35,6 +35,7 @@ describe('area OnExit', () => {
       PartyManager: { party: [player], Player: player },
       MenuManager: { LoadScreen: { setLoadBackground: async () => {} }, ClearMenus: () => {} },
       FadeOverlayManager: { FadeOut: () => {} },
+      VideoManager: { whenIdle: async () => {} },
       isLoadingSave,
       loadingModule: false,
     });

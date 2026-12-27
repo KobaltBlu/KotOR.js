@@ -74,7 +74,10 @@ describe.each([['K1', K1, GameEngineType.KOTOR], ['TSL', K2, GameEngineType.TSL]
   it('StopRumblePattern stops only the rumble it names and says whether it did', () => {
     const row = { lsamples: '1', rsamples: '0', lmagnitude1: '1', ltime1: '5' };
     jest.spyOn(TwoDAManager.datatables, 'get').mockReturnValue({ rows: { 1: row, 2: row } } as any);
-    run(actions, 370, creature(), 1);
+    // The script's own rumble does not move the camera.
+    expect(run(actions, 370, creature(), 1)).toBe(1);
+    expect(CameraShakeManager.active).toBe(false);
+    CameraShakeManager.playRumblePattern(1);
     expect(run(actions, 371, creature(), 2)).toBe(0);
     expect(CameraShakeManager.active).toBe(true);
     expect(run(actions, 371, creature(), 1)).toBe(1);

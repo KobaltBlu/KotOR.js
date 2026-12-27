@@ -7,6 +7,7 @@ import type { GUISprite } from "@engine/gui/GUIDrawState";
 import { GUINode } from "@engine/gui/GUINode";
 import { commitGuiTransform } from "@engine/gui/guiMatrix";
 import { TwoDAObject } from "@core/resource/TwoDAObject";
+import { stopEvilEndingMusic } from "@engine/audio/coverMusic";
 
 /** How long each section takes to fade in. */
 const FADE_IN_SEC = 1.0;
@@ -243,6 +244,7 @@ export class MenuCredits extends GameMenu {
   hide() {
     super.hide();
     this.stopCreditsMusic();
+    stopEvilEndingMusic();
   }
 
   show() {

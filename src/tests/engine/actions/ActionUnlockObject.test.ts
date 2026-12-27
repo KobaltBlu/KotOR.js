@@ -21,6 +21,7 @@ jest.mock('@engine/actions/lockPicking', () => ({
   pickLock: (...a: unknown[]) => mockPickLock(...a),
   remarkOnLock: (o: any, line: number) => o.playSoundSet(line),
   reportLockCheck: jest.fn(),
+  signalFailToOpen: (jest.requireActual('@engine/actions/lockPicking') as any).signalFailToOpen,
 }));
 
 jest.mock('@engine/runtime/GameState', () => ({

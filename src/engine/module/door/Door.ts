@@ -6,8 +6,8 @@ import { DebugDraw, DebugDrawChannel } from "@engine/debug/DebugDraw";
 import type { AreaRoom } from "@engine/module/area/AreaRoom";
 import { AudioEmitter } from "@engine/audio/AudioEmitter";
 import { GameState } from "@engine/runtime/GameState";
-import { findKeyForLock, removeUsedKey } from "@engine/module/lockKey";
-import { rememberPlayerLevel } from "@engine/actions/lockPicking";
+import { FEEDBACK_KEY_USED, findKeyForLock, removeUsedKey } from "@engine/module/lockKey";
+import { rememberPlayerLevel, reportLocked } from "@engine/actions/lockPicking";
 import { getDefaultRuntimeContext } from "@engine/runtime/context";
 import { SSFType } from "@core/enums/resource/SSFType";
 import { NWScriptInstance } from "@engine/nwscript/NWScriptInstance";
@@ -54,6 +54,7 @@ import { GameEffectType } from "@core/enums/effects/GameEffectType";
 export const DOOR_DESTROY_DELAY_SEC = 2;
 import { GameEffectDurationType } from "@core/enums/effects/GameEffectDurationType";
 import { ModulePlaceableObjectSound } from "@core/enums";
+import { ActionType } from "@core/enums/actions/ActionType";
 import { CombatActionType } from "@core/enums/combat/CombatActionType";
 import { setOffMineByAttack } from "@engine/actions/minedObject";
 import { ScriptHook } from "@core/enums/module/ScriptHook";
@@ -83,6 +84,7 @@ import { enterModuleTransition } from "@engine/module/moduleTransition";
 import { applyTrapTableScript } from "@engine/module/trapTableScript";
 import { clearDoorway } from "@engine/module/door/clearDoorway";
 import { DoorTransitionProximity } from "@engine/module/occupancy";
+import { sendFeedbackTo } from "@engine/combat/combatLog";
 
 interface AnimStateInfo {
   lastAnimState: ModuleDoorAnimState;
@@ -629,6 +631,7 @@ export class Door extends GameObject {
       const keyItem = findKeyForLock(object, this.keyName);
       if(keyItem){
         this.unlock(object);
+        sendFeedbackTo(object, FEEDBACK_KEY_USED);
         if(this.autoRemoveKey){
           removeUsedKey(object, keyItem);
         }
@@ -640,17 +643,19 @@ export class Door extends GameObject {
 
     // If the door is still locked, run the on fail to open script
     if(this.isLocked()){
-      const onFailToOpen = this.scripts[ScriptHook.DoorOnFailToOpen];
-      if(onFailToOpen){
-        onFailToOpen.run(this);
-      }
-
-      this.playObjectSound(ModulePlaceableObjectSound.LOCKED);
+      this.failToOpen(object);
       return;
     }
     
     this.openDoor(object);
 
+  }
+
+  /** Someone could not get through. The script may still let them: then nothing is said. */
+  failToOpen(object: GameObject | undefined){
+    this.scripts[ScriptHook.DoorOnFailToOpen]?.run(this);
+    const opening = this.actionQueue?.some((action) => action.type === ActionType.ActionOpenDoor);
+    if(this.isLocked() && !opening) reportLocked(object, this);
   }
 
   lock(object: GameObject){

@@ -260,10 +260,7 @@ export class EventSignalEvent extends GameEvent {
       break;
       case SignalEventType.OnFailToOpen:
         if(isDoor(obj)){
-          const instance = obj.getScriptInstance(ScriptHook.DoorOnFailToOpen);
-          if(instance){
-            instance.run(obj);
-          }
+          obj.failToOpen(this.getCaller());
         }else if(isPlaceable(obj)){
           // TSL containers have this script too.
           const instance = obj.getScriptInstance(ScriptHook.PlaceableOnFailToOpen);

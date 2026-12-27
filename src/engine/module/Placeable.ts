@@ -10,8 +10,8 @@ import { resolveCreatureAnimation } from "@engine/module/animation/resolveCreatu
 import type { CreatureAnimationContext } from "@engine/module/animation/CreatureAnimationContext";
 import { GFFDataType } from "@core/enums/resource/GFFDataType";
 import { GameState } from "@engine/runtime/GameState";
-import { findKeyForLock, removeUsedKey } from "@engine/module/lockKey";
-import { rememberPlayerLevel } from "@engine/actions/lockPicking";
+import { FEEDBACK_KEY_USED, findKeyForLock, removeUsedKey } from "@engine/module/lockKey";
+import { rememberPlayerLevel, reportLocked } from "@engine/actions/lockPicking";
 import { getDefaultRuntimeContext } from "@engine/runtime/context";
 import { SSFType } from "@core/enums/resource/SSFType";
 import type { SWAnimation } from "@engine/rules/SWAnimation";
@@ -69,6 +69,7 @@ import {
   combineSavingThrow,
   rollSavingThrow,
 } from "@engine/module/saving-throw/savingThrowMath";
+import { sendFeedbackTo } from "@engine/combat/combatLog";
 
 /** TSL shows a broken container's contents only to a leader this close (m). */
 const TSL_BREAK_OPEN_RANGE = 3;
@@ -797,7 +798,7 @@ export class Placeable extends GameObject {
 
     this.attemptUnlockWithKey(object);
     if(this.isLocked()){
-      this.playObjectSound(ModulePlaceableObjectSound.LOCKED);
+      reportLocked(object, this);
       this.runUsedScript(object);
       return;
     }
@@ -834,10 +835,11 @@ export class Placeable extends GameObject {
   attemptUnlockWithKey(object: GameObject){
     // A key tag opens the lock for whoever carries the key, Key Required or
     // not (both games).
-    if(!this.keyName.length){ return; }
+    if(!this.isLocked() || !this.keyName.length){ return; }
     const keyItem = findKeyForLock(object, this.keyName);
     if(keyItem){
       this.unlock(object);
+      sendFeedbackTo(object, FEEDBACK_KEY_USED);
       if(this.autoRemoveKey){
         removeUsedKey(object, keyItem);
       }

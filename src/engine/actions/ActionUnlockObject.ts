@@ -7,20 +7,19 @@ import { SSFType } from "@core/enums/resource/SSFType";
 import { Action } from "@engine/actions/Action";
 import { queueMoveIntoUseRange } from "@engine/actions/useRange";
 import { setOffMineByUse } from "@engine/actions/minedObject";
-import { pickLock, remarkOnLock, reportLockCheck } from "@engine/actions/lockPicking";
-import { findKeyForLock } from "@engine/module/lockKey";
+import { pickLock, remarkOnLock, reportLockCheck, signalFailToOpen } from "@engine/actions/lockPicking";
+import { FEEDBACK_KEY_REQUIRED, findKeyForLock } from "@engine/module/lockKey";
 import { GameEngineType } from "@core/enums/engine/GameEngineType";
 import type { Item } from "@engine/module/Item";
 import type { GameObject } from "@engine/module/game-object/GameObject";
 import type { Door } from "@engine/module/door/Door";
 import type { Placeable } from "@engine/module/Placeable";
-import { SignalEventType } from "@core/enums/events/SignalEventType";
 import { isCreature } from "@engine/module/guards/isCreature";
 import { isDoor } from "@engine/module/guards/isDoor";
 import { isPlaceable } from "@engine/module/guards/isPlaceable";
+import { sendFeedbackTo } from "@engine/combat/combatLog";
 
 const FEEDBACK_ALREADY_UNLOCKED = 0xe;
-const FEEDBACK_KEY_REQUIRED = 0xf;
 
 /**
  * ActionUnlockObject class.
@@ -71,7 +70,7 @@ export class ActionUnlockObject extends Action {
     const target = this.target as Door | Placeable;
     if(!target.isLocked()) return ActionStatus.FAILED;
     if(target.keyRequired){
-      this.signalFailToOpen();
+      signalFailToOpen(this.owner, this.target);
       return ActionStatus.FAILED;
     }
     target.unlock(this.owner);
@@ -79,16 +78,6 @@ export class ActionUnlockObject extends Action {
       target.openDoor(this.owner);
     }
     return ActionStatus.COMPLETE;
-  }
-
-  private signalFailToOpen(){
-    const event = new GameState.GameEventFactory.EventSignalEvent();
-    event.setCaller(this.getOwner());
-    event.setObject(this.target);
-    event.setDay(GameState.module.timeManager.pauseDay);
-    event.setTime(GameState.module.timeManager.pauseTime);
-    event.eventType = SignalEventType.OnFailToOpen;
-    GameState.module.addEvent(event);
   }
 
   update(delta: number = 0): ActionStatus {
@@ -155,14 +144,14 @@ export class ActionUnlockObject extends Action {
     }
 
     if(!this.target.isLocked()){
-      GameState.FeedbackMessageManager?.SendFeedbackMessage?.(FEEDBACK_ALREADY_UNLOCKED);
+      sendFeedbackTo(this.owner, FEEDBACK_ALREADY_UNLOCKED);
       return this.finishFailed();
     }
 
     // Nothing but its key opens this lock; the tool is kept.
     if(this.target.keyRequired){
-      this.signalFailToOpen();
-      GameState.FeedbackMessageManager?.SendFeedbackMessage?.(FEEDBACK_KEY_REQUIRED);
+      signalFailToOpen(this.owner, this.target);
+      sendFeedbackTo(this.owner, FEEDBACK_KEY_REQUIRED);
       reportLockCheck(this.owner, { roll: 0, rank: 0, dc: 0 }, this.target);
       this.owner.playSoundSet(SSFType.UNLOCK_FAIL);
       return this.finishFailed();
@@ -170,7 +159,7 @@ export class ActionUnlockObject extends Action {
 
     // K1 tells nobody about a failed pick; TSL runs the lock's OnFailToOpen.
     if(!pickLock(this.owner, this.target, this.oItem) && GameState.GameKey === GameEngineType.TSL){
-      this.signalFailToOpen();
+      signalFailToOpen(this.owner, this.target);
     }
 
     return this.finishComplete();

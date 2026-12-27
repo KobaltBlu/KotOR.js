@@ -61,7 +61,6 @@ import { scheduleRemoveEffect } from "@engine/nwscript/scheduleRemoveEffect";
 import { leaveUnattributed, scriptVisualEffectId } from "@engine/nwscript/effectCreation";
 import { isModuleSignalTarget, moduleLocalTarget } from "@engine/nwscript/moduleSignal";
 import { NWScriptDataType } from "@core/enums/nwscript/NWScriptDataType";
-import { EngineMode } from "@engine/enums/engine/EngineMode";
 import { GameEngineType } from "@core/enums/engine/GameEngineType";
 import { difficultyMineDC } from "@engine/actions/mineSkill";
 import { CreatureClass } from "@engine/combat/CreatureClass";
@@ -132,10 +131,10 @@ import { isStore } from "@engine/module/guards/isStore";
 import { isTrigger } from "@engine/module/guards/isTrigger";
 import { getStandardFaction } from "@engine/nwscript/standardFaction";
 import { isWaypoint } from "@engine/module/guards/isWaypoint";
-import { EngineModeController } from '@engine/runtime/EngineModeController';
 import { ModuleLoadCoordinator } from '@engine/runtime/ModuleLoadCoordinator';
 import { MotionBlurController } from '@engine/render/MotionBlurController';
 import { StatusUpdate } from '@engine/rules/StatusSummary';
+import { isEvilEnding, startEvilEndingMusic } from "@engine/audio/coverMusic";
 
 /** The minigame's player; none outside a minigame. */
 function miniGamePlayer(): MiniGamePlayer | undefined {
@@ -5522,7 +5521,7 @@ NWScriptDefK1.Actions = {
     type: NWScriptDataType.INTEGER,
     args: [NWScriptDataType.INTEGER],
     action: function(this: NWScriptInstance, args: [number]){
-      GameState.CameraShakeManager.playRumblePattern(args[0]);
+      // Only a pad's motors would answer, and the PC games leave them still.
       return NW_TRUE;
     }
   },
@@ -10136,8 +10135,7 @@ NWScriptDefK1.Actions = {
     args: [NWScriptDataType.STRING],
     action: async function(this: NWScriptInstance, args: [string]){
       console.log('PlayMovie', args[0]);
-      EngineModeController.SetEngineMode(EngineMode.MOVIE);
-      GameState.VideoManager.playMovie(args[0], true);
+      await GameState.VideoManager.playScriptMovie(args[0]);
     }
   },
   734:{
@@ -10555,10 +10553,8 @@ NWScriptDefK1.Actions = {
     type: NWScriptDataType.VOID,
     args: [NWScriptDataType.INTEGER],
     action: async function(this: NWScriptInstance, args: [number]){
-      for(const movie of GameState.VideoManager.movieQueue){
-        movie.skippable = args[0] === NW_TRUE;
-      }
-      await GameState.VideoManager.playMovieQueue();
+      if(GameState.VideoManager.movieQueue.some((movie) => isEvilEnding(movie.name))) startEvilEndingMusic();
+      await GameState.VideoManager.playMovieQueue(undefined, !!args[0]);
     }
   },
   771:{

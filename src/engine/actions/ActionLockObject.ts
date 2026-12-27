@@ -7,11 +7,13 @@ import type { Creature } from "@engine/module/creature/Creature";
 import type { GameObject } from "@engine/module/game-object/GameObject";
 import { Action } from "@engine/actions/Action";
 import { queueMoveIntoUseRange } from "@engine/actions/useRange";
-import { reportLockCheck } from "@engine/actions/lockPicking";
+import { reportLockCheck, reportLocked, signalFailToOpen } from "@engine/actions/lockPicking";
 
 import { isCreature } from "@engine/module/guards/isCreature";
 import { isDoor } from "@engine/module/guards/isDoor";
 import { isPlaceable } from "@engine/module/guards/isPlaceable";
+import { sendFeedbackTo } from "@engine/combat/combatLog";
+import { FEEDBACK_KEY_REQUIRED, FEEDBACK_KEY_USED } from "@engine/module/lockKey";
 type Lockable = GameObject & {
   locked?: boolean;
   keyRequired?: boolean;
@@ -65,15 +67,16 @@ export class ActionLockObject extends Action {
       return ActionStatus.IN_PROGRESS;
     }
 
-    // Already locked — SendFeedbackMessage 0x0d (needs object context;
-    // full CC payload TBD — fail closed like).
     if(this.target.isLocked?.() || this.target.locked){
+      reportLocked(this.owner, this.target);
       GameState.GUITimingBarManager?.stopFor?.(this.owner);
       return ActionStatus.FAILED;
     }
 
     // KeyRequired blocks ActionLockObject (door/placeable path)
     if(this.target.keyRequired){
+      signalFailToOpen(this.owner, this.target);
+      sendFeedbackTo(this.owner, FEEDBACK_KEY_REQUIRED);
       GameState.GUITimingBarManager?.stopFor?.(this.owner);
       return ActionStatus.FAILED;
     }
@@ -126,6 +129,7 @@ export class ActionLockObject extends Action {
     if(!keyItem) return false;
 
     target.lock?.(owner);
+    sendFeedbackTo(owner, FEEDBACK_KEY_USED);
     if(target.autoRemoveKey){
       owner.removeItem(keyItem, 1);
     }

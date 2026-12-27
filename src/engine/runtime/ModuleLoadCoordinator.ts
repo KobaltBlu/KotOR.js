@@ -20,6 +20,7 @@ import { GpuAreaView } from "@engine/render/gpu/GpuAreaView";
 import { flushWorldMatrices } from "@engine/render/worldMatrix";
 import { GameLoop } from '@engine/runtime/GameLoop';
 import { unlockPlanetSongs } from "@engine/games/tsl/planetSongs";
+import { startLoadMusic } from "@engine/audio/coverMusic";
 
 /**
  * Module load/unload, area-transition fades, and post-load GPU warm-up.
@@ -131,6 +132,8 @@ export class ModuleLoadCoordinator {
       // Destination ARE not loaded yet — fall back to load_<module> / loadscreens row / custom
       const loadBg = consumeAreaTransitionLoadBackground(name, 0);
       await GameState.MenuManager.LoadScreen.setLoadBackground(loadBg);
+      // A script's movies play out before the module change that follows them.
+      await GameState.VideoManager.whenIdle();
       // Clear any leftover K2 hold so the load cover FadeOut is not blocked.
       GameState.FadeOverlayManager.holdForScript = false;
       GameState.FadeOverlayManager.FadeOut(0, 0, 0, 0);
@@ -145,6 +148,11 @@ export class ModuleLoadCoordinator {
       GameState.MenuManager.LoadScreen.showRandomHint();
       unlockPlanetSongs(name);
       GameState.MenuManager.LoadScreen.open();
+      // Movies on the way to the module keep the load quiet.
+      if(![sMovie1, sMovie2, sMovie3, sMovie4, sMovie5, sMovie6].some(Boolean)){
+        AudioEngine.Unmute(AudioEngineChannel.MUSIC);
+        startLoadMusic(ModuleSaveTable.getLoadMusicForModule(name));
+      }
 
       await GameState.MenuManager.LoadInGameMenus();
       

@@ -955,7 +955,7 @@ export class GpuAreaView {
     // The Brightness option on the scene and GUI, not on captures. The first
     // game's covers its movies too; the second shows them as they were recorded.
     const asRecorded = GameState.Mode === EngineMode.MOVIE && GameState.GameKey === GameEngineType.TSL;
-    this.renderer.displayGamma = this.captureTarget || asRecorded ? 1 : brightnessGamma(readBrightness(GameState.iniConfig));
+    this.renderer.displayGamma = this.captureTarget || asRecorded ? 1 : brightnessGamma(readBrightness(GameState.iniConfig), GameState.GameKey === GameEngineType.TSL);
     this.movie.upscaleMode = enhancedGraphicsValue(GameState.iniConfig, INI_MOVIE_UPSCALING);
     // Set again below when there is an area to film.
     this.pictureFilter.state = null;

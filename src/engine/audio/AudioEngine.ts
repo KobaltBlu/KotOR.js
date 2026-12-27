@@ -243,6 +243,10 @@ export class AudioEngine {
   battleMusicAudioEmitter: AmbientAudioEmitter;
   battleStingerAudioEmitter: AmbientAudioEmitter;
   dialogMusicAudioEmitter: AmbientAudioEmitter;
+  /** The music of a load screen. */
+  loadMusicAudioEmitter: AmbientAudioEmitter;
+  /** Music played over a movie that is shown without its own sound. */
+  movieMusicAudioEmitter: AmbientAudioEmitter;
 
   battleMusicLoaded: boolean = false;
   battleStingerLoaded: boolean = false;
@@ -444,6 +448,8 @@ export class AudioEngine {
     this.battleMusicAudioEmitter = new AmbientAudioEmitter(this);
     this.battleStingerAudioEmitter = new AmbientAudioEmitter(this);
     this.dialogMusicAudioEmitter = new AmbientAudioEmitter(this);
+    this.loadMusicAudioEmitter = new AmbientAudioEmitter(this);
+    this.movieMusicAudioEmitter = new AmbientAudioEmitter(this);
 
     this.areaSoundtrack = new AreaSoundtrack({
       musicDay: this.areaMusicDayAudioEmitter,
@@ -464,6 +470,7 @@ export class AudioEngine {
     this.battleMusicAudioEmitter.setPriorityGroupId(AudioPriorityGroup.MUSIC_STREAMS);
     this.battleStingerAudioEmitter.setPriorityGroupId(AudioPriorityGroup.MUSIC_STINGERS);
     this.dialogMusicAudioEmitter.setPriorityGroupId(AudioPriorityGroup.LOOPING_AREAWIDE_AMBIENTS);
+    this.loadMusicAudioEmitter.setPriorityGroupId(AudioPriorityGroup.MUSIC_STREAMS);
 
     this.ambientAudioDayEmitter.setDestination(this.ambienceInput);
     this.ambientAudioNightEmitter.setDestination(this.ambienceInput);
@@ -472,6 +479,8 @@ export class AudioEngine {
     this.battleMusicAudioEmitter.setDestination(AudioEngine.musicChannel.getGainNode());
     this.battleStingerAudioEmitter.setDestination(AudioEngine.musicChannel.getGainNode());
     this.dialogMusicAudioEmitter.setDestination(AudioEngine.musicChannel.getGainNode());
+    this.loadMusicAudioEmitter.setDestination(AudioEngine.musicChannel.getGainNode());
+    this.movieMusicAudioEmitter.setDestination(AudioEngine.movieChannel.getGainNode());
 
     this.areaMusicDayAudioEmitter.addEventListener('play', () => {
       this.bgmMode = BackgroundMusicMode.AREA;
@@ -747,7 +756,7 @@ export class AudioEngine {
       this.ambientAudioDayEmitter, this.ambientAudioNightEmitter,
       this.areaMusicDayAudioEmitter, this.areaMusicNightAudioEmitter,
       this.battleMusicAudioEmitter, this.battleStingerAudioEmitter,
-      this.dialogMusicAudioEmitter,
+      this.dialogMusicAudioEmitter, this.loadMusicAudioEmitter, this.movieMusicAudioEmitter,
     ]){
       try { emitter?.rebindContext?.(mapNode); } catch (error) { console.warn('AudioEngine: could not move a music track', error); }
     }
@@ -1254,6 +1263,8 @@ export class AudioEngine {
     this.battleMusicAudioEmitter.dispose();
     this.battleStingerAudioEmitter.dispose();
     this.dialogMusicAudioEmitter.dispose();
+    this.loadMusicAudioEmitter.dispose();
+    this.movieMusicAudioEmitter.dispose();
 
     // Do not carry an old room tail into the next area/module.
     this.reverbEngine.reset();
@@ -1364,6 +1375,7 @@ export class AudioEngine {
 
   /** Does the pause that is on stop this emitter's sounds. */
   isHeld(emitter: AudioEmitter | AmbientAudioEmitter): boolean {
+    if(emitter === this.loadMusicAudioEmitter || emitter === this.movieMusicAudioEmitter){ return false; }
     const mode = AudioEngine.pausedForMode;
     if(mode === undefined){ return false; }
     if(AudioEngine.keepMovieMusic && (emitter as AmbientAudioEmitter).streamingMusicForMovie){ return false; }

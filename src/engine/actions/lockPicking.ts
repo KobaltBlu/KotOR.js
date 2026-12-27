@@ -13,6 +13,8 @@ import type { GameObject } from "@engine/module/game-object/GameObject";
 import type { Item } from "@engine/module/Item";
 import type { Placeable } from "@engine/module/Placeable";
 import { isDoor } from "@engine/module/guards/isDoor";
+import { ModulePlaceableObjectSound } from "@core/enums/module/ModulePlaceableObjectSound";
+import { SignalEventType } from "@core/enums/events/SignalEventType";
 
 /**
  * Picking locks on doors and placeables.
@@ -38,6 +40,24 @@ type LockedObject = Door | Placeable;
 
 function isTSL(): boolean {
   return GameState.GameKey === GameEngineType.TSL;
+}
+
+/** Tell a lock that someone could not get past it. */
+export function signalFailToOpen(user: GameObject, target: GameObject): void {
+  const event = new GameState.GameEventFactory.EventSignalEvent();
+  event.setCaller(user);
+  event.setObject(target);
+  event.setDay(GameState.module.timeManager.pauseDay);
+  event.setTime(GameState.module.timeManager.pauseTime);
+  event.eventType = SignalEventType.OnFailToOpen;
+  GameState.module.addEvent(event);
+}
+
+/** The player tried something the lock stops: its rattle, a line in the log and "Locked" in place of its name. */
+export function reportLocked(user: GameObject | undefined, target: LockedObject): void {
+  if(!user || user !== GameState.PartyManager.getCurrentPlayer()) return;
+  target.playObjectSound(ModulePlaceableObjectSound.LOCKED);
+  GameState.FeedbackMessageManager?.SendLockedMessage?.(target);
 }
 
 /**

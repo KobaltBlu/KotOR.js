@@ -348,10 +348,22 @@ export class BIKObject {
     const node = audioCtx.createBufferSource();
     node.buffer = buffer;
     node.loop = false;
-    node.connect(AudioEngine.movieChannel.getGainNode());
+    node.connect(this.soundOutput());
     node.onended = this.onAudioNodeEnded;
     startSource(node, startTime, 0);
     this.audio_nodes.push(node);
+  }
+
+  /** Show the movie without its own sound. */
+  silent: boolean = false;
+
+  private soundOutput(): GainNode {
+    const channel = AudioEngine.movieChannel.getGainNode();
+    if (!this.silent) return channel;
+    const quiet = channel.context.createGain();
+    quiet.gain.value = 0;
+    quiet.connect(channel);
+    return quiet;
   }
 
   /** A movie audio buffer finished (or was stopped): let it go. */
@@ -374,7 +386,7 @@ export class BIKObject {
     if (!old || old === ctx) { this.audioCtx = ctx; return; }
     this.audioStartTime += ctx.currentTime - old.currentTime;
     this.audioCtx = ctx;
-    const destination = AudioEngine.movieChannel.getGainNode();
+    const destination = this.soundOutput();
     this.audio_nodes = this.audio_nodes.map((node) => moveSource(node, destination));
   }
 

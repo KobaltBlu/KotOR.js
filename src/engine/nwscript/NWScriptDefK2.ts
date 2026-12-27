@@ -2,7 +2,6 @@ import { resetHeartbeatTimer } from "@engine/module/creature/creatureHeartbeat";
 import { ScriptHook } from "@core/enums";
 import { ActionParameterType } from "@core/enums/actions/ActionParameterType";
 import { ActionType } from "@core/enums/actions/ActionType";
-import { EngineMode } from "@engine/enums/engine/EngineMode";
 import { CreatureStance } from "@engine/enums/engine/CreatureStance";
 import { ModuleCreatureAnimState } from "@core/enums/module/ModuleCreatureAnimState";
 import { ModuleDoorOpenState } from "@core/enums/module/ModuleDoorOpenState";
@@ -48,7 +47,6 @@ import { isPlaceable } from "@engine/module/guards/isPlaceable";
 import { isPlayer } from "@engine/module/guards/isPlayer";
 import { isTrigger } from "@engine/module/guards/isTrigger";
 import { isWaypoint } from "@engine/module/guards/isWaypoint";
-import { EngineModeController } from '@engine/runtime/EngineModeController';
 import { MotionBlurController } from '@engine/render/MotionBlurController';
 
 /**
@@ -5670,10 +5668,9 @@ NWScriptDefK2.Actions = {
     defaults: [null, 0],
     action: async function(this: NWScriptInstance, args: [string, number]){
       console.log('PlayMovie', args[0], args[1]);
-      EngineModeController.SetEngineMode(EngineMode.MOVIE);
       // The second argument (nStreamingMusic) only keeps music playing; the
       // player can always skip a scripted movie, as in KotOR.
-      await GameState.VideoManager.playMovie(args[0], true);
+      await GameState.VideoManager.playScriptMovie(args[0]);
     }
   },
   734: {
@@ -6412,10 +6409,7 @@ NWScriptDefK2.Actions = {
     args: [ NWScriptDataType.INTEGER ],
     defaults: [1],
     action: async function(this: NWScriptInstance, args: [number]){
-      for(const movie of GameState.VideoManager.movieQueue){
-        movie.skippable = args[0] === NW_TRUE;
-      }
-      await GameState.VideoManager.playMovieQueue();
+      await GameState.VideoManager.playMovieQueue(undefined, !!args[0]);
     }
   },
   808: {

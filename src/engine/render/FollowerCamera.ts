@@ -18,8 +18,14 @@ import { ingameMouseLookY } from "@engine/controls/gameplayOptions";
 import { FLY_DEFAULT_SPEED, FLY_PAN_SPEED, FLY_TILT_SPEED, clampFlyPitch, flyEase, flyLook, flySpeedAfterWheel, flyStep, flyTurnScale } from "@engine/render/FlyCamera";
 
 const HALF_PI = Math.PI / 2;
+/** TSL: how fast the mouse's extra tilt goes away again, in degrees a second. */
+const MOUSE_TILT_RETURN_DEG = 180;
 const EASE_THRESHOLD = Math.PI / 2;
 const FOCUS_DEAD_ZONE = 0.16;
+
+function isTSL(): boolean {
+  return GameState.GameKey === GameEngineType.TSL;
+}
 
 /** ChangeLocation flags — SendServerToPlayerCamera_ChangeLocation */
 export const CAMERA_LOC_FLAG_FACING = 0x01;
@@ -56,8 +62,8 @@ export class FollowerCamera {
 
   /** cameraPersonalSpace global */
   static readonly DEFAULT_CAMERA_PERSONAL_SPACE = 0.35;
-  /** HitCheckCamera pad (cameraPersonalSpace + 0.15) */
-  static readonly CAMERA_HIT_PAD = 0.15;
+  /** With the personal space, how far the camera rises when it is pulled all the way in. */
+  static readonly CAMERA_HIT_RISE = 0.15;
   /**
    * cameraInterpDistAmt — new camera position
    * blends current XY cam distance toward style dist each tick.
@@ -119,6 +125,9 @@ export class FollowerCamera {
   static tiltUp: number = 30;
   static tiltDown: number = 30;
   static tiltSpeed: number = 0;
+  /** TSL: how far the mouse may tilt the view while it turns the camera, in degrees up and down. */
+  static mouseTiltUp: number = 0;
+  static mouseTiltDown: number = 0;
   /** Looking up (1) or down (-1) this tick, from the screen's top and bottom edges. */
   static tiltDir: number = 0;
   static rotation: number = 90;
@@ -217,7 +226,6 @@ export class FollowerCamera {
   static tmpHookPos: Vector3 = new Vector3();
   static tmpHookQuat: Quaternion = new Quaternion();
   static tmpEuler: Euler = new Euler(0, 0, 0, 'YZX');
-  static tmpForward: Vector3 = new Vector3();
 
   /**
    * Soft yaw catch-up rate — Control_AccelerateInterp.
@@ -235,14 +243,6 @@ export class FollowerCamera {
   static combatCameraActive = false;
   static preCombatCameraMode = ClientCameraMode.ON_A_STICK;
   static savedAreaCameraStyle: any = undefined;
-  /**
-   * Player orbit offset around the combat look axis
-   * (CalculateDesiredLocation keyboard RK4).
-   */
-  static combatOrbitOffset = 0;
-  /** Last combat look-target id — reset orbit when the lock changes. */
-  static combatLookTargetId: number = -1;
-
   /**
    * navigate camera — free-fly state (Control).
    * Axes are set by controls and consumed each navigate frame.
@@ -305,6 +305,15 @@ export class FollowerCamera {
     FollowerCamera.height = height;
     FollowerCamera.tiltUp = tiltUp;
     FollowerCamera.tiltDown = tiltDown;
+    FollowerCamera.resetMouseLookTilt();
+    if(isTSL()){
+      // TSL looks level, moved only as far as the tilt columns make it. Tilting
+      // down is the TILTUP column and up the TILTDOWN one.
+      const offset = Math.min(Math.max(0, -tiltUp), tiltDown);
+      FollowerCamera.pitch = FollowerCamera.stylePitch = MathUtils.degToRad(90 + offset);
+      FollowerCamera.tiltDown = offset + tiltUp;
+      FollowerCamera.tiltUp = tiltDown - offset;
+    }
     FollowerCamera.tiltSpeed = tiltSpeed;
     FollowerCamera.rotation = rotation;
     // FreeLook columns (FL_TiltSpeed / FL_RotateSpeed / FL_LOOKUP / FL_LOOKDOWN)
@@ -330,11 +339,11 @@ export class FollowerCamera {
    */
   static applyFreeLookStyleColumns(cameraStyle: any = {}){
     FollowerCamera.flTiltSpeed = FollowerCamera.parseStyleFloat(
-      cameraStyle?.fl_tiltspeed ?? cameraStyle?.FL_TiltSpeed,
+      cameraStyle?.fl_pc_tiltspeed ?? cameraStyle?.fl_tiltspeed ?? cameraStyle?.FL_TiltSpeed,
       60
     );
     FollowerCamera.flRotateSpeed = FollowerCamera.parseStyleFloat(
-      cameraStyle?.fl_rotatespeed ?? cameraStyle?.FL_RotateSpeed,
+      cameraStyle?.fl_pc_rotatespeed ?? cameraStyle?.fl_rotatespeed ?? cameraStyle?.FL_RotateSpeed,
       60
     );
     FollowerCamera.flLookUp = FollowerCamera.parseStyleFloat(
@@ -411,7 +420,6 @@ export class FollowerCamera {
     FollowerCamera.camera.updateProjectionMatrix();
   }
 
-  /** Snapshot chase pitch/facing before leaving OnAStick (once per excursion). */
   /** After a conversation the camera is behind the leader again; in a fight it also faces the target. */
   static returnFromConversation(){
     const mode = GameState.clientCameraMode | 0;
@@ -420,7 +428,6 @@ export class FollowerCamera {
     if(!leader) return;
     const target = mode === ClientCameraMode.COMBAT ? FollowerCamera.getCombatLookTarget(leader) : undefined;
     if(target && target !== leader){
-      FollowerCamera.combatOrbitOffset = 0;
       FollowerCamera.facing = Utility.NormalizeRadian(
         Math.atan2(target.position.y - leader.position.y, target.position.x - leader.position.x) + Math.PI
       );
@@ -431,6 +438,7 @@ export class FollowerCamera {
     FollowerCamera.snapToChasePosition();
   }
 
+  /** Snapshot chase pitch/facing before leaving OnAStick (once per excursion). */
   static saveChasePose(){
     if(FollowerCamera.freeLookActive || FollowerCamera.navigateActive){
       return;
@@ -503,7 +511,7 @@ export class FollowerCamera {
       FollowerCamera.hitCheckCamera(
         area,
         followee,
-        FollowerCamera.tmpOrigin,
+        FollowerCamera.tmpOrigin.setZ(followee.position.z + headHeight),
         FollowerCamera.tmpDesiredCam,
         FollowerCamera.tmpSafeCam
       );
@@ -654,19 +662,49 @@ export class FollowerCamera {
       FollowerCamera.facing + MathUtils.degToRad(-nx * sens)
     );
 
+    FollowerCamera.clearFocusObject();
+    // The fighting camera turns with the mouse but never tilts.
+    if((GameState.clientCameraMode | 0) === ClientCameraMode.COMBAT) return;
+
+    if(isTSL()) FollowerCamera.widenMouseLookTilt();
     const pitchMin = FollowerCamera.stylePitch
-      - MathUtils.degToRad(Math.max(0, FollowerCamera.tiltDown));
+      - MathUtils.degToRad(Math.max(0, FollowerCamera.tiltDown, FollowerCamera.mouseTiltDown));
     const pitchMax = FollowerCamera.stylePitch
-      + MathUtils.degToRad(Math.max(0, FollowerCamera.tiltUp));
+      + MathUtils.degToRad(Math.max(0, FollowerCamera.tiltUp, FollowerCamera.mouseTiltUp));
     let nextPitch = FollowerCamera.pitch + MathUtils.degToRad(-ny * sens);
     if(nextPitch < pitchMin) nextPitch = pitchMin;
     if(nextPitch > pitchMax) nextPitch = pitchMax;
     // Keep within chase-safe band
     if(nextPitch < 0) nextPitch = 0;
-    if(nextPitch > HALF_PI) nextPitch = HALF_PI;
+    if(nextPitch > HALF_PI && !isTSL()) nextPitch = HALF_PI;
     FollowerCamera.pitch = nextPitch;
+  }
 
-    FollowerCamera.clearFocusObject();
+  private static resetMouseLookTilt(){
+    FollowerCamera.mouseTiltUp = FollowerCamera.mouseTiltDown = 0;
+  }
+
+  /** TSL: turning the camera with the mouse also looks up and down, as far as the first style's look columns allow. */
+  private static widenMouseLookTilt(){
+    const row = GameState.TwoDAManager?.datatables?.get('camerastyle')?.rows?.[0];
+    const levelDeg = 90 - MathUtils.radToDeg(FollowerCamera.stylePitch);
+    FollowerCamera.mouseTiltDown = FollowerCamera.parseStyleFloat(row?.fl_lookup, 15) - levelDeg;
+    FollowerCamera.mouseTiltUp = FollowerCamera.parseStyleFloat(row?.fl_lookdown, 20) + levelDeg;
+  }
+
+  /** The view settles back within the style's own limits once the mouse lets go. */
+  private static narrowMouseLookTilt(delta: number){
+    if(!FollowerCamera.mouseTiltUp && !FollowerCamera.mouseTiltDown) return;
+    if(Mouse.isCameraHoldDesired?.()) return;
+    const step = MOUSE_TILT_RETURN_DEG * delta;
+    FollowerCamera.mouseTiltUp = Math.max(0, FollowerCamera.mouseTiltUp - step);
+    FollowerCamera.mouseTiltDown = Math.max(0, FollowerCamera.mouseTiltDown - step);
+    const up = Math.max(0, FollowerCamera.tiltUp, FollowerCamera.mouseTiltUp);
+    const down = Math.max(0, FollowerCamera.tiltDown, FollowerCamera.mouseTiltDown);
+    FollowerCamera.pitch = Math.min(
+      Math.max(FollowerCamera.pitch, FollowerCamera.stylePitch - MathUtils.degToRad(down)),
+      FollowerCamera.stylePitch + MathUtils.degToRad(up)
+    );
   }
 
   /**
@@ -1101,6 +1139,10 @@ export class FollowerCamera {
       ?? {};
     FollowerCamera.savedAreaCameraStyle = FollowerCamera.cameraStyle;
     FollowerCamera.setCameraStyle(row);
+    // The fighting camera has the row's own angle in both games.
+    FollowerCamera.pitch = FollowerCamera.stylePitch = MathUtils.degToRad(
+      FollowerCamera.parseStyleFloat(row?.pitch, FollowerCamera.DEFAULT_STYLE_PITCH_DEG)
+    );
   }
 
   /**
@@ -1117,10 +1159,6 @@ export class FollowerCamera {
       }
       FollowerCamera.preCombatCameraMode = mode;
       FollowerCamera.combatCameraActive = true;
-      FollowerCamera.combatOrbitOffset = 0;
-      FollowerCamera.combatLookTargetId = -1;
-      // Keep current facing — updateCombatCameraYaw soft-approaches the combat axis
-      // (follow→combat lerp). AccelerateInterp will ramp rate from position sep.
       GameState.clientCameraMode = ClientCameraMode.COMBAT;
       FollowerCamera.lastAppliedCameraMode = -1;
       FollowerCamera.applyCameraModeStyle(ClientCameraMode.COMBAT);
@@ -1129,8 +1167,6 @@ export class FollowerCamera {
 
     if(!FollowerCamera.combatCameraActive) return;
     FollowerCamera.combatCameraActive = false;
-    FollowerCamera.combatOrbitOffset = 0;
-    FollowerCamera.combatLookTargetId = -1;
     if((GameState.clientCameraMode | 0) === ClientCameraMode.COMBAT){
       GameState.clientCameraMode = FollowerCamera.preCombatCameraMode;
       FollowerCamera.lastAppliedCameraMode = -1;
@@ -1143,8 +1179,8 @@ export class FollowerCamera {
   }
 
   /**
-   * Combat look target — Control uses GetLastTarget only.
-   * Cursor hover must not steal the lock (that blocked free orbit).
+   * Who the fighting camera faces when it is put back, after a conversation.
+   * It otherwise stays where the player turned it.
    */
   static getCombatLookTarget(followee: GameObject): GameObject | undefined {
     if(FollowerCamera.focusObject && !FollowerCamera.focusObject.destroyed){
@@ -1156,80 +1192,6 @@ export class FollowerCamera {
       return attack;
     }
     return undefined;
-  }
-
-  /**
-   * Control
-   * desired yaw from PC↔target axis, player keyboard orbit via RK4 accel
-   * (CalculateDesiredLocation).
-   *
-   * GetNextYaw returns desired yaw; GetNextPosition only
-   * soft-steps when duration > 0, but shipped GetNextYaw always writes 0 — so
-   * snaps position every tick. Soft-approach yaw with AccelerateInterp
-   * rate (ChaseCam-style) for follow→combat / retarget; keep position snapped.
-   */
-  static updateCombatCameraYaw(followee: GameObject, delta: number){
-    const target = FollowerCamera.getCombatLookTarget(followee);
-    if(!target || target === followee){
-      // No GetLastTarget — leave facing to player input (Control falls back to PC
-      // but still processes keyboard orbit; do not force behindFacing).
-      FollowerCamera.combatLookTargetId = -1;
-      return;
-    }
-
-    const targetId = (target as any).id ?? -1;
-    if(targetId !== FollowerCamera.combatLookTargetId){
-      FollowerCamera.combatLookTargetId = targetId;
-      FollowerCamera.combatOrbitOffset = 0;
-    }
-
-    const dx = target.position.x - followee.position.x;
-    const dy = target.position.y - followee.position.y;
-    // PutAtDesiredLocation / CalculateDesiredLocation axis behind PC
-    const axisYaw = Utility.NormalizeRadian(Math.atan2(dy, dx) + Math.PI);
-
-    // Player keyboard/stick yaw this frame was already applied to facing.
-    // Fold that motion into the combat orbit offset, then re-anchor on the axis.
-    if(FollowerCamera.speed !== 0){
-      FollowerCamera.combatOrbitOffset = FollowerCamera.shortestAngleDiff(
-        axisYaw,
-        FollowerCamera.facing
-      );
-      FollowerCamera.facing = Utility.NormalizeRadian(
-        axisYaw + FollowerCamera.combatOrbitOffset
-      );
-      return;
-    }
-
-    const desired = Utility.NormalizeRadian(
-      axisYaw + FollowerCamera.combatOrbitOffset
-    );
-    let diff = FollowerCamera.shortestAngleDiff(FollowerCamera.facing, desired);
-    if(Math.abs(diff) <= MathUtils.degToRad(1)){
-      FollowerCamera.facing = desired;
-      return;
-    }
-
-    const rate = FollowerCamera.positionInterpRate;
-    const step = diff * rate * delta;
-    if(Math.abs(step) >= Math.abs(diff)){
-      FollowerCamera.facing = desired;
-    }else{
-      FollowerCamera.facing = Utility.NormalizeRadian(FollowerCamera.facing + step);
-    }
-  }
-
-  /**
-   * Combat desired camera distance along PutAtDesiredLocation axis.
-   * DetermineSafePosition ≈ hitCheckDistance from head+height origin.
-   */
-  static getCombatDesiredDistance(
-    area: Area,
-    followee: GameObject,
-    origin: Vector3
-  ): number {
-    let distance = FollowerCamera.maxDistance * GameState.CameraDebugZoom;
-    return FollowerCamera.hitCheckDistance(area, followee, origin, distance);
   }
 
   static beginNavigate(hoverMode = false){
@@ -1438,7 +1400,7 @@ export class FollowerCamera {
 
   /**
    * Mode 0/2 yaw follow (ChaseCam soft / EQ stiff).
-   * Modes 1/3 leave yaw to player; mode 6 uses updateCombatCameraYaw.
+   * Modes 1/3 leave yaw to player; so does mode 6, in a fight.
    */
   static updateCameraModeYaw(followee: GameObject, delta: number){
     const mode = GameState.clientCameraMode | 0;
@@ -1468,23 +1430,6 @@ export class FollowerCamera {
         FollowerCamera.facing = Utility.NormalizeRadian(FollowerCamera.facing + step);
       }
     }
-  }
-
-  /**
-   * Creature forward in XY for HitCheckCamera post-hit nudge.
-   * Model yaw uses rotation.z; behindFacing is yaw−π/2, so forward is yaw+π/2.
-   */
-  static getCreatureForwardXY(followee: GameObject, out: Vector3): Vector3 {
-    const yaw = typeof (followee as any).getFacing === 'function'
-      ? (followee as any).getFacing()
-      : (followee as any).rotation?.z ?? 0;
-    out.set(-Math.sin(yaw), Math.cos(yaw), 0);
-    const len = Math.hypot(out.x, out.y);
-    if(len > 1e-8){
-      out.x /= len;
-      out.y /= len;
-    }
-    return out;
   }
 
   /**
@@ -1598,171 +1543,87 @@ export class FollowerCamera {
   }
 
   /**
-   * Control_HitCheckCamera / DetermineSafePosition
-   * ShrinkLineByCreatures, multi-pass center+side HitChecks, pull along ray,
-   * then post-hit nudge (ps+0.15)*(hitLen/fullLen) along creature forward.
-   * Writes safe camera position into `out`.
+   * Where the camera can stand on its way from the leader's head (`head`) to
+   * `desired`. Four lines run from the head to points around the wanted place;
+   * the longest blocked part of any of them pulls the camera in, and the
+   * further in it comes the higher it rises over the shoulder.
    */
   static hitCheckCamera(
     area: Area,
     followee: GameObject,
-    origin: Vector3,
+    head: Vector3,
     desired: Vector3,
     out: Vector3
   ): Vector3 {
     out.copy(desired);
 
-    const dx0 = out.x - origin.x;
-    const dy0 = out.y - origin.y;
-    let maxDist = Math.hypot(dx0, dy0);
-    if(maxDist < 1e-6) return out;
+    const reach = Math.hypot(out.x - head.x, out.y - head.y);
+    if(reach < 1e-6) return out;
+    const kept = FollowerCamera.shrinkDistanceByCreatures(area, followee, head, reach);
+    if(kept < reach) out.lerpVectors(head, desired, kept / reach);
 
-    let distance = FollowerCamera.shrinkDistanceByCreatures(area, followee, origin, maxDist);
-    const personalSpace = FollowerCamera.DEFAULT_CAMERA_PERSONAL_SPACE;
-    const pad = personalSpace + FollowerCamera.CAMERA_HIT_PAD;
+    const dx = out.x - head.x;
+    const dy = out.y - head.y;
+    const dz = out.z - head.z;
+    const length = Math.hypot(dx, dy, dz);
+    if(length < 1e-6) return out;
 
-    const dirX = Math.cos(FollowerCamera.facing);
-    const dirY = Math.sin(FollowerCamera.facing);
-    const sideX = -dirY * personalSpace;
-    const sideY = dirX * personalSpace;
+    const space = FollowerCamera.DEFAULT_CAMERA_PERSONAL_SPACE;
+    const sideX = -dy / Math.hypot(dx, dy) * space;
+    const sideY = dx / Math.hypot(dx, dy) * space;
 
-    // Centre, both sides and above / below by the camera's personal space. The
-    // vertical pair catches walls whose walkmesh stops just under the camera
-    // line, which a level ray at head height would pass over.
-    const offsets: [number, number, number][] = [
-      [0, 0, 0],
-      [sideX, sideY, 0],
-      [-sideX, -sideY, 0],
-      [0, 0, personalSpace],
-      [0, 0, -personalSpace],
-    ];
+    FollowerCamera.box.min.copy(head);
+    FollowerCamera.box.max.copy(head);
+    FollowerCamera.box.expandByPoint(out);
+    FollowerCamera.box.expandByScalar(space + 0.5);
+    const blockers = FollowerCamera.cameraBlockers(area, followee);
 
-    out.set(
-      origin.x + distance * dirX,
-      origin.y + distance * dirY,
-      origin.z
-    );
-
-    FollowerCamera.box.min.copy(origin);
-    FollowerCamera.box.max.copy(origin);
-    FollowerCamera.box.expandByScalar(Math.max(distance, maxDist) * 1.5);
-
-    const aabbFaces: { object: any; faces: any }[] = [];
-
-    // Every room walkmesh near the camera line, not only the followee's: the
-    // wall between the camera and the creature can belong to the next room.
-    const rooms = area.rooms || [];
-    for(let r = -1, rl = rooms.length; r < rl; r++){
-      const room = r < 0 ? followee.room : rooms[r];
-      if(!room || (r >= 0 && room === followee.room)) continue;
-      const walkmesh = room.collisionManager?.walkmesh;
-      if(!walkmesh || !walkmesh.aabbNodes.length) continue;
-      if(r >= 0 && walkmesh.box && !walkmesh.box.isEmpty() && !walkmesh.box.intersectsBox(FollowerCamera.box)) continue;
-      const faces = walkmesh.getAABBCollisionFaces(FollowerCamera.box);
-      if(faces.length) aabbFaces.push({ object: room, faces });
-    }
-
-    for(let j = 0, jl = area.doors.length; j < jl; j++){
-      const door = area.doors[j];
-      if(door && door.collisionManager.walkmesh && !door.isOpen()){
-        if(door.box.intersectsBox(FollowerCamera.box) || door.box.containsBox(FollowerCamera.box)){
-          aabbFaces.push({
-            object: door,
-            faces: door.collisionManager.walkmesh.faces
-          });
+    let blocked = 0;
+    const { ray } = FollowerCamera.raycaster;
+    for(const [x, y, z] of [[sideX, sideY, 0], [-sideX, -sideY, 0], [0, 0, space], [0, 0, -space]]){
+      ray.origin.copy(head);
+      ray.direction.set(dx + x, dy + y, dz + z);
+      const line = ray.direction.length();
+      ray.direction.divideScalar(line);
+      FollowerCamera.raycaster.far = line;
+      for(const blocker of blockers){
+        for(const hit of blocker.walkmesh.raycast(FollowerCamera.raycaster, blocker.faces) || []){
+          if(hit.distance < line) blocked = Math.max(blocked, line - hit.distance);
         }
       }
     }
-
-    const fullRayLen = Math.max(distance, 1e-6);
-
-    // while-hits loop: shrink and re-test until clear or stable
-    for(let pass = 0; pass < 8; pass++){
-      let hitThisPass = false;
-      let best = distance;
-
-      for(let o = 0; o < offsets.length; o++){
-        const ox = offsets[o][0];
-        const oy = offsets[o][1];
-        const oz = offsets[o][2];
-        FollowerCamera.raycaster.far = Math.max(maxDist + 1, 10);
-        FollowerCamera.raycaster.ray.direction.set(dirX, dirY, 0).normalize();
-        FollowerCamera.raycaster.ray.origin.set(origin.x + ox, origin.y + oy, origin.z + oz);
-
-        for(let k = 0, kl = aabbFaces.length; k < kl; k++){
-          const castableFaces = aabbFaces[k];
-          const intersects = castableFaces.object.collisionManager.walkmesh.raycast(
-            FollowerCamera.raycaster,
-            castableFaces.faces
-          ) || [];
-          for(let i = 0; i < intersects.length; i++){
-            const hitDist = intersects[i].distance - pad;
-            if(hitDist < best){
-              best = Math.max(0.35, hitDist);
-              hitThisPass = true;
-            }
-          }
-        }
-      }
-
-      if(!hitThisPass || best >= distance - 0.001){
-        distance = best;
-        out.set(
-          origin.x + distance * dirX,
-          origin.y + distance * dirY,
-          origin.z
-        );
-        break;
-      }
-
-      // Pull along ray (operator-= normalized * hitLen), then creature-forward nudge
-      const pullLen = distance - best;
-      distance = best;
-      out.set(
-        origin.x + distance * dirX,
-        origin.y + distance * dirY,
-        origin.z
-      );
-
-      if(pullLen > 0){
-        const nudgeAmt = pad * (pullLen / fullRayLen);
-        FollowerCamera.getCreatureForwardXY(followee, FollowerCamera.tmpForward);
-        out.x += FollowerCamera.tmpForward.x * nudgeAmt;
-        out.y += FollowerCamera.tmpForward.y * nudgeAmt;
-        // Re-measure distance after lateral nudge for next pass
-        distance = Math.hypot(out.x - origin.x, out.y - origin.y);
-      }
-    }
-
     FollowerCamera.raycaster.far = Infinity;
+
+    if(blocked > 0){
+      blocked = Math.min(blocked, length);
+      out.x -= dx / length * blocked;
+      out.y -= dy / length * blocked;
+      out.z -= dz / length * blocked;
+      out.z += (space + FollowerCamera.CAMERA_HIT_RISE) * (blocked / length);
+    }
     return out;
   }
 
-  /**
-   * Control_HitCheckCamera — ShrinkLineByCreatures then multi-pass
-   * center + side rays; returns safe distance along chase yaw (nudge baked into
-   * last hitCheckCamera out when used via update).
-   */
-  static hitCheckDistance(
-    area: Area,
-    followee: GameObject,
-    origin: Vector3,
-    maxDist: number
-  ): number {
-    const dirX = Math.cos(FollowerCamera.facing);
-    const dirY = Math.sin(FollowerCamera.facing);
-    FollowerCamera.tmpDesiredCam.set(
-      origin.x + maxDist * dirX,
-      origin.y + maxDist * dirY,
-      origin.z
-    );
-    FollowerCamera.hitCheckCamera(
-      area, followee, origin, FollowerCamera.tmpDesiredCam, FollowerCamera.tmpSafeCam
-    );
-    return Math.hypot(
-      FollowerCamera.tmpSafeCam.x - origin.x,
-      FollowerCamera.tmpSafeCam.y - origin.y
-    );
+  /** The walls and shut doors near the camera's line (`box`). */
+  private static cameraBlockers(area: Area, followee: GameObject): { walkmesh: any; faces: any[] }[] {
+    const blockers: { walkmesh: any; faces: any[] }[] = [];
+    // Every room near the line, not only the followee's: the wall between the
+    // camera and the creature can belong to the next room.
+    for(const room of new Set([followee.room, ...(area.rooms || [])])){
+      const walkmesh = room?.collisionManager?.walkmesh;
+      if(!walkmesh || !walkmesh.aabbNodes.length) continue;
+      if(room !== followee.room && walkmesh.box && !walkmesh.box.isEmpty() && !walkmesh.box.intersectsBox(FollowerCamera.box)) continue;
+      const faces = walkmesh.getAABBCollisionFaces(FollowerCamera.box);
+      if(faces.length) blockers.push({ walkmesh, faces });
+    }
+    for(const door of area.doors){
+      const walkmesh = door?.collisionManager.walkmesh;
+      if(!walkmesh || door.isOpen()) continue;
+      if(door.box.intersectsBox(FollowerCamera.box) || door.box.containsBox(FollowerCamera.box)){
+        blockers.push({ walkmesh, faces: walkmesh.faces });
+      }
+    }
+    return blockers;
   }
 
   /**
@@ -1804,7 +1665,7 @@ export class FollowerCamera {
   static applyTilt(delta: number){
     const dir = FollowerCamera.tiltDir;
     FollowerCamera.tiltDir = 0;
-    if(!dir) return;
+    if(!dir || (GameState.clientCameraMode | 0) === ClientCameraMode.COMBAT) return;
     const step = MathUtils.degToRad(FollowerCamera.tiltSpeed) * delta;
     if(dir > 0){
       const max = FollowerCamera.stylePitch + MathUtils.degToRad(Math.abs(FollowerCamera.tiltUp));
@@ -1839,6 +1700,7 @@ export class FollowerCamera {
     }
 
     FollowerCamera.updateLocationTransition(delta);
+    FollowerCamera.narrowMouseLookTilt(delta);
     FollowerCamera.refreshKeyboardTurnOptions();
 
     const mode = GameState.clientCameraMode | 0;
@@ -1863,10 +1725,6 @@ export class FollowerCamera {
     if(!followee) return;
 
     FollowerCamera.updateCameraModeYaw(followee, delta);
-
-    if(mode === ClientCameraMode.COMBAT){
-      FollowerCamera.updateCombatCameraYaw(followee, delta);
-    }
 
     // SetLookAtTarget-style focus yaw (SelectNext / SelectPrev)
     if(mode !== ClientCameraMode.COMBAT && FollowerCamera.focusObject){
@@ -1924,7 +1782,7 @@ export class FollowerCamera {
     FollowerCamera.hitCheckCamera(
       area,
       followee,
-      FollowerCamera.tmpOrigin,
+      FollowerCamera.tmpOrigin.setZ(followee.position.z + headHeight),
       FollowerCamera.tmpDesiredCam,
       FollowerCamera.tmpSafeCam
     );

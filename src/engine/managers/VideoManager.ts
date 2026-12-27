@@ -9,6 +9,20 @@ import { SoundMode } from "@core/enums/audio/SoundMode";
 import { EngineModeController } from '@engine/runtime/EngineModeController';
 import type { MovieFrame } from "@engine/video/MovieFrame";
 import { BootTimeline } from "@core/utility/BootTimeline";
+import { isEvilEndingMusicWanted } from "@engine/audio/coverMusic";
+import { AudioEngineChannel } from "@core/enums/audio/AudioEngineChannel";
+
+interface QueuedMovie {
+  name: string;
+  skippable: boolean;
+}
+
+interface MovieBatch {
+  movies: QueuedMovie[];
+  /** Skipping goes on to the next movie, rather than past all of them. */
+  separateSkips: boolean;
+  onComplete?: Function;
+}
 
 /**
  * VideoManager class.
@@ -26,8 +40,8 @@ export class VideoManager {
 
   static bikObject: BIKObject | null = null;
 
-  static movieQueue: { name: string; skippable: boolean }[] = [];
-  static currentMovie: { name: string; skippable: boolean } | null = null;
+  static movieQueue: QueuedMovie[] = [];
+  static currentMovie: QueuedMovie | null = null;
   static isPlaying: boolean = false;
   static lastEngineMode: EngineMode = EngineMode.GUI;
 
@@ -35,7 +49,10 @@ export class VideoManager {
   private static videoWidth: number = 640;
   private static videoHeight: number = 480;
 
-  private static onQueueComplete?: Function;
+  /** Movies started together, by one script command or one module change. */
+  private static batches: MovieBatch[] = [];
+  private static batch?: MovieBatch;
+  private static idleWaiters: (() => void)[] = [];
 
   /** The frame being shown: YUV planes the renderer uploads, fitted to the screen at the video's aspect. */
   static readonly movieFrame: MovieFrame = {
@@ -96,6 +113,7 @@ export class VideoManager {
 
     try {
       this.bikObject = new BIKObject();
+      this.bikObject.silent = isEvilEndingMusicWanted();
 
       const onReady = (width: number, height: number) => {
         VideoManager.initVideoTextures(width, height);
@@ -148,6 +166,7 @@ export class VideoManager {
     if (!this.currentMovie?.skippable) {
       return;
     }
+    if (this.batch && !this.batch.separateSkips) this.batch.movies = [];
     this.stopMovie();
     this.playNextMovie();
   }
@@ -162,41 +181,64 @@ export class VideoManager {
   }
 
   static async playNextMovie(): Promise<boolean> {
-    if (this.movieQueue.length === 0){
-      this.isPlaying = false;
-      if(typeof this.onQueueComplete === 'function'){
-        console.log('VideoManager.playNextMovie: Queue complete');
-        const onComplete = this.onQueueComplete;
-        this.onQueueComplete = undefined;
-        onComplete();
+    for (;;) {
+      if (!this.batch) this.batch = this.batches.shift();
+      const batch = this.batch;
+      if (!batch) {
+        this.isPlaying = false;
+        this.settleIdle();
+        return false;
       }
-      return false;
-    };
-    const movie = this.movieQueue.shift()!;
-    console.log('VideoManager.playNextMovie: Playing movie:', movie);
-    try {
-      await this.playMovie(movie.name, movie.skippable, () => {
-        console.log('VideoManager.playNextMovie: Movie completed:', movie);
-        this.playNextMovie();
-      });
-    } catch (error) {
-      console.error('VideoManager.playNextMovie: Failed to play movie:', error);
-      return await this.playNextMovie();
+      const movie = batch.movies.shift();
+      if (!movie) {
+        this.batch = undefined;
+        batch.onComplete?.();
+        continue;
+      }
+      console.log('VideoManager.playNextMovie: Playing movie:', movie);
+      try {
+        await this.playMovie(movie.name, movie.skippable, () => {
+          console.log('VideoManager.playNextMovie: Movie completed:', movie);
+          this.playNextMovie();
+        });
+        return true;
+      } catch (error) {
+        console.error('VideoManager.playNextMovie: Failed to play movie:', error);
+      }
     }
-    return true;
   }
 
-  static async playMovieQueue( onComplete?: Function ): Promise<void> {
-    this.onQueueComplete = onComplete;
-    if (this.movieQueue.length === 0){
-      if(typeof this.onQueueComplete === 'function'){
-        console.log('VideoManager.playNextMovie: Queue complete');
-        this.onQueueComplete();
-        this.onQueueComplete = undefined;
-      }
-      return;
-    }
-    await this.playNextMovie();
+  /** Play the queued movies, after any that are already under way. */
+  static async playMovieQueue( onComplete?: Function, separateSkips: boolean = true ): Promise<void> {
+    await this.startBatch({ movies: this.movieQueue.splice(0), separateSkips, onComplete });
+  }
+
+  /**
+   * A script's PlayMovie. The games hold the script until the movie ends, so
+   * several in a row play one after the other.
+   */
+  static async playScriptMovie(movieName: string): Promise<void> {
+    if (!movieName) return;
+    await this.startBatch({ movies: [{ name: movieName, skippable: true }], separateSkips: true });
+  }
+
+  private static async startBatch(batch: MovieBatch): Promise<void> {
+    this.batches.push(batch);
+    if (!this.batch && !this.isPlaying) await this.playNextMovie();
+  }
+
+  private static hasMoviesLeft(): boolean {
+    return !!this.batch?.movies.length || this.batches.some((batch) => batch.movies.length > 0);
+  }
+
+  /** Resolves once no movie is playing or about to. */
+  static whenIdle(): Promise<void> {
+    if (!this.isPlaying && !this.batch && !this.batches.length) return Promise.resolve();
+    return new Promise((resolve) => this.idleWaiters.push(resolve));
+  }
+
+  private static settleIdle(): void {
+    for (const resolve of this.idleWaiters.splice(0)) resolve();
   }
 
   static isMoviePlaying(): boolean {
@@ -237,13 +279,15 @@ export class VideoManager {
     this.isPlaying = false;
     // after PlayMovie: SetSoundMode(0) → ResumeAllSounds
     AudioEngine.SetSoundMode(SoundMode.POP, 0);
+    if (isEvilEndingMusicWanted()) AudioEngine.Unmute(AudioEngineChannel.MOVIE);
 
     // Between queued movies stay in movie mode: the gap while the next one
     // loads is black, not a GUI frame with the cursor on it. Likewise when the
     // intro ends (or is skipped) before the menus and cursor have loaded.
-    if (GameState.Mode === EngineMode.MOVIE && !this.movieQueue.length && !GameState.loadingBehindIntro) {
+    if (GameState.Mode === EngineMode.MOVIE && !this.hasMoviesLeft() && !GameState.loadingBehindIntro) {
       EngineModeController.RestoreEnginePlayMode();
     }
+    if (!this.batch && !this.batches.length) this.settleIdle();
   }
 
 }

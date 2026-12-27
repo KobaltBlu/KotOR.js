@@ -251,7 +251,8 @@ export class ModuleSaveTable {
 
   /** loadscreens.2da music for a module (the load screen music a PC autosave records). */
   static getLoadMusicForModule(moduleName: string): string {
-    return ModuleSaveTable.loadScreenCell((moduleName || '').toLowerCase(), 'musicresref');
+    return ModuleSaveTable.loadScreenCell((moduleName || '').toLowerCase(), 'musicresref')
+      || ModuleSaveTable.loadScreenCell('default', 'musicresref');
   }
 
   static loadScreenCell(rowLabel: string, column: string): string {

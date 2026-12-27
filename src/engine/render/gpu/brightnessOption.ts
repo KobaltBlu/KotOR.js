@@ -20,9 +20,12 @@ export function normalizeBrightness(value: unknown): number {
   return Math.min(100, Math.max(0, Math.round(n)));
 }
 
+/** TSL draws every setting this much brighter than K1. */
+const TSL_BRIGHTER = 15;
+
 /** The display gamma exponent for a brightness (0..100). */
-export function brightnessGamma(brightness: number): number {
-  const t = normalizeBrightness(brightness) / 100;
+export function brightnessGamma(brightness: number, tsl: boolean = false): number {
+  const t = Math.min(100, normalizeBrightness(brightness) + (tsl ? TSL_BRIGHTER : 0)) / 100;
   return DARKEST_GAMMA + (BRIGHTEST_GAMMA - DARKEST_GAMMA) * t;
 }
 
