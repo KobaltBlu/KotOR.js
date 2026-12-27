@@ -93,7 +93,7 @@ describe.each(GAMES)('%s answers about missing objects', (_name, actions, key) =
 
   it('reads a real encounter', () => {
     const encounter = new Encounter() as any;
-    Object.assign(encounter, { active: 0, maxCreatures: 4, currentSpawns: 2, difficultyIndex: 3 });
+    Object.assign(encounter, { active: 0, respawns: 4, maxCreatures: 9, currentSpawns: 2, difficulty: 3, difficultyIndex: 1 });
     expect([276, 278, 280, 297].map((id) => run(actions, id, undefined, encounter))).toEqual([0, 4, 2, 3]);
   });
 
