@@ -42,6 +42,21 @@ describe('CorpseCache kept bodies', () => {
     expect(cache.hasSourceCreatureId(1)).toBe(true);
   });
 
+  it('leaves a body it lets go of for a second before it fades', () => {
+    const cache = new CorpseCache();
+    const bodies = [1, 2, 3, 4].map((id) => body(id));
+    bodies.forEach((one) => cache.add(one));
+    expect(bodies[0].beginRetainedCorpseFadeOut).toHaveBeenCalledWith(2, 1);
+
+    const host: any = { isRetainedCorpse: true, equipment: {}, setOpacity: jest.fn(), updateAnimationState: jest.fn(),
+      getBodyBagPlaceable: (): undefined => undefined, disposeRetainedCorpse: jest.fn() };
+    const service = new CreatureDeathCorpseService(host, {} as any);
+    service.beginRetainedCorpseFadeOut(2, 1);
+    for(const step of [0.5, 0.5, 1, 1]) service.updateRetainedCorpse(step);
+    expect(host.setOpacity.mock.calls.map(([opacity]: number[]) => opacity)).toEqual([1, 1, 0.5, 0, 0]);
+    expect(host.disposeRetainedCorpse).toHaveBeenCalledWith(false);
+  });
+
   it('disposes kept bodies when the area unloads', () => {
     const cache = new CorpseCache();
     const krayt = body(1);
@@ -88,6 +103,16 @@ describe('KeepCorpse with a corpse-flagged bag', () => {
     expect(area.corpseCache.keptBodies).toContain(host);
     expect(area.corpseCache.size).toBe(0);
     expect(bag.setBodyBagVisible).not.toHaveBeenCalledWith(false);
+  });
+
+  it('lets go of its weapons, whether they can be looted or not', () => {
+    const { host, service } = deadCreature(false);
+    const [blaster, saber] = [{ model: {} }, { model: {} }];
+    host.bodyBagObjectId = undefined;
+    host.equipment = { RIGHTHAND: blaster, LEFTHAND: saber };
+    host.model = { detachFromHook: jest.fn() };
+    service.onServerDestroyEvent();
+    expect(host.model.detachFromHook.mock.calls).toEqual([[blaster.model], [saber.model]]);
   });
 
   it('puts an ordinary body in the ring and hides its bag behind it', () => {

@@ -25,9 +25,11 @@ class FakeVisual {
 }
 
 const state = { GameKey: 'KOTOR' };
+let remote: any;
 jest.mock('@engine/runtime/GameState', () => ({
   GameState: {
     get GameKey(){ return state.GameKey; },
+    PartyManager: { GetLivePuppetObject: (id: number) => id === 0 ? remote : undefined },
     GameEffectFactory: { EffectVisualEffect: FakeVisual },
     iniConfig: { getProperty: (key: string) => ini[key] },
   },
@@ -53,6 +55,20 @@ describe('stealth visuals', () => {
   it('uses the distortion with frame buffer effects and the shell without', () => {
     expect(stealthFieldVisual(true)).toBe(VFX_DUR_DISTORTION);
     expect(stealthFieldVisual(false)).toBe(VFX_DUR_STEALTH_FIELD);
+  });
+
+  it('hides a puppet along with its owner in TSL', () => {
+    state.GameKey = 'TSL';
+    remote = creature();
+    remote.stealthVisuals = new CreatureStealthVisuals(remote);
+    const visuals = new CreatureStealthVisuals({ ...creature(), assignedPuppetId: 0 } as any);
+    visuals.setState(true);
+    expect(remote.playSoundSet).toHaveBeenCalledWith(SSFType.STEALTH);
+    expect(remote.stealthVisuals.state).toBe(true);
+    visuals.setState(false);
+    expect(remote.stealthVisuals.state).toBe(false);
+    new CreatureStealthVisuals({ ...creature(), assignedPuppetId: -1 } as any).setState(true);
+    expect(remote.stealthVisuals.state).toBe(false);
   });
 
   it('puts the field on, then takes it off with the cloak-off flash', () => {

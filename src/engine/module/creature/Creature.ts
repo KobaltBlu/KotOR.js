@@ -31,6 +31,7 @@ import { CExoLocString } from "@core/resource/CExoLocString";
 import { MDLLoader, ResourceLoader } from "@engine/loaders";
 import { ResourceTypes } from "@core/resource/ResourceTypes";
 import { SSFObject } from "@core/resource/SSFObject";
+import { SSFType } from "@core/enums/resource/SSFType";
 import { TalentFeat } from "@engine/talents/TalentFeat";
 import { TalentObject } from "@engine/talents/TalentObject";
 import { TalentSkill } from "@engine/talents/TalentSkill";
@@ -2794,8 +2795,8 @@ export class Creature extends GameObject {
   }
 
   /** Corpse-cache overflow: reveal bag and fade this shell out. */
-  beginRetainedCorpseFadeOut(fadeSec: number = 1.0){
-    return this.deathCorpseService.beginRetainedCorpseFadeOut(fadeSec);
+  beginRetainedCorpseFadeOut(fadeSec: number = 1.0, delaySec: number = 0){
+    return this.deathCorpseService.beginRetainedCorpseFadeOut(fadeSec, delaySec);
   }
 
   /** Total fade length when eviction starts (for opacity). */
@@ -4767,7 +4768,9 @@ export class Creature extends GameObject {
     return this.equipmentService.loadItem(template);
   }
 
+  /** A new line cuts off the last one. The dead and the downed only give their death cry. */
   playSoundSet(type = -1){
+    if(type !== SSFType.DEAD && this.isDead()) return;
     if(!(this.ssf instanceof SSFObject)){
       return;
     }

@@ -72,6 +72,10 @@ export class AudioEmitter {
   private streamsVoices: boolean = false;
   /** Plays the voice lines of an emitter whose other sounds belong to another group. */
   private voiceEmitter?: AudioEmitter;
+  /** Plays what its owner says in a one-liner, apart from its voice lines. */
+  private speechEmitter?: AudioEmitter;
+  /** Counts the lines asked for, so that one still loading gives way to a newer one. */
+  private lineCount = 0;
   /**
    * UTS Continuous. When false, sequence stops after last sound
    * and deactivates (GetNextSound → SetIsActive(0)). Default true matches
@@ -189,6 +193,7 @@ export class AudioEmitter {
       this.engine?.priorityManager?.updateDistance(this.currentVoiceId, this.getListenerDistanceSq());
     }
     this.voiceEmitter?.setPosition(this.position.x, this.position.y, this.position.z);
+    this.speechEmitter?.setPosition(this.position.x, this.position.y, this.position.z);
   }
 
   /** The panner position last written, so setPosition need not read the AudioParams back. */
@@ -240,6 +245,7 @@ export class AudioEmitter {
     }
     this.disabled = disabled;
     this.voiceEmitter?.setDisabled(disabled);
+    this.speechEmitter?.setDisabled(disabled);
     if(disabled){
       // Room hide / disable: hard-stop and free priority slots (ShutDownSource).
       const wantsResume = this.isLooping || this.sounds.length > 0;
@@ -727,12 +733,14 @@ export class AudioEmitter {
     if(this.disabled || !this.isWithinListenerRange()){ return; }
     // PlaySourceOn3DVoice obstruction sample for oneshots.
     this.updateObstruction(true);
+    const line = this.lineCount;
     try{
       let buffer: AudioBuffer = (this.buffers.has(resRef)) ? this.buffers.get(resRef) : undefined;
       if(!buffer){
         let data = await AudioLoader.LoadSound(resRef);
         buffer = await this.addSound(resRef, data);
       }
+      if(line !== this.lineCount){ return; }
 
       if(!buffer){
         console.error('AudioEmitter', 'Sound not found', resRef);
@@ -784,10 +792,28 @@ export class AudioEmitter {
 
   /** A creature's voice line: its own group, so it follows the voice volume whatever else plays here. */
   async playVoiceLine(resRef: string, priorityGroupId: number): Promise<AudioBufferSourceNode>{
-    let voice = this.voiceEmitter;
+    this.voiceEmitter = this.lineEmitter(this.voiceEmitter, this.type, priorityGroupId);
+    return this.voiceEmitter.playLine(resRef);
+  }
+
+  /** What the owner says in a one-liner: heard at the same level wherever it stands. */
+  async playSpeech(resRef: string, priorityGroupId: number): Promise<AudioBufferSourceNode>{
+    this.speechEmitter = this.lineEmitter(this.speechEmitter, AudioEmitterType.GLOBAL, priorityGroupId);
+    return this.speechEmitter.playLine(resRef);
+  }
+
+  /** Each new line cuts off the last. */
+  private playLine(resRef: string): Promise<AudioBufferSourceNode>{
+    this.lineCount++;
+    this.stopAllFireAndForget();
+    return this.playSoundFireAndForget(resRef, true);
+  }
+
+  private lineEmitter(current: AudioEmitter | undefined, type: AudioEmitterType, priorityGroupId: number): AudioEmitter {
+    let voice = current;
     if(!voice){
-      voice = this.voiceEmitter = new AudioEmitter(this.engine);
-      voice.type = this.type;
+      voice = new AudioEmitter(this.engine);
+      voice.type = type;
       voice.streamsVoices = true;
       voice.disabled = this.disabled;
       voice.setPosition(this.position.x, this.position.y, this.position.z);
@@ -796,7 +822,7 @@ export class AudioEmitter {
     }else if(voice.priority !== priorityGroupId){
       voice.setPriorityGroupId(priorityGroupId);
     }
-    return voice.playSoundFireAndForget(resRef, true);
+    return voice;
   }
 
   async playSound(resRef = ''): Promise<AudioBufferSourceNode>{
@@ -1263,6 +1289,7 @@ export class AudioEmitter {
     this.interationCount = 0;
     this.isDestroyed = true;
     this.voiceEmitter?.destroy();
+    this.speechEmitter?.destroy();
     this.pendingResume = false;
     this.disposeCurrentSound();
     this.stopAllFireAndForget();

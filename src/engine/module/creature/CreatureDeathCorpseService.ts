@@ -331,6 +331,7 @@ export class CreatureDeathCorpseService {
     this.host.serverDestroyed = true;
 
     if(this.host.isDead() && this.host.isDestroyable && !this.host.bodyBagObjectId){
+      this.emptyHands();
       this.host.spawnBodyBag();
     }
 
@@ -350,6 +351,14 @@ export class CreatureDeathCorpseService {
     // shells stay in area.creatures for visuals only.
     this.runtime.remove(this.host);
     // Fade path continues via willDestroy / updateDestroyFade → destroy
+  }
+
+  /** The body lets go of its weapons as its loot appears, those that can't be looted included. */
+  private emptyHands(){
+    if((this.runtime.getParty?.() ?? []).includes(this.host)) return;
+    for(const item of [this.host.equipment?.RIGHTHAND, this.host.equipment?.LEFTHAND]){
+      if(item?.model) this.host.model?.detachFromHook?.(item.model);
+    }
   }
 
   enterRetainedCorpse(){
@@ -385,12 +394,13 @@ export class CreatureDeathCorpseService {
     }
   }
 
-  beginRetainedCorpseFadeOut(fadeSec: number = 1.0){
+  /** Fade the body out over `fadeSec`, after it has lain there for `delaySec` more. */
+  beginRetainedCorpseFadeOut(fadeSec: number = 1.0, delaySec: number = 0){
     if(!this.host.isRetainedCorpse || this.host.destroyed) return;
     const bag = this.host.getBodyBagPlaceable();
     if(bag) bag.setBodyBagVisible(true);
     this.host.retainedCorpseFadeTotal = Math.max(0, fadeSec);
-    this.host.retainedCorpseFadeRemaining = this.host.retainedCorpseFadeTotal;
+    this.host.retainedCorpseFadeRemaining = this.host.retainedCorpseFadeTotal + Math.max(0, delaySec);
     if(this.host.retainedCorpseFadeRemaining <= 0){
       this.host.disposeRetainedCorpse(false);
     }
@@ -406,7 +416,7 @@ export class CreatureDeathCorpseService {
     if(this.host.retainedCorpseFadeRemaining >= 0){
       this.host.retainedCorpseFadeRemaining -= delta;
       const total = this.host.retainedCorpseFadeTotal > 0 ? this.host.retainedCorpseFadeTotal : 1;
-      const opacity = Math.max(0, this.host.retainedCorpseFadeRemaining / total);
+      const opacity = Math.min(1, Math.max(0, this.host.retainedCorpseFadeRemaining / total));
       this.host.setOpacity(opacity);
       Object.values(this.host.equipment).forEach(item => {
         if(item && item.model instanceof GpuOdysseyModel){

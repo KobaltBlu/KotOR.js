@@ -53,9 +53,17 @@ export class CreatureStealthVisuals {
       this.field = undefined;
       this.play(VFX_DUR_CLOAK_REMOVAL, GameEffectDurationType.INSTANT);
     }
-    if(!quiet && GameState.GameKey !== 'TSL'){
+    if(GameState.GameKey === 'TSL'){
+      this.puppet()?.stealthVisuals.setState(on, quiet);
+    }else if(!quiet){
       this.playActivateAnimation();
     }
+  }
+
+  /** The puppet at this creature's side (Bao-Dur's remote) hides along with it. */
+  private puppet(): Creature | undefined {
+    const id = this.host.assignedPuppetId ?? -1;
+    return id >= 0 ? GameState.PartyManager.GetLivePuppetObject(id) : undefined;
   }
 
   /** KotOR's one-shot activate-item animation; walking and running carry on instead. */

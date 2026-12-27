@@ -77,6 +77,7 @@ import { GameObjectType } from "@core/enums/module/GameObjectType";
 import { ModuleDoorOpenState } from "@core/enums/module/ModuleDoorOpenState";
 import { ModulePlaceableState } from "@core/enums/module/ModulePlaceableState";
 import { DLGObject } from "@engine/dialog/DLGObject";
+import { sayOneLiner } from "@engine/dialog/oneLinerVoice";
 import { ResourceLoader } from "@engine/loaders";
 import { resolveBeginConversationDialog, resolveDialogStartOwner } from "@engine/actions/dialogStart";
 import { findItemHolder, giveItemNow, holdsItem, notifyModuleItemAcquired } from "@engine/actions/itemTransfer";
@@ -6187,7 +6188,7 @@ NWScriptDefK1.Actions = {
         : this.caller;
       const entry = dlg.getOneLinerEntry();
       if(!entry) return;
-      GameState.MenuManager.InGameBark?.bark?.(entry);
+      void sayOneLiner(this.caller, entry).catch((e) => console.error(e));
       entry.runScript1?.();
       entry.runScript2?.();
     }

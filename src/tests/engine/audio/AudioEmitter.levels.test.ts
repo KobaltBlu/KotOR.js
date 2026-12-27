@@ -85,6 +85,22 @@ describe('sound levels and pitch', () => {
     expect(voice.isDestroyed).toBe(true);
   });
 
+  it('cuts off a creature\'s last line with the next, and leaves everything else playing', async () => {
+    const e = emitter(Group.COMBAT, AudioEmitterType.POSITIONAL), other = emitter(Group.COMBAT, AudioEmitterType.POSITIONAL);
+    const stopped = (sound: any) => { const spy = jest.spyOn(sound, 'stop'); return () => spy.mock.calls.length > 0; };
+    const swing = stopped(await e.playSoundFireAndForget('cb_sw_swing1'));
+    const theirs = stopped(await other.playVoiceLine('p_carth_atk1', Group.NON_PLAYER_CHAT));
+    const speech = stopped(await e.playSpeech('n_speech', Group.NON_PLAYER_CHAT));
+    const first = stopped(await e.playVoiceLine('p_bastila_atk1', Group.NON_PLAYER_CHAT));
+    // The second is still loading when the third is asked for.
+    const [second, third] = await Promise.all([
+      e.playVoiceLine('p_bastila_atk2', Group.NON_PLAYER_CHAT), e.playVoiceLine('p_bastila_pain', Group.NON_PLAYER_CHAT),
+    ]);
+    expect(first()).toBe(true);
+    expect([!!second, !!third]).toEqual([false, true]);
+    expect([swing(), theirs(), speech()]).toEqual([false, false, false]);
+  });
+
   it('raises a single sound by up to its variation or lowers it by up to half, and leaves voices alone', async () => {
     const e = emitter(Group.COMBAT);
     const random = jest.spyOn(Math, 'random');

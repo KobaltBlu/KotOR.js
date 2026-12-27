@@ -15,6 +15,7 @@ import { GFFObject } from "@core/resource/GFFObject";
 import { GFFStruct } from "@core/resource/GFFStruct";
 import { CExoLocString } from "@core/resource/CExoLocString";
 import { MDLLoader, ResourceLoader } from "@engine/loaders";
+import type { OdysseyModel } from "@engine/odyssey";
 import { ResourceTypes } from "@core/resource/ResourceTypes";
 import { TalentSpell } from "@engine/talents";
 import { GameModels } from "@engine/render/gpu/GameModels";
@@ -924,6 +925,9 @@ export const INSTANT_ITEM_USE_COOLDOWN_MS = 3000;
 /** TLK: one item per combat round (inventory InstantUseItem gate). */
 export const TLK_ITEM_USE_COMBAT_ROUND = 42409;
 
+/** A name from a table, without what follows its end. */
+const cleanResRef = (name = ''): string => name.replace(/\0[\s\S]*$/, '').trim().toLowerCase();
+
 /**
 * Item class.
 *
@@ -1808,20 +1812,19 @@ export class Item extends GameObject {
   }
 
   /** The item's model resref: the base item's default model with this item's model variation. */
+  /** The item's own model. */
   getModelResRef(): string {
     if(!this.baseItem) return '';
-    let itemclass = this.baseItem.itemClass;
-    let defaultModel = this.baseItem.defaultModel;
-    itemclass = itemclass.replace(/\0[\s\S]*$/g,'').trim().toLowerCase();
-    defaultModel = defaultModel.replace(/\0[\s\S]*$/g,'').trim().toLowerCase();
+    return cleanResRef(this.baseItem.itemClass)+'_'+(('000'+this.getModelVariation()).slice(-3));
+  }
 
-    if(defaultModel != 'i_null'){
-      defaultModel = this.nthStringConverter(defaultModel, this.getModelVariation());
-      if(!parseInt(defaultModel.substr(-3))){
-        defaultModel = itemclass+'_'+(('000'+this.getModelVariation()).substr(-3));
-      }
+  /** The item's own model or, when there is none, its kind's default exactly as the table names it. */
+  async loadModelData(): Promise<OdysseyModel> {
+    try{
+      return await MDLLoader.loader.load(this.getModelResRef());
+    }catch(e){
+      return await MDLLoader.loader.load(cleanResRef(this.baseItem?.defaultModel));
     }
-    return defaultModel;
   }
 
   async loadModel(): Promise<GpuOdysseyModel> {
@@ -1830,10 +1833,8 @@ export class Item extends GameObject {
       return this.model;
     }
 
-    const defaultModel = this.getModelResRef();
-
     try{
-      const mdl = await MDLLoader.loader.load(defaultModel);
+      const mdl = await this.loadModelData();
       const model = await GameModels.create(mdl, {
         context: this.context,
         lighting: true,
@@ -1849,12 +1850,6 @@ export class Item extends GameObject {
       this.model = GameModels.empty();
       return this.model;
     }
-  }
-
-  nthStringConverter(name = '', nth = 1){
-    let value = nth.toString();
-    name = name.substr(0, name.length - value.length);
-    return name + value;
   }
 
   /** Desired PowerItem state — true while combat-powered. */
