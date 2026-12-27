@@ -2211,6 +2211,11 @@ export class GUIControl {
 
   }
 
+  /** Draw the text with a black outline. */
+  setTextOutline(outline: boolean){
+    this.text.outline = outline;
+  }
+
   textSize: Vector3 = new Vector3(0, 0, 0);
 
   alignText(){

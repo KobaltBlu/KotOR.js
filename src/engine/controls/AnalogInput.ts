@@ -25,6 +25,10 @@ export class AnalogInput {
   repeatTimer: number;
   repeatPulseTimer: number;
   reapeatSpeed: number;
+  /** Seconds held before it repeats. */
+  repeatDelay: number = AnalogInput.RepeatThreshold;
+  /** Seconds between repeats; unset uses the slower rate that speeds up. */
+  repeatInterval?: number;
 
   constructor( label = 'N/A', deadZone = 0.0, axes = false ){
     //Input label
@@ -113,7 +117,15 @@ export class AnalogInput {
       this.pressThresholdActive = false;
     }
 
-    if( this.pressThresholdActive && this.repeatEnabled ){
+    if( this.pressThresholdActive && this.repeatEnabled && this.repeatInterval ){
+      this.repeatTimer += delta;
+      if( this.repeatTimer >= this.repeatDelay ){
+        this.pressed = true;
+        this.repeating = true;
+        // One step a frame at most, however long the frame took.
+        this.repeatTimer = Math.min(this.repeatTimer, this.repeatDelay + this.repeatInterval) - this.repeatInterval;
+      }
+    }else if( this.pressThresholdActive && this.repeatEnabled ){
       this.repeatTimer += delta;
       this.reapeatSpeed = Math.floor(this.repeatTimer / AnalogInput.RepeatThreshold) < 5 ? 1 : 2;
       if( this.repeatTimer >= AnalogInput.RepeatThreshold ){

@@ -170,7 +170,7 @@ export class GameLoop {
       GameState.Mode != EngineMode.LEGAL &&
       !(GameState.Mode == EngineMode.GUI && !GameState.MenuManager.hasOpenMenu()) &&
       !GameState.MenuManager.MenuCredits?.isVisible() &&
-      !GameState.controls?.controllerHidesCursor;
+      !GameState.controls?.isCursorHidden();
 
     // Keep loading queued textures under movies and the legal screen too, so
     // menus built at boot are ready when they first show.

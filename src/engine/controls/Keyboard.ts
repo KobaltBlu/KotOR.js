@@ -16,6 +16,7 @@ export class Keyboard {
   action: KeyboardKeyActions = {
     Escape:          undefined, 
     Backquote:       undefined, 
+    PrintScreen:     undefined, 
     Tab:             undefined, 
     CapsLock:        undefined, 
     ShiftLeft:       undefined, 
@@ -55,6 +56,7 @@ export class Keyboard {
     NumpadAdd:       undefined, 
     NumpadEnter:     undefined, 
     NumpadDecimal:   undefined, 
+    NumpadComma:     undefined, 
     F1:              undefined, 
     F2:              undefined, 
     F3:              undefined, 
@@ -67,6 +69,9 @@ export class Keyboard {
     F10:             undefined, 
     F11:             undefined, 
     F12:             undefined, 
+    F13:             undefined, 
+    F14:             undefined, 
+    F15:             undefined, 
     Digit1:          undefined, 
     Digit2:          undefined, 
     Digit3:          undefined, 
@@ -153,15 +158,19 @@ export class Keyboard {
     // Always release, modifiers or not: a key let go with Shift held must not stick down.
     const input = this.action[code];
     if(input){
+      // Windows reports Print Screen only when it is let go.
+      if(code == KeyboardAction.PrintScreen && !input.down) input.keyDown();
       input.keyUp();
     }
   }
 
-  /** Let go of every held key (focus left the game, so their key-ups won't come to it). */
+  /** Let go of every held key and drop unread presses (focus left the game, or the keys changed meaning). */
   releaseAll(){
     for (let key in this.action) {
       const input = (this.action as any)[key] as KeyInput | undefined;
-      if(input?.down) input.keyUp();
+      if(!input) continue;
+      if(input.down) input.keyUp();
+      input.pressed = false;
     }
   }
 

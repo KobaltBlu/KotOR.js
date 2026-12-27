@@ -173,7 +173,7 @@ export class MenuChemicals extends GameMenu {
     this.skillCharacter = args?.character
       || GameState.PartyManager?.party?.[0]
       || GameState.PartyManager?.Player;
-    this.skillFactor = treatInjuryDiscountFactor(this.getSkillRank(SKILL_TREAT_INJURY));
+    this.skillFactor = treatInjuryDiscountFactor((this.skillCharacter?.getSkillRank?.(SKILL_TREAT_INJURY) ?? 0) | 0);
     this.createGroup = CHEMICAL_CREATE_GROUPS.HEALTH;
     this.buyView = true;
     super.open();
@@ -186,12 +186,17 @@ export class MenuChemicals extends GameMenu {
     else this.showSellView();
   }
 
+  /** The character being played: recipes and limits go by their skills and level. */
+  private leader(): Creature | undefined {
+    return GameState.PartyManager?.party?.[0] || GameState.PartyManager?.Player;
+  }
+
   getSkillRank(skill: number): number {
-    return (this.skillCharacter?.getSkillRank?.(skill) ?? 0) | 0;
+    return (this.leader()?.getSkillRank?.(skill) ?? 0) | 0;
   }
 
   getCharacterLevel(): number | undefined {
-    const level = this.skillCharacter?.getTotalClassLevel?.();
+    const level = this.leader()?.getTotalClassLevel?.();
     return typeof level === 'number' ? level : undefined;
   }
 
@@ -481,6 +486,7 @@ export class MenuChemicals extends GameMenu {
   }
 
   createItem(choice: ChemicalShopChoice) {
+    this.playGuiSound('gui_invadd');
     const cost = this.getSellValue(choice.item);
     GameState.PartyManager.ChemicalCount = (GameState.PartyManager.ChemicalCount | 0) - cost;
     let grant: Item | undefined;
@@ -508,6 +514,7 @@ export class MenuChemicals extends GameMenu {
 
   /** One unit is broken down; the list is rebuilt keeping the selected row. */
   breakdownItem(item: Item) {
+    this.playGuiSound('gui_invdrop');
     const refund = craftBreakdownValue(this.getSellValue(item), this.skillFactor);
     GameState.PartyManager.ChemicalCount = (GameState.PartyManager.ChemicalCount | 0) + refund;
     const index = Math.max(0, this.invItems.indexOf(item));

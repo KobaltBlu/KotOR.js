@@ -158,10 +158,25 @@ export class MenuManager {
         AudioEngine.SetSoundMode(SoundMode.PAUSE_GUI, 0);
       }
     }else{
-      if(MenuManager.activeModals.indexOf(menu) == -1)
+      if(MenuManager.activeModals.indexOf(menu) == -1){
         MenuManager.activeModals.push(menu);
+        if(menu.acceptsPadInput) MenuManager.takeInputForPopUp(menu);
+      }
     }
     MenuManager.syncGuiRenderOrderLayers();
+  }
+
+  /** A pop-up takes the keys: from the edit box under it, and from play. */
+  private static takeInputForPopUp(menu: GameMenu){
+    const focus = MenuManager.activeGUIElement as { editable?: boolean } | undefined;
+    // A message box gives the edit box its keys back when it closes.
+    if(focus?.editable && menu !== MenuManager.InGameConfirm) MenuManager.activeGUIElement = undefined;
+    MenuManager.releasePlayKeys();
+  }
+
+  /** Keys held in play are let go when a pop-up opens or closes over it. */
+  private static releasePlayKeys(){
+    if(GameState.Mode !== EngineMode.GUI) GameState.controls?.keyboard?.releaseAll();
   }
 
   static Remove(menu: GameMenu){
@@ -200,9 +215,13 @@ export class MenuManager {
       }
     }else{
       const mIdx = MenuManager.activeModals.indexOf(menu);
-      if(mIdx >= 0)
+      if(mIdx >= 0){
         MenuManager.activeModals.splice(mIdx, 1);
+        if(menu.acceptsPadInput) MenuManager.releasePlayKeys();
+      }
     }
+    // A closed screen's edit box no longer takes the keys.
+    if(MenuManager.activeGUIElement?.menu === menu) MenuManager.activeGUIElement = undefined;
     MenuManager.syncGuiRenderOrderLayers();
   }
 

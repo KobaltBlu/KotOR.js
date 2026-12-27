@@ -13,6 +13,7 @@ import type { KeyInput } from "@engine/controls/KeyInput";
 export interface KeyboardKeyActions {
   Escape:          KeyInput; 
   Backquote:       KeyInput; 
+  PrintScreen:     KeyInput; 
   Tab:             KeyInput; 
   CapsLock:        KeyInput; 
   ShiftLeft:       KeyInput; 
@@ -52,6 +53,7 @@ export interface KeyboardKeyActions {
   NumpadAdd:       KeyInput; 
   NumpadEnter:     KeyInput; 
   NumpadDecimal:   KeyInput; 
+  NumpadComma:     KeyInput; 
   F1:              KeyInput; 
   F2:              KeyInput; 
   F3:              KeyInput; 
@@ -64,6 +66,9 @@ export interface KeyboardKeyActions {
   F10:             KeyInput; 
   F11:             KeyInput; 
   F12:             KeyInput; 
+  F13:             KeyInput; 
+  F14:             KeyInput; 
+  F15:             KeyInput; 
   Digit1:          KeyInput; 
   Digit2:          KeyInput; 
   Digit3:          KeyInput; 

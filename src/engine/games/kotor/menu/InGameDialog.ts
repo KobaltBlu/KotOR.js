@@ -82,6 +82,8 @@ export class InGameDialog extends GameMenu {
   /** Set up the reply list, the bars and where everything sits (both games). */
   protected initializeLayout(){
     this.replyListHeight = this.LB_REPLIES.extent.height;
+    // A reply that wraps takes the lines it needs, whatever the row in the layout is.
+    this.LB_REPLIES.forceVariableItemHeight = true;
     this.LB_REPLIES.onClicked = (_entry: DLGNode, _control: any, index: number) => {
       if (index < 0 || GameState.CutsceneManager.isAcceptHeld()) return;
       GameState.CutsceneManager.selectReplyAtIndex(index, false);

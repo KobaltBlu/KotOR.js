@@ -28,6 +28,8 @@ export interface GUIChromeSource {
 /** A text mesh's glyph layout and material state. */
 export interface GUITextSource {
   layout?: GUITextLayout;
+  /** Draw the text in black one unit off each corner first. */
+  outline?: boolean;
   material?: { visible?: boolean; uniforms?: GUITextState };
 }
 
@@ -70,6 +72,12 @@ export const GUI_VERTEX_FLOATS = 14;
  * atlas (u0, v0, u1 in rgb, v1 in alpha) and the shader filters within it.
  */
 export const GUI_MODE_GLYPH = 5;
+
+/** Offset of each time a text is drawn, and whether that time is black. */
+type TextPass = readonly [x: number, y: number, black: boolean];
+const PLAIN_PASSES: readonly TextPass[] = [[0, 0, false]];
+const OUTLINED_PASSES: readonly TextPass[] = [[-1, 1, true], [1, 1, true], [1, -1, true], [-1, -1, true], [0, 0, false]];
+const BLACK: GUIRgb = { r: 0, g: 0, b: 0 };
 
 /** A run of triangles sharing one texture pair and clip. */
 export interface GUIBatch {
@@ -435,7 +443,7 @@ export class GpuGUIDrawList {
     // tint so the shader keeps every sample inside it.
     const rect = { r: 0, g: 0, b: 0 };
     let rectGlyph = -1, rectV1 = 0;
-    for (let i = 0; i < indices.length; i++) {
+    for (const [dx, dy, black] of text.outline ? OUTLINED_PASSES : PLAIN_PASSES) for (let i = 0; i < indices.length; i++) {
       const v = indices[i];
       const glyph = v >> 2;
       if (glyph !== rectGlyph) {
@@ -451,7 +459,7 @@ export class GpuGUIDrawList {
         }
         rect.r = u0; rect.g = v0; rect.b = u1; rectV1 = v1;
       }
-      this.vertex(item, positions[v * 2], positions[v * 2 + 1], uvs[v * 2], uvs[v * 2 + 1], white?.[glyph] ? WHITE : tint, alpha, rect, rectV1, GUI_MODE_GLYPH, 1);
+      this.vertex(item, positions[v * 2] + dx, positions[v * 2 + 1] + dy, uvs[v * 2], uvs[v * 2 + 1], black ? BLACK : white?.[glyph] ? WHITE : tint, alpha, rect, rectV1, GUI_MODE_GLYPH, 1);
     }
     this.snapToPixels(item);
     this.out.push(item);

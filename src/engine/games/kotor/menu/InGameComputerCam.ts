@@ -35,6 +35,7 @@ export class InGameComputerCam extends GameMenu {
 
   async menuControlInitializer(skipInit: boolean = false) {
     await super.menuControlInitializer();
+    this.LBL_RETURN?.setTextOutline(true);
     if(skipInit) return;
     return new Promise<void>((resolve) => {
       this.bindReturnClick();

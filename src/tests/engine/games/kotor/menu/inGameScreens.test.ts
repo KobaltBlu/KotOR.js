@@ -38,6 +38,7 @@ const control = (extent: any = {}) => ({
   hide(){ this.shown = false; },
   isVisible(){ return this.shown; },
   setText(text: string){ this.text = text; },
+  setTextOutline(){},
   setKeymapAction(){ return this; },
   setTooltipText(){ return this; },
   setTooltipVisible(){ return this; },

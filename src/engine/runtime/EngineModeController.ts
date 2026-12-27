@@ -46,6 +46,8 @@ export class EngineModeController {
     const prev = GameState.Mode;
     console.log('SetEngineMode: ', mode);
     GameState.Mode = mode;
+    // A key held or pressed in one mode means nothing in the next until it is pressed again.
+    GameState.controls?.keyboard?.releaseAll();
 
     // Force dialog PVS recompute on enter (camera room may differ from player).
     if(mode == EngineMode.DIALOG && prev != EngineMode.DIALOG){

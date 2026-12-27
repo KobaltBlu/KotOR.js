@@ -671,7 +671,7 @@ export class KeyMapper {
   /**
    * Aspyr TSL GOG default gamepad layout (shared K1/K2).
    * LS locomotion / RS chase look are handled in IngameControls.Update.
-   * LT/RT → target cycle (Xbox / community; Aspyr left triggers unbound by default).
+   * LB/RB → target cycle in play, menu tabs in menus; LT/RT also cycle targets in play.
    */
   static BindGamepad(gamepad: GamePad){
     const clearPad = (action: KeyMapAction) => {
@@ -694,6 +694,7 @@ export class KeyMapper {
     clearPad(KeyMapAction.MoveBack);
     clearPad(KeyMapAction.StrafeLeft);
     clearPad(KeyMapAction.StrafeRight);
+    clearPad(KeyMapAction.Options);
 
     // Face buttons — OnA/B/X/YButtonPressed
     if(this.Actions[KeyMapAction.DefaultAction]){
@@ -709,12 +710,12 @@ export class KeyMapper {
       this.Actions[KeyMapAction.GamepadQuickMenu].gamepadInput = gamepad.button_y;
     }
 
-    // Triggers — SelectPrev / SelectNext
+    // Shoulders in play — SelectPrev / SelectNext (the triggers do the same, see IngameControls)
     if(this.Actions[KeyMapAction.SelectPrev]){
-      this.Actions[KeyMapAction.SelectPrev].gamepadInput = gamepad.trigger_l;
+      this.Actions[KeyMapAction.SelectPrev].gamepadInput = gamepad.button_bumper_l;
     }
     if(this.Actions[KeyMapAction.SelectNext]){
-      this.Actions[KeyMapAction.SelectNext].gamepadInput = gamepad.trigger_r;
+      this.Actions[KeyMapAction.SelectNext].gamepadInput = gamepad.button_bumper_r;
     }
 
     // D-pad — action-panel slot cycle (L/R) and within-slot cycle (U/D)
@@ -739,14 +740,14 @@ export class KeyMapper {
       this.Actions[KeyMapAction.NextMenu].gamepadInput = gamepad.button_bumper_r;
     }
 
-    // Back → pause toggle, same as Space and the overlay pause button
+    // Start → pause toggle, same as Space and the overlay pause button
     if(this.Actions[KeyMapAction.Pause1]){
-      this.Actions[KeyMapAction.Pause1].gamepadInput = gamepad.button_back;
+      this.Actions[KeyMapAction.Pause1].gamepadInput = gamepad.button_start;
     }
 
-    // Start → Options; L3 Flourish; R3 Freelook
-    if(this.Actions[KeyMapAction.Options]){
-      this.Actions[KeyMapAction.Options].gamepadInput = gamepad.button_start;
+    // Back → what Escape does (Options in play); L3 Flourish; R3 Freelook
+    if(this.Actions[KeyMapAction.GUI]){
+      this.Actions[KeyMapAction.GUI].gamepadInput = gamepad.button_back;
     }
     if(this.Actions[KeyMapAction.Flourish]){
       this.Actions[KeyMapAction.Flourish].gamepadInput = gamepad.stick_l;
@@ -817,6 +818,10 @@ export function language0ToKeyCode(language0: number): string {
       return 'ShiftLeft'; 
     case 25:
       return 'ShiftRight'; 
+    case 26:
+      return 'AltLeft';
+    case 27:
+      return 'AltRight';
     case 28:
       return 'ControlLeft'; 
     case 29:
@@ -837,6 +842,8 @@ export function language0ToKeyCode(language0: number): string {
       return 'Insert'; 
     case 37:
       return 'Delete'; 
+    case 38:
+      return 'PrintScreen';
     case 39:
       return 'F1'; 
     case 40:
@@ -941,16 +948,30 @@ export function language0ToKeyCode(language0: number): string {
       return 'CapsLock'; 
     case 90:
       return 'Pause';
+    case 91:
+      return 'F13';
+    case 92:
+      return 'F14';
+    case 93:
+      return 'F15';
     case 94:
       return 'Minus'; 
+    case 95:
+      return 'Equal';
     case 96:
       return 'Backspace'; 
     case 97:
-      return 'BracketRight'; 
+      return 'BracketLeft';
     case 98:
-      return 'Backslash';
+      return 'BracketRight';
     case 99:
       return 'Semicolon'; 
+    case 100:
+      return 'Quote';
+    case 101:
+      return 'Backquote';
+    case 102:
+      return 'Backslash';
     case 103:
       return 'Comma'; 
     case 104:
@@ -959,6 +980,8 @@ export function language0ToKeyCode(language0: number): string {
       return 'Slash';
     case 106:
       return 'NumpadMultiply';
+    case 107:
+      return 'NumpadComma';
     case 108:
       return 'NumpadDivide';
   }
@@ -966,14 +989,11 @@ export function language0ToKeyCode(language0: number): string {
 }
 
 export enum KeyCodeToLanguage0 {
-  Backquote =       undefined, //UNUSED
-  AltLeft =         undefined, //UNUSED
-  AltRight =        undefined, //UNUSED
+  AltLeft =         26,
+  AltRight =        27,
   NumLock =         undefined, //UNUSED
   MetaLeft =        undefined, //UNUSED
-  BracketLeft =     undefined, 
-  Quote =           undefined, 
-  Equal =           undefined,
+  PrintScreen =     38,
   ArrowUp =         9,  //Up
   ArrowLeft =       7, //Left
   ArrowRight =      8, //Right
@@ -1056,14 +1076,22 @@ export enum KeyCodeToLanguage0 {
   // Enter = 88, 
   CapsLock =        89, 
   Pause =           90,
+  F13 =             91,
+  F14 =             92,
+  F15 =             93,
   Minus =           94, 
+  Equal =           95,
   Backspace =       96, 
-  BracketRight =    97, 
-  Backslash =       98, // \ 
+  BracketLeft =     97,
+  BracketRight =    98,
   Semicolon =       99, 
+  Quote =           100,
+  Backquote =       101,
+  Backslash =       102, // \
   Comma =           103, 
   Period =          104, 
   Slash =           105, // /
   NumpadMultiply =  106,  //*
+  NumpadComma =     107,
   NumpadDivide =    108,  //Num /
 }

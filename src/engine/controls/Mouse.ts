@@ -260,12 +260,12 @@ export class Mouse {
     let physMiddle = !!(event.buttons & 4);
 
     if(event.type === 'mousedown' || event.type === 'mouseup'){
-      const logical = Mouse.mapBrowserButton(event.button);
-      if(logical === 'left'){
+      // The real button; reversed buttons are swapped below.
+      if(event.button === 0){
         physLeft = event.type === 'mousedown';
-      }else if(logical === 'right'){
+      }else if(event.button === 2){
         physRight = event.type === 'mousedown';
-      }else if(logical === 'middle'){
+      }else if(event.button === 1){
         physMiddle = event.type === 'mousedown';
       }
     }

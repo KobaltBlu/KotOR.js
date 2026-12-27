@@ -89,6 +89,22 @@ describe('GpuGUIDrawList', () => {
     expect(Array.from(d.slice(4, 8))).toEqual([0.5, 0.5, 1, 0.75]);
   });
 
+  it('draws outlined text in black off each corner before the text itself', () => {
+    const list = new GpuGUIDrawList();
+    const text = {
+      mesh: { renderOrder: 5, matrixWorld: translate(0, 0) } as GUISceneNode,
+      outline: true,
+      layout: { positions: new Float32Array([0, 0, 0, -8, 8, -8, 8, 0]), uvs: new Float32Array(8), indices: new Uint16Array([0, 1, 2, 0, 2, 3]) },
+      material: { uniforms: { map: v({ name: 'fnt_d16x16' }), diffuse: v({ r: 0.5, g: 0.5, b: 1 }), opacity: v(1) } },
+    };
+    list.build({ children: [control(1, chromeState({ enableFrame: v(0), enableFill: v(0) }), 0, text)] }, identity);
+    const first = [0, 1, 2, 3, 4].map((pass) => {
+      const at = pass * 6 * GUI_VERTEX_FLOATS;
+      return [list.vertices[at], list.vertices[at + 1], ...list.vertices.slice(at + 4, at + 7)];
+    });
+    expect(first).toEqual([[-1, 1, 0, 0, 0], [1, 1, 0, 0, 0], [1, -1, 0, 0, 0], [-1, -1, 0, 0, 0], [0, 0, 0.5, 0.5, 1]]);
+  });
+
   it('takes a single fill piece and its uv override (progress bars)', () => {
     const list = new GpuGUIDrawList();
     const quad = { minX: 0, maxX: 4, minY: 0, maxY: 8, rotateZ: 0, region: 2 };

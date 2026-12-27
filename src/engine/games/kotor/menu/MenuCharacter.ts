@@ -132,6 +132,8 @@ export class MenuCharacter extends GameMenu {
 
   async menuControlInitializer(skipInit: boolean = false) {
     await super.menuControlInitializer();
+    this.LBL_LIGHT?.setTextOutline(true);
+    this.LBL_DARK?.setTextOutline(true);
     if(skipInit) return;
     this.childMenu = this.manager.MenuTop;
     return new Promise<void>((resolve, reject) => {

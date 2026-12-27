@@ -17,8 +17,8 @@ beforeEach(() => {
 
 describe('keyDisplayName', () => {
   it('names keys as Windows does', () => {
-    const names = [87, 31, 89, 43, 30, 9, 24, 29, 20, 11, 86, 51, 76, 88, 95].map(keyDisplayName);
-    expect(names).toEqual(['Space', 'Esc', 'Caps Lock', 'F5', 'Tab', 'Up', 'Shift', 'Right Ctrl', 'Num 0', 'Num 1', '0', 'A', 'Z', 'Num Enter', 'N/A']);
+    const names = [87, 31, 89, 43, 30, 9, 24, 29, 20, 11, 86, 51, 76, 88, 95, 97, 98, 102].map(keyDisplayName);
+    expect(names).toEqual(['Space', 'Esc', 'Caps Lock', 'F5', 'Tab', 'Up', 'Shift', 'Right Ctrl', 'Num 0', 'Num 1', '0', 'A', 'Z', 'Num Enter', '=', '[', ']', '\\']);
     expect(keyDisplayName(0)).toBe('None Set');
   });
 

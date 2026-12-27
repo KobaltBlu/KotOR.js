@@ -59,6 +59,8 @@ import { gameConsole, isConsoleToggleKey, isDebugMenuKey } from "@engine/console
 
 /** Quick load is held back this long after a quick save. */
 const QUICKLOAD_HOLD_MS = 1000;
+/** TSL with a pad plugged in: how long a still mouse keeps its cursor. */
+const PAD_CURSOR_IDLE_SECONDS = 0.4;
 
 /** "You can't access the Start Menu while controlling an unconscious character." */
 const TLK_NO_MENU_WHILE_DOWN = 42628;
@@ -494,6 +496,7 @@ export class IngameControls {
       // Real mouse motion restores the cursor after gamepad use (any target).
       if(event.movementX || event.movementY){
         this.notifyKeyboardOrMouseInput();
+        this.pointerIdle = 0;
       }
 
       // Allow look while pointer-locked; otherwise only track when over the canvas
@@ -609,6 +612,8 @@ export class IngameControls {
       if(!this.isGameCanvasMouseTarget(e)){
         return;
       }
+      // Sideways scrolling is not a wheel step.
+      if(!e.deltaY) return;
       if(e.deltaY < 0){
         if(BitWise.InstanceOf(GameState.MenuManager.hoveredGUIElement?.objectType, GUIControlTypeMask.GUIListBox)){
           (GameState.MenuManager.hoveredGUIElement as GUIListBox).scrollUp();
@@ -910,7 +915,7 @@ export class IngameControls {
     };
   }
 
-  /** Show pad button prompts while the pad is the active input; hide them otherwise. */
+  /** Show pad button prompts while the pad is the active input (TSL's on-button symbols: while one is plugged in). */
   updateGamepadPrompts(){
     const promptSetting = GameState.iniConfig?.getProperty?.('Game Options.Controller Prompts');
     const enabled = promptSetting === undefined || promptSetting === null || promptSetting === '' || Number(promptSetting) !== 0;
@@ -923,13 +928,19 @@ export class IngameControls {
     setTouchInputActive(this.touchInputActive);
     // Key tokens in game text (PRESS <Pause> TO CONTINUE) name the pad button while it is in use.
     setPadTextFamily(this.gamePad.gamePad && padInputActive && !this.touchInputActive ? family : undefined, this.gamePad.gamePad?.id);
-    if(!enabled || !this.gamePad.gamePad || !padInputActive || this.touchInputActive || this.quickMenu.isOpen){
+    // TSL keeps the symbols on a screen's buttons while a pad is plugged in, whatever is in use.
+    const showOnControls = padInputActive || GameState.GameKey == GameEngineType.TSL;
+    if(!enabled || !this.gamePad.gamePad || !showOnControls || this.touchInputActive || this.quickMenu.isOpen){
       this.padPrompts.hide();
       this.padButtonGlyphs.hide();
       return;
     }
     const placements = this.placeMenuButtonGlyphs();
     this.padButtonGlyphs.update(placements, family);
+    if(!padInputActive){
+      this.padPrompts.hide();
+      return;
+    }
     // Buttons already drawn on a control are left out of the corner bar.
     const onControls = new Set<string>();
     for(const p of placements) for(const b of p.buttons) onControls.add(b);
@@ -964,6 +975,15 @@ export class IngameControls {
   notifyKeyboardOrMouseInput(){
     this.controllerHidesCursor = false;
     this.touchInputActive = false;
+  }
+
+  /** Seconds since the mouse last moved. */
+  private pointerIdle = 0;
+
+  /** The pad is in use, or (TSL) one is plugged in and the mouse has been still for a moment. */
+  isCursorHidden(): boolean {
+    if(this.controllerHidesCursor) return true;
+    return GameState.GameKey == GameEngineType.TSL && !!this.gamePad.gamePad && this.pointerIdle >= PAD_CURSOR_IDLE_SECONDS;
   }
 
   /** Unlight what the mouse pointer lit, so only the pad's focus shows. */
@@ -1285,7 +1305,8 @@ export class IngameControls {
     })
 
     KeyMapper.Actions[KeyMapAction.SelectNext].setProcessor( (keymap, delta = 0) => {
-      if(!keymap.fires(delta)) return;
+      if(!keymap.fires(delta) && !this.gamePad.trigger_r.pressed) return;
+      if(this.getTopInputModal()) return;
       if(this.leaveFreeLook()) return;
       // E rises while flying; do not cycle targets underneath.
       if((GameState.clientCameraMode | 0) === ClientCameraMode.NAVIGATE) return;
@@ -1294,7 +1315,8 @@ export class IngameControls {
     });
 
     KeyMapper.Actions[KeyMapAction.SelectPrev].setProcessor( (keymap, delta = 0) => {
-      if(!keymap.fires(delta)) return;
+      if(!keymap.fires(delta) && !this.gamePad.trigger_l.pressed) return;
+      if(this.getTopInputModal()) return;
       if(this.leaveFreeLook()) return;
       // Q sinks while flying; do not cycle targets underneath.
       if((GameState.clientCameraMode | 0) === ClientCameraMode.NAVIGATE) return;
@@ -1321,7 +1343,9 @@ export class IngameControls {
     KeyMapper.Actions[KeyMapAction.MGshoot].setProcessor( (keymap) => {
       // Held fire — GunBank RoF timer gates spawn (BehaviorFire).
       const pad = keymap.gamepadInput as KeyInput | AnalogInput | undefined;
-      const padDown = !!(pad && ('down' in pad ? pad.down : false) || pad?.pressed);
+      // B fires a turret as A does; on a swoop bike it accelerates instead.
+      const isTurret = GameState.module?.area?.miniGame?.type === MiniGameType.TURRET;
+      const padDown = !!(pad && ('down' in pad ? pad.down : false) || pad?.pressed) || (isTurret && this.gamePad.button_b.down);
       const keyOrPad = !!(keymap.keyboardInput?.down || padDown);
       const mouseFire =
         GameState.Mode === EngineMode.MINIGAME &&
@@ -1397,7 +1421,7 @@ export class IngameControls {
         if(keymap.gamepadInput?.pressed) this.toggleFreelook();
         return;
       }
-      if(this.quitPausedSwoopRace()) return;
+      if(keymap.keyboardInput?.pressed && this.quitPausedSwoopRace()) return;
       if(GameState.Mode != EngineMode.INGAME) return;
       if(GameState.MenuManager.GetCurrentMenu() != GameState.MenuManager.InGameOverlay) return;
       if(keymap.gamepadInput?.pressed){
@@ -1667,7 +1691,7 @@ export class IngameControls {
     else manager.MenuTop.changeTab(menu);
   }
 
-  /** TSL: the cancel combat key gives up a swoop race that is paused. */
+  /** TSL: the cancel combat key, or Y on a pad, gives up a swoop race that is paused. */
   quitPausedSwoopRace(): boolean {
     if(GameState.GameKey != GameEngineType.TSL || GameState.Mode != EngineMode.MINIGAME) return false;
     if(GameState.State != EngineState.PAUSED) return false;
@@ -1909,6 +1933,10 @@ export class IngameControls {
   }
 
   MenuGetActiveUIElements(): GUIControl[] {
+    // Only the top popup takes the mouse, not what it covers.
+    const popup = this.getTopInputModal();
+    if(popup) return popup.getActiveControls();
+
     let elements: GUIControl[] = [];
 
     for(let i = 0, len = GameState.MenuManager.activeModals.length; i < len; i++){
@@ -1967,6 +1995,7 @@ export class IngameControls {
     }
     this.gamePad.updateState(delta);
     this.pollGamepadHidesCursor();
+    this.pointerIdle += delta;
     this.syncSelectedActionPanelHighlight();
 
     if(GameState.areaTransitionPending){
@@ -2105,6 +2134,7 @@ export class IngameControls {
         const stickY = this.gamePad.stick_l_y.value;
         const keyX = resolveMinigameKeyAxisX();
         const reverseY = isMinigameYAxisReversed();
+        if(this.gamePad.button_y.pressed) this.quitPausedSwoopRace();
 
         if(mg.type === MiniGameType.SWOOPRACE){
           const mouseX = this.minigameUsesMouse() ? Mouse.MouseX - Mouse.OldMouseX : 0;
@@ -2119,7 +2149,8 @@ export class IngameControls {
             !!KeyMapper.Actions[KeyMapAction.MGActionUp]?.keyboardInput?.down
             || !!mgUpPad?.pressed
             || !!(mgUpPad && 'down' in mgUpPad && mgUpPad.down)
-            || !!KeyMapper.Actions[KeyMapAction.ActionUp]?.keyboardInput?.down;
+            || !!KeyMapper.Actions[KeyMapAction.ActionUp]?.keyboardInput?.down
+            || this.gamePad.button_b.pressed;
           if(
             GameState.GameKey == GameEngineType.TSL &&
             accelHeld && GameState.State == EngineState.RUNNING && mg.player?.running

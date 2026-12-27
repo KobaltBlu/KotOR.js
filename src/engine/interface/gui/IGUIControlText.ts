@@ -23,6 +23,8 @@ export interface IGUIControlText {
   pulsing: number
   /** Glyph quads of the current text (renderer-neutral). */
   layout?: GUITextLayout,
+  /** Black outline around the letters. */
+  outline?: boolean,
 
   geometry: GUITextGeometry,
   material: GUIMaterial,

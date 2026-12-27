@@ -39,6 +39,7 @@ import { PerformanceMonitor } from "@core/utility/PerformanceMonitor";
 import { EngineContext } from "@engine/runtime/EngineContext";
 import { OdysseyTexture } from "@engine/render/odyssey/OdysseyTexture";
 import { GUIGroup, GUIScene } from "@engine/gui/GUINode";
+import { loadLocalWords } from "@engine/controls/localWords";
 
 // Preserve r149-like color appearance until a dedicated color-management pass.
 ColorManagement.enabled = false;
@@ -407,6 +408,7 @@ export class GameState implements EngineContext {
       if(loadGameData){
         await loadGameData();
       }
+      await loadLocalWords();
       GameRuntimeBootstrap.initWorldManagers();
       await GameRuntimeBootstrap.initCursor();
       await GameRuntimeBootstrap.initMenus();
