@@ -208,8 +208,8 @@ describe('inventory Use button', () => {
 });
 
 describe('party selection', () => {
-  const companion = (npcId: number): any => ({ npcId });
-  const hero = (): any => ({ npcId: -1, isPlayer: true });
+  const companion = (npcId: number): any => ({ npcId, clearVisibleList(){} });
+  const hero = (): any => ({ npcId: -1, isPlayer: true, clearVisibleList(){} });
   let menu: any;
 
   const open = (Menu: any) => {

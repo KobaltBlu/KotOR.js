@@ -267,7 +267,7 @@ describe('TSL equipment screen', () => {
     const menu = withControls(new TSLMenuEquipment());
     const captions: Record<string, string> = { LBL_TITLE: 'Equip', LBL_ATTACKMOD: 'Attack Modifier', LBL_DAMAGE: 'Config 2' };
     for(const [name, text] of Object.entries(captions)) menu[name].setText(text);
-    const pc: any = { getName: () => 'Exile', getBaseAttackBonus: () => 3, getSTR: () => 10, getDEX: () => 10, effects: [], getHasFeat: () => false, GetItemInSlot: (): any => undefined, getAC: () => 10 };
+    const pc: any = { getName: () => 'Exile', getBaseAttackBonus: () => 3, getSTR: () => 10, getDEX: () => 10, effects: [], getHasFeat: () => false, combatRound: { getAttackAbilityModifier: () => 0, calculateTwoWeaponModifier: () => 0, getDuelingAttackBonus: () => 0 }, GetItemInSlot: (): any => undefined, getAC: () => 10 };
     menu.getActiveCreature = () => pc;
     menu.setStatLabel = jest.fn();
     for(const name of ['updateInventoryDisplay', 'updateList', 'updateSlotIcons', 'updateCharacterStats', 'updatePartyMemberButtons']) menu[name] = jest.fn();
