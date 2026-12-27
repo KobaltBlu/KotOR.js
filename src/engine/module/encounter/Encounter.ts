@@ -193,7 +193,8 @@ function nextSpawnPoint(encounter: Encounter): EncounterSpawnPointEntry {
  * @returns undefined when no spot was found; the spawn is tried again next tick.
  */
 function pickSpawnPosition(
-  encounter: Encounter
+  encounter: Encounter,
+  owner?: Creature
 ): { pos: Vector3; facing?: number } | undefined {
   const area = encounter.area || GameState.module?.area;
   const last = encounter.getLastEntered();
@@ -206,14 +207,14 @@ function pickSpawnPosition(
     result.facing = -point.orientation;
     result.pos.copy(point.position);
     if(!area) return result;
-    if(findOpenWalkLocation(area, point.position, scratch, { radius: 20 })){
+    if(findOpenWalkLocation(area, point.position, scratch, { radius: 20, owner })){
       result.pos.copy(scratch);
       return result;
     }
   }
 
   if(area){
-    if(findHiddenWalkLocation(area, encounter.position, scratch, { radius: 40 })){
+    if(findHiddenWalkLocation(area, encounter.position, scratch, { radius: 40, owner })){
       result.pos.copy(scratch);
       return result;
     }
@@ -245,20 +246,23 @@ function spawnCreatureFromSpawnList(encounter: Encounter): Creature | undefined 
     return undefined;
   }
 
-  const buffer = ResourceLoader.loadCachedResource(ResourceTypes['utc'], resref);
-  if(!buffer){
-    console.warn('Encounter spawn: failed to load', resref);
-    encounter.spawnList.shift();
-    return undefined;
+  if(!entry.creature){
+    const buffer = ResourceLoader.loadCachedResource(ResourceTypes['utc'], resref);
+    if(!buffer){
+      console.warn('Encounter spawn: failed to load', resref);
+      encounter.spawnList.shift();
+      return undefined;
+    }
+    entry.creature = new GameState.Module.Area.Creature(new GFFObject(buffer));
+    entry.creature.load();
   }
+  const creature = entry.creature;
 
-  const placement = pickSpawnPosition(encounter);
+  const placement = pickSpawnPosition(encounter, creature);
   if(!placement){
     return undefined;
   }
   const { pos, facing } = placement;
-  const creature = new GameState.Module.Area.Creature(new GFFObject(buffer));
-  creature.load();
   creature.clearAllActions?.();
   creature.position.copy(pos);
   if(facing !== undefined) creature.setFacing?.(facing, true);

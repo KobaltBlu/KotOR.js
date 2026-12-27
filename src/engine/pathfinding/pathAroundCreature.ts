@@ -18,7 +18,6 @@ import { getCreaturePersonalSpace } from "@engine/combat/attackRange";
  */
 
 const HEX_COUNT = 6;
-const _tmp = new Vector3();
 const _hit = new Vector3();
 
 /** Extra radius padding — `buildPathAroundCreatureAdditionalSpace`. */
@@ -214,19 +213,9 @@ export function findEntryAndExit(
   return undefined;
 }
 
-function snapWalkable(
-  creature: Creature,
-  p: Vector3
-): Vector3 {
-  const area = creature.area;
-  if(area?.getNearestWalkablePoint){
-    return area.getNearestWalkablePoint(p, getCreaturePersonalSpace(creature) * 0.5);
-  }
-  return p.clone();
-}
-
 /**
- * Score an arc like IsPathClear: 2 = fully clear, 1 = blocked by creature, 0 = fail.
+ * Rate one way round: 2 when every side is clear, 1 when a creature stands on
+ * the first side that isn't, 0 when anything else is in the way.
  */
 function scoreArc(
   creature: Creature,
@@ -234,40 +223,28 @@ function scoreArc(
   ignoreIds: number[]
 ): { score: number; blockingCreatureId?: number } {
   if(arc.length < 2) return { score: 0 };
-  let blockingCreatureId: number | undefined;
-  const segs: [Vector3, Vector3][] = [];
   for(let i = 0; i < arc.length - 1; i++){
-    segs.push([arc[i], arc[i + 1]]);
-  }
-
-  for(let i = 0; i < segs.length; i++){
-    const [a, b] = segs[i];
-    const hit = hasWalkLineClear(creature.area, a, b, {
+    const hit = hasWalkLineClear(creature.area, arc[i], arc[i + 1], {
       owner: creature,
       ignoreCreatureIds: ignoreIds,
     });
     if(hit.ok) continue;
-    if(hit.blockingCreatureId != null){
-      blockingCreatureId = hit.blockingCreatureId;
-      // Partial: walkable but creature on line → score 1 if rest walkable-ish
-      const walkOnly = hasWalkLineClear(creature.area, a, b, {
-        owner: creature,
-        checkCreatures: false,
-      });
-      if(!walkOnly.ok) return { score: 0, blockingCreatureId };
-      // keep scanning for harder fails
-      continue;
-    }
-    // Soft: allow if midpoint walkable
-    _tmp.lerpVectors(a, b, 0.5);
-    if(typeof creature.area.isPointWalkable === 'function' && !creature.area.isPointWalkable(_tmp)){
-      return { score: 0, blockingCreatureId };
-    }
-  }
-  if(blockingCreatureId != null){
-    return { score: 1, blockingCreatureId };
+    if(hit.blockingCreatureId == null) return { score: 0 };
+    return { score: 1, blockingCreatureId: hit.blockingCreatureId };
   }
   return { score: 2 };
+}
+
+/**
+ * Tell the creature in the way which side to take if it has to go round too:
+ * the same one when the two face each other, else the opposite.
+ */
+function assignBlockerSide(creature: Creature, blocker: Creature): void {
+  const mine = creature.getFacingVector?.();
+  const theirs = blocker.getFacingVector?.();
+  const headOn = !!mine && !!theirs && mine.x * theirs.x + mine.y * theirs.y < 0;
+  const side = !!creature.detourOtherSide;
+  blocker.detourOtherSide = headOn ? side : !side;
 }
 
 /**
@@ -298,13 +275,12 @@ export function buildPathAroundCreature(
     getCreaturePersonalSpace(blocker) +
     HEX_EXTRA_SPACE;
   const facing = creature.getFacing?.() ?? creature.rotation?.z ?? 0;
-  const hex = computeHexPoints(blocker.position, r, facing, creature.area).map((p) =>
-    snapWalkable(creature, p)
-  );
+  const hex = computeHexPoints(blocker.position, r, facing, creature.area);
 
   // : if path *end* is inside the hex, abort (return -2)
   const endPt = path.points[path.points.length - 1].vector;
   if(isPointInHex(hex, endPt)){
+    assignBlockerSide(creature, blocker);
     return { spliced: false };
   }
 
@@ -327,12 +303,12 @@ export function buildPathAroundCreature(
 
   const ignoreIds = [blocker.id];
 
-  // Two ways round the hex, entry point → corners → exit point. The clockwise
-  // way wins a tie; neither clear means no detour.
-  const arcs = [
-    buildHexArc(hex, ee, 1),
-    buildHexArc(hex, ee, -1),
-  ];
+  // Two ways round the hex, entry point → corners → exit point. The side this
+  // creature is due to take wins a tie; neither clear means no detour.
+  const first = !!creature.detourOtherSide;
+  const sides = [first, !first];
+  const arcs = sides.map((other) => buildHexArc(hex, ee, other ? -1 : 1));
+  let bestSide = first;
   let bestArc: Vector3[] | undefined;
   let bestScore = 0;
   let foundEnemyId: number | undefined;
@@ -342,6 +318,7 @@ export function buildPathAroundCreature(
     if(scored.score > bestScore){
       bestScore = scored.score;
       bestArc = arcs[a];
+      bestSide = sides[a];
       foundEnemyId = scored.blockingCreatureId;
     }
   }
@@ -388,6 +365,10 @@ export function buildPathAroundCreature(
   ){
     return { spliced: false };
   }
+
+  // Next time it starts with the other side.
+  creature.detourOtherSide = !bestSide;
+  assignBlockerSide(creature, blocker);
 
   path.points = next;
   path.points[path.points.length - 1].end = true;

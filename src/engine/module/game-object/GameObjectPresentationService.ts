@@ -184,6 +184,11 @@ export class GameObjectPresentationService {
 
   updateShadowBlobOrientation(){
     if(!this.host.shadowBlobModel) return;
+    // The model already leans with the ground, and the blob with it.
+    if((this.host as { leaning?: boolean }).leaning){
+      this.host.shadowBlobModel.quaternion.identity();
+      return;
+    }
     const normal = this.host.getGroundNormalForShadowBlob();
     if(normal.lengthSq() < 1e-8) return;
     this.shadowBlobQuaternion.setFromUnitVectors(this.shadowBlobUp, normal);

@@ -28,6 +28,8 @@ export type ClippedLineSegmentResult = {
    */
   hasWallNormal: boolean;
   wallNormal: Vector3;
+  /** The line started on the walkmesh and was followed from face to face. */
+  traced: boolean;
 };
 
 const _hit = new Vector3();
@@ -41,6 +43,7 @@ const _clipResult: ClippedLineSegmentResult = {
   maxZ: 0,
   hasWallNormal: false,
   wallNormal: new Vector3(),
+  traced: false,
 };
 
 /** Portal hop distances past the seam (live 07j↔02b needs >5cm). */
@@ -239,6 +242,7 @@ export function clippedLineSegmentWalkable(
   clearPoint.copy(origin);
   _clipResult.hasWallNormal = false;
   _clipResult.wallNormal.set(0, 0, 0);
+  _clipResult.traced = false;
   if(!area?.walkFaces?.length){
     return finishClip(true, 1, origin.z, origin.z);
   }
@@ -258,6 +262,7 @@ export function clippedLineSegmentWalkable(
     return finishClip(true, 0, origin.z, origin.z);
   }
 
+  _clipResult.traced = true;
   let curX = origin.x;
   let curY = origin.y;
   let curZ = origin.z;

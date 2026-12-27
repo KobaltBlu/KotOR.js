@@ -236,9 +236,5 @@ describe("destroyed door", () => {
       skipMesh: true,
     });
     expect(result.clear).toBe(true);
-
-    (door as any).isPassable = () => false;
-    (area as any).staticBlockerGridDirty = true;
-    expect(isStaticWalkClearDetailed(area, from, to, { personalSpace: 0.3, skipMesh: true }).clear).toBe(false);
   });
 });

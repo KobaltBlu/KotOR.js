@@ -162,7 +162,7 @@ describe("placeable desk footprint start-overlap escape", () => {
     expect(soft.clear).toBe(false);
   });
 
-  it("softClearStartOverlap allows leaving when start-circle already touches an edge", () => {
+  it("allows leaving an edge the start already touches, with or without soft-clear", () => {
     const wok = makeDesk1Wok(headerPos);
     composeObjectWalkmeshLocalToWorld(
       wok.matrixWorld, plcPos, new Euler(0, 0, 0), headerPos
@@ -175,7 +175,7 @@ describe("placeable desk footprint start-overlap escape", () => {
       personalSpace: 0.4,
       softClearStartOverlap: false,
     });
-    expect(hard.clear).toBe(false);
+    expect(hard.clear).toBe(true);
     const soft = isStaticWalkClearOnWalkMesh(wok, from, to, {
       personalSpace: 0.4,
       softClearStartOverlap: true,

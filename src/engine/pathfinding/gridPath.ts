@@ -5,7 +5,7 @@ import type { GameObject } from "@engine/module/game-object/GameObject";
 import { getCreaturePersonalSpace, getPathPersonalSpace } from "@engine/combat/attackRange";
 import { isCreatureCapsuleClear } from "@engine/pathfinding/creatureCapsuleClear";
 import { hasClearWalkLine, hasWalkLineClear } from "@engine/pathfinding/walkLineClear";
-import { smoothSelection } from "@engine/pathfinding/smoothNodeSelection";
+import { DENSIFY_MIN_FINE, smoothSelection } from "@engine/pathfinding/smoothNodeSelection";
 
 /**
  * Finds a way on a grid of cells one personal space wide, for areas without
@@ -198,7 +198,7 @@ export function buildGridPath(
     cellsLeft = MAX_CELLS_PER_PASS;
     if(!search(0, 0, startAlong + extra, 0, startAlong)) continue;
     const world = route.map((step, index) => position(step.side, step.along, index === 0, new Vector3()));
-    return smoothSelection(area, world, options.owner);
+    return smoothSelection(area, world, options.owner, { coarseMinLength: DENSIFY_MIN_FINE });
   }
   return undefined;
 }

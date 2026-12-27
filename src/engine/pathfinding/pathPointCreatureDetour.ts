@@ -1,90 +1,31 @@
-import { Vector3 } from "@math";
-import type { Area } from "@engine/module/area/Area";
+import type { Vector3 } from "@math";
 import type { Creature } from "@engine/module/creature/Creature";
 import type { GameObject } from "@engine/module/game-object/GameObject";
 import { getCreaturePersonalSpace, getPathPersonalSpace } from "@engine/combat/attackRange";
-import { isPthStaticEdgeBlockedLive } from "@engine/pathfinding/pthEdgeClear";
 
 /**
- * PathPointDFSGenerateSuccessors creature detour:
- * When creature capsule clear fails, cost = |A→offset| + |offset→B| where
- * offset = blocker.pos + normalize(⊥(B−A)) * (blocker.perspace + self.perspace).
- *
- * JS also evaluates the opposite perpendicular and prefers the clearer/shorter side.
+ * Length of the walk from→to when it has to swing out past a creature
+ * standing on it: by way of a point to the left of the creature, both their
+ * personal spaces away. Only the length counts for the route; the walker finds
+ * its own way round when it gets there.
  *
  * @file pathPointCreatureDetour.ts
  */
-
-export type CreatureEdgeDetour = {
-  /** Edge traversal cost (detour length). */
-  cost: number;
-  /** Waypoint to splice between A and B when walking the edge. */
-  detour: Vector3;
-  blockerId: number;
-};
-
-/**
- * Compute -style detour around a creature blocking A→B.
- */
-export function computeCreatureEdgeDetour(
-  area: Area | undefined,
+export function creatureDetourLength(
   from: Vector3,
   to: Vector3,
   blocker: GameObject,
   owner?: GameObject
-): CreatureEdgeDetour | undefined {
-  if(!blocker?.position) return undefined;
-
+): number {
   const dx = to.x - from.x;
   const dy = to.y - from.y;
   const len = Math.hypot(dx, dy);
-  if(len < 1e-6) return undefined;
+  if(len < 1e-6) return len;
 
-  const selfSpace = getPathPersonalSpace(owner as Creature);
-  const blockSpace = getPathPersonalSpace(blocker as Creature)
-    || getCreaturePersonalSpace(blocker as Creature);
-  const radius = selfSpace + blockSpace;
-
-  // : perp = normalize(-(By-Ay), Bx-Ax)
-  const px = -dy / len;
-  const py = dx / len;
-
-  const sides = [
-    new Vector3(
-      blocker.position.x + px * radius,
-      blocker.position.y + py * radius,
-      from.z
-    ),
-    new Vector3(
-      blocker.position.x - px * radius,
-      blocker.position.y - py * radius,
-      from.z
-    ),
-  ];
-
-  let best: CreatureEdgeDetour | undefined;
-  let bestScore = Infinity;
-
-  for(let i = 0; i < sides.length; i++){
-    let detour = sides[i];
-    if(area && typeof area.getNearestWalkablePoint === 'function'){
-      detour = area.getNearestWalkablePoint(detour, selfSpace * 0.5);
-    }
-    const cost =
-      Math.hypot(detour.x - from.x, detour.y - from.y) +
-      Math.hypot(to.x - detour.x, to.y - detour.y);
-
-    // Thin static only — full hasClearWalkLine is locomotion-grade (too heavy for DFS).
-    const clear = !area || (
-      !isPthStaticEdgeBlockedLive(area, from, detour, selfSpace) &&
-      !isPthStaticEdgeBlockedLive(area, detour, to, selfSpace)
-    );
-    const score = cost + (clear ? 0 : 1000);
-    if(score < bestScore){
-      bestScore = score;
-      best = { cost, detour, blockerId: blocker.id };
-    }
-  }
-
-  return best;
+  const reach = getPathPersonalSpace(owner as Creature) + (
+    getPathPersonalSpace(blocker as Creature) || getCreaturePersonalSpace(blocker as Creature)
+  );
+  const x = blocker.position.x - dy / len * reach;
+  const y = blocker.position.y + dx / len * reach;
+  return Math.hypot(x - from.x, y - from.y) + Math.hypot(to.x - x, to.y - y);
 }

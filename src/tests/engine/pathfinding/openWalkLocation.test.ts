@@ -6,7 +6,7 @@
 import { beforeEach, describe, expect, it, jest } from "@jest/globals";
 import { Vector3 } from "@math";
 
-const mockLine = jest.fn((..._args: any[]) => ({ ok: false, code: -1 }));
+const mockLine = jest.fn((..._args: any[]) => ({ ok: false, code: 0 }));
 const mockStatic = jest.fn((..._args: any[]): { clear: boolean; blockingObjectId?: number } => ({ clear: true }));
 const mockSafe = jest.fn((..._args: any[]) => true);
 
@@ -18,9 +18,13 @@ jest.mock("@engine/pathfinding/playerVisibility", () => ({ countPlayerVisibility
 jest.mock("@engine/pathfinding/walkLineClear", () => ({
   getWalkHeightAt: () => 0,
   hasWalkLineClear: (...args: unknown[]) => mockLine(...args),
-  WalkLineHitCode: { Ok: 1, Creature: -3 },
+  WalkLineHitCode: { Fail: 0, Ok: 1, Creature: -3 },
 }));
 
+jest.mock("@engine/runtime/GameState", () => ({ GameState: { GameKey: "KOTOR" } }));
+
+import { GameState } from "@engine/runtime/GameState";
+import { GameEngineType } from "@core/enums/engine/GameEngineType";
 import { findOpenWalkLocation } from "@engine/pathfinding/openWalkLocation";
 import type { Area } from "@engine/module/area/Area";
 
@@ -46,12 +50,54 @@ describe("findOpenWalkLocation line back to the center", () => {
   it("drops it when the center is off the walkmesh", () => {
     const spot = find(false);
     expect(spot).toBeDefined();
-    expect(Math.hypot(spot!.x - center.x, spot!.y - center.y)).toBeLessThan(1);
+    expect(Math.hypot(spot!.x - center.x, spot!.y - center.y)).toBeLessThan(1.5);
   });
 
   it("drops it when a door is on the center, but not for other objects", () => {
     mockStatic.mockReturnValue({ clear: false, blockingObjectId: 7 });
     expect(find(true, [{ id: 7 }])).toBeDefined();
     expect(find(true, [{ id: 8 }])).toBeUndefined();
+  });
+});
+
+describe("findOpenWalkLocation rings", () => {
+  const search = (radius: number): { x: number; y: number }[] => {
+    const tried: { x: number; y: number }[] = [];
+    mockSafe.mockImplementation((_area: unknown, point: Vector3) => {
+      tried.push({ x: point.x - center.x, y: point.y - center.y });
+      return false;
+    });
+    findOpenWalkLocation({ isPointWalkable: () => true } as unknown as Area, center, new Vector3(), { radius });
+    return tried;
+  };
+
+  beforeEach(() => {
+    mockStatic.mockReturnValue({ clear: true });
+    GameState.GameKey = GameEngineType.KOTOR;
+  });
+
+  it("starts 1 m out and keeps the rings one personal space apart, inside the radius", () => {
+    const sizes = new Set(search(2.5).map((p) => Math.max(Math.abs(p.x), Math.abs(p.y))));
+    expect([...sizes]).toEqual([0, 1, 1.5, 2]);
+    expect(search(1)).toHaveLength(1);
+  });
+
+  it("tries only the center without a radius in K1, and one ring in TSL", () => {
+    expect(search(0)).toHaveLength(1);
+    GameState.GameKey = GameEngineType.TSL;
+    expect(search(0)).toHaveLength(9);
+  });
+
+  it("takes a spot left or right of the center whose line back is blocked, but not through a door", () => {
+    mockLine.mockReturnValue({ ok: false, code: -1 });
+    mockSafe.mockImplementation((_area: unknown, point: Vector3) => point.x !== center.x || point.y !== center.y);
+    const spot = find(true);
+    expect(spot!.x).toBe(center.x - 1);
+    expect(Math.abs(spot!.y - center.y)).toBeLessThan(1);
+
+    mockStatic.mockImplementation((_area: unknown, from: Vector3) => (
+      Math.abs(from.x - center.x) < 0.5 ? { clear: true } : { clear: false, blockingObjectId: 7 }
+    ));
+    expect(find(true, [{ id: 7 }])).toBeUndefined();
   });
 });

@@ -2,6 +2,7 @@ import { CatmullRomCurve3, Color, Vector3 } from "@math";
 import { PathPoint } from "@engine/pathfinding/PathPoint";
 import type { GameObject } from "@engine/module/game-object/GameObject";
 import { GameState } from "@engine/runtime/GameState";
+import { GameEngineType } from "@core/enums/engine/GameEngineType";
 import { smoothCornerOptimizeRestartable, type SmoothCornerResume } from "@engine/pathfinding/cornerSmoothing";
 import { DebugDraw, DebugDrawChannel } from "@engine/debug/DebugDraw";
 import {
@@ -9,8 +10,8 @@ import {
   SMOOTH_SELECTION_BUDGET_MS,
   type SmoothSelectionResume,
 } from "@engine/pathfinding/smoothNodeSelection";
-import { computeCreatureEdgeDetour } from "@engine/pathfinding/pathPointCreatureDetour";
-import { pathPointDfsSearch } from "@engine/pathfinding/pathPointDfs";
+import { creatureDetourLength } from "@engine/pathfinding/pathPointCreatureDetour";
+import { pathPointDfsSearch, TSL_MAX_ROUTE_POINTS } from "@engine/pathfinding/pathPointDfs";
 import type { PathPointDfsTransTable } from "@engine/pathfinding/PathPointDfsTransTable";
 import { isCreatureCapsuleClear } from "@engine/pathfinding/creatureCapsuleClear";
 import { isPthStaticEdgeBlocked } from "@engine/pathfinding/pthEdgeClear";
@@ -63,9 +64,6 @@ export class ComputedPath {
   readonly debugDrawId = DebugDraw.newId('computedpath');
   enableHelper: boolean = false;
 
-  /** Detour waypoint when parent→child went around a creature (cost geometry). */
-  private edgeDetours = new WeakMap<PathPoint, Vector3>();
-
   constructor(owner: GameObject, origin: PathPoint = undefined, destination: PathPoint = undefined){
     this.owner = owner;
     this.origin = origin;
@@ -100,7 +98,6 @@ export class ComputedPath {
     timeBudgetMs?: number;
     resume?: PathPointDfsResume;
   } = {}): ComputedPath {
-    this.edgeDetours = new WeakMap();
     this.incomplete = false;
     this.dfsResume = undefined;
     this.smoothResume = undefined;
@@ -131,9 +128,9 @@ export class ComputedPath {
       timeBudgetMs,
       transTable: sameEndpoints ? resume.transTable : undefined,
       costBudget: sameEndpoints ? resume.costBudget : undefined,
+      maxRoutePoints: GameState.GameKey === GameEngineType.TSL ? TSL_MAX_ROUTE_POINTS : undefined,
     });
 
-    this.edgeDetours = result.detours;
     this.incomplete = !!result.timedOut;
     if(result.end && (result.ok || result.timedOut)){
       this.reconstructPath(result.end);
@@ -159,14 +156,7 @@ export class ComputedPath {
     this.points = [];
     while(curr){
       this.points.push(curr);
-      const parent = curr.parent;
-      const detour = this.edgeDetours.get(curr);
-      if(detour && parent){
-        const mid = PathPoint.FromVector3(detour);
-        mid.setArea(curr.area ?? parent.area);
-        this.points.push(mid);
-      }
-      curr = parent;
+      curr = curr.parent;
     }
     this.points.reverse();
   }
@@ -177,9 +167,9 @@ export class ComputedPath {
    * Do not call hasWalkLineClear here (clip/samples/room BFS are for direct-line,
    * smooth, and drive/hop validation — see walkLineClear.ts).
    * cost < 0 = blocked (static door / placeable). Non-static doors keep the edge.
-   * Creature on line → detour length + splice waypoint.
+   * A creature in the way makes the edge as long as the walk round it.
    */
-  private evaluateEdge(from: PathPoint, to: PathPoint): { cost: number; detour?: Vector3 } {
+  private evaluateEdge(from: PathPoint, to: PathPoint): { cost: number } {
     const dist = from.vector.distanceTo(to.vector);
     const area = from.area ?? this.owner?.area;
     if(!area) return { cost: dist };
@@ -196,11 +186,7 @@ export class ComputedPath {
       const blocker =
         area.creatures?.find((c) => c.id === creatures.blockingCreatureId) ??
         GameState.PartyManager?.party?.find((c) => c.id === creatures.blockingCreatureId);
-      if(blocker){
-        const d = computeCreatureEdgeDetour(area, from.vector, to.vector, blocker, this.owner);
-        if(d) return { cost: d.cost, detour: d.detour };
-      }
-      return { cost: dist + Math.max(1.0, dist * 0.5) };
+      return { cost: blocker ? creatureDetourLength(from.vector, to.vector, blocker, this.owner) : -1 };
     }
 
     return { cost: dist };

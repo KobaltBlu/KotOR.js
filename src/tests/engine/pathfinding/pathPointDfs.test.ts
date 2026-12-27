@@ -121,4 +121,38 @@ describe('pathPointDfsSearch deepening', () => {
     expect(result.ok).toBe(false);
     expect(result.timedOut).toBe(false);
   });
+
+  test('does not settle for a dead end near the goal', () => {
+    const origin = node(0, 0);
+    const near = node(9, 0);
+    const destination = node(10, 0);
+    link(origin, near);
+
+    const result = pathPointDfsSearch({
+      origin: origin as any,
+      destination: destination as any,
+      evaluateEdge: cost,
+      timeBudgetMs: 0,
+    });
+
+    expect(result.ok).toBe(false);
+  });
+
+  test('a route limit stops routes that need more path points', () => {
+    const search = (points: number, maxRoutePoints?: number) => {
+      const chain = Array.from({ length: points + 2 }, (_, i) => node(i, 0));
+      for(let i = 1; i < chain.length; i++) link(chain[i - 1], chain[i]);
+      return pathPointDfsSearch({
+        origin: chain[0] as any,
+        destination: chain[chain.length - 1] as any,
+        evaluateEdge: cost,
+        timeBudgetMs: 0,
+        maxRoutePoints,
+      }).ok;
+    };
+    // The point next to the destination is not counted.
+    expect(search(52, 51)).toBe(true);
+    expect(search(53, 51)).toBe(false);
+    expect(search(300)).toBe(true);
+  });
 });

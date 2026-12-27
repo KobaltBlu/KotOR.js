@@ -114,21 +114,22 @@ describe("placeable partpile wedge escape", () => {
   const origin = new Vector3(56.8347905690174, 67.99589535341013, 0.005);
   const radius = 0.4;
 
-  it("hard-blocks every lateral probe while wedged (no soft-clear)", () => {
+  it("without soft-clear, blocks the way past the pile's corner but not the way out", () => {
     const south = makePartpileWok(headerPos);
     composeObjectWalkmeshLocalToWorld(
       south.matrixWorld, southPos, new Euler(0, 0, 0), headerPos
     );
-    const east = origin.clone();
-    east.x += 0.5;
-    const hard = isStaticWalkClearOnWalkMesh(south, origin, east, {
+    // The corner that touches the mover lies to the west, so it is behind
+    // a mover heading east.
+    const step = (dx: number) => isStaticWalkClearOnWalkMesh(south, origin, new Vector3(origin.x + dx, origin.y, origin.z), {
       personalSpace: radius,
       softClearStartOverlap: false,
-    });
-    expect(hard.clear).toBe(false);
+    }).clear;
+    expect(step(-0.5)).toBe(false);
+    expect(step(0.5)).toBe(true);
   });
 
-  it("softClearStartOverlap allows dest-only escape east of the wedge", () => {
+  it("lets the mover out east of the wedge, with or without soft-clear", () => {
     const southWok = makePartpileWok(headerPos);
     const northWok = makePartpileWok(headerPos);
     const south = makePlaceable(138, southPos, southWok, headerPos);
@@ -145,7 +146,7 @@ describe("placeable partpile wedge escape", () => {
       skipMesh: true,
       softClearStartOverlap: false,
     });
-    expect(hard.clear).toBe(false);
+    expect(hard.clear).toBe(true);
 
     const soft = isStaticWalkClearDetailed(area, origin, dest, {
       personalSpace: radius,

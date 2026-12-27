@@ -422,6 +422,7 @@ export function hasWalkLineClear(
   }
 
   // Clipped line per room before non-walk / creature tests
+  let tracedOnMesh = false;
   if(checkClip && area.walkFaces?.length){
     const clip = clippedLineSegmentWalkable(area, origin, dest);
     if(!clip.ok){
@@ -433,6 +434,7 @@ export function hasWalkLineClear(
         clearT: clip.clearT,
       };
     }
+    tracedOnMesh = clip.traced === true && clip.clearT >= 1;
     // The ground may rise or fall any distance along the way.
     if(clip.minZ < bandLow.z) bandLow.z = clip.minZ;
     if(clip.maxZ > bandHigh.z) bandHigh.z = clip.maxZ;
@@ -484,8 +486,10 @@ export function hasWalkLineClear(
     }
   }
 
+  // A line followed over the walkmesh from face to face needs none of the
+  // guesses below about rooms, steps in height or ground to either side.
   let startRoom: AreaRoom | undefined;
-  if(checkRooms){
+  if(checkRooms && !tracedOnMesh){
     startRoom = getRoomAtPoint(area, origin, candidateFaces);
     const endRoom = getRoomAtPoint(area, dest, candidateFaces);
     // Only fail when both endpoints map to walk faces AND walk-transition
@@ -562,7 +566,7 @@ export function hasWalkLineClear(
 
     const z = getWalkHeightAt(area, _sample, candidateFaces);
     if(!isNaN(z)){
-      if(Math.abs(z - prevZ) > maxDz){
+      if(!tracedOnMesh && Math.abs(z - prevZ) > maxDz){
         refineClearPoint(area, origin, dest, clearT, t, clearPoint, perspace);
         return {
           ok: false,
@@ -575,7 +579,7 @@ export function hasWalkLineClear(
       _sample.z = z;
     }
 
-    if(perspace > 0.05){
+    if(!tracedOnMesh && perspace > 0.05){
       let ringBlocked = false;
       for(let a = 0; a < 4; a++){
         const ang = (a * Math.PI) / 2;

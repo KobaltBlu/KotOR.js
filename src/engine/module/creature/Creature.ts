@@ -7,7 +7,8 @@ import { CreatureConcealment } from "@engine/module/creature/CreatureConcealment
 import { GFFObject } from "@core/resource/GFFObject";
 import { GpuOdysseyModel } from "@engine/render/gpu/GpuOdysseyModel";
 import type { ModelPlayEvent } from "@engine/render/sceneNode";
-import { Vector3 } from "@math";
+import { Quaternion, Vector3 } from "@math";
+import { updateGroundTilt } from "@engine/module/creature/groundTilt";
 import { GameObject } from "@engine/module/game-object/GameObject";
 import type { Item } from "@engine/module/Item";
 import type { AreaRoom } from "@engine/module/area/AreaRoom";
@@ -638,12 +639,16 @@ export class Creature extends GameObject {
    * TestDistance fails before giving up (hex while < 6).
    */
   pathBlockFailCount: number;
+  /** Which way round a creature in the way to try first. */
+  detourOtherSide = false;
   /**
    * Camera-relative client controller state.
    * Used for direct WASD / stick; ActionDrive remains the discrete server path.
    */
   playerControl: PlayerCamRelativeState;
-  groundTilt: Vector3;
+  /** Lean the ground called for last frame, and whether the model leans now. */
+  groundTilt = new Quaternion();
+  leaning = false;
   up: Vector3;
   declare lipObject: LIPObject;
   walk: boolean;
@@ -1002,7 +1007,6 @@ export class Creature extends GameObject {
     this.forcePushAnimPhase = -1;
 
     // this.groundFace = undefined;
-    this.groundTilt = new Vector3();
     this.up = new Vector3(0, 0, 1);
 
     this.lockDialogOrientation = false;
@@ -1368,6 +1372,7 @@ export class Creature extends GameObject {
       }
 
       this.animationService.updateStationaryTurnAnimation();
+      updateGroundTilt(this);
       this.equipmentService.updateWearableEquipment(delta);
 
       if(!this.position.equals(this.lastPosition)){

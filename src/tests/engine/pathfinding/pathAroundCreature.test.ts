@@ -2,7 +2,7 @@
  * buildPathAroundCreature — FindEntryAndExit miss must not splice (return 0).
  * @jest-environment node
  */
-import { describe, expect, it, jest } from "@jest/globals";
+import { afterEach, describe, expect, it, jest } from "@jest/globals";
 import { Vector3 } from "@math";
 import { ComputedPath } from "@engine/pathfinding/ComputedPath";
 import { PathPoint } from "@engine/pathfinding/PathPoint";
@@ -20,8 +20,9 @@ jest.mock("@engine/combat/attackRange", () => ({
   getCreaturePersonalSpace: () => 0.4,
 }));
 
+let mockLine: (from: Vector3, to: Vector3) => { ok: boolean; blockingCreatureId?: number } = () => ({ ok: true });
 jest.mock("@engine/pathfinding/walkLineClear", () => ({
-  hasWalkLineClear: () => ({ ok: true }),
+  hasWalkLineClear: (_area: unknown, from: Vector3, to: Vector3) => mockLine(from, to),
 }));
 
 jest.mock("@engine/pathfinding/openWalkLocation", () => ({
@@ -138,5 +139,55 @@ describe("buildPathAroundCreature", () => {
       buildPathAroundCreature(creature, blocker);
     }
     expect(creature.getComputedPath()!.points.length).toBe(1);
+  });
+});
+
+describe("which way round", () => {
+  afterEach(() => { mockLine = () => ({ ok: true }); });
+
+  const route = () => [new Vector3(0.1, 0, 0), new Vector3(5, 0, 0)];
+  const detourY = (creature: Creature) => {
+    const ys = creature.getComputedPath()!.points.map((p) => p.vector.y);
+    return ys.reduce((far, y) => Math.abs(y) > Math.abs(far) ? y : far, 0);
+  };
+  const facing = (x: number) => ({ getFacingVector: () => new Vector3(x, 0, 0) });
+  const pair = (blockerFacing: number) => {
+    const creature = Object.assign(makeCreature(new Vector3(-5, 0, 0), route()), facing(1));
+    const blocker = { id: 9, position: new Vector3(0, 0.05, 0), ...facing(blockerFacing) } as unknown as Creature;
+    creature.area.creatures = [blocker];
+    return { creature, blocker };
+  };
+
+  it("alternates sides from one detour to the next", () => {
+    const { creature, blocker } = pair(1);
+    expect(buildPathAroundCreature(creature, blocker).spliced).toBe(true);
+    const first = detourY(creature);
+    creature.getComputedPath()!.points = ComputedPath.FromVector3List(route()).points;
+    expect(buildPathAroundCreature(creature, blocker).spliced).toBe(true);
+    expect(Math.sign(detourY(creature))).toBe(-Math.sign(first));
+  });
+
+  it("gives a creature met head-on the same side, one going the same way the other", () => {
+    const met = pair(-1);
+    buildPathAroundCreature(met.creature, met.blocker);
+    expect(met.blocker.detourOtherSide).toBe(met.creature.detourOtherSide);
+    const followed = pair(1);
+    buildPathAroundCreature(followed.creature, followed.blocker);
+    expect(followed.blocker.detourOtherSide).toBe(!followed.creature.detourOtherSide);
+  });
+
+  it("goes the other way when the first is blocked, and nowhere when both are", () => {
+    const open = pair(1);
+    buildPathAroundCreature(open.creature, open.blocker);
+    const usual = Math.sign(detourY(open.creature));
+
+    const half = pair(1);
+    mockLine = (from, to) => ({ ok: Math.sign(from.y + to.y) !== usual });
+    expect(buildPathAroundCreature(half.creature, half.blocker).spliced).toBe(true);
+    expect(Math.sign(detourY(half.creature))).toBe(-usual);
+
+    const shut = pair(1);
+    mockLine = () => ({ ok: false });
+    expect(buildPathAroundCreature(shut.creature, shut.blocker).spliced).toBe(false);
   });
 });

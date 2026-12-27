@@ -4,48 +4,38 @@ import type { GameObject } from "@engine/module/game-object/GameObject";
 import { hasClearWalkLine } from "@engine/pathfinding/walkLineClear";
 
 /**
- * Approximate SmoothSelectNodes
- * SmoothSelectNodesRestartable + SmoothSelectionRestartable.
+ * Smooths a route in three passes:
+ *   2: split legs of 5 m or more into 1 m pieces
+ *   3: skip ahead to the farthest point in clear reach, splitting each leg
+ *      walked so the next look ahead starts 1 m further on
+ *   4: skip ahead once more without splitting
  *
- * SmoothSelectionRestartable :
- * state stage 2: densify only — arg5=1, arg6=0, arg7=**5.0**
- * state stage 3: densify + look-ahead string-pull — (1, 1, **1.1**)
- * state stage 4: string-pull only — (0, 1, 1.1)
- *
- * Time budget: compares Exo high-res delta to constant (=10000);
- * JS uses ~10ms wall clock and may return mid-pipeline with resume
- * (state + mid-pass densify cursor state/state/state).
+ * A pass may stop when its time runs out and carry on in a later frame.
  *
  * @file smoothNodeSelection.ts
  */
 
 const DENSIFY_STEP = 1.0;
-/** Pass-1 threshold (SmoothSelectionRestartable first call). */
+/** Shortest leg the first pass splits. */
 const DENSIFY_MIN_COARSE = 5.0;
-/** Pass-2/3 threshold. */
-const DENSIFY_MIN_FINE = 1.1;
-/** constant = 10000 timer ticks ≈ 10ms wall slice. */
+/** Shortest leg the later passes split; grid routes use it from the start. */
+export const DENSIFY_MIN_FINE = 1.1;
+/** Time one call may spend before it hands back to the next frame. */
 export const SMOOTH_SELECTION_BUDGET_MS = 10;
 
-/** SmoothSelectionRestartable stage. */
 export type SmoothSelectionStage = 2 | 3 | 4;
 
-/**
- * Resume across frames when SmoothSelectNodesRestartable returns 1.
- * Working polyline is the input for the next stage (or current if mid-stage).
- * Densify cursor matches engine behavior/132/133 on CPathfindInformation.
- */
+/** Where a pass stopped. */
 export type SmoothSelectionResume = {
   stage: SmoothSelectionStage;
+  /** Points the unfinished pass reads. */
+  source: Vector3[];
+  /** Points it has put out so far. */
   working: Vector3[];
-  /** Input polyline for the current densify pass. */
-  source?: Vector3[];
-  /** state — next source index to consume (1..source.length). */
-  srcIndex?: number;
-  /** state — remaining inserts along the current edge. */
-  densifyStack?: Vector3[];
-  /** state — densify stack depth; -1 = idle. */
-  densifyStackDepth?: number;
+  /** Index of the last source point it reached. */
+  srcIndex: number;
+  /** Points still to walk on the leg being split, nearest last. */
+  densifyStack: Vector3[];
 };
 
 export type SmoothSelectionResult = {
@@ -59,161 +49,9 @@ export type DensifyRestartableResult = {
   timedOut: boolean;
   srcIndex: number;
   densifyStack: Vector3[];
+  /** Points left on the stack; -1 once the pass is done. */
   densifyStackDepth: number;
 };
-
-function cloneVecList(points: Vector3[]): Vector3[] {
-  return points.map((p) => p.clone());
-}
-
-/**
- * Build insert points along segment a→b when length ≥ minLength (densify).
- */
-function buildEdgeInserts(
-  a: Vector3,
-  b: Vector3,
-  step: number,
-  minLength: number
-): Vector3[] {
-  const dist = Math.hypot(b.x - a.x, b.y - a.y);
-  if(dist < minLength) return [];
-  const inserts: Vector3[] = [];
-  let remaining = dist;
-  while(remaining > step){
-    const t = 1 - (remaining - step) / dist;
-    if(t >= 0.999) break;
-    inserts.push(new Vector3(
-      a.x + (b.x - a.x) * t,
-      a.y + (b.y - a.y) * t,
-      a.z + (b.z - a.z) * t
-    ));
-    remaining -= step;
-  }
-  return inserts;
-}
-
-/**
- * Insert points along segments longer than `minLength` (densify).
- * Sync convenience — no time slice.
- */
-export function densifyPathPoints(
-  points: Vector3[],
-  step: number = DENSIFY_STEP,
-  minLength: number = DENSIFY_MIN_FINE
-): Vector3[] {
-  return densifyPathPointsRestartable(points, step, minLength).points;
-}
-
-/**
- * Budgeted densify with mid-edge resume (SmoothSelectNodesRestartable densify).
- * On abort: densifyStackDepth ≥ 0 and srcIndex points at the unfinished source vertex.
- */
-export function densifyPathPointsRestartable(
-  points: Vector3[],
-  step: number = DENSIFY_STEP,
-  minLength: number = DENSIFY_MIN_FINE,
-  options: {
-    shouldAbort?: () => boolean;
-    working?: Vector3[];
-    srcIndex?: number;
-    densifyStack?: Vector3[];
-    densifyStackDepth?: number;
-  } = {}
-): DensifyRestartableResult {
-  if(points.length < 2){
-    return {
-      points,
-      timedOut: false,
-      srcIndex: points.length,
-      densifyStack: [],
-      densifyStackDepth: -1,
-    };
-  }
-
-  const shouldAbort = options.shouldAbort;
-  const out: Vector3[] = options.working?.length
-    ? cloneVecList(options.working)
-    : [points[0].clone()];
-
-  let srcIndex = typeof options.srcIndex === 'number' ? options.srcIndex : 1;
-  let stack = options.densifyStack?.length
-    ? cloneVecList(options.densifyStack)
-    : [];
-  let stackDepth = typeof options.densifyStackDepth === 'number'
-    ? options.densifyStackDepth
-    : -1;
-
-  // Flush remaining inserts from a prior mid-edge abort
-  if(stackDepth > 0 && stack.length){
-    while(stack.length){
-      if(shouldAbort?.()){
-        return {
-          points: out,
-          timedOut: true,
-          srcIndex,
-          densifyStack: stack,
-          densifyStackDepth: stack.length,
-        };
-      }
-      out.push(stack.shift()!);
-    }
-    if(shouldAbort?.()){
-      return {
-        points: out,
-        timedOut: true,
-        srcIndex,
-        densifyStack: [],
-        densifyStackDepth: 0,
-      };
-    }
-    // Finish the edge by emitting the destination source vertex
-    if(srcIndex < points.length){
-      out.push(points[srcIndex].clone());
-      srcIndex++;
-    }
-    stackDepth = -1;
-  }
-
-  for(; srcIndex < points.length; srcIndex++){
-    if(shouldAbort?.()){
-      return {
-        points: out,
-        timedOut: true,
-        srcIndex,
-        densifyStack: [],
-        densifyStackDepth: -1,
-      };
-    }
-
-    const a = out[out.length - 1];
-    const b = points[srcIndex];
-    const inserts = buildEdgeInserts(a, b, step, minLength);
-
-    for(let k = 0; k < inserts.length; k++){
-      if(shouldAbort?.()){
-        const remaining = inserts.slice(k);
-        return {
-          points: out,
-          timedOut: true,
-          srcIndex,
-          densifyStack: remaining,
-          densifyStackDepth: remaining.length,
-        };
-      }
-      out.push(inserts[k]);
-    }
-
-    out.push(b.clone());
-  }
-
-  return {
-    points: out,
-    timedOut: false,
-    srcIndex: points.length,
-    densifyStack: [],
-    densifyStackDepth: -1,
-  };
-}
 
 /**
  * Line-of-sight answers keyed by the two point objects. Valid only while
@@ -243,7 +81,126 @@ function cachedClearWalkLine(
 }
 
 /**
- * Reduce a polyline by LOS string-pull. Returns a new array (may share Vector3 refs).
+ * Points along from→to, farthest first: `to` itself, then one every `step`
+ * back towards `from`.
+ */
+function splitLeg(from: Vector3, to: Vector3, length: number, step: number): Vector3[] {
+  const stack = [to];
+  for(let along = length - step; along > 1e-6; along -= step){
+    stack.push(new Vector3().lerpVectors(from, to, along / length));
+  }
+  return stack;
+}
+
+type PassState = {
+  out: Vector3[];
+  index: number;
+  stack: Vector3[];
+  done: boolean;
+};
+
+type PassOptions = {
+  /** Split legs at least this long; omit to leave legs whole. */
+  splitFrom?: number;
+  step?: number;
+  /** Whether `b` can be reached from `a` in a straight line; omit to visit every point. */
+  reaches?: (a: Vector3, b: Vector3) => boolean;
+  shouldAbort?: () => boolean;
+};
+
+/** One smoothing pass over `source`, from `state` until done or out of time. */
+function runPass(source: Vector3[], options: PassOptions, state?: Omit<PassState, "done">): PassState {
+  const last = source.length - 1;
+  const step = options.step ?? DENSIFY_STEP;
+  const out = state ? state.out.slice() : [source[0]];
+  let index = state?.index ?? 0;
+  let stack = state ? state.stack.slice() : [];
+
+  while(index < last || stack.length){
+    const from = out[out.length - 1];
+    let ahead = 0;
+    if(options.reaches){
+      for(let span = last - index; span > 0; span = span < 5 ? span - 1 : span >> 1){
+        if(options.reaches(from, source[index + span])){
+          ahead = span;
+          break;
+        }
+      }
+    }
+
+    let next: Vector3;
+    if(ahead){
+      index += ahead;
+      next = source[index];
+      stack = [];
+    }else if(stack.length){
+      next = stack.pop()!;
+    }else{
+      next = source[++index];
+    }
+
+    if(options.splitFrom != null){
+      const length = Math.hypot(next.x - from.x, next.y - from.y);
+      if(length >= options.splitFrom){
+        // Points already waiting beyond `next` stay below the new ones.
+        stack.push(...splitLeg(from, next, length, step));
+        next = stack.pop()!;
+      }
+    }
+    out.push(next);
+
+    if(options.shouldAbort?.() && (index < last || stack.length)){
+      return { out, index, stack, done: false };
+    }
+  }
+  return { out, index, stack, done: true };
+}
+
+/** Split every leg of at least `minLength` into `step` pieces. */
+export function densifyPathPoints(
+  points: Vector3[],
+  step: number = DENSIFY_STEP,
+  minLength: number = DENSIFY_MIN_FINE
+): Vector3[] {
+  return densifyPathPointsRestartable(points, step, minLength).points;
+}
+
+/** `densifyPathPoints` that can stop part-way along a leg and carry on later. */
+export function densifyPathPointsRestartable(
+  points: Vector3[],
+  step: number = DENSIFY_STEP,
+  minLength: number = DENSIFY_MIN_FINE,
+  options: {
+    shouldAbort?: () => boolean;
+    working?: Vector3[];
+    srcIndex?: number;
+    densifyStack?: Vector3[];
+    densifyStackDepth?: number;
+  } = {}
+): DensifyRestartableResult {
+  if(points.length < 2){
+    return { points, timedOut: false, srcIndex: 0, densifyStack: [], densifyStackDepth: -1 };
+  }
+  const pass = runPass(
+    points,
+    { splitFrom: minLength, step, shouldAbort: options.shouldAbort },
+    options.working?.length
+      ? { out: options.working, index: options.srcIndex ?? 0, stack: options.densifyStack ?? [] }
+      : undefined
+  );
+  return {
+    points: pass.out,
+    timedOut: !pass.done,
+    srcIndex: pass.index,
+    densifyStack: pass.stack,
+    densifyStackDepth: pass.done ? -1 : pass.stack.length,
+  };
+}
+
+/**
+ * Skip ahead to the farthest reachable point, over and over. Returns a new
+ * array that may share points with the input. If aborted, the unvisited tail
+ * is kept so the route stays connected.
  */
 export function smoothSelectNodes(
   area: Area | undefined,
@@ -253,70 +210,28 @@ export function smoothSelectNodes(
   losCache?: SmoothLosCache
 ): Vector3[] {
   if(!area || points.length <= 2) return points;
+  const pass = runPass(points, {
+    reaches: (a, b) => cachedClearWalkLine(area, a, b, owner, losCache),
+    shouldAbort,
+  });
+  return pass.done ? pass.out : withTail(points, pass);
+}
 
-  const out: Vector3[] = [points[0]];
-  let i = 0;
-  while(i < points.length - 1){
-    if(shouldAbort?.()) break;
-    let farthest = i + 1;
-
-    for(let j = points.length - 1; j > i + 1; j--){
-      if(cachedClearWalkLine(area, points[i], points[j], owner, losCache)){
-        farthest = j;
-        break;
-      }
-    }
-
-    // : when look-ahead fails and span≥5, binary-halve span
-    if(farthest === i + 1 && points.length - 1 - i >= 5){
-      let span = points.length - 1 - i;
-      while(span >= 5){
-        const mid = i + (span >> 1);
-        if(mid <= i + 1) break;
-        if(cachedClearWalkLine(area, points[i], points[mid], owner, losCache)){
-          farthest = mid;
-          break;
-        }
-        span >>= 1;
-      }
-    }
-
-    out.push(points[farthest]);
-    i = farthest;
-  }
-
-  // If aborted mid-pull, keep remaining tail so path stays connected
-  if(i < points.length - 1 && out[out.length - 1] !== points[points.length - 1]){
-    for(let k = i + 1; k < points.length; k++){
-      out.push(points[k]);
-    }
-  }
-  return out;
+/** What a stopped pass has so far, joined to the points it hasn't reached. */
+function withTail(source: Vector3[], pass: PassState): Vector3[] {
+  return [...pass.out, ...pass.stack.slice().reverse(), ...source.slice(pass.index + 1)];
 }
 
 export type SmoothSelectionOptions = {
   timeBudgetMs?: number;
   resume?: SmoothSelectionResume;
+  /** Shortest leg the first pass splits. */
+  coarseMinLength?: number;
 };
 
-function makeDensifyResume(
-  stage: SmoothSelectionStage,
-  densify: DensifyRestartableResult,
-  source: Vector3[]
-): SmoothSelectionResume {
-  return {
-    stage,
-    working: densify.points,
-    source: cloneVecList(source),
-    srcIndex: densify.srcIndex,
-    densifyStack: densify.densifyStack,
-    densifyStackDepth: densify.densifyStackDepth,
-  };
-}
-
 /**
- * SmoothSelectionRestartable three-pass pipeline.
- * May return early with `timedOut` + `resume` when wall budget exhausted.
+ * Run the three passes. With a time budget this may return early with
+ * `timedOut` and a `resume` to hand to the next call.
  */
 export function smoothSelectionRestartable(
   area: Area | undefined,
@@ -330,95 +245,45 @@ export function smoothSelectionRestartable(
 
   const budget = options.timeBudgetMs;
   const t0 = typeof performance !== 'undefined' ? performance.now() : 0;
-  const timedOut = (): boolean =>
-    budget != null && budget >= 0 && (performance.now() - t0) >= budget;
-  const shouldAbort = budget != null ? timedOut : undefined;
-  // Stage 4 string-pulls stage 3's output, whose points are the same objects,
-  // so its tests repeat stage 3's: answer them from the same call's results.
+  const shouldAbort = budget != null
+    ? (): boolean => budget >= 0 && (performance.now() - t0) >= budget
+    : undefined;
   const losCache: SmoothLosCache = new Map();
+  const reaches = (a: Vector3, b: Vector3) => cachedClearWalkLine(area, a, b, owner, losCache);
+  const passes: Record<SmoothSelectionStage, PassOptions> = {
+    2: { splitFrom: options.coarseMinLength ?? DENSIFY_MIN_COARSE, shouldAbort },
+    3: { splitFrom: DENSIFY_MIN_FINE, reaches, shouldAbort },
+    4: { reaches, shouldAbort },
+  };
 
-  let stage: SmoothSelectionStage = options.resume?.stage ?? 2;
-  let working = options.resume?.working
-    ? cloneVecList(options.resume.working)
-    : cloneVecList(points);
+  const resume = options.resume;
+  let source = resume?.source ?? points.map((p) => p.clone());
+  let state = resume
+    ? { out: resume.working, index: resume.srcIndex, stack: resume.densifyStack }
+    : undefined;
 
-  if(stage === 2){
-    const source = options.resume?.source?.length
-      ? options.resume.source
-      : points;
-    const densify = densifyPathPointsRestartable(
-      source,
-      DENSIFY_STEP,
-      DENSIFY_MIN_COARSE,
-      {
-        shouldAbort,
-        working: options.resume?.source ? options.resume.working : undefined,
-        srcIndex: options.resume?.srcIndex,
-        densifyStack: options.resume?.densifyStack,
-        densifyStackDepth: options.resume?.densifyStackDepth,
-      }
-    );
-    working = densify.points;
-    if(densify.timedOut){
+  for(let stage = resume?.stage ?? 2; stage <= 4; stage++){
+    const pass = runPass(source, passes[stage as SmoothSelectionStage], state);
+    if(!pass.done){
       return {
-        points: working,
+        points: withTail(source, pass),
         timedOut: true,
-        resume: makeDensifyResume(2, densify, source),
+        resume: {
+          stage: stage as SmoothSelectionStage,
+          source,
+          working: pass.out,
+          srcIndex: pass.index,
+          densifyStack: pass.stack,
+        },
       };
     }
-    stage = 3;
+    source = pass.out;
+    state = undefined;
   }
-
-  if(stage === 3){
-    const midDensify = !!(
-      options.resume?.stage === 3 &&
-      options.resume.source?.length &&
-      (options.resume.densifyStackDepth ?? -1) >= 0
-    );
-    const densifyInput = midDensify ? options.resume!.source! : working;
-    const densify = densifyPathPointsRestartable(
-      densifyInput,
-      DENSIFY_STEP,
-      DENSIFY_MIN_FINE,
-      midDensify
-        ? {
-            shouldAbort,
-            working: options.resume?.working,
-            srcIndex: options.resume?.srcIndex,
-            densifyStack: options.resume?.densifyStack,
-            densifyStackDepth: options.resume?.densifyStackDepth,
-          }
-        : { shouldAbort }
-    );
-    working = densify.points;
-    if(densify.timedOut){
-      return {
-        points: working,
-        timedOut: true,
-        resume: makeDensifyResume(3, densify, densifyInput),
-      };
-    }
-
-    working = smoothSelectNodes(area, working, owner, shouldAbort, losCache);
-    if(timedOut()){
-      return { points: working, timedOut: true, resume: { stage: 4, working } };
-    }
-    stage = 4;
-  }
-
-  if(stage === 4){
-    working = smoothSelectNodes(area, working, owner, shouldAbort, losCache);
-    if(timedOut()){
-      return { points: working, timedOut: true, resume: { stage: 4, working } };
-    }
-  }
-
-  return { points: working, timedOut: false };
+  return { points: source, timedOut: false };
 }
 
-/**
- * Sync convenience wrapper — completes all stages unless budget is set.
- */
+/** The three passes in one go, unless a time budget is set. */
 export function smoothSelection(
   area: Area | undefined,
   points: Vector3[],
