@@ -800,7 +800,7 @@ export class CombatAttackData {
 
   /** ResolveDamageShields after mitigated combat damage lands. */
   static resolveDamageShields(defender: Creature, attacker: Creature){
-    if(!defender || !attacker || defender === attacker || attacker.plot) return;
+    if(!defender || !attacker || defender === attacker) return;
 
     const effects = defender.effects || [];
     for(let i = 0; i < effects.length; i++){
@@ -813,7 +813,7 @@ export class CombatAttackData {
       if(diceCode > 0){
         amount += resolveDamageBonusCode(diceCode);
       }
-      if(amount < 1) amount = 1;
+      if(amount <= 0) continue;
 
       const typeFlags = shield.getDamageTypeFlags?.() ?? (effect.getInt(2) || 0);
       const damageEffect = new EffectDamage();

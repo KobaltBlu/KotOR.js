@@ -11,6 +11,21 @@ import { PazaakCards } from '@core/enums/minigames/PazaakCards';
 import { GameEngineType } from '@core/enums/engine/GameEngineType';
 import { PazaakManager } from '@engine/managers/PazaakManager';
 import { GameState } from '@engine/runtime/GameState';
+import { removePazaakCardFromParty } from '@engine/actions/itemTransfer';
+
+describe('handing over a Pazaak card', () => {
+  it('takes that very card, as many as were given, and never more than there are', () => {
+    (GameState as any).PazaakManager = PazaakManager;
+    const counts = { [PazaakCards.PLUS_1]: 3, [PazaakCards.PLUS_MINUS_1]: 2 };
+    for(const [id, count] of Object.entries(counts)) PazaakManager.Cards.set(Number(id), { count } as any);
+    const left = () => [PazaakCards.PLUS_1, PazaakCards.PLUS_MINUS_1].map((id) => PazaakManager.Cards.get(id)!.count);
+    const give = (stack: number) => removePazaakCardFromParty({ getModelVariation: () => 7, getStackSize: () => stack } as any);
+    give(2);
+    expect(left()).toEqual([1, 2]);
+    give(5);
+    expect(left()).toEqual([0, 2]);
+  });
+});
 
 describe('PazaakManager.CardFromModelVariation', () => {
   afterEach(() => { delete (GameState as any).GameKey; });

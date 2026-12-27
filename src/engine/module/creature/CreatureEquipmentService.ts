@@ -41,7 +41,7 @@ const HANDMAIDEN_APPEARANCE = 454;
 /** Slots an order can empty. */
 const UNEQUIP_SLOTS = ([
   'HEAD', 'ARMOR', 'ARMS', 'IMPLANT', 'LEFTARMBAND', 'RIGHTARMBAND', 'LEFTHAND', 'BELT',
-  'RIGHTHAND', 'RIGHTHAND2', 'LEFTHAND2', 'CLAW1', 'CLAW2', 'CLAW3',
+  'RIGHTHAND', 'RIGHTHAND2', 'LEFTHAND2', 'CLAW1', 'CLAW2', 'CLAW3', 'HIDE',
 ] as const).map((name) => [name, ModuleCreatureArmorSlot[name]] as const);
 
 function isTwoHandedMelee(item: Item | undefined): boolean {
@@ -655,6 +655,34 @@ export class CreatureEquipmentService {
             }
           }catch(e){
             
+          }
+        break;
+        case ModuleCreatureArmorSlot.CLAW1:
+          if(this.host.equipment.CLAW1){
+            const item = this.host.equipment.CLAW1;
+            this.host.equipment.CLAW1 = undefined;
+            item.onUnEquip(this.host);
+          }
+        break;
+        case ModuleCreatureArmorSlot.CLAW2:
+          if(this.host.equipment.CLAW2){
+            const item = this.host.equipment.CLAW2;
+            this.host.equipment.CLAW2 = undefined;
+            item.onUnEquip(this.host);
+          }
+        break;
+        case ModuleCreatureArmorSlot.CLAW3:
+          if(this.host.equipment.CLAW3){
+            const item = this.host.equipment.CLAW3;
+            this.host.equipment.CLAW3 = undefined;
+            item.onUnEquip(this.host);
+          }
+        break;
+        case ModuleCreatureArmorSlot.HIDE:
+          if(this.host.equipment.HIDE){
+            const item = this.host.equipment.HIDE;
+            this.host.equipment.HIDE = undefined;
+            item.onUnEquip(this.host);
           }
         break;
       }

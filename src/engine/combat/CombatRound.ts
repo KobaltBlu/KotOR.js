@@ -46,6 +46,8 @@ import { playSpecialAttackVisual } from "@engine/combat/specialAttackVisuals";
 import { hasVisualLos } from "@engine/pathfinding/visualLos";
 import { GameState } from "@engine/runtime/GameState";
 import { getAttackEffectBonus } from "@engine/effects/effectBonuses";
+import { SSFType } from "@core/enums/resource/SSFType";
+import type { SWAnimation } from "@engine/rules/SWAnimation";
 import { BLASTER_DAMAGE_FLAG, isUnableToDeflect } from "@engine/combat/deflectionRules";
 import { getSlotAttackType } from "@engine/items/equippedItemEffects";
 import {
@@ -603,9 +605,11 @@ export class CombatRound {
 
     const target = attack.reactObject;
     const ranged = !!attack.rangedAttack;
+    // Something that can't be hurt shows no wound and turns nothing back.
+    const visible = !!target && !target.plot;
 
     // Per damage channel (skip physical 0..2) — VisualEffect / RangedEffect
-    if(target){
+    if(visible){
       for(let i = 0; i < CombatRound.DAMAGE_HIT_VISUAL_TYPE_COUNT; i++){
         if(i === 0 || i === 1 || i === 2) continue;
         const amount = attack.damageList[i]?.damageValue ?? -1;
@@ -618,9 +622,8 @@ export class CombatRound {
       }
     }
 
-    // attack_result 8..10 → VFX 0xFB7 (PARRIED / DEFLECTED / REFLECTED)
-    const result = attack.attackResult as number;
-    if(target && result >= AttackResult.PARRIED && result <= AttackResult.REFLECTED){
+    // Only a bolt sent back at the shooter flashes, not one merely blocked.
+    if(visible && attack.attackResult === AttackResult.DEFLECTED){
       CombatRound.applyInstantVisualEffect(target, VFX_COM_PARRY_DEFLECT, target);
     }
 
@@ -711,6 +714,8 @@ export class CombatRound {
    * Heavy / rifle weapondischarge rows fire Shots > attack count.
    */
   pendingDischargeVisuals: PendingDischargeVisual[] = [];
+  /** Where those bolts will strike the ground, and when. */
+  private pendingGroundImpacts: { remainingMs: number, position: Vector3 }[] = [];
   /** @deprecated Prefer onHandAttacks (CalculateOnHandAttacks). Kept for save compat. */
   additionalAttacks: number = 0;
   effectAttacks: number = 0;
@@ -970,7 +975,7 @@ export class CombatRound {
     if(
       GameState.GameKey == GameEngineType.TSL &&
       isCreature(this.owner) &&
-      this.isLightsaberEquipped(this.owner) &&
+      this.isWieldingLightsaber(this.owner) &&
       this.owner.getCurrentForm() == LightsaberForm.JUYO
     ){
       count += 1;
@@ -1186,7 +1191,7 @@ export class CombatRound {
         GameState.PartyManager.getCurrentPlayer() === creature &&
         !creature.isDead()
       ){
-        queueAttackActions(creature, { forceNearest });
+        queueAttackActions(creature, { forceNearest, fallen: forceNearest ? sticky : undefined });
       }
     }
   }
@@ -1318,6 +1323,7 @@ export class CombatRound {
       }
     }
 
+    this.processPendingGroundImpacts(deltaMs);
     this.processPendingDischargeVisuals(deltaMs);
   }
 
@@ -1348,6 +1354,26 @@ export class CombatRound {
     fake.attackResult = shot.attackResult;
     fake.projectileVariant = shot.projectileVariant;
     this.launchBolt(fake);
+    const stopped = shot.attackResult === AttackResult.PARRIED ||
+      shot.attackResult === AttackResult.DEFLECTED ||
+      shot.attackResult === AttackResult.REFLECTED;
+    if(!stopped){
+      this.pendingGroundImpacts.push({
+        remainingMs: shot.travelMs,
+        position: new Vector3(shot.rangedTargetX, shot.rangedTargetY, shot.rangedTargetZ),
+      });
+    }
+  }
+
+  /** Bolts fired for show strike the ground once they have flown there. */
+  private processPendingGroundImpacts(deltaMs: number = 0){
+    for(let i = this.pendingGroundImpacts.length - 1; i >= 0; i--){
+      const impact = this.pendingGroundImpacts[i];
+      impact.remainingMs -= deltaMs;
+      if(impact.remainingMs > 0) continue;
+      this.pendingGroundImpacts.splice(i, 1);
+      spawnWorldImpactVfx(VFX_COM_BLASTER_IMPACT_GROUND, impact.position, this.owner?.context);
+    }
   }
 
   /**
@@ -1910,22 +1936,28 @@ export class CombatRound {
 
     this.calculateRoundAnimations(creature, combatAction);
 
-    let attackAnimation = creature.model?.odysseyAnimationMap?.get?.(
-      (combatAction.animationName || '').toLowerCase().trim()
-    );
-    let attackDamageDelay = attackAnimation?.getDamageDelay?.() || 0;
-
-    // Schedule damage for the animation Hit event instead of applying instantly
-    const damageDelayMs = Math.max(0, (attackDamageDelay || 0.5) * 1000);
-
+    // Each swing lands at its own time in the table, and never before the one
+    // in front of it.
+    const animation = combatAction.swAnimation?.nameLower ? combatAction.swAnimation : this.action?.swAnimation;
+    let landed = 0;
     for(let i = 0; i < this.currentAttack; i++){
       const attack = this.attackList[i];
       if(!attack) continue;
       // Ranged resolveRangedAttack already set discharge + travel delays
       if(attack.damageApplyDelay >= 0) continue;
-      // Stagger multi-attacks slightly (GetWeaponImpactTime per swing)
-      attack.damageApplyDelay = damageDelayMs + (i * 200);
+      landed = Math.max(landed, CombatRound.getSwingImpactMs(animation, i));
+      attack.damageApplyDelay = landed;
     }
+  }
+
+  /** When a swing of an attack animation hits, in milliseconds from its start. */
+  static getSwingImpactMs(animation: SWAnimation | undefined, swing: number): number {
+    // Two rows can share a name (g0a1); the table lists one of them.
+    const row = animation?.combatAnimation ?? GameState.SWRuleSet.combatAnimations?.find(
+      (entry) => !!animation?.nameLower &&
+        GameState.SWRuleSet.animationIdMap.get(entry.animationId)?.nameLower === animation.nameLower
+    );
+    return Math.max(0, row?.getImpactTime(swing) ?? 0);
   }
 
   /**
@@ -2244,7 +2276,7 @@ export class CombatRound {
       attackType: CombatRound.getWeaponAttackType(weapon, weaponSlot),
       versus: target,
     });
-    if(isTSL && this.isLightsaberEquipped(creature)){
+    if(isTSL && this.isWieldingLightsaber(creature)){
       effects += this.getLightsaberFormAttackBonus(creature, target);
     }
 
@@ -2326,7 +2358,7 @@ export class CombatRound {
   getLightsaberFormAttackBonus(creature: Creature, target?: Creature): number {
     switch(creature.getCurrentForm()){
       case LightsaberForm.SHII_CHO: return 1;
-      case LightsaberForm.MAKASHI: return target && this.isLightsaberEquipped(target) ? 3 : 0;
+      case LightsaberForm.MAKASHI: return target && this.isWieldingLightsaber(target) ? 3 : 0;
       case LightsaberForm.SHIEN: return 2;
       case LightsaberForm.NIMAN: return 1;
     }
@@ -2366,7 +2398,13 @@ export class CombatRound {
       width += baseThreat * 3;
     }
 
-    return 21 - width;
+    const required = 21 - width;
+    if(GameState.GameKey == GameEngineType.TSL && attacker && this.isWieldingLightsaber(attacker)){
+      const form = attacker.getCurrentForm();
+      if(form == LightsaberForm.SORESU && required < 20) return required + 1;
+      if(form == LightsaberForm.ATARU && required > 1) return required - 1;
+    }
+    return required;
   }
 
   /**
@@ -2408,7 +2446,7 @@ export class CombatRound {
       }
       if(
         attacker &&
-        this.isLightsaberEquipped(attacker) &&
+        this.isWieldingLightsaber(attacker) &&
         attacker.getCurrentForm() == LightsaberForm.SHIEN
       ){
         mult += 1;
@@ -2508,6 +2546,11 @@ export class CombatRound {
    */
   calculateTwoWeaponPenalty(creature: Creature, offHandSwing: boolean){
     return Math.max(0, -this.calculateTwoWeaponModifier(creature, offHandSwing));
+  }
+
+  /** Lightsaber forms count only with a lightsaber in the main hand. */
+  isWieldingLightsaber(creature: Creature): boolean {
+    return !!creature.equipment?.RIGHTHAND?.isLightsaber();
   }
 
   isLightsaberEquipped(creature: Creature): boolean {
@@ -2637,7 +2680,7 @@ export class CombatRound {
    * TSL lightsaber form deflection modifiers for the defender.
    */
   getLightsaberFormDeflectionBonus(creature: Creature): number {
-    if(!this.isLightsaberEquipped(creature)) return 0;
+    if(!this.isWieldingLightsaber(creature)) return 0;
     switch(creature.getCurrentForm()){
       case LightsaberForm.MAKASHI: return -5;
       case LightsaberForm.SORESU: return 4;
@@ -2661,11 +2704,11 @@ export class CombatRound {
   }
 
   /**
-   * TSL DEFLECT feat (Weapon Master): +(classLevel+1)/2 while lightsaber equipped.
+   * TSL DEFLECT feat (Weapon Master): +(classLevel+1)/2 with a lightsaber in the main hand.
    */
   getWeaponMasterDeflectBonus(creature: Creature): number {
     if(!creature.getHasFeat(CombatFeatType.DEFLECT)) return 0;
-    if(!this.isLightsaberEquipped(creature)) return 0;
+    if(!this.isWieldingLightsaber(creature)) return 0;
     const level = creature.getClassLevel(CLASS_JEDI_WEAPONMASTER);
     if(level <= 0) return 0;
     return Math.floor((level + 1) / 2);
@@ -3000,7 +3043,7 @@ export class CombatRound {
         // TSL Juyo: +4 on critical confirmation while lightsaber equipped
         if(
           GameState.GameKey == GameEngineType.TSL &&
-          this.isLightsaberEquipped(creature) &&
+          this.isWieldingLightsaber(creature) &&
           creature.getCurrentForm() == LightsaberForm.JUYO
         ){
           confirmRoll += 4;
@@ -3022,6 +3065,7 @@ export class CombatRound {
         combatAction.attackResult = isCritical ? AttackResult.CRITICAL_HIT : AttackResult.HIT_SUCCESSFUL;
         attack.attackResult = combatAction.attackResult;
         attack.calculateDamage(creature, isCritical, combatAction.feat);
+        if(isCritical && !combatAction.target?.plot) creature.playSoundSet?.(SSFType.CRITICAL_HIT);
         if(confirmed) log.damage.critMultiplier = this.getCriticalHitMultiplier(weapon, combatAction.feat, creature);
       }else{
         combatAction.attackResult = AttackResult.HIT_SUCCESSFUL;
@@ -3268,6 +3312,8 @@ export class CombatRound {
         }
       }
 
+      if(CombatRound.isTooHelplessToReact(target)) shouldReact = false;
+
       if(shouldReact && reaction !== ModuleCreatureAnimState.READY){
         // Prefer combatanimations-mapped clip; if missing, SetAnimation(reaction)
         // so hits never leave a stale ATTACK clip (playTwoDAAnimation no-ops on undefined).
@@ -3318,6 +3364,12 @@ export class CombatRound {
       });
     }
 
+  }
+
+  /** Whether a creature is in no state to dodge, parry or flinch. */
+  static isTooHelplessToReact(target: Creature): boolean {
+    if(GameState.GameKey == GameEngineType.TSL) return isUnableToDeflect(target);
+    return !!target.isDebilitated?.() || !!target.getDeadTemp?.();
   }
 
   /**

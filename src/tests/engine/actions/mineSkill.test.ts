@@ -29,8 +29,8 @@ import {
 const roll = Dice.roll as unknown as jest.Mock;
 const state = GameState as any;
 
-const someone = (skill: number, combatState = false): any => ({
-  id: 1, combatData: { combatState }, getSkillLevel: () => skill, isPartyMember: () => true,
+const someone = (skill: number, combatState = false, ranks = 0): any => ({
+  id: 1, combatData: { combatState }, getSkillLevel: () => skill, getSkillRank: () => ranks, isPartyMember: () => true,
 });
 const mine = (dc: number): any => ({ trapDisarmDC: dc, trapDetectDC: dc });
 
@@ -60,6 +60,29 @@ describe('the roll', () => {
     state.GameKey = GameEngineType.TSL;
     expect(resolveMineSetCheck(someone(5, true), 0, true).roll).toBe(20);
     expect(resolveMineSetCheck(someone(5, true), 0, false).roll).toBe(1);
+  });
+});
+
+describe('setting a mine in K1', () => {
+  it('is 2 better with more than 4 ranks of its own, whatever adds to the skill', () => {
+    expect(resolveMineSetCheck(someone(9, false, 4), 0).skill).toBe(9);
+    expect(resolveMineSetCheck(someone(5, false, 5), 0).skill).toBe(7);
+    state.GameKey = GameEngineType.TSL;
+    expect(resolveMineSetCheck(someone(5, false, 5), 0).skill).toBe(5);
+  });
+});
+
+describe('flagging and examining', () => {
+  it('can succeed on a mine too hard for anyone to disarm', () => {
+    expect(resolveMineSkillCheck(someone(20), mine(40)).result).not.toBe(MineSkillResult.SUCCESS);
+    expect(resolveMineSkillCheck(someone(20), mine(40), { flag: true })).toMatchObject({ result: MineSkillResult.SUCCESS, dc: 35 });
+    expect(resolveMineSkillCheck(someone(20), mine(40), { examine: true })).toMatchObject({ result: MineSkillResult.SUCCESS, dc: 33 });
+  });
+
+  it('do not take a mine of the party for the creature\'s own', () => {
+    const planted = { ...mine(60), setByPlayerParty: true };
+    expect(resolveMineSkillCheck(someone(5), planted).result).toBe(MineSkillResult.OWNED);
+    expect(resolveMineSkillCheck(someone(5), planted, { flag: true }).result).not.toBe(MineSkillResult.OWNED);
   });
 });
 

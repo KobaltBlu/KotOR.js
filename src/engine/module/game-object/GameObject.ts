@@ -1230,12 +1230,14 @@ export class GameObject {
    * Add a trap
    * @param nTrapId
    * @param owner
+   * @param plantingTotal - Demolitions roll and skill it was planted with
    */
-  addTrap(nTrapId: number = -1, owner: GameObject){
+  addTrap(nTrapId: number = -1, owner: GameObject, plantingTotal?: number){
     return this.trapService.addTrap(
       nTrapId,
       owner,
       (script) => this.bindTrapTriggeredScript(script),
+      plantingTotal,
     );
   }
 
@@ -1246,9 +1248,10 @@ export class GameObject {
     area: Area,
     nTrapId: number,
     position: Vector3 | { x: number; y: number; z: number },
-    owner: GameObject
+    owner: GameObject,
+    plantingTotal?: number
   ){
-    return GameObjectTrapService.plantGroundTrap(area, nTrapId, position, owner);
+    return GameObjectTrapService.plantGroundTrap(area, nTrapId, position, owner, undefined, plantingTotal);
   }
 
   /**

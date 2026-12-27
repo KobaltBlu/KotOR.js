@@ -30,7 +30,7 @@ export class ActionWaitForEndOfRound extends Action {
       return ActionStatus.FAILED;
     }
 
-    if(this.owner.isDead?.() || this.owner.plot){
+    if(this.owner.isDead?.() || this.owner.getDeadTemp?.()){
       return ActionStatus.FAILED;
     }
 

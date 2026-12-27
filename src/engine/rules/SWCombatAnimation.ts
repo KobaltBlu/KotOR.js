@@ -22,7 +22,7 @@ export class SWCombatAnimation {
   /** Number of attack hits used by this combat animation set. */
   hits: number = 0;
 
-  /** Attack animation indices. */
+  /** When each swing lands, in milliseconds from the start of the animation. */
   hit1: number = -1;
   hit2: number = -1;
   hit3: number = -1;
@@ -79,6 +79,15 @@ export class SWCombatAnimation {
 
   constructor(index: number = 0) {
     this.index = index;
+  }
+
+  /**
+   * When a swing lands. The time is looked up by column, so swings past the
+   * third read on into the columns after hit3. An empty cell is 0.
+   */
+  getImpactTime(swing: number): number {
+    const time = [this.hit1, this.hit2, this.hit3, this.parry0, this.dodge0][swing] ?? 0;
+    return Math.max(0, time);
   }
 
   /**

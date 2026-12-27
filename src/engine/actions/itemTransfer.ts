@@ -89,21 +89,10 @@ function addGoldToOwner(owner: GameObject, amount: number): void {
   }
 }
 
-/**
- * Best-effort RemovePazaakCard — decrement first matching deck count > 0.
- */
-export function removePazaakCardFromParty(): void {
-  const cards = GameState.PazaakManager?.Cards;
-  if (!cards) {
-    return;
-  }
-  for (const [key, entry] of cards) {
-    if (entry && (entry.count | 0) > 0) {
-      entry.count = (entry.count | 0) - 1;
-      cards.set(key, entry);
-      return;
-    }
-  }
+/** Take the cards an item stands for out of the party's collection. */
+export function removePazaakCardFromParty(item: Item): void {
+  const manager = GameState.PazaakManager;
+  manager?.RemoveCard(manager.CardFromModelVariation(item.getModelVariation()), item.getStackSize());
 }
 
 export function showGiveTakeStatus(updateStatusId: number, itemName?: string): void {
@@ -246,7 +235,7 @@ export function releaseItemFromOwner(
   }
 
   if (isPazaakCardItem(item) && isPartyCreature(owner)) {
-    removePazaakCardFromParty();
+    removePazaakCardFromParty(item);
   }
 
   const count = nCount > 0 ? nCount : (item.getStackSize?.() ?? 1);

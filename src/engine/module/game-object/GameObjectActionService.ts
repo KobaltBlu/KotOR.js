@@ -35,7 +35,7 @@ export class GameObjectActionService {
   clearAllActions(skipUnclearable = false){
     if(skipUnclearable && this.refusesOrders()) return;
     if(skipUnclearable) this.host.combatRound?.clearAllAttacks?.();
-    else this.host.combatRound?.clearActions?.();
+    const cleared: ActionType[] = [];
     // An endless pause, such as a knockdown's, ends only with its cause.
     if(skipUnclearable && this.host.combatRound?.roundPaused && !this.host.combatRound.infinitePause){
       this.host.combatRound.resetCombatAnimations?.(0);
@@ -50,14 +50,21 @@ export class GameObjectActionService {
         if(typeof action.clearable === 'undefined' || action.clearable){
           this.host.actionQueue.splice(i, 1).map((queued) => queued.dispose());
           this.onOrderCleared(action.type);
+          cleared.push(action.type);
         }
       }
     }else{
       for(let i = 0; i < this.host.actionQueue.length; i++){
         this.onOrderCleared(this.host.actionQueue[i].type);
+        cleared.push(this.host.actionQueue[i].type);
       }
       this.host.actionQueue.clear();
     }
+    // Equipment changes waiting behind a dropped attack, power or item go ahead now.
+    if(cleared.some((type) => this.releasesPendingEquipment(type))){
+      this.host.combatRound?.processPendingCombatActions?.();
+    }
+    if(!skipUnclearable) this.host.combatRound?.clearActions?.();
     this.runtime.cancelTimingBarFor?.(this.host);
     if((this.host as { foundEnemyCreature?: unknown }).foundEnemyCreature !== undefined){
       (this.host as { foundEnemyCreature?: unknown }).foundEnemyCreature = undefined;
@@ -65,11 +72,19 @@ export class GameObjectActionService {
     (this.host as any).clearLocomotionState?.(true);
   }
 
+  private releasesPendingEquipment(type: ActionType): boolean {
+    return type === ActionType.ActionPhysicalAttacks ||
+      type === ActionType.ActionCastSpell ||
+      type === ActionType.ActionItemCastSpell ||
+      type === ActionType.ActionStanceTotalDefense;
+  }
+
   private onOrderCleared(type: ActionType){
     // A conversation waiting for a resume that is now gone carries on.
     if(type === ActionType.ActionResumeDialog) this.runtime.onResumeCleared?.(this.host);
     if(!isCreature(this.host)) return;
     this.host.combatData?.onOrderCleared?.(type);
+    if(type === ActionType.ActionMoveToPoint) this.host.attackApproach = undefined;
     if(type === ActionType.ActionCounterSpell) this.host.setCombatMode(CombatMode.NONE, true);
   }
 
@@ -97,6 +112,7 @@ export class GameObjectActionService {
       }
     }
     this.host.setComputedPath(undefined);
+    if(cancelled && isCreature(this.host)) this.host.attackApproach = undefined;
     // Steering by hand cancels every frame; with no order to cancel, the walk or run goes on.
     (this.host as any).clearLocomotionState?.(false, !cancelled);
   }

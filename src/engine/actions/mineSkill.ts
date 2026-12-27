@@ -97,17 +97,21 @@ export function resolveMineSkillCheck(
     dc = Math.max(1, dc - 7);
   }
 
-  // Own / party-planted traps auto-succeed in disarm/examine/flag paths.
+  // Own / party-planted traps auto-succeed.
   const creatorId = (target as any).createdBy?.id ?? (target as any).creatorId;
-  if(creatorId && creatorId === owner.id){
+  if(!looking && creatorId && creatorId === owner.id){
     return { result: MineSkillResult.OWNED, roll, skill, dc };
   }
-  if((target as any).setByPlayerParty && owner.isPartyMember?.()){
+  // Flagging and examining know only a mine on the ground the creature laid itself.
+  if(looking && isTrigger(target) && target.trapCreator === owner){
+    return { result: MineSkillResult.OWNED, roll, skill, dc };
+  }
+  if(!looking && (target as any).setByPlayerParty && owner.isPartyMember?.()){
     return { result: MineSkillResult.OWNED, roll, skill, dc };
   }
 
   const total = skill + roll;
-  const maxDC = options.recover ? Infinity : (isTSL() ? MAX_DISARM_DC_TSL : MAX_DISARM_DC_KOTOR);
+  const maxDC = options.recover || looking ? Infinity : (isTSL() ? MAX_DISARM_DC_TSL : MAX_DISARM_DC_KOTOR);
   const margin = options.recover || looking ? RECOVER_TRIGGER_MARGIN : DISARM_TRIGGER_MARGIN;
   if(dc > maxDC || total < dc){
     if(total < dc - margin){
@@ -141,7 +145,8 @@ export function resolvePassiveMineDetect(
 /**
  * Plant check (set-mine action): traps.2da SetDC vs Demolitions + 20 out of
  * combat, + d20 in combat. In TSL a door or placeable always counts as out of
- * combat. A roll that misses by more than 10 still plants but triggers the trap.
+ * combat. A roll that misses by more than 10 still plants but triggers the trap;
+ * in K1 one on the ground just stays.
  */
 export function resolveMineSetCheck(
   owner: Creature,
@@ -159,7 +164,7 @@ export function resolveMineSetCheck(
 
   let skill = owner.getSkillLevel(SkillType.DEMOLITIONS) | 0;
   // KotOR adds +2 when base ranks (unmodified) exceed 4.
-  if(!isTSL() && (owner.getSkillLevel(SkillType.DEMOLITIONS) | 0) > 4){
+  if(!isTSL() && (owner.getSkillRank(SkillType.DEMOLITIONS, true) | 0) > 4){
     skill += 2;
   }
 

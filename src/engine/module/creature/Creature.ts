@@ -400,6 +400,8 @@ export class Creature extends GameObject {
    * (DesiredAttackRange − target cre_personal_space). 0 = use default perspace.
    */
   pathFindApproachPersonalSpace: number = 0;
+  /** The target being closed in on for an attack, and the range the attack wants. */
+  attackApproach: { target: GameObject, range: number } | undefined;
   /**
    * Temporary drive / walk-line personal space override for narrow corridor
    * escape (e.g. doorway jam recovery). < 0 = unset (use appearance perspace).

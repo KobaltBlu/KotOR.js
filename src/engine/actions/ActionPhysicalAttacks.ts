@@ -198,6 +198,7 @@ export class ActionPhysicalAttacks extends Action {
   update(delta: number = 0): ActionStatus {
     
     this.target = this.getParameter<GameObject>(1);
+    if(isCreature(this.owner)) this.owner.attackApproach = undefined;
 
     if(!isGameObject(this.target)){
       return ActionStatus.FAILED;
@@ -352,6 +353,7 @@ export class ActionPhysicalAttacks extends Action {
             this.owner.pathFindIgnoreObjectId = this.target.id;
             this.owner.pathFindApproachPersonalSpace = 0;
           }
+          this.owner.attackApproach = { target: this.target, range: desired };
         }
 
         // Front-queue order → execute: Move → Facing → Check → PhysicalAttacks
