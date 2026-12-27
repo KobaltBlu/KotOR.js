@@ -16,6 +16,8 @@ import { MenuGraphicsAdvanced } from '@engine/games/kotor/menu/MenuGraphicsAdvan
 import { MenuPowerLevelUp } from '@engine/games/kotor/menu/MenuPowerLevelUp';
 import { MenuResolutions } from '@engine/games/kotor/menu/MenuResolutions';
 import { MenuSaveLoad } from '@engine/games/kotor/menu/MenuSaveLoad';
+import { MenuSaveLoad as TSLMenuSaveLoad } from '@engine/games/tsl/menu/MenuSaveLoad';
+import { MenuSaveLoadMode } from '@core/enums/gui/MenuSaveLoadMode';
 import { MenuScriptSelect } from '@engine/games/kotor/menu/MenuScriptSelect';
 import { MenuSoundAdvanced } from '@engine/games/kotor/menu/MenuSoundAdvanced';
 import { TERMINAL_MESSAGE_COLOR } from '@engine/games/tsl/messageColors';
@@ -109,6 +111,66 @@ describe('saved games', () => {
     await menu.deleteSelectedSaveNow();
     expect(setItems).toHaveBeenCalledWith(saves, { selectIndex: picked });
     expect(menu.selected).toBe(saves[picked]);
+  });
+
+  it.each([['KotOR', MenuSaveLoad], ['TSL', TSLMenuSaveLoad]])('%s: the one asked about is deleted or loaded, wherever the list has moved to', async (_game, Menu) => {
+    const [first, second] = ['a', 'b'].map((name) => Object.assign(Object.create(SaveGame.prototype), { name }));
+    const deleted = jest.spyOn(SaveGame, 'DeleteSave').mockResolvedValue(true);
+    let answer = (): unknown => undefined;
+    let order = [first, second];
+    const load = jest.fn(async () => {});
+    const menu = bare(Menu, {
+      LB_GAMES: { selectionIndex: 1, setItems(){} }, selected: second, getSaveGames: () => order, UpdateSelected(){}, startFilters(){},
+      loadSelectedSave: load, manager: { InGameConfirm: { showConfirmDialog: (_ref: number, ok: () => unknown) => { answer = ok; } } },
+    });
+    order = [second, first];
+    menu.onSavesRead();
+    expect(menu.selected).toBe(second);
+    menu.confirmDeleteSelected();
+    menu.selected = first;
+    await answer();
+    expect(deleted.mock.calls).toEqual([[second]]);
+    G.module = Object.create(Module.prototype);
+    menu.selected = second;
+    menu.verifyLoadSelected();
+    menu.selected = first;
+    answer();
+    expect(load.mock.calls).toEqual([[second]]);
+  });
+
+  it('leaves the load screen and says so once the last is deleted', async () => {
+    const save = Object.create(SaveGame.prototype);
+    const before = SaveGame.saves;
+    SaveGame.saves = [save];
+    jest.spyOn(SaveGame, 'DeleteSave').mockImplementation(async () => { SaveGame.saves = []; return true; });
+    const say = jest.fn(), close = jest.fn();
+    const menu = bare(MenuSaveLoad, {
+      mode: MenuSaveLoadMode.LOADGAME, LB_GAMES: { selectionIndex: 0, setItems(){} }, selected: save, UpdateSelected(){},
+      close, manager: { InGameConfirm: { fromStringRef: say } },
+    });
+    await menu.deleteSelectedSaveNow();
+    expect([close.mock.calls.length, say.mock.calls]).toEqual([1, [[42491]]]);
+    SaveGame.saves = before;
+  });
+
+  it('show the picture of the row picked last, whichever is read first', async () => {
+    const reads: ((texture: string) => void)[] = [];
+    const save = () => Object.assign(Object.create(SaveGame.prototype), {
+      getThumbnail: () => new Promise((done) => reads.push(done)), getPortrait: async (): Promise<unknown> => undefined, getAreaName: () => '',
+    });
+    const picture = control({ setFillTexture(texture: any){ this.texture = texture; } });
+    const plain = () => control({ setFillTexture(){} });
+    const menu = bare(MenuSaveLoad, {
+      LB_GAMES: control(), LBL_SCREENSHOT: picture, LBL_PM1: plain(), LBL_PM2: plain(), LBL_PM3: plain(),
+      LBL_PLANETNAME: control(), LBL_AREANAME: control(), BTN_SAVELOAD: control(), BTN_DELETE: control(), selected: save(),
+    });
+    menu.UpdateSelected();
+    menu.selected = save();
+    menu.UpdateSelected();
+    reads[1]('second');
+    reads[0]('first');
+    await Promise.resolve();
+    expect(picture.texture).toBe('second');
   });
 
   it('load without asking when opened from the game over screen', () => {

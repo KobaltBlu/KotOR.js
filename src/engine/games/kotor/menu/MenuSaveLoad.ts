@@ -70,21 +70,38 @@ export class MenuSaveLoad extends GameMenu {
 
   // KotOR lets you delete in both Save and Load screens.
   // Only disallow deleting the "New Save" row.
-  protected canDeleteSelected(): boolean {
-    if (!(this.selected instanceof SaveGame)) return false;
-    if (this.selected instanceof NewSaveItem) return false;
+  protected canDeleteSelected(save = this.selected): boolean {
+    if (!(save instanceof SaveGame)) return false;
+    if (save instanceof NewSaveItem) return false;
     // Read-only folder access: saves in the install folder can't be removed.
-    if (this.selected.readOnly) return false;
+    if (save.readOnly) return false;
     return true;
   }
 
-  protected async deleteSelectedSaveNow(): Promise<void> {
-    const save = this.selected;
-    if (!this.canDeleteSelected()) return;
+  protected async deleteSelectedSaveNow(save = this.selected): Promise<void> {
+    if (!this.canDeleteSelected(save)) return;
 
-    const row = this.LB_GAMES.selectionIndex;
+    const row = Math.max(0, this.getSaveGames().indexOf(save));
     await SaveGame.DeleteSave(save);
+    // That was the last one: there is nothing left to load.
+    if(this.mode === MenuSaveLoadMode.LOADGAME && !SaveGame.saves.length){
+      this.close();
+      GameState.GameOverManager?.ResumeTempDeathChecks?.();
+      this.manager.InGameConfirm.fromStringRef(MenuSaveLoad.STRREF_NO_SAVES);
+      return;
+    }
     this.reloadSaves(row);
+  }
+
+  /** Ask about the save picked now; the list may be read again before the answer. */
+  protected confirmDeleteSelected(){
+    const save = this.selected;
+    if(!this.canDeleteSelected(save)) return;
+    this.manager.InGameConfirm.showConfirmDialog(
+      MenuSaveLoad.STRREF_CONFIRM_DELETE,
+      () => this.deleteSelectedSaveNow(save),
+      () => {}
+    );
   }
 
   /** Opened from the game over screen: the game is already lost, so loading does not ask. */
@@ -104,12 +121,11 @@ export class MenuSaveLoad extends GameMenu {
       return;
     }
     this.manager.InGameConfirm.showConfirmDialog(MenuSaveLoad.STRREF_CONFIRM_LOAD, () => {
-      void this.loadSelectedSave();
+      void this.loadSelectedSave(savegame);
     }, () => {});
   }
 
-  protected async loadSelectedSave(): Promise<void> {
-    const savegame = this.selected;
+  protected async loadSelectedSave(savegame = this.selected): Promise<void> {
     if(!(savegame instanceof SaveGame) || savegame instanceof NewSaveItem) return;
 
     const fromMainMenu = !(GameState.module instanceof Module);
@@ -193,15 +209,7 @@ export class MenuSaveLoad extends GameMenu {
 
       this.BTN_DELETE.addEventListener("click", (e) => {
         e.stopPropagation();
-        if (!this.canDeleteSelected()) return;
-
-        this.manager.InGameConfirm.showConfirmDialog(
-          MenuSaveLoad.STRREF_CONFIRM_DELETE,
-          async () => {
-            await this.deleteSelectedSaveNow();
-          },
-          () => {}
-        );
+        this.confirmDeleteSelected();
       });
 
       this.BTN_SAVELOAD.setText("Load");
@@ -272,8 +280,10 @@ export class MenuSaveLoad extends GameMenu {
     return saves;
   }
 
+  /** The names and times are in. A row picked by then stays picked, wherever it is listed now. */
   protected onSavesRead(){
-    this.reloadSaves();
+    const row = this.LB_GAMES.selectionIndex > 0 ? this.getSaveGames().indexOf(this.selected) : 0;
+    this.reloadSaves(Math.max(0, row));
   }
 
   /** List the saves with one row picked, or the last when there are fewer. */
@@ -317,12 +327,15 @@ export class MenuSaveLoad extends GameMenu {
       if (this.selected instanceof NewSaveItem) {
         this.LBL_SCREENSHOT.setText(GameState.TLKManager.GetStringById(MenuSaveLoad.STRREF_NEW_SLOT)?.Value ?? '');
       } else {
-        this.selected.getThumbnail().then((t: OdysseyTexture) => {
-          this.LBL_SCREENSHOT.setFillTexture(t);
-        });
-        this.selected.getPortrait(0).then(t => this.LBL_PM1.setFillTexture(t));
-        this.selected.getPortrait(1).then(t => this.LBL_PM2.setFillTexture(t));
-        this.selected.getPortrait(2).then(t => this.LBL_PM3.setFillTexture(t));
+        const save = this.selected;
+        // By the time a picture is read another row may be picked.
+        const showOn = (label: GUILabel) => (texture: OdysseyTexture) => {
+          if(this.selected === save) label.setFillTexture(texture);
+        };
+        save.getThumbnail().then(showOn(this.LBL_SCREENSHOT));
+        save.getPortrait(0).then(showOn(this.LBL_PM1));
+        save.getPortrait(1).then(showOn(this.LBL_PM2));
+        save.getPortrait(2).then(showOn(this.LBL_PM3));
 
         const [planet, area] = this.splitAreaName(this.selected.getAreaName() || '');
         this.LBL_PLANETNAME.setText(planet);

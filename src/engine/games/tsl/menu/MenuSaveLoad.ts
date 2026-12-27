@@ -82,15 +82,7 @@ export class MenuSaveLoad extends K1_MenuSaveLoad {
 
       this.BTN_DELETE.addEventListener('click', (e) => {
         e.stopPropagation();
-        if (!this.canDeleteSelected()) return;
-
-        this.manager.InGameConfirm.showConfirmDialog(
-          1592,
-          async () => {
-            await this.deleteSelectedSaveNow();
-          },
-          () => {}
-        );
+        this.confirmDeleteSelected();
       });
 
       this.BTN_SAVELOAD.setText('Load');
