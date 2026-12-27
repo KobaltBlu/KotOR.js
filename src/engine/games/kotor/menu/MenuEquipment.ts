@@ -8,6 +8,7 @@ import { GUIInventoryItem } from "@engine/gui/proto-item/GUIInventoryItem";
 import { GUIItemNone } from "@engine/gui/proto-item/GUIItemNone";
 import { ModuleCreatureArmorSlot } from "@core/enums/module/ModuleCreatureArmorSlot";
 import { Item } from "@engine/module/Item";
+import { findInBag } from "@engine/items/itemStacking";
 import type { Creature } from "@engine/module/creature/Creature";
 import {
   equipStandardColor,
@@ -338,6 +339,12 @@ export class MenuEquipment extends GameMenu {
     if(creature.combatData?.combatState && target) creature.attackCreature(target);
   }
 
+  /** Put on an item from the bag. One taken off earlier may have joined a stack there, so it comes from that. */
+  protected putOn(creature: Creature, slot: number, item: Item): Promise<void> {
+    const bag = GameState.InventoryManager?.getInventory() ?? [];
+    return creature.equipItem(slot, findInBag(bag, item) ?? item);
+  }
+
   protected async revertPreview() {
     const currentPC = this.getActiveCreature();
     if(!currentPC || !this.slot) return;
@@ -346,7 +353,7 @@ export class MenuEquipment extends GameMenu {
     if((current ?? undefined) !== (this.previouslyEquipped ?? undefined)) this.resetOrders(currentPC);
     if(this.previouslyEquipped){
       if(current !== this.previouslyEquipped){
-        await currentPC.equipItem(this.slot, this.previouslyEquipped);
+        await this.putOn(currentPC, this.slot, this.previouslyEquipped);
       }
     }else if(current){
       currentPC.unequipSlot(this.slot);
@@ -354,7 +361,7 @@ export class MenuEquipment extends GameMenu {
 
     if(this.previouslyEquippedOffHandSlot){
       if(this.previouslyEquippedOffHand){
-        await currentPC.equipItem(this.previouslyEquippedOffHandSlot, this.previouslyEquippedOffHand);
+        await this.putOn(currentPC, this.previouslyEquippedOffHandSlot, this.previouslyEquippedOffHand);
       }
     }
   }
@@ -442,13 +449,13 @@ export class MenuEquipment extends GameMenu {
     }else if(isMainHandSlot(this.slot) && this.previouslyEquippedOffHand && this.previouslyEquippedOffHandSlot){
       // Restoring a non-large main hand — put offhand back if still free.
       if(!currentPC.GetItemInSlot(this.previouslyEquippedOffHandSlot)){
-        await currentPC.equipItem(this.previouslyEquippedOffHandSlot, this.previouslyEquippedOffHand);
+        await this.putOn(currentPC, this.previouslyEquippedOffHandSlot, this.previouslyEquippedOffHand);
       }
       this.previouslyEquippedOffHand = undefined;
       this.previouslyEquippedOffHandSlot = null;
     }
 
-    await currentPC.equipItem(this.slot, targetItem);
+    await this.putOn(currentPC, this.slot, targetItem);
     this.updateInventoryDisplay();
   }
 

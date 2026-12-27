@@ -2,6 +2,7 @@ import { ModuleCreatureArmorSlot } from "@core/enums/module/ModuleCreatureArmorS
 import type { GUILabel, GUIButton, GUIListBox, GUIControl } from "@engine/gui";
 import type { Creature } from "@engine/module/creature/Creature";
 import type { Item } from "@engine/module/Item";
+import { takeFromSlot } from "@engine/items/takeFromSlot";
 import { MenuEquipment as K1_MenuEquipment, type EquipListNode } from "@engine/games/kotor/menu/MenuEquipment";
 import type { MenuTop } from "@engine/games/tsl/menu/MenuTop";
 import { GameState } from "@engine/runtime/GameState";
@@ -264,15 +265,10 @@ export class MenuEquipment extends K1_MenuEquipment {
     this.swapDelay = SWAP_WEAPONS_DELAY;
     this.BTN_SWAPWEAPONS.disableSelection = true;
 
-    const right1 = currentPC.GetItemInSlot(ModuleCreatureArmorSlot.RIGHTHAND);
-    const right2 = currentPC.GetItemInSlot(ModuleCreatureArmorSlot.RIGHTHAND2);
-    const left1 = currentPC.GetItemInSlot(ModuleCreatureArmorSlot.LEFTHAND);
-    const left2 = currentPC.GetItemInSlot(ModuleCreatureArmorSlot.LEFTHAND2);
-
-    currentPC.unequipSlot(ModuleCreatureArmorSlot.RIGHTHAND);
-    currentPC.unequipSlot(ModuleCreatureArmorSlot.RIGHTHAND2);
-    currentPC.unequipSlot(ModuleCreatureArmorSlot.LEFTHAND);
-    currentPC.unequipSlot(ModuleCreatureArmorSlot.LEFTHAND2);
+    const right1 = takeFromSlot(currentPC, ModuleCreatureArmorSlot.RIGHTHAND);
+    const right2 = takeFromSlot(currentPC, ModuleCreatureArmorSlot.RIGHTHAND2);
+    const left1 = takeFromSlot(currentPC, ModuleCreatureArmorSlot.LEFTHAND);
+    const left2 = takeFromSlot(currentPC, ModuleCreatureArmorSlot.LEFTHAND2);
 
     if(right2) await currentPC.equipItem(ModuleCreatureArmorSlot.RIGHTHAND, right2);
     if(right1) await currentPC.equipItem(ModuleCreatureArmorSlot.RIGHTHAND2, right1);

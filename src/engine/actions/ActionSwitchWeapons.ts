@@ -1,5 +1,6 @@
 import { Action } from "@engine/actions/Action";
 import { playPutAwaySound } from "@engine/items/putAwaySound";
+import { takeFromSlot } from "@engine/items/takeFromSlot";
 import { ActionStatus } from "@core/enums/actions/ActionStatus";
 import { ActionType } from "@core/enums/actions/ActionType";
 import { EngineMode } from "@engine/enums/engine/EngineMode";
@@ -62,10 +63,10 @@ export class ActionSwitchWeapons extends Action {
 
     right1?.setPowered?.(false);
     left1?.setPowered?.(false);
-    this.owner.unequipSlot(ModuleCreatureArmorSlot.LEFTHAND2);
-    this.owner.unequipSlot(ModuleCreatureArmorSlot.RIGHTHAND2);
-    this.owner.unequipSlot(ModuleCreatureArmorSlot.LEFTHAND);
-    this.owner.unequipSlot(ModuleCreatureArmorSlot.RIGHTHAND);
+    takeFromSlot(this.owner, ModuleCreatureArmorSlot.LEFTHAND2);
+    takeFromSlot(this.owner, ModuleCreatureArmorSlot.RIGHTHAND2);
+    takeFromSlot(this.owner, ModuleCreatureArmorSlot.LEFTHAND);
+    takeFromSlot(this.owner, ModuleCreatureArmorSlot.RIGHTHAND);
     // Taking up the other set covers the sound; so does being on the move.
     if(!right2 && !left2 && !this.owner.playerControl?.active){
       playPutAwaySound(this.owner, left1);
