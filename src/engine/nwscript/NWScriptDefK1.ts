@@ -1951,10 +1951,7 @@ NWScriptDefK1.Actions = {
     type: NWScriptDataType.INTEGER,
     args: [NWScriptDataType.OBJECT],
     action: function(this: NWScriptInstance, args: [Creature]){
-      if(typeof args[0] === 'undefined')
-        return -1;
-
-      return args[0].getGoodEvil();
+      return isCreature(args[0]) ? args[0].getGoodEvil() : -1;
     }
   },
   126:{
@@ -10038,7 +10035,7 @@ NWScriptDefK1.Actions = {
     args: [NWScriptDataType.OBJECT],
     defaults: [0],
     action: function(this: NWScriptInstance, args: [GameObject]){
-      return args[0].combatData.lastAttackResult || 0;
+      return args[0]?.combatData?.lastAttackResult || 0;
     }
   },
   726:{
@@ -10334,7 +10331,7 @@ NWScriptDefK1.Actions = {
       if(args[1] > 100) args[1] = 100;
       if(args[1] < 0) args[1] = 0;
 
-      if(args[0]){
+      if(isCreature(args[0])){
         args[0].setGoodEvil(args[1]);
       }
     }

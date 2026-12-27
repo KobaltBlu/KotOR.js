@@ -149,7 +149,8 @@ export class GameObjectActionService {
   actionDialogObject(target: GameObject, dialogResRef = '', ignoreStartRange = true, bPrivate = 0, nConvoType = 1, ignoreObjectNames: string[] = [], barkScreenX: number = -1, barkScreenY: number = -1, bUseLeader: boolean = false){
     if(this.refusesOrders()) return;
     const action = this.runtime.createAction('ActionDialogObject');
-    action.setParameter(0, ActionParameterType.DWORD, target.id);
+    // A script may name somebody who isn't there: the order then fails in its turn.
+    action.setParameter(0, ActionParameterType.DWORD, target?.id ?? GameObjectConstant.OBJECT_INVALID);
     action.setParameter(1, ActionParameterType.STRING, dialogResRef);
     action.setParameter(2, ActionParameterType.INT, bPrivate ? 1 : 0);
     action.setParameter(3, ActionParameterType.INT, nConvoType);

@@ -117,6 +117,7 @@ export class ActionDialogObject extends Action {
     const bUseLeader = useLeader && isTSL;
 
     if(!this.target){
+      if(GameState.Mode != EngineMode.DIALOG) GameState.CutsceneManager.releaseWorldFadeHold();
       return ActionStatus.FAILED;
     }
 
