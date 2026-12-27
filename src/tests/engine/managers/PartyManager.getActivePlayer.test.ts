@@ -23,7 +23,7 @@ jest.mock('@engine/loaders', () => ({ ResourceLoader: {} }));
 jest.mock('@core/filesystem/GameFileSystem', () => ({ GameFileSystem: {} }));
 jest.mock('@engine/save/CurrentGame', () => ({ CurrentGame: {} }));
 jest.mock('@engine/pathfinding/PartyFollowPath', () => ({
-  partyFollowPath: Object.assign(() => {}, { reset: jest.fn() }),
+  partyFollowPath: Object.assign(() => {}, { reset: jest.fn(), leaderChanged: jest.fn() }),
 }));
 jest.mock('@engine/pathfinding/openWalkLocation', () => ({ findOpenWalkLocation: (): null => null }));
 jest.mock('@engine/combat/attackRange', () => ({ getPathPersonalSpace: () => 0.5 }));

@@ -613,6 +613,8 @@ export class Module {
         this.effects[i].update(delta);
       }
 
+      GameState.PartyManager.updateFollow(delta);
+
       // Budgeted AI + event drain + creature loco
       this.aiScheduler.update(delta);
 

@@ -25,6 +25,7 @@ function makeContext(switchedNPC: number){
     CurrentMembers: [{ isLeader: true, memberID: 8 }],
     IsAvailable: () => true,
     party: [] as any[],
+    QueueFollowLeader: () => {},
   };
   const context: any = {
     getPartyManager: () => partyManager,
