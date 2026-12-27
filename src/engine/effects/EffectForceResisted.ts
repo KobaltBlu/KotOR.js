@@ -1,4 +1,3 @@
-import { logForceResisted } from "@engine/combat/combatLog";
 import { GameEffect } from "@engine/effects/GameEffect";
 import { GameEffectType } from "@core/enums/effects/GameEffectType";
 import { ModuleCreatureAnimState } from "@core/enums/module/ModuleCreatureAnimState";
@@ -10,8 +9,8 @@ import { isGameObject } from "@engine/module/guards/isGameObject";
 
 /**
  * EffectForceResisted — onApply.
- * Spawns temporary VFX 0xFC5 on the target and status-summary
- * "<CUSTOM0> Force Resisted!" (TLK 38598). Scripts also call
+ * Spawns temporary VFX 0xFC5 on the target. The "Force Resisted!" line of the
+ * Messages screen comes from the ResistForce roll; scripts also call
  * DisplayFeedBackText for the short Resisted/Immune/Saved floaty.
  *
  * @file EffectForceResisted.ts
@@ -49,8 +48,6 @@ export class EffectForceResisted extends GameEffect {
     if(isCreature(this.object) && !this.object.isDead()){
       (this.object as any).setAnimationState?.(ModuleCreatureAnimState.FBLOCK);
     }
-
-    logForceResisted(this.getObject(0) || this.object, this.getCreator?.() || this.creator);
 
     // GetWasForcePowerSuccessful — clear on caster (effect creator)
     const creator = this.getCreator?.() || this.creator;

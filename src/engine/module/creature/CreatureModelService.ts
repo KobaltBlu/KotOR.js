@@ -27,6 +27,28 @@ export class CreatureModelService {
     private readonly runtime: GameObjectRuntimeContext = getDefaultRuntimeContext(),
   ) {}
 
+  /** Effect models taken off the old body, to hang on the new one. */
+  private effectModels: GpuOdysseyModel[] = [];
+
+  private takeEffectModels(){
+    const body = this.host.model;
+    if(!(body instanceof GpuOdysseyModel)) return;
+    for(const model of [...body.riders, ...body.attachments]){
+      if(!model.userData?.remount) continue;
+      model.unmount();
+      model.removeFromParent();
+      this.effectModels.push(model);
+    }
+  }
+
+  private returnEffectModels(){
+    for(const model of this.effectModels.splice(0)){
+      // Its effect may have ended while the body was loading.
+      const remount = model.userData.remount;
+      if(remount && !remount()) model.dispose();
+    }
+  }
+
   async loadModel (): Promise<GpuOdysseyModel> {
     const generation = ++this.host.modelLoadGeneration;
     this.host.isReady = false;
@@ -50,6 +72,7 @@ export class CreatureModelService {
     if(generation !== this.host.modelLoadGeneration){
       return this.host.model;
     }
+    this.returnEffectModels();
     this.host.isReady = true;
     this.host.settleWalkableAttachment();
     this.host.primeAnimationPose();
@@ -107,6 +130,7 @@ export class CreatureModelService {
       }
       this.detachEquippedModelsFromBody();
       if(this.host.model){
+        this.takeEffectModels();
         this.host.model.removeFromParent();
         try{ this.host.model.dispose(); }catch(e){}
       }
@@ -131,6 +155,7 @@ export class CreatureModelService {
 
       this.detachEquippedModelsFromBody();
       if(this.host.model){
+        this.takeEffectModels();
         this.host.model.removeFromParent();
         try{ this.host.model.dispose(); }catch(e){}
       }

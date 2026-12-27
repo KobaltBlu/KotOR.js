@@ -225,6 +225,9 @@ import { ClientCameraMode } from "@engine/enums/engine/ClientCameraMode";
 import {
   applyMobilityMovementBonus,
   clampMovementRateFactor,
+  MOVEMENT_RATE_MAX,
+  MOVEMENT_RATE_MIN,
+  normalizeSpeedIncreasePercent,
 } from "@engine/pathfinding/locomotion";
 import { ModuleCreatureAmbientState } from "@core/enums/module/ModuleCreatureAmbientState";
 import { GameEffectSetStateType } from "@core/enums/effects/GameEffectSetStateType";
@@ -535,6 +538,8 @@ export class Creature extends GameObject {
   isHologram: boolean;
   /** Texture of the active bumped-out force shield shell (ProgFX 1400-1499), '' when none. */
   forceShieldTexture = '';
+  /** What speed effects make of the creature's pace, before feats. */
+  private movementRate = 1;
   /** Stealth sound, shell or distortion, and the cloak-off flash. */
   readonly stealthVisuals = new CreatureStealthVisuals(this);
   readonly concealment = new CreatureConcealment(this);
@@ -1055,30 +1060,34 @@ export class Creature extends GameObject {
   }
 
   /**
-   * Recalc movement_rate_factor from MSI/MSD effects.
-   * : best increase (absolute %) × (100 − best decrease %) / 100,
-   * clamped to [0.125, 1.5] like GetWalkRate / GetRunRate.
-   * TSL GetMovementRateFactor: Mobility feat (0xc3) adds +0.1 before clamp.
+   * A speed effect took hold: each one multiplies the rate, which stays
+   * between 0.125 and 1.5 whatever is stacked.
    */
-  updateMovementSpeed(){
-    let bestIncrease = 100;
-    let bestDecrease = 0;
+  multiplyMovementRate(multiplier: number){
+    this.setMovementRate(this.movementRate * multiplier);
+  }
 
-    for(let i = 0, len = this.effects.length; i < len; i++){
-      const effect = this.effects[i];
+  /**
+   * A speed effect ended. The rate starts over from 1, and what every other
+   * effect gives or takes is added up instead. Effects linked to the one that
+   * ended are going too and no longer count.
+   */
+  rebuildMovementRate(removedId = 0){
+    let percent = 100;
+    for(const effect of this.effects){
+      if(removedId && effect.id === removedId) continue;
       if(effect.type == GameEffectType.EffectMovementSpeedIncrease){
-        let pct = effect.getInt(0) | 0;
-        if(pct < 100) pct += 100;
-        if(pct > bestIncrease) bestIncrease = pct;
+        percent += normalizeSpeedIncreasePercent(effect.getInt(0)) - 100;
       }else if(effect.type == GameEffectType.EffectMovementSpeedDecrease){
-        const pct = effect.getInt(0) | 0;
-        if(pct > 0 && pct < 100 && pct > bestDecrease){
-          bestDecrease = pct;
-        }
+        percent -= effect.getInt(0) | 0;
       }
     }
+    this.setMovementRate(percent / 100);
+  }
 
-    let factor = (bestIncrease / 100) * ((100 - bestDecrease) / 100);
+  private setMovementRate(rate: number){
+    this.movementRate = Math.min(MOVEMENT_RATE_MAX, Math.max(MOVEMENT_RATE_MIN, rate));
+    let factor = this.movementRate;
     // TSL Mobility (feat 0xc3 / 195) — GetMovementRateFactor +0.1
     const hasMobility = this.getHasFeat(CombatFeatType.MOBILITY);
     factor = applyMobilityMovementBonus(
@@ -2740,8 +2749,9 @@ export class Creature extends GameObject {
     return this.deathCorpseService.unlinkFromEncounter(fromDestroySelf);
   }
 
-  override onDeath(){
-    return this.deathCorpseService.onDeath();
+  /** `bodyStays`: the body never goes away, and the kill earns no experience. */
+  override onDeath(bodyStays = false){
+    return this.deathCorpseService.onDeath(bodyStays);
   }
 
   /**

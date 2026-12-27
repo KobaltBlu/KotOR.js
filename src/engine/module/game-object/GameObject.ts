@@ -14,6 +14,7 @@ import { teleportObject } from "@engine/movement/teleport";
 import { CombatData } from "@engine/combat/CombatData";
 import type { EffectLink } from "@engine/effects";
 import type { GameEffect } from "@engine/effects/GameEffect";
+import type { EndingVisual } from "@engine/effects/EndingVisual";
 import EngineLocation from "@engine/runtime/EngineLocation";
 import { GameEngineType } from "@core/enums/engine/GameEngineType";
 import { ActionParameterType } from "@core/enums/actions/ActionParameterType";
@@ -264,6 +265,8 @@ export class GameObject {
   faction: Faction;
 
   effects: GameEffect[] = [];
+  /** Models of visual effects that have ended and are still playing their last animation. */
+  endingVisuals: EndingVisual[] = [];
   /** Where a script's GetNextEffect carries on. */
   effectCursor: number = 0;
   /** Where a script's GetNextInPersistentObject carries on (triggers, areas of effect, encounters). */
@@ -718,8 +721,14 @@ export class GameObject {
     if(!this.deferEventUpdate) this.updateEffects(delta);
   }
 
+  disposeEndingVisuals(){
+    for(const visual of this.endingVisuals) visual.dispose();
+    this.endingVisuals = [];
+  }
+
   /** Each effect once, even when one adds or removes others as it runs. */
   protected updateEffects(delta = 0){
+    if(this.endingVisuals.length) this.endingVisuals = this.endingVisuals.filter((visual) => visual.update(delta));
     if(!this.effects.length) return;
     for(const effect of this.effects.slice()){
       if(effect && this.effects.indexOf(effect) >= 0) effect.update(delta);

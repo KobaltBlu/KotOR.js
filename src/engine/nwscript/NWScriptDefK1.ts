@@ -2069,12 +2069,14 @@ NWScriptDefK1.Actions = {
     type: NWScriptDataType.EFFECT,
     args: [NWScriptDataType.INTEGER, NWScriptDataType.INTEGER],
     defaults: [0, 1],
-    action: function(this: NWScriptInstance, args: [number, number]){
+    // TSL's third argument keeps the body where it falls, and nobody learns from the kill.
+    action: function(this: NWScriptInstance, args: [number, number, number?]){
       let effect = new GameState.GameEffectFactory.EffectDeath();
       effect.setCreator(this.caller);
       effect.setSpellId(this.getSpellId());
       effect.setInt(0, args[0]);
       effect.setInt(1, args[1]);
+      effect.setInt(2, args[2] ?? 0);
       return effect.initialize();
     }
   },
@@ -3026,6 +3028,7 @@ NWScriptDefK1.Actions = {
       let effect = new GameState.GameEffectFactory.EffectLink(args[0], args[1]);
       effect.setCreator(this.caller);
       effect.setSpellId(this.getSpellId());
+      effect.updateLinked();
       return effect.initialize();
     }
   },
@@ -8006,6 +8009,7 @@ NWScriptDefK1.Actions = {
       let eLink = new GameState.GameEffectFactory.EffectLink(args[0], eIcon);
       eLink.setCreator(this.caller);
       eLink.setSpellId(this.getSpellId());
+      eLink.updateLinked();
       return eLink.initialize();
     }
   },

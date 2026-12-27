@@ -116,6 +116,7 @@ export class GameObjectDestructionService {
         this.host.model.dispose();
         this.host.model = undefined;
       }
+      this.host.disposeEndingVisuals();
       this.host.audioEmitter?.destroy();
       this.host.audioEmitter = undefined;
       this.host.footstepEmitter?.destroy();

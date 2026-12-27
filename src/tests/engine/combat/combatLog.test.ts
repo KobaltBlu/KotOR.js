@@ -24,6 +24,7 @@ const TLK: Record<number, string> = {
   0xa48b: '<CUSTOM0> Awareness Breakdown: <CUSTOM1> = roll <CUSTOM2> + awareness skill rank <CUSTOM3>',
   0xa48d: 'standing still modifier <CUSTOM0>', 0xa48e: 'distance modifier <CUSTOM0>',
   0xa48f: 'rear arc modifier <CUSTOM0>', 0xa491: 'combat modifier <CUSTOM0>',
+  0x96c6: '<CUSTOM0> Force Resisted!', 0xa423: '<CUSTOM0> (roll <CUSTOM1> + level <CUSTOM2> vs. <CUSTOM3> Force Resistance <CUSTOM4>',
   0xa494: '<CUSTOM0> successfully detects <CUSTOM1>: awareness <CUSTOM2> vs. DC <CUSTOM3>',
   0xa4a2: 'Attack Breakdown: <CUSTOM0> <CUSTOM1> =',
   0xa4a4: 'Threat Breakdown: Roll <CUSTOM0> vs. required <CUSTOM1> - 20, threat <CUSTOM2> with Attack <CUSTOM3> vs. Defense <CUSTOM4>.',
@@ -52,7 +53,7 @@ import { AttackResult } from '@core/enums/combat/AttackResult';
 import { GameEngineType } from '@core/enums/engine/GameEngineType';
 import { GameEffectType } from '@core/enums/effects/GameEffectType';
 import {
-  AttackPart, DefensePart, createAttackLog, duringAttack, logAttack, logDamage, logKill, logMineSpotted, logPowerUsed,
+  AttackPart, DefensePart, createAttackLog, duringAttack, logAttack, logDamage, logForceResisted, logKill, logMineSpotted, logPowerUsed,
   logSavingThrow, logStealthSpotted,
   sendFeedbackTo, sendFeedbackToBoth,
 } from '@engine/combat/combatLog';
@@ -76,6 +77,18 @@ beforeEach(() => {
   combatList.length = 0;
   [revan, bastila, sith] = [creature('Revan'), creature('Bastila', 10), creature('Sith', 5)];
   state.PartyManager.party = [revan, bastila];
+});
+
+describe('a resisted power', () => {
+  it('names the one who resisted, then the roll, to the player as caster or target only', () => {
+    const check = { roll: 7, level: 5, resistance: 15 };
+    logForceResisted(sith, revan, check);
+    expect(lines()).toEqual(['Sith Force Resisted!', 'Revan (roll 7 + level 5 vs. Sith Force Resistance 15']);
+    logForceResisted(revan, sith, check);
+    expect(lines()).toHaveLength(4);
+    logForceResisted(sith, bastila, check);
+    expect(lines()).toHaveLength(4);
+  });
 });
 
 describe('spotting things', () => {

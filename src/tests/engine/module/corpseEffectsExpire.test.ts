@@ -20,6 +20,7 @@ function fakeObject(state: { willDestroy?: boolean, destroyed?: boolean }){
     actionQueue: { length: 1, clear: jest.fn() },
     scriptService: { updateHeartbeat: jest.fn() },
     effects: [] as any[],
+    endingVisuals: [] as any[],
     updateEffects: (GameObject.prototype as any).updateEffects,
   };
   const beam: any = {

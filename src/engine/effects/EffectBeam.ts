@@ -40,6 +40,8 @@ export class EffectBeam extends GameEffect {
   /** How the beam is turned in the world: toward the target, as it was when the beam was hung. */
   private readonly aim = new Quaternion();
   private aimed = false;
+  /** The body the beam ends on; the target may get a new one. */
+  private targetModel: unknown;
   private loopSound: EffectLoopSound | undefined;
 
   constructor(){
@@ -124,6 +126,7 @@ export class EffectBeam extends GameEffect {
       MDLLoader.loader.load(this.modelName)
       .then((mdl: OdysseyModel) => {
         GameModels.create(mdl, {
+          fogged: false,
           context: this.object.context,
         }).then((model: GpuOdysseyModel) => {
           this.model = model;
@@ -176,12 +179,22 @@ export class EffectBeam extends GameEffect {
       caster.model.attachments.push(this.model);
       this.model.mountedOn = caster.model;
     }
-    // Lightning and point-to-point emitters end on the target's impact node.
-    const target = this.object?.model;
-    this.model.emitterTarget = target instanceof GpuOdysseyModel ? (target.findNode(this.bodyNode(this.object, BODY_NODE_CHEST)) ?? target) : null;
+    // The caster got a new body: hang on that one.
+    (this.model.userData ??= {}).remount = () => {
+      this.attachBeam();
+      return !!this.model?.parent;
+    };
+    this.findTarget();
     this.aimed = this.takeAim();
     this.holdAim();
     this.model.playAnimation('cast01', true);
+  }
+
+  /** Lightning and point-to-point emitters end on the target's impact node. */
+  private findTarget(){
+    const target = this.object?.model;
+    this.targetModel = target;
+    this.model.emitterTarget = target instanceof GpuOdysseyModel ? (target.findNode(this.bodyNode(this.object, BODY_NODE_CHEST)) ?? target) : null;
   }
 
   /** Turn the beam so that its Z axis runs from the caster's hand to the target's node. */
@@ -231,6 +244,7 @@ export class EffectBeam extends GameEffect {
 
   update(delta = 0){
     super.update(delta);
+    if(this.model?.parent && this.object?.model !== this.targetModel) this.findTarget();
     this.holdAim();
 
     if(this.durationEnded && this.getDurationType() == GameEffectDurationType.TEMPORARY){

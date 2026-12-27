@@ -92,7 +92,7 @@ export class CreatureDeathCorpseService {
     return true;
   }
 
-  onDeath(){
+  onDeath(bodyStays = false){
     if((this.runtime.getParty?.() ?? [])[0] === this.host){
       GameState.MenuManager?.CancelPopUps?.();
     }
@@ -100,7 +100,7 @@ export class CreatureDeathCorpseService {
     this.host.weaponPowered(false);
 
     // Kill experience is awarded before the OnDeath script runs.
-    applyDeathExperience(this.host);
+    if(!bodyStays) applyDeathExperience(this.host);
 
     // The round ends with its fighter, which lets go of whoever it held in a duel.
     this.host.combatRound?.endCombatRound({ skipQueueAttackActions: true });
@@ -135,7 +135,7 @@ export class CreatureDeathCorpseService {
 
     // effect apply: GetDeadTemp (party + HP≤0) skips DestroyObjectDelay / KeepCorpse.
     // Dead PMs stay until TempDeath resurrection or party wipe — do not bag them.
-    this.host.scheduleDestroyAsCorpse();
+    if(!bodyStays) this.host.scheduleDestroyAsCorpse();
     return true;
   }
 
@@ -368,6 +368,7 @@ export class CreatureDeathCorpseService {
     if(this.host.isRetainedCorpse || this.host.destroyed) return;
 
     const area = this.host.area;
+    this.host.disposeEndingVisuals();
     this.host.isRetainedCorpse = true;
     this.host.willDestroy = false;
     this.host.keepCorpseOnDestroy = false;

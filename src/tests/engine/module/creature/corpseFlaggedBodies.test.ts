@@ -82,6 +82,7 @@ function deadCreature(bagIsCorpse: boolean){
     animationState: { index: 0 },
     getBodyBagPlaceable: () => bag,
     setOpacity: jest.fn(),
+    disposeEndingVisuals: jest.fn(),
     setAnimationState: jest.fn(),
   };
   const runtime: any = {

@@ -20,6 +20,8 @@ import {
   isMotionBlurProgFX,
 } from "@engine/render/shaders/pass/FrameBufferEffectGates";
 import { MotionBlurController } from '@engine/render/MotionBlurController';
+import { ViewWidening } from '@engine/render/ViewWidening';
+import { EndingVisual } from '@engine/effects/EndingVisual';
 
 /** Glowing shells on each creature, oldest first. Only the newest shows; the one below returns when it ends. */
 const shells = new WeakMap<Creature, { effect: object; texture: string }[]>();
@@ -31,6 +33,9 @@ function showNewestShell(creature: Creature): void {
 
 /** How many running effects distort each object. */
 const distorters = new WeakMap<object, number>();
+
+/** Hard-coded visual: the view opens wide for a moment (Knight Speed and Master Speed). */
+const PROGFX_WIDE_VIEW = 1500;
 
 /** Hard-coded visual: draw the object as a screen distortion. */
 const PROGFX_DISTORTION = 1800;
@@ -108,6 +113,8 @@ export class EffectVisualEffect extends GameEffect {
    * Undefined = inactive; <0 = already fired.
    */
   private impactProgFXTimerMs: number | undefined = undefined;
+  /** The row blurs the picture while its wearer is the creature being controlled. */
+  private blursMotion: boolean = false;
   /** ApplyMotionBlur — this effect holds a motionBlurVFXCount ref. */
   private motionBlurActive: boolean = false;
   /** ApplyDistortion — this effect turned its object's distortion on. */
@@ -156,6 +163,10 @@ export class EffectVisualEffect extends GameEffect {
     if(this.disposed) return;
 
     if(this.object?.position) this.loopSound?.update(this.object.position);
+
+    this.syncMotionBlur();
+    if(this.isOnControlledCreature()) ViewWidening.update(this, delta);
+    else ViewWidening.stop(this);
 
     // Update — impact progFX expires after ~1s
     if(this.impactProgFXTimerMs != null && this.impactProgFXTimerMs >= 0){
@@ -335,7 +346,8 @@ export class EffectVisualEffect extends GameEffect {
 
     this.loopSound = EffectLoopSound.fromCell(this.visualEffect.soundduration);
 
-    if(BitWise.InstanceOf(this.object?.objectType, GameObjectType.Creature)){
+    // A placeholder at a location only shows the row's own models.
+    if(this.object?.objectType){
 
       const oneShot = this.isOneShot();
       //FireAndForget
@@ -389,6 +401,7 @@ export class EffectVisualEffect extends GameEffect {
           }
           GameModels.create(mdl, {
             animatedByOwner: true,
+            fogged: false,
             context: this.object.context
           }).then(
             (model: GpuOdysseyModel) => {
@@ -433,6 +446,7 @@ export class EffectVisualEffect extends GameEffect {
         }
         GameModels.create(mdl, {
             animatedByOwner: true,
+            fogged: false,
           context: this.object.context,
         }).then((model: GpuOdysseyModel) => {
           this.endImpactLoad();
@@ -463,6 +477,7 @@ export class EffectVisualEffect extends GameEffect {
           }
           GameModels.create(mdl, {
             animatedByOwner: true,
+            fogged: false,
             context: this.object.context,
           }).then((model: GpuOdysseyModel) => {
             this.endImpactLoad();
@@ -501,6 +516,8 @@ export class EffectVisualEffect extends GameEffect {
     if(host instanceof GpuOdysseyModel){
       if(node && !host.hasNode(node)) return false;
       host.mount(node, model);
+      // The object got a new body: hang on that one.
+      (model.userData ??= {}).remount = () => this.mountOn(model, node);
     }else{
       (host as unknown as { add(child: GpuOdysseyModel): void }).add(model);
     }
@@ -618,6 +635,10 @@ export class EffectVisualEffect extends GameEffect {
     this.applyMotionBlurProgFX(this.visualEffect.progfx_impact);
     this.applyDistortionProgFX(this.visualEffect.progfx_impact);
     this.loadProgFXModel(Number(this.visualEffect.progfx_impact));
+    if(Number(this.visualEffect.progfx_impact) === PROGFX_WIDE_VIEW && this.isOnControlledCreature()){
+      ViewWidening.start(this);
+      this.impactProgFXTimerMs = ViewWidening.LENGTH_MS;
+    }
     // default — impact hardcoded VFX lasts 1000ms
     if(this.bumpedOutShell){
       this.impactProgFXTimerMs = 1000;
@@ -646,12 +667,23 @@ export class EffectVisualEffect extends GameEffect {
       return;
     if(!MOTION_BLUR_PROGFX_ENABLE.has(id))
       return;
-    if(this.motionBlurActive)
-      return;
-    if(!BitWise.InstanceOf(this.object?.objectType, GameObjectType.Creature))
-      return;
-    MotionBlurController.applyMotionBlurVFX(this.object as Creature, id);
-    this.motionBlurActive = true;
+    this.blursMotion = true;
+    this.syncMotionBlur();
+  }
+
+  private isOnControlledCreature(): boolean {
+    return !!this.object && this.object === GameState.PartyManager?.getCurrentPlayer();
+  }
+
+  /** The blur is for whoever is being controlled, and stops while they can't act. */
+  private syncMotionBlur(){
+    if(!this.blursMotion) return;
+    if(!this.isOnControlledCreature() || (this.object as Creature).isDebilitated()){
+      this.removeMotionBlurProgFX();
+    }else if(!this.motionBlurActive){
+      MotionBlurController.applyMotionBlurVFX();
+      this.motionBlurActive = true;
+    }
   }
 
   /**
@@ -701,7 +733,9 @@ export class EffectVisualEffect extends GameEffect {
     this.disposed = true;
     this.impactProgFXTimerMs = -1;
     this.removeBumpedOutShell();
+    this.blursMotion = false;
     this.removeMotionBlurProgFX();
+    ViewWidening.stop(this);
     this.removeDistortionProgFX();
     this.disposeProgFXModel();
     this.loopSound?.stop();
@@ -712,19 +746,13 @@ export class EffectVisualEffect extends GameEffect {
       this.model = undefined;
     }
 
-    if(this.impact_model instanceof GpuOdysseyModel){
-      this.impact_model.dispose();
-      this.impact_model = undefined;
-    }
-
-    if(this.impact_root_model instanceof GpuOdysseyModel){
-      this.impact_root_model.dispose();
-      this.impact_root_model = undefined;
-    }
-
-    if(this.impact_head_model instanceof GpuOdysseyModel){
-      this.impact_head_model.dispose();
-      this.impact_head_model = undefined;
+    // Models with an ending animation play it out on the object they sit on.
+    const models = IMPACT_KEYS.map((key) => this[key]).filter((model) => model instanceof GpuOdysseyModel);
+    const ending = models.length && this.object?.model && this.object.endingVisuals ? EndingVisual.start(models) : undefined;
+    if(ending) this.object.endingVisuals.push(ending);
+    for(const key of IMPACT_KEYS){
+      if(ending) this[key] = undefined;
+      else this.disposeImpactModel(key);
     }
   }
 

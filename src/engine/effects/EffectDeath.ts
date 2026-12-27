@@ -32,6 +32,7 @@ export class EffectDeath extends GameEffect {
     this.type = GameEffectType.EffectDeath;
 
     //intList[0] : isSpectacularDeath
+    //intList[2] : the body stays and the kill earns no experience (TSL)
   }
 
   onApply(){
@@ -79,7 +80,7 @@ export class EffectDeath extends GameEffect {
       creature.deathAnimationPlayed = false;
       creature.deathStarted = true;
       creature.clearAllActions();
-      creature.onDeath();
+      creature.onDeath(!!this.getInt(2));
       creature.playAppearanceDeathVFX?.();
       creature.playSoundSet?.(SSFType.DEAD);
       creature.resetOverlayAnimationState?.();

@@ -555,15 +555,9 @@ export class Module {
     // Linked effects are placed one by one, each lasting as long as the link.
     if(effect.type === GameEffectType.EffectLink && lLocation){
       const linked = effect as EffectLink;
+      linked.updateLinked();
       for(const child of [linked.effect1, linked.effect2]){
-        if(!child) continue;
-        child.setCreator(linked.getCreator());
-        child.setSpellId(linked.getSpellId());
-        child.setDurationType(linked.getDurationType());
-        child.setDuration(linked.getDuration());
-        child.setExpireDay(linked.expireDay);
-        child.setExpireTime(linked.expireTime);
-        this.addEffect(child, lLocation);
+        if(child) this.addEffect(child, lLocation);
       }
       return;
     }

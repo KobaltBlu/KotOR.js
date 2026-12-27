@@ -1,5 +1,6 @@
 import { Vector3 } from "@math";
 import { isHeldForFocus } from "@engine/runtime/focusPause";
+import { ViewWidening } from "@engine/render/ViewWidening";
 import { shouldSkipIntro } from "@engine/runtime/skipIntroOption";
 
 import { GameState } from "@engine/runtime/GameState";
@@ -377,6 +378,7 @@ export class GameLoop {
     const modalPauses = GameState.MenuManager.activeModals.length > 0 &&
       !GameState.GameOverManager.GetGameOver();
     if(GameState.State == EngineState.PAUSED || modalPauses){
+      if(GameState.State == EngineState.PAUSED && !isHeldForFocus()) ViewWidening.stop();
       GameState.module.tickPaused(simDelta);
     }else{
       GameState.module.tick(simDelta);

@@ -94,6 +94,7 @@ const Str = {
   DEFLECTION_BREAKDOWN: 0xa5b1,
   MISC_DAMAGE_TSL: 0x1bc74,
   FORCE_RESISTED: 0x96c6,
+  FORCE_RESIST_BREAKDOWN: 0xa423,
   POISONED: 0xbb01,
   STEALTH_SPOTTED: 0x9487,
   STEALTH_BREAKDOWN: 0xa48a,
@@ -366,10 +367,16 @@ export function logPowerUsed(
   postLogLine(message, { highlight: true, combat: true });
 }
 
-/** A Force power was resisted. */
-export function logForceResisted(target: GameObject | undefined, caster: GameObject | undefined){
-  if(!reachesParty(target) && !reachesParty(caster)) return;
+/** `target` resisted a Force power. The player reads it as its caster or its target, with the roll behind it. */
+export function logForceResisted(
+  target: GameObject, caster: GameObject, check: { roll: number; level: number; resistance: number }
+){
+  const player = leader();
+  if(!player || (target !== player && caster !== player)) return;
   postLogLine(format([Str.FORCE_RESISTED, logName(target)]), { combat: true });
+  postLogLine(format([
+    Str.FORCE_RESIST_BREAKDOWN, logName(caster), check.roll, check.level, logName(target), check.resistance,
+  ]), { combat: true });
 }
 
 /** A poison took hold. `poisonName` is a talk table id. */

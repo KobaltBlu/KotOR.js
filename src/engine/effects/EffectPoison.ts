@@ -1,4 +1,4 @@
-import { logPoisoned } from "@engine/combat/combatLog";
+import { damageWord, logPoisoned, sendFeedbackToBoth } from "@engine/combat/combatLog";
 import { GameState } from "@engine/runtime/GameState";
 import { GameEffectType } from "@core/enums/effects/GameEffectType";
 import { GameEffectDurationType } from "@core/enums/effects/GameEffectDurationType";
@@ -11,6 +11,8 @@ import type { Creature } from "@engine/module/creature/Creature";
 import { isConversationActive } from "@engine/nwscript/startConversation";
 import type { SWPoison } from "@engine/rules/SWPoison";
 
+/** Message to both sides when immunity stops some damage; a poison stopped outright counts as 0. */
+const FEEDBACK_IMMUNITY = 0x3e;
 /** IMMUNITY_TYPE_POISON */
 const IMMUNITY_POISON = 2;
 /** SAVING_THROW_TYPE_POISON */
@@ -101,6 +103,7 @@ export class EffectPoison extends GameEffect {
     const creator = this.getCreator();
     const versus = isCreature(creator) ? creator as Creature : undefined;
     if(hasImmunityType(creature, IMMUNITY_POISON, versus)){
+      sendFeedbackToBoth(creature, versus, FEEDBACK_IMMUNITY, [creature, 0, damageWord(POISON_DAMAGE_FLAG)]);
       this.pendingRemoval = true;
       return;
     }

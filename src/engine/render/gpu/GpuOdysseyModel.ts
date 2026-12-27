@@ -1318,6 +1318,7 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel, I
     this.releaseMaterials();
     this.unmount();
     this.removeFromParent();
+    delete this.userData.remount;
   }
 
   /** Stop the texture cache animating this model's materials (and its reference models'). */

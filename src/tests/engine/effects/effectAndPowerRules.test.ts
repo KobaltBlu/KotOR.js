@@ -7,7 +7,7 @@ import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 
 jest.mock('@engine/combat/combatLog', () => ({
   ...(jest.requireActual('@engine/combat/combatLog') as object),
-  sendFeedbackToBoth: jest.fn(), logForceResisted: jest.fn(), logDamage: jest.fn(),
+  sendFeedbackToBoth: jest.fn(), logDamage: jest.fn(),
 }));
 
 import { GameEffectDurationType } from '@core/enums/effects/GameEffectDurationType';
