@@ -3,7 +3,6 @@ import { GpuOdysseyModel } from "@engine/render/gpu/GpuOdysseyModel";
 import { GFFObject } from "@core/resource/GFFObject";
 import { Box3, Matrix4, Vector3 } from "@math";
 import { DebugDraw, DebugDrawChannel } from "@engine/debug/DebugDraw";
-import { floorPolygonTriangles } from "@engine/module/triggerPick";
 import { Node } from "@gpu/scene/Node";
 import { GameModels } from "@engine/render/gpu/GameModels";
 import { GameState } from "@engine/runtime/GameState";
@@ -26,13 +25,22 @@ import {
   TriggerPolicy,
   containsXYAabb,
   containsXYPolygon,
+  crossesXYPolygon,
+  type XYPoint,
 } from "@engine/module/occupancy";
 
 
 const OBJECTS_INSIDE_UPDATE_THRESHOLD = 15; // 15 frame ticks
 
-/** How close (3D, metres) a creature must be to a trap trigger's position to set it off, in both games. */
-export const TRAP_TRIGGER_RADIUS = 1.0;
+/** ranges.2da row with how close (3D, metres) a creature must be to a trap trigger's position to set it off. */
+const TRAP_RADIUS_ROW = 17;
+/** Used when ranges.2da has no such row. */
+const TRAP_RADIUS_FALLBACK = 1.0;
+
+export function getTrapTriggerRadius(): number {
+  const radius = Number(GameState.SWRuleSet?.ranges?.[TRAP_RADIUS_ROW]?.primaryRange);
+  return radius > 0 ? radius : TRAP_RADIUS_FALLBACK;
+}
 
 /**
 * Trigger class.
@@ -185,6 +193,9 @@ export class Trigger extends GameObject {
     }
   }
 
+  /** This mine comes from an area file or a save, not planted just now. */
+  trapFromFile: boolean = false;
+
   /** The mine is going off: it is only a visual until its explosion ends. */
   detonating: boolean = false;
 
@@ -220,16 +231,12 @@ export class Trigger extends GameObject {
         this.worldVertices.push(new Vector3().copy(this.vertices[i]).applyMatrix4(world));
       }
     }
-    this.pickTriangles = floorPolygonTriangles(this.worldVertices);
     this.box.min.z -= 100;
     this.box.max.z += 100;
   }
 
   /** The polygon in world space, filled with the bounds. */
   worldVertices: Vector3[] = [];
-
-  /** {@link worldVertices} as floor triangles; the mouse picks the trigger on these. */
-  pickTriangles: number[][] = [];
 
   /**
    * The point on the polygon's edges closest to `from`, as the game picks a
@@ -308,7 +315,11 @@ export class Trigger extends GameObject {
     }else if(!this.trapDetected){
       this.trapDetected = true;
     }
+    this.showTrapState();
+  }
 
+  /** The mine lights up once the party knows about it. */
+  showTrapState(){
     if(this.trapDetected){
       this.model?.playAnimation?.('detect', false);
     }else{
@@ -357,8 +368,9 @@ export class Trigger extends GameObject {
 
   /**
    * Whether a point is inside the trigger. Both games treat a trap trigger
-   * as a sphere of TRAP_TRIGGER_RADIUS around its position, whatever its
-   * polygon; other triggers test the bounding box first, then the polygon.
+   * as a sphere around its position ({@link getTrapTriggerRadius}), whatever
+   * its polygon; other triggers test the bounding box first, then the polygon.
+   * One drawn as a single line has no inside; it can only be crossed.
    * The polygon test is a standard even-odd test, not the game's own
    * routine, so the game's loading-zone quirk is not reproduced.
    */
@@ -367,10 +379,11 @@ export class Trigger extends GameObject {
       const dx = point.x - this.position.x;
       const dy = point.y - this.position.y;
       const dz = typeof point.z === 'number' ? point.z - this.position.z : 0;
-      return dx * dx + dy * dy + dz * dz <= TRAP_TRIGGER_RADIUS * TRAP_TRIGGER_RADIUS;
+      const radius = getTrapTriggerRadius();
+      return dx * dx + dy * dy + dz * dz <= radius * radius;
     }
     if(!containsXYAabb(point, this.box.min, this.box.max)) return false;
-    return this.worldVertices.length < 3 || containsXYPolygon(point, this.worldVertices);
+    return containsXYPolygon(point, this.worldVertices);
   }
 
   isInsideBoundingBox(object: GameObject): boolean {
@@ -491,6 +504,20 @@ export class Trigger extends GameObject {
     );
   }
 
+  isCrossedBy(from: XYPoint, to: XYPoint): boolean {
+    return crossesXYPolygon(from, to, this.worldVertices);
+  }
+
+  /**
+   * The object walked over the trigger's outline within one step and ended up
+   * on the side it came from: in and out again, or out and in again.
+   */
+  onCrossed(object: GameObject, isInside: boolean){
+    if(isInside) this.occupancyPolicy.onExit(object);
+    this.occupancyPolicy.onEnter(object);
+    if(!isInside) this.occupancyPolicy.onExit(object);
+  }
+
   onEnter(object?: GameObject){
     if(!object || this.detonating){ return; }
     console.log('Trigger.onEnter', this.type,  this.getTag());
@@ -572,7 +599,19 @@ export class Trigger extends GameObject {
     ];
 
     this.hydrateScriptResRefsFromTemplate(scriptKeys);
+    this.applyTrapDefaultScript();
     this.bindScriptsFromResRefs(scriptKeys);
+  }
+
+  /** A placed mine that names no script of its own runs the one in its traps.2da row. */
+  private applyTrapDefaultScript(){
+    if(this.type != ModuleTriggerType.TRAP || !this.trapFromFile) return;
+    const own = this.scriptResRefs[ScriptHook.TriggerOnTrapTriggered];
+    if(own && own.toLowerCase() !== 'default') return;
+    const script = getDefaultRuntimeContext().getTrapRow?.(this.trapType)?.trapscript;
+    if(script && script !== '****'){
+      this.scriptResRefs[ScriptHook.TriggerOnTrapTriggered] = script;
+    }
   }
 
   initProperties(){
@@ -597,6 +636,11 @@ export class Trigger extends GameObject {
         this.trapModelResRef = trap.model;
         this.trapExplosionSound = trap.explosionsound;
         this.trapResRef = trap.resref;
+        // The DCs always come from the table; area files and saves carry none the games read.
+        if(this.trapFromFile){
+          this.trapDetectDC = trap.detectdcmod;
+          this.trapDisarmDC = trap.disarmdcmod;
+        }
       }
     }
     this.initialized = true;

@@ -15,8 +15,18 @@ jest.mock('@engine/render/odyssey', () => ({
   OdysseyLight3D: class {},
 }));
 
+const mockPickLock = jest.fn((..._a: unknown[]) => true);
+const addEvent = jest.fn();
+jest.mock('@engine/actions/lockPicking', () => ({
+  pickLock: (...a: unknown[]) => mockPickLock(...a),
+  remarkOnLock: (o: any, line: number) => o.playSoundSet(line),
+}));
+
 jest.mock('@engine/runtime/GameState', () => ({
   GameState: {
+    GameKey: 'KOTOR',
+    FeedbackMessageManager: { SendFeedbackMessage: jest.fn() },
+    InventoryManager: { inventory: [] as unknown[] },
     PartyManager: {
       getCurrentPlayer: () => mockOwner,
     },
@@ -27,7 +37,6 @@ jest.mock('@engine/runtime/GameState', () => ({
         setParameter(i: number, _t: unknown, v: unknown) { this.params[i] = v; }
       },
     },
-    GameEffectFactory: { EffectSkillIncrease: class {} },
     GameEventFactory: { EventSignalEvent: class {
       setCaller() {}
       setObject() {}
@@ -35,9 +44,7 @@ jest.mock('@engine/runtime/GameState', () => ({
       setTime() {}
       eventType = 0;
     }},
-    module: { timeManager: { pauseDay: 0, pauseTime: 0 }, addEvent: jest.fn() },
-    SWRuleSet: { racialTypeCount: 1 },
-    infiniteUses: true,
+    module: { timeManager: { pauseDay: 0, pauseTime: 0 }, addEvent: (...a: unknown[]) => addEvent(...a) },
   },
 }));
 
@@ -62,10 +69,12 @@ jest.mock('@core/utility/BitWise', () => ({
   },
 }));
 
+import { GameState } from '@engine/runtime/GameState';
 import { ActionUnlockObject } from '@engine/actions/ActionUnlockObject';
 import { ActionStatus } from '@core/enums/actions/ActionStatus';
 import { ModuleCreatureAnimState } from '@core/enums/module/ModuleCreatureAnimState';
 
+const mockState = GameState as any;
 let mockOwner: any;
 let mockDoor: any;
 
@@ -89,8 +98,15 @@ describe('ActionUnlockObject unlock animation', () => {
     mockDoor = {
       __door: true,
       audioEmitter: { playSound: jest.fn() },
-      attemptUnlock: jest.fn(() => true),
+      locked: true,
+      isLocked() { return this.locked; },
+      keyRequired: false,
+      keyName: '',
+      use: jest.fn(),
     };
+    mockPickLock.mockReset().mockReturnValue(true);
+    addEvent.mockClear();
+    mockState.GameKey = 'KOTOR';
   });
 
   function makeAction() {
@@ -110,13 +126,53 @@ describe('ActionUnlockObject unlock animation', () => {
     expect(playAnimInstances[0].params[2]).toBe(1.5);
 
     expect(action.update(0)).toBe(ActionStatus.COMPLETE);
-    expect(mockDoor.attemptUnlock).toHaveBeenCalledWith(mockOwner);
+    expect(mockPickLock).toHaveBeenCalledWith(mockOwner, mockDoor, undefined);
     expect(mockOwner.setAnimationState).toHaveBeenCalledWith(ModuleCreatureAnimState.IDLE);
     expect(stopFor).toHaveBeenCalledWith(mockOwner);
+  });
+
+  function finish() {
+    const action = makeAction();
+    action.update(0);
+    return action.update(0);
+  }
+
+  it('a failed pick leaves the lock alone; only TSL tells the lock about it', () => {
+    mockPickLock.mockReturnValue(false);
+    expect(finish()).toBe(ActionStatus.COMPLETE);
+    expect(mockDoor.use).not.toHaveBeenCalled();
+    expect(addEvent).not.toHaveBeenCalled();
+    mockState.GameKey = 'TSL';
+    finish();
+    expect(addEvent).toHaveBeenCalledTimes(1);
+  });
+
+  it('a lock that needs a key is never picked', () => {
+    mockDoor.keyRequired = true;
+    expect(finish()).toBe(ActionStatus.FAILED);
+    expect(mockPickLock).not.toHaveBeenCalled();
+    expect(addEvent).toHaveBeenCalledTimes(1);
+  });
+
+  it('whoever carries the key opens it without picking', () => {
+    mockDoor.keyRequired = true;
+    mockDoor.keyName = 'thekey';
+    mockOwner.inventory = [{ getTag: () => 'TheKey' }];
+    expect(finish()).toBe(ActionStatus.COMPLETE);
+    expect(mockDoor.use).toHaveBeenCalledWith(mockOwner);
+    expect(mockPickLock).not.toHaveBeenCalled();
+  });
+
+  it('an unlocked door is not picked again', () => {
+    mockDoor.locked = false;
+    expect(finish()).toBe(ActionStatus.FAILED);
+    expect(mockPickLock).not.toHaveBeenCalled();
   });
 });
 
 describe('ActionUnlockObject on a door unlocking itself', () => {
+  beforeEach(() => mockPickLock.mockClear());
+
   function makeSelfDoor(over: Record<string, unknown> = {}) {
     const door: any = {
       __door: true,
@@ -127,7 +183,6 @@ describe('ActionUnlockObject on a door unlocking itself', () => {
       isLocked() { return this.locked; },
       unlock: jest.fn(function(this: any){ this.locked = false; }),
       openDoor: jest.fn(),
-      attemptUnlock: jest.fn(() => false),
       ...over,
     };
     const action = new ActionUnlockObject();
@@ -141,7 +196,7 @@ describe('ActionUnlockObject on a door unlocking itself', () => {
     expect(action.update(0)).toBe(ActionStatus.COMPLETE);
     expect(door.unlock).toHaveBeenCalledWith(door);
     expect(door.openDoor).toHaveBeenCalledWith(door);
-    expect(door.attemptUnlock).not.toHaveBeenCalled();
+    expect(mockPickLock).not.toHaveBeenCalled();
     expect(door.locked).toBe(false);
   });
 

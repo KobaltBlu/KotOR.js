@@ -17,6 +17,7 @@ jest.mock("@engine/render/odyssey", () => ({
 jest.mock("@engine/runtime/GameState", () => ({
   GameState: {
     module: { area: { id: 1 } },
+    raycaster: { ray: { origin: { copy: () => {} }, direction: { copy: () => {} } }, far: 0 },
     ActionFactory: {},
     GameObjectManager: {
       GetObjectById: (id: number) => {

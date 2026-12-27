@@ -177,17 +177,19 @@ function spellIdOf(spell: TalentSpell, fallbackIndex: number): number {
 }
 
 /**
- * BuildSortedPowerList — usertype==1, name!=0;
- * sort by priority, then family, then slot.
+ * BuildSortedPowerList — usertype 1, and in TSL 6 (the lightsaber and Force
+ * forms), name!=0; sort by priority, then family, then slot.
  */
 export function buildSortedPowerIds(
   spells: readonly (TalentSpell | undefined | null)[],
+  isTSL = false,
 ): number[] {
   const sorted: number[] = [];
   for (let i = 0; i < spells.length; i++) {
     const spell = spells[i];
     if (!spell) continue;
-    if (spellUserType(spell) !== 1) continue;
+    const userType = spellUserType(spell);
+    if (userType !== 1 && !(isTSL && userType === 6)) continue;
     if (!spellNameRef(spell)) continue;
 
     const key = encodeSpellSubRadial(spell);
@@ -264,14 +266,16 @@ export function isSpellChartRoot(key: number): boolean {
 
 /**
  * CreatePowerChart with arg2=0 (in-game abilities).
- * Roots: known + root priority. Children: same family/slot; HasSpell afford gate.
+ * Roots: known + root priority. Children: same family/slot; K1 leaves out the
+ * ones there are not enough Force points for, TSL lists all that are known.
  * Sparse [root, mid?, end?].
  */
 export function createInGamePowerChart(
   creature: SkillFlowCreature,
   spells: readonly (TalentSpell | undefined | null)[] = [],
+  isTSL = false,
 ): (TalentSpell | undefined)[][] {
-  const sorted = buildSortedPowerIds(spells);
+  const sorted = buildSortedPowerIds(spells, isTSL);
   const groups: (TalentSpell | undefined)[][] = [];
 
   for (let si = 0; si < sorted.length; si++) {
@@ -300,7 +304,7 @@ export function createInGamePowerChart(
         if (!child) continue;
 
         const childId = spellIdOf(child, childIndex);
-        if (!hasSpellAffordable(creature, child, childId)) continue;
+        if (!(isTSL ? hasSpellKnown(creature, childId) : hasSpellAffordable(creature, child, childId))) continue;
 
         const childKey = encodeSpellSubRadial(child);
         if (childKey < 0) continue;

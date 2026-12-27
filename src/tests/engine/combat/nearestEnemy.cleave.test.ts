@@ -74,9 +74,16 @@ function hostileAt(x: number, id = 302) {
 }
 
 describe('maxCleaveRange melee findNearestEnemy override', () => {
-  it('returns 22 for a melee short-sword attacker (override 20 + 2)', () => {
+  it('looks no further than arm\'s length plus 2 with a melee weapon', () => {
     const pc = meleePc();
-    expect(maxAttackRange(pc as any, pc as any, false, true)).toBe(20);
+    expect(maxAttackRange(pc as any, pc as any, false, true)).toBeCloseTo(2.6, 5);
+    expect(maxCleaveRange(pc as any)).toBeCloseTo(4.6, 5);
+  });
+
+  it('looks 22 m around with a ranged weapon', () => {
+    const pc = meleePc({
+      equipment: { RIGHTHAND: { isRangedWeapon: () => true, getBaseItem: () => ({ maxAttackRange: 28 }) } },
+    });
     expect(maxCleaveRange(pc as any)).toBe(22);
   });
 

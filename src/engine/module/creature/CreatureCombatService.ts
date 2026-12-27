@@ -4,6 +4,7 @@ import { ActionType } from '@core/enums/actions/ActionType';
 import { AttackResult } from '@core/enums/combat/AttackResult';
 import { BaseItemType } from '@core/enums/combat/BaseItemType';
 import { CombatActionType } from '@core/enums/combat/CombatActionType';
+import { CombatFeatType } from '@core/enums/combat/CombatFeatType';
 import {
   CombatMode,
   COMBAT_MODE_ACTIVITY_BIT,
@@ -14,6 +15,7 @@ import { WeaponWield } from '@core/enums/combat/WeaponWield';
 import { GameEffectDurationType } from '@core/enums/effects/GameEffectDurationType';
 import { GameEffectSetStateType } from '@core/enums/effects/GameEffectSetStateType';
 import { GameEffectType } from '@core/enums/effects/GameEffectType';
+import { GameEngineType } from '@core/enums/engine/GameEngineType';
 import { ModuleCreatureAmbientState } from '@core/enums/module/ModuleCreatureAmbientState';
 import { AILevel } from '@core/enums/module/AILevel';
 import { ModuleCreatureAnimState } from '@core/enums/module/ModuleCreatureAnimState';
@@ -29,6 +31,7 @@ import {
 } from '@engine/combat';
 import {
   COMBAT_STATE_DURATION_MS,
+  END_ROUND_SCRIPT_INTERVAL_MS,
   ExcitedDurationRow,
   getExcitedDurationMs,
   hasLivingCombatTarget,
@@ -41,6 +44,7 @@ import {
 } from '@engine/combat/combatDueling';
 import { ensureCombatDispatcher } from '@engine/combat/combatDispatcher';
 import { getNearestEnemy } from '@engine/combat/nearestEnemy';
+import type { GameEffect } from '@engine/effects/GameEffect';
 import { getActiveSetStateType } from '@engine/effects/setStateEffect';
 import { resolveOverlayStopFlags } from '@engine/module/animation/resolvePlaybackMode';
 import { TalentFeat } from '@engine/talents/TalentFeat';
@@ -59,6 +63,11 @@ import {
   getDefaultRuntimeContext,
   type GameObjectRuntimeContext,
 } from '@engine/runtime/context';
+
+/** You cannot enter stealth mode while in combat. */
+const FEEDBACK_NO_STEALTH_IN_COMBAT = 0x3c;
+/** How near the player must be to hear a battle cry, in metres. */
+const BATTLE_CRY_RANGE = 30;
 
 export class CreatureCombatService {
   constructor(
@@ -96,6 +105,7 @@ export class CreatureCombatService {
    */
   updateCombatTick(delta = 0){
     this.updateCombatStateTimer(delta);
+    this.updateEndRoundScript(delta);
     this.updateExcitedDuration(delta);
     updateClientCombatMode(this.host);
     this.updateCombat(delta);
@@ -307,8 +317,15 @@ export class CreatureCombatService {
           this.host.combatRound.endCombatRound({ skipQueueAttackActions: true });
         }
       }
+      this.host.combatData.forgetLastRound?.();
       // Client combat camera follows SetCombatMode, not SetCombatState.
       return;
+    }
+    if(
+      changed && reason === ExcitedDurationRow.Damage && !this.host.isPartyMember() &&
+      Math.random() < 0.3
+    ){
+      this.playBattleCry();
     }
     this.host.combatData.combatState = true;
     this.host.combatStateTimer = COMBAT_STATE_DURATION_MS;
@@ -316,6 +333,19 @@ export class CreatureCombatService {
     if(this.host.combatStateReason !== ExcitedDurationRow.Damage){
       this.host.combatStateReason = reason;
     }
+  }
+
+  /** Shout one of the five battle cries, if the player is within 30 metres. */
+  playBattleCry(){
+    const player = this.runtime.getCurrentPlayer?.();
+    if(!player || !this.host.area || player.area !== this.host.area) return;
+    if(player.position.distanceTo(this.host.position) > BATTLE_CRY_RANGE) return;
+    this.host.playSoundSet(SSFType.BATTLE_CRY_1 + Math.floor(Math.random() * 5));
+  }
+
+  /** A party member shouts on about one attack in ten. */
+  onAttackStarted(){
+    if(this.host.isPartyMember() && Math.random() < 0.1) this.playBattleCry();
   }
 
   setExcitedState(row: ExcitedDurationRow | number){
@@ -373,6 +403,10 @@ export class CreatureCombatService {
       return;
     }
     if(!this.host.combatData.combatState) return;
+    // Being drawn into a fight ends stealth, however it happened.
+    if(this.host.stealthMode && this.host.combatStateReason === ExcitedDurationRow.Damage){
+      this.host.setStealthMode(false);
+    }
     this.host.combatStateTimer -= (1000 * delta);
     if(this.host.combatStateTimer <= 0){
       if(this.host.isActivelyPursuingCombatTarget()){
@@ -385,6 +419,21 @@ export class CreatureCombatService {
       }
       this.host.weaponPowered(false);
     }
+  }
+
+  /**
+   * TSL runs the end-of-round script every 3 seconds of combat in which the
+   * creature neither attacks, casts, uses an item nor holds a total defense,
+   * the controlled character included. Each of those starts the count again.
+   */
+  updateEndRoundScript(delta = 0){
+    if(GameState.GameKey !== GameEngineType.TSL) return;
+    if(!this.host.combatData.combatState || this.host.isDead()) return;
+    if(this.host.endRoundScriptTimer <= 0){
+      this.host.runEndRoundScript();
+      this.host.endRoundScriptTimer = END_ROUND_SCRIPT_INTERVAL_MS;
+    }
+    this.host.endRoundScriptTimer -= 1000 * delta;
   }
 
   isActivelyPursuingCombatTarget(): boolean {
@@ -469,7 +518,21 @@ export class CreatureCombatService {
   playerAttackCreature(target: GameObject, feat?: TalentFeat){
     if(!target || target.isDead()) return;
     this.attackCreature(target, feat);
+    this.joinPlayerAttack(target);
     this.host.combatData.setAttemptedAttackTargetFromPlayerInput(target);
+  }
+
+  /** TSL: companions with nothing to attack take on the enemy the player picked, unless in solo mode. */
+  private joinPlayerAttack(target: GameObject){
+    if(GameState.GameKey !== GameEngineType.TSL || GameState.SOLOMODE) return;
+    if(!BitWise.InstanceOf(target.objectType, GameObjectType.Creature)) return;
+    const party = this.runtime.getParty?.() ?? [];
+    if(party.indexOf(this.host) < 0) return;
+    for(let i = 1; i < party.length; i++){
+      const member = party[i];
+      if(member === this.host || member.isDead() || member.combatData.lastAttemptedAttackTarget) continue;
+      member.attackCreature(target);
+    }
   }
 
   attackCreature(
@@ -716,8 +779,7 @@ export class CreatureCombatService {
 
   clearVisibleList(){
     this.host.perceptionList = [];
-    // Force UpdateVisibleList on next tick (bypass 3s throttle)
-    this.host.perceptionTimer = 3;
+    this.host.requestLook();
     this.host.updatePerceptionList(0);
   }
 
@@ -753,37 +815,30 @@ export class CreatureCombatService {
     }
   }
 
-  pacifyCreature(){
-    const area = this.host.area;
-    if(!area?.creatures?.length) return;
-
-    for(let i = 0; i < area.creatures.length; i++){
-      const other = area.creatures[i];
+  /**
+   * Make creatures that attack this one, or cast at it, drop it and leave
+   * combat, party members included. `only` limits it to one creature.
+   */
+  pacifyCreature(only?: Creature){
+    const others = new Set<Creature>(only ? [only] : [
+      ...(this.host.area?.creatures ?? []),
+      ...(this.runtime.getParty?.() ?? []),
+    ]);
+    for(const other of others){
       if(!other || other === this.host) continue;
 
       const cd = other.combatData;
       const engaged =
         cd.lastAttackTarget === this.host ||
         cd.lastAttemptedAttackTarget === this.host ||
-        cd.lastAttacker === this.host ||
-        cd.lastDamager === this.host ||
         cd.lastHostileActor === this.host ||
         cd.lastSpellTarget === this.host ||
-        cd.lastAttemptedSpellTarget === this.host ||
-        cd.lastSpellAttacker === this.host;
-
+        cd.lastAttemptedSpellTarget === this.host;
       if(!engaged) continue;
 
       other.setCombatState(false);
-      if(cd.lastAttackTarget === this.host || cd.lastAttemptedAttackTarget === this.host){
-        other.clearTarget();
-      }
-      if(cd.lastAttacker === this.host) cd.lastAttacker = undefined;
-      if(cd.lastDamager === this.host) cd.lastDamager = undefined;
+      if(other.combatRound?.attackTarget === this.host) other.combatRound.attackTarget = undefined;
       if(cd.lastHostileActor === this.host) other.assignHostileActor(undefined, true);
-      if(cd.lastSpellTarget === this.host) cd.lastSpellTarget = undefined;
-      if(cd.lastAttemptedSpellTarget === this.host) cd.lastAttemptedSpellTarget = undefined;
-      if(cd.lastSpellAttacker === this.host) cd.lastSpellAttacker = undefined;
       other.clearHostileActionsVersus(this.host);
     }
   }
@@ -909,33 +964,56 @@ export class CreatureCombatService {
     const next = !!enabled;
     if(this.host.stealthMode === next) return;
     this.host.stealthMode = next;
+    this.updateStealthSpeedLimit();
+    this.host.activity = next ? (this.host.activity | 1) : (this.host.activity & ~1);
     this.host.stealthVisuals?.setState(next, !!GameState.isLoadingSave);
     // Walking and running switch to (or from) the stealth walk at once.
     const moving = this.host.animationState?.index;
     if(moving === ModuleCreatureAnimState.WALKING || moving === ModuleCreatureAnimState.RUNNING){
       this.host.setAnimationState(moving);
     }
-    if(next){
-      const effect = new GameState.GameEffectFactory.EffectInvisibility();
-      effect.setCreator(this.host);
-      effect.setDurationType(GameEffectDurationType.PERMANENT);
-      // INVISIBILITY_TYPE_NORMAL = 1 — stripped on combat engagement
-      effect.setInt(0, 1);
-      this.host.addEffect(effect);
-    }else{
-      const effects = this.host.effects ? this.host.effects.slice() : [];
-      for(let i = 0; i < effects.length; i++){
-        if(effects[i]?.type === GameEffectType.EffectInvisibility){
-          this.host.removeEffect(effects[i]);
+    // Stealth hides by skill alone. Older saves of ours also carry a permanent
+    // invisibility from it, which would outlast the mode.
+    if(!next){
+      for(const effect of (this.host.effects ?? []).slice()){
+        if(
+          effect?.type === GameEffectType.EffectInvisibility && effect.getInt(0) === 1 &&
+          effect.getDurationType() === GameEffectDurationType.PERMANENT && effect.getCreator() === this.host
+        ){
+          this.host.removeEffect(effect);
         }
       }
     }
+  }
+
+  /**
+   * Stealth keeps a creature from running, through a speed limit effect of its
+   * own that is saved with it. TSL's Stealth Run feat lifts it.
+   */
+  private updateStealthSpeedLimit(){
+    const isStealthLimit = (effect: GameEffect) =>
+      effect?.type === GameEffectType.EffectLimitMovementSpeed &&
+      effect.getDurationType() === GameEffectDurationType.INNATE &&
+      effect.getInt(0) === 1;
+    for(const effect of (this.host.effects ?? []).filter(isStealthLimit)){
+      this.host.removeEffect(effect);
+    }
+    if(!this.host.stealthMode) return;
+    if(GameState.GameKey === GameEngineType.TSL && this.host.getHasFeat(CombatFeatType.STEALTH_RUN)) return;
+
+    const limit = new GameState.GameEffectFactory.EffectLimitMovementSpeed();
+    limit.setCreator(this.host);
+    limit.setDurationType(GameEffectDurationType.INNATE);
+    limit.setInt(0, 1);
+    this.host.addEffect(limit);
   }
 
   setDetectMode(enabled: boolean){
     const next = !!enabled;
     if(this.host.detectMode === next) return;
     this.host.detectMode = next;
+    // A loaded creature comes back detecting: drop the limit its stealth left.
+    this.updateStealthSpeedLimit();
   }
 
   setActivity(bits: number, enable: boolean, _param3: number = 0){
@@ -1130,6 +1208,10 @@ export class CreatureCombatService {
 
   toggleStealthMode(){
     if(!this.host.isStealthCapable()) return false;
+    if(!this.host.stealthMode && this.host.combatData.combatState){
+      GameState.FeedbackMessageManager?.SendFeedbackMessage?.(FEEDBACK_NO_STEALTH_IN_COMBAT);
+      return false;
+    }
     this.host.setStealthMode(!this.host.stealthMode);
     return this.host.stealthMode;
   }
@@ -1150,7 +1232,8 @@ export class CreatureCombatService {
   }
 
   isDebilitated(){
-    return this.host.isConfused()
+    // TSL leaves a confused creature able to act; K1 counts it as debilitated.
+    return (this.host.isConfused() && GameState.GameKey !== GameEngineType.TSL)
       || this.host.isStunned()
       || this.host.isDroidStunned()
       || this.host.isParalyzed()

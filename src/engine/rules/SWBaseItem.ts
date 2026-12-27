@@ -47,7 +47,7 @@ export class SWBaseItem {
   requiredFeat2: number = -1;
   requiredFeat3: number = -1;
   requiredFeat4: number = -1;
-  acEnchant: boolean = false;
+  acEnchant: number = 0;
   baseAC: number = 0;
   dexBonus: number = -1;
   acCheck: boolean = false;
@@ -185,9 +185,11 @@ export class SWBaseItem {
     if(row.hasOwnProperty('reqfeat4'))
       baseItem.requiredFeat4 = TwoDAObject.normalizeValue(row.reqfeat4, 'number', -1) as number;
     if(row.hasOwnProperty('ac_enchant'))
-      baseItem.acEnchant = TwoDAObject.normalizeValue(row.ac_enchant, 'boolean', false) as boolean;
+      baseItem.acEnchant = TwoDAObject.normalizeValue(row.ac_enchant, 'number', 0) as number;
     if(row.hasOwnProperty('baseac'))
       baseItem.baseAC = TwoDAObject.normalizeValue(row.baseac, 'number', 0) as number;
+    if(row.hasOwnProperty('dexbonus'))
+      baseItem.dexBonus = TwoDAObject.normalizeValue(row.dexbonus, 'number', -1) as number;
     if(row.hasOwnProperty('accheck'))
       baseItem.acCheck = TwoDAObject.normalizeValue(row.accheck, 'boolean', false) as boolean;
     if(row.hasOwnProperty('armorcheckpen'))
