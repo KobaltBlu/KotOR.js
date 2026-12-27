@@ -34,9 +34,17 @@ export class ActionParameterSerializer {
         const scriptInstance = loadScriptSituation(situationStructs[0]);
         return { type, value: scriptInstance, scriptInstance };
       }
+      // A creature that was using an item in a fight has parameters without a value.
       default:
-        throw new Error(`ActionParameterSerializer.read: Invalid Type (${type})`);
+        return undefined;
     }
+  }
+
+  /** A place in the list that holds nothing, so that the ones behind it keep theirs. */
+  static writeEmpty(): GFFStruct {
+    const struct = new GFFStruct(1);
+    struct.addField(new GFFField(GFFDataType.DWORD, 'Type', 0));
+    return struct;
   }
 
   static write(
