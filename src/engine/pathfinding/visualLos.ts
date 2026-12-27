@@ -25,6 +25,8 @@ const _toEye = new Vector3();
 const _hitPoint = new Vector3();
 const _losBox = new Box3();
 const _losFaceScratch: any[] = [];
+const millimetres = (value: number): number => Math.round(value * 1000);
+
 /**
  * True if eye-height visual LOS / hasVisualLos from→to succeeds.
  */
@@ -54,12 +56,12 @@ export function hasVisualLos(
   const ignoreA = options.ignoreSource?.id ?? '';
   const ignoreB = options.ignoreObject?.id ?? '';
   const cacheKey = canMemoize
-    ? [a.x, a.y, a.z, b.x, b.y, b.z, eye, ignoreA, ignoreB, options.seePastPlaceables ? 'p' : '', options.bothSides ? 'b' : ''].map((value) =>
-      typeof value === 'number' ? value.toFixed(3) : value
-    ).join('|')
+    ? `${millimetres(a.x)}|${millimetres(a.y)}|${millimetres(a.z)}|${millimetres(b.x)}|${millimetres(b.y)}|${millimetres(b.z)}|${millimetres(eye)}`
+      + `|${ignoreA}|${ignoreB}|${options.seePastPlaceables ? 'p' : ''}|${options.bothSides ? 'b' : ''}`
     : '';
   const losCache = canMemoize ? area.frameLosCache : undefined;
-  if(losCache?.has(cacheKey)) return losCache.get(cacheKey)!;
+  const known = losCache?.get(cacheKey);
+  if(known !== undefined) return known;
   const finish = (result: boolean) => {
     losCache?.set(cacheKey, result);
     return result;
@@ -74,7 +76,8 @@ export function hasVisualLos(
   }
 
   // step 1: static walk blockers (detailed) @ 0.001 (static objects)
-  const walkHit = createWalkHitInfo();
+  // Where it is blocked takes looking at every face, so only for who asks.
+  const walkHit = options.hitPoint ? createWalkHitInfo() : undefined;
   const detailed = isStaticWalkClearDetailed(area, a, b, {
     personalSpace: 0.001,
     ignoreObjectIds: ignoreIds.length ? ignoreIds : undefined,
@@ -84,7 +87,7 @@ export function hasVisualLos(
   });
   if(!detailed.clear){
     if(options.hitPoint){
-      if(walkHit.hitPoint && walkHit.hitPoint.lengthSq() > 0){
+      if(walkHit?.hitPoint && walkHit.hitPoint.lengthSq() > 0){
         options.hitPoint.copy(walkHit.hitPoint);
       }else{
         options.hitPoint.copy(b);

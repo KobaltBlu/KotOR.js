@@ -16,24 +16,26 @@ const _crossing = new Vector3();
  * has to start on the front side of the face, or on it, and come out behind it,
  * or end on it.
  */
-function crossFace(from: Vector3, to: Vector3, corners: Vector3[]): number {
-  _edgeA.subVectors(corners[1], corners[0]);
-  _edgeB.subVectors(corners[2], corners[1]);
+function crossFace(from: Vector3, to: Vector3, a: Vector3, b: Vector3, c: Vector3): number {
+  _edgeA.subVectors(b, a);
+  _edgeB.subVectors(c, b);
   _faceNormal.crossVectors(_edgeA, _edgeB);
   if(_faceNormal.length() < 1e-8) return -1;
   _faceNormal.normalize();
-  const plane = _faceNormal.dot(corners[0]);
+  const plane = _faceNormal.dot(a);
   const start = _faceNormal.dot(from) - plane;
   const end = _faceNormal.dot(to) - plane;
   if(start < 0 || end > 0 || start === end) return -1;
   const along = start / (start - end);
   _crossing.lerpVectors(from, to, along);
-  for(let i = 0; i < 3; i++){
-    _edgeA.subVectors(corners[(i + 1) % 3], corners[i]);
-    _edgeB.subVectors(_crossing, corners[i]);
-    if(_edgeA.cross(_edgeB).dot(_faceNormal) < 0) return -1;
-  }
-  return along;
+  return isInsideEdge(a, b) && isInsideEdge(b, c) && isInsideEdge(c, a) ? along : -1;
+}
+
+/** The crossing point lies on the face's side of this edge. */
+function isInsideEdge(start: Vector3, end: Vector3): boolean {
+  _edgeA.subVectors(end, start);
+  _edgeB.subVectors(_crossing, start);
+  return !(_edgeA.cross(_edgeB).dot(_faceNormal) < 0);
 }
 
 /**
@@ -46,15 +48,17 @@ export function findWallInSight(rooms: any[] | undefined, from: Vector3, to: Vec
   for(const room of rooms ?? []){
     const wok = room?.collisionManager?.walkmesh;
     if(!wok?.faces?.length) continue;
+    const faces = wok.getFacesInBox?.(_lineBox, _faces) ?? wok.faces;
+    if(!faces.length) continue;
     if(wok.matrixWorld) _toWalkmesh.copy(wok.matrixWorld).invert();
     else _toWalkmesh.identity();
     _localFrom.copy(from).applyMatrix4(_toWalkmesh);
     _localTo.copy(to).applyMatrix4(_toWalkmesh);
-    for(const face of wok.getFacesInBox?.(_lineBox, _faces) ?? wok.faces){
+    for(const face of faces){
       if(!isLineOfSightBlockingFace(face)) continue;
-      const corners = [wok.vertices[face.a], wok.vertices[face.b], wok.vertices[face.c]];
-      if(!corners.every(Boolean)) continue;
-      const along = crossFace(_localFrom, _localTo, corners);
+      const a = wok.vertices[face.a], b = wok.vertices[face.b], c = wok.vertices[face.c];
+      if(!a || !b || !c) continue;
+      const along = crossFace(_localFrom, _localTo, a, b, c);
       if(along >= 0 && along < nearest) nearest = along;
     }
   }
