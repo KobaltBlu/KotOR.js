@@ -278,7 +278,10 @@ export class MenuKeyboardMapping extends GameMenu {
       action.language0 = action.editLanguage0;
       action.editDirty = false;
       if(action.label){
-        GameState.iniConfig.setProperty(`Keymapping.${action.label}`, action.language0);
+        // "Action286B", as the games write it; earlier saves here used the table's lower case.
+        const name = action.label.replace(/^action(.*)$/i, (_, rest: string) => `Action${rest.toUpperCase()}`);
+        if(name !== action.label) GameState.iniConfig.deleteProperty(`Keymapping.${action.label}`);
+        GameState.iniConfig.setProperty(`Keymapping.${name}`, action.language0);
       }
     }
     KeyMapper.BindKeyboard(GameState.controls.keyboard, GameState.iniConfig);

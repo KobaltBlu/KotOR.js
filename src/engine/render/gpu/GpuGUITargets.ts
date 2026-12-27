@@ -88,6 +88,11 @@ export class GpuGUITargets {
     return this.loadTexture(name);
   }
 
+  /** Whether a texture's colour is already multiplied by its alpha: the 3D views. */
+  premultiplied(name: string): boolean {
+    return this.views.get(name)?.view instanceof GpuGUI3DView;
+  }
+
   /**
    * Render what `gui`'s draw list samples this frame and drop views unseen for
    * a while. `width` x `height` is the target the GUI draws into, which sizes
@@ -151,7 +156,9 @@ export class GpuGUITargets {
     const kind = source.guiTargetKind;
     const view: GUIView = kind === 'void' ? new GpuGUIVoid(this.gpu.device)
       : kind === '2d' ? new GpuGUI2DView(this.gpu.device) : new GpuGUI3DView(this.gpu, this.textures, GpuGUI3DView.particlesFor(source, this.gpu.device));
+    if (view instanceof GpuGUI3DView) view.showBehind();
     if (view instanceof GpuGUI2DView) {
+      view.gui.premultipliedFor = (texture) => this.premultiplied(texture);
       view.gui.textureFor = (texture) => this.texture(texture);
       view.gui.additiveFor = (texture) => this.textures.isAdditive(texture);
     }

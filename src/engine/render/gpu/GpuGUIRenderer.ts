@@ -18,6 +18,9 @@ export function scissorRect(clip: readonly number[] | null, width: number, heigh
   return x1 > x0 && y1 > y0 ? [x0, y0, x1 - x0, y1 - y0] : null;
 }
 
+/** How a run of triangles lands on what is under it. */
+type GUIBlend = 'alpha' | 'additive' | 'premultiplied';
+
 export class GpuGUIRenderer implements PostEffect {
   readonly stage = 'final' as const;
   enabled = true;
@@ -28,6 +31,8 @@ export class GpuGUIRenderer implements PostEffect {
   textureFor: (name: string) => Texture | null = () => null;
   /** Whether a texture draws additively (TXI `blending additive`: black adds nothing). */
   additiveFor: (texture: Texture) => boolean = () => false;
+  /** Whether a texture's colour is already multiplied by its alpha (3D views). */
+  premultipliedFor: (name: string) => boolean = () => false;
   private readonly layout: GPUBindGroupLayout;
   private readonly pipelineLayout: GPUPipelineLayout;
   private readonly module: GPUShaderModule;
@@ -102,7 +107,7 @@ export class GpuGUIRenderer implements PostEffect {
       clearOnly();
       return;
     }
-    const draws: { group: GPUBindGroup; first: number; count: number; clip: readonly number[] | null; additive: boolean }[] = [];
+    const draws: { group: GPUBindGroup; first: number; count: number; clip: readonly number[] | null; blend: GUIBlend }[] = [];
     for (const batch of list.batches) {
       const border = batch.border ? this.textureFor(batch.border) : null;
       const highlight = batch.highlight ? this.textureFor(batch.highlight) : null;
@@ -112,7 +117,7 @@ export class GpuGUIRenderer implements PostEffect {
       // loading over a ready border adds nothing until it arrives.
       if ((batch.border && !border) || (batch.highlight && !highlight && !border)) continue;
       const highlightSlot = highlight ?? (batch.highlight ? this.pending : null);
-      draws.push({ group: this.group(border, highlightSlot, batch.pixelated), first: batch.first, count: batch.count, clip: batch.clip, additive: !!border && this.additiveFor(border) });
+      draws.push({ group: this.group(border, highlightSlot, batch.pixelated), first: batch.first, count: batch.count, clip: batch.clip, blend: batch.border && this.premultipliedFor(batch.border) ? 'premultiplied' : border && this.additiveFor(border) ? 'additive' : 'alpha' });
     }
     if (!draws.length) {
       clearOnly();
@@ -128,7 +133,7 @@ export class GpuGUIRenderer implements PostEffect {
         : { view: target.color.createView(), loadOp: 'load', storeOp: 'store' }],
     });
     pass.setVertexBuffer(0, this.buffer!);
-    let additive: boolean | null = null;
+    let blend: GUIBlend | null = null;
     const width = target.color.width, height = target.color.height;
     let clip: readonly number[] | null = null;
     for (const draw of draws) {
@@ -138,9 +143,9 @@ export class GpuGUIRenderer implements PostEffect {
         if (!rect) { clip = null; pass.setScissorRect(0, 0, width, height); continue; }
         pass.setScissorRect(rect[0], rect[1], rect[2], rect[3]);
       }
-      if (draw.additive !== additive) {
-        additive = draw.additive;
-        pass.setPipeline(this.pipeline(target.format, additive));
+      if (draw.blend !== blend) {
+        blend = draw.blend;
+        pass.setPipeline(this.pipeline(target.format, blend));
       }
       pass.setBindGroup(0, draw.group);
       pass.draw(draw.count, 1, draw.first);
@@ -209,8 +214,8 @@ export class GpuGUIRenderer implements PostEffect {
     return group;
   }
 
-  private pipeline(format: GPUTextureFormat, additive: boolean): GPURenderPipeline {
-    const key = additive ? `${format}+add` : format;
+  private pipeline(format: GPUTextureFormat, blend: GUIBlend): GPURenderPipeline {
+    const key = blend === 'alpha' ? format : `${format}+${blend}`;
     let pipeline = this.pipelines.get(key);
     if (!pipeline) {
       const stride = GUI_VERTEX_FLOATS * 4;
@@ -234,13 +239,14 @@ export class GpuGUIRenderer implements PostEffect {
         fragment: {
           module: this.module,
           entryPoint: 'fs_main',
+          constants: { PREMULTIPLIED: blend === 'premultiplied' ? 1 : 0 },
           targets: [{
             format,
-            blend: additive ? {
+            blend: blend === 'additive' ? {
               color: { srcFactor: 'src-alpha', dstFactor: 'one', operation: 'add' },
               alpha: { srcFactor: 'zero', dstFactor: 'one', operation: 'add' },
             } : {
-              color: { srcFactor: 'src-alpha', dstFactor: 'one-minus-src-alpha', operation: 'add' },
+              color: { srcFactor: blend === 'premultiplied' ? 'one' : 'src-alpha', dstFactor: 'one-minus-src-alpha', operation: 'add' },
               alpha: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha', operation: 'add' },
             },
           }],

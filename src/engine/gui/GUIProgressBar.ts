@@ -11,6 +11,7 @@ import { GUIControlType } from "@core/enums/gui/GUIControlType";
 import {
   bindChromeTexture,
   chromeWorldQuadCorners,
+  chromeWorldQuadsFromRings,
   fillChromeQuad,
   createGuiChrome,
 } from "@engine/gui/guiChrome";
@@ -51,7 +52,7 @@ export class GUIProgressBar extends GUIControl {
     this.objectType |= GUIControlTypeMask.GUIProgressBar;
     this.setControlType(GUIControlType.Progress);
 
-    this.startFromLeft = ( control.hasField('STARTFROMLEFT') ? control.getFieldByLabel('STARTFROMLEFT')?.getValue() : 0 );
+    this.startFromLeft = ( control.hasField('STARTFROMLEFT') ? control.getFieldByLabel('STARTFROMLEFT')?.getValue() : 1 );
     this.curValue = ( control.hasField('CURVALUE') ? control.getFieldByLabel('CURVALUE')?.getValue() : 0 );
     this.maxValue = ( control.hasField('MAXVALUE') ? control.getFieldByLabel('MAXVALUE')?.getValue() : 0 );
 
@@ -150,7 +151,6 @@ export class GUIProgressBar extends GUIControl {
   }
 
   buildProgressChrome(){
-    // Animated overlay is fill-only; frame tiles (if any) stay full-size on a sibling mesh.
     const fillExtent = this.getFillExtent();
 
     this.progressChrome.quads = [fillChromeQuad(fillExtent.width, fillExtent.height)];
@@ -159,6 +159,20 @@ export class GUIProgressBar extends GUIControl {
     commitGuiTransform(this.progressChrome.mesh);
     this.progressChrome.material.uniforms.enableFrame.value = 0;
     this.progressChrome.material.uniforms.enableFill.value = 1;
+  }
+
+  /** The filled part has a frame of its own (only custom layouts use one). */
+  private hasProgressFrame(): boolean {
+    return !!(this.progress.edge || this.progress.corner);
+  }
+
+  /** A framed fill is laid out at the size it shows, so its frame keeps its thickness. */
+  private layoutFramedProgress(width: number, height: number){
+    const chrome = this.progressChrome;
+    chrome.mesh.scale.set(1, 1, 1);
+    chrome.quads = chromeWorldQuadsFromRings(width, height, asExtentInt(this.progress.dimension), 0, 0);
+    chrome.uvs = undefined;
+    chrome.material.uniforms.enableFrame.value = 1;
   }
 
   setProgress(val: number = 100){
@@ -173,12 +187,13 @@ export class GUIProgressBar extends GUIControl {
     const mesh = this.progressChrome.mesh;
     const fillW = asExtentInt(extent.width);
     const fillH = asExtentInt(extent.height);
-    let shownH = fillH;
+    let shownW = fillW, shownH = fillH;
     let empty = false;
 
     if(fillW > fillH){
       empty = asExtentInt(fillW * value) <= 0;
       const scaledW = asExtentInt(fillW * value) || 1;
+      shownW = scaledW;
       mesh.scale.set( scaledW / Math.max(fillW, 1), 1, 1.0 );
       let offsetX = truncDiv(fillW - scaledW, 2);
       if(this.startFromLeft)
@@ -198,11 +213,12 @@ export class GUIProgressBar extends GUIControl {
         mesh.position.y = -offsetY;
       mesh.position.x = 0;
     }
+    if(this.hasProgressFrame()) this.layoutFramedProgress(shownW, shownH);
     commitGuiTransform(mesh);
 
     // Vertical bars clip: the fill keeps its full-size texture and only the
     // filled part shows. Horizontal bars stretch the texture across the fill.
-    if(fillW <= fillH){
+    if(fillW <= fillH && !this.hasProgressFrame()){
       const quad = this.progressChrome.quads?.[0];
       if(quad){
         const corners = chromeWorldQuadCorners(quad).uvs;
@@ -212,6 +228,7 @@ export class GUIProgressBar extends GUIControl {
 
     // A bar with nothing to show draws no fill at all.
     this.progressChrome.material.uniforms.fillOpacity.value = empty ? 0 : 1;
+    this.progressChrome.material.uniforms.edgeOpacity.value = empty ? 0 : 1;
     this.progressChrome.material.transparent = true;
     this.progressChrome.material.uniformsNeedUpdate = true;
   }

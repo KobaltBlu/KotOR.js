@@ -2,6 +2,7 @@ import type { PadControlGlyph } from "@engine/gui/GameMenu";
 import { GameMenu } from "@engine/gui";
 import type { GUIButton, GUILabel } from "@engine/gui";
 import { GameState } from "@engine/runtime/GameState";
+import { TSL_TEXT_PALETTE, rgbArgs } from "@engine/gui/guiTextPalette";
 import { GameOverManager } from "@engine/managers/GameOverManager";
 
 /**
@@ -70,13 +71,24 @@ export class MenuGameOver extends GameMenu {
   /** Show the box and lock its buttons briefly. */
   openDeath(){
     this.buttonEnableDelay = GameOverManager.BUTTON_ENABLE_DELAY;
+    this.colourButtons(true);
     this.open();
+  }
+
+  /** Locked buttons are drab until they answer. */
+  private colourButtons(locked: boolean){
+    const { disabled, selectBorder, standard } = TSL_TEXT_PALETTE;
+    for(const button of [this.BTN_LASTSAVE, this.BTN_LOADGAME, this.BTN_QUIT]){
+      button?.setBorderColor(...rgbArgs(locked ? disabled : selectBorder));
+      button?.setTextColor(...rgbArgs(locked ? selectBorder : standard));
+    }
   }
 
   updateDeathButtons(delta: number = 0){
     if(!this.bVisible) return;
     if(this.buttonEnableDelay > 0){
       this.buttonEnableDelay = Math.max(0, this.buttonEnableDelay - delta);
+      if(this.buttonEnableDelay === 0) this.colourButtons(false);
     }
   }
 

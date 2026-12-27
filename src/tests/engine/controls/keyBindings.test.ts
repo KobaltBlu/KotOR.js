@@ -43,6 +43,7 @@ beforeEach(() => {
   (GameState as any).iniConfig = {
     getProperty: (path: string) => path === 'Keymapping' ? ini.Keymapping : undefined,
     setProperty: (path: string, value: number) => { ini.Keymapping[path.split('.')[1]] = value; },
+    deleteProperty: (path: string) => { delete ini.Keymapping[path.split('.')[1]]; },
     save: async () => {},
   };
   (GameState as any).controls = { keyboard };
@@ -121,6 +122,22 @@ describe('a key given to another action', () => {
     expect(actions[KeyMapAction.MGActionLeft].keyboardInput).toBeUndefined();
     hold('KeyA');
     expect(resolveMinigameKeyAxisX()).toBe(1);
+  });
+});
+
+describe('saved keys', () => {
+  it('go by the games\' own names, and replace a lower-case one from an earlier save', () => {
+    ini.Keymapping = { Action283A: 54, action283a: 52 };
+    KeyMapper.BindKeyboard(keyboard, GameState.iniConfig);
+    expect(actions[KeyMapAction.MGActionLeft].language0).toBe(52);
+    const map = actions[KeyMapAction.MGActionLeft];
+    map.editLanguage0 = 60;
+    map.editDirty = true;
+    const menu = Object.create(MenuKeyboardMapping.prototype) as any;
+    menu.close = () => {};
+    menu.clearCapture = () => {};
+    menu.acceptAndClose();
+    expect(ini.Keymapping).toEqual({ Action283A: 60 });
   });
 });
 

@@ -38,7 +38,7 @@ import {
 } from "@engine/gui/guiVoid";
 import { getSpaceMenus } from "@engine/gui/spaceMenuOption";
 import { keyTokenText } from "@engine/controls/padKeyName";
-import { expandGameTokens } from "@engine/dialog/gameTextTokens";
+import { expandGameTokens, stripTextNotes } from "@engine/dialog/gameTextTokens";
 import { Color, Vector2 } from "@math";
 import { EngineModeController } from '@engine/runtime/EngineModeController';
 import { GUIGroup, GUINode } from "@engine/gui/GUINode";
@@ -1414,7 +1414,7 @@ export class GameMenu {
   }
 
   gameStringParse(text: string){
-    text = text.split('##')[0].replaceAll(/\{.*?\}/ig, '').trim();
+    text = stripTextNotes(text.split('##')[0]).trim();
     if(!text.includes('<')) return text;
 
     // Token substitution has one token per name. keymap.2da can share names

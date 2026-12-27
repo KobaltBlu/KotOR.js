@@ -127,6 +127,12 @@ export class GpuGUI3DView {
     return particles;
   }
 
+  /** Leave what the models don't cover clear, so the art behind the view shows; the frame is then premultiplied. */
+  showBehind(): void {
+    this.renderer.environment.clearAlpha = 0;
+    this.renderer.presentAlpha = true;
+  }
+
   constructor(gpu: GPUContext, textures: GpuTextureCache, particles?: GpuParticleSystem) {
     this.renderer = new Renderer(gpu, { autoResize: false });
     registerOdysseyShaders(this.renderer.shaders);

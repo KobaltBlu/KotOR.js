@@ -102,11 +102,20 @@ function tokenValue(token: string): string | undefined {
 }
 
 /**
+ * TSL's writers left notes in braces ("Door{Korriban Door 1}"), which are never
+ * shown; "{{" is a plain brace. KotOR shows braces as they are.
+ */
+export function stripTextNotes(text: string): string {
+  if(GameState.GameKey !== GameEngineType.TSL) return text;
+  return text.replace(/\{\{|\{[^}]*(?:\}|$)/g, (match) => (match === '{{' ? '{' : ''));
+}
+
+/**
  * Fill in the bracketed words of a text. A word that is in no table is left as
- * it is, or shown as unrecognized with `markUnknown`.
+ * it is, or shown as unrecognized with `markUnknown`. "<<" is a plain "<".
  */
 export function expandGameTokens(text: string, markUnknown: boolean = false): string {
-  return text.replace(/(?<!<)<([^<>]*)>/g, (match, token) => (
-    match === UNRECOGNIZED_TOKEN ? match : tokenValue(token) ?? (markUnknown ? UNRECOGNIZED_TOKEN : match)
+  return text.replace(/<<|<([^<>]*)>/g, (match, token) => (
+    match === '<<' ? '<' : match === UNRECOGNIZED_TOKEN ? match : tokenValue(token) ?? (markUnknown ? UNRECOGNIZED_TOKEN : match)
   ));
 }

@@ -49,6 +49,7 @@ export class MenuMessages extends GameMenu {
 
   async menuControlInitializer(skipInit: boolean = false) {
     await super.menuControlInitializer();
+    for(const list of [this.LB_MESSAGES, this.LB_DIALOG]) if(list) list.scrollSound = false;
     this.messageLists().forEach((list) => this.setupMessageList(list));
     if(skipInit) return;
     this.childMenu = this.manager.MenuTop;

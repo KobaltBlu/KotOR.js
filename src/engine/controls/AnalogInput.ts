@@ -25,6 +25,8 @@ export class AnalogInput {
   repeatTimer: number;
   repeatPulseTimer: number;
   reapeatSpeed: number;
+  /** Held, but no longer repeating until it is let go. */
+  private repeatStopped: boolean = false;
   /** Seconds held before it repeats. */
   repeatDelay: number = AnalogInput.RepeatThreshold;
   /** Seconds between repeats; unset uses the slower rate that speeds up. */
@@ -115,7 +117,10 @@ export class AnalogInput {
       }
     }else{
       this.pressThresholdActive = false;
+      this.repeatStopped = false;
     }
+
+    if( this.repeatStopped ) return;
 
     if( this.pressThresholdActive && this.repeatEnabled && this.repeatInterval ){
       this.repeatTimer += delta;
@@ -146,11 +151,20 @@ export class AnalogInput {
     }
   }
 
+  /** Stop repeating until the input is let go and pressed again. */
+  stopRepeat(){
+    if(!this.pressThresholdActive) return;
+    this.repeatStopped = true;
+    this.repeatTimer = 0;
+    this.repeatPulseTimer = 0;
+  }
+
   /** Release the input (pad disconnected or missing for a frame). */
   reset(){
     this.value = 0;
     this.pressed = false;
     this.pressThresholdActive = false;
+    this.repeatStopped = false;
     this.repeating = false;
     this.repeatTimer = 0;
     this.repeatPulseTimer = 0;

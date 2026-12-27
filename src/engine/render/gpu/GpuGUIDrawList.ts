@@ -32,6 +32,8 @@ export interface GUITextSource {
   lines?: { first: number; end: number };
   /** Draw the text in black one unit off each corner first. */
   outline?: boolean;
+  /** World text: how far above its point it shows, in font pixels. */
+  rise?: number;
   material?: { visible?: boolean; uniforms?: GUITextState };
 }
 
@@ -230,6 +232,7 @@ export class GpuGUIDrawList {
       }
       if (m[15] <= 1e-6) continue; // behind the camera
       if (text) {
+        if (text.rise) for (let r = 0; r < 4; r++) m[12 + r] += m[4 + r] * text.rise;
         this.textItem(text, -Infinity, 0, this.seq++);
         continue;
       }

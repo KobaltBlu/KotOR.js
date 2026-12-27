@@ -97,6 +97,19 @@ describe('words in brackets', () => {
     expect(line('a<CUSTOM1>b<CUSTOM2>')).toBe('ab<UNRECOGNIZED TOKEN>');
   });
 
+  it('writers\' notes in braces are hidden in TSL and shown in KotOR', () => {
+    expect(line('Door{Korriban Door 1}')).toBe('Door{Korriban Door 1}');
+    (GameState as any).GameKey = GameEngineType.TSL;
+    expect(line('Door{Korriban\nDoor 1}s')).toBe('Doors');
+    expect(line('Cut here{and all of this')).toBe('Cut here');
+    expect(line('A {{brace')).toBe('A {brace');
+  });
+
+  it('a doubled bracket is a plain one', () => {
+    expect(line('<< Enter text here >>')).toBe('< Enter text here >>');
+    expect(line('<<FullName>')).toBe('<FullName>');
+  });
+
   it('keep custom tokens and leave key names to the menu', () => {
     expect(line('<CUSTOM42>, press <Equip>')).toBe('token 42, press <Equip>');
   });

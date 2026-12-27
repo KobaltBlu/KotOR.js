@@ -58,7 +58,7 @@ export class GUIScrollBar extends GUIControl{
   /** visible_item_count */
   visibleItemCount: number = 1;
   noSelectMode: boolean = false;
-  /** DRAWMODE bit (Load) — when set, CanScroll gates arrow draw. */
+  /** DRAWMODE 1: only the arrows that can be used show, with no thumb or frame. */
   drawMode: boolean = false;
   /** Full control height including arrows (list-matched); extent.height is the track. */
   private listMatchedHeight: number = 0;
@@ -83,7 +83,10 @@ export class GUIScrollBar extends GUIControl{
     this.mouseOffset = {x: 0, y: 0};
     this.arrowSize = this.extent.width;
 
-    this.setExtentHeight(asExtentInt(this.extent.height) - (asExtentInt(this.arrowSize) + asExtentInt(this.border.dimension)) * 2);
+    // Pressing the bar moves the list at once; letting go of it is no click.
+    this.clickSound = '';
+
+    this.setExtentHeight(asExtentInt(this.extent.height) - asExtentInt(this.arrowSize) * 2);
 
     // Load — optional GFF seed values (list organize overrides later)
     if (this.control.hasField('MAXVALUE')) {
@@ -272,8 +275,7 @@ export class GUIScrollBar extends GUIControl{
    */
   syncToListHeight(listHeight: number): void {
     this.listMatchedHeight = Math.max(1, asExtentInt(listHeight));
-    const arrowPad = (asExtentInt(this.arrowSize) + asExtentInt(this.border?.dimension || 0)) * 2;
-    this.setExtentHeight(Math.max(1, this.listMatchedHeight - arrowPad));
+    this.setExtentHeight(Math.max(1, this.listMatchedHeight - asExtentInt(this.arrowSize) * 2));
 
     if (this.upArrow) {
       this.upArrow.position.y = truncDiv(asExtentInt(this.extent.height), 2) + truncDiv(asExtentInt(this.arrowSize), 2);
@@ -386,10 +388,17 @@ export class GUIScrollBar extends GUIControl{
     if (this.drawMode) {
       if (this.upArrow) this.upArrow.visible = this.canScrollUp();
       if (this.downArrow) this.downArrow.visible = this.canScrollDown();
+      if (this.thumb) this.thumb.visible = false;
+      this.syncChromeEnableFlags();
     } else {
       if (this.upArrow) this.upArrow.visible = true;
       if (this.downArrow) this.downArrow.visible = true;
     }
+  }
+
+  protected syncChromeEnableFlags(): void {
+    super.syncChromeEnableFlags();
+    if (this.drawMode && this.chrome?.mesh) this.chrome.mesh.visible = false;
   }
 
   /** Take the arrow pulse every scroll bar shares. */
@@ -410,7 +419,8 @@ export class GUIScrollBar extends GUIControl{
   }
 
   /**
-   * Draw hold-repeat: while LMB held and hit region unchanged, fire scroll every 0.1s.
+   * While the button is held over the part first pressed, scroll again every
+   * 0.1 s. Off that part it only waits, and goes on when the pointer is back.
    */
   updateHoldRepeat(delta: number): void {
     if (this.holdHit === ScrollBarHit.MISS || !Mouse.leftDown || !this.list) {
@@ -423,10 +433,7 @@ export class GUIScrollBar extends GUIControl{
 
     const local = this.getPanelLocalMouse();
     const current = this.hitCheckScrollbar(local.x, local.y);
-    if (current !== this.holdHit) {
-      this.endHoldRepeat();
-      return;
-    }
+    if (current !== this.holdHit) return;
 
     this.holdRepeatTimer -= delta;
     while (this.holdRepeatTimer < 0) {

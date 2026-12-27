@@ -6,6 +6,7 @@
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 jest.mock('@engine/nwscript/NWScript', () => ({ NWScript: class {} }));
 import '@engine/module';
+import { GameEngineType } from '@core/enums/engine/GameEngineType';
 import { GameState } from '@engine/runtime/GameState';
 import { DLGNode } from '@engine/dialog/DLGNode';
 import { DLGNodeType } from '@core/enums/dialog/DLGNodeType';
@@ -64,6 +65,8 @@ describe('showing the parts', () => {
   });
 
   it('logs lines with their names filled in, and none that are empty', () => {
+    // Notes in braces are TSL's; KotOR would show them.
+    (GameState as any).GameKey = GameEngineType.TSL;
     const logged: string[] = [];
     (GameState as any).DialogMessageManager = { AddEntry: (entry: any) => logged.push(entry.message) };
     (GameState as any).PartyManager = {
@@ -76,6 +79,7 @@ describe('showing the parts', () => {
       enter(n);
       n.updateJournal();
     }
+    (GameState as any).GameKey = GameEngineType.KOTOR;
     expect(logged).toEqual(['Well met, Tess.']);
   });
 

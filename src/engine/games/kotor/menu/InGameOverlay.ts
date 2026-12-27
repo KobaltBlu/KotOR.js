@@ -57,6 +57,7 @@ import { EngineState } from "@engine/enums/engine/EngineState";
 import { partyVitalityColour, partyVitalityFill } from "@engine/gui/partyVitalityFill";
 import { clearOrdersForClick, isWalkingToTalk } from "@engine/controls/clickOrders";
 import { menuButtonsHidden } from "@engine/gui/interfaceOptions";
+import { stripTextNotes } from "@engine/dialog/gameTextTokens";
 import { TooltipGate } from "@engine/gui/tooltipGate";
 import { GameEngineType } from "@core/enums/engine/GameEngineType";
 
@@ -1032,7 +1033,7 @@ export class InGameOverlay extends GameMenu {
     let opacity = 1;
 
     if(manager.feedbackTimer > 0 && manager.feedbackStrRef >= 0){
-      desc = GameState.TLKManager.GetStringById(manager.feedbackStrRef)?.Value.replace(/\{.*?\}/g, '') || '';
+      desc = stripTextNotes(GameState.TLKManager.GetStringById(manager.feedbackStrRef)?.Value || '');
       opacity = manager.getFeedbackOpacity();
     }else{
       let slot = -1;

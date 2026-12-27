@@ -1,6 +1,7 @@
 import { GFFStruct } from "@core/resource/GFFStruct";
 import { Box2, Vector2, Vector3 } from "@math";
 import { GameState } from "@engine/runtime/GameState";
+import { GameEngineType } from "@core/enums/engine/GameEngineType";
 import { GUIControlTypeMask } from "@core/enums/gui/GUIControlTypeMask";
 import { GUISliderDirection } from "@core/enums/gui/GUISliderDirection";
 import { GUIControl } from "@engine/gui/GUIControl";
@@ -41,6 +42,8 @@ export class GUISlider extends GUIControl{
   direction: GUISliderDirection = GUISliderDirection.Horizontal;
   /** Steps from one end to the other (MAXVALUE). */
   maxValue: number = 100;
+  /** The thumb picture's own size, once loaded. */
+  private thumbImage = { width: 8, height: 32 };
   /** The thumb is held and follows the mouse. */
   dragging: boolean = false;
 
@@ -98,10 +101,8 @@ export class GUISlider extends GUIControl{
         if(this.thumb.sprite.sprite.texture){
           void textureSize(this.thumb.sprite.sprite.texture).then((size) => {
             if(!size) return;
-            this.thumb.width = asExtentInt(size.width);
-            this.thumb.height = asExtentInt(size.height);
-            this.thumb.mesh.scale.set(this.thumb.width, this.thumb.height, 1);
-            commitGuiTransform(this.thumb.mesh);
+            this.thumbImage = { width: asExtentInt(size.width), height: asExtentInt(size.height) };
+            this.layoutThumb();
             this.setValue(this.value);
           });
         }
@@ -136,8 +137,26 @@ export class GUISlider extends GUIControl{
       this.dragging = false;
     });
 
+    this.layoutThumb();
     this.setValue(this.value);
 
+  }
+
+  /** The thumb keeps its picture's length along the bar and fills the bar across it. */
+  private layoutThumb(){
+    const width = asExtentInt(this.extent.width), height = asExtentInt(this.extent.height);
+    const vertical = this.direction == GUISliderDirection.Vertical;
+    this.thumb.width = vertical ? width : Math.min(width, this.thumbImage.width);
+    this.thumb.height = vertical ? Math.min(height, this.thumbImage.height) : height;
+    this.thumb.mesh.scale.set(this.thumb.width, this.thumb.height, 1);
+    commitGuiTransform(this.thumb.mesh);
+  }
+
+  update(delta: number){
+    super.update(delta);
+    // TSL's handles glow in and out under the pointer.
+    const pulses = GameState.GameKey === GameEngineType.TSL && this.hover && !this.disableSelection;
+    this.thumb.sprite.sprite.opacity = pulses ? GameState.MenuManager.pulseOpacity : 1;
   }
 
   /** Pressing a slider acts at once, so it has no click event of its own. */
@@ -256,10 +275,12 @@ export class GUISlider extends GUIControl{
 
   setVertical(){
     this.direction = GUISliderDirection.Vertical;
+    this.layoutThumb();
   }
 
   setHorizontal(){
     this.direction = GUISliderDirection.Horizontal;
+    this.layoutThumb();
   }
 
 }

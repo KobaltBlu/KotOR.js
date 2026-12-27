@@ -68,6 +68,7 @@ export class MenuInventory extends GameMenu {
 
   async menuControlInitializer(skipInit: boolean = false) {
     await super.menuControlInitializer();
+    if(this.LB_DESCRIPTION) this.LB_DESCRIPTION.scrollSound = false;
     if(skipInit) return;
     this.childMenu = this.manager.MenuTop;
     return new Promise<void>((resolve, reject) => {

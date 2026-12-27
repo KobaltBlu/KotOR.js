@@ -3,6 +3,8 @@
  * @jest-environment node
  */
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
+import { AnalogInput } from '@engine/controls/AnalogInput';
+import { KeyInput } from '@engine/controls/KeyInput';
 import { IngameControls } from '@engine/controls/IngameControls';
 import { EngineMode } from '@engine/enums/engine/EngineMode';
 import { GameState } from '@engine/runtime/GameState';
@@ -53,6 +55,22 @@ describe('menu keys', () => {
   ])('%s moves', (code, method) => {
     expect(controls.pressMenuKey(key(code))).toBe(true);
     expect(menu[method]).toHaveBeenCalledTimes(1);
+  });
+
+  it('a held arrow does no more once its repeat is stopped, until it is pressed again', () => {
+    const pad = { stick_l_y: new AnalogInput('Y', 0, true), button_d_down: new KeyInput('D') };
+    controls.gamePad = pad;
+    pad.button_d_down.updateDown(true, 0.1);
+    controls.pressMenuKey(key('ArrowDown'));
+    controls.stopMenuRepeat();
+    expect(controls.pressMenuKey(key('ArrowDown', { repeat: true }))).toBe(true);
+    pad.button_d_down.updateDown(true, 5);
+    expect([menu.triggerControllerDDownPress.mock.calls.length, pad.button_d_down.pressed]).toEqual([1, false]);
+    controls.pressMenuKey(key('ArrowDown'));
+    controls.pressMenuKey(key('ArrowDown', { repeat: true }));
+    pad.button_d_down.updateDown(false);
+    pad.button_d_down.updateDown(true);
+    expect([menu.triggerControllerDDownPress.mock.calls.length, pad.button_d_down.pressed]).toEqual([3, true]);
   });
 
   it('goes to the top popup, in play and in conversations too', () => {

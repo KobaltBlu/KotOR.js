@@ -19,7 +19,7 @@ import { ResourceLoader } from "@core/loaders/ResourceLoader";
 import { ResourceTypes } from "@core/resource/ResourceTypes";
 import type { DLGObject } from "@engine/dialog/DLGObject";
 import { splitDialogText } from "@engine/dialog/dialogTextParts";
-import { expandGameTokens } from "@engine/dialog/gameTextTokens";
+import { expandGameTokens, stripTextNotes } from "@engine/dialog/gameTextTokens";
 import { StatusUpdate } from "@engine/rules/StatusSummary";
 
 import { isCreature } from "@engine/module/guards/isCreature";
@@ -1266,7 +1266,7 @@ export class DLGNode {
 
   /** This node's own text with its tokens filled in. */
   getOwnText(): string {
-    return expandGameTokens(this.text.replaceAll(/\{.*?\}/ig, '').trim(), true);
+    return expandGameTokens(stripTextNotes(this.text).trim(), true);
   }
 
   /**

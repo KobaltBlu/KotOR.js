@@ -6,6 +6,7 @@
  */
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 import '@engine/module';
+import { GameEngineType } from '@core/enums/engine/GameEngineType';
 import { GameState } from '@engine/runtime/GameState';
 import { GUISlider } from '@engine/gui/GUISlider';
 import { GUIControlType } from '@core/enums/gui/GUIControlType';
@@ -93,6 +94,30 @@ describe('slider presses', () => {
     const slider = makeSlider(4);
     pressAt(slider, 230);
     expect(slider.value).toBe(0.75);
+  });
+
+  it('has a thumb as long as its picture along the bar and as wide as the bar across it', () => {
+    const slider = makeSlider() as any;
+    slider.thumbImage = { width: 16, height: 16 };
+    slider.setHorizontal();
+    expect([slider.thumb.width, slider.thumb.height]).toEqual([16, 24]);
+    slider.setVertical();
+    expect([slider.thumb.width, slider.thumb.height]).toEqual([240, 16]);
+    slider.thumbImage = { width: 999, height: 999 };
+    slider.setHorizontal();
+    expect([slider.thumb.width, slider.thumb.height]).toEqual([240, 24]);
+  });
+
+  it('has a thumb that glows under the pointer in TSL only', () => {
+    const slider = makeSlider() as any;
+    (GameState as any).MenuManager = { pulseOpacity: 0.4 };
+    const glow = (game: GameEngineType, hover: boolean) => {
+      (GameState as any).GameKey = game;
+      slider.hover = hover;
+      slider.update(0.1);
+      return slider.thumb.sprite.sprite.opacity;
+    };
+    expect([glow(GameEngineType.TSL, true), glow(GameEngineType.TSL, false), glow(GameEngineType.KOTOR, true)]).toEqual([0.4, 1, 1]);
   });
 
   it('takes hold anywhere under a finger', () => {

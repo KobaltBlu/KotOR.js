@@ -468,6 +468,7 @@ export class GpuAreaView {
     this.gui = new GpuGUIRenderer(gpu.device);
     this.gui.textureFor = (name) => this.guiTargets.texture(name);
     this.gui.additiveFor = (texture) => this.textures.isAdditive(texture);
+    this.gui.premultipliedFor = (name) => this.guiTargets.premultiplied(name);
     this.renderer.postEffects.push(this.gui);
     this.movie = new GpuMovie(gpu.device);
     this.renderer.postEffects.push(this.movie);

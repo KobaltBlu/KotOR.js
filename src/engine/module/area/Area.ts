@@ -741,6 +741,7 @@ export class Area extends GameObject {
     for(let i = 0, textSpriteCount = this.textSprites.length; i < textSpriteCount; i++){
       const sprite = this.textSprites[i];
       if(!sprite) continue;
+      sprite.followOwner();
       sprite.container.position.copy(sprite.position);
       sprite.update(delta);
     }

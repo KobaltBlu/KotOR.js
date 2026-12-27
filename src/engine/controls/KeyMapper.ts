@@ -545,8 +545,11 @@ export class KeyMapper {
   }
 
   static BindKeyboard(keyboard: Keyboard, iniConfig: INIConfig){
+    // Earlier saves here used lower-case names; one still there is the player's latest choice.
+    const mapping = iniConfig.getProperty('Keymapping') || {};
+    const isLower = (name: string) => name === name.toLowerCase();
     const remappedKeys = Object.fromEntries(
-      Object.entries( (iniConfig.getProperty('Keymapping') || {})).map(([k, v]) => [k.toLowerCase(), v])
+      Object.keys(mapping).sort((a, b) => Number(isLower(a)) - Number(isLower(b))).map((k) => [k.toLowerCase(), mapping[k]])
     );
     const unassigned = new Set<Keymap>();
     for(let i = 0; i < KeyMapper.ACTIONS_ALL.length; i++){

@@ -27,6 +27,8 @@ export interface IGUIControlText {
   lines?: { first: number; end: number },
   /** Black outline around the letters. */
   outline?: boolean,
+  /** World text: how far above its point it shows, in font pixels. */
+  rise?: number,
 
   geometry: GUITextGeometry,
   material: GUIMaterial,

@@ -4,6 +4,7 @@ import * as swKotOR2 from "@engine/games/tsl/swkotor2Config";
 import { GameFileSystem } from "@core/filesystem/GameFileSystem";
 import { ApplicationProfile } from "@core/utility/ApplicationProfile";
 import { ApplicationEnvironment } from "@core/enums/ApplicationEnvironment";
+import { editIniText, type IniChanges } from "@engine/runtime/iniTextEdit";
 
 /**
  * INIConfig class.
@@ -19,10 +20,12 @@ export class INIConfig {
   defaults: any;
   options: any = {};
   /**
-   * Browser: the defaults with the game folder's INI over them. The folder can
-   * be read but not written, so saves keep only what differs from this.
+   * The defaults with the game folder's INI over them; saves keep only what
+   * differs from this. In the browser the folder can be read but not written.
    */
   private base: any = {};
+  /** The save under way, so that two never write the file at once. */
+  private saving: Promise<void> = Promise.resolve();
 
   static defaultConfigs: any = {
     swKotOR: swKotOR.default,
@@ -39,61 +42,62 @@ export class INIConfig {
     this.options = {};
   }
 
-  /** Merge defaults with current options into a new object (does not mutate defaults). */
-  private applyDefaults(overrides: any): void {
-    this.options = DeepObject.Merge({}, this.defaults, overrides);
-  }
-
-  /** Parse INI text (same format as file / localStorage) into an object. */
+  /**
+   * Parse INI text (same format as file / localStorage) into an object, by the
+   * games' rules: names count exactly as written, the first section and the
+   * first key of a name win, and a number is whatever digits the value starts
+   * with.
+   */
   private parseIniText(raw: string): any {
     const lines = raw.split(/\r?\n/);
     const parsed: any = {};
-    let currentSection: string | null = null;
+    let target: any = parsed;
 
     for (let i = 0; i < lines.length; i++) {
-      const line = lines[i].trim();
-      if (!line.length) continue;
-      if (line.startsWith(';') || line.startsWith('#')) continue;
+      const line = lines[i];
+      if (!line.trim().length) continue;
+      if (/^\s*[;#]/.test(line)) continue;
 
-      const section = line.match(/^\[(.*)\]$/);
+      const section = line.match(/^\s*\[([^\]]*)\]/);
       if (section) {
-        currentSection = section[1].trim();
-        parsed[currentSection] = parsed[currentSection] || {};
+        // A second section of the same name is never looked at.
+        target = {};
+        if (!Object.prototype.hasOwnProperty.call(parsed, section[1])) parsed[section[1]] = target;
         continue;
       }
 
       const eq = line.indexOf('=');
       if (eq === -1) continue;
-      const name = line.slice(0, eq).trim();
-      if (!name.length) continue;
+      const name = line.slice(0, eq);
+      if (!name.trim().length || Object.prototype.hasOwnProperty.call(target, name)) continue;
       let value: any = line.slice(eq + 1).trim();
-      try {
-        value = JSON.parse(value);
-      } catch {
-        // keep as string
-      }
-
-      if (currentSection) {
-        parsed[currentSection][name] = value;
+      const number = value.match(/^([+-]?\d+(?:\.\d+)?)(?:\s|;|$)/);
+      if (number) {
+        value = Number(number[1]);
       } else {
-        parsed[name] = value;
+        try {
+          value = JSON.parse(value);
+        } catch {
+          // keep as string
+        }
       }
+      target[name] = value;
     }
     return parsed;
   }
 
   async load(): Promise<void> {
     if (ApplicationProfile.ENV === ApplicationEnvironment.ELECTRON) {
+      let onDisk: any = {};
       try {
         const buffer = await GameFileSystem.readFile(this.ini_path);
-        const raw = new TextDecoder('utf-8').decode(buffer);
-        this.applyDefaults(this.parseIniText(raw));
-        return;
+        onDisk = this.parseIniText(new TextDecoder('utf-8').decode(buffer));
       } catch (e) {
         console.error(e);
-        this.applyDefaults({});
-        return;
       }
+      this.base = DeepObject.Merge({}, this.defaults, onDisk);
+      this.options = DeepObject.Merge({}, this.base);
+      return;
     }
 
     // Browser: the defaults, then the game folder's INI (read only), then the
@@ -129,6 +133,48 @@ export class INIConfig {
       }
     }
     return out;
+  }
+
+  /** What a save has to change in the file: new values, and null for removed keys. */
+  private fileChanges(): IniChanges {
+    const changes: IniChanges = {};
+    const isSection = (value: any) => typeof value === 'object' && value !== null && !Array.isArray(value);
+    const changed = this.changedOptions();
+    for (const section of Object.keys(changed)) {
+      if (!isSection(changed[section])) continue;
+      const keys = changes[section] = {} as Record<string, string | null>;
+      for (const key of Object.keys(changed[section])) {
+        const value = changed[section][key];
+        keys[key] = value === undefined ? null : String(value);
+      }
+    }
+    for (const section of Object.keys(this.base)) {
+      if (!isSection(this.base[section]) || !isSection(this.options[section])) continue;
+      for (const key of Object.keys(this.base[section])) {
+        if (!(key in this.options[section])) (changes[section] ??= {})[key] = null;
+      }
+    }
+    return changes;
+  }
+
+  /**
+   * Write the changed settings into the game's INI, line by line, as the games
+   * do: comments, order and settings this port does not know all stay.
+   */
+  private async saveToFile(): Promise<void> {
+    const changes = this.fileChanges();
+    if (!Object.keys(changes).length) return;
+    const saved = DeepObject.Merge({}, this.options);
+    let bytes: Uint8Array = new Uint8Array(0);
+    try {
+      bytes = await GameFileSystem.readFile(this.ini_path);
+    } catch (e) {
+      // A file that is there but can't be read is left alone.
+      if ((e as { code?: string })?.code !== 'ENOENT') throw e;
+    }
+    const written = await GameFileSystem.writeFile(this.ini_path, editIniText(bytes, changes));
+    if (!written) throw new Error(`Failed to write ${this.ini_path}`);
+    this.base = saved;
   }
 
   // Code copied from linked Stack Overflow question
@@ -187,12 +233,8 @@ export class INIConfig {
 
   async save(): Promise<void> {
     if (ApplicationProfile.ENV === ApplicationEnvironment.ELECTRON) {
-      try {
-        await GameFileSystem.writeFile(this.ini_path, new TextEncoder().encode(this.toString()));
-      } catch (e) {
-        console.error(e);
-      }
-      return;
+      this.saving = this.saving.then(() => this.saveToFile()).catch((e) => console.error(e));
+      return this.saving;
     }
     try {
       if (typeof localStorage !== 'undefined') {

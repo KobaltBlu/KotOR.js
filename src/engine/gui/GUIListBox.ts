@@ -86,6 +86,9 @@ export class GUIListBox extends GUIControl {
     // read-only from 's perspective; kept for assignment safety
   }
 
+  /** Up and Down make a sound when they move this list's text (some screens scroll in silence). */
+  scrollSound = true;
+
   GUIProtoItemClass: typeof GUIProtoItem;
   onSelected: (node: any, control: GUIControl, index: number) => void;
   onClicked: (node: any, control: GUIControl, index: number) => void;
@@ -688,7 +691,7 @@ export class GUIListBox extends GUIControl {
     // always sets AutoScroll and re-organizes (brings selection back into view)
     this.bitFlags.autoScrollToSelection = true;
     this.organizeControls();
-    if (this.scrollbar) {
+    if (this.scrollbar && !this.shouldScroll()) {
       this.scrollbar.setCurValue(this.topVisibleIndex);
     }
     this.markListRttDirty();
@@ -1601,8 +1604,12 @@ export class GUIListBox extends GUIControl {
     }
 
     if (this.bitFlags.noSelectMode) {
+      const top = this.topVisibleIndex, position = this.scrollPosition;
       if (direction === 'up') this.scrollUp();
       else if (direction === 'down') this.scrollDown();
+      if (this.scrollSound && (this.topVisibleIndex !== top || this.scrollPosition !== position)) {
+        GameState.guiAudioEmitter?.playSoundFireAndForget?.('gui_scroll');
+      }
       return;
     }
 
@@ -1621,6 +1628,8 @@ export class GUIListBox extends GUIControl {
         if (index < 1) {
           if (this.bitFlags.looping) {
             this.setSelectedControl(maxItems - 1, true);
+            // A held key stops at the wrap instead of running round and round.
+            GameState.controls?.stopMenuRepeat?.();
           }
           return;
         }
@@ -1634,6 +1643,7 @@ export class GUIListBox extends GUIControl {
         if (index >= maxItems - 1) {
           if (this.bitFlags.looping) {
             this.setSelectedControl(0, true);
+            GameState.controls?.stopMenuRepeat?.();
           }
           return;
         }

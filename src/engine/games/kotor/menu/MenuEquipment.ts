@@ -135,6 +135,7 @@ export class MenuEquipment extends GameMenu {
   async menuControlInitializer(skipInit: boolean = false) {
     await super.menuControlInitializer();
     if(skipInit) return;
+    if(this.LB_DESC) this.LB_DESC.scrollSound = false;
     this.childMenu = this.manager.MenuTop;
     return new Promise<void>((resolve) => {
       this.defaultControl = this.BTN_INV_BODY;

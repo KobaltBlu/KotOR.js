@@ -334,8 +334,9 @@ export class GameOverManager {
       this.deathSpeedBaseline = -1.25 * Math.log(t * 0.25);
     }
 
-    let speed = 0.2;
-    if(this.deathElapsed < 4){
+    // TSL holds a quarter speed for as long as the box is up; K1 slows down and eases off.
+    let speed = GameState.GameKey == GameEngineType.TSL ? 0.25 : 0.2;
+    if(GameState.GameKey != GameEngineType.TSL && this.deathElapsed < 4){
       const t = Math.max(this.deathElapsed, 0.001);
       const baseline = this.deathSpeedBaseline || 1;
       speed = (-Math.log(t * 0.25) / baseline) + 0.2;
@@ -362,10 +363,6 @@ export class GameOverManager {
         GameState.MenuManager.InGameConfirm.close();
       }
       this.endGamePending = true;
-    }
-
-    if(GameState.GameKey == GameEngineType.TSL){
-      GameState.MenuManager.MenuGameOver?.updateDeathButtons(delta);
     }
 
     if(this.endGamePending){

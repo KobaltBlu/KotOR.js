@@ -1839,6 +1839,8 @@ export class IngameControls {
 
   /** Enter pressed something in a menu and has not been let go since. */
   private menuEnterHeld = false;
+  /** A held arrow key went round the end of a list, which ends its repeat. */
+  private menuRepeatStopped = false;
 
   /**
    * Enter and the arrow keys work menus the way the pad's A button and d-pad
@@ -1849,7 +1851,9 @@ export class IngameControls {
     const isEnter = e.code === 'Enter' || e.code === 'NumpadEnter';
     if(!isEnter && !MENU_ARROW_KEYS.includes(e.code)) return false;
     if(e.altKey || e.ctrlKey || e.metaKey) return false;
+    if(!e.repeat) this.menuRepeatStopped = false;
     if(GameState.VideoManager?.isMoviePlaying?.()) return false;
+    if(!isEnter && e.repeat && this.menuRepeatStopped) return true;
     if(isEnter && e.repeat && this.menuEnterHeld){
       // Still the press that worked the last menu: it must not work the next one.
       this.useUpKey(e.code);
@@ -1882,6 +1886,13 @@ export class IngameControls {
       case 'ArrowRight': menu.triggerControllerDRightPress(); break;
     }
     return true;
+  }
+
+  /** The held arrow key or stick does nothing more until it is pressed again. */
+  stopMenuRepeat(){
+    this.menuRepeatStopped = true;
+    const pad = this.gamePad;
+    for(const input of [pad?.stick_l_y, pad?.stick_r_y, pad?.button_d_up, pad?.button_d_down]) input?.stopRepeat?.();
   }
 
   /** A key a menu took must not also fire what it is bound to in play. */

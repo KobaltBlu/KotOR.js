@@ -639,12 +639,15 @@ export class Renderer {
   /** The present pass's parameters: x the display gamma. */
   private presentParams: Buffer | null = null;
   private presentGamma = Number.NaN;
+  private presentedAlpha = false;
   /**
    * Display gamma, applied to the whole frame as it reaches the screen
    * (output = input ^ gamma, after exposure). 1 leaves it as drawn; below 1
    * brightens, above 1 darkens.
    */
   displayGamma = 1;
+  /** Keep the scene's alpha in the output (premultiplied, with a clear clearAlpha), for a view laid over other art. */
+  presentAlpha = false;
   private distortionGroup: GPUBindGroup | null = null;
   private distortionGroupKey = '';
   private presentGroupGeneration = -1;
@@ -2564,9 +2567,10 @@ export class Renderer {
         const color = this.targets.get('sceneColor', { format: this.sceneFormat, usage: SCENE_COLOR_USAGE });
         const params = this.presentParams ??= new Buffer(this.device, { label: 'present-params', size: 16, usage: BufferUsage.UNIFORM | BufferUsage.COPY_DST });
         const gamma = Number.isFinite(this.displayGamma) && this.displayGamma > 0 ? this.displayGamma : 1;
-        if (gamma !== this.presentGamma) {
+        if (gamma !== this.presentGamma || this.presentAlpha !== this.presentedAlpha) {
           this.presentGamma = gamma;
-          params.write(new Float32Array([gamma, 0, 0, 0]));
+          this.presentedAlpha = this.presentAlpha;
+          params.write(new Float32Array([gamma, this.presentAlpha ? 1 : 0, 0, 0]));
         }
         if (!this.presentGroup || this.presentGroupGeneration !== this.targets.generation) {
           this.presentGroupGeneration = this.targets.generation;
