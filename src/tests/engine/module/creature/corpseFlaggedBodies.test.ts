@@ -16,6 +16,7 @@ jest.mock('@engine/module/creature/deathExperience', () => ({ applyDeathExperien
 
 import { CorpseCache } from '@engine/module/creature/CorpseCache';
 import { CreatureDeathCorpseService } from '@engine/module/creature/CreatureDeathCorpseService';
+import { GameState } from '@engine/runtime/GameState';
 
 function body(id: number){
   return {
@@ -114,6 +115,18 @@ describe('KeepCorpse with a corpse-flagged bag', () => {
     host.model = { detachFromHook: jest.fn() };
     service.onServerDestroyEvent();
     expect(host.model.detachFromHook.mock.calls).toEqual([[blaster.model], [saber.model]]);
+  });
+
+  // The body stays, so waiting for it to go would leave a paused talk open for good.
+  it.each([true, false])('closes the conversation it owned at once (body kept: %s)', (kept) => {
+    const { host, service } = deadCreature(false);
+    host.keepCorpseOnDestroy = kept;
+    const onObjectDestroyed = jest.fn();
+    (GameState as any).CutsceneManager = { onObjectDestroyed };
+    try {
+      service.onServerDestroyEvent();
+    } finally { delete (GameState as any).CutsceneManager; }
+    expect(onObjectDestroyed).toHaveBeenCalledWith(host);
   });
 
   it('puts an ordinary body in the ring and hides its bag behind it', () => {

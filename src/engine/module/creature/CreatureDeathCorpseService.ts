@@ -349,6 +349,9 @@ export class CreatureDeathCorpseService {
       bag.setBodyBagVisible(true);
     }
 
+    // A conversation goes away with its owner, even when the body stays.
+    GameState.CutsceneManager?.onObjectDestroyed?.(this.host);
+
     // event 0xb removes the object from GetGameObject / tag lookup so
     // GetIsObjectValid / GetObjectByTag fail (k_ptar_ramp Calo082 gate). KeepCorpse
     // shells stay in area.creatures for visuals only.
