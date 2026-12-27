@@ -15,6 +15,8 @@ interface SourceTiming {
   offset: number;
   /** Context time it is due to stop, if a stop was scheduled. */
   stopAt?: number;
+  /** Set while the source is held: the rate it plays at once released. */
+  heldRate?: number;
 }
 
 const timings = new WeakMap<AudioBufferSourceNode, SourceTiming>();
@@ -61,6 +63,37 @@ export function bufferPosition(
   return position;
 }
 
+/** Where a source is in its buffer now, and when it starts if it has not yet. */
+function markPosition(source: AudioBufferSourceNode, timing: SourceTiming): void {
+  const now = source.context?.currentTime ?? 0;
+  if (now < timing.startAt) return;
+  timing.offset = bufferPosition(
+    timing, now - timing.startAt, source.playbackRate.value, source.buffer?.duration ?? 0,
+    source.loop, source.loopStart, source.loopEnd,
+  );
+  timing.startAt = now;
+}
+
+/** Stop a source where it is, silent, until `releaseSource`. It stays the same source. */
+export function holdSource(source: AudioBufferSourceNode): void {
+  const timing = timings.get(source);
+  if (!timing || timing.heldRate !== undefined) return;
+  markPosition(source, timing);
+  timing.heldRate = source.playbackRate.value;
+  source.playbackRate.value = 0;
+  source.disconnect();
+}
+
+/** Let a held source play on into `destination`. */
+export function releaseSource(source: AudioBufferSourceNode, destination: AudioNode): void {
+  const timing = timings.get(source);
+  if (timing?.heldRate === undefined) return;
+  markPosition(source, timing);
+  source.playbackRate.value = timing.heldRate;
+  timing.heldRate = undefined;
+  source.connect(destination);
+}
+
 /** Silence a playing source for now. Returns where it was, for `resumeSource`. */
 export function pauseSource(source: AudioBufferSourceNode): number {
   const timing = timings.get(source);
@@ -79,7 +112,7 @@ export function resumeSource(source: AudioBufferSourceNode, offset: number, dest
   const copy = destination.context.createBufferSource();
   copy.buffer = source.buffer;
   copy.loop = source.loop;
-  copy.playbackRate.value = source.playbackRate.value;
+  copy.playbackRate.value = timings.get(source)?.heldRate ?? source.playbackRate.value;
   for (const field of CARRIED_FIELDS) {
     if (field in source) (copy as any)[field] = (source as any)[field];
   }
@@ -135,6 +168,10 @@ export function moveSource(source: AudioBufferSourceNode, destination: AudioNode
   } else if (timing?.stopAt !== undefined) {
     moved.stopAt = toNow + (timing.stopAt - fromNow);
     copy.stop(moved.stopAt);
+  }
+  if (timing?.heldRate !== undefined) {
+    moved.heldRate = timing.heldRate;
+    copy.disconnect();
   }
   copy.onended = onended;
 

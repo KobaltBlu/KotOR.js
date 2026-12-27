@@ -35,6 +35,8 @@ export class AudioLoader {
     if(AudioLoader.cache.hasOwnProperty(resRef)){
       return AudioLoader.cache[resRef];
     }else{
+      const replacement = await AudioLoader.loadWavFromOverride(resRef);
+      if(replacement){ return replacement; }
       const visKey = KEYManager.Key.getFileKey(resRef, ResourceTypes['wav']);
       if(!!visKey){
         try{
@@ -86,6 +88,12 @@ export class AudioLoader {
       }
     }
 
+    return AudioLoader.loadWavFromOverride(ref);
+  }
+
+  private static async loadWavFromOverride(resRef: string): Promise<Uint8Array | undefined> {
+    const ref = (resRef || "").trim().toLowerCase();
+    if (!ref) return undefined;
     try {
       const fromOverride = await ResourceLoader.searchOverride(ResourceTypes["wav"], ref);
       if (fromOverride?.length) {
@@ -95,7 +103,6 @@ export class AudioLoader {
     } catch {
       /* ignore */
     }
-
     return undefined;
   }
 

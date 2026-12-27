@@ -4779,8 +4779,7 @@ export class Creature extends GameObject {
     const resref = this.ssf.GetSoundResRef(type).replace(/\0.*$/g,'');
     if(resref != ''){
       if(this.audioEmitter){
-        this.audioEmitter.setPriorityGroupId(this.getSoundSetPriorityGroup());
-        this.audioEmitter.playSoundFireAndForget(resref, true);
+        this.audioEmitter.playVoiceLine(resref, this.getSoundSetPriorityGroup());
       }
     }
   }

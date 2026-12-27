@@ -27,7 +27,7 @@ class FakePanner extends FakeNode {
     return near / (near + k * (Math.max(distance, near) - near));
   }
 }
-class FakeSource extends FakeNode { start(){} stop(){} }
+class FakeSource extends FakeNode { playbackRate = { value: 1 }; start(){} stop(){} }
 (globalThis as unknown as { PannerNode: unknown }).PannerNode = FakePanner;
 
 import { AudioEmitter } from '@engine/audio/AudioEmitter';

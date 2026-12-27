@@ -39,7 +39,7 @@ export class Sound extends GameObject {
    */
   timeOfDayActive: boolean = true;
   continuous: boolean = false;
-  fixedVariance: number = 0;
+  fixedVariance: number = 1;
   generatedType: AudioGeneratedType = AudioGeneratedType.MANUALLY_PLACED;
   hours: number = 0;
 
@@ -128,7 +128,7 @@ export class Sound extends GameObject {
     this.active = true;
     this.commandable = 1;
     this.continuous = false;
-    this.fixedVariance = 0;
+    this.fixedVariance = 1;
     this.generatedType = 0;
     this.hours = 0;
     this.interval = 0;

@@ -32,10 +32,14 @@ export class ModuleLoadCoordinator {
   static skipAutoSave = false;
 
   static ResetModuleAudio(){
-    GameState.CutsceneManager.audioEmitter =
-    GameState.audioEmitter = new AudioEmitter(AudioEngine.GetAudioEngine(), AudioEngineChannel.VO);
+    const engine = AudioEngine.GetAudioEngine();
+    const dialogEmitter = GameState.CutsceneManager.audioEmitter = new AudioEmitter(engine, AudioEngineChannel.VO);
+    dialogEmitter.type = AudioEmitterType.GLOBAL;
+    dialogEmitter.setPriorityGroupId(AudioPriorityGroup.NON_PLAYER_CHAT);
+    dialogEmitter.load();
+    GameState.audioEmitter = new AudioEmitter(engine);
     GameState.audioEmitter.type = AudioEmitterType.GLOBAL;
-    GameState.audioEmitter.setPriorityGroupId(AudioPriorityGroup.ONE_SHOT_STREAMS);
+    GameState.audioEmitter.setPriorityGroupId(AudioPriorityGroup.SCRIPTED_PLAYSOUND);
     GameState.audioEmitter.load();
     AudioEngine.ensureGameBusesAudible();
   }

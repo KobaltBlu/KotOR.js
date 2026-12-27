@@ -307,19 +307,13 @@ export class AudioEngine {
   /** Fade start timestamp ms. */
   private static muteFadeStartMs: number = 0;
 
-  /**
-   * Soft pause for SetSoundMode 2/3/4/5 → PauseAllSounds (bus-level approx).
-   * Instant zero on selected buses; movie/gui stay active. VO is left alone.
-   */
-  private static soundsPausedForMovie: boolean = false;
-  /** When paused, whether SFX bus is held at 0 (always true while paused today). */
-  private static pauseSfxBus: boolean = false;
-  /**
-   * When paused, whether Music bus is held at 0.
-   * GetPauseable: modes 2/4 keep streaming music (groups 1/2/11; mode 2 also 4).
-   * Mode 3 (movie/load) pauses music streams.
-   */
-  private static pauseMusicBus: boolean = false;
+  /** The sound mode the game's sounds are paused for: each stops where it is and plays on from there later. */
+  private static pausedForMode: number | undefined;
+  /** Music marked to play through a movie is left playing by the pause. */
+  private static keepMovieMusic: boolean = false;
+
+  /** The "2D3D Bias" sound setting, 0.1 to 1.9: how loud sounds in the world are against flat ones. */
+  static Bias2D3D: number = 1;
 
   /**
    * sound-mode stack (depth + movie flag).
@@ -804,7 +798,12 @@ export class AudioEngine {
   /** Re-apply the reverb after Force Software or EAX changes (on while a room environment is set). */
   applyForceSoftware(){
     if(this.echoLayers?.length) this.applyEcho();
-    else this.setReverbState(this.currentEnvironment >= 0);
+    else this.setReverbState(this.getRoomEcho() >= 0);
+  }
+
+  /** The echo of the room the game is in, -1 for none. TSL's rooms have none. */
+  private getRoomEcho(): number {
+    return GameState.GameKey === GameEngineType.TSL ? -1 : this.currentEnvironment;
   }
 
   setReverbState(eaxEnabled = false){
@@ -879,7 +878,7 @@ export class AudioEngine {
       this.applyEcho();
       return;
     }
-    if(next < 0){
+    if(this.getRoomEcho() < 0){
       this.setReverbState(false);
       return;
     }
@@ -906,11 +905,12 @@ export class AudioEngine {
   private applyEcho(transitionTime?: number){
     if(!this.echoLayers.length){
       this.reverbEngine.setWetLevel(1);
-      if(this.currentEnvironment >= 0) this.reverbEngine.loadPreset(this.currentEnvironment, transitionTime);
-      this.setReverbState(this.currentEnvironment >= 0);
+      const room = this.getRoomEcho();
+      if(room >= 0) this.reverbEngine.loadPreset(room, transitionTime);
+      this.setReverbState(room >= 0);
       return;
     }
-    const { preset, level } = layEchoes(this.currentEnvironment, this.echoLayers);
+    const { preset, level } = layEchoes(this.getRoomEcho(), this.echoLayers);
     if(preset) this.reverbEngine.setParameters(preset, transitionTime);
     this.reverbEngine.setWetLevel(level);
     this.setReverbState(level > 0);
@@ -1069,11 +1069,10 @@ export class AudioEngine {
       }
       this.currentAmbientScale = next;
       this.refreshAmbientEmitterVolumes();
-      // Refresh SFX emitter gains so ambient scale applies while they play.
       if(this.emitters){
         for(let i = 0, il = this.emitters.length; i < il; i++){
           const em = this.emitters[i];
-          if(em?.gainNode && em.channel === AudioEngineChannel.SFX){
+          if(em?.gainNode && em.followsAmbientScale?.()){
             em.gainNode.gain.value = em.getVolume();
           }
         }
@@ -1242,17 +1241,13 @@ export class AudioEngine {
 
   /** Clear SetSoundMode stack / pause / mute fade (area unload / engine reset). */
   static resetSoundModeState(){
-    if(AudioEngine.soundsPausedForMovie || AudioEngine.pauseSfxBus || AudioEngine.pauseMusicBus){
-      AudioEngine.ResumeAllSoundsFromMovie();
-    }
+    AudioEngine.ResumeAllSounds();
     if(AudioEngine.soundMuted){
       AudioEngine.UnMuteSound();
     }
     AudioEngine.soundModeStack = new Array(SOUND_MODE_STACK_MAX + 1).fill(SoundMode.POP);
     AudioEngine.soundModeDepth = 0;
     AudioEngine.soundModeMovieFlag = false;
-    AudioEngine.pauseSfxBus = false;
-    AudioEngine.pauseMusicBus = false;
     AudioEngine.muteFadeOutMs = 0;
     AudioEngine.muteFadeInMs = 0;
     AudioEngine.muteFadeStartMs = 0;
@@ -1268,16 +1263,8 @@ export class AudioEngine {
 
   private static applyMuteBusScale(scale: number){
     AudioEngine.muteBusScale = scale;
-    if(AudioEngine.pauseSfxBus){
-      if(AudioEngine.sfxChannel) AudioEngine.sfxChannel.setBusScale(0);
-    }else if(AudioEngine.sfxChannel){
-      AudioEngine.sfxChannel.setBusScale(scale);
-    }
-    if(AudioEngine.pauseMusicBus){
-      if(AudioEngine.musicChannel) AudioEngine.musicChannel.setBusScale(0);
-    }else if(AudioEngine.musicChannel){
-      AudioEngine.musicChannel.setBusScale(scale);
-    }
+    if(AudioEngine.sfxChannel) AudioEngine.sfxChannel.setBusScale(scale);
+    if(AudioEngine.musicChannel) AudioEngine.musicChannel.setBusScale(scale);
     if(AudioEngine.voChannel) AudioEngine.voChannel.setBusScale(scale);
   }
 
@@ -1330,118 +1317,57 @@ export class AudioEngine {
   }
 
   /**
-   * PauseAllSounds — bus-level approx of per-source Pause + GetPauseable.
-   * @param pauseMusic When true, zero Music bus (mode 3 / movie). When false, SFX only
-   * (modes 2/4 keep streaming music groups audible).
-   * @param keepAreawideAmbients When true (mode 2), route group-4 day/night ambients
-   * around the muted SFX bus so they stay audible (GetPauseable).
-   * @param keepStreamingMusicForMovie When true, PauseAllButStreamingMusicForMovie:
-   * mute Music bus but re-route streams with SetStreamingMusicForMovie.
+   * Stop the game's sounds where they are. A combat pause leaves music, area
+   * ambience and interface sounds playing, a menu only music and interface
+   * sounds, and a movie or a load nothing.
    */
-  static PauseAllSounds(
-    pauseMusic: boolean = true,
-    keepAreawideAmbients: boolean = false,
-    keepStreamingMusicForMovie: boolean = false
-  ){
-    AudioEngine.soundsPausedForMovie = true;
-    AudioEngine.pauseSfxBus = true;
-    AudioEngine.pauseMusicBus = pauseMusic || keepStreamingMusicForMovie;
-    if(AudioEngine.sfxChannel) AudioEngine.sfxChannel.setBusScale(0);
-    if(pauseMusic || keepStreamingMusicForMovie){
-      if(AudioEngine.musicChannel) AudioEngine.musicChannel.setBusScale(0);
-    }else if(AudioEngine.musicChannel){
-      // Ensure music is not left at 0 from a prior movie pause.
-      const scale = AudioEngine.muteBusScale > 0 ? AudioEngine.muteBusScale : 1;
-      AudioEngine.musicChannel.setBusScale(scale);
-    }
-    AudioEngine.applyAreawideAmbientBypass(keepAreawideAmbients);
-    AudioEngine.applyStreamingMusicForMovieBypass(keepStreamingMusicForMovie);
+  static PauseAllSounds(mode: number, keepMovieMusic: boolean = false){
+    AudioEngine.pausedForMode = mode;
+    AudioEngine.keepMovieMusic = keepMovieMusic;
+    AudioEngine.engines[0]?.applyPause();
   }
 
-  /**
-   * PauseAllButStreamingMusicForMovie — keep streams with the movie-stream flag audible
-   * by routing them past the muted Music bus to the context destination.
-   */
-  static applyStreamingMusicForMovieBypass(keep: boolean){
-    const engine = AudioEngine.engines[0];
-    if(!engine){ return; }
-    const musicGain = AudioEngine.musicChannel?.getGainNode?.();
-    const dest = keep
-      ? (engine.audioCtx?.destination)
-      : musicGain;
-    if(!dest){ return; }
+  /** Let paused sounds play on from where they stopped. */
+  static ResumeAllSounds(){
+    AudioEngine.pausedForMode = undefined;
+    AudioEngine.keepMovieMusic = false;
+    AudioEngine.engines[0]?.applyPause();
+    AudioEngine.ensureGameBusesAudible();
+  }
+
+  /** Does the pause that is on stop this emitter's sounds. */
+  isHeld(emitter: AudioEmitter | AmbientAudioEmitter): boolean {
+    const mode = AudioEngine.pausedForMode;
+    if(mode === undefined){ return false; }
+    if(AudioEngine.keepMovieMusic && (emitter as AmbientAudioEmitter).streamingMusicForMovie){ return false; }
+    const group = (emitter as AudioEmitter).priority ?? (emitter as AmbientAudioEmitter).priorityGroupId;
+    if(mode === SoundMode.PAUSE || mode === SoundMode.PAUSE_GUI){
+      return group !== AudioPriorityGroup.MUSIC_STINGERS && group !== AudioPriorityGroup.MUSIC_STREAMS
+        && group !== AudioPriorityGroup.GUI
+        && !(mode === SoundMode.PAUSE && group === AudioPriorityGroup.LOOPING_AREAWIDE_AMBIENTS);
+    }
+    return true;
+  }
+
+  private applyPause(){
     const emitters = [
-      engine.areaMusicDayAudioEmitter,
-      engine.areaMusicNightAudioEmitter,
+      ...(this.emitters ?? []),
+      this.ambientAudioDayEmitter, this.ambientAudioNightEmitter,
+      this.areaMusicDayAudioEmitter, this.areaMusicNightAudioEmitter,
+      this.battleMusicAudioEmitter, this.battleStingerAudioEmitter,
+      this.dialogMusicAudioEmitter,
     ];
-    for(let i = 0; i < emitters.length; i++){
-      const em = emitters[i];
-      if(!em) continue;
-      if(keep && em.streamingMusicForMovie){
-        em.setDestination?.(dest);
-      }else if(musicGain){
-        em.setDestination?.(musicGain);
-      }
+    for(const emitter of emitters){
+      if(emitter) emitter.setHeld?.(this.isHeld(emitter));
     }
   }
 
-  /**
-   * Mode 2 GetPauseable keeps group 4 (LOOPING_AREAWIDE_AMBIENTS) while SFX bus is 0.
-   * Re-route day/night ambient emitters and Priority=4 AudioEmitters onto the Music bus
-   * (still audible) or back to SFX.
-   */
-  static applyAreawideAmbientBypass(keep: boolean){
-    const engine = AudioEngine.engines[0];
-    if(!engine){ return; }
-    const sfxGain = engine.ambienceInput ?? AudioEngine.sfxChannel?.getGainNode?.();
-    const musicGain = AudioEngine.musicChannel?.getGainNode?.();
-    const dest = keep ? (musicGain || engine.audioCtx?.destination) : sfxGain;
-    if(!dest){ return; }
-    engine.ambientAudioDayEmitter?.setDestination?.(dest);
-    engine.ambientAudioNightEmitter?.setDestination?.(dest);
-
-    // GetPauseable: any oneshot/source with group 4 is exempt in mode 2.
-    if(engine.emitters){
-      for(let i = 0, il = engine.emitters.length; i < il; i++){
-        const em = engine.emitters[i];
-        if(!em || em.isDestroyed) continue;
-        if(em.priority !== AudioPriorityGroup.LOOPING_AREAWIDE_AMBIENTS) continue;
-        em.setOutputBypassMutedSfx?.(keep);
-      }
+  /** Set the "2D3D Bias" and level the sounds that are playing to it. */
+  static SetBias2D3D(bias: number){
+    AudioEngine.Bias2D3D = Number.isFinite(bias) ? Math.max(0.1, Math.min(1.9, bias)) : 1;
+    for(const emitter of AudioEngine.engines[0]?.emitters ?? []){
+      if(emitter?.gainNode) emitter.gainNode.gain.value = emitter.getVolume();
     }
-  }
-
-  /** @deprecated Prefer PauseAllSounds(true) — kept for movie callers. */
-  static PauseAllSoundsForMovie(){
-    AudioEngine.PauseAllSounds(true);
-  }
-
-  /** ResumeAllSounds after pause / SetSoundMode pop. */
-  static ResumeAllSoundsFromMovie(){
-    if(!AudioEngine.soundsPausedForMovie && !AudioEngine.pauseSfxBus && !AudioEngine.pauseMusicBus){
-      AudioEngine.ensureGameBusesAudible();
-      return;
-    }
-    AudioEngine.soundsPausedForMovie = false;
-    AudioEngine.pauseSfxBus = false;
-    AudioEngine.pauseMusicBus = false;
-    AudioEngine.applyAreawideAmbientBypass(false);
-    AudioEngine.applyStreamingMusicForMovieBypass(false);
-    AudioEngine.applyMuteBusScale(AudioEngine.muteBusScale);
-  }
-
-  /**
-   * Whether this sound mode should pause the Music bus (GetPauseable inverse for streams).
-   * Mode 3 → yes; modes 2/4 → no.
-   * keepStreamingMusic uses PauseAllButStreamingMusicForMovie (separate bypass path).
-   */
-  private static shouldPauseMusicForMode(mode: number, keepStreamingMusic: number): boolean {
-    if(keepStreamingMusic){ return false; }
-    return mode === SoundMode.PAUSE_LOAD || mode === SoundMode.MOVIE;
-  }
-
-  private static shouldKeepStreamingMusicForMovie(keepStreamingMusic: number): boolean {
-    return !!keepStreamingMusic;
   }
 
   /**
@@ -1459,15 +1385,11 @@ export class AudioEngine {
   static SetSoundMode(mode: number, keepStreamingMusic: number = 0){
     if(mode === SoundMode.MOVIE || mode === SoundMode.RESUME_MOVIE){
       if(mode === SoundMode.MOVIE){
-        AudioEngine.PauseAllSounds(
-          AudioEngine.shouldPauseMusicForMode(SoundMode.MOVIE, keepStreamingMusic),
-          false,
-          AudioEngine.shouldKeepStreamingMusicForMovie(keepStreamingMusic)
-        );
+        AudioEngine.PauseAllSounds(SoundMode.MOVIE, !!keepStreamingMusic);
         AudioEngine.soundModeMovieFlag = true;
       }else{
         AudioEngine.soundModeMovieFlag = false;
-        AudioEngine.ResumeAllSoundsFromMovie();
+        AudioEngine.ResumeAllSounds();
         const top = AudioEngine.soundModeStack[AudioEngine.soundModeDepth] ?? SoundMode.POP;
         if(AudioEngine.soundModeDepth !== 0){
           AudioEngine.soundModeDepth--;
@@ -1487,7 +1409,7 @@ export class AudioEngine {
       AudioEngine.UnMuteSound();
     }
     if(current === SoundMode.PAUSE || current === SoundMode.PAUSE_LOAD || current === SoundMode.PAUSE_GUI){
-      AudioEngine.ResumeAllSoundsFromMovie();
+      AudioEngine.ResumeAllSounds();
     }
 
     let applyMode = mode;
@@ -1510,13 +1432,7 @@ export class AudioEngine {
       AudioEngine.MuteSound();
     }
     if(applyMode === SoundMode.PAUSE || applyMode === SoundMode.PAUSE_LOAD || applyMode === SoundMode.PAUSE_GUI){
-      // Mode 2 (PAUSE): GetPauseable also exempts group 4 areawide ambients.
-      // Mode 4 (PAUSE_GUI): group 4 is paused with SFX.
-      AudioEngine.PauseAllSounds(
-        AudioEngine.shouldPauseMusicForMode(applyMode, keepStreamingMusic),
-        applyMode === SoundMode.PAUSE,
-        AudioEngine.shouldKeepStreamingMusicForMovie(keepStreamingMusic)
-      );
+      AudioEngine.PauseAllSounds(applyMode, !!keepStreamingMusic);
     }
   }
 
@@ -1550,7 +1466,6 @@ export class AudioEngine {
    */
   static ensureGameBusesAudible(){
     if(AudioEngine.soundMuted || AudioEngine.muteFadeOutMs > 0){ return; }
-    if(AudioEngine.pauseSfxBus || AudioEngine.pauseMusicBus){ return; }
     const scale = AudioEngine.muteBusScale > 0 ? AudioEngine.muteBusScale : 1;
     AudioEngine.muteBusScale = scale;
     if(AudioEngine.sfxChannel) AudioEngine.sfxChannel.setBusScale(scale);

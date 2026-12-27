@@ -4,8 +4,9 @@ import { AudioPriorityGroup } from "@core/enums/audio/AudioPriorityGroup";
 import { AudioEngine } from "@engine/audio/AudioEngine";
 import { AudioLoader } from "@engine/audio/AudioLoader";
 import { AudioClock } from "@engine/audio/AudioClock";
-import { moveSource, onOtherContext, pauseSource, resumeSource, startSource, stopSourceAt } from "@engine/audio/audioSourceTiming";
+import { holdSource, moveSource, onOtherContext, pauseSource, releaseSource, resumeSource, startSource, stopSourceAt } from "@engine/audio/audioSourceTiming";
 import { GameState } from "@engine/runtime/GameState";
+import { GameEngineType } from "@core/enums/engine/GameEngineType";
 import {
   getPathBlockageWeight,
   obstructionVolumeScale,
@@ -17,6 +18,19 @@ const GAIN_RAMP_TIME = 0.25;
 const PRIORITY_GROUP_DEFAULT = 23;
 /** Positional sounds play at their level to this power, which brings quiet ones up. */
 const POSITIONAL_VOLUME_POWER = 0.6;
+
+/** The groups that follow the voice volume; music streams and stingers follow the music volume. */
+const VOICE_GROUPS: ReadonlySet<number> = new Set([
+  AudioPriorityGroup.PLAYER_CHAT,
+  AudioPriorityGroup.NON_PLAYER_CHAT,
+  AudioPriorityGroup.LARGE_CREATURE_VOCALIZATIONS,
+  AudioPriorityGroup.MEDIUM_AND_SMALL_CREATURE_VOCALIZATIONS,
+  AudioPriorityGroup.BARK_BUBBLES,
+]);
+const MUSIC_GROUPS: ReadonlySet<number> = new Set([
+  AudioPriorityGroup.MUSIC_STINGERS,
+  AudioPriorityGroup.MUSIC_STREAMS,
+]);
 
 enum AudioEmitterState {
   STOPPED = 0,
@@ -54,6 +68,10 @@ export class AudioEmitter {
    * in a straight line with distance; every other sound drops off faster.
    */
   isStreamed: boolean = false;
+  /** Plays only streamed sounds that are not placed ones: voices and dialogue. */
+  private streamsVoices: boolean = false;
+  /** Plays the voice lines of an emitter whose other sounds belong to another group. */
+  private voiceEmitter?: AudioEmitter;
   /**
    * UTS Continuous. When false, sequence stops after last sound
    * and deactivates (GetNextSound → SetIsActive(0)). Default true matches
@@ -170,6 +188,7 @@ export class AudioEmitter {
     if(this.currentVoiceId != null){
       this.engine?.priorityManager?.updateDistance(this.currentVoiceId, this.getListenerDistanceSq());
     }
+    this.voiceEmitter?.setPosition(this.position.x, this.position.y, this.position.z);
   }
 
   /** The panner position last written, so setPosition need not read the AudioParams back. */
@@ -220,6 +239,7 @@ export class AudioEmitter {
       return;
     }
     this.disabled = disabled;
+    this.voiceEmitter?.setDisabled(disabled);
     if(disabled){
       // Room hide / disable: hard-stop and free priority slots (ShutDownSource).
       const wantsResume = this.isLooping || this.sounds.length > 0;
@@ -236,9 +256,9 @@ export class AudioEmitter {
   }
 
   setPriorityGroupId(priorityGroupId: number): void {
-    const input = this.engine?.getSfxInput?.(this.priority);
+    const output = this.channelInput();
     this.priority = priorityGroupId;
-    if(this.gainNode && !this.bypassingMutedSfx && this.engine?.getSfxInput?.(priorityGroupId) !== input){
+    if(this.gainNode && this.channelInput() !== output){
       this.setChannel(this.channel);
     }
     const priorityGroup = GameState.SWRuleSet.getPriorityGroupById(priorityGroupId);
@@ -514,9 +534,23 @@ export class AudioEmitter {
     }
   }
 
-  /** Effects and ambience enter the SFX channel apart. */
-  private sfxInput(): AudioNode {
-    return this.engine?.getSfxInput?.(this.priority) ?? AudioEngine.sfxChannel.getGainNode();
+  /** The bus the sound plays on: a game sound's group decides which volume setting it follows. */
+  private bus(){
+    switch(this.channel){
+      case AudioEngineChannel.VO: return AudioEngine.voChannel;
+      case AudioEngineChannel.MUSIC: return AudioEngine.musicChannel;
+      case AudioEngineChannel.MOVIE: return AudioEngine.movieChannel;
+      case AudioEngineChannel.GUI: return AudioEngine.guiChannel;
+    }
+    if(VOICE_GROUPS.has(this.priority)){ return AudioEngine.voChannel; }
+    return MUSIC_GROUPS.has(this.priority) ? AudioEngine.musicChannel : AudioEngine.sfxChannel;
+  }
+
+  private channelInput(): AudioNode | undefined {
+    const bus = this.bus();
+    // Effects and ambience enter the SFX channel apart.
+    const part = bus === AudioEngine.sfxChannel ? this.engine?.getSfxInput?.(this.priority) : undefined;
+    return part ?? bus?.getGainNode();
   }
 
   setChannel(channel: AudioEngineChannel): void {
@@ -530,43 +564,8 @@ export class AudioEmitter {
       console.error(e);
     }
 
-    switch(this.channel){
-      case AudioEngineChannel.VO:
-        this.gainNode.connect(AudioEngine.voChannel.getGainNode());
-      break;
-      case AudioEngineChannel.MUSIC:
-        this.gainNode.connect(AudioEngine.musicChannel.getGainNode());
-      break;
-      case AudioEngineChannel.MOVIE:
-        this.gainNode.connect(AudioEngine.movieChannel.getGainNode());
-      break;
-      case AudioEngineChannel.GUI:
-        this.gainNode.connect(AudioEngine.guiChannel.getGainNode());
-      break;
-      default:
-        this.gainNode.connect(this.sfxInput());
-      break;
-    }
-  }
-
-  /**
-   * Mode-2 GetPauseable: route group-4 emitters past a muted SFX bus onto Music,
-   * without changing this.channel (restore reconnects to the original bus).
-   */
-  setOutputBypassMutedSfx(bypass: boolean): void {
-    if(!this.gainNode){ return; }
-    this.bypassingMutedSfx = bypass;
-    if(bypass){
-      try{
-        this.gainNode.disconnect();
-      }catch(_e){ /* already disconnected */ }
-      const musicGain = AudioEngine.musicChannel?.getGainNode?.();
-      if(musicGain){
-        this.gainNode.connect(musicGain);
-      }
-      return;
-    }
-    this.setChannel(this.channel);
+    const input = this.channelInput();
+    if(input) this.gainNode.connect(input);
   }
 
   async loadSounds(soundIndex = 0): Promise<void> {
@@ -599,8 +598,24 @@ export class AudioEmitter {
     this.releaseVoiceId((sound as any).__priorityVoiceId);
   };
 
-  /** Mode-2 bypass is on: output goes to the Music bus instead of this.channel. */
-  private bypassingMutedSfx = false;
+  /** Play a sound, or hold it at its start while the game's sounds are paused. */
+  private beginSource(source: AudioBufferSourceNode, streamed: boolean, when: number): void {
+    source.connect(this.outputFor(streamed));
+    startSource(source, when);
+    if(this.engine.isHeld?.(this)) holdSource(source);
+  }
+
+  /** Stop every sound where it is while the game's sounds are paused, or let them play on from there. */
+  setHeld(held: boolean): void {
+    for(const source of [this.currentSound, ...this.ffsounds]){
+      if(!source){ continue; }
+      if(held){
+        holdSource(source);
+      }else if(this.mainNode && !(source === this.currentSound && this.pausedSound)){
+        releaseSource(source, this.outputFor(!!(source as any).__streamed));
+      }
+    }
+  }
 
   /**
    * Move this emitter's nodes, and any sound it is playing, onto the engine's
@@ -627,11 +642,7 @@ export class AudioEmitter {
     }else if(oldMain){
       this.mainNode = this.gainNode;
     }
-    if(this.bypassingMutedSfx){
-      this.setOutputBypassMutedSfx(true);
-    }else{
-      this.setChannel(this.channel);
-    }
+    this.setChannel(this.channel);
     if(!this.mainNode){
       // Not loaded yet: nothing can be playing.
       return;
@@ -760,8 +771,8 @@ export class AudioEmitter {
 
       (sound as any).__streamed = streamed || /^[cnp]_/i.test(resRef);
       sound.buffer = buffer;
-      sound.connect(this.outputFor((sound as any).__streamed));
-      startSource(sound, this.engine.audioCtx.currentTime);
+      if(!(sound as any).__streamed) sound.playbackRate.value = this.getPlaybackRate();
+      this.beginSource(sound, (sound as any).__streamed, this.engine.audioCtx.currentTime);
       sound.onended = this.onFireAndForgetEnded;
       return sound;
     }catch(e){
@@ -769,6 +780,23 @@ export class AudioEmitter {
       console.error(e);
     }
     return;
+  }
+
+  /** A creature's voice line: its own group, so it follows the voice volume whatever else plays here. */
+  async playVoiceLine(resRef: string, priorityGroupId: number): Promise<AudioBufferSourceNode>{
+    let voice = this.voiceEmitter;
+    if(!voice){
+      voice = this.voiceEmitter = new AudioEmitter(this.engine);
+      voice.type = this.type;
+      voice.streamsVoices = true;
+      voice.disabled = this.disabled;
+      voice.setPosition(this.position.x, this.position.y, this.position.z);
+      voice.setPriorityGroupId(priorityGroupId);
+      voice.load();
+    }else if(voice.priority !== priorityGroupId){
+      voice.setPriorityGroupId(priorityGroupId);
+    }
+    return voice.playSoundFireAndForget(resRef, true);
   }
 
   async playSound(resRef = ''): Promise<AudioBufferSourceNode>{
@@ -790,8 +818,8 @@ export class AudioEmitter {
       this.currentSound.buffer = this.buffers.get(resRef);
       (this.currentSound as any).name = resRef;
       this.currentSound.loop = this.isLooping;
-      this.currentSound.connect(this.mainNode);
-      startSource(this.currentSound, this.engine.audioCtx.currentTime);
+      this.currentSound.playbackRate.value = this.getPlaybackRate();
+      this.beginSource(this.currentSound, false, this.engine.audioCtx.currentTime);
       if(!this.isLooping){
         this.currentSound.onended = () => {
           this.releaseCurrentVoice();
@@ -810,8 +838,8 @@ export class AudioEmitter {
         this.currentSound.buffer = buffer;
         (this.currentSound as any).name = resRef;
         this.currentSound.loop = this.isLooping;
-        this.currentSound.connect(this.mainNode);
-        startSource(this.currentSound, this.engine.audioCtx.currentTime);
+        this.currentSound.playbackRate.value = this.getPlaybackRate();
+        this.beginSource(this.currentSound, false, this.engine.audioCtx.currentTime);
         if(!this.isLooping){
           this.currentSound.onended = () => {
             this.releaseCurrentVoice();
@@ -845,8 +873,9 @@ export class AudioEmitter {
     const paused = this.pausedSound;
     this.pausedSound = undefined;
     if(paused && this.currentSound && this.mainNode){
-      this.currentSound = resumeSource(this.currentSound, paused.offset, this.mainNode);
+      this.currentSound = resumeSource(this.currentSound, paused.offset, this.outputFor(!!(this.currentSound as any).__streamed));
       this.currentSound.onended = paused.onended;
+      if(this.engine.isHeld?.(this)) holdSource(this.currentSound);
     }
     return this.currentSound;
   }
@@ -864,6 +893,7 @@ export class AudioEmitter {
       return;
     }
     this.currentVoiceId = acquired.voiceId;
+    this.streamsVoices = true;
 
     // Ensure emitter gain is current (load may have been long ago; duck/mute may have changed buses).
     if(this.gainNode){
@@ -886,8 +916,7 @@ export class AudioEmitter {
       this.currentSound.buffer = buffer;
       (this.currentSound as any).name = resRef;
       (this.currentSound as any).__streamed = true;
-      startSource(this.currentSound, this.engine.audioCtx.currentTime);
-      this.currentSound.connect(this.outputFor(true));
+      this.beginSource(this.currentSound, true, this.engine.audioCtx.currentTime);
       this.currentSound.onended = () => {
         if(generation === this.streamWaveGeneration){
           this.releaseCurrentVoice();
@@ -1004,16 +1033,34 @@ export class AudioEmitter {
     if(Number.isFinite(fv) && fv >= 0.5 && fv <= 2){
       return this.playbackRate * fv;
     }
-    return this.playbackRate + this.getRandomVariation(this.playbackRateVariation);
+    return this.playbackRate + this.getPitchVariation(this.playbackRateVariation);
+  }
+
+  /** Half the time up by as much as the variation, half the time down by as much as half of it. */
+  getPitchVariation(variation: number): number {
+    return Math.random() < 0.5 ? Math.random() * variation : Math.random() * variation * -0.5;
+  }
+
+  /** The area's ambient level turns down area-wide ambience and flat single sounds. */
+  followsAmbientScale(): boolean {
+    return this.priority === AudioPriorityGroup.LOOPING_AREAWIDE_AMBIENTS
+      || (this.priority === AudioPriorityGroup.SINGLE_SHOT_GLOBAL && this.type !== AudioEmitterType.POSITIONAL);
+  }
+
+  /**
+   * The "2D3D Bias" setting: below 1 turns sounds in the world down, above 1
+   * turns flat ones down (KotOR only). Streamed sounds keep their level.
+   */
+  private getBiasScale(): number {
+    const bias = AudioEngine.Bias2D3D;
+    if(this.isStreamed || this.streamsVoices){ return 1; }
+    if(this.type === AudioEmitterType.POSITIONAL){ return Math.min(1, bias); }
+    return bias > 1 && GameState.GameKey !== GameEngineType.TSL ? 2 - bias : 1;
   }
 
   /** The player's volume setting this emitter's bus applies after it. */
   private busLevel(): number {
-    const channel = this.channel === AudioEngineChannel.VO ? AudioEngine.voChannel
-      : this.channel === AudioEngineChannel.MUSIC ? AudioEngine.musicChannel
-      : this.channel === AudioEngineChannel.GUI ? AudioEngine.guiChannel
-      : this.channel === AudioEngineChannel.MOVIE ? AudioEngine.movieChannel : AudioEngine.sfxChannel;
-    const level = channel?.getGain?.();
+    const level = this.bus()?.getGain?.();
     return level > 0 ? level : 1;
   }
 
@@ -1046,11 +1093,10 @@ export class AudioEmitter {
     }
     let gain = Math.max(0, Math.min(127, this.volume + (this.volumeOffset || 0))) / 127;
     gain *= this.priorityGroupVolume / 127;
-    // Render multiplies playing/streaming sources by ambient scale.
-    // Apply to SFX channel emitters (area AmbientScale from UpdateRoom).
-    if(this.channel === AudioEngineChannel.SFX && this.engine){
+    if(this.engine && this.followsAmbientScale()){
       gain *= this.engine.currentAmbientScale;
     }
+    gain *= this.getBiasScale();
     // oneshot SetVolume does not multiply by K2 music/ambient duck scale
     // (only streaming SetVolume does for music/4/5).
     // A sound with a place in the world plays on a curve: everything that sets
@@ -1133,8 +1179,7 @@ export class AudioEmitter {
       }
       this.playNextSound();
     } : undefined;
-    startSource(this.currentSound, this.engine.audioCtx.currentTime + delay);
-    this.currentSound.connect(this.mainNode);
+    this.beginSource(this.currentSound, false, this.engine.audioCtx.currentTime + delay);
   }
 
   async addSound(resRef: string, data: Uint8Array): Promise<AudioBuffer> {
@@ -1217,6 +1262,7 @@ export class AudioEmitter {
     this.buffers.clear();
     this.interationCount = 0;
     this.isDestroyed = true;
+    this.voiceEmitter?.destroy();
     this.pendingResume = false;
     this.disposeCurrentSound();
     this.stopAllFireAndForget();

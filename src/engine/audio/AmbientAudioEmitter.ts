@@ -2,7 +2,7 @@ import type { AudioEngine } from "@engine/audio/AudioEngine";
 import { EventListener } from "@core/utility/EventListener";
 import { GameState } from "@engine/runtime/GameState";
 import { AudioClock } from "@engine/audio/AudioClock";
-import { moveSource, onOtherContext, startSource } from "@engine/audio/audioSourceTiming";
+import { holdSource, moveSource, onOtherContext, releaseSource, startSource } from "@engine/audio/audioSourceTiming";
 
 /**
  * AmbientAudioEmitter class.
@@ -234,6 +234,7 @@ export class AmbientAudioEmitter extends EventListener {
     startSource(node, 0, 0);
     node.connect(this.gainNode);
     this.gainNode.connect(this.destination);
+    if(this.engine.isHeld?.(this)) holdSource(node);
     this.applyEffectiveGain();
     this.playing = true;
     this.loaded = true;
@@ -249,6 +250,16 @@ export class AmbientAudioEmitter extends EventListener {
     };
     this.processEventListener('play');
     return this;
+  }
+
+  /** Stop where it is while the game's sounds are paused, or play on from there. */
+  setHeld(held: boolean): void {
+    if(!this.node){ return; }
+    if(held){
+      holdSource(this.node);
+    }else if(this.gainNode){
+      releaseSource(this.node, this.gainNode);
+    }
   }
 
   private releasePriorityVoice(): void {

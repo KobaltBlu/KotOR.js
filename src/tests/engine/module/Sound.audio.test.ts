@@ -162,11 +162,18 @@ describe('Sound Continuous + Play active', () => {
   test('a fixed pitch out of range is kept but not played with', () => {
     const { AudioEmitter } = jest.requireActual('@engine/audio/AudioEmitter') as any;
     const rate = (fixedVariance: number) =>
-      AudioEmitter.prototype.getPlaybackRate.call({ fixedVariance, playbackRate: 1, playbackRateVariation: 0.25, getRandomVariation: (v: number) => v });
+      AudioEmitter.prototype.getPlaybackRate.call({ fixedVariance, playbackRate: 1, playbackRateVariation: 0.25, getPitchVariation: (v: number) => v });
     expect([0, 0.4, 0.5, 1, 2, 3].map(rate)).toEqual([1.25, 1.25, 0.5, 1, 2, 1.25]);
     const sound = Object.create(Sound.prototype) as Sound;
     sound.setFixedVariance(3);
     expect(sound.fixedVariance).toBe(3);
+  });
+
+  test('a sound without a fixed pitch of its own plays at its recorded one', () => {
+    const { AudioEmitter } = jest.requireActual('@engine/audio/AudioEmitter') as any;
+    const sound = new Sound({} as any);
+    expect(sound.fixedVariance).toBe(1);
+    expect(AudioEmitter.prototype.getPlaybackRate.call({ fixedVariance: sound.fixedVariance, playbackRate: 1, playbackRateVariation: 0.3 })).toBe(1);
   });
 
   test('start reactivates after fadeAndStop', () => {

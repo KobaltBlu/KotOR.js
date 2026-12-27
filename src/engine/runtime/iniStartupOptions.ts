@@ -13,6 +13,7 @@ export const INI_TEXTURE_QUALITY = 'Graphics Options.Texture Quality';
 export const INI_ANISOTROPY = 'Graphics Options.Anisotropy';
 export const INI_FORCE_SOFTWARE = 'Sound Options.Force Software';
 export const INI_EAX = 'Sound Options.EAX';
+export const INI_BIAS_2D3D = 'Sound Options.2D3D Bias';
 
 /** The highest EAX level (the browser's reverb supports them all). */
 export const MAX_EAX_LEVEL = 3;
@@ -66,6 +67,7 @@ export function applyIniStartupOptions(ini: INIConfig): void {
   TextureLoader.Anisotropy = normalizeAnisotropy(ini.getProperty(INI_ANISOTROPY));
   AudioEngine.ForceSoftware = isForceSoftware(ini);
   AudioEngine.EAXLevel = readEaxLevel(ini);
+  AudioEngine.SetBias2D3D(parseFloat(ini.getProperty(INI_BIAS_2D3D)));
   FeedbackMessageManager.INIConfig = ini;
   FeedbackMessageManager.Init();
 }
