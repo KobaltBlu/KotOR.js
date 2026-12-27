@@ -1166,8 +1166,8 @@ export class PartyManager {
 
       const members: CurrentMember[] = PartyManager.party.length
         // GetNPCObject: unavailable CNPCs are not active party members
-        ? PartyManager.party
-          .filter((member) => member != PartyManager.Player && PartyManager.IsAvailable(member.npcId))
+        ? PartyManager.#inJoinOrder(PartyManager.party
+          .filter((member) => member != PartyManager.Player && PartyManager.IsAvailable(member.npcId)))
           .map((member) => ({ isLeader: PartyManager.getCurrentPlayer() == member, memberID: member.npcId }))
         : PartyManager.#membersWaiting().filter((member) => member.memberID !== PartyManager.SwitchedPlayerNPC);
       for(const member of members){
@@ -2496,6 +2496,16 @@ export class PartyManager {
     return PartyManager.CurrentMembers.filter((member) => PartyManager.IsAvailable(member.memberID));
   }
 
+  /** Members stay in the order they joined, whoever leads now. */
+  static #inJoinOrder(members: Creature[]): Creature[] {
+    const joined = PartyManager.CurrentMembers.map((member) => member.memberID);
+    const order = (member: Creature) => {
+      const index = joined.indexOf(member.npcId);
+      return index < 0 ? joined.length : index;
+    };
+    return [...members].sort((a, b) => order(a) - order(b));
+  }
+
   /**
    * Save the templates of the companions in the area, in the party or not.
    * GetNPCObject requires availability — unavailable CNPCs (e.g. prologue
@@ -2512,14 +2522,7 @@ export class PartyManager {
     const npcs = PartyManager.party.filter(
       (pm) => pm.npcId >= 0 && PartyManager.IsAvailable(pm.npcId)
     );
-    // Members stay in the order they joined, whoever leads now.
-    const joined = PartyManager.CurrentMembers.map((member) => member.memberID);
-    const order = (pm: Creature) => {
-      const index = joined.indexOf(pm.npcId);
-      return index < 0 ? joined.length : index;
-    };
-    npcs.sort((a, b) => order(a) - order(b));
-    PartyManager.CurrentMembers = npcs.map((pm) => ({
+    PartyManager.CurrentMembers = PartyManager.#inJoinOrder(npcs).map((pm) => ({
       isLeader: pm === PartyManager.party[0],
       memberID: pm.npcId
     }));

@@ -86,4 +86,9 @@ describe.each([['KotOR', GameEngineType.KOTOR], ['TSL', GameEngineType.TSL]] as 
     PartyManager.party = [PartyManager.Player, { npcId: HK47 } as any];
     expect(await exported()).toEqual([[HK47, 0]]);
   });
+
+  test('members are listed in the order they joined, whoever leads', async () => {
+    PartyManager.party = [{ npcId: HK47 } as any, PartyManager.Player, { npcId: CARTH } as any];
+    expect(await exported()).toEqual([[CARTH, 0], [HK47, 1]]);
+  });
 });
