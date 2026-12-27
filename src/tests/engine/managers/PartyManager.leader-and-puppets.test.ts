@@ -38,7 +38,7 @@ jest.mock('@engine/module/creature/Creature', () => {
     static objects = objects;
     isTestCreature = true;
     id = 0; tag = ''; hp = 10; npcId = -1; assignedPuppetId = -1; isPuppet = false;
-    position = new Vector3(); rotation = { z: 0 }; container = { children: [] as any[], updateWorldMatrix(){}, removeFromParent(){} }; effects: any[] = []; actionQueue = Object.assign([] as any[], { add(action: any){ this.push(action); } });
+    position = new Vector3(); rotation = { z: 0 }; container = { children: [] as any[], updateWorldMatrix(){}, removeFromParent(){} }; effects: any[] = []; actionQueue: any = Object.assign([] as any[], { add(this: any[], action: any){ this.push(action); } });
     experience = 0; joiningXP = 0; facing = 0; activity = 0; stealthMode = false;
     area: any; room: any = {}; model: any; aiLevel = 0; serverDestroyed = false; willDestroy = false; destroyed = false;
     constructor(public template: any){}

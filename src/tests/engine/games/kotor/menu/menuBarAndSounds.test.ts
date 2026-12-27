@@ -151,7 +151,7 @@ describe('TSL menu bar', () => {
     hp: 10, fp: 4, name, dead: false, ready: false, weak: false, effectIconList: [], classes: [{ getName: () => 'Jedi', level: 3 }],
     getName(){ return this.name; }, getPortraitResRef(){ return 'po_' + this.name; },
     getHP(){ return this.hp; }, getMaxHP: () => 20, getFP(){ return this.fp; }, getMaxFP: () => 8,
-    isDead(){ return this.dead; }, canLevelUp(){ return this.ready; }, isDebilitated(){ return this.weak; },
+    isDead(){ return this.dead; }, canLevelUp(){ return this.ready; }, clearVisibleList(){}, isDebilitated(){ return this.weak; },
     ...over,
   });
   let top: any;
@@ -267,7 +267,7 @@ describe('TSL equipment screen', () => {
     const menu = withControls(new TSLMenuEquipment());
     const captions: Record<string, string> = { LBL_TITLE: 'Equip', LBL_ATTACKMOD: 'Attack Modifier', LBL_DAMAGE: 'Config 2' };
     for(const [name, text] of Object.entries(captions)) menu[name].setText(text);
-    const pc: any = { getName: () => 'Exile', getBaseAttackBonus: () => 3, getSTR: () => 10, getDEX: () => 10, effects: [], GetItemInSlot: (): any => undefined, getAC: () => 10 };
+    const pc: any = { getName: () => 'Exile', getBaseAttackBonus: () => 3, getSTR: () => 10, getDEX: () => 10, effects: [], getHasFeat: () => false, GetItemInSlot: (): any => undefined, getAC: () => 10 };
     menu.getActiveCreature = () => pc;
     menu.setStatLabel = jest.fn();
     for(const name of ['updateInventoryDisplay', 'updateList', 'updateSlotIcons', 'updateCharacterStats', 'updatePartyMemberButtons']) menu[name] = jest.fn();

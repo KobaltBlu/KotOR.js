@@ -44,7 +44,7 @@ function bubble(){
 }
 
 function line(text: string, sound = ''){
-  return { text, getBarkSoundResRef: () => sound, loadLIP: jest.fn(), resetLIP: jest.fn() } as any;
+  return { text, getOwnText: () => text, getBarkSoundResRef: () => sound, loadLIP: jest.fn(), resetLIP: jest.fn() } as any;
 }
 
 const settle = () => new Promise((resolve) => setImmediate(resolve));

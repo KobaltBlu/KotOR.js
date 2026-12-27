@@ -2472,15 +2472,6 @@ export class PartyManager {
     }
   }
 
-  /** Turn the party order until the player's own character leads. */
-  static HandLeadToPlayer(){
-    const party = PartyManager.party;
-    const isOwn = (pm: Creature) => pm === PartyManager.Player || pm.isPlayer || pm.npcId < 0;
-    for(let turns = party.findIndex(isOwn); turns > 0; turns--){
-      PartyManager.ShiftLeader();
-    }
-  }
-
   /**
    * Update the party members to see if any of them is the current party leader
    * @returns void

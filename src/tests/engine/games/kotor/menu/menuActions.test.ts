@@ -219,7 +219,7 @@ describe('party selection', () => {
     menu.getControlByName = (): any => undefined;
     menu.updatePreview = jest.fn(async () => {});
     menu.getNPCCreatureForInfo = (id: number) => ({
-      getName: () => 'npc' + id, getMainClass: (): any => undefined, getTotalClassLevel: () => 4,
+      getName: () => 'npc' + id, getFullName: () => 'npc' + id, getMainClass: (): any => undefined, getTotalClassLevel: () => 4,
     });
   };
 

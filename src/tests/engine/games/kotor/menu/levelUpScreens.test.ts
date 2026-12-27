@@ -35,7 +35,7 @@ describe('level-up overview', () => {
     Object.assign(cls, {
       id: 0, hitdie: 10, forcedie: 0, level: 3,
       savingThrows: [2, 3, 3, 4].map((fortsave, i) => ({ level: i + 1, fortsave, refsave: i >> 1, willsave: i >> 1 })),
-      acbonuses: [0, 0, 0, 2],
+      acbonuses: [0, 0, 0, 0, 2],
     });
     const creature = new Creature();
     Object.assign(creature, {
