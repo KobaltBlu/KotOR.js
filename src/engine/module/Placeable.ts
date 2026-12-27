@@ -1379,7 +1379,10 @@ export class Placeable extends GameObject {
         const item = creature.equipment[key] as Item;
         if(!item) continue;
         if(droppableOnly && !item.isDropable()) continue;
+        // Straight from the slot into the bag, not by way of the creature's own.
+        item.removingFromPossessor = true;
         try{ item.onUnEquip?.(creature); }catch(e){}
+        item.removingFromPossessor = false;
         try{
           item.model?.parent?.remove(item.model);
         }catch(e){}
