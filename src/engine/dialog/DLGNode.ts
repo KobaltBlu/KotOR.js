@@ -12,6 +12,11 @@ import { LIPObject } from "@core/resource/LIPObject";
 import { GFFStruct } from "@core/resource/GFFStruct";
 import { DialogMessageEntry } from "@engine/world/DialogMessageEntry";
 import { DLGCameraAngle } from "@core/enums/dialog/DLGCameraAngle";
+import { DLGConversationType } from "@core/enums/dialog/DLGConversationType";
+import { GameEngineType } from "@core/enums/engine/GameEngineType";
+import { GameFolderLoader } from "@core/loaders/GameFolderLoader";
+import { ResourceLoader } from "@core/loaders/ResourceLoader";
+import { ResourceTypes } from "@core/resource/ResourceTypes";
 import type { DLGObject } from "@engine/dialog/DLGObject";
 
 import { isCreature } from "@engine/module/guards/isCreature";
@@ -71,6 +76,8 @@ export class DLGNode {
   soundExists: number;
   speakerTag: string;
   text: string;
+  /** Talk table row of the text, -1 when it has none. */
+  textStrRef: number = -1;
   vo_resref: string;
   waitFlags: number;
   /** Runtime entry timer in ms (set by CutsceneManager via setNodeDelay). */
@@ -86,6 +93,9 @@ export class DLGNode {
   static readonly WAIT_ANIM = 0x04;
   static readonly WAIT_FADE = 0x08;
   static readonly WAIT_EXPLICIT_DELAY = 0x10;
+  /** SoundExists bits: a recording exists, and it is an alien voice. */
+  static readonly SOUND_EXISTS = 0x01;
+  static readonly SOUND_ALIEN = 0x02;
   /** Delay DWORD 0xFFFFFFFF — use unsigned (>>> 0); JS `& 0xFFFFFFFF` yields signed -1. */
   static readonly DELAY_UNSET = 0xFFFFFFFF >>> 0;
 
@@ -164,7 +174,7 @@ export class DLGNode {
 
   initProperties(){
     if(this.speakerTag != ''){
-      this.speaker = GameState.GameObjectManager.GetObjectByTag(this.speakerTag);
+      this.speaker = this.dialog.getSpeakerByTag(this.speakerTag);
     }else{
       this.speaker = this.dialog.owner;
     }
@@ -174,10 +184,13 @@ export class DLGNode {
     }
 
     if(this.listenerTag != ''){
-      if(this.listenerTag == 'PLAYER'){
+      const listenerName = this.listenerTag.toUpperCase();
+      if(listenerName == 'OWNER'){
+        this.listener = this.dialog.owner;
+      }else if(listenerName == 'PLAYER'){
         this.listener = GameState.PartyManager.party[0];
       }else{
-        this.listener = GameState.GameObjectManager.GetObjectByTag(this.listenerTag);
+        this.listener = this.dialog.getSpeakerByTag(this.listenerTag);
       }
     }else{
       this.listener = GameState.PartyManager.party[0];
@@ -439,8 +452,8 @@ export class DLGNode {
 
   /**
    * The entry's sound plays (with lip sync) whenever Sound or VO_ResRef names
-   * one. SoundExists only decides whether the line is timed by that voice;
-   * without it the line keeps its spoken-time estimate while the voice plays.
+   * one, and a line that waits for its voice waits for it to stop. A line that
+   * does not count as voiced also keeps its spoken-time estimate.
    */
   async playVoiceOver(audioEmitter: AudioEmitter): Promise<boolean> {
     const resref = this.getSoundResRef();
@@ -448,24 +461,21 @@ export class DLGNode {
       this.checkList.voiceOverError = true;
       return false;
     }
-    const timed = !!this.getVoiceResRef();
-    if(!timed){
-      this.checkList.voiceOverError = true;
-    }
+    const voiced = this.isVoiced();
     await this.loadLIP(resref);
     try{
       const audioNode = await audioEmitter.playStreamWave(resref);
       if(audioNode){
-        if(timed){
-          audioNode.onended = () => {
-            this.checkList.voiceOverComplete = true;
-          }
+        audioNode.onended = () => {
+          this.checkList.voiceOverComplete = true;
         }
         return true;
       }
     }catch(e){ }
-    if(timed){
+    if(voiced){
       this.onVoiceOverFailed();
+    }else{
+      this.checkList.voiceOverError = true;
     }
     return false;
   }
@@ -495,20 +505,77 @@ export class DLGNode {
     return this.sound || this.vo_resref || '';
   }
 
-  /** The sound that times this line (none when SoundExists is 0). */
+  /** The sound that times this line (none when the line is not voiced). */
   getVoiceResRef(): string {
-    // SoundExists: 0 → no VO playback (even if Sound/VO_ResRef strings present).
-    // Default when field absent is 0x80; alien VO success sets bits via | 3.
-    if((this.soundExists >>> 0) === 0){
-      return '';
+    return this.isVoiced() ? this.getSoundResRef() : '';
+  }
+
+  /**
+   * Whether the line counts as voiced. With the module's _s.rim loaded, the
+   * first bit of SoundExists says so. Other modules check for the file.
+   */
+  isVoiced(): boolean {
+    if(!this.getSoundResRef()){
+      return false;
     }
-    if (this.sound != '') {
-      return this.sound;
-    }else if (this.vo_resref != '') {
-      return this.vo_resref;
-    }else{
-      return '';
+    if(DLGNode.isSecondaryRimLoaded()){
+      return (this.soundExists & DLGNode.SOUND_EXISTS) !== 0;
     }
+    return this.isSoundFileFound();
+  }
+
+  /** The file for this line's sound is there, or the stream folders are still being listed. */
+  private isSoundFileFound(): boolean {
+    const resref = this.getSoundResRef();
+    if(!resref){ return false; }
+    return GameFolderLoader.isIndexingStreamAudio
+      || !!ResourceLoader.getResource(ResourceTypes['wav'], resref);
+  }
+
+  /** Both games skip a module's _s.rim when it has a .mod. */
+  private static isSecondaryRimLoaded(): boolean {
+    const names = (ResourceLoader.ModuleArchives || []).map(
+      (archive) => String(archive?.resource_path || '').replace(/\\/g, '/').toLowerCase()
+    );
+    return names.some((name) => name.endsWith('_s.rim'))
+      && !names.some((name) => /(^|\/)modules\/[^/]+\.mod$/.test(name));
+  }
+
+  /**
+   * Whether the line's text shows even with subtitles off: nothing the player
+   * can follow is spoken. That is a line without a sound, one with its own
+   * Sound (alien chatter), an alien voice, or one without a recording.
+   */
+  isTextForced(): boolean {
+    const hasOwnSound = !!this.sound;
+    const silent = !this.getSoundResRef();
+    if(!DLGNode.isSecondaryRimLoaded() && !hasOwnSound && !silent && !this.isSoundFileFound()){
+      return true;
+    }
+    if(this.dialog?.isAnimatedCutscene){
+      return false;
+    }
+    return hasOwnSound || silent
+      || (this.soundExists & DLGNode.SOUND_ALIEN) !== 0
+      || (this.soundExists & DLGNode.SOUND_EXISTS) === 0;
+  }
+
+  /**
+   * The sound a bark plays: the line's own whatever SoundExists says, else the
+   * one the talk table lists for its text. TSL picks one of an alien voice's
+   * three takes at random.
+   */
+  getBarkSoundResRef(): string {
+    const resref = this.getSoundResRef();
+    if(!resref){
+      return this.textStrRef >= 0
+        ? GameState.TLKManager.GetStringById(this.textStrRef)?.getDisplaySoundResRef() || ''
+        : '';
+    }
+    if(GameState.GameKey == GameEngineType.TSL && (this.soundExists & DLGNode.SOUND_ALIEN) !== 0){
+      return `${resref}${Math.floor(Math.random() * 3) + 1}`;
+    }
+    return resref;
   }
 
   getVideoEffect(): number {
@@ -933,6 +1000,7 @@ export class DLGNode {
 
     if(struct.hasField('Text')){
       node.text = struct.getFieldByLabel('Text').getValue();
+      node.textStrRef = struct.getFieldByLabel('Text').getCExoLocString()?.getRESREF() ?? -1;
     }
 
     if(struct.hasField('Delay')){
@@ -1099,7 +1167,7 @@ export class DLGNode {
     fadeTypePresent: boolean = true,
     defaultUnsetDelay?: number
   ){
-    const hasSound = !!this.getVoiceResRef();
+    const hasSound = !!this.getSoundResRef();
     const delayDefault = (
       typeof defaultUnsetDelay === 'number'
         ? defaultUnsetDelay
@@ -1167,10 +1235,16 @@ export class DLGNode {
   }
 
   /**
-   * Check if a dialog entry is a bark dialog node
+   * Whether a conversation opening with this entry is only a bark: nothing
+   * follows it, or one reply that leads nowhere, whatever that reply says.
+   * Type 2 conversations always open in full, and so do TSL's computers.
    */
   isBarkDialog() {
-    return this.replies.length == 1 /*&& !this.cameraAngle*/ && this.dialog.getReplyByIndex(this.replies[0].index).isEndDialog();
+    const type = this.dialog.getConversationType();
+    if(type == DLGConversationType.BARK){ return false; }
+    if(type == DLGConversationType.COMPUTER && GameState.GameKey == GameEngineType.TSL){ return false; }
+    if(!this.replies.length){ return true; }
+    return this.replies.length == 1 && !this.dialog.getReplyByIndex(this.replies[0].index)?.entries.length;
   }
 
   /**

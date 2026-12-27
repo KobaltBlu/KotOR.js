@@ -9510,7 +9510,7 @@ NWScriptDefK1.Actions = {
       if(isGameObject(args[0]) && text){
         args[0].speakString(text, TalkVolume.TALK);
       }
-      GameState.MenuManager.InGameBark.barkFromStringRef(args[1], args[2], args[3]);
+      GameState.MenuManager.InGameBark.barkFromStringRef(args[1], args[2], args[3], isGameObject(args[0]) ? args[0] : undefined);
     }
   },
   672:{

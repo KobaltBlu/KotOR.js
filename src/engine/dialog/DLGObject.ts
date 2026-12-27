@@ -14,6 +14,7 @@ import type { NWScriptInstance } from "@engine/nwscript/NWScriptInstance";
 import { MDLLoader, ResourceLoader } from "@engine/loaders";
 import { AudioLoader } from "@engine/audio/AudioLoader";
 import { AudioEngine } from "@engine/audio/AudioEngine";
+import { GameEngineType } from "@core/enums/engine/GameEngineType";
 
 import { isCreature } from "@engine/module/guards/isCreature";
 
@@ -45,6 +46,8 @@ export class DLGObject {
   stuntActors: Map<string, IDLGStuntActor> = new Map();
   owner: GameObject;
   listener: GameObject;
+  /** Tagged speakers and listeners found so far in this conversation. */
+  speakers: Map<string, GameObject | undefined> = new Map();
 
   vo_id: string; //folder where the vo files reside
 
@@ -358,22 +361,35 @@ export class DLGObject {
    * SPEAKER_RANGE of it.
    */
   isEntrySpeakerPresent(entry?: DLGNode): boolean {
-    const tag = (entry?.speakerTag || '').trim().toLowerCase();
-    if(!tag) return true;
-    const owner = this.owner;
-    if(owner && (owner.getTag?.() || '').toLowerCase() === tag) return true;
+    const tag = (entry?.speakerTag || '').trim();
+    return !tag || !!this.getSpeakerByTag(tag);
+  }
 
-    const maxDistSq = DLGObject.SPEAKER_RANGE * DLGObject.SPEAKER_RANGE;
-    for(let n = 0; n < 64; n++){
-      const candidate = GameState.GameObjectManager.GetObjectByTag(tag, n);
-      if(!candidate) return false;
-      if(candidate.destroyed) continue;
-      if(!owner?.position) return true;
-      if(owner.area && candidate.area && candidate.area !== owner.area) continue;
-      if(candidate.position && candidate.position.distanceToSquared(owner.position) > maxDistSq) continue;
-      return true;
+  /**
+   * The object a speaker or listener tag names: the owner itself, else the
+   * one closest to it. Each tag is looked up once per conversation. When a
+   * found object has since been destroyed, TSL looks everyone up again; in K1
+   * that speaker stays gone.
+   */
+  getSpeakerByTag(speakerTag: string): GameObject | undefined {
+    const tag = speakerTag.trim().toLowerCase();
+    const owner = this.owner;
+    const isTSL = GameState.GameKey == GameEngineType.TSL;
+    if(!owner){ return undefined; }
+    if(isTSL && this.speakers.get(tag)?.destroyed){
+      this.speakers.clear();
     }
-    return false;
+    if(!this.speakers.has(tag)){
+      this.speakers.set(tag, (owner.getTag?.() || '').toLowerCase() === tag
+        ? owner
+        : GameState.GameObjectManager.GetConversationObjectByTag(tag, owner, DLGObject.SPEAKER_RANGE));
+    }
+    const speaker = this.speakers.get(tag);
+    if(!speaker || speaker === owner){ return speaker; }
+    if(speaker.destroyed || speaker.area !== owner.area){ return undefined; }
+    if(isTSL && speaker.forceAlwaysUpdate){ return speaker; }
+    const range = DLGObject.SPEAKER_RANGE * DLGObject.SPEAKER_RANGE;
+    return speaker.position.distanceToSquared(owner.position) <= range ? speaker : undefined;
   }
 
   getAvailableReplies( entry: DLGNode ){
@@ -423,7 +439,7 @@ export class DLGObject {
       }else if(key === 'owner'){
         creature = this.owner;
       }else{
-        creature = GameState.GameObjectManager.GetObjectByTag(actor.participant);
+        creature = GameState.GameObjectManager.GetConversationObjectByTag(actor.participant, this.owner);
       }
 
       if(!creature){

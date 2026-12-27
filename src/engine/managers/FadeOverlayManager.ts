@@ -75,6 +75,12 @@ export class FadeOverlayManager {
   static readonly FADE_RENDER_ORDER = 99990;
 
   /**
+   * renderOrder for a dialog node's fade: under every menu, so it covers only
+   * the 3D picture and the bars, the line and the replies stay readable.
+   */
+  static readonly DIALOG_FADE_RENDER_ORDER = -100;
+
+  /**
    * post-LevelLoad world fade-in (MainLoop → StartGlobalFade
    * direction=1, wait=0.5, length=1.0).
    */
@@ -144,6 +150,7 @@ export class FadeOverlayManager {
    * Also clears holdForScript.
    */
   static Reset(){
+    FadeOverlayManager.setDialogFade(false);
     FadeOverlayManager.holdForScript = false;
     FadeOverlayManager.duration = 0;
     FadeOverlayManager.elapsed = 0;
@@ -156,6 +163,7 @@ export class FadeOverlayManager {
 
   /** Hide overlay without clearing holdForScript (death UI drain). */
   static Stop(){
+    FadeOverlayManager.setDialogFade(false);
     FadeOverlayManager.duration = 0;
     FadeOverlayManager.elapsed = 0;
     FadeOverlayManager.wait = 0;
@@ -222,7 +230,14 @@ export class FadeOverlayManager {
     }else{
       FadeOverlayManager.FadeIn(duration, r, g, b, nWait);
     }
-    FadeOverlayManager.dialogFade = true;
+    FadeOverlayManager.setDialogFade(true);
+  }
+
+  private static setDialogFade(dialogFade: boolean){
+    FadeOverlayManager.dialogFade = dialogFade;
+    FadeOverlayManager.plane.renderOrder = dialogFade
+      ? FadeOverlayManager.DIALOG_FADE_RENDER_ORDER
+      : FadeOverlayManager.FADE_RENDER_ORDER;
   }
 
   /** The conversation ended: its letterbox, and any fade on it, goes away. */
@@ -230,7 +245,7 @@ export class FadeOverlayManager {
     if(!FadeOverlayManager.dialogFade){
       return;
     }
-    FadeOverlayManager.dialogFade = false;
+    FadeOverlayManager.setDialogFade(false);
     // SetFadeUntilScript: only SetGlobalFadeIn lifts it.
     if(FadeOverlayManager.holdForScript){
       return;
@@ -261,7 +276,7 @@ export class FadeOverlayManager {
   ){
     const length = Math.max(0, duration);
     const wait = Math.max(0, nWait);
-    FadeOverlayManager.dialogFade = false;
+    FadeOverlayManager.setDialogFade(false);
     FadeOverlayManager.material.visible = true;
     FadeOverlayManager.material.color.setRGB(r, g, b);
     FadeOverlayManager.duration = length;

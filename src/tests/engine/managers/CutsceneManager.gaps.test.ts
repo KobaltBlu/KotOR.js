@@ -310,7 +310,9 @@ describe('CutsceneManager party-dialog leader switch fade', () => {
       const fighting = at(1, { ...pc, isHostileCombatEngaged: () => true });
       GameState.PartyManager.party = [at(0), fighting];
       GameState.PartyManager.Player = fighting;
+      CutsceneManager.ignoreBarkRange = true;
       start(GameState.PartyManager.party[0]);
+      expect(CutsceneManager.ignoreBarkRange).toBe(false);
       expect(CutsceneManager.pendingPartyDialogSwitch).toBeUndefined();
       expect(CutsceneManager.active).toBe(false);
       expect(GameState.FadeOverlayManager.FadeOut).not.toHaveBeenCalled();
