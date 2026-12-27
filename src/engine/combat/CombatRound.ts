@@ -1105,6 +1105,8 @@ export class CombatRound {
       }
     }
 
+    this.forgetVanishedTargets();
+
     // Master ends → release duel slave
     this.releaseDuelSlave();
 
@@ -1198,6 +1200,18 @@ export class CombatRound {
         queueAttackActions(creature, { forceNearest, fallen: forceNearest ? sticky : undefined });
       }
     }
+  }
+
+  /** Someone who left the game alive is no target any more. */
+  forgetVanishedTargets(){
+    const gone = (target: GameObject | undefined) =>
+      !!target && (target.destroyed || !!(target as Creature).serverDestroyed);
+    if(gone(this.attackTarget)) this.attackTarget = undefined;
+    const data = this.owner.combatData;
+    if(gone(data.lastAttemptedAttackTarget)) data.lastAttemptedAttackTarget = undefined;
+    if(gone(data.lastAttackTarget)) data.lastAttackTarget = undefined;
+    if(gone(data.lastAttemptedSpellTarget)) data.lastAttemptedSpellTarget = undefined;
+    if(gone(data.lastSpellTarget)) data.lastSpellTarget = undefined;
   }
 
   /**
