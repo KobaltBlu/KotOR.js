@@ -1161,7 +1161,8 @@ NWScriptDefK1.Actions = {
     type: NWScriptDataType.STRING,
     args: [NWScriptDataType.STRING],
     action: function(this: NWScriptInstance, args: [string]){
-      return args[0].toUpperCase();
+      // Both games change only the letters A to Z.
+      return args[0].replace(/[a-z]+/g, (letters) => letters.toUpperCase());
     }
   },
   61:{
@@ -1170,7 +1171,7 @@ NWScriptDefK1.Actions = {
     type: NWScriptDataType.STRING,
     args: [NWScriptDataType.STRING],
     action: function(this: NWScriptInstance, args: [string]){
-      return args[0].toLowerCase();
+      return args[0].replace(/[A-Z]+/g, (letters) => letters.toLowerCase());
     }
   },
   62:{
@@ -1219,9 +1220,8 @@ NWScriptDefK1.Actions = {
     type: NWScriptDataType.INTEGER,
     args: [NWScriptDataType.STRING, NWScriptDataType.STRING],
     action: function(this: NWScriptInstance, args: [string, string]){
-      return args[0].indexOf(
-      args[1]
-      );
+      // Looking for empty text finds nothing.
+      return args[1] ? args[0].indexOf(args[1]) : -1;
     }
   },
   67:{

@@ -602,11 +602,11 @@ async function findTextureSource(name: string): Promise<FoundTexture | null> {
     return { ...tgaTextureSource(name, tga, txi), upscale: upscalable(txi) };
   }
 
-  const found = await TextureLoader.tpcLoader.findTPC(name).catch((): null => null);
+  const found = await TextureLoader.tpcLoader.findPicture(name).catch((): null => null);
   if (!found?.buffer) return blankProcedureSource(name, await loadLoneTxi(name));
   const tpc = new TPCObject({ filename: name, file: found.buffer, pack: found.pack });
   const dds = tpc.getDDS(true);
-  const txi = await loadTextureSettings(name, tpc.txi);
+  const txi = await loadTextureSettings(name, found.converted ? undefined : tpc.txi);
   const format = tpcFormat(dds.format);
   if (format === 'bc3' && isCursorArt(name)) {
     for (const m of dds.mipmaps as { data: Uint8Array; width: number; height: number }[]) {

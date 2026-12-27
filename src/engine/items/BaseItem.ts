@@ -140,15 +140,15 @@ export class BaseItem {
     if(row.hasOwnProperty('label'))
       baseItem.label = TwoDAObject.normalizeValue(row.label, 'string', '') as string;
     if(row.hasOwnProperty('equipableslots'))
-      baseItem.equipableSlots = TwoDAObject.normalizeValue(row.equipableslots, 'number', 0) as number;
+      baseItem.equipableSlots = TwoDAObject.readInteger(row.equipableslots);
     if(row.hasOwnProperty('walkdist'))
       baseItem.canRotateIcon = TwoDAObject.normalizeValue(row.walkdist, 'boolean', false) as boolean;
     if(row.hasOwnProperty('modeltype'))
-      baseItem.modelType = TwoDAObject.normalizeValue(row.modeltype, 'number', 1.7) as number;
+      baseItem.modelType = TwoDAObject.readInteger(row.modeltype);
     if(row.hasOwnProperty('itemclass'))
       baseItem.itemClass = TwoDAObject.normalizeValue(row.itemclass, 'string', '') as string;
     if(row.hasOwnProperty('genderspecific'))
-      baseItem.genderSpecific = TwoDAObject.normalizeValue(row.genderspecific, 'number', 0) as number;
+      baseItem.genderSpecific = TwoDAObject.readInteger(row.genderspecific);
     if(row.hasOwnProperty('partenvmap'))
       baseItem.partEnvMap = TwoDAObject.normalizeValue(row.partenvmap, 'boolean', 0) as boolean;
     if(row.hasOwnProperty('defaultmodel'))
@@ -158,37 +158,37 @@ export class BaseItem {
     if(row.hasOwnProperty('container'))
       baseItem.container = TwoDAObject.normalizeValue(row.container, 'boolean', false) as boolean;
     if(row.hasOwnProperty('weaponwield'))
-      baseItem.weaponWield = TwoDAObject.normalizeValue(row.weaponwield, 'number', 0) as number;
+      baseItem.weaponWield = TwoDAObject.readInteger(row.weaponwield);
     if(row.hasOwnProperty('weapontype'))
-      baseItem.weaponType = TwoDAObject.normalizeValue(row.weapontype, 'number', 0) as number;
+      baseItem.weaponType = TwoDAObject.readInteger(row.weapontype);
     if(row.hasOwnProperty('damageflags'))
-      baseItem.damageFlags = TwoDAObject.normalizeValue(row.damageflags, 'number', 0) as number;
+      baseItem.damageFlags = TwoDAObject.readInteger(row.damageflags);
     if(row.hasOwnProperty('weaponsize'))
-      baseItem.weaponSize = TwoDAObject.normalizeValue(row.weaponsize, 'number', 0) as number;
+      baseItem.weaponSize = TwoDAObject.readInteger(row.weaponsize);
     if(row.hasOwnProperty('rangedweapon'))
       baseItem.rangedWeapon = TwoDAObject.normalizeValue(row.rangedweapon, 'boolean', false) as boolean;
     if(row.hasOwnProperty('maxattackrange'))
       baseItem.maxAttackRange = TwoDAObject.normalizeValue(row.maxattackrange, 'number', 0) as number;
     if(row.hasOwnProperty('prefattackdist'))
-      baseItem.prefAttackDist = TwoDAObject.normalizeValue(row.prefattackdist, 'number', 0.5) as number;
+      baseItem.prefAttackDist = TwoDAObject.normalizeValue(row.prefattackdist, 'number', 0) as number;
     if(row.hasOwnProperty('minrange'))
-      baseItem.minRange = TwoDAObject.normalizeValue(row.minrange, 'number', 0) as number;
+      baseItem.minRange = TwoDAObject.readInteger(row.minrange);
     if(row.hasOwnProperty('maxrange'))
-      baseItem.maxRange = TwoDAObject.normalizeValue(row.maxrange, 'number', 100) as number;
+      baseItem.maxRange = TwoDAObject.readInteger(row.maxrange);
     if(row.hasOwnProperty('bloodcolr'))
       baseItem.bloodColor = TwoDAObject.normalizeValue(row.bloodcolr, 'string', '') as any;
     if(row.hasOwnProperty('numdice'))
-      baseItem.numDice = TwoDAObject.normalizeValue(row.numdice, 'number', 0) as number;
+      baseItem.numDice = TwoDAObject.readInteger(row.numdice);
     if(row.hasOwnProperty('dietoroll'))
-      baseItem.dieToRoll = TwoDAObject.normalizeValue(row.dietoroll, 'number', 4) as number;
+      baseItem.dieToRoll = TwoDAObject.readInteger(row.dietoroll);
     if(row.hasOwnProperty('critthreat'))
-      baseItem.criticalThreat = TwoDAObject.normalizeValue(row.critthreat, 'number', 0) as number;
+      baseItem.criticalThreat = TwoDAObject.readInteger(row.critthreat);
     if(row.hasOwnProperty('crithitmult'))
-      baseItem.criticalHitMultiplier = TwoDAObject.normalizeValue(row.crithitmult, 'number', 1) as number;
+      baseItem.criticalHitMultiplier = TwoDAObject.readInteger(row.crithitmult);
     if(row.hasOwnProperty('basecost'))
-      baseItem.baseCost = TwoDAObject.normalizeValue(row.basecost, 'number', 1) as number;
+      baseItem.baseCost = TwoDAObject.normalizeValue(row.basecost, 'number', 0) as number;
     if(row.hasOwnProperty('stacking'))
-      baseItem.stacking = TwoDAObject.normalizeValue(row.stacking, 'number', 99) as number;
+      baseItem.stacking = TwoDAObject.readInteger(row.stacking);
     if(row.hasOwnProperty('itemmultiplier'))
       baseItem.itemMultiplier = TwoDAObject.normalizeValue(row.itemmultiplier, 'number', 1) as number;
     if(row.hasOwnProperty('description'))
@@ -196,11 +196,11 @@ export class BaseItem {
     if(row.hasOwnProperty('invsoundtype'))
       baseItem.invSoundType = TwoDAObject.normalizeValue(row.invsoundtype, 'number', 0) as number;
     if(row.hasOwnProperty('maxprops'))
-      baseItem.maxProps = TwoDAObject.normalizeValue(row.maxprops, 'number', 8) as number;
+      baseItem.maxProps = TwoDAObject.readInteger(row.maxprops);
     if(row.hasOwnProperty('minprops'))
-      baseItem.minProps = TwoDAObject.normalizeValue(row.minprops, 'number', 0) as number;
+      baseItem.minProps = TwoDAObject.readInteger(row.minprops);
     if(row.hasOwnProperty('propcolumn'))
-      baseItem.propColumn = TwoDAObject.normalizeValue(row.propcolumn, 'number', 0) as number;
+      baseItem.propColumn = TwoDAObject.readInteger(row.propcolumn);
     if(row.hasOwnProperty('reqfeat0'))
       baseItem.requiredFeat0 = TwoDAObject.normalizeValue(row.reqfeat0, 'number', -1) as number;
     if(row.hasOwnProperty('reqfeat1'))
@@ -214,7 +214,7 @@ export class BaseItem {
     if(row.hasOwnProperty('ac_enchant'))
       baseItem.acEnchant = TwoDAObject.normalizeValue(row.ac_enchant, 'number', 0) as number;
     if(row.hasOwnProperty('baseac'))
-      baseItem.baseAC = TwoDAObject.normalizeValue(row.baseac, 'number', 0) as number;
+      baseItem.baseAC = TwoDAObject.readInteger(row.baseac);
     if(row.hasOwnProperty('dexbonus'))
       baseItem.dexBonus = TwoDAObject.normalizeValue(row.dexbonus, 'number', -1) as number;
     if(row.hasOwnProperty('accheck'))
@@ -224,17 +224,17 @@ export class BaseItem {
     if(row.hasOwnProperty('baseitemstatref'))
       baseItem.baseItemStatRef = TwoDAObject.normalizeValue(row.baseitemstatref, 'number', -1) as number;
     if(row.hasOwnProperty('chargesstarting'))
-      baseItem.chargesStarting = TwoDAObject.normalizeValue(row.chargesstarting, 'number', 0) as number;
+      baseItem.chargesStarting = TwoDAObject.readInteger(row.chargesstarting);
     if(row.hasOwnProperty('rotateonground'))
-      baseItem.rotateOnGround = TwoDAObject.normalizeValue(row.rotateonground, 'boolean', true) as boolean;
+      baseItem.rotateOnGround = TwoDAObject.normalizeValue(row.rotateonground, 'boolean', false) as boolean;
     if(row.hasOwnProperty('tenthlbs'))
-      baseItem.tenthLBS = TwoDAObject.normalizeValue(row.tenthlbs, 'number', 1.7) as number;
+      baseItem.tenthLBS = TwoDAObject.readInteger(row.tenthlbs);
     if(row.hasOwnProperty('weaponmattype'))
       baseItem.weaponMaterialType = TwoDAObject.normalizeValue(row.weaponmattype, 'number', -1) as number;
     if(row.hasOwnProperty('ammunitiontype'))
       baseItem.ammunitionType = TwoDAObject.normalizeValue(row.ammunitiontype, 'number', -1) as number;
     if(row.hasOwnProperty('powereditem'))
-      baseItem.poweredItem = TwoDAObject.normalizeValue(row.powereditem, 'number', -1) as number;
+      baseItem.poweredItem = TwoDAObject.readInteger(row.powereditem);
     if(row.hasOwnProperty('powerupsnd'))
       baseItem.powerUpSound = TwoDAObject.normalizeValue(row.powerupsnd, 'string', '') as string;
     if(row.hasOwnProperty('powerdownsnd'))
@@ -242,7 +242,7 @@ export class BaseItem {
     if(row.hasOwnProperty('poweredsnd'))
       baseItem.poweredSound = TwoDAObject.normalizeValue(row.poweredsnd, 'string', '') as string;
     if(row.hasOwnProperty('itemtype'))
-      baseItem.itemType = TwoDAObject.normalizeValue(row.itemtype, 'number', 0) as number;
+      baseItem.itemType = TwoDAObject.readInteger(row.itemtype);
     if(row.hasOwnProperty('bodyvar'))
       baseItem.bodyVar = TwoDAObject.normalizeValue(row.bodyvar, 'string', undefined) as any;
     if(row.hasOwnProperty('specfeat'))
@@ -256,7 +256,7 @@ export class BaseItem {
     if(row.hasOwnProperty('armortype'))
       baseItem.armorType = TwoDAObject.normalizeValue(row.armortype, 'string', '') as string;
     if(row.hasOwnProperty('storepanelsort'))
-      baseItem.storePanelSort = TwoDAObject.normalizeValue(row.storepanelsort, 'number', 1.7) as number;
+      baseItem.storePanelSort = TwoDAObject.readInteger(row.storepanelsort);
 
     baseItem.postProcess();
 

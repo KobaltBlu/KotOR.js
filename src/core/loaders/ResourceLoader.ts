@@ -81,7 +81,7 @@ export class ResourceLoader {
     ResourceTypes['utm'], ResourceTypes['dlg'], ResourceTypes['ssf'],
   ];
 
-  static readonly PictureTypes: number[] = [ResourceTypes['tpc'], ResourceTypes['tga']];
+  static readonly PictureTypes: number[] = [ResourceTypes['tpc'], ResourceTypes['dds'], ResourceTypes['4pc'], ResourceTypes['tga']];
 
   /** Override files known by name but not read yet: resType -> resref -> path. */
   static OverrideFiles: Map<number, Map<string, string>> = new Map();

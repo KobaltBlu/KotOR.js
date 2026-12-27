@@ -59,9 +59,9 @@ export class NWScriptStack {
       if(type == NWScriptDataType.VECTOR){
         // : X deepest, Z on top (push x, y, z). Matches CONSTF / vector locals.
         if(typeof data == 'object'){
-          this.stack.push( new NWScriptStackVariable({ value: data.x || 0.0, type: NWScriptDataType.FLOAT }) );
-          this.stack.push( new NWScriptStackVariable({ value: data.y || 0.0, type: NWScriptDataType.FLOAT }) );
-          this.stack.push( new NWScriptStackVariable({ value: data.z || 0.0, type: NWScriptDataType.FLOAT }) );
+          this.stack.push( new NWScriptStackVariable({ value: Math.fround(data.x || 0.0), type: NWScriptDataType.FLOAT }) );
+          this.stack.push( new NWScriptStackVariable({ value: Math.fround(data.y || 0.0), type: NWScriptDataType.FLOAT }) );
+          this.stack.push( new NWScriptStackVariable({ value: Math.fround(data.z || 0.0), type: NWScriptDataType.FLOAT }) );
           //Increase the pointer by 8 to account for Y and Z
           this.pointer += 8;
         }else{
@@ -72,6 +72,8 @@ export class NWScriptStack {
           this.pointer += 8;
         }
       }else{
+        // Floats on the stack are 32-bit, whatever a command worked out.
+        if(type == NWScriptDataType.FLOAT && typeof data == 'number') data = Math.fround(data);
         this.stack.push( new NWScriptStackVariable({ value: data, type: type }) );
       }
     }

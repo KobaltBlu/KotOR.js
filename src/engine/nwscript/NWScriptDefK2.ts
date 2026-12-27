@@ -5927,7 +5927,7 @@ NWScriptDefK2.Actions = {
     type: NWScriptDataType.INTEGER,
     args: [ NWScriptDataType.INTEGER ],
     action: function(this: NWScriptInstance, args: [number]){
-      return parseInt(this.params[args[0] - 1] as any);
+      return NWScriptInstance.params[args[0] - 1] | 0;
     }
   },
   769: {
@@ -6738,7 +6738,7 @@ NWScriptDefK2.Actions = {
     type: NWScriptDataType.STRING,
     args: [],
     action: function(this: NWScriptInstance, args: []){
-      return this.paramString;
+      return NWScriptInstance.paramString;
     }	
   },
   832: {

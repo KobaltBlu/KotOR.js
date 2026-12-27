@@ -83,17 +83,20 @@ export class TwoDAObject {
 
     let str = "";
     let ch;
-    this.columns = ["__rowlabel"];
+    const names: string[] = [];
     while ((ch = br.readChar()).charCodeAt(0) != 0){
       if(ch.charCodeAt(0) != 9){
         str = str + ch;
       }else{
-        this.columns.push(str);
+        names.push(str.toLowerCase());
         str = '';
       }
     }
 
-    this.ColumnCount = this.columns.length - 1;
+    // Column names ignore case, and of a name that comes twice only the first column can be read.
+    const columnIndexes = names.map((_, i) => i).filter((i) => names.indexOf(names[i]) === i);
+    this.columns = ["__rowlabel", ...columnIndexes.map((i) => names[i])];
+    this.ColumnCount = columnIndexes.length;
     this.RowCount = br.readUInt32();
 
     //Get the row index numbers
@@ -115,7 +118,7 @@ export class TwoDAObject {
     //Get the Row Data Offsets
     this.CellCount = this.ColumnCount * this.RowCount;
     let offsets = [];
-    for (let i = 0; i < this.CellCount; i++){
+    for (let i = 0; i < names.length * this.RowCount; i++){
       offsets[i] = br.readUInt16();
     }
 
@@ -129,7 +132,7 @@ export class TwoDAObject {
 
       for (let j = 0; j < this.ColumnCount; j++){
 
-        let offset = dataOffset + offsets[i * this.ColumnCount + j];
+        let offset = dataOffset + offsets[i * names.length + columnIndexes[j]];
 
         try{
           br.position = offset;
@@ -175,15 +178,16 @@ export class TwoDAObject {
       }
     }
 
-    const names = lines.shift() ?? [];
-    this.columns = ["__rowlabel", ...names.map((name) => name.toLowerCase())];
-    this.ColumnCount = names.length;
+    const names = (lines.shift() ?? []).map((name) => name.toLowerCase());
+    const columnIndexes = names.map((_, i) => i).filter((i) => names.indexOf(names[i]) === i);
+    this.columns = ["__rowlabel", ...columnIndexes.map((i) => names[i])];
+    this.ColumnCount = columnIndexes.length;
     this.RowCount = lines.length;
     this.CellCount = this.ColumnCount * this.RowCount;
     lines.forEach(([label, ...cells], i) => {
       const row: any = { "__index": i, "__rowlabel": label.toLowerCase() };
       for(let j = 0; j < this.ColumnCount; j++){
-        row[this.columns[j + 1]] = (cells[j] ?? fallback) || '****';
+        row[this.columns[j + 1]] = (cells[columnIndexes[j]] ?? fallback) || '****';
       }
       this.rows[i] = row;
     });
@@ -394,12 +398,14 @@ export class TwoDAObject {
 
   /**
    * Get a row by ID
-   * @param index - The ID to get the row by
-   * @returns The row
+   * @param index - The row label to look for, in upper or lower case
+   * @returns The first row with that label
    */
-  getByID(index = -1){
+  getByID(index: number|string = -1){
+    const wanted = String(index).toLowerCase();
     for (let key of Object.keys(this.rows)) {
-      if(this.rows[key]['__rowlabel'] == index){
+      const label = this.rows[key]['__rowlabel'];
+      if(label == index || String(label).toLowerCase() === wanted){
         return this.rows[key];
       }
     }
@@ -433,6 +439,20 @@ export class TwoDAObject {
   }
 
   /**
+   * A whole-number cell the way both games read it: 0 when blank or not a number, else up to
+   * the first character that doesn't fit, so 1.7 is 1. A leading 0x means hexadecimal and any
+   * other leading 0 octal. The result is a signed 32-bit number, so 0xFFFFFFFF is -1.
+   * @param value - The cell value to read
+   */
+  static readInteger(value: any): number {
+    const match = /^\s*([+-]?)(?:0[xX]([0-9a-fA-F]+)|(0[0-7]*)|([1-9][0-9]*))/.exec(String(value ?? ''));
+    if(!match) return 0;
+    const [, sign, hex, octal, decimal] = match;
+    const size = hex ? parseInt(hex, 16) : octal ? parseInt(octal, 8) : parseInt(decimal, 10);
+    return (sign === '-' ? -size : size) | 0;
+  }
+
+  /**
    * Normalize a value based on the datatype
    * @param value - The value to normalize
    * @param datatype - The datatype to normalize to
@@ -445,7 +465,7 @@ export class TwoDAObject {
         if(typeof default_value === 'undefined') default_value = 0;
         if(value === '****') return default_value;
 
-        if(typeof value === 'string' && value.slice(0, 2) == '0x'){
+        if(typeof value === 'string' && /^0x/i.test(value)){
           return parseInt(value);
         }
         

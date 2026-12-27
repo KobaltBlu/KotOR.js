@@ -9,6 +9,9 @@ import { toResRef } from "@core/resource/resourceNames";
 import { OdysseyCompressedTexture } from "@engine/render/odyssey";
 import { IFindTPCResult } from "@core/interface/graphics/IFindTPCResult";
 import { TextureLoaderState } from "@engine/loaders/TextureLoaderState";
+import { ddsToTPC, fourPCToTPC } from "@core/resource/rawPictures";
+import { TXIPROCEDURETYPE } from "@core/enums/graphics/txi/TXIPROCEDURETYPE";
+import { TXITexType } from "@core/enums/graphics/txi/TXITexType";
 import { loadTextureSettings } from "@engine/loaders/textureSettings";
 import { tpcToCompressedTexture } from "@engine/loaders/tpcToCompressedTexture";
 
@@ -31,10 +34,42 @@ export class TPCLoader {
     return { pack: found.pack, buffer: await found.read() };
   }
 
-  /** Whether a texture is taken from its .tpc: the better source counts, and in a tie the .tpc. */
+  /** Whether a texture is taken from its .tpc (or .dds or .4pc) and not from a .tga. */
   async prefersTPC( resRef: string ): Promise<boolean> {
-    const found = await this.locateTPC(resRef);
-    return !!found && found.source <= ResourceLoader.findSource(ResourceTypes['tga'], resRef);
+    const format = await this.pictureFormat(resRef);
+    return !!format && format !== 'tga';
+  }
+
+  /** The picture of a texture that isn't taken from a .tga, always handed over as a .tpc. */
+  async findPicture( resRef: string ): Promise<IFindTPCResult> {
+    const format = await this.pictureFormat(resRef);
+    if(format === 'dds' || format === '4pc'){
+      const file = await ResourceLoader.loadResource(ResourceTypes[format], resRef);
+      const buffer = file && (format === 'dds' ? ddsToTPC(file) : fourPCToTPC(file));
+      if(buffer) return { pack: TextureLoaderState.TextureQuality || 2, buffer, converted: true };
+      console.warn(`TPCLoader: ${resRef}.${format} can't be read`);
+    }
+    return this.findTPC(resRef);
+  }
+
+  /** The better source counts; in a tie .tpc comes first, then .dds, .4pc and .tga. */
+  private async pictureFormat( resRef: string ): Promise<'tpc' | 'dds' | '4pc' | 'tga' | undefined> {
+    const tpc = (await this.locateTPC(resRef))?.source ?? ResourceSource.NONE;
+    const dds = ResourceLoader.findSource(ResourceTypes['dds'], resRef);
+    const fourPC = ResourceLoader.findSource(ResourceTypes['4pc'], resRef);
+    const tga = ResourceLoader.findSource(ResourceTypes['tga'], resRef);
+
+    if(tpc < ResourceSource.NONE && tpc <= Math.min(dds, fourPC, tga)) return 'tpc';
+    if(dds < ResourceSource.NONE && dds <= Math.min(fourPC, tga) && await this.isPlainTexture(resRef)) return 'dds';
+    if(fourPC < ResourceSource.NONE && fourPC <= tga) return '4pc';
+    if(tga < ResourceSource.NONE) return 'tga';
+    return tpc < ResourceSource.NONE ? 'tpc' : undefined;
+  }
+
+  /** A .dds is only used for a single flat picture: no cube map, frames or procedure. */
+  private async isPlainTexture( resRef: string ): Promise<boolean> {
+    const txi = await loadTextureSettings(resRef);
+    return txi.textureType !== TXITexType.ENVMAP && (txi.numx || 1) * (txi.numy || 1) === 1 && txi.procedureType === TXIPROCEDURETYPE.NONE;
   }
 
   /** The .tpc of a name: Override, patch and module files come before the texture packs. */
@@ -71,7 +106,7 @@ export class TPCLoader {
   
   async fetch(resRef: string = ''): Promise<OdysseyCompressedTexture>{
     try{
-      const result = await this.findTPC(resRef);
+      const result = await this.findPicture(resRef);
       const tpc = new TPCObject({
         filename: resRef,
         file: result.buffer,
@@ -79,7 +114,7 @@ export class TPCLoader {
       });
 
       const texture = tpcToCompressedTexture(tpc);
-      texture.txi = await loadTextureSettings(resRef, tpc.txi);
+      texture.txi = await loadTextureSettings(resRef, result.converted ? undefined : tpc.txi);
 
       return texture;
     }catch(e){

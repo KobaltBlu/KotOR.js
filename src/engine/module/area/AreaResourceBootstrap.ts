@@ -45,6 +45,7 @@ export class AreaResourceBootstrap {
     try{
       const buffer = await ResourceLoader.loadResource(ResourceTypes.vis, area.name);
       area.visObject = new VISObject(buffer);
+      area.visObject.area = area;
       area.visObject.read();
     }catch(e){
       area.visObject = new VISObject();
