@@ -48,6 +48,8 @@ export interface DamageLog {
   critMultiplier: number;
   /** Weapon dice and elemental bonuses, by damage channel. */
   channels: number[];
+  /** The weapon's own dice, already in its channel. */
+  dice: number;
   strength: number;
   specialization: number;
   bonus: number;
@@ -163,7 +165,7 @@ export function createAttackLog(): AttackLog {
 export function createDamageLog(): DamageLog {
   return {
     critMultiplier: 0, channels: new Array(CHANNEL_COUNT).fill(0),
-    strength: 0, specialization: 0, bonus: 0, misc: 0, sneak: 0,
+    dice: 0, strength: 0, specialization: 0, bonus: 0, misc: 0, sneak: 0,
   };
 }
 

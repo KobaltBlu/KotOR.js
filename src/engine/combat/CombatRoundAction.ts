@@ -35,7 +35,8 @@ export class CombatRoundAction {
   target: GameObject;
   /** Saved Target DWORD — kept for post-load re-resolve (PerceptionList pattern). */
   targetObjectId: number = 0;
-  retargettable: number = 0;
+  /** 1 when a change of target may move this attack to the new one. */
+  retargettable: number = 1;
   /**
    * Equipment slot for ITEM_EQUIP (InventorySlot dword).
    * ModuleCreatureArmorSlot / INVENTORY_SLOT_* — not an object id.

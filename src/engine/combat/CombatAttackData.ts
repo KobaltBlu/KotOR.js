@@ -217,6 +217,9 @@ export class CombatAttackData {
    */
   attackWeapon: Item;
 
+  /** What the attacker wears on their hands when they strike with their fists. */
+  gloves?: Item;
+
   /**
    * Milliseconds remaining before damage/feedback should apply.
    */
@@ -300,8 +303,10 @@ export class CombatAttackData {
       for(let i = 0; i < critMultiplier; i++){
         const roll = die > 1 ? Dice.roll(1, `d${die}` as DiceType) : 1;
         const weighted = weightWeaponDiceRoll(roll * diceMultiplier, die, creature, this.reactObject);
-        this.damageList[DamageType.BLUDGEONING].addDamage(weighted);
-        parts.channels[DamageType.BLUDGEONING] += weighted;
+        const channel = damageTypeFlagToChannel(this.getWeaponDamageFlags());
+        this.damageList[channel].addDamage(weighted);
+        parts.channels[channel] += weighted;
+        parts.dice += weighted;
       }
     }else{
       const claws = this.isCreatureWeaponAttack();
@@ -311,6 +316,7 @@ export class CombatAttackData {
         const weighted = weightWeaponDiceRoll(baseRoll * diceMultiplier, maxDice, creature, this.reactObject);
         this.damageList[this.attackWeapon.getBaseDamageType()].addDamage(weighted);
         parts.channels[this.attackWeapon.getBaseDamageType()] += weighted;
+        parts.dice += weighted;
       }
 
       const specBonus = this.calculateWeaponSpecBonus(creature, this.attackWeapon);
@@ -454,26 +460,13 @@ export class CombatAttackData {
   }
 
   /**
-   * ResolveDamage resultsCalculated path — SetBaseDamage + SetDamage.
-   * SetBaseDamage writes damage_list[0xE] (PHYSICAL); SetDamage writes the
-   * weapon GetDamageFlags channel (flags 1 when unarmed).
+   * The damage a script gave this attack, as the weapon's type of damage. It
+   * is written once: the target loses the sum of all the types.
    */
-  setScriptedCutsceneDamage(amount: number, weapon?: Item){
+  setScriptedCutsceneDamage(amount: number){
     const scripted = amount | 0;
     if(scripted < 0) return;
-
-    // SetBaseDamage 
-    const base = this.damageList[DamageType.PHYSICAL];
-    if(base.damageValue > 0){
-      base.addDamage(scripted);
-    }else{
-      base.setDamage(scripted);
-    }
-
-    // SetDamage(GetDamageFlags, amount) / GetDamageFlags 
-    const flags = (weapon?.getDamageFlags?.() ?? 0) | 0;
-    const channel = damageTypeFlagToChannel(flags || 1);
-    this.damageList[channel].setDamage(scripted);
+    this.damageList[damageTypeFlagToChannel(this.getWeaponDamageFlags())].setDamage(scripted);
   }
 
   /**
@@ -521,9 +514,9 @@ export class CombatAttackData {
     return POWER_ATTACK_FEATS.includes(this.usedFeatId);
   }
 
-  /** Kind of damage the weapon does; bare hands bludgeon. */
+  /** Kind of damage the weapon does, or the gloves worn; bare hands bludgeon. */
   getWeaponDamageFlags(): number {
-    return (this.attackWeapon?.getDamageFlags?.() | 0) || 1;
+    return ((this.attackWeapon ?? this.gloves)?.getDamageFlags?.() | 0) || 1;
   }
 
   /**
@@ -641,6 +634,7 @@ export class CombatAttackData {
     this.reaxnDelay = 0;
     this.reactObject = undefined;
     this.attackWeapon = undefined;
+    this.gloves = undefined;
     this.attackResult = AttackResult.MISS;
     this.rangedAttack = false;
     this.damageApplyDelay = -1;

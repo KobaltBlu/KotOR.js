@@ -83,7 +83,7 @@ describe('attack breakdowns', () => {
     log.attackParts = [[AttackPart.BASE, 5], [AttackPart.TWO_WEAPONS, 0], [AttackPart.STRENGTH, 2]];
     log.defenseParts = [[DefensePart.ARMOR, 5], [DefensePart.DEXTERITY, 0]];
     log.damage = {
-      critMultiplier: 0, channels: [0, 0, 7, 0, 0, 0, 0, 0, 3, 0, 0, 0, 0, 0, 0],
+      critMultiplier: 0, dice: 0, channels: [0, 0, 7, 0, 0, 0, 0, 0, 3, 0, 0, 0, 0, 0, 0],
       strength: 2, specialization: 0, bonus: 2, misc: 0, sneak: 0,
     };
     return log;
