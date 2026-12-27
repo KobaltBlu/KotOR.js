@@ -1,4 +1,6 @@
 import { OdysseyModelNodeType } from "@core/enums/odyssey/OdysseyModelNodeType";
+import type { AnimRun } from "@engine/odyssey/AnimRun";
+import { isOverlayRun } from "@engine/odyssey/AnimRun";
 import type { OdysseyModel } from "@engine/odyssey/OdysseyModel";
 import type { OdysseyModelNode } from "@engine/odyssey/OdysseyModelNode";
 
@@ -92,4 +94,36 @@ export function roomHasReferences(model: Pick<OdysseyModel, 'rootNode'>): boolea
   const visit = (node: OdysseyModelNode): boolean =>
     (node.nodeType & OdysseyModelNodeType.Reference) !== 0 || (node.children ?? []).some(visit);
   return !!model.rootNode && visit(model.rootNode);
+}
+
+/** What playRoomScriptClips needs of a room's live model. */
+interface ScriptClipModel {
+  animLoops: unknown[];
+  animationManager: { runs: AnimRun[] };
+  playOverlay(name: string, loop: boolean): boolean;
+  stopOverlay(): void;
+}
+
+/**
+ * Keep a room's scripted clips (oldest first) looping over the model's own.
+ * With `alone` the newest stops everything else the model plays.
+ */
+export function playRoomScriptClips(model: ScriptClipModel, clips: readonly string[] | undefined, alone: boolean): void {
+  if (!clips?.length) return;
+  const running = (name: string) => model.animationManager.runs.find((run) => isOverlayRun(run) && run.animation?.name?.toLowerCase() === name);
+  for (const name of clips) {
+    if (running(name)) continue;
+    if (alone) {
+      model.animLoops = [];
+      model.stopOverlay();
+    }
+    model.playOverlay(name, true);
+  }
+  // A clip asked for again goes on from where it is, but over the others.
+  const runs = model.animationManager.runs;
+  const newest = running(clips[clips.length - 1]);
+  if (newest && runs[runs.length - 1] !== newest) {
+    runs.splice(runs.indexOf(newest), 1);
+    runs.push(newest);
+  }
 }

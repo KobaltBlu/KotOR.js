@@ -33,6 +33,7 @@ export enum StoreBuySellFlag {
 const NATURAL_SLOTS = ['CLAW1', 'CLAW2', 'CLAW3', 'HIDE'];
 
 const TLK_CANT_AFFORD = 41950;
+const TLK_CLOSE = 1582;
 const TLK_INFINITE = 41951;
 const TLK_CONFIRM_SELL = 41985;
 const TLK_CONFIRM_BUY = 42020;
@@ -398,7 +399,7 @@ export class MenuStore extends GameMenu {
       const item = selected as Item;
       const price = this.getItemBuyPrice(item);
       if(GameState.PartyManager.Gold < price){
-        GameState.MenuManager.InGameConfirm.fromStringRef(TLK_CANT_AFFORD);
+        GameState.MenuManager.InGameConfirm.fromStringRef(TLK_CANT_AFFORD, GameState.GameKey == GameEngineType.TSL ? undefined : TLK_CLOSE);
         return;
       }
       const threshold = this.getExpensiveThreshold(false);

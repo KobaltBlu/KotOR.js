@@ -38,6 +38,9 @@ const CONSOLE_BUTTONS = new Set([
   'blbutton', 'whbutton', 'uibut_start', 'uibut_x', 'uibut_y',
 ]);
 
+/** The font of tutorial text; other boxes keep their layout's. */
+const TUTORIAL_FONT = 'fnt_d16x16';
+
 /**
  * InGameConfirm class.
  *
@@ -73,6 +76,10 @@ export class InGameConfirm extends GameMenu {
   private help?: { pages: readonly number[], page: number, okText?: number, cancelText?: number, onClose: (accepted: boolean) => void };
   /** The layout's own Cancel text, while a help box shows another. */
   private cancelText?: string;
+  /** The layout's font, while a tutorial has its own up. */
+  private messageFont?: string;
+  /** The button has a text of its own. */
+  private ownOkText = false;
   /** The tutorial stopped the world, so closing it sets it going again. */
   private tutorialPaused: boolean = false;
 
@@ -235,11 +242,23 @@ export class InGameConfirm extends GameMenu {
 
   private endTutorial(){
     this.endHelp();
+    this.endNotice();
+    if(this.messageFont !== undefined){
+      this.LB_MESSAGE.setRowFont(this.messageFont);
+      this.messageFont = undefined;
+    }
     if(this.tutorialRow < 0) return;
     this.tutorialRow = -1;
     this.tutorialPage = 0;
     this.tutorialPerform = undefined;
     this.icon = '';
+    this.setOkText(TLK_OK);
+  }
+
+  /** The button of a box that named its own says OK again. */
+  private endNotice(){
+    if(!this.ownOkText) return;
+    this.ownOkText = false;
     this.setOkText(TLK_OK);
   }
 
@@ -293,6 +312,7 @@ export class InGameConfirm extends GameMenu {
     const strRef = this.tutorialText(id, page);
     if(strRef <= 0) return false;
 
+    this.messageFont ??= this.LB_MESSAGE.setRowFont?.(TUTORIAL_FONT);
     const message = GameState.TLKManager.GetStringById(strRef).Value;
     this.LB_MESSAGE.setItem(message);
 
@@ -385,14 +405,19 @@ export class InGameConfirm extends GameMenu {
     this.open();
   }
 
-  fromStringRef(strRef: number){
+  /** A box with one button, which says OK unless given its own text. */
+  fromStringRef(strRef: number, okText?: number){
     const tlkString = GameState.TLKManager.GetStringById(strRef);
     if(!tlkString){ return; }
-    this.fromString(tlkString.Value);
+    this.fromString(tlkString.Value, okText);
   }
 
-  fromString(message: string){
+  fromString(message: string, okText?: number){
     this.endTutorial();
+    if(okText !== undefined){
+      this.setOkText(okText);
+      this.ownOkText = true;
+    }
     this.LB_MESSAGE.setItem(message);
     this.showCancel = false;
     this.showOk = true;

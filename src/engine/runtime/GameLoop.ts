@@ -17,6 +17,7 @@ import { GpuOdysseyModel } from "@engine/render/gpu/GpuOdysseyModel";
 import { flushWorldMatrices } from "@engine/render/worldMatrix";
 import { GameStateEvents } from "@engine/runtime/GameStateEvents";
 import { soundListener } from "@engine/runtime/soundListener";
+import { PointerHold } from "@engine/runtime/pointerHold";
 import { findAreaExitAhead } from "@engine/module/occupancy/areaExitPrompt";
 import { AutoPauseManager } from "@engine/managers";
 import { flushGuiMatrices } from "@engine/gui/guiMatrix";
@@ -36,6 +37,7 @@ export class GameLoop {
 
   /** Sim time since the last world draw (uncapped ticks may skip drawing). */
   static pendingRenderDelta = 0;
+  private static readonly pointerHold = new PointerHold();
 
   /** This tick submitted a frame to the GPU. */
   private static drewThisTick = false;
@@ -164,10 +166,11 @@ export class GameLoop {
     GameLoop.updateRealTime(delta);
 
     GameState.controls.Update(delta);
-    // No cursor over movies, the credits, the legal screen, or a GUI frame with no menu up
-    // yet (the main menu opening after the intro).
+    // No cursor over load screens and movies nor just after them, over the credits, the legal
+    // screen, or a GUI frame with no menu up yet (the main menu opening after the intro).
+    const pointerHeld = GameLoop.pointerHold.update(delta, GameState.Mode, GameState.VideoManager.isMoviePlaying());
     GameState.scene_cursor_holder.visible =
-      GameState.Mode != EngineMode.MOVIE &&
+      !pointerHeld &&
       GameState.Mode != EngineMode.LEGAL &&
       !(GameState.Mode == EngineMode.GUI && !GameState.MenuManager.hasOpenMenu()) &&
       !GameState.MenuManager.MenuCredits?.isVisible() &&
@@ -266,11 +269,13 @@ export class GameLoop {
 
   /**
    * What runs on real time whatever the game is doing (paused, in a menu, in
-   * a conversation, loading or playing a movie): the autosave timer and the
-   * check on fallen party members.
+   * a conversation, loading or playing a movie): the wait before a module's
+   * first conversation, the autosave timer and the check on fallen party
+   * members.
    */
   static updateRealTime(delta: number): void {
     if(!GameState.module && !GameState.loadingModule) return;
+    GameState.CutsceneManager?.updateDialogSendHold(delta);
     ModuleSaveTable.updateAutoSaveTimer(delta);
     GameState.GameOverManager?.TempDeathUpdate(delta);
   }

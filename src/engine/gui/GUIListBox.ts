@@ -773,6 +773,11 @@ export class GUIListBox extends GUIControl {
     this.removeItem(node);
   }
 
+  /** Give the rows added from now on another font than the layout's. Returns the font they had. */
+  setRowFont(font: string): string | undefined {
+    return this.protoItem?.setFont(font);
+  }
+
   rebuildItems() {
     this.setItems(this.listItems.slice());
   }

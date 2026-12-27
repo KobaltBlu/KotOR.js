@@ -78,7 +78,7 @@ import { buildShoreMap, type ShoreMap } from "@engine/render/gpu/GpuWaterShore";
 import { enhancedWaterActive, setEnhancedWater, setWaterFoam, setWaterRefraction } from "@engine/render/gpu/gpuWater";
 import { gpuDebugFlag, gpuDebugFlags } from "@engine/render/gpu/gpuDebugFlags";
 import { formatDeviceLossReport, recentPipelineUses, retryWithBackoff, type DeviceLossState } from "@engine/render/gpu/deviceLoss";
-import { animatedRoomLights, animatedRoomNodes, roomObjectNodes, roomHasEmitters, roomHasReferences } from "@engine/render/gpu/gpuRoomAnimation";
+import { animatedRoomLights, animatedRoomNodes, playRoomScriptClips, roomObjectNodes, roomHasEmitters, roomHasReferences } from "@engine/render/gpu/gpuRoomAnimation";
 import { GpuDebugLines } from "@engine/render/gpu/GpuDebugLines";
 import { GpuMarkers } from "@engine/render/gpu/GpuMarkers";
 import { debugSolidMarkers, isDebugSolid } from "@engine/render/gpu/gpuDebugSolids";
@@ -1455,12 +1455,7 @@ export class GpuAreaView {
       model.visible = shown || this.objectShowsAlone(room);
       if (!model.visible) continue;
       this.showRoomParts(model, shown);
-      const script = room.scriptAnimation;
-      if (script && model.getOverlayName()?.toLowerCase() !== script) {
-        // The second game stops the room's own loops for a scripted one.
-        if (GameState.GameKey === GameEngineType.TSL) model.animLoops = [];
-        model.playOverlay(script, true);
-      }
+      playRoomScriptClips(model, room.scriptAnimations, GameState.GameKey === GameEngineType.TSL);
       // Parts that sound are heard out of view too, so they are always posed.
       this.cullAnimatorPaths(model, room.soundingParts || !shown ? null : frustum);
       model.update(this.worldDelta);

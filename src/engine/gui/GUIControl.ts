@@ -886,6 +886,16 @@ export class GUIControl {
     for(const child of this.children) child.updateFontSize();
   }
 
+  /** Give the control another font than its layout's. Returns the font it had. */
+  setFont(font: string): string {
+    const field = this.control.getFieldByLabel('TEXT')?.getChildStructs()[0]?.getFieldByLabel('FONT');
+    const former = field?.getValue() ?? this.text.font;
+    field?.setValue(font);
+    this.text.font = fontForSize(font);
+    this.loadFont();
+    return former;
+  }
+
   protected loadFont(){
     if(this.text.font != ''){
       this.text.material.visible = false;

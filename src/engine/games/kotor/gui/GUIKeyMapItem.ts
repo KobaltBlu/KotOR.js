@@ -129,14 +129,19 @@ export class GUIKeyMapItem extends GUIProtoItem {
 
   applyBindingColors(){
     if(!this.buttonLabel || !this.buttonKey) return;
-    const c = this.node.editDirty ? COLOR_PURPLE : guiTextPalette().standard;
-    this.buttonLabel.setBorderColor(c.r, c.g, c.b);
-    this.buttonKey.setBorderColor(c.r, c.g, c.b);
+    this.applyChangedColors();
     if(!this.node.remappable){
       this.buttonLabel.setBorderColor(...rgbArgs(DISABLED_BORDER));
       this.buttonLabel.setHighlightColor(...rgbArgs(DISABLED_BORDER));
       this.buttonLabel.setTextColor(...rgbArgs(guiTextPalette().disabled));
     }
+  }
+
+  /** Mark a row whose key was changed and not saved yet. */
+  protected applyChangedColors(){
+    const c = this.node.editDirty ? COLOR_PURPLE : guiTextPalette().standard;
+    this.buttonLabel.setBorderColor(...rgbArgs(c));
+    this.buttonKey.setBorderColor(...rgbArgs(c));
   }
 
   onSelectStateChanged(){

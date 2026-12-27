@@ -21,6 +21,10 @@ const SCROLL_DURATION_SEC = 305.0;
 /** The music the title screen's credits play. */
 const TITLE_MUSIC = 'credits';
 
+const CREDITS_FONT = 'fnt_credits';
+/** Space between the text and each edge of the screen. */
+const SCREEN_MARGIN = 40;
+
 enum CreditsMode {
   Fade = 1,
   Scroll = 0,
@@ -74,6 +78,7 @@ export class MenuCredits extends GameMenu {
     if(skipInit) return;
     return new Promise<void>((resolve) => {
       this.loadCreditSections();
+      this.layOutList();
 
       const dismiss = (e?: any) => {
         e?.stopPropagation?.();
@@ -85,6 +90,19 @@ export class MenuCredits extends GameMenu {
 
       resolve();
     });
+  }
+
+  /** The list fills the screen less a margin, wider than its layout, in a font of its own. */
+  protected layOutList() {
+    const list = this.LB_CREDITS;
+    const { width, height } = this.tGuiPanel.extent;
+    list.setRowFont(CREDITS_FONT);
+    list.setExtentLeft(SCREEN_MARGIN);
+    list.setExtentTop(SCREEN_MARGIN);
+    list.setExtentWidth(width - SCREEN_MARGIN * 2);
+    list.setExtentHeight(height - SCREEN_MARGIN * 2);
+    list.resizeControl();
+    list.recalculate();
   }
 
   /**

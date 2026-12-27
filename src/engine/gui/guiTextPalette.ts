@@ -20,6 +20,9 @@ export interface GUITextPalette {
 /** The border of something that can't be changed or used, in both games. */
 export const DISABLED_BORDER: GUIRGB = Object.freeze({ r: 0.35, g: 0.35, b: 0.35 });
 
+/** TSL: a key given a new binding, or an item new to the inventory. */
+export const TSL_CHANGED_COLOR: GUIRGB = Object.freeze({ r: 0.95, g: 0.66, b: 0.3 });
+
 /** KotOR: blue text, yellow highlight. */
 export const K1_TEXT_PALETTE: GUITextPalette = Object.freeze({
   standard: Object.freeze({ r: 0, g: 0.658824, b: 0.980392 }),

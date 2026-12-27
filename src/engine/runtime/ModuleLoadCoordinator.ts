@@ -346,7 +346,7 @@ export class ModuleLoadCoordinator {
   /**
    * After primePostLoadReveal: world FadeIn unless hold or dialog already active.
    * Forces hold when dialog is active so the deferred first entry releases with
-   * HOLD_WORLD_FADE_IN_*. Re-enables dialog send and flushes any queued entry.
+   * HOLD_WORLD_FADE_IN_*. A second later dialog send opens and any queued entry goes out.
    */
   static applyPostLoadRevealFade(): void {
     const plan = planPostLoadRevealFade({
@@ -367,8 +367,8 @@ export class ModuleLoadCoordinator {
         GameState.FadeOverlayManager.WORLD_FADE_IN_WAIT
       );
     }
-    // After hold/fade decision: allow entry send and flush queued first entry.
-    GameState.CutsceneManager?.enableDialogSendAndFlush?.();
+    // After hold/fade decision: the queued first entry goes out once the module has been up a second.
+    GameState.CutsceneManager?.allowDialogSendSoon?.();
   }
 
   static ReloadTextureCache(){

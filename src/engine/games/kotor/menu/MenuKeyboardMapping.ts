@@ -77,7 +77,7 @@ export class MenuKeyboardMapping extends GameMenu {
         this.setFilterPage(2);
       });
 
-      this.LST_EventList.setProtoBuilder(GUIKeyMapItem);
+      this.LST_EventList.setProtoBuilder(this.getKeyItemClass());
       this.LST_EventList.border.inneroffset = 5;
       this.LST_EventList.border.inneroffsety = 5;
 
@@ -87,6 +87,10 @@ export class MenuKeyboardMapping extends GameMenu {
 
       resolve();
     });
+  }
+
+  protected getKeyItemClass(): typeof GUIKeyMapItem {
+    return GUIKeyMapItem;
   }
 
   show(): void {

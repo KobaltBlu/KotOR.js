@@ -2,7 +2,7 @@ import { GameState } from "@engine/runtime/GameState";
 import { GpuOdysseyModel } from "@engine/render/gpu/GpuOdysseyModel";
 import { GameModels } from "@engine/render/gpu/GameModels";
 import { LBL_3DView } from "@engine/gui";
-import type { GUILabel, GUICheckBox, GUIButton } from "@engine/gui";
+import type { GUIControl, GUILabel, GUICheckBox, GUIButton } from "@engine/gui";
 import { MDLLoader } from "@engine/loaders";
 import { Creature } from "@engine/module/creature/Creature";
 import { OdysseyModel } from "@engine/odyssey";
@@ -92,6 +92,8 @@ export class MenuPartySelection extends K1_MenuPartySelection {
   LBL_3D_VIEW: any;
   charrec_light: OdysseyModel;
   previewLoadToken = 0;
+  /** The pointer has moved off the portraits. */
+  private previewLeft = false;
 
   constructor(){
     super();
@@ -241,6 +243,24 @@ export class MenuPartySelection extends K1_MenuPartySelection {
     this.LBL_COUNT.setText(`${remaining} ${available}`.trim());
   }
 
+  /** The model goes once something other than a portrait is pointed at, and comes back with its portrait. */
+  setWidgetHoverActive(control: GUIControl, bActive: boolean = false, silent: boolean = false){
+    if(bActive && !/^BTN_NPC\d+$/.test(control?.name) && !this.previewLeft){
+      this.previewLeft = true;
+      this.previewLoadToken++;
+      this.clearPreview();
+    }
+    return super.setWidgetHoverActive(control, bActive, silent);
+  }
+
+  onHoverNpc(npcId: number){
+    if(this.previewLeft && npcId === this.selectedNPC){
+      void this.onEnterNPC(npcId);
+      return;
+    }
+    super.onHoverNpc(npcId);
+  }
+
   protected clearPreview(){
     this.previewNpcId = -1;
     if(this.char instanceof Creature){
@@ -255,6 +275,7 @@ export class MenuPartySelection extends K1_MenuPartySelection {
    * Show the focused member as a 3D model in LBL_3D.
    */
   protected async updatePreview(npcId: number, _creature: Creature){
+    this.previewLeft = false;
     if(this.previewNpcId == npcId && this.char instanceof Creature){
       this.LBL_3D.show();
       return;

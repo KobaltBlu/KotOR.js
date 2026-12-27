@@ -3854,6 +3854,9 @@ NWScriptDefK1.Actions = {
     action: function(this: NWScriptInstance, args: [GameObject]){
       if(isCreature(args[0])){
         return args[0].getFullName();
+      }else if(isTrigger(args[0])){
+        // A mine too: its trap's name is only for the player's eyes.
+        return args[0].getLocalizedName();
       }else if(isGameObject(args[0])){
         return args[0].getName();
       }else{
@@ -8176,7 +8179,7 @@ NWScriptDefK1.Actions = {
         const nVolume = typeof args[1] === 'number' ? args[1] : 0;
         if(nVolume < 0 || nVolume > 100) return;
         area.audio.ambient.dayVolume = nVolume;
-        AudioEngine.GetAudioEngine().setAmbientDayVolume(nVolume / 100);
+        AudioEngine.GetAudioEngine().setAmbientDayVolume(nVolume / 127);
       }
     }
   },
@@ -8191,7 +8194,7 @@ NWScriptDefK1.Actions = {
         const nVolume = typeof args[1] === 'number' ? args[1] : 0;
         if(nVolume < 0 || nVolume > 100) return;
         area.audio.ambient.nightVolume = nVolume;
-        AudioEngine.GetAudioEngine().setAmbientNightVolume(nVolume / 100);
+        AudioEngine.GetAudioEngine().setAmbientNightVolume(nVolume / 127);
       }
     }
   },

@@ -119,6 +119,11 @@ export class Trigger extends GameObject {
     return '';
   }
 
+  /** The name given to it in the editor, which only scripts see. */
+  getLocalizedName(): string {
+    return this.locStringText(this.localizedName);
+  }
+
   getType(){
     return this.type;
   }

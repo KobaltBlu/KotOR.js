@@ -105,7 +105,8 @@ export class GUIInventoryItem extends GUIProtoItem {
       if(this.node?.__upgradeLocked || this.node?.__unusable){
         // Hover and deselect put the row's default colour back, so grey that
         // too; the selected colour stays the highlight.
-        const grey: [number, number, number] = this.node.__unusable ? rgbArgs(TSL_TEXT_PALETTE.disabled) : [0.5, 0.5, 0.5];
+        const olive = this.node.__unusable || (GameState.GameKey == GameEngineType.TSL && getItemRowList(this.menu.gui_resref) === 'upgrade');
+        const grey: [number, number, number] = olive ? rgbArgs(TSL_TEXT_PALETTE.disabled) : [0.5, 0.5, 0.5];
         this.defaultColor?.setRGB?.(...grey);
         this.buttonLabel.defaultColor?.setRGB?.(...grey);
         this.buttonLabel.setBorderColor?.(...grey);

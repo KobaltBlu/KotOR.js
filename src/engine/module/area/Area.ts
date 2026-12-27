@@ -1250,10 +1250,11 @@ export class Area extends GameObject {
     return AudioEngine.GetAudioEngine().areaSoundtrack;
   }
 
+  /** Area volumes run from 0 to 100 on a scale whose loudest is 127. */
   private applyAmbientVolumes(){
     const audioEngine = AudioEngine.GetAudioEngine();
-    audioEngine.setAmbientDayVolume((this.audio.ambient.dayVolume ?? 100) / 100);
-    audioEngine.setAmbientNightVolume((this.audio.ambient.nightVolume ?? 100) / 100);
+    audioEngine.setAmbientDayVolume((this.audio.ambient.dayVolume ?? 100) / 127);
+    audioEngine.setAmbientNightVolume((this.audio.ambient.nightVolume ?? 100) / 127);
   }
 
   musicBackgroundPlay(){

@@ -57,6 +57,18 @@ describe("item row chrome", () => {
     });
   });
 
+  it("gives TSL's inventory and workbench rows its own colours", () => {
+    const orange = { r: 0.95, g: 0.66, b: 0.3 }, khaki = { r: 0.7, g: 0.7, b: 0.6 };
+    expect(getItemRowList("upgrade")).toBe("upgrade");
+    expect(getItemRowList("upgrade_p")).toBe("upgrade");
+    expect(getItemRowChrome({}, "upgrade")).toBeNull();
+    gameState.GameKey = GameEngineType.TSL;
+    expect(getItemRowChrome({ newItem: 1 }, "inventory")).toEqual({ border: orange, highlight: orange, borderAlpha: 0.5 });
+    expect(getItemRowChrome({}, "inventory")).toEqual({ border: { r: 0.05, g: 0.35, b: 0.27 }, highlight: khaki, borderAlpha: 1 });
+    expect(getItemRowChrome({}, "upgrade")).toEqual({ border: { r: 0, g: 0.33, b: 0.5 }, highlight: { r: 0, g: 0.66, b: 0.98 }, borderAlpha: 1 });
+    expect(getItemRowChrome({ __upgradeLocked: true }, "upgrade")).toEqual({ border: { r: 0.4, g: 0.4, b: 0.3 }, highlight: khaki, borderAlpha: 1 });
+  });
+
   it("does not carry an equip-screen verdict into the inventory", () => {
     expect(getItemRowChrome({ equipCanUse: 2 }, "inventory")).toBeNull();
   });

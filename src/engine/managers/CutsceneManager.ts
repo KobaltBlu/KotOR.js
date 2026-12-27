@@ -8,6 +8,7 @@ import { DLGObject } from "@engine/dialog/DLGObject";
 import { DLGNode } from "@engine/dialog/DLGNode";
 import type { Creature } from "@engine/module/creature/Creature";
 import type { GameObject } from "@engine/module/game-object/GameObject";
+import type { Placeable } from "@engine/module/Placeable";
 import { ConversationState } from "@core/enums/dialog/ConversationState";
 import { GameState } from "@engine/runtime/GameState";
 import { DLGConversationType } from "@core/enums/dialog/DLGConversationType";
@@ -60,6 +61,8 @@ import { Mouse } from "@engine/controls/Mouse";
 
 import { isCreature } from "@engine/module/guards/isCreature";
 import { isGameObject } from "@engine/module/guards/isGameObject";
+import { isPlaceable } from "@engine/module/guards/isPlaceable";
+import { endPlaceableDialogAnimation } from "@engine/module/animation/placeableDialogAnimation";
 import {
   isAnimation2DAFlagSet,
 } from "@engine/module/animation/animation2daFlag";
@@ -82,6 +85,9 @@ export interface DialogParticipantReadyAnim {
   animation: number;
 }
 
+/** How long after a load the module's first conversation line is held. */
+const LOAD_DIALOG_HOLD_SECONDS = 1;
+
 export class CutsceneManager {
 
   static active: boolean = false;
@@ -91,6 +97,8 @@ export class CutsceneManager {
    * entry until post-load reveal re-enables send (hold release then runs).
    */
   static dialogSendAllowed: boolean = true;
+  /** Seconds left before a module that has just loaded lets conversations start; 0 when none is waiting. */
+  static dialogSendHold: number = 0;
   /**
    * Bark deferred while dialogSendAllowed is false (same load gate as entries).
    */
@@ -487,6 +495,7 @@ export class CutsceneManager {
     this.postDialogLeader = undefined;
     this.pendingBarkWhileSendBlocked = false;
     this.dialogSendAllowed = false;
+    this.dialogSendHold = 0;
     this.clearPendingDialog();
     this.clearParticipantRetry();
     this.dialogAnimParticipants = [];
@@ -509,6 +518,7 @@ export class CutsceneManager {
    * any entry (or bark) queued while the load gate was closed.
    */
   static enableDialogSendAndFlush() {
+    this.dialogSendHold = 0;
     this.dialogSendAllowed = true;
     if(this.pendingBarkWhileSendBlocked){
       const entry = this.pendingEntry ?? this.startingEntry;
@@ -520,6 +530,18 @@ export class CutsceneManager {
       return;
     }
     this.flushPendingDialog();
+  }
+
+  /** A module has just come up: a conversation it opens with starts a second later. */
+  static allowDialogSendSoon() {
+    this.dialogSendHold = LOAD_DIALOG_HOLD_SECONDS;
+  }
+
+  /** Count that second down, in real time. */
+  static updateDialogSendHold(delta: number) {
+    if(this.dialogSendHold <= 0) return;
+    this.dialogSendHold -= delta;
+    if(this.dialogSendHold <= 0) this.enableDialogSendAndFlush();
   }
 
   /**
@@ -1683,11 +1705,15 @@ export class CutsceneManager {
    * Closing a conversation sends the last speaker, the last listener and every
    * creature that played a dialog animation back to the default idle, so no
    * one is left looping a talk, listen or stunt clip. Dead or debilitated
-   * creatures keep their pose.
+   * creatures keep their pose. A placeable goes back to its own state's.
    */
   static resetDialogIdleAnimations(actors: GameObject[]) {
     for(let i = 0; i < actors.length; i++){
       const actor = actors[i];
+      if(isPlaceable(actor)){
+        endPlaceableDialogAnimation(actor);
+        continue;
+      }
       if(!isCreature(actor) || !this.canPlayDialogAnimations(actor)){ continue; }
       const creature = actor as Creature;
       creature.dialogAnimation = null;
@@ -1789,9 +1815,9 @@ export class CutsceneManager {
       if(!actor){ return; }
       // Unbound after SpawnAvailableNPC race — try live tag; retry window
       // reloads stunt CUT anims via rebindMissingStuntActors.
-      if(!isCreature(actor.gameObject)){
+      if(!isCreature(actor.gameObject) && !isPlaceable(actor.gameObject)){
         const live = this.resolveDialogParticipantObject(participant.participant);
-        if(isCreature(live)){
+        if(isCreature(live) || isPlaceable(live)){
           actor.gameObject = live;
           live.setCutsceneMode(true);
         }else{
@@ -1801,7 +1827,7 @@ export class CutsceneManager {
           return;
         }
       }
-      const creature = actor.gameObject as Creature;
+      const creature = actor.gameObject as Creature | Placeable;
       if(!creature.model || !actor.animations?.length){
         if(!this.isDialogNonDependant(participant.participant)){
           console.warn('CutsceneManager: stunt participant not ready', participant.participant);
@@ -1815,7 +1841,11 @@ export class CutsceneManager {
       if(odysseyAnimation){
         this.registerDialogAnimParticipant(creature);
         this.beginListedAnimation(creature, participant.animation);
-        creature.dialogPlayOdysseyAnimation(odysseyAnimation, participant.animation);
+        if(isCreature(creature)){
+          creature.dialogPlayOdysseyAnimation(odysseyAnimation, participant.animation);
+        }else{
+          creature.dialogAnimation = { animation: odysseyAnimation, data: this.getDialogAnimation(participant.animation), started: false };
+        }
       }
     } catch (e: any) {
       console.error(e);

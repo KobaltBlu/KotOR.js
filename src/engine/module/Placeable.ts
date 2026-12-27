@@ -8,6 +8,7 @@ import { ModulePlaceableState } from "@core/enums/module/ModulePlaceableState";
 import { placeableLeadInRow, resolvePlaceableAnimation } from "@engine/module/animation/resolvePlaceableAnimation";
 import { resolveCreatureAnimation } from "@engine/module/animation/resolveCreatureAnimation";
 import type { CreatureAnimationContext } from "@engine/module/animation/CreatureAnimationContext";
+import { updatePlaceableDialogAnimation } from "@engine/module/animation/placeableDialogAnimation";
 import { GFFDataType } from "@core/enums/resource/GFFDataType";
 import { GameState } from "@engine/runtime/GameState";
 import { FEEDBACK_KEY_USED, findKeyForLock, removeUsedKey } from "@engine/module/lockKey";
@@ -416,7 +417,9 @@ export class Placeable extends GameObject {
       }
     }
 
+    let inDialogAnimation = false;
     if(this.model instanceof GpuOdysseyModel){
+      inDialogAnimation = updatePlaceableDialogAnimation(this, GameState.Mode);
       // Visibility comes from Area.syncObjectModelVisibility → updateModelVisibility
       // (VIS + frustum). Do not toggle model.visible from room visActive alone.
       // Static props still animate (a static corpse holds its dead pose); only
@@ -439,7 +442,7 @@ export class Placeable extends GameObject {
     // }
     // }
 
-    if(!(this.model instanceof GpuOdysseyModel))
+    if(!(this.model instanceof GpuOdysseyModel) || inDialogAnimation)
       return;
 
     const transitioning = this.animStateInfo.currentAnimState === ModulePlaceableAnimState.OPEN_CLOSE

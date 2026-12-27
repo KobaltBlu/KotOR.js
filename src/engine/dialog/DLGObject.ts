@@ -500,7 +500,8 @@ export class DLGObject {
         }
       }
 
-      if(this.isAnimatedCutscene){
+      // A listed placeable stays as it stands for when the conversation is over.
+      if(this.isAnimatedCutscene && isCreature(creature)){
         creature.setFacing?.(0, true);
       }
 

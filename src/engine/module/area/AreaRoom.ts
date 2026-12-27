@@ -8,6 +8,7 @@ import type { Sound } from "@engine/module/Sound";
 import type { Trigger } from "@engine/module/Trigger";
 import { Box3, Vector3 } from "@math";
 import { GameState } from "@engine/runtime/GameState";
+import { GameEngineType } from "@core/enums/engine/GameEngineType";
 import type { OdysseyFace3 } from "@engine/render/odyssey";
 import { Group } from "@gpu/scene/Node";
 import { AreaRoomModel } from "@engine/module/area/AreaRoomModel";
@@ -23,6 +24,10 @@ import { VISObject } from "@core/resource/VISObject";
 import { IVISRoom } from "@core/interface";
 import { CollisionContext } from "@engine/movement/CollisionContext";
 import { RoomPartSounds, type RoomPartLocator, type RoomPartSound } from "@engine/module/area/RoomPartSounds";
+import { ANIM_RUN_STACK_CAP } from "@engine/odyssey/AnimRun";
+
+/** Scripted clips a room can run together, leaving its model room for its own. */
+const MAX_SCRIPT_ANIMATIONS = ANIM_RUN_STACK_CAP - 2;
 
 type CollisionPlaceableBVHEntry = {
   placeable: Placeable;
@@ -117,6 +122,8 @@ export class AreaRoom {
   soundingParts?: RoomPartSounds;
   /** scriptloopNN clip PlayRoomAnimation last started (loops forever), or '' for none. */
   scriptAnimation = '';
+  /** Every scripted clip still running, newest last: KotOR adds each to the others, TSL runs one at a time. */
+  scriptAnimations: string[] = [];
   roomName: string;
   visObject: VISObject;
   box: Box3;
@@ -355,7 +362,7 @@ export class AreaRoom {
    * PlayRoomAnimation: play `scriptloopNN` on the room model.
    * Retail plays it as an overlay with no fire-and-forget bit, so the clip
    * wraps forever and holds its pose (e.g. the Ebon Hawk window backdrop)
-   * alongside the room's animloops. The area view plays it from scriptAnimation.
+   * alongside the room's animloops. The area view plays it from scriptAnimations.
    * @returns false when the room has no model or no such clip
    */
   playScriptAnimation(index: number): boolean {
@@ -368,6 +375,8 @@ export class AreaRoom {
       return false;
     }
     this.scriptAnimation = name;
+    const others = GameState.GameKey == GameEngineType.TSL ? [] : (this.scriptAnimations ?? []).filter((clip) => clip !== name);
+    this.scriptAnimations = [...others, name].slice(-MAX_SCRIPT_ANIMATIONS);
     return true;
   }
 
