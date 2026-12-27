@@ -30,7 +30,7 @@ import { partyFollowPath } from "@engine/pathfinding/PartyFollowPath";
 function member(id: number): any {
   const queue: any = [];
   queue.add = (a: unknown) => queue.push(a);
-  return { id, npcId: id, isPM: true, actionQueue: queue, isDead: () => false, getPortraitResRef: () => "" };
+  return { id, npcId: id, isPM: true, actionQueue: queue, isDead: () => false, getPortraitResRef: () => "", perceptionList: [], clearVisibleList: jest.fn() };
 }
 
 let a: any, b: any, c: any;
@@ -67,8 +67,12 @@ describe("the follow order", () => {
 describe("changing leader", () => {
   it("turns the party like a wheel, keeps the trail, and runs the leader script on the new one", () => {
     partyFollowPath.count = 7;
+    const foe = { object: member(9), data: 1 };
+    a.perceptionList = [foe, { object: c, data: 3 }];
     PartyManager.SwitchLeaderAtIndex(2);
-    expect(PartyManager.party).toEqual([c, a, b]);
+    expect(PartyManager.party.map((pm) => pm.id)).toEqual([3, 1, 2]);
+    expect(c.perceptionList).toEqual([foe]);
+    expect(a.clearVisibleList).toHaveBeenCalledTimes(1);
     expect(partyFollowPath.count).toBe(7);
     expect(partyFollowPath.members[1].hold).toBe(true);
     expect(partyFollowPath.members[2].hold).toBe(true);

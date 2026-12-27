@@ -2,11 +2,12 @@
  * ItemSerializer nested GFFStruct round-trip (duck-typed runtime source).
  * @jest-environment node
  */
-import { describe, expect, it } from '@jest/globals';
+import { describe, expect, it, jest } from '@jest/globals';
 import { GFFObject } from '@core/resource/GFFObject';
 import { GFFField } from '@core/resource/GFFField';
 import { GFFDataType } from '@core/enums/resource/GFFDataType';
 import { itemSerializer } from '@engine/module/serialization/ItemSerializer';
+import { getDefaultRuntimeContext } from '@engine/runtime/context/defaultRuntimeContext';
 import { ItemInstanceOverlay } from '@engine/module/serialization/ItemInstanceOverlay';
 
 describe('ItemSerializer', () => {
@@ -127,5 +128,45 @@ describe('ItemSerializer', () => {
     expect(out.getFieldByLabel('BaseItem').getValue()).toBe(1);
     // Infinite is contextual Store metadata — not part of the base item struct.
     expect(out.hasField('Infinite')).toBe(false);
+  });
+
+  it('keeps the TSL upgrade slots as numbers, past 255 too', () => {
+    const item = makeRuntimeItem();
+    item.upgradeLevel = 2;
+    item.upgradeSlot0 = 0;
+    item.upgradeSlot1 = 255;
+    item.upgradeSlot2 = 367;
+
+    const out = itemSerializer.serialize(item, { gameKey: 'k2' });
+    expect(out.getFieldByLabel('UpgradeSlot2').getType()).toBe(GFFDataType.INT);
+    expect(out.getFieldByLabel('UpgradeSlot3').getValue()).toBe(-1);
+
+    const loaded = makeRuntimeItem();
+    itemSerializer.deserialize(loaded, out);
+    expect(loaded.upgradeLevel).toBe(2);
+    expect([0, 1, 2, 3].map((i) => loaded[`upgradeSlot${i}`])).toEqual([0, 255, 367, -1]);
+  });
+
+  it('reads the byte slots of older saves', () => {
+    const template = makeTemplate();
+    template.RootNode.addField(new GFFField(GFFDataType.BYTE, 'UpgradeSlot0')).setValue(12);
+    template.RootNode.addField(new GFFField(GFFDataType.BYTE, 'UpgradeSlot1')).setValue(255);
+    const item = makeRuntimeItem();
+    item.upgradeSlot1 = 4;
+
+    itemSerializer.deserialize(item, template);
+
+    expect(item.upgradeSlot0).toBe(12);
+    expect(item.upgradeSlot1).toBe(-1);
+  });
+
+  it('writes the slots of the running game when the caller names none', () => {
+    const context = getDefaultRuntimeContext();
+    const spy = jest.spyOn(context, 'getGameKey');
+    spy.mockReturnValue('k2');
+    expect(itemSerializer.serialize(makeRuntimeItem()).hasField('UpgradeSlot0')).toBe(true);
+    spy.mockReturnValue('k1');
+    expect(itemSerializer.serialize(makeRuntimeItem()).hasField('UpgradeSlot0')).toBe(false);
+    spy.mockRestore();
   });
 });

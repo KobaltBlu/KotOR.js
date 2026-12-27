@@ -1,6 +1,17 @@
 import { ModuleCreatureArmorSlot } from "@core/enums/module/ModuleCreatureArmorSlot";
 import { WeaponSize } from "@core/enums/combat/WeaponSize";
 import { WeaponWield } from "@core/enums/combat/WeaponWield";
+import { CombatFeatType } from "@core/enums/combat/CombatFeatType";
+import { GameEngineType } from "@core/enums/engine/GameEngineType";
+import { CombatAttackData } from "@engine/combat/CombatAttackData";
+import { getWeaponSpecializationBonus } from "@engine/combat/weaponTraining";
+import {
+  getStrengthDamage,
+  getTargetingFeat,
+  getTrainedDamageBonus,
+  getUnarmedFeatDice,
+} from "@engine/combat/tslAttackBonuses";
+import { GameState } from "@engine/runtime/GameState";
 import { getAttackEffectBonus, getDamageIncreaseBonus } from "@engine/effects/effectBonuses";
 import type { Creature } from "@engine/module/creature/Creature";
 import type { Item } from "@engine/module/Item";
@@ -79,7 +90,6 @@ export function formatAttackBonus(bonus: number): string {
 }
 
 export function formatDamageRange(min: number, max: number): string {
-  if(min <= 0 && max <= 0) return '';
   return `${min}-${max}`;
 }
 
@@ -101,33 +111,53 @@ export function isLargeWeapon(item?: Item): boolean {
 }
 
 /**
- * Equip-screen attack bonus for a hand (BAB + ability mod + weapon AB + effects).
- * Mirrors the combat touch-attack formula in Creature.
+ * The attack bonus on the equipment screen: all that counts without a foe to
+ * swing at. A double weapon's second blade is the off hand.
  */
 export function getEquipScreenAttackBonus(creature: Creature, weapon: Item | undefined, offHand: boolean): number {
-  const ranged = !!weapon?.isRangedWeapon?.();
-  const ability = Math.floor(((ranged ? creature.getDEX() : creature.getSTR()) - 10) / 2);
-  // The off hand keeps the full ability bonus here, as the melee attack bonus
-  // does for an off-hand attack.
-  const attackType = weapon ? (offHand ? 2 : 1) : 7;
-  return creature.getBaseAttackBonus() + ability + (weapon?.getAttackBonus?.() || 0) + getAttackEffectBonus(creature, { attackType });
+  const round = creature.combatRound;
+  const ranged = !!weapon?.isRangedWeapon();
+  const targeting = ranged ? getTargetingFeat(creature) : undefined;
+  return creature.getBaseAttackBonus()
+    + round.getAttackAbilityModifier(creature, weapon)
+    + (weapon?.getAttackBonus() || 0)
+    + (targeting === undefined ? 0 : targeting - CombatFeatType.TARGETING_1 + 1)
+    + round.calculateTwoWeaponModifier(creature, offHand)
+    + round.getDuelingAttackBonus(creature)
+    + getAttackEffectBonus(creature, { attackType: weapon ? (offHand ? 2 : 1) : 7 });
 }
 
 /**
- * Min/max damage for equip-screen labels: base dice plus the damage bonuses
- * that count for the hand the weapon is in.
+ * Least and most damage on the equipment screen, bare hands included. `better`
+ * is set in K1 when effects or items raise it.
  */
-export function getEquipScreenDamageRange(creature: Creature, weapon: Item | undefined, offHand = false): { min: number; max: number } {
-  if(!weapon?.baseItem?.numDice){
-    return { min: 0, max: 0 };
+export function getEquipScreenDamageRange(
+  creature: Creature, weapon: Item | undefined, offHand = false
+): { min: number; max: number; better: boolean } {
+  const isTSL = GameState.GameKey === GameEngineType.TSL;
+  const strength = CombatAttackData.GetAbilityMod(creature.getSTR());
+  let min: number;
+  let max: number;
+  if(!weapon){
+    min = 1 + strength;
+    max = CombatAttackData.getUnarmedDamageDie(creature) + strength;
+    for(const dice of getUnarmedFeatDice(creature)){
+      min += dice;
+      max += dice * 4;
+    }
+  }else{
+    const ranged = weapon.isRangedWeapon();
+    let bonus = getWeaponSpecializationBonus(creature, weapon) + getTrainedDamageBonus(creature, ranged);
+    // K1 shows the full Strength bonus for either hand.
+    if(!ranged) bonus += isTSL && offHand ? Math.trunc(strength / 2) : getStrengthDamage(creature, strength, ranged, false);
+    min = weapon.baseItem.numDice + bonus;
+    max = weapon.baseItem.numDice * weapon.baseItem.dieToRoll + bonus;
   }
-  const numDice = weapon.baseItem.numDice;
-  const die = weapon.baseItem.dieToRoll || 4;
-  const weaponAttackType = offHand ? 2 : 1;
-  return {
-    min: Math.max(1, numDice + getDamageIncreaseBonus(creature, { weaponAttackType, minimize: true })),
-    max: Math.max(1, numDice * die + getDamageIncreaseBonus(creature, { weaponAttackType, maximize: true })),
-  };
+  const weaponAttackType = weapon ? (offHand ? 2 : 1) : 7;
+  const effectMin = getDamageIncreaseBonus(creature, { weaponAttackType, minimize: true });
+  const effectMax = getDamageIncreaseBonus(creature, { weaponAttackType, maximize: true });
+  const range = { min: Math.max(1, min + effectMin), max: Math.max(1, max + effectMax) };
+  return { ...range, better: !isTSL && (range.min > Math.max(1, min) || range.max > Math.max(1, max)) };
 }
 
 export function getOffHandSlotForMain(mainSlot: ModuleCreatureArmorSlot): ModuleCreatureArmorSlot | null {

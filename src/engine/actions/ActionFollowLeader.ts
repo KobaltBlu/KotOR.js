@@ -4,6 +4,7 @@ import { Action } from "@engine/actions/Action";
 import { EngineMode } from "@engine/enums/engine/EngineMode";
 import type { Creature } from "@engine/module/creature/Creature";
 import { isCreature } from "@engine/module/guards/isCreature";
+import { canMoveByAIState } from "@engine/module/creature/aiState";
 import { CreatureLocoState, setCreatureLocoState } from "@engine/pathfinding/creatureLoco";
 import { stepPartyFollow } from "@engine/pathfinding/partyFollowStateMachine";
 import { GameState } from "@engine/runtime/GameState";
@@ -33,6 +34,10 @@ export class ActionFollowLeader extends Action {
       return ActionStatus.FAILED;
     }
     const owner = this.owner;
+    if(!canMoveByAIState(owner)){
+      this.stand(owner);
+      return ActionStatus.FAILED;
+    }
     setCreatureLocoState(owner, CreatureLocoState.PartyFollow);
 
     if(GameState.Mode == EngineMode.DIALOG){

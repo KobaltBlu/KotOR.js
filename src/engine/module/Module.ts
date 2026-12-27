@@ -40,6 +40,7 @@ import { ModuleSaveTable } from "@engine/save/ModuleSaveTable";
 import { AIScheduler } from "@engine/runtime/AIScheduler";
 import { getDefaultRuntimeContext } from "@engine/runtime/context";
 import type { EffectAreaOfEffect } from "@engine/effects/EffectAreaOfEffect";
+import type { EffectLink } from "@engine/effects/EffectLink";
 import { ModuleIFOSerializer } from "@engine/module/serialization/ModuleIFOSerializer";
 import { EventQueueSerializer } from "@engine/module/serialization/EventQueueSerializer";
 import { SwVarTableSerializer } from "@engine/module/serialization/SwVarTableSerializer";
@@ -100,7 +101,7 @@ export class Module {
   lastItemAcquiredFrom: GameObject = undefined;
   /** OnItemLost context (GetModuleItemLost / GetModuleItemLostBy). */
   lastItemLost: Item = undefined;
-  lastItemLostBy: Creature = undefined;
+  lastItemLostBy: GameObject = undefined;
   /** Last item equipped on a creature (GetLastItemEquipped). */
   lastItemEquipped: Item = undefined;
   /** Pass AG — OnItemActivated context for GetItemActivated* */
@@ -525,11 +526,26 @@ export class Module {
   addEffect(effect?: GameEffect, lLocation?: EngineLocation){
     if(!(effect instanceof GameEffect)){ return; }
 
+    // Linked effects are placed one by one, each lasting as long as the link.
+    if(effect.type === GameEffectType.EffectLink && lLocation){
+      const linked = effect as EffectLink;
+      for(const child of [linked.effect1, linked.effect2]){
+        if(!child) continue;
+        child.setCreator(linked.getCreator());
+        child.setSpellId(linked.getSpellId());
+        child.setDurationType(linked.getDurationType());
+        child.setDuration(linked.getDuration());
+        child.setExpireDay(linked.expireDay);
+        child.setExpireTime(linked.expireTime);
+        this.addEffect(child, lLocation);
+      }
+      return;
+    }
+
     // location AOE: spawn AreaEffect at lLocation
     if(effect.type === GameEffectType.EffectAreaOfEffect && lLocation){
       const aoeEffect = effect as EffectAreaOfEffect;
       aoeEffect.applyLocation = lLocation;
-      effect.setCreator(this.area as any);
       effect.setAttachedObject(this as any);
       effect.loadModel();
       effect.onApply(this as any);
@@ -537,21 +553,25 @@ export class Module {
       return;
     }
 
+    // A bare location has nobody to hurt, heal or hinder.
+    if(effect.type !== GameEffectType.EffectVisualEffect && effect.type !== GameEffectType.EffectSummonCreature){ return; }
+
     effect.loadModel();
+    const effects = this.effects;
     const object: any = {
       context: GameState,
       model: new Group(),
       position: lLocation.position,
-      effects: [] as GameEffect[],
-      dispose: function(){
-        this.onRemove();
-        this.removeEffect(this);
-      },
+      effects: [effect] as GameEffect[],
+      // The placeholder only carries this effect and leaves with it.
       removeEffect: function(effect: GameEffect){
-        let index = this.effects.indexOf(effect);
-        if(index >= 0){
-          this.effects.splice(index, 1);
-        }
+        const own = this.effects.indexOf(effect);
+        if(own < 0) return;
+        this.effects.splice(own, 1);
+        const index = effects.indexOf(effect);
+        if(index >= 0) effects.splice(index, 1);
+        effect.onRemove();
+        this.model.removeFromParent();
       }
     };
 
@@ -564,19 +584,23 @@ export class Module {
 
     object.model.position.copy(lLocation.position);
 
-    effect.setCreator(object);
     // Attach to the location node, not the module — impact models hang off
     // object.model so the VFX renders at lLocation.
     effect.setAttachedObject(object);
-    effect.onApply(object);
-    this.effects.push(effect);
-
     GameState.group.effects.add(object.model);
+    this.effects.push(effect);
+    effect.onApply(object);
   }
 
   addEvent(event: GameEvent){
     if(this.eventQueue.indexOf(event) >= 0){ return; }
     this.eventQueue.push(event);
+  }
+
+  /** Events to save: those waiting in the queue, and powers still on their way. */
+  getEventsToSave(): GameEvent[] {
+    const impacts = (this.area?.spellInstances ?? []).map((cast) => cast.createImpactEvent());
+    return [...this.eventQueue, ...impacts.filter((event) => event !== undefined)];
   }
 
   tick(delta = 0){
@@ -803,6 +827,11 @@ export class Module {
     //Clear emitters
     while (GameState.group.emitters.children.length){
       GameState.group.emitters.remove(GameState.group.emitters.children[0]);
+    }
+
+    // Each waypoint marker points at its room, and through it at the whole area.
+    while (GameState.group.waypoints.children.length){
+      GameState.group.waypoints.remove(GameState.group.waypoints.children[0]);
     }
     
     if(this.area){

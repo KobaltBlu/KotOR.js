@@ -1,6 +1,5 @@
 import { Vector3 } from "@math";
 import { ActionParameterType } from "@core/enums/actions/ActionParameterType";
-import { CombatFeatType } from "@core/enums/combat/CombatFeatType";
 import { GameObjectConstant } from "@core/enums/module/GameObjectConstant";
 import { ModuleCreatureAnimState } from "@core/enums/module/ModuleCreatureAnimState";
 import { findWalkableAttachmentAt } from "@engine/movement/areaMovementQueries";
@@ -76,12 +75,10 @@ const _index = { value: 0 };
 const lengthSq = (a: Vector3, b: Vector3): number => a.distanceToSquared(b);
 
 /**
- * A follower's walk or run rate. A stealthed one walks unless it has the
- * feat that lets it run.
+ * A follower's walk or run rate. One slowed by stealth walks.
  */
 export function getEffectiveFollowRate(owner: Creature, run: boolean): number {
-  const mayRun = !owner.stealthMode || !!owner.getHasFeat?.(CombatFeatType.STEALTH_RUN);
-  const base = run && mayRun ? (owner.getRunSpeed?.() ?? 5.4) : (owner.getWalkSpeed?.() ?? 1.7);
+  const base = run && !owner.isSlowedByStealth?.() ? (owner.getRunSpeed?.() ?? 5.4) : (owner.getWalkSpeed?.() ?? 1.7);
   const factor = owner.movementSpeed > 0 ? owner.movementSpeed : 1;
   return Math.max(MIN_RATE, base * factor);
 }

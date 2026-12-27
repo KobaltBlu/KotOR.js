@@ -3,7 +3,7 @@ import { EngineMode } from "@engine/enums/engine/EngineMode";
 import { EngineState } from "@engine/enums/engine/EngineState";
 import { ClientCameraMode } from "@engine/enums/engine/ClientCameraMode";
 import { FollowerCamera } from "@engine/render/FollowerCamera";
-import { Mouse } from "@engine/controls/Mouse";
+import { DOUBLE_TAP_SLOP, Mouse } from "@engine/controls/Mouse";
 import { IngameControls } from "@engine/controls/IngameControls";
 import {
   createPlayerCamRelativeState,
@@ -217,7 +217,7 @@ export class TouchControls {
     if(overGui || GameState.Mode != EngineMode.INGAME){
       this.phase = 'gui';
       Mouse.leftDown = true;
-      this.controls.primaryDownAt(this.startX, this.startY, false, true, true);
+      this.controls.primaryDownAt(this.startX, this.startY, false, true, true, DOUBLE_TAP_SLOP);
       return;
     }
     this.phase = 'world';
@@ -264,7 +264,7 @@ export class TouchControls {
 
     if(this.released){
       if(isTap(this.maxTravel)){
-        this.controls.primaryDownAt(this.lastX, this.lastY, false, true, true);
+        this.controls.primaryDownAt(this.lastX, this.lastY, false, true, true, DOUBLE_TAP_SLOP);
         this.controls.primaryUpAt(this.lastX, this.lastY);
       }
       this.reset();
