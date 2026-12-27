@@ -87,7 +87,9 @@ export class KEYObject {
     for(let i = 0; i < this.keys.length; i++){
       const key = this.keys[i];
       this._keyByResIdType.set(`${key.resId}:${key.resType}`, key);
-      this._keyByRefType.set(`${key.resRef}:${key.resType}`, key);
+      // Of two entries alike, the first is the one that counts.
+      const ref = `${key.resRef.toLowerCase()}:${key.resType}`;
+      if(!this._keyByRefType.has(ref)) this._keyByRefType.set(ref, key);
     }
   }
 
@@ -108,7 +110,7 @@ export class KEYObject {
   }
 
   getFileKey(ResRef: string, ResType: number): IKEYEntry | null {
-    return this._keyByRefType.get(`${ResRef}:${ResType}`) ?? null;
+    return this._keyByRefType.get(`${ResRef?.toLowerCase()}:${ResType}`) ?? null;
   }
 
   getFileKeyByRes(Res: IBIFResource): IKEYEntry {

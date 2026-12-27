@@ -56,6 +56,16 @@ export class LTRObject {
       this.fileVersion = br.readChars(4);
       this.charCount = br.readByte();
 
+      // Three single, double and triple tables of one number per letter.
+      const n = this.charCount;
+      const size = LTR_HEADER_LENGTH + 3 * 4 * (n + n * n + n * n * n);
+      if(this.fileType !== 'LTR ' || this.fileVersion !== 'V1.0' || data.length < size){
+        this.charCount = 0;
+        this.buffer = new Uint8Array(0);
+        br.dispose();
+        return;
+      }
+
       br.seek(LTR_HEADER_LENGTH);
 
       //Single Markov Chains
@@ -122,13 +132,14 @@ export class LTRObject {
   }
 
   /**
-   * generates a single name from the Markov Chains found the this LTRObject
+   * generates a single name from the Markov Chains found the this LTRObject,
+   * or an empty one when the file could not be used
    * @see https://github.com/mtijanic/nwn-misc/blob/master/nwnltr.c
    */
   public getName(): string {
     const letters = LTRObject.CharacterArrays[this.charCount];
     if(!letters){
-      throw new Error('Invalid letter count');
+      return '';
     }
 
     let prob: number = 0;

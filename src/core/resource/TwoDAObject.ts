@@ -69,6 +69,15 @@ export class TwoDAObject {
   read2DA(br: BinaryReader): void {
     this.FileType = br.readChars(4);
     this.FileVersion = br.readChars(4);
+    if(this.FileType === '2DA ' && this.FileVersion === 'V2.0'){
+      this.readText2DA(br.readChars(br.length() - br.position));
+      return;
+    }
+    if(this.FileType !== '2DA ' || this.FileVersion !== 'V2.b'){
+      console.error(`Not a 2DA file: "${this.FileType}${this.FileVersion}"`);
+      this.RowCount = 0;
+      return;
+    }
 
     br.position += 1; //0x0A = Newline (Skip)
 
@@ -145,6 +154,44 @@ export class TwoDAObject {
 
     }
 
+  }
+
+  /**
+   * Read the text form: an optional DEFAULT line, the column names, then one row
+   * per line, label first. Blank lines are skipped and cells in quotes may hold
+   * spaces. Cells missing at the end of a row take the DEFAULT value.
+   */
+  readText2DA(text: string): void {
+    const lines = text.split(/[\r\n]+/).map(TwoDAObject.splitTextRow).filter((cells) => cells.length);
+
+    let fallback = '';
+    const first = lines[0]?.[0]?.toUpperCase();
+    if(first === 'DEFAULT:' || first === 'DEFAULT'){
+      const [, value = '', next = ''] = lines.shift();
+      if(first === 'DEFAULT' && value[0] === ':'){
+        fallback = value.length > 1 ? value.slice(1) : next;
+      }else{
+        fallback = value;
+      }
+    }
+
+    const names = lines.shift() ?? [];
+    this.columns = ["__rowlabel", ...names.map((name) => name.toLowerCase())];
+    this.ColumnCount = names.length;
+    this.RowCount = lines.length;
+    this.CellCount = this.ColumnCount * this.RowCount;
+    lines.forEach(([label, ...cells], i) => {
+      const row: any = { "__index": i, "__rowlabel": label.toLowerCase() };
+      for(let j = 0; j < this.ColumnCount; j++){
+        row[this.columns[j + 1]] = (cells[j] ?? fallback) || '****';
+      }
+      this.rows[i] = row;
+    });
+  }
+
+  /** The words of one line; a word in quotes runs to the closing quote. */
+  private static splitTextRow(line: string): string[] {
+    return Array.from(line.replace(/\0[\s\S]*$/, '').matchAll(/"([^"]*)"?|[^ \t]+/g), (m) => m[1] ?? m[0]);
   }
 
   /**

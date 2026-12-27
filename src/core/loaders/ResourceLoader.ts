@@ -1,5 +1,6 @@
 import * as path from "path";
 import { ResourceTypes } from "@core/resource/ResourceTypes";
+import { toResRef } from "@core/resource/resourceNames";
 import { ERFObject } from "@core/resource/ERFObject";
 import { RIMObject } from "@core/resource/RIMObject";
 import { CacheScope } from "@core/enums/resource/CacheScope";
@@ -71,26 +72,43 @@ export class ResourceLoader {
     ResourceTypes['utm'], ResourceTypes['dlg'], ResourceTypes['ssf'],
   ];
 
+  static readonly PictureTypes: number[] = [ResourceTypes['tpc'], ResourceTypes['tga']];
+
   /** Override files known by name but not read yet: resType -> resref -> path. */
   static OverrideFiles: Map<number, Map<string, string>> = new Map();
 
-  /** patch.erf: its files come after Override and before everything else. */
-  static PatchArchive: ERFObject | undefined;
+  /** patch.erf and the like, first one first: their files come after Override and before everything else. */
+  static PatchArchives: ERFObject[] = [];
   static PatchFiles: Map<number, Map<string, Uint8Array>> = new Map();
 
-  /** Textures are read from the archive when asked for; the rest is small and kept. */
-  static async setPatchArchive(archive: ERFObject | undefined): Promise<void> {
-    ResourceLoader.PatchArchive = archive;
+  /** Pictures are read from the archives when asked for; the rest is small and kept. */
+  static async setPatchArchives(archives: ERFObject[]): Promise<void> {
+    ResourceLoader.PatchArchives = archives;
     ResourceLoader.PatchFiles = new Map();
-    for(const key of archive?.keyList ?? []){
-      if(key.resType === ResourceTypes['tpc']) continue;
-      let byRef = ResourceLoader.PatchFiles.get(key.resType);
-      if(!byRef){ byRef = new Map(); ResourceLoader.PatchFiles.set(key.resType, byRef); }
-      byRef.set(key.resRef.toLocaleLowerCase(), await archive.getResourceBufferByResRef(key.resRef, key.resType));
+    for(const archive of archives){
+      for(const key of archive.keyList){
+        if(ResourceLoader.PictureTypes.includes(key.resType)) continue;
+        let byRef = ResourceLoader.PatchFiles.get(key.resType);
+        if(!byRef){ byRef = new Map(); ResourceLoader.PatchFiles.set(key.resType, byRef); }
+        const resRef = toResRef(key.resRef);
+        if(byRef.has(resRef)) continue;
+        byRef.set(resRef, await archive.getResourceBufferByResRef(key.resRef, key.resType));
+      }
     }
   }
 
+  /** A picture from the patch archives. */
+  static async readPatchPicture(resId: number, resRef: string): Promise<Uint8Array | undefined> {
+    resRef = toResRef(resRef);
+    for(const archive of ResourceLoader.PatchArchives){
+      const info = archive.getResourceInfo(resRef, resId);
+      if(info) return archive.getResourceBuffer(info);
+    }
+    return undefined;
+  }
+
   static getPatchFile(resId: number, resRef: string): Uint8Array | undefined {
+    resRef = toResRef(resRef);
     if(ResourceLoader.OverrideFiles.get(resId)?.has(resRef)) return undefined;
     return ResourceLoader.PatchFiles.get(resId)?.get(resRef);
   }
@@ -99,7 +117,7 @@ export class ResourceLoader {
   static registerOverrideFile(resId: number, resRef: string, file: string){
     let byRef = ResourceLoader.OverrideFiles.get(resId);
     if(!byRef){ byRef = new Map(); ResourceLoader.OverrideFiles.set(resId, byRef); }
-    byRef.set(resRef.toLocaleLowerCase(), file);
+    byRef.set(toResRef(resRef), file);
   }
 
   static InitCache(){
@@ -125,9 +143,17 @@ export class ResourceLoader {
     console.log('Caching Types:', cacheableTemplates);
 
     const scope = ResourceLoader.CacheScopes[CacheScope.GLOBAL];
-    const keys = KEYManager.Key.keys.filter( k => cacheableTemplates.includes(k.resType) );
+    // Of two entries alike, the first is the one that counts.
+    const seen = new Set<string>();
+    const keys = KEYManager.Key.keys.filter( k => {
+      if(!cacheableTemplates.includes(k.resType)) return false;
+      const id = `${toResRef(k.resRef)}:${k.resType}`;
+      if(seen.has(id)) return false;
+      seen.add(id);
+      return true;
+    });
     await ResourceLoader.readKeyBuffers(keys, (key, buffer) => {
-      scope.get(key.resType).set(key.resRef.toLocaleLowerCase(), buffer);
+      scope.get(key.resType).set(toResRef(key.resRef), buffer);
     });
   }
 
@@ -174,7 +200,7 @@ export class ResourceLoader {
     }));
   }
 
-  /** Cache what the module's archives hold; of two resources alike, the earlier archive's is kept. */
+  /** Cache what the module's archives hold; of two resources alike, the first is kept. */
   static async InitModuleCache(archives: (RIMObject|ERFObject)[]){
     ResourceLoader.ClearCache(CacheScope.MODULE);
     this.ModuleArchives = archives;
@@ -191,7 +217,7 @@ export class ResourceLoader {
           const resource = resources[i];
           const buffer = await archive.getResourceBuffer(resource);
           // console.log('InitModuleCache: RIM', resource.resRef.toLocaleLowerCase, buffer);
-          entries.push([resource.resType, resource.resRef.toLocaleLowerCase(), buffer]);
+          entries.push([resource.resType, toResRef(resource.resRef), buffer]);
         }
       }else if(isERFArchive(archive) || (archive as unknown) instanceof ERFObject){
         const keyList = archive.keyList;
@@ -199,15 +225,16 @@ export class ResourceLoader {
           const key = keyList[i];
           const buffer = await archive.getResourceBufferByResRef(key.resRef, key.resType);
           // console.log('InitModuleCache: ERF', resource.resRef.toLocaleLowerCase, buffer);
-          entries.push([key.resType, key.resRef.toLocaleLowerCase(), buffer]);
+          entries.push([key.resType, toResRef(key.resRef), buffer]);
         }
       }else{
         console.warn('InitModuleCache: unrecognized archive type', archive);
       }
       return entries;
     }));
-    for(const [resType, resRef, buffer] of loaded.reverse().flat()){
-      scope.get(resType)?.set(resRef, buffer);
+    for(const [resType, resRef, buffer] of loaded.flat()){
+      const byRef = scope.get(resType);
+      if(byRef && !byRef.has(resRef)) byRef.set(resRef, buffer);
     }
 
     let end = Date.now();
@@ -231,6 +258,7 @@ export class ResourceLoader {
     if(!resRef){
       throw new Error(`Invalid resRef ${resRef}`);
     }
+    resRef = toResRef(resRef);
 
     //Resource Cache
     let data = ResourceLoader.getCache(resId, resRef);
@@ -249,6 +277,13 @@ export class ResourceLoader {
       if(data && data.length){
         ResourceLoader.setCache(CacheScope.OVERRIDE, resId, resRef, data);
         ResourceLoader.OverrideFiles.get(resId)?.delete(resRef);
+        return data;
+      }
+    }
+
+    if(ResourceLoader.PictureTypes.includes(resId)){
+      data = await ResourceLoader.readPatchPicture(resId, resRef);
+      if(data){
         return data;
       }
     }
@@ -279,7 +314,7 @@ export class ResourceLoader {
   }
 
   static loadCachedResource(resId: number, resRef: string): Uint8Array {
-    return ResourceLoader.getCache(resId, resRef.toLocaleLowerCase());
+    return ResourceLoader.getCache(resId, resRef);
   }
 
   static setResource(resId: number, resRef: string, opts = {}){
@@ -305,6 +340,7 @@ export class ResourceLoader {
   }
 
   static getCache(resId: number, resRef: string): Uint8Array {
+    resRef = toResRef(resRef);
     if(ResourceLoader.CacheScopes[CacheScope.OVERRIDE].get(resId).has(resRef)){
       return ResourceLoader.CacheScopes[CacheScope.OVERRIDE].get(resId).get(resRef);
     }
@@ -329,6 +365,7 @@ export class ResourceLoader {
   }
 
   static setCache(type: CacheScope, resId: number, resRef: string, buffer: Uint8Array){
+    resRef = toResRef(resRef);
     const cache = ResourceLoader.CacheScopes[type];
     if(cache){
       ResourceLoader.CacheScopes[type].get(resId).set(resRef, buffer);

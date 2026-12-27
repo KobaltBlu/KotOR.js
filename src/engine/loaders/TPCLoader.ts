@@ -5,6 +5,7 @@ import { GameFileSystem } from "@core/filesystem/GameFileSystem";
 import { ERFManager } from "@core/managers/ERFManager";
 import { KEYManager } from "@core/managers/KEYManager";
 import { ResourceLoader } from "@core/loaders/ResourceLoader";
+import { toResRef } from "@core/resource/resourceNames";
 import { OdysseyCompressedTexture } from "@engine/render/odyssey";
 import { IFindTPCResult } from "@core/interface/graphics/IFindTPCResult";
 import { TextureLoaderState } from "@engine/loaders/TextureLoaderState";
@@ -25,11 +26,10 @@ import { tpcToCompressedTexture } from "@engine/loaders/tpcToCompressedTexture";
 export class TPCLoader {
   
   async findTPC( resRef: string ): Promise<IFindTPCResult> {
-    resRef = resRef.toLocaleLowerCase();
+    resRef = toResRef(resRef);
 
-    const patch = ResourceLoader.PatchArchive;
-    const patched = patch?.getResourceInfo(resRef, ResourceTypes['tpc']);
-    if(patched) return { pack: TextureLoaderState.TextureQuality || 2, buffer: await patch.getResourceBuffer(patched) };
+    const patched = await ResourceLoader.readPatchPicture(ResourceTypes['tpc'], resRef);
+    if(patched) return { pack: TextureLoaderState.TextureQuality || 2, buffer: patched };
 
     const guiPack = await ERFManager.getERF('swpc_tex_gui');
     let erfResource = guiPack?.getResourceInfo(resRef, ResourceTypes['tpc']);

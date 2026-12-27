@@ -3,6 +3,9 @@ import { GameFileSystem } from "@core/filesystem/GameFileSystem";
 import { ResourceLoader } from "@core/loaders/ResourceLoader";
 import { ERFObject } from "@core/resource/ERFObject";
 import { ResourceTypes } from "@core/resource/ResourceTypes";
+import { splitResourceFileName } from "@core/resource/resourceNames";
+import { ApplicationProfile } from "@core/utility/ApplicationProfile";
+import { GameEngineType } from "@core/enums/engine/GameEngineType";
 import { CacheScope } from "@core/enums/resource/CacheScope";
 
 /** Run fn over items with at most `limit` running at once. */
@@ -108,39 +111,51 @@ export class GameFolderLoader {
     }
   }
 
-  /** The first game's updates come in patch.erf, whose files replace the ones the game shipped with. */
+  /**
+   * The first game's updates come in patch.erf, whose files replace the ones the game shipped with.
+   * That game also takes a textures.erf from the Override folder, behind patch.erf.
+   */
   static async loadPatch(): Promise<void> {
-    if(!(await GameFileSystem.exists('patch.erf'))){
-      await ResourceLoader.setPatchArchive(undefined);
-      return;
+    const files = ['patch.erf'];
+    if(ApplicationProfile.GameKey != GameEngineType.TSL) files.push(path.join('Override', 'textures.erf'));
+    const archives: ERFObject[] = [];
+    for(const file of files){
+      if(await GameFileSystem.exists(file)) archives.push(await new ERFObject(file).load());
     }
-    await ResourceLoader.setPatchArchive(await new ERFObject('patch.erf').load());
+    await ResourceLoader.setPatchArchives(archives);
   }
 
   /**
    * Templates, scripts and 2DAs are looked up synchronously, so read those now.
    * Every other Override file is only registered and read the first time it's requested.
+   * Of two files whose names come out the same, the first counts.
    */
   static async loadOverride(): Promise<void> {
     const files = await GameFileSystem.readdir('Override', { recursive: false });
+    const seen = new Set<string>();
     const validOverrideFiles = files
       .map(f => {
-        const parsed = path.parse(f);
-        const ext = parsed.ext.substr(1, parsed.ext.length)?.toLocaleLowerCase();
-        return { f, parsed, resId: ResourceTypes[ext] };
+        const { resRef, ext } = splitResourceFileName(path.basename(f));
+        return { f, resRef, resId: ResourceTypes[ext] };
       })
-      .filter(({ resId }) => typeof resId !== 'undefined');
+      .filter(({ resRef, resId }) => {
+        if(typeof resId !== 'number' || !resRef) return false;
+        const id = `${resRef}:${resId}`;
+        if(seen.has(id)) return false;
+        seen.add(id);
+        return true;
+      });
 
     const readNow = new Set<number>([...ResourceLoader.TemplateTypes, ResourceTypes['2da']]);
-    for(const { f, parsed, resId } of validOverrideFiles){
+    for(const { f, resRef, resId } of validOverrideFiles){
       if(!readNow.has(resId)){
-        ResourceLoader.registerOverrideFile(resId, parsed.name, f);
+        ResourceLoader.registerOverrideFile(resId, resRef, f);
       }
     }
-    await forEachLimited(validOverrideFiles.filter(({ resId }) => readNow.has(resId)), 16, async ({ f, parsed, resId }) => {
+    await forEachLimited(validOverrideFiles.filter(({ resId }) => readNow.has(resId)), 16, async ({ f, resRef, resId }) => {
       const buffer = await GameFileSystem.readFile(f);
       if(!buffer || !buffer.length) return;
-      ResourceLoader.setCache(CacheScope.OVERRIDE, resId, parsed.name.toLocaleLowerCase(), buffer);
+      ResourceLoader.setCache(CacheScope.OVERRIDE, resId, resRef, buffer);
     });
   }
 

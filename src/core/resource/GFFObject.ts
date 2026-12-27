@@ -375,14 +375,16 @@ export class GFFObject {
     strt.setType(struct.Type);
     if (struct.FieldCount == 1){
       let index = struct.DataOrDataOffset;
-      strt.addField(this.buildField(this.tmpFieldsArray[index]));
+      this.addBuiltField(strt, this.tmpFieldsArray[index]);
     }
     else if(struct.FieldCount != 0){
       let originalPos = this.reader.tell();
       this.reader.seek(this.FieldIndicesOffset + struct.DataOrDataOffset);
-      for (let i = 0; i < struct.FieldCount; i++){
+      // A list that runs past its block gives no fields from there on.
+      const listed = Math.min(struct.FieldCount, Math.floor((this.FieldIndicesCount - struct.DataOrDataOffset) / 4));
+      for (let i = 0; i < listed; i++){
         let index = this.reader.readInt32();
-        strt.addField(this.buildField(this.tmpFieldsArray[index]));
+        this.addBuiltField(strt, this.tmpFieldsArray[index]);
       }
       this.reader.seek(originalPos);
     }
@@ -390,7 +392,52 @@ export class GFFObject {
     return strt;
   }
 
-  buildField(f: any): GFFField {
+  /** Whether what a field keeps in the field data block fits in it. */
+  private hasFieldData(type: number, offset: number): boolean {
+    const room = this.FieldDataCount - offset;
+    const at = this.FieldDataOffset + offset;
+    const sizeAt = (pos: number) => { this.reader.seek(pos); return this.reader.readUInt32(); };
+    switch(type){
+      case GFFDataType.DWORD64:
+      case GFFDataType.INT64:
+      case GFFDataType.DOUBLE:
+        return room >= 8;
+      case GFFDataType.VECTOR:
+        return room >= 12;
+      case GFFDataType.ORIENTATION:
+        return room >= 16;
+      case GFFDataType.RESREF:
+        if(room < 1) return false;
+        this.reader.seek(at);
+        return room >= 1 + this.reader.readByte();
+      case GFFDataType.CEXOSTRING:
+      case GFFDataType.VOID:
+        return room >= 4 && room >= 4 + sizeAt(at);
+      case GFFDataType.CEXOLOCSTRING: {
+        if(room < 12) return false;
+        const size = sizeAt(at);
+        if(room < 4 + size) return false;
+        const parts = sizeAt(at + 8);
+        // The parts have to add up to the size given.
+        let used = 8;
+        for(let i = 0; i < parts; i++){
+          if(used + 8 > size) return false;
+          used += 8 + sizeAt(at + 4 + used + 4);
+        }
+        return used === size;
+      }
+    }
+    return true;
+  }
+
+  /** A damaged field counts as missing; the rest of the file stays readable. */
+  private addBuiltField(strt: GFFStruct, f: any): void {
+    const field = this.buildField(f);
+    if(field) strt.addField(field);
+  }
+
+  buildField(f: any): GFFField | undefined {
+    if(!f || this.tmpLabelArray[f.Label] === undefined) return undefined;
     let field = new GFFField(f.Type, this.tmpLabelArray[f.Label]);
 
     let data = f.Data;
@@ -398,6 +445,10 @@ export class GFFObject {
     let offset = dataView.getUint32(0, true);
 
     let OriginalPos = this.reader.tell();//Store the original position of the reader object
+    if(!this.hasFieldData(field.getType(), offset)){
+      this.reader.seek(OriginalPos);
+      return undefined;
+    }
     switch (field.getType()){
       case GFFDataType.BYTE: //Byte
         field.setValue(dataView.getUint8(0));
@@ -442,15 +493,19 @@ export class GFFObject {
         field.setData(this.getVoid(offset));
         break;
       case GFFDataType.STRUCT:
+        if(!this.tmpStructArray[offset]) return undefined;
         field.addChildStruct(this.buildStruct(this.tmpStructArray[offset]));
         break;
       case GFFDataType.LIST:
         if (offset != 0xFFFFFFFF){
           this.reader.seek(this.ListIndicesOffset + offset);
-          let ListSize = this.reader.readUInt32();//The first 4 bytes indicate the size of the array
+          // The first 4 bytes are the size of the list; entries past the block or without a struct are left out.
+          const room = Math.floor((this.ListIndicesCount - offset) / 4) - 1;
+          let ListSize = room < 0 ? 0 : Math.min(this.reader.readUInt32(), room);
           let arr: GFFStruct[] = [];
           for (let i = 0; i < ListSize; i++){
-            arr[i] = this.buildStruct(this.tmpStructArray[this.reader.readInt32()]);
+            const struct = this.tmpStructArray[this.reader.readInt32()];
+            if(struct) arr.push(this.buildStruct(struct));
           }
 
           field.setChildStructs(arr);
