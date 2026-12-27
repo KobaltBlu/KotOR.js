@@ -8,6 +8,7 @@ import { ScriptHook } from "@core/enums/module/ScriptHook";
 import { GameState } from "@engine/runtime/GameState";
 import { getDefaultRuntimeContext } from "@engine/runtime/context";
 import { MiniGameObjectArray } from "@engine/module/minigame/MiniGameObjectArray";
+import { scriptModelName } from "@engine/module/minigame/swoopScriptPhysics";
 import { GameObject } from "@engine/module/game-object/GameObject";
 import type { MiniGamePlayer } from "@engine/module/minigame/MiniGamePlayer";
 
@@ -168,6 +169,7 @@ export class MiniGameObstacle extends GameObject {
         receiveShadow: true,
       });
       model.name = resref;
+      this.name = scriptModelName(model) || resref;
       // Single SetPosition on the container (this.position === container.position).
       // Do not also offset the child model — that doubled LYT coords past Far_Clip.
       if(this.layout?.position){
@@ -183,7 +185,7 @@ export class MiniGameObstacle extends GameObject {
 
       const ready = model.odysseyAnimationMap?.get?.('ready');
       if(ready){
-        model.playAnimation(ready, false);
+        model.playAnimation(ready, true);
       }
     }catch(e){
       console.warn(`MiniGameObstacle.loadModel: failed to load [${resref}]`, e);

@@ -15,6 +15,7 @@ import { AudioLoader } from "@engine/audio/AudioLoader";
 import { AmbientAudioEmitter } from "@engine/audio/AmbientAudioEmitter";
 import { AudioPriorityGroup } from "@core/enums/audio/AudioPriorityGroup";
 import { MiniGameObjectArray } from "@engine/module/minigame/MiniGameObjectArray";
+import { scriptModelName } from "@engine/module/minigame/swoopScriptPhysics";
 
 import { Quaternion, Vector3 } from "@math";
 import { MotionBlurController } from '@engine/render/MotionBlurController';
@@ -775,6 +776,7 @@ export class MiniGame {
   async bindFollowerTrack(
     follower: {
       trackName: any;
+      name?: string;
       setTrack: (model: any, owns?: boolean, attachType?: number) => void;
     },
     attachType: number = 0,
@@ -786,6 +788,9 @@ export class MiniGame {
     }
     const model = await proto.createFollowerModel();
     GameState.group.creatures.add(model);
+    // Scripts know a follower by its track model's own name, letter case
+    // included: the TSL swoop scripts look for "MGM" to tell a mine.
+    follower.name = scriptModelName(model) || proto.track;
     follower.setTrack(model, true, attachType);
     return true;
   }

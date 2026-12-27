@@ -10,7 +10,7 @@
  *
  * Run: npx jest src/tests/engine/module/minigame/MiniGame.retail-hits.test.ts --coverage=false
  */
-import { describe, expect, it, jest, beforeEach } from '@jest/globals';
+import { afterEach, describe, expect, it, jest, beforeEach } from '@jest/globals';
 import { Node } from '@gpu';
 import { Line3, Quaternion, Vector3 } from "@math";
 import { MiniGameType } from '@engine/enums/engine/MiniGameType';
@@ -306,6 +306,47 @@ describe('Follower hit check — H3', () => {
     p.doFollowerHitCheck([enemy as any], true, true);
     expect(enemy.onHitFollower).toHaveBeenCalledTimes(2);
     expect(enemy.adjustHitPoints).toHaveBeenCalledTimes(2);
+  });
+
+  describe('in TSL', () => {
+    const GameState = (jest.requireMock('@engine/runtime/GameState') as any).GameState;
+    beforeEach(() => { GameState.GameKey = 'TSL'; });
+    afterEach(() => { GameState.GameKey = 'KOTOR'; });
+
+    it('pushes straight away and farther, keeps the speed and protects for twice the period', () => {
+      const p = makeBumpPlayer();
+      p.models[0].position.set(0, 0, 0.3);
+      const enemy = makeBumpEnemy(false, 0.4);
+      expect(p.doFollowerHitCheck([enemy as any], true, true)).toBe(1);
+      // From (0.4, 0, 0) through the player at (0, 0, 0.3), out to 1 + 1 + 1.1.
+      expect(p.playerOffset.x).toBeCloseTo(0.4 - 0.8 * 3.1, 5);
+      expect(p.playerOffset.z).toBeCloseTo(0.6 * 3.1 - 0.3, 5);
+      expect(p.speed).toBe(50);
+      expect(p.invince).toBe(2 * p.invince_period);
+      expect(p.hit_points).toBe(10 - 3);
+      expect(p.skipAccelNextFrame).toBe(true);
+    });
+
+    it('does not turn the push into the hook frame', () => {
+      const p = makeBumpPlayer();
+      const hook = new Node();
+      hook.quaternion.setFromAxisAngle(new Vector3(0, 0, 1), Math.PI / 2);
+      hook.add((p as any).container);
+      hook.updateMatrixWorld(true);
+      p.doFollowerHitCheck([makeBumpEnemy(false) as any], true, true);
+      expect(p.playerOffset.x).toBeCloseTo(0.5 - 3.1, 5);
+      expect(p.playerOffset.y).toBeCloseTo(0, 5);
+    });
+
+    it('measures between the two paths, not the relative one', () => {
+      const v = (x: number, y: number) => new Vector3(x, y, 0);
+      const between = MiniGamePlayer.distanceBetweenSegments;
+      expect(between(v(0, 0), v(0, 10), v(-5, 5), v(5, 5))).toBeCloseTo(0);
+      expect(between(v(0, 0), v(0, 10), v(3, 2), v(3, 2))).toBeCloseTo(3);
+      expect(between(v(0, 0), v(0, 10), v(0, 14), v(9, 14))).toBeCloseTo(4);
+      expect(between(v(0, 0), v(0, 10), v(2, -5), v(2, 20))).toBeCloseTo(2);
+      expect(between(v(1, 1), v(1, 1), v(4, 5), v(4, 5))).toBeCloseTo(5);
+    });
   });
 
   it('later passes push but raise no events', () => {

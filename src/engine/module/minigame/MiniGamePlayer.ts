@@ -176,6 +176,7 @@ export class MiniGamePlayer extends GameObject {
   private inertiaHookCurr: Vector3 = new Vector3();
   private inertiaHookQuat: Quaternion = new Quaternion();
   private inertiaScratch: Vector3 = new Vector3();
+  private inertiaInverse: Quaternion = new Quaternion();
   private inertiaPlane: Vector3 = new Vector3();
   private inertiaOut: Vector3 = new Vector3();
   private inertiaReady: boolean = false;
@@ -504,7 +505,8 @@ export class MiniGamePlayer extends GameObject {
             ? animState.lastTime
             : (typeof animState?.elapsed === 'number' ? Math.max(0, animState.elapsed - delta * rate) : 0);
           this.track.update(delta * rate);
-          if(miniGame.useInertia && this.running){
+          // Only K1 swoops are thrown outward on bends; TSL has no inertia.
+          if(miniGame.useInertia && this.running && GameState.GameKey != GameEngineType.TSL){
             this.emitInertiaKeysFromTrackAnim();
             this.applyInertia(delta);
           }
@@ -711,6 +713,20 @@ export class MiniGamePlayer extends GameObject {
     }
     this.running = false;
     this.trackFollowerAudio.stop();
+  }
+
+  /**
+   * SWMG_SetFollowerPosition (TSL): back to the start of the track with no
+   * motion, whatever position the script gives.
+   */
+  resetToTrackStart(){
+    if(this.track instanceof GpuOdysseyModel){
+      this.track.playAnimation('track', true);
+    }
+    this.trackAnimRate = 0;
+    getDefaultRuntimeContext().getModule()?.area?.miniGame?.clearAxisPhysics?.();
+    this.playerOffset.set(0, 0, 0);
+    this.applySwoopTunnelOffset();
   }
 
   /**
@@ -1227,8 +1243,8 @@ export class MiniGamePlayer extends GameObject {
     out.z -= this.inertiaPlane.z * along;
     this.inertiaVelocity.copy(this.inertiaScratch);
     // Inverse(quat) * tangential — FLOAT scale is 1.0.
-    this.inertiaHookQuat.copy(quat).invert();
-    out.applyQuaternion(this.inertiaHookQuat);
+    this.inertiaInverse.copy(quat).invert();
+    out.applyQuaternion(this.inertiaInverse);
     return out;
   }
 
@@ -2072,7 +2088,41 @@ export class MiniGamePlayer extends GameObject {
   }
 
   /**
+   * Shortest distance between the segments p0→p1 and q0→q1. Either may be a
+   * single point.
+   */
+  static distanceBetweenSegments(p0: Vector3, p1: Vector3, q0: Vector3, q1: Vector3): number {
+    const ux = p1.x - p0.x, uy = p1.y - p0.y, uz = p1.z - p0.z;
+    const vx = q1.x - q0.x, vy = q1.y - q0.y, vz = q1.z - q0.z;
+    const wx = p0.x - q0.x, wy = p0.y - q0.y, wz = p0.z - q0.z;
+    const a = ux * ux + uy * uy + uz * uz;
+    const b = ux * vx + uy * vy + uz * vz;
+    const c = vx * vx + vy * vy + vz * vz;
+    const d = ux * wx + uy * wy + uz * wz;
+    const e = vx * wx + vy * wy + vz * wz;
+    const clamp = (n: number) => Math.min(Math.max(n, 0), 1);
+    const tiny = 1e-9;
+    let s = 0;
+    let t = 0;
+    if(a <= tiny){
+      t = c <= tiny ? 0 : clamp(e / c);
+    }else if(c <= tiny){
+      s = clamp(-d / a);
+    }else{
+      const denom = a * c - b * b;
+      s = denom > tiny ? clamp((b * e - c * d) / denom) : 0;
+      t = (b * s + e) / c;
+      if(t < 0){ t = 0; s = clamp(-d / a); }
+      else if(t > 1){ t = 1; s = clamp((b - d) / a); }
+    }
+    return Math.hypot(wx + ux * s - vx * t, wy + uy * s - vy * t, wz + uz * s - vz * t);
+  }
+
+  /**
    * Player follower hit check — one pass.
+   * TSL differs from K1: it compares the two paths rather than the relative
+   * path, pushes straight away from the enemy and 1.1 clear of it, keeps the
+   * swoop's speed, and protects it for twice the period.
    * Events (damage, OnHitFollower) only when `firstPass`.
    * Returns the number of non-trigger enemies that pushed the player.
    */
@@ -2080,6 +2130,7 @@ export class MiniGamePlayer extends GameObject {
     const model = this.models?.[0];
     if(!model){ return 0; }
     const mg = getDefaultRuntimeContext().getModule()?.area?.miniGame;
+    const isTSL = GameState.GameKey == GameEngineType.TSL;
 
     const pCur = this.getHitModelWorld(MiniGamePlayer._bumpPlayerCur);
     const pPrev = this.getPreviousHitModelWorld(MiniGamePlayer._bumpPlayerPrev);
@@ -2102,9 +2153,13 @@ export class MiniGamePlayer extends GameObject {
       const eCur = enemy.getHitModelWorld(MiniGamePlayer._bumpEnemyCur);
       const ePrev = enemy.getPreviousHitModelWorld(MiniGamePlayer._bumpEnemyPrev);
       const rSum = (enemy.sphere_radius || 0) + (this.sphere_radius || 0);
-      const relPrev = MiniGamePlayer._bumpRelPrev.copy(pPrev).sub(ePrev);
-      const relCur = MiniGamePlayer._bumpRelCur.copy(pCur).sub(eCur);
-      if(!MiniGamePlayer.sphereIntersectSegment(relPrev, relCur, rSum)){ continue; }
+      if(isTSL){
+        if(!(MiniGamePlayer.distanceBetweenSegments(pPrev, pCur, ePrev, eCur) < rSum)){ continue; }
+      }else{
+        const relPrev = MiniGamePlayer._bumpRelPrev.copy(pPrev).sub(ePrev);
+        const relCur = MiniGamePlayer._bumpRelCur.copy(pCur).sub(eCur);
+        if(!MiniGamePlayer.sphereIntersectSegment(relPrev, relCur, rSum)){ continue; }
+      }
 
       if(enemy.isTrigger){
         if(firstPass){
@@ -2117,12 +2172,12 @@ export class MiniGamePlayer extends GameObject {
         continue;
       }
 
-      // planeproject: enemy position onto the bump plane through the player.
-      const dist = normal.dot(eCur) + planeD;
-      const proj = MiniGamePlayer._bumpProj.copy(eCur).addScaledVector(normal, -dist);
+      // K1 pushes along the bump plane: the enemy position is moved onto it first.
+      const proj = MiniGamePlayer._bumpProj.copy(eCur);
+      if(!isTSL){ proj.addScaledVector(normal, -(normal.dot(eCur) + planeD)); }
       const dir = MiniGamePlayer._bumpDir.copy(pCur).sub(proj);
       if(dir.lengthSq() > 0){ dir.normalize(); }
-      const push = MiniGamePlayer._bumpPush.copy(proj).addScaledVector(dir, rSum + 0.1).sub(pCur);
+      const push = MiniGamePlayer._bumpPush.copy(proj).addScaledVector(dir, rSum + (isTSL ? 1.1 : 0.1)).sub(pCur);
       sum.add(push);
 
       if(firstPass){
@@ -2145,8 +2200,9 @@ export class MiniGamePlayer extends GameObject {
 
     sum.divideScalar(count);
     // World push → offset space (container parent / modelhook local frame).
+    // TSL adds the world push to the offset as it is.
     const parent = this.container.parent;
-    if(parent){
+    if(parent && !isTSL){
       parent.getWorldQuaternion(MiniGamePlayer._bumpParentQuat).invert();
       sum.applyQuaternion(MiniGamePlayer._bumpParentQuat);
     }
@@ -2159,8 +2215,8 @@ export class MiniGamePlayer extends GameObject {
     }
 
     if(!(this.invince > 0)){
-      this.setFollowerSpeed(this.speed_min);
-      this.invince = this.invince_period || 0;
+      if(!isTSL){ this.setFollowerSpeed(this.speed_min); }
+      this.invince = (this.invince_period || 0) * (isTSL ? 2 : 1);
       if(firstPass){
         this.hit();
         this.lastHPChange = -maxBumpDamage;

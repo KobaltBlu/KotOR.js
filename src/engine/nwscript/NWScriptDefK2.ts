@@ -6229,14 +6229,8 @@ NWScriptDefK2.Actions = {
     args: [ NWScriptDataType.VECTOR ],
     action: function(this: NWScriptInstance, args: [Vector3]){
       const player = GameState.module?.area?.miniGame?.player;
-      if(!player || !args[0]){ return args[0]; }
-      // Pseudo-set: write playerOffset (swoop) like SetPlayerOffset; keep tunnel clamp.
-      if(player.playerOffset){
-        player.playerOffset.copy(args[0]);
-        player.keepInTunnel?.(player.playerOffset);
-        player.container?.position?.copy?.(player.playerOffset);
-        return player.playerOffset.clone();
-      }
+      // The given position is ignored.
+      player?.resetToTrackStart();
       return args[0];
     }
   },

@@ -49,6 +49,14 @@ export function swoopObstaclePosition(obstacle: { models?: WorldPositioned[] }, 
   return out;
 }
 
+/**
+ * The name scripts get for a minigame object: the one its model file gives
+ * itself, letter case included ("211TEL_MGM01").
+ */
+export function scriptModelName(model: { sourceModel?: { geometryHeader?: { modelName?: string } } } | undefined): string {
+  return String(model?.sourceModel?.geometryHeader?.modelName ?? '').replace(/\0[\s\S]*$/g, '').trim();
+}
+
 interface DexterityHolder {
   getDEX(): number;
   isDebilitated?(): boolean;
