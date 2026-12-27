@@ -30,6 +30,8 @@ export type PathFindInfoLite = {
   dest: Vector3;
   /** Arrival distance of the move. */
   range?: number;
+  /** Look for a way on the grid only, not along the area's path points. */
+  closeQuarters?: boolean;
   destAreaId?: number;
   /** pathfind state — live chase / UseRange target object id. */
   targetObjectId?: number;
@@ -104,7 +106,8 @@ export function buildWalkPath(
     info.origin,
     info.dest,
     wantSmooth,
-    info.range
+    info.range,
+    info.closeQuarters
   );
 
   // Budget / smooth resume Incomplete before empty→Fail — empty Incomplete stubs
@@ -152,7 +155,8 @@ export function buildWalkPath(
       info.origin,
       info.dest,
       false,
-      info.range
+      info.range,
+      info.closeQuarters
     );
     // An Incomplete retry (including the empty stub from a spent tick budget)
     // resumes next tick; it is not evidence the destination is unreachable.

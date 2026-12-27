@@ -180,6 +180,37 @@ describe("walking through a crowd", () => {
     expect(walk.walked).toBeLessThan(0.01);
   });
 
+  describe("in a fight, beside companions who are already in it", () => {
+    const FIGHT: [number, number][] = [[6.2, 2.7], [4.8, 1.27]];
+    const ENEMY = new Vector3(7.65, 3.01, 0);
+
+    /** Walks up to the enemy; the longest distance covered in one tick is the biggest hop. */
+    function closeIn(fights: boolean){
+      const area = makeFloor(0, [[1, 1], [11, 1], [11, 5], [1, 5]]);
+      FIGHT.forEach(([x, y], i) => addPerson(area, 10 + i, x, y));
+      const enemy = addPerson(area, 20, ENEMY.x, ENEMY.y);
+      const walker = addPerson(area, 1, 6.06, 1.9);
+      walker.combatData = { lastAttemptedAttackTarget: fights ? enemy : undefined };
+      const last = walker.position.clone();
+      let hop = 0;
+      const track = () => { hop = Math.max(hop, last.distanceTo(walker.position)); last.copy(walker.position); };
+      const walk = walkTo(area, walker, 6.65, 2.01, false, track);
+      track();
+      return { ...walk, hop };
+    }
+
+    it("steps in from where it stands", () => {
+      const walk = closeIn(true);
+      expect(walk.status).toBe(ActionStatus.COMPLETE);
+      expect(walk.hop).toBeLessThan(0.3);
+      expect(walk.end.distanceTo(ENEMY)).toBeLessThan(1.6);
+    });
+
+    it("gets clear first when it isn't fighting", () => {
+      expect(closeIn(false).hop).toBeGreaterThan(0.9);
+    });
+  });
+
   it("goes as far as it can when only people are in the way", () => {
     const area = makeFloor(0, []);
     for(let i = 0; i <= 12; i++) addPerson(area, 10 + i, i, 6);

@@ -424,8 +424,10 @@ export class AreaPath {
    * 3. Else buildGridPath / GridDFS when no PTH / DFS fail
    * 4. Else farthestClearPoint partial (no blind through-wall fallback)
    * Empty path = unreachable (caller should ERROR).
+   *
+   * @param closeQuarters Leave the path points out of it: a fighter near its goal.
    */
-  traverseToPoint(owner: GameObject, origin: Vector3, dest: Vector3, smooth: boolean = true, range: number = 0): ComputedPath {
+  traverseToPoint(owner: GameObject, origin: Vector3, dest: Vector3, smooth: boolean = true, range: number = 0, closeQuarters: boolean = false): ComputedPath {
     this.reset();
 
     const originPoint = PathPoint.FromVector3(origin);
@@ -438,7 +440,7 @@ export class AreaPath {
     let pendingDfs = ownerId != null ? this.dfsResumeByOwner.get(ownerId) : undefined;
     // A resume only continues a search with the same endpoints; anything else
     // is a fresh plot and must get the direct-line test.
-    if(pendingDfs && !dfsResumeMatches(pendingDfs, origin, dest)){
+    if(pendingDfs && (closeQuarters || !dfsResumeMatches(pendingDfs, origin, dest))){
       this.dfsResumeByOwner.delete(ownerId!);
       pendingDfs = undefined;
     }
@@ -470,7 +472,7 @@ export class AreaPath {
     }
 
     // Stage 2: PTH PathPointDFS when path points exist
-    if(this.points.length){
+    if(this.points.length && !closeQuarters){
       // When the game plots a path: each endpoint joins the PTH graph at its
       // closest path point (nearest walk-line reachable node) — one link, no fan-out.
       const closest_origin_point = this.getClosestReachablePathPoint(origin, owner);
@@ -567,7 +569,7 @@ export class AreaPath {
       return this.partialClearPath(owner, origin, dest, originPoint);
     }
 
-    // Stage 3: no PTH — buildGridPath
+    // Stage 3: no PTH, or a fighter near its goal — buildGridPath
     this.clearSmoothSession(ownerId);
     const gridPath = this.gridPathToComputed(owner, origin, dest, originPoint, range);
     if(gridPath){

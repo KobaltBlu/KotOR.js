@@ -77,6 +77,8 @@ const ON_WAYPOINT = 1e-3;
 const MAX_WALK_BUMPS = 6;
 /** How far a walker standing too close to something is moved before it plans a way round. */
 const SAFE_START_RADIUS = 2.0;
+/** A fighter with less than this to go looks for a way right round the fight, from where it stands. */
+const CLOSE_QUARTERS = 5.0;
 /**
  * While a body-block keeps dropping the path, replot at most this often. The
  * walk tick clears the path on every blocked step, so without a cadence a
@@ -1366,11 +1368,18 @@ export class ActionMoveToPoint extends Action {
     moveToSafeSpotNear(owner, owner.position, SAFE_START_RADIUS);
   }
 
+  /** The walker has somebody to attack and is nearly there. */
+  private isCloseQuarters(owner: Creature): boolean {
+    return !!owner.combatData?.lastAttemptedAttackTarget
+      && owner.position.distanceTo(this.real_target_position) < CLOSE_QUARTERS;
+  }
+
   calculatePath(){
     if(!isCreature(this.owner)) return;
 
     const area = this.owner?.area;
-    this.takeSafeStart(this.owner);
+    const closeQuarters = this.isCloseQuarters(this.owner);
+    if(!closeQuarters) this.takeSafeStart(this.owner);
     if(!this.pathFindInfo){
       this.pathFindInfo = {
         ownerId: this.owner.id,
@@ -1382,6 +1391,7 @@ export class ActionMoveToPoint extends Action {
       this.pathFindInfo.origin.copy(this.owner.position);
       this.pathFindInfo.dest.copy(this.target_position);
     }
+    this.pathFindInfo.closeQuarters = closeQuarters;
 
     // Coming round a wall, the walk has to go all the way.
     const allTheWay = this.cameRoundWall || this.isGoalBehindWall(this.owner);
