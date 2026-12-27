@@ -87,6 +87,7 @@ describe("CharGenManager.Start music", () => {
     await CharGenManager.Start();
     const music = log.filter((l) => l.startsWith('music '));
     expect(music).toEqual(['music mus_theme_rep']);
+    expect(audioEngine.areaMusicDayAudioEmitter.play).toHaveBeenLastCalledWith(true);
     expect(stack).toEqual(['CharGenClass']);
   });
 

@@ -379,7 +379,7 @@ export class CharGenManager {
     if(!music) return;
     const audioEngine = AudioEngine.GetAudioEngine();
     audioEngine.setAudioBuffer('BACKGROUND_MUSIC_DAY', music.buffer, music.resRef);
-    audioEngine.areaMusicDayAudioEmitter.play();
+    audioEngine.areaMusicDayAudioEmitter.play(true);
   }
 
   static async Init(){

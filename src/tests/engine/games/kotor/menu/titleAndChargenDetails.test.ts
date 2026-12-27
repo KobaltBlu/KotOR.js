@@ -189,6 +189,13 @@ describe('title screen', () => {
     expect(left).toHaveBeenCalledTimes(1);
   });
 
+  it('plays the theme over and over', () => {
+    const music = { play: jest.fn() };
+    jest.spyOn(AudioEngine, 'GetAudioEngine').mockReturnValue({ areaMusicDayAudioEmitter: music, setAudioBuffer(){} } as any);
+    bare(MainMenu, { bgMusicBuffer: new ArrayBuffer(1) }).playTheme();
+    expect(music.play).toHaveBeenCalledWith(true);
+  });
+
   it('fades the theme for a moment and stops it before the movie list opens', async () => {
     jest.useFakeTimers();
     const did: string[] = [];

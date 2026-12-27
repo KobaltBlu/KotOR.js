@@ -233,7 +233,7 @@ export class MainMenu extends GameMenu {
       this.bgMusicBuffer = data.buffer as ArrayBuffer;
       if(this.isVisible()){
         AudioEngine.GetAudioEngine().setAudioBuffer('BACKGROUND_MUSIC_DAY', this.bgMusicBuffer, this.bgMusicResRef);
-        AudioEngine.GetAudioEngine().areaMusicDayAudioEmitter.play();
+        AudioEngine.GetAudioEngine().areaMusicDayAudioEmitter.play(true);
       }
     }catch(e){
       console.error('Background Music not found', this.bgMusicResRef);
@@ -252,7 +252,7 @@ export class MainMenu extends GameMenu {
   playTheme() {
     if(!this.bgMusicBuffer) return;
     AudioEngine.GetAudioEngine().setAudioBuffer('BACKGROUND_MUSIC_DAY', this.bgMusicBuffer, this.bgMusicResRef);
-    AudioEngine.GetAudioEngine().areaMusicDayAudioEmitter.play();
+    AudioEngine.GetAudioEngine().areaMusicDayAudioEmitter.play(true);
   }
 
   show() {
