@@ -192,6 +192,7 @@ import {
 } from "@engine/module/saving-throw/savingThrowMath";
 import {
   getCreatureSpeedRates,
+  getRuleSpeedRates,
   coalesceDriveAnimRun,
   coalesceDriveAnimWalk,
   coalesceDriveMaxSpeed,
@@ -3772,19 +3773,9 @@ export class Creature extends GameObject {
 
   private resolveCreatureSpeed(){
     const speeds = GameState.SWRuleSet?.creatureSpeeds;
-    const table = speeds?.length
-      ? {
-          rows: Object.fromEntries(
-            speeds.map((s, i) => [i, {
-              walkrate: s.walkrate,
-              runrate: s.runrate,
-              '2daname': s.twoDAName,
-              label: s.label,
-            }])
-          ),
-        }
-      : GameState.TwoDAManager.datatables.get('creaturespeed');
     const token = this.creatureAppearance?.moverate;
+    if(speeds?.length) return getRuleSpeedRates(speeds, this.getWalkRateId(), token);
+    const table = GameState.TwoDAManager.datatables.get('creaturespeed');
     return getCreatureSpeedRates(this.getWalkRateId(), token, table as any);
   }
 

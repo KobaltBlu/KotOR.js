@@ -116,6 +116,30 @@ export function getCreatureSpeedRates(
   };
 }
 
+type CreatureSpeedRates = Readonly<ReturnType<typeof getCreatureSpeedRates>>;
+type RuleSpeed = { walkrate: number; runrate: number; twoDAName: string; label: string };
+const _ruleSpeeds = new WeakMap<readonly RuleSpeed[], { table: CreatureSpeedTable; rates: Map<string, CreatureSpeedRates> }>();
+
+/**
+ * The same from the speeds the rules were loaded with. Creatures ask several
+ * times a frame, so each answer is worked out once for as long as those last.
+ */
+export function getRuleSpeedRates(speeds: readonly RuleSpeed[], walkRateId: number, moverateToken: string | undefined): CreatureSpeedRates {
+  let known = _ruleSpeeds.get(speeds);
+  if(!known){
+    const rows = speeds.map((s) => ({ walkrate: s.walkrate, runrate: s.runrate, '2daname': s.twoDAName, label: s.label }));
+    known = { table: { rows }, rates: new Map() };
+    _ruleSpeeds.set(speeds, known);
+  }
+  const key = `${walkRateId}|${moverateToken ?? ''}`;
+  let rates = known.rates.get(key);
+  if(!rates){
+    rates = getCreatureSpeedRates(walkRateId, moverateToken, known.table);
+    known.rates.set(key, rates);
+  }
+  return rates;
+}
+
 /** Coalesce zero/NaN appearance drive fields to defaults. */
 export function coalesceDriveAccl(value: number): number {
   return value > 0 && Number.isFinite(value) ? value : DEFAULT_DRIVE_ACCL;
