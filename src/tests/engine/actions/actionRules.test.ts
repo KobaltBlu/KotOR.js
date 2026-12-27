@@ -36,6 +36,8 @@ import * as useRange from '@engine/actions/useRange';
 import { reachTransition } from '@engine/actions/reachTransition';
 import { SpellCastInstance } from '@engine/combat/SpellCastInstance';
 import * as nearestActionPoint from '@engine/combat/nearestActionPoint';
+import { EffectForcePushed } from '@engine/effects/EffectForcePushed';
+import { EffectSetAIState } from '@engine/effects/EffectSetAIState';
 import { GameEventFactory } from '@engine/events/GameEventFactory';
 import { GameObjectManager } from '@engine/managers/GameObjectManager';
 import { FeedbackMessageManager } from '@engine/managers/FeedbackMessageManager';
@@ -357,6 +359,25 @@ describe('keeping an opponent in view', () => {
     self.animationState.index = ModuleCreatureAnimState.RUNNING;
     self.keepFacingLock();
     expect(self.setFacingObject).toHaveBeenCalledTimes(2);
+  });
+
+  it('ends with a Force Push, after one last turn', () => {
+    G.Mode = EngineMode.INGAME;
+    const factory = G.GameEffectFactory;
+    G.GameEffectFactory = { EffectSetAIState };
+    const self = fighter();
+    self.objectType = GameObjectType.Creature;
+    self.addEffect = jest.fn();
+    const opponent = creature();
+    self.setFacingLock(opponent);
+    const push = new EffectForcePushed();
+    push.object = self;
+    push.onRemove();
+    G.GameEffectFactory = factory;
+    expect(self.setFacingObject.mock.calls).toEqual([[opponent], [opponent]]);
+    self.keepFacingLock();
+    expect(self.setFacingObject).toHaveBeenCalledTimes(2);
+    expect(self.addEffect).toHaveBeenCalledTimes(1);
   });
 
   it('ends on setting off or finishing something else, but not after an attack', () => {
