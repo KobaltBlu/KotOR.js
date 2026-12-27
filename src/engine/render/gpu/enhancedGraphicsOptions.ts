@@ -5,7 +5,8 @@ import { DEFAULT_ENHANCED_WATER, INI_ENHANCED_WATER, INI_WATER_FOAM, INI_WATER_R
  * The graphics features the original game does not have, listed in the
  * Enhanced Graphics menu, plus a switch for each of the original's screen
  * effects. Each is stored in the INI as the index of its chosen value (or its
- * `stored` entry); every one defaults to the original look.
+ * `stored` entry); every one defaults to the original look, but for the
+ * minigame side bars.
  */
 export interface EnhancedGraphicsOption {
   /** INI key, `Graphics Options.<name>`. */
@@ -20,6 +21,8 @@ export interface EnhancedGraphicsOption {
   /** Value labels; the stored value is the index. */
   values: readonly string[];
   defaultValue: number;
+  /** The original game's setting, when the default is not the original look. */
+  originalValue?: number;
   /** The INI value for each of `values`, when it is not the index. */
   stored?: readonly number[];
   /** How much the option's highest setting costs in frame time or loading. */
@@ -105,6 +108,8 @@ export const INI_COLOR_TINT = 'Graphics Options.Color Tint';
 export const INI_VISION_WARP = 'Graphics Options.Vision Warp';
 export const INI_FURY_OVERLAY = 'Graphics Options.Fury Overlay';
 export const INI_LENS_FLARES = 'Graphics Options.Lens Flares';
+/** Black bars that keep swoop races and turret fights at 4:3 on wide screens. On by default; the original games have none. */
+export const INI_MINIGAME_SIDE_BARS = 'Graphics Options.Minigame Side Bars';
 /** The graphics options' Grass box (the original game's). */
 export const INI_GRASS = 'Graphics Options.Grass';
 /** Grass detail levels for weaker GPUs (see grassDetail.ts). */
@@ -457,6 +462,17 @@ export const ENHANCED_GRAPHICS_OPTIONS: EnhancedGraphicsOption[] = [
     defaultValue: 1,
     cost: 'Low',
   },
+  {
+    key: INI_MINIGAME_SIDE_BARS,
+    label: 'Minigame Bars',
+    name: 'Minigame Side Bars',
+    description: 'Black bars at the sides keep swoop races and turret fights in the 4:3 picture their dashboards and gun sights were made for. Off fills the whole screen.',
+    category: CATEGORY_SCREEN_EFFECTS,
+    values: OFF_ON,
+    defaultValue: 1,
+    originalValue: 0,
+    cost: 'Low',
+  },
 ];
 
 /**
@@ -684,7 +700,7 @@ export function enhancedGraphicsDetails(option: EnhancedGraphicsOption, frameBuf
   const lines = [option.description, ''];
   // The original has no such effect, so nothing to say about how strong it was.
   if (option.slider) lines.push(`Default: ${option.values[option.defaultValue]}`);
-  else lines.push(`Original game: ${option.values[option.defaultValue]}`, `Performance impact: ${option.cost}`);
+  else lines.push(`Original game: ${option.values[option.originalValue ?? option.defaultValue]}`, `Performance impact: ${option.cost}`);
   if (option.needs && !needsOn) lines.push(`Unavailable: turn on ${findEnhancedGraphicsOption(option.needs)?.label} first.`);
   if (option.reloadsTextures) lines.push('Applies on OK: textures reload behind a load screen.');
   if (option.needsFrameBuffer && !frameBufferOn) {
